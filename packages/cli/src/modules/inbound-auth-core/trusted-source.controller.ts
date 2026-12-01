@@ -44,20 +44,33 @@ function toSummary(source: TrustedSource): TrustedSourceSummary {
 	};
 }
 
-/** The stored secret never leaves the instance; the response carries the blanking value instead. */
+/** The stored secrets never leave the instance; the response carries the blanking value instead. */
 function redact(source: TrustedSource): TrustedSource {
-	const { client } = source.config.authentication;
-	if (client?.kind !== 'registered' || client.clientSecret === undefined) return source;
-	return {
-		...source,
-		config: {
-			...source.config,
-			authentication: {
-				...source.config.authentication,
-				client: { ...client, clientSecret: CREDENTIAL_BLANKING_VALUE },
+	let { config } = source;
+	const { authentication, login } = config;
+	if (authentication.type === 'oauth2') {
+		const { client } = authentication;
+		if (client?.kind === 'registered' && client.clientSecret !== undefined) {
+			config = {
+				...config,
+				authentication: {
+					...authentication,
+					client: { ...client, clientSecret: CREDENTIAL_BLANKING_VALUE },
+				},
+			};
+		}
+	}
+	// The SAML login's signing key lives in the SSO block of the built-in source.
+	if (login?.saml?.signingPrivateKey !== undefined) {
+		config = {
+			...config,
+			login: {
+				...login,
+				saml: { ...login.saml, signingPrivateKey: CREDENTIAL_BLANKING_VALUE },
 			},
-		},
-	};
+		};
+	}
+	return config === source.config ? source : { ...source, config };
 }
 
 /**
@@ -68,6 +81,9 @@ function restoreSecret(
 	config: TrustedSourceConfigInput,
 	current: TrustedSourceConfigLatest,
 ): TrustedSourceConfigInput {
+	if (config.authentication.type !== 'oauth2' || current.authentication.type !== 'oauth2') {
+		return config;
+	}
 	const { client } = config.authentication;
 	if (client?.kind !== 'registered' || client.clientSecret !== CREDENTIAL_BLANKING_VALUE) {
 		return config;

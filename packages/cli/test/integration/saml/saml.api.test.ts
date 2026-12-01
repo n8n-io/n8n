@@ -70,6 +70,7 @@ async function attachSamlIdentity(user: User, providerId: string) {
 
 const testServer = utils.setupTestServer({
 	endpointGroups: ['me', 'saml', 'changeEmail'],
+	modules: ['inbound-auth-core'],
 	enabledFeatures: ['feat:saml'],
 });
 

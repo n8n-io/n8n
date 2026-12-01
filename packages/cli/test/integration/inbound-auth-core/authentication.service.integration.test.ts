@@ -52,9 +52,7 @@ const localServer = mock<LocalAuthorizationServer>({
 });
 
 type Row = { id: string; issuer: string };
-// Only the stored kinds: the derived `sso` source has no row.
-type StoredManagedBy = Exclude<ManagedBy, 'sso'>;
-let seeded: Record<StoredManagedBy, Row>;
+let seeded: Record<ManagedBy, Row>;
 
 const now = () => Math.floor(Date.now() / 1000);
 
@@ -174,7 +172,7 @@ afterAll(async () => {
 });
 
 describe('AuthenticationService (integration)', () => {
-	describe.each<StoredManagedBy>(['admin', 'system'])('%s-managed source', (managedBy) => {
+	describe.each<ManagedBy>(['admin', 'system'])('%s-managed source', (managedBy) => {
 		it('accepts a token signed for the resource and returns the stored source', async () => {
 			const row = seeded[managedBy];
 

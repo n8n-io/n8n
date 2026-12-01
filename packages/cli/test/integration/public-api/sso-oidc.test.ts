@@ -12,6 +12,7 @@ import {
 import { OidcService } from '@/modules/sso-oidc/oidc.service.ee';
 import { SamlService } from '@/modules/sso-saml/saml.service.ee';
 import { setCurrentAuthenticationMethod } from '@/sso.ee/sso-helpers';
+import { SsoTrustedSourceService } from '@/sso.ee/sso-trusted-source.service';
 import { createOwnerWithApiKey } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
@@ -43,6 +44,7 @@ describe('OIDC SSO configuration in Public API', () => {
 	let owner: User;
 	const testServer = setupTestServer({
 		endpointGroups: ['publicApi', 'oidc'],
+		modules: ['inbound-auth-core'],
 	});
 	const licenseErrorMessage = new FeatureNotLicensedError('feat:oidc').message;
 
@@ -53,6 +55,7 @@ describe('OIDC SSO configuration in Public API', () => {
 	// Reset both the persisted and in-memory OIDC config to defaults between tests.
 	const resetOidcConfig = async () => {
 		await Container.get(SettingsRepository).delete({ key: OIDC_PREFERENCES_DB_KEY });
+		await Container.get(SsoTrustedSourceService).removeOidcSource();
 		await Container.get(OidcService).init();
 	};
 
@@ -287,7 +290,7 @@ describe('OIDC SSO configuration in Public API', () => {
 			expect(response.status).toBe(200);
 			expect(response.body.clientId).toBe('updated-client');
 
-			const stored = await Container.get(OidcService).loadConfig(true);
+			const stored = await Container.get(OidcService).loadConfig();
 			expect(stored.clientSecret).toBe(validConfig.clientSecret);
 		});
 
@@ -356,7 +359,7 @@ describe('OIDC SSO configuration in Public API', () => {
 			expect(putResponse.body.clientSecret).toBe(OIDC_CLIENT_SECRET_REDACTED_VALUE);
 
 			// The redacted sentinel round-tripped without clobbering the stored secret.
-			const stored = await Container.get(OidcService).loadConfig(true);
+			const stored = await Container.get(OidcService).loadConfig();
 			expect(stored.clientSecret).toBe(validConfig.clientSecret);
 		});
 

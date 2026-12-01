@@ -33,6 +33,10 @@ import {
 	reloadAuthenticationMethod,
 	setCurrentAuthenticationMethod,
 } from '@/sso.ee/sso-helpers';
+import {
+	issuerFromDiscoveryUrl,
+	SsoTrustedSourceService,
+} from '@/sso.ee/sso-trusted-source.service';
 
 import { OIDC_CLIENT_SECRET_REDACTED_VALUE, OIDC_PREFERENCES_DB_KEY } from './constants';
 
@@ -65,6 +69,19 @@ const DEFAULT_OIDC_RUNTIME_CONFIG: OidcRuntimeConfig = {
 	...DEFAULT_OIDC_CONFIG,
 	discoveryEndpoint: new URL('http://n8n.io/not-set'),
 };
+
+/** The runtime config as the SSO page sends it: the same fields, the endpoint as a string. */
+function toOidcSettings(config: OidcRuntimeConfig): OidcConfigDto {
+	return { ...config, discoveryEndpoint: config.discoveryEndpoint.toString() };
+}
+
+/** The env loader writes `{ loginEnabled: false }` alone when the login is off. */
+function isLoginDisabledMarker(value: string): boolean {
+	const parsed = jsonParse<{ loginEnabled?: unknown; clientId?: unknown }>(value, {
+		fallbackValue: {},
+	});
+	return parsed.loginEnabled === false && parsed.clientId === undefined;
+}
 
 /**
  * Serialises arbitrary error causes for logging. `util.inspect` is circular-ref
@@ -104,14 +121,85 @@ export class OidcService {
 		private readonly provisioningService: ProvisioningService,
 		private readonly outboundHttp: OutboundHttp,
 		private readonly personRepository: PersonRepository,
+		private readonly ssoTrustedSources: SsoTrustedSourceService,
 	) {}
 
 	async init() {
-		this.oidcConfig = await this.loadConfig(true);
+		this.oidcConfig = await this.loadConfig();
 		this.logger.debug(`OIDC login is ${this.oidcConfig.loginEnabled ? 'enabled' : 'disabled'}.`);
 		await this.setOidcLoginEnabled(this.oidcConfig.loginEnabled);
 		if (this.oidcConfig.loginEnabled) {
 			await this.loadOpenIdClient();
+		}
+	}
+
+	/**
+	 * The settings live in the `sso-oidc` trusted source. A row the previous releases kept in the
+	 * settings table, or that the env loader still writes at boot, wins once: it is moved into
+	 * the source and deleted, so it is never read twice.
+	 */
+	private async loadStoredConfig(): Promise<OidcRuntimeConfig | undefined> {
+		const legacyRow = await this.settingsRepository.findByKey(OIDC_PREFERENCES_DB_KEY);
+		const legacy = legacyRow ? await this.parseLegacyRow(legacyRow.value, true) : undefined;
+		if (legacy) {
+			await this.importLegacyConfig(legacy);
+			return legacy;
+		}
+
+		const stored = await this.ssoTrustedSources.loadOidcSettings();
+		if (!stored) return undefined;
+		const config = { ...stored, discoveryEndpoint: new URL(stored.discoveryEndpoint) };
+
+		// The env loader turns the login off with a bare row; the stored source follows it.
+		if (legacyRow && isLoginDisabledMarker(legacyRow.value)) {
+			if (config.loginEnabled) {
+				config.loginEnabled = false;
+				await this.ssoTrustedSources.saveOidcSettings(toOidcSettings(config));
+			}
+			await this.settingsRepository.delete({ key: OIDC_PREFERENCES_DB_KEY });
+		}
+		return config;
+	}
+
+	private async importLegacyConfig(legacy: OidcRuntimeConfig): Promise<void> {
+		await this.ssoTrustedSources.saveOidcSettings(
+			toOidcSettings(legacy),
+			await this.resolveIssuer(legacy),
+		);
+		await this.settingsRepository.delete({ key: OIDC_PREFERENCES_DB_KEY });
+		this.logger.info(
+			'Moved the OIDC settings from the settings table into the built-in trusted source',
+		);
+	}
+
+	/** The issuer the provider declares; the discovery URL's base when the provider cannot be reached. */
+	private async resolveIssuer(config: OidcRuntimeConfig): Promise<string> {
+		try {
+			const configuration = await this.createProxyAwareConfiguration(
+				config.discoveryEndpoint,
+				config.clientId,
+				config.clientSecret,
+			);
+			return this.issuerOf(configuration, config.discoveryEndpoint);
+		} catch (error) {
+			const issuer = issuerFromDiscoveryUrl(config.discoveryEndpoint.toString());
+			this.logger.warn(
+				'Could not read the issuer from the OIDC provider; using the discovery URL',
+				{
+					issuer,
+					error,
+				},
+			);
+			return issuer;
+		}
+	}
+
+	/** The issuer the metadata document names; the discovery URL's base is the fallback. */
+	private issuerOf(configuration: openidClientTypes.Configuration, discoveryEndpoint: URL): string {
+		try {
+			return configuration.serverMetadata().issuer;
+		} catch {
+			return issuerFromDiscoveryUrl(discoveryEndpoint.toString());
 		}
 	}
 
@@ -291,6 +379,8 @@ export class OidcService {
 		storedState: string,
 		storedNonce: string,
 	): Promise<{ user: Person; idToken?: string }> {
+		// The built-in source is the authority: no source, no login, whatever the settings say.
+		const source = await this.ssoTrustedSources.requireOidcSource();
 		this.assertOidcLoginEnabled();
 		await this.loadOpenIdClient();
 		const configuration = await this.getOidcConfiguration();
@@ -308,6 +398,11 @@ export class OidcService {
 			this.logTokenExchangeError(error);
 			throw new BadRequestError('Invalid authorization code');
 		}
+
+		await this.ssoTrustedSources.verifyIdToken(source, tokens.id_token, {
+			clientId: this.oidcConfig.clientId,
+			nonce: expectedNonce,
+		});
 
 		let claims;
 		try {
@@ -481,7 +576,7 @@ export class OidcService {
 
 	async generateTestLoginUrl(): Promise<{ url: URL; state: string; nonce: string }> {
 		await this.loadOpenIdClient();
-		const config = await this.loadConfig(true);
+		const config = await this.loadConfig();
 
 		const configuration = await this.createProxyAwareConfiguration(
 			config.discoveryEndpoint,
@@ -525,7 +620,7 @@ export class OidcService {
 		storedNonce: string,
 	): Promise<{ claims: Record<string, unknown>; userInfo: Record<string, unknown> }> {
 		await this.loadOpenIdClient();
-		const config = await this.loadConfig(true);
+		const config = await this.loadConfig();
 
 		const configuration = await this.createProxyAwareConfiguration(
 			config.discoveryEndpoint,
@@ -650,9 +745,9 @@ export class OidcService {
 		this.isReloading = true;
 		try {
 			this.logger.debug('OIDC configuration changed, starting to load it from the database');
-			const configFromDB = await this.loadConfigurationFromDatabase(true);
-			if (configFromDB) {
-				this.oidcConfig = configFromDB;
+			const stored = await this.loadStoredConfig();
+			if (stored) {
+				this.oidcConfig = stored;
 				this.cachedOidcConfiguration = undefined;
 			} else {
 				this.logger.warn('OIDC configuration not found in database, ignoring reload message');
@@ -673,47 +768,46 @@ export class OidcService {
 		}
 	}
 
+	/** The row the previous releases kept in the settings table. Read only to move it into the source. */
 	async loadConfigurationFromDatabase(
 		decryptSecret = false,
 	): Promise<OidcRuntimeConfig | undefined> {
 		const configFromDB = await this.settingsRepository.findByKey(OIDC_PREFERENCES_DB_KEY);
+		return configFromDB ? await this.parseLegacyRow(configFromDB.value, decryptSecret) : undefined;
+	}
 
-		if (configFromDB) {
-			try {
-				const configValue = jsonParse<OidcConfigDto>(configFromDB.value);
+	private async parseLegacyRow(
+		value: string,
+		decryptSecret: boolean,
+	): Promise<OidcRuntimeConfig | undefined> {
+		try {
+			const configValue = jsonParse<OidcConfigDto>(value);
 
-				if (configValue.discoveryEndpoint === '') return undefined;
+			if (configValue.discoveryEndpoint === '') return undefined;
 
-				const oidcConfig = OidcConfigDto.parse(configValue);
+			const oidcConfig = OidcConfigDto.parse(configValue);
 
-				const discoveryUrl = new URL(oidcConfig.discoveryEndpoint);
+			const discoveryUrl = new URL(oidcConfig.discoveryEndpoint);
 
-				if (oidcConfig.clientSecret && decryptSecret) {
-					oidcConfig.clientSecret = await this.cipher.decryptV2(oidcConfig.clientSecret);
-				}
-				return {
-					...oidcConfig,
-					discoveryEndpoint: discoveryUrl,
-				};
-			} catch (error) {
-				this.logger.warn(
-					'Failed to load OIDC configuration from database, falling back to default configuration.',
-
-					{ error },
-				);
+			if (oidcConfig.clientSecret && decryptSecret) {
+				oidcConfig.clientSecret = await this.cipher.decryptV2(oidcConfig.clientSecret);
 			}
+			return {
+				...oidcConfig,
+				discoveryEndpoint: discoveryUrl,
+			};
+		} catch (error) {
+			this.logger.warn(
+				'Failed to load OIDC configuration from database, falling back to default configuration.',
+
+				{ error },
+			);
 		}
 		return undefined;
 	}
 
-	async loadConfig(decryptSecret = false): Promise<OidcRuntimeConfig> {
-		const currentConfig = await this.loadConfigurationFromDatabase(decryptSecret);
-
-		if (currentConfig) {
-			return currentConfig;
-		}
-
-		return DEFAULT_OIDC_RUNTIME_CONFIG;
+	async loadConfig(): Promise<OidcRuntimeConfig> {
+		return (await this.loadStoredConfig()) ?? DEFAULT_OIDC_RUNTIME_CONFIG;
 	}
 
 	async updateConfig(newConfig: OidcConfigDto) {
@@ -732,8 +826,9 @@ export class OidcService {
 		if (newConfig.clientSecret === OIDC_CLIENT_SECRET_REDACTED_VALUE) {
 			newConfig.clientSecret = this.oidcConfig.clientSecret;
 		}
+		let discoveredMetadata: openidClientTypes.Configuration;
 		try {
-			const discoveredMetadata = await this.createProxyAwareConfiguration(
+			discoveredMetadata = await this.createProxyAwareConfiguration(
 				discoveryEndpoint,
 				newConfig.clientId,
 				newConfig.clientSecret,
@@ -744,14 +839,10 @@ export class OidcService {
 			this.logger.error('Failed to discover OIDC metadata', { error });
 			throw new UserError('Failed to discover OIDC metadata, based on the provided configuration');
 		}
-		await this.settingsRepository.save({
-			key: OIDC_PREFERENCES_DB_KEY,
-			value: JSON.stringify({
-				...newConfig,
-				clientSecret: await this.cipher.encryptV2(newConfig.clientSecret),
-			}),
-			loadOnStartup: true,
-		});
+		await this.ssoTrustedSources.saveOidcSettings(
+			newConfig,
+			this.issuerOf(discoveredMetadata, discoveryEndpoint),
+		);
 
 		// TODO: Discuss this in product
 		// if (this.oidcConfig.loginEnabled && !newConfig.loginEnabled) {

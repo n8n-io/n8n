@@ -96,15 +96,7 @@ describe('OidcController', () => {
 			);
 
 			// Verify that issueCookie was called with MFA flag set to true
-			expect(authService.issueCookie).toHaveBeenCalledWith(
-				res,
-				person,
-				true,
-				req.browserId,
-				undefined,
-				undefined,
-				'oidc',
-			);
+			expect(authService.issueCookie).toHaveBeenCalledWith(res, person, true, req.browserId);
 			expect(eventService.emit).toHaveBeenCalledWith('user-logged-in', {
 				user: person,
 				authenticationMethod: 'oidc',
@@ -181,15 +173,7 @@ describe('OidcController', () => {
 				'state_value',
 				'nonce_value',
 			);
-			expect(authService.issueCookie).toHaveBeenCalledWith(
-				res,
-				person,
-				true,
-				req.browserId,
-				undefined,
-				undefined,
-				'oidc',
-			);
+			expect(authService.issueCookie).toHaveBeenCalledWith(res, person, true, req.browserId);
 			expect(res.redirect).toHaveBeenCalledWith('/');
 		});
 
@@ -215,15 +199,7 @@ describe('OidcController', () => {
 				'state_value',
 				'nonce_value',
 			);
-			expect(authService.issueCookie).toHaveBeenCalledWith(
-				res,
-				person,
-				true,
-				undefined,
-				undefined,
-				undefined,
-				'oidc',
-			);
+			expect(authService.issueCookie).toHaveBeenCalledWith(res, person, true, undefined);
 			expect(res.redirect).toHaveBeenCalledWith('/');
 		});
 
@@ -399,15 +375,7 @@ describe('OidcController', () => {
 			);
 			expect(logger.warn).toHaveBeenCalled();
 			// Login itself must still succeed
-			expect(authService.issueCookie).toHaveBeenCalledWith(
-				res,
-				person,
-				true,
-				req.browserId,
-				undefined,
-				undefined,
-				'oidc',
-			);
+			expect(authService.issueCookie).toHaveBeenCalledWith(res, person, true, req.browserId);
 			expect(res.redirect).toHaveBeenCalledWith('/');
 		});
 

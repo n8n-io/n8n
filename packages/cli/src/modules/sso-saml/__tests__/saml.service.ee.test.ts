@@ -23,11 +23,14 @@ import * as ssoHelpers from '@/sso.ee/sso-helpers';
 
 import { SAML_PREFERENCES_DB_KEY } from '../constants';
 import { InvalidSamlMetadataUrlError } from '../errors/invalid-saml-metadata-url.error';
-import { InvalidSamlMetadataError } from '../errors/invalid-saml-metadata.error';
+import { InvalidSamlMetadataError } from '@/modules/inbound-auth-core/saml/invalid-saml-metadata.error';
 import { SamlEmailNotVerifiedError } from '../errors/saml-email-not-verified.error';
 import * as samlHelpers from '../saml-helpers';
-import { SamlValidator } from '../saml-validator';
+import { SamlLoginDriver } from '@/modules/inbound-auth-core/saml/saml-login.driver';
+import { SamlValidator } from '@/modules/inbound-auth-core/saml/saml-validator';
+import type { TrustedSource } from '@n8n/inbound-auth';
 import { SamlService } from '../saml.service.ee';
+import type { SsoTrustedSourceService } from '@/sso.ee/sso-trusted-source.service';
 
 const InvalidSamlSetting: Settings = {
 	loadOnStartup: true,
@@ -174,6 +177,7 @@ describe('SamlService', () => {
 	let httpRequest: Mock;
 	const validator = new SamlValidator(mock());
 	const logger = mockLogger();
+	const samlDriver = new SamlLoginDriver(validator, logger);
 
 	const mockSamlConfig = {
 		mapping: {
@@ -204,6 +208,7 @@ describe('SamlService', () => {
 	});
 
 	const originalEnv = process.env.N8N_ENV_FEAT_SIGNED_SAML_REQUESTS;
+	const ssoTrustedSources = mock<SsoTrustedSourceService>();
 
 	beforeEach(async () => {
 		vi.resetAllMocks();
@@ -244,7 +249,7 @@ describe('SamlService', () => {
 		samlService = new SamlService(
 			logger,
 			urlService,
-			validator,
+			samlDriver,
 			personRepository,
 			settingsRepository,
 			instanceSettings,
@@ -254,7 +259,21 @@ describe('SamlService', () => {
 			outboundHttp,
 			authIdentityRepository,
 			eventService,
+			ssoTrustedSources,
 		);
+		// The login is checked against the built-in source; hand it the test metadata.
+		ssoTrustedSources.requireSamlSource.mockImplementation(
+			async () =>
+				({
+					id: 'sso-saml',
+					issuer: 'https://saml.example.com/entityid',
+					config: {
+						authentication: { type: 'saml', metadata: mockSamlConfig.metadata },
+						login: { enabled: true },
+					},
+				}) as unknown as TrustedSource,
+		);
+		ssoTrustedSources.saveSamlSettings.mockImplementation(async (prefs) => prefs);
 		// Mock GlobalConfig container access
 		Container.set(require('@n8n/config').GlobalConfig, globalConfig);
 	});
@@ -1255,26 +1274,15 @@ describe('SamlService', () => {
 				process.env.N8N_ENV_FEAT_SIGNED_SAML_REQUESTS = 'true';
 			});
 
-			it('should encrypt signingPrivateKey when storing', async () => {
+			it('should keep signingPrivateKey as PEM when storing', async () => {
 				await samlService.setSamlPreferences({
 					signingPrivateKey: RSA_TEST_PRIVATE_KEY,
 					signingCertificate: RSA_TEST_CERTIFICATE,
 					metadata: mockSamlConfig.metadata,
 				});
 
-				expect(cipher.encryptV2).toHaveBeenCalledWith(RSA_TEST_PRIVATE_KEY);
-			});
-
-			it('should not expose plaintext private key via getter', async () => {
-				await samlService.setSamlPreferences({
-					signingPrivateKey: RSA_TEST_PRIVATE_KEY,
-					signingCertificate: RSA_TEST_CERTIFICATE,
-					metadata: mockSamlConfig.metadata,
-				});
-
-				const prefs = samlService.samlPreferences;
-				expect(prefs.signingPrivateKey).toBe(`encrypted:${RSA_TEST_PRIVATE_KEY}`);
-				expect(prefs.signingPrivateKey).not.toBe(RSA_TEST_PRIVATE_KEY);
+				expect(cipher.encryptV2).not.toHaveBeenCalled();
+				expect(samlService.samlPreferences.signingPrivateKey).toBe(RSA_TEST_PRIVATE_KEY);
 			});
 
 			it('should store certificate in plaintext', async () => {
@@ -1384,9 +1392,9 @@ describe('SamlService', () => {
 					metadata: mockSamlConfig.metadata,
 				});
 
-				// Step 2: Capture what would be stored in DB (encrypted key, plaintext cert)
+				// Step 2: Capture what would be stored (the source is encrypted as a whole)
 				const storedPrefs = samlService.samlPreferences;
-				expect(storedPrefs.signingPrivateKey).toContain('encrypted:');
+				expect(storedPrefs.signingPrivateKey).toBe(RSA_TEST_PRIVATE_KEY);
 
 				// Step 3: Mock DB to return the stored (encrypted) preferences
 				settingsRepository.findOne = vi.fn().mockResolvedValue({
@@ -1465,17 +1473,15 @@ describe('SamlService', () => {
 				).rejects.toThrow('The signing private key and certificate do not match');
 			});
 
-			it('should encrypt EC private key when storing', async () => {
+			it('should keep EC private key as PEM when storing', async () => {
 				await samlService.setSamlPreferences({
 					signingPrivateKey: EC_TEST_PRIVATE_KEY,
 					signingCertificate: EC_TEST_CERTIFICATE,
 					metadata: mockSamlConfig.metadata,
 				});
 
-				expect(cipher.encryptV2).toHaveBeenCalledWith(EC_TEST_PRIVATE_KEY);
-				expect(samlService.samlPreferences.signingPrivateKey).toBe(
-					`encrypted:${EC_TEST_PRIVATE_KEY}`,
-				);
+				expect(cipher.encryptV2).not.toHaveBeenCalled();
+				expect(samlService.samlPreferences.signingPrivateKey).toBe(EC_TEST_PRIVATE_KEY);
 			});
 
 			it('should decrypt EC private key via getDecryptedSigningPrivateKey', async () => {
@@ -1852,7 +1858,7 @@ describe('SamlService', () => {
 
 		beforeEach(() => {
 			vi.spyOn(samlService, 'loadSamlify').mockResolvedValue(undefined);
-			vi.spyOn(samlService['validator'], 'validateMetadata').mockResolvedValue(true);
+			vi.spyOn(validator, 'validateMetadata').mockResolvedValue(true);
 		});
 
 		test('fetches metadata with SSRF protection disabled', async () => {
@@ -1949,10 +1955,9 @@ describe('SamlService', () => {
 			const getStoredIdp = vi
 				.spyOn(samlService, 'getIdentityProviderInstance')
 				.mockReturnValue(mock<IdentityProviderInstance>());
-			const createFromMetadata = vi
-				// eslint-disable-next-line @typescript-eslint/no-explicit-any
-				.spyOn(samlService as any, 'createIdentityProviderFromMetadata')
-				.mockResolvedValue(overrideIdp);
+			const fromMetadata = vi
+				.spyOn(samlDriver, 'identityProviderFromMetadata')
+				.mockResolvedValue(overrideIdp as unknown as IdentityProviderInstance);
 
 			const serviceProviderInstance = mock<ServiceProviderInstance>();
 			serviceProviderInstance.parseLoginResponse.mockResolvedValue({
@@ -1975,7 +1980,7 @@ describe('SamlService', () => {
 			const req = { body: {} } as express.Request;
 			await samlService.getAttributesFromLoginResponse(req, 'post', overrideMetadata);
 
-			expect(createFromMetadata).toHaveBeenCalledWith(overrideMetadata);
+			expect(fromMetadata).toHaveBeenCalledWith(overrideMetadata);
 			expect(getStoredIdp).not.toHaveBeenCalled();
 			expect(serviceProviderInstance.parseLoginResponse).toHaveBeenCalledWith(overrideIdp, 'post', {
 				body: req.body,

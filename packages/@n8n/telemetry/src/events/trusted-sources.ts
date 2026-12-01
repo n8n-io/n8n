@@ -5,9 +5,9 @@ import { defineTelemetryEvents } from '../define';
 /** How a source is configured, as enums only: no issuer, endpoints or client credentials. */
 const configFacets = {
 	discovery_mode: z
-		.enum(['auto', 'manual'])
+		.enum(['auto', 'manual', 'none'])
 		.describe(
-			"'auto' resolves the issuer's well-known documents; 'manual' uses admin-entered URLs",
+			"'auto' resolves the issuer's well-known documents; 'manual' uses admin-entered URLs; 'none' for a source with nothing to discover, such as a SAML source",
 		),
 	client_kind: z
 		.enum(['registered', 'virtual'])
@@ -15,7 +15,7 @@ const configFacets = {
 		.describe('Null when the source has no OAuth2 client configured'),
 	// Keep in sync with `SurfaceIdSchema` in @n8n/inbound-auth; the typed `track` call fails otherwise.
 	surfaces: z
-		.array(z.enum(['public-api', 'instance-mcp', 'trigger', 'apps']))
+		.array(z.enum(['public-api', 'instance-mcp', 'trigger', 'apps', 'sso-login']))
 		.describe('The surfaces the source may authenticate on'),
 	identity_subject: z
 		.enum(['n8n-user-id', 'binding'])
@@ -75,7 +75,7 @@ export const TRUSTED_SOURCES_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			source_id: z.string(),
 			surface: z
-				.enum(['public-api', 'instance-mcp', 'trigger', 'apps'])
+				.enum(['public-api', 'instance-mcp', 'trigger', 'apps', 'sso-login'])
 				.describe('The surface the first authenticated request arrived on'),
 		}),
 	},

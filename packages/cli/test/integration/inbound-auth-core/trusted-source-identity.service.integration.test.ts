@@ -53,7 +53,7 @@ let seeded = 0;
 
 async function seedSource(
 	identity: Partial<TrustedSourceIdentity> = {},
-	managedBy: Exclude<ManagedBy, 'sso'> = 'admin',
+	managedBy: ManagedBy = 'admin',
 	version: 1 | 2 = 2,
 ): Promise<TrustedSource> {
 	seeded += 1;

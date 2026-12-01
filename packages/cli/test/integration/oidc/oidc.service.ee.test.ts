@@ -11,7 +11,12 @@ vi.mock('openid-client', async () => ({
 
 import type { OidcConfigDto, ProvisioningConfigDto } from '@n8n/api-types';
 import { LicenseState } from '@n8n/backend-common';
-import { createTeamProject, getProjectRoleForUser, testDb } from '@n8n/backend-test-utils';
+import {
+	createTeamProject,
+	getProjectRoleForUser,
+	testDb,
+	testModules,
+} from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import {
 	AuthIdentityRepository,
@@ -22,6 +27,7 @@ import {
 	RoleMappingRuleRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { SSO_OIDC_TRUSTED_SOURCE_ID } from '@n8n/inbound-auth';
 import { DataSource, type Repository } from '@n8n/typeorm';
 import type * as mocked_oidc_client from 'openid-client';
 // Assigned in beforeAll rather than top-level await (tsconfig module forbids TLA).
@@ -33,13 +39,16 @@ beforeAll(async () => {
 import { BadRequestError, ForbiddenError, UserError } from '@n8n/errors';
 import { License } from '@/license';
 import { ProvisioningService } from '@/modules/provisioning.ee/provisioning.service.ee';
+import { TrustedSourceRepository } from '@/modules/inbound-auth-core/database/repositories/trusted-source.repository';
 import { OIDC_CLIENT_SECRET_REDACTED_VALUE } from '@/modules/sso-oidc/constants';
 import { OidcService } from '@/modules/sso-oidc/oidc.service.ee';
+import { SsoTrustedSourceService } from '@/sso.ee/sso-trusted-source.service';
 import { JwtService } from '@n8n/backend-services';
 import { createCustomRoleWithScopes, createScope } from '@test-integration/db/roles';
 import { createUser, createUserShell } from '@test-integration/db/users';
 
 beforeAll(async () => {
+	await testModules.loadModules(['inbound-auth-core']);
 	await testDb.init();
 });
 
@@ -111,8 +120,14 @@ describe('OIDC service', () => {
 			const loadedConfig = await oidcService.loadConfig();
 
 			expect(loadedConfig.clientId).toEqual('test-client-id');
-			// The secret should be encrypted and not match the original value
-			expect(loadedConfig.clientSecret).not.toEqual('test-client-secret');
+			expect(loadedConfig.clientSecret).toEqual('test-client-secret');
+			// The settings live in the trusted source, whose row is encrypted as a whole
+			const row = await Container.get(TrustedSourceRepository).findById(
+				SSO_OIDC_TRUSTED_SOURCE_ID,
+				{},
+			);
+			expect(row?.config).toBeDefined();
+			expect(row?.config).not.toContain('test-client-secret');
 			expect(loadedConfig.discoveryEndpoint.toString()).toEqual(
 				'https://example.com/.well-known/openid-configuration',
 			);
@@ -132,7 +147,7 @@ describe('OIDC service', () => {
 			};
 
 			await oidcService.updateConfig(newConfig);
-			const loadedConfig = await oidcService.loadConfig(true);
+			const loadedConfig = await oidcService.loadConfig();
 
 			expect(loadedConfig.clientId).toEqual('test-client-id');
 			// The secret should be encrypted and not match the original value
@@ -172,7 +187,7 @@ describe('OIDC service', () => {
 
 			await oidcService.updateConfig(newConfig);
 
-			const loadedConfig = await oidcService.loadConfig(true);
+			const loadedConfig = await oidcService.loadConfig();
 
 			expect(loadedConfig.clientId).toEqual('test-client-id');
 			// The secret should be encrypted and not match the original value
@@ -614,6 +629,12 @@ describe('OIDC service', () => {
 	});
 
 	describe('loginUser', () => {
+		// The ID token check against the source's keys needs a reachable provider; the login logic is
+		// what these cases cover.
+		beforeEach(() => {
+			vi.spyOn(Container.get(SsoTrustedSourceService), 'verifyIdToken').mockResolvedValue({});
+		});
+
 		it('should handle new user login with valid callback URL', async () => {
 			const state = oidcService.generateState();
 			const nonce = oidcService.generateNonce();

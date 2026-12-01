@@ -37,6 +37,9 @@ import * as ssoHelpers from '@/sso.ee/sso-helpers';
 
 import { OIDC_PREFERENCES_DB_KEY } from '../constants';
 import { OidcService } from '../oidc.service.ee';
+import type { SsoTrustedSourceService } from '@/sso.ee/sso-trusted-source.service';
+
+const ssoTrustedSources = mock<SsoTrustedSourceService>();
 
 describe('OidcService', () => {
 	let oidcService: OidcService;
@@ -127,6 +130,7 @@ describe('OidcService', () => {
 			provisioningService,
 			outboundHttp,
 			personRepository,
+			ssoTrustedSources,
 		);
 
 		await oidcService.init();
@@ -387,11 +391,9 @@ describe('OidcService', () => {
 				emailVerifiedRequired: true,
 			} as any as OidcConfigDto);
 
-			expect(settingsRepository.save).toHaveBeenCalledWith(
-				expect.objectContaining({
-					key: OIDC_PREFERENCES_DB_KEY,
-					value: expect.stringContaining('"emailVerifiedRequired":true'),
-				}),
+			expect(ssoTrustedSources.saveOidcSettings).toHaveBeenCalledWith(
+				expect.objectContaining({ emailVerifiedRequired: true }),
+				expect.any(String),
 			);
 		});
 
@@ -1185,6 +1187,7 @@ describe('OidcService', () => {
 				provisioningService,
 				realOutboundHttp,
 				personRepository,
+				ssoTrustedSources,
 			);
 		});
 

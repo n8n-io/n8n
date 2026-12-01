@@ -1,4 +1,4 @@
-import { testDb } from '@n8n/backend-test-utils';
+import { testDb, testModules } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import { SettingsRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -10,6 +10,7 @@ import { OidcService } from '@/modules/sso-oidc/oidc.service.ee';
 import { SAML_PREFERENCES_DB_KEY } from '@/modules/sso-saml/constants';
 
 beforeAll(async () => {
+	await testModules.loadModules(['inbound-auth-core']);
 	await testDb.init();
 });
 
@@ -57,7 +58,7 @@ describe('SsoInstanceSettingsLoader → OIDC', () => {
 		await loader.run();
 
 		const oidcService = Container.get(OidcService);
-		const config = await oidcService.loadConfig(true);
+		const config = await oidcService.loadConfig();
 
 		expect(config.clientId).toBe('my-client-id');
 		expect(config.clientSecret).toBe('my-actual-secret');

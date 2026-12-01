@@ -17,6 +17,7 @@ import { SsoAccessDeniedError } from '@/modules/provisioning.ee/errors/sso-acces
 import { AuthlessRequest } from '@/requests';
 import { sendErrorResponse } from '@/response-helper';
 import { isSamlLicensedAndEnabled } from '@/sso.ee/sso-helpers';
+import { SsoLoginDisabledError } from '@/sso.ee/sso-trusted-source.service';
 import { getChangedFields } from '@/utils/changed-fields';
 
 import { SamlEmailNotVerifiedError } from './errors/saml-email-not-verified.error';
@@ -180,15 +181,7 @@ export class SamlController {
 
 				// Only sign in user if SAML is enabled, otherwise treat as test connection
 				if (isSamlLicensedAndEnabled()) {
-					this.authService.issueCookie(
-						res,
-						loginResult.authenticatedUser,
-						true,
-						req.browserId,
-						undefined,
-						undefined,
-						'saml',
-					);
+					this.authService.issueCookie(res, loginResult.authenticatedUser, true, req.browserId);
 
 					if (loginResult.onboardingRequired) {
 						return res.redirect(this.urlService.getInstanceBaseUrl() + '/saml/onboarding');
@@ -222,6 +215,10 @@ export class SamlController {
 			if (error instanceof SsoAccessDeniedError) {
 				return res.redirect(this.urlService.getInstanceBaseUrl() + SSO_ACCESS_DENIED_REDIRECT_PATH);
 			}
+			// No trusted source for the login: refused as it is, without the generic wrapping.
+			if (error instanceof SsoLoginDisabledError) {
+				return sendErrorResponse(res, error);
+			}
 			// Need to manually send the error response since we're using templates
 			return sendErrorResponse(
 				res,
@@ -254,6 +251,29 @@ export class SamlController {
 		}
 
 		return await this.handleInitSSO(res, validateRedirectUrl(redirectUrl));
+	}
+
+	/**
+	 * Browser-facing SAML login. n8n's own authorize endpoint sends a trigger visitor here so the
+	 * login starts at the identity provider without the sign-in page. The redirect binding answers
+	 * with a redirect; the POST binding renders the auto-submitting form, as `initsso` does.
+	 */
+	@Get('/login', { middlewares: [samlLicensedAndEnabledMiddleware], skipAuth: true })
+	async redirectToAuthProvider(
+		req: AuthlessRequest<{}, {}, {}, { redirect?: string }>,
+		res: Response,
+	) {
+		const relayState = validateRedirectUrl(req.query.redirect ?? '');
+		const result = await this.samlService.getLoginRequestUrl(relayState);
+		if (result?.binding === 'redirect') {
+			res.redirect(result.context.context);
+			return;
+		}
+		if (result?.binding === 'post') {
+			res.send(getInitSSOFormView(result.context as PostBindingContext, res.locals.cspNonce));
+			return;
+		}
+		throw new AuthError('SAML redirect failed, please check your SAML configuration.');
 	}
 
 	/**

@@ -18,6 +18,7 @@ import {
 import { SsoAccessDeniedError } from '@/modules/provisioning.ee/errors/sso-access-denied.error';
 import { AuthlessRequest } from '@/requests';
 import { isOidcCurrentAuthenticationMethod } from '@/sso.ee/sso-helpers';
+import { SsoLoginDisabledError } from '@/sso.ee/sso-trusted-source.service';
 import { getChangedFields } from '@/utils/changed-fields';
 
 import {
@@ -161,7 +162,7 @@ export class OidcController {
 			const { user, idToken } = await this.oidcService.loginUser(callbackUrl, state, nonce);
 
 			this.oidcService.assertOidcLoginEnabled();
-			this.authService.issueCookie(res, user, true, req.browserId, undefined, undefined, 'oidc');
+			this.authService.issueCookie(res, user, true, req.browserId);
 
 			// Persist the encrypted ID token so a later sign-out can perform OIDC
 			// RP-Initiated Logout with the required `id_token_hint`. The cookie's
@@ -206,6 +207,15 @@ export class OidcController {
 					authenticationMethod: 'oidc',
 				});
 				return res.redirect(this.urlService.getInstanceBaseUrl() + SSO_ACCESS_DENIED_REDIRECT_PATH);
+			}
+			// No trusted source for the login: there is no sign-in to send the visitor back to.
+			if (error instanceof SsoLoginDisabledError) {
+				this.eventService.emit('user-login-failed', {
+					userEmail: 'unknown',
+					authenticationMethod: 'oidc',
+					reason: 'oidc_login_disabled',
+				});
+				return res.status(401).send(error.message);
 			}
 			// Any other failure (IdP `error` response, invalid state/nonce, token or
 			// userinfo failure) must not dead-end on a blank error page. Record the

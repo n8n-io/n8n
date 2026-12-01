@@ -35,6 +35,7 @@ describe('SAML SSO configuration in Public API', () => {
 	let owner: User;
 	const testServer = setupTestServer({
 		endpointGroups: ['publicApi', 'saml'],
+		modules: ['inbound-auth-core'],
 	});
 	const licenseErrorMessage = new FeatureNotLicensedError('feat:saml').message;
 

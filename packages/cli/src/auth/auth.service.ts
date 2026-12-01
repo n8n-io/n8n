@@ -1,7 +1,7 @@
 import { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
-import type { AuthenticatedRequest, AuthProviderType, Person } from '@n8n/db';
+import type { AuthenticatedRequest, Person } from '@n8n/db';
 import { GLOBAL_OWNER_ROLE, InvalidAuthTokenRepository, PersonRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
@@ -34,16 +34,11 @@ interface AuthJwtPayload {
 	usedMfa?: boolean;
 	/** This indicates if the session originated from an embed login (cross-site cookie required) */
 	isEmbed?: boolean;
-	/** How the session was signed in. Absent on sessions issued before this claim existed. */
-	authMethod?: AuthProviderType;
 }
 
 interface IssuedJWT extends AuthJwtPayload {
 	exp: number;
 }
-
-const isAuthProviderType = (value: unknown): value is AuthProviderType =>
-	value === 'email' || value === 'ldap' || value === 'saml' || value === 'oidc';
 
 /**
  * A valid signature proves only that this instance signed the token, not that
@@ -56,7 +51,7 @@ const isAuthProviderType = (value: unknown): value is AuthProviderType =>
  */
 function isIssuedJWT(payload: unknown): payload is IssuedJWT {
 	if (!isRecord(payload)) return false;
-	const { id, hash, exp, browserId, usedMfa, isEmbed, authMethod } = payload;
+	const { id, hash, exp, browserId, usedMfa, isEmbed } = payload;
 	return (
 		typeof id === 'string' &&
 		id.length > 0 &&
@@ -64,8 +59,7 @@ function isIssuedJWT(payload: unknown): payload is IssuedJWT {
 		Number.isFinite(exp) &&
 		(browserId === undefined || typeof browserId === 'string') &&
 		(usedMfa === undefined || typeof usedMfa === 'boolean') &&
-		(isEmbed === undefined || typeof isEmbed === 'boolean') &&
-		(authMethod === undefined || isAuthProviderType(authMethod))
+		(isEmbed === undefined || typeof isEmbed === 'boolean')
 	);
 }
 
@@ -176,7 +170,7 @@ export class AuthService {
 					const isInvalid = await this.invalidAuthTokenRepository.existsBy({ token });
 					if (isInvalid) throw new AuthError('Unauthorized');
 
-					const [user, { usedMfa, authMethod }] = await this.resolveJwt(token, req, res);
+					const [user, { usedMfa }] = await this.resolveJwt(token, req, res);
 					const mfaEnforced = await this.mfaService.isMFAEnforced();
 
 					if (mfaEnforced && !usedMfa && !allowSkipMFA) {
@@ -207,7 +201,6 @@ export class AuthService {
 					req.user = user;
 					req.authInfo = {
 						usedMfa,
-						authMethod,
 					};
 				} catch (error) {
 					if (error instanceof JsonWebTokenError || error instanceof AuthError) {
@@ -322,9 +315,8 @@ export class AuthService {
 		browserId?: string,
 		isEmbed?: boolean,
 		cookieOverrides?: { sameSite?: 'strict' | 'lax' | 'none'; secure?: boolean },
-		authMethod?: AuthProviderType,
 	) {
-		this.setAuthCookie(res, person, usedMfa, browserId, isEmbed, cookieOverrides, authMethod);
+		this.setAuthCookie(res, person, usedMfa, browserId, isEmbed, cookieOverrides);
 		this.eventService.emit('experiment-user-first-login', { userId: person.id, at: Date.now() });
 	}
 	// EOF Experiment cleanup
@@ -337,7 +329,6 @@ export class AuthService {
 		browserId?: string,
 		isEmbed?: boolean,
 		cookieOverrides?: { sameSite?: 'strict' | 'lax' | 'none'; secure?: boolean },
-		authMethod?: AuthProviderType,
 	) {
 		// TODO: move this check to the login endpoint in AuthController
 		// If the instance has exceeded its user quota, prevent non-owners from logging in
@@ -347,7 +338,7 @@ export class AuthService {
 			throw new ForbiddenError(RESPONSE_ERROR_MESSAGES.USERS_QUOTA_REACHED);
 		}
 
-		const token = this.issueJWT(person, usedMfa, browserId, isEmbed, authMethod);
+		const token = this.issueJWT(person, usedMfa, browserId, isEmbed);
 		const { samesite, secure } = this.globalConfig.auth.cookie;
 		res.cookie(AUTH_COOKIE_NAME, token, {
 			maxAge: this.jwtExpiration * Time.seconds.toMilliseconds,
@@ -357,20 +348,13 @@ export class AuthService {
 		});
 	}
 
-	issueJWT(
-		person: Person,
-		usedMfa: boolean = false,
-		browserId?: string,
-		isEmbed?: boolean,
-		authMethod?: AuthProviderType,
-	) {
+	issueJWT(person: Person, usedMfa: boolean = false, browserId?: string, isEmbed?: boolean) {
 		const payload: AuthJwtPayload = {
 			id: person.id,
 			hash: this.createJWTHash(person),
 			browserId: browserId && this.hash(browserId),
 			usedMfa,
 			...(isEmbed && { isEmbed }),
-			...(authMethod && { authMethod }),
 		};
 		return this.jwtService.sign('session', payload, {
 			expiresIn: this.jwtExpiration,
@@ -419,20 +403,13 @@ export class AuthService {
 	 * @param cookie - The JWT string extracted from the `n8n-auth` browser cookie.
 	 */
 	async authenticateUserByCookie(cookie: string): Promise<Person> {
-		return (await this.resolveSessionByCookie(cookie)).person;
-	}
-
-	/** Like `authenticateUserByCookie`, and also tells how the session was signed in. */
-	async resolveSessionByCookie(
-		cookie: string,
-	): Promise<{ person: Person; authMethod?: AuthProviderType }> {
 		const isInvalid = await this.invalidAuthTokenRepository.existsBy({ token: cookie });
 		if (isInvalid) throw new AuthError('Unauthorized');
 
 		const { person, jwtPayload } = await this.validateToken(cookie);
 
 		await this.checkMfaGate(person, jwtPayload);
-		return { person, authMethod: jwtPayload.authMethod };
+		return person;
 	}
 
 	private async checkMfaGate(person: Person, jwtPayload: IssuedJWT): Promise<void> {
@@ -508,7 +485,7 @@ export class AuthService {
 		token: string,
 		req: AuthenticatedRequest,
 		res: Response,
-	): Promise<[Person, { usedMfa: boolean; authMethod?: AuthProviderType }]> {
+	): Promise<[Person, { usedMfa: boolean }]> {
 		const { person, jwtPayload } = await this.validateToken(token);
 
 		const browserId = this.getBrowserId(req);
@@ -529,11 +506,10 @@ export class AuthService {
 				browserId,
 				jwtPayload.isEmbed,
 				embedCookieOverrides,
-				jwtPayload.authMethod,
 			);
 		}
 
-		return [person, { usedMfa: jwtPayload.usedMfa ?? false, authMethod: jwtPayload.authMethod }];
+		return [person, { usedMfa: jwtPayload.usedMfa ?? false }];
 	}
 
 	generateEmailChangeUrl(person: Person, newEmail: string) {

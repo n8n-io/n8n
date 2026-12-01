@@ -108,15 +108,7 @@ describe('AuthController', () => {
 
 			expect(ldapService.handleLogin).toHaveBeenCalledWith(body.emailOrLdapLoginId, body.password);
 
-			expect(authService.issueCookie).toHaveBeenCalledWith(
-				res,
-				member,
-				false,
-				browserId,
-				undefined,
-				undefined,
-				'ldap',
-			);
+			expect(authService.issueCookie).toHaveBeenCalledWith(res, member, false, browserId);
 			expect(eventsService.emit).toHaveBeenCalledWith('user-logged-in', {
 				user: member,
 				authenticationMethod: 'ldap',
@@ -235,15 +227,7 @@ describe('AuthController', () => {
 				body.emailOrLdapLoginId,
 				body.password,
 			);
-			expect(authService.issueCookie).toHaveBeenCalledWith(
-				res,
-				member,
-				false,
-				'1',
-				undefined,
-				undefined,
-				'email',
-			);
+			expect(authService.issueCookie).toHaveBeenCalledWith(res, member, false, '1');
 		});
 	});
 

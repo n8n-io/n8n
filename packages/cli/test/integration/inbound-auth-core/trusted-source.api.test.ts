@@ -86,8 +86,8 @@ async function bind(sourceId: string, subject: string) {
 
 async function storedClient(id: string) {
 	await cacheService.reset();
-	const source = await store.getById(id);
-	return source?.config.authentication.client;
+	const authentication = (await store.getById(id))?.config.authentication;
+	return authentication?.type === 'oauth2' ? authentication.client : undefined;
 }
 
 beforeAll(async () => {
@@ -241,7 +241,7 @@ describe('POST /trusted-sources', () => {
 			'a system-only setting',
 			{ config: { ...minimalConfig(), identity: { subject: 'n8n-user-id' } } },
 			['config', 'identity', 'subject'],
-			/only allowed on built-in sources/,
+			/only allowed on system-managed sources/,
 		],
 		[
 			'a value outside the schema bounds',
@@ -571,7 +571,7 @@ describe('PATCH /trusted-sources/:id', () => {
 		expect(response.statusCode).toBe(400);
 		expect(response.body).toMatchObject({
 			path: ['config', 'authentication', 'keys', 'kind'],
-			message: expect.stringMatching(/only allowed on built-in sources/),
+			message: expect.stringMatching(/only allowed on system-managed sources/),
 		});
 		expect((await rows.findOneByOrFail({ id })).name).toBe('Acme');
 	});

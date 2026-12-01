@@ -1,4 +1,4 @@
-import { testDb } from '@n8n/backend-test-utils';
+import { testDb, testModules } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import { SettingsRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -10,6 +10,7 @@ import { SAML_PREFERENCES_DB_KEY } from '@/modules/sso-saml/constants';
 import { SamlService } from '@/modules/sso-saml/saml.service.ee';
 
 beforeAll(async () => {
+	await testModules.loadModules(['inbound-auth-core']);
 	await testDb.init();
 });
 

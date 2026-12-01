@@ -31,18 +31,18 @@ export const RoleMappingRuleSchema = z.object({
 });
 export type RoleMappingRule = z.infer<typeof RoleMappingRuleSchema>;
 
-export const SurfaceIdSchema = z.enum(['public-api', 'instance-mcp', 'trigger', 'apps']);
+// `sso-login` is the n8n sign-in itself: only the built-in SSO sources carry it.
+export const SurfaceIdSchema = z.enum([
+	'public-api',
+	'instance-mcp',
+	'trigger',
+	'apps',
+	'sso-login',
+]);
 export type SurfaceId = z.infer<typeof SurfaceIdSchema>;
 
-/**
- * `system` is the instance's own OAuth2 server, `admin` a source an admin created, `sso` the
- * source derived from the active SAML or OIDC login. Only `admin` rows are written through the API.
- */
-export const ManagedBySchema = z.enum(['system', 'admin', 'sso']);
+export const ManagedBySchema = z.enum(['system', 'admin']);
 export type ManagedBy = z.infer<typeof ManagedBySchema>;
-
-/** Built-in sources are owned by n8n itself: their config may use the local keystore and virtual clients. */
-export const isBuiltInManagedBy = (managedBy: ManagedBy): boolean => managedBy !== 'admin';
 
 // An admin-supplied endpoint is fetched server-side, so it must be https.
 export const HttpsUrl = z
@@ -96,8 +96,38 @@ export const Oauth2AuthenticationSchema = z.object({
 });
 export type Oauth2Authentication = z.infer<typeof Oauth2AuthenticationSchema>;
 
+/**
+ * SAML is not OAuth2: no client, no token endpoint, no key URL. The source holds the identity
+ * provider metadata and the binding and signing settings the login needs; the XML handling stays
+ * with the SAML library. Only the SSO login reads it.
+ */
+export const SamlAuthenticationSchema = z.object({
+	type: z.literal('saml'),
+	// Empty until the admin supplies it: the SSO page saves the other settings before the metadata.
+	metadata: z.string().default(''),
+	metadataUrl: z.string().min(1).optional(),
+	loginBinding: z.enum(['redirect', 'post']).default('redirect'),
+	acsBinding: z.enum(['redirect', 'post']).default('post'),
+	authnRequestsSigned: z.boolean().default(false),
+	wantAssertionsSigned: z.boolean().default(true),
+	wantMessageSigned: z.boolean().default(true),
+	signatureConfig: z
+		.object({
+			prefix: z.string(),
+			location: z.object({
+				reference: z.string(),
+				action: z.enum(['before', 'after', 'prepend', 'append']),
+			}),
+		})
+		.optional(),
+});
+export type SamlAuthentication = z.infer<typeof SamlAuthenticationSchema>;
+
 /** Discriminated on `type`. A new authentication method is a new member here, not a new config version. */
-export const AuthenticationSchema = z.discriminatedUnion('type', [Oauth2AuthenticationSchema]);
+export const AuthenticationSchema = z.discriminatedUnion('type', [
+	Oauth2AuthenticationSchema,
+	SamlAuthenticationSchema,
+]);
 export type TrustedSourceAuthentication = z.infer<typeof AuthenticationSchema>;
 
 /**
@@ -151,6 +181,50 @@ export const IdentitySchema = IdentityV1Schema.extend({
 });
 export type TrustedSourceIdentity = z.infer<typeof IdentitySchema>;
 
+/** SAML attributes read into the user, as the SSO page names them. */
+export const SamlAttributeMappingSchema = z.object({
+	email: z.string(),
+	firstName: z.string(),
+	lastName: z.string(),
+	userPrincipalName: z.string(),
+	emailVerified: z.string().optional(),
+	n8nInstanceRole: z.string().optional(),
+	n8nProjectRoles: z.array(z.string()).optional(),
+});
+export type SamlAttributeMapping = z.infer<typeof SamlAttributeMappingSchema>;
+
+export const OidcPromptSchema = z.enum(['none', 'login', 'consent', 'select_account', 'create']);
+
+/**
+ * The n8n sign-in settings a built-in SSO source carries besides the protocol: the switch, and
+ * what the SSO page shows and the login flow reads. The source is the only place they live.
+ * Only system-managed sources hold this block.
+ */
+export const SsoLoginSettingsSchema = z.object({
+	enabled: z.boolean().default(false),
+	emailVerifiedRequired: z.boolean().optional(),
+	oidc: z
+		.object({
+			prompt: OidcPromptSchema.default('select_account'),
+			acrValues: z.array(z.string()).default([]),
+			additionalScopes: z.string().default(''),
+			rpInitiatedLogoutEnabled: z.boolean().default(false),
+		})
+		.optional(),
+	saml: z
+		.object({
+			label: z.string().default('SAML'),
+			ignoreSSL: z.boolean().default(false),
+			relayState: z.string().default(''),
+			mapping: SamlAttributeMappingSchema.optional(),
+			// Plain PEM: the whole config document is encrypted at rest.
+			signingPrivateKey: z.string().optional(),
+			signingCertificate: z.string().optional(),
+		})
+		.optional(),
+});
+export type SsoLoginSettings = z.infer<typeof SsoLoginSettingsSchema>;
+
 export const TrustedSourceConfigV1Schema = z.object({
 	version: z.literal(1),
 	// No default: the authentication method is an explicit choice.
@@ -163,6 +237,7 @@ export type TrustedSourceConfigV1Input = z.input<typeof TrustedSourceConfigV1Sch
 export const TrustedSourceConfigV2Schema = TrustedSourceConfigV1Schema.extend({
 	version: z.literal(2),
 	identity: IdentitySchema.default({}),
+	login: SsoLoginSettingsSchema.optional(),
 });
 export type TrustedSourceConfigV2 = z.infer<typeof TrustedSourceConfigV2Schema>;
 export type TrustedSourceConfigV2Input = z.input<typeof TrustedSourceConfigV2Schema>;
@@ -190,6 +265,7 @@ export const TrustedSourceConfigSchema = z
 		const provisionPerson =
 			config.version === 1 ? config.identity.provision.human : config.identity.provision.person;
 		if (
+			authentication.type === 'oauth2' &&
 			authentication.discovery.mode === 'manual' &&
 			authentication.keys.kind === 'jwks-uri' &&
 			!authentication.discovery.jwksUri &&
@@ -255,11 +331,25 @@ export type TrustedSourceConfig = z.infer<typeof TrustedSourceConfigSchema>;
  */
 export const trustedSourceConfigSchemaFor = (managedBy: ManagedBy) =>
 	TrustedSourceConfigSchema.superRefine((config, ctx) => {
-		if (isBuiltInManagedBy(managedBy)) return;
+		if (managedBy === 'system') return;
+		if (config.surfaces['sso-login'] !== undefined) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: "surface 'sso-login' is only allowed on system-managed sources",
+				path: ['surfaces', 'sso-login'],
+			});
+		}
+		if ('login' in config && config.login !== undefined) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: "'login' is only allowed on system-managed sources",
+				path: ['login'],
+			});
+		}
 		if (config.identity.subject === 'n8n-user-id') {
 			ctx.addIssue({
 				code: z.ZodIssueCode.custom,
-				message: "identity.subject 'n8n-user-id' is only allowed on built-in sources",
+				message: "identity.subject 'n8n-user-id' is only allowed on system-managed sources",
 				path: ['identity', 'subject'],
 			});
 		}
@@ -268,14 +358,15 @@ export const trustedSourceConfigSchemaFor = (managedBy: ManagedBy) =>
 			if (config.authentication.keys.kind === 'local-keystore') {
 				ctx.addIssue({
 					code: z.ZodIssueCode.custom,
-					message: "authentication.keys.kind 'local-keystore' is only allowed on built-in sources",
+					message:
+						"authentication.keys.kind 'local-keystore' is only allowed on system-managed sources",
 					path: ['authentication', 'keys', 'kind'],
 				});
 			}
 			if (config.authentication.client?.kind === 'virtual') {
 				ctx.addIssue({
 					code: z.ZodIssueCode.custom,
-					message: "authentication.client.kind 'virtual' is only allowed on built-in sources",
+					message: "authentication.client.kind 'virtual' is only allowed on system-managed sources",
 					path: ['authentication', 'client', 'kind'],
 				});
 			}

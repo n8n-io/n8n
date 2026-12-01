@@ -15,7 +15,7 @@ import type {
 } from '@modelcontextprotocol/sdk/shared/auth.js';
 import type { McpClientConnectedPeriod, McpClientTypeFilter } from '@n8n/api-types';
 import { getMcpClientType, MCP_CLIENT_TYPE_FILTER_BUCKETS } from '@n8n/api-types';
-import { Logger } from '@n8n/backend-common';
+import { isEnvFeatureEnabled, Logger } from '@n8n/backend-common';
 import { EventService, UrlService } from '@n8n/backend-services';
 import { ProtectedResourceRegistry, type ProtectedResource } from '@n8n/backend-services/auth';
 import { GlobalConfig } from '@n8n/config';
@@ -27,6 +27,7 @@ import type { Response } from 'express';
 
 import { AuthService } from '@/auth/auth.service';
 import { ForbiddenError } from '@n8n/errors';
+import { isOidcLicensedAndEnabled, isSamlLicensedAndEnabled } from '@/sso.ee/sso-helpers';
 import { UserManagementMailer } from '@/user-management/email';
 
 import type { OAuthClient } from './database/entities/oauth-client.entity';
@@ -39,8 +40,6 @@ import { OAuthGrantService } from './oauth-grant.service';
 import { OAuthTokenService } from './oauth-token.service';
 import { OAuthClientLimitReachedError } from './oauth.errors';
 import { isSameProtectedResource } from './resource-identity';
-import { brokeredTokenClaims, isSsoSession, requiresSsoLogin } from './sso-login';
-import { isOidcCurrentAuthenticationMethod } from '@/sso.ee/sso-helpers';
 
 /** Maximum number of redirect URIs per client */
 const MAX_REDIRECT_URIS = 10;
@@ -483,18 +482,19 @@ export class OAuthServerService implements OAuthServerProvider {
 				...(requestedScopes && requestedScopes.length > 0 && { requestedScopes }),
 			};
 
-			// An SSO-only trigger takes its visitor through the company SSO before consent.
-			const ssoLogin = targetResource ? requiresSsoLogin(targetResource) : false;
+			const session = await this.tryAutoApproveConsent(res, sessionPayload, client);
 
-			const autoApproval = await this.tryAutoApproveConsent(res, sessionPayload, client, ssoLogin);
-
-			if (autoApproval) {
-				res.redirect(autoApproval.redirectUrl);
+			if (session.redirectUrl) {
+				res.redirect(session.redirectUrl);
 				return;
 			}
 
 			const flowId = this.oauthSessionService.createSession(res, sessionPayload);
-			res.redirect(ssoLogin ? this.ssoLoginUrl(flowId) : `/oauth/consent?flow=${flowId}`);
+			const consentPath = `/oauth/consent?flow=${flowId}`;
+			// A visitor without a session starts at the SSO login when SAML or OIDC is on, instead
+			// of the sign-in page the consent page would send them to. A signed-in visitor, whatever
+			// the sign-in method, goes to consent as before.
+			res.redirect((session.signedIn ? null : this.ssoLoginUrl(consentPath)) ?? consentPath);
 		} catch (error) {
 			if (error instanceof InvalidResourceIndicatorError) {
 				this.logger.warn('Rejecting OAuth authorization request with invalid resource', {
@@ -575,7 +575,6 @@ export class OAuthServerService implements OAuthServerProvider {
 				client.client_id,
 				approvedResource,
 				grantedScopes,
-				brokeredTokenClaims(grantedResource),
 			);
 
 			await this.tokenService.saveTokenPair(
@@ -640,27 +639,22 @@ export class OAuthServerService implements OAuthServerProvider {
 		return await this.tokenService.verifyAccessToken(token);
 	}
 
+	/**
+	 * Reuses a stored consent for the signed-in visitor. `signedIn` tells the caller whether the
+	 * request carried a valid session at all; an expired cookie counts as no session.
+	 */
 	private async tryAutoApproveConsent(
 		res: Response,
 		sessionPayload: OAuthSessionPayload,
 		client: OAuthClientInformationFull,
-		ssoLogin = false,
-	): Promise<{ redirectUrl: string } | null> {
+	): Promise<{ signedIn: boolean; redirectUrl?: string }> {
 		const req = res.req;
 		const cookie = this.authService.getCookieToken(req);
 		if (cookie) {
 			let user: User | undefined;
 
 			try {
-				const session = await this.authService.resolveSessionByCookie(cookie);
-				if (ssoLogin && !isSsoSession(session.authMethod)) {
-					// Fail closed: a session from another sign-in never skips the SSO login.
-					this.logger.debug('Auto-approval skipped: the resource requires an SSO session', {
-						clientId: client.client_id,
-					});
-				} else {
-					user = session.person;
-				}
+				user = await this.authService.authenticateUserByCookie(cookie);
 			} catch (error) {
 				this.logger.debug('Auto-approval failed: user not authenticated', {
 					clientId: client.client_id,
@@ -669,29 +663,29 @@ export class OAuthServerService implements OAuthServerProvider {
 
 			if (user) {
 				const reuseResult = await this.oauthConsentService.tryReuseConsent(user, sessionPayload);
-				if (reuseResult) {
-					return { redirectUrl: reuseResult.redirectUrl };
-				}
+				return { signedIn: true, ...(reuseResult && { redirectUrl: reuseResult.redirectUrl }) };
 			}
 		}
 
-		return null;
+		return { signedIn: false };
 	}
 
 	/**
-	 * Where an SSO-only flow sends the visitor before consent. OIDC has a login route the browser
-	 * can be sent to; SAML starts from the sign-in page, whose SSO button keeps the redirect. Both
-	 * take `redirect` as a same-origin path and validate it before they follow it.
+	 * Where a visitor without a session starts the login. Ships dark: set
+	 * `N8N_ENV_FEAT_SSO_TRIGGER_LOGIN=true` to send them to the active SAML or OIDC login, which
+	 * returns to `consentPath` after the identity provider. `null` keeps the consent page, whose
+	 * sign-in redirect shows the sign-in page first.
 	 */
-	private ssoLoginUrl(flowId: string): string {
-		const returnTo = `/oauth/consent?flow=${flowId}`;
-		const baseUrl = this.urlService.getInstanceBaseUrl();
-		if (isOidcCurrentAuthenticationMethod()) {
-			const restEndpoint = this.globalConfig.endpoints.rest;
-			return `${baseUrl}/${restEndpoint}/sso/oidc/login?redirect=${encodeURIComponent(returnTo)}`;
-		}
-		// The sign-in page keeps `redirect` URL-encoded once more, as the router does.
-		return `${baseUrl}/signin?redirect=${encodeURIComponent(encodeURIComponent(returnTo))}`;
+	private ssoLoginUrl(consentPath: string): string | null {
+		if (!isEnvFeatureEnabled('N8N_ENV_FEAT_SSO_TRIGGER_LOGIN')) return null;
+		const protocol = isOidcLicensedAndEnabled()
+			? 'oidc'
+			: isSamlLicensedAndEnabled()
+				? 'saml'
+				: null;
+		if (!protocol) return null;
+		const restEndpoint = this.globalConfig.endpoints.rest;
+		return `${this.urlService.getInstanceBaseUrl()}/${restEndpoint}/sso/${protocol}/login?redirect=${encodeURIComponent(consentPath)}`;
 	}
 
 	// Resources without `isAvailable` are treated as always available.

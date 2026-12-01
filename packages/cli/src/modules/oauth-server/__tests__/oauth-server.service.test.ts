@@ -39,16 +39,9 @@ import { OAuthConsentService } from '../oauth-consent.service';
 import { OAuthServerService } from '../oauth-server.service';
 import { OAuthSessionService } from '../oauth-session.service';
 import { OAuthTokenService } from '../oauth-token.service';
-import { isOidcCurrentAuthenticationMethod } from '@/sso.ee/sso-helpers';
-
-vi.mock('@/sso.ee/sso-helpers', () => ({
-	isOidcCurrentAuthenticationMethod: vi.fn(),
-}));
 
 const SUPPORTED_SCOPES = ['tool:listWorkflows', 'tool:getWorkflowDetails'];
 const TEST_RESOURCE_URL = 'https://n8n.example.com/mcp-server/http';
-/** A form trigger whose only accepted trusted source is the built-in SSO source. */
-const SSO_RESOURCE_URL = 'https://n8n.example.com/webhook/sso-form';
 /** Flow id the mocked session service hands back for each pending authorization. */
 const FLOW_ID = 'ktest00-0123456789abcdef01234567';
 
@@ -111,21 +104,10 @@ describe('OAuthServerService', () => {
 			isAvailable: isResourceAvailable,
 			authorize: async () => true,
 		});
-		// A trigger that accepts only the built-in SSO source.
-		resourceRegistry.register({
-			surface: 'trigger',
-			id: 'sso-form',
-			isFirstParty: true,
-			getResourceUrl: () => SSO_RESOURCE_URL,
-			getAudiences: () => [SSO_RESOURCE_URL],
-			getAcceptedSourceIds: () => ['sso'],
-			scopes: [],
-			authorize: async () => true,
-		});
 
 		service = new OAuthServerService(
 			logger,
-			mockInstance(GlobalConfig, { endpoints: { rest: 'rest' } }),
+			mockInstance(GlobalConfig),
 			oauthSessionService,
 			oauthClientRepository,
 			tokenService,
@@ -825,9 +807,7 @@ describe('OAuthServerService', () => {
 			beforeEach(() => {
 				getAllowedRedirectUris.mockResolvedValue(['https://example.com/callback']);
 				authService.getCookieToken.mockReturnValue('valid-cookie');
-				authService.resolveSessionByCookie.mockResolvedValue({
-					person: mock<Person>({ id: 'user-1' }),
-				});
+				authService.authenticateUserByCookie.mockResolvedValue(mock<Person>({ id: 'user-1' }));
 			});
 
 			it('mints a code and skips the consent screen when a grant is reused', async () => {
@@ -853,98 +833,6 @@ describe('OAuthServerService', () => {
 
 				expect(oauthSessionService.createSession).toHaveBeenCalled();
 				expect(res.redirect).toHaveBeenCalledWith(`/oauth/consent?flow=${FLOW_ID}`);
-			});
-		});
-
-		describe('a resource that accepts only the SSO source', () => {
-			const client = {
-				client_id: SSO_RESOURCE_URL,
-				client_name: 'Form',
-				redirect_uris: [SSO_RESOURCE_URL],
-				grant_types: ['authorization_code'],
-				token_endpoint_auth_method: 'none',
-				response_types: ['code'],
-				scope: '',
-				logo_uri: undefined,
-				tos_uri: undefined,
-			};
-			const params = {
-				redirectUri: SSO_RESOURCE_URL,
-				codeChallenge: 'challenge-123',
-				state: 'state-xyz',
-				resource: new URL(SSO_RESOURCE_URL),
-			};
-			const consentPath = encodeURIComponent(`/oauth/consent?flow=${FLOW_ID}`);
-
-			beforeEach(() => {
-				urlServiceMock.getInstanceBaseUrl.mockReturnValue('https://n8n.example.com');
-				vi.mocked(isOidcCurrentAuthenticationMethod).mockReturnValue(true);
-			});
-
-			afterEach(() => {
-				// Implementations outlive `clearAllMocks`: leave the later tests what they expect.
-				authService.getCookieToken.mockReturnValue(undefined);
-				authService.resolveSessionByCookie.mockReset();
-				oauthConsentService.tryReuseConsent.mockResolvedValue(null);
-			});
-
-			it('sends a visitor without a session to the OIDC login and back to consent', async () => {
-				const res = mock<Response>();
-				authService.getCookieToken.mockReturnValue(undefined);
-
-				await service.authorize(client, params, res);
-
-				expect(oauthSessionService.createSession).toHaveBeenCalled();
-				expect(res.redirect).toHaveBeenCalledWith(
-					`https://n8n.example.com/rest/sso/oidc/login?redirect=${consentPath}`,
-				);
-			});
-
-			it('sends a visitor to the sign-in page when the login is SAML', async () => {
-				const res = mock<Response>();
-				authService.getCookieToken.mockReturnValue(undefined);
-				vi.mocked(isOidcCurrentAuthenticationMethod).mockReturnValue(false);
-
-				await service.authorize(client, params, res);
-
-				expect(res.redirect).toHaveBeenCalledWith(
-					`https://n8n.example.com/signin?redirect=${encodeURIComponent(consentPath)}`,
-				);
-			});
-
-			it('does not reuse a consent for a session that did not sign in through SSO', async () => {
-				const res = mock<Response>();
-				authService.getCookieToken.mockReturnValue('valid-cookie');
-				authService.resolveSessionByCookie.mockResolvedValue({
-					person: mock<Person>({ id: 'user-1' }),
-					authMethod: 'email',
-				});
-
-				await service.authorize(client, params, res);
-
-				expect(oauthConsentService.tryReuseConsent).not.toHaveBeenCalled();
-				expect(res.redirect).toHaveBeenCalledWith(
-					`https://n8n.example.com/rest/sso/oidc/login?redirect=${consentPath}`,
-				);
-			});
-
-			it('reuses a consent for a session that signed in through SSO', async () => {
-				const res = mock<Response>();
-				authService.getCookieToken.mockReturnValue('valid-cookie');
-				authService.resolveSessionByCookie.mockResolvedValue({
-					person: mock<Person>({ id: 'user-1' }),
-					authMethod: 'oidc',
-				});
-				oauthConsentService.tryReuseConsent.mockResolvedValue({
-					redirectUrl: `${SSO_RESOURCE_URL}?code=reused&state=state-xyz`,
-				});
-
-				await service.authorize(client, params, res);
-
-				expect(oauthConsentService.tryReuseConsent).toHaveBeenCalled();
-				expect(res.redirect).toHaveBeenCalledWith(
-					`${SSO_RESOURCE_URL}?code=reused&state=state-xyz`,
-				);
 			});
 		});
 
@@ -1356,7 +1244,6 @@ describe('OAuthServerService', () => {
 				'client-123',
 				'https://n8n.example.com/mcp-server/http',
 				['workflow:read'],
-				undefined,
 			);
 			expect(tokenService.saveTokenPair).toHaveBeenCalledWith(
 				'access-token-123',
@@ -1503,7 +1390,6 @@ describe('OAuthServerService', () => {
 				'client-123',
 				TEST_RESOURCE_URL,
 				['workflow:read'],
-				undefined,
 			);
 		});
 
@@ -1623,7 +1509,6 @@ describe('OAuthServerService', () => {
 					'client-123',
 					TEST_RESOURCE_URL,
 					[],
-					undefined,
 				);
 			});
 		});

@@ -25,11 +25,9 @@ import {
 	TrustedSourceRepository,
 	type TrustedSourceRowChanges,
 } from './database/repositories/trusted-source.repository';
-import { TransactionRunner } from '@n8n/db';
+import { isUniqueConstraintError, TransactionRunner } from '@n8n/db';
 import { Time } from '@n8n/constants';
 import { CacheService } from '@n8n/backend-services';
-
-import { TrustedSourceProviderRegistry } from './trusted-source-provider.registry';
 
 /** The store still validates `config`: the admin-vs-system rules depend on the row, not the type. */
 export type CreateTrustedSourceInput = {
@@ -41,6 +39,11 @@ export type UpdateTrustedSourceInput = Partial<CreateTrustedSourceInput>;
 export type SeedSystemSourceInput = CreateTrustedSourceInput & { id: string };
 /** `conflict`: an admin row already holds the id, name or issuer, so the system row is not written. */
 export type SeedSystemSourceOutcome = 'inserted' | 'issuer-updated' | 'unchanged' | 'conflict';
+/** What `upsertSystemSource` did. `rediscover`: the row starts discovery over, so the caller refreshes it. */
+export type UpsertSystemSourceOutcome = {
+	outcome: 'inserted' | 'updated' | 'unchanged' | 'conflict';
+	rediscover: boolean;
+};
 
 export class SystemTrustedSourceModificationError extends UserError {
 	constructor(action: 'update' | 'delete') {
@@ -79,16 +82,11 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 		private readonly cacheService: CacheService,
 		private readonly trustedSourceIdentityRepository: TrustedSourceIdentityRepository,
 		private readonly transactionRunner: TransactionRunner,
-		private readonly providers: TrustedSourceProviderRegistry,
 	) {
 		super();
 	}
 
 	async getById(id: string): Promise<TrustedSource | undefined> {
-		// A derived source is rebuilt on every read, so a change of its settings shows at once.
-		const provider = this.providers.get(id);
-		if (provider) return await provider.derive();
-
 		return await this.cacheService.get(idKey(id), {
 			ttl: CACHE_TTL,
 			refreshFn: async () => await this.load(await this.trustedSourceRepository.findById(id, {})),
@@ -112,16 +110,9 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 		);
 	}
 
-	/** Stored rows first, then the derived sources. `listAll` stays rows-only for the admin API. */
 	async listBySurface(surface: SurfaceId): Promise<TrustedSource[]> {
-		const stored = await this.listAll();
-		const derived = await Promise.all(
-			this.providers.all().map(async (provider) => await provider.derive()),
-		);
-		return [...stored, ...derived].filter(
-			(source): source is TrustedSource =>
-				source !== undefined && source.config.surfaces[surface] !== undefined,
-		);
+		const all = await this.listAll();
+		return all.filter((source) => source.config.surfaces[surface] !== undefined);
 	}
 
 	/** Uncached: the status as the database holds it now, for a run that holds the lease. */
@@ -294,9 +285,92 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 	}
 
 	/**
-	 * The only write path to a system row, and only the seeder calls it. It inserts the row once and
-	 * afterwards follows the issuer, because the instance base URL can change between boots. It
-	 * never rewrites the config: a later change to the seeded config needs a config migration.
+	 * The write path of a built-in source whose settings live in its row (the SSO login). The row
+	 * is inserted once and then updated in place, so a save keeps its discovery data, status and
+	 * bindings. A new issuer or authentication starts discovery over, as an admin update does.
+	 * `conflict`: an admin row holds the id, name or issuer, so nothing is written.
+	 */
+	async upsertSystemSource(input: SeedSystemSourceInput): Promise<UpsertSystemSourceOutcome> {
+		const { id, name, issuer } = input;
+		const config = migrateToLatest(trustedSourceConfigSchemaFor('system').parse(input.config), {
+			managedBy: 'system',
+		});
+		const existing = await this.trustedSourceRepository.findById(id, {});
+
+		if (!existing) {
+			await this.trustedSourceRepository.insertIfAbsent(
+				{
+					id,
+					name,
+					issuer,
+					type: config.authentication.type,
+					managedBy: 'system',
+					status: 'unchecked',
+					lastError: null,
+					lastCheckedAt: null,
+					configVersion: config.version,
+					config: await this.cipher.encryptV2(config),
+					metadata: null,
+				},
+				{},
+			);
+			if (!(await this.trustedSourceRepository.findById(id, {}))) {
+				return { outcome: 'conflict', rediscover: false };
+			}
+			await this.invalidateCacheAfterSeed({ id, issuer });
+			return { outcome: 'inserted', rediscover: true };
+		}
+
+		if (existing.managedBy !== 'system') return { outcome: 'conflict', rediscover: false };
+
+		const current = await this.load(existing);
+		const sameDocument =
+			current !== undefined && JSON.stringify(current.config) === JSON.stringify(config);
+		if (sameDocument && existing.name === name && existing.issuer === issuer) {
+			return { outcome: 'unchanged', rediscover: false };
+		}
+		// An unreadable row starts over too: its documents vouched for a config nobody can read.
+		const rediscover =
+			current === undefined ||
+			existing.issuer !== issuer ||
+			JSON.stringify(current.config.authentication) !== JSON.stringify(config.authentication);
+		const changes: TrustedSourceRowChanges = {
+			name,
+			issuer,
+			configVersion: config.version,
+			config: await this.cipher.encryptV2(config),
+		};
+		if (rediscover) {
+			changes.metadata = null;
+			changes.status = 'unchecked';
+			changes.lastError = null;
+			changes.discoveryClaimToken = null;
+			changes.discoveryClaimedAt = null;
+		}
+		try {
+			await this.trustedSourceRepository.updateById(id, changes, {});
+		} catch (error) {
+			// Another row holds the new name or issuer.
+			if (isUniqueConstraintError(error)) return { outcome: 'conflict', rediscover: false };
+			throw error;
+		}
+		await this.invalidateCacheAfterSeed(existing, issuer);
+		return { outcome: 'updated', rediscover };
+	}
+
+	/** Removes a system row and everything bound to it. An admin row under `id` is left alone. */
+	async removeSystemSource(id: string): Promise<boolean> {
+		const row = await this.trustedSourceRepository.findById(id, {});
+		if (!row || row.managedBy !== 'system') return false;
+		await this.trustedSourceRepository.deleteById(id, {}); // identities go with it via FK cascade
+		await this.invalidateCacheAfterSeed(row);
+		return true;
+	}
+
+	/**
+	 * The seeder's write path to a system row. It inserts the row once and afterwards follows the
+	 * issuer, because the instance base URL can change between boots. It never rewrites the
+	 * config: a later change to the seeded config needs a config migration.
 	 */
 	async seedSystemSource(input: SeedSystemSourceInput): Promise<SeedSystemSourceOutcome> {
 		const { id, name, issuer } = input;

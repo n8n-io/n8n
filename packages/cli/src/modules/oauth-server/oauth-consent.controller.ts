@@ -27,11 +27,7 @@ export class OAuthConsentController {
 			const sessionToken = this.getAndValidateSessionToken(req, res, flowId);
 			if (!sessionToken) return;
 
-			const consentDetails = await this.consentService.getConsentDetails(
-				sessionToken,
-				req.user,
-				req.authInfo,
-			);
+			const consentDetails = await this.consentService.getConsentDetails(sessionToken, req.user);
 
 			if (!consentDetails) {
 				this.sendInvalidSessionError(res, flowId, true);
@@ -46,8 +42,6 @@ export class OAuthConsentController {
 						403,
 						'You do not have sufficient permissions to authorize this request',
 					);
-				} else if (consentDetails.reason === 'sso_login_required') {
-					this.sendErrorResponse(res, 403, 'Sign in through SSO to authorize this request');
 				} else {
 					this.sendErrorResponse(res, 422, 'Authorization target is no longer available');
 				}
@@ -102,7 +96,6 @@ export class OAuthConsentController {
 				req.user,
 				payload.approved,
 				payload.scopes,
-				req.authInfo,
 			);
 
 			this.oauthSessionService.clearSession(res, payload.flow);

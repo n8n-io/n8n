@@ -712,7 +712,10 @@ describe('complete against a registered source', () => {
 		await store.update(source.id, {
 			config: {
 				...source.config,
-				authentication: { ...source.config.authentication, client: undefined },
+				authentication:
+					source.config.authentication.type === 'oauth2'
+						? { ...source.config.authentication, client: undefined }
+						: source.config.authentication,
 			},
 		});
 
@@ -803,7 +806,10 @@ describe('complete against a registered source', () => {
 			await store.update(source.id, {
 				config: {
 					...source.config,
-					authentication: { ...source.config.authentication, client: undefined },
+					authentication:
+						source.config.authentication.type === 'oauth2'
+							? { ...source.config.authentication, client: undefined }
+							: source.config.authentication,
 				},
 			});
 

@@ -100,15 +100,7 @@ export class AuthController {
 
 		await this.validateMfa(person, mfaCode, mfaRecoveryCode);
 
-		this.authService.issueCookie(
-			res,
-			person,
-			person.mfaEnabled,
-			req.browserId,
-			undefined,
-			undefined,
-			usedAuthenticationMethod,
-		);
+		this.authService.issueCookie(res, person, person.mfaEnabled, req.browserId);
 
 		this.eventService.emit('user-logged-in', {
 			user: person,

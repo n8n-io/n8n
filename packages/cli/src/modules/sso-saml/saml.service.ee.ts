@@ -2,7 +2,7 @@ import type { SamlPreferences, SamlPreferencesAttributeMapping } from '@n8n/api-
 import { Logger } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
 import { GlobalConfig } from '@n8n/config';
-import type { Person, Settings } from '@n8n/db';
+import type { Person } from '@n8n/db';
 import {
 	AuthIdentityRepository,
 	isPerson,
@@ -16,7 +16,7 @@ import { createPublicKey, randomBytes, X509Certificate } from 'crypto';
 import type express from 'express';
 import { Cipher, InstanceSettings } from 'n8n-core';
 import { CREDENTIAL_BLANKING_VALUE, jsonParse } from 'n8n-workflow';
-import { type IdentityProviderInstance, type ServiceProviderInstance } from 'samlify';
+import type { IdentityProviderInstance, ServiceProviderInstance } from 'samlify';
 import type {
 	BindingContext,
 	ESamlHttpRequest,
@@ -24,6 +24,8 @@ import type {
 } from 'samlify/types/src/entity';
 
 import { AuthError, BadRequestError, ForbiddenError, UnexpectedError } from '@n8n/errors';
+import { InvalidSamlMetadataError } from '@/modules/inbound-auth-core/saml/invalid-saml-metadata.error';
+import { SamlLoginDriver } from '@/modules/inbound-auth-core/saml/saml-login.driver';
 import { buildSamlClaimsContext } from '@/modules/provisioning.ee/claims-context.builder';
 import { ProvisioningService } from '@/modules/provisioning.ee/provisioning.service.ee';
 import { CacheService, EventService, UrlService } from '@n8n/backend-services';
@@ -34,10 +36,10 @@ import {
 	isSsoJustInTimeProvisioningEnabled,
 	reloadAuthenticationMethod,
 } from '@/sso.ee/sso-helpers';
+import { SsoTrustedSourceService } from '@/sso.ee/sso-trusted-source.service';
 
 import { SAML_PREFERENCES_DB_KEY } from './constants';
 import { InvalidSamlMetadataUrlError } from './errors/invalid-saml-metadata-url.error';
-import { InvalidSamlMetadataError } from './errors/invalid-saml-metadata.error';
 import { SamlEmailNotVerifiedError } from './errors/saml-email-not-verified.error';
 import {
 	createUserFromSamlAttributes,
@@ -46,7 +48,6 @@ import {
 	setSamlLoginLabel,
 	updateUserFromSamlAttributes,
 } from './saml-helpers';
-import { SamlValidator } from './saml-validator';
 import { getServiceProviderInstance } from './service-provider.ee';
 import type { SamlLoginBinding, SamlUserAttributes } from './types';
 
@@ -55,8 +56,6 @@ const TEST_CONFIG_CACHE_PREFIX = 'saml:pending-test-config:';
 
 @Service()
 export class SamlService {
-	private identityProviderInstance: IdentityProviderInstance | undefined;
-
 	// eslint-disable-next-line @typescript-eslint/consistent-type-imports
 	private samlify: typeof import('samlify') | undefined;
 
@@ -100,7 +99,7 @@ export class SamlService {
 	constructor(
 		private readonly logger: Logger,
 		private readonly urlService: UrlService,
-		private readonly validator: SamlValidator,
+		private readonly samlDriver: SamlLoginDriver,
 		private readonly personRepository: PersonRepository,
 		private readonly settingsRepository: SettingsRepository,
 		private readonly instanceSettings: InstanceSettings,
@@ -110,6 +109,7 @@ export class SamlService {
 		private readonly outboundHttp: OutboundHttp,
 		private readonly authIdentityRepository: AuthIdentityRepository,
 		private readonly eventService: EventService,
+		private readonly ssoTrustedSources: SsoTrustedSourceService,
 	) {}
 
 	/**
@@ -121,14 +121,18 @@ export class SamlService {
 	}
 
 	/**
-	 * Returns the decrypted signing private key for internal use (e.g., signing SAML requests).
+	 * Returns the signing private key for internal use (e.g., signing SAML requests). The source
+	 * that stores it is encrypted as a whole, so the key is plain PEM; a value the previous
+	 * releases stored encrypted in the settings table is decrypted here.
 	 * @throws BadRequestError if decryption fails
 	 */
 	private async getDecryptedSigningPrivateKey(): Promise<string | undefined> {
 		if (!this.isSignedSamlRequestsEnabled()) return undefined;
-		if (!this._samlPreferences.signingPrivateKey) return undefined;
+		const key = this._samlPreferences.signingPrivateKey;
+		if (!key) return undefined;
+		if (this.isValidPemPrivateKey(key)) return key;
 		try {
-			return await this.cipher.decryptV2(this._samlPreferences.signingPrivateKey);
+			return await this.cipher.decryptV2(key);
 		} catch {
 			throw new BadRequestError(
 				'Failed to decrypt SAML signing private key. The key may be corrupted.',
@@ -225,7 +229,6 @@ export class SamlService {
 			// load preferences first but do not apply so as to not load samlify unnecessarily
 			await this.loadFromDbAndApplySamlPreferences(false);
 			if (isSamlLicensedAndEnabled()) {
-				await this.validator.init();
 				await this.loadSamlify();
 				await this.loadFromDbAndApplySamlPreferences(true);
 			}
@@ -250,38 +253,18 @@ export class SamlService {
 	async loadSamlify() {
 		if (this.samlify === undefined) {
 			this.logger.debug('Loading samlify library into memory');
-			await this.validator.init();
 			this.samlify = await import('samlify');
 		}
-
-		this.samlify.setSchemaValidator({
-			validate: async (response: string) => {
-				const valid = await this.validator.validateResponse(response);
-				if (!valid) {
-					throw new InvalidSamlMetadataError();
-				}
-			},
-		});
+		// The trusted-source layer checks the login responses; it loads the library and the schemas.
+		await this.samlDriver.init();
 	}
 
+	/** The identity provider the stored metadata describes, built by the trusted-source layer. */
 	getIdentityProviderInstance(forceRecreate = false): IdentityProviderInstance {
 		if (this.samlify === undefined) {
 			throw new UnexpectedError('Samlify is not initialized');
 		}
-		if (!this._samlPreferences.metadata) {
-			throw new InvalidSamlMetadataError(
-				'No IdP metadata configured. Please provide valid identity provider metadata.',
-			);
-		}
-		if (this.identityProviderInstance === undefined || forceRecreate) {
-			this.identityProviderInstance = this.samlify.IdentityProvider({
-				metadata: this._samlPreferences.metadata,
-			});
-		}
-
-		this.validator.validateIdentityProvider(this.identityProviderInstance);
-
-		return this.identityProviderInstance;
+		return this.samlDriver.identityProviderFor(this._samlPreferences.metadata ?? '', forceRecreate);
 	}
 
 	getServiceProviderInstance(): ServiceProviderInstance {
@@ -356,16 +339,7 @@ export class SamlService {
 		metadata: string,
 	): Promise<IdentityProviderInstance> {
 		await this.loadSamlify();
-		if (this.samlify === undefined) {
-			throw new UnexpectedError('Samlify is not initialized');
-		}
-		const validationResult = await this.validator.validateMetadata(metadata);
-		if (!validationResult) {
-			throw new InvalidSamlMetadataError();
-		}
-		const idp = this.samlify.IdentityProvider({ metadata });
-		this.validator.validateIdentityProvider(idp);
-		return idp;
+		return await this.samlDriver.identityProviderFromMetadata(metadata);
 	}
 
 	async handleSamlLogin(
@@ -601,7 +575,7 @@ export class SamlService {
 				);
 			}
 		} else if (prefs.metadata) {
-			const validationResult = await this.validator.validateMetadata(prefs.metadata);
+			const validationResult = await this.samlDriver.validateMetadata(prefs.metadata);
 			if (!validationResult) {
 				throw new InvalidSamlMetadataError();
 			}
@@ -613,7 +587,7 @@ export class SamlService {
 		// in this._samlPreferences.metadata.
 		if (isSamlLoginEnabled()) {
 			if (this._samlPreferences.metadata) {
-				const validationResult = await this.validator.validateMetadata(
+				const validationResult = await this.samlDriver.validateMetadata(
 					this._samlPreferences.metadata,
 				);
 				if (!validationResult) {
@@ -626,9 +600,6 @@ export class SamlService {
 		}
 		if (this._samlPreferences.metadata) {
 			this.getIdentityProviderInstance(true);
-		} else {
-			// Metadata was cleared — drop the cached IdP so a later configure can recreate it.
-			this.identityProviderInstance = undefined;
 		}
 	}
 
@@ -676,13 +647,8 @@ export class SamlService {
 			if (prefs.signingPrivateKey === '') {
 				// Empty string clears the stored key
 				this._samlPreferences.signingPrivateKey = undefined;
-			} else if (this.isValidPemPrivateKey(prefs.signingPrivateKey)) {
-				// Plaintext PEM from API → encrypt
-				this._samlPreferences.signingPrivateKey = await this.cipher.encryptV2(
-					prefs.signingPrivateKey,
-				);
 			} else {
-				// Already-encrypted from DB → store as-is
+				// Plain PEM: the trusted source that stores it is encrypted as a whole.
 				this._samlPreferences.signingPrivateKey = prefs.signingPrivateKey;
 			}
 		}
@@ -704,62 +670,67 @@ export class SamlService {
 		}
 	}
 
+	/**
+	 * Loads the settings from the `sso-saml` trusted source. A row the previous releases kept in
+	 * the settings table, or that the env loader still writes at boot, wins once: it replaces the
+	 * stored settings, is moved into the source and deleted, so it is never read twice.
+	 */
 	async loadFromDbAndApplySamlPreferences(
 		apply = true,
 		broadcastReload: boolean = true,
 	): Promise<SamlPreferences | undefined> {
-		const samlPreferences = await this.settingsRepository.findOne({
-			where: { key: SAML_PREFERENCES_DB_KEY },
-		});
-		if (samlPreferences) {
-			const prefs = jsonParse<SamlPreferences>(samlPreferences.value);
+		const stored = await this.ssoTrustedSources.loadSamlSettings();
+		const legacy = await this.readLegacyPreferences();
+		const prefs = legacy ?? stored;
+		if (!prefs) return;
 
-			if (prefs) {
-				if (apply) {
-					// DB data was already validated when originally saved via setSamlPreferences().
-					// We must NOT re-validate here because signing keys are stored encrypted
-					// and would fail PEM validation. Instead, load preferences directly and
-					// apply the SAML configuration (metadata, identity provider, etc.).
-					await this.loadSamlify();
-					const previousMetadataUrl = this._samlPreferences.metadataUrl;
-					await this.loadPreferencesWithoutValidation(prefs);
-					await this.applyLoadedPreferences(prefs, previousMetadataUrl);
+		if (apply) {
+			// Stored data was validated when it was saved, so it is applied without validation.
+			await this.loadSamlify();
+			const previousMetadataUrl = this._samlPreferences.metadataUrl;
+			await this.loadPreferencesWithoutValidation(prefs);
+			await this.applyLoadedPreferences(prefs, previousMetadataUrl);
 
-					if (broadcastReload) {
-						await this.broadcastReloadSAMLConfigurationCommand();
-					}
-				} else {
-					await this.loadPreferencesWithoutValidation(prefs);
-				}
-				return prefs;
+			if (broadcastReload) {
+				await this.broadcastReloadSAMLConfigurationCommand();
 			}
+		} else {
+			await this.loadPreferencesWithoutValidation(prefs);
 		}
-		return;
+		if (legacy) await this.importLegacyPreferences();
+		return prefs;
 	}
 
-	async saveSamlPreferencesToDb(): Promise<SamlPreferences | undefined> {
-		const samlPreferences = await this.settingsRepository.findOne({
-			where: { key: SAML_PREFERENCES_DB_KEY },
-		});
-		const settingsValue = JSON.stringify(this.samlPreferences);
-		let result: Settings;
-		if (samlPreferences) {
-			samlPreferences.value = settingsValue;
-			result = await this.settingsRepository.save(samlPreferences, {
-				transaction: false,
-			});
-		} else {
-			result = await this.settingsRepository.save(
-				{
-					key: SAML_PREFERENCES_DB_KEY,
-					value: settingsValue,
-					loadOnStartup: true,
-				},
-				{ transaction: false },
-			);
+	/** The row may hold a subset of the fields; the env loader writes only what it manages. */
+	private async readLegacyPreferences(): Promise<SamlPreferences | undefined> {
+		const row = await this.settingsRepository.findOne({ where: { key: SAML_PREFERENCES_DB_KEY } });
+		if (!row) return undefined;
+		const prefs = jsonParse<SamlPreferences>(row.value);
+		// The settings table held the key encrypted; the source is encrypted as a whole.
+		if (prefs.signingPrivateKey && !this.isValidPemPrivateKey(prefs.signingPrivateKey)) {
+			try {
+				prefs.signingPrivateKey = await this.cipher.decryptV2(prefs.signingPrivateKey);
+			} catch (error) {
+				this.logger.warn('Could not decrypt the stored SAML signing key, dropping it', { error });
+				prefs.signingPrivateKey = undefined;
+			}
 		}
-		if (result) return jsonParse<SamlPreferences>(result.value);
-		return;
+		return prefs;
+	}
+
+	private async importLegacyPreferences(): Promise<void> {
+		await this.saveSamlPreferencesToDb();
+		await this.settingsRepository.delete({ key: SAML_PREFERENCES_DB_KEY });
+		this.logger.info(
+			'Moved the SAML settings from the settings table into the built-in trusted source',
+		);
+	}
+
+	/** Writes the settings into the `sso-saml` trusted source, the only place they live. */
+	async saveSamlPreferencesToDb(): Promise<SamlPreferences | undefined> {
+		const prefs = this.samlPreferences;
+		const entityId = prefs.metadata ? this.samlDriver.entityIdOf(prefs.metadata) : undefined;
+		return await this.ssoTrustedSources.saveSamlSettings(prefs, entityId);
 	}
 
 	async fetchMetadataFromUrl(
@@ -783,7 +754,7 @@ export class SamlService {
 				});
 			if (response.statusCode === 200 && response.body) {
 				const xml = response.body as string;
-				const validationResult = await this.validator.validateMetadata(xml);
+				const validationResult = await this.samlDriver.validateMetadata(xml);
 				if (!validationResult) {
 					throw new BadRequestError(`Data received from ${url} is not valid SAML metadata.`);
 				}
@@ -801,30 +772,24 @@ export class SamlService {
 		binding: SamlLoginBinding,
 		metadataOverride?: string,
 	): Promise<{ mapped: SamlUserAttributes; raw: Record<string, unknown> }> {
-		let parsedSamlResponse;
 		if (!this._samlPreferences.mapping)
 			throw new BadRequestError('Error fetching SAML Attributes, no Attribute mapping set');
-		try {
-			await this.loadSamlify();
-			const idp = metadataOverride
-				? await this.createIdentityProviderFromMetadata(metadataOverride)
-				: this.getIdentityProviderInstance();
-			const samlRequest: ESamlHttpRequest = {
-				body: req.body,
-				query: req.query as Record<string, string | undefined>,
-			};
-			parsedSamlResponse = await this.getServiceProviderInstance().parseLoginResponse(
-				idp,
-				binding,
-				samlRequest,
-			);
-		} catch (error) {
-			// throw error;
-			throw new AuthError(
-				// INFO: The error can be a string. Samlify rejects promises with strings.
-				`SAML Authentication failed. Could not parse SAML response. ${error instanceof Error ? error.message : error}`,
-			);
-		}
+		await this.loadSamlify();
+		// The login is checked against the identity provider the built-in `sso-saml` source holds;
+		// a connection test brings its own metadata.
+		const provider = metadataOverride
+			? { metadata: metadataOverride }
+			: await this.ssoTrustedSources.requireSamlSource();
+		const samlRequest: ESamlHttpRequest = {
+			body: req.body,
+			query: req.query as Record<string, string | undefined>,
+		};
+		const parsedSamlResponse = await this.samlDriver.verifyLoginResponse(
+			provider,
+			this.getServiceProviderInstance(),
+			binding,
+			samlRequest,
+		);
 		const { attributes, missingAttributes, rawAttributes } = getMappedSamlAttributesFromFlowResult(
 			parsedSamlResponse,
 			this._samlPreferences.mapping,
@@ -852,6 +817,8 @@ export class SamlService {
 	 */
 	async reset() {
 		await setSamlLoginEnabled(false);
+		await this.ssoTrustedSources.removeSamlSource();
+		// A row the previous releases kept in the settings table goes with it.
 		await this.settingsRepository.delete({ key: SAML_PREFERENCES_DB_KEY });
 	}
 }

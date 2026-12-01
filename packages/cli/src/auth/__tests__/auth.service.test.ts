@@ -840,18 +840,6 @@ describe('AuthService', () => {
 	});
 
 	describe('issueJWT', () => {
-		it('records the sign-in method when given', () => {
-			const token = authService.issueJWT(person, false, browserId, undefined, 'saml');
-
-			expect(jwtService.verify('session', token).authMethod).toBe('saml');
-		});
-
-		it('omits the sign-in method when not given', () => {
-			const token = authService.issueJWT(person, false, browserId);
-
-			expect(jwtService.verify('session', token)).not.toHaveProperty('authMethod');
-		});
-
 		describe('when not setting userManagement.jwtSessionDuration', () => {
 			it('should default to expire in 7 days', () => {
 				const defaultInSeconds = 7 * Time.days.toSeconds;
@@ -1179,20 +1167,6 @@ describe('AuthService', () => {
 			const refreshedToken = res.cookie.mock.calls[0].at(1);
 			const decoded = jwt.decode(refreshedToken) as jwt.JwtPayload;
 			expect(decoded.isEmbed).toBe(true);
-		});
-
-		it('keeps the sign-in method when refreshing the cookie', async () => {
-			const token = authService.issueJWT(person, false, browserId, undefined, 'oidc');
-			personRepository.findByIdWithRole.mockResolvedValue(person);
-			invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
-			vi.advanceTimersByTime(6 * Time.days.toMilliseconds);
-
-			const [, info] = await authService.resolveJwt(token, req, res);
-
-			expect(info.authMethod).toBe('oidc');
-			const refreshedToken = res.cookie.mock.calls[0].at(1);
-			const decoded = jwt.decode(refreshedToken) as jwt.JwtPayload;
-			expect(decoded.authMethod).toBe('oidc');
 		});
 
 		it('should not refresh the cookie if jwtRefreshTimeoutHours is set to -1', async () => {
@@ -1855,17 +1829,6 @@ describe('AuthService', () => {
 	describe('authenticateUserByCookie', () => {
 		beforeEach(() => {
 			vi.resetAllMocks();
-		});
-
-		it('resolveSessionByCookie also tells how the session was signed in', async () => {
-			const token = authService.issueJWT(person, true, browserId, undefined, 'saml');
-			invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
-			personRepository.findByIdWithRole.mockResolvedValue(person);
-
-			await expect(authService.resolveSessionByCookie(token)).resolves.toEqual({
-				person,
-				authMethod: 'saml',
-			});
 		});
 
 		describe('token validation failures', () => {
