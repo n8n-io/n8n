@@ -604,19 +604,8 @@ const closeCompareView = async (): Promise<void> => {
 	});
 };
 
-async function closeHistoryDiffDialog() {
-	if (uiStore.modalsById[WORKFLOW_HISTORY_DIFF_MODAL_KEY]?.open !== true) return;
-	const shouldClose = await closeCompareView();
-	if (shouldClose === false) return;
-	uiStore.closeModal(WORKFLOW_HISTORY_DIFF_MODAL_KEY);
-}
-
 function onHistoryDiffOpenUpdate(open: boolean) {
-	if (!open) void closeHistoryDiffDialog();
-}
-
-function preventHistoryDiffEscape(event: KeyboardEvent) {
-	event.preventDefault();
+	if (!open) void closeCompareView();
 }
 
 watchEffect(() => {
@@ -741,10 +730,10 @@ watchEffect(async () => {
 			:open="historyDiffModalOpen"
 			size="cover"
 			:show-close-button="false"
+			:close-on-escape="false"
 			:aria-label="i18n.baseText('workflowDiff.compare')"
 			:container-class="$style.workflowHistoryDiffModal"
 			@update:open="onHistoryDiffOpenUpdate"
-			@escape-key-down="preventHistoryDiffEscape"
 		>
 			<N8nDialogBody>
 				<div :class="$style.workflowHistoryDiffBody" data-test-id="workflowHistoryDiff-modal">

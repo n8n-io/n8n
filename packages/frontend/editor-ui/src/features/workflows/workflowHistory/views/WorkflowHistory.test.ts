@@ -703,17 +703,6 @@ describe('WorkflowHistory', () => {
 				query: { preserve: 'yes' },
 			});
 		});
-
-		it('should ignore a dialog close when the comparison is already closed', async () => {
-			setupDiffRouteSyncState();
-			const { getByTestId } = renderComponent({ pinia });
-			await flushPromises();
-			vi.mocked(router.replace).mockClear();
-
-			await userEvent.click(getByTestId('history-diff-dismiss'));
-
-			expect(router.replace).not.toHaveBeenCalled();
-		});
 	});
 
 	it('should display archived tag on header if workflow is archived', async () => {
