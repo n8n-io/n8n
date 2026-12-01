@@ -1,0 +1,29 @@
+packages/cli/src/instance-settings-loader/loaders/security-policy.instance-settings-loader.ts
+  s_e5b36cd459af8c::t_ba3daea8322fd5 1
+  s_e5b36cd459af8c::t_e4286382834f7f 19-25
+  s_e5b36cd459af8c::t_dea9f4a714b62f 97,99,102
+packages/@n8n/config/src/configs/instance-settings-loader.config.ts
+  s_e5b36cd459af8c::t_8dce12d0fd4493 108-111,114
+packages/cli/src/instance-settings-loader/__tests__/security-policy.instance-settings-loader.test.ts
+  s_e5b36cd459af8c::t_b3c124a0eb176e 63-65,71
+  s_e5b36cd459af8c::t_af4cbd9b6b5f59 59-62
+  s_e5b36cd459af8c::t_8f1f509f52f6a5 33,84,90,97,107
+packages/@n8n/config/test/config.test.ts
+  ai_agent 767
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "fc52642d50cb73fcb3aa28bd8f0749db9122af21",
+  "prompts": {},
+  "sessions": {
+    "s_e5b36cd459af8c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8865f9de-a3bf-4a2e-9c93-59e7a615e062",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Uddish Verma <uddish.verma@n8n.io>"
+    }
+  }
+}
