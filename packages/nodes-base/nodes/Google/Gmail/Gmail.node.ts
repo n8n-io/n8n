@@ -33,22 +33,6 @@ Use the message \`removeLabels\` operation with \`labelIds: ['INBOX']\`. Gmail h
 </pattern>
 </patterns>`,
 					},
-					{
-						displayOptions: { show: { resource: ['message'], operation: ['delete'] } },
-						content: `<patterns>
-<pattern title="Permanent delete vs. Trash">
-\`delete\` permanently removes the message and bypasses Trash. When the user asks to move mail to Trash or keep it recoverable, use \`resource: 'message', operation: 'trash'\` instead.
-</pattern>
-</patterns>`,
-					},
-					{
-						displayOptions: { show: { resource: ['thread'], operation: ['delete'] } },
-						content: `<patterns>
-<pattern title="Permanent delete vs. Trash">
-\`delete\` permanently removes the thread and bypasses Trash. When the user asks to move mail to Trash or keep it recoverable, use \`resource: 'thread', operation: 'trash'\` instead.
-</pattern>
-</patterns>`,
-					},
 				],
 			},
 			schemaPath: 'Google/Gmail',

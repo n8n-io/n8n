@@ -45,6 +45,7 @@ const createExecuteContext = (params: IDataObject) => {
 describe('Gmail v2 message trash and delete semantics', () => {
 	it('exposes message trash and untrash operations and warns that delete is permanent', () => {
 		const gmail = new Gmail();
+		const v1Description = gmail.nodeVersions[1].description;
 		const v2Description = gmail.nodeVersions[2.2].description;
 		const messageOps = getMessageOperations(v2Description.properties);
 
@@ -59,6 +60,11 @@ describe('Gmail v2 message trash and delete semantics', () => {
 		expect(deleteOp?.description).toMatch(/permanently/i);
 		expect(deleteOp?.builderHint?.propertyHint).toMatch(/trash/i);
 		expect(v2Description.builderHint?.searchHint).toMatch(/trash/i);
+		expect(
+			v1Description.builderHint?.extraTypeDefContent?.some((entry) =>
+				entry.content.includes("operation: 'trash'"),
+			),
+		).toBe(false);
 		expect(
 			v2Description.builderHint?.extraTypeDefContent?.some(
 				(entry) =>
@@ -113,6 +119,7 @@ describe('Gmail v2 message trash and delete semantics', () => {
 
 		const result = await node.execute.call(context);
 
+		expect(context.helpers.requestWithAuthentication).toHaveBeenCalledTimes(1);
 		expect(context.helpers.requestWithAuthentication).toHaveBeenCalledWith(
 			'gmailOAuth2',
 			expect.objectContaining({
@@ -150,6 +157,7 @@ describe('Gmail v2 message trash and delete semantics', () => {
 
 		const result = await node.execute.call(context);
 
+		expect(context.helpers.requestWithAuthentication).toHaveBeenCalledTimes(1);
 		expect(context.helpers.requestWithAuthentication).toHaveBeenCalledWith(
 			'gmailOAuth2',
 			expect.objectContaining({
