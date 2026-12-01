@@ -36,8 +36,12 @@ export interface BrowserScriptStep {
 	/** The URL for `navigate`, the text for `type`, the option for `select`, the keys for `press`. */
 	value?: string;
 	expect?: BrowserScriptExpectation;
-	/** For `extract`: the element's text as a single value, or a list with one entry for each row or list item. */
-	extractAs?: 'single' | 'list';
+	/**
+	 * For `extract`: the element's text as a single value, a list with one entry for each row or
+	 * list item, or the raw snapshot text (for a model to read). `extract` needs no target when
+	 * it reads the whole page.
+	 */
+	extractAs?: 'single' | 'list' | 'snapshot';
 }
 
 /** `healed` means the target was not found, and a model found the element again from the intent. */
@@ -54,6 +58,8 @@ export interface BrowserScriptStepResult {
 	extracted?: string;
 	/** For an `extract` step with `extractAs: 'list'`: one record for each row or list item. */
 	extractedEntries?: Array<Record<string, string>>;
+	/** For an `extract` step with `extractAs: 'snapshot'`: the accessibility snapshot text. */
+	snapshot?: string;
 }
 
 export interface BrowserScriptHealRequest {

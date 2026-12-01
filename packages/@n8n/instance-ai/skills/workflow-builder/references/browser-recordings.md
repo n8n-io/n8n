@@ -64,6 +64,12 @@ reading it is not recorded: you read it from a snapshot. Add the read as the las
 - Set `extractAs` to `list` for a table, grid, list or set of cards. The node outputs one
   item for each row or entry, with fields named from the column headers. Use `single` for a
   single value, such as a status or a total.
+- Use `extract` first. Use `data` / `aiExtract` only when it cannot read the page: columns
+  without headers, cards or free-form text, or values that need cleaning. It makes one model
+  call on every run, so it needs a chat model connected to its Model input and costs tokens
+  each time. Set `fields` (name, type, optional description) and `instructions`. It outputs
+  one item for each record. Leave the element empty to read the whole page, or set it to
+  read a smaller part.
 - If the user did not say what to do with the data, ask them, for example: "Where should I
   send these: Telegram, email or Slack?" Then add those nodes after the Extract step.
 - Extract reads only the current page. When the results span several pages, tell the user

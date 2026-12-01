@@ -53,7 +53,8 @@ function describeTarget(target: BrowserScriptTarget): string {
 /** `element` replaces the step's target, for example with a ref that healing found. */
 export function toToolCall(step: BrowserScriptStep, element?: ElementTarget): ToolCall {
 	element ??= step.target ? { selector: toRoleSelector(step.target) } : undefined;
-	if (TARGET_ACTIONS.has(step.action) && !element) {
+	// A page-wide extract has no target.
+	if (TARGET_ACTIONS.has(step.action) && step.action !== 'extract' && !element) {
 		throw new UserError(`A "${step.action}" step needs a target`);
 	}
 
@@ -138,6 +139,7 @@ export class BrowserScriptRunnerService {
 				...(outcome.healedTarget ? { healedTarget: outcome.healedTarget } : {}),
 				...(outcome.extracted !== undefined ? { extracted: outcome.extracted } : {}),
 				...(outcome.extractedEntries ? { extractedEntries: outcome.extractedEntries } : {}),
+				...(outcome.snapshot !== undefined ? { snapshot: outcome.snapshot } : {}),
 			};
 		}
 
@@ -202,12 +204,17 @@ export class BrowserScriptRunnerService {
 		const snapshot = result.structuredContent?.snapshot;
 		const read = step.action === 'extract' && typeof snapshot === 'string' ? snapshot : undefined;
 		const extracted =
-			read !== undefined && step.extractAs !== 'list' ? snapshotToText(read) : undefined;
+			read !== undefined && step.extractAs !== 'list' && step.extractAs !== 'snapshot'
+				? snapshotToText(read)
+				: undefined;
 		const extractedEntries =
 			read !== undefined && step.extractAs === 'list' ? snapshotToEntries(read) : undefined;
 
 		const expectError = await this.checkExpectation(server, step);
-		return expectError ? { error: expectError } : { healedTarget, extracted, extractedEntries };
+		const rawSnapshot = step.extractAs === 'snapshot' ? read : undefined;
+		return expectError
+			? { error: expectError }
+			: { healedTarget, extracted, extractedEntries, snapshot: rawSnapshot };
 	}
 
 	/**
@@ -310,6 +317,7 @@ interface StepOutcome {
 	healedTarget?: BrowserScriptTarget;
 	extracted?: string;
 	extractedEntries?: Array<Record<string, string>>;
+	snapshot?: string;
 }
 
 function errorText(
