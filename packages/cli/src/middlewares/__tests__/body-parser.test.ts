@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { mock } from 'vitest-mock-extended';
 import { Readable } from 'stream';
+import { gzipSync } from 'zlib';
 
 import { BadRequestError, UnprocessableRequestError } from '@n8n/errors';
 
@@ -42,6 +43,26 @@ describe('rawBodyReader', () => {
 		let reads = 0;
 		Object.defineProperty(req, 'readable', { get: () => ++reads === 1 });
 		await expect(readRawBody(req)).rejects.toThrow(BadRequestError);
+	});
+
+	it('rejects corrupt gzip bodies with BadRequestError', async () => {
+		const req = mockRequest('not-gzip', { 'content-encoding': 'gzip' });
+		await expect(readRawBody(req)).rejects.toThrow(BadRequestError);
+	});
+
+	it('reads a valid gzip body', async () => {
+		const raw = Readable.from([gzipSync('hello')]) as unknown as Request;
+		raw.headers = { 'content-encoding': 'gzip' };
+		await readRawBody(raw);
+		expect(raw.rawBody.toString()).toBe('hello');
+	});
+
+	it('rejects promptly when a gzip request is aborted mid-read', async () => {
+		const req = new Readable({ read() {} }) as unknown as Request;
+		req.headers = { 'content-encoding': 'gzip' };
+		const promise = readRawBody(req);
+		req.emit('aborted');
+		await expect(promise).rejects.toThrow(BadRequestError);
 	});
 
 	it('maps a raw-body "request.aborted" rejection to BadRequestError', async () => {
