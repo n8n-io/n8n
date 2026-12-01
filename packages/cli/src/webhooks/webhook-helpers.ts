@@ -69,8 +69,11 @@ import { MCP_TRIGGER_NODE_TYPE } from '@/constants';
 import {
 	ResponseError,
 	BadRequestError,
+	ForbiddenError,
 	InternalServerError,
 	NotFoundError,
+	ServiceUnavailableError,
+	TooManyRequestsError,
 	UnsupportedMediaTypeError,
 	OperationalError,
 	UnexpectedError,
@@ -83,6 +86,8 @@ import {
 } from '@/executions/execution-id';
 import type { EngineV2ResumeRequest } from '@/interfaces';
 import { parseBody } from '@/middlewares';
+import { PolicyCheckFailedError } from '@/modules/policy-infrastructure/policy-check-failed.error';
+import { PolicyViolationError, setRetryAfterHeader } from '@/policy/policy-violation.error';
 import * as ResponseHelper from '@/response-helper';
 import { WebhookResponseRelay } from '@/scaling/webhook-response-relay';
 import { EngineV2PayloadFiles } from '@/services/engine-v2-payload-files.service';
@@ -92,6 +97,7 @@ import type { WebhookResponseWait } from '@/modules/engine-v2/webhook-response/w
 import { WorkflowStatisticsService } from '@/services/workflow-statistics.service';
 import { WaitTracker } from '@/wait-tracker';
 import { EXECUTION_ENDED_WITHOUT_RESPONSE } from '@/webhooks/constants';
+import { createErrorChunk, writeStreamChunk } from '@/webhooks/streaming-webhook-response-chunk';
 import { WebhookExecutionContext } from '@/webhooks/webhook-execution-context';
 import { createMultiFormDataParser } from '@/webhooks/webhook-form-data';
 import { extractWebhookLastNodeResponse } from '@/webhooks/webhook-last-node-response-extractor';
@@ -278,6 +284,20 @@ export function handleHostedChatResponse(
 	// "response is done" signal — it is what settles their promise and
 	// releases the expression isolate in their `finally`.
 	responder.respondWithNoResponse();
+}
+
+export function mapWebhookPolicyError(error: Error): ResponseError | undefined {
+	if (error instanceof PolicyViolationError) {
+		return error.httpStatusCode === 429
+			? new TooManyRequestsError(error.message)
+			: new ForbiddenError(error.message);
+	}
+
+	if (error instanceof PolicyCheckFailedError) {
+		return new ServiceUnavailableError('Could not verify policy, so the action was blocked');
+	}
+
+	return undefined;
 }
 
 /**
@@ -1688,15 +1708,34 @@ export async function executeWebhook(
 	} catch (e: unknown) {
 		// Nothing will ever answer this one, so stop waiting for it.
 		pendingEngineV2Response?.release();
+
+		const error = ensureError(e);
+		const policyResponseError = mapWebhookPolicyError(error);
+		if (error instanceof PolicyCheckFailedError) {
+			Container.get(ErrorReporter).error(error, { executionId });
+		}
+		const streamOpen = responseMode === 'streaming' && res.headersSent && !res.writableEnded;
+		if (policyResponseError && streamOpen) {
+			writeStreamChunk(
+				res,
+				createErrorChunk(policyResponseError.message, workflowStartNode.id, workflowStartNode.name),
+			);
+			res.end();
+			if (responder.hasResponded) throw policyResponseError;
+			return;
+		}
+		if (policyResponseError) setRetryAfterHeader(res, error);
+
 		// The trigger already sent the stream headers, so no error response can
 		// follow. End the stream, or the caller waits for chunks that never come.
-		if (routesToEngineV2 && responseMode === 'streaming' && res.headersSent && !res.writableEnded) {
+		if (routesToEngineV2 && streamOpen) {
 			res.end();
 		}
 
-		const error = ensureError(e);
 		let responseError: Error;
-		if (error instanceof ResponseError && error.httpStatusCode < 500) {
+		if (policyResponseError) {
+			responseError = policyResponseError;
+		} else if (error instanceof ResponseError && error.httpStatusCode < 500) {
 			responseError = error;
 		} else if (routesToEngineV2 && error instanceof UserError) {
 			// The v2 path never falls back to v1, so its reason is the answer. The

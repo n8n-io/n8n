@@ -15,6 +15,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import picocolors from 'picocolors';
 
+import { isPolicyRefusal, setRetryAfterHeader } from './policy/policy-violation.error';
 import { applySandboxCSP } from './webhooks/webhook-response-headers';
 
 /**
@@ -157,6 +158,8 @@ export function sendErrorResponse(res: Response, error: Error) {
 		response.stacktrace = error.stack;
 	}
 
+	setRetryAfterHeader(res, error);
+
 	// res.json() does not override a Content-Type set earlier; force JSON here.
 	res.setHeader('Content-Type', 'application/json');
 	res.status(status).json(response);
@@ -166,6 +169,8 @@ export function sendErrorResponse(res: Response, error: Error) {
 export { isUniqueConstraintError };
 
 export function reportError(error: Error, options?: ReportingOptions) {
+	if (isPolicyRefusal(error)) return;
+
 	if (!isResponseError(error) || error.httpStatusCode > 404) {
 		Container.get(ErrorReporter).error(error, options);
 	}
