@@ -167,7 +167,7 @@ describe('McpServerToolsService.addAgentTool', () => {
 		['not_published', 'cannot be a tool: not_published'],
 		['needs_approval', 'cannot be a tool: needs_approval'],
 		['not_found', 'cannot be a tool: deleted'],
-		['moved', 'cannot be a tool: moved'],
+		['moved', 'cannot be a tool: deleted'],
 		['agents_disabled', 'cannot be a tool: agents_disabled'],
 	] as const)('refuses an agent with the reason %s', async (reason, message) => {
 		const { service, agents, tools } = setup();

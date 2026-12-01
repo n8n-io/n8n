@@ -119,7 +119,8 @@ function toAgentBrokenReason(refusal: AgentToolRefusal): McpServerToolBrokenReas
 }
 
 function agentRefusalMessage(agentId: string, refusal: AgentToolRefusal): string {
-	return `The agent "${agentId}" cannot be a tool: ${toAgentBrokenReason(refusal)}.`;
+	const reason = toAgentBrokenReason(refusal === 'moved' ? 'not_found' : refusal);
+	return `The agent "${agentId}" cannot be a tool: ${reason}.`;
 }
 
 function targetIdsOf(tools: McpServerTool[], kind: McpServerToolKind): Set<string | null> {

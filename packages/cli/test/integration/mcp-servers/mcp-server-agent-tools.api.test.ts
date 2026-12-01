@@ -223,17 +223,30 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/agent-tools', () => {
 		expect(await findMcpServerTools(serverId)).toHaveLength(1);
 	});
 
-	it('refuses an agent of another project', async () => {
-		const serverId = await createServer();
-		const otherProject = await createTeamProject('Other', owner);
-		const other = await createPublishedAgent('Elsewhere', PUBLISHED_SCHEMA, otherProject);
+	it.each(['agent-tools', 'agent-tool-draft'])(
+		'answers %s for an agent of another project as for an unknown agent',
+		async (route) => {
+			const serverId = await createServer();
+			const otherProject = await createTeamProject('Other', owner);
+			const other = await createPublishedAgent('Elsewhere', PUBLISHED_SCHEMA, otherProject);
+			vi.spyOn(Container.get(TextDraftPort), 'isAvailable').mockResolvedValue(true);
+			const send = async (agentId: string) =>
+				await testServer
+					.authAgentFor(editor)
+					.post(`${base(serverId)}/${route}`)
+					.send({ agentId });
 
-		await testServer
-			.authAgentFor(editor)
-			.post(`${base(serverId)}/agent-tools`)
-			.send({ agentId: other.id })
-			.expect(400);
-	});
+			const otherProjectAnswer = await send(other.id);
+			const unknownAnswer = await send('AbCdEfGhIjKlMnOp');
+
+			expect(otherProjectAnswer.status).toBe(400);
+			expect(otherProjectAnswer.status).toBe(unknownAnswer.status);
+			expect(otherProjectAnswer.body.message.replace(other.id, '<id>')).toBe(
+				unknownAnswer.body.message.replace('AbCdEfGhIjKlMnOp', '<id>'),
+			);
+			expect(await findMcpServerTools(serverId)).toEqual([]);
+		},
+	);
 
 	it('refuses an agent that the server already has', async () => {
 		const serverId = await createServer();

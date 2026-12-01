@@ -2725,6 +2725,7 @@
 	"mcpServers.tools.draftErrors": "Could not write {count} draft | Could not write {count} drafts",
 	"mcpServers.tools.removed": "Tool removed",
 	"mcpServers.tools.dialog.ariaDescription": "Configure this tool and inspect its inputs and output",
+	"mcpServers.tools.dialog.ariaDescription.agent": "Configure this tool and read the instructions of its agent",
 	"mcpServers.tools.modal.fromWorkflow": "From workflow {name}",
 	"mcpServers.tools.modal.openWorkflow": "Open workflow",
 	"mcpServers.tools.modal.fromAgent": "From agent {name}",

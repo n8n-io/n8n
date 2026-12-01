@@ -435,7 +435,13 @@ async function handleSave() {
 		:title-error="titleError"
 		:title-hint="titleHint"
 		:title-loading="isGeneratingName"
-		:aria-description="i18n.baseText('mcpServers.tools.dialog.ariaDescription')"
+		:aria-description="
+			i18n.baseText(
+				displayedTool?.kind === 'agent'
+					? 'mcpServers.tools.dialog.ariaDescription.agent'
+					: 'mcpServers.tools.dialog.ariaDescription',
+			)
+		"
 		:can-update="canUpdate"
 		:saving="saving"
 		:save-disabled="saveDisabled"
