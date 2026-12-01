@@ -75,6 +75,45 @@ describe('secretKeys guardrail', () => {
 		expect(result.info?.maskEntities?.SECRET).toContain(secret);
 	});
 
+	describe('Shopify tokens', () => {
+		// Fixed prefix + 32 lowercase hex chars. Hex alone stays below the
+		// entropy threshold, so these must be caught by their vendor prefix.
+		// Tokens are built at runtime so secret scanners do not flag the fixtures.
+		const hex = '0a1b2c3d4e5f60718293a4b5c6d7e8f9';
+		const shopifyTokens = ['shpat', 'shpca', 'shppa', 'shpss'].map((type) => `${type}_${hex}`);
+
+		it.each(['strict', 'balanced', 'permissive'] as const)(
+			'detects Shopify tokens in %s mode',
+			(threshold) => {
+				const config: SecretKeysConfig = { threshold, customRegex: [] };
+
+				for (const token of shopifyTokens) {
+					const result = secretKeysCheck(`store token ${token}`, config);
+
+					expect(result.tripwireTriggered).toBe(true);
+					expect(result.info?.maskEntities?.SECRET).toContain(token);
+				}
+			},
+		);
+
+		it('detects Shopify tokens that end with a file suffix in balanced mode', () => {
+			const config: SecretKeysConfig = { threshold: 'balanced', customRegex: [] };
+			const secret = `${shopifyTokens[0]}.log`;
+
+			const result = secretKeysCheck(secret, config);
+
+			expect(result.tripwireTriggered).toBe(true);
+		});
+
+		it('does not flag ordinary words that start with "shp"', () => {
+			const config: SecretKeysConfig = { threshold: 'balanced', customRegex: [] };
+
+			const result = secretKeysCheck('shpping shpx', config);
+
+			expect(result.tripwireTriggered).toBe(false);
+		});
+	});
+
 	it('detects vendor-prefixed keys that end with a file suffix in strict mode', () => {
 		const config: SecretKeysConfig = {
 			threshold: 'strict',
