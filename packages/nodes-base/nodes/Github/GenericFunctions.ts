@@ -91,19 +91,37 @@ export async function githubApiRequest(
 			);
 
 			if (response.statusCode === 304 && cached) {
-				if (!option.resolveWithFullResponse) {
-					return deepCopy(cached.body);
-				}
-
 				// Prefer live 304 headers (e.g. updated Link pagination headers) and fall back to cached ones.
 				const liveHeaders = response.headers
 					? Object.fromEntries(
 							Object.entries(response.headers).filter(([, value]) => value !== undefined),
 						)
 					: {};
+				const nextEtag =
+					typeof liveHeaders.etag === 'string' && liveHeaders.etag.length > 0
+						? liveHeaders.etag
+						: cached.etag;
+				const mergedHeaders: IDataObject = {
+					...cached.headers,
+					...liveHeaders,
+					etag: nextEtag,
+				};
+
+				if (Object.keys(liveHeaders).length > 0 && pullRequestCache.get(key) === cached) {
+					pullRequestCache.set(key, {
+						etag: nextEtag,
+						headers: mergedHeaders,
+						body: cached.body,
+					});
+				}
+
+				if (!option.resolveWithFullResponse) {
+					return deepCopy(cached.body);
+				}
+
 				return deepCopy({
 					statusCode: 200,
-					headers: { ...cached.headers, ...liveHeaders },
+					headers: mergedHeaders,
 					body: cached.body,
 				});
 			}

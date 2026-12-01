@@ -361,6 +361,19 @@ describe('GitHub conditional pull request reads', () => {
 
 		const nextOutput = await execute(params);
 		expect(nextOutput[0].map((item) => item.json)).toEqual([pullRequest, newPullRequest]);
+
+		nock(server)
+			.get(endpoint)
+			.query({ direction: 'asc', per_page: 100, page: 1 })
+			.matchHeader('if-none-match', etag)
+			.reply(304)
+			.get(endpoint)
+			.query({ direction: 'asc', per_page: 100, page: 2 })
+			.matchHeader('if-none-match', '"page-2"')
+			.reply(304);
+
+		const thirdOutput = await execute(params);
+		expect(thirdOutput[0].map((item) => item.json)).toEqual([pullRequest, newPullRequest]);
 	});
 
 	it('stops paginating when a 304 response updates Link without a next page', async () => {
@@ -416,6 +429,70 @@ describe('GitHub conditional pull request reads', () => {
 
 		const nextOutput = await execute(params);
 		expect(nextOutput[0].map((item) => item.json)).toEqual([pullRequest, secondPullRequest]);
+
+		nock(server)
+			.get(endpoint)
+			.query({ direction: 'asc', per_page: 100, page: 1 })
+			.matchHeader('if-none-match', etag)
+			.reply(304)
+			.get(endpoint)
+			.query({ direction: 'asc', per_page: 100, page: 2 })
+			.matchHeader('if-none-match', '"page-2"')
+			.reply(304);
+
+		const thirdOutput = await execute(params);
+		expect(thirdOutput[0].map((item) => item.json)).toEqual([pullRequest, secondPullRequest]);
+	});
+
+	it('persists an updated ETag returned on a 304 response', async () => {
+		const refreshedEtag = 'W/"pull-request-v1-refreshed"';
+		nock(server).get(`${endpoint}/42`).reply(200, pullRequest, { ETag: etag });
+		await execute();
+
+		nock(server)
+			.matchHeader('if-none-match', etag)
+			.get(`${endpoint}/42`)
+			.reply(304, '', { ETag: refreshedEtag });
+		expect((await execute())[0][0].json).toEqual(pullRequest);
+
+		nock(server).matchHeader('if-none-match', refreshedEtag).get(`${endpoint}/42`).reply(304);
+		expect((await execute())[0][0].json).toEqual(pullRequest);
+	});
+
+	it('does not let an older 304 overwrite a newer cached 200 entry', async () => {
+		const updated = { ...pullRequest, title: 'Updated concurrently' };
+		nock(server).get(`${endpoint}/42`).reply(200, pullRequest, { ETag: etag });
+		await execute();
+
+		let resolveSlow304!: () => void;
+		const slow304Gate = new Promise<void>((resolve) => {
+			resolveSlow304 = resolve;
+		});
+
+		const slowContext = createContext();
+		const originalRequest = slowContext.helpers.requestWithAuthentication.getMockImplementation()!;
+		slowContext.helpers.requestWithAuthentication.mockImplementationOnce(async (type, options) => {
+			await slow304Gate;
+			return await originalRequest(type, options);
+		});
+
+		nock(server)
+			.matchHeader('if-none-match', etag)
+			.get(`${endpoint}/42`)
+			.reply(200, updated, { ETag: '"v2"' });
+
+		const slowRead = new Github().execute.call(slowContext);
+		expect((await execute())[0][0].json).toEqual(updated);
+
+		nock(server)
+			.matchHeader('if-none-match', etag)
+			.get(`${endpoint}/42`)
+			.reply(304, '', { ETag: 'W/"stale-v1"' });
+		resolveSlow304();
+		expect((await slowRead)[0][0].json).toEqual(pullRequest);
+
+		nock(server).matchHeader('if-none-match', '"v2"').get(`${endpoint}/42`).reply(304);
+		expect((await execute())[0][0].json).toEqual(updated);
 	});
 
 	it('replaces the cached body and ETag when the pull request changes', async () => {

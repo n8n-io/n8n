@@ -161,6 +161,72 @@ describe.each([
 		});
 	});
 
+	it('persists merged headers and a live ETag from a 304 for later 304 responses', async () => {
+		const updatedEtag = 'W/"unchanged-pull-requests-v2"';
+		const updatedLink =
+			'<https://api.github.com/repos/test-owner/test-repo/pulls?page=2>; rel="next"';
+
+		const initialContext = createExecutionContext();
+		initialContext.helpers.requestWithAuthentication.mockResolvedValueOnce({
+			statusCode: 200,
+			headers: {
+				etag,
+				'content-type': 'application/json',
+			},
+			body,
+		});
+		await githubApiRequest.call(initialContext, 'GET', endpoint, {}, query, {
+			resolveWithFullResponse: true,
+		});
+
+		const firstRevalidationContext = createExecutionContext();
+		firstRevalidationContext.helpers.requestWithAuthentication.mockResolvedValueOnce({
+			statusCode: 304,
+			headers: {
+				etag: updatedEtag,
+				link: updatedLink,
+			},
+			body: '',
+		});
+		await githubApiRequest.call(firstRevalidationContext, 'GET', endpoint, {}, query, {
+			resolveWithFullResponse: true,
+		});
+
+		const secondRevalidationContext = createExecutionContext();
+		secondRevalidationContext.helpers.requestWithAuthentication.mockImplementationOnce(
+			async (_credentialType, options) => {
+				conditionalHeaders.push(options.headers?.['If-None-Match']);
+				return {
+					statusCode: 304,
+					headers: {},
+					body: '',
+				};
+			},
+		);
+
+		const thirdResult = await githubApiRequest.call(
+			secondRevalidationContext,
+			'GET',
+			endpoint,
+			{},
+			query,
+			{
+				resolveWithFullResponse: true,
+			},
+		);
+
+		expect(conditionalHeaders).toEqual([updatedEtag]);
+		expect(thirdResult).toEqual({
+			statusCode: 200,
+			headers: {
+				etag: updatedEtag,
+				'content-type': 'application/json',
+				link: updatedLink,
+			},
+			body,
+		});
+	});
+
 	it('keeps reusable responses after many responses without ETags', async () => {
 		await githubApiRequest.call(createExecutionContext(), 'GET', endpoint, {}, query);
 
