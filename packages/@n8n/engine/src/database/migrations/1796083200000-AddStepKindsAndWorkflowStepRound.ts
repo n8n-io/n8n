@@ -71,8 +71,9 @@ export class AddStepKindsAndWorkflowStepRound1796083200000 implements MigrationI
 	async up(queryRunner: QueryRunner): Promise<void> {
 		// The locks are taken in the order of the cascade from a deleted execution:
 		// `workflow_execution` first, then the step table. Otherwise the migration
-		// can deadlock with the retention delete. The foreign key of the round table
-		// to the execution table takes the first lock.
+		// can deadlock with the retention delete. `refreshLiveStatus` locks the two
+		// tables in the same order. The foreign key of the round table to the
+		// execution table takes the first lock.
 		//
 		// The first statement on the step table takes its strongest lock. A weaker
 		// lock taken first would have to be upgraded, and the upgrade can deadlock

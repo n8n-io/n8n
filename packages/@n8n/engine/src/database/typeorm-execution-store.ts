@@ -332,9 +332,17 @@ export class TypeOrmExecutionStore implements ExecutionStore {
 	async refreshLiveStatus(id: string): Promise<void> {
 		// The probes read the steps before the UPDATE takes the row's lock, so a
 		// step can change in between.
+		//
+		// The probes are in FROM, not in a WITH clause. Postgres locks the UPDATE
+		// target before the FROM items, so `workflow_execution` is locked before
+		// the step table, in the order of the cascade from a deleted execution and
+		// of the migrations. The other order can deadlock with them.
 		await this.repo.query(
-			// MATERIALIZED, because `live.runnable` is read three times below.
-			`WITH live AS MATERIALIZED (
+			`UPDATE workflow_execution e
+			SET status = CASE WHEN live.runnable THEN 'running' ELSE 'waiting' END,
+				-- A raw query bypasses the UpdateDateColumn hook, so set the time here.
+				updated_at = now()
+			FROM (
 				SELECT
 					EXISTS (
 						SELECT 1 FROM workflow_step_execution
@@ -344,12 +352,9 @@ export class TypeOrmExecutionStore implements ExecutionStore {
 						SELECT 1 FROM workflow_step_execution
 						WHERE execution_id = $1 AND status = 'waiting'
 					) AS waiting
-			)
-			UPDATE workflow_execution e
-			SET status = CASE WHEN live.runnable THEN 'running' ELSE 'waiting' END,
-				-- A raw query bypasses the UpdateDateColumn hook, so set the time here.
-				updated_at = now()
-			FROM live
+				-- Keeps the planner from inlining the probes, because live.runnable is read three times below.
+				OFFSET 0
+			) live
 			WHERE e.id = $1
 				-- Re-checked against the row it locks, so losing to finishExecution writes nothing.
 				AND e.status IN ('running', 'waiting')
