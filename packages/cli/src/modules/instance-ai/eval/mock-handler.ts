@@ -448,6 +448,11 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 	// Writes of this handler for each service. It counts up for ever, also when the ledger drops old entries.
 	const writeVersions = new Map<string, number>();
 
+	// Drops a generation from the cache, unless a newer one has taken its key.
+	const dropGeneration = (key: string, generation: Generation) => {
+		if (responseCache.get(key) === generation) responseCache.delete(key);
+	};
+
 	const record = (
 		requestOptions: IHttpRequestOptions,
 		nodeName: string,
@@ -495,7 +500,9 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 				ledgerVersion,
 				options?.chat ? (nodeConfigCache.get(node.name) ?? '') : '',
 			);
-			const cached = cacheKey ? responseCache.get(cacheKey) : undefined;
+			const cachedEntry = cacheKey ? responseCache.get(cacheKey) : undefined;
+			// A generation that every caller gave up is dead until it settles. A new request starts its own.
+			const cached = cachedEntry?.controller.signal.aborted ? undefined : cachedEntry;
 			if (cached) {
 				Container.get(Logger).debug(
 					`[EvalMock] Serving cached mock for ${requestOptions.method ?? 'GET'} ${extractEndpoint(requestOptions.url, options?.redactSecrets)} ("${node.name}")`,
@@ -528,10 +535,10 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 				void pending.then(
 					(response) => {
 						if (isMockErrorSentinel(response) || softFallbackResponses.has(response)) {
-							responseCache.delete(cacheKey);
+							dropGeneration(cacheKey, generation);
 						}
 					},
-					() => responseCache.delete(cacheKey),
+					() => dropGeneration(cacheKey, generation),
 				);
 			}
 
@@ -541,9 +548,7 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 			const response = cloneMockResponse(await awaitGeneration(generation, signal));
 			// The caller gave up. A late answer must not show in the ledger. The cache drops the
 			// generation when no caller waits for it any more.
-			if (controller.signal.aborted && cacheKey && responseCache.get(cacheKey) === generation) {
-				responseCache.delete(cacheKey);
-			}
+			if (controller.signal.aborted && cacheKey) dropGeneration(cacheKey, generation);
 			if (signal?.aborted) return buildCancelledResponse();
 			record(requestOptions, node.name, response);
 			return response;

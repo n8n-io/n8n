@@ -1774,16 +1774,16 @@ describe('createLlmMockHandler for a chat', () => {
 
 	describe('when two callers share one generation', () => {
 		function slowGeneration() {
-			let finish: () => void = () => {};
+			const finishers: Array<() => void> = [];
 			generateOverride.fn = async () => {
 				await new Promise<void>((resolve) => {
-					finish = resolve;
+					finishers.push(resolve);
 				});
 				if (submitCapture.handler)
 					await submitCapture.handler({ type: 'json', body: { ok: true } });
 				return { messages: [], finishReason: 'tool-calls' };
 			};
-			return { finish: () => finish() };
+			return { finish: () => finishers.forEach((finish) => finish()) };
 		}
 
 		it('keeps the generation when only the first caller gives up', async () => {
@@ -1804,6 +1804,24 @@ describe('createLlmMockHandler for a chat', () => {
 			);
 			expect((await secondCall)?.body).toEqual({ ok: true });
 			expect(abortSignalOfCall(0).aborted).toBe(false);
+		});
+
+		it('starts a new generation for a request that comes after every caller gave up', async () => {
+			const slow = slowGeneration();
+			const handler = createLlmMockHandler({ chat: true });
+			const first = new AbortController();
+			const read = { url: 'https://api.tasks.test/v1/tasks', method: 'GET' } as IHttpRequestOptions;
+
+			const firstCall = handler(read, taskNode, first.signal);
+			await vi.waitFor(() => expect(mockGenerate).toHaveBeenCalledTimes(1));
+			first.abort();
+			const lateCall = handler(read, taskNode, new AbortController().signal);
+			await vi.waitFor(() => expect(mockGenerate).toHaveBeenCalledTimes(2));
+			slow.finish();
+
+			await firstCall;
+			expect((await lateCall)?.body).toEqual({ ok: true });
+			expect(abortSignalOfCall(1).aborted).toBe(false);
 		});
 
 		it('stops the generation when every caller gave up, and records no write', async () => {

@@ -58,21 +58,36 @@ describe('HttpSimulator', () => {
 	});
 
 	it('keeps the mocks of at most 100 chats, and drops the one that was used longest ago', async () => {
-		const call = async (chatId: string) =>
-			await simulator.respond({ url: 'https://api.unknown.test/items' }, node, {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		const call = async (chatId: string) => {
+			vi.advanceTimersByTime(1);
+			return await simulator.respond({ url: 'https://api.unknown.test/items' }, node, {
 				...scope,
 				chatId,
 			});
-		await call('chat-0');
-		for (let n = 1; n < 100; n++) await call(`chat-${n}`);
+		};
+		for (let n = 0; n < 100; n++) await call(`chat-${n}`);
 		expect(createLlmMockHandler).toHaveBeenCalledTimes(100);
+		// chat-0 is the oldest by creation, but it is used again, so chat-1 has been idle longest.
+		await call('chat-0');
 
 		await call('chat-100');
-		await call('chat-1');
+		expect(createLlmMockHandler).toHaveBeenCalledTimes(101);
 		await call('chat-0');
-
-		// chat-100 is new, chat-0 was dropped, and chat-1 is still there.
+		expect(createLlmMockHandler).toHaveBeenCalledTimes(101);
+		await call('chat-1');
 		expect(createLlmMockHandler).toHaveBeenCalledTimes(102);
+	});
+
+	it('answers 502 when the mock fails to load', async () => {
+		createLlmMockHandler.mockImplementationOnce(() => {
+			throw new Error('load failed');
+		});
+
+		const res = await simulator.respond({ url: 'https://api.unknown.test/items' }, node, scope);
+
+		expect(res.statusCode).toBe(502);
+		expect(res.headers[SIMULATED_HEADER]).toBe('true');
 	});
 
 	it('answers with the mock and marks the answer as simulated', async () => {

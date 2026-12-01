@@ -224,8 +224,8 @@ export function redactEndpoint(endpoint: string): string {
 
 const EMBEDDED_URL = /https?:\/\/[^\s"'`)}]+/gi;
 
-// A string parameter can hold a URL, or a JSON text such as the headers of a node. In expression mode
-// the text starts with `=`, and a URL can sit inside a string of the expression.
+// A string parameter can hold a URL, or a JSON text such as the headers of a node. A URL can also sit
+// inside a text or inside a string of an expression, which starts with `=`.
 function redactStringParameter(value: string): string {
 	const trimmed = value.trim();
 	const expression = trimmed.startsWith('=');
@@ -242,8 +242,7 @@ function redactStringParameter(value: string): string {
 			// Not JSON. Keep the text.
 		}
 	}
-	if (expression) return value.replace(EMBEDDED_URL, (url) => redactEndpoint(url));
-	return value;
+	return value.replace(EMBEDDED_URL, (url) => redactEndpoint(url));
 }
 
 /**

@@ -202,6 +202,15 @@ describe('createNodeRequestGuard', () => {
 			expect(handle).not.toHaveBeenCalled();
 		});
 
+		it('goes to the simulator when a vendor host has no vendor for the path', async () => {
+			const options = { url: 'https://www.googleapis.com/drive/v3/files' };
+
+			const answer = await createNodeRequestGuard(scope)(options, httpNode);
+
+			expect(answer).toBe(simulated);
+			expect(handle).not.toHaveBeenCalled();
+		});
+
 		it('goes to the guard when a vendor serves the host', async () => {
 			handle.mockResolvedValue(Response.json({ messages: [] }));
 

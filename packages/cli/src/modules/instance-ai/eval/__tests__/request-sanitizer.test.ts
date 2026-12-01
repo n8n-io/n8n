@@ -466,6 +466,18 @@ describe('redactNodeParameters with strings', () => {
 		expect(out).toContain('a.test');
 	});
 
+	it('hides a secret in a URL that sits inside a plain text', () => {
+		const out = JSON.stringify(
+			redactNodeParameters({
+				text: 'see https://a.test/bot123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw/sendMessage?token=t1 now',
+			}),
+		);
+
+		expect(out).not.toContain('AAHdqTcv');
+		expect(out).not.toContain('t1');
+		expect(out).toContain('see https://a.test/');
+	});
+
 	it('hides a secret inside a JSON text, and keeps a JSON text with no secret as it is', () => {
 		const headers = '{"Authorization":"Basic abc123","Accept":"application/json"}';
 		const plain = '{ "title": "Buy milk" }';

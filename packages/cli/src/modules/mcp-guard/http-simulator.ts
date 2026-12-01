@@ -53,7 +53,12 @@ export class HttpSimulator {
 		scope: NodeRequestGuardScope,
 	): Promise<EvalMockHttpResponse> {
 		if (!scope.chatId) return failure(403, 'mcp-guard: no chat for this node tool');
-		const handler = await this.handlerFor(`${scope.agentId ?? 'agent'}-${scope.chatId}`, scope);
+		let handler: SignalAwareMockHandler;
+		try {
+			handler = await this.handlerFor(`${scope.agentId ?? 'agent'}-${scope.chatId}`, scope);
+		} catch {
+			return failure(502, 'mcp-guard: the simulator could not answer');
+		}
 		this.log(options);
 
 		// A call that times out must stop: no more attempts, and no late write in the ledger.
