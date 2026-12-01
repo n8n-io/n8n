@@ -67,6 +67,7 @@ const emit = defineEmits<{
 	'schedule-test-run-again': [taskId: string];
 	'schedule-test-chat': [];
 	'message-sent': [];
+	'new-session': [];
 }>();
 
 const inputDraft = ref('');
@@ -157,6 +158,7 @@ defineExpose({ focusInput, getConversationMarkdown, clearBudgetStops });
 				@open-build="emit('open-build')"
 				@send-to-assistant="emit('send-to-assistant', $event)"
 				@first-user-message="onFirstUserMessage"
+				@new-test-run="emit('new-session')"
 			>
 				<template v-if="canShowTestScenarios" #empty-state>
 					<AgentTestScenariosEmptyState

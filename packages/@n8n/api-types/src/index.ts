@@ -6,7 +6,7 @@ export type * from './scaling';
 export type * from './process-internals';
 export * from './frontend-settings';
 export type * from './user';
-export type * from './consent';
+export * from './consent';
 export type * from './api-keys';
 export type * from './community-node-types';
 export type * from './quick-connect';
@@ -26,6 +26,7 @@ export * from './node-type-availability';
 export type * from './sub-workflow-policy-check';
 export type * from './credential-type-availability';
 export type * from './instance-type-access';
+export type * from './project-type-access';
 export type * from './project-policies';
 export type * from './type-usage';
 export type * from './transfer-preview';
@@ -166,6 +167,7 @@ export { ViewableMimeTypes } from './schemas/binary-data.schema';
 export { passwordSchema, createPasswordSchema } from './schemas/password.schema';
 export { n8nIdSchema } from './schemas/id.schema';
 export {
+	agentExecutionIdParamSchema,
 	agentIdParamSchema,
 	agentVersionIdParamSchema,
 	aiPreferenceIdParamSchema,
@@ -226,7 +228,6 @@ export {
 	updateCredentialDescriptionSchema,
 	UPDATE_CREDENTIAL_DESCRIPTION_TOOL_DESCRIPTION,
 } from './schemas/credential-description.schema';
-export { CREDENTIAL_DESCRIPTIONS_FLAG } from './constants/credential-descriptions';
 export { EMPTY_CANVAS_GROUPS_FLAG } from './constants/empty-canvas-groups';
 export type {
 	DependencyType,
@@ -454,6 +455,7 @@ export {
 	statusPayloadSchema,
 	runStartPayloadSchema,
 	runFinishPayloadSchema,
+	ASSISTANT_RUN_EVENT,
 	ASSISTANT_WORKFLOWS_ARCHIVED_EVENT,
 	workflowsArchivedPayloadSchema,
 	ASSISTANT_TRACE_EVENT,
@@ -523,6 +525,7 @@ export {
 	instanceContextSurfaceSchema,
 	instanceContextReachSchema,
 	instanceContextAbsenceReasonSchema,
+	assistantUsageTierSchema,
 	instanceContextInjectionSchema,
 	domainAccessActionSchema,
 	domainAccessMetaSchema,
@@ -533,6 +536,7 @@ export {
 	credentialDestinationDecisionSchema,
 	instanceAiCredentialHandoffContextSchema,
 	instanceAiAgentPreviewHandoffContextSchema,
+	AGENT_PREVIEW_HANDOFF_MAX_SESSIONS,
 	instanceAiHandoffContextSchema,
 	instanceAiThreadArtifactSchema,
 	instanceAiThreadArtifactsContextSchema,
@@ -565,14 +569,22 @@ export {
 	InstanceAiEventsQuery,
 	InstanceAiCorrectTaskRequest,
 	InstanceAiCloudBrowserReturnControlRequest,
+	type InstanceAiCloudBrowserReturnControlResponse,
+	type InstanceAiSavedLogin,
+	type InstanceAiSavedLoginsMode,
+	type InstanceAiSavedLoginsResponse,
+	type InstanceAiCloudBrowserLoginToSaveResponse,
 	InstanceAiEnsureThreadRequest,
 	InstanceAiPersistPendingAgentRequest,
 	instanceAiAgentAttachmentSchema,
 	instanceAiAppTargetSchema,
 	instanceAiAgentSubjectSchema,
 	instanceAiAppSubjectSchema,
+	instanceAiMcpServerSubjectSchema,
+	instanceAiMcpServerTargetSchema,
 	instanceAiThreadSubjectSchema,
 	INSTANCE_AI_APP_TARGETS_METADATA_KEY,
+	INSTANCE_AI_MCP_SERVER_TARGET_METADATA_KEY,
 	INSTANCE_AI_PENDING_APP_TARGET_METADATA_KEY,
 	instanceAiAttachmentSchema,
 	instanceAiFileAttachmentSchema,
@@ -614,6 +626,7 @@ export {
 	INSTANCE_AI_PREFILL_TYPE_FALLBACK,
 	instanceAiPromptConfigurationSchema,
 	INSTANCE_AI_RUN_LIMIT_REASONS,
+	instanceAiSavedLoginsModeSchema,
 	INSTANCE_AI_AGENT_FEEDBACK_CATEGORIES,
 	INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES,
 } from './schemas/instance-ai.schema';
@@ -706,6 +719,8 @@ export type {
 	InstanceAiAppTarget,
 	InstanceAiAgentSubject,
 	InstanceAiAppSubject,
+	InstanceAiMcpServerSubject,
+	InstanceAiMcpServerTarget,
 	InstanceAiThreadSubject,
 	InstanceAiAttachment,
 	InstanceAiSendMessageResponse,
@@ -716,6 +731,7 @@ export type {
 	InstanceContextReach,
 	InstanceContextLegs,
 	InstanceContextAbsenceReason,
+	AssistantUsageTier,
 	InstanceContextInjection,
 	InstanceAiMessage,
 	InstanceAiThreadSummary,
@@ -843,7 +859,9 @@ export type {
 export {
 	instanceAiSetupCredentialSelectionKey,
 	instanceAiSetupCredentialAppliedKey,
+	isInstanceAiSetupCredentialMetadataKey,
 	readPendingInstanceAiSetupCredentialSelections,
+	type AssistantSetupCredentialMetadataResponse,
 	type InstanceAiSetupCredentialSelection,
 } from './schemas/instance-ai-setup-credential-selection';
 
@@ -907,9 +925,6 @@ export {
 } from './schemas/evaluations.schema';
 
 export {
-	MCP_APPS_FLAG,
-	MCP_APPS_VARIANT_CONTROL,
-	MCP_APPS_VARIANT_ENABLED,
 	MCP_AGENT_SCOPES,
 	MCP_SKILL_SCOPES,
 	MCP_PREFERENCE_SCOPES,
@@ -1152,6 +1167,7 @@ export {
 	EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING,
 	EXECUTION_LIMIT_PERIOD_UNITS,
 	executionLimitMaxExecutionsSchema,
+	executionLimitPeriodUnitSchema,
 	executionLimitSettingsSchema,
 	type ExecutionLimitPeriodUnit,
 	type ExecutionLimitSettings,
@@ -1161,18 +1177,30 @@ export {
 	AGENT_SAFE_TESTING_FLAG,
 	toolCallRouteSchema,
 	toolCallReasonSchema,
+	toolCallEvidenceSchema,
 	toolCallSimulationSchema,
 	agentChatModeSchema,
 	type AgentChatMode,
 	toolTestKindSchema,
 	toolTestCapabilitySchema,
+	AGENT_TEST_RUN_MAX_HELD_ACTIONS,
+	agentTestRunCommitRequestSchema,
+	agentTestRunCommitActionStatusSchema,
+	agentTestRunCommitActionResultSchema,
+	agentTestRunCommitResponseSchema,
 } from './schemas/agent-safe-testing.schema';
 export type {
 	ToolCallRoute,
 	ToolCallReason,
+	ToolCallEvidence,
 	ToolCallSimulation,
 	ToolTestability,
 	ToolTestKind,
 	ToolTestCapability,
+	AgentTestRunResetResponse,
 	AgentTestRunToolsResponse,
+	AgentTestRunCommitRequest,
+	AgentTestRunCommitActionStatus,
+	AgentTestRunCommitActionResult,
+	AgentTestRunCommitResponse,
 } from './schemas/agent-safe-testing.schema';

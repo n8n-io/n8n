@@ -31,7 +31,10 @@ import {
 	createAgentSkillSchema,
 } from './agent-skill.schema';
 import { agentTaskSchema } from './agent-task.schema';
-import { agentChatModeSchema } from '../schemas/agent-safe-testing.schema';
+import {
+	agentChatModeSchema,
+	agentTestRunCommitRequestSchema,
+} from '../schemas/agent-safe-testing.schema';
 import { alsoNullable } from '../dto/openapi-nullable';
 import { workflowParentFolderPublicSchema } from '../dto/workflows/workflow-public.dto';
 import {
@@ -99,6 +102,7 @@ export const AGENT_SESSION_ORIGINS = [
 	'whatsapp',
 	'teams',
 	'webhook',
+	'public_api',
 ] as const;
 
 export type AgentSessionStatus = (typeof AGENT_SESSION_STATUSES)[number];
@@ -167,6 +171,75 @@ export type ListAgentsOptions = {
 	filter?: AgentListFilter;
 	sortBy?: AgentsListSortBy;
 };
+
+export class RunAgentPublicDto extends Z.class(
+	{
+		message: z.string().trim().min(1).describe('The message to send to the agent.'),
+		sessionId: z.string().min(1).optional().describe('The session to continue.'),
+	},
+	{ strict: true },
+) {}
+
+const agentRunStatusSchema = z.enum([
+	'running',
+	'success',
+	'error',
+	'cancelled',
+	'interrupted',
+	'awaiting',
+]);
+
+export class AgentRunPublicDto extends Z.class({
+	response: z.string().describe('The final text of the run.'),
+	sessionId: z.string().describe('The session this run belongs to.'),
+	executionId: z.string().describe('The execution id of this run.'),
+	status: agentRunStatusSchema,
+	usage: z.object({
+		promptTokens: z.number().nullable(),
+		completionTokens: z.number().nullable(),
+		totalTokens: z.number().nullable(),
+		cost: z.number().nullable(),
+	}),
+	error: z.string().nullable().optional(),
+}) {}
+
+export class StoppedAgentExecutionPublicDto extends Z.class({
+	executionId: z.string(),
+	/** A running run returns `cancel_requested`. A finished run returns its status. */
+	status: agentRunStatusSchema.or(z.literal('cancel_requested')),
+}) {}
+
+/** Query of the Public API `GET /agents/{agentId}/executions`. Pick `limit` off the schema: `offset` is the decoded cursor field, never a client-facing param. */
+export class ListAgentExecutionsPublicQueryDto extends Z.class({
+	cursor: z.string().optional(),
+	limit: publicApiPaginationSchema.limit,
+	sessionId: z.string().min(1).optional(),
+	status: agentRunStatusSchema.optional(),
+}) {}
+
+/** Row of the Public API `GET /agents/{agentId}/executions` */
+export const agentExecutionPublicItemSchema = z.object({
+	executionId: z.string(),
+	sessionId: z.string(),
+	status: agentRunStatusSchema,
+	source: z.string().nullable(),
+	createdAt: z.string(),
+	startedAt: z.string().nullable(),
+	stoppedAt: z.string().nullable(),
+	usage: z.object({
+		promptTokens: z.number().nullable(),
+		completionTokens: z.number().nullable(),
+		totalTokens: z.number().nullable(),
+		cost: z.number().nullable(),
+	}),
+});
+
+export class AgentExecutionPublicItemDto extends Z.class(agentExecutionPublicItemSchema.shape) {}
+
+export class AgentExecutionListPublicDto extends Z.class({
+	data: z.array(agentExecutionPublicItemSchema),
+	nextCursor: z.string().nullable(),
+}) {}
 
 export class ListAgentSessionsQueryDto extends Z.class({
 	cursor: z.string().optional(),
@@ -1077,6 +1150,9 @@ export class AgentChatQueueReorderDto extends Z.class({
 	expectedQueueIds: z.array(z.string().regex(/^[1-9]\d*$/)).min(2),
 }) {}
 
+/** Request body to replay held write actions from a test run against real services. */
+export class AgentTestRunCommitRequestDto extends Z.class(agentTestRunCommitRequestSchema.shape) {}
+
 export class AgentTaskApprovalDto extends Z.class({
 	toolCallId: z.string().min(1),
 	resumeData: z.unknown(),
@@ -1230,6 +1306,11 @@ export class AgentChatCancelDto extends Z.class({
 
 export class AgentTaskCancellationDto extends Z.class({
 	planId: z.string().uuid().toLowerCase().nullable(),
+}) {}
+
+/** Request body to reset the simulated world of one test chat. */
+export class AgentTestRunResetDto extends Z.class({
+	sessionId: z.string().trim().min(1),
 }) {}
 
 export class AgentHitlOptionsQueryDto extends Z.class(AgentHitlOptionsQuerySchema.shape) {}

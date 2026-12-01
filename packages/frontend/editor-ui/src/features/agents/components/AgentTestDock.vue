@@ -369,6 +369,7 @@ defineExpose({ clearBudgetStops });
 				@schedule-test-run-again="emit('schedule-test-run-again', $event)"
 				@schedule-test-chat="emit('schedule-test-chat')"
 				@message-sent="emit('message-sent')"
+				@new-session="emit('new-session')"
 			>
 				<template v-if="$slots['composer-start']" #composer-start>
 					<slot name="composer-start" />

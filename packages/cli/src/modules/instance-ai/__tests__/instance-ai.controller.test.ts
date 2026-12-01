@@ -89,6 +89,14 @@ function scopeOf(handlerName: string): { scope: Scope; globalOnly: boolean } | u
 	return route.accessScope;
 }
 
+function routeOf(handlerName: string): { method: string; path: string } {
+	const { method, path } = routeMetadata.getRouteMetadata(
+		InstanceAiController as unknown as Parameters<typeof routeMetadata.getRouteMetadata>[0],
+		handlerName,
+	);
+	return { method, path };
+}
+
 describe('InstanceAiController', () => {
 	const instanceAiService = mock<InstanceAiService>();
 	const browserSessionService = mock<InstanceAiBrowserSessionService>();
@@ -1237,8 +1245,61 @@ describe('InstanceAiController', () => {
 		});
 	});
 
+	describe('cloudBrowserLoginToSave', () => {
+		it('should require instanceAi:message scope', () => {
+			expect(scopeOf('cloudBrowserLoginToSave')).toEqual({
+				scope: 'instanceAi:message',
+				globalOnly: true,
+			});
+		});
+
+		it('should return the login the user can save', async () => {
+			memoryService.checkThreadOwnership.mockResolvedValue('owned');
+			cloudBrowserService.getLoginToSave.mockResolvedValue({
+				domain: 'example.com',
+				replacesSavedLoginFrom: '2026-11-12T10:00:00.000Z',
+			});
+
+			const result = await controller.cloudBrowserLoginToSave(req, res, THREAD_ID, 'task-1');
+
+			expect(result).toEqual({
+				domain: 'example.com',
+				replacesSavedLoginFrom: '2026-11-12T10:00:00.000Z',
+			});
+			expect(cloudBrowserService.getLoginToSave).toHaveBeenCalledWith(USER_ID, THREAD_ID, 'task-1');
+		});
+
+		it('should return no site when the user cannot save a login', async () => {
+			memoryService.checkThreadOwnership.mockResolvedValue('owned');
+			cloudBrowserService.getLoginToSave.mockResolvedValue({});
+
+			const result = await controller.cloudBrowserLoginToSave(req, res, THREAD_ID, 'task-1');
+
+			expect(result).toEqual({});
+		});
+
+		it('should not check a browser in a thread the user does not own', async () => {
+			memoryService.checkThreadOwnership.mockResolvedValue('other_user');
+
+			await expect(
+				controller.cloudBrowserLoginToSave(req, res, THREAD_ID, 'task-1'),
+			).rejects.toThrow(ForbiddenError);
+			expect(cloudBrowserService.getLoginToSave).not.toHaveBeenCalled();
+		});
+
+		it('should not check when Instance AI is disabled', async () => {
+			settingsService.isInstanceAiEnabled.mockReturnValue(false);
+
+			await expect(
+				controller.cloudBrowserLoginToSave(req, res, THREAD_ID, 'task-1'),
+			).rejects.toThrow(ForbiddenError);
+			expect(cloudBrowserService.getLoginToSave).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('returnCloudBrowserControl', () => {
-		const payload = (note?: string) => mock<InstanceAiCloudBrowserReturnControlRequest>({ note });
+		const payload = (note?: string) =>
+			mock<InstanceAiCloudBrowserReturnControlRequest>({ note, shouldSaveLogin: undefined });
 
 		it('should require instanceAi:message scope', () => {
 			expect(scopeOf('returnCloudBrowserControl')).toEqual({
@@ -1249,7 +1310,10 @@ describe('InstanceAiController', () => {
 
 		it("should give control back to the agent with the user's note", async () => {
 			memoryService.checkThreadOwnership.mockResolvedValue('owned');
-			cloudBrowserService.returnControlToAgent.mockReturnValue(undefined);
+			cloudBrowserService.returnControlToAgent.mockResolvedValue({
+				returned: true,
+				loginWillBeSaved: false,
+			});
 
 			const result = await controller.returnCloudBrowserControl(
 				req,
@@ -1259,12 +1323,12 @@ describe('InstanceAiController', () => {
 				payload('Signed in'),
 			);
 
-			expect(result).toEqual({ ok: true });
+			expect(result).toEqual({ ok: true, loginWillBeSaved: false });
 			expect(cloudBrowserService.returnControlToAgent).toHaveBeenCalledWith(
 				USER_ID,
 				THREAD_ID,
 				'task-1',
-				'Signed in',
+				{ note: 'Signed in', shouldSaveLogin: undefined },
 			);
 		});
 
@@ -1273,7 +1337,10 @@ describe('InstanceAiController', () => {
 			['no note', undefined],
 		])('should pass no note for %s', async (_, note) => {
 			memoryService.checkThreadOwnership.mockResolvedValue('owned');
-			cloudBrowserService.returnControlToAgent.mockReturnValue(undefined);
+			cloudBrowserService.returnControlToAgent.mockResolvedValue({
+				returned: true,
+				loginWillBeSaved: false,
+			});
 
 			await controller.returnCloudBrowserControl(req, res, THREAD_ID, 'task-1', payload(note));
 
@@ -1281,15 +1348,43 @@ describe('InstanceAiController', () => {
 				USER_ID,
 				THREAD_ID,
 				'task-1',
-				undefined,
+				{ note: undefined, shouldSaveLogin: undefined },
+			);
+		});
+
+		it('should save the login and say that it was saved', async () => {
+			memoryService.checkThreadOwnership.mockResolvedValue('owned');
+			cloudBrowserService.returnControlToAgent.mockResolvedValue({
+				returned: true,
+				loginWillBeSaved: true,
+			});
+
+			const result = await controller.returnCloudBrowserControl(
+				req,
+				res,
+				THREAD_ID,
+				'task-1',
+				mock<InstanceAiCloudBrowserReturnControlRequest>({
+					note: undefined,
+					shouldSaveLogin: true,
+				}),
+			);
+
+			expect(result).toEqual({ ok: true, loginWillBeSaved: true });
+			expect(cloudBrowserService.returnControlToAgent).toHaveBeenCalledWith(
+				USER_ID,
+				THREAD_ID,
+				'task-1',
+				{ note: undefined, shouldSaveLogin: true },
 			);
 		});
 
 		it('should throw ConflictError with the reason when control cannot be returned', async () => {
 			memoryService.checkThreadOwnership.mockResolvedValue('owned');
-			cloudBrowserService.returnControlToAgent.mockReturnValue(
-				'The user does not have control of the browser.',
-			);
+			cloudBrowserService.returnControlToAgent.mockResolvedValue({
+				returned: false,
+				error: 'The user does not have control of the browser.',
+			});
 
 			const call = controller.returnCloudBrowserControl(req, res, THREAD_ID, 'task-1', payload());
 
@@ -1314,6 +1409,71 @@ describe('InstanceAiController', () => {
 			).rejects.toThrow(ForbiddenError);
 			expect(memoryService.checkThreadOwnership).not.toHaveBeenCalled();
 			expect(cloudBrowserService.returnControlToAgent).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('listSavedLogins', () => {
+		it('should require instanceAi:message scope', () => {
+			expect(scopeOf('listSavedLogins')).toEqual({ scope: 'instanceAi:message', globalOnly: true });
+		});
+
+		it('should be GET /cloud-browser/saved-logins', () => {
+			expect(routeOf('listSavedLogins')).toEqual({
+				method: 'get',
+				path: '/cloud-browser/saved-logins',
+			});
+		});
+
+		it("should return the user's saved logins", async () => {
+			const savedLogins = [
+				{
+					id: 'ctx-1',
+					domain: 'example.com',
+					savedAt: '2026-11-01T10:00:00.000Z',
+					lastUsedAt: '2026-11-02T09:30:00.000Z',
+				},
+			];
+			cloudBrowserService.listSavedLogins.mockResolvedValue(savedLogins);
+
+			expect(await controller.listSavedLogins(req)).toEqual({ savedLogins });
+			expect(cloudBrowserService.listSavedLogins).toHaveBeenCalledWith(USER_ID);
+		});
+
+		it('should not list saved logins when Instance AI is disabled', async () => {
+			settingsService.isInstanceAiEnabled.mockReturnValue(false);
+
+			await expect(controller.listSavedLogins(req)).rejects.toThrow(ForbiddenError);
+			expect(cloudBrowserService.listSavedLogins).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('deleteSavedLogin', () => {
+		it('should require instanceAi:message scope', () => {
+			expect(scopeOf('deleteSavedLogin')).toEqual({
+				scope: 'instanceAi:message',
+				globalOnly: true,
+			});
+		});
+
+		it('should be DELETE /cloud-browser/saved-logins/:savedLoginId', () => {
+			expect(routeOf('deleteSavedLogin')).toEqual({
+				method: 'delete',
+				path: '/cloud-browser/saved-logins/:savedLoginId',
+			});
+		});
+
+		it("should delete one of the user's saved logins", async () => {
+			const result = await controller.deleteSavedLogin(req, res, 'ctx-1');
+
+			expect(result).toEqual({ ok: true });
+			expect(cloudBrowserService.deleteSavedLogin).toHaveBeenCalledWith(USER_ID, 'ctx-1');
+		});
+
+		it('should not delete a saved login when Instance AI is disabled', async () => {
+			settingsService.isInstanceAiEnabled.mockReturnValue(false);
+
+			await expect(controller.deleteSavedLogin(req, res, 'ctx-1')).rejects.toThrow(ForbiddenError);
+			expect(cloudBrowserService.deleteSavedLogin).not.toHaveBeenCalled();
 		});
 	});
 

@@ -23,13 +23,13 @@ import type {
 import { NodeConnectionTypes } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
 
-import { EngineControlPlaneServer } from '@/modules/engine-v2/engine-control-plane-server';
+import { EngineControlPlaneServer } from '@/modules/engine-v2/control-plane/engine-control-plane-server';
 import { WORKFLOWS_RESOLVE_PATH } from '@/modules/engine-v2/engine-v2.constants';
-import { EngineWorkflowResolveClient } from '@/modules/engine-v2/engine-workflow-resolve-client';
+import { EngineWorkflowResolveClient } from '@/modules/engine-v2/workflow-resolve/engine-workflow-resolve-client';
 import type {
 	ResolveErrorWorkflowRequest,
 	ResolveSubWorkflowRequest,
-} from '@/modules/engine-v2/engine-workflow-resolve.contract';
+} from '@/modules/engine-v2/workflow-resolve/engine-workflow-resolve.contract';
 
 import { saveCredential } from './shared/db/credentials';
 import { createMember } from './shared/db/users';
@@ -93,6 +93,26 @@ class UsesCredential implements INodeType {
 		outputs: [NodeConnectionTypes.Main],
 		credentials: [{ name: CREDENTIAL_TYPE, required: true }],
 		properties: [],
+	} as unknown as INodeType['description'];
+
+	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
+		return await Promise.resolve([this.getInputData()]);
+	}
+}
+
+/** A stand-in for the Set node whose type declares that a second run is safe. */
+class IdempotentSet implements INodeType {
+	description = {
+		displayName: 'Idempotent Set',
+		name: 'set',
+		group: ['input'],
+		version: 3.4,
+		description: 'Declares the idempotent annotation',
+		defaults: { name: 'Set' },
+		inputs: [NodeConnectionTypes.Main],
+		outputs: [NodeConnectionTypes.Main],
+		properties: [],
+		annotations: { effect: 'read', destructive: false, idempotent: true },
 	} as unknown as INodeType['description'];
 
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
@@ -215,6 +235,28 @@ describe('Engine v2 workflow resolve (integration)', () => {
 			const result = await resolve(request(workflow.id));
 
 			expect(result.triggerOutputs).toEqual([[{ json: { executionId: SUB_EXECUTION_ID } }]]);
+		} finally {
+			await initNodeTypes(nodeTypesFor(new ExecuteWorkflowTrigger()));
+		}
+	});
+
+	it('marks a node of the sub-workflow as idempotent when its node type declares that annotation', async () => {
+		await initNodeTypes({
+			...nodeTypesFor(new ExecuteWorkflowTrigger()),
+			[setNode.type]: { type: new IdempotentSet(), sourcePath: '' },
+		});
+		try {
+			const workflow = await subWorkflow({});
+
+			// Through the real client, so the flag also passes the response schema.
+			const result = await resolve(request(workflow.id));
+
+			expect(result.graph.nodes.find(({ id }) => id === setNode.id)).toMatchObject({
+				idempotent: true,
+			});
+			expect(result.graph.nodes.find(({ id }) => id === triggerNode.id)).not.toHaveProperty(
+				'idempotent',
+			);
 		} finally {
 			await initNodeTypes(nodeTypesFor(new ExecuteWorkflowTrigger()));
 		}
