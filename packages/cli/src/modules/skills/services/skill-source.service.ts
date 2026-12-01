@@ -8,6 +8,7 @@ import {
 	type DiscoverSkillSourceDto,
 	type DeleteSkillSourceQueryDto,
 	type DiscoveredSkill,
+	type SkillCatalogEntry,
 	type SkillSourceConnectResponse,
 	type SkillSourceDiscovery,
 	type SkillSourceDuplicate,
@@ -447,11 +448,12 @@ export class SkillSourceService {
 			const client = this.clients.get(source.type);
 			if (!client) return [];
 			const description = client.describe(source.locator);
-			const entries =
-				showCatalog && source.type === 'github'
-					? (catalogByRepositoryBranch[`${description.label.toLowerCase()}/${description.ref}`] ??
-						[])
-					: [];
+			let entries: SkillCatalogEntry[] = [];
+			if (showCatalog && source.type === 'github') {
+				const { owner, repository } = client.identity(source.locator);
+				const repo = `${owner}/${repository}`.toLowerCase();
+				entries = catalogByRepositoryBranch[`${repo}/${description.ref}`] ?? [];
+			}
 			return [{ source, client, description, entries }];
 		});
 		const [counts, projects, canReview, canImport, canDelete, installed] = await Promise.all([

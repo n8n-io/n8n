@@ -54,7 +54,7 @@ function defineCatalog<Slug extends string, TextKey extends string>(
 			location,
 			branch,
 			url: `https://github.com/${entry.repository}/tree/${branch}/${location}`,
-			nameKey: `${key}.name` as const,
+			name: slug,
 			descriptionKey: `${key}.description` as const,
 			excerptKey: `${key}.excerpt` as const,
 		};

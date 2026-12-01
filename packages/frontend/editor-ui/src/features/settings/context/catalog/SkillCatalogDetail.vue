@@ -99,7 +99,7 @@ const requirements = computed<BaseTextKey[]>(() => {
 	<section :class="$style.detail" data-test-id="skill-catalog-detail">
 		<header :class="$style.header">
 			<div :class="$style.identity">
-				<N8nHeading tag="h1" size="xlarge" bold>{{ i18n.baseText(entry.nameKey) }}</N8nHeading>
+				<N8nHeading tag="h1" size="xlarge" bold>{{ entry.name }}</N8nHeading>
 				<N8nMarkdown
 					:class="$style.description"
 					:content="description ?? i18n.baseText(entry.descriptionKey)"

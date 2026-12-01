@@ -73,8 +73,10 @@ describe('SkillCatalog', () => {
 	it('opens a shareable detail page and keeps the search when returning', async () => {
 		const view = renderCatalog();
 		const entry = SKILL_CATALOG[0];
-		await userEvent.type(view.getByTestId('skill-catalog-search'), 'workflow');
-		const link = view.getByRole('link', { name: 'View details for Build workflows' });
+		await userEvent.type(view.getByTestId('skill-catalog-search'), 'workflow lifecycle');
+		const link = view.getByRole('link', {
+			name: 'View details for n8n-workflow-lifecycle-official',
+		});
 		expect(link).toHaveAttribute('href', `?view=discover&catalogSkill=${entry.id}`);
 		await userEvent.click(link);
 		await view.findByTestId('skill-catalog-detail');
@@ -82,7 +84,7 @@ describe('SkillCatalog', () => {
 		expect(view.getByTestId('skill-catalog')).toHaveFocus();
 		await userEvent.click(view.getByRole('button', { name: 'Back to Discover' }));
 		await waitFor(() => expect(view.queryByTestId('skill-catalog-detail')).not.toBeInTheDocument());
-		expect(view.getByTestId('skill-catalog-search')).toHaveValue('workflow');
+		expect(view.getByTestId('skill-catalog-search')).toHaveValue('workflow lifecycle');
 		expect(view.queryByRole('dialog')).not.toBeInTheDocument();
 		expect(track.mock.calls.map(([event]) => event)).toEqual([
 			TELEMETRY_EVENT.CONTEXT.USER_VIEWED_SKILL_CATALOG,

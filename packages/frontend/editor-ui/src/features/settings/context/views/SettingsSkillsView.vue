@@ -227,7 +227,7 @@ function onCatalogSelect(entry: SkillCatalogEntry) {
 		catalog_skill_id: entry.id,
 	});
 	catalogPreset.value = {
-		name: i18n.baseText(entry.nameKey),
+		name: entry.name,
 		description: i18n.baseText(entry.descriptionKey),
 		url: entry.url,
 		location: entry.location,

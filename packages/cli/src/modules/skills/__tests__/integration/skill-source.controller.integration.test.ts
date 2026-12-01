@@ -201,14 +201,15 @@ describe('SkillSourceController', () => {
 		);
 	});
 
-	it('loads matching installed skills only when Discover requests badges', async () => {
+	const catalogSourcePaths = ['', `/tree/main/${SKILL_CATALOG[0].location}`];
+	it.each(catalogSourcePaths)('returns installed badges for source path %j', async (path) => {
 		const entry = SKILL_CATALOG[0];
 		github.push(entry.repository, {
 			...FILES,
 			[`${entry.location}/SKILL.md`]: skillMd('saved-name'),
 		});
 		const target = {
-			url: `https://github.com/${entry.repository.toUpperCase()}`,
+			url: `https://github.com/${entry.repository.toUpperCase()}${path}`,
 			scope: 'project',
 		};
 		const { data: available } = await discover(member, { ...target, projectId: personal.id });

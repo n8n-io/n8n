@@ -42,6 +42,7 @@ CLI, a coding repository, or a subagent runtime are outside this selection.
 
 ## Import review
 
+Verify that the skill folder name matches the `name` in `SKILL.md`.
 Before adding an entry, review its complete source folder. Check its reference
 links, tool requirements, license notices, and parser limits. When you add or change a
 reviewed commit, run `git ls-tree -r --name-only "<commit>:<skill-folder>"`

@@ -15,6 +15,7 @@ import { useSkillTelemetry } from '@/features/settings/context/skills.telemetry'
 import { useSkillScopeDisplay } from '@/features/settings/context/skills.utils';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import {
+	N8nBadge,
 	N8nButton,
 	N8nCard,
 	N8nHeading,
@@ -122,7 +123,7 @@ const groups = computed(() => {
 			(category.value === 'all' || category.value === entry.category) &&
 			[
 				entry.id,
-				i18n.baseText(entry.nameKey),
+				entry.name.replaceAll('-', ' '),
 				i18n.baseText(entry.descriptionKey),
 				entry.publisher,
 			].some((text) => text.toLocaleLowerCase().includes(term)),
@@ -221,9 +222,7 @@ function installs(entry: SkillCatalogEntry) {
 				<li v-for="entry in group.skills" :key="entry.id">
 					<N8nCard :class="$style.card" :data-test-id="`skill-catalog-${entry.id}`">
 						<div :class="$style.identity">
-							<N8nHeading tag="h3" size="medium" bold>{{
-								i18n.baseText(entry.nameKey)
-							}}</N8nHeading>
+							<N8nHeading tag="h3" size="medium" bold>{{ entry.name }}</N8nHeading>
 							<N8nText size="small" color="text-light">
 								{{ entry.publisher }} · {{ i18n.baseText(categoryKeys[entry.category]) }}
 							</N8nText>
@@ -231,18 +230,19 @@ function installs(entry: SkillCatalogEntry) {
 						<N8nText tag="p" color="text-base" :class="$style.description">{{
 							i18n.baseText(entry.descriptionKey)
 						}}</N8nText>
-						<N8nText
+						<N8nBadge
 							v-for="item in installed(entry)"
 							:key="item.id"
-							size="small"
-							color="text-light"
+							:class="$style.installed"
+							:title="item.label"
 							data-test-id="skill-catalog-installed"
-							>{{
+						>
+							{{
 								i18n.baseText('settings.context.skills.catalog.addedTo', {
 									interpolate: { scope: item.label },
 								})
-							}}</N8nText
-						>
+							}}
+						</N8nBadge>
 						<div :class="$style.cardFooter">
 							<N8nText
 								v-if="entry.installs !== undefined"
@@ -260,7 +260,7 @@ function installs(entry: SkillCatalogEntry) {
 								:href="router.resolve(catalogRoute(entry)).href"
 								:aria-label="
 									i18n.baseText('settings.context.skills.catalog.detailsFor', {
-										interpolate: { name: i18n.baseText(entry.nameKey) },
+										interpolate: { name: entry.name },
 									})
 								"
 								data-test-id="skill-catalog-details"
@@ -332,6 +332,9 @@ function installs(entry: SkillCatalogEntry) {
 	gap: var(--spacing--4xs);
 	min-width: 0;
 	overflow-wrap: anywhere;
+}
+.installed {
+	max-width: 100%;
 }
 .description {
 	flex: 1;
