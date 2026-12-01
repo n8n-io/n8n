@@ -11,6 +11,7 @@ import {
 	type CanvasEventBusEvents,
 	type CanvasGroupNode,
 	type CanvasNode,
+	type CanvasNodeOrGroup,
 } from '../canvas.types';
 import {
 	createCanvasConnection,
@@ -3090,6 +3091,10 @@ describe('Canvas', () => {
 				id = 'new',
 				requestedNodes = [offscreenNode()],
 				global = {},
+			}: {
+				id?: string;
+				requestedNodes?: CanvasNodeOrGroup[];
+				global?: Parameters<typeof renderWithSetViewportSpy>[1];
 			} = {}) {
 				const rendered = renderWithSetViewportSpy([], global);
 				await waitFor(() =>
