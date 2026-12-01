@@ -31,6 +31,18 @@ describe('PolicySelectionBar', () => {
 		expect(emitted('clear')).toHaveLength(1);
 	});
 
+	it('shows the actions of the page in place of Restrict and Allow', async () => {
+		const { getByRole, queryByRole, emitted } = renderComponent({
+			props: { count: 2 },
+			slots: { actions: '<button type="button">Delete policies</button>' },
+		});
+
+		expect(getByRole('button', { name: 'Delete policies' })).toBeInTheDocument();
+		expect(queryByRole('button', { name: 'Restrict' })).not.toBeInTheDocument();
+		await userEvent.click(getByRole('button', { name: 'Clear selection' }));
+		expect(emitted('clear')).toHaveLength(1);
+	});
+
 	it('disables an action that would change no selected row', () => {
 		const { getByRole } = setup({ canAllow: false });
 

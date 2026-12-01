@@ -9,10 +9,10 @@ import { ref, watch } from 'vue';
  */
 const props = defineProps<{
 	count: number;
-	/** False when every selected row is already restricted. */
-	canRestrict: boolean;
-	/** False when every selected row is already allowed. */
-	canAllow: boolean;
+	/** False when every selected row is already restricted. Only the default actions use it. */
+	canRestrict?: boolean;
+	/** False when every selected row is already allowed. Only the default actions use it. */
+	canAllow?: boolean;
 	busy?: boolean;
 }>();
 
@@ -56,25 +56,28 @@ watch(
 			@clear-selection="emit('clear')"
 		>
 			<template #actions>
-				<!-- Not `loading`: it disables the native button, which loses the keyboard focus. -->
-				<N8nButton
-					variant="outline"
-					:disabled="!canRestrict || busy"
-					focusable-when-disabled
-					data-test-id="policy-bulk-restrict"
-					data-attr="policy-bulk-restrict"
-					:label="i18n.baseText('typeAvailabilityPolicies.instancePolicy.bulk.restrict')"
-					@click="emit('restrict')"
-				/>
-				<N8nButton
-					variant="outline"
-					:disabled="!canAllow || busy"
-					focusable-when-disabled
-					data-test-id="policy-bulk-allow"
-					data-attr="policy-bulk-allow"
-					:label="i18n.baseText('typeAvailabilityPolicies.instancePolicy.bulk.allow')"
-					@click="emit('allow')"
-				/>
+				<!-- A page with other actions fills this slot. The default is Restrict and Allow. -->
+				<slot name="actions">
+					<!-- Not `loading`: it disables the native button, which loses the keyboard focus. -->
+					<N8nButton
+						variant="outline"
+						:disabled="!canRestrict || busy"
+						focusable-when-disabled
+						data-test-id="policy-bulk-restrict"
+						data-attr="policy-bulk-restrict"
+						:label="i18n.baseText('typeAvailabilityPolicies.instancePolicy.bulk.restrict')"
+						@click="emit('restrict')"
+					/>
+					<N8nButton
+						variant="outline"
+						:disabled="!canAllow || busy"
+						focusable-when-disabled
+						data-test-id="policy-bulk-allow"
+						data-attr="policy-bulk-allow"
+						:label="i18n.baseText('typeAvailabilityPolicies.instancePolicy.bulk.allow')"
+						@click="emit('allow')"
+					/>
+				</slot>
 			</template>
 		</N8nSelectedItemsInfo>
 	</div>

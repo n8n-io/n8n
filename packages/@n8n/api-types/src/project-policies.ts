@@ -19,6 +19,11 @@ export type ProjectPolicyEffectiveCounts = {
 
 export type ProjectPolicyKindSummary = ProjectPolicyRuleCounts & {
 	effective: ProjectPolicyEffectiveCounts;
+	/**
+	 * Version of the project policy of this kind. `0` when the project has none. `DELETE
+	 * /project-policies/:projectId` needs it as the expected version.
+	 */
+	version: number;
 };
 
 /** The policy state of one team project, for node types and credential types together. */
@@ -38,6 +43,11 @@ export type ProjectPolicySummary = {
 /** Response of `GET /project-policies`: one entry for each team project, none for personal ones. */
 export type ProjectPoliciesResponse = {
 	projects: ProjectPolicySummary[];
+	/** What a project without its own policy can use, which is what the instance policy gives. */
+	instance: {
+		node: ProjectPolicyEffectiveCounts;
+		credential: ProjectPolicyEffectiveCounts;
+	};
 };
 
 /** A team project as the per-type project lists show it. */

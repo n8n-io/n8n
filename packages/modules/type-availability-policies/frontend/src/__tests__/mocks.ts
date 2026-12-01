@@ -59,7 +59,7 @@ export const contactAdminModalStub = {
 export function mockProjectPolicy(
 	overrides: Partial<ProjectPolicySummary> & Pick<ProjectPolicySummary, 'projectId' | 'name'>,
 ): ProjectPolicySummary {
-	const kind = { restricted: 0, optedIn: 0, effective: { allowed: 10, restricted: 0 } };
+	const kind = { restricted: 0, optedIn: 0, effective: { allowed: 10, restricted: 0 }, version: 0 };
 	return {
 		icon: null,
 		memberCount: 1,

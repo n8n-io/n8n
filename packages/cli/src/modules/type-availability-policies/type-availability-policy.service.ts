@@ -1372,7 +1372,12 @@ export class TypeAvailabilityPolicyService {
 						project.projectId,
 						{
 							updatedAt: project.updatedAt,
-							summary: { restricted, optedIn, effective: effectiveCounts(verdicts) },
+							summary: {
+								restricted,
+								optedIn,
+								effective: effectiveCounts(verdicts),
+								version: project.version,
+							},
 						},
 					];
 				}),
