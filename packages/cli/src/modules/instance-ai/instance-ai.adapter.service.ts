@@ -591,6 +591,9 @@ export class InstanceAiAdapterService {
 			/** Pre-bound agent for the build-existing-agent flow. When omitted, the
 			 *  assistant can create one via the agent_builder_build_agent tool. */
 			agentId?: string;
+			/** Per-user agent-builder gate for the thread's project. Falsy → no
+			 *  builder delegate, so no agent-builder tools or skills are wired. */
+			agentBuilderEnabled?: boolean;
 			/** Per-user config-evals gate (via `resolveExperimentGates`). Falsy →
 			 *  eval-config service/tool not wired. */
 			configEvalsEnabled?: boolean;
@@ -638,6 +641,7 @@ export class InstanceAiAdapterService {
 			pushRef,
 			threadId,
 			projectId,
+			agentBuilderEnabled = true,
 			getCredentialIdAllowlist,
 			shouldBypassCredentialTest,
 			getCredentialTestTarget,
@@ -770,10 +774,10 @@ export class InstanceAiAdapterService {
 			// adapter tests construct the service with placeholder deps.
 			outputSchemaLookup: this.loadNodesAndCredentials.createOutputSchemaLookup?.(),
 			allowSendingParameterValues,
-			...(builderDelegateAdapter && agentId && projectId
+			...(builderDelegateAdapter && agentId && projectId && agentBuilderEnabled
 				? { agentBuilderTarget: { agentId, projectId } }
 				: {}),
-			...(builderDelegateAdapter && projectId
+			...(builderDelegateAdapter && projectId && agentBuilderEnabled
 				? {
 						builderDelegate: builderDelegateAdapter.createDelegate(
 							user,

@@ -256,40 +256,33 @@ export class KnowledgeCollectionRepository {
 	}
 
 	/**
-	 * Returns the ids of the agents that used the collection, read before the cascade
-	 * removes their links. Deletes nothing, and returns none, when the project has no
-	 * shared collection with this id. The cascade also removes the file, vector store
-	 * and share rows.
+	 * Returns false when the project has no shared collection with this id. On PostgreSQL,
+	 * it also locks the collection until the transaction ends, so an upload or a new agent
+	 * link to it waits. SQLite runs one write transaction at a time, so it needs no lock.
+	 * Call it inside a transaction.
 	 */
-	async deleteSharedInProject(
+	async lockSharedInProject(
 		id: string,
 		projectId: string,
 		ctx: OperationContext,
-	): Promise<string[]> {
-		return await this.table.runInTransaction(ctx, async (manager) => {
-			const where = { id, projectId, kind: 'shared' as const };
-			// A link inserted between the read and the delete would go without a refresh.
-			// SQLite serializes write transactions; PostgreSQL needs the row lock.
-			const collection = await manager.findOne(KnowledgeCollection, {
-				select: ['id'],
-				where,
-				lock:
-					manager.connection.options.type === 'postgres'
-						? { mode: 'pessimistic_write' }
-						: undefined,
-			});
-			if (!collection) {
-				return [];
-			}
-
-			const dependencies = await manager.find(AgentKnowledgeDependency, {
-				select: ['agentId'],
-				where: { knowledgeCollectionId: id },
-			});
-			await manager.delete(KnowledgeCollection, where);
-
-			return dependencies.map(({ agentId }) => agentId);
+	): Promise<boolean> {
+		const manager = this.table.managerFor(ctx);
+		const isPostgres = manager.connection.options.type === 'postgres';
+		const collection = await manager.findOne(KnowledgeCollection, {
+			select: { id: true },
+			where: { id, projectId, kind: 'shared' },
+			lock: isPostgres ? { mode: 'pessimistic_write' } : undefined,
 		});
+
+		return collection !== null;
+	}
+
+	/**
+	 * Deletes nothing when the project has no shared collection with this id.
+	 * The database cascade deletes the file, vector store, share and agent link rows too.
+	 */
+	async deleteSharedInProject(id: string, projectId: string, ctx: OperationContext): Promise<void> {
+		await this.table.managerFor(ctx).delete(KnowledgeCollection, { id, projectId, kind: 'shared' });
 	}
 
 	/**

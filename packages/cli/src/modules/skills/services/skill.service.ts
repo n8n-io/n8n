@@ -7,6 +7,7 @@ import {
 	type CreateSkillDto,
 	type ListSkillAgentsQueryDto,
 	type ListSkillsQueryDto,
+	type SkillCreateMethod,
 	type SkillAgentOption,
 	type SkillDetail,
 	type SkillListCollapsedSource,
@@ -129,6 +130,15 @@ function assertUnchangedSince(
 			'The skill was changed somewhere else. Reload to get the latest version.',
 		);
 	}
+}
+
+function createMethodOf(
+	source: SkillTelemetrySource,
+	method: SkillCreateMethod | undefined,
+): SkillTelemetryMethod {
+	if (source === 'ui') return method ?? 'manual';
+	if (source === 'api') return 'api';
+	return 'ai';
 }
 
 function assertHasInstructions(skill: AgentSkill): void {
@@ -502,10 +512,14 @@ export class SkillService {
 			user.id,
 			[{ id, ...target }],
 			source,
-			source === 'ui' ? (payload.method ?? 'manual') : 'ai',
+			createMethodOf(source, payload.method),
 		);
-		// No second access check: a custom role can create skills it cannot read later.
-		const [skill] = await this.skillRepository.findByIds([id]);
+		return await this.getAfterWrite(user, id);
+	}
+
+	/** No second access check: a custom role can create or move skills it cannot read later. */
+	async getAfterWrite(user: User, skillId: string): Promise<SkillDetail> {
+		const [skill] = await this.skillRepository.findByIds([skillId]);
 		if (!skill) throw new NotFoundError('Skill not found');
 		return await this.toDetail(user, skill);
 	}
