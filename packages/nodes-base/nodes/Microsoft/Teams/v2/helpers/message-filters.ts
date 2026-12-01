@@ -2,8 +2,8 @@ import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { isRecord } from '@n8n/utils/is-record';
 import { sleep } from '@n8n/utils/sleep';
 import type { FormatCallback } from 'html-to-text';
-import type { IDataObject, IWebhookFunctions, RequestPath } from 'n8n-workflow';
-import { NodeApiError, requestPath } from 'n8n-workflow';
+import type { IDataObject, IHookFunctions, IWebhookFunctions, RequestPath } from 'n8n-workflow';
+import { NodeApiError, NodeOperationError, requestPath } from 'n8n-workflow';
 
 import type { WebhookNotification } from './types';
 import { logTrigger, parseResourceIds } from './utils-trigger';
@@ -69,6 +69,27 @@ function deniedError(
 const isSet = (value: unknown) =>
 	value === true || (typeof value === 'string' && value.trim() !== '');
 
+/**
+ * Refuses an activation that asks for Mentions Me under Service Principal: there is no signed-in
+ * user, so the filter could never pass. An unreadable option is left to the webhook.
+ */
+export function assertMentionsMeCredential(this: IHookFunctions): void {
+	let wanted: boolean;
+	try {
+		wanted =
+			isMessageEvent(this.getNodeParameter('event', '')) &&
+			this.getNodeParameter('filters.mentionsMe', false) === true;
+	} catch {
+		return;
+	}
+	if (!wanted || getTeamsCredentialType.call(this) !== SERVICE_PRINCIPAL_AUTH) return;
+	throw new NodeOperationError(this.getNode(), 'Mentions Me needs a delegated credential', {
+		description:
+			'A Service Principal credential has no signed-in user. Remove the Mentions Me filter or use an OAuth2 credential.',
+		failure: { cause: 'configuration-invalid' },
+	});
+}
+
 /** The enabled filters, or `undefined` when no filter is on. */
 export function getMessageFilters(this: IWebhookFunctions): MessageFilters | undefined {
 	// The raw read evaluates nothing, so it cannot throw. With no filter set, the node reads no
@@ -79,9 +100,9 @@ export function getMessageFilters(this: IWebhookFunctions): MessageFilters | und
 	const raw: unknown = this.getNodeParameter('filters', {});
 	const options = isRecord(raw) ? raw : {};
 	const filters: MessageFilters = {
-		// Service Principal has no signed-in user.
-		mentionsMe:
-			options.mentionsMe === true && getTeamsCredentialType.call(this) !== SERVICE_PRINCIPAL_AUTH,
+		// Kept under Service Principal too: `/me` then fails and the batch is skipped with a warning.
+		// The activation refuses that case, see `assertMentionsMeCredential`.
+		mentionsMe: options.mentionsMe === true,
 		keyword: typeof options.keyword === 'string' ? options.keyword.trim() : '',
 		skipSystemMessages: options.skipSystemMessages === true,
 		skipBotMessages: options.skipBotMessages === true,
@@ -102,45 +123,67 @@ const DEFAULT_RETRY_MS = 1_000;
 const RETRY_BUDGET_MS = 10_000;
 
 /**
- * How long to wait before a retry, or `undefined` when the error is not worth one. The transport
- * marks a 429, a 408, a 5xx and a network error on `failure`, with the `Retry-After` wait.
+ * The wait before a retry, or `undefined` when the error is not worth one. The transport marks a
+ * 429, a 408, a 5xx and a network error on `failure`, with the `Retry-After` wait. `declared` is
+ * true when Graph sent that wait.
  */
-function retryWaitMs(error: unknown): number | undefined {
+function retryHint(error: unknown): { waitMs: number; declared: boolean } | undefined {
 	const failure = error instanceof NodeApiError ? error.failure : undefined;
 	if (failure?.cause !== 'rate-limited' && failure?.cause !== 'temporarily-unavailable') {
 		return undefined;
 	}
-	return failure.retryAfterMs ?? DEFAULT_RETRY_MS;
+	return failure.retryAfterMs === undefined
+		? { waitMs: DEFAULT_RETRY_MS, declared: false }
+		: { waitMs: failure.retryAfterMs, declared: true };
 }
 
-type GraphRead = (path: RequestPath, qs?: IDataObject) => Promise<unknown>;
+type GraphReader = {
+	read: (path: RequestPath, qs?: IDataObject) => Promise<unknown>;
+	/** Whether Graph asked for a wait that did not fit the budget and is still running. */
+	paused: () => boolean;
+};
 
 /**
- * A Graph GET that retries once after a 429, a 408, a 5xx or a network error. The waits of one request
- * share {@link RETRY_BUDGET_MS}. A wait that does not fit throws the error without a retry.
+ * Graph GETs that wait and retry once after a 429, a 408, a 5xx or a network error. The waits of
+ * one request share {@link RETRY_BUDGET_MS}. A declared wait that does not fit pauses the reads
+ * for the rest of the request: more reads would only extend the throttle for the credential.
+ * Under Service Principal the reader waits but does not read again, because core already sent the
+ * request a second time with a fresh token after the error.
  */
-function createGraphRead(this: IWebhookFunctions): GraphRead {
+function createGraphReader(this: IWebhookFunctions, retry: boolean): GraphReader {
 	let budgetMs = RETRY_BUDGET_MS;
-	return async (path, qs = {}) => {
-		try {
-			return await microsoftApiRequest.call(this, 'GET', path, {}, qs);
-		} catch (error) {
-			const waitMs = retryWaitMs(error);
-			if (waitMs === undefined || waitMs > budgetMs) throw error;
-			budgetMs -= waitMs;
-			logTrigger.call(this, 'debug', 'Graph read failed, retrying once', {
-				status: httpStatus(error),
-				waitMs,
-			});
-			await sleep(waitMs);
-			return await microsoftApiRequest.call(this, 'GET', path, {}, qs);
-		}
+	let pausedUntil = 0;
+	const get = async (path: RequestPath, qs: IDataObject) =>
+		await microsoftApiRequest.call(this, 'GET', path, {}, qs);
+	return {
+		paused: () => Date.now() < pausedUntil,
+		read: async (path, qs = {}) => {
+			try {
+				return await get(path, qs);
+			} catch (error) {
+				const hint = retryHint(error);
+				if (hint === undefined) throw error;
+				if (hint.waitMs > budgetMs) {
+					if (hint.declared) pausedUntil = Date.now() + hint.waitMs;
+					throw error;
+				}
+				budgetMs -= hint.waitMs;
+				logTrigger.call(this, 'debug', 'Graph read failed, waiting', {
+					status: httpStatus(error),
+					waitMs: hint.waitMs,
+					retry,
+				});
+				await sleep(hint.waitMs);
+				if (!retry) throw error;
+				return await get(path, qs);
+			}
+		},
 	};
 }
 
 /** The signed-in user id, or `undefined` when the answer has none. */
-async function readUserId(read: GraphRead): Promise<string | undefined> {
-	const answer = await read(requestPath`/v1.0/me`, { $select: 'id' });
+async function readUserId(reader: GraphReader): Promise<string | undefined> {
+	const answer = await reader.read(requestPath`/v1.0/me`, { $select: 'id' });
 	return isRecord(answer) && validId(answer.id) ? answer.id : undefined;
 }
 
@@ -206,6 +249,8 @@ async function plainBody(body: unknown): Promise<string> {
 		selectors: [
 			{ selector: 'a', options: { ignoreHref: true } },
 			{ selector: 'img', format: 'skip' },
+			// A reply with quote embeds the quoted message and its author: match only the new text.
+			{ selector: 'blockquote[itemtype*="schema.skype.com/Reply"]', format: 'skip' },
 			{ selector: 'emoji', format: 'emojiAlt' },
 			{ selector: 'customemoji', format: 'emojiAlt' },
 		],
@@ -265,13 +310,16 @@ export async function filterChangeNotifications(
 	notifications: WebhookNotification[],
 	filters: MessageFilters,
 ): Promise<{ passed: WebhookNotification[]; denied?: NodeApiError }> {
-	const read = createGraphRead.call(this);
+	const reader = createGraphReader.call(
+		this,
+		getTeamsCredentialType.call(this) !== SERVICE_PRINCIPAL_AUTH,
+	);
 	let userId: string | undefined;
 	if (filters.mentionsMe) {
 		// Read for each batch, not stored: a reconnected credential can belong to another user.
 		let failure: Record<string, unknown> = {};
 		try {
-			userId = await readUserId(read);
+			userId = await readUserId(reader);
 		} catch (error) {
 			const denied = deniedError.call(this, error, 'User.Read', 'the signed-in user');
 			if (denied) return { passed: [], denied };
@@ -290,11 +338,12 @@ export async function filterChangeNotifications(
 
 	const passed: WebhookNotification[] = [];
 	let denied: NodeApiError | undefined;
+	let pausedSkips = 0;
 	// Graph already has its 202, so a skipped notification is final. A throttled read gets one retry.
 	// ponytail: no batch cap. The reads run one at a time, so a large batch under throttling holds
 	// this request open for its whole length. Add a cap or a queue for each channel if long webhook
 	// requests show up.
-	for (const notification of notifications) {
+	for (const [index, notification] of notifications.entries()) {
 		const fields = {
 			subscriptionId: logId(notification.subscriptionId),
 			messageId: logId(notification.resourceData?.id),
@@ -309,8 +358,17 @@ export async function filterChangeNotifications(
 			});
 			continue;
 		}
+		if (reader.paused()) {
+			pausedSkips++;
+			continue;
+		}
 		try {
-			const message = await read(target.path);
+			const message = await reader.read(target.path);
+			// Not a message, for example an HTML page from a proxy: not the same as filtered out.
+			if (!isRecord(message)) {
+				logTrigger.call(this, 'warn', 'unreadable message, notification skipped', fields);
+				continue;
+			}
 			if (await messagePassesFilters(message, filters, userId)) passed.push(notification);
 		} catch (error) {
 			const status = httpStatus(error);
@@ -320,6 +378,17 @@ export async function filterChangeNotifications(
 				// credential is the error to show, even after an earlier 403.
 				if (isRevokedCredential(deniedRead)) {
 					denied = deniedRead;
+					const unread = notifications.length - index - 1;
+					if (unread > 0) {
+						logTrigger.call(
+							this,
+							'warn',
+							'credential needs to be reconnected, notifications skipped',
+							{
+								count: unread,
+							},
+						);
+					}
 					break;
 				}
 				denied ??= deniedRead;
@@ -333,6 +402,11 @@ export async function filterChangeNotifications(
 				});
 			}
 		}
+	}
+	if (pausedSkips > 0) {
+		logTrigger.call(this, 'warn', 'Graph asked to wait, notifications skipped without a read', {
+			count: pausedSkips,
+		});
 	}
 	return { passed, denied };
 }

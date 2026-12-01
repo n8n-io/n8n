@@ -12,6 +12,7 @@ import { NodeApiError, NodeConnectionTypes } from 'n8n-workflow';
 
 import type { MessageFilters } from './v2/helpers/message-filters';
 import {
+	assertMentionsMeCredential,
 	errorText,
 	filterChangeNotifications,
 	getMessageFilters,
@@ -421,6 +422,7 @@ export class MicrosoftTeamsTrigger implements INodeType {
 				const webhookData = this.getWorkflowStaticData('node');
 				// `create()` owns the "Invalid Notification URL" error.
 				if (!webhookUrl?.startsWith('https://')) return false;
+				assertMentionsMeCredential.call(this);
 
 				const storedIds = getStoredIds(webhookData);
 				const clientState = getStoredSecret(webhookData);
@@ -666,10 +668,10 @@ export class MicrosoftTeamsTrigger implements INodeType {
 			const result = await filterChangeNotifications.call(this, changeNotifications, filters);
 			passed = result.passed;
 			if (result.denied) {
-				// The passed items of this batch are lost with the throw: a denied read must not hide
-				// behind a warning while other channels still pass. After the lifecycle handler ran, a
-				// throw would lose its subscription ids, so the batch only warns.
-				if (!ranLifecycle) throw result.denied;
+				// Fail the execution only when nothing passed: a throw drops the passed items, and Graph
+				// does not re-deliver after the 202. After the lifecycle handler ran, a throw would also
+				// lose its subscription ids. Otherwise the batch emits what passed and warns.
+				if (!ranLifecycle && passed.length === 0) throw result.denied;
 				const { message, description } = result.denied;
 				logTrigger.call(this, 'warn', description ? `${message}. ${description}` : message);
 			}

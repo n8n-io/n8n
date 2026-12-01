@@ -11,7 +11,11 @@ import type {
 import { NodeApiError, NodeOperationError, ObservableObject, requestPath } from 'n8n-workflow';
 
 import { MicrosoftTeamsTrigger } from '../../MicrosoftTeamsTrigger.node';
-import { microsoftApiRequest, microsoftApiRequestAllItems } from '../../v2/transport';
+import {
+	microsoftApiRequest,
+	microsoftApiRequestAllItems,
+	SERVICE_PRINCIPAL_AUTH,
+} from '../../v2/transport';
 import type { Mock } from 'vitest';
 import type * as _transport from '../../v2/transport';
 
@@ -475,6 +479,24 @@ describe('Microsoft Teams Trigger Node', () => {
 				expect(result).toBe(false);
 				expect(microsoftApiRequestAllItems.call).not.toHaveBeenCalled();
 				expect(microsoftApiRequest.call).not.toHaveBeenCalled();
+			});
+
+			it('refuses Mentions Me under Service Principal before any Graph call', async () => {
+				const ctx = hookCtx(
+					{ webhookSecret: 'secret' },
+					{
+						authentication: SERVICE_PRINCIPAL_AUTH,
+						event: 'newChannelMessage',
+						teamId: 't1',
+						channelId: 'c1',
+						filters: { mentionsMe: true },
+						'filters.mentionsMe': true,
+					},
+				);
+
+				await expect(checkExists(ctx)).rejects.toThrow('Mentions Me needs a delegated credential');
+				expect(microsoftApiRequest.call).not.toHaveBeenCalled();
+				expect(microsoftApiRequestAllItems.call).not.toHaveBeenCalled();
 			});
 
 			it('does not read the signed-in user at activation', async () => {
@@ -2222,17 +2244,21 @@ describe('Microsoft Teams Trigger Node', () => {
 			expect(calls('PATCH')).toHaveLength(0);
 		});
 
-		it('throws on a forbidden read even when another item passed', async () => {
+		it('emits the passed items and warns when another read is forbidden', async () => {
 			routeMessages({ [messagePath('m1')]: forbidden(), [messagePath('m2')]: userMessage });
 			const { ctx } = arrange({
 				value: [channelItem('m1'), channelItem('m2')],
 				params: skipBot(),
 			});
 
-			const error = await webhook(ctx).catch((caught: unknown) => caught);
+			const result = await webhook(ctx);
 
-			expect((error as NodeApiError).httpCode).toBe('403');
 			expect(messageReads()).toEqual([messagePath('m1'), messagePath('m2')]);
+			expect(result.workflowData?.[0].map((item) => item.json.id)).toEqual(['m2']);
+			expect(ctx.logger.warn).toHaveBeenCalledWith(
+				expect.stringContaining('ChannelMessage.Read.All'),
+				expect.anything(),
+			);
 		});
 
 		it('warns and starts no execution when every read is forbidden and the lifecycle handler ran', async () => {

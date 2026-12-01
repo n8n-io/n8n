@@ -417,6 +417,11 @@ describe('Microsoft Teams Service Principal displayOptions contract', () => {
 			expect(channel?.displayOptions?.show?.watchAllChannels).toEqual([{ _cnd: { not: true } }]);
 		});
 
+		it('the Filters collection shows only for the message events', () => {
+			const filters = triggerProps.find((p) => p.name === 'filters');
+			expect(filters?.displayOptions?.show?.event).toEqual(['newChannelMessage', 'newChatMessage']);
+		});
+
 		it('the Mentions Me filter is hidden under SP', () => {
 			const filters = triggerProps.find((p) => p.name === 'filters');
 			const mentionsMe = ((filters?.options ?? []) as INodeProperties[]).find(

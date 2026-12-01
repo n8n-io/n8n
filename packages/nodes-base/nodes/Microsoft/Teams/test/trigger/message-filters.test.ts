@@ -1,6 +1,7 @@
 import { mock, mockDeep } from 'vitest-mock-extended';
 import type {
 	IDataObject,
+	IHookFunctions,
 	INode,
 	IWebhookFunctions,
 	JsonObject,
@@ -13,6 +14,7 @@ import type { Mock } from 'vitest';
 
 import type { WebhookNotification } from '../../v2/helpers/types';
 import {
+	assertMentionsMeCredential,
 	filterChangeNotifications,
 	getMessageFilters,
 	getMessagePath,
@@ -172,6 +174,12 @@ describe('message filters', () => {
 		});
 
 		const html = (content: string) => ({ body: { contentType: 'html', content } });
+		// The body Teams sends for "Reply with quote".
+		const quoteReply =
+			'<blockquote itemscope="" itemtype="http://schema.skype.com/Reply" itemid="1700000000000">' +
+			'<strong itemprop="mri" itemid="8:orgid:a1">Ann Smith</strong>' +
+			'<span itemprop="time" itemid="1700000000000"></span>' +
+			'<p itemprop="preview">incident 42 is open</p></blockquote><p>on it</p>';
 		it.each([
 			['an HTML body, ignoring case', html('<p>Deploy <b>NOW</b></p>'), 'now', true],
 			['a miss', html('<p>Deploy later</p>'), 'now', false],
@@ -198,6 +206,10 @@ describe('message filters', () => {
 				true,
 			],
 			['repeated spaces in the keyword', { subject: 'ann please' }, 'ann   please', true],
+			['the text of a quoted message', html(quoteReply), 'incident', false],
+			['the author of a quoted message', html(quoteReply), 'ann smith', false],
+			['the new text of a reply with quote', html(quoteReply), 'on it', true],
+			['a quote that the sender typed', html('<blockquote>deploy</blockquote>'), 'deploy', true],
 		])('matches the keyword for %s', async (_label, message, keyword, expected) => {
 			expect(await messagePassesFilters(message, { ...off, keyword }, undefined)).toBe(expected);
 		});
@@ -313,16 +325,49 @@ describe('message filters', () => {
 			expect(read({ filters: { keyword: '  deploy ' } })).toEqual({ ...off, keyword: 'deploy' });
 		});
 
-		it('turns Mentions Me off under Service Principal', () => {
+		it('keeps Mentions Me under Service Principal, so it does not fail open', () => {
 			expect(
 				read({ authentication: SERVICE_PRINCIPAL_AUTH, filters: { mentionsMe: true } }),
-			).toBeUndefined();
-			expect(
-				read({
-					authentication: SERVICE_PRINCIPAL_AUTH,
-					filters: { mentionsMe: true, skipBotMessages: true },
-				}),
-			).toEqual({ ...off, skipBotMessages: true });
+			).toEqual({ ...off, mentionsMe: true });
+		});
+	});
+
+	describe('assertMentionsMeCredential', () => {
+		const check = (params: Record<string, unknown>) =>
+			assertMentionsMeCredential.call(ctxWith(params) as unknown as IHookFunctions);
+		const sp = { authentication: SERVICE_PRINCIPAL_AUTH, event: 'newChannelMessage' };
+
+		it('refuses Mentions Me under Service Principal', () => {
+			let error: unknown;
+			try {
+				check({ ...sp, filters: { mentionsMe: true } });
+			} catch (caught) {
+				error = caught;
+			}
+
+			expect(error).toBeInstanceOf(NodeOperationError);
+			expect((error as NodeOperationError).message).toBe(
+				'Mentions Me needs a delegated credential',
+			);
+			expect((error as NodeOperationError).failure).toEqual({ cause: 'configuration-invalid' });
+		});
+
+		it.each([
+			['an OAuth2 credential', { event: 'newChannelMessage', filters: { mentionsMe: true } }],
+			['Mentions Me off', { ...sp, filters: { skipBotMessages: true } }],
+			['an event without messages', { ...sp, event: 'newChannel', filters: { mentionsMe: true } }],
+		])('accepts %s', (_label, params) => {
+			expect(() => check(params)).not.toThrow();
+		});
+
+		it('leaves an unreadable option to the webhook', () => {
+			const ctx = ctxWith(sp);
+			ctx.getNodeParameter.mockImplementation(((name: string, fallback?: unknown) => {
+				if (name === 'filters.mentionsMe') throw new Error('cannot resolve');
+				return name === 'event' ? 'newChannelMessage' : fallback;
+			}) as never);
+
+			expect(() => assertMentionsMeCredential.call(ctx as unknown as IHookFunctions)).not.toThrow();
 		});
 	});
 
@@ -499,11 +544,17 @@ describe('message filters', () => {
 		it('returns a revoked credential as denied and stops reading', async () => {
 			const revoked = reconnectError();
 			routeMessages({ [messagePath('1')]: revoked, [messagePath('2')]: plainMessage });
+			const ctx = ctxWith();
 
 			const { passed, denied } = await filterChangeNotifications.call(
-				ctxWith(),
+				ctx,
 				[notification('1'), notification('2')],
 				skipBot,
+			);
+
+			expect(ctx.logger.warn).toHaveBeenCalledWith(
+				'Microsoft Teams Trigger: credential needs to be reconnected, notifications skipped',
+				expect.objectContaining({ count: 1 }),
 			);
 
 			expect(denied).toBe(revoked);
@@ -593,7 +644,97 @@ describe('message filters', () => {
 			);
 		});
 
+		it('warns about a read result that is not a message and keeps going', async () => {
+			routeMessages({ [messagePath('1')]: '<html>proxy</html>', [messagePath('2')]: plainMessage });
+			const ctx = ctxWith();
+			const items = [notification('1'), notification('2')];
+
+			const { passed } = await filterChangeNotifications.call(ctx, items, skipBot);
+
+			expect(passed).toEqual([items[1]]);
+			expect(ctx.logger.warn).toHaveBeenCalledWith(
+				'Microsoft Teams Trigger: unreadable message, notification skipped',
+				expect.objectContaining({ messageId: '1' }),
+			);
+		});
+
+		it('skips Mentions Me with a warning under Service Principal, where /me fails', async () => {
+			routeMessages({ '/v1.0/me': apiError('400') });
+			const ctx = ctxWith({ authentication: SERVICE_PRINCIPAL_AUTH });
+
+			const result = await filterChangeNotifications.call(ctx, [notification('1')], {
+				...off,
+				mentionsMe: true,
+			});
+
+			expect(result).toEqual({ passed: [] });
+			expect(readPaths()).toEqual(['/v1.0/me']);
+			expect(ctx.logger.warn).toHaveBeenCalledWith(
+				'Microsoft Teams Trigger: could not read the signed-in user, Mentions Me notifications skipped',
+				expect.anything(),
+			);
+		});
+
 		describe('retry of a failed read', () => {
+			it.each([
+				['an undeclared wait', throttled(), 1000],
+				['a short declared wait', throttled(1000), 1000],
+			])(
+				'waits but does not read again under Service Principal after %s, then keeps reading',
+				async (_label, failure, waitMs) => {
+					routeMessages({ [messagePath('1')]: failure, [messagePath('2')]: plainMessage });
+
+					const { passed } = await filterChangeNotifications.call(
+						ctxWith({ authentication: SERVICE_PRINCIPAL_AUTH }),
+						[notification('1'), notification('2')],
+						skipBot,
+					);
+
+					// Core already sent the failed read twice, so the node does not send it again.
+					expect(readPaths()).toEqual([messagePath('1'), messagePath('2')]);
+					expect(passed).toHaveLength(1);
+					expect(sleep).toHaveBeenCalledWith(waitMs);
+				},
+			);
+
+			it.each([
+				['OAuth2', {}],
+				['Service Principal', { authentication: SERVICE_PRINCIPAL_AUTH }],
+			])(
+				'stops reading for the request after a Retry-After that does not fit (%s)',
+				async (_label, params) => {
+					routeMessages({
+						[messagePath('1')]: throttled(120_000),
+						[messagePath('2')]: plainMessage,
+						[messagePath('3')]: plainMessage,
+					});
+					const ctx = ctxWith(params);
+					const items = [notification('1'), notification('2'), notification('3')];
+
+					const { passed } = await filterChangeNotifications.call(ctx, items, skipBot);
+
+					expect(readPaths()).toEqual([messagePath('1')]);
+					expect(passed).toEqual([]);
+					expect(ctx.logger.warn).toHaveBeenCalledWith(
+						'Microsoft Teams Trigger: Graph asked to wait, notifications skipped without a read',
+						{ workflowId: 'wf1', nodeName: 'Microsoft Teams Trigger', count: 2 },
+					);
+				},
+			);
+
+			it('keeps reading after a failure without a declared wait', async () => {
+				routeMessages({ [messagePath('1')]: unavailable('503'), [messagePath('2')]: plainMessage });
+
+				const { passed } = await filterChangeNotifications.call(
+					ctxWith({ authentication: SERVICE_PRINCIPAL_AUTH }),
+					[notification('1'), notification('2')],
+					skipBot,
+				);
+
+				expect(readPaths()).toEqual([messagePath('1'), messagePath('2')]);
+				expect(passed).toHaveLength(1);
+			});
+
 			it('waits for Retry-After and keeps a message that the retry reads', async () => {
 				const answers = [throttled(2500), plainMessage];
 				request.mockImplementation(async () => {
