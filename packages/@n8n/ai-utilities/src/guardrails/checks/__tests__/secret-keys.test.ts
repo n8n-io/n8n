@@ -76,10 +76,9 @@ describe('secretKeys guardrail', () => {
 	});
 
 	describe('Shopify tokens', () => {
-		// Fixed prefix + 32 lowercase hex chars. Hex alone stays below the
-		// entropy threshold, so these must be caught by their vendor prefix.
-		// Tokens are built at runtime so secret scanners do not flag the fixtures.
-		const hex = '0a1b2c3d4e5f60718293a4b5c6d7e8f9';
+		// low entropy on purpose so only the prefix can catch it. Built at runtime,
+		// otherwise GitHub push protection flags these as real tokens
+		const hex = '0'.repeat(32);
 		const shopifyTokens = ['shpat', 'shpca', 'shppa', 'shpss'].map((type) => `${type}_${hex}`);
 
 		it.each(['strict', 'balanced', 'permissive'] as const)(
