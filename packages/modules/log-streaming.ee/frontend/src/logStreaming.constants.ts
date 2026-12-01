@@ -1,3 +1,4 @@
+import type { MessageBoxConfirmResult } from '@n8n/design-system';
 import type { INodeProperties } from 'n8n-workflow';
 import {
 	LOGSTREAMING_CB_DEFAULT_FAILURE_WINDOW_MS,
@@ -5,6 +6,9 @@ import {
 	LOGSTREAMING_DEFAULT_MAX_FREE_SOCKETS,
 	LOGSTREAMING_DEFAULT_MAX_SOCKETS,
 } from '@n8n/constants';
+
+/** The result of `useMessage().confirm()` when the user confirms. */
+export const MODAL_CONFIRM = 'confirm' satisfies MessageBoxConfirmResult;
 
 export const circuitBreakerOptions = {
 	displayName: 'Circuit Breaker Options',

@@ -1,4 +1,5 @@
 import type {
+	INode,
 	INodeCredentials,
 	INodeParameters,
 	MessageEventBusDestinationOptions,
@@ -8,12 +9,11 @@ import {
 	MessageEventBusDestinationSentryOptionsSchema,
 	MessageEventBusDestinationSyslogOptionsSchema,
 } from 'n8n-workflow';
-import type { INodeUi } from '@/Interface';
 
 export function destinationToFakeINodeUi(
 	destination: MessageEventBusDestinationOptions,
 	fakeType = 'n8n-nodes-base.stickyNote',
-): INodeUi {
+): INode {
 	return {
 		id: destination.id,
 		name: destination.id,
@@ -26,7 +26,7 @@ export function destinationToFakeINodeUi(
 		parameters: {
 			...(destination as unknown as INodeParameters),
 		},
-	} as INodeUi;
+	} as INode;
 }
 
 /** Whether a log streaming destination has all required fields filled in (telemetry only). */

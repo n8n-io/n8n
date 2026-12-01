@@ -110,7 +110,7 @@ export const useLogStreamingStore = defineStore('logStreaming', () => {
 					selectedEvents: new Set<string>(),
 					eventGroups: [],
 					isNew: false,
-				} as DestinationStoreItem;
+				};
 			}
 			items.value[destination.id]?.selectedEvents?.clear();
 			if (destination.subscribedEvents) {

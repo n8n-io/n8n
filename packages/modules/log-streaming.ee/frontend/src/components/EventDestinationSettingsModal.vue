@@ -23,27 +23,26 @@ import {
 	NodeHelpers,
 } from 'n8n-workflow';
 import type { EventBus } from '@n8n/utils/event-bus';
+import {
+	capabilities,
+	capabilityRegistry,
+	componentRegistry,
+	type SlotParameterValueChange,
+} from '@n8n/frontend-module-sdk';
 
 import { useLogStreamingStore } from '../logStreaming.store';
-import { useNDVStore } from '@/features/ndv/shared/ndv.store';
-import { provideWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
-import ParameterInputList from '@/features/ndv/parameters/components/ParameterInputList.vue';
-import type { IMenuItem, IUpdateInformation, ModalKey } from '@/Interface';
-import { MODAL_CONFIRM } from '@/app/constants';
 import { LOG_STREAM_MODAL_KEY } from '../modals';
 import { useI18n } from '@n8n/i18n';
-import { useMessage } from '@/app/composables/useMessage';
-import { useUIStore } from '@/app/stores/ui.store';
-import { hasPermission } from '@/app/utils/rbac/permissions';
+import { useRBACStore } from '@n8n/stores/rbac.store';
 import { destinationToFakeINodeUi, isDestinationComplete } from '../logStreaming.utils';
 import type { BaseTextKey } from '@n8n/i18n';
-import SaveButton from '@/app/components/SaveButton.vue';
 import EventSelection from './EventSelection.vue';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import { useRootStore } from '@n8n/stores/useRootStore';
 
 import {
+	MODAL_CONFIRM,
 	webhookModalDescription,
 	sentryModalDescription,
 	syslogModalDescription,
@@ -51,6 +50,7 @@ import {
 import { useElementSize } from '@vueuse/core';
 
 import {
+	type IMenuItem,
 	N8nButton,
 	N8nDialog,
 	N8nDialogBody,
@@ -64,13 +64,15 @@ import {
 	N8nSelect,
 	N8nSpinner,
 	N8nText,
+	useMessage,
 } from '@n8n/design-system';
 
 defineOptions({ name: 'EventDestinationSettingsModal', inheritAttrs: false });
 
 const props = withDefaults(
 	defineProps<{
-		modalName: ModalKey;
+		modalName: string;
+		open?: boolean;
 		destination?: MessageEventBusDestinationOptions;
 		isNew?: boolean;
 		eventBus?: EventBus;
@@ -87,13 +89,16 @@ const { confirm } = useMessage();
 const { showError } = useToast();
 const telemetry = useTelemetry();
 const logStreamingStore = useLogStreamingStore();
+const rbacStore = useRBACStore();
 // The log-streaming settings modal can open outside the workflow editor, where
-// no workflow document is provided. Re-provide the resolved document store so
-// the reused NDV parameter components resolve a valid scoped store, and derive
-// this modal's own NDV store from it (it cannot inject what it provides).
-const workflowDocumentStore = provideWorkflowDocumentStore();
-const ndvStore = computed(() => useNDVStore(workflowDocumentStore.value.documentId));
-const uiStore = useUIStore();
+// no workflow document is provided. `provide: true` re-provides the resolved document
+// so the reused NDV parameter components resolve a valid scoped store.
+const workflowDocument = capabilityRegistry.use(capabilities.workflowDocument)({
+	provide: true,
+});
+const modalCloser = capabilityRegistry.use(capabilities.modalCloser);
+const ParameterInputList = computed(() => componentRegistry.get('parameter-input-list'));
+const SaveButton = computed(() => componentRegistry.get('save-button'));
 
 const unchanged = ref(!isNew);
 const activeTab = ref('settings');
@@ -169,9 +174,7 @@ const sidebarItems = computed(() => {
 	return items;
 });
 
-const canManageLogStreaming = computed(() =>
-	hasPermission(['rbac'], { rbac: { scope: 'logStreaming:manage' } }),
-);
+const canManageLogStreaming = computed(() => rbacStore.hasScope('logStreaming:manage'));
 
 const isFormValid = computed(() => {
 	if (isTypeAbstract.value) return false;
@@ -193,15 +196,15 @@ const isFormValid = computed(() => {
 	return issues === null;
 });
 
-const destinationNode = computed(() =>
-	workflowDocumentStore.value.getNodeByName(destination.id ?? ''),
+const destinationCredentials = computed(() =>
+	workflowDocument.nodeCredentials(destination.id ?? ''),
 );
 
 watch(
 	() =>
-		Object.keys(destinationNode.value?.credentials ?? {}).length === 0
+		Object.keys(destinationCredentials.value ?? {}).length === 0
 			? null
-			: destinationNode.value?.credentials,
+			: destinationCredentials.value,
 	(newCredentials) => {
 		unchanged.value = false;
 		if (newCredentials) {
@@ -232,9 +235,7 @@ function onLabelChange(value: string) {
 }
 
 function setupNode(options: MessageEventBusDestinationOptions) {
-	workflowDocumentStore.value.removeNode(node.value);
-	ndvStore.value.setActiveNodeName(options.id ?? 'thisshouldnothappen', 'other');
-	workflowDocumentStore.value.addNode(destinationToFakeINodeUi(options));
+	workflowDocument.setActiveNode(destinationToFakeINodeUi(options));
 	nodeParameters.value = options as INodeParameters;
 	logStreamingStore.items[destination.id!].destination = options;
 }
@@ -269,7 +270,7 @@ async function onContinueAddClicked() {
 	}
 }
 
-function valueChanged(parameterData: IUpdateInformation) {
+function valueChanged(parameterData: SlotParameterValueChange) {
 	unchanged.value = false;
 	testMessageSent.value = false;
 	const newValue: NodeParameterValue = parameterData.value as string | number;
@@ -299,10 +300,7 @@ function valueChanged(parameterData: IUpdateInformation) {
 	}
 
 	nodeParameters.value = deepCopy(nodeParametersCopy);
-	workflowDocumentStore.value.updateNodeProperties({
-		name: node.value.name,
-		properties: { parameters: nodeParameters.value, position: [0, 0] },
-	});
+	workflowDocument.updateNodeParameters(node.value.name, nodeParameters.value);
 	if (hasOnceBeenSaved.value) {
 		logStreamingStore.updateDestination(nodeParameters.value);
 	}
@@ -332,30 +330,30 @@ async function removeThis() {
 		return;
 	} else {
 		callEventBus('remove', destination.id);
-		uiStore.closeModal(LOG_STREAM_MODAL_KEY);
-		uiStore.markStateClean();
+		modalCloser.closeModal(LOG_STREAM_MODAL_KEY);
+		workflowDocument.markStateClean();
 	}
 }
 
 function onModalClose() {
 	modalClosed = true;
 	if (!hasOnceBeenSaved.value) {
-		workflowDocumentStore.value.removeNode(node.value);
+		workflowDocument.removeNode(node.value.name);
 		// A pending first save decides whether the new destination stays in the list.
 		if (!isSaving.value && nodeParameters.value.id && typeof nodeParameters.value.id !== 'object') {
 			logStreamingStore.removeDestination(nodeParameters.value.id.toString());
 		}
 	}
-	ndvStore.value.unsetActiveNodeName();
+	workflowDocument.clearActiveNode();
 	callEventBus('closing', destination.id);
-	uiStore.markStateClean();
+	workflowDocument.markStateClean();
 }
 
-const modalOpen = computed(() => uiStore.modalsById[modalName]?.open === true);
+const modalOpen = computed(() => props.open === true);
 
 function closeDialog() {
 	onModalClose();
-	uiStore.closeModal(modalName);
+	modalCloser.closeModal(modalName);
 }
 
 function onDialogOpenUpdate(open: boolean) {
@@ -381,7 +379,7 @@ async function saveDestination() {
 			unchanged.value =
 				isEqual(nodeParameters.value, submittedParameters) &&
 				isEqual(logStreamingStore.getSelectedEvents(destination.id), submittedEvents);
-			if (unchanged.value) uiStore.markStateClean();
+			if (unchanged.value) workflowDocument.markStateClean();
 		}
 
 		const destinationType = (
@@ -476,7 +474,9 @@ const { width } = useElementSize(defNameRef);
 								data-test-id="destination-delete-button"
 								@click="removeThis"
 							/>
-							<SaveButton
+							<component
+								:is="SaveButton"
+								v-if="SaveButton"
 								:saved="unchanged && hasOnceBeenSaved"
 								:is-saving="isSaving"
 								:disabled="unchanged || !isFormValid"
@@ -538,7 +538,9 @@ const { width } = useElementSize(defNameRef);
 					<div :class="$style.contentArea">
 						<div v-if="activeTab === 'settings'" ref="content">
 							<template v-if="isTypeWebhook">
-								<ParameterInputList
+								<component
+									:is="ParameterInputList"
+									v-if="ParameterInputList"
 									:parameters="webhookDescription"
 									:hide-delete="true"
 									:node-values="nodeParameters"
@@ -548,7 +550,9 @@ const { width } = useElementSize(defNameRef);
 								/>
 							</template>
 							<template v-else-if="isTypeSyslog">
-								<ParameterInputList
+								<component
+									:is="ParameterInputList"
+									v-if="ParameterInputList"
 									:parameters="syslogDescription"
 									:hide-delete="true"
 									:node-values="nodeParameters"
@@ -558,7 +562,9 @@ const { width } = useElementSize(defNameRef);
 								/>
 							</template>
 							<template v-else-if="isTypeSentry">
-								<ParameterInputList
+								<component
+									:is="ParameterInputList"
+									v-if="ParameterInputList"
 									:parameters="sentryDescription"
 									:hide-delete="true"
 									:node-values="nodeParameters"

@@ -1,39 +1,70 @@
 import { shallowMount, flushPromises } from '@vue/test-utils';
 import { createTestingPinia } from '@pinia/testing';
-import { ref } from 'vue';
-import { N8nDialog, N8nInlineTextEdit } from '@n8n/design-system';
+import { defineComponent, h, ref } from 'vue';
+import { N8nDialog, N8nInlineTextEdit, N8nMenuItem } from '@n8n/design-system';
+import { capabilities, capabilityRegistry, componentRegistry } from '@n8n/frontend-module-sdk';
+import { useRBACStore } from '@n8n/stores/rbac.store';
+import type { INodeCredentials } from 'n8n-workflow';
 import { defaultMessageEventBusDestinationWebhookOptions } from 'n8n-workflow';
 import { createEventBus } from '@n8n/utils/event-bus';
-import SaveButton from '@/app/components/SaveButton.vue';
-import { useUIStore } from '@/app/stores/ui.store';
 import { useLogStreamingStore } from '../logStreaming.store';
 import EventDestinationSettingsModal from './EventDestinationSettingsModal.vue';
 
 const { showError, track } = vi.hoisted(() => ({ showError: vi.fn(), track: vi.fn() }));
 vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track }) }));
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showError }) }));
-vi.mock('@/app/utils/rbac/permissions', () => ({ hasPermission: () => true }));
-vi.mock('@/features/ndv/parameters/components/ParameterInputList.vue', () => ({
-	default: { template: '<div />' },
-}));
-vi.mock('@/app/stores/workflowDocument.store', () => ({
-	provideWorkflowDocumentStore: () =>
-		ref({
-			documentId: 'test',
-			removeNode: vi.fn(),
-			addNode: vi.fn(),
-			getNodeByName: () => undefined,
-		}),
-}));
-vi.mock('@/features/ndv/shared/ndv.store', () => ({
-	useNDVStore: () => ({ setActiveNodeName: vi.fn(), unsetActiveNodeName: vi.fn() }),
-}));
+
+const SaveButton = defineComponent({
+	name: 'SaveButtonStub',
+	props: { saved: Boolean, isSaving: Boolean, disabled: Boolean, savingLabel: String },
+	emits: ['click'],
+	setup: () => () => h('button'),
+});
+const ParameterInputList = defineComponent({
+	name: 'ParameterInputListStub',
+	props: {
+		parameters: Array,
+		nodeValues: Object,
+		path: String,
+		hideDelete: Boolean,
+		isReadOnly: Boolean,
+	},
+	emits: ['valueChanged'],
+	setup: () => () => h('div'),
+});
+
+const nodeCredentials = ref<INodeCredentials | undefined>();
+const host = {
+	setActiveNode: vi.fn(),
+	updateNodeParameters: vi.fn(),
+	removeNode: vi.fn(),
+	removeAllNodes: vi.fn(),
+	nodeCredentials: vi.fn(() => nodeCredentials.value),
+	clearActiveNode: vi.fn(),
+	prepare: vi.fn(),
+	markStateClean: vi.fn(),
+};
+const useWorkflowDocument = vi.fn(() => host);
+const modalCloser = { closeModal: vi.fn() };
 
 describe('EventDestinationSettingsModal save', () => {
-	beforeEach(() => vi.clearAllMocks());
+	beforeEach(() => {
+		vi.clearAllMocks();
+		nodeCredentials.value = undefined;
+		capabilityRegistry.provide(capabilities.workflowDocument, useWorkflowDocument);
+		capabilityRegistry.provide(capabilities.modalCloser, modalCloser);
+		componentRegistry.register('save-button', SaveButton);
+		componentRegistry.register('parameter-input-list', ParameterInputList);
+	});
 
-	async function setup({ isNew = false } = {}) {
+	afterEach(() => {
+		capabilityRegistry.clear();
+		componentRegistry.clear();
+	});
+
+	async function setup({ isNew = false, editLabel = true } = {}) {
 		const pinia = createTestingPinia();
+		vi.mocked(useRBACStore().hasScope).mockReturnValue(true);
 		const store = useLogStreamingStore();
 		vi.mocked(store.getSelectedEvents).mockReturnValue([]);
 		store.items.destinationId = {
@@ -47,6 +78,7 @@ describe('EventDestinationSettingsModal save', () => {
 		const wrapper = shallowMount(EventDestinationSettingsModal, {
 			props: {
 				modalName: 'settingsLogStream',
+				open: true,
 				eventBus,
 				isNew,
 				destination: {
@@ -61,8 +93,10 @@ describe('EventDestinationSettingsModal save', () => {
 			},
 		});
 		await flushPromises();
-		wrapper.findComponent(N8nInlineTextEdit).vm.$emit('update:modelValue', 'Changed label');
-		await flushPromises();
+		if (editLabel) {
+			wrapper.findComponent(N8nInlineTextEdit).vm.$emit('update:modelValue', 'Changed label');
+			await flushPromises();
+		}
 		return { wrapper, store, eventBus, saveButton: wrapper.findComponent(SaveButton) };
 	}
 
@@ -104,7 +138,6 @@ describe('EventDestinationSettingsModal save', () => {
 
 	it('keeps edits made during a save dirty and submits them on retry', async () => {
 		const { wrapper, store, saveButton } = await setup();
-		const uiStore = useUIStore();
 		let finish!: (result: boolean) => void;
 		vi.mocked(store.saveDestination).mockReturnValueOnce(
 			new Promise((resolve) => {
@@ -122,7 +155,7 @@ describe('EventDestinationSettingsModal save', () => {
 		await flushPromises();
 		expect(saveButton.props('saved')).toBe(false);
 		expect(saveButton.props('disabled')).toBe(false);
-		expect(uiStore.markStateClean).not.toHaveBeenCalled();
+		expect(host.markStateClean).not.toHaveBeenCalled();
 		vi.mocked(store.saveDestination).mockResolvedValueOnce(true);
 		saveButton.vm.$emit('click');
 		await flushPromises();
@@ -146,12 +179,11 @@ describe('EventDestinationSettingsModal save', () => {
 		finish(true);
 		await flushPromises();
 		expect(saveButton.props('saved')).toBe(false);
-		expect(useUIStore().markStateClean).not.toHaveBeenCalled();
+		expect(host.markStateClean).not.toHaveBeenCalled();
 	});
 
 	it('records a successful save after closure without marking later UI state clean', async () => {
 		const { wrapper, store, eventBus, saveButton } = await setup();
-		const uiStore = useUIStore();
 		let finish!: (result: boolean) => void;
 		vi.mocked(store.saveDestination).mockReturnValueOnce(
 			new Promise((resolve) => {
@@ -161,14 +193,14 @@ describe('EventDestinationSettingsModal save', () => {
 		saveButton.vm.$emit('click');
 		await flushPromises();
 		wrapper.findComponent(N8nDialog).vm.$emit('update:open', false);
-		vi.mocked(uiStore.markStateClean).mockClear();
+		host.markStateClean.mockClear();
 		finish(true);
 		await flushPromises();
 		expect(track).toHaveBeenCalledWith(
 			'User updated log streaming destination',
 			expect.any(Object),
 		);
-		expect(uiStore.markStateClean).not.toHaveBeenCalled();
+		expect(host.markStateClean).not.toHaveBeenCalled();
 		expect(eventBus.emit).toHaveBeenCalledWith('destinationWasSaved', 'destinationId');
 	});
 
@@ -229,4 +261,83 @@ describe('EventDestinationSettingsModal save', () => {
 		await flushPromises();
 		expect(store.removeDestination).not.toHaveBeenCalled();
 	});
+	it('asks to provide the workflow document and sets the destination as the active node', async () => {
+		await setup({ editLabel: false });
+
+		expect(useWorkflowDocument).toHaveBeenCalledWith({ provide: true });
+		expect(host.setActiveNode).toHaveBeenLastCalledWith(
+			expect.objectContaining({ name: 'destinationId', id: 'destinationId' }),
+		);
+	});
+
+	it('writes a parameter change to the active node', async () => {
+		const { wrapper } = await setup({ editLabel: false });
+
+		wrapper
+			.findComponent(ParameterInputList)
+			.vm.$emit('valueChanged', { name: 'parameters.url', value: 'https://example.org' });
+		await flushPromises();
+
+		expect(host.updateNodeParameters).toHaveBeenCalledWith(
+			'destinationId',
+			expect.objectContaining({ url: 'https://example.org' }),
+		);
+	});
+
+	it('marks the form changed and saves the credentials that the active node gets', async () => {
+		const { store, saveButton } = await setup({ editLabel: false });
+		expect(saveButton.props('disabled')).toBe(true);
+
+		nodeCredentials.value = { httpHeaderAuth: { id: 'cred-1', name: 'Header' } };
+		await flushPromises();
+
+		expect(saveButton.props('disabled')).toBe(false);
+		vi.mocked(store.saveDestination).mockResolvedValueOnce(true);
+		saveButton.vm.$emit('click');
+		await flushPromises();
+		expect(store.saveDestination).toHaveBeenCalledWith(
+			expect.objectContaining({
+				credentials: { httpHeaderAuth: { id: 'cred-1', name: 'Header' } },
+			}),
+		);
+	});
+
+	it('keeps the credentials when the user switches to the events tab and back', async () => {
+		const { wrapper, store, saveButton } = await setup({ editLabel: false });
+		nodeCredentials.value = { httpHeaderAuth: { id: 'cred-1', name: 'Header' } };
+		await flushPromises();
+
+		wrapper.findAllComponents(N8nMenuItem)[1].vm.$emit('click');
+		await flushPromises();
+		wrapper.findAllComponents(N8nMenuItem)[0].vm.$emit('click');
+		await flushPromises();
+
+		expect(host.removeNode).not.toHaveBeenCalled();
+		vi.mocked(store.saveDestination).mockResolvedValueOnce(true);
+		saveButton.vm.$emit('click');
+		await flushPromises();
+		expect(store.saveDestination).toHaveBeenCalledWith(
+			expect.objectContaining({
+				credentials: { httpHeaderAuth: { id: 'cred-1', name: 'Header' } },
+			}),
+		);
+	});
+
+	it.each([
+		{ state: 'an unsaved', isNew: true, removed: true },
+		{ state: 'a saved', isNew: false, removed: false },
+	])(
+		'cleans up the workflow document when it closes $state destination',
+		async ({ isNew, removed }) => {
+			const { wrapper } = await setup({ isNew });
+
+			wrapper.findComponent(N8nDialog).vm.$emit('update:open', false);
+
+			expect(host.clearActiveNode).toHaveBeenCalledOnce();
+			expect(host.removeNode).toHaveBeenCalledTimes(removed ? 1 : 0);
+			if (removed) expect(host.removeNode).toHaveBeenCalledWith('destinationId');
+			expect(host.markStateClean).toHaveBeenCalled();
+			expect(modalCloser.closeModal).toHaveBeenCalledWith('settingsLogStream');
+		},
+	);
 });

@@ -1,6 +1,5 @@
 import { createTestingPinia } from '@pinia/testing';
-import { createComponentRenderer } from '@/__tests__/render';
-import { mockedStore, type MockedStore } from '@/__tests__/utils';
+import { createComponentRenderer, mockedStore, type MockedStore } from '@n8n/frontend-test-utils';
 import EventSelection from './EventSelection.vue';
 import { useLogStreamingStore } from '../logStreaming.store';
 
@@ -77,7 +76,7 @@ describe('EventSelection.ee.vue', () => {
 				selectedEvents: new Set(['n8n.workflow.success', 'n8n.audit.user.login.success']),
 				isNew: false,
 			},
-		} as never;
+		};
 	});
 
 	describe('Component Rendering & Props', () => {

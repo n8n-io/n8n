@@ -1,21 +1,18 @@
 <script lang="ts" setup>
 import { computed, nextTick, onBeforeMount, onMounted, ref, getCurrentInstance } from 'vue';
 import { v4 as uuid } from 'uuid';
-import { hasPermission } from '@/app/utils/rbac/permissions';
-import { useCredentialsStore } from '@/features/credentials/credentials.store';
+import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { useLogStreamingStore } from '../logStreaming.store';
+import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { useUIStore } from '@/app/stores/ui.store';
-import { EnterpriseEditionFeature } from '@/app/constants';
 import { LOG_STREAM_MODAL_KEY } from '../modals';
 import type { MessageEventBusDestinationOptions } from 'n8n-workflow';
 import { deepCopy, defaultMessageEventBusDestinationOptions } from 'n8n-workflow';
 import EventDestinationCard from '../components/EventDestinationCard.vue';
-import LogStreamingPaywall from '@/features/integrations/logStreaming.ee/components/LogStreamingPaywall.vue';
+import LogStreamingPaywall from '../components/LogStreamingPaywall.vue';
 import { createEventBus } from '@n8n/utils/event-bus';
-import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
+import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import { useI18n } from '@n8n/i18n';
-import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 
 import { ElCol, ElRow } from 'element-plus';
 import {
@@ -30,10 +27,10 @@ const environment = process.env.NODE_ENV;
 
 const settingsStore = useSettingsStore();
 const logStreamingStore = useLogStreamingStore();
-const workflowDocumentStore = injectWorkflowDocumentStore();
-const uiStore = useUIStore();
-const credentialsStore = useCredentialsStore();
-const documentTitle = useDocumentTitle();
+const rbacStore = useRBACStore();
+const workflowDocument = capabilityRegistry.use(capabilities.workflowDocument)();
+const modalOpeners = capabilityRegistry.use(capabilities.modalOpeners);
+const documentTitle = useDocumentTitle({ releaseChannel: settingsStore.settings.releaseChannel });
 const i18n = useI18n();
 
 const eventBus = createEventBus();
@@ -50,11 +47,11 @@ const sortedItemKeysByLabel = computed(() => {
 
 const isLicensed = computed((): boolean => {
 	if (disableLicense.value) return false;
-	return settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.LogStreaming];
+	return settingsStore.isEnterpriseFeatureEnabled.logStreaming;
 });
 
 const canManageLogStreaming = computed((): boolean => {
-	return hasPermission(['rbac'], { rbac: { scope: 'logStreaming:manage' } });
+	return rbacStore.hasScope('logStreaming:manage');
 });
 
 const isManagedByEnv = computed((): boolean => {
@@ -68,9 +65,7 @@ onMounted(async () => {
 	if (!isLicensed.value) return;
 
 	// Prepare credentialsStore so modals can pick up credentials
-	await credentialsStore.fetchCredentialTypes(false);
-	await credentialsStore.fetchAllCredentials();
-	uiStore.nodeViewInitialized = false;
+	await workflowDocument.prepare();
 
 	// fetch Destination data from the backend
 	await getDestinationDataFromBackend();
@@ -107,8 +102,8 @@ function forceUpdateInstance() {
 }
 
 function onBusClosing() {
-	workflowDocumentStore.value.removeAllNodes();
-	uiStore.markStateClean();
+	workflowDocument.removeAllNodes();
+	workflowDocument.markStateClean();
 }
 
 async function getDestinationDataFromBackend(): Promise<void> {
@@ -141,7 +136,7 @@ async function addDestination() {
 	newDestination.id = uuid();
 	logStreamingStore.addDestination(newDestination);
 	await nextTick();
-	uiStore.openModalWithData({
+	modalOpeners.openModalWithData({
 		name: LOG_STREAM_MODAL_KEY,
 		data: {
 			destination: newDestination,
@@ -154,17 +149,14 @@ async function addDestination() {
 async function onRemove(destinationId?: string) {
 	if (!destinationId) return;
 	await logStreamingStore.deleteDestination(destinationId);
-	const foundNode = workflowDocumentStore.value.getNodeByName(destinationId);
-	if (foundNode) {
-		workflowDocumentStore.value.removeNode(foundNode);
-	}
+	workflowDocument.removeNode(destinationId);
 }
 
 async function onEdit(destinationId?: string) {
 	if (!destinationId) return;
 	const editDestination = logStreamingStore.getDestination(destinationId);
 	if (editDestination) {
-		uiStore.openModalWithData({
+		modalOpeners.openModalWithData({
 			name: LOG_STREAM_MODAL_KEY,
 			data: {
 				destination: editDestination,
