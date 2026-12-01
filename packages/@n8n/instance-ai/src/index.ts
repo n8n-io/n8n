@@ -273,6 +273,7 @@ const loadApprovalJudge = lazyModule(
 );
 
 export { MAX_STEPS } from './constants/max-steps';
+export { CLOUD_BROWSER_SUMMARY_MAX_LENGTH } from './constants/cloud-browser';
 export { RESOURCE_EXPLORATION_UNAVAILABLE } from './constants/resource-exploration';
 export { parseModelHeadersJson } from './utils/parse-model-headers';
 export { modelConfigId } from './utils/model-config-id';
@@ -303,7 +304,6 @@ export {
 	rereadAgentBuilderTarget,
 	saveAgentBuilderTarget,
 	threadAuthorizesAgentAdoption,
-	threadTargetsAgent,
 	withBoundAgentTarget,
 } from './tools/orchestration/agent-target-binding';
 export type {
@@ -316,6 +316,7 @@ export type {
 } from './tools/orchestration/start-cloud-browser-task.tool';
 export { parseAppTargets, parsePendingAppTarget } from './tools/apps/app-target-binding';
 export { withThreadSubject } from './tools/thread-subject-binding';
+export { parseMcpServerTarget } from './tools/custom-mcp-server-target-binding';
 export {
 	resolveAgentPreviewSession,
 	saveAgentPreviewSession,
@@ -778,7 +779,12 @@ export type {
 	ExecuteNodeResult,
 	InstanceAiCredentialService,
 	InstanceAiNodeService,
+	InstanceAiApp,
 	InstanceAiAppService,
+	CustomMcpServerCandidatePage,
+	CustomMcpServerCandidateQuery,
+	CustomMcpServerRef,
+	InstanceAiCustomMcpServerService,
 	InstanceAiDataTableService,
 	DataTableSummary,
 	DataTableColumnInfo,

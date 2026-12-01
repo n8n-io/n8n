@@ -11,23 +11,23 @@ import {
 	type LifecycleEvent,
 	type LifecycleEventPublisher,
 } from '../../lifecycle-events';
-import type { OrchestrationMessage, StepMessage, WorkQueue } from '../../queue';
+import type { OrchestrationMessage, StepMessage, WorkQueuePublisher } from '../../queue';
 import { noopExecutionResponseSender } from '../../response-channel';
 import type { CancelExecutionService } from '../cancel-execution.service';
 import { stepKeyId, type StepSlots } from '../execution.types';
 import { StepSettledHandler } from '../step-settled-handler';
 
 /** Records what is published and never dispatches it, so each test picks the delivery order. */
-class RecordingQueue<T> implements WorkQueue<T> {
+class RecordingQueue<T> implements WorkQueuePublisher<T> {
 	published: T[] = [];
 
 	async publish(message: T) {
 		this.published.push(message);
 	}
 
-	start() {}
-
-	async stop() {}
+	async size() {
+		return this.published.length;
+	}
 }
 
 class RecordingPublisher implements LifecycleEventPublisher {
@@ -114,7 +114,7 @@ async function setup(dataSource: DataSource, graph: WorkflowGraph, queued: strin
 		async complete(nodeId: string, { iteration = 0, outputs = items } = {}) {
 			const id = await stepId(nodeId, iteration);
 			expect(await stepStore.claimStep(id)).not.toBeNull();
-			expect(await stepStore.completeStep(id, outputs, null)).toBe(true);
+			expect(await stepStore.completeStep(id, 1, outputs, null)).toBe(true);
 		},
 		async settle(nodeId: string, iteration = 0) {
 			const id = await stepId(nodeId, iteration);

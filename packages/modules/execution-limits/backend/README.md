@@ -36,7 +36,7 @@ succeeds or the period ends, so it can be older.
 ## Limit check
 
 `ExecutionLimitPolicyCheck` runs at the `executionAdmission` policy point. `init` registers
-it only when the licence feature is on.
+it at boot, and it checks the licence on each call.
 
 - A run that does not count toward the limit is allowed before any read. The counting
   rule is `countsTowardExecutionLimit` in `@n8n/backend-services`.
@@ -47,6 +47,14 @@ it only when the licence feature is on.
 - The check fails open. If the limits or the usage are not loaded, or a read throws, it
   allows the run and logs.
 - Execution limits apply to workflow runs only, so agent runs are not checked.
+
+## Usage retention
+
+A daily system task deletes the rows of `execution_limit_usage` and
+`execution_limit_instance_usage` that are older than
+`N8N_EXECUTION_LIMITS_USAGE_RETENTION_DAYS` (default 430, from 31 to 36500). The task runs one
+time for the cluster and does not need a licence, because the fold step writes rows on
+every instance. The minimum is the longest limit period, in days.
 
 ## Import rules
 

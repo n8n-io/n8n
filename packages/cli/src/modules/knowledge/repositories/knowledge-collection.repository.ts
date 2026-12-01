@@ -116,6 +116,52 @@ export class KnowledgeCollectionRepository {
 		return await this.table.managerFor(ctx).existsBy(KnowledgeCollection, { slug });
 	}
 
+	/** Phase 1 rule: the agent has the collection and its project owns it. The link alone gives no access. */
+	async findSearchableByAgent(
+		agentId: string,
+		projectId: string,
+		ctx: OperationContext,
+	): Promise<KnowledgeCollection[]> {
+		return await this.searchableByAgentQuery(agentId, projectId, ctx)
+			.orderBy('collection.name', 'ASC')
+			.addOrderBy('collection.id', 'ASC')
+			.getMany();
+	}
+
+	/** Same rule as `findSearchableByAgent`. */
+	async hasSearchableByAgent(
+		agentId: string,
+		projectId: string,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		return await this.searchableByAgentQuery(agentId, projectId, ctx).getExists();
+	}
+
+	/** Same rule as `findSearchableByAgent`, with at least one file. */
+	async hasSearchableFileByAgent(
+		agentId: string,
+		projectId: string,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		return await this.searchableByAgentQuery(agentId, projectId, ctx)
+			.innerJoin(KnowledgeFile, 'file', 'file.knowledgeCollectionId = collection.id')
+			.getExists();
+	}
+
+	private searchableByAgentQuery(agentId: string, projectId: string, ctx: OperationContext) {
+		return this.table
+			.managerFor(ctx)
+			.createQueryBuilder(KnowledgeCollection, 'collection')
+			.innerJoin(
+				AgentKnowledgeDependency,
+				'dependency',
+				'dependency.knowledgeCollectionId = collection.id AND dependency.agentId = :agentId',
+				{ agentId },
+			)
+			.where('collection.kind = :kind', { kind: 'shared' })
+			.andWhere('collection.projectId = :projectId', { projectId });
+	}
+
 	/**
 	 * Inserts a shared collection and the owner row of its home project, in one
 	 * transaction: a shared collection has exactly one owner row.
@@ -210,11 +256,40 @@ export class KnowledgeCollectionRepository {
 	}
 
 	/**
-	 * Deletes nothing when the project has no shared collection with this id.
-	 * The database cascade deletes the file, vector store, share and agent link rows too.
+	 * Returns the ids of the agents that used the collection, read before the cascade
+	 * removes their links. Deletes nothing, and returns none, when the project has no
+	 * shared collection with this id. The cascade also removes the file, vector store
+	 * and share rows.
 	 */
-	async deleteSharedInProject(id: string, projectId: string, ctx: OperationContext): Promise<void> {
-		await this.table.managerFor(ctx).delete(KnowledgeCollection, { id, projectId, kind: 'shared' });
+	async deleteSharedInProject(
+		id: string,
+		projectId: string,
+		ctx: OperationContext,
+	): Promise<string[]> {
+		return await this.table.runInTransaction(ctx, async (manager) => {
+			const where = { id, projectId, kind: 'shared' as const };
+			// A link inserted between the read and the delete would go without a refresh.
+			// SQLite serializes write transactions; PostgreSQL needs the row lock.
+			const collection = await manager.findOne(KnowledgeCollection, {
+				select: ['id'],
+				where,
+				lock:
+					manager.connection.options.type === 'postgres'
+						? { mode: 'pessimistic_write' }
+						: undefined,
+			});
+			if (!collection) {
+				return [];
+			}
+
+			const dependencies = await manager.find(AgentKnowledgeDependency, {
+				select: ['agentId'],
+				where: { knowledgeCollectionId: id },
+			});
+			await manager.delete(KnowledgeCollection, where);
+
+			return dependencies.map(({ agentId }) => agentId);
+		});
 	}
 
 	/**

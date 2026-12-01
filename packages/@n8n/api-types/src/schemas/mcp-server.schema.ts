@@ -1,4 +1,10 @@
+import type { Scope } from '@n8n/permissions';
+import { isRecord } from '@n8n/utils/is-record';
+import { jsonSizeExceeds } from '@n8n/utils/json/json-size-exceeds';
 import { z } from 'zod';
+
+import { jsonValueSchema } from './json-value.schema';
+import { projectTypeSchema } from './project.schema';
 
 /**
  * Per-instance PostHog flag for custom MCP servers, with the variants `control` and `test`.
@@ -7,10 +13,20 @@ import { z } from 'zod';
 export const CUSTOM_MCP_SERVERS_FLAG = '155_custom_mcp_servers';
 export const CUSTOM_MCP_SERVERS_FLAG_VARIANT = 'test';
 
-export const MCP_SERVER_SLUG_MAX_LENGTH = 128;
+export const MCP_SERVER_NAME_MAX_LENGTH = 128;
+export const MCP_SERVER_SLUG_MAX_LENGTH = 64;
+export const MCP_SERVER_DESCRIPTION_MAX_LENGTH = 2000;
 export const MCP_SERVER_TOOL_NAME_MAX_LENGTH = 64;
+export const MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH = 2000;
+export const MCP_SERVER_TOOL_INPUT_DESCRIPTION_MAX_LENGTH = 1000;
+/** The largest fixed input value, in bytes of JSON. n8n parses it on every list and call. */
+export const MCP_SERVER_TOOL_FIXED_VALUE_MAX_BYTES = 16_384;
+/** The deepest nesting of arrays and objects in a fixed input value. */
+export const MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH = 32;
+/** The most input settings that one tool update can carry. */
+export const MCP_SERVER_TOOL_INPUTS_MAX_COUNT = 200;
 
-export const mcpServerNameSchema = z.string().trim().min(1).max(128);
+export const mcpServerNameSchema = z.string().trim().min(1).max(MCP_SERVER_NAME_MAX_LENGTH);
 
 /** Path segment of the server URL `/mcp-servers/<slug>`. It never changes after the create. */
 export const mcpServerSlugSchema = z
@@ -23,8 +39,27 @@ export const mcpServerSlugSchema = z
 		'Use lowercase letters, numbers, and single hyphens between them.',
 	);
 
+/**
+ * The slug while the builder types it: lowercase letters, digits, and single dashes. A dash at
+ * the end stays, so that the builder can type the next word.
+ */
+export function mcpServerSlugInput(value: string): string {
+	return value
+		.normalize('NFKD')
+		.replace(/[\u0300-\u036f]/g, '')
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, '-')
+		.replace(/^-+/, '')
+		.slice(0, MCP_SERVER_SLUG_MAX_LENGTH);
+}
+
+/** The slug that n8n makes from a server name. It is empty when the name has no letter or digit. */
+export function mcpServerSlugFromName(name: string): string {
+	return mcpServerSlugInput(name).replace(/-+$/, '');
+}
+
 /** Clients get the description as the MCP instructions. */
-export const mcpServerDescriptionSchema = z.string().trim().max(2000);
+export const mcpServerDescriptionSchema = z.string().trim().max(MCP_SERVER_DESCRIPTION_MAX_LENGTH);
 
 export const mcpServerToolNameSchema = z
 	.string()
@@ -32,7 +67,128 @@ export const mcpServerToolNameSchema = z
 	.max(MCP_SERVER_TOOL_NAME_MAX_LENGTH)
 	.regex(/^[a-z0-9_]+$/, 'Use lowercase letters, numbers, and underscores.');
 
-export const mcpServerToolDescriptionSchema = z.string().trim().max(2000);
+const FALLBACK_MCP_SERVER_TOOL_NAME = 'tool';
+
+function trimUnderscores(value: string): string {
+	return value.replace(/^_+|_+$/g, '');
+}
+
+/**
+ * The default tool name of a workflow or agent: lowercase letters, digits, and `_`, at most
+ * 64 characters. Accents fall away, so "Créer" becomes "creer".
+ */
+export function mcpServerToolNameFromTitle(title: string): string {
+	const name = title
+		.normalize('NFKD')
+		.replace(/[\u0300-\u036f]/g, '')
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, '_');
+	const trimmed = trimUnderscores(trimUnderscores(name).slice(0, MCP_SERVER_TOOL_NAME_MAX_LENGTH));
+	return trimmed || FALLBACK_MCP_SERVER_TOOL_NAME;
+}
+
+/** Adds `_2`, `_3`, and so on, when the server already has the name. */
+export function uniqueMcpServerToolName(name: string, taken: ReadonlySet<string>): string {
+	if (!taken.has(name)) return name;
+	for (let n = 2; ; n++) {
+		const suffix = `_${n}`;
+		const candidate = `${name.slice(0, MCP_SERVER_TOOL_NAME_MAX_LENGTH - suffix.length)}${suffix}`;
+		if (!taken.has(candidate)) return candidate;
+	}
+}
+
+export const mcpServerToolDescriptionSchema = z
+	.string()
+	.trim()
+	.max(MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH);
+
+/** AI clients read the description of an input to choose its value. */
+export const mcpServerToolInputDescriptionSchema = z
+	.string()
+	.trim()
+	.max(MCP_SERVER_TOOL_INPUT_DESCRIPTION_MAX_LENGTH);
+
+/** How one trigger input of a workflow tool gets its value: filled by the AI, or fixed by the builder. */
+export const mcpServerToolInputModeSchema = z.enum(['ai', 'fixed']);
+export type McpServerToolInputMode = z.infer<typeof mcpServerToolInputModeSchema>;
+
+/** Settings of a trigger input filled by the AI client. `mode` defaults to `'ai'` for older rows. */
+export const mcpServerToolAiInputSettingsSchema = z
+	.object({
+		mode: z.literal('ai').default('ai'),
+		description: mcpServerToolInputDescriptionSchema,
+		required: z.boolean(),
+	})
+	.strict();
+export type McpServerToolAiInputSettings = z.infer<typeof mcpServerToolAiInputSettingsSchema>;
+
+/** Whether arrays and objects nest deeper than `maxDepth`. It does not recurse, so any depth is safe. */
+function jsonDepthExceeds(value: unknown, maxDepth: number): boolean {
+	const stack: Array<[unknown, number]> = [[value, 0]];
+	while (stack.length > 0) {
+		const [current, depth] = stack.pop()!;
+		const children = Array.isArray(current)
+			? current
+			: isRecord(current)
+				? Object.values(current)
+				: null;
+		if (!children) continue;
+		if (depth + 1 > maxDepth) return true;
+		for (const child of children) stack.push([child, depth + 1]);
+	}
+	return false;
+}
+
+/**
+ * A fixed input value. The size and depth checks run first, so the recursive JSON schema never
+ * gets a value that is deep enough to overflow the stack.
+ */
+const mcpServerToolFixedValueSchema = z
+	.unknown()
+	.superRefine((value, ctx) => {
+		if (jsonDepthExceeds(value, MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH)) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: `A fixed value can nest at most ${MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH} levels deep.`,
+				fatal: true,
+			});
+			return;
+		}
+		if (jsonSizeExceeds(value, MCP_SERVER_TOOL_FIXED_VALUE_MAX_BYTES)) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: `A fixed value can be at most ${MCP_SERVER_TOOL_FIXED_VALUE_MAX_BYTES} bytes as JSON.`,
+				fatal: true,
+			});
+		}
+	})
+	.pipe(jsonValueSchema);
+
+/** Settings of a trigger input pinned to a fixed value. AI clients do not see this input. */
+export const mcpServerToolFixedInputSettingsSchema = z
+	.object({
+		mode: z.literal('fixed'),
+		value: mcpServerToolFixedValueSchema,
+	})
+	.strict();
+export type McpServerToolFixedInputSettings = z.infer<typeof mcpServerToolFixedInputSettingsSchema>;
+export type McpServerToolFixedInputValue = McpServerToolFixedInputSettings['value'];
+
+/** The settings of one trigger input of a workflow tool. */
+export const mcpServerToolInputSettingsSchema = z.union([
+	mcpServerToolAiInputSettingsSchema,
+	mcpServerToolFixedInputSettingsSchema,
+]);
+export type McpServerToolInputSettings = z.infer<typeof mcpServerToolInputSettingsSchema>;
+
+/**
+ * Reads a stored entry of `toolData`. Unlike the strict request schema, it drops keys that this
+ * build does not know, so a row that a later build wrote keeps its fixed value after a rollback.
+ */
+export const mcpServerToolStoredInputSettingsSchema = z.union([
+	mcpServerToolAiInputSettingsSchema.strip(),
+	mcpServerToolFixedInputSettingsSchema.strip(),
+]);
 
 export const mcpServerToolKindSchema = z.enum(['workflow', 'node', 'agent', 'skill']);
 export type McpServerToolKind = z.infer<typeof mcpServerToolKindSchema>;
@@ -41,14 +197,25 @@ export type McpServerToolKind = z.infer<typeof mcpServerToolKindSchema>;
 export const mcpServerToolDraftSourceSchema = z.enum(['ai', 'defaults', 'edited']);
 export type McpServerToolDraftSource = z.infer<typeof mcpServerToolDraftSourceSchema>;
 
-/** The fields that one "Generate" button writes again. */
-export const mcpServerToolDraftFieldSchema = z.enum(['toolName', 'description']);
+/**
+ * The fields that one "Generate" button writes again. `inputDescription` writes the description
+ * of one trigger input.
+ */
+export const mcpServerToolDraftFieldSchema = z.enum([
+	'toolName',
+	'description',
+	'inputDescription',
+]);
 export type McpServerToolDraftField = z.infer<typeof mcpServerToolDraftFieldSchema>;
 
-/** Why a workflow cannot be a tool. */
+/**
+ * Why a workflow cannot be a tool. `incompatible_nodes`: the trigger reaches a node that cannot
+ * run as a tool, for example a Form node.
+ */
 export const mcpServerWorkflowUnavailableReasonSchema = z.enum([
 	'not_published',
 	'missing_trigger',
+	'incompatible_nodes',
 	'caller_policy',
 ]);
 export type McpServerWorkflowUnavailableReason = z.infer<
@@ -61,16 +228,36 @@ export const mcpServerToolCandidateReasonSchema = z.enum([
 ]);
 export type McpServerToolCandidateReason = z.infer<typeof mcpServerToolCandidateReasonSchema>;
 
-/** Why a tool is broken. A broken tool stays in the list, and a call returns the reason. */
+/**
+ * Why a tool is broken. A broken tool stays in the list, and a call returns the reason.
+ * `moved`: the workflow still exists, but another project owns it now.
+ * `invalid_fixed_value`: a fixed input value no longer matches the type of the trigger input.
+ */
 export const mcpServerToolBrokenReasonSchema = z.enum([
 	...mcpServerWorkflowUnavailableReasonSchema.options,
 	'deleted',
+	'moved',
+	'invalid_fixed_value',
 ]);
 export type McpServerToolBrokenReason = z.infer<typeof mcpServerToolBrokenReasonSchema>;
+
+/** The `consentType` hint of a server, so the consent page uses the wording for a server. */
+export const MCP_SERVER_CONSENT_TYPE = 'mcp-server';
+
+/**
+ * Why a person cannot connect to a server, for the refusal screen after sign-in:
+ * - `not_member`: the person has no role in the project of the server.
+ * - `no_connect_scope`: the role of the person in the project cannot connect.
+ * - `blocked`: a builder blocked the person on this server.
+ */
+export const mcpServerConnectRefusalSchema = z.enum(['not_member', 'no_connect_scope', 'blocked']);
+export type McpServerConnectRefusal = z.infer<typeof mcpServerConnectRefusalSchema>;
 
 export const mcpServerSchema = z.object({
 	id: z.string().uuid(),
 	projectId: z.string(),
+	/** The owner project. The UI names it where it says who can connect. */
+	project: z.object({ name: z.string(), type: projectTypeSchema }),
 	name: mcpServerNameSchema,
 	slug: mcpServerSlugSchema,
 	description: z.string(),
@@ -78,6 +265,53 @@ export const mcpServerSchema = z.object({
 	updatedAt: z.string().datetime(),
 });
 export type McpServerResponse = z.infer<typeof mcpServerSchema>;
+
+/**
+ * One server in the list, with the number of its items and the number of people with an active
+ * connection. Both are `null` when the user can list the servers of the project but cannot read
+ * them. The items come from the detail route.
+ */
+export const mcpServerListItemSchema = mcpServerSchema.extend({
+	toolCount: z.number().int().nonnegative().nullable(),
+	connectionCount: z.number().int().nonnegative().nullable(),
+});
+export type McpServerListItem = z.infer<typeof mcpServerListItemSchema>;
+
+/**
+ * The share page of a server, for anyone with the link. `projectName` names who can connect: the
+ * team project, or the owner of a personal project. It is `null` for an owner with no name.
+ */
+export const mcpServerSharePublicSchema = z.object({
+	id: z.string().uuid(),
+	slug: mcpServerSlugSchema,
+	name: z.string(),
+	serverUrl: z.string(),
+	projectName: z.string().nullable(),
+	projectType: projectTypeSchema,
+	canConnect: z.literal(false),
+});
+export type McpServerSharePublic = z.infer<typeof mcpServerSharePublicSchema>;
+
+/** The share page for a signed-in person who can connect. Broken tools are not in the list. */
+export const mcpServerShareDetailSchema = mcpServerSharePublicSchema.extend({
+	canConnect: z.literal(true),
+	description: z.string(),
+	tools: z.array(z.object({ toolName: z.string(), description: z.string() })),
+});
+export type McpServerShareDetail = z.infer<typeof mcpServerShareDetailSchema>;
+
+export const mcpServerShareSchema = z.discriminatedUnion('canConnect', [
+	mcpServerSharePublicSchema,
+	mcpServerShareDetailSchema,
+]);
+export type McpServerShare = z.infer<typeof mcpServerShareSchema>;
+
+/** `reserved`: a deleted server used the slug. Its URL never points to another server. */
+export const mcpServerSlugAvailabilitySchema = z.object({
+	available: z.boolean(),
+	reason: z.enum(['taken', 'reserved']).nullable(),
+});
+export type McpServerSlugAvailability = z.infer<typeof mcpServerSlugAvailabilitySchema>;
 
 export const mcpServerToolSchema = z.object({
 	id: z.string().uuid(),
@@ -94,10 +328,119 @@ export const mcpServerToolSchema = z.object({
 });
 export type McpServerToolResponse = z.infer<typeof mcpServerToolSchema>;
 
+export const mcpServerToolFieldTypeSchema = z.enum([
+	'string',
+	'number',
+	'boolean',
+	'array',
+	'object',
+	'any',
+]);
+export type McpServerToolFieldType = z.infer<typeof mcpServerToolFieldTypeSchema>;
+
+function hasOnlyFiniteJsonValues(value: unknown): boolean {
+	if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
+	if (typeof value === 'number') return Number.isFinite(value);
+	if (Array.isArray(value)) return value.every(hasOnlyFiniteJsonValues);
+	if (isRecord(value)) return Object.values(value).every(hasOnlyFiniteJsonValues);
+	return false;
+}
+
+/**
+ * Whether a fixed value matches the declared trigger input type. `null` is allowed for any type.
+ * Numbers must be finite at every depth, because JSON has no `Infinity` and `NaN`. The editor
+ * and the API both use this check.
+ */
+export function isValidFixedInputValue(
+	value: unknown,
+	type: McpServerToolFieldType,
+): value is McpServerToolFixedInputValue {
+	if (value === null) return true;
+	switch (type) {
+		case 'string':
+			return typeof value === 'string';
+		case 'number':
+			return typeof value === 'number' && Number.isFinite(value);
+		case 'boolean':
+			return typeof value === 'boolean';
+		case 'array':
+			return Array.isArray(value) && value.every(hasOnlyFiniteJsonValues);
+		case 'object':
+			return isRecord(value) && Object.values(value).every(hasOnlyFiniteJsonValues);
+		case 'any':
+			return hasOnlyFiniteJsonValues(value);
+	}
+}
+
+export const mcpServerToolFieldSchema = z.object({
+	name: z.string(),
+	type: mcpServerToolFieldTypeSchema,
+});
+export type McpServerToolField = z.infer<typeof mcpServerToolFieldSchema>;
+
+/** One trigger input of a workflow tool, with its settings. Without settings, it defaults to optional AI mode. */
+export const mcpServerToolInputFieldSchema = z.discriminatedUnion('mode', [
+	mcpServerToolFieldSchema.extend({
+		mode: z.literal('ai'),
+		description: mcpServerToolInputDescriptionSchema,
+		required: z.boolean(),
+	}),
+	mcpServerToolFieldSchema.extend({
+		mode: z.literal('fixed'),
+		value: jsonValueSchema,
+	}),
+]);
+export type McpServerToolInputField = z.infer<typeof mcpServerToolInputFieldSchema>;
+
+/**
+ * Full details for one tool modal: the tool itself, the source name (for example the workflow
+ * name), its declared trigger inputs with their settings, and the output fields of its last
+ * successful execution.
+ * `outputs` is `null` when no readable successful execution exists.
+ */
+export const mcpServerToolDetailSchema = mcpServerToolSchema.extend({
+	sourceName: z.string().nullable(),
+	inputs: z.array(mcpServerToolInputFieldSchema),
+	outputs: z.array(mcpServerToolFieldSchema).nullable(),
+});
+export type McpServerToolDetailResponse = z.infer<typeof mcpServerToolDetailSchema>;
+
 export const mcpServerDetailSchema = mcpServerSchema.extend({
 	tools: z.array(mcpServerToolSchema),
+	/**
+	 * Whether the n8n Assistant can write tool drafts for the user. Without it, the tool keeps the
+	 * workflow name and description, and the UI hides the "Generate" buttons.
+	 */
+	toolDraftsAvailable: z.boolean(),
 });
 export type McpServerDetailResponse = z.infer<typeof mcpServerDetailSchema>;
+
+/**
+ * The answer of a draft call. `not_available`: the n8n Assistant is off or has no model, so the
+ * tool keeps its text. `inputDescriptions` has the drafted description of each input, by input
+ * name: every input for the draft after an add, one input for `field: 'inputDescription'`.
+ */
+export const mcpServerToolDraftResponseSchema = z.object({
+	status: z.enum(['drafted', 'not_available']),
+	tool: mcpServerToolSchema,
+	inputDescriptions: z.record(z.string()).optional(),
+});
+export type McpServerToolDraftResponse = z.infer<typeof mcpServerToolDraftResponseSchema>;
+
+/**
+ * The answer of a draft preview before the tool is added. `not_available` leaves the fields
+ * empty so the caller keeps its defaults. The draft without `field` also has
+ * `inputDescriptions`, by input name, for the inputs that got a valid description.
+ */
+export const mcpServerWorkflowToolDraftResponseSchema = z.object({
+	status: z.enum(['drafted', 'not_available']),
+	toolName: mcpServerToolNameSchema.optional(),
+	description: z.string().optional(),
+	inputDescriptions: z.record(z.string()).optional(),
+});
+export type McpServerWorkflowToolDraftResponse = z.infer<
+	typeof mcpServerWorkflowToolDraftResponseSchema
+>;
 
 export const mcpServerToolCandidateSchema = z.object({
 	workflowId: z.string(),
@@ -108,12 +451,14 @@ export const mcpServerToolCandidateSchema = z.object({
 });
 export type McpServerToolCandidate = z.infer<typeof mcpServerToolCandidateSchema>;
 
-const mcpServerPersonSchema = z.object({
+/** A person in the Connections tab. A service account never connects, so every row is a person. */
+export const mcpServerPersonSchema = z.object({
 	userId: z.string().uuid(),
 	firstName: z.string().nullable(),
 	lastName: z.string().nullable(),
 	email: z.string().nullable(),
 });
+export type McpServerPerson = z.infer<typeof mcpServerPersonSchema>;
 
 export const mcpServerConnectionSchema = mcpServerPersonSchema.extend({
 	oauthClientId: z.string(),
@@ -138,3 +483,27 @@ export type McpServerConnectionsResponse = z.infer<typeof mcpServerConnectionsRe
 /** Where a builder action came from. Telemetry and the Assistant tool use it. */
 export const mcpServerActionSourceSchema = z.enum(['ui', 'assistant']);
 export type McpServerActionSource = z.infer<typeof mcpServerActionSourceSchema>;
+
+/**
+ * The project scope of each action on custom MCP servers. The REST routes and the n8n Assistant
+ * both read it here, so they always ask for the same scope.
+ */
+export const MCP_SERVER_ACTION_SCOPES = {
+	list: 'mcpServer:list',
+	create: 'mcpServer:create',
+	read: 'mcpServer:read',
+	update: 'mcpServer:update',
+	delete: 'mcpServer:delete',
+	// The workflow picker and every tool change are a change of the server.
+	toolCandidates: 'mcpServer:update',
+	readTool: 'mcpServer:read',
+	addTools: 'mcpServer:update',
+	updateTool: 'mcpServer:update',
+	draftTool: 'mcpServer:update',
+	removeTool: 'mcpServer:update',
+	listConnections: 'mcpServer:read',
+	// Block, restore access, and remove change who can use the server.
+	blockPerson: 'mcpServer:update',
+	restoreAccess: 'mcpServer:update',
+	removePerson: 'mcpServer:update',
+} as const satisfies Record<string, Scope>;
