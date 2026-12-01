@@ -132,7 +132,8 @@ export class TrustedSourceController {
 	@Licensed('feat:trustedSourceManage')
 	@GlobalScope('trustedSource:create')
 	async create(req: AuthenticatedRequest, _res: Response, @Body dto: CreateTrustedSourceDto) {
-		const { client } = dto.config.authentication;
+		const { authentication } = dto.config;
+		const client = authentication.type === 'oauth2' ? authentication.client : undefined;
 		// The blanking value stands for a stored secret, and a new source has none to stand for.
 		if (client?.kind === 'registered' && client.clientSecret === CREDENTIAL_BLANKING_VALUE) {
 			throw new BadRequestError(
