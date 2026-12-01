@@ -907,8 +907,13 @@ const fetchWorkflows = async () => {
 	const homeProjectFilter = filters.value.homeProject || undefined;
 	const parentFolder = (route.params?.folderId as string) || undefined;
 
+	// Unknown tag ids (e.g. from a stale query string before the tag store
+	// loads) must not become `null` in the serialized filter: the API rejects
+	// a tags array containing null with a 500.
 	const tags = filters.value.tags.length
-		? filters.value.tags.map((tagId) => tagsStore.tagsById[tagId]?.name)
+		? filters.value.tags
+				.map((tagId) => tagsStore.tagsById[tagId]?.name)
+				.filter((tagName): tagName is string => !!tagName)
 		: [];
 
 	const activeFilter =
@@ -1063,6 +1068,7 @@ const setPaginationAndSort = async (payload: SortingAndPaginationUpdates) => {
 };
 
 const onClickTag = async (tagId: string) => {
+	if (!tagId) return;
 	if (!filters.value.tags.includes(tagId)) {
 		filters.value.tags.push(tagId);
 		currentPage.value = 1;
@@ -1817,18 +1823,7 @@ const createFolder = async (
 	const projectId = currentBreadcrumbsProject.value?.id;
 	if (!projectId) return;
 
-	const promptResponsePromise = message.prompt(
-		i18n.baseText('folders.add.to.parent.message', { interpolate: { parent: parent.name } }),
-		{
-			confirmButtonText: i18n.baseText('generic.create'),
-			cancelButtonText: i18n.baseText('generic.cancel'),
-			inputValidator: folderHelpers.validateFolderName,
-			customClass: 'add-folder-modal',
-		},
-	);
-	const promptResponse = await promptResponsePromise;
-	if (promptResponse.action === MODAL_CONFIRM) {
-		const folderName = promptResponse.value;
+	uiStore.openCreateFolderModal(parent.name, async (folderName) => {
 		try {
 			const newFolder = await foldersStore.createFolder(
 				folderName,
@@ -1892,7 +1887,7 @@ const createFolder = async (
 		} catch (error) {
 			toast.showError(error, i18n.baseText('folders.create.error.title'));
 		}
-	}
+	});
 };
 
 const renameFolder = async (folderId: string) => {
@@ -2738,21 +2733,5 @@ const onNameSubmit = async (name: string) => {
 
 .pointer-disabled {
 	pointer-events: none;
-}
-</style>
-
-<style lang="scss">
-.add-folder-modal {
-	width: 500px;
-	padding-bottom: 0;
-	.el-message-box__message {
-		font-size: var(--font-size--xl);
-	}
-	.el-message-box__btns {
-		padding: 0 var(--spacing--lg) var(--spacing--lg);
-	}
-	.el-message-box__content {
-		padding: var(--spacing--lg);
-	}
 }
 </style>
