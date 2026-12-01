@@ -1309,8 +1309,11 @@ function sessionIdForPreview(): string | undefined {
 async function openPreview(preferredSessionId?: string) {
 	showConfiguration.value = false;
 	preferredSidePanel.value = 'preview';
-	const sessionId = preferredSessionId ?? sessionIdForPreview();
-	activeChatSessionId.value = sessionId ?? null;
+	if (preferredSessionId) {
+		onSessionPick(preferredSessionId);
+	} else {
+		activeChatSessionId.value = sessionIdForPreview() ?? null;
+	}
 	persistedPreviewOpen.value = true;
 }
 

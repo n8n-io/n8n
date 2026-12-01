@@ -39,8 +39,9 @@ import type { SetupTask } from '../components/AgentSetupTasks/agentSetupTasks.re
 import { AGENT_TEMPLATES, AGENT_TEMPLATE_SUGGESTIONS_VERSION } from '../agentTemplates';
 import {
 	AGENT_CONFIG_WRITE_KEY,
+	OPEN_AGENT_PREVIEW_KEY,
 	type AgentConfigWrite,
-} from '../components/agentBuilderInjectionKeys';
+} from '@/features/agents/components/agentBuilderInjectionKeys';
 import {
 	AGENT_BUILDER_VIEW,
 	AGENT_CONFIRMATION_MODAL_KEY,
@@ -3062,6 +3063,42 @@ describe('AgentBuilderView — preview routing', () => {
 		);
 		expect(routerPush).not.toHaveBeenCalled();
 	});
+
+	it.each([false, true])(
+		'opens the selected list session with matching URL state (artifactMode: %s)',
+		async (artifactMode) => {
+			routeQuery.continueSessionId = 'thread-1';
+			routeQuery.section = 'sessions';
+			fetchedSessionThreads.push(
+				{ id: 'thread-1', updatedAt: '2026-01-01T00:00:00Z' },
+				{ id: 'thread-2', updatedAt: '2026-01-02T00:00:00Z' },
+			);
+			const wrapper = await renderView({ props: { artifactMode } });
+			const editor = wrapper.getComponent({ name: 'AgentBuilderEditorColumn' });
+			const { provides } = editor.vm.$ as typeof editor.vm.$ & {
+				provides: Record<symbol, unknown>;
+			};
+			const previewAction = provides[OPEN_AGENT_PREVIEW_KEY as symbol] as {
+				open: (sessionId?: string) => Promise<boolean>;
+			};
+			routerReplace.mockClear();
+
+			expect(await previewAction.open('thread-2')).toBe(true);
+			await flushPromises();
+
+			expect(wrapper.getComponent({ name: 'AgentTestDock' }).props()).toMatchObject({
+				isOpen: true,
+				effectiveSessionId: 'thread-2',
+			});
+			if (artifactMode) {
+				expect(routerReplace).not.toHaveBeenCalled();
+			} else {
+				expect(routerReplace).toHaveBeenCalledWith({
+					query: { continueSessionId: 'thread-2', section: 'sessions' },
+				});
+			}
+		},
+	);
 
 	it('opens and starts new artifact Preview sessions without route navigation', async () => {
 		const windowOpen = vi.spyOn(window, 'open').mockImplementation(() => null);
