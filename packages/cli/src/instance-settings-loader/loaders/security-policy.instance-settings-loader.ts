@@ -1,5 +1,5 @@
 import type { RedactionFloor } from '@n8n/api-types';
-import { LicenseState, Logger } from '@n8n/backend-common';
+import { Logger } from '@n8n/backend-common';
 import { InstanceSettingsLoaderConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
 import {
@@ -31,7 +31,6 @@ export class SecurityPolicyInstanceSettingsLoader {
 		private readonly mfaService: MfaService,
 		private readonly workflowReviewPolicyService: WorkflowReviewPolicyService,
 		private readonly instanceRedactionEnforcementService: InstanceRedactionEnforcementService,
-		private readonly licenseState: LicenseState,
 		private logger: Logger,
 	) {
 		this.logger = this.logger.scoped('instance-settings-loader');
@@ -88,7 +87,7 @@ export class SecurityPolicyInstanceSettingsLoader {
 			);
 		}
 
-		await this.applyRedactionFloor(redactionFloor);
+		await this.instanceRedactionEnforcementService.set(redactionFloor);
 
 		return 'created';
 	}
@@ -100,15 +99,5 @@ export class SecurityPolicyInstanceSettingsLoader {
 			);
 		}
 		return REDACTION_SCOPE_TO_FLOOR[value];
-	}
-
-	private async applyRedactionFloor(next: RedactionFloor): Promise<void> {
-		await this.instanceRedactionEnforcementService.set(next);
-
-		if (next !== 'off' && !this.licenseState.isDataRedactionLicensed()) {
-			this.logger.warn(
-				`${REDACTION_SCOPE_ENV} is "${next}", but n8n does not redact execution data until the instance has a data redaction license`,
-			);
-		}
 	}
 }

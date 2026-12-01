@@ -1,4 +1,4 @@
-import type { LicenseState, Logger } from '@n8n/backend-common';
+import type { Logger } from '@n8n/backend-common';
 import type { InstanceSettingsLoaderConfig } from '@n8n/config';
 import {
 	PERSONAL_SPACE_PUBLISHING_SETTING,
@@ -20,7 +20,6 @@ describe('SecurityPolicyInstanceSettingsLoader', () => {
 	const securitySettingsService = mock<SecuritySettingsService>();
 	const workflowReviewPolicyService = mock<WorkflowReviewPolicyService>();
 	const instanceRedactionEnforcementService = mock<InstanceRedactionEnforcementService>();
-	const licenseState = mock<LicenseState>();
 
 	const createLoader = (configOverrides: Partial<InstanceSettingsLoaderConfig> = {}) => {
 		const config = {
@@ -40,7 +39,6 @@ describe('SecurityPolicyInstanceSettingsLoader', () => {
 			mfaService,
 			workflowReviewPolicyService,
 			instanceRedactionEnforcementService,
-			licenseState,
 			logger,
 		);
 	};
@@ -52,7 +50,6 @@ describe('SecurityPolicyInstanceSettingsLoader', () => {
 			before: { enabled: false },
 			after: { enabled: false },
 		});
-		licenseState.isDataRedactionLicensed.mockReturnValue(true);
 	});
 
 	describe('data redaction enforcement scope', () => {
@@ -97,18 +94,6 @@ describe('SecurityPolicyInstanceSettingsLoader', () => {
 			await createLoader({ dataRedactionEnforcementScope: 'manual-and-production' }).run();
 
 			expect(instanceRedactionEnforcementService.set).not.toHaveBeenCalled();
-		});
-
-		it('should warn but still set the floor when data redaction is not licensed', async () => {
-			licenseState.isDataRedactionLicensed.mockReturnValue(false);
-
-			await createLoader({
-				securityPolicyManagedByEnv: true,
-				dataRedactionEnforcementScope: 'manual-and-production',
-			}).run();
-
-			expect(instanceRedactionEnforcementService.set).toHaveBeenCalledWith('all');
-			expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('license'));
 		});
 	});
 
