@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import TimeAgo from '@/app/components/TimeAgo.vue';
 import AgentPersonalisationIcon from '@/features/agents/components/AgentPersonalisationIcon.vue';
 import { getAgent } from '@/features/agents/composables/useAgentApi';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -6,6 +7,7 @@ import type { AgentPersonalisation } from '@n8n/api-types';
 import { N8nBadge, N8nCard, N8nIcon, N8nText, type IconName } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, inject, ref, watch } from 'vue';
+import { I18nT } from 'vue-i18n';
 import { useArtifactLinks } from '../artifactLinks';
 
 const i18n = useI18n();
@@ -16,7 +18,8 @@ const props = defineProps<{
 	name: string;
 	resourceId: string;
 	projectId?: string;
-	metadata?: string;
+	/** When the tool call that produced the artifact finished. Omit while it runs. */
+	completedAt?: string;
 	archived?: boolean;
 }>();
 
@@ -38,6 +41,11 @@ const iconMap: Record<string, IconName> = {
 
 const icon = computed(() => iconMap[props.type] ?? 'file');
 const rootStore = useRootStore();
+const createdDate = computed(() =>
+	props.completedAt
+		? new Date(props.completedAt).toLocaleDateString(i18n.locale, { day: 'numeric', month: 'long' })
+		: '',
+);
 const personalisation = ref<AgentPersonalisation>();
 
 watch(
@@ -96,8 +104,12 @@ function handleClick(e: MouseEvent) {
 				{{ i18n.baseText('instanceAi.artifactsPanel.archived') }}
 			</N8nBadge>
 		</template>
-		<N8nText v-if="props.metadata" color="text-light" :class="$style.metadata">
-			{{ props.metadata }}
+		<N8nText color="text-light" :class="$style.metadata">
+			<I18nT v-if="props.completedAt" keypath="instanceAi.artifactCard.metadata" scope="global">
+				<template #time><TimeAgo :date="props.completedAt" /></template>
+				<template #date>{{ createdDate }}</template>
+			</I18nT>
+			<template v-else>{{ i18n.baseText('instanceAi.artifactCard.updatedJustNow') }}</template>
 		</N8nText>
 	</N8nCard>
 </template>

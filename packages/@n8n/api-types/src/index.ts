@@ -22,12 +22,14 @@ export * from './schemas/mcp-tool-permissions.schema';
 export * from './instance-registry-types';
 export type * from './instance-reporting';
 export type * from './worker-pools';
+export type * from './workflow-statistics';
 export * from './node-type-availability';
 export type * from './sub-workflow-policy-check';
 export type * from './credential-type-availability';
 export type * from './instance-type-access';
 export type * from './project-type-access';
 export type * from './project-policies';
+export type * from './team-project-type-access';
 export type * from './type-usage';
 export type * from './transfer-preview';
 export type * from './transfer-result';
@@ -171,6 +173,7 @@ export {
 	agentIdParamSchema,
 	agentVersionIdParamSchema,
 	aiPreferenceIdParamSchema,
+	skillIdParamSchema,
 	columnIdParamSchema,
 	communityPackageNameParamSchema,
 	credentialIdParamSchema,
@@ -525,6 +528,7 @@ export {
 	instanceContextSurfaceSchema,
 	instanceContextReachSchema,
 	instanceContextAbsenceReasonSchema,
+	assistantUsageTierSchema,
 	instanceContextInjectionSchema,
 	domainAccessActionSchema,
 	domainAccessMetaSchema,
@@ -730,6 +734,7 @@ export type {
 	InstanceContextReach,
 	InstanceContextLegs,
 	InstanceContextAbsenceReason,
+	AssistantUsageTier,
 	InstanceContextInjection,
 	InstanceAiMessage,
 	InstanceAiThreadSummary,
@@ -807,6 +812,8 @@ export type {
 	InstanceAiEvalAgentScenarioSeed,
 	InstanceAiEvalAgentSkippedFeature,
 	InstanceAiEvalAgentExecutionResult,
+	InstanceAiEvalAgentThreadEcho,
+	InstanceAiEvalAgentThreadTurn,
 	InstanceAiEvalSeedWorkflow,
 	InstanceAiEvalSeedDataTable,
 	InstanceAiEvalSeedAgent,

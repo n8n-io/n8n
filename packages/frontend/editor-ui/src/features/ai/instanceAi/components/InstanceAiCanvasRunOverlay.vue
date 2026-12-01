@@ -2,10 +2,18 @@
 import { N8nIcon } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 
-import type { CanvasRunState } from '../composables/useDraftWorkflowPreview';
+import type { BaseTextKey } from '@n8n/i18n';
+
+import type { CanvasRunState, CanvasWaitingState } from '../composables/useDraftWorkflowPreview';
 import AgentBuildingIndicator from './AgentBuildingIndicator.vue';
 
 defineProps<{ state: CanvasRunState }>();
+
+const WAITING_LABEL_KEYS: Readonly<Record<CanvasWaitingState, BaseTextKey>> = {
+	answer: 'instanceAi.workflowDraft.waitingForAnswer',
+	approval: 'instanceAi.workflowDraft.waitingForApproval',
+	setup: 'instanceAi.workflowDraft.waitingForSetup',
+};
 
 const emit = defineEmits<{ focusChat: [] }>();
 
@@ -28,13 +36,7 @@ const i18n = useI18n();
 		>
 			<!-- The chat is to the left of the canvas. -->
 			<N8nIcon icon="arrow-left" aria-hidden="true" />
-			{{
-				i18n.baseText(
-					state === 'answer'
-						? 'instanceAi.workflowDraft.waitingForAnswer'
-						: 'instanceAi.workflowDraft.waitingForApproval',
-				)
-			}}
+			{{ i18n.baseText(WAITING_LABEL_KEYS[state]) }}
 		</button>
 	</div>
 </template>
