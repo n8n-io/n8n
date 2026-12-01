@@ -6,13 +6,13 @@ import type {
 	McpServerToolResponse,
 } from '@n8n/api-types';
 import { AGENT_BUILDER_VIEW, PROJECT_AGENTS } from '@n8n/frontend-constants/agents';
-import type { TypeDescriptions } from '@n8n/frontend-module-sdk';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	capabilities,
 	capabilityRegistry,
 	componentRegistry,
 	type SlotToolConnectionItem,
+	type TypeDescriptions,
 } from '@n8n/frontend-module-sdk';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
