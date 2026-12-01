@@ -174,6 +174,7 @@ describe('PrometheusMetricsService', () => {
 			expect(route.init).toHaveBeenCalledWith(app);
 			expect(roleInstance.init).toHaveBeenCalledWith(app);
 			expect(activeWorkflow.init).toHaveBeenCalledWith(app);
+			expect(workflowEngine.init).toHaveBeenCalledWith(app);
 			expect(workflowExecutionDuration.init).toHaveBeenCalledWith(app);
 			expect(workflowStatistics.init).toHaveBeenCalledWith(app);
 			expect(executionData.init).toHaveBeenCalledWith(app);

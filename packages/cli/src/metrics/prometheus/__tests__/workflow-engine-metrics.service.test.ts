@@ -31,7 +31,7 @@ describe('PrometheusWorkflowEngineMetricsService', () => {
 
 	beforeEach(() => {
 		Object.assign(config, { prefix: 'n8n_', activeWorkflowCountInterval: 30 });
-		Object.assign(moduleRegistry, { eligibleModules: ['engine-v2'] });
+		moduleRegistry.isActive.mockImplementation((name) => name === 'engine-v2');
 		service = new PrometheusWorkflowEngineMetricsService(
 			config,
 			moduleRegistry,
@@ -53,12 +53,12 @@ describe('PrometheusWorkflowEngineMetricsService', () => {
 	});
 
 	describe('enabled', () => {
-		it('is true when the engine-v2 module is eligible', () => {
+		it('is true when the engine-v2 module is active', () => {
 			expect(service.enabled).toBe(true);
 		});
 
-		it('is false when the engine-v2 module is not eligible', () => {
-			Object.assign(moduleRegistry, { eligibleModules: ['insights'] });
+		it('is false when the engine-v2 module is not active', () => {
+			moduleRegistry.isActive.mockReturnValue(false);
 
 			expect(service.enabled).toBe(false);
 		});

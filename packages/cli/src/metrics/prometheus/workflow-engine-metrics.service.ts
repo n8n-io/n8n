@@ -13,8 +13,8 @@ const SCOPES = ['total', 'active'] as const;
 
 /**
  * Counts workflows by engine, so a rollout of engine v2 can be followed per
- * instance. Only an instance with the `engine-v2` module exports the gauge, so
- * the other instances never run the query. Cached with the same interval as the
+ * instance. Only a main with the `engine-v2` module active exports the gauge, so
+ * the other processes never run the query. Cached with the same interval as the
  * active workflow count.
  */
 @Service()
@@ -26,7 +26,7 @@ export class PrometheusWorkflowEngineMetricsService implements PrometheusMetrics
 	) {}
 
 	get enabled(): boolean {
-		return this.moduleRegistry.eligibleModules.includes('engine-v2');
+		return this.moduleRegistry.isActive('engine-v2');
 	}
 
 	init() {
