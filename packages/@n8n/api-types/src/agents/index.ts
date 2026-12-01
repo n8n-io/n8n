@@ -1,10 +1,12 @@
 export * from './agent-chat-attachments.constants';
 export * from './agent-config-lifecycle';
+export * from './agent-hitl.schema';
 export * from './agent-config-validation.schema';
 export * from './agent-files.constants';
 export * from './agent-integration.schema';
 export * from './agent-json-config.schema';
 export * from './agent-message-origin.schema';
+export * from './agent-model-slots';
 export * from './agent-node-tool-operations';
 export * from './agent-personalisation';
 export * from './agent-test.constants';
@@ -17,10 +19,11 @@ export * from './inline-agent-config.schema';
 export * from './sanitize-agent-json-config';
 export * from './sanitize-agent-tool-name';
 export * from './slack';
-export type * from './teams';
+export * from './teams';
 export type * from './whatsapp';
 export * from './agent-task.schema';
 export * from './dto';
+export * from './attention-flags';
 export * from './model-id';
 export * from './model-providers';
 export * from './provider-capabilities';
@@ -44,11 +47,9 @@ export {
 	AGENT_BUILDER_HIDDEN_AVAILABLE_TOOL_NODE_TYPES,
 	isAgentToolNodeType,
 } from '../agent-builder-tool-node-types';
-// ASK_QUESTIONS_TOOL_NAME / CONFIGURE_CHANNEL_TOOL_NAME come from
+// CONFIGURE_CHANNEL_TOOL_NAME comes from
 // ./agent-interaction.schema (re-exported below via `export *`).
 export {
-	ASK_CREDENTIAL_TOOL_NAME,
-	ASK_EMBEDDING_CREDENTIAL_TOOL_NAME,
 	APPROVAL_TOOL_NAME,
 	cancellationResumeSchema,
 	type CancellationResumeData,

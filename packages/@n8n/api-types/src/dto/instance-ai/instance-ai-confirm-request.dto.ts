@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import {
+	appBlueprintResumeSchema,
 	credentialDestinationDecisionSchema,
 	domainAccessActionSchema,
 	instanceAiApprovalResumeSchema,
@@ -87,17 +88,12 @@ const setupWorkflowApplyConfirmSchema = z.object({
 	skippedNodes: z.array(z.string()).optional(),
 });
 
-/** Workflow-setup wizard: run a test-trigger against a specific node. Approval is implied;
- *  the service maps this to `action: 'test-trigger'` for the setup resume schema. */
-const setupWorkflowTestTriggerConfirmSchema = z.object({
-	kind: z.literal('setupWorkflowTestTrigger'),
-	testTriggerNode: z.string(),
-	nodeCredentials: nodeCredentialsRecord,
-	nodeParameters: nodeParametersRecord,
-});
-
 const mcpConnectConfirmSchema = mcpConnectResumeSchema.extend({
 	kind: z.literal('mcpConnect'),
+});
+
+const appBlueprintConfirmSchema = appBlueprintResumeSchema.extend({
+	kind: z.literal('appBlueprint'),
 });
 
 export const InstanceAiConfirmRequestDto = z.discriminatedUnion('kind', [
@@ -110,8 +106,8 @@ export const InstanceAiConfirmRequestDto = z.discriminatedUnion('kind', [
 	domainAccessDenySchema,
 	resourceDecisionConfirmSchema,
 	setupWorkflowApplyConfirmSchema,
-	setupWorkflowTestTriggerConfirmSchema,
 	mcpConnectConfirmSchema,
+	appBlueprintConfirmSchema,
 ]);
 
 export type InstanceAiConfirmRequest = z.infer<typeof InstanceAiConfirmRequestDto>;

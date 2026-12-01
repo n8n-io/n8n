@@ -272,8 +272,6 @@ export const triggerNodeDescriptorSchema = z.object({
 	nodeType: z.string(),
 });
 
-export type TriggerNodeDescriptor = z.infer<typeof triggerNodeDescriptorSchema>;
-
 /**
  * Per-node execute-vs-simulate verdict for verification runs. Nodes with
  * verdict `simulate` are mocked via per-execution pin data so verification
@@ -366,8 +364,10 @@ export const workflowBuildOutcomeSchema = z.object({
 	 * in the schema so build outcomes stored before the change still parse and
 	 * verify (workflow_builder_verify_built_workflow merges it under the new pin data).
 	 */
+	// oxlint-disable-next-line typescript/no-deprecated -- Parse build outcomes saved with the legacy verification fields.
 	verificationPinData: z.record(z.array(z.record(z.unknown()))).optional(),
 	/** @deprecated See `verificationPinData`. No longer written. */
+	// oxlint-disable-next-line typescript/no-deprecated -- Parse build outcomes saved with the legacy verification fields.
 	usesWorkflowPinDataForVerification: z.boolean().optional(),
 	/**
 	 * Per-node execute-vs-simulate plan for verification. Sidecar — scoped to

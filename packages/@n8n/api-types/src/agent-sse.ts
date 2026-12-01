@@ -26,6 +26,7 @@
  */
 
 import type { AgentPersistedMessageContentPart, AgentPersistedMessageDto } from './agents';
+import type { ToolCallSimulation } from './schemas/agent-safe-testing.schema';
 
 export interface ToolSuspendedPayload {
 	toolCallId: string;
@@ -90,6 +91,7 @@ export type AgentSseEvent =
 	| { type: 'message-queued'; queueId: string; sessionId: string }
 	| {
 			type: 'execution-started';
+			stopReport?: boolean;
 			executionId: string;
 			sessionId: string;
 			message?: string;
@@ -106,7 +108,7 @@ export type AgentSseEvent =
 	| { type: 'reasoning-end'; id: string }
 	| { type: 'tool-input-start'; toolCallId: string; toolName: string }
 	| { type: 'tool-input-delta'; toolCallId: string; delta: string }
-	| { type: 'tool-call'; toolCallId: string; toolName: string; input: unknown }
+	| { type: 'tool-call'; toolCallId: string; toolName: string; input?: unknown }
 	| {
 			/**
 			 * Mid-flight indicator: the LLM has finished emitting the tool call and
@@ -137,9 +139,11 @@ export type AgentSseEvent =
 			type: 'tool-result';
 			toolCallId: string;
 			toolName: string;
-			output: unknown;
+			output?: unknown;
 			isError?: boolean;
 			canceled?: boolean;
+			/** How the call ran. Set only in a test run (safe testing). */
+			simulation?: ToolCallSimulation;
 	  }
 	| { type: 'tool-call-suspended'; payload: ToolSuspendedPayload }
 	| {
@@ -170,6 +174,16 @@ export type AgentSseEvent =
 			 * its position.
 			 */
 			key?: string;
+			payload: unknown;
+	  }
+	| {
+			/**
+			 * A short-lived event from a system-agent provider during a turn, such
+			 * as a live preview. The runtime does not record it, so history does not
+			 * return it. A client that does not know the name ignores it.
+			 */
+			type: 'transient-host-event';
+			name: string;
 			payload: unknown;
 	  }
 	| {
@@ -225,7 +239,11 @@ export const AGENT_CHAT_ERROR_CODES = {
 export type AgentChatErrorCode =
 	(typeof AGENT_CHAT_ERROR_CODES)[keyof typeof AGENT_CHAT_ERROR_CODES];
 
-export type AgentBudgetNoticeCode = 'budget.alert' | 'budget.session' | 'budget.monthly';
+export type AgentBudgetNoticeCode =
+	| 'budget.alert'
+	| 'budget.session'
+	| 'budget.monthly'
+	| 'budget.credits';
 
 /** A budget alert or stop. `agentId` is the budget owner; absent for the run's own agent. */
 export interface AgentBudgetNotice {
@@ -234,5 +252,10 @@ export interface AgentBudgetNotice {
 }
 
 export function isAgentBudgetNoticeCode(code: string): code is AgentBudgetNoticeCode {
-	return code === 'budget.alert' || code === 'budget.session' || code === 'budget.monthly';
+	return (
+		code === 'budget.alert' ||
+		code === 'budget.session' ||
+		code === 'budget.monthly' ||
+		code === 'budget.credits'
+	);
 }

@@ -3,7 +3,7 @@ import { Logger } from '@n8n/backend-common';
 import { UserRepository, type User } from '@n8n/db';
 import { OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
-import { OperationalError, UnexpectedError, UserError } from 'n8n-workflow';
+import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
@@ -187,10 +187,11 @@ export class AgentMessageQueueConsumer {
 				const user = await this.getThreadOwner(thread, surface);
 				sender.send({
 					type: 'execution-started',
+					...(payload.kind !== 'integration' && payload.stopReportId ? { stopReport: true } : {}),
 					executionId: admission.executionId,
 					sessionId: thread.id,
 					inputMessageIds: admission.inputMessageIds,
-					message: payload.message,
+					...(payload.kind !== 'integration' && payload.hidden ? {} : { message: payload.message }),
 				});
 				signal.throwIfAborted();
 
@@ -303,6 +304,8 @@ export class AgentMessageQueueConsumer {
 			projectId: thread.projectId,
 			user,
 			message: payload.message,
+			pauseReport: Boolean(payload.stopReportId),
+			hideUserMessageFromTranscript: payload.hidden,
 			attachments: payload.attachments,
 			sessionId: thread.id,
 			sessionMode: 'existing',
@@ -313,6 +316,7 @@ export class AgentMessageQueueConsumer {
 			errorMode: 'forward',
 			onChunk: (chunk) => emitChunkEvents(chunk, send),
 			onBudgetNotice: (notice) => send({ type: 'budget-notice', ...notice }),
+			...(payload.mode ? { chatMode: payload.mode } : {}),
 		});
 
 		if (result.status === 'completed')
@@ -326,6 +330,7 @@ export class AgentMessageQueueConsumer {
 		send: (event: AgentSseEvent) => void,
 	): Promise<void> {
 		const { thread, admission, payload } = claim;
+		if (payload.kind !== 'n8n_chat') return;
 		const stream = this.orchestrator.executeForN8nChatPublished({
 			agentId: thread.agentId,
 			projectId: thread.projectId,
@@ -333,6 +338,8 @@ export class AgentMessageQueueConsumer {
 			message: payload.message,
 			memory: { threadId: thread.id, resourceId: payload.resourceId },
 			attachments: payload.attachments,
+			pauseReport: Boolean(payload.stopReportId),
+			hideUserMessageFromTranscript: payload.hidden,
 			sessionMode: 'existing',
 			admittedExecution: admission,
 			abortSignal: signal,

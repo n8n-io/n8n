@@ -18,7 +18,6 @@ import {
 	WORKFLOW_MENU_ACTIONS,
 	VIEWS,
 	DUPLICATE_MODAL_KEY,
-	IMPORT_WORKFLOW_URL_MODAL_KEY,
 	WORKFLOW_SETTINGS_MODAL_KEY,
 	WORKFLOW_SHARE_MODAL_KEY,
 	EnterpriseEditionFeature,
@@ -178,7 +177,10 @@ function handleFileImport() {
 			// Gate here, at the emitter: NodeView's 'importWorkflowData' handler is shared with
 			// the AI builder's version restore, which must not nudge.
 			void mcpJsonNudgeTrigger.gate('import_file', () =>
-				nodeViewEventBus.emit('importWorkflowData', { data: workflowData }),
+				nodeViewEventBus.emit('importWorkflowData', {
+					data: workflowData,
+					warnRestrictedNodes: true,
+				}),
 			);
 		};
 		reader.readAsText(inputRef.files[0]);
@@ -275,24 +277,10 @@ const workflowMenuItems = computed<WorkflowMenuItem[]>(() => {
 
 	if (canEdit) {
 		importExport.push({
-			id: WORKFLOW_MENU_ACTIONS.IMPORT,
-			label: locale.baseText('menuActions.import'),
+			id: WORKFLOW_MENU_ACTIONS.IMPORT_FROM_FILE,
+			label: locale.baseText('menuActions.importJson'),
 			icon: { type: 'icon', value: 'arrow-block-down' },
 			disabled: onExecutionsTab.value,
-			children: [
-				{
-					id: WORKFLOW_MENU_ACTIONS.IMPORT_FROM_URL,
-					label: locale.baseText('menuActions.importFromUrl'),
-					icon: { type: 'icon', value: 'link' },
-					disabled: onExecutionsTab.value,
-				},
-				{
-					id: WORKFLOW_MENU_ACTIONS.IMPORT_FROM_FILE,
-					label: locale.baseText('menuActions.importFromFile'),
-					icon: { type: 'icon', value: 'file' },
-					disabled: onExecutionsTab.value,
-				},
-			],
 		});
 	}
 
@@ -489,10 +477,6 @@ async function onWorkflowMenuSelect(action: WORKFLOW_MENU_ACTIONS | string): Pro
 			});
 			break;
 		}
-		case WORKFLOW_MENU_ACTIONS.IMPORT_FROM_URL: {
-			uiStore.openModal(IMPORT_WORKFLOW_URL_MODAL_KEY);
-			break;
-		}
 		case WORKFLOW_MENU_ACTIONS.IMPORT_FROM_FILE: {
 			nodeViewEventBus.emit('importWorkflowFromFile');
 			break;
@@ -620,13 +604,19 @@ defineExpose({
 		<!-- The zero-size anchor pins the checklist popover (start-aligned, no offset)
 		 to the canvas top-left corner, 16px in from the header's bottom-left edge. -->
 		<span :class="$style.checklistAnchor">
-			<WorkflowProductionChecklist v-if="!isNewWorkflow" ref="productionChecklist" hide-trigger />
+			<WorkflowProductionChecklist
+				v-if="!isNewWorkflow"
+				ref="productionChecklist"
+				hide-trigger
+				:disable-auto-open="onExecutionsTab"
+			/>
 		</span>
 		<!-- sub-menu-max-height: ~12 rows of 32px; a longer submenu (e.g. dependencies) scrolls -->
 		<N8nDropdownMenu
 			:items="workflowMenuItems"
 			data-test-id="workflow-menu"
 			content-test-id="workflow-menu"
+			extra-popper-class="ignore-key-press-canvas"
 			placement="bottom-start"
 			max-height="var(--reka-dropdown-menu-content-available-height)"
 			:sub-menu-max-height="384"

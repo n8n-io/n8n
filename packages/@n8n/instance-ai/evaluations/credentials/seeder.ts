@@ -18,7 +18,10 @@ import type { TestCaseCredential } from '../types';
 
 interface CredentialTemplate {
 	defaultName: string;
-	envVar?: string;
+	/** Env vars holding a real token, in preference order. Unset or empty: placeholder. */
+	envVars?: readonly string[];
+	/** Real token only for a credential the own-model resolver added (`realModelKey`). */
+	realKeyOnlyForModels?: true;
 	buildData: (token: string) => Record<string, unknown>;
 }
 
@@ -28,32 +31,32 @@ const PLACEHOLDER_TOKEN = 'eval-placeholder';
 const CREDENTIAL_TEMPLATES: Record<string, CredentialTemplate> = {
 	slackApi: {
 		defaultName: '[eval] Slack',
-		envVar: 'EVAL_SLACK_ACCESS_TOKEN',
+		envVars: ['EVAL_SLACK_ACCESS_TOKEN'],
 		buildData: (token) => ({ accessToken: token }),
 	},
 	notionApi: {
 		defaultName: '[eval] Notion',
-		envVar: 'EVAL_NOTION_API_KEY',
+		envVars: ['EVAL_NOTION_API_KEY'],
 		buildData: (key) => ({ apiKey: key }),
 	},
 	githubApi: {
 		defaultName: '[eval] GitHub',
-		envVar: 'EVAL_GITHUB_ACCESS_TOKEN',
+		envVars: ['EVAL_GITHUB_ACCESS_TOKEN'],
 		buildData: (token) => ({ accessToken: token }),
 	},
 	gmailOAuth2: {
 		defaultName: '[eval] Gmail',
-		envVar: 'EVAL_GMAIL_ACCESS_TOKEN',
+		envVars: ['EVAL_GMAIL_ACCESS_TOKEN'],
 		buildData: (token) => ({ oauthTokenData: { access_token: token } }),
 	},
 	googleDriveOAuth2Api: {
 		defaultName: '[eval] Google Drive',
-		envVar: 'EVAL_GOOGLE_DRIVE_ACCESS_TOKEN',
+		envVars: ['EVAL_GOOGLE_DRIVE_ACCESS_TOKEN'],
 		buildData: (token) => ({ oauthTokenData: { access_token: token } }),
 	},
 	googleSheetsOAuth2Api: {
 		defaultName: '[eval] Google Sheets',
-		envVar: 'EVAL_GOOGLE_SHEETS_ACCESS_TOKEN',
+		envVars: ['EVAL_GOOGLE_SHEETS_ACCESS_TOKEN'],
 		buildData: (token) => ({ oauthTokenData: { access_token: token } }),
 	},
 	googleCalendarOAuth2Api: {
@@ -82,17 +85,17 @@ const CREDENTIAL_TEMPLATES: Record<string, CredentialTemplate> = {
 	// placeholder tokens are fine — agent eval runs mock the MCP wire.
 	linearMcpOAuth2Api: {
 		defaultName: '[eval] Linear MCP',
-		envVar: 'EVAL_LINEAR_MCP_ACCESS_TOKEN',
+		envVars: ['EVAL_LINEAR_MCP_ACCESS_TOKEN'],
 		buildData: (token) => ({ oauthTokenData: { access_token: token } }),
 	},
 	notionMcpOAuth2Api: {
 		defaultName: '[eval] Notion MCP',
-		envVar: 'EVAL_NOTION_MCP_ACCESS_TOKEN',
+		envVars: ['EVAL_NOTION_MCP_ACCESS_TOKEN'],
 		buildData: (token) => ({ oauthTokenData: { access_token: token } }),
 	},
 	microsoftTeamsOAuth2Api: {
 		defaultName: '[eval] Teams',
-		envVar: 'EVAL_TEAMS_ACCESS_TOKEN',
+		envVars: ['EVAL_TEAMS_ACCESS_TOKEN'],
 		buildData: (token) => ({
 			scope: 'openid',
 			oauthTokenData: { access_token: token },
@@ -104,7 +107,7 @@ const CREDENTIAL_TEMPLATES: Record<string, CredentialTemplate> = {
 	},
 	googlePalmApi: {
 		defaultName: '[eval] Google Gemini',
-		envVar: 'EVAL_GEMINI_API_KEY',
+		envVars: ['EVAL_GEMINI_API_KEY'],
 		buildData: (key) => ({
 			host: 'https://generativelanguage.googleapis.com',
 			apiKey: key,
@@ -124,12 +127,83 @@ const CREDENTIAL_TEMPLATES: Record<string, CredentialTemplate> = {
 	},
 	openAiApi: {
 		defaultName: '[eval] OpenAI',
-		envVar: 'EVAL_OPENAI_API_KEY',
+		envVars: ['EVAL_OPENAI_API_KEY'],
+		buildData: (key) => ({ apiKey: key }),
+	},
+	stripeApi: {
+		defaultName: '[eval] Stripe',
+		buildData: (key) => ({ secretKey: key }),
+	},
+	shopifyAccessTokenApi: {
+		defaultName: '[eval] Shopify',
+		buildData: (token) => ({
+			shopSubdomain: 'eval-shop',
+			accessToken: token,
+			appSecretKey: token,
+		}),
+	},
+	zendeskApi: {
+		defaultName: '[eval] Zendesk',
+		buildData: (token) => ({ subdomain: 'eval', email: 'eval@example.com', apiToken: token }),
+	},
+	telegramApi: {
+		defaultName: '[eval] Telegram',
+		// The node builds its URLs from `baseUrl`; a stored credential has no default.
+		buildData: (token) => ({ accessToken: token, baseUrl: 'https://api.telegram.org' }),
+	},
+	airtableTokenApi: {
+		defaultName: '[eval] Airtable',
+		buildData: (token) => ({ accessToken: token }),
+	},
+	slackOAuth2Api: {
+		defaultName: '[eval] Slack OAuth2',
+		buildData: (token) => ({ oauthTokenData: { access_token: token } }),
+	},
+	jiraSoftwareCloudApi: {
+		defaultName: '[eval] Jira',
+		buildData: (token) => ({
+			email: 'eval@example.com',
+			apiToken: token,
+			domain: 'https://eval.atlassian.net',
+		}),
+	},
+	googleOAuth2Api: {
+		defaultName: '[eval] Google',
+		buildData: (token) => ({ oauthTokenData: { access_token: token } }),
+	},
+	typeformApi: {
+		defaultName: '[eval] Typeform',
+		buildData: (token) => ({ accessToken: token }),
+	},
+	sendInBlueApi: {
+		defaultName: '[eval] Brevo',
+		buildData: (key) => ({ apiKey: key }),
+	},
+	linearApi: {
+		defaultName: '[eval] Linear',
+		buildData: (key) => ({ apiKey: key }),
+	},
+	hubspotOAuth2Api: {
+		defaultName: '[eval] HubSpot OAuth2',
+		buildData: (token) => ({ oauthTokenData: { access_token: token } }),
+	},
+	clearbitApi: {
+		defaultName: '[eval] Clearbit',
 		buildData: (key) => ({ apiKey: key }),
 	},
 	anthropicApi: {
 		defaultName: '[eval] Anthropic',
+		// The CI dispatcher sends EVAL_ANTHROPIC_API_KEY as ANTHROPIC_API_KEY; a local
+		// .env.eval only has the server's key.
+		envVars: ['ANTHROPIC_API_KEY', 'N8N_AI_ANTHROPIC_KEY'],
+		realKeyOnlyForModels: true,
 		buildData: (key) => ({ apiKey: key, url: 'https://api.anthropic.com' }),
+	},
+	openRouterApi: {
+		defaultName: '[eval] OpenRouter',
+		envVars: ['EVAL_OPENROUTER_API_KEY'],
+		realKeyOnlyForModels: true,
+		buildData: (key) => ({ apiKey: key, url: 'https://openrouter.ai/api/v1' }),
 	},
 	groqApi: {
 		defaultName: '[eval] Groq',
@@ -153,6 +227,35 @@ const CREDENTIAL_TEMPLATES: Record<string, CredentialTemplate> = {
 export const SUPPORTED_CREDENTIAL_TYPES: ReadonlySet<string> = new Set(
 	Object.keys(CREDENTIAL_TEMPLATES),
 );
+
+/** The first non-empty env var a template names, if any. */
+function realToken(template: CredentialTemplate | undefined): string | undefined {
+	for (const name of template?.envVars ?? []) {
+		const value = process.env[name];
+		if (value) return value;
+	}
+	return undefined;
+}
+
+/** True when a credential of this type would be created with a real token, not
+ *  the placeholder. The model resolver counts only these providers as available. */
+export function hasRealCredentialKey(credentialType: string): boolean {
+	return realToken(CREDENTIAL_TEMPLATES[credentialType]) !== undefined;
+}
+
+/** True when a declared credential will be created with a real token. A blank
+ *  one is created as `{}`, so it never holds a key. */
+export function credentialGetsRealKey(credential: TestCaseCredential): boolean {
+	if (credential.blank) return false;
+	const template = CREDENTIAL_TEMPLATES[credential.type];
+	if (template?.realKeyOnlyForModels && !credential.realModelKey) return false;
+	return realToken(template) !== undefined;
+}
+
+function tokenFor(template: CredentialTemplate, realModelKey: boolean | undefined): string {
+	if (template.realKeyOnlyForModels && !realModelKey) return PLACEHOLDER_TOKEN;
+	return realToken(template) ?? PLACEHOLDER_TOKEN;
+}
 
 export interface CreatedCredential {
 	id: string;
@@ -183,6 +286,8 @@ export async function createOneCredential(
 		blank?: boolean;
 		/** The build's project. Absent: the caller's personal project. */
 		projectId?: string;
+		/** A resolver-added model credential (`TestCaseCredential.realModelKey`). */
+		realModelKey?: boolean;
 	},
 ): Promise<CreatedCredential> {
 	if (credentialType === 'httpTemplatedCustomAuth') {
@@ -201,8 +306,7 @@ export async function createOneCredential(
 	usedNames.set(base, count);
 	const resolvedName = count > 1 ? `${base} #${count}` : base;
 
-	const envToken = template.envVar ? process.env[template.envVar] : undefined;
-	const token = envToken ?? PLACEHOLDER_TOKEN;
+	const token = tokenFor(template, options?.realModelKey);
 	options?.logger?.verbose(
 		`  Creating credential ${resolvedName} (${credentialType})${options.blank ? ' [blank]' : ''}`,
 	);
@@ -219,7 +323,7 @@ export async function createOneCredential(
 
 /**
  * Mint an `httpTemplatedCustomAuth` ("Simplified Custom Auth") credential from
- * a setup card's recipe. Unlike the 14 types above, this type has no fixed
+ * a setup card's recipe. Unlike the types above, this type has no fixed
  * field shape — the AI builder researches it at runtime per service — so there
  * is no `CREDENTIAL_TEMPLATES` entry to look up; the recipe carried on
  * `options.setupHint` is the only source of the data to persist.
@@ -320,6 +424,7 @@ export async function createDeclaredCredentials(
 			logger,
 			...(decl.description !== undefined ? { description: decl.description } : {}),
 			...(decl.blank ? { blank: true } : {}),
+			...(decl.realModelKey ? { realModelKey: true } : {}),
 			...(options?.projectId !== undefined ? { projectId: options.projectId } : {}),
 		});
 		options?.onCreated?.(cred.id);

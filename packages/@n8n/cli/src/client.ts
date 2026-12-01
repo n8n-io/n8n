@@ -5,6 +5,13 @@ import type {
 	ImportPackageSelectionRequestDto,
 } from '@n8n/api-types/dist/dto/packages/import-package-request.dto';
 import type { ImportResultDto } from '@n8n/api-types/dist/dto/packages/import-result.dto';
+import type { PromotionMissingProject } from '@n8n/api-types/dist/dto/promotions/promotion-apply-check.dto';
+import type {
+	PromotionInstanceApplyPreview,
+	PromotionPreview,
+} from '@n8n/api-types/dist/dto/promotions/promotion-preview.dto';
+import type { CreateProjectPublicDto } from '@n8n/api-types/dist/dto/project/project-public.dto';
+import { N8N_CLIENT_HEADER, N8N_CLIENT_N8N_CLI } from '@n8n/constants';
 
 export interface PaginatedResponse<T> {
 	data: T[];
@@ -35,6 +42,7 @@ export type ExportPackageFields = Partial<ExportPackageRequestDto>;
 
 /** True per-entity counts of what ended up in an exported package. */
 export interface ExportPackageCounts {
+	preferences?: number;
 	/** Older servers can omit Agent and project counts. */
 	agents?: number;
 	projects?: number;
@@ -110,6 +118,11 @@ export type PromotePackageResult = {
 	git: PromotionGitResult;
 };
 
+/** Outcome of promoting a selection of a project. Only `promoted` pushed anything. */
+export type PromoteSelectionResult =
+	| (PromotePackageResult & { status: 'promoted' })
+	| { status: 'preview-changed'; environmentId: string };
+
 /** The reviewed source that Apply must still match. Any mismatch reports `source-changed`. */
 export interface PromotionExpectedSource {
 	environmentId: string;
@@ -117,8 +130,17 @@ export interface PromotionExpectedSource {
 	commitSha: string;
 }
 
+/**
+ * A project Promote or Apply always includes the project itself, so an empty selection covers
+ * only the project.
+ */
+export interface PromotionSelection {
+	workflowIds?: string[];
+	folderIds?: string[];
+}
+
 /** References in a package that must be set up on this instance before Apply can import it. */
-export interface PromotionBindingPreflight {
+export interface PromotionApplyCheck {
 	missingProjects: Array<Record<string, unknown>>;
 	missingBindings: Array<Record<string, unknown>>;
 	accessRequirements: Array<Record<string, unknown>>;
@@ -145,32 +167,11 @@ export type ApplyPackageResult =
 			counts: ImportPackageCounts;
 			warnings: Array<Record<string, unknown>>;
 	  })
-	| (ApplyPackageIdentity & { status: 'blocked'; preflight: PromotionBindingPreflight })
-	| (ApplyPackageIdentity & { status: 'source-changed' });
+	| (ApplyPackageIdentity & { status: 'blocked'; check: PromotionApplyCheck })
+	| (ApplyPackageIdentity & { status: 'source-changed' })
+	| (ApplyPackageIdentity & { status: 'preview-changed' });
 
-export interface PromotionChangesQuery {
-	search?: string;
-	sort?: 'name' | 'updatedAt' | 'status';
-	order?: 'asc' | 'desc';
-}
-
-/** One workflow that differs between a project and its configured branch. */
-export interface PromotableResourceSummary {
-	id: string;
-	name: string;
-	type: 'workflow';
-	status: 'new' | 'modified' | 'renamed' | 'renamed-and-modified' | 'archived' | 'deleted';
-	version: number | null;
-	updatedAt: string | null;
-	updatedBy: string | null;
-	dependencyCount: number;
-}
-
-/** The changes of a project in one direction, with the commit they were read from. */
-export interface ProjectPromotionChanges {
-	commitSha: string | null;
-	changes: PromotableResourceSummary[];
-}
+export type { PromotionInstanceApplyPreview, PromotionPreview };
 
 /** A repository that the token of a Git host provider can access. */
 export interface PromotionRepository {
@@ -193,6 +194,13 @@ export type PromotionCheckoutResult = {
 	direction: PromotionDirection;
 	branchName: string;
 	hasCheckout: boolean;
+};
+
+/** Apply package projects whose IDs do not exist on the instance. */
+export type PromotionMissingProjectList = {
+	environmentId: string;
+	git: { commitSha: string; branchName: string } | null;
+	data: PromotionMissingProject[];
 };
 
 /** A new provider, with the generated public key for SSH providers. */
@@ -231,6 +239,7 @@ export class N8nClient {
 			'Content-Type': 'application/json',
 			Accept: 'application/json',
 			'User-Agent': 'n8n-cli',
+			[N8N_CLIENT_HEADER]: N8N_CLIENT_N8N_CLI,
 		});
 		this.debug = options.debug;
 	}
@@ -363,6 +372,14 @@ export class N8nClient {
 		return await this.paginate<Record<string, unknown>>('/promotions/providers', {}, limit);
 	}
 
+	async getPromotionSettings() {
+		return await this.get<Record<string, unknown>>('/promotions/settings');
+	}
+
+	async updatePromotionSettings(body: unknown) {
+		return await this.patch<Record<string, unknown>>('/promotions/settings', body);
+	}
+
 	async getPromotionProvider(id: string) {
 		return await this.get<Record<string, unknown>>(`/promotions/providers/${id}`);
 	}
@@ -439,6 +456,12 @@ export class N8nClient {
 		return await this.get<{ projectIds: string[] }>(`/promotions/environments/${id}/projects`);
 	}
 
+	async listMissingPromotionProjects(id: string) {
+		return await this.get<PromotionMissingProjectList>(
+			`/promotions/environments/${id}/missing-projects`,
+		);
+	}
+
 	async addProjectToPromotionEnvironment(id: string, projectId: string) {
 		return await this.post<{ environmentId: string; projectId: string }>(
 			`/promotions/environments/${id}/projects/${projectId}`,
@@ -453,66 +476,96 @@ export class N8nClient {
 		return await this.post<PromotePackageResult>(`/promotions/environments/${id}/promote`, body);
 	}
 
-	async applyPackage(id: string, expectedSource?: PromotionExpectedSource) {
-		return await this.post<ApplyPackageResult>(
-			`/promotions/environments/${id}/apply`,
-			expectedSource ? { expectedSource } : undefined,
-		);
+	async listInstanceApplyChanges(id: string) {
+		return await this.get<PromotionInstanceApplyPreview>(`/promotions/environments/${id}/changes`);
+	}
+
+	async applyPackage(
+		id: string,
+		expectedSource?: PromotionExpectedSource,
+		expectedPreviewRevision?: string,
+	) {
+		return await this.post<ApplyPackageResult>(`/promotions/environments/${id}/apply`, {
+			// Dropped by JSON serialization when undefined, so the branch tip is applied.
+			expectedSource,
+			expectedPreviewRevision,
+		});
 	}
 
 	async continueApplyPackage(
 		id: string,
 		expectedSource: PromotionExpectedSource,
 		confirmDestructiveChanges?: boolean,
+		expectedPreviewRevision?: string,
 	) {
 		return await this.post<ApplyPackageResult>(`/promotions/environments/${id}/apply/continue`, {
 			expectedSource,
 			confirmDestructiveChanges,
+			expectedPreviewRevision,
 		});
 	}
 
-	async listProjectPromotionChanges(
-		projectId: string,
-		direction: PromotionDirection,
-		query: PromotionChangesQuery = {},
-	) {
-		return await this.get<ProjectPromotionChanges>(
+	async listProjectPromotionChanges(projectId: string, direction: PromotionDirection) {
+		return await this.get<PromotionPreview>(
 			`/promotions/projects/${projectId}/changes/${direction}`,
-			{ ...query },
 		);
 	}
 
-	async promoteProjectSelection(projectId: string, workflowIds: string[], commitMessage?: string) {
-		return await this.post<PromotePackageResult>(`/promotions/projects/${projectId}/promote`, {
-			workflowIds,
-			// Dropped by JSON serialization when undefined, so the server default applies.
+	async promoteProjectSelection(
+		projectId: string,
+		selection: PromotionSelection,
+		commitMessage?: string,
+		expectedPreviewRevision?: string,
+	) {
+		return await this.post<PromoteSelectionResult>(`/promotions/projects/${projectId}/promote`, {
+			...selection,
+			// Dropped by JSON serialization when undefined, so the server defaults apply.
 			commitMessage,
+			expectedPreviewRevision,
 		});
 	}
 
 	async applyProjectSelection(
 		projectId: string,
-		workflowIds: string[],
+		selection: PromotionSelection,
 		expectedSource?: PromotionExpectedSource,
+		expectedPreviewRevision?: string,
 	) {
 		return await this.post<ApplyPackageResult>(`/promotions/projects/${projectId}/apply`, {
-			workflowIds,
+			...selection,
 			// Dropped by JSON serialization when undefined, so the branch tip is applied.
 			expectedSource,
+			expectedPreviewRevision,
 		});
 	}
 
 	async continueApplyProjectSelection(
 		projectId: string,
-		workflowIds: string[],
+		selection: PromotionSelection,
 		expectedSource: PromotionExpectedSource,
 		confirmDestructiveChanges?: boolean,
+		expectedPreviewRevision?: string,
 	) {
 		return await this.post<ApplyPackageResult>(`/promotions/projects/${projectId}/apply/continue`, {
-			workflowIds,
+			...selection,
 			expectedSource,
 			confirmDestructiveChanges,
+			expectedPreviewRevision,
 		});
+	}
+
+	// ─── Promotion reviews ─────────────────────────────────────────
+
+	async listPromotionReviews(state?: 'open' | 'closed', limit?: number) {
+		return await this.paginate<Record<string, unknown>>(
+			'/promotions/reviews',
+			state ? { state } : {},
+			limit,
+		);
+	}
+
+	async getPromotionReview(id: string) {
+		return await this.get<Record<string, unknown>>(`/promotions/reviews/${id}`);
 	}
 
 	// ─── Workflows ─────────────────────────────────────────────────
@@ -641,8 +694,8 @@ export class N8nClient {
 		return await this.get<Record<string, unknown>>(`/projects/${id}`);
 	}
 
-	async createProject(name: string) {
-		return await this.post<Record<string, unknown>>('/projects', { name });
+	async createProject(project: CreateProjectPublicDto) {
+		return await this.post<Record<string, unknown>>('/projects', project);
 	}
 
 	async updateProject(id: string, name: string) {
@@ -768,6 +821,9 @@ export class N8nClient {
 	async exportPackage(fields: ExportPackageFields): Promise<ExportPackageResult> {
 		// Empty collections are dropped so the API's per-field "at least one" rule isn't tripped.
 		const body: ExportPackageFields = {};
+		if (fields.preferenceIds?.length) body.preferenceIds = fields.preferenceIds;
+		if (fields.includePreferences !== undefined)
+			body.includePreferences = fields.includePreferences;
 		if (fields.agentIds?.length) body.agentIds = fields.agentIds;
 		if (fields.workflowIds?.length) body.workflowIds = fields.workflowIds;
 		if (fields.folderIds?.length) body.folderIds = fields.folderIds;
@@ -779,7 +835,7 @@ export class N8nClient {
 		if (fields.versionPolicy) body.versionPolicy = fields.versionPolicy;
 		// Only sent when set, so an older server without this field in its schema never sees it.
 		if (fields.credentialExportPolicy) body.credentialExportPolicy = fields.credentialExportPolicy;
-		if (fields.includeArchivedWorkflows) body.includeArchivedWorkflows = true;
+		if (fields.includeArchived) body.includeArchived = true;
 
 		let counts: ExportPackageCounts | undefined;
 		const archive = await this.request<Buffer>('POST', '/n8n-packages/export', {
@@ -809,6 +865,8 @@ export class N8nClient {
 	): Promise<ImportResultDto> {
 		const form = new FormData();
 		form.append('package', new Blob([new Uint8Array(file.buffer)]), file.filename);
+		if (fields.deletedPreferenceIds !== undefined)
+			form.append('deletedPreferenceIds', JSON.stringify(fields.deletedPreferenceIds));
 		for (const [key, value] of Object.entries(fields)) {
 			if (typeof value === 'string' && value !== '') form.append(key, value);
 		}
@@ -825,6 +883,7 @@ export class N8nClient {
 		form.append('package', new Blob([new Uint8Array(file.buffer)]), file.filename);
 		const stringFields: Record<string, string | undefined> = {
 			selectedProjectId: fields.selectedProjectId,
+			preferenceConflictPolicy: fields.preferenceConflictPolicy,
 			conflictPolicy: fields.conflictPolicy,
 			idPolicy: fields.idPolicy,
 			overwriteDeletionPolicy: fields.overwriteDeletionPolicy,
@@ -834,6 +893,10 @@ export class N8nClient {
 		}
 		// The endpoint expects ID arrays encoded as JSON in multipart text fields.
 		form.append('selectedWorkflowIds', JSON.stringify(fields.selectedWorkflowIds));
+		if (fields.selectedPreferenceIds !== undefined)
+			form.append('selectedPreferenceIds', JSON.stringify(fields.selectedPreferenceIds));
+		if (fields.deletedPreferenceIds !== undefined)
+			form.append('deletedPreferenceIds', JSON.stringify(fields.deletedPreferenceIds));
 		if (fields.deletedWorkflowIds !== undefined) {
 			form.append('deletedWorkflowIds', JSON.stringify(fields.deletedWorkflowIds));
 		}

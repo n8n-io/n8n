@@ -19,6 +19,20 @@ export default class PackageImport extends BaseCommand {
 
 	static override flags = {
 		...BaseCommand.baseFlags,
+		preferenceConflictPolicy: Flags.option({
+			description:
+				'How to handle changed Preferences. Use replace to replace their content explicitly',
+			options: ['fail', 'skip', 'replace'] as const,
+			aliases: ['preference-conflict-policy'],
+		})(),
+		deletedPreferenceIds: Flags.string({
+			description:
+				'Destination Preference UUIDs to remove. Personal Preferences must belong to you',
+			multiple: true,
+			delimiter: ',',
+			aliases: ['deleted-preference-ids'],
+		}),
+
 		file: Flags.string({ description: 'Path to the .n8np package file', required: true }),
 		projectId: Flags.string({
 			char: 'p',
@@ -30,7 +44,8 @@ export default class PackageImport extends BaseCommand {
 			aliases: ['folder-id', 'folder'],
 		}),
 		conflictPolicy: Flags.option({
-			description: 'What to do when an Agent or workflow already exists in the target project',
+			description:
+				'What to do when an Agent or workflow already exists in the target project, or a skill of an imported Agent already exists. new-version saves a new version, skip keeps the existing one, and fail blocks the import. A missing skill is created. Under every policy, a skill ID that another project, Agent or the instance owns, or a skill name that its scope already uses, blocks the import',
 			options: ['new-version', 'fail', 'skip'] as const,
 			default: 'new-version',
 			aliases: ['conflict-policy'],
@@ -83,7 +98,7 @@ export default class PackageImport extends BaseCommand {
 		})(),
 		credentialMissingMode: Flags.option({
 			description:
-				'What to do when a referenced credential cannot be resolved (default on the instance: create-stub)',
+				'What to do when a referenced credential cannot be resolved (default on the instance: create-stub). create-stub and create-with-values need credential:create when the import creates a credential',
 			options: ['must-preexist', 'create-stub', 'create-with-values'] as const,
 			aliases: ['credential-missing-mode'],
 		})(),
@@ -164,6 +179,8 @@ export default class PackageImport extends BaseCommand {
 						projectId: flags.projectId,
 						folderId: flags.folderId,
 						conflictPolicy: flags.conflictPolicy,
+						preferenceConflictPolicy: flags.preferenceConflictPolicy,
+						deletedPreferenceIds: flags.deletedPreferenceIds,
 						publishingPolicy: flags.publishingPolicy,
 						idPolicy: flags.idPolicy,
 						missingNodeTypeMode: flags.missingNodeTypeMode,

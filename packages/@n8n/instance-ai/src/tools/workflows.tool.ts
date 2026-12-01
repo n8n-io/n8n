@@ -10,8 +10,9 @@ import {
 	buildCredentialDestinationGrantKey,
 	credentialDestinationSchema,
 	TEMPLATED_CUSTOM_AUTH_CREDENTIAL_TYPE,
+	buildWorkflowActionSessionGrantKey,
 } from '@n8n/api-types';
-import type { InstanceAiApprovalDetails } from '@n8n/api-types';
+import type { InstanceAiApprovalDetails, WorkflowReviewBlockedDetails } from '@n8n/api-types';
 import { Tool } from '@n8n/agents';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { isRecord } from '@n8n/utils/is-record';
@@ -33,10 +34,6 @@ import {
 } from './credentials.tool';
 import { formatTimestamp } from '../utils/format-timestamp';
 import { formatClaimDisclosure } from '../workflow-loop/render-claim';
-import {
-	describeSavedPublishState,
-	type SavedWorkflowState,
-} from './workflows/saved-workflow-state';
 import { filterSatisfiedSetupCredentialTypes } from './workflows/setup-credential-selections';
 import { isSetupPanelEnabled, requestsCredentialReplacement } from './workflows/setup-items';
 import {
@@ -92,10 +89,10 @@ import {
 
 // `list` and `node-usage` share these fields, so each has to read correctly for both tools.
 const PROJECT_ID_FIELD_DESCRIPTION =
-	'Project ID, obtainable from `workspace(action="list-projects")`. Read that one project instead of the default scope — use it for "what is in project X" rather than reading the whole instance and guessing which results belong to X. Read-only, so it narrows what you can already see rather than widening it, and it does not move where you can write.';
+	'Project ID, obtainable from `list_projects`. Read that one project instead of the default scope — use it for "what is in project X" rather than reading the whole instance and guessing which results belong to X. Read-only, so it narrows what you can already see rather than widening it, and it does not move where you can write.';
 
 const SETUP_PROJECT_ID_FIELD_DESCRIPTION =
-	'Project ID, obtainable from `workspace(action="list-projects")`. Scope credential creation to that project.';
+	'Project ID, obtainable from `list_projects`. Scope credential creation to that project.';
 
 const SCOPE_FIELD_DESCRIPTION =
 	"Which project(s) to read. Defaults to this conversation's project. Use 'instance' only when you have a clear reason to look across all projects you can access.";
@@ -227,7 +224,7 @@ const getAsCodeAction = z.object({
 	action: z
 		.literal('get-as-code')
 		.describe(
-			'Write an existing workflow as TypeScript SDK source into the workspace (src/workflows/<name>.workflow.ts), bind the file to the workflow, and return the file path plus a node index with line numbers. Edit the file with scoped replacements and save with workflow_builder_build_workflow. Source is inlined only when small. Pass versionId for a past version instead of the current draft.',
+			'Write an existing workflow as TypeScript SDK source into the workspace (src/workflows/<name>.workflow.ts), bind the file to the workflow, and return the file path plus a node index with line numbers. Edit the file with scoped replacements and save by running workflow_builder_build_workflow through call_tool. Source is inlined only when small. Pass versionId for a past version instead of the current draft.',
 		),
 	workflowId: z.string().describe('ID of the workflow'),
 	versionId: z.string().optional().describe('Version ID'),
@@ -404,6 +401,23 @@ interface WorkflowToolContext {
 	suspend: (payload: z.infer<typeof suspendSchema>) => Promise<never>;
 }
 
+type ApprovalResumeData = WorkflowToolContext['resumeData'];
+
+function hasSessionGrant(context: InstanceAiContext, grantKey: string): boolean {
+	return context.sessionApprovedToolKeys?.has(grantKey) === true;
+}
+
+/** "Always allow" stores a thread grant, so later calls with the same key skip the approval. */
+async function persistSessionGrantIfRequested(
+	context: InstanceAiContext,
+	resumeData: ApprovalResumeData,
+	grantKey: string,
+): Promise<void> {
+	if (resumeData?.approved && resumeData.scope === 'session') {
+		await context.grantSessionToolApproval?.(grantKey);
+	}
+}
+
 // ── Input type ──────────────────────────────────────────────────────────────
 
 // Explicit union of all possible action inputs so handlers get proper types
@@ -574,7 +588,7 @@ async function handleNodeUsage(
 		note:
 			`Counts are how many workflows use each type, out of workflowsInScope. ${absence} ` +
 			'Node types only — for parameter-level convention (retry settings, naming, model ' +
-			'options), read one workflow with `get`.',
+			'options), run `get_workflow` through `call_tool` on one workflow.',
 	};
 }
 
@@ -597,7 +611,7 @@ function formatFolderResolutionNote(failure: FolderResolutionFailure): string {
 		case 'unsupported':
 			return `Folder "${failure.requested}" could not be used: Folders are not available on this instance (unlicensed), so no rows were returned. Do NOT substitute a \`query\` name filter — folder membership is not a name prefix. Tell the user and ask the user how to proceed.`;
 		case 'scope-too-wide':
-			return `Folder "${failure.requested}" could not be resolved: this listing spans too many projects to scan folders across the whole instance, so no rows were returned. Do NOT substitute a \`query\` name filter — folder membership is not a name prefix. Pass \`projectId\` (from \`workspace(action="list-projects")\`) to narrow to one project, then retry.`;
+			return `Folder "${failure.requested}" could not be resolved: this listing spans too many projects to scan folders across the whole instance, so no rows were returned. Do NOT substitute a \`query\` name filter — folder membership is not a name prefix. Pass \`projectId\` (from \`list_projects\`) to narrow to one project, then retry.`;
 		default:
 			return `Folder "${failure.requested}" was not found, so no rows were returned.${candidates}${guidance}`;
 	}
@@ -703,7 +717,8 @@ async function handleGet(context: InstanceAiContext, input: Extract<Input, { act
 			error: message,
 			availableWorkflows: available,
 			hint:
-				'No workflow exists with that id. Pick one from `availableWorkflows` or call `list_workflows` for the current set. ' +
+				// The self-healing agent reads this too and has no `call_tool` or `list_workflows`.
+				'No workflow exists with that id. Pick one from `availableWorkflows`. ' +
 				'Do not retry with a guessed id — if the user did not provide one, you are building a new workflow.',
 		};
 	}
@@ -739,13 +754,13 @@ async function getPinnedNodesReport(
 
 const SOURCE_FILE_NOTES: Record<MaterializedSourceStatus, string> = {
 	written:
-		'Source written to filePath and bound to this workflow. Locate nodes with the `nodes` index (line numbers) and read only those lines — for a large file use a ranged shell read such as `sed -n START,ENDp filePath` via workspace_execute_command, since workspace_read_file returns the whole file. Apply edits with workspace_str_replace_file, then call workflow_builder_build_workflow with this filePath. Do not rewrite the whole file.',
+		'Source written to filePath and bound to this workflow. Locate nodes with the `nodes` index (line numbers) and read only those lines — for a large file use a ranged shell read such as `sed -n START,ENDp filePath` via workspace_execute_command, since workspace_read_file returns the whole file. Apply edits with workspace_str_replace_file, then run workflow_builder_build_workflow through call_tool with this filePath. Do not rewrite the whole file.',
 	refreshed:
-		'The saved workflow changed since the file was written, so the file was regenerated from the saved workflow. Re-apply any edit you still need with workspace_str_replace_file, then workflow_builder_build_workflow.',
+		'The saved workflow changed since the file was written, so the file was regenerated from the saved workflow. Re-apply any edit you still need with workspace_str_replace_file, then run workflow_builder_build_workflow through call_tool with this filePath.',
 	current:
-		'The file already matches the saved workflow; nothing was written. Edit it with workspace_str_replace_file and call workflow_builder_build_workflow with this filePath.',
+		'The file already matches the saved workflow; nothing was written. Edit it with workspace_str_replace_file and run workflow_builder_build_workflow through call_tool with this filePath.',
 	conflict:
-		'The file has edits that were never built, so it was left untouched. Build it with workflow_builder_build_workflow to save them, or delete the file and call get_workflow_as_code again to start from the saved workflow.',
+		'The file has edits that were never built, so it was left untouched. Build it by running workflow_builder_build_workflow through call_tool to save them, or delete the file and run get_workflow_as_code through call_tool again to start from the saved workflow.',
 };
 
 /**
@@ -769,6 +784,11 @@ async function readConsistentWorkflowSnapshot(
 	throw new WorkflowSnapshotChangedError(workflowId);
 }
 
+/** A workflow without an engine runs on v1. */
+function workflowEngineOf(json: WorkflowJSON): 'v1' | 'v2' {
+	return json.settings?.engineType === 'v2' ? 'v2' : 'v1';
+}
+
 async function handleGetAsCode(
 	context: InstanceAiContext,
 	input: Extract<Input, { action: 'get-as-code' }>,
@@ -785,6 +805,7 @@ async function handleGetAsCode(
 			return {
 				workflowId: input.workflowId,
 				name: json.name,
+				engine: workflowEngineOf(json),
 				nodeCount: json.nodes?.length ?? 0,
 				nodes: await indexSourceNodes(json, code),
 				code,
@@ -794,7 +815,12 @@ async function handleGetAsCode(
 		const { json, saved } = await readConsistentWorkflowSnapshot(context, input.workflowId);
 		const code = await generateWorkflowSource(json);
 		const nodeCount = json.nodes?.length ?? 0;
-		const base = { workflowId: input.workflowId, name: json.name, nodeCount };
+		const base = {
+			workflowId: input.workflowId,
+			name: json.name,
+			engine: workflowEngineOf(json),
+			nodeCount,
+		};
 
 		// A workflow this conversation cannot save stays inline and unbound, so the model
 		// learns before it edits a file that a build would reject.
@@ -872,7 +898,9 @@ async function handleDelete(
 		return { success: false, denied: true, reason: 'Action blocked by admin' };
 	}
 
-	const needsApproval = context.permissions?.deleteWorkflow !== 'always_allow';
+	const grantKey = buildWorkflowActionSessionGrantKey('delete', input.workflowId);
+	const needsApproval =
+		context.permissions?.deleteWorkflow !== 'always_allow' && !hasSessionGrant(context, grantKey);
 
 	// First call — suspend for confirmation (unless always_allow)
 	if (needsApproval && (resumeData === undefined || resumeData === null)) {
@@ -896,6 +924,8 @@ async function handleDelete(
 		return { success: false, denied: true, reason: 'User denied the action' };
 	}
 
+	await persistSessionGrantIfRequested(context, resumeData, grantKey);
+
 	await context.workflowService.archive(input.workflowId);
 	await refreshWorkflowSourceFileBindingFromWorkflow(context, input.workflowId);
 	return { success: true };
@@ -912,7 +942,9 @@ async function handleUnarchive(
 		return { success: false, denied: true, reason: 'Action blocked by admin' };
 	}
 
-	const needsApproval = context.permissions?.deleteWorkflow !== 'always_allow';
+	const grantKey = buildWorkflowActionSessionGrantKey('unarchive', input.workflowId);
+	const needsApproval =
+		context.permissions?.deleteWorkflow !== 'always_allow' && !hasSessionGrant(context, grantKey);
 
 	if (needsApproval && (resumeData === undefined || resumeData === null)) {
 		await context.assertInThreadProject?.({ kind: 'workflow', id: input.workflowId });
@@ -934,35 +966,15 @@ async function handleUnarchive(
 		return { success: false, denied: true, reason: 'User denied the action' };
 	}
 
+	await persistSessionGrantIfRequested(context, resumeData, grantKey);
+
 	await context.workflowService.unarchive(input.workflowId);
 	await refreshWorkflowSourceFileBindingFromWorkflow(context, input.workflowId);
 	return { success: true };
 }
 
-type SetupState = { currentRequestId: string | null; preTestSnapshot: WorkflowJSON | null };
+type SetupState = { currentRequestId: string | null };
 type SetupResumeData = NonNullable<WorkflowToolContext['resumeData']>;
-
-/** Run a single trigger node and map the execution status to a setup trigger-test result. */
-async function runTriggerTest(
-	context: InstanceAiContext,
-	workflowId: string,
-	triggerNodeName: string,
-): Promise<{ status: 'success' | 'error' | 'listening'; error?: string }> {
-	try {
-		const result = await context.executionService.run(workflowId, undefined, {
-			timeout: 30_000,
-			triggerNodeName,
-		});
-		if (result.status === 'success') return { status: 'success' };
-		if (result.status === 'waiting') return { status: 'listening' };
-		return { status: 'error', error: result.error ?? 'Trigger test failed' };
-	} catch (error) {
-		return {
-			status: 'error',
-			error: error instanceof Error ? error.message : 'Trigger test failed',
-		};
-	}
-}
 
 /** Collect nodes whose applied credential failed its test, so they move from completed to failed. */
 function collectCredentialTestFailures(
@@ -988,7 +1000,7 @@ function collectCredentialTestFailures(
 
 /**
  * Carry the "user asked for a fresh credential" types into every setup analysis
- * of this call, so no re-analysis (trigger test, apply) quietly reinstates the
+ * of this call, so no re-analysis (apply) quietly reinstates the
  * auto-applied credential the first analysis withheld.
  *
  * Types the user has just applied a credential for are dropped: that ask is
@@ -1106,97 +1118,6 @@ async function suspendForCredentialDestination(
 	});
 }
 
-/** Setup state 3: persist setup, run the trigger, and re-suspend with the refreshed requests. */
-async function handleSetupTestTrigger(
-	context: InstanceAiContext,
-	input: Extract<Input, { action: 'setup' }>,
-	ctx: WorkflowToolContext,
-	state: SetupState,
-	resumeData: SetupResumeData,
-	testTriggerNode: string,
-) {
-	state.preTestSnapshot ??= await context.workflowService.getAsWorkflowJSON(input.workflowId);
-
-	const preTestApply = await applyNodeChanges(
-		context,
-		input.workflowId,
-		resumeData.credentials,
-		resumeData.nodeParameters,
-	);
-	const applyFailures = preTestApply.failed;
-
-	if (applyFailures.length > 0) {
-		return {
-			success: false,
-			error: `Failed to apply setup before trigger test: ${applyFailures.map((f) => `${f.nodeName}: ${f.error}`).join('; ')}`,
-			publishState: preTestApply.publishState,
-			publishStateNote: preTestApply.publishStateNote,
-			failedNodes: applyFailures,
-		};
-	}
-
-	const triggerTestResult = await runTriggerTest(context, input.workflowId, testTriggerNode);
-
-	const refreshedRequests = await analyzeWorkflow(
-		context,
-		input.workflowId,
-		{ [testTriggerNode]: triggerTestResult },
-		{
-			...preferNewCredentialOptions(input, resumeData.credentials),
-			appliedCredentialIds: appliedCredentialIdList(resumeData.credentials, preTestApply.applied),
-		},
-	);
-	// Re-derived from scratch, so it has to be scoped and partitioned again: this is the second
-	// path that builds the panel, and without it a trigger test mid-session puts back the cards
-	// state 1 left out. The destination check below still sees every node.
-	const { pending: refreshedPending } = partitionSkippedSetupRequests(
-		await filterToSetupScope(context, input, refreshedRequests),
-		input.workflowId,
-		getSkippedSetupSubjects(context),
-	);
-	applyCredentialHints(refreshedPending, input.credentialHints);
-	const destinationInspection = inspectCredentialDestinations(
-		input.workflowId,
-		refreshedPending,
-		refreshedRequests,
-	);
-	if (destinationInspection.problems.length > 0) {
-		return {
-			error: 'invalid_credential_hints',
-			message: INVALID_SETUP_HINT_MESSAGE,
-			problems: destinationInspection.problems,
-			publishState: preTestApply.publishState,
-			publishStateNote: preTestApply.publishStateNote,
-		};
-	}
-
-	const destination = findUnapprovedCredentialDestination(
-		context,
-		destinationInspection.destinations,
-	);
-	if (destination) {
-		return await suspendForCredentialDestination(ctx, state, input.workflowId, destination);
-	}
-
-	// Generate a new requestId so the frontend doesn't filter it
-	// as already-resolved from the previous suspend cycle
-	state.currentRequestId = nanoid();
-
-	// The thread-bound project is authoritative for credential scoping; without
-	// it the frontend falls back to the user's personal project and offers
-	// credentials from outside the conversation's project.
-	const projectId = context.projectId ?? input.projectId;
-
-	return await ctx.suspend({
-		requestId: state.currentRequestId,
-		message: 'Configure credentials for your workflow',
-		severity: 'info' as const,
-		setupRequests: refreshedPending,
-		workflowId: input.workflowId,
-		...(projectId ? { projectId } : {}),
-	});
-}
-
 /**
  * Fold the panel's skip decisions into the thread's skip memory and return the requests
  * that are now suppressed. Anything just configured wins over a skip of the same subject:
@@ -1232,16 +1153,13 @@ async function reconcileSetupSkips(
 	);
 }
 
-/** Setup state 4: apply credentials and parameters atomically and report the outcome. */
+/** Setup state 3: apply credentials and parameters atomically and report the outcome. */
 async function handleSetupApply(
 	context: InstanceAiContext,
 	input: Extract<Input, { action: 'setup' }>,
-	state: SetupState,
 	resumeData: SetupResumeData,
 ) {
 	try {
-		state.preTestSnapshot = null;
-
 		const applyResult = await applyNodeChanges(
 			context,
 			input.workflowId,
@@ -1408,8 +1326,8 @@ async function resolveSetupScopeNodeNames(
 
 /**
  * Narrow requests to the build-bound setup scope. Every path that builds or reports the setup
- * card goes through here, so a node the card left out cannot come back through a trigger test,
- * the apply report, or a skip the user never made.
+ * card goes through here, so a node the card left out cannot come back through the apply
+ * report or a skip the user never made.
  */
 async function filterToSetupScope(
 	context: InstanceAiContext,
@@ -1796,18 +1714,8 @@ async function handleSetup(
 		});
 	}
 
-	// State 2: User declined — revert any trigger-test changes
+	// State 2: User declined
 	if (!resumeData.approved) {
-		let savedState: SavedWorkflowState = {};
-		if (state.preTestSnapshot) {
-			const saved = await context.workflowService.updateFromWorkflowJSON(
-				input.workflowId,
-				state.preTestSnapshot,
-			);
-			await refreshWorkflowSourceFileBindingFromSave(context, input.workflowId, saved);
-			savedState = describeSavedPublishState(saved);
-			state.preTestSnapshot = null;
-		}
 		// Re-analyze rather than remembering what was suspended: the closure state doesn't
 		// survive a resume in another process, and a skip that silently fails to persist is
 		// the whole bug. Everything in scope still needing setup is what the user just
@@ -1819,7 +1727,6 @@ async function handleSetup(
 		return {
 			success: true,
 			deferred: true,
-			...savedState,
 			reason: 'User skipped workflow setup for now.',
 			...(dismissed.length > 0
 				? {
@@ -1830,20 +1737,8 @@ async function handleSetup(
 		};
 	}
 
-	// State 3: Test trigger — persist changes, run, re-suspend with result
-	if (resumeData.action === 'test-trigger' && resumeData.testTriggerNode) {
-		return await handleSetupTestTrigger(
-			context,
-			input,
-			ctx,
-			state,
-			resumeData,
-			resumeData.testTriggerNode,
-		);
-	}
-
-	// State 4: Apply — save credentials and parameters atomically
-	return await handleSetupApply(context, input, state, resumeData);
+	// State 3: Apply — save credentials and parameters atomically
+	return await handleSetupApply(context, input, resumeData);
 }
 
 async function handleValidate(
@@ -1888,11 +1783,18 @@ async function handlePublish(
 	for (const id of [input.workflowId, ...supportingWorkflowIds]) {
 		await context.assertInThreadProject?.({ kind: 'workflow', id });
 	}
+	// Before the approval card: the user must not approve a publish that the review rules refuse.
+	const reviewBlock = await findPublishReviewBlock(context, input, supportingWorkflowIds);
+	if (reviewBlock) return reviewBlock;
 	const verification = await resolveUnverifiedPublishDisclosure(context, input.workflowId);
 	const unverifiedDisclosure = verification?.message;
 
+	const grantKey = buildWorkflowActionSessionGrantKey('publish', input.workflowId);
+	// An unverified workflow asks every time, even with a grant.
 	const needsApproval =
-		context.permissions?.publishWorkflow !== 'always_allow' || unverifiedDisclosure !== undefined;
+		(context.permissions?.publishWorkflow !== 'always_allow' &&
+			!hasSessionGrant(context, grantKey)) ||
+		unverifiedDisclosure !== undefined;
 
 	if (unverifiedDisclosure && input.acknowledgeUnverified !== true) {
 		return {
@@ -1936,6 +1838,8 @@ async function handlePublish(
 	if (resumeData !== undefined && resumeData !== null && !resumeData.approved) {
 		return { success: false, denied: true, reason: 'User denied the action' };
 	}
+
+	await persistSessionGrantIfRequested(context, resumeData, grantKey);
 
 	try {
 		const previousActiveVersionIds = await snapshotActiveVersionIds(context, [
@@ -2034,6 +1938,42 @@ async function rollbackPublishedWorkflows(
 	return result;
 }
 
+const REVIEW_BLOCK_GUIDANCE: Record<WorkflowReviewBlockedDetails['reason'], string> = {
+	review_required:
+		'This workflow needs an approved review before it can go live. Tell the user to open it in the editor and use Submit for review. Do not retry the publish.',
+	review_pending:
+		'A review is open for this workflow, so it cannot go live until the review closes. Tell the user. Do not retry the publish.',
+	changes_requested:
+		'A review is open for this workflow and the reviewer requested changes, so it cannot go live until the review closes. Tell the user. Do not retry the publish.',
+};
+
+async function findPublishReviewBlock(
+	context: InstanceAiContext,
+	input: PublishInput,
+	supportingWorkflowIds: string[],
+) {
+	const targets = [
+		{ workflowId: input.workflowId, versionId: input.versionId },
+		...supportingWorkflowIds.map((workflowId) => ({ workflowId, versionId: undefined })),
+	];
+	for (const { workflowId, versionId } of targets) {
+		// A failed check falls through: the publish itself applies the same rules and reports them.
+		const reason = await context.workflowService
+			.getPublishReviewBlock?.(workflowId, versionId)
+			.catch(() => undefined);
+		if (reason) {
+			return {
+				success: false,
+				denied: true,
+				reason,
+				workflowId,
+				guidance: REVIEW_BLOCK_GUIDANCE[reason],
+			};
+		}
+	}
+	return undefined;
+}
+
 function buildPublishFailure(error: unknown, rollback: PublishRollbackResult) {
 	return {
 		success: false,
@@ -2070,7 +2010,9 @@ async function handleUnpublish(
 		return { success: false, denied: true, reason: 'Action blocked by admin' };
 	}
 
-	const needsApproval = context.permissions?.publishWorkflow !== 'always_allow';
+	const grantKey = buildWorkflowActionSessionGrantKey('unpublish', input.workflowId);
+	const needsApproval =
+		context.permissions?.publishWorkflow !== 'always_allow' && !hasSessionGrant(context, grantKey);
 
 	if (needsApproval && (resumeData === undefined || resumeData === null)) {
 		await context.assertInThreadProject?.({ kind: 'workflow', id: input.workflowId });
@@ -2091,6 +2033,8 @@ async function handleUnpublish(
 	if (resumeData !== undefined && resumeData !== null && !resumeData.approved) {
 		return { success: false, denied: true, reason: 'User denied the action' };
 	}
+
+	await persistSessionGrantIfRequested(context, resumeData, grantKey);
 
 	try {
 		await context.workflowService.unpublish(input.workflowId);
@@ -2126,7 +2070,10 @@ async function handleRestoreVersion(
 		return { success: false, denied: true, reason: 'Action blocked by admin' };
 	}
 
-	const needsApproval = context.permissions?.restoreWorkflowVersion !== 'always_allow';
+	const grantKey = buildWorkflowActionSessionGrantKey('restore-version', input.workflowId);
+	const needsApproval =
+		context.permissions?.restoreWorkflowVersion !== 'always_allow' &&
+		!hasSessionGrant(context, grantKey);
 
 	if (needsApproval && (resumeData === undefined || resumeData === null)) {
 		await context.assertInThreadProject?.({ kind: 'workflow', id: input.workflowId });
@@ -2156,6 +2103,8 @@ async function handleRestoreVersion(
 	if (resumeData !== undefined && resumeData !== null && !resumeData.approved) {
 		return { success: false, denied: true, reason: 'User denied the action' };
 	}
+
+	await persistSessionGrantIfRequested(context, resumeData, grantKey);
 
 	try {
 		const restored = await context.workflowService.restoreVersion!(
@@ -2200,7 +2149,9 @@ async function handleUpdateVersion(
 		return { success: false, denied: true, reason: 'Action blocked by admin' };
 	}
 
-	const needsApproval = context.permissions?.updateWorkflow !== 'always_allow';
+	const grantKey = buildWorkflowActionSessionGrantKey('update-version', input.workflowId);
+	const needsApproval =
+		context.permissions?.updateWorkflow !== 'always_allow' && !hasSessionGrant(context, grantKey);
 
 	if (needsApproval && (resumeData === undefined || resumeData === null)) {
 		await context.assertInThreadProject?.({ kind: 'workflow', id: input.workflowId });
@@ -2229,6 +2180,8 @@ async function handleUpdateVersion(
 	if (resumeData !== undefined && resumeData !== null && !resumeData.approved) {
 		return { success: false, denied: true, reason: 'User denied the action' };
 	}
+
+	await persistSessionGrantIfRequested(context, resumeData, grantKey);
 
 	try {
 		await context.workflowService.updateVersion!(input.workflowId, input.versionId, {
@@ -2262,10 +2215,7 @@ export function createWorkflowTool(
 ) {
 	const options = normalizeOptions(optionsInput);
 	// Closure state for the setup suspend/resume cycle
-	const setupState: { currentRequestId: string | null; preTestSnapshot: WorkflowJSON | null } = {
-		currentRequestId: null,
-		preTestSnapshot: null,
-	};
+	const setupState: SetupState = { currentRequestId: null };
 	const name = WORKFLOW_TOOL_NAME_BY_ACTION[action];
 	const schema = getActionSchema(context, action, options);
 
@@ -2275,6 +2225,8 @@ export function createWorkflowTool(
 	for (const [legacyName, actions] of getLegacyBuilderToolActions(name)) {
 		tool.legacyActions(legacyName, ...actions);
 	}
+	// get-as-code writes the workflow source into the workspace.
+	if (action === 'get-as-code') tool.requiresWorkspace();
 	// The input schema omits `action`, so restore it for the shared handlers.
 	const withAction = (input: unknown) => ({ ...(isRecord(input) ? input : {}), action }) as Input;
 
@@ -2326,7 +2278,7 @@ async function runWorkflowAction(
 	options: WorkflowsToolOptions,
 	workflowInput: Input,
 	ctx: WorkflowToolContext,
-	setupState: { currentRequestId: string | null; preTestSnapshot: WorkflowJSON | null },
+	setupState: SetupState,
 ) {
 	switch (workflowInput.action) {
 		case 'list':
@@ -2338,7 +2290,7 @@ async function runWorkflowAction(
 		case 'get-as-code': {
 			const result = await handleGetAsCode(context, workflowInput);
 
-			if (!options.sourceGuidance) return result;
+			if (!options.sourceGuidance || !('filePath' in result)) return result;
 
 			const conflictNote =
 				'status' in result && result.status === 'conflict'

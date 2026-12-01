@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { useArtifactLinks } from '@/features/ai/instanceAi/artifactLinks';
 import { N8nCodeBlock, N8nMarkdown } from '@n8n/design-system';
 import ChatResourceLink from './ChatResourceLink.vue';
 import { computed } from 'vue';
@@ -22,6 +23,13 @@ const props = withDefaults(
 		openDataTablePreview?: (id: string, projectId: string) => boolean;
 		openAgentPreview?: (id: string, projectId: string) => boolean;
 		openAgentChatPreview?: (id: string, projectId: string) => boolean;
+		openSkillPreview?: (id: string) => boolean;
+		openAppPreview?: (id: string) => boolean;
+		openMcpServerPreview?: (id: string, projectId?: string) => boolean;
+		artifactLinks?: Pick<
+			ReturnType<typeof useArtifactLinks>,
+			'artifactHref' | 'routerPathHref' | 'toRouterPath'
+		>;
 	}>(),
 	{ options: () => ({}), singlePre: false },
 );
@@ -56,6 +64,10 @@ const markdown = useChatMarkdownOptions(() => props.options);
 				:open-data-table-preview="props.openDataTablePreview"
 				:open-agent-preview="props.openAgentPreview"
 				:open-agent-chat-preview="props.openAgentChatPreview"
+				:open-skill-preview="props.openSkillPreview"
+				:open-app-preview="props.openAppPreview"
+				:open-mcp-server-preview="props.openMcpServerPreview"
+				:artifact-links="props.artifactLinks"
 			/>
 		</template>
 		<template #code-block="{ code, language }">

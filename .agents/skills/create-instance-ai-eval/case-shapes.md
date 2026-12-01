@@ -512,7 +512,7 @@ live turn:
       "id": "AgEnT12345678901",
       "config": {
         "name": "Support Triage",
-        "model": "anthropic/claude-sonnet-4-5",
+        "model": "anthropic/claude-sonnet-5-5",
         "instructions": "Triage inbound support tickets.",
         "skills": [{ "type": "skill", "id": "skill_1" }]
       },
@@ -610,8 +610,7 @@ Things worth knowing:
 - **Rules are checked at case load**: ids of at least 8 characters, unique; every
   `parentFolderId` names a declared folder; no cycles; trimmed names that pass n8n's
   folder-name rules; at most 20 folders.
-- **Needs a licensed instance** (`feat:folders`) with
-  `N8N_INSTANCE_AI_FOLDER_EXPLORATION_ENABLED=true`. An unlicensed instance fails the
+- **Needs a licensed instance** (`feat:folders`). An unlicensed instance fails the
   restore with a hint rather than running the case without its folder. Locally, after
   `/rest/e2e/reset`: `PATCH /rest/e2e/feature {"feature":"feat:folders","enabled":true}`.
 - **Keep it on disk for now.** The LangTracer case-write API does not store
@@ -728,7 +727,8 @@ Rules:
 
 - **The run's workflow must match the seed.** The agent reads the seeded workflow and
   the run side by side, so node names must agree. Export after the last change to the
-  seed workflow, and export again when you change it.
+  seed workflow, and export again when you change it. The harness logs a warning when
+  the run has nodes the seed workflow does not.
 - **Only a failed run exports** (`error` or `crashed`). Export refuses engine-v2 runs,
   retries, sub-workflow and agent sub-runs, credentials in the run data, and binary
   files stored outside the run. Keep the failing workflow small and self-contained.

@@ -1,8 +1,5 @@
-/* eslint-disable @typescript-eslint/unbound-method -- mock-based tests reference unbound methods */
 import type { User } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
-
-import { userHasScopes } from '@/permissions.ee/check-access';
 
 import type { SkillFile } from '../database/entities/skill-file.entity';
 import {
@@ -13,23 +10,24 @@ import {
 	versionRow,
 	resetSkillMocks,
 } from './test-utils/skill-services';
+import { SKILL_WORKFLOW_MENTION_HINT } from '../utils/skill-workflow-mention-hint';
 import type {
 	AssistantSkillContext,
 	AssistantSkillSummary,
 	ResolvedSkillRow,
 } from '../utils/skill-content';
 
-vi.mock('@/permissions.ee/check-access', () => ({ userHasScopes: vi.fn() }));
 vi.mock('@n8n/permissions', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@n8n/permissions')>()),
 	hasGlobalScope: vi.fn(),
 }));
 
 describe('SkillRuntimeService', () => {
-	const { skills, skillUsage, txRunner, projectScope, runtime } = createSkillServices();
+	const { skills, usage, txRunner, projectScope, workflowsInSkillsGate, runtime } =
+		createSkillServices();
 	const user = mock<User>({ id: 'user-1' });
 
-	beforeEach(() => resetSkillMocks({ skills, skillUsage, txRunner }));
+	beforeEach(async () => await resetSkillMocks({ skills, usage, txRunner }));
 
 	describe('Assistant reads', () => {
 		const context: AssistantSkillContext = { user, projectId: 'project-1' };
@@ -56,7 +54,7 @@ describe('SkillRuntimeService', () => {
 			skills.findAssistantSkill.mockImplementation(async (id) =>
 				id === row.skill.id ? row : null,
 			);
-			vi.mocked(userHasScopes).mockResolvedValue(true);
+			projectScope.hasScopes.mockResolvedValue(true);
 		});
 
 		it.each([
@@ -96,11 +94,11 @@ describe('SkillRuntimeService', () => {
 
 		it('uses the existing skill permission check for content reads', async () => {
 			row.skill.projectId = 'project-1';
-			vi.mocked(userHasScopes).mockResolvedValue(false);
+			projectScope.hasScopes.mockResolvedValue(false);
 			expect(await runtime.readForAssistant(context, 'skill-1')).toBeNull();
-			expect(userHasScopes).toHaveBeenCalledWith(context.user, ['projectSkill:read'], false, {
-				projectId: 'project-1',
-			});
+			expect(projectScope.hasScopes).toHaveBeenCalledWith(context.user, 'project-1', [
+				'projectSkill:read',
+			]);
 		});
 
 		it.each([
@@ -146,6 +144,30 @@ describe('SkillRuntimeService', () => {
 			});
 		});
 
+		it('adds the workflow hint to instructions that mention a workflow when the flag is on', async () => {
+			workflowsInSkillsGate.isEnabled.mockResolvedValue(true);
+			row.version.instructions = 'Run [Report](n8n://workflow/wf-1).';
+
+			expect((await runtime.readForAssistant(context, 'skill-1'))?.instructions).toBe(
+				`Run [Report](n8n://workflow/wf-1).\n\n${SKILL_WORKFLOW_MENTION_HINT}`,
+			);
+		});
+
+		it('keeps instructions without a workflow mention when the flag is on', async () => {
+			workflowsInSkillsGate.isEnabled.mockResolvedValue(true);
+
+			expect((await runtime.readForAssistant(context, 'skill-1'))?.instructions).toBe('Be brief.');
+		});
+
+		it('keeps instructions that mention a workflow when the flag is off', async () => {
+			workflowsInSkillsGate.isEnabled.mockResolvedValue(false);
+			row.version.instructions = 'Run [Report](n8n://workflow/wf-1).';
+
+			expect((await runtime.readForAssistant(context, 'skill-1'))?.instructions).toBe(
+				'Run [Report](n8n://workflow/wf-1).',
+			);
+		});
+
 		it('returns the path of each saved file without its content', async () => {
 			row = versionRow(row.skill, 1, { id: 'version-1' }, [
 				{ path: 'ref.md', content: 'Reference' },
@@ -155,14 +177,13 @@ describe('SkillRuntimeService', () => {
 			]);
 		});
 
-		it.each(['disabled', 'agent', 'other-project', 'permission', 'missing'])(
+		it.each(['disabled', 'other-project', 'permission', 'missing'])(
 			'refuses a reference that is %s',
 			async (reason) => {
 				row.skill.projectId = 'project-1';
 				if (reason === 'disabled') row.skill.availableToAssistant = false;
-				if (reason === 'agent') row.skill.agentId = 'agent-1';
 				if (reason === 'other-project') row.skill.projectId = 'project-2';
-				if (reason === 'permission') vi.mocked(userHasScopes).mockResolvedValue(false);
+				if (reason === 'permission') projectScope.hasScopes.mockResolvedValue(false);
 				skills.findAssistantSkillFile.mockResolvedValue(
 					reason === 'missing'
 						? null
@@ -195,6 +216,22 @@ describe('SkillRuntimeService', () => {
 				path: 'references/guide.md',
 				content: 'Guide.',
 			});
+		});
+
+		it('adds the workflow hint to a reference that mentions a workflow when the flag is on', async () => {
+			workflowsInSkillsGate.isEnabled.mockResolvedValue(true);
+			skills.findAssistantSkillFile.mockResolvedValue({
+				skill: row.skill,
+				file: mock<SkillFile>({
+					path: 'references/run.md',
+					content: 'Run [Report](n8n://workflow/wf-1).',
+				}),
+			});
+
+			expect(
+				(await runtime.readFileForAssistant(context, 'skill-1', 'version-1', 'references/run.md'))
+					?.content,
+			).toBe(`Run [Report](n8n://workflow/wf-1).\n\n${SKILL_WORKFLOW_MENTION_HINT}`);
 		});
 
 		it('allows instance skills without project access', async () => {
@@ -412,18 +449,18 @@ describe('SkillRuntimeService', () => {
 	});
 
 	describe('agent reads', () => {
-		it('findTargets maps each found skill to its project and agent', async () => {
+		it('findTargets maps each found skill to its project', async () => {
 			skills.findByIds.mockResolvedValue([
 				skillRow('skill_a', { projectId: PROJECT }),
-				skillRow('skill_b', { agentId: 'agent-1' }),
+				skillRow('skill_b'),
 			]);
 
 			const targets = await runtime.findTargets(['skill_a', 'skill_b', 'skill_gone'], TX_CTX);
 
 			expect(skills.findByIds).toHaveBeenCalledWith(['skill_a', 'skill_b', 'skill_gone'], TX_CTX);
 			expect([...targets]).toEqual([
-				['skill_a', { projectId: PROJECT, agentId: null }],
-				['skill_b', { projectId: null, agentId: 'agent-1' }],
+				['skill_a', { projectId: PROJECT }],
+				['skill_b', { projectId: null }],
 			]);
 		});
 
@@ -443,6 +480,7 @@ describe('SkillRuntimeService', () => {
 			expect(skills.findVersionsByIds).toHaveBeenCalledWith(
 				['skill_a-v2', 'skill_gone-v1'],
 				TX_CTX,
+				{},
 			);
 			expect([...versions]).toEqual([
 				[
@@ -458,28 +496,6 @@ describe('SkillRuntimeService', () => {
 					},
 				],
 			]);
-		});
-
-		it('findVersionRefs returns what the repository finds', async () => {
-			const versions = new Map([['skill_a-v2', { skillId: 'skill_a', version: 2 }]]);
-			skills.findVersionRefs.mockResolvedValue(versions);
-
-			expect(await runtime.findVersionRefs(['skill_a-v2'], TX_CTX)).toBe(versions);
-			expect(skills.findVersionRefs).toHaveBeenCalledWith(['skill_a-v2'], TX_CTX);
-		});
-
-		it('reads outside a transaction when the caller gives no context', async () => {
-			skills.findByIds.mockResolvedValue([]);
-			skills.findVersionsByIds.mockResolvedValue(new Map());
-			skills.findVersionRefs.mockResolvedValue(new Map());
-
-			await runtime.findTargets(['skill_a']);
-			await runtime.resolveVersions(['skill_a-v1']);
-			await runtime.findVersionRefs(['skill_a-v1']);
-
-			expect(skills.findByIds).toHaveBeenCalledWith(['skill_a'], {});
-			expect(skills.findVersionsByIds).toHaveBeenCalledWith(['skill_a-v1'], {});
-			expect(skills.findVersionRefs).toHaveBeenCalledWith(['skill_a-v1'], {});
 		});
 	});
 });

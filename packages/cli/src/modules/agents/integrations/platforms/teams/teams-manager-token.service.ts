@@ -1,3 +1,4 @@
+import { TEAMS_ADMIN_APPROVAL_REQUIRED_ERROR_CODE } from '@n8n/api-types';
 import { OutboundHttp } from '@n8n/backend-network';
 import { Logger } from '@n8n/backend-common';
 import { type CredentialsEntity, CredentialsRepository } from '@n8n/db';
@@ -8,8 +9,7 @@ import type { ICredentialDataDecryptedObject } from 'n8n-workflow';
 import { CredentialsService } from '@/credentials/credentials.service';
 import { CredentialsOverwrites } from '@/credentials-overwrites';
 import { ManagedAppUnavailableError } from '@/errors/managed-app-unavailable.error';
-import { BadRequestError } from '@n8n/errors';
-import { OperationalError } from 'n8n-workflow';
+import { BadRequestError, OperationalError } from '@n8n/errors';
 
 import { TEAMS_MANAGER_CREDENTIAL_TYPE } from './teams-managed-setup.service';
 import { withTeamsFailure } from './teams-setup-telemetry.service';
@@ -165,6 +165,19 @@ export class TeamsManagerTokenService {
 				suberror: stringProperty(body, 'suberror'),
 				errorDescription: stringProperty(body, 'error_description'),
 			});
+			const errorCodes: unknown = isRecord(body) ? body.error_codes : undefined;
+			if (
+				Array.isArray(errorCodes) &&
+				errorCodes.includes(TEAMS_ADMIN_APPROVAL_REQUIRED_ERROR_CODE)
+			) {
+				throw withTeamsFailure(
+					new BadRequestError(
+						`Your organization hasn't approved n8n for ${resourceName(resource)} yet. An admin needs to approve it once. Then try again.`,
+						TEAMS_ADMIN_APPROVAL_REQUIRED_ERROR_CODE,
+					),
+					'admin_approval_required',
+				);
+			}
 			// `invalid_grant` is what Entra answers once the stored consent no longer
 			// matches the app registration — which is exactly what changing its
 			// permissions does. It is not a transient failure; only a fresh sign-in

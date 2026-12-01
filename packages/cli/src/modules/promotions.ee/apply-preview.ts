@@ -2,12 +2,12 @@ import type {
 	PromotionApplyCheck,
 	PromotionBindingConflict,
 	PromotionBindingConsumer,
-	PromotionBindingPreflightResult,
-	PromotionResource,
+	PromotionMissingDependency,
+	PromotionMissingDependencyReason,
+	PromotionPreviewCheck,
 	PromotionResourceChange,
 	PromotionVariableScope,
 } from '@n8n/api-types';
-import { createHash } from 'node:crypto';
 
 import type { PackageImportPlan } from '@/modules/n8n-packages/engine/project-package-importer';
 import type {
@@ -20,6 +20,12 @@ import type { BlockingIssue } from '@/modules/n8n-packages/n8n-packages.types';
 import type { PackageRequirementConsumer } from '@/modules/n8n-packages/spec/requirements.schema';
 
 import {
+	missingWorkflowDependencies,
+	placementOf,
+	sortDependencies,
+	type ApplyDependencyFacts,
+} from './apply-dependency-check';
+import {
 	compare,
 	consumersOf,
 	referenceFiles,
@@ -27,15 +33,13 @@ import {
 	type CredentialReference,
 	type ProjectLookup,
 	type VariableReference,
-} from './promotion-binding-preflight.service';
+	type WorkflowReference,
+} from './package-references';
 import type { CrossProjectMoves } from './cross-project-moves';
-import { resourceKey, variableResourceKey } from './promotion-preview';
+import { canonicalJson, resourceKey, variableResourceKey } from './promotion-preview';
 
 /** Conflicts that stop every workflow of the project. */
 type ProjectWideCode = 'project-conflict' | 'check-not-run' | 'import-blocked';
-
-/** Raise when the preview changes shape, so that a revision from an older version never matches. */
-const PREVIEW_SCHEMA_VERSION = 1;
 
 /** What Apply does to a resource, where the import plan decides it rather than the file comparison. */
 export type PlannedChange = {
@@ -137,9 +141,9 @@ export type ApplyCheckInput = {
 	/** References of the planned workflows, from a scan of their nodes. */
 	credentials: CredentialReference[];
 	variables: VariableReference[];
-	/** The project that project-wide blockers name when the issue names none. */
-	projectId: string;
+	workflows: WorkflowReference[];
 	moves: CrossProjectMoves;
+	dependencies: ApplyDependencyFacts;
 };
 
 /**
@@ -148,9 +152,12 @@ export type ApplyCheckInput = {
  * - a reference without a credential id, or with two credential types, blocks;
  * - a variable must exist in the scope that the branch declares, not only in a fallback scope;
  * - a variable without a file in the package blocks.
+ *
+ * `missingDependencies` lists what the planned workflows cannot use after the Apply. It repeats
+ * the entries of the other lists that are a dependency, and it adds the ones that only it shows.
  */
-export function toApplyCheck(input: ApplyCheckInput): PromotionApplyCheck {
-	const { plan, inventory, projectId, moves } = input;
+export function toPreviewCheck(input: ApplyCheckInput): PromotionPreviewCheck {
+	const { plan, inventory, moves } = input;
 	const projects = new Map(inventory.projects.map((project) => [project.id, project]));
 	const projectOf: ProjectLookup = (id) => {
 		const project = projects.get(id);
@@ -166,7 +173,7 @@ export function toApplyCheck(input: ApplyCheckInput): PromotionApplyCheck {
 			projectOf,
 		);
 
-	const result: PromotionBindingPreflightResult = {
+	const result: PromotionApplyCheck = {
 		missingProjects: plan.projectPlan.items
 			.filter(({ action }) => action === 'create')
 			.flatMap(({ sourceProjectId }) => {
@@ -187,6 +194,13 @@ export function toApplyCheck(input: ApplyCheckInput): PromotionApplyCheck {
 		accessRequirements: [],
 		conflicts: [],
 		warnings: [],
+		missingDependencies: missingWorkflowDependencies({
+			references: input.workflows,
+			inventory,
+			manifest: plan.manifest,
+			facts: input.dependencies,
+			projectOf,
+		}),
 	};
 
 	const handled = new Set<BlockingIssue>();
@@ -206,21 +220,33 @@ export function toApplyCheck(input: ApplyCheckInput): PromotionApplyCheck {
 		}
 	}
 
+	// A project-wide blocker names the project whose plan raised it. An issue across projects
+	// names the first planned project.
+	const scopeProjects = new Map(
+		plan.scopes.flatMap(({ project, plan: scope }) =>
+			scope.blockingIssues.map((issue) => [issue, project.id] as const),
+		),
+	);
+	const fallbackProjectId = plan.scopes[0]?.project.id ?? inventory.projects[0]?.id ?? '';
+
 	for (const issue of plan.issues) {
 		if (handled.has(issue)) continue;
 		result.conflicts.push(
-			describeIssue(issue, projectId, { inventory, projectOf, consumersOfIds }),
+			describeIssue(issue, scopeProjects.get(issue) ?? fallbackProjectId, {
+				inventory,
+				projectOf,
+				consumersOfIds,
+			}),
 		);
 	}
 
 	return {
-		preflight: {
-			...result,
-			missingBindings: sortedByJson(result.missingBindings),
-			accessRequirements: sortedByJson(result.accessRequirements),
-			conflicts: sortedByJson(result.conflicts),
-			warnings: sortedByJson(result.warnings),
-		},
+		...result,
+		missingBindings: sortedByJson(result.missingBindings),
+		accessRequirements: sortedByJson(result.accessRequirements),
+		conflicts: sortedByJson(result.conflicts),
+		warnings: sortedByJson(result.warnings),
+		missingDependencies: sortDependencies(result.missingDependencies),
 		movedWorkflows: moves.workflows,
 		movedFolders: moves.folders,
 	};
@@ -363,10 +389,10 @@ function describeIssue(
  * import cannot see. Every other credential issue comes from the plan.
  */
 function addCredentialRules(
-	{ plan, inventory, credentials }: ApplyCheckInput,
+	{ plan, inventory, credentials, dependencies }: ApplyCheckInput,
 	consumersOfIds: (consumers: readonly PackageRequirementConsumer[]) => PromotionBindingConsumer[],
 	projectOf: ProjectLookup,
-	result: PromotionBindingPreflightResult,
+	result: PromotionApplyCheck,
 	handled: Set<BlockingIssue>,
 ): void {
 	const issuesById = new Map<
@@ -405,6 +431,30 @@ function addCredentialRules(
 	type Binding = { reference: CredentialReference; consumers: PromotionBindingConsumer[] };
 	const missing = new Map<string, Binding & { file: InventoryCredential; projectId: string }>();
 	const access = new Map<string, Binding>();
+	// A workflow file holds no credential name, so a credential without a file takes the name of
+	// its requirement row.
+	const rowNames = new Map(
+		(plan.manifest.requirements?.credentials ?? []).map(({ id, name }) => [id, name ?? id]),
+	);
+	// The list names a credential once for each reason, also when two projects raise the issue.
+	const listed = new Map<string, PromotionMissingDependency>();
+	const list = (
+		sourceId: string,
+		{ reference, consumers }: Binding,
+		reason: PromotionMissingDependencyReason,
+		accessible = true,
+	) => {
+		const key = JSON.stringify([sourceId, reason]);
+		listed.set(key, {
+			kind: 'credential',
+			id: sourceId,
+			name: reference.file ? reference.name : (rowNames.get(sourceId) ?? sourceId),
+			credentialType: reference.expectedTypes[0],
+			...placementOf(reason, accessible),
+			blocking: true,
+			consumers: mergeConsumers(listed.get(key)?.consumers, consumers),
+		});
+	};
 	for (const [sourceId, issues] of issuesById) {
 		const reference = references.get(sourceId);
 		if (!reference || reference.expectedTypes.length > 1) continue;
@@ -429,25 +479,29 @@ function addCredentialRules(
 			handled.add(issue);
 			if (issue.kind === 'unknown_type') {
 				result.conflicts.push({ ...conflict(issue), code: 'unknown-type' });
+				list(sourceId, { reference, consumers }, 'unknown-type');
 			} else if (issue.kind === 'type_mismatch') {
 				result.conflicts.push({
 					...conflict(issue),
 					code: 'type-mismatch',
 					targetType: issue.actualType ?? '',
 				});
+				list(sourceId, { reference, consumers }, 'type-mismatch');
 			} else if (issue.reason === 'incompatible-usage-scope') {
 				result.conflicts.push({
 					...conflict(issue),
 					code: 'incompatible-usage-scope',
 					usageScope: 'instance',
 				});
+				list(sourceId, { reference, consumers }, 'incompatible-usage-scope');
 			} else if (issue.reason === 'access-required') {
 				access.set(sourceId, {
 					reference,
 					consumers: mergeConsumers(access.get(sourceId)?.consumers, consumers),
 				});
 			} else if (!file || file.projectId === null) {
-				result.conflicts.push({ ...conflict(issue), code: 'unknown-owner' });
+				// Nobody can create a credential that has no owner project on the branch.
+				list(sourceId, { reference, consumers }, 'not-on-branch', false);
 			} else {
 				missing.set(sourceId, {
 					reference,
@@ -469,9 +523,17 @@ function addCredentialRules(
 			credentialType: expectedTypes[0],
 			consumers,
 		});
+		list(sourceId, { reference, consumers }, 'not-shared');
 	}
 	for (const [sourceId, { reference, file, projectId, consumers }] of missing) {
 		const { name, expectedTypes } = reference;
+		const canCreate =
+			consumers.some(({ project }) => project.id === projectId) ||
+			dependencies.credentialProjectIds.has(projectId);
+		list(sourceId, { reference, consumers }, 'not-on-instance', canCreate);
+		// The binding names the owner project and holds the expressions of the credential, so only
+		// a user who can create the credential there gets it.
+		if (!canCreate) continue;
 		result.missingBindings.push({
 			kind: 'credential',
 			sourceId,
@@ -482,6 +544,7 @@ function addCredentialRules(
 			...(file.credential.data !== undefined ? { expressionData: file.credential.data } : {}),
 		});
 	}
+	result.missingDependencies.push(...listed.values());
 }
 
 /**
@@ -491,7 +554,7 @@ function addCredentialRules(
 function addVariableRules(
 	{ plan, variables }: ApplyCheckInput,
 	projectOf: ProjectLookup,
-	result: PromotionBindingPreflightResult,
+	result: PromotionApplyCheck,
 	handled: Set<BlockingIssue>,
 ): void {
 	// Scopes of each matched variable, by consumer project.
@@ -537,6 +600,13 @@ function addVariableRules(
 				consumers,
 				...(file.variable.value !== undefined ? { sourceValue: file.variable.value } : {}),
 			});
+			result.missingDependencies.push({
+				kind: 'variable',
+				name,
+				...placementOf('not-on-instance', true),
+				blocking: true,
+				consumers,
+			});
 		}
 		if (declared === 'global') {
 			const shadowing = workflows.filter((workflow) => scopesIn(workflow).includes('project'));
@@ -580,26 +650,4 @@ function sortedByJson<T>(entries: T[]): T[] {
 		.map((entry) => [canonicalJson(entry), entry] as const)
 		.sort(([a], [b]) => compare(a, b))
 		.map(([, entry]) => entry);
-}
-
-/** JSON with object keys in a fixed order, so equal values give equal text. */
-function canonicalJson(value: unknown): string {
-	return JSON.stringify(value, (_key, nested: unknown) =>
-		nested !== null && typeof nested === 'object' && !Array.isArray(nested)
-			? Object.fromEntries(Object.entries(nested).sort(([a], [b]) => compare(a, b)))
-			: nested,
-	);
-}
-
-/**
- * A hash of the resources and the check. It leaves out `changes` and `dependencies`: they come
- * from the same data, and `changes` holds a save time.
- */
-export function previewRevision(
-	resources: PromotionResource[],
-	check: PromotionApplyCheck,
-): string {
-	return createHash('sha256')
-		.update(canonicalJson({ schemaVersion: PREVIEW_SCHEMA_VERSION, resources, check }))
-		.digest('hex');
 }

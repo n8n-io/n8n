@@ -4,7 +4,7 @@ import { createComponentRenderer } from '@/__tests__/render';
 import router, { routes } from '@/app/router';
 import { VIEWS } from '@/app/constants';
 import { INSTANCE_AI_VIEW } from '@/features/ai/instanceAi/constants';
-import { PROMOTIONS_SETTINGS_VIEW } from '@/features/integrations/promotions.ee/promotions.constants';
+import { PROMOTIONS_SETTINGS_VIEW } from '@n8n/frontend-module-promotions';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { RESOURCE_CENTER_EXPERIMENT } from '@/app/constants/experiments';
 
@@ -22,6 +22,7 @@ import type { RouteRecordName } from 'vue-router';
 import type { MockInstance } from 'vitest';
 import * as init from '@/app/init';
 import { middleware } from '@/app/utils/rbac/middleware';
+import { registerModuleRoutes } from '@/app/moduleInitializer/moduleInitializer';
 
 const App = {
 	template: '<div />',
@@ -165,6 +166,54 @@ describe('router', () => {
 
 			await router.push(path);
 			expect(initializeAuthenticatedFeaturesSpy).toHaveBeenCalled();
+			expect(router.currentRoute.value.name).toBe(name);
+		},
+		20000,
+	);
+
+	test.each<[string, RouteRecordName, boolean, boolean]>([
+		['/settings/ai', VIEWS.WORKFLOWS, false, false],
+		['/settings/ai', VIEWS.AI_SETTINGS, true, false],
+		// The page also governs AI Builder data sharing, so the Builder alone must reach it.
+		['/settings/ai', VIEWS.AI_SETTINGS, false, true],
+	])(
+		'should resolve %s to %s when assistant is %s and builder is %s',
+		async (path, name, assistantEnabled, builderEnabled) => {
+			const rbacStore = useRBACStore();
+			rbacStore.setGlobalScopes(['aiAssistant:manage']);
+
+			settingsStore.settings.aiAssistant = {
+				enabled: assistantEnabled,
+				setup: assistantEnabled,
+				cloudUbbEnabled: false,
+			};
+			settingsStore.settings.aiBuilder = { enabled: builderEnabled, setup: builderEnabled };
+
+			await router.push(path);
+			expect(router.currentRoute.value.name).toBe(name);
+		},
+		20000,
+	);
+
+	test.each<[string, boolean, Scope[], RouteRecordName]>([
+		['without permission', true, [], VIEWS.WORKFLOWS],
+		['with reviews off', false, ['securitySettings:manage'], VIEWS.SECURITY_SETTINGS],
+		[
+			'with reviews on',
+			true,
+			['securitySettings:manage'],
+			VIEWS.SECURITY_WORKFLOW_REVIEW_INSTANCE_SETTINGS,
+		],
+	])(
+		'should resolve the workflow review project settings %s',
+		async (_case, reviewsEnabled, scopes, name) => {
+			const rbacStore = useRBACStore();
+
+			settingsStore.settings.enterprise.workflowReviews = true;
+			settingsStore.setWorkflowReviewsPolicy({ enabled: reviewsEnabled, alwaysRequired: false });
+			rbacStore.setGlobalScopes(scopes);
+
+			await router.push('/settings/security/workflow-reviews/project-requirements');
 			expect(router.currentRoute.value.name).toBe(name);
 		},
 		20000,
@@ -368,6 +417,11 @@ describe('router', () => {
 	});
 
 	describe('roles settings', () => {
+		// The roles routes come from the roles module, as in `main.ts`.
+		beforeAll(() => {
+			registerModuleRoutes(router);
+		});
+
 		beforeEach(async () => {
 			useRBACStore().setGlobalScopes(['role:manage']);
 			// Reset to a neutral route so each push re-triggers the guard.
@@ -389,18 +443,6 @@ describe('router', () => {
 		});
 	});
 
-	test('should set props: true for PROJECT_ROLE_SETTINGS route', () => {
-		const settingsRoute = routes.find((route) => route.path === '/settings');
-		const projectRolesRoute = settingsRoute?.children?.find(
-			(child) => child.path === 'project-roles',
-		);
-		const editRoleRoute = projectRolesRoute?.children?.find(
-			(child) => child.name === VIEWS.PROJECT_ROLE_SETTINGS,
-		);
-		expect(editRoleRoute?.props).toBe(true);
-		expect(editRoleRoute?.path).toBe('edit/:roleSlug');
-	});
-
 	describe('environments settings while the instance uses v2', () => {
 		beforeEach(() => {
 			router.addRoute(VIEWS.SETTINGS, {
@@ -410,7 +452,6 @@ describe('router', () => {
 			});
 			useRBACStore().setGlobalScopes(['sourceControl:manage']);
 			settingsStore.settings.activeModules = ['promotions'];
-			settingsStore.settings.envFeatureFlags = { N8N_ENV_FEAT_PROMOTIONS: 'true' };
 			useSourceControlStore().preferences.environmentsVersion = 'v2';
 		});
 

@@ -1,13 +1,11 @@
-import { ModuleRegistry } from '@n8n/backend-common';
-import { EventService } from '@n8n/backend-services';
-import { GlobalConfig } from '@n8n/config';
+import { getN8nVersion, ModuleRegistry } from '@n8n/backend-common';
+import { EventService, loginIdOf } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
 
-import { N8N_VERSION } from '@/constants';
 import { BadRequestError, ForbiddenError } from '@n8n/errors';
 
-import { buildImportResult, toPackageSummary } from './engine/import-result';
+import { emptyImportResult } from './engine/import-result';
 import { assertPackageImportApiKeyScopes, packageImportScopes } from './engine/import-gates';
 import { emitPackageImportedEvent, type ImportOutcome } from './engine/import-telemetry';
 import { N8nPackageParser } from './engine/n8n-package-parser';
@@ -21,6 +19,7 @@ import {
 	resolveFolderConflictPolicy,
 } from './entities/folder/folder-conflict-policy';
 import { FolderExporter } from './entities/folder/folder.exporter';
+import { PreferenceExporter } from './entities/preference/preference.exporter';
 import { ProjectExporter } from './entities/project/project.exporter';
 import { mergeRequirements } from './entities/requirements.types';
 import { TagExporter } from './entities/tag/tag.exporter';
@@ -53,10 +52,12 @@ import {
 	ExportDependencyPolicy,
 	ExportVersionPolicy,
 	OverwriteDeletionPolicy,
+	ProjectConflictPolicy,
 	LayoutConflictPolicy,
 	TagConflictPolicy,
 	ImportConflictPolicy,
 	WorkflowIdPolicy,
+	WorkflowPublishingPolicy,
 	type ExportPackageEventCounts,
 	type ExportPackageRequest,
 	type ExportPackageDirectoryResult,
@@ -73,9 +74,8 @@ import {
 	type PromotionLayoutProperties,
 	type ResolvedImportPackageRequest,
 	type ResolvedImportRequest,
-	createBindings,
 } from './n8n-packages.types';
-import { FORMAT_VERSION } from './spec/constants';
+import { EXTENDED_FORMAT_VERSION, FORMAT_VERSION } from './spec/constants';
 import {
 	packageManifestSchema,
 	type ManifestEntry,
@@ -85,13 +85,13 @@ import type { PackageRequirements } from './spec/requirements.schema';
 
 interface WrittenExport {
 	manifest: PackageManifest;
-	counts: ExportPackageEventCounts;
+	counts: ExportPackageEventCounts & { preferences?: number };
 	agentIds: string[];
 	workflowIds: string[];
 	folderIds: string[];
 	projectIds: string[];
 	credentialExportPolicy: CredentialExportPolicy;
-	includeArchivedWorkflows: boolean;
+	includeArchived: boolean;
 }
 
 type DirectoryProjectPackage =
@@ -103,13 +103,12 @@ type DirectoryProjectPackage =
  * left to the caller (`overwriteDeletionPolicy`): promotion passes `hard-delete` for diff convergence,
  * while the public selection import defaults to the safe `archive`. The caller also sets
  * `dataTableSchemaConflictPolicy`, which defaults to `fail`, `tagConflictPolicy`, which defaults to
- * `skip`, `credentialConflictPolicy`, which defaults to `keep-existing`, and `layoutConflictPolicy`,
- * which defaults to `fail`.
+ * `skip`, `credentialConflictPolicy`, which defaults to `keep-existing`, `layoutConflictPolicy`,
+ * which defaults to `fail`, and `publishingPolicy`, which defaults to `match-source`.
  */
 const CHERRY_PICK_IMPORT_POLICY = {
 	projectConflictPolicy: 'merge',
 	folderConflictPolicy: 'merge',
-	publishingPolicy: 'match-source',
 	missingNodeTypeMode: 'fail',
 	credentialMatchingMode: 'id-only',
 	credentialMissingMode: 'must-preexist',
@@ -124,6 +123,7 @@ const CHERRY_PICK_IMPORT_POLICY = {
 	| 'projectId'
 	| 'folderId'
 	| 'apiKeyScopes'
+	| 'publicApi'
 	| 'bindings'
 	| 'selection'
 	| 'overwriteDeletionPolicy'
@@ -133,19 +133,20 @@ const CHERRY_PICK_IMPORT_POLICY = {
 	| 'tagConflictPolicy'
 	| 'credentialConflictPolicy'
 	| 'layoutConflictPolicy'
+	| 'publishingPolicy'
 >;
 
 @Service()
 export class N8nPackagesService {
 	constructor(
 		private readonly projectExporter: ProjectExporter,
+		private readonly preferenceExporter: PreferenceExporter,
 		private readonly workflowExporter: WorkflowExporter,
 		private readonly folderExporter: FolderExporter,
 		private readonly credentialExporter: CredentialExporter,
 		private readonly dataTableExporter: DataTableExporter,
 		private readonly variableExporter: VariableExporter,
 		private readonly tagExporter: TagExporter,
-		private readonly globalConfig: GlobalConfig,
 		private readonly instanceSettings: InstanceSettings,
 		private readonly packageParser: N8nPackageParser,
 		private readonly packageImportConfig: PackageImportConfig,
@@ -172,9 +173,18 @@ export class N8nPackagesService {
 			...(result.workflowIds.length ? { workflowIds: result.workflowIds } : {}),
 			...(result.folderIds.length ? { folderIds: result.folderIds } : {}),
 			...(result.projectIds.length ? { projectIds: result.projectIds } : {}),
-			counts: result.counts,
+			counts: {
+				agents: result.counts.agents,
+				workflows: result.counts.workflows,
+				folders: result.counts.folders,
+				credentials: result.counts.credentials,
+				dataTables: result.counts.dataTables,
+				variables: result.counts.variables,
+				tags: result.counts.tags,
+			},
 			credentialExportPolicy: result.credentialExportPolicy,
-			includeArchivedWorkflows: result.includeArchivedWorkflows,
+			includeArchived: result.includeArchived,
+			loginId: loginIdOf(request.ctx),
 		});
 
 		return { stream, counts: result.counts };
@@ -210,23 +220,24 @@ export class N8nPackagesService {
 		const dependencyPolicy = request.dependencyPolicy ?? ExportDependencyPolicy.Fail;
 		const isReferenceOnly = dependencyPolicy === ExportDependencyPolicy.ReferenceOnly;
 
-		const includeTags = (request.includeTags ?? true) && !this.globalConfig.tags.disabled;
+		const includeTags = request.includeTags ?? true;
 		const versionPolicy = request.versionPolicy ?? ExportVersionPolicy.Latest;
 		const credentialExportPolicy =
 			request.credentialExportPolicy ?? CredentialExportPolicy.ExpressionValuesOnly;
-		const includeArchivedWorkflows = request.includeArchivedWorkflows ?? false;
+		const includeArchived = request.includeArchived ?? false;
 
 		const { folderExportResult, workflowExportResult, projectExportResult, agentExportResult } =
 			await this.exportSelectedEntities(writer, request, {
 				includeTags,
 				versionPolicy,
 				dependencyPolicy,
-				includeArchivedWorkflows,
+				includeArchived,
 			});
 
 		const allFoldersBeforeAutoInclude = [
 			...(folderExportResult?.entries ?? []),
 			...(projectExportResult?.folderEntries ?? []),
+			...(agentExportResult?.folderEntries ?? []),
 		];
 		const allProjectsBeforeAutoInclude = [
 			...(projectExportResult?.entries ?? []),
@@ -350,6 +361,7 @@ export class N8nPackagesService {
 			credentialExportPolicy,
 			// Routes project-owned credentials into their project namespace; others stay top-level.
 			projectTargetsById,
+			additionalCredentialIds: request.projectCredentialIds,
 		});
 
 		const dataTableExportResult = await this.dataTableExporter.export({
@@ -389,12 +401,20 @@ export class N8nPackagesService {
 			nodeTypes: collectNodeTypeUsage(requirements.nodeTypes),
 		});
 
+		const preferencesIncluded = request.includePreferences || !!request.preferenceIds?.length;
+		const preferenceEntries = await this.preferenceExporter.export(
+			request,
+			writer,
+			projectTargetsById,
+		);
 		const agentEntries = agentExportResult?.agentEntries ?? [];
 		const written = {
-			packageFormatVersion: FORMAT_VERSION,
-			sourceN8nVersion: N8N_VERSION,
+			packageFormatVersion: preferencesIncluded ? EXTENDED_FORMAT_VERSION : FORMAT_VERSION,
+			...(preferencesIncluded ? { preferences: preferenceEntries } : {}),
+			sourceN8nVersion: getN8nVersion(),
 			sourceId: this.instanceSettings.instanceId,
 			...(agentEntries.length > 0 ? { agents: agentEntries } : {}),
+			...(agentExportResult?.skillEntries.length ? { skills: agentExportResult.skillEntries } : {}),
 			...(credentialExportResult.entries.length > 0
 				? { credentials: credentialExportResult.entries }
 				: {}),
@@ -414,7 +434,8 @@ export class N8nPackagesService {
 
 		await writer.writeFile('manifest.json', formatEntityFile(manifest));
 
-		const counts: ExportPackageEventCounts = {
+		const counts: ExportPackageEventCounts & { preferences?: number } = {
+			...(preferencesIncluded ? { preferences: preferenceEntries.length } : {}),
 			agents: agentEntries.length,
 			workflows: allWorkflowsInPackage.length,
 			folders: allFolders.length,
@@ -432,7 +453,7 @@ export class N8nPackagesService {
 			folderIds: allFolders.map(({ id }) => id),
 			projectIds: allProjects.map(({ id }) => id),
 			credentialExportPolicy,
-			includeArchivedWorkflows,
+			includeArchived,
 		};
 	}
 
@@ -443,13 +464,13 @@ export class N8nPackagesService {
 			includeTags: boolean;
 			versionPolicy: ExportVersionPolicy;
 			dependencyPolicy: ExportDependencyPolicy;
-			includeArchivedWorkflows: boolean;
+			includeArchived: boolean;
 		},
 	) {
 		const workflowIds = request.workflowIds ?? [];
 		const folderIds = request.folderIds ?? [];
 		const projectIds = request.projectIds ?? [];
-		const { includeTags, versionPolicy, dependencyPolicy, includeArchivedWorkflows } = options;
+		const { includeTags, versionPolicy, dependencyPolicy, includeArchived } = options;
 
 		const folderExportResult =
 			folderIds.length > 0
@@ -459,7 +480,8 @@ export class N8nPackagesService {
 						writer,
 						includeTags,
 						versionPolicy,
-						includeArchivedWorkflows,
+						includeArchived,
+						includeAgentFolders: request.includeAgents !== false,
 					})
 				: undefined;
 
@@ -485,10 +507,12 @@ export class N8nPackagesService {
 						user: request.user,
 						projectIds,
 						workflowIds: request.projectWorkflowIds,
+						folderIds: request.projectFolderIds,
 						writer,
 						includeTags,
 						versionPolicy,
-						includeArchivedWorkflows,
+						includeArchived,
+						includeAgentFolders: request.includeAgents !== false,
 					})
 				: undefined;
 
@@ -499,11 +523,17 @@ export class N8nPackagesService {
 						user: request.user,
 						writer,
 						agentIds: request.agentIds,
+						folderIds: folderExportResult?.entries.map(({ id }) => id),
 						projectIds,
 						projectWorkflowIds: request.projectWorkflowIds,
 						versionPolicy,
 						dependencyPolicy,
+						includeArchived,
 						projectTargetsById: projectExportResult?.projectTargetsById,
+						existingFolderEntries: [
+							...(projectExportResult?.folderEntries ?? []),
+							...(folderExportResult?.entries ?? []),
+						],
 					});
 
 		return { folderExportResult, workflowExportResult, projectExportResult, agentExportResult };
@@ -600,10 +630,24 @@ export class N8nPackagesService {
 			if (!allowAgents) {
 				throw new BadRequestError('Agent packages require the ordinary archive import endpoint.');
 			}
+
 			if (!this.moduleRegistry.isActive('agents')) {
 				throw new BadRequestError('The Agents module is not enabled.');
 			}
 		}
+
+		if (!allowAgents && manifest.folders?.length) {
+			const prefixes = ['', ...(manifest.projects ?? []).map(({ target }) => `${target}/`)];
+
+			for (const prefix of prefixes) {
+				const folders = await this.packageParser.getFolders(reader, prefix);
+
+				if (folders.some((folder) => folder.resourceType === 'agent')) {
+					throw new BadRequestError('Agent folders require the ordinary archive import endpoint.');
+				}
+			}
+		}
+
 		return manifest;
 	}
 
@@ -701,9 +745,13 @@ export class N8nPackagesService {
 
 		return {
 			user: request.user,
+			publicApi: request.publicApi,
+			...(request.ctx !== undefined ? { ctx: request.ctx } : {}),
 			...(request.apiKeyScopes !== undefined ? { apiKeyScopes: request.apiKeyScopes } : {}),
 			...(request.bindings !== undefined ? { bindings: request.bindings } : {}),
 			...CHERRY_PICK_IMPORT_POLICY,
+			preferenceConflictPolicy: request.preferenceConflictPolicy,
+			projectConflictPolicy: request.projectConflictPolicy ?? ProjectConflictPolicy.Merge,
 			overwriteDeletionPolicy: request.overwriteDeletionPolicy ?? OverwriteDeletionPolicy.Archive,
 			conflictPolicy: request.conflictPolicy ?? ImportConflictPolicy.NewVersion,
 			idPolicy: request.idPolicy ?? WorkflowIdPolicy.Source,
@@ -716,6 +764,7 @@ export class N8nPackagesService {
 			...(request.credentialPersonalRoute !== undefined
 				? { credentialPersonalRoute: request.credentialPersonalRoute }
 				: {}),
+			publishingPolicy: request.publishingPolicy ?? WorkflowPublishingPolicy.MatchSource,
 			selection,
 		};
 	}
@@ -803,6 +852,7 @@ function isProjectPackage(manifest: PackageManifest): boolean {
 function hasContentWithoutProjects(manifest: PackageManifest): boolean {
 	return (
 		[
+			manifest.preferences,
 			manifest.workflows,
 			manifest.folders,
 			manifest.credentials,
@@ -811,21 +861,4 @@ function hasContentWithoutProjects(manifest: PackageManifest): boolean {
 			manifest.tags,
 		].some((entries) => (entries?.length ?? 0) > 0) || manifest.requirements !== undefined
 	);
-}
-
-function emptyImportResult(manifest: PackageManifest): ImportResult {
-	return buildImportResult({
-		package: toPackageSummary(manifest),
-		agentOutcomes: [],
-		workflows: [],
-		removedWorkflows: [],
-		removedFolders: [],
-		folders: [],
-		projects: [],
-		bindings: createBindings(),
-		credentials: { matched: [], stubbed: [], seeded: [], incomplete: [], updated: [] },
-		dataTables: { matched: 0, created: 0, updated: 0 },
-		variables: { matched: [], created: [], stubbed: [], updated: [], missing: [] },
-		tags: { matched: [], created: [], renamed: [], reconciled: [], skipped: [] },
-	});
 }

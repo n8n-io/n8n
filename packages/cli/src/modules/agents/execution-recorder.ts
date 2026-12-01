@@ -3,8 +3,10 @@ import {
 	applyForwardedChildChunk,
 	emptyChildTrace,
 	settleChildTrace,
+	WORKFLOW_WAIT_SUSPEND_TYPE,
 	type PersistedChildTrace,
 	type AgentBackgroundJobSignal,
+	type ToolCallSimulation,
 } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 import { isSensitiveKey } from '@n8n/utils/redaction/sensitive-key';
@@ -251,6 +253,10 @@ export type TimelineEvent =
 			 */
 			nodeParameters?: Record<string, unknown>;
 			childTrace?: PersistedChildTrace;
+			/** Host-only data from the tool's `toTraceOutput`, e.g. recalled memory entry ids. */
+			traceOutput?: unknown;
+			/** How the tool call ran in a test run (safe testing). */
+			simulation?: ToolCallSimulation;
 	  }
 	| {
 			type: 'suspension';
@@ -313,16 +319,26 @@ export class ExecutionRecorder {
 	) {
 		this.startTime = startedAt.getTime();
 		this.registry = registry ?? new Map();
+
 		if (backgroundJobSignal) {
 			this.timeline.push({
 				type: 'background-task-signal',
 				timestamp: this.startTime,
 				signal: {
-					tasks: backgroundJobSignal.tasks.map(({ id, title, kind, status }) => ({
+					...(backgroundJobSignal.isFinal ? { isFinal: true } : {}),
+					tasks: backgroundJobSignal.tasks.map(({ id, title, kind, status, files }) => ({
 						id,
 						title: scrubSecretsInText(title),
 						kind,
 						status,
+						...(files?.length
+							? {
+									files: files.map((file) => ({
+										...file,
+										fileName: scrubSecretsInText(file.fileName),
+									})),
+								}
+							: {}),
 					})),
 				},
 			});
@@ -384,6 +400,17 @@ export class ExecutionRecorder {
 	recordHitlResponse(toolCallId: string, response: unknown): void {
 		this.flushReasoningBuffer();
 		this.flushTextBuffer();
+		// The workflow wake-up arrives before its approval result is read.
+		const wakeUp = this.timeline.findIndex(
+			(event) =>
+				event.type === 'hitl-response' &&
+				event.toolCallId === toolCallId &&
+				isRecord(event.response) &&
+				event.response.type === 'workflow_finished',
+		);
+		if (wakeUp !== -1 && isRecord(response) && typeof response.approved === 'boolean') {
+			this.timeline.splice(wakeUp, 1);
+		}
 		this.appendCompletedEvent({
 			type: 'hitl-response',
 			toolCallId,
@@ -435,7 +462,11 @@ export class ExecutionRecorder {
 	}
 
 	/** Feed a stream chunk into the recorder. */
-	record(chunk: StreamChunk): void {
+	record(
+		chunk:
+			| StreamChunk
+			| ((StreamChunk & { type: 'tool-result' }) & { simulation?: ToolCallSimulation }),
+	): void {
 		switch (chunk.type) {
 			case 'text-delta':
 				this.flushReasoningBuffer();
@@ -465,6 +496,21 @@ export class ExecutionRecorder {
 			case 'tool-call':
 				this.recordToolCall(chunk.toolCallId, chunk.toolName, chunk.input);
 				break;
+			case 'tool-approval':
+				if (chunk.phase === 'resolved') {
+					this.recordHitlResponse(chunk.toolCallId, chunk.response);
+				} else {
+					this.flushReasoningBuffer();
+					this.flushTextBuffer();
+					this.appendCompletedEvent({
+						type: 'suspension',
+						toolName: chunk.toolName,
+						toolCallId: chunk.toolCallId,
+						timestamp: Date.now(),
+						suspendPayload: sanitizeExecutionLogValue(chunk.request),
+					});
+				}
+				break;
 			case 'tool-execution-start':
 				this.recordToolExecutionStart(chunk.toolCallId, chunk.startTime);
 				break;
@@ -492,13 +538,7 @@ export class ExecutionRecorder {
 				break;
 			}
 			case 'tool-result':
-				this.recordToolResult(
-					chunk.toolCallId,
-					chunk.toolName,
-					chunk.output,
-					chunk.isError === true,
-					chunk.canceled === true,
-				);
+				this.recordToolResult(chunk);
 				break;
 			case 'usage':
 				this.usage = {
@@ -537,6 +577,21 @@ export class ExecutionRecorder {
 				this.flushReasoningBuffer();
 				this.flushTextBuffer();
 				this._suspended = true;
+				if (
+					isRecord(chunk.suspendPayload) &&
+					chunk.suspendPayload.type === WORKFLOW_WAIT_SUSPEND_TYPE &&
+					!this.timeline.some(
+						(event) => event.type === 'hitl-response' && event.toolCallId === chunk.toolCallId,
+					) &&
+					this.timeline.some(
+						(event) =>
+							event.type === 'suspension' &&
+							event.toolCallId === chunk.toolCallId &&
+							isRecord(event.suspendPayload) &&
+							event.suspendPayload.type === 'approval',
+					)
+				)
+					break;
 				this.appendCompletedEvent({
 					type: 'suspension',
 					toolName: chunk.toolName ?? '',
@@ -743,15 +798,21 @@ export class ExecutionRecorder {
 	 * registry so workflow rows and execution-log links still render.
 	 */
 	private recordToolResult(
-		toolCallId: string,
-		name: string,
-		output: unknown,
-		isError: boolean,
-		canceled: boolean,
+		chunk: (StreamChunk & { type: 'tool-result' }) & { simulation?: ToolCallSimulation },
 	): void {
+		const { toolCallId, toolName: name, output } = chunk;
+		// The detail can hold a raw simulator error, so it is scrubbed like the output.
+		const simulation =
+			chunk.simulation?.detail !== undefined
+				? { ...chunk.simulation, detail: scrubSecretsInText(chunk.simulation.detail) }
+				: chunk.simulation;
+		const isError = chunk.isError === true;
+		const canceled = chunk.canceled === true;
 		const recordedOutput = sanitizeExecutionLogValue(
 			isError ? normaliseToolErrorOutput(output) : output,
 		);
+		const traceOutput =
+			chunk.traceOutput !== undefined ? sanitizeExecutionLogValue(chunk.traceOutput) : undefined;
 
 		const pendingTimeline = [...this.timeline]
 			.reverse()
@@ -764,6 +825,8 @@ export class ExecutionRecorder {
 			pendingTimeline.output = recordedOutput;
 			pendingTimeline.success = !isError;
 			if (canceled) pendingTimeline.canceled = true;
+			if (traceOutput !== undefined) pendingTimeline.traceOutput = traceOutput;
+			if (simulation) pendingTimeline.simulation = simulation;
 			// `tool-execution-end` (real per-tool finish) normally closed this entry
 			// already; only fall back to the batched result time if it never fired.
 			if (pendingTimeline.endTime === 0) {
@@ -796,6 +859,8 @@ export class ExecutionRecorder {
 			endTime: now,
 			success: !isError,
 			...(canceled ? { canceled: true } : {}),
+			...(traceOutput !== undefined ? { traceOutput } : {}),
+			...(simulation ? { simulation } : {}),
 			workflowId: entry?.workflowId,
 			workflowName: entry?.workflowName,
 			triggerType: entry?.triggerType,

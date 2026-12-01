@@ -9,11 +9,13 @@ import { deriveServiceName } from '@/features/credentials/templatedAuth.utils';
 import NodeCredentials from '@/features/credentials/components/NodeCredentials.vue';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import type { ICredentialsResponse } from '@/features/credentials/credentials.types';
+import { toOverrideCredentials } from '@/features/credentials/credentials.utils';
 import { useQuickConnect } from '@/features/credentials/quickConnect/composables/useQuickConnect';
 import type { INodeUi, INodeUpdatePropertiesInformation } from '@/Interface';
 import {
 	GENERIC_AUTH_CREDENTIAL_TYPES,
 	TEMPLATED_CUSTOM_AUTH_CREDENTIAL_TYPE,
+	type InstanceAiConfirmRequest,
 	type InstanceAiCredentialFlow,
 	type InstanceAiCredentialRequest,
 } from '@n8n/api-types';
@@ -25,27 +27,40 @@ import { v4 as uuidv4 } from 'uuid';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
-import { useThread } from '../instanceAi.store';
 import { useInstanceAiCredentialHelp } from '../composables/useInstanceAiCredentialHelp';
 import { useBrowserUseConnection } from '../composables/useBrowserUseConnection';
+import { useAssistantRuntime } from '../assistantRuntime';
 import { AI_GATEWAY_MANAGED_TAG, INSTANCE_AI_BROWSER_CREDENTIAL_SETUP_ENABLED } from '../constants';
 import ConfirmationFooter from './ConfirmationFooter.vue';
 
 type CredentialSetupChoice = 'ai' | 'manual';
 
 const props = defineProps<{
-	requestId: string;
 	credentialRequests: InstanceAiCredentialRequest[];
 	message: string;
 	projectId?: string;
 	credentialFlow?: InstanceAiCredentialFlow;
 	requireUserSelection?: boolean;
+	/** The thread that the telemetry reports. */
+	threadId: string;
+	/** Joins the telemetry with the "Builder asked for input" event of this card. */
+	inputThreadId?: string;
+	/**
+	 * Raised by the parent when it could not send the answer. The card shows the
+	 * form again, with the user's selections, so the user can try again.
+	 */
+	failedAttempts?: number;
+}>();
+
+const emit = defineEmits<{
+	/** The user's answer and how it resolves the card. The parent sends it. */
+	decide: [body: InstanceAiConfirmRequest, resolution: 'approved' | 'deferred'];
 }>();
 
 const i18n = useI18n();
 const telemetry = useTelemetry();
 const rootStore = useRootStore();
-const thread = useThread();
+const runtime = useAssistantRuntime();
 const credentialsStore = useCredentialsStore();
 const uiStore = useUIStore();
 const { ensureConnected: ensureBrowserConnected } = useBrowserUseConnection();
@@ -76,6 +91,14 @@ const isFinalize = computed(() => props.credentialFlow?.stage === 'finalize');
 
 const isSubmitted = ref(false);
 const isDeferred = ref(false);
+
+watch(
+	() => props.failedAttempts,
+	() => {
+		isSubmitted.value = false;
+		isDeferred.value = false;
+	},
+);
 
 const selections = ref<Record<string, string | null>>({});
 /** Credential types the user explicitly skipped via "Later" on their step, distinct from never-visited types. */
@@ -272,7 +295,7 @@ watch(
 		if (nowReady && !wasReady) {
 			if (requiresExplicitContinue.value) return;
 			await nextTick();
-			await handleContinue();
+			handleContinue();
 		}
 	},
 	{ immediate: true },
@@ -291,7 +314,10 @@ onMounted(async () => {
 	try {
 		await Promise.all([
 			props.projectId
-				? credentialsStore.fetchUsableCredentials({ projectId: props.projectId })
+				? credentialsStore.fetchUsableCredentials({
+						projectId: props.projectId,
+						forAssistant: true,
+					})
 				: credentialsStore.fetchAllCredentials(),
 			credentialsStore.fetchCredentialTypes(false),
 		]);
@@ -350,19 +376,11 @@ const hasExistingCredentials = computed(() => {
 const dropdownCredentials = computed<ICredentialsResponse[] | undefined>(() => {
 	const req = currentRequest.value;
 	if (!req?.existingCredentials?.length) return undefined;
-	return req.existingCredentials.map((c) => {
-		const stored = credentialsStore.getCredentialById(c.id);
-		return stored && stored.type === req.credentialType
-			? stored
-			: {
-					id: c.id,
-					name: c.name,
-					type: req.credentialType,
-					isManaged: false,
-					createdAt: '',
-					updatedAt: '',
-				};
-	});
+	return toOverrideCredentials(
+		req.existingCredentials,
+		req.credentialType,
+		credentialsStore.getCredentialById,
+	);
 });
 
 function hasEasySetup(credentialType: string): boolean {
@@ -497,8 +515,6 @@ function onCredentialSelected(
 }
 
 function trackCredentialInput() {
-	const tc = thread.findToolCallByRequestId(props.requestId);
-	const inputThreadId = tc?.confirmation?.inputThreadId ?? '';
 	const provided: Array<{ label: string; options: string[]; option_chosen: string }> = [];
 	const skipped: Array<{ label: string; options: string[] }> = [];
 	for (const req of props.credentialRequests) {
@@ -510,17 +526,18 @@ function trackCredentialInput() {
 		}
 	}
 	telemetry.track('User finished providing input', {
-		thread_id: thread.id,
-		input_thread_id: inputThreadId,
+		thread_id: props.threadId,
+		input_thread_id: props.inputThreadId ?? '',
 		instance_id: rootStore.instanceId,
 		type: 'credential-setup',
 		provided_inputs: provided,
 		skipped_inputs: skipped,
 		num_tasks: props.credentialRequests.length,
+		runtime,
 	});
 }
 
-async function handleContinue() {
+function handleContinue() {
 	// Guards against a double submit when a per-step skip in handleLater and
 	// the allHandled/anySelected watcher both become ready from the same tick.
 	if (isSubmitted.value) return;
@@ -533,33 +550,14 @@ async function handleContinue() {
 	trackCredentialInput();
 
 	isSubmitted.value = true;
-
-	const success = await thread.confirmAction(props.requestId, {
-		kind: 'credentialSelection',
-		credentials,
-	});
-	if (success) {
-		thread.resolveConfirmation(props.requestId, 'approved');
-	} else {
-		isSubmitted.value = false;
-	}
+	emit('decide', { kind: 'credentialSelection', credentials }, 'approved');
 }
 
 /** Whole-card deferral: every step is left unresolved and the card resolves as deferred. */
-async function deferWholeCard() {
+function deferWholeCard() {
 	isSubmitted.value = true;
 	isDeferred.value = true;
-
-	const success = await thread.confirmAction(props.requestId, {
-		kind: 'approval',
-		approved: false,
-	});
-	if (success) {
-		thread.resolveConfirmation(props.requestId, 'deferred');
-	} else {
-		isSubmitted.value = false;
-		isDeferred.value = false;
-	}
+	emit('decide', { kind: 'approval', approved: false }, 'deferred');
 }
 
 async function handleLater() {
@@ -571,7 +569,7 @@ async function handleLater() {
 		if (showSetupChoice.value) {
 			trackSetupChoiceClicked('skip');
 		}
-		await deferWholeCard();
+		deferWholeCard();
 		return;
 	}
 
@@ -607,12 +605,12 @@ async function handleLater() {
 			}
 			return;
 		}
-		await handleContinue();
+		handleContinue();
 		return;
 	}
 
 	trackCredentialInput();
-	await deferWholeCard();
+	deferWholeCard();
 }
 
 const browserConnectionState = computed(() =>
@@ -658,18 +656,9 @@ function handleSetupManually() {
 	openCreateCredential();
 }
 
-async function submitAutoSetup(credentialType: string, attemptId: string) {
+function submitAutoSetup(credentialType: string, attemptId: string) {
 	isSubmitted.value = true;
-	const success = await thread.confirmAction(props.requestId, {
-		kind: 'credentialAutoSetup',
-		credentialType,
-		attemptId,
-	});
-	if (success) {
-		thread.resolveConfirmation(props.requestId, 'approved');
-	} else {
-		isSubmitted.value = false;
-	}
+	emit('decide', { kind: 'credentialAutoSetup', credentialType, attemptId }, 'approved');
 }
 
 async function handleSetupAutomatically() {
@@ -680,7 +669,7 @@ async function handleSetupAutomatically() {
 	trackSetupChoiceClicked('ai', attemptId);
 
 	if (!(await ensureBrowserConnected('credential_setup'))) return;
-	await submitAutoSetup(credentialType, attemptId);
+	submitAutoSetup(credentialType, attemptId);
 }
 </script>
 
@@ -726,6 +715,7 @@ async function handleSetupAutomatically() {
 								:project-id="projectId"
 								:suggested-credential-name="currentRequest.suggestedName"
 								standalone
+								for-assistant
 								hide-issues
 								:instance-ai-credential-help="instanceAiCredentialHelp"
 								:skip-auto-select="

@@ -4,17 +4,21 @@ import { resolve } from 'node:path';
 const markdownStyles = readFileSync(resolve(process.cwd(), 'src/css/markdown.scss'), 'utf8');
 
 function ruleBody(selector: string) {
-	const start = markdownStyles.indexOf(`${selector} {`);
+	const lines = markdownStyles.split('\n');
+	const start = lines.findIndex((line) => line.trim() === `${selector} {`);
 	expect(start).toBeGreaterThanOrEqual(0);
-	return markdownStyles.slice(start, markdownStyles.indexOf('}', start));
+	const rule = lines.slice(start).join('\n');
+	return rule.slice(0, rule.indexOf('}'));
 }
 
 describe('Markdown consumer style contracts', () => {
-	it('inherits base text styles unless the consumer sets an override', () => {
+	it('uses default text styles unless the consumer sets an override', () => {
 		const root = ruleBody('.n8n-markdown');
-		expect(root).toContain('color: var(--n8n-markdown--color, inherit)');
-		expect(root).toContain('font-size: var(--n8n-markdown--font-size--base, inherit)');
-		expect(root).toContain('line-height: inherit');
+		expect(root).toContain(
+			'color: var(--n8n-markdown--color, color-mix(in oklch, var(--text-color), transparent 10%))',
+		);
+		expect(root).toContain('font-size: var(--n8n-markdown--font-size--base, var(--font-size--md))');
+		expect(root).toContain('line-height: var(--n8n-markdown--line-height, var(--line-height--xl))');
 	});
 
 	it('keeps the chat inline code background override', () => {

@@ -1,20 +1,25 @@
 <script lang="ts" setup>
+import TimeAgo from '@/app/components/TimeAgo.vue';
 import AgentPersonalisationIcon from '@/features/agents/components/AgentPersonalisationIcon.vue';
 import { getAgent } from '@/features/agents/composables/useAgentApi';
-import type { AgentResource } from '@/features/agents/types';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import type { AgentPersonalisation } from '@n8n/api-types';
 import { N8nBadge, N8nCard, N8nIcon, N8nText, type IconName } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, inject, ref, watch } from 'vue';
+import { I18nT } from 'vue-i18n';
+import { useArtifactLinks } from '../artifactLinks';
 
 const i18n = useI18n();
+const { openArtifactInNewTab } = useArtifactLinks();
 
 const props = defineProps<{
 	type: 'workflow' | 'data-table' | 'agent';
 	name: string;
 	resourceId: string;
 	projectId?: string;
-	metadata?: string;
+	/** When the tool call that produced the artifact finished. Omit while it runs. */
+	completedAt?: string;
 	archived?: boolean;
 }>();
 
@@ -36,7 +41,12 @@ const iconMap: Record<string, IconName> = {
 
 const icon = computed(() => iconMap[props.type] ?? 'file');
 const rootStore = useRootStore();
-const personalisation = ref<NonNullable<AgentResource['schema']>['personalisation']>();
+const createdDate = computed(() =>
+	props.completedAt
+		? new Date(props.completedAt).toLocaleDateString(i18n.locale, { day: 'numeric', month: 'long' })
+		: '',
+);
+const personalisation = ref<AgentPersonalisation>();
 
 watch(
 	() => [props.type, props.projectId, props.resourceId] as const,
@@ -50,7 +60,7 @@ watch(
 
 		try {
 			const agent = await getAgent(rootStore.restApiContext, projectId, resourceId);
-			if (active) personalisation.value = agent.schema?.personalisation;
+			if (active) personalisation.value = agent.config?.personalisation;
 		} catch {
 			/** Keep the default icon when agent details are not available. */
 		}
@@ -58,34 +68,19 @@ watch(
 	{ immediate: true },
 );
 
-function projectResourceUrl(projectId: string | undefined, resourceType: 'data-table' | 'agent') {
-	if (resourceType === 'agent') {
-		return projectId ? `/projects/${projectId}/agents/${props.resourceId}` : '/home/agents';
+function handleClick(e: MouseEvent) {
+	if (e.metaKey || e.ctrlKey) {
+		openArtifactInNewTab(props.type, props.resourceId, props.projectId);
+		return;
 	}
 
-	return projectId ? `/projects/${projectId}/datatables/${props.resourceId}` : '/data-tables';
-}
-
-function handleClick(e: MouseEvent) {
 	if (props.type === 'workflow') {
-		if (e.metaKey || e.ctrlKey) {
-			window.open(`/workflow/${props.resourceId}`, '_blank');
-			return;
-		}
 		openPreview?.(props.resourceId);
 	} else if (props.type === 'data-table') {
-		if (e.metaKey || e.ctrlKey) {
-			window.open(projectResourceUrl(props.projectId, 'data-table'), '_blank');
-			return;
-		}
 		if (props.projectId) {
 			openDataTablePreview?.(props.resourceId, props.projectId);
 		}
 	} else if (props.type === 'agent') {
-		if (e.metaKey || e.ctrlKey) {
-			window.open(projectResourceUrl(props.projectId, 'agent'), '_blank');
-			return;
-		}
 		if (props.projectId) {
 			openAgentPreview?.(props.resourceId, props.projectId);
 		}
@@ -109,8 +104,12 @@ function handleClick(e: MouseEvent) {
 				{{ i18n.baseText('instanceAi.artifactsPanel.archived') }}
 			</N8nBadge>
 		</template>
-		<N8nText v-if="props.metadata" color="text-light" :class="$style.metadata">
-			{{ props.metadata }}
+		<N8nText color="text-light" :class="$style.metadata">
+			<I18nT v-if="props.completedAt" keypath="instanceAi.artifactCard.metadata" scope="global">
+				<template #time><TimeAgo :date="props.completedAt" /></template>
+				<template #date>{{ createdDate }}</template>
+			</I18nT>
+			<template v-else>{{ i18n.baseText('instanceAi.artifactCard.updatedJustNow') }}</template>
 		</N8nText>
 	</N8nCard>
 </template>

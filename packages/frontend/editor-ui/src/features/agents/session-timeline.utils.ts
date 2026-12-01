@@ -7,13 +7,18 @@ import type { BadgeVariant } from '@n8n/design-system';
 import type { BaseTextKey, useI18n } from '@n8n/i18n';
 import { isRecord } from '@n8n/utils/is-record';
 import { convertDbMessages } from '@/features/ai/shared/agentsChat/messageMappers';
+import { resolveToolCatalogCall } from '@/features/ai/shared/agentsChat/toolCatalogCall';
 import type { ThinkingSegment } from '@/features/ai/shared/agentsChat/types';
 import type {
+	EventKind,
 	HitlRequestType,
 	HitlResponseStatus,
 	TimelineActivityStatus,
+	MemoryAction,
 	TimelineItem,
 	TimelineStatusFilterKey,
+	TimelineTokenBreakdown,
+	TimelineTurnUsage,
 	ToolCallOutcome,
 } from './session-timeline.types';
 import type { AgentExecution } from './composables/useAgentThreadsApi';
@@ -27,6 +32,10 @@ import {
 } from './utils/toolDisplayName';
 
 const LOAD_SKILL_TOOL_NAME = 'load_skill';
+const MEMORY_ACTIONS: Partial<Record<string, MemoryAction>> = {
+	recall_memory: 'recall',
+	flag_memory: 'flag',
+};
 
 const GUARDRAIL_STOP_MESSAGE_KEYS: Partial<Record<string, BaseTextKey>> = {
 	'budget.session': 'agentSessions.timeline.guardrailStop.session',
@@ -162,6 +171,15 @@ export function backgroundJobSignalSummary(
 		backgroundJobResultLabel(job, i18n),
 	);
 	return new Intl.ListFormat(i18n.locale, { style: 'long', type: 'conjunction' }).format(labels);
+}
+
+/** Row name of a memory item: what the run recalled or flagged. */
+export function memoryTimelineName(item: TimelineItem, i18n: TimelineI18n): string {
+	return i18n.baseText(
+		item.memoryAction === 'flag'
+			? 'agentSessions.timeline.memory.flagged'
+			: 'agentSessions.timeline.memory.recalled',
+	);
 }
 
 export function executionErrorLabel(item: TimelineItem, i18n: TimelineI18n): string {
@@ -389,7 +407,7 @@ export function builtinToolLabelKey(
 }
 
 export function formatDuration(ms: number): string {
-	if (!ms || ms <= 0) return '';
+	if (!Number.isFinite(ms) || ms <= 0) return '';
 	if (ms < 1000) return `${ms}ms`;
 	if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
 	const minutes = Math.floor(ms / 60_000);
@@ -493,7 +511,11 @@ function isDeclinedToolOutput(output: unknown): boolean {
 }
 
 function isApprovalRequest(value: unknown): boolean {
-	return isRecord(value) && value.type === 'approval';
+	return (
+		isRecord(value) &&
+		(value.type === 'approval' ||
+			(value.type === WORKFLOW_WAIT_SUSPEND_TYPE && value.approval === true))
+	);
 }
 
 function isIntegrationActionRequest(value: unknown): boolean {
@@ -516,6 +538,20 @@ function toolActivityStatus(event: RawToolCallEvent, exec: AgentExecution): Time
 
 function isSkillToolCall(event: RawToolCallEvent): boolean {
 	return event.kind === 'skill' || event.name === LOAD_SKILL_TOOL_NAME;
+}
+
+/** Only a completed, successful memory call becomes a memory row; others stay tool rows. */
+function memoryActionOf(event: RawToolCallEvent): MemoryAction | undefined {
+	if (toolCallOutcome(event) !== 'success') return undefined;
+	return MEMORY_ACTIONS[event.name];
+}
+
+function toolCallKind(event: RawToolCallEvent): EventKind {
+	if (event.kind === 'workflow') return 'workflow';
+	if (event.kind === 'node') return 'node';
+	if (isSkillToolCall(event)) return 'skill';
+	if (memoryActionOf(event)) return 'memory';
+	return 'tool';
 }
 
 function skillNameFromText(value: string): string | undefined {
@@ -563,6 +599,8 @@ interface HitlContext {
 	toolCall?: RawToolCallEvent;
 	toolItem?: TimelineItem;
 	toolDisplayName?: string;
+	approvalWorkflowId?: string;
+	approvalWorkflowExecutionId?: string;
 	hasExplicitResponse: boolean;
 }
 
@@ -665,6 +703,8 @@ function hitlResponseItem(
 		hitlResponse: response,
 		hitlResponseStatus: hitlResponseStatus(context.requestType, response, isLegacyResponse),
 		hitlToolDisplayName: context.toolDisplayName,
+		approvalWorkflowId: context.approvalWorkflowId,
+		approvalWorkflowExecutionId: context.approvalWorkflowExecutionId,
 		timestamp,
 		endTimestamp: timestamp,
 		workflowName: context.toolCall?.workflowName,
@@ -692,6 +732,84 @@ function inputTimelineItem(
 	};
 }
 
+function toEpoch(date: string | null): number | null {
+	return date ? new Date(date).getTime() : null;
+}
+
+/** The usage of a turn, or `undefined` when the turn recorded no tokens. */
+export function turnUsageOf(exec: AgentExecution): TimelineTurnUsage | undefined {
+	const inputTokens = exec.promptTokens ?? 0;
+	const outputTokens = exec.completionTokens ?? 0;
+	const totalTokens = exec.totalTokens ?? inputTokens + outputTokens;
+	if (totalTokens <= 0) return undefined;
+	return {
+		inputTokens,
+		cacheReadTokens: exec.cacheReadTokens ?? null,
+		cacheWriteTokens: exec.cacheWriteTokens ?? null,
+		outputTokens,
+		totalTokens,
+		cost: exec.cost,
+		startedAt: toEpoch(exec.startedAt),
+		stoppedAt: toEpoch(exec.stoppedAt),
+	};
+}
+
+/**
+ * The token breakdown of a whole thread: the sum of its turns. The cache counts
+ * are `null` unless every turn reported cache data: the input of a turn without
+ * it would otherwise show as uncached.
+ */
+export function threadTokenBreakdownOf(
+	executions: AgentExecution[],
+): TimelineTokenBreakdown & { turns: number } {
+	const sum: TimelineTokenBreakdown & { turns: number } = {
+		inputTokens: 0,
+		cacheReadTokens: null,
+		cacheWriteTokens: null,
+		outputTokens: 0,
+		totalTokens: 0,
+		turns: 0,
+	};
+	let cacheRead = 0;
+	let cacheWrite = 0;
+	let everyTurnHasCacheData = true;
+	for (const exec of executions) {
+		const usage = turnUsageOf(exec);
+		if (!usage) continue;
+		sum.turns++;
+		sum.inputTokens += usage.inputTokens;
+		sum.outputTokens += usage.outputTokens;
+		sum.totalTokens += usage.totalTokens;
+		if (usage.cacheReadTokens === null && usage.cacheWriteTokens === null) {
+			everyTurnHasCacheData = false;
+		}
+		cacheRead += usage.cacheReadTokens ?? 0;
+		cacheWrite += usage.cacheWriteTokens ?? 0;
+	}
+	if (sum.turns > 0 && everyTurnHasCacheData) {
+		sum.cacheReadTokens = cacheRead;
+		sum.cacheWriteTokens = cacheWrite;
+	}
+	return sum;
+}
+
+/**
+ * Puts the usage of a turn on its last agent message, the reply that closes the
+ * turn. A turn without an agent message, such as one that waits for an approval,
+ * shows no usage row. The header total still counts it.
+ */
+function attachTurnUsage(items: TimelineItem[], execStart: number, exec: AgentExecution): void {
+	const usage = turnUsageOf(exec);
+	if (!usage) return;
+	for (let index = items.length - 1; index >= execStart; index--) {
+		const item = items[index];
+		if (item.kind === 'agent' && item.executionId === exec.id) {
+			item.turnUsage = usage;
+			return;
+		}
+	}
+}
+
 export function flattenExecutionsToTimelineItems(executions: AgentExecution[]): TimelineItem[] {
 	const items: TimelineItem[] = [];
 	const initialToolCalls = new Map<string, RawToolCallEvent>();
@@ -699,6 +817,7 @@ export function flattenExecutionsToTimelineItems(executions: AgentExecution[]): 
 	const hitlContexts = new Map<string, HitlContext>();
 	const legacyApprovalToolCallIds = collectLegacyApprovalToolCallIds(executions);
 	for (const exec of executions) {
+		const execStart = items.length;
 		const isResumed = exec.hitlStatus === 'resumed';
 		let resumedTagUsed = false;
 
@@ -792,15 +911,19 @@ export function flattenExecutionsToTimelineItems(executions: AgentExecution[]): 
 
 				const isWorkflow = event.kind === 'workflow';
 				const isNode = event.kind === 'node';
-				const isSkill = isSkillToolCall(event);
-				if (event.toolCallId) initialToolCalls.set(event.toolCallId, event);
+				const kind = toolCallKind(event);
+				const call = resolveToolCatalogCall(event.name, event.input);
+				if (event.toolCallId) {
+					initialToolCalls.set(event.toolCallId, { ...event, name: call.tool, input: call.input });
+				}
 				const item: TimelineItem = {
-					kind: isWorkflow ? 'workflow' : isNode ? 'node' : isSkill ? 'skill' : 'tool',
+					kind,
 					executionId: exec.id,
-					toolName: event.name,
-					skillName: isSkill ? skillNameFromEvent(event) : undefined,
+					toolName: call.tool,
+					skillName: kind === 'skill' ? skillNameFromEvent(event) : undefined,
+					memoryAction: kind === 'memory' ? memoryActionOf(event) : undefined,
 					toolCallId: event.toolCallId,
-					toolInput: event.input,
+					toolInput: call.input,
 					toolOutput: event.output,
 					toolOutcome: toolCallOutcome(event),
 					toolSuccess: event.endTime === 0 ? undefined : event.success,
@@ -820,12 +943,29 @@ export function flattenExecutionsToTimelineItems(executions: AgentExecution[]): 
 				if (event.toolCallId) initialToolItems.set(event.toolCallId, item);
 			} else if (event.type === 'suspension') {
 				const toolCall = initialToolCalls.get(event.toolCallId);
-				const requestType = inferHitlRequestType(event, toolCall, legacyApprovalToolCallIds);
-				const request = hitlRequestPayload(event, toolCall, requestType);
+				// A suspended tool catalog call is recorded as `call_tool`. Show the tool it runs.
+				const suspendedCall = resolveToolCatalogCall(event.toolName, event.input);
+				const suspension = {
+					...event,
+					toolName: suspendedCall.tool,
+					...(event.input !== undefined && { input: suspendedCall.input }),
+				};
+				const requestType = inferHitlRequestType(suspension, toolCall, legacyApprovalToolCallIds);
+				const request = hitlRequestPayload(suspension, toolCall, requestType);
 				const toolDisplayName = approvalDisplayName(request);
+				const approvalWorkflowId =
+					requestType === 'approval' && isRecord(request) && typeof request.workflowId === 'string'
+						? request.workflowId
+						: undefined;
+				const approvalWorkflowExecutionId =
+					requestType === 'approval' &&
+					isRecord(request) &&
+					typeof request.workflowExecutionId === 'string'
+						? request.workflowExecutionId
+						: undefined;
 				if (event.toolCallId) {
 					const toolItem = initialToolItems.get(event.toolCallId);
-					if (toolItem) {
+					if (toolItem && !toolCall?.endTime) {
 						toolItem.activityStatus =
 							exec.status === 'error' ||
 							exec.status === 'cancelled' ||
@@ -835,23 +975,27 @@ export function flattenExecutionsToTimelineItems(executions: AgentExecution[]): 
 					}
 					hitlContexts.set(event.toolCallId, {
 						requestType,
-						toolName: event.toolName || toolCall?.name || '',
+						toolName: suspension.toolName || toolCall?.name || '',
 						toolCallId: event.toolCallId,
 						toolCall,
 						toolItem: initialToolItems.get(event.toolCallId),
 						toolDisplayName,
+						approvalWorkflowId,
+						approvalWorkflowExecutionId,
 						hasExplicitResponse: false,
 					});
 				}
 				items.push({
 					kind: 'suspension',
 					executionId: exec.id,
-					toolName: event.toolName,
+					toolName: suspension.toolName,
 					toolCallId: event.toolCallId,
 					timestamp: event.timestamp ?? 0,
 					hitlRequestType: requestType,
 					hitlRequest: request,
 					hitlToolDisplayName: toolDisplayName,
+					approvalWorkflowId,
+					approvalWorkflowExecutionId,
 					workflowName: toolCall?.workflowName,
 					nodeDisplayName: toolCall?.nodeDisplayName,
 				});
@@ -859,7 +1003,7 @@ export function flattenExecutionsToTimelineItems(executions: AgentExecution[]): 
 				const hitlContext = hitlContexts.get(event.toolCallId);
 				if (!hitlContext) continue;
 				hitlContext.hasExplicitResponse = true;
-				if (hitlContext.toolItem) {
+				if (hitlContext.toolItem && !hitlContext.toolCall?.endTime) {
 					const responseStatus = hitlResponseStatus(hitlContext.requestType, event.response);
 					if (responseStatus === 'declined') {
 						hitlContext.toolItem.activityStatus = 'completed';
@@ -889,6 +1033,7 @@ export function flattenExecutionsToTimelineItems(executions: AgentExecution[]): 
 				timestamp: terminalTimestamp ? new Date(terminalTimestamp).getTime() : 0,
 			});
 		}
+		attachTurnUsage(items, execStart, exec);
 	}
 	/** Count equal identities before task merging and sorting. Content can change during streaming. */
 	const occurrences = new Map<string, number>();

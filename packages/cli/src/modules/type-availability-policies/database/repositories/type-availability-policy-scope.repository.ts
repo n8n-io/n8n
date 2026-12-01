@@ -7,7 +7,7 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource, In, IsNull, Not, type EntityManager } from '@n8n/typeorm';
-import { UnexpectedError } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 
 import type { PolicyAction } from '../../policy-rule.types';
 import { TypeAvailabilityPolicyScope } from '../entities/type-availability-policy-scope.entity';
@@ -161,10 +161,15 @@ export class TypeAvailabilityPolicyScopeRepository extends BaseRepository<TypeAv
 		};
 	}
 
-	async findProjectScopes(kind: string, ctx: OperationContext): Promise<ProjectPolicyScope[]> {
+	/** Every project scope of `kind`, or only the scope of `projectId` when it is given. */
+	async findProjectScopes(
+		kind: string,
+		ctx: OperationContext,
+		projectId?: string,
+	): Promise<ProjectPolicyScope[]> {
 		const scopes = await this.managerFor(ctx).findBy(TypeAvailabilityPolicyScope, {
 			kind,
-			projectId: Not(IsNull()),
+			projectId: projectId ?? Not(IsNull()),
 		});
 
 		return scopes.filter(isProjectScope);
@@ -261,6 +266,11 @@ export class TypeAvailabilityPolicyScopeRepository extends BaseRepository<TypeAv
 	 */
 	async bumpVersion(id: string, ctx: OperationContext): Promise<void> {
 		await this.managerFor(ctx).increment(TypeAvailabilityPolicyScope, { id }, 'version', 1);
+	}
+
+	/** The scope's attachments go with it (FK cascade). The documents they point at stay. */
+	async deleteScope(id: string, ctx: OperationContext): Promise<void> {
+		await this.managerFor(ctx).delete(TypeAvailabilityPolicyScope, { id });
 	}
 
 	/**

@@ -16,6 +16,7 @@ import {
 	isErroredTimelineItem,
 	isSubAgentTimelineItem,
 	matchesTimelineFilters,
+	memoryTimelineName,
 	timelineItemStatus,
 } from '../session-timeline.utils';
 import { chartBlockStyleForItem } from '../session-timeline.styles';
@@ -106,6 +107,8 @@ function popoverLabel(item: TimelineItem): string {
 			return i18n.baseText('agentSessions.timeline.agent');
 		case 'skill':
 			return i18n.baseText('agentSessions.timeline.skill');
+		case 'memory':
+			return i18n.baseText('agentSessions.timeline.memory');
 		case 'tool':
 			return i18n.baseText('agentSessions.timeline.tool');
 		case 'workflow':
@@ -137,6 +140,8 @@ function popoverName(item: TimelineItem): string {
 			return truncate(item.content ?? '', 80);
 		case 'skill':
 			return item.skillName ?? resolveToolNameForDisplay(item.toolName, i18n, item.toolOutput);
+		case 'memory':
+			return memoryTimelineName(item, i18n);
 		case 'tool': {
 			return resolveToolNameForDisplay(item.toolName, i18n, item.toolOutput);
 		}
@@ -349,6 +354,7 @@ onBeforeUnmount(() => {
 					<div v-if="activePopover" :class="$style.popoverInner">
 						<SessionTimelinePill
 							:kind="popoverPillKind(activePopover.segment.item)"
+							:tool-name="activePopover.segment.item.toolName"
 							:label="popoverLabel(activePopover.segment.item)"
 						/>
 						<span :class="$style.popoverName">{{ popoverName(activePopover.segment.item) }}</span>
