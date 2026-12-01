@@ -210,6 +210,36 @@ describe('fetchProviderCatalog', () => {
 		expect(catalog.anthropic.models['claude-beta-model'].status).toBe('beta');
 	});
 
+	it('records the family and temperature support of deprecated models', async () => {
+		const fetchMock = vi.fn().mockResolvedValue({
+			ok: true,
+			json: async () =>
+				await Promise.resolve({
+					openai: {
+						id: 'openai',
+						name: 'OpenAI',
+						models: {
+							'gpt-4o-mini': {
+								id: 'gpt-4o-mini',
+								name: 'GPT-4o mini',
+								family: 'gpt-mini',
+								temperature: false,
+								status: 'deprecated',
+							},
+							'gpt-5.4-mini': { id: 'gpt-5.4-mini', name: 'GPT-5.4 mini', family: 'gpt-mini' },
+						},
+					},
+				}),
+		});
+
+		const catalog = await fetchProviderCatalog({ fetch: fetchMock as typeof fetch });
+
+		expect(catalog.openai.models['gpt-5.4-mini'].family).toBe('gpt-mini');
+		expect(catalog.openai.deprecatedModels).toEqual({
+			'gpt-4o-mini': { family: 'gpt-mini', temperature: false },
+		});
+	});
+
 	it('retains a provider that only has deprecated models so callers can detect them', async () => {
 		const fetchMock = vi.fn().mockResolvedValue({
 			ok: true,

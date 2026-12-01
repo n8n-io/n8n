@@ -10,6 +10,7 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 
 import { makeKnowledgeAvailabilityService } from '../../__tests__/test-utils/knowledge-availability.service';
 import type { KnowledgeCollection } from '../../entities';
+import type { KnowledgeFileCleanupService } from '../../files/knowledge-file-cleanup.service';
 import type { KnowledgeWriteRunner } from '../../files/knowledge-file.service';
 import type { KnowledgeChangeListenerProxy } from '../../knowledge-change-listener-proxy';
 import type {
@@ -59,7 +60,10 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 	collectionRepository.findSharedSummaries.mockResolvedValue([summary]);
 	collectionRepository.isNameTakenInProject.mockResolvedValue(false);
 	collectionRepository.findFileTotals.mockResolvedValue(new Map());
-	collectionRepository.deleteSharedInProject.mockResolvedValue([]);
+	collectionRepository.deleteSharedInProject.mockResolvedValue({
+		agentIds: [],
+		filesStoredOutsideDatabase: [],
+	});
 
 	const projectRepository = mock<ProjectRepository>();
 	projectRepository.existsBy.mockResolvedValue(true);
@@ -67,6 +71,7 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 	const projectScopeService = mock<ProjectScopeService>();
 	projectScopeService.getProjectIds.mockResolvedValue(['project-1', 'personal-1']);
 
+	const fileCleanupService = mock<KnowledgeFileCleanupService>();
 	const changeListenerProxy = mock<KnowledgeChangeListenerProxy>();
 
 	return {
@@ -75,11 +80,13 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 			makeKnowledgeAvailabilityService({ collectionsFlag }),
 			projectRepository,
 			projectScopeService,
+			fileCleanupService,
 			changeListenerProxy,
 		),
 		collectionRepository,
 		projectRepository,
 		projectScopeService,
+		fileCleanupService,
 		changeListenerProxy,
 	};
 }
@@ -568,8 +575,18 @@ describe('KnowledgeCollectionCatalogService', () => {
 	});
 
 	describe('delete', () => {
-		it('deletes the collection of the project', async () => {
-			const { service, collectionRepository } = makeService();
+		it('deletes the collection of the project, then the stored content of its files', async () => {
+			const { service, collectionRepository, fileCleanupService } = makeService();
+			const filesStoredOutsideDatabase = [
+				{
+					storedAt: 's3' as const,
+					storageKey: 'knowledge-collections/collection-1/files/f1/content',
+				},
+			];
+			collectionRepository.deleteSharedInProject.mockResolvedValue({
+				agentIds: [],
+				filesStoredOutsideDatabase,
+			});
 
 			await expect(service.delete(user, projectId, 'collection-1')).resolves.toEqual({
 				success: true,
@@ -579,6 +596,13 @@ describe('KnowledgeCollectionCatalogService', () => {
 				projectId,
 				{},
 			);
+			expect(fileCleanupService.deleteStoredFiles).toHaveBeenCalledExactlyOnceWith(
+				filesStoredOutsideDatabase,
+				{ collectionId: 'collection-1' },
+			);
+			expect(collectionRepository.deleteSharedInProject.mock.invocationCallOrder[0]).toBeLessThan(
+				fileCleanupService.deleteStoredFiles.mock.invocationCallOrder[0],
+			);
 		});
 
 		it('tells the listener which agents used the collection, after the delete', async () => {
@@ -586,7 +610,7 @@ describe('KnowledgeCollectionCatalogService', () => {
 			const calls: string[] = [];
 			collectionRepository.deleteSharedInProject.mockImplementation(async () => {
 				calls.push('delete');
-				return ['agent-1', 'agent-2'];
+				return { agentIds: ['agent-1', 'agent-2'], filesStoredOutsideDatabase: [] };
 			});
 			changeListenerProxy.onCollectionDeleted.mockImplementation(async () => {
 				calls.push('refresh');
@@ -613,11 +637,13 @@ describe('KnowledgeCollectionCatalogService', () => {
 
 		it('returns forbidden for a user who cannot update agents in the project', async () => {
 			grantScopes('agent:read');
-			const { service, collectionRepository, changeListenerProxy } = makeService();
+			const { service, collectionRepository, fileCleanupService, changeListenerProxy } =
+				makeService();
 
 			await expect(service.delete(user, projectId, 'collection-1')).rejects.toThrow(ForbiddenError);
 			expect(collectionRepository.deleteSharedInProject).not.toHaveBeenCalled();
 			expect(changeListenerProxy.onCollectionDeleted).not.toHaveBeenCalled();
+			expect(fileCleanupService.deleteStoredFiles).not.toHaveBeenCalled();
 		});
 
 		it('returns not found when collections are off', async () => {

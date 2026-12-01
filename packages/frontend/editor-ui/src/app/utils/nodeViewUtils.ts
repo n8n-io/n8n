@@ -187,13 +187,11 @@ export const getNewNodePosition = (
 	{
 		offset = [DEFAULT_NODE_SIZE[0] / 2, DEFAULT_NODE_SIZE[1] / 2],
 		size = DEFAULT_NODE_SIZE,
-		viewport = DEFAULT_VIEWPORT_BOUNDARIES,
 		normalize = true,
 		getNodeSize = () => DEFAULT_NODE_SIZE,
 	}: {
 		offset?: XYPosition;
 		size?: [number, number];
-		viewport?: ViewportBoundaries;
 		normalize?: boolean;
 		getNodeSize?: (node: INodeUi) => [number, number];
 	} = {},
@@ -227,25 +225,11 @@ export const getNewNodePosition = (
 			);
 		};
 
+		// The position is not pulled back into the viewport: that can move it onto a node.
+		// The canvas pans to the new node instead.
 		while (isBlocked()) {
 			resolvedPosition[0] += resolvedOffset[0];
 			resolvedPosition[1] += resolvedOffset[1];
-		}
-
-		if (resolvedPosition[0] < viewport.xMin + resolvedOffset[0]) {
-			resolvedPosition[0] = viewport.xMin + resolvedOffset[0];
-		}
-
-		if (resolvedPosition[1] < viewport.yMin + resolvedOffset[1]) {
-			resolvedPosition[1] = viewport.yMin + resolvedOffset[1];
-		}
-
-		if (resolvedPosition[0] > viewport.xMax - resolvedOffset[0]) {
-			resolvedPosition[0] = viewport.xMax - size[0] - resolvedOffset[0];
-		}
-
-		if (resolvedPosition[1] > viewport.yMax - resolvedOffset[1]) {
-			resolvedPosition[1] = viewport.yMax - size[1] - resolvedOffset[1];
 		}
 	}
 
