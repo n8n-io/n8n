@@ -25,7 +25,7 @@ import { SELF_HEALING_FLAG } from '@n8n/api-types';
 import { GlobalConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
-import { DataSource } from '@n8n/typeorm';
+import { DataSource, type MigrationInterface } from '@n8n/typeorm';
 import {
 	PostHogClient,
 	RoleCacheService,
@@ -1153,6 +1153,41 @@ function findMigration(name: string) {
 	return migration;
 }
 
+async function runMigration(migration: MigrationInterface, direction: 'up' | 'down') {
+	const runner = Container.get(DataSource).createQueryRunner();
+	let beforeMigrationCalled = false;
+	let transactionStarted = false;
+	try {
+		if (direction === 'up' || migration.withFKsDisabled === true) {
+			await runner.beforeMigration();
+			beforeMigrationCalled = true;
+		}
+		await runner.startTransaction();
+		transactionStarted = true;
+		await migration[direction](runner);
+		await runner.commitTransaction();
+		transactionStarted = false;
+		if (beforeMigrationCalled) {
+			await runner.afterMigration();
+			beforeMigrationCalled = false;
+		}
+	} catch (error) {
+		if (transactionStarted && runner.isTransactionActive) {
+			try {
+				await runner.rollbackTransaction();
+			} catch {}
+		}
+		if (beforeMigrationCalled) {
+			try {
+				await runner.afterMigration();
+			} catch {}
+		}
+		throw error;
+	} finally {
+		await runner.release();
+	}
+}
+
 it('reverts and reapplies the configuration schema', async () => {
 	const db = Container.get(DataSource);
 	const migration = findMigration('CreateSelfHealingConfigurations1792742505678');
@@ -1163,25 +1198,29 @@ it('reverts and reapplies the configuration schema', async () => {
 		'AddIncludeSubWorkflowsToSelfHealingConfiguration1794320824000',
 	);
 	const activityIndex = findMigration('IndexSelfHealingInvestigationActivity1794320826000');
+	const reverted: MigrationInterface[] = [];
+	const revert = async (target: MigrationInterface) => {
+		await runMigration(target, 'down');
+		reverted.unshift(target);
+	};
 	const runner = db.createQueryRunner();
 	try {
-		await activityIndex.down(runner);
-		await subWorkflows.down(runner);
-		expect(await runner.hasColumn(repository.metadata.tablePath, 'includeSubWorkflows')).toBe(
-			false,
-		);
-		await projectMembers.down(runner);
-		expect(await runner.hasColumn(repository.metadata.tablePath, 'includeAllProjectMembers')).toBe(
-			false,
-		);
-		await migration.down(runner);
 		try {
+			await revert(activityIndex);
+			await revert(subWorkflows);
+			expect(await runner.hasColumn(repository.metadata.tablePath, 'includeSubWorkflows')).toBe(
+				false,
+			);
+			await revert(projectMembers);
+			expect(
+				await runner.hasColumn(repository.metadata.tablePath, 'includeAllProjectMembers'),
+			).toBe(false);
+			await revert(migration);
 			expect(await runner.hasTable(repository.metadata.tablePath)).toBe(false);
 		} finally {
-			await migration.up(runner);
-			await projectMembers.up(runner);
-			await subWorkflows.up(runner);
-			await activityIndex.up(runner);
+			for (const target of reverted) {
+				await runMigration(target, 'up');
+			}
 		}
 		expect(await runner.hasTable(repository.metadata.tablePath)).toBe(true);
 		expect(await runner.hasColumn(repository.metadata.tablePath, 'includeAllProjectMembers')).toBe(
@@ -1219,13 +1258,8 @@ describe('sub-workflows', () => {
 		const migration = findMigration(
 			'AddIncludeSubWorkflowsToSelfHealingConfiguration1794320824000',
 		);
-		const runner = Container.get(DataSource).createQueryRunner();
-		try {
-			await migration.down(runner);
-			await migration.up(runner);
-		} finally {
-			await runner.release();
-		}
+		await runMigration(migration, 'down');
+		await runMigration(migration, 'up');
 		expect(await configurations.get(project.id, created.body.data.id)).toMatchObject({
 			includeSubWorkflows: false,
 		});

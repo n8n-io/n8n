@@ -71,8 +71,10 @@ const runDisablingForeignKeys = async (
 	if (dbType !== 'sqlite')
 		throw new UnexpectedError('Disabling transactions only available in sqlite');
 	if (!queryRunner.isTransactionActive) {
+		const hint =
+			migration.transaction === false ? ' Remove `transaction = false` from the migration.' : '';
 		throw new UnexpectedError(
-			`Migration "${context.migrationName}" uses \`withFKsDisabled\` and must run inside a transaction. Remove \`transaction = false\` from the migration.`,
+			`Migration "${context.migrationName}" uses \`withFKsDisabled\` and must run inside a transaction.${hint}`,
 		);
 	}
 	// TypeORM already called beforeMigration (PRAGMA foreign_keys = OFF) and opened

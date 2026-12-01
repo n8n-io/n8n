@@ -414,7 +414,9 @@ describe('SQLite withFKsDisabled migration atomicity (CAP-733)', () => {
 
 		const migrationRun = dataSource.runMigrations({ transaction: 'each' });
 		await expect(migrationRun).rejects.toThrow(UnexpectedError);
-		await expect(migrationRun).rejects.toThrow('Remove `transaction = false` from the migration.');
+		await expect(migrationRun).rejects.toThrow(
+			'Migration "DropWithTransactionDisabled1700000000004" uses `withFKsDisabled` and must run inside a transaction. Remove `transaction = false` from the migration.',
+		);
 
 		expect(await getParentColumns(dataSource)).toContain('description');
 		expect(
@@ -434,7 +436,9 @@ describe('SQLite withFKsDisabled migration atomicity (CAP-733)', () => {
 
 		const revertRun = dataSource.undoLastMigration({ transaction: 'none' });
 		await expect(revertRun).rejects.toThrow(UnexpectedError);
-		await expect(revertRun).rejects.toThrow('Remove `transaction = false` from the migration.');
+		await expect(revertRun).rejects.toThrow(
+			/^Migration "DropParentDescription1700000000001" uses `withFKsDisabled` and must run inside a transaction\.$/,
+		);
 
 		expect(await getParentColumns(dataSource)).not.toContain('description');
 		expect(await countMigrationRecords(dataSource, MIGRATION_NAME)).toBe(1);

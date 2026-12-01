@@ -47,6 +47,11 @@ export interface BaseMigration {
 	// eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents
 	down?: MigrationFn | never;
 	/**
+	 * Set to `false` to run this migration outside TypeORM's transaction wrapper.
+	 * Do not combine with `withFKsDisabled`.
+	 */
+	transaction?: boolean;
+	/**
 	 * Run the migration on SQLite with foreign keys disabled. This should be
 	 * used for migrations that need to recreate tables that have FKs from
 	 * other tables. Otherwise it can cause data loss due CASCADE behaviour.

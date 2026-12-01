@@ -26,7 +26,7 @@ import {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { ConflictError } from '@n8n/errors';
-import { DataSource } from '@n8n/typeorm';
+import { DataSource, type MigrationInterface } from '@n8n/typeorm';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { calculateWorkflowChecksum } from 'n8n-workflow';
 
@@ -834,6 +834,40 @@ it('reverts and reapplies the review schema before suggestions are created', asy
 		({ constructor }) => constructor.name === 'AddWorkflowSuggestionReviewState1791374893870',
 	);
 	if (!migration) throw new Error('The workflow suggestion review migration is not registered.');
+	const runMigration = async (target: MigrationInterface, direction: 'up' | 'down') => {
+		const migrationRunner = db.createQueryRunner();
+		let beforeMigrationCalled = false;
+		let transactionStarted = false;
+		try {
+			if (direction === 'up' || target.withFKsDisabled === true) {
+				await migrationRunner.beforeMigration();
+				beforeMigrationCalled = true;
+			}
+			await migrationRunner.startTransaction();
+			transactionStarted = true;
+			await target[direction](migrationRunner);
+			await migrationRunner.commitTransaction();
+			transactionStarted = false;
+			if (beforeMigrationCalled) {
+				await migrationRunner.afterMigration();
+				beforeMigrationCalled = false;
+			}
+		} catch (error) {
+			if (transactionStarted && migrationRunner.isTransactionActive) {
+				try {
+					await migrationRunner.rollbackTransaction();
+				} catch {}
+			}
+			if (beforeMigrationCalled) {
+				try {
+					await migrationRunner.afterMigration();
+				} catch {}
+			}
+			throw error;
+		} finally {
+			await migrationRunner.release();
+		}
+	};
 	const runner = db.createQueryRunner();
 	const columns = [
 		'resultKind',
@@ -843,13 +877,13 @@ it('reverts and reapplies the review schema before suggestions are created', asy
 		'appliedActorId',
 	];
 	try {
-		await migration.down(runner);
+		await runMigration(migration, 'down');
 		try {
 			for (const column of columns) {
 				expect(await runner.hasColumn(suggestions.metadata.tablePath, column)).toBe(false);
 			}
 		} finally {
-			await migration.up(runner);
+			await runMigration(migration, 'up');
 		}
 		for (const column of columns) {
 			expect(await runner.hasColumn(suggestions.metadata.tablePath, column)).toBe(true);

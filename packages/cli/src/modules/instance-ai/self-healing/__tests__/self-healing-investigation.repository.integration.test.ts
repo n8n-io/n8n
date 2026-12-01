@@ -116,8 +116,34 @@ it('reverts and reapplies the investigation schemas', async () => {
 	async function runMigration(migration: MigrationInterface, direction: 'up' | 'down') {
 		// Table rebuilds can leave stale schema metadata on a reused query runner.
 		const runner = db.createQueryRunner();
+		let beforeMigrationCalled = false;
+		let transactionStarted = false;
 		try {
+			if (direction === 'up' || migration.withFKsDisabled === true) {
+				await runner.beforeMigration();
+				beforeMigrationCalled = true;
+			}
+			await runner.startTransaction();
+			transactionStarted = true;
 			await migration[direction](runner);
+			await runner.commitTransaction();
+			transactionStarted = false;
+			if (beforeMigrationCalled) {
+				await runner.afterMigration();
+				beforeMigrationCalled = false;
+			}
+		} catch (error) {
+			if (transactionStarted && runner.isTransactionActive) {
+				try {
+					await runner.rollbackTransaction();
+				} catch {}
+			}
+			if (beforeMigrationCalled) {
+				try {
+					await runner.afterMigration();
+				} catch {}
+			}
+			throw error;
 		} finally {
 			await runner.release();
 		}
