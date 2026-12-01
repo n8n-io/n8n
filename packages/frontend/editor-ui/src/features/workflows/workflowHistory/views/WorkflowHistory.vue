@@ -735,18 +735,19 @@ watchEffect(async () => {
 			:container-class="$style.workflowHistoryDiffModal"
 			@update:open="onHistoryDiffOpenUpdate"
 		>
-			<N8nDialogBody>
-				<div :class="$style.workflowHistoryDiffBody" data-test-id="workflowHistoryDiff-modal">
-					<WorkflowHistoryDiff
-						:key="`${versionId}:${diffWithVersionId}`"
-						:workflow-id="workflowId"
-						:source-workflow-version-id="diffWithVersionId"
-						:target-workflow-version-id="versionId"
-						:available-versions="workflowHistory"
-						@versions-change="onDiffVersionsChange"
-						@close="closeCompareView"
-					/>
-				</div>
+			<N8nDialogBody
+				:class="$style.workflowHistoryDiffBody"
+				data-test-id="workflowHistoryDiff-modal"
+			>
+				<WorkflowHistoryDiff
+					:key="`${versionId}:${diffWithVersionId}`"
+					:workflow-id="workflowId"
+					:source-workflow-version-id="diffWithVersionId"
+					:target-workflow-version-id="versionId"
+					:available-versions="workflowHistory"
+					@versions-change="onDiffVersionsChange"
+					@close="closeCompareView"
+				/>
 			</N8nDialogBody>
 		</N8nDialog>
 	</div>
@@ -812,22 +813,12 @@ watchEffect(async () => {
 	border-left: var(--border-width) var(--border-style) var(--color--foreground);
 }
 
-.workflowHistoryDiffModal.workflowHistoryDiffModal {
-	display: flex;
-	flex-direction: column;
-	margin-bottom: 0;
-	padding: 0;
+.workflowHistoryDiffModal {
 	--n8n-dialog-content--padding: 0;
-	border-radius: 0;
 	overflow: hidden;
-	// `cover` insets the dialog by one spacing step. This comparison fills the page.
-	max-width: 100%;
-	max-height: 100%;
 }
 
 .workflowHistoryDiffBody {
-	flex: 1;
-	min-height: 0;
 	overflow: hidden;
 }
 </style>
