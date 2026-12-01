@@ -459,6 +459,14 @@ describe('V1StepExecutor', () => {
 			expect(result.outputs).toEqual([[{ json: {}, pairedItem: [{ item: 0, input: 0 }] }], null]);
 		});
 
+		it('emits one empty item when only an undeclared slot has items', async () => {
+			const graph = graphWithTwoOutputs('test.returnsUndeclaredSlot');
+			const result = await testStepExecutor(graph).execute(
+				stepRequest(graph, 'n', items({ a: 1 })),
+			);
+			expect(result.outputs?.[0]).toEqual([{ json: {}, pairedItem: [{ item: 0, input: 0 }] }]);
+		});
+
 		it('leaves the empty output alone when the setting is off', async () => {
 			const graph = graphReturningNothing();
 			const result = await testStepExecutor(graph).execute(

@@ -204,6 +204,25 @@ class TwoEmptyOutputs implements INodeType {
 	}
 }
 
+class ReturnsUndeclaredSlot implements INodeType {
+	description = {
+		displayName: 'Returns Undeclared Slot',
+		name: 'returnsUndeclaredSlot',
+		group: ['transform'],
+		version: 1,
+		description:
+			'Declares one output, and returns its input items in a second slot, as Filter does',
+		defaults: { name: 'Returns Undeclared Slot' },
+		inputs: [NodeConnectionTypes.Main],
+		outputs: [NodeConnectionTypes.Main],
+		properties: [],
+	} as unknown as INodeType['description'];
+
+	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
+		return await Promise.resolve([[], this.getInputData()]);
+	}
+}
+
 const pushCloseFunction = (context: IExecuteFunctions, close: CloseFunction) => {
 	(context as unknown as ExecuteContext).closeFunctions.push(close);
 };
@@ -541,6 +560,7 @@ const registry = new Map<string, INodeType>([
 	['test.twoOutputs', new TwoOutputs()],
 	['test.secondOutputOnly', new SecondOutputOnly()],
 	['test.twoEmptyOutputs', new TwoEmptyOutputs()],
+	['test.returnsUndeclaredSlot', new ReturnsUndeclaredSlot()],
 	['test.returnsNothing', new ReturnsNothing()],
 	['test.succeedsWithFailingCleanup', new SucceedsWithFailingCleanup()],
 	['test.failsWithFailingCleanup', new FailsWithFailingCleanup()],
