@@ -1,8 +1,11 @@
-import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/db';
+import { BaseRepository, BinaryDataFile, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource, In } from '@n8n/typeorm';
 
 import { KnowledgeFile } from '../entities';
+
+/** Stays far below the bind parameter limits of SQLite and PostgreSQL. */
+const DELETE_BATCH_SIZE = 500;
 
 class KnowledgeCollectionFileTable extends BaseRepository<KnowledgeFile> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -77,5 +80,15 @@ export class KnowledgeCollectionFileRepository {
 		await this.table
 			.managerFor(ctx)
 			.delete(KnowledgeFile, { id: fileId, knowledgeCollectionId: collectionId });
+	}
+
+	/** Deletes the file content that the database stores, in the `binary_data` table. */
+	async deleteDatabaseContent(storageKeys: string[], ctx: OperationContext): Promise<void> {
+		const manager = this.table.managerFor(ctx);
+
+		for (let start = 0; start < storageKeys.length; start += DELETE_BATCH_SIZE) {
+			const batch = storageKeys.slice(start, start + DELETE_BATCH_SIZE);
+			await manager.delete(BinaryDataFile, { fileId: In(batch) });
+		}
 	}
 }
