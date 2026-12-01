@@ -63,5 +63,8 @@ describe('createStoreLoopReader', () => {
 			items: [{ json: { branch: 'false' } }],
 			from: { nodeId: 'if', outputIndex: 1, iteration: 0 },
 		});
+		expect(stepStore.loadGraphStepsByKeys).toHaveBeenCalledWith('exec-1', [
+			{ nodeId: 'if', iteration: 0 },
+		]);
 	});
 });
