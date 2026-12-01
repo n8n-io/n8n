@@ -75,7 +75,9 @@ import GatewayCreditsPromotion from '@/features/credentials/gatewayCreditsPromot
 import { useQuickConnect } from '@/features/credentials/quickConnect/composables/useQuickConnect';
 
 import { N8nBlockUi, N8nCallout, N8nIcon, N8nNotice, N8nText } from '@n8n/design-system';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
+import { useUIStore } from '@/app/stores/ui.store';
+import { useWorkflowSaving } from '@/app/composables/useWorkflowSaving';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
@@ -668,13 +670,22 @@ const setNodeValues = () => {
 	nodeValuesInitialized.value = true;
 };
 
-const applyNodeVersion = (targetVersion: number) => {
+const uiStore = useUIStore();
+const workflowSaving = useWorkflowSaving({ router: useRouter() });
+
+const applyNodeVersion = async (targetVersion: number) => {
 	const currentNode = node.value;
 	const currentType = nodeType.value;
 	if (!currentNode || !currentType || isVersionPickerDisabled.value) return;
 
 	const targetType = nodeTypesStore.getNodeType(currentNode.type, targetVersion);
 	if (!targetType) return;
+
+	// Save pending edits first, so the version history holds the state from before the change.
+	const workflowId = workflowDocumentStore.value.workflowId;
+	if (uiStore.stateIsDirty && !(await workflowSaving.saveCurrentWorkflow({ id: workflowId }))) {
+		return;
+	}
 
 	// The store keeps default values, but the helper reads each value as set by the user.
 	const savedParameters = NodeHelpers.getNodeParameters(
@@ -714,6 +725,9 @@ const applyNodeVersion = (targetVersion: number) => {
 	nodeHelpers.updateNodeCredentialIssuesByName(currentNode.name);
 	nodeHelpers.updateNodeInputIssuesByName(currentNode.name);
 	openPanel.value = 'params';
+
+	// Save again, so the version change is its own history entry.
+	await workflowSaving.saveCurrentWorkflow({ id: workflowId });
 };
 
 const onStopExecution = () => {

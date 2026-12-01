@@ -46,6 +46,11 @@ vi.mock('@/features/ndv/settings/composables/useNodeVersionPickerFlag', async ()
 	return { useNodeVersionPickerFlag: () => computed(() => versionPickerFlag.enabled) };
 });
 
+const saveCurrentWorkflow = vi.hoisted(() => vi.fn());
+vi.mock('@/app/composables/useWorkflowSaving', () => ({
+	useWorkflowSaving: () => ({ saveCurrentWorkflow }),
+}));
+
 vi.mock('vue-router', () => ({
 	useRouter: () => ({}),
 	useRoute: () => ({ meta: {}, name: 'fake-route' }),
@@ -821,6 +826,32 @@ describe('NodeSettings', () => {
 
 			expect(workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion).toBe(1);
 			expect(markStateDirty).not.toHaveBeenCalled();
+		});
+
+		it('saves pending edits before the version change and the change after it', async () => {
+			saveCurrentWorkflow.mockReset().mockResolvedValue(true);
+			const { findByTestId, workflowDocumentStore } = renderVersioned();
+			const calls: string[] = [];
+			saveCurrentWorkflow.mockImplementation(async () => {
+				calls.push(`save at v${workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion}`);
+				return await Promise.resolve(true);
+			});
+			useUIStore().stateIsDirty = true;
+
+			await fireEvent.click(await findByTestId('node-version-select'));
+
+			await waitFor(() => expect(calls).toEqual(['save at v1', 'save at v2']));
+		});
+
+		it('keeps the node as it is when the save before the change fails', async () => {
+			saveCurrentWorkflow.mockReset().mockResolvedValue(false);
+			const { findByTestId, workflowDocumentStore } = renderVersioned();
+			useUIStore().stateIsDirty = true;
+
+			await fireEvent.click(await findByTestId('node-version-select'));
+
+			await waitFor(() => expect(saveCurrentWorkflow).toHaveBeenCalledTimes(1));
+			expect(workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion).toBe(1);
 		});
 
 		it('writes a version that shares its description with other versions', async () => {
