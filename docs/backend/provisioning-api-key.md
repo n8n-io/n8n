@@ -21,7 +21,7 @@ Mount the request as a private secret file at `/run/secrets/key-request.json`. U
 }
 ```
 
-Set `N8N_URL` to the instance's HTTPS base URL. Send the file with curl. Save the response in a new private directory so the key does not appear in the terminal or command arguments.
+Set `N8N_URL` to the instance's HTTPS base URL. The examples use the default public API path `api`. If you set `N8N_PUBLIC_API_ENDPOINT`, replace `api` in both URLs. Send the file with curl. Save the response in a new private directory so the key does not appear in the terminal or command arguments.
 
 ```bash
 key_dir=$(mktemp -d)

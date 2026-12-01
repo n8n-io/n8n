@@ -3,9 +3,23 @@ import { GLOBAL_OWNER_ROLE } from '@n8n/db';
 import { Container } from '@n8n/di';
 
 import { MfaService } from '@/mfa/mfa.service';
+import { RateLimitService } from '@/services/rate-limit.service';
 
 import { createUser } from '../shared/db/users';
 import { setupTestServer } from '../shared/utils';
+
+// The server creates each IP limiter once. Replace the limiters after each test,
+// so that requests in one test do not count toward the limit in the next test.
+const ipLimiterResets: Array<() => void> = [];
+const createIpLimiter = RateLimitService.prototype.createIpRateLimitMiddleware;
+vi.spyOn(RateLimitService.prototype, 'createIpRateLimitMiddleware').mockImplementation(function (
+	this: RateLimitService,
+	limits,
+) {
+	let limiter = createIpLimiter.call(this, limits);
+	ipLimiterResets.push(() => (limiter = createIpLimiter.call(this, limits)));
+	return (req, res, next) => limiter(req, res, next);
+});
 
 const server = setupTestServer({ endpointGroups: ['publicApi'] });
 const post = (email: string, fields: Record<string, unknown> = {}) =>
@@ -25,6 +39,7 @@ beforeEach(() => {
 	Container.get(GlobalConfig).publicApi.ownerKeyExchangeEnabled = true;
 });
 afterEach(() => {
+	ipLimiterResets.forEach((reset) => reset());
 	Container.get(GlobalConfig).publicApi.ownerKeyExchangeEnabled = false;
 	Container.get(GlobalConfig).publicApi.disabled = false;
 	vi.restoreAllMocks();
