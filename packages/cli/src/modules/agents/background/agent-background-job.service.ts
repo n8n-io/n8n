@@ -794,11 +794,9 @@ export class AgentBackgroundJobService {
 		jobIds: string[],
 		includePauseReports = false,
 	): Promise<number> {
-		if (this.agentsConfig.backgroundTasksEnabled) {
-			const { AgentWakeService } = await import('./agent-wake.service.js');
-			// A tool can read these results during a wake. Wait for chat delivery before marking them.
-			if (Container.get(AgentWakeService).isWakeActive(parentThreadId)) return 0;
-		}
+		const { AgentWakeService } = await import('./agent-wake.service.js');
+		// A tool can read these results during a wake. Wait for chat delivery before marking them.
+		if (Container.get(AgentWakeService).isWakeActive(parentThreadId)) return 0;
 		return await this.consumeMail(parentThreadId, jobIds, includePauseReports);
 	}
 
@@ -1078,8 +1076,6 @@ export class AgentBackgroundJobService {
 	}
 
 	private async requestWakeSafely(parentThreadId: string): Promise<void> {
-		if (!this.agentsConfig.backgroundTasksEnabled && !this.agentsConfig.planToolsEnabled) return;
-
 		try {
 			const { AgentWakeService } = await import('./agent-wake.service.js');
 			await Container.get(AgentWakeService).requestWake(parentThreadId);

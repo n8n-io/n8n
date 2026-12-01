@@ -69,10 +69,12 @@ export namespace PubSub {
 		export type StopAgentSession = ToCommand<'stop-agent-session'>;
 		export type RelayAgentMessageQueueUpdate = ToCommand<'relay-agent-message-queue-update'>;
 		export type RelayAgentBackgroundJobsUpdate = ToCommand<'relay-agent-background-tasks-update'>;
+		export type RelayAgentThreadTitleUpdate = ToCommand<'relay-agent-thread-title-update'>;
 		export type RelayAgentUpdate = ToCommand<'relay-agent-update'>;
 		export type ResumeAgentWorkflowTool = ToCommand<'resume-agent-workflow-tool'>;
 		export type CancelAgentBackgroundJob = ToCommand<'cancel-agent-background-job'>;
 		export type WakeAgentBackgroundJob = ToCommand<'wake-agent-background-job'>;
+		export type ResetAgentTestRun = ToCommand<'reset-agent-test-run'>;
 		export type RelayChatStreamEvent = ToCommand<'relay-chat-stream-event'>;
 		export type RelayInstanceAiEvent = ToCommand<'relay-instance-ai-event'>;
 		export type RelayInstanceAiTaskControl = ToCommand<'relay-instance-ai-task-control'>;
@@ -132,10 +134,12 @@ export namespace PubSub {
 		| Commands.StopAgentSession
 		| Commands.RelayAgentMessageQueueUpdate
 		| Commands.RelayAgentBackgroundJobsUpdate
+		| Commands.RelayAgentThreadTitleUpdate
 		| Commands.RelayAgentUpdate
 		| Commands.ResumeAgentWorkflowTool
 		| Commands.CancelAgentBackgroundJob
 		| Commands.WakeAgentBackgroundJob
+		| Commands.ResetAgentTestRun
 		| Commands.RelayChatStreamEvent
 		| Commands.RelayInstanceAiEvent
 		| Commands.RelayInstanceAiTaskControl

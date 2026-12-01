@@ -10,12 +10,14 @@ export {
 	savesTime,
 	toLedgerFact,
 	toLedgerOutcome,
+	toWorkflowStatisticsCount,
 	type CompletedRun,
 	type LedgerEntityType,
 	type LedgerEvent,
 	type LedgerFact,
 	type LedgerOutcome,
 	type LedgerSource,
+	type WorkflowStatisticsCount,
 } from './executions/counting-rules';
 export { computeTimeSavedMinutes, sumNodeTimeSavedMinutes } from './executions/time-saved';
 export {
@@ -210,3 +212,10 @@ export * from './auth';
 export { ProjectNotFoundError } from './errors/project-not-found.error';
 
 export { ExecutionRetentionService } from './services/execution-retention.service';
+
+export {
+	toSharedPreferenceIssue,
+	SharedPreferenceApplyError,
+	type SharedPreferenceChange,
+	type SharedPreferencePlan,
+} from './services/ai-preference-changes';

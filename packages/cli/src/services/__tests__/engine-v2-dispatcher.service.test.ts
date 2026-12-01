@@ -4,6 +4,7 @@ import { ConflictError, NotFoundError, NotImplementedError, UserError } from '@n
 import type {
 	INode,
 	INodeExecutionData,
+	INodeType,
 	IPinData,
 	IRunData,
 	ITaskData,
@@ -19,7 +20,8 @@ import { mock } from 'vitest-mock-extended';
 
 import type { CredentialsPermissionChecker } from '@/executions/pre-execution-checks';
 import type { ResumableExecution } from '@/interfaces';
-import { EngineV2LifecycleSubscriptions } from '@/modules/engine-v2/engine-lifecycle-event-subscriptions';
+import { EngineV2LifecycleSubscriptions } from '@/modules/engine-v2/lifecycle-events/engine-lifecycle-event-subscriptions';
+import type { NodeTypes } from '@/node-types';
 import {
 	EngineDidNotAdmitError,
 	type EngineDataPlaneProxyService,
@@ -140,6 +142,7 @@ describe('EngineV2Dispatcher', () => {
 	const pushRegistry = mock<EngineV2PushRegistry>();
 	const payloadFiles = mock<EngineV2PayloadFiles>();
 	const manualRunPlanner = mock<EngineV2ManualRunPlanner>();
+	const nodeTypes = mock<NodeTypes>();
 	const lifecycleSubscriptions = mockInstance(EngineV2LifecycleSubscriptions);
 
 	let dispatcher: EngineV2Dispatcher;
@@ -147,17 +150,24 @@ describe('EngineV2Dispatcher', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		lifecycleSubscriptions.subscribe.mockResolvedValue(undefined);
+		lifecycleSubscriptions.hasListener.mockReturnValue(false);
 		proxy.isAvailable.mockReturnValue(true);
 		proxy.startExecution.mockResolvedValue({ executionId: 'dp-uuid' });
 		payloadFiles.claimForExecution.mockResolvedValue(undefined);
 		payloadFiles.discard.mockResolvedValue(undefined);
 		manualRunPlanner.applies.mockReturnValue(false);
+		// `clearAllMocks` keeps an implementation that a test set. Each test starts
+		// with node types that declare no annotation.
+		nodeTypes.getByNameAndVersion.mockImplementation(() =>
+			mock<INodeType>({ description: { properties: [] } }),
+		);
 		dispatcher = new EngineV2Dispatcher(
 			proxy,
 			credentialsPermissionChecker,
 			pushRegistry,
 			payloadFiles,
 			manualRunPlanner,
+			nodeTypes,
 		);
 	});
 
@@ -254,18 +264,48 @@ describe('EngineV2Dispatcher', () => {
 			},
 		);
 
-		it('subscribes to lifecycle events for a run with a push ref', async () => {
-			await dispatcher.start(runData({ pushRef: 'push-1' }));
+		it.each([
+			['no caller id', { minted: false, listened: false }],
+			['a caller id that nobody listens to', { minted: true, listened: false }],
+			['a caller id with a listener', { minted: true, listened: true }],
+		])(
+			'subscribes to lifecycle events for a run with a push ref and %s',
+			async (_name, { minted, listened }) => {
+				const callerId = minted ? createExecutionIdV2() : undefined;
+				lifecycleSubscriptions.hasListener.mockImplementation((id) => listened && id === callerId);
+
+				const executionId = await dispatcher.start(
+					runData({ pushRef: 'push-1', engineV2ExecutionId: callerId }),
+				);
+
+				expect(proxy.startExecution).toHaveBeenCalledWith(
+					expect.objectContaining({ lifecycleEventSubscription: { kind: 'all' } }),
+				);
+				expect(lifecycleSubscriptions.subscribe).toHaveBeenCalledWith(executionId);
+			},
+		);
+
+		it('requests lifecycle events for a run with a listener and without a push ref', async () => {
+			const executionId = createExecutionIdV2();
+			lifecycleSubscriptions.hasListener.mockImplementation((id) => id === executionId);
+
+			await dispatcher.start(runData({ engineV2ExecutionId: executionId }));
 
 			expect(proxy.startExecution).toHaveBeenCalledWith(
 				expect.objectContaining({ lifecycleEventSubscription: { kind: 'all' } }),
 			);
+			expect(pushRegistry.register).not.toHaveBeenCalled();
+			expect(lifecycleSubscriptions.subscribe).not.toHaveBeenCalled();
 		});
 
 		it.each([
 			['a manual run without a push ref', runData()],
 			['an active trigger run', triggerRunData()],
 			['a webhook run', webhookRunData()],
+			[
+				'a webhook run with a caller id that nobody listens to',
+				webhookRunData(undefined, { engineV2ExecutionId: createExecutionIdV2() }),
+			],
 		])('does not subscribe to lifecycle events for %s', async (_name, data) => {
 			await dispatcher.start(data);
 
@@ -352,6 +392,33 @@ describe('EngineV2Dispatcher', () => {
 			expect(graph.edges).toEqual([
 				{ from: MANUAL_TRIGGER.id, to: SET_NODE.id, outputIndex: 0, inputIndex: 0 },
 			]);
+		});
+
+		it('marks a node as idempotent when its node type declares that annotation', async () => {
+			nodeTypes.getByNameAndVersion.mockImplementation((type) =>
+				mock<INodeType>({
+					description: {
+						properties: [],
+						annotations: type === SET_NODE.type ? { idempotent: true } : undefined,
+					},
+				}),
+			);
+
+			await dispatcher.start(runData());
+
+			const { graph } = proxy.startExecution.mock.calls[0][0];
+			expect(graph.nodes.find(({ id }) => id === SET_NODE.id)).toMatchObject({ idempotent: true });
+		});
+
+		it('leaves a node unmarked when its node type is not known', async () => {
+			nodeTypes.getByNameAndVersion.mockImplementation(() => {
+				throw new Error('Unrecognized node type');
+			});
+
+			await dispatcher.start(runData());
+
+			const { graph } = proxy.startExecution.mock.calls[0][0];
+			expect(graph.nodes.find(({ id }) => id === SET_NODE.id)).not.toHaveProperty('idempotent');
 		});
 
 		it('converts only the branch of the selected manual trigger', async () => {

@@ -1,6 +1,13 @@
 import type { SourceControlledFile, WorkflowPublishBlockedDetails } from '@n8n/api-types';
-import { Logger } from '@n8n/backend-common';
-import type { FindOptionsWhere, TagEntity, User, Variables, WorkflowEntity } from '@n8n/db';
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
+import type {
+	FindOptionsWhere,
+	OperationContext,
+	TagEntity,
+	User,
+	Variables,
+	WorkflowEntity,
+} from '@n8n/db';
 import {
 	accountFullName,
 	CredentialsRepository,
@@ -21,7 +28,7 @@ import {
 	WorkflowTagMappingRepository,
 } from '@n8n/db';
 import type { ContentImportContext, PolicyCleared } from '@n8n/decorators';
-import { Service } from '@n8n/di';
+import { Container, Service } from '@n8n/di';
 import { PROJECT_ADMIN_ROLE_SLUG } from '@n8n/permissions';
 import { In, type DataSourceOptions, type EntityManager } from '@n8n/typeorm';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
@@ -208,6 +215,7 @@ export class SourceControlImportService {
 		private readonly workflowFinderService: WorkflowFinderService,
 		private readonly deprecatedNodesValidationService: DeprecatedNodesValidationService,
 		private readonly workflowIndexService: WorkflowIndexService,
+		private readonly moduleRegistry: ModuleRegistry,
 	) {
 		this.gitFolder = path.join(instanceSettings.n8nFolder, SOURCE_CONTROL_GIT_FOLDER);
 		this.workflowExportFolder = path.join(this.gitFolder, SOURCE_CONTROL_WORKFLOW_EXPORT_FOLDER);
@@ -390,9 +398,9 @@ export class SourceControlImportService {
 				const fileContent = await fsReadFile(file, { encoding: 'utf8' });
 				try {
 					return jsonParse<ExportableCredential>(fileContent);
-				} catch (error) {
-					const reason = error instanceof Error ? error.message : String(error);
-					this.logger.warn(`Failed to parse credential from file ${file}: ${reason}`);
+				} catch {
+					// Do not log the parser error: its message can include fragments of the credential file
+					this.logger.warn(`Failed to parse credential from file ${file}: invalid JSON format`);
 					return undefined;
 				}
 			},
@@ -920,10 +928,17 @@ export class SourceControlImportService {
 			this.deprecatedNodesValidationService.validateOnCreate(nodes, id);
 		}
 
-		await this.redactionEnforcementService.assertPolicyChangeAllowed(
-			existingWorkflow?.settings?.redactionPolicy,
-			importedWorkflow.settings?.redactionPolicy,
-		);
+		if (settings?.redactionPolicy !== undefined) {
+			const pulledPolicy = settings.redactionPolicy;
+			settings.redactionPolicy =
+				await this.redactionEnforcementService.raiseImportedPolicyToFloor(pulledPolicy);
+			if (settings.redactionPolicy !== pulledPolicy) {
+				this.logger.debug(`Raised redaction policy of workflow ${id} to the instance floor`, {
+					pulledPolicy,
+					storedPolicy: settings.redactionPolicy,
+				});
+			}
+		}
 
 		// Resolved before the write so the clearance binds to the project the workflow lands in,
 		// and reused by the ownership sync below rather than resolved twice.
@@ -1177,9 +1192,21 @@ export class SourceControlImportService {
 		});
 
 		await mapInBatches(credentials, SOURCE_CONTROL_READ_FILE_BATCH_SIZE, async (file) => {
-			const { id, type, ownedBy } = jsonParse<ExportableCredential>(
-				await fsReadFile(file.file, { encoding: 'utf8' }),
-			);
+			const fileContent = await fsReadFile(file.file, { encoding: 'utf8' });
+			let credential: ExportableCredential;
+			try {
+				credential = jsonParse<ExportableCredential>(fileContent);
+			} catch {
+				// Do not log the parser error: its message can include fragments of the credential file
+				this.logger.warn(`Failed to parse credential from file ${file.file}: invalid JSON format`);
+				return;
+			}
+			if (!credential?.id) {
+				this.logger.warn(`Skipping credential file ${file.file} without a credential id`);
+				return;
+			}
+
+			const { id, type, ownedBy } = credential;
 
 			const projectId = await targetProjectId(ownedBy);
 			await evaluate(file, credentialImportPolicyContext({ id: id ?? null, type }, projectId));
@@ -1209,9 +1236,21 @@ export class SourceControlImportService {
 		const importCredentialsResult: Array<CredentialImportResult | undefined> = await Promise.all(
 			candidates.map(async (candidate) => {
 				this.logger.debug(`Importing credentials file ${candidate.file}`);
-				const credential = jsonParse<ExportableCredential>(
-					await fsReadFile(candidate.file, { encoding: 'utf8' }),
-				);
+				const fileContent = await fsReadFile(candidate.file, { encoding: 'utf8' });
+				let credential: ExportableCredential;
+				try {
+					credential = jsonParse<ExportableCredential>(fileContent);
+				} catch {
+					// Do not log the parser error: its message can include fragments of the credential file
+					this.logger.warn(
+						`Failed to parse credential from file ${candidate.file}: invalid JSON format`,
+					);
+					return undefined;
+				}
+				if (!credential?.id) {
+					this.logger.warn(`Skipping credential file ${candidate.file} without a credential id`);
+					return undefined;
+				}
 				const existingCredentialById = existingCredentialsById.get(credential.id);
 
 				// Instance credentials (provider connections) are instance-local and never synced
@@ -1533,7 +1572,13 @@ export class SourceControlImportService {
 				if (isUniqueConstraintError(errorUpsert as Error)) {
 					this.logger.debug(`Variable ${variable.key} already exists, updating instead`);
 					try {
-						await this.variablesRepository.update({ key: variable.key }, { ...variable });
+						// The remote value is the sync placeholder (values are instance-local), so
+						// adopting the variable by key must not blank the local value — same rule
+						// as the same-id path above, which leaves existing values untouched.
+						await this.variablesRepository.update(
+							{ key: variable.key },
+							{ ...variable, value: variable.value === '' ? undefined : variable.value },
+						);
 					} catch (errorUpdate) {
 						this.logger.debug(`Failed to update variable ${variable.key}, skipping`);
 						this.logger.debug((errorUpdate as Error).message);
@@ -1886,9 +1931,8 @@ export class SourceControlImportService {
 		pullingUserId: string,
 	) {
 		const importResults = [];
-		const existingProjectVariables = (await this.variablesService.getAllCached()).filter(
-			(v) => v.project,
-		);
+		const importedProjectIds: string[] = [];
+		const importedVariableIds = new Set<string>();
 
 		for (const candidate of candidates) {
 			try {
@@ -1945,12 +1989,8 @@ export class SourceControlImportService {
 					project.variableStubs?.map((v) => ({ ...v, projectId: project.id })) ?? [],
 				);
 
-				// Delete variables that existed before but are no longer present in the imported project
-				const deletedVariables = existingProjectVariables.filter(
-					(v) =>
-						v.project!.id === project.id && !project.variableStubs?.some((vs) => vs.id === v.id),
-				);
-				await this.variablesService.deleteByIds(deletedVariables.map((v) => v.id));
+				importedProjectIds.push(project.id);
+				project.variableStubs?.forEach((v) => importedVariableIds.add(v.id));
 
 				this.logger.info(`Imported team project: ${project.name}`);
 				importResults.push({
@@ -1960,6 +2000,24 @@ export class SourceControlImportService {
 			} catch (error) {
 				const errorMessage = ensureError(error);
 				this.logger.error(`Failed to import project from file ${candidate.file}`, {
+					error: errorMessage,
+				});
+			}
+		}
+
+		// Prune after all imports so a variable moved between projects survives in any file order.
+		for (const id of importedProjectIds) {
+			try {
+				const currentProjectVariables = await this.variablesRepository.find({
+					where: { project: { id } },
+				});
+				const deletedVariables = currentProjectVariables.filter(
+					(v) => !importedVariableIds.has(v.id),
+				);
+				await this.variablesService.deleteByIds(deletedVariables.map((v) => v.id));
+			} catch (error) {
+				const errorMessage = ensureError(error);
+				this.logger.error(`Failed to prune variables of project ${id}`, {
 					error: errorMessage,
 				});
 			}
@@ -2084,7 +2142,13 @@ export class SourceControlImportService {
 				ownedWorkflows.map((sw) => sw.workflowId),
 			);
 
-			await this.deleteWithCallerAllowlistPurge(async (trx) => {
+			await this.deleteWithCallerAllowlistPurge(async (trx, ctx) => {
+				// Apps cascade with the project, so revoke their clients while the rows still exist.
+				if (this.moduleRegistry.isActive('apps')) {
+					const { AppGrantRevocation } = await import('@n8n/backend-module-apps');
+					const grants = Container.get(AppGrantRevocation);
+					await grants.revokeProjects(candidateIds, ctx);
+				}
 				await trx.delete(Project, { id: In(candidateIds) });
 			});
 
@@ -2201,9 +2265,11 @@ export class SourceControlImportService {
 	 * Run a folder/project row delete and drop every id left without a row from the `callerIds`
 	 * allowlists, in one transaction, so no new workflow can take a freed id first.
 	 */
-	private async deleteWithCallerAllowlistPurge(deleteRows: (trx: EntityManager) => Promise<void>) {
+	private async deleteWithCallerAllowlistPurge(
+		deleteRows: (trx: EntityManager, ctx: OperationContext) => Promise<void>,
+	) {
 		await this.workflowRepository.runInTransaction({}, async (trx, ctx) => {
-			await deleteRows(trx);
+			await deleteRows(trx, ctx);
 			// Purge by what is gone rather than by the ids collected before the delete: the cascade
 			// also removes a workflow moved into a deleted folder since.
 			await this.workflowRepository.removeMissingFromCallerAllowlists(ctx);
