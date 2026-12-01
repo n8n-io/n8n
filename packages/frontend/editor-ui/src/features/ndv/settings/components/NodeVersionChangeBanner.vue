@@ -67,12 +67,6 @@ const unusedCredentials = computed(() => {
 
 const isDanger = computed(() => hasIssues.value || unusedCredentials.value.length > 0);
 
-const headlineKey = computed(() => {
-	if (hasIssues.value) return 'nodeSettings.versionChange.setHighlighted';
-	if (unusedCredentials.value.length > 0) return 'nodeSettings.versionChange.setAuthentication';
-	return 'nodeSettings.versionChange.allSet';
-});
-
 const oldType = computed(() =>
 	nodeTypesStore.getNodeType(props.node.type, props.change.fromVersion),
 );
@@ -132,6 +126,7 @@ const changedDefaultRows = computed(() => {
 // "All parameters are set" would contradict the values that did not carry over.
 const headlineKey = computed(() => {
 	if (hasIssues.value) return 'nodeSettings.versionChange.setHighlighted';
+	if (unusedCredentials.value.length > 0) return 'nodeSettings.versionChange.setAuthentication';
 	return setAsideRows.value.length > 0
 		? 'nodeSettings.versionChange.updated'
 		: 'nodeSettings.versionChange.allSet';
