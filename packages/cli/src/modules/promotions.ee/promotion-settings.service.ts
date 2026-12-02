@@ -18,26 +18,30 @@ import {
 
 import type { UserLike } from '@/types/user-like.types';
 
-import {
-	assertProjectEnvironmentsAvailable,
-	isProjectEnvironmentsAvailable,
-} from './project-environments-flag';
+import { isProjectEnvironmentsAvailable } from './project-environments-flag';
 
 const REQUIRE_APPROVAL_KEY = 'promotions.requireApproval';
+const PROJECT_ENVIRONMENTS_KEY = 'promotions.projectEnvironments';
 
-const PROMOTION_SETTINGS = [...PROMOTION_PROJECT_ACCESS_SETTINGS, 'requireApproval'] as const;
+const PROMOTION_SETTINGS = [
+	...PROMOTION_PROJECT_ACCESS_SETTINGS,
+	'requireApproval',
+	'projectEnvironments',
+] as const;
 type PromotionSetting = (typeof PROMOTION_SETTINGS)[number];
 
 const SETTING_KEYS = {
 	...PROMOTION_PROJECT_ACCESS_SETTING_KEYS,
 	requireApproval: REQUIRE_APPROVAL_KEY,
-} as const satisfies Record<keyof PromotionSettings, string>;
+	projectEnvironments: PROJECT_ENVIRONMENTS_KEY,
+} as const satisfies Record<PromotionSetting, string>;
 
 const POLICY_SETTING_NAMES = {
 	whoCanPromote: 'promotions_who_can_promote',
 	whoCanApprove: 'promotions_who_can_approve',
 	whoCanApply: 'promotions_who_can_apply',
 	requireApproval: 'promotions_require_approval',
+	projectEnvironments: 'promotions_project_environments',
 } as const satisfies Record<PromotionSetting, string>;
 
 /** A missing or unknown value is the default, so an instance needs no stored row. */
@@ -45,8 +49,6 @@ const readRequireApproval = (value: string | undefined) => {
 	const parsed = promotionRequireApprovalSchema.safeParse(value);
 	return parsed.success ? parsed.data : 'whenConfigured';
 };
-
-const PROJECT_ENVIRONMENTS_KEY = 'promotions.projectEnvironments';
 
 @Service()
 export class PromotionSettingsService {
@@ -62,6 +64,7 @@ export class PromotionSettingsService {
 		return {
 			...readPromotionProjectAccess(rows),
 			requireApproval: readRequireApproval(rows.find((r) => r.key === REQUIRE_APPROVAL_KEY)?.value),
+			projectEnvironments: rows.find((r) => r.key === PROJECT_ENVIRONMENTS_KEY)?.value === 'true',
 		};
 	}
 
@@ -86,7 +89,12 @@ export class PromotionSettingsService {
 				const value = settings[setting];
 				// A setting that the request leaves out keeps its value.
 				if (value === undefined) continue;
-				await this.settingsRepository.upsertByKey(SETTING_KEYS[setting], value, false, trxCtx);
+				await this.settingsRepository.upsertByKey(
+					SETTING_KEYS[setting],
+					String(value),
+					false,
+					trxCtx,
+				);
 			}
 		});
 
@@ -108,42 +116,6 @@ export class PromotionSettingsService {
 		if (!isProjectEnvironmentsAvailable()) return false;
 		const row = await this.settingsRepository.findByKeyInContext(PROJECT_ENVIRONMENTS_KEY, ctx);
 		return row?.value === 'true';
-	}
-
-	async setProjectEnvironmentsEnabled(
-		actor: UserLike,
-		enabled: boolean,
-		ctx: OperationContext = {},
-	): Promise<boolean> {
-		assertProjectEnvironmentsAvailable();
-		// The lock makes the read and the write one step, so two parallel writes emit the right events.
-		const before = await this.txRunner.run(ctx, async (trxCtx) => {
-			const row = await this.settingsRepository.getOrCreateWithWriteLock(
-				PROJECT_ENVIRONMENTS_KEY,
-				'false',
-				false,
-				trxCtx,
-			);
-			await this.settingsRepository.upsertByKey(
-				PROJECT_ENVIRONMENTS_KEY,
-				String(enabled),
-				false,
-				trxCtx,
-			);
-			return row.value === 'true';
-		});
-
-		if (before !== enabled) {
-			const { id, email, firstName, lastName, role } = actor;
-			this.eventService.emit('instance-policies-updated', {
-				user: { id, email, firstName, lastName, role },
-				settingName: 'promotions_project_environments',
-				value: enabled,
-				loginId: loginIdOf(ctx),
-			});
-		}
-
-		return enabled;
 	}
 
 	/**

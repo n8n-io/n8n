@@ -64,7 +64,7 @@ const settingsStore = useSettingsStore();
 const rbacStore = useRBACStore();
 const showProjectAccess =
 	PROJECT_ACCESS_SETTINGS_ON_ENVIRONMENTS_PAGE.length > 0 &&
-	rbacStore.hasScope('securitySettings:manage');
+	rbacStore.hasScope('promotions:manageEnvironments');
 const showProjectEnvironments = computed(
 	() =>
 		settingsStore.moduleSettings.promotions?.projectEnvironmentsAvailable === true &&

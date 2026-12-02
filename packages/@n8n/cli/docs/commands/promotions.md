@@ -23,7 +23,8 @@ Requires the Promotions feature to be licensed. The API key scopes are:
   the repositories and branches of a provider
 - `promotions:readProviders`: list and get providers
 - `promotions:manageEnvironments`: create, update and delete environments,
-  connect and disconnect them, and link projects
+  connect and disconnect them, link projects, and get and update the
+  promotion settings
 - `promotions:readEnvironments`: list and get environments, their projects and
   their missing projects
 - `promotions:promote`: preview and promote. Every member can add it to a key.
@@ -34,7 +35,6 @@ Requires the Promotions feature to be licensed. The API key scopes are:
 - `promotions:apply`: preview, apply and continue
 - `promotions:readReviews`: list and get promotion reviews. Every member can
   add it to a key. The key reads the reviews that the Inbox of its owner shows
-- `securitySettings:manage`: get and update the promotion settings
 
 A scope lets the key start the operation. The role of the key owner still
 decides what the operation can read and write. For example, the change details

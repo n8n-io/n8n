@@ -14,7 +14,8 @@ import { computed, onMounted, ref } from 'vue';
 
 import { getPromotionSettings, updatePromotionSettings } from '../promotions.api';
 
-type PromotionSetting = keyof PromotionSettings;
+// The switch of project environments has its own row.
+type PromotionSetting = Exclude<keyof PromotionSettings, 'projectEnvironments'>;
 
 const props = defineProps<{
 	settings: readonly PromotionSetting[];
