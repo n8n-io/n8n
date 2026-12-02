@@ -1,11 +1,23 @@
 import { describe, test, expect, beforeAll, afterAll } from 'vitest';
 import { createServiceStack, type N8NStack } from 'n8n-containers';
+import mysql2 from 'mysql2/promise';
 import { constructExecutionMetaData } from 'n8n-core';
-import type { IDataObject, IExecuteFunctions, ILoadOptionsFunctions, INode } from 'n8n-workflow';
+import type {
+	IDataObject,
+	IExecuteFunctions,
+	ILoadOptionsFunctions,
+	INode,
+	INodeExecutionData,
+} from 'n8n-workflow';
+import { NodeOperationError } from 'n8n-workflow';
 
+import * as executeQuery from '../../v2/actions/database/executeQuery.operation';
+import * as insert from '../../v2/actions/database/insert.operation';
 import { router } from '../../v2/actions/router';
 import type { MysqlNodeCredentials } from '../../v2/helpers/interfaces';
+import { configureQueryRunner } from '../../v2/helpers/utils';
 import { searchTables } from '../../v2/methods/listSearch';
+import { createPool } from '../../v2/transport';
 
 let stack: N8NStack;
 let credentials: MysqlNodeCredentials;
@@ -48,16 +60,22 @@ function mockExecuteFunctions(
 	params: IDataObject,
 	creds: MysqlNodeCredentials,
 	continueOnFail = false,
+	items: INodeExecutionData[] = [{ json: {} }],
 ): IExecuteFunctions {
 	return {
 		getNodeParameter: (name: string, _i: number, fallback?: unknown) => params[name] ?? fallback,
 		getNode: () => node,
-		getInputData: () => [{ json: {} }],
+		getInputData: () => items,
 		continueOnFail: () => continueOnFail,
 		getCredentials: async () => creds,
 		addExecutionHints: () => {},
 		helpers: {
 			constructExecutionMetaData,
+			// n8n-core does not export its copyInputItems
+			copyInputItems: (inputItems: INodeExecutionData[], properties: string[]) =>
+				inputItems.map(({ json }) =>
+					Object.fromEntries(properties.map((property) => [property, json[property] ?? null])),
+				),
 			getSSHClient: () => {
 				throw new Error('No SSH');
 			},
@@ -278,5 +296,313 @@ describe('MySQL Integration - Database parameter', () => {
 		await expect(searchTablesIn('n8n_missing_db', rootCredentials())).rejects.toThrow(
 			/Unknown database/,
 		);
+	});
+});
+
+describe('MySQL Integration - Insert with LOAD DATA', () => {
+	let admin: mysql2.Connection;
+	let tableCount = 0;
+
+	const rootCredentials = (): MysqlNodeCredentials => ({
+		...credentials,
+		user: 'root',
+		password: 'root_password',
+	});
+
+	const connect = async () =>
+		await mysql2.createConnection({
+			host: credentials.host,
+			port: credentials.port,
+			user: 'root',
+			password: 'root_password',
+			database: credentials.database,
+		});
+
+	const readGlobal = async (name: string) => {
+		const [[row]] = await admin.query<mysql2.RowDataPacket[]>(`SELECT @@GLOBAL.${name} AS value`);
+		return row.value as unknown;
+	};
+
+	// The container is reused, so every change to a global variable is undone.
+	// `run` gets the value that a new connection sees.
+	const withGlobal = async (
+		name: string,
+		value: string | number,
+		run: (sessionValue: string) => Promise<void>,
+	) => {
+		const previous = await readGlobal(name);
+		await admin.query(`SET GLOBAL ${name} = ?`, [value]);
+		try {
+			const fresh = await connect();
+			const [[row]] = await fresh.query<mysql2.RowDataPacket[]>(`SELECT @@${name} AS value`);
+			await fresh.end();
+			await run(String(row.value));
+		} finally {
+			await admin.query(`SET GLOBAL ${name} = ?`, [previous]);
+		}
+	};
+
+	const createTable = async (columns: string) => {
+		const table = `load_data_${++tableCount}`;
+		await admin.query(`DROP TABLE IF EXISTS ${table}`);
+		await admin.query(`CREATE TABLE ${table} (${columns}) CHARACTER SET utf8mb4`);
+		return table;
+	};
+
+	const selectRows = async (table: string) => {
+		const [rows] = await admin.query<mysql2.RowDataPacket[]>(`SELECT * FROM ${table} ORDER BY 1`);
+		return rows.map((row) => ({ ...row }));
+	};
+
+	const toItems = (rows: IDataObject[]) => rows.map((json) => ({ json }));
+
+	const loadOptions = (skipOnConflict = false) => ({
+		useLoadData: true,
+		skipOnConflict,
+		nodeVersion: 2.5,
+	});
+
+	const loadRows = async (table: string, rows: IDataObject[], skipOnConflict = false) =>
+		await router.call(
+			mockExecuteFunctions(
+				{
+					resource: 'database',
+					operation: 'insert',
+					table,
+					dataMode: 'autoMapInputData',
+					options: loadOptions(skipOnConflict),
+				},
+				rootCredentials(),
+				false,
+				toItems(rows),
+			),
+		);
+
+	// Runs Insert and Execute Query on one pool, as the router does for each run
+	const withSharedPool = async (
+		table: string,
+		run: (operations: {
+			load: (rows: IDataObject[]) => Promise<INodeExecutionData[]>;
+			query: (query: string) => Promise<INodeExecutionData[]>;
+		}) => Promise<void>,
+	) => {
+		const nodeOptions = loadOptions();
+		const context = (params: IDataObject, items: INodeExecutionData[]) =>
+			mockExecuteFunctions({ ...params, options: nodeOptions }, rootCredentials(), false, items);
+		const pool = await createPool.call(context({}, []), rootCredentials(), nodeOptions);
+		try {
+			await run({
+				load: async (rows) => {
+					const ctx = context({ table, dataMode: 'autoMapInputData' }, toItems(rows));
+					const runQueries = configureQueryRunner.call(ctx, nodeOptions, pool);
+					return await insert.execute.call(ctx, toItems(rows), runQueries, nodeOptions, pool);
+				},
+				query: async (query) => {
+					const ctx = context({ query }, [{ json: {} }]);
+					const runQueries = configureQueryRunner.call(ctx, nodeOptions, pool);
+					return await executeQuery.execute.call(ctx, [{ json: {} }], runQueries, nodeOptions);
+				},
+			});
+		} finally {
+			await pool.end();
+		}
+	};
+
+	const trickyValues = [
+		'tab\there',
+		'line\nfeed',
+		'carriage\rreturn',
+		'back\\slash',
+		'nul\0byte',
+		'\\N',
+		'NULL',
+		'',
+		'trailing\\',
+		'quote \' and "',
+		'emoji 😀',
+		null,
+	];
+
+	const manyRows = Array.from({ length: 1000 }, (_, id) => ({ id, v: `${id}`.padEnd(200, 'x') }));
+
+	let previousLocalInfile: unknown;
+
+	beforeAll(async () => {
+		admin = await connect();
+		previousLocalInfile = await readGlobal('local_infile');
+		await admin.query('SET GLOBAL local_infile = ON');
+	});
+
+	afterAll(async () => {
+		await admin.query('SET GLOBAL local_infile = ?', [previousLocalInfile]);
+		await admin.end();
+	});
+
+	test.each([
+		['the default sql_mode', ''],
+		['NO_BACKSLASH_ESCAPES', 'NO_BACKSLASH_ESCAPES'],
+	])('keeps tricky values unchanged with %s', async (_name, extraMode) => {
+		const check = async (sqlMode = '') => {
+			if (extraMode) expect(sqlMode.split(',')).toContain(extraMode);
+			const table = await createTable('id INT PRIMARY KEY, v TEXT NULL');
+			const rows = trickyValues.map((v, id) => ({ id, v }));
+
+			const result = await loadRows(table, rows);
+
+			expect(result[0][0].json).toEqual({ affectedRows: rows.length, warnings: [] });
+			expect(await selectRows(table)).toEqual(rows);
+		};
+
+		if (!extraMode) return await check();
+		const sqlMode = String(await readGlobal('sql_mode'));
+		await withGlobal('sql_mode', [sqlMode, extraMode].filter(Boolean).join(','), check);
+	});
+
+	test('loads 1,000 rows of more than 64 KiB in one statement', async () => {
+		const table = await createTable('id INT PRIMARY KEY, v VARCHAR(255)');
+
+		const result = await loadRows(table, manyRows);
+
+		expect(result[0]).toEqual([
+			{
+				json: { affectedRows: 1000, warnings: [] },
+				pairedItem: manyRows.map((_, item) => ({ item })),
+			},
+		]);
+		expect(await selectRows(table)).toEqual(manyRows);
+	});
+
+	test('loads more data than max_allowed_packet, because each chunk is a packet', async () => {
+		await withGlobal('max_allowed_packet', 128 * 1024, async (session) => {
+			expect(session).toBe('131072');
+			const table = await createTable('id INT PRIMARY KEY, v VARCHAR(255)');
+
+			const result = await loadRows(table, manyRows);
+
+			expect(result[0][0].json).toEqual({ affectedRows: 1000, warnings: [] });
+		});
+	});
+
+	test('fails and keeps the pool usable when the server aborts the stream', async () => {
+		await withGlobal('max_allowed_packet', 1024, async (session) => {
+			expect(session).toBe('1024');
+			const table = await createTable('id INT PRIMARY KEY, v VARCHAR(255)');
+
+			await withSharedPool(table, async ({ load, query }) => {
+				// The socket error (EPIPE here) depends on when the server closes the connection
+				await expect(load(manyRows)).rejects.toThrow(NodeOperationError);
+				expect((await query('SELECT 1 AS ok'))[0].json).toEqual({ ok: 1 });
+			});
+			expect(await selectRows(table)).toEqual([]);
+		});
+	});
+
+	test('loads an empty string into a table with one column', async () => {
+		const table = await createTable('v VARCHAR(16) NOT NULL');
+		const rows = [{ v: 'a' }, { v: '' }, { v: 'b' }];
+
+		const result = await loadRows(table, rows);
+
+		expect(result[0][0].json).toEqual({ affectedRows: 3, warnings: [] });
+		expect((await selectRows(table)).map(({ v }) => v as string).sort()).toEqual(['', 'a', 'b']);
+	});
+
+	describe('rejected rows', () => {
+		const duplicateKey = async () => {
+			const table = await createTable('id INT PRIMARY KEY, name VARCHAR(16)');
+			await admin.query(`INSERT INTO ${table} VALUES (1, 'old')`);
+			return {
+				table,
+				rows: [
+					{ id: 1, name: 'dup' },
+					{ id: 2, name: 'new' },
+				],
+				code: 1062,
+				keptWithSkip: [
+					{ id: 1, name: 'old' },
+					{ id: 2, name: 'new' },
+				],
+				before: [{ id: 1, name: 'old' }],
+			};
+		};
+
+		const emptyIntoInt = async () => {
+			const table = await createTable('id INT PRIMARY KEY, n INT');
+			return {
+				table,
+				rows: [
+					{ id: 1, n: '' },
+					{ id: 2, n: 5 },
+				],
+				code: 1366,
+				keptWithSkip: [
+					{ id: 1, n: 0 },
+					{ id: 2, n: 5 },
+				],
+				before: [],
+			};
+		};
+
+		test.each([
+			['a duplicate key', duplicateKey],
+			["'' into an INT column", emptyIntoInt],
+		])('rolls back %s with Skip on Conflict off', async (_name, setup) => {
+			const { table, rows, before } = await setup();
+
+			await expect(loadRows(table, rows)).rejects.toThrow('LOAD DATA rejected rows');
+			expect(await selectRows(table)).toEqual(before);
+		});
+
+		test.each([
+			['a duplicate key', duplicateKey],
+			["'' into an INT column", emptyIntoInt],
+		])('keeps the valid rows of %s with Skip on Conflict on', async (_name, setup) => {
+			const { table, rows, code, keptWithSkip } = await setup();
+
+			const result = await loadRows(table, rows, true);
+
+			expect(result[0][0].json.warnings).toEqual([expect.objectContaining({ Code: code })]);
+			expect(await selectRows(table)).toEqual(keptWithSkip);
+		});
+	});
+
+	test('names local_infile when the server does not allow LOAD DATA LOCAL', async () => {
+		await withGlobal('local_infile', 'OFF', async (session) => {
+			expect(session).toBe('0');
+			const table = await createTable('id INT PRIMARY KEY');
+
+			await expect(loadRows(table, [{ id: 1 }])).rejects.toThrow('local_infile is OFF');
+		});
+	});
+
+	test('Execute Query cannot send a file of the n8n host', async () => {
+		const table = await createTable('v TEXT');
+
+		await expect(
+			router.call(
+				mockExecuteFunctions(
+					{
+						resource: 'database',
+						operation: 'executeQuery',
+						query: `LOAD DATA LOCAL INFILE '/etc/hosts' INTO TABLE ${table} (v)`,
+						options: { queryBatching: 'single', nodeVersion: 2.5 },
+					},
+					rootCredentials(),
+				),
+			),
+		).rejects.toThrow('must provide streamFactory');
+		expect(await selectRows(table)).toEqual([]);
+	});
+
+	test('Execute Query cannot send a file after Insert used LOAD DATA on the same pool', async () => {
+		const table = await createTable('v TEXT');
+
+		await withSharedPool(table, async ({ load, query }) => {
+			expect((await load([{ v: 'loaded' }]))[0].json).toEqual({ affectedRows: 1, warnings: [] });
+			await expect(
+				query(`LOAD DATA LOCAL INFILE '/etc/hosts' INTO TABLE ${table} (v)`),
+			).rejects.toThrow('must provide streamFactory');
+		});
+		expect(await selectRows(table)).toEqual([{ v: 'loaded' }]);
 	});
 });
