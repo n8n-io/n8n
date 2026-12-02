@@ -1,0 +1,176 @@
+import { isRecord } from '@n8n/utils/is-record';
+import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import type { IExecuteFunctions, INodeExecutionData } from 'n8n-workflow';
+import { NodeOperationError } from 'n8n-workflow';
+import { Readable } from 'node:stream';
+
+import { generatePairedItemData } from '@utils/utilities';
+
+import type { Mysql2Pool, Mysql2PoolConnection } from './interfaces';
+import { escapeSqlIdentifier, parseMySqlError } from './utils';
+
+// mysql2 sends each stream chunk as one packet, and the server checks each packet against max_allowed_packet
+const CHUNK_SIZE = 64 * 1024;
+
+const ESCAPES: Record<string, string> = {
+	'\\': '\\\\',
+	'\t': '\\t',
+	'\n': '\\n',
+	'\r': '\\r',
+	'\0': '\\0',
+};
+
+export function toLoadDataField(value: unknown): string {
+	if (value === null || value === undefined) return '\\N';
+
+	let text: string;
+	if (typeof value === 'boolean') {
+		text = value ? '1' : '0';
+	} else if (typeof value === 'object') {
+		text = JSON.stringify(value);
+	} else {
+		text = String(value);
+	}
+
+	return text.replace(/[\\\t\n\r\0]/g, (char) => ESCAPES[char]);
+}
+
+export function* toLoadDataChunks(rows: unknown[][]): Generator<Buffer> {
+	// ponytail: holds the whole payload in memory once (about the size of the items), stream rows if that becomes a limit
+	const data = Buffer.from(rows.map((row) => `${row.map(toLoadDataField).join('\t')}\n`).join(''));
+	for (let offset = 0; offset < data.length; offset += CHUNK_SIZE) {
+		yield data.subarray(offset, offset + CHUNK_SIZE);
+	}
+}
+
+export type LoadDataRequest = {
+	table: string;
+	columns: string[];
+	rows: unknown[][];
+	skipOnConflict: boolean;
+};
+
+type LoadDataWarning = { Level: string; Code: number; Message: string };
+
+// ER_CLIENT_LOCAL_FILES_DISABLED (MySQL 8+), ER_NOT_ALLOWED_COMMAND (MySQL 5.7), ER_LOAD_INFILE_CAPABILITY_DISABLED (MariaDB)
+const LOCAL_INFILE_OFF = new Set([3948, 1148, 4166]);
+
+// Hex literals keep the same meaning when the session has NO_BACKSLASH_ESCAPES
+function buildLoadDataQuery({ table, columns, skipOnConflict }: LoadDataRequest): string {
+	return [
+		`LOAD DATA LOCAL INFILE 'n8n-items'${skipOnConflict ? ' IGNORE' : ''} INTO TABLE ${escapeSqlIdentifier(table)}`,
+		'CHARACTER SET utf8mb4',
+		"FIELDS TERMINATED BY X'09' ENCLOSED BY '' ESCAPED BY X'5C'",
+		"LINES TERMINATED BY X'0A'",
+		`(${columns.map(escapeSqlIdentifier).join(', ')})`,
+	].join(' ');
+}
+
+async function showWarnings(
+	connection: Mysql2PoolConnection,
+): Promise<LoadDataWarning[] | undefined> {
+	try {
+		const [rows] = await connection.query<RowDataPacket[]>('SHOW WARNINGS');
+		return rows.map(({ Level, Code, Message }) => ({
+			Level: String(Level),
+			Code: Number(Code),
+			Message: String(Message),
+		}));
+	} catch {
+		return undefined;
+	}
+}
+
+function toLoadDataError(this: IExecuteFunctions, error: unknown): NodeOperationError {
+	if (isRecord(error) && typeof error.errno === 'number' && LOCAL_INFILE_OFF.has(error.errno)) {
+		return new NodeOperationError(
+			this.getNode(),
+			'The MySQL server does not allow LOAD DATA LOCAL (local_infile is OFF)',
+			{
+				description:
+					'Set the server variable local_infile to ON, or turn off Load Rows With LOAD DATA.',
+			},
+		);
+	}
+	return parseMySqlError.call(this, error);
+}
+
+export async function loadData(
+	this: IExecuteFunctions,
+	pool: Mysql2Pool,
+	request: LoadDataRequest,
+): Promise<{ affectedRows: number; warnings: LoadDataWarning[] }> {
+	const { rows, skipOnConflict } = request;
+	let connection: Mysql2PoolConnection | undefined;
+	let destroy = false;
+
+	const rollback = async () => {
+		try {
+			await connection?.rollback();
+		} catch {
+			destroy = true;
+		}
+	};
+
+	try {
+		connection = await pool.getConnection();
+		await connection.beginTransaction();
+		const [result] = await connection.query<ResultSetHeader>({
+			sql: buildLoadDataQuery(request),
+			// Ignores the path the server asks for. Only this statement can send data.
+			infileStreamFactory: () => Readable.from(toLoadDataChunks(rows)),
+		});
+
+		const shown = result.warningStatus > 0 ? await showWarnings(connection) : [];
+		const warnings = shown ?? [];
+		// With LOCAL, the server skips bad rows and reports them only as warnings
+		const rejected =
+			!skipOnConflict &&
+			(result.affectedRows < rows.length ||
+				warnings.length < result.warningStatus ||
+				warnings.some(({ Level }) => Level === 'Warning' || Level === 'Error'));
+
+		if (rejected) {
+			await rollback();
+			const listed = warnings
+				.slice(0, 5)
+				.map(({ Level, Code, Message }) => `${Level} ${Code}: ${Message.slice(0, 200)}`);
+			throw new NodeOperationError(
+				this.getNode(),
+				`LOAD DATA rejected rows: ${result.affectedRows} of ${rows.length} inserted, ${result.warningStatus} warnings`,
+				{
+					description: [
+						...listed,
+						'The load was rolled back. Tables without transaction support (for example MyISAM) keep the rows that were already loaded. Fix the data, or turn on Skip on Conflict to keep the valid rows.',
+					].join('\n'),
+				},
+			);
+		}
+
+		await connection.commit();
+		return { affectedRows: result.affectedRows, warnings };
+	} catch (error) {
+		if (error instanceof NodeOperationError) throw error;
+		await rollback();
+		if (!isRecord(error) || typeof error.errno !== 'number' || error.fatal) destroy = true;
+		throw toLoadDataError.call(this, error);
+	} finally {
+		if (destroy) connection?.destroy();
+		else connection?.release();
+	}
+}
+
+export async function insertWithLoadData(
+	this: IExecuteFunctions,
+	pool: Mysql2Pool,
+	request: LoadDataRequest,
+): Promise<INodeExecutionData[]> {
+	const pairedItem = generatePairedItemData(request.rows.length);
+	try {
+		const json = await loadData.call(this, pool, request);
+		return [{ json, pairedItem }];
+	} catch (error) {
+		if (!this.continueOnFail() || !(error instanceof NodeOperationError)) throw error;
+		return [{ json: { message: error.message, error: { ...error } }, pairedItem }];
+	}
+}
