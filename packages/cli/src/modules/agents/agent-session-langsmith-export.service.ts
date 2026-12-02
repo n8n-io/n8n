@@ -166,7 +166,8 @@ export class AgentSessionLangSmithExportService {
 			...turn,
 			metadata: {
 				...turn.metadata,
-				source: 'trace-collection',
+				// Kept apart from `source`, which says where the turn came from (chat, task, …).
+				traceCollection: true,
 				instanceId: this.instanceSettings.instanceId,
 			},
 		};

@@ -796,14 +796,14 @@ describe('AgentSessionLangSmithExportService.exportTurn', () => {
 		expect(runs.every((run) => run.session_name === 'n8n-user-agents')).toBe(true);
 	});
 
-	it('tags a collected turn with its agent and instance', async () => {
+	it('tags a collected turn with its agent and instance, and keeps where the turn came from', async () => {
 		const { service } = setupTurns([secondTurn()]);
 
 		await service.exportTurn(turnInput);
 
 		expect(submittedRuns()[0]).toMatchObject({
 			tags: ['agent-trace-collection', 'agent:parent-agent'],
-			extra: { metadata: { source: 'trace-collection', instanceId: 'instance-1' } },
+			extra: { metadata: { source: 'chat', traceCollection: true, instanceId: 'instance-1' } },
 		});
 	});
 
