@@ -41,7 +41,7 @@ const quoted = (values: string[]) => values.map((value) => `'${value}'`).join(',
  * Lets the audit table record a change to an execution limit policy and a change to
  * the policy of a project or a scope. SQLite has its own file.
  */
-export class ExpandExecutionLimitAuditForPolicies1796115296127 implements ReversibleMigration {
+export class ExpandExecutionLimitAuditForPolicies1796223732738 implements ReversibleMigration {
 	async up(context: MigrationContext) {
 		const { runQuery, escape, tablePrefix } = context;
 		const table = escape.tableName(TABLE);
