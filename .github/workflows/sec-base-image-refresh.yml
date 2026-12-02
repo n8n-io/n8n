@@ -74,7 +74,7 @@ jobs:
         with:
           cosign-release: v3.1.4
 
-      # A newest digest in the 24-hour gate falls back to an earlier digest of the
+      # A newest digest that is not ready falls back to an earlier digest of the
       # same tag. The candidates files of the last runs on master list these digests.
       - name: Download the earlier candidates
         env:
@@ -82,6 +82,8 @@ jobs:
         run: |
           ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=base-image-candidates&per_page=30" \
             --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "master")][0:5][].id')
+          # unzip -d creates only the last directory of the path.
+          mkdir -p earlier-candidates
           for id in $ids; do
             if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/earlier-$id.zip" &&
               unzip -o -q "$RUNNER_TEMP/earlier-$id.zip" base-image-candidates.json -d "earlier-candidates/$id"; then
