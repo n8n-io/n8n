@@ -12,7 +12,6 @@ import { useMessage } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { createReusableTemplate } from '@vueuse/core';
 import { computed, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -44,8 +43,6 @@ const { manageableKinds, entryRouteName } = usePolicyAdminAccess();
 const { projects, load } = useProjectPolicies();
 const store = useProjectPolicyStore();
 const { load: loadPolicy } = usePolicyAccess(store, POLICY_KINDS);
-// The tabs sit in the table's toolbar, so the tab with the table renders them there.
-const [DefineTabs, ReuseTabs] = createReusableTemplate();
 
 const projectId = computed(() => {
 	const { teamProjectId } = route.params;
@@ -267,18 +264,15 @@ onMounted(() => {
 			</template>
 		</N8nSettingsPageHeader>
 		<template v-if="activeTab">
-			<DefineTabs>
-				<N8nSegmentControl
-					v-model="activeTab"
-					:options="tabOptions"
-					size="xlarge"
-					data-test-id="project-policy-tabs"
-				/>
-			</DefineTabs>
 			<!-- A tab of another kind is another instance, so it starts with its own state. -->
 			<ProjectTypesTab :key="activeTab" :kind="activeTab">
 				<template #toolbar-start>
-					<ReuseTabs />
+					<N8nSegmentControl
+						v-model="activeTab"
+						:options="tabOptions"
+						size="xlarge"
+						data-test-id="project-policy-tabs"
+					/>
 				</template>
 			</ProjectTypesTab>
 		</template>

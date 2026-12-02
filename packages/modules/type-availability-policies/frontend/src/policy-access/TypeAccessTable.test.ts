@@ -982,8 +982,8 @@ describe('TypeAccessTable', () => {
 			expect(queryByTestId('selected-items-info')).not.toBeInTheDocument();
 		});
 
-		it('shows no usage columns when showUsage is false', () => {
-			const { getAllByRole, queryByRole } = setup(ROWS, { showUsage: false });
+		it('shows no usage columns when usageColumns is empty', () => {
+			const { getAllByRole, queryByRole } = setup(ROWS, { usageColumns: [] });
 
 			// The select column, Name and Access.
 			expect(getAllByRole('columnheader')).toHaveLength(3);
@@ -992,8 +992,10 @@ describe('TypeAccessTable', () => {
 			}
 		});
 
-		it('leaves out the Projects count when showProjectCount is false', () => {
-			const { getByRole, queryByRole } = setup(ROWS, { showProjectCount: false });
+		it('shows only the usage columns that it is given', () => {
+			const { getByRole, queryByRole } = setup(ROWS, {
+				usageColumns: ['uses', 'workflows', 'activeWorkflows'],
+			});
 
 			expect(queryByRole('columnheader', { name: 'Projects' })).not.toBeInTheDocument();
 			for (const title of ['Uses', 'Workflows', 'Active workflows']) {

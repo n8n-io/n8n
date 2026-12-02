@@ -52,10 +52,8 @@ const props = withDefaults(
 		openable?: boolean;
 		/** Adds the Source section to the filter, for the rows that carry `community`. */
 		showSource?: boolean;
-		/** Shows the usage columns. */
-		showUsage?: boolean;
-		/** Adds the Projects count to the usage columns. It means nothing inside one project. */
-		showProjectCount?: boolean;
+		/** The usage columns to show, in table order. An empty list shows none. */
+		usageColumns?: Array<keyof TypeUsage>;
 		/** Shows the Set by column, and the filters by who sets the access. */
 		showSetBy?: boolean;
 	}>(),
@@ -63,8 +61,7 @@ const props = withDefaults(
 		bulkBusy: false,
 		selectable: true,
 		openable: true,
-		showUsage: true,
-		showProjectCount: true,
+		usageColumns: () => ['projects', 'uses', 'workflows', 'activeWorkflows'],
 		showSetBy: false,
 	},
 );
@@ -138,8 +135,8 @@ const selectHeader: TableHeader<TypeAccessTableRow> = {
 // The name column is pinned, and the select column too when it shows.
 const pinnedColumns = computed(() => (props.selectable ? 2 : 1));
 
-const usageColumns = computed(() =>
-	USAGE_COLUMNS.filter((column) => props.showProjectCount || column.key !== 'projects'),
+const shownUsageColumns = computed(() =>
+	USAGE_COLUMNS.filter((column) => props.usageColumns.includes(column.key)),
 );
 
 const headers = computed<Array<TableHeader<TypeAccessTableRow>>>(() => [
@@ -165,18 +162,16 @@ const headers = computed<Array<TableHeader<TypeAccessTableRow>>>(() => [
 				},
 			]
 		: []),
-	...(props.showUsage
-		? usageColumns.value.map((column) => ({
-				title: i18n.baseText(column.title),
-				key: column.key,
-				// A string value makes the first click sort low to high. With a number, the table starts high
-				// to low, but only when the first visible row has a count.
-				value: (row: TypeAccessTableRow) =>
-					row.usage?.[column.key].toString() ??
-					i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.noValue'),
-				width: 92,
-			}))
-		: []),
+	...shownUsageColumns.value.map((column) => ({
+		title: i18n.baseText(column.title),
+		key: column.key,
+		// A string value makes the first click sort low to high. With a number, the table starts high
+		// to low, but only when the first visible row has a count.
+		value: (row: TypeAccessTableRow) =>
+			row.usage?.[column.key].toString() ??
+			i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.noValue'),
+		width: 92,
+	})),
 ]);
 
 function isUsageKey(id: string | undefined): id is keyof TypeUsage {
@@ -250,9 +245,10 @@ const filterOptions = computed<AccessFilter[]>(() => [
 	...(props.showSetBy ? SET_BY_FILTERS : []),
 ]);
 
+const allLabel = () => i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.filter.all');
+
 function filterLabel(filter: AccessFilter): string {
-	if (filter === 'all')
-		return i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.filter.all');
+	if (filter === 'all') return allLabel();
 	if (filter === 'project' || filter === 'lockedByInstance') {
 		return i18n.baseText(SET_BY_FILTER_LABEL_KEY[filter]);
 	}
@@ -281,8 +277,6 @@ function optionLabel(label: string, count: number) {
 		interpolate: { label, count },
 	});
 }
-
-const allLabel = () => i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.filter.all');
 
 const filterItems = computed<Array<DropdownMenuItemProps<string>>>(() => {
 	const accessItems: Array<DropdownMenuItemProps<string>> = [];

@@ -39,7 +39,7 @@ onMounted(loadDecorations);
 		:bulk-busy="bulkBusy"
 		:loading="loading || !ready"
 		:openable="false"
-		:show-project-count="false"
+		:usage-columns="['uses', 'workflows', 'activeWorkflows']"
 		show-set-by
 		:search-placeholder="
 			i18n.baseText(`typeAvailabilityPolicies.instancePolicy.table.search.${kind}`)
