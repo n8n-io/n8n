@@ -1,6 +1,6 @@
 import { MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
-import type { User } from '@n8n/db';
+import type { OperationContext, Transaction, User } from '@n8n/db';
 import { NotFoundError } from '@n8n/errors';
 import { QueryFailedError } from '@n8n/typeorm';
 import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -14,6 +14,7 @@ import type { KnowledgeFileService } from '../../files/knowledge-file.service';
 import { KnowledgeUploadError } from '../../files/knowledge-upload.error';
 import type { KnowledgeConfig } from '../../knowledge.config';
 import type { KnowledgeCollectionFileRepository } from '../../repositories/knowledge-collection-file.repository';
+import type { KnowledgeProjectDeletionRepository } from '../../repositories/knowledge-project-deletion.repository';
 import { KnowledgeCollectionFileService } from '../knowledge-collection-file.service';
 import type { KnowledgeCollectionCatalogService } from '../knowledge-collection-catalog.service';
 
@@ -72,8 +73,13 @@ function makeService({
 	const fileStore = mock<KnowledgeFileStore>();
 	const knowledgeFileService = mock<KnowledgeFileService>();
 	const config = mock<KnowledgeConfig>({ maxTotalSizeBytes });
+	const projectDeletionRepository = mock<KnowledgeProjectDeletionRepository>();
 	const logger = mock<Logger>();
 	logger.scoped.mockReturnValue(logger);
+
+	projectDeletionRepository.withWritableProject.mockImplementation(
+		async (_projectId, write, ctx) => await write(ctx),
+	);
 
 	fileRepository.findByCollectionId.mockResolvedValue([]);
 	fileRepository.saveUploadedFile.mockImplementation(async (file) => makeFile(file));
@@ -83,6 +89,7 @@ function makeService({
 		storageKey: `key-of-${ref.fileId}`,
 	}));
 	fileStore.delete.mockResolvedValue();
+
 	knowledgeFileService.prepareUploadContent.mockResolvedValue(Buffer.from('content'));
 
 	return {
@@ -92,12 +99,14 @@ function makeService({
 			fileStore,
 			knowledgeFileService,
 			config,
+			projectDeletionRepository,
 			logger,
 		),
 		catalogService,
 		fileRepository,
 		fileStore,
 		knowledgeFileService,
+		projectDeletionRepository,
 		logger,
 	};
 }
@@ -263,6 +272,26 @@ describe('KnowledgeCollectionFileService', () => {
 				message: expect.stringContaining(`"${refusedName}"`),
 			});
 			expect(fileStore.write).not.toHaveBeenCalled();
+		});
+
+		it('saves the row inside the check that the project is not being deleted', async () => {
+			const { service, fileRepository, projectDeletionRepository } = makeService();
+			const projectWriteCtx: OperationContext = { trx: mock<Transaction>() };
+			projectDeletionRepository.withWritableProject.mockImplementationOnce(
+				async (_projectId, write) => await write(projectWriteCtx),
+			);
+
+			await service.uploadFiles({ user, projectId, collectionId, files: [makeMulterFile()] });
+
+			expect(projectDeletionRepository.withWritableProject).toHaveBeenCalledWith(
+				projectId,
+				expect.any(Function),
+				{},
+			);
+			expect(fileRepository.saveUploadedFile).toHaveBeenCalledWith(
+				expect.objectContaining({ knowledgeCollectionId: collectionId }),
+				projectWriteCtx,
+			);
 		});
 
 		it('deletes the bytes and refuses the upload when the database rejects the name', async () => {

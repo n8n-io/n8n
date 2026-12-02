@@ -53,7 +53,6 @@ describe('LeaseClaimer', () => {
 				claimBatch: BATCH,
 				backoffBaseSeconds: 5,
 				backoffMaxSeconds: 300,
-				renewSeconds: 5,
 			},
 			leases,
 			kinds,
@@ -387,6 +386,17 @@ describe('LeaseClaimer', () => {
 			expect(leases.releaseIfStillHeld).toHaveBeenCalledTimes(1);
 		});
 
+		it('logs a warning when the holder throws', async () => {
+			hold.mockRejectedValue(new Error('arming failed'));
+
+			await startAndPoll();
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Lease holder failed',
+				expect.objectContaining({ kind: 'test-kind', key: 'a' }),
+			);
+		});
+
 		it('releases the lease with its fence only after the lease is aborted when the holder waits', async () => {
 			await startAndPoll();
 			expect(leases.releaseIfStillHeld).not.toHaveBeenCalled();
@@ -491,6 +501,31 @@ describe('LeaseClaimer', () => {
 
 			expect(stopped).toBe(true);
 			expect(leases.releaseIfStillHeld).toHaveBeenCalledTimes(2);
+		});
+
+		it('waits for a running claim round before it resolves', async () => {
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+			let commit!: () => void;
+			txRunner.run.mockImplementationOnce(async (_ctx, fn) => {
+				const result = await fn(txCtx);
+				await new Promise<void>((resolve) => (commit = resolve));
+				return result;
+			});
+			await startAndPoll();
+
+			let stopped = false;
+			const stopping = claimer.stop().then(() => {
+				stopped = true;
+			});
+			await vi.advanceTimersByTimeAsync(0);
+			expect(stopped).toBe(false);
+
+			commit();
+			await stopping;
+
+			expect(stopped).toBe(true);
+			expect(hold).not.toHaveBeenCalled();
 		});
 
 		it('stops polling', async () => {

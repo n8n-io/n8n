@@ -110,7 +110,7 @@ export class LeaseRepository {
 		}));
 	}
 
-	/** Gives each lease to the session with its new token and attempt count, and delays its next attempt by its backoff. */
+	/** Gives each lease to the session with its new token and attempt count, and delays its next attempt by its backoff; the caller must hold the row locks from lockAndFetchClaimable in the same transaction. */
 	async assignToSession(
 		leaseKind: string,
 		leaseSessionId: string,
@@ -141,7 +141,10 @@ export class LeaseRepository {
 				});
 			// The caller holds the row locks from lockAndFetchClaimable, so the key alone selects the row.
 			this.whereKeyMatches(query, leaseKind, assignment.key);
-			await query.execute();
+			const result = await query.execute();
+			if (result.affected !== 1) {
+				throw new UnexpectedError(`Lease ${assignment.key} of kind ${leaseKind} was not assigned`);
+			}
 		}
 	}
 

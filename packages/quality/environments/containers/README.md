@@ -24,6 +24,10 @@ pnpm stack --queue
 # Multi-main cluster
 pnpm stack --mains 2 --workers 1
 
+# Engine v2 in its own container, or one container per engine role
+pnpm stack --engine
+pnpm stack --split-engine-roles
+
 # Cloud plan simulation
 pnpm stack --plan starter
 
@@ -163,6 +167,11 @@ The stack does not pull the image when `platform` is set, because that pull can 
 Set `entrypoint` and `command` to override the image `ENTRYPOINT` and `CMD`.
 Worker and webhook containers append their subcommand (`worker`, `webhook`) to `command`.
 
+Set `memoryBytes` and `memorySwapBytes` to enforce exact byte limits on `HostConfig.Memory` and `HostConfig.MemorySwap`.
+`memoryBytes` overrides `resourceQuota.memory` (in GiB).
+To disable swap, set `memorySwapBytes` equal to `memoryBytes`, or to the byte equivalent of `resourceQuota.memory` (`Math.ceil(resourceQuota.memory * 1024 ** 3)`).
+Set `memorySwapBytes` to `-1` for unlimited swap.
+
 ```typescript
 test.use({
   capability: {
@@ -192,6 +201,18 @@ import { test } from 'n8n-playwright/containers';
 
 test.use({ capability: { pathPrefix: '/n8n/' } });
 ```
+
+### Private-CA TLS and Redis ACL
+
+All TLS and Redis ACL options are off by default.
+
+- `createPrivateCa()` and `createUntrustedCa()` generate ephemeral root CAs and leaf certificates with container hostname SANs. Call `cleanup()` when you create a CA directly.
+- `postgresTls`: Pass `true` or `{ ca, subjectAltNames, requireTls }` to run PostgreSQL with `ssl=on` and `DB_POSTGRESDB_SSL_*` pointing at the private CA. Incompatible with `postgres: false`. When `requireTls` is `true` (default), it also installs a `pg_hba.conf` that requires `hostssl` (rejecting plaintext TCP) and is incompatible with `postgresExporter` and with `engine: 'in-process'` unless you provide `env.N8N_ENGINE_DATABASE_URL`. Set `requireTls: false` to allow plaintext TCP alongside TLS.
+- `redisTls`: Pass `true` or `{ ca, subjectAltNames, port }` to run standalone Redis on TLS only (`--port 0 --tls-port 6380`) with `QUEUE_BULL_REDIS_TLS=true` and `NODE_EXTRA_CA_CERTS`. Incompatible with `redisCluster`, `keycloak` (both set `NODE_EXTRA_CA_CERTS`), and `external: true`. On single-main non-queue stacks without `engine: 'container'`, this configures only the Redis cache; enable queue mode (`workers >= 1`, `mains > 1`, or `webhooks > 0`) to exercise Bull queue connections.
+- `redisAcl`: Pass `true` or `{ username, password }` to disable the `default` Redis user and configure `QUEUE_BULL_REDIS_USERNAME` and `QUEUE_BULL_REDIS_PASSWORD`. Incompatible with `redisCluster`. On single-main non-queue stacks without `engine: 'container'`, this configures only the Redis cache; enable queue mode to exercise Bull queue connections.
+- Native HTTPS readiness: When `env` sets `N8N_PROTOCOL=https` together with `N8N_SSL_KEY` and `N8N_SSL_CERT`, the stack builds `https://` URLs (`baseUrl`, `WEBHOOK_URL`, `mainUrls`, `internalMainUrls`, and main/webhook `processUrls`) and probes `/healthz/readiness` over HTTPS while accepting the test private CA. Worker readiness stays HTTP. Incompatible with the Caddy load balancer (`mains > 1`, `webhooks > 0`, `pathPrefix`, or `services: ['loadBalancer']`) and HTTP-only sidecars (`victoriaMetrics`, `ngrok`, `cloudflared`). Because main listens only on HTTPS when native HTTPS is active, pass `customCaCerts` if in-stack callers (such as HTTP Request nodes dialing `internalMainUrls`) must verify a private-CA server certificate.
+- `tlsProxy`: Pass `true` or `{ ca, hostname, subjectAltNames, port, mountCaCert }` to start a private-CA HTTPS target on `stack.tlsProxy` (Caddy, default `https://tls-proxy:8443`). Does not set `NODE_EXTRA_CA_CERTS` or `NODE_TLS_REJECT_UNAUTHORIZED`. Set `mountCaCert: true` or pass `customCaCerts` to mount PEM certificates into `/opt/custom-certificates` from an ephemeral container-writable directory so `c_rehash` trusts the CA at startup.
+- When the stack generates an ephemeral CA (`postgresTls: true`, `redisTls: true`, `tlsProxy: true`) or mounts `/opt/custom-certificates`, `stack.stop()` removes the temporary certificate directories automatically.
 
 ## Architecture
 
@@ -426,8 +447,8 @@ Now usable as `test.use({ capability: 'my-capability' })`.
 
 | Service | Helper | Description |
 |---------|--------|-------------|
-| `postgres` | - | PostgreSQL database (version from `postgres-versions.json`) |
-| `redis` | - | Redis for queue mode |
+| `postgres` | ✓ | PostgreSQL database (version from `postgres-versions.json`, opt-in `postgresTls`) |
+| `redis` | ✓ | Redis for queue mode (opt-in `redisTls` and `redisAcl`) |
 | `redisCluster` | ✓ | 3-node Redis Cluster for queue mode (`QUEUE_BULL_REDIS_CLUSTER_NODES`) |
 | `mailpit` | ✓ | Email testing (SMTP + UI) |
 | `gitea` | ✓ | Git server for source control |
@@ -441,7 +462,7 @@ Now usable as `test.use({ capability: 'my-capability' })`.
 | `azurite` | ✓ | Azure Blob Storage emulator (Azurite) |
 | `proxy` | - | HTTP proxy (MockServer) |
 | `taskRunner` | - | External task runner |
-| `engineTaskRunner` | - | External task runner for the engine container (auto-starts with `engine: 'container'`) |
+| `engineTaskRunner` | - | External task runner for the engine container, or the `step-worker` container with `splitEngineRoles` (auto-starts with `engine: 'container'`) |
 | `loadBalancer` | - | Caddy for multi-main, webhook processors, or a path prefix |
 | `cloudflared` | - | Cloudflare Tunnel for public webhook URLs |
 | `litellm` | - | OpenAI-compatible AI gateway (LiteLLM) with four logins |

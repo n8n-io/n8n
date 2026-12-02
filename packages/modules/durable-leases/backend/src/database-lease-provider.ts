@@ -67,6 +67,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			kind,
 			leaseSeconds,
 			renewSeconds: config.renewSeconds,
+			renewJitterRatio: config.renewJitterRatio,
 			marginSeconds: config.marginSeconds,
 			hostId: this.deps.hostId,
 			bootId: this.deps.bootId,

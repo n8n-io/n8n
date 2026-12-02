@@ -13,6 +13,9 @@ export type { ParsedNodeType } from './node-type-parser';
 
 export { NodeSearchEngine, SCORE_WEIGHTS } from './search-engine';
 
+export { getDefaultNodeVersion, selectDefaultNodeDescription } from './default-version';
+export type { VersionedNodeDescription } from './default-version';
+
 export { searchCodeBuilderNodes, formatNodeResult } from './search';
 export type {
 	CodeBuilderSearchResult,

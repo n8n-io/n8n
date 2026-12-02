@@ -181,6 +181,7 @@ const {
 	hasVariant: hasRecommendedSkillsVariant,
 	trackExposure: trackRecommendedSkillsExposure,
 	trackSkillAdded: trackRecommendedSkillAdded,
+	forgetDeletedSkill: forgetDeletedRecommendedSkill,
 } = useRecommendedSkillsExperiment();
 const connectOpen = ref(false);
 const movingSource = ref<SkillSourceListItem | null>(null);
@@ -923,6 +924,7 @@ async function onDelete(skill: SkillListItem, onDeleted?: () => void) {
 		} else {
 			await skillsStore.deleteSkill(skill.id);
 		}
+		forgetDeletedRecommendedSkill(skill.id);
 		onDeleted?.();
 		showMessage({
 			title: i18n.baseText('settings.context.skills.delete.success'),
@@ -1011,6 +1013,8 @@ const collapsedSourceIds = useLocalStorage<string[]>(
 /** The sources with a check that runs, so their rows show progress. */
 const checkingSourceIds = ref<string[]>([]);
 const reviewSource = ref<SkillSourceListItem | null>(null);
+/** The source whose new skills the import dialog shows. */
+const importSource = ref<SkillSourceListItem | null>(null);
 
 async function onSourceUpdatesChanged() {
 	await Promise.all([load(), loadSources()]);
@@ -1439,6 +1443,7 @@ onMounted(async () => {
 			@check-source="onCheckSource"
 			@move-source="movingSource = $event"
 			@review-source="reviewSource = $event"
+			@import-new-skills="importSource = $event"
 			@delete-source="sourceToDelete = $event"
 			@replace-credential="sourceToReplaceCredential = $event"
 			@stop-syncing="onStopSyncing($event)"
@@ -1492,6 +1497,13 @@ onMounted(async () => {
 			v-if="skillSyncEnabled && reviewSource"
 			:source="reviewSource"
 			@close="reviewSource = null"
+			@changed="onSourceUpdatesChanged"
+		/>
+		<SkillSourceUpdatesDialog
+			v-if="skillSyncEnabled && importSource"
+			:source="importSource"
+			mode="new"
+			@close="importSource = null"
 			@changed="onSourceUpdatesChanged"
 		/>
 		<RecommendedSkillsDialog
