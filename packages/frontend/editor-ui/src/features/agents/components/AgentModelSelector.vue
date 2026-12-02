@@ -204,8 +204,8 @@ const isCredentialsMissing = computed(
 const selectedLabel = computed(() => {
 	// A router preset is stored by its id (`balanced`), so show its label instead.
 	const preset =
-		selectedModel?.provider === 'gateway'
-			? GATEWAY_PRESETS.find((p) => p.value === selectedModel.model)
+		selectedModel?.provider === 'n8n-router'
+			? N8N_ROUTER_PRESETS.find((p) => p.value === selectedModel.model)
 			: undefined;
 	if (preset) return i18n.baseText(`${preset.labelKey}.label`);
 	return selectedModel?.name ?? i18n.baseText('agents.modelSelector.defaultLabel');
@@ -512,47 +512,45 @@ function isAiGatewayProvider(provider: AgentModelProvider): boolean {
 	);
 }
 
-// The "Gateway" auto-router is picked by routing preset, not by a model. The
-// preset is stored as the model id `gateway/<value>` with the managed credential.
-const GATEWAY_PRESETS = [
-	{ value: 'cost', labelKey: 'agents.modelSelector.gateway.cost' },
-	{ value: 'balanced', labelKey: 'agents.modelSelector.gateway.balanced' },
-	{ value: 'quality', labelKey: 'agents.modelSelector.gateway.quality' },
+// The n8n Router is picked by routing preset, not by a model. The preset is
+// stored as the model id `n8n-router/<value>` with the managed credential.
+const N8N_ROUTER_PRESETS = [
+	{ value: 'cost', labelKey: 'agents.modelSelector.n8nRouter.cost' },
+	{ value: 'balanced', labelKey: 'agents.modelSelector.n8nRouter.balanced' },
+	{ value: 'quality', labelKey: 'agents.modelSelector.n8nRouter.quality' },
 ] as const;
 
-const GATEWAY_ROUTER_CREDENTIAL_TYPE = 'aiGatewayRouterApi';
+const N8N_ROUTER_CREDENTIAL_TYPE = 'n8nRouterApi';
 
-function showGatewayRouter(): boolean {
-	return (
-		aiGateway.isEnabled.value && aiGateway.canServeCredentialType(GATEWAY_ROUTER_CREDENTIAL_TYPE)
-	);
+function showN8nRouter(): boolean {
+	return aiGateway.isEnabled.value && aiGateway.canServeCredentialType(N8N_ROUTER_CREDENTIAL_TYPE);
 }
 
-/** Bespoke "Gateway" item whose children are routing presets, not models. */
-function gatewayMenuItem(connected = false): MenuItem {
+/** Bespoke n8n Router item whose children are routing presets, not models. */
+function n8nRouterMenuItem(connected = false): MenuItem {
 	// Same rule as every other provider: a restricted credential type disables the row.
-	if (getProviderRestriction('gateway')) {
-		const restricted = providerToMenuItem('gateway');
+	if (getProviderRestriction('n8n-router')) {
+		const restricted = providerToMenuItem('n8n-router');
 		return { ...restricted, data: { ...restricted.data, leadingIcon: 'wallet' } };
 	}
-	const selectedPreset = selectedModel?.provider === 'gateway' ? selectedModel.model : null;
+	const selectedPreset = selectedModel?.provider === 'n8n-router' ? selectedModel.model : null;
 	return {
-		id: 'gateway',
-		label: AGENT_MODEL_PROVIDER_DEFINITIONS.gateway.displayName,
+		id: 'n8n-router',
+		label: AGENT_MODEL_PROVIDER_DEFINITIONS['n8n-router'].displayName,
 		data: {
-			provider: 'gateway',
-			credentialType: GATEWAY_ROUTER_CREDENTIAL_TYPE,
+			provider: 'n8n-router',
+			credentialType: N8N_ROUTER_CREDENTIAL_TYPE,
 			// The router has no provider logo; use the Gateway credits wallet icon.
 			leadingIcon: 'wallet',
 			actionPill: aiGatewayBalancePill.value,
 			...(connected ? { connectedLabel: i18n.baseText('agents.modelSelector.connected') } : {}),
 		},
-		children: GATEWAY_PRESETS.map<MenuItem>((preset) => ({
-			id: buildMenuItemId('gateway', 'model', preset.value),
+		children: N8N_ROUTER_PRESETS.map<MenuItem>((preset) => ({
+			id: buildMenuItemId('n8n-router', 'model', preset.value),
 			label: i18n.baseText(`${preset.labelKey}.label`),
 			checked: selectedPreset === preset.value,
 			data: {
-				provider: 'gateway',
+				provider: 'n8n-router',
 				// A line under the label, not the trailing info-icon tooltip.
 				subtitle: i18n.baseText(`${preset.labelKey}.description`),
 			},
@@ -573,7 +571,7 @@ const menu = computed(() => {
 	for (const provider of AGENT_MODEL_PROVIDERS) {
 		if (provider === selectedProvider) continue;
 		// The auto-router is a bespoke preset item, not a generic provider tile.
-		if (provider === 'gateway') continue;
+		if (provider === 'n8n-router') continue;
 		if (isAiGatewayProvider(provider)) aiGatewayProviders.push(provider);
 		else if (isAggregatorProvider(provider)) aggregatorProviders.push(provider);
 		else regularProviders.push(provider);
@@ -581,8 +579,8 @@ const menu = computed(() => {
 
 	const menuItems: MenuItem[] = [];
 
-	if (selectedProvider === 'gateway') {
-		menuItems.push(gatewayMenuItem(true));
+	if (selectedProvider === 'n8n-router') {
+		menuItems.push(n8nRouterMenuItem(true));
 	} else if (selectedProvider) {
 		const item = providerToMenuItem(selectedProvider);
 		menuItems.push(
@@ -595,16 +593,16 @@ const menu = computed(() => {
 		);
 	}
 
-	const showGatewayInGroup = showGatewayRouter() && selectedProvider !== 'gateway';
-	if (aiGatewayProviders.length || showGatewayInGroup) {
+	const showN8nRouterInGroup = showN8nRouter() && selectedProvider !== 'n8n-router';
+	if (aiGatewayProviders.length || showN8nRouterInGroup) {
 		menuItems.push({
 			id: 'n8nConnect::header',
 			label: i18n.baseText('agents.modelSelector.includedInN8n'),
 			header: true,
 			disabled: true,
 		});
-		// Gateway first — it's the zero-config option.
-		if (showGatewayInGroup) menuItems.push(gatewayMenuItem());
+		// n8n Router first: it is the zero-config option.
+		if (showN8nRouterInGroup) menuItems.push(n8nRouterMenuItem());
 		menuItems.push(...aiGatewayProviders.map(providerToMenuItem));
 	}
 
@@ -801,10 +799,10 @@ async function onSelect(id: string) {
 
 	if (action === 'model') {
 		pendingDefaultCredential.value = null;
-		// Gateway presets have no separate credential step — seed the managed
+		// n8n Router presets have no separate credential step: seed the managed
 		// credential through the same path the n8n Connect option uses, so the
 		// normal `change` handler finds it.
-		if (providerId === 'gateway') {
+		if (providerId === 'n8n-router') {
 			emit('selectCredential', providerId, AI_GATEWAY_MANAGED_TAG);
 		}
 		emit('change', { provider: providerId, model: value });
@@ -845,7 +843,7 @@ defineExpose({
 			<template #trigger-leading="{ ui }">
 				<ModelSelectorTriggerIcon
 					:credential-type-name="triggerCredentialTypeName"
-					:icon-override="selectedModel?.provider === 'gateway' ? 'wallet' : undefined"
+					:icon-override="selectedModel?.provider === 'n8n-router' ? 'wallet' : undefined"
 					:class="ui.class"
 				/>
 			</template>

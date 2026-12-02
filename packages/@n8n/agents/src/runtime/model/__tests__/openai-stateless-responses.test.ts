@@ -28,14 +28,14 @@ const history = [
 	{ role: 'user', content: [{ type: 'text', text: 'again' }] },
 ] as unknown as Message[];
 
-async function captureBody(url?: string, overrides: Record<string, unknown> = {}) {
+async function captureBody(url?: string) {
 	let body: Record<string, unknown> = {};
 	const fetch = async (_url: unknown, init?: { body?: unknown }) => {
 		body = JSON.parse(String(init?.body)) as Record<string, unknown>;
 		return new Response('{}', { status: 500 });
 	};
 	const model = createModel(
-		{ id: 'openai/gpt-5-mini', apiKey: 'sk-test', ...(url && { url }), ...overrides } as never,
+		{ id: 'openai/gpt-5-mini', apiKey: 'sk-test', ...(url && { url }) } as never,
 		fetch as never,
 	);
 	await generateText({
@@ -49,38 +49,14 @@ async function captureBody(url?: string, overrides: Record<string, unknown> = {}
 
 describe('OpenAI Responses replay', () => {
 	it.each([
-		['official API', undefined, {}],
-		['Gateway', 'https://ai-assistant.n8n.io/v1/gateway/openai', {}],
-		// Gateway credits pin the Responses API. A Gateway on another host (for
-		// example staging) is a custom endpoint, so it takes a separate branch.
-		[
-			'Gateway on a custom host with the Responses API pinned',
-			'https://gateway.example.com/v1/gateway/openai',
-			{ apiStyle: 'responses' },
-		],
-	])(
-		'sends stateless requests without item references on the %s',
-		async (_name, url, overrides) => {
-			const body = await captureBody(url, overrides);
-
-			expect(body.store).toBe(false);
-			expect(body.include).toEqual(['reasoning.encrypted_content']);
-			expect(body.prompt_cache_key).toBe('agent-cache-key');
-			const input = JSON.stringify(body.input);
-			expect(input).not.toContain('item_reference');
-			expect(input).not.toContain('_from_other_org');
-		},
-	);
-
-	it('sends stateless requests without item references on the n8n Router', async () => {
-		// The router can pick a different provider each turn, so stored items
-		// from an earlier turn cannot be resolved.
-		const body = await captureBody('https://gateway.example.com/v1/gateway/router', {
-			id: 'gateway/balanced',
-			apiStyle: 'responses',
-		});
+		['official API', undefined],
+		['Gateway', 'https://ai-assistant.n8n.io/v1/gateway/openai'],
+	])('sends stateless requests without item references on the %s', async (_name, url) => {
+		const body = await captureBody(url);
 
 		expect(body.store).toBe(false);
+		expect(body.include).toEqual(['reasoning.encrypted_content']);
+		expect(body.prompt_cache_key).toBe('agent-cache-key');
 		const input = JSON.stringify(body.input);
 		expect(input).not.toContain('item_reference');
 		expect(input).not.toContain('_from_other_org');

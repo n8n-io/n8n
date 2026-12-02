@@ -467,9 +467,9 @@ function openAiCompatibleEntry<P extends OpenAiCompatibleProviderId>(
  * Each entry maps a provider id to a builder that loads its @ai-sdk/* package
  * and instantiates the model. Credentials are Zod-validated before being passed in.
  */
-// Shared by `openai` and the `gateway` auto-router (same OpenAI Responses shape).
+// Shared by `openai` and the n8n Router (`n8n-router`, same OpenAI API shape).
 // Typed structurally so both registry slots accept it: `ProviderCredentials<'openai'>`
-// and `<'gateway'>` are distinct indexed types, and the gateway one requires apiKey and baseURL.
+// and `<'n8n-router'>` are distinct indexed types, and the router one requires apiKey and baseURL.
 const buildOpenAiModel = (
 	creds: OpenAiCompatibleCreds & { apiStyle?: 'responses' | 'chat' },
 	model: string,
@@ -495,7 +495,7 @@ const buildOpenAiModel = (
 	// `apiStyle` is the explicit override and wins over the automatic choice:
 	// it pins the route, so a refusal on it surfaces instead of falling back.
 	if (apiStyle === 'chat') return buildOpenAiCompatibleChat(providerCreds, model, guardedFetch);
-	if (apiStyle === 'responses') return statelessResponses(sendRequestedReasoning(guarded(model)));
+	if (apiStyle === 'responses') return sendRequestedReasoning(guarded(model));
 	// Without it, only the endpoint knows whether it is a proxy for real
 	// OpenAI or an OpenAI-COMPATIBLE server, so both adapters share the
 	// transport and the first answer decides.
@@ -511,11 +511,11 @@ const LANGUAGE_PROVIDERS: ProviderRegistry = {
 		toolDeferral: openAiToolDeferral,
 		build: buildOpenAiModel,
 	},
-	// n8n Gateway auto-router: the gateway picks the model/provider and serves the
-	// OpenAI Responses API, so it builds exactly like `openai`. The managed
-	// credential pins `apiStyle: 'responses'` and points at the gateway base URL.
-	gateway: {
-		toolDeferral: openAiToolDeferral,
+	// n8n Router: the gateway picks the model for each request and serves OpenAI
+	// Chat Completions, so it builds like `openai`. The managed credential pins
+	// `apiStyle: 'chat'` and points at the gateway base URL. No native tool
+	// deferral: that needs the Responses API.
+	'n8n-router': {
 		build: buildOpenAiModel,
 	},
 	custom: {

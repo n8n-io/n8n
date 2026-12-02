@@ -232,25 +232,25 @@ describe('resolveCredentialAwareModelConfig', () => {
 		});
 	});
 
-	it('pins the Responses API for an n8n Router preset on the managed tag', async () => {
+	it('pins Chat Completions for an n8n Router preset on the managed tag', async () => {
 		const credentialProvider = mock<CredentialProvider & AiGatewayModelCredentialResolver>();
 		credentialProvider.resolveAiGatewayModelCredential.mockResolvedValue({
 			apiKey: 'gateway-jwt',
-			url: 'https://gw.example/v1/gateway/router',
+			url: 'https://gw.example/v1/gateway/n8n-router/v1',
 		} as ResolvedCredential);
 
 		const result = await resolveCredentialAwareModelConfig(
-			'gateway/balanced',
+			'n8n-router/balanced',
 			AI_GATEWAY_MANAGED_TAG,
 			credentialProvider,
 		);
 
-		expect(credentialProvider.resolveAiGatewayModelCredential).toHaveBeenCalledWith('gateway');
+		expect(credentialProvider.resolveAiGatewayModelCredential).toHaveBeenCalledWith('n8n-router');
 		expect(result).toEqual({
-			id: 'gateway/balanced',
+			id: 'n8n-router/balanced',
 			apiKey: 'gateway-jwt',
-			baseURL: 'https://gw.example/v1/gateway/router',
-			apiStyle: 'responses',
+			baseURL: 'https://gw.example/v1/gateway/n8n-router/v1',
+			apiStyle: 'chat',
 		});
 	});
 

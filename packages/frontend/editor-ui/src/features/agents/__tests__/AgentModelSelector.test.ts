@@ -97,8 +97,8 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 	};
 });
 
-const ROUTER_CREDENTIAL_TYPE = 'aiGatewayRouterApi';
-const balancedId = buildMenuItemId('gateway', 'model', 'balanced');
+const ROUTER_CREDENTIAL_TYPE = 'n8nRouterApi';
+const balancedId = buildMenuItemId('n8n-router', 'model', 'balanced');
 
 const renderComponent = createComponentRenderer(AgentModelSelector, {
 	props: {
@@ -112,7 +112,7 @@ const renderComponent = createComponentRenderer(AgentModelSelector, {
 
 function routerModel(preset: string): AgentModelOption {
 	return {
-		provider: 'gateway',
+		provider: 'n8n-router',
 		model: preset,
 		name: preset,
 		metadata: { functionCalling: true, available: true },
@@ -129,12 +129,12 @@ describe('AgentModelSelector n8n Router', () => {
 	it('lists the router presets when the Gateway can serve the router', () => {
 		const { getByTestId } = renderComponent({ pinia: createTestingPinia() });
 
-		expect(getByTestId('gateway')).toHaveTextContent('n8n Router');
+		expect(getByTestId('n8n-router')).toHaveTextContent('n8n Router');
 		expect(getByTestId(balancedId)).toHaveTextContent(
 			'Balanced | Weigh cost against capability per prompt',
 		);
-		expect(getByTestId(buildMenuItemId('gateway', 'model', 'cost'))).toBeInTheDocument();
-		expect(getByTestId(buildMenuItemId('gateway', 'model', 'quality'))).toBeInTheDocument();
+		expect(getByTestId(buildMenuItemId('n8n-router', 'model', 'cost'))).toBeInTheDocument();
+		expect(getByTestId(buildMenuItemId('n8n-router', 'model', 'quality'))).toBeInTheDocument();
 	});
 
 	it.each([
@@ -144,7 +144,7 @@ describe('AgentModelSelector n8n Router', () => {
 		setup();
 		const { queryByTestId } = renderComponent({ pinia: createTestingPinia() });
 
-		expect(queryByTestId('gateway')).not.toBeInTheDocument();
+		expect(queryByTestId('n8n-router')).not.toBeInTheDocument();
 		expect(queryByTestId(balancedId)).not.toBeInTheDocument();
 	});
 
@@ -153,15 +153,15 @@ describe('AgentModelSelector n8n Router', () => {
 
 		await userEvent.click(getByTestId(balancedId));
 
-		expect(emitted().selectCredential).toEqual([['gateway', AI_GATEWAY_MANAGED_TAG]]);
-		expect(emitted().change).toEqual([[{ provider: 'gateway', model: 'balanced' }]]);
+		expect(emitted().selectCredential).toEqual([['n8n-router', AI_GATEWAY_MANAGED_TAG]]);
+		expect(emitted().change).toEqual([[{ provider: 'n8n-router', model: 'balanced' }]]);
 	});
 
 	it('disables the router and hides its presets when its credential type is restricted', () => {
 		mocks.restrictedTypes.add(ROUTER_CREDENTIAL_TYPE);
 		const { getByTestId, queryByTestId } = renderComponent({ pinia: createTestingPinia() });
 
-		expect(getByTestId('gateway')).toBeDisabled();
+		expect(getByTestId('n8n-router')).toBeDisabled();
 		expect(queryByTestId(balancedId)).not.toBeInTheDocument();
 	});
 

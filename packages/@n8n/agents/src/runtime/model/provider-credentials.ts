@@ -21,12 +21,11 @@ const openAiCreds = apiKeyCreds.extend({
 
 export const PROVIDER_CREDENTIAL_SCHEMAS = {
 	openai: openAiCreds,
-	// n8n Gateway auto-router. The gateway classifies the prompt, picks the
-	// model/provider, and serves the OpenAI Responses API, so its credential is
-	// shaped like OpenAI's (the Gateway credits path pins `apiStyle: 'responses'`).
-	// Both fields are required: without a baseURL the OpenAI builder would send
-	// the gateway token to api.openai.com.
-	gateway: openAiCreds.extend({
+	// n8n Router. The gateway picks the model for each request and serves OpenAI
+	// Chat Completions, so its credential is shaped like OpenAI's (the Gateway
+	// credits path pins `apiStyle: 'chat'`). Both fields are required: without a
+	// baseURL the OpenAI builder would send the gateway token to api.openai.com.
+	'n8n-router': openAiCreds.extend({
 		apiKey: z.string().min(1, 'apiKey is required'),
 		baseURL: z.string().min(1, 'baseURL is required'),
 	}),

@@ -106,7 +106,7 @@ describe('N8nAiModelSelectorDropdown', () => {
 				...defaultProps,
 				items: [
 					{
-						id: 'gateway::model::balanced',
+						id: 'n8n-router::model::balanced',
 						label: 'Balanced',
 						data: { subtitle: 'Weigh cost against capability per prompt', ...extraData },
 					},

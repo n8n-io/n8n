@@ -61,7 +61,7 @@ export const AGENT_MODEL_PROVIDER_DEFINITIONS = {
 	moonshotai: { displayName: 'Moonshot' },
 	alibaba: { displayName: 'Qwen Cloud' },
 	minimax: { displayName: 'MiniMax' },
-	gateway: { displayName: 'n8n Router' },
+	'n8n-router': { displayName: 'n8n Router' },
 } satisfies Record<
 	AgentModelProvider,
 	{

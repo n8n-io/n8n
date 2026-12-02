@@ -12,9 +12,8 @@ const GEN_AI_PROVIDER_NAME_BY_PROVIDER: Record<ProviderId, GenAiProviderName | u
 	cohere: 'cohere',
 	custom: undefined,
 	deepseek: 'deepseek',
-	// The gateway auto-router picks the downstream provider server-side, so n8n
-	// cannot name it here.
-	gateway: undefined,
+	// The n8n Router picks the provider in the gateway, so n8n cannot name it here.
+	'n8n-router': undefined,
 	google: 'gcp.gemini',
 	'google-vertex': 'gcp.vertex_ai',
 	'google-vertex-anthropic': 'gcp.vertex_ai',
