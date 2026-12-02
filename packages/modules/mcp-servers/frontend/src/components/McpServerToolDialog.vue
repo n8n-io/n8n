@@ -88,6 +88,7 @@ const props = withDefaults(
 		draftedInputDescriptions?: Record<string, { value: string; revision: number }>;
 		/** The URL of the source workflow or agent, which opens in a new tab. */
 		sourceHref: string | null;
+		showBack?: boolean;
 	}>(),
 	{
 		detail: null,
@@ -102,6 +103,7 @@ const props = withDefaults(
 		draftedDescription: null,
 		generatingInputs: () => [],
 		draftedInputDescriptions: () => ({}),
+		showBack: false,
 	},
 );
 
@@ -112,6 +114,7 @@ const emit = defineEmits<{
 	generate: [field: Exclude<McpServerToolDraftField, 'inputDescription'>];
 	generateInput: [name: string];
 	retryDetail: [];
+	back: [];
 }>();
 
 const i18n = useI18n();
@@ -460,8 +463,10 @@ async function handleSave() {
 		:saving="saving"
 		:save-disabled="saveDisabled"
 		:busy="busy"
+		:show-back="showBack"
 		@update:title="toolName = $event"
 		@save="handleSave"
+		@back="emit('back')"
 	>
 		<template #titlePrefix>
 			<N8nIcon :icon="kindIcon" :size="18" />

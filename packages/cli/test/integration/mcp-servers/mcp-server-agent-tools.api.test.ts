@@ -231,6 +231,26 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/agent-tools', () => {
 		expect(await findMcpServerTools(serverId)).toHaveLength(1);
 	});
 
+	it('adds an agent with a tool that needs an approval as a broken tool', async () => {
+		const serverId = await createServer();
+		const approval = await createPublishedAgent('Approver', {
+			...PUBLISHED_SCHEMA,
+			tools: [{ type: 'workflow', workflow: 'wf', requireApproval: true }],
+		});
+
+		const response = await testServer
+			.authAgentFor(editor)
+			.post(`${base(serverId)}/agent-tools`)
+			.send({ agentId: approval.id })
+			.expect(200);
+
+		expect(response.body.data).toMatchObject({
+			kind: 'agent',
+			targetId: approval.id,
+			brokenReason: 'needs_approval',
+		});
+	});
+
 	it.each(['agent-tools', 'agent-tool-draft'])(
 		'answers %s for an agent of another project as for an unknown agent',
 		async (route) => {

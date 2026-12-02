@@ -16,7 +16,12 @@ export interface AgentToolListItem {
 }
 
 export type AgentToolDescription =
-	| { callable: true; published?: false; name: string; description: string | null }
+	| {
+			callable: true;
+			reason?: McpServerAgentUnavailableReason;
+			name: string;
+			description: string | null;
+	  }
 	| { callable: false; reason: AgentToolRefusal };
 
 export interface AgentToolInspection {

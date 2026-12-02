@@ -30,6 +30,7 @@ const props = withDefaults(
 		saving?: boolean;
 		saveDisabled?: boolean;
 		busy?: boolean;
+		showBack?: boolean;
 		size?: DialogSize;
 	}>(),
 	{
@@ -43,6 +44,7 @@ const props = withDefaults(
 		saving: false,
 		saveDisabled: false,
 		busy: false,
+		showBack: false,
 		size: 'xlarge',
 	},
 );
@@ -51,6 +53,7 @@ const emit = defineEmits<{
 	'update:open': [value: boolean];
 	'update:title': [value: string];
 	save: [];
+	back: [];
 }>();
 
 defineSlots<{
@@ -73,7 +76,9 @@ function onOpenChange(value: boolean) {
 }
 
 function requestClose() {
-	if (!props.busy) emit('update:open', false);
+	if (props.busy) return;
+	if (props.showBack) emit('back');
+	else emit('update:open', false);
 }
 
 function onEscapeKeyDown(event: KeyboardEvent) {
@@ -199,7 +204,7 @@ function onInteractOutside(event: Event) {
 						<N8nButton
 							variant="outline"
 							:disabled="props.busy"
-							:label="i18n.baseText('generic.cancel')"
+							:label="i18n.baseText(props.showBack ? 'generic.back' : 'generic.cancel')"
 							data-test-id="mcp-tool-dialog-cancel"
 							@click="requestClose"
 						/>
@@ -218,7 +223,7 @@ function onInteractOutside(event: Event) {
 					<N8nButton
 						v-else
 						variant="outline"
-						:label="i18n.baseText('generic.close')"
+						:label="i18n.baseText(props.showBack ? 'generic.back' : 'generic.close')"
 						data-test-id="mcp-tool-dialog-close"
 						@click="requestClose"
 					/>

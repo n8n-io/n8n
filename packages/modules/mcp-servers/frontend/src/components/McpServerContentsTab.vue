@@ -12,11 +12,12 @@ import type {
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useToast } from '@n8n/composables/useToast';
 import { N8nButton, N8nLoading, N8nText } from '@n8n/design-system';
-import { AGENT_BUILDER_VIEW, PROJECT_AGENTS } from '@n8n/frontend-constants/agents';
+import { AGENT_BUILDER_VIEW } from '@n8n/frontend-constants/agents';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { computed, h, onBeforeUnmount, onMounted, ref, useCssModule, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -44,6 +45,8 @@ import McpServerPanel from './McpServerPanel.vue';
 import McpServerToolChip from './McpServerToolChip.vue';
 import McpServerToolDialog from './McpServerToolDialog.vue';
 import McpWorkflowAddModal from './McpWorkflowAddModal.vue';
+
+const PENDING_AGENT_ID_STATE = 'instanceAiPendingAgentId';
 
 const props = defineProps<{
 	projectId: string;
@@ -93,6 +96,7 @@ const agentCandidates = ref<McpServerAgentToolCandidate[]>([]);
 const agentCandidatesLoading = ref(false);
 const latestAgentCandidatesFetch = useLatestFetch();
 const selectedToolId = ref<string | null>(null);
+const pickerToReturnTo = ref<McpServerToolResponse['kind'] | null>(null);
 /** Tracks the last `?expand=` value already opened so closing the modal does not reopen it. */
 const handledExpand = ref('');
 /** The tools that the latest reload added. Their chips show a short highlight. */
@@ -192,6 +196,7 @@ function resetModalDraftState() {
 watch(selectedToolId, (toolId) => {
 	resetModalDraftState();
 	if (!toolId) {
+		pickerToReturnTo.value = null;
 		latestDetailFetch.next();
 		selectedToolDetailLoading.value = false;
 		selectedToolDetailError.value = false;
@@ -231,11 +236,15 @@ function agentHref(agentId: string) {
 	}).href;
 }
 
-const agentsListHref = computed(() =>
-	router.hasRoute(PROJECT_AGENTS)
-		? router.resolve({ name: PROJECT_AGENTS, params: { projectId: props.projectId } }).href
-		: null,
-);
+function createAgent() {
+	const agentId = generateNanoId();
+	agentPickerOpen.value = false;
+	void router.push({
+		name: AGENT_BUILDER_VIEW,
+		params: { projectId: props.projectId, agentId },
+		state: { [PENDING_AGENT_ID_STATE]: agentId },
+	});
+}
 
 function sourceHref(tool: McpServerToolResponse | null) {
 	if (!tool?.targetId) return null;
@@ -413,7 +422,14 @@ function openAddedTool(kind: McpServerToolResponse['kind'], targetId: string) {
 	if (!existing) return;
 	pickerOpen.value = false;
 	agentPickerOpen.value = false;
+	pickerToReturnTo.value = kind;
 	selectedToolId.value = existing.id;
+}
+
+function backToPicker() {
+	const kind = pickerToReturnTo.value;
+	selectedToolId.value = null;
+	void (kind === 'agent' ? openAgentPicker() : openPicker());
 }
 
 function onToolAdded(added: McpServerToolResponse) {
@@ -666,7 +682,9 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 				:generating-inputs="[...generatingInputs]"
 				:drafted-input-descriptions="draftedInputDescriptions"
 				:source-href="sourceHref(selectedTool)"
+				:show-back="pickerToReturnTo !== null"
 				@close="selectedToolId = null"
+				@back="backToPicker"
 				@save="selectedTool && onSave(selectedTool, $event)"
 				@remove="selectedTool && onRemove(selectedTool)"
 				@generate="selectedTool && onGenerate(selectedTool, $event)"
@@ -695,13 +713,13 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 				:server-id="serverId"
 				:candidates="agentCandidates"
 				:loading="agentCandidatesLoading"
-				:can-create-agent="canCreateAgent && agentsListHref !== null"
+				:can-create-agent="canCreateAgent && router.hasRoute(AGENT_BUILDER_VIEW)"
 				:can-generate="canGenerate"
 				:existing-tool-names="existingToolNames"
 				:agent-href="agentHref"
-				:agents-list-href="agentsListHref"
 				@added="onToolAdded"
 				@edit="openAddedTool('agent', $event)"
+				@create-agent="createAgent"
 			/>
 		</template>
 	</div>

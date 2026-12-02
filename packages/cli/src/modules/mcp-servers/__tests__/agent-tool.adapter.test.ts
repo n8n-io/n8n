@@ -194,20 +194,22 @@ describe('AgentToolAdapter', () => {
 
 			await expect(adapter.describe(PROJECT_ID, 'agent-1', { allowDraft: true })).resolves.toEqual({
 				callable: true,
-				published: false,
+				reason: 'not_published',
 				name: 'Copywriter',
 				description: 'Draft text.',
 			});
 		});
 
-		it('refuses an agent that needs an approval even when drafts are allowed', async () => {
+		it('describes an agent that needs an approval when drafts are allowed', async () => {
 			const { adapter, agents } = setup();
-			agents.findById.mockResolvedValue(agent({ activeVersionId: null }));
+			agents.findById.mockResolvedValue(agent());
 			vi.mocked(runRequiresApproval).mockReturnValue(true);
 
 			await expect(adapter.describe(PROJECT_ID, 'agent-1', { allowDraft: true })).resolves.toEqual({
-				callable: false,
+				callable: true,
 				reason: 'needs_approval',
+				name: 'Copywriter',
+				description: 'Writes posts.',
 			});
 		});
 

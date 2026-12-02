@@ -328,10 +328,11 @@ const renderComponent = createComponentRenderer(McpServerContentsTab, {
 
 async function render(options?: { props?: Record<string, unknown>; path?: string }) {
 	const router = await createTestRouter(options?.path ?? '/');
-	return renderComponent({
+	const result = renderComponent({
 		props: { projectId: PROJECT_ID, serverId: SERVER_ID, ...options?.props },
 		global: { plugins: [router] },
 	});
+	return Object.assign(result, { router });
 }
 
 beforeEach(() => {
@@ -2505,7 +2506,7 @@ describe('McpServerContentsTab', () => {
 			expect(queryByTestId('mcp-server-add-agent')).not.toBeInTheDocument();
 		});
 
-		it('lists the agents with Set up, a "Not published" hint, a blocked agent that needs approval, and an added agent', async () => {
+		it('lists the agents with Set up, the hints of agents that are not ready, and an added agent', async () => {
 			const { findAllByTestId } = await openAgentPicker();
 
 			const rows = await findAllByTestId('tools-connection-row');
@@ -2523,14 +2524,9 @@ describe('McpServerContentsTab', () => {
 			expect(within(approverRow).getByTestId('tools-connection-row-description')).toHaveTextContent(
 				'Uses a tool that requires approval',
 			);
-			const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
-			await userEvent.click(within(approverRow).getByTestId('tools-connection-row-connect'));
-			expect(openSpy).toHaveBeenCalledWith(
-				'/projects/project-1/agents/agent-4',
-				'_blank',
-				'noopener,noreferrer',
+			expect(within(approverRow).getByTestId('tools-connection-row-connect')).toHaveTextContent(
+				'Set up',
 			);
-			openSpy.mockRestore();
 			expect(
 				within(rowFor('Writer')).getByTestId('tools-connection-row-connected'),
 			).toHaveTextContent('Already added');
@@ -2557,7 +2553,7 @@ describe('McpServerContentsTab', () => {
 			const draftRow = rows.find((row) => row.textContent?.includes('Draft agent'))!;
 			await userEvent.click(within(draftRow).getByTestId('tools-connection-row-connect'));
 
-			expect(await findByTestId('mcp-agent-add-unpublished-callout')).toHaveTextContent(
+			expect(await findByTestId('mcp-agent-add-warning-callout')).toHaveTextContent(
 				'The agent is not published.',
 			);
 			expect(api.draftAgentTool).toHaveBeenCalledWith(expect.anything(), PROJECT_ID, SERVER_ID, {
@@ -2583,16 +2579,39 @@ describe('McpServerContentsTab', () => {
 			);
 		});
 
-		it('opens the agents of the project in a new tab, and lists a new agent when the builder comes back', async () => {
-			const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
-			const { findByTestId, findAllByTestId } = await openAgentPicker();
+		it('sets up an agent that needs an approval with the warning', async () => {
+			const { findAllByTestId, findByTestId } = await openAgentPicker();
+
+			const rows = await findAllByTestId('tools-connection-row');
+			const approverRow = rows.find((row) => row.textContent?.includes('Approver'))!;
+			await userEvent.click(within(approverRow).getByTestId('tools-connection-row-connect'));
+
+			expect(await findByTestId('mcp-agent-add-warning-callout')).toHaveTextContent(
+				'A tool of the agent requires approval',
+			);
+			expect(await findByTestId('mcp-agent-add-confirm')).toBeEnabled();
+		});
+
+		it('opens a new agent in the builder', async () => {
+			const { findByTestId, router } = await openAgentPicker();
+			const push = vi.spyOn(router, 'push');
 
 			await userEvent.click(await findByTestId('mcp-agent-picker-create'));
-			expect(openSpy).toHaveBeenCalledWith(
-				'/projects/project-1/agents',
-				'_blank',
-				'noopener,noreferrer',
+
+			await waitFor(() =>
+				expect(screen.queryByTestId('tools-connection-modal')).not.toBeInTheDocument(),
 			);
+			const agentId = router.currentRoute.value.params.agentId;
+			expect(router.currentRoute.value.name).toBe(AGENT_BUILDER_VIEW);
+			expect(router.currentRoute.value.params.projectId).toBe(PROJECT_ID);
+			expect(agentId).toHaveLength(16);
+			expect(push).toHaveBeenCalledWith(
+				expect.objectContaining({ state: { instanceAiPendingAgentId: agentId } }),
+			);
+		});
+
+		it('lists a new agent when the tab is visible again', async () => {
+			const { findAllByTestId } = await openAgentPicker();
 
 			api.listAgentToolCandidates.mockResolvedValue([
 				...agentCandidates,
@@ -2613,7 +2632,6 @@ describe('McpServerContentsTab', () => {
 					),
 				).toBe(true),
 			);
-			openSpy.mockRestore();
 		});
 
 		it('shows the agent link in the header and "When to use this agent", without tabs', async () => {
@@ -2656,6 +2674,29 @@ describe('McpServerContentsTab', () => {
 
 			expect(await screen.findByTestId('mcp-tool-dialog-open-agent')).toBeInTheDocument();
 			expect(screen.queryByTestId('tools-connection-modal')).not.toBeInTheDocument();
+
+			await userEvent.click(screen.getByTestId('mcp-tool-dialog-cancel'));
+
+			expect(await screen.findByTestId('tools-connection-modal')).toBeInTheDocument();
+			await waitFor(() =>
+				expect(screen.queryByTestId('mcp-tool-dialog-open-agent')).not.toBeInTheDocument(),
+			);
+		});
+
+		it('shows Back only when the tool opens from the add list', async () => {
+			const { findAllByTestId } = await openAgentPicker([agentTool]);
+
+			const rows = await findAllByTestId('tools-connection-row');
+			const addedRow = rows.find((row) => row.textContent?.includes('Writer'))!;
+			await userEvent.click(within(addedRow).getByTestId('tools-connection-row-main'));
+			expect(await screen.findByTestId('mcp-tool-dialog-cancel')).toHaveTextContent('Back');
+			await userEvent.click(screen.getByTestId('mcp-tool-dialog-cancel'));
+			await screen.findByTestId('tools-connection-modal');
+			await userEvent.keyboard('{Escape}');
+
+			const row = await screen.findByTestId('mcp-server-row-agents');
+			await userEvent.click(within(row).getByTestId('mcp-tool-chip'));
+			expect(await screen.findByTestId('mcp-tool-dialog-cancel')).toHaveTextContent('Cancel');
 		});
 
 		it('hides Generate on an agent tool without the agent permissions', async () => {

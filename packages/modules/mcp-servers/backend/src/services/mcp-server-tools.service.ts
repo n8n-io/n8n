@@ -517,7 +517,7 @@ export class McpServerToolsService {
 			serverId: server.id,
 			toolKind: saved.kind,
 		});
-		return toToolResponse(saved, described.published === false ? 'not_published' : null);
+		return toToolResponse(saved, described.reason ?? null);
 	}
 
 	/**

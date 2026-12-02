@@ -140,21 +140,24 @@ describe('McpServerToolsService.addAgentTool', () => {
 		});
 	});
 
-	it('adds an agent that is not published and reports it as broken', async () => {
-		const { service, tools, agents } = setup();
-		agents.describe.mockResolvedValue({
-			callable: true,
-			published: false,
-			name: 'Draft',
-			description: null,
-		});
+	it.each(['not_published', 'needs_approval'] as const)(
+		'adds an agent with the reason %s and reports it as broken',
+		async (reason) => {
+			const { service, tools, agents } = setup();
+			agents.describe.mockResolvedValue({
+				callable: true,
+				reason,
+				name: 'Draft',
+				description: null,
+			});
 
-		const added = await service.addAgentTool(USER, PROJECT_ID, SERVER_ID, 'agent-9', ACTOR);
+			const added = await service.addAgentTool(USER, PROJECT_ID, SERVER_ID, 'agent-9', ACTOR);
 
-		expect(agents.describe).toHaveBeenCalledWith(PROJECT_ID, 'agent-9', { allowDraft: true });
-		expect(tools.addAgentTool).toHaveBeenCalled();
-		expect(added.brokenReason).toBe('not_published');
-	});
+			expect(agents.describe).toHaveBeenCalledWith(PROJECT_ID, 'agent-9', { allowDraft: true });
+			expect(tools.addAgentTool).toHaveBeenCalled();
+			expect(added.brokenReason).toBe(reason);
+		},
+	);
 
 	it('keeps the text of the add step', async () => {
 		const { service, tools, agents } = setup();
