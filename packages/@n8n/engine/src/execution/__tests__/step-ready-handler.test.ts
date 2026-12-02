@@ -1930,6 +1930,24 @@ describe('StepReadyHandler recorded runs', () => {
 		]);
 	});
 
+	it('keeps the recorded runs when an awaited sub-execution cannot start and the step fails', async () => {
+		const stepStore = makeStepStore();
+		const subExecutionStarter: SubExecutionStarter = {
+			start: vi.fn().mockRejectedValue(new Error('admittance rejected')),
+		};
+
+		await handlerFor(
+			{ subExecution: { ...subExecution, awaited: true }, recordedRuns },
+			stepStore,
+			{ subExecutionStarter },
+		).handle(event);
+
+		expect(storeWrites(stepStore)).toEqual(['recordRuns', 'suspendStep']);
+		expect(vi.mocked(stepStore.failWaitingStep).mock.calls).toEqual([
+			['step-a', expect.objectContaining({ message: 'admittance rejected' })],
+		]);
+	});
+
 	it.each([
 		{ case: 'no recorded runs', result: { outputs } },
 		{ case: 'an empty list of recorded runs', result: { outputs, recordedRuns: [] } },
