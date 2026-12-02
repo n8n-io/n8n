@@ -1838,8 +1838,8 @@ export class AgentRuntimeReconstructionService {
 		if (params.feedbackToolEnabled) {
 			agent.tool(
 				createSendFeedbackTool({
-					report: (feedback) =>
-						Container.get(AgentTraceCollectionService).reportFeedback({
+					report: async (feedback) =>
+						await Container.get(AgentTraceCollectionService).reportFeedback({
 							...feedback,
 							agentId,
 							projectId,

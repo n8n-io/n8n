@@ -10,7 +10,7 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 
-const migration = 'AddCollectTracesToAgents1796195087059';
+const migration = 'AddCollectTracesToAgents1796216174853';
 
 describe('Agent trace collection migration', () => {
 	let dataSource: DataSource;
@@ -29,8 +29,8 @@ describe('Agent trace collection migration', () => {
 			);
 			const identityId = randomUUID();
 			await runQuery(
-				`INSERT INTO ${escape.tableName('user')} (${['id', 'kind', 'roleSlug'].map(escape.columnName).join(', ')}) VALUES (:identityId, 'service', 'global:agent')`,
-				{ identityId },
+				`INSERT INTO ${escape.tableName('user')} (${['id', 'kind', 'roleSlug'].map(escape.columnName).join(', ')}) VALUES (:identityId, 'service', :roleSlug)`,
+				{ identityId, roleSlug: 'global:agent' },
 			);
 			await runQuery(
 				`INSERT INTO ${escape.tableName('agents')} (${['id', 'name', 'projectId', 'identityId'].map(escape.columnName).join(', ')}) VALUES ('agent-1', 'Agent', 'project-1', :identityId)`,
