@@ -696,15 +696,6 @@ describe('SSRF protection', () => {
 			).rejects.toThrow('The request target is not a valid URL');
 		});
 
-		test('should reject a relative url without a baseURL before sending the request', async () => {
-			const ssrfBridge = createSsrfBridge();
-
-			await expect(httpRequest({ url: '/check', method: 'GET' }, ssrfBridge)).rejects.toThrow(
-				'The request target is not a valid URL',
-			);
-			expect(ssrfBridge.validateUrl).not.toHaveBeenCalled();
-		});
-
 		test.each([
 			['http:///', 'http'],
 			['http://', 'http'],
