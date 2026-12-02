@@ -9,6 +9,10 @@ type WorkflowReviewAvailability =
 	| { available: true; policy: WorkflowReviewsPolicy }
 	| { available: false; errorMessage: string };
 
+export type WorkflowReviewGateState =
+	| { available: true; policy: WorkflowReviewsPolicy }
+	| { available: false; unreadable: boolean };
+
 /**
  * Single gate for the workflow reviews feature: license and the instance
  * policy. Every entry point of the review services calls it, so a non-HTTP
@@ -24,6 +28,22 @@ export class WorkflowReviewFeatureGate {
 
 	async isAvailable(): Promise<boolean> {
 		return (await this.getAvailability()).available;
+	}
+
+	/**
+	 * One read of the license and stored policy, for callers that must not mix an
+	 * availability answer with a later unreadable-policy answer.
+	 */
+	async getState(): Promise<WorkflowReviewGateState> {
+		if (!this.licenseState.isWorkflowReviewsLicensed()) {
+			return { available: false, unreadable: false };
+		}
+
+		const state = await this.workflowReviewPolicyService.getState();
+		if (state.unreadable) return { available: false, unreadable: true };
+		if (!state.policy.enabled) return { available: false, unreadable: false };
+
+		return { available: true, policy: state.policy };
 	}
 
 	/**

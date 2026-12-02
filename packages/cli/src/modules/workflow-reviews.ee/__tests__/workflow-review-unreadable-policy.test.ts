@@ -32,6 +32,7 @@ type GuardOptions = {
 type GuardFixture = {
 	guard: WorkflowReviewPublishGuard;
 	logger: Logger;
+	settingsRepository: SettingsRepository;
 };
 
 /**
@@ -94,7 +95,7 @@ function buildGuard({
 		requirementService,
 	);
 
-	return { guard, logger };
+	return { guard, logger, settingsRepository };
 }
 
 describe('workflow review policy read failures', () => {
@@ -168,5 +169,20 @@ describe('workflow review policy read failures', () => {
 			httpStatusCode: 409,
 			details: { reason: 'review_required', versionId: 'version-2' },
 		});
+	});
+
+	it('does not allow a publish when the policy is repaired between the two reads', async () => {
+		const truncated = '{"enabled":true,"alwaysRequired":tr';
+		const repaired = JSON.stringify({ enabled: true, alwaysRequired: true });
+		const { guard, settingsRepository } = buildGuard({ policyValue: truncated });
+		settingsRepository.findByKey
+			.mockResolvedValueOnce(mock<Settings>({ key: POLICY_KEY, value: truncated }))
+			.mockResolvedValueOnce(mock<Settings>({ key: POLICY_KEY, value: repaired }));
+
+		await expect(guard.assertCanPublish(WORKFLOW_ID, target)).rejects.toMatchObject({
+			httpStatusCode: 409,
+			details: { reason: 'review_required', versionId: 'version-2' },
+		});
+		expect(settingsRepository.findByKey).toHaveBeenCalledTimes(1);
 	});
 });
