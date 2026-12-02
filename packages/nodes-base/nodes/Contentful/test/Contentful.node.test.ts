@@ -51,10 +51,11 @@ describe('Contentful get operations resolve parameters per item', () => {
 		expect(uris[1]).toContain(`/${segment}/B`);
 	});
 
-	it("entry.get uses each item's environmentId", async () => {
-		const { ctx, request } = setup('entry', 'entryId', ['A', 'B'], ['master', 'staging']);
+	it.each(cases)("%s.get uses each item's environmentId", async (resource, param) => {
+		const { ctx, request } = setup(resource, param, ['A', 'B'], ['master', 'staging']);
 		await new Contentful().execute.call(ctx);
 		const uris = request.mock.calls.map(([o]) => String(o.uri));
+		expect(uris[0]).toContain('/environments/master/');
 		expect(uris[1]).toContain('/environments/staging/');
 	});
 });
