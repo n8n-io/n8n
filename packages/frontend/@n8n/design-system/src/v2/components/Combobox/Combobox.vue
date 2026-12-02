@@ -58,6 +58,7 @@ const props = withDefaults(defineProps<ComboboxProps>(), {
 	clearable: false,
 	loading: false,
 	teleported: true,
+	resetSearchTermOnBlur: true,
 });
 
 const { t } = useI18n();
