@@ -1,3 +1,4 @@
+import { WORKFLOW_EXECUTION_BLOCK_CAUSES } from '@n8n/api-types';
 import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
@@ -255,6 +256,16 @@ export const TYPE_AVAILABILITY_POLICIES_TELEMETRY = defineTelemetryEvents({
 			'The user chose to replace a restricted node from its node details view, instead of asking an admin for access.',
 		properties: z.object({
 			scope: restrictionScope,
+		}),
+	},
+	USER_CHANGED_WILL_NOT_EXECUTE_FILTER: {
+		name: 'User changed will not execute filter',
+		description:
+			'The user changed the "Won\'t execute" filter of the workflows list. The filter shows the workflows that a type availability policy stops from running. A filter that a URL or a saved state restores does not fire it.',
+		properties: z.object({
+			selected_causes: z
+				.array(z.enum(WORKFLOW_EXECUTION_BLOCK_CAUSES))
+				.describe('The causes the filter selects after the change. Empty when the user cleared it'),
 		}),
 	},
 });
