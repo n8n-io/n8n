@@ -28,6 +28,7 @@ import { DbLock, DbLockService, SettingsRepository } from '@n8n/db';
 import type { CredentialsEntity, ICredentialsDb, OperationContext, User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import {
+	hasCustomModelDefaults,
 	resolveCustomModelExperimentDefaultsFromEnv,
 	type ModelConfig,
 	type VertexAnthropicModelConfig,
@@ -38,6 +39,7 @@ import type { ICredentialDataDecryptedObject, IUserSettings } from 'n8n-workflow
 import { jsonParse } from 'n8n-workflow';
 
 import { CredentialsService } from '@/credentials/credentials.service';
+import { CREDENTIAL_TO_MODEL_PROVIDER } from '@/utils/credential-model-provider';
 import {
 	InstanceCredentialBroker,
 	type InstanceCredentialUse,
@@ -94,18 +96,7 @@ export interface InstanceAiSandboxStatus {
 	unavailableReason: string | null;
 }
 
-/** Credential types we support and their model provider mapping. */
-export const CREDENTIAL_TO_MODEL_PROVIDER: Record<string, string> = {
-	openAiApi: 'openai',
-	anthropicApi: 'anthropic',
-	googlePalmApi: 'google',
-	groqApi: 'groq',
-	deepSeekApi: 'deepseek',
-	mistralCloudApi: 'mistral',
-	xAiApi: 'xai',
-	openRouterApi: 'openrouter',
-	cohereApi: 'cohere',
-} satisfies Record<(typeof INSTANCE_AI_MODEL_CREDENTIAL_TYPES)[number], string>;
+export { CREDENTIAL_TO_MODEL_PROVIDER };
 
 /** Fields that contain the base URL per credential type. */
 const URL_FIELD_MAP: Record<string, string> = {
@@ -1384,41 +1375,42 @@ export class InstanceAiSettingsService {
 	}
 
 	async resolveModelConfig(user: User): Promise<ModelConfig> {
+		return (await this.resolveCredentialModelConfig(user)) ?? this.envVarModelConfig();
+	}
+
+	/**
+	 * The model config from the admin credential, else from the user's credential.
+	 * Returns `null` when the environment connection applies or no credential
+	 * resolves. `modelName` replaces the saved model name. A self-hosted URL gets
+	 * its route from the model name, so a caller that runs another model on the
+	 * same credential builds it here instead of renaming a resolved config.
+	 */
+	async resolveCredentialModelConfig(user: User, modelName?: string): Promise<ModelConfig | null> {
+		if (this.isDirectSelfManaged() && this.hasEnvironmentModelConnection()) return null;
+
+		const adminModelConfig = await this.resolveAdminModelConfig(modelName);
+		if (adminModelConfig) return adminModelConfig;
+
 		const prefs = this.readUserPreferences(user);
-		const fallbackModelName = prefs.modelName ?? this.extractModelName(this.config.model);
-		if (this.isDirectSelfManaged() && this.hasEnvironmentModelConnection())
-			return this.envVarModelConfig();
-
-		const adminModelConfig = await this.resolveAdminModelConfig();
-		if (adminModelConfig) {
-			return adminModelConfig;
-		}
-
-		const credentialId = prefs.credentialId ?? null;
-
-		if (!credentialId) {
-			return this.envVarModelConfig();
-		}
-
+		if (!prefs.credentialId) return null;
 		const credential = await this.credentialsFinderService.findCredentialForUser(
-			credentialId,
+			prefs.credentialId,
 			user,
 			['credential:read'],
 		);
-
-		if (!credential) {
-			return this.envVarModelConfig();
-		}
-
-		return (
-			(await this.buildModelConfigFromCredential(credential, fallbackModelName)) ??
-			this.envVarModelConfig()
-		);
+		if (!credential) return null;
+		const credentialModelName =
+			modelName ?? prefs.modelName ?? this.extractModelName(this.config.model);
+		return await this.buildModelConfigFromCredential(credential, credentialModelName);
 	}
 
 	async resolveModelConfigForVerification(user: User, modelName?: string): Promise<ModelConfig> {
+		if (!modelName) return await this.resolveModelConfig(user);
+		// A saved credential is built again for the selected model, because the model
+		// name decides the route of a self-hosted URL (see `customProviderFor`).
+		const credentialConfig = await this.resolveCredentialModelConfig(user, modelName);
+		if (credentialConfig) return credentialConfig;
 		const config = await this.resolveModelConfig(user);
-		if (!modelName) return config;
 		return withModelName(config, modelName) ?? config;
 	}
 
@@ -1439,7 +1431,8 @@ export class InstanceAiSettingsService {
 		return config;
 	}
 
-	private async resolveAdminModelConfig(): Promise<ModelConfig | null> {
+	/** `modelName` replaces the saved admin model name. Without a saved name, no admin config applies. */
+	private async resolveAdminModelConfig(modelName?: string): Promise<ModelConfig | null> {
 		if (
 			this.isCloud ||
 			this.aiService.isProxyEnabled() ||
@@ -1448,8 +1441,7 @@ export class InstanceAiSettingsService {
 			return null;
 
 		return await this.withPersistedAdminSettings(async (ctx, persisted) => {
-			const modelName = persisted.modelName ?? null;
-			if (!modelName) return null;
+			if (!persisted.modelName) return null;
 
 			const resolved = await this.resolveServiceCredential(
 				INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
@@ -1458,7 +1450,11 @@ export class InstanceAiSettingsService {
 			);
 			if (!resolved) return null;
 
-			const config = this.buildModelConfig(resolved.type, resolved.data, modelName);
+			const config = this.buildModelConfig(
+				resolved.type,
+				resolved.data,
+				modelName ?? persisted.modelName,
+			);
 			if (!config) {
 				this.warnCredentialFallback(
 					'model',
@@ -1492,12 +1488,8 @@ export class InstanceAiSettingsService {
 		const urlField = URL_FIELD_MAP[credentialType];
 		const rawUrl = urlField ? data[urlField] : undefined;
 		const baseUrl = typeof rawUrl === 'string' ? rawUrl : '';
-		// The UI saves its self-hosted option as an OpenAI credential with a custom URL.
-		// These servers speak /chat/completions, so build them like an env `custom/` model.
 		const provider =
-			credentialType === 'openAiApi' && baseUrl && isOpenAiCustomEndpoint(baseUrl)
-				? 'custom'
-				: credentialProvider;
+			this.customProviderFor(credentialType, baseUrl, modelName) ?? credentialProvider;
 		const id: `${string}/${string}` = `${provider}/${modelName}`;
 		if (!baseUrl && !apiKey) return null;
 		const headers = modelCredentialHeaders(credentialType, data);
@@ -1512,6 +1504,23 @@ export class InstanceAiSettingsService {
 	}
 
 	// ── Private helpers ───────────────────────────────────────────────────
+
+	/**
+	 * The UI saves its self-hosted option as an OpenAI credential with a custom URL.
+	 * Most of these models stay on `openai/`: it tries /responses first, falls back
+	 * to /chat/completions, and sends full items instead of item references. Models
+	 * in the known custom-model map keep `custom/`, so they keep their tuned
+	 * reasoning and structured-output options on /chat/completions.
+	 */
+	private customProviderFor(
+		credentialType: string,
+		baseUrl: string,
+		modelName: string,
+	): 'custom' | undefined {
+		if (credentialType !== 'openAiApi' || !baseUrl || !isOpenAiCustomEndpoint(baseUrl))
+			return undefined;
+		return hasCustomModelDefaults(modelName) ? 'custom' : undefined;
+	}
 
 	/**
 	 * Admin fields sourced from environment variables only. Direct self-hosted

@@ -104,7 +104,11 @@ export class AgentWakeService {
 	async onParentTurnFinished(threadId: string): Promise<void> {
 		this.failures.delete(threadId);
 		const pending = await this.jobRepository.findWakeableUnconsumed(threadId);
-		if (pending.length === 0) return;
+		if (
+			pending.length === 0 &&
+			(await this.jobRepository.findUnconsumedSettledApprovals({ threadId })).length === 0
+		)
+			return;
 		await this.requestWake(threadId);
 	}
 
@@ -192,6 +196,9 @@ export class AgentWakeService {
 		// The Stop report describes the state that Stop left. Wakes on its thread run after it.
 		if (pendingStops.some((stop) => stop.threadId === threadId)) return;
 
+		// A decision can settle before its originating turn releases the thread.
+		await this.backgroundJobService.reconcileSettledApprovals({ threadId, signal });
+
 		// The report delivers the results of captured jobs. Late results wake as usual.
 		const owned = new Set(pendingStops.map((stop) => stop.pause.id));
 		let pending = await this.jobRepository.findWakeableUnconsumed(threadId);
@@ -252,6 +259,8 @@ export class AgentWakeService {
 			const { running, suspendedCheckpoint } = await this.conversationState.inspect(
 				first.parentAgentId,
 				threadId,
+				{},
+				{ includeBackground: false },
 			);
 			if (running || suspendedCheckpoint !== null) return;
 			await this.runWake(agent, identity, jobs, threadId, first.parentResourceId, signal, {

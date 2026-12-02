@@ -133,9 +133,38 @@ function isSetSentinel(value: unknown): value is { __isSet: true; __values: unkn
 	);
 }
 
+const MAX_ARRAY_LENGTH = 2 ** 32 - 1;
+
+function isArrayLength(value: unknown): value is number {
+	return (
+		typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_ARRAY_LENGTH
+	);
+}
+
+function isSparseArraySentinel(
+	value: unknown,
+): value is { __isSparseArray: true; __length: number; __entries: unknown[] } {
+	return (
+		typeof value === 'object' &&
+		value !== null &&
+		(value as Record<string, unknown>).__isSparseArray === true &&
+		isArrayLength((value as Record<string, unknown>).__length) &&
+		Array.isArray((value as Record<string, unknown>).__entries)
+	);
+}
+
+/** True when `entry` is a pair that starts with an index of an array of `length` items. */
+function isSparseArrayEntry(entry: unknown, length: number): entry is [number, unknown] {
+	if (!Array.isArray(entry)) {
+		return false;
+	}
+	const index: unknown = entry[0];
+	return typeof index === 'number' && Number.isInteger(index) && index >= 0 && index < length;
+}
+
 function isKeyedArraySentinel(
 	value: unknown,
-): value is { __isKeyedArray: true; __items: unknown[]; __props: Record<string, unknown> } {
+): value is { __isKeyedArray: true; __items: unknown; __props: Record<string, unknown> } {
 	return (
 		typeof value === 'object' &&
 		value !== null &&
@@ -191,7 +220,9 @@ function unescapeTransferValue(
 ): unknown {
 	const inner: unknown = value.__value;
 	if (typeof inner !== 'object' || inner === null) return inner;
-	if (isEscapedObject(inner) || Array.isArray(inner)) return unwrapValue(inner, refs, defId);
+	if (isEscapedObject(inner) || isSparseArraySentinel(inner) || Array.isArray(inner)) {
+		return unwrapValue(inner, refs, defId);
+	}
 	const unescaped = registerRef(refs, defId, {});
 	for (const [key, entry] of Object.entries(inner)) {
 		defineOwnValue(unescaped, key, unwrapValue(entry, refs));
@@ -277,6 +308,15 @@ function unwrapValue(value: unknown, refs: Map<number, unknown>, defId?: number)
 		}
 		return set;
 	}
+	if (isSparseArraySentinel(value)) {
+		const result = registerRef(refs, defId, new Array<unknown>(value.__length));
+		value.__entries
+			.filter((entry) => isSparseArrayEntry(entry, value.__length))
+			.forEach(([index, item]) => {
+				result[index] = unwrapValue(item, refs);
+			});
+		return result;
+	}
 	if (Array.isArray(value)) {
 		const result = registerRef(refs, defId, new Array<unknown>(value.length));
 		for (let i = 0; i < value.length; i++) {
@@ -300,6 +340,7 @@ const TRANSFER_MARKER_KEYS = new Set([
 	'__isErrorValue',
 	'__isMap',
 	'__isSet',
+	'__isSparseArray',
 	'__isEscaped',
 	'__isError',
 	'__isKeyedArray',
@@ -384,9 +425,7 @@ function hasPlainGuestCycle(
 			if (hasPlainGuestCycle(node.__value[key], byId, open, done)) return true;
 		}
 	} else if (isKeyedArraySentinel(node)) {
-		for (let i = 0; i < node.__items.length; i++) {
-			if (i in node.__items && hasPlainGuestCycle(node.__items[i], byId, open, done)) return true;
-		}
+		if (hasPlainGuestCycle(node.__items, byId, open, done)) return true;
 		for (const key of Object.keys(node.__props)) {
 			if (hasPlainGuestCycle(node.__props[key], byId, open, done)) return true;
 		}
@@ -486,9 +525,34 @@ const MARKER_KEY_IN_JSON = new RegExp(
 	[...TRANSFER_MARKER_KEYS].map((key) => safeStringify(key)).join('|'),
 );
 
+/** JSON turns a hole into null, so a sparse array goes across as its length and its entries. */
+function toSparseArraySentinelForGuest(items: unknown[]): object {
+	const entries: Array<[number, unknown]> = [];
+	for (let i = 0; i < items.length; i++) {
+		if (i in items) {
+			entries.push([i, items[i]]);
+		}
+	}
+	return { __isSparseArray: true, __length: items.length, __entries: entries };
+}
+
+/** Wrap each item of a host array. An array with a hole comes back as a sparse array sentinel. */
+function wrapItemsForGuest(value: unknown[], state: GuestWrapState): unknown {
+	const items = new Array<unknown>(value.length);
+	let sparse = false;
+	for (let i = 0; i < value.length; i++) {
+		if (i in value) {
+			items[i] = wrapValueForGuest(value[i], state);
+		} else {
+			sparse = true;
+		}
+	}
+	return sparse ? toSparseArraySentinelForGuest(items) : items;
+}
+
 /** JSON drops the named keys of an array, so an array with named keys goes across in a sentinel. */
 function wrapArrayForGuest(value: unknown[], state: GuestWrapState): unknown {
-	const items = value.map((item) => wrapValueForGuest(item, state));
+	const items = wrapItemsForGuest(value, state);
 	const keys = Object.keys(value);
 	// Own keys list array indices first, so an array without named keys ends on an index.
 	if (keys.length === 0 || isArrayIndexKey(keys[keys.length - 1])) {

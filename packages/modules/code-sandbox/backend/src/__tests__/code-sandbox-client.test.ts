@@ -1,14 +1,34 @@
 import type { CodeSandboxConfig } from '@n8n/config';
-import { SandboxClient, SandboxServiceError } from '@n8n/sandbox-client';
+import { SandboxClient, SandboxServiceError, type CodeTaskEvent } from '@n8n/sandbox-client';
 
 import { CodeSandboxClient } from '../code-sandbox-client';
 import { CodeTaskOutcomeUnknownError } from '../task-outcome';
+import { MAX_INLINE_RESULT_BYTES } from '../task-result';
 
 describe('CodeSandboxClient.runTask', () => {
 	const config = { url: 'http://sandbox', apiKey: 'key' } as CodeSandboxConfig;
 	const taskInput = Buffer.from('{}');
 
 	afterEach(() => vi.restoreAllMocks());
+
+	it('asks the sandbox for an inline result up to the max size that n8n reads', async () => {
+		const done: CodeTaskEvent = { type: 'done', taskId: 't1', result: null, outputs: [] };
+		async function* events(): AsyncGenerator<CodeTaskEvent, void, undefined> {
+			yield done;
+		}
+		const runCodeTask = vi
+			.spyOn(SandboxClient.prototype, 'runCodeTask')
+			.mockResolvedValue(events());
+
+		await new CodeSandboxClient(config).runTask('sbx', 't1', taskInput);
+
+		expect(runCodeTask).toHaveBeenCalledExactlyOnceWith(
+			'sbx',
+			expect.objectContaining({
+				spec: { taskId: 't1', inlineResultMaxBytes: MAX_INLINE_RESULT_BYTES },
+			}),
+		);
+	});
 
 	it('fails with an unknown outcome when the request gets no response', async () => {
 		const lost = new SandboxServiceError('socket hang up', 0);

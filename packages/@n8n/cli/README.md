@@ -61,7 +61,7 @@ n8n-cli --url=https://my-n8n.app.n8n.cloud --api-key=n8n_api_xxxxx workflow list
 | `user` | `list`, `get` |
 | `config` | `set-url`, `set-api-key`, `show` |
 | `promotion-provider` | `list`, `get`, `create`, `update`, `delete`, `list-repositories`, `list-branches` |
-| `promotion-environment` | `list`, `get`, `create`, `update`, `delete`, `connect`, `disconnect`, `list-changes`, `list-apply-changes`, `promote`, `promote-selection`, `apply`, `apply-continue`, `apply-selection`, `apply-selection-continue`, `list-projects`, `list-missing-projects`, `create-missing-projects`, `add-project`, `remove-project` |
+| `promotion-environment` | `list`, `get`, `create`, `update`, `delete`, `connect`, `disconnect`, `list-changes`, `list-apply-changes`, `promote-check`, `promote`, `promote-selection`, `apply`, `apply-continue`, `apply-selection`, `apply-selection-continue`, `list-projects`, `list-missing-projects`, `create-missing-projects`, `add-project`, `remove-project` |
 | `promotion-review` | `list`, `get` |
 | `source-control` | `pull` |
 | `package` | `export`, `import` _(beta)_, `import-selection` _(beta)_ |
@@ -77,6 +77,12 @@ Import the archive with `package import --file=<file.n8np>`. The shared
 `--conflict-policy`, `--id-policy`, and `--publishing-policy` settings apply to
 both Agents and workflows. `--conflict-policy` also applies to the skills of
 imported Agents. Only `source` is supported for `--id-policy`.
+Use `package export --skill-id=<id>` for selected project or instance Skills.
+Use `--include-skills` with `--project-id` to include all project Skills.
+Import with `package import --file=<file.n8np>`. Use `--skill-id` to select Skills
+and `--delete-skill-id` for explicit removals. `package import-selection` accepts
+`--selected-skill-ids` and `--deleted-skill-ids`. Skill updates use
+`--conflict-policy`. Published pins remain unchanged.
 See [package commands](docs/commands/package.md)
 for scopes, defaults, and examples. Agent packages use the ordinary import command.
 

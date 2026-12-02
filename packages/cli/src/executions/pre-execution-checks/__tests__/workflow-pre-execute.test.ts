@@ -199,13 +199,22 @@ describe('WorkflowPreExecute', () => {
 			expect(externalHooks.run).not.toHaveBeenCalled();
 		});
 
-		it('rejects with the policy violation itself and does not run the hook', async () => {
+		it('wraps a refusal as PreExecuteBlockedError and does not run the hook', async () => {
 			const error = refusal();
 			policyEnforcementService.enforceExecutionAdmission.mockRejectedValue(error);
 
-			await expect(preExecute.run(workflowData, 'webhook')).rejects.toBe(error);
+			await expect(preExecute.run(workflowData, 'webhook')).rejects.toSatisfy(
+				(thrown: unknown) => thrown instanceof PreExecuteBlockedError && thrown.cause === error,
+			);
 
 			expect(externalHooks.run).not.toHaveBeenCalled();
+		});
+
+		it('does not wrap an admission error that is not a refusal', async () => {
+			const error = new Error('check is broken');
+			policyEnforcementService.enforceExecutionAdmission.mockRejectedValue(error);
+
+			await expect(preExecute.run(workflowData, 'webhook')).rejects.toBe(error);
 		});
 
 		it('passes the project id to the admission context', async () => {

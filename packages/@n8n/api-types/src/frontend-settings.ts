@@ -238,6 +238,12 @@ export interface FrontendSettings {
 	workerPools: {
 		enabled: boolean;
 	};
+	/**
+	 * The service accounts feature (`N8N_ENV_FEAT_SERVICE_ACCOUNTS`).
+	 */
+	serviceAccounts: {
+		enabled: boolean;
+	};
 	collaboration: {
 		crdt: 'off' | 'local' | 'server';
 	};
@@ -478,6 +484,11 @@ export type FrontendModuleSettings = {
 		sandboxEgressPolicy?: AgentSandboxEgressPolicy;
 		/** Whether the AI Assistant proxy is available to the agents module. */
 		proxyEnabled: boolean;
+		/**
+		 * Whether agents act as their own service account (`N8N_AGENTS_SERVICE_ACCOUNTS_ENABLED`).
+		 * The editor hides the agent identity UI when this is off.
+		 */
+		serviceAccountsEnabled?: boolean;
 	};
 
 	/**
@@ -503,6 +514,14 @@ export type FrontendModuleSettings = {
 		 * PostHog flag `KNOWLEDGE_COLLECTIONS_FLAG`.
 		 */
 		collectionsEnabled?: boolean;
+	};
+
+	/**
+	 * Client settings for the promotions module.
+	 */
+	promotions?: {
+		/** Whether the project environments feature is available on the instance. */
+		projectEnvironmentsAvailable: boolean;
 	};
 };
 
