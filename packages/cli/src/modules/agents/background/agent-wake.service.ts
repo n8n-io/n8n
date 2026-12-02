@@ -112,18 +112,8 @@ export class AgentWakeService {
 	 * Authors who share a thread see only their own jobs.
 	 * Wake runs already receive these results as input and need no hint.
 	 */
-<<<<<<< HEAD
 	async getBackgroundUpdates(threadId: string, resourceId: string): Promise<string | undefined> {
-		if (!this.agentsConfig.backgroundTasksEnabled) return undefined;
 		if (this.activeWakes.has(threadId)) return undefined;
-=======
-	async getBackgroundUpdateCues(
-		threadId: string,
-		resourceId: string,
-		sentCueIds: ReadonlySet<string> = new Set(),
-	): Promise<ContextCueEntry[]> {
-		if (this.activeWakes.has(threadId)) return [];
->>>>>>> 1ac53dcd (feat(core): Add PostHog rollout flag and telemetry for goal-based agent runs (no-changelog) (#45752))
 
 		const [pending, stoppedHere] = await Promise.all([
 			this.jobRepository.findWakeableUnconsumed(threadId),

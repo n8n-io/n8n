@@ -89,11 +89,7 @@ export class AgentChatController {
 		private readonly messageQueue: AgentMessageQueueService,
 		private readonly chatRelay: AgentChatRelayService,
 		private readonly plans: AgentPlanService,
-<<<<<<< HEAD
-=======
 		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
-		private readonly agentTestScenariosService: AgentTestScenariosService,
->>>>>>> 1ac53dcd (feat(core): Add PostHog rollout flag and telemetry for goal-based agent runs (no-changelog) (#45752))
 	) {}
 
 	private async requireProductionChat(agentId: string, projectId: string): Promise<void> {

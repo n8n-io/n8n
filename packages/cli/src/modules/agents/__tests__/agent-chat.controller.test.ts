@@ -110,12 +110,8 @@ function makeController() {
 
 	const taskCancellation = mock<AgentTaskCancellationService>();
 	const plans = mock<AgentPlanService>();
-<<<<<<< HEAD
-=======
 	const goalBasedTelemetry = mock<AgentGoalBasedTelemetryService>();
 	goalBasedTelemetry.isEnabled.mockReturnValue(true);
-	const agentTestScenariosService = mock<AgentTestScenariosService>();
->>>>>>> 1ac53dcd (feat(core): Add PostHog rollout flag and telemetry for goal-based agent runs (no-changelog) (#45752))
 	const controller = new AgentChatController(
 		taskCancellation,
 		agentExecutionOrchestratorService,
@@ -131,11 +127,7 @@ function makeController() {
 		messageQueue,
 		new AgentChatRelayService(messageQueue, previewStreams, agentChatAttachmentService),
 		plans,
-<<<<<<< HEAD
-=======
 		goalBasedTelemetry,
-		agentTestScenariosService,
->>>>>>> 1ac53dcd (feat(core): Add PostHog rollout flag and telemetry for goal-based agent runs (no-changelog) (#45752))
 	);
 
 	return {

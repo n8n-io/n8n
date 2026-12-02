@@ -72,11 +72,7 @@ import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { AgentChatAttachmentService } from './agent-chat-attachment.service';
 import type { AgentCredentialProvider } from './agent-credential-provider.contracts';
 import { AgentKnowledgeUsageTracker } from './agent-knowledge-usage-tracker';
-<<<<<<< HEAD
-=======
 import { AgentGoalBasedFlagGate, type AgentGoalBasedFlags } from './agent-goal-based-flag-gate';
-import { AgentSkillWorkflowTelemetry } from './agent-skill-workflow-telemetry.service';
->>>>>>> 1ac53dcd (feat(core): Add PostHog rollout flag and telemetry for goal-based agent runs (no-changelog) (#45752))
 import type { AgentSandboxPrincipalHash } from './agent-sandbox-principal';
 import {
 	AgentSandboxRuntimeService,
