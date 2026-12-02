@@ -23,6 +23,33 @@ beforeEach(() => {
 	createTestingPinia();
 });
 
+it('shows no spinner for a fast read and keeps the file state', async () => {
+	const props = {
+		skill,
+		diffFiles: [{ path: 'SKILL.md', before: 'Old', after: 'New' }],
+	};
+	const view = render({ props });
+	await fireEvent.click(view.getByTestId('skill-source-file-toggle'));
+	expect(view.getByTestId('skill-source-file-toggle')).toHaveAttribute('aria-expanded', 'true');
+
+	vi.useFakeTimers();
+	try {
+		await view.rerender({ ...props, loading: true });
+		expect(view.getByTestId('skill-source-preview')).toHaveAttribute('aria-busy', 'true');
+		await vi.advanceTimersByTimeAsync(199);
+		expect(view.queryByTestId('skill-source-detail-loading')).toBeNull();
+
+		await view.rerender({ ...props, loading: false });
+		await vi.advanceTimersByTimeAsync(1);
+
+		expect(view.queryByTestId('skill-source-detail-loading')).toBeNull();
+		expect(view.getByTestId('skill-source-preview')).not.toHaveAttribute('aria-busy');
+		expect(view.getByTestId('skill-source-file-toggle')).toHaveAttribute('aria-expanded', 'true');
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
 it('uses the workflow diff viewer for changed lines and words', () => {
 	const view = render({
 		props: {

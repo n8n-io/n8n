@@ -122,6 +122,7 @@ const discovery = ref<SkillSourceDiscovery | null>(null);
 const selected = ref<string[]>([]);
 /** The link and credential that the shown discovery read, which connect sends again. */
 const discovered = ref<{ url: string; credentialId?: string } | null>(null);
+const EMPTY_DISCOVERY = { skills: [], truncated: false };
 
 /** `''` is "None, the repository is public". */
 const credentialId = ref('');
@@ -537,7 +538,10 @@ function onCredentialSelect(value: string) {
 	createdCredential.value = null;
 }
 
-const sourceLine = computed(() => (discovery.value ? sourceLineOf(discovery.value.source) : ''));
+const sourceLine = computed(() => {
+	if (discovery.value) return sourceLineOf(discovery.value.source);
+	return selectedRepository.value ? repositoryKey(selectedRepository.value) : repository.value;
+});
 
 const duplicate = computed(() => discovery.value?.duplicate ?? { kind: 'none' as const });
 
@@ -607,18 +611,29 @@ async function onNext() {
 		url: link,
 		...(requestedCredential ? { credentialId: requestedCredential } : {}),
 	};
+	// Open the final frame at once. The skeleton must not change the dialog size later.
+	step.value = 'review';
+	discovery.value = null;
+	discovered.value = null;
+	selected.value = [];
+	reviewed.value = false;
 	discovering.value = true;
 	try {
 		const result = await skillsStore.discoverSource({ ...target, ...parseScope(requestedScope) });
 		if (!isCurrent()) return;
 		discovery.value = result;
 		discovered.value = target;
-		if (result.duplicate.kind === 'blocked') return;
+		if (result.duplicate.kind === 'blocked') {
+			step.value = 'repository';
+			return;
+		}
 		selected.value = result.skills.filter(isSelectableSkill).map((skill) => skill.key);
 		reviewed.value = false;
-		step.value = 'review';
 	} catch (error) {
-		if (isCurrent()) linkError.value = discoverErrorText(error, link);
+		if (isCurrent()) {
+			linkError.value = discoverErrorText(error, link);
+			step.value = 'repository';
+		}
 	} finally {
 		if (run === discoverRun) discovering.value = false;
 	}
@@ -847,7 +862,7 @@ function onInteractOutside(event: Event) {
 			</N8nCallout>
 		</N8nDialogBody>
 
-		<N8nDialogBody v-else-if="discovery" :class="$style.body">
+		<N8nDialogBody v-else-if="step === 'review'" :class="$style.body">
 			<N8nText
 				v-if="alsoConnected"
 				size="small"
@@ -858,7 +873,8 @@ function onInteractOutside(event: Event) {
 			</N8nText>
 			<SkillSourceReview
 				v-model:selected="selected"
-				:discovery="discovery"
+				:discovery="discovery ?? EMPTY_DISCOVERY"
+				:loading="discovering"
 				:scope-label="selectedScope?.label ?? ''"
 			/>
 		</N8nDialogBody>

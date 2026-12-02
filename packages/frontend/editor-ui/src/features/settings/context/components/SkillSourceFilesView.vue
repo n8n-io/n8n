@@ -16,12 +16,14 @@ import {
 	type Directive,
 } from 'vue';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
+import { useTimeoutFn } from '@vueuse/core';
 import {
 	N8nAnimatedCollapsibleContent,
 	N8nCallout,
 	N8nIcon,
 	N8nIconButton,
 	N8nLink,
+	N8nSpinner,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
@@ -35,7 +37,10 @@ import {
 	useSkillSourceReasons,
 } from '@/features/settings/context/skills.utils';
 
-const props = defineProps<{ skill: DiscoveredSkill; diffFiles?: SkillUpdateFile[] }>();
+const props = withDefaults(
+	defineProps<{ skill: DiscoveredSkill; diffFiles?: SkillUpdateFile[]; loading?: boolean }>(),
+	{ loading: false },
+);
 
 const i18n = useI18n();
 const styles = useCssModule();
@@ -57,6 +62,26 @@ const DIFF_FOLD = 'td.blob-num-hunk[colspan]';
 const findings = computed(() => props.skill.check?.findings ?? []);
 const fileSections = useTemplateRef<HTMLElement[]>('fileSections');
 const fileIdPrefix = useId();
+
+/** Keep fast reads free of loading indicators. */
+const LOADING_INDICATOR_DELAY = 200;
+const showLoading = ref(false);
+const loadingTimeout = useTimeoutFn(
+	() => {
+		showLoading.value = true;
+	},
+	LOADING_INDICATOR_DELAY,
+	{ immediate: false },
+);
+watch(
+	() => props.loading,
+	(loading) => {
+		loadingTimeout.stop();
+		showLoading.value = false;
+		if (loading) loadingTimeout.start();
+	},
+	{ immediate: true },
+);
 
 /** The paths of the open files. Each file starts closed. */
 const openFiles = ref<string[]>([]);
@@ -387,8 +412,12 @@ function hasPreview(finding: SkillScanFinding): boolean {
 </script>
 
 <template>
-	<div :class="$style.pane" data-test-id="skill-source-preview">
-		<div :class="$style.content" data-test-id="skill-source-file-content">
+	<div :class="$style.pane" :aria-busy="loading || undefined" data-test-id="skill-source-preview">
+		<div
+			:class="$style.content"
+			:inert="loading || undefined"
+			data-test-id="skill-source-file-content"
+		>
 			<N8nCallout
 				v-if="issueCount"
 				:theme="skill.check?.verdict === 'blocked' ? 'danger' : 'warning'"
@@ -585,15 +614,28 @@ function hasPreview(finding: SkillScanFinding): boolean {
 			</section>
 			<slot name="footer" />
 		</div>
+		<div v-if="showLoading" :class="$style.loading" data-test-id="skill-source-detail-loading">
+			<N8nSpinner type="brand" size="xxlarge" />
+		</div>
 	</div>
 </template>
 
 <style lang="scss" module>
 .pane {
+	position: relative;
 	display: flex;
 	flex-direction: column;
 	height: 100%;
 	min-height: 0;
+}
+
+.loading {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: color-mix(in srgb, var(--background--surface) 80%, transparent);
 }
 
 .content {

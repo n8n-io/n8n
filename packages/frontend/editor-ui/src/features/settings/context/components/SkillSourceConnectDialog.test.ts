@@ -10,6 +10,7 @@ import type {
 	SkillSourceRepositoryList,
 } from '@n8n/api-types';
 import { ResponseError } from '@n8n/rest-api-client';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import userEvent from '@testing-library/user-event';
 import { waitFor, within } from '@testing-library/vue';
 
@@ -45,7 +46,7 @@ vi.mock('@n8n/design-system', async () => {
 		props: ['open', 'size', 'header'],
 		emits: ['update:open'],
 		template: `
-			<div v-if="open" role="dialog">
+			<div v-if="open" role="dialog" :data-size="size">
 				<slot />
 			</div>
 		`,
@@ -214,6 +215,7 @@ async function review(view: View, link = 'https://github.com/acme/skills') {
 	await typeRepository(view, link);
 	await next(view);
 	await view.findByTestId('skill-source-review');
+	await view.findAllByTestId('skill-source-skill');
 }
 
 describe('SkillSourceConnectDialog', () => {
@@ -279,6 +281,31 @@ describe('SkillSourceConnectDialog', () => {
 				expect(skillsStore.fetchSourceCredentials).toHaveBeenCalledWith({ scope: 'instance' }),
 			);
 			expect(view.getByTestId('skill-source-next')).toBeDisabled();
+		});
+
+		it('opens the full review frame with placeholders before the read finishes', async () => {
+			const pending = createDeferredPromise<SkillSourceDiscovery>();
+			skillsStore.discoverSource.mockReturnValue(pending.promise);
+			const view = render();
+			await typeRepository(view, 'https://github.com/acme/skills');
+
+			await next(view);
+
+			expect(view.getByRole('dialog')).toHaveAttribute('data-size', 'full');
+			expect(view.getByTestId('skill-source-review')).toHaveAttribute('aria-busy', 'true');
+			expect(view.getByTestId('skill-source-list-loading')).toBeVisible();
+			expect(view.getByTestId('skill-source-preview-loading')).toBeVisible();
+			expect(view.getByTestId('skill-source-summary')).toHaveTextContent(
+				'https://github.com/acme/skills',
+			);
+
+			pending.resolve(discovery());
+
+			expect(await view.findByRole('checkbox', { name: 'brand-voice' })).toBeChecked();
+			expect(view.getByRole('dialog')).toHaveAttribute('data-size', 'full');
+			expect(view.queryByTestId('skill-source-list-loading')).toBeNull();
+			expect(view.queryByTestId('skill-source-preview-loading')).toBeNull();
+			expect(view.getByTestId('skill-source-summary')).toHaveTextContent('acme/skills · main');
 		});
 
 		it('takes a pasted link with no credential, and reads it', async () => {
@@ -503,15 +530,15 @@ describe('SkillSourceConnectDialog', () => {
 			},
 		);
 
-		it('drops a discover answer when the user changed the scope while n8n read the link', async () => {
-			let answer: (value: SkillSourceDiscovery) => void = () => {};
-			skillsStore.discoverSource.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+		it('drops a discover answer when the user goes back while n8n reads the link', async () => {
+			const pending = createDeferredPromise<SkillSourceDiscovery>();
+			skillsStore.discoverSource.mockReturnValue(pending.promise);
 			const view = render();
 			await typeRepository(view, 'https://github.com/acme/skills');
 			await next(view);
 
-			await selectScope(view, 'project:team-1');
-			answer(discovery());
+			await userEvent.click(view.getByTestId('skill-source-back'));
+			pending.resolve(discovery());
 
 			await waitFor(() => expect(view.getByTestId('skill-source-next')).toBeEnabled());
 			expect(view.queryByTestId('skill-source-review')).not.toBeInTheDocument();
