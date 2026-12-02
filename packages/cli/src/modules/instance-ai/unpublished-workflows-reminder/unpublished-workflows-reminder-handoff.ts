@@ -49,10 +49,6 @@ The user has a workflow that they already tested, and they want it to run on its
 - Ask at most one question at a time.
 - Do not rename the workflow or change other nodes unless the user asks.`;
 
-/**
- * The opening-turn block of an unpublished workflows reminder hand-off: which workflow, its status, and the
- * publish-helper instructions, so the work starts without a `load_skill` call.
- */
 /** The briefing for the workflow, with the status that the server found. */
 export function buildUnpublishedWorkflowsReminderContextBlock(
 	workflow: Pick<UnpublishedWorkflowsReminderCandidate, 'id' | 'status'>,
