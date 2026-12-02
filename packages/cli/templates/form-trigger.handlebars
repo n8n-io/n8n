@@ -1156,6 +1156,8 @@
 						headers['x-auth-token'] = authToken;
 					}
 
+					let keepFormOpen = false;
+
 					fetch(postUrl, {
 						method: 'POST',
 						body: formData,
@@ -1173,6 +1175,7 @@
 									const gate = await response.clone().json().catch(() => null);
 									if (gate && gate.status === 'credential_connections_required') {
 										handleCredentialGate(gate.credentials);
+										keepFormOpen = true;
 										return;
 									}
 								}
@@ -1182,6 +1185,7 @@
 							// and keep the submitter on the form so they can replace the files.
 							if (response.status === 413) {
 								showSubmitError(getTooLargeMessage(getMaxFormDataSizeMb(), getTotalSelectedFileBytes()));
+								keepFormOpen = true;
 								return;
 							}
 
@@ -1269,6 +1273,7 @@
 								showSubmitError(
 									`The form couldn't be submitted. The uploaded files (${formatFileSizeMb(totalFileBytes)} total) may exceed the server's upload limit.${sizeHint}`,
 								);
+								keepFormOpen = true;
 								return;
 							}
 							form.style.display = 'none';
@@ -1278,7 +1283,7 @@
 								'The form could not be submitted. Please check your connection and try again, or contact support if the problem persists.';
 						})
 						.finally(() => {
-							if (window.location.href.includes('form-waiting')) {
+							if (!keepFormOpen && window.location.href.includes('form-waiting')) {
 								clearTimeout(timeoutId);
 								timeoutId = setTimeout(checkExecutionStatus, interval);
 							}

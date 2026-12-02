@@ -25,6 +25,7 @@ const renderFormTrigger = async (
 type FetchResult = { status: number; body?: string } | Error;
 
 async function runFormTrigger(options: {
+	url?: string;
 	useResponseData?: boolean;
 	maxFormDataSize?: number;
 	files?: Array<{ name: string; size: number }>;
@@ -59,7 +60,7 @@ async function runFormTrigger(options: {
 
 	const { window, document } = parseHTML(html);
 	Object.defineProperty(window, 'location', {
-		value: new URL('https://example.n8n.cloud/form/test'),
+		value: new URL(options.url ?? 'https://example.n8n.cloud/form/test'),
 		configurable: true,
 	});
 
@@ -83,11 +84,11 @@ async function runFormTrigger(options: {
 	}
 
 	const requests: Array<{ url: string; method: string; settle: (r: FetchResult) => void }> = [];
-	const fetchMock = async (url: string, init: { method: string }) =>
+	const fetchMock = async (url: string, init?: { method?: string }) =>
 		await new Promise<Response>((resolve, reject) => {
 			requests.push({
 				url,
-				method: init.method,
+				method: init?.method ?? 'GET',
 				settle: (result) => {
 					if (result instanceof Error) reject(result);
 					else resolve(new Response(result.body ?? '', { status: result.status }));
@@ -244,5 +245,59 @@ describe('form-trigger.handlebars', () => {
 		expect(view.submittedContent().textContent).toBe(
 			'The form could not be submitted. Please check your connection and try again, or contact support if the problem persists.',
 		);
+	});
+
+	it('does not poll execution status on a form-waiting page after HTTP 413', async () => {
+		vi.useFakeTimers();
+		try {
+			const view = await runFormTrigger({
+				url: 'https://example.n8n.cloud/form-waiting/123',
+				useResponseData: true,
+				maxFormDataSize: 200,
+				files: [{ name: 'research.pdf', size: 12 * 1024 * 1024 }],
+			});
+
+			view.submit();
+			expect(view.requests).toHaveLength(1);
+
+			view.requests[0].settle({
+				status: 413,
+				body: JSON.stringify({
+					code: 413,
+					message: 'The submitted form data exceeds the allowed size.',
+				}),
+			});
+			await vi.advanceTimersByTimeAsync(2000);
+
+			expect(view.requests).toHaveLength(1);
+			expect(view.submitError().classList.contains('error-show')).toBe(true);
+			expect(view.form.style.display).not.toBe('none');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('does not poll execution status on a form-waiting page when fetch rejects with files selected', async () => {
+		vi.useFakeTimers();
+		try {
+			const view = await runFormTrigger({
+				url: 'https://example.n8n.cloud/form-waiting/123',
+				useResponseData: true,
+				maxFormDataSize: 200,
+				files: [{ name: 'research.pdf', size: 12 * 1024 * 1024 }],
+			});
+
+			view.submit();
+			expect(view.requests).toHaveLength(1);
+
+			view.requests[0].settle(new TypeError('Failed to fetch'));
+			await vi.advanceTimersByTimeAsync(2000);
+
+			expect(view.requests).toHaveLength(1);
+			expect(view.submitError().classList.contains('error-show')).toBe(true);
+			expect(view.form.style.display).not.toBe('none');
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
