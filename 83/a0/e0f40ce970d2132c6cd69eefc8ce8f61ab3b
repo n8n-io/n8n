@@ -1,0 +1,77 @@
+packages/cli/src/active-workflow-manager.ts
+  s_2832b2a6f3e91c::t_b7f324c976c9ba 288
+  h_b37747d1ad3fc1 852
+  s_2832b2a6f3e91c::t_487536db9f20c2 269-270,272-287,289-296,306-307,309-313,315,328
+packages/cli/src/workflows/workflow.service.ts
+  s_2832b2a6f3e91c::t_ca6bf50d767c89 1853
+  s_2832b2a6f3e91c::t_8068e1a4c1d272 1887-1891,1896-1897,1904-1917
+  s_2832b2a6f3e91c::t_7c3beb22c5774d 1757-1758,1762-1763,1768,1773-1774,1777-1778,1796,1800,1802-1804,1807-1809,1813-1838,1840-1842,1846
+  s_2832b2a6f3e91c::t_995714ed9503e5 117,148-150,173-178
+  s_2832b2a6f3e91c::t_fce9492ea0db2e 146-147,151-172,1767,1771-1772,1775-1776,1801,1805-1806,1810-1812,1839,1845,1851-1852,1862,1892-1895,1898-1903,1939-1940
+packages/cli/src/workflows/workflow.service.ee.ts
+  s_2832b2a6f3e91c::t_f40b5d186518a0 893,910-916,1194,1217-1223
+packages/cli/test/integration/workflows/workflow-transfer-publication.test.ts
+  s_2832b2a6f3e91c::t_af391b2e3223eb 38
+  s_2832b2a6f3e91c::t_5b7c947e196659 74-99,104-112,115-116
+  s_2832b2a6f3e91c::t_2a62e2ddea1235 455-458,460-474,476,488
+  s_2832b2a6f3e91c::t_e09e137187452f 132
+  s_2832b2a6f3e91c::t_63991d2410eeeb 1,10,23-28,113-114,117-131,135-137,155-156,437-454,475,477,487,489-491,500-513,538-542
+  s_2832b2a6f3e91c::t_05d336edc3572f 139-154
+  s_2832b2a6f3e91c::t_23e1eb127f2d95 29,40,53,157,221,223-224,228-231,247-250,261
+  s_2832b2a6f3e91c::t_82d9364e7f1c62 32-37,133-134,138,543-546
+  s_2832b2a6f3e91c::t_70d99d859a0d7b 334-346
+  s_2832b2a6f3e91c::t_228e5917eea396 6,21,31,43,45,72-73,100-103,459,478-486,492-499,514-537
+packages/@n8n/backend-services/src/credentials/__tests__/credentials-finder.service.test.ts
+  h_b37747d1ad3fc1 231,240,392,407,488,503,521,622,655,807
+packages/@n8n/backend-services/src/credentials/credentials-finder.service.ts
+  h_b37747d1ad3fc1 302,310,314-318,329,332-335,344-347,351-352,376,382,388,405,418,426
+packages/@n8n/db/src/repositories/credentials.repository.ts
+  h_b37747d1ad3fc1 120-124,153-156,159
+packages/@n8n/db/src/repositories/project-relation.repository.ts
+  h_b37747d1ad3fc1 11,42-43
+packages/@n8n/db/src/repositories/shared-credentials.repository.ts
+  h_b37747d1ad3fc1 56-59,62
+packages/@n8n/db/src/repositories/workflow-publish-history.repository.ts
+  h_b37747d1ad3fc1 132-136,159,162,175
+packages/cli/src/__tests__/active-workflow-manager.test.ts
+  h_b37747d1ad3fc1 463
+packages/cli/src/credentials/__tests__/credentials.service.ee.test.ts
+  h_b37747d1ad3fc1 46
+packages/cli/src/credentials/credentials.service.ee.ts
+  h_b37747d1ad3fc1 7,43,58-63
+packages/cli/src/executions/pre-execution-checks/__tests__/credentials-permission-checker.test.ts
+  h_b37747d1ad3fc1 164-167,204,226,262,294,332,349,492-495,527-530,556-559,1044,1049,1067,1084,1102,1114,1132-1134,1163,1167-1169,1179,1195,1215,1250,1304,1321,1335,1460,1472,1478
+  s_2832b2a6f3e91c::t_1bcebdf356180b 9,35-36,46-47,170-184
+packages/cli/src/executions/pre-execution-checks/credentials-permission-checker.ts
+  h_b37747d1ad3fc1 217,219-222,289-290,323,347-350,391-394,438-441,470,493
+  s_2832b2a6f3e91c::t_ae14f5fc265b53 5,91,343,356,405,523-554
+packages/cli/src/workflows/__tests__/workflow-publisher.service.test.ts
+  h_b37747d1ad3fc1 87
+packages/cli/src/workflows/workflow-publisher.service.ts
+  h_b37747d1ad3fc1 2,72,74
+packages/cli/src/services/__tests__/ownership.service.test.ts
+  s_2832b2a6f3e91c::t_bb9c7b4408aab9 178-181
+packages/cli/src/services/ownership.service.ts
+  s_2832b2a6f3e91c::t_e9ab05299b15c9 9,123-124,128,151-152
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "83a0e0f40ce970d2132c6cd69eefc8ce8f61ab3b",
+  "prompts": {},
+  "humans": {
+    "h_b37747d1ad3fc1": {
+      "author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_2832b2a6f3e91c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9003072b-9168-4b2e-8656-0ed25fa526a5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    }
+  }
+}
