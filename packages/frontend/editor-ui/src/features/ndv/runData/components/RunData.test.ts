@@ -117,6 +117,18 @@ describe('RunData', () => {
 		expect(getByTestId('ndv-pin-data')).toHaveAttribute('disabled');
 	});
 
+	it('renders edit and pin buttons as matching icon-only buttons', () => {
+		const { getByTestId } = render({ displayMode: 'table', stubPinButton: false });
+		const editButton = getByTestId('ndv-edit-pinned-data');
+		const pinButton = getByTestId('ndv-pin-data');
+
+		for (const button of [editButton, pinButton]) {
+			expect(button).toHaveAttribute('data-icon-only', 'true');
+			expect(button.querySelector('svg')).toHaveAttribute('height', '12px');
+			expect(button.querySelector('svg')).toHaveAttribute('width', '12px');
+		}
+	});
+
 	it("should not render pin button in input panel when there's binary data", () => {
 		const { queryByTestId } = render({
 			defaultRunItems: [
@@ -1760,6 +1772,7 @@ describe('RunData', () => {
 		workflowExecutionProp,
 		nodeId,
 		executionNodes,
+		stubPinButton = true,
 	}: {
 		defaultRunItems?: INodeExecutionData[];
 		workflowId?: string;
@@ -1780,6 +1793,7 @@ describe('RunData', () => {
 		nodeId?: string;
 		/** Nodes the execution recorded running. Omit for an execution with no snapshot. */
 		executionNodes?: INodeUi[];
+		stubPinButton?: boolean;
 		lastSuccessfulExecution?: {
 			id: string;
 			finished: boolean;
@@ -1870,6 +1884,14 @@ describe('RunData', () => {
 		}
 
 		schemaPreviewStore.getSchemaPreview = vi.fn().mockResolvedValue({});
+		const pinButtonStub = stubPinButton
+			? {
+					RunDataPinButton: {
+						template:
+							'<button data-test-id="ndv-pin-data" @click="$emit(\'togglePinData\')"></button>',
+					},
+				}
+			: {};
 
 		return createComponentRenderer(RunData, {
 			props: {
@@ -1885,10 +1907,7 @@ describe('RunData', () => {
 					[WorkflowIdKey as unknown as string]: computed(() => workflowId ?? 'test-workflow'),
 				},
 				stubs: {
-					RunDataPinButton: {
-						template:
-							'<button data-test-id="ndv-pin-data" @click="$emit(\'togglePinData\')"></button>',
-					},
+					...pinButtonStub,
 					NodeErrorView: { template: '<div data-test-id="node-error-view"></div>' },
 					// Stub the async wrapper before Vue loads the schema module.
 					LazyRunDataSchema: {
