@@ -22,6 +22,7 @@ import { createNodeRequestGuard } from '../../mcp-guard/node-request-guard';
 import type { HydrationModel } from '../../mcp-guard/hydration-llm';
 import { AgentFileBridge, FILES_INPUT_SCHEMA } from '../agent-file-bridge.service';
 import type { InstrumentToolAdditionalData } from '../evaluation/agent-evaluation.contracts';
+import { getRunOperationContext } from '../utils/run-operation-context';
 import { toPolicyRefusalResult } from './policy-refusal';
 
 type NodeToolInputSchema = JSONSchema7 | z.ZodType;
@@ -212,6 +213,7 @@ export async function resolveNodeTool(
 				binaryDataAccess: collectBinaryDataIds(inputData),
 				inputData,
 				projectId: ctx.projectId,
+				ctx: getRunOperationContext(toolCtx.hostContext),
 				...instrumentedExecution,
 			});
 			// A refusal is returned, not thrown: thrown errors reach the chat as plain text.
