@@ -5,8 +5,17 @@ import {
 	type StreamChunk,
 } from '@n8n/agents';
 import type { ApprovalSuspendPayload } from '@n8n/agents/tool';
+<<<<<<< HEAD
 import { N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
 import type { User } from '@n8n/db';
+=======
+import {
+	N8N_CHAT_INTEGRATION_TYPE,
+	type AgentChatMode,
+	type ToolCallSimulation,
+} from '@n8n/api-types';
+import type { OperationContext, User } from '@n8n/db';
+>>>>>>> b53fed27 (refactor(core): Pass the operation context through the agent runtime (#45924))
 import { Service } from '@n8n/di';
 import { ForbiddenError, UnexpectedError, UserError } from '@n8n/errors';
 import { z } from 'zod';
@@ -124,6 +133,24 @@ export type AgentTestRunResult =
 	| (PreparedDraftRunResult & { sessionId: string })
 	| Exclude<PrepareDraftRunResult, { status: 'ready' }>;
 
+<<<<<<< HEAD
+=======
+export interface ExecutePublishedRunInput {
+	agentId: string;
+	projectId: string;
+	user: User;
+	sessionId?: string;
+	message: string;
+	/** The `ctx` of the Public API request, with the API key user as requester. */
+	ctx?: OperationContext;
+	abortSignal?: AbortSignal;
+}
+
+export type PublishedRunResult =
+	| (PreparedDraftRunResult & { sessionId: string })
+	| { status: 'session_not_found' };
+
+>>>>>>> b53fed27 (refactor(core): Pass the operation context through the agent runtime (#45924))
 export class InvalidAgentTestRunCheckpointError extends UserError {
 	readonly code = 'invalid_checkpoint';
 
@@ -275,6 +302,61 @@ export class AgentTestRunService {
 		return { ...result, sessionId: prepared.sessionId };
 	}
 
+<<<<<<< HEAD
+=======
+	/**
+	 * Run the published version for the Public API. The session belongs to the
+	 * API key's user and only continues other `public_api` runs of this agent.
+	 * A published agent is validated at publish time, so this skips the draft
+	 * runnable checks.
+	 */
+	async executePublishedRun({
+		agentId,
+		projectId,
+		user,
+		sessionId,
+		message,
+		ctx,
+		abortSignal,
+	}: ExecutePublishedRunInput): Promise<PublishedRunResult> {
+		const sessionMode: AgentSessionMode = sessionId ? 'existing' : 'new';
+		if (
+			sessionId &&
+			!(await this.agentExecutionService.canUsePublicApiThread(
+				sessionId,
+				projectId,
+				agentId,
+				user.id,
+				sessionMode,
+			))
+		) {
+			return { status: 'session_not_found' };
+		}
+		const resolvedSessionId = sessionId ?? randomUUID();
+
+		let executionId: string | undefined;
+		const stream = this.agentExecutionOrchestratorService.executeForPublicApiPublished({
+			...(ctx ? { ctx } : {}),
+			agentId,
+			projectId,
+			message,
+			memory: {
+				threadId: resolvedSessionId,
+				resourceId: publicApiMemoryResourceId(user.id),
+			},
+			user,
+			sessionMode,
+			onExecutionRecorded: (id) => {
+				executionId = id;
+			},
+			...(abortSignal ? { abortSignal } : {}),
+		});
+
+		const result = await this.collectDraftRun(stream, '', () => executionId, {});
+		return { ...result, sessionId: resolvedSessionId };
+	}
+
+>>>>>>> b53fed27 (refactor(core): Pass the operation context through the agent runtime (#45924))
 	async resumeDraftRun({
 		sessionId,
 		response,

@@ -117,6 +117,26 @@ describe('resolveNodeTool → tool name sanitization', () => {
 		);
 	});
 
+	it('passes the ctx of the current run to the executor', async () => {
+		const executeInline = vi.fn().mockResolvedValue({ status: 'success', data: [] });
+		const getByNameAndVersion = vi.fn().mockReturnValue({
+			description: { description: 'HTTP Request Tool' },
+		});
+		Container.set(NodeTypesProxy, { getByNameAndVersion } as unknown as NodeTypesProxy);
+		Container.set(NodeTypes, { getByNameAndVersion } as unknown as NodeTypes);
+		const tool = await resolveNodeTool(baseToolSchema, {
+			executor: { executeInline } as unknown as EphemeralNodeExecutor,
+			projectId: 'p1',
+		});
+		const runCtx = { requester: { id: 'user-1', type: 'person' } };
+
+		await tool.handler!({ url: 'https://example.com' }, { hostContext: runCtx } as never);
+		await tool.handler!({ url: 'https://example.com' }, {} as never);
+
+		expect(executeInline).toHaveBeenNthCalledWith(1, expect.objectContaining({ ctx: runCtx }));
+		expect(executeInline).toHaveBeenNthCalledWith(2, expect.objectContaining({ ctx: {} }));
+	});
+
 	it('derives inputSchema from $fromAI node parameters', async () => {
 		const tool = await resolveNodeTool(
 			{

@@ -42,7 +42,7 @@ import {
 import { getN8nVersion, Logger } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
 import { AgentsConfig } from '@n8n/config';
-import type { User } from '@n8n/db';
+import type { OperationContext, User } from '@n8n/db';
 import { WorkflowRepository } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import { UserError } from '@n8n/errors';
@@ -167,6 +167,11 @@ export interface ReconstructAgentRuntimeParams extends AgentRuntimeAssets {
 	memoryOwnerAgentId: string;
 	projectId: string;
 	credentialProvider: AgentCredentialProvider;
+	/**
+	 * The `ctx` of the run that builds this runtime. A cached runtime outlives the
+	 * run, so tool handlers read the `ctx` of their own run from the run options.
+	 */
+	ctx?: OperationContext;
 	runtimeProfile: AgentRuntimeProfile;
 	/**
 	 * Telemetry classification of the run this runtime serves. Baked in at build
@@ -439,6 +444,7 @@ export class AgentRuntimeReconstructionService {
 			goalBasedFlags,
 			attributionUserId,
 			abortSignal,
+			ctx,
 		}: {
 			/** Pass false when the caller cannot resume a suspended run (workflow executions). */
 			supportsHitl?: boolean;
@@ -451,6 +457,7 @@ export class AgentRuntimeReconstructionService {
 			goalBasedFlags?: AgentGoalBasedFlags;
 			attributionUserId?: string;
 			abortSignal?: AbortSignal;
+			ctx?: OperationContext;
 		} = {},
 	): Promise<ReconstructedAgentRuntime & { userToolAccessSnapshot?: UserToolAccessSnapshot }> {
 		if (!agentEntity.schema) {
@@ -500,6 +507,7 @@ export class AgentRuntimeReconstructionService {
 			memoryOwnerAgentId: agentEntity.id,
 			projectId: agentEntity.projectId,
 			credentialProvider,
+			...(ctx !== undefined ? { ctx } : {}),
 			toolDescriptors,
 			toolCodeByName,
 			skills,
@@ -999,11 +1007,28 @@ export class AgentRuntimeReconstructionService {
 		aiMcpFetch: ReturnType<typeof createAiMcpFetch>,
 		mcpServerAttributions: Map<string, string>,
 	) {
+<<<<<<< HEAD
 		const { credentialProvider, projectId, memoryOwnerAgentId, instrumentation, runtimeProfile } =
 			options;
+=======
+		const {
+			credentialProvider,
+			ctx,
+			projectId,
+			memoryOwnerAgentId,
+			instrumentation,
+			runtimeProfile,
+		} = options;
+		const guardActive = isMcpGuardActive(
+			options.runType,
+			instrumentation?.mcpFetch !== undefined,
+			options.previewChat,
+		);
+>>>>>>> b53fed27 (refactor(core): Pass the operation context through the agent runtime (#45924))
 		return async (server: AgentJsonMcpServerConfig) =>
 			await buildMcpClientForServer(server, {
 				credentialProvider,
+				...(ctx !== undefined ? { ctx } : {}),
 				// Inline agents have no checkpoint storage, and their schema rejects approval policies.
 				nonInterrupting: runtimeProfile === 'inline',
 				oauthService: this.oauthService,

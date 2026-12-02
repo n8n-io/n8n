@@ -85,6 +85,11 @@ import {
 	settlementStatusForExecution,
 } from '../background/agent-background-job.service';
 import { sanitizeToolName } from '../json-config/agent-config-composition';
+<<<<<<< HEAD
+=======
+import { readWorkflowCaller } from '../approval/workflow-caller';
+import { getRunOperationContext } from '../utils/run-operation-context';
+>>>>>>> b53fed27 (refactor(core): Pass the operation context through the agent runtime (#45924))
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -636,6 +641,7 @@ function agentRunOf(
 ): RelatedAgentRun | undefined {
 	const threadId = ctx.persistence?.threadId;
 	if (!context.agentId || !threadId || !ctx.runId || !ctx.toolCallId) return undefined;
+	const requesterId = getRunOperationContext(ctx.hostContext).requester?.id;
 
 	return {
 		agentId: context.agentId,
@@ -645,6 +651,7 @@ function agentRunOf(
 		toolCallId: ctx.toolCallId,
 		...(context.integrationType ? { integrationType: context.integrationType } : {}),
 		...(context.userId ? { userId: context.userId } : {}),
+		...(requesterId ? { requesterId } : {}),
 		...(context.previewChat ? { previewChat: true } : {}),
 		...(context.publishedN8nChat ? { publishedN8nChat: true } : {}),
 		...(context.agentServiceAccountId

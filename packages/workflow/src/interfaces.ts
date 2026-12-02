@@ -3670,6 +3670,11 @@ export interface RelatedAgentRun {
 	 */
 	userId?: string;
 	/**
+	 * The person who asked the agent, when the run knows them. Unlike `userId`, a
+	 * published run sets it. The run does not use it to gate access.
+	 */
+	requesterId?: string;
+	/**
 	 * The agent's service account (`agents.identityId`), for attribution in workflow
 	 * log events only: the execution does not run as this account. Set only when
 	 * agent service accounts are enabled and the agent has one.
