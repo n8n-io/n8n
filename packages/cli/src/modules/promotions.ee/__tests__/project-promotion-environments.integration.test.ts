@@ -69,6 +69,7 @@ const getEnvironments = async (user: User, projectId = project.id) =>
 	await testServer.authAgentFor(user).get(`/projects/${projectId}/promotion-environments`);
 
 beforeEach(async () => {
+	vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
 	testServer.license.reset();
 	testServer.license.enable('feat:promotions');
 	await Container.get(PromotionEnvironmentProjectRepository).delete({});
@@ -166,6 +167,22 @@ describe('GET /projects/:projectId/promotion-environments', () => {
 			'apply',
 		);
 		await setProjectEnvironments(false);
+
+		const response = await getEnvironments(viewer);
+
+		expect(response.status).toBe(200);
+		expect(response.body.data).toEqual({ enabled: false });
+	});
+
+	it('returns no environments when project environments are not available', async () => {
+		await createEnvironment('promote', { name: 'To production', scope: 'instance' });
+		const own = await createEnvironment('apply', { name: 'Own', scope: 'projects' });
+		await Container.get(PromotionEnvironmentProjectRepository).linkProject(
+			project.id,
+			own.id,
+			'apply',
+		);
+		vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', undefined);
 
 		const response = await getEnvironments(viewer);
 
