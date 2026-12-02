@@ -1,3 +1,4 @@
+import { EventService } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import { GLOBAL_OWNER_ROLE } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -22,6 +23,14 @@ vi.spyOn(RateLimitService.prototype, 'createIpRateLimitMiddleware').mockImplemen
 });
 
 const server = setupTestServer({ endpointGroups: ['publicApi'] });
+const expectLoginFailure = (
+	emit: ReturnType<typeof vi.spyOn>,
+	reasonCode: 'wrong_credentials' | 'mfa_rejected',
+) =>
+	expect(emit).toHaveBeenLastCalledWith(
+		'user-login-failed',
+		expect.objectContaining({ authenticationMethod: 'email', reasonCode }),
+	);
 const post = (email: string, fields: Record<string, unknown> = {}) =>
 	server
 		.publicApiAgentWithoutApiKey()
@@ -69,23 +78,34 @@ test('issues an expiring scoped key once per label without a session', async () 
 });
 
 test('rejects invalid grants and incorrect credentials', async () => {
+	const emit = vi.spyOn(Container.get(EventService), 'emit');
 	const owner = await createUser({ role: GLOBAL_OWNER_ROLE });
 	await post(owner.email, { scopes: ['unknown:scope'] }).expect(400);
 	await post(owner.email, { expiresInDays: 91 }).expect(400);
 	await post(owner.email, { password: 'incorrect' }).expect(401);
+	expectLoginFailure(emit, 'wrong_credentials');
 	await post((await createUser()).email).expect(401);
+	expectLoginFailure(emit, 'wrong_credentials');
 	await post((await createUser({ role: GLOBAL_OWNER_ROLE, disabled: true })).email).expect(401);
+	expectLoginFailure(emit, 'wrong_credentials');
 });
 
 test('requires owner MFA and refuses issuance before mandatory enrollment', async () => {
+	const emit = vi.spyOn(Container.get(EventService), 'emit');
 	const enrolled = await createUser({ role: GLOBAL_OWNER_ROLE, mfaEnabled: true });
 	await post(enrolled.email).expect(401);
+	expectLoginFailure(emit, 'mfa_rejected');
 	const mfa = Container.get(MfaService);
 	const secret = mfa.totp.generateSecret();
 	await mfa.saveSecretAndRecoveryCodes(enrolled.id, secret, []);
-	await post(enrolled.email, { mfaCode: mfa.totp.generateTOTP(secret) }).expect(201);
+	const mfaCode = mfa.totp.generateTOTP(secret);
+	const wrongCode = String((Number(mfaCode) + 1) % 1_000_000).padStart(6, '0');
+	await post(enrolled.email, { mfaCode: wrongCode }).expect(401);
+	expectLoginFailure(emit, 'mfa_rejected');
+	await post(enrolled.email, { mfaCode }).expect(201);
 	vi.spyOn(mfa, 'isMFAEnforced').mockResolvedValue(true);
 	await post((await createUser({ role: GLOBAL_OWNER_ROLE })).email).expect(401);
+	expectLoginFailure(emit, 'mfa_rejected');
 });
 
 test('limits attempts across email casing', async () => {

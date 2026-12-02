@@ -14,6 +14,7 @@ import { hasGlobalScope } from '@n8n/permissions';
 import express from 'express';
 
 import { EmailAuthHandler } from '@/auth/handlers/email.auth-handler';
+import type { LoginFailureReason } from '@/events/maps/relay.event-map';
 import { MfaService } from '@/mfa/mfa.service';
 import { resolvePublicApiClient } from '@/public-api/public-api-client';
 import { PublicApiKeyService } from '@/services/public-api-key.service';
@@ -77,22 +78,26 @@ export function ownerKeyExchangeRouter(isApiKeyAuthEnabled: () => boolean): expr
 					if (error instanceof AuthError) return undefined;
 					throw error;
 				});
-			const mfa = Container.get(MfaService);
-			if (
-				!user ||
-				user.disabled ||
-				user.role.slug !== GLOBAL_OWNER_ROLE.slug ||
-				(user.mfaEnabled
-					? !mfaCode || !(await mfa.validateMfa(user.id, mfaCode, undefined))
-					: await mfa.isMFAEnforced())
-			) {
+			// Every refusal returns the same response. Only the audit event records the reason.
+			const refuse = (reasonCode: LoginFailureReason, reason: string) => {
 				Container.get(EventService).emit('user-login-failed', {
 					authenticationMethod: 'email',
 					userEmail: email,
-					reason: 'wrong credentials',
-					reasonCode: 'wrong_credentials',
+					reason,
+					reasonCode,
 				});
-				throw new AuthError('Unauthorized');
+				return new AuthError('Unauthorized');
+			};
+			if (!user || user.disabled || user.role.slug !== GLOBAL_OWNER_ROLE.slug) {
+				throw refuse('wrong_credentials', 'wrong credentials');
+			}
+			const mfa = Container.get(MfaService);
+			if (user.mfaEnabled) {
+				if (!mfaCode || !(await mfa.validateMfa(user.id, mfaCode, undefined))) {
+					throw refuse('mfa_rejected', 'Invalid or missing MFA code');
+				}
+			} else if (await mfa.isMFAEnforced()) {
+				throw refuse('mfa_rejected', 'MFA enrollment required');
 			}
 			const keys = Container.get(PublicApiKeyService);
 			if (!hasGlobalScope(user, 'apiKey:create')) throw new ForbiddenError('Forbidden');
