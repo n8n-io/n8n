@@ -51,6 +51,8 @@ export interface ToolExecutionContext {
 	executionCounter?: AgentExecutionCounter;
 	/** Allowances loaded by the host for this thread and run. */
 	approvalContext?: ToolApprovalContext;
+	/** The opaque host value of the current run (`RunOptions.hostContext`). */
+	hostContext?: unknown;
 	/** Internal runtime hook used to retain cleanup ownership if abort wins the suspend race. */
 	onSuspend?: (payload: unknown, options?: ToolSuspendOptions) => void | Promise<void>;
 	/**
@@ -84,6 +86,8 @@ export interface ToolContext {
 	/** Aggregate execution counter for usage telemetry inherited from the current agent run. */
 	executionCounter?: ToolExecutionContext['executionCounter'];
 	approvalContext?: ToolExecutionContext['approvalContext'];
+	/** The opaque host value of the current run. Absent when the host passed none. */
+	hostContext?: unknown;
 	/** Short explanation supplied by the model for this approval request. */
 	approvalDescription?: string;
 	onGuardrailNotice?: (notice: GuardrailNotice) => void;
@@ -139,6 +143,8 @@ export interface InterruptibleToolContext<S = unknown, R = unknown> {
 	/** Aggregate execution counter for usage telemetry inherited from the current agent run. */
 	executionCounter?: ToolExecutionContext['executionCounter'];
 	approvalContext?: ToolExecutionContext['approvalContext'];
+	/** The opaque host value of the current run. Absent when the host passed none. */
+	hostContext?: unknown;
 	/** Short explanation supplied by the model for this approval request. */
 	approvalDescription?: string;
 	/** The payload this tool passed to `suspend()` when it suspended, restored from the checkpoint. Only set when the tool is being resumed. */
