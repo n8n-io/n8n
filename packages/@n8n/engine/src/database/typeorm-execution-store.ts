@@ -331,7 +331,6 @@ export class TypeOrmExecutionStore implements ExecutionStore {
 		return rows.map(({ id }) => id);
 	}
 
-<<<<<<< ours
 	async countLiveExecutions(): Promise<Record<LiveExecutionStatus, number>> {
 		// Served by the index on `status`. Postgres returns the count as a string.
 		const rows: Array<{ status: LiveExecutionStatus; count: string }> = await this.repo
@@ -346,10 +345,7 @@ export class TypeOrmExecutionStore implements ExecutionStore {
 		return counts;
 	}
 
-	async refreshLiveStatus(id: string): Promise<void> {
-=======
 	async refreshLiveStatus(id: string): Promise<ExecutionWaitSummary | undefined> {
->>>>>>> theirs
 		// The probes read the steps before the UPDATE takes the row's lock, so a
 		// step can change in between.
 		const [row] = await this.repo.manager.query<
