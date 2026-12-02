@@ -13,6 +13,7 @@ import { DataSource, LessThan, type ObjectLiteral } from '@n8n/typeorm';
 
 import { ExecutionLimitInstanceUsage } from './execution-limit-instance-usage.entity';
 import { ExecutionLimitPolicyAssignment } from './execution-limit-policy-assignment.entity';
+import { ExecutionLimitPolicy } from './execution-limit-policy.entity';
 import type { InstanceUsageDelta, UsageDeltas } from './execution-limit-usage.deltas';
 import { ExecutionLimitUsage } from './execution-limit-usage.entity';
 import { NO_USAGE, type UsageTotals } from './execution-usage';
@@ -113,7 +114,7 @@ export class ExecutionLimitUsageRepository {
 	}
 
 	/**
-	 * The usage of each project that has a policy, in one query. A project with no usage
+	 * The usage of each project that has a policy with a maximum, in one query. A project with no usage
 	 * row in the range is not in the result. Reads `execution_limit_usage` only.
 	 */
 	async sumUsageOfLimitedProjects(
@@ -122,7 +123,7 @@ export class ExecutionLimitUsageRepository {
 		ctx: OperationContext,
 	): Promise<Map<string, UsageTotals>> {
 		const rows = await this.sumRows<TotalsRow & { projectId: string }>(
-			`SELECT u."projectId" AS "projectId", ${TOTALS} FROM ${this.escapedName(ExecutionLimitUsage)} u WHERE ${COUNTED_DAYS} AND EXISTS (SELECT 1 FROM ${this.escapedName(ExecutionLimitPolicyAssignment)} a WHERE a."projectId" = u."projectId") GROUP BY u."projectId"`,
+			`SELECT u."projectId" AS "projectId", ${TOTALS} FROM ${this.escapedName(ExecutionLimitUsage)} u WHERE ${COUNTED_DAYS} AND EXISTS (SELECT 1 FROM ${this.escapedName(ExecutionLimitPolicyAssignment)} a INNER JOIN ${this.escapedName(ExecutionLimitPolicy)} p ON p."id" = a."policyId" WHERE a."projectId" = u."projectId" AND p."maxExecutions" IS NOT NULL) GROUP BY u."projectId"`,
 			[firstDay, lastDay],
 			ctx,
 		);
