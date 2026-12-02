@@ -108,8 +108,8 @@ export const createPrepareTestPinDataTool = (
 			telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
 
 			return {
+				// No structuredContent: `{ error }` does not conform to the output schema.
 				content: [{ type: 'text', text: jsonStringify({ error: errorMessage }) }],
-				structuredContent: { error: errorMessage },
 				isError: true,
 			};
 		}

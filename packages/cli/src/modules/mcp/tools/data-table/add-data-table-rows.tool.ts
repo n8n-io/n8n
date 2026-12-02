@@ -26,6 +26,10 @@ const addRowsInputSchema = {
 const addRowsOutputSchema = {
 	success: z.boolean().describe('Whether the insert operation succeeded'),
 	insertedCount: z.number().int().min(0).describe('Number of rows successfully inserted'),
+	error: z
+		.string()
+		.optional()
+		.describe('Error message if the insert failed. Present only on failure.'),
 } satisfies z.ZodRawShape;
 
 export const createAddDataTableRowsTool = (

@@ -90,11 +90,9 @@ export const createArchiveWorkflowTool = (
 			};
 			telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
 
-			const output = { error: errorMessage };
-
+			// No structuredContent: `{ error }` does not conform to the output schema.
 			return {
-				content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
-				structuredContent: output,
+				content: [{ type: 'text', text: JSON.stringify({ error: errorMessage }, null, 2) }],
 				isError: true,
 			};
 		}
