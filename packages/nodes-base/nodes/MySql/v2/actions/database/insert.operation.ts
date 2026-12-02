@@ -172,15 +172,7 @@ export async function execute(
 		const ignore = (nodeOptions.skipOnConflict as boolean) ? 'IGNORE' : '';
 
 		if (dataMode === DATA_MODE.AUTO_MAP) {
-			columns = [
-				...new Set(
-					items.reduce((acc, item) => {
-						const itemColumns = Object.keys(item.json);
-
-						return acc.concat(itemColumns);
-					}, [] as string[]),
-				),
-			];
+			columns = [...new Set(items.flatMap((item) => Object.keys(item.json)))];
 			insertItems = this.helpers.copyInputItems(items, columns);
 		}
 
@@ -196,15 +188,7 @@ export async function execute(
 
 				insertItems.push(item);
 			}
-			columns = [
-				...new Set(
-					insertItems.reduce((acc, item) => {
-						const itemColumns = Object.keys(item);
-
-						return acc.concat(itemColumns);
-					}, [] as string[]),
-				),
-			];
+			columns = [...new Set(insertItems.flatMap((item) => Object.keys(item)))];
 		}
 
 		if (useLoadData) {

@@ -1915,7 +1915,11 @@ describe('Test MySql V2, operations', () => {
 				release: vi.fn(),
 				destroy: vi.fn(),
 				query: vi.fn(
-					async (options: { sql: string; infileStreamFactory: (path: string) => Readable }) => {
+					async (
+						options: string | { sql: string; infileStreamFactory: (path: string) => Readable },
+					) => {
+						// SHOW COLUMNS finds no BIT column, and SET has no result
+						if (typeof options === 'string') return [[]];
 						const data = Buffer.concat(await options.infileStreamFactory('').toArray()).toString();
 						loads.push({ sql: options.sql, data });
 						return [{ affectedRows: data.split('\n').length - 1, warningStatus: 0 }];
@@ -1925,9 +1929,13 @@ describe('Test MySql V2, operations', () => {
 			return { pool: { getConnection: async () => connection } as unknown as Mysql2Pool, loads };
 		};
 
-		const runInsert = async (nodeParameters: IDataObject, items = twoItems) => {
+		const runInsert = async (
+			nodeParameters: IDataObject,
+			items = twoItems,
+			continueOnFail = false,
+		) => {
 			const { pool, loads } = createLoadDataPool();
-			const context = createMockExecuteFunction(nodeParameters, mySqlMockNode);
+			const context = createMockExecuteFunction(nodeParameters, mySqlMockNode, continueOnFail);
 			context.helpers.copyInputItems = (inputItems: INodeExecutionData[], properties: string[]) =>
 				inputItems.map(({ json }) =>
 					Object.fromEntries(properties.map((property) => [property, json[property] ?? null])),
@@ -2023,6 +2031,48 @@ describe('Test MySql V2, operations', () => {
 					emptyInputItems,
 				),
 			).rejects.toThrow('Load Rows With LOAD DATA needs at least one column value');
+		});
+
+		it('should return an error item when there is no column to load, with continueOnFail', async () => {
+			const { result, loads } = await runInsert(
+				{
+					table,
+					dataMode: 'defineBelow',
+					valuesToSend: { values: [] },
+					options: { useLoadData: true },
+				},
+				emptyInputItems,
+				true,
+			);
+
+			expect(loads).toEqual([]);
+			expect(result).toEqual([
+				{
+					json: expect.objectContaining({
+						message: 'Load Rows With LOAD DATA needs at least one column value',
+					}),
+					pairedItem: [{ item: 0 }],
+				},
+			]);
+		});
+
+		it('should send a Manual Date value as local time, as INSERT does', async () => {
+			const { loads } = await runInsert(
+				{
+					table,
+					dataMode: 'defineBelow',
+					valuesToSend: {
+						values: [
+							{ column: 'id', value: 1 },
+							{ column: 'created', value: new Date(2024, 4, 6, 9, 8, 9, 7) },
+						],
+					},
+					options: { useLoadData: true },
+				},
+				emptyInputItems,
+			);
+
+			expect(loads.map(({ data }) => data)).toEqual(['1\t2024-05-06 09:08:09.007\n']);
 		});
 	});
 });

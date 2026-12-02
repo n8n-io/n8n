@@ -362,7 +362,12 @@ describe('MySQL Integration - Insert with LOAD DATA', () => {
 		nodeVersion: 2.5,
 	});
 
-	const loadRows = async (table: string, rows: IDataObject[], skipOnConflict = false) =>
+	const loadRows = async (
+		table: string,
+		rows: IDataObject[],
+		skipOnConflict = false,
+		creds = rootCredentials(),
+	) =>
 		await router.call(
 			mockExecuteFunctions(
 				{
@@ -372,9 +377,25 @@ describe('MySQL Integration - Insert with LOAD DATA', () => {
 					dataMode: 'autoMapInputData',
 					options: loadOptions(skipOnConflict),
 				},
-				rootCredentials(),
+				creds,
 				false,
 				toItems(rows),
+			),
+		);
+
+	// Runs Insert with LOAD DATA on or off, so a test can compare the stored values
+	const insertWith = async (useLoadData: boolean, params: IDataObject, items: IDataObject[]) =>
+		await router.call(
+			mockExecuteFunctions(
+				{
+					resource: 'database',
+					operation: 'insert',
+					...params,
+					options: { useLoadData, nodeVersion: 2.5 },
+				},
+				rootCredentials(),
+				false,
+				toItems(items),
 			),
 		);
 
@@ -512,6 +533,80 @@ describe('MySQL Integration - Insert with LOAD DATA', () => {
 
 		expect(result[0][0].json).toEqual({ affectedRows: 3, warnings: [] });
 		expect((await selectRows(table)).map(({ v }) => v as string).sort()).toEqual(['', 'a', 'b']);
+	});
+
+	test('stores the same BIT values as INSERT', async () => {
+		const columns = 'id INT PRIMARY KEY, f BIT(1) NULL, w BIT(8) NULL';
+		const rows = [
+			{ id: 1, f: true, w: 1 },
+			{ id: 2, f: false, w: 0 },
+			{ id: 3, f: 1, w: 255 },
+			{ id: 4, f: 0, w: true },
+			{ id: 5, f: null, w: null },
+		];
+		const stored = async (useLoadData: boolean) => {
+			const table = await createTable(columns);
+			await insertWith(useLoadData, { table, dataMode: 'autoMapInputData' }, rows);
+			const [result] = await admin.query<mysql2.RowDataPacket[]>(
+				`SELECT id, HEX(f) AS f, HEX(w) AS w FROM ${table} ORDER BY id`,
+			);
+			return result.map((row) => ({ ...row }));
+		};
+
+		const loaded = await stored(true);
+
+		expect(loaded).toEqual(await stored(false));
+		expect(loaded).toEqual([
+			{ id: 1, f: '1', w: '1' },
+			{ id: 2, f: '0', w: '0' },
+			{ id: 3, f: '1', w: 'FF' },
+			{ id: 4, f: '0', w: '1' },
+			{ id: 5, f: null, w: null },
+		]);
+	});
+
+	test('stores a Manual Date value as INSERT does', async () => {
+		const stored = async (useLoadData: boolean) => {
+			const table = await createTable('id INT PRIMARY KEY, d DATETIME(3)');
+			const valuesToSend = {
+				values: [
+					{ column: 'id', value: 1 },
+					{ column: 'd', value: new Date(2024, 4, 6, 9, 8, 9, 7) },
+				],
+			};
+			await insertWith(useLoadData, { table, dataMode: 'defineBelow', valuesToSend }, [{}]);
+			const [[row]] = await admin.query<mysql2.RowDataPacket[]>(
+				`SELECT DATE_FORMAT(d, '%Y-%m-%d %H:%i:%s.%f') AS d FROM ${table}`,
+			);
+			return row.d as string;
+		};
+
+		expect(await stored(true)).toBe('2024-05-06 09:08:09.007000');
+		expect(await stored(false)).toBe('2024-05-06 09:08:09.007000');
+	});
+
+	describe('notes', () => {
+		// More rows than the default max_error_count (1024), each with a rounding note
+		const roundedRows = (bad?: number) =>
+			Array.from({ length: 1100 }, (_, id) => ({ id, v: 1.005, n: id === bad ? 'x' : id }));
+
+		test('loads more rows with notes than max_error_count, as a user without admin rights', async () => {
+			const table = await createTable('id INT PRIMARY KEY, v DECIMAL(10,2), n INT');
+
+			const result = await loadRows(table, roundedRows(), false, credentials);
+
+			expect(result[0][0].json).toEqual({ affectedRows: 1100, warnings: [] });
+		});
+
+		test('rolls back and names a warning that comes after more notes than max_error_count', async () => {
+			const table = await createTable('id INT PRIMARY KEY, v DECIMAL(10,2), n INT');
+
+			await expect(loadRows(table, roundedRows(1050), false, credentials)).rejects.toMatchObject({
+				message: 'LOAD DATA rejected rows: 1100 of 1100 inserted, 1 warnings',
+				description: expect.stringMatching(/^Warning 1366: /),
+			});
+			expect(await selectRows(table)).toEqual([]);
+		});
 	});
 
 	describe('rejected rows', () => {

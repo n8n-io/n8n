@@ -34,6 +34,12 @@ describe('MySQL v2 / LOAD DATA / toLoadDataField', () => {
 		['an object', { a: 'x\ty' }, String.raw`{"a":"x\\ty"}`],
 		['an array', [1, 'a'], '[1,"a"]'],
 		['an object without JSON text', { toJSON: () => undefined }, '[object Object]'],
+		[
+			'a Date, in local time as an INSERT sends it',
+			new Date(2024, 4, 6, 9, 8, 9, 7),
+			'2024-05-06 09:08:09.007',
+		],
+		['an invalid Date', new Date(Number.NaN), String.raw`\N`],
 	])('writes %s', (_name, value, expected) => {
 		expect(toLoadDataField(value)).toBe(expected);
 	});
@@ -76,6 +82,21 @@ describe('MySQL v2 / LOAD DATA / toLoadDataChunks', () => {
 	it('gives no chunks for no rows', () => {
 		expect([...toLoadDataChunks([])]).toEqual([]);
 	});
+
+	it('yields the first chunk before it reads the last row', () => {
+		let read = 0;
+		function* rows() {
+			for (let i = 0; i < 100; i++) {
+				read++;
+				yield ['x'.repeat(1024)];
+			}
+		}
+
+		const first = toLoadDataChunks(rows()).next();
+
+		expect(first.value).toHaveLength(65536);
+		expect(read).toBe(64);
+	});
 });
 
 type LoadOptions = { sql: string; infileStreamFactory?: (path: string) => Readable };
@@ -98,10 +119,19 @@ const warning = (Level: string, Code = 1265, Message = 'Data truncated') => ({
 	Message,
 });
 
+const SHOW_COLUMNS = 'SHOW COLUMNS FROM `orders`';
+const NO_NOTES = 'SET SESSION sql_notes = 0';
+const START = [SHOW_COLUMNS, NO_NOTES, 'BEGIN', 'LOAD'];
+
 function createFakePool({
 	affectedRows = 2,
 	warningStatus = 0,
 	warnings = [] as unknown[] | Error,
+	tableColumns = [
+		{ Field: 'id', Type: 'int' },
+		{ Field: 'name', Type: 'varchar(255)' },
+	] as unknown[] | Error,
+	noNotesError = undefined as Error | undefined,
 	loadError = undefined as Error | undefined,
 	rollbackError = undefined as Error | undefined,
 	getConnectionError = undefined as Error | undefined,
@@ -115,6 +145,14 @@ function createFakePool({
 		query: async (options: string | LoadOptions) => {
 			if (typeof options === 'string') {
 				log.push(options);
+				if (options === SHOW_COLUMNS) {
+					if (tableColumns instanceof Error) throw tableColumns;
+					return [tableColumns];
+				}
+				if (options === NO_NOTES) {
+					if (noNotesError) throw noNotesError;
+					return [{}];
+				}
 				if (warnings instanceof Error) throw warnings;
 				return [warnings];
 			}
@@ -192,14 +230,14 @@ describe('MySQL v2 / LOAD DATA / loadData', () => {
 		const fake = createFakePool();
 
 		expect(await load(fake)).toEqual({ affectedRows: 2, warnings: [] });
-		expect(fake.log).toEqual(['BEGIN', 'LOAD', 'COMMIT', 'release']);
+		expect(fake.log).toEqual([...START, 'COMMIT', 'release']);
 	});
 
 	it('commits a load that has only notes', async () => {
 		const fake = createFakePool({ warningStatus: 1, warnings: [warning('Note', 1)] });
 
 		expect(await load(fake)).toEqual({ affectedRows: 2, warnings: [warning('Note', 1)] });
-		expect(fake.log).toEqual(['BEGIN', 'LOAD', 'SHOW WARNINGS', 'COMMIT', 'release']);
+		expect(fake.log).toEqual([...START, 'SHOW WARNINGS', 'COMMIT', 'release']);
 	});
 
 	it.each(['Warning', 'Error'])('rolls back a load that has a row of Level %s', async (level) => {
@@ -210,7 +248,7 @@ describe('MySQL v2 / LOAD DATA / loadData', () => {
 		expect(error).toBeInstanceOf(NodeOperationError);
 		expect(error.message).toBe('LOAD DATA rejected rows: 2 of 2 inserted, 1 warnings');
 		expect(error.description).toContain(`${level} 1265: Data truncated`);
-		expect(fake.log).toEqual(['BEGIN', 'LOAD', 'SHOW WARNINGS', 'ROLLBACK', 'release']);
+		expect(fake.log).toEqual([...START, 'SHOW WARNINGS', 'ROLLBACK', 'release']);
 	});
 
 	it('rolls back a load that inserted fewer rows than it sent', async () => {
@@ -219,7 +257,7 @@ describe('MySQL v2 / LOAD DATA / loadData', () => {
 		expect((await loadError(fake)).message).toBe(
 			'LOAD DATA rejected rows: 1 of 2 inserted, 0 warnings',
 		);
-		expect(fake.log).toEqual(['BEGIN', 'LOAD', 'ROLLBACK', 'release']);
+		expect(fake.log).toEqual([...START, 'ROLLBACK', 'release']);
 	});
 
 	it('keeps the valid rows and returns the warnings with Skip on Conflict', async () => {
@@ -227,7 +265,7 @@ describe('MySQL v2 / LOAD DATA / loadData', () => {
 		const fake = createFakePool({ affectedRows: 1, warningStatus: 1, warnings: [duplicate] });
 
 		expect(await load(fake, true)).toEqual({ affectedRows: 1, warnings: [duplicate] });
-		expect(fake.log).toEqual(['BEGIN', 'LOAD', 'SHOW WARNINGS', 'COMMIT', 'release']);
+		expect(fake.log).toEqual([...START, 'SHOW WARNINGS', 'COMMIT', 'release']);
 	});
 
 	it('lists the first 5 warnings in the error, each cut to 200 characters', async () => {
@@ -238,17 +276,31 @@ describe('MySQL v2 / LOAD DATA / loadData', () => {
 
 		expect(description).toBe(
 			[1, 2, 3, 4, 5].map((n) => `Warning ${n}: ${`${n}`.repeat(200)}`).join('\n') +
-				'\nThe load was rolled back. Tables without transaction support (for example MyISAM) keep the rows that were already loaded. Fix the data, or turn on Skip on Conflict to keep the valid rows.',
+				'\nThe load was rolled back. Tables that cannot roll back a load (for example MyISAM) keep the rows that were already loaded. Fix the data, or turn on Skip on Conflict to keep the valid rows.',
 		);
+	});
+
+	it('lists warnings and errors before notes in the error', async () => {
+		const warnings = [warning('Note', 1), warning('Note', 2), warning('Error', 3)];
+		const fake = createFakePool({ warningStatus: 3, warnings });
+
+		const { description } = await loadError(fake);
+
+		expect(description?.split('\n').slice(0, 3)).toEqual([
+			'Error 3: Data truncated',
+			'Note 1: Data truncated',
+			'Note 2: Data truncated',
+		]);
 	});
 
 	it('rolls back when the server lists fewer warnings than it counted', async () => {
 		const fake = createFakePool({ warningStatus: 3, warnings: [] });
 
-		expect((await loadError(fake)).message).toBe(
-			'LOAD DATA rejected rows: 2 of 2 inserted, 3 warnings',
-		);
-		expect(fake.log).toEqual(['BEGIN', 'LOAD', 'SHOW WARNINGS', 'ROLLBACK', 'release']);
+		const error = await loadError(fake);
+
+		expect(error.message).toBe('LOAD DATA rejected rows: 2 of 2 inserted, 3 warnings');
+		expect(error.description).toContain('The server listed 0 of 3 warnings.');
+		expect(fake.log).toEqual([...START, 'SHOW WARNINGS', 'ROLLBACK', 'release']);
 	});
 
 	it('rolls back when the warnings cannot be read', async () => {
@@ -257,7 +309,7 @@ describe('MySQL v2 / LOAD DATA / loadData', () => {
 		expect((await loadError(fake)).message).toBe(
 			'LOAD DATA rejected rows: 2 of 2 inserted, 1 warnings',
 		);
-		expect(fake.log).toEqual(['BEGIN', 'LOAD', 'SHOW WARNINGS', 'ROLLBACK', 'release']);
+		expect(fake.log).toEqual([...START, 'SHOW WARNINGS', 'ROLLBACK', 'release']);
 	});
 
 	it('commits with the listed warnings when Skip on Conflict skips more rows than the server lists', async () => {
@@ -275,6 +327,44 @@ describe('MySQL v2 / LOAD DATA / loadData', () => {
 		expect(fake.log).toContain('COMMIT');
 	});
 
+	it('loads a BIT column through a variable and a CAST, whatever the case of its name', async () => {
+		const fake = createFakePool({
+			tableColumns: [
+				{ Field: 'id', Type: 'int' },
+				{ Field: 'flag', Type: 'bit(1)' },
+				{ Field: 'name', Type: 'varchar(255)' },
+			],
+		});
+
+		await loadData.call(context(), fake.pool, {
+			...request(),
+			columns: ['id', 'FLAG', 'name'],
+			rows: [[1, true, 'a']],
+		});
+
+		expect(fake.loadOptions()?.sql).toMatch(
+			/\(`id`, @n8n_1, `name`\) SET `FLAG` = CAST\(@n8n_1 AS UNSIGNED\)$/,
+		);
+	});
+
+	it('still loads when the server refuses to turn off notes', async () => {
+		const fake = createFakePool({ noNotesError: mysqlError(1227, 'Access denied') });
+
+		expect(await load(fake)).toEqual({ affectedRows: 2, warnings: [] });
+		expect(fake.log).toEqual([...START, 'COMMIT', 'release']);
+	});
+
+	it('releases the connection and starts no load when the table cannot be read', async () => {
+		const fake = createFakePool({
+			tableColumns: mysqlError(1146, "Table 'n8n.orders' doesn't exist", {
+				code: 'ER_NO_SUCH_TABLE',
+			}),
+		});
+
+		expect((await loadError(fake)).message).toBe("Table 'n8n.orders' doesn't exist");
+		expect(fake.log).toEqual([SHOW_COLUMNS, 'ROLLBACK', 'release']);
+	});
+
 	it('rolls back and releases the connection on a server error', async () => {
 		const fake = createFakePool({
 			loadError: mysqlError(1146, "Table 'n8n.orders' doesn't exist", { code: 'ER_NO_SUCH_TABLE' }),
@@ -284,7 +374,7 @@ describe('MySQL v2 / LOAD DATA / loadData', () => {
 
 		expect(error.message).toBe("Table 'n8n.orders' doesn't exist");
 		expect(error.description).toBe('sql: LOAD DATA, code: ER_NO_SUCH_TABLE');
-		expect(fake.log).toEqual(['BEGIN', 'LOAD', 'ROLLBACK', 'release']);
+		expect(fake.log).toEqual([...START, 'ROLLBACK', 'release']);
 	});
 
 	it.each([
@@ -294,7 +384,7 @@ describe('MySQL v2 / LOAD DATA / loadData', () => {
 		const fake = createFakePool({ loadError: error });
 
 		expect((await loadError(fake)).message).toBe(error.message);
-		expect(fake.log).toEqual(['BEGIN', 'LOAD', 'ROLLBACK', 'destroy']);
+		expect(fake.log).toEqual([...START, 'ROLLBACK', 'destroy']);
 	});
 
 	it('destroys the connection and keeps the original error when the rollback fails', async () => {
@@ -304,7 +394,7 @@ describe('MySQL v2 / LOAD DATA / loadData', () => {
 		});
 
 		expect((await loadError(fake)).message).toBe('No table');
-		expect(fake.log).toEqual(['BEGIN', 'LOAD', 'ROLLBACK', 'destroy']);
+		expect(fake.log).toEqual([...START, 'ROLLBACK', 'destroy']);
 	});
 
 	it.each([3948, 1148, 4166])(

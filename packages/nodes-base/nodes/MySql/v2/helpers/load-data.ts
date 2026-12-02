@@ -20,12 +20,23 @@ const ESCAPES: Record<string, string> = {
 	'\0': '\\0',
 };
 
+const pad = (value: number, length = 2) => String(value).padStart(length, '0');
+
+// The text that mysql2 sends for a Date in an INSERT: local time
+function toDateTimeText(date: Date): string {
+	return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`;
+}
+
 export function toLoadDataField(value: unknown): string {
 	if (value === null || value === undefined) return '\\N';
 
 	let text: string;
 	if (typeof value === 'boolean') {
 		text = value ? '1' : '0';
+	} else if (value instanceof Date) {
+		// mysql2 sends NULL for an invalid Date
+		if (Number.isNaN(value.getTime())) return '\\N';
+		text = toDateTimeText(value);
 	} else if (typeof value === 'object') {
 		text = JSON.stringify(value) ?? String(value);
 	} else {
@@ -36,7 +47,7 @@ export function toLoadDataField(value: unknown): string {
 }
 
 // Serializes row by row, so only one chunk of encoded data is held at a time
-export function* toLoadDataChunks(rows: unknown[][]): Generator<Buffer> {
+export function* toLoadDataChunks(rows: Iterable<unknown[]>): Generator<Buffer> {
 	// Lines are joined once per chunk, not once per row, to keep the copy cost linear
 	let parts: Buffer[] = [];
 	let size = 0;
@@ -68,14 +79,41 @@ type LoadDataWarning = { Level: string; Code: number; Message: string };
 // ER_CLIENT_LOCAL_FILES_DISABLED (MySQL 8+), ER_NOT_ALLOWED_COMMAND (MySQL 5.7), ER_LOAD_INFILE_CAPABILITY_DISABLED (MariaDB)
 const LOCAL_INFILE_OFF = new Set([3948, 1148, 4166]);
 
+// LOAD DATA reads a BIT field as bytes, so 1 would be stored as 0x31.
+// A BIT column therefore gets its field through a variable and a CAST.
+async function findBitColumns(
+	connection: Mysql2PoolConnection,
+	{ table, columns }: LoadDataRequest,
+): Promise<Set<string>> {
+	const [rows] = await connection.query<RowDataPacket[]>(
+		`SHOW COLUMNS FROM ${escapeSqlIdentifier(table)}`,
+	);
+	const bit = new Set(
+		rows
+			.filter(({ Type }) => /^bit\b/i.test(String(Type)))
+			.map(({ Field }) => String(Field).toLowerCase()),
+	);
+	return new Set(columns.filter((column) => bit.has(column.toLowerCase())));
+}
+
 // Hex literals keep the same meaning when the session has NO_BACKSLASH_ESCAPES
-function buildLoadDataQuery({ table, columns, skipOnConflict }: LoadDataRequest): string {
+function buildLoadDataQuery(
+	{ table, columns, skipOnConflict }: LoadDataRequest,
+	bitColumns: Set<string>,
+): string {
+	const targets = columns.map((column, i) =>
+		bitColumns.has(column) ? `@n8n_${i}` : escapeSqlIdentifier(column),
+	);
+	const casts = columns.flatMap((column, i) =>
+		bitColumns.has(column) ? [`${escapeSqlIdentifier(column)} = CAST(@n8n_${i} AS UNSIGNED)`] : [],
+	);
 	return [
 		`LOAD DATA LOCAL INFILE 'n8n-items'${skipOnConflict ? ' IGNORE' : ''} INTO TABLE ${escapeSqlIdentifier(table)}`,
 		'CHARACTER SET utf8mb4',
 		"FIELDS TERMINATED BY X'09' ENCLOSED BY '' ESCAPED BY X'5C'",
 		"LINES TERMINATED BY X'0A'",
-		`(${columns.map(escapeSqlIdentifier).join(', ')})`,
+		`(${targets.join(', ')})`,
+		...(casts.length > 0 ? [`SET ${casts.join(', ')}`] : []),
 	].join(' ');
 }
 
@@ -133,9 +171,17 @@ export async function loadData(
 
 	try {
 		connection = await pool.getConnection();
+		const bitColumns = await findBitColumns(connection, request);
+		// A strict INSERT accepts Notes (for example DECIMAL rounding). Without them, the server
+		// counts only warnings and errors, so the check below holds beyond max_error_count.
+		try {
+			await connection.query('SET SESSION sql_notes = 0');
+		} catch {
+			// Notes then count, and a load with more Notes than max_error_count fails closed
+		}
 		await connection.beginTransaction();
 		const [result] = await connection.query<ResultSetHeader>({
-			sql: buildLoadDataQuery(request),
+			sql: buildLoadDataQuery(request, bitColumns),
 			// Ignores the path the server asks for. Only this statement can send data.
 			infileStreamFactory: () => Readable.from(toLoadDataChunks(rows)),
 		});
@@ -151,16 +197,20 @@ export async function loadData(
 
 		if (rejected) {
 			await rollback();
-			const listed = warnings
+			const listed = [...warnings]
+				.sort((a, b) => Number(a.Level === 'Note') - Number(b.Level === 'Note'))
 				.slice(0, 5)
 				.map(({ Level, Code, Message }) => `${Level} ${Code}: ${Message.slice(0, 200)}`);
+			if (warnings.length < result.warningStatus) {
+				listed.push(`The server listed ${warnings.length} of ${result.warningStatus} warnings.`);
+			}
 			throw new NodeOperationError(
 				this.getNode(),
 				`LOAD DATA rejected rows: ${result.affectedRows} of ${rows.length} inserted, ${result.warningStatus} warnings`,
 				{
 					description: [
 						...listed,
-						'The load was rolled back. Tables without transaction support (for example MyISAM) keep the rows that were already loaded. Fix the data, or turn on Skip on Conflict to keep the valid rows.',
+						'The load was rolled back. Tables that cannot roll back a load (for example MyISAM) keep the rows that were already loaded. Fix the data, or turn on Skip on Conflict to keep the valid rows.',
 					].join('\n'),
 				},
 			);
