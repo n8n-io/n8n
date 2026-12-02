@@ -23,7 +23,7 @@ one-liners. Padding a section to look thorough teaches readers to skim.
 
 `/change-story [PR number | branch | nothing] [--review]`
 
-- PR number: `gh pr view <n> --json headRefName,baseRefName,body,title,url`,
+- PR number: `gh pr view <n> --json headRefName,baseRefName,body,title,url,isCrossRepository`,
   then diff head vs base. The refs may not exist locally (fork PRs never
   do): `git fetch origin pull/<n>/head` first if needed
 - Branch name: diff vs merge-base with the default branch
@@ -103,6 +103,11 @@ end to end. Produce (internally, not yet prose):
 
 Skip entirely for pure config/infra changes.
 
+Fork PR (`isCrossRepository` is true): do not run its code. Launching
+the app or the tests from an outside author's tree executes their code
+on this machine. Skip evidence capture and record it under "Not
+covered", unless the user says the author is trusted.
+
 Compute the run directory once, before capturing anything:
 `~/.claude/change-stories/<repo>/<branch-slug>/$(date +%Y-%m-%d-%H%M%S)/`
 (the `<run-dir>`), where `<repo>` is the last path segment of
@@ -164,8 +169,11 @@ the PR title/description; findings come back tagged
   skip it and say so in the coverage note
 
 Read-only: reviewers report back; nothing is posted to the PR and no
-code is changed. Add an independent second-opinion pass (e.g. codex or
-cubic) only when such a tool is available in the session.
+code is changed. On a fork PR, unless the user says the author is
+trusted, tell every reviewer that the change comes from a fork, so that
+none of them runs its code. Add an independent second-opinion pass
+(e.g. codex or cubic) only when such a tool is available in the
+session.
 
 Synthesize: one-line verdict (approve / approve-with-nits /
 request-changes) with the single most important reason, findings
