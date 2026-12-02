@@ -18,6 +18,9 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import type { Project } from '@/features/collaboration/projects/projects.types';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { InstanceAiModule } from '../module.descriptor';
+import { useAssistantCreditsStore } from '../assistantCredits.store';
+import { useAssistantAgentThreadsStore } from '../assistantAgent/assistantAgentThreads.store';
+import { useInstanceAiStore } from '../instanceAi.store';
 import { INSTANCE_AI_VIEW, INSTANCE_AI_THREAD_VIEW, INSTANCE_AI_SETTINGS_VIEW } from '../constants';
 
 vi.mock('../composables/useInstanceAiAvailability', () => ({
@@ -86,6 +89,7 @@ const instanceAiModuleSettings: NonNullable<FrontendModuleSettings['instance-ai'
 	browserUseEnabled: true,
 	proxyEnabled: false,
 	cloudManaged: false,
+	setupCompleted: true,
 	sandboxEnabled: true,
 	workflowBuilderAvailable: true,
 	sandboxUnavailableReason: null,
@@ -296,6 +300,32 @@ describe.each(['initial navigation', 'from another page'])('self-healing access 
 			(await open('/projects/project/settings/self-healing/new')).currentRoute.value.name,
 		).toBe(VIEWS.HOMEPAGE);
 	});
+
+	it.each([
+		{ enabled: false, setupCompleted: true },
+		{ enabled: true, setupCompleted: false },
+	])(
+		'keeps self-healing settings accessible when Assistant enabled=$enabled and setupCompleted=$setupCompleted',
+		async ({ enabled, setupCompleted }) => {
+			useSettingsStore().moduleSettings = {
+				'instance-ai': {
+					...instanceAiModuleSettings,
+					workflowSuggestionsEnabled: true,
+					enabled,
+					setupCompleted,
+				},
+			};
+			mockProject({
+				type: 'personal',
+				relations: [{ id: 'user', role: 'project:personalOwner' }] as Project['relations'],
+				scopes: ['project:read'],
+			});
+
+			expect((await open('/projects/project/self-healing')).currentRoute.value.name).toBe(
+				PERSONAL_SELF_HEALING_VIEW,
+			);
+		},
+	);
 });
 
 describe('InstanceAiModule settings page access', () => {
@@ -372,5 +402,70 @@ describe('InstanceAiModule settings page access', () => {
 				expect(router.currentRoute.value.name).toBe(VIEWS.HOMEPAGE);
 			});
 		});
+	});
+});
+
+describe('InstanceAiModule thread title push', () => {
+	beforeEach(() => {
+		setActivePinia(createTestingPinia());
+	});
+
+	it('gives the title to the Assistant agent threads store', async () => {
+		const handler = InstanceAiModule.pushHandlers?.agentThreadTitleUpdated;
+		if (!handler) throw new Error('No thread title push handler');
+		const data = {
+			projectId: 'project-1',
+			agentId: 'assistant',
+			threadId: 'thread-1',
+			title: 'Berlin rain alert',
+		};
+
+		await handler({ type: 'agentThreadTitleUpdated', data });
+
+		expect(mockedStore(useAssistantAgentThreadsStore).applyGeneratedTitle).toHaveBeenCalledWith(
+			data,
+		);
+	});
+});
+
+describe('InstanceAiModule credit push', () => {
+	const handle = async (creditsPerThread?: { threadId: string; totalCreditsUsed: number }) => {
+		const handler = InstanceAiModule.pushHandlers?.updateInstanceAiCredits;
+		if (!handler) throw new Error('No credit push handler');
+		await handler({
+			type: 'updateInstanceAiCredits',
+			data: {
+				creditsQuota: 100,
+				creditsClaimed: 5,
+				...(creditsPerThread ? { creditsPerThread } : {}),
+			},
+		});
+	};
+
+	beforeEach(() => {
+		setActivePinia(createTestingPinia());
+	});
+
+	it('stores the instance credits outside the current Assistant store', async () => {
+		await handle();
+
+		expect(mockedStore(useAssistantCreditsStore).setCredits).toHaveBeenCalledWith({
+			creditsQuota: 100,
+			creditsClaimed: 5,
+		});
+		expect(mockedStore(useInstanceAiStore).setThreadCreditsUsed).not.toHaveBeenCalled();
+	});
+
+	it('gives the thread total to the stores of both runtimes', async () => {
+		await handle({ threadId: 'thread-1', totalCreditsUsed: 2.5 });
+
+		expect(mockedStore(useAssistantAgentThreadsStore).setThreadCreditsUsed).toHaveBeenCalledWith(
+			'thread-1',
+			2.5,
+		);
+		expect(mockedStore(useInstanceAiStore).setThreadCreditsUsed).toHaveBeenCalledWith(
+			'thread-1',
+			2.5,
+		);
 	});
 });

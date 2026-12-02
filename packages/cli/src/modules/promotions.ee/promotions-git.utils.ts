@@ -50,6 +50,16 @@ export function buildHttpsGitConfig({ repositoryUrl }: { repositoryUrl: string }
 	return config;
 }
 
+/**
+ * Promotions only: trust the certificates in SSL_CERT_DIR, which the Docker image sets for
+ * /opt/custom-certificates. Source Control uses `buildHttpsGitConfig` and does not get this.
+ */
+export function buildPromotionCaPathConfig(): string[] {
+	const { GIT_SSL_CAPATH, SSL_CERT_DIR } = process.env;
+	// A CA path adds to the default CA file of libcurl, so public hosts stay trusted.
+	return !GIT_SSL_CAPATH && SSL_CERT_DIR ? [`http.sslCAPath=${SSL_CERT_DIR}`] : [];
+}
+
 /** Build the shell-safe SSH command used for Git remotes. */
 export function buildSshCommand(paths: { privateKeyPath: string; knownHostsPath: string }): string {
 	const normalizeAndQuote = (value: string) => quoteShellArg(value.split(/[/\\]/).join('/'));
@@ -105,12 +115,14 @@ export function repositoryUrl(input: PromotionOperationInput): string {
  */
 export function buildCacheDescriptor(source: {
 	environmentId: string;
+	providerId: string;
 	remote: PromotionEnvironmentRemote;
 	config: ResolvedPromotionConfig;
 }): PromotionCacheDescriptor {
 	return {
 		schemaVersion: 1,
 		environmentId: source.environmentId,
+		providerId: source.providerId,
 		remoteUrl: source.remote.remoteUrl,
 		checkoutBranchName: checkoutBranchName(source.config),
 	};

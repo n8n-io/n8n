@@ -2,7 +2,12 @@ import {
 	CreateCredentialTypePolicyDocumentDto,
 	PutCredentialTypeInstancePolicyDto,
 	ReplaceAttachmentsDto,
+	SetInstanceTypeAccessDto,
+	TypeProjectAccessQueryDto,
 	UpdateCredentialTypePolicyDocumentDto,
+	type CredentialTypeUsageResponse,
+	type InstanceTypeAccessResponse,
+	type TypeProjectAccessResponse,
 } from '@n8n/api-types';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import { AuthenticatedRequest } from '@n8n/db';
@@ -16,13 +21,17 @@ import {
 	Patch,
 	Post,
 	Put,
+	Query,
 	RestController,
 } from '@n8n/decorators';
 import type { Response } from 'express';
 
 import { NotFoundError } from '@n8n/errors';
 
+import { CredentialTypes } from '@/credential-types';
+
 import { CREDENTIAL_TYPES_KIND } from './constants';
+import { TypeUsageRepository } from './database/repositories/type-usage.repository';
 import { TypeAvailabilityPolicyService } from './type-availability-policy.service';
 
 /**
@@ -33,7 +42,11 @@ import { TypeAvailabilityPolicyService } from './type-availability-policy.servic
  */
 @RestController('/credential-type-policies')
 export class CredentialTypePolicyInstanceController {
-	constructor(private readonly service: TypeAvailabilityPolicyService) {}
+	constructor(
+		private readonly service: TypeAvailabilityPolicyService,
+		private readonly credentialTypes: CredentialTypes,
+		private readonly typeUsageRepository: TypeUsageRepository,
+	) {}
 
 	@Get('/instance')
 	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
@@ -46,6 +59,59 @@ export class CredentialTypePolicyInstanceController {
 			rules: effective.rules,
 			defaultAction: effective.defaultAction,
 			version: effective.version,
+		};
+	}
+
+	@Get('/instance/access')
+	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
+	@GlobalScope('credentialTypePolicy:manage')
+	async getInstanceAccess(): Promise<InstanceTypeAccessResponse> {
+		return await this.service.getInstanceAccess(
+			CREDENTIAL_TYPES_KIND,
+			Object.keys(this.credentialTypes.getKnownTypes()),
+		);
+	}
+
+	@Get('/project-access')
+	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
+	@GlobalScope('credentialTypePolicy:manage')
+	async getTypeProjectAccess(
+		_req: AuthenticatedRequest,
+		_res: Response,
+		@Query query: TypeProjectAccessQueryDto,
+	): Promise<TypeProjectAccessResponse> {
+		return await this.service.getTypeProjectAccess(CREDENTIAL_TYPES_KIND, query.name);
+	}
+
+	@Get('/usage')
+	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
+	@GlobalScope('credentialTypePolicy:manage')
+	async getUsage(): Promise<CredentialTypeUsageResponse> {
+		return await this.typeUsageRepository.countCredentialTypeUsage(null, {});
+	}
+
+	@Patch('/instance/access')
+	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
+	@GlobalScope('credentialTypePolicy:manage')
+	async setInstanceAccess(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Body dto: SetInstanceTypeAccessDto,
+	) {
+		const result = await this.service.setTypeAccess(
+			CREDENTIAL_TYPES_KIND,
+			null,
+			dto.changes,
+			dto.version,
+			req.user.id,
+		);
+
+		return {
+			scopeId: result.scopeId,
+			rules: result.rules,
+			defaultAction: result.defaultAction,
+			version: result.version,
+			warnings: result.warnings,
 		};
 	}
 

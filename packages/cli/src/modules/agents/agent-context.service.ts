@@ -1,6 +1,6 @@
 import { zodSchemaToJsonSchema } from '@n8n/ai-utilities/json-schema';
 import { AgentJsonConfigBaseSchema } from '@n8n/api-types';
-import type { User } from '@n8n/db';
+import { WorkflowRepository, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import type {
 	AgentContextLookup,
@@ -14,6 +14,7 @@ import type {
 
 import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
+import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { ForbiddenError, NotFoundError, UserError } from '@n8n/errors';
 
 import {
@@ -36,7 +37,9 @@ import { toAgentSessionDetail, toSessionTitle } from './agent-session-read';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
 import { composeJsonConfig } from './json-config/agent-config-composition';
 import { jsonSchemaToCompactText } from './json-config/schema-text-serializer';
+import { findWorkflowToolWorkflows } from './tools/workflow-tool-workflow-resolver';
 import { getAgentConfigHash } from './utils/agent-config-hash';
+import { extractAgentWorkflowRefs } from './utils/extract-agent-workflow-refs';
 
 const toSessionSummary = (thread: ThreadListItem): AgentSessionSummary => ({
 	threadId: thread.id,
@@ -93,6 +96,8 @@ export class AgentContextService {
 		private readonly agentSkillRefs: AgentSkillRefsService,
 		private readonly agentsSettingsService: AgentsSettingsService,
 		private readonly agentConfigService: AgentConfigService,
+		private readonly workflowRepository: WorkflowRepository,
+		private readonly workflowFinderService: WorkflowFinderService,
 	) {}
 
 	private async assertReadAccess(user: User, projectId: string): Promise<void> {
@@ -209,12 +214,14 @@ export class AgentContextService {
 		if (input.type === 'agents') {
 			const agents = await this.agentsService.findByProjectId(projectId);
 			return {
-				agents: agents.map((agent) => ({
-					agentId: agent.id,
-					name: agent.name,
-					published: agent.activeVersionId !== null,
-					updatedAt: agent.updatedAt.toISOString(),
-				})),
+				agents: agents
+					.filter((agent) => !agent.isArchived)
+					.map((agent) => ({
+						agentId: agent.id,
+						name: agent.name,
+						published: agent.activeVersionId !== null,
+						updatedAt: agent.updatedAt.toISOString(),
+					})),
 			};
 		}
 
@@ -263,7 +270,18 @@ export class AgentContextService {
 		const config = composeJsonConfig(agent, skillRefs);
 
 		switch (input.type) {
-			case 'config':
+			case 'config': {
+				const workflowRefs = extractAgentWorkflowRefs(config);
+				const [skillVersions, workflowTools] = await Promise.all([
+					this.agentSkillRefs.findSkillVersions(agent, skillRefs, {}),
+					this.resolveWorkflowToolStates(user, projectId, workflowRefs),
+				]);
+				const hasSkillDrift = Object.values(skillVersions).some(
+					({ draft, published }) => draft !== published,
+				);
+				const hasUnpublishedChanges = Boolean(
+					agent.activeVersionId && (agent.versionId !== agent.activeVersionId || hasSkillDrift),
+				);
 				return {
 					agent: {
 						id: agent.id,
@@ -271,12 +289,15 @@ export class AgentContextService {
 						published: agent.activeVersionId !== null,
 						draftVersionId: agent.versionId,
 						activeVersionId: agent.activeVersionId,
+						hasUnpublishedChanges,
 						updatedAt: agent.updatedAt.toISOString(),
 					},
 					configState: 'current-draft',
 					config,
 					configHash: getAgentConfigHash(config),
+					...(workflowTools.length > 0 ? { workflowTools } : {}),
 				};
+			}
 			case 'skills': {
 				// The skills module keeps no skill on an agent that is not attached.
 				const skills = await this.agentSkillRefs.skillsForRefs(skillRefs, {});
@@ -296,6 +317,7 @@ export class AgentContextService {
 					projectId,
 					input.skillId,
 					input.referencePaths,
+					input.referenceOffset,
 				);
 			}
 			case 'tasks': {
@@ -331,5 +353,63 @@ export class AgentContextService {
 				};
 			}
 		}
+	}
+
+	/**
+	 * Reads live publish state for attached workflow tools the user may read.
+	 * Keeps `config` immutable so `configHash` matches the stored draft config.
+	 */
+	private async resolveWorkflowToolStates(
+		user: User,
+		projectId: string,
+		refs: ReturnType<typeof extractAgentWorkflowRefs>,
+	) {
+		if (refs.length === 0) return [];
+		const workflowsByReference = await findWorkflowToolWorkflows(
+			this.workflowRepository,
+			refs,
+			projectId,
+		);
+		const workflowIds = [
+			...new Set(Array.from(workflowsByReference.values(), (workflow) => workflow.id)),
+		];
+		if (workflowIds.length === 0) return [];
+		const readableIds = await this.workflowFinderService.findWorkflowIdsWithScopeForUser(
+			workflowIds,
+			user,
+			['workflow:read'],
+		);
+		const workflows =
+			readableIds.size > 0
+				? await this.workflowRepository.findByIds([...readableIds], {
+						fields: ['name', 'activeVersionId', 'versionId', 'isArchived'],
+					})
+				: [];
+		const workflowsById = new Map(workflows.map((workflow) => [workflow.id, workflow]));
+		const seenIds = new Set<string>();
+		const states: Array<{
+			workflowId: string;
+			name: string;
+			published: boolean;
+			activeVersionId: string | null;
+			draftVersionId: string;
+			archived: boolean;
+		}> = [];
+		for (const ref of refs) {
+			const matched = workflowsByReference.get(ref.workflowId ?? ref.workflow);
+			if (!matched || seenIds.has(matched.id)) continue;
+			const live = workflowsById.get(matched.id);
+			if (!live) continue;
+			seenIds.add(live.id);
+			states.push({
+				workflowId: live.id,
+				name: live.name,
+				published: live.activeVersionId !== null,
+				activeVersionId: live.activeVersionId,
+				draftVersionId: live.versionId,
+				archived: live.isArchived,
+			});
+		}
+		return states;
 	}
 }

@@ -20,10 +20,7 @@ import {
 	type PersistedAgentOutcome,
 } from '../entities/agent/agent-import.types';
 import { CredentialImporter } from '../entities/credential/credential-importer';
-import {
-	consumersBlockedByCredentials,
-	credentialMissingModeUsesPackageData,
-} from '../entities/credential/credential-missing-mode';
+import { consumersBlockedByCredentials } from '../entities/credential/credential-missing-mode';
 import type {
 	CredentialApplyResult,
 	CredentialBindResult,
@@ -35,7 +32,12 @@ import {
 	columnIdConflictError,
 	DataTableImporter,
 } from '../entities/data-table/data-table-importer';
-import { reconcileSharedWrites, shareRevisionRaises } from '../entities/skill/skill-import.types';
+import {
+	reconcileSharedWrites,
+	requiredSkillSelectionScopes,
+	skillIssue,
+	type SkillSelectionPlan,
+} from '../entities/skill/skill-import.types';
 import type {
 	DataTableImportPlan,
 	DataTableImportRequest,
@@ -112,6 +114,8 @@ import {
 	assertArchiveTransitionsAllowed,
 	assertCredentialUpdatesAllowed,
 	assertDataTableWritesAllowed,
+	assertFolderWritesAllowed,
+	assertWorkflowRemovalsAllowed,
 	assertSharedSkillWritesAllowed,
 	assertTagWritesAllowed,
 	assertVariableWritesAllowed,
@@ -121,6 +125,7 @@ import {
 import { identifyRequirements } from './import-result';
 
 export interface ImportOrchestrationInput {
+	skipEmptyWorkflowPublishing?: boolean;
 	context: ImportContext;
 	folders: PreparedFolder[];
 	workflows: PreparedWorkflow[];
@@ -142,11 +147,6 @@ export interface ImportOrchestrationInput {
 	explicitDeleteWorkflowIds?: string[];
 	/** Treat the project root as a workflow location (project packages, which set the layout). */
 	checkRootPlacement: boolean;
-	/**
-	 * Under `layoutConflictPolicy=follow-package`, the folders a move may touch. A selection moves only the
-	 * folders that hold a selected workflow, so unselected content stays where it is. Omitted means all.
-	 */
-	movableFolderIds?: ReadonlySet<string>;
 }
 
 /**
@@ -204,7 +204,7 @@ export class ImportOrchestrator {
 
 	async assertNotBlocked(
 		plans: ImportPlan[],
-		options: { apiKeyScopes: string[] | undefined },
+		options: { apiKeyScopes: string[] | undefined; skillPlan?: SkillSelectionPlan },
 	): Promise<void> {
 		const issues = await this.blockingIssues(plans, { ...options, mode: 'enforce' });
 		if (issues.length > 0) throw toImportBlockedError(issues);
@@ -220,7 +220,11 @@ export class ImportOrchestrator {
 	 */
 	async blockingIssues(
 		plans: ImportPlan[],
-		options: { apiKeyScopes: string[] | undefined; mode: ImportPlanMode },
+		options: {
+			apiKeyScopes: string[] | undefined;
+			mode: ImportPlanMode;
+			skillPlan?: SkillSelectionPlan;
+		},
 	): Promise<BlockingIssue[]> {
 		assertTagWritesAllowed(
 			options.apiKeyScopes,
@@ -246,14 +250,12 @@ export class ImportOrchestrator {
 			options.apiKeyScopes,
 			plans.map((plan) => plan.dataTablePlan),
 		);
-		if (
-			plans.some(
-				({ input, credentialPlan, agentPlan }) =>
-					credentialPlan.stubIds.size > 0 &&
-					(agentPlan !== undefined ||
-						credentialMissingModeUsesPackageData(input.credentialRequest.missingMode)),
-			)
-		) {
+		assertFolderWritesAllowed(this.licenseState, options.apiKeyScopes, plans);
+		assertWorkflowRemovalsAllowed(
+			options.apiKeyScopes,
+			plans.map((plan) => plan.removalPlan),
+		);
+		if (plans.some(({ credentialPlan }) => credentialPlan.stubIds.size > 0)) {
 			assertPackageImportApiKeyScopes(options.apiKeyScopes, ['credential:create']);
 		}
 		if (plans.length > 0) {
@@ -286,12 +288,40 @@ export class ImportOrchestrator {
 			if (!plan.agentPlan) continue;
 			assertPackageImportApiKeyScopes(options.apiKeyScopes, requiredAgentScopes(plan.agentPlan));
 		}
-		assertSharedSkillWritesAllowed(
-			options.apiKeyScopes,
-			plans.flatMap(({ agentPlan }) => (agentPlan?.skills ? [agentPlan.skills] : [])),
-		);
+		assertSharedSkillWritesAllowed(options.apiKeyScopes, [
+			...plans.flatMap(({ agentPlan }) => (agentPlan?.skills ? [agentPlan.skills] : [])),
+			...(options.skillPlan ? [options.skillPlan.writes] : []),
+		]);
+		if (options.skillPlan) {
+			assertPackageImportApiKeyScopes(
+				options.apiKeyScopes,
+				requiredSkillSelectionScopes(options.skillPlan),
+			);
+		}
+		const skillWrites = [
+			...(options.skillPlan?.writes.shared ?? []),
+			...plans.flatMap(({ agentPlan }) => agentPlan?.skills?.shared ?? []),
+		];
+		const renameIssues: BlockingIssue[] = [];
+		if (skillWrites.length) {
+			const { SkillImporter } = await import('../entities/skill/skill-importer.js');
+			for (const issue of await Container.get(SkillImporter).renameIssues(skillWrites)) {
+				const write = skillWrites.find(({ skill }) => skill.id === issue.skillId);
+				renameIssues.push(
+					...(write?.usedBy.length
+						? write.usedBy.map((agentId) =>
+								skillIssue(agentId, write.packageSkillId ?? issue.skillId, issue.message),
+							)
+						: [issue]),
+				);
+			}
+		}
 
-		return await this.collectPackageBlockingIssues(plans, options.mode);
+		return [
+			...(await this.collectPackageBlockingIssues(plans, options.mode)),
+			...(options.skillPlan?.issues ?? []),
+			...renameIssues,
+		];
 	}
 
 	/**
@@ -409,7 +439,6 @@ export class ImportOrchestrator {
 		);
 		const skillPlans = scopes.map(({ skills }) => skills);
 		const issues = reconcileSharedWrites(skillPlans);
-		shareRevisionRaises(skillPlans);
 		for (const [index, { agentPlan }] of scopes.entries()) agentPlan.issues.push(...issues[index]);
 	}
 
@@ -429,7 +458,7 @@ export class ImportOrchestrator {
 				{ ...input.context, projectPendingCreation: input.projectPendingCreation },
 				input.agents,
 				input.skills ?? [],
-				input.options,
+				{ ...input.options, checkRootPlacement: input.checkRootPlacement },
 			);
 			input = scopeAgentRequirements(input, agentPlan);
 		}
@@ -444,7 +473,7 @@ export class ImportOrchestrator {
 			options,
 		} = input;
 
-		if (workflows.length > 0 || !agentPlan)
+		if (workflows.length > 0 || (!agentPlan && !input.skipEmptyWorkflowPublishing))
 			await this.workflowPublisher.assertCanPublish(
 				context.user,
 				context.projectId,
@@ -470,7 +499,6 @@ export class ImportOrchestrator {
 			...context,
 			folderConflictPolicy: options.folderConflictPolicy,
 			layoutConflictPolicy: options.layoutConflictPolicy,
-			movableFolderIds: input.movableFolderIds,
 		};
 		const folderPlan = await this.folderImporter.plan(folderContext, folders);
 
@@ -582,7 +610,11 @@ export class ImportOrchestrator {
 		const agentBlockers = publishingBlockers(plan, credentialBindResult, 'agent');
 
 		const { outcomes, bindings } = await this.workflowImporter.apply(
-			{ ...context, droppedTagIds: droppedTagIds(tagPlan) },
+			{
+				...context,
+				droppedTagIds: droppedTagIds(tagPlan),
+				unresolvedCredentials: unresolvedCredentials(credentialRequest),
+			},
 			workflowPlan,
 			createBindings({
 				credentials: credentialBindResult.bindings,
@@ -784,7 +816,10 @@ function scopeAgentRequirements(
 	};
 }
 
-/** Imported channels never use package credentials, so a channel reference alone requires none. */
+/**
+ * Imported channels never use package credentials, so a channel reference alone requires none.
+ * Exports write channels without credential IDs, but older packages still carry them.
+ */
 function withoutChannelOnlyConsumers<
 	T extends { id: string; usedBy: PackageRequirementConsumer[] },
 >(requirements: T[] | undefined, agents: AgentPlanItem[]): T[] | undefined {
@@ -803,6 +838,16 @@ function withoutChannelOnlyConsumers<
 			),
 		}))
 		.filter((requirement) => requirement.usedBy.length > 0);
+}
+
+/** The credentials that the request lets stay unresolved, with the name on their requirement row. */
+function unresolvedCredentials({
+	allowUnresolvedIds,
+	requirements,
+}: CredentialBindingRequest): Map<string, string | undefined> | undefined {
+	if (!allowUnresolvedIds?.size) return undefined;
+	const names = new Map((requirements ?? []).map(({ id, name }) => [id, name]));
+	return new Map([...allowUnresolvedIds].map((id) => [id, names.get(id)]));
 }
 
 function publishingBlockers(

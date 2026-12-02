@@ -338,8 +338,8 @@ describe('EvalThreadRestoreService', () => {
 
 		// The failed seed too: activation can throw after its triggers are registered.
 		expect(workflowService.deactivateWorkflowAsSystem.mock.calls).toEqual([
-			['wf-first'],
-			['wf-second'],
+			['wf-first', 'instance-ai-eval-rollback'],
+			['wf-second', 'instance-ai-eval-rollback'],
 		]);
 	});
 
@@ -349,8 +349,8 @@ describe('EvalThreadRestoreService', () => {
 		await service.unpublishWorkflows(['wf-first', 'wf-second']);
 
 		expect(workflowService.deactivateWorkflowAsSystem.mock.calls).toEqual([
-			['wf-first'],
-			['wf-second'],
+			['wf-first', 'instance-ai-eval-rollback'],
+			['wf-second', 'instance-ai-eval-rollback'],
 		]);
 	});
 
@@ -361,7 +361,10 @@ describe('EvalThreadRestoreService', () => {
 
 		await service.deleteWorkflows(['wf-live']);
 
-		expect(workflowService.deactivateWorkflowAsSystem).toHaveBeenCalledExactlyOnceWith('wf-live');
+		expect(workflowService.deactivateWorkflowAsSystem).toHaveBeenCalledExactlyOnceWith(
+			'wf-live',
+			'instance-ai-eval-rollback',
+		);
 		expect(workflowService.deactivateWorkflowAsSystem.mock.invocationCallOrder[0]).toBeLessThan(
 			workflowPublishedVersionRepo.getPublishedVersionId.mock.invocationCallOrder[0],
 		);
@@ -701,7 +704,7 @@ describe('EvalThreadRestoreService', () => {
 			id: over.id ?? 'agent-original',
 			config: {
 				name: over.name ?? 'Support Triage',
-				model: 'anthropic/claude-sonnet-4-5',
+				model: 'anthropic/claude-sonnet-5-5',
 				instructions: 'Triage inbound tickets.',
 				skills: [{ type: 'skill' as const, id: 'skill_1' }],
 			},
@@ -938,6 +941,72 @@ describe('EvalThreadRestoreService', () => {
 						},
 					},
 				});
+			});
+
+			const memoryAgent = (episodicCredential: string) => {
+				const agent = seedAgent();
+				return {
+					...agent,
+					config: {
+						...agent.config,
+						model: 'anthropic/claude-sonnet-5-5',
+						credential: '[redacted]',
+						memory: {
+							enabled: true,
+							storage: 'n8n' as const,
+							observationalMemory: {
+								observerModel: { model: 'anthropic/claude-haiku-5-5', credential: '[redacted]' },
+								reflectorModel: { model: 'openrouter/x-ai/grok-4', credential: '[redacted]' },
+							},
+							episodicMemory: {
+								enabled: true as const,
+								credential: episodicCredential,
+								reflectorModel: { model: 'anthropic/claude-haiku-5-5', credential: '[redacted]' },
+							},
+						},
+					},
+				};
+			};
+			const bindByType = async (types: string[]) => {
+				if (types.includes('anthropicApi')) return [credential('cred-anthropic')];
+				if (types.includes('openRouterApi')) return [credential('cred-openrouter')];
+				if (types.includes('openAiApi')) return [credential('cred-openai')];
+				return [];
+			};
+
+			it.each(['managed', '[redacted]'])(
+				'binds every memory model, and the %s embedding credential, to the project credentials',
+				async (episodicCredential) => {
+					credentialsRepo.findByTypesInProject.mockImplementation(bindByType);
+
+					await service.restoreAgents([memoryAgent(episodicCredential)], 'project-1', evalUser);
+
+					const [, , , options] = agentsService.createDraft.mock.calls[0];
+					expect(options?.schema).toMatchObject({
+						credential: 'cred-anthropic',
+						memory: {
+							observationalMemory: {
+								observerModel: { credential: 'cred-anthropic' },
+								reflectorModel: { credential: 'cred-openrouter' },
+							},
+							episodicMemory: {
+								credential: 'cred-openai',
+								reflectorModel: { credential: 'cred-anthropic' },
+							},
+						},
+					});
+				},
+			);
+
+			it('keeps the embedding credential blank when the project has no OpenAI credential', async () => {
+				credentialsRepo.findByTypesInProject.mockImplementation(async (types) =>
+					types.includes('openAiApi') ? [] : await bindByType(types),
+				);
+
+				await service.restoreAgents([memoryAgent('managed')], 'project-1', evalUser);
+
+				const [, , , options] = agentsService.createDraft.mock.calls[0];
+				expect(options?.schema).toMatchObject({ memory: { episodicMemory: { credential: '' } } });
 			});
 
 			it('keeps the blank when the allowlist admits none of the candidates', async () => {

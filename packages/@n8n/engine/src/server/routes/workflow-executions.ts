@@ -8,7 +8,6 @@ import {
 	createGetExecutionHandler,
 	createSearchExecutionsHandler,
 } from './workflow-executions.handlers';
-import { createResumeTargetHandler } from './resume-requests';
 import { AdmittanceRejectedError } from '../../admittance';
 import { jsonObjectSchema, jsonValueSchema, UnimplementedError } from '../../common';
 import { GraphValidationError } from '../../graph';
@@ -51,6 +50,8 @@ const StartExecutionBody = z.object({
 	lifecycleEventSubscription: lifecycleEventSubscriptionSchema.optional(),
 	/** The caller mints the id. v7 only, so ids stay time-ordered. */
 	executionId: z.string().regex(UUID_V7_PATTERN),
+	/** Whether a failure resolves an error workflow. The host decides. */
+	resolveErrorWorkflowOnFailure: z.boolean().optional(),
 });
 
 export function createWorkflowExecutionsRouter(deps: EngineServerDeps): RouterType {
@@ -87,10 +88,6 @@ export function createWorkflowExecutionsRouter(deps: EngineServerDeps): RouterTy
 
 	router.get('/:id', createGetExecutionHandler(deps.executionQuery));
 	router.post('/:id/cancel', createCancelExecutionHandler(deps.cancelExecution));
-	router.post(
-		'/:id/resume-target',
-		createResumeTargetHandler(deps.resumeRequests, deps.executionQuery),
-	);
 
 	return router;
 }

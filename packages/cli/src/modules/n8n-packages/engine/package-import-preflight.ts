@@ -3,7 +3,8 @@ import { Service } from '@n8n/di';
 import { ImportOrchestrator, type ImportPlan } from './import-orchestrator';
 import { N8nPackageParser } from './n8n-package-parser';
 import { placeCredentialData } from './package-layout';
-import { credentialMissingModeUsesPackageData } from '../entities/credential/credential-missing-mode';
+import { credentialMissingModeCreates } from '../entities/credential/credential-missing-mode';
+import type { SkillSelectionPlan } from '../entities/skill/skill-import.types';
 import type { PackageReader } from '../io/package-reader';
 import type { BlockingIssue, ImportPlanMode } from '../n8n-packages.types';
 
@@ -18,9 +19,10 @@ export class PackageImportPreflight {
 		plans: ImportPlan[],
 		reader: PackageReader,
 		apiKeyScopes: string[] | undefined,
+		skillPlan?: SkillSelectionPlan,
 	): Promise<ImportPlan[]> {
 		const prepared = await this.withCredentialData(plans, reader);
-		await this.importOrchestrator.assertNotBlocked(prepared, { apiKeyScopes });
+		await this.importOrchestrator.assertNotBlocked(prepared, { apiKeyScopes, skillPlan });
 		return prepared;
 	}
 
@@ -33,9 +35,14 @@ export class PackageImportPreflight {
 		reader: PackageReader,
 		apiKeyScopes: string[] | undefined,
 		mode: ImportPlanMode,
+		skillPlan?: SkillSelectionPlan,
 	): Promise<{ plans: ImportPlan[]; issues: BlockingIssue[] }> {
 		const prepared = await this.withCredentialData(plans, reader);
-		const issues = await this.importOrchestrator.blockingIssues(prepared, { apiKeyScopes, mode });
+		const issues = await this.importOrchestrator.blockingIssues(prepared, {
+			apiKeyScopes,
+			mode,
+			skillPlan,
+		});
 		return { plans: prepared, issues };
 	}
 
@@ -45,7 +52,7 @@ export class PackageImportPreflight {
 	): Promise<ImportPlan[]> {
 		const missingCredentialIds = new Set(
 			plans.flatMap(({ input, credentialPlan }) =>
-				credentialMissingModeUsesPackageData(input.credentialRequest.missingMode)
+				credentialMissingModeCreates(input.credentialRequest.missingMode)
 					? [...credentialPlan.stubIds.keys()]
 					: [],
 			),
@@ -59,7 +66,7 @@ export class PackageImportPreflight {
 			plans = plans.map((plan) => {
 				const { input } = plan;
 				const { credentialRequest } = input;
-				if (!credentialMissingModeUsesPackageData(credentialRequest.missingMode)) return plan;
+				if (!credentialMissingModeCreates(credentialRequest.missingMode)) return plan;
 				return {
 					...plan,
 					input: {
