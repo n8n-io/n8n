@@ -86,6 +86,16 @@ const BROKEN: Array<[string, Rule, History]> = [
 		},
 	],
 	[
+		'reports a write that commits at the same time as a claim with a higher token',
+		'write-after-claim',
+		{
+			claims: [claim(1, 5), claim(2, 20)],
+			writes: [write({ id: 1, token: 1, committedAt: 20 })],
+			leases: HELD_AT_2,
+			counter: 2,
+		},
+	],
+	[
 		'reports a lower token that commits after a write with a higher token',
 		'write-after-claim',
 		{

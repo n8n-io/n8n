@@ -93,7 +93,7 @@ function writesAfterClaim(writes: WriteRow[], claims: ClaimRow[]): Violation[] {
 	for (const row of writes) {
 		const newer = claims.find(
 			(claim) =>
-				claim.key === row.key && claim.token > row.token && claim.committedAt < row.committedAt,
+				claim.key === row.key && claim.token > row.token && claim.committedAt <= row.committedAt,
 		);
 		if (newer) {
 			found.push({
