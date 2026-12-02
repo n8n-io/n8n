@@ -62,11 +62,25 @@ export const getDropdownItems = async (dropdownTriggerParent: HTMLElement) => {
 	// returned items stay clickable. Remove both assignments when these controls use Reka.
 	const previousPointerEvents = document.body.style.pointerEvents;
 	document.body.style.pointerEvents = 'auto';
+	const combobox = within(dropdownTriggerParent).getByRole('combobox');
 	try {
-		await userEvent.click(within(dropdownTriggerParent).getByRole('combobox'));
+		await userEvent.click(combobox);
 	} finally {
 		document.body.style.pointerEvents = previousPointerEvents;
 	}
+
+	const contentId = combobox.getAttribute('aria-controls');
+	if (contentId?.includes('reka-')) {
+		const content = await waitFor(() => {
+			const node = document.getElementById(contentId);
+			expect(node).toBeInTheDocument();
+			return node as HTMLElement;
+		});
+		// The menu is portaled onto the body. Keep it clickable after the dialog lock returns.
+		content.style.pointerEvents = 'auto';
+		return content.querySelectorAll('[role="option"]');
+	}
+
 	const selectTrigger = dropdownTriggerParent.querySelector(
 		'.select-trigger[aria-describedby]',
 	) as HTMLElement;
