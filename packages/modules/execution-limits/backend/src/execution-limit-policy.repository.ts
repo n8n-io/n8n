@@ -1,10 +1,4 @@
-import {
-	BaseRepository,
-	chunkIds,
-	Project,
-	TransactionRunner,
-	type OperationContext,
-} from '@n8n/db';
+import { BaseRepository, chunkIds, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource, In } from '@n8n/typeorm';
 
@@ -34,39 +28,6 @@ export class ExecutionLimitPolicyRepository {
 
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		this.table = new PolicyTable(dataSource, transactionRunner);
-	}
-
-	/**
-	 * Holds the project row until the transaction of `ctx` ends. An assignment to the project
-	 * then waits for that transaction, so it cannot commit between a read and the delete.
-	 */
-	async lockProject(projectId: string, ctx: OperationContext): Promise<void> {
-		const manager = this.table.managerFor(ctx);
-		// SQLite runs one write transaction at a time, so it needs no row lock.
-		if (manager.connection.options.type !== 'postgres') return;
-
-		await manager.findOne(Project, {
-			select: { id: true },
-			where: { id: projectId },
-			lock: { mode: 'pessimistic_write' },
-		});
-	}
-
-	/**
-	 * Locks the projects that a write gives a policy. Take it before the settings lock: a
-	 * project delete takes the project lock first too, so the two writes cannot deadlock.
-	 */
-	async lockProjectsForAssignment(projectIds: string[], ctx: OperationContext): Promise<void> {
-		const manager = this.table.managerFor(ctx);
-		if (manager.connection.options.type !== 'postgres') return;
-
-		for (const batch of chunkIds(projectIds)) {
-			await manager.find(Project, {
-				select: { id: true },
-				where: { id: In(batch) },
-				lock: { mode: 'for_key_share' },
-			});
-		}
 	}
 
 	/** Each policy of each project, or of the given projects. One row for each assignment. */
