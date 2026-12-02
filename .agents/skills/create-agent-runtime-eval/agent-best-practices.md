@@ -100,5 +100,9 @@ example. Add to it while calibrating (see
   MCP server, 3 skills, a workflow tool) moved a card without confirmation,
   used ids no tool returned, looped on the same calls, and wrote per-item
   messages itself instead of calling the workflow tool.
+- **With a strong model:** the same Agent on a stronger model from the same
+  provider asked before moving the card every time, used real ids, and saved
+  the user's lasting fact to memory every time. Its pass rate went from 3 of
+  13 expectations to 10 of 14.
 - **How to check:** rerun the case with a stronger model from the same
   provider. If the reds go away, it's the model.

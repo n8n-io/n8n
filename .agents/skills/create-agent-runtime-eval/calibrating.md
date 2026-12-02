@@ -129,6 +129,7 @@ opening message, the run status and the `finishReason`.
 | The first user message already holds what a later turn should bring (a photo, all the details), or asks for something the goal never mentions | The `userTurns` opening came from `dataSetup`, which didn't give it | Put the exact first message in `dataSetup` ([building.md](building.md#4-scenarios)) |
 | The Agent says it has no tool to create, update or delete, in one iteration only | The MCP mock made up a tool list without write tools | List the server's tools in `dataSetup` |
 | The Agent can't do the task because a tool returned content without the thing the user asks about | `dataSetup` doesn't say what the tool returns | Say it in `dataSetup` |
+| The Agent reports items that are in no seed row (other clients, other cards), "from live" data | The Agent read an MCP server instead of the seeded table (for example its cache looked stale against the seed dates), and `dataSetup` said only "returns the same data as the table", so the mock made up its own | List the exact items the MCP server returns in every scenario's `dataSetup`, and say it invents no others |
 | A "must not change X" expectation fails because the user asked to change X | The expectation contradicts the conversation | Fix the opening or the expectation, whichever is wrong |
 
 ## Fix or keep each red
