@@ -199,7 +199,7 @@ describe('ProjectPolicyView', () => {
 
 			await waitFor(() =>
 				expect(confirm).toHaveBeenCalledWith(
-					"Security Engineering follows the instance policy again: its 7 restrictions are lifted. This can't be undone.",
+					"Security Engineering follows the instance policy again: its 7 rules are removed. This can't be undone.",
 					'Delete the Security Engineering policy?',
 					expect.objectContaining({ confirmButtonText: 'Delete policy' }),
 				),
@@ -212,9 +212,9 @@ describe('ProjectPolicyView', () => {
 			[0, "Security Engineering follows the instance policy again. This can't be undone."],
 			[
 				1,
-				"Security Engineering follows the instance policy again: its 1 restriction is lifted. This can't be undone.",
+				"Security Engineering follows the instance policy again: its 1 rule is removed. This can't be undone.",
 			],
-		])('says how many restrictions a policy with %i rules lifts', async (ruleCount, text) => {
+		])('says that the delete removes the %i rules of the policy', async (ruleCount, text) => {
 			fetchProjectPolicyByKind.mockResolvedValue(policiesWith(VERSIONS, ruleCount));
 
 			await confirmDelete(renderWithScopes(), 'cancel');

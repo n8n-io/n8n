@@ -64,7 +64,7 @@ already have the access. A bulk restriction asks once, through the review store,
 that workflows use.
 
 The project policy page reads the version and the rules of each kind when it opens. "Delete
-policy" in the page menu says how many rules the delete lifts, and sends the versions to
+policy" in the page menu says how many rules the delete removes, and sends the versions to
 `DELETE /project-policies/:projectId`. A 409 means another admin changed the policy: nothing is
 deleted, and the page reads the policy, the versions and the rules again. A 404 means another
 admin deleted it first: the page opens the landing page. If the admin left the page while the
