@@ -1,0 +1,27 @@
+.claude/plugins/n8n/skills/dev-flow/SKILL.md
+  s_3cf13652ff189b::t_57c3279a521a01 321-323
+.claude/plugins/n8n/skills/autodev-review-contract/SKILL.md
+  s_3cf13652ff189b::t_f4b720a72c3b37 11-12
+.claude/plugins/n8n/README.md
+  s_3cf13652ff189b::t_0b903c1f8c613c 67-68
+.claude/plugins/n8n/skills/change-story/SKILL.md
+  s_3cf13652ff189b::t_da7ccba1623c82 172-176
+  s_3cf13652ff189b::t_7f2da89118c01e 26
+  s_3cf13652ff189b::t_c62552eb507112 106-110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4450ae7f116744eb82e103f500202dafb2952ada",
+  "prompts": {},
+  "sessions": {
+    "s_3cf13652ff189b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "23e9b787-e217-4173-876e-e0c6561b3c97",
+        "model": "unknown"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}
