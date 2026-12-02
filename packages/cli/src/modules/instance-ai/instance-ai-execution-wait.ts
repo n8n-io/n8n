@@ -98,8 +98,8 @@ export const ENGINE_V2_POLL_INTERVAL_MS = 250;
 export const ENGINE_V2_CALL_TIMEOUT_MS = 5_000;
 
 /**
- * Whether an engine v2 execution can still change, by its v1 status. A waiting
- * run counts as settled, as in v1: it leaves `ActiveExecutions` when it waits.
+ * Whether an engine v2 execution still runs, by its v1 status. A waiting run
+ * counts as settled, as in v1, where the wait ends when the run pauses.
  */
 export const isEngineV2ExecutionUnsettled = (status: string | undefined) =>
 	status === 'new' || status === 'running';
