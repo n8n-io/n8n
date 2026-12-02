@@ -290,6 +290,7 @@ defineExpose({ onSetupTaskAction });
 							:config="localConfig"
 							:disabled="childrenDisabled"
 							:project-id="projectId"
+							allow-custom-router-preset
 							@update:config="(changes, meta) => emit('update:config', changes, meta)"
 							@draft:config="emit('draft:config')"
 						/>
@@ -365,6 +366,7 @@ defineExpose({ onSetupTaskAction });
 							:config="localConfig"
 							:disabled="childrenDisabled"
 							:project-id="projectId"
+							allow-custom-router-preset
 							@update:config="(changes, meta) => emit('update:config', changes, meta)"
 							@draft:config="emit('draft:config')"
 						/>

@@ -174,4 +174,44 @@ describe('AgentModelSelector n8n Router', () => {
 		expect(getByTestId('selected-label')).toHaveTextContent('Balanced');
 		expect(getByTestId('selected-label')).not.toHaveTextContent('balanced');
 	});
+
+	describe('custom preset', () => {
+		const customId = buildMenuItemId('n8n-router', 'model', 'custom');
+
+		it('is not offered unless the host allows it', () => {
+			const { queryByTestId } = renderComponent({ pinia: createTestingPinia() });
+
+			expect(queryByTestId(customId)).not.toBeInTheDocument();
+		});
+
+		it('opens the editor instead of selecting a model', async () => {
+			const { getByTestId, emitted } = renderComponent({
+				pinia: createTestingPinia(),
+				props: { allowCustomRouterPreset: true },
+			});
+
+			expect(getByTestId(customId)).toHaveTextContent(
+				'Custom | Choose the model for each kind of task',
+			);
+			await userEvent.click(getByTestId(customId));
+
+			expect(emitted().editRouterPreset).toEqual([[]]);
+			expect(emitted().selectCredential).toEqual([['n8n-router', AI_GATEWAY_MANAGED_TAG]]);
+			expect(emitted().change).toBeUndefined();
+		});
+
+		it('shows the saved preset name in the menu and on the trigger', () => {
+			const { getByTestId } = renderComponent({
+				pinia: createTestingPinia(),
+				props: {
+					allowCustomRouterPreset: true,
+					customRouterPresetLabel: 'Support routing',
+					selectedModel: routerModel('custom'),
+				},
+			});
+
+			expect(getByTestId(customId)).toHaveTextContent('Support routing');
+			expect(getByTestId('selected-label')).toHaveTextContent('Support routing');
+		});
+	});
 });

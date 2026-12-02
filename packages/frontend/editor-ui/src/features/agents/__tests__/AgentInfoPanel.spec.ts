@@ -156,8 +156,23 @@ vi.mock('../components/AgentModelSelector.vue', () => ({
 	default: {
 		name: 'AgentModelSelector',
 		template: '<div data-testid="agent-model-selector" />',
-		props: ['selectedModel', 'credentials', 'warnMissingCredentials', 'modelsByProvider'],
-		emits: ['change', 'select-credential', 'configure-credential'],
+		props: [
+			'selectedModel',
+			'credentials',
+			'warnMissingCredentials',
+			'modelsByProvider',
+			'allowCustomRouterPreset',
+		],
+		emits: ['change', 'select-credential', 'configure-credential', 'edit-router-preset'],
+	},
+}));
+
+vi.mock('../components/AgentN8nRouterPresetModal.vue', () => ({
+	default: {
+		name: 'AgentN8nRouterPresetModal',
+		template: '<div />',
+		props: ['open', 'preset', 'modelsByProvider', 'disabled'],
+		emits: ['update:open', 'save'],
 	},
 }));
 
@@ -281,6 +296,57 @@ describe('AgentInfoPanel', () => {
 		wrapper.getComponent({ name: 'N8nMarkdownEditor' }).vm.$emit('update:modelValue', 'Crisp.');
 
 		expect(wrapper.emitted('draft:config')).toHaveLength(1);
+	});
+
+	it('saves a custom n8n Router preset with the managed credential and keeps other settings', async () => {
+		credsHolder.value = { anthropic: 'credential-1', 'n8n-router': AI_GATEWAY_MANAGED_TAG };
+		const preset = {
+			label: 'Support routing',
+			tiers: {
+				simple: { provider: 'openai', model: 'gpt-6-luna' },
+				moderate: { provider: 'google', model: 'gemini-3-flash' },
+				complex: { provider: 'anthropic', model: 'claude-sonnet-5-5' },
+			},
+		};
+		const wrapper = mount(AgentInfoPanel, {
+			props: {
+				config: {
+					name: 'Support agent',
+					model: 'anthropic/claude-sonnet-5-5',
+					credential: 'credential-1',
+					instructions: 'Help users.',
+					config: { toolCallConcurrency: 2 },
+				},
+				projectId: 'project-1',
+				showInstructions: false,
+				embedded: true,
+				allowCustomRouterPreset: true,
+			},
+		});
+
+		wrapper.findComponent({ name: 'AgentModelSelector' }).vm.$emit('edit-router-preset');
+		await wrapper.vm.$nextTick();
+		const modal = wrapper.findComponent({ name: 'AgentN8nRouterPresetModal' });
+		expect(modal.props('open')).toBe(true);
+
+		modal.vm.$emit('save', preset);
+		await wrapper.vm.$nextTick();
+
+		const last = wrapper.emitted('update:config')?.at(-1)?.[0] as Partial<AgentJsonConfig>;
+		expect(last).toMatchObject({ model: 'n8n-router/custom', credential: AI_GATEWAY_MANAGED_TAG });
+		expect(last.config).toMatchObject({ toolCallConcurrency: 2, n8nRouter: preset });
+	});
+
+	it('does not offer the custom preset unless the host allows it (inline agents have no config)', () => {
+		const wrapper = mountModelPanel({
+			name: 'Support agent',
+			model: 'anthropic/claude-sonnet-5-5',
+			credential: 'credential-1',
+			instructions: 'Help users.',
+		});
+
+		expect(selectorProps(wrapper).allowCustomRouterPreset).toBe(false);
+		expect(wrapper.findComponent({ name: 'AgentN8nRouterPresetModal' }).exists()).toBe(false);
 	});
 
 	it('removes reasoning immediately when selecting a model that does not support it', async () => {

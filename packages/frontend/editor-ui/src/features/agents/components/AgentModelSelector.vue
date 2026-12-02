@@ -94,6 +94,8 @@ const {
 	boundCredentialId = null,
 	disabled = false,
 	credentialModalAppendToBody = false,
+	allowCustomRouterPreset = false,
+	customRouterPresetLabel = null,
 } = defineProps<{
 	selectedModel: AgentModelOption | null;
 	credentials: AgentCredentialsByProvider | null;
@@ -110,6 +112,13 @@ const {
 	disabled?: boolean;
 	/** Render credential modals outside the current container. */
 	credentialModalAppendToBody?: boolean;
+	/**
+	 * Offer the n8n Router "Custom" preset. Only the main agent model can use it:
+	 * its tiers live in the agent config, which other model slots do not have.
+	 */
+	allowCustomRouterPreset?: boolean;
+	/** Name of the agent's custom n8n Router preset, shown when it is selected. */
+	customRouterPresetLabel?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -122,6 +131,8 @@ const emit = defineEmits<{
 	change: [selection: AgentModelSelection, source?: 'user' | 'auto'];
 	selectCredential: [provider: AgentModelProvider, credentialId: string | null];
 	configureCredential: [provider: AgentModelProvider];
+	/** The user picked the n8n Router "Custom" preset: the host opens its editor. */
+	editRouterPreset: [];
 }>();
 
 const i18n = useI18n();
@@ -208,6 +219,12 @@ const selectedLabel = computed(() => {
 			? N8N_ROUTER_PRESETS.find((p) => p.value === selectedModel.model)
 			: undefined;
 	if (preset) return i18n.baseText(`${preset.labelKey}.label`);
+	if (
+		selectedModel?.provider === 'n8n-router' &&
+		selectedModel.model === N8N_ROUTER_CUSTOM_PRESET
+	) {
+		return customRouterPresetLabel ?? i18n.baseText('agents.modelSelector.n8nRouter.custom.label');
+	}
 	return selectedModel?.name ?? i18n.baseText('agents.modelSelector.defaultLabel');
 });
 
@@ -521,6 +538,8 @@ const N8N_ROUTER_PRESETS = [
 ] as const;
 
 const N8N_ROUTER_CREDENTIAL_TYPE = 'n8nRouterApi';
+/** Model id (after `n8n-router/`) of the custom preset; its tiers are in the agent config. */
+const N8N_ROUTER_CUSTOM_PRESET = 'custom';
 
 function showN8nRouter(): boolean {
 	return aiGateway.isEnabled.value && aiGateway.canServeCredentialType(N8N_ROUTER_CREDENTIAL_TYPE);
@@ -545,16 +564,32 @@ function n8nRouterMenuItem(connected = false): MenuItem {
 			actionPill: aiGatewayBalancePill.value,
 			...(connected ? { connectedLabel: i18n.baseText('agents.modelSelector.connected') } : {}),
 		},
-		children: N8N_ROUTER_PRESETS.map<MenuItem>((preset) => ({
-			id: buildMenuItemId('n8n-router', 'model', preset.value),
-			label: i18n.baseText(`${preset.labelKey}.label`),
-			checked: selectedPreset === preset.value,
-			data: {
-				provider: 'n8n-router',
-				// A line under the label, not the trailing info-icon tooltip.
-				subtitle: i18n.baseText(`${preset.labelKey}.description`),
-			},
-		})),
+		children: [
+			...N8N_ROUTER_PRESETS.map<MenuItem>((preset) => ({
+				id: buildMenuItemId('n8n-router', 'model', preset.value),
+				label: i18n.baseText(`${preset.labelKey}.label`),
+				checked: selectedPreset === preset.value,
+				data: {
+					provider: 'n8n-router',
+					// A line under the label, not the trailing info-icon tooltip.
+					subtitle: i18n.baseText(`${preset.labelKey}.description`),
+				},
+			})),
+			...(allowCustomRouterPreset ? [customRouterPresetMenuItem(selectedPreset)] : []),
+		],
+	};
+}
+
+/** The "Custom" preset opens its editor; it shows the preset name once one is saved. */
+function customRouterPresetMenuItem(selectedPreset: string | null): MenuItem {
+	return {
+		id: buildMenuItemId('n8n-router', 'model', N8N_ROUTER_CUSTOM_PRESET),
+		label: customRouterPresetLabel ?? i18n.baseText('agents.modelSelector.n8nRouter.custom.label'),
+		checked: selectedPreset === N8N_ROUTER_CUSTOM_PRESET,
+		data: {
+			provider: 'n8n-router',
+			subtitle: i18n.baseText('agents.modelSelector.n8nRouter.custom.description'),
+		},
 	};
 }
 
@@ -804,6 +839,11 @@ async function onSelect(id: string) {
 		// normal `change` handler finds it.
 		if (providerId === 'n8n-router') {
 			emit('selectCredential', providerId, AI_GATEWAY_MANAGED_TAG);
+		}
+		// The custom preset is saved from its editor, with its tiers.
+		if (providerId === 'n8n-router' && value === N8N_ROUTER_CUSTOM_PRESET) {
+			emit('editRouterPreset');
+			return;
 		}
 		emit('change', { provider: providerId, model: value });
 	}
