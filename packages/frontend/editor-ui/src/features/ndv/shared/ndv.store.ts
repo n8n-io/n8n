@@ -420,11 +420,6 @@ function defineNDVStore(id: NDVStoreId) {
 			nodeVersionChanges.value = { ...nodeVersionChanges.value, [nodeId]: change };
 		};
 
-		const clearNodeVersionChange = (nodeId: string): void => {
-			const { [nodeId]: _, ...rest } = nodeVersionChanges.value;
-			nodeVersionChanges.value = rest;
-		};
-
 		// A publish ends the session in which the version change can be reviewed.
 		watch(
 			() => workflowDocumentStore.activeVersionId,
@@ -501,7 +496,6 @@ function defineNDVStore(id: NDVStoreId) {
 			updateNodeParameterIssues,
 			setFocusedInputPath,
 			setNodeVersionChange,
-			clearNodeVersionChange,
 		};
 	});
 }

@@ -805,8 +805,7 @@ const undoNodeVersion = async () => {
 	if (!command || props.readOnly) return;
 
 	historyStore.popUndoableToUndo();
-	// Clear the banner before the revert, so it never renders with the old version.
-	ndvStore.value.clearNodeVersionChange(command.nodeId);
+	// The banner hides itself once the node is off the version it describes, and comes back on Redo.
 	// `revert()` emits before it resolves, so the node is written in this call.
 	await command.revert();
 	// Redo brings the update back, as it does after Ctrl+Z.

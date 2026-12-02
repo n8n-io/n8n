@@ -1177,6 +1177,8 @@ describe('NodeSettings', () => {
 					expect(workflowDocumentStore.connectionsBySourceNode[httpNode.name]).toEqual({
 						main: [[main('A')], []],
 					});
+					// The banner returns with the version it describes.
+					expect(queryByTestId('node-version-change-banner')).toBeInTheDocument();
 				});
 
 				it('marks the workflow as changed', async () => {
