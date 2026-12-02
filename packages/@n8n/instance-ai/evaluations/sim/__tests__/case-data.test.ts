@@ -109,6 +109,18 @@ describe('scenarioDataFor', () => {
 		expect(vi.mocked(writeCaseWorlds).mock.calls[1][0].previous?.errors).toContain('unknown field');
 	});
 
+	it('gives the scenario writer another try when its answer cannot be read', async () => {
+		vi.mocked(writeScenarioChanges).mockRejectedValueOnce(
+			new Error('params that are not a JSON object'),
+		);
+
+		await scenarioDataFor(context(), caseInfo, scenario('a'), logger);
+
+		expect(vi.mocked(writeScenarioChanges).mock.calls[1][0].previous?.errors).toContain(
+			'not a JSON object',
+		);
+	});
+
 	it('leaves a service without an example to the LLM mock when its data does not seed', async () => {
 		vi.mocked(pickServices).mockResolvedValue(['google-sheets', 'jira']);
 		admin.seedWorld.mockImplementation(async (_tenant, slug) => {

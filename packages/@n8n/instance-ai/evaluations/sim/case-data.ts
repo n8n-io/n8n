@@ -7,6 +7,7 @@
 // that targets a resource the case never gives finds it missing.
 // ---------------------------------------------------------------------------
 
+import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -27,6 +28,7 @@ import {
 	type FailedTry,
 	pickServices,
 	SCENARIO_INSTRUCTIONS,
+	type ScenarioChanges,
 	writeCaseWorlds,
 	writeScenarioChanges,
 } from './setup-writers';
@@ -242,13 +244,20 @@ async function writeScenario(
 	if (services.length === 0) return { source, worlds: {}, arrivals: [], faults: [], notes: '' };
 	let previous: FailedTry | undefined;
 	for (let attempt = 1; attempt <= WRITE_TRIES; attempt++) {
-		const written = await writeScenarioChanges({
-			services,
-			caseWorlds: data.worlds,
-			userRequest: caseInfo.userRequest,
-			scenario,
-			previous,
-		});
+		let written: ScenarioChanges;
+		try {
+			written = await writeScenarioChanges({
+				services,
+				caseWorlds: data.worlds,
+				userRequest: caseInfo.userRequest,
+				scenario,
+				previous,
+			});
+		} catch (error) {
+			// An answer the writer cannot read back (arrival params that are no JSON object) gets the next try too.
+			previous = { answer: previous?.answer ?? {}, errors: getErrorMessage(error) };
+			continue;
+		}
 		const worlds = Object.fromEntries(
 			Object.entries(written.worlds).filter(([slug]) => services.some((s) => s.slug === slug)),
 		);
