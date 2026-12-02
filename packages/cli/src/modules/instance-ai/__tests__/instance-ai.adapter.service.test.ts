@@ -8388,7 +8388,7 @@ describe('createExecutionAdapter on engine v2', () => {
 
 			await expect(adapter.run('wf-1', undefined)).rejects.toBe(failure);
 			expect(mockTelemetry.track).toHaveBeenCalledWith(
-				'Builder executed workflow',
+				TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
 				expect.objectContaining({ workflow_id: 'wf-1', status: 'error', error: failure.message }),
 			);
 			expect(dataPlane.cancelExecution).not.toHaveBeenCalled();
