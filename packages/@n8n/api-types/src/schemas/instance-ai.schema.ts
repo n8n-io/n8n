@@ -1989,23 +1989,6 @@ export type UnpublishedWorkflowsReminderWorkflowStatus =
 /** The PostHog flag of the unpublished workflows reminder experiment. The editor and the server read it. */
 export const UNPUBLISHED_WORKFLOWS_REMINDER_FLAG = '160_unpublished_workflows_reminder';
 
-/** The modal opens again only after this many days. Every day is too often during a trial. */
-export const UNPUBLISHED_WORKFLOWS_REMINDER_INTERVAL_DAYS = 3;
-
-/**
- * `true` when the modal opened on `lastShownDay` and `day` is fewer than
- * {@link UNPUBLISHED_WORKFLOWS_REMINDER_INTERVAL_DAYS} days later. Both are local days as `YYYY-MM-DD`.
- * A last day after `day` (for example, after a time zone change) does not block the modal.
- */
-export function wasUnpublishedWorkflowsReminderShownRecently(
-	lastShownDay: string | undefined,
-	day: string,
-): boolean {
-	if (!lastShownDay) return false;
-	const elapsedDays = (Date.parse(day) - Date.parse(lastShownDay)) / (24 * 60 * 60 * 1000);
-	return elapsedDays >= 0 && elapsedDays < UNPUBLISHED_WORKFLOWS_REMINDER_INTERVAL_DAYS;
-}
-
 /** A workflow that the unpublished workflows reminder can offer. */
 export interface UnpublishedWorkflowsReminderCandidate {
 	id: string;
@@ -2021,18 +2004,11 @@ export interface UnpublishedWorkflowsReminderCandidatesResponse {
 	workflows: UnpublishedWorkflowsReminderCandidate[];
 	/** The user had a successful production run of a workflow before this check. */
 	userActivated: boolean;
-	/**
-	 * The day that the modal last opened, in any browser, when it opened too recently to open
-	 * again. Then `workflows` is empty.
-	 */
-	lastShownDay?: string;
 }
 
 /** The workflows that the last modal showed, with their current status, in the order of the modal. */
 export interface UnpublishedWorkflowsReminderShownResponse {
 	workflows: UnpublishedWorkflowsReminderCandidate[];
-	/** The day that the modal last opened. Not set when it never opened. */
-	lastShownDay?: string;
 }
 
 /**

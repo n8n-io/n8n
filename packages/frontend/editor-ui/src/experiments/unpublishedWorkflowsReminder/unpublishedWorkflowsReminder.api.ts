@@ -13,13 +13,11 @@ import { makeRestApiRequest, type IRestApiContext } from '@n8n/rest-api-client';
 export async function fetchUnpublishedWorkflowsReminderCandidates(
 	context: IRestApiContext,
 	projectId: string,
-	day: string,
 ): Promise<UnpublishedWorkflowsReminderCandidatesResponse> {
 	return await makeRestApiRequest<UnpublishedWorkflowsReminderCandidatesResponse>(
 		context,
 		'GET',
 		`/projects/${encodeURIComponent(projectId)}/unpublished-workflows-reminder/workflows`,
-		{ day },
 	);
 }
 
@@ -36,8 +34,8 @@ export async function fetchUnpublishedWorkflowsReminderStatuses(
 }
 
 /**
- * Stores the local day that the modal opened, so that no browser opens it again before the next interval,
- * and the workflows that it showed, for the workflow cards.
+ * Records that the modal opened now, so that no browser opens it again before the interval ends,
+ * and the workflows that it showed, for the workflow cards. The server stamps the time.
  */
 export async function markUnpublishedWorkflowsReminderShown(
 	context: IRestApiContext,

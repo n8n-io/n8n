@@ -51,7 +51,7 @@ const setNode: INode = {
 
 const nodes = [scheduleTrigger, setNode];
 
-const DAY = '2026-11-30';
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const stepRunData: Partial<IRunExecutionData> = {
 	startData: { destinationNode: { nodeName: 'Every day', mode: 'inclusive' } },
@@ -78,12 +78,11 @@ async function addTestRun(
 	);
 }
 
-async function fetchCandidates(user: User, day = DAY) {
+async function fetchCandidates(user: User) {
 	const project = await getPersonalProject(user);
 	const response = await testServer
 		.authAgentFor(user)
 		.get(`/projects/${project.id}/unpublished-workflows-reminder/workflows`)
-		.query({ day })
 		.expect(200);
 	return response.body.data.workflows;
 }
@@ -207,21 +206,36 @@ describe('GET /projects/:projectId/unpublished-workflows-reminder/workflows', ()
 		await addTestRun(workflow);
 		const project = await getPersonalProject(member);
 		const [shown] = await fetchCandidates(member);
+		const users = Container.get(UserRepository);
+		const backdate = async (ms: number) => {
+			const { settings } = await users.findOneByOrFail({ id: member.id });
+			await users.update(member.id, {
+				settings: {
+					...settings,
+					unpublishedWorkflowsReminder: {
+						lastShownAt: Date.now() - ms,
+						shownWorkflowIds: [shown.id],
+					},
+				},
+			});
+		};
 
 		await testServer
 			.authAgentFor(member)
 			.post(`/projects/${project.id}/unpublished-workflows-reminder/shown`)
-			.send({ day: DAY, workflows: [shown] })
+			.send({ workflowIds: [shown.id] })
 			.expect(200);
 
 		expect(await fetchCandidates(member)).toEqual([]);
-		expect(await fetchCandidates(member, '2026-12-02')).toEqual([]);
-		expect(await fetchCandidates(member, '2026-12-03')).toEqual([shown]);
-		const { settings } = await Container.get(UserRepository).findOneByOrFail({ id: member.id });
+		const { settings } = await users.findOneByOrFail({ id: member.id });
 		expect(settings?.unpublishedWorkflowsReminder).toEqual({
-			lastShownDay: DAY,
-			workflows: [shown],
+			lastShownAt: expect.any(Number),
+			shownWorkflowIds: [shown.id],
 		});
+		await backdate(3 * DAY_MS - 60_000);
+		expect(await fetchCandidates(member)).toEqual([]);
+		await backdate(3 * DAY_MS);
+		expect(await fetchCandidates(member)).toEqual([shown]);
 	});
 
 	it('returns the current status of the shown workflows, in the order of the modal', async () => {
@@ -237,7 +251,7 @@ describe('GET /projects/:projectId/unpublished-workflows-reminder/workflows', ()
 		await testServer
 			.authAgentFor(member)
 			.post(`/projects/${project.id}/unpublished-workflows-reminder/shown`)
-			.send({ day: DAY, workflows: shown })
+			.send({ workflowIds: shown.map((workflow: { id: string }) => workflow.id) })
 			.expect(200);
 
 		await addTestRun(fixedLater);
@@ -253,7 +267,6 @@ describe('GET /projects/:projectId/unpublished-workflows-reminder/workflows', ()
 				workflow.status,
 			]),
 		).toEqual([[fixedLater.id, 'ready']]);
-		expect(response.body.data.lastShownDay).toBe(DAY);
 	});
 
 	it('returns 404 for a user without a variant of the experiment flag', async () => {
@@ -263,7 +276,6 @@ describe('GET /projects/:projectId/unpublished-workflows-reminder/workflows', ()
 		await testServer
 			.authAgentFor(member)
 			.get(`/projects/${project.id}/unpublished-workflows-reminder/workflows`)
-			.query({ day: DAY })
 			.expect(404);
 	});
 
@@ -273,7 +285,6 @@ describe('GET /projects/:projectId/unpublished-workflows-reminder/workflows', ()
 		await testServer
 			.authAgentFor(instanceOwner)
 			.get(`/projects/${project.id}/unpublished-workflows-reminder/workflows`)
-			.query({ day: DAY })
 			.expect(403);
 	});
 
@@ -283,7 +294,6 @@ describe('GET /projects/:projectId/unpublished-workflows-reminder/workflows', ()
 		await testServer
 			.authAgentFor(otherMember)
 			.get(`/projects/${project.id}/unpublished-workflows-reminder/workflows`)
-			.query({ day: DAY })
 			.expect(403);
 	});
 });

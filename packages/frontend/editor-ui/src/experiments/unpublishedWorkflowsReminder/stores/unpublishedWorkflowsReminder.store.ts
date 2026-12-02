@@ -1,7 +1,6 @@
 // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 import {
 	UNPUBLISHED_WORKFLOWS_REMINDER_WORKFLOW_STATUSES,
-	wasUnpublishedWorkflowsReminderShownRecently,
 	type UnpublishedWorkflowsReminderCandidate,
 } from '@n8n/api-types';
 import { useStorage } from '@n8n/composables/useStorage';
@@ -52,26 +51,12 @@ export type UnpublishedWorkflowsReminderShownWorkflow = UnpublishedWorkflowsRemi
 	position: number;
 };
 
-/** The settings record of the last modal: its day and the workflows that it showed. */
+/** The workflows that the last modal showed, with their current status. */
 type ShownRecord = {
-	lastShownDay: string;
 	workflows: UnpublishedWorkflowsReminderCandidate[];
 };
 
-/**
- * Sent instead of the real day in test mode. It never matches a stored day, so the server does
- * not skip the check because the modal opened recently.
- */
-const TEST_MODE_DAY = '9999-12-31';
-
-/** The local calendar day as `YYYY-MM-DD`. */
-function localDay(now: number): string {
-	const date = new Date(now);
-	const pad = (value: number) => String(value).padStart(2, '0');
-	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-/** The workflows that the last modal showed, from the user settings, with their row position. */
+/** The workflows that the last modal showed, with their row position. */
 function toShownWorkflows(record: unknown): UnpublishedWorkflowsReminderShownWorkflow[] {
 	if (!isRecord(record) || !Array.isArray(record.workflows)) return [];
 	return record.workflows
@@ -127,7 +112,8 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 
 		/**
 		 * For manual testing only. A local override with the payload `{ "testMode": true }` skips
-		 * the session, interval, exposure and empty-check rules. A payload from PostHog does not count.
+		 * the session, exposure and empty-check rules, and does not stamp the modal on the server.
+		 * The server still applies the 3-day interval of a real modal. A payload from PostHog does not count.
 		 */
 		const localPayload = computed(
 			() => posthogStore.overrides[UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT.name]?.payload,
@@ -172,14 +158,6 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 			shownRecord.value = record;
 		}
 
-		/** Keeps the shown workflows and stores the day that another browser opened the modal. */
-		function saveLastShownDayLocally(lastShownDay: string) {
-			const workflows = shownWorkflows.value.map(
-				({ position: _position, ...workflow }) => workflow,
-			);
-			saveShownLocally({ lastShownDay, workflows });
-		}
-
 		/** The rows of the open modal. */
 		const modalWorkflows = ref<UnpublishedWorkflowsReminderShownWorkflow[]>([]);
 		const modalSurface = ref<UnpublishedWorkflowsReminderSurface>('workflows_list');
@@ -200,18 +178,6 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 				(treatmentVariant.value !== null || !hasSeen.value) &&
 				currentUserId.value !== undefined,
 		);
-
-		/**
-		 * The modal opened fewer than the interval days ago, in any browser. The user settings
-		 * load with the app, so this needs no request.
-		 */
-		function wasShownRecently(now = Date.now()): boolean {
-			if (isTestMode.value) return false;
-			return wasUnpublishedWorkflowsReminderShownRecently(
-				shownRecord.value?.lastShownDay,
-				localDay(now),
-			);
-		}
 
 		const canEvaluate = computed(
 			() => isTracking.value && (isTestMode.value || sessionReturn.value !== null),
@@ -317,7 +283,6 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 			if (checkRunning || checkDone || !canEvaluate.value || !userId || uiStore.isAnyModalOpen) {
 				return false;
 			}
-			if (wasShownRecently()) return false;
 			if (wasCheckedRecently(userId)) {
 				// This return is used up. The next return after the wait checks again.
 				sessionReturn.value = null;
@@ -344,21 +309,14 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 			// A failed project load is not a check.
 			if (!projectId) return false;
 
-			const day = isTestMode.value ? TEST_MODE_DAY : localDay(Date.now());
 			let candidates: UnpublishedWorkflowsReminderCandidate[];
 			let userActivated: boolean;
 			try {
+				// The server returns nothing while the modal opened too recently, in any browser.
 				const response = await fetchUnpublishedWorkflowsReminderCandidates(
 					rootStore.restApiContext,
 					projectId,
-					day,
 				);
-				// Another browser of the user opened the modal recently.
-				if (response.lastShownDay && !isTestMode.value) {
-					saveLastShownDayLocally(response.lastShownDay);
-					checkDone = true;
-					return false;
-				}
 				candidates = response.workflows;
 				userActivated = response.userActivated;
 			} catch {
@@ -411,7 +369,6 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 			if (!treatmentVariant.value) return false;
 
 			const record: ShownRecord = {
-				lastShownDay: day,
 				workflows: rows.map(({ id, name, status, updatedAt, testedAt }) => ({
 					id,
 					name,
@@ -422,14 +379,12 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 			};
 			saveShownLocally(record);
 			// The server merges both settings writes into one user row, so they run one after the
-			// other. Test mode does not send the record to the server, and its far-future day never
-			// blocks the next check, so the modal can open again.
+			// other. Test mode does not stamp, so it never blocks a later check by itself.
 			void seenSaved
 				.then(async () => {
 					if (isTestMode.value) return;
 					await markUnpublishedWorkflowsReminderShown(rootStore.restApiContext, projectId, {
-						day: record.lastShownDay,
-						workflows: record.workflows,
+						workflowIds: record.workflows.map((workflow) => workflow.id),
 					});
 				})
 				.catch(() => undefined);
@@ -459,14 +414,13 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 			const projectId = projectsStore.personalProject?.id;
 			if (!projectId) return;
 			try {
-				const { workflows, lastShownDay } = await fetchUnpublishedWorkflowsReminderStatuses(
+				const { workflows } = await fetchUnpublishedWorkflowsReminderStatuses(
 					rootStore.restApiContext,
 					projectId,
 				);
 				// The modal can store a new list during the request. Then the new list stays.
 				if (shownRecord.value !== record) return;
-				const day = lastShownDay ?? record?.lastShownDay;
-				if (day) saveShownLocally({ lastShownDay: day, workflows });
+				saveShownLocally({ workflows });
 			} catch {
 				// The cards keep the statuses from the modal.
 			}

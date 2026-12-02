@@ -114,9 +114,8 @@ describe('UnpublishedWorkflowsReminderService', () => {
 		executionPersistence,
 		userService,
 	);
-	const DAY = '2026-11-30';
 	const user = mock<User>({ id: 'user-1', settings: {} });
-	const candidates = async () => (await service.findCandidates(user, 'project-1', DAY)).workflows;
+	const candidates = async () => (await service.findCandidates(user, 'project-1')).workflows;
 
 	const workflow = (
 		id: string,
@@ -161,19 +160,36 @@ describe('UnpublishedWorkflowsReminderService', () => {
 			id: 'user-3',
 			settings: {
 				userActivated: true,
-				unpublishedWorkflowsReminder: { lastShownDay: DAY, workflows: [] },
+				unpublishedWorkflowsReminder: { lastShownAt: Date.now(), shownWorkflowIds: [] },
 			},
 		});
 
-		expect(await service.findCandidates(activated, 'project-1', DAY)).toEqual({
+		expect(await service.findCandidates(activated, 'project-1')).toEqual({
 			workflows: [],
 			userActivated: true,
 		});
-		expect(await service.findCandidates(shownToday, 'project-1', DAY)).toEqual({
+		expect(await service.findCandidates(shownToday, 'project-1')).toEqual({
 			workflows: [],
-			lastShownDay: DAY,
 			userActivated: true,
 		});
+	});
+
+	it('skips the scan for 3 days after the modal opened, in server time', async () => {
+		repository.findNeverPublishedTestedWorkflows.mockResolvedValue([]);
+		const shownAt = (msAgo: number) =>
+			mock<User>({
+				id: 'user-4',
+				settings: {
+					unpublishedWorkflowsReminder: { lastShownAt: Date.now() - msAgo, shownWorkflowIds: [] },
+				},
+			});
+		const DAY_MS = 24 * 60 * 60 * 1000;
+
+		await service.findCandidates(shownAt(3 * DAY_MS - 60_000), 'project-1');
+		expect(repository.findNeverPublishedTestedWorkflows).not.toHaveBeenCalled();
+
+		await service.findCandidates(shownAt(3 * DAY_MS), 'project-1');
+		expect(repository.findNeverPublishedTestedWorkflows).toHaveBeenCalledTimes(1);
 	});
 
 	it('leaves out a workflow that has only a trigger, or only disabled nodes besides it', async () => {

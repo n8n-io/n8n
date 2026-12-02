@@ -197,33 +197,22 @@ test.describe(
 			await expect(n8n.unpublishedWorkflowsReminderModal.getRow(workflow.name)).toBeVisible();
 		});
 
-		test('modal shows at most once every 3 days', async ({ n8n, api, setupRequirements }) => {
+		test('modal does not show again within 3 days', async ({ n8n, api, setupRequirements }) => {
 			await startLaterSession(api, setupRequirements, 'variant');
 			const workflow = await createScheduledWorkflow(api, 'success');
 
-			// The reload below must see the stored day, so the test waits for the save.
+			// The next check must see the stamp, so the test waits for the save.
 			const shownSave = n8n.unpublishedWorkflowsReminderModal.waitForShownSave();
 			await openWorkflowsAndCheck(n8n);
 			await expect(n8n.unpublishedWorkflowsReminderModal.getRow(workflow.name)).toBeVisible();
 			await shownSave;
 			await n8n.unpublishedWorkflowsReminderModal.close();
 
-			// A later session 2 days later does not check again: the day in the user settings blocks it.
-			// The browser clock moves forward, so the next check sends the new day to the server.
-			let checks = 0;
-			n8n.page.on('request', (request) => {
-				if (request.url().includes('/unpublished-workflows-reminder/workflows')) checks++;
-			});
-			await n8n.page.clock.setFixedTime(Date.now() + 2 * DAY_MS);
-			await n8n.page.reload();
-			await expect(n8n.workflows.cards.getWorkflow(workflow.name)).toBeVisible();
+			// A later session in the browser: the server stamped the time and returns nothing.
+			// The server clock decides, so the end of the interval is covered by the integration test.
+			await n8n.page.clock.setFixedTime(Date.now() + IDLE_MS);
+			expect(await openWorkflowsAndCheck(n8n)).toEqual([]);
 			await expect(n8n.unpublishedWorkflowsReminderModal.container).toBeHidden();
-			expect(checks).toBe(0);
-
-			// A later session 3 days later shows the modal again.
-			await n8n.page.clock.setFixedTime(Date.now() + 3 * DAY_MS);
-			await openWorkflowsAndCheck(n8n);
-			await expect(n8n.unpublishedWorkflowsReminderModal.getRow(workflow.name)).toBeVisible();
 		});
 	},
 );

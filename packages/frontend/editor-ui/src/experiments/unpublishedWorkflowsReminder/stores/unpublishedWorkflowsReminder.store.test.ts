@@ -1,14 +1,12 @@
 // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
-import {
-	wasUnpublishedWorkflowsReminderShownRecently,
-	type UnpublishedWorkflowsReminderCandidate,
-} from '@n8n/api-types';
+import type { UnpublishedWorkflowsReminderCandidate } from '@n8n/api-types';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { createPinia, setActivePinia } from 'pinia';
 import { nextTick, reactive } from 'vue';
 
 import { UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT } from '@/app/constants/experiments';
 import {
+	UNPUBLISHED_WORKFLOWS_REMINDER_EMPTY_CHECK_STORAGE_KEY,
 	UNPUBLISHED_WORKFLOWS_REMINDER_LAST_ACTIVE_STORAGE_KEY,
 	UNPUBLISHED_WORKFLOWS_REMINDER_MODAL_KEY,
 	UNPUBLISHED_WORKFLOWS_REMINDER_SEEN_CALLOUT,
@@ -92,14 +90,6 @@ vi.mock('@/experiments/unpublishedWorkflowsReminder/unpublishedWorkflowsReminder
 	markUnpublishedWorkflowsReminderShown: vi.fn(async () => undefined),
 }));
 
-/** The local day `count` days ago, as `YYYY-MM-DD`. */
-function daysAgo(count: number): string {
-	const date = new Date();
-	date.setDate(date.getDate() - count);
-	const pad = (value: number) => String(value).padStart(2, '0');
-	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
 const candidate = (
 	id: string,
 	status: UnpublishedWorkflowsReminderCandidate['status'],
@@ -120,25 +110,23 @@ function setUp({
 	createdAt = new Date(Date.now() - 2 * DAY_MS).toISOString(),
 	candidates = [candidate('ok', 'ready'), candidate('bad', 'failed')],
 	lastActiveMinutesAgo = 45,
-	lastShownDay,
+	shownRecently = false,
 }: {
 	variant?: string;
 	createdAt?: string;
 	candidates?: UnpublishedWorkflowsReminderCandidate[];
 	/** `null` for a browser without stored activity. */
 	lastActiveMinutesAgo?: number | null;
-	/** The day of the last modal, as the server stores it. */
-	lastShownDay?: string;
+	/** The server answers that the modal opened in the last 3 days. */
+	shownRecently?: boolean;
 }) {
 	flags[UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT.name] = variant;
 	users.current = { id: 'user-1', createdAt, settings: {} };
-	// Like the server: a recent modal answers with its day and no workflows.
-	const today = new Date().toLocaleDateString('en-CA');
-	vi.mocked(fetchUnpublishedWorkflowsReminderCandidates).mockResolvedValue(
-		lastShownDay && wasUnpublishedWorkflowsReminderShownRecently(lastShownDay, today)
-			? { workflows: [], userActivated: false, lastShownDay }
-			: { workflows: candidates, userActivated: false },
-	);
+	// Like the server: a recent modal answers with no workflows.
+	vi.mocked(fetchUnpublishedWorkflowsReminderCandidates).mockResolvedValue({
+		workflows: shownRecently ? [] : candidates,
+		userActivated: false,
+	});
 	if (lastActiveMinutesAgo !== null) {
 		localStorage.setItem(
 			UNPUBLISHED_WORKFLOWS_REMINDER_LAST_ACTIVE_STORAGE_KEY,
@@ -299,43 +287,37 @@ describe('unpublishedWorkflowsReminder store', () => {
 		expect(fetchUnpublishedWorkflowsReminderCandidates).toHaveBeenCalledTimes(1);
 	});
 
-	it('opens at most once every 3 days, and exposes the user only the first time', async () => {
+	it('does not open while the server says the modal opened recently, and exposes only once', async () => {
 		const exposures = () =>
 			mockTrack.mock.calls.filter(
 				([event]) => event === TELEMETRY_EVENT.WORKFLOW.UNPUBLISHED_WORKFLOWS_REMINDER_EXPOSED,
 			);
 		expect(await setUp({ variant: 'variant' }).evaluate('workflows_list')).toBe(true);
 
-		// A later session on the same day, and 2 days after the modal: the server says no.
+		// A later session within 3 days: the server answers with no workflows.
 		setActivePinia(createPinia());
-		expect(await setUp({ variant: 'variant', lastShownDay: daysAgo(0) }).evaluate('canvas')).toBe(
-			false,
+		expect(await setUp({ variant: 'variant', shownRecently: true }).evaluate('canvas')).toBe(false);
+		// The browser waits before it asks again, like after any empty answer.
+		expect(localStorage.getItem(UNPUBLISHED_WORKFLOWS_REMINDER_EMPTY_CHECK_STORAGE_KEY)).toMatch(
+			/^user-1:/,
 		);
-		setActivePinia(createPinia());
-		expect(await setUp({ variant: 'variant', lastShownDay: daysAgo(2) }).evaluate('canvas')).toBe(
-			false,
-		);
-
-		// A later session 3 days after the modal.
-		setActivePinia(createPinia());
-		expect(await setUp({ variant: 'variant', lastShownDay: daysAgo(3) }).evaluate('canvas')).toBe(
-			true,
-		);
-		expect(openModal).toHaveBeenCalledTimes(2);
+		expect(openModal).toHaveBeenCalledTimes(1);
 		expect(exposures()).toHaveLength(1);
 	});
 
-	it('tells the server the local day and the shown workflows, after the seen marker', async () => {
+	it('tells the server which workflows the modal showed, after the seen marker', async () => {
 		const store = setUp({ variant: 'variant' });
 		await store.evaluate('workflows_list');
 
-		const day = vi.mocked(fetchUnpublishedWorkflowsReminderCandidates).mock.calls[0][2];
-		expect(day).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+		expect(fetchUnpublishedWorkflowsReminderCandidates).toHaveBeenCalledWith(
+			expect.anything(),
+			'personal-project',
+		);
 		await vi.waitFor(() =>
 			expect(markUnpublishedWorkflowsReminderShown).toHaveBeenCalledWith(
 				expect.anything(),
 				'personal-project',
-				{ day, workflows: [candidate('ok', 'ready'), candidate('bad', 'failed')] },
+				{ workflowIds: ['ok', 'bad'] },
 			),
 		);
 		expect(store.getShownWorkflow('ok')?.status).toBe('ready');
@@ -346,7 +328,6 @@ describe('unpublishedWorkflowsReminder store', () => {
 		vi.mocked(fetchUnpublishedWorkflowsReminderCandidates).mockResolvedValueOnce({
 			workflows: [],
 			userActivated: false,
-			lastShownDay: daysAgo(1),
 		});
 
 		expect(await store.evaluate('workflows_list')).toBe(false);
@@ -431,13 +412,15 @@ describe('unpublishedWorkflowsReminder store', () => {
 	});
 
 	it('ignores a test-mode payload that comes from PostHog', async () => {
-		await setUp({ variant: 'variant' }).evaluate('workflows_list');
+		// Test mode would skip the wait after an empty check. A PostHog payload must not.
+		localStorage.setItem(
+			UNPUBLISHED_WORKFLOWS_REMINDER_EMPTY_CHECK_STORAGE_KEY,
+			`user-1:${Date.now()}`,
+		);
 		flagPayload = { testMode: true };
 
-		setActivePinia(createPinia());
-		expect(await setUp({ variant: 'variant', lastShownDay: daysAgo(0) }).evaluate('canvas')).toBe(
-			false,
-		);
+		expect(await setUp({ variant: 'variant' }).evaluate('canvas')).toBe(false);
+		expect(fetchUnpublishedWorkflowsReminderCandidates).not.toHaveBeenCalled();
 	});
 
 	it('does not expose again or open again in another open tab on the same day', async () => {
@@ -445,15 +428,13 @@ describe('unpublishedWorkflowsReminder store', () => {
 		await nextTick();
 		expect(localStorage.getItem(UNPUBLISHED_WORKFLOWS_REMINDER_SEEN_STORAGE_KEY)).toBe('user-1');
 
-		// Another tab: a fresh store, and its settings loaded before the modal. The server
-		// knows the day of the modal.
+		// Another tab: a fresh store. The server knows that the modal opened.
 		dismissed.clear();
 		setActivePinia(createPinia());
 		const otherTab = setUp({ variant: 'variant' });
 		vi.mocked(fetchUnpublishedWorkflowsReminderCandidates).mockResolvedValueOnce({
 			workflows: [],
 			userActivated: false,
-			lastShownDay: daysAgo(0),
 		});
 		mockTrack.mockClear();
 		expect(await otherTab.evaluate('canvas')).toBe(false);
@@ -475,7 +456,6 @@ describe('unpublishedWorkflowsReminder store', () => {
 		dismissed.add(UNPUBLISHED_WORKFLOWS_REMINDER_SEEN_CALLOUT);
 		vi.mocked(fetchUnpublishedWorkflowsReminderStatuses).mockResolvedValueOnce({
 			workflows: [candidate('bad', 'ready')],
-			lastShownDay: '2026-11-28',
 		});
 
 		await store.refreshCardStatuses();
@@ -497,7 +477,7 @@ describe('unpublishedWorkflowsReminder store', () => {
 		dismissed.add(UNPUBLISHED_WORKFLOWS_REMINDER_SEEN_CALLOUT);
 		vi.mocked(fetchUnpublishedWorkflowsReminderStatuses).mockImplementationOnce(async () => {
 			await store.evaluate('workflows_list');
-			return { workflows: [], lastShownDay: '2026-11-28' };
+			return { workflows: [] };
 		});
 
 		await store.refreshCardStatuses();

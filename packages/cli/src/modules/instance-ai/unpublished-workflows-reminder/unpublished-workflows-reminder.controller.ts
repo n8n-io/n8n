@@ -1,14 +1,13 @@
 // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 import {
 	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG,
-	UnpublishedWorkflowsReminderDayDto,
 	UnpublishedWorkflowsReminderShownDto,
 	type UnpublishedWorkflowsReminderCandidatesResponse,
 	type UnpublishedWorkflowsReminderShownResponse,
 } from '@n8n/api-types';
 import { PostHogClient } from '@n8n/backend-services';
 import type { AuthenticatedRequest, User } from '@n8n/db';
-import { Body, Get, Post, ProjectScope, Query, RestController } from '@n8n/decorators';
+import { Body, Get, Post, ProjectScope, RestController } from '@n8n/decorators';
 import { NotFoundError } from '@n8n/errors';
 import type { Response } from 'express';
 
@@ -24,21 +23,15 @@ export class UnpublishedWorkflowsReminderController {
 	/**
 	 * Unpublished workflows of the user's personal project that the unpublished workflows reminder can offer.
 	 * Only users with a variant of the experiment flag get them. Control is a variant too,
-	 * because its exposure also needs the workflows.
+	 * because its exposure also needs the workflows. Empty while the modal opened too recently.
 	 */
 	@Get('/workflows')
 	@ProjectScope('workflow:list')
 	async listWorkflows(
 		req: AuthenticatedRequest<{ projectId: string }>,
-		_res: Response,
-		@Query query: UnpublishedWorkflowsReminderDayDto,
 	): Promise<UnpublishedWorkflowsReminderCandidatesResponse> {
 		await this.ensureInExperiment(req.user);
-		return await this.unpublishedWorkflowsReminder.findCandidates(
-			req.user,
-			req.params.projectId,
-			query.day,
-		);
+		return await this.unpublishedWorkflowsReminder.findCandidates(req.user, req.params.projectId);
 	}
 
 	/**
@@ -56,12 +49,11 @@ export class UnpublishedWorkflowsReminderController {
 				req.user,
 				req.params.projectId,
 			),
-			lastShownDay: req.user.settings?.unpublishedWorkflowsReminder?.lastShownDay,
 		};
 	}
 
 	/**
-	 * Records that the modal opened on this day, so that no browser opens it again before the next interval,
+	 * Records that the modal opened now, so that no browser opens it again before the interval ends,
 	 * and which workflows it showed, so that the workflow cards highlight them in every browser.
 	 */
 	@Post('/shown')

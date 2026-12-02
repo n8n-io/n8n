@@ -4,8 +4,8 @@ import type {
 	UnpublishedWorkflowsReminderCandidatesResponse,
 	UnpublishedWorkflowsReminderShownDto,
 } from '@n8n/api-types';
-import { wasUnpublishedWorkflowsReminderShownRecently } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import { Time } from '@n8n/constants';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ForbiddenError } from '@n8n/errors';
@@ -30,6 +30,9 @@ import {
  * shows 3, and most new users have only one unpublished workflow.
  */
 const MAX_CANDIDATE_WORKFLOWS = 5;
+
+/** The modal opens again only after 3 days, in server time. Every day is too often during a trial. */
+const SHOWN_INTERVAL_MS = 3 * Time.days.toMilliseconds;
 /**
  * Tested, unpublished workflows that one check loads, before the node and trigger checks. This
  * keeps the check fast for a user with many workflows. Most new users have only a few.
@@ -64,19 +67,18 @@ export class UnpublishedWorkflowsReminderService {
 	 * not archived, with a trigger, and with a finished test run by the user or the Assistant.
 	 * The last full run decides the status. Without a full run, the last run of single steps
 	 * decides it. Workflows that never ran, or that have only a trigger, are left out. The
-	 * order is the order of the last test run, newest first. Nothing when the modal opened
-	 * too recently before `day`.
+	 * order is the order of the last test run, newest first. Nothing while the modal opened
+	 * too recently, so the scan does not run then.
 	 */
 	async findCandidates(
 		user: User,
 		projectId: string,
-		day: string,
 	): Promise<UnpublishedWorkflowsReminderCandidatesResponse> {
 		await this.ensurePersonalProject(user, projectId);
-		const lastShownDay = user.settings?.unpublishedWorkflowsReminder?.lastShownDay;
 		const userActivated = user.settings?.userActivated === true;
-		if (wasUnpublishedWorkflowsReminderShownRecently(lastShownDay, day)) {
-			return { workflows: [], lastShownDay, userActivated };
+		const lastShownAt = user.settings?.unpublishedWorkflowsReminder?.lastShownAt;
+		if (lastShownAt !== undefined && Date.now() - lastShownAt < SHOWN_INTERVAL_MS) {
+			return { workflows: [], userActivated };
 		}
 		return { workflows: await this.classifyWorkflows(projectId), userActivated };
 	}
@@ -91,23 +93,21 @@ export class UnpublishedWorkflowsReminderService {
 		projectId: string,
 	): Promise<UnpublishedWorkflowsReminderCandidate[]> {
 		await this.ensurePersonalProject(user, projectId);
-		const shownIds = (user.settings?.unpublishedWorkflowsReminder?.workflows ?? []).map(
-			(workflow) => workflow.id,
-		);
+		const shownIds = user.settings?.unpublishedWorkflowsReminder?.shownWorkflowIds ?? [];
 		if (shownIds.length === 0) return [];
 		const current = await this.classifyWorkflows(projectId, shownIds);
 		return shownIds.flatMap((id) => current.find((workflow) => workflow.id === id) ?? []);
 	}
 
-	/** Stores the day on the user, so that every browser of the user waits for the next interval. */
+	/** Stamps the time on the user, so that every browser of the user waits for the interval. */
 	async markShown(
 		user: User,
 		projectId: string,
-		{ day, workflows }: UnpublishedWorkflowsReminderShownDto,
+		{ workflowIds }: UnpublishedWorkflowsReminderShownDto,
 	): Promise<void> {
 		await this.ensurePersonalProject(user, projectId);
 		await this.userService.updateSettings(user.id, {
-			unpublishedWorkflowsReminder: { lastShownDay: day, workflows },
+			unpublishedWorkflowsReminder: { lastShownAt: Date.now(), shownWorkflowIds: workflowIds },
 		});
 	}
 
