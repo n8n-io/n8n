@@ -127,6 +127,9 @@ test('real manifest resolves every name and message and joins deprecation notice
 	const { manifest, unresolved } = buildManifest();
 	assert.deepEqual(unresolved, [], 'the scan could not resolve these; fix the script or the code');
 	assert.match(manifest.n8nVersion, /^\d+\.\d+\.\d+/);
+	assert.equal(manifest.schemaVersion, 1);
+	assert.equal(manifest.complete, true);
+	assert.deepEqual(manifest.unresolved, []);
 	assert.ok(manifest.vars.length > 500, `only ${manifest.vars.length} vars found`);
 	assert.equal(manifest.count, manifest.vars.length);
 	assert.ok(

@@ -160,6 +160,8 @@ jobs:
   #   never pages the release captain. It alerts #alerts-build itself.
   # - It uploads only the env-vars.json asset to the versioned release. It
   #   does not touch tags or the track (stable/beta) releases.
+  # release-env-vars-manifest-dry-run.yml runs the same steps without a
+  # release. Keep the two in sync.
   attach-env-vars-manifest:
     name: Attach env vars manifest to release
     needs: [determine-version-info, create-github-release]

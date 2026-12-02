@@ -188,6 +188,10 @@ jobs:
               scripts/*.test.mjs
               scripts/env-vars-manifest.mjs
               packages/**/*.config.ts
+              packages/**/*-config.ts
+              packages/@n8n/config/src/index.ts
+              packages/core/src/execution-engine/ssh-clients-manager.ts
+              packages/cli/src/modules/breaking-changes/rules/v3/unverified-packages.rule.ts
               packages/**/*.constants.ts
               packages/cli/src/deprecation/**
               scripts/cloud-session*.mjs

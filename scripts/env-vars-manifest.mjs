@@ -22,6 +22,8 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DEPRECATIONS_FILE = 'packages/cli/src/deprecation/deprecation.service.ts';
 const SKIP_DIRS = new Set(['node_modules', 'dist', '__tests__', 'test', 'tests']);
 const ENV_NAME = /^[A-Z][A-Z0-9_]*$/;
+// Increase on a change that breaks consumers (a removed or renamed field).
+const SCHEMA_VERSION = 1;
 
 const isSourceFile = (name) => /\.ts$/.test(name) && !/\.(test|spec|d)\.ts$/.test(name);
 
@@ -247,7 +249,18 @@ export function buildManifest(root = ROOT) {
 	vars.sort((a, b) => a.name.localeCompare(b.name) || a.file.localeCompare(b.file));
 	const { version } = JSON.parse(readFileSync(join(root, 'packages/cli/package.json'), 'utf8'));
 	const uniqueCount = new Set(vars.map((v) => v.name)).size;
-	return { manifest: { n8nVersion: version, count: vars.length, uniqueCount, vars }, unresolved };
+	// `complete` and `unresolved` let a consumer refuse a partial manifest
+	// instead of reading a left-out name as a removed variable.
+	const manifest = {
+		schemaVersion: SCHEMA_VERSION,
+		n8nVersion: version,
+		complete: unresolved.length === 0,
+		unresolved,
+		count: vars.length,
+		uniqueCount,
+		vars,
+	};
+	return { manifest, unresolved };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

@@ -1,0 +1,60 @@
+name: 'Release: Env vars manifest dry run'
+# Runs the steps of the attach-env-vars-manifest job in release-publish.yml
+# for one ref, without a release. The manifest is a workflow artifact. This
+# workflow has read-only permissions and never writes to a release.
+# Keep the steps in sync with that job.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch, tag or SHA to scan (e.g. master or n8n@3.6.0). It must contain scripts/env-vars-manifest.mjs.'
+        required: true
+        default: master
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  dry-run:
+    name: Generate env vars manifest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: ./.github/actions/setup-nodejs
+        with:
+          build-command: ''
+          install-command: ''
+
+      - name: Install script dependencies
+        run: |
+          VERSION=$(node -p "require('./package.json').devDependencies.typescript")
+          npm install --no-save --no-package-lock --ignore-scripts --prefix scripts "typescript@${VERSION}"
+
+      - name: Generate manifest
+        id: generate
+        continue-on-error: true
+        run: node scripts/env-vars-manifest.mjs --out env-vars.json
+
+      - name: Upload manifest
+        if: hashFiles('env-vars.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: env-vars
+          path: env-vars.json
+
+      # The release job only alerts. Here, fail the run so that the person who
+      # started it sees that the manifest is incomplete.
+      - name: Fail on an incomplete manifest
+        if: steps.generate.outcome == 'failure'
+        run: |
+          echo "::error::The manifest is missing or incomplete. See the Generate manifest step."
+          exit 1
