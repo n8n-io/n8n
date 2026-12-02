@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "preview:assistant": "node recipes/assistant/preview.mjs",
     "test": "node --test"
   }
 }

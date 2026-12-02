@@ -27,17 +27,19 @@ Run `pnpm --filter @n8n/packaging test` to test the packer. On macOS, first run
 
 ## Build the Assistant volume locally
 
-Start with a built checkout and an empty working directory. The recipe needs
-Docker Buildx. Its Dockerfile uses a Linux AMD64 Node 24 base image for
-installation and smoke testing.
+Start with a built checkout. The recipe needs Docker Buildx. Its Dockerfile
+uses a Linux AMD64 Node 24 base image for installation and smoke testing.
 
 ```sh
-work=$(mktemp -d)
-version=3.0.0-local
-node packages/packaging/recipes/assistant/stage-input.mjs "$work/input"
-node packages/packaging/cli.mjs --recipe assistant --version "$version" \
-  --input "$work/input" --output "$work/output"
+pnpm --filter @n8n/packaging preview:assistant
 ```
+
+The command runs the same staging script and packer as the preview workflow.
+It reads the version from the built checkout and prints the tarball path,
+SHA-256, and output directory. Each run keeps its tarball in a new directory
+under the Git-ignored `packages/packaging/.output/` by default. Use
+`--output <directory>` to choose a destination, or `--source <built-checkout>`
+to use the build outputs from a separate checkout. Nothing is uploaded.
 
 The smoke test links `node_modules` from a read-only mount and builds a sample
 workflow with networking disabled. It does not create a sandbox on stage.
