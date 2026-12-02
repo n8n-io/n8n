@@ -775,12 +775,13 @@ export function buildThreadArtifactsBlock(
 					...handoffLines,
 				]
 			: []),
-		...(gatewayActionLines.length > 0
-			? [GATEWAY_ACTIONS_HEADER, ...gatewayActionLines, GATEWAY_ACTIONS_GUIDANCE]
-			: []),
 		currentGuidance,
 		pendingAgentGuidance,
 		inspectGuidance,
+		// Last: the actions ask to change and run, which the general guidance above holds back.
+		...(gatewayActionLines.length > 0
+			? [GATEWAY_ACTIONS_HEADER, ...gatewayActionLines, GATEWAY_ACTIONS_GUIDANCE]
+			: []),
 	]
 		.filter(Boolean)
 		.join('\n');

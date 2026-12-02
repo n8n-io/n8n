@@ -1216,6 +1216,16 @@ describe('buildThreadArtifactsBlock', () => {
 			expect(prose).toContain('MCP server on Gateway credits');
 		});
 
+		// The general line tells the model not to run or change the listed items, and the
+		// actions ask for exactly that, so their guidance must come after it.
+		it('puts the action guidance after the general guidance', () => {
+			const prose = proseOf(buildThreadArtifactsBlock(undefined, [searchTheWeb]));
+
+			expect(prose.indexOf('same test input')).toBeGreaterThan(
+				prose.indexOf('Do not inspect, run, change'),
+			);
+		});
+
 		// The editor hand-off text does not fit: the user did not open the thread from
 		// the editor, and the request is to change and run the workflow.
 		it('does not present the chosen actions as an editor hand-off', () => {

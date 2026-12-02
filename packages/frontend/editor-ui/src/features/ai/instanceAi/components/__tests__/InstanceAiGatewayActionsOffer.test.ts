@@ -3,8 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { createComponentRenderer } from '@/__tests__/render';
-import InstanceAiGatewayActionsOffer from '../InstanceAiGatewayActionsOffer.vue';
-import type { GatewayActionChip } from '../../gatewayActionsOffer';
+import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import InstanceAiGatewayActionsOffer from '@/features/ai/instanceAi/components/InstanceAiGatewayActionsOffer.vue';
+import type { GatewayActionChip } from '@/features/ai/instanceAi/gatewayActionsOffer';
 
 const searchTheWeb: GatewayActionChip = {
 	slug: 'n8n-connect-search-the-web',
@@ -25,6 +26,13 @@ const renderComponent = createComponentRenderer(InstanceAiGatewayActionsOffer);
 describe('InstanceAiGatewayActionsOffer', () => {
 	beforeEach(() => {
 		setActivePinia(createTestingPinia());
+	});
+
+	// Startup does not wait for the node types, and each chip shows its node's icon.
+	it('loads the node types for the chip icons', () => {
+		renderComponent({ props: { chips: [searchTheWeb] } });
+
+		expect(useNodeTypesStore().loadNodeTypesIfNotLoaded).toHaveBeenCalled();
 	});
 
 	it('asks to add tools that Gateway credits cover, and shows one chip for each action', () => {

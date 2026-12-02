@@ -15,7 +15,7 @@ import type { AssistantMentionSelection } from '@/features/ai/assistant-at-menti
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type { INodeTypeDescription } from 'n8n-workflow';
 import type { InstanceAiElementAttachment } from '@n8n/api-types';
-import type { GatewayActionChip } from '../../gatewayActionsOffer';
+import type { GatewayActionChip } from '@/features/ai/instanceAi/gatewayActionsOffer';
 
 const telemetryTrack = vi.hoisted(() => vi.fn());
 
@@ -879,6 +879,12 @@ describe('Gateway credits action attachments', () => {
 		expect(attachments).toEqual([searchTheWeb]);
 	});
 
+	it('loads the node types for the action icon', () => {
+		renderAttachmentPreview({ props: { attachment: searchTheWeb } });
+
+		expect(useNodeTypesStore().loadNodeTypesIfNotLoaded).toHaveBeenCalled();
+	});
+
 	it('shows an action with its title, as in the sent message', () => {
 		const { getByTestId } = renderAttachmentPreview({ props: { attachment: searchTheWeb } });
 
@@ -941,6 +947,22 @@ describe('InstanceAiInput — Gateway credits actions in the mention menu', () =
 		await waitFor(() =>
 			expect(toValue(mentionGatewayActionsOptions?.attachedSlugs)).toEqual([searchTheWeb.slug]),
 		);
+	});
+
+	// A refused pick adds nothing, so the offer and the typed query stay as they were.
+	it('keeps the action in the offer and the typed query when the draft is at the attachment limit', async () => {
+		const { getByRole, getByTestId, queryByTestId } = renderMentionsInput({
+			props: { reservedAttachmentCount: 10 },
+		});
+		const store = useInstanceAiStore();
+		await userEvent.type(getByRole('textbox'), '@sea');
+
+		await userEvent.click(getByTestId('mention-picker-select-gateway-action'));
+
+		expect(queryByTestId('attachment-preview-gateway-action')).toBeNull();
+		expect(store.pendingComposerAttachments).toEqual([]);
+		expect(store.menuGatewayActionSlugs).toEqual([]);
+		expect(getByRole('textbox')).toHaveValue('@sea');
 	});
 
 	it('keeps a picked action out of the offer again when a refused send restores the draft', async () => {

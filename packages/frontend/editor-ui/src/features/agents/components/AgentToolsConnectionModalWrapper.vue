@@ -858,10 +858,13 @@ function connectedToolItem(entry: WorkingToolEntry): ToolConnectionItem | null {
 
 /**
  * A Gateway credits action belongs with the other Gateway credits tools, not
- * with the Connectors. Search on "All" then shows it in that group too.
+ * with the Connectors. Search on "All" then shows it in that group too. While
+ * Gateway credits are off that tab is gone, so a saved action stays a Connector.
  */
 function mcpServerCategory(server: McpRegistryServerResponse | undefined): ToolCategoryKey {
-	return server?.aiGatewayKind === 'action' ? 'n8n-connect' : 'mcp';
+	return server?.aiGatewayKind === 'action' && settingsStore.isAiGatewayEnabled
+		? 'n8n-connect'
+		: 'mcp';
 }
 
 function connectedMcpItem(entry: WorkingMcpServerEntry): ToolConnectionItem | null {

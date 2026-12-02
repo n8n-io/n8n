@@ -416,6 +416,16 @@ const mentionGatewayActions = useMentionGatewayActions({
 
 /** An action from the @ menu becomes the same chip as an offer chip, through the same staging. */
 async function handleGatewayActionMention(action: GatewayActionChip): Promise<void> {
+	// Checked here as well as in the staging watch, so a refused pick keeps the typed
+	// query and leaves the action in the offer.
+	if (gatewayActionSlugs.value.includes(action.slug)) {
+		await mentions.clearActiveRange();
+		return;
+	}
+	if (isAtAttachmentLimit()) {
+		showAttachmentLimitError();
+		return;
+	}
 	instanceAiStore.stageGatewayAction(toGatewayActionAttachment(action));
 	if (!instanceAiStore.menuGatewayActionSlugs.includes(action.slug)) {
 		instanceAiStore.setMenuGatewayActionSlugs([

@@ -1436,6 +1436,28 @@ describe('AgentToolsConnectionModalWrapper', () => {
 				});
 			});
 
+			// The Gateway credits tab is gone then, so the action stays findable under Connectors.
+			it('lists a saved action under Connectors while Gateway credits are off', async () => {
+				settingsStore.isAiGatewayEnabled = false;
+				fetchMcpRegistryCatalogMock.mockResolvedValue([readWebPage]);
+				render([], vi.fn(), [
+					{
+						name: 'Read web page',
+						url: 'https://gateway.example.com/v1/gateway/mcp/read-web-page',
+						transport: 'streamableHttp',
+						authentication: 'none',
+						credential: AI_GATEWAY_MANAGED_TAG,
+						metadata: { nodeTypeName: readWebPage.nodeTypeName },
+					},
+				]);
+				await flushPromises();
+
+				expect(modalAttrs.categories as string[]).not.toContain('n8n-connect');
+				expect(getItems().find((item) => item.id.startsWith('mcp:'))).toMatchObject({
+					category: 'mcp',
+				});
+			});
+
 			// The stored action rows stay while Gateway credits are off, so the modal hides them.
 			it('lists no action while Gateway credits are off', async () => {
 				settingsStore.isAiGatewayEnabled = false;

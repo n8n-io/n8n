@@ -5,15 +5,18 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { getWorkflow } from '@/app/api/workflows';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { getAgent } from '@/features/agents/composables/useAgentApi';
-import type { ArtifactTurn } from '../artifactTurns';
-import { getBuildResult, getExecutionResultsByWorkflow } from '../canvasPreview.utils';
+import type { ArtifactTurn } from '@/features/ai/instanceAi/artifactTurns';
+import {
+	getBuildResult,
+	getExecutionResultsByWorkflow,
+} from '@/features/ai/instanceAi/canvasPreview.utils';
 import {
 	agentChangeOf,
 	agentToOfferNodes,
 	getGatewayActionsOffer,
 	matchGatewayActions,
 	type GatewayActionsOfferNode,
-} from '../gatewayActionsOffer';
+} from '@/features/ai/instanceAi/gatewayActionsOffer';
 import { useGatewayActionChips } from './useGatewayActionChips';
 
 export interface UseGatewayActionsOfferOptions {
@@ -113,6 +116,7 @@ export function useGatewayActionsOffer(options: UseGatewayActionsOfferOptions) {
 			if (target.value?.key !== current.key) return;
 			builtNodes.value = nodes;
 		} catch {
+			if (target.value?.key !== current.key) return;
 			builtNodes.value = undefined;
 		}
 	}

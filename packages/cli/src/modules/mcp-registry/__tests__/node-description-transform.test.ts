@@ -899,6 +899,20 @@ describe('Gateway credits action', () => {
 		expect(node?.defaults).toEqual({ name: 'Read web page' });
 	});
 
+	// An action has no native node, and it needs no account or API key.
+	it('tells the builder what the action is for, not to prefer it over a native node', () => {
+		const node = serverToNodeDescription(
+			readWebPageAiGatewayActionMockServer,
+			deepCopy(baseDescription),
+			isKnownCredentialType,
+		);
+
+		const hint = node?.builderHint?.searchHint;
+		expect(hint).not.toContain('native action node');
+		expect(hint).toContain('Gateway credits action');
+		expect(hint).toContain('AI Agent');
+	});
+
 	it('leaves the alias of a vendor AI Gateway server unchanged', () => {
 		const node = serverToNodeDescription(
 			{ ...firecrawlAiGatewayMockServer, tags: ['web-scraping'] },

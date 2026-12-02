@@ -8,7 +8,7 @@ vi.mock('@/features/shared/toolsConnection/mcpRegistry.api', () => ({
 }));
 vi.mock('@n8n/stores/useRootStore', () => ({ useRootStore: () => ({ restApiContext: {} }) }));
 
-import { useGatewayActionChips } from '../useGatewayActionChips';
+import { useGatewayActionChips } from '@/features/ai/instanceAi/composables/useGatewayActionChips';
 
 const searchTheWeb = {
 	slug: 'n8n-connect-search-the-web',

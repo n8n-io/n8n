@@ -1,7 +1,10 @@
 import { ref } from 'vue';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { fetchMcpRegistryCatalog } from '@/features/shared/toolsConnection/mcpRegistry.api';
-import { toGatewayActionChips, type GatewayActionChip } from '../gatewayActionsOffer';
+import {
+	toGatewayActionChips,
+	type GatewayActionChip,
+} from '@/features/ai/instanceAi/gatewayActionsOffer';
 
 /**
  * The active Gateway credits actions, loaded on the first `load()`. A failed

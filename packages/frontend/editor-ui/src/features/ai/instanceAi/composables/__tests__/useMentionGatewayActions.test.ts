@@ -15,7 +15,7 @@ vi.mock('@/app/stores/aiGateway.store', () => ({ useAiGatewayStore: () => aiGate
 vi.mock('@n8n/stores/settings.store', () => ({ useSettingsStore: () => settings }));
 vi.mock('@n8n/stores/useRootStore', () => ({ useRootStore: () => ({ restApiContext: {} }) }));
 
-import { useMentionGatewayActions } from '../useMentionGatewayActions';
+import { useMentionGatewayActions } from '@/features/ai/instanceAi/composables/useMentionGatewayActions';
 
 function action(slug: string): McpRegistryServerResponse {
 	return {

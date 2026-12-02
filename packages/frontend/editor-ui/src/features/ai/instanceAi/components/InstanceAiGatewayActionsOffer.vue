@@ -8,8 +8,9 @@
 import { N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import NodeIcon from '@/app/components/NodeIcon.vue';
+import { useNodeTypesLoad } from '@/app/composables/useNodeTypesLoad';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
-import type { GatewayActionChip } from '../gatewayActionsOffer';
+import type { GatewayActionChip } from '@/features/ai/instanceAi/gatewayActionsOffer';
 
 withDefaults(
 	defineProps<{
@@ -26,6 +27,8 @@ defineEmits<{
 
 const i18n = useI18n();
 const nodeTypesStore = useNodeTypesStore();
+// The chip icons read the node types, which startup does not wait for.
+useNodeTypesLoad();
 </script>
 
 <template>
@@ -70,7 +73,7 @@ const nodeTypesStore = useNodeTypesStore();
 </template>
 
 <style module lang="scss">
-@use '../../shared/styles/prompt-suggestion-buttons' as promptSuggestions;
+@use '@/features/ai/shared/styles/prompt-suggestion-buttons' as promptSuggestions;
 
 /* No card: the offer continues the reply text above it. */
 .root {

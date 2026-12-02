@@ -562,6 +562,67 @@ describe('AssistantAtMentionPicker', () => {
 			expect(emitted()['select-gateway-action']).toEqual([[readWebPage]]);
 		});
 
+		// The section name is shared by all actions, so a match on it would list every action.
+		it('does not match an action on the section name', async () => {
+			const { findByText, queryByText } = renderWithActions('credits');
+
+			await findByText('No results');
+
+			expect(queryByText('Search the web')).toBeNull();
+			expect(queryByText('Read web page')).toBeNull();
+		});
+
+		it('counts only the mention rows in the result position', async () => {
+			setActivePinia(createTestingPinia({ stubActions: true }));
+			const { useWorkflowsListStore } = await import('@/app/stores/workflowsList.store');
+			vi.mocked(useWorkflowsListStore().searchWorkflows).mockResolvedValue([
+				{ id: 'w1', name: 'Orders' },
+			] as never);
+			const { findByText, emitted } = renderComponent({
+				props: {
+					modelValue: true,
+					query: 'ord',
+					projectId: 'project-1',
+					gatewayActions: [{ ...readWebPage, tags: ['orders'] }],
+				},
+			});
+
+			await findByText(/Read web page/);
+			await userEvent.click(await findByText('Orders'));
+
+			const selection = (emitted().select as unknown[][] | undefined)?.[0]?.[0];
+			expect(selection).toMatchObject({ telemetry: { resultPosition: 1 } });
+		});
+
+		it('shows a loading row under the section while the other rows load', async () => {
+			setActivePinia(createTestingPinia());
+			const { useRecentWorkflowsStore } = await import('@/app/stores/recentWorkflows.store');
+			vi.mocked(useRecentWorkflowsStore().resolveRecentWorkflows).mockReturnValue(
+				new Promise(() => {}),
+			);
+			const { findByText, getAllByRole } = renderComponent({
+				props: {
+					modelValue: true,
+					query: '',
+					projectId: 'project-1',
+					gatewayActions: [readWebPage],
+				},
+			});
+
+			expect(await findByText('Gateway credits actions')).toBeVisible();
+			expect(await findByText('Loading...')).toBeVisible();
+			expect(getAllByRole('menuitem')).toHaveLength(2);
+		});
+
+		it('shows the empty text under the section when there are no other rows', async () => {
+			const { findByText } = renderComponent({
+				props: { modelValue: true, query: '', gatewayActions: [readWebPage] },
+			});
+
+			expect(await findByText('Gateway credits actions')).toBeVisible();
+			expect(await findByText('No recent workflows')).toBeVisible();
+		});
+
 		it('shows no section without actions', async () => {
 			const { findByText, queryByText } = renderWithActions('', []);
 

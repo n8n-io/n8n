@@ -10,7 +10,7 @@ import {
 	toGatewayActionChips,
 	type GatewayActionChip,
 	type GatewayActionsOfferInput,
-} from '../gatewayActionsOffer';
+} from '@/features/ai/instanceAi/gatewayActionsOffer';
 
 const searchTheWeb: GatewayActionChip = {
 	slug: 'n8n-connect-search-the-web',

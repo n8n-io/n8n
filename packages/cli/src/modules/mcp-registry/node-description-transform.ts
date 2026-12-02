@@ -474,7 +474,10 @@ export function serverToNodeDescription(
 	if (server.aiGateway) addAiGatewayChoice(description, server, server.aiGateway);
 	description.builderHint = {
 		...description.builderHint,
-		searchHint: `Agent-optimised ${server.title} integration. When wiring an ai_tool to an AI Agent for ${server.title}, use THIS node, not the native action node — this variant exposes ${server.title}'s tools in the shape AI Agents expect and ships pre-configured connection details.`,
+		// An action has no native node to compare with, so its hint says what it is for.
+		searchHint: isAiGatewayAction(server)
+			? `Gateway credits action: ${server.title}. Wire it as an ai_tool of an AI Agent. It runs on Gateway credits, so it needs no account or API key.`
+			: `Agent-optimised ${server.title} integration. When wiring an ai_tool to an AI Agent for ${server.title}, use THIS node, not the native action node — this variant exposes ${server.title}'s tools in the shape AI Agents expect and ships pre-configured connection details.`,
 	};
 
 	return description;

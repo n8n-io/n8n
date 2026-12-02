@@ -50,6 +50,7 @@ const RETRY_SOURCES_ITEM_ID = 'retry-sources';
 const ERROR_ITEM_PREFIX = 'error:';
 const LOADING_ITEM_PREFIX = 'loading:';
 const GATEWAY_SECTION_ID = 'gateway-credits';
+const SOURCES_LOADING_ITEM_ID = 'state:sources-loading';
 const GATEWAY_ACTION_ITEM_PREFIX = 'gateway-action:';
 
 type MentionMenuItem = DropdownMenuItemProps<string, MentionMenuData>;
@@ -197,10 +198,13 @@ function toGatewayActionMenuItem(action: GatewayActionChip, searchMode: boolean)
 	};
 }
 
-/** The section name, the title or a tag (with `-` read as a space) contains the query. */
+/**
+ * The title or a tag (with `-` read as a space) contains the query. Not the section
+ * name: every action shares it, so a short query would list them all.
+ */
 function matchesGatewayActionQuery(action: GatewayActionChip, query: string): boolean {
 	const needle = query.toLowerCase();
-	return [gatewayCreditsLabel, action.title, ...action.tags.map((tag) => tag.split('-').join(' '))]
+	return [action.title, ...action.tags.map((tag) => tag.split('-').join(' '))]
 		.map((text) => text.toLowerCase())
 		.some((text) => text.includes(needle));
 }
@@ -278,21 +282,43 @@ const sourcesErrorMenuItems = computed<MentionMenuItem[]>(() => {
 	];
 });
 
-// Gateway credits come first, so the section sits at the top.
-const menuItems = computed<MentionMenuItem[]>(() => [
-	...gatewayMenuItems.value,
-	...mentionMenuItems.value,
-	...sourcesErrorMenuItems.value,
-]);
-
-const isLoading = computed(
+/** The other rows are still loading and none has arrived yet. */
+const isSourcesLoading = computed(
 	() =>
-		gatewayMenuItems.value.length === 0 &&
 		(props.query.trim()
 			? sources.searchResults.value.length === 0
 			: !sources.browseSections.value.some((section) => section.items.length > 0)) &&
 		(searchPending.value || sources.isBrowsing.value || sources.isSearching.value),
 );
+
+/**
+ * The menu shows its loading and empty states only while it is empty, and the
+ * Gateway credits section keeps it from being empty, so these states need rows.
+ */
+const sourcesStateMenuItems = computed<MentionMenuItem[]>(() => {
+	if (props.query.trim() || gatewayMenuItems.value.length === 0) return [];
+	if (isSourcesLoading.value) {
+		return [
+			{
+				id: SOURCES_LOADING_ITEM_ID,
+				label: i18n.baseText('generic.loadingEllipsis'),
+				disabled: true,
+			},
+		];
+	}
+	if (mentionMenuItems.value.length > 0 || sources.providerErrors.value.size > 0) return [];
+	return [{ id: 'state:sources-empty', label: emptyText.value, disabled: true }];
+});
+
+// Gateway credits come first, so the section sits at the top.
+const menuItems = computed<MentionMenuItem[]>(() => [
+	...gatewayMenuItems.value,
+	...mentionMenuItems.value,
+	...sourcesErrorMenuItems.value,
+	...sourcesStateMenuItems.value,
+]);
+
+const isLoading = computed(() => gatewayMenuItems.value.length === 0 && isSourcesLoading.value);
 
 const emptyText = computed(() => {
 	if (props.query.trim()) return i18n.baseText('instanceAi.mentions.noResults');
@@ -329,7 +355,8 @@ function getResultPosition(itemId: string): number | undefined {
 		return undefined;
 	}
 
-	return find(menuItems.value);
+	// Mention rows only: the Gateway credits rows are not mention results.
+	return find(mentionMenuItems.value);
 }
 
 const itemsById = computed(() => {
@@ -525,7 +552,7 @@ function handleExternalKeydown(event: KeyboardEvent): boolean {
  * Rows sharing a visible label are what the user could not tell apart.
  */
 function getOpenMetrics(): AssistantMentionPickerOpenMetrics {
-	const rows = menuItems.value.filter((item) => item.data !== undefined);
+	const rows = mentionMenuItems.value.filter((item) => item.data !== undefined);
 	const labelCounts = new Map<string, number>();
 	for (const row of rows) labelCounts.set(row.label, (labelCounts.get(row.label) ?? 0) + 1);
 	const query = props.query.trim();
@@ -592,6 +619,7 @@ defineExpose({ handleExternalKeydown, getOpenMetrics, flushEmptySearch });
 		</template>
 		<template #item-leading="{ item, ui }">
 			<N8nIcon v-if="item.id === GATEWAY_SECTION_ID" icon="wallet" size="large" :class="ui.class" />
+			<N8nSpinner v-else-if="item.id === SOURCES_LOADING_ITEM_ID" size="small" :class="ui.class" />
 			<NodeIcon
 				v-else-if="item.data?.gatewayAction"
 				:node-type="item.data.nodeType"

@@ -4,6 +4,7 @@ import { useAttachmentPreviews } from '@/features/ai/shared/composables/useAttac
 import { N8nAttachment, type IconName } from '@n8n/design-system';
 import { computed } from 'vue';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useNodeTypesLoad } from '@/app/composables/useNodeTypesLoad';
 import { elementAttachmentLabel } from '../utils/elementAttachment';
 import NodeChip from './NodeChip.vue';
 import NodesAttachmentChips from './NodesAttachmentChips.vue';
@@ -31,7 +32,9 @@ const nodeTypesStore = useNodeTypesStore();
 const gatewayActionAttachment = computed(() =>
 	props.attachment?.type === 'gateway-action' ? props.attachment : undefined,
 );
-// An action is a node type, so its chip shows the node's own icon.
+// An action is a node type, so its chip shows the node's own icon. Startup does
+// not wait for the node types, so the chip loads them.
+if (props.attachment?.type === 'gateway-action') useNodeTypesLoad();
 const gatewayActionNodeType = computed(() =>
 	gatewayActionAttachment.value
 		? nodeTypesStore.getNodeType(gatewayActionAttachment.value.nodeTypeName)

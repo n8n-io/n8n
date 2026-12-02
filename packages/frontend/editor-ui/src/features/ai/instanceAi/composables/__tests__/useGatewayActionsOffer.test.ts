@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises } from '@vue/test-utils';
 import { effectScope, ref, type EffectScope } from 'vue';
 import type { McpRegistryServerResponse } from '@n8n/api-types';
-import type { ArtifactToolCall, ArtifactTurn } from '../../artifactTurns';
+import type { ArtifactToolCall, ArtifactTurn } from '@/features/ai/instanceAi/artifactTurns';
 
 const fetchMcpRegistryCatalog = vi.fn();
 const getWorkflow = vi.fn();
@@ -28,14 +28,14 @@ vi.mock('@/features/agents/composables/useAgentApi', () => ({
 // The helpers find the workflow build, and its run, only in the `build` tool call.
 const hasBuildCall = (turns: ArtifactTurn[]) =>
 	turns.some(({ toolCalls }) => toolCalls.some(({ toolCallId }) => toolCallId === 'build'));
-vi.mock('../../canvasPreview.utils', () => ({
+vi.mock('@/features/ai/instanceAi/canvasPreview.utils', () => ({
 	getBuildResult: (toolCall: ArtifactToolCall) =>
 		toolCall.toolCallId === 'build' ? latestBuild.value : undefined,
 	getExecutionResultsByWorkflow: (turns: ArtifactTurn[]) =>
 		hasBuildCall(turns) ? latestRuns.value : new Map(),
 }));
 
-import { useGatewayActionsOffer } from '../useGatewayActionsOffer';
+import { useGatewayActionsOffer } from '@/features/ai/instanceAi/composables/useGatewayActionsOffer';
 
 const searchTheWeb = {
 	slug: 'n8n-connect-search-the-web',
@@ -194,6 +194,27 @@ describe('useGatewayActionsOffer', () => {
 		await flushPromises();
 
 		expect(offer.value).toBeNull();
+	});
+
+	it('keeps the offer of a newer build when the load of an older build fails later', async () => {
+		let failOlderLoad: (error: Error) => void = () => {};
+		getWorkflow.mockReturnValueOnce(
+			new Promise((_resolve, reject) => {
+				failOlderLoad = reject;
+			}),
+		);
+		const { offer } = setup();
+		await flushPromises();
+
+		latestBuild.value = { workflowId: 'wf-2', toolCallId: 'tc-2' };
+		latestRuns.value = new Map([['wf-2', { executionId: 'ex-2', status: 'success' }]]);
+		await flushPromises();
+		expect(offer.value?.targetId).toBe('wf-2');
+
+		failOlderLoad(new Error('gone'));
+		await flushPromises();
+
+		expect(offer.value?.targetId).toBe('wf-2');
 	});
 
 	it('leaves out the actions picked in the @ menu', async () => {
