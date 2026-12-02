@@ -62,18 +62,12 @@ function computePassMetrics(
 /**
  * Aggregates one measured unit (a build expectation) across runs.
  * `incomplete` verdicts are excluded from the count (denominator = evaluated runs).
+ * Not-tested verdicts are a kind of `incomplete`, and are also counted on their own.
  */
-function aggregateUnit<T extends { pass: boolean; incomplete?: boolean }>(
-	perRun: Array<T | undefined>,
-): {
-	runs: T[];
-	evaluatedCount: number;
-	passCount: number;
-	passRate: number;
-	passAtK: number[];
-	passHatK: number[];
-} {
-	const runs = perRun.filter((v): v is T => v !== undefined);
+function aggregateUnit(
+	perRun: Array<BuildExpectationResult | undefined>,
+): Omit<BuildExpectationAggregation, 'expectation'> {
+	const runs = perRun.filter((v): v is BuildExpectationResult => v !== undefined);
 	const evaluated = runs.filter((v) => !v.incomplete);
 	const passCount = evaluated.filter((v) => v.pass).length;
 	const n = evaluated.length;
@@ -81,6 +75,7 @@ function aggregateUnit<T extends { pass: boolean; incomplete?: boolean }>(
 	return {
 		runs,
 		evaluatedCount: n,
+		notTestedCount: runs.filter((v) => v.notTested).length,
 		passCount,
 		passRate: n > 0 ? passCount / n : 0,
 		passAtK: passAtKValues,
@@ -175,7 +170,7 @@ export function aggregateResults(
 		const buildExpectations: BuildExpectationAggregation[] = [...declared, ...injected].map(
 			(expectation) => ({
 				expectation,
-				...aggregateUnit<BuildExpectationResult>(
+				...aggregateUnit(
 					runs.map((r) =>
 						(r.buildExpectationResults ?? []).find((e) => e.expectation === expectation),
 					),

@@ -246,21 +246,50 @@ function hasCustomBaseUrl(parameters: Record<string, unknown>): boolean {
 	return isRecord(options) && typeof options.baseURL === 'string' && options.baseURL.trim() !== '';
 }
 
+/** What the catalog reports about the sampling support of a model, active or deprecated. */
+type CatalogSamplingTraits = Pick<DeprecatedModelInfo, 'reasoning' | 'temperature'>;
+
+function lookupSamplingTraits(
+	provider: ProviderInfo | undefined,
+	modelId: string,
+): CatalogSamplingTraits | undefined {
+	return lookupCatalogModel(provider, modelId) ?? lookupDeprecatedModel(provider, modelId);
+}
+
+function hasReasoningEffort(options: Record<string, unknown>): boolean {
+	const effort = options.reasoningEffort;
+	return typeof effort === 'string' && effort !== '' && effort !== 'none';
+}
+
+/**
+ * models.dev reports `temperature: true` for reasoning models that accept it
+ * only with reasoning effort "none". Any other effort makes the provider
+ * reject temperature.
+ */
 function temperatureFindings(
 	provider: ProviderInfo | undefined,
 	modelId: string,
 	parameters: Record<string, unknown>,
 ): ChatModelFinding[] {
-	const acceptsTemperature =
-		lookupCatalogModel(provider, modelId)?.temperature ??
-		lookupDeprecatedModel(provider, modelId)?.temperature;
 	const options = isRecord(parameters.options) ? parameters.options : {};
-	if (acceptsTemperature !== false || typeof options.temperature !== 'number') return [];
+	if (typeof options.temperature !== 'number') return [];
+	const traits = lookupSamplingTraits(provider, modelId);
+	if (traits?.temperature === false) {
+		return [
+			{
+				parameterPath: 'options.temperature',
+				severity: 'error',
+				message: `Model "${modelId}" does not accept temperature according to the live models.dev catalog. Remove options.temperature.`,
+			},
+		];
+	}
+	if (traits?.reasoning !== true || !hasReasoningEffort(options)) return [];
+	// The cause is the pair of options, so a change to either must re-check it.
 	return [
 		{
-			parameterPath: 'options.temperature',
+			parameterPath: 'options',
 			severity: 'error',
-			message: `Model "${modelId}" does not accept temperature according to the live models.dev catalog. Remove options.temperature.`,
+			message: `Model "${modelId}" does not accept temperature together with a reasoning effort. Remove options.temperature or options.reasoningEffort.`,
 		},
 	];
 }

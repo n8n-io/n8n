@@ -5,7 +5,7 @@ import {
 	type SkillSourceDiscovery,
 	type SkillSourceListItem,
 } from '@n8n/api-types';
-import { PostHogClient } from '@n8n/backend-services';
+import { InstanceWriteAccessService, PostHogClient } from '@n8n/backend-services';
 import {
 	createTeamProject,
 	linkUserToProject,
@@ -97,6 +97,7 @@ describe('Sources in the skills table', () => {
 	});
 
 	afterEach(() => {
+		Container.get(InstanceWriteAccessService).setReadOnly(false);
 		github.stop();
 	});
 
@@ -125,6 +126,32 @@ describe('Sources in the skills table', () => {
 	const namesOf = (page: SkillListResponse) => page.data.map(({ name }) => name);
 
 	describe('GET /skill-sources', () => {
+		it('keeps source updates reviewable on a protected instance', async () => {
+			const sourceId = await connect('acme/zeta');
+			github.push('acme/zeta', {
+				...repo(['z1', 'z2', 'z3']),
+				'skills/z1/SKILL.md': skillMd('z1', 'v2'),
+			});
+			await db().update(SkillSourceConnection, { id: sourceId }, { lastCheckedAt: new Date(0) });
+			Container.get(InstanceWriteAccessService).setReadOnly(true);
+			await editor.post(`/skill-sources/${sourceId}/check`).expect(200);
+
+			const response = await editor.get('/skill-sources').expect(200);
+
+			expect(response.body.data).toEqual([
+				expect.objectContaining({
+					id: sourceId,
+					skillCount: 3,
+					updatesAvailable: 1,
+					canReview: true,
+					canImport: false,
+					canMove: false,
+					canDelete: false,
+					canReplaceCredential: false,
+				}),
+			]);
+		});
+
 		it('names sibling sources by their folders for source actions and filters', async () => {
 			const first = await connect('acme/zeta', 'skills/z1');
 			const second = await connect('acme/zeta', 'skills/z2');
