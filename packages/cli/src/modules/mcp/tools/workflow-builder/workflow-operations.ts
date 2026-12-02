@@ -993,24 +993,8 @@ const handleRenameNode: OpHandler<'renameNode'> = (op, ctx) => {
 	return null;
 };
 
-const EXECUTION_ITEM_KEYS = new Set([
-	'json',
-	'binary',
-	'pairedItem',
-	'error',
-	'metadata',
-	'evaluationData',
-	'redaction',
-]);
-
-// An item is already wrapped only when `json` is an object and every other key
-// is an execution item key. A flat payload can have its own `json` field, so it
-// is wrapped as a whole to keep its other fields.
-const isWrappedItem = (item: Record<string, unknown>): item is { json: Record<string, unknown> } =>
-	isRecord(item.json) && Object.keys(item).every((key) => EXECUTION_ITEM_KEYS.has(key));
-
 const toPinnedItem = (item: Record<string, unknown>): INodeExecutionData => {
-	const json = isWrappedItem(item) ? item.json : item;
+	const json = isRecord(item.json) ? item.json : item;
 	return { json: sanitizeUnsafeKeys(json) as IDataObject };
 };
 

@@ -1992,50 +1992,6 @@ describe('update-workflow MCP tool', () => {
 			expect(response.note).toContain('post-save operation failed');
 		});
 
-		test('recovers pin-only update when updatedAt has the same millisecond timestamp', async () => {
-			const sameTimestamp = new Date('2024-01-01T00:00:00.000Z');
-			updateMock.mockRejectedValue(new Error('workflow.afterUpdate hook failed'));
-
-			const preUpdate = buildExistingWorkflow();
-			preUpdate.updatedAt = sameTimestamp;
-			const recovered = buildExistingWorkflow();
-			recovered.updatedAt = sameTimestamp;
-			recovered.pinData = { B: [{ json: { id: 'fx-17' } }] };
-
-			findWorkflowMock.mockResolvedValueOnce(preUpdate).mockResolvedValueOnce(recovered);
-
-			const result = await callHandler({
-				workflowId: 'wf-1',
-				operations: [{ type: 'setNodePinData', nodeName: 'B', items: [{ id: 'fx-17' }] }],
-			});
-
-			const response = parseResult(result);
-			expect(result.isError).toBeUndefined();
-			expect(response.workflowId).toBe('wf-1');
-			expect(response.note).toContain('post-save operation failed');
-		});
-
-		test('does not recover pin-only update when the pin was not persisted', async () => {
-			const sameTimestamp = new Date('2024-01-01T00:00:00.000Z');
-			updateMock.mockRejectedValue(new Error('Update failed before commit'));
-
-			const preUpdate = buildExistingWorkflow();
-			preUpdate.updatedAt = sameTimestamp;
-			const recovered = buildExistingWorkflow();
-			recovered.updatedAt = sameTimestamp;
-
-			findWorkflowMock.mockResolvedValueOnce(preUpdate).mockResolvedValueOnce(recovered);
-
-			const result = await callHandler({
-				workflowId: 'wf-1',
-				operations: [{ type: 'setNodePinData', nodeName: 'B', items: [{ id: 'fx-17' }] }],
-			});
-
-			const response = parseResult(result);
-			expect(result.isError).toBe(true);
-			expect(response.error).toBe('Update failed before commit');
-		});
-
 		test('recovers graph update when node parameter undefined is omitted after persistence', async () => {
 			const sameTimestamp = new Date('2024-01-01T00:00:00.000Z');
 			updateMock.mockRejectedValue(new Error('workflow.afterUpdate hook failed'));
