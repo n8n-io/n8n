@@ -47,6 +47,11 @@ export interface BaseMigration {
 	// eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents
 	down?: MigrationFn | never;
 	/**
+	 * Set to `false` to run this migration outside TypeORM's transaction wrapper.
+	 * Do not combine with `withFKsDisabled`.
+	 */
+	transaction?: boolean;
+	/**
 	 * Run the migration on SQLite with foreign keys disabled. This should be
 	 * used for migrations that need to recreate tables that have FKs from
 	 * other tables. Otherwise it can cause data loss due CASCADE behaviour.
@@ -64,7 +69,11 @@ export interface IrreversibleMigration extends BaseMigration {
 
 // eslint-disable-next-line @typescript-eslint/no-restricted-types
 export interface Migration extends Function {
-	prototype: ReversibleMigration | IrreversibleMigration;
+	prototype: (ReversibleMigration | IrreversibleMigration) &
+		(
+			| { transaction?: true; withFKsDisabled?: true }
+			| { transaction?: boolean; withFKsDisabled?: never }
+		);
 }
 
 export type InsertResult = Array<{ insertId: number }>;

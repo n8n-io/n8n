@@ -2641,9 +2641,9 @@ export class InstanceAiAdapterService {
 				if (pinDataPlan.startNodeName) {
 					runData.startNodes = [{ name: pinDataPlan.startNodeName, sourceData: null }];
 				} else if (triggerNode) {
-					// No inputData but we have a trigger node (e.g. test-trigger from
-					// setup-workflow). Tell the execution engine which node to start from
-					// so it doesn't fail to auto-detect webhook-only triggers like ChatTrigger.
+					// No inputData but we have a trigger node. Tell the execution engine
+					// which node to start from so it doesn't fail to auto-detect
+					// webhook-only triggers like ChatTrigger.
 					runData.triggerToStartFrom = { name: triggerNode.name };
 				}
 				if (pinDataPlan.runPinData) {
@@ -2714,13 +2714,16 @@ export class InstanceAiAdapterService {
 				) => {
 					if (!threadId) return;
 
-					telemetry.track('Builder executed workflow', {
+					telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW, {
 						user_id: user.id,
 						thread_id: threadId,
 						workflow_id: workflowId,
 						executed_by: 'ai',
 						pinned_node_count: Object.keys(runData.pinData ?? {}).length,
 						exec_type: runData.executionMode,
+						// The execution mode cannot tell a builder verification run from a
+						// run that the user asked for, so send the reason for the run.
+						run_kind: options?.isVerificationRun ? 'verification' : 'execution',
 						status,
 						...(error ? { error: redactTelemetryText(error) } : {}),
 					});
@@ -3040,13 +3043,14 @@ export class InstanceAiAdapterService {
 				const trackStepRun = (status: ExecutionResult['status'], error?: string) => {
 					if (!threadId) return;
 
-					telemetry.track('Builder executed workflow', {
+					telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW, {
 						user_id: user.id,
 						thread_id: threadId,
 						workflow_id: workflowId,
 						executed_by: 'ai',
 						pinned_node_count: Object.keys(stepPinData ?? {}).length,
 						exec_type: 'step',
+						run_kind: 'step',
 						input_mode: plan.inputMode,
 						status,
 						...(error ? { error: redactTelemetryText(error) } : {}),
