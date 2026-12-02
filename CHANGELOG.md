@@ -1,3 +1,17 @@
+## [2.50.6](https://github.com/n8n-io/n8n/compare/n8n@2.50.5...n8n@2.50.6) (2026-12-02)
+
+
+### Bug Fixes
+
+* **core:** Check display value types when resolving active credentials ([#45873](https://github.com/n8n-io/n8n/issues/45873)) ([4cc14f1](https://github.com/n8n-io/n8n/commit/4cc14f1f0eeebd883da54a2c2277224115e0b16b))
+* **core:** Default NODE_ENV to production in the CLI ([#45867](https://github.com/n8n-io/n8n/issues/45867)) ([8e80c7d](https://github.com/n8n-io/n8n/commit/8e80c7d308ecae88c66a7d62c251739f6840a3fd))
+
+
+### Features
+
+* **core:** Add npm deprecation notice to the 2.x release line ([#45887](https://github.com/n8n-io/n8n/issues/45887)) ([cddd4f2](https://github.com/n8n-io/n8n/commit/cddd4f2bae37217e946661fdd103f88b8d5424f1))
+
+
 ## [2.50.5](https://github.com/n8n-io/n8n/compare/n8n@2.50.4...n8n@2.50.5) (2026-11-30)
 
 
