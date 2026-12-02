@@ -1988,6 +1988,29 @@ describe('Test MySql V2, operations', () => {
 			expect(loads.map(({ data }) => data)).toEqual(['1\t\n']);
 		});
 
+		it('should add IGNORE with Skip on Conflict', async () => {
+			const { loads } = await runInsert({
+				table,
+				dataMode: 'autoMapInputData',
+				options: { useLoadData: true, skipOnConflict: true },
+			});
+
+			expect(loads[0].sql).toContain("INFILE 'n8n-items' IGNORE INTO");
+		});
+
+		it('should send an empty Auto-Map value as NULL with Replace Empty Strings with NULL', async () => {
+			const { loads } = await runInsert(
+				{
+					table,
+					dataMode: 'autoMapInputData',
+					options: { useLoadData: true, replaceEmptyStrings: true },
+				},
+				[{ json: { id: 1, name: '' }, pairedItem: { item: 0 } }],
+			);
+
+			expect(loads.map(({ data }) => data)).toEqual(['1\t\\N\n']);
+		});
+
 		it('should throw when there is no column to load', async () => {
 			await expect(
 				runInsert(
