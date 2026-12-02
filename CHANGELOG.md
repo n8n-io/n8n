@@ -1,3 +1,11 @@
+## [3.5.1](https://github.com/n8n-io/n8n/compare/n8n@3.5.0...n8n@3.5.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **editor:** Show open questions in place of the chat input in Agents chats ([#45891](https://github.com/n8n-io/n8n/issues/45891)) ([4106295](https://github.com/n8n-io/n8n/commit/41062950a48d5b25d69080eb6b6854f9fc355be1))
+
+
 # [3.5.0](https://github.com/n8n-io/n8n/compare/n8n@2.50.0...n8n@3.5.0) (2026-12-01)
 
 
