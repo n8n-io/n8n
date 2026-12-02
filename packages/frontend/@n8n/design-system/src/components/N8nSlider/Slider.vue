@@ -1,6 +1,15 @@
 <script setup lang="ts">
-import { reactiveOmit, reactivePick } from '@vueuse/core';
-import { computed, ref, useAttrs, useCssModule, useId, useSlots, useTemplateRef } from 'vue';
+import { reactiveOmit } from '@vueuse/core';
+import {
+	computed,
+	ref,
+	useAttrs,
+	useCssModule,
+	useId,
+	useSlots,
+	useTemplateRef,
+	type HTMLAttributes,
+} from 'vue';
 import N8nText from '../N8nText';
 
 import type { SliderEmits, SliderProps, SliderValue } from './Slider.types';
@@ -24,7 +33,22 @@ const styles = useCssModule();
 const labelId = useId();
 const slots = useSlots();
 const attrs = useAttrs();
-const controlAttrs = reactivePick(attrs, 'id', 'aria-invalid', 'aria-describedby');
+function getControlAttrs(): Pick<HTMLAttributes, 'id' | 'aria-invalid' | 'aria-describedby'> {
+	const invalid = attrs['aria-invalid'];
+	const describedBy = attrs['aria-describedby'];
+	return {
+		id: typeof attrs.id === 'string' ? attrs.id : undefined,
+		'aria-describedby': typeof describedBy === 'string' ? describedBy : undefined,
+		'aria-invalid':
+			typeof invalid === 'boolean' ||
+			invalid === 'true' ||
+			invalid === 'false' ||
+			invalid === 'grammar' ||
+			invalid === 'spelling'
+				? invalid
+				: undefined,
+	};
+}
 const rootAttrs = reactiveOmit(attrs, 'id', 'aria-invalid', 'aria-describedby', 'aria-required');
 
 defineSlots<{
@@ -230,7 +254,7 @@ function handleDragEnd(event: PointerEvent) {
 		>
 			<div
 				ref="control"
-				v-bind="controlAttrs"
+				v-bind="getControlAttrs()"
 				:class="$style.control"
 				role="slider"
 				:tabindex="disabled ? -1 : 0"

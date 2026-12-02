@@ -93,10 +93,6 @@ function onUpdate(value: boolean | 'indeterminate') {
 		border: var(--border);
 		border-color: var(--border-color--strong);
 
-		&[aria-invalid='true'] {
-			border-color: var(--focus--border-color--danger);
-		}
-
 		&[data-disabled] {
 			border: var(--border);
 		}
@@ -114,6 +110,8 @@ function onUpdate(value: boolean | 'indeterminate') {
 
 	&[aria-invalid='true'] {
 		@include focus.invalid-focus-variables;
+		border: var(--border);
+		border-color: var(--focus--border-color--danger);
 	}
 
 	&:focus-visible {

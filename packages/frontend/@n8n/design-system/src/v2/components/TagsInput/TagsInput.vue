@@ -31,9 +31,10 @@ function toAriaBoolean(value: unknown): AriaAttributes['aria-required'] {
 }
 
 const attrs = useAttrs();
-const inputAttrs = computed<
-	Pick<AriaAttributes, 'aria-invalid' | 'aria-labelledby' | 'aria-describedby' | 'aria-required'>
->(() => {
+function getInputAttrs(): Pick<
+	AriaAttributes,
+	'aria-invalid' | 'aria-labelledby' | 'aria-describedby' | 'aria-required'
+> {
 	const invalid = attrs['aria-invalid'];
 	const labelledBy = attrs['aria-labelledby'];
 	const describedBy = attrs['aria-describedby'];
@@ -44,7 +45,7 @@ const inputAttrs = computed<
 		'aria-describedby': typeof describedBy === 'string' ? describedBy : undefined,
 		'aria-required': toAriaBoolean(attrs['aria-required']),
 	};
-});
+}
 const rootAttrs = reactiveOmit(attrs, [
 	'aria-invalid',
 	'aria-labelledby',
@@ -229,7 +230,7 @@ function getInputClass(isEmpty: boolean): string {
 				</TagsInputItem>
 
 				<slot
-					v-bind="inputAttrs"
+					v-bind="getInputAttrs()"
 					:id="props.id"
 					name="input"
 					:placeholder="tags.length ? '' : props.placeholder"
@@ -238,7 +239,7 @@ function getInputClass(isEmpty: boolean): string {
 					:class="getInputClass(tags.length === 0)"
 				>
 					<TagsInputInput
-						v-bind="inputAttrs"
+						v-bind="getInputAttrs()"
 						:id="props.id"
 						:class="getInputClass(tags.length === 0)"
 						:placeholder="tags.length ? '' : props.placeholder"
