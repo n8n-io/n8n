@@ -191,8 +191,11 @@ const SOURCE_LABEL_KEY: Record<Exclude<SourceFilter, 'all'>, BaseTextKey> = {
 const matchesAccess = (row: InstancePolicyTableRow, access: AccessFilter) =>
 	access === 'all' || row.access === access;
 
-const matchesSource = (row: InstancePolicyTableRow, source: SourceFilter) =>
-	source === 'all' || (source === 'community') === (row.community !== undefined);
+// A node that is not installed stays out of All, so that the default source shows the instance as it is.
+const matchesSource = (row: InstancePolicyTableRow, source: SourceFilter) => {
+	if (row.community?.installed === false) return source === 'community';
+	return source === 'all' || (source === 'community') === (row.community !== undefined);
+};
 
 // Each option counts the rows that it shows together with the choice in the other section.
 const countRows = (access: AccessFilter, source: SourceFilter) =>

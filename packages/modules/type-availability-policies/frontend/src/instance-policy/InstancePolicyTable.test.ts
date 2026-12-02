@@ -136,18 +136,30 @@ describe('InstancePolicyTable source filter', () => {
 		expect(accessFilter(getByRole)).toHaveTextContent('Restricted · Community (1)');
 	});
 
-	it('shows a node that is not installed only when a search names it, outside Built-in', async () => {
+	it('shows a node that is not installed only under Community, when a search names it', async () => {
 		const { getByTestId, getByRole, getByPlaceholderText, queryByTestId } = setupSource();
 
 		await userEvent.type(getByPlaceholderText('Search credentials'), 'browserless');
 
+		await waitFor(() => expect(queryByTestId('instance-policy-no-match')).toBeInTheDocument());
+		await openFilter(getByRole);
+		expect(popupLabels(MENU_ITEM)).toEqual([
+			'All (0)',
+			'Allowed (0)',
+			'Restricted (0)',
+			'All (0)',
+			'Built-in (0)',
+			'Community (1)',
+		]);
+
+		await userEvent.click(await findPopupItem(MENU_ITEM, 'Community (1)'));
 		await waitFor(() =>
 			expect(rowNames(getByTestId('instance-policy-table'))).toEqual([
 				'BrowserlessCommunity node · Not installed',
 			]),
 		);
-		await pick(getByRole, 'Built-in (0)');
-		await waitFor(() => expect(queryByTestId('instance-policy-no-match')).toBeInTheDocument());
+		await pick(getByRole, 'Restricted (1)');
+		expect(accessFilter(getByRole)).toHaveTextContent('Restricted · Community (1)');
 	});
 
 	it('has no Source section without the prop', async () => {
