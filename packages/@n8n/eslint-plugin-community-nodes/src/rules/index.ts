@@ -4,6 +4,7 @@ import { AiNodePackageJsonRule } from './ai-node-package-json.js';
 import { ClassNameMatchesFilenameRule } from './class-name-matches-filename.js';
 import { CodexAllowedFieldsRule } from './codex-allowed-fields.js';
 import { CodexNodeNameRule } from './codex-node-name.js';
+import { CodexNodeVersionMatchRule } from './codex-node-version-match.js';
 import { CredClassFieldIconMissingRule } from './cred-class-field-icon-missing.js';
 import { CredClassOAuth2NamingRule } from './cred-class-oauth2-naming.js';
 import { CredentialDocumentationUrlRule } from './credential-documentation-url.js';
@@ -62,6 +63,7 @@ export const rules = {
 	'class-name-matches-filename': ClassNameMatchesFilenameRule,
 	'codex-allowed-fields': CodexAllowedFieldsRule,
 	'codex-node-name': CodexNodeNameRule,
+	'codex-node-version-match': CodexNodeVersionMatchRule,
 	'no-restricted-globals': NoRestrictedGlobalsRule,
 	'no-restricted-imports': NoRestrictedImportsRule,
 	'credential-password-field': CredentialPasswordFieldRule,

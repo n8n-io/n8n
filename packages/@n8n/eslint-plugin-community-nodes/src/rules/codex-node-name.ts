@@ -128,7 +128,7 @@ function resolveInPackage(packageDir: string, relativePath: string): string | nu
  * registered but its file is missing, or `undefined` when no registered node
  * uses this codex
  */
-function findRegisteredNodeFile(
+export function findRegisteredNodeFile(
 	packageJsonPath: string,
 	codexPath: string,
 ): string | null | undefined {
@@ -157,8 +157,14 @@ function findRegisteredNodeFile(
 	return undefined;
 }
 
-/** Reads the `name` from a node file's description */
-export function findNodeName(nodeFile: string): string | null {
+/**
+ * Reads a value from the first node description in a node file that `read`
+ * returns a value for. Returns null when the file cannot be parsed
+ */
+export function readFromNodeDescription<T>(
+	nodeFile: string,
+	read: (description: TSESTree.ObjectExpression) => T | null,
+): T | null {
 	let program: TSESTree.Program;
 	try {
 		program = parse(readFileSync(nodeFile, 'utf8'), { jsx: false });
@@ -166,29 +172,34 @@ export function findNodeName(nodeFile: string): string | null {
 		return null;
 	}
 
-	let name: string | null = null;
+	let result: T | null = null;
 	simpleTraverse(program, {
 		enter(node) {
-			if (name === null && node.type === AST_NODE_TYPES.ObjectExpression) {
-				name = descriptionName(node);
+			if (result === null && node.type === AST_NODE_TYPES.ObjectExpression) {
+				result = isNodeDescription(node) ? read(node) : null;
 			}
 		},
 	});
-	return name;
+	return result;
 }
 
 /**
- * The `name` of a node description: an object with string `name` and
- * `displayName`, and a `version`, `defaultVersion` or `properties`
+ * A node description: an object with a `displayName`, and a `version`,
+ * `defaultVersion` or `properties`
  */
-function descriptionName(object: TSESTree.ObjectExpression): string | null {
-	const isDescription =
+function isNodeDescription(object: TSESTree.ObjectExpression): boolean {
+	return (
 		findObjectProperty(object, 'displayName') !== null &&
 		['version', 'defaultVersion', 'properties'].some(
 			(key) => findObjectProperty(object, key) !== null,
-		);
-	const name = isDescription
-		? getStringLiteralValue(findObjectProperty(object, 'name')?.value ?? null)
-		: null;
-	return name === '' ? null : name;
+		)
+	);
+}
+
+/** Reads the `name` from a node file's description */
+export function findNodeName(nodeFile: string): string | null {
+	return readFromNodeDescription(nodeFile, (description) => {
+		const name = getStringLiteralValue(findObjectProperty(description, 'name')?.value ?? null);
+		return name === '' ? null : name;
+	});
 }
