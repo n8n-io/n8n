@@ -468,8 +468,8 @@ function openAiCompatibleEntry<P extends OpenAiCompatibleProviderId>(
  * and instantiates the model. Credentials are Zod-validated before being passed in.
  */
 // Shared by `openai` and the `gateway` auto-router (same OpenAI Responses shape).
-// Typed structurally so both registry slots accept it — `ProviderCredentials<'openai'>`
-// and `<'gateway'>` are distinct indexed types even though their schemas are identical.
+// Typed structurally so both registry slots accept it: `ProviderCredentials<'openai'>`
+// and `<'gateway'>` are distinct indexed types, and the gateway one requires apiKey and baseURL.
 const buildOpenAiModel = (
 	creds: OpenAiCompatibleCreds & { apiStyle?: 'responses' | 'chat' },
 	model: string,
@@ -495,7 +495,7 @@ const buildOpenAiModel = (
 	// `apiStyle` is the explicit override and wins over the automatic choice:
 	// it pins the route, so a refusal on it surfaces instead of falling back.
 	if (apiStyle === 'chat') return buildOpenAiCompatibleChat(providerCreds, model, guardedFetch);
-	if (apiStyle === 'responses') return sendRequestedReasoning(guarded(model));
+	if (apiStyle === 'responses') return statelessResponses(sendRequestedReasoning(guarded(model)));
 	// Without it, only the endpoint knows whether it is a proxy for real
 	// OpenAI or an OpenAI-COMPATIBLE server, so both adapters share the
 	// transport and the first answer decides.

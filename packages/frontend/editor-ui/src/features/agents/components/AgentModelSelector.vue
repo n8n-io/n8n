@@ -201,9 +201,15 @@ const isCredentialsMissing = computed(
 		!(boundCredentialId && credentialsStore.getCredentialById(boundCredentialId)),
 );
 
-const selectedLabel = computed(
-	() => selectedModel?.name ?? i18n.baseText('agents.modelSelector.defaultLabel'),
-);
+const selectedLabel = computed(() => {
+	// A router preset is stored by its id (`balanced`), so show its label instead.
+	const preset =
+		selectedModel?.provider === 'gateway'
+			? GATEWAY_PRESETS.find((p) => p.value === selectedModel.model)
+			: undefined;
+	if (preset) return i18n.baseText(`${preset.labelKey}.label`);
+	return selectedModel?.name ?? i18n.baseText('agents.modelSelector.defaultLabel');
+});
 
 const triggerCredentialTypeName = computed(() =>
 	selectedModel ? getProviderCredentialTypes(selectedModel.provider)[0] : null,
@@ -524,6 +530,11 @@ function showGatewayRouter(): boolean {
 
 /** Bespoke "Gateway" item whose children are routing presets, not models. */
 function gatewayMenuItem(connected = false): MenuItem {
+	// Same rule as every other provider: a restricted credential type disables the row.
+	if (getProviderRestriction('gateway')) {
+		const restricted = providerToMenuItem('gateway');
+		return { ...restricted, data: { ...restricted.data, leadingIcon: 'wallet' } };
+	}
 	const selectedPreset = selectedModel?.provider === 'gateway' ? selectedModel.model : null;
 	return {
 		id: 'gateway',

@@ -184,8 +184,8 @@ defineExpose({
 		</template>
 
 		<template #item-label="{ item, ui }">
-			<template v-if="item.data?.parts">
-				<div :class="[$style.flattenedLabel, ui.class]">
+			<div v-if="item.data?.parts" :class="[$style.labelBlock, ui.class]">
+				<div :class="$style.flattenedLabel">
 					<template v-for="(part, index) in item.data.parts" :key="index">
 						<N8nText v-if="index > 0" color="text-light" :class="$style.separator">
 							<N8nIcon icon="chevron-right" size="small" />
@@ -198,7 +198,11 @@ defineExpose({
 						</N8nText>
 					</template>
 				</div>
-			</template>
+				<!-- Search results keep the subtitle under the breadcrumb. -->
+				<N8nText v-if="item.data.subtitle" size="small" color="text-light" :class="$style.subtitle">
+					{{ item.data.subtitle }}
+				</N8nText>
+			</div>
 			<div v-else :class="[$style.labelBlock, ui.class]">
 				<div :class="$style.labelWithBadge">
 					<span v-if="item.data?.loading" :class="$style.modelLoading" aria-hidden="true"></span>
@@ -420,7 +424,7 @@ defineExpose({
 
 .subtitle {
 	white-space: normal;
-	line-height: var(--font-line-height--loose);
+	line-height: var(--line-height--lg);
 }
 
 .labelWithBadge > :global(.n8n-text) {

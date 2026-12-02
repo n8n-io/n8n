@@ -232,6 +232,28 @@ describe('resolveCredentialAwareModelConfig', () => {
 		});
 	});
 
+	it('pins the Responses API for an n8n Router preset on the managed tag', async () => {
+		const credentialProvider = mock<CredentialProvider & AiGatewayModelCredentialResolver>();
+		credentialProvider.resolveAiGatewayModelCredential.mockResolvedValue({
+			apiKey: 'gateway-jwt',
+			url: 'https://gw.example/v1/gateway/router',
+		} as ResolvedCredential);
+
+		const result = await resolveCredentialAwareModelConfig(
+			'gateway/balanced',
+			AI_GATEWAY_MANAGED_TAG,
+			credentialProvider,
+		);
+
+		expect(credentialProvider.resolveAiGatewayModelCredential).toHaveBeenCalledWith('gateway');
+		expect(result).toEqual({
+			id: 'gateway/balanced',
+			apiKey: 'gateway-jwt',
+			baseURL: 'https://gw.example/v1/gateway/router',
+			apiStyle: 'responses',
+		});
+	});
+
 	it('throws for the managed tag when the provider cannot mint gateway credentials', async () => {
 		// Resolving the tag as an ordinary credential id would surface as a confusing
 		// "credential not found" instead of naming the real problem.

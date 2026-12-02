@@ -5,6 +5,25 @@ import {
 	isAzureEntraCredential,
 } from '../provider-credentials';
 
+describe('gateway credential schema', () => {
+	const schema = PROVIDER_CREDENTIAL_SCHEMAS.gateway;
+
+	it('accepts a token and a base URL', () => {
+		expect(
+			schema.safeParse({ apiKey: 'jwt', baseURL: 'https://gw.example/v1', apiStyle: 'responses' })
+				.success,
+		).toBe(true);
+	});
+
+	it.each([
+		['the base URL', { apiKey: 'jwt' }],
+		['the token', { baseURL: 'https://gw.example/v1' }],
+		['an empty base URL', { apiKey: 'jwt', baseURL: '' }],
+	])('rejects a credential without %s', (_name, creds) => {
+		expect(schema.safeParse(creds).success).toBe(false);
+	});
+});
+
 describe('azure-openai auth predicates', () => {
 	describe('hasAzureApiKey', () => {
 		it('treats a non-empty string as present', () => {
