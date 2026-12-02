@@ -19,8 +19,11 @@ function writeFile(filePath: string, content: string) {
 	writeFileSync(filePath, content);
 }
 
-/** A node source with the given description properties, and optional extra code */
-const nodeSource = (className: string, descriptionProperties: string, extra = '') => `
+/**
+ * A node source with the given description properties, optional extra code
+ * before the class, and optional members in the class
+ */
+const nodeSource = (className: string, descriptionProperties: string, extra = '', members = '') => `
 import type { INodeType, INodeTypeDescription } from 'n8n-workflow';
 ${extra}
 export class ${className} implements INodeType {
@@ -31,6 +34,7 @@ export class ${className} implements INodeType {
 		properties: [],
 		${descriptionProperties}
 	};
+	${members}
 }
 `;
 
@@ -95,6 +99,72 @@ ruleTester.run('single-regular-node', SingleRegularNodeRule, {
 			...createPackage({
 				[node('Foo')]: regular('Foo'),
 				[node('Poller')]: nodeSource('Poller', "group: ['transform'], polling: true,"),
+			}),
+		},
+		{
+			name: 'a regular node and a node that implements trigger()',
+			...createPackage({
+				[node('Foo')]: regular('Foo'),
+				[node('Events')]: nodeSource(
+					'Events',
+					"group: ['transform'],",
+					'',
+					'async trigger() { return {}; }',
+				),
+			}),
+		},
+		{
+			name: 'a regular node and a node that implements poll()',
+			...createPackage({
+				[node('Foo')]: regular('Foo'),
+				[node('Poller')]: nodeSource(
+					'Poller',
+					"group: ['transform'],",
+					'',
+					'async poll() { return null; }',
+				),
+			}),
+		},
+		{
+			name: 'a regular node and a node with webhookMethods',
+			...createPackage({
+				[node('Foo')]: regular('Foo'),
+				[node('Hook')]: nodeSource(
+					'Hook',
+					"group: ['transform'],",
+					'',
+					'webhookMethods = { default: {} };',
+				),
+			}),
+		},
+		{
+			name: 'a regular node and a compiled node that assigns webhookMethods',
+			...createPackage({
+				[node('Foo')]: regular('Foo'),
+				[node('Hook')]: `"use strict";
+class Hook {
+    constructor() {
+        this.description = { displayName: 'Hook', name: 'hook', version: 1, properties: [] };
+        this.webhookMethods = { default: {} };
+    }
+}
+exports.Hook = Hook;
+`,
+			}),
+		},
+		{
+			name: 'a regular node and a compiled AI node that requires the AI node SDK',
+			...createPackage({
+				[node('Foo')]: regular('Foo'),
+				[node('Model')]: `"use strict";
+const ai_node_sdk_1 = require("@n8n/ai-node-sdk");
+class Model {
+    constructor() {
+        this.description = { displayName: 'Model', name: 'model', version: 1, properties: [] };
+    }
+}
+exports.Model = Model;
+`,
 			}),
 		},
 		{
@@ -191,6 +261,18 @@ exports.Bar = Bar;
 		{
 			name: 'two regular nodes',
 			...createPackage({ [node('Foo')]: regular('Foo'), [node('Bar')]: regular('Bar') }),
+			errors: [{ messageId: 'multipleRegularNodes', data: { count: '2' } }],
+		},
+		{
+			name: 'a mention of the AI node SDK in a comment or a string is not an import',
+			...createPackage({
+				[node('Foo')]: regular('Foo'),
+				[node('Bar')]: nodeSource(
+					'Bar',
+					"group: ['transform'], inputs: ['main'], outputs: ['main'],",
+					"// This node does not use @n8n/ai-node-sdk\nconst note = '@n8n/ai-node-sdk';",
+				),
+			}),
 			errors: [{ messageId: 'multipleRegularNodes', data: { count: '2' } }],
 		},
 		{

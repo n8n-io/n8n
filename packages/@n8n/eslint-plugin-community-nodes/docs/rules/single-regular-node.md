@@ -12,8 +12,9 @@ The rule counts the files in `n8n.nodes` in `package.json`, in a source checkout
 
 - Its file is named like `FooTrigger.node.ts`.
 - Its description is in the `trigger` group, has `webhooks`, or sets `polling: true`.
-- Its file uses `@n8n/ai-node-sdk`.
-- Its description has no `main` input and only non-`main` outputs, which is how AI sub-nodes are declared.
+- Its class implements `trigger()` or `poll()`, or has `webhookMethods`.
+- Its file imports `@n8n/ai-node-sdk`, or in a compiled file calls `require('@n8n/ai-node-sdk')`. A mention in a comment or a string does not count.
+- Its description has an empty `inputs` array and an `outputs` entry that is not `main`, which is how AI sub-nodes are declared.
 
 A registered file that is missing, or that has no node description the rule can read, is not counted.
 
