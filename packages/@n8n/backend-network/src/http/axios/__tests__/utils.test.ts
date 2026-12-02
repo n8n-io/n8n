@@ -1,7 +1,9 @@
 import { Logger } from '@n8n/backend-common';
 import { Container } from '@n8n/di';
 import type { AxiosRequestConfig, AxiosResponse } from 'axios';
+import axios from 'axios';
 import FormData from 'form-data';
+import { createServer } from 'node:http';
 import { PassThrough } from 'node:stream';
 import { mock } from 'vitest-mock-extended';
 
@@ -600,6 +602,10 @@ describe('buildTargetUrl', () => {
 		expect(new URL(buildTargetUrl(url, baseURL) ?? '').host).toBe('127.0.0.1:9777');
 	});
 
+	it('should return undefined for a relative url without a baseURL', () => {
+		expect(buildTargetUrl('/path')).toBeUndefined();
+	});
+
 	it('should return undefined for a protocol-relative url, which axios cannot send in Node', () => {
 		expect(buildTargetUrl('//example.com/path')).toBeUndefined();
 		expect(buildTargetUrl('//example.com/path', 'https://base.com')).toBeUndefined();
@@ -609,6 +615,36 @@ describe('buildTargetUrl', () => {
 		expect(buildTargetUrl('https://other.com/path', 'https://example.com')).toBe(
 			'https://other.com/path',
 		);
+	});
+});
+
+describe('buildTargetUrl matches the host axios sends to', () => {
+	it.each([
+		['/HOST/x', 'http:///'],
+		['\\\\example.com/x', 'http://HOST'],
+		['/x', 'http://HOST/'],
+		['/x', 'http://HOST/base/'],
+		['http://HOST/x', 'http://other.invalid'],
+	])('for url %j and baseURL %j', async (rawUrl, rawBase) => {
+		let receivedHost: string | undefined;
+		const server = createServer((req, res) => {
+			receivedHost = req.headers.host;
+			res.end('ok');
+		});
+		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+		const address = server.address();
+		const host = `127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
+		const url = rawUrl.replace('HOST', host);
+		const baseURL = rawBase.replace('HOST', host);
+
+		try {
+			await axios.get(url, { baseURL, proxy: false });
+		} finally {
+			server.close();
+		}
+
+		expect(receivedHost).toBe(host);
+		expect(new URL(buildTargetUrl(url, baseURL) ?? '').host).toBe(host);
 	});
 });
 

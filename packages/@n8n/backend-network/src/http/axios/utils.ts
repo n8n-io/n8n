@@ -4,6 +4,7 @@ import { UserError } from '@n8n/errors';
 import { isRecord } from '@n8n/utils/is-record';
 import type { AxiosRequestConfig, AxiosResponse } from 'axios';
 import axios from 'axios';
+import buildFullPath from 'axios/unsafe/core/buildFullPath.js';
 import crypto from 'crypto';
 import FormData from 'form-data';
 import type { AgentOptions } from 'https';
@@ -441,9 +442,6 @@ export function getUrlFromProxyConfig(
 	}
 }
 
-// Same pattern as axios `isAbsoluteURL`.
-const ABSOLUTE_URL_REGEX = /^([a-z][a-z\d+\-.]*:)?\/\//i;
-
 /**
  * Resolves `url` against an optional `baseURL`, returning the absolute href.
  *
@@ -455,12 +453,9 @@ export function buildTargetUrl(url?: string, baseURL?: string): string | undefin
 		if (!url) {
 			return baseURL ? new URL(baseURL).href : undefined;
 		}
-		// Join and parse the way axios does (`buildFullPath` and the http adapter), so
-		// the checked target is the dispatched one. Axios ignores `baseURL` for an
-		// absolute `url`.
-		if (ABSOLUTE_URL_REGEX.test(url)) return new URL(url).href;
-		if (!baseURL) return url;
-		return new URL(`${baseURL.replace(/\/+$/, '')}/${url.replace(/^\/+/, '')}`).href;
+		// Compose with axios's own `buildFullPath` and parse like its http adapter, so
+		// the checked target is the dispatched one.
+		return new URL(buildFullPath(baseURL, url)).href;
 	} catch {
 		return undefined;
 	}
