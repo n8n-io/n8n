@@ -54,8 +54,9 @@ function toIsoString(value: object): string | null | undefined {
 }
 
 function trimIsoForParameterType(value: string, parameterType: string): string {
-	if (!DateTime.fromISO(value, { setZone: true }).isValid) return value;
-	const dateTimeMatch = ISO_DATE_TIME_REGEX.exec(value);
+	const isoValue = value.replace(/^(\d{4}-\d{2}-\d{2}) /, '$1T');
+	if (!DateTime.fromISO(isoValue, { setZone: true }).isValid) return value;
+	const dateTimeMatch = ISO_DATE_TIME_REGEX.exec(isoValue);
 	if (dateTimeMatch) {
 		const [, date, time] = dateTimeMatch;
 		if (parameterType === 'DATE') return date;
