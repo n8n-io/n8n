@@ -335,15 +335,25 @@ describe('AgentHeldActionsTray', () => {
 		}
 	});
 
-	it('shows only the app for a tool named after its app', async () => {
-		const { getByTestId } = renderTray({
-			props: { actions: [{ ...sampleActions[0], appName: 'Gmail', actionLabel: 'Gmail' }] },
-		});
+	it.each([
+		['gmail', 'Gmail'],
+		['github', 'GitHub'],
+		['edit_message', 'Edit Message'],
+	])('shows the name only once for the tool %s', async (tool, label) => {
+		const actions = extractHeldActions([
+			{
+				tool,
+				toolCallId: 'call-1',
+				state: TOOL_CALL_STATE.DONE,
+				simulation: { route: 'simulated', reason: 'served_from_world', evidence: ['world_write'] },
+			},
+		]);
+		const { getByTestId } = renderTray({ props: { actions } });
 
 		await fireEvent.click(getByTestId('agent-held-actions-toggle'));
 		await waitFor(() =>
-			expect(getByTestId('agent-held-action-preview-toggle')).toHaveTextContent('Gmail'),
+			expect(getByTestId('agent-held-action-preview-toggle')).toHaveTextContent(label),
 		);
-		expect(getByTestId('agent-held-action-preview-toggle')).not.toHaveTextContent('Gmail:');
+		expect(getByTestId('agent-held-action-preview-toggle')).not.toHaveTextContent(':');
 	});
 });

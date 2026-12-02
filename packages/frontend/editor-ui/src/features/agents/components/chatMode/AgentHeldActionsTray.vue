@@ -125,8 +125,8 @@ const doneCountText = computed(() => {
  * The status icon next to it says whether it ran.
  */
 function actionRowLabel(action: AgentHeldAction): string {
-	// A tool named after its app has no separate action to show.
-	if (action.actionLabel === action.appName) return action.appName;
+	// A tool named after its app (`github`) or a verb alone (`edit_message`) has one name to show.
+	if (action.actionLabel.toLowerCase() === action.appName.toLowerCase()) return action.appName;
 	return i18n.baseText('agents.testRun.holdReplay.actionRow', {
 		interpolate: { app: action.appName, action: action.actionLabel },
 	});
