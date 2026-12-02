@@ -226,11 +226,27 @@ export function getModelPromptCachingCapability(
 	return PROVIDER_CAPABILITIES[getProviderPrefix(modelId)]?.promptCaching ?? false;
 }
 
-/** Attachment support of a provider. Unknown providers support none. */
+/**
+ * Attachment support of a provider, or of a `provider/model` ID when the
+ * provider routes to several model families (such as `google-vertex/*`).
+ * Unknown providers and unrecognized Vertex model families support none.
+ */
 export function getProviderAttachmentCapabilities(
-	provider: string | undefined,
+	providerOrModelId: string | undefined,
 ): ProviderAttachmentCapabilities {
-	return (provider && PROVIDER_CAPABILITIES[provider]?.attachments) || NO_ATTACHMENTS;
+	if (!providerOrModelId) return NO_ATTACHMENTS;
+	const slashIndex = providerOrModelId.indexOf('/');
+	const provider = slashIndex > 0 ? providerOrModelId.slice(0, slashIndex) : providerOrModelId;
+	if (provider === 'google-vertex' && slashIndex > 0) {
+		const model = providerOrModelId.slice(slashIndex + 1);
+		if (model.startsWith('gemini-')) return PROVIDER_CAPABILITIES.google.attachments;
+		if (model.startsWith('claude-')) {
+			return PROVIDER_CAPABILITIES['google-vertex-anthropic'].attachments;
+		}
+		if (model.startsWith('mistral-')) return PROVIDER_CAPABILITIES.mistral.attachments;
+		return NO_ATTACHMENTS;
+	}
+	return PROVIDER_CAPABILITIES[provider]?.attachments || NO_ATTACHMENTS;
 }
 
 // Raster types that every provider with image support accepts. Others, such as SVG, TIFF or HEIC, make the model call fail.
@@ -238,15 +254,15 @@ const MODEL_IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif',
 
 /**
  * Whether a media type is accepted as an inline file part by the given
- * provider's models, per the static capability map. Unknown providers and
- * unmapped media types (e.g. video) return false.
+ * provider (or `provider/model` ID), per the static capability map. Unknown
+ * providers and unmapped media types (e.g. video) return false.
  */
 export function isAttachmentMediaTypeSupported(
-	provider: string | undefined,
+	providerOrModelId: string | undefined,
 	mediaType: string | undefined,
 ): boolean {
 	if (!mediaType) return false;
-	const attachments = getProviderAttachmentCapabilities(provider);
+	const attachments = getProviderAttachmentCapabilities(providerOrModelId);
 	if (mediaType.startsWith('image/'))
 		return attachments.image && MODEL_IMAGE_MEDIA_TYPES.has(mediaType);
 	if (mediaType === 'application/pdf') return attachments.pdf;

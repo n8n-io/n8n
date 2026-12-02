@@ -73,4 +73,30 @@ describe('isAttachmentMediaTypeSupported', () => {
 			'image/png,image/jpeg,image/gif,image/webp',
 		);
 	});
+
+	it('resolves attachment support by model family for google-vertex models', () => {
+		expect(isAttachmentMediaTypeSupported('google-vertex/gemini-4-neon', 'image/png')).toBe(true);
+		expect(isAttachmentMediaTypeSupported('google-vertex/gemini-4-neon', 'application/pdf')).toBe(
+			true,
+		);
+		expect(isAttachmentMediaTypeSupported('google-vertex/gemini-4-neon', 'audio/mpeg')).toBe(true);
+
+		expect(isAttachmentMediaTypeSupported('google-vertex/claude-opus-5-5', 'image/png')).toBe(true);
+		expect(isAttachmentMediaTypeSupported('google-vertex/claude-opus-5-5', 'application/pdf')).toBe(
+			true,
+		);
+		expect(isAttachmentMediaTypeSupported('google-vertex/claude-opus-5-5', 'audio/mpeg')).toBe(
+			false,
+		);
+
+		expect(isAttachmentMediaTypeSupported('google-vertex/mistral-medium-3', 'image/png')).toBe(
+			true,
+		);
+		expect(
+			isAttachmentMediaTypeSupported('google-vertex/mistral-medium-3', 'application/pdf'),
+		).toBe(false);
+
+		expect(isAttachmentMediaTypeSupported('google-vertex/unknown-model', 'image/png')).toBe(false);
+		expect(isAttachmentMediaTypeSupported('google-vertex', 'image/png')).toBe(false);
+	});
 });

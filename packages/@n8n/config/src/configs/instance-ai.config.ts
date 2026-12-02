@@ -71,7 +71,8 @@ export class InstanceAiConfig {
 
 	/**
 	 * Service-account JSON object for `google-vertex/*` and `google-vertex-anthropic/*` models.
-	 * Required for `google-vertex/*`; optional for `google-vertex-anthropic/*` when using Application Default Credentials.
+	 * Required for `google-vertex/*`.
+	 * Optional for `google-vertex-anthropic/*` when using Application Default Credentials.
 	 */
 	@Env('N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON')
 	vertexServiceAccountJson: string = '';

@@ -35,6 +35,7 @@ import { hasGlobalScope } from '@n8n/permissions';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { nanoid } from 'nanoid';
 
+import { modelIdFromSnapshot } from '@/modules/agents/agent-run-tracing.service';
 import type {
 	SystemAgentAfterThreadDeletion,
 	SystemAgentProvider,
@@ -393,13 +394,13 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		const { sandboxFiles } = turn;
 		// Set when the agent is built, before any tool runs. The tools are built
 		// with the agent, so `canView` must exist before then.
-		const model: { provider?: string } = {};
+		const model: { id?: string } = {};
 		environment.context.storedFiles = {
 			read: async (fileId) => await turn.readFile(fileId),
 			// The files list of the chat has the same flag.
 			...(sandboxFiles ? { list: async () => await sandboxFiles.listFiles() } : {}),
 			// The same check as the file store, which loads only these types for the model.
-			canView: (mimeType) => isAttachmentMediaTypeSupported(model.provider, mimeType),
+			canView: (mimeType) => isAttachmentMediaTypeSupported(model.id, mimeType),
 		};
 		if (sandboxFiles) {
 			const { context } = environment;
@@ -460,7 +461,8 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			generateTitle: true,
 			...(trace ? { tracing: trace.context } : {}),
 		});
-		model.provider = agent.snapshot.model.provider ?? undefined;
+		model.id =
+			modelIdFromSnapshot(agent.snapshot.model) ?? agent.snapshot.model.provider ?? undefined;
 		if (turn.type === 'start') await this.snapshotAttachedAgents(environment, contextAttachments);
 
 		// The setup card that this resume answers, when it answers one.

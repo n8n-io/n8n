@@ -207,9 +207,77 @@ const CACHE_PROVIDER_OPTS = {
 	providerOptions: EPHEMERAL_CACHE,
 };
 
+/** Parse GCP service-account fields from a JSON blob, if valid. */
+function parseVertexServiceAccount(
+	raw: string | undefined,
+): { projectId: string; clientEmail: string; privateKey: string } | null {
+	if (!raw?.trim()) return null;
+	try {
+		const parsed: unknown = JSON.parse(raw);
+		if (!isRecord(parsed)) return null;
+		return {
+			projectId: typeof parsed.project_id === 'string' ? parsed.project_id.trim() : '',
+			clientEmail: typeof parsed.client_email === 'string' ? parsed.client_email.trim() : '',
+			privateKey: typeof parsed.private_key === 'string' ? parsed.private_key.trim() : '',
+		};
+	} catch {
+		return null;
+	}
+}
+
+function resolveVertexEnvModelConfig(modelId: string): ModelConfig | undefined {
+	const location =
+		process.env.N8N_INSTANCE_AI_VERTEX_LOCATION?.trim() ||
+		process.env.GOOGLE_VERTEX_LOCATION?.trim() ||
+		'global';
+	const googleCredentials =
+		process.env.N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON?.trim() || undefined;
+	const serviceAccount = parseVertexServiceAccount(googleCredentials);
+	const project =
+		process.env.N8N_INSTANCE_AI_VERTEX_PROJECT_ID?.trim() ||
+		process.env.GOOGLE_VERTEX_PROJECT?.trim() ||
+		serviceAccount?.projectId ||
+		'';
+
+	if (modelId.startsWith('google-vertex-anthropic/')) {
+		if (!project) {
+			throw new Error(
+				`Missing Google Vertex project for eval model "${modelId}". Set N8N_INSTANCE_AI_VERTEX_PROJECT_ID or GOOGLE_VERTEX_PROJECT (or include project_id in N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON).`,
+			);
+		}
+		return {
+			id: modelId as `google-vertex-anthropic/${string}`,
+			project,
+			location,
+			...(googleCredentials ? { googleCredentials } : {}),
+		};
+	}
+
+	if (modelId.startsWith('google-vertex/')) {
+		if (!project || !serviceAccount?.clientEmail || !serviceAccount.privateKey) {
+			throw new Error(
+				`Missing Google Vertex credentials for eval model "${modelId}". Set N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON (with client_email and private_key) and N8N_INSTANCE_AI_VERTEX_PROJECT_ID (or project_id in the JSON).`,
+			);
+		}
+		return {
+			id: modelId as `google-vertex/${string}`,
+			project,
+			location,
+			clientEmail: serviceAccount.clientEmail,
+			privateKey: serviceAccount.privateKey,
+		};
+	}
+
+	return undefined;
+}
+
 /** Env-based eval model, for harness callers that have no host-resolved model. */
 function resolveAgentModel(model?: string): ModelConfig {
-	const { modelId, apiKey, url, headers } = resolveEvalModelConfig(model);
+	const modelId = getModelId(model);
+	const vertexModel = resolveVertexEnvModelConfig(modelId);
+	if (vertexModel) return vertexModel;
+
+	const { apiKey, url, headers } = resolveEvalModelConfig(modelId);
 	return {
 		id: modelId,
 		apiKey,

@@ -8,6 +8,11 @@ import type { LanguageModel } from 'ai';
 import type { FetchFn } from './model-factory';
 import type { ProviderCredentials } from './provider-credentials';
 
+type VertexServiceAccountCredentials = {
+	client_email: string;
+	private_key: string;
+};
+
 type VertexSettings = GoogleVertexProviderSettings & { project: string; location: string };
 
 const VERTEX_MAAS_MODEL_PREFIXES = [
@@ -55,15 +60,16 @@ export function createGoogleVertexModel(
 	model: string,
 	fetch?: FetchFn,
 ): LanguageModel {
+	const serviceAccountCredentials: VertexServiceAccountCredentials = {
+		client_email: creds.clientEmail,
+		private_key: formatPemBlock(creds.privateKey),
+	};
 	const settings: VertexSettings = {
 		project: creds.project,
 		location: creds.location,
 		googleAuthOptions: {
 			// oxlint-disable-next-line typescript/no-deprecated -- Pass explicit service-account fields, not an arbitrary credential configuration.
-			credentials: {
-				client_email: creds.clientEmail,
-				private_key: formatPemBlock(creds.privateKey),
-			},
+			credentials: serviceAccountCredentials,
 		},
 		fetch,
 	};
@@ -81,7 +87,7 @@ export function createGoogleVertexModel(
 			return createVertexAnthropic(settings)(model);
 		}
 		case '@ai-sdk/mistral':
-			return createVertexMistralModel(settings, model);
+			return createVertexMistralModel(settings, serviceAccountCredentials, model);
 		case '@ai-sdk/openai-compatible': {
 			if (model.startsWith('xai/')) {
 				// The xAI adapter handles Grok's reasoning-token accounting.
@@ -109,13 +115,19 @@ function getVertexBaseUrl(project: string, location: string): string {
 }
 
 /** Mistral uses its native payload with Vertex authentication and prediction methods. */
-function createVertexMistralModel(settings: VertexSettings, model: string): LanguageModel {
+function createVertexMistralModel(
+	settings: VertexSettings,
+	credentials: VertexServiceAccountCredentials,
+	model: string,
+): LanguageModel {
 	const { createMistral } = require('@ai-sdk/mistral') as typeof import('@ai-sdk/mistral');
 	const { GoogleAuth } = require('google-auth-library') as typeof import('google-auth-library');
 	const { parseJSON } =
 		require('@ai-sdk/provider-utils') as typeof import('@ai-sdk/provider-utils');
+	// Pass only explicit service-account fields so this stays decoupled from the SDK's google-auth-library version.
 	const auth = new GoogleAuth({
-		...settings.googleAuthOptions,
+		// oxlint-disable-next-line typescript/no-deprecated -- Pass explicit service-account fields, not an arbitrary credential configuration.
+		credentials,
 		scopes: ['https://www.googleapis.com/auth/cloud-platform'],
 	});
 	const baseURL = `${getVertexBaseUrl(settings.project, settings.location)}/publishers/mistralai/models`;

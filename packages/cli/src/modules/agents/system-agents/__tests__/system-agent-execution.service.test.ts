@@ -1104,6 +1104,22 @@ describe('SystemAgentExecutionService', () => {
 			expect(handle.agent.fileStore).toHaveBeenCalledWith(store);
 		});
 
+		it('passes the full Vertex model ID to the attachment store so capabilities resolve by family', async () => {
+			const { service, handle, attachmentService } = setup([textChunk]);
+			Object.assign(handle.agent.snapshot, {
+				model: { provider: 'google-vertex', name: 'gemini-4-neon' },
+			});
+			const store = mock<ReturnType<AgentChatAttachmentService['getFileStore']>>();
+			attachmentService.getFileStore.mockReturnValue(store);
+
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+
+			expect(attachmentService.getFileStore).toHaveBeenCalledWith(
+				{ agentId: AGENT_ID, projectId: 'project-1' },
+				'google-vertex/gemini-4-neon',
+			);
+		});
+
 		it('keeps the host persistence when the provider run options set one', async () => {
 			const { service, handle, prepared } = setup([textChunk]);
 			handle.runOptions = {

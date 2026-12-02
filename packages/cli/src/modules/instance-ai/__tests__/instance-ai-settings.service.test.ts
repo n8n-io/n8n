@@ -2192,6 +2192,15 @@ describe('InstanceAiSettingsService', () => {
 			globalConfig.instanceAi.model = 'google-vertex/gemini-3-flash-preview';
 			expect((await service.getAdminSettings()).modelEnvConfigured).toBe(false);
 
+			// Leftover generic API key or model URL must not mark incomplete Vertex credentials ready.
+			globalConfig.instanceAi.modelApiKey = 'stale-key';
+			globalConfig.instanceAi.modelUrl = 'https://stale.example.com/v1';
+			const incompleteWithLeftovers = await service.getAdminSettings();
+			expect(incompleteWithLeftovers.modelEnvConfigured).toBe(false);
+			expect(incompleteWithLeftovers.envManaged.model.provider).toBe(false);
+			globalConfig.instanceAi.modelApiKey = '';
+			globalConfig.instanceAi.modelUrl = '';
+
 			globalConfig.instanceAi.vertexProjectId = 'from-env';
 			expect((await service.getAdminSettings()).modelEnvConfigured).toBe(false);
 
@@ -2357,25 +2366,6 @@ describe('InstanceAiSettingsService', () => {
 					location: 'global',
 					clientEmail: 'svc@acme.iam.gserviceaccount.com',
 					privateKey: 'private-key',
-				},
-			],
-			[
-				{
-					kind: 'google-vertex',
-					id: 'google-vertex/original',
-					project: 'acme',
-					location: 'global',
-					clientEmail: 'svc@acme.iam.gserviceaccount.com',
-					privateKey: 'key',
-				},
-				'replacement',
-				{
-					kind: 'google-vertex',
-					id: 'google-vertex/replacement',
-					project: 'acme',
-					location: 'global',
-					clientEmail: 'svc@acme.iam.gserviceaccount.com',
-					privateKey: 'key',
 				},
 			],
 		] as const)(

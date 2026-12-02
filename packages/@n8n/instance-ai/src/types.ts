@@ -2331,14 +2331,10 @@ export type VertexAnthropicModelConfig = {
 };
 
 /** Direct Google Vertex model (Gemini, Claude, Mistral, xAI, and Vertex MaaS). */
-export type GoogleVertexModelConfig = {
-	kind: 'google-vertex';
-	id: `google-vertex/${string}`;
-	project: string;
-	location: string;
-	clientEmail: string;
-	privateKey: string;
-};
+export type GoogleVertexModelConfig = { kind: 'google-vertex' } & Omit<
+	Extract<NativeModelConfig, { id: `google-vertex/${string}` }>,
+	'sdk'
+>;
 
 /** Model identifier: plain string for built-in providers, object for OpenAI-compatible endpoints,
  *  Google Vertex models, or a pre-built LanguageModel instance (e.g. from @ai-sdk/anthropic with a custom baseURL).

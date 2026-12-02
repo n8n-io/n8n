@@ -21,6 +21,7 @@ import { AgentExecutionService, type StartExecutionParams } from '../agent-execu
 import { AgentFormattedTurnError } from '../agent-formatted-turn.error';
 import type { ClaimedAgentMessage } from '../agent-message-queue.service';
 import { AgentMessageQueueService } from '../agent-message-queue.service';
+import { modelIdFromSnapshot } from '../agent-run-tracing.service';
 import { AgentSandboxFilesService } from '../agent-sandbox-files.service';
 import { chatErrorCode, emitChunkEvents } from '../agent-sse-stream';
 import { AgentTurnExecutionService, type AgentTurnRequest } from '../agent-turn-execution.service';
@@ -1136,10 +1137,14 @@ export class SystemAgentExecutionService {
 	 * and without the store a later turn cannot load the files of earlier turns.
 	 */
 	private attachFileStore(handle: SystemAgentTurnHandle, thread: AgentExecutionThread): void {
+		const { model } = handle.agent.snapshot;
+		const provider = model.provider ?? '';
+		const attachmentTarget =
+			provider === 'google-vertex' ? (modelIdFromSnapshot(model) ?? provider) : provider;
 		handle.agent.fileStore(
 			this.attachmentService.getFileStore(
 				{ agentId: thread.agentId, projectId: thread.projectId },
-				handle.agent.snapshot.model.provider ?? '',
+				attachmentTarget,
 			),
 		);
 	}

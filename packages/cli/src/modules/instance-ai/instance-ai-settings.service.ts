@@ -190,17 +190,13 @@ interface ParsedVertexServiceAccount {
 /** Extract service-account fields from a GCP JSON blob, if present and parseable. */
 function parseVertexServiceAccount(json: string | undefined): ParsedVertexServiceAccount | null {
 	if (!json?.trim()) return null;
-	try {
-		const parsed: unknown = JSON.parse(json);
-		if (!isRecord(parsed)) return null;
-		return {
-			projectId: typeof parsed.project_id === 'string' ? parsed.project_id.trim() : '',
-			clientEmail: typeof parsed.client_email === 'string' ? parsed.client_email.trim() : '',
-			privateKey: typeof parsed.private_key === 'string' ? parsed.private_key.trim() : '',
-		};
-	} catch {
-		return null;
-	}
+	const parsed = jsonParse<unknown>(json, { fallbackValue: null });
+	if (!isRecord(parsed)) return null;
+	return {
+		projectId: typeof parsed.project_id === 'string' ? parsed.project_id.trim() : '',
+		clientEmail: typeof parsed.client_email === 'string' ? parsed.client_email.trim() : '',
+		privateKey: typeof parsed.private_key === 'string' ? parsed.private_key.trim() : '',
+	};
 }
 
 function validateSearchCredential({
@@ -460,13 +456,7 @@ export class InstanceAiSettingsService {
 		const providerModelApiKeyConfigured = Boolean(
 			modelProviderApiKeyEnv && process.env[modelProviderApiKeyEnv]?.trim(),
 		);
-		const vertexModelEnvConfigured = this.hasVertexEnvironmentConnection(modelProvider);
-		const modelConnectionEnvConfigured = Boolean(
-			c.modelApiKey.trim() ||
-				c.modelUrl.trim() ||
-				providerModelApiKeyConfigured ||
-				vertexModelEnvConfigured,
-		);
+		const modelConnectionEnvConfigured = this.hasEnvironmentModelConnection();
 		const sandboxEnvConfigured = this.hasEnvironmentSandboxConnection();
 		const searchEnvConfigured = this.hasEnvironmentSearchConnection();
 		const directEnvironmentConfig = !isManaged;
@@ -1711,13 +1701,17 @@ export class InstanceAiSettingsService {
 	private hasVertexEnvironmentConnection(provider: string): boolean {
 		if (provider === 'google-vertex-anthropic') {
 			// Supports ADC, so a project ID is enough without service-account JSON.
-			return Boolean(this.resolveVertexProjectId());
+			return Boolean(
+				this.resolveVertexProjectId(
+					parseVertexServiceAccount(this.config.vertexServiceAccountJson)?.projectId,
+				),
+			);
 		}
 		if (provider === 'google-vertex') {
 			// Requires explicit service-account credentials; @n8n/agents does not use ADC here.
 			const serviceAccount = parseVertexServiceAccount(this.config.vertexServiceAccountJson);
 			return Boolean(
-				this.resolveVertexProjectId(serviceAccount) &&
+				this.resolveVertexProjectId(serviceAccount?.projectId) &&
 					serviceAccount?.clientEmail &&
 					serviceAccount?.privateKey,
 			);
@@ -1725,16 +1719,13 @@ export class InstanceAiSettingsService {
 		return false;
 	}
 
-	private resolveVertexProjectId(serviceAccount?: ParsedVertexServiceAccount | null): string {
-		const envProject =
-			this.config.vertexProjectId?.trim() || process.env.GOOGLE_VERTEX_PROJECT?.trim();
-		if (envProject) return envProject;
-
-		const parsed =
-			serviceAccount === undefined
-				? parseVertexServiceAccount(this.config.vertexServiceAccountJson)
-				: serviceAccount;
-		return parsed?.projectId || '';
+	private resolveVertexProjectId(fallbackProjectId?: string): string {
+		return (
+			this.config.vertexProjectId?.trim() ||
+			process.env.GOOGLE_VERTEX_PROJECT?.trim() ||
+			fallbackProjectId?.trim() ||
+			''
+		);
 	}
 
 	private resolveVertexLocation(): string {
@@ -1752,10 +1743,11 @@ export class InstanceAiSettingsService {
 	): VertexAnthropicModelConfig | GoogleVertexModelConfig | null {
 		if (isVertexAnthropicModelId(id)) {
 			const googleCredentials = this.config.vertexServiceAccountJson?.trim() || undefined;
+			const serviceAccount = parseVertexServiceAccount(googleCredentials);
 			return {
 				kind: 'vertex-anthropic',
 				id,
-				project: this.resolveVertexProjectId(),
+				project: this.resolveVertexProjectId(serviceAccount?.projectId),
 				location: this.resolveVertexLocation(),
 				...(googleCredentials ? { googleCredentials } : {}),
 			};
@@ -1766,7 +1758,7 @@ export class InstanceAiSettingsService {
 			return {
 				kind: 'google-vertex',
 				id,
-				project: this.resolveVertexProjectId(serviceAccount),
+				project: this.resolveVertexProjectId(serviceAccount?.projectId),
 				location: this.resolveVertexLocation(),
 				clientEmail: serviceAccount?.clientEmail ?? '',
 				privateKey: serviceAccount?.privateKey ?? '',

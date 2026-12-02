@@ -1511,11 +1511,14 @@ export class AgentRuntimeReconstructionService {
 			);
 		}
 		const provider = getProviderPrefix(config.model);
-		agent.fileStore(this.agentChatAttachmentService.getFileStore({ agentId, projectId }, provider));
+		const attachmentTarget = provider === 'google-vertex' ? config.model : provider;
+		agent.fileStore(
+			this.agentChatAttachmentService.getFileStore({ agentId, projectId }, attachmentTarget),
+		);
 		agent.tool(
 			createReadBinaryDataTool({
 				projectId,
-				provider,
+				provider: attachmentTarget,
 				attachmentService: this.agentChatAttachmentService,
 			}),
 		);

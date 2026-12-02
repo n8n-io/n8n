@@ -564,10 +564,14 @@ export class AgentChatAttachmentService {
 	 * thread can read the file (see {@link getReadable}) when the runtime
 	 * provides one, so a fileId from another conversation, or one not granted
 	 * to a sub-agent, resolves to nothing; runs without a thread fall back to
-	 * the agent + project scope. `provider` drives capability gating of
-	 * hydration.
+	 * the agent + project scope. `providerOrModelId` drives capability gating of
+	 * hydration (a `provider/model` ID lets multi-vendor providers like
+	 * `google-vertex` resolve capabilities by model family).
 	 */
-	getFileStore(scope: { agentId: string; projectId: string }, provider: string): BuiltFileStore {
+	getFileStore(
+		scope: { agentId: string; projectId: string },
+		providerOrModelId: string,
+	): BuiltFileStore {
 		// Hydration loads many files for each model call. Find the root thread
 		// one time for each thread. A thread never changes its parent, so the
 		// value stays correct. Keep one entry, because a cached runtime can
@@ -622,7 +626,8 @@ export class AgentChatAttachmentService {
 					return null;
 				}
 			},
-			isMediaTypeSupported: (mediaType) => isAttachmentMediaTypeSupported(provider, mediaType),
+			isMediaTypeSupported: (mediaType) =>
+				isAttachmentMediaTypeSupported(providerOrModelId, mediaType),
 		};
 	}
 }

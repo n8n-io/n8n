@@ -44,20 +44,14 @@ function getConfiguredEffort(): AnthropicEffort | undefined {
 	return ANTHROPIC_EFFORTS.find((supported) => supported === effort);
 }
 
-function isGeminiModel(provider: string | undefined, resolvedModelId: string): boolean {
-	if (provider === 'google') return true;
-	return provider === 'google-vertex' && splitModelId(resolvedModelId).model.startsWith('gemini-');
-}
-
-function applyAnthropicThinking(
-	agent: Agent,
-	provider: 'anthropic' | 'google-vertex-anthropic',
-	effort?: AnthropicThinkingEffort,
-): void {
-	agent.thinking(provider, {
-		mode: 'adaptive',
-		effort: effort ?? getConfiguredEffort() ?? 'medium',
-	});
+function resolveThinkingProvider(
+	provider: string | undefined,
+	resolvedModelId: string,
+): string | undefined {
+	if (provider !== 'google-vertex') return provider;
+	if (isGoogleVertexAnthropicModel(resolvedModelId)) return 'google-vertex-anthropic';
+	if (splitModelId(resolvedModelId).model.startsWith('gemini-')) return 'google';
+	return provider;
 }
 
 /** An explicit effort wins over the env override and the OpenAI per-model default. */
@@ -66,8 +60,8 @@ export function applyAgentThinking(
 	modelId: ModelConfig,
 	effort?: AnthropicThinkingEffort,
 ): void {
-	const provider = resolveModelProvider(modelId);
 	const resolvedModelId = resolveModelIdString(modelId) ?? '';
+	const provider = resolveThinkingProvider(resolveModelProvider(modelId), resolvedModelId);
 
 	if (provider === 'openrouter') {
 		const reasoningEffort = effort ?? getConfiguredEffort();
@@ -75,15 +69,10 @@ export function applyAgentThinking(
 		return;
 	}
 
-	if (isGeminiModel(provider, resolvedModelId)) {
+	if (provider === 'google') {
 		const reasoningEffort =
 			effort ?? parseReasoningEffort(process.env.N8N_INSTANCE_AI_REASONING_EFFORT);
 		if (reasoningEffort !== undefined) agent.reasoning(reasoningEffort);
-		return;
-	}
-
-	if (isGoogleVertexAnthropicModel(resolvedModelId)) {
-		applyAnthropicThinking(agent, 'google-vertex-anthropic', effort);
 		return;
 	}
 
@@ -121,7 +110,10 @@ export function applyAgentThinking(
 	}
 
 	if (provider === 'anthropic' || provider === 'google-vertex-anthropic') {
-		applyAnthropicThinking(agent, provider, effort);
+		agent.thinking(provider, {
+			mode: 'adaptive',
+			effort: effort ?? getConfiguredEffort() ?? 'medium',
+		});
 		return;
 	}
 

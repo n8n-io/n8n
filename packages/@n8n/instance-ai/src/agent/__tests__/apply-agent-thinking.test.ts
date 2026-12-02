@@ -21,6 +21,11 @@ describe('applyAgentThinking', () => {
 	beforeEach(() => {
 		mockAgentInstances.length = 0;
 		vi.clearAllMocks();
+		vi.stubEnv('N8N_INSTANCE_AI_REASONING_EFFORT', undefined);
+	});
+
+	afterEach(() => {
+		vi.unstubAllEnvs();
 	});
 
 	it('enables adaptive thinking with medium effort for Anthropic', () => {
