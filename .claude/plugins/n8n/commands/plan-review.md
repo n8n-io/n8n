@@ -30,7 +30,7 @@ Dispatch these sub-agents **in a single message** so they run concurrently. Give
 
 (The conventions reviewer is diff-only — not run against a plan.)
 
-Add an **independent second-opinion pass** over the plan when available (e.g. `codex`), folded in as another lens — verify its points rather than accepting them blindly.
+Add an **independent second-opinion pass** over the plan when available (e.g. `codex`), folded in as another lens. Verify its points rather than accepting them blindly. Run it in the background with a 10 minute cap (for example `timeout 600 codex exec "<prompt>"`, or stop the task yourself) and never retry it. Synthesize as soon as the lenses are in. An answer that arrives later is folded in only when it brings a `[BLOCKER]` or `[MAJOR]` that holds up. When it is over its usage limit, fails or returns nothing, say so in the coverage note and move on.
 
 ## Step 3 — Synthesize
 

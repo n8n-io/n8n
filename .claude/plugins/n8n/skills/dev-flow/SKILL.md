@@ -262,8 +262,10 @@ skip it rather than dispatch a no-op reviewer:
 
 Add an independent automated second-opinion pass on the diff, **once**, after the lenses have
 converged in Phase 5 and before Phase 6 (e.g. `codex review`, or a `cubic` / `/run-review` pass).
-Do not run it every round. Verify each finding rather than accepting it blindly. If none is
-available, note that and continue.
+Do not run it every round. Verify each finding rather than accepting it blindly. Give it a 10
+minute cap (for example `timeout 600 codex review`, or stop the task yourself) and never retry it.
+If none is available, or it hits the cap, fails, returns nothing or is over its usage limit, note
+that and continue.
 
 Collect all findings, dedupe across lenses (any second-opinion pass included), and triage by severity. Findings the review contract marks as pre-existing do not enter the fix loop: list them as follow-ups for the PR body or the final report.
 

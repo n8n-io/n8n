@@ -173,7 +173,8 @@ code is changed. On a fork PR, unless the user says the author is
 trusted, tell every reviewer that the change comes from a fork, so that
 none of them runs its code. Add an independent second-opinion pass
 (e.g. codex or cubic) only when such a tool is available in the
-session.
+session. Give it a 10 minute cap, never retry it, and compose the
+story without it when it is slow or fails.
 
 Synthesize: one-line verdict (approve / approve-with-nits /
 request-changes) with the single most important reason, findings
