@@ -1,12 +1,12 @@
 import userEvent from '@testing-library/user-event';
 import { createComponentRenderer } from '@/__tests__/render';
-import ChatPromptCompact from './ChatPromptCompact.vue';
-import ChatPromptFull from './ChatPromptFull.vue';
+import ChatHubPromptCompact from './ChatHubPromptCompact.vue';
+import ChatHubPromptFull from './ChatHubPromptFull.vue';
 
 describe.each([
-	['compact', createComponentRenderer(ChatPromptCompact)],
-	['full', createComponentRenderer(ChatPromptFull)],
-] as const)('ChatPrompt %s', (_layout, renderComponent) => {
+	['compact', createComponentRenderer(ChatHubPromptCompact)],
+	['full', createComponentRenderer(ChatHubPromptFull)],
+] as const)('ChatHubPrompt %s', (_layout, renderComponent) => {
 	it('names the voice action and blocks it while messaging is busy', async () => {
 		const user = userEvent.setup();
 		const { getByRole, emitted, rerender } = renderComponent({

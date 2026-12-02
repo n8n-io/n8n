@@ -1,7 +1,7 @@
 import { ref } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import { createComponentRenderer } from '@/__tests__/render';
-import ChatSidebar from './ChatSidebar.vue';
+import ChatHubSidebar from './ChatHubSidebar.vue';
 
 const handleSettingsItemSelectMock = vi.hoisted(() => vi.fn());
 const fetchWalletMock = vi.hoisted(() => vi.fn());
@@ -37,7 +37,7 @@ vi.mock('@/app/composables/useSidebarLayout', () => ({
 	}),
 }));
 
-const renderComponent = createComponentRenderer(ChatSidebar, {
+const renderComponent = createComponentRenderer(ChatHubSidebar, {
 	global: {
 		stubs: {
 			N8nResizeWrapper: {
@@ -47,7 +47,7 @@ const renderComponent = createComponentRenderer(ChatSidebar, {
 				template: '<div><slot /></div>',
 			},
 			MainSidebarHeader: true,
-			ChatSidebarContent: true,
+			ChatHubSidebarContent: true,
 			BottomMenu: {
 				emits: ['select'],
 				template:
@@ -57,7 +57,7 @@ const renderComponent = createComponentRenderer(ChatSidebar, {
 	},
 });
 
-describe('ChatSidebar', () => {
+describe('ChatHubSidebar', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		createTestingPinia();

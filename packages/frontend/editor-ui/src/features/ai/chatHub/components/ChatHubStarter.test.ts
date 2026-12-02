@@ -1,7 +1,7 @@
 import userEvent from '@testing-library/user-event';
 import { createTestingPinia } from '@pinia/testing';
 import { createComponentRenderer } from '@/__tests__/render';
-import ChatStarter from './ChatStarter.vue';
+import ChatHubStarter from './ChatHubStarter.vue';
 
 const goToUpgrade = vi.fn();
 vi.mock('@/app/composables/usePageRedirectionHelper', () => ({
@@ -9,10 +9,10 @@ vi.mock('@/app/composables/usePageRedirectionHelper', () => ({
 }));
 vi.mock('@/app/utils/rbac/permissions', () => ({ hasPermission: () => true }));
 
-describe('ChatStarter', () => {
+describe('ChatHubStarter', () => {
 	it('keeps the invite explanation and upgrade actions available without a tooltip', async () => {
 		const user = userEvent.setup();
-		const { getByTestId, getByRole, emitted } = createComponentRenderer(ChatStarter)({
+		const { getByTestId, getByRole, emitted } = createComponentRenderer(ChatHubStarter)({
 			pinia: createTestingPinia(),
 			props: { showWelcomeScreen: true },
 		});
