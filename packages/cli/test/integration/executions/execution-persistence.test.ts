@@ -120,6 +120,35 @@ describe('ExecutionPersistence', () => {
 			expect(await executionRepository.findBy({ workflowId: workflow.id })).toEqual([]);
 		});
 
+		describe('for a run without a workflow id', () => {
+			const idlessAdmission = async () => await admissionFor(undefined as unknown as string);
+
+			it('writes no row, even with the matching token', async () => {
+				const workflow = await createWorkflow();
+				const idless = { ...workflow, id: undefined } as unknown as WorkflowEntity;
+				const payload = { ...payloadFor(idless), workflowId: undefined as unknown as string };
+
+				// The column is required, so the token of an id-less run can never create a row.
+				await expect(
+					executionPersistence.createForAdmittedRun(payload, {
+						policyCleared: await idlessAdmission(),
+					}),
+				).rejects.toThrow();
+
+				expect(await executionRepository.count()).toBe(0);
+			});
+
+			it('rejects its token for a saved workflow', async () => {
+				const workflow = await createWorkflow();
+
+				await expect(
+					executionPersistence.createForAdmittedRun(payloadFor(workflow), {
+						policyCleared: await idlessAdmission(),
+					}),
+				).rejects.toThrow(UnexpectedError);
+			});
+		});
+
 		it('rejects a snapshot of another workflow than the row', async () => {
 			const workflow = await createWorkflow();
 			const other = await createWorkflow();
