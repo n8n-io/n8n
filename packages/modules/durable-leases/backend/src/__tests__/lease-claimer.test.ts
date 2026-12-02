@@ -53,7 +53,6 @@ describe('LeaseClaimer', () => {
 				claimBatch: BATCH,
 				backoffBaseSeconds: 5,
 				backoffMaxSeconds: 300,
-				renewSeconds: 5,
 			},
 			leases,
 			kinds,
