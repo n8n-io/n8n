@@ -1,0 +1,32 @@
+packages/@n8n/instance-ai/src/tools/__tests__/workflows.tool.test.ts
+  s_1198f0e3cadb75::t_321a235ed7b687 19-20,42-43,3496-3516
+  s_1198f0e3cadb75::t_6d33955a56822e 3517-3518
+packages/@n8n/instance-ai/src/tools/workflows/setup-workflow.service.ts
+  s_1198f0e3cadb75::t_18c9d895321305 15
+  s_1198f0e3cadb75::t_edfeef586f1735 1283-1303
+  s_1198f0e3cadb75::t_6a131aeaa5dadb 1304-1310
+packages/@n8n/instance-ai/src/tools/workflows.tool.ts
+  s_1198f0e3cadb75::t_5cc49bcafd8525 66-67
+  s_1198f0e3cadb75::t_aec759a7eee354 1254-1263
+  s_1198f0e3cadb75::t_1f0416c62a2d2f 1298
+  s_1198f0e3cadb75::t_36aec00be475e2 1285
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/setup-workflow.service.test.ts
+  s_1198f0e3cadb75::t_89c096eb3a55d2 15,1813-1863
+  s_1198f0e3cadb75::t_581cb07a7cf9b5 1864
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3e03d1f37164df495c20abd22fbb76e9f0a17072",
+  "prompts": {},
+  "sessions": {
+    "s_1198f0e3cadb75": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a5cc699f-3c9b-4b11-8dbf-2083c630ad88",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}
