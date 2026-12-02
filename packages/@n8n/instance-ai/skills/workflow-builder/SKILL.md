@@ -106,9 +106,10 @@ topology. Never solicit secrets through `ask_user`.
 
 A request can need the user's own account for a capability (email, calendar,
 chat, file storage) and not name the service. That service is such a choice.
-If `list_credentials` shows one connected service that fits, use it. If it
-shows none or several, ask one `single` question with the common services
-before the first build. Do not choose for the user.
+If `list_credentials` shows one connected service that fits, use it. Several
+credentials of one service are one service: setup lets the user select the
+account. If it shows no service or more than one, ask one `single` question
+with the common services before the first build. Do not choose for the user.
 
 ## Knowledge sources
 
