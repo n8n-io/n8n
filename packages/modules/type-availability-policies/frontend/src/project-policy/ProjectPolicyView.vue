@@ -70,20 +70,33 @@ watch(title, (value) => {
 });
 
 async function loadPolicies() {
+	const readProjectId = projectId.value;
 	try {
-		policies.value = await fetchProjectPolicyByKind(rootStore.restApiContext, projectId.value);
+		const read = await fetchProjectPolicyByKind(rootStore.restApiContext, readProjectId);
+		if (isStillOn(readProjectId)) policies.value = read;
 	} catch (error) {
-		toast.showError(error, i18n.baseText('typeAvailabilityPolicies.projectPolicy.loadError'));
+		if (isStillOn(readProjectId)) {
+			toast.showError(error, i18n.baseText('typeAvailabilityPolicies.projectPolicy.loadError'));
+		}
 	}
 }
+
+// The router reuses this view when only the project in the URL changes.
+watch(projectId, () => {
+	policies.value = null;
+	void loadPolicies();
+});
 
 function openLandingPage() {
 	void router.push({ name: POLICIES_LANDING_VIEW });
 }
 
-/** An admin who left the page while the delete ran stays where they went. */
-function isStillOn(deletedProjectId: string) {
-	return projectId.value === deletedProjectId;
+/**
+ * A request that ends after the page moved to another project does not act on the page. An admin
+ * who left the page while the delete ran stays where they went.
+ */
+function isStillOn(requestProjectId: string) {
+	return projectId.value === requestProjectId;
 }
 
 async function onDeletePolicy() {

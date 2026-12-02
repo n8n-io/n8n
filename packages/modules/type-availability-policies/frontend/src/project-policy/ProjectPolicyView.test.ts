@@ -260,6 +260,48 @@ describe('ProjectPolicyView', () => {
 			expect(push).not.toHaveBeenCalled();
 		});
 
+		it('reads the policy of the new project when only the project in the URL changes', async () => {
+			const MARKETING_VERSIONS = { nodeTypesVersion: 8, credentialTypesVersion: 2 };
+			fetchProjectPolicies.mockResolvedValue({
+				projects: [
+					mockProjectPolicy({
+						projectId: 'security',
+						name: 'Security Engineering',
+						hasPolicy: true,
+					}),
+					mockProjectPolicy({ projectId: 'marketing', name: 'Marketing Ops', hasPolicy: true }),
+				],
+			});
+			let settleSecurityRead!: (policies: typeof POLICIES) => void;
+			fetchProjectPolicyByKind.mockImplementation(async (_context, projectId: string) =>
+				projectId === 'security'
+					? await new Promise((resolve) => {
+							settleSecurityRead = resolve;
+						})
+					: policiesWith(MARKETING_VERSIONS, 1),
+			);
+			const view = renderWithScopes();
+			await waitFor(() => expect(fetchProjectPolicyByKind).toHaveBeenCalledTimes(1));
+
+			route.params.teamProjectId = 'marketing';
+			await waitFor(() => expect(fetchProjectPolicyByKind).toHaveBeenCalledTimes(2));
+			settleSecurityRead(POLICIES);
+			await confirmDelete(view);
+
+			expect(confirm).toHaveBeenCalledWith(
+				"Marketing Ops follows the instance policy again: its 1 rule is removed. This can't be undone.",
+				'Delete the Marketing Ops policy?',
+				expect.any(Object),
+			);
+			await waitFor(() =>
+				expect(deleteProjectPolicy).toHaveBeenCalledWith(
+					expect.anything(),
+					'marketing',
+					MARKETING_VERSIONS,
+				),
+			);
+		});
+
 		it('reads the policy again and sends the new versions when another admin changed it', async () => {
 			const newVersions = { nodeTypesVersion: 4, credentialTypesVersion: 0 };
 			fetchProjectPolicyByKind
@@ -324,7 +366,10 @@ describe('ProjectPolicyView', () => {
 				}),
 			);
 			expect(fetchProjectPolicies).toHaveBeenCalledTimes(1);
-			expect(fetchProjectPolicyByKind).toHaveBeenCalledTimes(1);
+			expect(fetchProjectPolicyByKind.mock.calls.map(([, projectId]) => projectId)).toEqual([
+				'security',
+				'other',
+			]);
 		});
 
 		it('opens the landing page when another admin already deleted the policy', async () => {
