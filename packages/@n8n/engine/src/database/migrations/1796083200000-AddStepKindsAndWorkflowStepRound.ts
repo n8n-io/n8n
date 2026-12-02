@@ -10,7 +10,8 @@ const KIND_CHECK = 'chk_workflow_step_execution_kind';
 const DECLARING_STEP_FK = 'fk_workflow_step_execution_declaring_step';
 const EXECUTION_ID_INDEX = 'idx_workflow_step_execution_execution_id';
 const DECLARING_STEP_INDEX = 'idx_workflow_step_execution_declaring_step_id';
-const DECLARED_KEY_INDEX = 'uniq_workflow_step_execution_declared_key';
+const SPAWNED_KEY_INDEX = 'uniq_workflow_step_execution_spawned_key';
+const RECORDED_KEY_INDEX = 'uniq_workflow_step_execution_recorded_key';
 const GRAPH_KEY_INDEX = 'uniq_workflow_step_execution_execution_id_node_id_iteration';
 const FAILED_INDEX = 'idx_workflow_step_execution_failed';
 
@@ -19,7 +20,7 @@ const IS_DECLARED = "kind IN ('spawned', 'recorded')";
 
 const ATTEMPT_COMMENT_BEFORE =
 	'How many times the engine queued the step to run it from the start. 1 at creation. The reconciliation sweeper adds 1 when it queues the step again after the worker of the step stopped.';
-const ATTEMPT_COMMENT_AFTER = `${ATTEMPT_COMMENT_BEFORE} For a recorded step: the attempt of the declaring step that made the call.`;
+const ATTEMPT_COMMENT_AFTER = `${ATTEMPT_COMMENT_BEFORE} For a recorded step: the attempt of the declaring step that made the call. A spawned step counts its own requeues, as a graph step does.`;
 
 async function setAttemptComment(queryRunner: QueryRunner, comment: string): Promise<void> {
 	// COMMENT takes no bind parameter. The two texts above contain no quote.
@@ -72,9 +73,12 @@ async function replaceFailedIndex(queryRunner: QueryRunner, where: string): Prom
  * so a plain index on it keeps the deletes of an execution and the read of its
  * steps fast.
  *
- * The key of spawned and recorded steps also holds `attempt`. A recorded step
- * has the attempt of its declaring step, so when reconciliation retries the
- * declaring step, the sub-node calls of the new attempt get their own rows.
+ * The key of a recorded step also holds `attempt`. A recorded step has the
+ * attempt of its declaring step, so when reconciliation retries the declaring
+ * step, the sub-node calls of the new attempt get their own rows. The key of a
+ * spawned step has no `attempt`. The sweeper raises the attempt of a requeued
+ * spawned step, and the key must not change then, or the same action could be
+ * inserted again.
  *
  * The new columns have no default, or a constant default, so PostgreSQL adds
  * them without a rewrite of the table.
@@ -186,10 +190,16 @@ export class AddStepKindsAndWorkflowStepRound1796083200000 implements MigrationI
 
 		await queryRunner.createIndices(STEPS, [
 			new TableIndex({
-				name: DECLARED_KEY_INDEX,
-				columnNames: ['kind', 'declaring_step_id', 'attempt', 'round', 'position'],
+				name: SPAWNED_KEY_INDEX,
+				columnNames: ['declaring_step_id', 'round', 'position'],
 				isUnique: true,
-				where: IS_DECLARED,
+				where: "kind = 'spawned'",
+			}),
+			new TableIndex({
+				name: RECORDED_KEY_INDEX,
+				columnNames: ['declaring_step_id', 'attempt', 'round', 'position'],
+				isUnique: true,
+				where: "kind = 'recorded'",
 			}),
 			// For the cascade from a deleted declaring step. Graph steps are not in it.
 			new TableIndex({
@@ -221,7 +231,8 @@ export class AddStepKindsAndWorkflowStepRound1796083200000 implements MigrationI
 		// the strongest lock on the step table.
 		await queryRunner.query('LOCK TABLE workflow_execution IN ACCESS EXCLUSIVE MODE');
 		await queryRunner.dropTable(ROUNDS);
-		await queryRunner.dropIndex(STEPS, DECLARED_KEY_INDEX);
+		await queryRunner.dropIndex(STEPS, SPAWNED_KEY_INDEX);
+		await queryRunner.dropIndex(STEPS, RECORDED_KEY_INDEX);
 		await setAttemptComment(queryRunner, ATTEMPT_COMMENT_BEFORE);
 
 		// The old schema has no place for spawned and recorded steps, and the

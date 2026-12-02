@@ -25,10 +25,14 @@ import { generateId } from '../generate-id';
 	['executionId', 'nodeId', 'iteration'],
 	{ unique: true, where: "kind = 'graph'" },
 )
+@Index('uniq_workflow_step_execution_spawned_key', ['declaringStepId', 'round', 'position'], {
+	unique: true,
+	where: "kind = 'spawned'",
+})
 @Index(
-	'uniq_workflow_step_execution_declared_key',
-	['kind', 'declaringStepId', 'attempt', 'round', 'position'],
-	{ unique: true, where: "kind IN ('spawned', 'recorded')" },
+	'uniq_workflow_step_execution_recorded_key',
+	['declaringStepId', 'attempt', 'round', 'position'],
+	{ unique: true, where: "kind = 'recorded'" },
 )
 @Index('idx_workflow_step_execution_declaring_step_id', ['declaringStepId'], {
 	where: 'declaring_step_id IS NOT NULL',
@@ -128,6 +132,8 @@ export class WorkflowStepExecution {
 	 * again after the worker of the step stopped. A resume after a wait does not
 	 * change it. A recorded step has the attempt of its declaring step, so the
 	 * runs of a retried step do not collide with those of the earlier attempt.
+	 * A spawned step counts its own requeues, as a graph step does, and its key
+	 * has no attempt.
 	 */
 	@Column('int', { default: 1 })
 	attempt!: number;
