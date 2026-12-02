@@ -320,6 +320,11 @@ describe('InstanceAiSetupPanel interactions', () => {
 		credentials.setCredentials(accounts);
 		credentials.fetchUsableCredentials.mockResolvedValue([]);
 		credentials.hasUsableCredentialsForScope = vi.fn().mockReturnValue(true);
+		// Tests set the slice directly; the panel reads it as the Assistant scope's list.
+		credentials.usableCredentials = Object.fromEntries(
+			accounts.map((account) => [account.id, account]),
+		);
+		credentials.getUsableCredentialsForScope = vi.fn(() => credentials.usableCredentials);
 		credentials.getNewCredentialName.mockResolvedValue('Slack account');
 		credentials.getCredentialTypeByName = vi.fn().mockReturnValue({
 			name: 'slackApi',
@@ -650,12 +655,34 @@ describe('InstanceAiSetupPanel interactions', () => {
 		credentials.fetchUsableCredentials.mockReset();
 		// @ts-expect-error Resets the getter override from beforeEach to the real computed.
 		credentials.hasUsableCredentialsForScope = undefined;
+		// @ts-expect-error Resets the getter override from beforeEach to the real computed.
+		credentials.getUsableCredentialsForScope = undefined;
 		const view = renderPanel();
 		const row = await view.findByRole('button', { name: /Slack/ });
 		await waitFor(() => expect(row).toBeEnabled());
 
 		// The credential detail, the existing-credential picker and setup cards fetch this scope.
 		await credentials.fetchUsableCredentials({ workflowId: 'wf-1', forAssistant: true });
+		await flushPromises();
+
+		expect(view.getByRole('button', { name: /Slack/ })).toBeEnabled();
+	});
+
+	it.each([
+		['the embedded canvas', { workflowId: 'wf-1' }],
+		['a credential request card', { projectId: 'project-1', forAssistant: true }],
+	] as const)('keeps credential rows available after %s fetches its scope', async (_, scope) => {
+		const credentials = mockedStore(useCredentialsStore);
+		credentials.fetchUsableCredentials.mockReset();
+		// @ts-expect-error Resets the getter override from beforeEach to the real computed.
+		credentials.hasUsableCredentialsForScope = undefined;
+		// @ts-expect-error Resets the getter override from beforeEach to the real computed.
+		credentials.getUsableCredentialsForScope = undefined;
+		const view = renderPanel();
+		const row = await view.findByRole('button', { name: /Slack/ });
+		await waitFor(() => expect(row).toBeEnabled());
+
+		await credentials.fetchUsableCredentials(scope);
 		await flushPromises();
 
 		expect(view.getByRole('button', { name: /Slack/ })).toBeEnabled();
@@ -1249,6 +1276,7 @@ describe('InstanceAiSetupPanel interactions', () => {
 			rolesManaged: false,
 		};
 		saved.homeProject = project;
+		mockedStore(useCredentialsStore).usableCredentials = {};
 		const uiStore = mockedStore(useUIStore);
 		const { findByRole } = renderPanel(false, {
 			props: { projectId: undefined },

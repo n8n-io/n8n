@@ -107,6 +107,8 @@ const {
 	workflowProjectId,
 	isItemDone,
 	isCredentialConfigured,
+	getUsableCredentialsByType,
+	getUsableCredential,
 } = useSetupPanelState({
 	thread,
 	workflowId: () => props.workflowId,
@@ -260,7 +262,7 @@ watch(
 				selectingExisting.value.has(item.id)
 			)
 				return [];
-			const credentials = credentialsStore.getUsableCredentialByType(item.credentialType);
+			const credentials = getUsableCredentialsByType(item.credentialType);
 			return shouldAutoResolveCredential(item.credentialType, credentials.length)
 				? [{ item, credential: credentials[0] }]
 				: [];
@@ -390,8 +392,7 @@ const panelItems = computed<SetupPanelItem[]>(() =>
 					oauth.isOAuthCredentialType(group.credential.item.credentialType) &&
 					oauth.canOAuthCredentialQuickConnect(group.credential.item.credentialType) &&
 					(connectingItemId.value === group.id ||
-						credentialsStore.getUsableCredentialByType(group.credential.item.credentialType)
-							.length === 0),
+						getUsableCredentialsByType(group.credential.item.credentialType).length === 0),
 			),
 			completed:
 				(!group.credential || group.credential.isDone) &&
@@ -767,9 +768,7 @@ async function onBindCredential(item: SetupCredentialItem, credentialId: string)
 		return;
 	}
 	const credential =
-		(credentialsStore.hasUsableCredentialsForScope({ workflowId, forAssistant: true })
-			? credentialsStore.getUsableCredentialById(credentialId)
-			: undefined) ?? credentialsStore.getCredentialById(credentialId);
+		getUsableCredential(credentialId) ?? credentialsStore.getCredentialById(credentialId);
 	if (!credential) return;
 	void testCredentialInBackground(credential.id, credential.name, item.credentialType);
 	const result = await actions.bindCredential(item, { id: credential.id, name: credential.name });

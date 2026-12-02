@@ -159,12 +159,14 @@ const connected = computed(
 		!needsAuthorization.value,
 );
 const usableCredentials = computed(() =>
-	credentialsStore.hasUsableCredentialsForScope({
-		workflowId: props.workflowId,
-		forAssistant: true,
-	})
-		? credentialsStore.getUsableCredentialByType(props.item.credentialType)
-		: [],
+	Object.values(
+		credentialsStore.getUsableCredentialsForScope({
+			workflowId: props.workflowId,
+			forAssistant: true,
+		}) ?? {},
+	)
+		.filter(({ type }) => type === props.item.credentialType)
+		.sort((a, b) => a.name.localeCompare(b.name)),
 );
 const storedCredential = computed(() =>
 	binding.value?.id

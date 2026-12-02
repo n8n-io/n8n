@@ -455,6 +455,59 @@ describe('credentials.store', () => {
 			expect(store.getUsableCredentialByType('httpBasicAuth')).toEqual([inScope]);
 			await pending;
 		});
+
+		it("keeps each scope's list after a different scope is fetched", async () => {
+			const store = useCredentialsStore();
+			const assistantScope = { workflowId: 'wf-1', forAssistant: true };
+
+			expect(store.getUsableCredentialsForScope(assistantScope)).toBeUndefined();
+			vi.spyOn(credentialsApi, 'getUsableCredentials').mockResolvedValueOnce([inScope]);
+			await store.fetchUsableCredentials(assistantScope);
+			vi.spyOn(credentialsApi, 'getUsableCredentials').mockResolvedValueOnce([inScope, outOfScope]);
+			await store.fetchUsableCredentials({ workflowId: 'wf-1' });
+
+			expect(store.hasUsableCredentialsForScope(assistantScope)).toBe(false);
+			expect(store.getUsableCredentialsForScope(assistantScope)).toEqual({ [inScope.id]: inScope });
+			expect(store.getUsableCredentialsForScope({ workflowId: 'wf-1' })).toEqual({
+				[inScope.id]: inScope,
+				[outOfScope.id]: outOfScope,
+			});
+		});
+
+		it("ignores an older response for a scope's cached list", async () => {
+			const store = useCredentialsStore();
+			let resolveFirst: (credentials: ICredentialsResponse[]) => void = () => {};
+			vi.spyOn(credentialsApi, 'getUsableCredentials').mockReturnValueOnce(
+				new Promise((resolve) => {
+					resolveFirst = resolve;
+				}),
+			);
+			const stale = store.fetchUsableCredentials({ workflowId: 'wf-1' });
+			vi.spyOn(credentialsApi, 'getUsableCredentials').mockResolvedValueOnce([outOfScope]);
+			await store.fetchUsableCredentials({ workflowId: 'wf-1' });
+
+			resolveFirst([inScope]);
+			await stale;
+
+			expect(store.getUsableCredentialsForScope({ workflowId: 'wf-1' })).toEqual({
+				[outOfScope.id]: outOfScope,
+			});
+		});
+
+		it('updates the connection state in every cached list', async () => {
+			const store = useCredentialsStore();
+			vi.spyOn(credentialsApi, 'getUsableCredentials').mockResolvedValue([inScope]);
+			await store.fetchUsableCredentials({ workflowId: 'wf-1', forAssistant: true });
+			await store.fetchUsableCredentials({ workflowId: 'wf-1' });
+
+			store.setConnectedByMe(inScope.id, false);
+
+			expect(
+				store.getUsableCredentialsForScope({ workflowId: 'wf-1', forAssistant: true })?.[
+					inScope.id
+				],
+			).toMatchObject({ connectedByMe: false });
+		});
 	});
 
 	describe('refreshUsableCredentials', () => {
