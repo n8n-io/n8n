@@ -234,6 +234,21 @@ describe('UnpublishedWorkflowsReminderService', () => {
 		expect(candidate.status).toBe('ready');
 	});
 
+	it('needs a full test when a passed run is too large to read', async () => {
+		repository.findNeverPublishedTestedWorkflows.mockResolvedValue([
+			workflow('wf', [schedule, set]),
+		]);
+		repository.findLatestFinishedTestRuns.mockResolvedValue([testRun('large')]);
+		executionPersistence.findOneInWorkflows.mockResolvedValue({
+			...fullRun,
+			dataTooLargeToDisplay: true,
+		} as unknown as IExecutionResponse);
+
+		const [candidate] = await candidates();
+
+		expect(candidate.status).toBe('needsTest');
+	});
+
 	it('uses the last single-step run when no full run is found', async () => {
 		repository.findNeverPublishedTestedWorkflows.mockResolvedValue([
 			workflow('passed', [schedule, set]),

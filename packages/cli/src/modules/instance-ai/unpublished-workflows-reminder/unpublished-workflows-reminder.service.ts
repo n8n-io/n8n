@@ -210,8 +210,8 @@ export class UnpublishedWorkflowsReminderService {
 				maxDataSizeBytes: MAX_RUN_DATA_BYTES,
 			});
 			if (!execution || !('data' in execution)) return undefined;
-			// Single-node runs rarely produce this much data.
-			if (execution.dataTooLargeToDisplay) return 'full';
+			// Without the data, the run cannot prove a full test, so Publish is never offered for it.
+			if (execution.dataTooLargeToDisplay) return 'partial';
 			return execution.data.startData?.destinationNode === undefined ? 'full' : 'partial';
 		} catch (error) {
 			this.logger.debug('Unpublished workflows reminder could not read a test run', {

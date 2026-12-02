@@ -4,19 +4,18 @@ import {
 	ERROR_TRIGGER_NODE_TYPE,
 	EVALUATION_TRIGGER_NODE_TYPE,
 	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
-	MANUAL_TRIGGER_NODE_TYPE,
+	MANUAL_TRIGGER_NODE_TYPES,
 	isTriggerNodeType,
 	type ExecutionStatus,
 	type INode,
 } from 'n8n-workflow';
 
-const MANUAL_TRIGGER_TYPES = new Set([MANUAL_TRIGGER_NODE_TYPE]);
-
 /**
  * Triggers that never start a workflow on their own, so publishing does not help them.
  * An error workflow runs without a publish. The legacy Start node (before n8n 1.0) runs only
  * on Execute and cannot be published, so its workflows are left out. The removed Manual Chat
- * Trigger can still be in old workflows, and it cannot run anymore.
+ * Trigger can still be in old workflows, and it cannot run anymore. Both are legacy nodes with no
+ * exported constant, so their type names are written here.
  */
 const IGNORED_TRIGGER_TYPES = new Set([
 	ERROR_TRIGGER_NODE_TYPE,
@@ -39,7 +38,7 @@ export function findWorkflowTrigger(nodes: INode[]): WorkflowTrigger | undefined
 		(node) =>
 			!node.disabled && isTriggerNodeType(node.type) && !IGNORED_TRIGGER_TYPES.has(node.type),
 	);
-	const real = triggers.find((node) => !MANUAL_TRIGGER_TYPES.has(node.type));
+	const real = triggers.find((node) => !MANUAL_TRIGGER_NODE_TYPES.includes(node.type));
 	if (real) return { name: real.name, isReal: true };
 	const [manual] = triggers;
 	return manual ? { name: manual.name, isReal: false } : undefined;
