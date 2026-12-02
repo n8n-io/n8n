@@ -13,6 +13,7 @@ import {
 	fetchProjectAccess,
 	fetchProjectPolicies,
 	fetchProjectPolicyByKind,
+	fetchProjectTypeUsage,
 	fetchProjectPolicy,
 	setInstanceTypeAccess,
 	setProjectTypeAccess,
@@ -154,6 +155,19 @@ describe('project access requests', () => {
 			);
 		},
 	);
+
+	it.each([
+		['node', 'node-type-policies'],
+		['credential', 'credential-type-policies'],
+	] as const)('reads the %s usage of one project from the usage route', async (kind, route) => {
+		await fetchProjectTypeUsage(context, kind, 'project-1');
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'GET',
+			`/projects/project-1/${route}/usage`,
+		);
+	});
 
 	it.each([
 		['node', 'node-type-policies'],

@@ -992,6 +992,15 @@ describe('TypeAccessTable', () => {
 			}
 		});
 
+		it('leaves out the Projects count when showProjectCount is false', () => {
+			const { getByRole, queryByRole } = setup(ROWS, { showProjectCount: false });
+
+			expect(queryByRole('columnheader', { name: 'Projects' })).not.toBeInTheDocument();
+			for (const title of ['Uses', 'Workflows', 'Active workflows']) {
+				expect(getByRole('columnheader', { name: title })).toBeInTheDocument();
+			}
+		});
+
 		it('shows the name as text that only code can focus when it is not openable', async () => {
 			const { getByTestId, queryByTestId, emitted } = setup(ROWS, { openable: false });
 			const airtableRow = rowOf(getByTestId, 'Airtable API');

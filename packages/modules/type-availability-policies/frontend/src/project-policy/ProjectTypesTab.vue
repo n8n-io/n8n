@@ -2,6 +2,7 @@
 import { useI18n } from '@n8n/i18n';
 import { computed, onMounted } from 'vue';
 
+import { useProjectPolicyStore } from './project-policy.store';
 import { useProjectTypeAccess } from './useProjectTypeAccess';
 import TypeAccessTable, { type TypeAccessTableRow } from '../policy-access/TypeAccessTable.vue';
 import { useTypeDecorations } from '../policy-access/useTypeDecorations';
@@ -10,6 +11,7 @@ import type { RestrictedTypeKind } from '../type-availability-policies.constants
 const props = defineProps<{ kind: RestrictedTypeKind }>();
 
 const i18n = useI18n();
+const store = useProjectPolicyStore();
 const { types, loading, changeAccess, selection, bulkBusy, bulkChange } = useProjectTypeAccess(
 	props.kind,
 );
@@ -17,21 +19,27 @@ const { ready, decorationOf, load: loadDecorations } = useTypeDecorations(props.
 
 // Empty until the summaries load, so that the rows do not show type names first.
 const rows = computed<TypeAccessTableRow[]>(() =>
-	ready.value ? types.value.map((type) => ({ ...type, ...decorationOf(type.name) })) : [],
+	ready.value
+		? types.value.map((type) => ({
+				...type,
+				...decorationOf(type.name),
+				usage: store.usageOf(props.kind, type.name),
+			}))
+		: [],
 );
 
 onMounted(loadDecorations);
 </script>
 
 <template>
-	<!-- Usage and the type dialog are not part of the project page yet. A bulk restriction does not review usage either. -->
+	<!-- The type dialog is not part of the project page yet. A bulk restriction does not review usage. -->
 	<TypeAccessTable
 		v-model:selection="selection"
 		:rows="rows"
 		:bulk-busy="bulkBusy"
 		:loading="loading || !ready"
 		:openable="false"
-		:show-usage="false"
+		:show-project-count="false"
 		show-set-by
 		:search-placeholder="
 			i18n.baseText(`typeAvailabilityPolicies.instancePolicy.table.search.${kind}`)

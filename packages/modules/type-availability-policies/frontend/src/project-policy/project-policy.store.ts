@@ -1,12 +1,14 @@
 import type { ProjectTypeAccess, SetProjectTypeAccessDto, TypeAccessChange } from '@n8n/api-types';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { defineStore } from 'pinia';
-import { computed, ref } from 'vue';
+import { computed, ref, shallowRef } from 'vue';
 
 import { toTypeAccessSnapshot, usePolicyAccessState } from '../policy-access/policyAccessState';
+import { useTypeUsage } from '../policy-access/useTypeUsage';
 import {
 	fetchProjectAccess,
 	fetchProjectPolicy,
+	fetchProjectTypeUsage,
 	setProjectTypeAccess,
 	type InstancePolicy,
 } from '../type-availability-policies.api';
@@ -64,10 +66,34 @@ export const useProjectPolicyStore = defineStore(PROJECT_POLICY_STORE_ID, () => 
 			}),
 	});
 
+	// The usage of one project. Another project gets new holders, so a late answer for the last
+	// project lands in a holder that nothing reads any more.
+	const makeUsage = (id: string) => ({
+		node: useTypeUsage(
+			async () => await fetchProjectTypeUsage(rootStore.restApiContext, 'node', id),
+		),
+		credential: useTypeUsage(
+			async () => await fetchProjectTypeUsage(rootStore.restApiContext, 'credential', id),
+		),
+	});
+	const usage = shallowRef<ReturnType<typeof makeUsage> | null>(null);
+
+	/** Reads the usage counts of the open project for the given kinds. */
+	async function loadUsage(kinds: readonly RestrictedTypeKind[]): Promise<void> {
+		const held = usage.value;
+		if (!held) return;
+		await Promise.all(kinds.map(async (kind) => await held[kind].load()));
+	}
+
+	/** `null` until the counts load, or when they do not load. */
+	const usageOf = (kind: RestrictedTypeKind, typeName: string) =>
+		usage.value?.[kind].usageOf(typeName) ?? null;
+
 	/** Shows the policy of this project. Another project drops what the page held of the last one. */
 	function open(id: string): void {
 		if (projectId.value === id) return;
 		projectId.value = id;
+		usage.value = makeUsage(id);
 		state.reset();
 	}
 
@@ -86,6 +112,8 @@ export const useProjectPolicyStore = defineStore(PROJECT_POLICY_STORE_ID, () => 
 		load: state.load,
 		loadAccess: state.loadAccess,
 		setAccess: state.setAccess,
+		loadUsage,
+		usageOf,
 		open,
 		followsInstance,
 	};

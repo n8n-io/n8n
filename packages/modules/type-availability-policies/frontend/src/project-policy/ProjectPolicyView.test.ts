@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => ({
 	confirm: vi.fn(),
 	fetchProjectPolicy: vi.fn(),
 	fetchProjectAccess: vi.fn(),
+	fetchProjectTypeUsage: vi.fn(),
 	setProjectTypeAccess: vi.fn(),
 	fetchNodeTypeSummaries: vi.fn(),
 	fetchCredentialTypeSummaries: vi.fn(),
@@ -179,7 +180,7 @@ function deferDelete() {
 	return settle;
 }
 
-const { accessCell, setByCell, pickAccess } = policyTableCells(SLACK);
+const { accessCell, usageCells, setByCell, pickAccess } = policyTableCells(SLACK);
 
 const setByOf = (getByTestId: (id: string) => HTMLElement, name: string) =>
 	setByCell(getByTestId, name).textContent?.trim();
@@ -197,6 +198,9 @@ describe('ProjectPolicyView', () => {
 			],
 		});
 		mocks.fetchProjectPolicy.mockResolvedValue(policy(1));
+		mocks.fetchProjectTypeUsage.mockResolvedValue({
+			[SLACK]: { uses: 3, workflows: 2, activeWorkflows: 1, projects: 1 },
+		});
 		mocks.fetchProjectPolicyByKind.mockResolvedValue(POLICIES);
 		mocks.deleteProjectPolicy.mockResolvedValue(undefined);
 		mocks.fetchProjectAccess.mockImplementation(
@@ -529,8 +533,34 @@ describe('ProjectPolicyView', () => {
 			expect(setByOf(getByTestId, SLACK)).toBe('Instance');
 			expect(accessCell(getByTestId, TELEGRAM)).toHaveTextContent('Restricted');
 			expect(setByOf(getByTestId, TELEGRAM)).toBe('Locked by instance');
-			// The project page has no usage columns or type dialog yet.
-			expect(document.body).not.toHaveTextContent('Active workflows');
+		});
+
+		it('shows the usage of each type in this project', async () => {
+			const { findByText, getByTestId, getByRole } = renderPage();
+			await findByText('Slack');
+
+			for (const name of ['Uses', 'Workflows', 'Active workflows']) {
+				expect(getByRole('columnheader', { name })).toBeInTheDocument();
+			}
+			// After the Set by cell: a type with no entry has no usage.
+			await waitFor(() =>
+				expect(usageCells(getByTestId, SLACK)).toEqual(['Instance', '3', '2', '1']),
+			);
+			expect(usageCells(getByTestId, TELEGRAM)).toEqual(['Locked by instance', '0', '0', '0']);
+			expect(mocks.fetchProjectTypeUsage).toHaveBeenCalledWith(
+				expect.anything(),
+				'node',
+				'security',
+			);
+		});
+
+		it('shows no usage value when the counts do not load', async () => {
+			mocks.fetchProjectTypeUsage.mockRejectedValue(new Error('offline'));
+			const { findByText, getByTestId } = renderPage();
+			await findByText('Slack');
+
+			await waitFor(() => expect(mocks.fetchProjectTypeUsage).toHaveBeenCalled());
+			expect(usageCells(getByTestId, SLACK)).toEqual(['Instance', '—', '—', '—']);
 		});
 
 		it('restricts a type, and shows it as set by this project', async () => {

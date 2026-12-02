@@ -121,6 +121,7 @@ function openProject() {
 	store.open(projectId.value);
 	void loadPolicy();
 	void loadPolicies();
+	void store.loadUsage(manageableKinds.value);
 }
 
 // The router reuses this view when only the project in the URL changes.

@@ -5,7 +5,7 @@ import { shallowRef } from 'vue';
 const NO_USAGE: TypeUsage = { uses: 0, workflows: 0, activeWorkflows: 0, projects: 0 };
 
 /**
- * The usage counts of one type kind for the instance policy page. A type with no entry has no
+ * The usage counts of one type kind for a policy page, of the instance or of one project. A type with no entry has no
  * usage. `usageOf` returns `null` until the counts load, or when they do not load, so that the
  * usage cells and lines show no value.
  */

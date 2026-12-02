@@ -10,6 +10,7 @@ import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.
 const mocks = vi.hoisted(() => ({
 	fetchProjectPolicy: vi.fn(),
 	fetchProjectAccess: vi.fn(),
+	fetchProjectTypeUsage: vi.fn(),
 	setProjectTypeAccess: vi.fn(),
 }));
 
@@ -95,6 +96,48 @@ describe('useProjectPolicyStore', () => {
 
 			expect(errors).toHaveLength(1);
 			expect(mocks.fetchProjectPolicy).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('usage', () => {
+		const SLACK_USAGE = { uses: 3, workflows: 2, activeWorkflows: 1, projects: 1 };
+
+		it('reads the usage of the open project for the kinds that it is given', async () => {
+			mocks.fetchProjectTypeUsage.mockResolvedValue({ [SLACK]: SLACK_USAGE });
+			const store = openStore();
+
+			expect(store.usageOf('node', SLACK)).toBeNull();
+			await store.loadUsage(['node']);
+
+			expect(mocks.fetchProjectTypeUsage).toHaveBeenCalledTimes(1);
+			expect(mocks.fetchProjectTypeUsage).toHaveBeenCalledWith(
+				expect.anything(),
+				'node',
+				'project-1',
+			);
+			expect(store.usageOf('node', SLACK)).toEqual(SLACK_USAGE);
+			expect(store.usageOf('credential', SLACK)).toBeNull();
+		});
+
+		it('drops the usage of the last project and ignores its late answer', async () => {
+			const lateRead = createDeferredPromise<Record<string, typeof SLACK_USAGE>>();
+			mocks.fetchProjectTypeUsage.mockReturnValueOnce(lateRead.promise);
+			const store = openStore();
+			const load = store.loadUsage(['node']);
+
+			store.open('project-2');
+			lateRead.resolve({ [SLACK]: SLACK_USAGE });
+			await load;
+
+			expect(store.usageOf('node', SLACK)).toBeNull();
+		});
+
+		it('reads nothing before a project is open', async () => {
+			const store = useProjectPolicyStore();
+
+			await store.loadUsage(['node']);
+
+			expect(mocks.fetchProjectTypeUsage).not.toHaveBeenCalled();
 		});
 	});
 

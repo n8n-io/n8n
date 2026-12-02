@@ -92,6 +92,19 @@ const PROJECT_POLICY_ENDPOINT = {
 const projectPolicyEndpoint = (kind: RestrictedTypeKind, projectId: string) =>
 	`/projects/${projectId}/${PROJECT_POLICY_ENDPOINT[kind]}/project`;
 
+/** The usage of the types of one kind in one team project. It has the shape of the instance usage. */
+export async function fetchProjectTypeUsage(
+	context: IRestApiContext,
+	kind: RestrictedTypeKind,
+	projectId: string,
+): Promise<CredentialTypeUsageResponse | NodeTypeUsageResponse> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`/projects/${projectId}/${PROJECT_POLICY_ENDPOINT[kind]}/usage`,
+	);
+}
+
 export async function fetchProjectAccess(
 	context: IRestApiContext,
 	kind: RestrictedTypeKind,

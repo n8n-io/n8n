@@ -54,10 +54,19 @@ const props = withDefaults(
 		showSource?: boolean;
 		/** Shows the usage columns. */
 		showUsage?: boolean;
+		/** Adds the Projects count to the usage columns. It means nothing inside one project. */
+		showProjectCount?: boolean;
 		/** Shows the Set by column, and the filters by who sets the access. */
 		showSetBy?: boolean;
 	}>(),
-	{ bulkBusy: false, selectable: true, openable: true, showUsage: true, showSetBy: false },
+	{
+		bulkBusy: false,
+		selectable: true,
+		openable: true,
+		showUsage: true,
+		showProjectCount: true,
+		showSetBy: false,
+	},
 );
 
 const emit = defineEmits<{
@@ -129,6 +138,10 @@ const selectHeader: TableHeader<TypeAccessTableRow> = {
 // The name column is pinned, and the select column too when it shows.
 const pinnedColumns = computed(() => (props.selectable ? 2 : 1));
 
+const usageColumns = computed(() =>
+	USAGE_COLUMNS.filter((column) => props.showProjectCount || column.key !== 'projects'),
+);
+
 const headers = computed<Array<TableHeader<TypeAccessTableRow>>>(() => [
 	...(props.selectable ? [selectHeader] : []),
 	{
@@ -153,7 +166,7 @@ const headers = computed<Array<TableHeader<TypeAccessTableRow>>>(() => [
 			]
 		: []),
 	...(props.showUsage
-		? USAGE_COLUMNS.map((column) => ({
+		? usageColumns.value.map((column) => ({
 				title: i18n.baseText(column.title),
 				key: column.key,
 				// A string value makes the first click sort low to high. With a number, the table starts high
