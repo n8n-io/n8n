@@ -204,7 +204,7 @@ alongside (ideally just before) the code that satisfies it.
 For specialized slices, the implementer should lean on the relevant repo skills:
 
 - `n8n:db-migrations` — schema changes under `packages/@n8n/db/src/migrations/`
-- `n8n:design-system` — `.vue` work in `packages/frontend` using the design system
+- `packages/frontend/@n8n/design-system/AGENTS.md` (a rules file, not a skill): `.vue` work in `packages/frontend` using the design system
 - `n8n:node-add-oauth` — adding OAuth2 to a node
 - `n8n:protect-endpoints` — endpoint authorization/scopes
 - `n8n:conventions` — general n8n standards reference
