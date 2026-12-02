@@ -1,6 +1,8 @@
 import type { AgentFileDto, AgentKnowledgeCollectionDto } from '@n8n/api-types';
+import { Logger } from '@n8n/backend-common';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 
 import { KnowledgeCollectionCatalogService } from '@/modules/knowledge/collections/knowledge-collection-catalog.service';
 import { KnowledgeFileCleanupService } from '@/modules/knowledge/files/knowledge-file-cleanup.service';
@@ -35,7 +37,10 @@ export class AgentKnowledgeService {
 		private readonly projectDeletion: AgentProjectDeletionRepository,
 		private readonly knowledgeFileCleanupService: KnowledgeFileCleanupService,
 		private readonly collectionCatalogService: KnowledgeCollectionCatalogService,
-	) {}
+		private readonly logger: Logger,
+	) {
+		this.logger = this.logger.scoped('agents');
+	}
 
 	async uploadFiles(
 		agentId: string,
@@ -91,13 +96,23 @@ export class AgentKnowledgeService {
 	}
 
 	async removeCollection(user: User, agentId: string, projectId: string, collectionId: string) {
-		await this.scopeFor(agentId, projectId, { forWrite: true });
+		const scope = await this.scopeFor(agentId, projectId, { forWrite: true });
 		await this.collectionCatalogService.removeAgent(
 			user,
 			{ projectId, collectionId },
 			agentId,
 			this.writeFence(projectId),
 		);
+		// The link is gone and the caller still clears the runtime, so a failed check must not fail the remove.
+		try {
+			await this.knowledgeRetrievalService.destroySandboxWithoutFiles(scope);
+		} catch (error) {
+			this.logger.warn('Failed to check the knowledge sandbox after a collection remove', {
+				agentId,
+				projectId,
+				error: ensureError(error).message,
+			});
+		}
 	}
 
 	/** Cleans up files before the agent or project deletion cascades remove their references. */

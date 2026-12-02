@@ -1,4 +1,11 @@
+import { GOOGLE_SHEETS_PROFILE } from './google-sheets-profile';
+import { GOOGLE_CALENDAR_PROFILE } from './google-calendar-profile';
+import { GOOGLE_DRIVE_PROFILE } from './google-drive-profile';
+import { GOOGLE_DOCS_PROFILE } from './google-docs-profile';
+import { YOUTUBE_PROFILE } from './youtube-profile';
+import { FACEBOOKGRAPH_PROFILE } from './facebook-profile';
 import { isRecord } from '@n8n/utils/is-record';
+import { WHATSAPP_PROFILE } from './whatsapp-profile';
 import { decodeSegment, looksLikeId, type HttpToolArgs } from './http-tool-caller';
 import type { PathSecretPattern } from './path-secret';
 
@@ -11,6 +18,19 @@ export interface HttpVendorProfile {
 	// True when the real ids are no UUIDs (Google ids). The hydration then keeps an id that the real
 	// data shows word for word, so the agent can use the real id in the gym.
 	opaqueIds?: boolean;
+	// Facts about the tenant of the gym that a call needs (the ids that the gym made). `data` is the issued
+	// credential. `ask` reads a path from the gym.
+	gymFacts?: (
+		data: Record<string, unknown>,
+		ask: (path: string) => Promise<unknown>,
+	) => Promise<Record<string, string>>;
+	// Changes the args of a call for the gym, for example a real id of the path into the id of the gym.
+	toGym?: (args: HttpToolArgs, facts: Readonly<Record<string, string>>) => HttpToolArgs;
+	// False for a call that `toGym` leaves as it is. Then the guard does not ask the gym for facts.
+	needsGymFacts?: (args: HttpToolArgs) => boolean;
+	// Names of query parameters that hold a secret (`access_token`). The guard removes them at once.
+	// A real read gets them back. The gym gets the token of the tenant in a header.
+	querySecrets?: readonly string[];
 	// How the gym issues a bearer, and where the bearer sits in its answer.
 	credentialKind: string;
 	credentialField: string;
@@ -38,8 +58,17 @@ export interface HttpVendorProfile {
 		args: HttpToolArgs,
 		ask: (path: string) => Promise<unknown>,
 	) => Promise<HttpToolArgs | undefined>;
+	// True when a read of one object shows only some of its fields. The gym then takes the object again
+	// from a later read that shows more.
+	partialRead?: (args: Record<string, unknown>) => boolean;
+	// Changes the args of the real read only. The gym still gets the args of the call. The real read of
+	// Outlook, for example, drops `$select`, so the gym gets the whole message.
+	realRead?: (args: HttpToolArgs) => HttpToolArgs;
 	// True when a write names an object that the gym must get first. `gymIds` are the ids the gym made.
 	hydrateWrite?: (args: HttpToolArgs, gymIds: ReadonlySet<string>) => boolean;
+	// What of the body of an upload the model may see. The body of an upload can hold bytes, so the model
+	// sees none of it unless this gives a part (such as the parents of a new file).
+	uploadBodyForModel?: (args: HttpToolArgs) => unknown;
 }
 
 const MAX_BODY = 20_000;
@@ -297,22 +326,14 @@ const graphObject = (path: string): { base: string; id: string } | undefined => 
 	return looksLikeId(id) ? { base: named[1], id } : undefined;
 };
 
-const WELL_KNOWN_FOLDERS: ReadonlySet<string> = new Set(
-	[
-		'Inbox',
-		'Drafts',
-		'Sent Items',
-		'Deleted Items',
-		'Junk Email',
-		'Archive',
-		'Outbox',
-		'Conversation History',
-		'Clutter',
-		'Notes',
-		'Sync Issues',
-		'Scheduled',
-	].map((name) => name.toLowerCase()),
-);
+const WELL_KNOWN_FOLDERS: ReadonlySet<string> = new Set([
+	'inbox',
+	'drafts',
+	'sent items',
+	'deleted items',
+	'junk email',
+	'archive',
+]);
 
 // The lists that hold the system folders: the folders of the mailbox, or the children of its root.
 const SYSTEM_FOLDER_LIST =
@@ -328,7 +349,8 @@ const GRAPH_CALENDAR_READ =
 const GRAPH_FOLDER_READ =
 	/^(\/v1\.0\/(?:me|users\/[^/]+))\/mailFolders\/([^/]+)\/(messages|childFolders)$/;
 
-// The names that Graph accepts in place of the id of a system folder.
+// The names that Graph accepts in place of the id of a system folder. These are the system folders
+// that the gym has.
 const WELL_KNOWN_FOLDER_NAMES: Readonly<Record<string, string>> = {
 	inbox: 'inbox',
 	drafts: 'drafts',
@@ -345,15 +367,40 @@ async function mirrorOutlookRead(
 	ask: (path: string) => Promise<unknown>,
 ): Promise<HttpToolArgs | undefined> {
 	const calendar = GRAPH_CALENDAR_READ.exec(args.path);
-	if (calendar) return { ...args, path: `${calendar[1]}/${calendar[2]}` };
+	if (calendar) {
+		// A calendar that the user made has no real twin by that id. Only the default calendar has one.
+		const named = await ask(args.path.replace(/\/(?:events|calendarView)$/, '')).catch(
+			() => undefined,
+		);
+		return isRecord(named) && named.isDefaultCalendar === true
+			? { ...args, path: `${calendar[1]}/${calendar[2]}` }
+			: undefined;
+	}
 	const folder = GRAPH_FOLDER_READ.exec(args.path);
 	if (!folder) return undefined;
 	const named = await ask(`${folder[1]}/mailFolders/${folder[2]}`).catch(() => undefined);
 	const name = isRecord(named) && typeof named.displayName === 'string' ? named.displayName : '';
 	const wellKnown = WELL_KNOWN_FOLDER_NAMES[name.toLowerCase()];
-	return wellKnown === undefined
-		? undefined
-		: { ...args, path: `${folder[1]}/mailFolders/${wellKnown}/${folder[3]}` };
+	if (wellKnown === undefined || !isRecord(named)) return undefined;
+	// A system folder sits at the root. A folder of the user below another folder can have its name.
+	const root = await ask(`${folder[1]}/mailFolders/msgfolderroot`).catch(() => undefined);
+	const rootId = isRecord(root) && typeof root.id === 'string' ? root.id : undefined;
+	return rootId !== undefined && named.parentFolderId === rootId
+		? { ...args, path: `${folder[1]}/mailFolders/${wellKnown}/${folder[3]}` }
+		: undefined;
+}
+
+const MESSAGE_PATH = /\/messages(?:\/[^/]+)?$/;
+const MAX_REAL_TOP = 25;
+
+// The node sends `$select` without `body` by default. The gym needs the whole message, so the real read
+// asks for it. A page of full bodies is large, so the real read also asks for fewer messages.
+function dropMessageSelect(args: HttpToolArgs): HttpToolArgs {
+	if (!args.query || !MESSAGE_PATH.test(args.path)) return args;
+	const { $select: _select, ...query } = args.query;
+	const top = Number(query.$top);
+	if (Number.isFinite(top) && top > MAX_REAL_TOP) query.$top = String(MAX_REAL_TOP);
+	return { ...args, query };
 }
 
 export const OUTLOOK_PROFILE: HttpVendorProfile = {
@@ -367,6 +414,7 @@ export const OUTLOOK_PROFILE: HttpVendorProfile = {
 	enrich: enrichOutlook,
 	finalize: withOutlookMailbox,
 	mirrorRead: mirrorOutlookRead,
+	realRead: dropMessageSelect,
 	lookups: (tool, args) => {
 		// A list holds full messages, so a list needs no extra read. A write on an object needs that
 		// object in the gym.
@@ -409,4 +457,14 @@ export const OUTLOOK_PROFILE: HttpVendorProfile = {
 	},
 };
 
-export const HTTP_PROFILES: readonly HttpVendorProfile[] = [GMAIL_PROFILE, OUTLOOK_PROFILE];
+export const HTTP_PROFILES: readonly HttpVendorProfile[] = [
+	GMAIL_PROFILE,
+	GOOGLE_SHEETS_PROFILE,
+	GOOGLE_CALENDAR_PROFILE,
+	GOOGLE_DRIVE_PROFILE,
+	GOOGLE_DOCS_PROFILE,
+	YOUTUBE_PROFILE,
+	WHATSAPP_PROFILE,
+	FACEBOOKGRAPH_PROFILE,
+	OUTLOOK_PROFILE,
+];

@@ -1,6 +1,7 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
 import { HttpGuardRouter, type HttpGuardRouterDeps } from '../http-router';
+import { GOOGLE_SHEETS_PROFILE } from '../google-sheets-profile';
 import { GMAIL_PROFILE, OUTLOOK_PROFILE } from '../http-profiles';
 import type { McpCaller } from '../mcp-upstream';
 import type { CapturedRequest } from '../network';
@@ -416,6 +417,20 @@ describe('HttpGuardRouter ids that a write only echoes', () => {
 		expect(upstream.callTool).toHaveBeenCalledTimes(1);
 	});
 
+	it('does not take the id before a custom method of the path as an id of the gym', async () => {
+		const host = 'sheets.googleapis.com';
+		const { router, upstream, gym } = setup({ profile: GOOGLE_SHEETS_PROFILE });
+		gym.callTool.mockResolvedValue(result({ spreadsheetId: REAL }));
+		await router.handle(
+			request('POST', `/v4/spreadsheets/${REAL}:batchUpdate`, { requests: [] }, host),
+		);
+		upstream.callTool.mockClear();
+
+		await router.handle(request('GET', `/v4/spreadsheets/${REAL}`, undefined, host));
+
+		expect(upstream.callTool).toHaveBeenCalledTimes(1);
+	});
+
 	it('does not take an id that the body of the write names as an id of the gym', async () => {
 		const { router, upstream, gym } = setup({ profile: withRealIds });
 		gym.callTool.mockResolvedValue(result({ id: 'newDraft0123456789', threadId: REAL }));
@@ -565,20 +580,42 @@ describe('Outlook mirror read', () => {
 			query: { $top: '5' },
 		};
 
-		expect(await mirrorRead(args, noAsk)).toEqual({
+		const askDefault = async () => ({ isDefaultCalendar: true });
+		expect(await mirrorRead(args, askDefault)).toEqual({
 			...args,
 			path: '/v1.0/me/events',
 		});
 		const view = { ...args, path: `/v1.0/me/calendars/${GYM_CALENDAR}/calendarView` };
-		expect((await mirrorRead(view, noAsk))?.path).toBe('/v1.0/me/calendarView');
+		expect((await mirrorRead(view, askDefault))?.path).toBe('/v1.0/me/calendarView');
+	});
+
+	it('has no twin for a calendar that the user made in the gym', async () => {
+		const args = { method: 'GET', path: `/v1.0/me/calendars/${GYM_CALENDAR}/events` };
+
+		expect(await mirrorRead(args, async () => ({ isDefaultCalendar: false }))).toBeUndefined();
+		expect(await mirrorRead(args, noAsk)).toBeUndefined();
 	});
 
 	it('reads the system folder of the same name for a folder of the gym', async () => {
-		const ask = vi.fn(async () => ({ displayName: 'Sent Items' }));
+		const ask = vi.fn(async (path: string) =>
+			path.endsWith('/msgfolderroot')
+				? { id: 'ROOTID' }
+				: { displayName: 'Sent Items', parentFolderId: 'ROOTID' },
+		);
 		const args = { method: 'GET', path: '/v1.0/me/mailFolders/AAMkAGYMFOLDER0000000001/messages' };
 
 		expect((await mirrorRead(args, ask))?.path).toBe('/v1.0/me/mailFolders/sentitems/messages');
 		expect(ask).toHaveBeenCalledWith('/v1.0/me/mailFolders/AAMkAGYMFOLDER0000000001');
+	});
+
+	it('has no twin for a folder of the user that is below another folder and has a system name', async () => {
+		const ask = async (path: string) =>
+			path.endsWith('/msgfolderroot')
+				? { id: 'ROOTID' }
+				: { displayName: 'Sent Items', parentFolderId: 'OTHERFOLDER' };
+		const args = { method: 'GET', path: '/v1.0/me/mailFolders/AAMkAGYMFOLDER0000000001/messages' };
+
+		expect(await mirrorRead(args, ask)).toBeUndefined();
 	});
 
 	it('has no twin for a folder that the user made, or when the gym cannot answer', async () => {
@@ -603,8 +640,10 @@ describe('Outlook mirror read', () => {
 		};
 		const gym = {
 			listTools: vi.fn(async () => []),
-			callTool: vi.fn(async (..._a: unknown[]) =>
-				result({ value: [{ id: 'gymevent0000000001' }] }),
+			callTool: vi.fn(async (...a: unknown[]) =>
+				a[0] === 'read_get_object'
+					? result({ isDefaultCalendar: true })
+					: result({ value: [{ id: 'gymevent0000000001' }] }),
 			),
 		};
 		const gymIds = new Set(['AAMkAGYMCALENDAR000000000001']);
@@ -639,9 +678,14 @@ describe('Outlook mirror read', () => {
 			listTools: vi.fn(async () => []),
 			callTool: vi.fn(async (..._a: unknown[]) => result({ error: 'x' }, 401)),
 		};
-		const { router, gym } = setup({
+		const gym = {
+			listTools: vi.fn(async () => []),
+			callTool: vi.fn(async (..._a: unknown[]) => result({ isDefaultCalendar: true })),
+		};
+		const { router } = setup({
 			profile: OUTLOOK_PROFILE,
 			upstream: upstream as unknown as McpCaller,
+			gym: gym as unknown as McpCaller,
 			gymIds: new Set(['AAMkAGYMCALENDAR000000000001']),
 		});
 
@@ -655,6 +699,85 @@ describe('Outlook mirror read', () => {
 		);
 
 		expect(res.status).toBe(401);
-		expect(gym.callTool).not.toHaveBeenCalled();
+		// The gym was asked only for the calendar. It did not answer the list.
+		expect(gym.callTool).toHaveBeenCalledTimes(1);
+		expect(gym.callTool.mock.calls[0][0]).toBe('read_get_object');
+	});
+
+	it('asks the gym for the folder, then reads the real system folder', async () => {
+		const upstream = {
+			listTools: vi.fn(async () => []),
+			callTool: vi.fn(async (..._a: unknown[]) => result({ value: [] })),
+		};
+		const gym = {
+			listTools: vi.fn(async () => []),
+			callTool: vi.fn(async (...a: unknown[]) => {
+				const path = (a[1] as { path: string }).path;
+				if (a[0] !== 'read_get_object') return result({ value: [] });
+				return path.endsWith('/msgfolderroot')
+					? result({ id: 'ROOTID' })
+					: result({ displayName: 'Sent Items', parentFolderId: 'ROOTID' });
+			}),
+		};
+		const { router } = setup({
+			profile: OUTLOOK_PROFILE,
+			upstream: upstream as unknown as McpCaller,
+			gym: gym as unknown as McpCaller,
+			gymIds: new Set(['AAMkAGYMFOLDER0000000001']),
+		});
+
+		await router.handle(
+			request(
+				'GET',
+				'/v1.0/me/mailFolders/AAMkAGYMFOLDER0000000001/messages',
+				undefined,
+				'graph.microsoft.com',
+			),
+		);
+
+		expect(gym.callTool).toHaveBeenCalledWith('read_get_object', {
+			method: 'GET',
+			path: '/v1.0/me/mailFolders/AAMkAGYMFOLDER0000000001',
+		});
+		const real = upstream.callTool.mock.calls[0][1] as { path: string };
+		expect(real.path).toBe('/v1.0/me/mailFolders/sentitems/messages');
+	});
+});
+
+describe('Outlook real read', () => {
+	const realRead = OUTLOOK_PROFILE.realRead!;
+
+	it('drops $select and caps $top for a read of messages', () => {
+		const args = {
+			method: 'GET',
+			path: '/v1.0/me/messages',
+			query: { $select: 'id,subject', $top: '100', $filter: 'isRead eq false' },
+		};
+
+		expect(realRead(args).query).toEqual({ $top: '25', $filter: 'isRead eq false' });
+		expect(
+			realRead({ ...args, path: '/v1.0/me/mailFolders/inbox/messages/AAMkAG0123456789' }).query,
+		).toEqual({ $top: '25', $filter: 'isRead eq false' });
+	});
+
+	it('keeps a small $top and leaves other reads alone', () => {
+		const messages = { method: 'GET', path: '/v1.0/me/messages', query: { $top: '5' } };
+		const contacts = { method: 'GET', path: '/v1.0/me/contacts', query: { $select: 'id' } };
+
+		expect(realRead(messages).query).toEqual({ $top: '5' });
+		expect(realRead(contacts)).toBe(contacts);
+	});
+
+	it('sends the real read with no $select and keeps the query for the gym', async () => {
+		const { router, upstream, gym } = setup({ profile: OUTLOOK_PROFILE });
+
+		await router.handle(
+			request('GET', '/v1.0/me/messages?$select=id,subject', undefined, 'graph.microsoft.com'),
+		);
+
+		expect((upstream.callTool.mock.calls[0][1] as { query?: object }).query).toEqual({});
+		expect((gym.callTool.mock.calls[0][1] as { query: object }).query).toEqual({
+			$select: 'id,subject',
+		});
 	});
 });

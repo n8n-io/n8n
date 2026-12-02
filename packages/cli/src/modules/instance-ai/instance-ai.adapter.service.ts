@@ -1,6 +1,10 @@
 import type { FetchFn } from '@n8n/agents';
 import { braveSearch, searxngSearch, type WebSearchResponse } from '@n8n/ai-utilities';
 import {
+	getDefaultNodeVersion,
+	selectDefaultNodeDescription,
+} from '@n8n/ai-utilities/node-catalog';
+import {
 	AI_GATEWAY_MANAGED_TAG,
 	CreateAppDto,
 	ListAppsQueryDto,
@@ -21,7 +25,7 @@ import {
 	INSTANCE_AI_CONCISE_STYLE_FLAG,
 	INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT,
 } from '@n8n/api-types';
-import type { AiGatewayConfigDto } from '@n8n/api-types';
+import type { AiGatewayConfigDto, AppResponse } from '@n8n/api-types';
 import { LicenseState, Logger, ModuleRegistry } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
 import {
@@ -54,6 +58,7 @@ import {
 import { redactTelemetryText, TELEMETRY_EVENT } from '@n8n/telemetry';
 import { Container, Service } from '@n8n/di';
 import type {
+	InstanceAiApp,
 	InstanceAiAppService,
 	InstanceAiCustomMcpServerService,
 	InstanceAiContext,
@@ -117,7 +122,9 @@ import type {
 } from '@n8n/instance-ai';
 import {
 	wrapUntrustedData,
+	buildCredentialHostIndex,
 	deriveCredentialHosts,
+	resolveCredentialByUrl,
 	AppNamespaceTakenError,
 	WorkflowSaveConflictError,
 	WorkflowNotFoundError,
@@ -130,6 +137,7 @@ import {
 import { hasGlobalScope, type Scope } from '@n8n/permissions';
 import { LessThan } from '@n8n/typeorm';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { withTimeout } from '@n8n/utils/promise/with-timeout';
 import type { WorkflowJSON } from '@n8n/workflow-sdk';
 import { InstanceSettings } from 'n8n-core';
 import {
@@ -137,6 +145,7 @@ import {
 	type IDataObject,
 	type INode,
 	type INodeParameters,
+	type ICredentialType,
 	type INodeProperties,
 	type INodeTypeDescription,
 	type IConnections,
@@ -204,8 +213,8 @@ import {
 } from '@/executions/pre-execution-checks';
 import { License } from '@/license';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import type { EngineV2RunOutcome } from '@/modules/engine-v2/engine-v2-run-awaiter.service';
 import { AgentsBuilderService } from '@/modules/agents/builder/agents-builder.service';
-
 import {
 	scopeCredentialProvider,
 	type AgentCredentialProvider,
@@ -240,6 +249,7 @@ import { AiGatewayService } from '@/services/ai-gateway.service';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 import { writeAssistantPreference } from '@/services/ai-preference-write';
 import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
+import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
 import { FolderService } from '@/services/folder.service';
 import {
 	getParameterOptionsCredentialReferences,
@@ -266,9 +276,10 @@ import { isAgentsAccessEnabled } from './agents-access';
 import { appNamespaceCandidates } from './app-namespace-candidates';
 import { extractResolvedNodeParameters } from './extract-resolved-node-parameters';
 import {
+	ENGINE_V2_CALL_TIMEOUT_MS,
+	type ExecutionWaitOutcome,
 	isEngineV2ExecutionUnsettled,
 	pollEngineV2Execution,
-	waitForEngineV2Execution,
 	waitForInstanceAiExecution,
 } from './instance-ai-execution-wait';
 import {
@@ -587,6 +598,9 @@ export class InstanceAiAdapterService {
 			/** Pre-bound agent for the build-existing-agent flow. When omitted, the
 			 *  assistant can create one via the agent_builder_build_agent tool. */
 			agentId?: string;
+			/** Per-user agent-builder gate for the thread's project. Falsy → no
+			 *  builder delegate, so no agent-builder tools or skills are wired. */
+			agentBuilderEnabled?: boolean;
 			/** Per-user config-evals gate (via `resolveExperimentGates`). Falsy →
 			 *  eval-config service/tool not wired. */
 			configEvalsEnabled?: boolean;
@@ -634,6 +648,7 @@ export class InstanceAiAdapterService {
 			pushRef,
 			threadId,
 			projectId,
+			agentBuilderEnabled = true,
 			getCredentialIdAllowlist,
 			shouldBypassCredentialTest,
 			getCredentialTestTarget,
@@ -766,10 +781,10 @@ export class InstanceAiAdapterService {
 			// adapter tests construct the service with placeholder deps.
 			outputSchemaLookup: this.loadNodesAndCredentials.createOutputSchemaLookup?.(),
 			allowSendingParameterValues,
-			...(builderDelegateAdapter && agentId && projectId
+			...(builderDelegateAdapter && agentId && projectId && agentBuilderEnabled
 				? { agentBuilderTarget: { agentId, projectId } }
 				: {}),
-			...(builderDelegateAdapter && projectId
+			...(builderDelegateAdapter && projectId && agentBuilderEnabled
 				? {
 						builderDelegate: builderDelegateAdapter.createDelegate(
 							user,
@@ -1161,6 +1176,11 @@ export class InstanceAiAdapterService {
 		if (!this.teamProjectsLicensed()) {
 			hints.push(
 				'**Team projects** — this instance has no team-project license. `list_projects` returns only the user personal project and the project of this conversation, even when the instance holds more. Do not offer to create or move resources into another project. Team projects need a plan upgrade.',
+			);
+		}
+		if (this.licenseState?.isAPIDisabled()) {
+			hints.push(
+				'**n8n API**: the plan of this instance does not include the n8n API. Users cannot create API keys for this instance, so an n8n API credential (`n8nApi`) or the n8n node cannot connect to this instance. They can still connect to another n8n instance. Tell the user this before you give API key steps for this instance, before you build a workflow that calls its API, and before you open a setup card for it.',
 			);
 		}
 		return hints;
@@ -2437,35 +2457,78 @@ export class InstanceAiAdapterService {
 			return execution?.status;
 		};
 
-		/**
-		 * Waits for a run this adapter started, and stops it on a timeout or an
-		 * abort. An engine v2 run never registers in `ActiveExecutions`, so the
-		 * wait polls the data plane for it.
-		 */
-		const waitForRun = async (args: {
-			executionId: string;
-			workflowId: string;
-			timeoutMs: number;
-			abortSignal?: AbortSignal;
-		}) => {
-			const { executionId, workflowId, timeoutMs, abortSignal } = args;
-			if (!isExecutionIdV2(executionId)) {
-				return await waitForInstanceAiExecution({
+		const cancelEngineV2Run = async (executionId: ExecutionIdV2) => {
+			try {
+				await withTimeout(
+					Container.get(EngineDataPlaneProxyService).cancelExecution(executionId),
+					ENGINE_V2_CALL_TIMEOUT_MS,
+					() => new OperationalError('Cancelling the engine v2 run timed out'),
+				);
+			} catch {
+				// A failed or slow cancel must not hide the outcome of the wait.
+			}
+		};
+
+		const settleEngineV2Wait = async (
+			executionId: ExecutionIdV2,
+			workflowId: string,
+			outcome: EngineV2RunOutcome,
+			timeoutMs: number,
+		): Promise<ExecutionWaitOutcome> => {
+			switch (outcome.kind) {
+				case 'finished':
+				// As in v1, a paused run counts as settled.
+				case 'paused':
+					return { kind: 'completed' };
+				case 'aborted':
+					await cancelEngineV2Run(executionId);
+					return { kind: 'cancelled', reason: 'abort', message: 'Execution was cancelled' };
+				case 'timeout': {
+					// The end event can be lost, or the run waits in a way that is not a pause.
+					const status = await withTimeout(
+						readEngineV2Status(executionId, workflowId),
+						ENGINE_V2_CALL_TIMEOUT_MS,
+						() => new OperationalError('Reading the engine v2 run status timed out'),
+					).catch(() => undefined);
+					if (status !== undefined && !isEngineV2ExecutionUnsettled(status)) {
+						return { kind: 'completed' };
+					}
+					await cancelEngineV2Run(executionId);
+					return {
+						kind: 'cancelled',
+						reason: 'timeout',
+						message: `Execution timed out after ${timeoutMs}ms and was cancelled`,
+					};
+				}
+			}
+		};
+
+		const startAndWait = async (
+			runData: IWorkflowExecutionDataProcess,
+			args: { workflowId: string; timeoutMs: number; abortSignal?: AbortSignal },
+		): Promise<{ executionId: string; waitOutcome: ExecutionWaitOutcome }> => {
+			const { workflowId, timeoutMs, abortSignal } = args;
+			if (!Container.get(EngineV2Dispatcher).routesToEngineV2(runData)) {
+				const executionId = await workflowRunner.run(runData);
+				const waitOutcome = await waitForInstanceAiExecution({
 					activeExecutions,
 					executionId,
 					timeoutMs,
 					abortSignal,
 				});
+				return { executionId, waitOutcome };
 			}
 
-			return await waitForEngineV2Execution({
-				readStatus: async () => await readEngineV2Status(executionId, workflowId),
-				stop: async () => {
-					await Container.get(EngineDataPlaneProxyService).cancelExecution(executionId);
-				},
+			// Loaded here, because only an engine v2 run needs the module code.
+			const { EngineV2RunAwaiter } = await import(
+				'@/modules/engine-v2/engine-v2-run-awaiter.service.js'
+			);
+			const { executionId, outcome } = await Container.get(EngineV2RunAwaiter).runAndWait(runData, {
 				timeoutMs,
 				abortSignal,
 			});
+			const waitOutcome = await settleEngineV2Wait(executionId, workflowId, outcome, timeoutMs);
+			return { executionId, waitOutcome };
 		};
 
 		/**
@@ -2633,9 +2696,9 @@ export class InstanceAiAdapterService {
 				if (pinDataPlan.startNodeName) {
 					runData.startNodes = [{ name: pinDataPlan.startNodeName, sourceData: null }];
 				} else if (triggerNode) {
-					// No inputData but we have a trigger node (e.g. test-trigger from
-					// setup-workflow). Tell the execution engine which node to start from
-					// so it doesn't fail to auto-detect webhook-only triggers like ChatTrigger.
+					// No inputData but we have a trigger node. Tell the execution engine
+					// which node to start from so it doesn't fail to auto-detect
+					// webhook-only triggers like ChatTrigger.
 					runData.triggerToStartFrom = { name: triggerNode.name };
 				}
 				if (pinDataPlan.runPinData) {
@@ -2706,13 +2769,16 @@ export class InstanceAiAdapterService {
 				) => {
 					if (!threadId) return;
 
-					telemetry.track('Builder executed workflow', {
+					telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW, {
 						user_id: user.id,
 						thread_id: threadId,
 						workflow_id: workflowId,
 						executed_by: 'ai',
 						pinned_node_count: Object.keys(runData.pinData ?? {}).length,
 						exec_type: runData.executionMode,
+						// The execution mode cannot tell a builder verification run from a
+						// run that the user asked for, so send the reason for the run.
+						run_kind: options?.isVerificationRun ? 'verification' : 'execution',
 						status,
 						...(error ? { error: redactTelemetryText(error) } : {}),
 					});
@@ -2725,7 +2791,11 @@ export class InstanceAiAdapterService {
 				}
 
 				try {
-					const executionId = await workflowRunner.run(runData);
+					const { executionId, waitOutcome } = await startAndWait(runData, {
+						workflowId,
+						timeoutMs,
+						abortSignal: options?.abortSignal,
+					});
 					const pruneVerificationPins = async (executedNodeNames?: string[]) => {
 						try {
 							await pruneUnreachedVerificationPinData({
@@ -2741,14 +2811,6 @@ export class InstanceAiAdapterService {
 							});
 						}
 					};
-
-					// Wait for completion with timeout / abort protection
-					const waitOutcome = await waitForRun({
-						executionId,
-						workflowId,
-						timeoutMs,
-						abortSignal: options?.abortSignal,
-					});
 
 					if (waitOutcome.kind === 'cancelled') {
 						const result = {
@@ -3032,13 +3094,14 @@ export class InstanceAiAdapterService {
 				const trackStepRun = (status: ExecutionResult['status'], error?: string) => {
 					if (!threadId) return;
 
-					telemetry.track('Builder executed workflow', {
+					telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW, {
 						user_id: user.id,
 						thread_id: threadId,
 						workflow_id: workflowId,
 						executed_by: 'ai',
 						pinned_node_count: Object.keys(stepPinData ?? {}).length,
 						exec_type: 'step',
+						run_kind: 'step',
 						input_mode: plan.inputMode,
 						status,
 						...(error ? { error: redactTelemetryText(error) } : {}),
@@ -3102,10 +3165,7 @@ export class InstanceAiAdapterService {
 				}
 
 				try {
-					const executionId = await workflowRunner.run(runData);
-
-					const waitOutcome = await waitForRun({
-						executionId,
+					const { executionId, waitOutcome } = await startAndWait(runData, {
 						workflowId,
 						timeoutMs,
 						abortSignal: options?.abortSignal,
@@ -3543,47 +3603,62 @@ export class InstanceAiAdapterService {
 			},
 
 			async searchCredentialTypes(query: string): Promise<CredentialTypeSearchResult[]> {
-				const q = query.toLowerCase().trim();
-				if (!q) return [];
+				// Match word by word: "xai grok" names xAI, but no type contains the whole phrase.
+				const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+				if (words.length === 0) return [];
 
-				const known = loadNodesAndCredentials.knownCredentials;
-				const results: CredentialTypeSearchResult[] = [];
-
-				for (const typeName of Object.keys(known)) {
-					// Match against the type key name
-					if (typeName.toLowerCase().includes(q)) {
-						try {
-							const credClass = loadNodesAndCredentials.getCredential(typeName);
-							const docsUrl = credentialDocsUrl(credClass.type.documentationUrl);
-							results.push({
-								type: typeName,
-								displayName: credClass.type.displayName,
-								...(docsUrl ? { documentationUrl: docsUrl } : {}),
-							});
-						} catch {
-							// Type not loadable — include with type name as display name
-							results.push({ type: typeName, displayName: typeName });
+				// A host or URL word finds the types that the build check maps that host to.
+				const typesByHostWord = new Map<string, string[]>();
+				const hostWords = words.filter((word) => word.includes('.'));
+				if (hostWords.length > 0) {
+					const index = buildCredentialHostIndex((await adapter.listHttpCredentialHosts?.()) ?? []);
+					for (const word of hostWords) {
+						const resolution = resolveCredentialByUrl(
+							word.includes('://') ? word : `https://${word}`,
+							index,
+						);
+						if (resolution.status === 'match') {
+							typesByHostWord.set(word, [resolution.credentialType]);
+						} else if (resolution.status === 'ambiguous') {
+							typesByHostWord.set(word, resolution.candidates);
 						}
-						continue;
-					}
-
-					// Match against display name (requires loading the credential class)
-					try {
-						const credClass = loadNodesAndCredentials.getCredential(typeName);
-						if (credClass.type.displayName.toLowerCase().includes(q)) {
-							const docsUrl = credentialDocsUrl(credClass.type.documentationUrl);
-							results.push({
-								type: typeName,
-								displayName: credClass.type.displayName,
-								...(docsUrl ? { documentationUrl: docsUrl } : {}),
-							});
-						}
-					} catch {
-						// Type not loadable — skip
 					}
 				}
 
-				return results;
+				const matches: Array<{ score: number; result: CredentialTypeSearchResult }> = [];
+
+				for (const typeName of Object.keys(loadNodesAndCredentials.knownCredentials)) {
+					let credType: ICredentialType | undefined;
+					try {
+						credType = loadNodesAndCredentials.getCredential(typeName).type;
+					} catch {
+						// Type not loadable — match on the type name only.
+					}
+
+					const name = typeName.toLowerCase();
+					const displayName = credType?.displayName.toLowerCase() ?? '';
+					const score = words.filter(
+						(word) =>
+							name.includes(word) ||
+							displayName.includes(word) ||
+							typesByHostWord.get(word)?.includes(typeName),
+					).length;
+					if (score === 0) continue;
+
+					const docsUrl = credentialDocsUrl(credType?.documentationUrl);
+					matches.push({
+						score,
+						result: {
+							type: typeName,
+							displayName: credType?.displayName ?? typeName,
+							...(docsUrl ? { documentationUrl: docsUrl } : {}),
+						},
+					});
+				}
+
+				// Keep only the best matches: a common word such as "api" alone matches hundreds of types.
+				const bestScore = Math.max(0, ...matches.map((match) => match.score));
+				return matches.filter((match) => match.score === bestScore).map((match) => match.result);
 			},
 
 			async listHttpCredentialHosts(): Promise<CredentialHostInfo[]> {
@@ -3860,6 +3935,11 @@ export class InstanceAiAdapterService {
 			};
 		};
 
+		const withUrl = (
+			apps: { appUrl(namespace: string): string | null },
+			app: AppResponse,
+		): InstanceAiApp => ({ ...app, url: apps.appUrl(app.namespace) });
+
 		return {
 			createApp: async ({ name, namespace, id }) => {
 				const { apps } = await services('app:create');
@@ -3867,11 +3947,12 @@ export class InstanceAiAdapterService {
 				// namespace moves on to the next numbered one instead of failing.
 				for (const candidate of appNamespaceCandidates(namespace, apps.maxNamespaceLength())) {
 					try {
-						return await apps.createApp(
+						const app = await apps.createApp(
 							projectId,
 							CreateAppDto.parse({ name, namespace: candidate }),
 							{ id, actor },
 						);
+						return withUrl(apps, app);
 					} catch (error) {
 						// The namespace is the only unique field that the Assistant picks.
 						if (!(error instanceof ConflictError)) throw error;
@@ -3881,16 +3962,20 @@ export class InstanceAiAdapterService {
 			},
 			listApps: async ({ name }) => {
 				const { apps } = await services('app:list');
-				return await apps.listApps(projectId, ListAppsQueryDto.parse({ name, take: '50' }));
+				const { data, count } = await apps.listApps(
+					projectId,
+					ListAppsQueryDto.parse({ name, take: '50' }),
+				);
+				return { data: data.map((app) => withUrl(apps, app)), count };
 			},
 			getApp: async (appId) => {
 				const { apps } = await services('app:read');
-				return await apps.getApp(projectId, appId);
+				return withUrl(apps, await apps.getApp(projectId, appId));
 			},
 			findApp: async (appId) => {
 				const { apps } = await services('app:read');
 				try {
-					return await apps.getApp(projectId, appId);
+					return withUrl(apps, await apps.getApp(projectId, appId));
 				} catch (error) {
 					if (error instanceof NotFoundError) return undefined;
 					throw error;
@@ -4433,7 +4518,7 @@ export class InstanceAiAdapterService {
 						displayName: n.displayName,
 						description: n.description ?? '',
 						group: n.group ?? [],
-						version: Array.isArray(n.version) ? n.version[n.version.length - 1] : n.version,
+						version: getDefaultNodeVersion(n),
 					};
 					const meta = buildMeta(gatewayConfig, n.name);
 					if (meta) summary.aiGateway = meta;
@@ -4461,6 +4546,7 @@ export class InstanceAiAdapterService {
 						displayName: n.displayName,
 						description: n.description ?? '',
 						version: n.version,
+						...(n.defaultVersion !== undefined ? { defaultVersion: n.defaultVersion } : {}),
 						inputs: toStringArray(n.inputs),
 						outputs: toStringArray(n.outputs),
 					};
@@ -4514,7 +4600,7 @@ export class InstanceAiAdapterService {
 					getAllNodes(),
 					options?.includeGatewayMetadata === false ? Promise.resolve(null) : getGatewayConfig(),
 				]);
-				let desc =
+				const exact =
 					version !== undefined
 						? nodes.find((n) => {
 								if (n.name !== nodeType) return false;
@@ -4522,10 +4608,9 @@ export class InstanceAiAdapterService {
 								return n.version === version;
 							})
 						: undefined;
-				// Fallback to any version if exact match not found
-				if (!desc) {
-					desc = nodes.find((n) => n.name === nodeType);
-				}
+				// Without an exact match, use the description a new node would get.
+				const desc =
+					exact ?? selectDefaultNodeDescription(nodes.filter((n) => n.name === nodeType));
 
 				if (!desc) {
 					throw new Error(`Node type ${nodeType} not found`);
@@ -4539,9 +4624,7 @@ export class InstanceAiAdapterService {
 					displayName: desc.displayName,
 					description: desc.description ?? '',
 					group: desc.group ?? [],
-					version: Array.isArray(desc.version)
-						? desc.version[desc.version.length - 1]
-						: desc.version,
+					version: exact && version !== undefined ? version : getDefaultNodeVersion(desc),
 					properties: desc.properties.map((p) => ({
 						displayName: p.displayName,
 						name: p.name,

@@ -341,8 +341,16 @@ has no entry. The route needs `nodeTypePolicy:manage` and `credentialTypePolicy:
 checks the second scope in the handler.
 
 `hasPolicy` is `true` when the project has a scope row of either kind. `updatedAt` is the later
-`updatedAt` of those rows. Every write moves the scope's version, and so its `updatedAt`. No route
-deletes a project scope row, so a project that resets to allow-all keeps `hasPolicy: true`.
+`updatedAt` of those rows. Every write moves the scope's version, and so its `updatedAt`. A
+project that resets to allow-all keeps its rows, and so keeps `hasPolicy: true`.
+
+`DELETE /project-policies/:projectId?nodeTypesVersion=&credentialTypesVersion=` deletes the
+project's rows of both kinds in one transaction, with the same two permission scopes. The project
+then follows the instance policy. Each version must match the current version of its kind, and a
+kind with no row is at version 0. A stale version fails with 409 and deletes nothing. A project
+with no row of either kind fails with 404. The attachments of the rows go with them. The attached
+documents stay, also a document that no other scope uses: only `DELETE /policies/:policyId`
+deletes a document.
 
 The counts are counts of types, not of rules, over the types the instance policy page lists:
 
@@ -359,6 +367,32 @@ Each project's verdicts are compared with the verdicts of a project that has no 
 
 A project rule on a hidden type, or on a tool variant that follows its base, adds nothing to the
 counts. The counts compare each project with the same list of types, type by type.
+
+### The access of one type in every team project
+
+`GET /node-type-policies/project-access?name=` and
+`GET /credential-type-policies/project-access?name=` return the access of one type in each team
+project, and the instance access of that type. The type name is a query parameter, because node
+type names can contain `/`. Each route needs the policy scope of its own kind only.
+
+The service checks the name first. A name that no loaded type of that kind has returns 404. This
+is the check that rule writes use for `notLoaded`, so a tool variant passes through its base.
+
+`projects` holds one entry for each team project, and no personal project. The service iterates
+the team project IDs, so a deleted project that the snapshot still holds is not in the list. A team
+project with no scope row gets the result of a project without a policy. Each entry has a `source`:
+
+- `instance-lock`: the instance denies the type. A project rule cannot change that.
+- `project`: the project policy decides.
+- `instance`: the project follows the instance result. An unsatisfied `delegate` is here too,
+  because the project can still opt in.
+
+`instance` is the access of the instance policy alone, so it can be `delegate`.
+
+The route reads the snapshot, as enforcement does, so the result shows what n8n enforces. On
+another main, the result can lag a write for a short time, until the reload command arrives or
+the fingerprint poll runs. The counts of `GET /project-policies` read the database, so for that
+short time the two can disagree.
 
 ### Give a team project its own policy
 
@@ -484,6 +518,9 @@ through a sealed repository method, and the lint rule that guards that has no al
 - **A row edited outside the service is picked up by the poll only.** A migration or manual
   SQL publishes no command. The poll sees the change if it moves a version, the row count or
   the newest `createdAt`.
+- **A version can repeat after a project policy delete.** A scope created again starts at
+  version 1. A client that read a version before the delete can match the new scope by chance,
+  and its write then passes the version check.
 - **Type-level policy is not a data boundary.** Blocking a node does not block the API behind
   it, because HTTP Request and Code remain available. Load-time exclusion
   (`NODES_EXCLUDE`) is the stronger tool for the types that must never load.
@@ -514,9 +551,9 @@ through a sealed repository method, and the lint rule that guards that has no al
 | `type-availability-policy.service.ts`             | Reads and writes the store, with versioning and row locks                       |
 | `type-availability-policy-snapshot.ts`            | Holds every scope in memory for decisions, and keeps it fresh                   |
 | `effective-policy.ts`                             | The composed policy of one scope, and its allow-all default                     |
-| `type-availability-policy-instance.controller.ts` | Instance scope, documents, attachments and access of each type, `node-types`    |
+| `type-availability-policy-instance.controller.ts` | Instance scope, documents, attachments, access of each type and of one type in each team project, `node-types` |
 | `type-availability-policy-project.controller.ts`  | A project's own scope and access of each type, for project admins, `node-types` |
-| `credential-type-policy-instance.controller.ts`   | Instance scope, documents, attachments and access of each type, `credential-types` |
+| `credential-type-policy-instance.controller.ts`   | Instance scope, documents, attachments, access of each type and of one type in each team project, `credential-types` |
 | `credential-type-policy-project.controller.ts`    | A project's own scope and access of each type, for project admins, `credential-types` |
 | `project-policies.controller.ts`                  | List and create the project policies of team projects, for both kinds           |
 | `listed-node-types.ts`                            | The node types the policy pages list, for the access routes and counts          |

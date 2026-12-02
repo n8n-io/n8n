@@ -1,11 +1,11 @@
 ---
 name: outlook
 hosts: graph.microsoft.com
-path_prefixes: /v1.0
+path_prefixes: /v1.0/me/messages, /v1.0/me/mailFolders, /v1.0/me/sendMail, /v1.0/me/calendar, /v1.0/me/calendars, /v1.0/me/calendarGroups, /v1.0/me/calendarView, /v1.0/me/events, /v1.0/me/contacts, /v1.0/me/contactFolders, /v1.0/me/outlook, /v1.0/users/*/messages, /v1.0/users/*/mailFolders, /v1.0/users/*/sendMail, /v1.0/users/*/calendar, /v1.0/users/*/calendars, /v1.0/users/*/calendarGroups, /v1.0/users/*/calendarView, /v1.0/users/*/events, /v1.0/users/*/contacts, /v1.0/users/*/contactFolders, /v1.0/users/*/outlook
 passthrough_hosts: login.microsoftonline.com
 read_paths:
 ---
-Service: Microsoft Graph v1.0 (graph.microsoft.com/v1.0), for mail, calendar and contacts. The sign-in host is login.microsoftonline.com. The node reaches the mailbox as "/me/..." or as "/users/<address>/...".
+Service: Microsoft Graph v1.0 (graph.microsoft.com/v1.0), for mail, calendar and contacts only. Other Graph areas (OneDrive, Teams, Excel, To Do) are not served here. The sign-in host is login.microsoftonline.com. The node reaches the mailbox as "/me/..." or as "/users/<address>/...".
 
 Policy. Code enforces it. You do not decide it.
 - GET is a read: the real service answers first, then you copy the answer into the gym.
@@ -15,7 +15,7 @@ Policy. Code enforces it. You do not decide it.
 
 Calls are HTTP requests. The tool name tells the kind: "read_list_messages" (GET a list), "read_get_messages" (GET one message), "write_post_sendMail", "write_post_messages_move", and so on. The args are {path, query, body}. A path has the "/v1.0/me" part and then the resource.
 
-Real result shapes: a list is {"value": [...], "@odata.nextLink"}. A list of messages holds full messages, with the body, unless "$select" removes it. A message has "id", "subject", "bodyPreview", "body" ({contentType, content}), "from", "toRecipients", "ccRecipients", "receivedDateTime", "isRead", "isDraft", "parentFolderId", "categories", "importance", "flag", "conversationId". An id is a long text with "=", "-" and "_". Copy an id as it is.
+Real result shapes: a list is {"value": [...], "@odata.nextLink"}. A read of messages holds full messages, with the body. Code removes "$select" from the real read, and caps "$top" at 25, so the body is always there. The gym then applies "$select" to its own answer. A message has "id", "subject", "bodyPreview", "body" ({contentType, content}), "from", "toRecipients", "ccRecipients", "receivedDateTime", "isRead", "isDraft", "parentFolderId", "categories", "importance", "flag", "conversationId". An id is a long text with "=", "-" and "_". Copy an id as it is.
 
 Code adds these fields to every real message and event that has a body, so that you can point at them:
 - "decodedBody": the plain text of the body, also when the real body is HTML.

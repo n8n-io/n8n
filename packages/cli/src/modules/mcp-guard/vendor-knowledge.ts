@@ -105,7 +105,18 @@ export function matchesVendor(vendor: VendorKnowledge, host: string, pathname: s
 }
 
 // The vendors that have a file. Add a name here when a file is added.
-const VENDOR_NAMES = ['gmail', 'outlook'] as const;
+// WhatsApp comes before Facebook Graph: both use graph.facebook.com, and Graph takes the rest of the paths.
+const VENDOR_NAMES = [
+	'gmail',
+	'googlesheets',
+	'googlecalendar',
+	'googledrive',
+	'googledocs',
+	'youtube',
+	'whatsapp',
+	'facebookgraph',
+	'outlook',
+] as const;
 
 export function vendorForRequest(host: string, pathname: string): VendorKnowledge | undefined {
 	// Load one file at a time, so a request for one vendor does not read the file of another.

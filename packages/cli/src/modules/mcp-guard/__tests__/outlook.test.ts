@@ -90,11 +90,7 @@ const WRITES: Array<[string, string, string]> = [
 	['contact create', 'POST', `${ME}/contacts`],
 	['contact update', 'PATCH', `${ME}/contacts/${MSG}`],
 	['contact delete', 'DELETE', `${ME}/contacts/${MSG}`],
-	['batch', 'POST', '/v1.0/$batch'],
-	['batch of a mailbox', 'POST', `${ME}/$batch`],
 	['a PUT', 'PUT', `${ME}/messages/${MSG}`],
-	['an action that only reads', 'POST', `${ME}/findMeetingTimes`],
-	['a search that only reads', 'POST', '/v1.0/search/query'],
 ];
 
 function setup() {
@@ -126,7 +122,9 @@ describe('the Outlook vendor file', () => {
 	it('loads and names the Graph host, the prefix and the sign-in host', () => {
 		expect(vendor.name).toBe('outlook');
 		expect(vendor.hosts).toEqual([GRAPH]);
-		expect(vendor.pathPrefixes).toEqual(['/v1.0']);
+		expect(vendor.pathPrefixes).toContain('/v1.0/me/messages');
+		expect(vendor.pathPrefixes).toContain('/v1.0/users/*/calendars');
+		expect(vendor.pathPrefixes).not.toContain('/v1.0');
 		expect(vendor.passthroughHosts).toEqual(['login.microsoftonline.com']);
 		expect(vendor.readPaths).toEqual([]);
 		expect(vendor.instructions).toContain('native.outlook');
@@ -134,7 +132,18 @@ describe('the Outlook vendor file', () => {
 
 	it('is chosen for Graph v1.0 and not for beta, another version or another host', () => {
 		expect(vendorForRequest(GRAPH, '/v1.0/me/messages')?.name).toBe('outlook');
-		expect(vendorForRequest(GRAPH, '/v1.0/$batch')?.name).toBe('outlook');
+		expect(vendorForRequest(GRAPH, '/v1.0/users/bob@contoso.com/mailFolders')?.name).toBe(
+			'outlook',
+		);
+		// The other Graph areas have no vendor here. The simulator answers an HTTP Request node call.
+		for (const path of [
+			'/v1.0/me/drive/root/children',
+			'/v1.0/me/joinedTeams',
+			'/v1.0/$batch',
+			'/v1.0/search/query',
+		]) {
+			expect(vendorForRequest(GRAPH, path)).toBeUndefined();
+		}
 		expect(vendorForRequest(GRAPH, '/beta/me/messages')).toBeUndefined();
 		expect(vendorForRequest('graph.microsoft.us', '/v1.0/me/messages')).toBeUndefined();
 		expect(
