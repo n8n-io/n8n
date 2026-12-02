@@ -195,15 +195,14 @@ export const getBeforeRedirectFn =
 			: httpAgent;
 		redirectedRequest.agents = { http: httpAgent, https: httpsAgent };
 
-		const originalUrl = axiosConfig.baseURL
-			? new URL(axiosConfig.url ?? '', axiosConfig.baseURL)
-			: new URL(axiosConfig.url ?? '');
-		const originalOrigin = originalUrl.origin;
+		// An original target that cannot be resolved counts as cross-origin.
+		const originalHref = buildTargetUrl(axiosConfig.url, axiosConfig.baseURL);
+		const originalOrigin = originalHref ? new URL(originalHref).origin : undefined;
 		const targetOrigin = new URL(targetUrl).origin;
 		// Copy auth headers
 		if (
 			originalOrigin === targetOrigin ||
-			isSameHostHttpsUpgrade(originalUrl.href, targetUrl) ||
+			(originalHref !== undefined && isSameHostHttpsUpgrade(originalHref, targetUrl)) ||
 			sendCredentialsOnCrossOriginRedirect
 		) {
 			if (axiosConfig.headers?.Authorization) {
@@ -459,7 +458,10 @@ export function buildTargetUrl(url?: string, baseURL?: string): string | undefin
 		// the checked target is the dispatched one. Axios ignores `baseURL` for an
 		// absolute `url`.
 		if (!baseURL || ABSOLUTE_URL_REGEX.test(url)) return new URL(url).href;
-		return new URL(`${baseURL.replace(/\/+$/, '')}/${url.replace(/^\/+/, '')}`).href;
+		// A loop, not `/\/+$/`, which backtracks on long runs of slashes.
+		let end = baseURL.length;
+		while (end > 0 && baseURL.charCodeAt(end - 1) === 47) end--;
+		return new URL(`${baseURL.slice(0, end)}/${url.replace(/^\/+/, '')}`).href;
 	} catch {
 		return undefined;
 	}

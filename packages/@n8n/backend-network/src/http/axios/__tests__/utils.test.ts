@@ -196,6 +196,45 @@ describe('getBeforeRedirectFn', () => {
 		expect(redirectedRequest.auth).toBeUndefined();
 	});
 
+	test('should compare the redirect origin with the host the request was sent to', () => {
+		const beforeRedirect = getBeforeRedirectFn(
+			agentOptions,
+			{ ...axiosConfig, url: '\\\\other.com/api', baseURL: 'https://example.com' },
+			undefined,
+			false,
+		);
+		const redirectedRequest: Record<string, unknown> = {
+			href: 'https://other.com/api',
+			hostname: 'other.com',
+			headers: {} as Record<string, string>,
+			agents: {},
+		};
+
+		beforeRedirect(redirectedRequest);
+
+		expect((redirectedRequest.headers as Record<string, string>).Authorization).toBeUndefined();
+		expect(redirectedRequest.auth).toBeUndefined();
+	});
+
+	test('should not copy auth headers when the original target cannot be resolved', () => {
+		const beforeRedirect = getBeforeRedirectFn(
+			agentOptions,
+			{ ...axiosConfig, url: '/api', baseURL: 'http://[' },
+			undefined,
+			false,
+		);
+		const redirectedRequest: Record<string, unknown> = {
+			href: 'https://example.com/api',
+			hostname: 'example.com',
+			headers: {} as Record<string, string>,
+			agents: {},
+		};
+
+		beforeRedirect(redirectedRequest);
+
+		expect((redirectedRequest.headers as Record<string, string>).Authorization).toBeUndefined();
+	});
+
 	test('should copy auth headers on cross-origin redirect when enabled', () => {
 		const beforeRedirect = getBeforeRedirectFn(agentOptions, axiosConfig, undefined, true);
 		const redirectedRequest: Record<string, unknown> = {
@@ -600,6 +639,12 @@ describe('buildTargetUrl', () => {
 		['\\\\example.com/x', 'http://127.0.0.1:9777'],
 	])('should resolve url %j with baseURL %j to the host axios sends to', (url, baseURL) => {
 		expect(new URL(buildTargetUrl(url, baseURL) ?? '').host).toBe('127.0.0.1:9777');
+	});
+
+	it('should strip a long run of trailing slashes from baseURL', () => {
+		expect(buildTargetUrl('/path', `https://example.com${'/'.repeat(100_000)}`)).toBe(
+			'https://example.com/path',
+		);
 	});
 
 	it('should return undefined for a relative url without a baseURL', () => {

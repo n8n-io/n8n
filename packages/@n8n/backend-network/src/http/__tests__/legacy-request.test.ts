@@ -341,6 +341,7 @@ describe('OutboundHttp.requests requestLegacy', () => {
 			await client.requestLegacy({ url: `${baseUrl}/ok`, baseURL: 'http:///' });
 
 			expect(validateUrl).toHaveBeenCalledWith(new URL(`${baseUrl}/ok`));
+			expect(bridge.createSecureLookup).toHaveBeenCalled();
 			expect(scope.isDone()).toBe(true);
 		});
 
