@@ -42,3 +42,20 @@ workflow with networking disabled. It does not create a sandbox on stage.
 The packer produces the same digest for the same staged files. The Assistant
 recipe installs without a lockfile, so fresh installs can resolve different
 transitive versions. Reuse the retained CI archive when retrying an upload.
+
+## Preview an Assistant volume in GitHub Actions
+
+Once this workflow is on the default branch, run **Release: Preview Assistant
+volume**. Leave `release-tag` blank to use the selected branch, or enter a
+version tag such as `n8n@3.5.1` to build from that release's sources. The
+workflow uses the packaging code from the selected branch, so the release tag
+does not need to contain the packager. Older tags must still provide the
+Instance AI build inputs used by the recipe.
+
+```sh
+gh workflow run release-preview-assistant-volume.yml -f release-tag=n8n@3.5.1
+```
+
+Download `volume-assistant-<version>-<attempt>` from the run's **Artifacts**
+section. It contains the smoke-tested `.tar.gz`. This workflow does not modify
+the GitHub Release.

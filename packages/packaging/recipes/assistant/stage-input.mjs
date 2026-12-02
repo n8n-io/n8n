@@ -1,23 +1,24 @@
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { dirname, join, posix } from 'node:path';
+import { dirname, join, posix, resolve } from 'node:path';
 
-const instanceAiRequire = createRequire(
-	new URL('../../../@n8n/instance-ai/package.json', import.meta.url),
-);
-const { PORTABLE_WORKSPACE_ROOT } = instanceAiRequire('@n8n/agents/sandbox');
-const { buildKnowledgeBaseWorkspaceBundle } = instanceAiRequire(
-	'./dist/knowledge-base/materialize-knowledge-base',
-);
-const { BUILD_MJS, PACKAGE_JSON } = instanceAiRequire('./dist/workspace/sandbox-setup');
-const { TSCONFIG_JSON, WORKFLOW_DIAGNOSTICS_FILENAME, loadWorkflowDiagnosticsWorker } =
-	instanceAiRequire('./dist/workspace/sandbox-typescript');
-
-async function main(directory) {
+async function main(directory, sourceRoot) {
 	if (!directory) {
 		throw new Error('Pass an output directory');
 	}
+	const instanceAiRequire = createRequire(
+		sourceRoot
+			? resolve(sourceRoot, 'packages/@n8n/instance-ai/package.json')
+			: new URL('../../../@n8n/instance-ai/package.json', import.meta.url),
+	);
+	const { PORTABLE_WORKSPACE_ROOT } = instanceAiRequire('@n8n/agents/sandbox');
+	const { buildKnowledgeBaseWorkspaceBundle } = instanceAiRequire(
+		'./dist/knowledge-base/materialize-knowledge-base',
+	);
+	const { BUILD_MJS, PACKAGE_JSON } = instanceAiRequire('./dist/workspace/sandbox-setup');
+	const { TSCONFIG_JSON, WORKFLOW_DIAGNOSTICS_FILENAME, loadWorkflowDiagnosticsWorker } =
+		instanceAiRequire('./dist/workspace/sandbox-typescript');
 
 	const { files, contentHash } = await buildKnowledgeBaseWorkspaceBundle({
 		root: PORTABLE_WORKSPACE_ROOT,
@@ -50,4 +51,4 @@ async function main(directory) {
 	}
 }
 
-await main(process.argv[2]);
+await main(process.argv[2], process.argv[3]);
