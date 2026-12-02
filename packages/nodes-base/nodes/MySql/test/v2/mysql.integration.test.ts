@@ -385,8 +385,9 @@ describe('MySQL Integration - Insert with LOAD DATA', () => {
 			load: (rows: IDataObject[]) => Promise<INodeExecutionData[]>;
 			query: (query: string) => Promise<INodeExecutionData[]>;
 		}) => Promise<void>,
+		poolOptions: IDataObject = {},
 	) => {
-		const nodeOptions = loadOptions();
+		const nodeOptions = { ...loadOptions(), ...poolOptions };
 		const context = (params: IDataObject, items: INodeExecutionData[]) =>
 			mockExecuteFunctions({ ...params, options: nodeOptions }, rootCredentials(), false, items);
 		const pool = await createPool.call(context({}, []), rootCredentials(), nodeOptions);
@@ -488,11 +489,16 @@ describe('MySQL Integration - Insert with LOAD DATA', () => {
 			expect(session).toBe('1024');
 			const table = await createTable('id INT PRIMARY KEY, v VARCHAR(255)');
 
-			await withSharedPool(table, async ({ load, query }) => {
-				// The socket error (EPIPE here) depends on when the server closes the connection
-				await expect(load(manyRows)).rejects.toThrow(NodeOperationError);
-				expect((await query('SELECT 1 AS ok'))[0].json).toEqual({ ok: 1 });
-			});
+			// With one connection, SELECT 1 can only run if the broken connection was destroyed
+			await withSharedPool(
+				table,
+				async ({ load, query }) => {
+					// The socket error (EPIPE here) depends on when the server closes the connection
+					await expect(load(manyRows)).rejects.toThrow(NodeOperationError);
+					expect((await query('SELECT 1 AS ok'))[0].json).toEqual({ ok: 1 });
+				},
+				{ connectionLimit: 1 },
+			);
 			expect(await selectRows(table)).toEqual([]);
 		});
 	});
