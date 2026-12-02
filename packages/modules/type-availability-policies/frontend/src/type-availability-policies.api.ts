@@ -71,8 +71,14 @@ export async function setInstanceTypeAccess<K extends RestrictedTypeKind>(
 export async function fetchInstanceAccess(
 	context: IRestApiContext,
 	kind: RestrictedTypeKind,
+	query?: { includeUninstalledCommunityTypes?: boolean },
 ): Promise<InstanceTypeAccessResponse> {
-	return await makeRestApiRequest(context, 'GET', `${INSTANCE_POLICY_ENDPOINT[kind]}/access`);
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`${INSTANCE_POLICY_ENDPOINT[kind]}/access`,
+		query,
+	);
 }
 
 export async function fetchProjectPolicies(

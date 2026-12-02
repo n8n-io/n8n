@@ -1,5 +1,6 @@
 import {
 	CreatePolicyDocumentDto,
+	GetInstanceNodeTypeAccessQueryDto,
 	PutInstancePolicyDto,
 	ReplaceAttachmentsDto,
 	SetInstanceTypeAccessDto,
@@ -19,6 +20,7 @@ import {
 	Patch,
 	Post,
 	Put,
+	Query,
 	RestController,
 } from '@n8n/decorators';
 import type { Response } from 'express';
@@ -66,10 +68,16 @@ export class TypeAvailabilityPolicyInstanceController {
 	@Get('/instance/access')
 	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
 	@GlobalScope('nodeTypePolicy:manage')
-	async getInstanceAccess(): Promise<InstanceTypeAccessResponse> {
+	async getInstanceAccess(
+		_req: AuthenticatedRequest,
+		_res: Response,
+		@Query query: GetInstanceNodeTypeAccessQueryDto,
+	): Promise<InstanceTypeAccessResponse> {
 		const installedNames = Object.keys(this.nodeTypes.getKnownTypes());
 		const [catalogNodes, listTypes] = await Promise.all([
-			this.uninstalledCommunityNodes.list(new Set(installedNames)),
+			query.includeUninstalledCommunityTypes
+				? this.uninstalledCommunityNodes.list(new Set(installedNames))
+				: [],
 			this.listedNodeTypes.filter(),
 		]);
 		// One evaluation for both lists, so that the `version` of the response holds for each row.

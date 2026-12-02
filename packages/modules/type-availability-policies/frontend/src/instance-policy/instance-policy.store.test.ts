@@ -81,7 +81,9 @@ describe('useInstancePolicyStore', () => {
 
 			await store.load(['node']);
 
-			expect(mocks.fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'node');
+			expect(mocks.fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'node', {
+				includeUninstalledCommunityTypes: true,
+			});
 			expect(store.typeAccess.node?.version).toBe(3);
 			expect(store.typeAccess.node?.types.get('n8n-nodes-base.slack')?.access).toBe('allow');
 			expect(store.typeAccess.credential).toBeNull();

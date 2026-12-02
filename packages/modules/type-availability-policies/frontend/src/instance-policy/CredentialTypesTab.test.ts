@@ -88,7 +88,11 @@ describe('CredentialTypesTab', () => {
 
 		expect(await findByText('Bitly API')).toBeInTheDocument();
 		expect(await findByText('Notion API')).toBeInTheDocument();
-		expect(mocks.fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'credential');
+		expect(mocks.fetchInstanceAccess).toHaveBeenCalledWith(
+			expect.anything(),
+			'credential',
+			undefined,
+		);
 		expect(accessCell(getByTestId, 'notionApi')).toHaveTextContent('Restricted');
 	});
 

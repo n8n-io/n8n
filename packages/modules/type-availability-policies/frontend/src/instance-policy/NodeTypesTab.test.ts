@@ -108,7 +108,9 @@ describe('NodeTypesTab', () => {
 		expect(await findByText('Slack')).toBeInTheDocument();
 		expect(getByText('Slack Trigger')).toBeInTheDocument();
 		expect(accessCell(getByTestId)).toHaveTextContent('Allowed');
-		expect(mocks.fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'node');
+		expect(mocks.fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'node', {
+			includeUninstalledCommunityTypes: true,
+		});
 	});
 
 	it('shows the name of a node type that the editor did not load', async () => {

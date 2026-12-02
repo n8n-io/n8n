@@ -75,7 +75,7 @@ afterAll(() => {
 
 beforeEach(() => {
 	hiddenNodeTypes.get.mockResolvedValue(new Set());
-	uninstalledCommunityNodes.list.mockResolvedValue([]);
+	uninstalledCommunityNodes.list.mockClear().mockResolvedValue([]);
 	nodeTypes.getKnownTypes.mockReturnValue(knownTypes([SLACK, NOTION, GMAIL]));
 	nodeTypes.resolveBaseName.mockImplementation((name) => ({
 		baseName: name,
@@ -239,7 +239,10 @@ describe('GET /node-type-policies/instance/access with community nodes that are 
 			{ id: 'deny-browserless', action: 'deny', selector: { kind: 'name', value: BROWSERLESS } },
 		]);
 
-		const response = await testServer.authAgentFor(owner).get(`${NODE_ROUTE}/instance/access`);
+		const response = await testServer
+			.authAgentFor(owner)
+			.get(`${NODE_ROUTE}/instance/access`)
+			.query({ includeUninstalledCommunityTypes: 'true' });
 
 		expect(response.statusCode).toBe(200);
 		expect(uninstalledCommunityNodes.list).toHaveBeenCalledWith(new Set([SLACK, NOTION, GMAIL]));
@@ -257,6 +260,18 @@ describe('GET /node-type-policies/instance/access with community nodes that are 
 				iconUrl: 'https://cdn.example.com/b.svg',
 			},
 		]);
+	});
+
+	test('reads no catalog when the request does not ask for it', async () => {
+		uninstalledCommunityNodes.list.mockResolvedValue([
+			{ name: BROWSERLESS, displayName: 'Browserless' },
+		]);
+
+		const response = await testServer.authAgentFor(owner).get(`${NODE_ROUTE}/instance/access`);
+
+		expect(response.statusCode).toBe(200);
+		expect(uninstalledCommunityNodes.list).not.toHaveBeenCalled();
+		expect(response.body.data.uninstalledCommunityTypes).toEqual([]);
 	});
 });
 

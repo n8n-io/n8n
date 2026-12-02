@@ -222,25 +222,33 @@ describe('InstancePolicyView', () => {
 		const { findByText } = setup();
 
 		expect(await findByText('Notion')).toBeInTheDocument();
-		expect(fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'node');
+		expect(fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'node', {
+			includeUninstalledCommunityTypes: true,
+		});
 	});
 
 	it('shows the credential types on the Credentials tab', async () => {
 		const { findByText } = setup(BOTH_SCOPES, { tab: 'credential' });
 
 		expect(await findByText('Bitly API')).toBeInTheDocument();
-		expect(fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'credential');
+		expect(fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'credential', undefined);
 	});
 
 	it('does not load the credential types for a user with only the node scope', async () => {
 		const { queryByTestId } = setup(['nodeTypePolicy:manage'], { tab: 'credential' });
 
 		await waitFor(() =>
-			expect(fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'node'),
+			expect(fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'node', {
+				includeUninstalledCommunityTypes: true,
+			}),
 		);
 		expect(queryByTestId('credential-types-tab')).not.toBeInTheDocument();
 		expect(queryByTestId('node-types-tab')).toBeInTheDocument();
-		expect(fetchInstanceAccess).not.toHaveBeenCalledWith(expect.anything(), 'credential');
+		expect(fetchInstanceAccess).not.toHaveBeenCalledWith(
+			expect.anything(),
+			'credential',
+			undefined,
+		);
 	});
 
 	it('falls back to the first tab the user can manage when the query names another', () => {
@@ -317,7 +325,7 @@ describe('InstancePolicyView', () => {
 		const { getByTestId } = setup(BOTH_SCOPES, { tab: 'credential', details: 'airtableApi' });
 
 		await waitFor(() =>
-			expect(fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'credential'),
+			expect(fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'credential', undefined),
 		);
 		await new Promise((resolve) => setTimeout(resolve));
 
@@ -336,7 +344,9 @@ describe('InstancePolicyView', () => {
 		const { getByTestId } = setup(BOTH_SCOPES, { details: BROWSERLESS });
 
 		await waitFor(() =>
-			expect(fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'node'),
+			expect(fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'node', {
+				includeUninstalledCommunityTypes: true,
+			}),
 		);
 		await new Promise((resolve) => setTimeout(resolve));
 
@@ -349,7 +359,7 @@ describe('InstancePolicyView', () => {
 		setup(BOTH_SCOPES, { tab: 'credential', details: 'unknownApi' });
 
 		await waitFor(() =>
-			expect(fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'credential'),
+			expect(fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'credential', undefined),
 		);
 		await new Promise((resolve) => setTimeout(resolve));
 

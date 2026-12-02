@@ -153,7 +153,14 @@ export const useInstancePolicyStore = defineStore(INSTANCE_POLICY_STORE_ID, () =
 		const isLatest = accessReads[kind].next();
 		accessLoading[kind] = true;
 		try {
-			const access = toTypeAccess(await fetchInstanceAccess(rootStore.restApiContext, kind));
+			const access = toTypeAccess(
+				await fetchInstanceAccess(
+					rootStore.restApiContext,
+					kind,
+					// Only this table lists the catalog, so the landing page reads without it.
+					kind === 'node' ? { includeUninstalledCommunityTypes: true } : undefined,
+				),
+			);
 			if (isLatest()) {
 				typeAccess[kind] = access;
 				accessReadFailed[kind] = false;

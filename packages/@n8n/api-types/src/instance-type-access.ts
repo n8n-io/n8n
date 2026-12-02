@@ -32,6 +32,9 @@ export type InstanceTypeAccessResponse = {
 	defaultAction: PolicyAction;
 	/** Installed types only. */
 	types: InstanceTypeAccess[];
-	/** Node types only. Empty while the community node catalog is off or not loaded. */
+	/**
+	 * Node types only, and only when the request sets `includeUninstalledCommunityTypes`. Empty
+	 * while the community node catalog is off or not loaded.
+	 */
 	uninstalledCommunityTypes?: UninstalledCommunityNodeAccess[];
 };
