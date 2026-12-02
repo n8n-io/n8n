@@ -5111,7 +5111,7 @@
 	"settings.mcp.gatewayCredits.title": "Gateway credits in connected apps",
 	"settings.mcp.gatewayCredits.description": "Apps that connect through MCP, such as Nod, can use this instance's Gateway credits after a user allows it on the consent screen.",
 	"settings.mcp.gatewayCredits.access.title": "Who can allow apps",
-	"settings.mcp.gatewayCredits.access.description": "The users who can allow an app to use Gateway credits on the consent screen. Owner and admins also includes custom roles that can manage instance-level MCP.",
+	"settings.mcp.gatewayCredits.access.description": "The users who can allow an app to use Gateway credits on the consent screen. Owner and admins also includes custom roles that can allow apps to use Gateway credits.",
 	"settings.mcp.gatewayCredits.access.option.off": "Nobody",
 	"settings.mcp.gatewayCredits.access.option.admins": "Owner and admins",
 	"settings.mcp.gatewayCredits.access.option.everyone": "Everyone",

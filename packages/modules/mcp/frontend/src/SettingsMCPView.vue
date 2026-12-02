@@ -278,6 +278,7 @@ const showGatewayCreditsRedirectUrisDialog = ref(false);
 const savingGatewayCreditsRedirectUris = ref(false);
 
 const gatewayCreditsRedirectUrisValue = computed(() => {
+	if (!mcpStore.gatewayCreditsAllowedRedirectUrisLoaded) return '';
 	const count = mcpStore.gatewayCreditsAllowedRedirectUris.length;
 	return count === 0
 		? i18n.baseText('settings.mcp.gatewayCredits.redirectUris.value.none')
@@ -287,8 +288,9 @@ const gatewayCreditsRedirectUrisValue = computed(() => {
 			});
 });
 
+// Opens only after the saved list loaded: a save replaces the whole list on the server.
 const openGatewayCreditsRedirectUrisDialog = () => {
-	if (gatewayCreditsDisabled.value) return;
+	if (gatewayCreditsDisabled.value || !mcpStore.gatewayCreditsAllowedRedirectUrisLoaded) return;
 	showGatewayCreditsRedirectUrisDialog.value = true;
 };
 
@@ -733,7 +735,7 @@ onBeforeUnmount(() => {
 						:title="i18n.baseText('settings.mcp.gatewayCredits.redirectUris.title')"
 						:description="i18n.baseText('settings.mcp.gatewayCredits.redirectUris.description')"
 						:max-description-lines="3"
-						:clickable="!gatewayCreditsDisabled"
+						:clickable="!gatewayCreditsDisabled && mcpStore.gatewayCreditsAllowedRedirectUrisLoaded"
 						data-test-id="mcp-gateway-credits-redirect-uris-row"
 						data-attr="mcp-gateway-credits-redirect-uris-row"
 						@click="openGatewayCreditsRedirectUrisDialog"

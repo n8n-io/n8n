@@ -940,6 +940,7 @@ describe('SettingsMCPView', () => {
 			mcpStore.gatewayCreditsAccess = 'admins';
 			mcpStore.gatewayCreditsDailyLimitUsd = 5;
 			mcpStore.gatewayCreditsAllowedRedirectUris = [];
+			mcpStore.gatewayCreditsAllowedRedirectUrisLoaded = true;
 			// Run the debounced limit save on the next tick.
 			sessionStorage.setItem('N8N_DEBOUNCE_MULTIPLIER', '0');
 		});
@@ -971,12 +972,26 @@ describe('SettingsMCPView', () => {
 		});
 
 		it('is hidden from a user without mcp:manage', async () => {
-			rbacStore.hasScope.mockReturnValue(false);
+			rbacStore.hasScope.mockImplementation((scope) => scope !== 'mcp:manage');
 
 			const { queryByTestId } = createComponent({ pinia });
 			await waitAllPromises();
 
 			expect(queryByTestId('mcp-gateway-credits-section')).toBeNull();
+		});
+
+		it('does not open the redirect URIs dialog before the saved list loads', async () => {
+			mcpStore.gatewayCreditsAllowedRedirectUrisLoaded = false;
+
+			const { getByTestId } = createComponent({ pinia });
+			await waitAllPromises();
+			await userEvent.click(getByTestId('mcp-gateway-credits-redirect-uris-row'));
+			await waitAllPromises();
+
+			expect(getByTestId('mcp-gateway-credits-redirect-uris-row')).not.toHaveTextContent('None');
+			expect(
+				document.querySelector('[data-test-id="mcp-gateway-credits-redirect-uris-save"]'),
+			).toBeNull();
 		});
 
 		it('is hidden from a user without mcp:gatewayCredits, and does not load the allowlist', async () => {

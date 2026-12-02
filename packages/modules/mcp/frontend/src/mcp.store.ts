@@ -93,6 +93,12 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 
 	// Not in the module settings, which every user can read. Loaded for users with mcp:gatewayCredits.
 	const gatewayCreditsAllowedRedirectUris = ref<string[]>([]);
+	/** False until the allowlist loads. Saving before then would replace the stored list. */
+	const gatewayCreditsAllowedRedirectUrisLoaded = ref(false);
+	// Each counter grows when a request for its value starts. A response that is no longer the
+	// latest is not applied, so a slow earlier request cannot overwrite a newer value.
+	let allowlistRequestSeq = 0;
+	let dailyLimitRequestSeq = 0;
 
 	// Backend-provided canonical URL, so a configured dedicated MCP base URL is
 	// reflected; the editor-base fallback covers settings not yet loaded.
@@ -169,9 +175,6 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 			gatewayCreditsAccess: response.gatewayCreditsAccess,
 			gatewayCreditsDailyLimitUsd: response.gatewayCreditsDailyLimitUsd,
 		};
-		if (response.gatewayCreditsAllowedRedirectUris) {
-			gatewayCreditsAllowedRedirectUris.value = response.gatewayCreditsAllowedRedirectUris;
-		}
 	}
 
 	async function setMcpAccessEnabled(enabled: boolean): Promise<boolean> {
@@ -208,26 +211,37 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 	}
 
 	async function setGatewayCreditsDailyLimitUsd(limitUsd: number): Promise<number> {
+		const seq = ++dailyLimitRequestSeq;
 		const response = await updateMcpSettings(rootStore.restApiContext, {
 			gatewayCreditsDailyLimitUsd: limitUsd,
 		});
+		if (seq !== dailyLimitRequestSeq) return gatewayCreditsDailyLimitUsd.value;
 		applyMcpSettingsResponse(response);
 		return response.gatewayCreditsDailyLimitUsd;
 	}
 
 	/** Saves the list. The server normalizes the URIs, so the store keeps the saved form. */
 	async function setGatewayCreditsAllowedRedirectUris(uris: string[]): Promise<string[]> {
+		const seq = ++allowlistRequestSeq;
 		const response = await updateMcpSettings(rootStore.restApiContext, {
 			gatewayCreditsAllowedRedirectUris: uris,
 		});
 		applyMcpSettingsResponse(response);
+		if (seq === allowlistRequestSeq && response.gatewayCreditsAllowedRedirectUris) {
+			gatewayCreditsAllowedRedirectUris.value = response.gatewayCreditsAllowedRedirectUris;
+			gatewayCreditsAllowedRedirectUrisLoaded.value = true;
+		}
 		return gatewayCreditsAllowedRedirectUris.value;
 	}
 
 	async function fetchGatewayCreditsAllowedRedirectUris(): Promise<string[]> {
+		const seq = ++allowlistRequestSeq;
 		const { uris } = await getGatewayCreditsAllowedRedirectUris(rootStore.restApiContext);
-		gatewayCreditsAllowedRedirectUris.value = uris;
-		return uris;
+		if (seq === allowlistRequestSeq) {
+			gatewayCreditsAllowedRedirectUris.value = uris;
+			gatewayCreditsAllowedRedirectUrisLoaded.value = true;
+		}
+		return gatewayCreditsAllowedRedirectUris.value;
 	}
 
 	// Toggle MCP access for a single workflow
@@ -516,6 +530,7 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 		gatewayCreditsAccess,
 		gatewayCreditsDailyLimitUsd,
 		gatewayCreditsAllowedRedirectUris,
+		gatewayCreditsAllowedRedirectUrisLoaded,
 		serverUrl,
 		fetchWorkflowsAvailableForMCP,
 		fetchWorkflowsAvailableForMCPPage,

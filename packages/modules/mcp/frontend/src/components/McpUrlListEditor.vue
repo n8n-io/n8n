@@ -102,6 +102,7 @@ function keepAddButtonInView() {
 							:model-value="draft.value"
 							type="text"
 							:placeholder="placeholder"
+							:aria-label="label"
 							:data-test-id="`${testIdPrefix}-input`"
 							@update:model-value="updateUrl(draft.id, String($event ?? ''))"
 						/>

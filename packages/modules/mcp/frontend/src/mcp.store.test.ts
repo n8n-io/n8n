@@ -726,6 +726,66 @@ describe('mcp.store', () => {
 			expect(store.gatewayCreditsAllowedRedirectUris).toEqual(['https://nod.example.com/callback']);
 		});
 
+		it('marks the allowlist as loaded only after it loads', async () => {
+			vi.spyOn(mcpApi, 'getGatewayCreditsAllowedRedirectUris').mockResolvedValue({ uris: [] });
+			const store = useMCPStore();
+			expect(store.gatewayCreditsAllowedRedirectUrisLoaded).toBe(false);
+
+			await store.fetchGatewayCreditsAllowedRedirectUris();
+
+			expect(store.gatewayCreditsAllowedRedirectUrisLoaded).toBe(true);
+		});
+
+		it('does not let an older allowlist load overwrite a newer save', async () => {
+			let resolveFetch: (value: { uris: string[] }) => void = () => {};
+			vi.spyOn(mcpApi, 'getGatewayCreditsAllowedRedirectUris').mockReturnValue(
+				new Promise((resolve) => {
+					resolveFetch = resolve;
+				}),
+			);
+			vi.spyOn(mcpApi, 'updateMcpSettings').mockResolvedValue({
+				...baseSettings,
+				...GATEWAY_CREDITS_RESPONSE,
+				gatewayCreditsAllowedRedirectUris: ['https://new.example.com/cb'],
+			});
+			const store = useMCPStore();
+
+			const fetching = store.fetchGatewayCreditsAllowedRedirectUris();
+			await store.setGatewayCreditsAllowedRedirectUris(['https://new.example.com/cb']);
+			resolveFetch({ uris: ['https://old.example.com/cb'] });
+			await fetching;
+
+			expect(store.gatewayCreditsAllowedRedirectUris).toEqual(['https://new.example.com/cb']);
+		});
+
+		it('does not let an older daily limit response overwrite a newer one', async () => {
+			let resolveFirst: (value: mcpApi.McpSettingsResponse) => void = () => {};
+			vi.spyOn(mcpApi, 'updateMcpSettings')
+				.mockReturnValueOnce(
+					new Promise<mcpApi.McpSettingsResponse>((resolve) => {
+						resolveFirst = resolve;
+					}),
+				)
+				.mockResolvedValueOnce({
+					...baseSettings,
+					...GATEWAY_CREDITS_RESPONSE,
+					gatewayCreditsDailyLimitUsd: 20,
+				});
+			useSettingsStore().moduleSettings.mcp = { ...baseSettings, gatewayCreditsDailyLimitUsd: 5 };
+			const store = useMCPStore();
+
+			const first = store.setGatewayCreditsDailyLimitUsd(10);
+			await store.setGatewayCreditsDailyLimitUsd(20);
+			resolveFirst({
+				...baseSettings,
+				...GATEWAY_CREDITS_RESPONSE,
+				gatewayCreditsDailyLimitUsd: 10,
+			});
+			await first;
+
+			expect(store.gatewayCreditsDailyLimitUsd).toBe(20);
+		});
+
 		it('keeps the allowlist when a settings response does not include it', async () => {
 			vi.spyOn(mcpApi, 'getGatewayCreditsAllowedRedirectUris').mockResolvedValue({
 				uris: ['https://nod.example.com/callback'],

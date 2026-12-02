@@ -94,6 +94,12 @@ describe('McpGatewayCreditsRedirectUrisDialog', () => {
 		expect(inputs()[0]).toHaveValue('https://nod.example.com/callback/extra');
 	});
 
+	it('labels each input for screen readers', async () => {
+		await renderDialog(['https://nod.example.com/callback']);
+
+		expect(inputs()[0]).toHaveAccessibleName('Redirect URIs');
+	});
+
 	it('emits a close request on cancel', async () => {
 		const { emitted } = await renderDialog([]);
 
