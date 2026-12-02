@@ -1322,6 +1322,47 @@ describe('ActiveWorkflowTriggers', () => {
 			expect(triggers.isCurrent('a', newToken)).toBe(true);
 		});
 
+		it('keeps a trigger registration current when two overlapping closes of it both fail', async () => {
+			const failCloses: Array<() => void> = [];
+			const response: ITriggerResponse = {
+				closeFunction: async () =>
+					await new Promise<void>((_, reject) =>
+						failCloses.push(() => reject(new Error('close failed'))),
+					),
+			};
+			workflow.getTriggerNodes.mockReturnValue([triggerNodeA]);
+			workflow.getPollNodes.mockReturnValue([]);
+			triggersAndPollers.runTriggerFunction.mockResolvedValueOnce(response);
+			await addTriggers(['a']);
+			const isCurrent = triggersAndPollers.runTriggerFunction.mock.calls[0][6];
+
+			const firstRemoval = activeWorkflowTriggers.removeTriggers(workflowId, new Set(['a']));
+			const secondRemoval = activeWorkflowTriggers.removeTriggers(workflowId, new Set(['a']));
+			failCloses[0]();
+			await expect(firstRemoval).rejects.toThrow();
+			expect(isCurrent?.()).toBe(false);
+
+			failCloses[1]();
+			await expect(secondRemoval).rejects.toThrow();
+			expect(isCurrent?.()).toBe(true);
+		});
+
+		it('keeps the static data of the first registration while the workflow has registrations', async () => {
+			const firstStaticData = { 'node:A': { lastMessageUid: 1 } };
+			workflow.getTriggerNodes.mockReturnValue([triggerNodeA, triggerNodeB]);
+			workflow.getPollNodes.mockReturnValue([]);
+			triggersAndPollers.runTriggerFunction.mockResolvedValue({ closeFunction: vi.fn() });
+			workflow.staticData = firstStaticData;
+			await addTriggers(['a']);
+
+			workflow.staticData = {};
+			await addTriggers(['b']);
+			expect(activeWorkflowTriggers.getStaticData(workflowId)).toBe(firstStaticData);
+
+			await activeWorkflowTriggers.removeTriggers(workflowId, new Set(['a', 'b']));
+			expect(activeWorkflowTriggers.getStaticData(workflowId)).toBeUndefined();
+		});
+
 		it('does not untrack a newer registration when a late close of an older one settles', async () => {
 			let finishClose = () => {};
 			const oldResponse: ITriggerResponse = {

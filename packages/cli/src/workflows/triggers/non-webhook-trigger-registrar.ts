@@ -74,6 +74,11 @@ export class NonWebhookTriggerRegistrar {
 		return this.activeWorkflowTriggers.getRegisteredTriggerNodeIds(workflowId);
 	}
 
+	/** Static data that the triggers registered in memory for the workflow save from, if any are registered. */
+	getStaticData(workflowId: WorkflowId) {
+		return this.activeWorkflowTriggers.getStaticData(workflowId);
+	}
+
 	/**
 	 * Build reusable trigger and poll execution functions for one activation.
 	 */

@@ -103,6 +103,14 @@ export class ActiveWorkflowTriggers {
 	}
 
 	/**
+	 * Static data of the workflow object that the triggers registered for the workflow save from.
+	 * A node added to a workflow that still has registrations must use it, because each save writes the whole column.
+	 */
+	getStaticData(workflowId: string) {
+		return this.activeTriggersByWorkflowId.get(workflowId)?.staticData;
+	}
+
+	/**
 	 * Returns the ids of the trigger and poll nodes currently registered in memory
 	 * for the workflow. Scheduler node ids are included defensively so publication
 	 * can still see stranded crons left outside the canonical registration state.
@@ -175,6 +183,7 @@ export class ActiveWorkflowTriggers {
 		if (triggerFunctionNodes.length === 0 && pollTriggerNodes.length === 0) return;
 
 		const triggers = this.getOrCreateWorkflowTriggersState(workflowId);
+		triggers.staticData ??= workflow.staticData;
 
 		triggers.beginRegistration();
 		try {
@@ -555,7 +564,7 @@ export class ActiveWorkflowTriggers {
 		response: ITriggerResponse,
 		workflowId: string,
 	): Promise<void> {
-		const previousToken = triggers.retire(nodeId);
+		const registration = triggers.retire(nodeId);
 		if (!response.closeFunction) return;
 
 		try {
@@ -570,7 +579,7 @@ export class ActiveWorkflowTriggers {
 			}
 
 			// The connection may still run, so its later errors must still count.
-			if (previousToken) triggers.reinstate(nodeId, previousToken, response);
+			if (registration) triggers.reinstate(registration);
 
 			const error = e instanceof Error ? e : new Error(`${e}`);
 

@@ -103,6 +103,9 @@ async function raceAbort<T>(promise: Promise<T>, abort: TriggerOperationAbort): 
 
 // Their trigger() is a no-op — fired by the execution engine, never the
 // registry — so reconciling them against the registry would re-enqueue forever.
+/** How long runtime recovery waits under the workflow lock for the activation error to be recorded. */
+const ACTIVATION_ERROR_LOCK_HOLD_MS = 5 * Time.seconds.toMilliseconds;
+
 const PSEUDO_TRIGGER_NODE_TYPES = new Set<string>([
 	MANUAL_TRIGGER_NODE_TYPE,
 	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
@@ -352,6 +355,9 @@ export class WorkflowTriggerActivator {
 			async (span) => {
 				this.applyVersionToDbWorkflow(dbWorkflow, version);
 				const workflow = this.createWorkflow(dbWorkflow);
+				// Each save writes the whole column, so nodes added next to registered ones must share their object.
+				const registeredStaticData = this.nonWebhookTriggerRegistrar.getStaticData(workflow.id);
+				if (registeredStaticData) workflow.staticData = registeredStaticData;
 
 				const additionalData = await WorkflowExecuteAdditionalData.getBase({
 					workflowId: workflow.id,
@@ -1058,8 +1064,19 @@ export class WorkflowTriggerActivator {
 					);
 					// Under the lock, so the publication that restarts the node clears this error after it is recorded.
 					if (isTornDown) {
-						await recordActivationError();
 						isErrorRecorded = true;
+						const recording = recordActivationError();
+						// A stalled cache must not hold the lock; the write then ends after the lock is released.
+						await withTimeout(
+							recording,
+							ACTIVATION_ERROR_LOCK_HOLD_MS,
+							() => new OperationalError('Recording the activation error timed out'),
+						).catch((e: unknown) =>
+							this.logger.warn(
+								'Released the workflow lock while the activation error is still being recorded',
+								{ workflowId, nodeId: node.id, error: ensureError(e) },
+							),
+						);
 					}
 					return isTornDown;
 				},

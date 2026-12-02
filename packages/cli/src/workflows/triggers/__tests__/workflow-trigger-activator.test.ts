@@ -364,6 +364,39 @@ describe('WorkflowTriggerActivator', () => {
 		);
 	});
 
+	test('starts a node with the static data of the triggers still registered for the workflow', async () => {
+		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(
+			mock<IWorkflowExecuteAdditionalData>(),
+		);
+		const registeredStaticData = { 'node:Other trigger': { lastMessageUid: 201 } };
+		const nonWebhookTriggerRegistrar = mock<NonWebhookTriggerRegistrar>();
+		nonWebhookTriggerRegistrar.createRegistrationContext.mockReturnValue(
+			mock<PreparedNonWebhookTriggerRegistration>(),
+		);
+		nonWebhookTriggerRegistrar.getTriggerNodeIds.mockReturnValue(['t']);
+		nonWebhookTriggerRegistrar.getStaticData.mockReturnValue(registeredStaticData);
+		const webhookTriggerRegistrar = mock<WebhookTriggerRegistrar>();
+		webhookTriggerRegistrar.getWebhookTriggers.mockReturnValue([]);
+		const workflowStaticDataService = mock<WorkflowStaticDataService>();
+		const activator = buildActivator({
+			webhookTriggerRegistrar,
+			nonWebhookTriggerRegistrar,
+			workflowStaticDataService,
+		});
+
+		await activator.activate(
+			mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
+			{ nodes: [node('t', 'trigger')], connections: {} },
+			new Set(['t']),
+			'update',
+			abort,
+		);
+
+		const [registeredWorkflow] = nonWebhookTriggerRegistrar.register.mock.calls[0];
+		expect(registeredWorkflow.staticData).toBe(registeredStaticData);
+		expect(workflowStaticDataService.saveStaticData).toHaveBeenCalledWith(registeredWorkflow);
+	});
+
 	test('keeps the activation isolate until both concurrent phases settle after a phase error', async () => {
 		const callOrder: string[] = [];
 		vi.spyOn(WorkflowExpression.prototype, 'acquireIsolate').mockImplementation(async () => {
@@ -1403,6 +1436,31 @@ describe('WorkflowTriggerActivator', () => {
 			await flushPromises();
 
 			expect(isLockedWhileRecording).toBe(true);
+		});
+
+		test('releases the workflow lock and runs the error workflow when recording the activation error stalls', async () => {
+			const lifecycleLock = new WorkflowPublicationLifecycleLock();
+			const activationErrorsService = mock<ActivationErrorsService>();
+			const triggerExecutionContextFactory = mock<TriggerExecutionContextFactory>();
+			const onTriggerFailure = await activateAndCaptureFailureHandler({
+				nonWebhookTriggerRegistrar: mock<NonWebhookTriggerRegistrar>(),
+				activationErrorsService,
+				triggerExecutionContextFactory,
+				lifecycleLock,
+			});
+			activationErrorsService.register.mockReturnValue(new Promise(() => {}));
+			vi.useFakeTimers();
+
+			try {
+				onTriggerFailure(failure);
+				await vi.advanceTimersByTimeAsync(5_000);
+
+				expect(lifecycleLock.isLocked('wf-1')).toBe(false);
+				expect(activationErrorsService.register).toHaveBeenCalledTimes(1);
+				expect(triggerExecutionContextFactory.executeErrorWorkflow).toHaveBeenCalledTimes(1);
+			} finally {
+				vi.useRealTimers();
+			}
 		});
 
 		test('runs the error workflow with a workflow activation error wrapping the cause', async () => {
