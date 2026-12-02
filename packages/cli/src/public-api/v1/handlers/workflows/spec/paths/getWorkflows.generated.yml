@@ -53,6 +53,16 @@ parameters:
     required: false
     name: includeParentFolder
     in: query
+  - schema:
+      type: string
+      enum:
+        - 'true'
+        - 'false'
+      default: 'false'
+      description: When true, the list omits archived workflows. The filter runs before pagination, so each page keeps the requested size.
+    required: false
+    name: excludeArchived
+    in: query
 responses:
   '200':
     description: Operation successful.
