@@ -1002,6 +1002,36 @@ describe('every shape a gateway can answer with', () => {
 		expect(surfaced).toContain('data: {"error"');
 	});
 
+	// The payload of an answer is the user's content and stays whole. The lines beside it
+	// are the gateway's, so an echoed credential loses the same way it does in a refusal.
+	it('keeps a credential out of the event name of an answer frame', async () => {
+		const payload = '{"choices":[{"delta":{"content":"hello"}}]}';
+		const frame = `event: ${KEY}\nid: 7\ndata: ${payload}\n\n`;
+
+		const surfaced = await throughWith(frame, [KEY]);
+
+		expect(surfaced).not.toContain(KEY);
+		expect(surfaced).toContain(`data: ${payload}`);
+		expect(surfaced.startsWith('event: ')).toBe(true);
+		expect(surfaced.endsWith('\n\n')).toBe(true);
+	});
+
+	it('keeps a credential out of the lines beside the stream terminator', async () => {
+		const frame = `event: ${KEY}\ndata: [DONE]\n\n`;
+
+		const surfaced = await throughWith(frame, [KEY]);
+
+		expect(surfaced).not.toContain(KEY);
+		expect(surfaced).toContain('data: [DONE]');
+	});
+
+	// Every line of an unframed body is payload, so none of it takes the metadata filter
+	it('leaves an unframed answer whole when a listed value is an ordinary word of it', async () => {
+		const body = '{"choices":[{"message":{"content":"run it on the server"}}]}';
+
+		expect(await throughWith(body, ['on'])).toBe(body);
+	});
+
 	// Naming the frame is not enough on its own, so a gateway that leaves the count out
 	// keeps the filter rather than passing as the closing frame
 	it('still filters a chunk that names itself the closing frame without the count', async () => {

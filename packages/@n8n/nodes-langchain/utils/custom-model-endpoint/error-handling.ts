@@ -246,8 +246,7 @@ function frameData(frame: string): string | undefined {
 const STREAM_DONE = '[DONE]';
 
 /** Reads one frame, or a whole body from a gateway that framed nothing. */
-function isAnswerText(text: string): boolean {
-	const data = frameData(text);
+function isAnswerFrame(data: string | undefined, text: string): boolean {
 	if (data === STREAM_DONE) return true;
 
 	return isAnswer(parseJson(data ?? text.trim()));
@@ -326,8 +325,10 @@ function framesOf(text: string): string[] {
 
 /**
  * A gateway can refuse inside a frame of a 200, which the error path below never sees.
- * Only a frame carrying a refusal is filtered: an answer is the user's own content, and
- * replacing a credential that is also an ordinary word would corrupt it.
+ * The payload of a refusal is filtered and the payload of an answer is not: an answer is
+ * the user's own content, and replacing a credential that is also an ordinary word would
+ * corrupt it. The lines beside a payload are the gateway's either way, so they are
+ * filtered either way.
  *
  * `redactSecrets` is deliberately not used here. It re-serialises the JSON it walks, and a
  * re-indented frame no longer parses as one.
@@ -353,13 +354,21 @@ function withoutSecretsInStream(
 	const tailOf = (text: string) => text.slice(-(LONGEST_BOUNDARY - 1));
 
 	/**
-	 * A whole frame can be read, so an answer passes through untouched. Untouched means the
-	 * whole frame: the `event:` and `id:` lines beside the payload are not filtered either,
-	 * because a credential that is also an ordinary word would rewrite the framing. The
-	 * terminator joins this path on the same terms.
+	 * A whole frame can be read, so the payload of an answer passes through untouched: a
+	 * credential that is also an ordinary word would corrupt the user's own content. The
+	 * `event:` and `id:` lines beside it are the gateway's, so their values take the same
+	 * filter a refusal's do, which leaves the field names and the framing alone. The
+	 * terminator joins this path on the same terms. A body that was never framed has no
+	 * such lines, so it goes out whole.
 	 */
 	const emit = (text: string, controller: TransformStreamDefaultController<Uint8Array>) => {
-		const safe = isAnswerText(text) ? text : withoutSecretsInFrame(text, secrets);
+		const data = frameData(text);
+		let safe: string;
+		if (!isAnswerFrame(data, text)) {
+			safe = withoutSecretsInFrame(text, secrets);
+		} else {
+			safe = data === undefined ? text : withoutSecretsInMetadata(text, secrets);
+		}
 		controller.enqueue(encoder.encode(safe));
 	};
 
