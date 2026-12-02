@@ -473,7 +473,7 @@ export const InsideDialog = {
 	render: () => ({
 		components: { Combobox, N8nButton, N8nDialog, N8nDialogBody, N8nDialogDescription },
 		setup() {
-			const open = ref(true);
+			const open = ref(false);
 			const value = ref<string | undefined>('In Progress');
 			return { open, value, statusItems };
 		},
@@ -485,14 +485,12 @@ export const InsideDialog = {
 					<N8nDialogDescription>
 						Clear the selection. This dialog stays open.
 					</N8nDialogDescription>
-					<div style="margin-top: var(--spacing--sm);">
-						<Combobox
-							v-model="value"
-							:items="statusItems"
-							clearable
-							placeholder="Search status..."
-						/>
-					</div>
+					<Combobox
+						v-model="value"
+						:items="statusItems"
+						clearable
+						placeholder="Search status..."
+					/>
 				</N8nDialogBody>
 			</N8nDialog>
 		</div>
