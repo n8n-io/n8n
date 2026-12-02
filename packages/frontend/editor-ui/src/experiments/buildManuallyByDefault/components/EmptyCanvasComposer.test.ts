@@ -350,6 +350,22 @@ describe('EmptyCanvasComposer', () => {
 			await waitFor(() => expect(input.style.height).toBe(`${4 * LINE_HEIGHT}px`));
 		});
 
+		it('comes back as a one-line pill when it was removed while focused', async () => {
+			const { getByTestId, rerender } = render({ props: { isCanvasEmpty: true } });
+			await userEvent.click(getByTestId('empty-canvas-composer-input'));
+
+			await rerender({ isCanvasEmpty: false });
+			await rerender({ isCanvasEmpty: true });
+
+			const input = getByTestId('empty-canvas-composer-input');
+			await waitFor(() => expect(input).not.toHaveFocus());
+			expect(input.style.height).toBe('');
+			expect(getByTestId('empty-canvas-composer-connect-row')).toHaveAttribute(
+				'aria-hidden',
+				'false',
+			);
+		});
+
 		it('opens the empty composer to three lines when the placeholder wraps', async () => {
 			// The placeholder takes two lines on a narrow composer.
 			vi.spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get').mockImplementation(function (

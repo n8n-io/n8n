@@ -124,7 +124,9 @@ watch(isFocused, fitInput);
 // The composer leaves the DOM when the canvas gets a node and comes back with a new
 // input, while the prompt stays. Size the new input to it.
 watch(inputRef, (input) => {
-	if (input) void fitInput();
+	// A focused input that leaves the DOM gets no blur event.
+	if (!input) isFocused.value = false;
+	else void fitInput();
 });
 
 // A narrower canvas narrows the form, so the prompt wraps again.
