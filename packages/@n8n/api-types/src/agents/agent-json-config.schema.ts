@@ -4,6 +4,7 @@ import { isDraftAgentConfig } from './agent-config-lifecycle';
 import { AgentIntegrationConfigSchema } from './agent-integration.schema';
 import { AgentApprovalRouteSchema, AgentHitlConfigurationSchema } from './agent-hitl.schema';
 import { AGENT_MODEL_STRING_REGEX } from './model-providers';
+import { checkN8nRouterPreset, N8nRouterCustomPresetSchema } from './n8n-router.schema';
 import { AGENT_REASONING_LEVELS } from './reasoning';
 /**
  * Regex for valid custom tool ids. Shared with the backend service layer
@@ -776,6 +777,7 @@ export const AgentJsonConfigBaseSchema = z.object({
 			reasoning: z.enum(AGENT_REASONING_LEVELS).optional(),
 			promptCaching: PromptCachingConfigSchema.optional(),
 			webSearch: WebSearchConfigSchema.optional(),
+			n8nRouter: N8nRouterCustomPresetSchema.optional(),
 			toolCallConcurrency: z.number().int().min(1).max(100).optional(),
 			maxIterations: z
 				.number()
@@ -912,7 +914,9 @@ export const RunnableAgentJsonConfigSchema = AgentJsonConfigBaseSchema.extend({
 	credential: z.string().refine((value) => value.trim().length > 0, {
 		message: 'Credential is required',
 	}),
-}).superRefine(checkApprovalConfigurationReferences);
+})
+	.superRefine(checkApprovalConfigurationReferences)
+	.superRefine(checkN8nRouterPreset);
 
 export type AgentJsonConfig = z.infer<typeof AgentJsonConfigSchema>;
 

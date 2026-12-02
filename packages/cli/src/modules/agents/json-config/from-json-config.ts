@@ -44,6 +44,7 @@ import {
 	type ManagedEmbeddingProviderOptionsResolver,
 } from '@/modules/knowledge/vector-stores/embedding-credential';
 import { resolveCredentialAwareModelConfig } from './model-config';
+import { withN8nRouterPreset } from './n8n-router-preset';
 import { resolveProviderToolName } from './provider-tool-aliases';
 import {
 	resolveWebSearchGatewayProxyConfig,
@@ -732,10 +733,9 @@ export async function resolveModelConfig(
 ): Promise<ModelConfig> {
 	if (!config.credential) return config.model;
 
-	return await resolveCredentialAwareModelConfig(
-		config.model,
-		config.credential,
-		credentialProvider,
+	return withN8nRouterPreset(
+		config,
+		await resolveCredentialAwareModelConfig(config.model, config.credential, credentialProvider),
 	);
 }
 
