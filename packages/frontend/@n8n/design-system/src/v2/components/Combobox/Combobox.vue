@@ -355,19 +355,28 @@ function onTagsUpdate(value: TagsInputValue[]) {
 }
 
 // Single selection writes the chosen label into the input. Select that label on
-// focus so the next key replaces it and starts a search. The click that focuses
-// the field places a caret on mouseup, which would clear the selection. Skip
-// that mouseup. A later click can place the caret.
+// focus so the next key replaces it and starts a search. Leave any other text
+// in place. Selecting a preserved search query would replace it on the next key.
+// The click that focuses the field places a caret on mouseup, which would clear
+// the label selection. Skip that mouseup. A later click can place the caret.
 let keepLabelSelection = false;
 
+function showsCommittedLabel(value: string): boolean {
+	const label = getDisplayValue(rootModelValue.value);
+	return label.length > 0 && value === label;
+}
+
 function onInputMouseDown(event: MouseEvent) {
+	const target = event.target;
 	keepLabelSelection =
-		event.target instanceof HTMLInputElement && document.activeElement !== event.target;
+		target instanceof HTMLInputElement &&
+		document.activeElement !== target &&
+		showsCommittedLabel(target.value);
 }
 
 function onInputFocus(event: FocusEvent) {
 	const target = event.target;
-	if (!(target instanceof HTMLInputElement) || target.value.length === 0) {
+	if (!(target instanceof HTMLInputElement) || !showsCommittedLabel(target.value)) {
 		return;
 	}
 

@@ -1069,6 +1069,39 @@ describe('v2/components/Combobox', () => {
 			expect(input.selectionStart).toBe(input.selectionEnd);
 		});
 
+		it('should leave a preserved search query unselected on focus', async () => {
+			const user = userEvent.setup();
+			const wrapper = render(Combobox, {
+				props: {
+					items: [
+						{ value: 'ny', label: 'America/New_York' },
+						{ value: 'london', label: 'Europe/London' },
+					],
+					modelValue: 'ny',
+					resetSearchTermOnBlur: false,
+				},
+			});
+
+			const input = getComboboxInput(wrapper);
+			input.focus();
+			await user.keyboard('l');
+			expect(input).toHaveValue('l');
+
+			await user.keyboard('{Escape}');
+			input.blur();
+
+			await waitFor(() => {
+				expect(input).toHaveValue('l');
+			});
+
+			input.focus();
+
+			expect(input.selectionStart).toBe(input.selectionEnd);
+
+			await user.keyboard('o');
+			expect(input).toHaveValue('lo');
+		});
+
 		it('should open on focus, close after selection, and emit update:open', async () => {
 			const wrapper = render(Combobox, {
 				props: {
