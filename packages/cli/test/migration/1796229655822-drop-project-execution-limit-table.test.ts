@@ -45,9 +45,12 @@ describe('DropProjectExecutionLimitTable migration', () => {
 		const context = createTestMigrationContext(dataSource);
 		const prefixed = (table: string) => `${context.tablePrefix}${table}`;
 		const restored = await context.queryRunner.getTable(prefixed(TABLE));
-		expect(restored?.columns.map(({ name }) => name).sort()).toEqual(
-			['createdAt', 'maxExecutions', 'projectId', 'updatedAt'].sort(),
-		);
+		expect(restored?.columns.map(({ name }) => name).sort()).toEqual([
+			'createdAt',
+			'maxExecutions',
+			'projectId',
+			'updatedAt',
+		]);
 		expect(restored?.foreignKeys).toEqual([
 			expect.objectContaining({
 				columnNames: ['projectId'],

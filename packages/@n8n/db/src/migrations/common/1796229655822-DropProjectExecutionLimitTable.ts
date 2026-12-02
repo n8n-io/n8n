@@ -2,14 +2,13 @@ import type { MigrationContext, ReversibleMigration } from '../migration-types';
 
 const TABLE = 'project_execution_limit';
 
-/** Execution limit policies replace the limit of one project. */
+/** Execution limit policies replace the limit of one project. Existing rows are not converted. */
 export class DropProjectExecutionLimitTable1796229655822 implements ReversibleMigration {
 	async up({ schemaBuilder: { dropTable } }: MigrationContext) {
-		// n8n 3.5 writes rows only from the default limit of new projects. They are not converted.
 		await dropTable(TABLE);
 	}
 
-	async down({ schemaBuilder: { createTable, column }, escape, tablePrefix }: MigrationContext) {
+	async down({ schemaBuilder: { createTable, column }, tablePrefix }: MigrationContext) {
 		await createTable(TABLE)
 			.withColumns(
 				column('projectId').varchar(36).primary,
@@ -23,9 +22,7 @@ export class DropProjectExecutionLimitTable1796229655822 implements ReversibleMi
 				onDelete: 'CASCADE',
 				name: `FK_${tablePrefix}${TABLE}_projectId`,
 			})
-			.withCheck(
-				`CHK_${tablePrefix}${TABLE}_max_executions_positive`,
-				`${escape.columnName('maxExecutions')} > 0`,
-			).withTimestamps;
+			.withCheck(`CHK_${tablePrefix}${TABLE}_max_executions_positive`, '"maxExecutions" > 0')
+			.withTimestamps;
 	}
 }
