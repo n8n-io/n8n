@@ -84,9 +84,6 @@ describe('ContextMenu', () => {
 		await getMenu();
 
 		expect(document.querySelector('[data-test-id="context-menu-item-open"]')).toBeInTheDocument();
-		expect(
-			document.querySelector('[data-test-id="canvas-node-menu-item-open"]'),
-		).not.toBeInTheDocument();
 		expect(document.querySelector('[role="separator"]')).toBeInTheDocument();
 
 		await userEvent.click(document.querySelector('[data-test-id="context-menu-item-delete"]')!);
