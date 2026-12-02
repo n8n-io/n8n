@@ -115,11 +115,13 @@ describe('sheetOfRange', () => {
 		["'It''s here'!A1", "It's here"],
 		["'Only title'", 'Only title'],
 		["'It''s'", "It's"],
+		['Sheet1', 'Sheet1'],
+		['My tab', 'My tab'],
 	])('reads the title of %s', (range, title) => {
 		expect(sheetOfRange(range)).toBe(title);
 	});
 
-	it.each(['A1:C10', 'Sheet1', '!A1'])('finds no title in %s', (range) => {
+	it.each(['A1:C10', 'A:B', '$A$1', '1:5', '!A1', ''])('finds no title in %s', (range) => {
 		expect(sheetOfRange(range)).toBeUndefined();
 	});
 });
@@ -274,6 +276,15 @@ describe('Google Sheets lookups', () => {
 				path: `${BASE}/values/%E0%A4%A:append`,
 			}),
 		).toHaveLength(1);
+	});
+
+	it('looks up the rows of a bare tab title in an append', () => {
+		const found = lookups('write_post_spreadsheets', {
+			method: 'POST',
+			path: `${BASE}/values/Sheet1:append`,
+		});
+
+		expect(found.map((f) => f.args.path)).toContain(`${BASE}/values/'Sheet1'`);
 	});
 
 	it('looks up nothing for a create, or for a segment that is no id', () => {

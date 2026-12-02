@@ -115,6 +115,16 @@ describe('routing of every operation of the Drive node', () => {
 });
 
 describe('enrichDrive', () => {
+	it('gives no file ref to a shared drive', () => {
+		const drive = { kind: 'drive#drive', id: FOLDER, name: 'Team drive' };
+
+		expect(enrichDrive(drive)).toEqual(drive);
+	});
+
+	it('marks every Drive read as partial, since it has no document text', () => {
+		expect(GOOGLE_DRIVE_PROFILE.partialRead!({ path: `/drive/v3/files/${FILE}` })).toBe(true);
+	});
+
 	it('adds the ref of a file and of its parent folder', () => {
 		const out = enrichDrive({ id: FILE, name: 'a.txt', mimeType: 'text/plain', parents: [FOLDER] });
 
@@ -466,9 +476,11 @@ describe('the guard on a Drive request', () => {
 		gym.callTool.mockResolvedValueOnce(result({ id: FILE }));
 		await router.handle(req('POST', '/drive/v3/files', { name: 'new' }));
 
-		await router.handle(req('GET', FILES));
+		const read = await router.handle(req('GET', FILES));
 		await router.handle(req('PATCH', FILES, {}));
 
+		expect(read.status).toBe(200);
+		expect(gym.callTool).toHaveBeenCalledTimes(3);
 		expect(upstream.callTool).not.toHaveBeenCalled();
 		expect(hydrator.hydrate).not.toHaveBeenCalled();
 		expect(hydrator.hydrateWrite).not.toHaveBeenCalled();

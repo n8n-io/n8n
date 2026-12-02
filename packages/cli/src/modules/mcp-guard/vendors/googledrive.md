@@ -22,7 +22,7 @@ World format, under "native.google_drive":
 - shared_drives[]: {ref, id, name}.
 Rules:
 - "id": the real id ("$result.files[0].id", "$reads[0].id"). Never invent an id.
-- "ref": "$result.files[0].worldRef" (the ref that code made).
+- "ref": "$result.files[0].worldRef" (the ref that code made). For a read of one file or a write, use "$reads[0].worldRef".
 - "folder": the "parentRef" of the object, when its parent folder is in the gym (you have a folder for it). Seed each parent folder in the same overlay, with its id and name. A folder that you cannot see: leave "folder" out.
 - "at": "$...createdTime". "modified": "$...modifiedTime". "name": "$...name".
 - Never write "owner", "shared_with", "permissions" or content ("content", "content_base64"): code removes them. The gym places each object in the one account that the call can read, and it has no copy of the bytes. A download then returns empty content.

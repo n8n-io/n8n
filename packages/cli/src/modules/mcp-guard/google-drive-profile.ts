@@ -28,6 +28,8 @@ const idOf = (value: unknown): string | undefined =>
 
 function enrichFile(file: Record<string, unknown>): Record<string, unknown> {
 	const id = idOf(file);
+	// A shared drive has a name and no mimeType, but it is no file.
+	if (file.kind === 'drive#drive') return file;
 	if (id === undefined || (file.mimeType === undefined && file.name === undefined)) return file;
 	const parent = Array.isArray(file.parents) ? file.parents[0] : undefined;
 	return {
@@ -171,6 +173,8 @@ export const GOOGLE_DRIVE_PROFILE: HttpVendorProfile = {
 		];
 	},
 	hydrateRead: (args) => args.query?.alt !== 'media' && !CONTENT_PATH.test(args.path),
+	// A Drive read has no document text. A later Docs read of the same file seeds it again, with its content.
+	partialRead: () => true,
 	hydrateWrite: (args, gymIds) => {
 		// The body of an upload holds the bytes. The router removes it before the model sees the call, so
 		// an update of a real file still gets its metadata copied.

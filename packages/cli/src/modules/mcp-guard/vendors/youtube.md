@@ -27,3 +27,4 @@ Writes: a playlist create, a playlist item add, a rating, a comment, a video upd
 Open decisions (the safe default is written here):
 - Video upload and banner upload are writes. The first request of an upload is a POST on /upload/youtube/v3/videos (a resumable upload). The bytes follow in a PUT to the address that the answer names. The gym only gets the first request, and the answer to the node has no upload address, so the upload fails in a preview chat. Nothing is sent to the real service.
 - There is no quota limit in the guard. See "Quota risk" above.
+- The lists "videoCategories" and "i18nLanguages" come from the gym. They do not change with "regionCode" or "hl".

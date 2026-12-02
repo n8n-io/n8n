@@ -30,7 +30,12 @@ export function sheetOfRange(range: string): string | undefined {
 	const withCells = /^(?:'((?:[^']|'')+)'|([^'!]+))!/.exec(range);
 	if (withCells) return (withCells[1]?.replace(/''/g, "'") ?? withCells[2]).trim() || undefined;
 	const quoted = /^'((?:[^']|'')+)'$/.exec(range);
-	return quoted ? quoted[1].replace(/''/g, "'") : undefined;
+	if (quoted) return quoted[1].replace(/''/g, "'");
+	// A bare title (`Sheet1`, as in `values/Sheet1:append`) has no `!`. A cell range (`A1:B2`, `A:B`, `1:5`) is no title.
+	const isCells = /^\$?[A-Za-z]{1,3}\$?\d*(?::\$?[A-Za-z]{1,3}\$?\d*)?$|^\$?\d+:\$?\d+$/.test(
+		range,
+	);
+	return range.includes('!') || isCells || range.trim() === '' ? undefined : range.trim();
 }
 
 const COLUMN_NUMBER = (letters: string): number =>
@@ -96,7 +101,13 @@ const gridRead = (id: string, title: string) => ({
 function sheetsOfWrite(args: Record<string, unknown>): string[] {
 	const ranges: string[] = [];
 	const inPath = VALUES_IN_PATH.exec(String(args.path));
-	if (inPath) ranges.push(safeDecode(inPath[1]).replace(/:(append|clear)$/, ''));
+	if (inPath) {
+		// A path that does not decode names no tab. Taking it as a bare title would make a tab of the garbage.
+		const decoded = safeDecode(inPath[1]);
+		if (decoded !== inPath[1] || !inPath[1].includes('%')) {
+			ranges.push(decoded.replace(/:(append|clear)$/, ''));
+		}
+	}
 	const body = isRecord(args.body) ? args.body : undefined;
 	for (const item of Array.isArray(body?.data) ? body.data : []) {
 		if (isRecord(item) && typeof item.range === 'string') ranges.push(item.range);
