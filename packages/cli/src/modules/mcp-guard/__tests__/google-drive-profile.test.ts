@@ -316,6 +316,17 @@ describe('Google Drive lookups', () => {
 			hydrate({ method: 'POST', path: '/upload/drive/v3/files', body: 'bytes' }, new Set()),
 		).toBe(false);
 	});
+
+	it('copies the parent folder that the JSON start of a resumable upload names', () => {
+		const hydrate = GOOGLE_DRIVE_PROFILE.hydrateWrite!;
+		const start = { method: 'POST', path: '/upload/drive/v3/files', body: { parents: [FOLDER] } };
+
+		expect(hydrate(start, new Set())).toBe(true);
+		expect(hydrate(start, new Set([FOLDER]))).toBe(false);
+		expect(paths(GOOGLE_DRIVE_PROFILE.lookups!('write_post_x', start))).toEqual([
+			`/drive/v3/files/${FOLDER}`,
+		]);
+	});
 });
 
 describe('withPlaceholderOwner', () => {
@@ -436,6 +447,23 @@ describe('the guard on a Drive request', () => {
 		expect(hydrator.hydrateWrite).toHaveBeenCalledWith(
 			expect.any(String),
 			expect.objectContaining({ body: undefined }),
+		);
+	});
+
+	it('shows the model only the parents of the JSON body that starts a resumable upload', async () => {
+		const { router, hydrator } = setup();
+
+		await router.handle(
+			req('POST', '/upload/drive/v3/files?uploadType=resumable', {
+				name: 'a.txt',
+				parents: [FOLDER],
+				description: 'private text',
+			}),
+		);
+
+		expect(hydrator.hydrateWrite).toHaveBeenCalledWith(
+			expect.any(String),
+			expect.objectContaining({ body: { parents: [FOLDER] } }),
 		);
 	});
 

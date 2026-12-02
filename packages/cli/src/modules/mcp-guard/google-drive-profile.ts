@@ -175,16 +175,20 @@ export const GOOGLE_DRIVE_PROFILE: HttpVendorProfile = {
 	hydrateRead: (args) => args.query?.alt !== 'media' && !CONTENT_PATH.test(args.path),
 	// A Drive read has no document text. A later Docs read of the same file seeds it again, with its content.
 	partialRead: () => true,
+	// The start of a resumable upload is JSON that names the parents of the new file. The model sees
+	// only those. Any other body of an upload can hold bytes.
+	uploadBodyForModel: (args) => {
+		const parents = isRecord(args.body) ? stringsOf(args.body.parents) : [];
+		return parents.length > 0 ? { parents } : undefined;
+	},
 	hydrateWrite: (args, gymIds) => {
-		// The body of an upload holds the bytes. The router removes it before the model sees the call, so
-		// an update of a real file still gets its metadata copied.
-		const upload = args.path.startsWith('/upload/');
+		// The body of an upload that holds bytes is no record, so it names no parents.
 		const file = fileInPath(args.path);
 		const drive = DRIVE_IN_PATH.exec(args.path)?.[1];
 		const ids = [
 			...(file === undefined ? [] : [file]),
 			...(drive === undefined ? [] : [safeDecode(drive)]),
-			...(upload ? [] : parentsOfWrite(args)),
+			...parentsOfWrite(args),
 		];
 		return ids.some((id) => !gymIds.has(id));
 	},

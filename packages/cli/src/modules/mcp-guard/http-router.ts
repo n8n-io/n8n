@@ -119,7 +119,9 @@ export class HttpGuardRouter {
 		if (profile.hydrateWrite?.(args, this.gymIds)) {
 			// A failed parent read must not block the write. The gym then answers with its own error.
 			// The body of an upload holds bytes. They go to the gym only, never to the model.
-			const forModel = args.path.startsWith('/upload/') ? { ...args, body: undefined } : args;
+			const forModel = args.path.startsWith('/upload/')
+				? { ...args, body: profile.uploadBodyForModel?.(args) }
+				: args;
 			await hydrator.hydrateWrite?.(name, forModel).catch(() => undefined);
 		}
 		// An id in the answer of a write names an object that the gym made, also for a vendor with real ids.

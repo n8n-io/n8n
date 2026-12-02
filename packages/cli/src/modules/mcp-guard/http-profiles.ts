@@ -56,6 +56,9 @@ export interface HttpVendorProfile {
 	partialRead?: (args: Record<string, unknown>) => boolean;
 	// True when a write names an object that the gym must get first. `gymIds` are the ids the gym made.
 	hydrateWrite?: (args: HttpToolArgs, gymIds: ReadonlySet<string>) => boolean;
+	// What of the body of an upload the model may see. The body of an upload can hold bytes, so the model
+	// sees none of it unless this gives a part (such as the parents of a new file).
+	uploadBodyForModel?: (args: HttpToolArgs) => unknown;
 }
 
 const MAX_BODY = 20_000;
