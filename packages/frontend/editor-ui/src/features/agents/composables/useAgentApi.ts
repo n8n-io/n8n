@@ -1,4 +1,8 @@
-import type { AgentTaskCancellationState } from '@n8n/api-types';
+import type {
+	AgentTaskCancellationState,
+	AgentTestRunCommitActionResult,
+	AgentTestRunCommitResponse,
+} from '@n8n/api-types';
 import type {
 	AgentHitlChannelDescriptor,
 	AgentHitlOptionsPage,
@@ -1417,3 +1421,7 @@ export const getAgentPlan = async (
 		'GET',
 		`${agentChatPath(projectId, agentId, channel)}/${encodeURIComponent(threadId)}/plan`,
 	);
+
+/** One held action after its run in the real apps. */
+export type AgentTestRunCommitResult = AgentTestRunCommitActionResult;
+export type { AgentTestRunCommitResponse };

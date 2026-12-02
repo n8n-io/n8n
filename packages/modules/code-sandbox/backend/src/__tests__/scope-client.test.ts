@@ -46,6 +46,33 @@ describe('ScopeClient', () => {
 		vi.mocked(sleep).mockReset();
 	});
 
+	it('deletes the sandbox of a single-use scope after the task', async () => {
+		client.runTask.mockResolvedValue(done);
+
+		await scopeClient.runTask({ value: 'r:1', singleUse: true }, options, task);
+
+		expect(client.deleteSandbox).toHaveBeenCalledTimes(1);
+		expect(client.deleteSandbox).toHaveBeenCalledWith(expect.stringMatching(/^sbx-/));
+	});
+
+	it('deletes the sandbox of a single-use scope when the task fails', async () => {
+		client.runTask.mockRejectedValue(new Error('boom'));
+
+		await expect(
+			scopeClient.runTask({ value: 'r:1', singleUse: true }, options, task),
+		).rejects.toThrow('boom');
+
+		expect(client.deleteSandbox).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps the sandbox of a reusable scope', async () => {
+		client.runTask.mockResolvedValue(done);
+
+		await scopeClient.runTask(scopeKey, options, task);
+
+		expect(client.deleteSandbox).not.toHaveBeenCalled();
+	});
+
 	it('gives the same sandbox names in all processes of an instance', async () => {
 		const otherProcess = mock<CodeSandboxClient>();
 		otherProcess.getOrCreateSandbox.mockResolvedValue({

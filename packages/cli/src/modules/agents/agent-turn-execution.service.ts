@@ -225,10 +225,10 @@ export class AgentTurnExecutionService {
 			if (turn && state.executionId) {
 				try {
 					await this.settleTurn(turn, config, recorder, state.executionId, state, chatControl);
-					await config.onSettled?.(recorder.suspended);
 				} finally {
 					await this.messageQueue.settle(config.context.threadId, state.executionId);
 				}
+				await config.onSettled?.(recorder.suspended);
 			}
 		}
 	}
@@ -763,6 +763,14 @@ export class AgentTurnExecutionService {
 				...turn.options.hostMetadata,
 				[EXECUTION_METADATA_KEY]: executionId,
 			};
+		}
+
+		if (turn.type === 'start' ? turn.options.persistence : turn.options.continuationInstruction) {
+			const backgroundCalls = await this.agentExecutionService.findBackgroundApprovalToolCalls(
+				config.context.agentId,
+				config.context.threadId,
+			);
+			if (backgroundCalls?.length) turn.options.pendingBackgroundToolCallIds = backgroundCalls;
 		}
 
 		const steer =
