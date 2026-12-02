@@ -205,7 +205,7 @@ describe('Google Drive lookups', () => {
 			lookups('read_get_drive_drives', { method: 'GET', path: '/drive/v3/drives' }, { drives: [] }),
 		).toEqual([]);
 		expect(
-			lookups('write_delete_drive_files', { method: 'DELETE', path: '/drive/v3/files/emptyTrash' }),
+			lookups('write_delete_drive_files', { method: 'DELETE', path: '/drive/v3/files/trash' }),
 		).toEqual([]);
 	});
 

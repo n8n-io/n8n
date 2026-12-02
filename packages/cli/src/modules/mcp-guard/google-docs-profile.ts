@@ -45,17 +45,23 @@ export function enrichGoogleDocs(json: unknown): unknown {
 // Only these fields of a seeded document reach the gym. A folder or an owner ref that the gym lacks
 // would fail the seed, and the gym has one account.
 const DOC_FIELDS = ['ref', 'id', 'name', 'mimeType', 'content'];
+const DRIVE_KEYS = ['google_drive', 'google-drive'];
 
 export function withPlainDocuments(overlay: Record<string, unknown>): Record<string, unknown> {
 	const native = isRecord(overlay.native) ? overlay.native : undefined;
-	const drive = native && isRecord(native.google_drive) ? native.google_drive : undefined;
-	if (!native || !drive) return overlay;
+	const key = DRIVE_KEYS.find((name) => isRecord(native?.[name]));
+	const drive = native && key !== undefined ? native[key] : undefined;
+	if (!native || !isRecord(drive)) return overlay;
 	const files = (Array.isArray(drive.files) ? drive.files : []).flatMap((file) =>
 		isRecord(file)
 			? [Object.fromEntries(Object.entries(file).filter(([key]) => DOC_FIELDS.includes(key)))]
 			: [],
 	);
-	return { ...overlay, native: { ...native, google_drive: { files } } };
+	// Drop both spellings of the key, so that an unfiltered copy cannot stay beside the cleaned one.
+	const rest = Object.fromEntries(
+		Object.entries(native).filter(([name]) => !DRIVE_KEYS.includes(name)),
+	);
+	return { ...overlay, native: { ...rest, google_drive: { files } } };
 }
 
 // `/v1/documents/<id>` and `/v1/documents/<id>:batchUpdate`. A Google id is letters, digits, `-` and `_`.

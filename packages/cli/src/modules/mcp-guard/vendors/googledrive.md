@@ -9,7 +9,7 @@ Service: Google Drive API v3 (www.googleapis.com/drive/v3 and www.googleapis.com
 
 Calls are HTTP requests. The tool name tells the kind: "read_..." (every GET) and "write_..." (every POST, PATCH, PUT and DELETE). The args are {path, query, body}. Code decides which calls are reads, not you. A write never reaches the real Drive. The Drive node has no POST that only reads.
 File content is not copied. A real file download or export is read, but its bytes are not copied to the gym: seed only the metadata. An upload (multipart, media or resumable) goes only to the gym.
-Not covered here: the Docs API (docs.googleapis.com). The guard refuses it with 403.
+Not covered here: the Docs API (docs.googleapis.com). The Docs vendor has its own instructions for it.
 
 Real result shapes: a file has "id", "name", "mimeType", and, with the right "fields", "parents" (a list of folder ids), "createdTime", "modifiedTime", "trashed", "starred", "description" and "driveId". A list is {files: [...], nextPageToken}. A folder is a file with the mimeType "application/vnd.google-apps.folder". A shared drive is {id, name}. A list of shared drives is {drives: [...]}. Code adds two fields to every file:
 - "worldRef": the ref to use for the file ("file:<id>", or "folder:<id>" for a folder).

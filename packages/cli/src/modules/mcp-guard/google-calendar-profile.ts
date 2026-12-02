@@ -1,5 +1,6 @@
 import { isRecord } from '@n8n/utils/is-record';
 import type { HttpVendorProfile } from './http-profiles';
+import type { HttpToolArgs } from './http-tool-caller';
 
 const MAX_BUSY = 500;
 const MAX_FREEBUSY_CALENDARS = 4;
@@ -95,6 +96,15 @@ function namedInPath(path: string): { calendar: string; event?: string } | undef
 	};
 }
 
+// A move names the target calendar in the query, and the gym needs that calendar too.
+const MOVE_PATH = /\/events\/[^/]+\/move$/;
+function moveDestination(args: HttpToolArgs): string | undefined {
+	const destination = args.query?.destination;
+	return MOVE_PATH.test(String(args.path)) && typeof destination === 'string' && destination !== ''
+		? destination
+		: undefined;
+}
+
 const CALENDAR_KEYS = ['google_calendar', 'google-calendar'];
 
 // The gym placeholder account owns every calendar and organizes every event. The real organizer is no
@@ -156,6 +166,10 @@ export const GOOGLE_CALENDAR_PROFILE: HttpVendorProfile = {
 		if (tool.startsWith('write_') && named.event !== undefined) {
 			lookups.push(eventRead(named.calendar, named.event));
 		}
+		const destination = moveDestination(args);
+		if (tool.startsWith('write_') && destination !== undefined && !isPrimary(destination)) {
+			lookups.push(calendarRead(destination));
+		}
 		return lookups;
 	},
 	hydrateRead: (args) =>
@@ -165,6 +179,9 @@ export const GOOGLE_CALENDAR_PROFILE: HttpVendorProfile = {
 		if (!named) return false;
 		const needsCalendar = !isPrimary(named.calendar) && !gymIds.has(named.calendar);
 		const needsEvent = named.event !== undefined && !gymIds.has(named.event);
-		return needsCalendar || needsEvent;
+		const destination = moveDestination(args);
+		const needsDestination =
+			destination !== undefined && !isPrimary(destination) && !gymIds.has(destination);
+		return needsCalendar || needsEvent || needsDestination;
 	},
 };

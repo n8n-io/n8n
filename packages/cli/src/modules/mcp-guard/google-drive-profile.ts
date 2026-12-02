@@ -6,7 +6,7 @@ const FOLDER_TYPE = 'application/vnd.google-apps.folder';
 
 // `/drive/v3/files/<id>` and `/upload/drive/v3/files/<id>`. These names are actions of the collection.
 const FILE_IN_PATH = /^\/(?:upload\/)?drive\/v3\/files\/([^/:?]+)/;
-const FILE_ACTIONS: ReadonlySet<string> = new Set(['generateIds', 'emptyTrash', 'watch']);
+const FILE_ACTIONS: ReadonlySet<string> = new Set(['generateIds', 'trash', 'watch']);
 const DRIVE_IN_PATH = /^\/drive\/v3\/drives\/([^/:?]+)/;
 const PARENT_IN_QUERY = /'([^']+)'\s+in\s+parents/gi;
 // The bytes of a file. The gym has no copy of them, so a read of the bytes seeds nothing.

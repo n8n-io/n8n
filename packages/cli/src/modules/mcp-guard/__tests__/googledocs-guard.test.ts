@@ -192,6 +192,16 @@ describe('withPlainDocuments', () => {
 		});
 	});
 
+	it('cleans the files under the hyphenated name of the service too', () => {
+		const out = withPlainDocuments({
+			native: {
+				'google-drive': { files: [{ id: DOC_ID, owner: 'person:other', parents: ['x'] }] },
+			},
+		});
+
+		expect(out).toEqual({ native: { google_drive: { files: [{ id: DOC_ID }] } } });
+	});
+
 	it('leaves an overlay without Drive data as it is, and handles a Drive block without files', () => {
 		const plain = { world_version: 1 };
 

@@ -255,6 +255,22 @@ describe('Google Calendar lookups', () => {
 		).toHaveLength(1);
 	});
 
+	it('looks up the target calendar of a move, unless it is primary', () => {
+		const move = (destination: string) => ({
+			method: 'POST',
+			path: `${CAL}/events/${EVENT}/move`,
+			query: { destination },
+		});
+
+		const found = lookups('write_post_events_move', move('team@x.test'));
+
+		expect(found.map((f) => f.args.path)).toEqual([
+			`${CAL}/events/${EVENT}`,
+			'/calendar/v3/calendars/team%40x.test',
+		]);
+		expect(lookups('write_post_events_move', move('primary'))).toHaveLength(1);
+	});
+
 	it('looks up the calendars of a freeBusy request that are not primary, at most four', () => {
 		const items = [
 			{ id: 'primary' },
@@ -304,6 +320,18 @@ describe('Google Calendar lookups', () => {
 		expect(hydrate(secondary, new Set())).toBe(true);
 		expect(hydrate(secondary, new Set(['team@x.test']))).toBe(false);
 		expect(hydrate({ method: 'POST', path: '/calendar/v3/calendars' }, new Set())).toBe(false);
+	});
+
+	it('hydrates a move when the gym lacks the target calendar', () => {
+		const hydrate = GOOGLE_CALENDAR_PROFILE.hydrateWrite!;
+		const move = {
+			method: 'POST',
+			path: `${CAL}/events/${EVENT}/move`,
+			query: { destination: 'team@x.test' },
+		};
+
+		expect(hydrate(move, new Set([EVENT]))).toBe(true);
+		expect(hydrate(move, new Set([EVENT, 'team@x.test']))).toBe(false);
 	});
 });
 
