@@ -243,8 +243,9 @@ describe('TelemetryEventRelay', () => {
 	describe('init', () => {
 		it('with diagnostics enabled, should init telemetry and register listeners', async () => {
 			globalConfig.diagnostics.enabled = true;
+			// Its own emitter, so later tests do not see every event tracked twice.
 			const telemetryEventRelay = new TelemetryEventRelay(
-				eventService,
+				new EventService(),
 				telemetry,
 				license,
 				licenseState,
@@ -3607,13 +3608,17 @@ describe('TelemetryEventRelay', () => {
 		it('should track each workflow a CLI import wrote', async () => {
 			eventService.emit('server-cli-import', {
 				activeState: 'false',
-				workflowCount: 1,
+				workflowCount: 2,
 				separate: false,
 				userId: 'user123',
 				workflows: [
 					{
-						workflowId: 'workflow123',
+						workflowId: 'workflow1',
 						timeSaved: { mode: 'dynamic', nodeModes: { once: 0, perItem: 2 } },
+					},
+					{
+						workflowId: 'workflow2',
+						timeSaved: { mode: 'fixed', perExecution: 5, nodeModes: { once: 0, perItem: 0 } },
 					},
 				],
 			});
@@ -3622,19 +3627,34 @@ describe('TelemetryEventRelay', () => {
 
 			expect(telemetry.track).toHaveBeenCalledWith('User imported workflows via server cli', {
 				active_state: 'false',
-				workflow_count: 1,
+				workflow_count: 2,
 				separate: false,
 			});
-			expect(telemetry.track).toHaveBeenCalledWith(
+			expect(telemetry.track).toHaveBeenCalledTimes(3);
+			expect(telemetry.track).toHaveBeenNthCalledWith(
+				2,
 				TELEMETRY_EVENT.WORKFLOW.INSTANCE_IMPORTED_WORKFLOW,
 				{
 					user_id: 'user123',
-					workflow_id: 'workflow123',
+					workflow_id: 'workflow1',
 					source: 'cli',
 					time_saved_mode: 'dynamic',
 					time_saved_per_execution: undefined,
 					time_saved_node_count: 2,
 					time_saved_node_modes: { once: 0, per_item: 2 },
+				},
+			);
+			expect(telemetry.track).toHaveBeenNthCalledWith(
+				3,
+				TELEMETRY_EVENT.WORKFLOW.INSTANCE_IMPORTED_WORKFLOW,
+				{
+					user_id: 'user123',
+					workflow_id: 'workflow2',
+					source: 'cli',
+					time_saved_mode: 'fixed',
+					time_saved_per_execution: 5,
+					time_saved_node_count: 0,
+					time_saved_node_modes: { once: 0, per_item: 0 },
 				},
 			);
 		});
