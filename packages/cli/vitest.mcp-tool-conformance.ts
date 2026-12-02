@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { Plugin } from 'vite';
+import { normalizePath, type Plugin } from 'vite';
 
 const TOOL_FILE = /\/src\/modules\/mcp\/tools\/.+\.tool\.ts$/;
 const FACTORY_EXPORT = /^export (const|function|async function) (create\w+Tool)\b/gm;
@@ -17,7 +17,8 @@ const FACTORY_EXPORT = /^export (const|function|async function) (create\w+Tool)\
  * The rewrite keeps every original line in place, so source positions do not move.
  */
 export function mcpToolConformance(): Plugin {
-	const helper = path.resolve(__dirname, 'test/shared/mcp-tool-conformance.ts');
+	// Forward slashes: a Windows backslash would be an escape sequence in the import string.
+	const helper = normalizePath(path.resolve(__dirname, 'test/shared/mcp-tool-conformance.ts'));
 
 	return {
 		name: 'n8n:mcp-tool-conformance',
@@ -41,7 +42,7 @@ export function mcpToolConformance(): Plugin {
 				.map((name) => `export const ${name} = withToolConformanceCheck(__unchecked_${name});`)
 				.join('\n');
 			return {
-				code: `${renamed}\nimport { withToolConformanceCheck } from '${helper}';\n${exports}\n`,
+				code: `${renamed}\nimport { withToolConformanceCheck } from ${JSON.stringify(helper)};\n${exports}\n`,
 				map: null,
 			};
 		},
