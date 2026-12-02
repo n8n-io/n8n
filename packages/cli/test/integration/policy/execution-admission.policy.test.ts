@@ -15,6 +15,7 @@ import {
 	ExecutionRepository,
 	PollerStateRepository,
 	ProjectRepository,
+	WorkflowRepository,
 	type IWorkflowDb,
 	type User,
 } from '@n8n/db';
@@ -25,6 +26,7 @@ import type {
 } from '@n8n/decorators';
 import { PolicyCheck, PolicyCheckMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { createDispatchReporter } from '@n8n/scheduler';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import {
 	createRunExecutionData,
@@ -43,8 +45,11 @@ import { PolicyCheckFailedError } from '@/modules/policy-infrastructure/policy-c
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { JobProcessor } from '@/scaling/job-processor';
 import type { Job } from '@/scaling/scaling.types';
+import { SCHEDULE_TRIGGER_TASK_TYPE } from '@/scheduling/schedule-trigger-node/schedule-trigger-task';
+import { ScheduleTriggerTaskHandler } from '@/scheduling/schedule-trigger-node/schedule-trigger-task-handler';
 import { getBase } from '@/workflow-execute-additional-data';
 import { WorkflowRunner } from '@/workflow-runner';
+import { TriggerExecutionContextFactory } from '@/workflows/triggers/trigger-execution-context.factory';
 import { WorkflowExecutionService } from '@/workflows/workflow-execution.service';
 
 import { createdExecutionWithStatus, createWaitingExecution } from '../shared/db/executions';
@@ -309,6 +314,37 @@ describe('schedule', () => {
 			),
 		).rejects.toBeInstanceOf(PolicyViolationError);
 
+		await expectNoRun(workflow.id);
+	});
+
+	test('skips the occurrence of a durable schedule without an error', async () => {
+		const workflow = await createDeniedWorkflow('Durable schedule');
+		vi.spyOn(Container.get(WorkflowRepository), 'isActive').mockResolvedValue(true);
+		vi.spyOn(
+			Container.get(TriggerExecutionContextFactory),
+			'findPublishedWorkflowData',
+		).mockResolvedValue(workflow);
+		const onDispatch = vi.fn();
+		const scheduledFor = new Date();
+
+		await Container.get(ScheduleTriggerTaskHandler).execute(
+			{
+				id: 'task-1',
+				jobId: 1,
+				taskType: SCHEDULE_TRIGGER_TASK_TYPE,
+				payload: { workflowId: workflow.id, nodeId: triggerNode(workflow).id },
+				scheduledFor,
+				runAt: scheduledFor,
+				status: 'running',
+				attempts: 0,
+				maxAttempts: 5,
+				timeoutSeconds: 300,
+				leaseEpoch: 1,
+			},
+			createDispatchReporter(onDispatch),
+		);
+
+		expect(onDispatch).not.toHaveBeenCalled();
 		await expectNoRun(workflow.id);
 	});
 });
