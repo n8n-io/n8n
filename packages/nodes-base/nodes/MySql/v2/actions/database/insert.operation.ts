@@ -208,12 +208,6 @@ export async function execute(
 		}
 
 		if (useLoadData) {
-			if (columns.length === 0) {
-				throw new NodeOperationError(
-					this.getNode(),
-					'Load Rows With LOAD DATA needs at least one column value',
-				);
-			}
 			return await insertWithLoadData.call(this, pool, {
 				table,
 				columns,

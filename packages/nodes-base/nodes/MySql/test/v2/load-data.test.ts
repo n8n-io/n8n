@@ -63,6 +63,16 @@ describe('MySQL v2 / LOAD DATA / toLoadDataChunks', () => {
 		expect(Buffer.concat(chunks).equals(Buffer.from(`${text}\n`))).toBe(true);
 	});
 
+	it('splits one row larger than a chunk and joins small rows into one chunk', () => {
+		const big = 'y'.repeat(2 * 65536);
+		const rows = [['a'], [big], ['b']];
+
+		const chunks = [...toLoadDataChunks(rows)];
+
+		expect(chunks.map((chunk) => chunk.length)).toEqual([65536, 65536, 5]);
+		expect(Buffer.concat(chunks).toString()).toBe(`a\n${big}\nb\n`);
+	});
+
 	it('gives no chunks for no rows', () => {
 		expect([...toLoadDataChunks([])]).toEqual([]);
 	});
@@ -337,6 +347,20 @@ describe('MySQL v2 / LOAD DATA / insertWithLoadData', () => {
 			}),
 		);
 		expect(item.pairedItem).toEqual([{ item: 0 }, { item: 1 }]);
+	});
+
+	it('returns an error item without a connection when there is no column, with continueOnFail', async () => {
+		const { pool, log } = createFakePool();
+
+		const [item] = await insertWithLoadData.call(context(true), pool, {
+			...request(),
+			columns: [],
+			rows: [[], []],
+		});
+
+		expect(item.json.message).toBe('Load Rows With LOAD DATA needs at least one column value');
+		expect(item.pairedItem).toEqual([{ item: 0 }, { item: 1 }]);
+		expect(log).toEqual([]);
 	});
 
 	it('returns the rejected warnings in the error item with continueOnFail', async () => {

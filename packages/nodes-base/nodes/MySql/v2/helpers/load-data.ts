@@ -35,12 +35,25 @@ export function toLoadDataField(value: unknown): string {
 	return text.replace(/[\\\t\n\r\0]/g, (char) => ESCAPES[char]);
 }
 
+// Serializes row by row, so only one chunk of encoded data is held at a time
 export function* toLoadDataChunks(rows: unknown[][]): Generator<Buffer> {
-	// ponytail: the rows, the joined text and the buffer are in memory together, about 3 times the payload. Stream the rows if this becomes a limit.
-	const data = Buffer.from(rows.map((row) => `${row.map(toLoadDataField).join('\t')}\n`).join(''));
-	for (let offset = 0; offset < data.length; offset += CHUNK_SIZE) {
-		yield data.subarray(offset, offset + CHUNK_SIZE);
+	// Lines are joined once per chunk, not once per row, to keep the copy cost linear
+	let parts: Buffer[] = [];
+	let size = 0;
+	for (const row of rows) {
+		const line = Buffer.from(`${row.map(toLoadDataField).join('\t')}\n`);
+		parts.push(line);
+		size += line.length;
+		if (size < CHUNK_SIZE) continue;
+		const data = Buffer.concat(parts, size);
+		let offset = 0;
+		for (; data.length - offset >= CHUNK_SIZE; offset += CHUNK_SIZE) {
+			yield data.subarray(offset, offset + CHUNK_SIZE);
+		}
+		parts = [data.subarray(offset)];
+		size = data.length - offset;
 	}
+	if (size > 0) yield Buffer.concat(parts, size);
 }
 
 export type LoadDataRequest = {
@@ -101,6 +114,12 @@ export async function loadData(
 	request: LoadDataRequest,
 ): Promise<{ affectedRows: number; warnings: LoadDataWarning[] }> {
 	const { rows, skipOnConflict } = request;
+	if (request.columns.length === 0) {
+		throw new NodeOperationError(
+			this.getNode(),
+			'Load Rows With LOAD DATA needs at least one column value',
+		);
+	}
 	let connection: Mysql2PoolConnection | undefined;
 	let destroy = false;
 
