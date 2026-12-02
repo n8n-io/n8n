@@ -26,6 +26,7 @@ const stored: PromotionSettings = {
 	whoCanApprove: 'instanceAdmins',
 	whoCanApply: 'instanceAdmins',
 	requireApproval: 'whenConfigured',
+	projectEnvironments: false,
 };
 
 const renderRows = createComponentRenderer(PromotionSettingsRows, {
