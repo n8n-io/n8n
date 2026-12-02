@@ -230,14 +230,17 @@ export function createEngineMetrics({
 
 		/**
 		 * Returns stores whose execution store counts each execution it ends, and
-		 * reports the live executions on every scrape. Only the write that wins
+		 * registers a gauge that reads the live executions from the view store on
+		 * every scrape. Only the write that wins
 		 * the compare-and-set returns a result, so every finished execution counts
 		 * once. It relies on the `ExecutionStore` contract that only
 		 * `finishExecution` and `cancelExecution` end an execution.
 		 */
 		wrapStores(stores: EngineStores): EngineStores {
 			const store = stores.executionStore;
-			const countLive = shareInFlight(async () => await store.countLiveExecutions());
+			const countLive = shareInFlight(
+				async () => await stores.executionViewStore.countLiveExecutions(),
+			);
 			new Gauge({
 				name: name('executions_live'),
 				help: 'Executions in a live status in the engine database, by status. Every data plane reads the same database, so aggregate with max.',

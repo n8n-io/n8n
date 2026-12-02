@@ -47,7 +47,6 @@ function makeStore(overrides: Partial<ExecutionStore> = {}): ExecutionStore {
 		renewQueuedExecution: vi.fn(),
 		refreshLiveStatus: vi.fn(),
 		loadLiveSubExecutionIds: vi.fn().mockResolvedValue([]),
-		countLiveExecutions: vi.fn(),
 		findPrunableExecutions: vi.fn(),
 		findRetentionCountCutoff: vi.fn(),
 		deleteEndedExecutions: vi.fn(),

@@ -7,7 +7,6 @@ import type {
 	ErrorSourceLink,
 	ExecutionMode,
 	ExecutionStatus,
-	LiveExecutionStatus,
 	ParentLink,
 	SeededSteps,
 	StepKey,
@@ -277,9 +276,6 @@ export interface ExecutionStore {
 	 * `running` or `waiting`. A cancel cascades through them.
 	 */
 	loadLiveSubExecutionIds(parentExecutionId: string): Promise<string[]>;
-
-	/** How many executions are in each live status. A plain read: it locks no row. */
-	countLiveExecutions(): Promise<Record<LiveExecutionStatus, number>>;
 
 	/**
 	 * The ended executions that finished more than `maxAgeMs` ago or that are

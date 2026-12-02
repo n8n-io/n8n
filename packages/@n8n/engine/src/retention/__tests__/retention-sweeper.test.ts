@@ -27,7 +27,6 @@ function makeExecutionStore(): ExecutionStore {
 		renewQueuedExecution: vi.fn(),
 		refreshLiveStatus: vi.fn(),
 		loadLiveSubExecutionIds: vi.fn(),
-		countLiveExecutions: vi.fn(),
 		findPrunableExecutions: vi.fn().mockResolvedValue([]),
 		findRetentionCountCutoff: vi.fn().mockResolvedValue(undefined),
 		deleteEndedExecutions: vi.fn(async (ids: string[]) => ids.length),
