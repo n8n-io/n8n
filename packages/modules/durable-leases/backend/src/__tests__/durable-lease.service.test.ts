@@ -168,9 +168,7 @@ describe('DurableLeaseService', () => {
 		const service = build();
 
 		await service.registerKind(kindNamed('kind-a'));
-		await vi.advanceTimersByTimeAsync(
-			validTimings.renewSeconds * 1000 + validTimings.claimPollMs * 1.2,
-		);
+		await vi.advanceTimersByTimeAsync(validTimings.claimPollMs * 1.2);
 		await service.stop();
 
 		const [inserted] = insertedSessions();
