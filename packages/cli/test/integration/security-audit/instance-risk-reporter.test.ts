@@ -1,3 +1,4 @@
+import { LicenseState } from '@n8n/backend-common';
 import { createActiveWorkflow, testDb } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import { WorkflowRepository } from '@n8n/db';
@@ -11,6 +12,7 @@ import * as constants from '@/constants';
 import { INSTANCE_REPORT, WEBHOOK_VALIDATOR_NODE_TYPES } from '@/security-audit/constants';
 import { SecurityAuditService } from '@/security-audit/security-audit.service';
 import { toReportTitle } from '@/security-audit/utils';
+import { LicenseMocker } from '@test-integration/license';
 
 import {
 	getRiskSection,
@@ -25,6 +27,7 @@ let originalN8nVersion: string;
 
 beforeAll(async () => {
 	await testDb.init();
+	new LicenseMocker().mockLicenseState(Container.get(LicenseState));
 
 	securityAuditService = new SecurityAuditService(Container.get(WorkflowRepository), mock());
 

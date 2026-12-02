@@ -133,10 +133,12 @@ function globalConfigStub(
 		maxExecutionTimeout?: number;
 		diagnosticsEnabled?: boolean;
 		activityLogEnabled?: boolean;
+		publicApiDisabled?: boolean;
 	} = {},
 ): ConstructorParameters<typeof InstanceAiAdapterService>[1] {
 	return {
 		activityLog: { enabled: overrides.activityLogEnabled ?? true },
+		publicApi: { disabled: overrides.publicApiDisabled ?? false },
 		ai: { allowSendingParameterValues: overrides.allowSendingParameterValues ?? false },
 		diagnostics: { enabled: overrides.diagnosticsEnabled ?? false },
 		executions: {
@@ -2933,6 +2935,8 @@ function createWorkflowAdapterForTests(overrides?: {
 	namedVersionsLicensed?: boolean;
 	foldersLicensed?: boolean;
 	teamProjectsLicensed?: boolean;
+	apiDisabledByLicense?: boolean;
+	apiDisabledByConfig?: boolean;
 	branchReadOnly?: boolean;
 	sharingEnabled?: boolean;
 	folderExploration?: boolean;
@@ -3047,6 +3051,7 @@ function createWorkflowAdapterForTests(overrides?: {
 		globalConfigStub({
 			allowSendingParameterValues: overrides?.allowSendingParameterValues ?? true,
 			maxExecutionTimeout: overrides?.maxExecutionTimeout,
+			publicApiDisabled: overrides?.apiDisabledByConfig,
 		}),
 		mockWorkflowService as unknown as WorkflowService,
 		mockWorkflowFinderService as unknown as ConstructorParameters<
@@ -3123,6 +3128,7 @@ function createWorkflowAdapterForTests(overrides?: {
 		undefined,
 		{
 			isTeamProjectsLicensed: vi.fn().mockReturnValue(overrides?.teamProjectsLicensed ?? true),
+			isAPIDisabled: vi.fn().mockReturnValue(overrides?.apiDisabledByLicense ?? false),
 		} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[44],
 	);
 
@@ -5646,6 +5652,34 @@ describe('license-gated features', () => {
 			});
 
 			expect(context.licenseHints).toEqual([expect.stringContaining('Team projects')]);
+		});
+
+		describe('n8n API', () => {
+			const allLicensed = { namedVersionsLicensed: true, foldersLicensed: true };
+
+			it('includes a hint when the license disables the n8n API', () => {
+				const { context } = createWorkflowAdapterForTests({
+					...allLicensed,
+					apiDisabledByLicense: true,
+				});
+
+				expect(context.licenseHints).toEqual([expect.stringContaining('n8n API')]);
+			});
+
+			it('includes a hint when the config disables the n8n API', () => {
+				const { context } = createWorkflowAdapterForTests({
+					...allLicensed,
+					apiDisabledByConfig: true,
+				});
+
+				expect(context.licenseHints).toEqual([expect.stringContaining('n8n API')]);
+			});
+
+			it('omits the hint when the n8n API is available', () => {
+				const { context } = createWorkflowAdapterForTests(allLicensed);
+
+				expect(context.licenseHints).toEqual([]);
+			});
 		});
 	});
 });

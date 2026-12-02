@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Mock } from 'vitest';
-import type { LicenseState, Logger, ModuleRegistry } from '@n8n/backend-common';
+import { LicenseState, type Logger, type ModuleRegistry } from '@n8n/backend-common';
 import type { GlobalConfig, SecurityConfig } from '@n8n/config';
 import type { WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -12,7 +12,7 @@ import { jsonParse, type ICredentialType, type INodeTypeDescription } from 'n8n-
 
 import type { CredentialTypes } from '@/credential-types';
 import type { CredentialsOverwrites } from '@/credentials-overwrites';
-import { License } from '@/license';
+import type { License } from '@/license';
 import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import type { MfaService } from '@/mfa/mfa.service';
 import type { InboxService } from '@/modules/inbox/inbox.service';
@@ -221,9 +221,9 @@ describe('FrontendService', () => {
 				enabled: false,
 			}),
 		);
-		// isApiKeyAuthEnabled() reads License via the container directly, so the
+		// isApiKeyAuthEnabled() reads LicenseState via the container directly, so the
 		// constructor-injected mock above must also be registered here.
-		Container.set(License, license);
+		Container.set(LicenseState, licenseState);
 
 		// Suppress the constructor's background write so it cannot outlive the test.
 		// Restore the method so tests and reload handlers can call it explicitly.

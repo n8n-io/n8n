@@ -239,6 +239,7 @@ import { ExecuteNodeService } from '@/node-execution';
 import type { ExecuteNodeResult } from '@/node-execution';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
+import { isApiKeyAuthEnabled } from '@/public-api/api-key-auth-enabled';
 import { checkAiGatewayEligibility } from '@/services/ai-gateway-eligibility';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
@@ -1169,6 +1170,13 @@ export class InstanceAiAdapterService {
 		if (!this.teamProjectsLicensed()) {
 			hints.push(
 				'**Team projects** — this instance has no team-project license. `list_projects` returns only the user personal project and the project of this conversation, even when the instance holds more. Do not offer to create or move resources into another project. Team projects need a plan upgrade.',
+			);
+		}
+		// Same check as the public API, so the hint matches what the user can actually do.
+		// No licenseState means no hint, as in `teamProjectsLicensed()`.
+		if (this.licenseState && !isApiKeyAuthEnabled(this.globalConfig, this.licenseState)) {
+			hints.push(
+				'**n8n API**: the n8n API is not available on this instance. The plan or an admin turned it off. Users cannot create API keys, so the n8n API credential (`n8nApi`) and the n8n node cannot work here. Tell the user this before you give setup steps, before you build a workflow that needs the n8n API, and before you open a setup card for it.',
 			);
 		}
 		return hints;

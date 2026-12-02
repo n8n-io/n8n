@@ -14,8 +14,6 @@ import { PublicApiRateLimitSettingsService } from './public-api-rate-limit-setti
 import { stripGitBookParentTags } from './swagger-spec';
 import { sendPublicApiErrorResponse } from './v1/public-api-error-response';
 
-import { License } from '@/license';
-
 import './v1/controllers';
 
 // Renders `x-required-scope` as a badge on each operation. swagger-ui-express
@@ -213,12 +211,5 @@ export const loadPublicApiVersions = async (
 	};
 };
 
-/**
- * Whether API-key (token) based authentication is accepted on the public API.
- * Public API routes are always registered regardless of this flag — the UI
- * authenticates against them with the user's session cookie instead, which
- * must keep working even when token-based access is disabled.
- */
-export function isApiKeyAuthEnabled(): boolean {
-	return !Container.get(GlobalConfig).publicApi.disabled && !Container.get(License).isAPIDisabled();
-}
+// Its own file, so a caller can import it without loading the v1 controllers.
+export { isApiKeyAuthEnabled } from './api-key-auth-enabled';
