@@ -28,6 +28,9 @@ Read usage through `ExecutionUsageService` only, so each reader sees the same co
   the usage is not known, for example for a scope that has no limit.
 - `getUsage({ scope, period, at })` reads the database. Use it for a report.
 
+The usage API reads through `ExecutionLimitsService.getInstanceUsage()`. That method is
+the one place that selects the period unit and the limit for the instance usage.
+
 A period is a sum of UTC days. A week starts on Monday. Main and webhook processes hold
 the usage in memory, and a timer reloads it every 5 seconds. The count can be up to
 about 10 seconds old. If a reload fails, the last count stays in use until a reload
@@ -57,10 +60,11 @@ the limits in memory.
   instance limit is accepted later, and the policy stays as it is.
 - A new team project gets the policy of the `newProjects` scope. A change of that scope
   does not change existing projects.
+- The settings still store `defaultProjectMaxExecutions`, but a new project does not get it.
 - A deleted policy removes its assignments. The audit table gets one row for each removed
   assignment and for each column of the policy.
-- A write that changes the policy of a project locks the project row before the settings
-  row. A project delete takes them in the same order, so the two cannot deadlock.
+- A project delete takes no lock when the project has no policy. Own limits that are set
+  on the project at the same moment can stay as a policy with no project. It has no effect.
 
 Each audit row is one changed column of one row. `entity` names the table and `field` names
 the column. A replacement of policy A by policy B gives two rows: A removed and B added.

@@ -20,10 +20,11 @@ describe('ExecutionLimitsPublicController route metadata', () => {
 		route,
 	}));
 
-	it('mounts at /execution-limits with getInstanceExecutionLimit and putInstanceExecutionLimit', () => {
+	it('mounts at /execution-limits with the instance limit and usage routes', () => {
 		expect(metadata.basePath).toBe('/execution-limits');
 		expect(routeCases.map(({ handlerName }) => handlerName).sort()).toEqual([
 			'getInstanceExecutionLimit',
+			'getInstanceExecutionUsage',
 			'putInstanceExecutionLimit',
 		]);
 	});
@@ -32,9 +33,9 @@ describe('ExecutionLimitsPublicController route metadata', () => {
 		'$handlerName requires the matching API key scope',
 		({ handlerName, route }) => {
 			expect(route.apiKeyScope).toBe(
-				handlerName === 'getInstanceExecutionLimit'
-					? 'executionLimit:read'
-					: 'executionLimit:update',
+				handlerName === 'putInstanceExecutionLimit'
+					? 'executionLimit:update'
+					: 'executionLimit:read',
 			);
 		},
 	);
@@ -44,9 +45,9 @@ describe('ExecutionLimitsPublicController route metadata', () => {
 		({ handlerName, route }) => {
 			expect(route.accessScope?.globalOnly).toBe(true);
 			expect(route.accessScope?.scope).toBe(
-				handlerName === 'getInstanceExecutionLimit'
-					? 'executionLimit:read'
-					: 'executionLimit:update',
+				handlerName === 'putInstanceExecutionLimit'
+					? 'executionLimit:update'
+					: 'executionLimit:read',
 			);
 		},
 	);
@@ -81,6 +82,7 @@ describe('ExecutionLimitsPublicController with the module disabled', () => {
 
 	it('answers 503 before touching the service', async () => {
 		await expect(controller.getInstanceExecutionLimit()).rejects.toThrow(ServiceUnavailableError);
+		await expect(controller.getInstanceExecutionUsage()).rejects.toThrow(ServiceUnavailableError);
 		await expect(
 			controller.putInstanceExecutionLimit(req, res, {} as PutInstanceExecutionLimitDto),
 		).rejects.toThrow(ServiceUnavailableError);
@@ -109,11 +111,39 @@ describe('ExecutionLimitsPublicController handler bodies', () => {
 		service.getSettings.mockResolvedValue({
 			periodUnit: 'month',
 			instanceMaxExecutions: 100_000,
+			defaultProjectMaxExecutions: 10_000,
 		});
 
 		expect(await controller.getInstanceExecutionLimit()).toEqual({
 			periodUnit: 'month',
 			maxExecutions: 100_000,
+			defaultProjectMaxExecutions: 10_000,
+		});
+	});
+
+	it('getInstanceExecutionUsage maps the usage and the limit to the usage DTO', async () => {
+		service.getInstanceUsage.mockResolvedValue({
+			usage: {
+				scope: { type: 'instance' },
+				period: {
+					unit: 'month',
+					firstDay: '2026-11-01',
+					lastDay: '2026-11-30',
+					resetsAt: new Date('2026-12-01T00:00:00.000Z'),
+				},
+				executions: 40,
+				lastCountedAt: null,
+			},
+			maxExecutions: 100,
+		});
+
+		expect(await controller.getInstanceExecutionUsage()).toEqual({
+			periodUnit: 'month',
+			periodStart: '2026-11-01',
+			resetsAt: '2026-12-01T00:00:00.000Z',
+			maxExecutions: 100,
+			workflowExecutions: 40,
+			remaining: 60,
 		});
 	});
 
@@ -121,6 +151,7 @@ describe('ExecutionLimitsPublicController handler bodies', () => {
 		service.updateSettings.mockResolvedValue({
 			periodUnit: 'day',
 			instanceMaxExecutions: 500,
+			defaultProjectMaxExecutions: 100,
 		});
 		const req = mock<AuthenticatedRequest>({
 			user: mock<User>({ id: 'user-1' }),
@@ -133,6 +164,7 @@ describe('ExecutionLimitsPublicController handler bodies', () => {
 		const dto = {
 			periodUnit: 'day',
 			maxExecutions: 500,
+			defaultProjectMaxExecutions: 100,
 		} as PutInstanceExecutionLimitDto;
 
 		const result = await controller.putInstanceExecutionLimit(req, res, dto);
@@ -141,6 +173,7 @@ describe('ExecutionLimitsPublicController handler bodies', () => {
 			{
 				periodUnit: 'day',
 				instanceMaxExecutions: 500,
+				defaultProjectMaxExecutions: 100,
 			},
 			'user-1',
 			'login-1',
@@ -148,6 +181,7 @@ describe('ExecutionLimitsPublicController handler bodies', () => {
 		expect(result).toEqual({
 			periodUnit: 'day',
 			maxExecutions: 500,
+			defaultProjectMaxExecutions: 100,
 		});
 	});
 });

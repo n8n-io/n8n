@@ -3,6 +3,18 @@ import type { ExecutionLimitSettings } from '@n8n/api-types';
 import type { ExecutionLimitPolicyScope } from './execution-limit-policy-scope-assignment.entity';
 import type { ExecutionLimitChange, PolicyContent, ProjectPolicy } from './execution-limits.types';
 
+/** A default limit for new projects equal to the instance limit is allowed. */
+export function isDefaultProjectLimitAboveInstanceLimit({
+	instanceMaxExecutions,
+	defaultProjectMaxExecutions,
+}: ExecutionLimitSettings): boolean {
+	return (
+		instanceMaxExecutions !== null &&
+		defaultProjectMaxExecutions !== null &&
+		defaultProjectMaxExecutions > instanceMaxExecutions
+	);
+}
+
 /** A maximum equal to the instance limit is allowed. No maximum is never above it. */
 export function isAboveInstanceLimit(
 	maxExecutions: number | null,
@@ -29,6 +41,12 @@ export function diffLimitSettings(
 			field: 'instanceMaxExecutions',
 			oldValue: before.instanceMaxExecutions,
 			newValue: after.instanceMaxExecutions,
+		},
+		{
+			...row,
+			field: 'defaultProjectMaxExecutions',
+			oldValue: before.defaultProjectMaxExecutions,
+			newValue: after.defaultProjectMaxExecutions,
 		},
 	];
 

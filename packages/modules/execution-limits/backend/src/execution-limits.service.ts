@@ -24,11 +24,14 @@ import {
 	diffScopeAssignments,
 	findRemovedAssignments,
 	isAboveInstanceLimit,
+	isDefaultProjectLimitAboveInstanceLimit,
 	projectAssignmentChange,
 	scopeAssignmentChange,
 } from './execution-limit-rules';
 import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
 import { ExecutionLimitsSnapshot } from './execution-limits-snapshot';
+import type { ExecutionUsage } from './execution-usage';
+import { ExecutionUsageService } from './execution-usage.service';
 import type {
 	ApplicableLimits,
 	AssignablePolicyScope,
@@ -93,6 +96,7 @@ export class ExecutionLimitsService {
 		private readonly snapshot: ExecutionLimitsSnapshot,
 		private readonly auditRepository: ExecutionLimitAuditRepository,
 		private readonly eventService: EventService,
+		private readonly usageService: ExecutionUsageService,
 	) {}
 
 	/**
@@ -104,14 +108,29 @@ export class ExecutionLimitsService {
 		return this.snapshot.read(projectId);
 	}
 
-	/** The period and the instance limit. */
+	/** The period, the instance limit and the default limit for new projects. */
 	async getSettings(): Promise<ExecutionLimitSettings> {
 		return await this.settingsStore.read({});
 	}
 
 	/**
+	 * The usage of the current period against the instance limit. Reads the database, so not
+	 * for an execution start. The period unit comes from here only.
+	 */
+	async getInstanceUsage(): Promise<{ usage: ExecutionUsage; maxExecutions: number | null }> {
+		const { periodUnit, instanceMaxExecutions } = await this.getSettings();
+		const usage = await this.usageService.getUsage({
+			scope: { type: 'instance' },
+			period: periodUnit,
+		});
+
+		return { usage, maxExecutions: instanceMaxExecutions };
+	}
+
+	/**
 	 * Changes the given settings and keeps the others. A `null` maximum removes that limit.
 	 * An instance limit below the maximum of a policy is accepted. The policy stays as it is.
+	 * The default limit for new projects cannot be above the instance limit.
 	 */
 	async updateSettings(
 		changes: Partial<ExecutionLimitSettings>,
@@ -122,6 +141,11 @@ export class ExecutionLimitsService {
 			const merged = executionLimitSettingsSchema.safeParse({ ...current, ...changes });
 			if (!merged.success) {
 				throw BadRequestError.wrap('The execution limit settings are not valid', merged.error);
+			}
+			if (isDefaultProjectLimitAboveInstanceLimit(merged.data)) {
+				throw new BadRequestError(
+					'The default limit for new projects cannot be above the instance limit',
+				);
 			}
 
 			await this.settingsStore.write(merged.data, ctx);
@@ -229,19 +253,14 @@ export class ExecutionLimitsService {
 
 		await this.notFoundIfProjectWasDeleted(
 			async () =>
-				await this.commit(
-					updatedBy,
-					loginId,
-					async (ctx) => {
-						const { id, ...values } = await this.getNamedPolicyOrFail(policyId, ctx);
-						const before = await this.policyRepository.findProjectPolicies(ctx, projectIds);
-						await this.policyRepository.replacePoliciesOfProjects(policyId, projectIds, ctx);
-						const after = projectIds.map((projectId) => ({ projectId, policyId: id, ...values }));
+				await this.commit(updatedBy, loginId, async (ctx) => {
+					const { id, ...values } = await this.getNamedPolicyOrFail(policyId, ctx);
+					const before = await this.policyRepository.findProjectPolicies(ctx, projectIds);
+					await this.policyRepository.replacePoliciesOfProjects(policyId, projectIds, ctx);
+					const after = projectIds.map((projectId) => ({ projectId, policyId: id, ...values }));
 
-						return await this.finishProjectPolicyChange(before, after, ctx);
-					},
-					projectIds,
-				),
+					return await this.finishProjectPolicyChange(before, after, ctx);
+				}),
 		);
 	}
 
@@ -254,27 +273,23 @@ export class ExecutionLimitsService {
 	): Promise<void> {
 		if (projectIds.length === 0) return;
 
-		await this.commit(
-			updatedBy,
-			loginId,
-			async (ctx) => {
-				const { id } = await this.getNamedPolicyOrFail(policyId, ctx);
-				const before = await this.policyRepository.findProjectPolicies(ctx, projectIds);
-				const after = before.filter((assignment) => assignment.policyId !== id);
-				if (after.length === before.length) return { result: undefined, changes: [] };
+		await this.commit(updatedBy, loginId, async (ctx) => {
+			const { id } = await this.getNamedPolicyOrFail(policyId, ctx);
+			const before = await this.policyRepository.findProjectPolicies(ctx, projectIds);
+			const after = before.filter((assignment) => assignment.policyId !== id);
+			if (after.length === before.length) return { result: undefined, changes: [] };
 
-				const holders = before.filter((a) => a.policyId === id).map((a) => a.projectId);
-				await this.policyRepository.deletePolicyFromProjects(id, holders, ctx);
+			const holders = before.filter((a) => a.policyId === id).map((a) => a.projectId);
+			await this.policyRepository.deletePolicyFromProjects(id, holders, ctx);
 
-				return await this.finishProjectPolicyChange(before, after, ctx);
-			},
-			projectIds,
-		);
+			return await this.finishProjectPolicyChange(before, after, ctx);
+		});
 	}
 
 	/**
 	 * Sets the own limits of a team project, with no named policy. It replaces the named policy
-	 * that the project has. The maximum cannot be above the instance limit.
+	 * that the project has. A new maximum cannot be above the instance limit. A period change
+	 * is accepted when the maximum is already above it.
 	 */
 	async setOwnProjectLimits(
 		projectId: string,
@@ -287,35 +302,31 @@ export class ExecutionLimitsService {
 
 		return await this.notFoundIfProjectWasDeleted(
 			async () =>
-				await this.commit(
-					updatedBy,
-					loginId,
-					async (ctx, settings) => {
+				await this.commit(updatedBy, loginId, async (ctx, settings) => {
+					const before = await this.policyRepository.findProjectPolicies(ctx, [projectId]);
+					const own = before.find(({ name }) => name === null);
+					if (valid.maxExecutions !== own?.maxExecutions) {
 						rejectAboveInstanceLimit(valid, settings);
-						const before = await this.policyRepository.findProjectPolicies(ctx, [projectId]);
-						const own = before.find(({ name }) => name === null);
-						const content = { name: null, ...valid };
-						const policy: Policy = { id: own?.policyId ?? uuidv7(), ...content };
-						const policyChanges = diffPolicy(policy.id, own ?? null, policy);
-
-						if (own) {
-							if (policyChanges.length > 0) {
-								await this.policyRepository.updatePolicy(policy.id, content, ctx);
-							}
-						} else {
-							await this.policyRepository.insertPolicy(policy, ctx);
+					}
+					const content = { name: null, ...valid };
+					const policy: Policy = { id: own?.policyId ?? uuidv7(), ...content };
+					const policyChanges = diffPolicy(policy.id, own ?? null, policy);
+					if (own) {
+						if (policyChanges.length > 0) {
+							await this.policyRepository.updatePolicy(policy.id, content, ctx);
 						}
-						if (!own || before.length > 1) {
-							await this.policyRepository.replacePoliciesOfProjects(policy.id, [projectId], ctx);
-						}
+					} else {
+						await this.policyRepository.insertPolicy(policy, ctx);
+					}
+					if (!own || before.length > 1) {
+						await this.policyRepository.replacePoliciesOfProjects(policy.id, [projectId], ctx);
+					}
 
-						const after = [{ projectId, policyId: policy.id, ...content }];
-						const { changes } = await this.finishProjectPolicyChange(before, after, ctx);
+					const after = [{ projectId, policyId: policy.id, ...content }];
+					const { changes } = await this.finishProjectPolicyChange(before, after, ctx);
 
-						return { result: policy, changes: [...policyChanges, ...changes] };
-					},
-					[projectId],
-				),
+					return { result: policy, changes: [...policyChanges, ...changes] };
+				}),
 		);
 	}
 
@@ -325,17 +336,12 @@ export class ExecutionLimitsService {
 		updatedBy: string | null,
 		loginId?: string,
 	): Promise<void> {
-		await this.commit(
-			updatedBy,
-			loginId,
-			async (ctx) => {
-				const before = await this.policyRepository.findProjectPolicies(ctx, [projectId]);
-				const named = before.filter(({ name }) => name !== null);
+		await this.commit(updatedBy, loginId, async (ctx) => {
+			const before = await this.policyRepository.findProjectPolicies(ctx, [projectId]);
+			const named = before.filter(({ name }) => name !== null);
 
-				return await this.finishProjectPolicyChange(before, named, ctx);
-			},
-			[projectId],
-		);
+			return await this.finishProjectPolicyChange(before, named, ctx);
+		});
 	}
 
 	/** New team projects then get this named policy. Existing projects keep their policy. */
@@ -372,23 +378,18 @@ export class ExecutionLimitsService {
 		// Most instances have no scope policy, so they do not take the lock.
 		if ((await this.policyRepository.findScopePolicyId('newProjects', {})) === null) return;
 
-		await this.commit(
-			null,
-			undefined,
-			async (ctx) => {
-				const policyId = await this.policyRepository.findScopePolicyId('newProjects', ctx);
-				const before = await this.policyRepository.findProjectPolicies(ctx, [projectId]);
-				if (policyId === null || before.length > 0) return { result: undefined, changes: [] };
+		await this.commit(null, undefined, async (ctx) => {
+			const policyId = await this.policyRepository.findScopePolicyId('newProjects', ctx);
+			const before = await this.policyRepository.findProjectPolicies(ctx, [projectId]);
+			if (policyId === null || before.length > 0) return { result: undefined, changes: [] };
 
-				await this.policyRepository.replacePoliciesOfProjects(policyId, [projectId], ctx);
+			await this.policyRepository.replacePoliciesOfProjects(policyId, [projectId], ctx);
 
-				return {
-					result: undefined,
-					changes: [projectAssignmentChange(projectId, policyId, 'added')],
-				};
-			},
-			[projectId],
-		);
+			return {
+				result: undefined,
+				changes: [projectAssignmentChange(projectId, policyId, 'added')],
+			};
+		});
 	}
 
 	/**
@@ -401,8 +402,8 @@ export class ExecutionLimitsService {
 		loginId: string | undefined,
 		ctx: OperationContext,
 	): Promise<() => Promise<void>> {
-		await this.policyRepository.lockProject(projectId, ctx);
-		// Most projects have no policy, so their delete does not take the settings lock.
+		// Most projects have no policy, so their delete does not take the settings lock. An own
+		// limits write on the same project at that moment can leave one unassigned policy.
 		const policies = await this.policyRepository.findProjectPolicies(ctx, [projectId]);
 		if (policies.length === 0) return async () => {};
 
@@ -499,20 +500,16 @@ export class ExecutionLimitsService {
 		}
 	}
 
-	/**
-	 * `projectIds` are the projects whose policy the write changes. Their rows are locked
-	 * before the settings row: a project delete takes the same locks in the same order.
-	 */
+	/** Runs the write under the settings lock, so limit writes run one at a time. */
 	private async commit<T>(
 		updatedBy: string | null,
 		loginId: string | undefined,
 		write: LimitWrite<T>,
-		projectIds: string[] = [],
 	): Promise<T> {
-		const { result, recorded } = await this.transactionRunner.run({}, async (ctx) => {
-			await this.policyRepository.lockProjectsForAssignment(projectIds, ctx);
-			return await this.recordIn(ctx, updatedBy, loginId, write);
-		});
+		const { result, recorded } = await this.transactionRunner.run(
+			{},
+			async (ctx) => await this.recordIn(ctx, updatedBy, loginId, write),
+		);
 		await this.announce(recorded);
 
 		return result;

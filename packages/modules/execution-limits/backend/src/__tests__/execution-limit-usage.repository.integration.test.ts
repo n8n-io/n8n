@@ -216,6 +216,16 @@ describe('ExecutionLimitUsageRepository reads', () => {
 			expect(totals.get(projectId)).toMatchObject({ startedCount: 5 });
 		});
 
+		it('leaves out a project whose policy has no maximum', async () => {
+			const project = await createTeamProject();
+			await assignPolicyToProject(await insertPolicy({ maxExecutions: null }), project.id);
+			await usage.insert(projectRow({ projectId: project.id, startedCount: 5 }));
+
+			expect(await repository.sumUsageOfLimitedProjects(FIRST_DAY, LAST_DAY, {})).toEqual(
+				new Map(),
+			);
+		});
+
 		it('leaves out a limited project that has no usage row in the range', async () => {
 			await limitProject();
 

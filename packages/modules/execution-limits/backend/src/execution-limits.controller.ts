@@ -1,6 +1,8 @@
 import {
 	PutInstanceExecutionLimitDto,
+	toExecutionUsage,
 	toInstanceExecutionLimit,
+	type ExecutionUsageDto,
 	type InstanceExecutionLimitDto,
 } from '@n8n/api-types';
 import { loginIdOf } from '@n8n/backend-services';
@@ -21,6 +23,15 @@ export class ExecutionLimitsController {
 		return toInstanceExecutionLimit(await this.executionLimitsService.getSettings());
 	}
 
+	@Get('/instance/usage')
+	@Licensed(LICENSE_FEATURES.EXECUTION_LIMITS)
+	@GlobalScope('executionLimit:read')
+	async getInstanceUsage(): Promise<ExecutionUsageDto> {
+		const { usage, maxExecutions } = await this.executionLimitsService.getInstanceUsage();
+
+		return toExecutionUsage(usage, maxExecutions);
+	}
+
 	@Put('/instance')
 	@Licensed(LICENSE_FEATURES.EXECUTION_LIMITS)
 	@GlobalScope('executionLimit:update')
@@ -33,6 +44,7 @@ export class ExecutionLimitsController {
 			{
 				periodUnit: dto.periodUnit,
 				instanceMaxExecutions: dto.maxExecutions,
+				defaultProjectMaxExecutions: dto.defaultProjectMaxExecutions,
 			},
 			req.user.id,
 			loginIdOf(req.ctx),

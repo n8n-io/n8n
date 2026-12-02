@@ -7,6 +7,12 @@ import type {
 } from './execution-limit-policy-scope-assignment.entity';
 import type { ExecutionLimitPolicy } from './execution-limit-policy.entity';
 
+/** The execution limit of one project, as stored. */
+export type ProjectLimit = {
+	projectId: string;
+	maxExecutions: number;
+};
+
 /** The limits of a policy. A `null` maximum means no execution limit. */
 export type PolicyLimits = {
 	periodUnit: ExecutionLimitPeriodUnit;
@@ -50,7 +56,10 @@ export type ApplicableLimits = {
 
 // The audited columns of each table. `settings` is `features.executionLimits`.
 type AuditedEntities = {
-	settings: Pick<ExecutionLimitSettings, 'periodUnit' | 'instanceMaxExecutions'>;
+	settings: Pick<
+		ExecutionLimitSettings,
+		'periodUnit' | 'instanceMaxExecutions' | 'defaultProjectMaxExecutions'
+	>;
 	execution_limit_policy: Pick<ExecutionLimitPolicy, 'name' | 'periodUnit' | 'maxExecutions'>;
 	execution_limit_policy_assignment: Pick<ExecutionLimitPolicyAssignment, 'policyId'>;
 	execution_limit_policy_scope_assignment: Pick<ExecutionLimitPolicyScopeAssignment, 'scope'>;

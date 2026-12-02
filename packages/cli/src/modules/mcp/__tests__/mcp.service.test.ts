@@ -78,6 +78,7 @@ import { WorkflowPublicationStatusService } from '@/workflows/publication/workfl
 import { registerWorkflowPreviewApp, WORKFLOW_PREVIEW_APP_URI } from '@n8n/mcp-apps/server';
 
 import { McpConfig } from '../mcp.config';
+import { trackAndReturnToolError } from '../tools/tool-error.utils';
 import {
 	MCP_DISCOVER_METHOD,
 	MCP_PREVIEW_RENDER_REQUESTED_EVENT,
@@ -1342,6 +1343,28 @@ describe('McpService', () => {
 					toolName: 'text_err_tool',
 					status: 'error',
 					errorMessage: 'plain failure',
+				}),
+			);
+		});
+
+		it('should report the plain message of an error from trackAndReturnToolError', async () => {
+			const server = await mcpService.getServer(mcpUser(), mcpFeatureFlags());
+			const telemetry = { track: vi.fn() } as unknown as TelemetryProxy;
+
+			await registerAndInvoke(server, 'helper_err_tool', async () =>
+				trackAndReturnToolError(
+					telemetry,
+					{ tool_name: 'helper_err_tool' },
+					new Error('Duplicate name'),
+				),
+			);
+
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'mcp-tool-called',
+				expect.objectContaining({
+					toolName: 'helper_err_tool',
+					status: 'error',
+					errorMessage: 'Duplicate name',
 				}),
 			);
 		});

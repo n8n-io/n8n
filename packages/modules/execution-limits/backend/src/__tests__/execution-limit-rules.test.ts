@@ -4,10 +4,31 @@ import {
 	diffProjectAssignments,
 	diffScopeAssignments,
 	isAboveInstanceLimit,
+	isDefaultProjectLimitAboveInstanceLimit,
 	isLowerLimit,
 	resolveProjectPolicies,
 } from '../execution-limit-rules';
 import type { ProjectPolicy } from '../execution-limits.types';
+
+describe('isDefaultProjectLimitAboveInstanceLimit', () => {
+	it.each([
+		[100, 101, true],
+		[100, 100, false],
+		[null, 101, false],
+		[100, null, false],
+	])(
+		'with instance limit %s and default %s returns %s',
+		(instanceMaxExecutions, defaultProjectMaxExecutions, expected) => {
+			const settings = {
+				periodUnit: 'month' as const,
+				instanceMaxExecutions,
+				defaultProjectMaxExecutions,
+			};
+
+			expect(isDefaultProjectLimitAboveInstanceLimit(settings)).toBe(expected);
+		},
+	);
+});
 
 describe('isAboveInstanceLimit', () => {
 	it.each([
@@ -27,6 +48,7 @@ describe('diffLimitSettings', () => {
 	const before = {
 		periodUnit: 'month' as const,
 		instanceMaxExecutions: 100,
+		defaultProjectMaxExecutions: null,
 	};
 	const change = (field: string, oldValue: unknown, newValue: unknown) => ({
 		entity: 'settings',
@@ -38,11 +60,16 @@ describe('diffLimitSettings', () => {
 	});
 
 	it('returns one change for each setting with a new value', () => {
-		const after = { periodUnit: 'week' as const, instanceMaxExecutions: null };
+		const after = {
+			periodUnit: 'week' as const,
+			instanceMaxExecutions: null,
+			defaultProjectMaxExecutions: 50,
+		};
 
 		expect(diffLimitSettings(before, after)).toEqual([
 			change('periodUnit', 'month', 'week'),
 			change('instanceMaxExecutions', 100, null),
+			change('defaultProjectMaxExecutions', null, 50),
 		]);
 	});
 

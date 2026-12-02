@@ -17,10 +17,11 @@ describe('ExecutionLimitsController route metadata', () => {
 		route,
 	}));
 
-	it('mounts at /execution-limits with getInstanceLimit and putInstanceLimit', () => {
+	it('mounts at /execution-limits with the instance limit and usage routes', () => {
 		expect(metadata.basePath).toBe('/execution-limits');
 		expect(routeCases.map(({ handlerName }) => handlerName).sort()).toEqual([
 			'getInstanceLimit',
+			'getInstanceUsage',
 			'putInstanceLimit',
 		]);
 	});
@@ -37,7 +38,7 @@ describe('ExecutionLimitsController route metadata', () => {
 		({ handlerName, route }) => {
 			expect(route.accessScope?.globalOnly).toBe(true);
 			expect(route.accessScope?.scope).toBe(
-				handlerName === 'getInstanceLimit' ? 'executionLimit:read' : 'executionLimit:update',
+				handlerName === 'putInstanceLimit' ? 'executionLimit:update' : 'executionLimit:read',
 			);
 		},
 	);
@@ -55,11 +56,39 @@ describe('ExecutionLimitsController handlers', () => {
 		service.getSettings.mockResolvedValue({
 			periodUnit: 'month',
 			instanceMaxExecutions: 100_000,
+			defaultProjectMaxExecutions: 10_000,
 		});
 
 		expect(await controller.getInstanceLimit()).toEqual({
 			periodUnit: 'month',
 			maxExecutions: 100_000,
+			defaultProjectMaxExecutions: 10_000,
+		});
+	});
+
+	it('getInstanceUsage maps the usage and the limit to the usage DTO', async () => {
+		service.getInstanceUsage.mockResolvedValue({
+			usage: {
+				scope: { type: 'instance' },
+				period: {
+					unit: 'month',
+					firstDay: '2026-11-01',
+					lastDay: '2026-11-30',
+					resetsAt: new Date('2026-12-01T00:00:00.000Z'),
+				},
+				executions: 40,
+				lastCountedAt: null,
+			},
+			maxExecutions: 100,
+		});
+
+		expect(await controller.getInstanceUsage()).toEqual({
+			periodUnit: 'month',
+			periodStart: '2026-11-01',
+			resetsAt: '2026-12-01T00:00:00.000Z',
+			maxExecutions: 100,
+			workflowExecutions: 40,
+			remaining: 60,
 		});
 	});
 
@@ -67,6 +96,7 @@ describe('ExecutionLimitsController handlers', () => {
 		service.updateSettings.mockResolvedValue({
 			periodUnit: 'week',
 			instanceMaxExecutions: 500,
+			defaultProjectMaxExecutions: 100,
 		});
 		const req = mock<AuthenticatedRequest>({
 			user: mock<User>({ id: 'user-1' }),
@@ -79,6 +109,7 @@ describe('ExecutionLimitsController handlers', () => {
 		const dto = {
 			periodUnit: 'week',
 			maxExecutions: 500,
+			defaultProjectMaxExecutions: 100,
 		} as PutInstanceExecutionLimitDto;
 
 		const result = await controller.putInstanceLimit(req, undefined, dto);
@@ -87,6 +118,7 @@ describe('ExecutionLimitsController handlers', () => {
 			{
 				periodUnit: 'week',
 				instanceMaxExecutions: 500,
+				defaultProjectMaxExecutions: 100,
 			},
 			'user-1',
 			'login-1',
@@ -94,6 +126,7 @@ describe('ExecutionLimitsController handlers', () => {
 		expect(result).toEqual({
 			periodUnit: 'week',
 			maxExecutions: 500,
+			defaultProjectMaxExecutions: 100,
 		});
 	});
 });

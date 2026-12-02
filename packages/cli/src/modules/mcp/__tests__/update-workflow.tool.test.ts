@@ -3379,7 +3379,11 @@ describe('update-workflow MCP tool', () => {
 									config.nodeTypesProvider.getByNameAndVersion(node.type, node.typeVersion);
 								} catch (error) {
 									if (!(error instanceof NodeVersionNotFoundError)) throw error;
-									warnings.push({ code: 'UNKNOWN_NODE_VERSION', nodeName: node.name });
+									warnings.push({
+										code: 'UNKNOWN_NODE_VERSION',
+										message: `Unknown version for node ${node.name}`,
+										nodeName: node.name,
+									});
 								}
 							}
 							return warnings;
@@ -3452,7 +3456,7 @@ describe('update-workflow MCP tool', () => {
 
 					expect(result.isError).toBeUndefined();
 					expect(parseResult(result).validationWarnings).toEqual([
-						{ code: 'UNKNOWN_NODE_VERSION', nodeName: 'C' },
+						{ code: 'UNKNOWN_NODE_VERSION', message: 'Unknown version for node C', nodeName: 'C' },
 						expect.objectContaining({ code: 'UNLOADED_NODE_TYPE', nodeName: 'Run Command' }),
 					]);
 				});
