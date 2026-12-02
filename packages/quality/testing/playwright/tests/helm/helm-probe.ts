@@ -5,8 +5,12 @@ import { request, test, type APIRequestContext, type APIResponse } from '@playwr
 import flatted from 'flatted';
 import {
 	createHelmStack,
+	evaluatePodReplacement,
+	parsePodStatuses,
+	pollHealthEndpoint,
 	S3Client,
 	type HelmMainPodEndpoint,
+	type HelmPodStatus,
 	type HelmProfileName,
 	type HelmS3Config,
 	type HelmStack,
@@ -45,6 +49,45 @@ export interface HelmExecutionSummary {
 	status: string;
 	finished: boolean;
 	runData: Record<string, unknown>;
+}
+
+export interface HelmWorkflowSnapshot {
+	id: string;
+	name: string;
+	active: boolean;
+}
+
+export interface HelmCredentialSnapshot {
+	id: string;
+	name: string;
+	type: string;
+	data: Record<string, unknown>;
+}
+
+export interface HelmExecutionDetail extends HelmExecutionSummary {
+	workflowId: string;
+}
+
+export interface HelmPodSummary {
+	name: string;
+	uid: string;
+	containers: Record<string, string>;
+}
+
+export interface HelmPodReplacementResult {
+	deletedPod: HelmPodSummary;
+	replacementPod: HelmPodSummary;
+	/** Elapsed ms from delete request until Kubernetes created a replacement pod. */
+	replacementCreatedMs: number;
+	/** Elapsed ms from delete request until the replacement pod reached Running + Ready. */
+	podReadyMs: number;
+	/** Elapsed ms from delete request until the deleted pod exited the cluster. */
+	oldPodTerminatedMs: number;
+	/**
+	 * Elapsed ms from delete request until full recovery: replacement pod Ready,
+	 * deleted pod terminated, and optional HTTP readiness endpoint returning 200.
+	 */
+	readinessDurationMs: number;
 }
 
 export interface HelmBinaryRoundTripWorkflow {
@@ -213,7 +256,7 @@ export class HelmProbe {
 		return response;
 	}
 
-	async signIn(): Promise<{ version: string }> {
+	async signIn(options: { expectExistingOwner?: boolean } = {}): Promise<{ version: string }> {
 		const readinessDeadline = Date.now() + 30_000;
 		let ready = false;
 		let lastStatus = 0;
@@ -250,6 +293,11 @@ export class HelmProbe {
 		const needsOwnerSetup = userManagement.showSetupOnFirstLoad !== false;
 
 		if (needsOwnerSetup) {
+			if (options.expectExistingOwner) {
+				throw new Error(
+					'Expected existing owner account to persist across upgrade, but n8n requested initial owner setup',
+				);
+			}
 			const setupRes = await this.send('rest/owner/setup', {
 				method: 'POST',
 				data: {
@@ -338,28 +386,129 @@ export class HelmProbe {
 		}
 	}
 
-	async createEchoWebhookWorkflow(method: 'GET' | 'POST' = 'GET'): Promise<HelmWebhookWorkflow> {
+	async readWorkflow(workflowId: string): Promise<HelmWorkflowSnapshot> {
+		const response = await this.send(`rest/workflows/${workflowId}`);
+		const { body, text } = await parseJsonBody(response);
+		if (!response.ok()) {
+			throw new Error(
+				`GET rest/workflows/${workflowId} failed (${response.status()}): ${text.slice(0, 400)}`,
+			);
+		}
+		const data = unwrapData(body);
+		return {
+			id: toIdString(data.id),
+			name: typeof data.name === 'string' ? data.name : '',
+			active: data.active === true,
+		};
+	}
+
+	async createCredential(credential: {
+		name: string;
+		type: string;
+		data: Record<string, unknown>;
+	}): Promise<{ id: string; name: string }> {
+		const response = await this.send('rest/credentials', {
+			method: 'POST',
+			data: credential,
+		});
+		const { body, text } = await parseJsonBody(response);
+		if (!response.ok()) {
+			throw new Error(`POST rest/credentials failed (${response.status()}): ${text.slice(0, 400)}`);
+		}
+		const data = unwrapData(body);
+		const id = toIdString(data.id);
+		if (!id) {
+			throw new Error(`POST rest/credentials returned no credential id: ${text.slice(0, 400)}`);
+		}
+		return { id, name: credential.name };
+	}
+
+	async readCredentialWithData(credentialId: string): Promise<HelmCredentialSnapshot> {
+		const response = await this.send(`rest/credentials/${credentialId}?includeData=true`);
+		const { body, text } = await parseJsonBody(response);
+		if (!response.ok()) {
+			throw new Error(
+				`GET rest/credentials/${credentialId}?includeData=true failed (${response.status()}): ${text.slice(0, 400)}`,
+			);
+		}
+		const data = unwrapData(body);
+		return {
+			id: toIdString(data.id),
+			name: typeof data.name === 'string' ? data.name : '',
+			type: typeof data.type === 'string' ? data.type : '',
+			data: isRecord(data.data) ? data.data : {},
+		};
+	}
+
+	async readExecutionById(executionId: string): Promise<HelmExecutionDetail> {
+		const response = await this.send(`rest/executions/${executionId}`);
+		const { body, text } = await parseJsonBody(response);
+		if (!response.ok()) {
+			throw new Error(
+				`GET rest/executions/${executionId} failed (${response.status()}): ${text.slice(0, 400)}`,
+			);
+		}
+		const detail = unwrapData(body);
+		const parsedData: unknown =
+			typeof detail.data === 'string' ? flatted.parse(detail.data) : detail.data;
+		const resultData =
+			isRecord(parsedData) && isRecord(parsedData.resultData) ? parsedData.resultData : null;
+		const runData = resultData && isRecord(resultData.runData) ? resultData.runData : {};
+		return {
+			executionId: toIdString(detail.id),
+			workflowId: toIdString(detail.workflowId),
+			status: typeof detail.status === 'string' ? detail.status : '',
+			finished: detail.finished === true,
+			runData,
+		};
+	}
+
+	async createEchoWebhookWorkflow(
+		methodOrOptions:
+			| 'GET'
+			| 'POST'
+			| { method?: 'GET' | 'POST'; headerAuthCredential?: { id: string; name: string } } = 'GET',
+	): Promise<HelmWebhookWorkflow> {
+		const options =
+			typeof methodOrOptions === 'string' ? { method: methodOrOptions } : methodOrOptions;
+		const method = options.method ?? 'GET';
+		const headerAuthCredential = options.headerAuthCredential;
 		const suffix = nanoid(8).toLowerCase();
 		const webhookPath = `helm-webhook-${suffix}`;
+		const webhookParameters: Record<string, unknown> = {
+			httpMethod: method,
+			path: webhookPath,
+			responseMode: 'lastNode',
+			responseData: 'firstEntryJson',
+			options: {},
+		};
+		if (headerAuthCredential) {
+			webhookParameters.authentication = 'headerAuth';
+		}
+
+		const webhookNode: Record<string, unknown> = {
+			id: 'webhook',
+			name: 'Webhook',
+			type: 'n8n-nodes-base.webhook',
+			typeVersion: 2,
+			position: [0, 0],
+			webhookId: nanoid(12),
+			parameters: webhookParameters,
+		};
+		if (headerAuthCredential) {
+			webhookNode.credentials = {
+				httpHeaderAuth: {
+					id: headerAuthCredential.id,
+					name: headerAuthCredential.name,
+				},
+			};
+		}
+
 		const { id: workflowId, versionId } = await this.createWorkflow({
 			name: `Helm Probe Webhook (${suffix})`,
 			active: false,
 			nodes: [
-				{
-					id: 'webhook',
-					name: 'Webhook',
-					type: 'n8n-nodes-base.webhook',
-					typeVersion: 2,
-					position: [0, 0],
-					webhookId: nanoid(12),
-					parameters: {
-						httpMethod: method,
-						path: webhookPath,
-						responseMode: 'lastNode',
-						responseData: 'firstEntryJson',
-						options: {},
-					},
-				},
+				webhookNode,
 				{
 					id: 'set',
 					name: 'Edit Fields',
@@ -713,6 +862,195 @@ async function kubectl(
 	return stdout;
 }
 
+async function helmCli(
+	kubeConfigPath: string,
+	args: string[],
+	timeoutMs = 30_000,
+): Promise<string> {
+	const { stdout } = await execFileAsync('helm', args, {
+		env: { ...process.env, KUBECONFIG: kubeConfigPath },
+		encoding: 'utf8',
+		maxBuffer: 20 * 1024 * 1024,
+		timeout: timeoutMs,
+	});
+	return stdout;
+}
+
+/** Return Running, Ready, non-terminating pods matching `selector` with their UID and container images. */
+export async function getReadyPodDetails(
+	kubeConfigPath: string,
+	selector: string,
+): Promise<HelmPodSummary[]> {
+	const raw = await kubectl(kubeConfigPath, ['get', 'pods', '-l', selector, '-o', 'json']);
+	return parsePodStatuses(raw)
+		.filter((pod) => pod.ready)
+		.map(({ name, uid, containers }) => ({ name, uid, containers }));
+}
+
+/**
+ * Delete a pod and wait until Kubernetes creates a ready replacement pod,
+ * terminates the deleted pod, and (when provided) serves HTTP 200 on `readinessUrl`.
+ */
+export async function deletePodAndWaitForReplacement(
+	kubeConfigPath: string,
+	options: {
+		selector: string;
+		pod: HelmPodSummary;
+		initialPodUids: ReadonlySet<string>;
+		readinessUrl?: string;
+		timeoutMs?: number;
+		pollMs?: number;
+	},
+): Promise<HelmPodReplacementResult> {
+	const timeoutMs = options.timeoutMs ?? 180_000;
+	const pollMs = options.pollMs ?? 500;
+	const deleteStartedAt = Date.now();
+	const deadline = deleteStartedAt + timeoutMs;
+
+	await kubectl(
+		kubeConfigPath,
+		['delete', 'pod', options.pod.name, '--wait=false'],
+		Math.min(30_000, timeoutMs),
+	);
+
+	let replacementCreatedAt: number | undefined;
+	let podReadyAt: number | undefined;
+	let oldPodTerminatedAt: number | undefined;
+	let readyReplacementPod: HelmPodStatus | undefined;
+	let lastPods: HelmPodStatus[] = [];
+	let lastError: string | undefined;
+
+	while (Date.now() < deadline) {
+		const remainingMs = deadline - Date.now();
+		if (remainingMs <= 0) break;
+		try {
+			const raw = await kubectl(
+				kubeConfigPath,
+				['get', 'pods', '-l', options.selector, '-o', 'json'],
+				Math.min(30_000, Math.max(1_000, remainingMs)),
+			);
+			const now = Date.now();
+			lastPods = parsePodStatuses(raw);
+			lastError = undefined;
+
+			const state = evaluatePodReplacement(lastPods, options.pod.uid, options.initialPodUids);
+			if (state.replacementPod && replacementCreatedAt === undefined) {
+				replacementCreatedAt = now;
+			}
+			if (state.readyReplacementPod) {
+				podReadyAt ??= now;
+			} else {
+				podReadyAt = undefined;
+			}
+			if (state.oldPodPresent) {
+				oldPodTerminatedAt = undefined;
+			} else {
+				oldPodTerminatedAt ??= now;
+			}
+
+			if (state.readyReplacementPod && !state.oldPodPresent) {
+				readyReplacementPod = state.readyReplacementPod;
+				break;
+			}
+		} catch (error) {
+			lastError = error instanceof Error ? error.message : String(error);
+		}
+
+		const waitMs = Math.min(pollMs, Math.max(0, deadline - Date.now()));
+		if (waitMs > 0) {
+			await sleep(waitMs);
+		}
+	}
+
+	if (!readyReplacementPod || podReadyAt === undefined || oldPodTerminatedAt === undefined) {
+		const podSummary = lastPods
+			.map(
+				(pod) =>
+					`${pod.name} (uid=${pod.uid}, phase=${pod.phase}, ready=${pod.ready}, terminating=${pod.terminating})`,
+			)
+			.join('; ');
+		const errorDetail = lastError ? ` Last kubectl error: ${lastError}` : '';
+		throw new Error(
+			`Replacement for pod ${options.pod.name} (selector "${options.selector}") did not become ready and replace the deleted pod within ${timeoutMs}ms. Pods: [${podSummary}].${errorDetail}`,
+		);
+	}
+
+	if (options.readinessUrl) {
+		const remainingMs = deadline - Date.now();
+		if (remainingMs <= 0) {
+			throw new Error(
+				`Timed out before checking readiness endpoint ${options.readinessUrl}/healthz/readiness after pod ${options.pod.name} replacement`,
+			);
+		}
+		await pollHealthEndpoint(options.readinessUrl, remainingMs, undefined, pollMs);
+	}
+
+	const readyCompleteAt = Date.now();
+
+	return {
+		deletedPod: options.pod,
+		replacementPod: {
+			name: readyReplacementPod.name,
+			uid: readyReplacementPod.uid,
+			containers: readyReplacementPod.containers,
+		},
+		replacementCreatedMs: (replacementCreatedAt ?? podReadyAt) - deleteStartedAt,
+		podReadyMs: podReadyAt - deleteStartedAt,
+		oldPodTerminatedMs: oldPodTerminatedAt - deleteStartedAt,
+		readinessDurationMs: readyCompleteAt - deleteStartedAt,
+	};
+}
+
+/** Record pod replacement and readiness durations in Playwright test annotations and output. */
+export function recordPodReplacementMetrics(
+	component: 'worker' | 'webhook-processor',
+	result: HelmPodReplacementResult,
+): void {
+	test.info().annotations.push(
+		{ type: `${component}-deleted-pod`, description: result.deletedPod.name },
+		{ type: `${component}-replacement-pod`, description: result.replacementPod.name },
+		{
+			type: `${component}-replacement-created-ms`,
+			description: String(result.replacementCreatedMs),
+		},
+		{
+			type: `${component}-pod-ready-ms`,
+			description: String(result.podReadyMs),
+		},
+		{
+			type: `${component}-old-pod-terminated-ms`,
+			description: String(result.oldPodTerminatedMs),
+		},
+		{
+			type: `${component}-readiness-duration-ms`,
+			description: String(result.readinessDurationMs),
+		},
+	);
+	console.log(
+		`[helm-replacement] component=${component} deleted=${result.deletedPod.name} replacement=${result.replacementPod.name} replacementCreatedMs=${result.replacementCreatedMs} podReadyMs=${result.podReadyMs} oldPodTerminatedMs=${result.oldPodTerminatedMs} readinessDurationMs=${result.readinessDurationMs}`,
+	);
+}
+
+/** Return the UID of a PersistentVolumeClaim in the active namespace. */
+export async function getPvcUid(kubeConfigPath: string, pvcName: string): Promise<string> {
+	return (
+		await kubectl(kubeConfigPath, ['get', 'pvc', pvcName, '-o', 'jsonpath={.metadata.uid}'])
+	).trim();
+}
+
+/** Return the current Helm release revision number (e.g. 1 after install, 2 after upgrade). */
+export async function getHelmReleaseRevision(
+	kubeConfigPath: string,
+	releaseName = 'n8n',
+): Promise<number> {
+	const raw = await helmCli(kubeConfigPath, ['status', releaseName, '-o', 'json']);
+	const parsed: unknown = JSON.parse(raw);
+	if (!isRecord(parsed) || typeof parsed.version !== 'number') {
+		throw new Error(`Unexpected helm status output for "${releaseName}": ${raw.slice(0, 300)}`);
+	}
+	return parsed.version;
+}
+
 /** Match an execution log message for an exact execution ID (and optional Bull job ID). */
 export function executionLogPattern(
 	prefix: 'Enqueued execution' | 'Worker started execution' | 'Worker finished execution',
@@ -970,6 +1308,11 @@ function parseHelmStackInfoFile(filePath: string): HelmStackInfo {
 		mainPods,
 		webhookUrl: typeof parsed.webhookUrl === 'string' ? parsed.webhookUrl : undefined,
 		s3,
+		n8nImage: typeof parsed.n8nImage === 'string' ? parsed.n8nImage : undefined,
+		upgradeTargetImage:
+			typeof parsed.upgradeTargetImage === 'string' ? parsed.upgradeTargetImage : undefined,
+		helmChartRepo: typeof parsed.helmChartRepo === 'string' ? parsed.helmChartRepo : undefined,
+		helmChartRef: typeof parsed.helmChartRef === 'string' ? parsed.helmChartRef : undefined,
 	};
 }
 
@@ -986,6 +1329,7 @@ async function attachFailureDiagnostics(kubeConfigPath: string): Promise<void> {
 	const snapshots: Array<[string, string[]]> = [
 		['k8s-pods.txt', ['get', 'pods', '-o', 'wide']],
 		['k8s-services.txt', ['get', 'svc', '-o', 'wide']],
+		['k8s-pvc.txt', ['get', 'pvc', '-o', 'wide']],
 		['k8s-events.txt', ['get', 'events', '--sort-by=.lastTimestamp']],
 		[
 			'k8s-n8n-logs.txt',
@@ -1003,6 +1347,15 @@ async function attachFailureDiagnostics(kubeConfigPath: string): Promise<void> {
 		} catch {
 			// Best-effort failure diagnostics
 		}
+	}
+
+	try {
+		const history = await helmCli(kubeConfigPath, ['history', 'n8n']);
+		if (history.trim()) {
+			await testInfo.attach('helm-history.txt', { body: history, contentType: 'text/plain' });
+		}
+	} catch {
+		// Best-effort failure diagnostics
 	}
 }
 
