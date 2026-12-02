@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, posix } from 'node:path';
 
 const instanceAiRequire = createRequire(
-	new URL('../../@n8n/instance-ai/package.json', import.meta.url),
+	new URL('../../../@n8n/instance-ai/package.json', import.meta.url),
 );
 const { PORTABLE_WORKSPACE_ROOT } = instanceAiRequire('@n8n/agents/sandbox');
 const { buildKnowledgeBaseWorkspaceBundle } = instanceAiRequire(
@@ -15,11 +15,15 @@ const { TSCONFIG_JSON, WORKFLOW_DIAGNOSTICS_FILENAME, loadWorkflowDiagnosticsWor
 	instanceAiRequire('./dist/workspace/sandbox-typescript');
 
 async function main(directory) {
-	if (!directory) throw new Error('Pass an output directory');
+	if (!directory) {
+		throw new Error('Pass an output directory');
+	}
+
 	const { files, contentHash } = await buildKnowledgeBaseWorkspaceBundle({
 		root: PORTABLE_WORKSPACE_ROOT,
 		logger: console,
 	});
+
 	const workspaceFiles = new Map([
 		...files,
 		[posix.join(PORTABLE_WORKSPACE_ROOT, 'package.json'), PACKAGE_JSON],
@@ -38,6 +42,7 @@ async function main(directory) {
 			})}\n`,
 		],
 	]);
+
 	for (const [path, content] of workspaceFiles) {
 		const destination = join(directory, posix.relative(PORTABLE_WORKSPACE_ROOT, path));
 		await mkdir(dirname(destination), { recursive: true });

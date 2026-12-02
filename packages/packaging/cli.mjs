@@ -19,7 +19,7 @@ if (!/^[a-z][a-z0-9-]*$/.test(values.recipe ?? '') || !values.version || !values
 	);
 }
 
-const { default: recipe } = await import(`./recipes/${values.recipe}.mjs`);
+const { default: recipe } = await import(`./recipes/${values.recipe}/index.mjs`);
 const result = await packVolume(recipe, {
 	version: values.version,
 	inputDirectory: values.input && resolve(values.input),

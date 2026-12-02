@@ -5,7 +5,8 @@ GNU tar, gzip, and Python 3 on a filesystem that supports `SEEK_HOLE`.
 
 ## Add a recipe
 
-Add an ES module to `recipes/` with a default export that provides:
+Add a directory under `recipes/` for the recipe and its files. Its `index.mjs`
+must have a default export that provides:
 
 - `name(version)`: Return the volume name without `.tar.gz`.
 - `stage({ directory, inputDirectory, version, run })`: Populate the empty
@@ -24,19 +25,19 @@ if GNU tar is installed under that name.
 ## Build the Assistant volume locally
 
 Start with a built checkout and an empty working directory. The recipe needs
-Docker and uses the Linux AMD64 Node 24 image for installation and smoke testing.
+Docker Buildx. Its Dockerfile uses a Linux AMD64 Node 24 base image for
+installation and smoke testing.
 
 ```sh
 work=$(mktemp -d)
 version=3.0.0-local
-node packages/packaging/recipes/stage-assistant-volume.mjs "$work/input"
+node packages/packaging/recipes/assistant/stage-input.mjs "$work/input"
 node packages/packaging/cli.mjs --recipe assistant --version "$version" \
   --input "$work/input" --output "$work/output"
 ```
 
 The smoke test links `node_modules` from a read-only mount and builds a sample
 workflow with networking disabled. It does not create a sandbox on stage.
-If Docker runs in a VM, set `TMPDIR` to a directory that the VM can mount.
 
 The packer produces the same digest for the same staged files. The Assistant
 recipe installs without a lockfile, so fresh installs can resolve different
