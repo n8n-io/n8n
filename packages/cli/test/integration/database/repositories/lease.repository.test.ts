@@ -460,7 +460,7 @@ describe('LeaseRepository', () => {
 		});
 
 		it.runIf(process.env.DB_TYPE === 'postgresdb')(
-			'checks the session against the statement time, not the transaction start',
+			'checks the session against the time of evaluation, not the transaction start',
 			async () => {
 				const shortLived = await insertSession(1000);
 				await heldRow({ leaseSessionId: shortLived });
