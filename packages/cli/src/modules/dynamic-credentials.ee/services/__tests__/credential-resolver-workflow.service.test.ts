@@ -1102,6 +1102,63 @@ describe('CredentialResolverWorkflowService', () => {
 					expect(mockWorkflowFinderService.findWorkflowForUser).toHaveBeenCalledTimes(1);
 				});
 
+				it('throws NotFoundError when the user has neither workflow:read nor workflow:execute-chat access', async () => {
+					const unauthorizedUser = { id: 'unrelated-user-1' } as unknown as User;
+					mockWorkflowFinderService.findWorkflowForUser
+						.mockResolvedValueOnce(null)
+						.mockResolvedValueOnce(null);
+
+					await expect(
+						service.getWorkflowStatus('workflow-1', credentialContext, { user: unauthorizedUser }),
+					).rejects.toThrow('Workflow not found');
+				});
+
+				it('traverses sub-workflows referenced in activeVersion.nodes only (not unpublished draft nodes)', async () => {
+					const chatUser = { id: 'chat-user-1' } as unknown as User;
+					mockWorkflowFinderService.findWorkflowForUser
+						.mockResolvedValueOnce(null)
+						.mockResolvedValueOnce(
+							createMockWorkflow({
+								id: 'workflow-1',
+								nodes: [
+									chatTriggerNode(),
+									createExecuteWorkflowNode({ value: 'sub-draft' }, { id: 'exec-draft' }),
+								],
+								activeVersion: {
+									nodes: [
+										chatTriggerNode(),
+										createExecuteWorkflowNode({ value: 'sub-published' }, { id: 'exec-pub' }),
+									],
+								} as unknown as WorkflowHistory,
+								settings: { credentialResolverId: 'resolver-1' },
+							}),
+						);
+					mockWorkflowsById({
+						'sub-published': createMockWorkflow({
+							id: 'sub-published',
+							nodes: [nodeWithCredential('cred-sub-published')],
+							settings: { credentialResolverId: 'resolver-1' },
+						}),
+						'sub-draft': createMockWorkflow({
+							id: 'sub-draft',
+							nodes: [nodeWithCredential('cred-sub-draft')],
+							settings: { credentialResolverId: 'resolver-1' },
+						}),
+					});
+					mockFindReturning([
+						createMockCredential({ id: 'cred-sub-published' }),
+						createMockCredential({ id: 'cred-sub-draft' }),
+					]);
+
+					const result = await service.getWorkflowStatus('workflow-1', credentialContext, {
+						user: chatUser,
+					});
+
+					expect(result.map((s) => s.credentialId)).toEqual(['cred-sub-published']);
+					expect(mockWorkflowRepository.get).toHaveBeenCalledWith({ id: 'sub-published' });
+					expect(mockWorkflowRepository.get).not.toHaveBeenCalledWith({ id: 'sub-draft' });
+				});
+
 				it('throws NotFoundError for a chat-only user when the workflow has no activeVersion', async () => {
 					const chatUser = { id: 'chat-user-1' } as unknown as User;
 					mockWorkflowFinderService.findWorkflowForUser

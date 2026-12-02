@@ -43,7 +43,7 @@ type ResolvedResolver = {
 	resolverConfig: Record<string, unknown>;
 };
 
-export type WorkflowForStatusCheck = {
+type WorkflowForStatusCheck = {
 	workflow: WorkflowEntity;
 	nodes: INode[];
 };
@@ -55,40 +55,6 @@ function hasAvailableChatTrigger(nodes: INode[]): boolean {
 			node.type === CHAT_TRIGGER_NODE_TYPE &&
 			node.parameters?.availableInChat === true,
 	);
-}
-
-/**
- * Finds a workflow an authenticated user can inspect for execution status.
- *
- * Users with `workflow:read` keep the default behavior (the persisted workflow
- * and its nodes). Chat-only users (`workflow:execute-chat` without
- * `workflow:read`) can only check published Chat Hub workflows and inspect
- * `activeVersion.nodes`, so unpublished drafts and non-chat workflows stay hidden.
- */
-export async function findWorkflowForStatusCheck(
-	workflowFinderService: WorkflowFinderService,
-	workflowId: string,
-	user: User,
-): Promise<WorkflowForStatusCheck | null> {
-	const workflow = await workflowFinderService.findWorkflowForUser(workflowId, user, [
-		'workflow:read',
-	]);
-	if (workflow) {
-		return { workflow, nodes: workflow.nodes ?? [] };
-	}
-
-	const chatWorkflow = await workflowFinderService.findWorkflowForUser(
-		workflowId,
-		user,
-		['workflow:execute-chat'],
-		{ includeActiveVersion: true, publishHistory: 'none' },
-	);
-	const publishedNodes = chatWorkflow?.activeVersion?.nodes;
-	if (!chatWorkflow || !publishedNodes || !hasAvailableChatTrigger(publishedNodes)) {
-		return null;
-	}
-
-	return { workflow: chatWorkflow, nodes: publishedNodes };
 }
 
 function isCredentialStatus(obj: unknown): obj is CredentialStatus {
@@ -217,6 +183,39 @@ export class CredentialResolverWorkflowService {
 	}
 
 	/**
+	 * Finds a workflow an authenticated user can inspect for execution status.
+	 *
+	 * Users with `workflow:read` keep the default behavior (the persisted workflow
+	 * and its nodes). Chat-only users (`workflow:execute-chat` without
+	 * `workflow:read`) can only check published Chat Hub workflows and inspect
+	 * `activeVersion.nodes`, so unpublished drafts and non-chat workflows stay hidden.
+	 */
+	private async findWorkflowForStatusCheck(
+		workflowId: string,
+		user: User,
+	): Promise<WorkflowForStatusCheck | null> {
+		const workflow = await this.workflowFinderService.findWorkflowForUser(workflowId, user, [
+			'workflow:read',
+		]);
+		if (workflow) {
+			return { workflow, nodes: workflow.nodes ?? [] };
+		}
+
+		const chatWorkflow = await this.workflowFinderService.findWorkflowForUser(
+			workflowId,
+			user,
+			['workflow:execute-chat'],
+			{ includeActiveVersion: true, publishHistory: 'none' },
+		);
+		const publishedNodes = chatWorkflow?.activeVersion?.nodes;
+		if (!chatWorkflow || !publishedNodes || !hasAvailableChatTrigger(publishedNodes)) {
+			return null;
+		}
+
+		return { workflow: chatWorkflow, nodes: publishedNodes };
+	}
+
+	/**
 	 * Recursively walks a workflow and its sub-workflows, recording every resolvable-credential id
 	 * on an enabled node, mapped to the effective resolver of the workflow it was found in.
 	 * Disabled nodes are skipped so their accounts never appear in the status result. When
@@ -254,20 +253,22 @@ export class CredentialResolverWorkflowService {
 		let defaultNodes: INode[];
 
 		if (isRoot && user) {
-			const access = await findWorkflowForStatusCheck(this.workflowFinderService, workflowId, user);
-			workflow = access?.workflow ?? null;
-			defaultNodes = access?.nodes ?? [];
-		} else {
-			workflow = await this.workflowRepository.get({ id: workflowId });
-			defaultNodes = workflow?.nodes ?? [];
-		}
-
-		if (!workflow) {
-			if (isRoot) {
+			const access = await this.findWorkflowForStatusCheck(workflowId, user);
+			if (!access) {
 				throw new NotFoundError('Workflow not found');
 			}
-			// A referenced sub-workflow may have been deleted; skip it rather than failing the check.
-			return;
+			workflow = access.workflow;
+			defaultNodes = access.nodes;
+		} else {
+			workflow = await this.workflowRepository.get({ id: workflowId });
+			if (!workflow) {
+				if (isRoot) {
+					throw new NotFoundError('Workflow not found');
+				}
+				// A referenced sub-workflow may have been deleted; skip it rather than failing the check.
+				return;
+			}
+			defaultNodes = workflow.nodes ?? [];
 		}
 
 		const resolverId = this.dynamicCredentialsProxy.getEffectiveResolverId(workflow.settings);

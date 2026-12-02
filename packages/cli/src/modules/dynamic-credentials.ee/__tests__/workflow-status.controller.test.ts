@@ -1,15 +1,12 @@
 import type { Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import type { WorkflowEntity, WorkflowHistory } from '@n8n/db';
 import type { Request, Response } from 'express';
-import { CHAT_TRIGGER_NODE_TYPE } from 'n8n-workflow';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 import type { DynamicCredentialCorsService } from '../services/dynamic-credential-cors.service';
 import type { DynamicCredentialWebService } from '../services/dynamic-credential-web.service';
 import { WorkflowStatusController } from '../workflow-status.controller';
 import type { CredentialResolverWorkflowService } from '../services/credential-resolver-workflow.service';
 import type { UrlService } from '@n8n/backend-services';
-import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import type { GlobalConfig } from '@n8n/config';
 
 vi.mock('../utils', () => ({
@@ -23,7 +20,6 @@ describe('WorkflowStatusController', () => {
 	let mockGlobalConfig: Mocked<GlobalConfig>;
 	let mockDynamicCredentialCorsService: Mocked<DynamicCredentialCorsService>;
 	let mockDynamicCredentialWebService: Mocked<DynamicCredentialWebService>;
-	let mockWorkflowFinderService: Mocked<WorkflowFinderService>;
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -54,35 +50,35 @@ describe('WorkflowStatusController', () => {
 			metadata: {},
 		});
 
-		mockWorkflowFinderService = mock<WorkflowFinderService>();
-		// Default: caller can access the workflow
-		mockWorkflowFinderService.findWorkflowForUser.mockResolvedValue(mock<WorkflowEntity>());
-
 		controller = new WorkflowStatusController(
 			mockService,
 			mockUrlService,
 			mockGlobalConfig,
 			mockDynamicCredentialCorsService,
 			mockDynamicCredentialWebService,
-			mockWorkflowFinderService,
 		);
 	});
 
 	describe('in-app access control', () => {
-		it('returns 404 when an authenticated user cannot access the workflow', async () => {
-			mockWorkflowFinderService.findWorkflowForUser.mockResolvedValue(null);
+		it('passes the authenticated session user to getWorkflowStatus and propagates 404', async () => {
+			mockService.getWorkflowStatus.mockRejectedValue(new NotFoundError('Workflow not found'));
+			const user = { id: 'user-123' };
 			const req = mock<Request>();
 			req.params = { workflowId: 'foreign-workflow' };
 			req.headers = { authorization: 'Bearer token-123' };
 			// in-app session caller carries a user (set as own prop, as auth middleware does)
-			(req as unknown as { user?: unknown }).user = { id: 'user-123' };
+			(req as unknown as { user?: unknown }).user = user;
 			const res = mock<Response>();
 
 			await expect(controller.checkWorkflowForExecution(req, res)).rejects.toThrow(NotFoundError);
-			expect(mockService.getWorkflowStatus).not.toHaveBeenCalled();
+			expect(mockService.getWorkflowStatus).toHaveBeenCalledWith(
+				'foreign-workflow',
+				expect.any(Object),
+				{ user },
+			);
 		});
 
-		it('skips the user access check for external (token-only) callers', async () => {
+		it('passes undefined user for external (token-only) callers', async () => {
 			mockService.getWorkflowStatus.mockResolvedValue([]);
 			const req = mock<Request>();
 			req.params = { workflowId: 'wf-1' };
@@ -92,118 +88,9 @@ describe('WorkflowStatusController', () => {
 			const res = mock<Response>();
 
 			await controller.checkWorkflowForExecution(req, res);
-			expect(mockWorkflowFinderService.findWorkflowForUser).not.toHaveBeenCalled();
-			expect(mockService.getWorkflowStatus).toHaveBeenCalled();
-		});
-
-		it('keeps workflow:read as the default check without falling back to workflow:execute-chat', async () => {
-			mockService.getWorkflowStatus.mockResolvedValue([]);
-			const user = { id: 'reader-1' };
-			const req = mock<Request>();
-			req.params = { workflowId: 'wf-1' };
-			req.headers = { authorization: 'Bearer token-123' };
-			(req as unknown as { user?: unknown }).user = user;
-			const res = mock<Response>();
-
-			await controller.checkWorkflowForExecution(req, res);
-
-			expect(mockWorkflowFinderService.findWorkflowForUser).toHaveBeenCalledTimes(1);
-			expect(mockWorkflowFinderService.findWorkflowForUser).toHaveBeenCalledWith('wf-1', user, [
-				'workflow:read',
-			]);
-			expect(mockService.getWorkflowStatus).toHaveBeenCalled();
-		});
-
-		it('allows a Chat user with workflow:execute-chat access to check a published Chat Hub workflow', async () => {
-			mockService.getWorkflowStatus.mockResolvedValue([]);
-			const publishedChatWorkflow = mock<WorkflowEntity>({
-				activeVersion: mock<WorkflowHistory>({
-					nodes: [
-						{
-							id: 'trigger-1',
-							name: 'Chat Trigger',
-							type: CHAT_TRIGGER_NODE_TYPE,
-							typeVersion: 1.4,
-							position: [0, 0],
-							disabled: false,
-							parameters: { availableInChat: true },
-						},
-					],
-				}),
+			expect(mockService.getWorkflowStatus).toHaveBeenCalledWith('wf-1', expect.any(Object), {
+				user: undefined,
 			});
-			mockWorkflowFinderService.findWorkflowForUser
-				.mockResolvedValueOnce(null)
-				.mockResolvedValueOnce(publishedChatWorkflow);
-			const user = { id: 'chat-user-1' };
-			const req = mock<Request>();
-			req.params = { workflowId: 'chat-wf-1' };
-			req.headers = { authorization: 'Bearer token-123' };
-			(req as unknown as { user?: unknown }).user = user;
-			const res = mock<Response>();
-
-			await controller.checkWorkflowForExecution(req, res);
-
-			expect(mockWorkflowFinderService.findWorkflowForUser).toHaveBeenNthCalledWith(
-				1,
-				'chat-wf-1',
-				user,
-				['workflow:read'],
-			);
-			expect(mockWorkflowFinderService.findWorkflowForUser).toHaveBeenNthCalledWith(
-				2,
-				'chat-wf-1',
-				user,
-				['workflow:execute-chat'],
-				{ includeActiveVersion: true, publishHistory: 'none' },
-			);
-			expect(mockService.getWorkflowStatus).toHaveBeenCalledWith('chat-wf-1', expect.any(Object), {
-				user,
-			});
-		});
-
-		it('returns 404 when a Chat user targets an unpublished workflow', async () => {
-			const unpublishedWorkflow = mock<WorkflowEntity>({
-				activeVersion: null,
-			});
-			mockWorkflowFinderService.findWorkflowForUser
-				.mockResolvedValueOnce(null)
-				.mockResolvedValueOnce(unpublishedWorkflow);
-			const req = mock<Request>();
-			req.params = { workflowId: 'draft-wf-1' };
-			req.headers = { authorization: 'Bearer token-123' };
-			(req as unknown as { user?: unknown }).user = { id: 'chat-user-1' };
-			const res = mock<Response>();
-
-			await expect(controller.checkWorkflowForExecution(req, res)).rejects.toThrow(NotFoundError);
-			expect(mockService.getWorkflowStatus).not.toHaveBeenCalled();
-		});
-
-		it('returns 404 when a Chat user targets a published non-chat workflow', async () => {
-			const publishedNonChatWorkflow = mock<WorkflowEntity>({
-				activeVersion: mock<WorkflowHistory>({
-					nodes: [
-						{
-							id: 'http-1',
-							name: 'HTTP Request',
-							type: 'n8n-nodes-base.httpRequest',
-							typeVersion: 1,
-							position: [0, 0],
-							parameters: {},
-						},
-					],
-				}),
-			});
-			mockWorkflowFinderService.findWorkflowForUser
-				.mockResolvedValueOnce(null)
-				.mockResolvedValueOnce(publishedNonChatWorkflow);
-			const req = mock<Request>();
-			req.params = { workflowId: 'non-chat-wf-1' };
-			req.headers = { authorization: 'Bearer token-123' };
-			(req as unknown as { user?: unknown }).user = { id: 'chat-user-1' };
-			const res = mock<Response>();
-
-			await expect(controller.checkWorkflowForExecution(req, res)).rejects.toThrow(NotFoundError);
-			expect(mockService.getWorkflowStatus).not.toHaveBeenCalled();
 		});
 	});
 
