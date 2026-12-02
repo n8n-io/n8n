@@ -1,4 +1,4 @@
-import { DateTime, Interval } from 'luxon';
+import { DateTime } from 'luxon';
 import type {
 	IDataObject,
 	IExecuteFunctions,
@@ -29,37 +29,8 @@ interface IToIsoLike {
 	toISO: () => string | null;
 }
 
-const ISO_DATE_TIME_REGEX =
-	/^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:[Zz]|[+-]\d{2}(?::?\d{2})?)?$/;
-
-const ISO_DATE_TIME_WITH_OFFSET_REGEX =
-	/^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:[Zz]|[+-]\d{2}(?::?\d{2})?)$/;
-
-const ISO_TIME_WITH_OFFSET_REGEX =
-	/^\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:[Zz]|[+-]\d{2}(?::?\d{2})?)$/;
-
 function isToIsoLike(value: object): value is IToIsoLike {
 	return 'toISO' in value && typeof value.toISO === 'function';
-}
-
-function extractIntervalIso(value: Interval): string | null {
-	if (!value.isValid) {
-		return null;
-	}
-	// Core cleanupParameterData converts nested Luxon DateTime fields (s/e) to ISO strings,
-	// which breaks value.toISO() at runtime when read via getNodeParameter('options').
-	const start: unknown = value.start;
-	const end: unknown = value.end;
-	if (typeof start === 'string' && typeof end === 'string') {
-		return `${start}/${end}`;
-	}
-	return value.toISO();
-}
-
-function parseIsoString(value: string): DateTime | undefined {
-	// Keep the value's own timezone offset; fall back to UTC when no offset is present.
-	const parsed = DateTime.fromISO(value, { setZone: true, zone: 'utc' });
-	return parsed.isValid ? parsed : undefined;
 }
 
 function formatDateTimeForParameterType(
@@ -86,31 +57,6 @@ function formatDateTimeForParameterType(
 	}
 }
 
-function serializeStringParameterValue(value: string, parameterType: string): string {
-	// Core cleanupParameterData converts nested Luxon DateTime values (such as {{ $now }} and
-	// {{ $today }}) to ISO strings before execute() runs. Normalize ISO strings when they carry
-	// components the target BigQuery type rejects, and leave other strings untouched.
-	if (
-		(parameterType === 'DATE' && ISO_DATE_TIME_REGEX.test(value)) ||
-		(parameterType === 'DATETIME' && ISO_DATE_TIME_WITH_OFFSET_REGEX.test(value)) ||
-		(parameterType === 'TIME' &&
-			(ISO_DATE_TIME_REGEX.test(value) || ISO_TIME_WITH_OFFSET_REGEX.test(value)))
-	) {
-		const parsed = parseIsoString(value);
-		if (parsed) {
-			return formatDateTimeForParameterType(parsed, parameterType, value);
-		}
-	}
-
-	if (parameterType === 'JSON' && ISO_DATE_TIME_WITH_OFFSET_REGEX.test(value)) {
-		if (parseIsoString(value)) {
-			return JSON.stringify(value);
-		}
-	}
-
-	return value;
-}
-
 function serializeQueryParameterValue(
 	value: unknown,
 	parameterType: string,
@@ -120,14 +66,10 @@ function serializeQueryParameterValue(
 		return null;
 	}
 	if (typeof value === 'string') {
-		return serializeStringParameterValue(value, parameterType);
+		return value;
 	}
 	if (typeof value === 'object') {
 		if (parameterType === 'JSON') {
-			if (isToIsoLike(value) && !('toJSON' in value && typeof value.toJSON === 'function')) {
-				const isoValue = Interval.isInterval(value) ? extractIntervalIso(value) : value.toISO();
-				return JSON.stringify(typeof isoValue === 'string' ? isoValue : null);
-			}
 			const serialized = JSON.stringify(value);
 			return serialized ?? null;
 		}
@@ -143,13 +85,14 @@ function serializeQueryParameterValue(
 			return value.toString('base64');
 		}
 		if (isToIsoLike(value)) {
-			const isoValue = Interval.isInterval(value) ? extractIntervalIso(value) : value.toISO();
+			const isoValue = value.toISO();
 			if (typeof isoValue !== 'string') {
 				return String(value);
 			}
 			if (parameterType === 'DATE' || parameterType === 'DATETIME' || parameterType === 'TIME') {
-				const parsed = parseIsoString(isoValue);
-				if (parsed) {
+				// Keep the Luxon value's own zone; fall back to UTC when no offset is present.
+				const parsed = DateTime.fromISO(isoValue, { setZone: true, zone: 'utc' });
+				if (parsed.isValid) {
 					return formatDateTimeForParameterType(parsed, parameterType, isoValue);
 				}
 			}
