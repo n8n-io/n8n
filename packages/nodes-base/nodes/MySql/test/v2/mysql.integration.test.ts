@@ -578,6 +578,21 @@ describe('MySQL Integration - Insert with LOAD DATA', () => {
 		},
 	);
 
+	test('loads BIT values into a table whose name has a quote, also with NO_BACKSLASH_ESCAPES', async () => {
+		const sqlMode = String(await readGlobal('sql_mode'));
+		await withGlobal('sql_mode', `${sqlMode},NO_BACKSLASH_ESCAPES`, async () => {
+			const table = "it's";
+			await admin.query("DROP TABLE IF EXISTS `it's`");
+			await admin.query("CREATE TABLE `it's` (id INT PRIMARY KEY, w BIT(8))");
+
+			const result = await loadRows(table, [{ id: 1, w: 1 }]);
+
+			expect(result[0][0].json).toEqual({ affectedRows: 1, warnings: [] });
+			const [[row]] = await admin.query<mysql2.RowDataPacket[]>("SELECT HEX(w) AS w FROM `it's`");
+			expect(row.w).toBe('1');
+		});
+	});
+
 	test('loads BIT values as a user with only INSERT rights', async () => {
 		const table = await createTable('id INT PRIMARY KEY, f BIT(1), w BIT(8)');
 		await admin.query("CREATE USER IF NOT EXISTS 'insert_only'@'%' IDENTIFIED BY 'insert_only'");

@@ -7,7 +7,7 @@ import { Readable } from 'node:stream';
 import { generatePairedItemData } from '@utils/utilities';
 
 import type { Mysql2Pool, Mysql2PoolConnection } from './interfaces';
-import { escapeSqlIdentifier, parseMySqlError } from './utils';
+import { SQL_IDENTIFIER_PART, escapeSqlIdentifier, parseMySqlError } from './utils';
 
 // mysql2 sends each stream chunk as one packet, and the server checks each packet against max_allowed_packet
 const CHUNK_SIZE = 64 * 1024;
@@ -88,15 +88,16 @@ async function findBitColumns(
 	{ table, columns }: LoadDataRequest,
 ): Promise<Set<string>> {
 	// The same parts as escapeSqlIdentifier, without the quotes
-	const parts = (table.match(/(`(?:[^`]|``)*`|[^.`]+)/g) ?? []).map((part) => {
+	const parts = (table.match(SQL_IDENTIFIER_PART) ?? []).map((part) => {
 		const name = part.trim();
 		return name.startsWith('`') && name.endsWith('`')
 			? name.slice(1, -1).replace(/``/g, '`')
 			: name;
 	});
-	const [rows] = await connection.query<RowDataPacket[]>(
+	// execute sends the database and table names as bound parameters
+	const [rows] = await connection.execute<RowDataPacket[]>(
 		"SELECT COLUMN_NAME AS name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = COALESCE(?, DATABASE()) AND TABLE_NAME = ? AND DATA_TYPE = 'bit'",
-		[parts.length > 1 ? parts.at(-2) : null, parts.at(-1)],
+		[parts.length > 1 ? (parts.at(-2) ?? null) : null, parts.at(-1) ?? null],
 	);
 	const bit = new Set(rows.map(({ name }) => String(name).toLowerCase()));
 	// escapeSqlIdentifier trims the name, so the match trims it too

@@ -40,8 +40,11 @@ function toIdentifierText(value: unknown, paramNumber: string): string {
 	return String(value);
 }
 
+// One part of a dotted name: a quoted part, or a run without dots and backticks
+export const SQL_IDENTIFIER_PART = /(`(?:[^`]|``)*`|[^.`]+)/g;
+
 export function escapeSqlIdentifier(identifier: string): string {
-	const parts = identifier.match(/(`(?:[^`]|``)*`|[^.`]+)/g) ?? [];
+	const parts = identifier.match(SQL_IDENTIFIER_PART) ?? [];
 
 	return parts
 		.map((part) => {

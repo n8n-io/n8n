@@ -1914,11 +1914,13 @@ describe('Test MySql V2, operations', () => {
 				rollback: vi.fn(),
 				release: vi.fn(),
 				destroy: vi.fn(),
+				// No BIT column
+				execute: vi.fn(async () => [[]]),
 				query: vi.fn(
 					async (
 						options: string | { sql: string; infileStreamFactory: (path: string) => Readable },
 					) => {
-						// SHOW COLUMNS finds no BIT column, and SET has no result
+						// SET has no result
 						if (typeof options === 'string') return [[]];
 						const data = Buffer.concat(await options.infileStreamFactory('').toArray()).toString();
 						loads.push({ sql: options.sql, data });

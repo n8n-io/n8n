@@ -140,13 +140,14 @@ function createFakePool({
 		beginTransaction: async () => {
 			log.push('BEGIN');
 		},
-		query: async (options: string | LoadOptions, values?: unknown[]) => {
-			if (typeof options === 'string' && options.includes('information_schema.COLUMNS')) {
-				log.push(BIT_COLUMNS);
-				bitColumnsValues = values;
-				if (bitColumns instanceof Error) throw bitColumns;
-				return [bitColumns];
-			}
+		execute: async (sql: string, values: unknown[]) => {
+			if (!sql.includes('information_schema.COLUMNS')) throw new Error(`Unexpected ${sql}`);
+			log.push(BIT_COLUMNS);
+			bitColumnsValues = values;
+			if (bitColumns instanceof Error) throw bitColumns;
+			return [bitColumns];
+		},
+		query: async (options: string | LoadOptions) => {
 			if (typeof options === 'string') {
 				log.push(options);
 				if (options === NO_NOTES) {
