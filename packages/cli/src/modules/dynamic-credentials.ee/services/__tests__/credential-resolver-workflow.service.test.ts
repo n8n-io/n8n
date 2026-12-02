@@ -1176,6 +1176,26 @@ describe('CredentialResolverWorkflowService', () => {
 					).rejects.toThrow('Workflow not found');
 				});
 
+				it('throws NotFoundError for a chat-only user when the workflow is archived', async () => {
+					const chatUser = { id: 'chat-user-1' } as unknown as User;
+					mockWorkflowFinderService.findWorkflowForUser
+						.mockResolvedValueOnce(null)
+						.mockResolvedValueOnce(
+							createMockWorkflow({
+								id: 'workflow-1',
+								isArchived: true,
+								nodes: [chatTriggerNode(), nodeWithCredential('cred-draft')],
+								activeVersion: {
+									nodes: [chatTriggerNode(), nodeWithCredential('cred-published')],
+								} as unknown as WorkflowHistory,
+							}),
+						);
+
+					await expect(
+						service.getWorkflowStatus('workflow-1', credentialContext, { user: chatUser }),
+					).rejects.toThrow('Workflow not found');
+				});
+
 				it.each([
 					{
 						label: 'non-chat trigger',
@@ -1201,7 +1221,9 @@ describe('CredentialResolverWorkflowService', () => {
 							.mockResolvedValueOnce(
 								createMockWorkflow({
 									id: 'workflow-1',
-									nodes,
+									// Draft has an enabled Chat Trigger available in Chat so the test proves the
+									// guard checks activeVersion.nodes rather than workflow.nodes.
+									nodes: [chatTriggerNode(), nodeWithCredential('cred-draft')],
 									activeVersion: { nodes } as unknown as WorkflowHistory,
 								}),
 							);

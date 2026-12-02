@@ -187,8 +187,9 @@ export class CredentialResolverWorkflowService {
 	 *
 	 * Users with `workflow:read` keep the default behavior (the persisted workflow
 	 * and its nodes). Chat-only users (`workflow:execute-chat` without
-	 * `workflow:read`) can only check published Chat Hub workflows and inspect
-	 * `activeVersion.nodes`, so unpublished drafts and non-chat workflows stay hidden.
+	 * `workflow:read`) can only check non-archived, published Chat Hub workflows
+	 * and inspect `activeVersion.nodes`, so unpublished drafts, archived workflows,
+	 * and non-chat workflows stay hidden.
 	 */
 	private async findWorkflowForStatusCheck(
 		workflowId: string,
@@ -208,7 +209,12 @@ export class CredentialResolverWorkflowService {
 			{ includeActiveVersion: true, publishHistory: 'none' },
 		);
 		const publishedNodes = chatWorkflow?.activeVersion?.nodes;
-		if (!chatWorkflow || !publishedNodes || !hasAvailableChatTrigger(publishedNodes)) {
+		if (
+			!chatWorkflow ||
+			chatWorkflow.isArchived ||
+			!publishedNodes ||
+			!hasAvailableChatTrigger(publishedNodes)
+		) {
 			return null;
 		}
 

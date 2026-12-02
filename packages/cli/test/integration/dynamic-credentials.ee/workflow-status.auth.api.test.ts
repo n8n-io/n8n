@@ -18,13 +18,14 @@ import {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
-import { InstanceSettings } from 'n8n-core';
+import { Cipher, InstanceSettings } from 'n8n-core';
 import nock from 'nock';
 import { v4 as uuid } from 'uuid';
 import { CHAT_TRIGGER_NODE_TYPE, NodeConnectionTypes, type INode } from 'n8n-workflow';
 
 import * as utils from '../shared/utils';
 import { SYSTEM_RESOLVER_ID } from '@/modules/dynamic-credentials.ee/constants';
+import { DynamicCredentialUserEntryStorage } from '@/modules/dynamic-credentials.ee/credential-resolvers/storage/dynamic-credential-user-entry-storage';
 import { DynamicCredentialResolverService } from '@/modules/dynamic-credentials.ee/services/credential-resolver.service';
 import { N8nResolverSeeder } from '@/modules/dynamic-credentials.ee/services/n8n-resolver-seeder.service';
 import { Telemetry } from '@/telemetry';
@@ -155,6 +156,7 @@ describe('Workflow Status API', () => {
 			});
 
 		await testDb.truncate([
+			'DynamicCredentialUserEntry',
 			'User',
 			'SharedWorkflow',
 			'WorkflowEntity',
@@ -303,9 +305,13 @@ describe('Workflow Status API', () => {
 				let publishedChatWorkflowWithDraftEdits: WorkflowEntity;
 				let unpublishedChatWorkflow: WorkflowEntity;
 				let publishedNonChatWorkflow: WorkflowEntity;
+				let publishedUnavailableChatWorkflow: WorkflowEntity;
+				let archivedChatWorkflow: WorkflowEntity;
+				let otherProjectChatWorkflow: WorkflowEntity;
 
 				beforeAll(async () => {
 					const teamProject = await createTeamProject('Chat Hub Team Project', owner);
+					const otherTeamProject = await createTeamProject('Other Chat Hub Team Project', owner);
 
 					fullAccessMember = await createMember();
 					await linkUserToProject(fullAccessMember, teamProject, 'project:admin');
@@ -460,6 +466,41 @@ describe('Workflow Status API', () => {
 						},
 						teamProject,
 					);
+
+					publishedUnavailableChatWorkflow = await createActiveWorkflow(
+						{
+							name: 'Published Chat Workflow Not Available In Chat',
+							nodes: buildChatWorkflowNodes().map((node) =>
+								node.type === CHAT_TRIGGER_NODE_TYPE
+									? { ...node, parameters: { ...node.parameters, availableInChat: false } }
+									: node,
+							),
+							connections: chatWorkflowConnections,
+						},
+						teamProject,
+					);
+
+					archivedChatWorkflow = await createActiveWorkflow(
+						{
+							name: 'Archived Chat Hub Agent',
+							nodes: buildChatWorkflowNodes(),
+							connections: chatWorkflowConnections,
+						},
+						teamProject,
+					);
+					await Container.get(WorkflowRepository).update(
+						{ id: archivedChatWorkflow.id },
+						{ isArchived: true },
+					);
+
+					otherProjectChatWorkflow = await createActiveWorkflow(
+						{
+							name: 'Other Project Chat Hub Agent',
+							nodes: buildChatWorkflowNodes(),
+							connections: chatWorkflowConnections,
+						},
+						otherTeamProject,
+					);
 				});
 
 				it('should return end-user credential status for a full-access project member', async () => {
@@ -581,6 +622,91 @@ describe('Workflow Status API', () => {
 
 					expect(fullAccessResponse.status).toBe(200);
 					expect(fullAccessResponse.body.data.credentials).toEqual([
+						expect.objectContaining({ credentialId: mcpEndUserCredential.id }),
+					]);
+				});
+
+				it('should report configured and readyToExecute once the Chat user connects their own end-user credential', async () => {
+					const storage = Container.get(DynamicCredentialUserEntryStorage);
+					const encrypted = await Container.get(Cipher).encryptV2({
+						oauthTokenData: { access_token: 'chat-user-mcp-token' },
+					});
+
+					await storage.setCredentialData(
+						mcpEndUserCredential.id,
+						chatUser.id,
+						SYSTEM_RESOLVER_ID,
+						encrypted,
+						{},
+					);
+
+					try {
+						const chatResponse = await testServer
+							.authAgentFor(chatUser)
+							.get(`/workflows/${publishedChatWorkflow.id}/execution-status`)
+							.query({ authSource: 'cookie' });
+
+						expect(chatResponse.status).toBe(200);
+						expect(chatResponse.body.data).toMatchObject({
+							workflowId: publishedChatWorkflow.id,
+							readyToExecute: true,
+							credentials: [
+								expect.objectContaining({
+									credentialId: mcpEndUserCredential.id,
+									credentialStatus: 'configured',
+								}),
+							],
+						});
+
+						// Another user in the same project still sees their own unconnected status.
+						const fullAccessResponse = await testServer
+							.authAgentFor(fullAccessMember)
+							.get(`/workflows/${publishedChatWorkflow.id}/execution-status`)
+							.query({ authSource: 'cookie' });
+
+						expect(fullAccessResponse.status).toBe(200);
+						expect(fullAccessResponse.body.data).toMatchObject({
+							workflowId: publishedChatWorkflow.id,
+							readyToExecute: false,
+							credentials: [
+								expect.objectContaining({
+									credentialId: mcpEndUserCredential.id,
+									credentialStatus: 'missing',
+								}),
+							],
+						});
+					} finally {
+						await storage.deleteCredentialData(
+							mcpEndUserCredential.id,
+							chatUser.id,
+							SYSTEM_RESOLVER_ID,
+							{},
+						);
+					}
+				});
+
+				it('should not expose chat workflows with availableInChat=false, archived workflows, or workflows in other projects to a Chat user', async () => {
+					for (const workflow of [
+						publishedUnavailableChatWorkflow,
+						archivedChatWorkflow,
+						otherProjectChatWorkflow,
+					]) {
+						const chatResponse = await testServer
+							.authAgentFor(chatUser)
+							.get(`/workflows/${workflow.id}/execution-status`)
+							.query({ authSource: 'cookie' });
+
+						expect(chatResponse.status).toBe(404);
+						expect(chatResponse.body?.data).toBeUndefined();
+					}
+
+					const ownerResponse = await testServer
+						.authAgentFor(owner)
+						.get(`/workflows/${otherProjectChatWorkflow.id}/execution-status`)
+						.query({ authSource: 'cookie' });
+
+					expect(ownerResponse.status).toBe(200);
+					expect(ownerResponse.body.data.credentials).toEqual([
 						expect.objectContaining({ credentialId: mcpEndUserCredential.id }),
 					]);
 				});
