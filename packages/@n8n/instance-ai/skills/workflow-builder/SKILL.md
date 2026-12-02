@@ -104,6 +104,12 @@ inline setup card in the n8n Assistant panel afterwards. Use `ask_user`
 before the build only when a missing choice changes the workflow's intent or
 topology. Never solicit secrets through `ask_user`.
 
+A request can need the user's own account for a capability (email, calendar,
+chat, file storage) and not name the service. That service is such a choice.
+If `list_credentials` shows one connected service that fits, use it. If it
+shows none or several, ask one `single` question with the common services
+before the first build. Do not choose for the user.
+
 ## Knowledge sources
 
 **Prefer n8n sources over guessing.** Consult, in this order:
