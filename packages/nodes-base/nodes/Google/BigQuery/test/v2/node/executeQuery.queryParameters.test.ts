@@ -455,7 +455,7 @@ describe('Test Google BigQuery V2, executeQuery named parameter types (NODE-5865
 		const requestOAuth2 = await runExecuteQuery({
 			namedParameters: [
 				namedParameter('', 'ignored', 'STRING'),
-				namedParameter('  customer_id  ', 42, 'INT64'),
+				namedParameter('  customer_id  ', 42, ' int64 '),
 				namedParameter('   ', 'also ignored', 'INT64'),
 			],
 		});

@@ -424,7 +424,7 @@ export async function execute(this: IExecuteFunctions): Promise<INodeExecutionDa
 
 					body.queryParameters = namedParameters.map(({ name, value, type }) => {
 						const parameterName = name.trim();
-						const parameterType = type || 'STRING';
+						const parameterType = type?.trim().toUpperCase() || 'STRING';
 
 						return {
 							name: parameterName,
