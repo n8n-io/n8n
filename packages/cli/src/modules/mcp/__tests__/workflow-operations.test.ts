@@ -2123,6 +2123,19 @@ describe('applyOperations', () => {
 			});
 		});
 
+		test('keeps every field of a flat item that has its own json field', () => {
+			expect(
+				toStoredPinData({
+					A: [
+						{ json: { raw: true }, id: 1 },
+						{ json: { id: 2 }, pairedItem: { item: 0 } },
+					],
+				}),
+			).toEqual({
+				A: [{ json: { json: { raw: true }, id: 1 } }, { json: { id: 2 } }],
+			});
+		});
+
 		test('skips unsafe node names', () => {
 			expect(toStoredPinData(JSON.parse('{"__proto__":[{"a":1}],"B":[{"b":1}]}'))).toEqual({
 				B: [{ json: { b: 1 } }],

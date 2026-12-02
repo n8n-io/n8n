@@ -20,6 +20,7 @@ import {
 	NodeConnectionTypes,
 	type INode,
 	type INodeType,
+	type IPinData,
 	type IWorkflowSettings,
 	type INodeTypes,
 } from 'n8n-workflow';
@@ -1223,6 +1224,7 @@ export const createUpdateWorkflowTool = (
 			let expectedWorkflow: { nodes: unknown; connections: unknown; nodeGroups?: unknown } | null =
 				null;
 			let expectedSettings: IWorkflowSettings | undefined;
+			let expectedPinData: IPinData | undefined;
 			let expectedTagNames: string[] | undefined;
 			let existingWorkflow: Awaited<
 				ReturnType<WorkflowFinderService['findWorkflowForUser']>
@@ -1410,6 +1412,7 @@ export const createUpdateWorkflowTool = (
 								globalConfig.executions.timeout,
 							)
 						: undefined;
+				expectedPinData = result.pinDataChanged ? (workflowUpdateData.pinData ?? {}) : undefined;
 				expectedTagNames = result.tagNames;
 				updateAttempted = true;
 				const updatedWorkflow = await workflowService.update(
@@ -1546,7 +1549,9 @@ export const createUpdateWorkflowTool = (
 						isEqual(normalize(persisted.nodes), normalize(expectedWorkflow.nodes)) &&
 						isEqual(normalize(persisted.connections), normalize(expectedWorkflow.connections)) &&
 						(expectedWorkflow.nodeGroups === undefined ||
-							isEqual(normalize(persisted.nodeGroups), normalize(expectedWorkflow.nodeGroups)));
+							isEqual(normalize(persisted.nodeGroups), normalize(expectedWorkflow.nodeGroups))) &&
+						(expectedPinData === undefined ||
+							isEqual(normalize(persisted.pinData ?? {}), normalize(expectedPinData)));
 					const contentChanged =
 						!isEqual(normalize(existingWorkflow.nodes), normalize(expectedWorkflow?.nodes)) ||
 						!isEqual(
@@ -1574,7 +1579,14 @@ export const createUpdateWorkflowTool = (
 						persisted &&
 						isEqual(normalize(persisted.settings), normalize(expectedSettings)) &&
 						!isEqual(normalize(existingWorkflow.settings), normalize(expectedSettings));
-					const wasTouched = Boolean(hasNewerTimestamp || hasPersistedExpectedSettings);
+					const hasPersistedExpectedPinData =
+						expectedPinData !== undefined &&
+						persisted &&
+						isEqual(normalize(persisted.pinData ?? {}), normalize(expectedPinData)) &&
+						!isEqual(normalize(existingWorkflow.pinData ?? {}), normalize(expectedPinData));
+					const wasTouched = Boolean(
+						hasNewerTimestamp || hasPersistedExpectedSettings || hasPersistedExpectedPinData,
+					);
 					const tagsMatchExpected =
 						!hasTagOperations || haveSameTagNames(persisted?.tags, expectedTagNames);
 
