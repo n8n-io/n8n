@@ -300,5 +300,19 @@ describe('useProjectPolicyStore', () => {
 			expect(result.status).toBe('dropped');
 			expect(store.policies.node).toBeNull();
 		});
+
+		it('does not report a failed save of the last project to the new one', async () => {
+			const lateSave = createDeferredPromise<InstancePolicy<'node'> & { warnings: never[] }>();
+			mocks.setProjectTypeAccess.mockReturnValueOnce(lateSave.promise);
+			const store = openStore();
+			await store.load(['node']);
+			const save = store.setAccess('node', DENY_SLACK_CHANGE);
+			await vi.waitFor(() => expect(mocks.setProjectTypeAccess).toHaveBeenCalled());
+
+			store.open('project-2');
+			lateSave.reject(new Error('offline'));
+
+			expect((await save).status).toBe('dropped');
+		});
 	});
 });

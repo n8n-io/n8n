@@ -17,7 +17,8 @@ const { types, loading, changeAccess, selection, bulkBusy, bulkChange } = usePro
 );
 const { ready, decorationOf, load: loadDecorations } = useTypeDecorations(props.kind);
 
-// Empty until the summaries load, so that the rows do not show type names first.
+// Node rows wait for the type summaries, so that they do not show type names first. Credential
+// rows show at once and the names follow.
 const rows = computed<TypeAccessTableRow[]>(() =>
 	ready.value
 		? types.value.map((type) => ({

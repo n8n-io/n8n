@@ -14,11 +14,10 @@
 	}
 }
 
-// For a sub-page whose table needs the full page width. Include it in a doubled class selector
+// For a sub-page whose table needs the full page width. Set the `full-width` prop of the layout
+// for the width, because it keeps the header capped. Include this in a doubled class selector
 // (`.layout.layout`), to win over the layout's own rules.
 @mixin full-width {
-	--settings-content--max-width: none;
-
 	/* The design keeps the tabs close to the header. */
 	:global(header) + * {
 		margin-block-start: var(--spacing--lg);

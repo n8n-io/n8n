@@ -601,6 +601,32 @@ describe('ProjectPolicyView', () => {
 			expect(setByOf(getByTestId, SLACK_TRIGGER)).toBe('Instance');
 		});
 
+		it('does not show a pick of the last project on the next one', async () => {
+			mocks.fetchProjectPolicies.mockResolvedValue({
+				projects: [
+					mockProjectPolicy({
+						projectId: 'security',
+						name: 'Security Engineering',
+						hasPolicy: true,
+					}),
+					mockProjectPolicy({ projectId: 'other', name: 'Other', hasPolicy: true }),
+				],
+			});
+			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2, [DENY_SLACK]), warnings: [] });
+			const { findByText, getByTestId } = renderPage();
+			await findByText('Slack');
+			// The access read stays at version 1, so the pick waits for the access of version 2.
+			await pickAccess(getByTestId, 'Restricted', SLACK);
+			await waitFor(() => expect(accessCell(getByTestId, SLACK)).toHaveTextContent('Restricted'));
+
+			route.params.teamProjectId = 'other';
+
+			await waitFor(() =>
+				expect(mocks.fetchProjectAccess).toHaveBeenCalledWith(expect.anything(), 'node', 'other'),
+			);
+			await waitFor(() => expect(accessCell(getByTestId, SLACK)).toHaveTextContent('Allowed'));
+		});
+
 		it('allows a type again by removing the rule of the project', async () => {
 			mocks.fetchProjectAccess.mockImplementation(
 				async (_context: unknown, kind: RestrictedTypeKind) =>

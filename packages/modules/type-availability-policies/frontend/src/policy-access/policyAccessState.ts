@@ -242,6 +242,8 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 			accept(kind, result);
 			return { status: 'saved', version: result.version, warnings: result.warnings };
 		} catch (error) {
+			// A write of the last project does not report to the page of the next one.
+			if (saveEpoch !== epoch) return { status: 'dropped' };
 			if (!isConflict(error)) return { status: 'failed', error };
 
 			return await resolveConflict(kind, current.version, error, saveEpoch);
@@ -258,7 +260,7 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 		try {
 			latest = await source.readPolicy(kind);
 		} catch {
-			return { status: 'failed', error };
+			return saveEpoch === epoch ? { status: 'failed', error } : { status: 'dropped' };
 		}
 		if (saveEpoch !== epoch) return { status: 'dropped' };
 

@@ -236,6 +236,7 @@ onMounted(() => {
 <template>
 	<N8nSettingsLayout
 		show-back
+		full-width
 		:back-label="i18n.baseText('typeAvailabilityPolicies.instancePolicy.back')"
 		:class="$style.layout"
 		data-test-id="project-policy-view"
@@ -264,8 +265,8 @@ onMounted(() => {
 			</template>
 		</N8nSettingsPageHeader>
 		<template v-if="activeTab">
-			<!-- A tab of another kind is another instance, so it starts with its own state. -->
-			<ProjectTypesTab :key="activeTab" :kind="activeTab">
+			<!-- Another kind or another project is another instance, so it starts with its own state. -->
+			<ProjectTypesTab :key="`${projectId}:${activeTab}`" :kind="activeTab">
 				<template #toolbar-start>
 					<N8nSegmentControl
 						v-model="activeTab"

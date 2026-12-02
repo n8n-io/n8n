@@ -189,6 +189,7 @@ onMounted(() => {
 <template>
 	<N8nSettingsLayout
 		show-back
+		full-width
 		:back-label="back.label"
 		:class="$style.layout"
 		data-test-id="instance-policy-view"
