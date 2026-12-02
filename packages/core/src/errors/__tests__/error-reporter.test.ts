@@ -144,6 +144,7 @@ describe('shouldReportError', () => {
 
 	it('drops cancelled executions whatever their level', () => {
 		const error = new ManualExecutionCancelledError('123');
+		Object.defineProperty(error, 'shouldReport', { value: true });
 		error.level = 'error';
 
 		expect(shouldReportError(error)).toBe(false);
