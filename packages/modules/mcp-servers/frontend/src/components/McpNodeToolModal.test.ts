@@ -314,7 +314,7 @@ describe('McpNodeToolModal', () => {
 	});
 
 	it.each([
-		['credential_unavailable', 'n8n-nodes-base.slackTool', 'The credential of the node'],
+		['credential_unavailable', 'n8n-nodes-base.slackTool', 'The selected credential was deleted'],
 		['node_unavailable', 'n8n-nodes-base.slackTool', 'The node cannot run as a tool.'],
 	])(
 		'shows the %s reason above the node panel of a readable node',
@@ -325,8 +325,11 @@ describe('McpNodeToolModal', () => {
 				node: { name: 'Post message', nodeType, nodeTypeVersion: 2.3, nodeParameters: {} },
 			});
 
-			expect(await findByTestId('mcp-node-tool-broken')).toHaveTextContent(text);
-			expect(getByTestId('panel')).toBeInTheDocument();
+			const callout = await findByTestId('mcp-node-tool-broken');
+			expect(callout).toHaveTextContent(text);
+			expect(
+				callout.compareDocumentPosition(getByTestId('panel')) & Node.DOCUMENT_POSITION_FOLLOWING,
+			).toBeTruthy();
 			expect(getByTestId('mcp-node-tool-save')).toBeInTheDocument();
 		},
 	);

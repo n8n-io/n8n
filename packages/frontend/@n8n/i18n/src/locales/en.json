@@ -2798,7 +2798,7 @@
 	"mcpServers.tools.broken.callout.agents_disabled": "Agents are turned off on this instance. Calls return an error until an admin turns them on again.",
 	"mcpServers.tools.broken.callout.invalid_fixed_value": "A fixed input value no longer matches the type of the workflow trigger input. Calls return an error until you update the value in Advanced.",
 	"mcpServers.tools.broken.callout.node_unavailable": "The node cannot run as a tool. Calls return an error. Remove this tool.",
-	"mcpServers.tools.broken.callout.credential_unavailable": "The selected credential was deleted or is not shared with this project. Select another credential.",
+	"mcpServers.tools.broken.callout.credential_unavailable": "The selected credential was deleted, is not shared with this project, or does not fit this node. Select another credential.",
 	"mcpServers.tools.broken.callout.agent.not_published": "The agent is not published. Calls return an error until you publish it.",
 	"mcpServers.tools.broken.callout.agent.deleted": "The agent was deleted. Calls return an error. Remove this tool.",
 	"mcpServers.tools.broken.callout.agent.moved": "The agent moved to another project. Calls return an error. Move the agent back, or remove this tool.",
