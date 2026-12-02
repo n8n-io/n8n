@@ -832,6 +832,30 @@ describe('NodeCatalogService', () => {
 	});
 
 	describe('getNodeTypes', () => {
+		test('uses the default version when no version is requested', async () => {
+			loadNodesAndCredentials.collectTypes.mockResolvedValue({
+				nodes: [
+					{
+						name: 'n8n-nodes-base.messageAnAgent',
+						version: [2, 3, 3.1, 4],
+						defaultVersion: 3.1,
+						group: ['transform'],
+						properties: [],
+						inputs: ['main'],
+						outputs: ['main'],
+					},
+				],
+			} as never);
+			await service.initialize();
+
+			await service.getNodeTypes(['n8n-nodes-base.messageAnAgent']);
+
+			expect(mockGetNodeTypes).toHaveBeenCalledWith(
+				[{ nodeId: 'n8n-nodes-base.messageAnAgent', version: '3.1' }],
+				expect.any(Object),
+			);
+		});
+
 		test('returns cached result on repeated calls with same nodeIds', async () => {
 			await service.initialize();
 

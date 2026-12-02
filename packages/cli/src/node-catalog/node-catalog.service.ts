@@ -546,7 +546,10 @@ export class NodeCatalogService {
 
 		if (onDiskIds.length > 0) {
 			const { getNodeTypes } = await import('@n8n/ai-utilities/node-catalog');
-			parts.push(getNodeTypes(onDiskIds, { nodeDefinitionDirs: this.nodeDefinitionDirs }));
+			const pinnedIds = await Promise.all(
+				onDiskIds.map(async (id) => await this.pinDefaultVersion(id)),
+			);
+			parts.push(getNodeTypes(pinnedIds, { nodeDefinitionDirs: this.nodeDefinitionDirs }));
 		}
 
 		if (errors.length > 0) {
@@ -750,6 +753,12 @@ export class NodeCatalogService {
 		return defaultVersion < latestVersion
 			? { ...request, version: String(defaultVersion) }
 			: request;
+	}
+
+	private async pinDefaultVersion(id: NodeRequest): Promise<NodeRequest> {
+		const request = this.toDefinitionRequest(id);
+		const pinned = await this.withDefaultVersion(request);
+		return pinned === request ? id : pinned;
 	}
 
 	/**
