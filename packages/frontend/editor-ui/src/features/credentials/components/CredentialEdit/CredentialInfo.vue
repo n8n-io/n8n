@@ -103,13 +103,13 @@ const descriptionCountId = `${descriptionId}-count`;
 
 .row {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+	// One third of the row, and never wider than the 5xl spacing token.
+	grid-template-columns: minmax(0, min(calc(100% / 3), var(--spacing--5xl))) minmax(0, 1fr);
 	align-items: start;
 }
 
 .label {
 	min-width: 0;
-	max-width: var(--spacing--5xl);
 	font-weight: var(--font-weight--medium);
 }
 

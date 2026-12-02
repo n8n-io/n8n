@@ -1870,40 +1870,42 @@ onBeforeUnmount(() => {
 									<N8nIcon icon="circle-help" />
 								</N8nTooltip>
 							</div>
-							<div :class="$style.field">
-								<N8nInput
-									:disabled="readOnlyEnv || !workflowPermissions.update"
-									:model-value="timeoutHMS.hours"
-									:min="0"
-									data-test-id="workflow-settings-timeout-hours"
-									@update:model-value="(value: string) => setTheTimeout('hours', value)"
-								>
-									<template #append>{{ i18n.baseText('workflowSettings.hours') }}</template>
-								</N8nInput>
-							</div>
-							<div :class="$style.field">
-								<N8nInput
-									:disabled="readOnlyEnv || !workflowPermissions.update"
-									:model-value="timeoutHMS.minutes"
-									:min="0"
-									data-test-id="workflow-settings-timeout-minutes"
-									:max="60"
-									@update:model-value="(value: string) => setTheTimeout('minutes', value)"
-								>
-									<template #append>{{ i18n.baseText('workflowSettings.minutes') }}</template>
-								</N8nInput>
-							</div>
-							<div :class="$style.field">
-								<N8nInput
-									:disabled="readOnlyEnv || !workflowPermissions.update"
-									:model-value="timeoutHMS.seconds"
-									:min="0"
-									data-test-id="workflow-settings-timeout-seconds"
-									:max="60"
-									@update:model-value="(value: string) => setTheTimeout('seconds', value)"
-								>
-									<template #append>{{ i18n.baseText('workflowSettings.seconds') }}</template>
-								</N8nInput>
+							<div :class="$style.timeoutFields">
+								<div :class="$style.field">
+									<N8nInput
+										:disabled="readOnlyEnv || !workflowPermissions.update"
+										:model-value="timeoutHMS.hours"
+										:min="0"
+										data-test-id="workflow-settings-timeout-hours"
+										@update:model-value="(value: string) => setTheTimeout('hours', value)"
+									>
+										<template #append>{{ i18n.baseText('workflowSettings.hours') }}</template>
+									</N8nInput>
+								</div>
+								<div :class="$style.field">
+									<N8nInput
+										:disabled="readOnlyEnv || !workflowPermissions.update"
+										:model-value="timeoutHMS.minutes"
+										:min="0"
+										data-test-id="workflow-settings-timeout-minutes"
+										:max="60"
+										@update:model-value="(value: string) => setTheTimeout('minutes', value)"
+									>
+										<template #append>{{ i18n.baseText('workflowSettings.minutes') }}</template>
+									</N8nInput>
+								</div>
+								<div :class="$style.field">
+									<N8nInput
+										:disabled="readOnlyEnv || !workflowPermissions.update"
+										:model-value="timeoutHMS.seconds"
+										:min="0"
+										data-test-id="workflow-settings-timeout-seconds"
+										:max="60"
+										@update:model-value="(value: string) => setTheTimeout('seconds', value)"
+									>
+										<template #append>{{ i18n.baseText('workflowSettings.seconds') }}</template>
+									</N8nInput>
+								</div>
 							</div>
 						</div>
 					</div>
@@ -2145,10 +2147,11 @@ onBeforeUnmount(() => {
 	min-width: 0;
 }
 
-// The timeout row keeps the label track, then gives each time field its own track.
-.timeout-row {
-	grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
+.timeoutFields {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
 	column-gap: var(--spacing--3xs);
+	min-width: 0;
 }
 
 .offset {
@@ -2219,12 +2222,8 @@ onBeforeUnmount(() => {
 			row-gap: var(--spacing--3xs);
 		}
 
-		.timeout-row {
-			grid-template-columns: repeat(3, minmax(0, 1fr));
-
-			> .label {
-				grid-column: 1 / -1;
-			}
+		.timeoutFields {
+			grid-template-columns: repeat(auto-fit, minmax(var(--spacing--4xl), 1fr));
 		}
 
 		.offset {
