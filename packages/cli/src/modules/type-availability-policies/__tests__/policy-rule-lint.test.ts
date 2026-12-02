@@ -164,6 +164,20 @@ describe('lintRulesForInstanceBlock', () => {
 		]);
 	});
 
+	it('keeps the counts of rules that share an id apart, as rules of two documents can', () => {
+		const rules = [
+			rule({ id: 'dup', selector: { kind: 'name', value: 'pkg.code' } }),
+			rule({ id: 'dup', selector: { kind: 'name', value: 'other.http' } }),
+		];
+		const instance = [
+			rule({ id: 'i', action: 'deny', selector: { kind: 'name', value: 'pkg.code' } }),
+		];
+
+		expect(lint(rules, instanceDenying(instance))).toEqual([
+			{ kind: 'blockedByInstance', ruleId: 'dup' },
+		]);
+	});
+
 	it('does not warn for a package allow that the instance cuts only in part', () => {
 		const rules = [rule({ id: 'p', selector: { kind: 'package', value: 'pkg' } })];
 		const instance = [

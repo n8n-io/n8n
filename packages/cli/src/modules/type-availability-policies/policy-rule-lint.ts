@@ -63,21 +63,24 @@ export function lintRulesForInstanceBlock(
 		if (selector.kind === 'name') candidates.add(selector.value);
 	}
 
-	const total = new Map<string, number>();
-	const blocked = new Map<string, number>();
+	// Count by position, not by id: rules from different attached documents can share an id.
+	const total = new Map<number, number>();
+	const blocked = new Map<number, number>();
 
 	for (const name of candidates) {
 		const type = context.policedType(name);
-		const first = rules[firstMatchIndex(rules, type, context.resolvePackage)];
-		if (first?.action !== 'allow') continue;
+		const index = firstMatchIndex(rules, type, context.resolvePackage);
+		if (rules[index]?.action !== 'allow') continue;
 
-		total.set(first.id, (total.get(first.id) ?? 0) + 1);
-		if (isDeniedByInstance(type)) blocked.set(first.id, (blocked.get(first.id) ?? 0) + 1);
+		total.set(index, (total.get(index) ?? 0) + 1);
+		if (isDeniedByInstance(type)) blocked.set(index, (blocked.get(index) ?? 0) + 1);
 	}
 
-	return rules
-		.filter((rule) => total.has(rule.id) && blocked.get(rule.id) === total.get(rule.id))
-		.map((rule) => ({ kind: 'blockedByInstance', ruleId: rule.id }));
+	return rules.flatMap((rule, index) =>
+		total.has(index) && blocked.get(index) === total.get(index)
+			? [{ kind: 'blockedByInstance' as const, ruleId: rule.id }]
+			: [],
+	);
 }
 
 /**
