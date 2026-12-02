@@ -11,6 +11,7 @@ import { useCollaborationStore } from '@/features/collaboration/collaboration/co
 import type { Project } from '@/features/collaboration/projects/projects.types';
 import WorkflowSettingsVue from '@/features/workflows/components/WorkflowSettings/WorkflowSettings.vue';
 import {
+	getFormControl,
 	setupWorkflowSettingsTest,
 	workflowSettingsStubs,
 	type WorkflowSettingsTestContext,
@@ -44,8 +45,6 @@ const renderComponent = createComponentRenderer(WorkflowSettingsVue, {
 type SettingsControl = {
 	name: string;
 	testId: string;
-	/** True when the control ignores a missing `workflow:update` scope. */
-	ignoresUpdatePermission?: boolean;
 };
 
 const CONTROLS: SettingsControl[] = [
@@ -60,21 +59,9 @@ const CONTROLS: SettingsControl[] = [
 	{ name: 'save successful executions', testId: 'workflow-settings-save-success-executions' },
 	{ name: 'save manual executions', testId: 'workflow-settings-save-manual-executions' },
 	{ name: 'save execution progress', testId: 'workflow-settings-save-execution-progress' },
-	{
-		name: 'redact production data',
-		testId: 'workflow-settings-redact-production-select',
-		ignoresUpdatePermission: true,
-	},
-	{
-		name: 'redact manual data',
-		testId: 'workflow-settings-redact-manual-select',
-		ignoresUpdatePermission: true,
-	},
-	{
-		name: 'redact caller executions',
-		testId: 'workflow-settings-redact-caller-executions',
-		ignoresUpdatePermission: true,
-	},
+	{ name: 'redact production data', testId: 'workflow-settings-redact-production-select' },
+	{ name: 'redact manual data', testId: 'workflow-settings-redact-manual-select' },
+	{ name: 'redact caller executions', testId: 'workflow-settings-redact-caller-executions' },
 	{ name: 'timeout switch', testId: 'workflow-settings-timeout-workflow' },
 	{ name: 'timeout hours', testId: 'workflow-settings-timeout-hours' },
 	{ name: 'timeout minutes', testId: 'workflow-settings-timeout-minutes' },
@@ -83,21 +70,6 @@ const CONTROLS: SettingsControl[] = [
 	{ name: 'time saved mode', testId: 'workflow-settings-time-saved-mode' },
 	{ name: 'time saved minutes', testId: 'workflow-settings-time-saved-per-execution' },
 ];
-
-const FORM_CONTROL_SELECTOR = 'input, button, [role="combobox"]';
-
-/** The element that takes the `disabled` state: the tagged element or the field inside it. */
-function getFormControl(rendered: RenderResult, testId: string): Element {
-	const tagged = rendered.getAllByTestId(testId);
-	for (const element of tagged) {
-		if (element.matches(FORM_CONTROL_SELECTOR)) return element;
-	}
-	for (const element of tagged) {
-		const inner = element.querySelector(FORM_CONTROL_SELECTOR);
-		if (inner) return inner;
-	}
-	throw new Error(`No form control found for "${testId}"`);
-}
 
 describe('WorkflowSettings read-only states', () => {
 	let context: WorkflowSettingsTestContext;
@@ -211,32 +183,13 @@ describe('WorkflowSettings read-only states', () => {
 	});
 
 	describe('a user who cannot update the workflow', () => {
-		it('locks Save and each control that obeys the update permission', async () => {
+		it('locks each control, including the redaction controls, and Save', async () => {
 			setupAllRows(['workflow:read']);
 
 			const rendered = await renderSettings();
 
-			expectControls(
-				rendered,
-				CONTROLS.filter((control) => !control.ignoresUpdatePermission),
-				'disabled',
-			);
+			expectControls(rendered, CONTROLS, 'disabled');
 			expect(getSaveButton(rendered)).toBeDisabled();
-		});
-
-		// Current behaviour, not the wanted one: the redaction controls only look at the
-		// project redaction scopes. Only the locked Save button stops the change.
-		// Change this test with the fix: https://linear.app/n8n/issue/IAM-2012
-		it('does not lock the redaction controls', async () => {
-			setupAllRows(['workflow:read']);
-
-			const rendered = await renderSettings();
-
-			expectControls(
-				rendered,
-				CONTROLS.filter((control) => control.ignoresUpdatePermission),
-				'enabled',
-			);
 		});
 	});
 });

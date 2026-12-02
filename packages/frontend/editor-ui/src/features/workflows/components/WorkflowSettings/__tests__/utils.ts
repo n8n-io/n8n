@@ -137,6 +137,21 @@ export function setupWorkflowSettingsTest(
 	};
 }
 
+const FORM_CONTROL_SELECTOR = 'input, button, [role="combobox"]';
+
+/** The element that takes the `disabled` state: the tagged element or the field inside it. */
+export function getFormControl(rendered: RenderResult, testId: string): Element {
+	const tagged = rendered.getAllByTestId(testId);
+	for (const element of tagged) {
+		if (element.matches(FORM_CONTROL_SELECTOR)) return element;
+	}
+	for (const element of tagged) {
+		const inner = element.querySelector(FORM_CONTROL_SELECTOR);
+		if (inner) return inner;
+	}
+	throw new Error(`No form control found for "${testId}"`);
+}
+
 function getOptionLabel(option: Element): string {
 	const headline = option.querySelector('.option-headline');
 	return (headline ?? option).textContent?.trim() ?? '';
