@@ -28,6 +28,7 @@ export interface N8nSandboxServiceSandboxOptions {
 	serviceUrl?: string;
 	timeout?: number;
 	env?: Record<string, string>;
+	volumes?: N8nSandboxConfig['volumes'];
 }
 
 /** Native agents sandbox adapter backed by the n8n sandbox service HTTP API. */
@@ -201,6 +202,7 @@ export class N8nSandboxServiceSandbox extends BaseSandbox {
 			id: existingId,
 			ephemeral: this.options.ephemeral,
 			egress: this.options.egress ?? 'public',
+			...(this.options.volumes?.length ? { volumes: this.options.volumes } : {}),
 		});
 		try {
 			return await this.withLifecycleTimeout(creation);

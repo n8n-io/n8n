@@ -1,4 +1,5 @@
 import type { CreateSandboxFromImageParams } from '@daytona/sdk';
+import type { SandboxVolumeRequest } from '@n8n/sandbox-client';
 
 import type { BaseFilesystemOptions } from '../filesystem/base-filesystem';
 import type {
@@ -104,6 +105,7 @@ export interface N8nSandboxConfig extends EnabledSandboxConfigBase {
 	 * generates a random id, which no other process can rediscover later.
 	 */
 	id?: string;
+	volumes?: SandboxVolumeRequest[];
 }
 
 export type SandboxConfig = DisabledSandboxConfig | DaytonaSandboxConfig | N8nSandboxConfig;
