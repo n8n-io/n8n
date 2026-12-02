@@ -173,7 +173,9 @@ filters:
       - .github/workflows/sbom-validation-callable.yml
       - .devcontainer/codespaces/*.mjs
       - OWNERS
+      - .gitignore
       - scripts/*.test.mjs
+      - scripts/agent-harness.mjs
       - scripts/cloud-session*.mjs
       - scripts/codespace-env.mjs
       - scripts/codespace-preview/**

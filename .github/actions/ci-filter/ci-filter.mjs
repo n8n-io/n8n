@@ -499,8 +499,8 @@ export function parsePolicyConfig(input) {
 		}
 
 		filters.set(name, {
-			on: on ?? defaults.on,
-			forks: forks ?? defaults.forks ?? true,
+			on: on ?? defaults.on ?? ['pull_request'],
+			forks: forks ?? defaults.forks ?? false,
 			drafts: drafts ?? defaults.drafts ?? true,
 			repo,
 			forceLabels,

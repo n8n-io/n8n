@@ -917,6 +917,9 @@ filters:
 		const config = parsePolicyConfig(yaml);
 		assert.deepEqual(config.filters.get('a')?.forceLabels, ['a,b', 'c']);
 		assert.deepEqual(config.filters.get('a')?.paths, ['**']);
+		// Omitting `defaults:` must still fail closed on merge_group and forks
+		assert.deepEqual(config.filters.get('a')?.on, ['pull_request']);
+		assert.equal(config.filters.get('a')?.forks, false);
 	});
 
 	it('expands @group references preserving gitignore order', () => {
