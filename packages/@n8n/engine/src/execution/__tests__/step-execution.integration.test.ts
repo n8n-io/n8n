@@ -1220,6 +1220,7 @@ describe('step execution (integration)', () => {
 					iteration: row.iteration,
 					status: row.status,
 					declaringStepId: row.declaringStepId,
+					attempt: row.attempt,
 					round: row.round,
 					position: row.position,
 					outputs: row.outputs,
@@ -1227,7 +1228,7 @@ describe('step execution (integration)', () => {
 				}));
 		}
 
-		/** One `completed` row for each run, keyed by the declaring step, round 0 and the run's index. */
+		/** One `completed` row for each run, keyed by the declaring step, attempt 1, round 0 and the run's index. */
 		function expectedRecordedRows(declaringStepId: string | undefined) {
 			return recordedRuns.map(({ nodeId, outputs }, position) => ({
 				kind: 'recorded',
@@ -1235,6 +1236,7 @@ describe('step execution (integration)', () => {
 				iteration: 0,
 				status: 'completed',
 				declaringStepId,
+				attempt: 1,
 				round: 0,
 				position,
 				outputs,
@@ -1411,7 +1413,7 @@ describe('step execution (integration)', () => {
 			expect(execution.status).toBe('completed');
 		});
 
-		it('writes no recorded step when the detached sub-execution cannot start and the step fails', async () => {
+		it('keeps the recorded steps when the detached sub-execution cannot start and the step fails', async () => {
 			const executor: IStepExecutor = {
 				execute: async () => {
 					await Promise.resolve();
@@ -1437,7 +1439,7 @@ describe('step execution (integration)', () => {
 
 			const agent = steps.find(({ nodeId, kind }) => nodeId === 'agent' && kind === 'graph');
 			expect(agent?.status).toBe('failed');
-			expect(recordedRows(steps)).toEqual([]);
+			expect(recordedRows(steps)).toEqual(expectedRecordedRows(agent?.id));
 			expect(execution.status).toBe('failed');
 		});
 

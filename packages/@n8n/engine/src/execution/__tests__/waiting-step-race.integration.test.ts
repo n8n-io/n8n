@@ -189,7 +189,7 @@ describe('a step that starts to wait after its execution ended (integration)', (
 		expect(statusOf(nodeA.id)).toBe('cancelled');
 	});
 
-	it('writes no recorded step for a step that starts to wait after the execution was cancelled', async () => {
+	it('keeps the recorded step of a step that starts to wait after the execution was cancelled', async () => {
 		const started = deferred();
 		const cancelled = deferred();
 		const suspended = deferred();
@@ -225,7 +225,7 @@ describe('a step that starts to wait after its execution ended (integration)', (
 		const recorded = await dataSource
 			.getRepository(WorkflowStepExecution)
 			.count({ where: { executionId, kind: 'recorded' } });
-		expect(recorded).toBe(0);
+		expect(recorded).toBe(1);
 	});
 
 	it('cancels a step that starts to wait after a sibling branch failed the execution', async () => {

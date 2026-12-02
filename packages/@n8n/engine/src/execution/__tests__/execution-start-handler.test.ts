@@ -67,6 +67,7 @@ function makeStepStore(createGraphSteps = vi.fn()): StepStore {
 		createGraphSteps,
 		loadStep: vi.fn(),
 		claimStep: vi.fn(),
+		recordRuns: vi.fn(),
 		completeStep: vi.fn(),
 		suspendStep: vi.fn(),
 		resumeStep: vi.fn(),

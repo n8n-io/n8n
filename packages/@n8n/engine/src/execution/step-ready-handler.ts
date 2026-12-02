@@ -45,7 +45,7 @@ import {
 	refreshLiveStatusAndAnnounceWait,
 	stepEventFields,
 } from './step-events';
-import type { RecordedRuns, StepRecord, StepStore } from './step-store';
+import type { StepRecord, StepStore } from './step-store';
 import { createStoreLoopReader } from './store-loop-reader';
 import { validateStepContext } from './validate-step-context';
 
@@ -78,8 +78,9 @@ type Dispatch =
  * (`running -> waiting`): the step still owes the execution a settlement, so
  * nothing is announced and no successor is planned until it resumes.
  *
- * The sub-node calls that ran inside the step are written as recorded steps,
- * with the outputs or the wait. Nothing announces them.
+ * The sub-node calls that ran inside the step are written as recorded steps
+ * before the status change, so they stay whatever status the step ends in.
+ * Nothing announces them.
  *
  * A step that cannot run — no executor, an input shape we don't support yet —
  * makes the handler throw, leaving the step `running` for reconciliation
@@ -148,8 +149,6 @@ export class StepReadyHandler {
 			| { kind: 'wait'; wait: ExecutorWaitDeclaration }
 			| { kind: 'subExecution'; subExecution: SubExecutionDeclaration }
 			| { kind: 'error'; error: StepError };
-		// The sub-node calls of the run. They are written with the outcome or the
-		// wait, and never with a failure.
 		let recordedRuns: RecordedRun[] = [];
 		try {
 			if (dispatch.kind === 'batch') {
@@ -171,19 +170,20 @@ export class StepReadyHandler {
 		} catch (error) {
 			run = { kind: 'error', error: toStepError(error) };
 		}
-		const recordedRunsArgs = toRecordedRunsArgs(recordedRuns);
+
+		// Before the status change: the calls ran and used tokens even if this
+		// worker has lost the step. Known limit: a step resumed from a wait runs
+		// again in round 0, so its keys repeat, the insert fails and the step
+		// stays `running` for reconciliation.
+		if (recordedRuns.length > 0) {
+			const written = await this.stepStore.recordRuns(step, { round: 0, runs: recordedRuns });
+			if (!written) return;
+		}
 
 		if (run.kind === 'subExecution') {
 			const { subExecution } = run;
 			if (subExecution.awaited) {
-				await this.handleAwaitedSubExecution(
-					event,
-					step,
-					execution,
-					node,
-					subExecution,
-					recordedRunsArgs,
-				);
+				await this.handleAwaitedSubExecution(event, step, execution, node, subExecution);
 				return;
 			}
 			const started = await this.handleDetachedSubExecution(step, execution, subExecution);
@@ -200,15 +200,9 @@ export class StepReadyHandler {
 				step.attempt,
 				run.outputs,
 				run.outputSources,
-				...recordedRunsArgs,
 			);
 		} else if (run.kind === 'wait') {
-			recorded = await this.stepStore.suspendStep(
-				event.stepId,
-				step.attempt,
-				run.wait,
-				...recordedRunsArgs,
-			);
+			recorded = await this.stepStore.suspendStep(event.stepId, step.attempt, run.wait);
 		} else {
 			recorded = await this.stepStore.failStep(event.stepId, step.attempt, run.error);
 		}
@@ -264,16 +258,12 @@ export class StepReadyHandler {
 		execution: ExecutionRecord,
 		node: GraphNode,
 		subExecution: SubExecutionDeclaration,
-		recordedRunsArgs: RecordedRunsArgs,
 	): Promise<void> {
 		// A CAS on `running`: losing it means something else took the step over, or
 		// the execution has ended.
-		const recorded = await this.stepStore.suspendStep(
-			event.stepId,
-			step.attempt,
-			{ subExecutionId: subExecution.executionId },
-			...recordedRunsArgs,
-		);
+		const recorded = await this.stepStore.suspendStep(event.stepId, step.attempt, {
+			subExecutionId: subExecution.executionId,
+		});
 		if (!recorded) return;
 		// If the suspension results in no running steps, mark the execution as waiting.
 		await refreshLiveStatusAndAnnounceWait(
@@ -617,17 +607,6 @@ function recordedOutputs(step: StepRecord, cause: ReplayCause): StepSlots {
 		);
 	}
 	return outputs;
-}
-
-/** The trailing argument of `completeStep` and `suspendStep`: none when the run called no sub-node. */
-type RecordedRunsArgs = [] | [RecordedRuns];
-
-function toRecordedRunsArgs(runs: RecordedRun[]): RecordedRunsArgs {
-	if (runs.length === 0) return [];
-	// A run's round is the number of earlier rounds of its step. No step writes
-	// a round yet, so every run is in round 0. Known limit: a step resumed by an
-	// awaited sub-execution runs again in the same round, so its keys can repeat.
-	return [{ round: 0, runs }];
 }
 
 /**

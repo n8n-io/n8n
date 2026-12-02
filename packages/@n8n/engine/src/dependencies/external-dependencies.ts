@@ -117,8 +117,8 @@ export type SubExecutionMode =
  * `'wait' in result`, and a value carrying two fields would type-check.
  *
  * A result of any kind can also carry the sub-node calls that ran inside the
- * step. The engine writes one recorded step for each, in the same transaction
- * as the result.
+ * step. The engine writes one recorded step for each, before it writes the
+ * result.
  */
 export type StepExecutionResult = (
 	| {

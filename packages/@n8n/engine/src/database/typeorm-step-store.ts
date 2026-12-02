@@ -3,9 +3,11 @@ import {
 	IsNull,
 	LessThanOrEqual,
 	Not,
+	QueryFailedError,
 	type EntityManager,
 	type Repository,
 } from '@n8n/typeorm';
+import { isRecord } from '@n8n/utils/is-record';
 
 import { WorkflowStepExecution } from './entities';
 import { generateId } from './generate-id';
@@ -80,7 +82,6 @@ type ClaimedStepRow = {
 	attempt: number;
 };
 type DueStepRow = { id: string; execution_id: string };
-type DeclaringStepRow = { execution_id: string; iteration: number };
 
 /** A step row as the table holds it, before `toStepRecord` checks its kind columns. */
 type StepRow = Omit<StepRecord, keyof StepKindFields> & {
@@ -299,57 +300,68 @@ export class TypeOrmStepStore implements StepStore {
 		});
 	}
 
+	async recordRuns(
+		step: Pick<StepRecord, 'id' | 'executionId' | 'iteration' | 'attempt'>,
+		{ round, runs }: RecordedRuns,
+	): Promise<boolean> {
+		if (!Number.isInteger(round) || round < 0) {
+			throw new UnexpectedError(
+				`step ${step.id} records sub-node runs in round ${round}; rounds are non-negative integers`,
+			);
+		}
+		if (runs.length === 0) return true;
+
+		// A recorded step never waits for a message, so it has no `stale_after`
+		// time and reconciliation never finds it.
+		const rows = runs.map(({ nodeId, outputs }, position) => ({
+			id: generateId(),
+			executionId: step.executionId,
+			nodeId,
+			iteration: step.iteration,
+			kind: 'recorded' as const,
+			declaringStepId: step.id,
+			attempt: step.attempt,
+			round,
+			position,
+			status: 'completed' as const,
+			outputs,
+			staleAfter: null,
+		}));
+		try {
+			await this.repo.manager
+				.createQueryBuilder()
+				.insert()
+				.into(WorkflowStepExecution)
+				.values(rows)
+				.execute();
+		} catch (error) {
+			// The execution was deleted after the claim, and its steps with it.
+			if (isForeignKeyViolation(error)) return false;
+			throw error;
+		}
+		return true;
+	}
+
 	async completeStep(
 		id: string,
 		attempt: number,
 		outputs: StepSlots,
 		outputSources: StepOutputSources | null,
-		recordedRuns?: RecordedRuns,
 	): Promise<boolean> {
-		if (recordedRuns === undefined || recordedRuns.runs.length === 0) {
-			return await this.transition(
-				id,
-				'running',
-				'completed',
-				{ outputs, outputSources },
-				{ attempt },
-			);
-		}
-
-		assertRecordedRuns(id, recordedRuns);
-		// The insert of the recorded rows locks the execution row for its foreign
-		// key. The lock is taken here, before the step row, so this transaction
-		// locks in the same order as the delete of an execution and cannot
-		// deadlock with it.
-		return await this.repo.manager.transaction(async (manager) => {
-			const [execution] = await manager.query<Array<{ id: string }>>(
-				`SELECT id FROM workflow_execution
-				 WHERE id = (SELECT execution_id FROM workflow_step_execution WHERE id = $1)
-				 FOR KEY SHARE`,
-				[id],
-			);
-			if (!execution) return false;
-
-			return await this.transitionAndRecord(
-				manager,
-				id,
-				attempt,
-				'completed',
-				{ outputs, outputSources },
-				recordedRuns,
-			);
-		});
+		return await this.transition(
+			id,
+			'running',
+			'completed',
+			{ outputs, outputSources },
+			{ attempt },
+		);
 	}
 
 	async suspendStep(
 		id: string,
 		attempt: number,
 		waitDeclaration: WaitDeclaration,
-		recordedRuns?: RecordedRuns,
 	): Promise<boolean> {
-		const hasRecordedRuns = recordedRuns !== undefined && recordedRuns.runs.length > 0;
-		if (hasRecordedRuns) assertRecordedRuns(id, recordedRuns);
-
 		// `wait_till` is derived from the declaration in the same statement that
 		// writes it, so the column the sweep reads can never disagree with the
 		// declaration it fires.
@@ -373,22 +385,17 @@ export class TypeOrmStepStore implements StepStore {
 				return false;
 			}
 
-			const fields = {
-				waitDeclaration,
-				waitTill:
-					waitDeclaration.resumeAt === undefined ? null : new Date(waitDeclaration.resumeAt),
-			};
-			if (hasRecordedRuns) {
-				return await this.transitionAndRecord(
-					manager,
-					id,
-					attempt,
-					'waiting',
-					fields,
-					recordedRuns,
-				);
-			}
-			return await this.transition(id, 'running', 'waiting', fields, { attempt, manager });
+			return await this.transition(
+				id,
+				'running',
+				'waiting',
+				{
+					waitDeclaration,
+					waitTill:
+						waitDeclaration.resumeAt === undefined ? null : new Date(waitDeclaration.resumeAt),
+				},
+				{ attempt, manager },
+			);
 		});
 	}
 
@@ -615,54 +622,6 @@ export class TypeOrmStepStore implements StepStore {
 		return result.affected === 1;
 	}
 
-	/**
-	 * As `transition` out of `running`, and then writes one `recorded` step for
-	 * each run, with `manager`, so the caller's transaction holds both. A
-	 * refused transition writes no recorded step.
-	 */
-	private async transitionAndRecord(
-		manager: EntityManager,
-		id: string,
-		attempt: number,
-		to: Extract<StepStatus, 'completed' | 'waiting'>,
-		fields: {
-			outputs?: StepSlots;
-			outputSources?: StepOutputSources | null;
-			waitDeclaration?: WaitDeclaration;
-			waitTill?: Date | null;
-		},
-		{ round, runs }: RecordedRuns,
-	): Promise<boolean> {
-		const result = await manager
-			.createQueryBuilder()
-			.update(WorkflowStepExecution)
-			.set({ ...fields, status: to, staleAfter: this.staleAfterFor(to) })
-			.where({ id, status: 'running', attempt })
-			.returning(['executionId', 'iteration'])
-			.execute();
-
-		const [declaring] = result.raw as DeclaringStepRow[];
-		if (!declaring) return false;
-
-		// A recorded step never waits for a message, so it has no `stale_after`
-		// time and reconciliation never finds it.
-		const rows = runs.map(({ nodeId, outputs }, position) => ({
-			id: generateId(),
-			executionId: declaring.execution_id,
-			nodeId,
-			iteration: declaring.iteration,
-			kind: 'recorded' as const,
-			declaringStepId: id,
-			round,
-			position,
-			status: 'completed' as const,
-			outputs,
-			staleAfter: null,
-		}));
-		await manager.createQueryBuilder().insert().into(WorkflowStepExecution).values(rows).execute();
-		return true;
-	}
-
 	async loadGraphStepsByKeys(
 		executionId: string,
 		keys: StepKey[],
@@ -770,13 +729,10 @@ export class TypeOrmStepStore implements StepStore {
 	}
 }
 
-/** The round is part of the key of a recorded step, so it must be one the round table can hold. */
-function assertRecordedRuns(stepId: string, { round }: RecordedRuns): void {
-	if (!Number.isInteger(round) || round < 0) {
-		throw new UnexpectedError(
-			`step ${stepId} records sub-node runs in round ${round}; rounds are non-negative integers`,
-		);
-	}
+function isForeignKeyViolation(error: unknown): boolean {
+	if (!(error instanceof QueryFailedError)) return false;
+	const driverError: unknown = error.driverError;
+	return isRecord(driverError) && driverError.code === '23503';
 }
 
 const CREATION_STATUSES: readonly StepStatus[] = ['queued', 'completed', 'skipped'];

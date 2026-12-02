@@ -4,12 +4,7 @@ import postgresVersions from 'n8n-containers/postgres-versions.json';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { RecordedRun } from '../../dependencies';
-import type {
-	ExecutionStatus,
-	StepKind,
-	StepSlots,
-	StepStatus,
-} from '../../execution/execution.types';
+import type { StepKind, StepSlots, StepStatus } from '../../execution/execution.types';
 import { createDataSource } from '../data-source';
 import { WorkflowExecution } from '../entities/workflow-execution.entity';
 import { WorkflowStepExecution } from '../entities/workflow-step-execution.entity';
@@ -711,45 +706,38 @@ describe('step kinds and workflow_step_round (integration)', () => {
 			{ nodeId: 'memory', outputs: [[{ json: { history: [] } }]] },
 		];
 
-		async function setup({
-			executionStatus = 'running',
-		}: { executionStatus?: ExecutionStatus } = {}): Promise<{
-			executionId: string;
-			stepId: string;
-		}> {
+		async function setup({ attempt = 1 }: { attempt?: number } = {}) {
 			const executionId = await createExecution();
-			if (executionStatus !== 'running') {
-				await dataSource
-					.getRepository(WorkflowExecution)
-					.update({ id: executionId }, { status: executionStatus });
-			}
 			const { id } = await seedGraphStep({
 				executionId,
 				nodeId: 'agent',
 				iteration: 2,
 				status: 'running',
 			});
-			return { executionId, stepId: id };
+			await dataSource.getRepository(WorkflowStepExecution).update({ id }, { attempt });
+			return { id, executionId, iteration: 2, attempt };
 		}
 
 		async function recordedRows(declaringStepId: string) {
 			return await dataSource.getRepository(WorkflowStepExecution).find({
 				where: { declaringStepId, kind: 'recorded' },
-				order: { position: 'ASC' },
+				order: { attempt: 'ASC', position: 'ASC' },
 			});
 		}
 
-		function expectRecordedRows(
-			rows: WorkflowStepExecution[],
-			{ executionId, stepId }: { executionId: string; stepId: string },
-		) {
+		it('writes one completed recorded step for each run, with the iteration and attempt of the declaring step', async () => {
+			const step = await setup({ attempt: 3 });
+
+			expect(await stepStore().recordRuns(step, { round: 0, runs })).toBe(true);
+
+			const rows = await recordedRows(step.id);
 			expect(
 				rows.map((row) => ({
 					executionId: row.executionId,
 					nodeId: row.nodeId,
 					iteration: row.iteration,
+					attempt: row.attempt,
 					kind: row.kind,
-					declaringStepId: row.declaringStepId,
 					round: row.round,
 					position: row.position,
 					status: row.status,
@@ -760,12 +748,11 @@ describe('step kinds and workflow_step_round (integration)', () => {
 				})),
 			).toEqual(
 				runs.map(({ nodeId, outputs }, position) => ({
-					executionId,
+					executionId: step.executionId,
 					nodeId,
-					// The iteration of the declaring step.
 					iteration: 2,
+					attempt: 3,
 					kind: 'recorded',
-					declaringStepId: stepId,
 					round: 0,
 					position,
 					status: 'completed',
@@ -776,141 +763,92 @@ describe('step kinds and workflow_step_round (integration)', () => {
 					staleAfter: null,
 				})),
 			);
-		}
-
-		it('completeStep writes one completed recorded step for each run', async () => {
-			const ids = await setup();
-
-			expect(
-				await stepStore().completeStep(ids.stepId, 1, [[{ json: { ok: true } }]], null, {
-					round: 0,
-					runs,
-				}),
-			).toBe(true);
-
-			expect((await stepStore().loadStep(ids.stepId)).status).toBe('completed');
-			expectRecordedRows(await recordedRows(ids.stepId), ids);
-		});
-
-		it('suspendStep writes one completed recorded step for each run', async () => {
-			const ids = await setup();
-
-			expect(
-				await stepStore().suspendStep(
-					ids.stepId,
-					1,
-					{ resumeBinding: 'execution' },
-					{ round: 0, runs },
-				),
-			).toBe(true);
-
-			expect((await stepStore().loadStep(ids.stepId)).status).toBe('waiting');
-			expectRecordedRows(await recordedRows(ids.stepId), ids);
+			// The declaring step is not touched.
+			expect((await stepStore().loadStep(step.id)).status).toBe('running');
 		});
 
 		it('writes the round that the caller passes', async () => {
-			const ids = await setup();
+			const step = await setup();
 
-			await stepStore().completeStep(ids.stepId, 1, [], null, { round: 3, runs });
+			await stepStore().recordRuns(step, { round: 3, runs });
 
-			const rows = await recordedRows(ids.stepId);
+			const rows = await recordedRows(step.id);
 			expect(rows.map(({ round, position }) => ({ round, position }))).toEqual([
 				{ round: 3, position: 0 },
 				{ round: 3, position: 1 },
 			]);
 		});
 
-		it('writes no recorded step when there are no runs', async () => {
-			const ids = await setup();
+		it('writes nothing when there are no runs', async () => {
+			const step = await setup();
 
-			expect(await stepStore().completeStep(ids.stepId, 1, [], null, { round: 0, runs: [] })).toBe(
-				true,
-			);
+			expect(await stepStore().recordRuns(step, { round: 0, runs: [] })).toBe(true);
 
-			expect(await recordedRows(ids.stepId)).toEqual([]);
+			expect(await recordedRows(step.id)).toEqual([]);
 		});
 
-		it.each([
-			{ case: 'a step that is not running', status: 'queued' as const, attempt: 1 },
-			{ case: 'an earlier attempt', status: 'running' as const, attempt: 2 },
-		])('completeStep writes no recorded step for $case', async ({ status, attempt }) => {
-			const executionId = await createExecution();
-			const { id } = await seedGraphStep({ executionId, nodeId: 'agent', status });
-			await dataSource.getRepository(WorkflowStepExecution).update({ id }, { attempt });
+		it('keeps the runs of each attempt of a retried step', async () => {
+			const step = await setup();
+			await stepStore().recordRuns(step, { round: 0, runs: runs.slice(0, 1) });
 
-			expect(await stepStore().completeStep(id, 1, [], null, { round: 0, runs })).toBe(false);
-			expect(
-				await stepStore().suspendStep(id, 1, { resumeBinding: 'execution' }, { round: 0, runs }),
-			).toBe(false);
+			await stepStore().recordRuns({ ...step, attempt: 2 }, { round: 0, runs });
 
-			expect((await stepStore().loadStep(id)).status).toBe(status);
-			expect(await recordedRows(id)).toEqual([]);
+			const rows = await recordedRows(step.id);
+			expect(rows.map(({ attempt, position, nodeId }) => ({ attempt, position, nodeId }))).toEqual([
+				{ attempt: 1, position: 0, nodeId: 'model' },
+				{ attempt: 2, position: 0, nodeId: 'model' },
+				{ attempt: 2, position: 1, nodeId: 'memory' },
+			]);
 		});
 
-		it.each<ExecutionStatus>(['completed', 'failed', 'cancelled'])(
-			'suspendStep in a %s execution cancels the step and writes no recorded step',
-			async (executionStatus) => {
-				const { stepId } = await setup({ executionStatus });
-
-				expect(
-					await stepStore().suspendStep(
-						stepId,
-						1,
-						{ resumeBinding: 'execution' },
-						{ round: 0, runs },
-					),
-				).toBe(false);
-
-				expect((await stepStore().loadStep(stepId)).status).toBe('cancelled');
-				expect(await recordedRows(stepId)).toEqual([]);
-			},
-		);
-
-		it('rolls the status change back when a recorded step cannot be written', async () => {
-			const { executionId, stepId } = await setup();
+		it('writes no run when one key of the attempt exists already', async () => {
+			const step = await setup();
 			// Takes the key of the second run.
 			await seedDeclaredStep({
-				executionId,
+				executionId: step.executionId,
 				kind: 'recorded',
-				declaringStepId: stepId,
+				declaringStepId: step.id,
 				nodeId: 'other',
 				position: 1,
 				status: 'completed',
 				outputs: [],
 			});
 
-			await expect(
-				stepStore().completeStep(stepId, 1, [[{ json: { ok: true } }]], null, { round: 0, runs }),
-			).rejects.toThrow('uniq_workflow_step_execution_kind_declaring_step_round_position');
+			await expect(stepStore().recordRuns(step, { round: 0, runs })).rejects.toThrow(
+				'uniq_workflow_step_execution_declared_key',
+			);
 
-			const step = await stepStore().loadStep(stepId);
-			expect(step.status).toBe('running');
-			expect(step.outputs).toBeNull();
-			expect((await recordedRows(stepId)).map(({ nodeId }) => nodeId)).toEqual(['other']);
+			expect((await recordedRows(step.id)).map(({ nodeId }) => nodeId)).toEqual(['other']);
 		});
 
-		it.each([-1, 0.5, Number.NaN])('rejects round %s and changes nothing', async (round) => {
-			const { stepId } = await setup();
+		it('returns false and writes nothing when the execution was deleted', async () => {
+			const step = await setup();
+			await dataSource.getRepository(WorkflowExecution).delete({ id: step.executionId });
 
-			await expect(
-				stepStore().completeStep(stepId, 1, [], null, { round, runs }),
-			).rejects.toMatchObject({ name: 'UnexpectedError' });
-			await expect(
-				stepStore().suspendStep(stepId, 1, { resumeBinding: 'execution' }, { round, runs }),
-			).rejects.toMatchObject({ name: 'UnexpectedError' });
+			expect(await stepStore().recordRuns(step, { round: 0, runs })).toBe(false);
 
-			expect((await stepStore().loadStep(stepId)).status).toBe('running');
-			expect(await recordedRows(stepId)).toEqual([]);
+			expect(await recordedRows(step.id)).toEqual([]);
+		});
+
+		it.each([-1, 0.5, Number.NaN])('rejects round %s and writes nothing', async (round) => {
+			const step = await setup();
+
+			await expect(stepStore().recordRuns(step, { round, runs })).rejects.toMatchObject({
+				name: 'UnexpectedError',
+			});
+
+			expect(await recordedRows(step.id)).toEqual([]);
 		});
 
 		it('is not a settled step that waits for its message', async () => {
-			const { stepId } = await setup();
-			await stepStore().completeStep(stepId, 1, [], null, { round: 0, runs });
+			const step = await setup();
+			await stepStore().recordRuns(step, { round: 0, runs });
+			await stepStore().completeStep(step.id, 1, [], null);
 
 			const stale = await stepStore().findStaleSettledSteps(new Date('2999-01-01'), 10_000);
 
-			expect(stale.map(({ id }) => id)).toContain(stepId);
-			const recordedIds = (await recordedRows(stepId)).map(({ id }) => id);
+			expect(stale.map(({ id }) => id)).toContain(step.id);
+			const recordedIds = (await recordedRows(step.id)).map(({ id }) => id);
 			expect(stale.filter(({ id }) => recordedIds.includes(id))).toEqual([]);
 		});
 	});

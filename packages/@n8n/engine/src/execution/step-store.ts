@@ -45,9 +45,9 @@ export type StepKindFields =
 	  };
 
 /**
- * The sub-node calls that ran inside one run of a step, as `completeStep` and
- * `suspendStep` write them. Each run becomes a `recorded` step row, keyed by
- * the declaring step, `round` and its index in `runs`.
+ * The sub-node calls that ran inside one run of a step, as `recordRuns` writes
+ * them. Each run becomes a `recorded` step row, keyed by the declaring step,
+ * its attempt, `round` and the run's index in `runs`.
  */
 export interface RecordedRuns {
 	/** The number of earlier rounds of the declaring step. */
@@ -197,24 +197,31 @@ export interface StepStore {
 	claimStep(id: string): Promise<StepRecord | null>;
 
 	/**
+	 * Write the sub-node calls of one run of `step` as `recorded` steps,
+	 * `completed`, at the step's iteration and attempt. The caller writes them
+	 * before the status change of the run, so the calls stay recorded whatever
+	 * status the step ends in. One statement, so all rows land or none: a key
+	 * that exists already fails the write. Returns `false` when the step no
+	 * longer exists. Nothing queues, claims or announces a recorded step.
+	 */
+	recordRuns(
+		step: Pick<StepRecord, 'id' | 'executionId' | 'iteration' | 'attempt'>,
+		recordedRuns: RecordedRuns,
+	): Promise<boolean>;
+
+	/**
 	 * Record a successful run: persist `outputs` and mark the step completed.
 	 * A compare-and-set on `running` and on `attempt`, so it returns `false` if
 	 * the caller no longer holds the claim. The outcome and the status are
 	 * written together, so they can't be observed apart. `outputSources` is what
 	 * the step states about where its items came from; `null` when it states
 	 * nothing.
-	 *
-	 * `recordedRuns` are the sub-node calls of the run. Each becomes a
-	 * `recorded` step row, `completed`, at the iteration of the step. They are
-	 * written in the same transaction as the status, and only when the status
-	 * changes. Nothing queues, claims or announces a recorded step.
 	 */
 	completeStep(
 		id: string,
 		attempt: number,
 		outputs: StepSlots,
 		outputSources: StepOutputSources | null,
-		recordedRuns?: RecordedRuns,
 	): Promise<boolean>;
 
 	/**
@@ -224,16 +231,8 @@ export interface StepStore {
 	 * counts it settled. If the execution has ended, the step is cancelled
 	 * instead and the call returns `false`: nothing resumes a wait in an ended
 	 * execution.
-	 *
-	 * `recordedRuns` are written as in `completeStep`, and only when the step
-	 * moves to `waiting`.
 	 */
-	suspendStep(
-		id: string,
-		attempt: number,
-		waitDeclaration: WaitDeclaration,
-		recordedRuns?: RecordedRuns,
-	): Promise<boolean>;
+	suspendStep(id: string, attempt: number, waitDeclaration: WaitDeclaration): Promise<boolean>;
 
 	/**
 	 * Resume a wait: persist `resume_cause` and return the step to `queued`, from
