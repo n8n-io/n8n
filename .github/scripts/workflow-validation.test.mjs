@@ -475,6 +475,81 @@ describe('release PR verification gate', () => {
 	});
 });
 
+describe('v2 npm release metadata', () => {
+	const workflow = workflowFile('release-publish.yml');
+	const step = stepNamed(
+		workflow,
+		'update-npm-metadata',
+		'Deprecate the version and update latest',
+	);
+	const run = (latest, deprecateStatus = '0') =>
+		execFileSync(
+			'bash',
+			[
+				'--noprofile',
+				'--norc',
+				'-eo',
+				'pipefail',
+				'-c',
+				`npm() {
+					case "$1" in
+						view) [[ "$*" == 'view n8n dist-tags.latest --prefer-online' ]] && printf '%s\\n' "$LATEST" ;;
+						deprecate) printf '%s\\n' "$*"; return "$DEPRECATE_STATUS" ;;
+						dist-tag) printf '%s\\n' "$*" ;;
+						*) return 1 ;;
+					esac
+				}
+				${step.run}`,
+			],
+			{
+				env: {
+					...process.env,
+					VERSION: '2.50.10',
+					LATEST: latest,
+					DEPRECATE_STATUS: deprecateStatus,
+				},
+				encoding: 'utf8',
+			},
+		);
+	const deprecation =
+		'deprecate n8n@2.50.10 The n8n npm package is deprecated since v3 and only receives security fixes. Use the official Docker image instead: https://docs.n8n.io/deploy/host-n8n ';
+	const promotion = 'dist-tag add n8n@2.50.10 latest';
+
+	it('runs after npm publish and reports failures', () => {
+		assert.ok(workflow.jobs['update-npm-metadata'].needs.includes('publish-to-npm'));
+		assert.ok(workflow.jobs['create-github-release'].needs.includes('update-npm-metadata'));
+		assert.ok(workflow.jobs['notify-on-failure'].needs.includes('update-npm-metadata'));
+	});
+
+	it('deprecates the exact version before moving latest', () => {
+		assert.equal(run('2.50.9'), `${deprecation}\n${promotion}\n`);
+	});
+
+	it('leaves latest in place when it already points to the release', () => {
+		assert.equal(run('2.50.10'), `${deprecation}\n`);
+	});
+
+	it('deprecates the release without moving latest backwards', () => {
+		for (const latest of ['2.50.11', '3.0.0']) {
+			assert.deepEqual(run(latest).trim().split('\n'), [
+				deprecation,
+				`Skipping npm latest update: ${latest} is newer than 2.50.10.`,
+			]);
+		}
+	});
+
+	it('does not move latest if deprecation fails', () => {
+		assert.throws(() => run('2.50.9', '1'), { status: 1, stdout: `${deprecation}\n` });
+	});
+
+	it('fails without moving latest if the registry returns no version', () => {
+		assert.throws(() => run(''), {
+			status: 1,
+			stdout: `${deprecation}\n::error::Cannot determine the current npm latest version for n8n.\n`,
+		});
+	});
+});
+
 it('blocks stale v2 Git and Docker tag updates but allows retries of the current release', (t) => {
 	const directory = mkdtempSync(join(tmpdir(), 'v2-pointer-'));
 	t.after(() => rmSync(directory, { recursive: true, force: true }));

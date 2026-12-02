@@ -93,6 +93,43 @@ jobs:
         run: |
           "$PNPM_HOME/pnpm" --filter n8n publish --publish-branch "$PUBLISH_BRANCH" --access public --tag release-v2 --no-git-checks
 
+  update-npm-metadata:
+    name: Deprecate and promote the npm release
+    needs: [determine-version-info, publish-to-npm]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release
+    permissions: {}
+    steps:
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: 24.22.2
+          registry-url: https://registry.npmjs.org
+
+      - name: Deprecate the version and update latest
+        shell: bash
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ needs.determine-version-info.outputs.version }}
+        run: |
+          npm deprecate "n8n@$VERSION" 'The n8n npm package is deprecated since v3 and only receives security fixes. Use the official Docker image instead: https://docs.n8n.io/deploy/host-n8n '
+
+          latest="$(npm view n8n dist-tags.latest --prefer-online)"
+          latest_core="${latest%%[-+]*}"
+          if [[ ! "$latest_core" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo '::error::Cannot determine the current npm latest version for n8n.'
+            exit 1
+          fi
+
+          if [[ "$latest" == "$VERSION" ]]; then
+            exit 0
+          fi
+          if [[ "$(printf '%s\n' "$latest_core" "$VERSION" | sort -V | tail -n 1)" != "$VERSION" ]]; then
+            echo "Skipping npm latest update: $latest is newer than $VERSION."
+            exit 0
+          fi
+          npm dist-tag add "n8n@$VERSION" latest
+
   publish-to-docker-hub:
     name: Publish to DockerHub
     needs: [determine-version-info]
@@ -114,7 +151,7 @@ jobs:
 
   create-github-release:
     name: Create GitHub Release
-    needs: [determine-version-info, publish-to-npm, publish-to-docker-hub]
+    needs: [determine-version-info, update-npm-metadata, publish-to-docker-hub]
     if: github.event.pull_request.merged == true
     uses: ./.github/workflows/release-create-github-releases.yml
     with:
@@ -175,6 +212,7 @@ jobs:
         determine-version-info,
         publish-to-npm,
         publish-to-docker-hub,
+        update-npm-metadata,
         build-daytona-snapshot,
         create-github-release,
         move-track-tag,
