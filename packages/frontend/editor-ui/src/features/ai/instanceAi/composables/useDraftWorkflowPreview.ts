@@ -14,7 +14,10 @@ import {
 import { useWorkflowStaging } from './useWorkflowStaging';
 
 /** What the run shows on a workflow canvas: the building wave, or a pill that asks for the chat. */
-export type CanvasRunState = 'building' | 'answer' | 'approval';
+export type CanvasRunState = 'building' | CanvasWaitingState;
+
+/** What a run that waits on the user asks for in the chat. */
+export type CanvasWaitingState = 'answer' | 'approval' | 'setup';
 
 /** The parts of `useCanvasPreview` that tell if a workflow canvas shows. */
 interface WorkflowCanvasView {
@@ -36,8 +39,8 @@ export function useDraftWorkflowPreview(options: {
 	/** The agent works. A run that waits on the user still counts. */
 	isRunning: () => boolean;
 	isAwaitingUser: () => boolean;
-	/** The run waits for an approval, not for an answer. */
-	isAwaitingApproval: () => boolean;
+	/** What the card that the run waits on asks for. */
+	awaitedInput: () => CanvasWaitingState;
 }) {
 	const enabled = useDraftWorkflowPreviewEnabled();
 	// The backend sends drafts to the variant only. The control arm ignores any that come.
@@ -75,7 +78,7 @@ export function useDraftWorkflowPreview(options: {
 				return undefined;
 			}
 			// After a reload, the chat can show the question before the run state comes back.
-			if (options.isAwaitingUser()) return options.isAwaitingApproval() ? 'approval' : 'answer';
+			if (options.isAwaitingUser()) return options.awaitedInput();
 			return options.isRunning() ? 'building' : undefined;
 		});
 	}

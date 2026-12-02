@@ -9,6 +9,7 @@ import { mock } from 'vitest-mock-extended';
 import type {
 	AgentEvalVerdict,
 	InstanceAiAgentNode,
+	InstanceAiConfirmation,
 	InstanceAiHandoffContext,
 	SkillDetail,
 } from '@n8n/api-types';
@@ -108,9 +109,13 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 }));
 
 const trackCanvasRendered = vi.fn();
-vi.mock('@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewTelemetry', () => ({
-	useDraftWorkflowPreviewTelemetry: () => ({ trackCanvasRendered }),
-}));
+vi.mock(
+	'@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewTelemetry',
+	async (importOriginal) => ({
+		...(await importOriginal()),
+		useDraftWorkflowPreviewTelemetry: () => ({ trackCanvasRendered }),
+	}),
+);
 
 vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showError: showErrorSpy, showMessage: showMessageSpy }),
@@ -427,6 +432,45 @@ const InstanceAiAppPreviewStub = defineComponent({
 		}),
 });
 
+const InstanceAiMcpServerPreviewStub = defineComponent({
+	props: {
+		serverId: { type: String, required: true },
+		projectId: { type: String, required: true },
+		refreshKey: { type: Number, default: 0 },
+	},
+	setup: (props) => () =>
+		h('div', {
+			'data-test-id': 'instance-ai-mcp-server-preview-stub',
+			'data-server-id': props.serverId,
+			'data-project-id': props.projectId,
+			'data-refresh-key': String(props.refreshKey),
+		}),
+});
+
+const InstanceAiMcpServerEmptyStateStub = defineComponent({
+	props: {
+		serverId: { type: String, required: true },
+		projectId: { type: String, required: true },
+	},
+	emits: ['select'],
+	setup:
+		(props, { emit }) =>
+		() =>
+			h(
+				'button',
+				{
+					'data-test-id': 'instance-ai-mcp-server-empty-state-stub',
+					'data-server-id': props.serverId,
+					onClick: () =>
+						emit('select', {
+							text: 'Add the workflows that fit this server.',
+							prefillType: 'mcp_server_suggestion',
+						}),
+				},
+				'Suggestion',
+			),
+});
+
 // Picking a resource emits a fixed workflow, so the tests do not depend on the resource search.
 const InstanceAiResourcePickerStub = defineComponent({
 	props: {
@@ -464,6 +508,8 @@ const defaultViewStubs = {
 	AgentSection: AgentSectionStub,
 	InstanceAiDataTablePreview: InstanceAiDataTablePreviewStub,
 	InstanceAiAppPreview: InstanceAiAppPreviewStub,
+	InstanceAiMcpServerPreview: InstanceAiMcpServerPreviewStub,
+	InstanceAiMcpServerEmptyState: InstanceAiMcpServerEmptyStateStub,
 	InstanceAiArtifactsPanel: InstanceAiArtifactsPanelStub,
 	InstanceAiResourcePicker: InstanceAiResourcePickerStub,
 };
@@ -630,6 +676,57 @@ describe('InstanceAiThreadView', () => {
 		await vi.waitFor(() => {
 			expect(getByTestId('instance-ai-app-preview-stub')).toHaveAttribute('data-app-id', 'app-2');
 		});
+	});
+
+	it('opens a custom MCP server tab and shows its empty-state suggestion when the thread targets a server', async () => {
+		const serverId = '0190a5d2-6f4b-7c3e-8a1d-2b3c4d5e6f71';
+		store.threads[0].metadata = {
+			instanceAiMcpServerTarget: {
+				serverId,
+				projectId: 'project-1',
+				name: 'Marketing tools',
+			},
+		};
+		thread.producedArtifacts = new Map([
+			[
+				serverId,
+				{ type: 'mcp-server', id: serverId, projectId: 'project-1', name: 'Marketing tools' },
+			],
+		]) as typeof thread.producedArtifacts;
+		const { findByTestId } = renderView({ props: { threadId: 'thread-1' } });
+
+		const previewStub = await findByTestId('instance-ai-mcp-server-preview-stub');
+		expect(previewStub).toHaveAttribute('data-server-id', serverId);
+		expect(previewStub).toHaveAttribute('data-project-id', 'project-1');
+
+		const emptyState = await findByTestId('instance-ai-mcp-server-empty-state-stub');
+		expect(emptyState).toHaveAttribute('data-server-id', serverId);
+	});
+
+	it('puts the MCP server suggestion into the composer and sends its prefill type', async () => {
+		const serverId = '0190a5d2-6f4b-7c3e-8a1d-2b3c4d5e6f71';
+		store.threads[0].metadata = {
+			instanceAiMcpServerTarget: { serverId, projectId: 'project-1', name: 'Marketing tools' },
+		};
+		const user = userEvent.setup();
+		const { findByTestId, getByTestId } = renderView({ props: { threadId: 'thread-1' } });
+
+		await user.click(await findByTestId('instance-ai-mcp-server-empty-state-stub'));
+
+		expect(getByTestId('instance-ai-input-draft')).toHaveTextContent(
+			'Add the workflows that fit this server.',
+		);
+		await user.click(getByTestId('instance-ai-input-submit'));
+		expect(thread.sendMessage).toHaveBeenCalledWith(
+			'Add the workflows that fit this server.',
+			expect.objectContaining({
+				authorship: {
+					kind: 'prefill',
+					prefillType: 'mcp_server_suggestion',
+					promptModified: false,
+				},
+			}),
+		);
 	});
 
 	describe('skill drafts', () => {
@@ -2853,7 +2950,9 @@ describe('InstanceAiThreadView', () => {
 			] as typeof thread.messages;
 		}
 
-		function pendingConfirmation(confirmation: { requestId: string; inputType?: string }) {
+		function pendingConfirmation(
+			confirmation: Pick<InstanceAiConfirmation, 'requestId'> & Partial<InstanceAiConfirmation>,
+		) {
 			return {
 				messageId: 'msg-run',
 				agentNode: { agentId: 'agent-root', role: 'orchestrator' },
@@ -2968,6 +3067,44 @@ describe('InstanceAiThreadView', () => {
 
 			expect(await findByTestId('instance-ai-canvas-waiting-pill')).toHaveTextContent(
 				'Waiting for your answer in the chat',
+			);
+		});
+
+		it('asks for the setup while a setup card waits for the user', async () => {
+			mockedStore(usePostHog).getVariant.mockImplementation((name) =>
+				name === INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_EXPERIMENT.name ? 'variant' : undefined,
+			);
+			const { findByTestId } = renderView({ props: { threadId: 'thread-1' } });
+			thread.isStreaming = true;
+			stageNewWorkflow();
+
+			thread.pendingConfirmations = [
+				pendingConfirmation({
+					requestId: 'req-setup',
+					setupRequests: [
+						{
+							node: {
+								id: 'slack',
+								name: 'Slack',
+								type: 'n8n-nodes-base.slack',
+								typeVersion: 2,
+								parameters: {},
+								position: [0, 0],
+							},
+							isTrigger: false,
+						},
+					],
+				}),
+				pendingConfirmation({
+					requestId: 'req-credentials',
+					credentialRequests: [],
+					credentialFlow: { stage: 'generic' },
+				}),
+			] as unknown as ThreadRuntime['pendingConfirmations'];
+			thread.isAwaitingUserInput = true;
+
+			expect(await findByTestId('instance-ai-canvas-waiting-pill')).toHaveTextContent(
+				'Waiting for your setup in the chat',
 			);
 		});
 

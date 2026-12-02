@@ -11,6 +11,8 @@
  *   the row of their tool call.
  * - Policy refusals: the callout of a call that a type-availability policy
  *   blocked, with a way to contact an admin.
+ * - Guardrail stops: the callout of a call that a tool guardrail stopped,
+ *   as a standalone row under its step.
  * - Output files: attachments that a tool call returned, under its row.
  * - Fix with assistant: one callout that sends the failed calls of the run to
  *   the assistant.
@@ -27,10 +29,12 @@ import { AiActivityTrace } from '@/features/ai/shared/components/AiActivityTrace
 import type { AgentFixWithAssistantFailure } from '../types';
 import {
 	toolStepRefusal,
+	toolStepGuardrailStop,
 	useAgentActivityItems,
 	type AgentActivityThinking,
 } from '../composables/useAgentActivityItems';
 import AgentChatToolPolicyRefusal from './AgentChatToolPolicyRefusal.vue';
+import AgentChatGuardrailStopCallout from './AgentChatGuardrailStopCallout.vue';
 import AgentChatHostEvents from './AgentChatHostEvents.vue';
 import AgentChatMessageAttachments from './AgentChatMessageAttachments.vue';
 import AgentToolCallRouteList from './AgentToolCallRouteList.vue';
@@ -131,6 +135,12 @@ function emitFixWithAssistant() {
 				/>
 			</template>
 			<template #after-tool="{ item }">
+				<!-- Standalone so it never nests inside the step's error callout. -->
+				<AgentChatGuardrailStopCallout
+					v-if="toolStepGuardrailStop(item.payload)"
+					:stop="toolStepGuardrailStop(item.payload)!"
+					:class="$style.stopCallout"
+				/>
 				<AgentChatMessageAttachments
 					v-if="outputFiles(item.payload).length && projectId && agentId"
 					:class="$style.outputFiles"
@@ -213,6 +223,13 @@ function emitFixWithAssistant() {
 
 .routeList {
 	margin-top: var(--spacing--2xs);
+}
+
+/* Sits where the step's own error callout would, as a standalone row. */
+.stopCallout {
+	margin-top: var(--spacing--xs);
+	margin-bottom: var(--spacing--xs);
+	max-width: 90%;
 }
 </style>
 

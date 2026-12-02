@@ -3,6 +3,7 @@ import '../../openapi-extend';
 import { z } from 'zod';
 
 import { importBlockingIssueSchema } from './import-blocking-issue.schema';
+import { importedSkillSummarySchema, skillImportCountsSchema } from './skill-import.schema';
 import { Z } from '../../zod-class';
 
 const importPackageSummarySchema = z.object({
@@ -323,8 +324,35 @@ const serializedBindingsSchema = z
 
 export const importResultSchema = z.object({
 	package: importPackageSummarySchema,
+	skills: z.array(importedSkillSummarySchema).optional(),
 	agents: z.array(importedAgentSummarySchema),
+	preferences: z
+		.array(
+			z.discriminatedUnion('scope', [
+				z.object({
+					id: z.string().uuid(),
+					scope: z.literal('project'),
+					projectId: z.string().min(1),
+					status: z.enum(['created', 'updated', 'deleted', 'skipped']),
+				}),
+				z.object({
+					id: z.string().uuid(),
+					scope: z.enum(['instance', 'user']),
+					status: z.enum(['created', 'updated', 'deleted', 'skipped']),
+				}),
+			]),
+		)
+		.optional(),
 	counts: z.object({
+		preferences: z
+			.object({
+				created: z.number(),
+				updated: z.number(),
+				removed: z.number(),
+				skipped: z.number(),
+			})
+			.optional(),
+		skills: skillImportCountsSchema.optional(),
 		agents: z.object({
 			created: z.number().int().nonnegative(),
 			updated: z.number().int().nonnegative(),
@@ -359,8 +387,11 @@ export const importResultSchema = z.object({
 
 export class ImportResultDto extends Z.class(importResultSchema.shape) {}
 
-/** Body of the 409/422 responses a blocked import returns. */
+/** Completed Preference and Skill changes remain saved when an import fails. */
 export class ImportBlockedErrorDto extends Z.class({
 	message: z.string(),
-	issues: z.array(importBlockingIssueSchema),
+	issues: z.array(importBlockingIssueSchema).optional(),
+	preferences: importResultSchema.shape.preferences,
+	skills: z.array(importedSkillSummarySchema).optional(),
+	counts: importResultSchema.shape.counts.pick({ preferences: true, skills: true }).optional(),
 }) {}

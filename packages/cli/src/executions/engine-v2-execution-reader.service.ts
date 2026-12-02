@@ -322,17 +322,22 @@ export function asWorkflowSnapshot(document: unknown): WorkflowRunDocument | und
 	return document as unknown as WorkflowRunDocument;
 }
 
-/** The links the editor offers, from what the snapshot reports. */
+/**
+ * The links the editor offers, from what the snapshot reports. An error
+ * execution links to the failed execution as its parent, as v1 does. A row has
+ * a parent link or an error link, never both.
+ */
 function toExecutionLinks({
 	parent,
 	parentWorkflowId,
+	errorSource,
 	subExecutions = [],
 }: ExecutionSnapshot): ExecutionLinks {
 	return {
 		parent:
 			parent && parentWorkflowId
 				? { executionId: parent.executionId, workflowId: parentWorkflowId }
-				: undefined,
+				: (errorSource ?? undefined),
 		subExecutions,
 	};
 }

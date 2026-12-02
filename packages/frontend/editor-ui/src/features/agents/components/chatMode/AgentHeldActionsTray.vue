@@ -17,10 +17,9 @@ import type {
 } from '../../composables/useAgentApi';
 import AgentHeldActionIcon from './AgentHeldActionIcon.vue';
 import {
-	actionObject,
-	actionOutcome,
 	formatCommitTime,
 	formatPreviewEntries,
+	heldActionRowLabel,
 	type AgentHeldAction,
 } from './heldActions';
 
@@ -128,18 +127,6 @@ const doneCountText = computed(() => {
 	const count = commitOutcome.value === 'failed' ? total : done;
 	return i18n.baseText(key, { adjustToNumber: count, interpolate: { count } });
 });
-
-/** One row per action: `Gmail: email` while held, `Gmail: email sent` once it ran. */
-function actionRowLabel(action: AgentHeldAction): string {
-	const interpolate = { app: action.appName, object: actionObject(action) };
-	const status = actionStatus(action.actionId);
-	if (status !== 'done' && status !== 'already_committed') {
-		return i18n.baseText('agents.testRun.holdReplay.actionRow', { interpolate });
-	}
-	return actionOutcome(action) === 'sent'
-		? i18n.baseText('agents.testRun.holdReplay.actionRowSent', { interpolate })
-		: i18n.baseText('agents.testRun.holdReplay.actionRowSaved', { interpolate });
-}
 
 const doneSummaryText = computed(() => {
 	if (commitOutcome.value === 'failed') {
@@ -258,7 +245,7 @@ function onRunClick() {
 										<template #prefix>
 											<AgentHeldActionIcon :action="action" :size="16" />
 										</template>
-										<span :class="$style.itemLabel">{{ actionRowLabel(action) }}</span>
+										<span :class="$style.itemLabel">{{ heldActionRowLabel(action) }}</span>
 										<template #suffix>
 											<span
 												v-if="actionStatus(action.actionId) === 'failed'"

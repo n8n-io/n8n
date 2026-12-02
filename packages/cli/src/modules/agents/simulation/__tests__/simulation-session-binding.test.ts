@@ -14,7 +14,10 @@ import type { AgentRepository } from '../../repositories/agent.repository';
 import type { SafeTestingFlagGate } from '../safe-testing-flag-gate';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import type { SimulationSession } from '../simulation-session';
-import { SimulationSessionService } from '../simulation-session.service';
+import {
+	HELD_ACTIONS_MAX_SESSION_LIFETIME_MS,
+	SimulationSessionService,
+} from '../simulation-session.service';
 import type {
 	OpenWorldInput,
 	SimulatedAgent,
@@ -571,6 +574,23 @@ describe('SimulationSessionService connection binding', () => {
 				await vi.advanceTimersByTimeAsync(36 * 60 * 1000);
 
 				expect(closed).toEqual(['world-1']);
+				expect(await service.getSession(input())).toBeUndefined();
+			});
+
+			it('should expire once idle after the maximum lifetime, also with actions on hold', async () => {
+				const { service, turn, closed, input } = setup();
+				const session = await turn();
+				await holdAction(session);
+
+				// Idle for longer than the TTL, but still inside the maximum lifetime.
+				await vi.advanceTimersByTimeAsync(HELD_ACTIONS_MAX_SESSION_LIFETIME_MS - 10 * 60 * 1000);
+				expect(closed).toEqual([]);
+
+				// The next sweep after the maximum lifetime closes the abandoned session.
+				await vi.advanceTimersByTimeAsync(15 * 60 * 1000);
+
+				expect(closed).toEqual(['world-1']);
+				expect(session?.hasPendingHeldActions()).toBe(true);
 				expect(await service.getSession(input())).toBeUndefined();
 			});
 

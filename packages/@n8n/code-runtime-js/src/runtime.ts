@@ -77,6 +77,7 @@ function toResultFile(outcome: TaskOutcome, console: CodeTaskConsoleOutput): Res
 	try {
 		if (!outcome.ok) return errorResultFile(toPlainError(outcome.error), console);
 
+		// TODO(CET-759): return the static data and the custom data that the code changed.
 		const result = {
 			version: CODE_TASK_CONTRACT_VERSION,
 			status: 'success',
