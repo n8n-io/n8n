@@ -2360,6 +2360,39 @@ describe('StepReadyHandler over loop iterations', () => {
 		);
 	});
 
+	it('completes a batch pass with no recorded runs', async () => {
+		const batchGraph: WorkflowGraph = {
+			...loopGraph,
+			nodes: loopGraph.nodes.map((node) =>
+				node.id === 'B' ? { ...node, config: { batchSize: 1 } } : node,
+			),
+		};
+		const stepStore = makeStepStore(
+			{ id: 'step-B-0', nodeId: 'B', iteration: 0 },
+			{
+				loadGraphStepsByKeys: vi.fn().mockResolvedValue({
+					[stepKeyId({ nodeId: 'trigger', iteration: 0 })]: rowAt('trigger', 0, [
+						[{ json: { i: 0 } }, { json: { i: 1 } }],
+					]),
+				}),
+			},
+		);
+		const handler = makeHandler(makeExecutionStore({ graph: batchGraph }), stepStore, makeQueue(), {
+			v1StepExecutor: makeExecutor(),
+		});
+
+		await handler.handle({ ...event, stepId: 'step-B-0' });
+
+		expect(vi.mocked(stepStore.completeStep).mock.calls).toEqual([
+			[
+				'step-B-0',
+				1,
+				[null, [{ json: { i: 0 } }]],
+				[null, [{ nodeId: 'trigger', outputIndex: 0, iteration: 0, offset: 0, itemCount: 1 }]],
+			],
+		]);
+	});
+
 	it('reads the batch node from the entry edge at iteration 0 and the return edge after it', () => {
 		const loops = deriveLoops(loopGraph);
 		const intoB = loopGraph.edges.filter((edge) => edge.to === 'B');
