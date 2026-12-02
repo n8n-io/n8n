@@ -702,21 +702,7 @@
 		{
 			"id": 10427,
 			"name": "Analyze Facebook Ads & send insights to Google Sheets with Gemini AI",
-			"success": true,
-			"expectedWarnings": [
-				{
-					"code": "SET_CREDENTIAL_FIELD",
-					"nodeName": "Extracting Access Token"
-				},
-				{
-					"code": "SET_CREDENTIAL_FIELD",
-					"nodeName": "Extracting Long Term Token"
-				},
-				{
-					"code": "SET_CREDENTIAL_FIELD",
-					"nodeName": "Getting Long-Term Token1"
-				}
-			]
+			"success": true
 		},
 		{
 			"id": 4352,
@@ -1146,13 +1132,7 @@
 		{
 			"id": 5228,
 			"name": "Generate video from prompt using Vertex AI Veo 3 and upload to Google Drive",
-			"success": true,
-			"expectedWarnings": [
-				{
-					"code": "SET_CREDENTIAL_FIELD",
-					"nodeName": "Setting"
-				}
-			]
+			"success": true
 		},
 		{
 			"id": 7422,
@@ -2414,13 +2394,7 @@
 		{
 			"id": 9986,
 			"name": "AI-powered product video generator (Foreplay + Gemini + Sora 2)",
-			"success": true,
-			"expectedWarnings": [
-				{
-					"code": "SET_CREDENTIAL_FIELD",
-					"nodeName": "Set Workflow Credentials"
-				}
-			]
+			"success": true
 		},
 		{
 			"id": 5552,
@@ -6784,18 +6758,6 @@
 				{
 					"code": "MISSING_EXPRESSION_PREFIX",
 					"nodeName": "Bad Request"
-				},
-				{
-					"code": "SET_CREDENTIAL_FIELD",
-					"nodeName": "Parse Register Request"
-				},
-				{
-					"code": "SET_CREDENTIAL_FIELD",
-					"nodeName": "Process login webhook"
-				},
-				{
-					"code": "SET_CREDENTIAL_FIELD",
-					"nodeName": "Process Verify Token Webhook"
 				}
 			]
 		},
@@ -7715,10 +7677,6 @@
 			"name": "Convert meeting recordings to notes & action items with AssemblyAI, GPT-4 & Sheets",
 			"success": true,
 			"expectedWarnings": [
-				{
-					"code": "SET_CREDENTIAL_FIELD",
-					"nodeName": "Workflow Configuration"
-				},
 				{
 					"code": "PLAIN_GENERIC_AUTH",
 					"nodeName": "AssemblyAI Transcription"
@@ -14860,13 +14818,7 @@
 		{
 			"id": 3289,
 			"name": "🎥 Analyze YouTube video for summaries, transcripts & content + Google Gemini AI",
-			"success": true,
-			"expectedWarnings": [
-				{
-					"code": "SET_CREDENTIAL_FIELD",
-					"nodeName": "Config"
-				}
-			]
+			"success": true
 		},
 		{
 			"id": 3231,
@@ -19004,10 +18956,6 @@
 			"name": "Bitrix24 AI-Powered RAG Chatbot for Open Line Channels",
 			"success": true,
 			"expectedWarnings": [
-				{
-					"code": "SET_CREDENTIAL_FIELD",
-					"nodeName": "Credentials"
-				},
 				{
 					"code": "SET_CREDENTIAL_FIELD",
 					"nodeName": "Credentials"

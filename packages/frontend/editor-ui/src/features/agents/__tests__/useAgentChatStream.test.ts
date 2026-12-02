@@ -2685,7 +2685,8 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 		const assistantMsgs = hook.messages.value.filter((m) => m.role === 'assistant');
 		expect(assistantMsgs).toHaveLength(2);
 		expect(assistantMsgs[0].content).toBe('partial answer');
-		expect(assistantMsgs[1].status).toBe('error');
+		expect(assistantMsgs[0].errorNotice).toBeUndefined();
+		expect(assistantMsgs[1]).toMatchObject({ status: 'error', errorNotice: true });
 	});
 
 	it('keeps partial reasoning when an error arrives', async () => {

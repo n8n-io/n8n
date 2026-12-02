@@ -72,6 +72,7 @@ import {
 	useRecommendedSkillsExperiment,
 } from '@/experiments/recommendedSkills/useRecommendedSkillsExperiment';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import {
 	AgentSkillImportError,
 	useAgentSkillImport,
@@ -141,6 +142,8 @@ const uiStore = useUIStore();
 const projectsStore = useProjectsStore();
 const skillsStore = useSkillsStore();
 const settingsStore = useSettingsStore();
+const sourceControlStore = useSourceControlStore();
+const isProtectedInstance = computed(() => sourceControlStore.preferences.branchReadOnly);
 const assistantSkillsEnabled = computed(
 	() => settingsStore.moduleSettings['instance-ai']?.enabled === true,
 );
@@ -317,6 +320,7 @@ function listQuery(page: number, itemsPerPage: number): SkillListQuery {
  * that the user may write to.
  */
 const scopeOptions = computed<AgentSkillModalScopeOption[]>(() => {
+	if (isProtectedInstance.value) return [];
 	const options: AgentSkillModalScopeOption[] = [];
 	if (canWriteInstanceSkillScope()) {
 		options.push({

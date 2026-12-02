@@ -225,8 +225,10 @@ export class ListSkillsQueryDto extends Z.class({
 		})
 		.optional(),
 	/**
-	 * `source` puts the sources first, by repository, each one a group of its synced skills, and
-	 * then the skills that no source syncs. `sortBy` sorts the skills in each group.
+	 * `source` puts the sources first, each one a group of its synced skills, and then the skills
+	 * that no source syncs. `sortBy` sorts the skills in each group. A name sort orders the sources
+	 * by repository. An update sort orders them by their newest skill, or by their oldest skill
+	 * when ascending.
 	 */
 	groupBy: z.enum(['source']).optional(),
 	/** Zero-based page. `take` limits skills; source headers do not count. */

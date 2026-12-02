@@ -113,6 +113,8 @@ const operationTypes = [
 	'addNodeGroup',
 	'removeNodeGroup',
 	'updateNodeGroup',
+	'setNodePinData',
+	'removeNodePinData',
 ] as const satisfies ReadonlyArray<PartialUpdateOperation['type']>;
 // The `satisfies` above is what catches a renamed operation type in
 // workflow-operations.ts at compile time, instead of silently leaving an
@@ -261,6 +263,12 @@ const operationInputSchema = z
 			.optional()
 			.describe('For addNodeGroup / updateNodeGroup; group member node names.'),
 		id: z.string().optional().describe('For addNodeGroup; group id, generated if omitted.'),
+		items: z
+			.array(z.record(z.string(), z.unknown()))
+			.optional()
+			.describe(
+				'For setNodePinData; output items saved as the node\'s pinned data, e.g. [{"json": {"id": "1"}}]. Replaces the existing pin on that node.',
+			),
 	})
 	// Strict, so a field this schema does not declare fails the call instead of
 	// being stripped. Stripping made the tool report success for an operation it
@@ -758,6 +766,8 @@ const GRAPH_NEUTRAL_OPERATIONS = new Set<PartialUpdateOperation['type']>([
 	'setNodeGroups',
 	'setNodePosition',
 	'setNodeNotes',
+	'setNodePinData',
+	'removeNodePinData',
 ]);
 
 const touchesGraph = (op: PartialUpdateOperation) => !GRAPH_NEUTRAL_OPERATIONS.has(op.type);
@@ -837,12 +847,14 @@ function buildWorkflowUpdateEntity({
 	hasSettingsOperations,
 	hasNonTagOperations,
 	nodeGroupsNeedPersisting,
+	pinDataChanged,
 }: {
 	workflow: ApplyOperationsSuccess['workflow'];
 	existingMeta: WorkflowEntity['meta'];
 	hasSettingsOperations: boolean;
 	hasNonTagOperations: boolean;
 	nodeGroupsNeedPersisting: boolean;
+	pinDataChanged: boolean;
 }): WorkflowEntity {
 	const workflowUpdateData = new WorkflowEntity();
 	Object.assign(workflowUpdateData, {
@@ -858,6 +870,9 @@ function buildWorkflowUpdateEntity({
 		// dropped a group some other op invalidated); otherwise omit the key so
 		// WorkflowService preserves the existing groups (preserve-on-omit).
 		...(nodeGroupsNeedPersisting ? { nodeGroups: workflow.nodeGroups } : {}),
+		// pinData is stored as a whole, so send the full map only when a pin was
+		// set, removed, or moved by a rename; otherwise the stored pins stay as is.
+		...(pinDataChanged ? { pinData: workflow.pinData ?? {} } : {}),
 		meta: hasNonTagOperations
 			? {
 					...(existingMeta ?? {}),
@@ -1331,6 +1346,7 @@ export const createUpdateWorkflowTool = (
 					hasSettingsOperations,
 					hasNonTagOperations,
 					nodeGroupsNeedPersisting,
+					pinDataChanged: result.pinDataChanged,
 				});
 
 				resolveNodeWebhookIds(workflowUpdateData, nodeTypes);

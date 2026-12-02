@@ -81,7 +81,7 @@ TEST_IMAGE_N8N=ghcr.io/n8n-io/n8n:nightly \
 TEST_IMAGE_TASK_RUNNER=ghcr.io/n8n-io/runners:nightly \
 pnpm --filter n8n-playwright test:deployment tests/deployment/custom-ca-certificates.spec.ts
 
-# PLT-04: local standalone SQLite upgrade from pinned 2.x stable to 3.x nightly
+# PLT-04: standalone SQLite upgrade from pinned 2.x stable to 3.x nightly
 TEST_IMAGE_N8N=ghcr.io/n8n-io/n8n:nightly \
 TEST_IMAGE_TASK_RUNNER=ghcr.io/n8n-io/runners:nightly \
 pnpm --filter n8n-playwright test:deployment tests/deployment/upgrade-2x-to-3x.spec.ts
@@ -105,7 +105,7 @@ pnpm --filter n8n-playwright test:deployment tests/deployment/upgrade-2x-to-3x.s
 | `ENV-16` | `redis-cluster.spec.ts` | Standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Standard runner (for example `ghcr.io/n8n-io/runners:nightly`) | Queue mode (`workers: 1`, `services: ['redisCluster']`), `runWebhook()`, all 3 cluster nodes healthy across 16384 slots, `MOVED` redirect and cluster slot routing on `{bull}:jobs:id`, main and worker process execution via Redis cluster client |
 | `ENV-22` | `native-https.spec.ts` | Standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Standard runner (for example `ghcr.io/n8n-io/runners:nightly`) | Native HTTPS serving (`N8N_PROTOCOL=https`, `N8N_SSL_KEY`, `N8N_SSL_CERT` with private-CA leaf certificate), `runWebhook()` + `readExecution()` over HTTPS, verified TLS handshake confirms served certificate fingerprint, subject, issuer, SANs, and serial match the mounted fixture cert, plain HTTP fails on that port, and CA-verified HTTPS `/healthz` and webhook requests return 200 |
 | `PLT-02` | `custom-ca-certificates.spec.ts` | Standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Standard runner (for example `ghcr.io/n8n-io/runners:nightly`) | Standalone stack with a private-CA HTTPS target (`tlsProxy: { mountCaCert: true }`), verifies `/opt/custom-certificates` mount, `c_rehash` symlink, `SSL_CERT_DIR`, and `--use-openssl-ca`, executes an HTTP Request node workflow against the private-CA HTTPS endpoint, and confirms the same call fails TLS verification when `/opt/custom-certificates` is omitted |
-| `PLT-04` (local only) | `upgrade-2x-to-3x.spec.ts` | 3.x standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Internal (`N8N_RUNNERS_MODE=internal`) | Boots standalone SQLite on `TEST_IMAGE_N8N_UPGRADE_FROM` (2.x stable), seeds workflow, credential, execution, active webhook, and filesystem binary file in `~/.n8n/binaryData`, upgrades via `replaceN8N()`, verifies `binaryData/` renamed to `storage/`, and confirms all seeded state and webhook still work |
+| `PLT-04` | `upgrade-2x-to-3x.spec.ts` | 3.x standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Internal (`N8N_RUNNERS_MODE=internal`) | Boots standalone SQLite on `TEST_IMAGE_N8N_UPGRADE_FROM` (2.x stable), seeds workflow, credential, execution, active webhook, and filesystem binary file in `~/.n8n/binaryData`, upgrades via `replaceN8N()`, verifies `binaryData/` renamed to `storage/`, and confirms all seeded state and webhook still work |
 
 ## Parameters
 
