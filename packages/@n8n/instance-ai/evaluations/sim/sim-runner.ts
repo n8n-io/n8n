@@ -15,6 +15,7 @@ import path from 'node:path';
 
 import { openBuildSpace, repoint, type SimBuildSpace } from './build-space';
 import { scenarioDataFor, type SimCaseInfo } from './case-data';
+import type { SimRequest } from './data-author';
 import {
 	buildCatalog,
 	classifyNode,
@@ -95,6 +96,8 @@ export interface SimContext {
 	catalog: SimCatalog;
 	nodeTypes: Promise<NodeTypeIndex>;
 	options: SimOptions;
+	/** Sends a request to a simulated service inside a tenant: the data writer reads its data back with it. */
+	request: SimRequest;
 }
 
 /** One context per build instance: each runs its own AI Gym, and lanes may run different n8n builds. */
@@ -117,6 +120,7 @@ async function createContext(options: SimOptions, client: N8nClient): Promise<Si
 		catalog: buildCatalog(services),
 		nodeTypes: Promise.resolve(nodeTypes),
 		options,
+		request: async (request) => await client.simRequest(request),
 	};
 }
 
@@ -201,7 +205,12 @@ export async function runScenarioInSim(input: {
 
 	// Written from the case text alone and stored: the data never follows the workflow.
 	const data = await scenarioDataFor(
-		{ admin: context.admin, services: context.services, dataDir: context.options.dataDir },
+		{
+			admin: context.admin,
+			services: context.services,
+			dataDir: context.options.dataDir,
+			request: context.request,
+		},
 		caseInfo,
 		scenario,
 		logger,

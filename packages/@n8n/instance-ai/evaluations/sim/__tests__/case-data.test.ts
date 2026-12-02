@@ -6,6 +6,8 @@ vi.mock('../setup-writers', () => ({
 	writeScenarioChanges: vi.fn(),
 }));
 
+vi.mock('../data-author', () => ({ authorCase: vi.fn(), authorScenario: vi.fn() }));
+
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -15,6 +17,7 @@ import type { EvalLogger } from '../../harness/logger';
 import type { ExecutionScenario } from '../../types';
 import type { CaseSeed } from '../../harness/schema';
 import { scenarioDataFor, seededHistory } from '../case-data';
+import { authorCase, authorScenario } from '../data-author';
 import { pickServices, writeCaseWorlds, writeScenarioChanges } from '../setup-writers';
 import type { SimAdminClient, SimService } from '../sim-admin-client';
 
@@ -121,7 +124,38 @@ describe('scenarioDataFor', () => {
 		);
 	});
 
-	it('leaves a service without an example to the LLM mock when its data does not seed', async () => {
+	it('lets the writer check its data on the gym when the context can send requests, and passes the gaps on', async () => {
+		vi.mocked(authorCase).mockResolvedValue({
+			worlds: { 'google-sheets': { entities: [] }, slack: { entities: [] } },
+			ids: [],
+			gaps: [],
+			refs: {},
+		});
+		vi.mocked(authorScenario).mockResolvedValue({
+			worlds: {},
+			arrivals: [],
+			faults: [],
+			notes: 'as the case',
+			gaps: ['slack: the scenario needs a message of last week; the service set the time to now'],
+		});
+
+		const data = await scenarioDataFor(
+			{ ...context(), request: vi.fn() },
+			caseInfo,
+			scenario('a'),
+			logger,
+		);
+
+		expect(writeCaseWorlds).not.toHaveBeenCalled();
+		expect(writeScenarioChanges).not.toHaveBeenCalled();
+		expect(data.services).toEqual(['google-sheets', 'slack']);
+		expect(data.notes).toContain('as the case');
+		expect(data.notes).toContain(
+			'could not hold this part of the scenario: slack: the scenario needs',
+		);
+	});
+
+	it('leaves a service without an example to the LLM mock when its data does not seed on any try', async () => {
 		vi.mocked(pickServices).mockResolvedValue(['google-sheets', 'jira']);
 		admin.seedWorld.mockImplementation(async (_tenant, slug) => {
 			if (slug === 'jira') throw new Error('bad world');
@@ -131,7 +165,8 @@ describe('scenarioDataFor', () => {
 		const data = await scenarioDataFor(context(), caseInfo, scenario('a'), logger);
 
 		expect(data.services).toEqual(['google-sheets']);
-		expect(writeCaseWorlds).toHaveBeenCalledTimes(1);
+		expect(writeCaseWorlds).toHaveBeenCalledTimes(3);
+		expect(vi.mocked(writeCaseWorlds).mock.calls[1][0].previous?.errors).toContain('bad world');
 	});
 });
 

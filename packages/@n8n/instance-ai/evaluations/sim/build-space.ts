@@ -11,6 +11,7 @@
 import { isRecord } from '@n8n/utils/is-record';
 
 import { caseDataFor, type SimCaseInfo } from './case-data';
+import type { SimRequest } from './data-author';
 import type { SimCatalog } from './coverage';
 import { wholeId } from './evidence';
 import {
@@ -136,7 +137,13 @@ export function repoint(value: unknown, from: RefsByService, to: RefsByService):
 
 /** Seeds the case's accounts into a tenant for the build; `undefined` when the case has none to simulate. */
 export async function openBuildSpace(
-	context: { admin: SimAdminClient; services: SimService[]; catalog: SimCatalog; dataDir: string },
+	context: {
+		admin: SimAdminClient;
+		services: SimService[];
+		catalog: SimCatalog;
+		dataDir: string;
+		request?: SimRequest;
+	},
 	caseInfo: SimCaseInfo,
 	logger: EvalLogger,
 ): Promise<SimBuildSpace | undefined> {

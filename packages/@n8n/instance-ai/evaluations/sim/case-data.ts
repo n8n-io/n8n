@@ -13,6 +13,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 
+import { type AuthorContext, authorCase, authorScenario, type SimRequest } from './data-author';
 import {
 	applyArrivals,
 	bareId,
@@ -63,6 +64,8 @@ const scenarioDataSchema = z.object({
 		}),
 	),
 	notes: z.string(),
+	/** What a service could not hold of this scenario's data, one line each. */
+	gaps: z.array(z.string()).default([]),
 });
 
 const caseDataSchema = z.object({
@@ -76,6 +79,8 @@ const caseDataSchema = z.object({
 	worlds: worldsSchema,
 	/** Ids the case text names that their service does not keep, with the world ref each stands for. */
 	ids: z.array(z.object({ text: z.string(), ref: z.string() })),
+	/** What a service could not hold of the accounts, one line each. */
+	gaps: z.array(z.string()).default([]),
 	scenarios: z.record(z.string(), scenarioDataSchema),
 });
 
@@ -123,7 +128,15 @@ export interface CaseDataContext {
 	services: SimService[];
 	/** Where the data of each case is kept. */
 	dataDir: string;
+	/**
+	 * Sends a request to a simulated service inside a tenant. With it, the writer reads its
+	 * data back on the gym and corrects it; without it, the data is written in one answer.
+	 */
+	request?: SimRequest;
 }
+
+const authorContext = (context: CaseDataContext): AuthorContext | undefined =>
+	context.request ? { admin: context.admin, request: context.request } : undefined;
 
 const sha = (value: unknown) =>
 	createHash('sha1').update(JSON.stringify(value)).digest('hex').slice(0, 12);
@@ -162,7 +175,7 @@ const WRITE_TRIES = 3;
 
 /**
  * The user's accounts, written from the request and the scenarios. A service that has no
- * example world gets one try: when its data does not seed, it is listed as `unseeded`.
+ * example world and still does not seed on the last try is listed as `unseeded`.
  */
 async function writeCase(
 	context: CaseDataContext,
@@ -179,6 +192,29 @@ async function writeCase(
 		scenarios,
 	});
 	const services = candidates.filter((s) => picked.includes(s.slug));
+	const withGym = authorContext(context);
+	if (withGym && services.length > 0) {
+		const authored = await authorCase(withGym, {
+			services,
+			userRequest: caseInfo.userRequest,
+			history: caseInfo.history,
+			scenarios,
+			check: async (worlds, ids) => await trySeed(context, services, worlds, ids, []),
+		});
+		for (const gap of authored.gaps) logger.warn(`    sim gap: ${gap}`);
+		return {
+			source,
+			services: services.map((s) => s.slug),
+			unseeded: [],
+			worlds: authored.worlds,
+			ids: authored.ids.filter((id) => {
+				const native = authored.refs[id.ref];
+				return native !== undefined && bareId(native) !== id.text;
+			}),
+			gaps: authored.gaps,
+			scenarios: {},
+		};
+	}
 	const unseeded = new Set<string>();
 	let previous: FailedTry | undefined;
 	for (let attempt = 1; attempt <= WRITE_TRIES; attempt++) {
@@ -194,12 +230,15 @@ async function writeCase(
 					})
 				: { worlds: {}, ids: [] };
 		const check = await trySeed(context, trying, written.worlds, written.ids, []);
-		// Without an example the writer has no format to correct towards: a retry does not help.
+		// The service's own error is what the writer corrects towards. Only after the last try does
+		// a service without an example world go to the LLM mock.
 		const hopeless = new Set(
-			check.errors.flatMap((e) => {
-				const service = services.find((s) => s.slug === e.service);
-				return service && !service.example ? [service.slug] : [];
-			}),
+			attempt < WRITE_TRIES
+				? []
+				: check.errors.flatMap((e) => {
+						const service = services.find((s) => s.slug === e.service);
+						return service && !service.example ? [service.slug] : [];
+					}),
 		);
 		if (hopeless.size > 0) {
 			for (const slug of hopeless) unseeded.add(slug);
@@ -221,6 +260,7 @@ async function writeCase(
 					const native = check.refs[id.ref];
 					return native !== undefined && bareId(native) !== id.text;
 				}),
+				gaps: [],
 				scenarios: {},
 			};
 		}
@@ -241,7 +281,23 @@ async function writeScenario(
 	const services = context.services.filter(
 		(s) => data.services.includes(s.slug) && !data.unseeded.includes(s.slug),
 	);
-	if (services.length === 0) return { source, worlds: {}, arrivals: [], faults: [], notes: '' };
+	if (services.length === 0) {
+		return { source, worlds: {}, arrivals: [], faults: [], notes: '', gaps: [] };
+	}
+	const withGym = authorContext(context);
+	if (withGym) {
+		const authored = await authorScenario(withGym, {
+			services,
+			caseWorlds: data.worlds,
+			caseIds: data.ids,
+			userRequest: caseInfo.userRequest,
+			scenario,
+			check: async (worlds, arrivals) =>
+				await trySeed(context, services, { ...data.worlds, ...worlds }, data.ids, arrivals),
+		});
+		for (const gap of authored.gaps) logger.warn(`    [${scenario.name}] sim gap: ${gap}`);
+		return { ...authored, source };
+	}
 	let previous: FailedTry | undefined;
 	for (let attempt = 1; attempt <= WRITE_TRIES; attempt++) {
 		let written: ScenarioChanges;
@@ -268,7 +324,7 @@ async function writeScenario(
 			data.ids,
 			written.arrivals,
 		);
-		if (check.errors.length === 0) return { ...written, source, worlds };
+		if (check.errors.length === 0) return { ...written, source, worlds, gaps: [] };
 		previous = { answer: written, errors: errorText(check.errors) };
 		logger.warn(
 			`    [${scenario.name}] sim scenario data, try ${String(attempt)}, did not seed: ${previous.errors}`,
@@ -374,6 +430,13 @@ export async function scenarioDataFor(
 		ids: data.ids,
 		arrivals: changes.arrivals,
 		faults: changes.faults,
-		notes: changes.notes,
+		notes: [
+			changes.notes,
+			...[...data.gaps, ...changes.gaps].map(
+				(gap) => `The simulated service could not hold this part of the scenario: ${gap}`,
+			),
+		]
+			.filter(Boolean)
+			.join('\n'),
 	};
 }

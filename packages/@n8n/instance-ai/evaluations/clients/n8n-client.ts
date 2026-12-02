@@ -19,6 +19,8 @@ import {
 	type InstanceAiEvalExecutionRequest,
 	type InstanceAiEvalSimAdminRequest,
 	type InstanceAiEvalSimAdminResult,
+	type InstanceAiEvalSimRequestRequest,
+	type InstanceAiEvalSimRequestResult,
 	type InstanceAiEvalSimPollRequest,
 	type InstanceAiEvalSimPollResult,
 	type InstanceAiRunDebugResponse,
@@ -1525,6 +1527,17 @@ export class N8nClient {
 			method: 'POST',
 			body: request,
 		})) as { data: InstanceAiEvalSimAdminResult };
+		return result.data;
+	}
+
+	/** One request to a simulated service, inside a tenant of the eval instance's AI Gym. */
+	async simRequest(
+		request: InstanceAiEvalSimRequestRequest,
+	): Promise<InstanceAiEvalSimRequestResult> {
+		const result = (await this.fetch('/rest/instance-ai/eval/sim-request', {
+			method: 'POST',
+			body: request,
+		})) as { data: InstanceAiEvalSimRequestResult };
 		return result.data;
 	}
 

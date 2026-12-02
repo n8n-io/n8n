@@ -9,6 +9,8 @@
 // Per run:
 //   4. trigger writer: the start node and the items it emits.
 // What each service accepts comes from its manifest, not from this file.
+// Steps 2 and 3 run with access to the AI Gym (data-author.ts); the one-answer
+// writers here are what they fall back to without it.
 // ---------------------------------------------------------------------------
 
 import { isRecord } from '@n8n/utils/is-record';
@@ -117,7 +119,7 @@ const worldEntriesSchema = z.array(
 );
 
 /** Parses JSON-string worlds; an entry that is not a JSON object is left out. */
-function parseWorlds(entries: Array<{ service: string; world: string }>) {
+export function parseWorlds(entries: Array<{ service: string; world: string }>) {
 	const worlds: Record<string, Record<string, unknown>> = {};
 	for (const { service, world } of entries) {
 		try {
@@ -200,14 +202,17 @@ export interface CaseWorlds {
 	ids: CaseId[];
 }
 
-export async function writeCaseWorlds(input: {
+interface CaseWriterInput {
 	services: SimService[];
 	userRequest: string;
 	history?: string;
 	scenarios: ExecutionScenario[];
 	previous?: FailedTry;
-}): Promise<CaseWorlds> {
-	const prompt = [
+}
+
+/** What the case writer reads: the services, who n8n signs in as, and the case text. */
+export const caseWriterPrompt = (input: CaseWriterInput): string =>
+	[
 		`## Services to prepare: ${input.services.map((s) => s.slug).join(', ')}`,
 		...input.services.map(serviceMaterial),
 		...identities(input.services),
@@ -217,6 +222,9 @@ export async function writeCaseWorlds(input: {
 		...input.scenarios.map(scenarioText),
 		...failedTry(input.previous),
 	].join('\n\n');
+
+export async function writeCaseWorlds(input: CaseWriterInput): Promise<CaseWorlds> {
+	const prompt = caseWriterPrompt(input);
 	const agent = createEvalAgent('eval-sim-case-writer', {
 		instructions: CASE_INSTRUCTIONS,
 		cache: true,
@@ -227,6 +235,21 @@ export async function writeCaseWorlds(input: {
 	}
 	return { worlds: parseWorlds(written.data.worlds), ids: written.data.ids };
 }
+
+export const scenarioFaultsSchema = z
+	.array(
+		z.object({
+			service: z.string(),
+			type: z.enum(['force_429', 'force_status', 'revoke_tokens']),
+			code: z.number().int().optional().describe('force_status only: 500-599'),
+			count: z.number().int().optional().describe('how many of the next calls fail'),
+			contains: z
+				.string()
+				.optional()
+				.describe('only a call that holds this exact text fails (a recipient, a record id)'),
+		}),
+	)
+	.describe('Failures the scenario describes. A missing record is not a fault.');
 
 const scenarioChangesSchema = z.object({
 	worlds: worldEntriesSchema.describe(
@@ -243,20 +266,7 @@ const scenarioChangesSchema = z.object({
 		.describe(
 			'Records that come in from outside during the scenario and start the workflow, in order. Not in the worlds.',
 		),
-	faults: z
-		.array(
-			z.object({
-				service: z.string(),
-				type: z.enum(['force_429', 'force_status', 'revoke_tokens']),
-				code: z.number().int().optional().describe('force_status only: 500-599'),
-				count: z.number().int().optional().describe('how many of the next calls fail'),
-				contains: z
-					.string()
-					.optional()
-					.describe('only a call that holds this exact text fails (a recipient, a record id)'),
-			}),
-		)
-		.describe('Failures the scenario describes. A missing record is not a fault.'),
+	faults: scenarioFaultsSchema,
 	notes: z.string(),
 });
 
@@ -297,14 +307,17 @@ copied exactly from the scenario (the recipient's address, the record's id). A m
 
 ${WORLD_FORMAT}`;
 
-export async function writeScenarioChanges(input: {
+interface ScenarioWriterInput {
 	services: SimService[];
 	caseWorlds: Record<string, unknown>;
 	userRequest: string;
 	scenario: ExecutionScenario;
 	previous?: FailedTry;
-}): Promise<ScenarioChanges> {
-	const prompt = [
+}
+
+/** What the scenario writer reads: the services, the case's accounts and the scenario text. */
+export const scenarioWriterPrompt = (input: ScenarioWriterInput): string =>
+	[
 		`## Services: ${input.services.map((s) => s.slug).join(', ')}`,
 		...input.services.map(serviceMaterial),
 		...identities(input.services),
@@ -315,6 +328,27 @@ export async function writeScenarioChanges(input: {
 		scenarioText(input.scenario),
 		...failedTry(input.previous),
 	].join('\n\n');
+
+/** Arrivals as the writer gives them, with their params parsed; throws on params that are no JSON object. */
+export function parseArrivals(
+	arrivals: Array<{ service: string; type: string; params: string }>,
+): SimArrival[] {
+	return arrivals.map((arrival) => {
+		let params: unknown;
+		try {
+			params = JSON.parse(arrival.params);
+		} catch {}
+		if (!isRecord(params)) {
+			throw new Error(
+				`scenario writer returned ${arrival.service} ${arrival.type} params that are not a JSON object`,
+			);
+		}
+		return { ...arrival, params };
+	});
+}
+
+export async function writeScenarioChanges(input: ScenarioWriterInput): Promise<ScenarioChanges> {
+	const prompt = scenarioWriterPrompt(input);
 	const agent = createEvalAgent('eval-sim-scenario-writer', {
 		instructions: SCENARIO_INSTRUCTIONS,
 		cache: true,
@@ -325,18 +359,7 @@ export async function writeScenarioChanges(input: {
 	}
 	return {
 		worlds: parseWorlds(written.data.worlds),
-		arrivals: written.data.arrivals.map((arrival) => {
-			let params: unknown;
-			try {
-				params = JSON.parse(arrival.params);
-			} catch {}
-			if (!isRecord(params)) {
-				throw new Error(
-					`scenario writer returned ${arrival.service} ${arrival.type} params that are not a JSON object`,
-				);
-			}
-			return { ...arrival, params };
-		}),
+		arrivals: parseArrivals(written.data.arrivals),
 		faults: written.data.faults,
 		notes: written.data.notes,
 	};

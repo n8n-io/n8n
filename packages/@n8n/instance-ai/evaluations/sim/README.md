@@ -183,8 +183,26 @@ or changes.
    that come in during the scenario, as the AI Gym's simulated-user events)
    and the **faults** (`force_429`, `force_status`, `revoke_tokens`).
 
-The CLI checks each answer on a scratch tenant and gives any error back to the
-writer. An entity that the service did not store is an error too.
+The writer of the accounts and the writer of a scenario check their own work
+on the AI Gym. Each has a scratch tenant and these tools:
+
+| Tool | What it does |
+|---|---|
+| `load_data` | Loads the world documents into a new scratch tenant. Returns the errors and the id of each record |
+| `call_api` | Sends one request to the service's own API in the tenant, as a workflow would |
+| `get_credential` | Gives the credential n8n would use, to send with `call_api` |
+| `read_state` | Shows what a service holds |
+| `do_action` | Scenario writer only. Makes a person other than the workflow act (an arrival) |
+| `submit` | The answer. The CLI loads it into a fresh tenant and accepts it only when that works |
+
+The writer reads its data back and corrects what does not match the case. What
+a service cannot hold goes into `gaps`, one line each. The verifier gets the
+gaps with the starting data, so it does not blame the workflow for them.
+
+A date that the case gives relative to now is stored as a token and filled in
+when the data is loaded: `{{date:+2d}}` (`YYYY-MM-DD`), `{{datetime:-3h}}` (ISO)
+or with a format from `YYYY`, `MM`, `DD`, `HH` and `mm`: `{{date:+2d|DD/MM}}`.
+Times are UTC.
 
 Every build of the case, every iteration and every model gets the same data.
 The file holds a digest of the request, of the seeded history and of each
@@ -199,9 +217,7 @@ Delete a file to write it again.
   LLM mode.
 - Routing is by host. Two services on one host (Google Drive and Google
   Calendar) both go to the AI Gym when one of them has data in the run.
-- A service that has no example world gets one try at seeding. When its data
-  does not seed, the LLM mock answers it. A service with an example world
-  gets three tries, and a failure stops the scenario.
+- A writing session that ends with no accepted answer stops the scenario.
 - The LLM mock does not see the AI Gym's data, except the starting data
   it gets as context. An answer of one layer can contradict the other.
 - A scenario runs in LLM mode when it has a send-and-wait node, or a polling

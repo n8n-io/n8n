@@ -63,6 +63,32 @@ export function substituteStrings(value: unknown, substitute: (text: string) => 
 	}
 }
 
+const DATE_TOKEN = /\{\{(date|datetime):([+-]\d+)([dhm])(?:\|([^}]+))?\}\}/g;
+const UNIT_MS = { d: 86_400_000, h: 3_600_000, m: 60_000 };
+
+/**
+ * Stored data is used on later days: a date the case gives relative to now is kept as
+ * `{{date:+2d}}` (`YYYY-MM-DD`) or `{{datetime:-3h}}` (an ISO time), and filled in here. A
+ * format can follow a `|`, from YYYY, MM, DD, HH and mm: `{{date:+2d|DD/MM}}`.
+ */
+export const fillDates = (text: string, now = Date.now()): string =>
+	text.replace(
+		DATE_TOKEN,
+		(_, kind: string, amount: string, unit: keyof typeof UNIT_MS, format?: string) => {
+			// ponytail: UTC only; add the world's timezone when a case needs a local date near midnight.
+			const iso = new Date(now + Number(amount) * UNIT_MS[unit]).toISOString();
+			if (!format) return kind === 'date' ? iso.slice(0, 10) : iso;
+			const parts: Record<string, string> = {
+				YYYY: iso.slice(0, 4),
+				MM: iso.slice(5, 7),
+				DD: iso.slice(8, 10),
+				HH: iso.slice(11, 13),
+				mm: iso.slice(14, 16),
+			};
+			return format.replace(/YYYY|MM|DD|HH|mm/g, (part) => parts[part]);
+		},
+	);
+
 /**
  * One tenant holds the data of every service; each service is seeded from its own world.
  * A service that does not keep an id its world gives assigns its own. So a service whose
@@ -109,7 +135,7 @@ export async function seed(
 		pending.splice(pending.indexOf(service), 1);
 		const world = structuredClone(worlds[service.slug] ?? PERSONA_WORLD);
 		substituteStrings(world, (value) =>
-			[...known].reduce((result, [from, to]) => replaceWholeId(result, from, to), value),
+			[...known].reduce((result, [from, to]) => replaceWholeId(result, from, to), fillDates(value)),
 		);
 		try {
 			Object.assign(seeded.refs, await admin.seedWorld(seeded.tenant, service.slug, world));
@@ -145,7 +171,7 @@ export async function applyArrivals(
 				const own = seeded.refsByService[service.slug] ?? {};
 				substituteStrings(resolved, (text) => {
 					const id = own[text] ?? seeded.refs[text];
-					return id === undefined ? text : bareId(id);
+					return id === undefined ? fillDates(text) : bareId(id);
 				});
 				return { type, params: resolved };
 			});

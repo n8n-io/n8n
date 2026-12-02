@@ -1,6 +1,6 @@
 import { mock } from 'vitest-mock-extended';
 
-import { seed } from '../seeding';
+import { fillDates, seed } from '../seeding';
 import type { SimAdminClient, SimService } from '../sim-admin-client';
 
 describe('seed', () => {
@@ -64,5 +64,18 @@ describe('seed', () => {
 		]);
 
 		expect(admin.seedWorld.mock.calls[1][2]).toEqual(worlds['google-sheets']);
+	});
+});
+
+describe('fillDates', () => {
+	const now = Date.parse('2026-12-02T10:00:00.000Z');
+
+	it('fills a relative date and a relative time, and leaves other text as written', () => {
+		expect(fillDates('due {{date:+2d}}, sent {{date:-1d}}', now)).toBe(
+			'due 2026-12-04, sent 2026-12-01',
+		);
+		expect(fillDates('{{datetime:-3h}}', now)).toBe('2026-12-02T07:00:00.000Z');
+		expect(fillDates('2026-07-10 {{D2}}', now)).toBe('2026-07-10 {{D2}}');
+		expect(fillDates('{{date:+2d|DD/MM}} {{datetime:+1h|HH:mm}}', now)).toBe('04/12 11:00');
 	});
 });
