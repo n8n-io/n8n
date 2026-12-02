@@ -49,6 +49,44 @@ export class OAuthClientRepository {
 	}
 
 	/**
+	 * Registers the client of a service account at a trusted source. The client
+	 * uses the client credentials grant. It has no redirect URI and no secret of
+	 * its own: its credentials are in `oauth_client_credential`.
+	 */
+	async registerServiceAccountClient(
+		client: { id: string; name: string; serviceAccountId: string; trustedSourceId: string },
+		ctx: OperationContext,
+	): Promise<void> {
+		await this.table.managerFor(ctx).insert(OAuthClient, {
+			...client,
+			redirectUris: [],
+			grantTypes: ['client_credentials'],
+			tokenEndpointAuthMethod: 'client_secret_basic',
+			clientSecret: null,
+			clientSecretExpiresAt: null,
+			isFirstParty: false,
+		});
+	}
+
+	/** The client ID of each of these service accounts at the trusted source, by account ID. */
+	async findServiceAccountClientIds(
+		serviceAccountIds: string[],
+		trustedSourceId: string,
+		ctx: OperationContext,
+	): Promise<Map<string, string>> {
+		if (serviceAccountIds.length === 0) return new Map();
+		const clients = await this.table.managerFor(ctx).find(OAuthClient, {
+			select: { id: true, serviceAccountId: true },
+			where: { serviceAccountId: In(serviceAccountIds), trustedSourceId },
+		});
+		return new Map(
+			clients.flatMap(({ id, serviceAccountId }) =>
+				serviceAccountId ? [[serviceAccountId, id] as const] : [],
+			),
+		);
+	}
+
+	/**
 	 * Counts the registered clients. A client of a service account is not counted.
 	 */
 	async countRegistered(ctx: OperationContext): Promise<number> {

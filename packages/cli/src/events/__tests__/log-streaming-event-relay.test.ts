@@ -1454,6 +1454,35 @@ describe('LogStreamingEventRelay', () => {
 			});
 		});
 
+		it('should log on `service-account-created` event with the admin and the account', () => {
+			eventService.emit('service-account-created', {
+				user: {
+					id: '123',
+					email: 'john@n8n.io',
+					firstName: 'John',
+					lastName: 'Doe',
+					role: { slug: 'global:admin' },
+				},
+				serviceAccountId: 'sa-1',
+				role: 'global:member',
+				clientId: 'client-1',
+			});
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.service-account.created',
+				payload: {
+					userId: '123',
+					_email: 'john@n8n.io',
+					_firstName: 'John',
+					_lastName: 'Doe',
+					globalRole: 'global:admin',
+					serviceAccountId: 'sa-1',
+					role: 'global:member',
+					clientId: 'client-1',
+				},
+			});
+		});
+
 		it('should log on `agent-service-account-created` event', () => {
 			const event: RelayEventMap['agent-service-account-created'] = {
 				user: {
