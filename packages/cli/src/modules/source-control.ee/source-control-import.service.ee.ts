@@ -128,34 +128,6 @@ type ImportVersionIdOptions = {
 	shouldPublishAfterImport: boolean;
 };
 
-type WorkflowHistoryInput = {
-	id: string;
-	versionId: string;
-	nodes: IWorkflowToImport['nodes'];
-	connections: IWorkflowToImport['connections'];
-	nodeGroups: IWorkflowToImport['nodeGroups'];
-	settings: IWorkflowToImport['settings'];
-};
-
-type DeferredWorkflowHistory = {
-	existingWorkflow: WorkflowEntity;
-	historyData: WorkflowHistoryInput;
-};
-
-type PendingWorkflowPublish = {
-	id: string;
-	versionId: string;
-	nodes: INode[];
-	shouldUnpublishBeforePublish: boolean;
-	deferredHistory?: DeferredWorkflowHistory;
-	result: WorkflowImportResult;
-};
-
-type SingleWorkflowImportOutcome = {
-	result: WorkflowImportResult;
-	pendingPublish?: Omit<PendingWorkflowPublish, 'result'>;
-};
-
 const toStatusOwner = (project: Project | undefined): StatusResourceOwner | undefined => {
 	if (project?.type) {
 		return { type: project.type, projectId: project.id, projectName: project.name };
@@ -873,140 +845,72 @@ export class SourceControlImportService {
 		const folders = await this.folderRepository.find({ select: ['id'] });
 		const existingFolderIds = folders.map((f) => f.id);
 
-		const importWorkflowsResult: WorkflowImportResult[] = [];
-		const pendingPublishes: PendingWorkflowPublish[] = [];
+		const orderedCandidates = await this.orderCandidatesForImport(candidates, autoPublish);
+		const importWorkflowsResult: Array<WorkflowImportResult | undefined> = new Array(
+			candidates.length,
+		);
 
 		// Due to SQLite concurrency issues, we cannot save all workflows at once
 		// as project creation might cause constraint issues.
 		// We must iterate over the array and run the whole process workflow by workflow
-		try {
-			for (const candidate of candidates) {
-				const imported = await this.importSingleWorkflowFromFile(
-					candidate,
-					userId,
-					autoPublish,
-					existingWorkflows,
-					existingFolderIds,
-					personalProject,
-				);
-
-				if (imported) {
-					importWorkflowsResult.push(imported.result);
-					if (imported.pendingPublish) {
-						pendingPublishes.push({ ...imported.pendingPublish, result: imported.result });
-					}
-				}
-			}
-		} catch (error) {
-			// Publish workflows saved before the failure so they do not stay unpublished.
-			try {
-				await this.publishImportedWorkflows(pendingPublishes, userId);
-			} catch (publishError) {
-				this.logger.error('Failed to publish earlier imported workflows after import error', {
-					error: ensureError(publishError),
-				});
-			}
-			throw error;
-		}
-
-		// Publish after all workflows are saved so sub-workflows publish before callers.
-		await this.publishImportedWorkflows(pendingPublishes, userId);
-
-		return importWorkflowsResult;
-	}
-
-	private async publishImportedWorkflows(
-		pendingPublishes: PendingWorkflowPublish[],
-		userId: string,
-	): Promise<void> {
-		if (pendingPublishes.length === 0) return;
-
-		const { ordered, cyclic } = sortSubWorkflowsFirst(pendingPublishes, ({ id, nodes }) => ({
-			id,
-			nodes,
-		}));
-
-		if (cyclic.length > 0) {
-			this.logger.warn(
-				`Detected circular sub-workflow references among pulled workflows: [${cyclic.map((w) => w.id).join(', ')}]. Publishing them in original order.`,
+		for (const { candidate, importedWorkflow, index } of orderedCandidates) {
+			importWorkflowsResult[index] = await this.importSingleWorkflowFromFile(
+				candidate,
+				userId,
+				autoPublish,
+				existingWorkflows,
+				existingFolderIds,
+				personalProject,
+				importedWorkflow,
 			);
 		}
 
-		for (let i = 0; i < ordered.length; i++) {
-			const { id, versionId, shouldUnpublishBeforePublish, deferredHistory, result } = ordered[i];
-			let deferredHistoryHandled = false;
+		return importWorkflowsResult.filter(
+			(result): result is WorkflowImportResult => result !== undefined,
+		);
+	}
 
-			try {
-				if (shouldUnpublishBeforePublish) {
-					const unpublished = await this.unpublishWorkflow(id, userId);
-					if (!unpublished) {
-						let draftHistoryError: string | undefined;
-						if (deferredHistory) {
-							deferredHistoryHandled = true;
-							draftHistoryError = await this.saveDeferredDraftHistory(deferredHistory, userId);
-						}
-						result.publishingError = draftHistoryError
-							? `Failed to unpublish workflow before publish; failed to save draft history: ${draftHistoryError}`
-							: 'Failed to unpublish workflow before publish';
-						continue;
-					}
-				}
-
-				if (deferredHistory) {
-					try {
-						await this.saveOrUpdateWorkflowHistory(deferredHistory.historyData, userId, {
-							propagateErrors: true,
-						});
-						deferredHistoryHandled = true;
-					} catch (error) {
-						const e = ensureError(error);
-						this.logger.error(`Failed to save or update workflow history for workflow ${id}`, {
-							error: e,
-						});
-						// Restore the previously live version (still intact in workflow_history) and save
-						// pulled changes as a draft so the workflow row and history stay aligned.
-						try {
-							const restored = await this.publishWorkflow(id, versionId, userId);
-							if (!restored.success) {
-								this.logger.error(
-									`Failed to restore previous published version for workflow ${id}`,
-									{ error: restored.error },
-								);
-							}
-						} catch (restoreError) {
-							this.logger.error(`Failed to restore previous published version for workflow ${id}`, {
-								error: ensureError(restoreError),
-							});
-						}
-						deferredHistoryHandled = true;
-						const draftHistoryError = await this.saveDeferredDraftHistory(deferredHistory, userId);
-						result.publishingError = draftHistoryError
-							? `${e.message}; failed to save draft history: ${draftHistoryError}`
-							: e.message;
-						continue;
-					}
-				}
-
-				const publishResult = await this.publishWorkflow(id, versionId, userId);
-				if (!publishResult.success) {
-					result.publishingError = publishResult.error;
-					if (publishResult.errorDetails) {
-						result.publishingErrorDetails = publishResult.errorDetails;
-					}
-				}
-			} catch (error) {
-				if (deferredHistory && !deferredHistoryHandled) {
-					await this.saveDeferredDraftHistory(deferredHistory, userId);
-				}
-				for (let j = i + 1; j < ordered.length; j++) {
-					const remaining = ordered[j];
-					if (remaining.deferredHistory) {
-						await this.saveDeferredDraftHistory(remaining.deferredHistory, userId);
-					}
-				}
-				throw error;
-			}
+	private async orderCandidatesForImport(
+		candidates: SourceControlledFile[],
+		autoPublish: AutoPublishMode,
+	): Promise<
+		Array<{
+			candidate: SourceControlledFile;
+			importedWorkflow?: IWorkflowToImport;
+			index: number;
+		}>
+	> {
+		if (autoPublish === 'none' || candidates.length <= 1) {
+			return candidates.map((candidate, index) => ({ candidate, index }));
 		}
+
+		const parsedCandidates: Array<{
+			candidate: SourceControlledFile;
+			importedWorkflow: IWorkflowToImport;
+			index: number;
+		}> = [];
+
+		for (const [index, candidate] of candidates.entries()) {
+			const importedWorkflow = await this.parseWorkflowFromFile(candidate.file);
+			parsedCandidates.push({ candidate, importedWorkflow, index });
+		}
+
+		// Sort sub-workflows before callers so each workflow publishes after its dependencies.
+		const { ordered, cyclic } = sortSubWorkflowsFirst(
+			parsedCandidates,
+			({ candidate, importedWorkflow }) => ({
+				id: importedWorkflow?.id || candidate.id,
+				nodes: Array.isArray(importedWorkflow?.nodes) ? importedWorkflow.nodes : [],
+			}),
+		);
+
+		if (cyclic.length > 0) {
+			this.logger.warn(
+				`Detected circular sub-workflow references among pulled workflows: [${cyclic.map(({ candidate, importedWorkflow }) => importedWorkflow?.id || candidate.id).join(', ')}]. Publishing them in original order.`,
+			);
+		}
+
+		return ordered;
 	}
 
 	private async importSingleWorkflowFromFile(
@@ -1016,10 +920,11 @@ export class SourceControlImportService {
 		existingWorkflows: WorkflowEntity[],
 		existingFolderIds: string[],
 		personalProject: Project,
-	): Promise<SingleWorkflowImportOutcome | undefined> {
+		parsedWorkflow?: IWorkflowToImport,
+	): Promise<WorkflowImportResult | undefined> {
 		this.logger.debug(`Importing workflow file ${candidate.file}`);
 
-		const importedWorkflow = await this.parseWorkflowFromFile(candidate.file);
+		const importedWorkflow = parsedWorkflow ?? (await this.parseWorkflowFromFile(candidate.file));
 
 		importedWorkflow.nodeGroups ??= [];
 
@@ -1098,26 +1003,20 @@ export class SourceControlImportService {
 			this.logger.warn(`Skipping workflow ${id}: blocked by the content-import policy`);
 
 			return {
-				result: {
-					id,
-					name: candidate.file,
-					contentImportPolicy: { violations: error.violations, checkErrors: [] },
-				},
+				id,
+				name: candidate.file,
+				contentImportPolicy: { violations: error.violations, checkErrors: [] },
 			};
 		}
 
-		const {
-			shouldPublishAfterImport,
-			shouldUnpublishBeforePublish,
-			publishingError,
-			publishingErrorDetails,
-		} = await this.preparePublishStateForImport(
-			existingWorkflow,
-			importedWorkflow,
-			versionId,
-			autoPublish,
-			userId,
-		);
+		const { shouldPublishAfterImport, publishingError, publishingErrorDetails } =
+			await this.preparePublishStateForImport(
+				existingWorkflow,
+				importedWorkflow,
+				versionId,
+				autoPublish,
+				userId,
+			);
 
 		const importVersionId = await this.resolveImportVersionId({
 			existingWorkflow,
@@ -1126,6 +1025,9 @@ export class SourceControlImportService {
 			shouldPublishAfterImport,
 		});
 		importedWorkflow.versionId = importVersionId;
+
+		let finalPublishingError = publishingError;
+		let finalPublishingErrorDetails = publishingErrorDetails;
 
 		const parentFolderId = importedWorkflow.parentFolderId ?? '';
 
@@ -1137,23 +1039,6 @@ export class SourceControlImportService {
 		const archivedByPull =
 			!!existingWorkflow && !existingWorkflow.isArchived && !!importedWorkflow.isArchived;
 
-		const historyData: WorkflowHistoryInput = {
-			id,
-			versionId: importVersionId,
-			nodes,
-			connections,
-			nodeGroups,
-			settings,
-		};
-
-		// Keep the live published workflow_history row intact until deferred unpublish succeeds.
-		const deferredHistory: DeferredWorkflowHistory | undefined =
-			existingWorkflow &&
-			shouldUnpublishBeforePublish &&
-			importedWorkflow.activeVersionId === importVersionId
-				? { existingWorkflow, historyData }
-				: undefined;
-
 		await this.workflowRepository.upsertImportedContent(
 			{
 				...importedWorkflow,
@@ -1162,62 +1047,52 @@ export class SourceControlImportService {
 			{ policyCleared: cleared },
 		);
 
-		try {
-			if (archivedByPull) {
-				// A pull is a system mutation: no acting user to attribute the archive to.
-				await this.workflowMutationHooks.afterWorkflowArchived(id, null);
-			}
-
-			const storedWorkflow = await this.workflowRepository.findOneBy({ id });
-			if (storedWorkflow) {
-				await this.workflowIndexService.updateIndexForDraft(storedWorkflow);
-			}
-
-			if (!deferredHistory) {
-				try {
-					await this.saveOrUpdateWorkflowHistory(historyData, userId);
-				} catch (error) {
-					const e = ensureError(error);
-					this.logger.error(`Failed to save or update workflow history for workflow ${id}`, {
-						error: e,
-					});
-					return;
-				}
-			}
-
-			const moved = await this.sharedWorkflowRepository.syncImportedWorkflowOwner(
-				id,
-				targetOwnerProject.id,
-			);
-			if (moved) {
-				await this.workflowMutationHooks.afterWorkflowsTransferred([id], null);
-			}
-		} catch (error) {
-			if (deferredHistory) {
-				await this.saveDeferredDraftHistory(deferredHistory, userId);
-			}
-			throw error;
+		if (archivedByPull) {
+			// A pull is a system mutation: no acting user to attribute the archive to.
+			await this.workflowMutationHooks.afterWorkflowArchived(id, null);
 		}
 
-		const result: WorkflowImportResult = {
+		const storedWorkflow = await this.workflowRepository.findOneBy({ id });
+		if (storedWorkflow) {
+			await this.workflowIndexService.updateIndexForDraft(storedWorkflow);
+		}
+
+		try {
+			await this.saveOrUpdateWorkflowHistory(
+				{ id, versionId: importVersionId, nodes, connections, nodeGroups, settings },
+				userId,
+			);
+		} catch (error) {
+			const e = ensureError(error);
+			this.logger.error(`Failed to save or update workflow history for workflow ${id}`, {
+				error: e,
+			});
+			return;
+		}
+
+		const moved = await this.sharedWorkflowRepository.syncImportedWorkflowOwner(
 			id,
-			name: candidate.file,
-			publishingError,
-			...(publishingErrorDetails && {
-				publishingErrorDetails,
-			}),
-		};
+			targetOwnerProject.id,
+		);
+		if (moved) {
+			await this.workflowMutationHooks.afterWorkflowsTransferred([id], null);
+		}
+
+		// Now publish the workflow if needed (after history is saved)
+		if (shouldPublishAfterImport) {
+			const publishResult = await this.publishWorkflow(id, importVersionId, userId);
+			if (!publishResult.success) {
+				finalPublishingError = publishResult.error;
+				finalPublishingErrorDetails = publishResult.errorDetails;
+			}
+		}
 
 		return {
-			result,
-			...(shouldPublishAfterImport && {
-				pendingPublish: {
-					id,
-					versionId: importVersionId,
-					nodes,
-					shouldUnpublishBeforePublish,
-					...(deferredHistory && { deferredHistory }),
-				},
+			id,
+			name: candidate.file,
+			publishingError: finalPublishingError,
+			...(finalPublishingErrorDetails && {
+				publishingErrorDetails: finalPublishingErrorDetails,
 			}),
 		};
 	}
@@ -1272,7 +1147,7 @@ export class SourceControlImportService {
 		}
 
 		try {
-			this.logger.debug(`Unpublishing workflow id ${workflowId}`);
+			this.logger.debug(`Unpublishing workflow id ${workflowId} before import`);
 			await this.workflowService.deactivateWorkflow(user, workflowId);
 			return true;
 		} catch (e) {
@@ -2563,88 +2438,19 @@ export class SourceControlImportService {
 			return pulledVersionId;
 		}
 
-		return await this.findOrMintDraftVersionId(existingWorkflow, pulledVersionId, importedWorkflow);
-	}
+		// Pulling the same file again reuses the draft from the first pull
+		const draft = await this.workflowHistoryService.findVersion(
+			existingWorkflow.id,
+			existingWorkflow.versionId,
+		);
+		const draftHasPulledContent =
+			!!draft &&
+			isEqual(draft.nodes, importedWorkflow.nodes) &&
+			isEqual(draft.connections, importedWorkflow.connections) &&
+			isEqual(draft.nodeGroups, importedWorkflow.nodeGroups) &&
+			versionedSettingsEqual(draft.settings, importedWorkflow.settings);
 
-	private async findOrMintDraftVersionId(
-		existingWorkflow: WorkflowEntity,
-		pulledVersionId: string,
-		pulledContent: Pick<IWorkflowToImport, 'nodes' | 'connections' | 'nodeGroups' | 'settings'>,
-	): Promise<string> {
-		if (existingWorkflow.versionId && existingWorkflow.versionId !== pulledVersionId) {
-			// Pulling the same file again reuses the draft from the first pull
-			const draft = await this.workflowHistoryService.findVersion(
-				existingWorkflow.id,
-				existingWorkflow.versionId,
-			);
-			const draftHasPulledContent =
-				!!draft &&
-				isEqual(draft.nodes, pulledContent.nodes) &&
-				isEqual(draft.connections, pulledContent.connections) &&
-				isEqual(draft.nodeGroups, pulledContent.nodeGroups) &&
-				versionedSettingsEqual(draft.settings, pulledContent.settings);
-
-			if (draftHasPulledContent) {
-				return draft.versionId;
-			}
-		}
-
-		return uuid();
-	}
-
-	/**
-	 * Saves changed content under a draft versionId when the workflow stays live on the pulled
-	 * versionId after a deferred unpublish or post-upsert import failure.
-	 * Returns the error message if saving the draft history or updating the workflow version fails.
-	 */
-	private async saveDeferredDraftHistory(
-		deferredHistory: DeferredWorkflowHistory,
-		userId: string,
-	): Promise<string | undefined> {
-		const { existingWorkflow, historyData } = deferredHistory;
-		const {
-			id,
-			versionId: pulledVersionId,
-			nodes,
-			connections,
-			nodeGroups,
-			settings,
-		} = historyData;
-
-		try {
-			const publishedVersion = await this.workflowHistoryService.findVersion(id, pulledVersionId);
-			if (!publishedVersion) {
-				await this.saveOrUpdateWorkflowHistory(historyData, userId, { propagateErrors: true });
-				return undefined;
-			}
-
-			const publishedContentMatches =
-				isEqual(publishedVersion.nodes, nodes) &&
-				isEqual(publishedVersion.connections, connections) &&
-				isEqual(publishedVersion.nodeGroups, nodeGroups) &&
-				versionedSettingsEqual(publishedVersion.settings, settings);
-			if (publishedContentMatches) return undefined;
-
-			const draftVersionId = await this.findOrMintDraftVersionId(
-				existingWorkflow,
-				pulledVersionId,
-				historyData,
-			);
-
-			await this.saveOrUpdateWorkflowHistory(
-				{ ...historyData, versionId: draftVersionId },
-				userId,
-				{ propagateErrors: true },
-			);
-			await this.workflowRepository.update(id, { versionId: draftVersionId });
-			return undefined;
-		} catch (error) {
-			const e = ensureError(error);
-			this.logger.error(`Failed to save draft workflow history for workflow ${id}`, {
-				error: e,
-			});
-			return e.message;
-		}
+		return draftHasPulledContent ? draft.versionId : uuid();
 	}
 
 	/**
@@ -2654,9 +2460,15 @@ export class SourceControlImportService {
 	 * - If versionId exists with same content: No action
 	 */
 	private async saveOrUpdateWorkflowHistory(
-		importedWorkflow: WorkflowHistoryInput,
+		importedWorkflow: {
+			versionId: string;
+			nodes: IWorkflowToImport['nodes'];
+			connections: IWorkflowToImport['connections'];
+			nodeGroups: IWorkflowToImport['nodeGroups'];
+			settings: IWorkflowToImport['settings'];
+			id: string;
+		},
 		userId: string,
-		options?: { propagateErrors?: boolean },
 	): Promise<void> {
 		const { versionId, nodes, connections, nodeGroups, settings, id } = importedWorkflow;
 
@@ -2688,24 +2500,11 @@ export class SourceControlImportService {
 			}
 		} else {
 			// Create new version history record
-			if (options?.propagateErrors) {
-				await this.workflowHistoryService.saveVersion(
-					authors,
-					{ versionId, nodes, connections, nodeGroups, settings },
-					id,
-					false,
-					undefined,
-					undefined,
-					undefined,
-					{ propagateErrors: true },
-				);
-			} else {
-				await this.workflowHistoryService.saveVersion(
-					authors,
-					{ versionId, nodes, connections, nodeGroups, settings },
-					id,
-				);
-			}
+			await this.workflowHistoryService.saveVersion(
+				authors,
+				{ versionId, nodes, connections, nodeGroups, settings },
+				id,
+			);
 		}
 	}
 
@@ -2729,7 +2528,6 @@ export class SourceControlImportService {
 		userId: string,
 	): Promise<{
 		shouldPublishAfterImport: boolean;
-		shouldUnpublishBeforePublish: boolean;
 		publishingError?: string;
 		publishingErrorDetails?: WorkflowPublishBlockedDetails;
 	}> {
@@ -2765,17 +2563,7 @@ export class SourceControlImportService {
 			}
 		}
 
-		// Defer unpublishing live workflows scheduled for auto-publish until right before
-		// each publish attempt so cyclic peers and sub-workflows stay active until then.
-		const deferUnpublishToPublishPhase =
-			mustUnpublishLocal &&
-			shouldAutoPublishRemote &&
-			!publishingErrorDetails &&
-			!existingWorkflow?.isArchived;
-
-		const mustUnpublishBeforeImport = mustUnpublishLocal && !deferUnpublishToPublishPhase;
-
-		if (mustUnpublishBeforeImport && existingWorkflow && !publishingErrorDetails) {
+		if (mustUnpublishLocal && existingWorkflow && !publishingErrorDetails) {
 			unpublishedLocal = await this.unpublishWorkflow(existingWorkflow.id, userId);
 			if (!unpublishedLocal) {
 				publishingError = 'Failed to unpublish workflow before import';
@@ -2785,30 +2573,24 @@ export class SourceControlImportService {
 		const shouldPublishAfterImport =
 			!publishingErrorDetails &&
 			shouldAutoPublishRemote &&
-			(!mustUnpublishBeforeImport || unpublishedLocal);
+			(!mustUnpublishLocal || unpublishedLocal);
 
 		this.resolvePublishedStatus(
 			importedWorkflow,
 			existingWorkflow,
-			mustUnpublishBeforeImport,
+			mustUnpublishLocal,
 			unpublishedLocal,
 		);
 
-		return {
-			shouldPublishAfterImport,
-			shouldUnpublishBeforePublish: deferUnpublishToPublishPhase,
-			publishingError,
-			publishingErrorDetails,
-		};
+		return { shouldPublishAfterImport, publishingError, publishingErrorDetails };
 	}
 
 	/**
 	 * Resolves the publish status for the upsert of the imported workflow.
-	 * Preserves the existing active version unless the workflow was unpublished before import
-	 * or is locally archived.
+	 * We set active to false here and handle publishing after upsert.
 	 * @param importedWorkflow The imported workflow.
 	 * @param existingWorkflow The existing workflow entity, if it exists.
-	 * @param mustUnpublishBeforeImport Whether the local workflow must be unpublished before upsert.
+	 * @param mustUnpublishLocal Whether the local workflow must be unpublished.
 	 * @param unpublishedLocal Whether the local workflow was unpublished.
 	 */
 	private resolvePublishedStatus(
@@ -2816,7 +2598,7 @@ export class SourceControlImportService {
 		// and the field is missing despite IWorkflowToImport having it typed as boolean.
 		importedWorkflow: IWorkflowToImport,
 		existingWorkflow: WorkflowEntity | undefined,
-		mustUnpublishBeforeImport: boolean,
+		mustUnpublishLocal: boolean,
 		unpublishedLocal: boolean,
 	) {
 		const existingWorkflowActiveVersionId = existingWorkflow?.activeVersionId;
@@ -2825,7 +2607,7 @@ export class SourceControlImportService {
 		const shouldPreserve =
 			!isExistingArchived &&
 			!!existingWorkflowActiveVersionId &&
-			(!mustUnpublishBeforeImport || !unpublishedLocal);
+			(!mustUnpublishLocal || !unpublishedLocal);
 
 		if (shouldPreserve) {
 			importedWorkflow.active = !!existingWorkflowActiveVersionId;
