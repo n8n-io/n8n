@@ -8,6 +8,7 @@ import { Service } from '@n8n/di';
 import { createResultError, type Result } from '@n8n/utils/result';
 import { randomUUID } from 'node:crypto';
 
+import { writeConsoleEntries } from './console-entries';
 import { ScopeClient, type SandboxOptions } from './scope-client';
 import { buildExecutionScopeKey } from './scope-key';
 import { buildTaskInput } from './task-builder';
@@ -49,6 +50,7 @@ export class CodeSandboxBackend extends CodeExecutionBackend {
 
 		try {
 			const outcome = await this.runInSandbox(request, signal);
+			writeConsoleEntries(outcome, request.executeFunctions);
 			return toCodeTaskResult(outcome, request) as Result<T, E>;
 		} catch (error) {
 			return createResultError(toServiceError(error, signal) as E);
