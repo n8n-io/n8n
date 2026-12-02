@@ -26,7 +26,6 @@ export interface LeaseClaimerDeps {
 		| 'claimBatch'
 		| 'backoffBaseSeconds'
 		| 'backoffMaxSeconds'
-		| 'renewSeconds'
 	>;
 	leases: LeaseRepository;
 	kinds: LeaseKindRepository;
