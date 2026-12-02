@@ -187,6 +187,17 @@ Write 1–3 scenarios. Each tests one behavior the user built the Agent for.
   simulated user. Write it as a person: who they are, what they ask, in what
   order, when they agree or refuse, and when to stop. Omit `userTurns` for a
   single opening message.
+- **The opening message of a `userTurns` scenario comes from `dataSetup`,
+  not from the goal.** The goal steers turns 2 and later only. If the
+  `dataSetup` doesn't give the first message, the seed model writes one. It
+  often puts later steps into it (all the booking details at once, a
+  location already attached), and the precondition of an expectation never
+  happens. So end the `dataSetup` with the exact first message and its
+  channel marker: `The user's first message is exactly this text; send it
+  verbatim as the opening message: "[Telegram chat_id: 700000123]\nHi! How
+  much is …?"`. If the first message must lack something, say so too
+  ("Nothing is attached: no photo and no location."). In a `sessions`
+  scenario, the simulated user writes each opening from its session's goal.
 - `sessions`: 1–5 threads for the same user, each with its own `goal`,
   `maxTurns`, and `expectations`. Use it for episodic memory. A scenario has
   `userTurns` or `sessions`, not both.
@@ -194,7 +205,16 @@ Write 1–3 scenarios. Each tests one behavior the user built the Agent for.
 - `successCriteria`: optional, one or two sentences, not graded.
 
 Tool outbound calls go through the LLM mock. Data Tables are real. Say in
-`dataSetup` what a mocked tool returns when the scenario depends on it.
+`dataSetup` what a mocked tool returns when the scenario depends on it, for
+example the typo a README must contain for a "fix the typo" request.
+
+The MCP mock makes up each server's tool list for every run, from the server
+name, its description and the `dataSetup`. Without a list, one iteration can
+get only read tools, and the Agent rightly says it can't do the task. In
+every scenario that uses an MCP server, name the tools it exposes, with the
+real server's tool names: "The ClickUp MCP server exposes these tools, and
+only these: get_lists, search_tasks, create_task, update_task, delete_task,
+…".
 
 Things the run doesn't have:
 

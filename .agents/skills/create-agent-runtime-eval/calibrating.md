@@ -107,6 +107,30 @@ Read three things for each scenario, not just the verdict:
 Then check that each conditional expectation's precondition happened. A
 "must not save after refusal" pass means nothing if the user never refused.
 
+`get_eval_transcript` and `get_eval_execution` return nothing for a direct
+Agent run yet. Read the run's CI artifacts instead:
+
+```bash
+gh run download <ci-run-id> --repo n8n-io/lang-tracer --dir /tmp/run-<id>
+```
+
+Each runner folder has `compose-logs.txt` (the n8n log) and
+`data/runs/<experimentId>/`. In that folder, each
+`<case>_<scenario>_<time>.json` is one iteration of one scenario:
+`verifierInput.transcript` is the conversation with every tool call, and
+`verifierInput.artifact.scenarioContext` is what the judge saw, including the
+opening message, the run status and the `finishReason`.
+
+### Symptoms and causes
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| The Agent calls the same read tools again and again, ends on `max-iterations` with an empty reply, and `compose-logs.txt` has many "Mid-run observation hit the hard limit" lines | `observerThresholdTokens` below the Agent's base request: each tool result is swapped for notes right after it arrives | Remove the override, or raise it (see "Observational memory" in [SKILL.md](SKILL.md#memory-cases)) |
+| The first user message already holds what a later turn should bring (a photo, all the details), or asks for something the goal never mentions | The `userTurns` opening came from `dataSetup`, which didn't give it | Put the exact first message in `dataSetup` ([building.md](building.md#4-scenarios)) |
+| The Agent says it has no tool to create, update or delete, in one iteration only | The MCP mock made up a tool list without write tools | List the server's tools in `dataSetup` |
+| The Agent can't do the task because a tool returned content without the thing the user asks about | `dataSetup` doesn't say what the tool returns | Say it in `dataSetup` |
+| A "must not change X" expectation fails because the user asked to change X | The expectation contradicts the conversation | Fix the opening or the expectation, whichever is wrong |
+
 ## Fix or keep each red
 
 Classify each red, as in "A red is signal" in

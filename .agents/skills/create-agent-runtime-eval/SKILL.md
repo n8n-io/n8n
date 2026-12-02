@@ -173,8 +173,8 @@ case only says whether to keep it.
   [building.md](building.md#5-agentrun)). A variant is a second case with the same seed and a different
   override. Examples:
   - Episodic off: `{ "memory": { "episodicMemory": { "enabled": false } } }`.
-  - Force compaction in a short run:
-    `{ "memory": { "observationalMemory": { "observerThresholdTokens": 2000 } } }`.
+  - Force compaction in a short run: a compaction variant only. See
+    "Observational memory" below for how to pick the threshold.
   - Results record the effective memory config, so on and off runs compare.
 - **Episodic memory needs 2 sessions.** Each session is a new thread for the
   same simulated user.
@@ -195,12 +195,30 @@ case only says whether to keep it.
 - **Local runs skip episodic cases** with "Skipped: no embedding key".
   Episodic embeddings always use OpenAI, and no OpenAI key is set locally.
   Calibrate episodic cases remotely.
-- **Observational memory only runs after about 50k tokens.** A test
-  conversation never gets there. For a memory case with multi-turn scenarios,
-  set a low threshold, and say so in the case `description`:
-  `"configOverrides": { "memory": { "observationalMemory": { "observerThresholdTokens": 2000 } } }`.
-  Then you can grade that an observer task completed (it is in
-  `memoryState.tasks`). Grade what it keeps, not how it compacts.
+- **Observational memory.** With the default config, the Observer starts at
+  about 40k unobserved tokens, so a test conversation seldom reaches it.
+  Leave the default in a normal case. `keepMemory: true` is enough.
+- **Don't lower `observerThresholdTokens` in a normal case.** A fixed
+  threshold is also the mid-run hard limit and the turn's request limit.
+  When the request is over it, the runtime swaps the tool results of the
+  current turn for observation notes after every step. If the threshold is
+  below the Agent's base request (instructions, tool definitions and
+  skills), every step is over it. The Agent loses each tool result as soon
+  as it gets it, calls the same read tools again and again, and ends on
+  `max-iterations` with an empty reply. A value of 2000 did this to every
+  case of a 9-case suite.
+- **A compaction variant** is a separate case with the same seed, made only
+  to grade what the Observer keeps:
+  - Estimate the base request: the characters of the instructions, tool
+    descriptions and skill bodies, divided by 4.
+  - Set `observerThresholdTokens` to at least the base request plus 15000.
+  - Say so in the case `description`.
+  - After the run, check that the compose log has no "Mid-run observation
+    hit the hard limit" lines (see
+    [calibrating.md](calibrating.md#symptoms-and-causes)). If it has them,
+    raise the threshold.
+  - Grade that an observer task completed (it is in `memoryState.tasks`),
+    and what it keeps. Don't grade how it compacts.
 
 ## Review
 
