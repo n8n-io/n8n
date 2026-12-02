@@ -19,6 +19,8 @@ export type ExecutionStatus =
  */
 export const LIVE_EXECUTION_STATUSES = ['running', 'waiting'] as const;
 
+export type LiveExecutionStatus = (typeof LIVE_EXECUTION_STATUSES)[number];
+
 export function isLiveExecutionStatus(status: ExecutionStatus): boolean {
 	return (LIVE_EXECUTION_STATUSES as readonly ExecutionStatus[]).includes(status);
 }

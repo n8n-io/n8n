@@ -955,6 +955,20 @@ describe('workflow_execution table (integration)', () => {
 			[queued, running, waiting].sort(),
 		);
 	});
+
+	it('TypeOrmExecutionStore.countLiveExecutions counts the running and the waiting executions', async () => {
+		const store = new TypeOrmExecutionStore(dataSource.getRepository(WorkflowExecution));
+		// The table keeps the rows of the earlier tests.
+		const before = await store.countLiveExecutions();
+		for (const status of ['queued', 'running', 'running', 'waiting', 'completed'] as const) {
+			await store.createExecution({ ...newRecord(generateId()), status });
+		}
+
+		expect(await store.countLiveExecutions()).toEqual({
+			running: before.running + 2,
+			waiting: before.waiting + 1,
+		});
+	});
 });
 
 function newRecord(id: string): NewExecutionRecord {

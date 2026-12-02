@@ -37,6 +37,7 @@ import {
 	stepKeyId,
 	type EndedExecutionStatus,
 	type ExecutionStatus,
+	type LiveExecutionStatus,
 	type StepKey,
 	type StepKeyId,
 	type StepSlots,
@@ -327,6 +328,20 @@ export class TypeOrmExecutionStore implements ExecutionStore {
 			.orderBy('execution.id', 'ASC')
 			.getRawMany();
 		return rows.map(({ id }) => id);
+	}
+
+	async countLiveExecutions(): Promise<Record<LiveExecutionStatus, number>> {
+		// Served by the index on `status`. Postgres returns the count as a string.
+		const rows: Array<{ status: LiveExecutionStatus; count: string }> = await this.repo
+			.createQueryBuilder('execution')
+			.select('execution.status', 'status')
+			.addSelect('COUNT(*)', 'count')
+			.where('execution.status IN (:...statuses)', { statuses: [...LIVE_EXECUTION_STATUSES] })
+			.groupBy('execution.status')
+			.getRawMany();
+		const counts: Record<LiveExecutionStatus, number> = { running: 0, waiting: 0 };
+		for (const { status, count } of rows) counts[status] = Number(count);
+		return counts;
 	}
 
 	async refreshLiveStatus(id: string): Promise<void> {
