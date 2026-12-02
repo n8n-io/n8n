@@ -68,7 +68,7 @@ export class ExecutionLimitsPublicController {
 	@GlobalScope('executionLimit:read')
 	@ApiSummary('Preview: Retrieve the instance execution usage')
 	@ApiDescription(
-		'**Preview** — breaking changes may still occur without major version bump.\n\nReturns the instance execution usage for the current period: the period unit, the start date of the period, the time of the next reset, the instance execution limit, the workflow executions counted, and the executions that remain.',
+		'**Preview** — breaking changes may still occur without major version bump.\n\nReturns the instance execution usage for the current period: the period unit, the start date of the period, the time of the next reset, the instance execution limit, the workflow executions counted, and the executions that remain. Executions that the limit blocked are not counted. When the instance has no limit, `maxExecutions` and `remaining` are `null`.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, ExecutionUsageDto)

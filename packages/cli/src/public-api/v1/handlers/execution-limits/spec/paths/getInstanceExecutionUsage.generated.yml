@@ -5,7 +5,7 @@ summary: 'Preview: Retrieve the instance execution usage'
 description: |-
   **Preview** — breaking changes may still occur without major version bump.
 
-  Returns the instance execution usage for the current period: the period unit, the start date of the period, the time of the next reset, the instance execution limit, the workflow executions counted, and the executions that remain.
+  Returns the instance execution usage for the current period: the period unit, the start date of the period, the time of the next reset, the instance execution limit, the workflow executions counted, and the executions that remain. Executions that the limit blocked are not counted. When the instance has no limit, `maxExecutions` and `remaining` are `null`.
 
   Requires the `executionLimit:read` API key scope.
 x-required-scope: executionLimit:read

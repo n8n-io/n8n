@@ -287,7 +287,7 @@ describe('Public API /api/v1/execution-limits/instance/usage', () => {
 		expect((await testServer.publicApiAgentWithoutApiKey().get(USAGE_PATH)).statusCode).toBe(401);
 	});
 
-	test('rejects callers missing the required API key or RBAC scope with 403', async () => {
+	test('allows callers with the read scope and rejects a missing API key or RBAC scope with 403', async () => {
 		// The key does not have the scope.
 		expect((await testServer.publicApiAgentFor(unscopedOwner).get(USAGE_PATH)).statusCode).toBe(
 			403,

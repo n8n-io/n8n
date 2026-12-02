@@ -255,7 +255,7 @@ describe('Internal API /rest/execution-limits/instance/usage', () => {
 		expect((await testServer.authlessAgent.get(USAGE_PATH)).statusCode).toBe(401);
 	});
 
-	test('rejects callers missing the required scope with 403', async () => {
+	test('allows callers with the read scope and rejects others with 403', async () => {
 		expect((await testServer.authAgentFor(member).get(USAGE_PATH)).statusCode).toBe(403);
 
 		expect((await testServer.authAgentFor(readOnlyUser).get(USAGE_PATH)).statusCode).toBe(200);
