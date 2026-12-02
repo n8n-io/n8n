@@ -17,13 +17,17 @@ export const operationLabel = ({ summary, deprecated }: SpecOperation) =>
 
 const PARSED_JSON = '={{ typeof $value === "string" ? $value.parseJson() : $value }}';
 
+const DATE_TIME_WITH_OFFSET = '={{ $value ? DateTime.fromISO($value).toISO() : undefined }}';
+
+const DATE_TIME_HINT = 'Uses the workflow timezone';
+
 const LIMIT_DESCRIPTION = 'Max number of results to return';
 
 const ID_WORD = /\b[iI]d(s?)\b/g;
 
 const CAMEL_CASE_BOUNDARY = /([a-z0-9])([A-Z])/g;
 
-const WORD_SEPARATORS = /[_-]+/g;
+const WORD_SEPARATORS = /[-_:/]+/g;
 
 const PATH_PARAMETER = /\{(\w+)\}/g;
 
@@ -34,7 +38,12 @@ const QUOTED_KEY = /^(\t*)"([A-Za-z_$][\w$]*)":/gm;
 // After:  Add a Column to a Data Table ID
 const titleOf = (text: string) => titleCase(text).replace(ID_WORD, 'ID$1');
 
-type Field = Pick<INodeProperties, 'type' | 'default' | 'options' | 'typeOptions'> & {
+const displayNameOf = (text: string) =>
+	titleOf(text.replace(CAMEL_CASE_BOUNDARY, '$1 $2').replace(WORD_SEPARATORS, ' '));
+
+const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'en');
+
+type Field = Pick<INodeProperties, 'type' | 'default' | 'hint' | 'options' | 'typeOptions'> & {
 	value?: string;
 };
 
@@ -65,12 +74,22 @@ function fieldOf({ schema, location }: ApiParameter): Field {
 	}
 	const choices = choicesOf(schema);
 	if (choices) {
-		const options = choices.map((value) => ({ name: String(value), value: String(value) }));
+		const options = choices
+			.map((value) => ({ name: displayNameOf(String(value)), value: String(value) }))
+			.sort(byName);
 		const value = typeof schema.default === 'string' ? schema.default : '';
 		return { type: 'options', default: value, options };
 	}
 	switch (schema.type) {
 		case 'string':
+			if (schema.format === 'date-time') {
+				return {
+					type: 'dateTime',
+					default: '',
+					hint: DATE_TIME_HINT,
+					value: DATE_TIME_WITH_OFFSET,
+				};
+			}
 			return { type: 'string', default: typeof schema.default === 'string' ? schema.default : '' };
 		case 'integer':
 		case 'number':
@@ -115,9 +134,7 @@ function propertyOf(
 ): INodeProperties {
 	const { value, ...field } = fieldOf(parameter);
 	return {
-		displayName: titleOf(
-			parameter.name.replace(CAMEL_CASE_BOUNDARY, '$1 $2').replace(WORD_SEPARATORS, ' '),
-		),
+		displayName: displayNameOf(parameter.name),
 		name: parameter.name,
 		...field,
 		description: parameter.description,
@@ -232,9 +249,7 @@ function operationProperties(row: OperationRow, options: SpecOptions): INodeProp
 			placeholder: 'Add Option',
 			default: {},
 			displayOptions: { show },
-			options: optional
-				.map((parameter) => build(parameter))
-				.sort((a, b) => a.name.localeCompare(b.name, 'en')),
+			options: optional.map((parameter) => build(parameter)).sort(byName),
 		});
 	}
 	return properties;
@@ -246,7 +261,7 @@ function selector(
 	defaultValue: string | undefined,
 	show?: { resource: string[] },
 ): INodeProperties {
-	const sorted = options.sort((a, b) => a.name.localeCompare(b.name, 'en'));
+	const sorted = options.sort(byName);
 	return {
 		displayName: name === 'resource' ? 'Resource' : 'Operation',
 		name,

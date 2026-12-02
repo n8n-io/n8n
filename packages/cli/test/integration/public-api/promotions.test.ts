@@ -123,6 +123,8 @@ describe('Promotions in Public API', () => {
 			whoCanApply: 'instanceAdmins',
 			...settings,
 		});
+		// No stored row, as on an instance that upgrades to this version.
+		await Container.get(SettingsRepository).delete({ key: 'promotions.requireApproval' });
 	}
 
 	beforeAll(async () => {
@@ -269,6 +271,8 @@ describe('Promotions in Public API', () => {
 				whoCanApply: 'projectAdminsAndEditors',
 			});
 			expect(widened.status, JSON.stringify(widened.body)).toBe(200);
+			// Nothing stored yet, so the default applies.
+			expect(widened.body.requireApproval).toBe('whenConfigured');
 			expect(await scopesOf(PROJECT_EDITOR_ROLE_SLUG)).toEqual(
 				expect.arrayContaining(['promotions:promote', 'promotions:apply']),
 			);
@@ -278,6 +282,7 @@ describe('Promotions in Public API', () => {
 			const narrowed = await agent.patch('/promotions/settings').send({
 				whoCanPromote: 'projectAdmins',
 				whoCanApply: 'instanceAdmins',
+				requireApproval: 'alwaysRequired',
 			});
 			expect(narrowed.status, JSON.stringify(narrowed.body)).toBe(200);
 
@@ -306,6 +311,7 @@ describe('Promotions in Public API', () => {
 				whoCanPromote: 'projectAdmins',
 				whoCanApprove: 'projectAdminsAndEditors',
 				whoCanApply: 'instanceAdmins',
+				requireApproval: 'alwaysRequired',
 			});
 
 			const user = expect.objectContaining({ id: owner.id });
@@ -314,8 +320,13 @@ describe('Promotions in Public API', () => {
 				before: {
 					whoCanPromote: 'projectAdminsAndEditors',
 					whoCanApply: 'projectAdminsAndEditors',
+					requireApproval: 'whenConfigured',
 				},
-				after: { whoCanPromote: 'projectAdmins', whoCanApply: 'instanceAdmins' },
+				after: {
+					whoCanPromote: 'projectAdmins',
+					whoCanApply: 'instanceAdmins',
+					requireApproval: 'alwaysRequired',
+				},
 			});
 			expect(emit).toHaveBeenCalledWith('instance-policies-updated', {
 				user,
@@ -326,6 +337,11 @@ describe('Promotions in Public API', () => {
 				user,
 				settingName: 'promotions_who_can_apply',
 				value: 'instanceAdmins',
+			});
+			expect(emit).toHaveBeenCalledWith('instance-policies-updated', {
+				user,
+				settingName: 'promotions_require_approval',
+				value: 'alwaysRequired',
 			});
 		});
 
@@ -2953,6 +2969,17 @@ describe('Promotions in Public API', () => {
 						accessRequirements: [],
 						conflicts: [],
 						warnings,
+						missingDependencies: [
+							{
+								kind: 'variable',
+								name: 'API_URL',
+								group: 'needs-action',
+								reason: 'not-on-instance',
+								accessible: true,
+								blocking: true,
+								consumers,
+							},
+						],
 					},
 					warnings,
 					counts: {
@@ -3146,6 +3173,17 @@ describe('Promotions in Public API', () => {
 						accessRequirements: [],
 						conflicts: [],
 						warnings,
+						missingDependencies: [
+							{
+								kind: 'variable',
+								name: 'API_URL',
+								group: 'needs-action',
+								reason: 'not-on-instance',
+								accessible: true,
+								blocking: true,
+								consumers,
+							},
+						],
 					},
 					warnings,
 					counts: {
