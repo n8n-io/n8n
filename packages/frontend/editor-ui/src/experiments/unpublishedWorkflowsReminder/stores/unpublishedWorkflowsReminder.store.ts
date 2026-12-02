@@ -399,6 +399,7 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 		 * a new test or a publish after the modal. Test mode keeps its list only in this page.
 		 */
 		async function refreshCardStatuses() {
+			const userId = currentUserId.value;
 			const record = shownRecord.value;
 			// Without a local copy, the seen marker tells that the server can have a list.
 			if (
@@ -418,8 +419,8 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 					rootStore.restApiContext,
 					projectId,
 				);
-				// The modal can store a new list during the request. Then the new list stays.
-				if (shownRecord.value !== record) return;
+				// Another user can sign in, or the modal can store a new list, during the request.
+				if (currentUserId.value !== userId || shownRecord.value !== record) return;
 				saveShownLocally({ workflows });
 			} catch {
 				// The cards keep the statuses from the modal.

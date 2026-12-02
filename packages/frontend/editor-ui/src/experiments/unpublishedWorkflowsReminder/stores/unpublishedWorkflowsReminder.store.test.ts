@@ -485,6 +485,19 @@ describe('unpublishedWorkflowsReminder store', () => {
 		expect(store.getShownWorkflow('ok')?.status).toBe('ready');
 	});
 
+	it('drops the card list of a user who signed out during the request', async () => {
+		const store = setUp({ variant: 'variant' });
+		dismissed.add(UNPUBLISHED_WORKFLOWS_REMINDER_SEEN_CALLOUT);
+		vi.mocked(fetchUnpublishedWorkflowsReminderStatuses).mockImplementationOnce(async () => {
+			users.current = { id: 'user-2', settings: {} };
+			return { workflows: [candidate('ok', 'ready')] };
+		});
+
+		await store.refreshCardStatuses();
+
+		expect(store.getShownWorkflow('ok')).toBeUndefined();
+	});
+
 	it('keeps the card list when the users list replaces the loaded settings', async () => {
 		const store = setUp({ variant: 'variant' });
 		await store.evaluate('workflows_list');
