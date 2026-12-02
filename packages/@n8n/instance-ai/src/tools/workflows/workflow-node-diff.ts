@@ -208,6 +208,15 @@ function httpAuthentication(node: NodeJSON, parameterPath: string): unknown[] | 
 	];
 }
 
+/** Credential and agent prompt findings that block only when the build changed the node. */
+const UNCHANGED_NODE_CODES = new Set([
+	'PREFER_PREDEFINED_CREDENTIAL',
+	'SET_CREDENTIAL_FIELD',
+	'PLAIN_GENERIC_AUTH',
+	'AGENT_NO_SYSTEM_MESSAGE',
+	'AGENT_STATIC_PROMPT',
+]);
+
 /** Compare the cause of auth and missing-output findings, not unrelated node edits. */
 export function downgradeUnchangedNodeBlockers(
 	warnings: ValidationWarning[],
@@ -271,7 +280,7 @@ export function downgradeUnchangedNodeBlockers(
 					(node.disabled ?? false) !== (saved.disabled ?? false))
 			)
 				return warning;
-		} else if (warning.code === 'PREFER_PREDEFINED_CREDENTIAL') {
+		} else if (UNCHANGED_NODE_CODES.has(warning.code)) {
 			if (
 				!nodeUnchanged(node, saved) ||
 				!executionSettingsUnchanged(node, saved) ||
