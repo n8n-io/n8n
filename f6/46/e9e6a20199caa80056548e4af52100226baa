@@ -1,0 +1,38 @@
+packages/modules/code-sandbox/backend/package.json
+  s_0a1a61fa016281::t_4727c3dde1bc41 37
+packages/modules/code-sandbox/backend/src/code-sandbox-client.ts
+  s_0a1a61fa016281::t_66c06c6b70edd6 19-20,44
+  s_0a1a61fa016281::t_a2e969c489942d 47
+  s_0a1a61fa016281::t_4727c3dde1bc41 2,23
+pnpm-lock.yaml
+  ai_agent 365-366,1358,7983-7985,7994,14447-14448,33317
+packages/modules/code-sandbox/backend/src/__tests__/code-sandbox-client.test.ts
+  s_0a1a61fa016281::t_aae5018881a815 9-13
+  s_0a1a61fa016281::t_66c06c6b70edd6 18,32
+pnpm-workspace.yaml
+  s_dea2afdc72095c::t_849992acb7ff4b 323
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "f646e9e6a20199caa80056548e4af52100226baa",
+  "prompts": {},
+  "sessions": {
+    "s_0a1a61fa016281": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e4f9b088-d668-469d-a7e4-ea6406d894c8",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    },
+    "s_dea2afdc72095c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "39f1c07f-068b-4ee2-8472-a684ef1597c6",
+        "model": "unknown"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
