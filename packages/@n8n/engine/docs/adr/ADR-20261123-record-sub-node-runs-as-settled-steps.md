@@ -27,14 +27,17 @@ stores outputs and derives inputs.
    row has a third kind, `recorded`. It names the sub-node and its declaring step, which is the
    step that made the call.
 2. **A recorded step is inserted already settled.** The engine never queues, claims or runs it.
-   The executor returns the recorded runs with each step result, and the engine writes them with
-   that result in one transaction. The recorded runs exist only in the worker's memory, so
+   The executor returns the recorded runs with each step result. The engine writes them in one
+   statement before it writes the result, so the rows stay whatever status the step ends in: the
+   calls ran and used their tokens. The recorded runs exist only in the worker's memory, so
    reconciliation could not write them later. Recorded runs are not a kind of step result. A
    result of any kind can carry them: outputs, a wait, a sub-execution or actions. The key of a
-   recorded step is its declaring step, the round in which the call ran, and its position among
-   the recorded steps of that round. A run that ends with outputs has a round number too,
-   although it writes no round row. The engine sets the position from the order of the recorded
-   runs in the step result. These are the columns that key a spawned step
+   recorded step is its declaring step, the declaring step's attempt, the round in which the call
+   ran, and its position among the recorded steps of that round. A retried step runs its node
+   again, so each attempt keeps its own recorded steps. A run that ends with outputs has a round
+   number too, although it writes no round row. The engine sets the position from the order of the
+   recorded runs in the step result. A recorded step stores the attempt in the `attempt` column.
+   These are the columns that key a spawned step
    (ADR-20261123-store-rounds-in-their-own-table-and-spawned-steps-with-the-graph-steps, decision
    3). So the step table has no column that only a recorded step uses.
 3. **A recorded step stores outputs only.** For a chat model, that is the LLM response with its
@@ -58,6 +61,12 @@ stores outputs and derives inputs.
 - **Store the input too.** Rejected. It breaks the rule that the engine stores outputs only. The
   engine cannot derive the input either, because the node builds the prompt in memory.
 
+- **Write the recorded steps in the transaction of the step's status change.** Rejected. A
+  recorded step would then exist only when the status change wins. No reader needs that: every
+  query that counts, plans or continues steps ignores recorded steps. A worker that loses the
+  step, or a crash after the node ran, would lose runs that already used tokens. The transaction
+  would also need the lock on the execution row for the foreign key of the insert.
+
 ## Consequences
 
 - The read path shows chat model and memory runs and their token usage under the root node, as
@@ -72,6 +81,8 @@ stores outputs and derives inputs.
   give the second run its own round number.
 - The check constraint on the step table covers the third kind.
 - Recorded steps are deleted with their execution, as all step rows are.
+- A step that fails, is cancelled or is retried keeps the recorded steps of each run. The read
+  path shows the recorded steps of the step's current attempt. A token total can sum all of them.
 
 ## Links
 
