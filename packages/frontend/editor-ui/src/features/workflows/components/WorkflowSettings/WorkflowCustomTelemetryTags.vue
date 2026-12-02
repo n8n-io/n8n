@@ -401,17 +401,17 @@ const onModalOpenChange = (open: boolean) => {
 }
 
 .row {
-	display: flex;
-	flex-wrap: wrap;
+	display: grid;
+	grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+	align-items: center;
 }
 
 .customTelemetryTags {
 	margin-top: var(--spacing--xs);
-	align-items: flex-start;
+	align-items: start;
 }
 
 .settingName {
-	flex: 0 0 40%;
 	min-width: 0;
 
 	&,
@@ -435,7 +435,6 @@ const onModalOpenChange = (open: boolean) => {
 }
 
 .customTelemetryTagsControl {
-	flex: 1;
 	min-width: 0;
 	display: flex;
 	flex-direction: column;
@@ -501,14 +500,9 @@ const onModalOpenChange = (open: boolean) => {
 
 @container (max-width: #{$breakpoint-2xs}) {
 	.row {
-		align-items: flex-start;
+		grid-template-columns: minmax(0, 1fr);
+		align-items: start;
 		row-gap: var(--spacing--3xs);
-
-		> .settingName,
-		> .customTelemetryTagsControl {
-			flex: 0 0 100%;
-			max-width: 100%;
-		}
 	}
 }
 </style>

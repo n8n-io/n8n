@@ -1881,7 +1881,7 @@ onBeforeUnmount(() => {
 									<template #append>{{ i18n.baseText('workflowSettings.hours') }}</template>
 								</N8nInput>
 							</div>
-							<div :class="[$style.field, $style['timeout-input']]">
+							<div :class="$style.field">
 								<N8nInput
 									:disabled="readOnlyEnv || !workflowPermissions.update"
 									:model-value="timeoutHMS.minutes"
@@ -1893,7 +1893,7 @@ onBeforeUnmount(() => {
 									<template #append>{{ i18n.baseText('workflowSettings.minutes') }}</template>
 								</N8nInput>
 							</div>
-							<div :class="[$style.field, $style['timeout-input']]">
+							<div :class="$style.field">
 								<N8nInput
 									:disabled="readOnlyEnv || !workflowPermissions.update"
 									:model-value="timeoutHMS.seconds"
@@ -2135,23 +2135,24 @@ onBeforeUnmount(() => {
 }
 
 .row {
-	display: flex;
-	flex-wrap: wrap;
+	display: grid;
+	grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
 	align-items: center;
 }
 
-.label {
-	flex: 0 0 40%;
+.label,
+.field {
 	min-width: 0;
 }
 
-.field {
-	flex: 1;
-	min-width: 0;
+// The timeout row keeps the label track, then gives each time field its own track.
+.timeout-row {
+	grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
+	column-gap: var(--spacing--3xs);
 }
 
 .offset {
-	margin-left: 40%;
+	grid-column: 2;
 }
 
 .setting-name {
@@ -2209,39 +2210,26 @@ onBeforeUnmount(() => {
 	cursor: pointer;
 }
 
-.timeout-input {
-	margin-left: var(--spacing--3xs);
-}
-
 @container (max-width: #{$breakpoint-2xs}) {
 	.workflow-settings {
 		> .row,
 		> div > .row {
-			flex-wrap: wrap;
-			align-items: flex-start;
+			grid-template-columns: minmax(0, 1fr);
+			align-items: start;
 			row-gap: var(--spacing--3xs);
-
-			> .label,
-			> .field {
-				flex: 0 0 100%;
-				max-width: 100%;
-				margin-left: 0;
-			}
 		}
 
 		.timeout-row {
-			column-gap: var(--spacing--3xs);
+			grid-template-columns: repeat(3, minmax(0, 1fr));
 
-			> .field {
-				flex: 1 1 var(--spacing--4xl);
-				min-width: var(--spacing--4xl);
-				max-width: 100%;
+			> .label {
+				grid-column: 1 / -1;
 			}
 		}
-	}
 
-	.timeout-input {
-		margin-left: 0;
+		.offset {
+			grid-column: 1;
+		}
 	}
 }
 

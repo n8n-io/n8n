@@ -48,14 +48,15 @@ const i18n = useI18n();
 $--footer-spacing: 45px;
 
 .container {
-	display: flex;
-	justify-content: center;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 4fr) minmax(0, 1fr);
 	align-items: center;
 	margin-top: $--footer-spacing;
 }
 
 .column {
-	width: 66%;
+	grid-column: 2;
+	min-width: 0;
 }
 
 .content {

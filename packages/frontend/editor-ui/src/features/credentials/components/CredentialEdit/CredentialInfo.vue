@@ -102,20 +102,18 @@ const descriptionCountId = `${descriptionId}-count`;
 }
 
 .row {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: flex-start;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+	align-items: start;
 }
 
 .label {
-	flex: 0 0 33%;
 	min-width: 0;
+	max-width: var(--spacing--5xl);
 	font-weight: var(--font-weight--medium);
-	max-width: 230px;
 }
 
 .value {
-	flex: 1;
 	min-width: 0;
 }
 
