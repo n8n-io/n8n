@@ -1,0 +1,18 @@
+.github/WORKFLOWS.md
+  h_52a137d26d774c 518,547-552,583-584
+.github/scripts/workflow-validation.test.mjs
+  h_52a137d26d774c 478-552
+.github/workflows/release-publish.yml
+  h_52a137d26d774c 96-132,154,215
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d3e43a5295d8807747d79f332630a9e31e05e13e",
+  "prompts": {},
+  "humans": {
+    "h_52a137d26d774c": {
+      "author": "Matsuuu <matias.huhta@n8n.io>"
+    }
+  }
+}
