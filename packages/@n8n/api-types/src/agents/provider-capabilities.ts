@@ -196,16 +196,6 @@ const DEFAULT_PROVIDER_CAPABILITIES: ProviderCapabilities = {
 	attachments: NO_ATTACHMENTS,
 };
 
-export interface ResolvedModelCapabilities extends ProviderCapabilities {
-	/**
-	 * Effective provider whose capabilities apply to this model.
-	 * Matches the model's provider prefix for direct providers, or the routed
-	 * backend family for multi-vendor gateways (for example `google-vertex/claude-*`
-	 * resolves to `google-vertex-anthropic` and `google-vertex/gemini-*` to `google`).
-	 */
-	effectiveProvider: string | undefined;
-}
-
 export function isGoogleVertexAnthropicModel(modelId: string): boolean {
 	const { provider, model } = splitModelId(modelId);
 	return provider === 'google-vertex' && model.startsWith('claude-');
@@ -236,53 +226,43 @@ export function isRoutedAnthropicModel(modelId: string): boolean {
 	);
 }
 
-/**
- * Resolve the effective provider key for a `provider/model` ID or bare provider name.
- * Multi-vendor gateways map each recognized model family to the provider entry
- * that describes its underlying API; unrecognized gateway models keep their
- * gateway key so callers fall back conservatively.
- */
-export function resolveCapabilityProvider(
+function lookupCapabilityProfile(
 	providerOrModelId: string | undefined,
-): string | undefined {
+): ProviderCapabilities | undefined {
 	if (!providerOrModelId) return undefined;
 	const slashIndex = providerOrModelId.indexOf('/');
-	if (slashIndex === -1) return providerOrModelId.split('.')[0] || undefined;
+	if (slashIndex === -1) {
+		const provider = providerOrModelId.split('.')[0];
+		return provider ? PROVIDER_CAPABILITIES[provider] : undefined;
+	}
 	const { provider: rawProvider, model } = splitModelId(providerOrModelId);
 	if (!rawProvider) return undefined;
 	// A pre-built AI SDK model reports `<provider>.<api>`, for example `anthropic.messages`.
 	const provider = rawProvider.split('.')[0] || rawProvider;
 
 	if (provider === 'google-vertex') {
-		if (model.startsWith('gemini-')) return 'google';
-		if (model.startsWith('claude-')) return 'google-vertex-anthropic';
-		if (model.startsWith('mistral-')) return 'mistral';
-		return 'google-vertex';
+		if (model.startsWith('gemini-')) return PROVIDER_CAPABILITIES.google;
+		if (model.startsWith('claude-')) return PROVIDER_CAPABILITIES['google-vertex-anthropic'];
+		if (model.startsWith('mistral-')) return PROVIDER_CAPABILITIES.mistral;
+		return undefined;
 	}
 
-	return provider;
+	return PROVIDER_CAPABILITIES[provider];
 }
 
 /**
- * Resolve the full static capability set for a `provider/model` ID or bare
- * provider name. Multi-vendor gateways resolve by model family when possible
- * and fall back to conservative defaults otherwise.
+ * Resolve the static capabilities for a `provider/model` ID or bare provider name.
+ * Multi-vendor gateways resolve by model family when recognized and fall back to
+ * conservative defaults otherwise.
  */
 export function resolveModelCapabilities(
 	providerOrModelId: string | undefined,
-): ResolvedModelCapabilities {
-	const effectiveProvider = resolveCapabilityProvider(providerOrModelId);
-	const base =
-		(effectiveProvider ? PROVIDER_CAPABILITIES[effectiveProvider] : undefined) ??
-		DEFAULT_PROVIDER_CAPABILITIES;
-	const promptCaching =
-		providerOrModelId && isRoutedAnthropicModel(providerOrModelId) ? 'ttl' : base.promptCaching;
-
-	return {
-		...base,
-		promptCaching,
-		effectiveProvider,
-	};
+): ProviderCapabilities {
+	const base = lookupCapabilityProfile(providerOrModelId) ?? DEFAULT_PROVIDER_CAPABILITIES;
+	if (providerOrModelId && isRoutedAnthropicModel(providerOrModelId)) {
+		return { ...base, promptCaching: 'ttl' };
+	}
+	return base;
 }
 
 /** Cache support depends on the model when the provider routes to several vendors. */

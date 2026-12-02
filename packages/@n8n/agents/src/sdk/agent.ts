@@ -2,7 +2,7 @@ import type { ProviderOptions } from '@ai-sdk/provider-utils';
 import {
 	getProviderPrefix,
 	resolveModelCapabilities,
-	type ResolvedModelCapabilities,
+	type ProviderCapabilities,
 } from '@n8n/ai-utilities/agent-config';
 import type { JSONSchema7 } from 'json-schema';
 import type { z } from 'zod';
@@ -149,7 +149,7 @@ export interface AgentSnapshot {
 	/** Parsed model identifier. Both fields are null if no model has been set. */
 	model: { provider: string | null; name: string | null };
 	/** Resolved static capabilities for the configured model (family-aware for multi-vendor gateways). */
-	modelCapabilities: ResolvedModelCapabilities;
+	modelCapabilities: ProviderCapabilities;
 	/** Instruction text passed to `.instructions()`, or null if not set. */
 	instructions: string | null;
 	/** Minimal description of each directly registered tool. */

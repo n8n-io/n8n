@@ -1,6 +1,10 @@
 import type { Agent, AnthropicThinkingEffort, ModelConfig } from '@n8n/agents';
 import { isOpenAiCustomEndpoint } from '@n8n/ai-utilities/model-discovery';
-import { resolveModelCapabilities } from '@n8n/api-types';
+import {
+	isGoogleVertexAnthropicModel,
+	resolveModelCapabilities,
+	splitModelId,
+} from '@n8n/api-types';
 
 import { resolveModelIdString, resolveModelProvider } from './model-config-identity';
 import {
@@ -50,9 +54,8 @@ export function applyAgentThinking(
 	modelId: ModelConfig,
 	effort?: AnthropicThinkingEffort,
 ): void {
+	const provider = resolveModelProvider(modelId);
 	const resolvedModelId = resolveModelIdString(modelId) ?? '';
-	const capabilities = resolveModelCapabilities(resolvedModelId || resolveModelProvider(modelId));
-	const provider = capabilities.effectiveProvider;
 
 	if (provider === 'openrouter') {
 		const reasoningEffort = effort ?? getConfiguredEffort();
@@ -60,13 +63,17 @@ export function applyAgentThinking(
 		return;
 	}
 
-	if (provider === 'google') {
+	if (
+		provider === 'google' ||
+		(provider === 'google-vertex' && splitModelId(resolvedModelId).model.startsWith('gemini-'))
+	) {
 		const reasoningEffort =
 			effort ?? parseReasoningEffort(process.env.N8N_INSTANCE_AI_REASONING_EFFORT);
 		if (reasoningEffort !== undefined) agent.reasoning(reasoningEffort);
 		return;
 	}
 
+	const capabilities = resolveModelCapabilities(resolvedModelId || provider);
 	if (!provider || !capabilities.thinking) return;
 
 	if (provider === 'custom') {
@@ -100,8 +107,12 @@ export function applyAgentThinking(
 		return;
 	}
 
-	if (provider === 'anthropic' || provider === 'google-vertex-anthropic') {
-		agent.thinking(provider, {
+	if (
+		provider === 'anthropic' ||
+		provider === 'google-vertex-anthropic' ||
+		isGoogleVertexAnthropicModel(resolvedModelId)
+	) {
+		agent.thinking(provider === 'anthropic' ? 'anthropic' : 'google-vertex-anthropic', {
 			mode: 'adaptive',
 			effort: effort ?? getConfiguredEffort() ?? 'medium',
 		});
