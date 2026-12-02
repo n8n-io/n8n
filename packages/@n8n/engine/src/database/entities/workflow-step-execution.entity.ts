@@ -26,8 +26,8 @@ import { generateId } from '../generate-id';
 	{ unique: true, where: "kind = 'graph'" },
 )
 @Index(
-	'uniq_workflow_step_execution_kind_declaring_step_round_position',
-	['kind', 'declaringStepId', 'round', 'position'],
+	'uniq_workflow_step_execution_declared_key',
+	['kind', 'declaringStepId', 'attempt', 'round', 'position'],
 	{ unique: true, where: "kind IN ('spawned', 'recorded')" },
 )
 @Index('idx_workflow_step_execution_declaring_step_id', ['declaringStepId'], {
@@ -126,7 +126,8 @@ export class WorkflowStepExecution {
 	 * How many times the engine queued the step to run it from the start. It is
 	 * 1 at creation. The reconciliation sweeper adds 1 when it queues a step
 	 * again after the worker of the step stopped. A resume after a wait does not
-	 * change it.
+	 * change it. A recorded step has the attempt of its declaring step, so the
+	 * runs of a retried step do not collide with those of the earlier attempt.
 	 */
 	@Column('int', { default: 1 })
 	attempt!: number;

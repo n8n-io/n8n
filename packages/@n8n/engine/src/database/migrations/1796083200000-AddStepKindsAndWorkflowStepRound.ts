@@ -10,13 +10,21 @@ const KIND_CHECK = 'chk_workflow_step_execution_kind';
 const DECLARING_STEP_FK = 'fk_workflow_step_execution_declaring_step';
 const EXECUTION_ID_INDEX = 'idx_workflow_step_execution_execution_id';
 const DECLARING_STEP_INDEX = 'idx_workflow_step_execution_declaring_step_id';
-// PostgreSQL cuts a name after 63 characters, so this one has no `_id`.
-const DECLARED_KEY_INDEX = 'uniq_workflow_step_execution_kind_declaring_step_round_position';
+const DECLARED_KEY_INDEX = 'uniq_workflow_step_execution_declared_key';
 const GRAPH_KEY_INDEX = 'uniq_workflow_step_execution_execution_id_node_id_iteration';
 const FAILED_INDEX = 'idx_workflow_step_execution_failed';
 
 const IS_GRAPH = "kind = 'graph'";
 const IS_DECLARED = "kind IN ('spawned', 'recorded')";
+
+const ATTEMPT_COMMENT_BEFORE =
+	'How many times the engine queued the step to run it from the start. 1 at creation. The reconciliation sweeper adds 1 when it queues the step again after the worker of the step stopped.';
+const ATTEMPT_COMMENT_AFTER = `${ATTEMPT_COMMENT_BEFORE} For a recorded step: the attempt of the declaring step that made the call.`;
+
+async function setAttemptComment(queryRunner: QueryRunner, comment: string): Promise<void> {
+	// COMMENT takes no bind parameter. The two texts above contain no quote.
+	await queryRunner.query(`COMMENT ON COLUMN ${STEPS}.attempt IS '${comment}'`);
+}
 
 /**
  * A graph step has no declaring step, round or position. A spawned step and a
@@ -63,6 +71,10 @@ async function replaceFailedIndex(queryRunner: QueryRunner, where: string): Prom
  * and position. Then no index that leads with `execution_id` covers every row,
  * so a plain index on it keeps the deletes of an execution and the read of its
  * steps fast.
+ *
+ * The key of spawned and recorded steps also holds `attempt`. A recorded step
+ * has the attempt of its declaring step, so when reconciliation retries the
+ * declaring step, the sub-node calls of the new attempt get their own rows.
  *
  * The new columns have no default, or a constant default, so PostgreSQL adds
  * them without a rewrite of the table.
@@ -175,7 +187,7 @@ export class AddStepKindsAndWorkflowStepRound1796083200000 implements MigrationI
 		await queryRunner.createIndices(STEPS, [
 			new TableIndex({
 				name: DECLARED_KEY_INDEX,
-				columnNames: ['kind', 'declaring_step_id', 'round', 'position'],
+				columnNames: ['kind', 'declaring_step_id', 'attempt', 'round', 'position'],
 				isUnique: true,
 				where: IS_DECLARED,
 			}),
@@ -187,6 +199,7 @@ export class AddStepKindsAndWorkflowStepRound1796083200000 implements MigrationI
 			}),
 			new TableIndex({ name: EXECUTION_ID_INDEX, columnNames: ['execution_id'] }),
 		]);
+		await setAttemptComment(queryRunner, ATTEMPT_COMMENT_AFTER);
 
 		await queryRunner.createForeignKey(
 			ROUNDS,
@@ -209,6 +222,7 @@ export class AddStepKindsAndWorkflowStepRound1796083200000 implements MigrationI
 		await queryRunner.query('LOCK TABLE workflow_execution IN ACCESS EXCLUSIVE MODE');
 		await queryRunner.dropTable(ROUNDS);
 		await queryRunner.dropIndex(STEPS, DECLARED_KEY_INDEX);
+		await setAttemptComment(queryRunner, ATTEMPT_COMMENT_BEFORE);
 
 		// The old schema has no place for spawned and recorded steps, and the
 		// node and iteration key cannot cover all rows while they exist.
