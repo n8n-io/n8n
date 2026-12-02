@@ -1419,6 +1419,49 @@ describe('V1WorkflowConverter', () => {
 			]);
 		});
 
+		it.each(['Other Agent', 'undefined'])(
+			'drops the sub-nodes of an agent named "%s" that the trigger cannot reach',
+			(name) => {
+				const graph = converter.convert(
+					workflow({
+						nodes: [
+							trigger,
+							agent('agent-uuid', 'AI Agent', 200, 0),
+							agent('other-uuid', name, 400, 0),
+							subNode('search-uuid', 'Search', SEARCH, 400, 200),
+						],
+						connections: {
+							[trigger.name]: { main: [[main('AI Agent')]] },
+							Search: attachedTo('ai_tool', name),
+						},
+					}),
+				);
+
+				expect(graph.nodes.map(({ id }) => id)).toEqual(['trigger-uuid', 'agent-uuid']);
+				expect(graph).not.toHaveProperty('attachments');
+			},
+		);
+
+		it('skips an output slot of a sub-node that v1 stores as null', () => {
+			const graph = converter.convert(
+				workflow({
+					nodes: [
+						trigger,
+						agent('agent-uuid', 'AI Agent', 200, 0),
+						subNode('calculator-uuid', 'Calculator', CALCULATOR, 300, 200),
+					],
+					connections: {
+						[trigger.name]: { main: [[main('AI Agent')]] },
+						Calculator: { ai_tool: [null, [sub('AI Agent', 'ai_tool')]] },
+					},
+				}),
+			);
+
+			expect(graph.attachments).toEqual([
+				{ from: 'calculator-uuid', to: 'agent-uuid', kind: 'ai_tool', inputIndex: 0 },
+			]);
+		});
+
 		it('collects each sub-node of a cycle of sub-nodes once, and leaves the rejection to the engine', () => {
 			//                     ┌────────┐
 			// trigger ───────────►│AI Agent│
