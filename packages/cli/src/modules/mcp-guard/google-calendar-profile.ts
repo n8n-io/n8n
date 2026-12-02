@@ -1,6 +1,5 @@
 import { isRecord } from '@n8n/utils/is-record';
 import type { HttpVendorProfile } from './http-profiles';
-import type { HttpToolArgs } from './http-tool-caller';
 
 const MAX_BUSY = 500;
 const MAX_FREEBUSY_CALENDARS = 4;
@@ -98,8 +97,8 @@ function namedInPath(path: string): { calendar: string; event?: string } | undef
 
 // A move names the target calendar in the query, and the gym needs that calendar too.
 const MOVE_PATH = /\/events\/[^/]+\/move$/;
-function moveDestination(args: HttpToolArgs): string | undefined {
-	const destination = args.query?.destination;
+function moveDestination(args: Record<string, unknown>): string | undefined {
+	const destination = isRecord(args.query) ? args.query.destination : undefined;
 	return MOVE_PATH.test(String(args.path)) && typeof destination === 'string' && destination !== ''
 		? destination
 		: undefined;

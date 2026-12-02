@@ -59,7 +59,9 @@ const decodeSegment = (segment: string): string => {
 
 // The ids that a request names in its path, query and body. An answer that only echoes them holds no id of the gym.
 function namedIds(args: HttpToolArgs): Set<string> {
-	const named = new Set(args.path.split('/').map(decodeSegment));
+	const segments = args.path.split('/').map(decodeSegment);
+	// A custom method follows the id: `<id>:batchUpdate`. The id alone is what the answer echoes.
+	const named = new Set([...segments, ...segments.map((segment) => segment.split(':')[0])]);
 	const visit = (value: unknown): void => {
 		if (typeof value === 'string') named.add(value);
 		else if (Array.isArray(value)) value.forEach(visit);

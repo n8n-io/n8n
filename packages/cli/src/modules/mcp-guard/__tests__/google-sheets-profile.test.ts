@@ -284,6 +284,18 @@ describe('Google Sheets lookups', () => {
 		expect(lookups('read_get_x', get('/other'))).toEqual([]);
 	});
 
+	it('marks the read of the tab titles as a partial read, and the read of the rows as not', () => {
+		const partial = GOOGLE_SHEETS_PROFILE.partialRead!;
+
+		expect(
+			partial({ path: `/v4/spreadsheets/${ID}`, query: { fields: 'sheets.properties' } }),
+		).toBe(true);
+		expect(partial({ path: `/v4/spreadsheets/${ID}` })).toBe(false);
+		expect(partial({ path: `/v4/spreadsheets/${ID}/values/Sheet1`, query: { a: '1' } })).toBe(
+			false,
+		);
+	});
+
 	it('hydrates a write only for a spreadsheet that the gym did not make', () => {
 		const hydrate = GOOGLE_SHEETS_PROFILE.hydrateWrite!;
 		const args = { method: 'POST', path: `${BASE}/values/${RANGE}:append` };

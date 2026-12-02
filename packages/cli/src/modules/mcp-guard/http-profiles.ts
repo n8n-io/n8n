@@ -51,6 +51,9 @@ export interface HttpVendorProfile {
 	) => Array<{ tool: string; args: Record<string, unknown> }>;
 	// False when a real read needs no copy in the gym.
 	hydrateRead?: (args: HttpToolArgs, real: unknown) => boolean;
+	// True when a read of one object shows only some of its fields. The gym then takes the object again
+	// from a later read that shows more.
+	partialRead?: (args: Record<string, unknown>) => boolean;
 	// True when a write names an object that the gym must get first. `gymIds` are the ids the gym made.
 	hydrateWrite?: (args: HttpToolArgs, gymIds: ReadonlySet<string>) => boolean;
 }

@@ -166,6 +166,11 @@ export const GOOGLE_SHEETS_PROFILE: HttpVendorProfile = {
 		// A write needs the spreadsheet and the rows of the tab that it names.
 		return [metadataRead(id), ...sheetsOfWrite(args).map((title) => gridRead(id, title))];
 	},
+	// The node reads the tab titles first (`fields=sheets.properties`). The rows come with a later read.
+	partialRead: (args) => {
+		const named = SPREADSHEET_IN_PATH.exec(String(args.path));
+		return named !== null && args.path === `/v4/spreadsheets/${named[1]}` && isRecord(args.query);
+	},
 	hydrateWrite: (args, gymIds) => {
 		const named = SPREADSHEET_IN_PATH.exec(args.path);
 		return named !== null && looksLikeId(named[1]) && !gymIds.has(named[1]);
