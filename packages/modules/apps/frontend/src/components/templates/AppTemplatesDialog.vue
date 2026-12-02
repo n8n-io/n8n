@@ -14,6 +14,7 @@ import {
 	APP_TEMPLATE_CATEGORY_ICONS,
 	type AppTemplateCategory,
 } from '../../apps.constants';
+import AppTemplateBlankCard from './AppTemplateBlankCard.vue';
 import AppTemplateCard from './AppTemplateCard.vue';
 import AppTemplateDetail from './AppTemplateDetail.vue';
 
@@ -22,6 +23,8 @@ type CategoryFilter = 'all' | AppTemplateCategory;
 const props = defineProps<{ projectId: string }>();
 
 const open = defineModel<boolean>('open', { required: true });
+
+const emit = defineEmits<{ createBlank: [] }>();
 
 const i18n = useI18n();
 const rootStore = useRootStore();
@@ -37,12 +40,11 @@ const appName = ref('');
 const installing = ref(false);
 
 // Only the categories that have a template show in the list.
-const categories = computed(() => [
-	{ id: 'all' as const, count: templates.value.length },
-	...APP_TEMPLATE_CATEGORIES.map((id) => ({
-		id,
-		count: templates.value.filter((template) => template.category === id).length,
-	})).filter(({ count }) => count > 0),
+const categories = computed<CategoryFilter[]>(() => [
+	'all',
+	...APP_TEMPLATE_CATEGORIES.filter((id) =>
+		templates.value.some(({ category }) => category === id),
+	),
 ]);
 
 const visibleTemplates = computed(() =>
@@ -57,12 +59,10 @@ function categoryLabel(id: CategoryFilter) {
 		: i18n.baseText(`apps.templates.category.${id}`);
 }
 
-function categoryItem({ id, count }: { id: CategoryFilter; count: number }) {
+function categoryItem(id: CategoryFilter) {
 	return {
 		id: `app-templates-category-${id}`,
-		label: i18n.baseText('apps.templates.category.withCount', {
-			interpolate: { name: categoryLabel(id), count },
-		}),
+		label: categoryLabel(id),
 		icon: id === 'all' ? ('layout-template' as const) : APP_TEMPLATE_CATEGORY_ICONS[id],
 	};
 }
@@ -179,11 +179,11 @@ watch(
 					:aria-label="i18n.baseText('apps.templates.categories.label')"
 				>
 					<N8nMenuItem
-						v-for="item in categories"
-						:key="item.id"
-						:item="categoryItem(item)"
-						:active="category === item.id"
-						@click="selectCategory(item.id)"
+						v-for="id in categories"
+						:key="id"
+						:item="categoryItem(id)"
+						:active="category === id"
+						@click="selectCategory(id)"
 					/>
 				</nav>
 				<AppTemplateDetail
@@ -201,6 +201,8 @@ watch(
 						:template="template"
 						@select="selectTemplate(template)"
 					/>
+					<!-- The blank start sits with all templates, so a category shows only its own. -->
+					<AppTemplateBlankCard v-if="category === 'all'" @select="emit('createBlank')" />
 				</div>
 			</div>
 		</N8nDialogBody>

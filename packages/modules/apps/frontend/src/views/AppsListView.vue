@@ -53,6 +53,11 @@ const templatesEnabled = computed(
 	() => settingsStore.moduleSettings.apps?.templatesEnabled === true,
 );
 const templatesOpen = ref(false);
+
+function onCreateBlank() {
+	templatesOpen.value = false;
+	onCreateApp();
+}
 const showTemplates = computed(() => templatesEnabled.value && canCreateApp.value);
 
 const apps = ref<AppResponse[]>([]);
@@ -198,6 +203,7 @@ async function onAppDeleted(appId: string) {
 						v-if="createProjectId"
 						v-model:open="templatesOpen"
 						:project-id="createProjectId"
+						@create-blank="onCreateBlank"
 					/>
 				</div>
 				<component :is="InsightsSummary" v-if="InsightsSummary && !projectId" />

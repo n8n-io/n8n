@@ -70,14 +70,14 @@ describe('AppTemplatesDialog', () => {
 			expect(listAppTemplates).toHaveBeenCalledWith(expect.anything(), 'project-1');
 		});
 
-		it('lists the categories that have a template, with their counts', async () => {
+		it('lists the categories that have a template', async () => {
 			renderComponent();
 
-			expect(await screen.findByText('All templates (2)')).toBeInTheDocument();
-			expect(screen.getByText('Approvals (1)')).toBeInTheDocument();
-			expect(screen.getByText('Support (1)')).toBeInTheDocument();
-			expect(screen.queryByText(/^Intake/)).not.toBeInTheDocument();
-			expect(screen.queryByText(/^Operations/)).not.toBeInTheDocument();
+			expect(await screen.findByText('All templates')).toBeInTheDocument();
+			expect(screen.getByText('Approvals')).toBeInTheDocument();
+			expect(screen.getByText('Support')).toBeInTheDocument();
+			expect(screen.queryByText('Intake')).not.toBeInTheDocument();
+			expect(screen.queryByText('Operations')).not.toBeInTheDocument();
 		});
 
 		it('shows only the templates of the selected category', async () => {
@@ -92,6 +92,28 @@ describe('AppTemplatesDialog', () => {
 			await clickCategory('all');
 
 			expect(screen.getByTestId('app-template-approval-portal')).toBeInTheDocument();
+		});
+
+		it('offers to start from scratch with all the templates', async () => {
+			const { emitted } = renderComponent();
+
+			await userEvent.click(await screen.findByTestId('app-template-blank'));
+
+			expect(emitted('createBlank')).toHaveLength(1);
+			expect(emitted('update:open')).toBeUndefined();
+		});
+
+		it('offers to start from scratch only with all the templates', async () => {
+			renderComponent();
+			await screen.findByTestId('app-template-blank');
+
+			await clickCategory('support');
+
+			expect(screen.queryByTestId('app-template-blank')).not.toBeInTheDocument();
+
+			await clickCategory('all');
+
+			expect(screen.getByTestId('app-template-blank')).toBeInTheDocument();
 		});
 
 		it('does not load the templates while the dialog is closed', () => {

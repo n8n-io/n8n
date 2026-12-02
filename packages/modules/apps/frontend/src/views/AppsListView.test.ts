@@ -67,7 +67,9 @@ const renderComponent = createComponentRenderer(AppsListView, {
 		stubs: {
 			AppTemplatesDialog: {
 				props: ['open', 'projectId'],
-				template: '<div v-if="open" data-test-id="templates-dialog">{{ projectId }}</div>',
+				emits: ['createBlank'],
+				template:
+					'<div v-if="open" data-test-id="templates-dialog">{{ projectId }}<button data-test-id="templates-create-blank" @click="$emit(\'createBlank\')" /></div>',
 			},
 			AppCard: {
 				props: ['app'],
@@ -415,6 +417,19 @@ describe('AppsListView', () => {
 			await userEvent.click(await findByTestId('apps-start-from-template'));
 
 			expect(await findByTestId('templates-dialog')).toHaveTextContent('project-1');
+		});
+
+		it('closes the templates and starts an app from scratch with the assistant', async () => {
+			enableTemplates(true);
+			route.params = { projectId: 'project-1' };
+			const { findByTestId, queryByTestId } = renderComponent();
+			await userEvent.click(await findByTestId('apps-start-from-template'));
+
+			await userEvent.click(await findByTestId('templates-create-blank'));
+
+			expect(queryByTestId('templates-dialog')).not.toBeInTheDocument();
+			const appId = createApp.mock.calls.at(-1)?.[0]?.appId;
+			expect(createApp).toHaveBeenCalledWith({ projectId: 'project-1', appId });
 		});
 
 		it('opens the templates for the default project on the overview page', async () => {
