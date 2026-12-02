@@ -1,11 +1,7 @@
 import type { McpServerAgentToolCandidate, McpServerAgentUnavailableReason } from '@n8n/api-types';
 import type { User } from '@n8n/db';
 
-export type AgentToolRefusal =
-	| McpServerAgentUnavailableReason
-	| 'not_found'
-	| 'moved'
-	| 'agents_disabled';
+export type AgentToolRefusal = 'not_published' | 'not_found' | 'moved' | 'agents_disabled';
 
 export interface AgentToolListItem {
 	agentId: string;

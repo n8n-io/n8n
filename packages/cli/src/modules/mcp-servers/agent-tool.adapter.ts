@@ -123,13 +123,14 @@ export class AgentToolAdapter extends AgentToolPort {
 		const agent = await agents.findById(agentId);
 		if (!agent || agent.isArchived) return { callable: false, reason: 'not_found' };
 		if (agent.projectId !== projectId) return { callable: false, reason: 'moved' };
+		const published = publishedConfig(agent);
+		if (!published && !options?.allowDraft) return { callable: false, reason: 'not_published' };
 		const reason = unavailableReason(agent, runRequiresApproval);
-		if (reason && !options?.allowDraft) return { callable: false, reason };
 		return {
 			callable: true,
 			...(reason ? { reason } : {}),
 			name: agent.name,
-			description: (publishedConfig(agent) ?? agent.schema)?.description || null,
+			description: (published ?? agent.schema)?.description || null,
 		};
 	}
 

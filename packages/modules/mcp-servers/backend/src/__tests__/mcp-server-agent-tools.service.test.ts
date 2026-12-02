@@ -199,7 +199,6 @@ describe('McpServerToolsService.addAgentTool', () => {
 
 	it.each([
 		['not_published', 'cannot be a tool: not_published'],
-		['needs_approval', 'cannot be a tool: needs_approval'],
 		['not_found', 'cannot be a tool: deleted'],
 		['moved', 'cannot be a tool: deleted'],
 		['agents_disabled', 'cannot be a tool: agents_disabled'],
@@ -253,7 +252,6 @@ describe('McpServerToolsService with an agent tool', () => {
 		['agents_disabled', 'agents_disabled'],
 		['moved', 'moved'],
 		['not_published', 'not_published'],
-		['needs_approval', 'needs_approval'],
 	] as const)('reports the refusal %s as the broken reason %s', async (refusal, broken) => {
 		const { service, tools, agents } = setup();
 		tools.findInServer.mockResolvedValue(toolRow());
@@ -262,6 +260,21 @@ describe('McpServerToolsService with an agent tool', () => {
 		const tool = await service.getTool(PROJECT_ID, SERVER_ID, TOOL_ID);
 
 		expect(tool.brokenReason).toBe(broken);
+	});
+
+	it('reports an agent that is callable with a tool that needs an approval as broken', async () => {
+		const { service, tools, agents } = setup();
+		tools.findInServer.mockResolvedValue(toolRow());
+		agents.describe.mockResolvedValue({
+			callable: true,
+			reason: 'needs_approval',
+			name: 'Approver',
+			description: null,
+		});
+
+		const tool = await service.getTool(PROJECT_ID, SERVER_ID, TOOL_ID);
+
+		expect(tool.brokenReason).toBe('needs_approval');
 	});
 
 	it('gives the agent name in the tool detail', async () => {

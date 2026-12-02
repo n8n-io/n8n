@@ -90,8 +90,6 @@ const AGENT_REFUSAL_MESSAGES: Record<AgentToolRefusal, string> = {
 	not_found: 'The agent of this tool no longer exists. Ask a builder of the server to fix it.',
 	moved: 'The agent of this tool moved to another project. Ask a builder of the server to fix it.',
 	not_published: 'The agent of this tool is not published. Publish it to use this tool.',
-	needs_approval:
-		'The agent of this tool uses a tool that requires approval, and an AI client cannot approve it. Ask a builder of the server to fix it.',
 	agents_disabled: 'Agents are turned off on this n8n instance, so this tool cannot run.',
 };
 
