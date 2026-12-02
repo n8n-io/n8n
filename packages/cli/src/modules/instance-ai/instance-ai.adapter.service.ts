@@ -2468,7 +2468,7 @@ export class InstanceAiAdapterService {
 		): Promise<ExecutionWaitOutcome> => {
 			switch (outcome.kind) {
 				case 'finished':
-				// As in v1, a paused run counts as settled and is not cancelled.
+				// As in v1, a paused run counts as settled.
 				case 'paused':
 					return { kind: 'completed' };
 				case 'aborted':
@@ -2494,11 +2494,6 @@ export class InstanceAiAdapterService {
 			}
 		};
 
-		/**
-		 * On engine v2, a timeout reads the status once, because the end event can
-		 * be lost. A run that did not settle, or whose status cannot be read, is
-		 * cancelled, so that it does not keep a worker busy.
-		 */
 		const startAndWait = async (
 			runData: IWorkflowExecutionDataProcess,
 			args: { workflowId: string; timeoutMs: number; abortSignal?: AbortSignal },

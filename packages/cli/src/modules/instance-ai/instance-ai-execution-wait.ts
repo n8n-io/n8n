@@ -94,10 +94,7 @@ export async function waitForInstanceAiExecution(args: {
 
 export const ENGINE_V2_POLL_INTERVAL_MS = 250;
 
-/**
- * The data plane client sets no request timeout of its own, so a stalled data
- * plane must not hold up a tool call.
- */
+/** The data plane client sets no request timeout of its own. */
 export const ENGINE_V2_CALL_TIMEOUT_MS = 5_000;
 
 /**
@@ -109,9 +106,9 @@ export const isEngineV2ExecutionUnsettled = (status: string | undefined) =>
 
 /**
  * Polls an engine v2 execution until it settles, the time runs out, or the
- * signal aborts. A v2 run never registers in `ActiveExecutions`. The data
- * plane sends lifecycle events only for a run that had a listener when it
- * started. So the caller polls for a run that it did not start in the same call.
+ * signal aborts. The data plane sends lifecycle events only for a run that had
+ * a listener when it started. For a run that you start, use
+ * `EngineV2RunAwaiter.runAndWait`.
  *
  * `readStatus` returns `undefined` when the execution is not (yet) readable.
  * The poll continues until the timeout in that case.

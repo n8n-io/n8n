@@ -8123,11 +8123,7 @@ describe('createExecutionAdapter on engine v2', () => {
 		vi.clearAllMocks();
 	});
 
-	/**
-	 * A harness whose runner starts a v2 run, and whose wait for its end ends
-	 * with `outcome`. `statuses` are what the data plane reports on each status
-	 * read, the last one repeating.
-	 */
+	/** `statuses` are what the data plane reports on each status read, the last one repeating. */
 	function createV2Harness(options?: {
 		statuses?: string[];
 		execution?: ReturnType<typeof makeExecution>;
@@ -8151,7 +8147,7 @@ describe('createExecutionAdapter on engine v2', () => {
 			access: unknown,
 			readOptions?: { includeData?: boolean },
 		) => {
-			// The viewer reads check access with a function, the status polls with a list.
+			// The viewer reads check access with a function, the status reads with a list.
 			if (options?.readable === false && typeof access === 'function') return undefined;
 			if (readOptions?.includeData === false) {
 				return { id, workflowId: 'wf-1', status: nextStatus() };
