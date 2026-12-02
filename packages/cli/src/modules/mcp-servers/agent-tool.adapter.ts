@@ -5,6 +5,7 @@ import {
 	type AgentToolDescription,
 	type AgentToolInspection,
 	type AgentToolListItem,
+	type AgentToolRunInput,
 	type AgentToolRunOptions,
 	type AgentToolRunResult,
 } from '@n8n/backend-module-mcp-servers';
@@ -29,6 +30,8 @@ const STOPPED_MESSAGES: Partial<Record<string, string>> = {
 	cancelled: 'The agent run was stopped before it finished.',
 };
 
+type RunServices = Awaited<ReturnType<typeof runServices>>;
+
 type RunAnswer = { status: 'success'; text: string } | { status: 'error'; message: string | null };
 
 async function runServices() {
@@ -38,17 +41,20 @@ async function runServices() {
 		{ AgentChatExecutionService },
 		{ hashAgentSandboxPrincipal },
 		{ SESSION_STOPPED_REASON },
+		{ N8nMemory },
 	] = await Promise.all([
 		import('@/modules/agents/agent-execution-orchestrator.service.js'),
 		import('@/modules/agents/agent-execution.service.js'),
 		import('@/modules/agents/agent-chat-execution.service.js'),
 		import('@/modules/agents/agent-sandbox-principal.js'),
 		import('@/modules/agents/agent-session-stop-reason.js'),
+		import('@/modules/agents/integrations/n8n-memory.js'),
 	]);
 	return {
 		orchestrator: Container.get(AgentExecutionOrchestratorService),
 		executions: Container.get(AgentExecutionService),
 		chatExecution: Container.get(AgentChatExecutionService),
+		memory: Container.get(N8nMemory),
 		hashAgentSandboxPrincipal,
 		SESSION_STOPPED_REASON,
 	};
@@ -143,7 +149,7 @@ export class AgentToolAdapter extends AgentToolPort {
 	async run(
 		projectId: string,
 		agentId: string,
-		message: string,
+		{ message, sessionId }: AgentToolRunInput,
 		caller: AgentToolCaller,
 		{ waitMs, maxRunMs }: AgentToolRunOptions,
 	): Promise<AgentToolRunResult> {
@@ -152,13 +158,17 @@ export class AgentToolAdapter extends AgentToolPort {
 
 		const services = await runServices();
 		const resourceId = `mcp-server:${caller.serverId}:user:${caller.userId}`;
-		const threadId = `${agentId}:mcp-server:${randomUUID()}`;
+		const continued =
+			sessionId !== undefined &&
+			(await this.ownsSession(services, { sessionId, projectId, agentId, resourceId }));
+		const threadId = continued ? sessionId : `${agentId}:mcp-server:${randomUUID()}`;
 		const controller = new AbortController();
 		const stream = services.orchestrator.executeForChatPublished({
 			agentId,
 			projectId,
 			message,
 			memory: { threadId, resourceId },
+			sessionMode: continued ? 'existing' : 'new',
 			integrationType: MCP_SERVER_AGENT_INTEGRATION_TYPE,
 			allowBackgroundTasks: false,
 			episodicScope: { disabled: true },
@@ -184,7 +194,24 @@ export class AgentToolAdapter extends AgentToolPort {
 			sleep(waitMs, 'running' as const, { signal: waitEnd.signal }),
 		]);
 		waitEnd.abort();
-		return settled === 'running' ? { status: 'running', finished } : { ...settled, finished };
+		return settled === 'running'
+			? { status: 'running', sessionId: threadId, finished }
+			: { ...settled, sessionId: threadId, finished };
+	}
+
+	private async ownsSession(
+		services: RunServices,
+		session: { sessionId: string; projectId: string; agentId: string; resourceId: string },
+	): Promise<boolean> {
+		const [thread, memoryThread] = await Promise.all([
+			services.executions.findThreadById(session.sessionId),
+			services.memory.getImplementation(session.agentId).getThread(session.sessionId),
+		]);
+		return (
+			thread?.projectId === session.projectId &&
+			thread.agentId === session.agentId &&
+			memoryThread?.resourceId === session.resourceId
+		);
 	}
 
 	private async readAnswer(

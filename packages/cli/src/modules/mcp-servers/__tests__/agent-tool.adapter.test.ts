@@ -10,7 +10,9 @@ import { AgentExecutionService } from '@/modules/agents/agent-execution.service'
 import { runRequiresApproval } from '@/modules/agents/agent-public-run.service';
 import { SESSION_STOPPED_REASON } from '@/modules/agents/agent-session-stop-reason';
 import { AgentsService } from '@/modules/agents/agents.service';
+import type { AgentExecutionThread } from '@/modules/agents/entities/agent-execution-thread.entity';
 import type { AgentExecution } from '@/modules/agents/entities/agent-execution.entity';
+import { N8nMemory } from '@/modules/agents/integrations/n8n-memory';
 import type { AgentExecutionStreamChunk } from '@/modules/agents/types/agent-steering';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
@@ -26,6 +28,7 @@ vi.mock('@/modules/agents/agent-chat-execution.service', () => ({
 vi.mock('@/modules/agents/agent-execution-orchestrator.service', () => ({
 	AgentExecutionOrchestratorService: class {},
 }));
+vi.mock('@/modules/agents/integrations/n8n-memory', () => ({ N8nMemory: class {} }));
 
 type ProjectAgent = NonNullable<Awaited<ReturnType<AgentsService['findById']>>>;
 
@@ -39,7 +42,7 @@ const PERSONALISATION = {
 };
 
 function agent(overrides: Partial<ProjectAgent> = {}): ProjectAgent {
-	return mock<ProjectAgent>({
+	const result = mock<ProjectAgent>({
 		id: 'agent-1',
 		name: 'Copywriter',
 		projectId: PROJECT_ID,
@@ -48,13 +51,14 @@ function agent(overrides: Partial<ProjectAgent> = {}): ProjectAgent {
 		activeVersion: mock({
 			schema: mock({ description: 'Writes posts.' }),
 		}),
-		schema: {
-			description: 'Draft text.',
-			personalisation: PERSONALISATION,
-		} as ProjectAgent['schema'],
 		integrations: [],
 		...overrides,
 	});
+	result.schema = {
+		description: 'Draft text.',
+		personalisation: PERSONALISATION,
+	} as ProjectAgent['schema'];
+	return result;
 }
 
 async function* chunks(...items: AgentExecutionStreamChunk[]) {
@@ -66,7 +70,9 @@ function setup({ active = true, enabled = true } = {}) {
 	const orchestrator = mock<AgentExecutionOrchestratorService>();
 	const executions = mock<AgentExecutionService>();
 	const chatExecution = mock<AgentChatExecutionService>();
+	const memoryThreads = { getThread: vi.fn() };
 	Container.set(AgentsService, agents);
+	Container.set(N8nMemory, { getImplementation: () => memoryThreads } as unknown as N8nMemory);
 	Container.set(AgentExecutionOrchestratorService, orchestrator);
 	Container.set(AgentExecutionService, executions);
 	Container.set(AgentChatExecutionService, chatExecution);
@@ -81,6 +87,7 @@ function setup({ active = true, enabled = true } = {}) {
 		orchestrator,
 		executions,
 		chatExecution,
+		memoryThreads,
 	};
 }
 
@@ -259,7 +266,9 @@ describe('AgentToolAdapter', () => {
 			const { adapter, agents, orchestrator } = setup();
 			agents.findById.mockResolvedValue(agent({ activeVersionId: null }));
 
-			await expect(adapter.run(PROJECT_ID, 'agent-1', 'Hi', CALLER, OPTIONS)).resolves.toEqual({
+			await expect(
+				adapter.run(PROJECT_ID, 'agent-1', { message: 'Hi' }, CALLER, OPTIONS),
+			).resolves.toEqual({
 				status: 'refused',
 				reason: 'not_published',
 			});
@@ -284,15 +293,22 @@ describe('AgentToolAdapter', () => {
 				),
 			);
 
-			const first = await adapter.run(PROJECT_ID, 'agent-1', 'Write a post.', CALLER, OPTIONS);
-			await adapter.run(PROJECT_ID, 'agent-1', 'Again.', CALLER, OPTIONS);
+			const first = await adapter.run(
+				PROJECT_ID,
+				'agent-1',
+				{ message: 'Write a post.' },
+				CALLER,
+				OPTIONS,
+			);
+			await adapter.run(PROJECT_ID, 'agent-1', { message: 'Again.' }, CALLER, OPTIONS);
 
+			const [[firstConfig], [secondConfig]] = orchestrator.executeForChatPublished.mock.calls;
 			expect(first).toEqual({
 				status: 'success',
 				text: 'Here is your post.',
+				sessionId: firstConfig.memory.threadId,
 				finished: expect.any(Promise),
 			});
-			const [[firstConfig], [secondConfig]] = orchestrator.executeForChatPublished.mock.calls;
 			expect(firstConfig).toMatchObject({
 				agentId: 'agent-1',
 				projectId: PROJECT_ID,
@@ -301,10 +317,96 @@ describe('AgentToolAdapter', () => {
 				allowBackgroundTasks: false,
 				episodicScope: { disabled: true },
 				memory: { resourceId: 'mcp-server:server-1:user:user-1' },
+				sessionMode: 'new',
 			});
 			expect(firstConfig.memory.threadId).toMatch(/^agent-1:mcp-server:[0-9a-f-]{36}$/);
 			expect(firstConfig.memory.threadId).not.toBe(secondConfig.memory.threadId);
 			expect(firstConfig.sandboxPrincipalHash).toBe(secondConfig.sandboxPrincipalHash);
+		});
+
+		it('continues a session of the same caller and agent', async () => {
+			const { adapter, agents, orchestrator, executions, memoryThreads } = setup();
+			agents.findById.mockResolvedValue(agent());
+			orchestrator.executeForChatPublished.mockReturnValue(
+				chunks({ type: 'text-delta', id: '1', delta: 'Shorter.' }),
+			);
+			executions.findThreadById.mockResolvedValue({
+				projectId: PROJECT_ID,
+				agentId: 'agent-1',
+			} as AgentExecutionThread);
+			memoryThreads.getThread.mockResolvedValue({
+				id: 'session-1',
+				resourceId: 'mcp-server:server-1:user:user-1',
+				createdAt: new Date(),
+				updatedAt: new Date(),
+			});
+
+			const result = await adapter.run(
+				PROJECT_ID,
+				'agent-1',
+				{ message: 'Make it shorter.', sessionId: 'session-1' },
+				CALLER,
+				OPTIONS,
+			);
+
+			expect(result).toMatchObject({ status: 'success', sessionId: 'session-1' });
+			expect(orchestrator.executeForChatPublished).toHaveBeenCalledWith(
+				expect.objectContaining({
+					memory: { threadId: 'session-1', resourceId: 'mcp-server:server-1:user:user-1' },
+					sessionMode: 'existing',
+				}),
+			);
+		});
+
+		it.each([
+			['an unknown session', null, 'mcp-server:server-1:user:user-1'],
+			[
+				'a session of another agent',
+				{ projectId: PROJECT_ID, agentId: 'agent-2' },
+				'mcp-server:server-1:user:user-1',
+			],
+			[
+				'a session of another project',
+				{ projectId: 'project-2', agentId: 'agent-1' },
+				'mcp-server:server-1:user:user-1',
+			],
+			[
+				'a session of another user',
+				{ projectId: PROJECT_ID, agentId: 'agent-1' },
+				'mcp-server:server-1:user:user-2',
+			],
+			[
+				'a session of another server',
+				{ projectId: PROJECT_ID, agentId: 'agent-1' },
+				'mcp-server:server-2:user:user-1',
+			],
+			['a session without memory', { projectId: PROJECT_ID, agentId: 'agent-1' }, null],
+		])('starts a new session instead of %s', async (_name, thread, resourceId) => {
+			const { adapter, agents, orchestrator, executions, memoryThreads } = setup();
+			agents.findById.mockResolvedValue(agent());
+			orchestrator.executeForChatPublished.mockReturnValue(chunks());
+			executions.findThreadById.mockResolvedValue(thread as AgentExecutionThread | null);
+			memoryThreads.getThread.mockResolvedValue(
+				resourceId && {
+					id: 'session-1',
+					resourceId,
+					createdAt: new Date(),
+					updatedAt: new Date(),
+				},
+			);
+
+			const result = await adapter.run(
+				PROJECT_ID,
+				'agent-1',
+				{ message: 'Hi', sessionId: 'session-1' },
+				CALLER,
+				OPTIONS,
+			);
+
+			const [[config]] = orchestrator.executeForChatPublished.mock.calls;
+			expect(config.memory.threadId).toMatch(/^agent-1:mcp-server:[0-9a-f-]{36}$/);
+			expect(config.sessionMode).toBe('new');
+			expect(result).toMatchObject({ sessionId: config.memory.threadId });
 		});
 
 		it('keeps the thread id within the 128 characters of the database column', async () => {
@@ -315,7 +417,7 @@ describe('AgentToolAdapter', () => {
 			await adapter.run(
 				PROJECT_ID,
 				'a'.repeat(36),
-				'Hi',
+				{ message: 'Hi' },
 				{ serverId: 's'.repeat(36), userId: 'u'.repeat(36) },
 				OPTIONS,
 			);
@@ -336,9 +438,12 @@ describe('AgentToolAdapter', () => {
 			agents.findById.mockResolvedValue(agent());
 			orchestrator.executeForChatPublished.mockReturnValue(chunks({ type: 'error', error }));
 
-			await expect(adapter.run(PROJECT_ID, 'agent-1', 'Hi', CALLER, OPTIONS)).resolves.toEqual({
+			await expect(
+				adapter.run(PROJECT_ID, 'agent-1', { message: 'Hi' }, CALLER, OPTIONS),
+			).resolves.toEqual({
 				status: 'error',
 				message,
+				sessionId: expect.any(String),
 				finished: expect.any(Promise),
 			});
 		});
@@ -353,9 +458,12 @@ describe('AgentToolAdapter', () => {
 				),
 			);
 
-			await expect(adapter.run(PROJECT_ID, 'agent-1', 'Hi', CALLER, OPTIONS)).resolves.toEqual({
+			await expect(
+				adapter.run(PROJECT_ID, 'agent-1', { message: 'Hi' }, CALLER, OPTIONS),
+			).resolves.toEqual({
 				status: 'error',
 				message: null,
+				sessionId: expect.any(String),
 				finished: expect.any(Promise),
 			});
 		});
@@ -371,7 +479,7 @@ describe('AgentToolAdapter', () => {
 				chunks({ type: 'text-delta', id: '1', delta: 'Partial' }, { type: 'finish', finishReason }),
 			);
 
-			const result = await adapter.run(PROJECT_ID, 'agent-1', 'Hi', CALLER, OPTIONS);
+			const result = await adapter.run(PROJECT_ID, 'agent-1', { message: 'Hi' }, CALLER, OPTIONS);
 
 			expect(result).toMatchObject({ status: 'error', message: expect.stringContaining(text) });
 		});
@@ -389,7 +497,7 @@ describe('AgentToolAdapter', () => {
 			);
 			executions.findLatestSuspendedRun.mockResolvedValue(mock<AgentExecution>({ id: 'exec-1' }));
 
-			const result = await adapter.run(PROJECT_ID, 'agent-1', 'Hi', CALLER, OPTIONS);
+			const result = await adapter.run(PROJECT_ID, 'agent-1', { message: 'Hi' }, CALLER, OPTIONS);
 
 			expect(result).toMatchObject({
 				status: 'error',
@@ -416,7 +524,7 @@ describe('AgentToolAdapter', () => {
 				})();
 			});
 
-			const result = await adapter.run(PROJECT_ID, 'agent-1', 'Hi', CALLER, {
+			const result = await adapter.run(PROJECT_ID, 'agent-1', { message: 'Hi' }, CALLER, {
 				waitMs: 5,
 				maxRunMs: 30,
 			});

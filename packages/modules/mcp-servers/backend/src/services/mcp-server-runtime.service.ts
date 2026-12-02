@@ -75,7 +75,14 @@ const AGENT_MAX_RUN_MS = 5 * 60_000;
 
 const AGENT_INPUT: ToolInputSchema = {
 	type: 'object',
-	properties: { message: { type: 'string', description: 'The message to the agent.' } },
+	properties: {
+		message: { type: 'string', description: 'The message to the agent.' },
+		sessionId: {
+			type: 'string',
+			description:
+				'The sessionId from an earlier result of this tool. Send it to continue that conversation. Omit it to start a new conversation.',
+		},
+	},
 	required: ['message'],
 };
 
@@ -90,8 +97,8 @@ const AGENT_REFUSAL_MESSAGES: Record<AgentToolRefusal, string> = {
 
 const AGENT_FAILURE_MESSAGE =
 	'The agent of this tool failed. A builder of the server can see the details in the sessions of the agent.';
-const AGENT_RUNNING_MESSAGE =
-	'The agent is still working. Its answer is not available to this call.';
+const AGENT_NEW_SESSION_NOTE =
+	'The sessionId you sent was not found, so this call started a new conversation. To continue this conversation, send the sessionId from this result.';
 const AGENT_MISSING_MESSAGE = 'Send a "message" with the text for the agent.';
 
 const RUN_STATUS_MESSAGES = {
@@ -133,6 +140,10 @@ function invalidFixedInputsMessage(names: string[]): string {
 	return names.length === 1
 		? `The fixed value for input ${list} no longer matches the workflow trigger. Ask a builder of the server to update the tool.`
 		: `The fixed values for inputs ${list} no longer match the workflow trigger. Ask a builder of the server to update the tool.`;
+}
+
+function agentRunningMessage(sessionId: string): string {
+	return `The agent is still working. Its answer is not available to this call. To continue this conversation after the agent finishes, send the sessionId "${sessionId}".`;
 }
 
 function errorResult(text: string): CallToolResult {
@@ -295,10 +306,12 @@ export class McpServerRuntimeService {
 		input: unknown,
 		caller: McpServerCaller,
 	): Promise<CallOutcome | { invalidInput: string }> {
-		const message = isRecord(input) ? input.message : undefined;
+		const { message, sessionId } = isRecord(input) ? input : {};
 		if (typeof message !== 'string' || message.trim() === '') {
 			return { invalidInput: AGENT_MISSING_MESSAGE };
 		}
+		const requestedSessionId =
+			typeof sessionId === 'string' && sessionId.trim() !== '' ? sessionId.trim() : undefined;
 
 		const run = await this.inRunSlot(
 			server.id,
@@ -306,7 +319,7 @@ export class McpServerRuntimeService {
 				await this.agents.run(
 					server.projectId,
 					agentId,
-					message,
+					{ message, sessionId: requestedSessionId },
 					{ serverId: server.id, userId: caller.userId },
 					{ waitMs: RUN_WAIT_MS, maxRunMs: AGENT_MAX_RUN_MS },
 				),
@@ -316,12 +329,22 @@ export class McpServerRuntimeService {
 		switch (run.status) {
 			case 'refused':
 				return { status: 'error', result: errorResult(AGENT_REFUSAL_MESSAGES[run.reason]) };
-			case 'success':
-				return { status: 'success', result: { content: [{ type: 'text', text: run.text }] } };
+			case 'success': {
+				const answer = {
+					response: run.text,
+					sessionId: run.sessionId,
+					...(requestedSessionId &&
+						requestedSessionId !== run.sessionId && { sessionNote: AGENT_NEW_SESSION_NOTE }),
+				};
+				return {
+					status: 'success',
+					result: { content: [{ type: 'text', text: JSON.stringify(answer) }] },
+				};
+			}
 			case 'error':
 				return { status: 'error', result: errorResult(run.message ?? AGENT_FAILURE_MESSAGE) };
 			case 'running':
-				return { status: 'error', result: errorResult(AGENT_RUNNING_MESSAGE) };
+				return { status: 'error', result: errorResult(agentRunningMessage(run.sessionId)) };
 		}
 	}
 

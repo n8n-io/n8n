@@ -436,7 +436,7 @@ describe('Custom MCP server runtime with an agent tool', () => {
 		});
 	});
 
-	it('lists the agent tool with one required message input', async () => {
+	it('lists the agent tool with a required message and an optional sessionId', async () => {
 		const client = await connect(await tokenFor(viewer, resourceUrl(serverSlug)));
 
 		const { tools } = await client.listTools();
@@ -447,7 +447,10 @@ describe('Custom MCP server runtime with an agent tool', () => {
 				description: 'Writes on-brand copy.',
 				inputSchema: {
 					type: 'object',
-					properties: { message: { type: 'string', description: 'The message to the agent.' } },
+					properties: {
+						message: { type: 'string', description: 'The message to the agent.' },
+						sessionId: { type: 'string', description: expect.stringContaining('Omit it') },
+					},
 					required: ['message'],
 				},
 			}),
@@ -455,10 +458,11 @@ describe('Custom MCP server runtime with an agent tool', () => {
 		await client.close();
 	});
 
-	it('sends the message to the agent and returns its answer', async () => {
+	it('sends the message to the agent and returns its answer with the sessionId', async () => {
 		const run = vi.spyOn(Container.get(AgentToolPort), 'run').mockResolvedValue({
 			status: 'success',
 			text: 'Here is your post.',
+			sessionId: 'session-1',
 			finished: Promise.resolve(),
 		});
 		const emit = vi.spyOn(Container.get(EventService), 'emit');
@@ -469,11 +473,18 @@ describe('Custom MCP server runtime with an agent tool', () => {
 			arguments: { message: 'Write a launch post.' },
 		});
 
-		expect(result).toEqual({ content: [{ type: 'text', text: 'Here is your post.' }] });
+		expect(result).toEqual({
+			content: [
+				{
+					type: 'text',
+					text: JSON.stringify({ response: 'Here is your post.', sessionId: 'session-1' }),
+				},
+			],
+		});
 		expect(run).toHaveBeenCalledWith(
 			project.id,
 			AGENT_ID,
-			'Write a launch post.',
+			{ message: 'Write a launch post.', sessionId: undefined },
 			{ serverId, userId: viewer.id },
 			expect.objectContaining({ waitMs: expect.any(Number), maxRunMs: 300_000 }),
 		);
@@ -481,6 +492,59 @@ describe('Custom MCP server runtime with an agent tool', () => {
 			'mcp-server-tool-called',
 			expect.objectContaining({ userId: viewer.id, toolKind: 'agent', status: 'success' }),
 		);
+		await client.close();
+	});
+
+	it('continues the session that the client sends', async () => {
+		const run = vi.spyOn(Container.get(AgentToolPort), 'run').mockResolvedValue({
+			status: 'success',
+			text: 'Shorter now.',
+			sessionId: 'session-1',
+			finished: Promise.resolve(),
+		});
+		const client = await connect(await tokenFor(viewer, resourceUrl(serverSlug)));
+
+		const result = await client.callTool({
+			name: 'write_copy',
+			arguments: { message: 'Make it shorter.', sessionId: ' session-1 ' },
+		});
+
+		expect(run).toHaveBeenCalledWith(
+			project.id,
+			AGENT_ID,
+			{ message: 'Make it shorter.', sessionId: 'session-1' },
+			expect.anything(),
+			expect.anything(),
+		);
+		expect(result.content).toEqual([
+			{
+				type: 'text',
+				text: JSON.stringify({ response: 'Shorter now.', sessionId: 'session-1' }),
+			},
+		]);
+		await client.close();
+	});
+
+	it('tells the client when its sessionId was not found and a new session started', async () => {
+		vi.spyOn(Container.get(AgentToolPort), 'run').mockResolvedValue({
+			status: 'success',
+			text: 'Hello.',
+			sessionId: 'session-2',
+			finished: Promise.resolve(),
+		});
+		const client = await connect(await tokenFor(viewer, resourceUrl(serverSlug)));
+
+		const result = await client.callTool({
+			name: 'write_copy',
+			arguments: { message: 'Hi', sessionId: 'unknown' },
+		});
+
+		const [content] = result.content as { text: string }[];
+		expect(JSON.parse(content.text)).toEqual({
+			response: 'Hello.',
+			sessionId: 'session-2',
+			sessionNote: expect.stringContaining('started a new conversation'),
+		});
 		await client.close();
 	});
 
@@ -518,6 +582,7 @@ describe('Custom MCP server runtime with an agent tool', () => {
 		vi.spyOn(Container.get(AgentToolPort), 'run').mockResolvedValue({
 			status: 'error',
 			message: null,
+			sessionId: 'session-1',
 			finished: Promise.resolve(),
 		});
 		const client = await connect(await tokenFor(member, resourceUrl(serverSlug)));
@@ -547,6 +612,7 @@ describe('Custom MCP server runtime with an agent tool', () => {
 		const finished = new Promise<void>((resolve) => (finish = resolve));
 		vi.spyOn(Container.get(AgentToolPort), 'run').mockResolvedValue({
 			status: 'running',
+			sessionId: 'session-1',
 			finished,
 		});
 		const client = await connect(await tokenFor(member, resourceUrl(serverSlug)));
@@ -558,7 +624,7 @@ describe('Custom MCP server runtime with an agent tool', () => {
 		const third = await client.callTool({ name: 'write_copy', arguments: { message: 'Hi' } });
 
 		expect(first.content).toEqual([
-			{ type: 'text', text: expect.stringContaining('still working') },
+			{ type: 'text', text: expect.stringMatching(/still working.*"session-1"/) },
 		]);
 		expect(second.content).toEqual([
 			{ type: 'text', text: 'The server is busy. Try again in a moment.' },

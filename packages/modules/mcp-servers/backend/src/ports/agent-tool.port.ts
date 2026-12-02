@@ -28,12 +28,17 @@ export interface AgentToolCaller {
 	userId: string;
 }
 
+export interface AgentToolRunInput {
+	message: string;
+	sessionId?: string;
+}
+
 export interface AgentToolRunOptions {
 	waitMs: number;
 	maxRunMs: number;
 }
 
-type AgentToolStartedRun = { finished: Promise<void> } & (
+type AgentToolStartedRun = { finished: Promise<void>; sessionId: string } & (
 	| { status: 'success'; text: string }
 	| { status: 'error'; message: string | null }
 	| { status: 'running' }
@@ -59,7 +64,7 @@ export abstract class AgentToolPort {
 	abstract run(
 		projectId: string,
 		agentId: string,
-		message: string,
+		input: AgentToolRunInput,
 		caller: AgentToolCaller,
 		options: AgentToolRunOptions,
 	): Promise<AgentToolRunResult>;

@@ -28,6 +28,7 @@ export {
 	type AgentToolDescription,
 	type AgentToolInspection,
 	type AgentToolListItem,
+	type AgentToolRunInput,
 	type AgentToolRunOptions,
 	type AgentToolRunResult,
 } from './ports/agent-tool.port';
