@@ -42,8 +42,12 @@ beforeAll(() => {
 	Element.prototype.scrollIntoView = vi.fn();
 });
 
-function getComboboxInput(wrapper: ReturnType<typeof render>) {
-	return wrapper.getByRole('combobox');
+function getComboboxInput(wrapper: ReturnType<typeof render>): HTMLInputElement {
+	const input = wrapper.getByRole('combobox');
+	if (!(input instanceof HTMLInputElement)) {
+		throw new Error('Combobox input not found');
+	}
+	return input;
 }
 
 async function getPopoverContainer() {
