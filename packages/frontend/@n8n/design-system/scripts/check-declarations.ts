@@ -21,7 +21,7 @@ export function checkDeclarations(entrypoints: string[]) {
 		for (const reference of [...importedFiles, ...referencedFiles, ...typeReferenceDirectives]) {
 			assert(
 				reference.fileName !== 'element-plus' && !reference.fileName.startsWith('element-plus/'),
-				`${source.fileName} references ${reference.fileName}. Keep Element Plus types out of the core entrypoint.`,
+				`${source.fileName} references ${reference.fileName}. Export Element Plus components from the legacy entrypoint.`,
 			);
 		}
 	}

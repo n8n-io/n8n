@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, useAttrs, useCssModule, watchEffect } from 'vue';
 
-import type { IconSize } from '../../types/icon';
-import type { ButtonProps, ButtonSize, ButtonVariant } from '../../types/button';
+import type { IconSize } from '../../types';
+import type { ButtonProps } from '../../types/button';
 import { cn } from '../../utils/cn';
 import N8nIcon from '../N8nIcon';
 import N8nSpinner from '../N8nSpinner';
@@ -15,10 +15,9 @@ defineOptions({
 	inheritAttrs: false,
 });
 
-// Name nested prop types so declaration emit uses direct imports.
 const props = withDefaults(defineProps<ButtonProps>(), {
-	variant: 'solid' satisfies ButtonVariant,
-	size: 'medium' satisfies ButtonSize,
+	variant: 'solid',
+	size: 'medium',
 	loading: false,
 	disabled: false,
 	focusableWhenDisabled: false,

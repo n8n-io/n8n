@@ -28,11 +28,11 @@ Inside this monorepo, declare the package as a workspace dependency in your `pac
 
 ```json
 {
-	"dependencies": {
-		"@n8n/design-system": "workspace:*",
-		"vue": "catalog:frontend",
-		"vue-router": "catalog:frontend"
-	}
+  "dependencies": {
+    "@n8n/design-system": "workspace:*",
+    "vue": "catalog:frontend",
+    "vue-router": "catalog:frontend"
+  }
 }
 ```
 
@@ -95,15 +95,13 @@ set. If you omit the call, `N8nIcon` renders only the bundled icon set. That set
 `triangle`, `status-error`, and the custom n8n icons. Every other Lucide name renders
 empty, and a dev build writes a warning to the console.
 
-Use `@n8n/design-system/core` for components and types without loading Element Plus
-declarations into TypeScript. The root entrypoint also exports the legacy `N8nSelect`,
-`useMessage`, and `MessageBoxConfirmResult`. Some components still use Element Plus at runtime.
+The barrel gives you the components and their types:
 
 ```vue
 <!-- src/App.vue -->
 <script setup lang="ts">
-import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system/core';
-import type { ButtonVariant } from '@n8n/design-system/core';
+import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
+import type { ButtonVariant } from '@n8n/design-system';
 import { ref } from 'vue';
 
 const variant: ButtonVariant = 'solid';
@@ -142,16 +140,16 @@ The `breakpoint` mixin compiles to `@media screen and (width<=991px)`.
 Every subpath resolves from `dist`. The package has no CommonJS build and no `require`
 condition.
 
-| Subpath                           | Contents                                                                                                                                             |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@n8n/design-system`              | The barrel: components, composables, exported types, and the `locale` singleton.                                                                     |
-| `@n8n/design-system/core`         | Components, composables, and types, except `N8nSelect`, `useMessage`, and `MessageBoxConfirmResult`. Its declarations do not reference Element Plus. |
-| `@n8n/design-system/plugin`       | `N8nPlugin`. It registers the `v-n8n-truncate` and `v-n8n-html` directives.                                                                          |
-| `@n8n/design-system/icons/lucide` | `loadLucideIconBody` and `IconBodyLoaderKey`, for icons outside the bundled set.                                                                     |
-| `@n8n/design-system/style.css`    | The component styles.                                                                                                                                |
-| `@n8n/design-system/theme.css`    | The design tokens, the CSS reset, four `@font-face` rules, and the element-plus overrides.                                                           |
-| `@n8n/design-system/css/*`        | The SCSS sources: mixins, token maps, and one stylesheet per component. You must add `sass`.                                                         |
-| `@n8n/design-system/package.json` | The manifest.                                                                                                                                        |
+| Subpath                           | Contents                                                                                     |
+| --------------------------------- | -------------------------------------------------------------------------------------------- |
+| `@n8n/design-system`              | The barrel: components, composables, exported types, and the `locale` singleton.             |
+| `@n8n/design-system/legacy`       | Components and composables built on Element Plus, for example `N8nSelect` and `useMessage`. |
+| `@n8n/design-system/plugin`       | `N8nPlugin`. It registers the `v-n8n-truncate` and `v-n8n-html` directives.                  |
+| `@n8n/design-system/icons/lucide` | `loadLucideIconBody` and `IconBodyLoaderKey`, for icons outside the bundled set.             |
+| `@n8n/design-system/style.css`    | The component styles.                                                                        |
+| `@n8n/design-system/theme.css`    | The design tokens, the CSS reset, four `@font-face` rules, and the element-plus overrides.   |
+| `@n8n/design-system/css/*`        | The SCSS sources: mixins, token maps, and one stylesheet per component. You must add `sass`. |
+| `@n8n/design-system/package.json` | The manifest.                                                                                |
 
 ## Develop the package
 
@@ -190,17 +188,14 @@ pnpm pack --pack-destination /tmp/ds-pack
 ```
 
 ## Contributing
-
-- Always follow the core `CONTRIBUTING.md` guidelines in the root repo.
+- Always follow the core `CONTRIBUTING.md` guidelines in the root repo. 
 - Design System components should be generic, reusable across multiple areas of the product.
 - Each component must have tests and stories attached
 - If replacing an existing component, make sure a migration path is considered
 - For brand new components, provide `component-*.md` spec using `specification/COMPONENT_API_SPEC_TEMPLATE.md` for review first
 
 ## Owners
-
 @n8n/design
 
 ## License
-
 You can find the license information [here](https://github.com/n8n-io/n8n/blob/master/README.md#license)

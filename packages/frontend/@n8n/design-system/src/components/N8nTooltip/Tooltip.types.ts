@@ -1,4 +1,4 @@
-import type { IN8nButton } from '../../types/button';
+import type { IN8nButton } from '../../types';
 
 export type Placement =
 	| 'top'

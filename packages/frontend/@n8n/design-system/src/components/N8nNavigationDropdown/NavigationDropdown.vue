@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ElMenu, ElSubMenu, ElMenuItem } from 'element-plus';
+import { ElMenu, ElSubMenu, ElMenuItem, type MenuItemRegistered } from 'element-plus';
 import { computed, defineComponent, ref, useSlots } from 'vue';
 import type { RouteLocationRaw } from 'vue-router';
 
@@ -9,13 +9,6 @@ import N8nIcon from '../N8nIcon';
 import type { IconName } from '../N8nIcon/icons';
 import N8nText from '../N8nText';
 import N8nTooltip from '../N8nTooltip';
-
-/** Menu item data emitted when a submenu item is clicked. */
-interface MenuItemRegistered {
-	index: string;
-	indexPath: string[];
-	active: boolean;
-}
 
 type BaseItem = {
 	id: string;

@@ -2,7 +2,7 @@
 import { computed, getCurrentInstance, ref, useAttrs, useCssModule } from 'vue';
 
 import { useI18n } from '../../composables/useI18n';
-import type { ActionDropdownItem } from '../../types/action-dropdown';
+import type { ActionDropdownItem } from '../../types';
 import N8nBadge from '../N8nBadge';
 import type { DropdownMenuItemProps } from '../N8nDropdownMenu/DropdownMenu.types';
 import N8nDropdownMenu from '../N8nDropdownMenu/DropdownMenu.vue';
@@ -28,15 +28,6 @@ const props = withDefaults(defineProps<ActionDropdownProps<T>>(), {
 	modal: true,
 	suppressCloseAutoFocus: false,
 });
-
-defineSlots<{
-	/** Replaces the default trigger button. */
-	activator?: () => unknown;
-	/** Renders the label for a menu item. */
-	menuItem?: (props: ActionDropdownItem<T>) => unknown;
-	/** Renders content below the menu items. */
-	footer?: () => unknown;
-}>();
 
 const $style = useCssModule();
 const attrs = useAttrs();

@@ -29,7 +29,7 @@ vi.mock('vue-router', async () => {
 });
 
 // Mock design system components
-vi.mock('@n8n/design-system', async (importOriginal) => {
+vi.mock('@n8n/design-system/legacy', async (importOriginal) => {
 	const original = await importOriginal<object>();
 	return {
 		...original,
@@ -64,6 +64,13 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 				</div>
 			`,
 		},
+	};
+});
+
+vi.mock('@n8n/design-system', async (importOriginal) => {
+	const original = await importOriginal<object>();
+	return {
+		...original,
 		N8nInput: {
 			name: 'N8nInput',
 			props: ['modelValue', 'placeholder', 'clearable', 'size'],

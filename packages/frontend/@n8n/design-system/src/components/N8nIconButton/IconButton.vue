@@ -1,11 +1,10 @@
 <script lang="ts" setup>
-import type { ButtonSize, IconButtonProps } from '../../types/button';
+import type { IconButtonProps } from '../../types/button';
 import N8nButton from '../N8nButton';
 
 defineOptions({ name: 'N8nIconButton' });
-// Name nested prop types so declaration emit uses direct imports.
 const props = withDefaults(defineProps<IconButtonProps>(), {
-	size: 'medium' satisfies ButtonSize,
+	size: 'medium',
 	loading: false,
 	disabled: false,
 	iconOnly: true,

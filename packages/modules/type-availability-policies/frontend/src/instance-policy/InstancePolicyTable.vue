@@ -3,7 +3,6 @@ import type { PolicyAction, TypeUsage } from '@n8n/api-types';
 import {
 	N8nButton,
 	N8nCheckbox,
-	N8nDataTableServer,
 	N8nDropdownMenu,
 	N8nEmptyState,
 	N8nIcon,
@@ -13,10 +12,9 @@ import {
 	N8nText,
 	type DropdownMenuItemProps,
 	type IconName,
-	type TableHeader,
-	type TableOptions,
 	type TextColor,
 } from '@n8n/design-system';
+import { N8nDataTableServer, type TableHeader, type TableOptions } from '@n8n/design-system/legacy';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 

@@ -73,11 +73,8 @@ vi.mock('@n8n/design-system', () => ({
 		template: '<button><slot /></button>',
 		props: ['disabled', 'ariaLabel'],
 	},
-	N8nLoading: { template: '<div />', props: ['rows', 'variant'] },
 	N8nSegmentControl: { template: '<div />', props: ['modelValue', 'options'] },
-	N8nOption: { template: '<div />', props: ['value', 'label', 'disabled'] },
 	N8nScrollArea: { template: '<div><slot /></div>', props: ['maxHeight', 'type'] },
-	N8nSelect: { template: '<div><slot /></div>', props: ['modelValue', 'disabled', 'size'] },
 	N8nSwitch: { template: '<button data-test-id="agent-memory-toggle"></button>' },
 	N8nSwitch2: { template: '<button />', props: ['modelValue', 'disabled'] },
 	N8nText: { template: '<span><slot /></span>', props: ['tag', 'bold', 'size', 'color'] },
@@ -100,6 +97,12 @@ vi.mock('@n8n/design-system', () => ({
 			'<div data-testid="stub-tooltip" :data-disabled="disabled" :data-content="content"><slot /><slot name="content" /></div>',
 		props: ['disabled', 'content'],
 	},
+}));
+
+vi.mock('@n8n/design-system/legacy', () => ({
+	N8nLoading: { template: '<div />', props: ['rows', 'variant'] },
+	N8nOption: { template: '<div />', props: ['value', 'label', 'disabled'] },
+	N8nSelect: { template: '<div><slot /></div>', props: ['modelValue', 'disabled', 'size'] },
 }));
 
 vi.mock('../components/AgentAdvancedPanel.vue', () => ({

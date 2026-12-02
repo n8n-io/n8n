@@ -21,8 +21,8 @@ import {
 	N8nSettingsSection,
 	N8nSwitch,
 	N8nText,
-	useMessage,
 } from '@n8n/design-system';
+import { useMessage } from '@n8n/design-system/legacy';
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';

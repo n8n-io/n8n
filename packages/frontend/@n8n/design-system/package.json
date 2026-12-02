@@ -18,9 +18,9 @@
       "types": "./dist/charts/index.d.ts",
       "import": "./dist/charts/index.js"
     },
-    "./core": {
-      "types": "./dist/core.d.ts",
-      "import": "./dist/core.js"
+    "./legacy": {
+      "types": "./dist/legacy.d.ts",
+      "import": "./dist/legacy.js"
     },
     "./plugin": {
       "types": "./dist/plugin.d.ts",

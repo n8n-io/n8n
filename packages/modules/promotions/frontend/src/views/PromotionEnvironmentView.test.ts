@@ -41,8 +41,8 @@ vi.mock('../promotions.api', () => ({ getPromotionSettings }));
 const mockShowMessage = vi.fn();
 const mockConfirm = vi.fn();
 
-vi.mock('@n8n/design-system', async () => ({
-	...(await vi.importActual<object>('@n8n/design-system')),
+vi.mock('@n8n/design-system/legacy', async () => ({
+	...(await vi.importActual<object>('@n8n/design-system/legacy')),
 	useMessage: () => ({ confirm: mockConfirm }),
 }));
 

@@ -26,7 +26,7 @@ describe('checkDeclarations', () => {
 	it('accepts a clean entrypoint alongside unused legacy declarations', () => {
 		declaration('legacy.d.ts', "export { ElSelect } from 'element-plus';");
 		declaration('button.d.ts', 'export type ButtonSize = "small" | "large";');
-		const entry = declaration('core.d.ts', "export * from './button';");
+		const entry = declaration('index.d.ts', "export * from './button';");
 
 		expect(() => checkDeclarations([entry])).not.toThrow();
 	});
@@ -40,14 +40,14 @@ describe('checkDeclarations', () => {
 	])('rejects a transitive reference: %s', (reference) => {
 		declaration('components/button.d.ts', reference);
 		declaration('components/index.d.ts', "export * from './button';");
-		const entry = declaration('core.d.ts', "export * from './components';");
+		const entry = declaration('index.d.ts', "export * from './components';");
 
 		expect(() => checkDeclarations([entry])).toThrow(/references element-plus/);
 	});
 
 	it('follows dependencies outside the package', () => {
 		declaration('node_modules/dependency/index.d.ts', "export * from 'element-plus';");
-		const entry = declaration('core.d.ts', "export * from 'dependency';");
+		const entry = declaration('index.d.ts', "export * from 'dependency';");
 
 		expect(() => checkDeclarations([entry])).toThrow(/references element-plus/);
 	});
