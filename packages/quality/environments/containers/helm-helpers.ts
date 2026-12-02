@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -51,8 +51,7 @@ export type HelmProfileName =
 export interface HelmProfileDefinition {
 	readonly name: HelmProfileName;
 	readonly example: string;
-	readonly setFlags?: readonly string[];
-	readonly defaultEnv?: Readonly<Record<string, string>>;
+	readonly defaultValues?: Readonly<Record<string, unknown>>;
 	readonly localstackS3?: boolean;
 	readonly exposeMainPods?: boolean;
 	readonly expectedMainReplicas?: number;
@@ -80,24 +79,38 @@ export const HELM_PROFILES: Readonly<Record<HelmProfileName, HelmProfileDefiniti
 		requiresLicense: true,
 		usesChartLicenseSecret: true,
 		// Keep production webhooks on main pods, allow NodePort ingress, and keep console logs for HLM-03.
-		setFlags: [
-			'--set',
-			'webhookProcessor.enabled=false',
-			'--set',
-			'webhookProcessor.disableProductionWebhooksOnMainProcess=false',
-			'--set',
-			'hpa.webhookProcessor.enabled=false',
-			'--set-json',
-			'networkPolicy.ingress=[]',
-		],
-		defaultEnv: { N8N_LOG_OUTPUT: 'console' },
+		defaultValues: {
+			webhookProcessor: {
+				enabled: false,
+				disableProductionWebhooksOnMainProcess: false,
+			},
+			hpa: {
+				webhookProcessor: {
+					enabled: false,
+				},
+			},
+			networkPolicy: {
+				ingress: [],
+			},
+			env: {
+				shared: {
+					N8N_LOG_OUTPUT: 'console',
+				},
+			},
+		},
 	},
 	'webhook-processor': {
 		name: 'webhook-processor',
 		example: 'mcp-server',
 		exposeWebhookProcessor: true,
 		// Debug logs record webhook receipt alongside queue enqueue events for HLM-04 / HLV-06.
-		defaultEnv: { N8N_LOG_LEVEL: 'debug' },
+		defaultValues: {
+			env: {
+				shared: {
+					N8N_LOG_LEVEL: 'debug',
+				},
+			},
+		},
 	},
 	s3: {
 		name: 's3',
@@ -176,7 +189,7 @@ export interface HelmStackConfig {
 	startupTimeoutMs?: number;
 	/** Chart example to install: a file name in `charts/n8n/examples`, without `.yaml` (default: standalone) */
 	example?: string;
-	/** Additional custom Helm values files layered after the chart example and CI overlay */
+	/** Additional custom Helm values files layered after the chart example, CI overlay, and profile defaults */
 	valuesFiles?: string[];
 	/** Run `charts/n8n/ci/install/<example>.pre.sh` when present (default: true unless `localstackS3` is enabled) */
 	runPreHook?: boolean;
@@ -224,8 +237,7 @@ export interface ResolvedHelmStackOptions {
 	helmChartRepo: string;
 	startupTimeoutMs: number;
 	extraValuesFiles: string[];
-	profileSetFlags: readonly string[];
-	profileDefaultEnv?: Readonly<Record<string, string>>;
+	profileDefaultValues?: Readonly<Record<string, unknown>>;
 	runPreHook: boolean;
 	localstackS3: boolean;
 	s3Bucket?: string;
@@ -268,8 +280,6 @@ export interface BuildHelmSetFlagsOptions {
 		accessKeyId: string;
 	};
 	license?: HelmLicenseConfig;
-	profileSetFlags?: readonly string[];
-	defaultEnv?: Readonly<Record<string, string>>;
 	envOverrides?: Record<string, string>;
 }
 
@@ -455,8 +465,7 @@ export function resolveHelmStackOptions(
 		helmChartRepo: nonEmptyString(config.helmChartRepo) ?? DEFAULT_CHART_REPO,
 		startupTimeoutMs,
 		extraValuesFiles,
-		profileSetFlags: profileDef?.setFlags ?? [],
-		profileDefaultEnv: profileDef?.defaultEnv,
+		profileDefaultValues: profileDef?.defaultValues,
 		runPreHook,
 		localstackS3,
 		s3Bucket,
@@ -519,11 +528,23 @@ export function deriveRunnersImage(n8nImage: string): {
 	};
 }
 
-/** Resolve the chart example, CI overlay, optional pre-install hook, and any custom values files. */
+/** Write profile default values as a JSON-formatted Helm values file so custom `--values` files override them. */
+export function writeProfileValuesFile(
+	dir: string,
+	profile: HelmProfileName,
+	values: Readonly<Record<string, unknown>>,
+): string {
+	const filePath = join(dir, `n8n-profile-${profile}.values.json`);
+	writeFileSync(filePath, `${JSON.stringify(values, null, 2)}\n`, 'utf-8');
+	return filePath;
+}
+
+/** Resolve the chart example, CI overlay, optional profile defaults file, pre-install hook, and any custom values files. */
 export function resolveChartFiles(
 	chartDir: string,
 	example: string,
 	extraValuesFiles: string[] = [],
+	profileValuesFile?: string,
 ): ResolvedChartFiles {
 	const chartPath = join(chartDir, 'charts', 'n8n');
 	const exampleFiles = [
@@ -535,6 +556,10 @@ export function resolveChartFiles(
 		throw new Error(`Unknown chart example "${example}": ${missingExample} not found`);
 	}
 
+	if (profileValuesFile && !existsSync(profileValuesFile)) {
+		throw new Error(`Profile Helm values file not found: ${profileValuesFile}`);
+	}
+
 	for (const customFile of extraValuesFiles) {
 		if (!existsSync(customFile)) {
 			throw new Error(`Custom Helm values file not found: ${customFile}`);
@@ -543,7 +568,11 @@ export function resolveChartFiles(
 
 	const preHookCandidate = join(chartPath, 'ci', 'install', `${example}.pre.sh`);
 	return {
-		valuesFiles: [...exampleFiles, ...extraValuesFiles],
+		valuesFiles: [
+			...exampleFiles,
+			...(profileValuesFile ? [profileValuesFile] : []),
+			...extraValuesFiles,
+		],
 		preHookPath: existsSync(preHookCandidate) ? preHookCandidate : undefined,
 	};
 }
@@ -617,16 +646,7 @@ export function escapeHelmSetValue(value: string): string {
 }
 
 export function buildHelmSetFlags(options: BuildHelmSetFlagsOptions): string[] {
-	const {
-		image,
-		baseUrl,
-		webhookUrl,
-		localstackS3,
-		license,
-		profileSetFlags,
-		defaultEnv,
-		envOverrides,
-	} = options;
+	const { image, baseUrl, webhookUrl, localstackS3, license, envOverrides } = options;
 
 	if (license?.chartManagesLicense && envOverrides) {
 		for (const key of ['N8N_LICENSE_ACTIVATION_KEY', 'N8N_LICENSE_TENANT_ID'] as const) {
@@ -641,7 +661,6 @@ export function buildHelmSetFlags(options: BuildHelmSetFlagsOptions): string[] {
 	const env: Record<string, string> = {
 		N8N_DIAGNOSTICS_ENABLED: 'false',
 		N8N_DYNAMIC_BANNERS_ENABLED: 'false',
-		...defaultEnv,
 	};
 
 	if (localstackS3) {
@@ -649,7 +668,6 @@ export function buildHelmSetFlags(options: BuildHelmSetFlagsOptions): string[] {
 	}
 
 	const flags: string[] = [
-		...(profileSetFlags ?? []),
 		'--set-string',
 		`image.repository=${escapeHelmSetValue(image.repository)}`,
 		'--set-string',

@@ -45,9 +45,9 @@ env vars for each component, use [`rig`](../../../../scripts/experimental/rig/RE
 | Capability | Config or API | What it provides |
 | --- | --- | --- |
 | LocalStack S3 + auto bucket | `services: ['localstack']`, `env.N8N_EXTERNAL_STORAGE_S3_BUCKET_NAME` | Emulates S3 and Secrets Manager, auto-creates the configured bucket, and exposes `services.localstack.s3` (`S3Client`) |
-| Azurite (Azure Blob) | `services: ['azurite']`, `env.N8N_EXTERNAL_STORAGE_AZURE_CONTAINER_NAME` | Emulates Azure Blob storage for binary and execution data, auto-creates the configured container, and exposes `services.azurite` (`AzureBlobClient`) |
+| Azurite (Azure Blob) | `services: ['azurite']`, `env.N8N_EXTERNAL_STORAGE_AZURE_CONTAINER_NAME` | Emulates Azure Blob storage for binary and execution data, auto-creates the configured container, and exposes `services.azurite` (`AzuriteHelper`) with `services.azurite.blob` (`AzureBlobClient`) |
 | Shared storage | `sharedStorage: true` | Mounts one writable storage directory (`N8N_STORAGE_PATH`) across mains, workers, and webhooks ([details](#shared-storage)) |
-| Redis 7 / Valkey / Redis Cluster | `workers >= 1`, `TEST_IMAGE_REDIS`, or `services: ['redisCluster']` | Defaults to pinned Redis 7 (`redis:7.4.12-alpine`), swaps to Valkey via `TEST_IMAGE_REDIS`, or starts a 3-node Redis Cluster (`QUEUE_BULL_REDIS_CLUSTER_NODES`) |
+| Redis 7 / Valkey / Redis Cluster | Queue mode (`mains > 1`, `workers`, or `webhooks`), `engine: 'container'`, `redisTls`/`redisAcl`, `services: ['redis']`, or `services: ['redisCluster']` | Defaults to pinned Redis 7 (`redis:7.4.12-alpine`), swaps to Valkey via `TEST_IMAGE_REDIS`, or starts a 3-node Redis Cluster (`QUEUE_BULL_REDIS_CLUSTER_NODES`) |
 | Private-CA TLS & Redis ACL | `postgresTls`, `redisTls`, `redisAcl`, `N8N_PROTOCOL=https`, `tlsProxy`, `customCaCerts` | Generates ephemeral private CAs for Postgres TLS, Redis TLS + ACL, native HTTPS readiness, private-CA HTTPS proxy, and `/opt/custom-certificates` trust ([details](#private-ca-tls-and-redis-acl)) |
 | File config and env removal | `files`, `unsetEnv` | Copies files into n8n containers and removes merged env keys for `_FILE` config tests ([details](#file-based-configuration)) |
 | Subpath routing | `pathPrefix: '/n8n/'` | Serves n8n under an absolute subpath behind Caddy ([details](#path-prefix)) |

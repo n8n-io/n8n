@@ -44,6 +44,7 @@ import {
 	resolveHelmWaitTimeout,
 	S3_SECRET_NAME,
 	WEBHOOK_NODE_PORT,
+	writeProfileValuesFile,
 	type HelmMainPodEndpoint,
 	type HelmS3Config,
 	type HelmStack,
@@ -686,8 +687,7 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 		helmChartRef,
 		helmChartRepo,
 		extraValuesFiles,
-		profileSetFlags,
-		profileDefaultEnv,
+		profileDefaultValues,
 		runPreHook,
 		localstackS3,
 		s3Bucket,
@@ -726,7 +726,11 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 	try {
 		// Step 1: Download the chart and validate all files/requirements before starting K3s
 		chartDir = await cloneChartToHost(helmChartRepo, helmChartRef, startupDeadline);
-		const chartFiles = resolveChartFiles(chartDir, example, extraValuesFiles);
+		const profileValuesFile =
+			profile && profileDefaultValues
+				? writeProfileValuesFile(chartDir, profile, profileDefaultValues)
+				: undefined;
+		const chartFiles = resolveChartFiles(chartDir, example, extraValuesFiles, profileValuesFile);
 		valuesFiles = chartFiles.valuesFiles;
 		preHookPath = chartFiles.preHookPath;
 
@@ -897,7 +901,7 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 			log('Pre-install hook complete');
 		}
 
-		// Step 7: Install the chart with the example, overlay, custom values, and dynamic overrides
+		// Step 7: Install the chart with the example, overlay, profile defaults, custom values, and dynamic overrides
 		log('Installing Helm chart (this may take a few minutes)...');
 		const valuesArgs = valuesFiles.flatMap((file) => ['-f', file]);
 		const setFlags = buildHelmSetFlags({
@@ -917,8 +921,6 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 				...resolvedLicense,
 				chartManagesLicense: usesChartLicenseSecret,
 			},
-			profileSetFlags,
-			defaultEnv: profileDefaultEnv,
 			envOverrides,
 		});
 		log(`Using values files: ${valuesFiles.join(', ')}`);
