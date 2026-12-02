@@ -385,6 +385,14 @@ describe('LeaseRepository', () => {
 
 			expect(await findRow('a')).toMatchObject({ leaseSessionId: null, fencingToken: 0 });
 		});
+
+		it('throws when a lease row does not exist', async () => {
+			const session = await insertSession();
+
+			await expect(
+				async () => await repository.assignToSession(kind, session, [assignment('missing')], {}),
+			).rejects.toThrow(UnexpectedError);
+		});
 	});
 
 	describe('markReadyIfStillHeld', () => {
