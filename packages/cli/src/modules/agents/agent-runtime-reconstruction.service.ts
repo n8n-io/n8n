@@ -313,6 +313,13 @@ interface ToolRunIdentity {
 	guardModel?: HydrationModel;
 }
 
+/** The workspace of a run, with the tools that are eager only because the workspace attached them. */
+interface AttachedWorkspace {
+	/** Unset for a delegated run, which uses the sandbox of the parent, and when the workspace failed to attach. */
+	handle?: AgentSandboxRuntime;
+	eagerToolNames: string[];
+}
+
 /**
  * Harness tools stay eager, so the model sees their schemas without a tool search.
  * The user's own tools (workflow, node, integration, MCP) stay deferred.
@@ -1210,6 +1217,8 @@ export class AgentRuntimeReconstructionService {
 					integrationType: options.integrationType,
 					userId: options.attributionUserId ?? options.user?.id,
 					previewChat: options.previewChat,
+					allowBackgroundTasks:
+						options.runtimeProfile === 'top-level' && options.allowBackgroundTasks !== false,
 					publishedN8nChat:
 						options.runType === 'production' &&
 						options.integrationType === N8N_CHAT_INTEGRATION_TYPE &&
@@ -1524,7 +1533,7 @@ export class AgentRuntimeReconstructionService {
 	private async attachWorkspaceAndKnowledge(params: RuntimeDependencies) {
 		if (params.runtimeProfile === 'inline' || !this.agentSandboxRuntimeService.isEnabled())
 			return undefined;
-		const parentWorkspaceHandle = await this.attachWorkspace(params);
+		const workspace = await this.attachWorkspace(params);
 		throwIfAborted(params.abortSignal);
 		const { agent, agentId, projectId } = params;
 		const scope: KnowledgeConsumerScope = { kind: 'agent', projectId, agentId };
@@ -1533,11 +1542,13 @@ export class AgentRuntimeReconstructionService {
 			this.knowledgeAvailabilityService.isModuleActive() &&
 			(await this.knowledgeRetriever.hasFiles(scope));
 		throwIfAborted(params.abortSignal);
+		const attachedEagerToolNames = [...workspace.eagerToolNames];
 		if (hasFiles) {
-			const [{ createKnowledgeRetrievalTools }, collectionsEnabled] = await Promise.all([
-				import('./tools/knowledge/search-knowledge.tool.js'),
-				this.knowledgeAvailabilityService.isCollectionsEnabled(),
-			]);
+			const [{ createKnowledgeRetrievalTools, KNOWLEDGE_TOOL_NAMES }, collectionsEnabled] =
+				await Promise.all([
+					import('./tools/knowledge/search-knowledge.tool.js'),
+					this.knowledgeAvailabilityService.isCollectionsEnabled(),
+				]);
 			throwIfAborted(params.abortSignal);
 			agent.tool(
 				createKnowledgeRetrievalTools({
@@ -1547,40 +1558,47 @@ export class AgentRuntimeReconstructionService {
 					collectionsEnabled,
 				}),
 			);
+			// Nothing else tells the model that the agent has knowledge: the tools must stay visible.
+			attachedEagerToolNames.push(...KNOWLEDGE_TOOL_NAMES);
 		}
-		return parentWorkspaceHandle;
+		// Eager only when attached, so a user tool with the same name stays deferred.
+		// The builder replaces the eager list on each call, so one call carries every attached tool.
+		if (attachedEagerToolNames.length > 0) {
+			agent.nativeToolDeferral({
+				eagerToolNames: [...harnessEagerToolNames(params), ...attachedEagerToolNames],
+			});
+		}
+		return workspace.handle;
 	}
 
-	private async attachWorkspaceTools(params: RuntimeDependencies, workspace: Workspace) {
+	/** Returns the names of the tools that are eager only because the workspace attached them. */
+	private async attachWorkspaceTools(
+		params: RuntimeDependencies,
+		workspace: Workspace,
+	): Promise<string[]> {
 		const { agent, projectId } = params;
 		agent.workspace(workspace);
-		if (!(await this.sandboxFiles.isEnabled())) return;
+		if (!(await this.sandboxFiles.isEnabled())) return [];
 		const getInstructions = workspace.getInstructions.bind(workspace);
 		workspace.getInstructions = () =>
 			[getInstructions(), SANDBOX_FILES_INSTRUCTIONS].filter(Boolean).join('\n\n');
 		agent.tool(createImportFilesTool({ projectId, workspace, sandboxFiles: this.sandboxFiles }));
-		// Eager only when attached, so a user tool with the same name stays deferred.
-		agent.nativeToolDeferral({
-			eagerToolNames: [...harnessEagerToolNames(params), IMPORT_FILES_TOOL_NAME],
-		});
+		return [IMPORT_FILES_TOOL_NAME];
 	}
 
-	private async attachWorkspace(
-		params: RuntimeDependencies,
-	): Promise<AgentSandboxRuntime | undefined> {
+	private async attachWorkspace(params: RuntimeDependencies): Promise<AttachedWorkspace> {
 		const { agentId, projectId, runtimeProfile, parentWorkspace, sandboxPrincipalHash } = params;
 		if (runtimeProfile === 'sub-agent') {
 			// Delegated runs use the parent's sandbox only.
-			if (parentWorkspace) {
-				await this.attachWorkspaceTools(
-					params,
-					this.agentWorkspaceService.getDelegatedAgentWorkspace(
-						parentWorkspace.handle,
-						parentWorkspace.delegationThreadId,
-					),
-				);
-			}
-			return undefined;
+			if (!parentWorkspace) return { eagerToolNames: [] };
+			const eagerToolNames = await this.attachWorkspaceTools(
+				params,
+				this.agentWorkspaceService.getDelegatedAgentWorkspace(
+					parentWorkspace.handle,
+					parentWorkspace.delegationThreadId,
+				),
+			);
+			return { eagerToolNames };
 		}
 		if (!sandboxPrincipalHash) {
 			throw new UserError(
@@ -1603,8 +1621,8 @@ export class AgentRuntimeReconstructionService {
 							sandboxPrincipalHash,
 						);
 			throwIfAborted(params.abortSignal);
-			await this.attachWorkspaceTools(params, workspace);
-			return handle;
+			const eagerToolNames = await this.attachWorkspaceTools(params, workspace);
+			return { handle, eagerToolNames };
 		} catch (error) {
 			throwIfAborted(params.abortSignal);
 			this.logger.warn('Failed to attach agent workspace', {
@@ -1613,7 +1631,7 @@ export class AgentRuntimeReconstructionService {
 				error: sanitizeSandboxErrorDetail(error instanceof Error ? error.message : String(error)),
 			});
 		}
-		return undefined;
+		return { eagerToolNames: [] };
 	}
 
 	private async attachIntegrationTools(params: RuntimeDependencies): Promise<void> {

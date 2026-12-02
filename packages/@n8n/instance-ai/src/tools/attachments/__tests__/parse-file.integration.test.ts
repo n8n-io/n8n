@@ -243,6 +243,26 @@ function buildMinimalPdf(pages: string[]): Buffer {
 	return Buffer.from(pdf, 'utf-8');
 }
 
+const PARSE_FILE_BOUNDARY_PATTERN =
+	/^<untrusted_data source="tool:parse-file">\n([\s\S]*)\n<\/untrusted_data>$/;
+
+/** The text inside the parse-file `<untrusted_data>` boundary. Fails when the boundary is missing. */
+function unwrapParseFileBoundary(text: string): string {
+	const inner = PARSE_FILE_BOUNDARY_PATTERN.exec(text)?.[1];
+	if (inner === undefined) {
+		throw new Error(`Expected parse-file output in an untrusted_data boundary: ${text}`);
+	}
+	return inner;
+}
+
+function parseJsonOrText(text: string): unknown {
+	try {
+		return JSON.parse(text);
+	} catch {
+		return text;
+	}
+}
+
 function getLatestToolResultPayload(prompt: GeneratePrompt): unknown {
 	const toolMessages = prompt.filter((message) => message.role === 'tool');
 	const latest = toolMessages.at(-1);
@@ -252,15 +272,17 @@ function getLatestToolResultPayload(prompt: GeneratePrompt): unknown {
 	if (!part) return undefined;
 
 	const output = part.output;
+	if (output.type === 'content') {
+		const [first] = output.value;
+		if (first?.type !== 'text') throw new Error('Expected a text part in the parse-file output');
+		return parseJsonOrText(unwrapParseFileBoundary(first.text));
+	}
 	if (output.type === 'json' || output.type === 'error-json') {
 		return output.value;
 	}
+	// Input validation errors come from the runtime, not from the file, so they have no boundary.
 	if (output.type === 'text' || output.type === 'error-text') {
-		try {
-			return JSON.parse(output.value);
-		} catch {
-			return output.value;
-		}
+		return parseJsonOrText(output.value);
 	}
 	return output;
 }
