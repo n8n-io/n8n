@@ -203,7 +203,10 @@ describe('WorkflowPublicationApplier with an async trigger registrar', () => {
 				throw new UnrecognizedNodeTypeError('n8n-nodes-gone', type);
 			}
 			return {
-				description: { name: type, properties: [] },
+				description: {
+					name: type,
+					properties: [{ displayName: 'Interval', name: 'interval', type: 'number', default: 1 }],
+				},
 				trigger: vi.fn(),
 			} as unknown as INodeType;
 		});
@@ -460,8 +463,16 @@ describe('WorkflowPublicationApplier with an async trigger registrar', () => {
 
 				const result = await applier.apply(makeRecord(), abort);
 
-				expect(result.type).toBe('failed');
-				expect(result).not.toHaveProperty('triggerState', expect.anything());
+				expect(result).toMatchObject({
+					type: 'failed',
+					triggerState: {
+						versionId: 'v-1',
+						triggerStatuses: [
+							{ nodeId: 'l', status: 'activated', triggerKind: 'persisted' },
+							{ nodeId: 't', status: 'activated', triggerKind: 'in-memory' },
+						],
+					},
+				});
 				expect(registrar.register).not.toHaveBeenCalled();
 				expect(registrar.deregister).not.toHaveBeenCalled();
 			},
