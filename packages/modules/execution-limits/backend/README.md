@@ -46,6 +46,7 @@ settings row. A write that changes a value adds rows to `execution_limit_audit` 
 the limits in memory.
 
 - A project and a scope have one policy. An assignment replaces the policy that is there.
+- Unassigning a named policy from a project leaves a different policy or own limits in place.
 - Own limits and a named policy replace each other. When a project loses its own limits,
   the service deletes that policy, so no policy with no name stays without its project.
 - Only a team project can get a policy. A personal project is rejected.

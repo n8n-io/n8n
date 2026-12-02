@@ -355,15 +355,26 @@ export class ExecutionLimitsService {
 		);
 	}
 
-	/** Removes the policy or the own limits of the given projects. A project with none is ignored. */
+	/** Removes this named policy only. Projects with a different policy keep it. */
 	async unassignPolicyFromProjects(
+		policyId: string,
 		projectIds: string[],
 		updatedBy: string | null,
 		loginId?: string,
 	): Promise<void> {
 		if (projectIds.length === 0) return;
 
-		await this.commit(updatedBy, loginId, this.removePoliciesOf(projectIds));
+		await this.commit(updatedBy, loginId, async (ctx) => {
+			const { id } = await this.getNamedPolicyOrFail(policyId, ctx);
+			const before = await this.policyRepository.findProjectPolicies(ctx, projectIds);
+			const after = before.filter((assignment) => assignment.policyId !== id);
+			if (after.length === before.length) return { result: undefined, changes: [] };
+
+			const holders = before.filter((a) => a.policyId === id).map((a) => a.projectId);
+			await this.policyRepository.deletePolicyFromProjects(id, holders, ctx);
+
+			return await this.finishProjectPolicyChange(projectIds, before, after, ctx);
+		});
 	}
 
 	/**
@@ -452,15 +463,6 @@ export class ExecutionLimitsService {
 
 			return { result: undefined, changes: diffNewProjectsPolicy(oldPolicyId, null) };
 		});
-	}
-
-	private removePoliciesOf(projectIds: string[]): LimitWrite<undefined> {
-		return async (ctx) => {
-			const before = await this.policyRepository.findProjectPolicies(ctx, projectIds);
-			await this.policyRepository.deletePoliciesOfProjects(projectIds, ctx);
-
-			return await this.finishProjectPolicyChange(projectIds, before, [], ctx);
-		};
 	}
 
 	// An own policy has one assignment, so it is deleted when its project loses it.

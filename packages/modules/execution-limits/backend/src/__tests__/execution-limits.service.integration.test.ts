@@ -875,32 +875,48 @@ describe('ExecutionLimitsService', () => {
 			).rejects.toThrow(NotFoundError);
 		});
 
-		it('removes the policy of the given projects, one row for each, and ignores a project with none', async () => {
-			const [first, second, free] = [
-				await createTeamProject(),
-				await createTeamProject(),
-				await createTeamProject(),
-			];
-			const [policyA, policyB] = [await insertPolicy(), await insertPolicy()];
+		it('removes the named policy from each matching project and leaves other assignments intact', async () => {
+			const first = await createTeamProject();
+			const second = await createTeamProject();
+			const moved = await createTeamProject();
+			const withOwn = await createTeamProject();
+			const free = await createTeamProject();
+			const policyA = await insertPolicy();
+			const policyB = await insertPolicy();
+			const own = await insertPolicy({ name: null });
 			await assignPolicyToProject(policyA, first.id);
-			await assignPolicyToProject(policyB, second.id);
+			await assignPolicyToProject(policyA, second.id);
+			await assignPolicyToProject(policyB, moved.id);
+			await assignPolicyToProject(own, withOwn.id);
 
-			await service.unassignPolicyFromProjects([first.id, second.id, free.id], USER_ID);
+			await service.unassignPolicyFromProjects(
+				policyA,
+				[first.id, second.id, moved.id, withOwn.id, free.id],
+				USER_ID,
+			);
 
 			expect(await policyIdsOf(first.id)).toEqual([]);
 			expect(await policyIdsOf(second.id)).toEqual([]);
+			expect(await policyIdsOf(moved.id)).toEqual([policyB]);
+			expect(await policyIdsOf(withOwn.id)).toEqual([own]);
+			expect(await policyIdsOf(free.id)).toEqual([]);
 			expect(events).toEqual([
 				projectChange(first.id, policyA, policyA, null),
-				projectChange(second.id, policyB, policyB, null),
+				projectChange(second.id, policyA, policyA, null),
 			]);
 			expect(await readAuditRows()).toEqual(events);
 		});
 
-		it('records and emits nothing when no given project has a policy or the list is empty', async () => {
+		it('records and emits nothing when no given project has the policy or the list is empty', async () => {
 			const project = await createTeamProject();
+			const policyId = await insertPolicy();
 
-			await service.unassignPolicyFromProjects([], USER_ID);
-			await service.unassignPolicyFromProjects([project.id, 'project-with-no-policy'], USER_ID);
+			await service.unassignPolicyFromProjects(policyId, [], USER_ID);
+			await service.unassignPolicyFromProjects(
+				policyId,
+				[project.id, 'project-with-no-policy'],
+				USER_ID,
+			);
 
 			expect(events).toEqual([]);
 			expect(await readAuditRows()).toEqual([]);
@@ -1013,15 +1029,17 @@ describe('ExecutionLimitsService', () => {
 			]);
 		});
 
-		it('deletes the own limits when the policy of the project is removed', async () => {
+		it('does not unassign own limits by policy id', async () => {
 			const project = await createTeamProject();
-			const own = await service.setOwnProjectLimits(project.id, limits, USER_ID);
+			const { id } = await service.setOwnProjectLimits(project.id, limits, USER_ID);
+			events.length = 0;
 
-			await service.unassignPolicyFromProjects([project.id], USER_ID);
+			await expect(service.unassignPolicyFromProjects(id, [project.id], USER_ID)).rejects.toThrow(
+				NotFoundError,
+			);
 
-			expect(await policyRows()).toEqual([]);
-			expect(await policyIdsOf(project.id)).toEqual([]);
-			expect(events).toContainEqual(ownPolicy(own.id, null, { name: null, ...limits }));
+			expect(await policyIdsOf(project.id)).toEqual([id]);
+			expect(events).toEqual([]);
 		});
 
 		it('removes the own limits, and leaves a named policy as it is', async () => {
@@ -1073,18 +1091,15 @@ describe('ExecutionLimitsService', () => {
 				return { projectId: project.id, own, named };
 			};
 
-			it('unassign removes both, deletes the own policy and records each removal', async () => {
+			it('unassigns the named policy and leaves the own limits in place', async () => {
 				const { projectId, own, named } = await seed();
 
-				await service.unassignPolicyFromProjects([projectId], USER_ID);
+				await service.unassignPolicyFromProjects(named, [projectId], USER_ID);
 
-				expect(events).toEqual([
-					projectChange(projectId, named, named, null),
-					projectChange(projectId, own, own, null),
-					ownPolicy(own, null, oldOwn),
-				]);
-				expect(await policyIdsOf(projectId)).toEqual([]);
-				expect((await policyRows()).map(({ id }) => id)).toEqual([named]);
+				expect(await policyIdsOf(projectId)).toEqual([own]);
+				expect(await repository().findPolicy(named, {})).not.toBeNull();
+				expect(events).toEqual([projectChange(projectId, own, named, own)]);
+				expect(await readAuditRows()).toEqual(events);
 			});
 
 			it('assign of another policy deletes the own policy', async () => {
