@@ -47,9 +47,12 @@ export class GuardRouter {
 		if (!this.deps.readTools.has(name)) {
 			log(name, 'gym');
 			try {
+				const started = Date.now();
 				// A failed parent read must not block the write. The gym then answers with its own error.
 				await this.deps.hydrator.hydrateWrite?.(name, args).catch(() => undefined);
+				const hydrated = Date.now();
 				const res = await this.deps.gym.callTool(name, args);
+				logTiming(name, { hydrate: hydrated - started, gym: Date.now() - hydrated });
 				if (res.isError) logError(name, 'gym');
 				else this.deps.hydrator.noteWrite?.(name, res);
 				return res;
@@ -66,16 +69,21 @@ export class GuardRouter {
 		}
 		// The gym says when it lacks a feature of a call (the SQL mode of a Notion query). Then the real
 		// read and the hydration are useless: the gym can not answer, so tell the agent now.
+		const timing: Record<string, number> = {};
+		const startedAt = Date.now();
 		if (gymNames.has(name)) {
 			const refused = await this.gymRefusal(name, args);
+			timing.precheck = Date.now() - startedAt;
 			if (refused) return refused;
 		}
 		let upstreamResult: CallToolResult;
 		try {
+			const realStartedAt = Date.now();
 			upstreamResult = await this.deps.upstream.callTool(
 				name,
 				this.deps.upstreamArgs?.(name, args) ?? args,
 			);
+			timing.real = Date.now() - realStartedAt;
 		} catch (e) {
 			return toolError(`upstream read failed: ${errMsg(e)}`);
 		}
@@ -94,10 +102,15 @@ export class GuardRouter {
 			return upstreamResult;
 		}
 		try {
+			const hydrateStartedAt = Date.now();
 			await this.deps.hydrator.hydrate(name, args, upstreamResult);
+			timing.hydrate = Date.now() - hydrateStartedAt;
+			const gymStartedAt = Date.now();
 			const res = await this.deps.gym.callTool(name, args);
+			timing.gym = Date.now() - gymStartedAt;
 			if (res.isError) logError(name, 'gym');
 			log(name, 'upstream+hydrate+gym');
+			logTiming(name, timing, Date.now() - startedAt);
 			return res;
 		} catch (e) {
 			return toolError(`hydrate or gym read failed: ${errMsg(e)}`);
@@ -156,6 +169,13 @@ const failedInTool = (res: CallToolResult): boolean => res.isError === true;
 // Log that a tool call failed. The error text can hold data of the user, so it stays out of the log.
 function logError(tool: string, route: string): void {
 	Container.get(Logger).warn(`mcp-guard ${tool} -> ${route} failed`);
+}
+
+// Log how long the steps of a call took. Tool name and times only.
+function logTiming(tool: string, steps: Record<string, number>, total?: number): void {
+	const parts = Object.entries(steps).map(([step, ms]) => `${step} ${ms} ms`);
+	if (total !== undefined) parts.push(`total ${total} ms`);
+	Container.get(Logger).info(`mcp-guard timing ${tool}: ${parts.join(', ')}`);
 }
 
 // Log tool name and route only. Never log args or tokens.

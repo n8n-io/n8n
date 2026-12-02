@@ -58,9 +58,18 @@ import type {
 	SkillVersionDetail,
 	SkillVersionSummary,
 	ListAgentMemoryEntriesQueryDto,
+	SimulateUserTurnDto,
+	SimulateUserGoalsResponse,
+	SimulateUserTurnChunk,
+	SimulateUserTurnResponse,
 	VectorStoreTestResult,
 } from '@n8n/api-types';
-import { getFullApiResponse, makeRestApiRequest, request } from '@n8n/rest-api-client';
+import {
+	getFullApiResponse,
+	makeRestApiRequest,
+	request,
+	streamRequest,
+} from '@n8n/rest-api-client';
 import type { IRestApiContext } from '@n8n/rest-api-client';
 import { isRecord } from '@n8n/utils/is-record';
 import { UnexpectedError } from '@n8n/errors';
@@ -1361,3 +1370,41 @@ export const getAgentPlan = async (
 		'GET',
 		`${agentChatPath(projectId, agentId, channel)}/${encodeURIComponent(threadId)}/plan`,
 	);
+
+/** Streams the tool calls of the simulated user to `onToolEvent`, then resolves with its turn. */
+export async function simulateUserTurn(
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	body: SimulateUserTurnDto,
+	onToolEvent: (chunk: SimulateUserTurnChunk) => void,
+): Promise<SimulateUserTurnResponse> {
+	return await new Promise((resolve, reject) => {
+		let turn: SimulateUserTurnResponse | undefined;
+		void streamRequest<SimulateUserTurnChunk>(
+			context,
+			`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/simulate-user`,
+			body,
+			(chunk) => {
+				if (chunk.type === 'turn') turn = chunk.turn;
+				else if (chunk.type === 'error') reject(new Error(chunk.message));
+				else onToolEvent(chunk);
+			},
+			() => (turn ? resolve(turn) : reject(new Error('The simulated user sent no turn.'))),
+			reject,
+		);
+	});
+}
+
+/** Asks the model for goals that the user can pick to simulate a conversation. */
+export async function suggestSimulationGoals(
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+): Promise<SimulateUserGoalsResponse> {
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/simulate-user/goals`,
+	);
+}

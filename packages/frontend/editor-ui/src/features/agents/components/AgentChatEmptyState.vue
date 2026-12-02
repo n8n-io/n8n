@@ -26,7 +26,9 @@ defineProps<{
 		<N8nText tag="h3" step="xl" bold>{{ agentConfig?.name }}</N8nText>
 		<N8nText step="sm" color="text-light">
 			{{ i18n.baseText('agents.chat.emptyState.description') }}
+			<slot />
 		</N8nText>
+		<slot name="below" />
 	</div>
 </template>
 

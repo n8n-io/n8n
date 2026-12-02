@@ -5,6 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {
 	CallToolResultSchema,
+	ListToolsResultSchema,
 	type CallToolResult,
 	type Tool,
 } from '@modelcontextprotocol/sdk/types.js';
@@ -44,10 +45,71 @@ export function createMcpCaller(
 	};
 }
 
+/** A gym request that gets no answer in this time fails. */
+const GYM_REQUEST_TIMEOUT_MS = 120_000;
+
+// The gym keeps no session. Its answer to the `initialized` notification takes about 4 s, and a
+// client session sends one for each call. So each call goes out as one plain JSON-RPC request.
+export function createStatelessMcpCaller(
+	url: string,
+	bearer: string,
+	extraHeaders: Record<string, string> = {},
+): McpCaller {
+	let nextId = 1;
+	const request = async (method: string, params: Record<string, unknown>) => {
+		const res = await hostFetch(url, {
+			method: 'POST',
+			headers: {
+				'content-type': 'application/json',
+				accept: 'application/json, text/event-stream',
+				Authorization: `Bearer ${bearer}`,
+				...extraHeaders,
+			},
+			body: JSON.stringify({ jsonrpc: '2.0', id: nextId++, method, params }),
+			signal: AbortSignal.timeout(GYM_REQUEST_TIMEOUT_MS),
+		});
+		const text = await res.text();
+		if (!res.ok) throw new Error(`HTTP ${res.status}: ${text.slice(0, 300)}`);
+		const message = parseRpcMessage(text);
+		if (message.error) throw new Error(message.error.message ?? 'MCP request failed');
+		return message.result;
+	};
+	return {
+		listTools: async () => {
+			const result = await request('tools/list', {});
+			return ListToolsResultSchema.parse(result).tools;
+		},
+		callTool: async (name, args) =>
+			CallToolResultSchema.parse(await request('tools/call', { name, arguments: args })),
+	};
+}
+
+interface RpcMessage {
+	result?: unknown;
+	error?: { message?: string };
+}
+
+/** The answer is a JSON body, or an event stream with the JSON in its last `data:` line. */
+function parseRpcMessage(text: string): RpcMessage {
+	const trimmed = text.trim();
+	const json = trimmed.startsWith('{')
+		? trimmed
+		: trimmed
+				.split('\n')
+				.filter((line) => line.startsWith('data:'))
+				.map((line) => line.slice(5).trim())
+				.pop();
+	if (!json) throw new Error('The MCP answer has no message.');
+	return JSON.parse(json) as RpcMessage;
+}
+
 const hostFetch: typeof fetch = async (input, init) => {
 	const url = new URL(input instanceof Request ? input.url : String(input));
 	const headers: Record<string, string> = {};
 	new Headers(init?.headers).forEach((v, k) => (headers[k] = v));
+	// The gym serves one connection at a time. An idle keep-alive connection of ours would block
+	// every new connection until it times out, so each request closes its connection.
+	headers.connection = 'close';
 	const body = typeof init?.body === 'string' ? init.body : undefined;
 	return await new Promise<Response>((resolve, reject) => {
 		const req = (url.protocol === 'https:' ? https : http).request(

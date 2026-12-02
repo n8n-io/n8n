@@ -187,6 +187,8 @@ const props = withDefaults(
 		 * not blocked; use `beforeSend` to refuse them.
 		 */
 		disabled?: boolean;
+		/** Removes the composer, for example while the host drives the chat. */
+		hideComposer?: boolean;
 		/** Replaces the generic "Thinking" of the thinking blocks. The Assistant sets it. */
 		thinkingLabel?: string;
 		/** Replaces the generic "Session stopped" of a stopped turn. The Assistant sets it. */
@@ -268,6 +270,8 @@ defineSlots<{
 	'inline-offers'?: () => unknown;
 	/** Content docked above the composer, for example a checklist. */
 	'above-input'?: () => unknown;
+	/** Content right under a user message, for example the tool calls that a host ran for it. */
+	'user-message-footer'?: (props: { message: ChatMessage }) => unknown;
 	/**
 	 * Chips that the host draws above the attachment cards, for example chips
 	 * with `hostRendered`. The panel shows the other staged chips as cards, in
@@ -2046,6 +2050,7 @@ onBeforeUnmount(() => {
 				</div>
 				<div v-else :class="$style.composer">
 					<ChatInputBase
+						v-if="!hideComposer"
 						ref="chatInput"
 						v-model="inputText"
 						:block-canvas-shortcuts="false"
@@ -2301,6 +2306,9 @@ onBeforeUnmount(() => {
 			>
 				<template v-if="$slots['message-actions']" #message-actions="actionProps">
 					<slot name="message-actions" v-bind="actionProps" />
+				</template>
+				<template v-if="$slots['user-message-footer']" #user-message-footer="footerProps">
+					<slot name="user-message-footer" v-bind="footerProps" />
 				</template>
 				<template
 					v-if="$slots['user-message-references']"

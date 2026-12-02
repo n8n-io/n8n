@@ -5,7 +5,7 @@ import type { GymAdmin } from './gym-admin';
 import { createPlanLlm, type HydrationModel } from './hydration-llm';
 import { PLAN_INSTRUCTIONS } from './hydration-prompts';
 import { PlanHydrator } from './plan-hydrator';
-import { createMcpCaller, type McpCaller } from './mcp-upstream';
+import { createMcpCaller, createStatelessMcpCaller, type McpCaller } from './mcp-upstream';
 import { GuardRouter, type Hydrator } from './router';
 import type { GuardServiceProfile } from './services';
 
@@ -100,7 +100,7 @@ export class RunRegistry {
 		// Read the token at call time, so a refreshed token is used.
 		const upstream = lazyCaller(() => createMcpCaller(this.cfg.upstreamMcpUrl, tokenRef.value));
 		// Gym MCP is reached by Host header. Never use the credential url.
-		const gym = createMcpCaller(this.cfg.gymMcpUrl, gymToken, { Host: profile.host });
+		const gym = createStatelessMcpCaller(this.cfg.gymMcpUrl, gymToken, { Host: profile.host });
 		const hydrator = this.createHydrator(profile, tenant, upstream, gym, model);
 		const router = new GuardRouter({
 			upstream,
