@@ -354,14 +354,15 @@ describe('production n8n Chat HTTP route', () => {
 		await server.authAgentFor(other).get(foreignUrl).expect(404);
 	});
 
-	it('rejects stopping background tasks while the feature flag is off', async () => {
+	it('allows stopping background tasks even while the feature flag is off', async () => {
 		const owner = await createOwner();
 		const { project, agent } = await createAgent(owner.id);
 		await activateChat(agent.id);
 		const { thread } = await createThread(agent.id, project.id, owner.id, 'n8n_chat_production');
 		const url = `/projects/${project.id}/agents/v2/${agent.id}/n8n-chat/${thread.id}/background-tasks/stop`;
 
-		await server.authAgentFor(owner).post(url).expect(400);
+		const res = await server.authAgentFor(owner).post(url).expect(200);
+		expect(res.body.data.tasks).toEqual([]);
 	});
 
 	it('removes production reads when the agent is unpublished', async () => {

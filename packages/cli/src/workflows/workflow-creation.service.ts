@@ -1,7 +1,6 @@
 import { isSafeObjectKey, type RedactionFloor } from '@n8n/api-types';
 import { LicenseState, Logger } from '@n8n/backend-common';
 import { EventService, CredentialsFinderService, loginIdOf } from '@n8n/backend-services';
-import { GlobalConfig } from '@n8n/config';
 import type { EntityManager, User, Project, Folder, OperationContext } from '@n8n/db';
 import {
 	ProjectRepository,
@@ -12,6 +11,7 @@ import {
 	WorkflowRepository,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
+import type { Scope } from '@n8n/permissions';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { PROJECT_ROOT } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
@@ -63,7 +63,6 @@ export class WorkflowCreationService {
 		private readonly externalHooks: ExternalHooks,
 		private readonly projectService: ProjectService,
 		private readonly eventService: EventService,
-		private readonly globalConfig: GlobalConfig,
 		private readonly workflowFinderService: WorkflowFinderService,
 		private readonly licenseState: LicenseState,
 		private readonly projectRepository: ProjectRepository,
@@ -82,6 +81,31 @@ export class WorkflowCreationService {
 		private readonly deprecatedNodesValidationService: DeprecatedNodesValidationService,
 		private readonly workflowEngineDefaults: WorkflowEngineDefaults,
 	) {}
+
+	/**
+	 * Returns the credentials in `credentialIds` that `user` may save in a new workflow.
+	 * In a team project, this ignores instance-wide grants, as a run does.
+	 * Owners and admins are implicit team project members, so they keep access.
+	 */
+	private async findCredentialIdsUserMaySave(
+		credentialIds: string[],
+		user: User,
+		project: Pick<Project, 'type'>,
+	): Promise<Set<string>> {
+		const scopes: Scope[] = ['credential:read'];
+		return project.type === 'team'
+			? await this.credentialsFinderService.findCredentialIdsWithScopeForUser(
+					credentialIds,
+					user,
+					scopes,
+					{ ignoreGlobalOverride: true },
+				)
+			: await this.credentialsFinderService.findCredentialIdsWithScopeForUser(
+					credentialIds,
+					user,
+					scopes,
+				);
+	}
 
 	async prepareBatchContext(
 		user: User,
@@ -127,9 +151,7 @@ export class WorkflowCreationService {
 		const [redactionFloor, autoExposeNewWorkflows, accessibleCredentialIds] = await Promise.all([
 			this.readActiveRedactionFloor(),
 			this.readAutoExposeNewWorkflows(),
-			this.credentialsFinderService.findCredentialIdsWithScopeForUser(credentialIdsToCheck, user, [
-				'credential:read',
-			]),
+			this.findCredentialIdsUserMaySave(credentialIdsToCheck, user, project),
 		]);
 		const allowedCredentialIds = new Set([...validatedCredentialIds, ...accessibleCredentialIds]);
 
@@ -190,7 +212,7 @@ export class WorkflowCreationService {
 
 		await validateEntity(newWorkflow);
 
-		if (tagIds?.length && !this.globalConfig.tags.disabled) {
+		if (tagIds?.length) {
 			newWorkflow.tags = await this.tagRepository.findMany(tagIds);
 		}
 
@@ -260,12 +282,11 @@ export class WorkflowCreationService {
 					(id) => !batchContext.checkedCredentialIds.has(id),
 				);
 				if (uncheckedIds.length > 0) {
-					const accessibleIds =
-						await this.credentialsFinderService.findCredentialIdsWithScopeForUser(
-							uncheckedIds,
-							user,
-							['credential:read'],
-						);
+					const accessibleIds = await this.findCredentialIdsUserMaySave(
+						uncheckedIds,
+						user,
+						project,
+					);
 					for (const id of uncheckedIds) batchContext.checkedCredentialIds.add(id);
 					for (const id of accessibleIds) batchContext.allowedCredentialIds.add(id);
 				}
@@ -274,11 +295,7 @@ export class WorkflowCreationService {
 				batchContext?.allowedCredentialIds ??
 				(credentialIds.size === 0
 					? new Set<string>()
-					: await this.credentialsFinderService.findCredentialIdsWithScopeForUser(
-							[...credentialIds],
-							user,
-							['credential:read'],
-						));
+					: await this.findCredentialIdsUserMaySave([...credentialIds], user, project));
 
 			try {
 				this.enterpriseWorkflowService.validateCredentialPermissionsToUser(
@@ -414,7 +431,7 @@ export class WorkflowCreationService {
 			throw new InternalServerError('Failed to save workflow');
 		}
 
-		if (tagIds && !this.globalConfig.tags.disabled && savedWorkflow.tags) {
+		if (tagIds && savedWorkflow.tags) {
 			savedWorkflow.tags = this.tagService.sortByRequestOrder(savedWorkflow.tags, {
 				requestOrder: tagIds,
 			});

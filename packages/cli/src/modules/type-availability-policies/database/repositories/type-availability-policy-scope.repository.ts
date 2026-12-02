@@ -161,10 +161,15 @@ export class TypeAvailabilityPolicyScopeRepository extends BaseRepository<TypeAv
 		};
 	}
 
-	async findProjectScopes(kind: string, ctx: OperationContext): Promise<ProjectPolicyScope[]> {
+	/** Every project scope of `kind`, or only the scope of `projectId` when it is given. */
+	async findProjectScopes(
+		kind: string,
+		ctx: OperationContext,
+		projectId?: string,
+	): Promise<ProjectPolicyScope[]> {
 		const scopes = await this.managerFor(ctx).findBy(TypeAvailabilityPolicyScope, {
 			kind,
-			projectId: Not(IsNull()),
+			projectId: projectId ?? Not(IsNull()),
 		});
 
 		return scopes.filter(isProjectScope);
@@ -261,6 +266,11 @@ export class TypeAvailabilityPolicyScopeRepository extends BaseRepository<TypeAv
 	 */
 	async bumpVersion(id: string, ctx: OperationContext): Promise<void> {
 		await this.managerFor(ctx).increment(TypeAvailabilityPolicyScope, { id }, 'version', 1);
+	}
+
+	/** The scope's attachments go with it (FK cascade). The documents they point at stay. */
+	async deleteScope(id: string, ctx: OperationContext): Promise<void> {
+		await this.managerFor(ctx).delete(TypeAvailabilityPolicyScope, { id });
 	}
 
 	/**

@@ -2,9 +2,12 @@ import {
 	CreatePolicyDocumentDto,
 	PutInstancePolicyDto,
 	ReplaceAttachmentsDto,
+	SetInstanceTypeAccessDto,
+	TypeProjectAccessQueryDto,
 	UpdatePolicyDocumentDto,
 	type InstanceTypeAccessResponse,
 	type NodeTypeUsageResponse,
+	type TypeProjectAccessResponse,
 } from '@n8n/api-types';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import { AuthenticatedRequest } from '@n8n/db';
@@ -18,6 +21,7 @@ import {
 	Patch,
 	Post,
 	Put,
+	Query,
 	RestController,
 } from '@n8n/decorators';
 import type { Response } from 'express';
@@ -27,6 +31,7 @@ import { NotFoundError } from '@n8n/errors';
 import { NodeTypes } from '@/node-types';
 
 import { NODE_TYPES_KIND } from './constants';
+import { ListedNodeTypes } from './listed-node-types';
 import { NodeTypeUsageService } from './node-type-usage.service';
 import { TypeAvailabilityPolicyService } from './type-availability-policy.service';
 
@@ -42,6 +47,7 @@ export class TypeAvailabilityPolicyInstanceController {
 		private readonly service: TypeAvailabilityPolicyService,
 		private readonly nodeTypes: NodeTypes,
 		private readonly nodeTypeUsageService: NodeTypeUsageService,
+		private readonly listedNodeTypes: ListedNodeTypes,
 	) {}
 
 	@Get('/instance')
@@ -62,22 +68,47 @@ export class TypeAvailabilityPolicyInstanceController {
 	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
 	@GlobalScope('nodeTypePolicy:manage')
 	async getInstanceAccess(): Promise<InstanceTypeAccessResponse> {
-		const access = await this.service.getInstanceAccess(
+		return await this.service.getInstanceAccess(
 			NODE_TYPES_KIND,
 			Object.keys(this.nodeTypes.getKnownTypes()),
+			await this.listedNodeTypes.filter(),
 		);
-		const matchedRuleIdByName = new Map(
-			access.types.map((type) => [type.name, type.matchedRuleId]),
+	}
+
+	@Get('/project-access')
+	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
+	@GlobalScope('nodeTypePolicy:manage')
+	async getTypeProjectAccess(
+		_req: AuthenticatedRequest,
+		_res: Response,
+		@Query query: TypeProjectAccessQueryDto,
+	): Promise<TypeProjectAccessResponse> {
+		return await this.service.getTypeProjectAccess(NODE_TYPES_KIND, query.name);
+	}
+
+	@Patch('/instance/access')
+	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
+	@GlobalScope('nodeTypePolicy:manage')
+	async setInstanceAccess(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Body dto: SetInstanceTypeAccessDto,
+	) {
+		const result = await this.service.setTypeAccess(
+			NODE_TYPES_KIND,
+			null,
+			dto.changes,
+			dto.version,
+			req.user.id,
 		);
 
-		// A generated tool variant usually follows its base type, so it gets no row. A rule can name
-		// the variant itself, and then the variant keeps its row: the admin must see that rule.
-		const types = access.types.filter((type) => {
-			const { baseName, isSyntheticTool } = this.nodeTypes.resolveBaseName(type.name);
-			return !isSyntheticTool || type.matchedRuleId !== matchedRuleIdByName.get(baseName);
-		});
-
-		return { ...access, types };
+		return {
+			scopeId: result.scopeId,
+			rules: result.rules,
+			defaultAction: result.defaultAction,
+			version: result.version,
+			warnings: result.warnings,
+		};
 	}
 
 	@Get('/usage')
