@@ -541,5 +541,39 @@ describe('components', () => {
 			expect(checkboxes[1]).toBeChecked();
 			expect(checkboxes[1]).toBeDisabled();
 		});
+
+		it('retains allowlisted checkbox attributes and escapes attribute values when html is enabled', () => {
+			const wrapper = render(N8nMarkdown, {
+				props: {
+					content:
+						'<input type="checkbox" class=\'custom" onfocus="alert(1)\' id="item-1" checked="yes" disabled="yes" style="display:none" formaction="/submit">',
+					options: { markdown: { html: true } },
+				},
+			});
+
+			const checkbox = wrapper.getByRole('checkbox');
+			expect(checkbox).toHaveAttribute('type', 'checkbox');
+			expect(checkbox).toHaveAttribute('id', 'item-1');
+			expect(checkbox).toHaveAttribute('class', 'custom" onfocus="alert(1)');
+			expect(checkbox).toBeChecked();
+			expect(checkbox).toBeDisabled();
+			expect(checkbox.getAttribute('checked')).toBe('');
+			expect(checkbox.getAttribute('disabled')).toBe('');
+			expect(checkbox).not.toHaveAttribute('onfocus');
+			expect(checkbox).not.toHaveAttribute('style');
+			expect(checkbox).not.toHaveAttribute('formaction');
+		});
+
+		it('does not render inputs with missing or duplicate type attributes when html is enabled', () => {
+			const wrapper = render(N8nMarkdown, {
+				props: {
+					content:
+						'<input autofocus>\n<input type="text" type="checkbox">\n<input type="checkbox" type="text">\n</input type="checkbox">',
+					options: { markdown: { html: true } },
+				},
+			});
+
+			expect(wrapper.container.querySelector('input')).toBeNull();
+		});
 	});
 });
