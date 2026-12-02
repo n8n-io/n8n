@@ -45,15 +45,12 @@ export const expectedPreviewRevisionSchema = z
 			'When it differs, the operation returns status `preview-changed` and changes nothing.',
 	});
 
-/** The caller accepts the missing dependencies that the operation can continue without. */
-export const confirmMissingDependenciesSchema = z
+export const confirmPromoteMissingDependenciesSchema = z
 	.boolean()
 	.optional()
 	.openapi({
 		description:
-			'Confirms the `missingDependencies` that a Promote leaves out, and the ones that an Apply can continue without (`blocking: false`). ' +
-			'An Apply still stops on an entry with `blocking: true`, with and without this confirmation. ' +
-			'Without this confirmation, an operation that has confirmable entries changes nothing and returns them. ' +
-			'Send it with `expectedPreviewRevision` to confirm exactly the list of the reviewed preview. ' +
-			'Without `expectedPreviewRevision`, the confirmation covers every confirmable missing dependency when the operation runs.',
+			'Promotes without the dependencies in `missingDependencies`. ' +
+			'Without it, a Promote that has missing dependencies returns status `missing-dependencies` and pushes nothing. ' +
+			'Without `expectedPreviewRevision`, it covers every missing dependency when the Promote runs, including those that are not in the reviewed result.',
 	});

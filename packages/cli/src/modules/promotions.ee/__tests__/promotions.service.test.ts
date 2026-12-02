@@ -1062,7 +1062,7 @@ describe('PromotionsService', () => {
 					status: 'missing-dependencies',
 					environmentId: ENVIRONMENT_ID,
 					missingDependencies: [missingCredential],
-					warnings: [brokenReference],
+					dependencyWarnings: [brokenReference],
 				});
 				expect(gitService.commitAndPush).not.toHaveBeenCalled();
 				expect(runRepository.insertRun).not.toHaveBeenCalled();
@@ -2131,7 +2131,7 @@ describe('PromotionsService', () => {
 					status: 'missing-dependencies',
 					environmentId: ENVIRONMENT_ID,
 					missingDependencies: [missingCredential],
-					warnings: [brokenReference],
+					dependencyWarnings: [brokenReference],
 				});
 				// The check reads the export of the selection and the manifest of the branch.
 				expect(promotePreviewService.checkExport).toHaveBeenCalledWith({

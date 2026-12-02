@@ -6,12 +6,12 @@ import { n8nIdSchema } from '../../schemas/id.schema';
 import { Z } from '../../zod-class';
 import {
 	promotionApplyCheckSchema,
-	promotionBindingWarningSchema,
+	promotionApplyWarningSchema,
 	promotionDependencyWarningSchema,
 	promotionMissingDependencySchema,
 } from './promotion-apply-check.dto';
 import {
-	confirmMissingDependenciesSchema,
+	confirmPromoteMissingDependenciesSchema,
 	expectedPreviewRevisionSchema,
 	promotionCommitMessageSchema,
 	promotionSelectedIdsSchema,
@@ -27,7 +27,7 @@ export class PromotePackageDto extends Z.class(
 				'The `revision` of the reviewed Promote check. The Promote reads the check again. ' +
 				'When it differs, the Promote returns status `preview-changed` and pushes nothing.',
 		}),
-		confirmMissingDependencies: confirmMissingDependenciesSchema,
+		confirmMissingDependencies: confirmPromoteMissingDependenciesSchema,
 	},
 	{ strict: true },
 ) {}
@@ -63,7 +63,8 @@ export const promotionPromoteWarningSchema = z.object({
 export type PromotionPromoteWarning = z.infer<typeof promotionPromoteWarningSchema>;
 
 /** Describes the instance that handled the request, not any other instance. */
-export const promotePackageResultSchema = z.object({
+const promotedResultSchema = z.object({
+	status: z.literal('promoted'),
 	environmentId: n8nIdSchema,
 	counts: promotePackageCountsSchema,
 	git: promotionGitResultSchema,
@@ -71,45 +72,34 @@ export const promotePackageResultSchema = z.object({
 	review: promotionReviewResultSchema.optional(),
 	/** The push succeeded, but a follow-up step did not. The admin can finish it on the host. */
 	warnings: z.array(promotionPromoteWarningSchema).optional(),
-	/** The confirmed missing dependencies. The branch does not hold them after this Promote. */
 	missingDependencies: z.array(promotionMissingDependencySchema).openapi({
-		description:
-			'The missing dependencies that the caller confirmed. The branch does not hold them after this Promote.',
+		description: 'The confirmed missing dependencies. The branch does not hold them.',
 	}),
 });
 
+export type PromotedResult = z.infer<typeof promotedResultSchema>;
+
 /** The result of a Promote, of a project or of the instance. Read `status` before the other fields. */
-export const promoteResultSchema = z.discriminatedUnion('status', [
-	promotePackageResultSchema.extend({ status: z.literal('promoted') }),
+export const promotePackageResultSchema = z.discriminatedUnion('status', [
+	promotedResultSchema,
 	/** The projects or the branch changed after the reviewed preview. Nothing was pushed. */
 	z.object({ status: z.literal('preview-changed'), environmentId: n8nIdSchema }),
-	/** The Promote has missing dependencies that the caller did not confirm. Nothing was pushed. */
+	/** Nothing was pushed. */
 	z.object({
 		status: z.literal('missing-dependencies'),
 		environmentId: n8nIdSchema,
 		missingDependencies: z.array(promotionMissingDependencySchema).min(1),
-		warnings: z.array(promotionDependencyWarningSchema),
+		dependencyWarnings: z.array(promotionDependencyWarningSchema),
 	}),
 ]);
 
 export const PromotePackageResultDto = {
 	name: 'PromotePackageResultDto',
-	schema: promoteResultSchema,
-	parse: (value: unknown) => promoteResultSchema.parse(value),
+	schema: promotePackageResultSchema,
+	parse: (value: unknown) => promotePackageResultSchema.parse(value),
 };
 
-export type PromotePackageResultDto = z.infer<typeof promoteResultSchema>;
-
-/** A project Promote returns the same result as an instance Promote. */
-export const promoteSelectionResultSchema = promoteResultSchema;
-
-export const PromoteSelectionResultDto = {
-	name: 'PromoteSelectionResultDto',
-	schema: promoteSelectionResultSchema,
-	parse: (value: unknown) => promoteSelectionResultSchema.parse(value),
-};
-
-export type PromoteSelectionResultDto = z.infer<typeof promoteSelectionResultSchema>;
+export type PromotePackageResultDto = z.infer<typeof promotePackageResultSchema>;
 
 /** What the import changed. Partial results are visible here too. */
 export const applyPackageCountsSchema = z.object({
@@ -182,6 +172,16 @@ export class ApplyPackageDto extends Z.class(
 	{ strict: true },
 ) {}
 
+const confirmApplyMissingDependenciesSchema = z
+	.boolean()
+	.optional()
+	.openapi({
+		description:
+			'Continues without the entries of `check.missingDependencies` that have `blocking: false`. ' +
+			'Without it, such an entry returns status `blocked`. ' +
+			'Without `expectedPreviewRevision`, it covers every such entry when Continue runs, including those that are not in the reviewed result.',
+	});
+
 const confirmDestructiveChangesSchema = z
 	.boolean()
 	.optional()
@@ -202,7 +202,7 @@ export class ContinueApplyPackageDto extends Z.class(
 		expectedSource: expectedSourceSchema,
 		expectedPreviewRevision: expectedPreviewRevisionSchema,
 		confirmDestructiveChanges: confirmDestructiveChangesSchema,
-		confirmMissingDependencies: confirmMissingDependenciesSchema,
+		confirmMissingDependencies: confirmApplyMissingDependenciesSchema,
 	},
 	{ strict: true },
 ) {}
@@ -234,7 +234,7 @@ export class ContinueApplySelectionDto extends Z.class(
 		expectedSource: expectedSourceSchema,
 		expectedPreviewRevision: expectedPreviewRevisionSchema,
 		confirmDestructiveChanges: confirmDestructiveChangesSchema,
-		confirmMissingDependencies: confirmMissingDependenciesSchema,
+		confirmMissingDependencies: confirmApplyMissingDependenciesSchema,
 	},
 	{ strict: true },
 ) {}
@@ -248,11 +248,9 @@ export const applyPackageResultSchema = z.discriminatedUnion('status', [
 	applyPackageIdentitySchema.extend({
 		status: z.literal('applied'),
 		counts: applyPackageCountsSchema,
-		warnings: z.array(promotionBindingWarningSchema),
-		/** The confirmed missing dependencies. They are still missing after this Apply. */
+		warnings: z.array(promotionApplyWarningSchema),
 		missingDependencies: z.array(promotionMissingDependencySchema).openapi({
-			description:
-				'The missing dependencies that the caller confirmed. They are still missing on this instance after this Apply.',
+			description: 'The confirmed missing dependencies. They are still missing on this instance.',
 		}),
 	}),
 	applyPackageIdentitySchema.extend({

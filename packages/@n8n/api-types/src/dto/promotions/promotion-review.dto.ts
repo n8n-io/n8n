@@ -149,8 +149,8 @@ export const promotionReviewChangesSchema = z.object({
 	/** NULL while the review is open. */
 	outcome: promotionReviewOutcomeSchema.nullable(),
 	/**
-	 * The missing dependencies that the author confirmed at Promote. The commits of the review
-	 * do not hold them.
+	 * What the author confirmed as missing at Promote, as the current user sees it. It leaves out
+	 * entries that are no longer missing or no longer on this instance.
 	 */
 	missingDependencies: z.array(promotionMissingDependencySchema),
 });

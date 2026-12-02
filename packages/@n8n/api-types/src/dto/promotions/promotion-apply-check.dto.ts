@@ -331,7 +331,7 @@ export const promotionMissingDependencySchema = z
 		}),
 		blocking: z.boolean().openapi({
 			description:
-				'Whether the operation stops on this dependency until you resolve it. When false, the operation continues without it when the request sends `confirmMissingDependencies`.',
+				'Whether the dependency stops the operation. When false, the operation continues without it if the request has `confirmMissingDependencies: true`. Always false for a Promote.',
 		}),
 		condition: z.enum(['target-selected', 'target-not-selected']).optional().openapi({
 			description:
@@ -352,14 +352,13 @@ export const promotionDependencyWarningSchema = z
 	})
 	.openapi('PromotionDependencyWarning');
 
-/**
- * What an Apply reports without stopping. `missing-on-source`: Promote marked the reference as
- * broken on the source instance, so it is not a missing dependency and needs no confirmation.
- */
-export const promotionBindingWarningSchema = z.discriminatedUnion('code', [
-	promotionVariableShadowedWarningSchema,
-	promotionDependencyWarningSchema,
-]);
+/** What an Apply reports without stopping. A `missing-on-source` warning needs no confirmation. */
+export const promotionApplyWarningSchema = z
+	.discriminatedUnion('code', [
+		promotionVariableShadowedWarningSchema,
+		promotionDependencyWarningSchema,
+	])
+	.openapi('PromotionApplyWarning');
 
 /**
  * What stops an Apply. Source IDs define creation scope.
@@ -382,7 +381,7 @@ export const promotionApplyCheckSchema = z
 		),
 		accessRequirements: z.array(promotionBindingAccessRequirementSchema),
 		conflicts: z.array(promotionBindingConflictSchema),
-		warnings: z.array(promotionBindingWarningSchema),
+		warnings: z.array(promotionApplyWarningSchema),
 		missingDependencies: z.array(promotionMissingDependencySchema).openapi({
 			description:
 				'Every credential, variable, sub-workflow and error workflow that the applied workflows use, and that is not usable on this instance after the Apply. ' +
@@ -422,4 +421,4 @@ export type PromotionMissingDependencyReason = z.infer<
 >;
 export type PromotionMissingDependency = z.infer<typeof promotionMissingDependencySchema>;
 export type PromotionDependencyWarning = z.infer<typeof promotionDependencyWarningSchema>;
-export type PromotionBindingWarning = z.infer<typeof promotionBindingWarningSchema>;
+export type PromotionApplyWarning = z.infer<typeof promotionApplyWarningSchema>;

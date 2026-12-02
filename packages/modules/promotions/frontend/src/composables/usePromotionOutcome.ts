@@ -1,3 +1,4 @@
+import type { PromotedResult } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { useI18n } from '@n8n/i18n';
@@ -6,7 +7,7 @@ import { getProject, ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useUsersStore } from '@n8n/stores/users.store';
 
-import { promoteSuccessToast, withFolderNotes, type PromotedResult } from '../promotionResult';
+import { promoteSuccessToast, withFolderNotes } from '../promotionResult';
 import { promotionEventBus } from '../promotions.eventBus';
 import type { AppliedResult } from '../promotions.types';
 

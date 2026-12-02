@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { PromotionPromoteCheck, PromotionProviderType } from '@n8n/api-types';
+import type { PromotedResult, PromotionPromoteCheck, PromotionProviderType } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nButton,
@@ -17,7 +17,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 
 import { usePromotionRequireApproval } from '../composables/usePromotionRequireApproval';
-import { httpUrl, warningSegments, type PromotedResult } from '../promotionResult';
+import { httpUrl, warningSegments } from '../promotionResult';
 import { fetchPromoteCheck, promotePackage } from '../promotionsSettings.api';
 import PromotionCommitMessageField from './PromotionCommitMessageField.vue';
 import PromotionMissingDependencyList from './PromotionMissingDependencyList.vue';

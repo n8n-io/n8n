@@ -3,7 +3,7 @@ import {
 	applyPackageResultSchema,
 	type ApplyPackageResultDto,
 	type ContinueApplyPackageDto,
-	type PromoteSelectionResultDto,
+	type PromotePackageResultDto,
 	type PromotionApplyCheck,
 	type PromotionProviderType,
 } from '@n8n/api-types';
@@ -5049,7 +5049,7 @@ describe('Promote a project selection — branch effects', () => {
 
 		const response = await promoteW3();
 		expect(response.status, JSON.stringify(response.body)).toBe(200);
-		const result = response.body as PromoteSelectionResultDto;
+		const result = response.body as PromotePackageResultDto;
 		expectPushed(result);
 
 		const remoteGit = createFixtureGit(remote.bareDir);
@@ -5070,7 +5070,7 @@ describe('Promote a project selection — branch effects', () => {
 
 		// Back to "When configured": the environment pushes to its base branch again.
 		await settings.update(owner, { requireApproval: 'whenConfigured' });
-		const direct = (await promoteW3()).body as PromoteSelectionResultDto;
+		const direct = (await promoteW3()).body as PromotePackageResultDto;
 		expectPushed(direct);
 		expect(direct.git.branchName).toBe('main');
 		expect((await remoteGit.revparse(['main'])).trim()).toBe(direct.git.commitSha);

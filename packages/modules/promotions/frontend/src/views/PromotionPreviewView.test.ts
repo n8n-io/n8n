@@ -1096,7 +1096,7 @@ describe('PromotionPreviewView', () => {
 			status: 'missing-dependencies',
 			environmentId: 'environment-1',
 			missingDependencies: [otherProjectCredential],
-			warnings: [],
+			dependencyWarnings: [],
 		});
 
 		const { getByTestId, queryByTestId } = await render();

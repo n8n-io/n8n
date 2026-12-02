@@ -1,4 +1,8 @@
-import type { PromotePackageResultDto, PromotionPromoteCheck } from '@n8n/api-types';
+import type {
+	PromotePackageResultDto,
+	PromotedResult,
+	PromotionPromoteCheck,
+} from '@n8n/api-types';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import { waitFor, within } from '@testing-library/vue';
@@ -31,9 +35,7 @@ vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showError: mockShowError, showMessage: mockShowMessage }),
 }));
 
-const promoteResult = (
-	branchName = 'main',
-): Extract<PromotePackageResultDto, { status: 'promoted' }> => ({
+const promoteResult = (branchName = 'main'): PromotedResult => ({
 	status: 'promoted',
 	environmentId: 'environment-1',
 	counts: { workflows: 12, folders: 2, credentials: 5, dataTables: 0, variables: 3, tags: 1 },
@@ -241,7 +243,7 @@ describe('PromoteInstanceDialog', () => {
 					status: 'missing-dependencies',
 					environmentId: 'environment-1',
 					missingDependencies: [otherProjectCredential],
-					warnings: [deletedWorkflowWarning],
+					dependencyWarnings: [deletedWorkflowWarning],
 				},
 			],
 			['preview-changed', { status: 'preview-changed', environmentId: 'environment-1' }],

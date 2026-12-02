@@ -1,4 +1,4 @@
-import type { PromoteSelectionResultDto, PromotionResource } from '@n8n/api-types';
+import type { PromotePackageResultDto, PromotionResource } from '@n8n/api-types';
 import {
 	createTeamProject,
 	createWorkflow,
@@ -156,7 +156,7 @@ async function promote(commitMessage: string) {
 }
 
 /** Publishes the GitLab head ref of the review that a Promote opened. */
-async function publishReview(result: PromoteSelectionResultDto) {
+async function publishReview(result: PromotePackageResultDto) {
 	expectPushed(result);
 	if (!result.review) throw new Error('The promotion opened no review');
 	const { reviewId, number: iid } = result.review;

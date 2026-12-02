@@ -348,7 +348,7 @@ describe('Missing dependencies of a project Promote', () => {
 				expect.objectContaining({ kind: 'credential', id: credential.id, name: 'CRM key' }),
 				expect.objectContaining({ kind: 'workflow', id: subWorkflow.id, name: 'Notify' }),
 			],
-			warnings: [],
+			dependencyWarnings: [],
 		});
 		// The owner can read Beta, so each entry of the result names it.
 		for (const entry of refused.body.missingDependencies) {
@@ -744,7 +744,7 @@ describe('Missing dependencies of an instance Promote', () => {
 			status: 'missing-dependencies',
 			environmentId: environment.id,
 			missingDependencies,
-			warnings: [],
+			dependencyWarnings: [],
 		});
 		expect(await branchTree(remoteUrl)).toBe('');
 

@@ -8,8 +8,8 @@ import {
 	type ContinueApplySelectionDto,
 	type PromotePackageDto,
 	type PromotePackageResultDto,
+	type PromotedResult,
 	type PromoteRequest,
-	type PromoteSelectionResultDto,
 	type PromotionApplyCheck,
 	type PromotionBindingConflict,
 	type PromotionCheckoutPublicDto,
@@ -117,8 +117,6 @@ import {
 } from './working-copy-updater';
 
 type ProjectReconciliationResult = { deletedProjectIds: string[] };
-
-type PromotedResult = Extract<PromotePackageResultDto, { status: 'promoted' }>;
 
 type PushedPromotion = {
 	commitSha: string;
@@ -420,7 +418,7 @@ export class PromotionsService {
 			status: 'missing-dependencies',
 			environmentId: input.environmentId,
 			missingDependencies,
-			warnings,
+			dependencyWarnings: warnings,
 		};
 	}
 
@@ -537,7 +535,7 @@ export class PromotionsService {
 		selection: SelectivePushOptions,
 		movedTo: ReadonlyMap<string, string>,
 		signal: AbortSignal,
-	): Promise<PromoteSelectionResultDto> {
+	): Promise<PromotePackageResultDto> {
 		// NOTE: This assertion needs adjusting once we add full support for project-scoped promotions.
 		this.assertInstanceScope(input, 'Promote');
 
@@ -749,7 +747,7 @@ export class PromotionsService {
 		projectId: string,
 		actor: User,
 		request: PromoteRequest,
-	): Promise<PromoteSelectionResultDto> {
+	): Promise<PromotePackageResultDto> {
 		const workflowIds = request.workflowIds ?? [];
 		const folderIds = request.folderIds ?? [];
 		const credentialIds = request.credentialIds ?? [];
@@ -770,7 +768,7 @@ export class PromotionsService {
 				await this.withEnvironmentLock(
 					input,
 					async () => await this.resolver.resolveForProject(projectId, 'promote'),
-					async (current, signal): Promise<PromoteSelectionResultDto> => {
+					async (current, signal): Promise<PromotePackageResultDto> => {
 						// Promote what the page shows. When the project or its branch changed after the
 						// preview, stop and write nothing. This is a check, not a lock. It runs before the
 						// selection is read, so a selected folder that moved away gives this result too.
@@ -829,7 +827,7 @@ export class PromotionsService {
 		});
 	}
 
-	private async trackPromote<T extends PromotePackageResultDto | PromoteSelectionResultDto>(
+	private async trackPromote<T extends PromotePackageResultDto>(
 		input: PromotionOperationInput,
 		actor: User,
 		{
@@ -2047,7 +2045,7 @@ function toApplySelection(request: ApplySelectionDto | ContinueApplySelectionDto
 }
 
 function promotedOutcome(
-	observed: ObservedOperation<PromotePackageResultDto | PromoteSelectionResultDto>,
+	observed: ObservedOperation<PromotePackageResultDto>,
 ): Pick<
 	RelayEventMap['promotion-promoted'],
 	'outcome' | 'failureKind' | 'counts' | 'openedReview' | 'confirmedMissingDependencyCount'

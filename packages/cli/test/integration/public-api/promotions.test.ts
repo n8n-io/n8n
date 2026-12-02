@@ -2124,7 +2124,7 @@ describe('Promotions in Public API', () => {
 			status: 'missing-dependencies' as const,
 			environmentId,
 			missingDependencies: [missingDependency],
-			warnings: [],
+			dependencyWarnings: [],
 		};
 		const promote = vi
 			.spyOn(Container.get(PromotionsService), 'promote')
