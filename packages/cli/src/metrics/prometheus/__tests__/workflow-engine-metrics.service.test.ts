@@ -69,8 +69,8 @@ describe('PrometheusWorkflowEngineMetricsService', () => {
 			service.init();
 
 			expect(vi.mocked(promClient.Gauge).mock.calls.map(([options]) => options)).toEqual([
-				expect.objectContaining({ name: 'n8n_workflows', labelNames: ['engine'] }),
-				expect.objectContaining({ name: 'n8n_active_workflows', labelNames: ['engine'] }),
+				expect.objectContaining({ name: 'n8n_workflows_by_engine', labelNames: ['engine'] }),
+				expect.objectContaining({ name: 'n8n_active_workflows_by_engine', labelNames: ['engine'] }),
 			]);
 		});
 	});
@@ -92,7 +92,7 @@ describe('PrometheusWorkflowEngineMetricsService', () => {
 			cacheService.get.mockResolvedValue(undefined);
 			workflowRepository.getCountByEngine.mockResolvedValue(counts);
 
-			expect(await collect('n8n_workflows')).toEqual([
+			expect(await collect('n8n_workflows_by_engine')).toEqual([
 				[{ engine: 'v1' }, 7],
 				[{ engine: 'v2' }, 5],
 			]);
@@ -108,7 +108,7 @@ describe('PrometheusWorkflowEngineMetricsService', () => {
 			cacheService.get.mockResolvedValue(undefined);
 			workflowRepository.getCountByEngine.mockResolvedValue(counts);
 
-			expect(await collect('n8n_active_workflows')).toEqual([
+			expect(await collect('n8n_active_workflows_by_engine')).toEqual([
 				[{ engine: 'v1' }, 2],
 				[{ engine: 'v2' }, 3],
 			]);
@@ -117,7 +117,7 @@ describe('PrometheusWorkflowEngineMetricsService', () => {
 		it('uses the cached counts when the cache hits', async () => {
 			cacheService.get.mockResolvedValue(counts);
 
-			expect(await collect('n8n_active_workflows')).toContainEqual([{ engine: 'v2' }, 3]);
+			expect(await collect('n8n_active_workflows_by_engine')).toContainEqual([{ engine: 'v2' }, 3]);
 			expect(cacheService.get.mock.calls[0]).toEqual(['metrics:workflow-count-by-engine:v1']);
 			expect(workflowRepository.getCountByEngine).not.toHaveBeenCalled();
 		});

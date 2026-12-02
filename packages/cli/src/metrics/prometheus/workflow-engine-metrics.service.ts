@@ -18,6 +18,7 @@ import { DatabaseMetricQueryService } from './database-metric-query.service';
  *
  * Two gauges, not one with a scope label: the active workflows are a subset of
  * all workflows, so a sum over such a label would count them twice.
+ * The `_by_engine` suffix keeps them apart from the statistics gauge `n8n_workflows`.
  */
 @Service()
 export class PrometheusWorkflowEngineMetricsService implements PrometheusMetricsCollector {
@@ -52,9 +53,9 @@ export class PrometheusWorkflowEngineMetricsService implements PrometheusMetrics
 				},
 			});
 
-		gauge('workflows', 'Number of workflows by the engine in their settings.', 'total');
+		gauge('workflows_by_engine', 'Number of workflows by the engine in their settings.', 'total');
 		gauge(
-			'active_workflows',
+			'active_workflows_by_engine',
 			'Number of active workflows by the engine of their active version.',
 			'active',
 		);
