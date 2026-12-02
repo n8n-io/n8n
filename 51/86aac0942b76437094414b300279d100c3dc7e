@@ -1,0 +1,30 @@
+packages/@n8n/n8n-node-codegen/src/build-properties.ts
+  s_6e024cf13b3d92::t_9756615f691a03 71-75,83-88
+packages/@n8n/n8n-node-codegen/README.md
+  s_6e024cf13b3d92::t_6a7ef464a9df4f 42-43,67,75-76,103-108,189
+packages/@n8n/n8n-node-codegen/src/resolve-operations.ts
+  s_6e024cf13b3d92::t_14d6954817e155 31-35
+  s_6e024cf13b3d92::t_b82f04c5627280 58-60
+  s_6e024cf13b3d92::t_7b244e9c57d6d4 30,38-40,46-47
+packages/@n8n/n8n-node-codegen/src/__tests__/build-properties.test.ts
+  s_6e024cf13b3d92::t_0219be251a5954 243-245,261-264,287
+packages/@n8n/n8n-node-codegen/src/__tests__/resolve-operations.test.ts
+  s_6e024cf13b3d92::t_8b8bfb4d43cba6 243
+  s_6e024cf13b3d92::t_feb1134568a5f2 179-220
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "5186aac0942b76437094414b300279d100c3dc7e",
+  "prompts": {},
+  "sessions": {
+    "s_6e024cf13b3d92": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6794a6e7-a9ac-4959-b386-4097c60a65e4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Dmitrii Kulikov <dmitrii.kulikov@n8n.io>"
+    }
+  }
+}
