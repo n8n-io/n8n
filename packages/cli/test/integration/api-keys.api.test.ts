@@ -24,8 +24,9 @@ import {
 import { createCustomRoleWithScopeSlugs } from './shared/db/roles';
 import type { SuperAgentTest } from './shared/types';
 import * as utils from './shared/utils/';
+import { apiKeysEndpoints } from '@test-integration/endpoint-groups/api-keys';
 
-const testServer = utils.setupTestServer({ endpointGroups: ['apiKeys'] });
+const testServer = utils.setupTestServer({ endpointGroups: [apiKeysEndpoints] });
 let publicApiKeyService: PublicApiKeyService;
 
 beforeAll(() => {

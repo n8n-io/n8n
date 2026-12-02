@@ -49,6 +49,9 @@ import { RefreshToken } from '@/modules/oauth-server/database/entities/oauth-ref
 import { OAuthTokenService } from '@/modules/oauth-server/oauth-token.service';
 import { createMember } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
+import { jwksEndpoints } from '@test-integration/endpoint-groups/jwks';
+import { mcpEndpoints } from '@test-integration/endpoint-groups/mcp';
+import { mcpServersEndpoints } from '@test-integration/endpoint-groups/mcp-servers';
 
 /**
  * A real MCP client (the official SDK, streamable HTTP) connects to the runtime endpoint of a
@@ -57,7 +60,7 @@ import { setupTestServer } from '@test-integration/utils';
  */
 const testServer = setupTestServer({
 	modules: ['inbound-auth-core', 'oauth-jwe', 'oauth-server', 'mcp', 'mcp-servers'],
-	endpointGroups: ['mcp', 'jwks', 'mcp-servers'],
+	endpointGroups: [mcpEndpoints, jwksEndpoints, mcpServersEndpoints],
 });
 
 const CLIENT_ID = 'claude-code-client';

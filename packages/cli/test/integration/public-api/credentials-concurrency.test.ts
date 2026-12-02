@@ -6,10 +6,11 @@ import { CredentialsService } from '@/credentials/credentials.service';
 
 import { createOwnerWithApiKey } from '../shared/db/users';
 import { initCredentialsTypes, setupTestServer } from '../shared/utils';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 // Two connections let both requests reach the insert before either commits.
 Container.get(GlobalConfig).database.postgresdb.poolSize = 2;
-const server = setupTestServer({ endpointGroups: ['publicApi'] });
+const server = setupTestServer({ endpointGroups: [publicApiEndpoints] });
 
 describe.skipIf(process.env.DB_TYPE !== 'postgresdb')('Concurrent credential creation', () => {
 	it('commits one request and returns one conflict for the same ID', async () => {

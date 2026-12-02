@@ -66,6 +66,7 @@ import { PromotionWorkingDirectoryService } from '../promotion-working-directory
 import { storedAgentConfig } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
 import { createFixtureGit } from './utils/git-remote-fixture';
 import { insertTokenProvider, writeInstancePromotionPackage } from './utils/promotion-fixtures';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 const instanceFolder = mkdtempSync(path.join(tmpdir(), 'promotion-preview-'));
 const emptyRemoteSeed = path.join(instanceFolder, 'empty-remote.git');
@@ -82,7 +83,7 @@ beforeAll(async () => {
 });
 const server = setupTestServer({
 	reuseServer: true,
-	endpointGroups: ['publicApi'],
+	endpointGroups: [publicApiEndpoints],
 	modules: ['promotions', 'n8n-packages', 'data-table'],
 	enabledFeatures: ['feat:promotions', 'feat:projectRole:admin', 'feat:folders'],
 });

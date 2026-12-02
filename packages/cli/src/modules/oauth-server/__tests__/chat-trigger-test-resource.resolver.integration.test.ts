@@ -22,12 +22,13 @@ import { ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 import { TestWebhookRegistrationsService } from '@/webhooks/test-webhook-registrations.service';
 
 import { OAuthClient } from '../database/entities/oauth-client.entity';
+import { oauthServerEndpoints } from '@test-integration/endpoint-groups/oauth-server';
 
 // Use the integration runner's migrated SQLite template in CI. Load only the
 // modules needed for chat metadata to keep the setup hook short.
 const testServer = setupTestServer({
 	modules: ['inbound-auth-core', 'oauth-server'],
-	endpointGroups: ['oauth-server'],
+	endpointGroups: [oauthServerEndpoints],
 });
 
 let owner: User;

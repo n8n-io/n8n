@@ -12,11 +12,12 @@ import { TestWebhooks } from '@/webhooks/test-webhooks';
 
 import { createMember, createOwner } from '../shared/db/users';
 import { setupTestServer } from '../shared/utils';
+import { testWebhooksEndpoints } from '@test-integration/endpoint-groups/test-webhooks';
 
 const testWebhooks = mockInstance(TestWebhooks);
 
 const testServer = setupTestServer({
-	endpointGroups: ['test-webhooks'],
+	endpointGroups: [testWebhooksEndpoints],
 	enabledFeatures: ['feat:sharing'],
 	quotas: {
 		'quota:maxTeamProjects': -1,

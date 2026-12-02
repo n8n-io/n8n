@@ -49,12 +49,23 @@ import { SCIM_TOKEN_SETTINGS_KEY, ScimTokenRepository } from '../database/scim-t
 import { isValidScimTransferTarget } from '../scim-deprovisioning.service';
 import { hashScimToken } from '../scim-token.service';
 import { DEFAULT_SCIM_DEPROVISIONING_POLICY, ScimSettingsService } from '../scim-settings.service';
+import { invitationsEndpoints } from '@test-integration/endpoint-groups/invitations';
+import { moduleSettingsEndpoints } from '@test-integration/endpoint-groups/module-settings';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
+import { samlEndpoints } from '@test-integration/endpoint-groups/saml';
+import { usersEndpoints } from '@test-integration/endpoint-groups/users';
 
 const testServer = utils.setupTestServer({
 	// `users` serves the role change and the deletion of the token creator.
 	// `saml` serves the SAML login toggle. `invitations` and `publicApi` serve
 	// the manual invites.
-	endpointGroups: ['users', 'module-settings', 'saml', 'invitations', 'publicApi'],
+	endpointGroups: [
+		usersEndpoints,
+		moduleSettingsEndpoints,
+		samlEndpoints,
+		invitationsEndpoints,
+		publicApiEndpoints,
+	],
 	enabledFeatures: ['feat:scim', 'feat:advancedPermissions', 'feat:saml', 'feat:oidc'],
 	modules: ['scim'],
 });

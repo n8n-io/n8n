@@ -19,12 +19,13 @@ import { createMember, createOwner, createUser } from '@test-integration/db/user
 import * as utils from '@test-integration/utils';
 
 import { fakeResolveBaseName } from './shared/workflow-index';
+import { typeAvailabilityPoliciesEndpoints } from '@test-integration/endpoint-groups/type-availability-policies';
 
 const nodeTypes = mockInstance(NodeTypes);
 const hiddenNodeTypes = mockInstance(HiddenNodeTypes);
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['type-availability-policies'],
+	endpointGroups: [typeAvailabilityPoliciesEndpoints],
 	modules: ['type-availability-policies'],
 	enabledFeatures: [LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES],
 });

@@ -16,10 +16,12 @@ import { OAUTH_ACCESS_TOKEN_TTL_SECONDS } from '../oauth-signing-key.constants';
 import { OAuthSigningKeyService } from '../oauth-signing-key.service';
 import { OAuthTokenService } from '../oauth-token.service';
 import { AccessTokenNotFoundError, JWTVerificationError } from '../oauth.errors';
+import { jwksEndpoints } from '@test-integration/endpoint-groups/jwks';
+import { mcpEndpoints } from '@test-integration/endpoint-groups/mcp';
 
 const testServer = setupTestServer({
 	modules: ['oauth-jwe', 'oauth-server', 'mcp'],
-	endpointGroups: ['mcp', 'jwks'],
+	endpointGroups: [mcpEndpoints, jwksEndpoints],
 });
 
 let owner: User;

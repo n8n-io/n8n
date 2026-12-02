@@ -15,6 +15,8 @@ import {
 import { createMemberWithApiKey, createOwnerWithApiKey } from '@test-integration/db/users';
 import { sampleConfig } from '../saml/sample-metadata';
 import { setupTestServer } from '@test-integration/utils';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
+import { samlEndpoints } from '@test-integration/endpoint-groups/saml';
 
 function mockedSamlConfigurationPublicDto(
 	override: Partial<SamlConfigurationPublicDto> = {},
@@ -34,7 +36,7 @@ function mockedSamlConfigurationPublicDto(
 describe('SAML SSO configuration in Public API', () => {
 	let owner: User;
 	const testServer = setupTestServer({
-		endpointGroups: ['publicApi', 'saml'],
+		endpointGroups: [publicApiEndpoints, samlEndpoints],
 	});
 	const licenseErrorMessage = new FeatureNotLicensedError('feat:saml').message;
 

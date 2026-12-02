@@ -32,6 +32,9 @@ import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { createOwnerWithApiKey } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { activeWorkflowsEndpoints } from '@test-integration/endpoint-groups/active-workflows';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 const CHECK_ID = 'test-workflow-publish-deny';
 const VIOLATION_KIND = 'test-workflow-publish-denied';
@@ -79,7 +82,7 @@ class BlockedNodePublishCheck implements RegisteredPolicyCheck {
 // reaches `ModuleRegistry.initModules` when it is set, and that init registers the
 // enforcement implementation. Without it every test here would pass with nothing enforced.
 const testServer = utils.setupTestServer({
-	endpointGroups: ['workflows', 'activeWorkflows', 'publicApi'],
+	endpointGroups: [workflowsEndpoints, activeWorkflowsEndpoints, publicApiEndpoints],
 	modules: ['policy-infrastructure'],
 });
 

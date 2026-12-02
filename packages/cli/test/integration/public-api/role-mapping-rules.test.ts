@@ -6,13 +6,14 @@ import assert from 'node:assert';
 
 import { createOwnerWithApiKey } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 describe('Role mapping rules in Public API', () => {
 	let owner: User;
 	let teamProject: Project;
 
 	const testServer = setupTestServer({
-		endpointGroups: ['publicApi'],
+		endpointGroups: [publicApiEndpoints],
 		enabledFeatures: ['feat:saml'],
 	});
 

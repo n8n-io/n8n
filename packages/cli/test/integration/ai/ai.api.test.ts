@@ -17,6 +17,7 @@ import { AiService } from '@/services/ai.service';
 import { createOwner } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import { initCredentialsTypes, setupTestServer } from '../shared/utils';
+import { aiEndpoints } from '@test-integration/endpoint-groups/ai';
 
 const createAiCreditsResponse = {
 	apiKey: randomUUID(),
@@ -30,7 +31,7 @@ Container.set(
 	}),
 );
 
-const testServer = setupTestServer({ endpointGroups: ['ai'] });
+const testServer = setupTestServer({ endpointGroups: [aiEndpoints] });
 
 let owner: Person;
 let ownerPersonalProject: Project;

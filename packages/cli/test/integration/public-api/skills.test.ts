@@ -22,10 +22,11 @@ import { createAgent } from '../shared/db/agents';
 import { createMemberWithApiKey, createOwnerWithApiKey } from '../shared/db/users';
 import { createCustomRoleWithScopeSlugs } from '../shared/db/roles';
 import { setupTestServer } from '../shared/utils/';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 beforeAll(async () => await testModules.loadModules(['skills', 'agents']));
 
-const testServer = setupTestServer({ endpointGroups: ['publicApi'] });
+const testServer = setupTestServer({ endpointGroups: [publicApiEndpoints] });
 
 const skillContent = {
 	name: 'Brand voice',

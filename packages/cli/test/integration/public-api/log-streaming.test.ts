@@ -16,6 +16,7 @@ import { LogStreamingDestinationService } from '@/modules/log-streaming.ee/log-s
 import { Publisher } from '@n8n/backend-services';
 import { createOwnerWithApiKey } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 vi.unmock('@/eventbus/message-event-bus/message-event-bus');
 
@@ -34,7 +35,7 @@ const webhookPayload = {
 describe('Log streaming in Public API', () => {
 	let owner: User;
 	const testServer = setupTestServer({
-		endpointGroups: ['publicApi'],
+		endpointGroups: [publicApiEndpoints],
 		enabledFeatures: ['feat:logStreaming'],
 		modules: ['log-streaming'],
 	});

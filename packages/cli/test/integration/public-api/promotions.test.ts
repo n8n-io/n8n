@@ -57,11 +57,13 @@ import {
 	createOwnerWithApiKey,
 } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
+import { apiKeysEndpoints } from '@test-integration/endpoint-groups/api-keys';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 describe('Promotions in Public API', () => {
 	const testServer = setupTestServer({
 		reuseServer: true,
-		endpointGroups: ['publicApi', 'apiKeys'],
+		endpointGroups: [publicApiEndpoints, apiKeysEndpoints],
 		enabledFeatures: ['feat:promotions'],
 		modules: ['promotions'],
 	});

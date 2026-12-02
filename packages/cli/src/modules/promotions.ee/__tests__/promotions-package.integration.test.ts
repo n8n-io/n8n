@@ -138,11 +138,12 @@ import {
 	type TestRemote,
 } from './utils/git-remote-fixture';
 import { expectPushed, writeInstancePromotionPackage } from './utils/promotion-fixtures';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 beforeAll(async () => await testModules.loadModules(['agents']));
 const testServer = setupTestServer({
 	reuseServer: true,
-	endpointGroups: ['publicApi'],
+	endpointGroups: [publicApiEndpoints],
 	modules: ['n8n-packages', 'promotions', 'data-table'],
 	enabledFeatures: ['feat:promotions'],
 });

@@ -70,6 +70,7 @@ import { SelfHealingConfigurationService } from '../self-healing-configuration.s
 import { SelfHealingConfigurationRepository } from '../database/self-healing-configuration.repository';
 import { SelfHealingConfigurationReviewer } from '../database/self-healing-configuration-reviewer.entity';
 import { createConfiguration, addReviewer, disableInstanceAdmins } from './support/configuration';
+import { instanceAiEndpoints } from '@test-integration/endpoint-groups/instance-ai';
 
 mockInstance(ActiveWorkflowManager);
 mockInstance(TelemetryProxy);
@@ -82,7 +83,7 @@ Container.get(InstanceAiConfig).assistantAgentEnabled = false;
 
 const testServer = setupTestServer({
 	modules: ['instance-ai'],
-	endpointGroups: ['instance-ai'],
+	endpointGroups: [instanceAiEndpoints],
 	setupTimeout: 30_000,
 });
 

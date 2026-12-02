@@ -14,6 +14,8 @@ import { createCustomRoleWithScopeSlugs, cleanupRolesAndScopes } from '../shared
 import { createOwner, createMember } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { credentialsEndpoints } from '@test-integration/endpoint-groups/credentials';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 /**
  * Custom Role Functionality Testing
@@ -27,7 +29,7 @@ import * as utils from '../shared/utils/';
  */
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['workflows', 'credentials'],
+	endpointGroups: [workflowsEndpoints, credentialsEndpoints],
 	enabledFeatures: ['feat:sharing', 'feat:customRoles'],
 	quotas: {
 		'quota:maxTeamProjects': -1,

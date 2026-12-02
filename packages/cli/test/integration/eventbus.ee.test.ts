@@ -29,6 +29,7 @@ import { Publisher } from '@n8n/backend-services';
 import { createUser } from './shared/db/users';
 import type { SuperAgentTest } from './shared/types';
 import * as utils from './shared/utils';
+import { eventBusEndpoints } from '@test-integration/endpoint-groups/event-bus';
 
 vi.unmock('@/eventbus/message-event-bus/message-event-bus');
 
@@ -105,7 +106,7 @@ async function onFirstWorkerMessage(command: string, check: () => Promise<void>)
 
 mockInstance(ExecutionRecoveryService);
 const testServer = utils.setupTestServer({
-	endpointGroups: ['eventBus'],
+	endpointGroups: [eventBusEndpoints],
 	enabledFeatures: ['feat:logStreaming'],
 	modules: ['log-streaming'],
 });

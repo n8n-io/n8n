@@ -58,6 +58,7 @@ function bypassLocalFetchInterceptors() {
 const approvalToolCode = `
 import { Tool } from '@n8n/agents';
 import { z } from 'zod';
+import { aiEndpoints } from '@test-integration/endpoint-groups/ai';
 
 export default new Tool('approve_marker')
   .description('Approve a marker before recording it')
@@ -148,7 +149,7 @@ beforeAll(async () => {
 	await testModules.loadModules(['agents']);
 });
 
-const server = setupTestServer({ endpointGroups: ['ai'] });
+const server = setupTestServer({ endpointGroups: [aiEndpoints] });
 
 describe.skipIf(!enabled)('production n8n Chat with a real model', () => {
 	let finishCassette: (() => void) | undefined;

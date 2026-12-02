@@ -30,6 +30,7 @@ import { createMemberWithApiKey, createOwnerWithApiKey } from '../shared/db/user
 import { getVariableByKey } from '../shared/db/variables';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 mockInstance(Telemetry);
 // Keep the publication outbox from draining in the background after a test publishes.
@@ -41,7 +42,7 @@ credentialTypesMock.recognizes.mockReturnValue(true);
 // A credential update reads the parent types of the credential type.
 credentialTypesMock.getParentTypes.mockReturnValue([]);
 
-const testServer = utils.setupTestServer({ endpointGroups: ['publicApi'] });
+const testServer = utils.setupTestServer({ endpointGroups: [publicApiEndpoints] });
 
 let owner: User;
 let ownerPersonalProject: Project;

@@ -33,13 +33,14 @@ import {
 } from '../../shared/db/users';
 import * as utils from '../../shared/utils';
 import type { UserInvitationResult } from '../../shared/utils/users';
+import { invitationsEndpoints } from '@test-integration/endpoint-groups/invitations';
 
 describe('InvitationController', () => {
 	const mailer = mockInstance(UserManagementMailer);
 	const externalHooks = mockInstance(ExternalHooks);
 	const eventService = mockInstance(EventService);
 
-	const testServer = utils.setupTestServer({ endpointGroups: ['invitations'] });
+	const testServer = utils.setupTestServer({ endpointGroups: [invitationsEndpoints] });
 
 	let instanceOwner: Person;
 	let personRepository: Repository<Person>;

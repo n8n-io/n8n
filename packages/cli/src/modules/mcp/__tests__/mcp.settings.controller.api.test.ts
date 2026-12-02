@@ -21,8 +21,9 @@ import { McpSettingsService } from '@/modules/mcp/mcp.settings.service';
 import { createFolder } from '@test-integration/db/folders';
 import { createMember, createOwner, createUser } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
+import { mcpEndpoints } from '@test-integration/endpoint-groups/mcp';
 
-const testServer = setupTestServer({ endpointGroups: ['mcp'] });
+const testServer = setupTestServer({ endpointGroups: [mcpEndpoints] });
 
 let owner: User;
 let member: User;

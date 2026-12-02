@@ -44,6 +44,7 @@ import {
 import { createMember, createOwner } from '@test-integration/db/users';
 import type { SuperAgentTest } from '@test-integration/types';
 import { initCredentialsTypes, setupTestServer } from '@test-integration/utils';
+import { aiEndpoints } from '@test-integration/endpoint-groups/ai';
 
 const PRIVATE = 'https://github.com/acme/private';
 const TOKEN = 'ghp_team';
@@ -71,7 +72,7 @@ afterAll(() => {
 type Body<T> = { data: T; meta?: { reason: string } };
 
 describe('Skill Sync with credentials', () => {
-	const server = setupTestServer({ endpointGroups: ['ai'] });
+	const server = setupTestServer({ endpointGroups: [aiEndpoints] });
 	const postHog = mockInstance(PostHogClient);
 	const github = new FakeGitHub();
 	let owner: SuperAgentTest;

@@ -9,10 +9,11 @@ vi.mock('fs/promises', () => ({
 }));
 
 import { readFile } from 'fs/promises';
+import { thirdPartyLicensesEndpoints } from '@test-integration/endpoint-groups/third-party-licenses';
 const mockReadFile = readFile as MockedFunction<typeof readFile>;
 
 describe('ThirdPartyLicensesController', () => {
-	const testServer = setupTestServer({ endpointGroups: ['third-party-licenses'] });
+	const testServer = setupTestServer({ endpointGroups: [thirdPartyLicensesEndpoints] });
 	let ownerAgent: SuperAgentTest;
 	let memberAgent: SuperAgentTest;
 

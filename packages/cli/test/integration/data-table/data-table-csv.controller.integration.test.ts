@@ -18,6 +18,7 @@ import * as utils from '@test-integration/utils';
 import { DataTableColumnRepository, DataTableRowsRepository } from '@n8n/backend-module-data-table';
 
 import { mockDataTableSizeValidator } from '@n8n/backend-module-data-table/testing';
+import { dataTableEndpoints } from '@test-integration/endpoint-groups/data-table';
 
 let owner: User;
 let member: User;
@@ -27,7 +28,7 @@ let ownerProject: Project;
 let memberProject: Project;
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['data-table'],
+	endpointGroups: [dataTableEndpoints],
 	modules: ['data-table'],
 });
 let dataTableColumnRepository: DataTableColumnRepository;

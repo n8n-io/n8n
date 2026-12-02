@@ -19,6 +19,8 @@ import { ExternalSecretsConfig } from '@/modules/external-secrets.ee/external-se
 import { MockProviders, createDummyProvider } from '../../shared/external-secrets/utils';
 import { createMember, createOwner } from '../shared/db/users';
 import { setupTestServer } from '../shared/utils';
+import { externalSecretsEndpoints } from '@test-integration/endpoint-groups/external-secrets';
+import { projectEndpoints } from '@test-integration/endpoint-groups/project';
 
 const mockProvidersInstance = new MockProviders();
 mockProvidersInstance.setProviders({
@@ -36,7 +38,7 @@ mockInstance(ExternalSecretsConfig, {
 
 describe('Project deletion with external secrets', () => {
 	const testServer = setupTestServer({
-		endpointGroups: ['project', 'externalSecrets'],
+		endpointGroups: [projectEndpoints, externalSecretsEndpoints],
 		enabledFeatures: [
 			'feat:externalSecrets',
 			'feat:advancedPermissions',

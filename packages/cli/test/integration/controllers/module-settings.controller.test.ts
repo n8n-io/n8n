@@ -6,11 +6,12 @@ import { FrontendService } from '@/services/frontend.service';
 import { createMember, createOwner } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import { setupTestServer } from '../shared/utils';
+import { moduleSettingsEndpoints } from '@test-integration/endpoint-groups/module-settings';
 
 describe('ModuleSettingsController', () => {
 	const frontendService = mockInstance(FrontendService);
 
-	const testServer = setupTestServer({ endpointGroups: ['module-settings'] });
+	const testServer = setupTestServer({ endpointGroups: [moduleSettingsEndpoints] });
 	let ownerAgent: SuperAgentTest;
 	let memberAgent: SuperAgentTest;
 

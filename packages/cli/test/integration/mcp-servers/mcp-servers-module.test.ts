@@ -18,9 +18,10 @@ import { v7 as uuidv7 } from 'uuid';
 
 import { createMember } from '../shared/db/users';
 import * as utils from '../shared/utils/';
+import { mcpServersEndpoints } from '@test-integration/endpoint-groups/mcp-servers';
 
 /** The slices of custom MCP servers test their routes on this setup. */
-utils.setupTestServer({ endpointGroups: ['mcp-servers'], modules: ['mcp-servers'] });
+utils.setupTestServer({ endpointGroups: [mcpServersEndpoints], modules: ['mcp-servers'] });
 
 beforeEach(async () => {
 	await clearMcpServerTables();

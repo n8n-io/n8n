@@ -23,10 +23,11 @@ import { WorkflowExecutionService } from '@/workflows/workflow-execution.service
 import { getAllExecutions } from './shared/db/executions';
 import { createOwner } from './shared/db/users';
 import { initNodeTypes, setupTestServer } from './shared/utils';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 mockInstance(Telemetry);
 
-setupTestServer({ endpointGroups: ['workflows'] });
+setupTestServer({ endpointGroups: [workflowsEndpoints] });
 
 const TRIGGER_NAME = 'Schedule Trigger';
 const SET_NAME = 'Edit Fields';

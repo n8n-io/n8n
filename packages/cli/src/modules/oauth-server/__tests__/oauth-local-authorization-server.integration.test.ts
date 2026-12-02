@@ -28,11 +28,13 @@ import { AccessTokenRepository } from '../database/repositories/oauth-access-tok
 import { OAuthClient } from '../database/entities/oauth-client.entity';
 import { OAuthServerLocalAuthorizationServer } from '../oauth-local-authorization-server';
 import { OAuthTokenService } from '../oauth-token.service';
+import { jwksEndpoints } from '@test-integration/endpoint-groups/jwks';
+import { mcpEndpoints } from '@test-integration/endpoint-groups/mcp';
 
 // Run with the integration suite so CI copies the migrated SQLite template.
 const testServer = setupTestServer({
 	modules: ['oauth-jwe', 'oauth-server', 'mcp', 'inbound-auth-core'],
-	endpointGroups: ['mcp', 'jwks'],
+	endpointGroups: [mcpEndpoints, jwksEndpoints],
 });
 
 let owner: User;

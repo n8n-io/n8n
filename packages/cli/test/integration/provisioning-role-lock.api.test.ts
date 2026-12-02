@@ -13,11 +13,15 @@ import { Telemetry } from '@/telemetry';
 import { sampleConfig } from './saml/sample-metadata';
 import { createMember, createOwnerWithApiKey, getUserById } from './shared/db/users';
 import * as utils from './shared/utils/';
+import { projectEndpoints } from '@test-integration/endpoint-groups/project';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
+import { samlEndpoints } from '@test-integration/endpoint-groups/saml';
+import { usersEndpoints } from '@test-integration/endpoint-groups/users';
 
 mockInstance(Telemetry);
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['saml', 'users', 'project', 'publicApi'],
+	endpointGroups: [samlEndpoints, usersEndpoints, projectEndpoints, publicApiEndpoints],
 	enabledFeatures: [
 		'feat:saml',
 		'feat:advancedPermissions',

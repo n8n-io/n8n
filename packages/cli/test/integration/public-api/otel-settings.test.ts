@@ -10,6 +10,8 @@ import { OTEL_ENV_VARS } from '@/modules/otel/otel.constants';
 import { OtelService } from '@/modules/otel/otel.service';
 import { createOwnerWithApiKey } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
+import { otelEndpoints } from '@test-integration/endpoint-groups/otel';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 const validSettings = {
 	enabled: false,
@@ -39,7 +41,7 @@ const testConnection = {
 describe('OpenTelemetry settings in Public API', () => {
 	let owner: User;
 	const testServer = setupTestServer({
-		endpointGroups: ['publicApi', 'otel'],
+		endpointGroups: [publicApiEndpoints, otelEndpoints],
 	});
 
 	// Reset both the persisted and in-memory OTel settings to defaults between tests.

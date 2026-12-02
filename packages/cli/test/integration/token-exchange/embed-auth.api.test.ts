@@ -13,6 +13,7 @@ import { TokenExchangeConfig } from '@/modules/token-exchange/token-exchange.con
 
 import { createOwner, createUser } from '../shared/db/users';
 import * as utils from '../shared/utils';
+import { authEndpoints } from '@test-integration/endpoint-groups/auth';
 
 // --- RSA key pair for signing test JWTs ---
 
@@ -47,7 +48,7 @@ config.embedEnabled = true;
 Container.get(InstanceSettings).markAsLeader();
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['auth'],
+	endpointGroups: [authEndpoints],
 	enabledFeatures: ['feat:tokenExchange'],
 	modules: ['token-exchange'],
 });

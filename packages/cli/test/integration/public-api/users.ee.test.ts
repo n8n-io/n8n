@@ -14,8 +14,9 @@ import {
 } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
-const testServer = utils.setupTestServer({ endpointGroups: ['publicApi'] });
+const testServer = utils.setupTestServer({ endpointGroups: [publicApiEndpoints] });
 
 beforeEach(async () => {
 	await testDb.truncate([

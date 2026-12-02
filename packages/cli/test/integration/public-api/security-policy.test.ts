@@ -13,13 +13,14 @@ import { FeatureNotLicensedError } from '@/errors/feature-not-licensed.error';
 import { CacheService } from '@n8n/backend-services';
 import { createMemberWithApiKey, createOwnerWithApiKey } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 // Mirrors the private key in InstanceRedactionEnforcementService so tests can reset stored state.
 const REDACTION_SETTING_KEY = 'redaction.enforcement';
 
 describe('Security policy in Public API', () => {
 	let owner: User;
-	const testServer = setupTestServer({ endpointGroups: ['publicApi'] });
+	const testServer = setupTestServer({ endpointGroups: [publicApiEndpoints] });
 	const licenseErrorMessage = new FeatureNotLicensedError('feat:personalSpacePolicy').message;
 
 	const setManagedByEnv = (value: boolean) => {

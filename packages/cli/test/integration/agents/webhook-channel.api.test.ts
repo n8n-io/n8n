@@ -22,6 +22,7 @@ import { AgentRepository } from '@/modules/agents/repositories/agent.repository'
 import { saveCredential } from '../shared/db/credentials';
 import { createOwner } from '../shared/db/users';
 import { initCredentialsTypes, setupTestServer } from '../shared/utils';
+import { aiEndpoints } from '@test-integration/endpoint-groups/ai';
 
 beforeAll(async () => {
 	await testModules.loadModules(['agents']);
@@ -29,7 +30,7 @@ beforeAll(async () => {
 	await initCredentialsTypes();
 });
 
-const server = setupTestServer({ endpointGroups: ['ai'] });
+const server = setupTestServer({ endpointGroups: [aiEndpoints] });
 
 /** The cases end before a model call, or stub the run, so the agent needs no model credential. */
 describe('webhook channel HTTP route', () => {

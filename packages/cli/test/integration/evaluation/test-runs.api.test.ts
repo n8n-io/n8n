@@ -20,6 +20,8 @@ import { createTestRun, createTestCaseExecution } from '@test-integration/db/eva
 import { createUserShell } from '@test-integration/db/users';
 import type { SuperAgentTest } from '@test-integration/types';
 import * as utils from '@test-integration/utils';
+import { evaluationEndpoints } from '@test-integration/endpoint-groups/evaluation';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 let authOwnerAgent: SuperAgentTest;
 let workflowUnderTest: IWorkflowBase;
@@ -30,7 +32,7 @@ const testRunner = mockInstance(TestRunnerService);
 let testRunRepository: TestRunRepository;
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['workflows', 'evaluation'],
+	endpointGroups: [workflowsEndpoints, evaluationEndpoints],
 	enabledFeatures: ['feat:sharing', 'feat:multipleMainInstances'],
 });
 

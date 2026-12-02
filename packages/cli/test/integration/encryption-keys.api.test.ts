@@ -6,8 +6,9 @@ import { DataSource, type Repository } from '@n8n/typeorm';
 import { createMember, createOwner } from './shared/db/users';
 import type { SuperAgentTest } from './shared/types';
 import * as utils from './shared/utils/';
+import { encryptionKeysEndpoints } from '@test-integration/endpoint-groups/encryption-keys';
 
-const testServer = utils.setupTestServer({ endpointGroups: ['encryption-keys'] });
+const testServer = utils.setupTestServer({ endpointGroups: [encryptionKeysEndpoints] });
 
 let keyStore: Repository<DeploymentKey>;
 let owner: User;

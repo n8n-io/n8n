@@ -37,6 +37,7 @@ import { createCustomRoleWithScopeSlugs } from '../shared/db/roles';
 import { createMemberWithApiKey, createOwnerWithApiKey } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 let owner: User;
 let user1: User;
@@ -54,7 +55,7 @@ mockInstance(InstanceSettings, {
 	nodesDownloadDir: '/tmp/n8n-test/nodes',
 });
 
-const testServer = utils.setupTestServer({ endpointGroups: ['publicApi'] });
+const testServer = utils.setupTestServer({ endpointGroups: [publicApiEndpoints] });
 
 beforeAll(async () => {
 	owner = await createOwnerWithApiKey();

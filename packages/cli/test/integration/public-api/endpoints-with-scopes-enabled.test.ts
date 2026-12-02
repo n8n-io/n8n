@@ -45,6 +45,7 @@ import type { SaveCredentialFunction } from '@test-integration/types';
 import { setupTestServer } from '@test-integration/utils';
 
 import * as utils from '../shared/utils';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 let saveCredential: SaveCredentialFunction;
 
@@ -60,7 +61,7 @@ const credentialPayload = (): CredentialPayload => ({
 
 describe('Public API endpoints with API key scopes', () => {
 	const testServer = setupTestServer({
-		endpointGroups: ['publicApi'],
+		endpointGroups: [publicApiEndpoints],
 		enabledFeatures: ['feat:advancedPermissions', 'feat:variables', 'feat:projectRole:admin'],
 		quotas: {
 			'quota:users': -1,

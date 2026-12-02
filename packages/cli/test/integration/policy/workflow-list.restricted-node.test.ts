@@ -18,13 +18,15 @@ import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
 import { reloadPolicySnapshot } from './shared/policy-snapshot';
 import { indexVersion } from './shared/workflow-index';
+import { typeAvailabilityPoliciesEndpoints } from '@test-integration/endpoint-groups/type-availability-policies';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 const MANUAL_TRIGGER = 'n8n-nodes-base.manualTrigger';
 const SLACK = 'n8n-nodes-base.slack';
 const HTTP_REQUEST = 'n8n-nodes-base.httpRequest';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['workflows', 'type-availability-policies'],
+	endpointGroups: [workflowsEndpoints, typeAvailabilityPoliciesEndpoints],
 	modules: ['policy-infrastructure', 'type-availability-policies'],
 	enabledFeatures: [LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES],
 });

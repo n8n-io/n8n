@@ -23,9 +23,10 @@ import { createOwner } from '../shared/db/users';
 import { createWorkflowHistoryItem } from '../shared/db/workflow-history';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['workflows'],
+	endpointGroups: [workflowsEndpoints],
 	enabledFeatures: ['feat:sharing'],
 });
 

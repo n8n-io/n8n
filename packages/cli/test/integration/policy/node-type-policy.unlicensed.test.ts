@@ -17,6 +17,7 @@ import { TypeAvailabilityPolicyService } from '@/modules/type-availability-polic
 import { createOwner } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 const CHECK_ID = 'node-type-availability';
 
@@ -26,7 +27,7 @@ const SET = 'n8n-nodes-base.set';
 // No `enabledFeatures`: the feature module is eligible and its entities are registered, but
 // `initModules` skips it, so nothing registers the check.
 const testServer = utils.setupTestServer({
-	endpointGroups: ['workflows'],
+	endpointGroups: [workflowsEndpoints],
 	modules: ['policy-infrastructure', 'type-availability-policies'],
 });
 

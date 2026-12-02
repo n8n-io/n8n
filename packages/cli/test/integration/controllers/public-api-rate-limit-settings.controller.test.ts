@@ -4,6 +4,7 @@ import { PublicApiRateLimitConfig } from '@n8n/config';
 import { createMember, createOwner } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import { setupTestServer } from '../shared/utils';
+import { publicApiRateLimitSettingsEndpoints } from '@test-integration/endpoint-groups/public-api-rate-limit-settings';
 
 const codeDefaults = { ...new PublicApiRateLimitConfig() };
 const { enabled: _enabled, ...limitDefaults } = codeDefaults;
@@ -16,7 +17,7 @@ const settings = {
 };
 
 describe('PublicApiRateLimitSettingsController', () => {
-	const testServer = setupTestServer({ endpointGroups: ['public-api-rate-limit-settings'] });
+	const testServer = setupTestServer({ endpointGroups: [publicApiRateLimitSettingsEndpoints] });
 	let ownerAgent: SuperAgentTest;
 	let memberAgent: SuperAgentTest;
 

@@ -8,6 +8,7 @@ import { setupTestServer } from '@test-integration/utils';
 
 import { SkillUsageProxy } from '../../services/skill-usage-proxy.service';
 import { createSkill, deleteAllSkills, FakeSkillUsage, findSkill } from '../../testing';
+import { aiEndpoints } from '@test-integration/endpoint-groups/ai';
 
 // Only the skills module loads, so the agents module never registers its `SkillUsage`:
 // the real gates and proxy are off, with nothing stubbed.
@@ -15,7 +16,7 @@ beforeAll(async () => {
 	await testModules.loadModules(['skills']);
 });
 
-const server = setupTestServer({ endpointGroups: ['ai'] });
+const server = setupTestServer({ endpointGroups: [aiEndpoints] });
 
 describe('Skills without the agents module', () => {
 	it('leaves the proxy unregistered', () => {

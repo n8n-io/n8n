@@ -14,8 +14,9 @@ import { OwnershipService } from '@/services/ownership.service';
 
 import { createUserShell } from './shared/db/users';
 import * as utils from './shared/utils/';
+import { ownerEndpoints } from '@test-integration/endpoint-groups/owner';
 
-const testServer = utils.setupTestServer({ endpointGroups: ['owner'] });
+const testServer = utils.setupTestServer({ endpointGroups: [ownerEndpoints] });
 
 let ownerShell: User;
 

@@ -16,11 +16,14 @@ import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
 import { denyRule, putCredentialTypePolicy } from './shared/credential-type-policy';
 import { reloadPolicySnapshot } from './shared/policy-snapshot';
+import { credentialsEndpoints } from '@test-integration/endpoint-groups/credentials';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
+import { typeAvailabilityPoliciesEndpoints } from '@test-integration/endpoint-groups/type-availability-policies';
 
 const GITHUB_API = 'githubApi';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['credentials', 'publicApi', 'type-availability-policies'],
+	endpointGroups: [credentialsEndpoints, publicApiEndpoints, typeAvailabilityPoliciesEndpoints],
 	modules: ['policy-infrastructure', 'type-availability-policies'],
 	enabledFeatures: [LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES],
 });
