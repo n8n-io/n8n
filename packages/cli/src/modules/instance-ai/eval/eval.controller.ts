@@ -9,6 +9,7 @@ import {
 	InstanceAiEvalRestoreThreadRequest,
 	InstanceAiEvalSeedDataTableRowsRequest,
 	InstanceAiEvalSimAdminRequest,
+	InstanceAiEvalSimRequestRequest,
 	InstanceAiEvalSimPollRequest,
 } from '@n8n/api-types';
 import type { InstanceAiEvalThreadMemoryResponse } from '@n8n/api-types';
@@ -95,6 +96,17 @@ export class InstanceAiEvalController {
 		@Body payload: InstanceAiEvalSimAdminRequest,
 	) {
 		return await this.simGym.admin(payload);
+	}
+
+	/** The eval harness reads a tenant's data through the service's own API here. */
+	@Post('/eval/sim-request')
+	@GlobalScope('instanceAi:manage')
+	async simRequest(
+		_req: AuthenticatedRequest,
+		_res: Response,
+		@Body payload: InstanceAiEvalSimRequestRequest,
+	) {
+		return await this.simGym.request(payload);
 	}
 
 	// Runs for minutes; same client timeout handling as the workflow variant.

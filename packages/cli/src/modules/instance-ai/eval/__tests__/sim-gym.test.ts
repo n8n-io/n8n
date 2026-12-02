@@ -1,4 +1,6 @@
-import { InstanceAiEvalSimAdminRequest } from '@n8n/api-types';
+import { InstanceAiEvalSimAdminRequest, InstanceAiEvalSimRequestRequest } from '@n8n/api-types';
+import { OutboundHttp } from '@n8n/backend-network';
+import { Container } from '@n8n/di';
 
 import { EvalSimGym } from '../sim-gym';
 
@@ -33,6 +35,41 @@ describe('EvalSimGym', () => {
 		await expect(simGym.tenant('ev-1')).resolves.toBe(tenant);
 		expect(create).toHaveBeenCalledTimes(1);
 		expect(create).toHaveBeenCalledWith({ clock: 'wall' });
+	});
+
+	it("sends a request to a simulated service inside the run's tenant", async () => {
+		const send = vi.fn().mockResolvedValue({ statusCode: 200, body: { ok: true } });
+		vi.spyOn(Container.get(OutboundHttp), 'requests').mockReturnValue(
+			// Only `request` is used.
+			{ request: send } as unknown as ReturnType<OutboundHttp['requests']>,
+		);
+		const tenant = {
+			run: vi.fn(async (_options: unknown, fn: () => Promise<unknown>) => await fn()),
+		};
+		gym.tenant.mockResolvedValue(tenant);
+
+		const answer = await new EvalSimGym().request(
+			new InstanceAiEvalSimRequestRequest({
+				tenant: 'ev-1',
+				method: 'GET',
+				url: 'https://slack.com/api/conversations.list',
+				headers: { authorization: 'Bearer t' },
+			}),
+		);
+
+		expect(answer).toEqual({ status: 200, body: { ok: true } });
+		expect(gym.tenant).toHaveBeenCalledWith('ev-1');
+		// A request to any other host must not leave the process.
+		expect(tenant.run).toHaveBeenCalledWith({ unmatched: 'block' }, expect.any(Function));
+		expect(send).toHaveBeenCalledWith(
+			expect.objectContaining({
+				method: 'GET',
+				url: 'https://slack.com/api/conversations.list',
+				headers: { authorization: 'Bearer t' },
+				ignoreHttpStatusErrors: true,
+				disableFollowRedirect: true,
+			}),
+		);
 	});
 
 	it('tries to load the gym again after a failed load', async () => {

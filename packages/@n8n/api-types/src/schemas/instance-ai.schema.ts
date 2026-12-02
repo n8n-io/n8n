@@ -3445,6 +3445,23 @@ export interface InstanceAiEvalSimAdminResult {
 }
 
 /**
+ * One request to a simulated service, sent inside a tenant of the AI Gym that runs in the
+ * eval instance. The eval harness reads back the data it seeded the way a workflow reads it.
+ */
+export class InstanceAiEvalSimRequestRequest extends Z.class({
+	tenant: z.string().min(1).max(128),
+	method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
+	url: z.string().url().max(4096),
+	headers: z.record(z.string(), z.string()).optional(),
+	body: z.union([z.record(z.string(), z.unknown()), z.array(z.unknown()), z.string()]).optional(),
+}) {}
+
+export interface InstanceAiEvalSimRequestResult {
+	status: number;
+	body: unknown;
+}
+
+/**
  * The first poll of a polling start node against simulated services, as when its workflow
  * is published: the node records where it starts reading. The caller then adds the records
  * that arrive, and runs the workflow with the returned state (`pollState`).

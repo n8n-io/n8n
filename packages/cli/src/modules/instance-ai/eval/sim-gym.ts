@@ -1,7 +1,14 @@
 import type { Gym } from '@n8n/ai-gym';
-import type { InstanceAiEvalSimAdminRequest, InstanceAiEvalSimAdminResult } from '@n8n/api-types';
-import { Service } from '@n8n/di';
+import type {
+	InstanceAiEvalSimAdminRequest,
+	InstanceAiEvalSimAdminResult,
+	InstanceAiEvalSimRequestRequest,
+	InstanceAiEvalSimRequestResult,
+} from '@n8n/api-types';
+import { OutboundHttp } from '@n8n/backend-network';
+import { Container, Service } from '@n8n/di';
 import { OperationalError } from '@n8n/errors';
+import { isRecord } from '@n8n/utils/is-record';
 
 import type { SimTenant } from './sim-request-guard';
 
@@ -42,6 +49,33 @@ export class EvalSimGym {
 	/** One request to the gym's admin API: the eval harness seeds and reads a run's tenant with it. */
 	async admin(request: InstanceAiEvalSimAdminRequest): Promise<InstanceAiEvalSimAdminResult> {
 		return await (await this.get()).admin(request.method, request.path, request.body);
+	}
+
+	/**
+	 * One request to a simulated service, answered by the tenant in this process. A request to
+	 * any other host is refused.
+	 */
+	async request(request: InstanceAiEvalSimRequestRequest): Promise<InstanceAiEvalSimRequestResult> {
+		const tenant = await this.tenant(request.tenant);
+		const client = Container.get(OutboundHttp).requests();
+		const response: unknown = await tenant.run(
+			{ unmatched: 'block' },
+			async () =>
+				await client.request({
+					method: request.method,
+					url: request.url,
+					headers: request.headers,
+					body: request.body,
+					json: typeof request.body === 'object',
+					ignoreHttpStatusErrors: true,
+					returnFullResponse: true,
+					disableFollowRedirect: true,
+				}),
+		);
+		if (!isRecord(response) || typeof response.statusCode !== 'number') {
+			throw new OperationalError('The simulated service gave no answer with a status');
+		}
+		return { status: response.statusCode, body: response.body };
 	}
 
 	/** The tenant that the eval harness created for a run. */
