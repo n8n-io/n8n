@@ -209,8 +209,23 @@ export class McpConnection {
 	/** List tools from the server, resolving them into BuiltTool instances with prefixed names. */
 	async listTools(): Promise<BuiltTool[]> {
 		if (!this.client) throw new Error('MCP client not initialized; connect() must be called first');
-		const result = await this.client.listTools();
-		const descriptors: McpToolDescriptor[] = result.tools.map((tool) => ({
+		const rawTools = [];
+		const seenCursors = new Set<string>();
+		let cursor: string | undefined;
+		do {
+			const result: Awaited<ReturnType<McpClient['listTools']>> = await this.client.listTools(
+				cursor === undefined ? undefined : { cursor },
+			);
+			rawTools.push(...result.tools);
+			cursor = result.nextCursor;
+			if (cursor !== undefined) {
+				if (seenCursors.has(cursor)) {
+					throw new Error(`MCP server "${this.config.name}" returned a repeated tools/list cursor`);
+				}
+				seenCursors.add(cursor);
+			}
+		} while (cursor !== undefined);
+		const descriptors: McpToolDescriptor[] = rawTools.map((tool) => ({
 			name: tool.name,
 			...(tool.annotations ? { annotations: tool.annotations } : {}),
 		}));
@@ -218,7 +233,7 @@ export class McpConnection {
 		const toolFilter = configured?.toolFilter ?? this.config.toolFilter;
 		const requireApproval = configured?.requireApproval ?? this.config.requireApproval;
 		const resolver = new McpToolResolver();
-		const filteredRawTools = applyToolFilter(result.tools, toolFilter);
+		const filteredRawTools = applyToolFilter(rawTools, toolFilter);
 		const tools = resolver.resolve(this, filteredRawTools);
 		return tools.map((t) =>
 			t.suspendSchema || !this.shouldRequireToolApproval(t, requireApproval)

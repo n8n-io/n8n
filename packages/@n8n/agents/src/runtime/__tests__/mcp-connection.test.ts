@@ -427,6 +427,46 @@ describe('McpConnection — tool filtering', () => {
 		});
 	});
 
+	it('collects every tools/list page before resolving and filtering tools', async () => {
+		clientListTools
+			.mockResolvedValueOnce({
+				tools: [{ name: 'first', description: '', inputSchema: { type: 'object' } }],
+				nextCursor: 'opaque/page-2',
+			})
+			.mockResolvedValueOnce({
+				tools: [{ name: 'second', description: '', inputSchema: { type: 'object' } }],
+			});
+		const conn = new McpConnection({
+			name: 'paged',
+			url: 'https://example.test/mcp',
+			transport: 'streamableHttp',
+			toolFilter: { mode: 'allow', tools: ['second'] },
+		});
+
+		await conn.connect();
+		const tools = await conn.listTools();
+
+		expect(clientListTools).toHaveBeenNthCalledWith(1, undefined);
+		expect(clientListTools).toHaveBeenNthCalledWith(2, { cursor: 'opaque/page-2' });
+		expect(tools.map((tool) => tool.name)).toEqual(['paged_second']);
+	});
+
+	it('fails clearly if the server repeats a pagination cursor', async () => {
+		clientListTools
+			.mockResolvedValueOnce({ tools: [], nextCursor: 'stuck' })
+			.mockResolvedValueOnce({ tools: [], nextCursor: 'stuck' });
+		const conn = new McpConnection({
+			name: 'looping',
+			url: 'https://example.test/mcp',
+			transport: 'streamableHttp',
+		});
+
+		await conn.connect();
+
+		await expect(conn.listTools()).rejects.toThrow('returned a repeated tools/list cursor');
+		expect(clientListTools).toHaveBeenCalledTimes(2);
+	});
+
 	it('returns all tools when no filter is configured', async () => {
 		const conn = new McpConnection({
 			name: 's1',
