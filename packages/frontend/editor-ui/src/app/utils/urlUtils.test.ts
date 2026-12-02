@@ -18,16 +18,17 @@ describe('getSanitizedCurrentPath', () => {
 	// Experiment cleanup (162_onboarding_builds_prompt)
 	it('preserves only validated Assistant handoffs through sign-in', () => {
 		const id = '21000000-0000-4000-8000-000000000000';
-		for (const kind of ['Draft', 'Build']) {
-			const destination = `/assistant#onboarding${kind}=${id}`;
-			const path = getSanitizedCurrentPath({ fullPath: destination });
-			expect(path).toBe(destination);
-			expect(getSsoRedirectPath(encodeURIComponent(path))).toBe(destination);
-		}
-		expect(getSanitizedCurrentPath({ fullPath: '/assistant#onboardingDraft=private-text' })).toBe(
+		const destination = `/assistant#onboardingBuild=${id}`;
+		const path = getSanitizedCurrentPath({ fullPath: destination });
+		expect(path).toBe(destination);
+		expect(getSsoRedirectPath(encodeURIComponent(path))).toBe(destination);
+		expect(getSanitizedCurrentPath({ fullPath: `/assistant#onboardingDraft=${id}` })).toBe(
 			'/assistant',
 		);
-		expect(getSanitizedCurrentPath({ fullPath: `/home/workflows#onboardingDraft=${id}` })).toBe(
+		expect(getSanitizedCurrentPath({ fullPath: '/assistant#onboardingBuild=private-text' })).toBe(
+			'/assistant',
+		);
+		expect(getSanitizedCurrentPath({ fullPath: `/home/workflows#onboardingBuild=${id}` })).toBe(
 			'/home/workflows',
 		);
 	});

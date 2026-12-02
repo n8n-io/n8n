@@ -157,9 +157,6 @@ const emit = defineEmits<{
 	'workflow-preview': [workflowFile: string | null];
 	// Placeholder previews pause for draft content.
 	'content-change': [hasContent: boolean];
-	// Experiment cleanup (162_onboarding_builds_prompt)
-	'onboarding-draft-edited': [text: string];
-	// EOF Experiment cleanup
 }>();
 
 const i18n = useI18n();
@@ -278,14 +275,6 @@ function setPrefill(prefill: InstanceAiPrefillPayload) {
 function clearTextIfMatches(text: string) {
 	if (inputText.value === text) inputText.value = '';
 }
-
-// Experiment cleanup (162_onboarding_builds_prompt)
-function handleUserTextChange(text: string) {
-	if (activePrefill.value?.prefillType === 'cloud_onboarding_draft')
-		emit('onboarding-draft-edited', text);
-	void mentions.handleTextChange(text);
-}
-// EOF Experiment cleanup
 
 function isDirty() {
 	return inputText.value.trim().length > 0 || hasAttachments.value;
@@ -924,7 +913,6 @@ const resizable = computed(() => {
 		@keyup.capture="mentions.handleCaretMove"
 		@select.capture="mentions.handleCaretMove"
 	>
-		<!-- Experiment cleanup (162_onboarding_builds_prompt): restore @update:model-value="mentions.handleTextChange". -->
 		<ChatInputBase
 			ref="chatInputRef"
 			:model-value="inputText"
@@ -943,7 +931,7 @@ const resizable = computed(() => {
 			:show-attach-button="false"
 			:accepted-mime-types="props.acceptedMimeTypes"
 			:attached-encoded-bytes="attachedEncodedBytes"
-			@update:model-value="handleUserTextChange"
+			@update:model-value="mentions.handleTextChange"
 			@submit="handleSubmit"
 			@stop="handleStop"
 			@tab="handleTabAutocomplete"

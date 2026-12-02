@@ -670,134 +670,13 @@ describe('InstanceAiEmptyView', () => {
 			users.currentUserId = 'owner';
 			users.isInstanceOwner = true;
 			sessionStorage.clear();
-			vi.mocked(claimOnboardingBuild).mockResolvedValue({ prompt });
+			vi.mocked(claimOnboardingBuild).mockResolvedValue(prompt);
 			vi.mocked(reserveOnboardingBuildSend).mockResolvedValue(true);
 			vi.spyOn(availability, 'useInstanceAiReady').mockReturnValue(computed(() => true));
 		});
 
-		it.each([
-			['onboardingDraft', undefined],
-			['onboardingDraft', 'draft'],
-			['onboardingBuild', 'draft'],
-		] as const)('fills the composer for %s and %s and waits for Send', async (link, intent) => {
-			buildRoute.hash = `#${link}=${id}`;
-			vi.mocked(claimOnboardingBuild).mockResolvedValue({ prompt, intent });
-			const { getByRole, getByTestId } = renderView({
-				global: { stubs: { InstanceAiInput: false } },
-			});
-			await flushPromises();
-			const composer = getByRole('textbox');
-			expect(composer).toHaveValue(prompt);
-			expect(store.syncThread).not.toHaveBeenCalled();
-			expect(thread.sendMessage).not.toHaveBeenCalled();
-			expect(reserveOnboardingBuildSend).not.toHaveBeenCalled();
-			const edited = `${prompt} Only include qualified leads.`;
-			await fireEvent.update(composer, edited);
-			await fireEvent.click(getByTestId('instance-ai-send-button'));
-			await flushPromises();
-			expect(thread.sendMessage).toHaveBeenCalledExactlyOnceWith(
-				edited,
-				expect.objectContaining({
-					authorship: {
-						kind: 'prefill',
-						prefillType: 'cloud_onboarding_draft',
-						promptModified: true,
-					},
-				}),
-			);
-		});
-
-		it('restores edits after a verified refresh, and only sends when the user clicks', async () => {
-			buildRoute.hash = '';
-			window.history.replaceState({ cloudOnboardingBuild: `#onboardingDraft=${id}` }, '');
-			try {
-				const options = { global: { stubs: { InstanceAiInput: false } } };
-				const first = renderView(options);
-				await flushPromises();
-				expect(JSON.stringify(sessionStorage)).not.toContain(prompt);
-				const edited = 'Save important leads from my inbox.';
-				await fireEvent.update(first.getByRole('textbox'), edited);
-				first.unmount();
-				const next = renderView(options);
-				await flushPromises();
-				expect(claimOnboardingBuild).toHaveBeenCalledTimes(2);
-				expect(next.getByRole('textbox')).toHaveValue(edited);
-				expect(thread.sendMessage).not.toHaveBeenCalled();
-				await fireEvent.click(next.getByTestId('instance-ai-send-button'));
-				await flushPromises();
-				expect(thread.sendMessage).toHaveBeenCalledExactlyOnceWith(
-					edited,
-					expect.objectContaining({
-						authorship: {
-							kind: 'prefill',
-							prefillType: 'cloud_onboarding_draft',
-							promptModified: true,
-						},
-					}),
-				);
-				buildRoute.name = INSTANCE_AI_THREAD_VIEW;
-				next.unmount();
-				expect(JSON.stringify(sessionStorage)).not.toContain(edited);
-			} finally {
-				window.history.replaceState(null, '');
-			}
-		});
-
-		it('does not load saved text into an ordinary new chat or after leaving for the workspace', async () => {
-			const hash = `#onboardingDraft=${id}`;
-			window.history.replaceState({ cloudOnboardingBuild: hash }, '');
-			buildRoute.hash = '';
-			try {
-				const options = { global: { stubs: { InstanceAiInput: false } } };
-				const first = renderView(options);
-				await flushPromises();
-				const edited = 'Only email me on Mondays.';
-				await fireEvent.update(first.getByRole('textbox'), edited);
-				first.unmount();
-				window.history.replaceState(null, '');
-				const normal = renderView(options);
-				await flushPromises();
-				expect(normal.getByRole('textbox')).toHaveValue('');
-				expect(claimOnboardingBuild).toHaveBeenCalledTimes(1);
-				normal.unmount();
-				window.history.replaceState({ cloudOnboardingBuild: hash }, '');
-				const restored = renderView(options);
-				await flushPromises();
-				expect(restored.getByRole('textbox')).toHaveValue(edited);
-				buildRoute.name = 'Workflows';
-				restored.unmount();
-				expect(JSON.stringify(sessionStorage)).not.toContain(edited);
-				expect(window.history.state.cloudOnboardingBuild).toBeNull();
-			} finally {
-				window.history.replaceState(null, '');
-			}
-		});
-
-		it('restores an untouched draft on refresh and forgets it when the user clears the composer', async () => {
-			buildRoute.hash = '';
-			window.history.replaceState({ cloudOnboardingBuild: `#onboardingDraft=${id}` }, '');
-			try {
-				const { getByRole, unmount } = renderView({
-					global: { stubs: { InstanceAiInput: false } },
-				});
-				await flushPromises();
-				expect(getByRole('textbox')).toHaveValue(prompt);
-				await fireEvent.update(getByRole('textbox'), '');
-				await flushPromises();
-				expect(window.history.state.cloudOnboardingBuild).toBeNull();
-				unmount();
-				expect(thread.sendMessage).not.toHaveBeenCalled();
-				const next = renderView({ global: { stubs: { InstanceAiInput: false } } });
-				await flushPromises();
-				expect(next.getByRole('textbox')).toHaveValue('');
-				expect(claimOnboardingBuild).toHaveBeenCalledTimes(1);
-			} finally {
-				window.history.replaceState(null, '');
-			}
-		});
-
 		it('opens the thread without mounting the empty page or composer while authorization, admission or navigation is pending', async () => {
-			const claim = Promise.withResolvers<{ prompt: string }>();
+			const claim = Promise.withResolvers<string>();
 			const admission = Promise.withResolvers<boolean>();
 			const navigation = Promise.withResolvers<void>();
 			vi.mocked(claimOnboardingBuild).mockReturnValueOnce(claim.promise);
@@ -811,7 +690,7 @@ describe('InstanceAiEmptyView', () => {
 			}
 			expectLoading();
 			expect(claimOnboardingBuild).toHaveBeenCalledWith('/rest', id);
-			claim.resolve({ prompt });
+			claim.resolve(prompt);
 			await flushPromises();
 			expectLoading();
 			expect(thread.sendMessage).toHaveBeenCalledExactlyOnceWith(
@@ -903,7 +782,7 @@ describe('InstanceAiEmptyView', () => {
 			'already-attempted',
 			'admission-refused',
 			'send-error',
-		])('preserves a draft for %s', async (mode) => {
+		])('preserves the prompt for manual submission when %s', async (mode) => {
 			if (mode === 'not-ready')
 				vi.spyOn(availability, 'useInstanceAiReady').mockReturnValue(computed(() => false));
 			if (mode === 'out-of-credits') creditsStore.isOutOfCredits = true;
@@ -918,6 +797,28 @@ describe('InstanceAiEmptyView', () => {
 				mode === 'admission-refused' || mode === 'send-error' ? 1 : 0,
 			);
 			expect(getByRole('textbox')).toHaveValue(prompt);
+		});
+
+		it('lets the owner edit and send the prompt if automatic submission is unavailable', async () => {
+			vi.mocked(reserveOnboardingBuildSend).mockResolvedValue(false);
+			const view = renderView({ global: { stubs: { InstanceAiInput: false } } });
+			await flushPromises();
+			expect(thread.sendMessage).not.toHaveBeenCalled();
+
+			const edited = `${prompt} Only include qualified leads.`;
+			await fireEvent.update(view.getByRole('textbox'), edited);
+			await fireEvent.click(view.getByTestId('instance-ai-send-button'));
+			await flushPromises();
+			expect(thread.sendMessage).toHaveBeenCalledExactlyOnceWith(
+				edited,
+				expect.objectContaining({
+					authorship: {
+						kind: 'prefill',
+						prefillType: 'cloud_onboarding_build',
+						promptModified: true,
+					},
+				}),
+			);
 		});
 
 		it('releases the empty page after a failed claim and retries on reload', async () => {
@@ -976,11 +877,11 @@ describe('InstanceAiEmptyView', () => {
 		});
 
 		it('does not deliver a delayed claim after leaving the assistant', async () => {
-			const claim = Promise.withResolvers<{ prompt: string }>();
+			const claim = Promise.withResolvers<string>();
 			vi.mocked(claimOnboardingBuild).mockReturnValue(claim.promise);
 			const { unmount } = renderView();
 			unmount();
-			claim.resolve({ prompt });
+			claim.resolve(prompt);
 			await flushPromises();
 			expect(thread.sendMessage).not.toHaveBeenCalled();
 			expect(reserveOnboardingBuildSend).not.toHaveBeenCalled();

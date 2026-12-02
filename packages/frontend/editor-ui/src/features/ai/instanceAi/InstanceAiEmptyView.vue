@@ -45,8 +45,7 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import { ResponseError } from '@n8n/rest-api-client';
 import { claimOnboardingBuild, reserveOnboardingBuildSend } from './onboardingBuild';
 import { instanceAiResponseNow } from './instanceAi.responseTiming';
-import { parseOnboardingHandoff } from './onboardingHandoff';
-import { clearOnboardingDraftEdits, openOnboardingDraftEdits } from './onboardingDraftEdits';
+import { getOnboardingBuildId } from './onboardingHandoff';
 import { useInstanceAiReady } from './composables/useInstanceAiAvailability';
 // EOF Experiment cleanup
 import { useInstanceAiStore } from './instanceAi.store';
@@ -675,63 +674,27 @@ watch(chatInputRef, () => {
 });
 const isStartingThread = ref(false);
 // Experiment cleanup (162_onboarding_builds_prompt)
-const isClaimingOnboardingBuild = ref(false);
 const assistantReady = useInstanceAiReady();
 const users = useUsersStore();
 const recoveryHash: unknown = window.history.state?.cloudOnboardingBuild;
 const onboardingHash = route.hash || (typeof recoveryHash === 'string' ? recoveryHash : '');
-const onboardingHandoff =
+const onboardingBuildId =
 	appSettingsStore.isCloudDeployment && users.isInstanceOwner && !Object.keys(route.query).length
-		? parseOnboardingHandoff(onboardingHash)
+		? getOnboardingBuildId(onboardingHash)
 		: undefined;
 // Set before the first render. A confirmed build opens a thread directly.
-const isOpeningOnboardingThread = ref(onboardingHandoff?.isDraft === false);
+const isOpeningOnboardingThread = ref(!!onboardingBuildId);
 
 // Retire the instanceAi.onboardingBuild.* keys in @n8n/i18n/src/locales/en.json with this handoff.
 // Only the authenticated Cloud owner endpoint supplies the prompt and confirms its intent.
 let isOnEmptyView = true;
-let activeDraft:
-	| {
-			hash: string;
-			source: string;
-			owner: string;
-			instanceId: string;
-			edits?: ReturnType<typeof openOnboardingDraftEdits>;
-	  }
-	| undefined;
-function dismissOnboardingDraft() {
-	if (!activeDraft) return;
-	activeDraft.edits?.clear();
-	if (window.history.state?.cloudOnboardingBuild === activeDraft.hash) {
-		window.history.replaceState({ ...window.history.state, cloudOnboardingBuild: null }, '');
-	}
-	activeDraft = undefined;
-}
-
-function updateOnboardingDraft(text: string) {
-	if (!activeDraft) return;
-	if (
-		!text.trim() ||
-		activeDraft.owner !== users.currentUserId ||
-		activeDraft.instanceId !== rootStore.instanceId
-	) {
-		dismissOnboardingDraft();
-	} else if (text === activeDraft.source) {
-		activeDraft.edits?.clear();
-	} else {
-		activeDraft.edits?.save(text);
-	}
-}
-
 onUnmounted(() => {
 	isOnEmptyView = false;
-	// A normal navigation discards the tab's edits. Reloads do not unmount the Vue application.
-	if (route.name !== INSTANCE_AI_VIEW) dismissOnboardingDraft();
 });
 async function openOnboardingBuild() {
-	const handoff = onboardingHandoff;
+	const id = onboardingBuildId;
 	const owner = users.currentUserId;
-	if (!handoff || !owner) {
+	if (!id || !owner) {
 		isOpeningOnboardingThread.value = false;
 		return;
 	}
@@ -749,16 +712,11 @@ async function openOnboardingBuild() {
 	const canAutoSend = () =>
 		assistantReady.value && settingsStore.isWorkflowBuilderAvailable && !isOutOfCredits.value;
 	let openedThread = false;
-	isClaimingOnboardingBuild.value = true;
 	try {
 		const project = selectedProject.value ?? (await ensurePersonalProjectId());
 		if (!isCurrent() || route.fullPath !== originalPath) return;
 		if (!project) throw new Error('No personal project');
-		const { prompt, intent } = await claimOnboardingBuild(
-			rootStore.restApiContext.baseUrl,
-			handoff.id,
-		);
-		const isDraft = handoff.isDraft || intent === 'draft';
+		const prompt = await claimOnboardingBuild(rootStore.restApiContext.baseUrl, id);
 		if (
 			!isCurrent() ||
 			route.fullPath !== originalPath ||
@@ -774,12 +732,7 @@ async function openOnboardingBuild() {
 			return;
 		if (!isCurrent()) return;
 		selectedProject.value = project;
-		if (
-			!isDraft &&
-			canAutoSend() &&
-			(await reserveOnboardingBuildSend(handoff.id)) &&
-			canAutoSend()
-		) {
+		if (canAutoSend() && (await reserveOnboardingBuildSend(id)) && canAutoSend()) {
 			if (!isCurrent() || selectedProject.value !== project) return;
 			try {
 				const result = await handleSubmit(
@@ -809,31 +762,16 @@ async function openOnboardingBuild() {
 			}
 			if (openedThread) return;
 		}
-		// Draft handoffs and declined builds keep the prompt available for manual submission.
+		// Keep the prompt in the composer if automatic submission was unavailable.
 		isOpeningOnboardingThread.value = false;
-		isClaimingOnboardingBuild.value = false;
 		await nextTick();
 		const input = chatInputRef.value;
 		if (!isCurrent() || !input || input.isDirty() || selectedProject.value !== project) return;
-		if (isDraft) {
-			activeDraft = {
-				hash: onboardingHash,
-				source: prompt,
-				owner,
-				instanceId,
-				edits: instanceId ? openOnboardingDraftEdits(instanceId, owner, handoff.id) : undefined,
-			};
-		}
-		input.setPrefill({
-			text: prompt,
-			prefillType: isDraft ? 'cloud_onboarding_draft' : 'cloud_onboarding_build',
-		});
-		if (isDraft && activeDraft?.edits?.text) input.setText(activeDraft.edits.text);
+		input.setPrefill({ text: prompt, prefillType: 'cloud_onboarding_build' });
 	} catch (error) {
 		if (!isCurrent()) return;
 		const expired = error instanceof ResponseError && error.httpStatusCode === 404;
 		if (expired) {
-			clearOnboardingDraftEdits(rootStore.instanceId, owner, handoff.id);
 			await router.replace({ hash: '', state: { cloudOnboardingBuild: null } });
 		}
 		toast.showMessage({
@@ -845,7 +783,6 @@ async function openOnboardingBuild() {
 		});
 	} finally {
 		if (!openedThread) isOpeningOnboardingThread.value = false;
-		isClaimingOnboardingBuild.value = false;
 	}
 }
 
@@ -1159,17 +1096,15 @@ async function handleWorkflowPreviewExampleUse(
 					/>
 					<WorkflowBuilderUnavailableNotice v-if="!settingsStore.isWorkflowBuilderAvailable" />
 					<LimitedModeNotice />
-					<!-- Experiment cleanup (162_onboarding_builds_prompt): remove @onboarding-draft-edited and restore :is-submitting="isStartingThread". -->
 					<InstanceAiInput
 						ref="chatInputRef"
-						:is-submitting="isStartingThread || isClaimingOnboardingBuild"
+						:is-submitting="isStartingThread"
 						:is-out-of-credits="isOutOfCredits"
 						:is-workflow-builder-available="settingsStore.isWorkflowBuilderAvailable"
 						:mentions-enabled="mentionsEnabled"
 						:mention-project-id="selectedProject"
 						@submit="handleSubmit"
 						@content-change="composerHasContent = $event"
-						@onboarding-draft-edited="updateOnboardingDraft"
 					>
 						<template #footer-after-menu>
 							<ApprovalModeSelector />
@@ -1240,10 +1175,9 @@ async function handleWorkflowPreviewExampleUse(
 					/>
 					<WorkflowBuilderUnavailableNotice v-if="!settingsStore.isWorkflowBuilderAvailable" />
 					<LimitedModeNotice />
-					<!-- Experiment cleanup (162_onboarding_builds_prompt): remove @onboarding-draft-edited and restore :is-submitting="isStartingThread". -->
 					<InstanceAiInput
 						ref="chatInputRef"
-						:is-submitting="isStartingThread || isClaimingOnboardingBuild"
+						:is-submitting="isStartingThread"
 						:is-out-of-credits="isOutOfCredits"
 						:is-workflow-builder-available="settingsStore.isWorkflowBuilderAvailable"
 						:mentions-enabled="mentionsEnabled"
@@ -1259,7 +1193,6 @@ async function handleWorkflowPreviewExampleUse(
 						@submit="handleSubmit"
 						@workflow-preview="handleWorkflowPreview"
 						@content-change="composerHasContent = $event"
-						@onboarding-draft-edited="updateOnboardingDraft"
 					>
 						<template #footer-after-menu>
 							<ApprovalModeSelector />

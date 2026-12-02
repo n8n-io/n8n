@@ -1,5 +1,5 @@
 // Experiment cleanup (162_onboarding_builds_prompt)
-import { parseOnboardingHandoff } from '@/features/ai/instanceAi/onboardingHandoff';
+import { getOnboardingBuildId } from '@/features/ai/instanceAi/onboardingHandoff';
 // EOF Experiment cleanup
 
 // Strips an existing `redirect` query param to avoid infinite-redirect nesting.
@@ -8,7 +8,7 @@ export function getSanitizedCurrentPath(route: { fullPath: string }): string {
 	url.searchParams.delete('redirect');
 	// Experiment cleanup (162_onboarding_builds_prompt)
 	// Retain the Cloud handoff after sign-in.
-	if (url.pathname === '/assistant' && parseOnboardingHandoff(url.hash))
+	if (url.pathname === '/assistant' && getOnboardingBuildId(url.hash))
 		return `${url.pathname}${url.search}${url.hash}`;
 	// EOF Experiment cleanup
 	return `${url.pathname}${url.search}`;

@@ -32,10 +32,7 @@ function claimFor(id: string): Claim {
 	return inMemoryClaim;
 }
 
-export async function claimOnboardingBuild(
-	baseUrl: string,
-	id: string,
-): Promise<{ prompt: string; intent?: 'draft' }> {
+export async function claimOnboardingBuild(baseUrl: string, id: string): Promise<string> {
 	const { claimId } = claimFor(id);
 	const result: unknown = await post(baseUrl, '/cloud/proxy/onboarding-prompt/claim', {
 		id,
@@ -48,13 +45,12 @@ export async function claimOnboardingBuild(
 		typeof result.prompt !== 'string' ||
 		!result.prompt.trim() ||
 		result.prompt.length > 16000 ||
-		('intent' in result && result.intent !== 'draft')
+		!('intent' in result) ||
+		result.intent !== 'build'
 	) {
 		throw new Error('Invalid onboarding prompt response');
 	}
-	return 'intent' in result
-		? { prompt: result.prompt, intent: 'draft' }
-		: { prompt: result.prompt };
+	return result.prompt;
 }
 
 /** A duplicated tab can inherit session storage. Both tabs must honor the same send receipt. */

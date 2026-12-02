@@ -2204,9 +2204,8 @@ export const INSTANCE_AI_PREFILL_TYPES = [
 	'handoff_agent_change_request',
 	'handoff_migration_report',
 	// Experiment cleanup (162_onboarding_builds_prompt)
-	// Retain these values while stored messages can still contain this authorship.
+	// Retain this value while stored messages can still contain this authorship.
 	'cloud_onboarding_build',
-	'cloud_onboarding_draft',
 	// EOF Experiment cleanup
 	'template_adjustment',
 	'template_example',
