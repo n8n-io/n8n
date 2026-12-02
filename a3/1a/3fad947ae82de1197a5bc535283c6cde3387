@@ -1,0 +1,48 @@
+packages/cli/src/modules/n8n-packages/entities/preference/__tests__/preference.serializer.test.ts
+  s_1b3760c92ccdfb::t_350beb5d5f9336 43-44,49
+packages/cli/src/public-api/v1/handlers/n8n-packages/spec/paths/importPackage.generated.yml
+  ai_agent 20,51
+packages/@n8n/cli/src/commands/package/export.ts
+  s_1b3760c92ccdfb::t_2a22771575f60d 52
+packages/cli/test/integration/public-api/n8n-packages-preferences.test.ts
+  s_1b3760c92ccdfb::t_2f2c6af38b550d 169
+  s_1b3760c92ccdfb::t_2a22771575f60d 3,33,158-168,170-182
+packages/cli/src/modules/n8n-packages/entities/preference/preference.importer.ts
+  s_1b3760c92ccdfb::t_350beb5d5f9336 104
+packages/cli/src/public-api/v1/controllers/openapi/n8n-packages.openapi.ts
+  s_1b3760c92ccdfb::t_2a22771575f60d 29,92-93
+packages/@n8n/cli/docs/commands/package.md
+  s_1b3760c92ccdfb::t_2a22771575f60d 309-310,314,316,356-357
+packages/cli/src/modules/n8n-packages/__tests__/preferences.integration.test.ts
+  s_1b3760c92ccdfb::t_854fe349045f39 224,226,240,242,245
+  s_1b3760c92ccdfb::t_9295423160652a 205-223,225,227-239,241,243-244,246-291,352,355,362-364,366
+  s_1b3760c92ccdfb::t_743b1bc53cc66a 358-360
+packages/@n8n/cli/README.md
+  s_1b3760c92ccdfb::t_2a22771575f60d 143-144,151
+packages/@n8n/backend-services/src/services/ai-preference.md
+  s_1b3760c92ccdfb::t_2a22771575f60d 249-251
+packages/@n8n/api-types/src/dto/packages/export-package-request.openapi.ts
+  s_1b3760c92ccdfb::t_2a22771575f60d 6,10
+packages/@n8n/backend-services/src/services/ai-preference.service.ts
+  s_1b3760c92ccdfb::t_350beb5d5f9336 423,435
+packages/cli/src/public-api/v1/handlers/n8n-packages/spec/paths/exportPackage.generated.yml
+  ai_agent 31,51,54
+packages/@n8n/api-types/src/dto/packages/import-package-request.openapi.ts
+  s_1b3760c92ccdfb::t_2a22771575f60d 15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "a31a3fad947ae82de1197a5bc535283c6cde3387",
+  "prompts": {},
+  "sessions": {
+    "s_1b3760c92ccdfb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20df9-cb98-7aa1-a82b-883694996695",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Arvin Ansari <arvin.ansari@n8n.io>"
+    }
+  }
+}

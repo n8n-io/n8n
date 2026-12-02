@@ -1,0 +1,27 @@
+packages/cli/src/executions/pre-execution-checks/__tests__/workflow-pre-execute.test.ts
+  s_55e34d7c67bbc2::t_020a4d7ea7c72b 68-75,82
+packages/cli/src/workflow-execute-additional-data.ts
+  s_55e34d7c67bbc2::t_020a4d7ea7c72b 446-447
+packages/cli/src/external-hooks.ts
+  s_55e34d7c67bbc2::t_020a4d7ea7c72b 166-167
+packages/cli/src/executions/pre-execution-checks/workflow-pre-execute.ts
+  s_55e34d7c67bbc2::t_020a4d7ea7c72b 16,48,84
+packages/cli/src/__tests__/workflow-execute-additional-data.test.ts
+  s_55e34d7c67bbc2::t_020a4d7ea7c72b 297
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "c8d65a130a294f37c43cf9c68fe8c22a41252bcb",
+  "prompts": {},
+  "sessions": {
+    "s_55e34d7c67bbc2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "00d2f96c-c453-4e3f-afb0-65e9b220dc63",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Uddish Verma <uddish.verma@n8n.io>"
+    }
+  }
+}
