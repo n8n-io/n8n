@@ -278,6 +278,47 @@ describe('SlackInteractionWebhooks', () => {
 		expect(slackInteractionWebhooks.getWebhookExecutionDataArgs).toBeNull();
 	});
 
+	it.each(['n8n-nodes-base.slackTool', 'n8n-nodes-base.slackHitlTool'])(
+		'routes a %s node into the shared resume',
+		async (nodeType) => {
+			const reference = buildHitlCallbackReference('1', 'a', TEST_HMAC_SECRET);
+			const req = createRequest(reference);
+			const { res } = createResponse();
+			executionPersistence.findSingleExecution.mockResolvedValue(
+				waitingExecutionWithNode('node-1', 'SlackNode', nodeType),
+			);
+
+			const result = await slackInteractionWebhooks.executeWebhook(req, res);
+
+			expect(result).toEqual({ noWebhookResponse: true });
+			expect(slackInteractionWebhooks.getWebhookExecutionDataArgs).toMatchObject({
+				executionId: '1',
+				suffix: 'node-1',
+			});
+			const routedReq = slackInteractionWebhooks.getWebhookExecutionDataArgs!.req;
+			expect(isSlackInteractionRequest(routedReq)).toBe(true);
+		},
+	);
+
+	it.each([
+		'n8n-nodes-base.telegramTool',
+		'n8n-nodes-base.telegramHitlTool',
+		'n8n-nodes-base.gmailHitlTool',
+	])('responds 404 without resuming when the resumed node is %s', async (nodeType) => {
+		const reference = buildHitlCallbackReference('1', 'a', TEST_HMAC_SECRET);
+		const req = createRequest(reference);
+		const { res, status } = createResponse();
+		executionPersistence.findSingleExecution.mockResolvedValue(
+			waitingExecutionWithNode('node-1', 'SlackNode', nodeType),
+		);
+
+		const result = await slackInteractionWebhooks.executeWebhook(req, res);
+
+		expect(status).toHaveBeenCalledWith(404);
+		expect(result).toEqual({ noWebhookResponse: true });
+		expect(slackInteractionWebhooks.getWebhookExecutionDataArgs).toBeNull();
+	});
+
 	it('responds 404 without resuming when the resumed node has no id', async () => {
 		const reference = buildHitlCallbackReference('1', 'a', TEST_HMAC_SECRET);
 		const req = createRequest(reference);

@@ -39,7 +39,12 @@ export abstract class HitlInteractionWebhooks extends WaitingWebhooks {
 	/** Reads the callback reference from the raw HTTP body, or an empty string if it has none. */
 	protected abstract readReference(req: WaitingWebhookRequest): Promise<string>;
 
-	/** The node type this route is allowed to resume (e.g. 'n8n-nodes-base.slack'). */
+	/**
+	 * The platform node this route may resume, for example `n8n-nodes-base.slack`.
+	 * The route also resumes `${platformNodeType}Tool` and `${platformNodeType}HitlTool`.
+	 * An AI Agent calls the tool node. The HITL tool node adds a Send and Wait gate.
+	 * Both variants share this interaction webhook with the platform node.
+	 */
 	protected abstract readonly platformNodeType: string;
 
 	/**
@@ -145,7 +150,15 @@ export abstract class HitlInteractionWebhooks extends WaitingWebhooks {
 			engineResume,
 		}: ValidatedCallback & { engineResume?: EngineV2ResumeRequest },
 	): Promise<IWebhookResponseCallbackData> {
-		if (node.type !== this.platformNodeType) return this.reject(res, 404);
+		// Accept the platform node, its tool variant, and its HITL tool variant.
+		// Reject every other node type, including another platform's tool.
+		if (
+			node.type !== this.platformNodeType &&
+			node.type !== `${this.platformNodeType}Tool` &&
+			node.type !== `${this.platformNodeType}HitlTool`
+		) {
+			return this.reject(res, 404);
+		}
 
 		// The resume routes on the node id as the webhook suffix. Execution snapshots are frozen
 		// copies that can predate id enforcement, and an id-less node resolves to an empty suffix.
