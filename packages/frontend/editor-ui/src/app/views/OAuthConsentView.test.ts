@@ -1,6 +1,7 @@
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore, waitAllPromises } from '@/__tests__/utils';
 import { useConsentStore } from '@/app/stores/consent.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import type { ConsentDetailsPicker } from '@n8n/rest-api-client/api/consent';
 import type { IUser } from '@n8n/rest-api-client/api/users';
 import { useUsersStore } from '@n8n/stores/users.store';
@@ -749,8 +750,13 @@ describe('OAuthConsentView', () => {
 			const gatewayDetails = {
 				...scopedDetails,
 				scopes: ['workflow:read', 'aiGateway:token'],
-				scopeDetails: { 'aiGateway:token': { dailySpendLimitUsd: 5 } },
 			};
+
+			beforeEach(() => {
+				mockedStore(useSettingsStore).moduleSettings = {
+					mcp: { gatewayCreditsDailyLimitUsd: 5 },
+				} as ReturnType<typeof useSettingsStore>['moduleSettings'];
+			});
 
 			const useDetails = (details: ConsentDetailsPicker) => {
 				consentStore.consentDetails = details;
@@ -771,8 +777,9 @@ describe('OAuthConsentView', () => {
 				);
 			});
 
-			it('should warn without a limit when the details do not include one', async () => {
-				useDetails({ ...gatewayDetails, scopeDetails: undefined });
+			it('should warn without a limit when the MCP settings do not include one', async () => {
+				mockedStore(useSettingsStore).moduleSettings = {};
+				useDetails(gatewayDetails);
 
 				const { getByTestId } = renderComponent();
 				await waitAllPromises();

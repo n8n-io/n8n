@@ -151,14 +151,6 @@ describe('McpProtectedResource', () => {
 			expect(scopes).toContain('workflow:read');
 		});
 
-		it('shows the daily limit on the consent screen', async () => {
-			mcpSettingsService.getGatewayCreditsDailyLimitUsd.mockResolvedValue(12.5);
-
-			expect(await resource.getScopeDetails()).toEqual({
-				'aiGateway:token': { dailySpendLimitUsd: 12.5 },
-			});
-		});
-
 		it('is withheld while Gateway credits are disabled', async () => {
 			Container.set(AiGatewayService, mock<AiGatewayService>({ isEnabled: () => false }));
 

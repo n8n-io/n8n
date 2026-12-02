@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export type { ConsentRefusal, ConsentScopeDetails, ConsentUiHints } from '@n8n/inbound-auth';
+export type { ConsentRefusal, ConsentUiHints } from '@n8n/inbound-auth';
 
 /**
  * Why a resource refused a person, with the names that the refusal screen shows. The consent

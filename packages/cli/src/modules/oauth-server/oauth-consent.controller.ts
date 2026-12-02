@@ -71,7 +71,6 @@ export class OAuthConsentController {
 					scopes: consentDetails.scopes,
 					previousScopes: consentDetails.previousScopes,
 					scopeTools: consentDetails.scopeTools,
-					scopeDetails: consentDetails.scopeDetails,
 					uiHints: consentDetails.uiHints,
 					isFirstParty: consentDetails.isFirstParty,
 				},

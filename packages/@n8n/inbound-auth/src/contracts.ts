@@ -18,12 +18,6 @@ export interface ConsentUiHints {
 	consentType?: string;
 }
 
-/** Facts about a scope that the consent screen shows next to it, such as a spending limit. */
-export interface ConsentScopeDetails {
-	/** What the grant can spend each day, in USD. */
-	dailySpendLimitUsd?: number;
-}
-
 /** Why a resource refused a user, for the refusal screen of the consent page. */
 export interface ConsentRefusal {
 	/** A reason the frontend resolves to copy, for the `consentType` of the resource. */
@@ -100,8 +94,6 @@ export interface ProtectedResource {
 		scopes: string[],
 		redirectUris: readonly string[],
 	): string[] | Promise<string[]>;
-	/** Details the consent screen shows for some scopes, keyed by scope. */
-	getScopeDetails?(user: ResourceUser): Promise<Record<string, ConsentScopeDetails>>;
 
 	/** Tool names unlocked by each grantable scope, for display on the consent screen. */
 	getScopeTools?(): Record<string, string[]> | Promise<Record<string, string[]>>;

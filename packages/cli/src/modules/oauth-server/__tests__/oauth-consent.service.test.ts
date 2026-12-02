@@ -278,7 +278,6 @@ describe('OAuthConsentService', () => {
 					requestOnlyScopes: [],
 					narrowScopesForClient: (scopes: string[]) => scopes,
 					getScopeTools: async () => scopeTools,
-					getScopeDetails: async () => ({}),
 				});
 				protectedResourceRegistry.getDefaultResource.mockReturnValue(resource);
 				protectedResourceRegistry.getByResourceUrl.mockResolvedValue(resource);
@@ -995,30 +994,6 @@ describe('OAuthConsentService', () => {
 			expect(authorizationCodeService.createAuthorizationCode).not.toHaveBeenCalled();
 		});
 
-		it('returns null when the resource has scopes but none are grantable for this request', async () => {
-			protectedResourceRegistry.getByResourceUrl.mockResolvedValue({
-				isFirstParty: true,
-				scopes: ['workflow:read', 'aiGateway:token'],
-				requestOnlyScopes: ['aiGateway:token'],
-				// The client's redirect URIs do not qualify for the only scope it asked for.
-				narrowScopesForClient: (scopes: string[]) =>
-					scopes.filter((scope) => scope !== 'aiGateway:token'),
-				authorize: async () => true,
-			} as unknown as ProtectedResource);
-			userConsentRepository.findGrant.mockResolvedValue({
-				scope: ['workflow:read'],
-			} as unknown as UserConsent);
-
-			const result = await service.tryReuseConsent(mock<User>({ id: 'user-1' }), {
-				...sessionPayload,
-				requestedScopes: ['aiGateway:token'],
-			});
-
-			expect(result).toBeNull();
-			expect(userConsentRepository.saveGrant).not.toHaveBeenCalled();
-			expect(authorizationCodeService.createAuthorizationCode).not.toHaveBeenCalled();
-		});
-
 		it('reuses a consent that predates a newly supported scope, without granting it', async () => {
 			// An upgrade can widen the supported set (communityPackage:install). A
 			// stored consent must neither be invalidated by that — the picker
@@ -1298,28 +1273,6 @@ describe('OAuthConsentService', () => {
 			const result = await service.getConsentDetails('t', mock<User>({ id: 'user-1' }));
 
 			expect(result).toMatchObject({ ok: true, scopes: ['workflow:read', REQUEST_ONLY] });
-		});
-
-		it('shows the details of the offered scopes only', async () => {
-			protectedResourceRegistry.getDefaultResource.mockReturnValue({
-				...resource,
-				getScopeDetails: async () => ({ [REQUEST_ONLY]: { dailySpendLimitUsd: 5 } }),
-			} as unknown as ProtectedResource);
-			oauthSessionService.verifySession.mockReturnValue({
-				...sessionPayload,
-				requestedScopes: ['workflow:read', REQUEST_ONLY],
-			});
-
-			const offered = await service.getConsentDetails('t', mock<User>({ id: 'user-1' }));
-			expect(offered).toMatchObject({
-				ok: true,
-				scopeDetails: { [REQUEST_ONLY]: { dailySpendLimitUsd: 5 } },
-			});
-
-			oauthSessionService.verifySession.mockReturnValue(sessionPayload);
-			const notOffered = await service.getConsentDetails('t', mock<User>({ id: 'user-1' }));
-			expect(notOffered).toMatchObject({ ok: true });
-			expect(notOffered).not.toHaveProperty('scopeDetails.aiGateway:token');
 		});
 	});
 });

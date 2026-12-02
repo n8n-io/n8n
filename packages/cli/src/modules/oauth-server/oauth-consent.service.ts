@@ -1,4 +1,4 @@
-import type { ConsentRefusalDetails, ConsentScopeDetails, ConsentUiHints } from '@n8n/api-types';
+import type { ConsentRefusalDetails, ConsentUiHints } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import type { User, OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -38,7 +38,6 @@ type ConsentDetailsResult =
 			previousScopes?: string[];
 			/** Tool names each scope unlocks, shown per scope group in the picker. */
 			scopeTools?: Record<string, string[]>;
-			scopeDetails?: Record<string, ConsentScopeDetails>;
 			/** Presentational hints for the consent screen, sourced from the target resource. */
 			uiHints?: ConsentUiHints;
 			/** Whether the requesting client is a trusted first-party client. */
@@ -124,7 +123,6 @@ export class OAuthConsentService {
 					scopes,
 					previousScopes: await this.previousScopes(user.id, client.id, scopes),
 					scopeTools: await resource.getScopeTools?.(),
-					scopeDetails: await this.scopeDetailsFor(resource, user, scopes),
 					uiHints: resource.uiHints,
 					isFirstParty: client.isFirstParty,
 				};
@@ -151,7 +149,6 @@ export class OAuthConsentService {
 				scopes,
 				previousScopes: await this.previousScopes(user.id, client.id, scopes),
 				scopeTools: await defaultResource?.getScopeTools?.(),
-				scopeDetails: await this.scopeDetailsFor(defaultResource, user, scopes),
 				uiHints: defaultResource?.uiHints,
 				isFirstParty: client.isFirstParty,
 			};
@@ -199,18 +196,6 @@ export class OAuthConsentService {
 		// Pass the client when the caller has loaded it, to save a query.
 		const client = loadedClient ?? (await this.oauthClientRepository.findById(clientId, {}));
 		return await resource.narrowScopesForClient(scopes, client?.redirectUris ?? []);
-	}
-
-	/** The scope details of the resource, limited to the scopes offered on this screen. */
-	private async scopeDetailsFor(
-		resource: ProtectedResource | undefined,
-		user: User,
-		scopes: string[],
-	): Promise<Record<string, ConsentScopeDetails> | undefined> {
-		const details = await resource?.getScopeDetails?.(user);
-		if (!details) return undefined;
-		const offered = Object.entries(details).filter(([scope]) => scopes.includes(scope));
-		return offered.length > 0 ? Object.fromEntries(offered) : undefined;
 	}
 
 	/**
@@ -469,10 +454,9 @@ export class OAuthConsentService {
 		// would never converge, because the picker preselects only the previously
 		// granted ones.
 		const consented = grantable.filter((scope) => consent.scope.includes(scope));
-		// Zero-scope resources (per-workflow MCP triggers) always grant `[]`. A resource
-		// with scopes re-prompts when nothing is left to reissue, also when none of its
-		// scopes are grantable for this request.
-		if (resource.scopes.length > 0 && consented.length === 0) return null;
+		// Zero-scope resources (per-workflow MCP triggers) always grant `[]`, so
+		// an empty intersection only blocks reuse when there were scopes to keep.
+		if (grantable.length > 0 && consented.length === 0) return null;
 
 		if (!(await resource.authorize(user))) {
 			this.logger.debug('Consent reuse skipped: user no longer authorized for resource', {

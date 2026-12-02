@@ -6,6 +6,7 @@ import {
 } from '@n8n/api-types';
 import { useConsentStore } from '@/app/stores/consent.store';
 import { useUsersStore } from '@n8n/stores/users.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useI18n } from '@n8n/i18n';
 import type { BaseTextKey } from '@n8n/i18n';
@@ -134,10 +135,12 @@ const trustRequired = computed(
 	() => !!clientDetails.value?.redirectUri && !clientDetails.value?.isFirstParty,
 );
 // Apps outside n8n spend Gateway credits with this scope, so the screen warns while it is ticked.
+// The daily limit comes from the MCP module settings, which every signed-in user loads.
+const settingsStore = useSettingsStore();
 const gatewayCreditsWarning = computed(() => {
 	if (!selectedScopes.value.includes(MCP_GATEWAY_TOKEN_SCOPE)) return null;
 	const clientName = clientDetails.value?.clientName ?? '';
-	const limit = clientDetails.value?.scopeDetails?.[MCP_GATEWAY_TOKEN_SCOPE]?.dailySpendLimitUsd;
+	const limit = settingsStore.moduleSettings.mcp?.gatewayCreditsDailyLimitUsd;
 	return limit === undefined
 		? i18n.baseText('oauth.consentView.gatewayCredits.warning.noLimit', {
 				interpolate: { clientName },

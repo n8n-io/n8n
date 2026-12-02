@@ -10,12 +10,7 @@ import { GlobalConfig } from '@n8n/config';
 import { INSTANCE_MCP_RESOURCE_ID } from '@n8n/constants';
 import { Container, Service } from '@n8n/di';
 
-import type {
-	ConsentScopeDetails,
-	ProtectedResource,
-	ResourcePrincipal,
-	ResourceUser,
-} from '@n8n/inbound-auth';
+import type { ProtectedResource, ResourcePrincipal, ResourceUser } from '@n8n/inbound-auth';
 import { UrlService } from '@n8n/backend-services';
 import { SkillsGate, SkillSyncFlagGate } from '@/modules/skills';
 import { AiGatewayService } from '@/services/ai-gateway.service';
@@ -244,16 +239,6 @@ export class McpProtectedResource implements ProtectedResource {
 			...this.mcpConfig.gatewayCreditsAllowedRedirectUris,
 			...(await this.mcpSettingsService.getGatewayCreditsAllowedRedirectUris()),
 		];
-	}
-
-	/** The daily limit that the consent screen shows for `aiGateway:token`. */
-	async getScopeDetails(): Promise<Record<string, ConsentScopeDetails>> {
-		if (!this.scopes.includes(GATEWAY_TOKEN_SCOPE)) return {};
-		return {
-			[GATEWAY_TOKEN_SCOPE]: {
-				dailySpendLimitUsd: await this.mcpSettingsService.getGatewayCreditsDailyLimitUsd(),
-			},
-		};
 	}
 
 	async isAvailable(): Promise<boolean> {
