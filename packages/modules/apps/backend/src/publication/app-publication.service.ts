@@ -8,6 +8,7 @@ import type { AppActor } from '../app-events';
 import type { App } from '../app.entity';
 import { AppRepository } from '../app.repository';
 import { AppHostService } from '../serving/app-host.service';
+import { AppShieldService } from '../shield/app-shield.service';
 import { appStorageLockSubKey } from '../storage/app-storage-lock';
 import { AppVersionRepository } from '../versions/app-version.repository';
 import { assertBuiltVersion } from '../versions/assert-built-version';
@@ -20,6 +21,7 @@ export class AppPublicationService {
 		private readonly hosts: AppHostService,
 		private readonly locks: DbLockService,
 		private readonly events: EventService,
+		private readonly shield: AppShieldService,
 	) {}
 
 	async assertCanPublish(projectId: string, appId: string, versionId: string) {
@@ -27,6 +29,7 @@ export class AppPublicationService {
 		const app = await this.apps.findInProject(projectId, appId);
 		if (!app) throw new NotFoundError('App not found.');
 		await this.assertPublishable(app, versionId);
+		await this.shield.assertVersionPasses(projectId, appId, versionId);
 	}
 
 	async publish(
@@ -37,6 +40,8 @@ export class AppPublicationService {
 		actor?: AppActor,
 	) {
 		this.assertValidIds(appId, versionId);
+		// The checks call external providers, so they run before the lock. A version does not change after it is saved.
+		if (versionId !== null) await this.shield.assertVersionPasses(projectId, appId, versionId);
 		const before = await this.locks.withLockContext(
 			DbLock.APPS_STORAGE,
 			async (ctx) => {

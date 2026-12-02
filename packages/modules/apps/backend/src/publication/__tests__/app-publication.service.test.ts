@@ -2,9 +2,12 @@ import { EventService } from '@n8n/backend-services';
 import { DbLockService } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
+import { AppShieldBlockedError } from '../../shield/app-shield-blocked.error';
+
 import { AppPublicationService } from '../app-publication.service';
 import { AppRepository } from '../../app.repository';
 import { AppHostService } from '../../serving/app-host.service';
+import { AppShieldService } from '../../shield/app-shield.service';
 import { AppVersionRepository } from '../../versions/app-version.repository';
 import type { App } from '../../app.entity';
 import type { AppVersion } from '../../versions/app-version.entity';
@@ -19,6 +22,7 @@ function setup() {
 	hosts.origin.mockReturnValue('https://sales.apps.example.com');
 	const locks = mock<DbLockService>();
 	const events = mock<EventService>();
+	const shield = mock<AppShieldService>();
 	locks.withLockContext.mockImplementation(async (_key, fn) => await fn({}));
 	apps.findInProject.mockResolvedValue(mock<App>({ id: appId }));
 	versions.findVersionById.mockResolvedValue(
@@ -30,11 +34,38 @@ function setup() {
 		hosts,
 		locks,
 		events,
-		service: new AppPublicationService(apps, versions, hosts, locks, events),
+		shield,
+		service: new AppPublicationService(apps, versions, hosts, locks, events, shield),
 	};
 }
 
 describe('AppPublicationService', () => {
+	it('runs the security checks before it takes the publication lock', async () => {
+		const { service, shield, locks, apps } = setup();
+		shield.assertVersionPasses.mockRejectedValue(
+			new AppShieldBlockedError({ threshold: 'high', findings: [], failures: [] }),
+		);
+
+		await expect(service.publish('project', appId, versionId)).rejects.toThrow(
+			AppShieldBlockedError,
+		);
+
+		expect(locks.withLockContext).not.toHaveBeenCalled();
+		expect(apps.setPublishedVersion).not.toHaveBeenCalled();
+	});
+
+	it('does not run the security checks to unpublish', async () => {
+		const { service, shield } = setup();
+		await service.publish('project', appId, null);
+		expect(shield.assertVersionPasses).not.toHaveBeenCalled();
+	});
+
+	it('runs the security checks in the publish precheck', async () => {
+		const { service, shield } = setup();
+		await service.assertCanPublish('project', appId, versionId);
+		expect(shield.assertVersionPasses).toHaveBeenCalledWith('project', appId, versionId);
+	});
+
 	it('publishes an explicitly selected version without advancing the draft', async () => {
 		const { service, apps } = setup();
 		await service.publish('project', appId, versionId);

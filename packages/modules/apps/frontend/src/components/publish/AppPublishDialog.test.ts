@@ -1,6 +1,7 @@
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import userEvent from '@testing-library/user-event';
 import { screen, waitFor } from '@testing-library/vue';
+import { ResponseError } from '@n8n/rest-api-client';
 import { flushPromises } from '@vue/test-utils';
 
 import { PUBLISHED_URL, testApp, testVersion } from '../../__tests__/fixtures';
@@ -88,6 +89,57 @@ describe('AppPublishDialog', () => {
 
 		expect(screen.getByTestId('app-publish-dialog-confirm')).toBeDisabled();
 		expect(screen.getByText('0/128')).toBeInTheDocument();
+	});
+
+	it('shows the security findings when n8n Shield blocks the publish', async () => {
+		vi.mocked(publishApp).mockRejectedValue(
+			new ResponseError('Security checks found issues in this app version.', {
+				httpStatusCode: 422,
+				meta: {
+					shield: {
+						threshold: 'high',
+						findings: [
+							{
+								provider: 'osv',
+								blocking: true,
+								severity: 'high',
+								title: 'lodash 4.17.20 has a known advisory',
+								description: 'Update lodash to 4.17.21 or later.',
+							},
+						],
+						failures: [],
+					},
+				},
+			}),
+		);
+		const { emitted } = renderComponent();
+
+		await userEvent.click(await screen.findByTestId('app-publish-dialog-confirm'));
+
+		expect(await screen.findByTestId('app-shield-findings')).toHaveTextContent(
+			'lodash 4.17.20 has a known advisory',
+		);
+		expect(screen.queryByTestId('app-publish-error')).not.toBeInTheDocument();
+		expect(emitted('update:open')).toBeUndefined();
+		// The findings come before the form, so the user sees them first.
+		expect(
+			screen
+				.getByTestId('app-shield-findings')
+				.compareDocumentPosition(screen.getByTestId('app-publish-name')) &
+				Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+	});
+
+	it('shows the plain error when the error meta is not a security report', async () => {
+		vi.mocked(publishApp).mockRejectedValue(
+			new ResponseError('Could not publish', { httpStatusCode: 422, meta: { shield: 'x' } }),
+		);
+		renderComponent();
+
+		await userEvent.click(await screen.findByTestId('app-publish-dialog-confirm'));
+
+		expect(await screen.findByTestId('app-publish-error')).toHaveTextContent('Could not publish');
+		expect(screen.queryByTestId('app-shield-findings')).not.toBeInTheDocument();
 	});
 
 	it('stays open and shows the error when the publish fails', async () => {

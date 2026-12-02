@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import {
+	appShieldReportSchema,
 	appVersionDescriptionSchema,
 	appVersionNameSchema,
 	type AppPublishPreviewResource,
+	type AppShieldReport,
 	type AppResponse,
 	type AppVersionResponse,
 } from '@n8n/api-types';
@@ -18,12 +20,14 @@ import {
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
+import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 
 import { getAppPublishPreview, publishApp } from '../../apps.api';
 import AppLinkField from './AppLinkField.vue';
 import AppPublishResources from './AppPublishResources.vue';
+import AppShieldFindings from './AppShieldFindings.vue';
 import AppProjectAccessNote from './AppProjectAccessNote.vue';
 
 const NAME_MAX_LENGTH = appVersionNameSchema.maxLength ?? 128;
@@ -46,6 +50,8 @@ const resources = ref<AppPublishPreviewResource[]>([]);
 const loadingResources = ref(false);
 const resourcesLoadFailed = ref(false);
 const publishError = ref<string | null>(null);
+const shieldReport = ref<AppShieldReport | null>(null);
+const shieldFindings = useTemplateRef<HTMLElement>('shieldFindings');
 
 const pendingResources = computed(() =>
 	resources.value.filter(({ published, hasChanges }) => !published || hasChanges),
@@ -85,8 +91,16 @@ function reset() {
 	description.value = props.version.description ?? '';
 	publishResources.value = true;
 	publishError.value = null;
+	shieldReport.value = null;
 	resources.value = [];
 	void loadResources();
+}
+
+/** n8n Shield sends its findings in the error `meta` when it blocks a publish. */
+function toShieldReport(error: unknown): AppShieldReport | null {
+	if (!(error instanceof ResponseError)) return null;
+	const parsed = appShieldReportSchema.safeParse(error.meta?.shield);
+	return parsed.success ? parsed.data : null;
 }
 
 async function publish() {
@@ -103,6 +117,12 @@ async function publish() {
 		);
 		open.value = false;
 	} catch (error) {
+		shieldReport.value = toShieldReport(error);
+		// The findings render above the form, which can be out of view after the user scrolls down.
+		if (shieldReport.value) {
+			await nextTick();
+			shieldFindings.value?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+		}
 		publishError.value =
 			error instanceof Error && error.message ? error.message : i18n.baseText('apps.publish.error');
 		void loadResources();
@@ -122,6 +142,9 @@ watch(open, (isOpen) => isOpen && reset(), { immediate: true });
 		data-test-id="app-publish-dialog"
 	>
 		<N8nDialogBody :class="$style.body">
+			<div v-if="shieldReport" ref="shieldFindings">
+				<AppShieldFindings :report="shieldReport" />
+			</div>
 			<N8nInputLabel
 				:label="i18n.baseText('apps.publish.dialog.name')"
 				input-name="app-publish-name"
@@ -177,7 +200,11 @@ watch(open, (isOpen) => isOpen && reset(), { immediate: true });
 			>
 				{{ i18n.baseText('apps.publish.dialog.resources.loadError') }}
 			</N8nCallout>
-			<N8nCallout v-if="publishError" theme="danger" data-test-id="app-publish-error">
+			<N8nCallout
+				v-if="publishError && !shieldReport"
+				theme="danger"
+				data-test-id="app-publish-error"
+			>
 				{{ publishError }}
 			</N8nCallout>
 		</N8nDialogBody>
