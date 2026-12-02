@@ -110,11 +110,11 @@ const changedDefaultRows = computed(() => {
 	}));
 });
 
-// "All parameters are set" would contradict the values that did not carry over.
+// Say so when values did not carry over, so "All parameters are set" does not stand alone.
 const headlineKey = computed(() => {
 	if (hasIssues.value) return 'nodeSettings.versionChange.setHighlighted';
 	return setAsideRows.value.length > 0
-		? 'nodeSettings.versionChange.updated'
+		? 'nodeSettings.versionChange.allSetSomeDropped'
 		: 'nodeSettings.versionChange.allSet';
 });
 </script>

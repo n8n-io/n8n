@@ -142,6 +142,8 @@ const changedDefaults: NodeVersionChange['changedDefaults'] = [
 
 const RED_HEADLINE = 'Updated to version 2. Set the highlighted parameters below.';
 const GREEN_HEADLINE = 'Updated to version 2. All parameters are set.';
+const GREEN_DROPPED_HEADLINE =
+	"Updated to version 2. All parameters are set. Some values didn't carry over - see below.";
 const CLOSING_LINE = 'This version can also change how the node behaves.';
 
 const renderComponent = createComponentRenderer(NodeVersionChangeBanner);
@@ -235,8 +237,7 @@ describe('NodeVersionChangeBanner', () => {
 		const { getByTestId } = renderBanner({ setAside, changedDefaults });
 
 		const banner = getByTestId('node-version-change-banner');
-		expect(banner).toHaveTextContent('Updated to version 2.');
-		expect(banner).not.toHaveTextContent(GREEN_HEADLINE);
+		expect(banner).toHaveTextContent(GREEN_DROPPED_HEADLINE);
 		expect(banner).toHaveTextContent(CLOSING_LINE);
 		expect(banner.querySelectorAll('details')).toHaveLength(2);
 	});
