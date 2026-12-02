@@ -253,6 +253,22 @@ either. The policy still enforces its rule, because evaluation matches type name
 cannot make a filtered-out node available. One exception: a write rejects a `package` rule on `n8n-creds-base`, because no package
 can ever provide it.
 
+A project `allow` rule can also be useless. When the instance policy denies every type for which
+the rule is the first match, the project policy cannot re-allow them. The write returns a
+`blockedByInstance` warning for that rule. The warning applies to project scope only, because
+the instance has no higher scope. A rule that the instance cuts in part gets no warning. An
+instance `delegate` gets no warning either. The check uses the same type resolution as the
+evaluator, including tool variants. The warning has no instance rule id, because a project admin
+cannot read the instance policy. It shows what `GET .../project/access` already shows: whether
+the instance denies a type. Nothing is stored. Every request computes the warning from the
+current instance policy. A policy document write has no project, so it never returns
+`blockedByInstance`.
+
+Every policy `GET` returns the same `warnings` as the matching `PUT`, for both kinds and in the
+admin and public APIs. The `GET` lints the flattened rules of the scope in evaluation order. A
+`PUT` edits a scope that has one attached document, so both lists agree for every policy that a
+`PUT` can edit. A `GET` does not validate the stored rules, and so it never rejects them.
+
 ### Reading it on the execution path
 
 `workflowStart` runs for every execution and every sub-execution, under a 250 ms deadline it
@@ -287,9 +303,10 @@ The module loads the snapshot in `init()`, before the process takes work. If tha
 fails, the process still boots: decisions read the database directly, under the same deadline,
 and the poll retries the load.
 
-The admin reads (`getEffectivePolicy`, behind the `GET` routes) read the database on purpose:
-the `version` they report is what the editor sends back as `expectedVersion`, so a stale read
-there would surface as a write conflict.
+The admin reads (`getEffectivePolicy`, behind the `GET` routes through
+`getEffectivePolicyWithWarnings`) read the database on purpose: the `version` they report is what
+the editor sends back as `expectedVersion`, so a stale read there would surface as a write
+conflict. The instance policy that the `blockedByInstance` check needs is read the same way.
 
 ### The access of each type at instance scope
 
@@ -512,6 +529,12 @@ through a sealed repository method, and the lint rule that guards that has no al
   asking — an OAuth authorize or revoke, the agents adapter, a log-streaming destination. There
   is no node type to evaluate there, and the credential's type is deliberately not a stand-in,
   so the decryption goes through.
+- **A project read with an `allow` rule costs one more read.** It reads the instance policy
+  without a cache and checks every known type against the project's rules. A project with no
+  `allow` rule skips both.
+- **Two cases of `blockedByInstance` are imprecise.** A package `allow` that the instance cuts in
+  part gets no warning. A package or `extends` `allow` that also covers a tool variant, which an
+  instance `name ...Tool` rule allows, can still get the warning.
 - **A policy change reaches other processes after the pubsub command, or within 30
   seconds.** The command normally takes effect about 300 ms after the last write. If a process
   misses it, the fingerprint poll finds the change on its next run.
@@ -546,7 +569,7 @@ through a sealed repository method, and the lint rule that guards that has no al
 | `policy-evaluator.ts`                             | Pure evaluation: first match per scope, then the instance ∩ project composition |
 | `policy-shadow-lint.ts`                           | Warns at write time about rules an earlier rule already covers                  |
 | `policy-access-changes.ts`                        | Places the rules for an access write, so that only the changed types move       |
-| `policy-rule-lint.ts`                             | Adds `notLoaded` warnings and merges all write-time warnings in rule order      |
+| `policy-rule-lint.ts`                             | Adds `notLoaded` and `blockedByInstance` warnings and merges all warnings in rule order |
 | `package-resolver.ts`                             | Resolves a type's package per `kind`, for the `package` selector                |
 | `type-availability-policy.service.ts`             | Reads and writes the store, with versioning and row locks                       |
 | `type-availability-policy-snapshot.ts`            | Holds every scope in memory for decisions, and keeps it fresh                   |
