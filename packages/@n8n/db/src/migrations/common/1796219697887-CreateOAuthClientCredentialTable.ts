@@ -12,7 +12,7 @@ const tableName = 'oauth_client_credential';
  * key-based one, must fit without a change of the schema. The application
  * validates the value.
  */
-export class CreateOAuthClientCredentialTable1796154630223 implements ReversibleMigration {
+export class CreateOAuthClientCredentialTable1796219697887 implements ReversibleMigration {
 	async up({ schemaBuilder: { createTable, column }, tablePrefix }: MigrationContext) {
 		await createTable(tableName)
 			.withColumns(

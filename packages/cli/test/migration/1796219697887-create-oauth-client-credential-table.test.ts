@@ -10,7 +10,7 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { v7 as uuidv7 } from 'uuid';
 
-const MIGRATION_NAME = 'CreateOAuthClientCredentialTable1796154630223';
+const MIGRATION_NAME = 'CreateOAuthClientCredentialTable1796219697887';
 
 describe('CreateOAuthClientCredentialTable Migration', () => {
 	let dataSource: DataSource;

@@ -20,7 +20,7 @@ const trustedSourceComment =
  * incoming CASCADE FKs (codes, tokens, consents), and the DSL recreates the
  * table on SQLite. The columns are nullable, so SQLite adds them in place.
  */
-export class AddServiceAccountOwnerToOAuthClients1796154629573 implements ReversibleMigration {
+export class AddServiceAccountOwnerToOAuthClients1796219697237 implements ReversibleMigration {
 	async up({
 		escape,
 		runQuery,
