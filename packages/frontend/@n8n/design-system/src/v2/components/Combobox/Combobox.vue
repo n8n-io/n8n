@@ -356,6 +356,8 @@ function onClear() {
 		}
 
 		element.value = '';
+		// Dispatch an InputEvent so reka-ui updates its internal search term state.
+		element.dispatchEvent(new InputEvent('input', { bubbles: true, data: null }));
 		// openOnFocus opens the menu when focus moves to the input. Close it again.
 		element.focus();
 		onOpenUpdate(false);
