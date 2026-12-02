@@ -36,7 +36,6 @@ import {
 	N8nTooltip,
 	type ComboboxOptionBase,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import type {
 	ICustomTelemetryTag,
 	WorkflowSettings,
@@ -154,7 +153,9 @@ const executionLogicAllOptions = ref<Array<{ key: string; value: string; descrip
 ]);
 const timezones = ref<ComboboxOptionBase[]>([]);
 const workflowSettings = ref<IWorkflowSettings>({} as IWorkflowSettings);
-const credentialResolverSelectRef = ref<InstanceType<typeof N8nSelect> | null>(null);
+const credentialResolverOpen = ref(false);
+const credentialResolverFieldKey = ref(0);
+const CREATE_CREDENTIAL_RESOLVER = '__create_credential_resolver__';
 const originalBinaryMode = ref<undefined | WorkflowSettingsBinaryMode>(undefined);
 
 const {
@@ -192,6 +193,7 @@ const selectedResolverId = computed({
 			: undefined;
 	},
 	set(value: string | undefined) {
+		if (value === CREATE_CREDENTIAL_RESOLVER) return;
 		// Don't persist when the user (re)selects the system resolver — it's the
 		// implicit fallback already, and storing the id would tie the workflow to
 		// a specific seeded row.
@@ -888,8 +890,7 @@ function onErrorWorkflowSearchTerm(term: string) {
 }
 
 const handleCreateNewResolver = async () => {
-	// Close the dropdown first
-	credentialResolverSelectRef.value?.blur();
+	credentialResolverOpen.value = false;
 	await nextTick();
 
 	openCreateModal({
@@ -915,6 +916,38 @@ const handleEditResolver = async () => {
 		},
 	});
 };
+
+const credentialResolverItems = computed(() => {
+	const items: Array<{
+		value: string;
+		label: string;
+		icon?: 'plus';
+		onSelect?: (event: Event) => void;
+	}> = credentialResolvers.value.map((resolver) => ({
+		value: resolver.id,
+		label: resolver.name,
+	}));
+
+	if (canCreateCredentialResolver) {
+		items.push({
+			value: CREATE_CREDENTIAL_RESOLVER,
+			label: i18n.baseText('workflowSettings.credentialResolver.createNew'),
+			icon: 'plus',
+			onSelect: (event: Event) => {
+				event.preventDefault();
+				void handleCreateNewResolver();
+			},
+		});
+	}
+
+	return items;
+});
+
+function selectComboboxText(event: FocusEvent) {
+	// The field shows the selected label. Select that text so the next key starts a new search.
+	const target = event.target;
+	if (target instanceof HTMLInputElement) target.select();
+}
 
 const convertToHMS = (num: number): ITimeoutHMS => {
 	if (num > 0) {
@@ -1271,6 +1304,8 @@ onMounted(async () => {
 		!credentialResolvers.value.some((r) => r.id === workflowSettingsData.credentialResolverId)
 	) {
 		workflowSettings.value.credentialResolverId = undefined;
+		// The field already rendered the missing id. Remount it so it shows the fallback label.
+		credentialResolverFieldKey.value += 1;
 	}
 
 	timeoutHMS.value = convertToHMS(workflowSettingsData.executionTimeout);
@@ -1445,38 +1480,32 @@ onBeforeUnmount(() => {
 						</ElCol>
 						<ElCol :span="14" class="ignore-key-press-canvas">
 							<div :class="$style['credential-resolver-container']">
-								<N8nSelect
-									ref="credentialResolverSelectRef"
+								<!-- Clearing the field sends Escape. Stop it on the field so the dialog stays open. -->
+								<N8nCombobox2
+									:key="credentialResolverFieldKey"
 									v-model="selectedResolverId"
+									v-model:open="credentialResolverOpen"
+									:items="credentialResolverItems"
 									:placeholder="i18n.baseText('workflowSettings.credentialResolver.placeholder')"
-									filterable
+									size="medium"
 									clearable
 									:disabled="
 										readOnlyEnv || !workflowPermissions.update || !canListCredentialResolvers
 									"
-									:limit-popper-width="true"
 									data-test-id="workflow-settings-credential-resolver"
+									@focusin="selectComboboxText"
+									@keydown.escape.stop
 								>
-									<N8nOption
-										v-for="resolver in credentialResolvers"
-										:key="resolver.id"
-										:label="resolver.name"
-										:value="resolver.id"
-									>
-									</N8nOption>
-									<template v-if="canCreateCredentialResolver" #footer>
-										<button
-											type="button"
-											:class="$style['create-new-button']"
-											:disabled="readOnlyEnv || !workflowPermissions.update"
+									<template #item-label="{ item }">
+										<span
+											v-if="item.value === CREATE_CREDENTIAL_RESOLVER"
 											data-test-id="workflow-settings-credential-resolver-create-new"
-											@click="handleCreateNewResolver"
 										>
-											<N8nIcon size="xsmall" icon="plus" />
-											{{ i18n.baseText('workflowSettings.credentialResolver.createNew') }}
-										</button>
+											{{ item.label }}
+										</span>
+										<template v-else>{{ item.label }}</template>
 									</template>
-								</N8nSelect>
+								</N8nCombobox2>
 								<N8nIconButton
 									v-if="isSelectedResolverEditable && canUpdateCredentialResolver"
 									variant="ghost"
@@ -2429,33 +2458,10 @@ onBeforeUnmount(() => {
 .credential-resolver-container {
 	display: flex;
 	align-items: center;
-}
 
-.create-new-button {
-	display: flex;
-	width: 100%;
-	gap: var(--spacing--3xs);
-	align-items: center;
-	font-weight: var(--font-weight--medium);
-	padding: var(--spacing--xs) var(--spacing--md);
-	background-color: var(--color--background--light-2);
-	color: var(--color--text--shade-1);
-
-	border: 0;
-	border-top: var(--border);
-	box-shadow: var(--shadow--light);
-	clip-path: inset(-12px 0 0 0);
-
-	&:not([disabled]) {
-		cursor: pointer;
-		&:hover {
-			color: var(--color--primary);
-		}
-	}
-
-	&[disabled] {
-		opacity: 0.5;
-		cursor: not-allowed;
+	> :first-child {
+		flex: 1;
+		min-width: 0;
 	}
 }
 </style>
