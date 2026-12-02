@@ -97,7 +97,7 @@ export const PROVIDER_CAPABILITIES: Record<string, ProviderCapabilities> = {
 		attachments: { image: true, pdf: true, audio: false },
 	},
 	google: {
-		thinking: false,
+		thinking: 'reasoningEffort',
 		promptCaching: false,
 		webSearch: false,
 		providerTools: [],
@@ -196,9 +196,53 @@ const DEFAULT_PROVIDER_CAPABILITIES: ProviderCapabilities = {
 	attachments: NO_ATTACHMENTS,
 };
 
+const VERTEX_MAAS_MODEL_PREFIXES = [
+	'deepseek-ai/deepseek-',
+	'google/gemma-',
+	'meta/llama-',
+	'minimax/minimax-',
+	'moonshotai/kimi-',
+	'openai/gpt-oss-',
+	'qwen/qwen',
+	'zai-org/glm-',
+];
+
+/** Keep saved Google Vertex models usable when catalog metadata is unavailable. */
+export function resolveGoogleVertexSdk(model: string, sdk?: string): string | undefined {
+	if (sdk !== undefined) return sdk;
+	if (model.startsWith('gemini-')) return '@ai-sdk/google-vertex';
+	if (model.startsWith('claude-')) return '@ai-sdk/google-vertex/anthropic';
+	if (model.startsWith('mistral-') || model.startsWith('codestral-')) return '@ai-sdk/mistral';
+	if (
+		model.startsWith('xai/grok-') ||
+		(model.endsWith('-maas') &&
+			VERTEX_MAAS_MODEL_PREFIXES.some((prefix) => model.startsWith(prefix)))
+	) {
+		return '@ai-sdk/openai-compatible';
+	}
+	return undefined;
+}
+
+/** Map a Google Vertex model name (or catalog SDK) to its underlying provider key. */
+export function getGoogleVertexUnderlyingProvider(model: string, sdk?: string): string {
+	switch (resolveGoogleVertexSdk(model, sdk)) {
+		case '@ai-sdk/google-vertex':
+			return 'google';
+		case '@ai-sdk/google-vertex/anthropic':
+			return 'google-vertex-anthropic';
+		case '@ai-sdk/mistral':
+			return 'mistral';
+		default:
+			return 'google-vertex';
+	}
+}
+
 export function isGoogleVertexAnthropicModel(modelId: string): boolean {
 	const { provider, model } = splitModelId(modelId);
-	return provider === 'google-vertex' && model.startsWith('claude-');
+	return (
+		provider === 'google-vertex' &&
+		getGoogleVertexUnderlyingProvider(model) === 'google-vertex-anthropic'
+	);
 }
 
 export function isOpenRouterAnthropicModel(modelId: string): boolean {
@@ -247,10 +291,8 @@ function lookupCapabilityProfile(
 	const provider = rawProvider.split('.')[0] || rawProvider;
 
 	if (provider === 'google-vertex') {
-		if (model.startsWith('gemini-')) return PROVIDER_CAPABILITIES.google;
-		if (model.startsWith('claude-')) return PROVIDER_CAPABILITIES['google-vertex-anthropic'];
-		if (model.startsWith('mistral-')) return PROVIDER_CAPABILITIES.mistral;
-		return undefined;
+		const underlying = getGoogleVertexUnderlyingProvider(model);
+		return underlying !== 'google-vertex' ? getOwnProviderCapabilities(underlying) : undefined;
 	}
 
 	return getOwnProviderCapabilities(provider);

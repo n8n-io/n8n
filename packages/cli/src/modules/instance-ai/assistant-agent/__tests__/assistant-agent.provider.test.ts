@@ -2,7 +2,6 @@ import { ModelStreamStallError, type Workspace } from '@n8n/agents';
 import {
 	ASSISTANT_TRACE_EVENT,
 	ASSISTANT_WORKFLOWS_ARCHIVED_EVENT,
-	resolveModelCapabilities,
 	type InstanceAiEvent,
 } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
@@ -95,7 +94,6 @@ function setup() {
 		name: 'assistant',
 		snapshot: {
 			model: { provider: 'anthropic', name: 'claude-sonnet' },
-			modelCapabilities: resolveModelCapabilities('anthropic/claude-sonnet'),
 		},
 	};
 	const agentFactory = mock<AssistantAgentFactory>();
@@ -702,9 +700,6 @@ describe('AssistantAgentProvider', () => {
 				// The model capabilities of the built agent decide, as for the file store of the runtime.
 				agent.snapshot.model.provider = modelProvider;
 				agent.snapshot.model.name = modelName;
-				agent.snapshot.modelCapabilities = resolveModelCapabilities(
-					`${modelProvider}/${modelName}`,
-				);
 
 				await provider.prepareTurn(startTurn());
 

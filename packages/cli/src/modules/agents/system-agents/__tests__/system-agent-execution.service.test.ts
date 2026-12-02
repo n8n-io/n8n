@@ -129,7 +129,6 @@ function setup(
 			fileStore: vi.fn(),
 			snapshot: {
 				model: { provider: 'anthropic', name: null },
-				modelCapabilities: resolveModelCapabilities('anthropic'),
 			},
 		} as unknown as SystemAgentTurnHandle['agent'],
 		input: 'model input',
@@ -1111,7 +1110,6 @@ describe('SystemAgentExecutionService', () => {
 			const { service, handle, attachmentService } = setup([textChunk]);
 			Object.assign(handle.agent.snapshot, {
 				model: { provider: 'google-vertex', name: 'gemini-4-neon' },
-				modelCapabilities: resolveModelCapabilities('google-vertex/gemini-4-neon'),
 			});
 			const store = mock<ReturnType<AgentChatAttachmentService['getFileStore']>>();
 			attachmentService.getFileStore.mockReturnValue(store);

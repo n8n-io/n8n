@@ -10,7 +10,11 @@ import {
 	type GenerateResult,
 	type ModelConfig,
 } from '@n8n/agents';
-import { getProviderPrefix, splitModelId } from '@n8n/ai-utilities/agent-config';
+import {
+	getProviderPrefix,
+	parseGoogleVertexServiceAccount,
+	splitModelId,
+} from '@n8n/ai-utilities/agent-config';
 import { isRecord } from '@n8n/utils/is-record';
 import { readFileSync } from 'node:fs';
 import { appendFile } from 'node:fs/promises';
@@ -207,24 +211,6 @@ const CACHE_PROVIDER_OPTS = {
 	providerOptions: EPHEMERAL_CACHE,
 };
 
-/** Parse GCP service-account fields from a JSON blob, if valid. */
-function parseVertexServiceAccount(
-	raw: string | undefined,
-): { projectId: string; clientEmail: string; privateKey: string } | null {
-	if (!raw?.trim()) return null;
-	try {
-		const parsed: unknown = JSON.parse(raw);
-		if (!isRecord(parsed)) return null;
-		return {
-			projectId: typeof parsed.project_id === 'string' ? parsed.project_id.trim() : '',
-			clientEmail: typeof parsed.client_email === 'string' ? parsed.client_email.trim() : '',
-			privateKey: typeof parsed.private_key === 'string' ? parsed.private_key.trim() : '',
-		};
-	} catch {
-		return null;
-	}
-}
-
 function resolveVertexEnvModelConfig(modelId: string): ModelConfig | undefined {
 	const location =
 		process.env.N8N_INSTANCE_AI_VERTEX_LOCATION?.trim() ||
@@ -232,7 +218,7 @@ function resolveVertexEnvModelConfig(modelId: string): ModelConfig | undefined {
 		'global';
 	const googleCredentials =
 		process.env.N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON?.trim() || undefined;
-	const serviceAccount = parseVertexServiceAccount(googleCredentials);
+	const serviceAccount = parseGoogleVertexServiceAccount(googleCredentials);
 	const project =
 		process.env.N8N_INSTANCE_AI_VERTEX_PROJECT_ID?.trim() ||
 		process.env.GOOGLE_VERTEX_PROJECT?.trim() ||

@@ -1,6 +1,7 @@
 import type { Agent, AnthropicThinkingEffort, ModelConfig } from '@n8n/agents';
 import { isOpenAiCustomEndpoint } from '@n8n/ai-utilities/model-discovery';
 import {
+	getGoogleVertexUnderlyingProvider,
 	isGoogleVertexAnthropicModel,
 	resolveModelCapabilities,
 	splitModelId,
@@ -63,18 +64,19 @@ export function applyAgentThinking(
 		return;
 	}
 
+	const capabilities = resolveModelCapabilities(resolvedModelId || provider);
+	if (!provider || !capabilities.thinking) return;
+
 	if (
 		provider === 'google' ||
-		(provider === 'google-vertex' && splitModelId(resolvedModelId).model.startsWith('gemini-'))
+		(provider === 'google-vertex' &&
+			getGoogleVertexUnderlyingProvider(splitModelId(resolvedModelId).model) === 'google')
 	) {
 		const reasoningEffort =
 			effort ?? parseReasoningEffort(process.env.N8N_INSTANCE_AI_REASONING_EFFORT);
 		if (reasoningEffort !== undefined) agent.reasoning(reasoningEffort);
 		return;
 	}
-
-	const capabilities = resolveModelCapabilities(resolvedModelId || provider);
-	if (!provider || !capabilities.thinking) return;
 
 	if (provider === 'custom') {
 		// No blanket default: env override → known-model map → omit.

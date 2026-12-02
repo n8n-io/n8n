@@ -14,6 +14,7 @@ import {
 	type InstanceAiWorkflowAttachment,
 	type ProviderAttachmentCapabilities,
 	isMediaTypeSupportedByCapabilities,
+	resolveModelCapabilities,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { GlobalConfig, type AiConfig } from '@n8n/config';
@@ -461,7 +462,9 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			generateTitle: true,
 			...(trace ? { tracing: trace.context } : {}),
 		});
-		model.attachments = agent.snapshot.modelCapabilities.attachments;
+		const { provider, name } = agent.snapshot.model;
+		const modelId = provider && name ? `${provider}/${name}` : (provider ?? undefined);
+		model.attachments = resolveModelCapabilities(modelId).attachments;
 		if (turn.type === 'start') await this.snapshotAttachedAgents(environment, contextAttachments);
 
 		// The setup card that this resume answers, when it answers one.

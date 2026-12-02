@@ -115,7 +115,7 @@ describe('resolveModelCapabilities', () => {
 			attachments: { image: true, pdf: true, audio: false },
 		});
 		expect(resolveModelCapabilities('google-vertex/gemini-4-neon')).toMatchObject({
-			thinking: false,
+			thinking: 'reasoningEffort',
 			promptCaching: false,
 			attachments: { image: true, pdf: true, audio: true },
 		});
@@ -125,6 +125,11 @@ describe('resolveModelCapabilities', () => {
 			attachments: { image: true, pdf: true, audio: false },
 		});
 		expect(resolveModelCapabilities('google-vertex/mistral-medium-3')).toMatchObject({
+			thinking: false,
+			promptCaching: false,
+			attachments: { image: true, pdf: false, audio: false },
+		});
+		expect(resolveModelCapabilities('google-vertex/codestral-2')).toMatchObject({
 			thinking: false,
 			promptCaching: false,
 			attachments: { image: true, pdf: false, audio: false },

@@ -110,26 +110,4 @@ describe('Agent.snapshot model', () => {
 
 		expect(agent.snapshot.model).toEqual({ provider: expected, name: modelId });
 	});
-
-	it('resolves modelCapabilities on the snapshot including multi-vendor gateways', () => {
-		const gemini = new Agent('test').model('google-vertex/gemini-4-neon');
-		expect(gemini.snapshot.modelCapabilities).toMatchObject({
-			promptCaching: false,
-			attachments: { image: true, pdf: true, audio: true },
-		});
-
-		const claude = new Agent('test').model('google-vertex/claude-opus-5-5');
-		expect(claude.snapshot.modelCapabilities).toMatchObject({
-			thinking: 'budgetTokens',
-			promptCaching: 'ttl',
-			attachments: { image: true, pdf: true, audio: false },
-		});
-
-		const unset = new Agent('test');
-		expect(unset.snapshot.modelCapabilities).toMatchObject({
-			thinking: false,
-			promptCaching: false,
-			attachments: { image: false, pdf: false, audio: false },
-		});
-	});
 });
