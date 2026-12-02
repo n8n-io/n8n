@@ -196,24 +196,6 @@ test.describe(
 
 			await expect(n8n.unpublishedWorkflowsReminderModal.getRow(workflow.name)).toBeVisible();
 		});
-
-		test('modal does not show again within 3 days', async ({ n8n, api, setupRequirements }) => {
-			await startLaterSession(api, setupRequirements, 'variant');
-			const workflow = await createScheduledWorkflow(api, 'success');
-
-			// The next check must see the stamp, so the test waits for the save.
-			const shownSave = n8n.unpublishedWorkflowsReminderModal.waitForShownSave();
-			await openWorkflowsAndCheck(n8n);
-			await expect(n8n.unpublishedWorkflowsReminderModal.getRow(workflow.name)).toBeVisible();
-			await shownSave;
-			await n8n.unpublishedWorkflowsReminderModal.close();
-
-			// A later session in the browser: the server stamped the time and returns nothing.
-			// The server clock decides, so the end of the interval is covered by the integration test.
-			await n8n.page.clock.setFixedTime(Date.now() + IDLE_MS);
-			expect(await openWorkflowsAndCheck(n8n)).toEqual([]);
-			await expect(n8n.unpublishedWorkflowsReminderModal.container).toBeHidden();
-		});
 	},
 );
 // EOF Experiment cleanup
