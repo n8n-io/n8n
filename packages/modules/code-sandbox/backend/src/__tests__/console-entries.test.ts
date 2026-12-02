@@ -1,8 +1,13 @@
 import { CODE_TASK_CONTRACT_VERSION } from '@n8n/code-task-contract';
 
+import type { IExecuteFunctions } from 'n8n-workflow';
+
 import { writeConsoleEntries } from '../console-entries';
 
 const entries = [["'hello'"], ["'count'", '2']];
+
+const withNodeConsole = (logNodeOutput: (...args: unknown[]) => void) =>
+	({ logNodeOutput }) as unknown as IExecuteFunctions;
 
 describe('writeConsoleEntries', () => {
 	it('writes each console entry of a successful task to the node console', () => {
@@ -20,7 +25,7 @@ describe('writeConsoleEntries', () => {
 					console: { entries },
 				},
 			},
-			{ logNodeOutput },
+			withNodeConsole(logNodeOutput),
 		);
 
 		expect(logNodeOutput.mock.calls).toEqual(entries);
@@ -42,7 +47,7 @@ describe('writeConsoleEntries', () => {
 					console: { entries },
 				},
 			},
-			{ logNodeOutput },
+			withNodeConsole(logNodeOutput),
 		);
 
 		expect(logNodeOutput.mock.calls).toEqual(entries);
@@ -53,7 +58,7 @@ describe('writeConsoleEntries', () => {
 
 		writeConsoleEntries(
 			{ type: 'error', taskId: 't1', code: 'crashed', message: 'out of memory' },
-			{ logNodeOutput },
+			withNodeConsole(logNodeOutput),
 		);
 
 		expect(logNodeOutput).not.toHaveBeenCalled();
@@ -64,9 +69,28 @@ describe('writeConsoleEntries', () => {
 
 		writeConsoleEntries(
 			{ type: 'done', taskId: 't1', outputs: [], result: { console: { entries } } },
-			{ logNodeOutput },
+			withNodeConsole(logNodeOutput),
 		);
 
 		expect(logNodeOutput).not.toHaveBeenCalled();
+	});
+
+	it('writes nothing when the execute functions have no node console', () => {
+		expect(() =>
+			writeConsoleEntries(
+				{
+					type: 'done',
+					taskId: 't1',
+					outputs: [],
+					result: {
+						version: CODE_TASK_CONTRACT_VERSION,
+						status: 'success',
+						result: [],
+						console: { entries },
+					},
+				},
+				{} as IExecuteFunctions,
+			),
+		).not.toThrow();
 	});
 });
