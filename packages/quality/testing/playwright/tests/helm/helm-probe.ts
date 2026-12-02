@@ -5,8 +5,12 @@ import { request, test, type APIRequestContext, type APIResponse } from '@playwr
 import flatted from 'flatted';
 import {
 	createHelmStack,
+	evaluatePodReplacement,
+	parsePodStatuses,
+	pollHealthEndpoint,
 	S3Client,
 	type HelmMainPodEndpoint,
+	type HelmPodStatus,
 	type HelmProfileName,
 	type HelmS3Config,
 	type HelmStack,
@@ -68,6 +72,22 @@ export interface HelmPodSummary {
 	name: string;
 	uid: string;
 	containers: Record<string, string>;
+}
+
+export interface HelmPodReplacementResult {
+	deletedPod: HelmPodSummary;
+	replacementPod: HelmPodSummary;
+	/** Elapsed ms from delete request until Kubernetes created a replacement pod. */
+	replacementCreatedMs: number;
+	/** Elapsed ms from delete request until the replacement pod reached Running + Ready. */
+	podReadyMs: number;
+	/** Elapsed ms from delete request until the deleted pod exited the cluster. */
+	oldPodTerminatedMs: number;
+	/**
+	 * Elapsed ms from delete request until full recovery: replacement pod Ready,
+	 * deleted pod terminated, and optional HTTP readiness endpoint returning 200.
+	 */
+	readinessDurationMs: number;
 }
 
 export interface HelmBinaryRoundTripWorkflow {
@@ -862,41 +882,153 @@ export async function getReadyPodDetails(
 	selector: string,
 ): Promise<HelmPodSummary[]> {
 	const raw = await kubectl(kubeConfigPath, ['get', 'pods', '-l', selector, '-o', 'json']);
-	const parsed: unknown = JSON.parse(raw);
-	if (!isRecord(parsed) || !Array.isArray(parsed.items)) {
-		return [];
-	}
+	return parsePodStatuses(raw)
+		.filter((pod) => pod.ready)
+		.map(({ name, uid, containers }) => ({ name, uid, containers }));
+}
 
-	const pods: HelmPodSummary[] = [];
-	for (const item of parsed.items) {
-		if (!isRecord(item) || !isRecord(item.metadata) || !isRecord(item.status)) continue;
-		const name = typeof item.metadata.name === 'string' ? item.metadata.name : '';
-		const uid = typeof item.metadata.uid === 'string' ? item.metadata.uid : '';
-		if (!name || !uid || item.metadata.deletionTimestamp) continue;
-		if (item.status.phase !== 'Running') continue;
-		const conditions = Array.isArray(item.status.conditions) ? item.status.conditions : [];
-		const isReady = conditions.some(
-			(condition) =>
-				isRecord(condition) && condition.type === 'Ready' && condition.status === 'True',
-		);
-		if (!isReady) continue;
+/**
+ * Delete a pod and wait until Kubernetes creates a ready replacement pod,
+ * terminates the deleted pod, and (when provided) serves HTTP 200 on `readinessUrl`.
+ */
+export async function deletePodAndWaitForReplacement(
+	kubeConfigPath: string,
+	options: {
+		selector: string;
+		pod: HelmPodSummary;
+		initialPodUids: ReadonlySet<string>;
+		readinessUrl?: string;
+		timeoutMs?: number;
+		pollMs?: number;
+	},
+): Promise<HelmPodReplacementResult> {
+	const timeoutMs = options.timeoutMs ?? 180_000;
+	const pollMs = options.pollMs ?? 500;
+	const deleteStartedAt = Date.now();
+	const deadline = deleteStartedAt + timeoutMs;
 
-		const containers: Record<string, string> = {};
-		const specContainers =
-			isRecord(item.spec) && Array.isArray(item.spec.containers) ? item.spec.containers : [];
-		for (const container of specContainers) {
-			if (
-				isRecord(container) &&
-				typeof container.name === 'string' &&
-				typeof container.image === 'string'
-			) {
-				containers[container.name] = container.image;
+	await kubectl(
+		kubeConfigPath,
+		['delete', 'pod', options.pod.name, '--wait=false'],
+		Math.min(30_000, timeoutMs),
+	);
+
+	let replacementCreatedAt: number | undefined;
+	let podReadyAt: number | undefined;
+	let oldPodTerminatedAt: number | undefined;
+	let readyReplacementPod: HelmPodStatus | undefined;
+	let lastPods: HelmPodStatus[] = [];
+	let lastError: string | undefined;
+
+	while (Date.now() < deadline) {
+		const remainingMs = deadline - Date.now();
+		if (remainingMs <= 0) break;
+		try {
+			const raw = await kubectl(
+				kubeConfigPath,
+				['get', 'pods', '-l', options.selector, '-o', 'json'],
+				Math.min(30_000, Math.max(1_000, remainingMs)),
+			);
+			const now = Date.now();
+			lastPods = parsePodStatuses(raw);
+			lastError = undefined;
+
+			const state = evaluatePodReplacement(lastPods, options.pod.uid, options.initialPodUids);
+			if (state.replacementPod && replacementCreatedAt === undefined) {
+				replacementCreatedAt = now;
 			}
+			if (state.readyReplacementPod) {
+				podReadyAt ??= now;
+			} else {
+				podReadyAt = undefined;
+			}
+			if (state.oldPodPresent) {
+				oldPodTerminatedAt = undefined;
+			} else {
+				oldPodTerminatedAt ??= now;
+			}
+
+			if (state.readyReplacementPod && !state.oldPodPresent) {
+				readyReplacementPod = state.readyReplacementPod;
+				break;
+			}
+		} catch (error) {
+			lastError = error instanceof Error ? error.message : String(error);
 		}
-		pods.push({ name, uid, containers });
+
+		const waitMs = Math.min(pollMs, Math.max(0, deadline - Date.now()));
+		if (waitMs > 0) {
+			await sleep(waitMs);
+		}
 	}
 
-	return pods.sort((a, b) => a.name.localeCompare(b.name));
+	if (!readyReplacementPod || podReadyAt === undefined || oldPodTerminatedAt === undefined) {
+		const podSummary = lastPods
+			.map(
+				(pod) =>
+					`${pod.name} (uid=${pod.uid}, phase=${pod.phase}, ready=${pod.ready}, terminating=${pod.terminating})`,
+			)
+			.join('; ');
+		const errorDetail = lastError ? ` Last kubectl error: ${lastError}` : '';
+		throw new Error(
+			`Replacement for pod ${options.pod.name} (selector "${options.selector}") did not become ready and replace the deleted pod within ${timeoutMs}ms. Pods: [${podSummary}].${errorDetail}`,
+		);
+	}
+
+	if (options.readinessUrl) {
+		const remainingMs = deadline - Date.now();
+		if (remainingMs <= 0) {
+			throw new Error(
+				`Timed out before checking readiness endpoint ${options.readinessUrl}/healthz/readiness after pod ${options.pod.name} replacement`,
+			);
+		}
+		await pollHealthEndpoint(options.readinessUrl, remainingMs, undefined, pollMs);
+	}
+
+	const readyCompleteAt = Date.now();
+
+	return {
+		deletedPod: options.pod,
+		replacementPod: {
+			name: readyReplacementPod.name,
+			uid: readyReplacementPod.uid,
+			containers: readyReplacementPod.containers,
+		},
+		replacementCreatedMs: (replacementCreatedAt ?? podReadyAt) - deleteStartedAt,
+		podReadyMs: podReadyAt - deleteStartedAt,
+		oldPodTerminatedMs: oldPodTerminatedAt - deleteStartedAt,
+		readinessDurationMs: readyCompleteAt - deleteStartedAt,
+	};
+}
+
+/** Record pod replacement and readiness durations in Playwright test annotations and output. */
+export function recordPodReplacementMetrics(
+	component: 'worker' | 'webhook-processor',
+	result: HelmPodReplacementResult,
+): void {
+	test.info().annotations.push(
+		{ type: `${component}-deleted-pod`, description: result.deletedPod.name },
+		{ type: `${component}-replacement-pod`, description: result.replacementPod.name },
+		{
+			type: `${component}-replacement-created-ms`,
+			description: String(result.replacementCreatedMs),
+		},
+		{
+			type: `${component}-pod-ready-ms`,
+			description: String(result.podReadyMs),
+		},
+		{
+			type: `${component}-old-pod-terminated-ms`,
+			description: String(result.oldPodTerminatedMs),
+		},
+		{
+			type: `${component}-readiness-duration-ms`,
+			description: String(result.readinessDurationMs),
+		},
+	);
+	console.log(
+		`[helm-replacement] component=${component} deleted=${result.deletedPod.name} replacement=${result.replacementPod.name} replacementCreatedMs=${result.replacementCreatedMs} podReadyMs=${result.podReadyMs} oldPodTerminatedMs=${result.oldPodTerminatedMs} readinessDurationMs=${result.readinessDurationMs}`,
+	);
 }
 
 /** Return the UID of a PersistentVolumeClaim in the active namespace. */

@@ -16,6 +16,7 @@ import {
 	DEFAULT_UPGRADE_FROM_IMAGE,
 	deriveRunnersImage,
 	escapeHelmSetValue,
+	evaluatePodReplacement,
 	EXTENDED_STARTUP_TIMEOUT_MS,
 	extractReadyPodNames,
 	getExposedNodePorts,
@@ -31,6 +32,7 @@ import {
 	N8N_NODE_PORT,
 	parseHelmCliArgs,
 	parseImageName,
+	parsePodStatuses,
 	resolveChartFiles,
 	resolveHelmStackOptions,
 	resolveHelmWaitTimeout,
@@ -556,6 +558,179 @@ describe('helm-helpers', () => {
 			expect(extractReadyPodNames(json)).toEqual(['n8n-main-a', 'n8n-main-b']);
 			expect(extractReadyPodNames(JSON.stringify({ items: [] }))).toEqual([]);
 			expect(extractReadyPodNames(JSON.stringify({}))).toEqual([]);
+		});
+	});
+
+	describe('parsePodStatuses and evaluatePodReplacement', () => {
+		test('parses sorted pod statuses with readiness, termination state, and container images', () => {
+			const json = JSON.stringify({
+				items: [
+					{
+						metadata: { name: 'n8n-worker-b', uid: 'uid-b' },
+						spec: {
+							containers: [
+								{ name: 'n8n-worker', image: 'n8nio/n8n:local' },
+								{ name: 'task-runner', image: 'n8nio/runners:local' },
+							],
+						},
+						status: {
+							phase: 'Running',
+							conditions: [{ type: 'Ready', status: 'True' }],
+						},
+					},
+					{
+						metadata: {
+							name: 'n8n-worker-old',
+							uid: 'uid-old',
+							deletionTimestamp: '2026-12-01T10:00:00Z',
+						},
+						spec: { containers: [{ name: 'n8n-worker', image: 'n8nio/n8n:local' }] },
+						status: {
+							phase: 'Running',
+							conditions: [{ type: 'Ready', status: 'True' }],
+						},
+					},
+					{
+						metadata: { name: 'n8n-worker-a', uid: 'uid-a' },
+						spec: { containers: [{ name: 'n8n-worker', image: 'n8nio/n8n:local' }] },
+						status: {
+							phase: 'Pending',
+							conditions: [{ type: 'Ready', status: 'False' }],
+						},
+					},
+					{
+						metadata: { name: 'n8n-worker-no-uid' },
+						status: { phase: 'Running', conditions: [{ type: 'Ready', status: 'True' }] },
+					},
+				],
+			});
+
+			expect(parsePodStatuses(json)).toEqual([
+				{
+					name: 'n8n-worker-a',
+					uid: 'uid-a',
+					phase: 'Pending',
+					ready: false,
+					terminating: false,
+					containers: { 'n8n-worker': 'n8nio/n8n:local' },
+				},
+				{
+					name: 'n8n-worker-b',
+					uid: 'uid-b',
+					phase: 'Running',
+					ready: true,
+					terminating: false,
+					containers: {
+						'n8n-worker': 'n8nio/n8n:local',
+						'task-runner': 'n8nio/runners:local',
+					},
+				},
+				{
+					name: 'n8n-worker-old',
+					uid: 'uid-old',
+					phase: 'Running',
+					ready: false,
+					terminating: true,
+					containers: { 'n8n-worker': 'n8nio/n8n:local' },
+				},
+			]);
+			expect(parsePodStatuses(JSON.stringify({}))).toEqual([]);
+		});
+
+		test('tracks old pod termination and ignores initial sibling pods and terminating pods when finding replacements', () => {
+			const oldTerminating = {
+				name: 'n8n-worker-old',
+				uid: 'uid-old',
+				phase: 'Running',
+				ready: false,
+				terminating: true,
+				containers: { 'n8n-worker': 'n8nio/n8n:local' },
+			};
+			const untouchedSibling = {
+				name: 'n8n-worker-sibling',
+				uid: 'uid-sibling',
+				phase: 'Running',
+				ready: true,
+				terminating: false,
+				containers: { 'n8n-worker': 'n8nio/n8n:local' },
+			};
+			const newPending = {
+				name: 'n8n-worker-new',
+				uid: 'uid-new',
+				phase: 'Pending',
+				ready: false,
+				terminating: false,
+				containers: { 'n8n-worker': 'n8nio/n8n:local' },
+			};
+			const newReady = {
+				...newPending,
+				phase: 'Running',
+				ready: true,
+			};
+			const terminatingExtra = {
+				name: 'n8n-worker-stale',
+				uid: 'uid-stale',
+				phase: 'Running',
+				ready: false,
+				terminating: true,
+				containers: { 'n8n-worker': 'n8nio/n8n:local' },
+			};
+			const initialUids = new Set(['uid-old', 'uid-sibling']);
+
+			expect(
+				evaluatePodReplacement(
+					[oldTerminating, untouchedSibling, terminatingExtra],
+					'uid-old',
+					initialUids,
+				),
+			).toEqual({
+				oldPodPresent: true,
+				oldPodTerminating: true,
+				replacementPod: undefined,
+				readyReplacementPod: undefined,
+			});
+
+			expect(
+				evaluatePodReplacement(
+					[oldTerminating, untouchedSibling, newPending],
+					'uid-old',
+					initialUids,
+				),
+			).toEqual({
+				oldPodPresent: true,
+				oldPodTerminating: true,
+				replacementPod: newPending,
+				readyReplacementPod: undefined,
+			});
+
+			expect(
+				evaluatePodReplacement(
+					[oldTerminating, untouchedSibling, newReady],
+					'uid-old',
+					initialUids,
+				),
+			).toEqual({
+				oldPodPresent: true,
+				oldPodTerminating: true,
+				replacementPod: newReady,
+				readyReplacementPod: newReady,
+			});
+
+			expect(evaluatePodReplacement([untouchedSibling, newReady], 'uid-old', initialUids)).toEqual({
+				oldPodPresent: false,
+				oldPodTerminating: false,
+				replacementPod: newReady,
+				readyReplacementPod: newReady,
+			});
+
+			// Never treats the deleted pod as its own replacement even if omitted from initialPodUids.
+			const oldStillRunning = { ...oldTerminating, terminating: false, ready: true };
+			expect(evaluatePodReplacement([oldStillRunning], 'uid-old', new Set())).toEqual({
+				oldPodPresent: true,
+				oldPodTerminating: false,
+				replacementPod: undefined,
+				readyReplacementPod: undefined,
+			});
 		});
 	});
 
