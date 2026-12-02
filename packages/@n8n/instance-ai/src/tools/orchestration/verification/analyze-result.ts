@@ -371,6 +371,17 @@ function classifyVerificationFailure(
 		});
 	}
 
+	// A cancel says nothing about the workflow code.
+	if (normalized.includes('execution was cancelled')) {
+		return createRemediation({
+			category: 'blocked',
+			shouldEdit: false,
+			reason: 'execution_cancelled',
+			guidance:
+				'Workflow submitted successfully, but the verification run was cancelled before it finished. Stop code edits and tell the user that the run was cancelled.',
+		});
+	}
+
 	const modelFailureKind = classifyChatModelFailure(error);
 	if (
 		modelFailureKind !== undefined &&
