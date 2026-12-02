@@ -18,7 +18,7 @@ vi.spyOn(RateLimitService.prototype, 'createIpRateLimitMiddleware').mockImplemen
 ) {
 	let limiter = createIpLimiter.call(this, limits);
 	ipLimiterResets.push(() => (limiter = createIpLimiter.call(this, limits)));
-	return (req, res, next) => limiter(req, res, next);
+	return async (req, res, next) => await limiter(req, res, next);
 });
 
 const server = setupTestServer({ endpointGroups: ['publicApi'] });
