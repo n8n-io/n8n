@@ -152,31 +152,14 @@ const executionLogicAllOptions = ref<Array<{ key: string; value: string; descrip
 	},
 ]);
 const timezones = ref<Array<{ key: string; value: string }>>([]);
-const timezoneSearch = ref('');
 const workflowSettings = ref<IWorkflowSettings>({} as IWorkflowSettings);
 const workflows = ref<IWorkflowShortResponse[]>([]);
 const credentialResolverSelectRef = ref<InstanceType<typeof N8nSelect> | null>(null);
 const originalBinaryMode = ref<undefined | WorkflowSettingsBinaryMode>(undefined);
 
-const timezoneEmptyText = computed(() => {
-	const query = timezoneSearch.value.trim();
-	if (!query) return undefined;
-	const selected = workflowSettings.value.timezone ?? '';
-	const selectedLabel = timezones.value.find((timezone) => timezone.key === selected)?.value;
-	// The closed field shows the current value. That is not a search.
-	if (query === selected || query === selectedLabel) return undefined;
-	return i18n.baseText('workflowSettings.timezone.noMatch');
-});
-
 const timezoneItems = computed(() =>
 	timezones.value.map((timezone) => ({ value: timezone.key, label: timezone.value })),
 );
-
-function selectComboboxText(event: FocusEvent) {
-	// The field shows the selected label. Select that text so the next key starts a new search.
-	const target = event.target;
-	if (target instanceof HTMLInputElement) target.select();
-}
 
 const {
 	resolvers: credentialResolvers,
@@ -1425,12 +1408,10 @@ onBeforeUnmount(() => {
 								v-model="workflowSettings.timezone"
 								:items="timezoneItems"
 								:placeholder="i18n.baseText('workflowSettings.timezone.placeholder')"
-								:empty-text="timezoneEmptyText"
+								:empty-text="i18n.baseText('workflowSettings.timezone.noMatch')"
 								size="medium"
 								:disabled="readOnlyEnv || !workflowPermissions.update"
 								data-test-id="workflow-settings-timezone"
-								@focusin="selectComboboxText"
-								@update:search-term="timezoneSearch = $event"
 							/>
 						</ElCol>
 					</ElRow>
