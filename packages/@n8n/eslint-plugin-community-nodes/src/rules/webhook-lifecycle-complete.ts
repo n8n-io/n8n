@@ -63,7 +63,8 @@ function isRestartWebhook(element: TSESTree.Node | null): boolean {
 	if (!webhook) return false;
 
 	const restartWebhook = findStaticProperty(webhook, 'restartWebhook');
-	return getBooleanLiteralValue(restartWebhook?.value ?? null) === true;
+	if (!restartWebhook) return false;
+	return getBooleanLiteralValue(unwrapTypeAnnotations(restartWebhook.value)) === true;
 }
 
 /** Only explicit nullish values prove that a method is missing. */

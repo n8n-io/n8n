@@ -178,6 +178,14 @@ export class RegularClass {
 				webhookMethods: null,
 			}),
 		},
+		{
+			name: 'restart webhook flag written with a type annotation',
+			code: createTriggerNode({
+				group: 'output',
+				webhooks: `[${restartWebhook.replace('restartWebhook: true', 'restartWebhook: true as const')}]`,
+				webhookMethods: null,
+			}),
+		},
 	],
 	invalid: [
 		{
