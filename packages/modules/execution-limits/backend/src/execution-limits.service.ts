@@ -25,6 +25,8 @@ import {
 } from './execution-limit-rules';
 import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
 import { ExecutionLimitsSnapshot } from './execution-limits-snapshot';
+import type { ExecutionUsage } from './execution-usage';
+import { ExecutionUsageService } from './execution-usage.service';
 import type {
 	ApplicableLimits,
 	AssignablePolicyScope,
@@ -43,7 +45,7 @@ type LimitWrite<T> = (
 
 const POLICY_NAME_MAX_LENGTH = 128;
 
-// The audit table cannot hold policy changes yet.
+// The audit table cannot hold policy changes yet, so policy writes record no change.
 function unaudited<T>(result: T): { result: T; changes: ExecutionLimitChange[] } {
 	return { result, changes: [] };
 }
@@ -94,6 +96,7 @@ export class ExecutionLimitsService {
 		private readonly snapshot: ExecutionLimitsSnapshot,
 		private readonly auditRepository: ExecutionLimitAuditRepository,
 		private readonly eventService: EventService,
+		private readonly usageService: ExecutionUsageService,
 	) {}
 
 	/**
@@ -108,6 +111,20 @@ export class ExecutionLimitsService {
 	/** The period and the instance limit. */
 	async getSettings(): Promise<ExecutionLimitSettings> {
 		return await this.settingsStore.read({});
+	}
+
+	/**
+	 * The usage of the current period against the instance limit. Reads the database, so not
+	 * for an execution start. The period unit comes from here only.
+	 */
+	async getInstanceUsage(): Promise<{ usage: ExecutionUsage; maxExecutions: number | null }> {
+		const { periodUnit, instanceMaxExecutions } = await this.getSettings();
+		const usage = await this.usageService.getUsage({
+			scope: { type: 'instance' },
+			period: periodUnit,
+		});
+
+		return { usage, maxExecutions: instanceMaxExecutions };
 	}
 
 	/**
@@ -261,7 +278,8 @@ export class ExecutionLimitsService {
 
 	/**
 	 * Sets the own limits of a team project, with no named policy. It replaces the named policy
-	 * that the project has. The maximum cannot be above the instance limit.
+	 * that the project has. A new maximum cannot be above the instance limit. A period change
+	 * is accepted when the maximum is already above it.
 	 */
 	async setOwnProjectLimits(
 		projectId: string,
@@ -278,9 +296,11 @@ export class ExecutionLimitsService {
 					updatedBy,
 					loginId,
 					async (ctx, settings) => {
-						rejectAboveInstanceLimit(valid, settings);
 						const before = await this.policyRepository.findProjectPolicies(ctx, [projectId]);
 						const own = before.find(({ name }) => name === null);
+						if (valid.maxExecutions !== own?.maxExecutions) {
+							rejectAboveInstanceLimit(valid, settings);
+						}
 						const content = { name: null, ...valid };
 						const policy: Policy = { id: own?.policyId ?? uuidv7(), ...content };
 						if (own) {

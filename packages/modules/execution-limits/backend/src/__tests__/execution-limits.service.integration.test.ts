@@ -9,12 +9,15 @@ import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
 
 import { ExecutionLimitAudit } from '../execution-limit-audit.entity';
 import { ExecutionLimitAuditRepository } from '../execution-limit-audit.repository';
+import { ExecutionLimitInstanceUsage } from '../execution-limit-instance-usage.entity';
 import { ExecutionLimitPolicy } from '../execution-limit-policy.entity';
 import { ExecutionLimitPolicyRepository } from '../execution-limit-policy.repository';
 import { ExecutionLimitSettingsStore } from '../execution-limit-settings.store';
 import type { ExecutionLimitsEventMap } from '../execution-limits.events';
 import { ExecutionLimitsService } from '../execution-limits.service';
 import { ExecutionLimitsSnapshot } from '../execution-limits-snapshot';
+import { periodRange, toUtcDay } from '../execution-usage-period';
+import { ExecutionUsageService } from '../execution-usage.service';
 import { assignPolicyToProject, assignPolicyToScope, insertPolicy } from './policy-rows';
 
 const USER_ID = '0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e11';
@@ -244,8 +247,9 @@ describe('ExecutionLimitsService', () => {
 			expect(events).toEqual([]);
 		});
 
-		it('records and emits nothing for a policy write', async () => {
+		it('records and emits nothing for a policy write, and reloads the limits in memory', async () => {
 			const project = await createTeamProject();
+			const refreshSpy = vi.spyOn(Container.get(ExecutionLimitsSnapshot), 'refreshAfterWrite');
 
 			const { id } = await service.createPolicy(
 				{ name: 'Free tier', periodUnit: 'month', maxExecutions: 10 },
@@ -267,6 +271,7 @@ describe('ExecutionLimitsService', () => {
 
 			expect(events).toEqual([]);
 			expect(await readAuditRows()).toEqual([]);
+			expect(refreshSpy).toHaveBeenCalledTimes(10);
 		});
 
 		it('adds the login of a service account to the event and the row', async () => {
@@ -938,6 +943,19 @@ describe('ExecutionLimitsService', () => {
 			expect(await policyRows()).toEqual([]);
 		});
 
+		it('allows a period change when the own maximum is already above a lowered instance limit', async () => {
+			const project = await createTeamProject();
+			const own = await service.setOwnProjectLimits(project.id, limits, USER_ID);
+			await service.updateSettings({ instanceMaxExecutions: 10 }, USER_ID);
+
+			await expect(
+				service.setOwnProjectLimits(project.id, { ...limits, periodUnit: 'day' }, USER_ID),
+			).resolves.toEqual({ ...own, periodUnit: 'day' });
+			await expect(
+				service.setOwnProjectLimits(project.id, { ...limits, maxExecutions: 21 }, USER_ID),
+			).rejects.toThrow(BadRequestError);
+		});
+
 		describe('a project with own limits and a named policy', () => {
 			const oldOwn = { name: null, periodUnit: 'month' as const, maxExecutions: 50 };
 			const seed = async () => {
@@ -1067,6 +1085,72 @@ describe('ExecutionLimitsService', () => {
 			await service.assignNewProjectsPolicyTo(project.id);
 
 			expect(await policyIdsOf(project.id)).toEqual([]);
+		});
+	});
+
+	describe('instance usage', () => {
+		// A fixed clock keeps the inserted day and the queried period in the same period.
+		const NOW = new Date('2026-11-18T12:00:00.000Z');
+
+		const countToday = async (startedCount: number, blockedCount = 0) => {
+			await Container.get(DataSource)
+				.getRepository(ExecutionLimitInstanceUsage)
+				.insert({ day: toUtcDay(NOW), entityType: 'workflow', startedCount, blockedCount });
+		};
+
+		beforeEach(async () => {
+			vi.useFakeTimers({ toFake: ['Date'] });
+			vi.setSystemTime(NOW);
+			await Container.get(DataSource).getRepository(ExecutionLimitInstanceUsage).clear();
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('reads zero usage and no limit on a fresh instance', async () => {
+			expect(await service.getInstanceUsage()).toEqual({
+				usage: {
+					scope: { type: 'instance' },
+					period: periodRange('month', NOW),
+					executions: 0,
+					lastCountedAt: null,
+				},
+				maxExecutions: null,
+			});
+		});
+
+		it('reads the usage when the instance has no limit', async () => {
+			await countToday(7);
+
+			expect(await service.getInstanceUsage()).toMatchObject({
+				usage: { executions: 7 },
+				maxExecutions: null,
+			});
+		});
+
+		it('reads the usage with the instance limit', async () => {
+			await service.updateSettings({ instanceMaxExecutions: 100 }, USER_ID);
+			await countToday(45, 5);
+
+			expect(await service.getInstanceUsage()).toMatchObject({
+				usage: { executions: 40 },
+				maxExecutions: 100,
+			});
+		});
+
+		it('uses the period unit of the settings', async () => {
+			await service.updateSettings({ periodUnit: 'day' }, USER_ID);
+
+			expect((await service.getInstanceUsage()).usage.period).toEqual(periodRange('day', NOW));
+		});
+
+		it('reads the database and not the cache of the limit check', async () => {
+			const cachedRead = vi.spyOn(Container.get(ExecutionUsageService), 'getCachedUsage');
+			await countToday(3);
+
+			expect((await service.getInstanceUsage()).usage.executions).toBe(3);
+			expect(cachedRead).not.toHaveBeenCalled();
 		});
 	});
 });

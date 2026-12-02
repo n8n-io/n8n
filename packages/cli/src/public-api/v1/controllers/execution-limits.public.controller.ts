@@ -1,6 +1,8 @@
 import {
+	ExecutionUsageDto,
 	InstanceExecutionLimitDto,
 	PutInstanceExecutionLimitDto,
+	toExecutionUsage,
 	toInstanceExecutionLimit,
 } from '@n8n/api-types';
 import { ModuleRegistry } from '@n8n/backend-common';
@@ -58,6 +60,23 @@ export class ExecutionLimitsPublicController {
 		const settings = await (await this.service()).getSettings();
 
 		return toInstanceExecutionLimit(settings);
+	}
+
+	@Get('/instance/usage')
+	@Licensed(LICENSE_FEATURES.EXECUTION_LIMITS)
+	@ApiKeyScope('executionLimit:read')
+	@GlobalScope('executionLimit:read')
+	@ApiSummary('Preview: Retrieve the instance execution usage')
+	@ApiDescription(
+		'**Preview** — breaking changes may still occur without major version bump.\n\nReturns the instance execution usage for the current period: the period unit, the start date of the period, the time of the next reset, the instance execution limit, the workflow executions counted, and the executions that remain. Executions that the limit blocked are not counted. When the instance has no limit, `maxExecutions` and `remaining` are `null`.',
+	)
+	@ApiTags(tags)
+	@ApiResponse(200, ExecutionUsageDto)
+	@ApiErrorResponse(503)
+	async getInstanceExecutionUsage(): Promise<ExecutionUsageDto> {
+		const { usage, maxExecutions } = await (await this.service()).getInstanceUsage();
+
+		return toExecutionUsage(usage, maxExecutions);
 	}
 
 	@Put('/instance')
