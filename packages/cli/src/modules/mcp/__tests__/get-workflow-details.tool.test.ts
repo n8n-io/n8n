@@ -251,6 +251,52 @@ describe('get-workflow-details MCP tool', () => {
 			expect(payload.workflow.nodeCount).toBe(2);
 		});
 
+		describe('pinned data', () => {
+			const pinData = { Fixture: [{ json: { id: 'fx-17' } }, { json: { id: 'fx-18' } }] };
+
+			const getDetails = async (
+				workflow: WorkflowEntity,
+				options: { includePinData?: boolean } = {},
+			) =>
+				await getWorkflowDetails(
+					user,
+					baseWebhookUrl,
+					mockInstance(WorkflowFinderService, {
+						findWorkflowForUser: vi.fn().mockResolvedValue(workflow),
+					}),
+					mockInstance(CredentialsService, {}),
+					credentialsFinderService,
+					nodeTypes,
+					{ webhook: 'webhook', webhookTest: 'webhook-test' },
+					roleService,
+					projectService,
+					{ workflowId: 'wf-1', ...options },
+				);
+
+			test('reports pinned item counts without the items by default', async () => {
+				const payload = await getDetails(createWorkflow({ pinData }));
+
+				expect(payload.workflow.pinnedItemCounts).toEqual({ Fixture: 2 });
+				expect(payload.workflow.pinData).toBeUndefined();
+			});
+
+			test('returns the pinned items when includePinData is true', async () => {
+				const payload = await getDetails(createWorkflow({ pinData }), { includePinData: true });
+
+				expect(payload.workflow.pinnedItemCounts).toEqual({ Fixture: 2 });
+				expect(payload.workflow.pinData).toEqual(pinData);
+			});
+
+			test('omits both fields when the workflow has no pinned data', async () => {
+				const payload = await getDetails(createWorkflow({ pinData: {} }), {
+					includePinData: true,
+				});
+
+				expect(payload.workflow.pinnedItemCounts).toBeUndefined();
+				expect(payload.workflow.pinData).toBeUndefined();
+			});
+		});
+
 		test("returns all graph fields when detailLevel is 'full'", async () => {
 			const workflow = createWorkflow({ activeVersionId: uuid() });
 			const workflowFinderService = mockInstance(WorkflowFinderService, {
