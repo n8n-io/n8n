@@ -24,13 +24,13 @@ const descriptionCountId = `${descriptionId}-count`;
 <template>
 	<div :class="$style.container">
 		<div :class="$style.row">
-			<div :class="[$style.col, $style.span8, $style.label]">
+			<div :class="$style.label">
 				<N8nInputLabel
 					:input-name="descriptionId"
 					:label="i18n.baseText('credentialEdit.credentialInfo.description')"
 				/>
 			</div>
-			<div :class="[$style.col, $style.span16]">
+			<div :class="$style.value">
 				<N8nInput
 					:id="descriptionId"
 					:aria-describedby="readonly ? undefined : descriptionCountId"
@@ -58,36 +58,36 @@ const descriptionCountId = `${descriptionId}-count`;
 			</div>
 		</div>
 		<div v-if="currentCredential" :class="$style.row">
-			<div :class="[$style.col, $style.span8, $style.label]">
+			<div :class="$style.label">
 				<N8nText :compact="true" :bold="true">
 					{{ i18n.baseText('credentialEdit.credentialInfo.created') }}
 				</N8nText>
 			</div>
-			<div :class="[$style.col, $style.span16, $style.valueLabel]">
+			<div :class="[$style.value, $style.valueLabel]">
 				<N8nText :compact="true"
 					><TimeAgo :date="currentCredential.createdAt" :capitalize="true"
 				/></N8nText>
 			</div>
 		</div>
 		<div v-if="currentCredential" :class="$style.row">
-			<div :class="[$style.col, $style.span8, $style.label]">
+			<div :class="$style.label">
 				<N8nText :compact="true" :bold="true">
 					{{ i18n.baseText('credentialEdit.credentialInfo.lastModified') }}
 				</N8nText>
 			</div>
-			<div :class="[$style.col, $style.span16, $style.valueLabel]">
+			<div :class="[$style.value, $style.valueLabel]">
 				<N8nText :compact="true"
 					><TimeAgo :date="currentCredential.updatedAt" :capitalize="true"
 				/></N8nText>
 			</div>
 		</div>
 		<div v-if="currentCredential" :class="$style.row">
-			<div :class="[$style.col, $style.span8, $style.label]">
+			<div :class="$style.label">
 				<N8nText :compact="true" :bold="true">
 					{{ i18n.baseText('credentialEdit.credentialInfo.id') }}
 				</N8nText>
 			</div>
-			<div :class="[$style.col, $style.span16, $style.valueLabel]">
+			<div :class="[$style.value, $style.valueLabel]">
 				<N8nText :compact="true">{{ currentCredential.id }}</N8nText>
 			</div>
 		</div>
@@ -107,23 +107,16 @@ const descriptionCountId = `${descriptionId}-count`;
 	align-items: flex-start;
 }
 
-.col {
-	box-sizing: border-box;
-	min-width: 0;
-}
-
-// 8/24 and 16/24 keep the previous label and value columns.
-.span8 {
-	width: #{'calc(8 / 24 * 100%)'};
-}
-
-.span16 {
-	width: #{'calc(16 / 24 * 100%)'};
-}
-
 .label {
+	flex: 0 0 33%;
+	min-width: 0;
 	font-weight: var(--font-weight--medium);
 	max-width: 230px;
+}
+
+.value {
+	flex: 1;
+	min-width: 0;
 }
 
 .accessLabel {

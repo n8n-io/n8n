@@ -54,10 +54,8 @@ $--footer-spacing: 45px;
 	margin-top: $--footer-spacing;
 }
 
-// 16/24 keeps the empty state at the previous column width.
 .column {
-	box-sizing: border-box;
-	width: #{'calc(16 / 24 * 100%)'};
+	width: 66%;
 }
 
 .content {

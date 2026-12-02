@@ -198,7 +198,7 @@ const onModalOpenChange = (open: boolean) => {
 			:class="[$style.row, $style.customTelemetryTags]"
 			data-test-id="workflow-settings-custom-telemetry-tags"
 		>
-			<div :class="[$style.col, $style.span10, $style.settingName]">
+			<div :class="$style.settingName">
 				<label>
 					{{ i18n.baseText('workflowSettings.customSpanAttributes.displayName') }}
 					<N8nTooltip placement="top">
@@ -209,7 +209,7 @@ const onModalOpenChange = (open: boolean) => {
 					</N8nTooltip>
 				</label>
 			</div>
-			<div :class="[$style.col, $style.span14, $style.customTelemetryTagsControl]">
+			<div :class="$style.customTelemetryTagsControl">
 				<div :class="$style.customTelemetryTagsSummary">
 					<N8nButton
 						variant="outline"
@@ -403,20 +403,6 @@ const onModalOpenChange = (open: boolean) => {
 .row {
 	display: flex;
 	flex-wrap: wrap;
-	box-sizing: border-box;
-}
-
-.col {
-	box-sizing: border-box;
-}
-
-// Same 24-column fractions as the other workflow settings rows.
-.span10 {
-	width: #{'calc(10 / 24 * 100%)'};
-}
-
-.span14 {
-	width: #{'calc(14 / 24 * 100%)'};
 }
 
 .customTelemetryTags {
@@ -425,6 +411,9 @@ const onModalOpenChange = (open: boolean) => {
 }
 
 .settingName {
+	flex: 0 0 40%;
+	min-width: 0;
+
 	&,
 	& label {
 		display: flex;
@@ -446,6 +435,7 @@ const onModalOpenChange = (open: boolean) => {
 }
 
 .customTelemetryTagsControl {
+	flex: 1;
 	min-width: 0;
 	display: flex;
 	flex-direction: column;
@@ -514,7 +504,8 @@ const onModalOpenChange = (open: boolean) => {
 		align-items: flex-start;
 		row-gap: var(--spacing--3xs);
 
-		> .col {
+		> .settingName,
+		> .customTelemetryTagsControl {
 			flex: 0 0 100%;
 			max-width: 100%;
 		}
