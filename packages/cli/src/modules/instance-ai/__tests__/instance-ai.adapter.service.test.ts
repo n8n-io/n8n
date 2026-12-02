@@ -6500,6 +6500,7 @@ describe('createExecutionAdapter run()', () => {
 
 		await expect(adapter.run('wf-1', undefined, { timeout: 1 })).resolves.toMatchObject({
 			status: 'error',
+			error: 'Execution timed out after 1ms and was cancelled',
 		});
 
 		expect(mockActiveExecutions.stopExecution).toHaveBeenCalledWith(
