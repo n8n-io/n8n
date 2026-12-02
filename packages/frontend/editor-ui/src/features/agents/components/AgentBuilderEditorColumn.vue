@@ -351,6 +351,7 @@ defineExpose({ onSetupTaskAction });
 							:connected-triggers="connectedTriggers"
 							:disabled="childrenDisabled"
 							:agent-id="agentId"
+							:agent-name="localConfig?.name"
 							:project-id="projectId"
 							:is-published="Boolean(agent?.activeVersionId)"
 							:active-version-id="agent?.activeVersionId ?? null"

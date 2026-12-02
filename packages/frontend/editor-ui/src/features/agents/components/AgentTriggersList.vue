@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import type { AgentConfigValidationIssue, AgentJsonTaskConfig } from '@n8n/api-types';
+import {
+	N8N_CHAT_INTEGRATION_TYPE,
+	type AgentConfigValidationIssue,
+	type AgentJsonTaskConfig,
+} from '@n8n/api-types';
 import { N8nButton, N8nIcon, N8nSwitch2, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
 import { useAgentsN8nChatVariantC } from '../composables/useAgentsN8nChatVariantC';
 import AgentChatChip from './AgentChatChip.vue';
 import { useAgentTasks, type AgentTaskRow } from '../composables/useAgentTasks';
@@ -15,6 +18,7 @@ const props = withDefaults(
 		channels: AgentTriggerChannelItem[];
 		projectId: string;
 		agentId: string;
+		agentName?: string;
 		disabled?: boolean;
 		removingChannel?: boolean;
 		taskRefs?: AgentJsonTaskConfig[];
@@ -50,6 +54,7 @@ const emit = defineEmits<{
 	'add-channel': [];
 	'add-chat': [];
 	'publish-agent': [];
+	'toggle-channel': [payload: { type: string; enabled: boolean }];
 	'toggle-task': [payload: { id: string; enabled: boolean }];
 	'tasks-changed': [];
 	'preview-task': [instructions: string];
@@ -82,11 +87,26 @@ const { taskRows, taskErrorMessage, removingTaskId, toggleTask, reloadTasks } = 
  * credential name says which account the channel uses.
  */
 function channelTitle(channel: AgentTriggerChannelItem) {
-	return channel.mentionLabel ?? channel.credentialName ?? channel.label;
+	if (isN8nChat(channel)) {
+		const agentName = props.agentName?.trim();
+		return agentName
+			? i18n.baseText('agents.builder.triggers.channel.newChatWith', {
+					interpolate: { agent: agentName },
+				})
+			: i18n.baseText('agents.builder.triggers.channel.newChatThread');
+	}
+	return (
+		channel.mentionLabel ??
+		channel.credentialName ??
+		i18n.baseText('agents.builder.triggers.channel.newSession')
+	);
+}
+
+function isN8nChat(channel: AgentTriggerChannelItem) {
+	return channel.type === N8N_CHAT_INTEGRATION_TYPE;
 }
 
 function channelSource(channel: AgentTriggerChannelItem) {
-	if (!channel.mentionLabel && !channel.credentialName) return undefined;
 	return i18n.baseText('agents.builder.triggers.channel.source', {
 		interpolate: { channel: channel.label },
 	});
@@ -122,19 +142,7 @@ defineExpose({ reloadTasks });
 <template>
 	<div :class="$style.container">
 		<ul :class="$style.list" data-testid="agent-triggers-list">
-			<li :class="$style.item" data-testid="agent-triggers-preview">
-				<N8nIcon icon="flask-conical" :size="16" :class="$style.icon" />
-				<span :class="$style.text">
-					<N8nText :class="$style.title" size="medium" bold color="text-dark">
-						{{ i18n.baseText('agents.builder.triggers.preview.label') }}
-					</N8nText>
-					<N8nText :class="$style.source" size="medium" bold color="text-light">
-						{{ i18n.baseText('agents.builder.triggers.preview.source') }}
-					</N8nText>
-				</span>
-			</li>
-
-			<li v-for="channel in props.channels" :key="channel.type">
+			<li v-for="channel in props.channels" :key="channel.type" :class="$style.row">
 				<AgentChatChip
 					:enabled="isVariantC && channel.type === N8N_CHAT_INTEGRATION_TYPE"
 					:agent-id="props.agentId"
@@ -215,6 +223,21 @@ defineExpose({ reloadTasks });
 						</button>
 					</template>
 				</AgentChatChip>
+				<div v-if="isN8nChat(channel)" :class="$style.actions">
+					<N8nSwitch2
+						:model-value="channel.connected"
+						:disabled="props.disabled || props.removingChannel"
+						:aria-label="
+							i18n.baseText(
+								channel.connected
+									? 'agents.channels.n8nChat.makeUnavailable'
+									: 'agents.channels.n8nChat.makeAvailable',
+							)
+						"
+						data-testid="agent-triggers-channel-toggle"
+						@update:model-value="emit('toggle-channel', { type: channel.type, enabled: $event })"
+					/>
+				</div>
 			</li>
 
 			<li v-for="task in taskRows" :key="task.id" :class="$style.row">

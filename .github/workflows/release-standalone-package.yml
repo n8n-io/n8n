@@ -64,10 +64,14 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
 
+      - name: Resolve Node.js version
+        id: node-version
+        run: node .github/scripts/resolve-node-version.mjs
+
       - name: Setup Node.js
         uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
         with:
-          node-version: '24.22.2'
+          node-version: ${{ steps.node-version.outputs.version }}
 
       # A version bump only edits one package.json, so no workspace install/build
       # is needed. `pnpm ls -r --only-projects` reads the workspace config directly.

@@ -1,5 +1,5 @@
 import { computed } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, type RouteRecordNameGeneric } from 'vue-router';
 
 import { AGENT_N8N_CHAT_VIEW } from '../constants';
 import { useAgentsN8nChatVariantC } from './useAgentsN8nChatVariantC';
@@ -12,8 +12,12 @@ import { useAgentsN8nChatVariantC } from './useAgentsN8nChatVariantC';
 export function useStandaloneAgentChat() {
 	const route = useRoute();
 	const { isVariantC } = useAgentsN8nChatVariantC();
-	const isStandaloneAgentChat = computed(
-		() => isVariantC.value && route.name === AGENT_N8N_CHAT_VIEW,
-	);
-	return { isStandaloneAgentChat };
+
+	/** For a route that is not the current one yet, e.g. in a navigation guard. */
+	function isStandaloneAgentChatRoute(name: RouteRecordNameGeneric | undefined): boolean {
+		return isVariantC.value && name === AGENT_N8N_CHAT_VIEW;
+	}
+
+	const isStandaloneAgentChat = computed(() => isStandaloneAgentChatRoute(route.name));
+	return { isStandaloneAgentChat, isStandaloneAgentChatRoute };
 }

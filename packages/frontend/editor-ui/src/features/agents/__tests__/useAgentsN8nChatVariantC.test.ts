@@ -7,7 +7,7 @@ import {
 	isAgentsN8nChatVariantCOnceEvaluated,
 	n8nChatChannelLabelKey,
 	n8nChatConnectLabelKey,
-	n8nChatListDescriptionKey,
+	n8nChatDescriptionKey,
 	n8nChatOriginLabelKey,
 	n8nChatRemoveLabelKey,
 	useAgentsInChat,
@@ -81,7 +81,7 @@ describe('n8n Chat key helpers', () => {
 			'variant-a',
 			'agents.channels.n8nChat.label',
 			'agents.channels.n8nChat.makeAvailable',
-			'agents.channels.n8nChat.makeUnavailable',
+			'generic.disconnect',
 		],
 	])('for %s picks the matching wording', (value, label, connect, remove) => {
 		setVariant(value);
@@ -97,6 +97,6 @@ describe('n8n Chat key helpers', () => {
 
 		expect(before).toBe('agentSessions.origin.n8nChat');
 		expect(n8nChatOriginLabelKey()).toBe('agentSessions.origin.n8nChatVariantC');
-		expect(n8nChatListDescriptionKey()).toBe('agents.channels.n8nChat.listDescriptionVariantC');
+		expect(n8nChatDescriptionKey()).toBe('agents.channels.n8nChat.descriptionVariantC');
 	});
 });

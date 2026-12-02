@@ -34,6 +34,7 @@ import {
 	AgentChatExecutionService,
 	type CancelSuspendedRunParams,
 } from './agent-chat-execution.service';
+import { getBackgroundApproval } from './approval/decision-continuation';
 import { AgentN8nChatUnavailableError } from './agent-n8n-chat-unavailable.error';
 import type {
 	AgentRunTelemetryType,
@@ -346,6 +347,7 @@ export interface StreamChatResponseConfig extends ChatExecutionInput, ChatExecut
 	isWakeRun?: boolean;
 	pauseReport?: boolean;
 	backgroundJobSignal?: AgentBackgroundJobSignal;
+	simulationSession?: SimulationSession;
 }
 
 /**
@@ -356,6 +358,7 @@ export interface StreamChatResponseConfig extends ChatExecutionInput, ChatExecut
  * live in `AgentWorkflowExecutionService`.
  */
 interface ResumeCheckpoint {
+	continuationInstruction?: string;
 	memoryScope: NonNullable<SerializableAgentState['persistence']>;
 	sandboxPrincipalHash: AgentSandboxPrincipalHash | undefined;
 	scope: ResumeScope;
@@ -517,12 +520,12 @@ export class AgentExecutionOrchestratorService {
 	}
 
 	private async loadResumeCheckpoint(config: ResumeChatConfig): Promise<ResumeCheckpoint> {
-		const memoryScope = await this.loadResumeMemory(config);
+		const { memoryScope, continuationInstruction } = await this.loadResumeMemory(config);
 		const { scope, sandboxPrincipalHash } = await this.resolveResumeScope(config, memoryScope);
-		return { memoryScope, sandboxPrincipalHash, scope };
+		return { memoryScope, sandboxPrincipalHash, scope, continuationInstruction };
 	}
 
-	private async loadResumeMemory({ agentId, runId, expectedMemory }: ResumeChatConfig) {
+	private async loadResumeMemory({ agentId, runId, expectedMemory, toolCallId }: ResumeChatConfig) {
 		const checkpointStatus = await this.n8nCheckpointStorage.getStatus(runId, agentId);
 		if (checkpointStatus.status === 'expired') {
 			throw new UserError(`Checkpoint ${runId} is expired and cannot be resumed`);
@@ -547,7 +550,20 @@ export class AgentExecutionOrchestratorService {
 		) {
 			throw new UserError(`Checkpoint ${runId} does not belong to this chat`);
 		}
-		return memoryScope;
+		const { checkpoint } = checkpointStatus;
+		if (getBackgroundApproval(checkpoint)?.call.toolCallId === toolCallId) {
+			return {
+				memoryScope,
+				continuationInstruction:
+					'The tool call that was waiting for external approval has returned. Use its result and the intervening conversation to continue the original request and tell the user what happened. Do not repeat this call.',
+			};
+		}
+		const continuation = checkpoint.messageList?.toolContinuation;
+		return {
+			memoryScope,
+			continuationInstruction:
+				continuation?.toolCallId === toolCallId ? continuation.instruction : undefined,
+		};
 	}
 
 	/**
@@ -1573,6 +1589,12 @@ export class AgentExecutionOrchestratorService {
 				config.isWakeRun || config.skipBackgroundWake
 					? undefined
 					: async () => await this.requestPendingBackgroundWake(config.memory.threadId),
+			...(config.simulationSession
+				? {
+						getToolSimulation: (toolCallId: string) =>
+							config.simulationSession?.peekDecision(toolCallId),
+					}
+				: {}),
 			prepare: async () => await this.prepareChatTurn(config),
 		});
 	}
@@ -1748,12 +1770,18 @@ export class AgentExecutionOrchestratorService {
 			onAdmitted: async () => await config.simulationSession?.markTestChat(),
 			onExecutionStarted: config.onExecutionStarted,
 			onExecutionRecorded: config.onExecutionRecorded,
-			onSettled: async (suspended) => {
+			onSettled: async () => {
 				// A wake after a test turn would run unsimulated.
-				if (!suspended && !config.simulationSession) {
+				if (!config.simulationSession) {
 					await this.requestPendingBackgroundWake(threadId);
 				}
 			},
+			...(config.simulationSession
+				? {
+						getToolSimulation: (toolCallId: string) =>
+							config.simulationSession?.peekDecision(toolCallId),
+					}
+				: {}),
 			prepare: async () => await this.prepareChatResume(config, checkpoint, runtime),
 		});
 	}
@@ -1787,7 +1815,18 @@ export class AgentExecutionOrchestratorService {
 			resumeData: config.resumeData,
 			options: withToolGuardrails(
 				withBudgetGuardrail(
-					this.createResumeOptions(config, memoryScope, messageContext, executionSource, tracing),
+					{
+						...this.createResumeOptions(
+							config,
+							memoryScope,
+							messageContext,
+							executionSource,
+							tracing,
+						),
+						...(checkpoint.continuationInstruction && {
+							continuationInstruction: checkpoint.continuationInstruction,
+						}),
+					},
 					budgetInput,
 				),
 				{
@@ -2220,6 +2259,7 @@ export class AgentExecutionOrchestratorService {
 			onExecutionStarted: config.onExecutionStarted,
 			sandboxPrincipalHash: setup.sandboxPrincipalHash,
 			sessionMode,
+			simulationSession: config.simulationSession,
 			...simulationEpisodicScope(config.simulationSession),
 		});
 	}

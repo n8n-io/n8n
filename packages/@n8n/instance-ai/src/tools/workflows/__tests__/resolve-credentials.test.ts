@@ -872,6 +872,183 @@ describe('resolveCredentials', () => {
 			});
 		});
 
+		describe('when the builder names the account of a new credential', () => {
+			function makeSlackNode(name: string, credentials: Record<string, unknown>) {
+				return {
+					id: name,
+					name,
+					type: 'n8n-nodes-base.slack',
+					typeVersion: 2.3,
+					position: [0, 0] as [number, number],
+					credentials: credentials as unknown as { [key: string]: { id: string; name: string } },
+				};
+			}
+
+			it('asks setup for a node that names a different account than its sibling', async () => {
+				const json = makeWorkflow({
+					nodes: [
+						makeSlackNode('Post to A', { slackApi: { id: 'cred-1', name: 'Workspace A' } }),
+						makeSlackNode('Post to B', { slackApi: undefined }),
+					],
+				});
+				const onlyWorkspaceA = makeCredentialMap([
+					{ id: 'cred-1', name: 'Workspace A', type: 'slackApi' },
+				]);
+
+				const result = await resolveCredentials(
+					json,
+					undefined,
+					createMockContext(),
+					onlyWorkspaceA,
+					undefined,
+					undefined,
+					{ 'Post to B': { slackApi: 'Workspace B' } },
+				);
+
+				expect(json.nodes[0].credentials).toEqual({
+					slackApi: { id: 'cred-1', name: 'Workspace A' },
+				});
+				expect(json.nodes[1].credentials).toEqual({});
+				expect(result.mockedCredentialsByNode).toEqual({ 'Post to B': ['slackApi'] });
+				expect(result.resolvedCredentialsByNode['Post to B']).toBeUndefined();
+			});
+
+			it('reuses the sibling credential when the node names the same account', async () => {
+				const json = makeWorkflow({
+					nodes: [
+						makeSlackNode('Post to A', { slackApi: { id: 'cred-1', name: 'Workspace A' } }),
+						makeSlackNode('Post again', { slackApi: undefined }),
+					],
+				});
+				const twoWorkspaces = makeCredentialMap([
+					{ id: 'cred-1', name: 'Workspace A', type: 'slackApi' },
+					{ id: 'cred-2', name: 'Workspace B', type: 'slackApi' },
+				]);
+
+				const result = await resolveCredentials(
+					json,
+					undefined,
+					createMockContext(),
+					twoWorkspaces,
+					undefined,
+					undefined,
+					{ 'Post again': { slackApi: ' workspace a' } },
+				);
+
+				expect(result.mockedNodeNames).toEqual([]);
+				expect(json.nodes[1].credentials).toEqual({
+					slackApi: { id: 'cred-1', name: 'Workspace A' },
+				});
+			});
+
+			it('reuses the sibling credential whose name matches the account the node names', async () => {
+				const json = makeWorkflow({
+					nodes: [
+						makeSlackNode('Post to A', { slackApi: { id: 'cred-1', name: 'Workspace A' } }),
+						makeSlackNode('Post to B', { slackApi: { id: 'cred-2', name: 'Workspace B' } }),
+						makeSlackNode('Post again to B', { slackApi: undefined }),
+					],
+				});
+				const twoWorkspaces = makeCredentialMap([
+					{ id: 'cred-1', name: 'Workspace A', type: 'slackApi' },
+					{ id: 'cred-2', name: 'Workspace B', type: 'slackApi' },
+				]);
+
+				const result = await resolveCredentials(
+					json,
+					undefined,
+					createMockContext(),
+					twoWorkspaces,
+					undefined,
+					undefined,
+					{ 'Post again to B': { slackApi: 'Workspace B' } },
+				);
+
+				expect(result.mockedNodeNames).toEqual([]);
+				expect(json.nodes[2].credentials).toEqual({
+					slackApi: { id: 'cred-2', name: 'Workspace B' },
+				});
+			});
+
+			it('does not restore the saved credential of a node that now names another account', async () => {
+				const json = makeWorkflow({
+					nodes: [makeSlackNode('Post', { slackApi: undefined })],
+				});
+				const existingWorkflow = makeWorkflow({
+					nodes: [makeSlackNode('Post', { slackApi: { id: 'cred-1', name: 'Workspace A' } })],
+				});
+				const twoWorkspaces = makeCredentialMap([
+					{ id: 'cred-1', name: 'Workspace A', type: 'slackApi' },
+					{ id: 'cred-2', name: 'Workspace B', type: 'slackApi' },
+				]);
+
+				const result = await resolveCredentials(
+					json,
+					'wf-123',
+					createMockContext(existingWorkflow),
+					twoWorkspaces,
+					undefined,
+					undefined,
+					{ Post: { slackApi: 'Workspace B' } },
+				);
+
+				expect(json.nodes[0].credentials).toEqual({});
+				expect(result.mockedCredentialsByNode).toEqual({ Post: ['slackApi'] });
+			});
+
+			it('restores the saved credential of a node that names the same account', async () => {
+				const json = makeWorkflow({
+					nodes: [makeSlackNode('Post', { slackApi: undefined })],
+				});
+				const existingWorkflow = makeWorkflow({
+					nodes: [makeSlackNode('Post', { slackApi: { id: 'cred-1', name: 'Workspace A' } })],
+				});
+
+				const result = await resolveCredentials(
+					json,
+					'wf-123',
+					createMockContext(existingWorkflow),
+					makeCredentialMap([{ id: 'cred-1', name: 'Workspace A', type: 'slackApi' }]),
+					undefined,
+					undefined,
+					{ Post: { slackApi: 'Workspace A' } },
+				);
+
+				expect(result.mockedNodeNames).toEqual([]);
+				expect(json.nodes[0].credentials).toEqual({
+					slackApi: { id: 'cred-1', name: 'Workspace A' },
+				});
+			});
+
+			it('binds the sole stored credential to every node that names the same new account', async () => {
+				const json = makeWorkflow({
+					nodes: [
+						makeSlackNode('Post', { slackApi: undefined }),
+						makeSlackNode('Post again', { slackApi: undefined }),
+					],
+				});
+				const soleCredential = makeCredentialMap([
+					{ id: 'cred-1', name: 'My Slack', type: 'slackApi' },
+				]);
+
+				const result = await resolveCredentials(
+					json,
+					undefined,
+					createMockContext(),
+					soleCredential,
+					undefined,
+					undefined,
+					{ Post: { slackApi: 'Slack account' }, 'Post again': { slackApi: 'Slack account' } },
+				);
+
+				expect(result.mockedNodeNames).toEqual([]);
+				expect(json.nodes.map((node) => node.credentials)).toEqual([
+					{ slackApi: { id: 'cred-1', name: 'My Slack' } },
+					{ slackApi: { id: 'cred-1', name: 'My Slack' } },
+				]);
+			});
+		});
+
 		it('rebinds an unknown raw id to the sibling credential instead of mocking', async () => {
 			const json = makeWorkflow({
 				nodes: [
@@ -2107,5 +2284,180 @@ describe('isN8nCreditsWalletDepleted', () => {
 		context.credentialService.getAiGatewayWallet = vi.fn().mockResolvedValue({ balance: 1 });
 
 		await expect(isN8nCreditsWalletDepleted(context, n8nCreditsByNode)).resolves.toBe(false);
+	});
+});
+
+describe('resolveCredentials on a chat model whose model the edit did not change', () => {
+	const unreachableModel = 'vllm/llm-001';
+	const gatewayTag = '__AI_GATEWAY_MANAGED__';
+	const ownKey = { id: 'own-openai', name: 'My OpenAI' };
+
+	function chatModelNode(
+		model: string,
+		credentials?: Record<string, unknown>,
+		name = 'OpenAI Chat Model',
+	): WorkflowJSON['nodes'][number] {
+		return {
+			id: name,
+			name,
+			type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+			typeVersion: 1.2,
+			position: [0, 0],
+			parameters: { model },
+			...(credentials
+				? { credentials: credentials as unknown as { [key: string]: { id: string; name: string } } }
+				: {}),
+		};
+	}
+
+	const openSlot = () => ({ openAiApi: undefined });
+	const savedWithoutCredential = () => makeWorkflow({ nodes: [chatModelNode(unreachableModel)] });
+
+	/** The live model list of each credential id in `unreachableFrom` lacks the node's model. */
+	function chatModelContext(
+		saved: WorkflowJSON,
+		unreachableFrom: string[],
+		options: { requiredTypes?: string[] } = {},
+	) {
+		const ctx = createMockContext(saved);
+		Object.assign(ctx.credentialService, {
+			isAiGatewayCredentialType: vi.fn().mockResolvedValue(true),
+		});
+		Object.assign(ctx.nodeService, {
+			findUnavailableLocatorValues: vi.fn(
+				async (params: { credentialId: string; parameters: Record<string, unknown> }) =>
+					unreachableFrom.includes(params.credentialId)
+						? [
+								{
+									name: 'model',
+									displayName: 'Model',
+									currentValue: String(params.parameters.model),
+								},
+							]
+						: [],
+			),
+			...(options.requiredTypes
+				? { getNodeCredentialTypes: vi.fn().mockResolvedValue(options.requiredTypes) }
+				: {}),
+		});
+		return ctx;
+	}
+
+	it('does not attach Gateway credits that cannot reach the model, and reports why', async () => {
+		const json = makeWorkflow({ nodes: [chatModelNode(unreachableModel, openSlot())] });
+		const ctx = chatModelContext(savedWithoutCredential(), [gatewayTag]);
+
+		const result = await resolveCredentials(json, 'wf-1', ctx, makeCredentialMap([]));
+
+		expect(json.nodes[0].credentials).toEqual({});
+		expect(result.resolvedCredentialsByNode).toEqual({});
+		expect(result.gatewayRejectionsByNode?.['OpenAI Chat Model']).toContain(unreachableModel);
+	});
+
+	it('does not attach Gateway credits for an omitted required credential that cannot reach the model', async () => {
+		const json = makeWorkflow({ nodes: [chatModelNode(unreachableModel)] });
+		const ctx = chatModelContext(savedWithoutCredential(), [gatewayTag], {
+			requiredTypes: ['openAiApi'],
+		});
+
+		const result = await resolveCredentials(json, 'wf-1', ctx, makeCredentialMap([]));
+
+		expect(json.nodes[0].credentials).toBeUndefined();
+		expect(result.resolvedCredentialsByNode).toEqual({});
+		expect(result.gatewayRejectionsByNode?.['OpenAI Chat Model']).toContain(unreachableModel);
+	});
+
+	it('does not attach the only stored key when it cannot reach the model', async () => {
+		const json = makeWorkflow({ nodes: [chatModelNode(unreachableModel, openSlot())] });
+		const ctx = chatModelContext(savedWithoutCredential(), [ownKey.id]);
+
+		const result = await resolveCredentials(
+			json,
+			'wf-1',
+			ctx,
+			makeCredentialMap([{ ...ownKey, type: 'openAiApi' }]),
+		);
+
+		expect(json.nodes[0].credentials).toEqual({});
+		expect(result.resolvedCredentialsByNode).toEqual({});
+	});
+
+	it('does not reuse a sibling node key that cannot reach the model', async () => {
+		const sibling = chatModelNode('gpt-5.4-mini', { openAiApi: ownKey }, 'Other Chat Model');
+		const saved = makeWorkflow({ nodes: [chatModelNode(unreachableModel), sibling] });
+		const json = makeWorkflow({
+			nodes: [chatModelNode(unreachableModel, openSlot()), structuredClone(sibling)],
+		});
+		const ctx = chatModelContext(saved, [ownKey.id]);
+
+		const result = await resolveCredentials(
+			json,
+			'wf-1',
+			ctx,
+			makeCredentialMap([
+				{ ...ownKey, type: 'openAiApi' },
+				{ id: 'second-openai', name: 'Second OpenAI', type: 'openAiApi' },
+			]),
+		);
+
+		expect(json.nodes[0].credentials).toEqual({});
+		expect(result.resolvedCredentialsByNode['OpenAI Chat Model']).toBeUndefined();
+	});
+
+	it('attaches Gateway credits that can reach the model', async () => {
+		const json = makeWorkflow({ nodes: [chatModelNode(unreachableModel, openSlot())] });
+		const ctx = chatModelContext(savedWithoutCredential(), []);
+
+		const result = await resolveCredentials(json, 'wf-1', ctx, makeCredentialMap([]));
+
+		expect(json.nodes[0].credentials).toEqual({ openAiApi: makeManagedCredential() });
+		expect(result.resolvedCredentialsByNode['OpenAI Chat Model']).toHaveLength(1);
+	});
+
+	it('attaches the only stored key when it can reach the model', async () => {
+		const json = makeWorkflow({ nodes: [chatModelNode(unreachableModel, openSlot())] });
+		const ctx = chatModelContext(savedWithoutCredential(), [gatewayTag]);
+
+		await resolveCredentials(
+			json,
+			'wf-1',
+			ctx,
+			makeCredentialMap([{ ...ownKey, type: 'openAiApi' }]),
+		);
+
+		expect(json.nodes[0].credentials).toEqual({ openAiApi: ownKey });
+	});
+
+	it('still attaches Gateway credits when the edit changed the model', async () => {
+		const json = makeWorkflow({ nodes: [chatModelNode('gpt-5.4-mini', openSlot())] });
+		const ctx = chatModelContext(savedWithoutCredential(), [gatewayTag]);
+
+		await resolveCredentials(json, 'wf-1', ctx, makeCredentialMap([]));
+
+		expect(json.nodes[0].credentials).toEqual({ openAiApi: makeManagedCredential() });
+	});
+
+	it('still attaches Gateway credits to a new chat model', async () => {
+		const json = makeWorkflow({ nodes: [chatModelNode(unreachableModel, openSlot())] });
+		const ctx = chatModelContext(makeWorkflow(), [gatewayTag]);
+
+		await resolveCredentials(json, 'wf-1', ctx, makeCredentialMap([]));
+
+		expect(json.nodes[0].credentials).toEqual({ openAiApi: makeManagedCredential() });
+	});
+
+	it('keeps Gateway credits that the builder wrote on purpose', async () => {
+		const json = makeWorkflow({
+			nodes: [
+				chatModelNode(unreachableModel, {
+					openAiApi: { id: gatewayTag, name: 'Gateway credits' },
+				}),
+			],
+		});
+		const ctx = chatModelContext(savedWithoutCredential(), [gatewayTag]);
+
+		await resolveCredentials(json, 'wf-1', ctx, makeCredentialMap([]));
+
+		expect(json.nodes[0].credentials).toEqual({ openAiApi: makeManagedCredential() });
 	});
 });

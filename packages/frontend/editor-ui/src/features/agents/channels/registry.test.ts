@@ -6,12 +6,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const { isVariantC } = vi.hoisted(() => ({ isVariantC: { value: false } }));
 vi.mock('../composables/useAgentsN8nChatVariantC', () => ({
 	useAgentsN8nChatVariantC: () => ({ isVariantC }),
-	n8nChatConnectLabelKey: () =>
-		isVariantC.value ? 'generic.connect' : 'agents.channels.n8nChat.makeAvailable',
-	n8nChatListDescriptionKey: () =>
+	n8nChatDescriptionKey: () =>
 		isVariantC.value
-			? 'agents.channels.n8nChat.listDescriptionVariantC'
-			: 'agents.channels.n8nChat.listDescription',
+			? 'agents.channels.n8nChat.descriptionVariantC'
+			: 'agents.channels.n8nChat.description',
 }));
 
 import { getAgentChannelPlatform, isRegisteredAgentChannelPlatform } from './registry';
@@ -194,19 +192,20 @@ describe('agent channel platform registry', () => {
 	it.each(['slack', 'telegram', 'teams', 'whatsapp', 'discord', 'linear', 'webhook'])(
 		'describes %s in the channel list',
 		(type) => {
-			expect(getAgentChannelPlatform(type).getListDescription?.({ text })).toBe(
-				`agents.channels.${type}.listDescription`,
-			);
+			expect(getAgentChannelPlatform(type).getListDescription?.({ text })).toEqual({
+				description: `agents.channels.${type}.description`,
+				requirement: `agents.channels.${type}.requirement`,
+			});
 		},
 	);
 
 	it('describes n8n Chat in the channel list', () => {
-		expect(getAgentChannelPlatform('n8n_chat').getListDescription?.({ text })).toBe(
-			'agents.channels.n8nChat.listDescription',
-		);
+		expect(getAgentChannelPlatform('n8n_chat').getListDescription?.({ text })).toEqual({
+			description: 'agents.channels.n8nChat.description',
+		});
 	});
 
-	it('registers n8n Chat with its "Make available" connect action', () => {
+	it('registers n8n Chat with the standard Connect action', () => {
 		const platform = getAgentChannelPlatform('n8n_chat');
 		const action = platform.getConnectAction(
 			{ text },
@@ -214,19 +213,19 @@ describe('agent channel platform registry', () => {
 		);
 
 		expect(platform.type).toBe('n8n_chat');
-		expect(action).toEqual({ label: 'agents.channels.n8nChat.makeAvailable' });
+		expect(action).toEqual({ label: 'generic.connect' });
 		expect(platform.setupComponent).toBeDefined();
 		expect(platform.editComponent).toBeDefined();
 		expect(platform.setupComponent).toBe(platform.editComponent);
 	});
 
-	it('uses Connect and the Chat wording for n8n Chat in variant C', () => {
+	it('uses the Chat wording for n8n Chat in variant C', () => {
 		isVariantC.value = true;
 		const platform = getAgentChannelPlatform('n8n_chat');
 
-		expect(platform.getListDescription?.({ text })).toBe(
-			'agents.channels.n8nChat.listDescriptionVariantC',
-		);
+		expect(platform.getListDescription?.({ text })).toEqual({
+			description: 'agents.channels.n8nChat.descriptionVariantC',
+		});
 		expect(
 			platform.getConnectAction({ text }, { loading: ref(false), load: async () => {} }),
 		).toEqual({ label: 'generic.connect' });

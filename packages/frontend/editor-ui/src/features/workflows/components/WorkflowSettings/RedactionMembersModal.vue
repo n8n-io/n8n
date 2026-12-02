@@ -53,6 +53,7 @@ watch(
 	<N8nDialog
 		:open="open"
 		size="medium"
+		stacked
 		:show-close-button="false"
 		@update:open="emit('update:open', $event)"
 	>

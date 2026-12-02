@@ -1,3 +1,4 @@
+import { GlobalConfig } from '@n8n/config';
 import { Container, Service } from '@n8n/di';
 import type { LifecycleEventSubscription, SeededSteps, StartExecutionRequest } from '@n8n/engine';
 import {
@@ -19,7 +20,10 @@ import type {
 import { classifyTriggerIdentity, isTriggerNodeType } from 'n8n-workflow';
 import assert from 'node:assert';
 
-import { getPushRefUserId } from '@/execution-lifecycle/execution-lifecycle-hooks';
+import {
+	getPushRefUserId,
+	resolveSuppressErrorWorkflow,
+} from '@/execution-lifecycle/execution-lifecycle-hooks';
 import {
 	createExecutionIdV2,
 	type ExecutionIdV2,
@@ -27,6 +31,7 @@ import {
 } from '@/executions/execution-id';
 import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks';
 import type { ResumableExecution } from '@/interfaces';
+import { NodeTypes } from '@/node-types';
 import {
 	EngineDataPlaneProxyService,
 	EngineV2UnavailableError,
@@ -40,6 +45,7 @@ import { EngineV2PayloadFiles } from '@/services/engine-v2-payload-files.service
 import { EngineV2PushRegistry } from '@/services/engine-v2-push-registry.service';
 import { toEngineWorkflowPayload } from '@/services/engine-v2-workflow-payload';
 import { toResponseExpectation } from '@/webhooks/engine-v2-response-expectation';
+import { resolvesErrorWorkflowOnFailure } from '@/workflows/error-workflow-id';
 
 /** The trigger that fired and the payload it produced. */
 type FiredTrigger = {
@@ -93,6 +99,8 @@ export class EngineV2Dispatcher {
 		private readonly pushRegistry: EngineV2PushRegistry,
 		private readonly payloadFiles: EngineV2PayloadFiles,
 		private readonly manualRunPlanner: EngineV2ManualRunPlanner,
+		private readonly nodeTypes: NodeTypes,
+		private readonly globalConfig: GlobalConfig,
 	) {}
 
 	/**
@@ -252,6 +260,7 @@ export class EngineV2Dispatcher {
 			triggerOutputs: trigger.outputs,
 			allowNonTriggerRoot: plan !== undefined,
 			pinData: this.resolvePinData(data),
+			nodeTypes: this.nodeTypes,
 		});
 		const seededSteps = await this.toSeededSteps(plan);
 
@@ -282,8 +291,21 @@ export class EngineV2Dispatcher {
 				},
 				responseExpectation: toResponseExpectation(data.engineV2Response?.responseMode),
 				lifecycleEventSubscription: await this.toLifecycleEventSubscription(executionId, data),
+				resolveErrorWorkflowOnFailure: this.resolvesErrorWorkflowOnFailure(data),
 			},
 		};
+	}
+
+	/** v1 starts no error workflow for a manual run, or for a run whose caller suppressed it. */
+	private resolvesErrorWorkflowOnFailure(data: IWorkflowExecutionDataProcess): boolean {
+		if (data.executionMode === 'manual' || resolveSuppressErrorWorkflow(data) === true)
+			return false;
+
+		return resolvesErrorWorkflowOnFailure(
+			data.workflowData,
+			data.executionMode,
+			this.globalConfig.nodes.errorTriggerType,
+		);
 	}
 
 	/**

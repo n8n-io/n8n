@@ -315,7 +315,8 @@ onBeforeUnmount(() => clearTimeout(closeTimer));
 // A caller-provided trigger (the trigger list row) fills its row.
 .fill {
 	display: flex;
-	inline-size: 100%;
+	flex: 1 1 auto;
+	min-inline-size: 0;
 }
 
 .liveDot {
