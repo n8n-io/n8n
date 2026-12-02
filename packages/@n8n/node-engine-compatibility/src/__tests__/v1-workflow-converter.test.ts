@@ -1849,6 +1849,22 @@ describe('V1WorkflowConverter', () => {
 						{ Calculator: { main: [[sub('Chat Model', 'ai_tool')]] } },
 						'Node "Calculator" has a connection of type "ai_tool" stored under "main".',
 					],
+					[
+						'a sub-node type under the main key, after a stale one into the same node',
+						{
+							'Deleted Tool': { main: [[sub('AI Agent', 'ai_tool')]] },
+							Calculator: { main: [[sub('AI Agent', 'ai_tool')]] },
+						},
+						'Node "Calculator" has a connection of type "ai_tool" stored under "main".',
+					],
+					[
+						'a sub-node type under the main key, before a stale one into the same node',
+						{
+							Calculator: { main: [[sub('AI Agent', 'ai_tool')]] },
+							'Deleted Tool': { main: [[sub('AI Agent', 'ai_tool')]] },
+						},
+						'Node "Calculator" has a connection of type "ai_tool" stored under "main".',
+					],
 				])('rejects %s, and names the node', (_name, connections, message) => {
 					const wf = mismatched(connections);
 
@@ -1872,6 +1888,65 @@ describe('V1WorkflowConverter', () => {
 						{ from: 'model-uuid', to: 'agent-uuid', kind: 'ai_languageModel', inputIndex: 0 },
 					]);
 				});
+
+				it('accepts it out of a node that is not in the workflow', () => {
+					// a stale connection keeps the name of a deleted node
+					const graph = converter.convert(
+						mismatched({ 'Deleted Tool': { main: [[sub('AI Agent', 'ai_tool')]] } }),
+					);
+
+					expect(graph.attachments).toEqual([
+						{ from: 'model-uuid', to: 'agent-uuid', kind: 'ai_languageModel', inputIndex: 0 },
+					]);
+				});
+
+				it.each([
+					[
+						'a sub-node type under the main key',
+						{
+							ai_tool: [[sub('AI Agent', 'ai_tool')]],
+							main: [[sub('Stranded', 'ai_tool')]],
+						},
+					],
+					[
+						'the main type under a sub-node key',
+						{ ai_tool: [[sub('AI Agent', 'ai_tool'), main('Stranded')]] },
+					],
+				])(
+					'accepts %s into a node that the trigger does not reach after the splice, and attaches nothing to it',
+					(_name, calculatorConnections) => {
+						// ┌───────┐ input 1 ┌──────────┐    ┌────────┐
+						// │trigger├────────►│Merge (XX)├───►│Stranded│
+						// └───┬───┘         └──────────┘    └───▲────┘
+						//     │    ┌────────┐                   ┆ key and type disagree
+						//     └───►│AI Agent│◄┄┄┄┄┄ Calculator ┄┘
+						//          └────────┘ ai_tool
+						const graph = converter.convert(
+							mismatched(
+								{
+									[trigger.name]: { main: [[main('Merge', 1), main('AI Agent')]] },
+									Merge: { main: [[main('Stranded')]] },
+									Calculator: calculatorConnections,
+								},
+								[
+									node('merge-uuid', 'Merge', {
+										type: 'n8n-nodes-base.merge',
+										typeVersion: 3,
+										disabled: true,
+										...at(100, 0),
+									}),
+									agent('stranded-uuid', 'Stranded', 400, 0),
+								],
+							),
+						);
+
+						expect(graph.nodes.map(({ id }) => id)).toContain('stranded-uuid');
+						expect(graph.attachments).toEqual([
+							{ from: 'model-uuid', to: 'agent-uuid', kind: 'ai_languageModel', inputIndex: 0 },
+							{ from: 'calculator-uuid', to: 'agent-uuid', kind: 'ai_tool', inputIndex: 0 },
+						]);
+					},
+				);
 
 				it('accepts it into a node that the graph does not keep', () => {
 					const graph = converter.convert(
