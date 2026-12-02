@@ -905,8 +905,11 @@ export class SourceControlImportService {
 		);
 
 		if (cyclic.length > 0) {
+			const unorderedIds = cyclic
+				.map(({ candidate, importedWorkflow }) => importedWorkflow?.id || candidate.id)
+				.join(', ');
 			this.logger.warn(
-				`Detected circular sub-workflow references among pulled workflows: [${cyclic.map(({ candidate, importedWorkflow }) => importedWorkflow?.id || candidate.id).join(', ')}]. Publishing them in original order.`,
+				`Could not order pulled workflows: [${unorderedIds}] are in or depend on a circular sub-workflow reference. Importing them last in original order.`,
 			);
 		}
 

@@ -1750,7 +1750,7 @@ describe('SourceControlImportService', () => {
 				await service.importWorkflowFromWorkFolder(candidates, mockUserId, 'all');
 
 				expect(mockLogger.warn).toHaveBeenCalledWith(
-					expect.stringContaining('wf-cycle-a, wf-cycle-b'),
+					'Could not order pulled workflows: [wf-cycle-a, wf-cycle-b] are in or depend on a circular sub-workflow reference. Importing them last in original order.',
 				);
 				expect(
 					workflowService.activateWorkflowFromSourceControlPull.mock.calls.map(
