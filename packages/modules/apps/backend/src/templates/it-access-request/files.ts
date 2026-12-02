@@ -8,6 +8,7 @@ import { formatDate, messageOf, runWorkflow } from './helpers.js';
 const SYSTEMS = ['GitHub', 'Okta', 'Salesforce', 'AWS', 'Jira', 'Slack'];
 const LEVELS = ['Read', 'Write', 'Admin'];
 const FILTERS = ['all', 'pending', 'approved', 'granted', 'denied'];
+const ACTIONS = { requested: 'submitted', approved: 'approved', denied: 'denied', granted: 'granted access for' };
 
 const view = ref('requests');
 const filter = ref('all');
@@ -137,7 +138,7 @@ onMounted(async () => {
 			<ul v-else class="list">
 				<li v-for="event in events" :key="event.id" class="card row">
 					<span>
-						<strong>{{ event.actor || 'Unknown' }}</strong> {{ event.action }} request #{{ event.requestId }}
+						<strong>{{ event.actor || 'Unknown' }}</strong> {{ ACTIONS[event.action] ?? event.action }} request #{{ event.requestId }}
 					</span>
 					<span class="muted">{{ formatDate(event.createdAt) }}</span>
 				</li>

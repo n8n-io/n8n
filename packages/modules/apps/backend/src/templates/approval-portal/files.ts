@@ -162,7 +162,7 @@ h2 { margin: 0; font-size: 1rem; }
 .muted { color: var(--muted); margin: 0.25rem 0 0; font-size: 0.875rem; }
 .tabs, .filters, .actions { display: flex; gap: 0.5rem; }
 .filters { margin-bottom: 1rem; }
-button { font: inherit; padding: 0.4rem 0.9rem; border: 1px solid var(--border); border-radius: 0.5rem; background: #fff; cursor: pointer; text-transform: capitalize; }
+button { font: inherit; padding: 0.4rem 0.9rem; border: 1px solid var(--border); border-radius: 0.5rem; background: #fff; cursor: pointer; }
 button.active { border-color: var(--accent); color: var(--accent); }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button:disabled { opacity: 0.5; cursor: default; }
@@ -172,10 +172,11 @@ button:disabled { opacity: 0.5; cursor: default; }
 .form { display: grid; gap: 1rem; }
 label { display: grid; gap: 0.35rem; font-size: 0.875rem; }
 input, textarea { font: inherit; padding: 0.5rem 0.7rem; border: 1px solid var(--border); border-radius: 0.5rem; }
-.badge { padding: 0.1rem 0.6rem; border-radius: 999px; font-size: 0.75rem; text-transform: capitalize; background: #eee; }
+.badge { display: inline-block; padding: 0.1rem 0.6rem; border-radius: 999px; font-size: 0.75rem; background: #eee; }
 .badge.pending { background: #fff3cd; }
 .badge.approved { background: #d4f4dd; }
 .badge.rejected { background: #fde0e0; }
+.filters button::first-letter, .badge::first-letter { text-transform: uppercase; }
 .error { padding: 0.6rem 0.9rem; border-radius: 0.5rem; background: #fde0e0; color: #8a1f1f; }
 `;
 

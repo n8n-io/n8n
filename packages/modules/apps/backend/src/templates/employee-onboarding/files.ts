@@ -82,7 +82,7 @@ onMounted(load);
 		<header class="header">
 			<div>
 				<h1>Employee onboarding</h1>
-				<p class="muted">{{ onboardings.length }} onboardings</p>
+				<p class="muted">{{ onboardings.length }} {{ onboardings.length === 1 ? 'onboarding' : 'onboardings' }}</p>
 			</div>
 			<nav class="tabs">
 				<button :class="{ active: view === 'onboardings' }" @click="view = 'onboardings'">Onboardings</button>

@@ -36,7 +36,7 @@ p { margin: 0.35rem 0 0; }
 .muted { color: var(--muted); font-size: 0.875rem; }
 .tabs, .filters, .actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 .filters { margin-bottom: 1rem; }
-button { font: inherit; padding: 0.4rem 0.9rem; border: 1px solid var(--border); border-radius: 0.5rem; background: #fff; cursor: pointer; text-transform: capitalize; }
+button { font: inherit; padding: 0.4rem 0.9rem; border: 1px solid var(--border); border-radius: 0.5rem; background: #fff; cursor: pointer; }
 button.active { border-color: var(--accent); color: var(--accent); }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button:disabled { opacity: 0.5; cursor: default; }
@@ -47,11 +47,12 @@ button:disabled { opacity: 0.5; cursor: default; }
 .form { display: grid; gap: 1rem; max-width: 36rem; }
 label { display: grid; gap: 0.35rem; font-size: 0.875rem; }
 input, textarea, select { font: inherit; padding: 0.5rem 0.7rem; border: 1px solid var(--border); border-radius: 0.5rem; background: #fff; }
-.badge { padding: 0.1rem 0.6rem; border-radius: 999px; font-size: 0.75rem; text-transform: capitalize; background: #eee; white-space: nowrap; }
+.badge { display: inline-block; padding: 0.1rem 0.6rem; border-radius: 999px; font-size: 0.75rem; background: #eee; white-space: nowrap; }
 .badge.pending, .badge.open, .badge.new, .badge.medium { background: #fff3cd; }
 .badge.approved, .badge.granted, .badge.resolved, .badge.active, .badge.low { background: #d4f4dd; }
 .badge.denied, .badge.declined, .badge.high { background: #fde0e0; }
 .badge.in_progress, .badge.contacted, .badge.onboarding { background: #dbeafe; }
+.filters button::first-letter, .badge::first-letter { text-transform: uppercase; }
 .error { padding: 0.6rem 0.9rem; border-radius: 0.5rem; background: #fde0e0; color: #8a1f1f; }
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 1rem; align-items: start; }
 .board { display: grid; grid-template-columns: repeat(5, minmax(11rem, 1fr)); gap: 0.75rem; overflow-x: auto; align-items: start; }

@@ -86,7 +86,7 @@ onMounted(async () => {
 		<header class="header">
 			<div>
 				<h1>Client intake</h1>
-				<p class="muted">{{ clients.length }} clients in the pipeline</p>
+				<p class="muted">{{ clients.length }} {{ clients.length === 1 ? 'client' : 'clients' }} in the pipeline</p>
 			</div>
 			<nav class="tabs">
 				<button :class="{ active: view === 'pipeline' }" @click="view = 'pipeline'">Pipeline</button>

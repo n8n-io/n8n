@@ -131,7 +131,7 @@ onMounted(async () => {
 		<header class="header">
 			<div>
 				<h1>Support desk</h1>
-				<p class="muted">{{ openCount }} tickets need attention</p>
+				<p class="muted">{{ openCount }} {{ openCount === 1 ? 'ticket needs' : 'tickets need' }} attention</p>
 			</div>
 			<nav class="tabs">
 				<button :class="{ active: view === 'tickets' }" @click="view = 'tickets'">Tickets</button>
