@@ -226,6 +226,7 @@ describe('Instance AI skills', () => {
 			'credential-choices',
 			'credential-recipe-research',
 			'credential-setup-with-browser-use',
+			'data-source-schemas',
 			'error-workflows',
 			'model-selection',
 			'one-off-operations',
@@ -244,17 +245,20 @@ describe('Instance AI skills', () => {
 		expect(loaded).not.toContain('[Linked files');
 	});
 
-	it('shares the Browser Use credential setup reference with agent-builder', async () => {
-		const source = loadInstanceAiSkills();
-		const skill = source.registry.skills.find(
-			(entry) => entry.id === 'credential-setup-with-browser-use',
-		);
+	it.each(['credential-setup-with-browser-use', 'data-source-schemas'])(
+		'shares the %s reference with agent-builder',
+		async (referenceId) => {
+			const source = loadInstanceAiSkills();
+			const skill = source.registry.skills.find((entry) => entry.id === referenceId);
 
-		expect(skill?.parents).toEqual(['workflow-builder', 'agent-builder']);
-		expect(
-			skillLoadText(await createSkillLoadTool(source).handler?.({ skillId: 'agent-builder' }, {})),
-		).toContain('- "credential-setup-with-browser-use": ');
-	});
+			expect(skill?.parents).toEqual(['workflow-builder', 'agent-builder']);
+			expect(
+				skillLoadText(
+					await createSkillLoadTool(source).handler?.({ skillId: 'agent-builder' }, {}),
+				),
+			).toContain(`- "${referenceId}": `);
+		},
+	);
 
 	it('loads the bundled data-table-manager skill and its linked files', async () => {
 		expect(existsSync(INSTANCE_AI_SKILLS_DIR)).toBe(true);

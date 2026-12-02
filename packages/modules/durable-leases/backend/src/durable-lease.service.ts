@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 
 import { DatabaseLeaseProvider } from './database-lease-provider';
 import { systemClock } from './lease-session-manager';
-import { assertLeaseTimings } from './lease-timings';
+import { assertClaimSettings, assertLeaseTimings } from './lease-timings';
 
 export type LeaseTransaction = OperationContext;
 
@@ -29,6 +29,7 @@ export class DurableLeaseService {
 		sessions: LeaseSessionRepository,
 	) {
 		assertLeaseTimings(config);
+		assertClaimSettings(config);
 		this.provider = new DatabaseLeaseProvider({
 			config,
 			kinds,

@@ -11,7 +11,12 @@ import type { SessionClock } from '../lease-session-manager';
 
 describe('DatabaseLeaseProvider', () => {
 	const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-	const config = mock<LeasesConfig>({ leaseSeconds: 20, renewSeconds: 5, marginSeconds: 5 });
+	const config = mock<LeasesConfig>({
+		leaseSeconds: 20,
+		renewSeconds: 5,
+		renewJitterRatio: 0.1,
+		marginSeconds: 5,
+	});
 	const options: LeaseKindOptions = { startTimeoutSeconds: 60, maxFailedStarts: 5 };
 	const hold = async () => {};
 

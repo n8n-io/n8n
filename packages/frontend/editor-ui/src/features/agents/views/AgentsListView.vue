@@ -85,7 +85,9 @@ const {
 	isFeatureEnabled: templatesExperimentEnabled,
 	variant: templatesVariant,
 	trackExposure: trackTemplatesExposure,
-} = useAgentsListEmptyStateTemplatesExperiment();
+} = useAgentsListEmptyStateTemplatesExperiment(
+	() => projectId.value ?? projectsStore.personalProject?.id,
+);
 const showTemplatesIntro = computed(() => templatesExperimentEnabled.value);
 
 const homeProject = computed(() => projectsStore.currentProject ?? projectsStore.personalProject);
@@ -151,12 +153,11 @@ const showFolders = computed(() => canFilterByFolder.value && canReadAgent.value
 
 // Exposure covers both arms: control users see the default empty state, test users
 // the templates intro. The source mirrors the layout's empty-state condition, so a
-// filtered list never counts, and includes the variant so a late flag or Instance AI
-// readiness still fires while the surface is visible.
+// filtered list never counts, and includes the variant so a late flag, Instance AI
+// readiness, or create permission still fires while the surface is visible.
 watch(
 	() =>
 		canListAgents.value &&
-		canCreateAgent.value &&
 		!loading.value &&
 		totalItems.value === 0 &&
 		!filters.value.search &&
@@ -606,7 +607,7 @@ onMounted(async () => {
 					</N8nLink>
 				</N8nInfoTip>
 				<AgentsListIntro
-					v-if="canCreateAgent && showTemplatesIntro"
+					v-if="showTemplatesIntro"
 					@create-blank="onCreateBlank"
 					@submit="onCreateFromPrompt"
 					@select="onCreateFromTemplate"

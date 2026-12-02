@@ -10,7 +10,7 @@ import { SDK_IMPORTABLE_FUNCTIONS, type WorkflowJSON } from '@n8n/workflow-sdk';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
 
-import { computeChatModelValidationIssues } from './chat-model-validation';
+import { computeChatModelValidationWarnings } from './chat-model-validation';
 import { planVerificationSimulation } from './plan-verification-simulation';
 import { prepareWorkflowForSave } from './prepare-workflow-for-save';
 import {
@@ -79,7 +79,12 @@ import {
 	hasLostAllSavedNodeIds,
 	isTriggerNodeType,
 } from './workflow-json-utils';
-import { computeChangedNodeNames, downgradeUnchangedNodeBlockers } from './workflow-node-diff';
+import {
+	computeChangedNodeNames,
+	downgradeUnchangedNodeBlockers,
+	findChangedNodeSettings,
+	nodeSettingsChangedWarning,
+} from './workflow-node-diff';
 import { compileWorkflowSource } from './workflow-source-compiler';
 import { appendWorkflowSourceDiagnostics } from './workflow-source-diagnostics';
 import {
@@ -1302,7 +1307,7 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 			// a chat-model node for a provider the user has no credential for gets
 			// flagged with the LLM credentials they do have. Nodes the resolver
 			// covered with n8n credits are exempt — they run as built.
-			const chatModelBlocking: ValidationWarning[] = [];
+			const chatModelWarnings: ValidationWarning[] = [];
 			for (const message of buildChatModelProviderMismatchWarnings(
 				(json.nodes ?? []).filter((node) => !node.disabled),
 				[...credentialMap.values()].flat(),
@@ -1316,22 +1321,11 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 			}
 
 			for (const node of json.nodes ?? []) {
-				if (!node.name || node.disabled) continue;
-				const chatModelIssues = await computeChatModelValidationIssues(context, node);
-				for (const messages of Object.values(chatModelIssues)) {
-					for (const message of messages) {
-						chatModelBlocking.push({
-							code: 'chat_model_validation',
-							message: `${node.name}: ${message}`,
-							nodeName: node.name,
-							severity: 'error',
-						});
-					}
-				}
+				chatModelWarnings.push(...(await computeChatModelValidationWarnings(context, node)));
 			}
 
 			const partitionedChatModelWarnings = partitionWarnings(
-				downgradeUnchangedNodeBlockers(chatModelBlocking, json, savedWorkflowSnapshot),
+				downgradeUnchangedNodeBlockers(chatModelWarnings, json, savedWorkflowSnapshot),
 			);
 			informational.push(...partitionedChatModelWarnings.informational);
 
@@ -1475,6 +1469,12 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 						severity: 'informational',
 					});
 				}
+
+				// Runs after the save preparation, so a webhookId that it restores is not reported.
+				const settingsWarning =
+					savedWorkflowSnapshot &&
+					nodeSettingsChangedWarning(findChangedNodeSettings(json, savedWorkflowSnapshot));
+				if (settingsWarning) informational.push(settingsWarning);
 
 				const hasMockedCredentialNodes = mockResult.mockedNodeNames.length > 0;
 				const hasResolvedCredentials = Object.keys(mockResult.resolvedCredentialsByNode).length > 0;
