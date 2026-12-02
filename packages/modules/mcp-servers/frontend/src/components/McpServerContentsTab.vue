@@ -32,11 +32,7 @@ import {
 } from '../mcp-servers.api';
 import { getMcpServerPermissions } from '../mcp-servers.permissions';
 import { brokenReasonText } from '../utils/tool-broken-reason';
-import {
-	orderCapabilityRows,
-	VISIBLE_CAPABILITY_ROWS,
-	type CapabilityRowKind,
-} from './capabilities';
+import { CAPABILITY_ROW_ORDER, orderCapabilityRows, type CapabilityRowKind } from './capabilities';
 import McpAgentAddModal from './McpAgentAddModal.vue';
 import McpNodeToolModal from './McpNodeToolModal.vue';
 import McpServerChipRow from './McpServerChipRow.vue';
@@ -142,7 +138,7 @@ const existingToolNames = computed(
 	() => new Set(server.value?.tools.map((tool) => tool.toolName) ?? []),
 );
 const orderedCapabilityRows = computed<CapabilityRowKind[]>(() =>
-	orderCapabilityRows(VISIBLE_CAPABILITY_ROWS, {
+	orderCapabilityRows(CAPABILITY_ROW_ORDER, {
 		tools: nodeTools.value.length,
 		workflows: workflowTools.value.length,
 		agents: agentTools.value.length,
@@ -204,7 +200,7 @@ async function loadToolDetail(toolId: string) {
 	} catch (error) {
 		if (!isLatest()) return;
 		selectedToolDetailError.value = true;
-		if (selectedNodeTool.value?.id === toolId) {
+		if (selectedNodeTool.value?.id === toolId && openedNodeDetail.value?.id !== toolId) {
 			toast.showError(error, i18n.baseText('mcpServers.tools.loadError'));
 			selectedToolId.value = null;
 		}

@@ -2,10 +2,12 @@
 import {
 	isAgentToolNodeType,
 	isMcpServerNodeToolUrlExpression,
+	isMcpServerNodeToolVariableRoute,
 	MCP_SERVER_HTTP_REQUEST_NODE_TYPES,
 	type McpServerNodeTool,
 	type McpServerToolResponse,
 } from '@n8n/api-types';
+import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import { N8nButton, N8nCallout, N8nIcon, N8nText } from '@n8n/design-system';
@@ -71,7 +73,7 @@ const restricted = ref(false);
 const nestedDialogOpen = ref(false);
 const submitCount = ref(0);
 const saving = ref(false);
-let loadSession = 0;
+const latestNodeTypesFetch = useLatestFetch();
 
 const isEdit = computed(() => props.tool !== null);
 const busy = computed(() => saving.value || props.removing === true);
@@ -118,14 +120,24 @@ const fromAiDisabledParameters = computed(() => (isHttpRequest.value ? ['url'] :
 const hasUrlIssue = computed(() =>
 	isMcpServerNodeToolUrlExpression(draftNode.value?.type ?? '', draftNode.value?.parameters.url),
 );
+const hasRouteIssue = computed(() =>
+	isMcpServerNodeToolVariableRoute(
+		draftNode.value?.type ?? '',
+		draftNode.value?.parameters.options,
+	),
+);
 const parameterIssues = computed(() => {
 	const issues: Record<string, string[]> = {};
-	if (submitCount.value > 0 && hasUrlIssue.value) {
+	if (submitCount.value === 0) return issues;
+	if (hasUrlIssue.value) {
 		issues.url = [i18n.baseText('mcpServers.tools.node.urlExpression')];
+	}
+	if (hasRouteIssue.value) {
+		issues.options = [i18n.baseText('mcpServers.tools.node.variableRoute')];
 	}
 	return issues;
 });
-const canSave = computed(() => valid.value && !hasUrlIssue.value);
+const canSave = computed(() => valid.value && !hasUrlIssue.value && !hasRouteIssue.value);
 
 function isListedToolNode({ name }: NodeTypeDescription, installed: Set<string>) {
 	return installed.has(name) && isAgentToolNodeType(name);
@@ -174,7 +186,7 @@ function toToolCredentials(credentials: NodeCredentials | undefined) {
 }
 
 async function loadNodeTypes() {
-	const session = ++loadSession;
+	const isLatest = latestNodeTypesFetch.next();
 	loading.value = true;
 	try {
 		const types = typeDescriptions();
@@ -183,13 +195,13 @@ async function loadNodeTypes() {
 		const listed = (await types.toolNodeTypes()).filter((nodeType) =>
 			isListedToolNode(nodeType, installed),
 		);
-		if (session === loadSession) nodeTypes.value = listed;
+		if (isLatest()) nodeTypes.value = listed;
 	} catch (error) {
-		if (session !== loadSession) return;
+		if (!isLatest()) return;
 		open.value = false;
 		toast.showError(error, i18n.baseText('mcpServers.picker.nodesLoadError'));
 	} finally {
-		if (session === loadSession) loading.value = false;
+		if (isLatest()) loading.value = false;
 	}
 }
 
@@ -197,7 +209,7 @@ watch(
 	open,
 	(isOpen) => {
 		resetConfigure();
-		loadSession++;
+		latestNodeTypesFetch.invalidate();
 		if (!isOpen) return;
 		if (props.node) {
 			initialNode.value = toNode(props.node);

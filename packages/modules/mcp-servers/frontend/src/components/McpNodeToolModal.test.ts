@@ -108,7 +108,7 @@ const NodeTypeIconStub = defineComponent({
 
 const typeDescriptions: TypeDescriptions = {
 	load: vi.fn(async () => {}),
-	nodeTypes: () => [SLACK, HTTP],
+	nodeTypes: () => [SLACK, HTTP, MCP_CLIENT],
 	toolNodeTypes: vi.fn(async () => [SLACK, HTTP, MCP_CLIENT, NOT_INSTALLED]),
 	credentialTypeDisplayName: () => undefined,
 };

@@ -435,6 +435,15 @@ export function isMcpServerNodeToolUrlExpression(nodeType: string, url: unknown)
 	);
 }
 
+export function isMcpServerNodeToolVariableRoute(nodeType: string, options: unknown): boolean {
+	if (!MCP_SERVER_HTTP_REQUEST_NODE_TYPES.includes(nodeType) || !isRecord(options)) return false;
+	const pagination = isRecord(options.pagination) ? options.pagination.pagination : undefined;
+	return (
+		(typeof options.proxy === 'string' && options.proxy.startsWith('=')) ||
+		(isRecord(pagination) && pagination.paginationMode === 'responseContainsNextURL')
+	);
+}
+
 export const mcpServerToolDetailSchema = mcpServerToolSchema.extend({
 	sourceName: z.string().nullable(),
 	inputs: z.array(mcpServerToolInputFieldSchema),

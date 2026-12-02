@@ -4,7 +4,12 @@ import type { CredentialsFinderService } from '@n8n/backend-services';
 import type { CredentialsEntity, CredentialsRepository, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
-import type { IDataObject, INodeType, INodeTypeDescription } from 'n8n-workflow';
+import {
+	NodeConnectionTypes,
+	type IDataObject,
+	type INodeType,
+	type INodeTypeDescription,
+} from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 import { z } from 'zod';
 
@@ -35,6 +40,7 @@ function nodeType(overrides: Partial<INodeTypeDescription> = {}): INodeType {
 		description: 'Consume the Slack API',
 		group: ['output'],
 		usableAsTool: true,
+		inputs: [],
 		properties: [],
 		...overrides,
 	} as INodeTypeDescription;
@@ -126,6 +132,42 @@ describe('NodeToolAdapter.check', () => {
 		});
 	});
 
+	it.each([
+		['a proxy expression', { proxy: '={{ $json.proxy }}' }],
+		[
+			'pagination that takes the next URL from the response',
+			{ pagination: { pagination: { paginationMode: 'responseContainsNextURL' } } },
+		],
+	])('refuses an HTTP Request tool with %s', async (_case, options) => {
+		const { adapter } = setup(
+			nodeType({ name: 'httpRequestTool' }),
+			'n8n-nodes-base.httpRequestTool',
+		);
+		const node = slackNode({
+			nodeType: 'n8n-nodes-base.httpRequestTool',
+			nodeParameters: { url: 'https://api.example.com/items', options },
+			credentials: {},
+		});
+
+		await expect(adapter.check(USER, PROJECT_ID, node)).resolves.toEqual({
+			ok: false,
+			message:
+				'The proxy of an HTTP Request tool must be a fixed value, and its pagination cannot take the next URL from the response.',
+		});
+	});
+
+	it.each<[string, Partial<INodeTypeDescription>]>([
+		['a hidden node type', { hidden: true }],
+		['a node type with inputs', { inputs: [NodeConnectionTypes.Main] }],
+	])('refuses %s', async (_case, overrides) => {
+		const { adapter } = setup(nodeType(overrides));
+
+		await expect(adapter.check(USER, PROJECT_ID, slackNode())).resolves.toEqual({
+			ok: false,
+			message: 'The node "n8n-nodes-base.slackTool" cannot be a tool.',
+		});
+	});
+
 	it('refuses a node type that the Agent Builder does not offer as a tool', async () => {
 		const { adapter } = setup(
 			nodeType({ name: 'toolWorkflow' }),
@@ -152,6 +194,19 @@ describe('NodeToolAdapter.check', () => {
 			ok: false,
 			message: 'Credential "cred-1" is missing or inaccessible.',
 		});
+	});
+
+	it('refuses a credential that resolves only at run time', async () => {
+		const { adapter, credentialsRepository } = setup();
+		credentialsRepository.hasResolvableCredential.mockResolvedValue(true);
+
+		await expect(adapter.check(USER, PROJECT_ID, slackNode())).resolves.toEqual({
+			ok: false,
+			message: 'A credential of the node is not available in the project.',
+		});
+		await expect(adapter.unavailableReason(PROJECT_ID, slackNode())).resolves.toBe(
+			'credential_unavailable',
+		);
 	});
 
 	it('refuses a node type that the policy of the instance restricts', async () => {
@@ -219,6 +274,17 @@ describe('NodeToolAdapter.unavailableReason', () => {
 		const { adapter, deprecatedNodes } = setup();
 		deprecatedNodes.validateAgentTool.mockImplementation(() => {
 			throw new UserError('The node is deprecated.');
+		});
+
+		await expect(adapter.unavailableReason(PROJECT_ID, slackNode())).resolves.toBe(
+			'node_unavailable',
+		);
+	});
+
+	it('is node_unavailable when the policy of the instance restricts the node type', async () => {
+		const { adapter, policy } = setup();
+		policy.evaluateWorkflowStart.mockResolvedValue({
+			violations: [mock({ message: 'Slack is not allowed in this project.' })],
 		});
 
 		await expect(adapter.unavailableReason(PROJECT_ID, slackNode())).resolves.toBe(
@@ -344,6 +410,34 @@ describe('NodeToolAdapter.run', () => {
 		expect(executor.executeInline).toHaveBeenCalledWith(
 			expect.objectContaining({ inputData: [{ json: {} }] }),
 		);
+	});
+
+	it('gives a native tool node only the inputs that its schema declares', async () => {
+		const native = nodeType({ name: 'toolWikipedia', description: 'Search Wikipedia' });
+		native.supplyData = vi.fn();
+		const { adapter, executor } = setup(native, '@n8n/n8n-nodes-langchain.toolWikipedia');
+		const node = slackNode({
+			nodeType: '@n8n/n8n-nodes-langchain.toolWikipedia',
+			nodeParameters: {},
+			credentials: {},
+		});
+		executor.introspectSupplyDataToolSchema.mockResolvedValue(
+			z.object({ query: z.string() }).strict(),
+		);
+		executor.executeInline.mockResolvedValue(success({}));
+
+		await adapter.run(PROJECT_ID, node, { query: 'Ada', path: '../admin' }, OPTIONS);
+
+		expect(executor.executeInline).toHaveBeenCalledWith(
+			expect.objectContaining({ inputData: [{ json: { query: 'Ada' } }] }),
+		);
+
+		executor.executeInline.mockClear();
+		await expect(adapter.run(PROJECT_ID, node, { path: '../admin' }, OPTIONS)).resolves.toEqual({
+			status: 'invalid_input',
+			message: 'Missing input: query',
+		});
+		expect(executor.executeInline).not.toHaveBeenCalled();
 	});
 
 	it('gives the caller the error text of the node as agents do, and refuses a policy refusal', async () => {

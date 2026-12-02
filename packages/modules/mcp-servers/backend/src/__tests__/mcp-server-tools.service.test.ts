@@ -443,6 +443,15 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 		return { draft, tools, tool, service, textDrafts, workflows, events };
 	}
 
+	it('refuses to draft a node tool, and sends no draft event', async () => {
+		const { draft, tool, textDrafts, events } = setupDraft();
+		tool.kind = 'node';
+
+		await expect(draft()).rejects.toBeInstanceOf(BadRequestError);
+		expect(textDrafts.draft).not.toHaveBeenCalled();
+		expect(events.emit).not.toHaveBeenCalled();
+	});
+
 	it('sends the draft event with the stage "tool"', async () => {
 		const { draft, tools, tool, events } = setupDraft();
 		tools.updateInServer.mockResolvedValue(tool);

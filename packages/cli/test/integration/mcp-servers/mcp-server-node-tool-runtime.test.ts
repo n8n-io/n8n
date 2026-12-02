@@ -21,6 +21,7 @@ import { LocalAuthorizationServer } from '@n8n/inbound-auth';
 import { DataSource } from '@n8n/typeorm';
 import {
 	NodeConnectionTypes,
+	NodeOperationError,
 	type IExecuteFunctions,
 	type INodeType,
 	type INodeTypeDescription,
@@ -53,6 +54,25 @@ class GreetTool implements INodeType {
 
 	async execute(this: IExecuteFunctions) {
 		return [[{ json: { greeting: `Hello, ${this.getNodeParameter('name', 0) as string}!` } }]];
+	}
+}
+
+class GreetingServiceTool implements INodeType {
+	description: INodeTypeDescription = {
+		displayName: 'Greeting Service',
+		name: 'greetingService',
+		group: ['transform'],
+		version: 1,
+		description: 'Calls the greeting service',
+		defaults: { name: 'Greeting Service' },
+		inputs: [NodeConnectionTypes.Main],
+		outputs: [NodeConnectionTypes.Main],
+		usableAsTool: true,
+		properties: [],
+	};
+
+	async execute(this: IExecuteFunctions): Promise<never> {
+		throw new NodeOperationError(this.getNode(), 'The greeting service is down');
 	}
 }
 
@@ -118,7 +138,10 @@ async function addNodeTool(toolName: string, node: McpServerNodeTool, position: 
 }
 
 beforeAll(async () => {
-	await initNodeTypes({ 'n8n-nodes-base.greet': { type: new GreetTool(), sourcePath: '' } });
+	await initNodeTypes({
+		'n8n-nodes-base.greet': { type: new GreetTool(), sourcePath: '' },
+		'n8n-nodes-base.greetingService': { type: new GreetingServiceTool(), sourcePath: '' },
+	});
 	await Container.get(CacheService).init();
 	member = await createMember();
 	await Container.get(DataSource)
@@ -222,6 +245,33 @@ describe('Custom MCP server runtime with a node tool', () => {
 		expect(result).toEqual({
 			content: [{ type: 'text', text: JSON.stringify([{ greeting: 'Hello, Ada!' }]) }],
 		});
+		await client.close();
+	});
+
+	it('gives the caller the error text of a node that fails', async () => {
+		await addNodeTool(
+			'call_greeting_service',
+			{
+				name: 'Call the greeting service',
+				nodeType: 'n8n-nodes-base.greetingService',
+				nodeTypeVersion: 1,
+				nodeParameters: {},
+			},
+			1,
+		);
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
+		const client = await connect(member);
+
+		const result = await client.callTool({ name: 'call_greeting_service', arguments: {} });
+
+		expect(result).toEqual({
+			isError: true,
+			content: [{ type: 'text', text: 'Error: The greeting service is down' }],
+		});
+		expect(emit).toHaveBeenCalledWith(
+			'mcp-server-tool-called',
+			expect.objectContaining({ serverId, toolKind: 'node', status: 'error' }),
+		);
 		await client.close();
 	});
 

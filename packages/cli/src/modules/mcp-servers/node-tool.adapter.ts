@@ -2,6 +2,7 @@ import {
 	formatAgentConfigZodError,
 	isAgentToolNodeType,
 	isMcpServerNodeToolUrlExpression,
+	isMcpServerNodeToolVariableRoute,
 	type McpServerNodeTool,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
@@ -17,6 +18,7 @@ import { CredentialsFinderService } from '@n8n/backend-services';
 import { CredentialsRepository, type User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import { UserError } from '@n8n/errors';
+import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { isRecord } from '@n8n/utils/is-record';
 import type { JSONSchema7 } from 'json-schema';
 import {
@@ -50,9 +52,9 @@ type NodeToolCredential = NonNullable<McpServerNodeTool['credentials']>[string];
 
 type CallInput = { ok: true; input: IDataObject } | { ok: false; message: string };
 
-type PreparedNode =
-	| { ok: true; parameters: INodeParameters; name: string; type: INodeType }
-	| { ok: false; message: string };
+type ReadyNode = { ok: true; parameters: INodeParameters; name: string; type: INodeType };
+
+type PreparedNode = ReadyNode | { ok: false; message: string };
 
 export function nodeToolDescription(node: INode, nodeType: INodeType): string {
 	return NodeHelpers.getToolDescriptionForNode(node, nodeType);
@@ -77,8 +79,15 @@ function storedCredentials(node: McpServerNodeTool): Array<[slot: string, id: st
 	);
 }
 
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
+function declaredInput(schema: WorkflowToolInputSchema, input: IDataObject): CallInput {
+	const missing = (schema.required ?? []).filter((key) => !(key in input));
+	if (missing.length > 0) return { ok: false, message: `Missing input: ${missing.join(', ')}` };
+	if (schema.additionalProperties !== false) return { ok: true, input };
+	const declared = schema.properties ?? {};
+	return {
+		ok: true,
+		input: Object.fromEntries(Object.entries(input).filter(([key]) => key in declared)),
+	};
 }
 
 function toExecutorCredentials(
@@ -163,7 +172,7 @@ export class NodeToolAdapter extends NodeToolPort {
 		try {
 			validateNodeToolExpressions([toolRef]);
 		} catch (error) {
-			return { ok: false, message: errorMessage(error) };
+			return { ok: false, message: getErrorMessage(error) };
 		}
 		const configError = await validateNodeToolConfigs([toolRef]);
 		if (configError) return { ok: false, message: configError };
@@ -178,13 +187,8 @@ export class NodeToolAdapter extends NodeToolPort {
 		}
 
 		const inode = this.toNode(node, prepared.name, prepared.parameters);
-		const decision = await this.policyEnforcement.evaluateWorkflowStart({
-			workflow: { id: null, name: node.name, nodes: [inode], artifactKind: 'agent' },
-			projectId,
-		});
-		if (decision.violations.length > 0) {
-			return { ok: false, message: decision.violations[0].message };
-		}
+		const violation = await this.policyViolation(projectId, inode);
+		if (violation) return { ok: false, message: violation };
 
 		const gatewayError = await this.gatewayError(inode, node, prepared.type);
 		if (gatewayError) return { ok: false, message: gatewayError };
@@ -196,8 +200,15 @@ export class NodeToolAdapter extends NodeToolPort {
 		projectId: string,
 		node: McpServerNodeTool,
 	): Promise<NodeToolRefusal | null> {
-		if (!(await this.prepare(node)).ok) return 'node_unavailable';
-		return (await this.missingProjectCredential(projectId, node)) ? 'credential_unavailable' : null;
+		const prepared = await this.prepare(node);
+		if (!prepared.ok) return 'node_unavailable';
+		const inode = this.toNode(node, prepared.name, prepared.parameters);
+		const [missingCredential, violation] = await Promise.all([
+			this.missingProjectCredential(projectId, node),
+			this.policyViolation(projectId, inode),
+		]);
+		if (missingCredential) return 'credential_unavailable';
+		return violation ? 'node_unavailable' : null;
 	}
 
 	async inputSchema(projectId: string, node: McpServerNodeTool): Promise<WorkflowToolInputSchema> {
@@ -211,22 +222,11 @@ export class NodeToolAdapter extends NodeToolPort {
 				return toInputSchema(zodToJsonSchema(createZodSchemaFromArgs(args))) ?? ANY_INPUT;
 			}
 			if (typeof prepared.type.supplyData !== 'function') return NO_INPUT;
-			const { executor } = await nodeExecution();
-			const introspected = await executor.introspectSupplyDataToolSchema({
-				projectId,
-				nodeType: prepared.name,
-				nodeTypeVersion: node.nodeTypeVersion,
-				nodeParameters: prepared.parameters,
-				credentials: toExecutorCredentials(node) ?? null,
-			});
-			return (
-				toInputSchema(zodToJsonSchema(introspected)) ??
-				stringInput(prepared.type.description.description)
-			);
+			return await this.supplyDataSchema(projectId, node, prepared);
 		} catch (error) {
 			this.logger.warn('The input schema of a node tool failed', {
 				nodeType: node.nodeType,
-				error: errorMessage(error),
+				error: getErrorMessage(error),
 			});
 			return ANY_INPUT;
 		}
@@ -240,7 +240,7 @@ export class NodeToolAdapter extends NodeToolPort {
 	): Promise<NodeToolRunResult> {
 		const prepared = await this.prepare(node);
 		if (!prepared.ok) return { status: 'refused', reason: 'node_unavailable' };
-		const callInput = await this.callInput(prepared.parameters, prepared.type, input);
+		const callInput = await this.callInput(projectId, node, prepared, input);
 		if (!callInput.ok) return { status: 'invalid_input', message: callInput.message };
 
 		const { executor } = await nodeExecution();
@@ -272,7 +272,7 @@ export class NodeToolAdapter extends NodeToolPort {
 				}
 				this.logger.error('A node tool of a custom MCP server failed', {
 					nodeType: node.nodeType,
-					error: errorMessage(error),
+					error: getErrorMessage(error),
 				});
 				const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 				return { status: 'error', message, finished };
@@ -288,21 +288,51 @@ export class NodeToolAdapter extends NodeToolPort {
 	}
 
 	private async callInput(
-		parameters: INodeParameters,
-		nodeType: INodeType,
+		projectId: string,
+		node: McpServerNodeTool,
+		prepared: ReadyNode,
 		input: Record<string, unknown>,
 	): Promise<CallInput> {
 		const { createZodSchemaFromArgs, extractFromAIParameters } = await fromAiHelpers();
-		const args = extractFromAIParameters(parameters);
+		const args = extractFromAIParameters(prepared.parameters);
 		if (args.length > 0) {
 			const parsed = createZodSchemaFromArgs(args).safeParse(input);
 			if (!parsed.success) return { ok: false, message: formatAgentConfigZodError(parsed.error) };
 			return { ok: true, input: isDataObject(parsed.data) ? parsed.data : {} };
 		}
-		if (typeof nodeType.supplyData === 'function') {
-			return { ok: true, input: isDataObject(input) ? input : {} };
+		if (typeof prepared.type.supplyData === 'function') {
+			const schema = await this.supplyDataSchema(projectId, node, prepared).catch(() => ANY_INPUT);
+			return declaredInput(schema, isDataObject(input) ? input : {});
 		}
 		return { ok: true, input: {} };
+	}
+
+	private async supplyDataSchema(
+		projectId: string,
+		node: McpServerNodeTool,
+		prepared: ReadyNode,
+	): Promise<WorkflowToolInputSchema> {
+		const { zodToJsonSchema } = await fromAiHelpers();
+		const { executor } = await nodeExecution();
+		const introspected = await executor.introspectSupplyDataToolSchema({
+			projectId,
+			nodeType: prepared.name,
+			nodeTypeVersion: node.nodeTypeVersion,
+			nodeParameters: prepared.parameters,
+			credentials: toExecutorCredentials(node) ?? null,
+		});
+		return (
+			toInputSchema(zodToJsonSchema(introspected)) ??
+			stringInput(prepared.type.description.description)
+		);
+	}
+
+	private async policyViolation(projectId: string, inode: INode): Promise<string | null> {
+		const decision = await this.policyEnforcement.evaluateWorkflowStart({
+			workflow: { id: null, name: inode.name, nodes: [inode], artifactKind: 'agent' },
+			projectId,
+		});
+		return decision.violations[0]?.message ?? null;
 	}
 
 	private toNode(
@@ -327,6 +357,13 @@ export class NodeToolAdapter extends NodeToolPort {
 		if (isMcpServerNodeToolUrlExpression(node.nodeType, parameters.url)) {
 			return { ok: false, message: 'The URL of an HTTP Request tool must be a fixed value.' };
 		}
+		if (isMcpServerNodeToolVariableRoute(node.nodeType, parameters.options)) {
+			return {
+				ok: false,
+				message:
+					'The proxy of an HTTP Request tool must be a fixed value, and its pagination cannot take the next URL from the response.',
+			};
+		}
 		const refused = {
 			ok: false,
 			message: `The node "${node.nodeType}" cannot be a tool.`,
@@ -340,7 +377,14 @@ export class NodeToolAdapter extends NodeToolPort {
 		} catch {
 			return refused;
 		}
-		if (!isUsableAsAgentTool(type.description) || type.description.group.includes('trigger')) {
+		const { description } = type;
+		const hasInputs = !Array.isArray(description.inputs) || description.inputs.length > 0;
+		if (
+			!isUsableAsAgentTool(description) ||
+			description.group.includes('trigger') ||
+			description.hidden ||
+			hasInputs
+		) {
 			return refused;
 		}
 		try {
@@ -357,10 +401,12 @@ export class NodeToolAdapter extends NodeToolPort {
 	): Promise<boolean> {
 		const credentials = storedCredentials(node);
 		if (credentials.length === 0) return false;
-		const usable = await this.credentialsRepository.findCredentialsUsableInProject(
-			projectId,
-			credentials.map(([, id]) => id),
-		);
+		const ids = credentials.map(([, id]) => id);
+		const [usable, resolvable] = await Promise.all([
+			this.credentialsRepository.findCredentialsUsableInProject(projectId, ids),
+			this.credentialsRepository.hasResolvableCredential(ids),
+		]);
+		if (resolvable) return true;
 		const typeById = new Map(usable.map(({ id, type }) => [id, type]));
 		return credentials.some(([slot, id]) => typeById.get(id) !== slot);
 	}
