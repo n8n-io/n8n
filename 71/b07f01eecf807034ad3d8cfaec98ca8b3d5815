@@ -1,0 +1,126 @@
+packages/modules/durable-leases/backend/test/chaos/sqlite-template.ts
+  s_1f05714f3c2df4::t_70075ceb3f341b 1-11
+packages/modules/durable-leases/backend/test/chaos/checker.ts
+  s_1f05714f3c2df4::t_f6c8b1178f5235 52-151
+  s_1f05714f3c2df4::t_a616eef9b8fe34 17-18
+  s_1f05714f3c2df4::t_333993234f1ff5 50-51
+  s_1f05714f3c2df4::t_657b64325f9f0e 1-16,19-49,152
+packages/modules/durable-leases/backend/test/chaos/global-setup.ts
+  s_1f05714f3c2df4::t_8383c1241262e3 1-105,110-119,126-127,129,131,133-134,136-137,139-145
+  s_1f05714f3c2df4::t_ecff48a7b19ed7 120,123-125,128,132,138
+  s_1f05714f3c2df4::t_4ee023256b0d9a 106-109
+  s_1f05714f3c2df4::t_675b22fd5102b1 121-122,130,135
+packages/modules/durable-leases/backend/package.json
+  s_1f05714f3c2df4::t_289603d05b9e2a 34
+  s_1f05714f3c2df4::t_65e3181baaee12 51,54-55
+packages/modules/durable-leases/backend/test/chaos/database-lease-provider.chaos.ts
+  s_1f05714f3c2df4::t_d227c4938eb2b8 19,32,34-38
+  s_1f05714f3c2df4::t_4346d7dc19e028 54
+  s_1f05714f3c2df4::t_5c9b6f55b3d7ba 30
+  s_1f05714f3c2df4::t_d17cb0ea9156b5 60
+  s_1f05714f3c2df4::t_b42191fafac447 16-18
+  s_1f05714f3c2df4::t_b27e62fca21ab3 20-22,27-29
+  s_1f05714f3c2df4::t_2fe7073875caa2 31
+  s_1f05714f3c2df4::t_8ac9ecdbacad92 33
+  s_1f05714f3c2df4::t_ca2b9d3bbb8537 39-41,51-53
+  s_1f05714f3c2df4::t_d41e0c2fb986eb 55-59
+  s_1f05714f3c2df4::t_af01b7e40f86b8 61-63
+  s_1f05714f3c2df4::t_54a4050c6b87d9 1-15,23-26,42-50
+packages/modules/durable-leases/backend/test/chaos/tsconfig.json
+  s_1f05714f3c2df4::t_6f69c3a8d005b0 12
+  s_1f05714f3c2df4::t_d6c16aeeabb7a6 6
+  s_1f05714f3c2df4::t_07a075ea4de2d3 1-5,7-11,13
+packages/modules/durable-leases/backend/test/chaos/__tests__/checker.test.ts
+  s_1f05714f3c2df4::t_4bff6c794d66ae 53
+  s_1f05714f3c2df4::t_d775f16c13c472 123-135
+  s_1f05714f3c2df4::t_a54ce551a96c9c 19
+  s_1f05714f3c2df4::t_8b0d92451e59d1 113,115-120
+  s_1f05714f3c2df4::t_b90dd4df7bbd03 7,12-13
+  s_1f05714f3c2df4::t_bac91d310c6184 138
+  s_1f05714f3c2df4::t_13fffeaa08104b 1-6,8-11,14-18,20-52,54-112,114,121-122,136-137,139-170
+packages/modules/durable-leases/backend/test/chaos/types.ts
+  s_1f05714f3c2df4::t_bc95db98ebbb64 1-75
+packages/modules/durable-leases/backend/test/chaos/worker.ts
+  s_1f05714f3c2df4::t_f8afd669f3072e 1,3,5,7-11,13,16,18,21-22,41,48-50,53-58,61-65,84,103-107,113-115,129-130,134-139
+  s_1f05714f3c2df4::t_e8c36db1123429 19-20
+  s_1f05714f3c2df4::t_986794bf6b5d82 118-121
+  s_1f05714f3c2df4::t_4ee023256b0d9a 86-89
+  s_1f05714f3c2df4::t_b6ae8f8252ea9f 2,4,6,12,14-15,17,23-40,42-47,51-52,59-60,66-83,85,90-102,108-112,116-117,122-128,133
+  s_1f05714f3c2df4::t_812790ac81b41b 131-132
+packages/modules/durable-leases/backend/test/chaos/runner.ts
+  s_1f05714f3c2df4::t_cd51b5959f7f59 392
+  s_1f05714f3c2df4::t_b821b3706ea51c 127
+  s_1f05714f3c2df4::t_d63bb808ad6a33 229-231
+  s_1f05714f3c2df4::t_6894744c25d12c 581,584-585
+  s_1f05714f3c2df4::t_fde17effeccd45 363,365,374
+  s_1f05714f3c2df4::t_0b25c6c6bb569c 536
+  s_1f05714f3c2df4::t_01d00c3cfd02a8 116-117
+  s_1f05714f3c2df4::t_d7a2c7bb662768 68-69
+  s_1f05714f3c2df4::t_1b7d367412b341 79-80
+  s_1f05714f3c2df4::t_b597e6e2867b6e 529
+  s_1f05714f3c2df4::t_57b0e029aabe41 441-443
+  s_1f05714f3c2df4::t_193d9c10e00870 385-388
+  s_1f05714f3c2df4::t_00365d19343709 206
+  s_1f05714f3c2df4::t_089f086ca2275d 1-9,12-13,17,33-34,45-50,53,55-67,70-78,81-90,92-115,118-119,122-126,128-205,207-228,232-265,272-275,277-303,305-306,308-333,339-340,358-359,361-362,364,366-373,375-384,389-391,394-396,398-426,428,430-436,440,444-447,458-468,470-528,530-533,535,537-551,553-564,566-569,574,578,580,582,586-588
+  s_1f05714f3c2df4::t_04cc11a9640d9b 10,18-30,37-42,51-52,91,534,552,589
+  s_1f05714f3c2df4::t_911181a8166806 11
+  s_1f05714f3c2df4::t_ab26c9ab8b007a 575-577,579,583
+  s_1f05714f3c2df4::t_e3a1f2ae9bd195 54
+  s_1f05714f3c2df4::t_350b3167979ec6 120-121
+  s_1f05714f3c2df4::t_3c9ef86711f643 14-16
+  s_1f05714f3c2df4::t_f2e1e5a2eb9779 393,397
+  s_1f05714f3c2df4::t_b7a163e8eb8dd8 469
+  s_1f05714f3c2df4::t_612b93086ba80b 448-457
+  s_1f05714f3c2df4::t_0394d844f3b511 570-573
+  s_1f05714f3c2df4::t_13b4d1b570607d 266-271,276
+  s_1f05714f3c2df4::t_3fc3213c39f987 304,307
+  s_1f05714f3c2df4::t_014bb390fb8640 427,429
+  s_1f05714f3c2df4::t_65d082832d7dd7 437-439
+  s_1f05714f3c2df4::t_f09fc895407093 43-44
+  s_1f05714f3c2df4::t_ef1f7feef03180 334-338,341-357,360
+  s_1f05714f3c2df4::t_940f880ea92dda 565
+  s_1f05714f3c2df4::t_9924e25cd15280 31-32,35-36
+packages/modules/durable-leases/backend/test/chaos/scenarios.ts
+  s_1f05714f3c2df4::t_cfab67cea97a5d 1-2
+  s_1f05714f3c2df4::t_2ea4bd5327e4e6 128,147,162
+  s_1f05714f3c2df4::t_8b6a3ec744b7b9 133-140
+  s_1f05714f3c2df4::t_ca15d4717f10c0 79-80,82,91
+  s_1f05714f3c2df4::t_6cec29bca13105 84
+  s_1f05714f3c2df4::t_0c983438c279fb 3,61,68,72
+  s_1f05714f3c2df4::t_041df462796847 170
+  s_1f05714f3c2df4::t_8c378a7eb6944a 14
+  s_1f05714f3c2df4::t_77954e58f3542a 53
+  s_1f05714f3c2df4::t_3c147f49782ff4 77
+  s_1f05714f3c2df4::t_336af281a993ae 5-8
+  s_1f05714f3c2df4::t_5accbd738c432d 11-13,16-24
+  s_1f05714f3c2df4::t_6443cd92e4ab58 81,83,85-90
+  s_1f05714f3c2df4::t_5c03ddc4396a7b 113
+  s_1f05714f3c2df4::t_ef2d0c414a966d 168,171-172
+  s_1f05714f3c2df4::t_4bc8170ef9c084 120
+  s_1f05714f3c2df4::t_8da7f934103e96 161
+  s_1f05714f3c2df4::t_34dc41ee0383e2 4,9-10,15,25-32,34-52,54-60,62-67,69-71,73-76,78,92-112,114-119,121-127,129-132,141-146,148-160,163-167,169,173-175
+  s_1f05714f3c2df4::t_6990ed1b1a26ef 33
+packages/modules/durable-leases/backend/vitest.config.chaos.ts
+  s_1f05714f3c2df4::t_73f6968bf19ae0 1-10,12-14
+  s_1f05714f3c2df4::t_3d116ad5586233 11
+turbo.json
+  s_1f05714f3c2df4::t_bb6d3abdb181c5 131-136
+pnpm-lock.yaml
+  s_1f05714f3c2df4::t_cd3750550b7de8 8158-8160,8167-8172
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "71b07f01eecf807034ad3d8cfaec98ca8b3d5815",
+  "prompts": {},
+  "sessions": {
+    "s_1f05714f3c2df4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "222e7c3a-43ce-49b5-a38b-79de0499ab87",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}
