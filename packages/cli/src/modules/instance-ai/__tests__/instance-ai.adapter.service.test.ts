@@ -8446,6 +8446,26 @@ describe('createExecutionAdapter on engine v2', () => {
 			expect(dataPlane.cancelExecution).toHaveBeenCalledWith(V2_ID);
 		});
 
+		it('stops a step run on the data plane when the caller aborts', async () => {
+			const { runStep, dataPlane, engineV2Runs } = createV2Harness({
+				outcome: { kind: 'aborted' },
+			});
+			const controller = new AbortController();
+			controller.abort();
+
+			const result = await runStep('wf-1', 'Send', {
+				mockInput: [{ text: 'hello' }],
+				abortSignal: controller.signal,
+			});
+
+			expect(result).toMatchObject({ status: 'error', error: 'Execution was cancelled' });
+			expect(engineV2Runs.runAndWait).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({ abortSignal: controller.signal }),
+			);
+			expect(dataPlane.cancelExecution).toHaveBeenCalledWith(V2_ID);
+		});
+
 		it('replays the run data of a past engine v2 execution', async () => {
 			const priorRunData = { Trigger: [makeTaskData([{}])], Fetch: [makeTaskData([{ id: 9 }])] };
 			const { runStep, mockWorkflowRunner, mockExecutionPersistence } = createV2Harness({
