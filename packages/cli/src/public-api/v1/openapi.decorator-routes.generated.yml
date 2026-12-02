@@ -114,7 +114,7 @@ paths:
       $ref: ./handlers/credentials/spec/paths/testCredential.generated.yml
   /credentials/schema/{credentialTypeName}:
     get:
-      $ref: ./handlers/credentials/spec/paths/getCredentialType.generated.yml
+      $ref: ./handlers/credentials/spec/paths/getCredentialSchema.generated.yml
   /credentials/{credentialId}/dependencies:
     get:
       $ref: ./handlers/credentials/spec/paths/getCredentialDependencies.generated.yml

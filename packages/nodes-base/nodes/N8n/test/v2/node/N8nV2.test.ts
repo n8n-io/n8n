@@ -10,6 +10,7 @@ const baseUrl = 'https://test.app.n8n.cloud/api/v1';
 const workflow = { id: 'wf1', name: 'Example workflow' };
 const otherWorkflow = { id: 'wf2', name: 'Other workflow' };
 const execution = { id: '123', status: 'success', workflowId: 'wf1' };
+const auditReport = { 'Credentials Risk Report': { risk: 'credentials', sections: [] } };
 
 const testData = (
 	description: string,
@@ -219,6 +220,52 @@ describe('N8nV2 operations', () => {
 				],
 				[execution],
 			),
+		),
+	);
+
+	harness.setupTest(
+		testData(
+			'should send the user and the role as one item of the relations list and return success for an empty response',
+			{
+				resource: 'project',
+				operation: 'addUsersToProject',
+				projectId: 'project1',
+				userId: 'user1',
+				role: 'project:editor',
+			},
+			[
+				{
+					method: 'post',
+					path: '/projects/project1/users',
+					requestBody: { relations: [{ userId: 'user1', role: 'project:editor' }] },
+					statusCode: 201,
+					responseBody: '',
+				},
+			],
+			[{ success: true }],
+		),
+	);
+
+	harness.setupTest(
+		testData(
+			'should send the audit options in the additionalOptions object of the body',
+			{
+				resource: 'audit',
+				operation: 'generateAudit',
+				options: { categories: ['credentials', 'nodes'], daysAbandonedWorkflow: 30 },
+			},
+			[
+				{
+					method: 'post',
+					path: '/audit',
+					requestBody: {
+						additionalOptions: { categories: ['credentials', 'nodes'], daysAbandonedWorkflow: 30 },
+					},
+					statusCode: 200,
+					responseBody: auditReport,
+				},
+			],
+			[auditReport],
 		),
 	);
 });
