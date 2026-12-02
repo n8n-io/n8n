@@ -33,12 +33,11 @@ The change set under review is the union of *committed-since-base*, *uncommitted
 
 Dispatch **in a single message** so they run concurrently. Give each the diff, the changed-file list, and a one-line summary of intent (infer it from the diff/commits). Each returns findings tagged `[BLOCKER]` / `[MAJOR]` / `[MINOR]` with `file:line` and a concrete fix. Always run the first four; add the fifth only when the diff touches frontend code (`.vue`, `packages/frontend/**`, `editor-ui`, or `@n8n/design-system`):
 
-- **`n8n:autodev-architecture-reviewer`** (fallback `architecture-auditor`) — boundaries, coupling, abstractions, data flow, consistency with the n8n structure.
-- **`n8n:autodev-security-reviewer`** (fallback `security-auditor`) — input validation, authn/authz, injection, secrets, unsafe deserialization, SSRF, path traversal, dependency risk, data exposure.
-- **`n8n:autodev-conventions-reviewer`** (fallback `code-reviewer` + the `n8n:conventions` skill) — n8n coding standards, patterns, conventions, general code-quality and best-practice issues.
-- **`n8n:autodev-test-reviewer`** (fallback `expert-test-developer`) — test coverage of the change, high-value missing tests, quality of new/existing tests. **Critically, flag meaningless or made-up tests** that don't exercise real behavior (assertions on mocks/stubs rather than the code under test; tautologies; "renders / doesn't throw" stand-ins; tests re-implementing production logic; coverage-padding). Treat these as `[BLOCKER]` or `[MAJOR]` — a misleading test is worse than no test.
-- **`n8n:autodev-vue-reviewer`** *(only if frontend files changed)* (fallback `expert-vue3-developer` + the `n8n:design-system` skill) — Vue 3 + Pinia reactivity, design-system & i18n conventions, a11y, component health. Skip if no frontend files changed, and note it.
-- **Simplicity / over-engineering** — review the diff for over-engineering: speculative abstractions, needless config/flexibility, error handling for impossible cases, and code that could be inlined or deleted. Tag `[MINOR]`–`[MAJOR]` and fold into the synthesis.
+- **`n8n:autodev-architecture-reviewer`** — boundaries, coupling, abstractions, data flow, consistency with the n8n structure.
+- **`n8n:autodev-security-reviewer`** — input validation, authn/authz, injection, secrets, unsafe deserialization, SSRF, path traversal, dependency risk, data exposure.
+- **`n8n:autodev-conventions-reviewer`** — n8n coding standards, patterns, conventions, general code-quality and best-practice issues.
+- **`n8n:autodev-test-reviewer`** — test coverage of the change, high-value missing tests, quality of new/existing tests. **Critically, flag meaningless or made-up tests** that don't exercise real behavior (assertions on mocks/stubs rather than the code under test; tautologies; "renders / doesn't throw" stand-ins; tests re-implementing production logic; coverage-padding). Treat these as `[BLOCKER]` or `[MAJOR]` — a misleading test is worse than no test.
+- **`n8n:autodev-vue-reviewer`** *(only if frontend files changed)* — Vue 3 + Pinia reactivity, design-system & i18n conventions, a11y, component health. Skip if no frontend files changed, and note it.
 
 Also run an **independent second-opinion pass** over the diff when available (e.g. `codex review`, or a `cubic` / `/run-review` pass) and fold its findings in as another lens.
 - Run it in the background with a 10 minute cap (for example `timeout 600 codex review`, or stop the task yourself). Never retry it.

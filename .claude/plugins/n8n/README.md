@@ -65,7 +65,7 @@ mostly-autonomous loop. It delegates to a purpose-built agent set:
 | `n8n:autodev-planner` | Produce a reviewable implementation plan |
 | `n8n:autodev-plan-reviewer` | Plan review: correctness & completeness (lead lens) |
 | `n8n:autodev-implementer` | Execute the plan, get build/tests green |
-| `n8n:autodev-architecture-reviewer` | Review diff: boundaries, coupling, data flow |
+| `n8n:autodev-architecture-reviewer` | Review diff: boundaries, coupling, data flow, simplicity |
 | `n8n:autodev-security-reviewer` | Review diff: injection, authz, secrets, SSRF |
 | `n8n:autodev-conventions-reviewer` | Review diff: n8n patterns, code quality |
 | `n8n:autodev-test-reviewer` | Review diff: high-value missing tests, test quality |

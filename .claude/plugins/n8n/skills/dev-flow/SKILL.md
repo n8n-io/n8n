@@ -26,23 +26,9 @@ going until the PR is green.
 flow. The heavy lifting is delegated to subagents so the work runs in parallel (the four review
 lenses at once), stays context-isolated (a reviewer's large file reads never bloat this
 conductor), and is genuinely independent (a reviewer that didn't write the code is more skeptical).
-This plugin ships a purpose-built agent set for exactly this flow — **prefer these `n8n:autodev-*`
-agents; fall back to the generic equivalents only if one isn't available:**
-
-| Role | Preferred agent | Fallback |
-|------|-----------------|----------|
-| Plan | `n8n:autodev-planner` | `/n8n:plan` command |
-| Plan review | `n8n:autodev-plan-reviewer` | skeptic subagent / `plan-eng-review` |
-| Implement | `n8n:autodev-implementer` | `n8n:developer` agent |
-| Review: architecture | `n8n:autodev-architecture-reviewer` | `architecture-auditor` |
-| Review: security | `n8n:autodev-security-reviewer` | `security-auditor` |
-| Review: best practices & patterns | `n8n:autodev-conventions-reviewer` | `code-reviewer` + `n8n:conventions` |
-| Review: testing | `n8n:autodev-test-reviewer` | `expert-test-developer` |
-| Review: frontend/Vue (only if diff touches frontend) | `n8n:autodev-vue-reviewer` | `expert-vue3-developer` + `n8n:design-system` |
-
-Confirm availability at runtime (the Agent tool lists available agent types) and use the fallback
-when a preferred agent is missing. If no fallback exists either, do that step inline in this session
-and say so.
+This plugin ships a purpose-built agent set for exactly this flow, and each phase names its
+`n8n:autodev-*` agent. If one is missing from the Agent tool's list, do that step inline in this
+session and say so.
 
 There is **no live browser-testing phase** — it's too environment-fragile to automate reliably.
 Instead, correctness is enforced by strong automated tests plus a dedicated testing review lens
@@ -68,7 +54,7 @@ ls .claude/plugins/n8n/skills .claude/plugins/n8n/commands .claude/plugins/n8n/a
 
 Read a skill/command/agent file before relying on it if you're unsure what it does — they evolve.
 
-## Setup: locate the repo, capture the ticket, start a todo list
+## Setup: locate the repo, capture the ticket
 
 **Locate the n8n repo once, up front, and `cd` into it — every later path is relative to it.**
 Resolve the repo root in this order and `cd` there before Phase 1:
@@ -94,8 +80,7 @@ At the start of Phase 3, reuse the feature branch if you're already on one; othe
 using the name **Linear** provides (see there) — not a hand-rolled slug, **unless this is a
 security fix** (see Phase 3). When there is no ticket, use a short slug of the task instead.
 
-Create a TodoWrite list with one item per phase so progress is visible and resumable. Track the
-ticket ID (or the task slug when there is no ticket) — every phase references it.
+Track the ticket ID (or the task slug when there is no ticket): every phase references it.
 
 ## Autonomy & loop discipline
 
@@ -111,7 +96,7 @@ Every loop in this skill is **bounded** to avoid spinning forever:
   `[BLOCKER]`/`[MAJOR]` issues, or CI won't go green — **stop and escalate to the user** with a
   crisp summary of what's unresolved and why. Don't loop silently or lower the bar to "pass".
 - Track the phase and round counters in the state block at the top of the plan file (see Resuming
-  mid-flow). The todo list mirrors it but does not survive a new session.
+  mid-flow).
 
 ---
 
@@ -147,8 +132,7 @@ Then dispatch the **`n8n:autodev-planner`** agent for the ticket; it identifies 
 designs the approach per n8n conventions. Save its plan to `.claude/plans/<TICKET-ID>.md`. This
 single path is the source of truth the implementer and reviewers read from. Keep the state block at
 the top of that file (see Resuming mid-flow): write it when you first save the plan, and keep it
-when you save a revised plan. Fallback: the `/n8n:plan <TICKET-ID>` command, which writes the same
-file.
+when you save a revised plan.
 
 **2b. Parallel multi-angle plan review loop.** Review the plan from several independent angles **in
 parallel** — dispatch the subagents in a single turn so they run concurrently, each told the input
@@ -158,16 +142,15 @@ with a fix. Cover these lenses (same agents as Phase 4, in plan mode), adding th
 when the plan targets frontend** (`.vue`, `packages/frontend/**`, `@n8n/design-system`):
 
 1. **Correctness & completeness** — does the plan satisfy the ticket and every AC, are affected
-   files right, edge cases/migrations/compat covered, simpler alternative? (`n8n:autodev-plan-reviewer`;
-   fallback skeptic subagent / `plan-eng-review`)
+   files right, edge cases/migrations/compat covered, simpler alternative? (`n8n:autodev-plan-reviewer`)
 2. **Architecture & approach** — soundness, coupling, fit with existing patterns, over-engineering.
-   (`n8n:autodev-architecture-reviewer`; fallback `architecture-auditor`)
+   (`n8n:autodev-architecture-reviewer`)
 3. **Security & risk** — does the proposed approach widen the attack surface or miss authz/validation?
-   (`n8n:autodev-security-reviewer`; fallback `security-auditor`)
+   (`n8n:autodev-security-reviewer`)
 4. **Test strategy** — is the planned testing adequate and does it name the high-value cases?
-   (`n8n:autodev-test-reviewer`; fallback `expert-test-developer`)
+   (`n8n:autodev-test-reviewer`)
 5. **Frontend / Vue** *(only if the plan targets frontend)* — proposed components/stores, design-system
-   and i18n approach. (`n8n:autodev-vue-reviewer`; fallback `expert-vue3-developer`)
+   and i18n approach. (`n8n:autodev-vue-reviewer`)
 
 Collect and dedupe findings. Then loop: feed the `[BLOCKER]`/`[MAJOR]` items back to the planner to
 revise the plan file → re-run the affected lenses → repeat until **no `[BLOCKER]` or `[MAJOR]`
@@ -217,7 +200,7 @@ implement until that test is green; the regression test stays.
 Implement the converged plan with the **`n8n:autodev-implementer`** agent (it executes the plan
 file at `.claude/plans/<TICKET-ID>.md` and gets the build/tests green). Work is TDD throughout:
 for a **bug** the reproduction test above comes first; for a **feature**, test each behaviour
-alongside (ideally just before) the code that satisfies it. Fallback: the `n8n:developer` agent.
+alongside (ideally just before) the code that satisfies it.
 For specialized slices, the implementer should lean on the relevant repo skills:
 
 - `n8n:db-migrations` — schema changes under `packages/@n8n/db/src/migrations/`
@@ -240,25 +223,18 @@ these four lenses, and add the fifth (Vue) **only when the diff touches frontend
 skip it rather than dispatch a no-op reviewer:
 
 1. **Architecture** — structure, coupling, data flow, fit with existing design.
-   (`n8n:autodev-architecture-reviewer`; fallback `architecture-auditor`)
+   (`n8n:autodev-architecture-reviewer`, which also owns the simplicity check)
 2. **Security** — vulns, trust boundaries, input validation, authz.
-   (`n8n:autodev-security-reviewer`; fallback `security-auditor`)
+   (`n8n:autodev-security-reviewer`)
 3. **Best practices & project patterns** — does it follow n8n conventions and the patterns already
-   in this codebase? (`n8n:autodev-conventions-reviewer`; fallback `code-reviewer` + the
-   `n8n:conventions` skill)
+   in this codebase? (`n8n:autodev-conventions-reviewer`)
 4. **Testing** — identify high-value tests that are missing, and review existing/changed tests for
-   whether they actually assert behavior. (`n8n:autodev-test-reviewer`; fallback
-   `expert-test-developer`.)
+   whether they actually assert behavior. (`n8n:autodev-test-reviewer`)
    Dispatch it read-only with the other lenses. Mutation and revert checks change the shared
    checkout, so for logic-heavy changes send it back once, after all lenses have returned, with
    "mutation checks allowed".
 5. **Frontend / Vue** *(only when the diff touches frontend)* — Vue 3 + Pinia reactivity, design-system
-   and i18n conventions, a11y, component health. (`n8n:autodev-vue-reviewer`; fallback
-   `expert-vue3-developer` + the `n8n:design-system` skill)
-6. **Simplicity / over-engineering** — review the diff for over-engineering: speculative
-   abstractions, needless config/flexibility, error handling for impossible cases, and code that
-   could be inlined or deleted. Tag `[MINOR]`–`[MAJOR]` and feed valid findings
-   into the fix loop.
+   and i18n conventions, a11y, component health. (`n8n:autodev-vue-reviewer`)
 
 Add an independent automated second-opinion pass on the diff, **once**, after the lenses have
 converged in Phase 5 and before Phase 6 (e.g. `codex review`, or a `cubic` / `/run-review` pass).
@@ -345,7 +321,7 @@ phase change and each loop round:
 state: phase=<n> round=<n> total_rounds=<n> pr=<number or none> second_opinion_diff=<done|todo>
 ```
 
-The todo list is a convenience only. The plan file is the durable context anchor.
+The plan file is the durable context anchor.
 
 ## When NOT to use this
 
