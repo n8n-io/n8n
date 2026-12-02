@@ -52,7 +52,11 @@ the limits in memory.
 - Only a team project can get a policy. A personal project is rejected.
 - A `null` maximum is no limit. A maximum cannot be above the instance limit. A lower
   instance limit is accepted later, and the policy stays as it is.
-- A deleted policy removes its assignments. The audit table gets one row for the policy.
+- A deleted policy removes its assignments. The audit table gets one row for each removed
+  assignment and for each column of the policy.
+
+Each audit row is one changed column of one row. `entity` names the table and `field` names
+the column. A replacement of policy A by policy B gives two rows: A removed and B added.
 
 ## Limit check
 

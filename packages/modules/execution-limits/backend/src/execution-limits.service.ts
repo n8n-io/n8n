@@ -22,12 +22,14 @@ import {
 	diffProjectLimits,
 	findProjectLimitsAboveInstanceLimit,
 	diffLimitSettings,
-	diffNewProjectsPolicy,
 	diffPolicy,
-	diffProjectPolicies,
+	diffProjectAssignments,
+	diffScopeAssignments,
 	findRemovedAssignments,
 	isAboveInstanceLimit,
 	isDefaultProjectLimitAboveInstanceLimit,
+	projectAssignmentChange,
+	scopeAssignmentChange,
 } from './execution-limit-rules';
 import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
 import { ExecutionLimitsSnapshot } from './execution-limits-snapshot';
@@ -323,9 +325,18 @@ export class ExecutionLimitsService {
 	async deletePolicy(policyId: string, updatedBy: string | null, loginId?: string): Promise<void> {
 		await this.commit(updatedBy, loginId, async (ctx) => {
 			const current = await this.getNamedPolicyOrFail(policyId, ctx);
+			const projectIds = await this.policyRepository.findProjectIdsOfPolicy(policyId, ctx);
+			const scopes = await this.policyRepository.findScopesOfPolicy(policyId, ctx);
 			await this.policyRepository.deletePolicies([policyId], ctx);
 
-			return { result: undefined, changes: diffPolicy(policyId, current, null) };
+			return {
+				result: undefined,
+				changes: [
+					...projectIds.map((id) => projectAssignmentChange(id, policyId, 'removed')),
+					...scopes.map((scope) => scopeAssignmentChange(scope, policyId, 'removed')),
+					...diffPolicy(policyId, current, null),
+				],
+			};
 		});
 	}
 
@@ -350,7 +361,7 @@ export class ExecutionLimitsService {
 					await this.policyRepository.replacePoliciesOfProjects(policyId, projectIds, ctx);
 					const after = projectIds.map((projectId) => ({ projectId, policyId: id, ...values }));
 
-					return await this.finishProjectPolicyChange(projectIds, before, after, ctx);
+					return await this.finishProjectPolicyChange(before, after, ctx);
 				}),
 		);
 	}
@@ -373,7 +384,7 @@ export class ExecutionLimitsService {
 			const holders = before.filter((a) => a.policyId === id).map((a) => a.projectId);
 			await this.policyRepository.deletePolicyFromProjects(id, holders, ctx);
 
-			return await this.finishProjectPolicyChange(projectIds, before, after, ctx);
+			return await this.finishProjectPolicyChange(before, after, ctx);
 		});
 	}
 
@@ -412,7 +423,7 @@ export class ExecutionLimitsService {
 					}
 
 					const after = [{ projectId, policyId: policy.id, ...content }];
-					const { changes } = await this.finishProjectPolicyChange([projectId], before, after, ctx);
+					const { changes } = await this.finishProjectPolicyChange(before, after, ctx);
 
 					return {
 						result: policy,
@@ -432,7 +443,7 @@ export class ExecutionLimitsService {
 			const before = await this.policyRepository.findProjectPolicies(ctx, [projectId]);
 			const named = before.filter(({ name }) => name !== null);
 
-			return await this.finishProjectPolicyChange([projectId], before, named, ctx);
+			return await this.finishProjectPolicyChange(before, named, ctx);
 		});
 	}
 
@@ -445,10 +456,10 @@ export class ExecutionLimitsService {
 	): Promise<void> {
 		await this.commit(updatedBy, loginId, async (ctx) => {
 			await this.getNamedPolicyOrFail(policyId, ctx);
-			const oldPolicyId = await this.policyRepository.findScopePolicyId(scope, ctx);
+			const before = await this.policyRepository.findPolicyIdsOfScope(scope, ctx);
 			await this.policyRepository.replaceScopePolicy(policyId, scope, ctx);
 
-			return { result: undefined, changes: diffNewProjectsPolicy(oldPolicyId, policyId) };
+			return { result: undefined, changes: diffScopeAssignments(scope, before, [policyId]) };
 		});
 	}
 
@@ -458,16 +469,15 @@ export class ExecutionLimitsService {
 		loginId?: string,
 	): Promise<void> {
 		await this.commit(updatedBy, loginId, async (ctx) => {
-			const oldPolicyId = await this.policyRepository.findScopePolicyId(scope, ctx);
+			const before = await this.policyRepository.findPolicyIdsOfScope(scope, ctx);
 			await this.policyRepository.deleteScopePolicy(scope, ctx);
 
-			return { result: undefined, changes: diffNewProjectsPolicy(oldPolicyId, null) };
+			return { result: undefined, changes: diffScopeAssignments(scope, before, []) };
 		});
 	}
 
 	// An own policy has one assignment, so it is deleted when its project loses it.
 	private async finishProjectPolicyChange(
-		projectIds: string[],
 		before: ProjectPolicy[],
 		after: ProjectPolicy[],
 		ctx: OperationContext,
@@ -483,7 +493,7 @@ export class ExecutionLimitsService {
 		return {
 			result: undefined,
 			changes: [
-				...diffProjectPolicies(projectIds, before, after),
+				...diffProjectAssignments(before, after),
 				...removedOwnPolicies.flatMap((own) => diffPolicy(own.policyId, own, null)),
 			],
 		};

@@ -49,6 +49,7 @@ describe('ExecutionLimitsService', () => {
 	async function readAuditRows() {
 		return await Container.get(DataSource).manager.find(ExecutionLimitAudit, {
 			select: {
+				entity: true,
 				projectId: true,
 				policyId: true,
 				field: true,
@@ -76,6 +77,43 @@ describe('ExecutionLimitsService', () => {
 	const repository = () => Container.get(ExecutionLimitPolicyRepository);
 	const policyIdsOf = async (projectId: string) =>
 		(await repository().findProjectPolicies({}, [projectId])).map(({ policyId }) => policyId);
+
+	const settingsRow = (field: string, oldValue: unknown, newValue: unknown) => ({
+		entity: 'settings',
+		projectId: null,
+		policyId: null,
+		field,
+		oldValue,
+		newValue,
+		updatedBy: USER_ID,
+	});
+	const policyRow = (policyId: string, field: string, oldValue: unknown, newValue: unknown) => ({
+		entity: 'execution_limit_policy',
+		projectId: null,
+		policyId,
+		field,
+		oldValue,
+		newValue,
+		updatedBy: USER_ID,
+	});
+	const assignmentRow = (projectId: string, policyId: string, kind: 'removed' | 'added') => ({
+		entity: 'execution_limit_policy_assignment',
+		projectId,
+		policyId,
+		field: 'policyId',
+		oldValue: kind === 'removed' ? policyId : null,
+		newValue: kind === 'added' ? policyId : null,
+		updatedBy: USER_ID,
+	});
+	const scopeRow = (policyId: string, kind: 'removed' | 'added') => ({
+		entity: 'execution_limit_policy_scope_assignment',
+		projectId: null,
+		policyId,
+		field: 'scope',
+		oldValue: kind === 'removed' ? 'newProjects' : null,
+		newValue: kind === 'added' ? 'newProjects' : null,
+		updatedBy: USER_ID,
+	});
 
 	describe('settings', () => {
 		it('reads the default settings when none were saved', async () => {
@@ -312,25 +350,23 @@ describe('ExecutionLimitsService', () => {
 			await service.updateSettings({ instanceMaxExecutions: 500 }, USER_ID);
 			await service.updateSettings({ instanceMaxExecutions: null }, null);
 
-			const instance = { projectId: null, policyId: null, updatedBy: USER_ID };
 			expect(events).toEqual([
-				{ ...instance, field: 'periodUnit', oldValue: 'month', newValue: 'week' },
-				{ ...instance, field: 'instanceMaxExecutions', oldValue: null, newValue: 1000 },
-				{ ...instance, field: 'instanceMaxExecutions', oldValue: 1000, newValue: 500 },
-				{
-					...instance,
-					field: 'instanceMaxExecutions',
-					oldValue: 500,
-					newValue: null,
-					updatedBy: null,
-				},
+				settingsRow('periodUnit', 'month', 'week'),
+				settingsRow('instanceMaxExecutions', null, 1000),
+				settingsRow('instanceMaxExecutions', 1000, 500),
+				{ ...settingsRow('instanceMaxExecutions', 500, null), updatedBy: null },
 			]);
 			expect(await readAuditRows()).toEqual(events);
 		});
 
 		it('records one row and emits one event for each project limit that is set, changed or removed', async () => {
 			const [first, second] = [await createTeamProject(), await createTeamProject()];
-			const project = { field: 'projectMaxExecutions', policyId: null, updatedBy: USER_ID };
+			const project = {
+				entity: 'project_execution_limit',
+				field: 'projectMaxExecutions',
+				policyId: null,
+				updatedBy: USER_ID,
+			};
 
 			await service.setProjectLimits(
 				[
@@ -407,16 +443,13 @@ describe('ExecutionLimitsService', () => {
 					maxExecutions: 50,
 				});
 				expect(await repository().findPolicy(policy.id, {})).toEqual(policy);
-				const expected = {
-					projectId: null,
-					policyId: policy.id,
-					field: 'policy',
-					oldValue: null,
-					newValue: { name: 'Free tier', periodUnit: 'month', maxExecutions: 50 },
-					updatedBy: USER_ID,
-				};
-				expect(await readAuditRows()).toEqual([expected]);
-				expect(events).toEqual([expected]);
+				const expected = [
+					policyRow(policy.id, 'name', null, 'Free tier'),
+					policyRow(policy.id, 'periodUnit', null, 'month'),
+					policyRow(policy.id, 'maxExecutions', null, 50),
+				];
+				expect(await readAuditRows()).toEqual(expected);
+				expect(events).toEqual(expected);
 			});
 
 			it('rejects a name that another policy has, also after the trim', async () => {
@@ -508,7 +541,7 @@ describe('ExecutionLimitsService', () => {
 				).resolves.toMatchObject({ name: 'Equal' });
 
 				expect((await policyRows()).map(({ name }) => name)).toEqual(['Equal']);
-				expect(events).toHaveLength(1);
+				expect(events).toHaveLength(3);
 			});
 		});
 
@@ -524,14 +557,7 @@ describe('ExecutionLimitsService', () => {
 				expect(
 					(await repository().findProjectPolicies({})).map(({ maxExecutions }) => maxExecutions),
 				).toEqual([30, 30]);
-				const expected = {
-					projectId: null,
-					policyId,
-					field: 'policy',
-					oldValue: { name: 'Free tier', periodUnit: 'month', maxExecutions: 10 },
-					newValue: { name: 'Free tier', periodUnit: 'month', maxExecutions: 30 },
-					updatedBy: USER_ID,
-				};
+				const expected = policyRow(policyId, 'maxExecutions', 10, 30);
 				expect(await readAuditRows()).toEqual([expected]);
 				expect(events).toEqual([expected]);
 			});
@@ -602,20 +628,14 @@ describe('ExecutionLimitsService', () => {
 		});
 
 		describe('changes of the period and the maximum', () => {
-			it('changes the period and removes the maximum, and records both in one row', async () => {
+			it('changes the period and removes the maximum, and records one row for each', async () => {
 				const policyId = await insertPolicy({ name: 'Free tier', maxExecutions: 10 });
 
 				await service.updatePolicy(policyId, { periodUnit: 'day', maxExecutions: null }, USER_ID);
 
 				expect(await readAuditRows()).toEqual([
-					{
-						projectId: null,
-						policyId,
-						field: 'policy',
-						oldValue: { name: 'Free tier', periodUnit: 'month', maxExecutions: 10 },
-						newValue: { name: 'Free tier', periodUnit: 'day', maxExecutions: null },
-						updatedBy: USER_ID,
-					},
+					policyRow(policyId, 'periodUnit', 'month', 'day'),
+					policyRow(policyId, 'maxExecutions', 10, null),
 				]);
 			});
 
@@ -670,14 +690,9 @@ describe('ExecutionLimitsService', () => {
 					source,
 				]);
 				expect(await readAuditRows()).toEqual([
-					{
-						projectId: null,
-						policyId: copy.id,
-						field: 'policy',
-						oldValue: null,
-						newValue: { name: 'Copy', periodUnit: 'month', maxExecutions: 40 },
-						updatedBy: USER_ID,
-					},
+					policyRow(copy.id, 'name', null, 'Copy'),
+					policyRow(copy.id, 'periodUnit', null, 'month'),
+					policyRow(copy.id, 'maxExecutions', null, 40),
 				]);
 			});
 
@@ -709,7 +724,7 @@ describe('ExecutionLimitsService', () => {
 		});
 
 		describe('deletePolicy', () => {
-			it('records one policy row and removes the assignments', async () => {
+			it('records the removal of each assignment and of each column of the policy', async () => {
 				const project = await createTeamProject();
 				const policyId = await insertPolicy({ name: 'Free tier', maxExecutions: 10 });
 				await assignPolicyToProject(policyId, project.id);
@@ -720,16 +735,15 @@ describe('ExecutionLimitsService', () => {
 				expect(await policyRows()).toEqual([]);
 				expect(await repository().findProjectPolicies({})).toEqual([]);
 				expect(await repository().findScopePolicyId('newProjects', {})).toBeNull();
-				const expected = {
-					projectId: null,
-					policyId,
-					field: 'policy',
-					oldValue: { name: 'Free tier', periodUnit: 'month', maxExecutions: 10 },
-					newValue: null,
-					updatedBy: USER_ID,
-				};
-				expect(await readAuditRows()).toEqual([expected]);
-				expect(events).toEqual([expected]);
+				const expected = [
+					assignmentRow(project.id, policyId, 'removed'),
+					scopeRow(policyId, 'removed'),
+					policyRow(policyId, 'name', 'Free tier', null),
+					policyRow(policyId, 'periodUnit', 'month', null),
+					policyRow(policyId, 'maxExecutions', 10, null),
+				];
+				expect(await readAuditRows()).toEqual(expected);
+				expect(events).toEqual(expected);
 			});
 
 			it('rejects a policy that does not exist', async () => {
@@ -741,21 +755,7 @@ describe('ExecutionLimitsService', () => {
 	});
 
 	describe('project assignments', () => {
-		const projectChange = (
-			projectId: string,
-			policyId: string | null,
-			oldValue: string | null,
-			newValue: string | null,
-		) => ({
-			projectId,
-			policyId,
-			field: 'projectPolicy',
-			oldValue,
-			newValue,
-			updatedBy: USER_ID,
-		});
-
-		it('replaces the policy of a project with the second policy and keeps one row', async () => {
+		it('replaces the policy of a project and records the removal of the old one', async () => {
 			const project = await createTeamProject();
 			const [first, second] = [await insertPolicy(), await insertPolicy()];
 
@@ -764,8 +764,9 @@ describe('ExecutionLimitsService', () => {
 
 			expect(await policyIdsOf(project.id)).toEqual([second]);
 			expect(events).toEqual([
-				projectChange(project.id, first, null, first),
-				projectChange(project.id, second, first, second),
+				assignmentRow(project.id, first, 'added'),
+				assignmentRow(project.id, first, 'removed'),
+				assignmentRow(project.id, second, 'added'),
 			]);
 			expect(await readAuditRows()).toEqual(events);
 		});
@@ -777,24 +778,24 @@ describe('ExecutionLimitsService', () => {
 			await service.assignPolicyToProjects(policyId, [project.id, project.id], USER_ID);
 
 			expect(await policyIdsOf(project.id)).toEqual([policyId]);
-			expect(events).toEqual([projectChange(project.id, policyId, null, policyId)]);
+			expect(events).toEqual([assignmentRow(project.id, policyId, 'added')]);
 		});
 
-		it('records one row for each project, with no old policy for a project with none', async () => {
+		it('records one row for each project that gets the policy', async () => {
 			const [first, second] = [await createTeamProject(), await createTeamProject()];
 			const policyId = await insertPolicy({ maxExecutions: 15 });
 
 			await service.assignPolicyToProjects(policyId, [first.id, second.id], USER_ID);
 
 			expect(events).toEqual([
-				projectChange(first.id, policyId, null, policyId),
-				projectChange(second.id, policyId, null, policyId),
+				assignmentRow(first.id, policyId, 'added'),
+				assignmentRow(second.id, policyId, 'added'),
 			]);
 			expect(await policyIdsOf(first.id)).toEqual([policyId]);
 			expect(await policyIdsOf(second.id)).toEqual([policyId]);
 		});
 
-		it('names the lowest policy as the old policy of a project with two rows, and leaves one row', async () => {
+		it('records the removal of each policy of a project with two, then the new policy', async () => {
 			const project = await createTeamProject();
 			const [high, low, next] = [
 				await insertPolicy({ maxExecutions: 500 }),
@@ -807,8 +808,8 @@ describe('ExecutionLimitsService', () => {
 			await service.assignPolicyToProjects(next, [project.id], USER_ID);
 
 			expect(events).toEqual([
-				projectChange(project.id, next, low, next),
-				projectChange(project.id, high, high, null),
+				...[high, low].sort().map((id) => assignmentRow(project.id, id, 'removed')),
+				assignmentRow(project.id, next, 'added'),
 			]);
 			expect(await policyIdsOf(project.id)).toEqual([next]);
 		});
@@ -824,7 +825,7 @@ describe('ExecutionLimitsService', () => {
 
 			await service.assignPolicyToProjects(applied, [project.id], USER_ID);
 
-			expect(events).toEqual([projectChange(project.id, other, other, null)]);
+			expect(events).toEqual([assignmentRow(project.id, other, 'removed')]);
 			expect(await policyIdsOf(project.id)).toEqual([applied]);
 		});
 
@@ -900,10 +901,9 @@ describe('ExecutionLimitsService', () => {
 			expect(await policyIdsOf(moved.id)).toEqual([policyB]);
 			expect(await policyIdsOf(withOwn.id)).toEqual([own]);
 			expect(await policyIdsOf(free.id)).toEqual([]);
-			expect(events).toEqual([
-				projectChange(first.id, policyA, policyA, null),
-				projectChange(second.id, policyA, policyA, null),
-			]);
+			expect(events).toEqual(
+				[first.id, second.id].sort().map((id) => assignmentRow(id, policyA, 'removed')),
+			);
 			expect(await readAuditRows()).toEqual(events);
 		});
 
@@ -925,27 +925,11 @@ describe('ExecutionLimitsService', () => {
 
 	describe('own limits of a project', () => {
 		const limits = { periodUnit: 'week' as const, maxExecutions: 20 };
-		const ownPolicy = (policyId: string, values: object | null, old: object | null = null) => ({
-			projectId: null,
-			policyId,
-			field: 'policy',
-			oldValue: old,
-			newValue: values,
-			updatedBy: USER_ID,
-		});
-		const projectChange = (
-			projectId: string,
-			policyId: string,
-			oldValue: string | null,
-			newValue: string | null,
-		) => ({
-			projectId,
-			policyId,
-			field: 'projectPolicy',
-			oldValue,
-			newValue,
-			updatedBy: USER_ID,
-		});
+		// An own policy has no name, so a create or a delete records the period and the maximum.
+		const ownRows = (policyId: string, before: object | null, after: object | null) => [
+			policyRow(policyId, 'periodUnit', before && 'week', after && 'week'),
+			policyRow(policyId, 'maxExecutions', before && 20, after && 20),
+		];
 
 		it('creates a policy with no name and its assignment, and records both', async () => {
 			const project = await createTeamProject();
@@ -955,8 +939,8 @@ describe('ExecutionLimitsService', () => {
 			expect(own).toEqual({ id: expect.any(String), name: null, ...limits });
 			expect(await policyIdsOf(project.id)).toEqual([own.id]);
 			expect(await readAuditRows()).toEqual([
-				ownPolicy(own.id, { name: null, ...limits }),
-				projectChange(project.id, own.id, null, own.id),
+				...ownRows(own.id, null, limits),
+				assignmentRow(project.id, own.id, 'added'),
 			]);
 			expect(events).toEqual(await readAuditRows());
 		});
@@ -979,7 +963,7 @@ describe('ExecutionLimitsService', () => {
 			}
 		});
 
-		it('changes the same policy on a second call, with one row', async () => {
+		it('changes the same policy on a second call, with one row for each column', async () => {
 			const project = await createTeamProject();
 			const own = await service.setOwnProjectLimits(project.id, limits, USER_ID);
 			events.length = 0;
@@ -993,11 +977,8 @@ describe('ExecutionLimitsService', () => {
 			expect(next.id).toBe(own.id);
 			expect(await policyRows()).toHaveLength(1);
 			expect(events).toEqual([
-				ownPolicy(
-					own.id,
-					{ name: null, periodUnit: 'day', maxExecutions: null },
-					{ name: null, ...limits },
-				),
+				policyRow(own.id, 'periodUnit', 'week', 'day'),
+				policyRow(own.id, 'maxExecutions', 20, null),
 			]);
 		});
 
@@ -1010,7 +991,8 @@ describe('ExecutionLimitsService', () => {
 
 			expect(await policyIdsOf(project.id)).toEqual([own.id]);
 			expect(await repository().findPolicy(named, {})).not.toBeNull();
-			expect(events).toContainEqual(projectChange(project.id, own.id, named, own.id));
+			expect(events).toContainEqual(assignmentRow(project.id, named, 'removed'));
+			expect(events).toContainEqual(assignmentRow(project.id, own.id, 'added'));
 		});
 
 		it('deletes the own limits when a named policy is assigned, and records the removal', async () => {
@@ -1024,8 +1006,9 @@ describe('ExecutionLimitsService', () => {
 			expect(await policyIdsOf(project.id)).toEqual([named]);
 			expect(await repository().findPolicy(own.id, {})).toBeNull();
 			expect(events).toEqual([
-				projectChange(project.id, named, own.id, named),
-				ownPolicy(own.id, null, { name: null, ...limits }),
+				assignmentRow(project.id, own.id, 'removed'),
+				assignmentRow(project.id, named, 'added'),
+				...ownRows(own.id, limits, null),
 			]);
 		});
 
@@ -1055,8 +1038,8 @@ describe('ExecutionLimitsService', () => {
 			expect(await repository().findPolicy(own.id, {})).toBeNull();
 			expect(await policyIdsOf(withNamed.id)).toEqual([named]);
 			expect(events).toEqual([
-				projectChange(withOwn.id, own.id, own.id, null),
-				ownPolicy(own.id, null, { name: null, ...limits }),
+				assignmentRow(withOwn.id, own.id, 'removed'),
+				...ownRows(own.id, limits, null),
 			]);
 		});
 
@@ -1081,6 +1064,10 @@ describe('ExecutionLimitsService', () => {
 
 		describe('a project with own limits and a named policy', () => {
 			const oldOwn = { name: null, periodUnit: 'month' as const, maxExecutions: 50 };
+			const deletedOwnRows = (own: string) => [
+				policyRow(own, 'periodUnit', 'month', null),
+				policyRow(own, 'maxExecutions', 50, null),
+			];
 			const seed = async () => {
 				const project = await createTeamProject();
 				const own = await insertPolicy(oldOwn);
@@ -1098,7 +1085,7 @@ describe('ExecutionLimitsService', () => {
 
 				expect(await policyIdsOf(projectId)).toEqual([own]);
 				expect(await repository().findPolicy(named, {})).not.toBeNull();
-				expect(events).toEqual([projectChange(projectId, own, named, own)]);
+				expect(events).toEqual([assignmentRow(projectId, named, 'removed')]);
 				expect(await readAuditRows()).toEqual(events);
 			});
 
@@ -1109,9 +1096,9 @@ describe('ExecutionLimitsService', () => {
 				await service.assignPolicyToProjects(next, [projectId], USER_ID);
 
 				expect(events).toEqual([
-					projectChange(projectId, next, named, next),
-					projectChange(projectId, own, own, null),
-					ownPolicy(own, null, oldOwn),
+					...[own, named].sort().map((id) => assignmentRow(projectId, id, 'removed')),
+					assignmentRow(projectId, next, 'added'),
+					...deletedOwnRows(own),
 				]);
 				expect((await policyRows()).map(({ id }) => id).sort()).toEqual([named, next].sort());
 			});
@@ -1121,10 +1108,7 @@ describe('ExecutionLimitsService', () => {
 
 				await service.removeOwnProjectLimits(projectId, USER_ID);
 
-				expect(events).toEqual([
-					projectChange(projectId, own, own, null),
-					ownPolicy(own, null, oldOwn),
-				]);
+				expect(events).toEqual([assignmentRow(projectId, own, 'removed'), ...deletedOwnRows(own)]);
 				expect(await policyIdsOf(projectId)).toEqual([named]);
 			});
 
@@ -1135,8 +1119,9 @@ describe('ExecutionLimitsService', () => {
 
 				expect(result).toEqual({ id: own, name: null, ...limits });
 				expect(events).toEqual([
-					ownPolicy(own, { name: null, ...limits }, oldOwn),
-					projectChange(projectId, own, named, own),
+					policyRow(own, 'periodUnit', 'month', 'week'),
+					policyRow(own, 'maxExecutions', 50, 20),
+					assignmentRow(projectId, named, 'removed'),
 				]);
 				expect(await policyIdsOf(projectId)).toEqual([own]);
 			});
@@ -1144,17 +1129,9 @@ describe('ExecutionLimitsService', () => {
 	});
 
 	describe('scope assignments', () => {
-		const scopeChange = (policyId: string, oldValue: string | null, newValue: string | null) => ({
-			projectId: null,
-			policyId,
-			field: 'newProjectsPolicy',
-			oldValue,
-			newValue,
-			updatedBy: USER_ID,
-		});
 		const scopePolicy = async () => await repository().findScopePolicyId('newProjects', {});
 
-		it('assigns a policy, replaces it with another and removes it, one row for each step', async () => {
+		it('assigns a policy, replaces it with another and removes it, one row for each assignment', async () => {
 			const [first, second] = [await insertPolicy(), await insertPolicy()];
 
 			await service.assignPolicyToScope(first, 'newProjects', USER_ID);
@@ -1165,9 +1142,10 @@ describe('ExecutionLimitsService', () => {
 			expect(await scopePolicy()).toBeNull();
 
 			expect(events).toEqual([
-				scopeChange(first, null, first),
-				scopeChange(second, first, second),
-				scopeChange(second, second, null),
+				scopeRow(first, 'added'),
+				scopeRow(first, 'removed'),
+				scopeRow(second, 'added'),
+				scopeRow(second, 'removed'),
 			]);
 			expect(await readAuditRows()).toEqual(events);
 		});

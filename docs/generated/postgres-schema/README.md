@@ -86,7 +86,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.execution_entity](public.execution_entity.md) | 20 |  | BASE TABLE |
 | [public.execution_ledger](public.execution_ledger.md) | 16 |  | BASE TABLE |
 | [public.execution_ledger_parked](public.execution_ledger_parked.md) | 20 |  | BASE TABLE |
-| [public.execution_limit_audit](public.execution_limit_audit.md) | 9 |  | BASE TABLE |
+| [public.execution_limit_audit](public.execution_limit_audit.md) | 10 |  | BASE TABLE |
 | [public.execution_limit_instance_usage](public.execution_limit_instance_usage.md) | 5 |  | BASE TABLE |
 | [public.execution_limit_policy](public.execution_limit_policy.md) | 6 |  | BASE TABLE |
 | [public.execution_limit_policy_assignment](public.execution_limit_policy_assignment.md) | 3 |  | BASE TABLE |
@@ -1393,6 +1393,7 @@ erDiagram
 }
 "public.execution_limit_audit" {
   timestamp_3__with_time_zone createdAt
+  varchar_64_ entity
   varchar_32_ field
   integer id
   varchar_255_ loginId

@@ -1,6 +1,12 @@
 import type { ExecutionLimitPeriodUnit, ExecutionLimitSettings } from '@n8n/api-types';
 
-import type { ExecutionLimitPolicyScope } from './execution-limit-policy-scope-assignment.entity';
+import type { ExecutionLimitPolicyAssignment } from './execution-limit-policy-assignment.entity';
+import type {
+	ExecutionLimitPolicyScope,
+	ExecutionLimitPolicyScopeAssignment,
+} from './execution-limit-policy-scope-assignment.entity';
+import type { ExecutionLimitPolicy } from './execution-limit-policy.entity';
+import type { ProjectExecutionLimit } from './project-execution-limit.entity';
 
 /** The execution limit of one project, as stored. */
 export type ProjectLimit = {
@@ -44,31 +50,35 @@ export type ApplicableLimits = {
 	projectMaxExecutions: number | null;
 };
 
-/**
- * `policy` is the values of a policy. `projectPolicy` and `newProjectsPolicy` are the policy
- * of a project or of the `newProjects` scope, as a policy id.
- */
-export type ExecutionLimitField =
-	| keyof Pick<
-			ExecutionLimitSettings,
-			'periodUnit' | 'instanceMaxExecutions' | 'defaultProjectMaxExecutions'
-	  >
-	| keyof Pick<ApplicableLimits, 'projectMaxExecutions'>
-	| 'policy'
-	| 'projectPolicy'
-	| 'newProjectsPolicy';
-
-/** A period unit or a policy id as a string, a maximum, or the values of a policy. */
-export type ExecutionLimitChangeValue = string | number | PolicyContent;
-
-export type ExecutionLimitChange = {
-	projectId: string | null;
-	/** The policy that changed, or the policy that was assigned or removed. */
-	policyId: string | null;
-	field: ExecutionLimitField;
-	oldValue: ExecutionLimitChangeValue | null;
-	newValue: ExecutionLimitChangeValue | null;
+// The audited columns of each table. `settings` is `features.executionLimits`.
+type AuditedEntities = {
+	settings: Pick<
+		ExecutionLimitSettings,
+		'periodUnit' | 'instanceMaxExecutions' | 'defaultProjectMaxExecutions'
+	>;
+	// Rows from before policies name this column `projectMaxExecutions`.
+	project_execution_limit: { projectMaxExecutions: ProjectExecutionLimit['maxExecutions'] };
+	execution_limit_policy: Pick<ExecutionLimitPolicy, 'name' | 'periodUnit' | 'maxExecutions'>;
+	execution_limit_policy_assignment: Pick<ExecutionLimitPolicyAssignment, 'policyId'>;
+	execution_limit_policy_scope_assignment: Pick<ExecutionLimitPolicyScopeAssignment, 'scope'>;
 };
+
+export type ExecutionLimitEntity = keyof AuditedEntities;
+
+/** A change to one column of one row. `null` is no value, or a row that does not exist. */
+export type ExecutionLimitChange = {
+	[E in ExecutionLimitEntity]: {
+		[F in keyof AuditedEntities[E]]: {
+			entity: E;
+			field: F;
+			projectId: string | null;
+			/** The policy that the row is about. `null` for `settings` and `project_execution_limit`. */
+			policyId: string | null;
+			oldValue: AuditedEntities[E][F] | null;
+			newValue: AuditedEntities[E][F] | null;
+		};
+	}[keyof AuditedEntities[E]];
+}[ExecutionLimitEntity];
 
 export type RecordedExecutionLimitChange = ExecutionLimitChange & {
 	updatedBy: string | null;

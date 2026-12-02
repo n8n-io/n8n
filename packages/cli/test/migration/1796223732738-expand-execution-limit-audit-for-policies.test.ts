@@ -14,6 +14,7 @@ const MIGRATION_NAME = 'ExpandExecutionLimitAuditForPolicies1796223732738';
 const TABLE = 'execution_limit_audit';
 
 type AuditRow = {
+	entity: string | null;
 	projectId: string | null;
 	field: string | null;
 	oldValue: string | null;
@@ -35,9 +36,12 @@ const COLUMNS_BEFORE = [
 	'projectId',
 	'updatedBy',
 ].sort();
-const COLUMNS_AFTER = [...COLUMNS_BEFORE, 'policyId'].sort();
+const COLUMNS_AFTER = [...COLUMNS_BEFORE, 'entity', 'policyId'].sort();
 
-const POLICY_FIELDS = ['policy', 'projectPolicy', 'newProjectsPolicy', 'personalProjectsPolicy'];
+const POLICY = 'execution_limit_policy';
+const ASSIGNMENT = 'execution_limit_policy_assignment';
+const SCOPE_ASSIGNMENT = 'execution_limit_policy_scope_assignment';
+const POLICY_ENTITIES = [POLICY, ASSIGNMENT, SCOPE_ASSIGNMENT];
 
 describe('ExpandExecutionLimitAuditForPolicies migration', () => {
 	let dataSource: DataSource;
@@ -65,9 +69,10 @@ describe('ExpandExecutionLimitAuditForPolicies migration', () => {
 
 	async function insertRow(context: TestMigrationContext, row: Partial<AuditRow>) {
 		await context.runQuery(
-			`INSERT INTO ${context.escape.tableName(TABLE)} ("projectId", "field", "oldValue", "newValue", "updatedBy", "loginId", "policyId")
-			 VALUES (:projectId, :field, :oldValue, :newValue, :updatedBy, :loginId, :policyId)`,
+			`INSERT INTO ${context.escape.tableName(TABLE)} ("entity", "projectId", "field", "oldValue", "newValue", "updatedBy", "loginId", "policyId")
+			 VALUES (:entity, :projectId, :field, :oldValue, :newValue, :updatedBy, :loginId, :policyId)`,
 			{
+				entity: 'settings',
 				projectId: null,
 				field: 'instanceMaxExecutions',
 				oldValue: null,
@@ -84,6 +89,13 @@ describe('ExpandExecutionLimitAuditForPolicies migration', () => {
 		return await context.runQuery<StoredRow[]>(
 			`SELECT "id", "field", "createdAt" FROM ${context.escape.tableName(TABLE)} ORDER BY "id"`,
 		);
+	}
+
+	async function readEntities(context: TestMigrationContext) {
+		const rows = await context.runQuery<Array<{ entity: string }>>(
+			`SELECT "entity" FROM ${context.escape.tableName(TABLE)} ORDER BY "id"`,
+		);
+		return rows.map(({ entity }) => entity);
 	}
 
 	const time = (value: string | Date) => new Date(value).getTime();
@@ -156,6 +168,17 @@ describe('ExpandExecutionLimitAuditForPolicies migration', () => {
 		await context.queryRunner.release();
 	});
 
+	it('names the table of each kept row', async () => {
+		const context = createTestMigrationContext(dataSource);
+
+		expect((await readEntities(context)).slice(0, 3)).toEqual([
+			'settings',
+			'project_execution_limit',
+			'settings',
+		]);
+		await context.queryRunner.release();
+	});
+
 	it('gives a new row an id above the kept rows', async () => {
 		const context = createTestMigrationContext(dataSource);
 		const highest = Math.max(...seeded.map(({ id }) => Number(id)));
@@ -169,14 +192,21 @@ describe('ExpandExecutionLimitAuditForPolicies migration', () => {
 
 	describe('accepted rows', () => {
 		it.each([
-			['a policy', { field: 'policy', policyId: randomUUID() }],
-			['a policy of a project', { field: 'projectPolicy', projectId, policyId: randomUUID() }],
-			['a policy of the new projects', { field: 'newProjectsPolicy', policyId: randomUUID() }],
+			['a column of a policy', { entity: POLICY, field: 'name', policyId: randomUUID() }],
+			['the period of a policy', { entity: POLICY, field: 'periodUnit', policyId: randomUUID() }],
 			[
-				'a policy of the personal projects',
-				{ field: 'personalProjectsPolicy', policyId: randomUUID() },
+				'the maximum of a policy',
+				{ entity: POLICY, field: 'maxExecutions', policyId: randomUUID() },
 			],
-			['an earlier project limit', { field: 'projectMaxExecutions', projectId }],
+			[
+				'a policy of a project',
+				{ entity: ASSIGNMENT, field: 'policyId', projectId, policyId: randomUUID() },
+			],
+			['a policy of a scope', { entity: SCOPE_ASSIGNMENT, field: 'scope', policyId: randomUUID() }],
+			[
+				'an earlier project limit',
+				{ entity: 'project_execution_limit', field: 'projectMaxExecutions', projectId },
+			],
 			['an earlier default project limit', { field: 'defaultProjectMaxExecutions' }],
 			['an instance setting', { field: 'periodUnit' }],
 		])('accepts %s', async (_, row) => {
@@ -186,44 +216,66 @@ describe('ExpandExecutionLimitAuditForPolicies migration', () => {
 			await context.queryRunner.release();
 		});
 
-		it('stores a string value and an object value, and reads them back', async () => {
+		it('stores a string value and a number value, and reads them back', async () => {
 			const context = createTestMigrationContext(dataSource);
 			const policyId = randomUUID();
-			const objectValue = { id: randomUUID(), name: 'Free tier' };
 			await insertRow(context, {
-				field: 'policy',
+				entity: POLICY,
+				field: 'name',
 				policyId,
 				oldValue: JSON.stringify('Free'),
-				newValue: JSON.stringify(objectValue),
+				newValue: JSON.stringify('Paid'),
+			});
+			await insertRow(context, {
+				entity: POLICY,
+				field: 'maxExecutions',
+				policyId,
+				oldValue: JSON.stringify(10),
+				newValue: null,
 			});
 
 			// Cast to text: the Postgres driver parses json columns and SQLite does not.
-			const [row] = await context.runQuery<Array<{ oldValue: string; newValue: string }>>(
-				`SELECT CAST("oldValue" AS TEXT) AS "oldValue", CAST("newValue" AS TEXT) AS "newValue" FROM ${context.escape.tableName(TABLE)} WHERE "policyId" = :policyId`,
+			const rows = await context.runQuery<Array<{ oldValue: string; newValue: string | null }>>(
+				`SELECT CAST("oldValue" AS TEXT) AS "oldValue", CAST("newValue" AS TEXT) AS "newValue" FROM ${context.escape.tableName(TABLE)} WHERE "policyId" = :policyId ORDER BY "id"`,
 				{ policyId },
 			);
 
-			expect(JSON.parse(row.oldValue)).toBe('Free');
-			expect(JSON.parse(row.newValue)).toEqual(objectValue);
+			expect(rows.map(({ oldValue }) => JSON.parse(oldValue))).toEqual(['Free', 10]);
+			expect(rows.map(({ newValue }) => newValue && JSON.parse(newValue))).toEqual(['Paid', null]);
 			await context.queryRunner.release();
 		});
 	});
 
 	describe('rejected rows', () => {
 		it.each([
-			['an unknown field', { field: 'maxExecutions' }],
+			['an unknown table', { entity: 'project', field: 'name', policyId: randomUUID() }],
+			['a missing table', { entity: null }],
+			['a field of another table', { entity: POLICY, field: 'scope', policyId: randomUUID() }],
+			['a setting on a policy', { entity: 'settings', field: 'name' }],
 			['a missing field', { field: null }],
-			['a policy with no policy id', { field: 'policy' }],
-			['a policy of a project with no policy id', { field: 'projectPolicy', projectId }],
-			['a policy of the new projects with no policy id', { field: 'newProjectsPolicy' }],
-			['a policy of the personal projects with no policy id', { field: 'personalProjectsPolicy' }],
-			['a policy of a project with no project', { field: 'projectPolicy', policyId: randomUUID() }],
-			['a project limit with no project', { field: 'projectMaxExecutions' }],
-			['an instance setting with a project', { field: 'periodUnit', projectId }],
-			['a policy with a project', { field: 'policy', projectId, policyId: randomUUID() }],
+			['a column of a policy with no policy id', { entity: POLICY, field: 'name' }],
 			[
-				'a policy of the new projects with a project',
-				{ field: 'newProjectsPolicy', projectId, policyId: randomUUID() },
+				'a policy of a project with no policy id',
+				{ entity: ASSIGNMENT, field: 'policyId', projectId },
+			],
+			['a policy of a scope with no policy id', { entity: SCOPE_ASSIGNMENT, field: 'scope' }],
+			[
+				'a policy of a project with no project',
+				{ entity: ASSIGNMENT, field: 'policyId', policyId: randomUUID() },
+			],
+			[
+				'a project limit with no project',
+				{ entity: 'project_execution_limit', field: 'projectMaxExecutions' },
+			],
+			['an instance setting with a project', { field: 'periodUnit', projectId }],
+			['an instance setting with a policy', { field: 'periodUnit', policyId: randomUUID() }],
+			[
+				'a column of a policy with a project',
+				{ entity: POLICY, field: 'name', projectId, policyId: randomUUID() },
+			],
+			[
+				'a policy of a scope with a project',
+				{ entity: SCOPE_ASSIGNMENT, field: 'scope', projectId, policyId: randomUUID() },
 			],
 		])('rejects %s', async (_, row) => {
 			const context = createTestMigrationContext(dataSource);
@@ -233,7 +285,7 @@ describe('ExpandExecutionLimitAuditForPolicies migration', () => {
 		});
 	});
 
-	it('creates a nullable policyId column and no foreign key', async () => {
+	it('creates a required entity column, a nullable policyId column and no foreign key', async () => {
 		const context = createTestMigrationContext(dataSource);
 
 		const table = await context.queryRunner.getTable(`${context.tablePrefix}${TABLE}`);
@@ -241,8 +293,24 @@ describe('ExpandExecutionLimitAuditForPolicies migration', () => {
 		const policyId = table?.columns.find(({ name }) => name === 'policyId');
 		expect(policyId?.type).toBe(context.isPostgres ? 'uuid' : 'varchar');
 		expect(policyId?.isNullable).toBe(true);
+		expect(table?.columns.find(({ name }) => name === 'entity')?.isNullable).toBe(false);
 		expect(table?.foreignKeys).toHaveLength(0);
 		expect(table?.columns.map(({ name }) => name).sort()).toEqual(COLUMNS_AFTER);
+		await context.queryRunner.release();
+	});
+
+	it('indexes the rows of a policy and of a project by time', async () => {
+		const context = createTestMigrationContext(dataSource);
+
+		const table = await context.queryRunner.getTable(`${context.tablePrefix}${TABLE}`);
+
+		// Postgres lists the columns of an index in no fixed order.
+		expect(table?.indices.map(({ columnNames }) => [...columnNames].sort())).toEqual(
+			expect.arrayContaining([
+				['createdAt', 'policyId'],
+				['createdAt', 'projectId'],
+			]),
+		);
 		await context.queryRunner.release();
 	});
 
@@ -253,11 +321,17 @@ describe('ExpandExecutionLimitAuditForPolicies migration', () => {
 			const context = createTestMigrationContext(dataSource);
 			await insertRow(context, { field: 'periodUnit', newValue: JSON.stringify('day') });
 			// The policy rows come last, so they have the highest ids.
-			await insertRow(context, { field: 'policy', policyId: randomUUID() });
-			await insertRow(context, { field: 'projectPolicy', projectId, policyId: randomUUID() });
+			await insertRow(context, { entity: POLICY, field: 'periodUnit', policyId: randomUUID() });
+			await insertRow(context, {
+				entity: ASSIGNMENT,
+				field: 'policyId',
+				projectId,
+				policyId: randomUUID(),
+			});
 			const beforeDown = await readRows(context);
+			const entities = await readEntities(context);
 			await context.queryRunner.release();
-			keptBeforeDown = beforeDown.filter(({ field }) => !POLICY_FIELDS.includes(field));
+			keptBeforeDown = beforeDown.filter((_, i) => !POLICY_ENTITIES.includes(entities[i]));
 			expect(keptBeforeDown.length).toBeLessThan(beforeDown.length);
 
 			await undoLastSingleMigration();
@@ -269,11 +343,10 @@ describe('ExpandExecutionLimitAuditForPolicies migration', () => {
 			const rows = await readRows(context);
 
 			expect(normalized(rows)).toEqual(normalized(keptBeforeDown));
-			expect(rows.some(({ field }) => POLICY_FIELDS.includes(field))).toBe(false);
 			await context.queryRunner.release();
 		});
 
-		it('removes the policyId column and keeps the other columns', async () => {
+		it('removes the entity and policyId columns and keeps the other columns', async () => {
 			const context = createTestMigrationContext(dataSource);
 
 			const table = await context.queryRunner.getTable(`${context.tablePrefix}${TABLE}`);
@@ -299,7 +372,7 @@ describe('ExpandExecutionLimitAuditForPolicies migration', () => {
 			// Inserts of the old shape, without policyId.
 			await expect(insertOldRow(context, { field: 'projectMaxExecutions' })).rejects.toThrow();
 			await expect(insertOldRow(context, { field: 'periodUnit', projectId })).rejects.toThrow();
-			await expect(insertOldRow(context, { field: 'policy' })).rejects.toThrow();
+			await expect(insertOldRow(context, { field: 'name' })).rejects.toThrow();
 			await expect(
 				insertOldRow(context, { field: 'projectMaxExecutions', projectId }),
 			).resolves.not.toThrow();
@@ -313,7 +386,7 @@ describe('ExpandExecutionLimitAuditForPolicies migration', () => {
 			const table = await context.queryRunner.getTable(`${context.tablePrefix}${TABLE}`);
 			expect(table?.columns.map(({ name }) => name).sort()).toEqual(COLUMNS_AFTER);
 			await expect(
-				insertRow(context, { field: 'policy', policyId: randomUUID() }),
+				insertRow(context, { entity: POLICY, field: 'name', policyId: randomUUID() }),
 			).resolves.not.toThrow();
 			await context.queryRunner.release();
 		});

@@ -131,6 +131,38 @@ export class ExecutionLimitPolicyRepository {
 		return lowest?.policyId ?? null;
 	}
 
+	async findPolicyIdsOfScope(
+		scope: ExecutionLimitPolicyScope,
+		ctx: OperationContext,
+	): Promise<string[]> {
+		const rows = await this.table
+			.managerFor(ctx)
+			.find(ExecutionLimitPolicyScopeAssignment, { where: { scope }, order: { policyId: 'ASC' } });
+
+		return rows.map(({ policyId }) => policyId);
+	}
+
+	async findProjectIdsOfPolicy(policyId: string, ctx: OperationContext): Promise<string[]> {
+		const rows = await this.table.managerFor(ctx).find(ExecutionLimitPolicyAssignment, {
+			where: { policyId },
+			order: { projectId: 'ASC' },
+		});
+
+		return rows.map(({ projectId }) => projectId);
+	}
+
+	async findScopesOfPolicy(
+		policyId: string,
+		ctx: OperationContext,
+	): Promise<ExecutionLimitPolicyScope[]> {
+		const rows = await this.table.managerFor(ctx).find(ExecutionLimitPolicyScopeAssignment, {
+			where: { policyId },
+			order: { scope: 'ASC' },
+		});
+
+		return rows.map(({ scope }) => scope);
+	}
+
 	/** Gives the scope this policy only. */
 	async replaceScopePolicy(
 		policyId: string,

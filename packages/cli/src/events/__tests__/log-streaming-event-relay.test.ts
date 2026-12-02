@@ -5286,14 +5286,16 @@ describe('LogStreamingEventRelay', () => {
 		describe('execution limits', () => {
 			const payload = {
 				updatedBy: 'sa-1',
+				entity: 'execution_limit_policy_assignment',
 				projectId: 'project-1',
 				policyId: 'policy-1',
-				field: 'projectPolicy',
+				field: 'policyId',
 				oldValue: 'policy-1',
 				newValue: null,
 			} as const;
 			const settingsPayload = {
 				updatedBy: 'sa-1',
+				entity: 'settings',
 				projectId: null,
 				policyId: null,
 				field: 'instanceMaxExecutions',
@@ -5309,7 +5311,7 @@ describe('LogStreamingEventRelay', () => {
 				},
 			]);
 
-			it('should send the changed limit with its policy and its old and new value', () => {
+			it('should send the changed row with its table, its policy and its old and new value', () => {
 				eventService.emit('execution-limit-updated', payload);
 
 				expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
@@ -5318,13 +5320,14 @@ describe('LogStreamingEventRelay', () => {
 				});
 			});
 
-			it('should send the name, period and maximum of a policy that changed', () => {
+			it('should send a changed column of a policy', () => {
 				const policyChange = {
 					...payload,
+					entity: 'execution_limit_policy',
 					projectId: null,
-					field: 'policy',
-					oldValue: { name: 'Free', periodUnit: 'month', maxExecutions: 10 },
-					newValue: { name: 'Free', periodUnit: 'month', maxExecutions: 20 },
+					field: 'maxExecutions',
+					oldValue: 10,
+					newValue: 20,
 				} as const;
 
 				eventService.emit('execution-limit-updated', policyChange);
