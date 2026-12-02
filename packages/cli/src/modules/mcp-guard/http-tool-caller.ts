@@ -248,6 +248,8 @@ export function createGymSender(options: {
 			}
 			headers.host = req.url.host;
 			headers.authorization = `Bearer ${options.bearer()}`;
+			// The gym serves one connection at a time. A kept-open connection of ours would block the others.
+			headers.connection = 'close';
 			if (req.body) headers['content-length'] = String(req.body.length);
 			const request = lib.request(
 				{
