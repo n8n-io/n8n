@@ -64,6 +64,8 @@ export class ScalingService {
 
 	private stopping = false;
 
+	private mcpServiceResponseHandler?: (executionId: string, runData: IRun) => void;
+
 	constructor(
 		private readonly logger: Logger,
 		private readonly errorReporter: ErrorReporter,
@@ -730,6 +732,10 @@ export class ScalingService {
 		return typeof candidate === 'object' && candidate !== null && 'kind' in candidate;
 	}
 
+	registerMcpServiceResponseHandler(handler: (executionId: string, runData: IRun) => void): void {
+		this.mcpServiceResponseHandler = handler;
+	}
+
 	/**
 	 * Handle MCP response from worker - forward to appropriate MCP handler.
 	 * For MCP Service: fetches execution data from DB and forwards IRun.
@@ -745,6 +751,11 @@ export class ScalingService {
 	): Promise<void> {
 		try {
 			if (mcpType === 'service') {
+				if (!this.mcpServiceResponseHandler) {
+					this.logger.debug('No MCP service response handler registered', { executionId });
+					return;
+				}
+
 				// For MCP Service, fetch execution data from DB
 				const executionData = await this.executionPersistence.findSingleExecution(executionId, {
 					includeData: true,
@@ -768,9 +779,7 @@ export class ScalingService {
 					storedAt: executionData.storedAt,
 				};
 
-				const { McpService } = await import('@/modules/mcp/mcp.service.js');
-				const mcpService = Container.get(McpService);
-				mcpService.handleWorkerResponse(executionId, runData);
+				this.mcpServiceResponseHandler(executionId, runData);
 			} else {
 				const { McpServer } = await import('@n8n/n8n-nodes-langchain/mcp/core');
 				const mcpServer = McpServer.instance(this.logger);

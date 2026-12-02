@@ -6,6 +6,7 @@ import { Container } from '@n8n/di';
 import * as BullModule from 'bull';
 import { ENCODED_BUFFER_KEY, InstanceSettings } from 'n8n-core';
 import type { ErrorReporter } from 'n8n-core';
+import { createEmptyRunExecutionData } from 'n8n-workflow';
 import { OperationalError, UnexpectedError } from '@n8n/errors';
 import type { MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -1494,6 +1495,52 @@ describe('ScalingService', () => {
 			// Only the one with the pending response/session will handle it successfully
 			// The handler is async but we verify it doesn't throw synchronously
 			expect(() => messageHandler('job-999', mcpResponseMessage)).not.toThrow();
+			expect(executionPersistence.findSingleExecution).not.toHaveBeenCalled();
+		});
+
+		it('should forward service mcp-response to the registered handler', async () => {
+			await scalingService.setupQueue();
+			const handler = vi.fn();
+			scalingService.registerMcpServiceResponseHandler(handler);
+
+			const startedAt = new Date('2026-01-01T00:00:00.000Z');
+			const stoppedAt = new Date('2026-01-01T00:00:01.000Z');
+			const data = createEmptyRunExecutionData();
+			executionPersistence.findSingleExecution.mockResolvedValue({
+				finished: true,
+				mode: 'trigger',
+				startedAt,
+				stoppedAt,
+				status: 'success',
+				data,
+				storedAt: 'db',
+			} as never);
+
+			const messageHandler = queue.on.mock.calls.find(
+				([event]) => (event as string) === 'global:progress',
+			)?.[1] as (jobId: JobId, msg: unknown) => void;
+
+			messageHandler('job-999', {
+				kind: 'mcp-response',
+				executionId: 'exec-123',
+				mcpType: 'service',
+				sessionId: 'session-456',
+				messageId: 'msg-789',
+				response: { success: true },
+				workerId: 'worker-abc',
+			});
+
+			await vi.waitFor(() =>
+				expect(handler).toHaveBeenCalledWith('exec-123', {
+					finished: true,
+					mode: 'trigger',
+					startedAt,
+					stoppedAt,
+					status: 'success',
+					data,
+					storedAt: 'db',
+				}),
+			);
 		});
 
 		it('should handle mcp-response for trigger type', async () => {

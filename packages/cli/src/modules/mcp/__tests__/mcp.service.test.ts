@@ -59,6 +59,7 @@ import { ExecutionListService } from '@/executions/execution-list.service';
 import { ExecutionService } from '@/executions/execution.service';
 import { DataTableProxyService } from '@n8n/backend-module-data-table';
 import { NodeCatalogService } from '@/node-catalog';
+import { ScalingService } from '@/scaling/scaling.service';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 import { FolderService } from '@/services/folder.service';
@@ -281,6 +282,30 @@ describe('McpService', () => {
 				mcpService.createPendingResponse('exec-3');
 
 				expect(mcpService.pendingExecutionCount).toBe(3);
+			});
+
+			it('should register the worker response handler on ScalingService when present', async () => {
+				const scalingService = mockInstance(ScalingService);
+				try {
+					const deferred = mcpService.createPendingResponse('exec-scaled');
+
+					expect(scalingService.registerMcpServiceResponseHandler).toHaveBeenCalledTimes(1);
+					const [registeredHandler] =
+						scalingService.registerMcpServiceResponseHandler.mock.calls[0];
+					const runData: IRun = {
+						status: 'success',
+						mode: 'trigger',
+						startedAt: new Date(),
+						finished: true,
+						storedAt: 'db',
+						data: createEmptyRunExecutionData(),
+					};
+
+					registeredHandler('exec-scaled', runData);
+					await expect(deferred.promise).resolves.toBe(runData);
+				} finally {
+					Container.remove(ScalingService);
+				}
 			});
 		});
 
