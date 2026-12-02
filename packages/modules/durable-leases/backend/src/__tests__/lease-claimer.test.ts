@@ -543,11 +543,7 @@ describe('LeaseClaimer', () => {
 		const claimHeld = async (keys: string[]) => {
 			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
 			leases.lockAndFetchClaimable.mockResolvedValueOnce(keys.map((key) => row(key)));
-			nowMs = -FIRST_CLAIM_WAIT_MS;
-			session.currentSessionId = 'session-1';
-			claimer.onSessionStarted('session-1');
-			nowMs = 0;
-			await vi.advanceTimersByTimeAsync(POLL_MS * 1.2);
+			await startAndPoll();
 		};
 
 		const leaseOf = (key: string) => heldLeases().find((lease) => lease.key === key)!;
