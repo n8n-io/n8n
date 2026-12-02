@@ -92,15 +92,15 @@ describe('AddLeaseClaimColumns migration', () => {
 			const timestamp = isSqlite ? 'datetime' : 'timestamp with time zone';
 			const varchar = isSqlite ? 'varchar' : 'character varying';
 
-			const describe = (name: string) => {
+			const columnShape = (name: string) => {
 				const column = table.findColumnByName(name);
 				return [column?.type, column?.length, column?.isNullable, column?.default];
 			};
 
-			expect(describe('failedStartAttempts')).toEqual(['integer', '', false, zero]);
-			expect(describe('nextStartAttemptAt')).toEqual([timestamp, '', true, undefined]);
-			expect(describe('lastError')).toEqual([varchar, '2048', true, undefined]);
-			expect(describe('lastErrorAt')).toEqual([timestamp, '', true, undefined]);
+			expect(columnShape('failedStartAttempts')).toEqual(['integer', '', false, zero]);
+			expect(columnShape('nextStartAttemptAt')).toEqual([timestamp, '', true, undefined]);
+			expect(columnShape('lastError')).toEqual([varchar, '2048', true, undefined]);
+			expect(columnShape('lastErrorAt')).toEqual([timestamp, '', true, undefined]);
 		});
 	});
 
