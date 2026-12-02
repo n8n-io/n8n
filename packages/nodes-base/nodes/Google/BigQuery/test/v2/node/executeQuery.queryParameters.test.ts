@@ -221,6 +221,12 @@ describe('Test Google BigQuery V2, executeQuery named parameter types (NODE-5865
 		},
 		{
 			label: 'ISO string as DATETIME',
+			value: '2026-01-15T10:30:45.123+02:00',
+			type: 'DATETIME',
+			expected: '2026-01-15T10:30:45.123',
+		},
+		{
+			label: 'space-separated ISO string as DATETIME',
 			value: '2026-01-15 10:30:45.123+02:00',
 			type: 'DATETIME',
 			expected: '2026-01-15T10:30:45.123',
