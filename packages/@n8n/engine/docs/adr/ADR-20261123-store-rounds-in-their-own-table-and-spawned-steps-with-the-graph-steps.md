@@ -40,16 +40,16 @@ derives inputs.
    enforce this rule, and a v1 node behind the shim does not follow it: its round payload repeats
    the earlier rounds.
 3. **Spawned steps live in `workflow_step_execution`.** A `kind` column tells a graph step, a
-   spawned step and a recorded step apart
-   (ADR-20261123-record-sub-node-runs-as-settled-steps). A spawned step also has its declaring
-   step's id, the round and its position in the round. These three are its key. A recorded step
-   has its key in the same three columns. The call id is optional data of the action, in the round
-   row. A check constraint ties these columns to `kind`. The unique index on node and iteration
-   applies to graph steps only. A unique index on declaring step, round and position applies to
-   spawned steps. A spawned step keeps one row, and its `attempt` counts its own requeues, so the
-   attempt is not part of its key. A unique index on declaring step, attempt, round and position
-   applies to recorded steps. A recorded step has the attempt of its declaring step, so a retried
-   step can record its sub-node calls again.
+   spawned step and a recorded step apart (ADR-20261123-record-sub-node-runs-as-settled-steps). A
+   spawned step also has its declaring step's id, the round and its position in the round. These
+   three are its key. A recorded step has the same three columns, and its key also holds the
+   attempt. The call id is optional data of the action, in the round row. A check constraint ties
+   these columns to `kind`. The unique index on node and iteration applies to graph steps only. A
+   unique index on declaring step, round and position applies to spawned steps. A spawned step keeps
+   one row, and its `attempt` counts its own requeues, so the attempt is not part of its key. A
+   unique index on declaring step, attempt, round and position applies to recorded steps. A recorded
+   step has the attempt of its declaring step, so a retried step can record its sub-node calls
+   again.
 4. **A spawned step's node is the action's target node. Its iteration is the declaring step's
    iteration.** Its declaring step can be a graph step or another spawned step. Its v1 run index
    is its call order among the spawned steps of the same node, by round and then by position.
