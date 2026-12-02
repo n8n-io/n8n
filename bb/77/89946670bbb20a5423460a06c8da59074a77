@@ -1,0 +1,248 @@
+packages/cli/src/modules/promotions.ee/promote-dependency-check.service.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 1-124,126-127,132-133
+  s_6331fd5a9f20b4::t_d4f2dd0e821bc1 125,128-131
+  s_4a494bfdece475::t_598f6407dd22ca 1-124,126-127,132-133
+  s_4a494bfdece475::t_9580a88273f633 1-124,126,133
+  s_4a494bfdece475::t_8d8b52bc3887aa 127,132
+  s_d128ee12fdf482::t_e9243ff375600b 125,128-131
+packages/cli/src/modules/promotions.ee/__tests__/promotion-preview.revision.test.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 6-48,53-58,96-111
+  s_6331fd5a9f20b4::t_d4f2dd0e821bc1 49-52
+  s_4a494bfdece475::t_4735d9c3f9cac0 6-48,53-58,96-111
+  s_4a494bfdece475::t_2bbdcd471980d9 6-48,53-58,96-111
+  s_d128ee12fdf482::t_b0d7d1527a6fb6 49-52
+packages/@n8n/api-types/src/dto/promotions/promotion-preview.dto.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 9,11,148-160,175-190,193
+  s_4a494bfdece475::t_663ef70c8faf0f 9,11,148-160,175-190,193
+  s_4a494bfdece475::t_ca35fcd20f16dd 193
+  s_4a494bfdece475::t_74331cc981f7d3 9,11,148-160,175-189
+  s_4a494bfdece475::t_1e9f98aee1d4a8 190
+packages/cli/src/modules/promotions.ee/__tests__/promote-dependency-check.test.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 3-14,16-87,89-165,167-180,200,209-236,238-306,311-485
+  s_6331fd5a9f20b4::t_d4f2dd0e821bc1 1-2,15,88,166,181-199,201-208,237,307-310
+  s_4a494bfdece475::t_a56f743067e3d0 3-14,16-87,89-165,167-180,200,209-236,238-306,311-485
+  s_4a494bfdece475::t_98e2e534c23980 3-14,16-48,50-87,89-165,167-180,200,209-236,238-306,311-374,376-432,434-485
+  s_4a494bfdece475::t_abb07aba322405 49,375,433
+  s_d128ee12fdf482::t_3ae3df967956d2 1-2,15,88,166,181-199,201-208,237,307-310
+packages/@n8n/api-types/src/dto/promotions/__tests__/promotion-apply-check.dto.test.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 1,4-67,90-94,139-169
+  s_6331fd5a9f20b4::t_d4f2dd0e821bc1 68-89
+  s_4a494bfdece475::t_4568d26cfb1c49 1,4-67,90-94,139-169
+  s_4a494bfdece475::t_0e948bb98b47ef 1,4-67,90-94,139-169
+  s_d128ee12fdf482::t_9b3056c0b9235f 68-89
+  s_4a494bfdece475::t_4f2964db88cae5 2-3,170-248
+packages/@n8n/api-types/src/dto/promotions/promotion-apply-check.dto.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 268-272,275-284,290-304,306-319,321-327,332-335,340-357,412-418
+  s_6331fd5a9f20b4::t_d4f2dd0e821bc1 305,328-330
+  s_4a494bfdece475::t_02e35dc6e33ef7 268-272,275-284,290-304,306-319,321-327,332-335,340-357,412-418
+  s_4a494bfdece475::t_74331cc981f7d3 268-272,275-284,290-304,306-319,321-327,332-335,340-357,412-418
+  s_d128ee12fdf482::t_711b27f89d46c2 305,328-331
+  s_8b160aa65d2edc::t_991b7f80de95b0 260-267,380-385
+packages/cli/src/modules/promotions.ee/promotion-preview.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 3,5,8,546,570-571,573-583
+  s_4a494bfdece475::t_2d86c74f404b62 3,5,8,546,570-571,573-583
+  s_4a494bfdece475::t_720cf0603bb8af 3,5,8,546,570-571,573-583
+packages/@n8n/api-types/src/dto/promotions/__tests__/promotion-preview.dto.test.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 1-86
+  s_4a494bfdece475::t_2287e184753048 1-86
+  s_4a494bfdece475::t_0e948bb98b47ef 1-86
+packages/cli/src/modules/promotions.ee/__tests__/promotion-change-gate.test.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 10,55
+  s_4a494bfdece475::t_612d248e96b5d3 10,55
+  s_4a494bfdece475::t_a51b333503ea06 10,55
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 28,632-654
+  s_4a494bfdece475::t_be2178aebe104c 28,632-654
+  s_4a494bfdece475::t_cb995697613a3c 28,632-638,640-652,640-651
+  s_4a494bfdece475::t_8d8b52bc3887aa 639
+  s_4a494bfdece475::t_65b79a8d710da1 653-654
+packages/cli/src/modules/promotions.ee/__tests__/promote-dependency-check.integration.test.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 1-56,57-185,187-227,229-238,240-243,244-248,250-258,260-281,283-296,297-307,308-398,400,406,407-461,462-522,524-541,543-562,564-583
+  s_6331fd5a9f20b4::t_d4f2dd0e821bc1 186,228,239,399,401-405
+  s_4a494bfdece475::t_c16151ddbe8b57 1-56,57-185,187-227,229-238,240-243,244-248,250-258,260-281,283-296,297-307,308-398,400,406,407-461,462-522,524-541,543-562,564-583
+  s_4a494bfdece475::t_498aec99e34c37 1-56,57-185,187-227,229-238,240-243,244-248,250-258,260-281,283-296,297-307,308-398,400,406,407-461,462-522,524-541,543-562,543-560,561-562,564-583
+  s_4a494bfdece475::t_264af5e4340656 249,259,282,523,542,563
+  s_d128ee12fdf482::t_1ee628235dbae4 186,228,239,399,401-405
+packages/cli/src/modules/promotions.ee/package-references.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 39-41,130,133,144,154
+  s_4a494bfdece475::t_1c85721c5a9321 39-41,130,133,144,154
+  s_4a494bfdece475::t_8929e9e0e30206 39-41,130,133,144
+  s_4a494bfdece475::t_9ff24f70886612 154
+packages/cli/src/modules/promotions.ee/promote-preview.service.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 1,14,23,40,112-120,131-139,143-157
+  s_4a494bfdece475::t_9566dcb8dd012d 1,14,23,40,112-120,131-132,143-159
+  s_4a494bfdece475::t_720cf0603bb8af 1,14,23,40,112-120,131-132,143-157,143-144,146,149-157
+  s_4a494bfdece475::t_8ccc8ccc9d9394 158-159
+packages/cli/src/modules/promotions.ee/promote-dependency-check.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 1-14,22-49,51-58,62-181,185,187,190-216
+  s_6331fd5a9f20b4::t_d4f2dd0e821bc1 15-21,50,59-61,182-184,186,188-189
+  s_4a494bfdece475::t_24681e435aa42c 1-14,22-49,51-58,62-181,185,187,190-216
+  s_4a494bfdece475::t_9eabcb144480aa 1-12,14,22-25,27-49,51,57-58,62-63,80,83-85,87-90,92-96,99-101,103-108,110,120,122-131,133-134,137-138,140,142,153-154,156,158-159,161-162,164-167,169,191-193,195-200,202-210,211-216
+  s_4a494bfdece475::t_8d8b52bc3887aa 149-151,185,190
+  s_4a494bfdece475::t_abb07aba322405 26,52-56,64-79,81-82,86,91,97-98,102,109,111-119,121,132,135-136,139,141,143-148,152,155,157,160,163,168,170-181,187,194,201
+  s_4a494bfdece475::t_241fcede082686 13
+  s_d128ee12fdf482::t_3eb84a746b05e4 15-21,50,59-61,182-184,186,188-189
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_6331fd5a9f20b4::t_94a70beeaf4357 20,359-367
+  s_4a494bfdece475::t_1c4a57f5b4a71a 20,359-369
+  s_4a494bfdece475::t_720cf0603bb8af 359-367,359-362,364-366
+  s_4a494bfdece475::t_cb995697613a3c 20
+  s_4a494bfdece475::t_078c44f422c43a 368-369
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromoteCheck.generated.yml
+  s_4a494bfdece475::t_5e32f7db1ed3a6 1-54
+  s_4a494bfdece475::t_4c4a90803d926a 1-54
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionChanges.generated.yml
+  s_4a494bfdece475::t_d4c929ce461b42 184-193
+  s_4a494bfdece475::t_b58146b6cf8cb8 184-193
+packages/cli/src/public-api/v1/openapi.decorator-routes.generated.yml
+  s_4a494bfdece475::t_201f7786f25d48 369-371
+  s_4a494bfdece475::t_22d43a5a9e0836 369-371
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionDependencyWarning.generated.yml
+  s_4a494bfdece475::t_689678824cede6 1-60
+  s_4a494bfdece475::t_e77dc963a5f66d 1-60
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionMissingDependency.generated.yml
+  s_4a494bfdece475::t_50004564671219 1-25,27-41,54-56,63-104
+  s_4a494bfdece475::t_3952c3934f3a72 1-25,27-41,54-56,63-104
+  s_d128ee12fdf482::t_0c5b10f2498f58 42-53
+packages/nodes-base/nodes/N8n/n8n-api-coverage.json
+  s_4a494bfdece475::t_bb8a8dcc9b79a8 373-375
+  s_4a494bfdece475::t_e55aa5339f1a51 373-375
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  s_4a494bfdece475::t_c64abded21063c 1403-1404
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_4a494bfdece475::t_025d54edce70f9 5475-5477,12168-12169,12322,12327,12330-12331,12337,12342-12344,12348,12350-12352,12355-12357,12360-12364,12377-12378,12380,12393-12394,12397,12399-12400,12419-12422,12424-12425,12435
+  s_4a494bfdece475::t_51df4f60661685 12168-12169,12322,12327,12330-12331,12337,12342-12344,12348,12350-12352,12355-12357,12360-12363,12377-12378,12380,12393-12394,12397,12399,12419-12422,12424-12425,12435
+  s_4a494bfdece475::t_5b1d875892b024 5475-5477,12364,12400
+  s_4a494bfdece475::t_de2fffbec029ec 12335
+  s_4a494bfdece475::t_e62289e6f8153e 12395
+  s_4a494bfdece475::t_cc8ad752616021 12423
+packages/modules/promotions/frontend/src/__tests__/missingDependencies.fixtures.ts
+  s_4a494bfdece475::t_17906dd0c5e888 1-6,8-80
+  s_4a494bfdece475::t_cc5dd0fbc1a4a1 1-6,8-80
+packages/modules/promotions/frontend/src/components/PromoteInstanceDialog.test.ts
+  s_4a494bfdece475::t_e8a5363bec625a 1,4,7-10,12-14,20,49-55,71,159-160,164,176-227,234-238,240,242-300,326-365
+  s_4a494bfdece475::t_964779ff5f340c 1,4,7-10,12-14,20,49-55,71,159-160,164,176-209,211-227,234-238,240,242-255,257-265,353-364
+  s_4a494bfdece475::t_4947aa1bd5c578 365
+  s_4a494bfdece475::t_dad6a0ad4b3012 210,256,266-300,326-352
+  s_4a494bfdece475::t_aec47a89199fd3 11,161-163,165-175,301-325
+  s_4a494bfdece475::t_a6c0752ba39c7c 228-233,239,241
+packages/modules/promotions/frontend/src/components/PromoteInstanceDialog.vue
+  s_4a494bfdece475::t_7cacc5097cdb82 2-6,10,16,22,26,28,53-80,183-194,196-211,288-299
+  s_4a494bfdece475::t_78765d2aeeac9f 2-6,10,22,26,28,53-54,57-60,62-66,69-72,74-77,79-80,210-211,288,295-298
+  s_4a494bfdece475::t_79c40c870f0549 73,78
+  s_4a494bfdece475::t_6965aedc8cf6e3 299
+  s_4a494bfdece475::t_4133955e03e53b 16,55-56,61,67-68,183-194,196-209,289-294
+  s_4a494bfdece475::t_ea2909992c876d 195
+packages/modules/promotions/frontend/src/components/PromotionMissingDependencyList.vue
+  s_4a494bfdece475::t_993c8b62d9ca25 1-4,6,8-13,15,24-26,43-61,63-71,81-117,136
+  s_4a494bfdece475::t_78765d2aeeac9f 1-4,6,8-13,15,24-26,43-47,51-61,63-71,81-117,136
+  s_4a494bfdece475::t_91e95bdf1c247c 48-50
+  s_4a494bfdece475::t_3253dbc9b142ce 5,16-23,30-32,40-42,62,72-80,118-135
+  s_4a494bfdece475::t_30193c260d0c21 7,27-29,33-39
+  s_4a494bfdece475::t_d0b5c6e08d70de 14
+packages/modules/promotions/frontend/src/components/preview/PromotionBlockers.vue
+  s_4a494bfdece475::t_b06a6b17766102 5-6,16,35-41,47-53,75-79,84,104,109-110,118-125,127,128-129,131-132,135,139,217,247-251,253-257,259-263,265-278,287-298,329-330,371,374,388,419-423,424-425,430-439,452-456,475,502,504-506,510-516,519,533-537,556-561,565-566,568-569,571-574,600,636,645,652-667,781-782,784,786-798,801-804,807,816-820,822-828,830-835,939-943,955-959,961,990-997,1009-1017
+  s_4a494bfdece475::t_f9d1b935e91d70 781-782,784,786-798,801-804,807,816-820,822-828,830-835,939-943,955-959,961,990-997,1009-1017
+  s_4a494bfdece475::t_546d2a796246a3 271-274,433,572
+  s_4a494bfdece475::t_fb82d9c3ad7fd4 5-6,16,35-41,47-53,75-79,84,104,109-110,118-125,127,128-129,131-132,135,139,217,247-251,253-257,259-263,265-270,275-278,287,292-298,330,371,374,388,419-423,424-425,430-432,434-439,452-456,475,502,504-506,510-516,519,533-537,556-561,565-566,568-569,571,573-574,600,636,645,652-667
+  s_4a494bfdece475::t_1cfe2ca17029d9 288-291,321,329
+  s_4a494bfdece475::t_fe2873b9e730ba 25-29,133,252,258,264
+  s_4a494bfdece475::t_4cb09fe4f6834d 320,331
+  s_4a494bfdece475::t_48e2fdc47de474 322-329
+packages/modules/promotions/frontend/src/components/preview/PromotionResourceTree.test.ts
+  s_4a494bfdece475::t_a3f3a73f02c8f0 6,9-11,13,15,176-182,184-192,193-194,196-207,211-228,229,235-236,238,248,257,310-311,346-355
+  s_4a494bfdece475::t_2284eebbc8de1a 6,9-11,13,176,185-192,193-194,196,198-206,211-222,224-226,346-349,351,353
+  s_4a494bfdece475::t_964779ff5f340c 15
+  s_4a494bfdece475::t_3ee4f19b11bb33 354-355
+  s_4a494bfdece475::t_3bd1f187148ca8 177-182,184,197,207,223,227-228,229,235-236,238,248,257,310-311,350,352
+  s_4a494bfdece475::t_c6de5b6d45c75f 165-167,208-210,230-234,237,239-247,249-285,286-309
+packages/modules/promotions/frontend/src/components/preview/PromotionResourceTree.vue
+  s_4a494bfdece475::t_b862806da52db8 2-6,40,58,67-70,72,199-200,229,231-234,236-239,241-243
+  s_4a494bfdece475::t_dd0bbf6ed8e345 2-6,40,67-70,72,229,231-234,237-239,241-242
+  s_4a494bfdece475::t_e8345581e46964 199-200
+  s_4a494bfdece475::t_d8f011ee44ff29 243
+  s_4a494bfdece475::t_4c4ae21e340698 58,236
+  s_4a494bfdece475::t_e9d59fd3700b34 171,214,225,228,230,235,240
+packages/modules/promotions/frontend/src/composables/usePromotionBindings.ts
+  s_4a494bfdece475::t_aa221974c01c89 51
+  s_4a494bfdece475::t_e8345581e46964 51
+packages/modules/promotions/frontend/src/composables/usePromotionPreviewLabels.ts
+  s_4a494bfdece475::t_0d245f5737a20a 1-5,153-154,177
+  s_4a494bfdece475::t_dd0bbf6ed8e345 1-5,153-154
+  s_4a494bfdece475::t_828d4c677e4bdc 177
+  s_4a494bfdece475::t_28722ae358a3e6 142-143,147,152
+packages/modules/promotions/frontend/src/promotionOperation.test.ts
+  s_4a494bfdece475::t_5039eb98c070e3 4,7-9,15,19,26,340-368
+  s_4a494bfdece475::t_2284eebbc8de1a 4,7-9,15,19,26,340-368
+packages/modules/promotions/frontend/src/promotionOperation.ts
+  s_4a494bfdece475::t_4cad90df7ceea3 87-126,169-170
+  s_4a494bfdece475::t_d893641205448d 87-126,169-170
+packages/modules/promotions/frontend/src/promotionsSettings.api.test.ts
+  s_4a494bfdece475::t_b1fbbb8524e5f2 5,61-73
+  s_4a494bfdece475::t_2284eebbc8de1a 5,61-70
+  s_4a494bfdece475::t_6fbd78527552f4 71-73
+packages/modules/promotions/frontend/src/promotionsSettings.api.ts
+  s_4a494bfdece475::t_40ff0c8677e6d5 16,175-185
+  s_4a494bfdece475::t_78765d2aeeac9f 16,175-183
+  s_4a494bfdece475::t_c1b40a936093d1 184-185
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.test.ts
+  s_4a494bfdece475::t_ee64fb7ff26b48 28,30,33-34,37-38,44,1133,1170,1256,1265-1266,1272,1273-1371,1414-1470,1472-1481,1484-1530,1534-1594,2344
+  s_4a494bfdece475::t_fa7ac0735d994e 30,33-34,37-38,44,1133,1170,1256,1265-1266,1272,1278-1283,1285-1294,1296-1363,1370-1371,1414-1438,1472-1481,1472-1473,1475-1481,1484-1524,1484,1485-1524,1526,1528-1529,1534-1546,1548-1594,2344
+  s_4a494bfdece475::t_79c40c870f0549 1273-1277
+  s_4a494bfdece475::t_0e948bb98b47ef 1295,1364-1369
+  s_4a494bfdece475::t_add0473e2150b4 28
+  s_4a494bfdece475::t_c7fe231307c8b0 1284,1439-1470,1525,1527,1530,1547
+  s_4a494bfdece475::t_f2879185dd1de4 1531-1533
+  s_4a494bfdece475::t_075f9366e5ad42 1373-1386,1398-1413
+  s_4a494bfdece475::t_1ae35ee9dd4cca 1372,1387-1397,1471,1474,1482-1483
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.vue
+  s_4a494bfdece475::t_39d9e6f07c2296 40,49,120,135-138,390-391,395,397-403,424,462,579,600-601,641,643,646-647,690-691,696,698-699,704
+  s_4a494bfdece475::t_0fa05784e87e0c 40,49,120,135-138,390-391,395,397-403,424,462,579,600-601,641,643,646-647,690-691,696,698-699,704
+packages/modules/promotions/frontend/src/promotionDependencyStatus.ts
+  s_4a494bfdece475::t_a7798ef6bafc6c 1-38
+packages/modules/promotions/frontend/src/components/PromotionMissingDependencyList.test.ts
+  s_4a494bfdece475::t_e2dc11b635714b 1-69,83-92
+  s_4a494bfdece475::t_3c382e19aa859a 70-82
+packages/@n8n/api-types/src/dto/promotions/__tests__/promotion-operations.dto.test.ts
+  s_4a494bfdece475::t_4f2964db88cae5 188,207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bb7789946670bbb20a5423460a06c8da59074a77",
+  "prompts": {},
+  "sessions": {
+    "s_4a494bfdece475": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "64240406-7a90-4cf7-9a1d-31fa1cac357e",
+        "model": "unknown"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    },
+    "s_6331fd5a9f20b4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4bebece5-55c2-4079-9ffd-cadd7628fb13",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    },
+    "s_8b160aa65d2edc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "36aebd0c-75da-480a-98d5-8e43d32d4797",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    },
+    "s_d128ee12fdf482": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-adf43ea3b177b4d74",
+        "model": "unknown"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}
