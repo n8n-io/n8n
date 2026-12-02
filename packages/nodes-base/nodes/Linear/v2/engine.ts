@@ -122,17 +122,18 @@ const readId = (ctx: IExecuteFunctions, property: INodeProperties, i: number) =>
 function readInput(ctx: IExecuteFunctions, properties: INodeProperties[], i: number): IDataObject {
 	const input: IDataObject = {};
 	for (const property of properties) {
-		const fields =
-			property.type === 'collection'
-				? ((property.options ?? []) as INodeProperties[]).map((option) => ({
-						key: option.name,
-						path: `${property.name}.${option.name}`,
-					}))
-				: [{ key: property.name, path: property.name }];
+		let fields = [{ key: property.name, path: property.name }];
+		if (property.type === 'collection') {
+			// A collection holds only the fields that the user added
+			const added = ctx.getNodeParameter(property.name, i, {}) as IDataObject;
+			fields = ((property.options ?? []) as INodeProperties[])
+				.filter((option) => Object.prototype.hasOwnProperty.call(added, option.name))
+				.map((option) => ({ key: option.name, path: `${property.name}.${option.name}` }));
+		}
 		for (const { key, path } of fields) {
-			const value = ctx.getNodeParameter(path, i, undefined, { extractValue: true });
+			const value = ctx.getNodeParameter(path, i, '', { extractValue: true });
 			// Linear rejects empty IDs, so leave out optional IDs that are not set
-			if (value === undefined || (value === '' && key.endsWith('Id'))) continue;
+			if (value === '' && key.endsWith('Id')) continue;
 			input[key] = value as IDataObject[keyof IDataObject];
 		}
 	}

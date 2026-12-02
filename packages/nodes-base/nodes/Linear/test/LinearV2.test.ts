@@ -31,6 +31,8 @@ async function run(params: Params | Params[], { continueOnFail = false } = {}) {
 		continueOnFail: () => continueOnFail,
 		getNodeParameter: (path: string, i: number, fallback?: unknown, options?: IDataObject) => {
 			const value: unknown = get(perItem[i], path, fallback);
+			// Like n8n core, a missing parameter without a fallback is an error
+			if (value === undefined) throw new Error(`Could not get parameter "${path}"`);
 			const isLocator = typeof value === 'object' && value !== null && '__rl' in value;
 			return isLocator && options?.extractValue ? (value as IDataObject).value : value;
 		},
@@ -278,6 +280,22 @@ describe('Linear v2', () => {
 				labels: { some: { id: { eq: 'label-1' } } },
 				priority: { eq: 0 },
 			});
+		});
+
+		it('getAll: reads only the filters that the user added', async () => {
+			requestAll.mockResolvedValue([]);
+
+			await run({
+				resource: 'issue',
+				operation: 'getAll',
+				returnAll: false,
+				limit: 50,
+				filters: {},
+			});
+
+			const [, body, limit] = requestAll.mock.calls[0];
+			expect(limit).toBe(50);
+			expect(body?.variables.filter).toEqual({});
 		});
 
 		it('returns an error item per failed input when continueOnFail is enabled', async () => {
