@@ -257,6 +257,11 @@ function handleDragEnd(event: PointerEvent) {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--4xs);
+
+	/** The root receives aria-invalid through attribute fallthrough. */
+	&[aria-invalid='true'] {
+		@include focus.invalid-focus-variables;
+	}
 }
 
 .header {

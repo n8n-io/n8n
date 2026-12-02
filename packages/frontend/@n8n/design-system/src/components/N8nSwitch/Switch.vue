@@ -98,6 +98,10 @@ const getRootAttrs = () => {
 		outline: none;
 		z-index: 1;
 	}
+
+	&[aria-invalid='true']:focus-visible {
+		box-shadow: 0 0 0 2px var(--focus--outline-color--danger);
+	}
 }
 
 .switchThumb {

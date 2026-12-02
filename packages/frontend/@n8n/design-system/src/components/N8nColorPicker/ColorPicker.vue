@@ -83,9 +83,16 @@ const onColorSelect = (value: string | null) => {
 </template>
 
 <style lang="scss" module>
+@use '../../css/mixins/focus';
+
 .component {
 	display: inline-flex;
 	align-items: center;
+
+	/** The root receives aria-invalid through attribute fallthrough. The inner input inherits the ring color. */
+	&[aria-invalid='true'] {
+		@include focus.invalid-focus-variables;
+	}
 }
 
 .input {
