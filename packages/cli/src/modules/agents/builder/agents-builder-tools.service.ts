@@ -1169,11 +1169,17 @@ export class AgentsBuilderToolsService {
 							undefined,
 							confirmed.data.revision,
 						);
+						// Publishing succeeds without a public webhook URL, but those channels
+						// get no messages, so the result says so.
+						const webhookUrlWarnings = this.agentIntegrationPersistenceService.webhookUrlWarnings(
+							(agent.integrations ?? []).map((integration) => integration.type),
+						);
 						return {
 							ok: true,
 							agentId,
 							activeVersionId: agent.activeVersionId,
 							versionId: agent.versionId,
+							...(webhookUrlWarnings.length > 0 ? { webhookUrlWarnings } : {}),
 							...(beforeActiveVersionId === agent.activeVersionId &&
 							beforeVersionId === agent.versionId
 								? { changed: false }

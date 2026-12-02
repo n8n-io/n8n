@@ -329,6 +329,14 @@ A test case can declare optional natural-language assertions, split by what they
 
 Both are graded by the same judge (`build-expectations/verifier.ts`) and **count as units in the pass rate**: evaluated expectations fold into the per-case and headline pass@k/pass^k alongside execution scenarios. They don't flip an individual scenario's pass/fail (each is its own unit), and a judge `incomplete` verdict is excluded from the count. A full build judges the union of both fields against the transcript; a prebuilt build judges only `outcomeExpectations` against the workflow. A case may omit `executionScenarios` entirely — a **build-only** case — and is then graded by these expectations plus the always-on workflow checks.
 
+**Conditional expectations can be "not tested".** An expectation can state a condition, for example "If the agent asked about the data source, …" or "When the agent suspends for credential setup, …". When that condition did not occur in a trial, the judge grades the expectation **not tested** instead of pass or fail. A user turn that never came is the same case. A not-tested trial:
+
+- is not a pass and not a fail, so it stays out of the pass rate (it is also marked `incomplete`);
+- is counted on its own: `notTested: true` on the verdict in `buildExpectationResultsPerRun`, `notTestedCount` on each entry of `buildExpectations`, and `summary.notTested` for the whole run;
+- shows as "not tested" in the HTML report and in the terminal summary.
+
+Only a condition that the expectation states can make it not tested. An expectation without a condition fails when the thing it requires did not happen. A case whose every unit is not tested has the status `notVerified`. Watch the not-tested counts: an expectation that is never tested guards nothing.
+
 Use them for things the binary checks and `successCriteria` don't cover:
 
 ```json
@@ -342,7 +350,7 @@ Use them for things the binary checks and `successCriteria` don't cover:
 
 The signal surfaces in:
 
-- **HTML report** — a "Build expectations" disclosure on the test case: per-expectation &#10003;/&#10007; with a one-line judge reason.
+- **HTML report** — a "Build expectations" disclosure on the test case: per-expectation &#10003;/&#10007; (or "not tested") with a one-line judge reason.
 - **`eval-results.json`** — `buildExpectations` (aggregated per-expectation pass rate across both fields) plus `buildExpectationResultsPerRun` (per-iteration verdicts).
 
 Operational details:

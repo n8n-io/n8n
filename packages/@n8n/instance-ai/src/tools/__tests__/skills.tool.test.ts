@@ -2,7 +2,7 @@ import type { InstanceAiPermissions, SkillDetail, SkillListItem } from '@n8n/api
 import type { Mock } from 'vitest';
 import type { z } from 'zod';
 
-import { executeTool } from '../../__tests__/tool-test-utils';
+import { executeTool, parseToolInput } from '../../__tests__/tool-test-utils';
 import type { InstanceAiContext, InstanceAiSkillService } from '../../types';
 import { createSkillsTool } from '../skills.tool';
 
@@ -123,6 +123,17 @@ describe('skills tool', () => {
 	});
 
 	describe('list', () => {
+		it('keeps list and get available on a protected instance', async () => {
+			const tool = createSkillsTool(createContext(service, { branchReadOnly: true }));
+
+			expect(await executeTool(tool, { action: 'list' })).toMatchObject({ count: 1 });
+			expect(await executeTool(tool, { action: 'get', skillId: 'skill_a' })).toMatchObject({
+				id: 'skill_a',
+			});
+			expect(tool.description).toContain('This instance is protected.');
+			expect(tool.description).not.toContain('Before creating');
+		});
+
 		it('lists skills with the filters the model sent', async () => {
 			const tool = createSkillsTool(createContext(service));
 
@@ -318,6 +329,31 @@ describe('skills tool', () => {
 			expect((tool.inputSchema as z.ZodType).safeParse({ action: 'list-sources' }).success).toBe(
 				false,
 			);
+		});
+
+		it.each([
+			{ action: 'create', scope: 'instance', skill },
+			{ action: 'update', skillId: 'skill_a', baseSkillHash: 'hash-2', skill },
+			{ action: 'delete', skillId: 'skill_a' },
+			input,
+		])('omits $action from the tool on a protected instance', (input) => {
+			const writable = sourceTool();
+			const protectedTool = sourceTool({ branchReadOnly: true });
+
+			expect(parseToolInput(writable, input).success).toBe(true);
+			expect(parseToolInput(protectedTool, input).success).toBe(false);
+			expect(protectedTool.description).not.toContain('import-from-source');
+		});
+
+		it('keeps source reads available on a protected instance', async () => {
+			const tool = sourceTool({ branchReadOnly: true });
+			list.mockResolvedValue([]);
+			discover.mockResolvedValue({ skills: [] });
+
+			expect(await executeTool(tool, { action: 'list-sources' })).toEqual({ sources: [] });
+			expect(await executeTool(tool, { action: 'discover-source', ...target })).toEqual({
+				skills: [],
+			});
 		});
 
 		it('lists the sources that the user can see', async () => {
