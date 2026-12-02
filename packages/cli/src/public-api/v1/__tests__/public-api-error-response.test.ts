@@ -1,6 +1,9 @@
 import { Logger } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
 import type { Response } from 'express';
+import { ErrorReporter } from 'n8n-core';
+import { ManualExecutionCancelledError } from 'n8n-workflow';
+import { AxiosError } from 'axios';
 
 import {
 	BadRequestError,
@@ -17,6 +20,7 @@ import { sendPublicApiErrorResponse } from '../public-api-error-response';
 
 describe('sendPublicApiErrorResponse', () => {
 	const logger = mockInstance(Logger);
+	const errorReporter = mockInstance(ErrorReporter);
 
 	const defaultRequest = { method: 'GET', baseUrl: '/api/v1', path: '/tags' };
 
@@ -238,7 +242,7 @@ describe('sendPublicApiErrorResponse', () => {
 			const error = Object.assign(new Error('plain'), { message: 42 });
 			sendPublicApiErrorResponse(createMockRes(), error);
 
-			expect(logger.error).toHaveBeenLastCalledWith('Failed to log Public API server error', {
+			expect(logger.error).toHaveBeenCalledWith('Failed to log Public API server error', {
 				errorName: 'TypeError',
 			});
 		});
@@ -267,6 +271,59 @@ describe('sendPublicApiErrorResponse', () => {
 
 			expect(res._payload.statusCode).toBe(500);
 			expect(res._payload.body).toEqual({ message: 'Internal server error' });
+		});
+	});
+
+	describe('Sentry reporting', () => {
+		it('reports a scrubbed copy of a server error with the public API tag', () => {
+			const error = new Error('call failed with Bearer abcdefghijklmnop', {
+				cause: new Error('password=hunter2hunter2'),
+			});
+
+			sendPublicApiErrorResponse(createMockRes(), error);
+
+			expect(errorReporter.error).toHaveBeenCalledTimes(1);
+			const [reported, options] = errorReporter.error.mock.calls[0];
+			expect(reported).not.toBe(error);
+			expect((reported as Error).message).not.toContain('abcdefghijklmnop');
+			expect(((reported as Error).cause as Error).message).not.toContain('hunter2hunter2');
+			expect(options).toEqual({ shouldBeLogged: false, tags: { source: 'public-api' } });
+		});
+
+		it('does not report client errors', () => {
+			sendPublicApiErrorResponse(createMockRes(), new NotFoundError('missing'));
+
+			expect(errorReporter.error).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			['axios errors', () => new AxiosError('request failed')],
+			['errors with shouldReport false', () => new UnexpectedError('bug', { shouldReport: false })],
+			['warning level errors', () => new OperationalError('bug', { level: 'warning' })],
+			['info level errors', () => new OperationalError('bug', { level: 'info' })],
+			['cancelled executions', () => new ManualExecutionCancelledError('123')],
+		])('does not report %s', (_name, createError) => {
+			const res = createMockRes();
+
+			sendPublicApiErrorResponse(res, createError());
+
+			expect(res._payload.statusCode).toBe(500);
+			expect(errorReporter.error).not.toHaveBeenCalled();
+		});
+
+		it('still sends the response when reporting throws', () => {
+			errorReporter.error.mockImplementationOnce(() => {
+				throw new Error('sentry down');
+			});
+			const res = createMockRes();
+
+			sendPublicApiErrorResponse(res, new Error('plain'));
+
+			expect(res._payload.statusCode).toBe(500);
+			expect(res._payload.body).toEqual({ message: 'Internal server error' });
+			expect(logger.error).toHaveBeenCalledWith('Failed to report Public API server error', {
+				errorName: 'Error',
+			});
 		});
 	});
 });
