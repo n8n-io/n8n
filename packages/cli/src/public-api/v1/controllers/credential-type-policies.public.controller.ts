@@ -101,19 +101,23 @@ export class CredentialTypePoliciesPublicController {
 	@GlobalScope('credentialTypePolicy:manage')
 	@ApiSummary('Preview: Retrieve the instance credential type policy')
 	@ApiDescription(
-		'**Preview** — breaking changes may still occur without major version bump.\n\nReturns the composed instance-scope policy: its default action and the rules of every attached policy document in evaluation order. An instance that was never configured reports `scopeId: null`, no rules, `defaultAction: allow`, and `version: 0`.',
+		'**Preview** — breaking changes may still occur without major version bump.\n\nReturns the composed instance-scope policy: its default action and the rules of every attached policy document in evaluation order. An instance that was never configured reports `scopeId: null`, no rules, `defaultAction: allow`, and `version: 0`. `warnings` is the list that a `PUT` of the same rules returns.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, CredentialTypePolicyEffectivePublicDto)
 	@ApiErrorResponse(503)
 	async getCredentialTypeInstancePolicy(): Promise<CredentialTypePolicyEffectivePublicDto> {
-		const effective = await (await this.service()).getEffectivePolicy(CREDENTIAL_TYPES_KIND, null);
+		const effective = await (await this.service()).getEffectivePolicyWithWarnings(
+			CREDENTIAL_TYPES_KIND,
+			null,
+		);
 
 		return {
 			scopeId: effective.scopeId,
 			rules: [...effective.rules],
 			defaultAction: effective.defaultAction,
 			version: effective.version,
+			warnings: [...effective.warnings],
 		};
 	}
 
@@ -158,7 +162,7 @@ export class CredentialTypePoliciesPublicController {
 	@ProjectScope('credentialTypePolicy:manage')
 	@ApiSummary("Preview: Retrieve a project's credential type policy")
 	@ApiDescription(
-		"**Preview** — breaking changes may still occur without major version bump.\n\nReturns the project's own composed policy, not the result of combining it with the instance policy. A project that was never configured reports `scopeId: null`, no rules, `defaultAction: allow`, and `version: 0`.",
+		"**Preview** — breaking changes may still occur without major version bump.\n\nReturns the project's own composed policy, not the result of combining it with the instance policy. A project that was never configured reports `scopeId: null`, no rules, `defaultAction: allow`, and `version: 0`. `warnings` is the list that a `PUT` of the same rules returns, computed from the current instance policy. It includes `blockedByInstance` for an `allow` rule that the instance policy denies. A policy document write never returns `blockedByInstance`.",
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, CredentialTypePolicyEffectivePublicDto)
@@ -168,7 +172,7 @@ export class CredentialTypePoliciesPublicController {
 		_res: Response,
 		@Param('projectId', projectIdParamSchema) projectId: string,
 	): Promise<CredentialTypePolicyEffectivePublicDto> {
-		const effective = await (await this.service()).getEffectivePolicy(
+		const effective = await (await this.service()).getEffectivePolicyWithWarnings(
 			CREDENTIAL_TYPES_KIND,
 			projectId,
 		);
@@ -178,6 +182,7 @@ export class CredentialTypePoliciesPublicController {
 			rules: [...effective.rules],
 			defaultAction: effective.defaultAction,
 			version: effective.version,
+			warnings: [...effective.warnings],
 		};
 	}
 

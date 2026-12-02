@@ -405,12 +405,14 @@ export class TypeAvailabilityPolicyService {
 			resolvePackage,
 			policedType: policedTypeFor(kind, this.nodeTypes, this.loadNodesAndCredentials),
 			isLoaded: loadedCheckFor(kind, this.nodeTypes, this.loadNodesAndCredentials),
-			instance: instance && {
-				isDenied: (type) =>
-					evaluateRules(instance.rules, instance.defaultAction, type, resolvePackage).action ===
-					'deny',
-				typeNames: knownTypeNamesFor(kind, this.loadNodesAndCredentials),
-			},
+			instance: instance
+				? {
+						isDenied: (type) =>
+							evaluateRules(instance.rules, instance.defaultAction, type, resolvePackage).action ===
+							'deny',
+						typeNames: knownTypeNamesFor(kind, this.loadNodesAndCredentials),
+					}
+				: undefined,
 		});
 	}
 

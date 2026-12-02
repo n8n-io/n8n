@@ -112,19 +112,23 @@ export class NodeTypePoliciesPublicController {
 	@GlobalScope('nodeTypePolicy:manage')
 	@ApiSummary('Preview: Retrieve the instance node type policy')
 	@ApiDescription(
-		'**Preview** — breaking changes may still occur without major version bump.\n\nReturns the composed instance-scope policy: its default action and the rules of every attached policy document in evaluation order. An instance that was never configured reports `scopeId: null`, no rules, `defaultAction: allow`, and `version: 0`.',
+		'**Preview** — breaking changes may still occur without major version bump.\n\nReturns the composed instance-scope policy: its default action and the rules of every attached policy document in evaluation order. An instance that was never configured reports `scopeId: null`, no rules, `defaultAction: allow`, and `version: 0`. `warnings` is the list that a `PUT` of the same rules returns.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PolicyEffectivePublicDto)
 	@ApiErrorResponse(503)
 	async getNodeTypeInstancePolicy(): Promise<PolicyEffectivePublicDto> {
-		const effective = await (await this.service()).getEffectivePolicy(NODE_TYPES_KIND, null);
+		const effective = await (await this.service()).getEffectivePolicyWithWarnings(
+			NODE_TYPES_KIND,
+			null,
+		);
 
 		return {
 			scopeId: effective.scopeId,
 			rules: toNodeTypeRules(effective.rules),
 			defaultAction: effective.defaultAction,
 			version: effective.version,
+			warnings: [...effective.warnings],
 		};
 	}
 
@@ -169,7 +173,7 @@ export class NodeTypePoliciesPublicController {
 	@ProjectScope('nodeTypePolicy:manage')
 	@ApiSummary("Preview: Retrieve a project's node type policy")
 	@ApiDescription(
-		"**Preview** — breaking changes may still occur without major version bump.\n\nReturns the project's own composed policy, not the result of combining it with the instance policy. A project that was never configured reports `scopeId: null`, no rules, `defaultAction: allow`, and `version: 0`.",
+		"**Preview** — breaking changes may still occur without major version bump.\n\nReturns the project's own composed policy, not the result of combining it with the instance policy. A project that was never configured reports `scopeId: null`, no rules, `defaultAction: allow`, and `version: 0`. `warnings` is the list that a `PUT` of the same rules returns, computed from the current instance policy. It includes `blockedByInstance` for an `allow` rule that the instance policy denies. A policy document write never returns `blockedByInstance`.",
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PolicyEffectivePublicDto)
@@ -179,13 +183,17 @@ export class NodeTypePoliciesPublicController {
 		_res: Response,
 		@Param('projectId', projectIdParamSchema) projectId: string,
 	): Promise<PolicyEffectivePublicDto> {
-		const effective = await (await this.service()).getEffectivePolicy(NODE_TYPES_KIND, projectId);
+		const effective = await (await this.service()).getEffectivePolicyWithWarnings(
+			NODE_TYPES_KIND,
+			projectId,
+		);
 
 		return {
 			scopeId: effective.scopeId,
 			rules: toNodeTypeRules(effective.rules),
 			defaultAction: effective.defaultAction,
 			version: effective.version,
+			warnings: [...effective.warnings],
 		};
 	}
 
