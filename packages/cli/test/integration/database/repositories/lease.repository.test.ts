@@ -393,6 +393,30 @@ describe('LeaseRepository', () => {
 				async () => await repository.assignToSession(kind, session, [assignment('missing')], {}),
 			).rejects.toThrow(UnexpectedError);
 		});
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'sets claim time and backoff from the statement start, not the transaction start',
+			async () => {
+				await insertLease('a');
+				const session = await insertSession();
+
+				const dbBefore = await readDbNow();
+				await Container.get(TransactionRunner).run({}, async (ctx) => {
+					await repository.lockAndFetchClaimable(filter(), 1, ctx);
+					await sleep(1500);
+					await repository.assignToSession(
+						kind,
+						session,
+						[assignment('a', { backoffSeconds: 30 })],
+						ctx,
+					);
+				});
+
+				const row = await findRow('a');
+				expect(row.claimedAt!.getTime()).toBeGreaterThanOrEqual(dbBefore + 1000);
+				expect(row.nextStartAttemptAt!.getTime()).toBeGreaterThanOrEqual(dbBefore + 1000 + 30_000);
+			},
+		);
 	});
 
 	describe('markReadyIfStillHeld', () => {
