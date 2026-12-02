@@ -1,7 +1,9 @@
+import { EPubLoader } from '@langchain/community/document_loaders/fs/epub';
 import type { Document } from '@langchain/core/documents';
 import type { TextSplitter } from '@langchain/textsplitters';
 import type { IBinaryData, IExecuteFunctions, INode, INodeExecutionData } from 'n8n-workflow';
 import { BINARY_ENCODING, NodeOperationError } from 'n8n-workflow';
+import { existsSync } from 'fs';
 import { Readable } from 'stream';
 import type { Mock } from 'vitest';
 import type { DeepMockProxy } from 'vitest-mock-extended';
@@ -318,6 +320,47 @@ describe('N8nBinaryLoader', () => {
 			const result = await loader.processItem(item, 0);
 
 			expect(result).toEqual([]);
+		});
+	});
+
+	describe('EPUB temporary file', () => {
+		const epubBinaryData: IBinaryData = {
+			mimeType: 'application/epub+zip',
+			data: Buffer.from('epub bytes').toString(BINARY_ENCODING),
+		};
+		const epubItem: INodeExecutionData = { json: {}, binary: { data: epubBinaryData } };
+
+		beforeEach(() => {
+			mockContext.getNodeParameter.mockImplementation((param: string) => {
+				if (param === 'binaryMode') return 'singleFile';
+				if (param === 'loader') return 'epubLoader';
+				return undefined;
+			});
+			mockContext.helpers.assertBinaryData.mockReturnValue(epubBinaryData);
+		});
+
+		const tmpFilePassedToLoader = () => vi.mocked(EPubLoader).mock.calls[0][0] as string;
+
+		it('should remove the temporary file after the EPUB is loaded', async () => {
+			const loader = new N8nBinaryLoader(mockContext, '', 'data');
+			const result = await loader.processItem(epubItem, 0);
+
+			expect(result).toEqual([expect.objectContaining({ pageContent: 'epub content' })]);
+			expect(tmpFilePassedToLoader()).toContain('epub-loader-');
+			expect(existsSync(tmpFilePassedToLoader())).toBe(false);
+		});
+
+		it('should remove the temporary file when the EPUB cannot be loaded', async () => {
+			vi.mocked(EPubLoader).mockImplementationOnce(function () {
+				return {
+					load: vi.fn().mockRejectedValue(new Error('Invalid EPUB')),
+				} as unknown as EPubLoader;
+			});
+
+			const loader = new N8nBinaryLoader(mockContext, '', 'data');
+			await expect(loader.processItem(epubItem, 0)).rejects.toThrow('Invalid EPUB');
+
+			expect(existsSync(tmpFilePassedToLoader())).toBe(false);
 		});
 	});
 
