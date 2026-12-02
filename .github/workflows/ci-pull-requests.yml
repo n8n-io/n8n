@@ -186,6 +186,10 @@ jobs:
               .devcontainer/codespaces/*.mjs
               OWNERS
               scripts/*.test.mjs
+              scripts/env-vars-manifest.mjs
+              packages/**/*.config.ts
+              packages/**/*.constants.ts
+              packages/cli/src/deprecation/**
               scripts/cloud-session*.mjs
               scripts/codespace-env.mjs
               scripts/codespace-preview/**
