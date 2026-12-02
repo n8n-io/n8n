@@ -21,6 +21,8 @@ describe('pollEngineV2Execution', () => {
 		const readStatus = statusSequence('new', 'running', 'success');
 
 		const outcome = pollEngineV2Execution({ readStatus, timeoutMs: 60_000 });
+		await vi.advanceTimersByTimeAsync(ENGINE_V2_POLL_INTERVAL_MS - 1);
+		expect(readStatus).toHaveBeenCalledTimes(1);
 		await vi.advanceTimersByTimeAsync(ENGINE_V2_POLL_INTERVAL_MS * 3);
 
 		await expect(outcome).resolves.toBe('settled');
