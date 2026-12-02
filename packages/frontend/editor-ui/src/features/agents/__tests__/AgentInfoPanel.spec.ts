@@ -60,6 +60,17 @@ const { managedOpenAiModels } = vi.hoisted(() => ({
 	},
 }));
 
+// The credential types that Gateway credits serve on the instance.
+const { servedCredentialTypes } = vi.hoisted(() => ({
+	servedCredentialTypes: { value: ['openAiApi'] },
+}));
+
+vi.mock('@/app/stores/aiGateway.store', () => ({
+	useAiGatewayStore: () => ({
+		canServeCredentialType: (type: string) => servedCredentialTypes.value.includes(type),
+	}),
+}));
+
 const { credsHolder } = vi.hoisted(() => ({
 	credsHolder: { value: { anthropic: 'credential-1' } as Record<string, string | null> },
 }));
@@ -141,6 +152,20 @@ vi.mock('../composables/useModelCatalog', () => ({
 		getModelsForPicker: (credentials: Record<string, string | null> | null) => ({
 			// The managed (Gateway credits) list, for the n8n Router custom preset editor.
 			...(credentials?.openai === '__AI_GATEWAY_MANAGED__' && { openai: managedOpenAiModels }),
+			...(credentials?.deepseek === '__AI_GATEWAY_MANAGED__' && {
+				deepseek: {
+					models: [
+						{
+							provider: 'deepseek',
+							model: 'deepseek-v4-pro',
+							name: 'DeepSeek V4 Pro',
+							description: null,
+							createdAt: null,
+							metadata: { functionCalling: true, available: true },
+						},
+					],
+				},
+			}),
 			anthropic: {
 				models: [
 					{
@@ -237,6 +262,7 @@ describe('AgentInfoPanel', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		modelCatalog.value = makeCatalog();
+		servedCredentialTypes.value = ['openAiApi'];
 		credsHolder.value = { anthropic: 'credential-1' };
 		defaultModelHolder.value = null;
 	});
@@ -352,7 +378,9 @@ describe('AgentInfoPanel', () => {
 		expect(last.config).toMatchObject({ toolCallConcurrency: 2, n8nRouter: preset });
 	});
 
-	it('offers only gateway-served tool-calling models in the custom preset editor', async () => {
+	it('offers only the chat models of gateway-served providers in the custom preset editor', async () => {
+		// Anthropic has models in the picker, but Gateway credits do not serve it here.
+		servedCredentialTypes.value = ['openAiApi', 'deepSeekApi'];
 		modelCatalog.value = {
 			...makeCatalog(),
 			openai: {
@@ -360,7 +388,26 @@ describe('AgentInfoPanel', () => {
 				name: 'OpenAI',
 				models: {
 					'gpt-6-luna': { id: 'gpt-6-luna', name: 'gpt-6-luna', toolCall: true },
-					'gpt-image-2': { id: 'gpt-image-2', name: 'gpt-image-2', toolCall: false },
+					// Calls tools, but writes images: not a chat model.
+					'gpt-image-2': {
+						id: 'gpt-image-2',
+						name: 'gpt-image-2',
+						toolCall: true,
+						modalities: { input: ['text', 'image'], output: ['text', 'image'] },
+					},
+					'whisper-1': { id: 'whisper-1', name: 'whisper-1', toolCall: false },
+				},
+			},
+			deepseek: {
+				id: 'deepseek',
+				name: 'DeepSeek',
+				models: {
+					'deepseek-v4-pro': {
+						id: 'deepseek-v4-pro',
+						name: 'DeepSeek V4 Pro',
+						toolCall: true,
+						modalities: { input: ['text'], output: ['text'] },
+					},
 				},
 			},
 		};
@@ -384,8 +431,10 @@ describe('AgentInfoPanel', () => {
 
 		const models = wrapper
 			.findComponent({ name: 'AgentN8nRouterPresetModal' })
-			.props('modelsByProvider') as { openai: { models: Array<{ model: string }> } };
+			.props('modelsByProvider') as Record<string, { models: Array<{ model: string }> }>;
+		expect(Object.keys(models)).toEqual(['openai', 'deepseek']);
 		expect(models.openai.models.map((m) => m.model)).toEqual(['gpt-6-luna']);
+		expect(models.deepseek.models.map((m) => m.model)).toEqual(['deepseek-v4-pro']);
 	});
 
 	it('does not offer the custom preset unless the host allows it (inline agents have no config)', () => {

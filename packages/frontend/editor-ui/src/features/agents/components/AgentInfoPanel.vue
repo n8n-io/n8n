@@ -19,9 +19,12 @@ import shared from '../styles/agent-panel.module.scss';
 import {
 	AI_GATEWAY_MANAGED_TAG,
 	getModelPromptCachingCapability,
+	getN8nRouterTargetCredentialType,
 	N8N_ROUTER_TARGET_PROVIDERS,
 	type N8nRouterCustomPreset,
 } from '@n8n/api-types';
+import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
+import type { ModelInfo } from '../composables/useAgentApi';
 import { useAgentModelCredentials } from '../composables/useAgentModelCredentials';
 import { useModelCatalog } from '../composables/useModelCatalog';
 import {
@@ -82,6 +85,7 @@ const usersStore = useUsersStore();
 const { showError } = useToast();
 const { catalog, ensureLoaded, getModelsForPicker, getDefaultModelForPicker, isLoading } =
 	useModelCatalog();
+const aiGatewayStore = useAiGatewayStore();
 
 const projectId = useAgentProjectId(() => props.projectId);
 
@@ -254,21 +258,33 @@ watch(
 const routerPresetModalOpen = ref(false);
 
 /**
- * Models a custom n8n Router preset can use: the models that Gateway credits
- * serve for each router target, limited to the ones the catalog knows as
- * tool-calling models. Agents always send tools, so image, speech, and
- * embedding models cannot serve them. Loaded only while the editor is open.
+ * A chat model, as the catalog knows it: it calls tools and writes only text.
+ * Agents always send tools, so image, speech, and embedding models cannot serve
+ * them, and the router does not route to a model that writes images or audio.
+ */
+function isChatModel(model: ModelInfo | undefined): boolean {
+	if (model?.toolCall !== true) return false;
+	return (model.modalities?.output ?? ['text']).every((type) => type === 'text');
+}
+
+/**
+ * Models a custom n8n Router preset can use: the chat models of each router
+ * target that Gateway credits serve on this instance. Loaded only while the
+ * editor is open.
  */
 const routerPresetModels = computed<AgentModelsByProvider>(() => {
 	if (!routerPresetModalOpen.value) return {};
+	const targets = N8N_ROUTER_TARGET_PROVIDERS.filter((provider) =>
+		aiGatewayStore.canServeCredentialType(getN8nRouterTargetCredentialType(provider)),
+	);
 	const managed: AgentCredentialsByProvider = {};
-	for (const provider of N8N_ROUTER_TARGET_PROVIDERS) managed[provider] = AI_GATEWAY_MANAGED_TAG;
+	for (const provider of targets) managed[provider] = AI_GATEWAY_MANAGED_TAG;
 	const served = getModelsForPicker(managed);
 	const result: AgentModelsByProvider = {};
-	for (const provider of N8N_ROUTER_TARGET_PROVIDERS) {
+	for (const provider of targets) {
 		const known = catalog.value[provider]?.models ?? {};
 		result[provider] = {
-			models: (served[provider]?.models ?? []).filter((m) => known[m.model]?.toolCall === true),
+			models: (served[provider]?.models ?? []).filter((m) => isChatModel(known[m.model])),
 		};
 	}
 	return result;

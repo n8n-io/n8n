@@ -1,5 +1,11 @@
 import { AgentJsonConfigSchema, RunnableAgentJsonConfigSchema } from '../agent-json-config.schema';
-import { N8N_ROUTER_CUSTOM_MODEL, N8nRouterCustomPresetSchema } from '../n8n-router.schema';
+import {
+	findN8nRouterTargetProvider,
+	getN8nRouterTargetCredentialType,
+	N8N_ROUTER_CUSTOM_MODEL,
+	N8N_ROUTER_TARGET_PROVIDERS,
+	N8nRouterCustomPresetSchema,
+} from '../n8n-router.schema';
 
 const preset = {
 	label: 'My routing',
@@ -24,10 +30,19 @@ describe('N8nRouterCustomPresetSchema', () => {
 		expect(N8nRouterCustomPresetSchema.safeParse(preset).success).toBe(true);
 	});
 
+	it('accepts another provider for each tier', () => {
+		const tiers = {
+			simple: { provider: 'deepseek', model: 'deepseek-v4-pro' },
+			moderate: { provider: 'anthropic', model: 'claude-sonnet-5-5' },
+			complex: { provider: 'moonshotai', model: 'kimi-k3' },
+		};
+		expect(N8nRouterCustomPresetSchema.safeParse({ ...preset, tiers }).success).toBe(true);
+	});
+
 	it.each([
 		[
 			'a provider the router cannot reach',
-			{ ...preset.tiers, simple: { provider: 'anthropic', model: 'claude-sonnet-5-5' } },
+			{ ...preset.tiers, simple: { provider: 'openrouter', model: 'openai/gpt-6-luna' } },
 		],
 		['a missing tier', { simple: preset.tiers.simple, moderate: preset.tiers.moderate }],
 		['an empty model', { ...preset.tiers, complex: { provider: 'openai', model: ' ' } }],
@@ -37,6 +52,27 @@ describe('N8nRouterCustomPresetSchema', () => {
 
 	it('rejects an empty label', () => {
 		expect(N8nRouterCustomPresetSchema.safeParse({ ...preset, label: ' ' }).success).toBe(false);
+	});
+});
+
+describe('n8n Router target providers', () => {
+	it('names each target to the gateway by its credential type', () => {
+		expect(N8N_ROUTER_TARGET_PROVIDERS.map(getN8nRouterTargetCredentialType)).toEqual([
+			'openAiApi',
+			'anthropicApi',
+			'googlePalmApi',
+			'xAiApi',
+			'deepSeekApi',
+			'moonshotApi',
+			'alibabaCloudApi',
+			'minimaxApi',
+		]);
+	});
+
+	it('finds the target that a credential type serves', () => {
+		// The gateway serves Kimi as `moonshot`; n8n knows the provider as `moonshotai`.
+		expect(findN8nRouterTargetProvider('moonshotApi')).toBe('moonshotai');
+		expect(findN8nRouterTargetProvider('openRouterApi')).toBeUndefined();
 	});
 });
 

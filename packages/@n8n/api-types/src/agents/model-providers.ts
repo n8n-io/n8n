@@ -72,6 +72,8 @@ export interface AgentCatalogModel {
 	releaseDate?: string;
 	reasoning?: boolean;
 	toolCall: boolean;
+	/** Input and output types of the model, when the catalog reports them. */
+	modalities?: { input?: string[]; output?: string[] };
 	cost?: { input: number; output: number; cacheRead?: number; cacheWrite?: number };
 	limits?: { context?: number; output?: number };
 	/** Pickers list models with a priority first, highest first. Reported by the models API. */

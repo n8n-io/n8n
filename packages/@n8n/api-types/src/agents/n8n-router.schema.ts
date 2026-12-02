@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { AGENT_MODEL_PROVIDER_CREDENTIAL_TYPES, type AgentModelProvider } from './model-providers';
+
 /** Model id of a custom n8n Router preset. Its tiers come from `config.n8nRouter`. */
 export const N8N_ROUTER_CUSTOM_MODEL = 'n8n-router/custom';
 
@@ -8,10 +10,40 @@ export const N8N_ROUTER_TIERS = ['simple', 'moderate', 'complex'] as const;
 export type N8nRouterTier = (typeof N8N_ROUTER_TIERS)[number];
 
 /**
- * Providers a custom preset can route to. OpenAI only for now: the router
- * receives the Responses API, and other providers need a translation from it.
+ * Providers the n8n Router can route to: the chat model providers that Gateway
+ * credits serve. The router only chooses the model; the call then goes to the
+ * provider in its own API, so a target needs no translation. The gateway offers
+ * the ones it has a key for.
  */
-export const N8N_ROUTER_TARGET_PROVIDERS = ['openai'] as const;
+export const N8N_ROUTER_TARGET_PROVIDERS = [
+	'openai',
+	'anthropic',
+	'google',
+	'xai',
+	'deepseek',
+	'moonshotai',
+	'alibaba',
+	'minimax',
+] as const satisfies readonly AgentModelProvider[];
+
+export type N8nRouterTargetProvider = (typeof N8N_ROUTER_TARGET_PROVIDERS)[number];
+
+/**
+ * The credential type that names a router target to the gateway. The gateway
+ * and n8n name some providers differently, so they share the credential type.
+ */
+export function getN8nRouterTargetCredentialType(provider: N8nRouterTargetProvider): string {
+	return AGENT_MODEL_PROVIDER_CREDENTIAL_TYPES[provider][0];
+}
+
+/** The router target that a credential type serves, if any. */
+export function findN8nRouterTargetProvider(
+	credentialType: string,
+): N8nRouterTargetProvider | undefined {
+	return N8N_ROUTER_TARGET_PROVIDERS.find(
+		(provider) => getN8nRouterTargetCredentialType(provider) === credentialType,
+	);
+}
 
 const N8nRouterTierEntrySchema = z.object({
 	provider: z.enum(N8N_ROUTER_TARGET_PROVIDERS),

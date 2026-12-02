@@ -6,7 +6,12 @@ import {
 } from '@n8n/agents';
 import type { AgentCredentialProvider } from '../agent-credential-provider.contracts';
 import { splitModelId } from '@n8n/ai-utilities/agent-config';
-import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
+import {
+	AI_GATEWAY_MANAGED_TAG,
+	findN8nRouterTargetProvider,
+	getN8nRouterTargetCredentialType,
+	N8N_ROUTER_TARGET_PROVIDERS,
+} from '@n8n/api-types';
 import { OutboundHttp, SsrfProtectionService } from '@n8n/backend-network';
 import { SsrfProtectionConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
@@ -37,6 +42,13 @@ export async function resolveCredentialAwareModelConfig(
 			);
 		}
 		const raw = await credentialProvider.resolveAiGatewayModelCredential(provider);
+		if (provider === N8N_ROUTER_PROVIDER) {
+			return {
+				id: model,
+				...mapCredentialForProvider(provider, raw),
+				...n8nRouterTargets(credentialProvider),
+			};
+		}
 		return {
 			id: model,
 			...mapCredentialForProvider(provider, raw),
@@ -68,6 +80,32 @@ export async function resolveCredentialAwareModelConfig(
 		};
 	}
 	return { id: model, ...mapped };
+}
+
+const N8N_ROUTER_PROVIDER = 'n8n-router';
+
+/**
+ * What the n8n Router model needs to call the model that the gateway chooses:
+ * the credential types it can call, and the model config of a choice. The
+ * target runs on Gateway credits, as if the user had selected it for the agent.
+ */
+function n8nRouterTargets(credentialProvider: AgentCredentialProvider) {
+	return {
+		credentialTypes: N8N_ROUTER_TARGET_PROVIDERS.map(getN8nRouterTargetCredentialType),
+		resolveTarget: async (choice: { credentialType: string; model: string }) => {
+			const target = findN8nRouterTargetProvider(choice.credentialType);
+			if (!target) {
+				throw new UserError(
+					`The n8n Router chose a provider this instance cannot call: "${choice.credentialType}".`,
+				);
+			}
+			return await resolveCredentialAwareModelConfig(
+				`${target}/${choice.model}`,
+				AI_GATEWAY_MANAGED_TAG,
+				credentialProvider,
+			);
+		},
+	};
 }
 
 /** Entra ID token mints for Azure OpenAI must follow the instance's outbound policy. */

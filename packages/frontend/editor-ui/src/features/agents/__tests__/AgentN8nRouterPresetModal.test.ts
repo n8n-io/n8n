@@ -58,6 +58,10 @@ const modelsByProvider = {
 	anthropic: { models: [model('anthropic', 'claude-sonnet-5-5')] },
 	google: { models: [model('google', 'gemini-3-flash')] },
 	xai: { models: [model('xai', 'grok-5')] },
+	// A router target without a model to offer.
+	deepseek: { models: [] },
+	// Has models, but the router does not route to it.
+	openrouter: { models: [model('openrouter', 'openai/gpt-6-luna')] },
 } as unknown as AgentModelsByProvider;
 
 const saved: N8nRouterCustomPreset = {
@@ -79,13 +83,13 @@ const select = (wrapper: ReturnType<typeof render>, testId: string) =>
 	wrapper.get(`[data-testid="${testId}"]`);
 
 describe('AgentN8nRouterPresetModal', () => {
-	it('offers only the providers the router can reach', () => {
+	it('offers the providers the router can reach that have a model', () => {
 		const wrapper = render();
 		const options = select(wrapper, 'agent-n8n-router-provider-simple')
 			.findAll('option')
 			.map((option) => option.attributes('value'))
 			.filter(Boolean);
-		expect(options).toEqual(['openai']);
+		expect(options).toEqual(['openai', 'anthropic', 'google', 'xai']);
 	});
 
 	it('shows an error for each tier without a model and does not save', async () => {
@@ -128,9 +132,29 @@ describe('AgentN8nRouterPresetModal', () => {
 		expect(wrapper.emitted('update:open')).toEqual([[false]]);
 	});
 
-	it('ignores a provider the router cannot reach', async () => {
+	it('saves a tier on another provider, once a model of that provider is chosen', async () => {
 		const wrapper = render(saved);
 		await select(wrapper, 'agent-n8n-router-provider-simple').setValue('anthropic');
+		// The OpenAI model does not belong to the new provider, so the tier needs one.
+		await select(wrapper, 'agent-n8n-router-preset-save').trigger('click');
+		expect(wrapper.emitted('save')).toBeUndefined();
+
+		await select(wrapper, 'agent-n8n-router-model-simple').setValue('claude-sonnet-5-5');
+		await select(wrapper, 'agent-n8n-router-preset-save').trigger('click');
+
+		expect(wrapper.emitted('save')).toEqual([
+			[
+				{
+					...saved,
+					tiers: { ...saved.tiers, simple: { provider: 'anthropic', model: 'claude-sonnet-5-5' } },
+				},
+			],
+		]);
+	});
+
+	it('ignores a provider the router cannot reach', async () => {
+		const wrapper = render(saved);
+		await select(wrapper, 'agent-n8n-router-provider-simple').setValue('openrouter');
 		await select(wrapper, 'agent-n8n-router-preset-save').trigger('click');
 
 		expect(wrapper.emitted('save')).toEqual([[saved]]);

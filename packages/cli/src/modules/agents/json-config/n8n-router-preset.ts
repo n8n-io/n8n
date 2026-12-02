@@ -1,5 +1,10 @@
 import { withModelConfigHeaders, type ModelConfig } from '@n8n/agents';
-import { N8N_ROUTER_CUSTOM_MODEL, type AgentJsonConfig } from '@n8n/api-types';
+import {
+	getN8nRouterTargetCredentialType,
+	N8N_ROUTER_CUSTOM_MODEL,
+	N8N_ROUTER_TIERS,
+	type AgentJsonConfig,
+} from '@n8n/api-types';
 
 /** Carries a custom n8n Router preset to the gateway, which reads its tiers from it. */
 export const N8N_ROUTER_PRESET_HEADER = 'x-n8n-router-preset';
@@ -12,8 +17,18 @@ export const N8N_ROUTER_PRESET_HEADER = 'x-n8n-router-preset';
 export function withN8nRouterPreset(config: AgentJsonConfig, model: ModelConfig): ModelConfig {
 	const preset = config.config?.n8nRouter;
 	if (config.model !== N8N_ROUTER_CUSTOM_MODEL || !preset) return model;
-	const value = Buffer.from(
-		JSON.stringify({ tiers: preset.tiers, useJudge: preset.useJudge === true }),
-	).toString('base64url');
+	// The gateway knows a provider by its credential type, not by n8n's provider id.
+	const tiers = Object.fromEntries(
+		N8N_ROUTER_TIERS.map((tier) => [
+			tier,
+			{
+				credentialType: getN8nRouterTargetCredentialType(preset.tiers[tier].provider),
+				model: preset.tiers[tier].model,
+			},
+		]),
+	);
+	const value = Buffer.from(JSON.stringify({ tiers, useJudge: preset.useJudge === true })).toString(
+		'base64url',
+	);
 	return withModelConfigHeaders(model, { [N8N_ROUTER_PRESET_HEADER]: value });
 }

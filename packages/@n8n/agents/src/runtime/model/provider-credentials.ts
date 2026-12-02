@@ -1,6 +1,8 @@
 import type { ClientOAuth2Options } from '@n8n/client-oauth2';
 import { z } from 'zod';
 
+import type { N8nRouterTargetResolver } from './n8n-router-model';
+
 const apiKeyCreds = z.object({
 	apiKey: z.string().optional(),
 	baseURL: z.string().optional(),
@@ -19,12 +21,18 @@ export const PROVIDER_CREDENTIAL_SCHEMAS = {
 		// endpoint itself.
 		apiStyle: z.enum(['responses', 'chat']).optional(),
 	}),
-	// n8n Router. The gateway picks the model for each request and serves the
-	// OpenAI Responses API. Both fields are required: without a baseURL the OpenAI
-	// client would send the gateway token to api.openai.com.
+	// n8n Router. The gateway chooses the model for each ask; the call then goes
+	// to that model's provider. `apiKey` and `baseURL` reach the gateway's decide
+	// endpoint, and `resolveTarget` gives the model config of the chosen model.
 	'n8n-router': apiKeyCreds.extend({
 		apiKey: z.string().min(1, 'apiKey is required'),
 		baseURL: z.string().min(1, 'baseURL is required'),
+		/** Credential types of the providers the host can call. */
+		credentialTypes: z.array(z.string()).optional(),
+		resolveTarget: z.custom<N8nRouterTargetResolver>(
+			(value) => typeof value === 'function',
+			'resolveTarget is required',
+		),
 	}),
 	custom: apiKeyCreds.extend({
 		baseURL: z.string().min(1, 'baseURL is required'),

@@ -4,9 +4,16 @@ import { N8N_ROUTER_PRESET_HEADER, withN8nRouterPreset } from '../n8n-router-pre
 
 const tiers = {
 	simple: { provider: 'openai', model: 'gpt-6-luna' },
-	moderate: { provider: 'openai', model: 'gpt-6.1-terra' },
-	complex: { provider: 'openai', model: 'gpt-6.2-sol' },
+	moderate: { provider: 'anthropic', model: 'claude-sonnet-5-5' },
+	complex: { provider: 'moonshotai', model: 'kimi-k3' },
 } as const;
+
+/** What the gateway reads: a provider is named by its credential type. */
+const sentTiers = {
+	simple: { credentialType: 'openAiApi', model: 'gpt-6-luna' },
+	moderate: { credentialType: 'anthropicApi', model: 'claude-sonnet-5-5' },
+	complex: { credentialType: 'moonshotApi', model: 'kimi-k3' },
+};
 
 const config = (model: string, withPreset = true) =>
 	({
@@ -32,7 +39,10 @@ describe('withN8nRouterPreset', () => {
 			headers: Record<string, string>;
 		};
 		expect(result).toMatchObject(resolved);
-		expect(decode(result.headers[N8N_ROUTER_PRESET_HEADER])).toEqual({ tiers, useJudge: true });
+		expect(decode(result.headers[N8N_ROUTER_PRESET_HEADER])).toEqual({
+			tiers: sentTiers,
+			useJudge: true,
+		});
 	});
 
 	it('keeps headers the model config already has', () => {

@@ -15,6 +15,7 @@ import type * as Undici from 'undici';
 
 import { createGoogleVertexModel, parseGoogleVertexAuthOptions } from './google-vertex';
 import { loadAi } from './lazy-ai';
+import { createN8nRouterModel } from './n8n-router-model';
 import type { NativeToolDeferral } from './native-tool-deferral';
 import { anthropicToolDeferral } from './native-tool-deferral/anthropic';
 import { openAiToolDeferral } from './native-tool-deferral/openai';
@@ -502,16 +503,23 @@ const LANGUAGE_PROVIDERS: ProviderRegistry = {
 			);
 		},
 	},
-	// n8n Router: the gateway picks the model for each request and serves the
-	// OpenAI Responses API. The router can answer each turn with another model,
-	// so its calls are stateless on every gateway host. It needs no endpoint
-	// probe: the gateway is known to serve /responses. No native tool deferral:
-	// its model ids are presets, not OpenAI model names.
+	// n8n Router: the gateway chooses the model for each ask, and the call goes to
+	// that model's provider in the provider's own API. No native tool deferral:
+	// its model ids are presets, and the provider is unknown until the call.
 	'n8n-router': {
-		build: (creds, model, fetch) => {
-			const { createOpenAI } = require('@ai-sdk/openai') as typeof import('@ai-sdk/openai');
-			return statelessResponses(createOpenAI({ ...creds, fetch })(model));
-		},
+		build: (creds, model, fetch) =>
+			createN8nRouterModel({
+				...creds,
+				preset: model,
+				fetch,
+				buildModel: (config) => {
+					const target = createModel(config, fetch);
+					// The router can answer each turn with another model, so an OpenAI
+					// target is stateless on every gateway host. Other providers ignore
+					// the option.
+					return typeof target === 'string' ? target : statelessResponses(target);
+				},
+			}),
 	},
 	custom: {
 		build: (creds, model, fetch) =>
