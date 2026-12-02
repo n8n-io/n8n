@@ -87,6 +87,7 @@ describe('step kinds and workflow_step_round (integration)', () => {
 		iteration?: number;
 		round?: number;
 		position?: number;
+		attempt?: number;
 		status: StepStatus;
 		outputs?: StepSlots;
 	}): Promise<{ id: string }> {
@@ -330,7 +331,7 @@ describe('step kinds and workflow_step_round (integration)', () => {
 		});
 
 		it.each(DECLARED_KINDS)(
-			'keys a %s step by its declaring step, round and position',
+			'keys a %s step by its declaring step, attempt, round and position',
 			async (kind) => {
 				const executionId = await createExecution();
 				const declaring = await seedGraphStep({ executionId, nodeId: 'agent', status: 'waiting' });
@@ -341,13 +342,20 @@ describe('step kinds and workflow_step_round (integration)', () => {
 					status: 'queued' as const,
 				};
 				await seedDeclaredStep({ ...declared, nodeId: 'tool-a', round: 0, position: 0 });
-				// Another position or another round is another key.
+				// Another position, round or attempt is another key.
 				await seedDeclaredStep({ ...declared, nodeId: 'tool-a', round: 0, position: 1 });
 				await seedDeclaredStep({ ...declared, nodeId: 'tool-a', round: 1, position: 0 });
+				await seedDeclaredStep({
+					...declared,
+					nodeId: 'tool-a',
+					round: 0,
+					position: 0,
+					attempt: 2,
+				});
 
 				await expect(
 					seedDeclaredStep({ ...declared, nodeId: 'tool-b', round: 0, position: 0 }),
-				).rejects.toThrow('uniq_workflow_step_execution_kind_declaring_step_round_position');
+				).rejects.toThrow('uniq_workflow_step_execution_declared_key');
 			},
 		);
 
@@ -714,6 +722,14 @@ describe('step kinds and workflow_step_round (integration)', () => {
 			);
 			return rows.map(({ column_name }) => column_name);
 		};
+		const attemptComment = async (): Promise<string> => {
+			const [row]: Array<{ comment: string }> = await dataSource.query(
+				`SELECT col_description('workflow_step_execution'::regclass, attnum) AS comment
+				 FROM pg_attribute
+				 WHERE attrelid = 'workflow_step_execution'::regclass AND attname = 'attempt'`,
+			);
+			return row.comment;
+		};
 		const roundTable = async (): Promise<unknown[]> =>
 			await dataSource.query(
 				"SELECT 1 FROM information_schema.tables WHERE table_name = 'workflow_step_round'",
@@ -733,6 +749,7 @@ describe('step kinds and workflow_step_round (integration)', () => {
 				"WHERE ((status)::text = 'failed'::text)",
 			);
 			expect(await indexDefinition('idx_workflow_step_execution_execution_id')).toBeUndefined();
+			expect(await attemptComment()).not.toContain('recorded');
 			// The graph steps stay. The spawned and recorded steps have no place in the old schema.
 			const rows: Array<{ id: string }> = await dataSource.query(
 				'SELECT id FROM workflow_step_execution WHERE execution_id = $1 ORDER BY node_id',
@@ -755,9 +772,10 @@ describe('step kinds and workflow_step_round (integration)', () => {
 		expect(await indexDefinition('idx_workflow_step_execution_execution_id')).toContain(
 			'(execution_id)',
 		);
-		expect(
-			await indexDefinition('uniq_workflow_step_execution_kind_declaring_step_round_position'),
-		).toContain('(kind, declaring_step_id, round, "position")');
+		expect(await indexDefinition('uniq_workflow_step_execution_declared_key')).toContain(
+			'(kind, declaring_step_id, attempt, round, "position")',
+		);
+		expect(await attemptComment()).toContain('For a recorded step');
 		// A row that was there before the migration is a graph step.
 		const steps = await stepStore().loadAllGraphSteps(executionId);
 		expect(steps.map(({ id, kind }) => ({ id, kind }))).toEqual([
