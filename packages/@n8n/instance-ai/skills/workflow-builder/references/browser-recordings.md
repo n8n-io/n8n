@@ -77,6 +77,32 @@ reading it is not recorded: you read it from a snapshot. Add the read as the las
   that only the first page is read, and suggest a filter or a larger page size that fits
   them on one page.
 
+## Steps that only sometimes apply
+
+A cookie banner, a consent dialog, a "Sign in again" prompt or a tip popup shows only
+sometimes. If the recording has such a step, set the Browser node's option **If Element Not
+Found** to `skip` (`options.ifNotFound: 'skip'`) and name the step for it, such as "Accept
+cookies (optional)". A skipped step waits about two seconds, does not call the healing
+model and lets the workflow go on. Do not set it on a step the task needs, because a missing
+element would then pass without a warning.
+
+## Signed-in check
+
+The workflow runs in the user's Chrome, so it works only while that Chrome is signed in to the
+site. When the recording included a sign-in, or the first page of the task redirected to one,
+add a guard right after the first Navigate step:
+
+1. A `data` / `exists` Browser node. Set `targetRole` and `targetName` to the sign-in form's
+   password field, copied from your snapshot of that page, such as `textbox` and `Password`.
+   Name the step "Is the sign-in page shown".
+2. An IF node on its `exists` field.
+3. On the true branch, a "Send and wait for response" node of a chat app, for example Telegram
+   or Slack, with the message "Sign in to <site> in Chrome, then reply Done". Ask the user which
+   app they want. Connect it back to the Navigate step.
+4. On the false branch, the rest of the steps.
+
+Never put a password in the workflow. The user signs in by hand.
+
 ## Recording a task
 
 When the user asks you to **record** a task, you did not do its final committing action,

@@ -8,8 +8,15 @@
 export const BROWSER_NODE_TYPE = '@n8n/n8n-nodes-langchain.browser';
 export const BROWSER_NODE_TYPES = [BROWSER_NODE_TYPE];
 
-/** `extract` reads the text of the target element. */
-export type BrowserScriptAction = 'navigate' | 'click' | 'type' | 'select' | 'press' | 'extract';
+/** `extract` reads the text of the target element. `exists` checks that the target is on the page. */
+export type BrowserScriptAction =
+	| 'navigate'
+	| 'click'
+	| 'type'
+	| 'select'
+	| 'press'
+	| 'extract'
+	| 'exists';
 
 /**
  * An element, found by its ARIA role and accessible name. An empty name matches the only
@@ -31,11 +38,18 @@ export interface BrowserScriptStep {
 	/** What the step is for, in plain words. Used to find the element again when the target changes. */
 	intent: string;
 	action: BrowserScriptAction;
-	/** Required for `click`, `type`, `select` and `extract`. */
+	/** Required for `click`, `type`, `select`, `extract` and `exists`. */
 	target?: BrowserScriptTarget;
 	/** The URL for `navigate`, the text for `type`, the option for `select`, the keys for `press`. */
 	value?: string;
 	expect?: BrowserScriptExpectation;
+	/**
+	 * The step is skipped when its target is not on the page, instead of failing. A skipped
+	 * step does not call the healer. For things that only sometimes show, like a cookie banner.
+	 */
+	optional?: boolean;
+	/** For `exists`: how long to wait for the target, in milliseconds. */
+	waitMs?: number;
 	/**
 	 * For `extract`: the element's text as a single value, a list with one entry for each row or
 	 * list item, or the raw snapshot text (for a model to read). `extract` needs no target when
@@ -45,13 +59,18 @@ export interface BrowserScriptStep {
 }
 
 /** `healed` means the target was not found, and a model found the element again from the intent. */
-export type BrowserScriptStepStatus = 'succeeded' | 'healed' | 'failed' | 'notRun';
+/** `skipped` means an optional step's target was not on the page. */
+export type BrowserScriptStepStatus = 'succeeded' | 'healed' | 'skipped' | 'failed' | 'notRun';
 
 export interface BrowserScriptStepResult {
 	index: number;
 	intent: string;
 	status: BrowserScriptStepStatus;
 	error?: string;
+	/** A hint about a step that succeeded, such as a redirect to another page. */
+	note?: string;
+	/** For an `exists` step: whether the target is on the page. */
+	exists?: boolean;
 	/** For a healed step: the element that matched the intent. Apply it to the step to stop healing it. */
 	healedTarget?: BrowserScriptTarget;
 	/** For an `extract` step: the text of the element. */

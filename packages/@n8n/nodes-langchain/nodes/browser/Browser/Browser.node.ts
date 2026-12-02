@@ -17,12 +17,14 @@ import { connectBrowserCallout, recordBrowserStepsCallout } from '../shared/desc
 import { createHealer } from '../shared/healer';
 import { firstItemOnly } from '../shared/run-once';
 
-const TARGET_ACTIONS: BrowserScriptAction[] = ['click', 'type', 'select', 'extract'];
+const TARGET_ACTIONS: BrowserScriptAction[] = ['click', 'type', 'select', 'extract', 'exists'];
 
 interface StepOptions {
 	expectText?: string;
 	expectUrl?: string;
 	maxItems?: number;
+	ifNotFound?: 'fail' | 'skip';
+	waitSeconds?: number;
 }
 
 const DEFAULT_MAX_ITEMS = 100;
@@ -137,6 +139,13 @@ return ['${NodeConnectionTypes.Main}'];
 						name: 'Extract',
 						value: 'extract',
 						action: 'Read text or a list from an element',
+					},
+					{
+						name: 'Element Exists',
+						value: 'exists',
+						action: 'Check if an element is on the page',
+						description:
+							'Output true or false for whether the element is on the page. It never fails or heals. Use it with an IF node, for example to detect a sign-in page.',
 					},
 					{
 						name: 'AI Extract',
@@ -325,6 +334,14 @@ return ['${NodeConnectionTypes.Main}'];
 				displayOptions: { show: { operation: ['extract'], extractAs: ['single'] } },
 			},
 			{
+				displayName: 'Output Field',
+				name: 'outputField',
+				type: 'string',
+				default: 'exists',
+				description: 'The field of the output item that gets true or false',
+				displayOptions: { show: { operation: ['exists'] } },
+			},
+			{
 				displayName: 'Options',
 				name: 'options',
 				type: 'collection',
@@ -332,6 +349,31 @@ return ['${NodeConnectionTypes.Main}'];
 				default: {},
 				displayOptions: { hide: { operation: ['startSession'] } },
 				options: [
+					{
+						displayName: 'If Element Not Found',
+						name: 'ifNotFound',
+						type: 'options',
+						default: 'fail',
+						options: [
+							{ name: 'Fail the Step', value: 'fail' },
+							{
+								name: 'Skip the Step',
+								value: 'skip',
+								description:
+									'Continue without it. Use it for something that shows only sometimes, such as a cookie banner. A skipped step does not call the healing model.',
+							},
+						],
+						displayOptions: { show: { '/operation': ['click', 'type', 'select'] } },
+					},
+					{
+						displayName: 'Wait Up To (Seconds)',
+						name: 'waitSeconds',
+						type: 'number',
+						default: 2,
+						typeOptions: { minValue: 0 },
+						description: 'How long to wait for the element to show before the answer is false',
+						displayOptions: { show: { '/operation': ['exists'] } },
+					},
 					{
 						displayName: 'Max Items',
 						name: 'maxItems',
@@ -379,6 +421,14 @@ return ['${NodeConnectionTypes.Main}'];
 
 		const result = await this.runBrowserScript([step]);
 		const stepResult = result.steps[0];
+		if (stepResult?.status === 'skipped') {
+			this.addExecutionHints({
+				message: `Skipped: ${step.intent || step.action}. The element is not on the page.`,
+				type: 'info',
+				location: 'outputPane',
+			});
+			return [[{ json: { ...item.json }, pairedItem: { item: 0 } }]];
+		}
 		if (result.status === 'failed') {
 			if (!this.continueOnFail()) {
 				throw new NodeOperationError(this.getNode(), `Step failed: ${step.intent || step.action}`, {
@@ -386,6 +436,22 @@ return ['${NodeConnectionTypes.Main}'];
 				});
 			}
 			return [[{ json: { ...item.json, error: stepResult?.error }, pairedItem: { item: 0 } }]];
+		}
+
+		if (operation === 'exists') {
+			const field = this.getNodeParameter('outputField', 0, 'exists') as string;
+			return [
+				[
+					{
+						json: { ...item.json, [field || 'exists']: stepResult?.exists === true },
+						pairedItem: { item: 0 },
+					},
+				],
+			];
+		}
+
+		if (stepResult?.note) {
+			this.addExecutionHints({ message: stepResult.note, type: 'warning', location: 'outputPane' });
 		}
 
 		if (stepResult?.status === 'healed' && stepResult.healedTarget) {
@@ -538,6 +604,10 @@ function readStep(ctx: IExecuteFunctions): BrowserScriptStep {
 	}
 
 	const options = ctx.getNodeParameter('options', 0, {}) as StepOptions;
+	if (options.ifNotFound === 'skip' && step.target) step.optional = true;
+	if (action === 'exists' && typeof options.waitSeconds === 'number') {
+		step.waitMs = options.waitSeconds * 1000;
+	}
 	if (options.expectText || options.expectUrl) {
 		step.expect = {
 			...(options.expectText ? { textVisible: options.expectText } : {}),

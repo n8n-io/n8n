@@ -23,6 +23,12 @@ const TARGET_WAIT_MS = 5_000;
 /** The page has already had time to load while role and name were tried. */
 const SELECTOR_WAIT_MS = 1_000;
 
+/** How long an optional step waits for its target. It is often not there, so keep it short. */
+const OPTIONAL_WAIT_MS = 2_000;
+
+/** How long an Element Exists step waits for its element, unless the step sets a time. */
+const EXISTS_WAIT_MS = 2_000;
+
 /** A session's options are kept this long, so an execution that never ends can't keep them. */
 const SESSION_TTL_MS = 60 * 60 * 1000;
 
@@ -33,7 +39,13 @@ interface ToolCall {
 	args: Record<string, unknown>;
 }
 
-const TARGET_ACTIONS = new Set<BrowserScriptStep['action']>(['click', 'type', 'select', 'extract']);
+const TARGET_ACTIONS = new Set<BrowserScriptStep['action']>([
+	'click',
+	'type',
+	'select',
+	'extract',
+	'exists',
+]);
 
 /**
  * An exact match on role and accessible name, so a step never acts on a near match. With no
@@ -54,7 +66,12 @@ function describeTarget(target: BrowserScriptTarget): string {
 export function toToolCall(step: BrowserScriptStep, element?: ElementTarget): ToolCall {
 	element ??= step.target ? { selector: toRoleSelector(step.target) } : undefined;
 	// A page-wide extract has no target.
-	if (TARGET_ACTIONS.has(step.action) && step.action !== 'extract' && !element) {
+	if (
+		TARGET_ACTIONS.has(step.action) &&
+		step.action !== 'extract' &&
+		step.action !== 'exists' &&
+		!element
+	) {
 		throw new UserError(`A "${step.action}" step needs a target`);
 	}
 
@@ -72,6 +89,8 @@ export function toToolCall(step: BrowserScriptStep, element?: ElementTarget): To
 			return { name: 'browser_press', args: { keys: step.value ?? '' } };
 		case 'extract':
 			return { name: 'browser_snapshot', args: { scope: element, interactive: false } };
+		case 'exists':
+			throw new UserError('An "exists" step does not call a browser tool');
 	}
 }
 
@@ -133,9 +152,17 @@ export class BrowserScriptRunnerService {
 				results[index] = { ...results[index], status: 'failed', error: outcome.error };
 				return { status: 'failed', steps: results, url: await this.currentUrl(server) };
 			}
+			if (outcome.skipped) {
+				results[index] = { ...results[index], status: 'skipped' };
+				continue;
+			}
+			const note =
+				step.action === 'navigate' ? await this.redirectNote(server, step.value) : undefined;
 			results[index] = {
 				...results[index],
 				status: outcome.healedTarget ? 'healed' : 'succeeded',
+				...(note ? { note } : {}),
+				...(outcome.exists !== undefined ? { exists: outcome.exists } : {}),
 				...(outcome.healedTarget ? { healedTarget: outcome.healedTarget } : {}),
 				...(outcome.extracted !== undefined ? { extracted: outcome.extracted } : {}),
 				...(outcome.extractedEntries ? { extractedEntries: outcome.extractedEntries } : {}),
@@ -183,22 +210,60 @@ export class BrowserScriptRunnerService {
 		let element: ElementTarget | undefined;
 		let healedTarget: BrowserScriptTarget | undefined;
 
+		// A presence check never fails or heals. It reports whether the element is there.
+		if (step.action === 'exists' && step.target) {
+			const found = await this.findTarget(server, step.target, step.waitMs ?? EXISTS_WAIT_MS);
+			return { exists: found !== undefined };
+		}
+
 		if (step.target) {
-			element = await this.findTarget(server, step.target);
+			element = await this.findTarget(
+				server,
+				step.target,
+				step.optional ? OPTIONAL_WAIT_MS : TARGET_WAIT_MS,
+			);
+			if (!element && step.optional) return { skipped: true };
 			if (!element) {
-				const healed = heal ? await this.healTarget(server, step, heal) : undefined;
+				const page = await this.readPage(server);
+				const missing = `Could not find ${describeTarget(step.target)}`;
+				// A sign-in page is not a changed page. Healing it would waste a model call.
+				if (page && looksLikeSignIn(page.snapshot)) {
+					const where = describePage(page, await this.currentUrl(server));
+					return {
+						error: `${missing}. ${where} It looks like a sign-in page. Sign in in your browser, then run the workflow again.`,
+					};
+				}
+				const healed = heal && page ? await this.healTarget(step, page.snapshot, heal) : undefined;
 				if (!healed) {
-					return { error: `Could not find ${describeTarget(step.target)} on the page` };
+					const where = describePage(page, await this.currentUrl(server));
+					return { error: `${missing} on the page. ${where}` };
 				}
 				element = { ref: healed.ref };
 				healedTarget = healed.target;
 			}
 		}
 
-		const call = toToolCall(step, element);
-		const result = await this.callBrowserTool(server, call.name, call.args);
+		let call = toToolCall(step, element);
+		let result = await this.callBrowserTool(server, call.name, call.args);
+		// A locator that matches several elements is as good as a missing one: healing can pick one.
+		const ambiguous = result.isError && isAmbiguousLocator(result);
+		if (ambiguous && !healedTarget && step.target && heal) {
+			const page = await this.readPage(server);
+			const healed = page ? await this.healTarget(step, page.snapshot, heal) : undefined;
+			if (healed) {
+				element = { ref: healed.ref };
+				healedTarget = healed.target;
+				call = toToolCall(step, element);
+				result = await this.callBrowserTool(server, call.name, call.args);
+			}
+		}
 		if (result.isError) {
-			return { error: errorText(result.structuredContent, result.content) };
+			return {
+				error:
+					ambiguous && step.target
+						? `${describeTarget(step.target)} matches more than one element on the page. Give the step a name or a more precise selector.`
+						: errorText(result.structuredContent, result.content),
+			};
 		}
 
 		const snapshot = result.structuredContent?.snapshot;
@@ -242,9 +307,20 @@ export class BrowserScriptRunnerService {
 	private async findTarget(
 		server: BrowserLocalMcpServer,
 		target: BrowserScriptTarget,
+		waitMs: number = TARGET_WAIT_MS,
 	): Promise<ElementTarget | undefined> {
 		const byRole = toRoleSelector(target);
-		if (await this.waitFor(server, byRole, TARGET_WAIT_MS)) return { selector: byRole };
+		// A role without a name matches every element with that role, so the selector is the
+		// precise locator. Without it, a role that matches many elements fails the step.
+		if (!target.name && target.selector) {
+			if (await this.waitFor(server, target.selector, waitMs)) {
+				return { selector: target.selector };
+			}
+			return (await this.waitFor(server, byRole, SELECTOR_WAIT_MS))
+				? { selector: byRole }
+				: undefined;
+		}
+		if (await this.waitFor(server, byRole, waitMs)) return { selector: byRole };
 		if (target.selector && (await this.waitFor(server, target.selector, SELECTOR_WAIT_MS))) {
 			return { selector: target.selector };
 		}
@@ -260,16 +336,18 @@ export class BrowserScriptRunnerService {
 		return !waited.isError;
 	}
 
-	/** Asks the healer for the element that matches the step's intent on the current page. */
-	private async healTarget(
-		server: BrowserLocalMcpServer,
-		step: BrowserScriptStep,
-		heal: BrowserScriptHealer,
-	): Promise<{ ref: string; target: BrowserScriptTarget } | undefined> {
+	private async readPage(server: BrowserLocalMcpServer): Promise<{ snapshot: string } | undefined> {
 		const result = await server.callScriptTool('browser_snapshot', { interactive: true });
 		const snapshot = result.structuredContent?.snapshot;
-		if (result.isError || typeof snapshot !== 'string') return undefined;
+		return result.isError || typeof snapshot !== 'string' ? undefined : { snapshot };
+	}
 
+	/** Asks the healer for the element that matches the step's intent on the current page. */
+	private async healTarget(
+		step: BrowserScriptStep,
+		snapshot: string,
+		heal: BrowserScriptHealer,
+	): Promise<{ ref: string; target: BrowserScriptTarget } | undefined> {
 		const ref = await heal({ step, snapshot });
 		if (!ref) return undefined;
 
@@ -303,6 +381,23 @@ export class BrowserScriptRunnerService {
 		return undefined;
 	}
 
+	/** Tells when a page redirected, for example to a sign-in page. A redirect is not always an error. */
+	private async redirectNote(
+		server: BrowserLocalMcpServer,
+		requested: string | undefined,
+	): Promise<string | undefined> {
+		const actual = await this.currentUrl(server);
+		if (!requested || !actual) return undefined;
+		try {
+			const from = new URL(requested);
+			const to = new URL(actual);
+			if (from.origin === to.origin && from.pathname === to.pathname) return undefined;
+			return `The page opened ${to.origin}${to.pathname} instead of ${from.origin}${from.pathname}. If the site asks you to sign in, sign in in your browser.`;
+		} catch {
+			return undefined;
+		}
+	}
+
 	private async currentUrl(server: BrowserLocalMcpServer): Promise<string | undefined> {
 		const result = await server.callScriptTool('browser_tab_list', {});
 		const pages = result.structuredContent?.pages;
@@ -314,10 +409,32 @@ export class BrowserScriptRunnerService {
 
 interface StepOutcome {
 	error?: string;
+	/** An optional step whose target was not on the page. */
+	skipped?: boolean;
+	/** For an `exists` step. */
+	exists?: boolean;
 	healedTarget?: BrowserScriptTarget;
 	extracted?: string;
 	extractedEntries?: Array<Record<string, string>>;
 	snapshot?: string;
+}
+
+/** Playwright rejects a locator that matches several elements when a step needs exactly one. */
+function isAmbiguousLocator(result: McpToolCallResult): boolean {
+	return errorText(result.structuredContent, result.content).includes('strict mode violation');
+}
+
+/** A password field means that the page asks the user to sign in. */
+function looksLikeSignIn(snapshot: string): boolean {
+	return /textbox "[^"]*password[^"]*"/i.test(snapshot);
+}
+
+function describePage(page: { snapshot: string } | undefined, url: string | undefined): string {
+	const heading = page?.snapshot.match(/heading "([^"]+)"/)?.[1];
+	const parts = [heading ? `The page is "${heading}"` : 'The page', url ? `(${url})` : '']
+		.filter(Boolean)
+		.join(' ');
+	return `${parts}.`;
 }
 
 function errorText(
