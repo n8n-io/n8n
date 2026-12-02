@@ -23,61 +23,15 @@ export function diffLimitSettings(
 		.options.filter((field) => before[field] !== after[field])
 		.map((field) => ({
 			projectId: null,
-			policyId: null,
 			field,
 			oldValue: before[field],
 			newValue: after[field],
 		}));
 }
 
-/** One change for the policy, or none when its name, period and maximum stay the same. */
-export function diffPolicy(
-	policyId: string,
-	before: PolicyContent | null,
-	after: PolicyContent | null,
-): ExecutionLimitChange[] {
-	if (
-		before?.name === after?.name &&
-		before?.periodUnit === after?.periodUnit &&
-		before?.maxExecutions === after?.maxExecutions
-	) {
-		return [];
-	}
-
-	const values = (policy: PolicyContent | null): PolicyContent | null =>
-		policy
-			? { name: policy.name, periodUnit: policy.periodUnit, maxExecutions: policy.maxExecutions }
-			: null;
-
-	return [
-		{
-			projectId: null,
-			policyId,
-			field: 'policy',
-			oldValue: values(before),
-			newValue: values(after),
-		},
-	];
-}
-
-// The row names the new policy, or the old policy when the new value is none.
-function policyChange(
-	field: 'projectPolicy' | 'newProjectsPolicy',
-	projectId: string | null,
-	oldPolicyId: string | null,
-	newPolicyId: string | null,
-): ExecutionLimitChange[] {
-	if (oldPolicyId === newPolicyId) return [];
-
-	return [
-		{
-			projectId,
-			policyId: newPolicyId ?? oldPolicyId,
-			field,
-			oldValue: oldPolicyId,
-			newValue: newPolicyId,
-		},
-	];
+/** True when the name, the period and the maximum stay the same. */
+export function isSamePolicy(a: PolicyContent, b: PolicyContent): boolean {
+	return a.name === b.name && a.periodUnit === b.periodUnit && a.maxExecutions === b.maxExecutions;
 }
 
 /** The assignments in `before` that are not in `after`. */
@@ -89,40 +43,6 @@ export function findRemovedAssignments(
 	const kept = new Set(after.map(key));
 
 	return before.filter((row) => !kept.has(key(row)));
-}
-
-/**
- * One change for each project whose applied policy changes, and one for each other assignment
- * that the write removes. `before` and `after` hold every assignment of the projects.
- */
-export function diffProjectPolicies(
-	projectIds: string[],
-	before: ProjectPolicy[],
-	after: ProjectPolicy[],
-): ExecutionLimitChange[] {
-	const appliedBefore = resolveProjectPolicies(before).byProject;
-	const appliedAfter = resolveProjectPolicies(after).byProject;
-
-	const appliedChanges = [...new Set(projectIds)].flatMap((projectId) =>
-		policyChange(
-			'projectPolicy',
-			projectId,
-			appliedBefore.get(projectId)?.policyId ?? null,
-			appliedAfter.get(projectId)?.policyId ?? null,
-		),
-	);
-	const otherRemovals = findRemovedAssignments(before, after)
-		.filter(({ projectId, policyId }) => appliedBefore.get(projectId)?.policyId !== policyId)
-		.flatMap(({ projectId, policyId }) => policyChange('projectPolicy', projectId, policyId, null));
-
-	return [...appliedChanges, ...otherRemovals];
-}
-
-export function diffNewProjectsPolicy(
-	oldPolicyId: string | null,
-	newPolicyId: string | null,
-): ExecutionLimitChange[] {
-	return policyChange('newProjectsPolicy', null, oldPolicyId, newPolicyId);
 }
 
 /**

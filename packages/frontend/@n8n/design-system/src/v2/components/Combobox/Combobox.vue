@@ -58,6 +58,7 @@ const props = withDefaults(defineProps<ComboboxProps>(), {
 	clearable: false,
 	loading: false,
 	teleported: true,
+	resetSearchTermOnBlur: true,
 });
 
 const { t } = useI18n();
@@ -353,6 +354,48 @@ function onClear() {
 function onTagsUpdate(value: TagsInputValue[]) {
 	setSelectedValue(value.filter((tag): tag is string => typeof tag === 'string'));
 }
+
+// Single selection writes the chosen label into the input. Select that label on
+// focus so the next key replaces it and starts a search. Leave any other text
+// in place. Selecting a preserved search query would replace it on the next key.
+// The click that focuses the field places a caret on mouseup, which would clear
+// the label selection. Skip that mouseup. A later click can place the caret.
+let keepLabelSelection = false;
+
+function showsCommittedLabel(value: string): boolean {
+	const label = getDisplayValue(rootModelValue.value);
+	return label.length > 0 && value === label;
+}
+
+function onInputMouseDown(event: MouseEvent) {
+	const target = event.target;
+	keepLabelSelection =
+		target instanceof HTMLInputElement &&
+		document.activeElement !== target &&
+		showsCommittedLabel(target.value);
+}
+
+function onInputFocus(event: FocusEvent) {
+	const target = event.target;
+	if (!(target instanceof HTMLInputElement) || !showsCommittedLabel(target.value)) {
+		return;
+	}
+
+	target.select();
+}
+
+function onInputMouseUp(event: MouseEvent) {
+	if (!keepLabelSelection) {
+		return;
+	}
+
+	keepLabelSelection = false;
+	event.preventDefault();
+}
+
+function onInputBlur() {
+	keepLabelSelection = false;
+}
 </script>
 
 <template>
@@ -443,6 +486,10 @@ function onTagsUpdate(value: TagsInputValue[]) {
 				:auto-focus="props.autoFocus"
 				:display-value="getDisplayValue"
 				v-bind="inputAttrs"
+				@mousedown="onInputMouseDown"
+				@focus="onInputFocus"
+				@mouseup="onInputMouseUp"
+				@blur="onInputBlur"
 				@update:model-value="onSearchTermUpdate"
 			/>
 

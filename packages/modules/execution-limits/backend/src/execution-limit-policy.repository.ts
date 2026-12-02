@@ -137,6 +137,18 @@ export class ExecutionLimitPolicyRepository {
 		}
 	}
 
+	async deletePolicyFromProjects(
+		policyId: string,
+		projectIds: string[],
+		ctx: OperationContext,
+	): Promise<void> {
+		const manager = this.table.managerFor(ctx);
+
+		for (const batch of chunkIds(projectIds)) {
+			await manager.delete(ExecutionLimitPolicyAssignment, { policyId, projectId: In(batch) });
+		}
+	}
+
 	/** The policy of the scope: the lowest maximum when the scope has several. */
 	async findScopePolicyId(
 		scope: ExecutionLimitPolicyScope,

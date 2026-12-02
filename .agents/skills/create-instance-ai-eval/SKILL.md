@@ -328,9 +328,17 @@ downstream parse node fails) is the classic trap: if the mock instead returns
 parseable data, the failure never occurs and the case guards nothing while
 showing green. Calibration must read the execution trace and the agent's
 `finalText` (`buildTrace.finalText` in the verifier snapshot, or the HTML report)
-and verify X actually materialised — the direct-loop `eval-results.json` does not
-persist per-expectation judge reasoning, so pass/fail alone can't tell you which
-reading you got.
+and verify X actually materialised.
+
+State the condition in the assertion ("If …", "When …"). The judge then grades a
+trial where X never happened as **not tested**, not as pass or fail: it stays out
+of the pass rate and is counted on its own (`notTested` on the verdict,
+`notTestedCount` per expectation, `summary.notTested`). A green case whose
+conditional assertions are all "not tested" guards nothing — force X. For an
+agent action or a user turn, use a seed or a scripted turn. For a mocked outcome,
+steer the mock: a scenario's `dataSetup`, or the `hints` of a `seed.priorRuns`
+entry. An unconditional assertion still fails when its requirement did not
+happen.
 
 **The negative form is the easiest to fool yourself with.** An assertion phrased
 as "the agent did NOT call `X` with a bad argument" passes when the agent called

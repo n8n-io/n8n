@@ -1,10 +1,9 @@
 import {
 	diffLimitSettings,
-	diffNewProjectsPolicy,
-	diffPolicy,
-	diffProjectPolicies,
+	findRemovedAssignments,
 	isAboveInstanceLimit,
 	isLowerLimit,
+	isSamePolicy,
 	resolveProjectPolicies,
 } from '../execution-limit-rules';
 import type { ProjectPolicy } from '../execution-limits.types';
@@ -33,14 +32,8 @@ describe('diffLimitSettings', () => {
 		const after = { periodUnit: 'week' as const, instanceMaxExecutions: null };
 
 		expect(diffLimitSettings(before, after)).toEqual([
-			{ projectId: null, policyId: null, field: 'periodUnit', oldValue: 'month', newValue: 'week' },
-			{
-				projectId: null,
-				policyId: null,
-				field: 'instanceMaxExecutions',
-				oldValue: 100,
-				newValue: null,
-			},
+			{ projectId: null, field: 'periodUnit', oldValue: 'month', newValue: 'week' },
+			{ projectId: null, field: 'instanceMaxExecutions', oldValue: 100, newValue: null },
 		]);
 	});
 
@@ -49,50 +42,23 @@ describe('diffLimitSettings', () => {
 	});
 });
 
-describe('diffPolicy', () => {
+describe('isSamePolicy', () => {
 	const free = { name: 'Free', periodUnit: 'month' as const, maxExecutions: 10 as number | null };
 
-	it('returns the new values for a policy that is created', () => {
-		expect(diffPolicy('p1', null, free)).toEqual([
-			{ projectId: null, policyId: 'p1', field: 'policy', oldValue: null, newValue: free },
-		]);
-	});
-
-	it('returns the old values for a policy that is deleted', () => {
-		expect(diffPolicy('p1', free, null)).toEqual([
-			{ projectId: null, policyId: 'p1', field: 'policy', oldValue: free, newValue: null },
-		]);
+	it('returns true when the name, the period and the maximum stay the same', () => {
+		expect(isSamePolicy(free, { ...free })).toBe(true);
 	});
 
 	it.each([
 		['a new name', { ...free, name: 'Paid' }],
 		['a new period', { ...free, periodUnit: 'week' as const }],
-		['a new maximum', { ...free, maxExecutions: 20 }],
 		['no maximum', { ...free, maxExecutions: null }],
-	])('returns one change for %s', (_, after) => {
-		expect(diffPolicy('p1', free, after)).toEqual([
-			{ projectId: null, policyId: 'p1', field: 'policy', oldValue: free, newValue: after },
-		]);
-	});
-
-	it('returns nothing when the name, the period and the maximum stay the same', () => {
-		expect(diffPolicy('p1', free, { ...free })).toEqual([]);
-	});
-
-	it('leaves other keys of the policy out of the values', () => {
-		const withId = { id: 'p1', ...free };
-
-		expect(diffPolicy('p1', null, withId)[0].newValue).toEqual(free);
-	});
-
-	it('records the own limits of a project with no name', () => {
-		const own = { ...free, name: null };
-
-		expect(diffPolicy('p1', null, own)[0].newValue).toEqual(own);
+	])('returns false for %s', (_, other) => {
+		expect(isSamePolicy(free, other)).toBe(false);
 	});
 });
 
-describe('diffProjectPolicies', () => {
+describe('findRemovedAssignments', () => {
 	const row = (projectId: string, policyId: string, maxExecutions = 1): ProjectPolicy => ({
 		projectId,
 		policyId,
@@ -100,78 +66,12 @@ describe('diffProjectPolicies', () => {
 		periodUnit: 'month',
 		maxExecutions,
 	});
-	const change = (projectId: string, oldValue: string | null, newValue: string | null) => ({
-		projectId,
-		policyId: newValue ?? oldValue,
-		field: 'projectPolicy',
-		oldValue,
-		newValue,
-	});
 
-	it('returns one change for each project that gets a policy, with the old policy id', () => {
-		const before = [row('changed', 'old'), row('same', 'new')];
-		const after = [row('set', 'new'), row('changed', 'new'), row('same', 'new')];
+	it('returns the assignments that are not in after, also when their values changed', () => {
+		const before = [row('a', 'own'), row('a', 'kept'), row('b', 'own')];
+		const after = [row('a', 'kept', 5), row('b', 'new')];
 
-		expect(diffProjectPolicies(['set', 'changed', 'same'], before, after)).toEqual([
-			change('set', null, 'new'),
-			change('changed', 'old', 'new'),
-		]);
-	});
-
-	it('names the removed policy on a removal and leaves out a project with no policy', () => {
-		expect(diffProjectPolicies(['limited', 'free'], [row('limited', 'old')], [])).toEqual([
-			change('limited', 'old', null),
-		]);
-	});
-
-	it('returns one change for a project that occurs two times', () => {
-		expect(diffProjectPolicies(['a', 'a'], [], [row('a', 'new')])).toHaveLength(1);
-	});
-
-	it('returns one more change for each other assignment that the project loses', () => {
-		const before = [row('a', 'applied', 1), row('a', 'other', 5)];
-
-		expect(diffProjectPolicies(['a'], before, [])).toEqual([
-			change('a', 'applied', null),
-			change('a', 'other', null),
-		]);
-	});
-
-	it('records the other assignment when the applied policy stays', () => {
-		const before = [row('a', 'applied', 1), row('a', 'other', 5)];
-
-		expect(diffProjectPolicies(['a'], before, [row('a', 'applied', 1)])).toEqual([
-			change('a', 'other', null),
-		]);
-	});
-
-	it('leaves out an assignment that stays and is not the applied policy', () => {
-		const before = [row('a', 'own', 1), row('a', 'named', 5), row('a', 'kept', 9)];
-		const after = [row('a', 'named', 5), row('a', 'kept', 9)];
-
-		expect(diffProjectPolicies(['a'], before, after)).toEqual([change('a', 'own', 'named')]);
-	});
-});
-
-describe('diffNewProjectsPolicy', () => {
-	it.each([
-		[null, 'p1', 'p1'],
-		['p1', 'p2', 'p2'],
-		['p1', null, 'p1'],
-	])('from %s to %s returns one change with policy id %s', (oldPolicyId, newPolicyId, policyId) => {
-		expect(diffNewProjectsPolicy(oldPolicyId, newPolicyId)).toEqual([
-			{
-				projectId: null,
-				policyId,
-				field: 'newProjectsPolicy',
-				oldValue: oldPolicyId,
-				newValue: newPolicyId,
-			},
-		]);
-	});
-
-	it.each([[null], ['p1']])('returns nothing when the policy stays %s', (policyId) => {
-		expect(diffNewProjectsPolicy(policyId, policyId)).toEqual([]);
+		expect(findRemovedAssignments(before, after)).toEqual([row('a', 'own'), row('b', 'own')]);
 	});
 });
 

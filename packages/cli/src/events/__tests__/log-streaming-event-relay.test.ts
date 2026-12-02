@@ -2437,6 +2437,7 @@ describe('LogStreamingEventRelay', () => {
 				userEmail: 'user@example.com',
 				authenticationMethod: 'email',
 				reason: 'Invalid password',
+				reasonCode: 'wrong_credentials',
 			};
 
 			eventService.emit('user-login-failed', event);
@@ -2447,6 +2448,7 @@ describe('LogStreamingEventRelay', () => {
 					userEmail: 'user@example.com',
 					authenticationMethod: 'email',
 					reason: 'Invalid password',
+					reasonCode: 'wrong_credentials',
 				},
 			});
 		});
@@ -2476,6 +2478,99 @@ describe('LogStreamingEventRelay', () => {
 					globalRole: 'global:member',
 					authenticationMethod: 'saml',
 					_assertedEmail: 'asserted@example.com',
+				},
+			});
+		});
+
+		it('should log on `auth-request-rejected` event with the user the credential resolved to', () => {
+			const event: RelayEventMap['auth-request-rejected'] = {
+				user: {
+					id: 'user505',
+					email: 'member@example.com',
+					firstName: 'Mia',
+					lastName: 'Member',
+					role: { slug: 'global:member' },
+				},
+				apiKeyId: 'key-1',
+				method: 'GET',
+				endpoint: '/v1/workflows/:id',
+				reason: 'scope',
+				statusCode: 403,
+			};
+
+			eventService.emit('auth-request-rejected', event);
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.auth.request.rejected',
+				payload: {
+					userId: 'user505',
+					_email: 'member@example.com',
+					_firstName: 'Mia',
+					_lastName: 'Member',
+					globalRole: 'global:member',
+					apiKeyId: 'key-1',
+					method: 'GET',
+					endpoint: '/v1/workflows/:id',
+					reason: 'scope',
+					statusCode: 403,
+				},
+			});
+		});
+
+		it('should read the user fields when the gate only had the user id', async () => {
+			userRepository.findByIdWithRole.mockResolvedValue(
+				mock<Person>({
+					id: 'user505',
+					email: 'member@example.com',
+					firstName: 'Mia',
+					lastName: 'Member',
+					role: { slug: 'global:member' },
+				}),
+			);
+
+			eventService.emit('auth-request-rejected', {
+				user: { id: 'user505' },
+				method: 'GET',
+				endpoint: '/rest/settings',
+				reason: 'session_expired',
+				statusCode: 401,
+			});
+
+			await vi.waitFor(() =>
+				expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+					eventName: 'n8n.audit.auth.request.rejected',
+					payload: {
+						userId: 'user505',
+						_email: 'member@example.com',
+						_firstName: 'Mia',
+						_lastName: 'Member',
+						globalRole: 'global:member',
+						method: 'GET',
+						endpoint: '/rest/settings',
+						reason: 'session_expired',
+						statusCode: 401,
+					},
+				}),
+			);
+			expect(userRepository.findByIdWithRole).toHaveBeenCalledWith('user505');
+		});
+
+		it('should log on `auth-request-rejected` event without a user', () => {
+			eventService.emit('auth-request-rejected', {
+				method: 'POST',
+				endpoint: '/v1/workflows',
+				reason: 'api_key_invalid',
+				statusCode: 401,
+			});
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.auth.request.rejected',
+				payload: {
+					userId: null,
+					method: 'POST',
+					endpoint: '/v1/workflows',
+					reason: 'api_key_invalid',
+					statusCode: 401,
 				},
 			});
 		});
@@ -5192,16 +5287,7 @@ describe('LogStreamingEventRelay', () => {
 			const payload = {
 				updatedBy: 'sa-1',
 				projectId: 'project-1',
-				policyId: 'policy-1',
-				field: 'projectPolicy',
-				oldValue: 'policy-1',
-				newValue: null,
-			} as const;
-			const settingsPayload = {
-				updatedBy: 'sa-1',
-				projectId: null,
-				policyId: null,
-				field: 'instanceMaxExecutions',
+				field: 'projectMaxExecutions',
 				oldValue: 100,
 				newValue: null,
 			} as const;
@@ -5214,38 +5300,13 @@ describe('LogStreamingEventRelay', () => {
 				},
 			]);
 
-			it('should send the changed limit with its policy and its old and new value', () => {
+			it('should send the changed limit with its old and new value', () => {
 				eventService.emit('execution-limit-updated', payload);
 
 				expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
 					eventName: 'n8n.audit.execution-limit.updated',
 					payload,
 				});
-			});
-
-			it('should send the name and the maximum of a policy that changed', () => {
-				const policyChange = {
-					...payload,
-					projectId: null,
-					field: 'policy',
-					oldValue: { name: 'Free', periodUnit: 'month', maxExecutions: 10 },
-					newValue: { name: 'Free', periodUnit: 'month', maxExecutions: 20 },
-				} as const;
-
-				eventService.emit('execution-limit-updated', policyChange);
-
-				expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
-					eventName: 'n8n.audit.execution-limit.updated',
-					payload: policyChange,
-				});
-			});
-
-			it('should send no policy id key for a settings change', () => {
-				eventService.emit('execution-limit-updated', settingsPayload);
-
-				const [{ payload: sent }] = eventBus.sendAuditEvent.mock.calls[0];
-				expect(sent).not.toHaveProperty('policyId');
-				expect(sent).toMatchObject({ field: 'instanceMaxExecutions', oldValue: 100 });
 			});
 
 			it('should send no user for a limit that n8n changed', () => {

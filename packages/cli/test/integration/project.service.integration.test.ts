@@ -20,7 +20,7 @@ import {
 	type User,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { DataSource, IsNull } from '@n8n/typeorm';
+import { DataSource } from '@n8n/typeorm';
 import { LicenseMocker } from '@test-integration/license';
 
 import { cleanupRolesAndScopes, createCustomRoleWithScopeSlugs } from './shared/db/roles';
@@ -81,15 +81,6 @@ describe('ProjectService', () => {
 					.findBy({ projectId })
 			).map((row) => (row as { policyId: string }).policyId);
 
-		const readPolicyRows = async () =>
-			await Container.get(DataSource)
-				.getRepository('ExecutionLimitAudit')
-				.find({
-					select: ['projectId', 'policyId', 'field', 'oldValue', 'newValue', 'updatedBy'],
-					where: { field: 'projectPolicy' },
-					order: { id: 'ASC' },
-				});
-
 		beforeAll(() => {
 			executionLimitsService = Container.get(ExecutionLimitsService);
 			Container.get(EventService).on('execution-limit-updated', (event) => changes.push(event));
@@ -112,17 +103,7 @@ describe('ProjectService', () => {
 
 			expect(await assignmentsOf(project.id)).toEqual([policy.id]);
 			expect(executionLimitsService.getApplicableLimits(project.id)?.projectMaxExecutions).toBe(50);
-			expect(await readPolicyRows()).toEqual([
-				{
-					projectId: project.id,
-					policyId: policy.id,
-					field: 'projectPolicy',
-					oldValue: null,
-					newValue: policy.id,
-					updatedBy: null,
-				},
-			]);
-			expect(changes).toHaveLength(1);
+			expect(changes).toEqual([]);
 		});
 
 		it('gives a new team project no policy when the scope has none', async () => {
@@ -163,35 +144,18 @@ describe('ProjectService', () => {
 				changes.length = 0;
 			});
 
-			it('records the removal of the policy of the project', async () => {
+			it('removes the policy of the project', async () => {
 				await projectService.deleteProject(owner, project.id);
 
-				const removal = {
-					projectId: project.id,
-					policyId,
-					field: 'projectPolicy',
-					oldValue: policyId,
-					newValue: null,
-					updatedBy: owner.id,
-				};
-				expect(changes).toEqual([expect.objectContaining(removal)]);
-				expect(
-					await Container.get(DataSource)
-						.getRepository('ExecutionLimitAudit')
-						.find({
-							select: ['projectId', 'policyId', 'field', 'oldValue', 'newValue', 'updatedBy'],
-							where: { field: 'projectPolicy', newValue: IsNull() },
-						}),
-				).toEqual([removal]);
 				expect(await assignmentsOf(project.id)).toEqual([]);
+				expect(changes).toEqual([]);
 			});
 
-			it('keeps the policy and records nothing when the project delete fails', async () => {
+			it('keeps the policy when the project delete fails', async () => {
 				vi.spyOn(
 					Container.get(ProjectRepository),
 					'removeProjectForDeletion',
 				).mockRejectedValueOnce(new Error('The project delete failed'));
-				const rowsBefore = await readPolicyRows();
 
 				await expect(projectService.deleteProject(owner, project.id)).rejects.toThrow(
 					'The project delete failed',
@@ -199,7 +163,6 @@ describe('ProjectService', () => {
 
 				expect(await assignmentsOf(project.id)).toEqual([policyId]);
 				expect(changes).toEqual([]);
-				expect(await readPolicyRows()).toEqual(rowsBefore);
 			});
 		});
 	});

@@ -43,26 +43,16 @@ export type ApplicableLimits = {
 	projectPolicy: Pick<Policy, 'id' | 'name'> | null;
 };
 
-/**
- * `policy` is the values of a policy. `projectPolicy` and `newProjectsPolicy` are the policy
- * of a project or of the `newProjects` scope, as a policy id.
- */
-export type ExecutionLimitField =
-	| keyof Pick<ExecutionLimitSettings, 'periodUnit' | 'instanceMaxExecutions'>
-	| 'policy'
-	| 'projectPolicy'
-	| 'newProjectsPolicy';
-
-/** A period unit or a policy id as a string, a maximum, or the values of a policy. */
-export type ExecutionLimitChangeValue = string | number | PolicyContent;
+export type ExecutionLimitField = keyof Pick<
+	ExecutionLimitSettings,
+	'periodUnit' | 'instanceMaxExecutions'
+>;
 
 export type ExecutionLimitChange = {
 	projectId: string | null;
-	/** The policy that changed, or the policy that was assigned or removed. */
-	policyId: string | null;
 	field: ExecutionLimitField;
-	oldValue: ExecutionLimitChangeValue | null;
-	newValue: ExecutionLimitChangeValue | null;
+	oldValue: ExecutionLimitPeriodUnit | number | null;
+	newValue: ExecutionLimitPeriodUnit | number | null;
 };
 
 export type RecordedExecutionLimitChange = ExecutionLimitChange & {
