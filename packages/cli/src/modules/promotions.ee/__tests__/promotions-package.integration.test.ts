@@ -3611,7 +3611,11 @@ describe('Instance Apply with projects that have their own Apply environment', (
 		projectIds: string[],
 		{ enabled = true, direction = 'apply' as PromotionDirection } = {},
 	) {
-		await Container.get(PromotionSettingsService).setProjectEnvironmentsEnabled(owner, enabled);
+		vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+		await Container.get(PromotionSettingsService).update(owner, { projectEnvironments: enabled });
 		const environment = await createProjectEnvironment({
 			providerId: environments.apply.providerId,
 			remoteUrl: remote.bareDir,
