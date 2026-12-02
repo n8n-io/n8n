@@ -39,10 +39,7 @@ export const AI_ASSISTANT_SDK_VERSION = aiAssistantPackageJson.version;
 export const WORKFLOW_SDK_VERSION = workflowSdkPackageJson.version;
 export const N8N_RELEASE_DATE = statSync(packageJsonPath).mtime;
 
-export const STARTING_NODES = [
-	'@n8n/n8n-nodes-langchain.manualChatTrigger',
-	'n8n-nodes-base.manualTrigger',
-];
+export const STARTING_NODES = ['n8n-nodes-base.manualTrigger'];
 
 export const TRIGGER_COUNT_EXCLUDED_NODES = [
 	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
@@ -130,6 +127,9 @@ export const SETTINGS_LICENSE_CERT_KEY = 'license.cert';
 
 export const UM_FIX_INSTRUCTION =
 	'Please fix the database by running ./packages/cli/bin/n8n user-management:reset';
+
+/** The longest time that an editor page request waits for the settings to embed. */
+export const EMBEDDED_SETTINGS_TIMEOUT_MS = Time.seconds.toMilliseconds;
 
 export const TEST_WEBHOOK_TIMEOUT = 2 * Time.minutes.toMilliseconds;
 

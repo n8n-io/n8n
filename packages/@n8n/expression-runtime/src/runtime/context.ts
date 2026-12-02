@@ -6,15 +6,19 @@ import { extendedFunctions } from '../extensions/function-extensions';
 import { __sanitize, createSafeErrorSubclass, ExpressionError } from './safe-globals';
 import {
 	createDeepLazyProxy,
+	createLazyBoxedPrimitive,
 	isArrayMetadata,
+	isBoxedMetadata,
 	isObjectMetadata,
 	readHostResult,
 	throwIfErrorSentinel,
 } from './lazy-proxy';
+import type { ReadBatch } from './lazy-proxy';
 import { jmesPath } from './jmespath';
 import { assign, defineProperty } from './intrinsics';
 import { decodeHostValue } from './transfer-codec';
 import { isKeyOf } from './utils';
+import { REMOVED_EXPRESSION_GLOBALS, removedGlobalMessage } from './removed-globals';
 import type { BridgeMessage } from '../bridge/bridge-messages';
 
 // Pre-create safe error subclass wrappers (reused across evaluations)
@@ -49,6 +53,15 @@ const INPUT_RPC_TYPES = {
 	all: 'getInputAll',
 } as const satisfies Record<string, BridgeMessage['type']>;
 type InputRpcType = (typeof INPUT_RPC_TYPES)[keyof typeof INPUT_RPC_TYPES];
+
+const REMOVED_GLOBAL_THROWERS: ReadonlyArray<[string, () => never]> = (
+	Object.keys(REMOVED_EXPRESSION_GLOBALS) as Array<keyof typeof REMOVED_EXPRESSION_GLOBALS>
+).map((name) => [
+	name,
+	() => {
+		throw new ExpressionError(removedGlobalMessage(name));
+	},
+]);
 
 /**
  * Creates a check that returns true when a name is a valid IANA timezone.
@@ -113,6 +126,7 @@ type BridgeCallback = (...args: unknown[]) => unknown;
  *
  *   - `getValueAtPath`, `getArrayElement`: data-access primitives used by the
  *     lazy-proxy system. Hot path; one ivm.Callback each for minimum overhead.
+ *   - `readBatch`: reads a batch of item data values in one call.
  *   - `callHost`: typed-RPC dispatcher. The in-isolate runtime constructs
  *     an envelope (e.g. `{ type: 'getNodeFirst', nodeName, ... }`) and the
  *     host-side dispatcher validates it with zod before routing to a handler.
@@ -121,13 +135,14 @@ type BridgeCallback = (...args: unknown[]) => unknown;
  *     dispatcher switch. The name reflects what this is: a synchronous
  *     host RPC, not a postMessage-style async send.
  *
- * The bridge wires all three callbacks unconditionally before invoking
+ * The bridge wires all four callbacks unconditionally before invoking
  * `buildContext`, so the runtime treats them as present — no defensive
  * null/undefined checks at each call site.
  */
 export interface BridgeCallbacks {
 	getValueAtPath: BridgeCallback;
 	getArrayElement: BridgeCallback;
+	readBatch: ReadBatch;
 	callHost: BridgeCallback;
 }
 
@@ -400,23 +415,14 @@ export function buildContext(
 		return callHost({ type: 'evaluateExpression', expression, itemIndex });
 	};
 
-	// $getPairedItem — walks the paired-item ancestry chain back to the
-	// named upstream node. The host validates the structural shape of
-	// `incomingSourceData` and `initialPairedItem` via the typed-RPC
-	// schema; bad input surfaces as a schema-parse error sentinel rather
-	// than a host throw, keeping the protocol surface tight.
-	target.$getPairedItem = (
-		destinationNodeName: string,
-		incomingSourceData: unknown,
-		initialPairedItem: unknown,
-	) => {
-		return callHost({
-			type: 'getPairedItem',
-			destinationNodeName,
-			incomingSourceData,
-			initialPairedItem,
-		});
-	};
+	// Globals removed in a major version. Bound to a thrower so a call fails
+	// with a message naming the replacement, instead of resolving to undefined
+	// and feeding that into the workflow's data. Thrown in-isolate: the message
+	// is static, so no host round-trip is needed. The throwers are created once
+	// at module scope; buildContext runs per evaluation and only assigns them.
+	for (const [name, thrower] of REMOVED_GLOBAL_THROWERS) {
+		target[name] = thrower;
+	}
 
 	// -------------------------------------------------------------------------
 	// Resolve an unknown key from the host. Called by the proxy's has/get traps
@@ -458,6 +464,10 @@ export function buildContext(
 		}
 		if (isObjectMetadata(value)) {
 			target[key] = createDeepLazyProxy([key], { kind: 'object', keys: value.__keys }, callbacks);
+			return true;
+		}
+		if (isBoxedMetadata(value)) {
+			target[key] = createLazyBoxedPrimitive([key], value, callbacks);
 			return true;
 		}
 

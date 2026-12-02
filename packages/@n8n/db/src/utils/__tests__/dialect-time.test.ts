@@ -1,6 +1,8 @@
 import {
 	dbClockNowLiteral,
 	dbClockNowPlusMsLiteral,
+	dbStatementStartLiteral,
+	dbStatementStartPlusMsLiteral,
 	dbTxNowLiteral,
 	dbTxNowPlusMsLiteral,
 	laterOfColumnAndTxNowPlusMsLiteral,
@@ -11,6 +13,38 @@ describe('dbTxNowLiteral', () => {
 	it('uses millisecond precision on both dialects', () => {
 		expect(dbTxNowLiteral(true)).toBe('CURRENT_TIMESTAMP(3)');
 		expect(dbTxNowLiteral(false)).toBe("STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')");
+	});
+});
+
+describe('dbClockNowLiteral', () => {
+	it('reads the time of evaluation at millisecond precision on postgres', () => {
+		expect(dbClockNowLiteral(true)).toBe('clock_timestamp()::timestamptz(3)');
+	});
+
+	it('equals dbTxNowLiteral on sqlite', () => {
+		expect(dbClockNowLiteral(false)).toBe(dbTxNowLiteral(false));
+	});
+});
+
+describe('dbStatementStartLiteral', () => {
+	it('reads the statement start time at millisecond precision on postgres', () => {
+		expect(dbStatementStartLiteral(true)).toBe('statement_timestamp()::timestamptz(3)');
+	});
+
+	it('equals dbTxNowLiteral on sqlite', () => {
+		expect(dbStatementStartLiteral(false)).toBe(dbTxNowLiteral(false));
+	});
+});
+
+describe('dbStatementStartPlusMsLiteral', () => {
+	it('offsets the statement start time by whole milliseconds on postgres', () => {
+		expect(dbStatementStartPlusMsLiteral(true, 1500.4)).toBe(
+			"statement_timestamp()::timestamptz(3) + (1500 || ' milliseconds')::interval",
+		);
+	});
+
+	it('equals dbTxNowPlusMsLiteral on sqlite', () => {
+		expect(dbStatementStartPlusMsLiteral(false, 1500)).toBe(dbTxNowPlusMsLiteral(false, 1500));
 	});
 });
 
@@ -79,18 +113,8 @@ describe('laterOfColumnAndTxNowPlusMsLiteral', () => {
 	});
 });
 
-describe('dbClockNowLiteral', () => {
-	it('uses the statement clock at millisecond precision on postgres', () => {
-		expect(dbClockNowLiteral(true)).toBe('clock_timestamp()::timestamptz(3)');
-	});
-
-	it('matches the transaction literal on sqlite', () => {
-		expect(dbClockNowLiteral(false)).toBe(dbTxNowLiteral(false));
-	});
-});
-
 describe('dbClockNowPlusMsLiteral', () => {
-	it('offsets the statement clock by whole milliseconds on postgres', () => {
+	it('offsets the time of evaluation by whole milliseconds on postgres', () => {
 		expect(dbClockNowPlusMsLiteral(true, 1500.4)).toBe(
 			"clock_timestamp()::timestamptz(3) + (1500 || ' milliseconds')::interval",
 		);

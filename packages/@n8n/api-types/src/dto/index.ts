@@ -7,7 +7,15 @@ export { PublishAppDto } from './app/publish-app.dto';
 export { RestoreAppVersionDto } from './app/restore-app-version.dto';
 export { SetAppBindingsDto } from './app/set-app-bindings.dto';
 
-export { AiAskRequestDto } from './ai/ai-ask-request.dto';
+export { CreateMcpServerDto } from './mcp-server/create-mcp-server.dto';
+export { UpdateMcpServerDto } from './mcp-server/update-mcp-server.dto';
+export { McpServerSlugQueryDto } from './mcp-server/mcp-server-slug-query.dto';
+export { AddMcpServerToolsDto } from './mcp-server/add-mcp-server-tools.dto';
+export { UpdateMcpServerToolDto } from './mcp-server/update-mcp-server-tool.dto';
+export { DraftMcpServerToolDto } from './mcp-server/draft-mcp-server-tool.dto';
+export { DraftMcpServerWorkflowToolDto } from './mcp-server/draft-mcp-server-workflow-tool.dto';
+export { BlockMcpServerUserDto } from './mcp-server/block-mcp-server-user.dto';
+
 export { AiChatRequestDto } from './ai/ai-chat-request.dto';
 export {
 	AiBuilderChatRequestDto,
@@ -19,6 +27,7 @@ export { AiApplySuggestionRequestDto } from './ai/ai-apply-suggestion-request.dt
 export { AiFreeCreditsRequestDto } from './ai/ai-free-credits-request.dto';
 export { AiSessionRetrievalRequestDto } from './ai/ai-session-retrieval-request.dto';
 export { AiUsageSettingsRequestDto } from './ai/ai-usage-settings-request.dto';
+export { AiModelTrainingSettingsRequestDto } from './ai/ai-model-training-settings-request.dto';
 export { AiTruncateMessagesRequestDto } from './ai/ai-truncate-messages-request.dto';
 export { AiClearSessionRequestDto } from './ai/ai-clear-session-request.dto';
 export {
@@ -46,14 +55,22 @@ export {
 } from './instance-ai/instance-ai-confirm-request.dto';
 export { InstanceAiFeedbackRequestDto } from './instance-ai/instance-ai-feedback-request.dto';
 export { InstanceAiRenameThreadRequestDto } from './instance-ai/instance-ai-rename-thread-request.dto';
+export { TrackPageHideEventRequestDto } from './telemetry/track-page-hide-event-request.dto';
 export { AssistantThreadTabsRequestDto } from './assistant/assistant-thread-tabs-request.dto';
+export { AssistantSetupCredentialMetadataRequestDto } from './assistant/assistant-setup-credential-metadata-request.dto';
 export { AssistantAgentTargetRequestDto } from './assistant/assistant-agent-target-request.dto';
+export { AssistantAgentFeedbackRequestDto } from './assistant/assistant-agent-feedback-request.dto';
+export {
+	AssistantPreferenceCardUndoRequestDto,
+	AssistantPreferenceCardEditRequestDto,
+} from './assistant/assistant-preference-card-request.dto';
 export {
 	InstanceAiPreferenceCardUndoRequestDto,
 	InstanceAiPreferenceCardEditRequestDto,
 } from './instance-ai/instance-ai-preference-card-request.dto';
 export { InstanceAiMcpCreateConnectionRequestDto } from './instance-ai/instance-ai-mcp-create-connection-request.dto';
 export { InstanceAiMcpUpdateConnectionRequestDto } from './instance-ai/instance-ai-mcp-update-connection-request.dto';
+export { InstanceAiUserPreferencesUpdateRequestDto } from './instance-ai/instance-ai-user-preferences-update-request.dto';
 
 export { BinaryDataQueryDto } from './binary-data/binary-data-query.dto';
 export { BinaryDataSignedQueryDto } from './binary-data/binary-data-signed-query.dto';
@@ -109,7 +126,10 @@ export { DeleteProjectDto } from './project/delete-project.dto';
 export { AddUsersToProjectDto } from './project/add-users-to-project.dto';
 export { ChangeUserRoleInProject } from './project/change-user-role-in-project.dto';
 export { TransferPreviewQueryDto } from './project/transfer-preview-query.dto';
-export { ListProjectsQueryDto } from './project/list-projects-query.dto';
+export {
+	ListProjectsQueryDto,
+	ListSharingCandidatesQueryDto,
+} from './project/list-projects-query.dto';
 export {
 	projectPublicSchema,
 	ProjectPublicDto,
@@ -167,13 +187,22 @@ export { UserPublicDto, UserListPublicDto, userPublicSchema } from './user/user-
 export { CreateUsersPublicDto, InvitedUsersPublicDto } from './user/create-users-public.dto';
 export { DeleteUserQueryPublicDto } from './user/delete-user-query-public.dto';
 
+export {
+	ExecutionUsageDto,
+	toExecutionUsage,
+	type ExecutionUsageSource,
+} from './execution-limits/execution-usage.dto';
+
 export { CommunityRegisteredRequestDto } from './license/community-registered-request.dto';
 
 export {
 	PullWorkFolderRequestDto,
 	AUTO_PUBLISH_MODE,
 } from './source-control/pull-work-folder-request.dto';
-export { PushWorkFolderRequestDto } from './source-control/push-work-folder-request.dto';
+export {
+	PushWorkFolderRequestDto,
+	SOURCE_CONTROL_PUSH_REMOTE_AHEAD_REASON,
+} from './source-control/push-work-folder-request.dto';
 export { type GitCommitInfo } from './source-control/push-work-folder-response.dto';
 export { SourceControlStatusQueryPublicDto } from './source-control/source-control-status-query-public.dto';
 export { SourceControlStatusPublicDto } from './source-control/source-control-status-public.dto';
@@ -197,7 +226,18 @@ export {
 	credentialPublicSchema,
 } from './credentials/credential-public.dto';
 export { ListCredentialsQueryDto } from './credentials/list-credentials-query.dto';
-export { AiPreferenceRequestDto } from './ai-preference/ai-preference-request.dto';
+export {
+	AiPreferenceRequestDto,
+	AiPreferenceUpdateRequestDto,
+} from './ai-preference/ai-preference-request.dto';
+export { AiPreferenceSettingsRequestDto } from './ai-preference/ai-preference-settings-request.dto';
+export {
+	AiPreferencePublicDto,
+	AiPreferenceListPublicDto,
+	ListAiPreferencesPublicQueryDto,
+	CreateAiPreferencePublicDto,
+	UpdateAiPreferencePublicDto,
+} from './ai-preference/ai-preference-public.dto';
 export {
 	AiPreferenceListQueryDto,
 	AI_PREFERENCES_DEFAULT_PAGE_SIZE,
@@ -247,9 +287,12 @@ export {
 	type FullManualExecutionFromUnknownTriggerPayload,
 	type PartialManualExecutionToDestinationPayload,
 } from './workflows/manual-run.dto';
-export { ImportWorkflowFromUrlDto } from './workflows/import-workflow-from-url.dto';
 export { TransferWorkflowBodyDto } from './workflows/transfer.dto';
 export { TransferWorkflowPublicDto } from './workflows/transfer-workflow-public.dto';
+export {
+	RunWorkflowPublicDto,
+	StartedWorkflowRunPublicDto,
+} from './workflows/run-workflow-public.dto';
 export { ActivateWorkflowDto } from './workflows/activate-workflow.dto';
 export { DeactivateWorkflowDto } from './workflows/deactivate-workflow.dto';
 export { ArchiveWorkflowDto } from './workflows/archive-workflow.dto';
@@ -424,6 +467,9 @@ export {
 	PutCredentialTypeProjectPolicyDto,
 	PutProjectPolicyDto,
 } from './type-availability-policies/put-project-policy.dto';
+export { CreateProjectPolicyDto } from './type-availability-policies/create-project-policy.dto';
+export { DeleteProjectPolicyQueryDto } from './type-availability-policies/delete-project-policy-query.dto';
+export { TypeProjectAccessQueryDto } from './type-availability-policies/type-project-access-query.dto';
 export {
 	CreateCredentialTypePolicyDocumentDto,
 	CreatePolicyDocumentDto,
@@ -433,6 +479,11 @@ export {
 	UpdatePolicyDocumentDto,
 } from './type-availability-policies/update-policy-document.dto';
 export { ReplaceAttachmentsDto } from './type-availability-policies/replace-attachments.dto';
+export {
+	SetInstanceTypeAccessDto,
+	SetProjectTypeAccessDto,
+	type TypeAccessChange,
+} from './type-availability-policies/set-type-access.dto';
 export {
 	CredentialTypePolicyAttachmentsPublicDto,
 	CredentialTypePolicyDocumentListPublicDto,
@@ -576,6 +627,7 @@ export * from './packages/folder.schema';
 export * from './packages/project.schema';
 export * from './packages/tag.schema';
 export * from './packages/variable.schema';
+export * from './packages/preference.schema';
 export * from './packages/workflow-metadata.schema';
 export * from './packages/workflow.schema';
 export { CommunityPackageRequestDto } from './community-packages/community-package-request.dto';
@@ -631,7 +683,6 @@ export {
 	workflowVersionPublicSchema,
 } from './workflow-history/workflow-version-public.dto';
 
-export { UpdateExternalSecretsSettingsDto } from './secrets-provider/update-external-secrets-settings.dto';
 export { CreateSecretsProviderConnectionDto } from './secrets-provider/create-secrets-provider-connection.dto';
 export { SetSecretsProviderConnectionIsEnabledDto } from './secrets-provider/set-secrets-provider-connection-is-enabled.dto';
 export { TestSecretsProviderConnectionDto } from './secrets-provider/test-secrets-provider-connection.dto';
@@ -696,6 +747,19 @@ export {
 	type WorkflowReviewRequestList,
 } from './workflow-reviews/list-workflow-review-requests-query.dto';
 export { UpdateWorkflowReviewRequestVersionDto } from './workflow-reviews/update-workflow-review-request-version.dto';
+export {
+	UpdateProjectWorkflowReviewSettingsDto,
+	type ProjectWorkflowReviewSettingsResponse,
+} from './workflow-reviews/update-project-workflow-review-settings.dto';
+export {
+	ListWorkflowReviewInstanceSettingsQueryDto,
+	type WorkflowReviewInstanceSettingsList,
+	type WorkflowReviewInstanceSettingsProject,
+} from './workflow-reviews/list-workflow-review-instance-settings-query.dto';
+export {
+	UpdateWorkflowReviewInstanceSettingsDto,
+	type WorkflowReviewInstanceSettingsResponse,
+} from './workflow-reviews/update-workflow-review-instance-settings.dto';
 export type { WorkflowReviewInboxItem } from './workflow-reviews/list-workflow-review-inbox.dto';
 export { ListInboxQueryDto } from './inbox/list-inbox.dto';
 export type * from './workflow-reviews/get-workflow-review-request-detail.dto';
@@ -837,10 +901,12 @@ export {
 	ContinueApplySelectionDto,
 	PromotePackageDto,
 	PromotePackageResultDto,
+	PromoteSelectionResultDto,
 	applyPackageCountsSchema,
 	applyPackageResultSchema,
 	promotePackageCountsSchema,
 	promotePackageResultSchema,
+	promoteSelectionResultSchema,
 	promotionGitResultSchema,
 	promotionPromoteWarningSchema,
 	type PromotionPromoteWarning,
@@ -861,28 +927,35 @@ export {
 	ListPromotionReviewsQueryDto,
 	PromotionReviewDetailsRequestDto,
 	PromotionReviewListPublicDto,
+	PromotionReviewPublicDto,
 	promotionReviewChangesSchema,
+	promotionReviewItemSchema,
+	promotionReviewRemoteErrorSchema,
 	promotionReviewWarningSchema,
 	promotionReviewResultSchema,
-	promotionReviewListPublicSchema,
 	gitLabRemoteReviewIdSchema,
 	parseRemoteReviewId,
 	promotionRemoteReviewIdSchemas,
 	promotionReviewStateSchema,
-	promotionReviewSummarySchema,
 	promotionReviewTabSchema,
 	promotionReviewTypeSchema,
 	type PromotionReviewChanges,
+	type PromotionReviewItem,
 	type PromotionReviewOutcome,
 	type PromotionReviewWarning,
 	type PromotionReviewResult,
-	type PromotionReviewRemote,
 	type PromotionReviewRemoteError,
 	type PromotionReviewState,
-	type PromotionReviewSummary,
 	type PromotionReviewType,
 	type PromotionReviewTab,
 } from './promotions/promotion-review.dto';
+export {
+	PromotionSettingsPublicDto,
+	UpdatePromotionSettingsDto,
+	promotionRequireApprovalSchema,
+	type PromotionRequireApproval,
+	type PromotionSettings,
+} from './promotions/promotion-settings.dto';
 
 export {
 	ScimConfigPatchDto,
@@ -892,5 +965,10 @@ export {
 	ScimTransferTargetsQueryDto,
 	ScimUserCreateDto,
 } from './scim';
+export {
+	InstanceExecutionLimitDto,
+	PutInstanceExecutionLimitDto,
+	toInstanceExecutionLimit,
+} from './execution-limits/instance-execution-limit.dto';
 export { CreateTrustedSourceDto } from './trusted-source/create-trusted-source.dto';
 export { UpdateTrustedSourceDto } from './trusted-source/update-trusted-source.dto';

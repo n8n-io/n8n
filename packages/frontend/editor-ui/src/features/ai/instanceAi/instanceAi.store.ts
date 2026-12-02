@@ -9,6 +9,7 @@ import {
 	type InjectionKey,
 } from 'vue';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { singleFlight } from '@n8n/utils/promise/single-flight';
 import { useToast } from '@n8n/composables/useToast';
 import { i18n } from '@n8n/i18n';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
@@ -21,6 +22,7 @@ import {
 	type InstanceAiElementAttachment,
 	type InstanceAiNodesAttachment,
 } from '@n8n/api-types';
+import { selfHealingLaunchTelemetry } from './assistantAgent/assistantAgentThreads';
 import { ensureThread, type InstanceAiThreadLaunchInput } from './instanceAi.api';
 import {
 	fetchThreads as fetchThreadsApi,
@@ -75,7 +77,7 @@ export const useInstanceAiStore = defineStore('instanceAi', () => {
 		},
 		// Refresh thread list to pick up auto-generated titles
 		onRunFinish: () => {
-			void loadThreads();
+			void refreshThreads();
 		},
 		getThreadMetadata: (threadId) => threads.value.find((t) => t.id === threadId)?.metadata,
 		onOnboardingLeft: leaveOnboarding,
@@ -133,7 +135,8 @@ export const useInstanceAiStore = defineStore('instanceAi', () => {
 		return [...threads.value, ...threadHistory.value.threads].filter((t) => t.id === threadId);
 	}
 
-	async function loadThreads(): Promise<boolean> {
+	/** Always sends a request. Use it when the list must be newer than a load in progress. */
+	async function refreshThreads(): Promise<boolean> {
 		try {
 			const result = await fetchThreadsApi(rootStore.restApiContext);
 			for (const thread of result.threads) {
@@ -150,6 +153,10 @@ export const useInstanceAiStore = defineStore('instanceAi', () => {
 			return false;
 		}
 	}
+
+	// The sidebar and the Assistant view both load the threads when the Assistant
+	// opens, so loads that overlap share one request.
+	const loadThreads = singleFlight(refreshThreads);
 
 	/** Fetch a thread the sidebar list does not hold, e.g. an older one opened by URL. */
 	async function loadThread(threadId: string): Promise<void> {
@@ -221,6 +228,7 @@ export const useInstanceAiStore = defineStore('instanceAi', () => {
 			...(typeof templateId === 'string' || typeof templateId === 'number'
 				? { template_id: templateId }
 				: {}),
+			...selfHealingLaunchTelemetry(launch),
 		});
 
 		const existingThread = threads.value.find((thread) => thread.id === threadId);
@@ -242,10 +250,11 @@ export const useInstanceAiStore = defineStore('instanceAi', () => {
 	 * `silent` suppresses the failure toast, for callers cleaning up after some other
 	 * failure they have already reported -- a second, unrelated "delete failed" on top of
 	 * the real error only confuses. Those callers should handle `false` themselves.
+	 * `preserveRuntime` keeps a mounted draft available after failed provisioning.
 	 */
 	async function deleteThread(
 		threadId: string,
-		options: { silent?: boolean } = {},
+		options: { silent?: boolean; preserveRuntime?: boolean } = {},
 	): Promise<boolean> {
 		// Only call API for threads that have been persisted to the backend
 		if (persistedThreadIds.has(threadId)) {
@@ -263,7 +272,7 @@ export const useInstanceAiStore = defineStore('instanceAi', () => {
 		// Remove thread from list
 		threads.value = threads.value.filter((t) => t.id !== threadId);
 		threadHistory.value.threads = threadHistory.value.threads.filter((t) => t.id !== threadId);
-		disposeRuntime(threadId);
+		if (!options.preserveRuntime) disposeRuntime(threadId);
 
 		return true;
 	}

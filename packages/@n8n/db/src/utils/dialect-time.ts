@@ -4,9 +4,9 @@
  * the only time expressions the scheduler repositories embed in queries.
  *
  * `Tx` helpers give the transaction start time on Postgres, the same value for
- * every statement in a transaction. `Clock` helpers give the current time on
- * Postgres, read again after a row-lock wait. SQLite gives statement time from
- * both.
+ * every statement in a transaction. `StatementStart` helpers give the start time
+ * of the statement. `Clock` helpers read the current time, even after a row-lock
+ * wait. SQLite gives statement time for all three.
  *
  * Millisecond precision on both dialects (`CURRENT_TIMESTAMP(3)` / `%f`), so a
  * value read back compares consistently with one written.
@@ -17,6 +17,29 @@
  */
 export function dbTxNowLiteral(isPostgres: boolean): string {
 	return isPostgres ? 'CURRENT_TIMESTAMP(3)' : "STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')";
+}
+
+/**
+ * @returns DB time when the expression is evaluated. It is volatile on Postgres,
+ * so the planner cannot use it as an index scan key.
+ */
+export function dbClockNowLiteral(isPostgres: boolean): string {
+	return isPostgres ? 'clock_timestamp()::timestamptz(3)' : dbTxNowLiteral(false);
+}
+
+/**
+ * @returns The DB-clock time when the statement started, so every row time one statement writes is the same and is not early by a transaction's lock wait.
+ */
+export function dbStatementStartLiteral(isPostgres: boolean): string {
+	return isPostgres ? 'statement_timestamp()::timestamptz(3)' : dbTxNowLiteral(false);
+}
+
+/**
+ * @returns {@link dbStatementStartLiteral} plus a millisecond offset; `ms` is caller-computed (safe to inline).
+ */
+export function dbStatementStartPlusMsLiteral(isPostgres: boolean, ms: number): string {
+	if (!isPostgres) return dbTxNowPlusMsLiteral(false, ms);
+	return `${dbStatementStartLiteral(true)} + (${Math.round(ms)} || ' milliseconds')::interval`;
 }
 
 /**
@@ -31,14 +54,6 @@ export function dbTxNowPlusMsLiteral(isPostgres: boolean, ms: number): string {
 	}
 	const seconds = rounded / 1000;
 	return `STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW', '${seconds < 0 ? '' : '+'}${seconds} seconds')`;
-}
-
-/**
- * @returns DB current time, per dialect. It is volatile on Postgres, so the
- * planner cannot use it as an index scan key.
- */
-export function dbClockNowLiteral(isPostgres: boolean): string {
-	return isPostgres ? 'clock_timestamp()::timestamptz(3)' : dbTxNowLiteral(false);
 }
 
 /**
@@ -117,4 +132,12 @@ export function laterOfColumnAndTxNowPlusMsLiteral(
  */
 export function parseDbTime(value: Date | string): Date {
 	return typeof value === 'string' ? new Date(`${value.replace(' ', 'T')}Z`) : value;
+}
+
+/**
+ * The inverse of {@link parseDbTime} for SQLite: UTC text with milliseconds, as TypeORM
+ * stores a datetime. Bind it in raw SQL, so text comparisons see one format.
+ */
+export function toSqliteDbTime(date: Date): string {
+	return date.toISOString().replace('T', ' ').replace('Z', '');
 }

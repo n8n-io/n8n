@@ -6,6 +6,7 @@ import {
 	arrayContainsValue,
 	executeFilter,
 	executeFilterConditionAsync,
+	isSingleValueFilterOperator,
 } from '../src/node-parameters/filter-parameter';
 
 type DeepPartial<T> = {
@@ -1729,6 +1730,62 @@ describe('FilterParameter', () => {
 					expect(arrayContainsValue(['a', 2, 'c'], 'A', true)).toBe(true);
 					expect(arrayContainsValue(['a', 2, 'c'], 2, false)).toBe(true);
 					expect(arrayContainsValue(['a', 2, 'c'], '2', false)).toBe(false);
+				});
+			});
+
+			describe('isSingleValueFilterOperator', () => {
+				it.each(['exists', 'notExists', 'empty', 'notEmpty', 'true', 'false'])(
+					'returns true for %s without singleValue flag',
+					(operation) => {
+						expect(isSingleValueFilterOperator({ type: 'string', operation })).toBe(true);
+					},
+				);
+
+				it.each([
+					{ type: 'string', operation: 'equals' },
+					{ type: 'string', operation: 'equals', singleValue: false },
+					{ type: 'string', operation: 'equals', singleValue: true },
+					{ type: 'string', operation: 'notEquals', singleValue: true },
+					{ type: 'number', operation: 'gt' },
+					{ type: 'number', operation: 'gt', singleValue: true },
+					{ type: 'string', operation: 'custom', singleValue: true },
+					null,
+					undefined,
+					'exists',
+				])('returns false for %j', (operator) => {
+					expect(isSingleValueFilterOperator(operator)).toBe(false);
+				});
+
+				it('ignores an invalid rightValue in strict mode for a single-value operation without the singleValue flag', () => {
+					const result = executeFilter(
+						filterFactory({
+							conditions: [
+								{
+									id: '1',
+									leftValue: 'hello',
+									rightValue: 123,
+									operator: { operation: 'exists', type: 'string' },
+								},
+							],
+						}),
+					);
+					expect(result).toBe(true);
+				});
+
+				it('keeps master validation behavior when singleValue: true is set on a two-value operation with an invalid rightValue', () => {
+					const result = executeFilter(
+						filterFactory({
+							conditions: [
+								{
+									id: '1',
+									leftValue: 'hello',
+									rightValue: 123,
+									operator: { operation: 'notEquals', type: 'string', singleValue: true },
+								},
+							],
+						}),
+					);
+					expect(result).toBe(true);
 				});
 			});
 		});

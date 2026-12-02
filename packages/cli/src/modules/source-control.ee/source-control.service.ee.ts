@@ -12,6 +12,7 @@ import type { PushResult } from 'simple-git';
 
 import { BadRequestError, ForbiddenError, UnexpectedError, UserError } from '@n8n/errors';
 import { IWorkflowToImport } from '@/interfaces';
+import type { PublicApiCaller } from '@/public-api/public-api-client';
 
 import {
 	SOURCE_CONTROL_DEFAULT_BRANCH_COLOR,
@@ -36,16 +37,19 @@ import {
 	getDeletedResources,
 	getNonDeletedResources,
 } from './source-control-resource-helper';
+import { SourceControlRemoteAheadError } from './source-control-remote-ahead.error';
 import { SourceControlScopedService } from './source-control-scoped.service';
 import { SourceControlStatusService } from './source-control-status.service.ee';
 import type { ImportResult } from './types/import-result';
-import type { SourceControlActionOrigin } from './types/source-control-action-origin';
 import type { SourceControlGetStatus } from './types/source-control-get-status';
 import type { SourceControlPreferences } from './types/source-control-preferences';
 
 export type PushWorkfolderOptions = {
 	commitMessage?: string;
+	/** Pushes with `git push -f` and skips the file conflict check. */
 	force?: boolean;
+	/** Skips the file conflict check only. The git push stays a normal push. */
+	acceptConflicts?: boolean;
 	fileNames: Array<Pick<SourceControlledFile, 'id' | 'type'>>;
 };
 
@@ -196,6 +200,7 @@ export class SourceControlService {
 				branchColor: SOURCE_CONTROL_DEFAULT_BRANCH_COLOR,
 				connectionType: preferences.connectionType,
 			});
+			await this.sourceControlPreferencesService.clearLastSyncedCommit();
 			await this.sourceControlExportService.deleteRepositoryFolder();
 
 			if (preferences.connectionType === 'https') {
@@ -280,11 +285,17 @@ export class SourceControlService {
 		if (!this.gitService.git) {
 			await this.initGitService();
 		}
+		// Check out the branch before persisting it, so a failed switch (for example a
+		// remote branch that no longer exists) never leaves the stored preferences
+		// pointing at a branch this instance is not on.
+		const result = await this.gitService.setBranch(branch);
 		await this.sourceControlPreferencesService.setPreferences({
 			branchName: branch,
 			connected: branch?.length > 0,
 		});
-		return await this.gitService.setBranch(branch);
+		// The stored commit belongs to the previous branch.
+		await this.sourceControlPreferencesService.clearLastSyncedCommit();
+		return result;
 	}
 
 	// will reset the branch to the remote branch and pull
@@ -312,14 +323,14 @@ export class SourceControlService {
 	async pushWorkfolder(
 		user: User,
 		options: PushWorkfolderOptions,
-		origin: SourceControlActionOrigin = 'ui',
+		publicApi: PublicApiCaller = false,
 	): Promise<{
 		statusCode: number;
 		pushResult: PushResult | undefined;
 		statusResult: SourceControlledFile[];
 	}> {
 		return await this.workfolderMutex(
-			async () => await this.pushWorkfolderWithoutLock(user, options, origin),
+			async () => await this.pushWorkfolderWithoutLock(user, options, publicApi),
 		);
 	}
 
@@ -333,13 +344,13 @@ export class SourceControlService {
 	private async resolveAuthorizedFilesToPush(
 		user: User,
 		requestedFiles: Array<Pick<SourceControlledFile, 'id' | 'type'>>,
-		origin: SourceControlActionOrigin,
+		publicApi: PublicApiCaller,
 	): Promise<SourceControlledFile[]> {
 		const allowedResources = await this.sourceControlStatusService.getStatus(user, {
 			direction: 'push',
 			verbose: false,
 			preferLocalVersion: true,
-			origin,
+			publicApi,
 		});
 
 		// No explicit selection: push everything the user is allowed to.
@@ -378,7 +389,7 @@ export class SourceControlService {
 	private async pushWorkfolderWithoutLock(
 		user: User,
 		options: PushWorkfolderOptions,
-		origin: SourceControlActionOrigin = 'ui',
+		publicApi: PublicApiCaller = false,
 	): Promise<{
 		statusCode: number;
 		pushResult: PushResult | undefined;
@@ -392,11 +403,21 @@ export class SourceControlService {
 
 		const context = await this.sourceControlContextFactory.createContext(user);
 
-		const filesToPush = await this.resolveAuthorizedFilesToPush(user, options.fileNames, origin);
+		const filesToPush = await this.resolveAuthorizedFilesToPush(user, options.fileNames, publicApi);
+
+		if (!options.force) {
+			// Runs after the status: it fast-forwards the work folder, which would hide a remote commit
+			// that arrived before it. A commit that arrives later makes the push a non-fast-forward,
+			// which git rejects. The check still runs before the export and commit, so a stale push
+			// leaves no commit.
+			if (await this.isRemoteAheadOfDatabase()) {
+				throw new SourceControlRemoteAheadError();
+			}
+		}
 
 		let statusResult: SourceControlledFile[] = filesToPush;
 
-		if (!options.force) {
+		if (!options.force && !options.acceptConflicts) {
 			const possibleConflicts = filesToPush?.filter((file) => file.conflict);
 			if (possibleConflicts?.length > 0) {
 				return {
@@ -510,13 +531,20 @@ export class SourceControlService {
 			} catch (resetError) {
 				this.logger.error('Failed to reset branch after push error', { error: resetError });
 			}
+			// A commit that arrived after the check makes git reject the push. Report it like the check.
+			if (!options.force && (await this.remoteAheadAfterFailedPush())) {
+				throw new SourceControlRemoteAheadError();
+			}
 			throw error;
 		}
+
+		// Outside the try block: a failed save must not reset the branch after a push that worked.
+		await this.recordSyncedCommit();
 
 		// #region Tracking Information
 		this.eventService.emit('source-control-user-finished-push-ui', {
 			...getTrackingInformationFromPostPushResult(user.id, statusResult),
-			publicApi: origin === 'publicApi',
+			publicApi,
 		});
 		// #endregion
 
@@ -530,15 +558,17 @@ export class SourceControlService {
 	async pullWorkfolder(
 		user: User,
 		options: PullWorkFolderRequestDto,
+		publicApi: PublicApiCaller = false,
 	): Promise<{ statusCode: number; statusResult: SourceControlledFile[] }> {
 		return await this.workfolderMutex(
-			async () => await this.pullWorkfolderWithoutLock(user, options),
+			async () => await this.pullWorkfolderWithoutLock(user, options, publicApi),
 		);
 	}
 
 	private async pullWorkfolderWithoutLock(
 		user: User,
 		options: PullWorkFolderRequestDto,
+		publicApi: PublicApiCaller,
 	): Promise<{ statusCode: number; statusResult: SourceControlledFile[] }> {
 		await this.sanityCheck();
 
@@ -546,6 +576,7 @@ export class SourceControlService {
 			direction: 'pull',
 			verbose: false,
 			preferLocalVersion: false,
+			publicApi,
 		});
 
 		if (options.force !== true) {
@@ -717,10 +748,48 @@ export class SourceControlService {
 		);
 		// #endregion
 
+		await this.recordSyncedCommit();
+
 		return {
 			statusCode: 200,
 			statusResult,
 		};
+	}
+
+	/**
+	 * Stores the commit that the database now matches, so that the next push can detect newer
+	 * remote commits. A failed save is logged only. The sync itself already succeeded, and the
+	 * old value makes the next push stricter, not looser.
+	 */
+	private async recordSyncedCommit(): Promise<void> {
+		try {
+			await this.sourceControlPreferencesService.setLastSyncedCommit(
+				await this.gitService.getHeadCommit(),
+			);
+		} catch (error) {
+			this.logger.warn('Failed to store the last synced commit', { error });
+		}
+	}
+
+	private async remoteAheadAfterFailedPush(): Promise<boolean> {
+		try {
+			return await this.isRemoteAheadOfDatabase();
+		} catch {
+			// The original push error is the useful one.
+			return false;
+		}
+	}
+
+	/** Fetches, then checks whether the remote branch has commits that the database has not synced. */
+	private async isRemoteAheadOfDatabase(): Promise<boolean> {
+		await this.gitService.fetch();
+		const lastSyncedCommit = await this.sourceControlPreferencesService.getLastSyncedCommit();
+		// Without a stored commit (an instance that has not synced since the upgrade), the check
+		// falls back to the local HEAD.
+		return await this.gitService.isRemoteAhead(
+			this.sourceControlPreferencesService.getBranchName(),
+			lastSyncedCommit,
+		);
 	}
 
 	async getStatus(user: User, options: SourceControlGetStatus) {

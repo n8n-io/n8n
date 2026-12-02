@@ -8,9 +8,10 @@ import { useFoldersStore } from '../folders.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useDependencies } from '@/app/composables/useDependencies';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
-import { type EventBus, createEventBus } from '@n8n/utils/event-bus';
+import { type EventBus } from '@n8n/utils/event-bus';
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
 import type {
 	ProjectListItem,
@@ -23,8 +24,6 @@ import type {
 } from '@/features/credentials/credentials.types';
 import type { ResolvedDependency } from '@n8n/api-types';
 import { getResourcePermissions } from '@n8n/permissions';
-import EnterpriseEdition from '@/app/components/EnterpriseEdition.ee.vue';
-import Modal from '@/app/components/Modal.vue';
 import MoveToFolderDropdown from './MoveToFolderDropdown.vue';
 import ProjectMoveResourceModalCredentialsList from '@/features/collaboration/projects/components/ProjectMoveResourceModalCredentialsList.vue';
 import ProjectSharing from '@/features/collaboration/projects/components/ProjectSharing.vue';
@@ -46,7 +45,19 @@ import PolicyViolationTypeIcon from '@/app/components/PolicyViolationTypeIcon.vu
 import { usePolicyViolationLabels } from '@/app/composables/usePolicyViolationLabels';
 import { useUnpublishedByMoveToast } from '@/app/composables/useUnpublishedByMoveToast';
 
-import { N8nButton, N8nCallout, N8nCheckbox, N8nText, N8nTooltip } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nCallout,
+	N8nCheckbox,
+	N8nDialog,
+	N8nDialogBody,
+	N8nDialogDescription,
+	N8nDialogFooter,
+	N8nText,
+	N8nTooltip,
+} from '@n8n/design-system';
+
+defineOptions({ inheritAttrs: false });
 /**
  * This modal is used to move a resource (folder or workflow) to a different folder.
  */
@@ -75,14 +86,23 @@ export interface SimpleFolder {
 const props = defineProps<Props>();
 
 const i18n = useI18n();
-const modalBus = createEventBus();
 
 const foldersStore = useFoldersStore();
 const projectsStore = useProjectsStore();
 const uiStore = useUIStore();
+const modalOpen = computed(() => uiStore.modalsById[props.modalName]?.open === true);
+
+function closeDialog() {
+	uiStore.closeModal(props.modalName);
+}
+
+function onDialogOpenUpdate(open: boolean) {
+	if (!open) void closeDialog();
+}
 const credentialsStore = useCredentialsStore();
 const workflowsListStore = useWorkflowsListStore();
 const workflowsStore = useWorkflowsStore();
+const settingsStore = useSettingsStore();
 const { fetchDependencies, fetchFolderDependencies, getDependencies } = useDependencies();
 const toast = useToast();
 const { labelOf } = usePolicyViolationLabels();
@@ -107,6 +127,9 @@ const isTransferringOwnership = computed(() => {
 const workflowCount = ref(0);
 const subFolderCount = ref(0);
 
+const isSharingEnabled = computed(
+	() => settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.Sharing],
+);
 const shareUsedCredentials = ref(false);
 const usedCredentials = ref<IUsedCredential[]>([]);
 const allCredentials = ref<ICredentialsResponse[]>([]);
@@ -114,6 +137,7 @@ const shareableCredentials = computed(() =>
 	allCredentials.value.filter(
 		(credential) =>
 			isTransferringOwnership.value &&
+			isSharingEnabled.value &&
 			getResourcePermissions(credential.scopes).credential.share &&
 			usedCredentials.value.find((uc) => uc.id === credential.id),
 	),
@@ -123,7 +147,10 @@ const unShareableCredentials = computed(() =>
 		(acc, uc) => {
 			const credential = credentialsStore.getCredentialById(uc.id);
 			const credentialPermissions = getResourcePermissions(credential?.scopes).credential;
-			if (!credentialPermissions.share) {
+			if (
+				!credentialPermissions.share ||
+				(isTransferringOwnership.value && !isSharingEnabled.value)
+			) {
 				if (credentialPermissions.read) {
 					acc.push(credential);
 				} else {
@@ -480,22 +507,21 @@ onMounted(async () => {
 </script>
 
 <template>
-	<Modal
-		:name="modalName"
-		:title="title"
-		width="500"
-		:class="$style.container"
-		:event-bus="modalBus"
+	<N8nDialog
+		:open="modalOpen"
+		size="medium"
+		:header="title"
+		:data-test-id="`${MOVE_FOLDER_MODAL_KEY}-modal`"
+		@update:open="onDialogOpenUpdate"
 	>
-		<template #content>
-			<p
+		<N8nDialogBody>
+			<N8nDialogDescription
 				v-if="props.data.resourceType === 'folder' && (workflowCount > 0 || subFolderCount > 0)"
-				:class="$style.description"
 				data-test-id="move-modal-description"
 			>
 				{{ descriptionMessage }}
-			</p>
-			<EnterpriseEdition :features="[EnterpriseEditionFeature.Sharing]" :class="$style.content">
+			</N8nDialogDescription>
+			<div v-if="projectsStore.isTeamProjectFeatureEnabled" :class="$style.content">
 				<div :class="$style.block">
 					<N8nText color="text-dark">
 						{{ i18n.baseText('folders.move.modal.project.label') }}
@@ -525,12 +551,12 @@ onMounted(async () => {
 				<div v-if="isTransferringOwnership" :class="$style.block">
 					<N8nText>
 						<I18nT keypath="projects.move.resource.modal.message.sharingNote" scope="global">
-							<template #note
-								><strong>{{
+							<template #note>
+								<strong>{{
 									i18n.baseText('projects.move.resource.modal.message.note')
 								}}</strong></template
 							>
-							<template #resourceTypeLabel>{{ resourceTypeLabel }}</template>
+							<template #resourceTypeLabel> {{ resourceTypeLabel }}</template>
 						</I18nT>
 						<div
 							v-if="props.data.resource.sharedWithProjects?.length ?? 0 > 0"
@@ -547,23 +573,22 @@ onMounted(async () => {
 						</div>
 					</N8nText>
 				</div>
-			</EnterpriseEdition>
-			<template v-if="selectedProject && isFolderSelectable">
-				<div :class="$style.block">
-					<N8nText color="text-dark">
-						{{ i18n.baseText('folders.move.modal.folder.label') }}
-					</N8nText>
-					<MoveToFolderDropdown
-						:selected-location="selectedFolder"
-						:selected-project-id="selectedProject.id"
-						:current-project-id="currentResourceProjectId"
-						:current-folder-id="currentFolder?.id"
-						:parent-folder-id="props.data.resource.parentFolderId"
-						:exclude-only-parent="props.data.resourceType === 'workflow'"
-						@location:selected="onFolderSelected"
-					/>
-				</div>
-			</template>
+			</div>
+			<div v-if="selectedProject && isFolderSelectable" :class="$style.block">
+				<N8nText color="text-dark">
+					{{ i18n.baseText('folders.move.modal.folder.label') }}
+				</N8nText>
+				<MoveToFolderDropdown
+					:selected-location="selectedFolder"
+					:selected-project-id="selectedProject.id"
+					:current-project-id="currentResourceProjectId"
+					:current-folder-id="currentFolder?.id"
+					:parent-folder-id="props.data.resource.parentFolderId"
+					:exclude-only-parent="props.data.resourceType === 'workflow'"
+					@location:selected="onFolderSelected"
+					@load:error="toast.showError($event, i18n.baseText('folders.open.error.title'))"
+				/>
+			</div>
 			<N8nCheckbox
 				v-if="shareableCredentials.length"
 				v-model="shareUsedCredentials"
@@ -661,8 +686,8 @@ onMounted(async () => {
 					</template>
 				</I18nT>
 			</N8nCallout>
-		</template>
-		<template #footer="{ close }">
+		</N8nDialogBody>
+		<N8nDialogFooter>
 			<div :class="$style.footer">
 				<N8nButton
 					variant="outline"
@@ -670,7 +695,7 @@ onMounted(async () => {
 					:disabled="loading"
 					float="right"
 					data-test-id="cancel-move-folder-button"
-					@click="close"
+					@click="closeDialog"
 				/>
 				<N8nButton
 					:disabled="(!selectedFolder && isFolderSelectable) || loading"
@@ -687,22 +712,11 @@ onMounted(async () => {
 					@click="onSubmit"
 				/>
 			</div>
-		</template>
-	</Modal>
+		</N8nDialogFooter>
+	</N8nDialog>
 </template>
 
 <style module lang="scss">
-.container {
-	h1 {
-		max-width: 90%;
-	}
-}
-
-.description {
-	font-size: var(--font-size--sm);
-	margin: var(--spacing--sm) 0;
-}
-
 .block {
 	margin-bottom: var(--spacing--sm);
 }

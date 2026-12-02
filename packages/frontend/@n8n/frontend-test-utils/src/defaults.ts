@@ -3,6 +3,11 @@ import type { FrontendSettings } from '@n8n/api-types';
 export const defaultSettings: FrontendSettings = {
 	ai: {
 		allowSendingParameterValues: true,
+		allowModelTraining: true,
+	},
+	aiPreferences: {
+		enabled: true,
+		managedByEnv: false,
 	},
 	inE2ETests: false,
 	databaseType: 'sqlite',
@@ -135,7 +140,6 @@ export const defaultSettings: FrontendSettings = {
 	},
 	workflowCallerPolicyDefaultOption: 'any',
 	excludeNodes: [],
-	workflowTagsDisabled: false,
 	workflowsAutosaveDisabled: false,
 	workflowsGroupsWithTriggersEnabled: false,
 	workflowsGroupsWithManyBoundariesEnabled: false,
@@ -148,14 +152,11 @@ export const defaultSettings: FrontendSettings = {
 	banners: {
 		dismissed: [],
 	},
-	binaryDataMode: 'default',
+	binaryDataMode: 'filesystem',
 	previewMode: false,
 	mfa: {
 		enabled: false,
 		enforced: false,
-	},
-	askAi: {
-		enabled: false,
 	},
 	aiBuilder: {
 		enabled: false,
@@ -184,6 +185,9 @@ export const defaultSettings: FrontendSettings = {
 		enabled: false,
 	},
 	workerPools: {
+		enabled: false,
+	},
+	serviceAccounts: {
 		enabled: false,
 	},
 	collaboration: {
