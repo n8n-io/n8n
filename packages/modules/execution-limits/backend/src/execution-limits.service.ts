@@ -342,7 +342,7 @@ export class ExecutionLimitsService {
 		const projectIds = [...new Set(requestedProjectIds)];
 		await this.rejectUnlessTeamProjects(projectIds);
 
-		await this.mapDeletedProject(
+		await this.notFoundIfProjectWasDeleted(
 			async () =>
 				await this.commit(updatedBy, loginId, async (ctx) => {
 					const { id, ...values } = await this.getNamedPolicyOrFail(policyId, ctx);
@@ -377,7 +377,7 @@ export class ExecutionLimitsService {
 		const valid = toValidLimits(limits);
 		await this.rejectUnlessTeamProjects([projectId]);
 
-		return await this.mapDeletedProject(
+		return await this.notFoundIfProjectWasDeleted(
 			async () =>
 				await this.commit(updatedBy, loginId, async (ctx, settings) => {
 					rejectAboveInstanceLimit(valid, settings);
@@ -494,8 +494,9 @@ export class ExecutionLimitsService {
 		}
 	}
 
-	// A project can be deleted after the check above.
-	private async mapDeletedProject<T>(write: () => Promise<T>): Promise<T> {
+	// The project check runs before the transaction, so a delete can land in between.
+	// The policy is read under the settings lock, so only the project key can fail.
+	private async notFoundIfProjectWasDeleted<T>(write: () => Promise<T>): Promise<T> {
 		try {
 			return await write();
 		} catch (error) {
