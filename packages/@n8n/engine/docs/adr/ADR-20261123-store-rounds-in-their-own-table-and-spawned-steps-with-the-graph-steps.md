@@ -45,8 +45,9 @@ derives inputs.
    step's id, the round and its position in the round. These three are its key. A recorded step
    has its key in the same three columns. The call id is optional data of the action, in the round
    row. A check constraint ties these columns to `kind`. The unique index on node and iteration
-   applies to graph steps only. A second unique index on kind, declaring step, round and position
-   applies to spawned steps and recorded steps.
+   applies to graph steps only. A second unique index on kind, declaring step, attempt, round and
+   position applies to spawned steps and recorded steps. A recorded step has the attempt of its
+   declaring step, so a retried step can record its sub-node calls again.
 4. **A spawned step's node is the action's target node. Its iteration is the declaring step's
    iteration.** Its declaring step can be a graph step or another spawned step. Its v1 run index
    is its call order among the spawned steps of the same node, by round and then by position.
@@ -70,7 +71,8 @@ derives inputs.
 - **Store the whole conversation in one value that grows with each round.** Rejected. Each tool
   result would be stored twice, and the stored data would grow faster than the conversation.
 - **Write the rows of a round in a fixed order, without one transaction.** Rejected. The order
-  would be: recorded steps, round row, status, spawned steps. A crash before the status change
+  would be: round row, status, spawned steps. The recorded steps come before all of them in any
+  case (ADR-20261123-record-sub-node-runs-as-settled-steps). A crash before the status change
   would need no new repair, because the step would still be `running` and reconciliation would
   fail it. A crash between the status change and the spawned steps would need a new detector, and
   the wake repair would have to compare the spawned steps with the actions of the round. The
