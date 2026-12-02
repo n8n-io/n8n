@@ -1161,6 +1161,8 @@ export interface SearchableNodeDescription {
 	displayName: string;
 	description: string;
 	version: number | number[];
+	/** Version a new node gets, when it is not the latest one. */
+	defaultVersion?: number;
 	inputs: string[] | string;
 	outputs: string[] | string;
 	codex?: { alias?: string[] };
