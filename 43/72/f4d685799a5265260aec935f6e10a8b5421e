@@ -1,0 +1,23 @@
+packages/@n8n/expression-runtime/src/__tests__/typed-rpc.test.ts
+  s_d6af0803d6866b::t_69c917af7974dd 561-589
+packages/@n8n/expression-runtime/src/bridge/quickjs-value-transfer.ts
+  s_d6af0803d6866b::t_69c917af7974dd 150,409,509-528,531
+packages/@n8n/expression-runtime/src/runtime/quickjs-transfer.ts
+  s_d6af0803d6866b::t_69c917af7974dd 454,456-465,484-512
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "4372f4d685799a5265260aec935f6e10a8b5421e",
+  "prompts": {},
+  "sessions": {
+    "s_d6af0803d6866b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "52f98347-5a06-422d-b365-0941d428779d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

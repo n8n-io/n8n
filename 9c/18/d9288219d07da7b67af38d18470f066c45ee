@@ -1,0 +1,13 @@
+.github/workflows/release-schedule-patch-prs.yml
+  h_52a137d26d774c 13
+.github/scripts/determine-version-info.test.mjs
+  h_52a137d26d774c 107,124,129
+.github/WORKFLOWS.md
+  h_52a137d26d774c 645-647,701,1419-1420
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "9c18d9288219d07da7b67af38d18470f066c45ee",
+  "prompts": {}
+}
