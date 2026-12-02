@@ -35,6 +35,7 @@ import {
 	N8nSwitch,
 	N8nText,
 	N8nTooltip,
+	type ComboboxOptionBase,
 } from '@n8n/design-system';
 import type {
 	ICustomTelemetryTag,
@@ -151,15 +152,11 @@ const executionLogicAllOptions = ref<Array<{ key: string; value: string; descrip
 		description: i18n.baseText('workflowSettings.executionLogic.v2.description'),
 	},
 ]);
-const timezones = ref<Array<{ key: string; value: string }>>([]);
+const timezones = ref<ComboboxOptionBase[]>([]);
 const workflowSettings = ref<IWorkflowSettings>({} as IWorkflowSettings);
 const workflows = ref<IWorkflowShortResponse[]>([]);
 const credentialResolverSelectRef = ref<InstanceType<typeof N8nSelect> | null>(null);
 const originalBinaryMode = ref<undefined | WorkflowSettingsBinaryMode>(undefined);
-
-const timezoneItems = computed(() =>
-	timezones.value.map((timezone) => ({ value: timezone.key, label: timezone.value })),
-);
 
 const {
 	resolvers: credentialResolvers,
@@ -688,21 +685,22 @@ const loadTimezones = async () => {
 
 	const timezonesData = await settingsStore.getTimezones();
 
-	let defaultTimezoneValue = timezonesData[defaultValues.value.timezone] as string | undefined;
-	if (defaultTimezoneValue === undefined) {
-		defaultTimezoneValue = i18n.baseText('workflowSettings.defaultTimezoneNotValid');
-	}
+	const rawDefaultTimezone = timezonesData[defaultValues.value.timezone];
+	const defaultTimezoneValue =
+		typeof rawDefaultTimezone === 'string'
+			? rawDefaultTimezone
+			: i18n.baseText('workflowSettings.defaultTimezoneNotValid');
 
 	timezones.value.push({
-		key: 'DEFAULT',
-		value: i18n.baseText('workflowSettings.defaultTimezone', {
+		value: 'DEFAULT',
+		label: i18n.baseText('workflowSettings.defaultTimezone', {
 			interpolate: { defaultTimezoneValue },
 		}),
 	});
-	for (const timezone of Object.keys(timezonesData)) {
+	for (const [timezone, label] of Object.entries(timezonesData)) {
 		timezones.value.push({
-			key: timezone,
-			value: timezonesData[timezone] as string,
+			value: timezone,
+			label: typeof label === 'string' ? label : timezone,
 		});
 	}
 };
@@ -1406,7 +1404,7 @@ onBeforeUnmount(() => {
 						<ElCol :span="14" class="ignore-key-press-canvas">
 							<N8nCombobox2
 								v-model="workflowSettings.timezone"
-								:items="timezoneItems"
+								:items="timezones"
 								:placeholder="i18n.baseText('workflowSettings.timezone.placeholder')"
 								:empty-text="i18n.baseText('workflowSettings.timezone.noMatch')"
 								size="medium"
