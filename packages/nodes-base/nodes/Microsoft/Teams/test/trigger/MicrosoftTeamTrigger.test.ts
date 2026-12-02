@@ -8,7 +8,14 @@ import type {
 	NodeParameterValueType,
 	RequestPath,
 } from 'n8n-workflow';
-import { NodeApiError, NodeOperationError, ObservableObject, requestPath } from 'n8n-workflow';
+import get from 'lodash/get';
+import {
+	NodeApiError,
+	NodeHelpers,
+	NodeOperationError,
+	ObservableObject,
+	requestPath,
+} from 'n8n-workflow';
 
 import { MicrosoftTeamsTrigger } from '../../MicrosoftTeamsTrigger.node';
 import {
@@ -497,6 +504,34 @@ describe('Microsoft Teams Trigger Node', () => {
 				await expect(checkExists(ctx)).rejects.toThrow('Mentions Me needs a delegated credential');
 				expect(microsoftApiRequest.call).not.toHaveBeenCalled();
 				expect(microsoftApiRequestAllItems.call).not.toHaveBeenCalled();
+			});
+
+			it('refuses Mentions Me under Service Principal after core strips hidden parameters', async () => {
+				// The `Workflow` constructor runs the stored parameters through this call and drops
+				// every hidden value, so the check must see what survives it.
+				const { description } = new MicrosoftTeamsTrigger();
+				const stored = {
+					authentication: SERVICE_PRINCIPAL_AUTH,
+					event: 'newChannelMessage',
+					teamId: { __rl: true, mode: 'id', value: 't1' },
+					channelId: { __rl: true, mode: 'id', value: 'c1' },
+					filters: { mentionsMe: true },
+				};
+				const parameters = NodeHelpers.getNodeParameters(
+					description.properties,
+					stored,
+					true,
+					false,
+					mock<INode>({ typeVersion: 1, parameters: stored }),
+					description,
+				);
+				const ctx = hookCtx({ webhookSecret: 'secret' });
+				ctx.getNodeParameter.mockImplementation(((name: string, fallback?: unknown) =>
+					get(parameters, name, fallback)) as never);
+
+				expect(parameters).toHaveProperty('filters.mentionsMe', true);
+				await expect(checkExists(ctx)).rejects.toThrow('Mentions Me needs a delegated credential');
+				expect(microsoftApiRequest.call).not.toHaveBeenCalled();
 			});
 
 			it('does not read the signed-in user at activation', async () => {
@@ -2257,7 +2292,7 @@ describe('Microsoft Teams Trigger Node', () => {
 			expect(result.workflowData?.[0].map((item) => item.json.id)).toEqual(['m2']);
 			expect(ctx.logger.warn).toHaveBeenCalledWith(
 				expect.stringContaining('ChannelMessage.Read.All'),
-				expect.anything(),
+				expect.objectContaining({ count: 1 }),
 			);
 		});
 

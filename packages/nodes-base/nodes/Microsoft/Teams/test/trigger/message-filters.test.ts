@@ -340,6 +340,45 @@ describe('message filters', () => {
 			});
 		});
 
+		it.each([
+			['an expression that resolves to nothing', undefined],
+			['an expression that resolves to blank text', '   '],
+			['an expression that resolves to an object', { a: 1 }],
+		])('refuses a Keyword set to %s instead of letting every message through', (_label, value) => {
+			const ctx = ctxWith({ event: 'newChannelMessage' });
+			ctx.getNodeParameter.mockImplementation(((
+				name: string,
+				fallback?: unknown,
+				options?: { rawExpressions?: boolean },
+			) => {
+				if (name === 'filters') {
+					return options?.rawExpressions
+						? { keyword: '={{ $vars.alertKeyword }}' }
+						: { keyword: value };
+				}
+				return name === 'event' ? 'newChannelMessage' : fallback;
+			}) as never);
+
+			expect(() => getMessageFilters.call(ctx)).toThrow(
+				'The Keyword filter did not resolve to text',
+			);
+		});
+
+		it('accepts a Keyword expression that resolves to a number', () => {
+			const ctx = ctxWith({ event: 'newChannelMessage' });
+			ctx.getNodeParameter.mockImplementation(((
+				name: string,
+				fallback?: unknown,
+				options?: { rawExpressions?: boolean },
+			) => {
+				if (name === 'filters')
+					return options?.rawExpressions ? { keyword: '={{ 42 }}' } : { keyword: 42 };
+				return name === 'event' ? 'newChannelMessage' : fallback;
+			}) as never);
+
+			expect(getMessageFilters.call(ctx)).toEqual({ ...off, keyword: '42' });
+		});
+
 		it('trims the keyword', () => {
 			expect(read({ filters: { keyword: '  deploy ' } })).toEqual({ ...off, keyword: 'deploy' });
 		});
@@ -470,7 +509,7 @@ describe('message filters', () => {
 				skipBot,
 			);
 
-			expect(result).toEqual({ passed: [] });
+			expect(result).toEqual({ passed: [], deniedCount: 0 });
 			expect(request).not.toHaveBeenCalled();
 			expect(ctx.logger.warn).toHaveBeenCalledWith(
 				'Microsoft Teams Trigger: notification without a message path skipped',
@@ -484,7 +523,7 @@ describe('message filters', () => {
 
 			const result = await filterChangeNotifications.call(ctx, [odd], skipBot);
 
-			expect(result).toEqual({ passed: [] });
+			expect(result).toEqual({ passed: [], deniedCount: 0 });
 			expect(ctx.logger.warn).toHaveBeenCalledWith(
 				'Microsoft Teams Trigger: notification without a message path skipped',
 				expect.objectContaining({ resource: 'object' }),
@@ -523,10 +562,15 @@ describe('message filters', () => {
 			});
 			const items = [notification('1'), notification('2'), notification('3')];
 
-			const { passed, denied } = await filterChangeNotifications.call(ctxWith(), items, skipBot);
+			const { passed, denied, deniedCount } = await filterChangeNotifications.call(
+				ctxWith(),
+				items,
+				skipBot,
+			);
 
 			expect(readPaths()).toEqual([messagePath('1'), messagePath('2'), messagePath('3')]);
 			expect(passed).toEqual([items[2]]);
+			expect(deniedCount).toBe(2);
 			expect(denied).toBeInstanceOf(NodeApiError);
 			expect(denied?.httpCode).toBe('403');
 			expect(denied?.message).toBe('Microsoft Teams Trigger could not read the message');
@@ -634,7 +678,7 @@ describe('message filters', () => {
 
 			const result = await filterChangeNotifications.call(ctx, items, skipBot);
 
-			expect(result).toEqual({ passed: [items[1]] });
+			expect(result).toEqual({ passed: [items[1]], deniedCount: 0 });
 			expect(ctx.logger.debug).toHaveBeenCalledWith(
 				'Microsoft Teams Trigger: message gone, notification skipped',
 				expect.objectContaining({ messageId: '1' }),
@@ -686,7 +730,7 @@ describe('message filters', () => {
 				mentionsMe: true,
 			});
 
-			expect(result).toEqual({ passed: [] });
+			expect(result).toEqual({ passed: [], deniedCount: 0 });
 			expect(readPaths()).toEqual(['/v1.0/me']);
 			expect(ctx.logger.warn).toHaveBeenCalledWith(
 				'Microsoft Teams Trigger: could not read the signed-in user, Mentions Me notifications skipped',
@@ -965,7 +1009,7 @@ describe('message filters', () => {
 					mentionsMe,
 				);
 
-				expect(result).toEqual({ passed: [], denied: unauthorized });
+				expect(result).toEqual({ passed: [], denied: unauthorized, deniedCount: 1 });
 			});
 
 			it('returns a revoked credential on /me as denied', async () => {
@@ -978,7 +1022,7 @@ describe('message filters', () => {
 					mentionsMe,
 				);
 
-				expect(result).toEqual({ passed: [], denied: revoked });
+				expect(result).toEqual({ passed: [], denied: revoked, deniedCount: 1 });
 			});
 
 			it.each([
@@ -992,7 +1036,7 @@ describe('message filters', () => {
 
 					const result = await filterChangeNotifications.call(ctx, [notification('1')], mentionsMe);
 
-					expect(result).toEqual({ passed: [] });
+					expect(result).toEqual({ passed: [], deniedCount: 0 });
 					expect(readPaths()).toEqual(reads);
 					expect(ctx.logger.warn).toHaveBeenCalledTimes(1);
 					expect(ctx.logger.warn).toHaveBeenCalledWith(

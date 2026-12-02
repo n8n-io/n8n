@@ -99,11 +99,22 @@ export function getMessageFilters(this: IWebhookFunctions): MessageFilters | und
 	if (!isMessageEvent(this.getNodeParameter('event', ''))) return undefined;
 	const raw: unknown = this.getNodeParameter('filters', {});
 	const options = isRecord(raw) ? raw : {};
+	const { keyword: rawKeyword } = options;
+	const keyword =
+		typeof rawKeyword === 'string' || typeof rawKeyword === 'number'
+			? String(rawKeyword).trim()
+			: '';
+	// A Keyword expression that resolves to nothing must not let every message through.
+	if (isSet(stored.keyword) && keyword === '') {
+		throw new NodeOperationError(this.getNode(), 'The Keyword filter did not resolve to text', {
+			description: 'Set the Keyword filter to text that is not empty, or remove it.',
+		});
+	}
 	const filters: MessageFilters = {
 		// Kept under Service Principal too: `/me` then fails and the batch is skipped with a warning.
-		// The activation refuses that case, see `assertMentionsMeCredential`.
+		// Publishing refuses that case, see `assertMentionsMeCredential`.
 		mentionsMe: options.mentionsMe === true,
-		keyword: typeof options.keyword === 'string' ? options.keyword.trim() : '',
+		keyword,
 		skipSystemMessages: options.skipSystemMessages === true,
 		skipBotMessages: options.skipBotMessages === true,
 	};
@@ -318,7 +329,7 @@ export async function filterChangeNotifications(
 	this: IWebhookFunctions,
 	notifications: WebhookNotification[],
 	filters: MessageFilters,
-): Promise<{ passed: WebhookNotification[]; denied?: NodeApiError }> {
+): Promise<{ passed: WebhookNotification[]; denied?: NodeApiError; deniedCount: number }> {
 	const reader = createGraphReader.call(
 		this,
 		getTeamsCredentialType.call(this) !== SERVICE_PRINCIPAL_AUTH,
@@ -331,7 +342,7 @@ export async function filterChangeNotifications(
 			userId = await readUserId(reader);
 		} catch (error) {
 			const denied = deniedError.call(this, error, 'User.Read', 'the signed-in user');
-			if (denied) return { passed: [], denied };
+			if (denied) return { passed: [], denied, deniedCount: 1 };
 			failure = { status: httpStatus(error), error: errorText(error) };
 		}
 		if (userId === undefined) {
@@ -341,12 +352,13 @@ export async function filterChangeNotifications(
 				'could not read the signed-in user, Mentions Me notifications skipped',
 				failure,
 			);
-			return { passed: [] };
+			return { passed: [], deniedCount: 0 };
 		}
 	}
 
 	const passed: WebhookNotification[] = [];
 	let denied: NodeApiError | undefined;
+	let deniedCount = 0;
 	let pausedSkips = 0;
 	// Graph already has its 202, so a skipped notification is final. A throttled read gets one retry.
 	// ponytail: no batch cap. The reads run one at a time, so a large batch under throttling holds
@@ -383,6 +395,7 @@ export async function filterChangeNotifications(
 			const status = httpStatus(error);
 			const deniedRead = deniedError.call(this, error, target.permission, 'the message');
 			if (deniedRead) {
+				deniedCount++;
 				// Every later read fails the same way and starts its own token refresh. The revoked
 				// credential is the error to show, even after an earlier 403.
 				if (isRevokedCredential(deniedRead)) {
@@ -417,5 +430,5 @@ export async function filterChangeNotifications(
 			count: pausedSkips,
 		});
 	}
-	return { passed, denied };
+	return { passed, denied, deniedCount };
 }

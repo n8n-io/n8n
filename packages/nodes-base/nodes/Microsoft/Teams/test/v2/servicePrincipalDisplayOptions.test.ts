@@ -422,12 +422,15 @@ describe('Microsoft Teams Service Principal displayOptions contract', () => {
 			expect(filters?.displayOptions?.show?.event).toEqual(['newChannelMessage', 'newChatMessage']);
 		});
 
-		it('the Mentions Me filter is hidden under SP', () => {
+		it('the Mentions Me filter is not hidden under SP, so publishing can refuse it', () => {
+			// Core drops a hidden value before the trigger runs, so a hidden Mentions Me could
+			// never reach the check that refuses it.
 			const filters = triggerProps.find((p) => p.name === 'filters');
 			const mentionsMe = ((filters?.options ?? []) as INodeProperties[]).find(
 				(o) => o.name === 'mentionsMe',
 			);
-			expect(isSpHidden(mentionsMe)).toBe(true);
+			expect(mentionsMe).toBeDefined();
+			expect(isSpHidden(mentionsMe)).toBe(false);
 		});
 	});
 

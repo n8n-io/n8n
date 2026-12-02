@@ -383,13 +383,10 @@ export class MicrosoftTeamsTrigger implements INodeType {
 						name: 'mentionsMe',
 						type: 'boolean',
 						default: false,
+						// Not hidden under Service Principal: core drops a hidden value before the node runs,
+						// and then the publish check could not refuse it.
 						description:
-							'Whether to trigger only when the message mentions you by name. @channel, @team and tag mentions do not count. Needs the User.Read permission.',
-						displayOptions: {
-							hide: {
-								...SP_HIDE,
-							},
-						},
+							'Whether to trigger only when the message mentions you by name. @channel, @team and tag mentions do not count. Needs an OAuth2 credential with the User.Read permission. Publishing refuses it with a Service Principal credential.',
 					},
 					{
 						displayName: 'Skip Bot Messages',
@@ -673,7 +670,9 @@ export class MicrosoftTeamsTrigger implements INodeType {
 				// lose its subscription ids. Otherwise the batch emits what passed and warns.
 				if (!ranLifecycle && passed.length === 0) throw result.denied;
 				const { message, description } = result.denied;
-				logTrigger.call(this, 'warn', description ? `${message}. ${description}` : message);
+				logTrigger.call(this, 'warn', description ? `${message}. ${description}` : message, {
+					count: result.deniedCount,
+				});
 			}
 		}
 
