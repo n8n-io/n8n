@@ -14,6 +14,10 @@ const FACTORY_EXPORT = /^export (const|function|async function) (create\w+Tool)\
  * `withToolConformanceCheck`, so each handler result in a test is checked the way a
  * strict client checks it. New tools are covered without extra test code.
  *
+ * Only tools in `*.tool.ts` files are checked. The agent and skill tools are defined in
+ * `tools/agents` and `tools/skills` and have no output schema today. A tool with an
+ * output schema belongs in a `*.tool.ts` file, so that this check covers it.
+ *
  * The rewrite keeps every original line in place, so source positions do not move.
  */
 export function mcpToolConformance(): Plugin {

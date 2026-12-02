@@ -85,7 +85,7 @@ describe('create_data_table MCP tool', () => {
 
 		expect(result.isError).toBe(true);
 		expect(result.structuredContent).toBeUndefined();
-		expect(result.content).toEqual([{ type: 'text', text: '{"error":"Duplicate name"}' }]);
+		expect(result.content).toEqual([{ type: 'text', text: 'Duplicate name' }]);
 	});
 
 	test('tracks telemetry on success', async () => {

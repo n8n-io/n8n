@@ -9,8 +9,9 @@ import type { UserCalledMCPToolEventPayload } from '../mcp.types';
  *
  * Clients built on the MCP TypeScript SDK validate `structuredContent` against the
  * tool's output schema also when `isError` is set. So pass `formatOutput` only when
- * its shape conforms to that schema. Without it, the result carries the error as
- * text only.
+ * its shape conforms to that schema. Without it, the result carries the plain error
+ * message as text only. The `mcp-tool-called` audit event then reads that text as
+ * the error message.
  */
 export function trackAndReturnToolError(
 	telemetry: TelemetryProxy,
@@ -24,7 +25,7 @@ export function trackAndReturnToolError(
 
 	if (!formatOutput) {
 		return {
-			content: [{ type: 'text' as const, text: JSON.stringify({ error: errorMessage }) }],
+			content: [{ type: 'text' as const, text: errorMessage }],
 			isError: true,
 		};
 	}

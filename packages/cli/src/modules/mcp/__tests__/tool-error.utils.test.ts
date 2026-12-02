@@ -18,14 +18,14 @@ describe('MCP tool errors', () => {
 	});
 
 	it.each([new Error('failed'), 'failed'])(
-		'tracks a failure and returns the error as text only',
+		'tracks a failure and returns the plain error message as text only',
 		(error) => {
 			const result = trackAndReturnToolError(telemetry, payload, error);
 
 			expect(payload.results).toEqual({ success: false, error: 'failed' });
 			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(USER_CALLED_MCP_TOOL_EVENT, payload);
 			expect(result).toEqual({
-				content: [{ type: 'text', text: '{"error":"failed"}' }],
+				content: [{ type: 'text', text: 'failed' }],
 				isError: true,
 			});
 		},
