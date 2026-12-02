@@ -237,6 +237,7 @@ onMounted(() => {
 <template>
 	<N8nSettingsLayout
 		show-back
+		full-width
 		:back-label="i18n.baseText('typeAvailabilityPolicies.landing.title')"
 		:class="$style.layout"
 		data-test-id="project-policies-overview-view"
@@ -324,11 +325,6 @@ onMounted(() => {
 
 <style lang="scss" module>
 @use '../settings-subpage';
-
-/* Doubled to win over the layout's own rules: the table needs the full page width. */
-.layout.layout {
-	--settings-content--max-width: none;
-}
 
 .layout {
 	@include settings-subpage.layout;

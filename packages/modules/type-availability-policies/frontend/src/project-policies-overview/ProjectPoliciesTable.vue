@@ -76,10 +76,9 @@ const sortedProjects = computed(() => {
 	const [sort] = sortBy.value;
 	const direction = sort?.desc ? -1 : 1;
 	return [...filteredProjects.value].sort((a, b) => {
-		const bySetBy = sort?.id === 'project' ? 0 : Number(b.hasPolicy) - Number(a.hasPolicy);
-		return (
-			direction * (bySetBy || collator.compare(a.name, b.name)) || collator.compare(a.name, b.name)
-		);
+		const byName = collator.compare(a.name, b.name);
+		const primary = sort?.id === 'project' ? byName : Number(b.hasPolicy) - Number(a.hasPolicy);
+		return direction * primary || byName;
 	});
 });
 
@@ -123,7 +122,11 @@ function onFilterChange(value: unknown) {
 }
 
 const headers = computed<Array<TableHeader<OverviewRow>>>(() => {
-	const column = (key: string, title: string, width?: number, sortable = false) => ({
+	const column = (
+		key: string,
+		title: string,
+		{ width, sortable = false }: { width?: number; sortable?: boolean } = {},
+	) => ({
 		title,
 		key,
 		value: () => undefined,
@@ -132,34 +135,33 @@ const headers = computed<Array<TableHeader<OverviewRow>>>(() => {
 	});
 	return [
 		// The table's own select column has no accessible names, so this column renders the checkboxes.
-		{ ...column('select', '', 40), resize: false },
+		{ ...column('select', '', { width: 40 }), resize: false },
 		{
 			...column(
 				'project',
 				i18n.baseText('typeAvailabilityPolicies.projectsOverview.table.project'),
-				undefined,
-				true,
+				{
+					sortable: true,
+				},
 			),
 			minWidth: 340,
 		},
-		column(
-			'setBy',
-			i18n.baseText('typeAvailabilityPolicies.projectsOverview.table.setBy'),
-			150,
-			true,
-		),
-		column('nodes', i18n.baseText('typeAvailabilityPolicies.projectsOverview.table.nodes'), 180),
+		column('setBy', i18n.baseText('typeAvailabilityPolicies.projectsOverview.table.setBy'), {
+			width: 150,
+			sortable: true,
+		}),
+		column('nodes', i18n.baseText('typeAvailabilityPolicies.projectsOverview.table.nodes'), {
+			width: 180,
+		}),
 		column(
 			'credentials',
 			i18n.baseText('typeAvailabilityPolicies.projectsOverview.table.credentials'),
-			180,
+			{ width: 180 },
 		),
-		column(
-			'updated',
-			i18n.baseText('typeAvailabilityPolicies.projectsOverview.table.updated'),
-			140,
-		),
-		{ ...column('actions', '', 56), resize: false },
+		column('updated', i18n.baseText('typeAvailabilityPolicies.projectsOverview.table.updated'), {
+			width: 140,
+		}),
+		{ ...column('actions', '', { width: 56 }), resize: false },
 	];
 });
 
@@ -180,18 +182,18 @@ function setSelected(projectId: string, selected: boolean) {
 const selectableIds = computed(() =>
 	filteredProjects.value.filter((project) => project.hasPolicy).map((project) => project.projectId),
 );
+const selectedCount = computed(
+	() => selectableIds.value.filter((id) => selectedIds.value.has(id)).length,
+);
 const allSelected = computed(
-	() =>
-		selectableIds.value.length > 0 && selectableIds.value.every((id) => selectedIds.value.has(id)),
+	() => selectableIds.value.length > 0 && selectedCount.value === selectableIds.value.length,
 );
-const someSelected = computed(
-	() => !allSelected.value && selectableIds.value.some((id) => selectedIds.value.has(id)),
-);
+const someSelected = computed(() => selectedCount.value > 0 && !allSelected.value);
 
 function setAllSelected(selected: boolean) {
 	const visible = new Set(selectableIds.value);
 	selection.value = selected
-		? [...selection.value, ...selectableIds.value.filter((id) => !selectedIds.value.has(id))]
+		? [...new Set([...selection.value, ...selectableIds.value])]
 		: selection.value.filter((id) => !visible.has(id));
 }
 
@@ -208,13 +210,17 @@ const deleteItem: DropdownMenuItemProps<MenuAction> = {
 	id: 'delete',
 	label: i18n.baseText('typeAvailabilityPolicies.projectsOverview.menu.delete'),
 };
-const deleteItemUnavailable: DropdownMenuItemProps<MenuAction> = { ...deleteItem, disabled: true };
 
-// The instance has no policy to delete, and a project that follows it has none either. The second
-// case shows the item disabled, with the reason, so the admin knows why it cannot be used.
+// The same arrays for every row of a kind, so the menus keep a stable prop. The instance has no
+// policy to delete, and a project that follows it has none either. The second case shows the item
+// disabled, with the reason, so the admin knows why it cannot be used.
+const instanceMenu = [editItem];
+const projectMenu = [editItem, deleteItem];
+const followsInstanceMenu = [editItem, { ...deleteItem, disabled: true }];
+
 function menuItems(project: ProjectPolicySummary | null) {
-	if (!project) return [editItem];
-	return [editItem, project.hasPolicy ? deleteItem : deleteItemUnavailable];
+	if (!project) return instanceMenu;
+	return project.hasPolicy ? projectMenu : followsInstanceMenu;
 }
 
 function onMenuSelect(project: ProjectPolicySummary | null, action: MenuAction) {
@@ -343,17 +349,14 @@ function clearSearchAndFilter() {
 				</button>
 			</template>
 			<template #[`item.setBy`]="{ item }">
-				<div v-if="item.project" data-test-id="project-policies-set-by">
-					<N8nBadge v-if="item.project.hasPolicy" variant="outline" size="small">
+				<div data-test-id="project-policies-set-by">
+					<N8nBadge v-if="item.project?.hasPolicy" variant="outline" size="small">
 						{{ i18n.baseText('typeAvailabilityPolicies.projectsOverview.setBy.project') }}
 					</N8nBadge>
 					<N8nText v-else color="text-light">
 						{{ i18n.baseText('typeAvailabilityPolicies.projectsOverview.setBy.instance') }}
 					</N8nText>
 				</div>
-				<N8nText v-else color="text-light" data-test-id="project-policies-set-by">
-					{{ i18n.baseText('typeAvailabilityPolicies.projectsOverview.setBy.instance') }}
-				</N8nText>
 			</template>
 			<template #[`item.nodes`]="{ item }">
 				<PolicyCountsCell v-bind="countsFor(item, 'node')" data-test-id="project-policies-nodes" />
