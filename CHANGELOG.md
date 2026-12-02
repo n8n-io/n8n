@@ -1,3 +1,11 @@
+## [1.123.103](https://github.com/n8n-io/n8n/compare/n8n@1.123.102...n8n@1.123.103) (2026-12-02)
+
+
+### Bug Fixes
+
+* **core:** Check display value types when resolving active credentials ([#45683](https://github.com/n8n-io/n8n/issues/45683)) ([4581d4a](https://github.com/n8n-io/n8n/commit/4581d4aab50a0b9963cc27af60dbbf9c71820d6a))
+
+
 ## [1.123.102](https://github.com/n8n-io/n8n/compare/n8n@1.123.101...n8n@1.123.102) (2026-11-26)
 
 
