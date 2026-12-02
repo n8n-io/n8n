@@ -1,0 +1,34 @@
+packages/nodes-base/nodes/MySql/v2/actions/common.descriptions.ts
+  s_70cc87deb8aebc::t_6cad7563c80bb8 131-143,150-154,262-264,299-303
+  s_70cc87deb8aebc::t_93ef81a95cb7e5 130
+packages/nodes-base/nodes/MySql/test/v2/transport.test.ts
+  s_70cc87deb8aebc::t_da98528e6c202b 58-64
+packages/nodes-base/nodes/MySql/v2/actions/database/insert.operation.ts
+  s_70cc87deb8aebc::t_575372874c581e 12,19,127,136,140,155-157,210-222
+  s_70cc87deb8aebc::t_aa2b48c449f170 223-224
+packages/nodes-base/nodes/MySql/test/v2/operations.test.ts
+  s_70cc87deb8aebc::t_1edbb20e0b3fbf 2,1728-1778,1900-1997,1999-2003
+  s_70cc87deb8aebc::t_3ba129c0d9ec97 1234,1263,1270,1646-1655,1666,1695,1716,1788,1808,1825,1849,1870,1889
+  s_70cc87deb8aebc::t_074044ae684c42 1998,2004
+packages/nodes-base/nodes/MySql/test/v2/descriptions.test.ts
+  s_70cc87deb8aebc::t_f51e2e4b89e44f 1-56
+packages/nodes-base/nodes/MySql/__schema__/v2.5.0/database/insert.json
+  s_70cc87deb8aebc::t_90e2dc5c5f449d 6-25
+  s_70cc87deb8aebc::t_a36aed473281b6 2-5,26-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c7b9d9548f1eb12cda04492e96cf29adea604290",
+  "prompts": {},
+  "sessions": {
+    "s_70cc87deb8aebc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ba002e84-1edd-46f8-8d21-340216c2ae7a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}
