@@ -1,7 +1,8 @@
-import type { ZodClass } from '@n8n/api-types';
+import { type ZodClass } from '@n8n/api-types';
 import { inProduction } from '@n8n/backend-common';
+import { EventService } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
-import { type BooleanLicenseFeature } from '@n8n/constants';
+import { type BooleanLicenseFeature, N8N_CLIENT_HEADER } from '@n8n/constants';
 import { isAuthenticatedRequest } from '@n8n/db';
 import { ControllerRegistryMetadata } from '@n8n/decorators';
 import type {
@@ -21,9 +22,13 @@ import assert from 'node:assert';
 
 import { AuthService } from '@/auth/auth.service';
 import { RESPONSE_ERROR_MESSAGES } from '@/constants';
+import type { AuthRequestRejectionReason } from '@/events/maps/relay.event-map';
 import { License } from '@/license';
 import { userHasScopes } from '@/permissions.ee/check-access';
+import { resolveInternalApiClient } from '@/internal-api-client';
+import { toRouteName } from '@/public-api/public-api-controller.utils';
 import { reportError, send, sendErrorResponse } from '@/response-helper';
+import { getRoutePattern } from '@/utils/route-pattern';
 
 import { AbstractServer } from './abstract-server';
 import { CorsService } from './services/cors-service';
@@ -40,6 +45,7 @@ export class ControllerRegistry {
 		private readonly metadata: ControllerRegistryMetadata,
 		private readonly lastActiveAtService: LastActiveAtService,
 		private readonly rateLimitService: RateLimitService,
+		private readonly eventService: EventService,
 	) {}
 
 	activate(app: Pick<Router, 'use'>, options: { surface?: 'main' | 'apps' } = {}) {
@@ -141,7 +147,13 @@ export class ControllerRegistry {
 			const bodyArgIdx = route.args.findIndex((arg) => arg?.type === 'body');
 			const bodyArgType = bodyArgIdx !== -1 ? (argTypes[bodyArgIdx] as ZodClass) : undefined;
 
-			const middlewares = this.buildMiddlewares(route, controllerMiddlewares, bodyArgType);
+			const routeName = toRouteName(route.method, prefix, route.path);
+			const middlewares = this.buildMiddlewares(
+				route,
+				controllerMiddlewares,
+				bodyArgType,
+				routeName,
+			);
 			const finalHandler = route.usesTemplates
 				? async (req: Request, res: Response) => {
 						try {
@@ -177,7 +189,7 @@ export class ControllerRegistry {
 	 * Builds middleware array based on route configuration.
 	 * Used for both static routers and inline router definitions.
 	 */
-	private buildMiddlewares(
+	buildMiddlewares(
 		route: {
 			skipAuth?: boolean;
 			allowSkipMFA?: boolean;
@@ -191,6 +203,7 @@ export class ControllerRegistry {
 		},
 		controllerMiddlewares: RequestHandler[],
 		bodyDtoClass?: ZodClass,
+		routeName?: string,
 	): RequestHandler[] {
 		const middlewares: RequestHandler[] = [];
 
@@ -223,6 +236,11 @@ export class ControllerRegistry {
 				}),
 				this.lastActiveAtService.middleware.bind(this.lastActiveAtService),
 			);
+
+			// Only regular routes have a route template to name the event with.
+			if (routeName) {
+				middlewares.push(this.createInternalApiInvocationMiddleware(routeName));
+			}
 		}
 
 		// LAYER 2b: User-based rate limiting with user source (AFTER auth)
@@ -257,9 +275,24 @@ export class ControllerRegistry {
 		return middlewares;
 	}
 
+	private createInternalApiInvocationMiddleware(routeName: string): RequestHandler {
+		return (req, _res, next) => {
+			// Routes with allowUnauthenticated pass the auth middleware without a user.
+			if (isAuthenticatedRequest(req)) {
+				this.eventService.emit('internal-api-invoked', {
+					route: routeName,
+					client: resolveInternalApiClient(req.headers[N8N_CLIENT_HEADER]),
+				});
+			}
+
+			next();
+		};
+	}
+
 	private createLicenseMiddleware(feature: BooleanLicenseFeature): RequestHandler {
-		return (_req, res, next) => {
+		return (req, res, next) => {
 			if (!this.license.isLicensed(feature)) {
+				this.reportRejectedRequest(req, 'licence');
 				res.status(403).json({ status: 'error', message: 'Plan lacks license for this feature' });
 				return;
 			}
@@ -276,6 +309,7 @@ export class ControllerRegistry {
 
 			try {
 				if (!(await userHasScopes(req.user, [scope], globalOnly, req.params))) {
+					this.reportRejectedRequest(req, 'scope');
 					res.status(403).json({
 						status: 'error',
 						message: RESPONSE_ERROR_MESSAGES.MISSING_SCOPE,
@@ -292,5 +326,21 @@ export class ControllerRegistry {
 
 			next();
 		};
+	}
+
+	/**
+	 * Records a request that a gate refused with 403, with the user the session resolved to. A
+	 * request without a session is anonymous: it carried nothing to reject, and a refused cookie
+	 * was already recorded by the session middleware.
+	 */
+	private reportRejectedRequest(req: Request, reason: AuthRequestRejectionReason) {
+		if (!isAuthenticatedRequest(req)) return;
+		this.eventService.emit('auth-request-rejected', {
+			user: req.user,
+			method: req.method,
+			endpoint: getRoutePattern(req),
+			reason,
+			statusCode: 403,
+		});
 	}
 }

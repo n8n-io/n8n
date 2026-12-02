@@ -97,6 +97,34 @@ describe('readPendingApproval', () => {
 });
 
 describe('routeApproval', () => {
+	it('always asks before the assistant publishes an agent', () => {
+		const payload = {
+			message: 'Publish Support agent and go live.',
+			severity: 'warning',
+			resourceName: 'Support agent',
+			approvalDetails: {
+				action: 'publish-agent',
+				liveAvailability: 'unpublished',
+				selectedVersion: false,
+				sendTargets: [{ kind: 'channel', name: 'Slack' }],
+			},
+		};
+		const approval = readPendingApproval(
+			builtTool({ name: 'agent_builder_publish_agent' }),
+			{},
+			payload,
+			'call_1',
+		);
+
+		expect(approval).toMatchObject({
+			toolName: 'agent_builder_publish_agent',
+			approvalDetails: payload.approvalDetails,
+		});
+		expect(routeApproval(approval!)).toBe('always-ask');
+		// A legacy name of the publish tool never reaches the judge either.
+		expect(routeApproval({ toolName: 'publish_agent', args: {} })).toBe('always-ask');
+	});
+
 	it('always asks before a skill is deleted, and lets the judge decide other skill changes', () => {
 		expect(routeApproval({ toolName: 'skills', args: { action: 'delete', skillId: 's1' } })).toBe(
 			'always-ask',
@@ -107,6 +135,24 @@ describe('routeApproval', () => {
 		expect(routeApproval({ toolName: 'skills', args: { action: 'update', skillId: 's1' } })).toBe(
 			'judge',
 		);
+	});
+
+	it('always asks before a custom MCP server or one of its tools is removed, and lets the judge decide other changes', () => {
+		expect(
+			routeApproval({ toolName: 'custom-mcp-servers', args: { action: 'delete', serverId: 's1' } }),
+		).toBe('always-ask');
+		expect(
+			routeApproval({
+				toolName: 'custom-mcp-servers',
+				args: { action: 'remove-tool', serverId: 's1', toolId: 't1' },
+			}),
+		).toBe('always-ask');
+		expect(
+			routeApproval({
+				toolName: 'custom-mcp-servers',
+				args: { action: 'add-tools', serverId: 's1', workflowIds: ['w1'] },
+			}),
+		).toBe('judge');
 	});
 
 	it.each([

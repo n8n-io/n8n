@@ -19,8 +19,9 @@ import {
 import { URLSearchParams } from 'url';
 import { parseString } from 'xml2js';
 
-import { nextCloudApiRequest, webDavPath } from './GenericFunctions';
+import { nextCloudApiRequest, parseFolderList, webDavPath } from './GenericFunctions';
 import { wrapData } from '../../utils/utilities';
+import * as createFromText from './actions/file/createFromText.operation';
 
 export class NextCloud implements INodeType {
 	description: INodeTypeDescription = {
@@ -28,7 +29,7 @@ export class NextCloud implements INodeType {
 		name: 'nextCloud',
 		icon: 'file:nextcloud.svg',
 		group: ['input'],
-		version: 1,
+		version: [1, 1.1],
 		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
 		description: 'Access data on Nextcloud',
 		defaults: {
@@ -115,6 +116,12 @@ export class NextCloud implements INodeType {
 						value: 'copy',
 						description: 'Copy a file',
 						action: 'Copy a file',
+					},
+					{
+						name: 'Create From Text',
+						value: 'createFromText',
+						description: 'Create a file from text',
+						action: 'Create a file from text',
 					},
 					{
 						name: 'Delete',
@@ -371,6 +378,11 @@ export class NextCloud implements INodeType {
 				},
 				hint: 'The name of the output binary field to put the file in',
 			},
+
+			// ----------------------------------
+			//         file:createFromText
+			// ----------------------------------
+			...createFromText.description,
 
 			// ----------------------------------
 			//         file:upload
@@ -874,6 +886,7 @@ export class NextCloud implements INodeType {
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
 		const items = this.getInputData().slice();
 		const returnData: INodeExecutionData[] = [];
+		const nodeVersion = this.getNode().typeVersion;
 
 		const authenticationMethod = this.getNodeParameter('authentication', 0);
 		let credentials;
@@ -908,6 +921,16 @@ export class NextCloud implements INodeType {
 			}
 
 			try {
+				if (resource === 'file' && operation === 'createFromText') {
+					returnData.push(
+						...this.helpers.constructExecutionMetaData(
+							wrapData(await createFromText.execute.call(this, i)),
+							{ itemData: { item: i } },
+						),
+					);
+					continue;
+				}
+
 				if (resource === 'file') {
 					if (operation === 'download') {
 						// ----------------------------------
@@ -1397,6 +1420,9 @@ export class NextCloud implements INodeType {
 							returnData.push({ json: { id: value }, pairedItem: { item: i } });
 						});
 					}
+				} else if (resource === 'folder' && operation === 'list' && nodeVersion >= 1.1) {
+					const folderItems = await parseFolderList(responseData);
+					returnData.push(...folderItems.map((json) => ({ json, pairedItem: { item: i } })));
 				} else if (resource === 'folder' && operation === 'list') {
 					const jsonResponseData: IDataObject = await new Promise((resolve, reject) => {
 						parseString(

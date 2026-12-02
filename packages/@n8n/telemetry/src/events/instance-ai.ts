@@ -1,5 +1,8 @@
 import {
+	INSTANCE_AI_AGENT_FEEDBACK_CATEGORIES,
+	INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES,
 	INSTANCE_AI_PREFILL_TYPES,
+	assistantUsageTierSchema,
 	instanceAiApprovalModeSchema,
 	instanceAiAutoApprovalDeciderSchema,
 	instanceAiConfirmationSeveritySchema,
@@ -69,8 +72,20 @@ export { ASSISTANT_RUNTIMES, type AssistantRuntime } from '../schemas';
 const freeNudgeVariant = z.enum(['control', 'variant-1', 'variant-2']);
 const freeNudgeTreatmentVariant = z.enum(['variant-1', 'variant-2']);
 const workflowPreviewsAboveAssistantVariant = z.enum(['control', 'variant']);
+const draftWorkflowPreviewVariant = z.enum(['control', 'variant']);
+const draftWorkflowPreviewProps = {
+	thread_id: z.string(),
+	run_id: z.string(),
+	variant: draftWorkflowPreviewVariant.describe(
+		'Variant of the 137_instance_ai_draft_workflow_preview feature flag the user saw',
+	),
+	// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+	'$feature/137_instance_ai_draft_workflow_preview': draftWorkflowPreviewVariant,
+	// Optional so the events of the current runtime stay as they are.
+	runtime: assistantRuntime.optional(),
+};
 const taxonomyInspirationVariant = z.enum(['control', 'variant']);
-const assistantMentionKind = z.enum(['workflow', 'node', 'group']);
+const assistantMentionKind = z.enum(['workflow', 'node', 'group', 'agent']);
 const assistantMentionTriggerSource = z.enum(['typed', 'button']);
 /** Cap on the query text the empty-search event carries; the emitter cuts to it after redaction. */
 export const ASSISTANT_MENTION_QUERY_TEXT_MAX_LENGTH = 100;
@@ -90,6 +105,7 @@ const assistantMentionCounts = z
 		workflow: mentionCount,
 		node: mentionCount,
 		group: mentionCount,
+		agent: mentionCount,
 	})
 	.describe('Picker mentions attached to the message, by kind');
 // Shared by the send and response events so context cuts use the same columns.
@@ -228,6 +244,16 @@ const instanceContextTurnSchema = z.object({
 		.boolean()
 		.describe('This segment asked for missing information. Combine segments with OR.'),
 	tool_calls: z.number().int().describe('Total tool calls in this segment'),
+	usage_tier: z
+		.enum(assistantUsageTierSchema.options)
+		.describe(
+			'How much this segment used the Assistant, from tools that returned a result and were not denied. strict: built, changed or ran something. broad: only read the instance, debugged, or searched the docs or the web. none: only questions, node lookups or internal steps. Take the highest tier per run_id. The broad metric counts broad and strict.',
+		),
+	tools_used: z
+		.array(z.string())
+		.describe(
+			'The tools that usage_tier counts, each once and sorted. skills and eval-config add the action, for example skills:list. MCP tools and other tools that are not built in show as other, the Browser Use tools as browser, and the agent sandbox tools as workspace.',
+		),
 	turn_prompt_tokens: z
 		.number()
 		.int()
@@ -306,6 +332,57 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			'$feature/105_instance_ai_free_nudge': freeNudgeVariant,
 		}),
 	},
+	// Experiment cleanup (137_instance_ai_draft_workflow_preview)
+	DRAFT_WORKFLOW_PREVIEW_EXPOSED: {
+		name: 'AI Assistant draft workflow preview exposed',
+		description:
+			'A user assigned to the draft workflow preview experiment (137), including the control variant, sent a message that made the n8n Assistant start work on a workflow. Fires once per run, when the first workflow builder or the first workflow draft of the run appears. This is the denominator for the canvas render and abandon events.',
+		properties: z.object({
+			...draftWorkflowPreviewProps,
+			is_new_workflow: z
+				.boolean()
+				.describe('True when the run builds a workflow that was not saved before'),
+		}),
+	},
+	WORKFLOW_CANVAS_FIRST_RENDERED: {
+		name: 'AI Assistant workflow canvas first rendered',
+		description:
+			'The n8n Assistant preview first showed a workflow canvas during a run of the draft workflow preview experiment (137). Fires at most once per run for each canvas kind: once for the staging canvas of a new workflow, once for the first unsaved draft, once for the first saved workflow. A staging render before exposure is sent at exposure, with the time of the render.',
+		properties: z.object({
+			...draftWorkflowPreviewProps,
+			canvas_kind: z
+				.enum(['staging', 'draft', 'saved'])
+				.describe(
+					'staging: the canvas of a new workflow with the node types the agent read, before the first compile. draft: the unsaved workflow compiled from the agent source. saved: the workflow after the build saved it',
+				),
+			ms_since_message: z
+				.number()
+				.int()
+				.describe('Milliseconds from the user message that started the run to the render'),
+			is_new_workflow: z.boolean(),
+		}),
+	},
+	RUN_ABANDONED: {
+		name: 'AI Assistant run abandoned',
+		description:
+			'The user stopped or left an n8n Assistant run while the agent was responding, in a run that fired "AI Assistant draft workflow preview exposed". Fires at most once per run. A tab close is sent on page hide and can be lost.',
+		properties: z.object({
+			...draftWorkflowPreviewProps,
+			reason: z
+				.enum(['stopped', 'left'])
+				.describe(
+					'stopped: the user pressed stop. left: the user left the thread or closed the page',
+				),
+			ms_since_message: z
+				.number()
+				.int()
+				.describe('Milliseconds from the user message that started the run to the abandon'),
+			canvas_state: z
+				.enum(['none', 'staging', 'draft', 'saved'])
+				.describe('The most complete canvas the user saw in this run before abandoning it'),
+		}),
+	},
+	// EOF Experiment cleanup
 	// Experiment cleanup (124_workflow_previews_above_assistant)
 	WORKFLOW_PREVIEWS_ABOVE_ASSISTANT_EXPOSED: {
 		name: 'AI Assistant workflow previews above assistant exposed',
@@ -370,6 +447,26 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			mode: z.enum(instanceAiApprovalModeSchema.options),
 			previous_mode: z.enum(instanceAiApprovalModeSchema.options),
 			thread_id: z.string().optional(),
+		}),
+	},
+	ASSISTANT_SENT_FEEDBACK: {
+		name: 'AI Assistant sent feedback',
+		description:
+			'The n8n Assistant called send_feedback because it was not sure how to do something, a tool or n8n behaved wrong, or n8n could not do what the user needed. Not sent when the instance does not share data.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string().optional(),
+			run_id: z.string().optional(),
+			category: z.enum(INSTANCE_AI_AGENT_FEEDBACK_CATEGORIES),
+			severity: z
+				.enum(INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES)
+				.describe(
+					'blocked: the task could not finish. workaround: the agent continued another way',
+				),
+			summary: z
+				.string()
+				.describe('Written by the agent. Secrets and personal data are removed before sending'),
+			tool_name: z.string().optional().describe('The tool that the feedback is about'),
 		}),
 	},
 	BUILDER_ASKED_FOR_INPUT: {
@@ -822,18 +919,18 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 	USER_SELECTED_AI_ASSISTANT_MENTION: {
 		name: 'User selected AI Assistant mention',
 		description:
-			'The user selected a workflow, node, or canvas group from the n8n Assistant mention picker. A pick of a mention that is already staged also counts, so every open ends in this event or in "User dismissed AI Assistant mention picker". The event contains interaction metadata but no resource names or IDs.',
+			'The user selected a workflow, node, canvas group, or agent from the n8n Assistant mention picker. A pick of a mention that is already staged also counts, so every open ends in this event or in "User dismissed AI Assistant mention picker". The event contains interaction metadata but no resource names or IDs.',
 		properties: z.object({
 			thread_id: assistantMentionThreadId,
 			kind: assistantMentionKind,
 			mode: z.enum(['browse', 'search']),
-			source: z.enum(['artifacts', 'workflows']),
+			source: z.enum(['artifacts', 'workflows', 'agents']),
 			result_position: z
 				.number()
 				.int()
 				.positive()
 				.describe(
-					'One-based position in the list the user picked from: search results, the browse list (open workflow tabs first, then recent workflows), or a submenu',
+					'One-based position in the list the user picked from: search results, the browse list (open workflow tabs first, then recent workflows, then agents), or a submenu',
 				),
 			query_length: z.number().int().nonnegative(),
 			already_artifact: z.boolean(),
@@ -848,7 +945,7 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 	USER_REMOVED_AI_ASSISTANT_MENTION: {
 		name: 'User removed AI Assistant mention',
 		description:
-			'The user removed workflow, node, or canvas group context that they added through the n8n Assistant mention picker.',
+			'The user removed workflow, node, canvas group, or agent context that they added through the n8n Assistant mention picker.',
 		properties: z.object({
 			thread_id: assistantMentionThreadId,
 			kind: assistantMentionKind,
@@ -921,6 +1018,37 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			has_query: z.boolean().describe('Whether a name filter was also passed'),
 			result_count: z.number().int().describe('Rows returned on this page'),
 			total: z.number().int().describe('Rows matching every filter, ignoring limit'),
+		}),
+	},
+	BUILDER_EXECUTED_WORKFLOW: {
+		name: 'Builder executed workflow',
+		description:
+			'The n8n Assistant ran a workflow or a single node. Fires once per run when the run ends, fails to start, or is refused. Fires only in a conversation thread. run_kind tells the runs that a user or the agent asked for from the verification runs of the builder.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string(),
+			workflow_id: z.string(),
+			executed_by: z.literal('ai'),
+			pinned_node_count: z.number().int().describe('Nodes whose output came from pin data'),
+			exec_type: z
+				.string()
+				.describe(
+					"The execution mode of the run, for example 'manual', 'trigger' or 'webhook'. 'step' for a single-node run",
+				),
+			run_kind: z
+				.enum(['execution', 'verification', 'step'])
+				.describe(
+					"Why the run happened. 'execution': the user or the agent asked to run the workflow. 'verification': the builder tested its own work. 'step': a single-node run",
+				),
+			input_mode: z
+				.enum(['chain', 'reused-execution', 'mocked'])
+				.optional()
+				.describe('Where the input of a single-node run came from. Only on step runs'),
+			status: z.enum(['running', 'success', 'error', 'waiting', 'unknown']),
+			error: z
+				.string()
+				.optional()
+				.describe('The error message, with secrets and personal data removed'),
 		}),
 	},
 	USER_STARTED_AI_ASSISTANT_ONBOARDING: {

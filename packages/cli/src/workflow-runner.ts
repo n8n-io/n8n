@@ -37,6 +37,7 @@ import {
 	isExecutionOutputRedacted,
 	isTerminalExecutionStatus,
 	ManualExecutionCancelledError,
+	ObservableObject,
 	redactErrorReport,
 	TimeoutExecutionCancelledError,
 	Workflow,
@@ -73,6 +74,7 @@ import type { PoolConfigService } from '@/scaling/pool-config.service.ee';
 import type { ScalingService } from '@/scaling/scaling.service';
 import type { Job, JobData } from '@/scaling/scaling.types';
 import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
+import { getExecutionOrigin } from '@/telemetry/execution-origin';
 import { StreamingWebhookResponseHeartbeat } from '@/webhooks/streaming-webhook-response-heartbeat';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
 import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
@@ -105,6 +107,15 @@ function flushResponse(res: { flush?: () => void }) {
 	if (typeof res.flush === 'function') {
 		res.flush();
 	}
+}
+
+/**
+ * Whether `WorkflowRunner.run` hands a v1 run to a queue worker instead of running it in this
+ * process. Test runs and evals ask this too (`instrumentedRunGap`): their hooks only apply in
+ * this process, so keep this the one place the queue decision is made.
+ */
+export function runsOnQueueWorker(executionsConfig: Pick<ExecutionsConfig, 'mode'>): boolean {
+	return executionsConfig.mode === 'queue';
 }
 
 @Service()
@@ -496,6 +507,10 @@ export class WorkflowRunner {
 			return await this.engineV2Dispatcher.resume(existingExecution, data);
 		}
 
+		// Records how the run started while its execution is created, for the run's telemetry.
+		// Always set, so a reused `data` object cannot keep the caller of an earlier run.
+		data.telemetryMetadata = { ...data.telemetryMetadata, origin: getExecutionOrigin(data) };
+
 		const establishContextError = await this.establishContextForPersistence(data);
 
 		if (!establishContextError) {
@@ -555,16 +570,12 @@ export class WorkflowRunner {
 		// queue/local decision because a worker cannot write to it.
 		const heartbeat = this.setupV1StreamingHeartbeat(data);
 
-		// @TODO: Reduce to true branch once feature is stable
-		const shouldEnqueue =
-			process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS === 'true'
-				? this.executionsConfig.mode === 'queue'
-				: this.executionsConfig.mode === 'queue' && data.executionMode !== 'manual';
-
-		const shouldReloadStaticData = Boolean(existingExecution && loadStaticData);
+		// add() can wait for a concurrency slot, and the execution before this one
+		// can save static data during that wait. Read it again, also for new executions.
+		const shouldReloadStaticData = loadStaticData === true;
 
 		try {
-			if (shouldEnqueue) {
+			if (runsOnQueueWorker(this.executionsConfig)) {
 				await this.enqueueExecution(
 					executionId,
 					workflowId,
@@ -654,6 +665,8 @@ export class WorkflowRunner {
 			data.executionMode,
 			data.source,
 			this.resolvePinData(data),
+			// On an error workflow run, this is the project of the workflow that failed, not the owner.
+			data.executionMode === 'error' ? undefined : data.projectId,
 		);
 	}
 
@@ -670,6 +683,16 @@ export class WorkflowRunner {
 		if (loadStaticData === true && workflowId) {
 			data.workflowData.staticData =
 				await this.workflowStaticDataService.getStaticDataById(workflowId);
+
+			// The prebuilt workflow holds the static data read before the concurrency
+			// wait. Replace it without marking it as changed, so an unchanged run saves nothing.
+			if (executionWorkflow) {
+				executionWorkflow.staticData = ObservableObject.create(
+					data.workflowData.staticData ?? {},
+					undefined,
+					{ ignoreEmptyOnFirstChild: true },
+				);
+			}
 		}
 
 		// Soft timeout to stop workflow execution after current running node
@@ -1039,6 +1062,7 @@ export class WorkflowRunner {
 						status: jobResult.status,
 						waitTill: jobResult.waitTill,
 						data: createRunExecutionData({
+							startData: { triggerNodeType: jobResult.triggerNodeType },
 							resultData: {
 								runData: {},
 								lastNodeExecuted: jobResult.lastNodeExecuted,

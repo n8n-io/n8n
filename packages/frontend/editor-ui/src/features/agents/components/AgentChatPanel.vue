@@ -31,6 +31,7 @@ import {
 import { createReusableTemplate, useDocumentVisibility, useIntervalFn } from '@vueuse/core';
 import { useI18n } from '@n8n/i18n';
 import {
+	type AgentChatMode,
 	type AgentChatQueueItem,
 	type AgentSessionFile,
 	type AgentBuilderOpenSuspension,
@@ -57,7 +58,6 @@ import type {
 	ChatMessageQueueItem,
 } from '@/features/ai/shared/components/chatMessageQueue.types';
 import { useAttachmentPreviews } from '@/features/ai/shared/composables/useAttachmentPreviews';
-import InstanceAiResourceChip from '@/features/ai/instanceAi/components/InstanceAiResourceChip.vue';
 import { useAgentChatStream } from '../composables/useAgentChatStream';
 import {
 	findTailOpenInteractive,
@@ -68,12 +68,19 @@ import {
 	AGENTS_CHAT_INTERACTION_EXTENSIONS,
 	type AgentsChatInteractionExtension,
 } from '@/features/ai/shared/agentsChat/interactionRegistry';
-import { INTERACTION_EXTENSION_TOOL_NAME } from '@/features/ai/shared/agentsChat/constants';
 import AgentChatEmptyState from './AgentChatEmptyState.vue';
-import type { ChatMessage, ChatMessageAttachment } from '@/features/ai/shared/agentsChat/types';
+import AgentNewTestRunButton from './AgentNewTestRunButton.vue';
+import AgentTestRunChangesNote from './AgentTestRunChangesNote.vue';
+import AgentTestRunToolsNotice from './AgentTestRunToolsNotice.vue';
+import type {
+	ChatMessage,
+	ChatMessageAttachment,
+	ToolCall,
+} from '@/features/ai/shared/agentsChat/types';
 import { resolveFileMimeType } from '@/app/utils/fileUtils';
 import { isFileAcceptedByAccept } from '@/features/ai/shared/utils/fileAccept';
 import AgentChatMessageList from './AgentChatMessageList.vue';
+import InteractiveCard from './interactive/InteractiveCard.vue';
 import AgentChatPlan from './AgentChatPlan.vue';
 import AgentChatTaskStopNotice from './AgentChatTaskStopNotice.vue';
 import SessionFilesList from './SessionFilesList.vue';
@@ -103,8 +110,11 @@ import { useAgentChatTaskControls } from '../composables/useAgentChatTaskControl
 import {
 	getChatAttachmentUrl,
 	getSessionFiles,
+	resetAgentTestRun,
 	type AgentChatChannel,
 } from '../composables/useAgentApi';
+import { useAgentTestRunTools } from '@/features/agents/composables/useAgentTestRunTools';
+import { useAgentSafeTestingFlag } from '@/features/agents/composables/useAgentSafeTestingFlag';
 import { AGENT_ATTACHMENT_URL_KEY } from './agentChatInjectionKeys';
 import ToolApprovalCard from '@/features/ai/shared/components/ToolApprovalCard.vue';
 
@@ -139,6 +149,8 @@ const props = withDefaults(
 		backgroundJobsActive?: boolean;
 		/** `'chat'` (default) talks to the builder's draft/test chat; `'n8n-chat'` talks to the published n8n Chat channel; `'system'` talks to a system agent, such as the n8n Assistant. */
 		channel?: AgentChatChannel;
+		/** Safe-testing execution mode for preview chats (`'test'` or `'live'`). Omitted when the flag is off. */
+		chatMode?: AgentChatMode;
 		/**
 		 * The n8n Chat entry page: centers the empty state and the composer together until a
 		 * new chat gets its first message, and shows that message right away when sent.
@@ -157,12 +169,19 @@ const props = withDefaults(
 		 */
 		clientContext?: () => Record<string, unknown> | undefined;
 		/**
+		 * The resources that a sent message shows, from the client context it
+		 * sends. The `user-message-references` slot renders them.
+		 */
+		messageReferences?: (clientContext: Record<string, unknown> | undefined) => unknown[];
+		/**
 		 * Replaces the default composer placeholder. The placeholders for an open
 		 * question card and for a non-empty queue still take priority.
 		 */
 		placeholder?: string;
 		placeholderPreview?: Readonly<Ref<string | undefined>>;
 		composerHeight?: string;
+		/** The most characters the composer accepts. Without it, the composer default applies. */
+		maxLength?: number;
 		/**
 		 * Shows the attach button of the composer. A host that opens the file
 		 * picker from its own `footer-start` menu sets this to false and calls
@@ -170,6 +189,12 @@ const props = withDefaults(
 		 */
 		showAttachButton?: boolean;
 		attachButtonIcon?: 'paperclip' | 'plus';
+		/**
+		 * When true, a host send made while a card waits for an answer cancels the
+		 * card and steers the run with the message. When false, the send is blocked
+		 * and its text stays as the user's draft, so the card must be answered first.
+		 */
+		steerOpenCards?: boolean;
 		/**
 		 * Card types of the host agent. Only this chat maps and renders them. The
 		 * list is read once, when the panel is set up.
@@ -181,6 +206,10 @@ const props = withDefaults(
 		 * not blocked; use `beforeSend` to refuse them.
 		 */
 		disabled?: boolean;
+		/** Replaces the generic "Thinking" of the thinking blocks. The Assistant sets it. */
+		thinkingLabel?: string;
+		/** Replaces the generic "Session stopped" of a stopped turn. The Assistant sets it. */
+		stoppedLabel?: string;
 	}>(),
 	{
 		visible: true,
@@ -193,14 +222,17 @@ const props = withDefaults(
 		inputDraft: undefined,
 		backgroundJobsActive: false,
 		channel: 'chat',
+		chatMode: undefined,
 		centerEmptyState: false,
 		budgetCards: false,
 		increaseBudget: undefined,
 		clientContext: undefined,
+		messageReferences: undefined,
 		placeholder: undefined,
 		showAttachButton: true,
 		acceptedMimeTypes: undefined,
 		attachButtonIcon: 'paperclip',
+		steerOpenCards: true,
 		interactionExtensions: () => [],
 		disabled: false,
 	},
@@ -233,6 +265,8 @@ const emit = defineEmits<{
 	];
 	/** Each event of the chat stream, as received. A host can keep them for a debug export. */
 	'stream-event': [event: AgentSseEvent];
+	/** The user removed the card of a staged chip. The panel already dropped the chip. */
+	'composer-attachment-removed': [id: string];
 	/**
 	 * The chat posts a new message now, before the server answers, so a refused
 	 * send emits this too. Typed text that cancels an open card emits this, but
@@ -246,6 +280,7 @@ const emit = defineEmits<{
 			isFirstMessage: boolean;
 		},
 	];
+	'new-test-run': [];
 }>();
 
 defineSlots<{
@@ -256,14 +291,11 @@ defineSlots<{
 	/** Content docked above the composer, for example a checklist. */
 	'above-input'?: () => unknown;
 	/**
-	 * Chips at the start of the composer attachment strip. The default content
-	 * shows the chips from `addComposerAttachment`. A host that renders its own
-	 * chips gets them, and a function to remove one, as slot props.
+	 * Chips that the host draws above the attachment cards, for example chips
+	 * with `hostRendered`. The panel shows the other staged chips as cards, in
+	 * one group with the files.
 	 */
-	'composer-attachments'?: (props: {
-		chips: AgentChatComposerChip[];
-		removeChip: (id: string) => void;
-	}) => unknown;
+	'composer-attachments'?: () => unknown;
 	/**
 	 * Controls at the start of the composer footer. `disabled` is true while the
 	 * composer does not take input, as for the built-in attach button.
@@ -277,8 +309,12 @@ defineSlots<{
 	 * `executionId` is the agent execution of the turn, when it is known.
 	 */
 	'message-actions'?: (props: { message: ChatMessage; executionId?: string }) => unknown;
+	/** Content rendered directly below an assistant reply that executed tool calls. */
+	'after-reply'?: (props: { groupId: string; toolCalls: ToolCall[]; complete: boolean }) => unknown;
 	/** Content below the composer. */
 	'input-footer'?: () => unknown;
+	/** The `references` of a user message, for example mentioned workflows. */
+	'user-message-references'?: (props: { message: ChatMessage }) => unknown;
 	/** Content below the composer or an approval card. */
 	'composer-footer'?: () => unknown;
 }>();
@@ -313,6 +349,7 @@ const {
 	fatalError,
 	warnings,
 	loadHistory,
+	clearHistory,
 	sendMessage,
 	stopGenerating,
 	requestTaskStop,
@@ -328,6 +365,7 @@ const {
 	continueSessionId: toRef(props, 'continueSessionId'),
 	newSession: toRef(props, 'newSession'),
 	channel: toRef(props, 'channel'),
+	chatMode: toRef(props, 'chatMode'),
 	onHistoryLoaded: (count) => {
 		if (props.continueSessionId) {
 			emit('continue-loaded', { sessionId: props.continueSessionId, count });
@@ -339,6 +377,7 @@ const {
 	budgetCards: props.budgetCards,
 	interactionExtensions: props.interactionExtensions,
 	onStreamEvent: (event) => emit('stream-event', event),
+	messageReferences: (clientContext) => props.messageReferences?.(clientContext) ?? [],
 });
 
 provide(
@@ -471,8 +510,8 @@ function onChatInputKeydown(event: KeyboardEvent) {
 		!event.isComposing &&
 		event.keyCode !== IME_COMPOSITION_KEYCODE &&
 		!event.repeat &&
-		attachedFiles.value.length > 0 &&
-		removingFiles.value.size === 0
+		hasAttachmentCards.value &&
+		removingAttachments.value.size === 0
 	) {
 		event.preventDefault();
 		event.stopPropagation();
@@ -579,7 +618,7 @@ const {
 	visible: () => props.visible,
 	messages: () => messages.value,
 	requestStop: requestTaskStop,
-	hasPendingApprovals: () => hasPendingApprovals.value,
+	hasPendingApprovals: () => hasDockedCard.value,
 	focusInput,
 });
 
@@ -681,6 +720,22 @@ const pendingApproval = computed(() => {
 const hasPendingApprovals = computed(
 	() => pendingApproval.value !== undefined || backgroundApproval.value !== undefined,
 );
+/**
+ * The open question of the last turn. It takes the place of the composer, as an
+ * approval does. A waiting card stays in the conversation: the workflow answers it.
+ */
+const composerCard = computed(() => {
+	const payload = findTailOpenInteractive(messages.value);
+	if (!payload?.runId || payload.toolName === APPROVAL_TOOL_NAME) return undefined;
+	return payload.toolName === WAIT_TOOL_NAME ? undefined : payload;
+});
+const hasDockedCard = computed(() => hasPendingApprovals.value || composerCard.value !== undefined);
+
+function resumeComposerCard(resumeData: unknown, onAccepted?: () => void) {
+	const card = composerCard.value;
+	if (!card?.runId) return;
+	void resume({ runId: card.runId, toolCallId: card.toolCallId, resumeData }, onAccepted);
+}
 const pendingBackgroundResponses = ref(new Set<string>());
 
 async function respondToBackgroundApproval(
@@ -728,7 +783,9 @@ const backgroundJobRows = computed(() =>
 			label: locale.baseText(
 				job.kind === 'workflow'
 					? 'agents.chat.backgroundTasks.workflow'
-					: 'agents.chat.backgroundTasks.subagent',
+					: job.kind === 'approval'
+						? 'agents.chat.backgroundTasks.approvalFor'
+						: 'agents.chat.backgroundTasks.subagent',
 				{ interpolate: { title: job.title } },
 			),
 			indicator,
@@ -767,17 +824,8 @@ const backgroundElapsed = computed(() => {
 });
 
 const attachedFiles = ref<File[]>([]);
-const removingFiles = ref(new Set<File>());
-
-/** Clear stale removal state only after the draft file list changes. */
-watch(
-	() => [...attachedFiles.value],
-	(files) => {
-		for (const file of removingFiles.value) {
-			if (!files.includes(file)) removingFiles.value.delete(file);
-		}
-	},
-);
+/** Files and chip ids whose card plays its removal. */
+const removingAttachments = ref(new Set<File | string>());
 
 const { previewUrl } = useAttachmentPreviews(() => attachedFiles.value);
 const draftFileKeys = new WeakMap<File, number>();
@@ -794,7 +842,22 @@ function draftFileKey(file: File): number {
 
 /** Host chips need text or files before the message can be sent. */
 const composerAttachments = ref<AgentChatComposerAttachment[]>([]);
-const composerChips = computed(() => composerAttachments.value.map(({ chip }) => chip));
+const cardChips = computed(() =>
+	composerAttachments.value.map(({ chip }) => chip).filter((chip) => !chip.hostRendered),
+);
+const hasAttachmentCards = computed(
+	() => cardChips.value.length > 0 || attachedFiles.value.length > 0,
+);
+
+/** Clear stale removal state only after the draft files or chips change. */
+watch(
+	() => [...attachedFiles.value, ...cardChips.value.map(({ id }) => id)],
+	(items) => {
+		for (const item of removingAttachments.value) {
+			if (!items.includes(item)) removingAttachments.value.delete(item);
+		}
+	},
+);
 const chatInput = useTemplateRef<InstanceType<typeof ChatInputBase>>('chatInput');
 const attachmentGroupRef =
 	useTemplateRef<InstanceType<typeof N8nAttachmentGroup>>('attachmentGroupRef');
@@ -805,6 +868,17 @@ const approvalCards = useTemplateRef<HTMLDivElement>('approvalCards');
 
 function focusInput(options?: FocusOptions) {
 	if (props.visible) chatInput.value?.focus(options);
+}
+
+/** Moves focus to the card that the run waits on, for a host that points the user to it. */
+function focusOpenInteraction() {
+	if (hasOpenApproval.value || composerCard.value) {
+		approvalCards.value?.querySelector<HTMLElement>('button')?.focus();
+		return;
+	}
+	// Any other open card, such as a waiting card, is the last card of the transcript.
+	scrollArea.value?.scrollToBottom();
+	focusInput();
 }
 
 let forceFocusPending = true;
@@ -841,7 +915,7 @@ watch(
 	[
 		showBackgroundJobs,
 		canStopBackgroundJobs,
-		hasPendingApprovals,
+		hasDockedCard,
 		() => props.projectId,
 		() => props.agentId,
 		() => props.continueSessionId,
@@ -878,7 +952,7 @@ watch(
 			cancelled ||
 			disposed ||
 			!props.visible ||
-			hasPendingApprovals.value ||
+			hasDockedCard.value ||
 			document.activeElement !== document.body
 		) {
 			return;
@@ -1048,20 +1122,10 @@ const hasOpenWaitCard = computed(() => openInteractive.value?.toolName === WAIT_
 const hasOpenInteractiveQuestion = computed(
 	() => hasOpenInteraction.value && !hasOpenApproval.value && !hasOpenWaitCard.value,
 );
-
-/**
- * The resume for the open card when its extension answers it with the composer
- * text, or `undefined` to keep cancel-and-steer. Only extension cards can do
- * this, so the built-in cards keep their composer behavior.
- */
-function getExtensionComposerResume(text: string) {
-	const payload = openInteractive.value;
-	if (payload?.toolName !== INTERACTION_EXTENSION_TOOL_NAME || !payload.runId) return undefined;
-	const extension = props.interactionExtensions.find(({ key }) => key === payload.extensionKey);
-	const resumeData = extension?.composerResumeData?.(payload.input, text);
-	if (resumeData === undefined) return undefined;
-	return { runId: payload.runId, toolCallId: payload.toolCallId, resumeData };
-}
+// The host does not let a send steer an open card, so the user must answer or skip it.
+const isWaitingOnOpenCard = computed(
+	() => !props.steerOpenCards && hasOpenInteractiveQuestion.value,
+);
 
 const hasOpenSuspension = computed(
 	() =>
@@ -1085,7 +1149,7 @@ const budgetIncreasePending = ref(false);
 const isRetrying = ref(false);
 const isSubmissionBlocked = computed(
 	() =>
-		removingFiles.value.size > 0 ||
+		removingAttachments.value.size > 0 ||
 		isRetrying.value ||
 		!!editingQueueId.value ||
 		isPreparingToSend.value ||
@@ -1158,10 +1222,6 @@ const showStop = computed(
 );
 
 const chatPlaceholder = computed(() => {
-	if (hasOpenInteractiveQuestion.value) {
-		return locale.baseText('agents.chat.answerQuestionPlaceholder');
-	}
-
 	if (queuedMessages.value.length > 0) {
 		return locale.baseText(
 			isMacOs
@@ -1393,9 +1453,21 @@ function captureTarget(): () => boolean {
 		props.continueSessionId === target.continueSessionId;
 }
 
-async function submitDraft(text: string, files: File[]): Promise<SubmitResult> {
+function shouldClearSubmittedDraft(text: string, staleControlledDraft?: string): boolean {
+	if (inputText.value.trim() === text) return true;
+	return staleControlledDraft !== undefined && inputText.value === staleControlledDraft;
+}
+
+async function submitDraft(
+	text: string,
+	files: File[],
+	options: { staleControlledDraft?: string } = {},
+): Promise<SubmitResult> {
 	if (!text && files.length === 0) return 'rejected';
 	if (isSubmissionBlocked.value) return 'busy';
+	// The open card takes its answer on the card only. A host send, such as a
+	// suggestion, stays as the user's draft.
+	if (isWaitingOnOpenCard.value) return 'busy';
 	// Taken before any await, so a user send made while this hand-off runs cannot claim it.
 	const ownedHandoffPreview = submittingQueuedExternalMessage ? handoffPreview : undefined;
 	if (ownedHandoffPreview) handoffPreview = undefined;
@@ -1403,24 +1475,13 @@ async function submitDraft(text: string, files: File[]): Promise<SubmitResult> {
 	const hadNoMessagesBeforeSend = messages.value.length === 0;
 	const isCurrentTarget = captureTarget();
 
-	const composerResume = text ? getExtensionComposerResume(text) : undefined;
-	if (composerResume) {
-		const result = await resume(composerResume, () => {
-			if (!isCurrentTarget()) return;
-			if (inputText.value.trim() === text) inputText.value = '';
-			consumeQueuedExternalMessage(text);
-			trackSentToN8nChat(hadNoMessagesBeforeSend);
-		});
-		return result === 'busy' ? 'busy' : 'sent';
-	}
-
 	if (hasOpenInteractiveQuestion.value) {
 		if (!text) return 'rejected';
 		// Steering sends the text without the files or the client context.
 		emitMessageSending({ text, files: [] });
 		const result = await cancelAndSteer(text, () => {
 			if (!isCurrentTarget()) return;
-			if (inputText.value.trim() === text) inputText.value = '';
+			if (shouldClearSubmittedDraft(text, options.staleControlledDraft)) inputText.value = '';
 			consumeQueuedExternalMessage(text);
 			trackSentToN8nChat(hadNoMessagesBeforeSend);
 		});
@@ -1431,6 +1492,7 @@ async function submitDraft(text: string, files: File[]): Promise<SubmitResult> {
 		text,
 		files,
 		fromComposer: true,
+		staleControlledDraft: options.staleControlledDraft,
 		handoffPreview: ownedHandoffPreview,
 		clientContext: ownedClientContext,
 	});
@@ -1444,6 +1506,8 @@ interface SendRequest {
 	 * send clears the composer. A host send leaves the composer to the user.
 	 */
 	fromComposer: boolean;
+	/** Controlled draft value before handoff, so an un-flushed `v-model` echo still clears. */
+	staleControlledDraft?: string;
 	/** The bubble a hand-off installed before it was sent. */
 	handoffPreview?: ChatMessage;
 	/** Sent with this message only, on top of the `clientContext` prop. */
@@ -1455,6 +1519,7 @@ async function sendRequest(request: SendRequest): Promise<SubmitResult> {
 		text,
 		files,
 		fromComposer,
+		staleControlledDraft,
 		handoffPreview: ownedHandoffPreview,
 		clientContext: ownedClientContext,
 	} = request;
@@ -1509,7 +1574,7 @@ async function sendRequest(request: SendRequest): Promise<SubmitResult> {
 			queueExpanded.value = false;
 			trackSentToN8nChat(hadNoMessagesBeforeSend);
 			if (!fromComposer) return;
-			if (inputText.value.trim() === text) inputText.value = '';
+			if (shouldClearSubmittedDraft(text, staleControlledDraft)) inputText.value = '';
 			attachedFiles.value = attachedFiles.value.filter((file) => !files.includes(file));
 			composerAttachments.value = composerAttachments.value.filter(
 				(attachment) => !sentAttachments.includes(attachment),
@@ -1571,7 +1636,7 @@ async function onIncreaseBudget(payload: { field: BudgetAmountField; amount: num
 /**
  * Sends a host message without the composer: the user's draft, files, and staged
  * chips stay where they are. Unlike `sendMessageFromOutside`, a blocked send is
- * not queued and does not answer an open card; it returns `'busy'` instead.
+ * not queued and does not cancel an open card; it returns `'busy'` instead.
  */
 async function sendHostMessage(
 	text: string,
@@ -1606,11 +1671,17 @@ async function submitQueuedExternalMessage() {
 	// An empty text is still a send when files are staged with it.
 	if (message === undefined || submittingQueuedExternalMessage || isSubmissionBlocked.value) return;
 
+	const isCurrentTarget = captureTarget();
 	submittingQueuedExternalMessage = true;
 	let result: SubmitResult = 'rejected';
+	const wroteDraft = !handoffPreview;
+	const staleControlledDraft =
+		wroteDraft && props.inputDraft !== undefined ? inputText.value : undefined;
 	try {
-		inputText.value = message;
-		result = await onSubmit();
+		if (wroteDraft) inputText.value = message;
+		result = await submitDraft(message.trim(), [...attachedFiles.value], {
+			staleControlledDraft,
+		});
 	} finally {
 		submittingQueuedExternalMessage = false;
 	}
@@ -1623,6 +1694,9 @@ async function submitQueuedExternalMessage() {
 		firstMessagePreview.value = undefined;
 		// The files stay in the composer as the user's draft now.
 		externalAttachedFiles = [];
+		if (!wroteDraft && isCurrentTarget() && !inputText.value.trim()) {
+			inputText.value = message;
+		}
 	}
 	if (
 		queuedExternalMessage !== undefined &&
@@ -1720,12 +1794,82 @@ function removeComposerAttachment(id: string) {
 	composerAttachments.value = composerAttachments.value.filter((item) => item.chip.id !== id);
 }
 
+function handleChipRemove(id: string) {
+	removeComposerAttachment(id);
+	emit('composer-attachment-removed', id);
+}
+
 // Session files: every channel has the list route.
 const posthog = usePostHog();
 const showSessionFilesToggle = computed(
 	() =>
 		posthog.isFeatureEnabled(AGENT_SANDBOX_FILES_FLAG) === true && Boolean(props.continueSessionId),
 );
+
+const safeTestingFlag = useAgentSafeTestingFlag();
+const isSafeTestingEnabled = computed(() => props.channel === 'chat' && safeTestingFlag.value);
+const testRunConfigKey = computed(() => {
+	if (!isSafeTestingEnabled.value || !props.agentConfig) return '';
+	return JSON.stringify({
+		tools: props.agentConfig.tools ?? [],
+		mcpServers: props.agentConfig.mcpServers ?? [],
+		webSearch: props.agentConfig.config?.webSearch?.enabled ?? false,
+	});
+});
+const { tools: testRunTools, refresh: refreshTestRunTools } = useAgentTestRunTools({
+	projectId: toRef(props, 'projectId'),
+	agentId: toRef(props, 'agentId'),
+	enabled: isSafeTestingEnabled,
+	configKey: testRunConfigKey,
+});
+const isResettingTestRun = ref(false);
+let testRunResetRequest = 0;
+
+// A reset in flight on one chat must not keep the button busy on another.
+watch(
+	() => [props.projectId, props.agentId, props.continueSessionId],
+	() => {
+		testRunResetRequest++;
+		isResettingTestRun.value = false;
+	},
+);
+
+async function onNewTestRun() {
+	if (isResettingTestRun.value || isStreaming.value) return;
+	isResettingTestRun.value = true;
+	const request = ++testRunResetRequest;
+	// The panel can move to another chat while the request runs.
+	const target = {
+		projectId: props.projectId,
+		agentId: props.agentId,
+		sessionId: props.continueSessionId,
+	};
+	const isCurrentTarget = () =>
+		props.projectId === target.projectId &&
+		props.agentId === target.agentId &&
+		props.continueSessionId === target.sessionId;
+	try {
+		// A simulated world belongs to a chat session, so a chat without one has no world.
+		if (target.sessionId) {
+			await resetAgentTestRun(
+				rootStore.restApiContext,
+				target.projectId,
+				target.agentId,
+				target.sessionId,
+			);
+			if (!isCurrentTarget()) return;
+			emit('new-test-run');
+		} else {
+			await clearHistory();
+			if (!isCurrentTarget()) return;
+		}
+		void refreshTestRunTools();
+	} catch (error) {
+		if (isCurrentTarget()) toast.showError(error, locale.baseText('agents.testRun.reset.error'));
+	} finally {
+		if (request === testRunResetRequest) isResettingTestRun.value = false;
+	}
+}
 const sessionFilesOpen = ref(false);
 const sessionFiles = ref<AgentSessionFile[]>([]);
 const sessionFilesLoading = ref(false);
@@ -1812,6 +1956,9 @@ defineExpose({
 	isSubmitting: computed(() => isSubmitting.value),
 	/** The chat waits for the user to answer a card, such as an approval or a question. A waiting card does not count, because the workflow resumes the run. */
 	isAwaitingUserAnswer: computed(() => hasOpenInteraction.value && !hasOpenWaitCard.value),
+	/** The card that the chat waits on is an approval. */
+	isAwaitingUserApproval: computed(() => hasOpenApproval.value),
+	focusOpenInteraction,
 	/** The chat shows a card that the run waits on, including a waiting card. */
 	hasOpenInteraction: computed(() => hasOpenInteraction.value),
 	/** The chat streams, cannot take a send, or waits for the user to answer a card. */
@@ -1943,7 +2090,7 @@ onBeforeUnmount(() => {
 						</div>
 					</N8nAiActivityStepGroup>
 				</div>
-				<div v-if="hasPendingApprovals">
+				<div v-if="hasDockedCard">
 					<AgentChatPlan
 						v-if="currentPlan && showPlanCard && planStopActive"
 						v-model:expanded="planExpanded"
@@ -1954,6 +2101,7 @@ onBeforeUnmount(() => {
 						v-bind="planCardProps"
 						@stop="stopTasks"
 					/>
+					<!-- Approvals in Test Run follow the same card flow: resume keeps the thread's SimulationSession so approved calls stay simulated. -->
 					<div ref="approvalCards" :class="$style.approvalCards" data-testid="agent-chat-approvals">
 						<ToolApprovalCard
 							v-if="pendingApproval"
@@ -1968,6 +2116,12 @@ onBeforeUnmount(() => {
 									resumeData: $event,
 								})
 							"
+						/>
+						<InteractiveCard
+							v-else-if="composerCard"
+							:key="composerCard.toolCallId"
+							:payload="composerCard"
+							@submit="resumeComposerCard"
 						/>
 						<ToolApprovalCard
 							v-else-if="backgroundApproval"
@@ -1989,11 +2143,10 @@ onBeforeUnmount(() => {
 						:block-canvas-shortcuts="false"
 						:placeholder="chatPlaceholder"
 						:placeholder-preview="
-							!hasOpenInteractiveQuestion && queuedMessages.length === 0
-								? props.placeholderPreview
-								: undefined
+							queuedMessages.length === 0 ? props.placeholderPreview : undefined
 						"
 						:composer-height="composerHeight"
+						:max-length="maxLength"
 						:is-streaming="false"
 						:show-stop-button="showStop"
 						show-voice
@@ -2040,45 +2193,26 @@ onBeforeUnmount(() => {
 								"
 							/>
 						</template>
-						<template
-							v-if="
-								attachedFiles.length > 0 ||
-								composerAttachments.length > 0 ||
-								$slots['composer-attachments']
-							"
-							#attachments
-						>
-							<div
-								v-if="composerAttachments.length > 0 || $slots['composer-attachments']"
-								:class="$style.attachmentsStrip"
-							>
-								<slot
-									name="composer-attachments"
-									:chips="composerChips"
-									:remove-chip="removeComposerAttachment"
-								>
-									<InstanceAiResourceChip
-										v-for="chip in composerChips"
-										:key="chip.id"
-										:label="chip.label"
-										:icon="chip.icon"
-										removable
-										:remove-label="
-											locale.baseText('agents.chat.composer.removeChip', {
-												interpolate: { label: chip.label },
-											})
-										"
-										test-id="agent-chat-composer-chip"
-										remove-test-id="agent-chat-composer-chip-remove"
-										@remove="removeComposerAttachment(chip.id)"
-									/>
-								</slot>
+						<template v-if="hasAttachmentCards || $slots['composer-attachments']" #attachments>
+							<div v-if="$slots['composer-attachments']" :class="$style.attachmentsStrip">
+								<slot name="composer-attachments" />
 							</div>
 							<N8nAttachmentGroup
-								v-if="attachedFiles.length > 0"
+								v-if="hasAttachmentCards"
 								ref="attachmentGroupRef"
 								:class="$style.attachmentGroup"
 							>
+								<N8nAttachment
+									v-for="chip in cardChips"
+									:key="chip.id"
+									:file-name="chip.label"
+									:icon="chip.icon"
+									:is-removable="true"
+									data-test-id="agent-chat-composer-chip"
+									@remove-start="removingAttachments.add(chip.id)"
+									@remove="handleChipRemove(chip.id)"
+									@remove-end="removingAttachments.delete(chip.id)"
+								/>
 								<N8nAttachment
 									v-for="file in attachedFiles"
 									:key="draftFileKey(file)"
@@ -2087,9 +2221,9 @@ onBeforeUnmount(() => {
 									:size-bytes="file.size"
 									:src="previewUrl(file)"
 									:is-removable="true"
-									@remove-start="removingFiles.add(file)"
+									@remove-start="removingAttachments.add(file)"
 									@remove="handleFileRemove(file)"
-									@remove-end="removingFiles.delete(file)"
+									@remove-end="removingAttachments.delete(file)"
 								/>
 							</N8nAttachmentGroup>
 						</template>
@@ -2130,7 +2264,14 @@ onBeforeUnmount(() => {
 								/>
 							</N8nTooltip>
 						</template>
-						<template v-if="$slots['composer-actions']" #right-actions>
+						<template v-if="$slots['composer-actions'] || isSafeTestingEnabled" #right-actions>
+							<AgentNewTestRunButton
+								v-if="isSafeTestingEnabled"
+								:require-confirmation="displayedMessages.length > 0"
+								:disabled="isStreaming"
+								:busy="isResettingTestRun"
+								@confirm="onNewTestRun"
+							/>
 							<slot name="composer-actions" />
 						</template>
 					</ChatInputBase>
@@ -2202,6 +2343,10 @@ onBeforeUnmount(() => {
 			<slot name="empty-state">
 				<AgentChatEmptyState :agent-config="agentConfig" :icon="emptyStateIcon" />
 			</slot>
+			<div v-if="isSafeTestingEnabled" :class="$style.testRunNotices">
+				<AgentTestRunToolsNotice v-if="testRunTools.length > 0" :tools="testRunTools" />
+				<AgentTestRunChangesNote v-if="!$slots['empty-state']" />
+			</div>
 			<ReuseInput />
 		</template>
 		<N8nChatScrollArea
@@ -2221,9 +2366,16 @@ onBeforeUnmount(() => {
 					!$slots['inline-offers']
 				"
 			>
-				<slot name="empty-state">
-					<AgentChatEmptyState :agent-config="agentConfig" :icon="emptyStateIcon" />
-				</slot>
+				<div :class="isSafeTestingEnabled ? $style.testRunEmpty : $style.emptyPassthrough">
+					<slot name="empty-state">
+						<AgentChatEmptyState :agent-config="agentConfig" :icon="emptyStateIcon" />
+					</slot>
+					<div v-if="isSafeTestingEnabled" :class="$style.testRunNotices">
+						<AgentTestRunToolsNotice v-if="testRunTools.length > 0" :tools="testRunTools" />
+						<!-- A custom empty state, such as the safe testing one, already explains held changes. -->
+						<AgentTestRunChangesNote v-if="!$slots['empty-state']" />
+					</div>
+				</div>
 			</template>
 			<AgentChatMessageList
 				v-else
@@ -2243,6 +2395,10 @@ onBeforeUnmount(() => {
 				:has-older-messages="hasOlderMessages"
 				:loading-older-messages="isLoadingOlderMessages"
 				:load-older-messages-failed="loadOlderMessagesFailed"
+				:thinking-label="props.thinkingLabel"
+				:stopped-label="props.stoppedLabel"
+				:test-run="props.chatMode === 'test'"
+				:docked-tool-call-id="composerCard?.toolCallId"
 				:task-trace-route="
 					continueSessionId && capabilities.traceLinks ? backgroundTraceRoute : undefined
 				"
@@ -2255,6 +2411,15 @@ onBeforeUnmount(() => {
 			>
 				<template v-if="$slots['message-actions']" #message-actions="actionProps">
 					<slot name="message-actions" v-bind="actionProps" />
+				</template>
+				<template v-if="$slots['after-reply']" #after-reply="replyProps">
+					<slot name="after-reply" v-bind="replyProps" />
+				</template>
+				<template
+					v-if="$slots['user-message-references']"
+					#user-message-references="referenceProps"
+				>
+					<slot name="user-message-references" v-bind="referenceProps" />
 				</template>
 				<!-- Host offers end the transcript, so they share its column and scroll with it. -->
 				<template v-if="stopNotice || $slots['inline-offers']" #status>
@@ -2301,6 +2466,29 @@ onBeforeUnmount(() => {
 .scrollArea {
 	flex: 1;
 	min-height: 0;
+	// Centers the scroll button over the input, which a host panel can move.
+	--n8n-chat-scroll-area--x-offset--end: var(--agent-chat-reserved-end, 0);
+}
+
+/* Without safe testing the wrapper adds no box, so the default empty state keeps its full height. */
+.emptyPassthrough {
+	display: contents;
+}
+
+/* Sizes the empty test run from the scroll area, so its starters sit by the composer. */
+.scrollArea:has(.testRunEmpty) {
+	container-type: size;
+}
+
+.testRunEmpty {
+	display: flex;
+	flex-direction: column;
+	/* The scroll area adds two 1px sentinels around the content; without them the viewport overflows. */
+	min-height: calc(100cqb - var(--chat--input--height, 0px) - 2px);
+
+	.testRunNotices {
+		margin-bottom: var(--spacing--xs);
+	}
 }
 
 .centeredEmpty {
@@ -2318,18 +2506,21 @@ onBeforeUnmount(() => {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--xs);
-	width: 100%;
+	// Same as the messages: centers in the space that a host panel leaves.
+	width: calc(100% - var(--agent-chat-reserved-end, 0px));
 	max-width: var(--agent-chat-max-width, 800px);
 	margin: 0 auto;
+	position: relative;
+	left: calc(var(--agent-chat-reserved-end, 0px) / -2);
 }
 
 .backgroundJobs {
 	min-width: 0;
 
-	--ai-activity-step--height: auto;
-	--ai-activity-step--min-height: var(--height--xl);
-	--ai-activity-step--padding: var(--spacing--xs) var(--spacing--sm);
-	--ai-activity-step--color: var(--text-color);
+	--n8n-ai-activity-step--height: auto;
+	--n8n-ai-activity-step--min-height: var(--height--xl);
+	--n8n-ai-activity-step--padding: var(--spacing--xs) var(--spacing--sm);
+	--n8n-ai-activity-step--color: var(--text-color);
 	background: var(--background--surface);
 	box-shadow: var(--shadow--outline), var(--shadow--xs);
 	border-radius: var(--radius--xs);
@@ -2495,5 +2686,16 @@ onBeforeUnmount(() => {
 }
 .attachmentGroup {
 	margin-block-start: calc(var(--spacing--4xs) * -1);
+}
+
+.testRunNotices {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--xs);
+	width: 100%;
+	max-width: 32rem;
+	margin: 0 auto var(--spacing--sm);
+	padding: 0 var(--spacing--sm);
+	box-sizing: border-box;
 }
 </style>

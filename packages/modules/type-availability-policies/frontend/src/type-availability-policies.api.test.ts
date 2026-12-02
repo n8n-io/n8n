@@ -2,13 +2,17 @@ import type { IRestApiContext } from '@n8n/rest-api-client';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import {
+	createProjectPolicy,
+	deleteProjectPolicy,
 	fetchCredentialTypeSummaries,
 	fetchCredentialTypeUsage,
 	fetchInstanceAccess,
 	fetchInstancePolicy,
 	fetchNodeTypeSummaries,
 	fetchNodeTypeUsage,
-	saveInstancePolicy,
+	fetchProjectPolicies,
+	fetchProjectPolicyByKind,
+	setInstanceTypeAccess,
 } from './type-availability-policies.api';
 
 const { makeRestApiRequest, get } = vi.hoisted(() => ({
@@ -43,16 +47,74 @@ describe('instance policy requests', () => {
 	});
 
 	it.each([
-		['node', '/node-type-policies/instance'],
-		['credential', '/credential-type-policies/instance'],
-	] as const)('saves the %s policy to %s with its version', async (kind, endpoint) => {
-		await saveInstancePolicy(context, kind, { rules: [], defaultAction: 'deny', version: 3 });
+		['node', '/node-type-policies/instance/access'],
+		['credential', '/credential-type-policies/instance/access'],
+	] as const)(
+		'sends the access changes of the %s types to %s with the version',
+		async (kind, endpoint) => {
+			const body = { changes: [{ type: 'a', access: 'deny' as const }], version: 3 };
 
-		expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'PUT', endpoint, {
-			rules: [],
-			defaultAction: 'deny',
-			version: 3,
+			await setInstanceTypeAccess(context, kind, body);
+
+			expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'PATCH', endpoint, body);
+		},
+	);
+});
+
+describe('project policy requests', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	it('reads the team projects with their policy state', async () => {
+		await fetchProjectPolicies(context);
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'GET', '/project-policies');
+	});
+
+	it('adds a policy to one project', async () => {
+		await createProjectPolicy(context, 'project-1');
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'POST', '/project-policies', {
+			projectId: 'project-1',
 		});
+	});
+
+	it('reads both kinds of a project policy', async () => {
+		const node = { scopeId: 'n', rules: [], defaultAction: 'allow', version: 4 };
+		const credential = { scopeId: 'c', rules: [], defaultAction: 'allow', version: 0 };
+		makeRestApiRequest.mockResolvedValueOnce(node).mockResolvedValueOnce(credential);
+
+		await expect(fetchProjectPolicyByKind(context, 'project-1')).resolves.toEqual({
+			node,
+			credential,
+		});
+		expect(makeRestApiRequest).toHaveBeenNthCalledWith(
+			1,
+			context,
+			'GET',
+			'/projects/project-1/node-type-policies/project',
+		);
+		expect(makeRestApiRequest).toHaveBeenNthCalledWith(
+			2,
+			context,
+			'GET',
+			'/projects/project-1/credential-type-policies/project',
+		);
+	});
+
+	it('deletes a project policy with the versions it read', async () => {
+		await deleteProjectPolicy(context, 'project-1', {
+			nodeTypesVersion: 4,
+			credentialTypesVersion: 0,
+		});
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'DELETE',
+			'/project-policies/project-1',
+			{ nodeTypesVersion: 4, credentialTypesVersion: 0 },
+		);
 	});
 });
 
@@ -68,6 +130,18 @@ describe('instance access requests', () => {
 			context,
 			'GET',
 			'/credential-type-policies/instance/access',
+			undefined,
+		);
+	});
+
+	it('asks for the community nodes that are not installed in the query', async () => {
+		await fetchInstanceAccess(context, 'node', { includeUninstalledCommunityTypes: true });
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'GET',
+			'/node-type-policies/instance/access',
+			{ includeUninstalledCommunityTypes: true },
 		);
 	});
 

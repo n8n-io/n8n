@@ -1,5 +1,9 @@
 import { ModelStreamStallError, type Workspace } from '@n8n/agents';
-import { ASSISTANT_TRACE_EVENT, ASSISTANT_WORKFLOWS_ARCHIVED_EVENT } from '@n8n/api-types';
+import {
+	ASSISTANT_TRACE_EVENT,
+	ASSISTANT_WORKFLOWS_ARCHIVED_EVENT,
+	type InstanceAiEvent,
+} from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { GlobalConfig } from '@n8n/config';
 import type { User, UserRepository } from '@n8n/db';
@@ -14,10 +18,12 @@ import type {
 	SystemAgentSandboxFiles,
 	SystemAgentStartTurn,
 } from '@/modules/agents/system-agents/system-agent.types';
+import type { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
 import type { TelemetryProxy } from '@n8n/backend-services';
 
 import type { InstanceAiCreditService } from '../../instance-ai-credit.service';
 import { InstanceAiErrorReporterService } from '../../instance-ai-error-reporter.service';
+import { buildThreadArtifactsBlock, buildThreadContextBlock } from '../../internal-messages';
 import type { InstanceAiSettingsService } from '../../instance-ai-settings.service';
 import type { InstanceAiAdapterService } from '../../instance-ai.adapter.service';
 import type { AssistantAgentFactory } from '../../turn-setup/assistant-agent.factory';
@@ -34,6 +40,7 @@ import { QuotaExhaustedStreamError } from '../../turn-setup/assistant-credits';
 import { AssistantTurnOverrides } from '../../turn-setup/assistant-turn-overrides';
 import { QUOTA_EXHAUSTED_USER_MESSAGE } from '../../user-facing-errors';
 import { AssistantAgentProvider, FILES_ONLY_MESSAGE } from '../assistant-agent.provider';
+import type { AssistantRunDebugService } from '../assistant-run-debug.service';
 import type { AssistantThreadTabsService } from '../assistant-thread-tabs.service';
 import type { AssistantTurnTrace, AssistantTurnTracer } from '../assistant-turn-trace';
 import type { AssistantClientRequest } from '../assistant-turn-options';
@@ -105,6 +112,10 @@ function setup() {
 	// The real default, so that the tests see "no override" unless a test sets one.
 	const turnOverrides = new AssistantTurnOverrides();
 	const telemetry = mock<TelemetryProxy>();
+	const runDebug = mock<AssistantRunDebugService>();
+	runDebug.stepHooksForTurn.mockReturnValue(undefined);
+	const turnEvents = mock<SystemAgentTurnEventsService>();
+	turnEvents.readRecentHostEvents.mockResolvedValue([]);
 	const provider = new AssistantAgentProvider(
 		logger,
 		mock<GlobalConfig>({ ai: {} }),
@@ -121,12 +132,16 @@ function setup() {
 		userRepository,
 		turnOverrides,
 		telemetry,
+		runDebug,
+		turnEvents,
 	);
 	return {
+		turnEvents,
 		userRepository,
 		provider,
 		telemetry,
 		turnOverrides,
+		runDebug,
 		sentry,
 		errorReporter,
 		adapterService,
@@ -169,6 +184,7 @@ function startTurn(
 		resourceId: 'system-chat:user-1',
 		abortSignal: new AbortController().signal,
 		emitHostEvent: vi.fn(),
+		emitTransientHostEvent: vi.fn(),
 		memory: mock<SystemAgentStartTurn['memory']>(),
 		checkpointStore: mock<SystemAgentStartTurn['checkpointStore']>(),
 		sessionGrants: mock<SystemAgentStartTurn['sessionGrants']>(),
@@ -198,23 +214,23 @@ function startTurn(
 }
 
 describe('AssistantAgentProvider', () => {
-	describe('authorize', () => {
+	describe('authorizeUser', () => {
 		it('requires the Assistant message scope and an enabled Assistant', async () => {
 			const { provider, settingsService } = setup();
 			vi.mocked(hasGlobalScope).mockReturnValue(true);
 
-			await expect(provider.authorize(user)).resolves.toBe(true);
+			await expect(provider.authorizeUser(user)).resolves.toBe(true);
 			expect(hasGlobalScope).toHaveBeenCalledWith(user, 'instanceAi:message');
 
 			settingsService.isAgentEnabled.mockReturnValue(false);
-			await expect(provider.authorize(user)).resolves.toBe(false);
+			await expect(provider.authorizeUser(user)).resolves.toBe(false);
 		});
 
 		it('refuses a user without the Assistant message scope', async () => {
 			const { provider } = setup();
 			vi.mocked(hasGlobalScope).mockReturnValue(false);
 
-			await expect(provider.authorize(user)).resolves.toBe(false);
+			await expect(provider.authorizeUser(user)).resolves.toBe(false);
 		});
 	});
 
@@ -232,6 +248,37 @@ describe('AssistantAgentProvider', () => {
 			runId: expect.stringMatching(/^run_/),
 			messageGroupId: expect.stringMatching(/^mg_/),
 			request: { timeZone: 'UTC' },
+		});
+	});
+
+	describe('readMessageReferences', () => {
+		it('reads the resources that the stored model input of a user turn attached', () => {
+			const { provider } = setup();
+			const attachments = [
+				{ type: 'workflow' as const, id: 'wf-1', name: 'Uptime monitor' },
+				{ type: 'agent' as const, id: 'agent-1', name: 'Support agent', projectId: 'project-1' },
+			];
+			const threadContext = buildThreadContextBlock([
+				buildThreadArtifactsBlock(undefined, attachments),
+			]);
+
+			expect(
+				provider.readMessageReferences({
+					role: 'user',
+					content: [{ type: 'text', text: `${threadContext}\n\nCompare them` }],
+				}),
+			).toEqual(attachments);
+		});
+
+		it('reads nothing from a message without attached resources', () => {
+			const { provider } = setup();
+
+			expect(
+				provider.readMessageReferences({
+					role: 'user',
+					content: [{ type: 'text', text: 'Compare them' }],
+				}),
+			).toEqual([]);
 		});
 	});
 
@@ -253,6 +300,25 @@ describe('AssistantAgentProvider', () => {
 			user_id: 'user-1',
 			thread_id: 'thread-1',
 			runtime: 'agents',
+		});
+	});
+
+	it('sends the run end when a stop cancels a run that waits on a card', () => {
+		const { provider, telemetry } = setup();
+
+		void provider.onUserStoppedTurn({
+			agentId: 'assistant',
+			threadId: 'thread-1',
+			userId: 'user-1',
+			suspendedHostMetadata: { assistantTurn: { runId: 'run-1', messageGroupId: 'mg-1' } },
+		});
+
+		expect(telemetry.track).toHaveBeenLastCalledWith('instance_ai_run_finished', {
+			thread_id: 'thread-1',
+			run_id: 'run-1',
+			runtime: 'agents',
+			user_id: 'user-1',
+			status: 'cancelled',
 		});
 	});
 
@@ -342,6 +408,62 @@ describe('AssistantAgentProvider', () => {
 				id: 'wf-1',
 				name: 'Digest',
 			});
+		});
+
+		it('reads back the setup checklists of earlier turns under the ones of this turn', async () => {
+			const { provider, turnEnvironment, turnEvents } = setup();
+			const slack = {
+				id: 'wf-1:credential:slackApi',
+				kind: 'credential',
+				credentialType: 'slackApi',
+			};
+			turnEvents.readRecentHostEvents.mockResolvedValue([
+				{ workflowId: 'wf-1', items: [] },
+				{ workflowId: 'wf-2', items: [] },
+			]);
+			await provider.prepareTurn(startTurn());
+
+			const runtime: AssistantTurnRuntime = turnEnvironment.create.mock.calls[0][1];
+			runtime.eventBus.publish('thread-1', {
+				type: 'setup-items',
+				runId: 'run-1',
+				agentId: 'agent-1',
+				payload: { workflowId: 'wf-1', items: [slack] },
+			} as InstanceAiEvent);
+
+			await expect(runtime.readSetupItemsSnapshots()).resolves.toEqual([
+				{ workflowId: 'wf-2', items: [] },
+				{ workflowId: 'wf-1', items: [slack] },
+			]);
+			expect(turnEvents.readRecentHostEvents).toHaveBeenCalledWith(
+				'assistant',
+				user,
+				'thread-1',
+				'setup-items',
+				20,
+			);
+		});
+
+		it('reads back the checklists of this turn when earlier turns cannot be read', async () => {
+			const { provider, turnEnvironment, turnEvents, logger } = setup();
+			turnEvents.readRecentHostEvents.mockRejectedValue(new Error('db down'));
+			await provider.prepareTurn(startTurn());
+
+			const runtime: AssistantTurnRuntime = turnEnvironment.create.mock.calls[0][1];
+			runtime.eventBus.publish('thread-1', {
+				type: 'setup-items',
+				runId: 'run-1',
+				agentId: 'agent-1',
+				payload: { workflowId: 'wf-1', items: [] },
+			} as InstanceAiEvent);
+
+			await expect(runtime.readSetupItemsSnapshots()).resolves.toEqual([
+				{ workflowId: 'wf-1', items: [] },
+			]);
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Failed to read the setup checklists of earlier turns',
+				{ threadId: 'thread-1', error: 'db down' },
+			);
 		});
 
 		it('logs and continues when the artifact tab cannot be stored', async () => {
@@ -644,6 +766,7 @@ describe('AssistantAgentProvider', () => {
 				resourceId: start.resourceId,
 				abortSignal: start.abortSignal,
 				emitHostEvent: start.emitHostEvent,
+				emitTransientHostEvent: start.emitTransientHostEvent,
 				memory: start.memory,
 				checkpointStore: start.checkpointStore,
 				sessionGrants: start.sessionGrants,
@@ -699,18 +822,6 @@ describe('AssistantAgentProvider', () => {
 					metadata,
 				);
 			}
-
-			it('keeps every approval card on the first turn of an agent subject', async () => {
-				const { provider, turnEnvironment } = setup();
-				const { turn } = agentTurn({ id: 'agent-1' });
-
-				await provider.prepareTurn(turn);
-
-				expect(turnEnvironment.create).toHaveBeenCalledWith(
-					expect.objectContaining({ attachesAgent: true }),
-					expect.anything(),
-				);
-			});
 
 			it('does not bind an agent that is only attached to the message', async () => {
 				const { provider } = setup();
@@ -957,6 +1068,144 @@ describe('AssistantAgentProvider', () => {
 			);
 		});
 
+		describe('settled turn telemetry', () => {
+			const scope = { thread_id: 'thread-1', runtime: 'agents' };
+			const text = (delta: string) => ({ type: 'text-delta', delta }) as never;
+
+			it('sends the reply and the run events of a completed turn', async () => {
+				const { provider, telemetry } = setup();
+
+				const handle = await provider.prepareTurn(startTurn());
+				handle.onChunk?.(text('Your digest '));
+				handle.onChunk?.(text('is ready.'));
+				await handle.onSettled?.({ executionId: 'exec-1', status: 'completed' });
+
+				expect(telemetry.track.mock.calls).toEqual([
+					['Builder sent message', { ...scope, message: 'Your digest is ready.' }],
+					['Builder satisfied user intent', scope],
+					[
+						'instance_ai_run_finished',
+						{
+							...scope,
+							run_id: 'run-1',
+							model_id: 'anthropic/claude-sonnet',
+							status: 'completed',
+							user_id: user.id,
+						},
+					],
+				]);
+			});
+
+			it('sends only the text before the card of a suspended turn', async () => {
+				const { provider, telemetry } = setup();
+
+				const handle = await provider.prepareTurn(startTurn());
+				handle.onChunk?.(text('One question first.'));
+				await handle.onSettled?.({ executionId: 'exec-1', status: 'suspended' });
+
+				expect(telemetry.track.mock.calls).toEqual([
+					[
+						'Builder sent message',
+						{ ...scope, message: 'One question first.', is_intermediate: true },
+					],
+				]);
+			});
+
+			it('sends only the run end of a cancelled turn, with the prompt version of the turn', async () => {
+				const { provider, telemetry, environment } = setup();
+				Object.assign(environment.orchestrationContext, {
+					promptConfiguration: { version: 'concise@1' },
+				});
+
+				const handle = await provider.prepareTurn(startTurn());
+				await handle.onSettled?.({ executionId: 'exec-1', status: 'cancelled' });
+
+				expect(telemetry.track.mock.calls).toEqual([
+					[
+						'instance_ai_run_finished',
+						expect.objectContaining({ ...scope, status: 'cancelled', prompt_version: 'concise@1' }),
+					],
+				]);
+			});
+
+			it('sends the run end of a turn that fails before it starts', async () => {
+				const { provider, telemetry, turnEnvironment } = setup();
+				turnEnvironment.create.mockRejectedValue(new Error('No sandbox'));
+				const run = { ...scope, run_id: 'run-1', user_id: user.id };
+
+				await expect(provider.prepareTurn(startTurn())).rejects.toThrow('No sandbox');
+
+				expect(telemetry.track.mock.calls).toEqual([
+					['instance_ai_run_finished', { ...run, status: 'error' }],
+					[
+						'Builder generation errored',
+						{ ...run, error_message: 'No sandbox', error_source: 'exception' },
+					],
+				]);
+			});
+
+			it.each([
+				['stream', true],
+				['exception', false],
+			] as const)('sends the error of a turn that errored (%s)', async (source, inStream) => {
+				const { provider, telemetry } = setup();
+				const error = new Error('Model overloaded');
+				const run = {
+					...scope,
+					run_id: 'run-1',
+					model_id: 'anthropic/claude-sonnet',
+					user_id: user.id,
+				};
+
+				const handle = await provider.prepareTurn(startTurn());
+				if (inStream) handle.onChunk?.({ type: 'error', error } as never);
+				await handle.onSettled?.({ executionId: 'exec-1', status: 'errored', error });
+
+				expect(telemetry.track.mock.calls).toEqual([
+					['instance_ai_run_finished', { ...run, status: 'error' }],
+					[
+						'Builder generation errored',
+						{ ...run, error_message: 'Model overloaded', error_source: source },
+					],
+				]);
+			});
+
+			it('sends the preferences that the turn put into the conversation', async () => {
+				const { provider, telemetry, input } = setup();
+				input.aiPreferencesTurn = {
+					block: '<preferences />',
+					payload: {
+						preferences: [{ id: 'pref-1', scope: 'user' }],
+						renderedLength: 15,
+						injectedThisTurn: true,
+					} as NonNullable<AssistantTurnInput['aiPreferencesTurn']>['payload'],
+				};
+
+				const handle = await provider.prepareTurn(startTurn());
+				handle.onChunk?.({
+					type: 'finish',
+					finishReason: 'stop',
+					usage: { promptTokens: 100, completionTokens: 20, totalTokens: 120 },
+				} as never);
+				await handle.onSettled?.({ executionId: 'exec-1', status: 'suspended' });
+
+				expect(telemetry.track.mock.calls).toEqual([
+					[
+						TELEMETRY_EVENT.CONTEXT.PREFERENCES_APPLIED_TO_TURN,
+						expect.objectContaining({
+							...scope,
+							user_id: user.id,
+							run_id: 'run-1',
+							count: 1,
+							preference_ids: ['pref-1'],
+							turn_latency_ms: expect.any(Number),
+							turn_token_count: 100,
+						}),
+					],
+				]);
+			});
+		});
+
 		describe('"Builder asked for input" telemetry', () => {
 			function card(requestId: string, extra: Record<string, unknown> = {}) {
 				return { requestId, message: 'Delete the workflow?', severity: 'destructive', ...extra };
@@ -984,6 +1233,7 @@ describe('AssistantAgentProvider', () => {
 					resourceId: start.resourceId,
 					abortSignal: start.abortSignal,
 					emitHostEvent: start.emitHostEvent,
+					emitTransientHostEvent: start.emitTransientHostEvent,
 					memory: start.memory,
 					checkpointStore,
 					sessionGrants: start.sessionGrants,
@@ -1118,6 +1368,7 @@ describe('AssistantAgentProvider', () => {
 					resourceId: start.resourceId,
 					abortSignal: start.abortSignal,
 					emitHostEvent: start.emitHostEvent,
+					emitTransientHostEvent: start.emitTransientHostEvent,
 					memory: start.memory,
 					checkpointStore: start.checkpointStore,
 					sessionGrants: start.sessionGrants,
@@ -1467,6 +1718,7 @@ describe('AssistantAgentProvider', () => {
 				resourceId: start.resourceId,
 				abortSignal: start.abortSignal,
 				emitHostEvent: start.emitHostEvent,
+				emitTransientHostEvent: start.emitTransientHostEvent,
 				memory: start.memory,
 				checkpointStore: start.checkpointStore,
 				sessionGrants: start.sessionGrants,
@@ -1616,6 +1868,7 @@ describe('AssistantAgentProvider', () => {
 					resourceId: start.resourceId,
 					abortSignal: start.abortSignal,
 					emitHostEvent: start.emitHostEvent,
+					emitTransientHostEvent: start.emitTransientHostEvent,
 					memory: start.memory,
 					checkpointStore: start.checkpointStore,
 					sessionGrants: start.sessionGrants,
@@ -1729,6 +1982,7 @@ describe('AssistantAgentProvider', () => {
 						resourceId: start.resourceId,
 						abortSignal: start.abortSignal,
 						emitHostEvent: start.emitHostEvent,
+						emitTransientHostEvent: start.emitTransientHostEvent,
 						memory: start.memory,
 						checkpointStore: start.checkpointStore,
 						sessionGrants: start.sessionGrants,

@@ -60,7 +60,18 @@ the Assistant's text. In a long thread it sees the newest messages. From the
 part before them it sees only what the user wrote, up to a budget of messages
 and characters. A limit that the user set there stays in view while it fits
 the budget. A note tells the judge when older messages are left out. Of a long
-message it sees only the end.
+message it sees only the end. `pnpm eval:approval-judge` measures the judge on
+a directory of cases (see the evaluations README).
+
+The trace of a run shows the mode as `approval_mode` in the metadata of its
+root run and its `agent: orchestrator` run: `manual`, `auto`, or `unavailable`
+when the flag is off. In Auto, each reviewed approval adds an `approval: review`
+run to the trace, with the tag `approval-review`. Its metadata has `tool_name`,
+`approval_route` (`always-ask`, `low-risk` or `judge`), `approval_decision`
+(`approve` or `ask`), `approval_decided_by` (`rule` or `judge`),
+`approval_judge_failed`, and `tool_call_id` when the call has one. Its output
+adds `approval_reason`. A decision that the judge model made also has its
+`llm: approval-judge` run. A review that failed before the model call has none.
 
 ### Approval copy
 
@@ -99,6 +110,7 @@ keep their explicit pattern. `like` matches case; `ilike` ignores case.
 | `list_data_tables`, `get_data_table_schema`, `query_data_table` | single-purpose |
 | `change_data_tables` | 8 change actions in one batch |
 | `list_projects`, `list_tags`, `tag_workflow`, `cleanup_test_executions`, `list_folders`, `create_folder`, `delete_folder`, `move_workflow_to_folder` | single-purpose |
+| `create_app`, `list_apps`, `get_app`, `open_app`, `list_app_bindings`, `bind_app_resource`, `unbind_app_resource`, `commit_app`, `discard_app_changes` | single-purpose |
 | `workflow_builder_executions` | 8 |
 | `list_credentials`, `search_credential_types`, `setup_credentials`, `test_credential`, `delete_credential`, `update_credential_description` | single-purpose |
 | `mcp-servers` | 4 |
@@ -109,7 +121,6 @@ keep their explicit pattern. `like` matches case; `ilike` ignores case.
 | `n8n-docs` | 3 |
 | `agent-context` | 13 lookup types |
 | `skills` | 5 (8 when Skill Sync is on) |
-| `apps` | 6 |
 | `workflow_builder_build_workflow`, `ask_user`, `parse-file`, `import-files`, `search_models`, `search_nodes`, `get_node_types`, `get_node_parameter_options`, `execute_node` | single-purpose |
 
 ## Orchestration Tools
@@ -329,9 +340,7 @@ of guessable by comparing per-scope counts.
 `folder` (`{ id, name, path }`) is the workflow's folder with its root-relative
 path (`Clients/Acme`). Folder names cannot contain `/`, so `path` is
 unambiguous. Absent for root-level workflows, and absent on every row
-while folder exploration is off for the run (PostHog flag
-`110_instance_ai_folder_exploration`, force-on via
-`N8N_INSTANCE_AI_FOLDER_EXPLORATION_ENABLED`).
+while folder exploration is off for the run.
 
 `folderResolution` (`{ requested, reason, candidates }`) is present only when a
 requested folder did not resolve. `workflows` is then empty on purpose, and
@@ -486,7 +495,7 @@ test or workflow execution passed. Failed connection checks appear in `validatio
 Validation and destination approval run before the announcement. The agent follows
 the returned guidance for errors, denials, or approvals. Explicit
 `preferNewCredentials` requests use the selection card. Existing cards keep their
-`apply`, `test-trigger`, and decline paths.
+`apply` and decline paths.
 
 Each new user turn carries a `<workflow-setup-state>` block with current saved
 state and items that settled since the previous look. This observation does not
@@ -505,7 +514,7 @@ the host adds a private `workflow-test-request` block that identifies the target
 If required setup remains open, the agent reports those items and ends the turn
 without a run. Otherwise, it runs the saved workflow through `workflow_builder_executions(action="run")`, inspects
 the output, and reports the test result in chat. Execution approval policy still
-applies. The new panel does not use the wizard's trigger-test resume loop.
+applies.
 
 ### `publish_workflow`
 
@@ -863,10 +872,7 @@ Cancel a running execution.
 
 ## Credential tools
 
-Both builders use these five tools. The instance PostHog flag
-`120_credential_descriptions` controls description fields and selection
-guidance. Only boolean `true` enables them. When the flag is false or missing,
-`list_credentials` omits `description`, including managed entries.
+Both builders use these five tools.
 
 > **Security note**: The agent never handles raw credential secrets. Credential
 > creation and secret configuration is done through the n8n frontend UI (via
@@ -904,7 +910,7 @@ Pass `credentialId` and `description`.
 The description is a required string. It is trimmed and limited to 512 characters. Pass a blank string to clear it.
 Returns `{ success: true }`.
 
-The tool is available when credential descriptions are enabled. The user must have
+The user must have
 `credential:update` permission, and the credential must belong to the conversation's project.
 Managed credentials allow description updates. Description updates remain available on protected instances.
 The operation keeps credential secrets, names, and types unchanged.
@@ -922,7 +928,10 @@ Permanently delete a credential. **Irreversible** — HITL confirmation required
 
 ### `search_credential_types`
 
-Search available credential types by name or description.
+Search available credential types by type name, display name, or API host.
+The tool matches each word of the query and returns the types that match the
+most words. A host or URL word (`api.x.ai`) finds the types that the
+`PREFER_PREDEFINED_CREDENTIAL` build check maps to that host.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
@@ -1324,11 +1333,16 @@ adds one of two versions:
 | `delimiter` | string | no | — | One-character CSV delimiter override |
 | `startRow` | number | no | 0 | Pagination offset for tabular data |
 | `maxRows` | number | no | 20 | Tabular rows to return, from 1 to 100 |
+| `startChar` | number | no | 0 | Character offset for text-like or non-tabular JSON content |
+| `maxChars` | number | no | 40000 | Characters to return for text-like or non-tabular JSON content, from 1 to 40000 |
 
-Tabular results contain normalized column metadata, rows, row counts,
-pagination, truncation state, and warnings. Text-like results contain extracted
-content and can include a title or page count. All results identify the source
-attachment and can contain an error.
+Tabular results (CSV, TSV, XLSX, and flat JSON arrays of flat objects) contain
+normalized column metadata, rows, row counts, pagination (`nextStartRow`),
+truncation state, and warnings. Non-tabular JSON (objects, nested structures,
+primitive arrays, or arrays outside tabular limits) and text-like formats
+contain extracted `content`, `totalChars`, truncation state, `nextStartChar`
+when more characters remain, and can include a title or page count. All results
+identify the source attachment and can contain an error.
 
 ## `import-files`
 
@@ -1479,22 +1493,65 @@ carries *what* it does.
 
 ---
 
-## `apps` *(conditional)*
+## `send_feedback` *(conditional)*
+
+Send a short report to the n8n team when the agent is not sure how to do
+something, a tool or n8n behaves wrong, or n8n cannot do what the user needs.
+Present when the adapter wires `agentFeedbackService` and the instance shares
+data (`allowSendingParameterValues` is not `false`). The CLI adapter wires the
+service only when telemetry is on (`N8N_DIAGNOSTICS_ENABLED`), because the report
+goes out only as a telemetry event. The report is agent-written text, so the
+tool is not registered when data sharing is off. When the tool is absent, the
+system prompt omits the feedback section too.
+Always loaded, because the agent needs it at the moment it is stuck.
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `category` | `'unsure' \| 'bug' \| 'missing_capability' \| 'confusing_tool' \| 'other'` | yes | What kind of problem it is |
+| `severity` | `'blocked' \| 'workaround' \| 'minor'` | yes | How much the problem affected the task |
+| `summary` | string | yes | The goal, what the agent tried, and where it got stuck. The CLI adapter redacts it, then cuts it to 1,000 characters |
+| `toolName` | string | no | The tool that the report is about |
+
+The tool does not suspend and nothing replies. It always returns
+`{ ok: true, message }`, and the message tells the agent to continue. A run
+sends at most 3 reports. Later calls return the same result and send nothing.
+A resume rebuilds the agent and starts a new count.
+
+The CLI adapter tracks the `AI Assistant sent feedback` telemetry event. It
+removes secrets and personal data from the summary and the tool name before it
+cuts them, so a secret that crosses the cut is still found. LangSmith records the
+call as a normal tool span, so traces show the reports too.
+
+The system prompt carries the judgment of *when* to call it (see
+`getFeedbackSection` in `agent/system-prompt.ts`).
+
+---
+
+## App tools *(conditional)*
 
 Build n8n Apps. Present only when the apps module is active, the run has a
 bound project and the sandbox is available. The adapter wires `appService`, and
-the turn setup removes it without a sandbox, so the tool, the `app-builder`
-skill and the `<app-targets>` block share one gate. Deferred: the tool is in the
-default `tools` tool group, which the skill lists in `recommended_tool_groups`.
+the turn setup removes it without a sandbox, so the tools, the `app-builder`
+skill and the `<app-targets>` block share one gate. Deferred: the tools are in
+the `apps` tool group, which the skill lists in `recommended_tool_groups`.
 
-| Action | Scope | Description |
-|--------|-------|-------------|
-| `create` | `app:create` | Create an app in the bound project and open it. The first app of a thread uses the pending app id from thread metadata |
-| `list` | `app:list` | Apps of the bound project (at most 50), optionally filtered by name |
-| `get` | `app:read` | App state |
-| `open` | `app:read` | Put the draft source into `apps/<appId>` in the sandbox workspace. Keeps a folder that is already open |
-| `commit` | `app:update` | Save the folder as one version and wait for its build |
-| `discard` | `app:read` | Replace the folder with the current draft. Keeps `node_modules` |
+| Tool | Scope | Description |
+|------|-------|-------------|
+| `create_app` | `app:create` | Suspend with an editable blueprint. After approval, create the app in the bound project. Does not open it. The first app of a thread uses the pending app id from thread metadata |
+| `list_apps` | `app:list` | Apps of the bound project (at most 50), optionally filtered by name |
+| `get_app` | `app:read` | App state |
+| `open_app` | `app:read` | Put the draft source into `apps/<appId>` in the sandbox workspace. Keeps a folder that is already open |
+| `list_app_bindings` | `app:read` | The bindings of the draft, with resource names and generated `types` |
+| `bind_app_resource` | `app:update` | Add a binding, or replace the binding with the same key. Saves a new version |
+| `unbind_app_resource` | `app:update` | Remove a binding by its key. Saves a new version |
+| `commit_app` | `app:update` | Save the folder as one version and wait for its build |
+| `discard_app_changes` | `app:read` | Replace the folder with the current draft. Keeps `node_modules` |
+
+Only `create_app` suspends. The plan card shows the app title only. When the
+namespace is too long for the instance, n8n cuts it. When the namespace is taken, n8n
+uses the next free numbered namespace (`todos-2`, `todos-3` and so on), within
+the namespace length limit of the instance. When all of them are taken, the tool
+returns an error result.
 
 The model edits the folder with the workspace tools and runs `npm ci` and
 `npm run build` there before it commits. The source moves in and out of the
@@ -1505,12 +1562,12 @@ commit is based on that version, so a draft that changed since then fails the
 commit with a conflict and the folder stays. A commit leaves out
 `node_modules` and `dist`, and n8n builds the version again.
 
-`create` and every commit add the app to the thread metadata key
-`instanceAiAppTargets`. Reads and opens do not. A thread can build several
+`create_app`, `open_app`, `commit_app` and every binding change add the app to
+the thread metadata key `instanceAiAppTargets`. Reads and `discard_app_changes` do not. A thread can build several
 apps. On each user turn the `<app-targets>` block names these apps. They also
 report the app as an `app` artifact through `onArtifactChanged`, so the thread
-shows the app's tab. The `create` and commit results include `app` (`id`,
-`name`, `projectId`) for the frontend.
+shows the app's tab. The `create_app` and `commit_app` results include `app`
+(`id`, `name`, `projectId`) for the frontend.
 
 Errors return `{ error }`.
 
@@ -1634,6 +1691,9 @@ The `type` field selects one lookup. Supported values are `agents`, `config-sche
 return one body at a time. Session lookup supports status, origin, date, and
 cursor filters.
 
+For a `skill` lookup, use `referencePaths` to read text files. If a file has
+`nextOffset`, pass it as `referenceOffset` with only that path in `referencePaths`.
+
 By default, a `session` lookup returns a compact transcript. Long values are
 cut and the oldest turns of a long session are left out. Set
 `maxToolValueLength` to get every turn with complete text, in pages. Each tool
@@ -1657,8 +1717,8 @@ permission checks and name rules apply. It reports telemetry with the
 
 The actions are `list`, `get`, `create`, `update` and `delete`. `create`,
 `update` and `delete` ask for approval. The `createSkill`, `updateSkill` and
-`deleteSkill` permissions control them. These permissions stay available on a
-read-only instance, because source control does not sync skills. The `update`
+`deleteSkill` permissions control them. On a protected instance, the tool omits
+write actions. The `update`
 approval says how many Agents use the skill, and where the skill moves when the
 scope changes. `list` pages with `limit` and `skip`. `delete` is destructive, so
 the user cannot allow it for the whole session. The tool refuses an `update` or
@@ -1667,9 +1727,14 @@ For `update`, pass the `skillHash` that `get` returns as `baseSkillHash`. The
 tool marks its output as untrusted data, because other users can write skill
 content. The tool does not attach a skill to an Agent.
 
+The `get` action limits how much reference text it returns. Use `referencePath`
+to read an omitted file. If a file has `nextOffset`, pass it as `referenceOffset`
+with the same `referencePath`.
+
 When Skill Sync is on, `list-sources` lists visible sources and their update
 counts. `discover-source` previews a public GitHub link and reports the check
-verdict for each skill. `import-from-source` connects the source and imports the
+verdict for each skill. These reads remain available on a protected instance.
+`import-from-source` is available only on a writable instance. It connects the source and imports the
 selected skills that pass. The result lists the other selected skills in
 `failed`. The backend checks the selection first, so the approval card names the
 skills that come in. A selection with no skill that can come in is refused
