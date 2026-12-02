@@ -12,6 +12,7 @@ import {
 	type InstanceAiCredentialSetupHint,
 } from '@n8n/api-types';
 import { findPlaceholderDetails } from '@n8n/utils/placeholder';
+import { redactDeep } from '@n8n/utils/redaction/redact-text';
 import type { IDataObject, NodeJSON, DisplayOptions, WorkflowJSON } from '@n8n/workflow-sdk';
 import { matchesDisplayOptions } from '@n8n/workflow-sdk';
 import { getCredentialActivationParameters as getCredentialActivationParametersByDisplayOptions } from 'n8n-workflow';
@@ -1278,6 +1279,34 @@ export function buildCompletedReport(
 	}
 	return result;
 }
+
+/**
+ * Find applied parameter values that look like a secret (e.g. a URL with
+ * `?token=<key>`). The value is saved as the user typed it; the caller tells
+ * the agent to move it into a credential.
+ */
+// shortcut: shape-based, so an expression such as `?token={{ $json.t }}` is also
+// reported; skip expressions if that confuses the agent.
+export function findParametersWithSecrets(
+	appliedParameters: Record<string, Record<string, unknown>> | undefined,
+	appliedNodeNames: string[],
+): Array<{ nodeName: string; parameterNames: string[] }> {
+	const applied = new Set(appliedNodeNames);
+	return Object.entries(appliedParameters ?? {}).flatMap(([nodeName, params]) => {
+		if (!applied.has(nodeName)) return [];
+		const parameterNames = Object.keys(params).filter(
+			(name) => redactDeep(params[name]).matches.length > 0,
+		);
+		return parameterNames.length > 0 ? [{ nodeName, parameterNames }] : [];
+	});
+}
+
+export const SECRET_PARAMETERS_GUIDANCE =
+	'These values look like an API key or token, and the node now stores them as plain text. ' +
+	'Tell the user, and do not repeat the value. Offer to move the secret into a credential: ' +
+	'remove it from the parameter, set the node to use a credential (the service credential, or ' +
+	'httpQueryAuth / httpHeaderAuth for an HTTP Request node), then run setup so the user enters ' +
+	'the secret in the credential form.';
 
 // ── Full workflow analysis ──────────────────────────────────────────────────
 
