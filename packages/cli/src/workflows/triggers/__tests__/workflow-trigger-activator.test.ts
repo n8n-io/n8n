@@ -1944,5 +1944,88 @@ describe('WorkflowTriggerActivator', () => {
 			expect(registrar.deregister).toHaveBeenCalledExactlyOnceWith('wf-1', ['x']);
 			expect(nodeTypes.getByNameAndVersion).not.toHaveBeenCalled();
 		});
+
+		test('records handled nodes whose registration hangs as failed once the signal aborts', async () => {
+			const registrar = createAsyncTriggerRegistrar();
+			registrar.register.mockImplementation(async () => await new Promise(() => {}));
+			const activator = buildActivator({
+				nodeTypes: createLeasedNodeTypes(),
+				nonWebhookTriggerRegistrar: createInMemoryRegistrar(),
+				webhookTriggerRegistrar: createWebhookRegistrar(),
+			});
+			activator.setAsyncTriggerRegistrar(registrar);
+			const controller = new AbortController();
+			const onDetached = vi.fn();
+
+			const activation = activator.activate(
+				dbWorkflow(),
+				{ nodes: [node('a', 'leased')], connections: {} },
+				new Set(['a']),
+				'update',
+				{ signal: controller.signal, onDetached },
+			);
+			await flushPromises();
+			controller.abort(new Error('deadline'));
+
+			const outcome = await activation;
+			expect(outcome.activated).toEqual([]);
+			expect(outcome.failures).toEqual([
+				expect.objectContaining({
+					nodeId: 'a',
+					error: expect.objectContaining({ message: 'deadline' }),
+				}),
+			]);
+			expect(onDetached).toHaveBeenCalledTimes(1);
+			expect(onDetached).toHaveBeenCalledWith(expect.any(Promise));
+		}, 1000);
+
+		test('a deactivation whose registrar deregistration hangs rejects with the abort reason once the signal fires', async () => {
+			const registrar = createAsyncTriggerRegistrar(['leased'], ['a']);
+			registrar.deregister.mockImplementation(async () => await new Promise(() => {}));
+			const activator = buildActivator({
+				nodeTypes: createLeasedNodeTypes(),
+				nonWebhookTriggerRegistrar: createInMemoryRegistrar(),
+				webhookTriggerRegistrar: createWebhookRegistrar(),
+			});
+			activator.setAsyncTriggerRegistrar(registrar);
+			const controller = new AbortController();
+			const onDetached = vi.fn();
+
+			const deactivation = activator.deactivate(
+				dbWorkflow(),
+				{ nodes: [node('a', 'leased')], connections: {} },
+				new Set(['a']),
+				{ signal: controller.signal, onDetached },
+			);
+			await flushPromises();
+			controller.abort(new Error('deadline'));
+
+			await expect(deactivation).rejects.toThrow('deadline');
+			expect(onDetached).toHaveBeenCalledWith(expect.any(Promise));
+		}, 1000);
+
+		test('an unresolvable node teardown whose registrar deregistration hangs rejects with the abort reason once the signal fires', async () => {
+			const registrar = createAsyncTriggerRegistrar(['n8n-nodes-gone.trigger']);
+			registrar.deregister.mockImplementation(async () => await new Promise(() => {}));
+			const activator = buildActivator({
+				nodeTypes: createNodeTypes(),
+				webhookTriggerRegistrar: createWebhookRegistrar(),
+				nonWebhookTriggerRegistrar: createInMemoryRegistrar(),
+			});
+			activator.setAsyncTriggerRegistrar(registrar);
+			const controller = new AbortController();
+			const onDetached = vi.fn();
+
+			const teardown = activator.deregisterUnresolvableNodes(
+				'wf-1',
+				[node('x', 'n8n-nodes-gone.trigger')],
+				{ signal: controller.signal, onDetached },
+			);
+			await flushPromises();
+			controller.abort(new Error('deadline'));
+
+			await expect(teardown).rejects.toThrow('deadline');
+			expect(onDetached).toHaveBeenCalledWith(expect.any(Promise));
+		}, 1000);
 	});
 });
