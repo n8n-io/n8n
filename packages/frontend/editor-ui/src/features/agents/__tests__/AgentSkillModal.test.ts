@@ -1123,6 +1123,33 @@ describe('AgentSkillModal', () => {
 				},
 			);
 
+			it('reports the created skill id of a recommended skill so a delete can clear it', async () => {
+				listAttachableSkills.mockResolvedValue([]);
+				const onConfirm = vi.fn().mockResolvedValue({ saved: true, skillId: 'skill-new' });
+				const { findAllByTestId, getByTestId } = renderModal({
+					skillRefsEnabled: true,
+					onAttach: vi.fn(),
+					onConfirm,
+				});
+
+				await fireEvent.click((await findAllByTestId('agent-skill-picker-add'))[1]);
+				await waitFor(() =>
+					expect(getByTestId('agent-skill-name-input').querySelector('input')!).toHaveValue(
+						'cold-email',
+					),
+				);
+				await fireEvent.click(getByTestId('agent-skill-create-save'));
+
+				await waitFor(() =>
+					expect(recommendedSkills.trackSkillAdded).toHaveBeenCalledWith(
+						'cold-email',
+						'skill-new',
+						'agent_skill_modal',
+					),
+				);
+				expect(uiStore.closeModal).toHaveBeenCalledWith(MODAL_NAME);
+			});
+
 			it('loads one recommended skill at a time', async () => {
 				listAttachableSkills.mockResolvedValue([]);
 				const humanizer = RECOMMENDED_SKILLS.find(({ id }) => id === 'humanizer')!;
@@ -2068,6 +2095,70 @@ describe('AgentSkillModal', () => {
 			expect(queryByTestId('agent-skill-description-input')).toBeInTheDocument();
 			expect(queryByTestId('agent-skill-create-save')).toBeInTheDocument();
 		});
+	});
+});
+
+describe('AgentSkillModal with workflows in skills', () => {
+	const scopeOptions = [
+		{ value: 'project:team-1', label: 'Marketing', icon: 'layers' as const },
+		{ value: 'project:team-2', label: 'Sales', icon: 'layers' as const },
+		{ value: 'instance', label: 'Global', icon: 'globe' as const },
+	];
+
+	beforeEach(() => {
+		mockedStore(usePostHog).isVariantEnabled = vi.fn(
+			(name: string, variant: string) =>
+				name === '152_workflows_in_skills' && variant === 'variant',
+		);
+		mockedStore(useWorkflowsListStore).searchWorkflows = vi.fn().mockResolvedValue([]);
+	});
+
+	function renderSettingsSkill(instructions: string, initialScope = 'project:team-1') {
+		return renderModal({
+			skillId: 's1',
+			skill: { ...SAVED_SKILL, instructions },
+			settings: { scopeOptions, initialScope },
+		});
+	}
+
+	it('disables the other scopes of a project skill with workflows, with a note', async () => {
+		const { findByTestId, getByTestId } = renderSettingsSkill('Run [Report](n8n://workflow/wf1).');
+
+		expect(await findByTestId('agent-skill-menu-scope-option-instance')).toBeDisabled();
+		expect(getByTestId('agent-skill-menu-scope-option-project:team-2')).toBeDisabled();
+		expect(getByTestId('agent-skill-menu-scope-option-instance-blocked-reason')).toHaveTextContent(
+			'Global',
+		);
+	});
+
+	it('keeps the other scopes of a project skill without workflows', async () => {
+		const { findByTestId, getByTestId, queryByTestId } = renderSettingsSkill('Keep it short.');
+
+		expect(await findByTestId('agent-skill-menu-scope-option-instance')).toBeEnabled();
+		expect(getByTestId('agent-skill-menu-scope-option-project:team-2')).toBeEnabled();
+		expect(
+			queryByTestId('agent-skill-menu-scope-option-instance-blocked-reason'),
+		).not.toBeInTheDocument();
+	});
+
+	it('keeps the saved scope enabled after a pending move and a new workflow', async () => {
+		const { findByTestId, getByTestId } = renderSettingsSkill('Keep it short.');
+		await fireEvent.click(await findByTestId('agent-skill-menu-scope-option-project:team-2'));
+
+		await fireEvent.update(
+			getByTestId('agent-skill-instructions-editor'),
+			'Run [Report](n8n://workflow/wf1).',
+		);
+
+		expect(getByTestId('agent-skill-menu-scope-option-project:team-1')).toBeEnabled();
+		expect(getByTestId('agent-skill-menu-scope-option-instance')).toBeDisabled();
+	});
+
+	it('disables the add workflow button of an instance skill', async () => {
+		const { findByTestId, queryByTestId } = renderSettingsSkill('Keep it short.', 'instance');
+
+		expect(await findByTestId('skill-workflow-mention-disabled')).toBeDisabled();
+		expect(queryByTestId('skill-workflow-mention-button')).not.toBeInTheDocument();
 	});
 });
 

@@ -385,6 +385,38 @@ describe('LeaseRepository', () => {
 
 			expect(await findRow('a')).toMatchObject({ leaseSessionId: null, fencingToken: 0 });
 		});
+
+		it('throws when a lease row does not exist', async () => {
+			const session = await insertSession();
+
+			await expect(
+				async () => await repository.assignToSession(kind, session, [assignment('missing')], {}),
+			).rejects.toThrow(UnexpectedError);
+		});
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'sets claim time and backoff from the statement start, not the transaction start',
+			async () => {
+				await insertLease('a');
+				const session = await insertSession();
+
+				const dbBefore = await readDbNow();
+				await Container.get(TransactionRunner).run({}, async (ctx) => {
+					await repository.lockAndFetchClaimable(filter(), 1, ctx);
+					await sleep(1500);
+					await repository.assignToSession(
+						kind,
+						session,
+						[assignment('a', { backoffSeconds: 30 })],
+						ctx,
+					);
+				});
+
+				const row = await findRow('a');
+				expect(row.claimedAt!.getTime()).toBeGreaterThanOrEqual(dbBefore + 1000);
+				expect(row.nextStartAttemptAt!.getTime()).toBeGreaterThanOrEqual(dbBefore + 1000 + 30_000);
+			},
+		);
 	});
 
 	describe('markReadyIfStillHeld', () => {
@@ -460,7 +492,7 @@ describe('LeaseRepository', () => {
 		});
 
 		it.runIf(process.env.DB_TYPE === 'postgresdb')(
-			'checks the session against the statement time, not the transaction start',
+			'checks the session against the time of evaluation, not the transaction start',
 			async () => {
 				const shortLived = await insertSession(1000);
 				await heldRow({ leaseSessionId: shortLived });
