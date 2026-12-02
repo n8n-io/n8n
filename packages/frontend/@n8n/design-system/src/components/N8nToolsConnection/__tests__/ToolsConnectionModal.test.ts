@@ -822,6 +822,23 @@ describe('ToolsConnectionModal', () => {
 		expect(emitted()['update:detailItem']?.[0]).toEqual([items[1]]);
 	});
 
+	it('ignores navigation keys while composing search text', async () => {
+		const items = makeLargeMcpList(3);
+		const { emitted, getByPlaceholderText, getAllByTestId } = renderWith({
+			items,
+			categories: ['mcp'],
+		});
+		const input = getByPlaceholderText('Search all tools...');
+
+		await fireEvent.keyDown(input, { key: 'ArrowDown', isComposing: true });
+		await fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+		await fireEvent.keyDown(input, { key: 'ArrowDown', keyCode: 229 });
+		await fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+
+		expect(getAllByTestId('tools-connection-row')[0]).toHaveAttribute('data-active', 'true');
+		expect(emitted()['open-detail']).toBeUndefined();
+	});
+
 	it('keeps detail closed for disabled and connecting rows on Enter', async () => {
 		const items = [
 			{ ...connectedMcpFixture, id: 'disabled', status: 'none' as const, disabled: true },

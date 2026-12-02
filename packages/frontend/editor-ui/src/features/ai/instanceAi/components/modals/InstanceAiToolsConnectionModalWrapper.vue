@@ -7,6 +7,7 @@ import { useMessage } from '@/app/composables/useMessage';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { i18n } from '@n8n/i18n';
+import { DEBOUNCE_TIME } from '@n8n/frontend-constants/durations';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useCredentialTypesLoad } from '@/features/credentials/composables/useCredentialTypesLoad';
 import { CREDENTIAL_EDIT_MODAL_KEY } from '@/features/credentials/credentials.constants';
@@ -23,7 +24,7 @@ import {
 	type ServiceConnectionItem,
 	type ToolConnectionItem,
 	type ToolConnectionSettings,
-} from '@n8n/design-system';
+} from '@n8n/design-system/tools-connection';
 import McpRegistrySuggestionFooter from '@/app/components/McpRegistrySuggestionFooter.vue';
 import { useInstanceAiMcpStore } from '../../instanceAiMcp.store';
 import type { InstanceAiMcpConnection } from '../../instanceAiMcp.store';
@@ -522,6 +523,7 @@ function retryConnection(item: McpServerConnectionItem): void {
 		v-model:open="isOpen"
 		:items="items"
 		:categories="['all']"
+		:debounce-search-value="DEBOUNCE_TIME.INPUT.SEARCH"
 		:title="i18n.baseText('instanceAi.connections.modal.title')"
 		:search-placeholder="i18n.baseText('instanceAi.connections.modal.searchPlaceholder')"
 		:detail-item="detailItem"

@@ -1,11 +1,7 @@
 <script lang="ts" setup>
 import { computed } from 'vue';
-import {
-	N8nText,
-	type IconName,
-	N8nToolConnectionIcon as ToolIcon,
-	type ToolIconSource,
-} from '@n8n/design-system';
+import { N8nText, type IconName, type ToolIconSource } from '@n8n/design-system';
+import { N8nToolConnectionIcon as ToolIcon } from '@n8n/design-system/tools-connection';
 
 export type ConnectionRowIcon = IconName | ToolIconSource;
 

@@ -9,7 +9,7 @@ import { MODAL_CANCEL, MODAL_CONFIRM } from '@/app/constants';
 
 import AgentRegistryMcpConfigForm from '../components/AgentRegistryMcpConfigForm.vue';
 import AgentApprovalRouteSelect from '../components/AgentApprovalRouteSelect.vue';
-import { N8nMcpToolPermissionsEditor as McpToolPermissionsEditor } from '@n8n/design-system';
+import { N8nMcpToolPermissionsEditor as McpToolPermissionsEditor } from '@n8n/design-system/tools-connection';
 import type { AgentRegistryMcpModalData } from '../composables/useAgentRegistryMcpConfig';
 
 vi.mock('@n8n/stores/settings.store', () => ({

@@ -11,6 +11,7 @@ import {
 } from 'vue';
 import { v4 as uuidv4 } from 'uuid';
 import { useI18n } from '@n8n/i18n';
+import { DEBOUNCE_TIME } from '@n8n/frontend-constants/durations';
 import { N8nButton, N8nIcon } from '@n8n/design-system';
 import { getResourcePermissions } from '@n8n/permissions';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -74,7 +75,7 @@ import {
 	type ToolConnectionItem,
 	type ToolCredentialRef,
 	type WorkflowConnectionItem,
-} from '@n8n/design-system';
+} from '@n8n/design-system/tools-connection';
 import McpRegistrySuggestionFooter from '@/app/components/McpRegistrySuggestionFooter.vue';
 
 import {
@@ -1335,6 +1336,7 @@ function handleRowActivate(item: ToolConnectionItem) {
 			:open="isOpen"
 			:items="items"
 			:categories="categories"
+			:debounce-search-value="DEBOUNCE_TIME.INPUT.SEARCH"
 			:title="pickerTitle"
 			:search-placeholder="
 				isWorkflow ? i18n.baseText('agents.tools.workflow.search.placeholder') : undefined

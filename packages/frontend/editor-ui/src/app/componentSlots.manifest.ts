@@ -84,7 +84,9 @@ export const registerComponentSlots = () => {
 
 	componentRegistry.register(
 		'tools-connection-modal',
-		defineAsyncComponent(async () => (await import('@n8n/design-system')).N8nToolsConnectionModal),
+		defineAsyncComponent(
+			async () => (await import('@n8n/design-system/tools-connection')).N8nToolsConnectionModal,
+		),
 	);
 
 	componentRegistry.register(

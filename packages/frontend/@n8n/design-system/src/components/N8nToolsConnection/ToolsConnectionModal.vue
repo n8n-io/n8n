@@ -495,6 +495,8 @@ function activateActiveListRow() {
 }
 
 function onNavigationKeyPress(event: KeyboardEvent) {
+	if (event.isComposing || event.keyCode === 229) return;
+
 	const target = event.target;
 	const isSearchInputFocused =
 		target instanceof Element &&

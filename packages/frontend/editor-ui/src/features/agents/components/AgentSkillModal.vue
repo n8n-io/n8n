@@ -53,7 +53,7 @@ import { WORKFLOWS_IN_SKILLS_EXPERIMENT } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import { N8nToolsConnectionModal as ToolsConnectionModal } from '@n8n/design-system';
+import { N8nToolsConnectionModal as ToolsConnectionModal } from '@n8n/design-system/tools-connection';
 import {
 	RECOMMENDED_SKILLS,
 	type RecommendedSkillId,

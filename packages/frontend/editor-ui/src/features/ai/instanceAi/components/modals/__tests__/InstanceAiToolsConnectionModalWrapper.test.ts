@@ -446,6 +446,7 @@ describe('InstanceAiToolsConnectionModalWrapper', () => {
 
 		expect(modalProps.categories).toEqual(['all']);
 		expect(modalProps.showSuggestionFooter).toBe(true);
+		expect(modalListeners.debounceSearchValue ?? modalListeners['debounce-search-value']).toBe(300);
 		expect(getByText('instanceAi.connections.modal.suggestion.prompt')).toBeInTheDocument();
 		expect(getByText('instanceAi.connections.modal.suggestion.action')).toBeInTheDocument();
 	});

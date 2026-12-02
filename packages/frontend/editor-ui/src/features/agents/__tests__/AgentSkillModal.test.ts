@@ -76,8 +76,7 @@ vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showMessage, showError }),
 }));
 
-vi.mock('@n8n/design-system', async (importOriginal) => ({
-	...(await importOriginal<typeof import('@n8n/design-system')>()),
+vi.mock('@n8n/design-system/tools-connection', () => ({
 	N8nToolsConnectionModal: {
 		name: 'ToolsConnectionModal',
 		props: {

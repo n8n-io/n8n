@@ -1,4 +1,4 @@
-import { N8nToolsConnectionModal } from '@n8n/design-system';
+import { N8nToolsConnectionModal } from '@n8n/design-system/tools-connection';
 import type { SlotToolsConnectionModalProps } from '@n8n/frontend-module-sdk';
 import { fireEvent } from '@testing-library/vue';
 import { createComponentRenderer } from '@/__tests__/render';

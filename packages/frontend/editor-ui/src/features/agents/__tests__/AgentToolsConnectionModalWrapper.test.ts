@@ -474,6 +474,7 @@ describe('AgentToolsConnectionModalWrapper', () => {
 		expect(getByText('Suggest a tool')).toBeInTheDocument();
 		expect(modalAttrs.persistentScrollbar ?? modalAttrs['persistent-scrollbar']).toBe(true);
 		expect(modalAttrs.groupSearchResults ?? modalAttrs['group-search-results']).toBe(true);
+		expect(modalAttrs.debounceSearchValue ?? modalAttrs['debounce-search-value']).toBe(300);
 	});
 
 	it('shows the loading screen until the project credentials are fetched', async () => {

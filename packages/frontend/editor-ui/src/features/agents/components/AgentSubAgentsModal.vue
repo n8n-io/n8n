@@ -8,11 +8,13 @@ import {
 	N8nMarkdownEditor,
 	N8nText,
 	N8nTooltip,
-	N8nToolsConnectionModal as ToolsConnectionModal,
-	TOOL_ICON_AVATAR_RENDERER_KEY,
 	type AgentConnectionItem,
 	type ToolConnectionItem,
 } from '@n8n/design-system';
+import {
+	N8nToolsConnectionModal as ToolsConnectionModal,
+	TOOL_ICON_AVATAR_RENDERER_KEY,
+} from '@n8n/design-system/tools-connection';
 import { SUB_AGENT_USE_WHEN_MAX_LENGTH, type AgentPersonalisation } from '@n8n/api-types';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 

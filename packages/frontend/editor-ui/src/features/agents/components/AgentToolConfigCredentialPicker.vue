@@ -5,7 +5,7 @@ import {
 	N8nToolConnectionCredentialPicker as ToolCredentialPicker,
 	type McpServerConnectionItem,
 	type ToolConnectionCredentialAdapter,
-} from '@n8n/design-system';
+} from '@n8n/design-system/tools-connection';
 
 defineProps<{
 	item: McpServerConnectionItem;

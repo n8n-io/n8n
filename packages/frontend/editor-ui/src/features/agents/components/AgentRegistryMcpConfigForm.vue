@@ -14,7 +14,7 @@ import {
 	N8nToolConnectionMcpDetailBody as McpDetailBody,
 	N8nMcpToolPermissionsEditor as McpToolPermissionsEditor,
 	type McpToolSettings,
-} from '@n8n/design-system';
+} from '@n8n/design-system/tools-connection';
 
 import {
 	DEFAULT_AGENT_MCP_CONNECTION_TIMEOUT_MS,

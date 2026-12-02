@@ -4,11 +4,13 @@ import {
 	N8nCard,
 	N8nIcon,
 	N8nText,
-	N8nToolConnectionCredentialPicker as ToolCredentialPicker,
-	TOOL_CONNECTION_CREDENTIAL_ADAPTER_KEY,
 	type McpServerConnectionItem,
 	type ToolCredentialRef,
 } from '@n8n/design-system';
+import {
+	N8nToolConnectionCredentialPicker as ToolCredentialPicker,
+	TOOL_CONNECTION_CREDENTIAL_ADAPTER_KEY,
+} from '@n8n/design-system/tools-connection';
 import { useI18n } from '@n8n/i18n';
 import type { InstanceAiMcpConnectServer, McpRegistryServerResponse } from '@n8n/api-types';
 import { computed, provide, ref, watch } from 'vue';

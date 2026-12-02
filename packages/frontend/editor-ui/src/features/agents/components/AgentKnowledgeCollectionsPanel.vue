@@ -9,7 +9,7 @@ import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 
 import { VIEWS } from '@/app/constants';
-import { N8nToolsConnectionModal as ToolsConnectionModal } from '@n8n/design-system';
+import { N8nToolsConnectionModal as ToolsConnectionModal } from '@n8n/design-system/tools-connection';
 import type { CollectionConnectionItem, ToolConnectionItem } from '@n8n/design-system';
 import {
 	addAgentKnowledgeCollection,
