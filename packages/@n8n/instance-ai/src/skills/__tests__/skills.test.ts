@@ -546,6 +546,9 @@ describe('Instance AI skills', () => {
 			'Ask which auth type to use when a service supports more than one** only for a\nstandalone credential request',
 		);
 		expect(credentialChoices).toMatch(
+			/Skip the question and open setup\s+directly when the user named an auth type[\s\S]*check\s+existing credentials first[\s\S]*exactly one\s+candidate type[\s\S]*skip the question and\s+open setup for that type/,
+		);
+		expect(credentialChoices).toMatch(
 			/In a\s+workflow build, never ask about the auth type, before or after the build/,
 		);
 		expect(loaded?.instructions).not.toContain('Credentials before build');

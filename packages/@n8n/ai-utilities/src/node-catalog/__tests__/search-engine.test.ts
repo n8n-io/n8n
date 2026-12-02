@@ -685,6 +685,27 @@ describe('NodeSearchEngine', () => {
 			expect(results[0]?.displayName).toBe('Webhook V3');
 		});
 
+		it('should return the default version when it is lower than the latest version', () => {
+			const legacy = createNodeType({
+				name: 'n8n-nodes-base.messageAnAgent',
+				displayName: 'Message an Agent',
+				version: 1,
+				defaultVersion: 3.1,
+			});
+			const current = createNodeType({
+				name: 'n8n-nodes-base.messageAnAgent',
+				displayName: 'Message an Agent',
+				version: [2, 3, 3.1, 4],
+				defaultVersion: 3.1,
+			});
+
+			const engine = new NodeSearchEngine([legacy, current]);
+			const results = engine.searchByName('message an agent');
+
+			expect(results).toHaveLength(1);
+			expect(results[0]?.version).toBe(3.1);
+		});
+
 		it('should include version field in all search results', () => {
 			const results = searchEngine.searchByName('code');
 
