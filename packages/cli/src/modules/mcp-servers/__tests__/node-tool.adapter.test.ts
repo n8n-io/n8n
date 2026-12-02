@@ -346,17 +346,30 @@ describe('NodeToolAdapter.run', () => {
 		);
 	});
 
-	it('hides the error of the node from the caller, and refuses a policy refusal', async () => {
+	it('gives the caller the error text of the node as agents do, and refuses a policy refusal', async () => {
 		const { adapter, executor } = setup();
 		executor.executeInline.mockResolvedValue({
 			status: 'error',
 			data: [],
-			error: 'connect ECONNREFUSED 10.0.0.5:8080',
+			error: 'Slack error response: "invalid_auth"',
 		});
 
-		const run = await adapter.run(PROJECT_ID, slackNode(), {}, OPTIONS);
-		expect(run).toMatchObject({ status: 'error' });
-		expect('message' in run && run.message).not.toContain('10.0.0.5');
+		await expect(adapter.run(PROJECT_ID, slackNode(), {}, OPTIONS)).resolves.toMatchObject({
+			status: 'error',
+			message: 'Error: Slack error response: "invalid_auth"',
+		});
+
+		executor.executeInline.mockResolvedValue({ status: 'error', data: [] });
+		await expect(adapter.run(PROJECT_ID, slackNode(), {}, OPTIONS)).resolves.toMatchObject({
+			status: 'error',
+			message: `Error: Node "${slackNode().nodeType}" failed to execute`,
+		});
+
+		executor.executeInline.mockRejectedValue(new TypeError('boom'));
+		await expect(adapter.run(PROJECT_ID, slackNode(), {}, OPTIONS)).resolves.toMatchObject({
+			status: 'error',
+			message: 'TypeError: boom',
+		});
 
 		executor.executeInline.mockResolvedValue({
 			status: 'error',

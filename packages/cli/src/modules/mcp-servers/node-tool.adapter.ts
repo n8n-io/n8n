@@ -46,9 +46,6 @@ const NO_INPUT: WorkflowToolInputSchema = {
 
 const ANY_INPUT: WorkflowToolInputSchema = { type: 'object', additionalProperties: true };
 
-const NODE_FAILURE_MESSAGE =
-	'The node of this tool failed. A builder of the server can check its configuration.';
-
 type NodeToolCredential = NonNullable<McpServerNodeTool['credentials']>[string];
 
 type CallInput = { ok: true; input: IDataObject } | { ok: false; message: string };
@@ -266,7 +263,8 @@ export class NodeToolAdapter extends NodeToolPort {
 					nodeType: node.nodeType,
 					error: result.error,
 				});
-				return { status: 'error', message: NODE_FAILURE_MESSAGE, finished };
+				const message = result.error ?? `Node "${node.nodeType}" failed to execute`;
+				return { status: 'error', message: `Error: ${message}`, finished };
 			},
 			(error: unknown): NodeToolRunResult => {
 				if (error instanceof UserError) {
@@ -276,7 +274,8 @@ export class NodeToolAdapter extends NodeToolPort {
 					nodeType: node.nodeType,
 					error: errorMessage(error),
 				});
-				return { status: 'error', message: NODE_FAILURE_MESSAGE, finished };
+				const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+				return { status: 'error', message, finished };
 			},
 		);
 		const timer = new AbortController();
