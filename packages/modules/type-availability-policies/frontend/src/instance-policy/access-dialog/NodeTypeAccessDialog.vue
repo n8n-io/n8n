@@ -10,6 +10,7 @@ import {
 import { useI18n } from '@n8n/i18n';
 import { computed, ref } from 'vue';
 
+import AnimatedHeight from './AnimatedHeight.vue';
 import NodeActionsSection from './NodeActionsSection.vue';
 import TypeAccessSection from './TypeAccessSection.vue';
 import { focusDialogContent } from './focusDialogContent';
@@ -46,15 +47,11 @@ const relatedCount = computed(() =>
 );
 
 const tabs = computed(() => [
-	...(actionCount.value > 0
-		? [
-				{
-					value: ACTIONS_TAB,
-					label: i18n.baseText('typeAvailabilityPolicies.nodeDialog.actionsTab'),
-					tag: String(actionCount.value),
-				},
-			]
-		: []),
+	{
+		value: ACTIONS_TAB,
+		label: i18n.baseText('typeAvailabilityPolicies.nodeDialog.actionsTab'),
+		tag: typesLoaded.value ? String(actionCount.value) : undefined,
+	},
 	{
 		value: RELATED_TAB,
 		label: i18n.baseText('typeAvailabilityPolicies.nodeDialog.relatedTab'),
@@ -62,14 +59,7 @@ const tabs = computed(() => [
 	},
 ]);
 
-const selectedTab = ref<string>();
-// Actions is the default once the types load and show that the node has actions. A tab that the
-// admin picked wins while it still exists, because the dialog can switch to another node.
-const activeTab = computed(() => {
-	const selected = selectedTab.value;
-	if (selected && tabs.value.some((tab) => tab.value === selected)) return selected;
-	return actionCount.value > 0 ? ACTIONS_TAB : RELATED_TAB;
-});
+const activeTab = ref(ACTIONS_TAB);
 </script>
 
 <template>
@@ -98,62 +88,65 @@ const activeTab = computed(() => {
 				:class="$style.tabs"
 				:model-value="activeTab"
 				:options="tabs"
-				@update:model-value="(tab: string) => (selectedTab = tab)"
+				@update:model-value="(tab: string) => (activeTab = tab)"
 			/>
 
-			<NodeActionsSection
-				v-if="typesLoaded && activeTab === ACTIONS_TAB"
-				:groups="actionGroups"
-				:access="accessOf('node', nodeType)"
-				data-test-id="node-type-access-actions"
-			/>
+			<AnimatedHeight>
+				<NodeActionsSection
+					v-if="typesLoaded && activeTab === ACTIONS_TAB"
+					:groups="actionGroups"
+					:node-name="nodeName"
+					:access="accessOf('node', nodeType)"
+					data-test-id="node-type-access-actions"
+				/>
 
-			<template v-else-if="typesLoaded">
-				<N8nText
-					tag="p"
-					size="small"
-					color="text-dark"
-					v-if="ANY_CREDENTIAL_NODE_TYPES.has(nodeType) && canManage('credential')"
-					data-test-id="node-type-access-any-credential"
-				>
-					{{
-						i18n.baseText('typeAvailabilityPolicies.nodeDialog.related.anyCredential', {
-							interpolate: { name: nodeName },
-						})
-					}}
-				</N8nText>
-				<N8nText
-					tag="p"
-					size="small"
-					color="text-dark"
-					v-else-if="sections.length === 0"
-					data-test-id="node-type-access-empty"
-				>
-					{{
-						i18n.baseText('typeAvailabilityPolicies.nodeDialog.related.empty', {
-							interpolate: { name: nodeName },
-						})
-					}}
-				</N8nText>
-				<template v-else>
-					<N8nText tag="p" size="small" color="text-dark">
+				<template v-else-if="typesLoaded">
+					<N8nText
+						tag="p"
+						size="small"
+						color="text-dark"
+						v-if="ANY_CREDENTIAL_NODE_TYPES.has(nodeType) && canManage('credential')"
+						data-test-id="node-type-access-any-credential"
+					>
 						{{
-							i18n.baseText('typeAvailabilityPolicies.accessDialog.related.description', {
+							i18n.baseText('typeAvailabilityPolicies.nodeDialog.related.anyCredential', {
 								interpolate: { name: nodeName },
 							})
 						}}
 					</N8nText>
-					<TypeAccessSection
-						v-for="section in sections"
-						:key="`${nodeType}:${section.kind}`"
-						:kind="section.kind"
-						:heading="section.heading"
-						:items="section.items"
-						:node-type-of="nodeTypeOf"
-						:data-test-id="`node-type-access-related-${section.kind}`"
-					/>
+					<N8nText
+						tag="p"
+						size="small"
+						color="text-dark"
+						v-else-if="sections.length === 0"
+						data-test-id="node-type-access-empty"
+					>
+						{{
+							i18n.baseText('typeAvailabilityPolicies.nodeDialog.related.empty', {
+								interpolate: { name: nodeName },
+							})
+						}}
+					</N8nText>
+					<template v-else>
+						<N8nText tag="p" size="small" color="text-dark">
+							{{
+								i18n.baseText('typeAvailabilityPolicies.accessDialog.related.description', {
+									interpolate: { name: nodeName },
+								})
+							}}
+						</N8nText>
+						<TypeAccessSection
+							v-for="section in sections"
+							:key="`${nodeType}:${section.kind}`"
+							:kind="section.kind"
+							:heading="section.heading"
+							:items="section.items"
+							:node-type-of="nodeTypeOf"
+							:data-test-id="`node-type-access-related-${section.kind}`"
+						/>
+					</template>
 				</template>
-			</template>
+			</AnimatedHeight>
 		</N8nDialogBody>
 		<N8nDialogFooter>
 			<N8nButton variant="solid" data-test-id="node-type-access-done" @click="open = false">

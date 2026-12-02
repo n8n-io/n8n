@@ -3447,6 +3447,7 @@
 	"typeAvailabilityPolicies.nodeDialog.node": "Node",
 	"typeAvailabilityPolicies.nodeDialog.actionsTab": "Actions",
 	"typeAvailabilityPolicies.nodeDialog.actions.description": "Actions follow the access of the node. To restrict them, change the access of the node.",
+	"typeAvailabilityPolicies.nodeDialog.actions.empty": "{name} has no individual actions. The access above allows or restricts the node as a whole.",
 	"typeAvailabilityPolicies.nodeDialog.relatedTab": "Related nodes and credentials",
 	"typeAvailabilityPolicies.nodeDialog.related.empty": "No other nodes or credentials are related to {name}.",
 	"typeAvailabilityPolicies.nodeDialog.related.anyCredential": "{name} can call almost any API with a credential of that API. To control which APIs it can call, restrict their credential types on the Credentials tab.",

@@ -8,6 +8,7 @@ import type { NodeActionGroup } from './nodeActions';
 
 defineProps<{
 	groups: NodeActionGroup[];
+	nodeName: string;
 	/** The access of the node. Every action shows it, and none can change it. */
 	access: PolicyAction | undefined;
 }>();
@@ -16,7 +17,14 @@ const i18n = useI18n();
 </script>
 
 <template>
-	<div :class="$style.groups">
+	<N8nText v-if="groups.length === 0" tag="p" size="small" color="text-dark">
+		{{
+			i18n.baseText('typeAvailabilityPolicies.nodeDialog.actions.empty', {
+				interpolate: { name: nodeName },
+			})
+		}}
+	</N8nText>
+	<div v-else :class="$style.groups">
 		<N8nText tag="p" size="small" color="text-dark">
 			{{ i18n.baseText('typeAvailabilityPolicies.nodeDialog.actions.description') }}
 		</N8nText>
