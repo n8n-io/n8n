@@ -563,6 +563,7 @@ async function connect() {
 				{
 					projectId: props.projectId,
 					workflowId: props.workflowId,
+					credentialFetchScope: { workflowId: props.workflowId, forAssistant: true },
 					data: submittedData,
 					name: form.credentialName.value || undefined,
 					onAuthorizationStarted: (reopen) => {

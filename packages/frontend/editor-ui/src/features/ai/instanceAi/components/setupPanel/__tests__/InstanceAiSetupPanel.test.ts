@@ -44,6 +44,7 @@ const {
 	},
 	credentialsMock: {
 		getCredentialById: vi.fn(),
+		getUsableCredentialsForScope: vi.fn(),
 	},
 	usableCredentialsMock: {
 		getUsableCredential: vi.fn(),
@@ -713,6 +714,7 @@ describe('InstanceAiSetupPanel', () => {
 		expect(oauthMock.createAndAuthorize).toHaveBeenCalledWith('notionApi', undefined, {
 			projectId: 'p1',
 			workflowId: 'wf1',
+			credentialFetchScope: { workflowId: 'wf1', forAssistant: true },
 			onAuthorizationStarted: expect.any(Function),
 		});
 		expect(actionsMock.bindCredential).not.toHaveBeenCalled();

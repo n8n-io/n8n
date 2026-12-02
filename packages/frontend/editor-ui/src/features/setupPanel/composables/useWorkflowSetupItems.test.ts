@@ -13,6 +13,7 @@ import type { INodeUi, IWorkflowDb } from '@/Interface';
 import { useSetupPanelState } from '@/features/ai/instanceAi/composables/useSetupPanelState';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import type {
+	CredentialFetchScope,
 	ICredentialsDecryptedResponse,
 	ICredentialsResponse,
 } from '@/features/credentials/credentials.types';
@@ -85,11 +86,14 @@ describe('useWorkflowSetupItems', () => {
 	function setUsableCredentials(
 		credentials: Array<Partial<ICredentialsResponse> & { id: string }>,
 	) {
-		credentialsStore.getUsableCredentialsForScope = vi
-			.fn()
-			.mockReturnValue(
-				Object.fromEntries(credentials.map((credential) => [credential.id, credential])),
-			);
+		const list = Object.fromEntries(
+			credentials.map((credential) => [credential.id, credential as ICredentialsResponse]),
+		);
+		credentialsStore.getUsableCredentialsForScope = vi.fn((scope: CredentialFetchScope) =>
+			'workflowId' in scope && scope.workflowId === WORKFLOW_ID && scope.forAssistant === true
+				? list
+				: undefined,
+		);
 	}
 
 	beforeEach(() => {

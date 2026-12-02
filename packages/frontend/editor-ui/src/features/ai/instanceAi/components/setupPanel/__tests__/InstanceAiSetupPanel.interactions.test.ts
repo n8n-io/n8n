@@ -36,6 +36,7 @@ import type {
 	ICredentialsResponse,
 } from '@/features/credentials/credentials.types';
 import { getWorkflow } from '@/app/api/workflows';
+import { getUsableCredentials } from '@/features/credentials/credentials.api';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import {
 	createWorkflowDocumentId,
@@ -392,6 +393,19 @@ describe('InstanceAiSetupPanel interactions', () => {
 		thread.messages = [{ agentTree }];
 	}
 
+	/** Uses the store's real usable-credential fetch and getters, with this API response. */
+	function useRealUsableCredentials(response: ICredentialsResponse[]) {
+		const credentials = mockedStore(useCredentialsStore);
+		vi.mocked(getUsableCredentials).mockResolvedValue(response);
+		credentials.fetchUsableCredentials.mockReset();
+		// @ts-expect-error Resets the getter override from beforeEach to the real computed.
+		credentials.usableCredentials = undefined;
+		// @ts-expect-error Resets the getter override from beforeEach to the real computed.
+		credentials.hasUsableCredentialsForScope = undefined;
+		// @ts-expect-error Resets the getter override from beforeEach to the real computed.
+		credentials.getUsableCredentialsForScope = undefined;
+	}
+
 	function renderPanel(hydrated = true, options: RenderOptions<typeof InstanceAiSetupPanel> = {}) {
 		if (hydrated) documentStore.hydrate(deepCopy(saved));
 		return renderComponent({
@@ -618,7 +632,7 @@ describe('InstanceAiSetupPanel interactions', () => {
 		});
 		const credentials = mockedStore(useCredentialsStore);
 		credentials.setCredentials([credential]);
-		credentials.usableCredentials = { [credential.id]: credential };
+		useRealUsableCredentials([credential]);
 		saved.nodes[0].credentials = { slackApi: { id: credential.id, name: credential.name } };
 		const view = renderPanel(false, {
 			global: { stubs: { InstanceAiSetupCredential: false, NodeCredentials: false } },
@@ -652,11 +666,7 @@ describe('InstanceAiSetupPanel interactions', () => {
 
 	it('keeps credential rows available after an Assistant-scoped credential fetch', async () => {
 		const credentials = mockedStore(useCredentialsStore);
-		credentials.fetchUsableCredentials.mockReset();
-		// @ts-expect-error Resets the getter override from beforeEach to the real computed.
-		credentials.hasUsableCredentialsForScope = undefined;
-		// @ts-expect-error Resets the getter override from beforeEach to the real computed.
-		credentials.getUsableCredentialsForScope = undefined;
+		useRealUsableCredentials([]);
 		const view = renderPanel();
 		const row = await view.findByRole('button', { name: /Slack/ });
 		await waitFor(() => expect(row).toBeEnabled());
@@ -673,11 +683,7 @@ describe('InstanceAiSetupPanel interactions', () => {
 		['a credential request card', { projectId: 'project-1', forAssistant: true }],
 	] as const)('keeps credential rows available after %s fetches its scope', async (_, scope) => {
 		const credentials = mockedStore(useCredentialsStore);
-		credentials.fetchUsableCredentials.mockReset();
-		// @ts-expect-error Resets the getter override from beforeEach to the real computed.
-		credentials.hasUsableCredentialsForScope = undefined;
-		// @ts-expect-error Resets the getter override from beforeEach to the real computed.
-		credentials.getUsableCredentialsForScope = undefined;
+		useRealUsableCredentials([]);
 		const view = renderPanel();
 		const row = await view.findByRole('button', { name: /Slack/ });
 		await waitFor(() => expect(row).toBeEnabled());

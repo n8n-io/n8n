@@ -1002,6 +1002,7 @@ describe('InstanceAiSetupCredential', () => {
 		expect(mocks.authorize).toHaveBeenCalledWith('serviceApi', 'test.service', {
 			workflowId: 'wf',
 			projectId: 'workflow-project',
+			credentialFetchScope: { workflowId: 'wf', forAssistant: true },
 			data: { apiKey: 'client-secret' },
 			name: 'Service account',
 			onAuthorizationStarted: expect.any(Function),

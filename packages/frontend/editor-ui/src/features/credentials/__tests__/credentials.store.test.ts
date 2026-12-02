@@ -494,6 +494,43 @@ describe('credentials.store', () => {
 			});
 		});
 
+		it('removes a deleted credential from every cached list', async () => {
+			const store = useCredentialsStore();
+			vi.spyOn(credentialsApi, 'getUsableCredentials').mockResolvedValue([inScope, outOfScope]);
+			vi.spyOn(credentialsApi, 'deleteCredential').mockResolvedValue(true);
+			await store.fetchUsableCredentials({ workflowId: 'wf-1', forAssistant: true });
+			await store.fetchUsableCredentials({ workflowId: 'wf-1' });
+
+			await store.deleteCredential({ id: inScope.id });
+
+			expect(store.getUsableCredentialByType('httpBasicAuth')).toEqual([outOfScope]);
+			expect(
+				store.getUsableCredentialsForScope({ workflowId: 'wf-1', forAssistant: true }),
+			).toEqual({ [outOfScope.id]: outOfScope });
+		});
+
+		it('reads the cached list of an earlier scope while it is fetched again', async () => {
+			const store = useCredentialsStore();
+			vi.spyOn(credentialsApi, 'getUsableCredentials').mockResolvedValueOnce([inScope]);
+			await store.fetchUsableCredentials({ workflowId: 'wf-1' });
+			vi.spyOn(credentialsApi, 'getUsableCredentials').mockResolvedValueOnce([outOfScope]);
+			await store.fetchUsableCredentials({ workflowId: 'wf-2' });
+
+			let resolveAgain: (credentials: ICredentialsResponse[]) => void = () => {};
+			vi.spyOn(credentialsApi, 'getUsableCredentials').mockReturnValueOnce(
+				new Promise((resolve) => {
+					resolveAgain = resolve;
+				}),
+			);
+			const pending = store.fetchUsableCredentials({ workflowId: 'wf-1' });
+
+			expect(store.hasUsableCredentialsForScope({ workflowId: 'wf-1' })).toBe(true);
+			expect(store.getUsableCredentialByType('httpBasicAuth')).toEqual([inScope]);
+			resolveAgain([inScope, outOfScope]);
+			await pending;
+			expect(store.getUsableCredentialByType('httpBasicAuth')).toEqual([outOfScope, inScope]);
+		});
+
 		it('updates the connection state in every cached list', async () => {
 			const store = useCredentialsStore();
 			vi.spyOn(credentialsApi, 'getUsableCredentials').mockResolvedValue([inScope]);

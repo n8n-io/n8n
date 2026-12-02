@@ -249,7 +249,15 @@ const credentialsReady = computed(
 );
 const selectingExisting = ref(new Set<string>());
 watch(
-	[rows, credentialsReady, () => credentialsStore.usableCredentials],
+	[
+		rows,
+		credentialsReady,
+		() =>
+			credentialsStore.getUsableCredentialsForScope({
+				workflowId: props.workflowId,
+				forAssistant: true,
+			}),
+	],
 	async ([currentRows, ready]) => {
 		if (!ready) return;
 		const workflowId = props.workflowId;
@@ -727,6 +735,7 @@ async function connectFromRow(id: string) {
 		const credential = await oauth.createAndAuthorize(item.credentialType, node?.type, {
 			projectId,
 			workflowId,
+			credentialFetchScope: { workflowId, forAssistant: true },
 			onAuthorizationStarted: (reopen) => {
 				reopenAuthorization.value = reopen;
 			},
