@@ -1,11 +1,19 @@
 import { nextTick } from 'vue';
 import { mount } from '@vue/test-utils';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
 	SetupTask,
 	SetupTaskId,
 } from '../components/AgentSetupTasks/agentSetupTasks.registry';
+
+const track = vi.fn();
+vi.mock('@n8n/composables/useTelemetry', () => ({
+	useTelemetry: () => ({ track }),
+}));
+vi.mock('@n8n/stores/useRootStore', () => ({
+	useRootStore: () => ({ pushRef: 'session-xyz' }),
+}));
 
 vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({
@@ -70,7 +78,30 @@ const tasks: Array<SetupTask<SetupTaskId>> = [
 	},
 ];
 
+function getTrackedEventName(event: unknown): string {
+	if (typeof event === 'string') return event;
+	if (
+		typeof event === 'object' &&
+		event !== null &&
+		'name' in event &&
+		typeof event.name === 'string'
+	) {
+		return event.name;
+	}
+	return '';
+}
+
+function getTrackedCalls() {
+	return track.mock.calls.map(([event, properties]) => ({
+		name: getTrackedEventName(event),
+		properties,
+	}));
+}
+
 describe('AgentSetupTasks', () => {
+	beforeEach(() => {
+		track.mockReset();
+	});
 	it('changes selection with the arrow keys without moving focus and activates the selected task', async () => {
 		const localTasks: Array<SetupTask<SetupTaskId>> = [{ ...tasks[0], state: 'todo' }, tasks[2]];
 		const wrapper = mount(AgentSetupTasks, {
@@ -183,4 +214,42 @@ describe('AgentSetupTasks', () => {
 		await trigger.trigger('click');
 		expect(wrapper.find('[data-testid="agent-setup-tasks"]').exists()).toBe(false);
 	});
+
+	// Regression tests for AGENT-1731
+	it('tracks user_clicked_finish_setup when the Finish Setup button is clicked', async () => {
+		const wrapper = mount(AgentSetupTasks, { props: { tasks } });
+		expect(track).not.toHaveBeenCalled();
+
+		await wrapper.get('button').trigger('click');
+
+		expect(wrapper.find('[data-testid="agent-setup-tasks"]').exists()).toBe(true);
+		expect(getTrackedCalls()).toEqual([
+			{
+				name: 'User clicked finish setup',
+				properties: expect.any(Object),
+			},
+		]);
+	});
+
+	it.each(['choose-model', 'add-instructions'] as const)(
+		'tracks user_clicked_setup_list_item with item_name %s when a setup list item is clicked',
+		async (taskId) => {
+			const localTasks: Array<SetupTask<SetupTaskId>> = [{ ...tasks[0], state: 'todo' }, tasks[2]];
+			const wrapper = mount(AgentSetupTasks, { props: { tasks: localTasks } });
+
+			await wrapper.get('button').trigger('click');
+			track.mockClear();
+
+			await wrapper.get(`[data-attr="agent-setup-task-${taskId}"]`).trigger('click');
+
+			const expectedTask = localTasks.find((task) => task.id === taskId);
+			expect(wrapper.emitted('action')).toEqual([[expectedTask]]);
+			expect(getTrackedCalls()).toEqual([
+				{
+					name: 'User clicked setup list item',
+					properties: expect.objectContaining({ item_name: taskId }),
+				},
+			]);
+		},
+	);
 });
