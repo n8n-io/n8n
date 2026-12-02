@@ -727,10 +727,6 @@ const {
 			active: workflow.active,
 		}));
 		choices.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
-		choices.unshift({
-			id: 'DEFAULT',
-			name: i18n.baseText('workflowSettings.noWorkflow'),
-		});
 		// The field shows the selected name from this list. Keep that workflow when a search omits it.
 		const selectedId = workflowSettings.value.errorWorkflow;
 		if (
@@ -759,12 +755,6 @@ const errorWorkflowItems = computed(() =>
 		disabled: workflow.active === false,
 	})),
 );
-
-function isInactiveErrorWorkflow(workflowId: string | number) {
-	return errorWorkflows.value.some(
-		(workflow) => workflow.id === workflowId && workflow.active === false,
-	);
-}
 
 const handleCreateNewResolver = async () => {
 	// Close the dropdown first
@@ -893,6 +883,12 @@ const saveSettings = async (): Promise<boolean> => {
 	}
 	delete data.settings.maxExecutionTimeout;
 
+	// No selection means no error workflow. The field stays empty so the placeholder shows,
+	// and the save sends the marker the backend already accepts.
+	if (!data.settings.errorWorkflow) {
+		data.settings.errorWorkflow = 'DEFAULT';
+	}
+
 	// `credentialResolverId` is `undefined` in-memory when the n8n system resolver is
 	// selected. The backend merges settings for partial updates, so an absent key keeps
 	// the previously-saved id. Send an explicit empty string so the merge clears it
@@ -940,7 +936,7 @@ const saveSettings = async (): Promise<boolean> => {
 		workflow_id: workflowDocumentStore.value.workflowId,
 		// null and undefined values are removed from the object, but we need the keys to be there
 		time_saved: workflowSettings.value.timeSavedPerExecution ?? '',
-		error_workflow: workflowSettings.value.errorWorkflow ?? '',
+		error_workflow: data.settings.errorWorkflow ?? '',
 	});
 
 	if (isMCPEnabled.value && workflowSettings.value.availableInMCP) {
@@ -1063,8 +1059,9 @@ onMounted(async () => {
 	if (workflowSettingsData.timeSavedMode === undefined) {
 		workflowSettingsData.timeSavedMode = 'fixed';
 	}
-	if (workflowSettingsData.errorWorkflow === undefined) {
-		workflowSettingsData.errorWorkflow = 'DEFAULT';
+	// Leave the field empty so its placeholder shows.
+	if (!workflowSettingsData.errorWorkflow || workflowSettingsData.errorWorkflow === 'DEFAULT') {
+		workflowSettingsData.errorWorkflow = undefined;
 	}
 	if (workflowSettingsData.timezone === undefined) {
 		workflowSettingsData.timezone = 'DEFAULT';
@@ -1279,6 +1276,7 @@ onBeforeUnmount(() => {
 							<N8nCombobox2
 								v-model="workflowSettings.errorWorkflow"
 								size="medium"
+								clearable
 								:items="errorWorkflowItems"
 								:placeholder="i18n.baseText('workflowSettings.errorWorkflow.placeholder')"
 								ignore-filter
@@ -1286,13 +1284,20 @@ onBeforeUnmount(() => {
 								data-test-id="workflow-settings-error-workflow"
 								@update:search-term="onErrorWorkflowSearch"
 							>
-								<template #item-trailing="{ item }">
+								<template #item-trailing="{ item, ui }">
 									<N8nTooltip
-										v-if="isInactiveErrorWorkflow(item.value)"
+										v-if="item.disabled"
+										as-child
 										:content="i18n.baseText('resourceLocator.workflow.inactive.tooltip')"
 										placement="top"
 									>
-										<N8nIcon icon="triangle-alert" size="small" :class="$style.inactiveIcon" />
+										<N8nIcon
+											v-bind="ui"
+											icon="triangle-alert"
+											size="small"
+											:class="$style.inactiveIcon"
+											data-test-id="error-workflow-disabled"
+										/>
 									</N8nTooltip>
 								</template>
 							</N8nCombobox2>

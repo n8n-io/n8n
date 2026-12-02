@@ -196,7 +196,7 @@ describe('WorkflowSettings rows', () => {
 			});
 		});
 
-		it('lists "no workflow" first, then the workflows by name without regard to case', async () => {
+		it('lists the workflows by name without regard to case', async () => {
 			context.workflowsListStore.searchWorkflows.mockResolvedValue([
 				createTestWorkflow({ id: 'wf-z', name: 'Zebra alerts' }),
 				createTestWorkflow({ id: 'wf-a', name: 'alpha alerts' }),
@@ -206,7 +206,6 @@ describe('WorkflowSettings rows', () => {
 			const rendered = await renderSettings();
 
 			expect(await getOptionLabels(rendered.getByTestId('error-workflow'))).toEqual([
-				'- No Workflow -',
 				'alpha alerts',
 				'Monitor',
 				'Zebra alerts',
@@ -251,7 +250,7 @@ describe('WorkflowSettings rows', () => {
 			});
 			await flushPromises();
 
-			expect(await getOptionLabels(row)).toEqual(['- No Workflow -', 'alpha alerts']);
+			expect(await getOptionLabels(row)).toEqual(['alpha alerts']);
 		});
 
 		it('searches again when the same text is entered after a failed search', async () => {
