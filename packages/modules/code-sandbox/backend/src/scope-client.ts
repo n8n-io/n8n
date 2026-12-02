@@ -50,7 +50,8 @@ export class ScopeClient {
 			return await this.runInScope(scopeKey, options, task);
 		} finally {
 			if (scopeKey.singleUse) {
-				await this.releaseScope(scopeKey, options);
+				// Not awaited, so a slow delete does not delay the task outcome
+				void this.releaseScope(scopeKey, options);
 			}
 		}
 	}

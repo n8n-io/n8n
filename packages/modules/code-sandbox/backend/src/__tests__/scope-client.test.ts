@@ -87,6 +87,15 @@ describe('ScopeClient', () => {
 		).resolves.toBe(done);
 	});
 
+	it('passes on the task outcome while a delete of a single-use scope gets no response', async () => {
+		client.runTask.mockResolvedValue(done);
+		client.deleteSandboxesByName.mockReturnValue(new Promise(() => {}));
+
+		await expect(
+			scopeClient.runTask({ value: 'r:1', singleUse: true }, options, task),
+		).resolves.toBe(done);
+	});
+
 	it('creates the sandbox again after the delete of a single-use scope', async () => {
 		const singleUse: ScopeKey = { value: 'r:1', singleUse: true };
 		client.runTask.mockResolvedValue(done);
