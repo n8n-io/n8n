@@ -3726,6 +3726,9 @@ export const instanceAiEvalAgentToolBodiesSchema = z.record(
 export const INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_COUNT = 10;
 /** The largest seeded knowledge file, in UTF-8 bytes. */
 export const INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES = 200 * 1024;
+/** The largest total of seeded knowledge files across all agents of a seed, in
+ *  UTF-8 bytes. The case and the restore request carry every file. */
+export const INSTANCE_AI_EVAL_SEED_KNOWLEDGE_TOTAL_MAX_BYTES = 512 * 1024;
 
 /** A base name before the extension: a bare `.md` has no extension to the knowledge base. */
 const SEED_KNOWLEDGE_FILE_EXTENSION = /[^.]\.(md|txt|csv)$/i;
@@ -3845,6 +3848,20 @@ export const instanceAiEvalSeedAgentSchema = z
 
 export type InstanceAiEvalSeedAgent = z.infer<typeof instanceAiEvalSeedAgentSchema>;
 
+/** Cross-agent, so the agent schema can't own it: the total size of the seeded
+ *  knowledge files. Empty when the seed is within the limit. */
+export function findSeedKnowledgeFileIssues(
+	agents: Array<Pick<InstanceAiEvalSeedAgent, 'knowledgeFiles'>>,
+): string[] {
+	const total = agents
+		.flatMap((agent) => agent.knowledgeFiles ?? [])
+		.reduce((sum, file) => sum + utf8ByteLength(file.content), 0);
+	if (total <= INSTANCE_AI_EVAL_SEED_KNOWLEDGE_TOTAL_MAX_BYTES) return [];
+	return [
+		`Seed knowledge files total ${Math.ceil(total / 1024)} KB, above the ${INSTANCE_AI_EVAL_SEED_KNOWLEDGE_TOTAL_MAX_BYTES / 1024} KB limit across agents`,
+	];
+}
+
 export class InstanceAiEvalRestoreThreadRequest extends Z.class({
 	threadId: z.string().uuid(),
 	/** Native agent message log (ISO `createdAt`), stored verbatim. May be empty
@@ -3881,6 +3898,9 @@ export class InstanceAiEvalRestoreThreadRequest extends Z.class({
 			// Unlike `workflows`, this array carries no uniqueness invariant of its own —
 			// and the harness remaps ids through a Set, so duplicates collapse to ONE
 			// fresh id and the second `create` aborts the whole restore on the pinned id.
+			for (const message of findSeedKnowledgeFileIssues(agents)) {
+				ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+			}
 			const seenIds = new Set<string>();
 			for (const [index, agent] of agents.entries()) {
 				if (seenIds.has(agent.id)) {

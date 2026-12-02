@@ -1234,9 +1234,11 @@ its `find_file`, `search_text` and `read_file` tools have something to find:
 ```
 
 - Text only: the name ends in `.md`, `.txt` or `.csv`, and has no path in it.
-- At most 10 files per agent, each at most 200 KB (UTF-8 bytes), with unique names.
-- The restore attaches the files right after it creates the agent, through the
-  same checks and storage as a user upload. Deleting the agent (rollback or
+- At most 10 files per agent, each at most 200 KB (UTF-8 bytes), with unique names,
+  and at most 512 KB across all agents of the seed.
+- The restore attaches the files right after it creates the agents, through the
+  same checks and storage as a user upload, and reports how many it stored. The
+  harness fails the run when that is fewer than the seed carries. Deleting the agent (rollback or
   cleanup) deletes its files.
 - The knowledge tools need the knowledge module and the agent sandbox
   (`N8N_AGENTS_AI_SANDBOX_ENABLED`). On an instance without them the restore

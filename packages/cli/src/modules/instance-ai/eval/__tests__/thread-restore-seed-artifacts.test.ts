@@ -74,6 +74,7 @@ describe('EvalThreadRestoreService.restoreSeedArtifacts', () => {
 		restoreWorkflows: vi.spyOn(service, 'restoreWorkflows').mockResolvedValue(['wf-1']),
 		publishSeedWorkflows: vi.spyOn(service, 'publishSeedWorkflows').mockResolvedValue(['wf-1']),
 		restoreAgents: vi.spyOn(service, 'restoreAgents').mockResolvedValue(['agent-1']),
+		attachKnowledgeFiles: vi.spyOn(service, 'attachKnowledgeFiles').mockResolvedValue(0),
 	});
 	const spyUndo = () => ({
 		deleteAgents: vi.spyOn(service, 'deleteAgents').mockResolvedValue(undefined),
@@ -216,12 +217,25 @@ describe('EvalThreadRestoreService.restoreSeedArtifacts', () => {
 				expectNothingUndone();
 			});
 
-			it('counts the files it attached', async () => {
+			it('attaches the files to the created agents and returns how many were stored', async () => {
 				knowledgeAvailability.isFileKnowledgeEnabled.mockReturnValue(true);
+				steps.attachKnowledgeFiles.mockResolvedValueOnce(2);
 
 				const result = await service.restoreSeedArtifacts(withFiles, PROJECT_ID, user);
 
+				expect(steps.attachKnowledgeFiles).toHaveBeenCalledWith(withFiles.agents, PROJECT_ID);
 				expect(result.knowledgeFileCount).toBe(2);
+			});
+
+			it('rolls back the agents, and with them any stored file, when a file is refused', async () => {
+				knowledgeAvailability.isFileKnowledgeEnabled.mockReturnValue(true);
+				steps.attachKnowledgeFiles.mockRejectedValueOnce(new Error('duplicate name'));
+
+				await expect(service.restoreSeedArtifacts(withFiles, PROJECT_ID, user)).rejects.toThrow(
+					'duplicate name',
+				);
+
+				expect(undo.deleteAgents).toHaveBeenCalledWith(['agent-1'], PROJECT_ID, user);
 			});
 
 			it('restores a seed without files while file knowledge is off', async () => {

@@ -1085,47 +1085,6 @@ describe('EvalThreadRestoreService', () => {
 			);
 		});
 
-		describe('knowledge files', () => {
-			const agentKnowledge = mockInstance(AgentKnowledgeService);
-			const runtimeCache = mockInstance(AgentRuntimeCacheService);
-			const knowledgeFiles = [{ name: 'checkin.md', content: 'Check-in starts at 3 pm.' }];
-
-			it('attaches the files after creating the agent, then drops its cached runtime', async () => {
-				await service.restoreAgents([{ ...seedAgent(), knowledgeFiles }], 'project-1', evalUser);
-
-				expect(agentKnowledge.uploadTextFiles).toHaveBeenCalledExactlyOnceWith(
-					'agent-original',
-					'project-1',
-					[{ fileName: 'checkin.md', content: 'Check-in starts at 3 pm.' }],
-				);
-				expect(agentsService.createDraft.mock.invocationCallOrder[0]).toBeLessThan(
-					agentKnowledge.uploadTextFiles.mock.invocationCallOrder[0],
-				);
-				// The runtime decides on the knowledge tools once, when it is built.
-				expect(runtimeCache.clearRuntimes).toHaveBeenCalledWith('agent-original');
-			});
-
-			it('uploads nothing for an agent without files', async () => {
-				await service.restoreAgents([seedAgent()], 'project-1', evalUser);
-
-				expect(agentKnowledge.uploadTextFiles).not.toHaveBeenCalled();
-			});
-
-			it('deletes the agent, and with it any stored file, when its files are refused', async () => {
-				agentKnowledge.uploadTextFiles.mockRejectedValueOnce(new Error('duplicate name'));
-
-				await expect(
-					service.restoreAgents([{ ...seedAgent(), knowledgeFiles }], 'project-1', evalUser),
-				).rejects.toThrow('duplicate name');
-
-				expect(agentsService.deleteDraft).toHaveBeenCalledExactlyOnceWith(
-					evalUser,
-					'project-1',
-					'agent-original',
-				);
-			});
-		});
-
 		it('fails loudly when the agents module is disabled, rather than seeding nothing', async () => {
 			moduleRegistry.isActive.calledWith('agents').mockReturnValue(false);
 
@@ -1141,6 +1100,73 @@ describe('EvalThreadRestoreService', () => {
 			await expect(service.restoreAgents([], 'project-1', evalUser)).resolves.toEqual([]);
 		});
 	});
+	describe('attachKnowledgeFiles', () => {
+		const agentKnowledge = mockInstance(AgentKnowledgeService);
+		const runtimeCache = mockInstance(AgentRuntimeCacheService);
+		const config = { name: 'Front Desk', model: 'anthropic/claude-sonnet-5-5', instructions: 'x' };
+		const stored = (count: number) =>
+			Array.from({ length: count }, (_, index) => ({
+				file: {
+					id: `file-${index}`,
+					agentId: 'agent-1',
+					fileName: `f${index}.md`,
+					mimeType: 'text/markdown',
+					fileSizeBytes: 1,
+					createdAt: '2026-12-02T00:00:00.000Z',
+				},
+			}));
+
+		it('uploads each agent its files, drops its cached runtime, and counts what was stored', async () => {
+			agentKnowledge.uploadTextFiles.mockResolvedValueOnce(stored(2));
+
+			const count = await service.attachKnowledgeFiles(
+				[
+					{
+						id: 'agent-1',
+						config,
+						knowledgeFiles: [
+							{ name: 'checkin.md', content: 'Check-in starts at 3 pm.' },
+							{ name: 'rates.csv', content: 'room,price' },
+						],
+					},
+					{ id: 'agent-2', config },
+				],
+				'project-1',
+			);
+
+			expect(count).toBe(2);
+			expect(agentKnowledge.uploadTextFiles).toHaveBeenCalledExactlyOnceWith(
+				'agent-1',
+				'project-1',
+				[
+					{ fileName: 'checkin.md', content: 'Check-in starts at 3 pm.' },
+					{ fileName: 'rates.csv', content: 'room,price' },
+				],
+			);
+			// The runtime decides on the knowledge tools once, when it is built.
+			expect(runtimeCache.clearRuntimes).toHaveBeenCalledExactlyOnceWith('agent-1');
+		});
+
+		it('counts the stored files, not the seeded ones', async () => {
+			agentKnowledge.uploadTextFiles.mockResolvedValueOnce(stored(0));
+
+			const count = await service.attachKnowledgeFiles(
+				[{ id: 'agent-1', config, knowledgeFiles: [{ name: 'a.md', content: 'a' }] }],
+				'project-1',
+			);
+
+			expect(count).toBe(0);
+		});
+
+		it('uploads nothing for agents without files', async () => {
+			await expect(
+				service.attachKnowledgeFiles([{ id: 'agent-1', config }], 'project-1'),
+			).resolves.toBe(0);
+
+			expect(agentKnowledge.uploadTextFiles).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('folders', () => {
 		const folderRow = (id: string) => mock<Folder>({ id });
 

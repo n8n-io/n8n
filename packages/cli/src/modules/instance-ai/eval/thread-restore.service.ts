@@ -82,10 +82,6 @@ function blankCredentialValues(value: unknown): unknown {
 	);
 }
 
-function countKnowledgeFiles(agents: InstanceAiEvalSeedAgent[]): number {
-	return agents.reduce((total, agent) => total + (agent.knowledgeFiles?.length ?? 0), 0);
-}
-
 /** Without the knowledge module and the agent sandbox, an agent gets no
  *  knowledge tools, and the case would grade it without its documents. */
 function assertFileKnowledgeEnabled(): void {
@@ -114,8 +110,7 @@ export interface RestoredSeedArtifacts {
 	createdWorkflowIds: string[];
 	publishedWorkflowIds: string[];
 	agentIds: string[];
-	/** The knowledge files attached across the seeded agents. Counted from the
-	 *  seed: `restoreAgents` stores every file of an agent or throws. */
+	/** The knowledge files stored across the seeded agents. */
 	knowledgeFileCount: number;
 	/** Thread metadata that binds the seeded agents as build targets. Undefined
 	 *  when the restore created no agents. The caller writes it. */
@@ -181,8 +176,9 @@ export class EvalThreadRestoreService {
 		if (folderIssues.length > 0) {
 			throw new BadRequestError(folderIssues.join('; '));
 		}
-		const knowledgeFileCount = countKnowledgeFiles(agents);
-		if (knowledgeFileCount > 0) assertFileKnowledgeEnabled();
+		if (agents.some((agent) => (agent.knowledgeFiles?.length ?? 0) > 0)) {
+			assertFileKnowledgeEnabled();
+		}
 		// Folders first: the workflows are created inside them. `restoreFolders`
 		// rolls its own partial work back, so nothing else exists yet if it fails.
 		const folderIdMap = await this.restoreFolders(folders, projectId, user);
@@ -236,6 +232,8 @@ export class EvalThreadRestoreService {
 				dataTableIdMap,
 				allowedCredentialIds,
 			);
+			// After every create, so the rollback's agent delete also removes what was stored.
+			const knowledgeFileCount = await this.attachKnowledgeFiles(agents, projectId);
 			// Built (and validated) here, BEFORE the caller writes the messages: a
 			// rejected binding (two agents whose refs collide) must fail while the
 			// restore is still fully rollback-able.
@@ -496,7 +494,6 @@ export class EvalThreadRestoreService {
 					...(agent.tools ? { tools: agent.tools } : {}),
 				});
 				created.push(agent.id);
-				await this.attachKnowledgeFiles(agent, projectId);
 			}
 		} catch (error) {
 			await this.deleteAgents(created, projectId, user);
@@ -505,21 +502,27 @@ export class EvalThreadRestoreService {
 		return created;
 	}
 
-	/** Attach the seed's documents as the agent's uploaded files. Runs after the
-	 *  create, so deleting the agent on a failure also deletes what was stored. */
-	private async attachKnowledgeFiles(
-		agent: InstanceAiEvalSeedAgent,
+	/** Attach each seed agent's documents as its uploaded knowledge files, and
+	 *  return how many were stored. The agents must exist: a delete of an agent
+	 *  also deletes its files, which is what the rollback relies on. */
+	async attachKnowledgeFiles(
+		agents: InstanceAiEvalSeedAgent[],
 		projectId: string,
-	): Promise<void> {
-		const files = agent.knowledgeFiles ?? [];
-		if (files.length === 0) return;
-		await Container.get(AgentKnowledgeService).uploadTextFiles(
-			agent.id,
-			projectId,
-			files.map(({ name, content }) => ({ fileName: name, content })),
-		);
-		// The runtime decides on the knowledge tools when it is built.
-		Container.get(AgentRuntimeCacheService).clearRuntimes(agent.id);
+	): Promise<number> {
+		let stored = 0;
+		for (const agent of agents) {
+			const files = agent.knowledgeFiles ?? [];
+			if (files.length === 0) continue;
+			const results = await Container.get(AgentKnowledgeService).uploadTextFiles(
+				agent.id,
+				projectId,
+				files.map(({ name, content }) => ({ fileName: name, content })),
+			);
+			stored += results.length;
+			// The runtime decides on the knowledge tools when it is built.
+			Container.get(AgentRuntimeCacheService).clearRuntimes(agent.id);
+		}
+		return stored;
 	}
 
 	/** Point each model at the thread project's one credential of its provider's

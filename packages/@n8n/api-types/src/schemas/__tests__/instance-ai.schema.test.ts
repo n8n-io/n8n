@@ -41,6 +41,8 @@ import {
 	INSTANCE_AI_THREAD_MESSAGES_MAX_PAGE,
 	instanceAiEvalSeedAgentSchema,
 	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES,
+	findSeedKnowledgeFileIssues,
+	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_TOTAL_MAX_BYTES,
 	instanceAiAttachmentSchema,
 	instanceAiHandoffContextSchema,
 	instanceAiResourceAttachmentSchema,
@@ -1294,6 +1296,52 @@ describe('instanceAiEvalSeedAgentSchema knowledge files', () => {
 
 	it('rejects a name with a delete character', () => {
 		expect(parse([file('check\u007fin.md')]).success).toBe(false);
+	});
+});
+
+describe('findSeedKnowledgeFileIssues', () => {
+	const config = { name: 'Desk', model: 'anthropic/claude-sonnet-5-5', instructions: 'x' };
+	const fullFile = (name: string) => ({
+		name,
+		content: 'x'.repeat(INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES),
+	});
+
+	it('accepts files up to the total limit across agents', () => {
+		const rest =
+			INSTANCE_AI_EVAL_SEED_KNOWLEDGE_TOTAL_MAX_BYTES -
+			2 * INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES;
+		const agents = [
+			{ id: 'agentOne0001', config, knowledgeFiles: [fullFile('a.md')] },
+			{
+				id: 'agentTwo0001',
+				config,
+				knowledgeFiles: [fullFile('b.md'), { name: 'c.md', content: 'x'.repeat(rest) }],
+			},
+		];
+		expect(findSeedKnowledgeFileIssues(agents)).toEqual([]);
+	});
+
+	it('flags files whose total across agents is above the limit', () => {
+		// Each file fits, but the restore request and the case carry them all.
+		const agents = [
+			{ id: 'agentOne0001', config, knowledgeFiles: [fullFile('a.md'), fullFile('b.md')] },
+			{ id: 'agentTwo0001', config, knowledgeFiles: [fullFile('c.md')] },
+		];
+		expect(findSeedKnowledgeFileIssues(agents)).toEqual([
+			expect.stringContaining('knowledge files total'),
+		]);
+	});
+
+	it('is enforced by the restore request', () => {
+		const result = InstanceAiEvalRestoreThreadRequest.safeParse({
+			threadId: '6f1f2f8e-3a0b-4c8e-9f0a-1b2c3d4e5f60',
+			messages: [],
+			agents: [
+				{ id: 'agentOne0001', config, knowledgeFiles: [fullFile('a.md'), fullFile('b.md')] },
+				{ id: 'agentTwo0001', config, knowledgeFiles: [fullFile('c.md'), fullFile('d.md')] },
+			],
+		});
+		expect(result.success).toBe(false);
 	});
 });
 
