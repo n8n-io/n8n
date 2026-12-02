@@ -50,6 +50,7 @@ import {
 } from '@/workflow-helpers';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 import { sortSubWorkflowsFirst } from '@/workflows/sub-workflow-order';
+import { summarizeTimeSaved, type TimeSavedSummary } from '@/workflows/time-saved-summary';
 import { WorkflowService } from '@/workflows/workflow.service';
 
 import { DATA_TABLE_ROWS_FILE_PREFIX } from './data-table-export.constants';
@@ -123,7 +124,10 @@ export class ImportService {
 		projectId: string,
 		userId: string,
 		{ activeState = 'false' }: { activeState?: 'false' | 'fromJson' },
-	): Promise<{ violations: WorkflowImportViolations[] }> {
+	): Promise<{
+		violations: WorkflowImportViolations[];
+		imported: Array<{ workflowId: string; timeSaved: TimeSavedSummary }>;
+	}> {
 		await this.initRecords();
 
 		const user = await this.userRepository.findOneOrFail({
@@ -335,7 +339,12 @@ export class ImportService {
 			await this.workflowIndexService.updateIndexForDraft(workflow);
 		}
 
-		return { violations };
+		const imported = insertedWorkflows.map((workflow) => ({
+			workflowId: workflow.id,
+			timeSaved: summarizeTimeSaved(workflow),
+		}));
+
+		return { violations, imported };
 	}
 
 	private sortWorkflowsForActivation(
