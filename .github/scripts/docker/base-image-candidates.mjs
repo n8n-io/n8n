@@ -277,8 +277,8 @@ export const GATE_MS = 24 * 60 * 60 * 1000;
  * Applies the publisher check, the 24-hour gate and the package-set rule to a
  * candidate. A digest is ready when its publisher is verified and it is at
  * least 24 hours old. A manual run skips the gate. A digest that adds a
- * package or that skipped the gate is ready without auto-merge, so that a
- * person reviews it. `group` names its PR: `daily`, `review`, or `node` for a
+ * package, that skipped the gate, or whose publish time comes from the DHI log
+ * is ready without auto-merge, so that a person reviews it. `group` names its PR: `daily`, `review`, or `node` for a
  * Node patch, which a person reviews.
  */
 export function applyGate(candidate, publisher, { now, skipGate }) {
@@ -289,7 +289,9 @@ export function applyGate(candidate, publisher, { now, skipGate }) {
 		return { ...checked, status: publisher.publishedAt ? 'in-24h-gate' : 'no-publish-time' };
 	}
 	const addsPackage = candidate.platforms.some((platform) => platform.addedPackages.length > 0);
-	const autoMerge = !addsPackage && !gated && !candidate.nodePatch;
+	// A publish time from the DHI log is weaker than Rekor, so a person reviews it.
+	const weakTime = publisher.timeSource === 'dhi-log';
+	const autoMerge = !addsPackage && !gated && !weakTime && !candidate.nodePatch;
 	const group = candidate.nodePatch ? 'node' : autoMerge ? 'daily' : 'review';
 	return { ...checked, status: 'ready', autoMerge, group, gateSkipped: gated };
 }

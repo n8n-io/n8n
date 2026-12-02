@@ -432,6 +432,26 @@ describe('applyGate', () => {
 		assert.equal(result.gateSkipped, false);
 	});
 
+	it('turns auto-merge off for a publish time from the DHI log', () => {
+		const result = applyGate(
+			candidate(),
+			{ ...publisher(hoursAgo(48)), timeSource: 'dhi-log' },
+			{ now, skipGate: false },
+		);
+		assert.equal(result.status, 'ready');
+		assert.equal(result.autoMerge, false);
+		assert.equal(result.group, 'review');
+	});
+
+	it('keeps a digest with a DHI log time younger than 24 hours in the gate', () => {
+		const result = applyGate(
+			candidate(),
+			{ ...publisher(hoursAgo(5)), timeSource: 'dhi-log' },
+			{ now, skipGate: false },
+		);
+		assert.equal(result.status, 'in-24h-gate');
+	});
+
 	it('turns auto-merge off for a digest that adds a package', () => {
 		const result = applyGate(candidate(['curl']), publisher(hoursAgo(48)), {
 			now,

@@ -97,6 +97,8 @@ jobs:
       - name: Find candidate digests
         env:
           EVENT: ${{ github.event_name }}
+          # Reads the DHI log on GitHub when a DHI signature has no Rekor entry.
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           args=(--out base-image-candidates.json --earlier earlier-candidates)
           if [ "$EVENT" = workflow_dispatch ]; then args+=(--skip-gate); fi
