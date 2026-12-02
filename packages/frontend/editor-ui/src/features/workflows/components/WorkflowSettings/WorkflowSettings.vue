@@ -19,6 +19,7 @@ import { EXECUTION_LOGIC_V2_EXPERIMENT } from '@/app/constants/experiments';
 import {
 	N8nBadge,
 	N8nButton,
+	N8nCombobox2,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
@@ -702,12 +703,18 @@ const loadTimezones = async () => {
 	}
 };
 
+let errorWorkflowRequestId = 0;
+const errorWorkflowSearchTerm = ref<string | undefined>(undefined);
+
 const loadWorkflows = async (searchTerm?: string) => {
+	const requestId = ++errorWorkflowRequestId;
 	const workflowsData = (await workflowsListStore.searchWorkflows({
 		query: searchTerm,
 		isArchived: false,
 		triggerNodeTypes: ['n8n-nodes-base.errorTrigger'],
 	})) as IWorkflowShortResponse[];
+	// Ignore this response. A newer search started, or the dialog closed.
+	if (requestId !== errorWorkflowRequestId) return;
 	workflowsData.sort((a, b) => {
 		if (a.name.toLowerCase() < b.name.toLowerCase()) {
 			return -1;
@@ -723,8 +730,39 @@ const loadWorkflows = async (searchTerm?: string) => {
 		name: i18n.baseText('workflowSettings.noWorkflow'),
 	} as IWorkflowShortResponse);
 
+	// The field shows the selected name from this list. Keep that workflow when a search omits it.
+	const selectedId = workflowSettings.value.errorWorkflow;
+	if (
+		selectedId &&
+		selectedId !== 'DEFAULT' &&
+		!workflowsData.some((workflow) => workflow.id === selectedId)
+	) {
+		const selectedWorkflow = workflows.value.find((workflow) => workflow.id === selectedId);
+		if (selectedWorkflow) workflowsData.push(selectedWorkflow);
+	}
+
 	workflows.value = workflowsData;
 };
+
+const errorWorkflowItems = computed(() =>
+	workflows.value.map((workflow) => ({
+		value: workflow.id,
+		label: workflow.name ?? '',
+		disabled: workflow.active === false,
+	})),
+);
+
+function isInactiveErrorWorkflow(workflowId: string | number) {
+	return workflows.value.some(
+		(workflow) => workflow.id === workflowId && workflow.active === false,
+	);
+}
+
+function selectComboboxText(event: FocusEvent) {
+	// The field shows the selected label. Select that text so the next key starts a new search.
+	const target = event.target;
+	if (target instanceof HTMLInputElement) target.select();
+}
 
 const handleCreateNewResolver = async () => {
 	// Close the dropdown first
@@ -757,6 +795,17 @@ const handleEditResolver = async () => {
 
 const { debounce } = useDebounce();
 const debouncedLoadWorkflows = debounce(loadWorkflows, { debounceTime: 300, trailing: true });
+
+function onErrorWorkflowSearch(term: string) {
+	const selectedName = errorWorkflowItems.value.find(
+		(item) => item.value === workflowSettings.value.errorWorkflow,
+	)?.label;
+	// The closed field shows the selected name. That is not a search.
+	const query = !term || (selectedName !== undefined && term === selectedName) ? undefined : term;
+	if (query === errorWorkflowSearchTerm.value) return;
+	errorWorkflowSearchTerm.value = query;
+	void debouncedLoadWorkflows(query);
+}
 
 const convertToHMS = (num: number): ITimeoutHMS => {
 	if (num > 0) {
@@ -1129,6 +1178,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+	errorWorkflowRequestId += 1;
 	debouncedLoadWorkflows.cancel?.();
 	unregisterCustomAction('openSavedTimeNodeCreator');
 });
@@ -1239,36 +1289,27 @@ onBeforeUnmount(() => {
 							</N8nTooltip>
 						</ElCol>
 						<ElCol :span="14" class="ignore-key-press-canvas">
-							<N8nSelect
+							<N8nCombobox2
 								v-model="workflowSettings.errorWorkflow"
+								size="medium"
+								:items="errorWorkflowItems"
 								:placeholder="i18n.baseText('workflowSettings.errorWorkflow.placeholder')"
-								filterable
-								remote
-								:remote-method="debouncedLoadWorkflows"
-								remote-show-suffix
+								ignore-filter
 								:disabled="readOnlyEnv || !workflowPermissions.update"
-								:limit-popper-width="true"
 								data-test-id="workflow-settings-error-workflow"
+								@focusin="selectComboboxText"
+								@update:search-term="onErrorWorkflowSearch"
 							>
-								<N8nOption
-									v-for="item in workflows"
-									:key="item.id"
-									:label="item.name"
-									:value="item.id"
-									:disabled="item.active === false"
-								>
-									<div :class="$style.optionContent">
-										<span>{{ item.name }}</span>
-										<N8nTooltip
-											v-if="item.active === false"
-											:content="i18n.baseText('resourceLocator.workflow.inactive.tooltip')"
-											placement="top"
-										>
-											<N8nIcon icon="triangle-alert" size="small" :class="$style.inactiveIcon" />
-										</N8nTooltip>
-									</div>
-								</N8nOption>
-							</N8nSelect>
+								<template #item-trailing="{ item }">
+									<N8nTooltip
+										v-if="isInactiveErrorWorkflow(item.value)"
+										:content="i18n.baseText('resourceLocator.workflow.inactive.tooltip')"
+										placement="top"
+									>
+										<N8nIcon icon="triangle-alert" size="small" :class="$style.inactiveIcon" />
+									</N8nTooltip>
+								</template>
+							</N8nCombobox2>
 						</ElCol>
 					</ElRow>
 					<ElRow v-if="isCredentialResolverEnabled" data-test-id="credential-resolver">
@@ -2323,21 +2364,8 @@ onBeforeUnmount(() => {
 	}
 }
 
-.optionContent {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	width: 100%;
-}
-
-.c {
+.inactiveIcon {
 	color: var(--color--warning);
-	opacity: 0;
-	transition: opacity 0.2s ease;
-
-	:global(.el-select-dropdown__item):hover & {
-		opacity: 1;
-	}
 }
 
 .credential-resolver-container {
