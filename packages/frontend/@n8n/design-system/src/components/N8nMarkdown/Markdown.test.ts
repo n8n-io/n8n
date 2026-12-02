@@ -472,5 +472,74 @@ describe('components', () => {
 				'<p>@<a href="" target="_blank" rel="noopener">youtube</a></p>',
 			);
 		});
+
+		// SEC-1777: checkbox inputs must only retain allowlisted attributes after sanitization.
+		it('strips disallowed attributes from checkbox inputs when html is enabled', () => {
+			const wrapper = render(N8nMarkdown, {
+				props: {
+					content: '<input type="checkbox" autofocus onfocus="alert(1)" onclick="alert(2)">',
+					options: { markdown: { html: true } },
+				},
+			});
+
+			expect(wrapper.container.querySelector('input[onfocus]')).toBeNull();
+			expect(wrapper.container.querySelector('input[onclick]')).toBeNull();
+			expect(wrapper.container.querySelector('input[autofocus]')).toBeNull();
+		});
+
+		// SEC-1777: non-checkbox inputs must not render as input elements when html is enabled.
+		it('does not render non-checkbox inputs that contain checkbox text in another attribute', () => {
+			const wrapper = render(N8nMarkdown, {
+				props: {
+					content: '<input type="text" title=\'type="checkbox"\' onfocus="alert(1)">',
+					options: { markdown: { html: true } },
+				},
+			});
+
+			expect(wrapper.container.querySelector('input')).toBeNull();
+		});
+
+		// SEC-1777: plugin-emitted checkbox inputs must only retain allowlisted attributes.
+		it('strips disallowed attributes from checkbox inputs returned by custom plugins', () => {
+			const wrapper = render(N8nMarkdown, {
+				props: {
+					content: 'Example',
+					plugins: [
+						function addCheckbox(parser) {
+							const renderParagraph = parser.renderer.rules.paragraph_open;
+							parser.renderer.rules.paragraph_open = (tokens, idx, options, env, self) =>
+								'<input type="checkbox" autofocus onfocus="alert(1)">' +
+								(renderParagraph?.(tokens, idx, options, env, self) ??
+									self.renderToken(tokens, idx, options));
+						},
+					],
+				},
+			});
+
+			expect(wrapper.container.querySelector('input[onfocus]')).toBeNull();
+			expect(wrapper.container.querySelector('input[autofocus]')).toBeNull();
+		});
+
+		it('keeps task list checkbox attributes when html is enabled', () => {
+			const wrapper = render(N8nMarkdown, {
+				props: {
+					content: '- [ ] Unchecked\n- [x] Checked',
+					options: {
+						markdown: { html: true },
+						tasklists: { enabled: false, label: true, labelAfter: true },
+					},
+				},
+			});
+
+			const checkboxes = wrapper.getAllByRole('checkbox');
+			expect(checkboxes).toHaveLength(2);
+			expect(checkboxes[0]).toHaveClass('task-list-item-checkbox');
+			expect(checkboxes[0]).toBeDisabled();
+			expect(checkboxes[0]).not.toBeChecked();
+			expect(checkboxes[0]).toHaveAttribute('id');
+			expect(wrapper.getByLabelText('Unchecked')).toBe(checkboxes[0]);
+			expect(checkboxes[1]).toBeChecked();
+			expect(checkboxes[1]).toBeDisabled();
+		});
 	});
 });
