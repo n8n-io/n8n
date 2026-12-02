@@ -6,8 +6,9 @@ import { chmod, link, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+
+import { validateVolume } from './validate-volume.mjs';
 
 const exec = promisify(execFile);
 
@@ -96,7 +97,7 @@ export async function packVolume(recipe, { version, inputDirectory, outputDirect
 		const path = join(output, filename);
 		await mkdir(staged);
 		await recipe.stage({ directory: staged, inputDirectory, version, run });
-		await run('python3', [fileURLToPath(new URL('./validate-volume.py', import.meta.url)), staged]);
+		await validateVolume(staged);
 		await archive(tarCommand, staged, temporaryArchive);
 		await mkdir(extracted);
 		await run(tarCommand, ['-xf', temporaryArchive, '-C', extracted], {

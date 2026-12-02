@@ -1,7 +1,7 @@
 # Release volume packaging
 
 This package builds read-only volume archives for GitHub Releases. It needs Node,
-GNU tar, gzip, and Python 3 on a filesystem that supports `SEEK_HOLE`.
+GNU tar, and gzip.
 
 ## Add a recipe
 
@@ -17,7 +17,9 @@ must have a default export that provides:
 Use `run(command, args, options)` to call external tools. The recipe chooses the
 target platform and owns its dependencies and manifest. The packer rejects
 unsupported files and symlinks that leave the archive. It stores hard-linked
-files as regular files. It writes the archive only after the smoke test passes.
+and sparse files as regular tar entries. The total logical file size must not
+exceed 8 GiB, including holes and each copy of a hard-linked file. The packer
+makes the archive available only after the smoke test passes.
 
 Run `pnpm --filter @n8n/packaging test` to test the packer. On macOS, first run
 `brew install gnu-tar`. The packer detects both `tar` and `gtar`. Set

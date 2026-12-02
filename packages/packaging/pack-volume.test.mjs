@@ -15,8 +15,10 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { gunzipSync } from 'node:zlib';
 
 import { packVolume } from './pack-volume.mjs';
+import { validateVolume } from './validate-volume.mjs';
 
 async function fixture(t) {
 	const root = await mkdtemp(join(tmpdir(), 'volume-test-'));
@@ -60,18 +62,54 @@ test('archives a recipe reproducibly and smoke tests the extracted layout', asyn
 	await assert.rejects(packVolume(recipe, options), { code: 'EEXIST' });
 });
 
-for (const [description, stage] of [
-	['an absolute symlink', async ({ directory }) => symlink(directory, join(directory, 'link'))],
-	['an escaping symlink', async ({ directory }) => symlink('..', join(directory, 'link'))],
-	[
-		'a sparse file',
-		async ({ directory }) => {
-			const path = join(directory, 'file');
-			await writeFile(path, 'start');
-			await truncate(path, 1024 * 1024);
+test('stores a sparse input as a regular tar entry', async (t) => {
+	const size = 1024 * 1024;
+	const result = await packVolume(
+		{
+			name: () => 'fixture',
+			async stage({ directory }) {
+				const path = join(directory, 'file');
+				await writeFile(path, 'start');
+				await truncate(path, size);
+			},
+			async smokeTest({ directory }) {
+				assert.equal((await stat(join(directory, 'file'))).size, size);
+			},
 		},
+		await fixture(t),
+	);
+	const headerSize = 512;
+	const typeFlagOffset = 156;
+	const header = gunzipSync(await readFile(result.path)).subarray(headerSize, 2 * headerSize);
+	assert.equal(header.toString('ascii', 0, 6), './file');
+	assert.equal(header.toString('ascii', typeFlagOffset, typeFlagOffset + 1), '0');
+});
+
+test('counts holes and each hard-linked copy towards the logical size limit', async (t) => {
+	const { outputDirectory } = await fixture(t);
+	const path = join(outputDirectory, 'file');
+	await writeFile(path, 'start');
+	await truncate(path, 4 * 1024 ** 3 + 1);
+	await link(path, join(outputDirectory, 'copy'));
+	await assert.rejects(validateVolume(outputDirectory), /8 GiB total logical file size limit/);
+});
+
+for (const [description, stage, error] of [
+	[
+		'an absolute symlink',
+		async ({ directory }) => symlink(directory, join(directory, 'link')),
+		/Symlink leaves the bundle/,
 	],
-	['a FIFO', async ({ directory, run }) => run('mkfifo', [join(directory, 'fifo')])],
+	[
+		'an escaping symlink',
+		async ({ directory }) => symlink('..', join(directory, 'link')),
+		/Symlink leaves the bundle/,
+	],
+	[
+		'a FIFO',
+		async ({ directory, run }) => run('mkfifo', [join(directory, 'fifo')]),
+		/Unsupported file type/,
+	],
 ]) {
 	test(`rejects ${description} before the smoke test`, async (t) => {
 		await assert.rejects(
@@ -83,7 +121,7 @@ for (const [description, stage] of [
 				},
 				await fixture(t),
 			),
-			/python3 failed/,
+			error,
 		);
 	});
 }
