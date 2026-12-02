@@ -206,6 +206,13 @@ export const WORKFLOW_BUILDER_CUES: ContextCueSet = {
 			appliesWhen: 'The workflow starts with a Webhook trigger or a Form Trigger.',
 		},
 		{
+			id: 'document-upload-office-formats',
+			requiresAny: ['document', 'Document', 'PDF', 'pdf', 'docx', 'pptx', 'PowerPoint', 'syllab'],
+			text: 'Uploaded documents: accept PDF, Word (.docx), PowerPoint (.pptx), TXT and HTML unless the user limits the types, and give each format a text path. Extract From File has no .docx or .pptx operation. Both are zip archives of XML: in a Code node set `fileExtension` to `zip`, unzip with the Compression node, then strip the tags from `word/document.xml` or from each `ppt/slides/slideN.xml` in slide order. When a format stays unsupported, tell the user before the build.',
+			appliesWhen:
+				'A form or webhook takes uploaded documents such as reports, contracts, syllabi, slides, or course and research materials, and the workflow extracts their text.',
+		},
+		{
 			id: 'inbound-auth-none',
 			text: 'Inbound trigger nodes (Webhook, Form, Chat, MCP Trigger) keep authentication `none` unless the user asks to authenticate inbound traffic.',
 			appliesWhen:
