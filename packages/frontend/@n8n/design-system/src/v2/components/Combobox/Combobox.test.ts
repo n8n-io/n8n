@@ -42,8 +42,12 @@ beforeAll(() => {
 	Element.prototype.scrollIntoView = vi.fn();
 });
 
-function getComboboxInput(wrapper: ReturnType<typeof render>) {
-	return wrapper.getByRole('combobox');
+function getComboboxInput(wrapper: ReturnType<typeof render>): HTMLInputElement {
+	const input = wrapper.getByRole('combobox');
+	if (!(input instanceof HTMLInputElement)) {
+		throw new Error('Combobox input not found');
+	}
+	return input;
 }
 
 async function getPopoverContainer() {
@@ -1018,6 +1022,88 @@ describe('v2/components/Combobox', () => {
 			comboboxRef.value?.focusOnInput();
 
 			expect(getComboboxInput(wrapper)).toHaveFocus();
+		});
+
+		it('should select the current label on focus so the next key starts a search', async () => {
+			const user = userEvent.setup();
+			const wrapper = render(Combobox, {
+				props: {
+					items: [
+						{ value: 'ny', label: 'America/New_York' },
+						{ value: 'london', label: 'Europe/London' },
+					],
+					modelValue: 'ny',
+				},
+			});
+
+			const input = getComboboxInput(wrapper);
+			expect(input).toHaveValue('America/New_York');
+
+			input.focus();
+
+			expect(input.selectionStart).toBe(0);
+			expect(input.selectionEnd).toBe('America/New_York'.length);
+
+			await user.keyboard('l');
+
+			expect(input).toHaveValue('l');
+		});
+
+		it('should select the label on the first click and place the caret on the second', async () => {
+			const user = userEvent.setup();
+			const wrapper = render(Combobox, {
+				props: {
+					items: [
+						{ value: 'ny', label: 'America/New_York' },
+						{ value: 'london', label: 'Europe/London' },
+					],
+					modelValue: 'ny',
+				},
+			});
+
+			const input = getComboboxInput(wrapper);
+			await user.click(input);
+
+			expect(input).toHaveFocus();
+			expect(input.selectionStart).toBe(0);
+			expect(input.selectionEnd).toBe('America/New_York'.length);
+
+			await user.click(input);
+
+			expect(input.selectionStart).toBe(input.selectionEnd);
+		});
+
+		it('should leave a preserved search query unselected on focus', async () => {
+			const user = userEvent.setup();
+			const wrapper = render(Combobox, {
+				props: {
+					items: [
+						{ value: 'ny', label: 'America/New_York' },
+						{ value: 'london', label: 'Europe/London' },
+					],
+					modelValue: 'ny',
+					resetSearchTermOnBlur: false,
+				},
+			});
+
+			const input = getComboboxInput(wrapper);
+			input.focus();
+			await user.keyboard('l');
+			expect(input).toHaveValue('l');
+
+			await user.keyboard('{Escape}');
+			input.blur();
+
+			await waitFor(() => {
+				expect(input).toHaveValue('l');
+			});
+
+			input.focus();
+
+			expect(input.selectionStart).toBe(input.selectionEnd);
+
+			await user.keyboard('o');
+			expect(input).toHaveValue('lo');
 		});
 
 		it('should open on focus, close after selection, and emit update:open', async () => {

@@ -125,6 +125,8 @@ const slots = defineSlots<{
 	status?: () => unknown;
 	/** Host actions for a finished agent reply, next to the default copy action. */
 	'message-actions'?: (props: { message: ChatMessage; executionId?: string }) => unknown;
+	/** Content rendered directly below an assistant reply that executed tool calls (for example held actions). */
+	'after-reply'?: (props: { groupId: string; toolCalls: ToolCall[] }) => unknown;
 	/**
 	 * The `references` of a user message, for example mentioned workflows. They
 	 * show before the files of the message, in the same group.
@@ -802,7 +804,8 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 					/>
 					<div
 						v-else-if="group.finalMessage?.content"
-						:class="{ [$style.chatMessageError]: group.finalMessage.status === 'error' }"
+						:class="{ [$style.chatMessageError]: group.finalMessage.errorNotice }"
+						:data-testid="group.finalMessage.errorNotice ? 'agent-chat-error-notice' : undefined"
 					>
 						<AgentMarkdownChunk
 							:source="group.finalMessage.content"
@@ -850,6 +853,12 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 							!group.thinkingSegments.length
 						"
 						:class="$style.typingIndicator"
+					/>
+					<slot
+						v-if="$slots['after-reply'] && group.toolCalls.length > 0"
+						name="after-reply"
+						:group-id="group.id"
+						:tool-calls="group.toolCalls"
 					/>
 				</N8nChatMessage>
 			</div>
@@ -1000,7 +1009,8 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						<template v-for="item in getMessageRenderItems(group.message)" v-else :key="item.key">
 							<div
 								v-if="item.type === 'text'"
-								:class="{ [$style.chatMessageError]: group.message.status === 'error' }"
+								:class="{ [$style.chatMessageError]: group.message.errorNotice }"
+								:data-testid="group.message.errorNotice ? 'agent-chat-error-notice' : undefined"
 							>
 								<AgentMarkdownChunk
 									:source="item.text"
@@ -1096,6 +1106,16 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 							!getMessageThinkingSegments(group.message).length
 						"
 						:class="$style.typingIndicator"
+					/>
+					<slot
+						v-if="
+							$slots['after-reply'] &&
+							group.message.role === CHAT_MESSAGE_ROLE.ASSISTANT &&
+							group.message.toolCalls?.length
+						"
+						name="after-reply"
+						:group-id="group.id"
+						:tool-calls="group.message.toolCalls"
 					/>
 				</N8nChatMessage>
 			</div>

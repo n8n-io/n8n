@@ -9,6 +9,14 @@ export const exportPackageRequestFieldDocs = {
 		description:
 			'Include the Preferences of selected team or personal projects. Requires projectIds. Defaults to false. Instance and user-scoped Preferences require explicit preferenceIds. Requires package format 2 support on the destination.',
 	},
+	skillIds: {
+		description:
+			'Project or instance Skill IDs to export at their latest saved version. No Agent is required.',
+	},
+	includeSkills: {
+		description:
+			'Include all Skills owned by the selected projects. Requires projectIds and Skill read access.',
+	},
 	agentIds: {
 		description: 'IDs of the agents to include. Requires the agents module.',
 		example: ['uT9LdQx7rK2MvB4f'],

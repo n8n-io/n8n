@@ -744,6 +744,31 @@ describe('AgentTriggersSection', () => {
 			expect(wrapper.findAll('button')[0].text()).toContain('agents.channels.n8nChat.label');
 		});
 
+		it('shows the suggested channels while only n8n Chat is configured', async () => {
+			const wrapper = mountSection(undefined, false, { connectedTriggers: ['n8n_chat'] });
+			await flushPromises();
+
+			const suggestions = wrapper.get('[data-testid="agent-triggers-suggested-channels"]');
+			expect(
+				suggestions.find('[aria-label="agents.builder.triggers.suggestions.slack"]').exists(),
+			).toBe(true);
+			expect(
+				suggestions.find('[aria-label="agents.builder.triggers.suggestions.telegram"]').exists(),
+			).toBe(true);
+			expect(
+				suggestions.find('[aria-label="agents.builder.triggers.suggestions.discord"]').exists(),
+			).toBe(true);
+		});
+
+		it('hides the suggested channels once another channel is connected', async () => {
+			const wrapper = mountSection(undefined, false, { connectedTriggers: ['n8n_chat', 'slack'] });
+			await flushPromises();
+
+			expect(wrapper.find('[data-testid="agent-triggers-suggested-channels"]').exists()).toBe(
+				false,
+			);
+		});
+
 		it('treats n8n Chat as connected when its status is configured', async () => {
 			n8nChatFlag.value = true;
 			configured.value = { n8n_chat: true };

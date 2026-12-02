@@ -6,6 +6,7 @@ import { ResponseError } from '@n8n/rest-api-client';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { SkillPendingUpdate, SkillSourceListItem } from '@n8n/api-types';
 import { createComponentRenderer } from '@/__tests__/render';
+import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useSkillsStore } from '../skills.store';
 import SkillSourceUpdatesDialog from './SkillSourceUpdatesDialog.vue';
 
@@ -121,6 +122,22 @@ it('shows the title, then the repository, with the commit on the line below', as
 	await waitFor(() => expect(commit).toHaveTextContent('Update skills · Alex'));
 	expect(summary.compareDocumentPosition(commit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 	expect(summary).not.toContainElement(commit);
+});
+
+it('keeps update previews available on a protected instance without applying changes', async () => {
+	useSourceControlStore(pinia).preferences.branchReadOnly = true;
+	const view = render();
+
+	expect(await view.findByRole('checkbox', { name: 'docx' })).toBeDisabled();
+	expect(view.getByTestId('skill-source-select-all')).toBeDisabled();
+	expect(view.getByTestId('skill-updates-accept')).toBeDisabled();
+	expect(view.getByTestId('skill-updates-protected')).toHaveTextContent(
+		'Skills are read-only on this protected instance. You can review changes here.',
+	);
+	await waitFor(() => expect(store.fetchSourceUpdate).toHaveBeenCalled());
+	expect(await view.findByTestId('skill-source-file')).toHaveTextContent('SKILL.md');
+	await userEvent.click(view.getByTestId('skill-updates-accept'));
+	expect(store.acceptSourceUpdates).not.toHaveBeenCalled();
 });
 
 it('leaves the new skills of the source to the import dialog', async () => {

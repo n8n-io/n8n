@@ -11,6 +11,7 @@ import type {
 	ProjectScopeService,
 	Publisher,
 	TelemetryProxy,
+	UrlService,
 } from '@n8n/backend-services';
 import type { AgentMessageSteeringService } from '../agent-message-steering.service';
 import type { Mocked } from 'vitest';
@@ -370,6 +371,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			mock<N8nChatFlagService>(),
 			mock<AgentDefinitionService>(),
 			transactionRunner,
+			mock<UrlService>(),
 		);
 		agentValidationService = new AgentValidationService(
 			agentRepository,
