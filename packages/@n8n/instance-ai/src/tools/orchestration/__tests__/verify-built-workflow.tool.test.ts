@@ -484,6 +484,7 @@ type ExecutionRunResult = {
 interface VerifyToolContext {
 	workflowTaskService: WorkflowTaskService;
 	domainContext: {
+		permissions?: Partial<Record<'runWorkflow', 'require_approval' | 'always_allow' | 'blocked'>>;
 		executionService: {
 			run: Mock<
 				(
@@ -767,7 +768,7 @@ describe('workflow_builder_verify_built_workflow tool', () => {
 			shouldEdit: false,
 			reason: 'verify_budget_exhausted',
 		});
-		expect(result.error).toContain('workflow_builder_executions(action="run")');
+		expect(result.error).toContain('run_workflow');
 		expect(ctx.domainContext.executionService.run).not.toHaveBeenCalled();
 		expect(updateBuildOutcome).not.toHaveBeenCalled();
 	});
@@ -1465,6 +1466,59 @@ describe('workflow_builder_verify_built_workflow tool — node simulation plan',
 		);
 	});
 
+	it.each([
+		{ path: 'standard run', scripted: false },
+		{ path: 'scripted gate run', scripted: true },
+	])('does not execute the $path when an admin blocks running workflows', async ({ scripted }) => {
+		const { ctx, updateBuildOutcome } = makeContext(
+			makeBuildOutcome(
+				scripted
+					? {
+							nodeSimulationPlan: [
+								{
+									nodeName: 'Gate',
+									verdict: 'simulate',
+									reason: 'Waits for approval',
+									confidence: 'high',
+									source: 'deterministic',
+									haltBranch: true,
+								},
+							],
+							waitGateScripts: [
+								{
+									nodeName: 'Gate',
+									cutEdge: { source: 'Revise', target: 'Format' },
+									decisions: [{ label: 'approve', items: [{ approved: true }] }],
+								},
+							],
+						}
+					: {},
+			),
+			{ executionId: 'exec-blocked', status: 'success', data: {} },
+		);
+		ctx.domainContext.permissions = { runWorkflow: 'blocked' };
+
+		const result = await runTool(ctx, { workItemId: 'wi-1', workflowId: 'wf-1' });
+
+		expect(result).toMatchObject({
+			success: false,
+			remediation: { category: 'blocked', shouldEdit: false, reason: 'permission_blocked' },
+		});
+		expect(ctx.domainContext.executionService.run).not.toHaveBeenCalled();
+		expect(ctx.workflowTaskService.startVerification).not.toHaveBeenCalled();
+		expect(updateBuildOutcome.mock.calls.at(-1)![1].verification).toMatchObject({
+			attempted: true,
+			success: false,
+			failureSignature: 'permission_blocked',
+		});
+		expect(ctx.workflowTaskService.reportVerificationVerdict).toHaveBeenCalledWith(
+			expect.objectContaining({
+				verdict: 'failed_terminal',
+				failureSignature: 'permission_blocked',
+			}),
+		);
+	});
+
 	it('does not warn when the plan is empty (classified, nothing to simulate)', async () => {
 		const { ctx } = makeContext(makeBuildOutcome({ nodeSimulationPlan: [] }), {
 			executionId: 'exec-empty-plan',
@@ -1499,7 +1553,7 @@ describe('workflow_builder_verify_built_workflow tool — node simulation plan',
 				{
 					nodeName: 'geocode_city',
 					message:
-						'The node "@n8n/n8n-nodes-langchain.toolHttpRequest" has a "supplyData" method but no "execute" method.',
+						'The node "@n8n/n8n-nodes-langchain.toolCalculator" has a "supplyData" method but no "execute" method.',
 				},
 			],
 			lastNodeExecuted: 'Return Brief',

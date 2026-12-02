@@ -13,15 +13,16 @@ import type {
 	InstanceAiConversationHistoryReader,
 } from '@n8n/instance-ai';
 import { isRecord } from '@n8n/utils/is-record';
-import { jsonParse, UserError } from 'n8n-workflow';
+import { jsonParse } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 import { z } from 'zod';
 
 import { ASK_USER_TOOL_NAMES, TOOL_CALL_PART_TYPES } from './conversation-history-content';
-import type { InstanceAiMessage } from './entities/instance-ai-message.entity';
 import { cleanStoredUserMessage, sanitisePromptText } from './internal-messages';
 import { extractTextFromContent } from './message-parser';
 import {
 	InstanceAiConversationHistoryRepository,
+	type ConversationHistoryRow,
 	type ConversationThreadSearchRow,
 } from './repositories/instance-ai-conversation-history.repository';
 
@@ -205,7 +206,7 @@ function clampWindowSide(value: number): number {
 }
 
 /** The opening user message rendered for a hit, or undefined when unreadable. */
-function firstMessageExcerpt(first: InstanceAiMessage | undefined): string | undefined {
+function firstMessageExcerpt(first: ConversationHistoryRow | undefined): string | undefined {
 	if (!first) return undefined;
 
 	const parsed = parseStoredContent(first.content);
@@ -229,9 +230,10 @@ function formatConversationAge(updatedAt: Date, nowMs: number): string {
 
 /**
  * Read-only recall over a user's past conversations, backing the
- * `conversation-history` tool. Scoped per run by {@link forContext}: the tool
- * never supplies the user or project, and the current thread is excluded from
- * search (the agent already has it in context).
+ * `conversation-history` tool. Covers the threads of both Assistant runtimes.
+ * Scoped per run by {@link forContext}: the tool never supplies the user or
+ * project, and the current thread is excluded from search (the agent already
+ * has it in context).
  */
 @Service()
 export class InstanceAiConversationHistoryService {
@@ -325,7 +327,7 @@ export class InstanceAiConversationHistoryService {
 
 		const page = await this.verifyHits(rows, trimmedQuery, pageLimit);
 		const firstUserMessages = await this.repository.findFirstUserMessages(
-			page.map((hit) => hit.row.id),
+			page.map((hit) => hit.row),
 		);
 
 		return { hits: page.map((hit) => buildHit(hit, firstUserMessages)) };
@@ -348,7 +350,7 @@ export class InstanceAiConversationHistoryService {
 		for (let start = 0; start < rows.length && verified.length < pageLimit; start += pageLimit) {
 			const batch = rows.slice(start, start + pageLimit);
 			const candidatesByThread = await this.repository.findSearchMatchRows(
-				batch.map((row) => row.id),
+				batch,
 				query,
 				EXCERPT_CANDIDATES_PER_THREAD,
 			);
@@ -388,9 +390,7 @@ export class InstanceAiConversationHistoryService {
 			limit: clampSearchLimit(limit),
 		});
 
-		const firstUserMessages = await this.repository.findFirstUserMessages(
-			rows.map((row) => row.id),
-		);
+		const firstUserMessages = await this.repository.findFirstUserMessages(rows);
 		const hits = rows.map((row) => baseHit(row, firstUserMessages));
 
 		return { hits };
@@ -400,7 +400,7 @@ export class InstanceAiConversationHistoryService {
 	 * Re-check each candidate row against its extracted text — the SQL filter
 	 * matched serialized JSON, this matches what a reader would actually see.
 	 */
-	private buildExcerpts(candidates: InstanceAiMessage[], query: string): ExtractedExcerpts {
+	private buildExcerpts(candidates: ConversationHistoryRow[], query: string): ExtractedExcerpts {
 		const needle = query.toLowerCase();
 		const excerpts: ConversationHistoryExcerpt[] = [];
 		let matchedInMessages = false;
@@ -445,24 +445,22 @@ export class InstanceAiConversationHistoryService {
 	): Promise<ConversationHistoryMessagesResult> {
 		// Never trust the model-supplied thread id: re-check ownership and project
 		// binding here, not just at search time. The current thread is readable —
-		// only search excludes it. The anchor lookup is independent (already
-		// thread-scoped), so it runs alongside the ownership check.
-		const [thread, anchorRow] = await Promise.all([
-			this.repository.findOwnedThread(params.threadId, userId, projectId),
-			params.aroundMessageId
-				? this.repository.findMessageInThread(params.threadId, params.aroundMessageId)
-				: null,
-		]);
+		// only search excludes it. The ownership check also tells which runtime
+		// stored the thread, so the anchor lookup waits for it.
+		const thread = await this.repository.findOwnedThread(params.threadId, userId, projectId);
 		if (!thread) {
 			throw new UserError(THREAD_NOT_FOUND);
 		}
+		const anchorRow = params.aroundMessageId
+			? await this.repository.findMessageInThread(thread, params.aroundMessageId)
+			: null;
 		if (params.aroundMessageId && !anchorRow) {
 			throw new UserError('Message not found in this conversation');
 		}
 
 		const { before, after } = this.resolveWindow(anchorRow !== null, params.before, params.after);
 		const window = await this.repository.getConversationWindow({
-			threadId: params.threadId,
+			thread,
 			anchor: anchorRow ? { createdAt: anchorRow.createdAt, id: anchorRow.id } : undefined,
 			before,
 			after,
@@ -499,7 +497,7 @@ export class InstanceAiConversationHistoryService {
 /** The match-independent part of a hit — also the whole hit for a listing. */
 function baseHit(
 	row: ConversationThreadSearchRow,
-	firstUserMessages: Map<string, InstanceAiMessage>,
+	firstUserMessages: Map<string, ConversationHistoryRow>,
 ): ConversationHistorySearchHit {
 	const openingExcerpt = firstMessageExcerpt(firstUserMessages.get(row.id));
 
@@ -515,7 +513,7 @@ function baseHit(
 
 function buildHit(
 	hit: ExtractedThreadMatch,
-	firstUserMessages: Map<string, InstanceAiMessage>,
+	firstUserMessages: Map<string, ConversationHistoryRow>,
 ): ConversationHistorySearchHit {
 	const { row, titleMatched, excerpts, matchedInMessages, matchedInAnswers } = hit;
 
@@ -538,7 +536,7 @@ function buildHit(
  * loop only continues on tool calls, so a row carrying them is narration, not
  * the reply). Also the window's projector, so each row is parsed once.
  */
-function toHistoryMessage(row: InstanceAiMessage): ConversationHistoryMessage | undefined {
+function toHistoryMessage(row: ConversationHistoryRow): ConversationHistoryMessage | undefined {
 	if (row.role !== 'user' && row.role !== 'assistant') return undefined;
 
 	const parsed = parseStoredContent(row.content);

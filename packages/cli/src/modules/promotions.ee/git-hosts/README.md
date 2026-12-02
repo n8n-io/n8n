@@ -26,14 +26,14 @@ pushes and does not open a review. This layer does not change the editor UI.
 ## Discovery
 
 Discovery uses a saved provider, not an environment. A client can pick a repository
-before it creates an environment. Both routes require the `gitConnection:discover`
+before it creates an environment. Both routes require the `promotions:manageProviders`
 API-key grant and global user scope:
 
 - `GET /api/v1/promotions/providers/{promotionProviderId}/repositories`
 - `GET /api/v1/promotions/providers/{promotionProviderId}/repositories/{repositoryId}/branches`
 
-The `gitConnection:read` scope only grants access to saved configuration. It does
-not grant discovery access. Existing API keys need an explicit discovery grant.
+The `promotions:readProviders` scope only grants access to saved configuration. It does
+not grant discovery access.
 
 Both routes accept `search`, `limit`, and an opaque `cursor`. The public query
 uses the standard default of 100 and maximum of 250. The limit is an upper bound,
@@ -67,8 +67,16 @@ before you use it as the `repositoryId` to list branches of a saved environment.
 
 Use the instance base URL and an opaque access token. Recommend a group access
 token for self-managed automation. A personal access token uses the same path.
-Grant `read_api` and `write_repository`. Protected branches can require the
+Grant `api` and `write_repository`. Protected branches can require the
 Maintainer role. API validation does not prove write permission on a repository.
+
+Merge requests need the `api` scope. A branched Promote opens one. Approve in
+n8n approves and merges it as the GitLab user of the token, at the head commit
+that the reviewer saw, and deletes the source branch. A group access token acts
+as its bot user, and a personal access token acts as its owner. That user needs
+permission to merge into the base branch. The same user also opened the merge
+request, so GitLab approval rules can block the merge. Do not require approvals
+on the repository.
 
 GitLab API authentication uses only the access token. Omit `auth.username` for a
 GitLab provider. The service ignores a supplied username and stores `n8n` for Git
@@ -98,6 +106,18 @@ installation path do.
 
 Certificate verification stays enabled. Configure the Node trust store for an
 internal certificate authority. Git uses `GIT_SSL_CAINFO` or `GIT_SSL_CAPATH`.
+Without `GIT_SSL_CAPATH`, Promotions Git also uses `SSL_CERT_DIR`. The Docker
+image sets it when `/opt/custom-certificates` holds certificates, so one folder
+serves the API and Git. Source Control does not use `SSL_CERT_DIR`.
+`NODE_EXTRA_CA_CERTS` reaches the API only. n8n does not pass it to Git, because
+a Git CA file replaces the default CA file of libcurl, which can remove the
+public certificate authorities on some systems. `GIT_SSL_CAINFO` still reaches
+Git.
+
+Git output can hold text from the Git host, so a failed Git operation gets fixed
+text in the response and in the log. The log message names a cause code, for
+example `Git operation failed (certificate_untrusted)`. For an unknown HTTP
+failure, the log message also has the HTTP status number.
 
 Provider credential and host edits use one conditional database update. It saves
 only while the stored configuration and encrypted credentials match the original

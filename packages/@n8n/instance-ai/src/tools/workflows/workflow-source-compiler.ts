@@ -9,14 +9,20 @@ import {
 	workflow as workflowBuilder,
 	type WorkflowJSON,
 } from '@n8n/workflow-sdk';
-import { normalizeNodeShape, type INodeTypes } from 'n8n-workflow';
+import { normalizeNodeShape, type INodeTypes, type WorkflowEngineType } from 'n8n-workflow';
 
-import { buildCredentialHostIndex, resolveCredentialByUrl } from './credential-url-resolver';
+import {
+	buildCredentialHostIndex,
+	resolveCredentialByUrl,
+	type CredentialUrlResolution,
+} from './credential-url-resolver';
 import { detectArrayInputCollapse } from './detect-array-input-collapse';
 import { detectPythonCodeConstraints } from './detect-python-code-constraints';
 import { detectSlackBlocksShape } from './detect-slack-blocks-shape';
 import { detectUnparseableOpenAiSchema } from './detect-unparseable-openai-schema';
 import { detectWrongKindLocatorValues } from './detect-wrong-kind-locator';
+import type { RequestedCredentialNames } from './resolve-credentials';
+import { collectHostSdkValidatorWarnings } from './host-sdk-validation';
 import { findStickyNoteWraps, rewrapStickyNotes } from './sticky-note-wrapping';
 import { collectValidationIssues, type ValidationWarning } from './workflow-validation-warnings';
 import { traceSandboxOperation, sandboxFileBytes } from '../../tracing/sandbox-tracing';
@@ -25,6 +31,14 @@ import { escapeSingleQuotes, runInSandbox } from '../../workspace/sandbox-fs';
 import { joinWorkspacePath } from '../../workspace/workspace-paths';
 
 export type WorkflowSourceCompiler = 'workflow-json' | 'sandbox-tsx';
+
+export interface CompileWorkflowSourceOptions {
+	/**
+	 * The engine that runs the workflow when the code does not set `settings.engineType`.
+	 * The validation checks engine v2 support when the result is v2. Default: `v1`.
+	 */
+	engine?: WorkflowEngineType;
+}
 
 export type WorkflowSourceCompileFailureReason =
 	| 'workflow_json_parse_failed'
@@ -39,6 +53,8 @@ export type WorkflowSourceCompileResult =
 			success: true;
 			workflow: WorkflowJSON;
 			declaredOutputFixtures?: NonNullable<WorkflowJSON['pinData']>;
+			/** Names of `newCredential('name')` slots without an id. See `resolveCredentials`. */
+			newCredentialNames?: RequestedCredentialNames;
 			warnings: ValidationWarning[];
 			compiler: WorkflowSourceCompiler;
 	  }
@@ -54,6 +70,7 @@ interface SandboxWorkflowBuildOutput {
 	success: boolean;
 	workflow?: WorkflowJSON;
 	declaredOutputFixtures?: NonNullable<WorkflowJSON['pinData']>;
+	newCredentialNames?: RequestedCredentialNames;
 	warnings?: ValidationWarning[];
 	errors?: string[];
 }
@@ -89,12 +106,14 @@ function validateCompiledWorkflow(
 	json: WorkflowJSON,
 	context: InstanceAiContext,
 	compilerWarnings: ValidationWarning[] = [],
+	engine?: WorkflowEngineType,
 ): ValidationWarning[] {
 	normalizeWorkflowNodes(json);
 
 	const schemaValidation = validateWorkflow(json, {
 		nodeTypesProvider: context.nodeTypesProvider,
 		strictMode: true,
+		engine,
 	});
 
 	const warnings = [...compilerWarnings];
@@ -284,6 +303,23 @@ function parseSandboxDeclaredOutputFixtures(
 	return Object.keys(fixtures).length > 0 ? fixtures : undefined;
 }
 
+function parseSandboxNewCredentialNames(value: unknown): RequestedCredentialNames | undefined {
+	if (!isRecord(value)) return undefined;
+
+	// Node names are free-form, so key both levels without a prototype.
+	const names: RequestedCredentialNames = Object.create(null);
+	for (const [nodeName, byType] of Object.entries(value)) {
+		if (!isRecord(byType)) continue;
+		for (const [credentialType, name] of Object.entries(byType)) {
+			if (typeof name !== 'string') continue;
+			names[nodeName] ??= Object.create(null);
+			names[nodeName][credentialType] = name;
+		}
+	}
+
+	return Object.keys(names).length > 0 ? names : undefined;
+}
+
 function parseSandboxBuildOutput(stdout: string): SandboxWorkflowBuildOutput | undefined {
 	const lastJsonLine = stdout
 		.trim()
@@ -307,6 +343,7 @@ function parseSandboxBuildOutput(stdout: string): SandboxWorkflowBuildOutput | u
 		success: parsed.success,
 		workflow: isWorkflowJson(parsed.workflow) ? parsed.workflow : undefined,
 		declaredOutputFixtures: parseSandboxDeclaredOutputFixtures(parsed.declaredOutputFixtures),
+		newCredentialNames: parseSandboxNewCredentialNames(parsed.newCredentialNames),
 		warnings: parseSandboxWarnings(parsed.warnings),
 		errors: parseSandboxErrors(parsed.errors),
 	};
@@ -400,22 +437,85 @@ async function compileTypeScriptWorkflowSource(
 
 	await layOutWithNodeTypes(buildOutput.workflow, context.nodeTypesProvider);
 
+	const sandboxWarnings = buildOutput.warnings ?? [];
 	return {
 		success: true,
 		workflow: buildOutput.workflow,
 		declaredOutputFixtures: buildOutput.declaredOutputFixtures,
-		warnings: buildOutput.warnings ?? [],
+		...(buildOutput.newCredentialNames
+			? { newCredentialNames: buildOutput.newCredentialNames }
+			: {}),
+		warnings: [
+			...sandboxWarnings,
+			...collectHostSdkValidatorWarnings(
+				buildOutput.workflow,
+				buildOutput.declaredOutputFixtures,
+				sandboxWarnings,
+			),
+		],
 		compiler: 'sandbox-tsx',
 	};
 }
 
 const HTTP_REQUEST_NODE_TYPE = 'n8n-nodes-base.httpRequest';
 
+type NodeJSON = WorkflowJSON['nodes'][number];
+
+/** Loads the IDs of the user's credentials once, and only when a check needs them. */
+function credentialIdLoader(context: InstanceAiContext): () => Promise<Set<string>> {
+	const load = async () => {
+		try {
+			const credentials = await context.credentialService.list();
+			return new Set(credentials.map((credential) => credential.id));
+		} catch {
+			return new Set<string>();
+		}
+	};
+	let ids: Promise<Set<string>> | undefined;
+	return async () => await (ids ??= load());
+}
+
+/** Whether the node uses a generic credential that exists in the user's credential list. */
+async function hasExistingGenericCredential(
+	node: NodeJSON,
+	loadCredentialIds: () => Promise<Set<string>>,
+): Promise<boolean> {
+	const authType = node.parameters?.genericAuthType;
+	if (typeof authType !== 'string') return false;
+	const id = node.credentials?.[authType]?.id;
+	return typeof id === 'string' && id !== '' && (await loadCredentialIds()).has(id);
+}
+
+function preferPredefinedCredentialWarning(
+	nodeName: string | undefined,
+	resolution: CredentialUrlResolution,
+	hasExistingCredential: boolean,
+): ValidationWarning | undefined {
+	let message: string;
+	if (resolution.status === 'match') {
+		message = `This request targets a service with a dedicated n8n credential ("${resolution.credentialType}"). Use authentication: "predefinedCredentialType" with nodeCredentialType: "${resolution.credentialType}" instead of a generic credential.`;
+	} else if (resolution.status === 'ambiguous') {
+		message = `This request targets a service with dedicated n8n credentials (${resolution.candidates.join(', ')}). Prefer authentication: "predefinedCredentialType" with the matching nodeCredentialType.`;
+	} else {
+		return undefined;
+	}
+	if (!hasExistingCredential) {
+		return { code: 'PREFER_PREDEFINED_CREDENTIAL', nodeName, message };
+	}
+	return {
+		code: 'PREFER_PREDEFINED_CREDENTIAL',
+		nodeName,
+		severity: 'informational',
+		message: `${message} The node already uses an existing generic credential, so the save is not blocked. Keep that credential unless the user asks to change it.`,
+	};
+}
+
 /**
  * Flag HTTP Request nodes that use a generic credential while a dedicated
  * predefined credential already exists for the target host. The host->credential
  * index is derived from the credential registry (no hardcoded service list);
- * ambiguous hosts surface the candidates instead of auto-picking.
+ * ambiguous hosts surface the candidates instead of auto-picking. A node bound
+ * to an existing generic credential gets an informational finding only.
  */
 async function collectCredentialResolutionWarnings(
 	json: WorkflowJSON,
@@ -425,6 +525,7 @@ async function collectCredentialResolutionWarnings(
 	if (!hosts?.length) return [];
 
 	const index = buildCredentialHostIndex(hosts);
+	const loadCredentialIds = credentialIdLoader(context);
 	const warnings: ValidationWarning[] = [];
 
 	for (const node of json.nodes ?? []) {
@@ -435,19 +536,13 @@ async function collectCredentialResolutionWarnings(
 		if (!url) continue;
 
 		const resolution = resolveCredentialByUrl(url, index);
-		if (resolution.status === 'match') {
-			warnings.push({
-				code: 'PREFER_PREDEFINED_CREDENTIAL',
-				nodeName: node.name,
-				message: `This request targets a service with a dedicated n8n credential ("${resolution.credentialType}"). Use authentication: "predefinedCredentialType" with nodeCredentialType: "${resolution.credentialType}" instead of a generic credential.`,
-			});
-		} else if (resolution.status === 'ambiguous') {
-			warnings.push({
-				code: 'PREFER_PREDEFINED_CREDENTIAL',
-				nodeName: node.name,
-				message: `This request targets a service with dedicated n8n credentials (${resolution.candidates.join(', ')}). Prefer authentication: "predefinedCredentialType" with the matching nodeCredentialType.`,
-			});
-		}
+		if (resolution.status === 'none') continue;
+		const warning = preferPredefinedCredentialWarning(
+			node.name,
+			resolution,
+			await hasExistingGenericCredential(node, loadCredentialIds),
+		);
+		if (warning) warnings.push(warning);
 	}
 
 	return warnings;
@@ -458,6 +553,7 @@ export async function compileWorkflowSource(
 	filePath: string,
 	source: string,
 	abortSignal?: AbortSignal,
+	options: CompileWorkflowSourceOptions = {},
 ): Promise<WorkflowSourceCompileResult> {
 	return await traceSandboxOperation(
 		'compile-workflow',
@@ -497,7 +593,12 @@ export async function compileWorkflowSource(
 
 			if (!result.success) return result;
 
-			const warnings = validateCompiledWorkflow(result.workflow, context, result.warnings);
+			const warnings = validateCompiledWorkflow(
+				result.workflow,
+				context,
+				result.warnings,
+				options.engine,
+			);
 			const credentialWarnings = await collectCredentialResolutionWarnings(
 				result.workflow,
 				context,

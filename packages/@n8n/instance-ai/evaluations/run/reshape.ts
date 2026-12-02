@@ -17,6 +17,8 @@ import { isRecord } from '@n8n/utils/is-record';
 import type { Run } from 'langsmith/schemas';
 import { z } from 'zod';
 
+import { agentModelResolutionSchema } from '../credentials/model-resolver';
+
 import { CHECK_DIMENSIONS, type CheckOutcome } from '../binaryChecks/types';
 import type { WorkflowResponse } from '../clients/n8n-client';
 import type { WorkflowTestCaseWithFile } from '../data/workflows';
@@ -50,6 +52,7 @@ export const expectationResultsSchema = z.array(
 		pass: z.boolean(),
 		reason: z.string().default(''),
 		incomplete: z.boolean().optional(),
+		notTested: z.boolean().optional(),
 		/** Stamped in case-pipeline's `stampExpectations` — zod strips unknown
 		 *  keys, so an omission here silently drops it from `eval-results.json`. */
 		attribution: z.enum(EVAL_ATTRIBUTIONS).optional(),
@@ -84,6 +87,17 @@ const targetOutputSchema = z.object({
 	incomplete: z.boolean().optional(),
 	// `.catch` so one malformed field can't void the whole row in `safeParse`.
 	expectationResults: expectationResultsSchema.optional().catch(undefined),
+	/** This row's own Agent scenario expectation verdicts, keyed `<scenario> ›
+	 *  <expectation>`. Unlike `expectationResults`, which repeats the
+	 *  case's verdicts on every row, each row carries only its scenario's. */
+	scenarioExpectationResults: expectationResultsSchema.optional().catch(undefined),
+	/** Agent runs: user messages sent across all sessions of the scenario. */
+	agentTurnCount: z.number().optional(),
+	/** The scenario is graded by its expectations, so its row is not a scored
+	 *  scenario unit. */
+	expectationGraded: z.boolean().optional(),
+	/** Agent runs: the conversation the judge read (`TranscriptTurn[]`). */
+	agentTranscript: z.unknown().optional(),
 	execErrors: z.array(z.string()).default([]),
 	evalResult: z.unknown().optional(),
 	agentEvalResult: z.unknown().optional(),
@@ -91,6 +105,8 @@ const targetOutputSchema = z.object({
 	agentContext: z.string().optional(),
 	/** Structured, redacted agent preview. Persistence validates and caps it for export. */
 	agentArtifact: z.unknown().optional(),
+	/** How the seeded Agent's models were routed (credentials/model-resolver.ts). */
+	modelResolution: agentModelResolutionSchema.optional().catch(undefined),
 	/** Only set on the scenario that initiated the build. */
 	buildDurationMs: z.number().optional(),
 	/** `claude` build spend in USD (--build-via-mcp only). Repeats on every row
@@ -111,8 +127,14 @@ const targetOutputSchema = z.object({
 
 export type TargetOutput = Omit<
 	z.infer<typeof targetOutputSchema>,
-	'evalResult' | 'agentEvalResult' | 'agentArtifact' | 'workflowJson' | 'buildTrace'
+	| 'evalResult'
+	| 'agentEvalResult'
+	| 'agentArtifact'
+	| 'workflowJson'
+	| 'buildTrace'
+	| 'agentTranscript'
 > & {
+	agentTranscript?: TranscriptTurn[];
 	evalResult?: InstanceAiEvalExecutionResult;
 	agentEvalResult?: InstanceAiEvalAgentExecutionResult;
 	agentArtifact?: AgentArtifact;
@@ -153,6 +175,14 @@ function isWorkflowResponse(v: unknown): v is WorkflowResponse {
 	);
 }
 
+/** A transcript as `conversationTranscript` builds it: turns with a steps array. */
+function isTranscript(v: unknown): v is TranscriptTurn[] {
+	return (
+		Array.isArray(v) &&
+		v.every((turn) => isRecord(turn) && Array.isArray(turn.steps) && turn.steps.every(isRecord))
+	);
+}
+
 function isBuildTrace(v: unknown): v is BuildTrace {
 	if (!isRecord(v)) return false;
 	return (
@@ -185,7 +215,21 @@ export function parseTargetOutput(raw: unknown): TargetOutput | undefined {
 			? parsed.data.workflowJson
 			: undefined,
 		buildTrace: isBuildTrace(parsed.data.buildTrace) ? parsed.data.buildTrace : undefined,
+		agentTranscript: isTranscript(parsed.data.agentTranscript)
+			? parsed.data.agentTranscript
+			: undefined,
 	};
+}
+
+/** The case's expectation units for one iteration: its build expectations, then
+ *  each Agent scenario's own (already keyed by scenario). Undefined when none. */
+function withScenarioExpectations(
+	buildVerdicts: BuildExpectationResult[] | undefined,
+	scenarioResults: ExecutionScenarioResult[],
+): BuildExpectationResult[] | undefined {
+	const scenarioVerdicts = scenarioResults.flatMap((result) => result.expectationResults ?? []);
+	if (scenarioVerdicts.length === 0) return buildVerdicts;
+	return [...(buildVerdicts ?? []), ...scenarioVerdicts];
 }
 
 /**
@@ -337,12 +381,21 @@ export function reshapeLangSmithRuns(
 					...(output.agentEvalResult ? { agentEvalResult: output.agentEvalResult } : {}),
 					workflowId: output.scenarioWorkflowId ?? output.workflowId,
 					...(output.agentId ? { agentId: output.agentId } : {}),
+					...(output.modelResolution ? { modelResolution: output.modelResolution } : {}),
 					score: output.score,
 					reasoning: output.reasoning,
 					failureCategory: output.failureCategory,
 					attribution: output.attribution,
 					rootCause: output.rootCause,
 					...(output.incomplete ? { incomplete: true } : {}),
+					...(output.scenarioExpectationResults
+						? { expectationResults: output.scenarioExpectationResults }
+						: {}),
+					// `execDurationMs` spans the row's whole agent run (every turn and the grading).
+					...(output.agentTurnCount !== undefined
+						? { agentTurnCount: output.agentTurnCount, durationMs: output.execDurationMs }
+						: {}),
+					...(output.agentTranscript ? { agentTranscript: output.agentTranscript } : {}),
 				});
 			}
 
@@ -367,9 +420,13 @@ export function reshapeLangSmithRuns(
 				}
 			}
 
-			const transcript = threadId ? transcriptByThreadId.get(threadId) : undefined;
 			const buildKey = `${String(iter)}:${fileSlug}`;
-			const buildExpectationResults = buildExpectationsByKey.get(buildKey);
+			// Thread-less (MCP) builds stash their transcript under the build key.
+			const transcript = transcriptByThreadId.get(threadId ?? buildKey);
+			const buildExpectationResults = withScenarioExpectations(
+				buildExpectationsByKey.get(buildKey),
+				executionScenarioResults,
+			);
 			runResults.push({
 				testCase,
 				fileSlug,

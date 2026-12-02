@@ -1,11 +1,14 @@
 <script setup lang="ts">
+import { useAgentApprovalDestinationsEnabled } from '@/features/agents/composables/useAgentApprovalDestinationsEnabled';
 import { N8nInput, N8nSpinner, N8nText } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
-import type { McpToolPermissions } from '@n8n/api-types';
+import type { AgentApprovalRoute, McpToolPermissions } from '@n8n/api-types';
 import { computed, ref, watch } from 'vue';
 
+import AgentApprovalRouteSelect from './AgentApprovalRouteSelect.vue';
+import { hitlMcpServerKey } from '../utils/hitlConfiguration';
 import { MODAL_CONFIRM } from '@/app/constants';
-import { useMessage } from '@/app/composables/useMessage';
+import { useAgentConfirmationModal } from '../composables/useAgentConfirmationModal';
 import McpConnectionStatusCallout from '@/features/shared/toolsConnection/McpConnectionStatusCallout.vue';
 import McpDetailBody from '@/features/shared/toolsConnection/McpDetailBody.vue';
 import McpToolPermissionsEditor from '@/features/shared/toolsConnection/McpToolPermissionsEditor.vue';
@@ -30,12 +33,14 @@ const emit = defineEmits<{
 }>();
 
 const i18n = useI18n();
-const message = useMessage();
+const { openAgentConfirmationModal } = useAgentConfirmationModal();
 const modalData = computed(() => props.data);
 const config = useAgentRegistryMcpConfig(modalData, () => emit('credential-deleted'));
 const item = config.item;
 const title = config.title;
 const submitted = ref(false);
+const approvalDestinationsEnabled = useAgentApprovalDestinationsEnabled();
+const approvalRoute = ref<AgentApprovalRoute | undefined>(props.data.mcpServer.approvalRoute);
 const initialConnectionTimeoutMs =
 	props.data.mcpServer.connectionTimeoutMs ?? DEFAULT_AGENT_MCP_CONNECTION_TIMEOUT_MS;
 const draftSettings = ref<McpToolSettings>({
@@ -119,25 +124,25 @@ const saveDisabled = computed(() => item.value?.status !== 'connected');
 function confirm(): boolean {
 	submitted.value = true;
 	if (parsedTimeout.value === null) return false;
-	return config.save(draftSettings.value);
+	return config.save(draftSettings.value, approvalRoute.value);
 }
 
 async function remove(): Promise<boolean> {
 	if (!props.data.onRemove) return false;
-	const confirmed = await message.confirm(
-		i18n.baseText('tools.connection.settings.removeConfirm.description', {
-			interpolate: { item: 'tool', service: title.value },
+	const confirmed = await openAgentConfirmationModal({
+		title: i18n.baseText('tools.connection.settings.removeConfirm.title', {
+			interpolate: { name: title.value },
 		}),
-		{
-			title: i18n.baseText('tools.connection.settings.removeConfirm.title', {
-				interpolate: { name: title.value },
-			}),
-			confirmButtonText: i18n.baseText('tools.connection.settings.removeConfirm.confirmButton', {
-				interpolate: { item: 'tool' },
-			}),
-			cancelButtonText: i18n.baseText('generic.cancel'),
-		},
-	);
+		description: i18n.baseText('agents.toolConfig.mcp.removeConfirm.description'),
+		descriptionEmphasis: i18n.baseText('agents.toolConfig.mcp.removeConfirm.credentialNotice', {
+			interpolate: { service: title.value },
+		}),
+		isDestructive: true,
+		confirmButtonText: i18n.baseText('tools.connection.settings.removeConfirm.confirmButton', {
+			interpolate: { item: 'tool' },
+		}),
+		cancelButtonText: i18n.baseText('generic.cancel'),
+	});
 	if (confirmed !== MODAL_CONFIRM) return false;
 	props.data.onRemove();
 	return true;
@@ -180,7 +185,25 @@ defineExpose({
 				:server-title="title"
 				:status="item.status"
 				:exclude-permissions="data.supportsToolApproval === false ? ['require_approval'] : []"
-			/>
+			>
+				<template
+					v-if="
+						data.approvalContext &&
+						data.supportsToolApproval !== false &&
+						approvalDestinationsEnabled
+					"
+					#after-permissions="{ disabled }"
+				>
+					<AgentApprovalRouteSelect
+						v-model="approvalRoute"
+						:disabled="disabled"
+						embedded
+						:tool-key="hitlMcpServerKey(data.mcpServer.name)"
+						:context="data.approvalContext"
+						:project-id="data.projectId"
+					/>
+				</template>
+			</McpToolPermissionsEditor>
 			<div :class="$style.timeoutSection">
 				<N8nText tag="label" for="agent-mcp-connection-timeout" size="medium" bold>
 					{{ i18n.baseText('agents.toolConfig.mcp.timeout.label') }}

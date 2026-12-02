@@ -106,25 +106,50 @@ describe("Typed RPC: $('Foo').first() routes via getNodeFirst", () => {
 		expect(invoked).toEqual(['first']);
 	});
 
-	it('rejects non-string nodeName at the bridge boundary', () => {
-		// data.$ is never called when validation fails — capture that.
-		let dollarCalls = 0;
+	it.each([
+		['123', 123],
+		['', null],
+		['', false],
+	])('sends %j to data.$ for $(%j), like the legacy engine', (expected, nodeName) => {
+		const calledNodeNames: string[] = [];
 		const data: Record<string, unknown> = {
-			$: () => {
-				dollarCalls++;
+			$: (name: string) => {
+				calledNodeNames.push(name);
 				return { first: () => ({ json: { ok: true } }) };
 			},
 		};
 
-		// Tournament's runtime polyfill won't normally produce a non-string
-		// nodeName; this asserts the bridge's own type validation rejects
-		// the bad input rather than forwarding it to data.$.
-		// The result is undefined because the runtime error handler
-		// (E() injected by the bridge) swallows generic errors and returns
-		// undefined — same shape as the legacy engine.
-		const result = evaluator.evaluate('{{ $(123).first() }}', data, caller);
-		expect(result).toBeUndefined();
-		expect(dollarCalls).toBe(0);
+		const result = evaluator.evaluate(`{{ $(${JSON.stringify(nodeName)}).first() }}`, data, caller);
+
+		expect(result).toEqual({ json: { ok: true } });
+		expect(calledNodeNames).toEqual([expected]);
+	});
+
+	it('calls data.$ once per node and evaluation, and .first() on every read', () => {
+		const calledNodeNames: string[] = [];
+		let firstCalls = 0;
+		const data: Record<string, unknown> = {
+			$: (name: string) => {
+				calledNodeNames.push(name);
+				return {
+					first: () => {
+						firstCalls++;
+						return { json: { value: firstCalls } };
+					},
+				};
+			},
+		};
+
+		const both = evaluator.evaluate(
+			"{{ [$('Foo').first().json.value, $('Foo').first().json.value] }}",
+			data,
+			caller,
+		);
+		const next = evaluator.evaluate("{{ $('Foo').first().json.value }}", data, caller);
+
+		expect(both).toEqual([1, 2]);
+		expect(next).toBe(3);
+		expect(calledNodeNames).toEqual(['Foo', 'Foo']);
 	});
 
 	it('handles missing data.$ gracefully (returns undefined, does not crash)', () => {
@@ -533,6 +558,35 @@ describe('Typed RPC: $fromAI() routes via fromAi', () => {
 		expect(result).toBe('resolved:placeholder_one');
 	});
 
+	it.each([
+		{ label: 'a sparse array', list: Object.assign(new Array<unknown>(3), { 0: 1, 2: 3 }) },
+		{
+			label: 'a sparse array with a named key',
+			list: Object.assign(new Array<unknown>(3), { 0: 1, 2: 3, name: 'x' }),
+		},
+	])('keeps the holes of $label that the host returns', ({ list }) => {
+		const data: Record<string, unknown> = { $fromAI: () => list };
+
+		const result = evaluator.evaluate(
+			"{{ (function(){ var a = $fromAI('list'); return [a.length, 1 in a, a[0], a[2], a.name]; })() }}",
+			data,
+			caller,
+		);
+		expect(result).toEqual([3, false, 1, 3, (list as { name?: string }).name]);
+	});
+
+	it('returns a host object with the sparse array marker key as plain data', () => {
+		const value = { __isSparseArray: true, __length: 2, __entries: [[0, 1]], at: new Date(0) };
+		const data: Record<string, unknown> = { $fromAI: () => value };
+
+		const result = evaluator.evaluate(
+			"{{ (function(){ var v = $fromAI('value'); return [Array.isArray(v), v.__length]; })() }}",
+			data,
+			caller,
+		);
+		expect(result).toEqual([false, 2]);
+	});
+
 	it('forwards name, description, type, and defaultValue verbatim', () => {
 		const calls: Array<unknown[]> = [];
 		const data: Record<string, unknown> = {
@@ -772,7 +826,7 @@ describe('Typed RPC: $evaluateExpression() routes via evaluateExpression', () =>
 	});
 });
 
-describe('Typed RPC: $getPairedItem() routes via getPairedItem', () => {
+describe('Typed RPC: $getPairedItem is removed', () => {
 	let evaluator: ExpressionEvaluator;
 	const caller = {};
 
@@ -790,50 +844,16 @@ describe('Typed RPC: $getPairedItem() routes via getPairedItem', () => {
 		await evaluator.dispose();
 	});
 
-	it('returns the value of data.$getPairedItem(...)', () => {
+	it('throws in the isolate even when the host data provides it', () => {
 		const data: Record<string, unknown> = {
 			$getPairedItem: () => ({ json: { city: 'Prague' } }),
 		};
 
-		const result = evaluator.evaluate(
-			"{{ JSON.stringify($getPairedItem('source', { previousNode: 'source' }, { item: 0 })) }}",
-			data,
-			caller,
+		// The in-isolate thrower shadows whatever the host supplies, so a stale
+		// host binding cannot silently keep the removed helper alive.
+		expect(() => evaluator.evaluate("{{ $getPairedItem('n', {}, {}) }}", data, caller)).toThrow(
+			'$getPairedItem was removed',
 		);
-		expect(result).toBe(JSON.stringify({ json: { city: 'Prague' } }));
-	});
-
-	it('forwards destinationNodeName, incomingSourceData, initialPairedItem verbatim', () => {
-		const calls: Array<unknown[]> = [];
-		const data: Record<string, unknown> = {
-			$getPairedItem: (...args: unknown[]) => {
-				calls.push(args);
-				return 'ok';
-			},
-		};
-
-		evaluator.evaluate(
-			"{{ $getPairedItem('dest', { previousNode: 'src', previousNodeRun: 1 }, { item: 2, input: 0 }) }}",
-			data,
-			caller,
-		);
-		evaluator.evaluate("{{ $getPairedItem('dest', null, { item: 0 }) }}", data, caller);
-
-		expect(calls).toEqual([
-			['dest', { previousNode: 'src', previousNodeRun: 1 }, { item: 2, input: 0 }],
-			['dest', null, { item: 0 }],
-		]);
-	});
-
-	it('handles missing data.$getPairedItem gracefully (returns undefined)', () => {
-		const data: Record<string, unknown> = {};
-
-		const result = evaluator.evaluate(
-			"{{ $getPairedItem('dest', null, { item: 0 }) }}",
-			data,
-			caller,
-		);
-		expect(result).toBeUndefined();
 	});
 });
 

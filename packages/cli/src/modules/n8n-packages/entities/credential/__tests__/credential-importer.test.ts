@@ -1,13 +1,21 @@
 import type { SerializedCredential } from '@n8n/api-types';
 import type { CredentialsFinderService, EventService } from '@n8n/backend-services';
-import type { CredentialsEntity, ICredentialsDb, Project, SharedCredentials, User } from '@n8n/db';
+import { GLOBAL_OWNER_ROLE } from '@n8n/db';
+import type {
+	CredentialsEntity,
+	ICredentialsDb,
+	OperationContext,
+	Project,
+	SharedCredentials,
+	User,
+} from '@n8n/db';
+import type { SecurityContext } from '@n8n/permissions';
 import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
 
 import { ForbiddenError, NotFoundError, UnprocessableRequestError } from '@n8n/errors';
 import { CredentialDataError, Credentials } from 'n8n-core';
 import type { CredentialTypes } from '@/credential-types';
-import type { CredentialDescriptionsService } from '@/credentials/credential-descriptions.service';
 import type { CredentialsService } from '@/credentials/credentials.service';
 import type { CredentialsOverwrites } from '@/credentials-overwrites';
 
@@ -21,8 +29,8 @@ import type {
 	CredentialUpdateCandidate,
 } from '../credential.types';
 import { IdBasedCredentialMatcher } from '../id-based-credential-matcher';
-import type { NameAndTypeCredentialMatcher } from '../name-and-type-credential-matcher';
-import type { TypeOnlyCredentialMatcher } from '../type-only-credential-matcher';
+import { NameAndTypeCredentialMatcher } from '../name-and-type-credential-matcher';
+import { TypeOnlyCredentialMatcher } from '../type-only-credential-matcher';
 
 type UsableCredential = Awaited<
 	ReturnType<CredentialsService['getCredentialsAUserCanUseInAWorkflow']>
@@ -42,15 +50,19 @@ describe('CredentialImporter', () => {
 	const credentialsService = mock<CredentialsService>();
 	const credentialsFinder = mock<CredentialsFinderService>();
 	const eventService = mock<EventService>();
-	const credentialDescriptions = mock<CredentialDescriptionsService>();
 	const credentialsOverwrites = mock<CredentialsOverwrites>();
 	const credentialTypes = mock<CredentialTypes>();
 	const targetProject = mock<Project>({ id: 'project-target' });
-	const user = mock<User>({ id: 'user-1' });
+	const user = mock<User>({ id: 'user-1', role: GLOBAL_OWNER_ROLE });
 
 	let importer: CredentialImporter;
 
-	const context: ImportContext = { user, projectId: targetProject.id, folderId: null };
+	const context: ImportContext = {
+		user,
+		projectId: targetProject.id,
+		folderId: null,
+		publicApi: false,
+	};
 
 	const bindingRequest = (
 		requirements: CredentialBindingRequest['requirements'],
@@ -61,6 +73,7 @@ describe('CredentialImporter', () => {
 			conflictPolicy?: CredentialBindingRequest['conflictPolicy'];
 			packageCredentials?: CredentialBindingRequest['packageCredentials'];
 			updateScope?: CredentialBindingRequest['updateScope'];
+			allowUnresolvedIds?: CredentialBindingRequest['allowUnresolvedIds'];
 		} = {},
 	): CredentialBindingRequest => ({
 		requirements,
@@ -70,6 +83,16 @@ describe('CredentialImporter', () => {
 		conflictPolicy: options.conflictPolicy ?? 'keep-existing',
 		packageCredentials: options.packageCredentials,
 		updateScope: options.updateScope ?? { projectIds: new Set([targetProject.id]) },
+		...(options.allowUnresolvedIds ? { allowUnresolvedIds: options.allowUnresolvedIds } : {}),
+	});
+
+	const emptyPlan = (): CredentialImportPlan => ({
+		successes: new Map(),
+		stubIds: new Map(),
+		failures: [],
+		candidates: [],
+		updates: [],
+		forbidden: [],
 	});
 
 	const packageCredential = (
@@ -96,6 +119,7 @@ describe('CredentialImporter', () => {
 		vi.clearAllMocks();
 		credentialTypes.recognizes.mockReturnValue(true);
 		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
+		credentialsService.findUsageScopes.mockResolvedValue(new Map());
 		Container.set(
 			IdBasedCredentialMatcher,
 			new IdBasedCredentialMatcher(credentialTypes, credentialsService),
@@ -103,13 +127,12 @@ describe('CredentialImporter', () => {
 		importer = new CredentialImporter(
 			new CredentialMatcherFactory(
 				Container.get(IdBasedCredentialMatcher),
-				mock<NameAndTypeCredentialMatcher>(),
-				mock<TypeOnlyCredentialMatcher>(),
+				new NameAndTypeCredentialMatcher(credentialTypes, credentialsService),
+				new TypeOnlyCredentialMatcher(credentialTypes, credentialsService),
 			),
 			credentialsService,
 			credentialsFinder,
 			eventService,
-			credentialDescriptions,
 			credentialsOverwrites,
 		);
 	});
@@ -154,6 +177,7 @@ describe('CredentialImporter', () => {
 		expect(credentialResolution.failures).toEqual([
 			{
 				kind: 'not_found',
+				reason: 'not-on-instance',
 				sourceId: 'cred-missing',
 				name: 'Missing',
 				type: 'githubApi',
@@ -162,6 +186,7 @@ describe('CredentialImporter', () => {
 		expect(importer.blockingFailures(request, credentialResolution)).toEqual([
 			{
 				kind: 'not_found',
+				reason: 'not-on-instance',
 				sourceId: 'cred-missing',
 				name: 'Missing',
 				type: 'githubApi',
@@ -233,6 +258,7 @@ describe('CredentialImporter', () => {
 		expect(credentialResolution.failures).toEqual([
 			{
 				kind: 'not_found',
+				reason: 'not-on-instance',
 				sourceId: 'source-cred',
 				name: 'Source GitHub',
 				type: 'githubApi',
@@ -241,7 +267,129 @@ describe('CredentialImporter', () => {
 		]);
 	});
 
+	describe('credentials that can stay unresolved', () => {
+		const allowed = packageCredential({ id: 'cred-allowed' });
+		const other = packageCredential({ id: 'cred-other' });
+		const allowUnresolvedIds = new Set([allowed.id]);
+		const member = mock<User>({ id: 'user-2', role: { slug: 'global:member', scopes: [] } });
+
+		it('raises no failure and creates nothing for an allowed id that this instance does not hold', async () => {
+			const request = bindingRequest([allowed, other], { allowUnresolvedIds });
+
+			const plan = await importer.plan(context, request);
+			const result = await importer.apply(context, request, plan);
+
+			// Another id still fails.
+			const failure = notFoundFailure(other, { reason: 'not-on-instance' });
+			expect(plan.failures).toEqual([failure]);
+			expect(importer.blockingFailures(request, plan)).toEqual([failure]);
+			expect(plan.stubIds.size).toBe(0);
+			expect(result).toEqual({
+				bindings: new Map(),
+				matched: [],
+				stubbed: [],
+				seeded: [],
+				incomplete: [],
+			});
+			expect(credentialsService.createStubCredential).not.toHaveBeenCalled();
+		});
+
+		it('plans a stub for the other missing credentials only, in a mode that creates credentials', async () => {
+			const request = bindingRequest([allowed, other], {
+				missingMode: 'create-stub',
+				allowUnresolvedIds,
+			});
+			credentialsService.createStubCredential.mockResolvedValue({ id: other.id } as never);
+
+			const plan = await importer.plan(context, request);
+			const result = await importer.apply(context, request, plan);
+
+			expect([...plan.stubIds.keys()]).toEqual([other.id]);
+			expect(credentialsService.createStubCredential).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ id: other.id }),
+				user,
+			);
+			expect(result.stubbed).toEqual([other.id]);
+		});
+
+		it('does not depend on what the user can read', async () => {
+			const request = bindingRequest([allowed], { allowUnresolvedIds });
+
+			const plan = await importer.plan({ ...context, user: member }, request);
+
+			expect(plan.failures).toEqual([]);
+			expect(credentialsService.findUsageScopes).toHaveBeenCalledExactlyOnceWith([allowed.id]);
+		});
+
+		it.each([
+			['a user who can read all credentials', user, { reason: 'access-required' as const }],
+			['a user who cannot', member, {}],
+		])(
+			'still fails for an allowed id of a credential that exists on this instance, for %s',
+			async (_case, actor, reason) => {
+				credentialsService.findUsageScopes.mockResolvedValue(new Map([[allowed.id, 'project']]));
+				const request = bindingRequest([allowed], { allowUnresolvedIds });
+
+				const plan = await importer.plan({ ...context, user: actor }, request);
+
+				expect(importer.blockingFailures(request, plan)).toEqual([
+					notFoundFailure(allowed, reason),
+				]);
+			},
+		);
+
+		it('still fails for an allowed id that an explicit binding sends to a credential the project cannot use', async () => {
+			const request = bindingRequest([allowed], {
+				allowUnresolvedIds,
+				credentialBindings: new Map([[allowed.id, 'target-missing']]),
+			});
+
+			const plan = await importer.plan(context, request);
+
+			expect(importer.blockingFailures(request, plan)).toEqual([
+				notFoundFailure(allowed, { reason: 'not-on-instance', targetId: 'target-missing' }),
+			]);
+		});
+
+		it('still fails for an allowed id of a credential type that this instance does not know', async () => {
+			credentialTypes.recognizes.mockReturnValue(false);
+			const request = bindingRequest([allowed], { allowUnresolvedIds });
+
+			const plan = await importer.plan(context, request);
+
+			expect(importer.blockingFailures(request, plan)).toEqual([
+				expect.objectContaining({ kind: 'unknown_type', sourceId: allowed.id }),
+			]);
+		});
+
+		it.each([[undefined], [new Set<string>()]])(
+			'fails for every missing credential when the option is %o, and reads nothing more',
+			async (ids) => {
+				const request = bindingRequest([allowed, other], { allowUnresolvedIds: ids });
+
+				const plan = await importer.plan({ ...context, user: member }, request);
+
+				expect(importer.blockingFailures(request, plan)).toEqual([
+					notFoundFailure(allowed),
+					notFoundFailure(other),
+				]);
+				expect(credentialsService.findUsageScopes).not.toHaveBeenCalled();
+			},
+		);
+	});
+
 	describe('create-stub', () => {
+		it('blocks an unresolved untyped Agent credential instead of planning a stub', async () => {
+			const request = bindingRequest(
+				[{ id: 'unknown', usedBy: [{ kind: 'agent', id: 'agent' }] }],
+				{ missingMode: 'create-stub' },
+			);
+			const plan = await importer.plan(context, request);
+			expect(plan.stubIds.size).toBe(0);
+			expect(importer.blockingFailures(request, plan)).toEqual([
+				expect.objectContaining({ sourceId: 'unknown', kind: 'not_found' }),
+			]);
+		});
 		it('apply creates one stub per missing source id and dedupes shared references', async () => {
 			credentialsService.createStubCredential.mockResolvedValue({ id: 'stub-1' } as never);
 
@@ -254,10 +402,7 @@ describe('CredentialImporter', () => {
 				],
 			});
 			const request = bindingRequest([missingCredential], { missingMode: 'create-stub' });
-			const resolution = {
-				successes: new Map<string, string>(),
-				failures: [notFoundFailure(missingCredential)],
-			};
+			const resolution = await importer.plan(context, request);
 
 			const result = await importer.apply(context, request, resolution);
 
@@ -288,7 +433,8 @@ describe('CredentialImporter', () => {
 			});
 
 			const result = await importer.apply(context, request, {
-				successes: new Map(),
+				...emptyPlan(),
+				stubIds: new Map(),
 				failures: [notFoundFailure(sourceCredential, { targetId: 'target-missing' })],
 			});
 
@@ -309,7 +455,8 @@ describe('CredentialImporter', () => {
 				context,
 				bindingRequest([], { missingMode: 'create-stub' }),
 				{
-					successes: new Map(),
+					...emptyPlan(),
+					stubIds: new Map([['orphan-not-in-requirements', 'orphan-not-in-requirements']]),
 					failures: [
 						notFoundFailure(
 							packageCredential({
@@ -333,7 +480,7 @@ describe('CredentialImporter', () => {
 			expect(result.stubbed).toEqual(['orphan-not-in-requirements']);
 		});
 
-		it('apply mints a fresh id (no reused source id) under name-and-type matching', async () => {
+		it('apply uses the fresh ID reserved during name-and-type planning', async () => {
 			credentialsService.createStubCredential.mockResolvedValue({ id: 'stub-1' } as never);
 
 			const missingCredential = packageCredential({ id: 'missing-cred', name: 'Missing GitHub' });
@@ -342,14 +489,15 @@ describe('CredentialImporter', () => {
 				matchingMode: 'name-and-type',
 			});
 
-			await importer.apply(context, request, {
-				successes: new Map(),
-				failures: [notFoundFailure(missingCredential)],
-			});
+			const plan = await importer.plan(context, request);
+			const targetId = plan.stubIds.get('missing-cred');
+			expect(targetId).toBeDefined();
+			expect(targetId).not.toBe('missing-cred');
+			await importer.apply(context, request, plan);
 
 			expect(credentialsService.createStubCredential).toHaveBeenCalledWith(
 				{
-					id: undefined,
+					id: targetId,
 					name: 'Missing GitHub',
 					type: 'githubApi',
 					projectId: 'project-target',
@@ -364,7 +512,8 @@ describe('CredentialImporter', () => {
 			credentialsService.createStubCredential.mockResolvedValue({ id: 'cred-source' } as never);
 			const firstRequest = bindingRequest([missingCredential], { missingMode: 'create-stub' });
 			const firstResult = await importer.apply(context, firstRequest, {
-				successes: new Map(),
+				...emptyPlan(),
+				stubIds: new Map([[missingCredential.id, missingCredential.id]]),
 				failures: [notFoundFailure(missingCredential)],
 			});
 
@@ -409,7 +558,8 @@ describe('CredentialImporter', () => {
 					context,
 					bindingRequest([missingCredential], { missingMode: 'create-stub' }),
 					{
-						successes: new Map(),
+						...emptyPlan(),
+						stubIds: new Map([[missingCredential.id, missingCredential.id]]),
 						failures: [notFoundFailure(missingCredential)],
 					},
 				),
@@ -520,6 +670,25 @@ describe('CredentialImporter', () => {
 					}),
 				),
 			).rejects.toThrow(UnprocessableRequestError);
+		});
+
+		it('treats a description-only difference as an update', async () => {
+			credentialsFinder.findById.mockResolvedValue(destination({ description: 'Old' }));
+			credentialsService.decryptOrFail.mockResolvedValue({ accessToken: EXPRESSION });
+
+			const result = await importer.plan(
+				context,
+				bindingRequest([requirement], {
+					conflictPolicy: 'overwrite',
+					packageCredentials: new Map([
+						['cred-1', packageFile({ description: 'From the package' })],
+					]),
+				}),
+			);
+
+			expect(result.candidates).toHaveLength(1);
+			expect(result.candidates[0].description).toBe('From the package');
+			expect(result.updates).toHaveLength(1);
 		});
 
 		it('keeps an equal candidate out of the updates', async () => {
@@ -686,6 +855,7 @@ describe('CredentialImporter', () => {
 
 		const plan = (updates: CredentialUpdateCandidate[]): CredentialImportPlan => ({
 			successes: new Map(updates.map(({ sourceId, targetId }) => [sourceId, targetId])),
+			stubIds: new Map(),
 			failures: [],
 			candidates: updates,
 			updates,
@@ -833,9 +1003,9 @@ describe('CredentialImporter', () => {
 				credentialsService.update.mockResolvedValue(
 					stored({ name: 'Renamed', isResolvable: false, description: 'Team token' }),
 				);
-				credentialDescriptions.isEnabled.mockResolvedValue(true);
 				credentialsOverwrites.supportsManagedAuth.mockReturnValue(false);
 				credentialsOverwrites.usesManagedAuth.mockReturnValue(false);
+				credentialsOverwrites.getManagedAppVersion.mockReturnValue(2);
 
 				await importer.applyUpdates(
 					context,
@@ -855,11 +1025,29 @@ describe('CredentialImporter', () => {
 					jweEnabled: false,
 					supportsManagedAuth: false,
 					usesManagedAuth: false,
+					managedAppVersion: 2,
 				});
 				expect(credentialsOverwrites.usesManagedAuth).toHaveBeenCalledWith('githubApi', {
 					accessToken: EXPRESSION,
 					server: 'https://api.github.com',
 				});
+			});
+
+			it('adds the login of the operation context to the update event', async () => {
+				const ctx: OperationContext = {
+					security: mock<SecurityContext>({ subIdentityId: 'login-1' }),
+				};
+
+				await importer.applyUpdates(
+					{ ...context, ctx },
+					bindingRequest([], { conflictPolicy: 'overwrite' }),
+					plan([update()]),
+				);
+
+				expect(eventService.emit).toHaveBeenCalledWith(
+					'credentials-updated',
+					expect.objectContaining({ credentialId: 'cred-1', loginId: 'login-1' }),
+				);
 			});
 
 			it('reports external secrets in the written data', async () => {
@@ -972,7 +1160,8 @@ describe('CredentialImporter', () => {
 				context,
 				bindingRequest([missingCredential], { missingMode: 'create-with-values' }),
 				{
-					successes: new Map(),
+					...emptyPlan(),
+					stubIds: new Map([[missingCredential.id, missingCredential.id]]),
 					failures: [notFoundFailure(missingCredential)],
 				},
 			);
@@ -1006,7 +1195,11 @@ describe('CredentialImporter', () => {
 				context,
 				bindingRequest([withoutData, withEmptyData], { missingMode: 'create-with-values' }),
 				{
-					successes: new Map(),
+					...emptyPlan(),
+					stubIds: new Map([
+						[withoutData.id, withoutData.id],
+						[withEmptyData.id, withEmptyData.id],
+					]),
 					failures: [notFoundFailure(withoutData), notFoundFailure(withEmptyData)],
 				},
 			);
@@ -1036,7 +1229,8 @@ describe('CredentialImporter', () => {
 				context,
 				bindingRequest([missingCredential], { missingMode: 'create-stub' }),
 				{
-					successes: new Map(),
+					...emptyPlan(),
+					stubIds: new Map([[missingCredential.id, missingCredential.id]]),
 					failures: [notFoundFailure(missingCredential)],
 				},
 			);

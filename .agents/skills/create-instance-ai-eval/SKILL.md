@@ -328,9 +328,17 @@ downstream parse node fails) is the classic trap: if the mock instead returns
 parseable data, the failure never occurs and the case guards nothing while
 showing green. Calibration must read the execution trace and the agent's
 `finalText` (`buildTrace.finalText` in the verifier snapshot, or the HTML report)
-and verify X actually materialised — the direct-loop `eval-results.json` does not
-persist per-expectation judge reasoning, so pass/fail alone can't tell you which
-reading you got.
+and verify X actually materialised.
+
+State the condition in the assertion ("If …", "When …"). The judge then grades a
+trial where X never happened as **not tested**, not as pass or fail: it stays out
+of the pass rate and is counted on its own (`notTested` on the verdict,
+`notTestedCount` per expectation, `summary.notTested`). A green case whose
+conditional assertions are all "not tested" guards nothing — force X. For an
+agent action or a user turn, use a seed or a scripted turn. For a mocked outcome,
+steer the mock: a scenario's `dataSetup`, or the `hints` of a `seed.priorRuns`
+entry. An unconditional assertion still fails when its requirement did not
+happen.
 
 **The negative form is the easiest to fool yourself with.** An assertion phrased
 as "the agent did NOT call `X` with a bad argument" passes when the agent called
@@ -638,20 +646,23 @@ let you set a node's output directly, and it does **not** mock n8n internals
 nodes get LLM-generated pin data). So:
 
 - Write `dataSetup` as **what each external service returns** ("the GitHub
-  request returns three issues labelled bug"), not as node outputs or internal
-  state.
+  request returns three issues labelled bug") and **what the workflow's Data
+  Tables hold before the run** ("the orders table already has order #42"), not as
+  node outputs or other internal state.
 - The strongest scenarios exercise **external-service responses** — that's what
   the harness reproduces most faithfully.
-- **Data Table *reads* are pinned to the scenario.** A read op (`get` /
-  `rowExists` / `rowNotExists`) is treated as the scenario's "stored state" and
-  pinned with data derived from your `dataSetup`, so change-detection / dedup /
-  "last seen" scenarios *can* be exercised — describe the stored rows in
-  `dataSetup`. Two caveats: the pinned rows are LLM-generated (steered, not
-  byte-exact — don't assert exact values off them), and *writes/inserts* aren't
-  pinned (they hit the real per-thread table, recreated schema-only with **no
-  rows**), so read-after-write within one run isn't faithful — the read reflects
-  `dataSetup`, not what the run just wrote. A third caveat: only Data Table
-  *reads* are seedable this way — **dedup / change-detection built on workflow
+- **Data Table nodes run for real against the scenario's stored rows.** Before
+  each scenario, the harness empties every Data Table the workflow uses and
+  inserts the starting rows that the mock model derives from your `dataSetup`.
+  Then every Data Table node runs for real, so change-detection / dedup /
+  "last seen" scenarios *can* be exercised, and a read sees what the same run
+  wrote before it — describe the stored rows in `dataSetup`. Do not make a
+  scenario depend on a row's `createdAt` or `updatedAt` time ("a row created a
+  week ago"): the table sets those columns, so the harness reports such a
+  scenario as a framework issue. The generated rows
+  are steered, not byte-exact, so don't assert exact values off them. For exact
+  rows, declare the table in the scenario's `seedDataTables`: the harness inserts
+  those rows as written. One caveat: **dedup / change-detection built on workflow
   static data** (`removeItemsSeenInPreviousExecutions`, `$getWorkflowStaticData`)
   is **not** seedable, because static data starts empty every run, so such a
   scenario reds vacuously (it sees everything as "new"). To get a seedable
@@ -681,9 +692,9 @@ red is harness-caused (per "A red is signal", above):
   ("Sheet with ID __evalMockResource not found", or "Cannot read properties of
   undefined"). Any scenario whose success path runs *through* such a node
   hard-fails before anything downstream executes.
-- **Trigger and Data-Table-read pin data is *LLM-generated*, so not byte-exact.**
+- **Trigger pin data and Data Table starting rows are *LLM-generated*, so not byte-exact.**
   Both are steered by your `dataSetup` (see the mock-layer section above — you
-  *can* influence what a trigger emits or what a stored-row read returns), but
+  *can* influence what a trigger emits or what a table holds), but
   because the values are generated, a scenario that asserts exact values or counts
   off them is flaky. Assert shape/branch/relative facts, not exact figures. (The
   residual hard red here: polling / form triggers still occasionally fail to load
@@ -856,9 +867,9 @@ Two different things — keep them apart:
 - **Harness limitations (surface them, don't hide them).** Some paths hard-fail
   on a correct build regardless of `dataSetup` — empty resource-locator fields
   that crash Sheets/Drive/Calendar nodes, polling triggers failing to load (see
-  "Known harness limitations" above). (State-bearing Data Table *reads* are no
-  longer in this bucket — they're pinned from `dataSetup`; only the write path and
-  exact-value assertions stay unreliable.) The fix is to *document*, not to *work
+  "Known harness limitations" above). (State-bearing Data Table reads are no
+  longer in this bucket — the tables start from `dataSetup` and the nodes run for
+  real; only exact-value assertions stay unreliable.) The fix is to *document*, not to *work
   around*: note the limitation in `description` and keep a hard-failing scenario
   out of gated tiers.
   Only when a scenario flips **non-deterministically** run to run is it genuine
@@ -1034,3 +1045,16 @@ binary-check scored), **`eval:discovery`** (asserts first-hop tool/dispatch
 routing, no n8n server), **`eval:pairwise`** (head-to-head build comparison vs
 `ai-workflow-builder.ee`). Authoring them is out of scope here — see the README
 sections of the same names.
+
+To measure how much context a prompt, skill, or tool-description change adds or
+removes, run `pnpm context:budget` in `packages/@n8n/instance-ai` before and
+after the change. It needs no instance. It prints the size of the system prompt,
+the skill catalog, each always-loaded tool, and the skills that a build keeps
+loaded. Its test fails when a section grows past its ceiling. Use it next to an
+eval: a smaller context is not an improvement until an eval shows no quality
+loss. To compare two builds end to end, for example master and your branch (tokens per LLM
+call, call counts, and deterministic checks), use the A/B bench in the same package.
+Start an instance from each build, run `pnpm eval:ab-bench run --arm base` and
+`pnpm eval:ab-bench run --arm branch`, then `pnpm eval:ab-bench compare base branch`.
+[Its README](../../../packages/@n8n/instance-ai/evaluations/ab-bench/README.md) has the
+instance flags.

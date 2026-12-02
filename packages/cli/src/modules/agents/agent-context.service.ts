@@ -1,19 +1,21 @@
 import { zodSchemaToJsonSchema } from '@n8n/ai-utilities/json-schema';
 import { AgentJsonConfigBaseSchema } from '@n8n/api-types';
-import type { User } from '@n8n/db';
+import { WorkflowRepository, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import type {
 	AgentContextLookup,
+	AgentSessionList,
+	AgentSessionListOptions,
 	AgentSessionSummary,
 	AgentContextReader,
 	AgentContextResult,
 	AgentSessionDetail,
 } from './agent-context.contracts';
-import { UserError } from 'n8n-workflow';
 
 import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
-import { ForbiddenError, NotFoundError } from '@n8n/errors';
+import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
+import { ForbiddenError, NotFoundError, UserError } from '@n8n/errors';
 
 import {
 	AgentExecutionService,
@@ -31,17 +33,19 @@ import { AgentsToolsService } from './agents-tools.service';
 import { AgentsService } from './agents.service';
 import { AttachableWorkflowsService } from './attachable-workflows.service';
 import { AGENT_CAPABILITIES, AGENT_LIMITATIONS } from './agent-capabilities';
-import { toAgentSessionDetail } from './agent-session-read';
+import { toAgentSessionDetail, toSessionTitle } from './agent-session-read';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
 import { composeJsonConfig } from './json-config/agent-config-composition';
 import { jsonSchemaToCompactText } from './json-config/schema-text-serializer';
+import { findWorkflowToolWorkflows } from './tools/workflow-tool-workflow-resolver';
 import { getAgentConfigHash } from './utils/agent-config-hash';
+import { extractAgentWorkflowRefs } from './utils/extract-agent-workflow-refs';
 
 const toSessionSummary = (thread: ThreadListItem): AgentSessionSummary => ({
 	threadId: thread.id,
 	agentId: thread.agentId,
 	agentName: thread.agentName,
-	title: thread.title?.trim() || `Session #${thread.sessionNumber}`,
+	title: toSessionTitle(thread.title, thread.sessionNumber),
 	sessionNumber: thread.sessionNumber,
 	createdAt: thread.createdAt.toISOString(),
 	updatedAt: thread.updatedAt.toISOString(),
@@ -65,7 +69,7 @@ const toSessionDetailSummary = (detail: ThreadDetail): AgentSessionSummary => {
 		threadId: detail.thread.id,
 		agentId: detail.thread.agentId,
 		agentName: detail.thread.agentName,
-		title: detail.thread.title?.trim() || `Session #${detail.thread.sessionNumber}`,
+		title: toSessionTitle(detail.thread.title, detail.thread.sessionNumber),
 		sessionNumber: detail.thread.sessionNumber,
 		createdAt: detail.thread.createdAt.toISOString(),
 		updatedAt: detail.thread.updatedAt.toISOString(),
@@ -92,6 +96,8 @@ export class AgentContextService {
 		private readonly agentSkillRefs: AgentSkillRefsService,
 		private readonly agentsSettingsService: AgentsSettingsService,
 		private readonly agentConfigService: AgentConfigService,
+		private readonly workflowRepository: WorkflowRepository,
+		private readonly workflowFinderService: WorkflowFinderService,
 	) {}
 
 	private async assertReadAccess(user: User, projectId: string): Promise<void> {
@@ -143,6 +149,41 @@ export class AgentContextService {
 		return toAgentSessionDetail(detail);
 	}
 
+	async listSessions(
+		user: User,
+		projectId: string,
+		agentId: string,
+		options: AgentSessionListOptions,
+	): Promise<AgentSessionList> {
+		await this.assertReadAccess(user, projectId);
+		return await this.findSessions(user, projectId, agentId, options);
+	}
+
+	private async findSessions(
+		user: User,
+		projectId: string,
+		agentId: string,
+		options: AgentSessionListOptions,
+	): Promise<AgentSessionList> {
+		const result = await this.agentExecutionService.getThreads(
+			projectId,
+			agentId,
+			user.id,
+			options.limit ?? 20,
+			options.cursor,
+			{
+				...(options.status ? { status: options.status } : {}),
+				...(options.origin ? { origin: options.origin } : {}),
+				...(options.updatedAfter ? { updatedAfter: new Date(options.updatedAfter) } : {}),
+				...(options.updatedBefore ? { updatedBefore: new Date(options.updatedBefore) } : {}),
+			},
+		);
+		return {
+			sessions: result.threads.map(toSessionSummary),
+			nextCursor: result.nextCursor,
+		};
+	}
+
 	createReader(user: User, projectId: string): AgentContextReader {
 		return {
 			lookup: async (input) => {
@@ -173,12 +214,14 @@ export class AgentContextService {
 		if (input.type === 'agents') {
 			const agents = await this.agentsService.findByProjectId(projectId);
 			return {
-				agents: agents.map((agent) => ({
-					agentId: agent.id,
-					name: agent.name,
-					published: agent.activeVersionId !== null,
-					updatedAt: agent.updatedAt.toISOString(),
-				})),
+				agents: agents
+					.filter((agent) => !agent.isArchived)
+					.map((agent) => ({
+						agentId: agent.id,
+						name: agent.name,
+						published: agent.activeVersionId !== null,
+						updatedAt: agent.updatedAt.toISOString(),
+					})),
 			};
 		}
 
@@ -192,7 +235,7 @@ export class AgentContextService {
 
 		if (input.type === 'capabilities') {
 			return {
-				channels: this.agentIntegrationService.listChatIntegrations(),
+				channels: await this.agentIntegrationService.listBuilderChatIntegrations(user),
 				agentCapabilities: [...AGENT_CAPABILITIES],
 				limitations: [...AGENT_LIMITATIONS],
 			};
@@ -200,7 +243,7 @@ export class AgentContextService {
 
 		if (input.type === 'integrations') {
 			if (!input.queries) {
-				return { channels: this.agentIntegrationService.listChatIntegrations() };
+				return { channels: await this.agentIntegrationService.listBuilderChatIntegrations(user) };
 			}
 			const mcpResults = (await this.mcpRegistryService.search(input.queries)).filter(
 				(result) => !result.isTemplated,
@@ -227,7 +270,18 @@ export class AgentContextService {
 		const config = composeJsonConfig(agent, skillRefs);
 
 		switch (input.type) {
-			case 'config':
+			case 'config': {
+				const workflowRefs = extractAgentWorkflowRefs(config);
+				const [skillVersions, workflowTools] = await Promise.all([
+					this.agentSkillRefs.findSkillVersions(agent, skillRefs, {}),
+					this.resolveWorkflowToolStates(user, projectId, workflowRefs),
+				]);
+				const hasSkillDrift = Object.values(skillVersions).some(
+					({ draft, published }) => draft !== published,
+				);
+				const hasUnpublishedChanges = Boolean(
+					agent.activeVersionId && (agent.versionId !== agent.activeVersionId || hasSkillDrift),
+				);
 				return {
 					agent: {
 						id: agent.id,
@@ -235,15 +289,18 @@ export class AgentContextService {
 						published: agent.activeVersionId !== null,
 						draftVersionId: agent.versionId,
 						activeVersionId: agent.activeVersionId,
+						hasUnpublishedChanges,
 						updatedAt: agent.updatedAt.toISOString(),
 					},
 					configState: 'current-draft',
 					config,
 					configHash: getAgentConfigHash(config),
+					...(workflowTools.length > 0 ? { workflowTools } : {}),
 				};
+			}
 			case 'skills': {
-				// The skills hub keeps no skill on an agent that is not attached.
-				const skills = await this.agentSkillRefs.skillsForRefs(agent, skillRefs, {});
+				// The skills module keeps no skill on an agent that is not attached.
+				const skills = await this.agentSkillRefs.skillsForRefs(skillRefs, {});
 				return {
 					skills: Object.entries(skills).map(([id, skill]) => ({
 						id,
@@ -260,6 +317,7 @@ export class AgentContextService {
 					projectId,
 					input.skillId,
 					input.referencePaths,
+					input.referenceOffset,
 				);
 			}
 			case 'tasks': {
@@ -279,25 +337,8 @@ export class AgentContextService {
 				if (!tool) throw new UserError('Custom tool not found.');
 				return { id: input.toolId, ...tool };
 			}
-			case 'sessions': {
-				const result = await this.agentExecutionService.getThreads(
-					projectId,
-					agent.id,
-					user.id,
-					input.limit ?? 20,
-					input.cursor,
-					{
-						...(input.status ? { status: input.status } : {}),
-						...(input.origin ? { origin: input.origin } : {}),
-						...(input.updatedAfter ? { updatedAfter: new Date(input.updatedAfter) } : {}),
-						...(input.updatedBefore ? { updatedBefore: new Date(input.updatedBefore) } : {}),
-					},
-				);
-				return {
-					sessions: result.threads.map(toSessionSummary),
-					nextCursor: result.nextCursor,
-				};
-			}
+			case 'sessions':
+				return await this.findSessions(user, projectId, agent.id, input);
 			case 'session': {
 				const detail = await this.agentExecutionService.getThreadDetail(
 					input.threadId,
@@ -312,5 +353,63 @@ export class AgentContextService {
 				};
 			}
 		}
+	}
+
+	/**
+	 * Reads live publish state for attached workflow tools the user may read.
+	 * Keeps `config` immutable so `configHash` matches the stored draft config.
+	 */
+	private async resolveWorkflowToolStates(
+		user: User,
+		projectId: string,
+		refs: ReturnType<typeof extractAgentWorkflowRefs>,
+	) {
+		if (refs.length === 0) return [];
+		const workflowsByReference = await findWorkflowToolWorkflows(
+			this.workflowRepository,
+			refs,
+			projectId,
+		);
+		const workflowIds = [
+			...new Set(Array.from(workflowsByReference.values(), (workflow) => workflow.id)),
+		];
+		if (workflowIds.length === 0) return [];
+		const readableIds = await this.workflowFinderService.findWorkflowIdsWithScopeForUser(
+			workflowIds,
+			user,
+			['workflow:read'],
+		);
+		const workflows =
+			readableIds.size > 0
+				? await this.workflowRepository.findByIds([...readableIds], {
+						fields: ['name', 'activeVersionId', 'versionId', 'isArchived'],
+					})
+				: [];
+		const workflowsById = new Map(workflows.map((workflow) => [workflow.id, workflow]));
+		const seenIds = new Set<string>();
+		const states: Array<{
+			workflowId: string;
+			name: string;
+			published: boolean;
+			activeVersionId: string | null;
+			draftVersionId: string;
+			archived: boolean;
+		}> = [];
+		for (const ref of refs) {
+			const matched = workflowsByReference.get(ref.workflowId ?? ref.workflow);
+			if (!matched || seenIds.has(matched.id)) continue;
+			const live = workflowsById.get(matched.id);
+			if (!live) continue;
+			seenIds.add(live.id);
+			states.push({
+				workflowId: live.id,
+				name: live.name,
+				published: live.activeVersionId !== null,
+				activeVersionId: live.activeVersionId,
+				draftVersionId: live.versionId,
+				archived: live.isArchived,
+			});
+		}
+		return states;
 	}
 }

@@ -1,4 +1,4 @@
-import type { DataTableUserOperations } from '@/modules/data-table/data-table-proxy.service';
+import type { DataTableUserOperations } from '@n8n/backend-module-data-table';
 
 import { createTelemetry, user } from './test-utils';
 import { createAddDataTableRowsTool } from '../../tools/data-table';
@@ -74,11 +74,8 @@ describe('add_data_table_rows MCP tool', () => {
 		});
 
 		expect(result.isError).toBe(true);
-		expect(result.structuredContent).toEqual({
-			success: false,
-			insertedCount: 0,
-			error: 'Column mismatch',
-		});
+		expect(result.structuredContent).toBeUndefined();
+		expect(result.content).toEqual([{ type: 'text', text: 'Column mismatch' }]);
 	});
 
 	test('tracks telemetry on success', async () => {

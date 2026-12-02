@@ -2,6 +2,7 @@ import type { AiPreferenceDto } from '@n8n/api-types';
 import { AI_PREFERENCE_CONTENT_MAX_LENGTH, aiPreferenceContentSchema } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { User } from '@n8n/db';
+import { ConflictError } from '@n8n/errors';
 import { hasGlobalScope } from '@n8n/permissions';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { isRecord } from '@n8n/utils/is-record';
@@ -9,8 +10,7 @@ import { lazyImport } from '@n8n/utils/lazy-import';
 import z from 'zod';
 
 import { writeAssistantPreference } from '@/services/ai-preference-write';
-import type { AiPreferenceService, UrlService } from '@n8n/backend-services';
-import type { Telemetry } from '@/telemetry';
+import type { AiPreferenceService, UrlService, TelemetryProxy } from '@n8n/backend-services';
 
 import {
 	MCP_GET_USER_PREFERENCES_TOOL_NAME,
@@ -55,10 +55,13 @@ const inputSchema = {
 const outputSchema = {
 	saved: z
 		.boolean()
-		.describe('True when a preference is saved when this call returns. False when nothing is.'),
+		.nullable()
+		.describe(
+			'True when a preference is saved when this call returns. False when nothing is. Null when a concurrent change makes the current state unknown; read the preferences again.',
+		),
 	preference: savedPreferenceSchema
 		.optional()
-		.describe('The preference as saved. Absent when `saved` is false.'),
+		.describe('The preference as saved. Absent when `saved` is false or null.'),
 	removed: z
 		.boolean()
 		.optional()
@@ -120,7 +123,7 @@ function supportsFormElicitation(capabilities: unknown): boolean {
 export const createSaveUserPreferenceTool = (
 	user: User,
 	aiPreferenceService: AiPreferenceService,
-	telemetry: Telemetry,
+	telemetry: TelemetryProxy,
 	urlService: UrlService,
 	logger: Logger,
 ): ToolDefinition<typeof inputSchema, ToolHandlerResult> => ({
@@ -228,6 +231,13 @@ export const createSaveUserPreferenceTool = (
 					);
 				} catch (error) {
 					const { reason, message } = classifyPreferenceWriteError(error);
+					if (error instanceof ConflictError && error.meta?.reason === 'stale') {
+						return done(
+							{ saved: null, error: message, reason },
+							`The removal was refused: ${message} Read ${MCP_GET_USER_PREFERENCES_TOOL_NAME} before reporting whether the preference is still saved.`,
+							true,
+						);
+					}
 					return done(
 						{ saved: true, error: message, reason },
 						`The user asked to remove the preference but the removal failed: ${message}. The preference is still saved. ${keep}`,
@@ -307,6 +317,13 @@ export const createSaveUserPreferenceTool = (
 					);
 				} catch (error) {
 					const { reason, message } = classifyPreferenceWriteError(error);
+					if (error instanceof ConflictError && error.meta?.reason === 'stale') {
+						return done(
+							{ saved: null, error: message, reason },
+							`The change was refused: ${message} Read ${MCP_GET_USER_PREFERENCES_TOOL_NAME} before reporting the preference's current text or scope.`,
+							true,
+						);
+					}
 					return done(
 						{
 							saved: true,

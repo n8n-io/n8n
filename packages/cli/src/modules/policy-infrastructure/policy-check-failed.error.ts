@@ -1,5 +1,5 @@
 import type { EnforcementPoint } from '@n8n/decorators';
-import { OperationalError } from 'n8n-workflow';
+import { OperationalError } from '@n8n/errors';
 
 /**
  * A check broke, so the action is blocked. Not knowing whether a policy allows something is not
@@ -16,9 +16,23 @@ export class PolicyCheckFailedError extends OperationalError {
 
 	readonly meta: { correlationIds: string[] };
 
+	readonly isPolicyCheckFailure = true;
+
 	constructor(point: EnforcementPoint, correlationIds: string[]) {
 		super(`Could not verify policy for ${point}, so the action was blocked`);
 
 		this.meta = { correlationIds };
 	}
+}
+
+export function isPolicyCheckFailure(
+	error: unknown,
+): error is Pick<PolicyCheckFailedError, 'meta' | 'message'> {
+	return (
+		typeof error === 'object' &&
+		error !== null &&
+		Object.hasOwn(error, 'isPolicyCheckFailure') &&
+		'isPolicyCheckFailure' in error &&
+		error.isPolicyCheckFailure === true
+	);
 }

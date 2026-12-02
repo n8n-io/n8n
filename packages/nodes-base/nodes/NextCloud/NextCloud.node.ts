@@ -12,13 +12,16 @@ import {
 	NodeApiError,
 	NodeConnectionTypes,
 	NodeOperationError,
+	requestPath,
+	requestUrl,
 	sanitizeXmlName,
 } from 'n8n-workflow';
 import { URLSearchParams } from 'url';
 import { parseString } from 'xml2js';
 
-import { nextCloudApiRequest } from './GenericFunctions';
+import { nextCloudApiRequest, parseFolderList, webDavPath } from './GenericFunctions';
 import { wrapData } from '../../utils/utilities';
+import * as createFromText from './actions/file/createFromText.operation';
 
 export class NextCloud implements INodeType {
 	description: INodeTypeDescription = {
@@ -26,7 +29,7 @@ export class NextCloud implements INodeType {
 		name: 'nextCloud',
 		icon: 'file:nextcloud.svg',
 		group: ['input'],
-		version: 1,
+		version: [1, 1.1],
 		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
 		description: 'Access data on Nextcloud',
 		defaults: {
@@ -113,6 +116,12 @@ export class NextCloud implements INodeType {
 						value: 'copy',
 						description: 'Copy a file',
 						action: 'Copy a file',
+					},
+					{
+						name: 'Create From Text',
+						value: 'createFromText',
+						description: 'Create a file from text',
+						action: 'Create a file from text',
 					},
 					{
 						name: 'Delete',
@@ -369,6 +378,11 @@ export class NextCloud implements INodeType {
 				},
 				hint: 'The name of the output binary field to put the file in',
 			},
+
+			// ----------------------------------
+			//         file:createFromText
+			// ----------------------------------
+			...createFromText.description,
 
 			// ----------------------------------
 			//         file:upload
@@ -872,6 +886,7 @@ export class NextCloud implements INodeType {
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
 		const items = this.getInputData().slice();
 		const returnData: INodeExecutionData[] = [];
+		const nodeVersion = this.getNode().typeVersion;
 
 		const authenticationMethod = this.getNodeParameter('authentication', 0);
 		let credentials;
@@ -887,7 +902,7 @@ export class NextCloud implements INodeType {
 		let lastOperationWasDownload = false;
 
 		for (let i = 0; i < items.length; i++) {
-			let endpoint = '';
+			let endpoint = requestPath``;
 			let requestMethod: IHttpRequestMethods = 'GET';
 			let responseData: any;
 
@@ -906,6 +921,16 @@ export class NextCloud implements INodeType {
 			}
 
 			try {
+				if (resource === 'file' && operation === 'createFromText') {
+					returnData.push(
+						...this.helpers.constructExecutionMetaData(
+							wrapData(await createFromText.execute.call(this, i)),
+							{ itemData: { item: i } },
+						),
+					);
+					continue;
+				}
+
 				if (resource === 'file') {
 					if (operation === 'download') {
 						// ----------------------------------
@@ -913,14 +938,14 @@ export class NextCloud implements INodeType {
 						// ----------------------------------
 
 						requestMethod = 'GET';
-						endpoint = this.getNodeParameter('path', i) as string;
+						endpoint = webDavPath(this.getNodeParameter('path', i) as string);
 					} else if (operation === 'upload') {
 						// ----------------------------------
 						//         upload
 						// ----------------------------------
 
 						requestMethod = 'PUT';
-						endpoint = this.getNodeParameter('path', i) as string;
+						endpoint = webDavPath(this.getNodeParameter('path', i) as string);
 
 						if (this.getNodeParameter('binaryDataUpload', i) === true) {
 							const binaryPropertyName = this.getNodeParameter('binaryPropertyName', i);
@@ -938,7 +963,7 @@ export class NextCloud implements INodeType {
 						// ----------------------------------
 
 						requestMethod = 'MKCOL' as IHttpRequestMethods;
-						endpoint = this.getNodeParameter('path', i) as string;
+						endpoint = webDavPath(this.getNodeParameter('path', i) as string);
 					} else if (operation === 'list') {
 						// ----------------------------------
 						//         list
@@ -946,7 +971,7 @@ export class NextCloud implements INodeType {
 
 						// PROPFIND is not in the IHttpRequestMethods enum but is required for WebDAV PROPFIND requests
 						requestMethod = 'PROPFIND' as IHttpRequestMethods;
-						endpoint = this.getNodeParameter('path', i) as string;
+						endpoint = webDavPath(this.getNodeParameter('path', i) as string);
 					}
 				}
 
@@ -957,25 +982,27 @@ export class NextCloud implements INodeType {
 						// ----------------------------------
 
 						requestMethod = 'COPY' as IHttpRequestMethods;
-						endpoint = this.getNodeParameter('path', i) as string;
+						endpoint = webDavPath(this.getNodeParameter('path', i) as string);
 						const toPath = this.getNodeParameter('toPath', i) as string;
-						headers.Destination = `${credentials.webDavUrl}/${encodeURI(toPath)}`;
+						headers.Destination =
+							requestUrl`${credentials.webDavUrl}${webDavPath(toPath)}`.toString();
 					} else if (operation === 'delete') {
 						// ----------------------------------
 						//         delete
 						// ----------------------------------
 
 						requestMethod = 'DELETE';
-						endpoint = this.getNodeParameter('path', i) as string;
+						endpoint = webDavPath(this.getNodeParameter('path', i) as string);
 					} else if (operation === 'move') {
 						// ----------------------------------
 						//         move
 						// ----------------------------------
 
 						requestMethod = 'MOVE' as IHttpRequestMethods;
-						endpoint = this.getNodeParameter('path', i) as string;
+						endpoint = webDavPath(this.getNodeParameter('path', i) as string);
 						const toPath = this.getNodeParameter('toPath', i) as string;
-						headers.Destination = `${credentials.webDavUrl}/${encodeURI(toPath)}`;
+						headers.Destination =
+							requestUrl`${credentials.webDavUrl}${webDavPath(toPath)}`.toString();
 					} else if (operation === 'share') {
 						// ----------------------------------
 						//         share
@@ -988,7 +1015,7 @@ export class NextCloud implements INodeType {
 							// Internal Link: not a real OCS share, derive the link from oc:fileid via PROPFIND.
 							// PROPFIND is not in the IHttpRequestMethods enum but is required for WebDAV PROPFIND requests
 							requestMethod = 'PROPFIND' as IHttpRequestMethods;
-							endpoint = sharePath;
+							endpoint = webDavPath(sharePath);
 							headers['Content-Type'] = 'application/xml';
 							headers.Depth = '0';
 							body = `<?xml version="1.0"?>
@@ -1000,7 +1027,7 @@ export class NextCloud implements INodeType {
 							// Regular OCS share.
 							requestMethod = 'POST';
 							useWebDavEndpoint = false;
-							endpoint = 'ocs/v2.php/apps/files_sharing/api/v1/shares';
+							endpoint = requestPath`ocs/v2.php/apps/files_sharing/api/v1/shares`;
 							headers['OCS-APIRequest'] = true;
 							headers['Content-Type'] = 'application/x-www-form-urlencoded';
 
@@ -1031,7 +1058,7 @@ export class NextCloud implements INodeType {
 
 						requestMethod = 'POST';
 
-						endpoint = 'ocs/v1.php/cloud/users';
+						endpoint = requestPath`ocs/v1.php/cloud/users`;
 
 						headers['OCS-APIRequest'] = true;
 						headers['Content-Type'] = 'application/x-www-form-urlencoded';
@@ -1055,7 +1082,7 @@ export class NextCloud implements INodeType {
 						requestMethod = 'DELETE';
 
 						const userid = this.getNodeParameter('userId', i) as string;
-						endpoint = `ocs/v1.php/cloud/users/${userid}`;
+						endpoint = requestPath`ocs/v1.php/cloud/users/${userid}`;
 
 						headers['OCS-APIRequest'] = true;
 						headers['Content-Type'] = 'application/x-www-form-urlencoded';
@@ -1068,7 +1095,7 @@ export class NextCloud implements INodeType {
 						requestMethod = 'GET';
 
 						const userid = this.getNodeParameter('userId', i) as string;
-						endpoint = `ocs/v1.php/cloud/users/${userid}`;
+						endpoint = requestPath`ocs/v1.php/cloud/users/${userid}`;
 
 						headers['OCS-APIRequest'] = true;
 						headers['Content-Type'] = 'application/x-www-form-urlencoded';
@@ -1084,7 +1111,7 @@ export class NextCloud implements INodeType {
 						if (!returnAll) {
 							qs.limit = this.getNodeParameter('limit', i);
 						}
-						endpoint = 'ocs/v1.php/cloud/users';
+						endpoint = requestPath`ocs/v1.php/cloud/users`;
 
 						headers['OCS-APIRequest'] = true;
 						headers['Content-Type'] = 'application/x-www-form-urlencoded';
@@ -1097,7 +1124,7 @@ export class NextCloud implements INodeType {
 						requestMethod = 'PUT';
 
 						const userid = this.getNodeParameter('userId', i) as string;
-						endpoint = `ocs/v1.php/cloud/users/${userid}`;
+						endpoint = requestPath`ocs/v1.php/cloud/users/${userid}`;
 
 						body = Object.entries(this.getNodeParameter('updateFields', i).field as IDataObject)
 							.map((entry) => {
@@ -1172,7 +1199,7 @@ export class NextCloud implements INodeType {
 
 					items[i].binary![binaryPropertyName] = await this.helpers.prepareBinaryData(
 						responseData as Buffer,
-						endpoint,
+						this.getNodeParameter('path', i) as string,
 					);
 				} else if (['file', 'folder'].includes(resource) && operation === 'share') {
 					const shareType = this.getNodeParameter('shareType', i) as number;
@@ -1393,6 +1420,9 @@ export class NextCloud implements INodeType {
 							returnData.push({ json: { id: value }, pairedItem: { item: i } });
 						});
 					}
+				} else if (resource === 'folder' && operation === 'list' && nodeVersion >= 1.1) {
+					const folderItems = await parseFolderList(responseData);
+					returnData.push(...folderItems.map((json) => ({ json, pairedItem: { item: i } })));
 				} else if (resource === 'folder' && operation === 'list') {
 					const jsonResponseData: IDataObject = await new Promise((resolve, reject) => {
 						parseString(

@@ -1,10 +1,30 @@
 import type { CredentialResolution, CredentialResolutionFailure } from './credential.types';
 import type { CredentialMissingMode } from '../../n8n-packages.types';
-import { getWorkflowConsumerIds } from '../../spec/requirement-consumers';
-import type { PackageCredentialRequirement } from '../../spec/requirements.schema';
+import { getRequirementConsumerIds } from '../../spec/requirement-consumers';
+import type {
+	PackageCredentialRequirement,
+	PackageRequirementConsumer,
+} from '../../spec/requirements.schema';
 
 export function canStubNotFoundFailure(failure: CredentialResolutionFailure): boolean {
-	return failure.kind === 'not_found' && failure.targetId === undefined;
+	return (
+		failure.kind === 'not_found' && failure.targetId === undefined && failure.type !== undefined
+	);
+}
+
+/**
+ * Whether the request lets this reference stay unresolved: the matcher looked for the
+ * credential that the package names, and found none that the project can use.
+ */
+export function canStayUnresolved(
+	failure: CredentialResolutionFailure,
+	allowedIds: ReadonlySet<string> | undefined,
+): boolean {
+	return (
+		failure.kind === 'not_found' &&
+		failure.targetId === undefined &&
+		allowedIds?.has(failure.sourceId) === true
+	);
 }
 
 /**
@@ -57,18 +77,19 @@ export function credentialMissingModeUsesPackageData(mode: CredentialMissingMode
 	return mode === 'create-with-values';
 }
 
-/** Package workflow ids that should not be published because they use one of the given credentials. */
-export function workflowsBlockedFromPublish(
+/** Package consumer IDs that depend on one of the given credentials. */
+export function consumersBlockedByCredentials(
 	requirements: PackageCredentialRequirement[] | undefined,
 	sourceIds: ReadonlySet<string>,
+	kind: PackageRequirementConsumer['kind'],
 ): Set<string> {
 	const blocked = new Set<string>();
 
 	for (const requirement of requirements ?? []) {
 		if (!sourceIds.has(requirement.id)) continue;
 
-		for (const sourceWorkflowId of getWorkflowConsumerIds(requirement)) {
-			blocked.add(sourceWorkflowId);
+		for (const sourceId of getRequirementConsumerIds(requirement, kind)) {
+			blocked.add(sourceId);
 		}
 	}
 
