@@ -762,6 +762,7 @@ describe('GlobalConfig', () => {
 			mfaEnforcedEnabled: false,
 			personalSpacePublishingEnabled: true,
 			personalSpaceSharingEnabled: true,
+			dataRedactionEnforcementScope: 'none',
 			samlMetadata: '',
 			samlMetadataUrl: '',
 			samlLoginEnabled: false,
