@@ -1156,6 +1156,22 @@ describe('TriggerExecutionContextFactory', () => {
 			expect(workflowStaticDataService.saveStaticData).toHaveBeenCalledWith(workflow);
 		});
 
+		test('keeps an unmigrated poll on the node static data it started with when the bucket is replaced', async () => {
+			pollCursorService.resolveCursor.mockResolvedValue({ migrated: false });
+			const startBucket = { lastItemId: 'old' };
+			const replacementBucket = { lastItemId: 'old' };
+			workflow.getStaticData.mockReturnValueOnce(startBucket).mockReturnValue(replacementBucket);
+
+			await context.__runPoll(async () => {
+				// A publication installs new node data while this poll awaits.
+				await sleep(0);
+				context.getWorkflowStaticData('node').lastItemId = 'handled-by-old-poll';
+			});
+
+			expect(startBucket.lastItemId).toBe('handled-by-old-poll');
+			expect(replacementBucket.lastItemId).toBe('old');
+		});
+
 		test('migrates on the next poll once resolveCursor reports a row, seeded from what an earlier unmigrated poll mutated', async () => {
 			pollCursorService.resolveCursor.mockResolvedValueOnce({ migrated: false });
 			workflow.getStaticData.mockReturnValue({ lastItemId: 'legacy' });

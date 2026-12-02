@@ -17,6 +17,7 @@ import {
 } from 'n8n-core';
 import type {
 	ExecutionError,
+	IDataObject,
 	IExecuteResponsePromiseData,
 	INode,
 	INodeExecutionData,
@@ -354,21 +355,24 @@ export class TriggerExecutionContextFactory {
 			// than in a variable per node: only the poll that staged it can commit it, and
 			// two overlapping polls of the same node never share a slot. An unmigrated
 			// node gets no snapshot: it reads and writes the real static-data bucket
-			// directly.
+			// directly, captured when the poll starts. A publication can replace the bucket
+			// while the poll runs, and a superseded poll must not change the new one.
 			const stagedCursorStore = new AsyncLocalStorage<
-				{ migrated: true; snapshot: PollCursor; seed: PollCursor } | { migrated: false }
+				| { migrated: true; snapshot: PollCursor; seed: PollCursor }
+				| { migrated: false; nodeStaticData: IDataObject }
 			>();
 
 			const __runPoll = async <T>(poll: () => Promise<T>): Promise<T> => {
+				const nodeStaticData = workflow.getStaticData('node', node);
 				const resolved = await this.pollCursorService.resolveCursor(
 					workflowData.id,
 					node.id,
-					workflow.getStaticData('node', node),
+					nodeStaticData,
 					prefetchedCursor,
 				);
 				const store = resolved.migrated
 					? { migrated: true as const, snapshot: cloneDeep(resolved.cursor), seed: resolved.cursor }
-					: { migrated: false as const };
+					: { migrated: false as const, nodeStaticData };
 				return await stagedCursorStore.run(store, poll);
 			};
 
@@ -491,7 +495,7 @@ export class TriggerExecutionContextFactory {
 						{ extra: { workflowId: workflowData.id, nodeId: node.id, nodeName: node.name } },
 					);
 				}
-				return staged.migrated ? staged.snapshot : workflow.getStaticData('node', node);
+				return staged.migrated ? staged.snapshot : staged.nodeStaticData;
 			};
 
 			return new PollContext(
