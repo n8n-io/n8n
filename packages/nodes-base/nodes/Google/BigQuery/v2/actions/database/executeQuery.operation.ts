@@ -26,9 +26,9 @@ interface IQueryParameterOptions {
 }
 
 const ISO_DATE_TIME_REGEX =
-	/^(\d{4}-\d{2}-\d{2})[Tt ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(?:[Zz]|[+-]\d{2}(?::?\d{2})?)?$/;
+	/^(\d{4}-\d{2}-\d{2})[Tt](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(?:[Zz]|[+-](?:[01]\d|2[0-3])(?::?[0-5]\d)?)?$/;
 const ISO_TIME_WITH_OFFSET_REGEX =
-	/^(\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(?:[Zz]|[+-]\d{2}(?::?\d{2})?)$/;
+	/^(\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(?:[Zz]|[+-](?:[01]\d|2[0-3])(?::?[0-5]\d)?)$/;
 
 function isValidJson(value: string): boolean {
 	try {
@@ -54,6 +54,7 @@ function toIsoString(value: object): string | null | undefined {
 }
 
 function trimIsoForParameterType(value: string, parameterType: string): string {
+	if (!DateTime.fromISO(value, { setZone: true }).isValid) return value;
 	const dateTimeMatch = ISO_DATE_TIME_REGEX.exec(value);
 	if (dateTimeMatch) {
 		const [, date, time] = dateTimeMatch;

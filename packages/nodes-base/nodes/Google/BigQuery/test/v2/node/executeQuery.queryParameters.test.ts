@@ -221,9 +221,33 @@ describe('Test Google BigQuery V2, executeQuery named parameter types (NODE-5865
 		},
 		{
 			label: 'ISO string as DATETIME',
-			value: '2026-01-15 10:30:45.123+02:00',
+			value: '2026-01-15T10:30:45.123+02:00',
 			type: 'DATETIME',
 			expected: '2026-01-15T10:30:45.123',
+		},
+		{
+			label: 'ISO string with invalid offset as DATETIME',
+			value: '2026-01-15T10:30:00+99:00',
+			type: 'DATETIME',
+			expected: '2026-01-15T10:30:00+99:00',
+		},
+		{
+			label: 'ISO string with invalid time as DATE',
+			value: '2026-01-15T99:99:00Z',
+			type: 'DATE',
+			expected: '2026-01-15T99:99:00Z',
+		},
+		{
+			label: 'ISO string with invalid date as TIME',
+			value: '2026-02-30T10:00:00Z',
+			type: 'TIME',
+			expected: '2026-02-30T10:00:00Z',
+		},
+		{
+			label: 'time with invalid offset as TIME',
+			value: '10:30:45+99:00',
+			type: 'TIME',
+			expected: '10:30:45+99:00',
 		},
 		{
 			label: 'ISO string as TIME',
