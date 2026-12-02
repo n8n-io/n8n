@@ -227,9 +227,10 @@ describe('Assistant on an OpenAI-compatible endpoint saved in settings', () => {
 		const [first, second] = server.requests;
 		expect(first.body).toMatchObject({
 			store: false,
-			reasoning: { effort: 'medium' },
 			tools: [expect.objectContaining({ name: 'list_workflows' })],
 		});
+		// A custom URL gets no default effort. The server applies its own default reasoning.
+		expect(first.body).not.toHaveProperty('reasoning');
 		// The second turn replays full items. Item references fail on servers that store nothing.
 		expect(JSON.stringify(second.body)).not.toContain('item_reference');
 		expect(second.body.input).toEqual(
