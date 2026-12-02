@@ -1,3 +1,11 @@
+## [3.4.2](https://github.com/n8n-io/n8n/compare/n8n@3.4.1...n8n@3.4.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **core:** Raise a pulled workflow redaction policy to the instance floor ([#45961](https://github.com/n8n-io/n8n/issues/45961)) ([70e7c69](https://github.com/n8n-io/n8n/commit/70e7c69ad7b1a0685d9dd0c4aa648be9d1442889))
+
+
 ## [3.4.1](https://github.com/n8n-io/n8n/compare/n8n@2.50.0...n8n@3.4.1) (2026-11-26)
 
 
