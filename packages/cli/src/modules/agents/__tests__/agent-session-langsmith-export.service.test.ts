@@ -690,3 +690,176 @@ describe('AgentSessionLangSmithExportService', () => {
 		);
 	});
 });
+
+describe('AgentSessionLangSmithExportService.exportTurn', () => {
+	const turnInput = {
+		projectId: 'project-1',
+		agentId: 'parent-agent',
+		threadId: 'parent-thread',
+		executionId: 'turn-2',
+		tokenSubject: 'user-1',
+		includeChildSession: async () => true,
+	};
+
+	beforeEach(() => {
+		batchIngestRunsMock.mockReset();
+		setN8nVersion('1.2.3');
+	});
+
+	function setupTurns(executions: AgentExecution[], thread = makeThread()) {
+		const result = setup();
+		result.threadRepository.findOneBy.mockResolvedValue(thread);
+		result.agentExecutionService.getThreadDetail.mockResolvedValue({ thread, executions });
+		result.threadRepository.findByParentThreadId.mockResolvedValue([]);
+		return result;
+	}
+
+	const firstTurn = () =>
+		makeExecution({ id: 'turn-1', userMessage: 'First question', timeline: [] });
+	const secondTurn = () =>
+		makeExecution({ id: 'turn-2', userMessage: 'Second question', timeline: [] });
+	const delegatingTurn = () =>
+		makeExecution({
+			id: 'turn-2',
+			timeline: [
+				{
+					type: 'tool-call',
+					kind: 'tool',
+					name: 'delegate_subagent',
+					toolCallId: 'configured-child',
+					input: { task: 'Research' },
+					output: { threadId: 'child-thread', answer: 'Done' },
+					startTime: 1,
+					endTime: 2,
+					success: true,
+				},
+			],
+		});
+
+	function setupDelegation(childExecution: AgentExecution) {
+		const result = setup();
+		const parentThread = makeThread();
+		const childThread = makeThread({
+			id: 'child-thread',
+			agentId: 'child-agent',
+			agentName: 'Child Agent',
+			parentThreadId: 'parent-thread',
+			parentAgentId: 'parent-agent',
+		});
+		result.threadRepository.findOneBy.mockResolvedValue(parentThread);
+		result.agentExecutionService.getThreadDetail.mockImplementation(async (threadId) =>
+			threadId === 'parent-thread'
+				? { thread: parentThread, executions: [delegatingTurn()] }
+				: { thread: childThread, executions: [childExecution] },
+		);
+		result.threadRepository.findByParentThreadId.mockImplementation(async (threadId) =>
+			threadId === 'parent-thread' ? [childThread] : [],
+		);
+		return result;
+	}
+
+	it('exports only the requested turn as the root run', async () => {
+		const { service } = setupTurns([firstTurn(), secondTurn()]);
+
+		await service.exportTurn(turnInput);
+
+		const runs = submittedRuns();
+		expect(runs[0]).toMatchObject({
+			name: 'Agent turn',
+			inputs: { message: 'Second question' },
+			extra: {
+				metadata: {
+					executionId: 'turn-2',
+					threadId: 'parent-thread',
+					agentId: 'parent-agent',
+					agentName: 'Parent Agent',
+					projectId: 'project-1',
+					n8nVersion: '1.2.3',
+				},
+			},
+		});
+		expect(runs[0].parent_run_id).toBeUndefined();
+		expect(JSON.stringify(runs)).not.toContain('First question');
+	});
+
+	it('reads a private session through its owner', async () => {
+		const { service, agentExecutionService } = setupTurns(
+			[secondTurn()],
+			makeThread({ accessScope: 'user', ownerId: 'owner-1' }),
+		);
+
+		await service.exportTurn(turnInput);
+
+		expect(agentExecutionService.getThreadDetail).toHaveBeenCalledWith(
+			'parent-thread',
+			'project-1',
+			'parent-agent',
+			'owner-1',
+		);
+	});
+
+	it('ignores a later turn that is still running', async () => {
+		const { service } = setupTurns([
+			secondTurn(),
+			makeExecution({ id: 'turn-3', status: 'running', timeline: null }),
+		]);
+
+		await service.exportTurn(turnInput);
+
+		expect(batchIngestRunsMock).toHaveBeenCalled();
+	});
+
+	it('nests the sub-agent session that the turn delegated to', async () => {
+		const { service } = setupDelegation(
+			makeExecution({ id: 'child-turn', threadId: 'child-thread' }),
+		);
+
+		await service.exportTurn(turnInput);
+
+		const names = submittedRuns().map((run) => run.name);
+		expect(names.slice(0, 3)).toEqual([
+			'Agent turn',
+			'delegate_subagent',
+			'Agent session: Child Agent',
+		]);
+	});
+
+	it('leaves out a sub-agent session that is still running', async () => {
+		const { service, agentExecutionService } = setupDelegation(
+			makeExecution({ id: 'child-turn', status: 'running', timeline: null }),
+		);
+
+		await service.exportTurn(turnInput);
+
+		expect(agentExecutionService.getThreadDetail).toHaveBeenCalledTimes(2);
+		expect(submittedRuns().map((run) => run.name)).not.toContain('Agent session: Child Agent');
+	});
+
+	it('leaves out a sub-agent session whose agent did not opt in', async () => {
+		const { service, agentExecutionService } = setupDelegation(
+			makeExecution({ id: 'child-turn', threadId: 'child-thread' }),
+		);
+
+		await service.exportTurn({
+			...turnInput,
+			includeChildSession: async (agentId) => agentId !== 'child-agent',
+		});
+
+		expect(agentExecutionService.getThreadDetail).toHaveBeenCalledTimes(1);
+		expect(submittedRuns().map((run) => run.name)).not.toContain('Agent session: Child Agent');
+	});
+
+	it('rejects when the turn is not in the session', async () => {
+		const { service } = setupTurns([firstTurn()]);
+
+		await expect(service.exportTurn(turnInput)).rejects.toThrow(NotFoundError);
+		expect(batchIngestRunsMock).not.toHaveBeenCalled();
+	});
+
+	it('rejects before loading data when the AI proxy is disabled', async () => {
+		const { service, threadRepository } = setup({ proxyEnabled: false });
+
+		await expect(service.exportTurn(turnInput)).rejects.toThrow(NotFoundError);
+		expect(threadRepository.findOneBy).not.toHaveBeenCalled();
+	});
+});

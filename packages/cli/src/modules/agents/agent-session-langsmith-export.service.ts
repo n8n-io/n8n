@@ -37,6 +37,14 @@ const REDACTION_OPTIONS = {
 	redactSensitiveKeys: true,
 };
 
+/** A session that has not finished. A collected turn leaves it out instead of failing. */
+class SessionRunningError extends ConflictError {}
+class SessionDataUnavailableError extends ServiceUnavailableError {}
+
+function isUnsettledSessionError(error: unknown): boolean {
+	return error instanceof SessionRunningError || error instanceof SessionDataUnavailableError;
+}
+
 type LangSmithRun = NonNullable<Parameters<Client['batchIngestRuns']>[0]['runCreates']>[number];
 type DottedOrderConverter = (
 	epoch: number,
@@ -70,6 +78,24 @@ interface ExportSessionInput {
 	user: User;
 }
 
+interface ExportTurnInput {
+	projectId: string;
+	agentId: string;
+	threadId: string;
+	executionId: string;
+	/** Subject of the AI proxy token. The proxy treats it as an opaque scope. */
+	tokenSubject: string;
+	/** Decides from the sub-agent's ID whether its delegated session goes into the trace. */
+	includeChildSession: (agentId: string) => Promise<boolean>;
+}
+
+interface ExportLogContext {
+	projectId: string;
+	agentId: string;
+	threadId: string;
+	executionId?: string;
+}
+
 @Service()
 export class AgentSessionLangSmithExportService {
 	constructor(
@@ -91,6 +117,47 @@ export class AgentSessionLangSmithExportService {
 			new Set(),
 		);
 		const draft = buildSessionRun(tree, `sessions/${tree.thread.id}`);
+		return await this.send(draft, input.user.id, input);
+	}
+
+	/**
+	 * Exports one finished turn as its own trace, with the sub-agent sessions
+	 * that the turn delegated to. Runs without a signed-in user, so it reads a
+	 * private session through its owner.
+	 */
+	async exportTurn(input: ExportTurnInput): Promise<AgentSessionLangSmithExportResponse> {
+		this.ensureEnabled();
+
+		const thread = await this.threadRepository.findOneBy({ id: input.threadId });
+		if (!thread) throw new NotFoundError(`Thread "${input.threadId}" not found`);
+		const accessUserId = thread.ownerId ?? '';
+		const detail = await this.agentExecutionService.getThreadDetail(
+			input.threadId,
+			input.projectId,
+			input.agentId,
+			accessUserId,
+		);
+		const execution = detail?.executions.find(({ id }) => id === input.executionId);
+		if (!detail || !execution) {
+			throw new NotFoundError(`Turn "${input.executionId}" not found`);
+		}
+		this.ensureSettled({ thread: detail.thread, executions: [execution] });
+
+		const children = await this.loadDelegatedChildren(
+			detail.thread,
+			execution,
+			accessUserId,
+			input.includeChildSession,
+		);
+		const draft = buildTurnRun(detail.thread, execution, children);
+		return await this.send(draft, input.tokenSubject, input);
+	}
+
+	private async send(
+		draft: DraftRun,
+		tokenSubject: string,
+		logContext: ExportLogContext,
+	): Promise<AgentSessionLangSmithExportResponse> {
 		const traceId = uuidv5(canonicalSerialize(draft), EXPORT_NAMESPACE);
 		const { convertToDottedOrderFormat } = await import('langsmith/run_trees');
 		const runs = materializeRuns(draft, traceId, convertToDottedOrderFormat);
@@ -100,13 +167,14 @@ export class AgentSessionLangSmithExportService {
 		try {
 			const batches = batchRuns(runs);
 			batchCount = batches.length;
-			const client = await this.createClient(input.user);
+			const client = await this.createClient(tokenSubject);
 			await sendBatchesWithTimeout(client, batches);
 		} catch (error) {
 			this.logger.error('Failed to export agent session to LangSmith', {
-				projectId: input.projectId,
-				agentId: input.agentId,
-				threadId: input.threadId,
+				projectId: logContext.projectId,
+				agentId: logContext.agentId,
+				threadId: logContext.threadId,
+				...(logContext.executionId ? { executionId: logContext.executionId } : {}),
 				runCount: runs.length,
 				batchCount,
 				elapsedMs: Date.now() - startedAt,
@@ -116,6 +184,61 @@ export class AgentSessionLangSmithExportService {
 		}
 
 		return { traceId };
+	}
+
+	/**
+	 * Loads the sub-agent sessions that one turn delegated to. A session is left
+	 * out when its agent did not opt in, or when it has not finished yet.
+	 */
+	private async loadDelegatedChildren(
+		thread: AgentExecutionThread,
+		execution: AgentExecution,
+		accessUserId: string,
+		includeChildSession: ExportTurnInput['includeChildSession'],
+	): Promise<Map<string, LoadedSession>> {
+		const delegatedIds = new Set(
+			(execution.timeline ?? []).map(delegatedChildThreadId).filter((id) => id !== undefined),
+		);
+		const children = new Map<string, LoadedSession>();
+		if (delegatedIds.size === 0) return children;
+
+		const childThreads = await this.threadRepository.findByParentThreadId(
+			thread.id,
+			thread.projectId,
+		);
+		for (const child of childThreads) {
+			if (!delegatedIds.has(child.id)) continue;
+			this.ensureValidChildLink(child, thread);
+			if (!(await includeChildSession(child.agentId))) continue;
+			try {
+				children.set(
+					child.id,
+					await this.loadSessionTree(
+						child.id,
+						thread.projectId,
+						child.agentId,
+						accessUserId,
+						new Set([thread.id]),
+					),
+				);
+			} catch (error) {
+				if (!isUnsettledSessionError(error)) throw error;
+				this.logger.debug('Left an unfinished sub-agent session out of a collected turn', {
+					threadId: child.id,
+				});
+			}
+		}
+		return children;
+	}
+
+	private ensureValidChildLink(child: AgentExecutionThread, parent: AgentExecutionThread) {
+		if (
+			child.parentThreadId !== parent.id ||
+			child.parentAgentId !== parent.agentId ||
+			child.projectId !== parent.projectId
+		) {
+			throw new ConflictError('Agent session child link is invalid');
+		}
 	}
 
 	private ensureEnabled() {
@@ -150,13 +273,7 @@ export class AgentSessionLangSmithExportService {
 		const childThreads = await this.threadRepository.findByParentThreadId(threadId, projectId);
 		const children: LoadedSession[] = [];
 		for (const child of childThreads) {
-			if (
-				child.parentThreadId !== detail.thread.id ||
-				child.parentAgentId !== detail.thread.agentId ||
-				child.projectId !== detail.thread.projectId
-			) {
-				throw new ConflictError('Agent session child link is invalid');
-			}
+			this.ensureValidChildLink(child, detail.thread);
 			children.push(
 				await this.loadSessionTree(child.id, projectId, child.agentId, userId, visited),
 			);
@@ -167,25 +284,25 @@ export class AgentSessionLangSmithExportService {
 
 	private ensureSettled(detail: ThreadDetail) {
 		if (detail.executions.some((execution) => execution.status === 'running')) {
-			throw new ConflictError('Session is still running');
+			throw new SessionRunningError('Session is still running');
 		}
 		if (
 			detail.executions.some(
 				(execution) => execution.storedAt !== 'db' && execution.timeline === null,
 			)
 		) {
-			throw new ServiceUnavailableError(
+			throw new SessionDataUnavailableError(
 				"Session couldn't be exported because some execution data is unavailable. Try again.",
 			);
 		}
 	}
 
-	private async createClient(user: User): Promise<Client> {
+	private async createClient(tokenSubject: string): Promise<Client> {
 		const proxyClient = await this.aiService.getClient();
 		const proxyBaseUrl = proxyClient.getApiProxyBaseUrl().replace(/\/$/, '');
 		const tokenManager = new ProxyTokenManager(async () => {
 			return await proxyClient.getBuilderApiProxyToken(
-				{ id: user.id },
+				{ id: tokenSubject },
 				{ userMessageId: nanoid() },
 			);
 		});
@@ -251,24 +368,38 @@ function buildSessionRun(session: LoadedSession, path: string): DraftRun {
 			executionCount: session.executions.length,
 			childSessionCount: session.children.length,
 		},
-		metadata: {
-			n8nVersion: getN8nVersion(),
-			threadId: session.thread.id,
-			agentId: session.thread.agentId,
-			agentName: session.thread.agentName,
-			projectId: session.thread.projectId,
-			parentThreadId: session.thread.parentThreadId,
-			parentAgentId: session.thread.parentAgentId,
-			sessionNumber: session.thread.sessionNumber,
-			taskId: session.thread.taskId,
-			taskVersionId: session.thread.taskVersionId,
-			totalPromptTokens: session.thread.totalPromptTokens,
-			totalCompletionTokens: session.thread.totalCompletionTokens,
-			totalCost: session.thread.totalCost,
-			totalDuration: session.thread.totalDuration,
-		},
+		metadata: sessionMetadata(session.thread),
 		children: [...executionRuns, ...unmatchedChildren],
 	});
+}
+
+function sessionMetadata(thread: AgentExecutionThread): Record<string, unknown> {
+	return {
+		n8nVersion: getN8nVersion(),
+		threadId: thread.id,
+		agentId: thread.agentId,
+		agentName: thread.agentName,
+		projectId: thread.projectId,
+		parentThreadId: thread.parentThreadId,
+		parentAgentId: thread.parentAgentId,
+		sessionNumber: thread.sessionNumber,
+		taskId: thread.taskId,
+		taskVersionId: thread.taskVersionId,
+		totalPromptTokens: thread.totalPromptTokens,
+		totalCompletionTokens: thread.totalCompletionTokens,
+		totalCost: thread.totalCost,
+		totalDuration: thread.totalDuration,
+	};
+}
+
+/** A turn as the root run. It carries the session metadata, because no session run wraps it. */
+function buildTurnRun(
+	thread: AgentExecutionThread,
+	execution: AgentExecution,
+	children: Map<string, LoadedSession>,
+): DraftRun {
+	const run = buildExecutionRun(execution, `sessions/${thread.id}`, children, new Set());
+	return { ...run, metadata: { ...sessionMetadata(thread), ...run.metadata } };
 }
 
 function buildExecutionRun(

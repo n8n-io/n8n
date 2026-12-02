@@ -129,6 +129,8 @@ import {
 	createMarkSessionFailedTool,
 	MARK_SESSION_FAILED_TOOL_NAME,
 } from './tools/mark-session-failed.tool';
+import { createSendFeedbackTool, SEND_FEEDBACK_TOOL_NAME } from './tools/send-feedback.tool';
+import { AgentTraceCollectionService } from './agent-trace-collection.service';
 import {
 	createReadBinaryDataTool,
 	READ_BINARY_DATA_TOOL_NAME,
@@ -293,6 +295,8 @@ interface RuntimeDependencies
 	parentAgentIdForDelegation: string;
 	backgroundTasksEnabled: boolean;
 	planToolsEnabled: boolean;
+	/** The agent shares its traces with the n8n team, so the run gets `send_feedback`. */
+	feedbackToolEnabled?: boolean;
 }
 
 interface ToolRunIdentity {
@@ -339,6 +343,8 @@ function harnessEagerToolNames(params: RuntimeDependencies): string[] {
 		...Object.values(AGENT_PLAN_TOOL_NAMES),
 		// Only top-level runs with background tasks get these tools.
 		...(params.backgroundTasksEnabled ? [BACKGROUND_JOBS_TOOL_NAME] : []),
+		// The model must see send_feedback to use it. Nothing would make it search for it.
+		...(params.feedbackToolEnabled ? [SEND_FEEDBACK_TOOL_NAME] : []),
 	];
 }
 
@@ -899,6 +905,10 @@ export class AgentRuntimeReconstructionService {
 			options.runtimeProfile === 'top-level' &&
 			options.allowPlanTools !== false &&
 			goalBasedFlags.planToolsEnabled;
+		const feedbackToolEnabled = await raceWithAbort(
+			async () => await this.isFeedbackToolEnabled(options),
+			options.abortSignal,
+		);
 		const runtime = await this.buildCancellableRuntime(
 			options,
 			backgroundTasksEnabled,
@@ -923,6 +933,7 @@ export class AgentRuntimeReconstructionService {
 							options.parentAgentIdForDelegation ?? options.memoryOwnerAgentId,
 						backgroundTasksEnabled,
 						planToolsEnabled,
+						feedbackToolEnabled,
 					}),
 				options.abortSignal,
 			);
@@ -1490,6 +1501,15 @@ export class AgentRuntimeReconstructionService {
 		};
 	}
 
+	/** The env flag is checked first, so the agent row is read only on instances that collect traces. */
+	private async isFeedbackToolEnabled(options: RuntimeReconstructionOptions): Promise<boolean> {
+		if (options.runtimeProfile !== 'top-level') return false;
+		if (!Container.get(AgentsConfig).allowReportingTraces) return false;
+		return await Container.get(AgentTraceCollectionService).isCollecting(
+			options.memoryOwnerAgentId,
+		);
+	}
+
 	private async injectRuntimeDependencies(params: RuntimeDependencies): Promise<void> {
 		const { agent, agentId, projectId, runtimeProfile, config, abortSignal } = params;
 
@@ -1815,6 +1835,18 @@ export class AgentRuntimeReconstructionService {
 			this.attachWriteTodosTool(agent, agentId);
 		}
 		agent.tool(createMarkSessionFailedTool());
+		if (params.feedbackToolEnabled) {
+			agent.tool(
+				createSendFeedbackTool({
+					report: (feedback) =>
+						Container.get(AgentTraceCollectionService).reportFeedback({
+							...feedback,
+							agentId,
+							projectId,
+						}),
+				}),
+			);
+		}
 		if (!backgroundTasksEnabled) return;
 		// Append updates as context cues instead of volatile system instructions so the
 		// conversation prompt cache stays valid when background jobs settle mid-turn.
