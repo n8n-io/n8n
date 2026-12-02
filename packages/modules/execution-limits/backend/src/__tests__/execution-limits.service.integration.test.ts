@@ -11,6 +11,7 @@ import { ExecutionLimitAudit } from '../execution-limit-audit.entity';
 import { ExecutionLimitAuditRepository } from '../execution-limit-audit.repository';
 import { ExecutionLimitPolicy } from '../execution-limit-policy.entity';
 import { ExecutionLimitPolicyRepository } from '../execution-limit-policy.repository';
+import { ExecutionLimitsSnapshot } from '../execution-limits-snapshot';
 import type { ExecutionLimitsEventMap } from '../execution-limits.events';
 import { ExecutionLimitsService } from '../execution-limits.service';
 import { assignPolicyToProject, assignPolicyToScope, insertPolicy } from './policy-rows';
@@ -375,8 +376,9 @@ describe('ExecutionLimitsService', () => {
 			expect(events).toEqual([]);
 		});
 
-		it('records and emits nothing for a policy write', async () => {
+		it('records and emits nothing for a policy write, and reloads the limits in memory', async () => {
 			const project = await createTeamProject();
+			const refreshSpy = vi.spyOn(Container.get(ExecutionLimitsSnapshot), 'refreshAfterWrite');
 
 			const { id } = await service.createPolicy(
 				{ name: 'Free tier', periodUnit: 'month', maxExecutions: 10 },
@@ -398,6 +400,7 @@ describe('ExecutionLimitsService', () => {
 
 			expect(events).toEqual([]);
 			expect(await readAuditRows()).toEqual([]);
+			expect(refreshSpy).toHaveBeenCalledTimes(10);
 		});
 
 		it('adds the login of a service account to the event and the row', async () => {

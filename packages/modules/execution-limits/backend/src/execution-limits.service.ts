@@ -57,8 +57,7 @@ function rejectIfAny(
 
 const POLICY_NAME_MAX_LENGTH = 128;
 
-// The audit table cannot hold policy changes yet. With no change, the write also skips the
-// reload of the limits in memory, which is safe while the limit check does not read policies.
+// The audit table cannot hold policy changes yet, so policy writes record no change.
 function unaudited<T>(result: T): { result: T; changes: ExecutionLimitChange[] } {
 	return { result, changes: [] };
 }
@@ -573,8 +572,6 @@ export class ExecutionLimitsService {
 
 	/** Every write ends here after its transaction commits, so the limits in memory reload. */
 	private async announce(recorded: RecordedExecutionLimitChange[]): Promise<void> {
-		if (recorded.length === 0) return;
-
 		for (const change of recorded) {
 			this.eventService.emit('execution-limit-updated', change);
 		}

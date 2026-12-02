@@ -43,7 +43,7 @@ from `project_execution_limit`: the limit check does not read the policies.
 
 Write policies and assignments through `ExecutionLimitsService` only. Each write locks the
 settings row. The audit table does not record policy writes yet, so these writes add no
-audit row, emit no event and do not reload the limits in memory.
+audit row and emit no event. Each policy write still reloads the limits in memory.
 
 - A project and a scope have one policy. An assignment replaces the policy that is there.
 - Unassigning a named policy from a project leaves a different policy or own limits in place.
