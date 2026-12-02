@@ -226,6 +226,12 @@ export function isRoutedAnthropicModel(modelId: string): boolean {
 	);
 }
 
+function getOwnProviderCapabilities(provider: string): ProviderCapabilities | undefined {
+	return Object.hasOwn(PROVIDER_CAPABILITIES, provider)
+		? PROVIDER_CAPABILITIES[provider]
+		: undefined;
+}
+
 function lookupCapabilityProfile(
 	providerOrModelId: string | undefined,
 ): ProviderCapabilities | undefined {
@@ -233,7 +239,7 @@ function lookupCapabilityProfile(
 	const slashIndex = providerOrModelId.indexOf('/');
 	if (slashIndex === -1) {
 		const provider = providerOrModelId.split('.')[0];
-		return provider ? PROVIDER_CAPABILITIES[provider] : undefined;
+		return provider ? getOwnProviderCapabilities(provider) : undefined;
 	}
 	const { provider: rawProvider, model } = splitModelId(providerOrModelId);
 	if (!rawProvider) return undefined;
@@ -247,7 +253,7 @@ function lookupCapabilityProfile(
 		return undefined;
 	}
 
-	return PROVIDER_CAPABILITIES[provider];
+	return getOwnProviderCapabilities(provider);
 }
 
 /**

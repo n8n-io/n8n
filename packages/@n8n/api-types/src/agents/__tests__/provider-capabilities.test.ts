@@ -146,4 +146,17 @@ describe('resolveModelCapabilities', () => {
 			attachments: { image: false, pdf: false, audio: false },
 		});
 	});
+
+	it('falls back to default capabilities for prototype property names', () => {
+		const defaults = {
+			thinking: false,
+			promptCaching: false,
+			webSearch: false,
+			providerTools: [],
+			attachments: { image: false, pdf: false, audio: false },
+		};
+		expect(resolveModelCapabilities('constructor/foo')).toEqual(defaults);
+		expect(resolveModelCapabilities('toString')).toEqual(defaults);
+		expect(resolveModelCapabilities('__proto__/bar')).toEqual(defaults);
+	});
 });

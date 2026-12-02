@@ -75,7 +75,7 @@ on:
         type: string
         default: ''
       reasoning-effort:
-        description: 'Optional reasoning effort override (none|minimal|low|medium|high|xhigh|max) for custom/*, OpenRouter, Claude, and Gemini models. For custom/*, empty uses the runtime known-model map, or omits it when unresolved.'
+        description: 'Optional reasoning effort override: none|minimal|low|medium|high|xhigh|max for custom/* and Gemini; low|medium|high|xhigh|max for Claude and OpenRouter (others fall back to default). For custom/*, empty uses the known-model map or omits.'
         required: false
         type: string
         default: ''
@@ -137,7 +137,7 @@ on:
         required: false
         default: ''
       reasoning-effort:
-        description: 'Optional reasoning effort override (none|minimal|low|medium|high|xhigh|max) for custom/*, OpenRouter, Claude, and Gemini models. For custom/*, empty uses the runtime known-model map, or omits it when unresolved.'
+        description: 'Optional reasoning effort override: none|minimal|low|medium|high|xhigh|max for custom/* and Gemini; low|medium|high|xhigh|max for Claude and OpenRouter (others fall back to default). For custom/*, empty uses the known-model map or omits.'
         required: false
         default: ''
       supports-structured-outputs:
