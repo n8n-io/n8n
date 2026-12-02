@@ -4,7 +4,7 @@ import type {
 	INode,
 	INodeExecutionData,
 } from 'n8n-workflow';
-import { NodeApiError, NodeOperationError } from 'n8n-workflow';
+import { ExpressionError, NodeApiError, NodeOperationError } from 'n8n-workflow';
 import type { MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
@@ -56,7 +56,11 @@ describe('Data table router error handling', () => {
 			if (name === 'dataTableId.value') return path === 'row' ? '={{ $json.table }}' : 'abc';
 			if (name === 'columns.mappingMode') return 'defineBelow';
 			if (name === 'columns.value') {
-				if (mappedValue instanceof Error && i === 1) throw mappedValue;
+				// Throw the supplied error for the second item; return valid values for the others.
+				if (mappedValue instanceof Error) {
+					if (i === 1) throw mappedValue;
+					return { name: 'ok' };
+				}
 				return { name: mappedValue };
 			}
 			return undefined;
@@ -168,8 +172,9 @@ describe('Data table router error handling', () => {
 			out2.forEach((o) => expect(o.error).toBeInstanceOf(NodeOperationError));
 		});
 
-		it('does not call insertRows when building a row throws', async () => {
-			const ctx = setup('bulk', true, new Error('invalid value'));
+		it('does not call insertRows when a mapped expression fails', async () => {
+			const expressionError = new ExpressionError('invalid value');
+			const ctx = setup('bulk', true, expressionError);
 			const [out] = await router.call(ctx);
 			expect(insertRows).not.toHaveBeenCalled();
 			expect(out).toHaveLength(3);
@@ -177,6 +182,8 @@ describe('Data table router error handling', () => {
 				expect(o.json).toEqual(input[i].json);
 				expect(o.pairedItem).toEqual({ item: i });
 				expect(o.error).toBeInstanceOf(NodeOperationError);
+				expect(o.error?.cause).toBe(expressionError);
+				expect(o.error?.message).toBe('invalid value');
 			});
 		});
 
