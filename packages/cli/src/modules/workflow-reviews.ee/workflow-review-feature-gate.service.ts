@@ -26,6 +26,17 @@ export class WorkflowReviewFeatureGate {
 		return (await this.getAvailability()).available;
 	}
 
+	/**
+	 * True when a stored policy exists but cannot be decoded. Such a policy is not "reviews
+	 * are off", so the publish gate fails closed on it instead of treating it as disabled.
+	 */
+	async hasUnreadablePolicy(): Promise<boolean> {
+		if (!this.licenseState.isWorkflowReviewsLicensed()) return false;
+
+		const state = await this.workflowReviewPolicyService.getState();
+		return state.unreadable;
+	}
+
 	/** The instance policy when reviews are available, so a caller reads it only once. */
 	async getAvailablePolicy(): Promise<WorkflowReviewsPolicy | null> {
 		const availability = await this.getAvailability();

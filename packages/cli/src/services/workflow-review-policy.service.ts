@@ -1,4 +1,5 @@
 import { type WorkflowReviewsPolicy, workflowReviewsPolicySchema } from '@n8n/api-types';
+import { Logger } from '@n8n/backend-common';
 import { SettingsRepository, TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { jsonParse } from 'n8n-workflow';
@@ -8,28 +9,58 @@ import { WORKFLOW_REVIEW_POLICY_SETTINGS_KEY } from '@/constants/workflow-review
 
 const DEFAULT_POLICY = { enabled: false };
 
-/** A broken value gives the default policy. */
-function parsePolicy(value: string): WorkflowReviewsPolicy {
-	const parsed = workflowReviewsPolicySchema.safeParse(
-		jsonParse(value, { fallbackValue: DEFAULT_POLICY }),
-	);
-	return parsed.success ? parsed.data : DEFAULT_POLICY;
+/** `null` when a stored value exists but cannot be decoded as a policy. */
+function parsePolicy(value: string): WorkflowReviewsPolicy | null {
+	try {
+		const parsed = workflowReviewsPolicySchema.safeParse(jsonParse(value));
+		return parsed.success ? parsed.data : null;
+	} catch {
+		return null;
+	}
 }
+
+export type WorkflowReviewPolicyState =
+	| { unreadable: false; policy: WorkflowReviewsPolicy }
+	| { unreadable: true; policy: null };
 
 @Service()
 export class WorkflowReviewPolicyService {
+	/** The last stored value a read failure was logged for, so one broken row is not logged per call. */
+	private warnedUnreadableValue: string | null = null;
+
 	constructor(
 		private readonly settingsRepository: SettingsRepository,
 		private readonly transactionRunner: TransactionRunner,
+		private readonly logger: Logger,
 	) {}
 
-	async get(): Promise<WorkflowReviewsPolicy> {
+	/**
+	 * The stored policy and whether it could be decoded. A missing row is the documented
+	 * default (`enabled: false`); a row that exists but cannot be read is not the default.
+	 */
+	async getState(): Promise<WorkflowReviewPolicyState> {
 		const row = await this.settingsRepository.findByKey(WORKFLOW_REVIEW_POLICY_SETTINGS_KEY);
 		if (!row) {
-			return DEFAULT_POLICY;
+			return { unreadable: false, policy: DEFAULT_POLICY };
 		}
 
-		return parsePolicy(row.value);
+		const policy = parsePolicy(row.value);
+		if (policy === null) {
+			if (this.warnedUnreadableValue !== row.value) {
+				this.warnedUnreadableValue = row.value;
+				this.logger.warn(
+					'The stored workflow review policy could not be parsed; the publish gate will fail closed until it is repaired',
+				);
+			}
+			return { unreadable: true, policy: null };
+		}
+
+		return { unreadable: false, policy };
+	}
+
+	async get(): Promise<WorkflowReviewsPolicy> {
+		const state = await this.getState();
+		return state.unreadable ? DEFAULT_POLICY : state.policy;
 	}
 
 	async set(enabled: boolean): Promise<WorkflowReviewsPolicy> {
@@ -55,7 +86,7 @@ export class WorkflowReviewPolicyService {
 				ctx,
 			);
 
-			const before = parsePolicy(row.value);
+			const before = parsePolicy(row.value) ?? DEFAULT_POLICY;
 			const parsed = workflowReviewsPolicySchema.safeParse({ ...before, ...definedChanges });
 			if (!parsed.success) {
 				throw new UserError('Invalid workflow reviews settings');

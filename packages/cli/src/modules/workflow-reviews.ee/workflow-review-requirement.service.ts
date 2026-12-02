@@ -12,6 +12,12 @@ export class WorkflowReviewRequirementService {
 		private readonly projectSettingsRepository: ProjectWorkflowReviewSettingsRepository,
 	) {}
 
+	/** Whether the workflow belongs to a personal project, independent of the review policy. */
+	async isPersonalProject(workflowId: string): Promise<boolean> {
+		const project = await this.sharedWorkflowRepository.getWorkflowOwningProject(workflowId);
+		return project?.type === 'personal';
+	}
+
 	/**
 	 * The highest level that requires an approved review to publish a new version of the
 	 * workflow, or `null` when no level requires one.

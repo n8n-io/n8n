@@ -21,7 +21,11 @@ export class WorkflowReviewPublishGuard implements WorkflowPublishGuard {
 	 * When the instance or the project requires it, a team project version also needs an approved review.
 	 */
 	async assertCanPublish(workflowId: string, target: WorkflowPublishTarget): Promise<void> {
-		if (!(await this.featureGate.isAvailable())) return;
+		const available = await this.featureGate.isAvailable();
+		// An unreadable policy must not be treated as "reviews are off"; it is handled as a
+		// missing approval below, after an open review has had the chance to report itself.
+		const unreadable = !available && (await this.featureGate.hasUnreadablePolicy());
+		if (!available && !unreadable) return;
 
 		const request = await this.workflowReviewRequestRepository.findOpenRequestForWorkflow(
 			workflowId,
@@ -38,7 +42,16 @@ export class WorkflowReviewPublishGuard implements WorkflowPublishGuard {
 		}
 
 		if (target.fromSourceControlPull) return;
-		if ((await this.requirementService.getReviewRequirement(workflowId)) === null) return;
+
+		// A personal project never requires an approved review under a readable policy, and
+		// the project type does not depend on the unreadable policy row. Keep that behavior
+		// instead of blocking every personal publish while the row is damaged. A team project
+		// still needs its approval: an unreadable row cannot rule out a requirement.
+		if (unreadable) {
+			if (await this.requirementService.isPersonalProject(workflowId)) return;
+		} else if ((await this.requirementService.getReviewRequirement(workflowId)) === null) {
+			return;
+		}
 		if (
 			await this.workflowReviewRequestRepository.hasApprovedReviewForVersion(
 				workflowId,
