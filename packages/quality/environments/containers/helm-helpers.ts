@@ -39,7 +39,6 @@ export const LICENSE_SECRET_NAME = 'n8n-license';
 export const S3_SECRET_NAME = 'n8n-s3-secret';
 
 const READY_SERVICE_STATES = new Set(['available', 'running']);
-const HELM_VALUES_DIR = resolve(__dirname, 'helm-values');
 
 export type HelmProfileName =
 	| 'standalone'
@@ -52,13 +51,14 @@ export type HelmProfileName =
 export interface HelmProfileDefinition {
 	readonly name: HelmProfileName;
 	readonly example: string;
-	readonly valuesFiles: readonly string[];
-	readonly localstackS3: boolean;
-	readonly exposeMainPods: boolean;
-	readonly expectedMainReplicas: number;
-	readonly exposeWebhookProcessor: boolean;
-	readonly requiresLicense: boolean;
-	readonly usesChartLicenseSecret: boolean;
+	readonly setFlags?: readonly string[];
+	readonly defaultEnv?: Readonly<Record<string, string>>;
+	readonly localstackS3?: boolean;
+	readonly exposeMainPods?: boolean;
+	readonly expectedMainReplicas?: number;
+	readonly exposeWebhookProcessor?: boolean;
+	readonly requiresLicense?: boolean;
+	readonly usesChartLicenseSecret?: boolean;
 	readonly defaultInitialImage?: string;
 	readonly defaultUpgradeTargetImage?: boolean;
 }
@@ -67,53 +67,42 @@ export const HELM_PROFILES: Readonly<Record<HelmProfileName, HelmProfileDefiniti
 	standalone: {
 		name: 'standalone',
 		example: 'standalone',
-		valuesFiles: [],
-		localstackS3: false,
-		exposeMainPods: false,
-		expectedMainReplicas: 1,
-		exposeWebhookProcessor: false,
-		requiresLicense: false,
-		usesChartLicenseSecret: false,
 	},
 	minimal: {
 		name: 'minimal',
 		example: 'minimal',
-		valuesFiles: [],
-		localstackS3: false,
-		exposeMainPods: false,
-		expectedMainReplicas: 1,
-		exposeWebhookProcessor: false,
-		requiresLicense: false,
-		usesChartLicenseSecret: false,
 	},
 	'multi-main': {
 		name: 'multi-main',
 		example: 'multi-main-queue',
-		valuesFiles: [resolve(HELM_VALUES_DIR, 'multi-main.yaml')],
-		localstackS3: false,
 		exposeMainPods: true,
 		expectedMainReplicas: 2,
-		exposeWebhookProcessor: false,
 		requiresLicense: true,
 		usesChartLicenseSecret: true,
+		// Keep production webhooks on main pods, allow NodePort ingress, and keep console logs for HLM-03.
+		setFlags: [
+			'--set',
+			'webhookProcessor.enabled=false',
+			'--set',
+			'webhookProcessor.disableProductionWebhooksOnMainProcess=false',
+			'--set',
+			'hpa.webhookProcessor.enabled=false',
+			'--set-json',
+			'networkPolicy.ingress=[]',
+		],
+		defaultEnv: { N8N_LOG_OUTPUT: 'console' },
 	},
 	'webhook-processor': {
 		name: 'webhook-processor',
 		example: 'mcp-server',
-		valuesFiles: [resolve(HELM_VALUES_DIR, 'webhook-processor.yaml')],
-		localstackS3: false,
-		exposeMainPods: false,
-		expectedMainReplicas: 1,
 		exposeWebhookProcessor: true,
-		requiresLicense: false,
-		usesChartLicenseSecret: false,
+		// Debug logs record webhook receipt alongside queue enqueue events for HLM-04 / HLV-06.
+		defaultEnv: { N8N_LOG_LEVEL: 'debug' },
 	},
 	s3: {
 		name: 's3',
 		example: 'production-s3',
-		valuesFiles: [],
 		localstackS3: true,
-		exposeMainPods: false,
 		expectedMainReplicas: 2,
 		exposeWebhookProcessor: true,
 		requiresLicense: true,
@@ -122,13 +111,6 @@ export const HELM_PROFILES: Readonly<Record<HelmProfileName, HelmProfileDefiniti
 	upgrade: {
 		name: 'upgrade',
 		example: 'standalone',
-		valuesFiles: [],
-		localstackS3: false,
-		exposeMainPods: false,
-		expectedMainReplicas: 1,
-		exposeWebhookProcessor: false,
-		requiresLicense: false,
-		usesChartLicenseSecret: false,
 		defaultInitialImage: DEFAULT_UPGRADE_FROM_IMAGE,
 		defaultUpgradeTargetImage: true,
 	},
@@ -242,6 +224,8 @@ export interface ResolvedHelmStackOptions {
 	helmChartRepo: string;
 	startupTimeoutMs: number;
 	extraValuesFiles: string[];
+	profileSetFlags: readonly string[];
+	profileDefaultEnv?: Readonly<Record<string, string>>;
 	runPreHook: boolean;
 	localstackS3: boolean;
 	s3Bucket?: string;
@@ -284,6 +268,8 @@ export interface BuildHelmSetFlagsOptions {
 		accessKeyId: string;
 	};
 	license?: HelmLicenseConfig;
+	profileSetFlags?: readonly string[];
+	defaultEnv?: Readonly<Record<string, string>>;
 	envOverrides?: Record<string, string>;
 }
 
@@ -337,6 +323,14 @@ export function resolveLicenseEnv(
 	return { activationKey, cert, tenantId };
 }
 
+function assertValidMainReplicaCount(count: number): void {
+	if (!Number.isSafeInteger(count) || count < 2 || count > MAX_MAIN_REPLICA_COUNT) {
+		throw new Error(
+			`mainReplicaCount must be an integer between 2 and ${MAX_MAIN_REPLICA_COUNT}, got ${String(count)}`,
+		);
+	}
+}
+
 export function resolveHelmStackOptions(
 	config: HelmStackConfig = {},
 	hostEnv: NodeJS.ProcessEnv = process.env,
@@ -374,15 +368,8 @@ export function resolveHelmStackOptions(
 	const usesChartLicenseSecret =
 		config.usesChartLicenseSecret ?? matchedExampleProfile?.usesChartLicenseSecret ?? false;
 
-	if (
-		exposeMainPods &&
-		(!Number.isSafeInteger(mainReplicaCount) ||
-			mainReplicaCount < 2 ||
-			mainReplicaCount > MAX_MAIN_REPLICA_COUNT)
-	) {
-		throw new Error(
-			`mainReplicaCount must be an integer between 2 and ${MAX_MAIN_REPLICA_COUNT}, got ${String(mainReplicaCount)}`,
-		);
+	if (exposeMainPods) {
+		assertValidMainReplicaCount(mainReplicaCount);
 	}
 
 	const license = resolveLicenseEnv(hostEnv, config.env);
@@ -423,10 +410,7 @@ export function resolveHelmStackOptions(
 		}
 	}
 
-	const extraValuesFiles = [
-		...(profileDef?.valuesFiles ?? []),
-		...(config.valuesFiles ?? []).map((file) => resolve(file)),
-	];
+	const extraValuesFiles = (config.valuesFiles ?? []).map((file) => resolve(file));
 
 	const n8nImage =
 		nonEmptyString(config.n8nImage) ??
@@ -471,6 +455,8 @@ export function resolveHelmStackOptions(
 		helmChartRepo: nonEmptyString(config.helmChartRepo) ?? DEFAULT_CHART_REPO,
 		startupTimeoutMs,
 		extraValuesFiles,
+		profileSetFlags: profileDef?.setFlags ?? [],
+		profileDefaultEnv: profileDef?.defaultEnv,
 		runPreHook,
 		localstackS3,
 		s3Bucket,
@@ -498,15 +484,7 @@ export function getExposedNodePorts(
 		ports.push(LOCALSTACK_NODE_PORT);
 	}
 	if (options.exposeMainPods) {
-		if (
-			!Number.isSafeInteger(options.mainReplicaCount) ||
-			options.mainReplicaCount < 2 ||
-			options.mainReplicaCount > MAX_MAIN_REPLICA_COUNT
-		) {
-			throw new Error(
-				`mainReplicaCount must be an integer between 2 and ${MAX_MAIN_REPLICA_COUNT}, got ${String(options.mainReplicaCount)}`,
-			);
-		}
+		assertValidMainReplicaCount(options.mainReplicaCount);
 		for (let i = 0; i < options.mainReplicaCount; i++) {
 			ports.push(MAIN_POD_NODE_PORT_BASE + i);
 		}
@@ -633,39 +611,22 @@ export function evaluatePodReplacement(
 	};
 }
 
-/** Extract sorted names of Running, Ready, non-terminating pods from `kubectl get pods -o json`. */
-export function extractReadyPodNames(podsJson: string): string[] {
-	const parsed: unknown = JSON.parse(podsJson);
-	if (!isRecord(parsed) || !Array.isArray(parsed.items)) {
-		return [];
-	}
-
-	const names: string[] = [];
-	for (const item of parsed.items) {
-		if (!isRecord(item) || !isRecord(item.metadata) || !isRecord(item.status)) continue;
-		const name = typeof item.metadata.name === 'string' ? item.metadata.name : '';
-		if (!name || item.metadata.deletionTimestamp) continue;
-		if (item.status.phase !== 'Running') continue;
-		const conditions = Array.isArray(item.status.conditions) ? item.status.conditions : [];
-		const isReady = conditions.some(
-			(condition) =>
-				isRecord(condition) && condition.type === 'Ready' && condition.status === 'True',
-		);
-		if (isReady) {
-			names.push(name);
-		}
-	}
-
-	return names.sort();
-}
-
 /** Escape characters interpreted by Helm's `--set` / `--set-string` parser (`\`, `,`, `{`, `}`). */
 export function escapeHelmSetValue(value: string): string {
 	return value.replace(/([\\,{}])/g, '\\$1');
 }
 
 export function buildHelmSetFlags(options: BuildHelmSetFlagsOptions): string[] {
-	const { image, baseUrl, webhookUrl, localstackS3, license, envOverrides } = options;
+	const {
+		image,
+		baseUrl,
+		webhookUrl,
+		localstackS3,
+		license,
+		profileSetFlags,
+		defaultEnv,
+		envOverrides,
+	} = options;
 
 	if (license?.chartManagesLicense && envOverrides) {
 		for (const key of ['N8N_LICENSE_ACTIVATION_KEY', 'N8N_LICENSE_TENANT_ID'] as const) {
@@ -680,6 +641,7 @@ export function buildHelmSetFlags(options: BuildHelmSetFlagsOptions): string[] {
 	const env: Record<string, string> = {
 		N8N_DIAGNOSTICS_ENABLED: 'false',
 		N8N_DYNAMIC_BANNERS_ENABLED: 'false',
+		...defaultEnv,
 	};
 
 	if (localstackS3) {
@@ -687,6 +649,7 @@ export function buildHelmSetFlags(options: BuildHelmSetFlagsOptions): string[] {
 	}
 
 	const flags: string[] = [
+		...(profileSetFlags ?? []),
 		'--set-string',
 		`image.repository=${escapeHelmSetValue(image.repository)}`,
 		'--set-string',
@@ -1005,15 +968,7 @@ export function parseHelmCliArgs(argv: string[]): ParsedHelmCliArgs {
 			);
 		}
 		mainReplicaCount = Number.parseInt(raw, 10);
-		if (
-			!Number.isSafeInteger(mainReplicaCount) ||
-			mainReplicaCount < 2 ||
-			mainReplicaCount > MAX_MAIN_REPLICA_COUNT
-		) {
-			throw new Error(
-				`Invalid --main-replica-count "${values['main-replica-count']}" (expected integer between 2 and ${MAX_MAIN_REPLICA_COUNT})`,
-			);
-		}
+		assertValidMainReplicaCount(mainReplicaCount);
 	}
 
 	if (values.values?.some((file) => file.trim().length === 0)) {

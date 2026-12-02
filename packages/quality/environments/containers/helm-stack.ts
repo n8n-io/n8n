@@ -29,7 +29,6 @@ import {
 	DEFAULT_HELM_RELEASE_NAME,
 	DEFAULT_STARTUP_TIMEOUT_MS,
 	deriveRunnersImage,
-	extractReadyPodNames,
 	getExposedNodePorts,
 	isLocalStackS3Healthy,
 	LICENSE_SECRET_NAME,
@@ -39,6 +38,7 @@ import {
 	LOCALSTACK_S3_SERVICE_HOST,
 	MAIN_POD_NODE_PORT_BASE,
 	N8N_NODE_PORT,
+	parsePodStatuses,
 	resolveChartFiles,
 	resolveHelmStackOptions,
 	resolveHelmWaitTimeout,
@@ -564,7 +564,9 @@ async function exposeIndividualMainPods(
 		'List n8n-main pods',
 		deadline,
 	);
-	const podNames = extractReadyPodNames(rawPodsJson);
+	const podNames = parsePodStatuses(rawPodsJson)
+		.filter((pod) => pod.ready)
+		.map((pod) => pod.name);
 	if (podNames.length < expectedCount) {
 		throw new Error(
 			`Expected at least ${expectedCount} n8n-main pods to expose, found ${podNames.length}: ${podNames.join(', ')}`,
@@ -684,6 +686,8 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 		helmChartRef,
 		helmChartRepo,
 		extraValuesFiles,
+		profileSetFlags,
+		profileDefaultEnv,
 		runPreHook,
 		localstackS3,
 		s3Bucket,
@@ -913,6 +917,8 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 				...resolvedLicense,
 				chartManagesLicense: usesChartLicenseSecret,
 			},
+			profileSetFlags,
+			defaultEnv: profileDefaultEnv,
 			envOverrides,
 		});
 		log(`Using values files: ${valuesFiles.join(', ')}`);
