@@ -43,7 +43,8 @@ export function validateExecutableGraph(graph: WorkflowGraph): void {
 	const [trigger] = triggers;
 	const reachable = new Set([trigger.id, ...getDescendantNodeIds(graph, trigger.id)]);
 
-	// Before the edge rules below, so an edge on an attached node gets its own message.
+	// Before the reachability rule below, so an edge out of an attached node gets the
+	// attachment error. Duplicate-edge and loop errors still come first.
 	validateAttachments(graph, reachable);
 
 	for (const edge of graph.edges) {
