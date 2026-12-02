@@ -135,7 +135,8 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [migration_workflow_owner](migration_workflow_owner.md) | 7 |  | table |
 | [oauth_access_tokens](oauth_access_tokens.md) | 3 |  | table |
 | [oauth_authorization_codes](oauth_authorization_codes.md) | 13 |  | table |
-| [oauth_clients](oauth_clients.md) | 10 |  | table |
+| [oauth_client_credential](oauth_client_credential.md) | 10 |  | table |
+| [oauth_clients](oauth_clients.md) | 12 |  | table |
 | [oauth_refresh_tokens](oauth_refresh_tokens.md) | 8 |  | table |
 | [oauth_user_consents](oauth_user_consents.md) | 5 |  | table |
 | [poller_state](poller_state.md) | 7 |  | table |
@@ -414,6 +415,10 @@ erDiagram
 "oauth_access_tokens" }o--|| "oauth_clients" : "FOREIGN KEY (clientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "oauth_authorization_codes" }o--|| "oauth_clients" : "FOREIGN KEY (clientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "oauth_authorization_codes" }o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"oauth_client_credential" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"oauth_client_credential" }o--|| "oauth_clients" : "FOREIGN KEY (clientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"oauth_clients" }o--o| "trusted_source" : "FOREIGN KEY (trustedSourceId) REFERENCES trusted_source (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"oauth_clients" }o--o| "service_account_details" : "FOREIGN KEY (serviceAccountId) REFERENCES service_account_details (userId) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "oauth_refresh_tokens" }o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "oauth_refresh_tokens" }o--|| "oauth_clients" : "FOREIGN KEY (clientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "oauth_user_consents" }o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
@@ -1857,6 +1862,18 @@ erDiagram
   boolean used
   varchar userId FK
 }
+"oauth_client_credential" {
+  varchar clientId FK
+  datetime_3_ createdAt
+  varchar createdById FK
+  datetime_3_ expiresAt
+  varchar id PK
+  datetime_3_ lastUsedAt
+  varchar_128_ name
+  TEXT secret
+  varchar_32_ type
+  datetime_3_ updatedAt
+}
 "oauth_clients" {
   varchar_255_ clientSecret
   bigint clientSecretExpiresAt
@@ -1866,7 +1883,9 @@ erDiagram
   boolean isFirstParty
   varchar_255_ name
   TEXT redirectUris
+  VARCHAR serviceAccountId FK
   varchar_255_ tokenEndpointAuthMethod
+  VARCHAR_36_ trustedSourceId FK
   datetime_3_ updatedAt
 }
 "oauth_refresh_tokens" {

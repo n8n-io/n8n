@@ -136,7 +136,8 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.migration_workflow_owner](public.migration_workflow_owner.md) | 7 |  | BASE TABLE |
 | [public.oauth_access_tokens](public.oauth_access_tokens.md) | 3 |  | BASE TABLE |
 | [public.oauth_authorization_codes](public.oauth_authorization_codes.md) | 13 |  | BASE TABLE |
-| [public.oauth_clients](public.oauth_clients.md) | 10 |  | BASE TABLE |
+| [public.oauth_client_credential](public.oauth_client_credential.md) | 10 |  | BASE TABLE |
+| [public.oauth_clients](public.oauth_clients.md) | 12 |  | BASE TABLE |
 | [public.oauth_refresh_tokens](public.oauth_refresh_tokens.md) | 8 |  | BASE TABLE |
 | [public.oauth_user_consents](public.oauth_user_consents.md) | 5 |  | BASE TABLE |
 | [public.poller_state](public.poller_state.md) | 7 |  | BASE TABLE |
@@ -433,6 +434,10 @@ erDiagram
 "public.oauth_access_tokens" }o--|| "public.oauth_clients" : "FOREIGN KEY (#quot;clientId#quot;) REFERENCES oauth_clients(id) ON DELETE CASCADE"
 "public.oauth_authorization_codes" }o--|| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE CASCADE"
 "public.oauth_authorization_codes" }o--|| "public.oauth_clients" : "FOREIGN KEY (#quot;clientId#quot;) REFERENCES oauth_clients(id) ON DELETE CASCADE"
+"public.oauth_client_credential" }o--o| "public.user" : "FOREIGN KEY (#quot;createdById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
+"public.oauth_client_credential" }o--|| "public.oauth_clients" : "FOREIGN KEY (#quot;clientId#quot;) REFERENCES oauth_clients(id) ON DELETE CASCADE"
+"public.oauth_clients" }o--o| "public.trusted_source" : "FOREIGN KEY (#quot;trustedSourceId#quot;) REFERENCES trusted_source(id) ON DELETE CASCADE"
+"public.oauth_clients" }o--o| "public.service_account_details" : "FOREIGN KEY (#quot;serviceAccountId#quot;) REFERENCES service_account_details(#quot;userId#quot;) ON DELETE CASCADE"
 "public.oauth_refresh_tokens" }o--|| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE CASCADE"
 "public.oauth_refresh_tokens" }o--|| "public.oauth_clients" : "FOREIGN KEY (#quot;clientId#quot;) REFERENCES oauth_clients(id) ON DELETE CASCADE"
 "public.oauth_user_consents" }o--|| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE CASCADE"
@@ -1876,6 +1881,18 @@ erDiagram
   boolean used
   uuid userId FK
 }
+"public.oauth_client_credential" {
+  varchar clientId FK
+  timestamp_3__with_time_zone createdAt
+  uuid createdById FK
+  timestamp_3__with_time_zone expiresAt
+  uuid id
+  timestamp_3__with_time_zone lastUsedAt
+  varchar_128_ name
+  text secret
+  varchar_32_ type
+  timestamp_3__with_time_zone updatedAt
+}
 "public.oauth_clients" {
   varchar_255_ clientSecret
   bigint clientSecretExpiresAt
@@ -1885,7 +1902,9 @@ erDiagram
   boolean isFirstParty
   varchar_255_ name
   json redirectUris
+  uuid serviceAccountId FK
   varchar_255_ tokenEndpointAuthMethod
+  varchar_36_ trustedSourceId FK
   timestamp_3__with_time_zone updatedAt
 }
 "public.oauth_refresh_tokens" {

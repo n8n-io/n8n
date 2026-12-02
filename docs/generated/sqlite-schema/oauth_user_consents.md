@@ -60,7 +60,9 @@ erDiagram
   boolean isFirstParty
   varchar_255_ name
   TEXT redirectUris
+  VARCHAR serviceAccountId FK
   varchar_255_ tokenEndpointAuthMethod
+  VARCHAR_36_ trustedSourceId FK
   datetime_3_ updatedAt
 }
 "user" {

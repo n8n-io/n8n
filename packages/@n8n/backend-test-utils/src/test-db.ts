@@ -222,6 +222,7 @@ type EntityName =
 	| 'ChatHubAgent'
 	| 'ChatHubTool'
 	| 'OAuthClient'
+	| 'OAuthClientCredential'
 	| 'AuthorizationCode'
 	| 'AccessToken'
 	| 'RefreshToken'

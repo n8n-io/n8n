@@ -18,7 +18,7 @@ CREATE TABLE "service_account_details" ("userId" varchar PRIMARY KEY NOT NULL, "
 | createdAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
 | name | varchar(128) |  | false |  |  |  |
 | updatedAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
-| userId | varchar |  | false |  | [user](user.md) |  |
+| userId | varchar |  | false | [oauth_clients](oauth_clients.md) | [user](user.md) |  |
 
 ## Constraints
 
@@ -40,6 +40,7 @@ CREATE TABLE "service_account_details" ("userId" varchar PRIMARY KEY NOT NULL, "
 erDiagram
 
 "service_account_details" |o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"oauth_clients" }o--o| "service_account_details" : "FOREIGN KEY (serviceAccountId) REFERENCES service_account_details (userId) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 
 "service_account_details" {
   datetime_3_ createdAt
@@ -63,6 +64,20 @@ erDiagram
   TEXT personalizationAnswers
   varchar_128_ roleSlug FK
   TEXT settings
+  datetime_3_ updatedAt
+}
+"oauth_clients" {
+  varchar_255_ clientSecret
+  bigint clientSecretExpiresAt
+  datetime_3_ createdAt
+  TEXT grantTypes
+  varchar id PK
+  boolean isFirstParty
+  varchar_255_ name
+  TEXT redirectUris
+  VARCHAR serviceAccountId FK
+  varchar_255_ tokenEndpointAuthMethod
+  VARCHAR_36_ trustedSourceId FK
   datetime_3_ updatedAt
 }
 ```

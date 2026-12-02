@@ -21,7 +21,7 @@ CREATE TABLE "trusted_source" ("id" varchar(36) PRIMARY KEY NOT NULL, "name" var
 | discoveryClaimToken | varchar(36) |  | true |  |  |  |
 | discoveryClaimedAt | datetime(3) |  | true |  |  |  |
 | firstAuthenticatedAt | datetime(3) |  | true |  |  |  |
-| id | varchar(36) |  | false | [trusted_source_identity](trusted_source_identity.md) |  |  |
+| id | varchar(36) |  | false | [oauth_clients](oauth_clients.md) [trusted_source_identity](trusted_source_identity.md) |  |  |
 | issuer | varchar |  | false |  |  |  |
 | lastCheckedAt | datetime(3) |  | true |  |  |  |
 | lastError | TEXT |  | true |  |  |  |
@@ -52,6 +52,7 @@ CREATE TABLE "trusted_source" ("id" varchar(36) PRIMARY KEY NOT NULL, "name" var
 ```mermaid
 erDiagram
 
+"oauth_clients" }o--o| "trusted_source" : "FOREIGN KEY (trustedSourceId) REFERENCES trusted_source (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "trusted_source_identity" |o--|| "trusted_source" : "FOREIGN KEY (sourceId) REFERENCES trusted_source (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 
 "trusted_source" {
@@ -70,6 +71,20 @@ erDiagram
   varchar_128_ name
   varchar_16_ status
   varchar_32_ type
+  datetime_3_ updatedAt
+}
+"oauth_clients" {
+  varchar_255_ clientSecret
+  bigint clientSecretExpiresAt
+  datetime_3_ createdAt
+  TEXT grantTypes
+  varchar id PK
+  boolean isFirstParty
+  varchar_255_ name
+  TEXT redirectUris
+  VARCHAR serviceAccountId FK
+  varchar_255_ tokenEndpointAuthMethod
+  VARCHAR_36_ trustedSourceId FK
   datetime_3_ updatedAt
 }
 "trusted_source_identity" {
