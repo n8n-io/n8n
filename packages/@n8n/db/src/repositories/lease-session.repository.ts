@@ -3,7 +3,7 @@ import { Service } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
 import { LeaseSession } from '../entities';
-import { dbNowLiteral, dbNowPlusMsLiteral, dbClockNowLiteral } from '../utils/dialect-time';
+import { dbClockNowLiteral, dbNowLiteral, dbNowPlusMsLiteral } from '../utils/dialect-time';
 import { BaseRepository } from './base-repository';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
 
