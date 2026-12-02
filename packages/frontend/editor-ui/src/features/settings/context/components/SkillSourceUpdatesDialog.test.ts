@@ -1,11 +1,12 @@
 import { createTestingPinia } from '@pinia/testing';
-import { waitFor } from '@testing-library/vue';
+import { waitFor, within } from '@testing-library/vue';
 import { flushPromises } from '@vue/test-utils';
 import userEvent from '@testing-library/user-event';
 import { ResponseError } from '@n8n/rest-api-client';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { SkillPendingUpdate, SkillSourceListItem } from '@n8n/api-types';
 import { createComponentRenderer } from '@/__tests__/render';
+import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useSkillsStore } from '../skills.store';
 import SkillSourceUpdatesDialog from './SkillSourceUpdatesDialog.vue';
 
@@ -35,6 +36,8 @@ const source: SkillSourceListItem = {
 	projectType: null,
 	projectIcon: null,
 	canReview: true,
+	canImport: true,
+	canMove: true,
 	canDelete: true,
 	canReplaceCredential: false,
 	missingSkills: [],
@@ -44,6 +47,7 @@ const source: SkillSourceListItem = {
 	skillCount: 2,
 	updatesAvailable: 2,
 	updatesBlocked: 0,
+	newSkillsAvailable: 0,
 };
 const update = (
 	skillId: string,
@@ -107,6 +111,105 @@ beforeEach(() => {
 	});
 });
 const render = () => renderDialog({ props: { source }, pinia });
+
+it('shows the title, then the repository, with the commit on the line below', async () => {
+	const view = render();
+	await view.findByRole('checkbox', { name: 'docx' });
+	expect(view.getByRole('heading', { name: 'Review updates' })).toBeVisible();
+	const summary = view.getByTestId('skill-source-summary');
+	expect(summary).toHaveTextContent('acme/skills · main');
+	const commit = await view.findByTestId('skill-update-commit');
+	await waitFor(() => expect(commit).toHaveTextContent('Update skills · Alex'));
+	expect(summary.compareDocumentPosition(commit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+	expect(summary).not.toContainElement(commit);
+});
+
+it('keeps update previews available on a protected instance without applying changes', async () => {
+	useSourceControlStore(pinia).preferences.branchReadOnly = true;
+	const view = render();
+
+	expect(await view.findByRole('checkbox', { name: 'docx' })).toBeDisabled();
+	expect(view.getByTestId('skill-source-select-all')).toBeDisabled();
+	expect(view.getByTestId('skill-updates-accept')).toBeDisabled();
+	expect(view.getByTestId('skill-updates-protected')).toHaveTextContent(
+		'Skills are read-only on this protected instance. You can review changes here.',
+	);
+	await waitFor(() => expect(store.fetchSourceUpdate).toHaveBeenCalled());
+	expect(await view.findByTestId('skill-source-file')).toHaveTextContent('SKILL.md');
+	await userEvent.click(view.getByTestId('skill-updates-accept'));
+	expect(store.acceptSourceUpdates).not.toHaveBeenCalled();
+});
+
+it('leaves the new skills of the source to the import dialog', async () => {
+	vi.mocked(store.fetchSourceUpdates).mockResolvedValue({
+		updates: [update('docx')],
+		newSkills: [
+			{
+				key: JSON.stringify({ path: 'skills/pdf' }),
+				name: 'pdf',
+				description: 'Read PDF files',
+				location: 'skills/pdf',
+				webUrl: 'https://github.com/acme/skills/tree/abc/skills/pdf',
+				check: { verdict: 'pass', findings: [] },
+				contentHash: 'b'.repeat(64),
+				revision: 'abc',
+				skipped: false,
+				skippedFiles: [],
+				previewFiles: [{ path: 'SKILL.md', text: 'Read PDF files.' }],
+				previewTruncated: false,
+				nameTaken: false,
+				error: null,
+			},
+		],
+		newSkillsError: { reason: 'unreachable' },
+		commit: null,
+	});
+	const view = render();
+	expect(await view.findByRole('checkbox', { name: 'docx' })).toBeChecked();
+	expect(view.queryByRole('checkbox', { name: 'pdf' })).toBeNull();
+	expect(view.getByRole('tab', { name: 'Passed (1)' })).toBeVisible();
+	const row = view.getByTestId('skill-source-skill');
+	const counts = within(row).getByTestId('skill-update-counts');
+	expect(counts).toHaveTextContent('−1+1');
+	expect(counts).toHaveAttribute('title', '+1 / −1 lines');
+	// The counts are at the end of the row, after the name.
+	expect(
+		within(row).getByText('docx').compareDocumentPosition(counts) &
+			Node.DOCUMENT_POSITION_FOLLOWING,
+	).toBeTruthy();
+	expect(view.queryByTestId('skill-updates-error')).toBeNull();
+	expect(view.getByTestId('skill-updates-accept')).toHaveTextContent('Update 1 skill');
+	await userEvent.click(view.getByTestId('skill-updates-accept'));
+	expect(store.acceptSourceUpdates).toHaveBeenCalledWith(source.id, {
+		updates: [{ skillId: 'docx', contentHash: 'a'.repeat(64), baseVersionId: 'v1' }],
+		newSkills: [],
+		skippedNewSkills: [],
+		reviewedWarnings: false,
+	});
+	expect(showMessage).toHaveBeenCalledWith({
+		type: 'success',
+		dangerouslyUseHTMLString: false,
+		title: 'Updated 1 skill',
+		message:
+			'No agents follow these skills yet. Published agents keep their pinned versions until you publish again.',
+	});
+});
+
+it('puts Retry in the notice when the updates do not load, and loads them again', async () => {
+	vi.mocked(store.fetchSourceUpdates)
+		.mockRejectedValueOnce(new ResponseError('Server error', { httpStatusCode: 500 }))
+		.mockResolvedValue({ updates: [update('docx')], commit: null });
+	const view = render();
+	const notice = await view.findByTestId('skill-updates-error');
+	expect(notice).toHaveTextContent('Could not load or save these updates. Try again.');
+	const retry = within(notice).getByRole('button', { name: 'Retry' });
+
+	await userEvent.click(retry);
+
+	expect(await view.findByRole('checkbox', { name: 'docx' })).toBeChecked();
+	expect(view.queryByTestId('skill-updates-error')).toBeNull();
+	expect(store.fetchSourceUpdates).toHaveBeenCalledTimes(2);
+});
 
 it('requires acknowledgment of selected warnings and marks their changed lines', async () => {
 	const warningUpdate = update('docx', 'needs_review');
@@ -181,6 +284,8 @@ it('accepts only checked updates and disables acceptance when none are selected'
 	await userEvent.click(accept);
 	expect(store.acceptSourceUpdates).toHaveBeenCalledWith('source-1', {
 		updates: [{ skillId: 'first', contentHash: 'a'.repeat(64), baseVersionId: 'v1' }],
+		newSkills: [],
+		skippedNewSkills: [],
 		reviewedWarnings: false,
 	});
 	await waitFor(() => expect(view.emitted().close).toHaveLength(1));
@@ -198,7 +303,6 @@ it('keeps review usable when commit metadata fails', async () => {
 });
 
 it('does not select blocked updates or name clashes', async () => {
-	vi.mocked(store.fetchSourceUpdate).mockRejectedValue(new Error('Unavailable'));
 	vi.mocked(store.fetchSourceUpdates).mockResolvedValue({
 		updates: [
 			update('blocked', 'blocked'),
@@ -213,7 +317,7 @@ it('does not select blocked updates or name clashes', async () => {
 	const view = render();
 	await view.findByTestId('skill-update-blocked');
 	await flushPromises();
-	expect(store.fetchSourceUpdate).not.toHaveBeenCalled();
+	expect(view.getByTestId('skill-source-file-diff')).toBeInTheDocument();
 	expect(view.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
 	expect(view.getByTestId('skill-updates-accept')).toBeDisabled();
 	for (const checkbox of view.getAllByRole('checkbox')) expect(checkbox).toBeDisabled();
@@ -221,6 +325,45 @@ it('does not select blocked updates or name clashes', async () => {
 		'An agent that follows this skill already uses another skill with a name like "agent-clash"',
 	);
 	expect(view.getByTestId('skill-source-skills')).not.toHaveTextContent('Links to a new domain');
+});
+
+it('keeps the findings of a blocked update above the error when its files do not load', async () => {
+	const blocked = update('docx', 'blocked');
+	blocked.check.findings = [
+		{
+			rule: 'over_limit',
+			severity: 'blocked',
+			file: 'SKILL.md',
+			detail: '',
+			limit: { field: 'instructions', max: 65536, current: 70000 },
+		},
+	];
+	vi.mocked(store.fetchSourceUpdates).mockResolvedValue({ updates: [blocked], commit: null });
+	vi.mocked(store.fetchSourceUpdate)
+		.mockRejectedValueOnce(new ResponseError('Server error', { httpStatusCode: 500 }))
+		.mockResolvedValue({
+			files: [{ path: 'SKILL.md', before: 'Old', after: 'New' }],
+			agents: [],
+			hiddenAgentCount: 0,
+		});
+	const view = render();
+
+	const error = await view.findByTestId('skill-update-detail-error');
+
+	expect(error).toHaveTextContent('Could not load or save these updates. Try again.');
+	const notice = view.getByTestId('skill-source-findings');
+	expect(notice).toHaveTextContent('Over the size limits in SKILL.md');
+	expect(notice).toHaveTextContent(
+		'The instructions can have at most 65536 characters. They have 70000.',
+	);
+	expect(notice.compareDocumentPosition(error) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+	expect(view.queryByTestId('skill-source-file')).not.toBeInTheDocument();
+
+	await userEvent.click(view.getByRole('button', { name: 'Retry' }));
+
+	expect(await view.findByTestId('skill-source-file-diff')).toBeInTheDocument();
+	expect(view.queryByTestId('skill-update-detail-error')).not.toBeInTheDocument();
+	expect(view.getByTestId('skill-source-findings')).toBeVisible();
 });
 
 it('does not write when the dialog closes', async () => {
@@ -269,6 +412,8 @@ it('preserves the selection after a stale accept and clears the warning acknowle
 	await userEvent.click(view.getByTestId('skill-updates-accept'));
 	expect(store.acceptSourceUpdates).toHaveBeenLastCalledWith('source-1', {
 		updates: [{ skillId: 'docx', contentHash: latest.contentHash, baseVersionId: 'v1' }],
+		newSkills: [],
+		skippedNewSkills: [],
 		reviewedWarnings: true,
 	});
 });
@@ -326,8 +471,17 @@ it.each([
 		agents,
 		hiddenAgentCount,
 	});
+	vi.mocked(store.fetchSourceUpdate).mockResolvedValue({
+		files: [{ path: 'SKILL.md', before: 'Old', after: 'New' }],
+		agents,
+		hiddenAgentCount,
+	});
 	const view = render();
-	await view.findByTestId('skill-source-file');
+	const file = await view.findByTestId('skill-source-file');
+	const impact = view.getByTestId('skill-update-impact');
+	expect(impact).toHaveTextContent(message);
+	expect(file.compareDocumentPosition(impact) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+	expect(view.queryByText('docx · v2 after update')).not.toBeInTheDocument();
 	await userEvent.click(view.getByTestId('skill-updates-accept'));
 	expect(showMessage).toHaveBeenCalledWith({
 		type: 'success',
@@ -335,6 +489,31 @@ it.each([
 		title: 'Updated 1 skill',
 		message: `${message} Published agents keep their pinned versions until you publish again.`,
 	});
+});
+
+it('shows a bounded preview and source link for an oversized blocked update', async () => {
+	vi.mocked(store.fetchSourceUpdates).mockResolvedValue({
+		updates: [update('docx', 'blocked')],
+		commit: null,
+	});
+	vi.mocked(store.fetchSourceUpdate).mockResolvedValue({
+		files: [],
+		preview: {
+			previewFiles: [{ path: 'SKILL.md', text: 'Read this line.' }],
+			previewTruncated: true,
+		},
+		agents: [],
+		hiddenAgentCount: 0,
+	});
+	const view = render();
+	expect(await view.findByTestId('skill-source-file')).toHaveTextContent('Read this line.');
+	expect(view.getByTestId('skill-source-preview-truncated')).toBeVisible();
+	expect(view.queryByTestId('skill-source-file-diff')).not.toBeInTheDocument();
+	expect(view.getByRole('link', { name: 'Open in GitHub' })).toHaveAttribute(
+		'href',
+		'https://github.com/acme/skills/blob/abc/skills/docx/SKILL.md',
+	);
+	expect(view.getByTestId('skill-updates-accept')).toBeDisabled();
 });
 
 it('requires a new acknowledgment when another warning skill is selected', async () => {

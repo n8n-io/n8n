@@ -3,6 +3,8 @@ import {
 	applyPackageResultSchema,
 	type ApplyPackageResultDto,
 	type ContinueApplyPackageDto,
+	type PromoteSelectionResultDto,
+	type PromotionApplyCheck,
 	type PromotionProviderType,
 } from '@n8n/api-types';
 import { LicenseState } from '@n8n/backend-common';
@@ -18,7 +20,7 @@ import {
 	testDb,
 	testModules,
 } from '@n8n/backend-test-utils';
-import type { Person, Project } from '@n8n/db';
+import type { Person, Project, User, WorkflowEntity } from '@n8n/db';
 import {
 	CredentialsRepository,
 	SharedCredentialsRepository,
@@ -37,13 +39,26 @@ import {
 	WorkflowRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import type { Scope } from '@n8n/permissions';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { Cipher, InstanceSettings } from 'n8n-core';
 import { jsonParse, type INode } from 'n8n-workflow';
 import assert from 'node:assert';
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import {
+	mkdir,
+	mkdtemp,
+	readdir,
+	readFile,
+	rename,
+	rm,
+	stat,
+	utimes,
+	writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { SimpleGit } from 'simple-git';
+import { onTestFinished } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { CredentialTypes } from '@/credential-types';
@@ -62,10 +77,18 @@ import {
 	entityFilePath,
 	type ManifestEntityCollection,
 } from '@/modules/n8n-packages/io/manifest-entry';
-import { saveCredential } from '@test-integration/db/credentials';
+import { createAgent } from '@test-integration/db/agents';
+import {
+	encryptCredentialData,
+	saveCredential,
+	shareCredentialWithProjects,
+} from '@test-integration/db/credentials';
 import { createTag } from '@test-integration/db/tags';
 import { VariablesService } from '@/environments.ee/variables/variables.service.ee';
-import { buildWorkflowReferencingVariables } from '@/modules/n8n-packages/__tests__/utils/test-builders';
+import {
+	buildWorkflowReferencingVariables,
+	executeWorkflowNode,
+} from '@/modules/n8n-packages/__tests__/utils/test-builders';
 import { PackageDirectoryInventoryReader } from '@/modules/n8n-packages/io/directory/package-directory-inventory-reader';
 import { PackageImportConfig } from '@/modules/n8n-packages/n8n-packages.config';
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
@@ -81,7 +104,7 @@ import { TagService } from '@/services/tag.service';
 import { WorkflowService } from '@/workflows/workflow.service';
 import { createFolder } from '@test-integration/db/folders';
 import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
-import { createMember, createOwnerWithApiKey } from '@test-integration/db/users';
+import { createMember, createOwnerWithApiKey, createUser } from '@test-integration/db/users';
 import { createProjectVariable, createVariable } from '@test-integration/db/variables';
 import { initNodeTypes, initCredentialsTypes, setupTestServer } from '@test-integration/utils';
 
@@ -91,17 +114,20 @@ import { PromotionRunRepository } from '../database/repositories/promotion-run.r
 import { PromotionProviderRepository } from '../database/repositories/promotion-provider.repository';
 import type { GitHostClients } from '../git-hosts/git-host-clients';
 import { ApplyPreviewService } from '../apply-preview.service';
+import { PromotePreviewService } from '../promote-preview.service';
+import { PromotionCredentialSelectionService } from '../promotion-credential-selection.service';
 import { LocalPackageEntities } from '../local-package-entities.service';
 import { PromotionChangeService } from '../promotion-change.service';
 import { PromotionEnvironmentResolver } from '../promotion-environment.resolver';
+import { PromotionSettingsService } from '../promotion-settings.service';
 import { PromotionProvidersService } from '../promotion-providers.service';
-import { PromotionReviewGateService } from '../promotion-review-gate.service';
 import { PromotionReviewsService } from '../promotion-reviews.service';
 import { PromotionCheckoutCleanupService } from '../promotion-checkout-cleanup.service';
 import { PromotionWorkingDirectoryService } from '../promotion-working-directory.service';
 import { PromotionsGitService } from '../promotions-git.service';
 import { PromotionEnvironmentLockService } from '../promotion-environment-lock.service';
 import { PromotionsService } from '../promotions.service';
+import { STALE_GIT_LOCK_AGE_MS } from '../constants';
 import { WorkingCopyUpdater } from '../working-copy-updater';
 import { storedAgentConfig } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
 
@@ -111,7 +137,7 @@ import {
 	createGitRemoteSeed,
 	type TestRemote,
 } from './utils/git-remote-fixture';
-import { writeInstancePromotionPackage } from './utils/promotion-fixtures';
+import { expectPushed, writeInstancePromotionPackage } from './utils/promotion-fixtures';
 
 beforeAll(async () => await testModules.loadModules(['agents']));
 const testServer = setupTestServer({
@@ -212,7 +238,12 @@ beforeEach(async () => {
 		instanceSettings,
 	);
 	service = new PromotionsService(
-		new PromotionEnvironmentResolver(environmentRepository, linkRepository, projectRepository),
+		new PromotionEnvironmentResolver(
+			environmentRepository,
+			linkRepository,
+			projectRepository,
+			Container.get(PromotionSettingsService),
+		),
 		new PromotionProvidersService(
 			providerRepository,
 			environmentRepository,
@@ -231,8 +262,10 @@ beforeEach(async () => {
 		Container.get(SharedWorkflowRepository),
 		projectService,
 		Container.get(FolderService),
+		Container.get(PromotionCredentialSelectionService),
 		packagesService,
 		Container.get(ApplyPreviewService),
+		Container.get(PromotePreviewService),
 		Container.get(PackageDirectoryInventoryReader),
 		Container.get(PackageImportConfig),
 		Container.get(PromotionRunRepository),
@@ -438,6 +471,7 @@ async function readBranchEntities(
 		| 'workflows'
 		| 'folders'
 		| 'projects'
+		| 'credentials'
 		| 'agents']['fileName'],
 ): Promise<Array<{ id: string; name: string; target: string }>> {
 	const exportRoot = path.join(inspectionDir, 'n8n');
@@ -499,8 +533,8 @@ async function setupProjectWithWorkflows(projectName: string, workflowNames: str
 }
 
 /** The Apply preview, read through the test's `service` and its working directory. */
-async function loadApplyPreview(projectId: string) {
-	const preview = await changeService().getPreview(owner, projectId, 'apply');
+async function loadApplyPreview(projectId: string, user: User = owner) {
+	const preview = await changeService().getPreview(user, projectId, 'apply');
 	assert(preview.check && preview.commitSha && preview.revision);
 	return {
 		...preview,
@@ -515,10 +549,11 @@ function changeService() {
 		service,
 		packagesService,
 		Container.get(ApplyPreviewService),
-		Container.get(SharedWorkflowRepository),
+		Container.get(PromotePreviewService),
 		Container.get(LocalPackageEntities),
 		Container.get(PromotionEnvironmentResolver),
-		Container.get(PromotionReviewGateService),
+		Container.get(ProjectRepository),
+		Container.get(PromotionCredentialSelectionService),
 	);
 }
 
@@ -721,39 +756,40 @@ describe('Promote and Apply', () => {
 		);
 	});
 
-	it.each([false, true])(
-		'checks permission before exporting referenced variable values: %s',
-		async (canExportVariableValues) => {
-			const remote = await createRemote();
-			const environments = await createInstanceEnvironments(remote.bareDir);
-			await service.clone(environments.promote.id, owner);
-			const originalHead = (await createFixtureGit(remote.bareDir).revparse(['main'])).trim();
-			const project = await createTeamProject('Orders', owner);
-			await createVariable('API_URL', 'https://api.example.com');
-			await buildWorkflowReferencingVariables({
-				name: 'Process order',
-				project,
-				variableNames: ['API_URL'],
-			});
+	it('promotes workflows that use variables with an API key that holds only promotions:promote', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.promote.id, owner);
+		const remoteGit = createFixtureGit(remote.bareDir);
+		const originalHead = (await remoteGit.revparse(['main'])).trim();
+		const project = await createTeamProject('Orders', owner);
+		await createVariable('API_URL', 'https://api.example.com');
+		await buildWorkflowReferencingVariables({
+			name: 'Process order',
+			project,
+			variableNames: ['API_URL'],
+		});
+		const promoteOnly = await createOwnerWithApiKey({ scopes: ['promotions:promote'] });
 
-			const result = service.promote(environments.promote.id, owner, {
-				commitMessage: 'Export orders',
-				canExportVariableValues,
-			});
+		const response = await testServer
+			.publicApiAgentFor(promoteOnly)
+			.post(`/promotions/environments/${environments.promote.id}/promote`)
+			.send({ commitMessage: 'Export orders' });
 
-			if (canExportVariableValues) {
-				await expect(result).resolves.toMatchObject({ counts: { variables: 1 } });
-				expect((await createFixtureGit(remote.bareDir).revparse(['main'])).trim()).not.toBe(
-					originalHead,
-				);
-			} else {
-				await expect(result).rejects.toThrow('variable:list');
-				expect((await createFixtureGit(remote.bareDir).revparse(['main'])).trim()).toBe(
-					originalHead,
-				);
-			}
-		},
-	);
+		expect(response.status, JSON.stringify(response.body)).toBe(200);
+		expect(response.body).toMatchObject({ counts: { variables: 1 } });
+		expect((await remoteGit.revparse(['main'])).trim()).not.toBe(originalHead);
+		// The value travels with the package, although the key has no variable:list scope.
+		const filesWithValue = await remoteGit.raw([
+			'grep',
+			'-l',
+			'https://api.example.com',
+			'main',
+			'--',
+			'n8n/variables',
+		]);
+		expect(filesWithValue).toContain('variable.json');
+	});
 
 	it('replaces the checkout through the trash when Connect runs again', async () => {
 		const remote = await createRemote();
@@ -780,34 +816,30 @@ describe('Promote and Apply', () => {
 		await createTeamProject('Orders', owner);
 
 		// Pause the first Promote inside the lock, so the second one overlaps it.
-		let exportStarted!: () => void;
-		const started = new Promise<void>((resolve) => (exportStarted = resolve));
-		let resume!: () => void;
-		const paused = new Promise<void>((resolve) => (resume = resolve));
+		const started = createDeferredPromise();
+		const paused = createDeferredPromise();
 		const exportPackage = packagesService.exportPackageToDirectory.bind(packagesService);
 		const exportSpy = vi
 			.spyOn(packagesService, 'exportPackageToDirectory')
 			.mockImplementationOnce(async (...args) => {
-				exportStarted();
-				await paused;
+				started.resolve();
+				await paused.promise;
 				return await exportPackage(...args);
 			});
 
 		try {
 			const first = service.promote(environments.promote.id, owner, {
-				canExportVariableValues: false,
 				commitMessage: 'First promote',
 			});
-			await started;
+			await started.promise;
 
 			const second = service.promote(environments.promote.id, owner, {
-				canExportVariableValues: false,
 				commitMessage: 'Second promote',
 			});
 			await expect(second).rejects.toThrow(LockedError);
 			await expect(second).rejects.toMatchObject({ httpStatusCode: 423 });
 
-			resume();
+			paused.resolve();
 			const result = await first;
 
 			const remoteGit = createFixtureGit(remote.bareDir);
@@ -817,7 +849,7 @@ describe('Promote and Apply', () => {
 			);
 			expect(exportSpy).toHaveBeenCalledOnce();
 		} finally {
-			resume();
+			paused.resolve();
 			exportSpy.mockRestore();
 		}
 	});
@@ -828,7 +860,7 @@ describe('Promote and Apply', () => {
 		await service.clone(environments.promote.id, owner);
 
 		const project = await createTeamProject('Orders', owner);
-		await Container.get(AgentRepository).save({
+		await createAgent({
 			id: 'local-agent',
 			name: 'Local Agent',
 			projectId: project.id,
@@ -847,7 +879,6 @@ describe('Promote and Apply', () => {
 		);
 
 		const result = await service.promote(environments.promote.id, owner, {
-			canExportVariableValues: false,
 			commitMessage: 'Export orders',
 		});
 
@@ -915,7 +946,6 @@ describe('Promote and Apply', () => {
 			const baseCommit = (await remote.git.revparse(['main'])).trim();
 
 			const first = await service.promote(environments.promote.id, owner, {
-				canExportVariableValues: false,
 				commitMessage: 'Promote orders',
 				force: true,
 			});
@@ -943,7 +973,6 @@ describe('Promote and Apply', () => {
 			await Container.get(WorkflowRepository).update(workflow.id, { name: 'Process order v2' });
 
 			const second = await service.promote(environments.promote.id, owner, {
-				canExportVariableValues: false,
 				commitMessage: 'Promote orders again',
 			});
 
@@ -970,7 +999,6 @@ describe('Promote and Apply', () => {
 		await createWorkflow({ name: 'Process order', nodes: [], connections: {} }, project);
 		const promote = async (commitMessage: string) =>
 			await service.promote(environments.promote.id, owner, {
-				canExportVariableValues: false,
 				commitMessage,
 			});
 		await exportPackageToRemote(remote);
@@ -995,7 +1023,7 @@ describe('Promote and Apply', () => {
 		).toEqual([result.git.commitSha, movedCommit]);
 	});
 
-	it('requires a clone after a branched promotion cannot restore its checkout', async () => {
+	it('clones again after a branched promotion cannot restore its checkout', async () => {
 		const remote = await createRemote();
 		const environments = await createInstanceEnvironments(
 			remote.bareDir,
@@ -1019,7 +1047,7 @@ describe('Promote and Apply', () => {
 			'#!/bin/sh\ntouch "$(git rev-parse --git-path index.lock)"\n',
 			{ mode: 0o755 },
 		);
-		const request = { canExportVariableValues: false, commitMessage: 'Promote package' };
+		const request = { commitMessage: 'Promote package' };
 
 		const result = await service.promote(environments.promote.id, owner, request);
 
@@ -1037,23 +1065,12 @@ describe('Promote and Apply', () => {
 		await environmentRepository.update(environmentId, {
 			settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
 		});
-		const exportSpy = vi.spyOn(packagesService, 'exportPackageToDirectory');
-		try {
-			await expect(service.promote(environments.promote.id, owner, request)).rejects.toThrow(
-				'not connected',
-			);
-			expect(exportSpy).not.toHaveBeenCalled();
-			await service.clone(environments.promote.id, owner);
-			await expect(service.promote(environments.promote.id, owner, request)).resolves.toMatchObject(
-				{
-					git: { branchName: 'main' },
-				},
-			);
-			const remoteGit = createFixtureGit(remote.bareDir);
-			expect((await remoteGit.revparse(['main^'])).trim()).toBe(baseCommit);
-		} finally {
-			exportSpy.mockRestore();
-		}
+		// No Connect: the next Promote replaces the untrusted checkout by itself.
+		await expect(service.promote(environments.promote.id, owner, request)).resolves.toMatchObject({
+			git: { branchName: 'main' },
+		});
+		const remoteGit = createFixtureGit(remote.bareDir);
+		expect((await remoteGit.revparse(['main^'])).trim()).toBe(baseCommit);
 	});
 
 	it('requires the configured base branch for a branched promotion', async () => {
@@ -1068,14 +1085,13 @@ describe('Promote and Apply', () => {
 
 		await expect(
 			service.promote(environments.promote.id, owner, {
-				canExportVariableValues: false,
 				commitMessage: 'Promote orders',
 			}),
 		).rejects.toThrow('Remote branch does not exist: main');
 		await expect(createFixtureGit(bareDir).raw(['show-ref', '--heads'])).resolves.toBe('');
 	});
 
-	it('applies the package and matches the managed target scope', async () => {
+	it('previews the whole-instance Apply and applies only the reviewed state', async () => {
 		const remote = await createRemote();
 		const environments = await createInstanceEnvironments(remote.bareDir);
 		await service.clone(environments.apply.id, owner);
@@ -1113,8 +1129,54 @@ describe('Promote and Apply', () => {
 			targetProject,
 		);
 		const removedProject = await createTeamProject('Removed from Git', owner);
+		const removedWorkflow = await createWorkflow(
+			{ name: 'Old report', nodes: [], connections: {} },
+			removedProject,
+		);
+		// No workflow uses it, so only the project deletion removes it.
+		const unusedCredential = await saveCredential(
+			{ name: 'Old report token', type: 'httpHeaderAuth', data: {} },
+			{ project: removedProject, role: 'credential:owner' },
+		);
 
-		const blocked = await service.apply(environments.apply.id, owner);
+		const reviewed = await changeService().getInstanceApplyPreview(owner, environments.apply.id);
+		expect(reviewed.commitSha).toBe(remoteHead);
+		expect(
+			reviewed.resources
+				.filter(({ change }) => change === 'deleted')
+				.map(({ key }) => key)
+				.sort(),
+		).toEqual(
+			[
+				`project:${removedProject.id}`,
+				`workflow:${removedWorkflow.id}`,
+				`credential:${unusedCredential.id}`,
+				`folder:${targetOnlyFolder.id}`,
+				`workflow:${targetOnlyWorkflow.id}`,
+			].sort(),
+		);
+		const expectedSource = {
+			environmentId: reviewed.source.environmentId,
+			commitSha: remoteHead,
+			branchName: 'main',
+		};
+
+		// A project created after the review would be deleted too, so the reviewed confirmation stops.
+		const lateProject = await createTeamProject('Created after review', owner);
+		const stale = await service.continueApply(environments.apply.id, owner, {
+			expectedSource,
+			expectedPreviewRevision: reviewed.revision,
+			confirmDestructiveChanges: true,
+		});
+		expect(stale.status).toBe('preview-changed');
+		expect(await projectRepository.findOneBy({ id: removedProject.id })).not.toBeNull();
+		await projectService.deleteProject(owner, lateProject.id);
+
+		const fresh = await changeService().getInstanceApplyPreview(owner, environments.apply.id);
+		const blocked = await service.apply(environments.apply.id, owner, {
+			expectedSource,
+			expectedPreviewRevision: fresh.revision,
+		});
 		assert(blocked.status === 'blocked');
 		expect(blocked.check.conflicts).toEqual([
 			{
@@ -1125,12 +1187,14 @@ describe('Promote and Apply', () => {
 		]);
 		expect(await projectRepository.findOneBy({ id: removedProject.id })).not.toBeNull();
 
+		// The confirmed policy plans differently, but the unconfirmed preview revision still matches.
 		const deleteProject = vi.spyOn(projectService, 'deleteProject');
 		const result = await service.continueApply(
 			environments.apply.id,
 			owner,
 			{
-				expectedSource: { environmentId: blocked.environmentId, ...blocked.git },
+				expectedSource,
+				expectedPreviewRevision: fresh.revision,
 				confirmDestructiveChanges: true,
 			},
 			'editor_ui',
@@ -1431,7 +1495,7 @@ describe('Promote and Apply', () => {
 		await commitAndPushRemote(remote, 'Update description');
 		const source = { environmentId: reviewed.environmentId, ...reviewed.git };
 
-		const moved = await service.apply(environments.apply.id, owner, source);
+		const moved = await service.apply(environments.apply.id, owner, { expectedSource: source });
 		expect(moved).toEqual({
 			status: 'source-changed',
 			environmentId: reviewed.environmentId,
@@ -1439,7 +1503,9 @@ describe('Promote and Apply', () => {
 		});
 		expect(await snapshotApplyState()).toEqual(before);
 
-		const current = await service.apply(environments.apply.id, owner, { ...source, ...moved.git });
+		const current = await service.apply(environments.apply.id, owner, {
+			expectedSource: { ...source, ...moved.git },
+		});
 		expect(current.status).toBe('blocked');
 		expect(await snapshotApplyState()).toEqual(before);
 	});
@@ -1453,6 +1519,54 @@ describe('Promote and Apply', () => {
 		const before = await snapshotApplyState();
 		await expect(service.apply(environments.apply.id, owner)).rejects.toThrow(/manifest/i);
 		expect(await snapshotApplyState()).toEqual(before);
+	});
+
+	it('promotes and applies on a main that never ran Connect', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		const project = await createTeamProject('Orders', owner);
+		const workflow = await createWorkflow(
+			{ name: 'Process order', nodes: [], connections: {} },
+			project,
+		);
+
+		const promoteResult = await service.promote(environments.promote.id, owner, {
+			commitMessage: 'Promote from a main without a checkout',
+		});
+		await Container.get(WorkflowRepository).delete({ id: workflow.id });
+		const applyResult = await service.apply(environments.apply.id, owner);
+
+		expect((await createFixtureGit(remote.bareDir).revparse(['main'])).trim()).toBe(
+			promoteResult.git.commitSha,
+		);
+		assert(applyResult.status === 'applied');
+		expect(applyResult.git.commitSha).toBe(promoteResult.git.commitSha);
+		expect(await Container.get(WorkflowRepository).findOneBy({ id: workflow.id })).toMatchObject({
+			name: 'Process order',
+		});
+		for (const environment of [environments.promote, environments.apply]) {
+			await expect(workingDirectory.readDescriptor(environment.id)).resolves.not.toBeNull();
+		}
+	});
+
+	it('promotes after a restart removed the checkout', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.promote.id, owner);
+		await createTeamProject('Orders', owner);
+		// A main without a persistent volume starts with an empty n8n folder.
+		await rm(workingDirectory.paths(environments.promote.id).rootFolder, {
+			recursive: true,
+			force: true,
+		});
+
+		const result = await service.promote(environments.promote.id, owner, {
+			commitMessage: 'Promote after a restart',
+		});
+
+		expect((await createFixtureGit(remote.bareDir).revparse(['main'])).trim()).toBe(
+			result.git.commitSha,
+		);
 	});
 
 	it('promotes an archived workflow and archives it on apply instead of removing it', async () => {
@@ -1470,7 +1584,6 @@ describe('Promote and Apply', () => {
 		await workflowRepository.update(workflow.id, { isArchived: true });
 
 		const promoteResult = await service.promote(environments.promote.id, owner, {
-			canExportVariableValues: true,
 			commitMessage: 'Archive order flow',
 		});
 		expect(promoteResult.counts.workflows).toBe(1);
@@ -1514,7 +1627,6 @@ describe('Promote and Apply', () => {
 			project,
 		);
 		const promoteResult = await service.promote(environments.promote.id, owner, {
-			canExportVariableValues: true,
 			commitMessage: 'Promote to staging',
 		});
 		await remote.git.raw(['fetch', 'origin']);
@@ -2024,7 +2136,6 @@ describe('Apply leaves publish state to the target', () => {
 		const draft = await createActiveWorkflow({ name: 'Draft' }, project);
 		const added = await createActiveWorkflow({ name: 'Added' }, project);
 		await service.promote(environments.promote.id, owner, {
-			canExportVariableValues: true,
 			commitMessage: 'Export',
 		});
 
@@ -2247,7 +2358,6 @@ describe('Apply moves and renames within a project', () => {
 		const { project: billing } = await setupProjectWithWorkflows('Billing', []);
 		const promote = async () =>
 			await service.promote(environments.promote.id, owner, {
-				canExportVariableValues: true,
 				commitMessage: 'Export',
 			});
 		await promote();
@@ -2485,6 +2595,875 @@ describe('Check of the Apply preview', () => {
 	});
 });
 
+describe('Missing dependencies of an Apply', () => {
+	let remote: TestRemote;
+	let environments: Awaited<ReturnType<typeof createInstanceEnvironments>>;
+	let alpha: Project;
+	let beta: Project;
+
+	beforeEach(async () => {
+		remote = await createRemote();
+		environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.apply.id, owner);
+		alpha = await createTeamProject('Alpha team', owner);
+		beta = await createTeamProject('Beta team', owner);
+	});
+
+	/** What a user needs in a project to apply to it and to export it, except for credentials. */
+	const APPLY_SCOPES: Scope[] = [
+		'project:read',
+		'project:list',
+		'project:update',
+		'project:export',
+		'folder:create',
+		'folder:read',
+		'folder:update',
+		'folder:list',
+		'workflow:create',
+		'workflow:read',
+		'workflow:update',
+		'workflow:import',
+		'workflow:export',
+		'workflow:list',
+		'workflow:delete',
+		'workflow:publish',
+		'credential:read',
+		'credential:update',
+		'credential:list',
+	];
+
+	async function linkWithScopes(user: User, project: Project, scopes: Scope[]) {
+		const role = await createCustomRoleWithScopeSlugs(scopes, { roleType: 'project' });
+		await linkUserToProject(user, project, role.slug);
+	}
+
+	/** A user who can apply in Alpha and create credentials there, without access to Beta. */
+	async function createAlphaApplier(globalScopes: Scope[] = []) {
+		const applier = await createUser({
+			role: await createCustomRoleWithScopeSlugs(['promotions:apply', ...globalScopes], {
+				roleType: 'global',
+			}),
+		});
+		await linkWithScopes(applier, alpha, [...APPLY_SCOPES, 'credential:create']);
+		return applier;
+	}
+
+	async function saveHeaderCredential(name: string, ownerProject: Project) {
+		return await saveCredential(
+			{ name, type: 'httpHeaderAuth', data: { name: 'X-Token', value: 'secret' } },
+			{ project: ownerProject, role: 'credential:owner' },
+		);
+	}
+
+	// The lists order ids by code unit, which a locale comparison does not do.
+	const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : 1);
+
+	const usedBy = (...workflows: Array<{ id: string; name: string }>) => [
+		{
+			project: { id: alpha.id, name: alpha.name },
+			workflows: workflows.map(({ id, name }) => ({ id, name })).sort(byId),
+		},
+	];
+
+	const applyOf = (preview: Awaited<ReturnType<typeof loadApplyPreview>>) => ({
+		expectedSource: { ...preview.source, commitSha: preview.commitSha },
+		expectedPreviewRevision: preview.revision,
+	});
+
+	/** No part of what a user reads names the project: not its id, and not its name. */
+	const expectNotNamed = (project: Project, ...shown: unknown[]) => {
+		for (const value of shown) {
+			const text = JSON.stringify(value);
+			expect(text).not.toContain(project.id);
+			expect(text).not.toContain(project.name);
+		}
+	};
+
+	/** The whole preview of the project and the whole result of an Apply that stops. */
+	async function readPreviewAndBlocked(user: User, workflow: { id: string }) {
+		const preview = await loadApplyPreview(alpha.id, user);
+		const blocked = await service.applyProjectSelection(alpha.id, user, {
+			workflowIds: [workflow.id],
+		});
+		assert(blocked.status === 'blocked');
+		// The preview holds every part that a user reads.
+		expect(preview).toMatchObject({
+			resources: expect.any(Array),
+			dependencies: expect.any(Array),
+			check: { missingProjects: expect.any(Array), warnings: expect.any(Array) },
+		});
+		return [preview, blocked] as const;
+	}
+
+	/** Removes a workflow from the branch, as a later Promote without it does. */
+	async function removeFromBranch(workflowId: string) {
+		const root = path.join(remote.workingDir, 'n8n');
+		const manifestPath = path.join(root, 'manifest.json');
+		const manifest = jsonParse<{ workflows: Array<{ id: string; target: string }> }>(
+			await readFile(manifestPath, 'utf-8'),
+		);
+		const entry = manifest.workflows.find(({ id }) => id === workflowId);
+		assert(entry);
+		await rm(path.join(root, entry.target), { recursive: true });
+		manifest.workflows = manifest.workflows.filter(({ id }) => id !== workflowId);
+		await writeFile(manifestPath, JSON.stringify(manifest, null, 2));
+		await commitAndPushRemote(remote, 'Remove a workflow');
+	}
+
+	const workflowEntries = ({
+		missingDependencies,
+	}: Pick<PromotionApplyCheck, 'missingDependencies'>) =>
+		missingDependencies.filter(({ kind }) => kind === 'workflow');
+
+	/**
+	 * A workflow of Alpha that calls a helper of Alpha, both on the branch. Its credential has
+	 * another type here, which stops every Apply of the caller until `unblock` runs.
+	 */
+	async function exportCallerOfOwnHelper() {
+		const credential = await saveHeaderCredential('Alpha key', alpha);
+		const helper = await createWorkflow({ name: 'Helper', nodes: [], connections: {} }, alpha);
+		const caller = await createWorkflow(
+			{
+				name: 'Caller',
+				nodes: [headerAuthNode(credential), executeWorkflowNode(helper.id)],
+				connections: {},
+			},
+			alpha,
+		);
+		await exportPackageToRemote(remote);
+		await Container.get(WorkflowRepository).update(caller.id, { nodes: [] });
+		const setType = async (type: string) =>
+			await Container.get(CredentialsRepository).update(credential.id, { type });
+		await setType('httpBasicAuth');
+
+		return {
+			helper,
+			caller,
+			unblock: async () => await setType(credential.type),
+			/** The workflow entries of the Apply that stops on the credential. Nothing changes here. */
+			blockedOn: async (workflowIds: string[]) => {
+				const before = await snapshotApplyState();
+				const result = await service.applyProjectSelection(alpha.id, owner, { workflowIds });
+				assert(result.status === 'blocked');
+				expect(await snapshotApplyState()).toEqual(before);
+				return workflowEntries(result.check);
+			},
+			apply: async (workflowIds: string[]) => {
+				const result = await service.applyProjectSelection(alpha.id, owner, {
+					workflowIds,
+					...applyOf(await loadApplyPreview(alpha.id)),
+				});
+				assert(result.status === 'applied');
+				return result.counts.workflows;
+			},
+			entry: {
+				kind: 'workflow',
+				id: helper.id,
+				name: 'Helper',
+				group: 'needs-action',
+				reason: 'not-on-instance',
+				accessible: true,
+				blocking: false,
+				consumers: usedBy(caller),
+			},
+		};
+	}
+
+	/**
+	 * Apply stops, as it did before the list existed. The result is the same with and without a
+	 * preview, and nothing changes on this instance.
+	 */
+	async function expectBlocked(user: User, workflow: { id: string }) {
+		const before = await snapshotApplyState();
+		const direct = await service.applyProjectSelection(alpha.id, user, {
+			workflowIds: [workflow.id],
+		});
+		const preview = await loadApplyPreview(alpha.id, user);
+		const reviewed = await service.applyProjectSelection(alpha.id, user, {
+			workflowIds: [workflow.id],
+			...applyOf(preview),
+		});
+
+		assert(direct.status === 'blocked');
+		expect(reviewed).toEqual(direct);
+		const { movedWorkflows, movedFolders, ...check } = preview.check;
+		expect(direct.check).toEqual(check);
+		expect(await snapshotApplyState()).toEqual(before);
+		return preview.check;
+	}
+
+	/**
+	 * Exports two workflows of Alpha that use the same workflow, then empties them here, so that
+	 * an Apply writes their references again.
+	 */
+	async function exportCallers(build: (name: string) => Promise<WorkflowEntity>) {
+		const callers = [await build('First caller'), await build('Second caller')] as const;
+		await exportPackageToRemote(remote);
+		for (const { id } of callers) {
+			await Container.get(WorkflowRepository).update(id, { nodes: [], settings: {} });
+		}
+		return callers;
+	}
+
+	/**
+	 * Apply does not check a workflow reference, as before the list existed. It writes each caller
+	 * as the branch holds it, with and without a preview. Returns the check before the Apply.
+	 */
+	async function expectApplied(user: User, [first, second]: readonly WorkflowEntity[]) {
+		const workflows = Container.get(WorkflowRepository);
+		const credentialCount = await Container.get(CredentialsRepository).count();
+		const publishState = async () =>
+			(await workflows.find({ order: { id: 'ASC' } })).map(({ id, active, activeVersionId }) => ({
+				id,
+				active,
+				activeVersionId,
+			}));
+		const published = await publishState();
+
+		const before = await loadApplyPreview(alpha.id, user);
+		const direct = await service.applyProjectSelection(alpha.id, user, {
+			workflowIds: [first.id],
+		});
+		const reviewed = await service.applyProjectSelection(alpha.id, user, {
+			workflowIds: [second.id],
+			...applyOf(await loadApplyPreview(alpha.id, user)),
+		});
+
+		assert(direct.status === 'applied' && reviewed.status === 'applied');
+		expect(direct.counts.workflows).toMatchObject({ created: 0, updated: 1 });
+		expect(reviewed.counts).toEqual(direct.counts);
+		for (const authored of [first, second]) {
+			const landed = await workflows.findOneByOrFail({ id: authored.id });
+			expect(landed.nodes).toEqual(authored.nodes);
+			expect(landed.settings?.errorWorkflow).toBe(authored.settings?.errorWorkflow);
+		}
+		expect(await Container.get(CredentialsRepository).count()).toBe(credentialCount);
+		expect(await publishState()).toEqual(published);
+		return before.check;
+	}
+
+	it('lists a missing credential of the project itself, and stops the Apply as before', async () => {
+		const credential = await saveHeaderCredential('Alpha key', alpha);
+		const workflow = await createWorkflow(
+			{ name: 'Sync', nodes: [headerAuthNode(credential)], connections: {} },
+			alpha,
+		);
+		await exportPackageToRemote(remote);
+		await Container.get(CredentialsRepository).delete(credential.id);
+
+		const check = await expectBlocked(owner, workflow);
+
+		expect(check.missingBindings).toEqual([
+			expect.objectContaining({
+				kind: 'credential',
+				sourceId: credential.id,
+				ownerProject: { id: alpha.id, name: alpha.name },
+			}),
+		]);
+		expect(check.missingDependencies).toEqual([
+			{
+				kind: 'credential',
+				id: credential.id,
+				name: 'Alpha key',
+				credentialType: 'httpHeaderAuth',
+				group: 'needs-action',
+				reason: 'not-on-instance',
+				accessible: true,
+				blocking: true,
+				consumers: usedBy(workflow),
+			},
+		]);
+		// A user with access to Alpha only reads the same check.
+		expect(await expectBlocked(await createAlphaApplier(), workflow)).toEqual(check);
+	});
+
+	it('lists a missing credential of another project by the access of the user, and never names that project to a user without access', async () => {
+		const credential = await saveHeaderCredential('CRM key', beta);
+		await shareCredentialWithProjects(credential, [alpha]);
+		const workflow = await createWorkflow(
+			{ name: 'Sync', nodes: [headerAuthNode(credential)], connections: {} },
+			alpha,
+		);
+		await exportPackageToRemote(remote);
+		await Container.get(CredentialsRepository).delete(credential.id);
+		const entry = {
+			kind: 'credential',
+			id: credential.id,
+			name: 'CRM key',
+			credentialType: 'httpHeaderAuth',
+			reason: 'not-on-instance',
+			blocking: true,
+			consumers: usedBy(workflow),
+		};
+
+		const withAccess = await expectBlocked(owner, workflow);
+
+		expect(withAccess.missingDependencies).toEqual([
+			{ ...entry, group: 'needs-action', accessible: true },
+		]);
+		expect(withAccess.missingBindings).toEqual([
+			expect.objectContaining({
+				kind: 'credential',
+				sourceId: credential.id,
+				ownerProject: { id: beta.id, name: beta.name },
+			}),
+		]);
+
+		const applier = await createAlphaApplier();
+		const withoutAccess = await expectBlocked(applier, workflow);
+
+		expect(withoutAccess.missingDependencies).toEqual([
+			{ ...entry, group: 'outside-access', accessible: false },
+		]);
+		expect(withoutAccess.missingBindings).toEqual([]);
+		expect(withoutAccess.conflicts).toEqual([]);
+		expectNotNamed(beta, ...(await readPreviewAndBlocked(applier, workflow)));
+	});
+
+	it('lists a missing credential without an owner project on the branch, and reports no conflict', async () => {
+		const credential = await saveCredential(
+			{ name: 'My key', type: 'httpHeaderAuth', data: { name: 'X-Token', value: 'secret' } },
+			{ user: owner, role: 'credential:owner' },
+		);
+		const workflow = await createWorkflow(
+			{ name: 'Sync', nodes: [headerAuthNode(credential)], connections: {} },
+			alpha,
+		);
+		await exportPackageToRemote(remote);
+		await Container.get(CredentialsRepository).delete(credential.id);
+
+		const check = await expectBlocked(owner, workflow);
+
+		expect(check).toMatchObject({ missingBindings: [], accessRequirements: [], conflicts: [] });
+		expect(check.missingDependencies).toEqual([
+			{
+				kind: 'credential',
+				id: credential.id,
+				name: 'My key',
+				credentialType: 'httpHeaderAuth',
+				group: 'outside-access',
+				reason: 'not-on-branch',
+				accessible: false,
+				blocking: true,
+				consumers: usedBy(workflow),
+			},
+		]);
+	});
+
+	it('lists a missing credential of a project that this instance lacks by the scope to create projects', async () => {
+		const credential = await saveHeaderCredential('CRM key', beta);
+		await shareCredentialWithProjects(credential, [alpha]);
+		const workflow = await createWorkflow(
+			{ name: 'Sync', nodes: [headerAuthNode(credential)], connections: {} },
+			alpha,
+		);
+		await exportPackageToRemote(remote);
+		await Container.get(CredentialsRepository).delete(credential.id);
+		await projectRepository.delete(beta.id);
+		const entry = {
+			kind: 'credential',
+			id: credential.id,
+			name: 'CRM key',
+			credentialType: 'httpHeaderAuth',
+			reason: 'not-on-instance',
+			blocking: true,
+			consumers: usedBy(workflow),
+		};
+
+		// A user who can create projects can create the owner project, then the credential.
+		const withScope = await expectBlocked(await createAlphaApplier(['project:create']), workflow);
+
+		expect(withScope.missingDependencies).toEqual([
+			{ ...entry, group: 'needs-action', accessible: true },
+		]);
+		expect(withScope.missingBindings).toEqual([
+			expect.objectContaining({
+				kind: 'credential',
+				sourceId: credential.id,
+				ownerProject: { id: beta.id, name: beta.name },
+			}),
+		]);
+
+		const applier = await createAlphaApplier();
+		const withoutScope = await expectBlocked(applier, workflow);
+
+		expect(withoutScope.missingDependencies).toEqual([
+			{ ...entry, group: 'outside-access', accessible: false },
+		]);
+		expect(withoutScope).toMatchObject({ missingBindings: [], conflicts: [] });
+		expectNotNamed(beta, ...(await readPreviewAndBlocked(applier, workflow)));
+	});
+
+	it('lists a missing credential outside the access of the user for an Apply of the whole instance', async () => {
+		const credential = await saveHeaderCredential('CRM key', beta);
+		await shareCredentialWithProjects(credential, [alpha]);
+		const workflow = await createWorkflow(
+			{ name: 'Sync', nodes: [headerAuthNode(credential)], connections: {} },
+			alpha,
+		);
+		await exportPackageToRemote(remote);
+		await Container.get(CredentialsRepository).delete(credential.id);
+		// The Apply of the whole instance needs every project. The user cannot create a credential
+		// in the owner project of the credential.
+		const applier = await createAlphaApplier();
+		await linkWithScopes(applier, beta, APPLY_SCOPES);
+		const before = await snapshotApplyState();
+
+		const preview = await changeService().getInstanceApplyPreview(applier, environments.apply.id);
+		const blocked = await service.apply(environments.apply.id, applier);
+
+		assert(preview.check && blocked.status === 'blocked');
+		for (const check of [preview.check, blocked.check]) {
+			expect(check.missingDependencies).toEqual([
+				{
+					kind: 'credential',
+					id: credential.id,
+					name: 'CRM key',
+					credentialType: 'httpHeaderAuth',
+					group: 'outside-access',
+					reason: 'not-on-instance',
+					accessible: false,
+					blocking: true,
+					consumers: usedBy(workflow),
+				},
+			]);
+			// The binding names the owner project and holds the expressions of the credential.
+			expect(check.missingBindings).toEqual([]);
+		}
+		expect(await snapshotApplyState()).toEqual(before);
+	});
+
+	it('lists a credential that the project cannot use and a credential of another type, with their reasons', async () => {
+		const unshared = await saveHeaderCredential('Beta key', beta);
+		const retyped = await saveHeaderCredential('Alpha key', alpha);
+		const workflow = await createWorkflow(
+			{
+				name: 'Sync',
+				nodes: [headerAuthNode(unshared), headerAuthNode(retyped)],
+				connections: {},
+			},
+			alpha,
+		);
+		await exportPackageToRemote(remote);
+		await Container.get(CredentialsRepository).update(retyped.id, { type: 'httpBasicAuth' });
+
+		const check = await expectBlocked(owner, workflow);
+
+		expect(check.missingBindings).toEqual([]);
+		expect(check.accessRequirements).toEqual([
+			expect.objectContaining({ code: 'access-required', sourceId: unshared.id }),
+		]);
+		expect(check.conflicts).toEqual([
+			expect.objectContaining({ code: 'type-mismatch', sourceId: retyped.id }),
+		]);
+		const listed = {
+			kind: 'credential',
+			credentialType: 'httpHeaderAuth',
+			group: 'needs-action',
+			accessible: true,
+			blocking: true,
+			consumers: usedBy(workflow),
+		};
+		expect(check.missingDependencies).toEqual(
+			[
+				{ ...listed, id: unshared.id, name: 'Beta key', reason: 'not-shared' },
+				{ ...listed, id: retyped.id, name: 'Alpha key', reason: 'type-mismatch' },
+			].sort(byId),
+		);
+	});
+
+	it('lists a sub-workflow that is not on this instance, and applies as before', async () => {
+		const helper = await createWorkflow(
+			{ name: 'Helper', nodes: [], connections: {}, settings: { callerPolicy: 'any' } },
+			beta,
+		);
+		const callers = await exportCallers(
+			async (name) =>
+				await createWorkflow(
+					{ name, nodes: [executeWorkflowNode(helper.id)], connections: {} },
+					alpha,
+				),
+		);
+		await Container.get(WorkflowRepository).delete(helper.id);
+		const applier = await createAlphaApplier();
+		const entry = {
+			kind: 'workflow',
+			id: helper.id,
+			name: 'Helper',
+			reason: 'not-on-instance',
+			blocking: false,
+			consumers: usedBy(...callers),
+		};
+
+		const withoutAccess = await loadApplyPreview(alpha.id, applier);
+		const check = await expectApplied(owner, callers);
+
+		// The branch holds the sub-workflow in Beta, so the access to Beta decides the group.
+		expect(check.missingDependencies).toEqual([
+			{ ...entry, group: 'needs-action', accessible: true },
+		]);
+		expect(withoutAccess.check.missingDependencies).toEqual([
+			{ ...entry, group: 'outside-access', accessible: false },
+		]);
+		expectNotNamed(beta, withoutAccess);
+		expect(check).toMatchObject({ missingBindings: [], accessRequirements: [], conflicts: [] });
+	});
+
+	it('lists a sub-workflow that the branch archives for a selection with it, and applies as before', async () => {
+		const helper = await createWorkflow(
+			{ name: 'Helper', nodes: [], connections: {}, isArchived: true },
+			alpha,
+		);
+		const callers = await exportCallers(
+			async (name) =>
+				await createWorkflow(
+					{ name, nodes: [executeWorkflowNode(helper.id)], connections: {} },
+					alpha,
+				),
+		);
+		// Only an Apply that includes the sub-workflow archives it here.
+		await Container.get(WorkflowRepository).update(helper.id, { isArchived: false });
+
+		const check = await expectApplied(await createAlphaApplier(), callers);
+
+		expect(check.missingDependencies).toEqual([
+			{
+				kind: 'workflow',
+				id: helper.id,
+				name: 'Helper',
+				group: 'needs-action',
+				reason: 'archived',
+				accessible: true,
+				blocking: false,
+				condition: 'target-selected',
+				consumers: usedBy(...callers),
+			},
+		]);
+	});
+
+	it('lists a sub-workflow that the branch adds only for a selection without it, and applies each selection as before', async () => {
+		const { helper, caller, entry, blockedOn, unblock, apply } = await exportCallerOfOwnHelper();
+		const workflows = Container.get(WorkflowRepository);
+		await workflows.delete(helper.id);
+		const conditional = { ...entry, condition: 'target-not-selected' };
+
+		// The preview covers every selection. The result of an Apply covers its selection.
+		expect(workflowEntries((await loadApplyPreview(alpha.id)).check)).toEqual([conditional]);
+		expect(await blockedOn([caller.id])).toEqual([entry]);
+		expect(await blockedOn([caller.id, helper.id])).toEqual([]);
+
+		await unblock();
+		expect((await loadApplyPreview(alpha.id)).check.missingDependencies).toEqual([conditional]);
+		const overApi = await testServer
+			.publicApiAgentFor(owner)
+			.get(`/promotions/projects/${alpha.id}/changes/apply`)
+			.expect(200);
+		expect(overApi.body.check.missingDependencies).toEqual([conditional]);
+
+		// The Apply does not check the call, so it writes a call to a workflow that is not here.
+		expect(await apply([caller.id])).toMatchObject({ created: 0, updated: 1 });
+		expect((await workflows.findOneByOrFail({ id: caller.id })).nodes).toEqual(caller.nodes);
+		expect(await workflows.existsBy({ id: helper.id })).toBe(false);
+
+		expect(await apply([caller.id, helper.id])).toMatchObject({ created: 1 });
+		expect(await workflows.existsBy({ id: helper.id })).toBe(true);
+		expect((await loadApplyPreview(alpha.id)).check.missingDependencies).toEqual([]);
+	});
+
+	it('lists a sub-workflow that the branch lacks only for a selection that deletes it, and applies each selection as before', async () => {
+		const { helper, caller, entry, blockedOn, unblock, apply } = await exportCallerOfOwnHelper();
+		const workflows = Container.get(WorkflowRepository);
+		await removeFromBranch(helper.id);
+		const conditional = { ...entry, condition: 'target-selected' };
+
+		// The user can read the project of the deleted workflow, so the user can act on the entry.
+		expect(workflowEntries((await loadApplyPreview(alpha.id)).check)).toEqual([conditional]);
+		expect(await blockedOn([caller.id])).toEqual([]);
+		expect(await blockedOn([caller.id, helper.id])).toEqual([entry]);
+
+		await unblock();
+		expect((await loadApplyPreview(alpha.id)).check.missingDependencies).toEqual([conditional]);
+
+		expect(await apply([caller.id])).toMatchObject({ created: 0, updated: 1 });
+		expect((await workflows.findOneByOrFail({ id: caller.id })).nodes).toEqual(caller.nodes);
+		expect(await workflows.existsBy({ id: helper.id })).toBe(true);
+		expect((await loadApplyPreview(alpha.id)).check.missingDependencies).toEqual([conditional]);
+
+		// The Apply does not check the call, so it deletes a workflow that the caller still calls.
+		await apply([helper.id]);
+		expect(await workflows.existsBy({ id: helper.id })).toBe(false);
+		// Now neither this instance nor the branch holds the workflow, for every selection.
+		expect((await loadApplyPreview(alpha.id)).check.missingDependencies).toEqual([
+			{ ...entry, group: 'outside-access', reason: 'not-on-branch', accessible: false },
+		]);
+	});
+
+	it('lists a sub-workflow that this instance archives, and changes the preview revision with the list', async () => {
+		const helper = await createWorkflow(
+			{ name: 'Helper', nodes: [], connections: {}, settings: { callerPolicy: 'any' } },
+			beta,
+		);
+		const callers = await exportCallers(
+			async (name) =>
+				await createWorkflow(
+					{ name, nodes: [executeWorkflowNode(helper.id)], connections: {} },
+					alpha,
+				),
+		);
+		const applier = await createAlphaApplier();
+		const usable = await loadApplyPreview(alpha.id, applier);
+		expect(usable.check.missingDependencies).toEqual([]);
+		expect((await loadApplyPreview(alpha.id, applier)).revision).toBe(usable.revision);
+
+		// The name on this instance belongs to a workflow that the user cannot read.
+		await Container.get(WorkflowRepository).update(helper.id, {
+			isArchived: true,
+			name: 'Name on this instance',
+		});
+
+		const archived = await loadApplyPreview(alpha.id, applier);
+		expect(archived.check.missingDependencies).toEqual([
+			{
+				kind: 'workflow',
+				id: helper.id,
+				name: 'Helper',
+				group: 'outside-access',
+				reason: 'archived',
+				accessible: false,
+				blocking: false,
+				consumers: usedBy(...callers),
+			},
+		]);
+		expectNotNamed(beta, archived);
+		expect(JSON.stringify(archived)).not.toContain('Name on this instance');
+		// Only the list changed, and an Apply that reviewed the old list stops.
+		expect(archived.resources).toEqual(usable.resources);
+		expect(archived.revision).not.toBe(usable.revision);
+		expect(
+			await service.applyProjectSelection(alpha.id, applier, {
+				workflowIds: [callers[0].id],
+				...applyOf(usable),
+			}),
+		).toMatchObject({ status: 'preview-changed' });
+
+		const check = await expectApplied(owner, callers);
+
+		expect(check.missingDependencies).toEqual([
+			expect.objectContaining({ id: helper.id, group: 'needs-action', accessible: true }),
+		]);
+	});
+
+	it('lists a sub-workflow whose caller policy refuses the workflow, and applies as before', async () => {
+		// Without a policy of its own, a sub-workflow accepts only the workflows of its project.
+		const helper = await createWorkflow({ name: 'Helper', nodes: [], connections: {} }, beta);
+		const callers = await exportCallers(
+			async (name) =>
+				await createWorkflow(
+					{ name, nodes: [executeWorkflowNode(helper.id)], connections: {} },
+					alpha,
+				),
+		);
+
+		const check = await expectApplied(owner, callers);
+
+		expect(check.missingDependencies).toEqual([
+			{
+				kind: 'workflow',
+				id: helper.id,
+				name: 'Helper',
+				group: 'needs-action',
+				reason: 'caller-policy',
+				accessible: true,
+				blocking: false,
+				consumers: usedBy(...callers),
+			},
+		]);
+	});
+
+	it('lists an error workflow that is not on this instance, and applies as before', async () => {
+		const handler = await createWorkflow({ name: 'Handler', nodes: [], connections: {} }, beta);
+		const callers = await exportCallers(
+			async (name) =>
+				await createWorkflow(
+					{ name, nodes: [], connections: {}, settings: { errorWorkflow: handler.id } },
+					alpha,
+				),
+		);
+		await Container.get(WorkflowRepository).delete(handler.id);
+
+		const check = await expectApplied(owner, callers);
+
+		expect(check.missingDependencies).toEqual([
+			{
+				kind: 'workflow',
+				id: handler.id,
+				name: 'Handler',
+				group: 'needs-action',
+				reason: 'not-on-instance',
+				accessible: true,
+				blocking: false,
+				consumers: usedBy(...callers),
+			},
+		]);
+	});
+
+	it('lists an error workflow whose caller policy refuses the workflow, and applies as before', async () => {
+		// Without a policy of its own, an error workflow accepts only the workflows of its project.
+		const handler = await createWorkflow({ name: 'Handler', nodes: [], connections: {} }, beta);
+		const callers = await exportCallers(
+			async (name) =>
+				await createWorkflow(
+					{ name, nodes: [], connections: {}, settings: { errorWorkflow: handler.id } },
+					alpha,
+				),
+		);
+
+		const check = await expectApplied(owner, callers);
+
+		expect(check.missingDependencies).toEqual([
+			{
+				kind: 'workflow',
+				id: handler.id,
+				name: 'Handler',
+				group: 'needs-action',
+				reason: 'caller-policy',
+				accessible: true,
+				blocking: false,
+				consumers: usedBy(...callers),
+			},
+		]);
+	});
+
+	it('lists nothing when this instance holds every dependency in a usable state', async () => {
+		const credential = await saveHeaderCredential('CRM key', beta);
+		await shareCredentialWithProjects(credential, [alpha]);
+		const helper = await createWorkflow(
+			{ name: 'Helper', nodes: [], connections: {}, settings: { callerPolicy: 'any' } },
+			beta,
+		);
+		const ownHelper = await createWorkflow({ name: 'Own helper', nodes: [] }, alpha);
+		const handler = await createWorkflow(
+			{ name: 'Handler', nodes: [], connections: {}, settings: { callerPolicy: 'any' } },
+			beta,
+		);
+		const callers = await exportCallers(
+			async (name) =>
+				await createWorkflow(
+					{
+						name,
+						nodes: [
+							headerAuthNode(credential),
+							executeWorkflowNode(helper.id),
+							executeWorkflowNode(ownHelper.id),
+						],
+						connections: {},
+						settings: { errorWorkflow: handler.id },
+					},
+					alpha,
+				),
+		);
+
+		const check = await expectApplied(await createAlphaApplier(), callers);
+
+		expect(check).toMatchObject({
+			missingBindings: [],
+			accessRequirements: [],
+			conflicts: [],
+			missingDependencies: [],
+		});
+	});
+
+	it('gives the list to an API user, for a project Apply and for an Apply of the whole instance', async () => {
+		const credential = await saveHeaderCredential('CRM key', beta);
+		await shareCredentialWithProjects(credential, [alpha]);
+		const helper = await createWorkflow({ name: 'Helper', nodes: [], connections: {} }, beta);
+		const workflow = await createWorkflow(
+			{
+				name: 'Sync',
+				nodes: [headerAuthNode(credential), executeWorkflowNode(helper.id)],
+				connections: {},
+			},
+			alpha,
+		);
+		await exportPackageToRemote(remote);
+		await Container.get(CredentialsRepository).delete(credential.id);
+		const agent = testServer.publicApiAgentFor(owner);
+		const before = await snapshotApplyState();
+		const missingDependencies = [
+			{
+				kind: 'credential',
+				id: credential.id,
+				name: 'CRM key',
+				credentialType: 'httpHeaderAuth',
+				group: 'needs-action',
+				reason: 'not-on-instance',
+				accessible: true,
+				blocking: true,
+				consumers: usedBy(workflow),
+			},
+			{
+				kind: 'workflow',
+				id: helper.id,
+				name: 'Helper',
+				group: 'needs-action',
+				reason: 'caller-policy',
+				accessible: true,
+				blocking: false,
+				consumers: usedBy(workflow),
+			},
+		];
+
+		const projectPreview = await agent
+			.get(`/promotions/projects/${alpha.id}/changes/apply`)
+			.expect(200);
+		const projectApply = await agent
+			.post(`/promotions/projects/${alpha.id}/apply`)
+			.send({ workflowIds: [workflow.id] })
+			.expect(200);
+		const instancePreview = await agent
+			.get(`/promotions/environments/${environments.apply.id}/changes`)
+			.expect(200);
+		const instanceApply = await agent
+			.post(`/promotions/environments/${environments.apply.id}/apply`)
+			.send({})
+			.expect(200);
+
+		expect(projectPreview.body.check.missingDependencies).toEqual(missingDependencies);
+		expect(instancePreview.body.check.missingDependencies).toEqual(missingDependencies);
+		for (const { body } of [projectApply, instanceApply]) {
+			expect(body.status).toBe('blocked');
+			expect(body.check.missingDependencies).toEqual(missingDependencies);
+		}
+		expect(await snapshotApplyState()).toEqual(before);
+
+		// With the credential on this instance, only the entry that does not stop the Apply is left.
+		await agent
+			.post('/credentials')
+			.send({
+				id: credential.id,
+				name: credential.name,
+				type: credential.type,
+				projectId: alpha.id,
+				data: { name: 'X-Token', value: 'target-secret' },
+			})
+			.expect(200);
+
+		const afterCreate = await agent
+			.get(`/promotions/environments/${environments.apply.id}/changes`)
+			.expect(200);
+		expect(afterCreate.body.check.missingDependencies).toEqual([missingDependencies[1]]);
+		expect(afterCreate.body.revision).not.toBe(instancePreview.body.revision);
+		const applied = await agent
+			.post(`/promotions/environments/${environments.apply.id}/apply/continue`)
+			.send({
+				expectedSource: { ...afterCreate.body.source, commitSha: afterCreate.body.commitSha },
+				expectedPreviewRevision: afterCreate.body.revision,
+			})
+			.expect(200);
+		expect(applied.body.status).toBe('applied');
+	});
+});
+
 describe('Create the projects of the Apply package that are missing here', () => {
 	it('promotes an empty project, creates it here, and has nothing left to apply', async () => {
 		const remote = await createRemote();
@@ -2493,8 +3472,7 @@ describe('Create the projects of the Apply package that are missing here', () =>
 		await service.clone(environments.apply.id, owner);
 		const project = await createTeamProject('Orders', owner);
 		await projectRepository.update(project.id, { description: 'Order handling' });
-		const promoteProject = async () =>
-			await service.promoteProjectSelection(project.id, owner, { canExportVariableValues: true });
+		const promoteProject = async () => await service.promoteProjectSelection(project.id, owner, {});
 
 		// The branch has no package yet.
 		await promoteProject();
@@ -2622,9 +3600,13 @@ describe('Apply a project selection over the public API', () => {
 	it('returns blocked, then applies through Continue once the bindings exist', async () => {
 		const { project, workflow, credential, variable } = await prepareBindingApply();
 		const agent = testServer.publicApiAgentFor(owner);
+		// A pipeline key needs only promotions:apply. The importer checks the role of the key owner.
+		const applyOnly = testServer.publicApiAgentFor(
+			await createOwnerWithApiKey({ scopes: ['promotions:apply'] }),
+		);
 		const before = await snapshotApplyState();
 
-		const blockedResponse = await agent
+		const blockedResponse = await applyOnly
 			.post(`/promotions/projects/${project.id}/apply`)
 			.send({ workflowIds: [workflow.id] });
 		expect(blockedResponse.status, blockedResponse.text).toBe(200);
@@ -2652,7 +3634,7 @@ describe('Apply a project selection over the public API', () => {
 		await createVariable(variable.key, 'target value');
 
 		const result = (
-			await agent
+			await applyOnly
 				.post(`/promotions/projects/${project.id}/apply/continue`)
 				.send({
 					workflowIds: [workflow.id],
@@ -3058,7 +4040,6 @@ describe('Promote a project selection — branch effects', () => {
 			await service.promoteProjectSelection(project.id, owner, {
 				workflowIds: [workflowId],
 				commitMessage: 'Promote selection',
-				canExportVariableValues: true,
 			});
 
 		await promoteWorkflow(workflows[0].id);
@@ -3084,6 +4065,147 @@ describe('Promote a project selection — branch effects', () => {
 		);
 	});
 
+	it('promotes a credential on its own under its owner project and then lists no change', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.promote.id, owner);
+		const { project } = await setupProjectWithWorkflows('Platform', []);
+		const credential = await saveCredential(
+			{ name: 'CRM key', type: 'httpHeaderAuth', data: { name: 'X-Key', value: 'secret' } },
+			{ project, role: 'credential:owner' },
+		);
+
+		const before = await changeService().getPreview(owner, project.id, 'promote');
+		expect(before.resources).toContainEqual(
+			expect.objectContaining({
+				key: `credential:${credential.id}`,
+				change: 'added',
+				selectable: true,
+				parentKey: `project:${project.id}`,
+			}),
+		);
+
+		await service.promoteProjectSelection(project.id, owner, {
+			credentialIds: [credential.id],
+			commitMessage: 'Promote credential',
+		});
+
+		const { dir } = await inspectBranch(remote.bareDir);
+		const [onBranch] = await readBranchEntities(dir, PACKAGE_ENTITY_LAYOUT.credentials.fileName);
+		expect(onBranch).toMatchObject({ id: credential.id, name: 'CRM key' });
+		expect(onBranch.target).toMatch(new RegExp(`^projects/[^/]+-${project.id}/credentials/`));
+		expect(
+			await readFile(path.join(dir, 'n8n', onBranch.target, 'credential.json'), 'utf-8'),
+		).not.toContain('secret');
+
+		const after = await changeService().getPreview(owner, project.id, 'promote');
+		expect(after.resources.find(({ type }) => type === 'credential')).toBeUndefined();
+	});
+
+	it('promotes a project credential that no workflow uses with the whole instance', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.promote.id, owner);
+		const { project } = await setupProjectWithWorkflows('Platform', []);
+		const credential = await saveCredential(
+			{ name: 'CRM key', type: 'httpHeaderAuth', data: { name: '={{ $vars.HEADER }}' } },
+			{ project, role: 'credential:owner' },
+		);
+
+		await service.promote(environments.promote.id, owner, { commitMessage: 'Promote all' });
+
+		const { dir } = await inspectBranch(remote.bareDir);
+		const [onBranch] = await readBranchEntities(dir, PACKAGE_ENTITY_LAYOUT.credentials.fileName);
+		expect(onBranch).toMatchObject({ id: credential.id });
+		const file = jsonParse<{ data?: Record<string, string> }>(
+			await readFile(path.join(dir, 'n8n', onBranch.target, 'credential.json'), 'utf-8'),
+		);
+		expect(file.data).toEqual({ name: '={{ $vars.HEADER }}' });
+		const preview = await changeService().getPreview(owner, project.id, 'promote');
+		expect(preview.resources.find(({ type }) => type === 'credential')).toBeUndefined();
+	});
+
+	it('lists a changed expression of a promoted credential, but not a changed secret', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.promote.id, owner);
+		const { project } = await setupProjectWithWorkflows('Platform', []);
+		const credential = await saveCredential(
+			{ name: 'CRM key', type: 'httpHeaderAuth', data: { name: 'X-Key', value: 'secret' } },
+			{ project, role: 'credential:owner' },
+		);
+		await service.promoteProjectSelection(project.id, owner, {
+			credentialIds: [credential.id],
+			commitMessage: 'Promote credential',
+		});
+		const setData = async (data: Record<string, string>) => {
+			const repository = Container.get(CredentialsRepository);
+			const row = await repository.findOneByOrFail({ id: credential.id });
+			Object.assign(row, { data });
+			await encryptCredentialData(row);
+			await repository.update({ id: credential.id }, { data: row.data });
+		};
+		const row = async () =>
+			(await changeService().getPreview(owner, project.id, 'promote')).resources.find(
+				({ type }) => type === 'credential',
+			);
+
+		await setData({ name: 'X-Key', value: 'another secret' });
+		expect(await row()).toBeUndefined();
+
+		await setData({ name: 'X-Key', value: '={{ $vars.CRM_TOKEN }}' });
+		expect(await row()).toMatchObject({ key: `credential:${credential.id}`, change: 'modified' });
+	});
+
+	it('promotes a credential that holds no values', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.promote.id, owner);
+		const { project } = await setupProjectWithWorkflows('Platform', []);
+		const credential = await saveCredential(
+			{ name: 'Empty key', type: 'httpHeaderAuth', data: {} },
+			{ project, role: 'credential:owner' },
+		);
+
+		const before = await changeService().getPreview(owner, project.id, 'promote');
+		expect(before.resources).toContainEqual(
+			expect.objectContaining({
+				key: `credential:${credential.id}`,
+				change: 'added',
+				selectable: true,
+			}),
+		);
+
+		await service.promoteProjectSelection(project.id, owner, {
+			credentialIds: [credential.id],
+			commitMessage: 'Promote credential',
+		});
+
+		const { dir } = await inspectBranch(remote.bareDir);
+		const [onBranch] = await readBranchEntities(dir, PACKAGE_ENTITY_LAYOUT.credentials.fileName);
+		expect(onBranch).toMatchObject({ id: credential.id, name: 'Empty key' });
+		const after = await changeService().getPreview(owner, project.id, 'promote');
+		expect(after.resources.find(({ type }) => type === 'credential')).toBeUndefined();
+	});
+
+	it('refuses to promote a credential that another project owns', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.promote.id, owner);
+		const { project } = await setupProjectWithWorkflows('Sales', []);
+		const platform = await createTeamProject('Platform', owner);
+		const credential = await saveCredential(
+			{ name: 'CRM key', type: 'httpHeaderAuth', data: { name: 'X-Key', value: 'secret' } },
+			{ project: platform, role: 'credential:owner' },
+		);
+
+		await expect(
+			service.promoteProjectSelection(project.id, owner, {
+				credentialIds: [credential.id],
+			}),
+		).rejects.toThrow(BadRequestError);
+	});
+
 	it.each(['n8n', 'n8n/manifest.json'])(
 		'restores committed %s that the local copy lost before it pushes a selection',
 		async (lostPath) => {
@@ -3095,7 +4217,6 @@ describe('Promote a project selection — branch effects', () => {
 				await service.promoteProjectSelection(project.id, owner, {
 					workflowIds: [workflowId],
 					commitMessage: 'Promote selection',
-					canExportVariableValues: true,
 				});
 			await promoteWorkflow(workflows[0].id);
 
@@ -3123,7 +4244,6 @@ describe('Promote a project selection — branch effects', () => {
 				await service.promoteProjectSelection(project.id, owner, {
 					workflowIds: [workflowId],
 					commitMessage: 'Promote selection',
-					canExportVariableValues: true,
 				});
 			await promoteWorkflow(workflows[0].id);
 			// Without a remote branch, the reset cannot restore the lost files.
@@ -3151,7 +4271,6 @@ describe('Promote a project selection — branch effects', () => {
 		const request = {
 			workflowIds: [workflows[0].id],
 			commitMessage: 'Add w1',
-			canExportVariableValues: true,
 		};
 
 		// The remote refuses the push, so the promote commits and then rolls the commit back.
@@ -3196,8 +4315,8 @@ describe('Promote a project selection — branch effects', () => {
 		const result = await service.promoteProjectSelection(project.id, owner, {
 			workflowIds: [workflows[0].id],
 			commitMessage: 'Add w1',
-			canExportVariableValues: true,
 		});
+		expectPushed(result);
 
 		const remoteGit = createFixtureGit(remote.bareDir);
 		expect((await remoteGit.revparse([`${result.git.branchName}^`])).trim()).toBe(baseCommit);
@@ -3219,7 +4338,7 @@ describe('Promote a project selection — branch effects', () => {
 		const { project, workflows } = await setupProjectWithWorkflows('Orders', ['w1', 'w2', 'w3']);
 		await exportPackageToRemote(remote);
 
-		await Container.get(AgentRepository).save({
+		await createAgent({
 			id: 'uT9LdQx7rK2MvB4f',
 			name: 'Local Agent',
 			projectId: project.id,
@@ -3229,8 +4348,8 @@ describe('Promote a project selection — branch effects', () => {
 		const result = await service.promoteProjectSelection(project.id, owner, {
 			workflowIds: [w4.id],
 			commitMessage: 'Add w4',
-			canExportVariableValues: true,
 		});
+		expectPushed(result);
 
 		const { dir } = await inspectBranch(remote.bareDir);
 		const onBranch = await readBranchEntities(dir, 'workflow.json');
@@ -3247,36 +4366,34 @@ describe('Promote a project selection — branch effects', () => {
 		);
 	});
 
-	it('pushes a branched selection to a new branch and leaves the base untouched', async () => {
+	it('pushes a selection to a new branch while approval is always required, also through an API key, and to the base branch again when configured', async () => {
 		const remote = await createRemote();
-		const environments = await createInstanceEnvironments(
-			remote.bareDir,
-			{ apply: 'main', promote: 'main' },
-			true,
-		);
+		// The environment itself pushes to the base branch.
+		const environments = await createInstanceEnvironments(remote.bareDir);
 		await service.clone(environments.promote.id, owner);
 
 		const { project, workflows } = await setupProjectWithWorkflows('Orders', ['w1', 'w2']);
-		// A full promote seeds a branch. Merge it into the base, so a later selection
-		// has a package to build on.
-		const full = await service.promote(environments.promote.id, owner, {
-			canExportVariableValues: true,
-			commitMessage: 'Full promote',
-			force: true,
+		const baseCommit = (await exportPackageToRemote(remote)).git.commitSha;
+
+		const settings = Container.get(PromotionSettingsService);
+		onTestFinished(async () => {
+			await settings.update(owner, { requireApproval: 'whenConfigured' });
 		});
-		await createFixtureGit(remote.bareDir).raw([
-			'update-ref',
-			'refs/heads/main',
-			full.git.commitSha,
-		]);
-		const baseCommit = full.git.commitSha;
+		await settings.update(owner, { requireApproval: 'alwaysRequired' });
 
 		const w3 = await createWorkflow({ name: 'w3', nodes: [], connections: {} }, project);
-		const result = await service.promoteProjectSelection(project.id, owner, {
-			workflowIds: [w3.id],
-			commitMessage: 'Add w3',
-			canExportVariableValues: true,
-		});
+		const agent = testServer.publicApiAgentFor(
+			await createOwnerWithApiKey({ scopes: ['promotions:promote'] }),
+		);
+		const promoteW3 = async () =>
+			await agent
+				.post(`/promotions/projects/${project.id}/promote`)
+				.send({ workflowIds: [w3.id], commitMessage: 'Add w3' });
+
+		const response = await promoteW3();
+		expect(response.status, JSON.stringify(response.body)).toBe(200);
+		const result = response.body as PromoteSelectionResultDto;
+		expectPushed(result);
 
 		const remoteGit = createFixtureGit(remote.bareDir);
 		expect(result.git.branchName).toMatch(
@@ -3293,6 +4410,13 @@ describe('Promote a project selection — branch effects', () => {
 		expect(workflowIds).toContain(w3.id);
 		for (const w of workflows) expect(workflowIds).toContain(w.id);
 		expect(result.counts.workflows).toBe(1);
+
+		// Back to "When configured": the environment pushes to its base branch again.
+		await settings.update(owner, { requireApproval: 'whenConfigured' });
+		const direct = (await promoteW3()).body as PromoteSelectionResultDto;
+		expectPushed(direct);
+		expect(direct.git.branchName).toBe('main');
+		expect((await remoteGit.revparse(['main'])).trim()).toBe(direct.git.commitSha);
 	});
 
 	it('updates only the selected workflow, leaving others untouched', async () => {
@@ -3330,7 +4454,6 @@ describe('Promote a project selection — branch effects', () => {
 		await service.promoteProjectSelection(project.id, owner, {
 			workflowIds: [workflows[1].id],
 			commitMessage: 'Update w2',
-			canExportVariableValues: true,
 		});
 
 		const { dir } = await inspectBranch(remote.bareDir);
@@ -3360,7 +4483,6 @@ describe('Promote a project selection — branch effects', () => {
 		await service.promoteProjectSelection(project.id, owner, {
 			workflowIds: [workflows[2].id],
 			commitMessage: 'Delete w3',
-			canExportVariableValues: true,
 		});
 
 		const { dir } = await inspectBranch(remote.bareDir);
@@ -3389,7 +4511,6 @@ describe('Promote a project selection — branch effects', () => {
 		await service.promoteProjectSelection(project.id, owner, {
 			workflowIds: [w4.id, workflows[2].id],
 			commitMessage: 'Add w4, delete w3',
-			canExportVariableValues: true,
 		});
 
 		const after = await inspectBranch(remote.bareDir);
@@ -3417,7 +4538,6 @@ describe('Promote a project selection — branch effects', () => {
 		await service.promoteProjectSelection(p1.id, owner, {
 			workflowIds: [p1w2.id],
 			commitMessage: 'Add p1-w2',
-			canExportVariableValues: true,
 		});
 
 		const workflowIds = (
@@ -3444,7 +4564,6 @@ describe('Promote a project selection — branch effects', () => {
 		await service.promoteProjectSelection(project.id, owner, {
 			workflowIds: [workflows[1].id],
 			commitMessage: 'Rename w2',
-			canExportVariableValues: true,
 		});
 
 		const { dir } = await inspectBranch(remote.bareDir);
@@ -3488,7 +4607,6 @@ describe('Promote a project selection — branch effects', () => {
 		await Container.get(WorkflowRepository).update(changed.id, { name: 'Changed locally' });
 		await service.promoteProjectSelection(project.id, owner, {
 			folderIds: [folder.id],
-			canExportVariableValues: true,
 		});
 
 		const { dir, git } = await inspectBranch(remote.bareDir);
@@ -3534,8 +4652,8 @@ describe('Promote a project selection', () => {
 		const w3 = await createWorkflow({ name: 'w3', nodes: [], connections: {} }, project);
 		const result = await service.promoteProjectSelection(project.id, owner, {
 			workflowIds: [w3.id],
-			canExportVariableValues: true,
 		});
+		expectPushed(result);
 
 		const remoteHead = (await createFixtureGit(remote.bareDir).revparse(['main'])).trim();
 		expect(result.git).toEqual({ commitSha: remoteHead, branchName: 'main' });
@@ -3559,7 +4677,6 @@ describe('Promote a project selection', () => {
 
 		await service.promoteProjectSelection(project.id, owner, {
 			workflowIds: [workflows[0].id],
-			canExportVariableValues: true,
 		});
 
 		const { dir } = await inspectBranch(remote.bareDir);
@@ -3588,7 +4705,6 @@ describe('Promote a project selection', () => {
 		// is written to the branch as archived rather than treated as a deletion.
 		await service.promoteProjectSelection(project.id, owner, {
 			workflowIds: [workflows[0].id, w3.id],
-			canExportVariableValues: true,
 		});
 
 		const { dir } = await inspectBranch(remote.bareDir);
@@ -3618,7 +4734,6 @@ describe('Promote a project selection', () => {
 		await expect(
 			service.promoteProjectSelection(orders.id, owner, {
 				workflowIds: [workflows[0].id],
-				canExportVariableValues: true,
 			}),
 		).rejects.toMatchObject({
 			httpStatusCode: 400,
@@ -3646,7 +4761,6 @@ describe('Promote a project selection', () => {
 		await expect(
 			service.promoteProjectSelection(orders.id, owner, {
 				workflowIds: [billingWorkflows[0].id],
-				canExportVariableValues: true,
 			}),
 		).rejects.toThrow('do not belong to the selected project');
 
@@ -3657,28 +4771,28 @@ describe('Promote a project selection', () => {
 describe('Promote from a clean checkout', () => {
 	/** Pauses the next export after it starts, then runs or fails it. */
 	const pauseNextExport = (outcome: 'run' | 'fail') => {
-		let exportStarted!: () => void;
-		const started = new Promise<void>((resolve) => (exportStarted = resolve));
-		let resume!: () => void;
-		const paused = new Promise<void>((resolve) => (resume = resolve));
+		const started = createDeferredPromise();
+		const paused = createDeferredPromise();
 		const exportPackage = packagesService.exportPackageToDirectory.bind(packagesService);
 		const spy = vi
 			.spyOn(packagesService, 'exportPackageToDirectory')
 			.mockImplementationOnce(async (...args) => {
-				exportStarted();
-				await paused;
+				started.resolve();
+				await paused.promise;
 				if (outcome === 'fail') throw new Error('The export failed');
 				return await exportPackage(...args);
 			});
-		return { started, resume, spy };
+		return { started: started.promise, resume: () => paused.resolve(), spy };
 	};
 
-	const promoteSelection = async (projectId: string, workflowId: string, commitMessage: string) =>
-		await service.promoteProjectSelection(projectId, owner, {
+	const promoteSelection = async (projectId: string, workflowId: string, commitMessage: string) => {
+		const result = await service.promoteProjectSelection(projectId, owner, {
 			workflowIds: [workflowId],
 			commitMessage,
-			canExportVariableValues: true,
 		});
+		expectPushed(result);
+		return result;
+	};
 
 	const committedPaths = async (bareDir: string, commitSha: string) =>
 		(await createFixtureGit(bareDir).raw(['show', '--name-only', '--format=', commitSha]))
@@ -3734,7 +4848,7 @@ describe('Promote from a clean checkout', () => {
 		);
 	});
 
-	it('keeps the commit of an interrupted branched promote off the base branch of a later direct promote', async () => {
+	it('restores the base branch after a refused branched promote, so a later direct promote starts from it', async () => {
 		const remote = await createRemote();
 		const environments = await createInstanceEnvironments(
 			remote.bareDir,
@@ -3765,7 +4879,6 @@ describe('Promote from a clean checkout', () => {
 
 		await expect(
 			service.promote(environments.promote.id, owner, {
-				canExportVariableValues: false,
 				commitMessage: 'Interrupted promotion',
 			}),
 		).rejects.toThrow();
@@ -3777,7 +4890,6 @@ describe('Promote from a clean checkout', () => {
 			settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
 		});
 		const result = await service.promote(environments.promote.id, owner, {
-			canExportVariableValues: false,
 			commitMessage: 'Direct promotion',
 		});
 
@@ -3789,6 +4901,43 @@ describe('Promote from a clean checkout', () => {
 		expect((await remoteGit.raw(['rev-list', 'main'])).split('\n')).not.toContain(refusedCommit);
 		expect((await remoteGit.raw(['log', '--format=%s', 'main'])).split('\n')).not.toContain(
 			'Interrupted promotion',
+		);
+	});
+
+	it('keeps the unpushed commit of an interrupted direct promote off the remote branch', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		const { environmentId } = await service.clone(environments.promote.id, owner);
+		const project = await createTeamProject('Orders', owner);
+		await createWorkflow({ name: 'Process order', nodes: [], connections: {} }, project);
+		const remoteGit = createFixtureGit(remote.bareDir);
+		const baseCommit = (await remoteGit.revparse(['main'])).trim();
+		const { repositoryFolder } = workingDirectory.paths(environmentId);
+		const checkoutGit = createFixtureGit(repositoryFolder);
+		await checkoutGit.addConfig('user.name', 'Earlier attempt');
+		await checkoutGit.addConfig('user.email', 'earlier@example.com');
+
+		// A direct promote that stops after its commit, before the push and the rollback, leaves
+		// this commit on the local base branch. A direct promote keeps the checkout trusted.
+		const leftover = path.join(repositoryFolder, 'n8n', 'projects', 'old', 'workflow.json');
+		await mkdir(path.dirname(leftover), { recursive: true });
+		await writeFile(leftover, '{"id":"committed-leftover"}');
+		await checkoutGit.add(['--all', '--', 'n8n']);
+		await checkoutGit.commit('Unpushed promotion');
+		expect((await checkoutGit.revparse(['main'])).trim()).not.toBe(baseCommit);
+		await expect(workingDirectory.readDescriptor(environmentId)).resolves.not.toBeNull();
+
+		const result = await service.promote(environments.promote.id, owner, {
+			commitMessage: 'Direct promotion',
+		});
+
+		expect(result.git.branchName).toBe('main');
+		expect((await remoteGit.raw(['rev-list', 'main'])).trim().split('\n')).toEqual([
+			result.git.commitSha,
+			baseCommit,
+		]);
+		expect(await committedPaths(remote.bareDir, result.git.commitSha)).not.toContain(
+			'n8n/projects/old/workflow.json',
 		);
 	});
 
@@ -3834,7 +4983,6 @@ describe('Promote from a clean checkout', () => {
 		await writeFile(preReceiveHook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
 		await expect(
 			service.promote(environments.promote.id, owner, {
-				canExportVariableValues: false,
 				commitMessage: 'Failed promotion',
 			}),
 		).rejects.toThrow();
@@ -3845,7 +4993,6 @@ describe('Promote from a clean checkout', () => {
 
 		await rm(preReceiveHook);
 		const result = await service.promote(environments.promote.id, owner, {
-			canExportVariableValues: false,
 			commitMessage: 'First promotion',
 		});
 
@@ -3916,9 +5063,11 @@ describe('Promote from a clean checkout', () => {
 			'index.lock',
 		);
 		await writeFile(indexLock, '');
+		// Only a lock file older than the stale age is removed, because a running Git command can hold a new one.
+		const modified = new Date(Date.now() - STALE_GIT_LOCK_AGE_MS - 60_000);
+		await utimes(indexLock, modified, modified);
 
 		const result = await service.promote(environments.promote.id, owner, {
-			canExportVariableValues: false,
 			commitMessage: 'Promote after a crash',
 		});
 
@@ -3998,7 +5147,6 @@ describe('Promotion base branch listing', () => {
 		await createWorkflow({ name: 'Campaign', nodes: [], connections: {} }, projectB);
 
 		await service.promote(environments.promote.id, owner, {
-			canExportVariableValues: true,
 			commitMessage: 'Export projects',
 		});
 		const manifest = packageManifestSchema.parse(
@@ -4258,7 +5406,7 @@ describe('Promotion base branch listing', () => {
 		await expect(listBaseBranchFiles(project.id)).rejects.toThrow(BadRequestError);
 	});
 
-	it('requires a fresh clone after a base-branch change and reports a deleted branch', async () => {
+	it('clones again after a base-branch change and reports a deleted branch', async () => {
 		const remote = await createRemote();
 		const environments = await createInstanceEnvironments(remote.bareDir);
 		await service.clone(environments.promote.id, owner);
@@ -4271,9 +5419,8 @@ describe('Promotion base branch listing', () => {
 		await environmentRepository.update(environments.promote.id, {
 			settings: { schemaVersion: 1, baseBranchName: 'production', createBranchOnPromotion: false },
 		});
-		await expect(listBaseBranchFiles(project.id)).rejects.toThrow('not connected');
-		await service.clone(environments.promote.id, owner);
 
+		// No Connect: the listing replaces the checkout of the old branch by itself.
 		const files = await listBaseBranchFiles(project.id);
 
 		expect(files).toEqual([

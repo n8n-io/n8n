@@ -379,6 +379,7 @@ import IconLucideLifeBuoy from '~icons/lucide/life-buoy';
 import IconLucideListOrdered from '~icons/lucide/list-ordered';
 import IconLucideLoaderCircle from '~icons/lucide/loader-circle';
 import IconLucideLoader2 from '~icons/lucide/loader2';
+import IconLucideMessageCircleOff from '~icons/lucide/message-circle-off';
 import IconLucideMilestone from '~icons/lucide/milestone';
 import IconLucideMonitor from '~icons/lucide/monitor';
 import IconLucideMoon from '~icons/lucide/moon';
@@ -386,6 +387,7 @@ import IconLucideNetwork from '~icons/lucide/network';
 import IconLucideNotebookPen from '~icons/lucide/notebook-pen';
 import IconLucidePanelLeftClose from '~icons/lucide/panel-left-close';
 import IconLucidePause from '~icons/lucide/pause';
+import IconLucidePinOff from '~icons/lucide/pin-off';
 import IconLucidePictureInPicture2 from '~icons/lucide/picture-in-picture-2';
 import IconLucidePlugZap from '~icons/lucide/plug-zap';
 import IconLucidePocketKnife from '~icons/lucide/pocket-knife';
@@ -948,6 +950,7 @@ export const updatedIconSet = {
 	'maximize-2': BrandMaximize2,
 	menu: BrandMenu,
 	'message-circle': BrandMessageCircle,
+	'message-circle-off': IconLucideMessageCircleOff,
 	'message-square': BrandMessageSquare,
 	'message-square-plus': BrandMessageSquarePlus,
 	'message-circle-plus': BrandMessageCirclePlus,
@@ -972,6 +975,7 @@ export const updatedIconSet = {
 	'pencil-off': BrandPencilOff,
 	'picture-in-picture-2': IconLucidePictureInPicture2,
 	pin: BrandPin,
+	'pin-off': IconLucidePinOff,
 	play: BrandPlay,
 	plug: BrandPlug,
 	'plug-zap': IconLucidePlugZap,

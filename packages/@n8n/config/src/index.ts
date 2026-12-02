@@ -32,6 +32,7 @@ import { HiringBannerConfig } from './configs/hiring-banner.config';
 import { HttpRequestConfig } from './configs/http-request.config';
 import { InstanceAiConfig } from './configs/instance-ai.config';
 import { InstanceSettingsLoaderConfig } from './configs/instance-settings-loader.config';
+import { LeasesConfig } from './configs/leases.config';
 import { LicenseConfig } from './configs/license.config';
 import { LoggingConfig } from './configs/logging.config';
 import { MemoryGuardConfig } from './configs/memory-guard.config';
@@ -51,7 +52,6 @@ import { SecurityConfig } from './configs/security.config';
 import { SentryConfig } from './configs/sentry.config';
 import { SsoConfig } from './configs/sso.config';
 import { SsrfProtectionConfig } from './configs/ssrf-protection.config';
-import { TagsConfig } from './configs/tags.config';
 import { TemplatesConfig } from './configs/templates.config';
 import { UserManagementConfig } from './configs/user-management.config';
 import { VersionNotificationsConfig } from './configs/version-notifications.config';
@@ -60,7 +60,7 @@ import { WorkflowHistoryConfig } from './configs/workflow-history.config';
 import { WorkflowsConfig } from './configs/workflows.config';
 import { Config, Env, Nested } from './decorators';
 
-export { Config, Env, Nested } from './decorators';
+export { Config, Env, Nested, readEnvValue } from './decorators';
 export { AiConfig } from './configs/ai.config';
 export { DatabaseConfig, SqliteConfig, statementTimeoutSeconds } from './configs/database.config';
 export { InstanceSettingsConfig } from './configs/instance-settings-config';
@@ -121,6 +121,7 @@ export { AgentsConfig } from './configs/agents.config';
 export { CompressionNodeConfig } from './configs/compression.config';
 export { RedisConfig } from './configs/redis.config';
 export { SchedulerConfig } from './configs/scheduler.config';
+export { LeasesConfig } from './configs/leases.config';
 export { EndpointsConfig, PrometheusMetricsConfig };
 
 const protocolSchema = z.enum(['http', 'https']);
@@ -213,6 +214,9 @@ export class GlobalConfig {
 	scheduler: SchedulerConfig;
 
 	@Nested
+	leases: LeasesConfig;
+
+	@Nested
 	generic: GenericConfig;
 
 	@Nested
@@ -238,9 +242,6 @@ export class GlobalConfig {
 
 	@Nested
 	aiBuilder: AiBuilderConfig;
-
-	@Nested
-	tags: TagsConfig;
 
 	@Nested
 	workflowHistory: WorkflowHistoryConfig;

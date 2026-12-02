@@ -9,7 +9,7 @@ import {
 	ModulesConfig,
 } from '@n8n/backend-common';
 import { installGlobalProxyAgent } from '@n8n/backend-network';
-import { NodeTypesProxy, PostHogClient } from '@n8n/backend-services';
+import { NodeTypesProxy, PostHogClient, ExecutionDataJsonStore } from '@n8n/backend-services';
 import { AzureBlobConfig, AzureByteStore, ObjectStoreConfig, S3ByteStore } from '@n8n/blob-storage';
 import { GlobalConfig } from '@n8n/config';
 import { LICENSE_FEATURES } from '@n8n/constants';
@@ -42,7 +42,6 @@ import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus'
 import { ActivityEventRelay } from '@/events/relays/activity.event-relay';
 import { TelemetryEventRelay } from '@/events/relays/telemetry.event-relay';
 import { WorkflowFailureNotificationEventRelay } from '@/events/relays/workflow-failure-notification.event-relay';
-import { ExecutionDataJsonStore } from '@/executions/execution-data/execution-data-json-store';
 import { ExpressionObservabilityProvider } from '@/expression-observability/expression-observability.provider';
 import { ExternalHooks } from '@/external-hooks';
 import { License } from '@/license';
@@ -104,6 +103,9 @@ export abstract class BaseCommand<F = never> {
 	/** Whether to init the expression engine. Only commands that evaluate workflow expressions need it. */
 	protected needsExpressionEngine = false;
 
+	/** Whether to load the node and credential types. */
+	protected needsNodeTypes = true;
+
 	/**
 	 * Whether to seed missing `instance.id` / `signing.hmac` deployment-key rows.
 	 * Only server processes hold the encryption key these are derived from.
@@ -127,7 +129,7 @@ export abstract class BaseCommand<F = never> {
 
 		this.nodeTypes = Container.get(NodeTypes);
 
-		await Container.get(LoadNodesAndCredentials).init();
+		if (this.needsNodeTypes) await Container.get(LoadNodesAndCredentials).init();
 		Container.get(NodeTypesProxy).registerProvider(this.nodeTypes);
 
 		const useRedisForLocking =
@@ -168,6 +170,7 @@ export abstract class BaseCommand<F = never> {
 			try {
 				await this.instanceSettings.initialize(Container.get(DeploymentKeyRepository), {
 					canSeed: this.seedsInstanceIdentity,
+					keepDerivedInstanceId: await this.keepsDerivedInstanceId(),
 				});
 			} catch (error) {
 				if (this.seedsInstanceIdentity) throw error;
@@ -312,6 +315,24 @@ export abstract class BaseCommand<F = never> {
 	}
 
 	/**
+	 * Whether a new `instance.id` must be the encryption-key-derived one: one-off
+	 * commands never seed, and a license certificate is bound to the derived ID.
+	 */
+	protected async keepsDerivedInstanceId(): Promise<boolean> {
+		if (!this.seedsInstanceIdentity) return true;
+		try {
+			return Boolean(await Container.get(License).loadCertStr());
+		} catch (error) {
+			// A wrong "no" would cost the install its license, so treat an unreadable cert as present.
+			this.logger.warn(
+				'Could not check for a license certificate, so a new instance ID will be the derived one',
+				{ error: ensureError(error) },
+			);
+			return true;
+		}
+	}
+
+	/**
 	 * Installs the env-proxy global agents so default-agent HTTP honours the proxy
 	 * environment variables. In `main-only` outbound proxy mode, only the main
 	 * server process installs them.
@@ -392,6 +413,12 @@ export abstract class BaseCommand<F = never> {
 			if (!isLicensed) {
 				this.logger.error(
 					'S3 binary data storage requires a valid license. Either set `N8N_DEFAULT_BINARY_DATA_MODE` to something else, or upgrade to a license that supports this feature.',
+				);
+				process.exit(1);
+			}
+			if (Container.get(ObjectStoreConfig).bucket.name === '') {
+				this.logger.error(
+					'S3 binary data storage requires `N8N_EXTERNAL_STORAGE_S3_BUCKET_NAME` to be set.',
 				);
 				process.exit(1);
 			}
@@ -574,9 +601,22 @@ export abstract class BaseCommand<F = never> {
 		await this.moduleRegistry.initModules(this.instanceSettings.instanceType, POLICY_MODULES);
 	}
 
+	/**
+	 * Registers the workflow review rules, so a one-off command that publishes is refused what the
+	 * server refuses. Call after `initLicense()`: the module is license-gated. Call it once per
+	 * process: a second init of the module throws.
+	 */
+	async initWorkflowReviews() {
+		await this.moduleRegistry.initModules(this.instanceSettings.instanceType, ['workflow-reviews']);
+	}
+
 	/** One-off commands that run workflows init only the modules they need. */
 	async initExecutionLedger() {
 		await this.moduleRegistry.initModules(this.instanceSettings.instanceType, ['execution-ledger']);
+	}
+
+	async initExecutionLimits() {
+		await this.moduleRegistry.initModules(this.instanceSettings.instanceType, ['execution-limits']);
 	}
 
 	/** Starts one code execution backend. An instance never loads both. */

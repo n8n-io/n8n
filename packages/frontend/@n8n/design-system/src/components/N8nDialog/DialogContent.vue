@@ -12,6 +12,7 @@ export type DialogContentSize =
 	| 'large'
 	| 'xlarge'
 	| '2xlarge'
+	| '3xlarge'
 	| 'fit'
 	| 'full'
 	| 'cover';
@@ -93,6 +94,7 @@ const sizeClasses: Record<DialogContentSize, string> = {
 	large: $style.large,
 	xlarge: $style.xlarge,
 	'2xlarge': $style['2xlarge'],
+	'3xlarge': $style['3xlarge'],
 	fit: $style.fit,
 	full: $style.full,
 	cover: $style.cover,
@@ -131,6 +133,11 @@ function handleInteractOutside(e: Event) {
 }
 
 function handleEscapeKeyDown(event: KeyboardEvent) {
+	// Escape inside a message box mounted in this dialog closes only the message box.
+	if (event.target instanceof Element && event.target.closest('.el-message-box')) {
+		event.preventDefault();
+		return;
+	}
 	if (!props.closeOnEscape) {
 		event.preventDefault();
 	}
@@ -143,6 +150,7 @@ function handleEscapeKeyDown(event: KeyboardEvent) {
 		:force-mount="forceMount"
 		:trap-focus="trapFocus"
 		:disable-outside-pointer-events="disableOutsidePointerEvents"
+		data-n8n-dialog-content
 		:class="[$style.content, sizeClass, stacked && $style.stacked]"
 		@escape-key-down="handleEscapeKeyDown"
 		@interact-outside="handleInteractOutside"
@@ -316,6 +324,14 @@ function handleEscapeKeyDown(event: KeyboardEvent) {
 
 	@media (min-width: 640px) {
 		--dialog--max-width: 780px;
+	}
+}
+
+.\33xlarge {
+	--dialog--max-width: calc(100dvw - var(--spacing--lg));
+
+	@media (min-width: 640px) {
+		--dialog--max-width: 920px;
 	}
 }
 

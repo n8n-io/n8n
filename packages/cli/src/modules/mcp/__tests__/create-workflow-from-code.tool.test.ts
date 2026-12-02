@@ -13,8 +13,7 @@ import { createCreateWorkflowFromCodeTool } from '../tools/workflow-builder/crea
 import { CredentialsService } from '@/credentials/credentials.service';
 import { NotFoundError } from '@n8n/errors';
 import type { AiGatewayService } from '@/services/ai-gateway.service';
-import { UrlService, NodeTypesProxy } from '@n8n/backend-services';
-import { Telemetry } from '@/telemetry';
+import { UrlService, NodeTypesProxy, TelemetryProxy } from '@n8n/backend-services';
 import { WorkflowCreationService } from '@/workflows/workflow-creation.service';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
@@ -100,7 +99,7 @@ describe('create-workflow-from-code MCP tool', () => {
 	let workflowCreationService: WorkflowCreationService;
 	let createWorkflowMock: Mock;
 	let urlService: UrlService;
-	let telemetry: Telemetry;
+	let telemetry: TelemetryProxy;
 	let nodeTypes: ReturnType<typeof mockInstance<NodeTypesProxy>>;
 	let dataTableOps: DataTableOpsMock;
 
@@ -118,7 +117,7 @@ describe('create-workflow-from-code MCP tool', () => {
 		urlService = mockInstance(UrlService, {
 			getInstanceBaseUrl: vi.fn().mockReturnValue('https://n8n.example.com'),
 		});
-		telemetry = mockInstance(Telemetry, {
+		telemetry = mockInstance(TelemetryProxy, {
 			track: vi.fn(),
 		});
 		nodeTypes = mockInstance(NodeTypesProxy);
@@ -337,6 +336,23 @@ describe('create-workflow-from-code MCP tool', () => {
 					aiBuilderAssisted: true,
 				}),
 			);
+		});
+
+		test('saves config.pinData with every item wrapped in json', async () => {
+			mockParseAndValidate.mockResolvedValue({
+				warnings: [],
+				workflow: {
+					...mockWorkflowJson,
+					pinData: { Set: [{ id: 'fx-17' }, { json: { id: 'fx-18' } }] },
+				},
+			});
+
+			await callHandler({ code: 'const wf = ...' });
+
+			const passedWorkflow = createWorkflowMock.mock.calls[0][1] as WorkflowEntity;
+			expect(passedWorkflow.pinData).toEqual({
+				Set: [{ json: { id: 'fx-17' } }, { json: { id: 'fx-18' } }],
+			});
 		});
 
 		test('uses provided name over code name', async () => {

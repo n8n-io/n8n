@@ -460,7 +460,10 @@ describe('TriggerExecutionContextFactory', () => {
 					await new Promise((resolve) => setImmediate(resolve));
 				};
 
-				const emitWith = (donePromise?: IDeferredPromise<IRun>) => {
+				const emitWith = (
+					donePromise?: IDeferredPromise<IRun>,
+					responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
+				) => {
 					const workflowData = mock<WorkflowEntity>({ id: 'wf-1', name: 'Test Workflow' });
 					const additionalData = mock<IWorkflowExecuteAdditionalData>();
 					const mode: WorkflowExecuteMode = 'trigger';
@@ -479,7 +482,8 @@ describe('TriggerExecutionContextFactory', () => {
 					);
 					const context = getTriggerFunctions(workflow, node, additionalData, mode, activation);
 
-					context.emit([[]], undefined, donePromise);
+					context.emit([[]], responsePromise, donePromise);
+					return context;
 				};
 
 				test('logs the error and does not emit workflow-executed', async () => {
@@ -501,6 +505,36 @@ describe('TriggerExecutionContextFactory', () => {
 
 					await expect(donePromise.promise).rejects.toThrow('boom');
 					await flush();
+					expect(unhandled).toEqual([]);
+				});
+
+				test('rejects the response promise when the run is refused', async () => {
+					const refusal = new UserError('Execution limit reached');
+					workflowExecutionService.runWorkflow.mockRejectedValueOnce(refusal);
+					const responsePromise = createDeferredPromise<IExecuteResponsePromiseData>();
+
+					emitWith(undefined, responsePromise);
+
+					await expect(responsePromise.promise).rejects.toBe(refusal);
+					await flush();
+					expect(unhandled).toEqual([]);
+				});
+
+				test('runs the next emit after a refused one', async () => {
+					workflowExecutionService.runWorkflow
+						.mockRejectedValueOnce(new UserError('Execution limit reached'))
+						.mockResolvedValueOnce('exec-2');
+
+					const context = emitWith();
+					await flush();
+					context.emit([[]], undefined, undefined, 'wf-1:node-1:1700000060000');
+					await flush();
+
+					expect(workflowExecutionService.runWorkflow).toHaveBeenCalledTimes(2);
+					expect(eventService.emit).toHaveBeenCalledExactlyOnceWith(
+						'workflow-executed',
+						expect.objectContaining({ executionId: 'exec-2' }),
+					);
 					expect(unhandled).toEqual([]);
 				});
 
@@ -914,7 +948,10 @@ describe('TriggerExecutionContextFactory', () => {
 					await new Promise((resolve) => setImmediate(resolve));
 				};
 
-				const pollEmitWith = (donePromise?: IDeferredPromise<IRun>) => {
+				const pollEmitWith = (
+					donePromise?: IDeferredPromise<IRun>,
+					responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
+				) => {
 					const workflowData = mock<WorkflowEntity>({ id: 'wf-1', name: 'Test Workflow' });
 					const additionalData = mock<IWorkflowExecuteAdditionalData>();
 
@@ -933,7 +970,7 @@ describe('TriggerExecutionContextFactory', () => {
 						'activate',
 					);
 
-					context.__emit([[]], undefined, donePromise);
+					context.__emit([[]], responsePromise, donePromise);
 				};
 
 				test('logs the error without a donePromise', async () => {
@@ -953,6 +990,18 @@ describe('TriggerExecutionContextFactory', () => {
 					pollEmitWith(donePromise);
 
 					await expect(donePromise.promise).rejects.toThrow('boom');
+					await flush();
+					expect(unhandled).toEqual([]);
+				});
+
+				test('rejects the response promise when the run is refused', async () => {
+					const refusal = new UserError('Execution limit reached');
+					workflowExecutionService.runWorkflow.mockRejectedValueOnce(refusal);
+					const responsePromise = createDeferredPromise<IExecuteResponsePromiseData>();
+
+					pollEmitWith(undefined, responsePromise);
+
+					await expect(responsePromise.promise).rejects.toBe(refusal);
 					await flush();
 					expect(unhandled).toEqual([]);
 				});
@@ -1189,6 +1238,7 @@ describe('TriggerExecutionContextFactory', () => {
 				responsePromise,
 				undefined,
 				'response',
+				false,
 			);
 			expect(workflowExecutionService.runWorkflow).not.toHaveBeenCalled();
 		});
@@ -1221,7 +1271,25 @@ describe('TriggerExecutionContextFactory', () => {
 					responsePromise,
 					undefined,
 					callerAwaitsOutcome,
+					false,
 				);
+			},
+		);
+
+		test.each([
+			{ declares: true, pollIsBounded: true },
+			{ declares: false, pollIsBounded: false },
+		])(
+			"passes the poll's bounded declaration to the polled run (declares=$declares)",
+			async ({ declares, pollIsBounded }) => {
+				await context.__runPoll(async () => {
+					if (declares) context.declareBoundedPoll?.();
+					context.getWorkflowStaticData('node').lastItemId = 'a';
+					context.__emit(pollData);
+				});
+				await sleep(0);
+
+				expect(workflowExecutionService.runPolledWorkflow.mock.calls[0]?.[9]).toBe(pollIsBounded);
 			},
 		);
 
@@ -1478,6 +1546,7 @@ describe('TriggerExecutionContextFactory', () => {
 				undefined,
 				undefined,
 				'none',
+				false,
 			);
 		});
 
@@ -1710,6 +1779,7 @@ describe('TriggerExecutionContextFactory', () => {
 				undefined,
 				fence,
 				'none',
+				false,
 			);
 
 			await fencedContext.__runPoll(async () => {

@@ -4,6 +4,7 @@ import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import {
 	conversationForApprovalJudge,
+	emitApprovalReviewTraceEvent,
 	judgeApproval,
 	modelConfigId,
 	modelIdTraceMetadata,
@@ -22,14 +23,18 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { raceAbort } from '@n8n/utils/race-abort';
 
-import { Telemetry } from '@/telemetry';
+import { TelemetryProxy } from '@n8n/backend-services';
 
 import { InstanceAiCreditService } from '../instance-ai-credit.service';
 import { cleanStoredUserMessage } from '../internal-messages';
 import type { AssistantTurnMemory } from '../turn-setup/assistant-turn-runtime';
 
-/** The judge reads the recent part of the thread. Older turns rarely decide an approval. */
-const CONVERSATION_MESSAGE_LIMIT = 30;
+/**
+ * How far back the judge reads. The judge sees the user's messages of the older part,
+ * so a limit that the user set early stays in view. Each review that goes to the judge
+ * reads these messages again.
+ */
+const CONVERSATION_MESSAGE_LIMIT = 200;
 
 /** A review slower than this shows the card. It covers the judge model, the thread read and the judge call. */
 const APPROVAL_REVIEW_TIMEOUT_MS = 10_000;
@@ -46,6 +51,8 @@ export interface ApprovalReviewerParams {
 	/** Resolves the judge model. Called on the first review of the run only. */
 	resolveJudgeModel: () => Promise<ModelConfig>;
 	modelFetch?: FetchFn;
+	/** Tag outgoing judge requests with `x-n8n-function-id` when request labels are enabled. */
+	requestLabels?: boolean;
 	/**
 	 * The trace of the run, read at each review: the host attaches it after the
 	 * reviewer is built, and a resumed run has a new one.
@@ -53,6 +60,14 @@ export interface ApprovalReviewerParams {
 	getTracing?: () => InstanceAiTraceContext | undefined;
 	/** Defaults to `APPROVAL_REVIEW_TIMEOUT_MS`. */
 	reviewTimeoutMs?: number;
+}
+
+/** What telemetry reports about one review that went to the judge. */
+interface JudgeReview {
+	startedAt: number;
+	/** Known once the judge model resolves, also when the judge fails later. */
+	model?: string;
+	judgeRun?: ApprovalJudgeResult;
 }
 
 /** Builds the Auto mode reviewer of one Assistant run. */
@@ -63,17 +78,19 @@ export class InstanceAiApprovalReviewerFactory {
 	constructor(
 		logger: Logger,
 		private readonly creditService: InstanceAiCreditService,
-		private readonly telemetry: Telemetry,
+		private readonly telemetry: TelemetryProxy,
 	) {
 		this.logger = logger.scoped('instance-ai');
 	}
 
 	create(params: ApprovalReviewerParams): InstanceAiApprovalReviewer {
 		let judgeModel: Promise<ModelConfig> | undefined;
-		const judgeRuns = new WeakMap<PendingApproval, ApprovalJudgeResult>();
+		const judgeReviews = new WeakMap<PendingApproval, JudgeReview>();
 
 		return {
 			judge: async (approval) => {
+				const review: JudgeReview = { startedAt: Date.now() };
+				judgeReviews.set(approval, review);
 				const signal = AbortSignal.any([
 					params.abortSignal,
 					AbortSignal.timeout(params.reviewTimeoutMs ?? APPROVAL_REVIEW_TIMEOUT_MS),
@@ -99,6 +116,7 @@ export class InstanceAiApprovalReviewerFactory {
 				try {
 					judgeModel ??= params.resolveJudgeModel();
 					model = await raceAbort(judgeModel, signal, stopped);
+					review.model = modelConfigId(model);
 					const messages = await raceAbort(
 						params.memory.getMessages(params.threadId, {
 							limit: CONVERSATION_MESSAGE_LIMIT,
@@ -123,16 +141,22 @@ export class InstanceAiApprovalReviewerFactory {
 
 				const result = await judgeApproval(
 					{ conversation, approval, olderMessagesLeftOut },
-					{ model, modelFetch: params.modelFetch, abortSignal: signal, telemetry },
+					{
+						model,
+						modelFetch: params.modelFetch,
+						requestLabels: params.requestLabels,
+						abortSignal: signal,
+						telemetry,
+					},
 				);
-				judgeRuns.set(approval, result);
+				review.judgeRun = result;
 				const modelName = result.model ?? modelConfigId(model);
 				if (modelName) this.claimJudgeUsage(params, approval, modelName, result.usage);
 				if (!result.ok) return fail(result.error);
 				return { decision: result.verdict.decision, reason: result.verdict.reason };
 			},
 
-			onReviewed: (approval, outcome) => {
+			onReviewed: async (approval, outcome) => {
 				if (outcome.decision === 'approve' && approval.toolCallId) {
 					params.eventBus.publish(params.threadId, {
 						type: 'auto-approval',
@@ -146,7 +170,9 @@ export class InstanceAiApprovalReviewerFactory {
 						},
 					});
 				}
-				this.trackReview(params, approval, outcome, judgeRuns.get(approval));
+				this.trackReview(params, approval, outcome, judgeReviews.get(approval));
+				// A decision of the fixed rules makes no model call, so the trace shows it only here.
+				await emitApprovalReviewTraceEvent(params.getTracing?.(), approval, outcome);
 			},
 		};
 	}
@@ -178,12 +204,15 @@ export class InstanceAiApprovalReviewerFactory {
 		params: ApprovalReviewerParams,
 		approval: PendingApproval,
 		outcome: ApprovalReviewOutcome,
-		judgeRun: ApprovalJudgeResult | undefined,
+		review: JudgeReview | undefined,
 	): void {
+		const judgeRun = review?.judgeRun;
+		const judgeModel = judgeRun?.model ?? review?.model;
 		this.telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.APPROVAL_DECIDED_IN_AUTO_MODE, {
 			user_id: params.user.id,
 			thread_id: params.threadId,
 			run_id: params.runId,
+			...(approval.toolCallId ? { tool_call_id: approval.toolCallId } : {}),
 			tool_name: approval.toolName,
 			is_mcp_tool: approval.mcp !== undefined,
 			severity: approval.severity,
@@ -192,7 +221,9 @@ export class InstanceAiApprovalReviewerFactory {
 			decided_by: outcome.decidedBy,
 			judge_failed: outcome.judgeFailed === true,
 			...(judgeRun ? { judge_duration_ms: judgeRun.durationMs } : {}),
-			...(judgeRun?.ok && judgeRun.model ? { judge_model: judgeRun.model } : {}),
+			// The review ends when this runs, so the duration includes model setup and the thread read.
+			...(review ? { review_duration_ms: Date.now() - review.startedAt } : {}),
+			...(judgeModel ? { judge_model: judgeModel } : {}),
 		});
 	}
 }

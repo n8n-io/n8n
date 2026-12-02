@@ -1,4 +1,5 @@
 import {
+	APP_TOOL_NAME_BY_ACTION,
 	instanceAiAgentPreviewHandoffContextSchema,
 	instanceAiResourceAttachmentSchema,
 	type InstanceAiAgentPreviewHandoffContext,
@@ -23,6 +24,9 @@ import { z } from 'zod';
  */
 
 export const AUTO_FOLLOW_UP_MESSAGE = '(continue)';
+
+export const CLOUD_BROWSER_TASK_COMPLETED_OPEN_TAG = '<cloud-browser-task-completed>';
+export const CLOUD_BROWSER_TASK_COMPLETED_CLOSE_TAG = '</cloud-browser-task-completed>';
 
 /**
  * Legacy hand-off wrapper. New turns encode resource attachments as the leading
@@ -60,6 +64,8 @@ export const PROJECT_CONTEXT_OPEN_TAG = '<project-context>';
 export const PROJECT_CONTEXT_CLOSE_TAG = '</project-context>';
 export const APP_TARGETS_OPEN_TAG = '<app-targets>';
 export const APP_TARGETS_CLOSE_TAG = '</app-targets>';
+export const MCP_SERVER_TARGET_OPEN_TAG = '<mcp-server-target>';
+export const MCP_SERVER_TARGET_CLOSE_TAG = '</mcp-server-target>';
 export const PAST_CONVERSATIONS_OPEN_TAG = '<past-conversations>';
 export const PAST_CONVERSATIONS_CLOSE_TAG = '</past-conversations>';
 /**
@@ -69,6 +75,12 @@ export const PAST_CONVERSATIONS_CLOSE_TAG = '</past-conversations>';
  */
 export const INSTANCE_URLS_OPEN_TAG = '<instance-urls>';
 export const INSTANCE_URLS_CLOSE_TAG = '</instance-urls>';
+/**
+ * The person who sends the turn. On the turn because it differs per user: in the system
+ * prompt it would give every user their own prompt-cache prefix.
+ */
+export const CURRENT_USER_OPEN_TAG = '<current-user>';
+export const CURRENT_USER_CLOSE_TAG = '</current-user>';
 /**
  * Auto approval mode. The system prompt says that an action which needs approval shows a
  * card, but in Auto the review can run the action without one.
@@ -92,7 +104,7 @@ export function buildWorkflowTestRequestBlock(workflowId: string): string {
 		'If required setup is still open for this workflow, report the unresolved panel items and end the turn without running it.',
 		'Use run_workflow with this workflowId and suitable trigger input. Do not change publication state to test it.',
 		'Read the execution output and summarize the result in chat. If it fails, use debug_execution, fix the same workflow when possible, and report what remains unresolved.',
-		'Do not open the setup trigger-test wizard or substitute an earlier mocked verification result for this test.',
+		'Do not substitute an earlier mocked verification result for this test.',
 		WORKFLOW_TEST_REQUEST_CLOSE_TAG,
 	].join('\n');
 }
@@ -104,7 +116,7 @@ export function buildWorkflowTestRequestBlock(workflowId: string): string {
  * content is the workflow context).
  */
 const TASK_CONTEXT_BLOCK =
-	/^(?:<thread-context>\n[\s\S]*?\n<\/thread-context>|<running-tasks>\n[\s\S]*?\n<\/running-tasks>|<planned-task-follow-up[\s\S]*?\n<\/planned-task-follow-up>|<planning-blueprint>\n[\s\S]*?\n<\/planning-blueprint>|<background-task-completed>\n[\s\S]*?\n<\/background-task-completed>|<workflow-verification-follow-up>\n[\s\S]*?\n<\/workflow-verification-follow-up>|<workflow-setup-required>\n[\s\S]*?\n<\/workflow-setup-required>|<workflow-setup-state>\n[\s\S]*?\n<\/workflow-setup-state>|<workflow-test-request>\n[\s\S]*?\n<\/workflow-test-request>|<editor-context>\n[\s\S]*?\n<\/editor-context>|<credential-context>\n[\s\S]*?\n<\/credential-context>|<agent-preview-context>\n[\s\S]*?\n<\/agent-preview-context>|<migration-report-context>\n[\s\S]*?\n<\/migration-report-context>|<instance-context>\n[\s\S]*?\n<\/instance-context>|<thread-artifacts>\n[\s\S]*?\n<\/thread-artifacts>)(?:\n\n|$)/;
+	/^(?:<thread-context>\n[\s\S]*?\n<\/thread-context>|<running-tasks>\n[\s\S]*?\n<\/running-tasks>|<planned-task-follow-up[\s\S]*?\n<\/planned-task-follow-up>|<planning-blueprint>\n[\s\S]*?\n<\/planning-blueprint>|<background-task-completed>\n[\s\S]*?\n<\/background-task-completed>|<workflow-verification-follow-up>\n[\s\S]*?\n<\/workflow-verification-follow-up>|<workflow-setup-required>\n[\s\S]*?\n<\/workflow-setup-required>|<workflow-setup-state>\n[\s\S]*?\n<\/workflow-setup-state>|<workflow-test-request>\n[\s\S]*?\n<\/workflow-test-request>|<editor-context>\n[\s\S]*?\n<\/editor-context>|<credential-context>\n[\s\S]*?\n<\/credential-context>|<agent-preview-context>\n[\s\S]*?\n<\/agent-preview-context>|<migration-report-context>\n[\s\S]*?\n<\/migration-report-context>|<instance-context>\n[\s\S]*?\n<\/instance-context>|<thread-artifacts>\n[\s\S]*?\n<\/thread-artifacts>|<cloud-browser-task-completed>\n[\s\S]*?\n<\/cloud-browser-task-completed>)(?:\n\n|$)/;
 
 /**
  * Captures the leading JSON line inside a thread-artifacts block (hand-off
@@ -146,6 +158,7 @@ const TRAILING_CONTEXT_BLOCKS = [
 	'past-conversations',
 	'ai-preferences',
 	'onboarding-answer',
+	'run-stopped',
 ].map(trailingBlockRegex);
 
 /** Strip each trailing block once, in whatever order they were composed. */
@@ -182,14 +195,28 @@ export function buildAppTargetsBlock(
 	if (apps.length === 0 && !hasPendingApp) return '';
 	return [
 		APP_TARGETS_OPEN_TAG,
-		'This conversation builds these n8n Apps. Load `app-builder` and pass the matching `appId` to the `apps` tool.',
+		`This conversation builds these n8n Apps. Load \`app-builder\` and pass the matching \`appId\` to the app tools, for example \`${APP_TOOL_NAME_BY_ACTION.open}\`.`,
 		...apps.map(({ id, name }) => `- App ${sanitisePromptText(name)} (appId: \`${id}\`)`),
 		...(hasPendingApp
 			? [
-					'- A new app that the user opened. It has no row yet. Create it with the `apps` tool action `create`.',
+					`- A new app that the user opened. It has no row yet. Create it with \`${APP_TOOL_NAME_BY_ACTION.create}\`.`,
 				]
 			: []),
 		APP_TARGETS_CLOSE_TAG,
+	].join('\n');
+}
+
+/** The custom MCP server of the page that hosts this conversation. */
+export function buildMcpServerTargetBlock(server: {
+	id: string;
+	projectId: string;
+	name: string;
+}): string {
+	return [
+		MCP_SERVER_TARGET_OPEN_TAG,
+		`This conversation works on the custom MCP server ${sanitisePromptText(server.name)} (serverId: \`${server.id}\`, projectId: \`${server.projectId}\`). The user sees the server page beside this chat, and each change shows there at once.`,
+		'Pass this `serverId` and `projectId` to the `custom-mcp-servers` tool, unless the user names another server.',
+		MCP_SERVER_TARGET_CLOSE_TAG,
 	].join('\n');
 }
 
@@ -206,6 +233,41 @@ export function buildInstanceUrlsBlock(urls: {
 		`Webhook base URL: ${urls.webhookBaseUrl}`,
 		`Form base URL: ${urls.formBaseUrl}`,
 		INSTANCE_URLS_CLOSE_TAG,
+	].join('\n');
+}
+
+export interface CurrentUserSummary {
+	id: string;
+	firstName?: string | null;
+	lastName?: string | null;
+	email?: string | null;
+	role?: string;
+	personalProjectId?: string;
+}
+
+/**
+ * Names the user, so the agent does not talk about them in the third person when a
+ * tool result names them, for example as the owner of a credential (AST-2109).
+ */
+export function buildCurrentUserBlock(user: CurrentUserSummary): string {
+	const name = sanitisePromptText([user.firstName, user.lastName].filter(Boolean).join(' '));
+	const details = [
+		user.email ? `email: ${sanitisePromptText(user.email)}` : undefined,
+		`user id: \`${sanitisePromptText(user.id)}\``,
+		user.role ? `role: ${sanitisePromptText(user.role)}` : undefined,
+	].filter(Boolean);
+	const person = name ? `${name} (${details.join(', ')})` : `a user (${details.join(', ')})`;
+
+	return [
+		CURRENT_USER_OPEN_TAG,
+		`You are talking to ${person}.`,
+		...(user.personalProjectId
+			? [
+					`Their personal project has the id \`${sanitisePromptText(user.personalProjectId)}\`. A personal project is named after its owner.`,
+				]
+			: []),
+		'When a tool result names this user or their personal project, it means the person you are talking to. Say "you" and "your", not their name.',
+		CURRENT_USER_CLOSE_TAG,
 	].join('\n');
 }
 
@@ -381,6 +443,21 @@ export function buildOnboardingAnswerMessage(answers: OnboardingAnswer[]): strin
 }
 
 /**
+ * Tells the agent that the user stopped its last reply. Without it, a later run (for example one
+ * that reports a finished background task) sees the request as unanswered and resumes it. It rides
+ * a hidden user turn, like the onboarding answers.
+ */
+export function buildRunStoppedMessage(): string {
+	return [
+		AUTO_FOLLOW_UP_MESSAGE,
+		'',
+		'<run-stopped>',
+		'The user stopped your previous reply. Do not continue the work of that reply unless the user asks again.',
+		'</run-stopped>',
+	].join('\n');
+}
+
+/**
  * The selected options, then the free text as `typed "…"`; `(not answered)` when the card had
  * neither. Both come from the client, so they are escaped like every other value the host puts in
  * a prompt block; the free text is the user's whole first message, so it keeps its length.
@@ -491,6 +568,7 @@ const THREAD_ARTIFACT_KIND: Record<InstanceAiThreadArtifact['type'], string> = {
 	'data-table': 'Data table',
 	skill: 'Skill',
 	app: 'App',
+	'mcp-server': 'MCP server',
 };
 
 function formatThreadArtifactLine(
@@ -606,7 +684,13 @@ export function buildThreadArtifactsBlock(
 			: '';
 	}
 
+	// The execution that each workflow tab shows. A handed-off execution replaces it.
 	const executionByWorkflowId = new Map<string, string>();
+	for (const artifact of previewArtifacts) {
+		if (artifact.type === 'workflow' && artifact.executionId) {
+			executionByWorkflowId.set(artifact.id, artifact.executionId);
+		}
+	}
 	for (const attachment of resourceAttachments) {
 		if (attachment.type === 'workflow' && attachment.executionId) {
 			executionByWorkflowId.set(attachment.id, attachment.executionId);

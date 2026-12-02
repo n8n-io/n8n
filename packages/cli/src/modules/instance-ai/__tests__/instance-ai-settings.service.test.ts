@@ -1,6 +1,7 @@
 import { DEFAULT_INSTANCE_AI_PERMISSIONS } from '@n8n/api-types';
 import type { InstanceAiPermissions } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import type { OutboundHttp } from '@n8n/backend-network';
 import { type EventService, type CredentialsFinderService } from '@n8n/backend-services';
 import type { InstanceAiConfig } from '@n8n/config';
 import { Person } from '@n8n/db';
@@ -20,6 +21,8 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import type { InstanceCredentialBroker } from '@/credentials/instance-credential-broker';
 import type { License } from '@/license';
 
+import type { InstanceAiCloudBrowserService } from '../browser/instance-ai-cloud-browser.service';
+import { InstanceAiModelService } from '../instance-ai-model.service';
 import {
 	INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
 	INSTANCE_AI_SEARCH_CREDENTIAL_POLICY,
@@ -63,6 +66,7 @@ describe('InstanceAiSettingsService', () => {
 	const eventService = mock<EventService>();
 	const license = mock<License>();
 	const threadRepository = mock<InstanceAiThreadRepository>();
+	const cloudBrowserService = mock<InstanceAiCloudBrowserService>();
 	const logger = mock<Logger>();
 
 	let service: InstanceAiSettingsService;
@@ -80,6 +84,7 @@ describe('InstanceAiSettingsService', () => {
 			eventService,
 			license,
 			threadRepository,
+			cloudBrowserService,
 		);
 
 	beforeEach(() => {
@@ -110,6 +115,9 @@ describe('InstanceAiSettingsService', () => {
 			vertexLocation: '',
 			vertexServiceAccountJson: '',
 			enabled: undefined,
+			cloudBrowserEnabled: true,
+			utilityModel: '',
+			approvalJudgeModel: '',
 		});
 		globalConfig.deployment.type = 'default';
 		license.isEnterprisePlan.mockReturnValue(false);
@@ -1525,7 +1533,7 @@ describe('InstanceAiSettingsService', () => {
 		it.each([
 			['no URL', '', 'model-x', { id: 'openai/model-x' }],
 			['the official OpenAI URL', 'https://api.openai.com/v1', 'model-x', { id: 'openai/model-x' }],
-			['a self-hosted URL', 'https://kimi.example/v1', 'model-x', { id: 'custom/model-x' }],
+			['a self-hosted URL', 'https://kimi.example/v1', 'model-x', { id: 'openai/model-x' }],
 			[
 				'a self-hosted URL and a known model',
 				'https://kimi.example/v1',
@@ -1560,6 +1568,97 @@ describe('InstanceAiSettingsService', () => {
 				apiKey: 'admin-key',
 			});
 		});
+
+		it.each([
+			[
+				'an unmapped model after a mapped one',
+				'moonshotai/Kimi-K3',
+				'gpt-5.6-sol',
+				{ id: 'openai/gpt-5.6-sol' },
+			],
+			[
+				'a mapped model after an unmapped one',
+				'gpt-5.6-sol',
+				'moonshotai/Kimi-K3',
+				{ id: 'custom/moonshotai/Kimi-K3', supportsStructuredOutputs: true },
+			],
+		])(
+			'verifies %s on a saved self-hosted URL with the route of the selected model',
+			async (_, savedModelName, selectedModelName, expected) => {
+				const url = 'https://kimi.example/v1';
+				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+					id: 'cred-1',
+					name: 'Admin model',
+					type: 'openAiApi',
+					data: { apiKey: 'admin-key', url },
+				});
+				instanceCredentialBroker.assignForUse.mockResolvedValue({
+					id: 'cred-1',
+					name: 'Admin model',
+					type: 'openAiApi',
+				});
+				await service.updateAdminSettings({
+					modelCredentialId: 'cred-1',
+					modelName: savedModelName,
+				});
+
+				await expect(
+					service.resolveModelConfigForVerification(mock<User>(), selectedModelName),
+				).resolves.toEqual({ kind: 'endpoint', ...expected, url, apiKey: 'admin-key' });
+			},
+		);
+
+		it.each([
+			[
+				'an unmapped utility model after a mapped main model',
+				'moonshotai/Kimi-K3',
+				'gpt-5.6-sol',
+				{ id: 'openai/gpt-5.6-sol' },
+			],
+			[
+				'a mapped utility model after an unmapped main model',
+				'gpt-5.6-sol',
+				'moonshotai/Kimi-K3',
+				{ id: 'custom/moonshotai/Kimi-K3', supportsStructuredOutputs: true },
+			],
+		])(
+			'runs %s on a saved self-hosted URL with the route of the utility model',
+			async (_, mainModelName, utilityModelName, expected) => {
+				const url = 'https://kimi.example/v1';
+				globalConfig.instanceAi.utilityModel = utilityModelName;
+				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+					id: 'cred-1',
+					name: 'Admin model',
+					type: 'openAiApi',
+					data: { apiKey: 'admin-key', url },
+				});
+				instanceCredentialBroker.assignForUse.mockResolvedValue({
+					id: 'cred-1',
+					name: 'Admin model',
+					type: 'openAiApi',
+				});
+				await service.updateAdminSettings({
+					modelCredentialId: 'cred-1',
+					modelName: mainModelName,
+				});
+				const modelService = new InstanceAiModelService(
+					service,
+					aiService,
+					mock<OutboundHttp>(),
+					logger,
+					globalConfig.instanceAi,
+				);
+				const user = mock<User>();
+				const mainModel = await modelService.resolveAgentModelConfig(user);
+
+				await expect(modelService.resolveUtilityModelConfig(user, mainModel, {})).resolves.toEqual({
+					kind: 'endpoint',
+					...expected,
+					url,
+					apiKey: 'admin-key',
+				});
+			},
+		);
 
 		it('uses the environment model connection without resolving stored credentials', async () => {
 			Object.assign(globalConfig.instanceAi, {
@@ -1913,6 +2012,225 @@ describe('InstanceAiSettingsService', () => {
 				serviceUrl: 'http://sandbox-api:8080',
 				apiKey: 'credential-key',
 			});
+		});
+	});
+
+	describe('cloud browser setting', () => {
+		const admin = mock<User>({ id: 'admin-1' });
+
+		beforeEach(() => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+			cloudBrowserService.isAvailable.mockResolvedValue(true);
+		});
+
+		it('uses the environment value when the admin has not saved one', async () => {
+			expect((await service.getAdminSettings()).cloudBrowserEnabled).toBe(true);
+			expect(service.isCloudBrowserEnabled()).toBe(true);
+
+			globalConfig.instanceAi.cloudBrowserEnabled = false;
+
+			expect(service.isCloudBrowserEnabled()).toBe(false);
+		});
+
+		it('turns off and is saved', async () => {
+			const result = await service.updateAdminSettings({ cloudBrowserEnabled: false }, admin);
+
+			expect(result.cloudBrowserEnabled).toBe(false);
+			expect(persistedSettingsValue).toContain('"cloudBrowserEnabled":false');
+			expect(service.isCloudBrowserEnabled()).toBe(false);
+		});
+
+		it('turns on and is saved when the instance can use the cloud browser', async () => {
+			globalConfig.instanceAi.cloudBrowserEnabled = false;
+
+			const result = await service.updateAdminSettings({ cloudBrowserEnabled: true }, admin);
+
+			expect(result.cloudBrowserEnabled).toBe(true);
+			expect(persistedSettingsValue).toContain('"cloudBrowserEnabled":true');
+			expect(service.isCloudBrowserEnabled()).toBe(true);
+		});
+
+		it('turns on on cloud, where other fields are managed', async () => {
+			globalConfig.deployment.type = 'cloud';
+			globalConfig.instanceAi.cloudBrowserEnabled = false;
+
+			await expect(
+				service.updateAdminSettings({ cloudBrowserEnabled: true }, admin),
+			).resolves.toMatchObject({ cloudBrowserEnabled: true });
+			expect(persistedSettingsValue).toContain('"cloudBrowserEnabled":true');
+		});
+
+		it('refuses to turn on, and saves nothing, when the instance cannot use the cloud browser', async () => {
+			cloudBrowserService.isAvailable.mockResolvedValue(false);
+
+			await expect(
+				service.updateAdminSettings({ cloudBrowserEnabled: true }, admin),
+			).rejects.toThrow(UnprocessableRequestError);
+			expect(settingsRepository.upsertByKey).not.toHaveBeenCalled();
+		});
+
+		it('turns off even when the instance cannot use the cloud browser', async () => {
+			await service.updateAdminSettings({ cloudBrowserEnabled: true }, admin);
+			cloudBrowserService.isAvailable.mockResolvedValue(false);
+
+			const result = await service.updateAdminSettings({ cloudBrowserEnabled: false }, admin);
+
+			expect(result.cloudBrowserEnabled).toBe(false);
+		});
+
+		it('loads the saved toggle from the database, over the environment value', async () => {
+			persistedSettingsValue = JSON.stringify({ cloudBrowserEnabled: false });
+
+			await service.loadFromDb();
+
+			expect((await service.getAdminSettings()).cloudBrowserEnabled).toBe(false);
+		});
+	});
+
+	describe('cloud browser saved logins setting', () => {
+		const admin = mock<User>({ id: 'admin-1' });
+
+		beforeEach(() => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+		});
+
+		it('turns saved logins off by default', async () => {
+			const settings = await service.getAdminSettings();
+
+			expect(settings.cloudBrowserSavedLoginsMode).toBe('off');
+			expect(settings.cloudBrowserSavedLoginSites).toEqual([]);
+			expect(service.isCloudBrowserSavedLoginsEnabled()).toBe(false);
+		});
+
+		it.each([
+			{ mode: 'off' as const, enabled: false },
+			{ mode: 'all' as const, enabled: true },
+			// No sites are listed, so no site is allowed.
+			{ mode: 'only' as const, enabled: false },
+			{ mode: 'except' as const, enabled: true },
+		])('saves the $mode mode', async ({ mode, enabled }) => {
+			const result = await service.updateAdminSettings(
+				{ cloudBrowserSavedLoginsMode: mode },
+				admin,
+			);
+
+			expect(result.cloudBrowserSavedLoginsMode).toBe(mode);
+			expect(persistedSettingsValue).toContain(`"cloudBrowserSavedLoginsMode":"${mode}"`);
+			expect(service.isCloudBrowserSavedLoginsEnabled()).toBe(enabled);
+		});
+
+		it('allows saved logins in the "only" mode when a site is listed', async () => {
+			await service.updateAdminSettings(
+				{ cloudBrowserSavedLoginsMode: 'only', cloudBrowserSavedLoginSites: ['github.com'] },
+				admin,
+			);
+
+			expect(service.isCloudBrowserSavedLoginsEnabled()).toBe(true);
+			expect(service.getCloudBrowserSavedLoginPolicy()).toEqual({
+				mode: 'only',
+				sites: ['github.com'],
+			});
+		});
+
+		it('saves the registrable domain of each site once', async () => {
+			const result = await service.updateAdminSettings(
+				{
+					cloudBrowserSavedLoginSites: [
+						'https://www.github.com/login',
+						'GitHub.com',
+						'accounts.linkedin.com',
+					],
+				},
+				admin,
+			);
+
+			expect(result.cloudBrowserSavedLoginSites).toEqual(['github.com', 'linkedin.com']);
+			expect(jsonParse<Record<string, unknown>>(persistedSettingsValue ?? '{}')).toMatchObject({
+				cloudBrowserSavedLoginSites: ['github.com', 'linkedin.com'],
+			});
+		});
+
+		it('rejects the sites without a registrable domain, names all of them, and saves nothing', async () => {
+			const update = service.updateAdminSettings(
+				{ cloudBrowserSavedLoginSites: ['localhost', 'github.com', '10.0.0.1'] },
+				admin,
+			);
+
+			await expect(update).rejects.toThrow(UnprocessableRequestError);
+			await expect(update).rejects.toMatchObject({
+				meta: { invalidSites: ['localhost', '10.0.0.1'] },
+			});
+			expect(settingsRepository.upsertByKey).not.toHaveBeenCalled();
+			expect((await service.getAdminSettings()).cloudBrowserSavedLoginSites).toEqual([]);
+		});
+
+		describe('a mode change', () => {
+			beforeEach(async () => {
+				await service.updateAdminSettings(
+					{ cloudBrowserSavedLoginsMode: 'only', cloudBrowserSavedLoginSites: ['github.com'] },
+					admin,
+				);
+			});
+
+			it.each(['except', 'off', 'all'] as const)(
+				'clears the sites when the mode becomes %s',
+				async (mode) => {
+					const result = await service.updateAdminSettings(
+						{ cloudBrowserSavedLoginsMode: mode },
+						admin,
+					);
+
+					expect(result.cloudBrowserSavedLoginsMode).toBe(mode);
+					expect(result.cloudBrowserSavedLoginSites).toEqual([]);
+				},
+			);
+
+			it('keeps the sites that the same update sends', async () => {
+				const result = await service.updateAdminSettings(
+					{ cloudBrowserSavedLoginsMode: 'except', cloudBrowserSavedLoginSites: ['gitlab.com'] },
+					admin,
+				);
+
+				expect(result.cloudBrowserSavedLoginSites).toEqual(['gitlab.com']);
+			});
+
+			it('compares with the stored mode when this main still has an older one', async () => {
+				const staleService = createService();
+				// Another main stored "only" with a list. This main still has the default, "off".
+				persistedSettingsValue = JSON.stringify({
+					cloudBrowserSavedLoginsMode: 'only',
+					cloudBrowserSavedLoginSites: ['github.com'],
+				});
+
+				const result = await staleService.updateAdminSettings(
+					{ cloudBrowserSavedLoginsMode: 'off' },
+					admin,
+				);
+
+				expect(result.cloudBrowserSavedLoginSites).toEqual([]);
+			});
+
+			it('keeps the sites when the mode stays the same', async () => {
+				const result = await service.updateAdminSettings(
+					{ cloudBrowserSavedLoginsMode: 'only' },
+					admin,
+				);
+
+				expect(result.cloudBrowserSavedLoginSites).toEqual(['github.com']);
+			});
+		});
+
+		it('loads the saved mode and sites from the database', async () => {
+			persistedSettingsValue = JSON.stringify({
+				cloudBrowserSavedLoginsMode: 'except',
+				cloudBrowserSavedLoginSites: ['github.com'],
+			});
+
+			await service.loadFromDb();
+
+			const settings = await service.getAdminSettings();
+			expect(settings.cloudBrowserSavedLoginsMode).toBe('except');
+			expect(settings.cloudBrowserSavedLoginSites).toEqual(['github.com']);
 		});
 	});
 

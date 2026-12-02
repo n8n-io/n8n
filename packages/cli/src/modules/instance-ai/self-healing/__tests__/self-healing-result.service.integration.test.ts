@@ -6,7 +6,7 @@ import {
 	mockInstance,
 	shareWorkflowWithUsers,
 } from '@n8n/backend-test-utils';
-import { GlobalConfig } from '@n8n/config';
+import { GlobalConfig, InstanceAiConfig } from '@n8n/config';
 import {
 	ExecutionRepository,
 	GLOBAL_ADMIN_ROLE,
@@ -39,9 +39,8 @@ import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { AuthHandlerRegistry } from '@/auth/auth-handler.registry';
 import { CollaborationService } from '@/collaboration/collaboration.service';
 import { ControllerRegistry } from '@/controller.registry';
-import { Telemetry } from '@/telemetry';
 import { WorkflowPublicationNotifier } from '@/workflows/publication/workflow-publication-notifier';
-import { EventService, WorkflowPublishGuardProxy } from '@n8n/backend-services';
+import { EventService, WorkflowPublishGuardProxy, TelemetryProxy } from '@n8n/backend-services';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { WorkflowValidationService } from '@/workflows/workflow-validation.service';
 import { WorkflowService } from '@/workflows/workflow.service';
@@ -73,9 +72,13 @@ import { SelfHealingConfigurationReviewer } from '../database/self-healing-confi
 import { createConfiguration, addReviewer, disableInstanceAdmins } from './support/configuration';
 
 mockInstance(ActiveWorkflowManager);
+mockInstance(TelemetryProxy);
 mockInstance(WorkflowPublicationNotifier);
 const validation = mockInstance(WorkflowValidationService);
 const runtime = mockInstance(InstanceAiService);
+
+// Only the instance-ai module loads here, so the agents tables the Assistant agent needs are missing.
+Container.get(InstanceAiConfig).assistantAgentEnabled = false;
 
 const testServer = setupTestServer({
 	modules: ['instance-ai'],
@@ -108,6 +111,9 @@ beforeAll(async () => {
 beforeEach(() => {
 	Container.get(GlobalConfig).workflows.useWorkflowPublicationService = true;
 	Container.get(GlobalConfig).instanceAi.workflowSuggestionsEnabled = true;
+	const instanceAiSettings = Container.get(InstanceAiSettingsService);
+	vi.spyOn(instanceAiSettings, 'isInstanceAiEnabled').mockReturnValue(true);
+	vi.spyOn(instanceAiSettings, 'isSetupCompleted').mockResolvedValue(true);
 	runtime.startSelfHealingRun.mockReset();
 	runtime.routeCancelRun.mockReset();
 	validation.validateTriggerNodeIds.mockReturnValue({ isValid: true });
@@ -2134,7 +2140,6 @@ it.each([
 	'lets a project viewer who edits through a share continue $reviewState',
 	async ({ outcome, action, reviewState }) => {
 		testServer.license.enable('feat:advancedPermissions');
-		vi.spyOn(Container.get(InstanceAiSettingsService), 'isInstanceAiEnabled').mockReturnValue(true);
 		const { user, original, project, result, url } = await fixture(
 			outcome,
 			outcome === 'fix_ready',
@@ -2245,6 +2250,32 @@ it('returns report details without changing the result or workflow', async () =>
 });
 
 describe('Inbox source reads', () => {
+	it('skips the self-healing check when saved results exist', async () => {
+		const isEnabled = vi
+			.spyOn(Container.get(SelfHealingConfigurationService), 'isEnabled')
+			.mockRejectedValue(new Error('PostHog unavailable'));
+
+		await fixture('needs_you', false);
+		await expect(service.isInboxAvailable()).resolves.toBe(true);
+		expect(isEnabled).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		['enabled', true],
+		['disabled', false],
+	])('follows self-healing when %s and no results are saved', async (_, enabled) => {
+		vi.spyOn(Container.get(SelfHealingConfigurationService), 'isEnabled').mockResolvedValue(
+			enabled,
+		);
+		await expect(service.isInboxAvailable()).resolves.toBe(enabled);
+	});
+
+	it('reports a failed self-healing check when no results are saved', async () => {
+		const error = new Error('PostHog unavailable');
+		vi.spyOn(Container.get(SelfHealingConfigurationService), 'isEnabled').mockRejectedValue(error);
+		await expect(service.isInboxAvailable()).rejects.toBe(error);
+	});
+
 	async function addResult({
 		original,
 		baseline,
@@ -3134,8 +3165,8 @@ describe('result state telemetry', () => {
 
 	/** Collect the state changes that the code sends from now on. */
 	function trackStateChanges() {
-		// The test server replaces the telemetry service with a mock.
-		const track = vi.mocked(Container.get(Telemetry).track);
+		// The test replaces TelemetryProxy with a mock.
+		const track = vi.mocked(Container.get(TelemetryProxy).track);
 		track.mockClear();
 		return () => {
 			const calls: unknown[][] = track.mock.calls;

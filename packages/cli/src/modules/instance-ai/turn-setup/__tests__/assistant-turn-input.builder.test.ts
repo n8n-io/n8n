@@ -1,20 +1,26 @@
 import { loadReplayedMessages, type AgentDbMessage, type BuiltMemory } from '@n8n/agents';
 import {
 	INSTANCE_AI_APP_TARGETS_METADATA_KEY,
+	INSTANCE_AI_MCP_SERVER_TARGET_METADATA_KEY,
 	INSTANCE_AI_PENDING_APP_TARGET_METADATA_KEY,
-	type AiPreferencesAppliedPayload,
 } from '@n8n/api-types';
 import { AI_PREFERENCES_CLEARED_BLOCK, renderAiPreferencesBlock } from '@n8n/backend-services';
+import { Person, ServiceAccount, type User } from '@n8n/db';
 import type { Mock } from 'vitest';
 
 import {
 	APPROVAL_MODE_OPEN_TAG,
 	buildAppTargetsBlock,
+	buildMcpServerTargetBlock,
 	buildThreadArtifactsBlock,
 	buildThreadContextBlock,
 } from '../../internal-messages';
 import type { AssistantTurnEnvironment } from '../assistant-turn-environment.factory';
-import { AssistantTurnInputBuilder, OPENED_METADATA_KEY } from '../assistant-turn-input.builder';
+import {
+	AssistantTurnInputBuilder,
+	OPENED_METADATA_KEY,
+	type AiPreferencesTurn,
+} from '../assistant-turn-input.builder';
 
 type ThreadMemoryMock = {
 	getMessages: Mock;
@@ -70,7 +76,7 @@ async function loadHistory(memory: ThreadMemoryMock): Promise<AgentDbMessage[]> 
 
 describe('AssistantTurnInputBuilder — resolveThreadArtifactsTurn', () => {
 	type Context = {
-		artifacts: Array<{ type: 'workflow'; id: string; name?: string }>;
+		artifacts: Array<{ type: 'workflow'; id: string; name?: string; executionId?: string }>;
 		activeId?: string;
 	};
 	type Internals = {
@@ -142,6 +148,21 @@ describe('AssistantTurnInputBuilder — resolveThreadArtifactsTurn', () => {
 		expect(await resolve(service, { artifacts: [digest, report], activeId: 'wf-2' })).toContain(
 			'(id: `wf-2`) [current]',
 		);
+	});
+
+	it('sends the tabs when the preview of a tab shows a new run', async () => {
+		const service = createService();
+		const firstRun = { artifacts: [{ ...digest, executionId: 'exec-1' }], activeId: 'wf-1' };
+		const earlier = buildThreadArtifactsBlock(firstRun);
+		service.agentMemory.getMessages.mockResolvedValue([storedUserTurn(earlier)]);
+
+		expect(await resolve(service, firstRun)).toBe('');
+		expect(
+			await resolve(service, {
+				artifacts: [{ ...digest, executionId: 'exec-2' }],
+				activeId: 'wf-1',
+			}),
+		).toContain('currently viewing its execution `exec-2`');
 	});
 
 	it('says no tabs are open once, then not again while nothing changes', async () => {
@@ -256,16 +277,77 @@ describe('AssistantTurnInputBuilder — resolveAppTargetsBlock', () => {
 	});
 });
 
+describe('AssistantTurnInputBuilder — resolveMcpServerTargetBlock', () => {
+	type Internals = {
+		resolveMcpServerTargetBlock: (
+			context: { customMcpServerService?: { getServer: Mock } },
+			metadata: Record<string, unknown>,
+		) => Promise<string>;
+	};
+
+	const builder = Object.create(AssistantTurnInputBuilder.prototype) as unknown as Internals & {
+		logger: { warn: Mock };
+	};
+	builder.logger = { warn: vi.fn() };
+	const serverId = '00000000-0000-4000-8000-000000000011';
+	const metadata = {
+		[INSTANCE_AI_MCP_SERVER_TARGET_METADATA_KEY]: {
+			serverId,
+			projectId: 'project-1',
+			name: 'Old name',
+		},
+	};
+
+	it('sends nothing when the thread works on no server', async () => {
+		const getServer = vi.fn();
+
+		expect(
+			await builder.resolveMcpServerTargetBlock({ customMcpServerService: { getServer } }, {}),
+		).toBe('');
+		expect(getServer).not.toHaveBeenCalled();
+	});
+
+	it('names the server with its current name', async () => {
+		const getServer = vi
+			.fn()
+			.mockResolvedValue({ id: serverId, projectId: 'project-1', name: 'Docs' });
+
+		const block = await builder.resolveMcpServerTargetBlock(
+			{ customMcpServerService: { getServer } },
+			metadata,
+		);
+
+		expect(getServer).toHaveBeenCalledWith({ serverId, projectId: 'project-1' });
+		expect(block).toBe(
+			buildMcpServerTargetBlock({ id: serverId, projectId: 'project-1', name: 'Docs' }),
+		);
+	});
+
+	it('sends nothing when the server is gone or the service is off', async () => {
+		const getServer = vi.fn().mockRejectedValue(new Error('Not found'));
+
+		expect(
+			await builder.resolveMcpServerTargetBlock(
+				{ customMcpServerService: { getServer } },
+				metadata,
+			),
+		).toBe('');
+		expect(await builder.resolveMcpServerTargetBlock({}, metadata)).toBe('');
+		expect(builder.logger.warn).toHaveBeenCalledTimes(1);
+	});
+});
+
 describe('AssistantTurnInputBuilder — resolveAiPreferencesTurn', () => {
 	type StoredMessage = { role: string; content: string };
 	type Internals = {
 		resolveAiPreferencesTurn: (
-			userId: string,
+			user: User,
 			project: { id: string; name: string; type: 'team' } | undefined,
 			threadId: string,
 			loadHistory: () => Promise<unknown[]>,
-		) => Promise<{ block: string | undefined; payload: AiPreferencesAppliedPayload }>;
+		) => Promise<AiPreferencesTurn>;
 		aiPreferenceService: { getApplicable: Mock };
+		aiPreferenceSettingsService: { isEnabled: boolean };
 		agentMemory: ThreadMemoryMock;
 		logger: { warn: Mock };
 	};
@@ -273,6 +355,7 @@ describe('AssistantTurnInputBuilder — resolveAiPreferencesTurn', () => {
 	function createService(): Internals {
 		const service = Object.create(AssistantTurnInputBuilder.prototype) as unknown as Internals;
 		service.aiPreferenceService = { getApplicable: vi.fn() };
+		service.aiPreferenceSettingsService = { isEnabled: true };
 		service.agentMemory = createThreadMemory();
 		service.logger = { warn: vi.fn() };
 		return service;
@@ -283,7 +366,7 @@ describe('AssistantTurnInputBuilder — resolveAiPreferencesTurn', () => {
 		project: { id: string; name: string; type: 'team' } | undefined,
 	) {
 		return await service.resolveAiPreferencesTurn(
-			'user-1',
+			user,
 			project,
 			'thread-1',
 			async () => await loadHistory(service.agentMemory),
@@ -302,6 +385,7 @@ describe('AssistantTurnInputBuilder — resolveAiPreferencesTurn', () => {
 		],
 	};
 	const none = { instance: [], user: [], projects: [] };
+	const user = { id: 'user-1' } as User;
 	const boundProject = { id: 'project-1', name: 'Marketing', type: 'team' as const };
 
 	/** A persisted user turn whose leading thread-context carries `block`, as the service stores it. */
@@ -350,6 +434,32 @@ describe('AssistantTurnInputBuilder — resolveAiPreferencesTurn', () => {
 			renderedLength: AI_PREFERENCES_CLEARED_BLOCK.length,
 			injectedThisTurn: true,
 		});
+		expect(turn.noneSaved).toBeUndefined();
+	});
+
+	it('reads no preferences while they are off and sends nothing to a new thread', async () => {
+		const service = createService();
+		service.aiPreferenceSettingsService.isEnabled = false;
+		service.agentMemory.getMessages.mockResolvedValue([storedUserTurn(undefined)]);
+
+		const turn = await resolvePreferences(service, boundProject);
+
+		expect(service.aiPreferenceService.getApplicable).not.toHaveBeenCalled();
+		expect(turn.block).toBeUndefined();
+		expect(turn.payload).toEqual({ preferences: [], renderedLength: 0, injectedThisTurn: false });
+	});
+
+	it('clears the preferences a thread carried once they are turned off', async () => {
+		const service = createService();
+		service.aiPreferenceSettingsService.isEnabled = false;
+		service.agentMemory.getMessages.mockResolvedValue([
+			storedUserTurn(renderAiPreferencesBlock(applicable)),
+		]);
+
+		const turn = await resolvePreferences(service, boundProject);
+
+		expect(service.aiPreferenceService.getApplicable).not.toHaveBeenCalled();
+		expect(turn.block).toBe(AI_PREFERENCES_CLEARED_BLOCK);
 	});
 
 	it.each([
@@ -369,6 +479,7 @@ describe('AssistantTurnInputBuilder — resolveAiPreferencesTurn', () => {
 			expect(turn.block).toBe(block);
 			expect(turn.payload.injectedThisTurn).toBe(true);
 			expect(turn.payload.preferences.map(({ id }) => id)).not.toContain('removed-pref');
+			expect(turn.noneSaved).toBeUndefined();
 
 			service.agentMemory.getMessages.mockResolvedValue([...history, storedUserTurn(turn.block)]);
 			const nextTurn = await resolvePreferences(service, boundProject);
@@ -377,6 +488,7 @@ describe('AssistantTurnInputBuilder — resolveAiPreferencesTurn', () => {
 			expect(nextTurn.payload).toMatchObject({
 				injectedThisTurn: false,
 			});
+			expect(nextTurn.noneSaved).toBeUndefined();
 		},
 	);
 
@@ -403,9 +515,7 @@ describe('AssistantTurnInputBuilder — resolveAiPreferencesTurn', () => {
 
 		const turn = await resolvePreferences(service, boundProject);
 
-		expect(service.aiPreferenceService.getApplicable).toHaveBeenCalledWith('user-1', [
-			boundProject,
-		]);
+		expect(service.aiPreferenceService.getApplicable).toHaveBeenCalledWith(user, [boundProject]);
 		expect(turn.block).toContain('<ai-preferences>');
 		expect(turn.block).toContain('Preferences for project "Marketing":');
 		expect(turn.block).toContain('- Keep replies short.');
@@ -460,6 +570,33 @@ describe('AssistantTurnInputBuilder — resolveAiPreferencesTurn', () => {
 		expect(turn.payload).toMatchObject({ injectedThisTurn: true });
 	});
 
+	it('marks a turn as none saved when nothing is saved and the thread carries no block', async () => {
+		const service = createService();
+		service.aiPreferenceService.getApplicable.mockResolvedValue(none);
+
+		const turn = await resolvePreferences(service, undefined);
+
+		expect(turn.noneSaved).toBe(true);
+	});
+
+	it('does not mark a turn as none saved when preferences apply', async () => {
+		const service = createService();
+		service.aiPreferenceService.getApplicable.mockResolvedValue(applicable);
+
+		const turn = await resolvePreferences(service, boundProject);
+
+		expect(turn.noneSaved).toBeUndefined();
+	});
+
+	it('does not mark a turn as none saved when the read fails', async () => {
+		const service = createService();
+		service.aiPreferenceService.getApplicable.mockRejectedValue(new Error('db down'));
+
+		const turn = await resolvePreferences(service, undefined);
+
+		expect(turn.noneSaved).toBeUndefined();
+	});
+
 	it('publishes an empty payload when the read fails, without touching the history', async () => {
 		const service = createService();
 		service.aiPreferenceService.getApplicable.mockRejectedValue(new Error('db down'));
@@ -500,6 +637,7 @@ describe('AssistantTurnInputBuilder — resolveAiPreferencesTurn', () => {
 
 		expect(nextTurn.block).toBeUndefined();
 		expect(nextTurn.payload).toMatchObject({ preferences: [], injectedThisTurn: false });
+		expect(nextTurn.noneSaved).toBeUndefined();
 	});
 
 	it('sends nothing and reports an empty payload when there are no preferences and never were', async () => {
@@ -662,6 +800,10 @@ async function buildOpeningTurn(
 		message?: string;
 		fileAttachments?: unknown[];
 		context?: Record<string, unknown>;
+		builder?: Record<string, unknown>;
+		environment?: Record<string, unknown>;
+		user?: User;
+		resumeReason?: string;
 	} = {},
 ) {
 	const conversationHistory = {
@@ -674,12 +816,15 @@ async function buildOpeningTurn(
 		conversationHistory,
 		instanceContextEnabled: false,
 		skillScope: {},
+		...params.environment,
 	} as unknown as AssistantTurnEnvironment;
-	const { fullMessage } = await createTurnBuilder().buildInput(
+	const builder = Object.assign(createTurnBuilder(), params.builder);
+	const { fullMessage } = await builder.buildInput(
 		environment,
 		{ eventBus: { publish: vi.fn() } } as never,
 		{
-			user: { id: 'user-1' } as never,
+			user: params.user ?? ({ id: 'user-1' } as never),
+			...(params.resumeReason ? { resumeReason: params.resumeReason as never } : {}),
 			threadId: 'thread-1',
 			runId: 'run-1',
 			message: params.message ?? 'Send me a daily digest of new GitHub issues',
@@ -696,6 +841,81 @@ async function buildOpeningTurn(
 			conversationHistory.getPastConversationsSection.mock.calls.length > 0,
 	};
 }
+
+describe('AssistantTurnInputBuilder — current user', () => {
+	const openedThread = { title: 'Existing', metadata: { [OPENED_METADATA_KEY]: true } };
+	const jakub = () =>
+		Object.assign(new Person(), {
+			id: 'user-1',
+			firstName: 'Jakub',
+			lastName: 'Kadlubiec',
+			email: 'jakub@example.com',
+			role: { displayName: 'Member' },
+		});
+
+	function projectRepository(lookup: () => Promise<unknown>) {
+		return { getPersonalProjectForUser: vi.fn(lookup) };
+	}
+
+	it('names the user and their personal project on a user turn', async () => {
+		const repository = projectRepository(async () => ({ id: 'project-1' }));
+
+		const { fullMessage } = await buildOpeningTurn(createMemory(openedThread), {
+			user: jakub(),
+			builder: { projectRepository: repository },
+		});
+
+		expect(repository.getPersonalProjectForUser).toHaveBeenCalledWith('user-1');
+		expect(fullMessage).toContain(
+			'You are talking to Jakub Kadlubiec (email: jakub@example.com, user id: `user-1`, role: Member).\nTheir personal project has the id `project-1`.',
+		);
+	});
+
+	it('still names the user when the personal project lookup fails', async () => {
+		const warn = vi.fn();
+		const { fullMessage } = await buildOpeningTurn(createMemory(openedThread), {
+			user: jakub(),
+			builder: {
+				projectRepository: projectRepository(async () => {
+					throw new Error('db down');
+				}),
+				logger: { warn },
+			},
+		});
+
+		expect(fullMessage).toContain('You are talking to Jakub Kadlubiec');
+		expect(fullMessage).not.toContain('personal project has the id');
+		expect(warn).toHaveBeenCalledWith('Assistant could not read the personal project of the user', {
+			userId: 'user-1',
+			error: 'db down',
+		});
+	});
+
+	it('leaves the block out of an internal follow-up', async () => {
+		const repository = projectRepository(async () => ({ id: 'project-1' }));
+
+		const { fullMessage } = await buildOpeningTurn(createMemory(openedThread), {
+			user: jakub(),
+			resumeReason: 'workflow_setup',
+			builder: { projectRepository: repository },
+		});
+
+		expect(fullMessage).not.toContain('<current-user>');
+		expect(repository.getPersonalProjectForUser).not.toHaveBeenCalled();
+	});
+
+	it('leaves the block out for a service account', async () => {
+		const repository = projectRepository(async () => ({ id: 'project-1' }));
+
+		const { fullMessage } = await buildOpeningTurn(createMemory(openedThread), {
+			user: Object.assign(new ServiceAccount(), { id: 'service-1' }),
+			builder: { projectRepository: repository },
+		});
+
+		expect(fullMessage).not.toContain('<current-user>');
+		expect(repository.getPersonalProjectForUser).not.toHaveBeenCalled();
+	});
+});
 
 describe('AssistantTurnInputBuilder — opening-turn title', () => {
 	it('titles an untitled thread from the first message and marks it opened', async () => {
@@ -820,5 +1040,81 @@ describe('AssistantTurnInputBuilder — approval mode', () => {
 	it('adds nothing about approvals in Manual mode', async () => {
 		const { fullMessage } = await buildOpeningTurn(createMemory(openedThread));
 		expect(fullMessage).not.toContain(APPROVAL_MODE_OPEN_TAG);
+	});
+});
+
+describe('AssistantTurnInputBuilder — empty preferences note', () => {
+	const openedThread = { title: 'Test rows', metadata: { [OPENED_METADATA_KEY]: true } };
+	const noteBlock = '<preferences-note>\nNote.\n</preferences-note>';
+
+	function createNoteBuilder(noneSaved: boolean) {
+		const takeNote = vi.fn(async (): Promise<string | undefined> => noteBlock);
+		const builder = {
+			resolveAiPreferencesTurn: vi.fn(async () => ({
+				block: undefined,
+				payload: { preferences: [], renderedLength: 0, injectedThisTurn: false },
+				...(noneSaved ? { noneSaved: true } : {}),
+			})),
+			preferencesNoteService: { takeNote },
+		};
+		return { builder, takeNote };
+	}
+
+	it('adds the note in the variant arm when nothing is saved', async () => {
+		const { builder, takeNote } = createNoteBuilder(true);
+
+		const { fullMessage } = await buildOpeningTurn(createMemory(openedThread), {
+			builder,
+			context: { aiPreferenceService: {} },
+			environment: { preferencesNoteVariant: 'variant' },
+		});
+
+		expect(takeNote).toHaveBeenCalledWith({ id: 'user-1' }, 'variant', 'thread-1');
+		expect(fullMessage).toContain(noteBlock);
+	});
+
+	it('counts the impression but adds no note in the control arm', async () => {
+		const { builder, takeNote } = createNoteBuilder(true);
+		takeNote.mockResolvedValue(undefined);
+
+		const { fullMessage } = await buildOpeningTurn(createMemory(openedThread), {
+			builder,
+			context: { aiPreferenceService: {} },
+			environment: { preferencesNoteVariant: 'control' },
+		});
+
+		expect(takeNote).toHaveBeenCalledWith({ id: 'user-1' }, 'control', 'thread-1');
+		expect(fullMessage).not.toContain('<preferences-note>');
+	});
+
+	it('does not take a note when preferences are saved', async () => {
+		const { builder, takeNote } = createNoteBuilder(false);
+
+		const { fullMessage } = await buildOpeningTurn(createMemory(openedThread), {
+			builder,
+			context: { aiPreferenceService: {} },
+		});
+
+		expect(takeNote).not.toHaveBeenCalled();
+		expect(fullMessage).not.toContain(noteBlock);
+	});
+
+	it('does not take a note when saving preferences is blocked', async () => {
+		const { builder, takeNote } = createNoteBuilder(true);
+
+		await buildOpeningTurn(createMemory(openedThread), {
+			builder,
+			context: { aiPreferenceService: {}, permissions: { createPreference: 'blocked' } },
+		});
+
+		expect(takeNote).not.toHaveBeenCalled();
+	});
+
+	it('does not take a note when preferences are off', async () => {
+		const { builder, takeNote } = createNoteBuilder(true);
+
+		await buildOpeningTurn(createMemory(openedThread), { builder });
+
+		expect(takeNote).not.toHaveBeenCalled();
 	});
 });

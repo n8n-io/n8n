@@ -7,12 +7,6 @@ import { createListTagsTool } from '../tools/list-tags.tool';
 
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore `type McpServer`; keep createMcpHandler.
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
-import {
-	MCP_APPS_FLAG,
-	MCP_APPS_VARIANT_CONTROL,
-	MCP_APPS_VARIANT_ENABLED,
-	INSTANCE_ACTIVITY_CONTEXT_FLAG,
-} from '@n8n/api-types';
 import { LicenseState, ModuleRegistry, type Logger } from '@n8n/backend-common';
 import {
 	EventService,
@@ -26,11 +20,17 @@ import {
 	CredentialsFinderService,
 	NodeTypesProxy,
 	PostHogClient,
+	TelemetryProxy,
 } from '@n8n/backend-services';
 import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
-import { EndpointsConfig, ExecutionsConfig, GlobalConfig, WorkflowsConfig } from '@n8n/config';
 import {
-	ExecutionRepository,
+	type AgentsConfig,
+	EndpointsConfig,
+	ExecutionsConfig,
+	GlobalConfig,
+	WorkflowsConfig,
+} from '@n8n/config';
+import {
 	GLOBAL_MEMBER_ROLE,
 	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 	GLOBAL_OWNER_ROLE,
@@ -60,12 +60,12 @@ import { ExecutionService } from '@/executions/execution.service';
 import { DataTableProxyService } from '@n8n/backend-module-data-table';
 import { NodeCatalogService } from '@/node-catalog';
 import { AiGatewayService } from '@/services/ai-gateway.service';
+import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 import { FolderService } from '@/services/folder.service';
 import { NodeResourceExplorerService } from '@/services/node-resource-explorer.service';
 import { ProjectService } from '@/services/project.service.ee';
 
 import { TagService } from '@/services/tag.service';
-import { Telemetry } from '@/telemetry';
 import { WorkflowRunner } from '@/workflow-runner';
 import { WorkflowCreationService } from '@/workflows/workflow-creation.service';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
@@ -73,10 +73,12 @@ import { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-hi
 import { ErrorWorkflowValidationService } from '@/workflows/error-workflow-validation.service';
 
 import { WorkflowService } from '@/workflows/workflow.service';
+import { WorkflowPublicationStatusService } from '@/workflows/publication/workflow-publication-status.service';
 
 import { registerWorkflowPreviewApp, WORKFLOW_PREVIEW_APP_URI } from '@n8n/mcp-apps/server';
 
 import { McpConfig } from '../mcp.config';
+import { trackAndReturnToolError } from '../tools/tool-error.utils';
 import {
 	MCP_DISCOVER_METHOD,
 	MCP_PREVIEW_RENDER_REQUESTED_EVENT,
@@ -91,6 +93,7 @@ import type {
 	ToolHandlerResult,
 } from '../mcp.types';
 import { McpPreferencesNoteService } from '../mcp-preferences-note.service';
+import { createWorkflow } from './mock.utils';
 
 // Keep the real mcpAppToolMeta and constants; only the preview-app
 // registration is spied on so its wiring options can be asserted.
@@ -104,11 +107,20 @@ const mockAiGatewayService = () =>
 		isAvailable: vi.fn().mockResolvedValue({ available: false }),
 	});
 
+const mockModuleRegistry = () => {
+	const moduleRegistry = mockInstance(ModuleRegistry);
+	Object.assign(moduleRegistry, {
+		settings: new Map([['mcp', { preferencesEnabled: true }]]),
+	});
+	return moduleRegistry;
+};
+
 const mcpFeatureFlags = (overrides: Partial<McpFeatureFlags> = {}): McpFeatureFlags => ({
-	mcpApps: { enabled: false, variant: 'unassigned' },
 	instanceContextEnabled: false,
 	...overrides,
 });
+
+const aiPreferenceSettings = mockInstance(AiPreferenceSettingsService, { isEnabled: true });
 
 describe('McpService', () => {
 	let mcpService: McpService;
@@ -119,8 +131,11 @@ describe('McpService', () => {
 	let logger: Logger;
 	let eventService: EventService;
 	let instanceWriteAccess: Mocked<InstanceWriteAccessService>;
+	let moduleRegistry: Mocked<ModuleRegistry>;
 
 	beforeEach(() => {
+		moduleRegistry = mockModuleRegistry();
+		Object.assign(aiPreferenceSettings, { isEnabled: true });
 		eventService = mockInstance(EventService);
 		instanceWriteAccess = mockInstance(InstanceWriteAccessService, {
 			isReadOnly: vi.fn().mockReturnValue(false),
@@ -149,7 +164,7 @@ describe('McpService', () => {
 			mockInstance(GlobalConfig, {
 				endpoints: { webhook: '/webhook', webhookTest: '/webhook-test' },
 			}),
-			mockInstance(Telemetry),
+			mockInstance(TelemetryProxy),
 			mockInstance(WorkflowRunner),
 			mockInstance(RoleService),
 			mockInstance(ProjectService),
@@ -159,7 +174,6 @@ describe('McpService', () => {
 			mockInstance(ProjectRepository),
 			mockInstance(FolderFinderService),
 			mockInstance(SharedWorkflowRepository),
-			mockInstance(ExecutionRepository),
 			mockInstance(ExecutionService),
 			mockInstance(ExecutionListService),
 			mockInstance(DataTableProxyService),
@@ -174,7 +188,7 @@ describe('McpService', () => {
 			mockInstance(ErrorWorkflowValidationService),
 			mockAiGatewayService(),
 			mockInstance(McpPostSaveMetricsService),
-			mockInstance(ModuleRegistry),
+			moduleRegistry,
 			eventService,
 			mockInstance(FolderService),
 			aiPreferenceService,
@@ -182,6 +196,7 @@ describe('McpService', () => {
 			mockInstance(ExecutionRedactionServiceProxy),
 			instanceWriteAccess,
 			mockInstance(McpPreferencesNoteService),
+			mockInstance(WorkflowPublicationStatusService),
 		);
 	});
 
@@ -209,7 +224,7 @@ describe('McpService', () => {
 				mockInstance(GlobalConfig, {
 					endpoints: { webhook: '/webhook', webhookTest: '/webhook-test' },
 				}),
-				mockInstance(Telemetry),
+				mockInstance(TelemetryProxy),
 				mockInstance(WorkflowRunner),
 				mockInstance(RoleService),
 				mockInstance(ProjectService),
@@ -219,7 +234,6 @@ describe('McpService', () => {
 				mockInstance(ProjectRepository),
 				mockInstance(FolderFinderService),
 				mockInstance(SharedWorkflowRepository),
-				mockInstance(ExecutionRepository),
 				mockInstance(ExecutionService),
 				mockInstance(ExecutionListService),
 				mockInstance(DataTableProxyService),
@@ -234,7 +248,7 @@ describe('McpService', () => {
 				mockInstance(ErrorWorkflowValidationService),
 				mockAiGatewayService(),
 				mockInstance(McpPostSaveMetricsService),
-				mockInstance(ModuleRegistry),
+				mockModuleRegistry(),
 				mockInstance(EventService),
 				mockInstance(FolderService),
 				mockInstance(AiPreferenceService),
@@ -242,6 +256,7 @@ describe('McpService', () => {
 				mockInstance(ExecutionRedactionServiceProxy),
 				mockInstance(InstanceWriteAccessService),
 				mockInstance(McpPreferencesNoteService),
+				mockInstance(WorkflowPublicationStatusService),
 			);
 
 			expect(queueMcpService.isQueueMode).toBe(true);
@@ -401,10 +416,7 @@ describe('McpService', () => {
 	});
 
 	describe('resolveFeatureFlags', () => {
-		const buildResolutionService = (opts: {
-			postHogClient: Mocked<PostHogClient>;
-			mcpAppsEnabled?: boolean;
-		}) =>
+		const buildResolutionService = (opts: { postHogClient: Mocked<PostHogClient> }) =>
 			new McpService(
 				mockLogger(),
 				executionsConfig,
@@ -420,10 +432,9 @@ describe('McpService', () => {
 						...new EndpointsConfig(),
 						webhook: '/webhook',
 						webhookTest: '/webhook-test',
-						mcpAppsEnabled: opts.mcpAppsEnabled ?? false,
 					},
 				}),
-				mockInstance(Telemetry),
+				mockInstance(TelemetryProxy),
 				mockInstance(WorkflowRunner),
 				mockInstance(RoleService),
 				mockInstance(ProjectService),
@@ -433,7 +444,6 @@ describe('McpService', () => {
 				mockInstance(ProjectRepository),
 				mockInstance(FolderFinderService),
 				mockInstance(SharedWorkflowRepository),
-				mockInstance(ExecutionRepository),
 				mockInstance(ExecutionService),
 				mockInstance(ExecutionListService),
 				mockInstance(DataTableProxyService),
@@ -448,7 +458,7 @@ describe('McpService', () => {
 				mockInstance(ErrorWorkflowValidationService),
 				mockAiGatewayService(),
 				mockInstance(McpPostSaveMetricsService),
-				mockInstance(ModuleRegistry),
+				mockModuleRegistry(),
 				mockInstance(EventService),
 				mockInstance(FolderService),
 				mockInstance(AiPreferenceService),
@@ -456,22 +466,21 @@ describe('McpService', () => {
 				mockInstance(ExecutionRedactionServiceProxy),
 				mockInstance(InstanceWriteAccessService),
 				mockInstance(McpPreferencesNoteService),
+				mockInstance(WorkflowPublicationStatusService),
 			);
 
 		const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
 
-		it('resolves user flags and the instance activity flag', async () => {
+		it('resolves user flags and turns instance context on', async () => {
 			const postHogClient = mockInstance(PostHogClient);
 			postHogClient.getFeatureFlags.mockResolvedValue({
-				[MCP_APPS_FLAG]: MCP_APPS_VARIANT_ENABLED,
 				'140_mcp_empty_preferences_note': 'variant',
 			});
 			const service = buildResolutionService({ postHogClient });
 
 			await expect(service.resolveFeatureFlags(user)).resolves.toEqual({
-				credentialDescriptionsEnabled: false,
-				mcpApps: { enabled: true, variant: 'variant' },
-				instanceContextEnabled: false,
+				credentialDescriptionsEnabled: true,
+				instanceContextEnabled: true,
 				skillsExtensionEnabled: false,
 				preferencesNoteVariant: 'variant',
 			});
@@ -494,118 +503,15 @@ describe('McpService', () => {
 			},
 		);
 
-		it.each([true, false])(
-			'uses the same instance context answer for two users: %s',
-			async (enabled) => {
-				const postHogClient = mockInstance(PostHogClient);
-				postHogClient.getFeatureFlags
-					.mockResolvedValueOnce({ [INSTANCE_ACTIVITY_CONTEXT_FLAG]: true })
-					.mockResolvedValueOnce({ [INSTANCE_ACTIVITY_CONTEXT_FLAG]: false });
-				postHogClient.getFeatureFlagForInstance.mockResolvedValue(enabled);
-				const service = buildResolutionService({ postHogClient });
-				const secondUser = Object.assign(new User(), { id: 'user-2', role: GLOBAL_MEMBER_ROLE });
-
-				const results = await Promise.all([
-					service.resolveFeatureFlags(user),
-					service.resolveFeatureFlags(secondUser),
-				]);
-
-				expect(results.map((result) => result.instanceContextEnabled)).toEqual([enabled, enabled]);
-				expect(postHogClient.getFeatureFlagForInstance.mock.calls).toEqual([
-					[INSTANCE_ACTIVITY_CONTEXT_FLAG],
-					[INSTANCE_ACTIVITY_CONTEXT_FLAG],
-				]);
-			},
-		);
-
-		it('keeps context off when its flag fails without disabling user features', async () => {
+		it('keeps context on when user flags cannot be read', async () => {
 			const postHogClient = mockInstance(PostHogClient);
-			postHogClient.getFeatureFlags.mockResolvedValue({
-				[MCP_APPS_FLAG]: MCP_APPS_VARIANT_ENABLED,
-			});
-			postHogClient.getFeatureFlagForInstance.mockRejectedValue(new Error('Flag unavailable'));
+			postHogClient.getFeatureFlags.mockRejectedValue(new Error('Flags unavailable'));
 
 			await expect(
 				buildResolutionService({ postHogClient }).resolveFeatureFlags(user),
 			).resolves.toMatchObject({
-				instanceContextEnabled: false,
-				mcpApps: { enabled: true, variant: 'variant' },
+				instanceContextEnabled: true,
 			});
-		});
-
-		describe('MCP Apps', () => {
-			it('reports `env_override` when the operator force-enables MCP Apps', async () => {
-				const postHogClient = mockInstance(PostHogClient);
-				postHogClient.getFeatureFlags.mockResolvedValue({});
-				const service = buildResolutionService({ postHogClient, mcpAppsEnabled: true });
-
-				await expect(service.resolveFeatureFlags(user)).resolves.toMatchObject({
-					mcpApps: { enabled: true, variant: 'env_override' },
-				});
-			});
-
-			it('reports `variant` for users in the experiment cohort', async () => {
-				const postHogClient = mockInstance(PostHogClient);
-				postHogClient.getFeatureFlags.mockResolvedValue({
-					[MCP_APPS_FLAG]: MCP_APPS_VARIANT_ENABLED,
-				});
-				const service = buildResolutionService({ postHogClient });
-
-				await expect(service.resolveFeatureFlags(user)).resolves.toMatchObject({
-					mcpApps: { enabled: true, variant: 'variant' },
-				});
-			});
-
-			it('reports `control` for users in the control cohort', async () => {
-				const postHogClient = mockInstance(PostHogClient);
-				postHogClient.getFeatureFlags.mockResolvedValue({
-					[MCP_APPS_FLAG]: MCP_APPS_VARIANT_CONTROL,
-				});
-				const service = buildResolutionService({ postHogClient });
-
-				await expect(service.resolveFeatureFlags(user)).resolves.toMatchObject({
-					mcpApps: { enabled: false, variant: 'control' },
-				});
-			});
-
-			it('reports `unassigned` when the flag is missing from the PostHog response', async () => {
-				const postHogClient = mockInstance(PostHogClient);
-				postHogClient.getFeatureFlags.mockResolvedValue({});
-				const service = buildResolutionService({ postHogClient });
-
-				await expect(service.resolveFeatureFlags(user)).resolves.toMatchObject({
-					mcpApps: { enabled: false, variant: 'unassigned' },
-				});
-			});
-		});
-
-		describe('instance context', () => {
-			it('enables the surface from the shared instance flag alone', async () => {
-				const postHogClient = mockInstance(PostHogClient);
-				postHogClient.getFeatureFlags.mockResolvedValue({});
-				postHogClient.getFeatureFlagForInstance.mockResolvedValue(true);
-				const service = buildResolutionService({ postHogClient });
-
-				await expect(service.resolveFeatureFlags(user)).resolves.toMatchObject({
-					instanceContextEnabled: true,
-				});
-			});
-
-			it.each([false, undefined, 'variant'])(
-				'keeps the surface off when the instance flag is %s',
-				async (value) => {
-					const postHogClient = mockInstance(PostHogClient);
-					postHogClient.getFeatureFlags.mockResolvedValue({
-						[INSTANCE_ACTIVITY_CONTEXT_FLAG]: true,
-					});
-					postHogClient.getFeatureFlagForInstance.mockResolvedValue(value);
-					const service = buildResolutionService({ postHogClient });
-
-					await expect(service.resolveFeatureFlags(user)).resolves.toMatchObject({
-						instanceContextEnabled: false,
-					});
-				},
-			);
 		});
 
 		it.each([
@@ -620,42 +526,6 @@ describe('McpService', () => {
 			await expect(service.resolveFeatureFlags(user)).resolves.toMatchObject({
 				skillsExtensionEnabled: enabled,
 			});
-		});
-
-		it('still queries PostHog when only some features are env-overridden', async () => {
-			const postHogClient = mockInstance(PostHogClient);
-			postHogClient.getFeatureFlags.mockResolvedValue({});
-			const service = buildResolutionService({ postHogClient, mcpAppsEnabled: true });
-
-			await expect(service.resolveFeatureFlags(user)).resolves.toEqual({
-				credentialDescriptionsEnabled: false,
-				mcpApps: { enabled: true, variant: 'env_override' },
-				instanceContextEnabled: false,
-				skillsExtensionEnabled: false,
-				preferencesNoteVariant: 'unassigned',
-			});
-
-			expect(postHogClient.getFeatureFlags).toHaveBeenCalledTimes(1);
-		});
-
-		it('resolves the instance context flag while MCP Apps are env-overridden', async () => {
-			const postHogClient = mockInstance(PostHogClient);
-			postHogClient.getFeatureFlags.mockResolvedValue({});
-			postHogClient.getFeatureFlagForInstance.mockResolvedValue(true);
-			const service = buildResolutionService({
-				postHogClient,
-				mcpAppsEnabled: true,
-			});
-
-			await expect(service.resolveFeatureFlags(user)).resolves.toEqual({
-				credentialDescriptionsEnabled: false,
-				mcpApps: { enabled: true, variant: 'env_override' },
-				instanceContextEnabled: true,
-				skillsExtensionEnabled: false,
-				preferencesNoteVariant: 'unassigned',
-			});
-
-			expect(postHogClient.getFeatureFlags).toHaveBeenCalledTimes(1);
 		});
 	});
 
@@ -672,6 +542,28 @@ describe('McpService', () => {
 			expect(typeof server.registerTool).toBe('function');
 		});
 
+		it.each([true, false])(
+			'registers the preference tools only while the MCP Preferences switch is %s',
+			async (preferencesEnabled) => {
+				moduleRegistry.settings.set('mcp', { preferencesEnabled });
+				const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+
+				const server = await mcpService.getServer(user, mcpFeatureFlags());
+				const toolNames = Object.keys(
+					(server as unknown as { _registeredTools: Record<string, unknown> })._registeredTools,
+				);
+
+				for (const tool of [
+					'get_user_preferences',
+					'save_user_preference',
+					'update_user_preference',
+					'undo_user_preference',
+				]) {
+					expect(toolNames.includes(tool)).toBe(preferencesEnabled);
+				}
+			},
+		);
+
 		describe('protocol serving through createMcpHandler', () => {
 			const sseData = (text: string): Array<Record<string, unknown>> =>
 				text
@@ -686,6 +578,111 @@ describe('McpService', () => {
 					{ legacy: 'stateless' },
 				);
 			};
+
+			it.each([
+				{ enabled: true, versionId: undefined },
+				{ enabled: true, versionId: 'v-1' },
+				{ enabled: false, versionId: undefined },
+				{ enabled: false, versionId: 'v-1' },
+			])(
+				'reports activation outcomes with publication service enabled=$enabled and versionId=$versionId',
+				async ({ enabled, versionId }) => {
+					Container.get(WorkflowsConfig).useWorkflowPublicationService = enabled;
+					const requestedVersionId = versionId ?? 'v-2';
+					const workflow = createWorkflow({
+						versionId: 'v-2',
+						activeVersionId: requestedVersionId,
+						nodes: [],
+					});
+					vi.mocked(Container.get(WorkflowFinderService).findWorkflowForUser).mockResolvedValue(
+						workflow,
+					);
+					vi.mocked(Container.get(WorkflowService).activateWorkflow).mockResolvedValue(workflow);
+					vi.mocked(Container.get(CollaborationService).broadcastWorkflowUpdate).mockResolvedValue(
+						undefined,
+					);
+					vi.mocked(Container.get(ProjectService).getProjectRelationsForUser).mockResolvedValue([]);
+					vi.mocked(Container.get(RoleService).addScopes).mockImplementation((wf) =>
+						Object.assign(wf, { scopes: [] }),
+					);
+					const status: Awaited<ReturnType<WorkflowPublicationStatusService['getLatestStatus']>> = {
+						status: 'failed',
+						versionId: requestedVersionId,
+						liveVersionId: null,
+						pendingVersionId: null,
+						triggers: [{ nodeId: 'invalid', status: 'failed', errorMessage: 'Invalid interval' }],
+						errorMessage: 'Invalid interval',
+					};
+					const publication = Container.get(WorkflowPublicationStatusService);
+					vi.mocked(publication.waitForPublication).mockResolvedValue(status);
+					vi.mocked(publication.getLatestStatus).mockResolvedValue(status);
+					const handler = await buildHandler();
+					const callTool = async (name: string) => {
+						const response = await handler.fetch(
+							new Request('http://n8n.local/mcp-server/http', {
+								method: 'POST',
+								headers: {
+									'content-type': 'application/json',
+									accept: 'application/json, text/event-stream',
+									'mcp-method': 'tools/call',
+									'mcp-name': name,
+									'mcp-protocol-version': '2026-07-28',
+								},
+								body: JSON.stringify({
+									jsonrpc: '2.0',
+									id: 1,
+									method: 'tools/call',
+									params: {
+										name,
+										arguments: {
+											workflowId: workflow.id,
+											...(name === 'publish_workflow' ? { versionId } : {}),
+										},
+										_meta: {
+											'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+											'io.modelcontextprotocol/clientCapabilities': {},
+											'io.modelcontextprotocol/clientInfo': { name: 'vitest', version: '1.0.0' },
+										},
+									},
+								}),
+							}),
+						);
+						const text = await response.text();
+						const body = JSON.parse(text) as {
+							result?: { structuredContent?: unknown };
+							error?: unknown;
+						};
+						return { status: response.status, body };
+					};
+
+					const publicationResponse = await callTool('publish_workflow');
+					expect(publicationResponse.status).toBe(200);
+					expect(publicationResponse.body.error).toBeUndefined();
+					expect(publicationResponse.body.result?.structuredContent).toMatchObject({
+						success: !enabled,
+						activeVersionId: requestedVersionId,
+						...(enabled ? { error: 'Invalid interval', publicationStatus: status } : {}),
+					});
+					const detailsResponse = await callTool('get_workflow_details');
+					expect(detailsResponse.status).toBe(200);
+					expect(detailsResponse.body.error).toBeUndefined();
+					expect(detailsResponse.body.result?.structuredContent).toMatchObject({
+						workflow: {
+							active: !enabled,
+							activeVersionId: requestedVersionId,
+							...(enabled ? { publicationStatus: status } : {}),
+						},
+					});
+					expect(publication.waitForPublication).toHaveBeenCalledTimes(enabled ? 1 : 0);
+					if (enabled) {
+						expect(publication.waitForPublication).toHaveBeenCalledWith(
+							workflow.id,
+							requestedVersionId,
+						);
+					}
+					expect(publication.getLatestStatus).toHaveBeenCalledTimes(enabled ? 1 : 0);
+				},
+			);
 
 			it('serves tools/list to a 2026-07-28 client with bridged JSON schemas', async () => {
 				const handler = await buildHandler();
@@ -844,6 +841,18 @@ describe('McpService', () => {
 
 				expect(scoped).not.toContain('get_user_preferences');
 				expect(granted).toContain('call get_user_preferences first');
+			});
+
+			it('drops the pointer while the MCP Preferences switch is off', async () => {
+				moduleRegistry.settings.set('mcp', { preferencesEnabled: false });
+
+				expect(await initialize(mcpFeatureFlags())).not.toContain('get_user_preferences');
+			});
+
+			it('drops the pointer while the instance preferences switch is off', async () => {
+				Object.assign(aiPreferenceSettings, { isEnabled: false });
+
+				expect(await initialize(mcpFeatureFlags())).not.toContain('get_user_preferences');
 			});
 
 			it('serves a 2025-era client through the stateless legacy fallback', async () => {
@@ -1123,9 +1132,10 @@ describe('McpService', () => {
 					eventBus,
 					mock<InstanceSettings>(),
 					mock<UserRepository>(),
+					mock<AgentsConfig>(),
 				).init();
 				vi.mocked(eventService.emit).mockImplementation(relayEvents.emit.bind(relayEvents));
-				const telemetry = mock<Telemetry>();
+				const telemetry = mock<TelemetryProxy>();
 				const tags = mock<TagService>();
 				if (status === 'error') tags.listWithUsageCount.mockRejectedValue(new Error('Unavailable'));
 				else tags.listWithUsageCount.mockResolvedValue({ data: [], totalCount: 0 });
@@ -1337,6 +1347,28 @@ describe('McpService', () => {
 			);
 		});
 
+		it('should report the plain message of an error from trackAndReturnToolError', async () => {
+			const server = await mcpService.getServer(mcpUser(), mcpFeatureFlags());
+			const telemetry = { track: vi.fn() } as unknown as TelemetryProxy;
+
+			await registerAndInvoke(server, 'helper_err_tool', async () =>
+				trackAndReturnToolError(
+					telemetry,
+					{ tool_name: 'helper_err_tool' },
+					new Error('Duplicate name'),
+				),
+			);
+
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'mcp-tool-called',
+				expect.objectContaining({
+					toolName: 'helper_err_tool',
+					status: 'error',
+					errorMessage: 'Duplicate name',
+				}),
+			);
+		});
+
 		it('should emit `mcp-tool-called` with the calling user and OAuth client', async () => {
 			// `clientId` is the client the OAuth token was issued to, so usage can be
 			// attributed per client. `clientName` is only what the client calls itself.
@@ -1496,6 +1528,48 @@ describe('McpService', () => {
 			});
 		});
 
+		describe('get_workflow_execution data size limit', () => {
+			const captureTools = () => {
+				const tools = new Map<string, ToolDefinition<z.ZodRawShape, ToolHandlerResult>>();
+				const createRegistrar = mcpService.createToolRegistrar.bind(mcpService);
+				vi.spyOn(mcpService, 'createToolRegistrar').mockImplementation((...args) => {
+					const register = createRegistrar(...args);
+					return (tool) => {
+						tools.set(tool.name, tool);
+						return register(tool);
+					};
+				});
+				return tools;
+			};
+
+			it('should pass EXECUTIONS_DATA_MAX_DISPLAY_SIZE as the data size limit when includeData is true', async () => {
+				const maxDisplaySize = 1024;
+				Object.assign(executionsConfig, { maxDisplaySize });
+				const executionService = Container.get(ExecutionService);
+				const workflowFinderService = Container.get(WorkflowFinderService);
+				vi.mocked(workflowFinderService.findWorkflowForUser).mockResolvedValue(
+					createWorkflow({ id: 'workflow-1', settings: { availableInMCP: true } }),
+				);
+				vi.mocked(executionService.findOneAcrossEngines).mockResolvedValue(undefined);
+				const tools = captureTools();
+
+				await mcpService.getServer(mcpUser(), mcpFeatureFlags());
+				const getExecutionTool = tools.get('get_workflow_execution');
+				expect(getExecutionTool).toBeDefined();
+
+				await getExecutionTool!.handler(
+					{ workflowId: 'workflow-1', executionId: 'execution-1', includeData: true },
+					{} as never,
+				);
+
+				expect(executionService.findOneAcrossEngines).toHaveBeenCalledWith(
+					'execution-1',
+					['workflow-1'],
+					expect.objectContaining({ includeData: true, maxDataSizeBytes: maxDisplaySize }),
+				);
+			});
+		});
+
 		it('should report an API-key call as such, with no OAuth client', async () => {
 			// One MCP API key exists per user, so there is no client to name and no
 			// per-key identifier worth reporting beyond the user itself.
@@ -1540,7 +1614,7 @@ describe('McpService', () => {
 						mcpBuilderEnabled: false,
 					},
 				}),
-				mockInstance(Telemetry),
+				mockInstance(TelemetryProxy),
 				mockInstance(WorkflowRunner),
 				mockInstance(RoleService),
 				mockInstance(ProjectService),
@@ -1550,7 +1624,6 @@ describe('McpService', () => {
 				mockInstance(ProjectRepository),
 				mockInstance(FolderFinderService),
 				mockInstance(SharedWorkflowRepository),
-				mockInstance(ExecutionRepository),
 				mockInstance(ExecutionService),
 				mockInstance(ExecutionListService),
 				mockInstance(DataTableProxyService),
@@ -1565,7 +1638,7 @@ describe('McpService', () => {
 				mockInstance(ErrorWorkflowValidationService),
 				mockAiGatewayService(),
 				mockInstance(McpPostSaveMetricsService),
-				mockInstance(ModuleRegistry),
+				mockModuleRegistry(),
 				mockInstance(EventService),
 				mockInstance(FolderService),
 				mockInstance(AiPreferenceService),
@@ -1573,6 +1646,7 @@ describe('McpService', () => {
 				mockInstance(ExecutionRedactionServiceProxy),
 				mockInstance(InstanceWriteAccessService),
 				mockInstance(McpPreferencesNoteService),
+				mockInstance(WorkflowPublicationStatusService),
 			);
 
 			const server = await service.getServer(user, mcpFeatureFlags());
@@ -1602,7 +1676,7 @@ describe('McpService', () => {
 						mcpBuilderEnabled: true,
 					},
 				}),
-				mockInstance(Telemetry),
+				mockInstance(TelemetryProxy),
 				mockInstance(WorkflowRunner),
 				mockInstance(RoleService),
 				mockInstance(ProjectService),
@@ -1612,7 +1686,6 @@ describe('McpService', () => {
 				mockInstance(ProjectRepository),
 				mockInstance(FolderFinderService),
 				mockInstance(SharedWorkflowRepository),
-				mockInstance(ExecutionRepository),
 				mockInstance(ExecutionService),
 				mockInstance(ExecutionListService),
 				mockInstance(DataTableProxyService),
@@ -1627,7 +1700,7 @@ describe('McpService', () => {
 				mockInstance(ErrorWorkflowValidationService),
 				mockAiGatewayService(),
 				mockInstance(McpPostSaveMetricsService),
-				mockInstance(ModuleRegistry),
+				mockModuleRegistry(),
 				mockInstance(EventService),
 				mockInstance(FolderService),
 				mockInstance(AiPreferenceService),
@@ -1635,6 +1708,7 @@ describe('McpService', () => {
 				mockInstance(ExecutionRedactionServiceProxy),
 				mockInstance(InstanceWriteAccessService),
 				mockInstance(McpPreferencesNoteService),
+				mockInstance(WorkflowPublicationStatusService),
 			);
 
 			const server = await service.getServer(user, mcpFeatureFlags());
@@ -1644,25 +1718,23 @@ describe('McpService', () => {
 		});
 
 		describe('MCP Apps integration', () => {
-			// Resolution of the MCP Apps flag (PostHog cohort, env override,
-			// error fallback) is covered in the `resolveFeatureFlags` block.
-			// These tests assume the caller (controller) has already resolved
-			// the flags and focus on `getServer`'s tool-registration behavior.
-			const appsEnabled = mcpFeatureFlags({ mcpApps: { enabled: true, variant: 'variant' } });
+			const flags = mcpFeatureFlags();
 			type BuildServiceOpts = {
+				appsEnabled?: boolean;
 				builderEnabled?: boolean;
 				diagnosticsEnabled?: boolean;
 				instanceBaseUrl?: string;
 				postHogClient?: Mocked<PostHogClient>;
-				telemetry?: Mocked<Telemetry>;
+				telemetry?: Mocked<TelemetryProxy>;
 			};
 
 			const buildService = ({
+				appsEnabled = true,
 				builderEnabled = true,
 				diagnosticsEnabled = true,
 				instanceBaseUrl = 'https://n8n.test',
 				postHogClient = mockInstance(PostHogClient),
-				telemetry = mockInstance(Telemetry),
+				telemetry = mockInstance(TelemetryProxy),
 			}: BuildServiceOpts = {}) => {
 				const urlService = mockInstance(UrlService);
 				(urlService.getInstanceBaseUrl as Mock).mockReturnValue(instanceBaseUrl);
@@ -1682,6 +1754,7 @@ describe('McpService', () => {
 							webhook: '/webhook',
 							webhookTest: '/webhook-test',
 							rest: 'rest',
+							mcpAppsEnabled: appsEnabled,
 							mcpBuilderEnabled: builderEnabled,
 						},
 						diagnostics: {
@@ -1699,7 +1772,6 @@ describe('McpService', () => {
 					mockInstance(ProjectRepository),
 					mockInstance(FolderFinderService),
 					mockInstance(SharedWorkflowRepository),
-					mockInstance(ExecutionRepository),
 					mockInstance(ExecutionService),
 					mockInstance(ExecutionListService),
 					mockInstance(DataTableProxyService),
@@ -1714,7 +1786,7 @@ describe('McpService', () => {
 					mockInstance(ErrorWorkflowValidationService),
 					mockAiGatewayService(),
 					mockInstance(McpPostSaveMetricsService),
-					mockInstance(ModuleRegistry),
+					mockModuleRegistry(),
 					mockInstance(EventService),
 					mockInstance(FolderService),
 					mockInstance(AiPreferenceService),
@@ -1722,6 +1794,7 @@ describe('McpService', () => {
 					mockInstance(ExecutionRedactionServiceProxy),
 					mockInstance(InstanceWriteAccessService),
 					mockInstance(McpPreferencesNoteService),
+					mockInstance(WorkflowPublicationStatusService),
 				);
 			};
 
@@ -1736,12 +1809,12 @@ describe('McpService', () => {
 				(registerWorkflowPreviewApp as Mock).mockClear();
 			});
 
-			it('registers the preview app and marks the create tool with the app resource when MCP Apps is enabled', async () => {
+			it('registers the preview app and marks the create tool with the app resource', async () => {
 				const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
 				const postHogClient = mockInstance(PostHogClient);
 
 				const service = buildService({ postHogClient });
-				const server = await service.getServer(user, appsEnabled);
+				const server = await service.getServer(user, flags);
 
 				expect(registerWorkflowPreviewApp).toHaveBeenCalledTimes(1);
 				const [, appOptions] = (registerWorkflowPreviewApp as Mock).mock.calls[0] as [
@@ -1775,7 +1848,7 @@ describe('McpService', () => {
 				const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
 				const service = buildService({ diagnosticsEnabled: false });
 
-				await service.getServer(user, appsEnabled);
+				await service.getServer(user, flags);
 
 				const [, appOptions] = (registerWorkflowPreviewApp as Mock).mock.calls[0] as [
 					unknown,
@@ -1796,7 +1869,7 @@ describe('McpService', () => {
 				const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
 				const service = buildService({ instanceBaseUrl: 'not-a-url' });
 
-				await expect(service.getServer(user, appsEnabled)).resolves.toBeDefined();
+				await expect(service.getServer(user, flags)).resolves.toBeDefined();
 
 				const [, appOptions] = (registerWorkflowPreviewApp as Mock).mock.calls[0] as [
 					unknown,
@@ -1815,10 +1888,10 @@ describe('McpService', () => {
 
 			it('tracks render requested when the preview resource is read', async () => {
 				const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
-				const telemetry = mockInstance(Telemetry);
+				const telemetry = mockInstance(TelemetryProxy);
 
 				const service = buildService({ telemetry });
-				await service.getServer(user, appsEnabled, { name: 'Claude Desktop', version: '1.2.3' });
+				await service.getServer(user, flags, { name: 'Claude Desktop', version: '1.2.3' });
 
 				const [, appOptions] = (registerWorkflowPreviewApp as Mock).mock.calls[0] as [
 					unknown,
@@ -1833,19 +1906,20 @@ describe('McpService', () => {
 				});
 			});
 
-			it('does not register the preview app when MCP Apps is disabled', async () => {
+			it('registers the create tool without the preview app when N8N_MCP_APPS_ENABLED is false', async () => {
 				const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
 
-				const server = await buildService().getServer(user, mcpFeatureFlags());
+				const server = await buildService({ appsEnabled: false }).getServer(user, flags);
 
 				expect(registerWorkflowPreviewApp).not.toHaveBeenCalled();
+				expect(registeredCreateTool(server)).toBeDefined();
 				expect(registeredCreateTool(server)?._meta).toBeUndefined();
 			});
 
-			it('does not register the preview app when builder is disabled, even if MCP Apps is enabled', async () => {
+			it('does not register the preview app when builder is disabled', async () => {
 				const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
 
-				await buildService({ builderEnabled: false }).getServer(user, appsEnabled);
+				await buildService({ builderEnabled: false }).getServer(user, flags);
 
 				expect(registerWorkflowPreviewApp).not.toHaveBeenCalled();
 			});
