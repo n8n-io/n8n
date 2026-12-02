@@ -457,6 +457,39 @@ describe('HeldActionCommitService', () => {
 		expect(realSlack).toHaveBeenCalledTimes(1);
 	});
 
+	it('applies a before-call guardrail redact, so later guardrails and the tool see the rewritten input', async () => {
+		const { session } = createSimulatedSession();
+		const realSlack = vi.fn().mockResolvedValue({ ok: true });
+		await captureHeldWrite(session, 'slack_post_message', 'tc-1', { text: 'Use hunter2' }, vi.fn());
+
+		const simulationSessions = mock<SimulationSessionService>();
+		simulationSessions.getSession.mockResolvedValue(session);
+		const { runtime, runtimeCache } = makeRuntime([
+			{ name: 'slack_post_message', description: 'Slack', handler: realSlack },
+		]);
+		// The block stops the raw input, so it passes only when it sees the redacted one.
+		runtime.toolGuardrails = [
+			{ kind: 'keywords', id: 'mask', stage: 'before', keywords: ['hunter2'], response: 'redact' },
+			{ kind: 'keywords', id: 'no-secret', stage: 'before', keywords: ['hunter2'] },
+		];
+		runtime.toolRegistry = new Map();
+		const service = new HeldActionCommitService(mock<Logger>(), simulationSessions, runtimeCache);
+
+		const result = await service.commitHeldActions({
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			user,
+			testChatId: 'chat-1',
+			actionIds: ['tc-1'],
+		});
+
+		expect(result.results).toEqual([
+			{ actionId: 'tc-1', toolName: 'slack_post_message', status: 'done' },
+		]);
+		expect(realSlack).toHaveBeenCalledWith({ text: 'Use <KEYWORD>' }, expect.anything());
+		expect(session.getHeldAction('tc-1')?.input).toEqual({ text: 'Use hunter2' });
+	});
+
 	it('reports a policy refusal as failed and keeps the action replayable', async () => {
 		const { session } = createSimulatedSession();
 		const realSlack = vi

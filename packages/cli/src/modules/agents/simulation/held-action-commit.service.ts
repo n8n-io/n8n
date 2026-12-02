@@ -176,14 +176,15 @@ export class HeldActionCommitService {
 						continue;
 					}
 
+					const guardCtx: GuardrailToolCallContext = {
+						toolCallId: action.actionId,
+						toolName: action.toolName,
+						input: action.input,
+						runId: input.executionId ?? action.actionId,
+					};
 					let guardrailError: string | undefined;
 					try {
-						const stopCode = await firstBeforeToolStop(guardrailHooks, {
-							toolCallId: action.actionId,
-							toolName: action.toolName,
-							input: action.input,
-							runId: input.executionId ?? action.actionId,
-						});
+						const stopCode = await firstBeforeToolStop(guardrailHooks, guardCtx);
 						if (stopCode) guardrailError = `Tool call stopped by guardrail: ${stopCode}`;
 					} catch (error) {
 						guardrailError = toSafeErrorMessage(error);
@@ -201,7 +202,8 @@ export class HeldActionCommitService {
 					}
 
 					try {
-						const output = await tool.handler(action.input, {
+						// A guardrail redact rewrote the input in the context, as in the tool-call runner.
+						const output = await tool.handler(guardCtx.input, {
 							toolCallId: action.actionId,
 							toolName: action.toolName,
 							...(input.executionId ? { runId: input.executionId } : {}),
@@ -264,7 +266,10 @@ export class HeldActionCommitService {
 	}
 }
 
-/** Runs the hooks in order like the tool-call runner. Returns the code of the first stop. */
+/**
+ * Runs the hooks in order like the tool-call runner. A redact rewrites `ctx.input`, so later
+ * hooks and the handler see the rewritten value. Returns the code of the first stop.
+ */
 async function firstBeforeToolStop(
 	hooks: ModelGuardrail[],
 	ctx: GuardrailToolCallContext,
@@ -272,6 +277,7 @@ async function firstBeforeToolStop(
 	for (const hook of hooks) {
 		const decision = await hook.beforeTool?.(ctx);
 		if (decision?.action === 'stop') return decision.code;
+		if (decision?.action === 'redact') ctx.input = decision.value;
 	}
 	return undefined;
 }
