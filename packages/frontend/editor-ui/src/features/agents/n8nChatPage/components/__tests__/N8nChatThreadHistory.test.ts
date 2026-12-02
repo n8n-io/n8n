@@ -107,6 +107,27 @@ describe('N8nChatThreadHistory tooltip on the trigger', () => {
 	});
 });
 
+describe('N8nChatThreadHistory with the real trigger tooltip', () => {
+	it('leaves no tooltip open after picking a conversation, even though focus returns to the trigger', async () => {
+		listN8nChatThreadsMock.mockResolvedValue({ data: [thread('t1')], nextCursor: null });
+		const result = renderHistory({
+			props: { agentId: 'agent-1', title: 'Thread t0' },
+			global: { plugins: [createTestingPinia()] },
+		});
+		const toggle = result.getByTestId('agent-n8n-chat-history-toggle');
+
+		await fireEvent.click(toggle);
+		await waitFor(() =>
+			expect(result.getAllByTestId('agent-n8n-chat-history-item')).toHaveLength(1),
+		);
+		await fireEvent.click(result.getAllByTestId('agent-n8n-chat-history-item')[0]);
+
+		await waitFor(() => expect(document.activeElement).toBe(toggle));
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(document.querySelector('[role="tooltip"]')).toBeNull();
+	});
+});
+
 describe('N8nChatThreadHistory', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();

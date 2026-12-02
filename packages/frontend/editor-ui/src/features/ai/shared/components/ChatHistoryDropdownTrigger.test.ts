@@ -5,7 +5,7 @@ import ChatHistoryDropdownTrigger from './ChatHistoryDropdownTrigger.vue';
 const tooltipStub = {
 	name: 'N8nTooltip',
 	props: ['visible', 'disabled'],
-	template: '<div data-test-id="tooltip" :data-visible="String(visible)"><slot /></div>',
+	template: '<div data-test-id="tooltip" :data-disabled="String(disabled)"><slot /></div>',
 };
 
 function render(props: { title?: string; hideTooltip?: boolean }) {
@@ -16,15 +16,18 @@ function render(props: { title?: string; hideTooltip?: boolean }) {
 }
 
 describe('ChatHistoryDropdownTrigger', () => {
-	it('leaves the tooltip to hover and focus by default', () => {
-		const wrapper = render({ title: 'My chat' });
+	const disabled = (wrapper: ReturnType<typeof render>) =>
+		wrapper.get('[data-test-id="tooltip"]').attributes('data-disabled');
 
-		expect(wrapper.get('[data-test-id="tooltip"]').attributes('data-visible')).toBe('undefined');
+	it('leaves the tooltip to hover and focus when there is a title', () => {
+		expect(disabled(render({ title: 'My chat' }))).toBe('false');
 	});
 
-	it('forces the tooltip closed while asked to hide it', () => {
-		const wrapper = render({ title: 'My chat', hideTooltip: true });
+	it('disables the tooltip, so focus returning to the button cannot open it, while asked to hide it', () => {
+		expect(disabled(render({ title: 'My chat', hideTooltip: true }))).toBe('true');
+	});
 
-		expect(wrapper.get('[data-test-id="tooltip"]').attributes('data-visible')).toBe('false');
+	it('has no tooltip without a title', () => {
+		expect(disabled(render({}))).toBe('true');
 	});
 });
