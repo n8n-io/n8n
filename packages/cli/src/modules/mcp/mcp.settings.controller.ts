@@ -106,6 +106,7 @@ export class McpSettingsController {
 
 		// Always return every value (read back from the source of truth) so the
 		// client can sync local state without a follow-up module-settings fetch.
+		// The allowlist goes only to users who may manage Gateway credits.
 		const [
 			mcpAccessEnabled,
 			autoExposeNewWorkflows,
@@ -119,7 +120,9 @@ export class McpSettingsController {
 			this.mcpSettingsService.getPreferencesEnabled(),
 			this.mcpSettingsService.getGatewayCreditsAccess(),
 			this.mcpSettingsService.getGatewayCreditsDailyLimitUsd(),
-			this.mcpSettingsService.getGatewayCreditsAllowedRedirectUris(),
+			hasGlobalScope(req.user, 'mcp:gatewayCredits')
+				? this.mcpSettingsService.getGatewayCreditsAllowedRedirectUris()
+				: undefined,
 		]);
 
 		return {
@@ -128,8 +131,16 @@ export class McpSettingsController {
 			preferencesEnabled,
 			gatewayCreditsAccess,
 			gatewayCreditsDailyLimitUsd,
-			gatewayCreditsAllowedRedirectUris,
+			...(gatewayCreditsAllowedRedirectUris && { gatewayCreditsAllowedRedirectUris }),
 		};
+	}
+
+	/** The exact HTTPS redirect URIs of apps on other servers that can use Gateway credits. */
+	@GlobalScope('mcp:gatewayCredits')
+	@Get('/gateway-credits/allowed-redirect-uris')
+	async getGatewayCreditsAllowedRedirectUris() {
+		const uris = await this.mcpSettingsService.getGatewayCreditsAllowedRedirectUris();
+		return { uris };
 	}
 
 	@GlobalScope('mcpApiKey:create')

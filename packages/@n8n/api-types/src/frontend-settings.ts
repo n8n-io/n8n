@@ -370,8 +370,6 @@ export type FrontendModuleSettings = {
 		gatewayCreditsAccess?: McpGatewayCreditsAccess;
 		/** Daily Gateway credits spend, in USD, of each user's apps outside n8n. */
 		gatewayCreditsDailyLimitUsd?: number;
-		/** Exact HTTPS redirect URIs of apps outside n8n that run on other servers. */
-		gatewayCreditsAllowedRedirectUris?: string[];
 	};
 
 	skills?: {

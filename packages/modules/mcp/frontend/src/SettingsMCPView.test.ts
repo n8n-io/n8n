@@ -979,13 +979,21 @@ describe('SettingsMCPView', () => {
 			expect(queryByTestId('mcp-gateway-credits-section')).toBeNull();
 		});
 
-		it('is hidden from a user without mcp:gatewayCredits', async () => {
+		it('is hidden from a user without mcp:gatewayCredits, and does not load the allowlist', async () => {
 			rbacStore.hasScope.mockImplementation((scope) => scope !== 'mcp:gatewayCredits');
 
 			const { queryByTestId } = createComponent({ pinia });
 			await waitAllPromises();
 
 			expect(queryByTestId('mcp-gateway-credits-section')).toBeNull();
+			expect(mcpStore.fetchGatewayCreditsAllowedRedirectUris).not.toHaveBeenCalled();
+		});
+
+		it('loads the allowlist when the section shows', async () => {
+			createComponent({ pinia });
+			await waitAllPromises();
+
+			expect(mcpStore.fetchGatewayCreditsAllowedRedirectUris).toHaveBeenCalled();
 		});
 
 		it('is hidden while MCP access is off', async () => {

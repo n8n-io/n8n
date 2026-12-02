@@ -355,6 +355,30 @@ describe('McpSettingsController', () => {
 			});
 		});
 
+		test('returns the Gateway credits allowlist only to a user with mcp:gatewayCredits', async () => {
+			const dto = UpdateMcpSettingsDto.parse({ mcpAccessEnabled: true });
+			mcpSettingsService.getGatewayCreditsAllowedRedirectUris.mockResolvedValue([
+				'https://nod.acme.example/cb',
+			]);
+			moduleRegistry.refreshModuleSettings.mockResolvedValue(null);
+
+			const forManager = await controller.updateSettings(
+				createReq({}, { user: createPerson() }),
+				createRes(),
+				dto,
+			);
+			const forAdmin = await controller.updateSettings(
+				createReq({}, { user: createGatewayCreditsAdmin() }),
+				createRes(),
+				dto,
+			);
+
+			expect(forManager).not.toHaveProperty('gatewayCreditsAllowedRedirectUris');
+			expect(forAdmin).toMatchObject({
+				gatewayCreditsAllowedRedirectUris: ['https://nod.acme.example/cb'],
+			});
+		});
+
 		test('refuses Gateway credits changes from a user without mcp:gatewayCredits', async () => {
 			const dto = UpdateMcpSettingsDto.parse({
 				mcpAccessEnabled: true,

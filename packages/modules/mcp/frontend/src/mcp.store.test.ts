@@ -19,7 +19,6 @@ vi.mock('@n8n/stores/useRootStore', () => ({
 const GATEWAY_CREDITS_RESPONSE = {
 	gatewayCreditsAccess: 'admins' as const,
 	gatewayCreditsDailyLimitUsd: 5,
-	gatewayCreditsAllowedRedirectUris: [] as string[],
 };
 
 const syncWorkflowMcpAccess = vi.fn<(workflowIds: string[], availableInMCP: boolean) => void>();
@@ -706,7 +705,6 @@ describe('mcp.store', () => {
 				gatewayCreditsAvailable: true,
 				gatewayCreditsAccess: 'everyone',
 				gatewayCreditsDailyLimitUsd: 20,
-				gatewayCreditsAllowedRedirectUris: ['https://nod.example.com/callback'],
 			};
 
 			const store = useMCPStore();
@@ -714,7 +712,38 @@ describe('mcp.store', () => {
 			expect(store.gatewayCreditsAvailable).toBe(true);
 			expect(store.gatewayCreditsAccess).toBe('everyone');
 			expect(store.gatewayCreditsDailyLimitUsd).toBe(20);
+		});
+
+		it('loads the Gateway credits allowlist from its own endpoint', async () => {
+			const fetchSpy = vi
+				.spyOn(mcpApi, 'getGatewayCreditsAllowedRedirectUris')
+				.mockResolvedValue({ uris: ['https://nod.example.com/callback'] });
+
+			const store = useMCPStore();
+			await store.fetchGatewayCreditsAllowedRedirectUris();
+
+			expect(fetchSpy).toHaveBeenCalled();
 			expect(store.gatewayCreditsAllowedRedirectUris).toEqual(['https://nod.example.com/callback']);
+		});
+
+		it('keeps the allowlist when a settings response does not include it', async () => {
+			vi.spyOn(mcpApi, 'getGatewayCreditsAllowedRedirectUris').mockResolvedValue({
+				uris: ['https://nod.example.com/callback'],
+			});
+			vi.spyOn(mcpApi, 'updateMcpSettings').mockResolvedValue({
+				...baseSettings,
+				gatewayCreditsAccess: 'admins',
+				gatewayCreditsDailyLimitUsd: 5,
+			});
+			const store = useMCPStore();
+			await store.fetchGatewayCreditsAllowedRedirectUris();
+
+			await store.setMcpAccessEnabled(true);
+
+			expect(store.gatewayCreditsAllowedRedirectUris).toEqual(['https://nod.example.com/callback']);
+			expect(useSettingsStore().moduleSettings.mcp).not.toHaveProperty(
+				'gatewayCreditsAllowedRedirectUris',
+			);
 		});
 
 		it('patches only gatewayCreditsAccess and keeps the availability flag', async () => {
@@ -742,7 +771,6 @@ describe('mcp.store', () => {
 				gatewayCreditsAvailable: true,
 				gatewayCreditsAccess: 'off',
 				gatewayCreditsDailyLimitUsd: 5,
-				gatewayCreditsAllowedRedirectUris: [],
 			});
 		});
 
@@ -784,7 +812,6 @@ describe('mcp.store', () => {
 				gatewayCreditsAvailable: true,
 				gatewayCreditsAccess: 'admins',
 				gatewayCreditsDailyLimitUsd: 5,
-				gatewayCreditsAllowedRedirectUris: [],
 			};
 
 			const store = useMCPStore();

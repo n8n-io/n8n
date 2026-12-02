@@ -194,6 +194,20 @@ const showGatewayCreditsSection = computed(
 		mcpStore.gatewayCreditsAvailable,
 );
 const gatewayCreditsSaving = ref(false);
+
+// The allowlist is not in the module settings, so load it when the section shows.
+watch(
+	() => showGatewayCreditsSection.value && mcpStore.mcpAccessEnabled,
+	async (show) => {
+		if (!show) return;
+		try {
+			await mcpStore.fetchGatewayCreditsAllowedRedirectUris();
+		} catch (error) {
+			toast.showError(error, i18n.baseText('settings.mcp.allowedRedirectUris.error.loading'));
+		}
+	},
+	{ immediate: true },
+);
 const gatewayCreditsDisabled = computed(() => mcpStore.mcpManagedByEnv);
 
 const GATEWAY_CREDITS_ACCESS_LABEL_KEYS = {

@@ -17,7 +17,8 @@ export type McpSettingsResponse = {
 	preferencesEnabled: boolean;
 	gatewayCreditsAccess: McpGatewayCreditsAccess;
 	gatewayCreditsDailyLimitUsd: number;
-	gatewayCreditsAllowedRedirectUris: string[];
+	/** Returned only to users with `mcp:gatewayCredits`. */
+	gatewayCreditsAllowedRedirectUris?: string[];
 };
 
 export type ToggleWorkflowsMcpAccessTarget =
@@ -66,6 +67,12 @@ export async function getAllowedRedirectUris(
 	context: IRestApiContext,
 ): Promise<{ uris: string[] }> {
 	return await makeRestApiRequest(context, 'GET', '/mcp/oauth/allowed-redirect-uris');
+}
+
+export async function getGatewayCreditsAllowedRedirectUris(
+	context: IRestApiContext,
+): Promise<{ uris: string[] }> {
+	return await makeRestApiRequest(context, 'GET', '/mcp/gateway-credits/allowed-redirect-uris');
 }
 
 export async function updateAllowedRedirectUris(

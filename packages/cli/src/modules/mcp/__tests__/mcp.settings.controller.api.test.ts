@@ -307,6 +307,29 @@ describe('PATCH /mcp/settings', () => {
 	});
 });
 
+describe('GET /mcp/gateway-credits/allowed-redirect-uris', () => {
+	test('returns the saved URIs to the owner', async () => {
+		await Container.get(McpSettingsService).setGatewayCreditsAllowedRedirectUris([
+			'https://nod.example.com/callback',
+		]);
+
+		const response = await testServer
+			.authAgentFor(owner)
+			.get('/mcp/gateway-credits/allowed-redirect-uris');
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data).toEqual({ uris: ['https://nod.example.com/callback'] });
+	});
+
+	test('is forbidden for a member', async () => {
+		const response = await testServer
+			.authAgentFor(member)
+			.get('/mcp/gateway-credits/allowed-redirect-uris');
+
+		expect(response.statusCode).toBe(403);
+	});
+});
+
 describe('MCP API Key Edge Cases', () => {
 	test('should handle concurrent get requests without creating duplicates', async () => {
 		const requests = Array(3)

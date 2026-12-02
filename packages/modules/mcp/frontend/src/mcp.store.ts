@@ -15,6 +15,7 @@ import {
 	fetchMcpExposedWorkflows,
 	fetchMcpAgents,
 	getAllowedRedirectUris,
+	getGatewayCreditsAllowedRedirectUris,
 	updateAllowedRedirectUris,
 	type McpSettingsResponse,
 	type ToggleWorkflowsMcpAccessResponse,
@@ -90,9 +91,8 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 			MCP_GATEWAY_CREDITS_DEFAULT_DAILY_LIMIT_USD,
 	);
 
-	const gatewayCreditsAllowedRedirectUris = computed(
-		() => settingsStore.moduleSettings.mcp?.gatewayCreditsAllowedRedirectUris ?? [],
-	);
+	// Not in the module settings, which every user can read. Loaded for users with mcp:gatewayCredits.
+	const gatewayCreditsAllowedRedirectUris = ref<string[]>([]);
 
 	// Backend-provided canonical URL, so a configured dedicated MCP base URL is
 	// reflected; the editor-base fallback covers settings not yet loaded.
@@ -168,8 +168,10 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 			preferencesEnabled: response.preferencesEnabled,
 			gatewayCreditsAccess: response.gatewayCreditsAccess,
 			gatewayCreditsDailyLimitUsd: response.gatewayCreditsDailyLimitUsd,
-			gatewayCreditsAllowedRedirectUris: response.gatewayCreditsAllowedRedirectUris,
 		};
+		if (response.gatewayCreditsAllowedRedirectUris) {
+			gatewayCreditsAllowedRedirectUris.value = response.gatewayCreditsAllowedRedirectUris;
+		}
 	}
 
 	async function setMcpAccessEnabled(enabled: boolean): Promise<boolean> {
@@ -219,7 +221,13 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 			gatewayCreditsAllowedRedirectUris: uris,
 		});
 		applyMcpSettingsResponse(response);
-		return response.gatewayCreditsAllowedRedirectUris;
+		return gatewayCreditsAllowedRedirectUris.value;
+	}
+
+	async function fetchGatewayCreditsAllowedRedirectUris(): Promise<string[]> {
+		const { uris } = await getGatewayCreditsAllowedRedirectUris(rootStore.restApiContext);
+		gatewayCreditsAllowedRedirectUris.value = uris;
+		return uris;
 	}
 
 	// Toggle MCP access for a single workflow
@@ -519,6 +527,7 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 		setGatewayCreditsAccess,
 		setGatewayCreditsDailyLimitUsd,
 		setGatewayCreditsAllowedRedirectUris,
+		fetchGatewayCreditsAllowedRedirectUris,
 		toggleWorkflowMcpAccess,
 		toggleWorkflowsMcpAccess,
 		toggleAgentMcpAccess,
