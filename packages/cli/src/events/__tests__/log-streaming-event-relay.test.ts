@@ -5286,8 +5286,8 @@ describe('LogStreamingEventRelay', () => {
 		describe('execution limits', () => {
 			const payload = {
 				updatedBy: 'sa-1',
-				projectId: 'project-1',
-				field: 'projectMaxExecutions',
+				projectId: null,
+				field: 'instanceMaxExecutions',
 				oldValue: 100,
 				newValue: null,
 			} as const;
