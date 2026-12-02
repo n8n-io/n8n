@@ -19,6 +19,7 @@ import { EXECUTION_LOGIC_V2_EXPERIMENT } from '@/app/constants/experiments';
 import {
 	N8nBadge,
 	N8nButton,
+	N8nCombobox2,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
@@ -151,10 +152,31 @@ const executionLogicAllOptions = ref<Array<{ key: string; value: string; descrip
 	},
 ]);
 const timezones = ref<Array<{ key: string; value: string }>>([]);
+const timezoneSearch = ref('');
 const workflowSettings = ref<IWorkflowSettings>({} as IWorkflowSettings);
 const workflows = ref<IWorkflowShortResponse[]>([]);
 const credentialResolverSelectRef = ref<InstanceType<typeof N8nSelect> | null>(null);
 const originalBinaryMode = ref<undefined | WorkflowSettingsBinaryMode>(undefined);
+
+const timezoneEmptyText = computed(() => {
+	const query = timezoneSearch.value.trim();
+	if (!query) return undefined;
+	const selected = workflowSettings.value.timezone ?? '';
+	const selectedLabel = timezones.value.find((timezone) => timezone.key === selected)?.value;
+	// The closed field shows the current value. That is not a search.
+	if (query === selected || query === selectedLabel) return undefined;
+	return i18n.baseText('workflowSettings.timezone.noMatch');
+});
+
+const timezoneItems = computed(() =>
+	timezones.value.map((timezone) => ({ value: timezone.key, label: timezone.value })),
+);
+
+function selectComboboxText(event: FocusEvent) {
+	// The field shows the selected label. Select that text so the next key starts a new search.
+	const target = event.target;
+	if (target instanceof HTMLInputElement) target.select();
+}
 
 const {
 	resolvers: credentialResolvers,
@@ -1399,22 +1421,17 @@ onBeforeUnmount(() => {
 							</N8nTooltip>
 						</ElCol>
 						<ElCol :span="14" class="ignore-key-press-canvas">
-							<N8nSelect
+							<N8nCombobox2
 								v-model="workflowSettings.timezone"
+								:items="timezoneItems"
 								:placeholder="i18n.baseText('workflowSettings.timezone.placeholder')"
-								filterable
+								:empty-text="timezoneEmptyText"
+								size="medium"
 								:disabled="readOnlyEnv || !workflowPermissions.update"
-								:limit-popper-width="true"
 								data-test-id="workflow-settings-timezone"
-							>
-								<N8nOption
-									v-for="timezone of timezones"
-									:key="timezone.key"
-									:label="timezone.value"
-									:value="timezone.key"
-								>
-								</N8nOption>
-							</N8nSelect>
+								@focusin="selectComboboxText"
+								@update:search-term="timezoneSearch = $event"
+							/>
 						</ElCol>
 					</ElRow>
 					<ElRow>
