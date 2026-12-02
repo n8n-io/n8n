@@ -4,7 +4,6 @@ import type {
 	InstanceTypeAccess,
 	InstanceTypeAccessResponse,
 	NodeTypeAvailabilityScope,
-	PolicyProject,
 	ProjectPolicyEffectiveCounts,
 	ProjectPolicyKindSummary,
 	ProjectTypeAccessResponse,
@@ -1392,33 +1391,31 @@ export class TypeAvailabilityPolicyService {
 		typeNames: readonly string[],
 		listTypes: ListTypes = (verdicts) => verdicts,
 	): Promise<TypeProjectPoliciesResponse> {
-		const { projects, listed } = await this.readListedPolicies(kind, typeNames, listTypes);
-		const result: TypeProjectPoliciesResponse = { projects: {}, types: {} };
-
-		// A scope with no rules and an allow default can neither restrict nor opt in.
-		const scopeByProjectId = new Map(
-			projects
-				.filter((scope) => scope.rules.length > 0 || scope.defaultAction === 'deny')
-				.map((scope) => [scope.projectId, scope]),
-		);
-		if (scopeByProjectId.size === 0) return result;
-
-		const teamProjects = await this.projectRepository.findTeamProjectNamesByIds([
-			...scopeByProjectId.keys(),
+		const [{ projects, listed }, allTeamProjects] = await Promise.all([
+			this.readListedPolicies(kind, typeNames, listTypes),
+			this.projectRepository.findTeamProjectsWithMemberCount(),
 		]);
-		const teamScopes = teamProjects
-			.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
-			.flatMap(({ id, name, icon }) => {
-				const scope = scopeByProjectId.get(id);
-				return scope ? [{ scope, project: { projectId: id, name, icon } }] : [];
-			});
+		const teamProjects = allTeamProjects.sort(
+			(a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+		);
+		const result: TypeProjectPoliciesResponse = {
+			projects: Object.fromEntries(
+				teamProjects.map(({ id, name, icon }) => [id, { projectId: id, name, icon }]),
+			),
+			types: {},
+		};
+
+		const scopeByProjectId = new Map(projects.map((scope) => [scope.projectId, scope]));
+		// A scope with no rules and an allow default can neither restrict nor opt in.
+		const teamScopes = teamProjects.flatMap(({ id }) => {
+			const scope = scopeByProjectId.get(id);
+			const decides = scope && (scope.rules.length > 0 || scope.defaultAction !== 'allow');
+			return decides ? [{ scope, projectId: id }] : [];
+		});
+		if (teamScopes.length === 0) return result;
 
 		const resolvePackage = packageResolverFor(kind, this.loadNodesAndCredentials);
 		const policedType = policedTypeFor(kind, this.nodeTypes, this.loadNodesAndCredentials);
-		const referenced = (project: PolicyProject) => {
-			result.projects[project.projectId] = project;
-			return project.projectId;
-		};
 
 		// `optInAvailable` on the verdict without a project policy means the instance delegates.
 		for (const { name, optInAvailable } of listed) {
@@ -1426,17 +1423,16 @@ export class TypeAvailabilityPolicyService {
 			const restrictedBy: string[] = [];
 			const optedInBy: string[] = [];
 
-			for (const { scope, project } of teamScopes) {
+			for (const { scope, projectId } of teamScopes) {
 				const { action, matchedRuleId } = evaluateRules(
 					scope.rules,
 					scope.defaultAction,
 					type,
 					resolvePackage,
 				);
-				if (action === 'deny') restrictedBy.push(referenced(project));
-				else if (optInAvailable && action === 'allow' && matchedRuleId !== null) {
-					optedInBy.push(referenced(project));
-				}
+				// Like enforcement, treat any verdict but `allow` as a restriction.
+				if (action !== 'allow') restrictedBy.push(projectId);
+				else if (optInAvailable && matchedRuleId !== null) optedInBy.push(projectId);
 			}
 
 			if (restrictedBy.length > 0 || optedInBy.length > 0) {

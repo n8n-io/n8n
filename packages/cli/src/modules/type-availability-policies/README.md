@@ -408,11 +408,11 @@ base, so a project rule on one of them adds no entry, the same as for the counts
 
 A project with a deny default restricts each listed type that it does not allow by a rule, so
 `types` can cover almost every listed type. Each entry therefore holds only project ids, and
-`projects` holds each referenced project once, with its name and icon.
+`projects` holds every team project once, in name order, with its name and icon. A project with no
+entry in `types` is still in `projects`.
 
 - `restrictedBy` lists the projects whose own policy denies the type, by a rule or by its default
-  action. A project with a deny default therefore lists on each type that it does not allow by a
-  rule.
+  action.
 - `optedInBy` lists the projects with an `allow` rule that matches the type, when the instance
   delegates the type. An allow default does not opt in, the same as for a `delegate` at
   enforcement. This is the same opt-in as the `optedIn` count of `GET /project-policies`.

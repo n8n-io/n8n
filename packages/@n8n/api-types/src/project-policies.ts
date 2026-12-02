@@ -63,7 +63,7 @@ export type TypeProjectPolicies = {
  * Each project is sent once in `projects`, and the type entries refer to it by id.
  */
 export type TypeProjectPoliciesResponse = {
-	/** The team projects that at least one type entry refers to, keyed by project id. */
+	/** Every team project, in name order, keyed by project id. A project can have no type entry. */
 	projects: Record<string, PolicyProject>;
 	/**
 	 * Keyed by type name. Only the types that the instance access route of that kind lists can have

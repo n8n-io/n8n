@@ -98,10 +98,13 @@ describe('TypeAvailabilityPolicyService project policy reads', () => {
 		);
 		const teamProjects = projects
 			.filter((project) => project.team !== false)
-			.map((project) => ({ id: project.id, name: project.name ?? project.id, icon: null }));
-		projectRepository.findTeamProjectNamesByIds.mockImplementation(async (ids) =>
-			teamProjects.filter((project) => ids.includes(project.id)),
-		);
+			.map((project) => ({
+				id: project.id,
+				name: project.name ?? project.id,
+				icon: null,
+				memberCount: 0,
+			}));
+		projectRepository.findTeamProjectsWithMemberCount.mockResolvedValue(teamProjects);
 	}
 
 	const attachment = (scopeId: string) => ({
@@ -359,7 +362,10 @@ describe('TypeAvailabilityPolicyService project policy reads', () => {
 				givenInstance(rules);
 				givenProjects({ id: 'project-a', rules: [allow('p1', SLACK)] });
 
-				expect(await byType()).toEqual(empty);
+				expect(await byType()).toEqual({
+					projects: { 'project-a': project('project-a') },
+					types: {},
+				});
 			},
 		);
 
@@ -384,8 +390,10 @@ describe('TypeAvailabilityPolicyService project policy reads', () => {
 		it('does not list a project with no rules and an allow default', async () => {
 			givenProjects({ id: 'project-a', rules: [] });
 
-			expect(await byType()).toEqual(empty);
-			expect(projectRepository.findTeamProjectNamesByIds).not.toHaveBeenCalled();
+			expect(await byType()).toEqual({
+				projects: { 'project-a': project('project-a') },
+				types: {},
+			});
 		});
 
 		it('uses the first project rule that matches', async () => {
@@ -411,13 +419,13 @@ describe('TypeAvailabilityPolicyService project policy reads', () => {
 			expect(await byType()).toEqual(empty);
 		});
 
-		it('sends only the projects that a type entry refers to', async () => {
+		it('sends every team project, also one that no type entry refers to', async () => {
 			givenProjects(
 				{ id: 'project-a', rules: [deny('p1', SLACK)] },
 				{ id: 'project-b', rules: [allow('p2', SLACK)] },
 			);
 
-			expect(Object.keys((await byType()).projects)).toEqual(['project-a']);
+			expect(Object.keys((await byType()).projects)).toEqual(['project-a', 'project-b']);
 		});
 
 		it('gives no entry to a hidden type or a tool variant that follows its base', async () => {
@@ -437,6 +445,19 @@ describe('TypeAvailabilityPolicyService project policy reads', () => {
 			const result = await byType();
 
 			expect(result.types[SLACK].restrictedBy).toEqual(['project-b', 'project-a']);
+			expect(Object.keys(result.projects)).toEqual(['project-b', 'project-a']);
+		});
+
+		it('orders projects with the same name by id', async () => {
+			givenProjects(
+				{ id: 'project-b', rules: [deny('p1', SLACK)], name: 'Same' },
+				{ id: 'project-a', rules: [deny('p2', SLACK)], name: 'Same' },
+			);
+
+			const result = await byType();
+
+			expect(Object.keys(result.projects)).toEqual(['project-a', 'project-b']);
+			expect(result.types[SLACK].restrictedBy).toEqual(['project-a', 'project-b']);
 		});
 
 		it('has no entries when no project has a policy', async () => {

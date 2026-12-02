@@ -12,7 +12,7 @@ import {
 } from '@n8n/backend-test-utils';
 import { EventService } from '@n8n/backend-services';
 import { LICENSE_FEATURES } from '@n8n/constants';
-import type { User } from '@n8n/db';
+import { ProjectRepository, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
@@ -562,6 +562,7 @@ describe('DELETE /project-policies/:projectId access', () => {
 
 		expect(response.statusCode).toBe(403);
 	});
+
 	test('rejects an owner with 403 when the license feature is disabled', async () => {
 		const project = await createTeamProject('Unlicensed');
 		await putProjectPolicy('node', project.id, [deny('p1', SLACK)]);
@@ -770,6 +771,11 @@ describe('GET /{kind}-type-policies/projects', () => {
 	const NODE_ROUTE = '/node-type-policies/projects';
 	const CREDENTIAL_ROUTE = '/credential-type-policies/projects';
 
+	// The route lists every team project, so earlier tests must not leave one behind.
+	beforeEach(async () => {
+		await Container.get(ProjectRepository).delete({ type: 'team' });
+	});
+
 	async function readByType(route: string, user = owner) {
 		const response = await testServer.authAgentFor(user).get(route);
 		expect(response.statusCode).toBe(200);
@@ -781,7 +787,6 @@ describe('GET /{kind}-type-policies/projects', () => {
 		name: project.name,
 		icon: null,
 	});
-	const empty = { projects: {}, types: {} };
 
 	test('lists the projects that restrict each node type and the projects that opt in', async () => {
 		await testServer
@@ -789,14 +794,18 @@ describe('GET /{kind}-type-policies/projects', () => {
 			.put('/node-type-policies/instance')
 			.send({ rules: [delegate('i1', NOTION)], defaultAction: 'allow', version: 0 })
 			.expect(200);
+		// Created out of name order, so the result proves the sort.
+		const sales = await createTeamProject('Sales');
 		const marketing = await createTeamProject('Marketing');
 		const ops = await createTeamProject('Ops');
-		const sales = await createTeamProject('Sales');
 		await putProjectPolicy('node', marketing.id, [deny('p1', SLACK)]);
 		await putProjectPolicy('node', ops.id, [allow('p2', NOTION)]);
 		await putProjectPolicy('node', sales.id, [allow('p3', NOTION)]);
 
-		expect(await readByType(NODE_ROUTE)).toEqual({
+		const result = await readByType(NODE_ROUTE);
+
+		expect(Object.keys(result.projects)).toEqual([marketing.id, ops.id, sales.id]);
+		expect(result).toEqual({
 			projects: {
 				[marketing.id]: entry(marketing),
 				[ops.id]: entry(ops),
@@ -822,9 +831,12 @@ describe('GET /{kind}-type-policies/projects', () => {
 	test.each([NODE_ROUTE, CREDENTIAL_ROUTE])(
 		'returns no entries from %s when no project has a policy',
 		async (route) => {
-			await createTeamProject('No policy');
+			const project = await createTeamProject('No policy');
 
-			expect(await readByType(route)).toEqual(empty);
+			expect(await readByType(route)).toEqual({
+				projects: { [project.id]: entry(project) },
+				types: {},
+			});
 		},
 	);
 
@@ -834,7 +846,21 @@ describe('GET /{kind}-type-policies/projects', () => {
 			const project = await createTeamProject('Empty policy');
 			await createProjectPolicy(project.id).expect(200);
 
-			expect(await readByType(route)).toEqual(empty);
+			expect(await readByType(route)).toEqual({
+				projects: { [project.id]: entry(project) },
+				types: {},
+			});
+		},
+	);
+
+	test.each([NODE_ROUTE, CREDENTIAL_ROUTE])(
+		'rejects an owner on %s with 403 when the license feature is disabled',
+		async (route) => {
+			testServer.license.disable(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES);
+
+			const response = await testServer.authAgentFor(owner).get(route);
+
+			expect(response.statusCode).toBe(403);
 		},
 	);
 
@@ -843,6 +869,7 @@ describe('GET /{kind}-type-policies/projects', () => {
 
 		expect(response.statusCode).toBe(403);
 	});
+
 	test.each([
 		{ scope: 'credentialTypePolicy:manage', allowed: CREDENTIAL_ROUTE, rejected: NODE_ROUTE },
 		{ scope: 'nodeTypePolicy:manage', allowed: NODE_ROUTE, rejected: CREDENTIAL_ROUTE },
