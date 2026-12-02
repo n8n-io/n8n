@@ -1,6 +1,7 @@
 {
   "name": "n8n",
-  "version": "2.50.0",
+  "version": "3.5.0",
+  "private": true,
   "description": "n8n Workflow Automation Tool",
   "main": "dist/index",
   "types": "dist/index.d.ts",
@@ -57,7 +58,7 @@
     "workflow"
   ],
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=26.0.0"
   },
   "files": [
     "bin",
@@ -204,7 +205,7 @@
     "@n8n/workflow-engine-check": "workspace:*",
     "@n8n/workflow-sdk": "workspace:*",
     "@n8n_io/ai-assistant-sdk": "catalog:",
-    "@n8n_io/license-sdk": "4.3.0",
+    "@n8n_io/license-sdk": "4.4.0",
     "@opentelemetry/api": "catalog:",
     "@opentelemetry/core": "2.10.0",
     "@opentelemetry/exporter-trace-otlp-grpc": "^0.221.0",

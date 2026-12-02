@@ -64,6 +64,7 @@ import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-da
 import { EXECUTION_ENDED_WITHOUT_RESPONSE } from '@/webhooks/constants';
 import type { Job, JobFinishedProps } from '@/scaling/scaling.types';
 import { WorkflowRunner } from '@/workflow-runner';
+import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
 
 // `@/scaling/scaling.service` is dynamically imported by `enqueueExecution`.
 // Define the mock at module top-level so the `vi.mock` factory (hoisted) can
@@ -929,6 +930,81 @@ describe('run', () => {
 		}
 	});
 
+	it('records how the run started in its telemetry metadata', async () => {
+		globalConfig.executions.mode = 'queue';
+		try {
+			vi.spyOn(runner, 'establishContextForPersistence').mockResolvedValue(undefined);
+			vi.spyOn(runner, 'prepareNewExecution').mockResolvedValue(mock<Workflow>());
+			vi.spyOn(Container.get(CredentialsPermissionChecker), 'check').mockResolvedValueOnce({
+				personalCredentialsCount: 0,
+			});
+			vi.spyOn(Container.get(ActiveExecutions), 'add').mockResolvedValue('1');
+			vi.spyOn(runner, 'enqueueExecution').mockResolvedValue();
+
+			const data: IWorkflowExecutionDataProcess = {
+				executionMode: 'webhook',
+				workflowData: mock<IWorkflowExecutionDataProcess['workflowData']>({
+					id: 'workflow-id',
+					nodes: [],
+					staticData: {},
+				}),
+				executionData: createRunExecutionData({
+					parentAgentRun: {
+						agentId: 'agent1',
+						projectId: 'project1',
+						threadId: 'thread1',
+						runId: 'run1',
+						toolCallId: 'toolCall1',
+					},
+				}),
+			};
+
+			await runner.run(data, true);
+
+			expect(data.telemetryMetadata).toEqual({
+				origin: { caller: 'agent' },
+				personalCredentialsCount: 0,
+			});
+		} finally {
+			globalConfig.executions.mode = 'regular';
+		}
+	});
+
+	it('replaces the caller of an earlier run', async () => {
+		globalConfig.executions.mode = 'queue';
+		try {
+			vi.spyOn(runner, 'establishContextForPersistence').mockResolvedValue(undefined);
+			vi.spyOn(runner, 'prepareNewExecution').mockResolvedValue(mock<Workflow>());
+			vi.spyOn(Container.get(CredentialsPermissionChecker), 'check').mockResolvedValue({
+				personalCredentialsCount: 0,
+			});
+			vi.spyOn(Container.get(ActiveExecutions), 'add').mockResolvedValue('1');
+			vi.spyOn(runner, 'enqueueExecution').mockResolvedValue();
+
+			const data: IWorkflowExecutionDataProcess = {
+				executionMode: 'webhook',
+				workflowData: mock<IWorkflowExecutionDataProcess['workflowData']>({
+					id: 'workflow-id',
+					nodes: [],
+					staticData: {},
+				}),
+				executionData: createRunExecutionData({
+					parentExecution: { executionId: 'parent1', workflowId: 'parentWorkflow1' },
+				}),
+			};
+
+			await runner.run(data, true);
+			expect(data.telemetryMetadata?.origin).toEqual({ caller: 'workflow' });
+
+			data.executionData = createRunExecutionData({});
+			await runner.run(data, true);
+
+			expect(data.telemetryMetadata?.origin).toBeUndefined();
+		} finally {
+			globalConfig.executions.mode = 'regular';
+		}
+	});
+
 	it('uses recreateNodeExecutionStack to create a partial execution if a triggerToStartFrom with data is sent', async () => {
 		// ARRANGE
 		const activeExecutions = Container.get(ActiveExecutions);
@@ -1091,6 +1167,84 @@ describe('run', () => {
 			} finally {
 				storageConfig.mode = 'database';
 			}
+		});
+	});
+
+	describe('static data of a new execution that waits for a concurrency slot', () => {
+		// These spies have persistent implementations. Restore them so that later tests use the real ones.
+		const spies: Array<MockInstance<(...args: never[]) => unknown>> = [];
+
+		afterEach(() => {
+			for (const spy of spies.splice(0)) spy.mockRestore();
+		});
+
+		function arrangeRun() {
+			// Another execution of the workflow saves its static data while add() waits.
+			let storedStaticData: IDataObject = { global: { counter: 1 } };
+			const activeExecutions = Container.get(ActiveExecutions);
+			spies.push(
+				vi
+					.spyOn(Container.get(WorkflowStaticDataService), 'getStaticDataById')
+					.mockImplementation(async () => storedStaticData),
+				vi.spyOn(activeExecutions, 'add').mockImplementation(async () => {
+					storedStaticData = { global: { counter: 2 } };
+					return '1';
+				}),
+				vi.spyOn(runner, 'establishContextForPersistence').mockResolvedValue(undefined),
+			);
+			vi.spyOn(activeExecutions, 'attachWorkflowExecution').mockReturnValueOnce();
+			vi.spyOn(Container.get(CredentialsPermissionChecker), 'check').mockResolvedValueOnce({
+				personalCredentialsCount: 0,
+			});
+			vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(
+				mock<IWorkflowExecuteAdditionalData>(),
+			);
+
+			const processRunExecutionData = vi
+				.spyOn(WorkflowExecute.prototype, 'processRunExecutionData')
+				.mockReturnValueOnce(new PCancelable(() => mock<IRun>()));
+
+			const data = mock<IWorkflowExecutionDataProcess>({
+				executionMode: 'webhook',
+				workflowData: { nodes: [], id: 'workflow-id', settings: undefined, staticData: {} },
+				executionData: createRunExecutionData({}),
+				triggerToStartFrom: undefined,
+				startNodes: undefined,
+				destinationNode: undefined,
+			});
+
+			return {
+				data,
+				getExecutedWorkflow: () => processRunExecutionData.mock.calls[0][0],
+			};
+		}
+
+		it('runs with the static data saved during the wait', async () => {
+			const { data, getExecutedWorkflow } = arrangeRun();
+
+			await runner.run(data, true);
+
+			expect(getExecutedWorkflow().staticData).toMatchObject({ global: { counter: 2 } });
+		});
+
+		it('replaces the static data of the workflow built before the wait without marking it as changed', async () => {
+			const { data, getExecutedWorkflow } = arrangeRun();
+			const prebuiltWorkflow = new Workflow({
+				id: 'workflow-id',
+				nodes: [],
+				connections: {},
+				active: true,
+				nodeTypes: mock(),
+				staticData: { global: { counter: 1 } },
+			});
+			vi.spyOn(Container.get(WorkflowPreExecute), 'run').mockResolvedValueOnce(prebuiltWorkflow);
+
+			await runner.run(data, true);
+
+			const executedWorkflow = getExecutedWorkflow();
+			expect(executedWorkflow).toBe(prebuiltWorkflow);
+			expect(executedWorkflow.staticData).toMatchObject({ global: { counter: 2 } });
+			expect(executedWorkflow.staticData.__dataChanged).toBeFalsy();
 		});
 	});
 
@@ -1471,7 +1625,7 @@ describe('enqueueExecution', () => {
 		});
 	});
 
-	it('keeps failedBeforeStart when it rebuilds the run from the job result', async () => {
+	it('keeps the recorded trigger and failedBeforeStart in the job result', async () => {
 		const activeExecutions = Container.get(ActiveExecutions);
 		let workflowExecution: PCancelable<IRun> | undefined;
 		vi.spyOn(activeExecutions, 'attachWorkflowExecution').mockImplementation((_, execution) => {
@@ -1495,6 +1649,7 @@ describe('enqueueExecution', () => {
 			startedAt: new Date(),
 			stoppedAt: new Date(),
 			failedBeforeStart: 'startFailed',
+			triggerNodeType: 'n8n-nodes-base.scheduleTrigger',
 		} satisfies JobFinishedProps);
 
 		// @ts-expect-error Private method
@@ -1503,6 +1658,7 @@ describe('enqueueExecution', () => {
 
 		const [, run] = finalize.mock.calls.at(-1)!;
 		expect(run?.data.resultData.failedBeforeStart).toBe('startFailed');
+		expect(run?.data.startData?.triggerNodeType).toBe('n8n-nodes-base.scheduleTrigger');
 	});
 
 	it.each([
@@ -2240,7 +2396,7 @@ describe('pre-persist context establishment', () => {
 	});
 
 	it('skips establishExecutionContext when nodeExecutionStack has not been populated yet', async () => {
-		// Queue mode with OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS=true creates
+		// Queue mode creates
 		// the outer IRunExecutionData with `executionData: null`, which
 		// `createRunExecutionData` normalises to an object whose inner
 		// `.executionData` is undefined. The worker establishes context

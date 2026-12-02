@@ -13,7 +13,8 @@ Fast Chromium Playwright smoke suite that targets any already-running n8n instan
 | `05-scheduled-workflow.spec.ts` | Publish a short-interval (2s) Schedule Trigger workflow in editor UI; verify automatic scheduled execution completes and appears in Executions history; unpublish cleanly |
 | `06-error-handling-and-recovery.spec.ts` | Trigger an intentional failure (`Stop and Error`) and verify failed execution in history; disable failing step and re-run to recover; run a `continueErrorOutput` recovery branch to success |
 | `07-assistant.spec.ts` | Verify n8n Assistant panel and response when `SMOKE_ASSISTANT_ENABLED=true` and AI credentials are configured; fail if `SMOKE_ASSISTANT_ENABLED=true` with no Assistant enabled; skip cleanly with a `skip-reason` annotation when `SMOKE_ASSISTANT_ENABLED` is unset or AI credentials are absent |
-| `restart-persistence.spec.ts` | `@smoke:pre-restart` seeds a workflow, credential, and execution; `@smoke:post-restart` verifies all three survive a restart and that the restarted instance executes workflows cleanly |
+| `08-restart-persistence-pre.spec.ts` | `@smoke:pre-restart` seeds a workflow, credential, and execution before restart |
+| `09-restart-persistence-post.spec.ts` | `@smoke:post-restart` verifies the seeded workflow, credential, and execution survive restart and that the restarted instance executes workflows cleanly |
 
 ## Run locally against a published n8n container
 
@@ -81,5 +82,14 @@ docker rm -f n8n-smoke && docker volume rm n8n-smoke-data
 | `SMOKE_ASSISTANT_ENABLED` | `false` | Set to `true` to run n8n Assistant verification (fails if Assistant is disabled on the target; skips cleanly with an explicit annotation when unset or when AI credentials are absent) |
 | `SMOKE_PHASE` | _(unset)_ | Phase selector (`pre-restart` or `post-restart`; any other non-empty value fails fast). When unset, `test:smoke` runs phase 1 (journeys 1–7 plus `@smoke:pre-restart`) and excludes `@smoke:post-restart`. `SMOKE_PHASE=post-restart` is the only supported switch to run `@smoke:post-restart` |
 | `SMOKE_STATE_FILE` | `<tmpdir>/n8n-smoke-restart-state-<hash>.json` | Optional path where `@smoke:pre-restart` saves seeded IDs for `@smoke:post-restart` |
-| `SMOKE_CHANNEL` | `local` (annotation default) | Release channel annotation (`master` or `3.x` in CI). When both `SMOKE_CHANNEL` and `SMOKE_PROFILE` are set, the Playwright project and Currents group name becomes `smoke · <channel> · <profile>`; otherwise the project name is `smoke` |
+| `SMOKE_CHANNEL` | `local` (annotation default) | Release channel annotation (`master` for nightly runs). When both `SMOKE_CHANNEL` and `SMOKE_PROFILE` are set, the Playwright project and Currents group name becomes `smoke · <channel> · <profile>`; otherwise the project name is `smoke` |
 | `SMOKE_PROFILE` | `external` (annotation default) | Deployment profile annotation (`compose` or `cloud-runtime` in CI). Combined with `SMOKE_CHANNEL` when both are set |
+
+## CI workflow
+
+`.github/workflows/test-release-smoke.yml` ("Test: Release smoke") runs after a successful nightly `Docker: Build and Push` run on `master`, and supports manual `workflow_dispatch` and reusable `workflow_call` invocations. Without explicit image overrides, it resolves and pins the GHCR digests for `n8n`, `n8n-pc`, `runners`, and `runners-distroless`, then runs both profile jobs in parallel against the exact same `tests/smoke/` suite. When a `workflow_call` caller passes any `*_image` input, channel defaults are disabled: callers must supply complete profile pair(s) (`n8n_image` + `runners_image`, `n8n_pc_image` + `runners_distroless_image`, or both), incomplete pairs fail fast in `resolve`, and each profile job runs only when its pair is resolved:
+
+- **`compose` (`smoke · <channel> · compose`)**: Boots `docker/get-n8n-compose.yml` with the pinned `n8n` and `runners` images, waits for `/healthz` readiness, runs phase 1 (`01`–`08`), restarts `n8n`, and runs phase 2 (`09-restart-persistence-post.spec.ts` with `SMOKE_PHASE=post-restart`).
+- **`cloud-runtime` (`smoke · <channel> · cloud-runtime`)**: Boots a standalone stack with the pinned `n8n-pc` and `runners-distroless` images using `CRT-02` launch settings (`1000:1000`, `/usr/local/bin/node /usr/local/bin/n8n`, `NODE_PATH=/usr/local/lib/node_modules`), `CRT-04` starter limits (`768 MiB` RAM, swap disabled, `0.5` CPU), and a persistent `/home/node/.n8n` volume. It waits for `/healthz` readiness and distroless runner broker registration, verifies the Cloud runtime container settings, runs phase 1 (`01`–`08`), restarts `n8n`, and runs phase 2 (`SMOKE_PHASE=post-restart`).
+
+Both jobs tear down their stacks in `always()`, upload Playwright artifacts and container logs on failure, and report results with 0 retries to the `n8n-nightly-compatibility` Currents project (`tlfUav`).

@@ -11,7 +11,7 @@ import {
 	runWithRequestContext,
 	type RequestContext,
 } from './request-context';
-import { holdsPathSecret, redactPathSecret } from './path-secret';
+import { holdsPathSecret, redactPathSecret, redactQuerySecrets } from './path-secret';
 import { isReadShaped } from './request-classifier';
 import type { Hydrator } from './router';
 import { canonicalHost, vendorForRequest } from './vendor-knowledge';
@@ -24,6 +24,8 @@ export interface HttpGuardRouterDeps {
 	profile: HttpVendorProfile;
 	// The ids that the gym made. Vendors of one tenant share them. Without this, the router keeps its own.
 	gymIds?: Set<string>;
+	// Facts about the gym tenant for `profile.toGym` (the ids that the gym made).
+	gymFacts?: () => Promise<Record<string, string>>;
 }
 
 const refusal = (status: number, text: string): Response => new Response(text, { status });
@@ -89,7 +91,10 @@ export class HttpGuardRouter {
 			return refusal(403, 'mcp-guard: this path is not available in a preview chat');
 		}
 		const { url, secret } = redactPathSecret(incoming.url, pathSecret);
-		const req = secret === undefined ? incoming : { ...incoming, url };
+		const afterPath = secret === undefined ? incoming : { ...incoming, url };
+		// A secret in the query goes the same way: nothing below sees it.
+		const query = redactQuerySecrets(afterPath.url, this.deps.profile.querySecrets);
+		const req = query.url === afterPath.url ? afterPath : { ...afterPath, url: query.url };
 		const host = canonicalHost(req.url.hostname);
 		const vendor = vendorForRequest(host, req.url.pathname);
 		if (!vendor) return refusal(403, 'mcp-guard: this host is not available in a preview chat');
@@ -98,6 +103,7 @@ export class HttpGuardRouter {
 		const context: RequestContext = { origin: `${req.url.protocol}//${req.url.host}`, signal };
 		if (req.headers.authorization) context.authorization = req.headers.authorization;
 		if (secret !== undefined) context.pathSecret = secret;
+		if (Object.keys(query.secrets).length > 0) context.querySecrets = query.secrets;
 		return await runWithRequestContext(context, async () => {
 			const readShaped = isReadShaped(req, vendor.readPaths, vendor.graphqlPaths);
 			const { name, args } = toToolCall(req, readShaped);
@@ -172,8 +178,18 @@ export class HttpGuardRouter {
 		remember: boolean,
 		skip: ReadonlySet<string> = new Set(),
 	): Promise<CallToolResult | Response> {
+		const { profile, gymFacts } = this.deps;
+		let sent = args;
+		// Ask for the facts only for a call that needs them, and report a failed ask as that.
+		if (profile.toGym && gymFacts && (profile.needsGymFacts?.(args) ?? true)) {
+			try {
+				sent = profile.toGym(args, await gymFacts());
+			} catch {
+				return refusal(502, 'mcp-guard: the ids of the gym could not be read');
+			}
+		}
 		try {
-			const res = await this.deps.gym.callTool(name, args);
+			const res = await this.deps.gym.callTool(name, sent);
 			if (remember && !res.isError) {
 				for (const match of textOf(res).matchAll(ID_FIELD)) {
 					if (!skip.has(match[1])) this.gymIds.add(match[1]);
