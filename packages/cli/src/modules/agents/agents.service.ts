@@ -511,7 +511,8 @@ export class AgentsService {
 				integrations,
 				tools: definition.tools,
 				availableInMCP: metadata?.availableInMCP ?? false,
-				collectTraces: this.agentsConfig.allowReportingTraces,
+				// Only the package importer creates from a definition. The new owner opts in.
+				collectTraces: false,
 				versionId: uuid(),
 				activeVersionId: null,
 				setupCompletedAt: null,

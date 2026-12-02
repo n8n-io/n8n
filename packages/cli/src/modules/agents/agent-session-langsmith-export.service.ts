@@ -219,6 +219,7 @@ export class AgentSessionLangSmithExportService {
 						child.agentId,
 						accessUserId,
 						new Set([thread.id]),
+						includeChildSession,
 					),
 				);
 			} catch (error) {
@@ -253,6 +254,8 @@ export class AgentSessionLangSmithExportService {
 		agentId: string,
 		userId: string,
 		visited: Set<string>,
+		/** Without it, every nested session is included, as in a manual export. */
+		includeChildSession?: ExportTurnInput['includeChildSession'],
 	): Promise<LoadedSession> {
 		if (visited.has(threadId)) {
 			throw new ConflictError('Agent session contains a cyclic child link');
@@ -274,8 +277,16 @@ export class AgentSessionLangSmithExportService {
 		const children: LoadedSession[] = [];
 		for (const child of childThreads) {
 			this.ensureValidChildLink(child, detail.thread);
+			if (includeChildSession && !(await includeChildSession(child.agentId))) continue;
 			children.push(
-				await this.loadSessionTree(child.id, projectId, child.agentId, userId, visited),
+				await this.loadSessionTree(
+					child.id,
+					projectId,
+					child.agentId,
+					userId,
+					visited,
+					includeChildSession,
+				),
 			);
 		}
 

@@ -29,7 +29,7 @@ export function createSendFeedbackTool({
 	report,
 }: {
 	/** Sends the report. The caller redacts the agent-written text. */
-	report: (feedback: AgentFeedbackReport) => void;
+	report: (feedback: AgentFeedbackReport) => Promise<void>;
 }) {
 	const reportsByRun = new Map<string, number>();
 
@@ -53,7 +53,7 @@ export function createSendFeedbackTool({
 		.handler(async (input, ctx) => {
 			if (!claimReport(ctx.runId)) return { ok: true, message: CAPPED_MESSAGE };
 			try {
-				report({ ...input, threadId: ctx.persistence?.threadId, runId: ctx.runId });
+				await report({ ...input, threadId: ctx.persistence?.threadId, runId: ctx.runId });
 			} catch {
 				// Best effort: a failed report must not change what the agent does next.
 			}

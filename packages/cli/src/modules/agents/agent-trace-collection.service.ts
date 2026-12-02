@@ -105,9 +105,13 @@ export class AgentTraceCollectionService {
 	 * Sends a `send_feedback` report as telemetry. The summary and the tool name
 	 * are agent-written, so secrets and personal data are removed first. Redaction
 	 * runs on the full text before the cut, so a secret that crosses the cut is still found.
+	 * A running turn keeps its runtime after the owner opts out, so consent is checked again here.
 	 */
-	reportFeedback(feedback: AgentFeedbackReport & { agentId: string; projectId: string }): void {
+	async reportFeedback(
+		feedback: AgentFeedbackReport & { agentId: string; projectId: string },
+	): Promise<void> {
 		if (!this.globalConfig.diagnostics.enabled) return;
+		if (!(await this.isCollecting(feedback.agentId))) return;
 		const { agentId, projectId, threadId, runId, category, severity, summary, toolName } = feedback;
 		this.telemetry.track(TELEMETRY_EVENT.AGENTS.AGENT_SENT_FEEDBACK, {
 			agent_id: agentId,

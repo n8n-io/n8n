@@ -66,4 +66,13 @@ describe('createSendFeedbackTool', () => {
 
 		await expect(tool.handler!(input, runContext('run-1'))).resolves.toMatchObject({ ok: true });
 	});
+
+	it('keeps the run going when the report rejects', async () => {
+		const report = vi.fn(async () => {
+			throw new Error('database down');
+		});
+		const tool = createSendFeedbackTool({ report }).build();
+
+		await expect(tool.handler!(input, runContext('run-1'))).resolves.toMatchObject({ ok: true });
+	});
 });

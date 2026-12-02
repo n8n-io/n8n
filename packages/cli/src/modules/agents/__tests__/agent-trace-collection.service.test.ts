@@ -227,10 +227,10 @@ describe('AgentTraceCollectionService', () => {
 			toolName: 'crm_update_contact',
 		};
 
-		it('sends the feedback to the n8n team without personal data', () => {
+		it('sends the feedback to the n8n team without personal data', async () => {
 			const { service, telemetry } = setup();
 
-			service.reportFeedback(feedback);
+			await service.reportFeedback(feedback);
 
 			expect(telemetry.track).toHaveBeenCalledWith(TELEMETRY_EVENT.AGENTS.AGENT_SENT_FEEDBACK, {
 				agent_id: 'agent-1',
@@ -244,10 +244,26 @@ describe('AgentTraceCollectionService', () => {
 			});
 		});
 
-		it('sends nothing when the instance does not share data', () => {
+		it('sends nothing when the instance does not share data', async () => {
 			const { service, telemetry } = setup({ diagnosticsEnabled: false });
 
-			service.reportFeedback(feedback);
+			await service.reportFeedback(feedback);
+
+			expect(telemetry.track).not.toHaveBeenCalled();
+		});
+
+		it('sends nothing when the owner turned collection off during the turn', async () => {
+			const { service, telemetry } = setup({ collecting: false });
+
+			await service.reportFeedback(feedback);
+
+			expect(telemetry.track).not.toHaveBeenCalled();
+		});
+
+		it('sends nothing when the instance no longer allows trace reporting', async () => {
+			const { service, telemetry } = setup({ allowed: false });
+
+			await service.reportFeedback(feedback);
 
 			expect(telemetry.track).not.toHaveBeenCalled();
 		});

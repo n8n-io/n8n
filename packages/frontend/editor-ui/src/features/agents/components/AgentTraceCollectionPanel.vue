@@ -24,23 +24,33 @@ const toast = useToast();
 const rootStore = useRootStore();
 
 const enabled = ref(props.collectTraces);
+// One save at a time: a failed save restores the stored value, not an unsaved one.
+const saving = ref(false);
 watch(
-	() => props.collectTraces,
-	(value) => {
-		enabled.value = value;
+	() => [props.agentId, props.collectTraces] as const,
+	() => {
+		enabled.value = props.collectTraces;
+		saving.value = false;
 	},
 );
 
 async function onToggle(value: boolean) {
-	if (props.disabled) return;
+	if (props.disabled || saving.value) return;
+	const { agentId } = props;
 	const previous = enabled.value;
+	saving.value = true;
 	enabled.value = value;
 	try {
-		await setAgentTraceCollection(rootStore.restApiContext, props.projectId, props.agentId, value);
+		await setAgentTraceCollection(rootStore.restApiContext, props.projectId, agentId, value);
+		// The user opened another agent before the save finished.
+		if (props.agentId !== agentId) return;
 		emit('update:collectTraces', value);
 	} catch (error) {
+		if (props.agentId !== agentId) return;
 		enabled.value = previous;
 		toast.showError(error, i18n.baseText('agents.builder.traceCollection.error'));
+	} finally {
+		if (props.agentId === agentId) saving.value = false;
 	}
 }
 </script>

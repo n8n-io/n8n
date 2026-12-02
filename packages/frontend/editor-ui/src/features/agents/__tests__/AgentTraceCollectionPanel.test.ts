@@ -70,6 +70,42 @@ describe('AgentTraceCollectionPanel', () => {
 		expect(view.emitted('update:collectTraces')).toBeUndefined();
 	});
 
+	it('ignores clicks while a save is in progress', async () => {
+		let finishSave: () => void = () => {};
+		setAgentTraceCollection.mockReturnValueOnce(
+			new Promise<void>((resolve) => {
+				finishSave = resolve;
+			}),
+		);
+		const view = renderPanel({ collectTraces: false });
+
+		await userEvent.click(toggle(view));
+		await userEvent.click(toggle(view));
+		finishSave();
+
+		await waitFor(() => expect(view.emitted('update:collectTraces')).toEqual([[true]]));
+		expect(setAgentTraceCollection).toHaveBeenCalledTimes(1);
+		expect(isChecked(view)).toBe(true);
+	});
+
+	it('does not apply a save that finishes after the user opens another agent', async () => {
+		let finishSave: () => void = () => {};
+		setAgentTraceCollection.mockReturnValueOnce(
+			new Promise<void>((resolve) => {
+				finishSave = resolve;
+			}),
+		);
+		const view = renderPanel({ collectTraces: false });
+
+		await userEvent.click(toggle(view));
+		await view.rerender({ agentId: 'agent-2', collectTraces: false });
+		finishSave();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(view.emitted('update:collectTraces')).toBeUndefined();
+		expect(isChecked(view)).toBe(false);
+	});
+
 	it('does not save when the user cannot edit the agent', async () => {
 		const view = renderPanel({ collectTraces: false, disabled: true });
 

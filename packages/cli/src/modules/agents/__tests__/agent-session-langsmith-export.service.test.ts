@@ -807,6 +807,7 @@ describe('AgentSessionLangSmithExportService.exportTurn', () => {
 		await service.exportTurn(turnInput);
 
 		expect(batchIngestRunsMock).toHaveBeenCalled();
+		expect(JSON.stringify(submittedRuns())).not.toContain('turn-3');
 	});
 
 	it('nests the sub-agent session that the turn delegated to', async () => {
@@ -847,6 +848,54 @@ describe('AgentSessionLangSmithExportService.exportTurn', () => {
 
 		expect(agentExecutionService.getThreadDetail).toHaveBeenCalledTimes(1);
 		expect(submittedRuns().map((run) => run.name)).not.toContain('Agent session: Child Agent');
+	});
+
+	it('leaves out a nested sub-agent session whose agent did not opt in', async () => {
+		const { service, agentExecutionService, threadRepository } = setupDelegation(
+			makeExecution({ id: 'child-turn', threadId: 'child-thread' }),
+		);
+		const childThread = makeThread({
+			id: 'child-thread',
+			agentId: 'child-agent',
+			agentName: 'Child Agent',
+			parentThreadId: 'parent-thread',
+			parentAgentId: 'parent-agent',
+		});
+		const grandchildThread = makeThread({
+			id: 'grandchild-thread',
+			agentId: 'grandchild-agent',
+			agentName: 'Grandchild Agent',
+			parentThreadId: 'child-thread',
+			parentAgentId: 'child-agent',
+		});
+		threadRepository.findByParentThreadId.mockImplementation(async (threadId) => {
+			if (threadId === 'parent-thread') return [childThread];
+			if (threadId === 'child-thread') return [grandchildThread];
+			return [];
+		});
+		agentExecutionService.getThreadDetail.mockImplementation(async (threadId) => {
+			if (threadId === 'parent-thread')
+				return { thread: makeThread(), executions: [delegatingTurn()] };
+			if (threadId === 'child-thread') {
+				return {
+					thread: childThread,
+					executions: [makeExecution({ id: 'child-turn', threadId: 'child-thread' })],
+				};
+			}
+			return {
+				thread: grandchildThread,
+				executions: [makeExecution({ id: 'grandchild-turn', threadId: 'grandchild-thread' })],
+			};
+		});
+
+		await service.exportTurn({
+			...turnInput,
+			includeChildSession: async (agentId) => agentId !== 'grandchild-agent',
+		});
+
+		const names = submittedRuns().map((run) => run.name);
+		expect(names).toContain('Agent session: Child Agent');
+		expect(names).not.toContain('Agent session: Grandchild Agent');
 	});
 
 	it('rejects when the turn is not in the session', async () => {

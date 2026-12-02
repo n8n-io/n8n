@@ -401,7 +401,7 @@ export const setAgentTraceCollection = async (
 	await makeRestApiRequest(
 		context,
 		'PATCH',
-		`/projects/${projectId}/agents/v2/${agentId}/trace-collection`,
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/trace-collection`,
 		{ collectTraces },
 	);
 };
