@@ -355,9 +355,8 @@ export class WorkflowTriggerActivator {
 			async (span) => {
 				this.applyVersionToDbWorkflow(dbWorkflow, version);
 				const workflow = this.createWorkflow(dbWorkflow);
-				// Each save writes the whole column, so nodes added next to registered ones must share their object.
-				const registeredStaticData = this.nonWebhookTriggerRegistrar.getStaticData(workflow.id);
-				if (registeredStaticData) workflow.staticData = registeredStaticData;
+				// Before both phases, since webhook registration can also write static data.
+				this.nonWebhookTriggerRegistrar.shareStaticData(workflow, nodeIds);
 
 				const additionalData = await WorkflowExecuteAdditionalData.getBase({
 					workflowId: workflow.id,

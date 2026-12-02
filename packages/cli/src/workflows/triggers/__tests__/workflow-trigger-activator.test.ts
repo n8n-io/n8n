@@ -364,37 +364,43 @@ describe('WorkflowTriggerActivator', () => {
 		);
 	});
 
-	test('starts a node with the static data of the triggers still registered for the workflow', async () => {
+	test('shares the static data of registered triggers before it registers any node', async () => {
 		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(
 			mock<IWorkflowExecuteAdditionalData>(),
 		);
-		const registeredStaticData = { 'node:Other trigger': { lastMessageUid: 201 } };
+		const callOrder: string[] = [];
 		const nonWebhookTriggerRegistrar = mock<NonWebhookTriggerRegistrar>();
 		nonWebhookTriggerRegistrar.createRegistrationContext.mockReturnValue(
 			mock<PreparedNonWebhookTriggerRegistration>(),
 		);
 		nonWebhookTriggerRegistrar.getTriggerNodeIds.mockReturnValue(['t']);
-		nonWebhookTriggerRegistrar.getStaticData.mockReturnValue(registeredStaticData);
-		const webhookTriggerRegistrar = mock<WebhookTriggerRegistrar>();
-		webhookTriggerRegistrar.getWebhookTriggers.mockReturnValue([]);
-		const workflowStaticDataService = mock<WorkflowStaticDataService>();
-		const activator = buildActivator({
-			webhookTriggerRegistrar,
-			nonWebhookTriggerRegistrar,
-			workflowStaticDataService,
+		nonWebhookTriggerRegistrar.shareStaticData.mockImplementation(() => {
+			callOrder.push('share');
 		});
+		nonWebhookTriggerRegistrar.register.mockImplementation(async () => {
+			callOrder.push('register');
+		});
+		const webhookTriggerRegistrar = mock<WebhookTriggerRegistrar>();
+		webhookTriggerRegistrar.getWebhookTriggers.mockImplementation(() => {
+			callOrder.push('webhooks');
+			return [];
+		});
+		const activator = buildActivator({ webhookTriggerRegistrar, nonWebhookTriggerRegistrar });
+		const nodeIds = new Set(['t']);
 
 		await activator.activate(
 			mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
 			{ nodes: [node('t', 'trigger')], connections: {} },
-			new Set(['t']),
+			nodeIds,
 			'update',
 			abort,
 		);
 
-		const [registeredWorkflow] = nonWebhookTriggerRegistrar.register.mock.calls[0];
-		expect(registeredWorkflow.staticData).toBe(registeredStaticData);
-		expect(workflowStaticDataService.saveStaticData).toHaveBeenCalledWith(registeredWorkflow);
+		const [sharedWorkflow, sharedNodeIds] =
+			nonWebhookTriggerRegistrar.shareStaticData.mock.calls[0];
+		expect(sharedWorkflow).toBe(nonWebhookTriggerRegistrar.register.mock.calls[0][0]);
+		expect(sharedNodeIds).toBe(nodeIds);
+		expect(callOrder[0]).toBe('share');
 	});
 
 	test('keeps the activation isolate until both concurrent phases settle after a phase error', async () => {

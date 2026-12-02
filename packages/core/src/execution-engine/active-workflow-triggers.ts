@@ -2,7 +2,9 @@ import { Logger } from '@n8n/backend-common';
 import { Container, Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import type {
+	IDataObject,
 	INode,
+	IObservableObject,
 	ITriggerResponse,
 	IWorkflowExecuteAdditionalData,
 	TriggerTime,
@@ -11,7 +13,9 @@ import type {
 	WorkflowExecuteMode,
 } from 'n8n-workflow';
 import {
+	deepCopy,
 	isSubMinuteCron,
+	ObservableObject,
 	toCronExpression,
 	TriggerCloseError,
 	WorkflowActivationError,
@@ -103,11 +107,39 @@ export class ActiveWorkflowTriggers {
 	}
 
 	/**
-	 * Static data of the workflow object that the triggers registered for the workflow save from.
-	 * A node added to a workflow that still has registrations must use it, because each save writes the whole column.
+	 * Makes `workflow` use the static data object of the triggers registered for its workflow.
+	 * Each save writes the whole column, so all of them must save from one object.
+	 * The object keeps the node data of registered triggers that hold their state in memory.
+	 * All other data comes from `workflow`, which the caller loaded from the database.
+	 * Nodes in `nodeIdsToStart` get new node data, so an old start of the same node cannot write to it.
 	 */
-	getStaticData(workflowId: string) {
-		return this.activeTriggersByWorkflowId.get(workflowId)?.staticData;
+	shareStaticData(workflow: Workflow, nodeIdsToStart: ReadonlySet<string>) {
+		const triggers = this.activeTriggersByWorkflowId.get(workflow.id);
+		const shared = triggers?.staticData;
+		if (!triggers || !shared) return;
+
+		// Durable polls keep their cursor in the database, not in memory.
+		const pollersInDatabase = new Set(this.getPollJobManager() ? triggers.pollerNodeIds : []);
+		const nodes = Object.values(workflow.nodes);
+		const keptKeys = new Set<string>();
+		for (const nodeId of triggers.nodeIds) {
+			if (nodeIdsToStart.has(nodeId) || pollersInDatabase.has(nodeId)) continue;
+			const node = nodes.find((n) => n.id === nodeId);
+			if (node) keptKeys.add(`node:${node.name}`);
+		}
+
+		for (const key of Object.keys(shared)) {
+			if (!keptKeys.has(key)) delete shared[key];
+		}
+		for (const [key, value] of Object.entries(workflow.staticData)) {
+			if (keptKeys.has(key)) continue;
+			shared[key] =
+				typeof value === 'object' && value !== null
+					? ObservableObject.create(deepCopy(value as IDataObject), shared as IObservableObject)
+					: value;
+		}
+
+		workflow.staticData = shared;
 	}
 
 	/**

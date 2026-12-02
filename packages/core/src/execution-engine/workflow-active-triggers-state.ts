@@ -7,6 +7,7 @@ export type TriggerRegistration = {
 	response?: ITriggerResponse;
 	/** Closes started and not yet failed. The registration is not current while any is in flight. */
 	closesInFlight: number;
+	isPoller: boolean;
 };
 
 /**
@@ -38,6 +39,10 @@ export class WorkflowActiveTriggersState {
 
 	/** Records a trigger response for a registered node. */
 	addTriggerResponse(nodeId: string, response: ITriggerResponse): TriggerRegistrationToken {
+		// A different response is another connection, so it gets its own token and close count.
+		const existing = this.registrationsByNodeId.get(nodeId);
+		if (existing?.response && existing.response !== response) this.delete(nodeId);
+
 		const registration = this.getOrCreateRegistration(nodeId);
 		registration.response = response;
 
@@ -51,14 +56,18 @@ export class WorkflowActiveTriggersState {
 
 	/** Records a poller for a registered node. */
 	addPoller(nodeId: string): TriggerRegistrationToken {
-		return this.getOrCreateRegistration(nodeId).token;
+		return this.getOrCreateRegistration(nodeId, true).token;
 	}
 
-	private getOrCreateRegistration(nodeId: string): TriggerRegistration {
+	private getOrCreateRegistration(nodeId: string, isPoller = false): TriggerRegistration {
 		const existing = this.registrationsByNodeId.get(nodeId);
 		if (existing) return existing;
 
-		const registration: TriggerRegistration = { token: Symbol(nodeId), closesInFlight: 0 };
+		const registration: TriggerRegistration = {
+			token: Symbol(nodeId),
+			closesInFlight: 0,
+			isPoller,
+		};
 		this.registrationsByNodeId.set(nodeId, registration);
 
 		return registration;
@@ -109,6 +118,13 @@ export class WorkflowActiveTriggersState {
 	/** Whether no trigger registrations have been recorded yet. */
 	get isEmpty() {
 		return this.registrationsByNodeId.size === 0;
+	}
+
+	/** Ids of the registered poll nodes. */
+	get pollerNodeIds(): string[] {
+		return [...this.registrationsByNodeId]
+			.filter(([, registration]) => registration.isPoller)
+			.map(([nodeId]) => nodeId);
 	}
 
 	/** Ids of the nodes registered in memory. */
