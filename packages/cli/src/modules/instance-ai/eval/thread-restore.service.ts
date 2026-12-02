@@ -114,7 +114,8 @@ export interface RestoredSeedArtifacts {
 	createdWorkflowIds: string[];
 	publishedWorkflowIds: string[];
 	agentIds: string[];
-	/** The knowledge files attached across the seeded agents. */
+	/** The knowledge files attached across the seeded agents. Counted from the
+	 *  seed: `restoreAgents` stores every file of an agent or throws. */
 	knowledgeFileCount: number;
 	/** Thread metadata that binds the seeded agents as build targets. Undefined
 	 *  when the restore created no agents. The caller writes it. */

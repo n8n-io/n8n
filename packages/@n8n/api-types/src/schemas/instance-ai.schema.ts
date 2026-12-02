@@ -3727,11 +3727,17 @@ export const INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_COUNT = 10;
 /** The largest seeded knowledge file, in UTF-8 bytes. */
 export const INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES = 200 * 1024;
 
-const SEED_KNOWLEDGE_FILE_EXTENSION = /\.(md|txt|csv)$/i;
+/** A base name before the extension: a bare `.md` has no extension to the knowledge base. */
+const SEED_KNOWLEDGE_FILE_EXTENSION = /[^.]\.(md|txt|csv)$/i;
+
+const isControlCharacter = (character: string) => {
+	const code = character.charCodeAt(0);
+	return code < 32 || code === 127;
+};
 
 /** No path separator and no control character, so the name stays one file. */
 const isPlainFileName = (name: string) =>
-	!/[\\/]/.test(name) && [...name].every((character) => character.charCodeAt(0) >= 32);
+	!/[\\/]/.test(name) && ![...name].some(isControlCharacter);
 
 const utf8ByteLength = (value: string) => new TextEncoder().encode(value).length;
 

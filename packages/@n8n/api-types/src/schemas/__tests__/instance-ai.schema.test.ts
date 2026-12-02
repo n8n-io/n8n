@@ -1287,6 +1287,14 @@ describe('instanceAiEvalSeedAgentSchema knowledge files', () => {
 	it('rejects a name with a path in it', () => {
 		expect(parse([file('manuals/checkin.md')]).success).toBe(false);
 	});
+
+	it('rejects a name that is only an extension, which the knowledge base reads as no extension', () => {
+		expect(parse([file('.md')]).success).toBe(false);
+	});
+
+	it('rejects a name with a delete character', () => {
+		expect(parse([file('check\u007fin.md')]).success).toBe(false);
+	});
 });
 
 describe('instanceAiFileAttachmentSchema size bound', () => {
