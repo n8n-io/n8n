@@ -10,8 +10,9 @@ const columnComments = {
 export class AddDisplayNameAndDescriptionToOAuthClients1796206758817
 	implements ReversibleMigration
 {
-	// Raw ALTER TABLE, not addColumns: consents, tokens and authorization codes reference
-	// oauth_clients with ON DELETE CASCADE, and the SQLite table recreation would fire them.
+	// Raw ALTER TABLE in both directions: on SQLite, addColumns and dropColumns rebuild the table.
+	// A revert runs with foreign keys on, so a rebuild would fire the ON DELETE CASCADE from
+	// consents, tokens and authorization codes and delete their rows.
 	async up({ escape, runQuery, isPostgres }: MigrationContext) {
 		const tableName = escape.tableName('oauth_clients');
 		const displayName = escape.columnName('displayName');
