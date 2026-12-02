@@ -132,7 +132,7 @@ describe('resolveModelCapabilities', () => {
 		expect(resolveModelCapabilities('google-vertex/codestral-2')).toMatchObject({
 			thinking: false,
 			promptCaching: false,
-			attachments: { image: true, pdf: false, audio: false },
+			attachments: { image: false, pdf: false, audio: false },
 		});
 		expect(resolveModelCapabilities('google-vertex/meta/llama-4-maas')).toMatchObject({
 			thinking: false,

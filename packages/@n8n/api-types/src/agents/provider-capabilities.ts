@@ -291,6 +291,8 @@ function lookupCapabilityProfile(
 	const provider = rawProvider.split('.')[0] || rawProvider;
 
 	if (provider === 'google-vertex') {
+		// Codestral models are text-only, so do not inherit Mistral image attachments.
+		if (model.startsWith('codestral-')) return undefined;
 		const underlying = getGoogleVertexUnderlyingProvider(model);
 		return underlying !== 'google-vertex' ? getOwnProviderCapabilities(underlying) : undefined;
 	}
