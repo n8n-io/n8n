@@ -1,8 +1,21 @@
-import { CredentialsEntity, CredentialsRepository, In, User, WorkflowRepository } from '@n8n/db';
+import {
+	CredentialsEntity,
+	CredentialsRepository,
+	In,
+	User,
+	WorkflowEntity,
+	WorkflowRepository,
+} from '@n8n/db';
 import { ICredentialResolver } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { Cipher } from 'n8n-core';
-import { ICredentialContext, INode, isNodeWithWorkflowSelector, jsonParse } from 'n8n-workflow';
+import {
+	CHAT_TRIGGER_NODE_TYPE,
+	ICredentialContext,
+	INode,
+	isNodeWithWorkflowSelector,
+	jsonParse,
+} from 'n8n-workflow';
 
 import { DynamicCredentialsProxy } from '@/credentials/dynamic-credentials-proxy';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
@@ -29,6 +42,54 @@ type ResolvedResolver = {
 	resolverInstance: ICredentialResolver;
 	resolverConfig: Record<string, unknown>;
 };
+
+export type WorkflowForStatusCheck = {
+	workflow: WorkflowEntity;
+	nodes: INode[];
+};
+
+function hasAvailableChatTrigger(nodes: INode[]): boolean {
+	return nodes.some(
+		(node) =>
+			!node.disabled &&
+			node.type === CHAT_TRIGGER_NODE_TYPE &&
+			node.parameters?.availableInChat === true,
+	);
+}
+
+/**
+ * Finds a workflow an authenticated user can inspect for execution status.
+ *
+ * Users with `workflow:read` keep the default behavior (the persisted workflow
+ * and its nodes). Chat-only users (`workflow:execute-chat` without
+ * `workflow:read`) can only check published Chat Hub workflows and inspect
+ * `activeVersion.nodes`, so unpublished drafts and non-chat workflows stay hidden.
+ */
+export async function findWorkflowForStatusCheck(
+	workflowFinderService: WorkflowFinderService,
+	workflowId: string,
+	user: User,
+): Promise<WorkflowForStatusCheck | null> {
+	const workflow = await workflowFinderService.findWorkflowForUser(workflowId, user, [
+		'workflow:read',
+	]);
+	if (workflow) {
+		return { workflow, nodes: workflow.nodes ?? [] };
+	}
+
+	const chatWorkflow = await workflowFinderService.findWorkflowForUser(
+		workflowId,
+		user,
+		['workflow:execute-chat'],
+		{ includeActiveVersion: true, publishHistory: 'none' },
+	);
+	const publishedNodes = chatWorkflow?.activeVersion?.nodes;
+	if (!chatWorkflow || !publishedNodes || !hasAvailableChatTrigger(publishedNodes)) {
+		return null;
+	}
+
+	return { workflow: chatWorkflow, nodes: publishedNodes };
+}
 
 function isCredentialStatus(obj: unknown): obj is CredentialStatus {
 	if (typeof obj !== 'object' || obj === null) {
@@ -189,10 +250,17 @@ export class CredentialResolverWorkflowService {
 
 		// Enforce the session user's access on the root workflow only. Sub-workflows resolve by id
 		// to match execution-time semantics (a sub-workflow runs regardless of who can read it).
-		const workflow =
-			isRoot && user
-				? await this.workflowFinderService.findWorkflowForUser(workflowId, user, ['workflow:read'])
-				: await this.workflowRepository.get({ id: workflowId });
+		let workflow: WorkflowEntity | null;
+		let defaultNodes: INode[];
+
+		if (isRoot && user) {
+			const access = await findWorkflowForStatusCheck(this.workflowFinderService, workflowId, user);
+			workflow = access?.workflow ?? null;
+			defaultNodes = access?.nodes ?? [];
+		} else {
+			workflow = await this.workflowRepository.get({ id: workflowId });
+			defaultNodes = workflow?.nodes ?? [];
+		}
 
 		if (!workflow) {
 			if (isRoot) {
@@ -205,10 +273,10 @@ export class CredentialResolverWorkflowService {
 		const resolverId = this.dynamicCredentialsProxy.getEffectiveResolverId(workflow.settings);
 
 		// Source of nodes to check. On the root, prefer the caller's running snapshot when given
-		// (already scoped to trigger-reachable nodes and pinned to the executing version); the
-		// entity's node list is used only as the fallback and for every sub-workflow. Disabled
-		// nodes never run, so their accounts must not gate — skip them either way.
-		const nodeSource = isRoot && rootNodesOverride ? rootNodesOverride : (workflow.nodes ?? []);
+		// (already scoped to trigger-reachable nodes and pinned to the executing version); otherwise
+		// use the nodes authorized for this caller (persisted workflow for `workflow:read`, or
+		// `activeVersion.nodes` for chat-only users). Disabled nodes never run, so skip them.
+		const nodeSource = isRoot && rootNodesOverride ? rootNodesOverride : defaultNodes;
 		const runnableNodes = nodeSource.filter((node) => !node.disabled);
 
 		for (const node of runnableNodes) {

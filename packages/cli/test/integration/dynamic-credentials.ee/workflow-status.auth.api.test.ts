@@ -298,8 +298,11 @@ describe('Workflow Status API', () => {
 				let fullAccessMember: User;
 				let chatUser: User;
 				let mcpEndUserCredential: CredentialsEntity;
+				let draftOnlyCredential: CredentialsEntity;
 				let publishedChatWorkflow: WorkflowEntity;
+				let publishedChatWorkflowWithDraftEdits: WorkflowEntity;
 				let unpublishedChatWorkflow: WorkflowEntity;
+				let publishedNonChatWorkflow: WorkflowEntity;
 
 				beforeAll(async () => {
 					const teamProject = await createTeamProject('Chat Hub Team Project', owner);
@@ -313,6 +316,17 @@ describe('Workflow Status API', () => {
 					mcpEndUserCredential = await createCredentials(
 						{
 							name: 'MCP End-User OAuth2',
+							type: 'mcpOAuth2Api',
+							data: '',
+							isResolvable: true,
+							resolverId: null,
+						},
+						teamProject,
+					);
+
+					draftOnlyCredential = await createCredentials(
+						{
+							name: 'Draft-Only MCP End-User OAuth2',
 							type: 'mcpOAuth2Api',
 							data: '',
 							isResolvable: true,
@@ -379,12 +393,70 @@ describe('Workflow Status API', () => {
 						teamProject,
 					);
 
+					publishedChatWorkflowWithDraftEdits = await createActiveWorkflow(
+						{
+							name: 'Published Chat Hub Agent With Draft Edits',
+							nodes: buildChatWorkflowNodes(),
+							connections: chatWorkflowConnections,
+						},
+						teamProject,
+					);
+					// Add an unpublished draft node with a second credential without publishing.
+					await Container.get(WorkflowRepository).update(
+						{ id: publishedChatWorkflowWithDraftEdits.id },
+						{
+							nodes: [
+								...buildChatWorkflowNodes(),
+								{
+									id: uuid(),
+									name: 'Draft MCP Client',
+									type: '@n8n/n8n-nodes-langchain.mcpClientTool',
+									typeVersion: 1,
+									position: [520, 220],
+									parameters: {
+										authentication: 'mcpOAuth2Api',
+									},
+									credentials: {
+										mcpOAuth2Api: {
+											id: draftOnlyCredential.id,
+											name: draftOnlyCredential.name,
+										},
+									},
+								},
+							],
+						},
+					);
+
 					unpublishedChatWorkflow = await createWorkflow(
 						{
 							name: 'Unpublished Chat Hub Agent',
 							active: false,
 							nodes: buildChatWorkflowNodes(),
 							connections: chatWorkflowConnections,
+						},
+						teamProject,
+					);
+
+					publishedNonChatWorkflow = await createActiveWorkflow(
+						{
+							name: 'Published Non-Chat Workflow',
+							nodes: [
+								{
+									id: uuid(),
+									name: 'HTTP Request',
+									type: 'n8n-nodes-base.httpRequest',
+									typeVersion: 1,
+									position: [0, 0],
+									parameters: {},
+									credentials: {
+										mcpOAuth2Api: {
+											id: mcpEndUserCredential.id,
+											name: mcpEndUserCredential.name,
+										},
+									},
+								},
+							],
+							connections: {},
 						},
 						teamProject,
 					);
@@ -452,6 +524,65 @@ describe('Workflow Status API', () => {
 
 					expect(response.status).toBe(404);
 					expect(response.body?.data).toBeUndefined();
+				});
+
+				it('should keep default behavior for workflow:read users on unpublished draft workflows', async () => {
+					const response = await testServer
+						.authAgentFor(fullAccessMember)
+						.get(`/workflows/${unpublishedChatWorkflow.id}/execution-status`)
+						.query({ authSource: 'cookie' });
+
+					expect(response.status).toBe(200);
+					expect(response.body.data.credentials).toEqual([
+						expect.objectContaining({ credentialId: mcpEndUserCredential.id }),
+					]);
+				});
+
+				it('should inspect only activeVersion nodes for a Chat user while keeping draft nodes for workflow:read users', async () => {
+					const chatResponse = await testServer
+						.authAgentFor(chatUser)
+						.get(`/workflows/${publishedChatWorkflowWithDraftEdits.id}/execution-status`)
+						.query({ authSource: 'cookie' });
+
+					expect(chatResponse.status).toBe(200);
+					expect(chatResponse.body.data.credentials).toHaveLength(1);
+					expect(chatResponse.body.data.credentials).toEqual([
+						expect.objectContaining({ credentialId: mcpEndUserCredential.id }),
+					]);
+
+					const fullAccessResponse = await testServer
+						.authAgentFor(fullAccessMember)
+						.get(`/workflows/${publishedChatWorkflowWithDraftEdits.id}/execution-status`)
+						.query({ authSource: 'cookie' });
+
+					expect(fullAccessResponse.status).toBe(200);
+					expect(fullAccessResponse.body.data.credentials).toHaveLength(2);
+					expect(fullAccessResponse.body.data.credentials).toEqual(
+						expect.arrayContaining([
+							expect.objectContaining({ credentialId: mcpEndUserCredential.id }),
+							expect.objectContaining({ credentialId: draftOnlyCredential.id }),
+						]),
+					);
+				});
+
+				it('should not expose published non-chat workflows in the same project to a Chat user', async () => {
+					const chatResponse = await testServer
+						.authAgentFor(chatUser)
+						.get(`/workflows/${publishedNonChatWorkflow.id}/execution-status`)
+						.query({ authSource: 'cookie' });
+
+					expect(chatResponse.status).toBe(404);
+					expect(chatResponse.body?.data).toBeUndefined();
+
+					const fullAccessResponse = await testServer
+						.authAgentFor(fullAccessMember)
+						.get(`/workflows/${publishedNonChatWorkflow.id}/execution-status`)
+						.query({ authSource: 'cookie' });
+
+					expect(fullAccessResponse.status).toBe(200);
+					expect(fullAccessResponse.body.data.credentials).toEqual([
+						expect.objectContaining({ credentialId: mcpEndUserCredential.id }),
+					]);
 				});
 			});
 		});

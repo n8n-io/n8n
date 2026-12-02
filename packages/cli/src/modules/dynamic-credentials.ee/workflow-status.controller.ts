@@ -11,7 +11,10 @@ import { UrlService } from '@n8n/backend-services';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { DynamicCredentialsConfig } from './dynamic-credentials.config';
-import { CredentialResolverWorkflowService } from './services/credential-resolver-workflow.service';
+import {
+	CredentialResolverWorkflowService,
+	findWorkflowForStatusCheck,
+} from './services/credential-resolver-workflow.service';
 import { DynamicCredentialCorsService } from './services/dynamic-credential-cors.service';
 import { DynamicCredentialWebService } from './services/dynamic-credential-web.service';
 import { getDynamicCredentialMiddlewares } from './utils';
@@ -68,10 +71,8 @@ export class WorkflowStatusController {
 		// In-app callers carry a user and must have access; token-auth resolver callers don't
 		const user = isAuthenticatedRequest(req) ? req.user : undefined;
 		if (user) {
-			const workflow = await this.workflowFinderService.findWorkflowForUser(workflowId, user, [
-				'workflow:read',
-			]);
-			if (!workflow) {
+			const access = await findWorkflowForStatusCheck(this.workflowFinderService, workflowId, user);
+			if (!access) {
 				throw new NotFoundError('Workflow not found');
 			}
 		}
