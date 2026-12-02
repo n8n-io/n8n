@@ -37,10 +37,10 @@ import {
 	storePromotionRemote,
 	type PromotionStoredEnvironmentRemote,
 } from './git-hosts/git-host-remote';
+import { assertProjectEnvironmentsAvailable } from './project-environments-flag';
 import { PromotionCheckoutCleanupService } from './promotion-checkout-cleanup.service';
 import { mapPromotionConflicts } from './promotion-conflicts';
 import { PromotionProvidersService } from './promotion-providers.service';
-import { assertProjectEnvironmentsAvailable } from './project-environments-flag';
 import { PromotionWorkingDirectoryService } from './promotion-working-directory.service';
 import { PromotionsGitService } from './promotions-git.service';
 import { buildCacheDescriptor, checkoutBranchName } from './promotions-git.utils';

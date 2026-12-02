@@ -517,7 +517,7 @@ export type FrontendModuleSettings = {
 	};
 
 	/**
-	 * Client settings for promotions module.
+	 * Client settings for the promotions module.
 	 */
 	promotions?: {
 		/** Whether the project environments feature is available on the instance. */

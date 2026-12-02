@@ -2604,7 +2604,9 @@ describe('Promotions in Public API', () => {
 			expect((await agent.get(`/promotions/environments/${id}/projects`)).body).toEqual({
 				projectIds: [linked.id],
 			});
-			await createEnvironment(agent, { name: 'Instance', providerId });
+			expect(await createEnvironment(agent, { name: 'Instance', providerId })).toEqual(
+				expect.any(String),
+			);
 		});
 	});
 

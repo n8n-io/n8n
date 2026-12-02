@@ -61,13 +61,14 @@ const message = useMessage();
 const router = useRouter();
 const rootStore = useRootStore();
 const settingsStore = useSettingsStore();
+const rbacStore = useRBACStore();
 const showProjectAccess =
 	PROJECT_ACCESS_SETTINGS_ON_ENVIRONMENTS_PAGE.length > 0 &&
-	useRBACStore().hasScope('securitySettings:manage');
+	rbacStore.hasScope('securitySettings:manage');
 const showProjectEnvironments = computed(
 	() =>
 		settingsStore.moduleSettings.promotions?.projectEnvironmentsAvailable === true &&
-		useRBACStore().hasScope('promotions:manageEnvironments'),
+		rbacStore.hasScope('promotions:manageEnvironments'),
 );
 const documentTitle = useDocumentTitle({ releaseChannel: settingsStore.settings.releaseChannel });
 const { next: nextLoad } = useLatestFetch();
