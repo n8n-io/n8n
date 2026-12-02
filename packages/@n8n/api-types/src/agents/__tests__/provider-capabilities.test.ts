@@ -150,5 +150,6 @@ describe('resolveModelCapabilities', () => {
 			attachments: { image: false, pdf: false, audio: false },
 		});
 		expect(resolveCapabilityProvider('google-vertex/gemini-4-neon')).toBe('google');
+		expect(resolveCapabilityProvider('anthropic.messages/claude-opus-4-8')).toBe('anthropic');
 	});
 });

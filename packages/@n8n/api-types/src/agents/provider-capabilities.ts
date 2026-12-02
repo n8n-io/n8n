@@ -247,9 +247,11 @@ export function resolveCapabilityProvider(
 ): string | undefined {
 	if (!providerOrModelId) return undefined;
 	const slashIndex = providerOrModelId.indexOf('/');
-	if (slashIndex === -1) return providerOrModelId;
-	const { provider, model } = splitModelId(providerOrModelId);
-	if (!provider) return undefined;
+	if (slashIndex === -1) return providerOrModelId.split('.')[0] || undefined;
+	const { provider: rawProvider, model } = splitModelId(providerOrModelId);
+	if (!rawProvider) return undefined;
+	// A pre-built AI SDK model reports `<provider>.<api>`, for example `anthropic.messages`.
+	const provider = rawProvider.split('.')[0] || rawProvider;
 
 	if (provider === 'google-vertex') {
 		if (model.startsWith('gemini-')) return 'google';
