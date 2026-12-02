@@ -71,7 +71,9 @@ const markdown = useChatMarkdownOptions(() => props.options);
 			/>
 		</template>
 		<template #code-block="{ code, language }">
-			<N8nCodeBlock :code="code" :language="language || 'auto'" />
+			<slot name="code-block" :code="code" :language="language">
+				<N8nCodeBlock :code="code" :language="language || 'auto'" />
+			</slot>
 		</template>
 	</N8nMarkdown>
 </template>

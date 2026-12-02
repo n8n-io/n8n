@@ -251,6 +251,28 @@ describe('buildFromJson()', () => {
 		expect(await build()).not.toContain('Preview chat policy');
 	});
 
+	it('appends the rich reply format only when the chat can draw it', async () => {
+		const build = async (inAppRichReplies?: boolean) =>
+			(
+				await buildFromJson(
+					makeConfig(),
+					{},
+					{
+						toolExecutor: makeMockToolExecutor(),
+						credentialProvider: makeMockCredentialProvider(),
+						memoryFactory: makeMockMemoryFactory(),
+						inAppRichReplies,
+					},
+				)
+			).snapshot.instructions ?? '';
+
+		expect(await build(true)).toContain('```json');
+		expect(await build(true)).toContain('```html');
+		expect(await build(true)).toContain('```n8n-ui');
+		expect(await build(false)).not.toContain('Rich replies');
+		expect(await build()).not.toContain('Rich replies');
+	});
+
 	it('handles multi-slash model string for aggregator providers', async () => {
 		const agent = await buildFromJson(
 			makeConfig({ model: 'openrouter/amazon/nova-micro-v1' }),

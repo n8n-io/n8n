@@ -30,6 +30,14 @@ describe('N8nHtmlPreview', () => {
 		expect(iframe?.getAttribute('referrerpolicy')).toBe('no-referrer');
 	});
 
+	it('should only add same-origin access, never scripts, when it sizes to the content', () => {
+		const { container } = render(N8nHtmlPreview, {
+			props: { html: '<p>content</p>', autoHeight: true },
+		});
+
+		expect(container.querySelector('iframe')?.getAttribute('sandbox')).toBe('allow-same-origin');
+	});
+
 	it('should keep the preview isolated even when sanitized markup retains attributes', () => {
 		// Some malformed inputs survive sanitization with attributes intact, so the
 		// sandbox is the boundary that must hold regardless of the rendered markup.

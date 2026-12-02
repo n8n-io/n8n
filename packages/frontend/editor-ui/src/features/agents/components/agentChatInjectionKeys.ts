@@ -48,3 +48,10 @@ export interface AgentChatMarkdownHost {
 
 export const AGENT_CHAT_MARKDOWN_HOST_KEY: InjectionKey<AgentChatMarkdownHost> =
 	Symbol('agentChatMarkdownHost');
+
+/**
+ * The preview chat and n8n Chat draw json, html, and n8n-ui fences.
+ * The Assistant leaves those fences as code.
+ */
+export const AGENT_CHAT_RICH_REPLIES_KEY: InjectionKey<ComputedRef<boolean>> =
+	Symbol('agentChatRichReplies');

@@ -76,6 +76,21 @@ const WEB_SEARCH_POLICY_INSTRUCTION =
 	'Use web search only on high-signal requests: explicit web/current/latest/live/recent/research/source requests, or questions that require up-to-date external facts. Do not use web search for static knowledge, uploaded knowledge, local config, codebase questions, or confirmation. Prefer answering directly or using local knowledge tools first. One search is usually enough; do not search repeatedly unless the user asks for deep research.';
 
 /**
+ * Appended for the in-app preview chat and for n8n Chat. Those surfaces draw
+ * the fences. Other channels leave them as text.
+ */
+const IN_APP_RICH_REPLY_INSTRUCTION =
+	'### Rich replies\n' +
+	'This chat draws three fenced blocks.\n' +
+	'When the user wants to inspect data, send one ```json fence that contains a JSON object or array. Always use the fence, even when the user asks for raw JSON, because the chat draws the fence as a tree.\n' +
+	'When the user wants a page or a visual layout, send one ```html fence that contains a complete HTML document. Put CSS in a style tag and use inline styles. Use div, table, flex, and grid for the layout. Make it polished: gradient header, big stat cards, div bar charts, soft shadows, and an accent palette that fits the topic. Do not use script, svg, canvas, form, or button tags, because they do not render. Let the page grow with its content. Do not set a fixed height, a max-height, or overflow hidden on the page or on any container, because the chat scrolls the page.\n' +
+	'When the user wants a table, a card, or a short stack of those, send one ```n8n-ui fence with one JSON object.\n' +
+	'A table is {"type":"table","columns":["Name"],"rows":[["Ada"]]}.\n' +
+	'A card is {"type":"card","title":"Title","text":"Body"}.\n' +
+	'A stack is {"type":"stack","children":[]} and its children are tables, cards, or stacks.\n' +
+	'Use ordinary Markdown for every other reply.';
+
+/**
  * Appended only for the in-app preview chat. Without this the agent agrees to
  * setup changes it cannot make. The preview UI offers the n8n Assistant hand-off
  * beside this answer.
@@ -158,6 +173,11 @@ export interface BuildFromJsonOptions {
 	 * them on their own cache key.
 	 */
 	previewChat?: boolean;
+	/**
+	 * Append {@link IN_APP_RICH_REPLY_INSTRUCTION}. Set for the preview chat
+	 * and for n8n Chat. Those runtimes already use a distinct cache key.
+	 */
+	inAppRichReplies?: boolean;
 	/** Called when each vector store search starts. The returned function gets the size of the output that the model gets. */
 	onVectorStoreSearch?: (runId: string | undefined) => FinishKnowledgeToolCall;
 }
@@ -343,6 +363,7 @@ function buildInstructions(config: AgentJsonConfig, options: BuildFromJsonOption
 		config.instructions.trimEnd(),
 		config.config?.webSearch?.enabled === true ? WEB_SEARCH_POLICY_INSTRUCTION : undefined,
 		options.previewChat === true ? PREVIEW_SELF_MODIFICATION_POLICY : undefined,
+		options.inAppRichReplies === true ? IN_APP_RICH_REPLY_INSTRUCTION : undefined,
 	]
 		.filter(Boolean)
 		.join('\n\n');

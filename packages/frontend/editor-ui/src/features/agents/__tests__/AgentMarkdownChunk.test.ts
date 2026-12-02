@@ -1,9 +1,11 @@
 import { AGENT_BUILDER_STANDALONE_KEY } from '../components/agentBuilderInjectionKeys';
 import {
 	AGENT_CHAT_MARKDOWN_HOST_KEY,
+	AGENT_CHAT_RICH_REPLIES_KEY,
 	type AgentChatMarkdownHost,
 } from '../components/agentChatInjectionKeys';
 import { flushPromises, mount } from '@vue/test-utils';
+import { computed } from 'vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AgentMarkdownChunk from '../components/AgentMarkdownChunk.vue';
@@ -13,6 +15,19 @@ const routerPush = vi.fn();
 vi.mock('vue-router', () => ({
 	useRouter: () => ({ push: routerPush }),
 }));
+
+const copy = vi.fn();
+vi.mock('@n8n/composables/useClipboard', () => ({ useClipboard: () => ({ copy }) }));
+
+const readBlob = async (blob: Blob) =>
+	await new Promise<string>((resolve) => {
+		const reader = new FileReader();
+		reader.onload = () => resolve(String(reader.result));
+		reader.readAsText(blob);
+	});
+
+const saveAs = vi.hoisted(() => vi.fn());
+vi.mock('file-saver', () => ({ saveAs }));
 
 describe('AgentMarkdownChunk', () => {
 	beforeEach(() => {
@@ -71,6 +86,115 @@ describe('AgentMarkdownChunk', () => {
 		});
 		await wrapper.get('a').trigger('click');
 		expect(routerPush).toHaveBeenCalledExactlyOnceWith('/projects/p1/agents/a1?openPreview=true');
+	});
+
+	it('draws a json fence as a tree when rich replies are on', async () => {
+		const wrapper = mount(AgentMarkdownChunk, {
+			props: { source: '```json\n{"name":"Ada"}\n```' },
+			global: {
+				provide: { [AGENT_CHAT_RICH_REPLIES_KEY as symbol]: computed(() => true) },
+			},
+		});
+		await flushPromises();
+		expect(wrapper.find('[data-test-id="agent-chat-json-tree"]').exists()).toBe(true);
+		expect(wrapper.text()).toContain('Ada');
+	});
+
+	it('copies the whole json object from the tree copy button', async () => {
+		const wrapper = mount(AgentMarkdownChunk, {
+			props: { source: '```json\n{"name":"Ada"}\n```' },
+			global: {
+				provide: { [AGENT_CHAT_RICH_REPLIES_KEY as symbol]: computed(() => true) },
+			},
+		});
+		await flushPromises();
+		await wrapper.get('[data-test-id="agent-chat-json-copy"]').trigger('click');
+		expect(copy).toHaveBeenCalledWith(JSON.stringify({ name: 'Ada' }, null, 2));
+	});
+
+	it('saves the json object as data.json', async () => {
+		const wrapper = mount(AgentMarkdownChunk, {
+			props: { source: '```json\n{"name":"Ada"}\n```' },
+			global: {
+				provide: { [AGENT_CHAT_RICH_REPLIES_KEY as symbol]: computed(() => true) },
+			},
+		});
+		await flushPromises();
+		await wrapper.get('[data-test-id="agent-chat-json-save"]').trigger('click');
+		const [blob, name] = saveAs.mock.calls.at(-1) as [Blob, string];
+		expect(name).toBe('data.json');
+		expect(await readBlob(blob)).toBe(JSON.stringify({ name: 'Ada' }, null, 2));
+	});
+
+	it('saves the html page as a standalone index.html without scripts', async () => {
+		const wrapper = mount(AgentMarkdownChunk, {
+			props: { source: '```html\n<p>Hello</p><script>alert(1)</script>\n```' },
+			global: {
+				provide: { [AGENT_CHAT_RICH_REPLIES_KEY as symbol]: computed(() => true) },
+			},
+		});
+		await flushPromises();
+		await wrapper.get('[data-test-id="agent-chat-html-save"]').trigger('click');
+		const [blob, name] = saveAs.mock.calls.at(-1) as [Blob, string];
+		const text = await readBlob(blob);
+		expect(name).toBe('index.html');
+		expect(text).toContain('<!doctype html>');
+		expect(text).toContain('Hello');
+		expect(text).not.toContain('<script');
+	});
+
+	it('draws an html fence in a sandboxed page when rich replies are on', async () => {
+		const wrapper = mount(AgentMarkdownChunk, {
+			props: { source: '```html\n<p>Hello</p><script>alert(1)</script>\n```' },
+			global: {
+				provide: { [AGENT_CHAT_RICH_REPLIES_KEY as symbol]: computed(() => true) },
+			},
+		});
+		await flushPromises();
+		const frame = wrapper.get('iframe');
+		// Same-origin only so the frame can size itself. No allow-scripts, so no script runs.
+		expect(frame.attributes('sandbox')).toBe('allow-same-origin');
+		expect(frame.attributes('srcdoc')).toContain('Hello');
+		expect(frame.attributes('srcdoc')).not.toContain('<script');
+	});
+
+	it('draws an n8n-ui fence as a table when rich replies are on', async () => {
+		const wrapper = mount(AgentMarkdownChunk, {
+			props: {
+				source: '```n8n-ui\n{"type":"table","columns":["Name"],"rows":[["Ada"]]}\n```',
+			},
+			global: {
+				provide: { [AGENT_CHAT_RICH_REPLIES_KEY as symbol]: computed(() => true) },
+			},
+		});
+		await flushPromises();
+		expect(wrapper.get('[data-test-id="agent-chat-ui"]').text()).toContain('Ada');
+	});
+
+	it('shows a spinner while a fence is still open, then the tree once it closes', async () => {
+		const wrapper = mount(AgentMarkdownChunk, {
+			props: { source: 'Here:\n```json\n{"name":"Ad' },
+			global: {
+				provide: { [AGENT_CHAT_RICH_REPLIES_KEY as symbol]: computed(() => true) },
+			},
+		});
+		await flushPromises();
+		expect(wrapper.find('[data-test-id="agent-chat-drawing"]').exists()).toBe(true);
+		expect(wrapper.find('[data-test-id="agent-chat-json-tree"]').exists()).toBe(false);
+
+		await wrapper.setProps({ source: 'Here:\n```json\n{"name":"Ada"}\n```' });
+		await flushPromises();
+		expect(wrapper.find('[data-test-id="agent-chat-drawing"]').exists()).toBe(false);
+		expect(wrapper.find('[data-test-id="agent-chat-json-tree"]').exists()).toBe(true);
+	});
+
+	it('keeps a json fence as code when rich replies are off', async () => {
+		const wrapper = mount(AgentMarkdownChunk, {
+			props: { source: '```json\n{"name":"Ada"}\n```' },
+		});
+		await flushPromises();
+		expect(wrapper.find('[data-test-id="agent-chat-json-tree"]').exists()).toBe(false);
+		expect(wrapper.text()).toContain('Ada');
 	});
 
 	it.each(['#agent-build', '#agent-edit'])(

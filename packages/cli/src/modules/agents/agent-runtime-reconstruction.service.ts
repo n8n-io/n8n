@@ -1060,6 +1060,8 @@ export class AgentRuntimeReconstructionService {
 			attachAuthPendingMcpServers: instrumentation?.mcpFetch !== undefined,
 			webSearchFetch,
 			previewChat,
+			inAppRichReplies:
+				previewChat === true || options.integrationType === N8N_CHAT_INTEGRATION_TYPE,
 		});
 		if (instrumentation?.toolCallInterceptor) {
 			reconstructed.toolCallInterceptor(instrumentation.toolCallInterceptor);

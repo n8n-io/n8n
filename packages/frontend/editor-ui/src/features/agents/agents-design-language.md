@@ -649,6 +649,15 @@ for this reply. Composer Stop controls only the current response, including
 the acknowledgement. Discard older queued input when Stop starts. Process later
 messages after the acknowledgement. Restart completion is best effort.
 
+## Rich replies
+
+The preview chat and n8n Chat draw three fenced blocks inside a Markdown reply.
+A `json` fence that parses as an object or array is an expandable tree.
+An `html` fence is a sandboxed page. Scripts do not run.
+An `n8n-ui` fence is a table, a card, or a stack of those.
+Any other fence stays a code block.
+The Assistant keeps every fence as a code block.
+
 ## Extend this document
 
 Add a section when an Agent-specific pattern applies to two or more Agent
