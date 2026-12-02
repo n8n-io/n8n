@@ -1,0 +1,22 @@
+packages/cli/test/migration/1796154629573-add-service-account-owner-to-oauth-clients.test.ts
+  s_bc8c702bc683f3::t_07c12a03f2de82 277,279-280
+  s_bc8c702bc683f3::t_7e4e8154695129 122-158,189-197
+packages/cli/test/migration/1796154630223-create-oauth-client-credential-table.test.ts
+  s_bc8c702bc683f3::t_1fbeeafc9db24a 95-98,100,103-105,107-117,120-129,132-151,153-192,252
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "68bb5f60ba036929b6b97fbb4266a0e207f1f918",
+  "prompts": {},
+  "sessions": {
+    "s_bc8c702bc683f3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a087ce62-0d73-438b-beff-a537416206c9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}
