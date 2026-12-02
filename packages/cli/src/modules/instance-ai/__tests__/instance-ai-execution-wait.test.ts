@@ -52,6 +52,7 @@ describe('pollEngineV2Execution', () => {
 		await vi.advanceTimersByTimeAsync(ENGINE_V2_POLL_INTERVAL_MS * 3);
 
 		await expect(outcome).resolves.toBe('settled');
+		expect(readStatus).toHaveBeenCalledTimes(3);
 	});
 
 	it.each([
