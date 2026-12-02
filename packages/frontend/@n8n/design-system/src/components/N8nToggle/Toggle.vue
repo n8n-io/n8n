@@ -2,8 +2,8 @@
 import { Toggle as TogglePrimitive, ToggleGroupItem, type AcceptableValue } from 'reka-ui';
 import { computed, ref, useAttrs, useCssModule } from 'vue';
 
-import type { IconSize } from '../../types';
-import type { ButtonProps } from '../../types/button';
+import type { IconSize } from '../../types/icon';
+import type { ButtonProps, ButtonSize, ButtonVariant } from '../../types/button';
 import { cn } from '../../utils/cn';
 import N8nIcon from '../N8nIcon';
 import type { IconName } from '../N8nIcon/icons';
@@ -19,9 +19,10 @@ export interface ToggleProps extends Pick<ButtonProps, 'variant' | 'size' | 'dis
 	required?: boolean;
 }
 
+// Name nested prop types so declaration emit uses direct imports.
 const props = withDefaults(defineProps<ToggleProps>(), {
-	variant: 'solid',
-	size: 'medium',
+	variant: 'solid' satisfies ButtonVariant,
+	size: 'medium' satisfies ButtonSize,
 	disabled: false,
 	showTooltip: true,
 });

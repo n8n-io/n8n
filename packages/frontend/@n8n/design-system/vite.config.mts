@@ -144,6 +144,13 @@ export default mergeConfig(
 							tsconfigPath: resolve(__dirname, 'tsconfig.build.json'),
 							entryRoot: resolve(__dirname, 'src'),
 							processor: 'vue',
+							afterBuild: async () => {
+								const { checkDeclarations } = await import('./scripts/check-declarations');
+								checkDeclarations([
+									resolve(distDir, 'core.d.ts'),
+									resolve(distDir, 'types/index.d.ts'),
+								]);
+							},
 						}),
 					]
 				: []),
@@ -161,6 +168,8 @@ export default mergeConfig(
 			lib: {
 				entry: {
 					index: resolve(srcDir, 'index.ts'),
+					// Keep legacy Element Plus types out of this entry's declaration graph.
+					core: resolve(srcDir, 'core.ts'),
 					// Second entry so the icon bodies are compiled into `dist` here, once,
 					// instead of every consumer having to register `lucideIconsPlugin()` to
 					// resolve `virtual:lucide-icons`.

@@ -9,7 +9,8 @@ import {
 } from 'reka-ui';
 import { computed, ref, useAttrs, watch } from 'vue';
 
-import type { N8nTooltipProps } from './Tooltip.types';
+import type { Justify, N8nTooltipProps, Placement } from './Tooltip.types';
+import type { IN8nButton } from '../../types/button';
 import { useInjectTooltipAppendTo } from '../../composables/useTooltipAppendTo';
 import { n8nHtml as vN8nHtml } from '../../directives';
 import N8nButton from '../N8nButton';
@@ -21,15 +22,16 @@ defineOptions({
 
 const attrs = useAttrs();
 
+// Name nested prop types so declaration emit uses direct imports.
 const props = withDefaults(defineProps<N8nTooltipProps>(), {
 	asChild: false,
-	placement: 'top',
+	placement: 'top' satisfies Placement,
 	showAfter: 0,
 	enterable: true,
 	teleported: true,
 	offset: 8,
-	buttons: () => [],
-	justifyButtons: 'flex-end',
+	buttons: (): IN8nButton[] => [],
+	justifyButtons: 'flex-end' satisfies Justify,
 	avoidCollisions: true,
 });
 
