@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { flushPromises } from '@vue/test-utils';
+import userEvent from '@testing-library/user-event';
 import { createComponentRenderer } from '@/__tests__/render';
 import WorkflowLayout from './WorkflowLayout.vue';
 import { computed, nextTick, ref, shallowRef } from 'vue';
@@ -47,6 +49,8 @@ vi.mock('@/app/composables/useWorkflowInitialization', () => ({
 		initializeWorkflow: vi.fn().mockResolvedValue(undefined),
 		handleDebugModeRoute: vi.fn().mockResolvedValue(undefined),
 		cleanup: vi.fn(),
+		failedTypeLoads: ref({ nodeTypes: false, credentialTypes: false }),
+		retryTypeLoads: vi.fn().mockResolvedValue(true),
 	})),
 }));
 
@@ -264,5 +268,85 @@ describe('WorkflowLayout', () => {
 
 		expect(queryByTestId('loading-view')).not.toBeInTheDocument();
 		expect(getByText('Workflow Content')).toBeInTheDocument();
+	});
+
+	describe('type load failure', () => {
+		async function setup(overrides: { isOnboardingRoute?: boolean } = {}) {
+			const { useWorkflowInitialization } = await import(
+				'@/app/composables/useWorkflowInitialization'
+			);
+			const state = useWorkflowInitialization();
+			const failed = ref({ nodeTypes: false, credentialTypes: false });
+			// Like the real composable: initializeData reports the failure.
+			vi.mocked(state.initializeData).mockImplementation(async () => {
+				failed.value = { nodeTypes: true, credentialTypes: false };
+			});
+			vi.mocked(useWorkflowInitialization).mockReturnValueOnce({
+				...state,
+				isOnboardingRoute: computed(() => overrides.isOnboardingRoute ?? false),
+				failedTypeLoads: computed(() => failed.value),
+			});
+
+			const rendered = renderComponent();
+			await flushPromises();
+			return { ...rendered, state, failed, useWorkflowInitialization };
+		}
+
+		it('shows the error state in place of the workflow, and does not open it', async () => {
+			const { getByTestId, queryByText, queryByTestId, state, useWorkflowInitialization } =
+				await setup();
+
+			expect(useWorkflowInitialization).toHaveBeenCalledWith({ showTypesLoadErrorInPlace: true });
+			expect(getByTestId('types-load-error')).toBeInTheDocument();
+			expect(queryByTestId('loading-view')).not.toBeInTheDocument();
+			expect(queryByText('Workflow Content')).not.toBeInTheDocument();
+			expect(state.initializeWorkflow).not.toHaveBeenCalled();
+		});
+
+		it('shows no error state on the onboarding route, and opens the workflow', async () => {
+			const { queryByTestId, state } = await setup({ isOnboardingRoute: true });
+
+			expect(queryByTestId('types-load-error')).not.toBeInTheDocument();
+			expect(state.initializeWorkflow).toHaveBeenCalledOnce();
+		});
+
+		it('opens the workflow once after a successful retry', async () => {
+			const { getByTestId, queryByTestId, state, failed } = await setup();
+			vi.mocked(state.retryTypeLoads).mockImplementation(async () => {
+				failed.value = { nodeTypes: false, credentialTypes: false };
+				return true;
+			});
+
+			await userEvent.click(getByTestId('types-load-error-retry'));
+			await flushPromises();
+
+			expect(state.retryTypeLoads).toHaveBeenCalledOnce();
+			expect(queryByTestId('types-load-error')).not.toBeInTheDocument();
+			expect(state.initializeWorkflow).toHaveBeenCalledOnce();
+			expect(state.initializeWorkflow).toHaveBeenCalledWith(true);
+		});
+
+		it('keeps the error state after a failed retry', async () => {
+			const { getByTestId, state } = await setup();
+			vi.mocked(state.retryTypeLoads).mockResolvedValue(false);
+
+			await userEvent.click(getByTestId('types-load-error-retry'));
+			await flushPromises();
+
+			expect(getByTestId('types-load-error')).toBeInTheDocument();
+			expect(state.initializeWorkflow).not.toHaveBeenCalled();
+		});
+
+		it('opens the workflow once when the types arrive without a retry', async () => {
+			const { queryByTestId, state, failed } = await setup();
+
+			failed.value = { nodeTypes: false, credentialTypes: false };
+			await flushPromises();
+
+			expect(queryByTestId('types-load-error')).not.toBeInTheDocument();
+			expect(state.retryTypeLoads).not.toHaveBeenCalled();
+			expect(state.initializeWorkflow).toHaveBeenCalledOnce();
+			expect(state.initializeWorkflow).toHaveBeenCalledWith(true);
+		});
 	});
 });

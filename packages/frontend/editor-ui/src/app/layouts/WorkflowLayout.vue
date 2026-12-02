@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { watch, onMounted, onBeforeUnmount, provide } from 'vue';
+import { computed, ref, watch, onMounted, onBeforeUnmount, provide } from 'vue';
 import BaseLayout from './BaseLayout.vue';
 import { useLayoutProps } from '@/app/composables/useLayoutProps';
 import { InstanceAiEditorCapabilityKey } from '@/app/composables/useInstanceAiEditorCapability';
@@ -16,6 +16,7 @@ import AppHeader from '@/app/components/app/AppHeader.vue';
 import AppSidebar from '@/app/components/app/AppSidebar.vue';
 import LogsPanel from '@/features/execution/logs/components/LogsPanel.vue';
 import LoadingView from '@/app/views/LoadingView.vue';
+import TypesLoadErrorState from '@/app/components/TypesLoadErrorState.vue';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useLocalStorage } from '@vueuse/core';
 import { LOCAL_STORAGE_LOGS_PANEL_OPEN } from '@/app/constants';
@@ -49,7 +50,22 @@ const {
 	initializeWorkflow,
 	handleDebugModeRoute,
 	cleanup,
-} = useWorkflowInitialization();
+	failedTypeLoads,
+	retryTypeLoads,
+} = useWorkflowInitialization({ showTypesLoadErrorInPlace: true });
+
+const hasFailedTypeLoad = computed(
+	() => failedTypeLoads.value.nodeTypes || failedTypeLoads.value.credentialTypes,
+);
+// The onboarding route only redirects and needs no types. The route it opens shows the error.
+const showTypesLoadError = computed(() => hasFailedTypeLoad.value && !isOnboardingRoute.value);
+const isRetryingTypeLoads = ref(false);
+
+async function onRetryTypeLoads() {
+	isRetryingTypeLoads.value = true;
+	await retryTypeLoads();
+	isRetryingTypeLoads.value = false;
+}
 
 const { setup: setupPostMessages, cleanup: cleanupPostMessages } = usePostMessageHandler({
 	currentWorkflowDocumentStore,
@@ -64,12 +80,22 @@ onMounted(async () => {
 	pushConnectionStore.pushConnect();
 	setupPostMessages();
 	await initializeData();
+	// Without the types, every node renders as unknown. The watcher below opens the workflow later.
+	if (showTypesLoadError.value) return;
 	await initializeWorkflow();
+});
+
+// Opens the workflow once the types arrive, by any path: a retry, a late startup load, or another caller.
+watch(hasFailedTypeLoad, async (hasFailed, hadFailed) => {
+	if (hadFailed && !hasFailed && !isOnboardingRoute.value) {
+		await initializeWorkflow(true);
+	}
 });
 
 watch(
 	workflowId,
 	async (newId, oldId) => {
+		if (showTypesLoadError.value) return;
 		if (newId !== oldId && newId) {
 			await initializeWorkflow(true);
 		}
@@ -110,7 +136,13 @@ onBeforeUnmount(() => {
 		strict injectNDVStore() reads throw if it mounts in that window. Mirrors WorkflowCanvasHostBody's isReady.
 		Exclude the onboarding route: it renders a redirect-only view that never provides a
 		document store and must mount so its onMounted redirect can fire. -->
-		<LoadingView v-if="isLoading || (!currentWorkflowDocumentStore && !isOnboardingRoute)" />
+		<TypesLoadErrorState
+			v-if="showTypesLoadError"
+			:failed="failedTypeLoads"
+			:retrying="isRetryingTypeLoads"
+			@retry="onRetryTypeLoads"
+		/>
+		<LoadingView v-else-if="isLoading || (!currentWorkflowDocumentStore && !isOnboardingRoute)" />
 		<RouterView v-else />
 		<template v-if="layoutProps.logs" #footer>
 			<LogsPanel />
