@@ -141,14 +141,40 @@ Classify each red, as in "A red is signal" in
 - **Harness limitation:** a mocked tool returns the wrong shape, memory did not
   settle, the proxy went off goal. Record it. Do not loosen the expectation to
   hide it.
-- **Agent failure:** the Agent breaks a rule its instructions give. Keep it.
-  This is a finding about the Agent or the runtime. Set
-  `setKind: "capability_gap"` with `update_test_case`, and propose a Linear
-  ticket for the Agent team. Do not create the ticket unless the driver says so.
+- **Agent failure:** the Agent breaks a rule its instructions give. Find who
+  owns the fix (see "Agent failures: who owns the fix" below).
 - **Noise:** passes in some runs. Tighten the goal or the expectation, then
   run again.
 
 Never weaken an expectation to make a real Agent failure pass.
+
+### Agent failures: who owns the fix
+
+Not every Agent failure is a runtime bug. Sort each one by who would fix it:
+
+| Owner | Sign | What to do |
+|---|---|---|
+| **Runtime** | Fails the same way with strong models from two providers, or the transcript shows the runtime did the wrong thing (a tool missing from the request, memory not saved, a prompt part dropped) | Keep the red. Set `setKind: "capability_gap"` and propose a Linear ticket for the Agent team. Create it only if the driver says so. |
+| **Model** | A stronger model from the same provider passes with the same instructions | Swap the model on `seed.agents[].config` (`model` and the memory models). `configOverrides` can't set models. Add a lesson to the "Models" section of [agent-best-practices.md](agent-best-practices.md). |
+| **Agent config** | The instructions are vague, read as optional, or contradict each other, and a clearer wording passes | Fix the wording with `agentRun.configOverrides.instructions` (the full string). Add a lesson to [agent-best-practices.md](agent-best-practices.md). |
+
+How to tell them apart:
+
+1. Read the request the model got: are the tool, the skill and the rule in
+   it? If not, it's the runtime.
+2. Swap the model. If it passes, it's the model.
+3. Reword the instruction. If it passes, it's the Agent config.
+4. If it still fails with a strong model and clear wording, it's the runtime.
+
+Rerun after each change, with the same image and 3 iterations. The rerun is
+the before/after measurement for the new wording or model.
+
+While calibrating, keep [agent-best-practices.md](agent-best-practices.md)
+up to date with every model and Agent config lesson: the rule, what went
+wrong without it, and an example. Describe behaviour; don't put case or
+ticket ids in it. At the end of a calibration round, propose one Linear
+ticket for the Agent team that lists the new lessons, so the assistant's and
+the MCP server's Agent-building guidance can pick them up.
 
 ## Publish
 

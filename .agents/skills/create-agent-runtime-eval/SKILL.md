@@ -83,7 +83,8 @@ run. Never commit it, and never push it with `eval:langtracer-push`.
    scratch file and only the local smoke run is possible. See
    [building.md](building.md#3-seed-tables-and-rows).
 7. **Calibrate and publish**: locally, then remotely. See
-   [calibrating.md](calibrating.md).
+   [calibrating.md](calibrating.md). Record model and Agent config lessons
+   in [agent-best-practices.md](agent-best-practices.md) as you go.
 
 ## Write expectations that grade the Agent
 
