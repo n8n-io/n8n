@@ -95,6 +95,7 @@ import { useToast } from '@n8n/composables/useToast';
 import { AddNodeGroupCommand, historyBus } from '@/app/models/history';
 import { useHistoryStore } from '@/app/stores/history.store';
 import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
+import CanvasHealedSteps from '@/features/execution/healing/components/CanvasHealedSteps.vue';
 import { useCanvasStore } from '@/app/stores/canvas.store';
 import { useCanvasNodeGroupTelemetry } from '@/features/workflows/canvas/composables/useCanvasNodeGroupTelemetry';
 import { useMessage } from '@/app/composables/useMessage';
@@ -2007,7 +2008,9 @@ onBeforeRouteLeave(async (to, from, next) => {
 		toNodeViewTab === MAIN_HEADER_TABS.EXECUTIONS ||
 		toNodeViewTab === MAIN_HEADER_TABS.EVALUATION ||
 		from.name === VIEWS.TEMPLATE_IMPORT ||
-		(toNodeViewTab === MAIN_HEADER_TABS.WORKFLOW && from.name === VIEWS.EXECUTION_DEBUG);
+		(toNodeViewTab === MAIN_HEADER_TABS.WORKFLOW && from.name === VIEWS.EXECUTION_DEBUG) ||
+		// The editor keeps its unsaved changes while the user looks at an execution, so none are lost.
+		(toNodeViewTab === MAIN_HEADER_TABS.WORKFLOW && from.name === VIEWS.EXECUTION_PREVIEW);
 
 	if (shouldSkipPrompt && !isNavigatingBetweenWorkflows) {
 		next();
@@ -2237,6 +2240,8 @@ onBeforeUnmount(() => {
 			>
 				{{ i18n.baseText('readOnlyEnv.cantEditOrRun') }}
 			</N8nCallout>
+
+			<CanvasHealedSteps v-if="!isCanvasReadOnly" />
 
 			<!-- An editable canvas shows the button above the node creator's toolbar instead. -->
 			<div

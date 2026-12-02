@@ -4,6 +4,7 @@ import { deepCopy } from 'n8n-workflow';
 import { useI18n } from '@n8n/i18n';
 import { N8nIcon, N8nSpinner, N8nText } from '@n8n/design-system';
 import NodeView from '@/app/views/NodeView.vue';
+import PreviewHealedSteps from '@/features/execution/executions/components/workflow/PreviewHealedSteps.vue';
 import LogsPanel from '@/features/execution/logs/components/LogsPanel.vue';
 import {
 	EditorEnabledFeaturesKey,
@@ -119,6 +120,7 @@ onUnmounted(() => {
 		<template v-if="isReady">
 			<div :class="$style.canvas">
 				<NodeView />
+				<PreviewHealedSteps v-if="preview.execution.value" :execution="preview.execution.value" />
 				<div v-if="preview.isLoading.value" :class="$style.loadingOverlay">
 					<N8nSpinner type="brand" size="xxlarge" />
 				</div>

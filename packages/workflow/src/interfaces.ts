@@ -3392,6 +3392,8 @@ export type NodeHint = {
 	displayCondition?: string;
 	whenToDisplay?: 'always' | 'beforeExecution' | 'afterExecution';
 	group?: NodeHintGroup;
+	/** Parameters of the node that the editor can apply, so the user does not copy them by hand. */
+	suggestedParameters?: Record<string, string>;
 };
 
 export type NodeExecutionHint = Omit<NodeHint, 'whenToDisplay' | 'displayCondition'>;

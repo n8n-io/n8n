@@ -459,6 +459,11 @@ return ['${NodeConnectionTypes.Main}'];
 				message: `Healed: ${describeTarget(step.target)} → ${describeTarget(stepResult.healedTarget)}. Update the element to stop healing it on every run.`,
 				type: 'warning',
 				location: 'outputPane',
+				suggestedParameters: {
+					targetRole: stepResult.healedTarget.role,
+					targetName: stepResult.healedTarget.name,
+					targetSelector: stepResult.healedTarget.selector ?? '',
+				},
 			});
 		}
 
