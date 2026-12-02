@@ -21,6 +21,7 @@ import {
 import { serializedDataTableSchema } from '../packages/data-table.schema';
 import { serializedFolderSchema } from '../packages/folder.schema';
 import { serializedProjectSchema } from '../packages/project.schema';
+import { serializedSkillSchema } from '../packages/skill.schema';
 import { serializedTagSchema } from '../packages/tag.schema';
 import { serializedVariableSchema } from '../packages/variable.schema';
 import { serializedWorkflowSchema } from '../packages/workflow.schema';
@@ -29,6 +30,7 @@ export const promotionResourceTypeSchema = z.enum([
 	'project',
 	'folder',
 	'workflow',
+	'skill',
 	'credential',
 	'dataTable',
 	'variable',
@@ -62,6 +64,7 @@ export const promotionResourceSchema = z
 		id: z.string(),
 		name: z.string(),
 		previousName: z.string().optional(),
+		followingAgentCount: z.number().int().nonnegative().optional(),
 		/** Only for tags on Apply: the local tag with this name that Apply moves to the branch id. */
 		previousId: z.string().optional(),
 		/** The project or folder that holds the resource. `null` for instance-wide resources. */
@@ -75,13 +78,13 @@ export const promotionResourceSchema = z
 				'How the operation changes the resource. `unchanged` resources give context, such as a parent folder or a workflow that uses a changed credential.',
 		}),
 		/**
-		 * Whether the user can select the resource directly: a workflow, a project or folder that is
-		 * added or modified, or on Promote a credential that the project owns and that is added or
-		 * modified. Other dependencies come with the workflows that use them.
+		 * Whether the user can select the resource directly: a workflow or Skill, a project or folder
+		 * that is added or modified, or on Promote a credential that the project owns and that is
+		 * added or modified. Other dependencies come with the workflows that use them.
 		 */
 		selectable: z.boolean().openapi({
 			description:
-				'Whether the resource can be selected for Promote or Apply: a workflow, a project or folder that is added or modified, or on Promote a credential that the project owns and that is added or modified. Other credentials, data tables, variables and tags come with the workflows that use them.',
+				'Whether the resource can be selected for Promote or Apply: a workflow or Skill, a project or folder that is added or modified, or on Promote a credential that the project owns and that is added or modified. Other credentials, data tables, variables and tags come with the workflows that use them.',
 		}),
 		/**
 		 * Only for deleted workflows on Promote: the project that owns the workflow on this instance now.
@@ -246,6 +249,7 @@ export const promotionResourceDetailSchema = z
 		resourceDetailSchema('project', serializedProjectSchema),
 		resourceDetailSchema('folder', serializedFolderSchema),
 		resourceDetailSchema('workflow', serializedWorkflowSchema),
+		resourceDetailSchema('skill', serializedSkillSchema),
 		resourceDetailSchema(
 			'credential',
 			serializedCredentialSchema.extend({

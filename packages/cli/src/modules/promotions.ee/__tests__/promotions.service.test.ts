@@ -1,6 +1,13 @@
+import {
+	SkillService,
+	SkillAccessService,
+	SkillRuntimeService,
+	SkillsGate,
+} from '@/modules/skills';
+import { PromotionSkillSelectionService } from '../promotion-skill-selection.service';
 import type { PromotionApplyCheck } from '@n8n/api-types';
-import { LockService, type Logger } from '@n8n/backend-common';
-import type { EventService } from '@n8n/backend-services';
+import { LockService, ModuleRegistry, type Logger } from '@n8n/backend-common';
+import type { EventService, Publisher } from '@n8n/backend-services';
 import { Person } from '@n8n/db';
 import type {
 	OperationContext,
@@ -40,7 +47,6 @@ import {
 	ExportVersionPolicy,
 } from '@/modules/n8n-packages/n8n-packages.types';
 import { packageManifestSchema } from '@/modules/n8n-packages/spec/manifest.schema';
-import type { Publisher } from '@n8n/backend-services';
 import type { FolderService } from '@/services/folder.service';
 import type { ProjectService } from '@/services/project.service.ee';
 
@@ -117,6 +123,7 @@ describe('PromotionsService', () => {
 	const reviewsService = mock<PromotionReviewsService>();
 	const eventService = mock<EventService>();
 	const promotePreviewService = mock<PromotePreviewService>();
+	const skillsGate = { isEnabled: false };
 	const actor = Object.assign(new Person(), {
 		id: 'actor',
 		firstName: 'Ada',
@@ -186,6 +193,7 @@ describe('PromotionsService', () => {
 
 	beforeEach(async () => {
 		vi.clearAllMocks();
+		skillsGate.isEnabled = false;
 		logger.scoped.mockReturnValue(logger);
 		publisher.publishCommand.mockResolvedValue();
 		folderService.getFoldersByIds.mockResolvedValue([]);
@@ -205,6 +213,14 @@ describe('PromotionsService', () => {
 		environmentLock = new PromotionEnvironmentLockService(Container.get(LockService));
 		// Real, so that the move checks read the repository and folder mocks above.
 		applyPreviewService = new ApplyPreviewService(
+			mock<SkillService>({ runPromotion: async (run) => await run() }),
+			new PromotionSkillSelectionService(
+				skillsGate as SkillsGate,
+				mock<SkillService>({ findIdsInProjects: async () => [] }),
+				mock<SkillAccessService>(),
+				mock<SkillRuntimeService>(),
+				mock<ModuleRegistry>(),
+			),
 			n8nPackagesService,
 			inventoryReader,
 			mock(),
@@ -215,6 +231,14 @@ describe('PromotionsService', () => {
 			mock(),
 		);
 		service = new PromotionsService(
+			mock<SkillService>({ runPromotion: async (run) => await run() }),
+			new PromotionSkillSelectionService(
+				skillsGate as SkillsGate,
+				mock<SkillService>({ findIdsInProjects: async () => [] }),
+				mock<SkillAccessService>(),
+				mock<SkillRuntimeService>(),
+				mock<ModuleRegistry>(),
+			),
 			resolver,
 			providersService,
 			workingDirectory,
@@ -448,7 +472,10 @@ describe('PromotionsService', () => {
 			n8nPackagesService.exportPackageToDirectory.mockImplementation(
 				async (_request, { targetDir }) => {
 					await mkdir(path.join(targetDir, 'projects', 'alpha'), { recursive: true });
-					await writeFile(path.join(targetDir, 'manifest.json'), '{"projects":[]}');
+					await writeFile(
+						path.join(targetDir, 'manifest.json'),
+						JSON.stringify({ ...emptyManifest, projects: [] }),
+					);
 					await writeFile(path.join(targetDir, 'projects', 'alpha', 'project.json'), '{}');
 					return {
 						manifest: emptyManifest,
@@ -464,6 +491,99 @@ describe('PromotionsService', () => {
 					};
 				},
 			);
+		});
+
+		it.each([
+			{ packageFormatVersion: '99' },
+			{ packageFormatVersion: '2', futureCollection: [] },
+			{ packageFormatVersion: '2', selectedSkillIds: [] },
+			{
+				packageFormatVersion: '2',
+				skills: [{ id: 's1', name: 'Guide', target: 'skills/guide-s1' }],
+				selectedSkillIds: ['s1'],
+			},
+		])('keeps an unsupported or unavailable package: %j', async (manifest) => {
+			const packageFolder = path.join(
+				workingDirectory.paths(ENVIRONMENT_ID).repositoryFolder,
+				'n8n',
+			);
+			await mkdir(packageFolder, { recursive: true });
+			const before = JSON.stringify({ ...emptyManifest, ...manifest });
+			await writeFile(path.join(packageFolder, 'manifest.json'), before);
+			await writeFile(path.join(packageFolder, 'saved-content.json'), 'Saved content');
+
+			await expect(service.promote(ENVIRONMENT_ID, actor, {})).rejects.toThrow(BadRequestError);
+
+			expect(await readFile(path.join(packageFolder, 'manifest.json'), 'utf-8')).toBe(before);
+			expect(await readFile(path.join(packageFolder, 'saved-content.json'), 'utf-8')).toBe(
+				'Saved content',
+			);
+			expect(n8nPackagesService.exportPackageToDirectory).not.toHaveBeenCalled();
+			expect(gitService.commitAndPush).not.toHaveBeenCalled();
+		});
+
+		it('keeps the package when Skills become unavailable before the export', async () => {
+			skillsGate.isEnabled = true;
+			const packageFolder = path.join(
+				workingDirectory.paths(ENVIRONMENT_ID).repositoryFolder,
+				'n8n',
+			);
+			await mkdir(packageFolder, { recursive: true });
+			const before = JSON.stringify({
+				...emptyManifest,
+				packageFormatVersion: '2',
+				skills: [{ id: 's1', name: 'Guide', target: 'skills/guide-s1' }],
+				selectedSkillIds: ['s1'],
+			});
+			await writeFile(path.join(packageFolder, 'manifest.json'), before);
+			projectRepository.findTeamProjectIds.mockImplementationOnce(async () => {
+				skillsGate.isEnabled = false;
+				return ['project-a'];
+			});
+			const exportPackage = n8nPackagesService.exportPackageToDirectory.getMockImplementation()!;
+			n8nPackagesService.exportPackageToDirectory.mockImplementation(async (request, target) => {
+				if (request.includeInstanceSkills && !skillsGate.isEnabled) {
+					throw new BadRequestError(
+						'Skills are unavailable. The requested export cannot be completed.',
+					);
+				}
+				return await exportPackage(request, target);
+			});
+
+			await expect(service.promote(ENVIRONMENT_ID, actor, {})).rejects.toThrow(
+				'Skills are unavailable',
+			);
+			expect(await readFile(path.join(packageFolder, 'manifest.json'), 'utf-8')).toBe(before);
+			expect(gitService.commitAndPush).not.toHaveBeenCalled();
+		});
+
+		it('keeps the package when an export contains only instance Skills and no projects', async () => {
+			skillsGate.isEnabled = true;
+			projectRepository.findTeamProjectIds.mockResolvedValue([]);
+			const packageFolder = path.join(
+				workingDirectory.paths(ENVIRONMENT_ID).repositoryFolder,
+				'n8n',
+			);
+			await mkdir(packageFolder, { recursive: true });
+			const before = JSON.stringify(emptyManifest);
+			await writeFile(path.join(packageFolder, 'manifest.json'), before);
+			const exportPackage = n8nPackagesService.exportPackageToDirectory.getMockImplementation()!;
+			n8nPackagesService.exportPackageToDirectory.mockImplementation(async (...args) => {
+				const result = await exportPackage(...args);
+				return { ...result, counts: { ...result.counts, skills: 1 } };
+			});
+
+			await expect(service.promote(ENVIRONMENT_ID, actor, {})).rejects.toThrow(
+				'must contain a team project',
+			);
+			expect(await readFile(path.join(packageFolder, 'manifest.json'), 'utf-8')).toBe(before);
+			expect(gitService.commitAndPush).not.toHaveBeenCalled();
+		});
+
+		it('still promotes an empty instance with no Skills', async () => {
+			projectRepository.findTeamProjectIds.mockResolvedValue([]);
+			await service.promote(ENVIRONMENT_ID, actor, {});
+			expect(gitService.commitAndPush).toHaveBeenCalled();
 		});
 
 		it.each([false, true])(
@@ -495,7 +615,8 @@ describe('PromotionsService', () => {
 			const { repositoryFolder } = workingDirectory.paths(ENVIRONMENT_ID);
 			const packageFolder = path.join(repositoryFolder, 'n8n');
 			await mkdir(packageFolder, { recursive: true });
-			await writeFile(path.join(packageFolder, 'manifest.json'), '{"projects":["before"]}');
+			const before = JSON.stringify(emptyManifest);
+			await writeFile(path.join(packageFolder, 'manifest.json'), before);
 			const controller = new AbortController();
 			vi.spyOn(environmentLock, 'run').mockImplementation(
 				async (_environmentId, fn) => await fn(controller.signal),
@@ -512,9 +633,7 @@ describe('PromotionsService', () => {
 				PromotionLockLostError,
 			);
 
-			expect(await readFile(path.join(packageFolder, 'manifest.json'), 'utf-8')).toBe(
-				'{"projects":["before"]}',
-			);
+			expect(await readFile(path.join(packageFolder, 'manifest.json'), 'utf-8')).toBe(before);
 			await expect(stat(path.join(packageFolder, 'projects'))).rejects.toThrow();
 			expect(gitService.commitAndPush).not.toHaveBeenCalled();
 		});
@@ -876,7 +995,7 @@ describe('PromotionsService', () => {
 			expect(path.dirname(stagingFolder)).toBe(repositoryFolder);
 			expect(path.basename(stagingFolder)).toMatch(/^\.n8n-/);
 			expect(await readFile(path.join(packageFolder, 'manifest.json'), 'utf-8')).toBe(
-				'{"projects":[]}',
+				JSON.stringify({ ...emptyManifest, projects: [] }),
 			);
 			// `.git` and user files at the root are untouched.
 			expect(await readFile(path.join(repositoryFolder, '.git', 'HEAD'), 'utf-8')).toBe(
@@ -964,7 +1083,8 @@ describe('PromotionsService', () => {
 			await writeFile(path.join(repositoryFolder, '.git', 'HEAD'), 'ref: refs/heads/staging');
 			await writeFile(path.join(repositoryFolder, 'README.md'), '# my repo');
 			await mkdir(packageFolder, { recursive: true });
-			await writeFile(path.join(packageFolder, 'manifest.json'), '{"previous":true}');
+			const before = JSON.stringify(emptyManifest);
+			await writeFile(path.join(packageFolder, 'manifest.json'), before);
 			n8nPackagesService.exportPackageToDirectory.mockRejectedValueOnce(
 				new BadRequestError('A project dependency is missing'),
 			);
@@ -988,9 +1108,7 @@ describe('PromotionsService', () => {
 				'ref: refs/heads/staging',
 			);
 			expect(await readFile(path.join(repositoryFolder, 'README.md'), 'utf-8')).toBe('# my repo');
-			expect(await readFile(path.join(packageFolder, 'manifest.json'), 'utf-8')).toBe(
-				'{"previous":true}',
-			);
+			expect(await readFile(path.join(packageFolder, 'manifest.json'), 'utf-8')).toBe(before);
 			await expect(stat(stagingFolder)).rejects.toThrow();
 		});
 
@@ -2210,6 +2328,8 @@ describe('PromotionsService', () => {
 				projectId: 'p1',
 				selectedWorkflowCount: 1,
 				selectedFolderCount: 0,
+				selectedSkillCount: 0,
+				requestedResourceTypes: ['workflow'],
 				outcome: 'preview_changed',
 				durationMs: expect.any(Number),
 			});
@@ -2377,6 +2497,7 @@ describe('PromotionsService', () => {
 					credentials: { authType: 'ssh-key', privateKey: 'PRIV' },
 					pathspecs: [
 						'n8n/projects/',
+						'n8n/skills/',
 						'n8n/credentials/',
 						'n8n/data-tables/',
 						'n8n/variables/',
@@ -2626,6 +2747,7 @@ describe('PromotionsService', () => {
 		const importResult = () =>
 			({
 				package: { sourceN8nVersion: '1.0.0', sourceId: 'src' },
+				counts: { agents: { created: 0, updated: 0, skipped: 0 } },
 				projects: [
 					{ status: 'created', localId: 'p1' },
 					{ status: 'updated', localId: 'p2' },
@@ -2656,7 +2778,7 @@ describe('PromotionsService', () => {
 				tags: { matched: [], created: ['t1'], renamed: ['t2'], reconciled: [], skipped: [] },
 			}) as unknown as Awaited<ReturnType<N8nPackagesService['applyPackagePlan']>>;
 
-		const plan = mock<PackageImportPlan>();
+		const plan = mock<PackageImportPlan>({ skillPlan: undefined });
 		const packageInventory = {
 			projects: [mock<InventoryProject>({ id: 'p1' }), mock<InventoryProject>({ id: 'p2' })],
 			workflows: [],
@@ -3139,6 +3261,39 @@ describe('PromotionsService', () => {
 			expect(projectService.deleteProject).not.toHaveBeenCalled();
 		});
 
+		it('reports saved Skills if project reconciliation fails', async () => {
+			projectRepository.findTeamProjectIds.mockResolvedValue(['p1', 'p2', 'p3']);
+			projectRepository.findTeamProjectInfoByIds.mockResolvedValue([
+				{ id: 'p3', name: 'Gamma' },
+			] as never);
+			n8nPackagesService.applyPackagePlan.mockResolvedValueOnce({
+				...importResult(),
+				skills: [
+					{
+						sourceSkillId: 's1',
+						localId: 's1',
+						name: 'Guide',
+						projectId: null,
+						status: 'updated',
+						followingAgentCount: 0,
+					},
+				],
+			});
+			projectService.deleteProject.mockRejectedValueOnce(new BadRequestError('Project changed'));
+			await expect(
+				service.continueApply(ENVIRONMENT_ID, actor, {
+					...request,
+					confirmDestructiveChanges: true,
+				}),
+			).rejects.toMatchObject({
+				meta: { counts: { skills: { updated: 1 } } },
+			});
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'promotion-applied',
+				expect.objectContaining({ outcome: 'failed', skillsChanged: 1 }),
+			);
+		});
+
 		it('explains that the branch holds no package to import', async () => {
 			gitService.readTreeAtCommit.mockResolvedValueOnce(new Map());
 			await expect(service.apply(ENVIRONMENT_ID, actor)).rejects.toThrow(
@@ -3293,6 +3448,8 @@ describe('PromotionsService', () => {
 						environmentId: ENVIRONMENT_ID,
 						scope: 'project',
 						projectId: 'p1',
+						selectedSkillCount: 0,
+						requestedResourceTypes: ['workflow'],
 						outcome: 'preview_changed',
 						durationMs: expect.any(Number),
 					});

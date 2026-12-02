@@ -77,7 +77,7 @@ mockInstance(ActiveWorkflowManager);
 // The Apply preview plans the import, which checks node and credential types.
 mockInstance(CredentialTypes).recognizes.mockReturnValue(true);
 beforeAll(async () => {
-	await testModules.loadModules(['agents']);
+	await testModules.loadModules(['skills', 'agents']);
 	await initNodeTypes();
 });
 const server = setupTestServer({

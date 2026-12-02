@@ -9,7 +9,7 @@ import {
 	testDb,
 } from '@n8n/backend-test-utils';
 import { SsrfProtectionConfig } from '@n8n/config';
-import type { User } from '@n8n/db';
+import type { Person } from '@n8n/db';
 import {
 	GLOBAL_MEMBER_ROLE,
 	ProjectRepository,
@@ -65,7 +65,7 @@ describe('Promotions in Public API', () => {
 		enabledFeatures: ['feat:promotions'],
 		modules: ['promotions'],
 	});
-	let owner: User;
+	let owner: Person;
 
 	type Agent = ReturnType<typeof testServer.publicApiAgentFor>;
 
@@ -2097,6 +2097,7 @@ describe('Promotions in Public API', () => {
 				environmentId,
 				expect.objectContaining({ id: owner.id }),
 				expect.not.objectContaining({ commitMessage: expect.anything() }),
+				owner.apiKeys[0].scopes,
 			);
 		} finally {
 			promote.mockRestore();
@@ -2590,9 +2591,12 @@ describe('Promotions in Public API', () => {
 
 			await setPromotionSettings({ whoCanPromote: 'projectAdmins' });
 			expect(await promoteBilling()).toBe(200);
-			expect(promote).toHaveBeenCalledWith(project.id, expect.objectContaining({ id: member.id }), {
-				workflowIds: ['w1'],
-			});
+			expect(promote).toHaveBeenCalledWith(
+				project.id,
+				expect.objectContaining({ id: member.id }),
+				{ workflowIds: ['w1'] },
+				['promotions:promote'],
+			);
 
 			// Revoking the setting stops the existing key.
 			await setPromotionSettings();
@@ -2657,6 +2661,7 @@ describe('Promotions in Public API', () => {
 						folderIds: ['f1'],
 						commitMessage: 'Promote checkout flow',
 					},
+					['promotions:promote'],
 				);
 
 				const second = await promoteOnly
@@ -2668,6 +2673,7 @@ describe('Promotions in Public API', () => {
 					expect.anything(),
 					// No commitMessage key when the client omits it; the service applies the default.
 					expect.not.objectContaining({ commitMessage: expect.anything() }),
+					['promotions:promote'],
 				);
 			} finally {
 				promote.mockRestore();
@@ -2931,14 +2937,14 @@ describe('Promotions in Public API', () => {
 						expect.objectContaining({ id: restrictedOwner.id }),
 						selectionBody,
 						'other',
-						undefined,
+						{ skillApiKeyScopes: ['promotions:apply'] },
 					);
 					expect(continuation).toHaveBeenCalledWith(
 						'proj1',
 						expect.objectContaining({ id: restrictedOwner.id }),
 						selectionBody,
 						'other',
-						undefined,
+						{ skillApiKeyScopes: ['promotions:apply'] },
 					);
 				} finally {
 					initial.mockRestore();
@@ -3037,7 +3043,7 @@ describe('Promotions in Public API', () => {
 					expect.objectContaining({ id: owner.id }),
 					{},
 					'other',
-					undefined,
+					{ skillApiKeyScopes: owner.apiKeys[0].scopes },
 				);
 			} finally {
 				initial.mockRestore();
@@ -3132,14 +3138,14 @@ describe('Promotions in Public API', () => {
 						expect.objectContaining({ id: restrictedOwner.id }),
 						reviewedBody,
 						'other',
-						undefined,
+						{ skillApiKeyScopes: ['promotions:apply'] },
 					);
 					expect(continuation).toHaveBeenCalledWith(
 						id,
 						expect.objectContaining({ id: restrictedOwner.id }),
 						reviewedBody,
 						'other',
-						undefined,
+						{ skillApiKeyScopes: ['promotions:apply'] },
 					);
 				} finally {
 					initial.mockRestore();

@@ -86,42 +86,47 @@ export class SkillImporter {
 			plan.issues = ids.map((skillId) => ({
 				type: 'skill-conflict',
 				skillId,
+				reason: 'unavailable',
 				message: 'Skills are unavailable on this instance.',
 			}));
 			return plan;
 		}
 		const existing = await this.skillService.findLatest(ids);
 		const names = new Set<string>();
-		const issue = (skillId: string, message: string) =>
-			plan.issues.push({ type: 'skill-conflict', skillId, message });
+		const issue = (skillId: string, reason: SkillImportIssue['reason'], message: string) =>
+			plan.issues.push({ type: 'skill-conflict', skillId, reason, message });
 		for (const { skill, projectId } of selected) {
 			if (deletedSkillIds.includes(skill.id)) {
-				issue(skill.id, 'A Skill cannot be imported and removed in the same request.');
+				issue(
+					skill.id,
+					'invalid-selection',
+					'A Skill cannot be imported and removed in the same request.',
+				);
 				continue;
 			}
 			const target = { projectId: skill.scope === 'instance' ? null : projectId };
 			if (skill.scope === 'project' && target.projectId === null) {
-				issue(skill.id, 'A project Skill requires a destination project.');
+				issue(skill.id, 'scope-conflict', 'A project Skill requires a destination project.');
 				continue;
 			}
 			const row = existing.get(skill.id);
 			if (row && !(await this.skillAccess.canAccess(user, row.target, 'read'))) {
-				issue(skill.id, 'You do not have permission to import this skill.');
+				issue(skill.id, 'permission-denied', 'You do not have permission to import this skill.');
 				continue;
 			}
 			if (row && !isSameSkillTarget(row.target, target)) {
-				issue(skill.id, 'The Skill identity belongs to another scope.');
+				issue(skill.id, 'scope-conflict', 'The Skill identity belongs to another scope.');
 				continue;
 			}
 			// Explicit selection keeps the package identity. Agent copies keep their existing rules.
 			const decision = decideWrite(skill, target, row, conflictPolicy);
 			if (decision.kind === 'issue') {
-				issue(skill.id, decision.message);
+				issue(skill.id, 'content-conflict', decision.message);
 				continue;
 			}
 			if (decision.kind === 'write') {
 				if (row && (await this.skillService.isSourceManaged(skill.id))) {
-					issue(skill.id, 'The destination Skill is managed by a source.');
+					issue(skill.id, 'source-managed', 'The destination Skill is managed by a source.');
 					continue;
 				}
 				if (
@@ -131,15 +136,15 @@ export class SkillImporter {
 						target.projectId !== null && options.pendingProjectIds?.has(target.projectId) === true,
 					))
 				) {
-					issue(skill.id, 'You do not have permission to import this skill.');
+					issue(skill.id, 'permission-denied', 'You do not have permission to import this skill.');
 					continue;
 				}
 				const problem = row
 					? undefined
 					: await this.createNameProblem(skill.id, target, skill.skill.name);
-				if (problem) issue(skill.id, problem);
+				if (problem) issue(skill.id, 'name-conflict', problem);
 				if (!claimName(names, decision.write))
-					issue(skill.id, 'Two selected Skills have the same name in this scope.');
+					issue(skill.id, 'name-conflict', 'Two selected Skills have the same name in this scope.');
 				addWrite(plan.writes, decision.write, skill.id, []);
 			}
 			if (row) plan.checked.push(row);
@@ -169,19 +174,19 @@ export class SkillImporter {
 					options.allowedProjectIds &&
 					!options.allowedProjectIds.has(row.target.projectId)
 				) {
-					issue(id, 'The Skill is outside the selected destination projects.');
+					issue(id, 'scope-conflict', 'The Skill is outside the selected destination projects.');
 					continue;
 				}
 				await this.skillService.assertCanDelete(id);
 				if (await this.skillService.isSourceManaged(id)) {
-					issue(id, 'The destination Skill is managed by a source.');
+					issue(id, 'source-managed', 'The destination Skill is managed by a source.');
 					continue;
 				}
 			} catch (error) {
 				// A retry can name an already removed Skill. Hidden Skills have the same result.
 				if (error instanceof NotFoundError) continue;
 				if (!(error instanceof ConflictError || error instanceof ForbiddenError)) throw error;
-				issue(id, error.message);
+				issue(id, error instanceof ForbiddenError ? 'permission-denied' : 'in-use', error.message);
 				continue;
 			}
 			plan.checked.push(row);
@@ -200,7 +205,7 @@ export class SkillImporter {
 				this.skillService.assertWritable();
 			} catch (error) {
 				if (!(error instanceof ForbiddenError)) throw error;
-				for (const { skill } of plan.writes.shared) issue(skill.id, error.message);
+				for (const { skill } of plan.writes.shared) issue(skill.id, 'protected', error.message);
 			}
 		}
 		return plan;
@@ -223,7 +228,13 @@ export class SkillImporter {
 				skill.skill.name,
 				plannedNames,
 			);
-			if (message) issues.push({ type: 'skill-conflict', skillId: skill.id, message });
+			if (message)
+				issues.push({
+					type: 'skill-conflict',
+					skillId: skill.id,
+					reason: 'name-conflict',
+					message,
+				});
 			plannedNames.set(skill.id, skill.skill.name);
 		}
 		return issues;

@@ -44,6 +44,7 @@ type ProjectWideCode = 'project-conflict' | 'check-not-run' | 'import-blocked';
 /** What Apply does to a resource, where the import plan decides it rather than the file comparison. */
 export type PlannedChange = {
 	change: PromotionResourceChange;
+	followingAgentCount?: number;
 	/** The name on this instance, which Apply keeps. */
 	name?: string;
 	previousName?: string;
@@ -56,6 +57,19 @@ export type PlannedChange = {
  */
 export function plannedChanges(plan: PackageImportPlan): Map<string, PlannedChange> {
 	const changes = new Map<string, PlannedChange>();
+	for (const skill of plan.skillPlan?.outcomes ?? []) {
+		changes.set(resourceKey('skill', skill.sourceSkillId), {
+			change:
+				skill.status === 'created'
+					? 'added'
+					: skill.status === 'updated'
+						? 'modified'
+						: skill.status === 'deleted'
+							? 'deleted'
+							: 'unchanged',
+			followingAgentCount: skill.followingAgentCount,
+		});
+	}
 	for (const item of plan.projectPlan.items) {
 		if (item.action === 'skip') {
 			changes.set(resourceKey('project', item.sourceProjectId), {
@@ -284,6 +298,8 @@ function describeIssue(
 	const ofWorkflow = (id: string) => consumersOfIds([{ kind: 'workflow', id }]);
 
 	switch (issue.type) {
+		case 'skill-conflict':
+			return { kind: 'skill', code: 'skill-conflict', id: issue.skillId, reason: issue.reason };
 		case 'project-conflict': {
 			if (issue.kind !== 'not-team') {
 				return projectConflict('project-conflict', issue.kind, issue.sourceProjectId);

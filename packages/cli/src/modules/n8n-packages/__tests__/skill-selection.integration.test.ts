@@ -569,6 +569,7 @@ it('checks create access before reporting destination name conflicts', async () 
 		{
 			type: 'skill-conflict',
 			skillId: 'incoming',
+			reason: 'permission-denied',
 			message: 'You do not have permission to import this skill.',
 		},
 	]);
@@ -589,6 +590,7 @@ it('returns the same import issue for missing and unreadable Skills when writes 
 		{
 			type: 'skill-conflict',
 			skillId: 'existing',
+			reason: 'permission-denied',
 			message: 'You do not have permission to import this skill.',
 		},
 	]);
