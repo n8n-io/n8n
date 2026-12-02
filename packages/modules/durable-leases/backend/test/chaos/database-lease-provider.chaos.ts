@@ -27,7 +27,7 @@ describeGroup('controls: the harness reports a broken fence', () => {
 			const found = violations(run.history);
 			report(scenario, run, found);
 
-			expect(found.length).toBeGreaterThan(0);
+			expect(found.map((violation) => violation.rule)).toContain('write-after-claim');
 		});
 	}
 });
