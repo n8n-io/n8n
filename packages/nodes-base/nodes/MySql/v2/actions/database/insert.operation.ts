@@ -9,12 +9,14 @@ import { NodeOperationError } from 'n8n-workflow';
 import { updateDisplayOptions } from '@utils/utilities';
 
 import type {
+	Mysql2Pool,
 	QueryMode,
 	QueryRunner,
 	QueryValues,
 	QueryWithValues,
 } from '../../helpers/interfaces';
 import { AUTO_MAP, BATCH_MODE, DATA_MODE } from '../../helpers/interfaces';
+import { insertWithLoadData } from '../../helpers/load-data';
 import {
 	escapeSqlIdentifier,
 	getTableName,
@@ -122,6 +124,7 @@ export async function execute(
 	inputItems: INodeExecutionData[],
 	runQueries: QueryRunner,
 	nodeOptions: IDataObject,
+	pool: Mysql2Pool,
 ): Promise<INodeExecutionData[]> {
 	let returnData: INodeExecutionData[] = [];
 	const items = replaceEmptyStringsByNulls(inputItems, nodeOptions.replaceEmptyStrings as boolean);
@@ -130,10 +133,11 @@ export async function execute(
 
 	const dataMode = this.getNodeParameter('dataMode', 0) as string;
 	const queryBatching = (nodeOptions.queryBatching as QueryMode) || BATCH_MODE.SINGLE;
+	const useLoadData = nodeOptions.useLoadData === true;
 
 	const queries: QueryWithValues[] = [];
 
-	if (queryBatching === BATCH_MODE.SINGLE) {
+	if (queryBatching === BATCH_MODE.SINGLE || useLoadData) {
 		let table = '';
 		// Without a Database expression, only index 0 is read, for compatibility with saved workflows.
 		const tableReads = databasePerItem ? items.length : 1;
@@ -148,8 +152,9 @@ export async function execute(
 						'The Database or Table value is not the same for all items',
 						{
 							itemIndex: i,
-							description:
-								'Set Options > Query Batching to Independent or Transaction to insert each item into its own table',
+							description: useLoadData
+								? 'Turn off Options > Load Rows With LOAD DATA to insert each item into its own table'
+								: 'Set Options > Query Batching to Independent or Transaction to insert each item into its own table',
 						},
 					);
 				}
@@ -200,6 +205,21 @@ export async function execute(
 					}, [] as string[]),
 				),
 			];
+		}
+
+		if (useLoadData) {
+			if (columns.length === 0) {
+				throw new NodeOperationError(
+					this.getNode(),
+					'Load Rows With LOAD DATA needs at least one column value',
+				);
+			}
+			return await insertWithLoadData.call(this, pool, {
+				table,
+				columns,
+				rows: insertItems.map((item) => columns.map((column) => item[column])),
+				skipOnConflict: nodeOptions.skipOnConflict === true,
+			});
 		}
 
 		const escapedColumns = columns.map(escapeSqlIdentifier).join(', ');

@@ -128,11 +128,30 @@ export const optionsCollection: INodeProperties = {
 				'Maximum amount of connections to the database, setting high value can lead to performance issues and potential database crashes',
 		},
 		{
+			displayName: 'Load Rows With LOAD DATA',
+			name: 'useLoadData',
+			type: 'boolean',
+			default: false,
+			description:
+				'Whether to send all rows in one LOAD DATA LOCAL statement, which is faster for many rows. The server must have local_infile set to ON. On tables that support transactions (InnoDB), all rows are inserted, or none. The output is one item with the number of inserted rows and the server warnings.',
+			displayOptions: {
+				show: {
+					'@version': [{ _cnd: { gte: 2.5 } }],
+					'/operation': ['insert'],
+				},
+			},
+		},
+		{
 			displayName: 'Query Batching',
 			name: 'queryBatching',
 			type: 'options',
 			noDataExpression: true,
 			description: 'The way queries should be sent to the database',
+			displayOptions: {
+				hide: {
+					useLoadData: [true],
+				},
+			},
 			options: [
 				{
 					name: 'Single Query',
@@ -240,6 +259,9 @@ export const optionsCollection: INodeProperties = {
 				show: {
 					'/operation': ['insert'],
 				},
+				hide: {
+					useLoadData: [true],
+				},
 			},
 		},
 		{
@@ -274,6 +296,11 @@ export const optionsCollection: INodeProperties = {
 			default: false,
 			description:
 				'Whether to show in output details of the ofexecuted query for each statement, or just confirmation of success',
+			displayOptions: {
+				hide: {
+					useLoadData: [true],
+				},
+			},
 		},
 		{
 			displayName: 'Skip on Conflict',
