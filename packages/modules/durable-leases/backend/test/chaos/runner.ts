@@ -257,6 +257,10 @@ class ScenarioRun {
 	}
 
 	private async play(step: Step): Promise<void> {
+		if (step.do === 'freeze') await this.freeze(step);
+	}
+
+	private async freeze(step: Extract<Step, { do: 'freeze' }>): Promise<void> {
 		const main = await this.busiest();
 		const heldBefore = await this.heldBy(main);
 		await this.stallWrite(main);
@@ -336,16 +340,19 @@ export async function runScenario(scenario: Setup, infra: Infra): Promise<Run> {
 export function missingEffect(effect: Effect, { history, events }: Run): string | undefined {
 	const [first] = events;
 	const held = events.flatMap((event) => event.heldBefore);
-	const late = held.filter(
-		(key) =>
-			!history.claims.some(
-				(claim) =>
-					claim.key === key.key && claim.token > key.token && claim.committedAt < first.endedAt,
-			),
-	);
 	let missing: string | undefined;
-	if (effect === 'takeover-before-thaw' && (held.length === 0 || late.length > 0)) {
-		missing = `${late.length} of ${held.length} keys had no new holder before the thaw`;
+
+	if (effect === 'takeover-before-thaw') {
+		const late = held.filter(
+			(key) =>
+				!history.claims.some(
+					(claim) =>
+						claim.key === key.key && claim.token > key.token && claim.committedAt < first.endedAt,
+				),
+		);
+		if (held.length === 0 || late.length > 0) {
+			missing = `${late.length} of ${held.length} keys had no new holder before the thaw`;
+		}
 	}
 	return missing;
 }
