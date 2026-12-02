@@ -15,6 +15,15 @@ import {
 	RESOURCE_TYPES,
 } from '../nodes/Microsoft/AzureCosmosDb/helpers/constants';
 
+function decodePathSegment(segment: string): string {
+	try {
+		return decodeURIComponent(segment);
+	} catch {
+		// Malformed percent sequence in a user-supplied URL, sign it as sent
+		return segment;
+	}
+}
+
 export class MicrosoftAzureCosmosDbSharedKeyApi implements ICredentialType {
 	name = 'microsoftAzureCosmosDbSharedKeyApi';
 
@@ -71,7 +80,8 @@ export class MicrosoftAzureCosmosDbSharedKeyApi implements ICredentialType {
 			(requestOptions as IRequestOptions).uri ?? requestOptions.baseURL + requestOptions.url,
 		);
 
-		const pathSegments = url.pathname.split('/').filter(Boolean);
+		// Cosmos DB signs the decoded resource link, while the request URL stays percent-encoded
+		const pathSegments = url.pathname.split('/').filter(Boolean).map(decodePathSegment);
 
 		const foundResource = RESOURCE_TYPES.map((type) => ({
 			type,
