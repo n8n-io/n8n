@@ -366,6 +366,23 @@ describe('ProjectPoliciesOverviewView', () => {
 		expect(getByRole('checkbox', { name: 'Select Marketing' })).toBeChecked();
 	});
 
+	it('does not start a second delete while the list reloads after the first', async () => {
+		const { container, findByText } = await renderLoaded();
+		api.fetchProjectPolicies.mockReturnValue(new Promise(() => {}));
+
+		await openMenu(rowOf(container, 'Sales'));
+		await fireEvent.click(await findByText('Delete policy'));
+		const confirm = await findConfirm();
+		await fireEvent.click(within(confirm).getByRole('button', { name: 'Delete policy' }));
+		await waitFor(() => expect(api.deleteProjectPolicy).toHaveBeenCalledTimes(1));
+		await waitFor(() => expect(api.fetchProjectPolicies).toHaveBeenCalledTimes(2));
+
+		await openMenu(rowOf(container, 'Marketing'));
+		await fireEvent.click(await findByText('Delete policy'));
+
+		expect(within(document.body).queryByRole('dialog')).not.toBeInTheDocument();
+	});
+
 	it('warns that the list is stale when it does not reload after a delete', async () => {
 		const { container, findByText } = await renderLoaded();
 		api.fetchProjectPolicies.mockRejectedValue(new Error('offline'));

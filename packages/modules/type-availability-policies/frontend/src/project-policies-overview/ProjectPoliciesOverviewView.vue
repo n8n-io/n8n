@@ -155,7 +155,6 @@ async function confirmDelete() {
 	const deletedCount = pending.projects.length - failed.length;
 
 	pendingDelete.value = null;
-	deleting.value = false;
 	// Only the deleted rows leave the selection. A failed row stays selected, and so does a selected
 	// row that was not part of this delete.
 	const failedIds = new Set(failed.map(({ project }) => project.projectId));
@@ -163,7 +162,9 @@ async function confirmDelete() {
 		pending.projects.map(({ projectId }) => projectId).filter((id) => !failedIds.has(id)),
 	);
 	selection.value = selection.value.filter((id) => !deletedIds.has(id));
+	// `deleting` stays set until the list is fresh, so no second delete starts on stale versions.
 	const reloaded = await reload();
+	deleting.value = false;
 
 	if (deletedCount > 0) {
 		toast.showMessage(
