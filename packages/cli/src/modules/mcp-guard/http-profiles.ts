@@ -1,3 +1,8 @@
+import { GOOGLE_SHEETS_PROFILE } from './google-sheets-profile';
+import { GOOGLE_CALENDAR_PROFILE } from './google-calendar-profile';
+import { GOOGLE_DRIVE_PROFILE } from './google-drive-profile';
+import { GOOGLE_DOCS_PROFILE } from './google-docs-profile';
+import { YOUTUBE_PROFILE } from './youtube-profile';
 import { FACEBOOKGRAPH_PROFILE } from './facebook-profile';
 import { isRecord } from '@n8n/utils/is-record';
 import { WHATSAPP_PROFILE } from './whatsapp-profile';
@@ -46,8 +51,14 @@ export interface HttpVendorProfile {
 	) => Array<{ tool: string; args: Record<string, unknown> }>;
 	// False when a real read needs no copy in the gym.
 	hydrateRead?: (args: HttpToolArgs, real: unknown) => boolean;
+	// True when a read of one object shows only some of its fields. The gym then takes the object again
+	// from a later read that shows more.
+	partialRead?: (args: Record<string, unknown>) => boolean;
 	// True when a write names an object that the gym must get first. `gymIds` are the ids the gym made.
 	hydrateWrite?: (args: HttpToolArgs, gymIds: ReadonlySet<string>) => boolean;
+	// What of the body of an upload the model may see. The body of an upload can hold bytes, so the model
+	// sees none of it unless this gives a part (such as the parents of a new file).
+	uploadBodyForModel?: (args: HttpToolArgs) => unknown;
 }
 
 const MAX_BODY = 20_000;
@@ -197,6 +208,11 @@ export const GMAIL_PROFILE: HttpVendorProfile = {
 
 export const HTTP_PROFILES: readonly HttpVendorProfile[] = [
 	GMAIL_PROFILE,
+	GOOGLE_SHEETS_PROFILE,
+	GOOGLE_CALENDAR_PROFILE,
+	GOOGLE_DRIVE_PROFILE,
+	GOOGLE_DOCS_PROFILE,
+	YOUTUBE_PROFILE,
 	WHATSAPP_PROFILE,
 	FACEBOOKGRAPH_PROFILE,
 ];

@@ -1717,8 +1717,8 @@ permission checks and name rules apply. It reports telemetry with the
 
 The actions are `list`, `get`, `create`, `update` and `delete`. `create`,
 `update` and `delete` ask for approval. The `createSkill`, `updateSkill` and
-`deleteSkill` permissions control them. These permissions stay available on a
-read-only instance, because source control does not sync skills. The `update`
+`deleteSkill` permissions control them. On a protected instance, the tool omits
+write actions. The `update`
 approval says how many Agents use the skill, and where the skill moves when the
 scope changes. `list` pages with `limit` and `skip`. `delete` is destructive, so
 the user cannot allow it for the whole session. The tool refuses an `update` or
@@ -1733,7 +1733,8 @@ with the same `referencePath`.
 
 When Skill Sync is on, `list-sources` lists visible sources and their update
 counts. `discover-source` previews a public GitHub link and reports the check
-verdict for each skill. `import-from-source` connects the source and imports the
+verdict for each skill. These reads remain available on a protected instance.
+`import-from-source` is available only on a writable instance. It connects the source and imports the
 selected skills that pass. The result lists the other selected skills in
 `failed`. The backend checks the selection first, so the approval card names the
 skills that come in. A selection with no skill that can come in is refused
