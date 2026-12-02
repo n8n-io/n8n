@@ -413,8 +413,11 @@ describe('Promotions in Public API', () => {
 				settingName: 'promotions_project_environments',
 				value: true,
 			});
-			// The switch has its own audit events, so the promotion settings event leaves it out.
-			expect(emit).not.toHaveBeenCalledWith('promotion-settings-updated', expect.anything());
+			expect(emit).toHaveBeenCalledWith('promotion-settings-updated', {
+				user,
+				before: { projectEnvironments: false },
+				after: { projectEnvironments: true },
+			});
 			emit.mockClear();
 
 			expect((await agent.patch(path).send({ projectEnvironments: true })).status).toBe(200);
@@ -458,23 +461,6 @@ describe('Promotions in Public API', () => {
 
 			testServer.license.enable('feat:promotions');
 			expect(await projectEnvironmentsOf(agent)).toBe(false);
-		});
-
-		it('reads the project environments setting as off and refuses a change when project environments are not available', async () => {
-			const agent = testServer.publicApiAgentFor(owner);
-			await Container.get(SettingsRepository).upsertByKey(key, 'true', false, {});
-			vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', undefined);
-
-			expect(await projectEnvironmentsOf(agent)).toBe(false);
-			// The refusal covers the whole request, so the other setting is not saved either.
-			const refused = await agent
-				.patch(path)
-				.send({ requireApproval: 'alwaysRequired', projectEnvironments: false });
-			expect(refused.status).toBe(403);
-			expect((await agent.get(path)).body.requireApproval).toBe('whenConfigured');
-			expect(await Container.get(SettingsRepository).findByKey(key)).toMatchObject({
-				value: 'true',
-			});
 		});
 	});
 

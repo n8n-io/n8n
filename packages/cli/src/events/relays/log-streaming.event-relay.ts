@@ -1711,6 +1711,7 @@ export class LogStreamingEventRelay extends EventRelay {
 			case 'promotions_who_can_approve':
 			case 'promotions_who_can_apply':
 			case 'promotions_require_approval':
+			case 'promotions_project_environments':
 				// Telemetry-only signal. The audit trail is emitted separately via
 				// 'promotion-settings-updated'.
 				break;
@@ -1735,14 +1736,6 @@ export class LogStreamingEventRelay extends EventRelay {
 					eventName: value
 						? 'n8n.audit.public-api-rate-limit.enabled'
 						: 'n8n.audit.public-api-rate-limit.disabled',
-					payload,
-				});
-				break;
-			case 'promotions_project_environments':
-				void this.eventBus.sendAuditEvent({
-					eventName: value
-						? 'n8n.audit.promotions.project-environments.enabled'
-						: 'n8n.audit.promotions.project-environments.disabled',
 					payload,
 				});
 				break;
