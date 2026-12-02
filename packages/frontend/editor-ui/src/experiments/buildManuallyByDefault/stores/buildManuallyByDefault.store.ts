@@ -63,13 +63,16 @@ export const useBuildManuallyByDefaultStore = defineStore(
 			}
 		}
 
-		// Sent once in each session for every arm, control included, with the saved arm.
-		let trackedVariant: BuildManuallyByDefaultVariant | undefined;
+		// Sent once in each session for each user and every arm, control included, with the
+		// saved arm. Keyed by user, because a logout and login keep this store.
+		const trackedParticipations = new Set<string>();
 		watch(
-			currentVariant,
-			(variant) => {
-				if (!variant || variant === trackedVariant) return;
-				trackedVariant = variant;
+			[currentVariant, () => usersStore.currentUserId],
+			([variant, userId]) => {
+				if (!variant || !userId) return;
+				const key = `${userId}:${variant}`;
+				if (trackedParticipations.has(key)) return;
+				trackedParticipations.add(key);
 				telemetry.track(TELEMETRY_EVENT.PLATFORM.USER_IS_PART_OF_EXPERIMENT, {
 					name: EXPERIMENT.name,
 					variant,

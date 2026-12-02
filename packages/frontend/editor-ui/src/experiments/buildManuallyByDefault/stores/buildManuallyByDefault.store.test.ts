@@ -176,6 +176,31 @@ describe('buildManuallyByDefault store', () => {
 			},
 		);
 
+		it('tracks participation again for the next user after a logout and login', async () => {
+			setArm(EXPERIMENT.canvas);
+			useBuildManuallyByDefaultStore();
+			await nextTick();
+
+			useUsersStore().currentUserId = 'user-2';
+			setArm(EXPERIMENT.canvas);
+			await nextTick();
+
+			expect(mockTrack).toHaveBeenCalledTimes(2);
+			expect(mockTrack).toHaveBeenLastCalledWith(participationEvent, {
+				name: EXPERIMENT.name,
+				variant: EXPERIMENT.canvas,
+			});
+		});
+
+		it('tracks no participation without a signed-in user', async () => {
+			useUsersStore().currentUserId = null;
+			setArm(EXPERIMENT.canvas);
+			useBuildManuallyByDefaultStore();
+			await nextTick();
+
+			expect(mockTrack).not.toHaveBeenCalled();
+		});
+
 		it('tracks participation when the account loads later', async () => {
 			useBuildManuallyByDefaultStore();
 			expect(mockTrack).not.toHaveBeenCalled();
