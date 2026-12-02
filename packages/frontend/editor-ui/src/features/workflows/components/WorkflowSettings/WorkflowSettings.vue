@@ -2,7 +2,7 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, h } from 'vue';
 import { useToast } from '@n8n/composables/useToast';
 import { usePostHog } from '@/app/stores/posthog.store';
-import type { ITimeoutHMS, IWorkflowSettings, IWorkflowShortResponse } from '@/Interface';
+import type { ITimeoutHMS, IWorkflowSettings } from '@/Interface';
 import type { WorkflowDataUpdate } from '@n8n/rest-api-client/api/workflows';
 import { useUIStore } from '@/app/stores/ui.store';
 import {
@@ -62,7 +62,6 @@ import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
 import { getResourcePermissions } from '@n8n/permissions';
 import { useI18n } from '@n8n/i18n';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
-import { useDebounce } from '@n8n/composables/useDebounce';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { useMcp } from '@n8n/frontend-module-mcp';
 import RedactionMembersModal from '@/features/workflows/components/WorkflowSettings/RedactionMembersModal.vue';
@@ -75,6 +74,7 @@ import * as securitySettingsApi from '@n8n/rest-api-client/api/security-settings
 import type { RedactionFloor } from '@n8n/api-types';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import WorkflowCustomTelemetryTags from '@/features/workflows/components/WorkflowSettings/WorkflowCustomTelemetryTags.vue';
+import { useWorkflowComboboxSearch } from './useWorkflowComboboxSearch';
 import {
 	confirmEngineV2Switch,
 	findEngineV2Issues,
@@ -153,7 +153,6 @@ const executionLogicAllOptions = ref<Array<{ key: string; value: string; descrip
 ]);
 const timezones = ref<Array<{ key: string; value: string }>>([]);
 const workflowSettings = ref<IWorkflowSettings>({} as IWorkflowSettings);
-const workflows = ref<IWorkflowShortResponse[]>([]);
 const credentialResolverSelectRef = ref<InstanceType<typeof N8nSelect> | null>(null);
 const originalBinaryMode = ref<undefined | WorkflowSettingsBinaryMode>(undefined);
 
@@ -703,49 +702,66 @@ const loadTimezones = async () => {
 	}
 };
 
-let errorWorkflowRequestId = 0;
-const errorWorkflowSearchTerm = ref<string | undefined>(undefined);
-
-const loadWorkflows = async (searchTerm?: string) => {
-	const requestId = ++errorWorkflowRequestId;
-	const workflowsData = (await workflowsListStore.searchWorkflows({
-		query: searchTerm,
-		isArchived: false,
-		triggerNodeTypes: ['n8n-nodes-base.errorTrigger'],
-	})) as IWorkflowShortResponse[];
-	// Ignore this response. A newer search started, or the dialog closed.
-	if (requestId !== errorWorkflowRequestId) return;
-	workflowsData.sort((a, b) => {
-		if (a.name.toLowerCase() < b.name.toLowerCase()) {
-			return -1;
-		}
-		if (a.name.toLowerCase() > b.name.toLowerCase()) {
-			return 1;
-		}
-		return 0;
-	});
-
-	workflowsData.unshift({
-		id: 'DEFAULT',
-		name: i18n.baseText('workflowSettings.noWorkflow'),
-	} as IWorkflowShortResponse);
-
-	// The field shows the selected name from this list. Keep that workflow when a search omits it.
-	const selectedId = workflowSettings.value.errorWorkflow;
-	if (
-		selectedId &&
-		selectedId !== 'DEFAULT' &&
-		!workflowsData.some((workflow) => workflow.id === selectedId)
-	) {
-		const selectedWorkflow = workflows.value.find((workflow) => workflow.id === selectedId);
-		if (selectedWorkflow) workflowsData.push(selectedWorkflow);
-	}
-
-	workflows.value = workflowsData;
+/** A workflow in the error-workflow field. The empty choice has no active flag. */
+type ErrorWorkflowChoice = {
+	id: string;
+	name: string;
+	active?: boolean;
 };
 
+function compareErrorWorkflowNames(a: ErrorWorkflowChoice, b: ErrorWorkflowChoice): number {
+	const left = a.name.toLowerCase();
+	const right = b.name.toLowerCase();
+	if (left < right) return -1;
+	if (left > right) return 1;
+	return 0;
+}
+
+const {
+	results: errorWorkflows,
+	load: loadErrorWorkflows,
+	onSearchTerm: onErrorWorkflowSearch,
+	cancel: cancelErrorWorkflowSearch,
+} = useWorkflowComboboxSearch<ErrorWorkflowChoice>({
+	async search(query, current) {
+		const matches = await workflowsListStore.searchWorkflows({
+			query,
+			isArchived: false,
+			triggerNodeTypes: ['n8n-nodes-base.errorTrigger'],
+		});
+		const choices: ErrorWorkflowChoice[] = matches.map((workflow) => ({
+			id: workflow.id,
+			name: workflow.name,
+			active: workflow.active,
+		}));
+		choices.sort(compareErrorWorkflowNames);
+		choices.unshift({
+			id: 'DEFAULT',
+			name: i18n.baseText('workflowSettings.noWorkflow'),
+		});
+		// The field shows the selected name from this list. Keep that workflow when a search omits it.
+		const selectedId = workflowSettings.value.errorWorkflow;
+		if (
+			selectedId &&
+			selectedId !== 'DEFAULT' &&
+			!choices.some((workflow) => workflow.id === selectedId)
+		) {
+			const selectedWorkflow = current.find((workflow) => workflow.id === selectedId);
+			if (selectedWorkflow) choices.push(selectedWorkflow);
+		}
+		return choices;
+	},
+	toQuery(term, current) {
+		const selectedName = current.find(
+			(workflow) => workflow.id === workflowSettings.value.errorWorkflow,
+		)?.name;
+		// The closed field shows the selected name. That is not a search.
+		return !term || (selectedName !== undefined && term === selectedName) ? undefined : term;
+	},
+});
+
 const errorWorkflowItems = computed(() =>
-	workflows.value.map((workflow) => ({
+	errorWorkflows.value.map((workflow) => ({
 		value: workflow.id,
 		label: workflow.name ?? '',
 		disabled: workflow.active === false,
@@ -753,7 +769,7 @@ const errorWorkflowItems = computed(() =>
 );
 
 function isInactiveErrorWorkflow(workflowId: string | number) {
-	return workflows.value.some(
+	return errorWorkflows.value.some(
 		(workflow) => workflow.id === workflowId && workflow.active === false,
 	);
 }
@@ -786,20 +802,6 @@ const handleEditResolver = async () => {
 		},
 	});
 };
-
-const { debounce } = useDebounce();
-const debouncedLoadWorkflows = debounce(loadWorkflows, { debounceTime: 300, trailing: true });
-
-function onErrorWorkflowSearch(term: string) {
-	const selectedName = errorWorkflowItems.value.find(
-		(item) => item.value === workflowSettings.value.errorWorkflow,
-	)?.label;
-	// The closed field shows the selected name. That is not a search.
-	const query = !term || (selectedName !== undefined && term === selectedName) ? undefined : term;
-	if (query === errorWorkflowSearchTerm.value) return;
-	errorWorkflowSearchTerm.value = query;
-	void debouncedLoadWorkflows(query);
-}
 
 const convertToHMS = (num: number): ITimeoutHMS => {
 	if (num > 0) {
@@ -1038,7 +1040,7 @@ onMounted(async () => {
 	try {
 		const promises: Array<Promise<unknown>> = [
 			workflowsListStore.fetchWorkflow(workflowId.value),
-			loadWorkflows(),
+			loadErrorWorkflows(),
 			loadSaveDataErrorExecutionOptions(),
 			loadSaveDataSuccessExecutionOptions(),
 			loadSaveExecutionProgressOptions(),
@@ -1172,8 +1174,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
-	errorWorkflowRequestId += 1;
-	debouncedLoadWorkflows.cancel?.();
+	cancelErrorWorkflowSearch();
 	unregisterCustomAction('openSavedTimeNodeCreator');
 });
 </script>

@@ -1,6 +1,6 @@
 import { reactive } from 'vue';
 import { flushPromises } from '@vue/test-utils';
-import type { RenderResult } from '@testing-library/vue';
+import { waitFor, within, type RenderResult } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import type { WorkflowHistory } from '@n8n/rest-api-client';
 import { mock } from 'vitest-mock-extended';
@@ -8,6 +8,7 @@ import { createTestNode, createTestWorkflow } from '@/__tests__/mocks';
 import { createComponentRenderer } from '@/__tests__/render';
 import { getDropdownItems, mockedStore } from '@/__tests__/utils';
 import { TIME_SAVED_NODE_TYPE } from '@/app/constants';
+import { DEBOUNCE_TIME } from '@n8n/frontend-constants/durations';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useNodeCreatorStore } from '@/features/shared/nodeCreator/nodeCreator.store';
 import WorkflowSettingsVue from '@/features/workflows/components/WorkflowSettings/WorkflowSettings.vue';
@@ -179,6 +180,11 @@ describe('WorkflowSettings rows', () => {
 		});
 	});
 
+	function setErrorWorkflowQuery(input: HTMLInputElement, query: string) {
+		input.value = query;
+		input.dispatchEvent(new InputEvent('input', { bubbles: true, data: query }));
+	}
+
 	describe('error workflow', () => {
 		it('asks only for workflows that are not archived and have an error trigger', async () => {
 			await renderSettings();
@@ -205,6 +211,102 @@ describe('WorkflowSettings rows', () => {
 				'Monitor',
 				'Zebra alerts',
 			]);
+		});
+
+		it('searches for the typed name and shows the matching workflows', async () => {
+			context.workflowsListStore.searchWorkflows.mockResolvedValue([
+				createTestWorkflow({ id: 'wf-z', name: 'Zebra alerts' }),
+				createTestWorkflow({ id: 'wf-a', name: 'alpha alerts' }),
+				createTestWorkflow({ id: 'wf-m', name: 'Monitor' }),
+			]);
+			const rendered = await renderSettings();
+			const row = rendered.getByTestId('error-workflow');
+			const input = within(row).getByRole('combobox');
+			if (!(input instanceof HTMLInputElement)) {
+				throw new Error('Error workflow field is not an input');
+			}
+
+			context.workflowsListStore.searchWorkflows.mockResolvedValue([
+				createTestWorkflow({ id: 'wf-a', name: 'alpha alerts' }),
+			]);
+
+			// The dialog locks the body. Restore pointer events so the field accepts typing.
+			const previousPointerEvents = document.body.style.pointerEvents;
+			document.body.style.pointerEvents = 'auto';
+			try {
+				await userEvent.type(input, 'alpha', {
+					initialSelectionStart: 0,
+					initialSelectionEnd: input.value.length,
+				});
+			} finally {
+				document.body.style.pointerEvents = previousPointerEvents;
+			}
+
+			await waitFor(() => {
+				expect(context.workflowsListStore.searchWorkflows).toHaveBeenLastCalledWith({
+					query: 'alpha',
+					isArchived: false,
+					triggerNodeTypes: ['n8n-nodes-base.errorTrigger'],
+				});
+			});
+			await flushPromises();
+
+			expect(await getOptionLabels(row)).toEqual(['- No Workflow -', 'alpha alerts']);
+		});
+
+		it('searches again when the same text is entered after a failed search', async () => {
+			const rendered = await renderSettings();
+			const input = rendered.getByTestId('error-workflow').querySelector('input');
+			if (!(input instanceof HTMLInputElement)) {
+				throw new Error('Error workflow input was not found');
+			}
+
+			// Keep the field focused so a new list does not reset the search text.
+			input.focus();
+			vi.useFakeTimers();
+			try {
+				let rejectSearch: (reason: Error) => void = () => {};
+				context.workflowsListStore.searchWorkflows.mockImplementationOnce(
+					() =>
+						new Promise((_resolve, reject) => {
+							rejectSearch = reject;
+						}),
+				);
+
+				setErrorWorkflowQuery(input, 'alpha');
+				await vi.advanceTimersByTimeAsync(DEBOUNCE_TIME.API.RESOURCE_SEARCH);
+				rejectSearch(new Error('offline'));
+				await flushPromises();
+
+				const callsAfterFailure = context.workflowsListStore.searchWorkflows.mock.calls.length;
+				context.workflowsListStore.searchWorkflows.mockResolvedValueOnce([
+					createTestWorkflow({ id: 'wf-a', name: 'Alpha alerts' }),
+				]);
+
+				setErrorWorkflowQuery(input, 'alpha');
+				await vi.advanceTimersByTimeAsync(DEBOUNCE_TIME.API.RESOURCE_SEARCH);
+				await flushPromises();
+
+				expect(context.workflowsListStore.searchWorkflows.mock.calls.length).toBe(
+					callsAfterFailure + 1,
+				);
+				expect(context.workflowsListStore.searchWorkflows).toHaveBeenLastCalledWith({
+					query: 'alpha',
+					isArchived: false,
+					triggerNodeTypes: ['n8n-nodes-base.errorTrigger'],
+				});
+
+				const callsAfterSuccess = context.workflowsListStore.searchWorkflows.mock.calls.length;
+				setErrorWorkflowQuery(input, 'alpha');
+				await vi.advanceTimersByTimeAsync(DEBOUNCE_TIME.API.RESOURCE_SEARCH);
+				await flushPromises();
+
+				expect(context.workflowsListStore.searchWorkflows.mock.calls.length).toBe(
+					callsAfterSuccess,
+				);
+			} finally {
+				vi.useRealTimers();
+			}
 		});
 
 		it('does not let the user pick a workflow that is not published', async () => {
