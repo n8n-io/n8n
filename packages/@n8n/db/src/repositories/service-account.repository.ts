@@ -1,6 +1,6 @@
 import { Service } from '@n8n/di';
-import { PROJECT_OWNER_ROLE_SLUG } from '@n8n/permissions';
-import { DataSource } from '@n8n/typeorm';
+import { GLOBAL_AGENT_ROLE_SLUG, PROJECT_OWNER_ROLE_SLUG } from '@n8n/permissions';
+import { DataSource, type FindOptionsWhere, Not } from '@n8n/typeorm';
 import { UnexpectedError } from '@n8n/errors';
 
 import { BaseRepository } from './base-repository';
@@ -26,7 +26,13 @@ class ServiceAccountTable extends BaseRepository<ServiceAccount> {
 export type NewServiceAccount = {
 	name: string;
 	role: Role;
+	description?: string | null;
+	/** The user who creates the account. Absent when n8n creates it. */
+	createdById?: string | null;
 };
+
+/** The accounts of agents have the agent role. Every other service account has another role. */
+const notAnAgentAccount = { role: { slug: Not(GLOBAL_AGENT_ROLE_SLUG) } };
 
 /**
  * Loads service accounts only. Each query filters on `kind = 'service'`. The
@@ -51,7 +57,10 @@ export class ServiceAccountRepository {
 	 * Creates the `user` row and the details row in one transaction. If one
 	 * insert fails, neither row is saved. The name must not be blank.
 	 */
-	async create({ name, role }: NewServiceAccount, ctx: OperationContext = {}) {
+	async create(
+		{ name, role, description = null, createdById = null }: NewServiceAccount,
+		ctx: OperationContext = {},
+	) {
 		if (name.trim() === '') {
 			throw new UnexpectedError('A service account needs a name');
 		}
@@ -59,10 +68,64 @@ export class ServiceAccountRepository {
 		return await this.table.runInTransaction(ctx, async (tx) => {
 			const serviceAccount = await tx.save(tx.create(ServiceAccount, { role }));
 			serviceAccount.details = await tx.save(
-				tx.create(ServiceAccountDetails, { userId: serviceAccount.id, name }),
+				tx.create(ServiceAccountDetails, {
+					userId: serviceAccount.id,
+					name,
+					description,
+					createdById,
+				}),
 			);
 			return serviceAccount;
 		});
+	}
+
+	/**
+	 * A page of the service accounts that do not belong to agents, newest first,
+	 * with their role and creator, and the total count.
+	 */
+	async findNonAgentAccountsAndCount(
+		{ skip, take }: { skip: number; take: number },
+		ctx: OperationContext = {},
+	): Promise<[ServiceAccount[], number]> {
+		return await this.table.managerFor(ctx).findAndCount(ServiceAccount, {
+			where: notAnAgentAccount,
+			relations: { details: { createdBy: true }, role: true },
+			order: { createdAt: 'DESC', id: 'ASC' },
+			skip,
+			take,
+		});
+	}
+
+	/** The service account with this ID, with its role and creator. Null for the account of an agent. */
+	async findNonAgentAccountById(
+		id: string,
+		ctx: OperationContext = {},
+	): Promise<ServiceAccount | null> {
+		return await this.table.managerFor(ctx).findOne(ServiceAccount, {
+			where: { id, ...notAnAgentAccount },
+			relations: { details: { createdBy: true }, role: true },
+		});
+	}
+
+	/** The IDs of every service account that does not belong to an agent. */
+	async findNonAgentAccountIds(ctx: OperationContext = {}): Promise<string[]> {
+		return await this.findIds(notAnAgentAccount, ctx);
+	}
+
+	/** The IDs of every service account of an agent. */
+	async findAgentAccountIds(ctx: OperationContext = {}): Promise<string[]> {
+		return await this.findIds({ role: { slug: GLOBAL_AGENT_ROLE_SLUG } }, ctx);
+	}
+
+	private async findIds(
+		where: FindOptionsWhere<ServiceAccount>,
+		ctx: OperationContext,
+	): Promise<string[]> {
+		const accounts = await this.table.managerFor(ctx).find(ServiceAccount, {
+			select: { id: true },
+			where,
+		});
+		return accounts.map(({ id }) => id);
 	}
 
 	/**
