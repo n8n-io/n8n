@@ -6,12 +6,16 @@ import { CodeTaskOutcomeUnknownError } from '../task-outcome';
 import { MAX_INLINE_RESULT_BYTES } from '../task-result';
 
 describe('CodeSandboxClient.runTask', () => {
-	const config = { url: 'http://sandbox', apiKey: 'key' } as CodeSandboxConfig;
+	const config = {
+		url: 'http://sandbox',
+		apiKey: 'key',
+		taskTimeoutSeconds: 120,
+	} as CodeSandboxConfig;
 	const taskInput = Buffer.from('{}');
 
 	afterEach(() => vi.restoreAllMocks());
 
-	it('asks the sandbox for an inline result up to the max size that n8n reads', async () => {
+	it('asks the sandbox for the configured timeout and an inline result up to the max size that n8n reads', async () => {
 		const done: CodeTaskEvent = { type: 'done', taskId: 't1', result: null, outputs: [] };
 		async function* events(): AsyncGenerator<CodeTaskEvent, void, undefined> {
 			yield done;
@@ -25,7 +29,7 @@ describe('CodeSandboxClient.runTask', () => {
 		expect(runCodeTask).toHaveBeenCalledExactlyOnceWith(
 			'sbx',
 			expect.objectContaining({
-				spec: { taskId: 't1', inlineResultMaxBytes: MAX_INLINE_RESULT_BYTES },
+				spec: { taskId: 't1', timeoutMs: 120_000, inlineResultMaxBytes: MAX_INLINE_RESULT_BYTES },
 			}),
 		);
 	});

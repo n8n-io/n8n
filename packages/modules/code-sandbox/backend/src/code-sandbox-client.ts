@@ -1,4 +1,5 @@
 import { CodeSandboxConfig } from '@n8n/config';
+import { Time } from '@n8n/constants';
 import { Service } from '@n8n/di';
 import {
 	SandboxClient,
@@ -15,8 +16,11 @@ import { MAX_INLINE_RESULT_BYTES } from './task-result';
 export class CodeSandboxClient {
 	private readonly client: SandboxClient;
 
+	private readonly taskTimeoutMs: number;
+
 	constructor(config: CodeSandboxConfig) {
 		this.client = new SandboxClient({ baseUrl: config.url, apiKey: config.apiKey });
+		this.taskTimeoutMs = config.taskTimeoutSeconds * Time.seconds.toMilliseconds;
 	}
 
 	async getOrCreateSandbox(options: CreateCodeSandboxOptions): Promise<CodeSandbox> {
@@ -36,7 +40,11 @@ export class CodeSandboxClient {
 		let events: AsyncIterable<CodeTaskEvent>;
 		try {
 			events = await this.client.runCodeTask(sandboxId, {
-				spec: { taskId, inlineResultMaxBytes: MAX_INLINE_RESULT_BYTES },
+				spec: {
+					taskId,
+					timeoutMs: this.taskTimeoutMs,
+					inlineResultMaxBytes: MAX_INLINE_RESULT_BYTES,
+				},
 				taskInput,
 				signal,
 			});
