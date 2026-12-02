@@ -377,27 +377,6 @@ export class ExecutionLimitsService {
 		});
 	}
 
-	/** Gives a new team project the policy of the `newProjects` scope, if there is one. */
-	async assignNewProjectsPolicyTo(projectId: string): Promise<void> {
-		// Most instances have no scope policy, so they do not take the lock.
-		if ((await this.policyRepository.findScopePolicyId('newProjects', {})) === null) return;
-
-		await this.commit(
-			null,
-			undefined,
-			async (ctx) => {
-				const policyId = await this.policyRepository.findScopePolicyId('newProjects', ctx);
-				const before = await this.policyRepository.findProjectPolicies(ctx, [projectId]);
-				if (policyId === null || before.length > 0) return unaudited(undefined);
-
-				await this.policyRepository.replacePoliciesOfProjects(policyId, [projectId], ctx);
-
-				return unaudited(undefined);
-			},
-			[projectId],
-		);
-	}
-
 	/**
 	 * Deletes the own limits of a deleted project in the transaction of the delete.
 	 * Call the returned function after that transaction commits.

@@ -91,21 +91,6 @@ describe('ProjectService', () => {
 			changes.length = 0;
 		});
 
-		it('gives a new team project the policy of the newProjects scope', async () => {
-			const policy = await executionLimitsService.createPolicy(
-				{ name: 'New projects', periodUnit: 'month', maxExecutions: 50 },
-				owner.id,
-			);
-			await executionLimitsService.assignPolicyToScope(policy.id, 'newProjects', owner.id);
-			changes.length = 0;
-
-			const project = await projectService.createTeamProject(owner, { name: 'Team' });
-
-			expect(await assignmentsOf(project.id)).toEqual([policy.id]);
-			expect(executionLimitsService.getApplicableLimits(project.id)?.projectMaxExecutions).toBe(50);
-			expect(changes).toEqual([]);
-		});
-
 		it('gives a new team project no policy when the scope has none', async () => {
 			const project = await projectService.createTeamProject(owner, { name: 'Team' });
 

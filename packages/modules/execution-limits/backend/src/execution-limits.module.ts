@@ -1,4 +1,3 @@
-import { LicenseState } from '@n8n/backend-common';
 import { ProjectMutationHooksProxy } from '@n8n/backend-services';
 import type { ModuleInterface } from '@n8n/decorators';
 import { BackendModule } from '@n8n/decorators';
@@ -29,13 +28,6 @@ export class ExecutionLimitsModule implements ModuleInterface {
 					loginId,
 					ctx,
 				);
-			},
-			// Checked at each call: a licence can start after the boot.
-			afterTeamProjectCreated: async (projectId) => {
-				if (!Container.get(LicenseState).isExecutionLimitsLicensed()) return;
-
-				const { ExecutionLimitsService } = await import('./execution-limits.service.js');
-				await Container.get(ExecutionLimitsService).assignNewProjectsPolicyTo(projectId);
 			},
 		});
 

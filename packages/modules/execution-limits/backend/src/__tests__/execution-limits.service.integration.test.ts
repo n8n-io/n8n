@@ -776,13 +776,11 @@ describe('ExecutionLimitsService', () => {
 		it.each([
 			['an assignment', 'assign'],
 			['an unassignment', 'unassign'],
-			['the policy of a new project', 'newProject'],
 			['own limits that are set', 'setOwn'],
 			['own limits that are removed', 'removeOwn'],
 		] as const)('locks the project before the settings row for %s', async (_, write) => {
 			const project = await createTeamProject();
 			const policyId = await insertPolicy();
-			await assignPolicyToScope(policyId, 'newProjects');
 			if (write === 'removeOwn') {
 				await service.setOwnProjectLimits(
 					project.id,
@@ -799,7 +797,6 @@ describe('ExecutionLimitsService', () => {
 				assign: async () => await service.assignPolicyToProjects(policyId, [project.id], USER_ID),
 				unassign: async () =>
 					await service.unassignPolicyFromProjects(policyId, [project.id], USER_ID),
-				newProject: async () => await service.assignNewProjectsPolicyTo(project.id),
 				setOwn: async () =>
 					await service.setOwnProjectLimits(
 						project.id,
@@ -1027,53 +1024,6 @@ describe('ExecutionLimitsService', () => {
 			await service.unassignPolicyFromScope('newProjects', USER_ID);
 
 			expect(await repository().findProjectPolicies({}, [project.id])).toHaveLength(1);
-		});
-	});
-
-	describe('policy of a new project', () => {
-		it('assigns nothing and records nothing when no group policy is set', async () => {
-			const project = await createTeamProject();
-
-			await service.assignNewProjectsPolicyTo(project.id);
-
-			expect(await policyIdsOf(project.id)).toEqual([]);
-			expect(events).toEqual([]);
-			expect(await readAuditRows()).toEqual([]);
-		});
-
-		it('assigns the group policy and records nothing', async () => {
-			const project = await createTeamProject();
-			const policyId = await insertPolicy({ maxExecutions: 12 });
-			await assignPolicyToScope(policyId, 'newProjects');
-
-			await service.assignNewProjectsPolicyTo(project.id);
-
-			expect(await policyIdsOf(project.id)).toEqual([policyId]);
-			expect(events).toEqual([]);
-			expect(await readAuditRows()).toEqual([]);
-			expect(service.getApplicableLimits(project.id)?.projectMaxExecutions).toBe(12);
-		});
-
-		it('keeps the policy that the project has already and records nothing', async () => {
-			const project = await createTeamProject();
-			const [own, group] = [await insertPolicy(), await insertPolicy()];
-			await assignPolicyToProject(own, project.id);
-			await assignPolicyToScope(group, 'newProjects');
-
-			await service.assignNewProjectsPolicyTo(project.id);
-
-			expect(await policyIdsOf(project.id)).toEqual([own]);
-			expect(events).toEqual([]);
-			expect(await readAuditRows()).toEqual([]);
-		});
-
-		it('does not assign the policy of the personal projects group', async () => {
-			const project = await createTeamProject();
-			await assignPolicyToScope(await insertPolicy(), 'personalProjects');
-
-			await service.assignNewProjectsPolicyTo(project.id);
-
-			expect(await policyIdsOf(project.id)).toEqual([]);
 		});
 	});
 
