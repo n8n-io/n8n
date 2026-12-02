@@ -1582,6 +1582,7 @@ describe('TypeAvailabilityPolicyService', () => {
 				rulesAfter: [RULE],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 			});
 		});
 
@@ -1634,6 +1635,7 @@ describe('TypeAvailabilityPolicyService', () => {
 				rulesAfter: [RULE],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 			});
 		});
 
@@ -1669,7 +1671,11 @@ describe('TypeAvailabilityPolicyService', () => {
 			]);
 			expect(eventService.emit).toHaveBeenCalledWith(
 				'node-type-policy-saved',
-				expect.objectContaining({ shadowWarningCount: 1, notLoadedWarningCount: 1 }),
+				expect.objectContaining({
+					shadowWarningCount: 1,
+					notLoadedWarningCount: 1,
+					blockedByInstanceWarningCount: 0,
+				}),
 			);
 		});
 
@@ -1767,6 +1773,256 @@ describe('TypeAvailabilityPolicyService', () => {
 		});
 	});
 
+	describe('blockedByInstance warnings', () => {
+		const instanceScope = makeScope({ id: 'scope-instance', defaultAction: 'deny', version: 4 });
+		const projectScope = makeScope({
+			id: 'scope-project',
+			projectId: PROJECT_ID,
+			defaultAction: 'allow',
+			version: 1,
+		});
+		const allowSlack: PolicyRule = {
+			id: 'r-allow',
+			action: 'allow',
+			selector: { kind: 'name', value: 'n8n-nodes-base.slack' },
+		};
+		const allowSlackAgain: PolicyRule = { ...allowSlack, id: 'r-again' };
+		const allowMissingPackage: PolicyRule = {
+			id: 'r-missing',
+			action: 'allow',
+			selector: { kind: 'package', value: 'n8n-nodes-mcp' },
+		};
+		const fixtureRules = [allowSlack, allowSlackAgain, allowMissingPackage];
+		const fixtureWarnings = [
+			{ kind: 'blockedByInstance', ruleId: 'r-allow' },
+			{ kind: 'shadowed', ruleId: 'r-again', shadowedByRuleId: 'r-allow' },
+			{ kind: 'notLoaded', ruleId: 'r-missing' },
+		];
+
+		/** The instance denies by default; the project has `projectRules` stored, or no scope at all. */
+		function arrange(projectRules: readonly PolicyRule[] | null, instanceDefault = 'deny') {
+			const instance = makeScope({ ...instanceScope, defaultAction: instanceDefault as 'deny' });
+			scopeRepository.findScopeByKindAndProject.mockImplementation(async (_kind, projectId) =>
+				projectId === null ? instance : projectRules ? projectScope : null,
+			);
+			attachmentRepository.listAttachmentsForScope.mockImplementation(async (scopeId) =>
+				scopeId === projectScope.id && projectRules
+					? [{ policyId: 'policy-project', rules: projectRules, priority: 0, isFloor: false }]
+					: [],
+			);
+		}
+
+		describe('getEffectivePolicyWithWarnings', () => {
+			it('returns the same warnings as the project save', async () => {
+				arrange(null);
+				scopeRepository.createScopeIfAbsent.mockResolvedValue({
+					scope: projectScope,
+					created: true,
+				});
+				policyRepository.createPolicy.mockResolvedValue(
+					makePolicy({ rules: fixtureRules, version: 1 }),
+				);
+				scopeRepository.findScopeById.mockResolvedValue(projectScope);
+				const saved = await service.setEffectivePolicy(
+					KIND,
+					PROJECT_ID,
+					{ rules: fixtureRules, defaultAction: 'allow' },
+					0,
+					'user-1',
+				);
+
+				arrange(fixtureRules);
+				const read = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+				expect(saved.warnings).toEqual(fixtureWarnings);
+				expect(read.warnings).toEqual(fixtureWarnings);
+				expect(read.rules).toEqual(fixtureRules);
+			});
+
+			it('returns no warnings for a project with no stored policy', async () => {
+				arrange(null);
+
+				const read = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+				expect(read.warnings).toEqual([]);
+				expect(read.version).toBe(0);
+			});
+
+			it('reads the instance policy only for a project scope', async () => {
+				arrange(null);
+				scopeRepository.findScopeByKindAndProject.mockResolvedValue(
+					makeScope({ defaultAction: 'deny' }),
+				);
+				attachmentRepository.listAttachmentsForScope.mockResolvedValue([
+					{ policyId: 'p', rules: [allowSlack], priority: 0, isFloor: false },
+				]);
+
+				const read = await service.getEffectivePolicyWithWarnings(KIND, null);
+
+				expect(read.warnings).toEqual([]);
+				expect(scopeRepository.findScopeByKindAndProject).toHaveBeenCalledTimes(1);
+			});
+
+			it('skips the instance read when the project has only deny rules', async () => {
+				arrange([RULE]);
+
+				const read = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+				expect(read.warnings).toEqual([]);
+				expect(scopeRepository.findScopeByKindAndProject).not.toHaveBeenCalledWith(
+					KIND,
+					null,
+					expect.anything(),
+				);
+			});
+
+			it('returns stored rules that fail validation, with warnings, and writes nothing', async () => {
+				const credentialOnly: PolicyRule = {
+					id: 'r-bad',
+					action: 'allow',
+					selector: { kind: 'package', value: 'n8n-creds-base' },
+				};
+				arrange([credentialOnly]);
+
+				const read = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+				expect(read.rules).toEqual([credentialOnly]);
+				expect(transactionRunner.run).not.toHaveBeenCalled();
+				expect(policyRepository.updateRules).not.toHaveBeenCalled();
+			});
+
+			it('shows a change to the instance policy on the next read', async () => {
+				arrange(fixtureRules);
+				const before = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+				arrange(fixtureRules, 'allow');
+				const after = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+				expect(before.warnings).toContainEqual({ kind: 'blockedByInstance', ruleId: 'r-allow' });
+				expect(after.warnings).not.toContainEqual({ kind: 'blockedByInstance', ruleId: 'r-allow' });
+			});
+
+			it('lints the rules of every attached document in evaluation order', async () => {
+				arrange(null);
+				scopeRepository.findScopeByKindAndProject.mockImplementation(async (_kind, projectId) =>
+					projectId === null ? makeScope({ defaultAction: 'deny' }) : projectScope,
+				);
+				const denySlack: PolicyRule = { ...RULE, id: 'r-deny' };
+				attachmentRepository.listAttachmentsForScope.mockImplementation(async (scopeId) =>
+					scopeId === projectScope.id
+						? [
+								{ policyId: 'late', rules: [allowSlack], priority: 1, isFloor: false },
+								{ policyId: 'early', rules: [denySlack], priority: 0, isFloor: false },
+							]
+						: [],
+				);
+
+				const read = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+				expect(read.warnings).toEqual([
+					{ kind: 'shadowed', ruleId: 'r-allow', shadowedByRuleId: 'r-deny' },
+				]);
+			});
+		});
+
+		describe('setEffectivePolicy', () => {
+			beforeEach(() => {
+				attachmentRepository.listScopeIdsAttachedToPolicy.mockResolvedValue([projectScope.id]);
+			});
+
+			it('warns about a project allow that the instance denies, and counts it', async () => {
+				arrange(null);
+				scopeRepository.createScopeIfAbsent.mockResolvedValue({
+					scope: projectScope,
+					created: true,
+				});
+				policyRepository.createPolicy.mockResolvedValue(
+					makePolicy({ rules: [allowSlack], version: 1 }),
+				);
+				scopeRepository.findScopeById.mockResolvedValue(projectScope);
+
+				const result = await service.setEffectivePolicy(
+					KIND,
+					PROJECT_ID,
+					{ rules: [allowSlack], defaultAction: 'allow' },
+					0,
+					'user-1',
+				);
+
+				expect(result.warnings).toEqual([{ kind: 'blockedByInstance', ruleId: 'r-allow' }]);
+				expect(eventService.emit).toHaveBeenCalledWith(
+					'node-type-policy-saved',
+					expect.objectContaining({ blockedByInstanceWarningCount: 1 }),
+				);
+			});
+
+			it('never warns at instance scope', async () => {
+				arrange(null);
+				scopeRepository.findScopeByKindAndProject.mockResolvedValue(null);
+				scopeRepository.createScopeIfAbsent.mockResolvedValue({
+					scope: makeScope({ defaultAction: 'deny', version: 1 }),
+					created: true,
+				});
+				policyRepository.createPolicy.mockResolvedValue(
+					makePolicy({ rules: [allowSlack], version: 1 }),
+				);
+				scopeRepository.findScopeById.mockResolvedValue(makeScope({ defaultAction: 'deny' }));
+
+				const result = await service.setEffectivePolicy(
+					KIND,
+					null,
+					{ rules: [allowSlack], defaultAction: 'deny' },
+					0,
+					'user-1',
+				);
+
+				expect(result.warnings).toEqual([]);
+			});
+
+			it('rejects malformed rules before it checks the project type', async () => {
+				projectRepository.findTypesByIds.mockResolvedValue([{ id: PROJECT_ID, type: 'personal' }]);
+				const credentialOnly: PolicyRule = {
+					id: 'r-bad',
+					action: 'allow',
+					selector: { kind: 'package', value: 'n8n-creds-base' },
+				};
+
+				await expect(
+					service.setEffectivePolicy(
+						KIND,
+						PROJECT_ID,
+						{ rules: [credentialOnly], defaultAction: 'allow' },
+						0,
+						'user-1',
+					),
+				).rejects.toThrow('Package rule names "n8n-creds-base"');
+			});
+		});
+
+		describe('setTypeAccess', () => {
+			it('returns the warning when the change leaves the rules as they are', async () => {
+				arrange([allowSlack]);
+
+				const result = await service.setTypeAccess(KIND, PROJECT_ID, [], 1, 'user-1');
+
+				expect(result.warnings).toEqual([{ kind: 'blockedByInstance', ruleId: 'r-allow' }]);
+				expect(transactionRunner.run).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('policy document writes', () => {
+			it('never carry the warning, since a document has no project', async () => {
+				arrange(null);
+				policyRepository.createPolicy.mockResolvedValue(makePolicy({ rules: [allowSlack] }));
+
+				const result = await service.createPolicyDocument(KIND, [allowSlack], 'user-1');
+
+				expect(result.warnings).toEqual([]);
+				expect(scopeRepository.findScopeByKindAndProject).not.toHaveBeenCalled();
+			});
+		});
+	});
+
 	describe('createProjectPolicy', () => {
 		const emitted = (name: string) =>
 			eventService.emit.mock.calls
@@ -1816,6 +2072,8 @@ describe('TypeAvailabilityPolicyService', () => {
 					rulesAfter: [],
 					shadowWarningCount: 0,
 					notLoadedWarningCount: 0,
+					// Deliberately 0: a new project policy has no rules to block.
+					blockedByInstanceWarningCount: 0,
 					origin: 'add-project-policy',
 				})),
 			);
