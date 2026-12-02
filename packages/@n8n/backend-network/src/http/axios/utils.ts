@@ -458,8 +458,7 @@ export function buildTargetUrl(url?: string, baseURL?: string): string | undefin
 		// Join and parse the way axios does (`buildFullPath` and the http adapter), so
 		// the checked target is the dispatched one. Axios ignores `baseURL` for an
 		// absolute `url`.
-		if (ABSOLUTE_URL_REGEX.test(url)) return new URL(url).href;
-		if (!baseURL) return url;
+		if (!baseURL || ABSOLUTE_URL_REGEX.test(url)) return new URL(url).href;
 		return new URL(`${baseURL.replace(/\/+$/, '')}/${url.replace(/^\/+/, '')}`).href;
 	} catch {
 		return undefined;

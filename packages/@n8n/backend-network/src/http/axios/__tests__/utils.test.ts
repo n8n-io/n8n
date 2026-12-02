@@ -602,6 +602,10 @@ describe('buildTargetUrl', () => {
 		expect(new URL(buildTargetUrl(url, baseURL) ?? '').host).toBe('127.0.0.1:9777');
 	});
 
+	it('should return undefined for a relative url without a baseURL', () => {
+		expect(buildTargetUrl('/path')).toBeUndefined();
+	});
+
 	it('should return undefined for a protocol-relative url, which axios cannot send in Node', () => {
 		expect(buildTargetUrl('//example.com/path')).toBeUndefined();
 		expect(buildTargetUrl('//example.com/path', 'https://base.com')).toBeUndefined();

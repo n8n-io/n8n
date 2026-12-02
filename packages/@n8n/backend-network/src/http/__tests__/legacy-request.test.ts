@@ -344,6 +344,16 @@ describe('OutboundHttp.requests requestLegacy', () => {
 			expect(scope.isDone()).toBe(true);
 		});
 
+		it('rejects a relative url without a baseURL before sending the request', async () => {
+			const { bridge, validateUrl } = makeBridge();
+			const client = makeFacade(bridge).requests();
+
+			await expect(client.requestLegacy({ url: '/check' })).rejects.toThrow(
+				'The request target is not a valid URL',
+			);
+			expect(validateUrl).not.toHaveBeenCalled();
+		});
+
 		it('rejects a target that cannot be resolved before sending the request', async () => {
 			const { bridge } = makeBridge();
 			const client = makeFacade(bridge).requests();
