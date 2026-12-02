@@ -31,7 +31,7 @@ variable "DEBIAN_BUILDER_IMAGE" {
 
 # Published by build-base-image.yml on master.
 variable "RUNTIME_IMAGE" {
-  default = "n8nio/base:26.13.0-c86615646b167060211ad428f021f59099b62284@sha256:02079402e2a7f33a41e8bf8943a2f6a08b45fd7a749abafaa20ef44bf4b6fd76"
+  default = "n8nio/base:26.13.0-1fbca5e2794f48bbb13af6a8968558128c13ab9c@sha256:3060802cefe12327cd019dffce3b41146b6240bb1210032a87dd8c60511645ac"
 }
 variable "DEBIAN_RUNTIME_IMAGE" {
   default = "n8nio/base:26.13.0-debian-b81d2d875b7643cee7242f234b8d853cbea3ad58@sha256:4ba00ab3af5b3925b03e76f7211dfbb150addf21b60702ce9d463f52d6105a75"
