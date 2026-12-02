@@ -163,6 +163,7 @@ describe('ProjectsNavigation', () => {
 
 	function enableFlag() {
 		n8nChatFlagRef.value = true;
+		usersStore.currentUser = { globalScopes: ['agent:execute'] } as never;
 		// createTestingPinia stubs every store function (including `getVariant`) as a
 		// no-op, so the telemetry payload's variant string must be forced this way too.
 		mockedStore(usePostHog).getVariant.mockImplementation((flag) =>
@@ -356,6 +357,63 @@ describe('ProjectsNavigation', () => {
 
 			expect(getByTestId('project-instance-ai-menu-item').textContent).toContain('New chat');
 			expect(queryByText('Assistant')).toBeNull();
+		});
+
+		it('keeps Assistant and skips agent threads when the user cannot execute an agent', () => {
+			setupInstanceAiMember();
+			n8nChatFlagRef.value = true;
+			usersStore.currentUser = { globalScopes: [] } as never;
+			projectsStore.myProjects = [{ ...createProjectListItem('team'), scopes: ['agent:update'] }];
+			const agentThreadsStore = mockedStore(useAgentN8nChatThreadsStore);
+
+			const { getByTestId, queryByText } = renderComponent({
+				props: { collapsed: false },
+				global: {
+					stubs: {
+						N8nChatHintPopover: {
+							props: ['active'],
+							template:
+								'<div data-test-id="sidebar-hint-popover" :data-active="String(active)"><slot /></div>',
+						},
+					},
+				},
+			});
+
+			expect(getByTestId('project-instance-ai-menu-item').textContent).toContain('Assistant');
+			expect(queryByText('New chat')).toBeNull();
+			expect(agentThreadsStore.fetchRecent).not.toHaveBeenCalled();
+			expect(getByTestId('sidebar-hint-popover')).toHaveAttribute('data-active', 'false');
+
+			const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+			document.dispatchEvent(new Event('visibilitychange'));
+			hidden.mockRestore();
+
+			expect(agentThreadsStore.fetchRecent).not.toHaveBeenCalled();
+		});
+
+		it('shows New chat when the user can execute an agent in one project', () => {
+			setupInstanceAiMember();
+			n8nChatFlagRef.value = true;
+			usersStore.currentUser = { globalScopes: [] } as never;
+			projectsStore.myProjects = [{ ...createProjectListItem('team'), scopes: ['agent:execute'] }];
+			const agentThreadsStore = mockedStore(useAgentN8nChatThreadsStore);
+
+			const { getByTestId } = renderComponent({
+				props: { collapsed: false },
+				global: {
+					stubs: {
+						N8nChatHintPopover: {
+							props: ['active'],
+							template:
+								'<div data-test-id="sidebar-hint-popover" :data-active="String(active)"><slot /></div>',
+						},
+					},
+				},
+			});
+
+			expect(getByTestId('project-instance-ai-menu-item').textContent).toContain('New chat');
+			expect(agentThreadsStore.fetchRecent).toHaveBeenCalledTimes(1);
+			expect(getByTestId('sidebar-hint-popover')).toHaveAttribute('data-active', 'true');
 		});
 
 		it('uses the new-chat icon on "New chat" and the Assistant icon on Assistant threads', async () => {

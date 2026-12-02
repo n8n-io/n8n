@@ -6,7 +6,10 @@ import { usePostHog } from '@/app/stores/posthog.store';
 import { useAgentsN8nChatFlag, useAgentsN8nChatVariant } from '../composables/useAgentsN8nChatFlag';
 
 describe('useAgentsN8nChatFlag', () => {
-	beforeEach(() => setActivePinia(createPinia()));
+	beforeEach(() => {
+		setActivePinia(createPinia());
+		useSettingsStore().settings.activeModules = ['agents'];
+	});
 
 	it.each([
 		['variant', true],
@@ -19,6 +22,20 @@ describe('useAgentsN8nChatFlag', () => {
 		const posthog = usePostHog();
 		posthog.overrides = value === undefined ? {} : { [AGENTS_N8N_CHAT_FLAG]: { value } };
 		expect(useAgentsN8nChatFlag().value).toBe(expected);
+	});
+
+	it('turns the flag off while the agents module is inactive', () => {
+		useSettingsStore().settings.activeModules = [];
+		usePostHog().overrides = { [AGENTS_N8N_CHAT_FLAG]: { value: 'variant-a' } };
+		expect(useAgentsN8nChatFlag().value).toBe(false);
+	});
+
+	it('turns the flag off while Agents is turned off in the settings', () => {
+		useSettingsStore().moduleSettings = {
+			agents: { enabled: false, modules: [], knowledgeBaseEnabled: false, proxyEnabled: false },
+		};
+		usePostHog().overrides = { [AGENTS_N8N_CHAT_FLAG]: { value: 'variant-a' } };
+		expect(useAgentsN8nChatFlag().value).toBe(false);
 	});
 });
 

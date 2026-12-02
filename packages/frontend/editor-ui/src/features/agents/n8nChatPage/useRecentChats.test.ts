@@ -4,9 +4,11 @@ import { effectScope } from 'vue';
 import type { AgentN8nChatThreadSummary } from '@n8n/api-types';
 
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useUsersStore } from '@n8n/stores/users.store';
 
 import { useAssistantAgentThreadsStore } from '@/features/ai/instanceAi/assistantAgent/assistantAgentThreads.store';
 import { useInstanceAiStore } from '@/features/ai/instanceAi/instanceAi.store';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useAgentN8nChatThreadsStore } from './n8nChatThreads.store';
 import { useRecentChats } from './useRecentChats';
 
@@ -29,6 +31,23 @@ const makeThread = (id: string, updatedAt: string): AgentN8nChatThreadSummary =>
 describe('useRecentChats', () => {
 	beforeEach(() => {
 		setActivePinia(createTestingPinia({ stubActions: false }));
+		useUsersStore().currentUser = { globalScopes: ['agent:execute'] } as never;
+	});
+
+	it('omits agent threads when the user cannot execute an agent', () => {
+		useUsersStore().currentUser = { globalScopes: [] } as never;
+		useProjectsStore().myProjects = [];
+		useInstanceAiStore().threads = [];
+		const agentThreadsStore = useAgentN8nChatThreadsStore();
+		agentThreadsStore.recentThreads = [makeThread('recent', '2025-01-02T00:00:00.000Z')];
+		agentThreadsStore.openedThreads = [makeThread('opened', '2025-01-03T00:00:00.000Z')];
+
+		const scope = effectScope();
+		const { recentChats } = scope.run(() => useRecentChats())!;
+
+		expect(recentChats.value.some((item) => item.kind === 'agent')).toBe(false);
+
+		scope.stop();
 	});
 
 	it('includes a thread opened by URL that only lives in openedThreads, not recentThreads', () => {
