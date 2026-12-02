@@ -2,6 +2,7 @@ import { setN8nVersion } from '@n8n/backend-common';
 import { mockLogger } from '@n8n/backend-test-utils';
 import type { CustomFetch, HttpTransport, OutboundHttp } from '@n8n/backend-network';
 import type { User } from '@n8n/db';
+import type { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
 import { NotFoundError } from '@n8n/errors';
@@ -176,6 +177,7 @@ function setup(
 		outboundHttp,
 		agentExecutionService,
 		threadRepository,
+		mock<InstanceSettings>({ instanceId: 'instance-1' }),
 	);
 
 	return { service, agentExecutionService, threadRepository };
@@ -363,6 +365,8 @@ describe('AgentSessionLangSmithExportService', () => {
 		});
 		expect(firstRuns[7].parent_run_id).toBe(firstRuns[6].id);
 		expect(firstRuns.every((run) => run.session_name === 'n8n-user-agents-debug')).toBe(true);
+		expect(firstRuns[0].tags).toBeUndefined();
+		expect(firstRuns[0].extra?.metadata).not.toHaveProperty('source');
 		expect(firstRuns.every((run) => !('project_name' in run))).toBe(true);
 
 		batchIngestRunsMock.mockClear();
@@ -780,6 +784,27 @@ describe('AgentSessionLangSmithExportService.exportTurn', () => {
 		});
 		expect(runs[0].parent_run_id).toBeUndefined();
 		expect(JSON.stringify(runs)).not.toContain('First question');
+	});
+
+	it('sends collected turns to their own project, apart from manual exports', async () => {
+		const { service } = setupTurns([secondTurn()]);
+
+		await service.exportTurn(turnInput);
+
+		const runs = submittedRuns();
+		expect(runs.length).toBeGreaterThan(0);
+		expect(runs.every((run) => run.session_name === 'n8n-user-agents')).toBe(true);
+	});
+
+	it('tags a collected turn with its agent and instance', async () => {
+		const { service } = setupTurns([secondTurn()]);
+
+		await service.exportTurn(turnInput);
+
+		expect(submittedRuns()[0]).toMatchObject({
+			tags: ['agent-trace-collection', 'agent:parent-agent'],
+			extra: { metadata: { source: 'trace-collection', instanceId: 'instance-1' } },
+		});
 	});
 
 	it('reads a private session through its owner', async () => {

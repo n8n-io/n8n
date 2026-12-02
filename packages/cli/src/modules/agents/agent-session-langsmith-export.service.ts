@@ -8,6 +8,7 @@ import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import { SUPPORTED_PII_CATEGORIES } from '@n8n/utils/redaction/pii-patterns';
 import type { Client } from 'langsmith';
+import { InstanceSettings } from 'n8n-core';
 import { nanoid } from 'nanoid';
 import { v5 as uuidv5 } from 'uuid';
 
@@ -22,7 +23,11 @@ import type { AgentExecution } from './entities/agent-execution.entity';
 import type { TimelineEvent } from './execution-recorder';
 import { AgentExecutionThreadRepository } from './repositories/agent-execution-thread.repository';
 
-const LANGSMITH_PROJECT = 'n8n-user-agents-debug';
+/** Sessions that a user sends by hand to debug them. */
+const MANUAL_EXPORT_PROJECT = 'n8n-user-agents-debug';
+/** Turns of agents whose owners opted in to trace collection. */
+const COLLECTION_PROJECT = 'n8n-user-agents';
+const COLLECTION_TAG = 'agent-trace-collection';
 const MAX_RUNS_PER_BATCH = 100;
 const MAX_BATCH_SIZE_BYTES = 5 * 1024 * 1024;
 const MAX_FIELD_CHARS = 50_000;
@@ -89,6 +94,12 @@ interface ExportTurnInput {
 	includeChildSession: (agentId: string) => Promise<boolean>;
 }
 
+interface ExportDestination {
+	project: string;
+	/** Set on the root run only. LangSmith filters traces by their root tags. */
+	rootTags?: string[];
+}
+
 interface ExportLogContext {
 	projectId: string;
 	agentId: string;
@@ -104,6 +115,7 @@ export class AgentSessionLangSmithExportService {
 		private readonly outboundHttp: OutboundHttp,
 		private readonly agentExecutionService: AgentExecutionService,
 		private readonly threadRepository: AgentExecutionThreadRepository,
+		private readonly instanceSettings: InstanceSettings,
 	) {}
 
 	async exportSession(input: ExportSessionInput): Promise<AgentSessionLangSmithExportResponse> {
@@ -117,7 +129,7 @@ export class AgentSessionLangSmithExportService {
 			new Set(),
 		);
 		const draft = buildSessionRun(tree, `sessions/${tree.thread.id}`);
-		return await this.send(draft, input.user.id, input);
+		return await this.send(draft, input.user.id, input, { project: MANUAL_EXPORT_PROJECT });
 	}
 
 	/**
@@ -149,18 +161,30 @@ export class AgentSessionLangSmithExportService {
 			accessUserId,
 			input.includeChildSession,
 		);
-		const draft = buildTurnRun(detail.thread, execution, children);
-		return await this.send(draft, input.tokenSubject, input);
+		const turn = buildTurnRun(detail.thread, execution, children);
+		const draft = {
+			...turn,
+			metadata: {
+				...turn.metadata,
+				source: 'trace-collection',
+				instanceId: this.instanceSettings.instanceId,
+			},
+		};
+		return await this.send(draft, input.tokenSubject, input, {
+			project: COLLECTION_PROJECT,
+			rootTags: [COLLECTION_TAG, `agent:${input.agentId}`],
+		});
 	}
 
 	private async send(
 		draft: DraftRun,
 		tokenSubject: string,
 		logContext: ExportLogContext,
+		destination: ExportDestination,
 	): Promise<AgentSessionLangSmithExportResponse> {
 		const traceId = uuidv5(canonicalSerialize(draft), EXPORT_NAMESPACE);
 		const { convertToDottedOrderFormat } = await import('langsmith/run_trees');
-		const runs = materializeRuns(draft, traceId, convertToDottedOrderFormat);
+		const runs = materializeRuns(draft, traceId, convertToDottedOrderFormat, destination);
 		const startedAt = Date.now();
 		let batchCount = 0;
 
@@ -708,6 +732,7 @@ function materializeRuns(
 	root: DraftRun,
 	traceId: string,
 	convertToDottedOrderFormat: DottedOrderConverter,
+	destination: ExportDestination,
 ): LangSmithRun[] {
 	const runs: LangSmithRun[] = [];
 
@@ -736,7 +761,8 @@ function materializeRuns(
 			run_type: draft.runType,
 			start_time: draft.startTime,
 			end_time: draft.endTime,
-			session_name: LANGSMITH_PROJECT,
+			session_name: destination.project,
+			...(!parentRunId && destination.rootTags ? { tags: destination.rootTags } : {}),
 		});
 
 		draft.children.forEach((child, index) => {
