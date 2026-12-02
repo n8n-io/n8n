@@ -158,5 +158,23 @@ describe('Azure Cosmos DB', () => {
 				'utf8',
 			);
 		});
+
+		it('should not treat an encoded item ID as a resource type', async () => {
+			vi.useFakeTimers().setSystemTime(new Date('2025-01-01T00:00:00Z'));
+			const requestOptions: IRequestOptions = {
+				uri: `${baseUrl}/colls/container1/docs/%64ocs`,
+				method: 'GET',
+			};
+
+			await azureCosmosDbSharedKeyApi.authenticate(
+				{ account, key },
+				requestOptions as unknown as IHttpRequestOptions,
+			);
+
+			expect(update).toHaveBeenLastCalledWith(
+				'get\ndocs\ndbs/database_1/colls/container1/docs/docs\nwed, 01 jan 2025 00:00:00 gmt\n\n',
+				'utf8',
+			);
+		});
 	});
 });
