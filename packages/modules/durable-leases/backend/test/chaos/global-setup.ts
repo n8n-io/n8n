@@ -1,4 +1,5 @@
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import postgresVersions from 'n8n-containers/postgres-versions.json';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -58,34 +59,42 @@ export default async function setup(project: TestProject): Promise<() => Promise
 		mode: 0o600,
 	});
 
-	const container = await new PostgreSqlContainer(postgresVersions.primary)
-		.withCommand(['postgres', '-c', 'track_commit_timestamp=on', '-c', 'max_connections=200'])
-		.start();
-	const postgres: PostgresTarget = {
-		host: container.getHost(),
-		port: container.getPort(),
-		user: container.getUsername(),
-		password: container.getPassword(),
-		template: TEMPLATE,
-	};
-	await buildTemplate({
-		N8N_USER_FOLDER: userFolder,
-		N8N_ENCRYPTION_KEY: ENCRYPTION_KEY,
-		DB_TYPE: 'postgresdb',
-		DB_POSTGRESDB_HOST: postgres.host,
-		DB_POSTGRESDB_PORT: String(postgres.port),
-		DB_POSTGRESDB_DATABASE: container.getDatabase(),
-		DB_POSTGRESDB_USER: postgres.user,
-		DB_POSTGRESDB_PASSWORD: postgres.password,
-	});
-
-	project.provide('chaos', {
-		worker: join(MODULE_ROOT, 'node_modules/.cache/chaos/test/chaos/worker.js'),
-		postgres,
-	});
-
-	return async () => {
-		await container.stop();
+	let container: StartedPostgreSqlContainer | undefined;
+	const tearDown = async (): Promise<void> => {
+		await container?.stop();
 		rmSync(userFolder, { recursive: true, force: true });
 	};
+
+	try {
+		container = await new PostgreSqlContainer(postgresVersions.primary)
+			.withCommand(['postgres', '-c', 'track_commit_timestamp=on', '-c', 'max_connections=200'])
+			.start();
+		const postgres: PostgresTarget = {
+			host: container.getHost(),
+			port: container.getPort(),
+			user: container.getUsername(),
+			password: container.getPassword(),
+			template: TEMPLATE,
+		};
+		await buildTemplate({
+			N8N_USER_FOLDER: userFolder,
+			N8N_ENCRYPTION_KEY: ENCRYPTION_KEY,
+			DB_TYPE: 'postgresdb',
+			DB_POSTGRESDB_HOST: postgres.host,
+			DB_POSTGRESDB_PORT: String(postgres.port),
+			DB_POSTGRESDB_DATABASE: container.getDatabase(),
+			DB_POSTGRESDB_USER: postgres.user,
+			DB_POSTGRESDB_PASSWORD: postgres.password,
+		});
+
+		project.provide('chaos', {
+			worker: join(MODULE_ROOT, 'node_modules/.cache/chaos/test/chaos/worker.js'),
+			postgres,
+		});
+	} catch (error) {
+		await tearDown();
+		throw error;
+	}
+
+	return tearDown;
 }
