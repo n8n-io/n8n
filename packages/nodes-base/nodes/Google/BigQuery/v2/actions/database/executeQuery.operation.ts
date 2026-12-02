@@ -49,10 +49,7 @@ function formatDateTimeForParameterType(
 			return dateTime.toISO({ includeOffset: false });
 		case 'TIME':
 			return dateTime.toISOTime({ includeOffset: false });
-		case 'TIMESTAMP':
 		default:
-			// Matches BigQuery TIMESTAMP canonical format:
-			// YYYY-[M]M-[D]D[( |T)[H]H:[M]M:[S]S[.F]][time zone] (with T and Z or ±HH:MM).
 			return dateTime.toISO();
 	}
 }
@@ -68,35 +65,33 @@ function serializeQueryParameterValue(
 	if (typeof value === 'string') {
 		return value;
 	}
+	if (value instanceof Date) {
+		return formatDateTimeForParameterType(
+			DateTime.fromJSDate(value, { zone: 'utc' }),
+			parameterType,
+			String(value),
+		);
+	}
+	if (Buffer.isBuffer(value)) {
+		return value.toString('base64');
+	}
 	if (typeof value === 'object') {
-		if (parameterType === 'JSON') {
-			const serialized = JSON.stringify(value);
-			return serialized ?? null;
-		}
-		if (value instanceof Date) {
-			// JS Date carries no timezone; format in UTC so output does not depend on host TZ.
-			return formatDateTimeForParameterType(
-				DateTime.fromJSDate(value, { zone: 'utc' }),
-				parameterType,
-				String(value),
-			);
-		}
-		if (Buffer.isBuffer(value)) {
-			return value.toString('base64');
-		}
 		if (isToIsoLike(value)) {
 			const isoValue = value.toISO();
 			if (typeof isoValue !== 'string') {
 				return String(value);
 			}
 			if (parameterType === 'DATE' || parameterType === 'DATETIME' || parameterType === 'TIME') {
-				// Keep the Luxon value's own zone; fall back to UTC when no offset is present.
-				const parsed = DateTime.fromISO(isoValue, { setZone: true, zone: 'utc' });
+				const parsed = DateTime.fromISO(isoValue, { setZone: true });
 				if (parsed.isValid) {
 					return formatDateTimeForParameterType(parsed, parameterType, isoValue);
 				}
 			}
 			return isoValue;
+		}
+		if (parameterType === 'JSON') {
+			const serialized = JSON.stringify(value);
+			return serialized ?? null;
 		}
 		throw new NodeOperationError(
 			context.node,

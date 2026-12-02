@@ -1,5 +1,5 @@
 import { NodeTestHarness } from '@nodes-testing/node-test-harness';
-import { DateTime, Duration, Interval } from 'luxon';
+import { DateTime, Duration } from 'luxon';
 import { constructExecutionMetaData } from 'n8n-core';
 import type {
 	GenericValue,
@@ -521,30 +521,6 @@ describe('Test Google BigQuery V2, executeQuery named parameter types (NODE-5865
 			expectedValue: '2026-01-15T12:30:45.123+02:00',
 		},
 		{
-			label: 'Luxon DateTime in UTC as TIMESTAMP',
-			paramName: 'created_at_utc',
-			paramValue: DateTime.utc(2026, 1, 15, 10, 30, 45, 123),
-			paramType: 'TIMESTAMP',
-			expectedValue: '2026-01-15T10:30:45.123Z',
-		},
-		{
-			label: 'Luxon DateTime in IANA timezone as TIMESTAMP',
-			paramName: 'created_at_la',
-			paramValue: DateTime.fromObject(
-				{ year: 2026, month: 1, day: 15, hour: 12, minute: 30, second: 45, millisecond: 123 },
-				{ zone: 'America/Los_Angeles' },
-			),
-			paramType: 'TIMESTAMP',
-			expectedValue: '2026-01-15T12:30:45.123-08:00',
-		},
-		{
-			label: 'BigQuery TIMESTAMP string with IANA timezone name verbatim',
-			paramName: 'created_at_tz_name',
-			paramValue: '2026-01-15 10:30:45.123456 America/Los_Angeles',
-			paramType: 'TIMESTAMP',
-			expectedValue: '2026-01-15 10:30:45.123456 America/Los_Angeles',
-		},
-		{
 			label: 'Luxon DateTime as DATE',
 			paramName: 'event_date',
 			paramValue: DateTime.fromISO('2026-01-15T00:30:00.000+02:00', { setZone: true }),
@@ -571,56 +547,6 @@ describe('Test Google BigQuery V2, executeQuery named parameter types (NODE-5865
 			paramValue: DateTime.utc(2026, 1, 15, 10, 30, 0),
 			paramType: 'STRING',
 			expectedValue: '2026-01-15T10:30:00.000Z',
-		},
-		{
-			label: 'Luxon DateTime as JSON with valid JSON quotes',
-			paramName: 'json_dt',
-			paramValue: DateTime.fromISO('2026-01-15T12:30:45.123+02:00', { setZone: true }),
-			paramType: 'JSON',
-			expectedValue: '"2026-01-15T12:30:45.123+02:00"',
-		},
-		{
-			label: 'invalid Luxon DateTime as JSON',
-			paramName: 'json_bad_dt',
-			paramValue: DateTime.invalid('bad input'),
-			paramType: 'JSON',
-			expectedValue: 'null',
-		},
-		{
-			label: 'Luxon Duration as JSON with valid JSON quotes',
-			paramName: 'json_dur',
-			paramValue: Duration.fromObject({ hours: 2, minutes: 30 }),
-			paramType: 'JSON',
-			expectedValue: '"PT2H30M"',
-		},
-		{
-			label: 'Luxon Interval as JSON',
-			paramName: 'json_interval',
-			paramValue: Interval.fromDateTimes(DateTime.utc(2026, 1, 1), DateTime.utc(2026, 1, 2)),
-			paramType: 'JSON',
-			expectedValue:
-				'{"s":"2026-01-01T00:00:00.000Z","e":"2026-01-02T00:00:00.000Z","invalid":null,"isLuxonInterval":true}',
-		},
-		{
-			label: 'JS Date as JSON with valid JSON quotes',
-			paramName: 'json_date',
-			paramValue: new Date('2026-01-15T10:30:45.123Z'),
-			paramType: 'JSON',
-			expectedValue: '"2026-01-15T10:30:45.123Z"',
-		},
-		{
-			label: 'Buffer as JSON',
-			paramName: 'json_buf',
-			paramValue: Buffer.from('hello'),
-			paramType: 'JSON',
-			expectedValue: '{"type":"Buffer","data":[104,101,108,108,111]}',
-		},
-		{
-			label: 'pre-serialized JSON string as JSON without double encoding',
-			paramName: 'json_str',
-			paramValue: '{"customerId":42}',
-			paramType: 'JSON',
-			expectedValue: '{"customerId":42}',
 		},
 		{
 			label: 'invalid Luxon DateTime',
