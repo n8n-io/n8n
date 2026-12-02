@@ -190,6 +190,12 @@ const props = withDefaults(
 		showAttachButton?: boolean;
 		attachButtonIcon?: 'paperclip' | 'plus';
 		/**
+		 * When true, a host send made while a card waits for an answer cancels the
+		 * card and steers the run with the message. When false, the send is blocked
+		 * and its text stays as the user's draft, so the card must be answered first.
+		 */
+		steerOpenCards?: boolean;
+		/**
 		 * Card types of the host agent. Only this chat maps and renders them. The
 		 * list is read once, when the panel is set up.
 		 */
@@ -226,6 +232,7 @@ const props = withDefaults(
 		showAttachButton: true,
 		acceptedMimeTypes: undefined,
 		attachButtonIcon: 'paperclip',
+		steerOpenCards: true,
 		interactionExtensions: () => [],
 		disabled: false,
 	},
@@ -1115,6 +1122,10 @@ const hasOpenWaitCard = computed(() => openInteractive.value?.toolName === WAIT_
 const hasOpenInteractiveQuestion = computed(
 	() => hasOpenInteraction.value && !hasOpenApproval.value && !hasOpenWaitCard.value,
 );
+// The host does not let a send steer an open card, so the user must answer or skip it.
+const isWaitingOnOpenCard = computed(
+	() => !props.steerOpenCards && hasOpenInteractiveQuestion.value,
+);
 
 const hasOpenSuspension = computed(
 	() =>
@@ -1454,6 +1465,9 @@ async function submitDraft(
 ): Promise<SubmitResult> {
 	if (!text && files.length === 0) return 'rejected';
 	if (isSubmissionBlocked.value) return 'busy';
+	// The open card takes its answer on the card only. A host send, such as a
+	// suggestion, stays as the user's draft.
+	if (isWaitingOnOpenCard.value) return 'busy';
 	// Taken before any await, so a user send made while this hand-off runs cannot claim it.
 	const ownedHandoffPreview = submittingQueuedExternalMessage ? handoffPreview : undefined;
 	if (ownedHandoffPreview) handoffPreview = undefined;

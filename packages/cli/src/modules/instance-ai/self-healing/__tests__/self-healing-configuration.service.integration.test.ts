@@ -25,7 +25,7 @@ import { SELF_HEALING_FLAG } from '@n8n/api-types';
 import { GlobalConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
-import { DataSource } from '@n8n/typeorm';
+import { DataSource, type MigrationInterface } from '@n8n/typeorm';
 import {
 	PostHogClient,
 	RoleCacheService,
@@ -43,6 +43,7 @@ import { UserService } from '@/services/user.service';
 import { EnterpriseWorkflowService } from '@/workflows/workflow.service.ee';
 import { createFolder } from '@test-integration/db/folders';
 import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
+import { hasColumn, hasTable, runMigration } from '@test-integration/db/schema';
 import {
 	createAdmin,
 	createChatUser,
@@ -1204,7 +1205,7 @@ function findMigration(name: string) {
 }
 
 it('reverts and reapplies the configuration schema', async () => {
-	const db = Container.get(DataSource);
+	const table = repository.metadata.tablePath;
 	const migration = findMigration('CreateSelfHealingConfigurations1792742505678');
 	const projectMembers = findMigration(
 		'AddIncludeAllProjectMembersToSelfHealingConfiguration1793106080688',
@@ -1213,34 +1214,27 @@ it('reverts and reapplies the configuration schema', async () => {
 		'AddIncludeSubWorkflowsToSelfHealingConfiguration1794320824000',
 	);
 	const activityIndex = findMigration('IndexSelfHealingInvestigationActivity1794320826000');
-	const runner = db.createQueryRunner();
+	const reverted: MigrationInterface[] = [];
+	const revert = async (target: MigrationInterface) => {
+		await runMigration(target, 'down');
+		reverted.unshift(target);
+	};
 	try {
-		await activityIndex.down(runner);
-		await subWorkflows.down(runner);
-		expect(await runner.hasColumn(repository.metadata.tablePath, 'includeSubWorkflows')).toBe(
-			false,
-		);
-		await projectMembers.down(runner);
-		expect(await runner.hasColumn(repository.metadata.tablePath, 'includeAllProjectMembers')).toBe(
-			false,
-		);
-		await migration.down(runner);
-		try {
-			expect(await runner.hasTable(repository.metadata.tablePath)).toBe(false);
-		} finally {
-			await migration.up(runner);
-			await projectMembers.up(runner);
-			await subWorkflows.up(runner);
-			await activityIndex.up(runner);
-		}
-		expect(await runner.hasTable(repository.metadata.tablePath)).toBe(true);
-		expect(await runner.hasColumn(repository.metadata.tablePath, 'includeAllProjectMembers')).toBe(
-			true,
-		);
-		expect(await runner.hasColumn(repository.metadata.tablePath, 'includeSubWorkflows')).toBe(true);
+		await revert(activityIndex);
+		await revert(subWorkflows);
+		expect(await hasColumn(table, 'includeSubWorkflows')).toBe(false);
+		await revert(projectMembers);
+		expect(await hasColumn(table, 'includeAllProjectMembers')).toBe(false);
+		await revert(migration);
+		expect(await hasTable(table)).toBe(false);
 	} finally {
-		await runner.release();
+		for (const target of reverted) {
+			await runMigration(target, 'up');
+		}
 	}
+	expect(await hasTable(table)).toBe(true);
+	expect(await hasColumn(table, 'includeAllProjectMembers')).toBe(true);
+	expect(await hasColumn(table, 'includeSubWorkflows')).toBe(true);
 	const { user, project, input } = await fixture();
 	expect(await configurations.save(user, project.id, input)).toMatchObject(input);
 });
@@ -1269,13 +1263,8 @@ describe('sub-workflows', () => {
 		const migration = findMigration(
 			'AddIncludeSubWorkflowsToSelfHealingConfiguration1794320824000',
 		);
-		const runner = Container.get(DataSource).createQueryRunner();
-		try {
-			await migration.down(runner);
-			await migration.up(runner);
-		} finally {
-			await runner.release();
-		}
+		await runMigration(migration, 'down');
+		await runMigration(migration, 'up');
 		expect(await configurations.get(project.id, created.body.data.id)).toMatchObject({
 			includeSubWorkflows: false,
 		});

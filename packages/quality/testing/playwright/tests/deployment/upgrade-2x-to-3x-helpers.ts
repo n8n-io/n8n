@@ -1,13 +1,10 @@
 import { isRecord } from '@n8n/utils/is-record';
-import flatted from 'flatted';
 import type { N8NStack } from 'n8n-containers/stack';
-
-import type { DeploymentProbe } from './probe';
 
 type StackContainer = N8NStack['containers'][number];
 
 // Pin to 2.49.7 so local runs and retries stay reproducible.
-// Override with TEST_IMAGE_N8N_UPGRADE_FROM (CI resolves 2.x stable by digest).
+// Override with TEST_IMAGE_N8N_UPGRADE_FROM (CI pins 2.49.7 by digest).
 const DEFAULT_FROM_IMAGE =
 	'ghcr.io/n8n-io/n8n@sha256:17a3e5a8c5e2a7440cc757f5392d57b50eefdfd46eac4532a7dea9bf2735d9ae';
 export const CONTAINER_HOME_DIR = '/home/node';
@@ -25,27 +22,6 @@ export interface StorageMigrationState {
 	binaryFileInBinaryData: BinaryFileCheck;
 	binaryFileInStorage: BinaryFileCheck;
 	fsStorageMigrated: boolean | null;
-}
-
-export interface WorkflowSnapshot {
-	id: string;
-	name: string;
-	active: boolean;
-}
-
-export interface CredentialSnapshot {
-	id: string;
-	name: string;
-	type: string;
-	data: Record<string, unknown>;
-}
-
-export interface ExecutionSnapshot {
-	id: string;
-	workflowId: string;
-	status: string;
-	finished: boolean;
-	runData: Record<string, unknown>;
 }
 
 const INSPECT_STORAGE_STATE_SCRIPT = `
@@ -85,18 +61,6 @@ process.stdout.write(
 	}),
 );
 `;
-
-function unwrapData(body: unknown): Record<string, unknown> {
-	if (!isRecord(body)) return {};
-	if (isRecord(body.data)) return body.data;
-	return body;
-}
-
-function toIdString(value: unknown): string {
-	if (typeof value === 'string') return value;
-	if (typeof value === 'number') return String(value);
-	return '';
-}
 
 function parseBinaryFileCheck(value: unknown): BinaryFileCheck {
 	if (
@@ -210,87 +174,4 @@ export async function inspectStorageMigrationState(
 		binaryFileInStorage: parseBinaryFileCheck(parsed.binaryFileInStorage),
 		fsStorageMigrated: parsed.fsStorageMigrated,
 	};
-}
-
-export async function readWorkflow(
-	probe: DeploymentProbe,
-	workflowId: string,
-): Promise<WorkflowSnapshot> {
-	const response = await probe.fetch(`rest/workflows/${workflowId}`);
-	const text = await response.text();
-	if (!response.ok()) {
-		throw new Error(
-			`GET rest/workflows/${workflowId} failed (${response.status()}): ${text.slice(0, 400)}`,
-		);
-	}
-	const body: unknown = JSON.parse(text);
-	const data = unwrapData(body);
-	return {
-		id: toIdString(data.id),
-		name: typeof data.name === 'string' ? data.name : '',
-		active: data.active === true,
-	};
-}
-
-export async function readCredentialWithData(
-	probe: DeploymentProbe,
-	credentialId: string,
-): Promise<CredentialSnapshot> {
-	const response = await probe.fetch(`rest/credentials/${credentialId}?includeData=true`);
-	const text = await response.text();
-	if (!response.ok()) {
-		throw new Error(
-			`GET rest/credentials/${credentialId}?includeData=true failed (${response.status()}): ${text.slice(0, 400)}`,
-		);
-	}
-	const body: unknown = JSON.parse(text);
-	const data = unwrapData(body);
-	return {
-		id: toIdString(data.id),
-		name: typeof data.name === 'string' ? data.name : '',
-		type: typeof data.type === 'string' ? data.type : '',
-		data: isRecord(data.data) ? data.data : {},
-	};
-}
-
-export async function readExecutionById(
-	probe: DeploymentProbe,
-	executionId: string,
-): Promise<ExecutionSnapshot> {
-	const response = await probe.fetch(`rest/executions/${executionId}`);
-	const text = await response.text();
-	if (!response.ok()) {
-		throw new Error(
-			`GET rest/executions/${executionId} failed (${response.status()}): ${text.slice(0, 400)}`,
-		);
-	}
-	const body: unknown = JSON.parse(text);
-	const detail = unwrapData(body);
-	const parsedData: unknown =
-		typeof detail.data === 'string' ? flatted.parse(detail.data) : detail.data;
-	const resultData =
-		isRecord(parsedData) && isRecord(parsedData.resultData) ? parsedData.resultData : null;
-	const runData = resultData && isRecord(resultData.runData) ? resultData.runData : {};
-	return {
-		id: toIdString(detail.id),
-		workflowId: toIdString(detail.workflowId),
-		status: typeof detail.status === 'string' ? detail.status : '',
-		finished: detail.finished === true,
-		runData,
-	};
-}
-
-export async function downloadBinaryData(
-	probe: DeploymentProbe,
-	binaryDataId: string,
-): Promise<string> {
-	const params = new URLSearchParams({ id: binaryDataId, action: 'download' });
-	const response = await probe.fetch(`rest/binary-data?${params.toString()}`);
-	const text = await response.text();
-	if (!response.ok()) {
-		throw new Error(
-			`GET rest/binary-data (${binaryDataId}) failed (${response.status()}): ${text.slice(0, 400)}`,
-		);
-	}
-	return text;
 }

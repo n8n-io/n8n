@@ -333,6 +333,18 @@ export interface ExecutionScenarioResult {
 	 *  workflow failure). Rendered visibly but kept out of the pass-rate count,
 	 *  mirroring `BuildExpectationResult.incomplete`. */
 	incomplete?: boolean;
+	/** Agent runs graded by `expectations`: one verdict per expectation, keyed
+	 *  `<scenario> › <expectation>` (harness/agent-run-schema.ts). Folded into the
+	 *  case's expectation units by the reshape. */
+	expectationResults?: BuildExpectationResult[];
+	/** Agent runs: user messages sent across all sessions (1 for a single-shot run). */
+	agentTurnCount?: number;
+	/** Agent runs: wall time of the whole scenario row, every turn and the grading included. */
+	durationMs?: number;
+	/** Agent runs: the conversation the judge read, turn by turn, each session of a
+	 *  `sessions` scenario starting with a `heading`. Written to eval-results.json as
+	 *  `scenarios[].runs[].transcript`. */
+	agentTranscript?: TranscriptTurn[];
 }
 
 /**
@@ -372,9 +384,13 @@ export interface BuildExpectationResult {
 	expectation: string;
 	pass: boolean;
 	reason: string;
-	/** Judge returned no verdict (flaky/partial), or the expectation did not apply because
-	 *  the user turn it grades never came. Rendered neutrally, kept out of the count. */
+	/** Judge returned no verdict (flaky/partial), or the expectation was not tested.
+	 *  Rendered neutrally, kept out of the count. */
 	incomplete?: boolean;
+	/** The condition the expectation depends on did not occur in this trial, so the
+	 *  trial did not test it. Always set together with `incomplete`: it is not a pass
+	 *  and not a fail, but it is counted and reported on its own. */
+	notTested?: boolean;
 	/** Who owns a failed expectation. Stamped where the verdicts are attached to
 	 *  a row (the only place that also knows whether the build died on infra). */
 	attribution?: EvalAttribution;
@@ -437,6 +453,9 @@ export interface TranscriptTurn {
 	seeded?: boolean;
 	/** Main run plus any resumes — the join key for this turn's token usage. */
 	runIds?: string[];
+	/** Rendered on its own line before the turn, e.g. where a new session (thread)
+	 *  of a multi-session Agent run starts. */
+	heading?: string;
 }
 
 /** One ordered step within a turn: a slice of agent narration or a tool interaction. */
@@ -541,6 +560,8 @@ export interface BuildExpectationAggregation {
 	runs: BuildExpectationResult[];
 	/** Runs where the judge returned a verdict (excludes `incomplete`). */
 	evaluatedCount: number;
+	/** Runs where the expectation's condition did not occur. Not in `evaluatedCount`. */
+	notTestedCount: number;
 	passCount: number;
 	passRate: number;
 	passAtK: number[];

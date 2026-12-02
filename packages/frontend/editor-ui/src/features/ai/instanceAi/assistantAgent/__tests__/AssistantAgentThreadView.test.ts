@@ -931,6 +931,13 @@ describe('AssistantAgentThreadView', () => {
 		expect(panelProps.current['max-length']).toBe(EXTENDED_PROMPT_MAX_LENGTH);
 	});
 
+	it('keeps the composer from steering a card that waits for an answer', async () => {
+		renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+		await flushPromises();
+
+		expect(panelProps.current['steer-open-cards']).toBe(false);
+	});
+
 	it('replaces the attach button with the Assistant "+" menu, which opens the file picker', async () => {
 		const { getByTestId } = renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
 		await flushPromises();

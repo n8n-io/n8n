@@ -358,7 +358,7 @@ export function getProjects(): Project[] {
 		projects.push({
 			name: 'helm',
 			testDir: './tests/helm',
-			grep: /@cell:HLM-/,
+			grep: /@cell:HL[MV]-/,
 			workers: 1,
 			// Exceeds the 420s extended K3s startup budget (multi-main / s3) plus test and cleanup time.
 			timeout: 540_000,
