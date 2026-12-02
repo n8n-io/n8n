@@ -133,12 +133,10 @@ function globalConfigStub(
 		maxExecutionTimeout?: number;
 		diagnosticsEnabled?: boolean;
 		activityLogEnabled?: boolean;
-		publicApiDisabled?: boolean;
 	} = {},
 ): ConstructorParameters<typeof InstanceAiAdapterService>[1] {
 	return {
 		activityLog: { enabled: overrides.activityLogEnabled ?? true },
-		publicApi: { disabled: overrides.publicApiDisabled ?? false },
 		ai: { allowSendingParameterValues: overrides.allowSendingParameterValues ?? false },
 		diagnostics: { enabled: overrides.diagnosticsEnabled ?? false },
 		executions: {
@@ -2936,7 +2934,6 @@ function createWorkflowAdapterForTests(overrides?: {
 	foldersLicensed?: boolean;
 	teamProjectsLicensed?: boolean;
 	apiDisabledByLicense?: boolean;
-	apiDisabledByConfig?: boolean;
 	branchReadOnly?: boolean;
 	sharingEnabled?: boolean;
 	folderExploration?: boolean;
@@ -3051,7 +3048,6 @@ function createWorkflowAdapterForTests(overrides?: {
 		globalConfigStub({
 			allowSendingParameterValues: overrides?.allowSendingParameterValues ?? true,
 			maxExecutionTimeout: overrides?.maxExecutionTimeout,
-			publicApiDisabled: overrides?.apiDisabledByConfig,
 		}),
 		mockWorkflowService as unknown as WorkflowService,
 		mockWorkflowFinderService as unknown as ConstructorParameters<
@@ -5661,15 +5657,6 @@ describe('license-gated features', () => {
 				const { context } = createWorkflowAdapterForTests({
 					...allLicensed,
 					apiDisabledByLicense: true,
-				});
-
-				expect(context.licenseHints).toEqual([expect.stringContaining('n8n API')]);
-			});
-
-			it('includes a hint when the config disables the n8n API', () => {
-				const { context } = createWorkflowAdapterForTests({
-					...allLicensed,
-					apiDisabledByConfig: true,
 				});
 
 				expect(context.licenseHints).toEqual([expect.stringContaining('n8n API')]);

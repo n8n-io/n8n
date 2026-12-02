@@ -1,4 +1,4 @@
-import { LicenseState, Logger } from '@n8n/backend-common';
+import { Logger } from '@n8n/backend-common';
 import { testDb } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import type { AuthenticatedRequest, User } from '@n8n/db';
@@ -18,7 +18,6 @@ import { mock } from 'vitest-mock-extended';
 
 import { TOKEN_EXCHANGE_ISSUER } from '@/modules/token-exchange/token-exchange.types';
 import { createOwnerWithApiKey } from '@test-integration/db/users';
-import { LicenseMocker } from '@test-integration/license';
 import { retryUntil } from '@test-integration/retry-until';
 
 import { ApiKeyAuthStrategy } from '../api-key-auth.strategy';
@@ -64,7 +63,6 @@ let strategy: ApiKeyAuthStrategy;
 describe('ApiKeyAuthStrategy', () => {
 	beforeAll(async () => {
 		await testDb.init();
-		new LicenseMocker().mockLicenseState(Container.get(LicenseState));
 		jwtService = Container.get(JwtService);
 		strategy = new ApiKeyAuthStrategy(
 			Container.get(ApiKeyRepository),
