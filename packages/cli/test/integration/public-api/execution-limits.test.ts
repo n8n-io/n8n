@@ -70,7 +70,6 @@ describe('Public API /api/v1/execution-limits/instance', () => {
 		expect(response.body).toEqual({
 			periodUnit: 'month',
 			maxExecutions: null,
-			defaultProjectMaxExecutions: null,
 		});
 	});
 
@@ -78,14 +77,12 @@ describe('Public API /api/v1/execution-limits/instance', () => {
 		const write = await testServer.publicApiAgentFor(admin).put(INSTANCE_PATH).send({
 			periodUnit: 'day',
 			maxExecutions: 100_000,
-			defaultProjectMaxExecutions: 10_000,
 		});
 
 		expect(write.statusCode).toBe(200);
 		expect(write.body).toEqual({
 			periodUnit: 'day',
 			maxExecutions: 100_000,
-			defaultProjectMaxExecutions: 10_000,
 		});
 
 		const read = await testServer.publicApiAgentFor(admin).get(INSTANCE_PATH);
@@ -98,15 +95,17 @@ describe('Public API /api/v1/execution-limits/instance', () => {
 	});
 
 	test.each([
-		['missing periodUnit', { maxExecutions: 100, defaultProjectMaxExecutions: null }],
-		['missing maxExecutions', { periodUnit: 'month', defaultProjectMaxExecutions: null }],
-		['missing defaultProjectMaxExecutions', { periodUnit: 'month', maxExecutions: 100 }],
+		['missing periodUnit', { maxExecutions: 100 }],
+		['missing maxExecutions', { periodUnit: 'month' }],
+		[
+			'removed defaultProjectMaxExecutions field',
+			{ periodUnit: 'month', maxExecutions: 100, defaultProjectMaxExecutions: null },
+		],
 		[
 			'extra unknown field',
 			{
 				periodUnit: 'month',
 				maxExecutions: 100,
-				defaultProjectMaxExecutions: null,
 				unknownField: true,
 			},
 		],
@@ -114,23 +113,6 @@ describe('Public API /api/v1/execution-limits/instance', () => {
 		const response = await testServer.publicApiAgentFor(owner).put(INSTANCE_PATH).send(body);
 
 		expect(response.statusCode).toBe(400);
-	});
-
-	test('rejects defaultProjectMaxExecutions above maxExecutions with 400 and changes nothing', async () => {
-		const response = await testServer.publicApiAgentFor(owner).put(INSTANCE_PATH).send({
-			periodUnit: 'month',
-			maxExecutions: 100,
-			defaultProjectMaxExecutions: 101,
-		});
-
-		expect(response.statusCode).toBe(400);
-
-		const current = await testServer.publicApiAgentFor(owner).get(INSTANCE_PATH);
-		expect(current.body).toEqual({
-			periodUnit: 'month',
-			maxExecutions: null,
-			defaultProjectMaxExecutions: null,
-		});
 	});
 
 	test('rejects unauthenticated requests with 401', async () => {
@@ -142,7 +124,6 @@ describe('Public API /api/v1/execution-limits/instance', () => {
 				await testServer.publicApiAgentWithoutApiKey().put(INSTANCE_PATH).send({
 					periodUnit: 'month',
 					maxExecutions: null,
-					defaultProjectMaxExecutions: null,
 				})
 			).statusCode,
 		).toBe(401);
@@ -157,7 +138,6 @@ describe('Public API /api/v1/execution-limits/instance', () => {
 				await testServer.publicApiAgentFor(unscopedOwner).put(INSTANCE_PATH).send({
 					periodUnit: 'month',
 					maxExecutions: 100,
-					defaultProjectMaxExecutions: null,
 				})
 			).statusCode,
 		).toBe(403);
@@ -168,7 +148,6 @@ describe('Public API /api/v1/execution-limits/instance', () => {
 				await testServer.publicApiAgentFor(member).put(INSTANCE_PATH).send({
 					periodUnit: 'month',
 					maxExecutions: 100,
-					defaultProjectMaxExecutions: null,
 				})
 			).statusCode,
 		).toBe(403);
@@ -182,7 +161,6 @@ describe('Public API /api/v1/execution-limits/instance', () => {
 				await testServer.publicApiAgentFor(readOnlyOwner).put(INSTANCE_PATH).send({
 					periodUnit: 'month',
 					maxExecutions: 100,
-					defaultProjectMaxExecutions: null,
 				})
 			).statusCode,
 		).toBe(403);
@@ -197,7 +175,6 @@ describe('Public API /api/v1/execution-limits/instance', () => {
 				await testServer.publicApiAgentFor(owner).put(INSTANCE_PATH).send({
 					periodUnit: 'month',
 					maxExecutions: 100,
-					defaultProjectMaxExecutions: null,
 				})
 			).statusCode,
 		).toBe(403);
@@ -212,7 +189,6 @@ describe('Public API /api/v1/execution-limits/instance', () => {
 				await testServer.publicApiAgentFor(owner).put(INSTANCE_PATH).send({
 					periodUnit: 'month',
 					maxExecutions: 100,
-					defaultProjectMaxExecutions: null,
 				})
 			).statusCode,
 		).toBe(503);

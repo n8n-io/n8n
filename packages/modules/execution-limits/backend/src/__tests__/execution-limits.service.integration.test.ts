@@ -84,12 +84,11 @@ describe('ExecutionLimitsService', () => {
 		it('keeps the settings that a change does not name', async () => {
 			await service.updateSettings({ periodUnit: 'week', instanceMaxExecutions: 1000 }, USER_ID);
 
-			await service.updateSettings({ defaultProjectMaxExecutions: 50 }, USER_ID);
+			await service.updateSettings({ instanceMaxExecutions: 500 }, USER_ID);
 
 			expect(await service.getSettings()).toEqual({
 				periodUnit: 'week',
-				instanceMaxExecutions: 1000,
-				defaultProjectMaxExecutions: 50,
+				instanceMaxExecutions: 500,
 			});
 		});
 
@@ -113,25 +112,37 @@ describe('ExecutionLimitsService', () => {
 			expect(await readAuditRows()).toHaveLength(1);
 		});
 
-		it('rejects a default limit for new projects above the instance limit', async () => {
-			await service.updateSettings(
-				{
-					instanceMaxExecutions: 100,
-					defaultProjectMaxExecutions: 100,
-				},
-				USER_ID,
+		const saveRowOfOlderVersion = async () =>
+			await Container.get(SettingsRepository).upsertByKey(
+				'features.executionLimits',
+				JSON.stringify({
+					periodUnit: 'week',
+					instanceMaxExecutions: 1000,
+					defaultProjectMaxExecutions: 50,
+				}),
+				false,
+				{},
 			);
 
-			await expect(
-				service.updateSettings({ defaultProjectMaxExecutions: 101 }, USER_ID),
-			).rejects.toThrow(BadRequestError);
-			await expect(service.updateSettings({ instanceMaxExecutions: 99 }, USER_ID)).rejects.toThrow(
-				BadRequestError,
-			);
+		it('reads a row that an older version saved with a default project limit', async () => {
+			await saveRowOfOlderVersion();
 
-			expect(await service.getSettings()).toMatchObject({
-				instanceMaxExecutions: 100,
-				defaultProjectMaxExecutions: 100,
+			const settings = await service.getSettings();
+
+			expect(settings).toEqual({ periodUnit: 'week', instanceMaxExecutions: 1000 });
+			expect(settings).not.toHaveProperty('defaultProjectMaxExecutions');
+		});
+
+		it('saves a change on top of a row that has a default project limit, without that key', async () => {
+			await saveRowOfOlderVersion();
+
+			const saved = await service.updateSettings({ instanceMaxExecutions: 500 }, USER_ID);
+
+			expect(saved).toEqual({ periodUnit: 'week', instanceMaxExecutions: 500 });
+			const row = await Container.get(SettingsRepository).findByKey('features.executionLimits');
+			expect(JSON.parse(row?.value ?? '{}')).toEqual({
+				periodUnit: 'week',
+				instanceMaxExecutions: 500,
 			});
 		});
 	});

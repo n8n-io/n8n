@@ -2,18 +2,6 @@ import { executionLimitSettingsSchema, type ExecutionLimitSettings } from '@n8n/
 
 import type { ExecutionLimitChange, PolicyContent, ProjectPolicy } from './execution-limits.types';
 
-/** A default limit for new projects equal to the instance limit is allowed. */
-export function isDefaultProjectLimitAboveInstanceLimit({
-	instanceMaxExecutions,
-	defaultProjectMaxExecutions,
-}: ExecutionLimitSettings): boolean {
-	return (
-		instanceMaxExecutions !== null &&
-		defaultProjectMaxExecutions !== null &&
-		defaultProjectMaxExecutions > instanceMaxExecutions
-	);
-}
-
 /** A maximum equal to the instance limit is allowed. No maximum is never above it. */
 export function isAboveInstanceLimit(
 	maxExecutions: number | null,

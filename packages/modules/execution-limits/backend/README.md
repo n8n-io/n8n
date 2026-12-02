@@ -58,8 +58,7 @@ writes yet, so these writes add no audit row and emit no event.
 - Only a team project can get a policy. A personal project is rejected.
 - A `null` maximum is no limit. A maximum cannot be above the instance limit. A lower
   instance limit is accepted later, and the policy stays as it is.
-- A new team project gets no policy. The settings still store `defaultProjectMaxExecutions`,
-  but a new project does not get it.
+- A new team project gets no policy.
 - A deleted policy removes its assignments.
 - A write that changes the policy of a project locks the project row before the settings
   row. A project delete takes them in the same order, so the two cannot deadlock.

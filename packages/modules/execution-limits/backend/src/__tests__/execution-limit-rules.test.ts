@@ -2,32 +2,11 @@ import {
 	diffLimitSettings,
 	findRemovedAssignments,
 	isAboveInstanceLimit,
-	isDefaultProjectLimitAboveInstanceLimit,
 	isLowerLimit,
 	isSamePolicy,
 	resolveProjectPolicies,
 } from '../execution-limit-rules';
 import type { ProjectPolicy } from '../execution-limits.types';
-
-describe('isDefaultProjectLimitAboveInstanceLimit', () => {
-	it.each([
-		[100, 101, true],
-		[100, 100, false],
-		[null, 101, false],
-		[100, null, false],
-	])(
-		'with instance limit %s and default %s returns %s',
-		(instanceMaxExecutions, defaultProjectMaxExecutions, expected) => {
-			const settings = {
-				periodUnit: 'month' as const,
-				instanceMaxExecutions,
-				defaultProjectMaxExecutions,
-			};
-
-			expect(isDefaultProjectLimitAboveInstanceLimit(settings)).toBe(expected);
-		},
-	);
-});
 
 describe('isAboveInstanceLimit', () => {
 	it.each([
@@ -47,11 +26,10 @@ describe('diffLimitSettings', () => {
 	const before = {
 		periodUnit: 'month' as const,
 		instanceMaxExecutions: 100,
-		defaultProjectMaxExecutions: null,
 	};
 
 	it('returns one change for each setting with a new value', () => {
-		const after = { ...before, periodUnit: 'week' as const, instanceMaxExecutions: null };
+		const after = { periodUnit: 'week' as const, instanceMaxExecutions: null };
 
 		expect(diffLimitSettings(before, after)).toEqual([
 			{ projectId: null, field: 'periodUnit', oldValue: 'month', newValue: 'week' },
