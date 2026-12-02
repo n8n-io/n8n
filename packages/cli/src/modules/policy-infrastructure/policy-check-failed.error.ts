@@ -25,10 +25,13 @@ export class PolicyCheckFailedError extends OperationalError {
 	}
 }
 
-export function isPolicyCheckFailure(error: unknown): boolean {
+export function isPolicyCheckFailure(
+	error: unknown,
+): error is Pick<PolicyCheckFailedError, 'meta' | 'message'> {
 	return (
 		typeof error === 'object' &&
 		error !== null &&
+		Object.hasOwn(error, 'isPolicyCheckFailure') &&
 		'isPolicyCheckFailure' in error &&
 		error.isPolicyCheckFailure === true
 	);

@@ -157,6 +157,11 @@ export class Execute extends BaseCommand<z.infer<typeof flagsSchema>> {
 	}
 
 	async catch(error: Error) {
+		if (isPolicyCheckFailure(error)) {
+			this.logger.error(
+				`Correlation IDs of the failed policy checks: ${error.meta.correlationIds.join(', ')}`,
+			);
+		}
 		if (isRefusal(error)) return;
 
 		this.logger.error('Error executing workflow. See log messages for details.');

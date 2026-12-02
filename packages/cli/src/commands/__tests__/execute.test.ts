@@ -13,7 +13,7 @@ import {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { ErrorReporter } from 'n8n-core';
-import type { INode, IRun } from 'n8n-workflow';
+import type { ExecutionError, INode, IRun } from 'n8n-workflow';
 import { Expression } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
@@ -146,28 +146,61 @@ test('should start a task runner and the policy modules', async () => {
 const violation = new PolicyViolationError([
 	{ kind: 'execution-limit', checkId: 'execution-limit', message: 'The limit is reached' },
 ]);
-const checkFailure = new PolicyCheckFailedError('executionAdmission', ['correlation-1']);
+const checkFailure = new PolicyCheckFailedError('executionAdmission', [
+	'correlation-1',
+	'correlation-2',
+]);
+const checkFailureLines = [
+	'Correlation IDs of the failed policy checks: correlation-1, correlation-2',
+	checkFailure.message,
+];
+
+const rethrownByRun = async (error: Error) => {
+	workflowRepository.findOneBy.mockResolvedValue(
+		mock<WorkflowEntity>({ id: '123', nodes: [{ type: 'n8n-nodes-base.manualTrigger' }] }),
+	);
+	ownershipService.getInstanceOwner.mockResolvedValue(mock<User>({ id: '123' }));
+	ownershipService.getWorkflowProjectCached.mockResolvedValue(
+		mock<Project>({ id: 'project-id-1', name: 'Mock Project' }),
+	);
+	workflowRunner.run.mockResolvedValue('123');
+	activeExecutions.getPostExecutePromise.mockResolvedValue(
+		mock<IRun>({ data: { resultData: { error: error as ExecutionError } } }),
+	);
+	const cmd = new Execute();
+	// @ts-expect-error Protected property
+	cmd.flags = { id: '123' };
+
+	return await cmd.run().then(
+		() => {
+			throw new Error('Expected the run to throw');
+		},
+		(thrown: Error) => thrown,
+	);
+};
 
 test.each([
-	['a policy violation', violation],
+	['a policy violation', async () => violation, [violation.message]],
 	[
 		'a policy violation rethrown by the run',
-		{ ...violation, message: violation.message, stack: violation.stack } as Error,
+		async () => await rethrownByRun(violation),
+		[violation.message],
 	],
-	['a failed policy check', checkFailure],
+	['a failed policy check', async () => checkFailure, checkFailureLines],
 	[
 		'a failed policy check rethrown by the run',
-		{ ...checkFailure, message: checkFailure.message, stack: checkFailure.stack } as Error,
+		async () => await rethrownByRun(checkFailure),
+		checkFailureLines,
 	],
-])('logs only the message of %s once, without the stack', async (_label, error) => {
+])('logs %s once, without the stack', async (_label, getError, expectedLines) => {
+	const error = await getError();
 	logger.error.mockClear();
 	const command = new Execute();
 
 	await command.catch(error);
 	await command.finally(error);
 
-	expect(logger.error).toHaveBeenCalledExactlyOnceWith(error.message);
-	expect(logger.error).not.toHaveBeenCalledWith(error.stack);
+	expect(logger.error.mock.calls.map(([line]) => line)).toEqual(expectedLines);
 });
 
 describe('code execution backend', () => {
