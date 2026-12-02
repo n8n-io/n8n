@@ -1228,14 +1228,14 @@ describe('run', () => {
 		});
 
 		function arrangeRun() {
-			// Another execution of the workflow saves its static data while add() waits.
+			// Another execution of the workflow saves its static data while the run waits for its slot.
 			let storedStaticData: IDataObject = { global: { counter: 1 } };
 			const activeExecutions = Container.get(ActiveExecutions);
 			spies.push(
 				vi
 					.spyOn(Container.get(WorkflowStaticDataService), 'getStaticDataById')
 					.mockImplementation(async () => storedStaticData),
-				vi.spyOn(activeExecutions, 'add').mockImplementation(async () => {
+				vi.spyOn(activeExecutions, 'addNewRun').mockImplementation(async () => {
 					storedStaticData = { global: { counter: 2 } };
 					return '1';
 				}),
@@ -1286,7 +1286,10 @@ describe('run', () => {
 				nodeTypes: mock(),
 				staticData: { global: { counter: 1 } },
 			});
-			vi.spyOn(Container.get(WorkflowPreExecute), 'run').mockResolvedValueOnce(prebuiltWorkflow);
+			vi.spyOn(Container.get(WorkflowPreExecute), 'run').mockResolvedValueOnce({
+				admission: mock(),
+				workflow: prebuiltWorkflow,
+			});
 
 			await runner.run(data, true);
 

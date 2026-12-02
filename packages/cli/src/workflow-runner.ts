@@ -588,7 +588,7 @@ export class WorkflowRunner {
 		// queue/local decision because a worker cannot write to it.
 		const heartbeat = this.setupV1StreamingHeartbeat(data);
 
-		// add() can wait for a concurrency slot, and the execution before this one
+		// Registering the run can wait for a concurrency slot, and the execution before this one
 		// can save static data during that wait. Read it again, also for new executions.
 		const shouldReloadStaticData = loadStaticData === true;
 
