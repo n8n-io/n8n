@@ -30,6 +30,7 @@ import { InboxService } from '@/modules/inbox/inbox.service';
 import { isApiKeyAuthEnabled } from '@/public-api';
 import { PushConfig } from '@/push/push.config';
 import { OwnershipService } from '@/services/ownership.service';
+import { isServiceAccountsFeatureEnabled } from '@/services/service-accounts-flag';
 import { getSamlLoginLabel, getCurrentAuthenticationMethod } from '@/sso.ee/sso-helpers';
 import { UserManagementMailer } from '@/user-management/email';
 import { resolveFrontendHealthEndpointPath } from '@/utils/health-endpoint.util';
@@ -446,6 +447,9 @@ export class FrontendService {
 			workerPools: {
 				enabled: false,
 			},
+			serviceAccounts: {
+				enabled: false,
+			},
 			evaluation: {
 				quota: this.licenseState.getMaxWorkflowsWithEvaluations(),
 				collectionsEnabled: this.globalConfig.evaluation.collectionsEnabled,
@@ -699,6 +703,7 @@ export class FrontendService {
 
 		// Refresh environment feature flags
 		this.settings.envFeatureFlags = this.collectEnvFeatureFlags();
+		this.settings.serviceAccounts.enabled = isServiceAccountsFeatureEnabled();
 
 		return this.settings;
 	}

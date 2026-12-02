@@ -100,6 +100,10 @@ const props = defineProps<{
 	thinkingLabel?: string;
 	/** Replaces the generic "Session stopped" of a stopped turn. The Assistant sets it. */
 	stoppedLabel?: string;
+	/** The chat runs in test mode. */
+	testRun?: boolean;
+	/** The open card that the panel shows in place of the composer. */
+	dockedToolCallId?: string;
 }>();
 
 const emit = defineEmits<{
@@ -181,11 +185,13 @@ function externalWaitPlatform(tc: ToolCall): string | undefined {
 }
 
 /**
- * Tool approvals replace the composer. Answered chat cards collapse into
- * their tool-step summary. Display-only cards remain in the conversation.
+ * Tool approvals and docked cards replace the composer. Answered chat cards
+ * collapse into their tool-step summary. Display-only cards remain in the
+ * conversation.
  */
 function shouldRenderInteractive(payload: InteractivePayload): boolean {
 	if (payload.toolName === APPROVAL_TOOL_NAME) return false;
+	if (payload.toolCallId === props.dockedToolCallId) return false;
 	if (!payload.resolvedAt) return !!payload.runId;
 	return payload.toolName === N8N_CHAT_ACTION_TOOL_NAME && !isAwaitingCard(payload.input.card);
 }
@@ -307,8 +313,8 @@ const tailSummaryId = computed(() => {
 interface GroupToolCalls {
 	/** Calls that render as default tool steps. */
 	steps: ToolCall[];
-	/** Finished calls that a host extension renders after the steps: in place of a step, or as a step footer. */
-	hostResults: Array<{ toolCall: ToolCall; renderer: AgentsChatToolResultRenderer }>;
+	/** Finished calls that a host extension renders after the steps: in place of a step, or as a footer. */
+	hostResults: Array<{ key: string; toolCall: ToolCall; renderer: AgentsChatToolResultRenderer }>;
 }
 
 const NO_GROUP_TOOL_CALLS: GroupToolCalls = { steps: [], hostResults: [] };
@@ -331,14 +337,13 @@ const toolCallsByGroupId = computed(() => {
 		for (const toolCall of toolCalls) {
 			const renderer =
 				extensions.length > 0 ? findToolResultRenderer(toolCall, extensions) : undefined;
-			if (renderer) {
-				split.hostResults.push({ toolCall, renderer });
-				continue;
-			}
-			split.steps.push(toolCall);
+			const { toolCallId } = toolCall;
+			if (renderer) split.hostResults.push({ key: `result-${toolCallId}`, toolCall, renderer });
+			else split.steps.push(toolCall);
 			const footer =
 				extensions.length > 0 ? findToolFooterRenderer(toolCall, extensions) : undefined;
-			if (footer) split.hostResults.push({ toolCall, renderer: footer });
+			if (footer)
+				split.hostResults.push({ key: `footer-${toolCallId}`, toolCall, renderer: footer });
 		}
 		byGroupId.set(group.id, split);
 	}
@@ -739,11 +744,12 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:dismissed-tool-call-ids="dismissedFixToolCallIds"
 						:execution-id="group.executionId"
 						:host-events="getGroupHostEventItems(group.id).toolCalls"
+						:test-run="testRun"
 						@fix-with-assistant="onFixWithAssistant(group, $event)"
 					/>
 					<div
 						v-for="result in getGroupToolCalls(group.id).hostResults"
-						:key="`result-${result.toolCall.toolCallId}`"
+						:key="result.key"
 						:class="$style.toolResult"
 						data-testid="agent-chat-host-tool-result"
 					>
@@ -897,11 +903,12 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:dismissed-tool-call-ids="dismissedFixToolCallIds"
 						:execution-id="group.message.executionId"
 						:host-events="getGroupHostEventItems(group.id).toolCalls"
+						:test-run="testRun"
 						@fix-with-assistant="onFixWithAssistant(group, $event)"
 					/>
 					<div
 						v-for="result in getGroupToolCalls(group.id).hostResults"
-						:key="`result-${result.toolCall.toolCallId}`"
+						:key="result.key"
 						:class="$style.toolResult"
 						data-testid="agent-chat-host-tool-result"
 					>

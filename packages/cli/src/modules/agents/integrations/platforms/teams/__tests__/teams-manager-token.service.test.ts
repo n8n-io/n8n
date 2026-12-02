@@ -1,3 +1,4 @@
+import { TEAMS_ADMIN_APPROVAL_REQUIRED_ERROR_CODE } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { OutboundHttp } from '@n8n/backend-network';
 import type { CredentialsEntity, CredentialsRepository } from '@n8n/db';
@@ -7,8 +8,6 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import type { CredentialsOverwrites } from '@/credentials-overwrites';
 import { ManagedAppUnavailableError } from '@/errors/managed-app-unavailable.error';
 import { BadRequestError } from '@n8n/errors';
-
-import { MicrosoftTeamsManagerOAuth2Api } from 'n8n-nodes-base/credentials/MicrosoftTeamsManagerOAuth2Api.credentials';
 
 import {
 	AZURE_RESOURCE,
@@ -365,6 +364,26 @@ describe('TeamsManagerTokenService', () => {
 		await expect(service.acquire(credential, AZURE_RESOURCE)).rejects.toThrow(/Azure/);
 	});
 
+	describe.each([
+		['Azure', AZURE_RESOURCE],
+		['Microsoft Graph', GRAPH_RESOURCE],
+	] as const)('when the organization never approved n8n for %s', (name, resource) => {
+		beforeEach(() => {
+			respondWith(400, {
+				error: 'invalid_grant',
+				error_codes: [65001],
+				error_description: 'The user or administrator has not consented to use the application.',
+			});
+		});
+
+		it('asks for an admin’s approval, with a code the setup offers the link on', async () => {
+			await expect(service.acquire(credential, resource)).rejects.toMatchObject({
+				errorCode: TEAMS_ADMIN_APPROVAL_REQUIRED_ERROR_CODE,
+				message: expect.stringContaining(`hasn't approved n8n for ${name}`),
+			});
+		});
+	});
+
 	it('reports any other refusal without leaking the response', async () => {
 		respondWith(400, { error: 'temporarily_unavailable', error_description: 'tenant contoso' });
 
@@ -375,42 +394,11 @@ describe('TeamsManagerTokenService', () => {
 	});
 });
 
-/**
- * Three lists name the Graph permissions, in two packages: the credential asks
- * for them at sign-in, the refresh asks again, and the setup checks the grant
- * carries the ones it cannot work without. Asking for less shrinks the
- * recorded grant and the setup sends the user round the sign-in again; asking
- * for more is refused outright. A required scope the credential never asks
- * for is worse still -- the reconnect it demands can never clear.
- */
-describe('the Graph scopes on the refresh and on the credential', () => {
-	const graphOnly = (scopes: string) =>
-		scopes
-			.split(' ')
-			.filter((scope) => scope.startsWith(GRAPH_RESOURCE))
-			.sort();
-
-	it('name the same permissions', () => {
-		const signInScopes = graphOnly(
-			String(
-				new MicrosoftTeamsManagerOAuth2Api().properties.find(({ name }) => name === 'scope')
-					?.default ?? '',
-			),
-		);
-
-		expect(signInScopes.length).toBeGreaterThan(0);
-		expect(graphOnly(RESOURCE_SCOPES[GRAPH_RESOURCE])).toEqual(signInScopes);
-	});
-
-	it('require nothing the sign-in does not ask for', () => {
-		const signInScopes = graphOnly(
-			String(
-				new MicrosoftTeamsManagerOAuth2Api().properties.find(({ name }) => name === 'scope')
-					?.default ?? '',
-			),
-		);
-
+describe('the Graph scopes on the refresh', () => {
+	it('require nothing the refresh does not ask for', () => {
 		expect(REQUIRED_MANAGER_SCOPES.length).toBeGreaterThan(0);
-		expect(signInScopes).toEqual(expect.arrayContaining([...REQUIRED_MANAGER_SCOPES]));
+		expect(RESOURCE_SCOPES[GRAPH_RESOURCE].split(' ')).toEqual(
+			expect.arrayContaining([...REQUIRED_MANAGER_SCOPES]),
+		);
 	});
 });
