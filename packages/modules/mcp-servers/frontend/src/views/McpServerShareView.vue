@@ -142,6 +142,7 @@ const signInHref = computed(
 						{{ i18n.baseText('mcpServers.share.heading', { interpolate: { name: share.name } }) }}
 					</N8nHeading>
 					<N8nText color="text-light" data-test-id="mcp-share-who">
+						{{ i18n.baseText('mcpServers.share.kind') }}
 						<I18nT
 							v-if="share.projectType === 'team' || share.projectName"
 							:keypath="

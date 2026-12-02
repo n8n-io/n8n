@@ -95,7 +95,7 @@ describe('McpServerShareView', () => {
 			expect(screen.getByTestId('mcp-share-host-lock')).toBeInTheDocument();
 			expect(screen.getAllByDisplayValue(SERVER_URL)).toHaveLength(1);
 			expect(screen.getByTestId('mcp-share-who')).toHaveTextContent(
-				'Only members of the Marketing project can connect.',
+				'An MCP server on n8n. Only members of the Marketing project can connect.',
 			);
 			expect(screen.getByTestId('mcp-share-who').querySelector('strong')).toHaveTextContent(
 				'Marketing',
