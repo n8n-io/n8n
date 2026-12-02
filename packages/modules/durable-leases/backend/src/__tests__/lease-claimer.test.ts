@@ -43,10 +43,10 @@ describe('LeaseClaimer', () => {
 
 	const heldLeases = () => hold.mock.calls.map(([lease]) => lease);
 
-	const build = (claimPollJitterRatio = JITTER_RATIO) =>
+	const build = (claimPollJitterRatio = JITTER_RATIO, maxFailedStarts: number | null = 5) =>
 		new LeaseClaimer({
 			kind: 'test-kind',
-			maxFailedStarts: 5,
+			maxFailedStarts,
 			config: {
 				claimPollMs: POLL_MS,
 				claimPollJitterRatio,
@@ -115,6 +115,17 @@ describe('LeaseClaimer', () => {
 				{},
 			);
 			expect(txRunner.run).not.toHaveBeenCalled();
+		});
+
+		it('passes no attempt limit when the kind has none', async () => {
+			claimer = build(JITTER_RATIO, null);
+
+			await startAndPoll();
+
+			expect(leases.hasClaimableWithoutLocking).toHaveBeenCalledWith(
+				expect.objectContaining({ maxFailedStartAttempts: null }),
+				{},
+			);
 		});
 
 		it('runs no round while there is no session', async () => {
@@ -330,6 +341,21 @@ describe('LeaseClaimer', () => {
 			});
 			expect(second).toMatchObject({ kind: 'test-kind', key: 'b', fencingToken: 12 });
 			expect(first.signal.aborted).toBe(false);
+		});
+
+		it('starts no holder and polls again when the assignment fails', async () => {
+			leases.lockAndFetchClaimable.mockResolvedValue([row('a')]);
+			leases.assignToSession.mockRejectedValueOnce(new Error('database unavailable'));
+
+			await startAndPoll('session-1', POLL_MS * 2.5);
+
+			expect(kinds.advanceTokenCounter).toHaveBeenCalledTimes(1);
+			expect(hold).not.toHaveBeenCalled();
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Lease claim round failed',
+				expect.objectContaining({ kind: 'test-kind' }),
+			);
+			expect(leases.hasClaimableWithoutLocking).toHaveBeenCalledTimes(2);
 		});
 
 		it.each([
