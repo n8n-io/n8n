@@ -11,6 +11,7 @@ import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { createWorkflow } from './mock.utils';
 import { getWorkflowDetails, createWorkflowDetailsTool } from '../tools/get-workflow-details.tool';
+import { workflowDetailsOutputSchema } from '../tools/schemas';
 import { getTriggerDetails } from '../tools/webhook-utils';
 
 vi.mock('../tools/webhook-utils', () => ({
@@ -294,6 +295,26 @@ describe('get-workflow-details MCP tool', () => {
 
 				expect(payload.workflow.pinnedItemCounts).toBeUndefined();
 				expect(payload.workflow.pinData).toBeUndefined();
+			});
+
+			test('skips stored pin values that are not lists of items', async () => {
+				const storedPinData = {
+					...pinData,
+					Empty: null,
+					Single: { json: { id: 'fx-19' } },
+					Mixed: [{ json: { id: 'fx-20' } }, null, 'text'],
+				} as unknown as WorkflowEntity['pinData'];
+
+				const payload = await getDetails(createWorkflow({ pinData: storedPinData }), {
+					includePinData: true,
+				});
+
+				expect(payload.workflow.pinnedItemCounts).toEqual({ Fixture: 2, Mixed: 1 });
+				expect(payload.workflow.pinData).toEqual({
+					...pinData,
+					Mixed: [{ json: { id: 'fx-20' } }],
+				});
+				expect(() => workflowDetailsOutputSchema.parse(payload)).not.toThrow();
 			});
 		});
 

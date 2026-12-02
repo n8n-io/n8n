@@ -1,4 +1,5 @@
 import type { User } from '@n8n/db';
+import { isRecord } from '@n8n/utils/is-record';
 import { isTriggerNodeType, type INode, type INodeTypes } from 'n8n-workflow';
 import z from 'zod';
 
@@ -81,6 +82,21 @@ const toActiveVersionSummary = (workflow: FoundWorkflow) => {
 		connections: workflow.activeVersion.connections ?? {},
 		nodeGroups: toNodeGroupSummary(workflow.activeVersion.nodeGroups ?? [], publishedNodes),
 	};
+};
+
+/**
+ * The write paths check only the size of stored pin data, so a workflow saved
+ * through the API or an import can hold a value that is not a list of items.
+ * Skip such values and items, so that the tool still returns the workflow.
+ */
+const toReadablePinData = (pinData: unknown) => {
+	if (!isRecord(pinData)) return {};
+	const readable: Record<string, Array<Record<string, unknown>>> = {};
+	for (const [nodeName, items] of Object.entries(pinData)) {
+		if (!Array.isArray(items)) continue;
+		readable[nodeName] = items.filter(isRecord);
+	}
+	return readable;
 };
 
 const outputSchema = workflowDetailsOutputSchema.shape satisfies z.ZodRawShape;
@@ -259,7 +275,7 @@ export async function getWorkflowDetails(
 		}
 	}
 
-	const pinData = workflow.pinData ?? {};
+	const pinData = toReadablePinData(workflow.pinData);
 	const pinnedItemCounts = Object.fromEntries(
 		Object.entries(pinData).map(([nodeName, items]) => [nodeName, items.length]),
 	);
