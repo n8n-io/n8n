@@ -171,6 +171,7 @@ export class HttpRunRegistry {
 				lookups: profile.lookups,
 				finalize: profile.finalize,
 				opaqueIds: profile.opaqueIds,
+				partialRead: profile.partialRead,
 				seeded: state?.seeded,
 			});
 			let facts: Promise<Record<string, string>> | undefined;

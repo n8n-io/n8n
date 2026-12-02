@@ -1,6 +1,7 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
 import { HttpGuardRouter, type HttpGuardRouterDeps } from '../http-router';
+import { GOOGLE_SHEETS_PROFILE } from '../google-sheets-profile';
 import { GMAIL_PROFILE } from '../http-profiles';
 import type { McpCaller } from '../mcp-upstream';
 import type { CapturedRequest } from '../network';
@@ -412,6 +413,20 @@ describe('HttpGuardRouter ids that a write only echoes', () => {
 		upstream.callTool.mockClear();
 
 		await router.handle(request('GET', `${LIST}/${REAL}`));
+
+		expect(upstream.callTool).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not take the id before a custom method of the path as an id of the gym', async () => {
+		const host = 'sheets.googleapis.com';
+		const { router, upstream, gym } = setup({ profile: GOOGLE_SHEETS_PROFILE });
+		gym.callTool.mockResolvedValue(result({ spreadsheetId: REAL }));
+		await router.handle(
+			request('POST', `/v4/spreadsheets/${REAL}:batchUpdate`, { requests: [] }, host),
+		);
+		upstream.callTool.mockClear();
+
+		await router.handle(request('GET', `/v4/spreadsheets/${REAL}`, undefined, host));
 
 		expect(upstream.callTool).toHaveBeenCalledTimes(1);
 	});
