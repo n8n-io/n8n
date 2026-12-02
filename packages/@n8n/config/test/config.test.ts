@@ -762,6 +762,12 @@ describe('GlobalConfig', () => {
 			mfaEnforcedEnabled: false,
 			personalSpacePublishingEnabled: true,
 			personalSpaceSharingEnabled: true,
+<<<<<<< HEAD
+=======
+			workflowReviewsEnabled: false,
+			workflowReviewsAlwaysRequired: false,
+			dataRedactionEnforcementScope: 'none',
+>>>>>>> f5e5d7fe (feat(core): Manage the data redaction enforcement scope with an environment variable (#45932))
 			samlMetadata: '',
 			samlMetadataUrl: '',
 			samlLoginEnabled: false,
