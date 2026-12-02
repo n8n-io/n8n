@@ -51,6 +51,40 @@ describe('dataTable', () => {
 	let project1: Project;
 	let project2: Project;
 
+	describe('CSV export', () => {
+		it('streams keyset pages and excludes rows inserted after export starts', async () => {
+			const { id: dataTableId } = await dataTableService.createDataTable(project1.id, {
+				name: 'CSV export',
+				columns: [{ name: 'value', type: 'string' }],
+			});
+			const rows = Array.from({ length: 205 }, (_, index) => ({ value: `row-${index + 1}` }));
+			const ids = await dataTableService.insertRows(dataTableId, project1.id, rows, 'id');
+			await dataTableService.deleteRows(dataTableId, project1.id, {
+				filter: {
+					type: 'or',
+					filters: [
+						{ columnName: 'id', condition: 'eq', value: ids[2].id },
+						{ columnName: 'id', condition: 'eq', value: ids[103].id },
+					],
+				},
+			});
+
+			const { csvStream } = await dataTableService.generateDataTableCsv(dataTableId, project1.id);
+			await dataTableService.insertRows(dataTableId, project1.id, [{ value: 'late-row' }], 'id');
+
+			const chunks: Buffer[] = [];
+			for await (const chunk of csvStream) chunks.push(Buffer.from(chunk));
+			const csv = Buffer.concat(chunks).toString('utf8');
+			const lines = csv.replace(/^\uFEFF/, '').split('\n');
+
+			expect(lines).toHaveLength(204);
+			expect(lines[0]).toBe('id,value,createdAt,updatedAt');
+			expect(lines[1]).toMatch(/^1,row-1,/);
+			expect(lines[3]).toMatch(/^4,row-4,/);
+			expect(csv).not.toContain('late-row');
+		});
+	});
+
 	beforeEach(async () => {
 		project1 = await createTeamProject();
 		project2 = await createTeamProject();

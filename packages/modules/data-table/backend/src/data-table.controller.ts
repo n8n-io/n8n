@@ -302,23 +302,30 @@ export class DataTableController {
 	@ProjectScope('dataTable:readRow')
 	async downloadDataTableCsv(
 		req: AuthenticatedRequest<{ projectId: string; dataTableId: string }>,
-		_res: Response,
+		res: Response,
 		@Query query: DownloadDataTableCsvQueryDto,
 	) {
 		try {
 			const { projectId, dataTableId } = req.params;
 
-			// Generate CSV content - this will validate that the table exists
-			const { csvContent, dataTableName } = await this.dataTableService.generateDataTableCsv(
+			const { csvStream, dataTableName } = await this.dataTableService.generateDataTableCsv(
 				dataTableId,
 				projectId,
 				query.includeSystemColumns,
 			);
 
-			return {
-				csvContent,
-				dataTableName,
-			};
+			const safeTableName =
+				Array.from(dataTableName, (character) => {
+					const code = character.charCodeAt(0);
+					return code < 32 || code === 127 || character === '/' || character === '\\'
+						? '_'
+						: character;
+				}).join('') || 'data-table';
+			const filename = `${safeTableName}.csv`;
+			res.attachment(filename);
+			res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+			res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+			return csvStream;
 		} catch (e: unknown) {
 			if (e instanceof DataTableNotFoundError) {
 				throw new NotFoundError(e.message);

@@ -1,4 +1,4 @@
-import { makeRestApiRequest } from '@n8n/rest-api-client';
+import { makeRestApiRequest, requestResponse } from '@n8n/rest-api-client';
 import type { IRestApiContext } from '@n8n/rest-api-client';
 
 import type {
@@ -248,23 +248,36 @@ export const downloadDataTableCsvApi = async (
 	dataTableId: string,
 	projectId: string,
 	includeSystemColumns = true,
-): Promise<{ csvContent: string; filename: string }> => {
-	const response = await makeRestApiRequest<{ csvContent: string; dataTableName: string }>(
-		context,
-		'GET',
-		`/projects/${projectId}/data-tables/${dataTableId}/download-csv`,
-		{
-			includeSystemColumns,
-		},
-	);
+): Promise<{ blob: Blob; filename: string }> => {
+	const response = await requestResponse<Blob>({
+		method: 'GET',
+		baseURL: context.baseUrl,
+		endpoint: `/projects/${projectId}/data-tables/${dataTableId}/download-csv`,
+		headers: { 'push-ref': context.pushRef },
+		data: { includeSystemColumns },
+		responseType: 'blob',
+	});
 
-	// Use just the data table name as filename
-	const filename = `${response.dataTableName}.csv`;
+	const disposition = response.headers['content-disposition'];
+	const encodedFilename =
+		typeof disposition === 'string'
+			? disposition.match(/filename\*\s*=\s*UTF-8''([^;]+)/i)?.[1]
+			: undefined;
+	let filename: string | undefined;
+	if (encodedFilename) {
+		try {
+			filename = decodeURIComponent(encodedFilename);
+		} catch {
+			filename = undefined;
+		}
+	}
+	const quotedFilename =
+		typeof disposition === 'string'
+			? disposition.match(/filename="((?:[^"\\]|\\.)+)"/i)?.[1]
+			: undefined;
+	filename ??= quotedFilename?.replace(/\\(.)/g, '$1');
 
-	return {
-		csvContent: response.csvContent,
-		filename,
-	};
+	return { blob: response.data, filename: filename ?? 'data-table.csv' };
 };
 export const importCsvToDataTableApi = async (
 	context: IRestApiContext,

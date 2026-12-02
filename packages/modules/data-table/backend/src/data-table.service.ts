@@ -30,6 +30,7 @@ import { Service } from '@n8n/di';
 import { ForbiddenError, NotFoundError } from '@n8n/errors';
 import { hasGlobalScope, type Scope } from '@n8n/permissions';
 import { DateTime } from 'luxon';
+import { Readable } from 'node:stream';
 import type {
 	DataTableColumnJsType,
 	DataTableFilter,
@@ -1097,63 +1098,96 @@ export class DataTableService {
 		dataTableId: string,
 		projectId: string,
 		includeSystemColumns = true,
-	): Promise<{ csvContent: string; dataTableName: string }> {
+	): Promise<{ csvStream: Readable; dataTableName: string }> {
 		const dataTable = await this.validateDataTableExists(dataTableId, projectId);
-
-		const columns = await this.dataTableColumnRepository.getColumns(dataTableId);
-
-		const { data: rows } = await this.dataTableRowsRepository.getManyAndCount(
-			dataTableId,
-			{
-				skip: 0,
-			},
-			columns,
+		const initialPage = await this.transactionRunner.run(
 			{},
+			async (ctx) => {
+				const columns = await this.dataTableColumnRepository.getColumnsInContext(dataTableId, ctx);
+				const maxId = await this.dataTableRowsRepository.getMaxIdForCsvExport(dataTableId, ctx);
+				const firstPage = await this.dataTableRowsRepository.getCsvExportPage(
+					dataTableId,
+					0,
+					maxId,
+					columns,
+					ctx,
+				);
+				return { columns, maxId, firstPage };
+			},
+			{ readOnly: true },
 		);
 
-		const csvContent = this.buildCsvContent(rows, columns, includeSystemColumns);
-
 		return {
-			csvContent,
+			csvStream: Readable.from(
+				this.streamCsvRows(
+					dataTableId,
+					initialPage.columns,
+					initialPage.maxId,
+					initialPage.firstPage,
+					includeSystemColumns,
+				),
+				{ objectMode: false, highWaterMark: 1 },
+			),
 			dataTableName: dataTable.name,
 		};
 	}
 
-	private buildCsvContent(
-		rows: DataTableRowReturn[],
+	private async *streamCsvRows(
+		dataTableId: string,
 		columns: DataTableColumn[],
-		includeSystemColumns = true,
-	): string {
+		maxId: number,
+		firstPage: DataTableRowReturn[],
+		includeSystemColumns: boolean,
+	): AsyncGenerator<Buffer> {
 		const sortedColumns = [...columns].sort((a, b) => a.index - b.index);
-
 		const userHeaders = sortedColumns.map((col) => col.name);
 		const headers = includeSystemColumns
 			? ['id', ...userHeaders, 'createdAt', 'updatedAt']
 			: userHeaders;
+		yield Buffer.from(`\uFEFF${headers.map((header) => this.escapeCsvValue(header)).join(',')}`);
 
-		const csvRows: string[] = [headers.map((h) => this.escapeCsvValue(h)).join(',')];
-
-		for (const row of rows) {
-			const values: string[] = [];
-
-			if (includeSystemColumns) {
-				values.push(this.escapeCsvValue(row.id));
+		let page = firstPage;
+		let lastId = 0;
+		while (page.length > 0) {
+			for (const row of page) {
+				lastId = row.id;
+				yield Buffer.from(`\n${this.formatCsvRow(row, sortedColumns, includeSystemColumns)}`);
 			}
+			if (lastId >= maxId) break;
 
-			for (const column of sortedColumns) {
-				const value = row[column.name];
-				values.push(this.escapeCsvValue(this.formatValueForCsv(value, column.type)));
-			}
+			page = await this.transactionRunner.run(
+				{},
+				async (ctx) =>
+					await this.dataTableRowsRepository.getCsvExportPage(
+						dataTableId,
+						lastId,
+						maxId,
+						columns,
+						ctx,
+					),
+				{ readOnly: true },
+			);
+		}
+	}
 
-			if (includeSystemColumns) {
-				values.push(this.escapeCsvValue(this.formatDateForCsv(row.createdAt)));
-				values.push(this.escapeCsvValue(this.formatDateForCsv(row.updatedAt)));
-			}
+	private formatCsvRow(
+		row: DataTableRowReturn,
+		columns: DataTableColumn[],
+		includeSystemColumns: boolean,
+	): string {
+		const values: string[] = [];
+		if (includeSystemColumns) values.push(this.escapeCsvValue(row.id));
 
-			csvRows.push(values.join(','));
+		for (const column of columns) {
+			values.push(this.escapeCsvValue(this.formatValueForCsv(row[column.name], column.type)));
 		}
 
-		return csvRows.join('\n');
+		if (includeSystemColumns) {
+			values.push(this.escapeCsvValue(this.formatDateForCsv(row.createdAt)));
+			values.push(this.escapeCsvValue(this.formatDateForCsv(row.updatedAt)));
+		}
+
+		return values.join(',');
 	}
 
 	private formatValueForCsv(

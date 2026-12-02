@@ -152,6 +152,8 @@ class DataTableRowsTable extends BaseRepository<DataTable> {
 	}
 }
 
+const DATA_TABLE_CSV_PAGE_SIZE = 100;
+
 @Service()
 export class DataTableRowsRepository {
 	private readonly table: DataTableRowsTable;
@@ -615,6 +617,45 @@ export class DataTableRowsRepository {
 		const count =
 			typeof countResult?.count === 'number' ? countResult.count : Number(countResult?.count) || 0;
 		return { count: count ?? -1, data };
+	}
+
+	async getMaxIdForCsvExport(dataTableId: string, ctx: OperationContext): Promise<number> {
+		const result = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder()
+			.select(`MAX(${this.dataSource.driver.escape('id')})`, 'maxId')
+			.from(toTableName(dataTableId), 'dataTable')
+			.getRawOne<{ maxId: number | string | null }>();
+
+		return Number(result?.maxId) || 0;
+	}
+
+	async getCsvExportPage(
+		dataTableId: string,
+		afterId: number,
+		maxId: number,
+		columns: DataTableColumn[],
+		ctx: OperationContext,
+	): Promise<DataTableRowReturn[]> {
+		if (afterId >= maxId) return [];
+
+		const em = this.table.managerFor(ctx);
+		const table = toTableName(dataTableId);
+		const selectedColumns = [
+			...DATA_TABLE_SYSTEM_COLUMNS,
+			...columns.map((column) => column.name),
+		].map((column) => this.dataSource.driver.escape(column));
+		const rows = await em
+			.createQueryBuilder()
+			.select(selectedColumns)
+			.from(table, 'dataTable')
+			.where('id > :afterId', { afterId })
+			.andWhere('id <= :maxId', { maxId })
+			.orderBy('id', 'ASC')
+			.limit(DATA_TABLE_CSV_PAGE_SIZE)
+			.getRawMany<DataTableRawRowReturn>();
+
+		return normalizeRows(rows, columns);
 	}
 
 	async getManyByIds(
