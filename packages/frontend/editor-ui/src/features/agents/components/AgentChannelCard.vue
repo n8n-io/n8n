@@ -92,9 +92,10 @@ const statusTooltip = computed(() => {
 						{{ integration.label }}
 					</N8nText>
 					<N8nText
+						:class="$style.description"
 						v-if="description"
 						size="small"
-						color="text-base"
+						color="text-light"
 						data-testid="agent-channel-description"
 					>
 						{{ description }}
@@ -189,11 +190,15 @@ const statusTooltip = computed(() => {
 	line-height: var(--line-height--md);
 }
 
+.description {
+	text-wrap: pretty;
+}
+
 .requirement {
 	display: flex;
 	align-items: flex-start;
 	gap: var(--spacing--4xs);
-	margin-top: var(--spacing--4xs);
+	margin-top: var(--spacing--2xs);
 }
 
 .requirementIcon {
