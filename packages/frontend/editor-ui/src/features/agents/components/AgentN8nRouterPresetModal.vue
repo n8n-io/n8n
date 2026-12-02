@@ -43,7 +43,6 @@ const providers = computed<TargetProvider[]>(() =>
 	),
 );
 
-const name = ref('');
 const useJudge = ref(false);
 const submitted = ref(false);
 const tiers = reactive<Record<N8nRouterTier, TierChoice>>({
@@ -57,7 +56,6 @@ watch(
 	(open) => {
 		if (!open) return;
 		submitted.value = false;
-		name.value = props.preset?.label ?? i18n.baseText('agents.n8nRouterPreset.defaultName');
 		useJudge.value = props.preset?.useJudge === true;
 		const fallback = providers.value[0] ?? 'openai';
 		for (const tier of N8N_ROUTER_TIERS) {
@@ -82,19 +80,11 @@ function onProviderChange(tier: N8nRouterTier, provider: unknown) {
 	tiers[tier] = { provider, model: keepModel ? tiers[tier].model : '' };
 }
 
-const nameError = computed(() =>
-	submitted.value && name.value.trim() === ''
-		? i18n.baseText('agents.n8nRouterPreset.nameRequired')
-		: '',
-);
-
 function tierError(tier: N8nRouterTier): boolean {
 	return submitted.value && tiers[tier].model === '';
 }
 
-const isValid = computed(
-	() => name.value.trim() !== '' && N8N_ROUTER_TIERS.every((tier) => tiers[tier].model !== ''),
-);
+const isValid = computed(() => N8N_ROUTER_TIERS.every((tier) => tiers[tier].model !== ''));
 
 function errorId(tier: N8nRouterTier): string {
 	return `agent-n8n-router-model-error-${tier}`;
@@ -117,7 +107,8 @@ function onSave() {
 		return;
 	}
 	emit('save', {
-		label: name.value.trim(),
+		// The name is not editable: keep a saved label, or use the default one.
+		label: props.preset?.label ?? i18n.baseText('agents.n8nRouterPreset.defaultName'),
 		tiers: {
 			simple: { ...tiers.simple },
 			moderate: { ...tiers.moderate },
@@ -132,14 +123,9 @@ function onSave() {
 <template>
 	<AgentModal
 		:open="open"
-		:title="name"
-		:title-placeholder="i18n.baseText('agents.n8nRouterPreset.defaultName')"
-		:title-max-length="64"
-		:title-error="nameError"
-		:editable-title="!disabled"
+		:title="i18n.baseText('agents.n8nRouterPreset.defaultName')"
 		data-testid="agent-n8n-router-preset-modal"
 		@update:open="emit('update:open', $event)"
-		@update:title="name = $event"
 	>
 		<div :class="$style.content">
 			<N8nText step="sm" color="text-light">
@@ -256,10 +242,13 @@ function onSave() {
 	gap: var(--spacing--sm);
 }
 
+/* Each column spans three rows of the parent grid (heading, provider, model), so
+   the fields line up across columns when a description wraps to more lines. */
 .tier {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--sm);
+	display: grid;
+	grid-row: span 3;
+	grid-template-rows: subgrid;
+	row-gap: var(--spacing--sm);
 	min-width: 0;
 	padding: var(--spacing--sm);
 	border: var(--border);

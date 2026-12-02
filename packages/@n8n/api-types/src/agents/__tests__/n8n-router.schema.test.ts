@@ -5,8 +5,8 @@ const preset = {
 	label: 'My routing',
 	tiers: {
 		simple: { provider: 'openai', model: 'gpt-6-luna' },
-		moderate: { provider: 'google', model: 'gemini-3-flash' },
-		complex: { provider: 'anthropic', model: 'claude-sonnet-5-5' },
+		moderate: { provider: 'openai', model: 'gpt-6.1-terra' },
+		complex: { provider: 'openai', model: 'gpt-6.2-sol' },
 	},
 	useJudge: true,
 };
@@ -20,14 +20,14 @@ const agent = (extra: Record<string, unknown> = {}) => ({
 });
 
 describe('N8nRouterCustomPresetSchema', () => {
-	it('accepts a model of each tier from different providers', () => {
+	it('accepts a model for each tier', () => {
 		expect(N8nRouterCustomPresetSchema.safeParse(preset).success).toBe(true);
 	});
 
 	it.each([
 		[
 			'a provider the router cannot reach',
-			{ ...preset.tiers, simple: { provider: 'xai', model: 'x' } },
+			{ ...preset.tiers, simple: { provider: 'anthropic', model: 'claude-sonnet-5-5' } },
 		],
 		['a missing tier', { simple: preset.tiers.simple, moderate: preset.tiers.moderate }],
 		['an empty model', { ...preset.tiers, complex: { provider: 'openai', model: ' ' } }],

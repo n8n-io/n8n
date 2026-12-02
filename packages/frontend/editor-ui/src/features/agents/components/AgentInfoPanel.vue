@@ -19,6 +19,7 @@ import shared from '../styles/agent-panel.module.scss';
 import {
 	AI_GATEWAY_MANAGED_TAG,
 	getModelPromptCachingCapability,
+	N8N_ROUTER_TARGET_PROVIDERS,
 	type N8nRouterCustomPreset,
 } from '@n8n/api-types';
 import { useAgentModelCredentials } from '../composables/useAgentModelCredentials';
@@ -30,6 +31,7 @@ import {
 	type AgentModelSelection,
 	isAgentModelProvider,
 	type AgentModelsByProvider,
+	type AgentCredentialsByProvider,
 } from '../model-providers';
 import { PROVIDER_CAPABILITIES } from '../provider-capabilities';
 import type { AgentJsonConfig } from '../types';
@@ -251,6 +253,27 @@ watch(
 
 const routerPresetModalOpen = ref(false);
 
+/**
+ * Models a custom n8n Router preset can use: the models that Gateway credits
+ * serve for each router target, limited to the ones the catalog knows as
+ * tool-calling models. Agents always send tools, so image, speech, and
+ * embedding models cannot serve them. Loaded only while the editor is open.
+ */
+const routerPresetModels = computed<AgentModelsByProvider>(() => {
+	if (!routerPresetModalOpen.value) return {};
+	const managed: AgentCredentialsByProvider = {};
+	for (const provider of N8N_ROUTER_TARGET_PROVIDERS) managed[provider] = AI_GATEWAY_MANAGED_TAG;
+	const served = getModelsForPicker(managed);
+	const result: AgentModelsByProvider = {};
+	for (const provider of N8N_ROUTER_TARGET_PROVIDERS) {
+		const known = catalog.value[provider]?.models ?? {};
+		result[provider] = {
+			models: (served[provider]?.models ?? []).filter((m) => known[m.model]?.toolCall === true),
+		};
+	}
+	return result;
+});
+
 function onRouterPresetSave(preset: N8nRouterCustomPreset) {
 	onModelChange({ provider: 'n8n-router', model: 'custom' }, 'user', { n8nRouter: preset });
 }
@@ -338,7 +361,7 @@ defineExpose({ focusInstructions, focusModel });
 						v-if="props.allowCustomRouterPreset"
 						v-model:open="routerPresetModalOpen"
 						:preset="props.config?.config?.n8nRouter ?? null"
-						:models-by-provider="filteredAgents"
+						:models-by-provider="routerPresetModels"
 						:disabled="props.disabled"
 						@save="onRouterPresetSave"
 					/>

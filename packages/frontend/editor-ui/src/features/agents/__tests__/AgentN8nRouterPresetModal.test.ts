@@ -48,7 +48,13 @@ const model = (provider: string, id: string) => ({
 });
 
 const modelsByProvider = {
-	openai: { models: [model('openai', 'gpt-6-luna'), model('openai', 'gpt-6.2-sol')] },
+	openai: {
+		models: [
+			model('openai', 'gpt-6-luna'),
+			model('openai', 'gpt-6.1-terra'),
+			model('openai', 'gpt-6.2-sol'),
+		],
+	},
 	anthropic: { models: [model('anthropic', 'claude-sonnet-5-5')] },
 	google: { models: [model('google', 'gemini-3-flash')] },
 	xai: { models: [model('xai', 'grok-5')] },
@@ -58,8 +64,8 @@ const saved: N8nRouterCustomPreset = {
 	label: 'Support routing',
 	tiers: {
 		simple: { provider: 'openai', model: 'gpt-6-luna' },
-		moderate: { provider: 'google', model: 'gemini-3-flash' },
-		complex: { provider: 'anthropic', model: 'claude-sonnet-5-5' },
+		moderate: { provider: 'openai', model: 'gpt-6.1-terra' },
+		complex: { provider: 'openai', model: 'gpt-6.2-sol' },
 	},
 };
 
@@ -79,7 +85,7 @@ describe('AgentN8nRouterPresetModal', () => {
 			.findAll('option')
 			.map((option) => option.attributes('value'))
 			.filter(Boolean);
-		expect(options).toEqual(['openai', 'anthropic', 'google']);
+		expect(options).toEqual(['openai']);
 	});
 
 	it('shows an error for each tier without a model and does not save', async () => {
@@ -108,47 +114,35 @@ describe('AgentN8nRouterPresetModal', () => {
 		wrapper.unmount();
 	});
 
-	it('saves the models chosen for each tier, across providers', async () => {
+	it('saves the model chosen for each tier', async () => {
 		const wrapper = render();
 		await select(wrapper, 'agent-n8n-router-model-simple').setValue('gpt-6-luna');
-		await select(wrapper, 'agent-n8n-router-provider-moderate').setValue('google');
-		await select(wrapper, 'agent-n8n-router-model-moderate').setValue('gemini-3-flash');
-		await select(wrapper, 'agent-n8n-router-provider-complex').setValue('anthropic');
-		await select(wrapper, 'agent-n8n-router-model-complex').setValue('claude-sonnet-5-5');
-		await wrapper.get('[data-testid="title"]').setValue('Support routing');
+		await select(wrapper, 'agent-n8n-router-model-moderate').setValue('gpt-6.1-terra');
+		await select(wrapper, 'agent-n8n-router-model-complex').setValue('gpt-6.2-sol');
 		await select(wrapper, 'agent-n8n-router-preset-save').trigger('click');
 
-		expect(wrapper.emitted('save')).toEqual([[saved]]);
+		// The name is not editable, so a new preset gets the default name.
+		expect(wrapper.emitted('save')).toEqual([
+			[{ ...saved, label: 'agents.n8nRouterPreset.defaultName' }],
+		]);
 		expect(wrapper.emitted('update:open')).toEqual([[false]]);
 	});
 
-	it('clears the model when the provider of its tier changes', async () => {
+	it('ignores a provider the router cannot reach', async () => {
 		const wrapper = render(saved);
 		await select(wrapper, 'agent-n8n-router-provider-simple').setValue('anthropic');
 		await select(wrapper, 'agent-n8n-router-preset-save').trigger('click');
 
-		expect(wrapper.find('[data-testid="agent-n8n-router-model-error-simple"]').exists()).toBe(true);
-		expect(wrapper.emitted('save')).toBeUndefined();
+		expect(wrapper.emitted('save')).toEqual([[saved]]);
 	});
 
-	it('opens a saved preset and keeps the judge choice', async () => {
+	it('shows a fixed title and keeps the name and judge choice of a saved preset', async () => {
 		const wrapper = render({ ...saved, useJudge: true });
 		expect(wrapper.get<HTMLInputElement>('[data-testid="title"]').element.value).toBe(
-			'Support routing',
+			'agents.n8nRouterPreset.defaultName',
 		);
 		await select(wrapper, 'agent-n8n-router-preset-save').trigger('click');
 
 		expect(wrapper.emitted('save')).toEqual([[{ ...saved, useJudge: true }]]);
-	});
-
-	it('needs a name', async () => {
-		const wrapper = render(saved);
-		await wrapper.get('[data-testid="title"]').setValue(' ');
-		await select(wrapper, 'agent-n8n-router-preset-save').trigger('click');
-
-		expect(wrapper.get('[data-testid="title-error"]').text()).toBe(
-			'agents.n8nRouterPreset.nameRequired',
-		);
-		expect(wrapper.emitted('save')).toBeUndefined();
 	});
 });

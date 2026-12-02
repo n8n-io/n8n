@@ -125,28 +125,42 @@ vi.mock('../composables/useModelCatalog', () => ({
 	useModelCatalog: () => ({
 		catalog: modelCatalog,
 		ensureLoaded: ensureLoadedMock,
-		getModelsForPicker: () => ({
-			anthropic: {
-				models: [
-					{
-						provider: 'anthropic',
-						model: 'claude-sonnet-5-5',
-						name: 'Claude Sonnet 5.5',
-						description: null,
-						createdAt: null,
-						metadata: { functionCalling: true, available: true },
+		getModelsForPicker: (credentials: Record<string, string | null> | null) =>
+			credentials?.openai === '__AI_GATEWAY_MANAGED__'
+				? {
+						openai: {
+							models: ['gpt-6-luna', 'gpt-image-2', 'whisper-1'].map((model) => ({
+								provider: 'openai',
+								model,
+								name: model,
+								description: null,
+								createdAt: null,
+								metadata: { functionCalling: true, available: true },
+							})),
+						},
+					}
+				: {
+						anthropic: {
+							models: [
+								{
+									provider: 'anthropic',
+									model: 'claude-sonnet-5-5',
+									name: 'Claude Sonnet 5.5',
+									description: null,
+									createdAt: null,
+									metadata: { functionCalling: true, available: true },
+								},
+								{
+									provider: 'anthropic',
+									model: 'claude-3-haiku',
+									name: 'Claude 3 Haiku',
+									description: null,
+									createdAt: null,
+									metadata: { functionCalling: true, available: true },
+								},
+							],
+						},
 					},
-					{
-						provider: 'anthropic',
-						model: 'claude-3-haiku',
-						name: 'Claude 3 Haiku',
-						description: null,
-						createdAt: null,
-						metadata: { functionCalling: true, available: true },
-					},
-				],
-			},
-		}),
 		getDefaultModelForPicker: getDefaultModelForPickerMock,
 		isLoading: ref(false),
 	}),
@@ -304,8 +318,8 @@ describe('AgentInfoPanel', () => {
 			label: 'Support routing',
 			tiers: {
 				simple: { provider: 'openai', model: 'gpt-6-luna' },
-				moderate: { provider: 'google', model: 'gemini-3-flash' },
-				complex: { provider: 'anthropic', model: 'claude-sonnet-5-5' },
+				moderate: { provider: 'openai', model: 'gpt-6.1-terra' },
+				complex: { provider: 'openai', model: 'gpt-6.2-sol' },
 			},
 		};
 		const wrapper = mount(AgentInfoPanel, {
@@ -335,6 +349,42 @@ describe('AgentInfoPanel', () => {
 		const last = wrapper.emitted('update:config')?.at(-1)?.[0] as Partial<AgentJsonConfig>;
 		expect(last).toMatchObject({ model: 'n8n-router/custom', credential: AI_GATEWAY_MANAGED_TAG });
 		expect(last.config).toMatchObject({ toolCallConcurrency: 2, n8nRouter: preset });
+	});
+
+	it('offers only gateway-served tool-calling models in the custom preset editor', async () => {
+		modelCatalog.value = {
+			...makeCatalog(),
+			openai: {
+				id: 'openai',
+				name: 'OpenAI',
+				models: {
+					'gpt-6-luna': { id: 'gpt-6-luna', name: 'gpt-6-luna', toolCall: true },
+					'gpt-image-2': { id: 'gpt-image-2', name: 'gpt-image-2', toolCall: false },
+				},
+			},
+		};
+		const wrapper = mount(AgentInfoPanel, {
+			props: {
+				config: {
+					name: 'Support agent',
+					model: 'anthropic/claude-sonnet-5-5',
+					credential: 'credential-1',
+					instructions: 'Help users.',
+				},
+				projectId: 'project-1',
+				showInstructions: false,
+				embedded: true,
+				allowCustomRouterPreset: true,
+			},
+		});
+
+		wrapper.findComponent({ name: 'AgentModelSelector' }).vm.$emit('edit-router-preset');
+		await wrapper.vm.$nextTick();
+
+		const models = wrapper
+			.findComponent({ name: 'AgentN8nRouterPresetModal' })
+			.props('modelsByProvider') as { openai: { models: Array<{ model: string }> } };
+		expect(models.openai.models.map((m) => m.model)).toEqual(['gpt-6-luna']);
 	});
 
 	it('does not offer the custom preset unless the host allows it (inline agents have no config)', () => {

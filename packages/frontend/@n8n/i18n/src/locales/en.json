@@ -7512,7 +7512,6 @@
 	"agents.n8nRouterPreset.judge.label": "Use an AI judge for unclear requests",
 	"agents.n8nRouterPreset.model": "Model",
 	"agents.n8nRouterPreset.modelRequired": "Select a model for this level",
-	"agents.n8nRouterPreset.nameRequired": "Enter a name for this preset",
 	"agents.n8nRouterPreset.provider": "Provider",
 	"agents.n8nRouterPreset.tier.complex.description": "Reasoning, code, and multi-step work",
 	"agents.n8nRouterPreset.tier.complex.label": "Complex tasks",

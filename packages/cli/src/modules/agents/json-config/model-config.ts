@@ -45,8 +45,8 @@ export async function resolveCredentialAwareModelConfig(
 			// one is known — /chat/completions rejects reasoning effort once tools are
 			// attached.
 			...(provider === 'openai' ? { apiStyle: 'responses' } : {}),
-			// The n8n Router speaks OpenAI Chat Completions to every target provider.
-			...(provider === 'n8n-router' ? { apiStyle: 'chat' } : {}),
+			// The n8n Router also serves the Responses API.
+			...(provider === 'n8n-router' ? { apiStyle: 'responses' } : {}),
 		};
 	}
 

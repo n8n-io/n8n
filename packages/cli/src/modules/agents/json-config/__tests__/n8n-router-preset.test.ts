@@ -4,8 +4,8 @@ import { N8N_ROUTER_PRESET_HEADER, withN8nRouterPreset } from '../n8n-router-pre
 
 const tiers = {
 	simple: { provider: 'openai', model: 'gpt-6-luna' },
-	moderate: { provider: 'google', model: 'gemini-3-flash' },
-	complex: { provider: 'anthropic', model: 'claude-sonnet-5-5' },
+	moderate: { provider: 'openai', model: 'gpt-6.1-terra' },
+	complex: { provider: 'openai', model: 'gpt-6.2-sol' },
 } as const;
 
 const config = (model: string, withPreset = true) =>

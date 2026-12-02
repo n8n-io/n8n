@@ -13,8 +13,11 @@ export const N8N_ROUTER_CUSTOM_MODEL = `${N8N_ROUTER_PROVIDER}/custom`;
 export const N8N_ROUTER_TIERS = ['simple', 'moderate', 'complex'] as const;
 export type N8nRouterTier = (typeof N8N_ROUTER_TIERS)[number];
 
-/** Providers a custom preset can route to. */
-export const N8N_ROUTER_TARGET_PROVIDERS = ['openai', 'anthropic', 'google'] as const;
+/**
+ * Providers a custom preset can route to. OpenAI only for now: the router
+ * receives the Responses API, and other providers need a translation from it.
+ */
+export const N8N_ROUTER_TARGET_PROVIDERS = ['openai'] as const;
 
 const N8nRouterTierEntrySchema = z.object({
 	provider: z.enum(N8N_ROUTER_TARGET_PROVIDERS),

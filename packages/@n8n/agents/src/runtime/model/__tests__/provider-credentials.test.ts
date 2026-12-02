@@ -10,7 +10,7 @@ describe('n8n Router credential schema', () => {
 
 	it('accepts a token and a base URL', () => {
 		expect(
-			schema.safeParse({ apiKey: 'jwt', baseURL: 'https://gw.example/v1', apiStyle: 'chat' })
+			schema.safeParse({ apiKey: 'jwt', baseURL: 'https://gw.example/v1', apiStyle: 'responses' })
 				.success,
 		).toBe(true);
 	});

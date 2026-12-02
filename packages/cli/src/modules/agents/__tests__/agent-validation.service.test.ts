@@ -314,6 +314,36 @@ describe('AgentValidationService — structured issues', () => {
 		);
 	});
 
+	it('requires the tiers of a custom n8n Router preset', async () => {
+		const { service, agentRepository } = makeService();
+		const customModel = { ...runnableConfig, model: 'n8n-router/custom' };
+		const providers = makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]);
+		const preset = {
+			label: 'Support routing',
+			tiers: {
+				simple: { provider: 'openai' as const, model: 'gpt-6-luna' },
+				moderate: { provider: 'openai' as const, model: 'gpt-6.1-terra' },
+				complex: { provider: 'openai' as const, model: 'gpt-6.2-sol' },
+			},
+		};
+
+		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent(customModel));
+		const withoutPreset = await service.validateAgentConfiguration(agentId, projectId, providers);
+		expect(withoutPreset.issues).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ code: 'missing_required', path: 'config.n8nRouter' }),
+			]),
+		);
+
+		agentRepository.findByIdAndProjectId.mockResolvedValue(
+			makeAgent({ ...customModel, config: { n8nRouter: preset } }),
+		);
+		const withPreset = await service.validateAgentConfiguration(agentId, projectId, providers);
+		expect(withPreset.issues).not.toEqual(
+			expect.arrayContaining([expect.objectContaining({ path: 'config.n8nRouter' })]),
+		);
+	});
+
 	it('accepts Azure OpenAI and AWS Bedrock credentials paired with their own provider models', async () => {
 		const { service, agentRepository } = makeService();
 

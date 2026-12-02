@@ -467,56 +467,52 @@ function openAiCompatibleEntry<P extends OpenAiCompatibleProviderId>(
  * Each entry maps a provider id to a builder that loads its @ai-sdk/* package
  * and instantiates the model. Credentials are Zod-validated before being passed in.
  */
-// Shared by `openai` and the n8n Router (`n8n-router`, same OpenAI API shape).
-// Typed structurally so both registry slots accept it: `ProviderCredentials<'openai'>`
-// and `<'n8n-router'>` are distinct indexed types, and the router one requires apiKey and baseURL.
-const buildOpenAiModel = (
-	creds: OpenAiCompatibleCreds & { apiStyle?: 'responses' | 'chat' },
-	model: string,
-	fetch: FetchFn | undefined,
-): LanguageModel => {
-	const { createOpenAI } = require('@ai-sdk/openai') as typeof import('@ai-sdk/openai');
-	const { apiStyle, ...providerCreds } = creds;
-	const { baseURL } = providerCreds;
-	// The official API serves /responses, which the provider's default model
-	// targets. OpenAI credentials also carry that base URL. `isOpenAiCustomEndpoint`
-	// reads the model-discovery host list, so a host added there to fix a model
-	// dropdown also stops this endpoint from being probed.
-	if (baseURL === undefined || !isOpenAiCustomEndpoint(baseURL)) {
-		const provider = createOpenAI({ ...providerCreds, fetch });
-		return apiStyle === 'chat' ? provider.chat(model) : statelessResponses(provider(model));
-	}
-	// A custom baseURL can sit behind a reverse proxy whose catch-all answers
-	// 200 with an HTML page, which the SDK stream parser accepts as an empty
-	// stream. Every route through such an endpoint runs on the guarded
-	// transport, whichever API the user pinned.
-	const guardedFetch = guardOpenAiRoutes(fetch ?? globalFetch);
-	const guarded = createOpenAI({ ...providerCreds, fetch: guardedFetch });
-	// `apiStyle` is the explicit override and wins over the automatic choice:
-	// it pins the route, so a refusal on it surfaces instead of falling back.
-	if (apiStyle === 'chat') return buildOpenAiCompatibleChat(providerCreds, model, guardedFetch);
-	if (apiStyle === 'responses') return sendRequestedReasoning(guarded(model));
-	// Without it, only the endpoint knows whether it is a proxy for real
-	// OpenAI or an OpenAI-COMPATIBLE server, so both adapters share the
-	// transport and the first answer decides.
-	return withChatCompletionsFallback(
-		(headers) => endpointRouteKey(baseURL, providerCreds, headers),
-		statelessResponses(sendRequestedReasoning(guarded(model))),
-		buildOpenAiCompatibleChat(providerCreds, model, guardedFetch),
-	);
-};
-
 const LANGUAGE_PROVIDERS: ProviderRegistry = {
 	openai: {
 		toolDeferral: openAiToolDeferral,
-		build: buildOpenAiModel,
+		build: (creds, model, fetch) => {
+			const { createOpenAI } = require('@ai-sdk/openai') as typeof import('@ai-sdk/openai');
+			const { apiStyle, ...providerCreds } = creds;
+			const { baseURL } = providerCreds;
+			// The official API serves /responses, which the provider's default model
+			// targets. OpenAI credentials also carry that base URL. `isOpenAiCustomEndpoint`
+			// reads the model-discovery host list, so a host added there to fix a model
+			// dropdown also stops this endpoint from being probed.
+			if (baseURL === undefined || !isOpenAiCustomEndpoint(baseURL)) {
+				const provider = createOpenAI({ ...providerCreds, fetch });
+				return apiStyle === 'chat' ? provider.chat(model) : statelessResponses(provider(model));
+			}
+			// A custom baseURL can sit behind a reverse proxy whose catch-all answers
+			// 200 with an HTML page, which the SDK stream parser accepts as an empty
+			// stream. Every route through such an endpoint runs on the guarded
+			// transport, whichever API the user pinned.
+			const guardedFetch = guardOpenAiRoutes(fetch ?? globalFetch);
+			const guarded = createOpenAI({ ...providerCreds, fetch: guardedFetch });
+			// `apiStyle` is the explicit override and wins over the automatic choice:
+			// it pins the route, so a refusal on it surfaces instead of falling back.
+			if (apiStyle === 'chat') return buildOpenAiCompatibleChat(providerCreds, model, guardedFetch);
+			if (apiStyle === 'responses') return sendRequestedReasoning(guarded(model));
+			// Without it, only the endpoint knows whether it is a proxy for real
+			// OpenAI or an OpenAI-COMPATIBLE server, so both adapters share the
+			// transport and the first answer decides.
+			return withChatCompletionsFallback(
+				(headers) => endpointRouteKey(baseURL, providerCreds, headers),
+				statelessResponses(sendRequestedReasoning(guarded(model))),
+				buildOpenAiCompatibleChat(providerCreds, model, guardedFetch),
+			);
+		},
 	},
-	// n8n Router: the gateway picks the model for each request and serves OpenAI
-	// Chat Completions, so it builds like `openai`. The managed credential pins
-	// `apiStyle: 'chat'` and points at the gateway base URL. No native tool
-	// deferral: that needs the Responses API.
+	// n8n Router: the gateway picks the model for each request and serves the
+	// OpenAI Responses API. The router can answer each turn with another model,
+	// so its calls are stateless on every gateway host. It needs no endpoint
+	// probe: the gateway is known to serve /responses. No native tool deferral:
+	// its model ids are presets, not OpenAI model names.
 	'n8n-router': {
-		build: buildOpenAiModel,
+		build: (creds, model, fetch) => {
+			const { createOpenAI } = require('@ai-sdk/openai') as typeof import('@ai-sdk/openai');
+			const { apiStyle: _apiStyle, ...providerCreds } = creds;
+			return statelessResponses(createOpenAI({ ...providerCreds, fetch })(model));
+		},
 	},
 	custom: {
 		build: (creds, model, fetch) =>

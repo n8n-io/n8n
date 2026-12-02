@@ -5,6 +5,7 @@ import {
 	AgentModelSchema,
 	AGENT_DECISION_TRIGGER_NODE_TYPE,
 	AI_GATEWAY_MANAGED_TAG,
+	N8N_ROUTER_CUSTOM_MODEL,
 	agentTaskSchema,
 	findToolGuardrailRefIssues,
 	findVectorStoreToolNameCollisions,
@@ -569,6 +570,11 @@ export class AgentValidationService {
 			issues.push(agentIssue('missing_required', 'model'));
 		} else if (!AgentModelSchema.safeParse(config.model).success) {
 			issues.push(agentIssue('invalid_value', 'model'));
+		}
+
+		// The custom n8n Router preset keeps its tiers in the config; the gateway cannot route without them.
+		if (config.model === N8N_ROUTER_CUSTOM_MODEL && !config.config?.n8nRouter) {
+			issues.push(agentIssue('missing_required', 'config.n8nRouter'));
 		}
 	}
 
