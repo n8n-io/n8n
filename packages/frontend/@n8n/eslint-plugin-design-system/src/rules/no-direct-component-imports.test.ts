@@ -332,6 +332,16 @@ ruleTester.run('no-direct-component-imports', NoDirectComponentImportsRule, {
 			errors: [error('element-plus/es/components/tabs', tabsBan)],
 		},
 		{
+			name: 'deep element-plus row path',
+			code: "import Row from 'element-plus/es/components/row';",
+			errors: [error('element-plus/es/components/row', requireBan('element-plus', 'row'))],
+		},
+		{
+			name: 'deep element-plus col path',
+			code: "import Col from 'element-plus/es/components/col';",
+			errors: [error('element-plus/es/components/col', requireBan('element-plus', 'col'))],
+		},
+		{
 			name: 'deep element-plus tab-pane path',
 			code: "import Pane from 'element-plus/es/components/tab-pane';",
 			errors: [error('element-plus/es/components/tab-pane', tabsBan)],
@@ -430,6 +440,24 @@ vueRuleTester.run('no-direct-component-imports templates', NoDirectComponentImpo
 			filename: 'Component.vue',
 			code: template('<ElTabs><ElTabPane /></ElTabs>'),
 			errors: [error('ElTabs', tabsBan), error('ElTabPane', tabsBan)],
+		},
+		{
+			name: 'row and column template tags',
+			filename: 'Component.vue',
+			code: template('<el-row><el-col /></el-row>'),
+			errors: [
+				error('el-row', requireBan('element-plus', 'ElRow')),
+				error('el-col', requireBan('element-plus', 'ElCol')),
+			],
+		},
+		{
+			name: 'PascalCase row and column template tags',
+			filename: 'Component.vue',
+			code: template('<ElRow><ElCol /></ElRow>'),
+			errors: [
+				error('ElRow', requireBan('element-plus', 'ElRow')),
+				error('ElCol', requireBan('element-plus', 'ElCol')),
+			],
 		},
 		{
 			name: 'kebab-case radio template tag',

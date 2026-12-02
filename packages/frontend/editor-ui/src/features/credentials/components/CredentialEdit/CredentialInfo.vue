@@ -3,7 +3,6 @@ import TimeAgo from '@/app/components/TimeAgo.vue';
 import CharacterCount from '@/app/components/CharacterCount.vue';
 import { useI18n } from '@n8n/i18n';
 import type { ICredentialsDecryptedResponse, ICredentialsResponse } from '../../credentials.types';
-import { ElCol, ElRow } from 'element-plus';
 import { N8nInput, N8nInputLabel, N8nText } from '@n8n/design-system';
 import { CREDENTIAL_DESCRIPTION_MAX_LENGTH } from '@n8n/api-types';
 import { useId } from 'vue';
@@ -24,14 +23,14 @@ const descriptionCountId = `${descriptionId}-count`;
 
 <template>
 	<div :class="$style.container">
-		<ElRow>
-			<ElCol :span="8" :class="$style.label">
+		<div :class="$style.row">
+			<div :class="[$style.col, $style.span8, $style.label]">
 				<N8nInputLabel
 					:input-name="descriptionId"
 					:label="i18n.baseText('credentialEdit.credentialInfo.description')"
 				/>
-			</ElCol>
-			<ElCol :span="16">
+			</div>
+			<div :class="[$style.col, $style.span16]">
 				<N8nInput
 					:id="descriptionId"
 					:aria-describedby="readonly ? undefined : descriptionCountId"
@@ -56,42 +55,42 @@ const descriptionCountId = `${descriptionId}-count`;
 					show-when-empty
 					data-test-id="credential-description-character-count"
 				/>
-			</ElCol>
-		</ElRow>
-		<ElRow v-if="currentCredential">
-			<ElCol :span="8" :class="$style.label">
+			</div>
+		</div>
+		<div v-if="currentCredential" :class="$style.row">
+			<div :class="[$style.col, $style.span8, $style.label]">
 				<N8nText :compact="true" :bold="true">
 					{{ i18n.baseText('credentialEdit.credentialInfo.created') }}
 				</N8nText>
-			</ElCol>
-			<ElCol :span="16" :class="$style.valueLabel">
+			</div>
+			<div :class="[$style.col, $style.span16, $style.valueLabel]">
 				<N8nText :compact="true"
 					><TimeAgo :date="currentCredential.createdAt" :capitalize="true"
 				/></N8nText>
-			</ElCol>
-		</ElRow>
-		<ElRow v-if="currentCredential">
-			<ElCol :span="8" :class="$style.label">
+			</div>
+		</div>
+		<div v-if="currentCredential" :class="$style.row">
+			<div :class="[$style.col, $style.span8, $style.label]">
 				<N8nText :compact="true" :bold="true">
 					{{ i18n.baseText('credentialEdit.credentialInfo.lastModified') }}
 				</N8nText>
-			</ElCol>
-			<ElCol :span="16" :class="$style.valueLabel">
+			</div>
+			<div :class="[$style.col, $style.span16, $style.valueLabel]">
 				<N8nText :compact="true"
 					><TimeAgo :date="currentCredential.updatedAt" :capitalize="true"
 				/></N8nText>
-			</ElCol>
-		</ElRow>
-		<ElRow v-if="currentCredential">
-			<ElCol :span="8" :class="$style.label">
+			</div>
+		</div>
+		<div v-if="currentCredential" :class="$style.row">
+			<div :class="[$style.col, $style.span8, $style.label]">
 				<N8nText :compact="true" :bold="true">
 					{{ i18n.baseText('credentialEdit.credentialInfo.id') }}
 				</N8nText>
-			</ElCol>
-			<ElCol :span="16" :class="$style.valueLabel">
+			</div>
+			<div :class="[$style.col, $style.span16, $style.valueLabel]">
 				<N8nText :compact="true">{{ currentCredential.id }}</N8nText>
-			</ElCol>
-		</ElRow>
+			</div>
+		</div>
 	</div>
 </template>
 
@@ -100,6 +99,26 @@ const descriptionCountId = `${descriptionId}-count`;
 	> * {
 		margin-bottom: var(--spacing--lg);
 	}
+}
+
+.row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+}
+
+.col {
+	box-sizing: border-box;
+	min-width: 0;
+}
+
+// 8/24 and 16/24 keep the previous label and value columns.
+.span8 {
+	width: #{'calc(8 / 24 * 100%)'};
+}
+
+.span16 {
+	width: #{'calc(16 / 24 * 100%)'};
 }
 
 .label {

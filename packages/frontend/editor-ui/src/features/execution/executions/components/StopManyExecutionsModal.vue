@@ -14,7 +14,6 @@ import {
 	N8nText,
 } from '@n8n/design-system';
 import { useExecutionsStore } from '@/features/execution/executions/executions.store';
-import { ElRow } from 'element-plus';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 
 defineOptions({ inheritAttrs: false });
@@ -126,22 +125,22 @@ function onDialogOpenUpdate(open: boolean) {
 	>
 		<N8nDialogBody>
 			<div :class="$style.container">
-				<ElRow v-if="activeFilterHint" :class="$style.vertPadding">
+				<div v-if="activeFilterHint" :class="$style.vertPadding">
 					<N8nCallout theme="info">
 						{{ activeFilterHint }}
 					</N8nCallout>
-				</ElRow>
-				<ElRow v-if="allWorkflowsHint" :class="$style.vertPadding">
+				</div>
+				<div v-if="allWorkflowsHint" :class="$style.vertPadding">
 					<N8nCallout theme="warning">
 						{{ allWorkflowsHint }}
 					</N8nCallout>
-				</ElRow>
-				<ElRow :class="$style.vertPadding">
+				</div>
+				<div :class="$style.vertPadding">
 					<N8nText color="text-base">
 						{{ i18n.baseText('executionStopManyModal.description') }}
 					</N8nText>
-				</ElRow>
-				<ElRow>
+				</div>
+				<div>
 					<N8nFormInput
 						v-model="checkQueued"
 						type="checkbox"
@@ -149,8 +148,8 @@ function onDialogOpenUpdate(open: boolean) {
 						:label="i18n.baseText('executionStopManyModal.queued')"
 						data-test-id="sme-check-queued"
 					/>
-				</ElRow>
-				<ElRow>
+				</div>
+				<div>
 					<N8nFormInput
 						v-model="checkRunning"
 						type="checkbox"
@@ -158,8 +157,8 @@ function onDialogOpenUpdate(open: boolean) {
 						:label="i18n.baseText('executionStopManyModal.running')"
 						data-test-id="sme-check-running"
 					/>
-				</ElRow>
-				<ElRow>
+				</div>
+				<div>
 					<N8nFormInput
 						v-model="checkWaiting"
 						type="checkbox"
@@ -167,7 +166,7 @@ function onDialogOpenUpdate(open: boolean) {
 						:label="i18n.baseText('executionStopManyModal.waiting')"
 						data-test-id="sme-check-waiting"
 					/>
-				</ElRow>
+				</div>
 			</div>
 		</N8nDialogBody>
 		<N8nDialogFooter>

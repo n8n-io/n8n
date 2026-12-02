@@ -164,6 +164,16 @@ export const wrappedComponentBans = [
 		replacement: 'N8nVisuallyHidden',
 	},
 	{
+		// Row and column have no wrapper. Layout is CSS, or N8nSettingsLayout and N8nSettingsRow.
+		// No folder may import the primitives.
+		library: 'element-plus',
+		names: ['ElRow', 'ElCol'],
+		componentPaths: ['row', 'col'],
+		templateNames: ['el-row', 'ElRow', 'el-col', 'ElCol'],
+		allowedFolders: [],
+		replacement: ['N8nSettingsLayout', 'N8nSettingsRow'],
+	},
+	{
 		library: 'element-plus',
 		names: ['ElMenu', 'ElSubMenu', 'ElMenuItem'],
 		componentPaths: ['menu', 'menu-item', 'sub-menu'],

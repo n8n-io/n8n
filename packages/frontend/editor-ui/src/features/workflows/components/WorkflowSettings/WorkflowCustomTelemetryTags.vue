@@ -17,8 +17,6 @@ import {
 } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import type { ICustomTelemetryTag } from 'n8n-workflow';
-import { ElCol, ElRow } from 'element-plus';
-
 const OPEN_TELEMETRY_DOCS_URL = 'https://docs.n8n.io/hosting/logging-monitoring/opentelemetry/';
 
 type Props = {
@@ -196,11 +194,11 @@ const onModalOpenChange = (open: boolean) => {
 
 <template>
 	<div :class="$style.wrapper">
-		<ElRow
-			:class="$style.customTelemetryTags"
+		<div
+			:class="[$style.row, $style.customTelemetryTags]"
 			data-test-id="workflow-settings-custom-telemetry-tags"
 		>
-			<ElCol :span="10" :class="$style.settingName">
+			<div :class="[$style.col, $style.span10, $style.settingName]">
 				<label>
 					{{ i18n.baseText('workflowSettings.customSpanAttributes.displayName') }}
 					<N8nTooltip placement="top">
@@ -210,8 +208,8 @@ const onModalOpenChange = (open: boolean) => {
 						<N8nIcon icon="circle-help" />
 					</N8nTooltip>
 				</label>
-			</ElCol>
-			<ElCol :span="14" :class="$style.customTelemetryTagsControl">
+			</div>
+			<div :class="[$style.col, $style.span14, $style.customTelemetryTagsControl]">
 				<div :class="$style.customTelemetryTagsSummary">
 					<N8nButton
 						variant="outline"
@@ -242,8 +240,8 @@ const onModalOpenChange = (open: boolean) => {
 				>
 					{{ validationError }}
 				</N8nText>
-			</ElCol>
-		</ElRow>
+			</div>
+		</div>
 		<N8nDialog :open="showModal" size="large" @update:open="onModalOpenChange">
 			<N8nDialogHeader>
 				<div :class="$style.customTelemetryTagsModalTitle">
@@ -392,12 +390,33 @@ const onModalOpenChange = (open: boolean) => {
 </template>
 
 <style module lang="scss">
+@use '@/app/css/variables' as *;
+
 .body {
 	max-height: 400px;
 }
 
 .wrapper {
 	display: contents;
+}
+
+.row {
+	display: flex;
+	flex-wrap: wrap;
+	box-sizing: border-box;
+}
+
+.col {
+	box-sizing: border-box;
+}
+
+// Same 24-column fractions as the other workflow settings rows.
+.span10 {
+	width: #{'calc(10 / 24 * 100%)'};
+}
+
+.span14 {
+	width: #{'calc(14 / 24 * 100%)'};
 }
 
 .customTelemetryTags {
@@ -488,5 +507,17 @@ const onModalOpenChange = (open: boolean) => {
 
 .customTelemetryTagsError {
 	margin-top: var(--spacing--2xs);
+}
+
+@container (max-width: #{$breakpoint-2xs}) {
+	.row {
+		align-items: flex-start;
+		row-gap: var(--spacing--3xs);
+
+		> .col {
+			flex: 0 0 100%;
+			max-width: 100%;
+		}
+	}
 }
 </style>

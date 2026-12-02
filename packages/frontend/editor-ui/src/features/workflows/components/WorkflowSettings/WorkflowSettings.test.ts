@@ -285,9 +285,13 @@ describe('WorkflowSettingsVue', () => {
 		await flushPromises();
 
 		const settings = getByTestId('workflow-settings-dialog');
-		const timezoneRow = getByTestId('workflow-settings-timezone').closest('.el-row');
-		const callerPolicyRow = getByTestId('workflow-caller-policy-select').closest('.el-row');
-		const callerIdsRow = getByTestId('workflow-caller-policy-workflow-ids').closest('.el-row');
+		const timezoneRow = getByTestId('workflow-settings-timezone').closest('[data-setting-row]');
+		const callerPolicyRow = getByTestId('workflow-caller-policy-select').closest(
+			'[data-setting-row]',
+		);
+		const callerIdsRow = getByTestId('workflow-caller-policy-workflow-ids').closest(
+			'[data-setting-row]',
+		);
 
 		// LIGO-866: The dialog's vertical gap only applies to direct children.
 		expect(timezoneRow?.parentElement).toBe(settings);

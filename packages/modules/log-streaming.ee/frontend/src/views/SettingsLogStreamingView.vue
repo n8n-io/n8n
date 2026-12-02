@@ -14,7 +14,6 @@ import { createEventBus } from '@n8n/utils/event-bus';
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import { useI18n } from '@n8n/i18n';
 
-import { ElCol, ElRow } from 'element-plus';
 import {
 	N8nEmptyState,
 	N8nButton,
@@ -194,22 +193,16 @@ async function onEdit(destinationId?: string) {
 				data-test-id="log-streaming-managed-by-env"
 			/>
 			<template v-if="storeHasItems()">
-				<ElRow
-					v-for="item in sortedItemKeysByLabel"
-					:key="item.key"
-					:gutter="10"
-					:class="$style.destinationItem"
-				>
-					<ElCol v-if="logStreamingStore.items[item.key]?.destination">
-						<EventDestinationCard
-							:destination="logStreamingStore.items[item.key]?.destination"
-							:event-bus="eventBus"
-							:readonly="isReadonly"
-							@remove="onRemove(logStreamingStore.items[item.key]?.destination?.id)"
-							@edit="onEdit(logStreamingStore.items[item.key]?.destination?.id)"
-						/>
-					</ElCol>
-				</ElRow>
+				<div v-for="item in sortedItemKeysByLabel" :key="item.key" :class="$style.destinationItem">
+					<EventDestinationCard
+						v-if="logStreamingStore.items[item.key]?.destination"
+						:destination="logStreamingStore.items[item.key]?.destination"
+						:event-bus="eventBus"
+						:readonly="isReadonly"
+						@remove="onRemove(logStreamingStore.items[item.key]?.destination?.id)"
+						@edit="onEdit(logStreamingStore.items[item.key]?.destination?.id)"
+					/>
+				</div>
 				<div v-if="!isReadonly" class="mt-m text-right">
 					<N8nButton size="large" @click="addDestination">
 						{{ i18n.baseText(`settings.log-streaming.add`) }}

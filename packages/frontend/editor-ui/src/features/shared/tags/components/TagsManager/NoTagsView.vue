@@ -2,7 +2,6 @@
 import { useI18n } from '@n8n/i18n';
 import type { BaseTextKey } from '@n8n/i18n';
 
-import { ElCol } from 'element-plus';
 import { N8nButton, N8nHeading } from '@n8n/design-system';
 type Props = {
 	titleLocaleKey: BaseTextKey;
@@ -23,7 +22,7 @@ const i18n = useI18n();
 
 <template>
 	<div :class="$style.container">
-		<ElCol class="notags" :span="16">
+		<div class="notags" :class="$style.column">
 			<div class="icon">🗄️</div>
 			<div :class="$style.content">
 				<div class="mb-s">
@@ -41,7 +40,7 @@ const i18n = useI18n();
 					@click="$emit('enableCreate')"
 				/>
 			</div>
-		</ElCol>
+		</div>
 	</div>
 </template>
 
@@ -53,6 +52,12 @@ $--footer-spacing: 45px;
 	justify-content: center;
 	align-items: center;
 	margin-top: $--footer-spacing;
+}
+
+// 16/24 keeps the empty state at the previous column width.
+.column {
+	box-sizing: border-box;
+	width: #{'calc(16 / 24 * 100%)'};
 }
 
 .content {

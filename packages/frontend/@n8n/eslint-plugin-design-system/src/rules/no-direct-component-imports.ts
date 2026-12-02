@@ -33,7 +33,9 @@ type VueParserServices = {
 
 const compiledBans: readonly CompiledBan[] = wrappedComponentBans.map((ban) => ({
 	...ban,
-	allowedPath: designSystemComponentPath(...ban.allowedFolders),
+	// An empty folder list bans the primitive in every file.
+	allowedPath:
+		ban.allowedFolders.length === 0 ? /(?!)/ : designSystemComponentPath(...ban.allowedFolders),
 }));
 
 const compiledModuleBans: readonly CompiledModuleBan[] = wrappedModuleBans.map((ban) => ({
