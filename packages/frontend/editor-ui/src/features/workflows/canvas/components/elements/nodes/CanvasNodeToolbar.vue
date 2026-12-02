@@ -1,19 +1,31 @@
 <script setup lang="ts">
 import { computed, ref, useCssModule } from 'vue';
 import { useI18n } from '@n8n/i18n';
-import { useCanvasNode } from '../../../composables/useCanvasNode';
-import { CanvasNodeRenderType } from '../../../canvas.types';
-import { useCanvas } from '../../../composables/useCanvas';
+import { useCanvasNode } from '@/features/workflows/canvas/composables/useCanvasNode';
+import { CanvasNodeRenderType } from '@/features/workflows/canvas/canvas.types';
+import { useCanvas } from '@/features/workflows/canvas/composables/useCanvas';
 import { useEditorContext } from '@/app/composables/useEditorContext';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
-import { useExperimentalNdvStore } from '../../../experimental/experimentalNdv.store';
+import { useExperimentalNdvStore } from '@/features/workflows/canvas/experimental/experimentalNdv.store';
 import { useFocusedNodesStore } from '@/features/ai/assistant/focusedNodes.store';
 import { useIsNodeContextEnabled } from '@/features/ai/instanceAi/composables/useIsNodeContextEnabled';
 import { useUnusableWorkflowCredentials } from '@/features/credentials/composables/useUnusableWorkflowCredentials';
 import CanvasNodeStatusIcons from './render-types/parts/CanvasNodeStatusIcons.vue';
 
-import { N8nIconButton, N8nTooltip } from '@n8n/design-system';
+import {
+	N8nDropdownMenu,
+	N8nIconButton,
+	N8nKeyboardShortcut,
+	N8nTooltip,
+	type DropdownMenuItemProps,
+} from '@n8n/design-system';
+import {
+	isFocusHandoffAction,
+	useContextMenuItems,
+	type ContextMenuAction,
+} from '@/features/shared/contextMenu/composables/useContextMenuItems';
+import type { ActionDropdownItem } from '@/Interface';
 import CanvasNodeStickyColorSelector from './toolbar/CanvasNodeStickyColorSelector.vue';
 
 const emit = defineEmits<{
@@ -21,7 +33,7 @@ const emit = defineEmits<{
 	toggle: [];
 	run: [];
 	update: [parameters: Record<string, unknown>];
-	'open:contextmenu': [event: MouseEvent];
+	'menu:action': [action: ContextMenuAction];
 	focus: [id: string];
 	'add:ai': [id: string];
 	'add-nodes-to-chat': [id: string];
@@ -43,7 +55,32 @@ const $style = useCssModule();
 const i18n = useI18n();
 
 const { isExecuting, isExperimentalNdvActive } = useCanvas();
-const { isDisabled, isRestricted, render, name, isDeprecated } = useCanvasNode();
+const { id, isDisabled, isRestricted, render, name, isDeprecated } = useCanvasNode();
+const menuOpen = defineModel<boolean>('menuOpen', { default: false });
+const menuActions = useContextMenuItems(
+	computed(() => [id.value]),
+	undefined,
+	computed(() => !!props.readOnly),
+);
+const menuItems = computed(() =>
+	menuOpen.value
+		? menuActions.value.map(
+				(
+					item,
+				): DropdownMenuItemProps<ContextMenuAction, ActionDropdownItem<ContextMenuAction>> => ({
+					id: item.id,
+					label: item.label,
+					icon: item.icon ? { type: 'icon', value: item.icon } : undefined,
+					iconSize: 'medium',
+					disabled: item.disabled,
+					divided: item.divided,
+					testId: `context-menu-item-${item.id}`,
+					suppressCloseAutoFocus: isFocusHandoffAction(item.id),
+					data: item,
+				}),
+			)
+		: [],
+);
 
 const workflowDocumentStore = injectWorkflowDocumentStore();
 const nodeTypesStore = useNodeTypesStore();
@@ -83,7 +120,7 @@ const isHovered = ref(false);
 const classes = computed(() => ({
 	[$style.canvasNodeToolbar]: true,
 	[$style.readOnly]: props.readOnly,
-	[$style.forceVisible]: isHovered.value || isStickyColorSelectorOpen.value,
+	[$style.forceVisible]: isHovered.value || isStickyColorSelectorOpen.value || menuOpen.value,
 	[$style.isExperimentalNdvActive]: isExperimentalNdvActive.value,
 }));
 
@@ -162,10 +199,6 @@ function onChangeStickyColor(color: number | string) {
 	emit('update', {
 		color,
 	});
-}
-
-function onOpenContextMenu(event: MouseEvent) {
-	emit('open:contextmenu', event);
 }
 
 function onMouseEnter() {
@@ -286,16 +319,33 @@ function onAddToChat() {
 					@click.stop="onAddToChat"
 				/>
 			</N8nTooltip>
-			<N8nTooltip placement="top" :content="i18n.baseText('node.moreActions')">
-				<N8nIconButton
-					variant="ghost"
-					data-test-id="overflow-node-button"
-					size="small"
-					icon="node-ellipsis"
-					:aria-label="i18n.baseText('node.moreActions')"
-					@click.stop="onOpenContextMenu"
-				/>
-			</N8nTooltip>
+			<N8nDropdownMenu
+				v-model="menuOpen"
+				:items="menuItems"
+				:modal="false"
+				placement="bottom-end"
+				content-test-id="canvas-node-menu"
+				@select="emit('menu:action', $event)"
+			>
+				<template #trigger>
+					<N8nTooltip placement="top" :content="i18n.baseText('node.moreActions')" as-child>
+						<N8nIconButton
+							variant="ghost"
+							data-test-id="overflow-node-button"
+							size="small"
+							icon="node-ellipsis"
+							:aria-label="i18n.baseText('node.moreActions')"
+						/>
+					</N8nTooltip>
+				</template>
+				<template #item-trailing="{ item, ui }">
+					<N8nKeyboardShortcut
+						v-if="item.data?.shortcut"
+						v-bind="item.data.shortcut"
+						:class="ui.class"
+					/>
+				</template>
+			</N8nDropdownMenu>
 		</div>
 		<CanvasNodeStatusIcons
 			v-if="showStatusIcons"

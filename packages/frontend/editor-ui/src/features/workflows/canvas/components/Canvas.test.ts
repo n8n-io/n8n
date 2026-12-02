@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { createEvent, fireEvent, waitFor, within } from '@testing-library/vue';
 import { computed } from 'vue';
+import userEvent from '@testing-library/user-event';
 import { createComponentRenderer } from '@/__tests__/render';
 import Canvas from './Canvas.vue';
 import { createPinia, setActivePinia } from 'pinia';
@@ -480,10 +481,12 @@ describe('Canvas', () => {
 
 		const menuNodeElement = container.querySelector(`[data-id="${menuNode.id}"]`);
 		expect(menuNodeElement).not.toBeNull();
-		await fireEvent.click(
+		await userEvent.click(
 			within(menuNodeElement as HTMLElement).getByTestId('overflow-node-button'),
 		);
 		await waitFor(() => expect(getByTestId('context-menu-item-tidy_up')).toBeInTheDocument());
+		expect(getByTestId('canvas-node-menu')).toBeInTheDocument();
+		expect(useContextMenu().isOpen.value).toBe(false);
 		await fireEvent.click(getByTestId('context-menu-item-tidy_up'));
 
 		await waitFor(() => expect(emitted()['tidy-up']).toHaveLength(1));

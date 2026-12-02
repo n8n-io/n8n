@@ -1714,14 +1714,8 @@ function onOpenSelectionContextMenu({ event }: { event: MouseEvent }) {
 	onOpenContextMenu(event);
 }
 
-function onOpenNodeContextMenu(
-	id: string,
-	event: MouseEvent,
-	source: 'node-button' | 'node-right-click',
-) {
-	if (source === 'node-button') {
-		contextMenu.open(event, { source, nodeId: id, readOnly: isContextMenuReadOnly.value });
-	} else if (selectedNodeIds.value.length > 1 && selectedNodeIds.value.includes(id)) {
+function onOpenNodeContextMenu(id: string, event: MouseEvent, source: 'node-right-click') {
+	if (selectedNodeIds.value.length > 1 && selectedNodeIds.value.includes(id)) {
 		onOpenContextMenu(event, { nodeId: id });
 	} else {
 		onSelectNodes({ ids: [id] });
@@ -2164,7 +2158,7 @@ defineExpose({
 					v-bind="nodeProps"
 					:data="nodeDataById[nodeProps.id]"
 					:selected="nodeProps.selected && !fullySelectedGroupMemberIds.has(nodeProps.id)"
-					:read-only="readOnly"
+					:read-only="readOnly || suppressInteraction"
 					:can-execute="canExecute"
 					:event-bus="eventBus"
 					:hovered="nodesHoveredById[nodeProps.id]"
@@ -2177,6 +2171,7 @@ defineExpose({
 					@activate="onSetNodeActivated"
 					@deactivate="onSetNodeDeactivated"
 					@open:contextmenu="onOpenNodeContextMenu"
+					@menu:action="onContextMenuAction"
 					@update="onUpdateNodeParameters"
 					@update:inputs="onUpdateNodeInputs"
 					@update:outputs="onUpdateNodeOutputs"

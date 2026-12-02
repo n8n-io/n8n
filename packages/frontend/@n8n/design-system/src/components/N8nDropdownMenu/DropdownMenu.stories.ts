@@ -417,29 +417,6 @@ export const ControlledState: Story = {
 	},
 };
 
-export const CustomFocusRestoration: Story = {
-	render: (args) => ({
-		components: { DropdownMenu, N8nButton },
-		setup() {
-			const focusTarget = ref<{ $el: HTMLElement } | null>(null);
-			const restoreFocus = (event: Event) => {
-				event.preventDefault();
-				focusTarget.value?.$el.focus();
-			};
-			return { args, focusTarget, restoreFocus };
-		},
-		template: `
-		<div style="display: flex; gap: var(--spacing--s)">
-			<N8nButton ref="focusTarget">Focus destination</N8nButton>
-			<DropdownMenu :items="args.items" @close-auto-focus="restoreFocus" />
-		</div>
-		`,
-	}),
-	args: {
-		items: [{ id: 'open', label: 'Open' }],
-	},
-};
-
 export const NestedMenu: Story = {
 	render: (args) => ({
 		components: { DropdownMenu },
