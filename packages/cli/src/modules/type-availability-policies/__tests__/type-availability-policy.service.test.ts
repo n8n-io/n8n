@@ -1892,6 +1892,8 @@ describe('TypeAvailabilityPolicyService', () => {
 				const read = await service.getEffectivePolicyWithWarnings(KIND, null);
 
 				expect(read.warnings).toEqual([]);
+				// Only the read of the instance scope itself, no second read for the lint.
+				expect(scopeRepository.findScopeByKindAndProject).toHaveBeenCalledTimes(1);
 			});
 
 			it('skips the instance read when the project has only deny rules', async () => {
@@ -1964,6 +1966,7 @@ describe('TypeAvailabilityPolicyService', () => {
 
 				const read = await realService.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
 
+				expect(read.rules).toEqual([inherited]);
 				expect(read.warnings).toContainEqual({ kind: 'notLoaded', ruleId: 'r-inherited' });
 			});
 
