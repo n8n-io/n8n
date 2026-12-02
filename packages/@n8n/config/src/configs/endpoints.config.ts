@@ -73,6 +73,10 @@ export class PrometheusMetricsConfig {
 	@Env('N8N_METRICS_INCLUDE_POLL_TRIGGER_METRICS')
 	includePollTriggerMetrics: boolean = false;
 
+	/** Whether to include the metric that counts trigger events skipped as duplicates. Only main instances report it. */
+	@Env('N8N_METRICS_INCLUDE_TRIGGER_EVENT_KEY_METRICS')
+	includeTriggerEventKeyMetrics: boolean = false;
+
 	/** Whether to include system task metrics (run duration, skips, in-flight runs, last success, scheduling failures). */
 	@Env('N8N_METRICS_INCLUDE_SYSTEM_TASK_METRICS')
 	includeSystemTaskMetrics: boolean = false;

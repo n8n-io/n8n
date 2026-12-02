@@ -66,7 +66,7 @@ import type {
 	IExecutionFlattedDb,
 	IExecutionResponse,
 } from '../entities/types-db';
-import { TransactionRunner } from '../services/transaction';
+import { type OperationContext, TransactionRunner } from '../services/transaction';
 import { applyWorkflowBooleanSettingFilter } from '../utils/apply-workflow-boolean-setting-filter';
 import { chunkIds } from '../utils/chunk-ids';
 import { dbNowLiteral, dbNowPlusMsLiteral, parseDbTime } from '../utils/dialect-time';
@@ -634,6 +634,60 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 			this.logger.warn('Failed to load owner projects for crashed executions', { error });
 			return executions;
 		}
+	}
+
+	/** Updates the columns of the execution when it meets `conditions`, and returns the number of rows updated. */
+	async writeExecutionColumns(
+		executionId: string,
+		columns: Partial<IExecutionResponse>,
+		conditions: UpdateExecutionConditions | undefined,
+		ctx: OperationContext,
+	): Promise<number> {
+		const result = await this.managerFor(ctx).update(
+			ExecutionEntity,
+			this.buildColumnsWhere(executionId, conditions),
+			columns,
+		);
+		return result.affected ?? 0;
+	}
+
+	/** Updates the columns of the execution only while its status is one of `fromStatuses`, and returns the number of rows updated. */
+	async writeEndingColumns(
+		executionId: string,
+		columns: Partial<IExecutionResponse>,
+		conditions: UpdateExecutionConditions | undefined,
+		fromStatuses: readonly ExecutionStatus[],
+		ctx: OperationContext,
+	): Promise<number> {
+		const result = await this.managerFor(ctx).update(
+			ExecutionEntity,
+			{ ...this.buildColumnsWhere(executionId, conditions), status: In([...fromStatuses]) },
+			columns,
+		);
+		return result.affected ?? 0;
+	}
+
+	/** Builds the filter for one execution and `conditions`; throws when more than one status condition is set. */
+	private buildColumnsWhere(
+		executionId: string,
+		conditions: UpdateExecutionConditions | undefined,
+	): FindOptionsWhere<ExecutionEntity> {
+		const statusConstraintCount =
+			(conditions?.requireStatus !== undefined ? 1 : 0) +
+			(conditions?.requireStatuses !== undefined ? 1 : 0) +
+			(conditions?.requireNotCanceled ? 1 : 0);
+		if (statusConstraintCount > 1) {
+			throw new UnexpectedError('Only one `status` constraint can be applied per update');
+		}
+
+		const where: FindOptionsWhere<ExecutionEntity> = { id: executionId };
+		if (conditions?.requireWaitTill) where.waitTill = conditions.requireWaitTill;
+		if (conditions?.requireStatus) where.status = conditions.requireStatus;
+		if (conditions?.requireStatuses) where.status = In([...conditions.requireStatuses]);
+		// oxlint-disable-next-line typescript/no-deprecated
+		if (conditions?.requireNotFinished) where.finished = false;
+		if (conditions?.requireNotCanceled) where.status = Not('canceled');
+		return where;
 	}
 
 	async setRunning(executionId: string) {

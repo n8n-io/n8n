@@ -2,7 +2,7 @@ import { Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { ExecutionsConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
-import type { CreateExecutionPayload, IExecutionDb } from '@n8n/db';
+import type { CreateExecutionPayload, IExecutionDb, KeyedCreateExecutionPayload } from '@n8n/db';
 import { ExecutionRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
@@ -24,6 +24,7 @@ import type PCancelable from 'p-cancelable';
 
 import { ExecutionAlreadyResumingError } from '@/errors/execution-already-resuming.error';
 import { ExecutionNotFoundError } from '@/errors/execution-not-found-error';
+import { TriggerEventDuplicateError } from '@/errors/trigger-event-duplicate.error';
 import { UnsavedManualExecutionService } from '@/execution-lifecycle/unsaved-manual-execution.service';
 import { ExecutionCancelService } from '@/executions/execution-cancel.service';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
@@ -116,15 +117,27 @@ export class ActiveExecutions {
 					fullExecutionData.workflowId = workflowId;
 				}
 
-				executionId = await this.executionPersistence.create(
-					fullExecutionData,
-					{},
-					{
-						source: executionData.source,
-						// On an error workflow run, this is the project of the workflow that failed, not the owner.
-						projectId: mode === 'error' ? undefined : executionData.projectId,
-					},
-				);
+				const createOptions = {
+					source: executionData.source,
+					// On an error workflow run, this is the project of the workflow that failed, not the owner.
+					projectId: mode === 'error' ? undefined : executionData.projectId,
+				};
+
+				if (executionData.triggerEventKey) {
+					const keyedPayload: KeyedCreateExecutionPayload = {
+						...fullExecutionData,
+						triggerEventKey: { ...executionData.triggerEventKey, workflowId },
+					};
+					const created = await this.executionPersistence.create(keyedPayload, {}, createOptions);
+					if (created.kind === 'duplicate') throw new TriggerEventDuplicateError(created.outcome);
+					executionId = created.executionId;
+				} else {
+					executionId = await this.executionPersistence.create(
+						fullExecutionData,
+						{},
+						createOptions,
+					);
+				}
 				assert(executionId);
 				await this.unsavedManualExecutionService.recordStarter(executionId, executionData);
 

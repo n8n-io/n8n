@@ -20,6 +20,7 @@ import { UnexpectedError, UserError } from '@n8n/errors';
 import type {
 	Cron,
 	CronExpression,
+	EmitDeduplication,
 	ExecutionError,
 	IBinaryData,
 	IConnections,
@@ -30,6 +31,7 @@ import type {
 	IRun,
 	IWorkflowBase,
 	IWorkflowExecuteAdditionalData,
+	TriggerEventDuplicate,
 	WorkflowActivateMode,
 	WorkflowExecuteMode,
 } from 'n8n-workflow';
@@ -37,6 +39,8 @@ import { mock, type MockProxy } from 'vitest-mock-extended';
 
 import type { ActiveExecutions } from '@/active-executions';
 import { DuplicateExecutionError } from '@/errors/duplicate-execution.error';
+import { ExecutionAlreadyResumingError } from '@/errors/execution-already-resuming.error';
+import { TriggerEventDuplicateError } from '@/errors/trigger-event-duplicate.error';
 import { executeErrorWorkflow } from '@/execution-lifecycle/execute-error-workflow';
 import type { ExecutionService } from '@/executions/execution.service';
 import type {
@@ -435,6 +439,194 @@ describe('TriggerExecutionContextFactory', () => {
 				context.emit([[]], undefined, donePromise, 'wf-1:node-1:1700000000000');
 
 				await expect(donePromise.promise).resolves.toBeUndefined();
+			});
+
+			describe('with emit deduplication options', () => {
+				const workflowData = mock<WorkflowEntity>({ id: 'wf-1', name: 'Test Workflow' });
+				const additionalData = mock<IWorkflowExecuteAdditionalData>();
+				const mode: WorkflowExecuteMode = 'trigger';
+				const activation: WorkflowActivateMode = 'activate';
+				const workflow = mock<Workflow>({ name: 'Test Workflow' });
+				const node = mock<INode>({ name: 'Trigger Node', id: 'node-1' });
+				const deduplication: EmitDeduplication = {
+					key: 't1:wf-1:node-1:message:secret-event-id',
+					windowSeconds: 600,
+					acceptedStatuses: ['success'],
+					redelivered: false,
+				};
+
+				const triggerFunctions = () =>
+					factory.getExecuteTriggerFunctions(
+						workflowData,
+						additionalData,
+						mode,
+						activation,
+						async () => workflowData,
+						vi.fn(),
+						scheduleCollectionSession,
+					)(workflow, node, additionalData, mode, activation);
+
+				test('forwards the options object to runWorkflow', async () => {
+					triggerFunctions().emit([[]], undefined, undefined, deduplication);
+					await sleep(0);
+
+					expect(workflowExecutionService.runWorkflow).toHaveBeenCalledWith(
+						workflowData,
+						node,
+						[[]],
+						expect.anything(),
+						mode,
+						undefined,
+						deduplication,
+						'none',
+					);
+				});
+
+				test.each([
+					[
+						'an in-progress duplicate',
+						new TriggerEventDuplicateError('in-progress'),
+						'in-progress',
+					],
+					['a succeeded duplicate', new TriggerEventDuplicateError('succeeded'), 'succeeded'],
+					[
+						'a run that is already resuming',
+						new ExecutionAlreadyResumingError('exec-1'),
+						'in-progress',
+					],
+				] as const)(
+					'resolves both promises as a duplicate for %s',
+					async (_label, error, outcome) => {
+						workflowExecutionService.runWorkflow.mockRejectedValueOnce(error);
+						const donePromise = createDeferredPromise<IRun | TriggerEventDuplicate>();
+						const responsePromise = createDeferredPromise<
+							IExecuteResponsePromiseData | TriggerEventDuplicate
+						>();
+
+						triggerFunctions().emit([[]], responsePromise, donePromise, deduplication);
+
+						await expect(donePromise.promise).resolves.toEqual({ kind: 'duplicate', outcome });
+						await expect(responsePromise.promise).resolves.toEqual({
+							kind: 'duplicate',
+							outcome,
+						});
+					},
+				);
+
+				test('logs a duplicate at debug without the key, counts it and reports no error', async () => {
+					workflowExecutionService.runWorkflow.mockRejectedValueOnce(
+						new TriggerEventDuplicateError('succeeded'),
+					);
+
+					triggerFunctions().emit([[]], undefined, undefined, deduplication);
+					await sleep(0);
+
+					expect(scopedLogger.debug).toHaveBeenCalledWith(
+						expect.any(String),
+						expect.objectContaining({
+							workflowId: 'wf-1',
+							nodeId: 'node-1',
+							outcome: 'succeeded',
+						}),
+					);
+					expect(JSON.stringify(scopedLogger.debug.mock.calls)).not.toContain('secret-event-id');
+					expect(eventService.emit).toHaveBeenCalledWith('trigger-event-key-duplicate', {
+						outcome: 'succeeded',
+					});
+					expect(errorReporter.error).not.toHaveBeenCalled();
+					expect(errorReporter.warn).not.toHaveBeenCalled();
+					expect(scopedLogger.warn).not.toHaveBeenCalled();
+					expect(scopedLogger.error).not.toHaveBeenCalled();
+					expect(eventService.emit).not.toHaveBeenCalledWith(
+						'workflow-executed',
+						expect.anything(),
+					);
+				});
+
+				test('does not turn a resuming rejection into a duplicate when no key was sent', async () => {
+					workflowExecutionService.runWorkflow.mockRejectedValueOnce(
+						new ExecutionAlreadyResumingError('exec-1'),
+					);
+					const donePromise = createDeferredPromise<IRun>();
+
+					triggerFunctions().emit([[]], undefined, donePromise);
+
+					await expect(donePromise.promise).rejects.toBeInstanceOf(ExecutionAlreadyResumingError);
+				});
+
+				test.each([
+					['no fourth argument', undefined],
+					['a string key', 'wf-1:node-1:1700000000000'],
+					['an options object', deduplication],
+				])(
+					'rejects both promises when the run fails to start for an emit with %s',
+					async (_label, emitDeduplication) => {
+						const error = new Error('start failed');
+						workflowExecutionService.runWorkflow.mockRejectedValueOnce(error);
+						const donePromise = createDeferredPromise<IRun | TriggerEventDuplicate>();
+						const responsePromise = createDeferredPromise<
+							IExecuteResponsePromiseData | TriggerEventDuplicate
+						>();
+
+						triggerFunctions().emit([[]], responsePromise, donePromise, emitDeduplication);
+
+						await expect(responsePromise.promise).rejects.toBe(error);
+						await expect(donePromise.promise).rejects.toBe(error);
+					},
+				);
+
+				test('forwards the run response to the response promise and resolves the done promise with the run', async () => {
+					const runResult = mock<IRun>();
+					const response = { statusCode: 200 };
+					workflowExecutionService.runWorkflow.mockImplementationOnce(
+						async (_workflow, _node, _data, _additionalData, _mode, runResponsePromise) => {
+							runResponsePromise?.resolve(response);
+							return 'exec-1';
+						},
+					);
+					activeExecutions.getPostExecutePromise.mockResolvedValueOnce(runResult);
+					const donePromise = createDeferredPromise<IRun | TriggerEventDuplicate>();
+					const responsePromise = createDeferredPromise<
+						IExecuteResponsePromiseData | TriggerEventDuplicate
+					>();
+
+					triggerFunctions().emit([[]], responsePromise, donePromise, deduplication);
+
+					await expect(responsePromise.promise).resolves.toBe(response);
+					await expect(donePromise.promise).resolves.toBe(runResult);
+					expect(activeExecutions.getPostExecutePromise).toHaveBeenCalledWith('exec-1');
+				});
+
+				test('rejects the response promise when the run response rejects', async () => {
+					workflowExecutionService.runWorkflow.mockImplementationOnce(
+						async (_workflow, _node, _data, _additionalData, _mode, runResponsePromise) => {
+							runResponsePromise?.reject(new Error('response failed'));
+							return 'exec-1';
+						},
+					);
+					const responsePromise = createDeferredPromise<
+						IExecuteResponsePromiseData | TriggerEventDuplicate
+					>();
+
+					triggerFunctions().emit([[]], responsePromise, undefined, deduplication);
+
+					await expect(responsePromise.promise).rejects.toThrow('response failed');
+				});
+
+				test('keeps the legacy string key path unchanged', async () => {
+					workflowExecutionService.runWorkflow.mockRejectedValueOnce(
+						new DuplicateExecutionError('wf-1:node-1:1700000000000'),
+					);
+					const donePromise = createDeferredPromise<IRun>();
+
+					triggerFunctions().emit([[]], undefined, donePromise, 'wf-1:node-1:1700000000000');
+
+					await expect(donePromise.promise).resolves.toBeUndefined();
+					expect(eventService.emit).not.toHaveBeenCalledWith(
+						'trigger-event-key-duplicate',
+						expect.anything(),
+					);
+				});
 			});
 
 			describe('when the execution fails', () => {
@@ -2113,6 +2305,25 @@ describe('TriggerExecutionContextFactory', () => {
 				await sleep(0);
 
 				expect(workflowExecutionService.runWorkflow).toHaveBeenCalled();
+			});
+
+			test.each([
+				['an options object', { key: 't1:wf-1:node-1:message:event-1', windowSeconds: 600 }],
+				['a legacy string key', 'wf-1:node-1:1700000000000'],
+			])('drops %s and never skips', async (_label, emitDeduplication) => {
+				triggerContext().emit([[{ json: {} }]], undefined, undefined, emitDeduplication);
+				await sleep(0);
+
+				expect(workflowExecutionService.runWorkflow).toHaveBeenCalledWith(
+					expect.anything(),
+					expect.anything(),
+					expect.anything(),
+					expect.anything(),
+					mode,
+					undefined,
+					undefined,
+					'none',
+				);
 			});
 
 			test('refuses an emit that waits for its run, and starts nothing', async () => {

@@ -245,6 +245,46 @@ describe('WorkflowExecutionService', () => {
 			);
 		});
 
+		test.each([
+			[
+				'an options object to `triggerEventKey`',
+				{ key: 't1:wf-1:node-1:message:event-1', windowSeconds: 600 },
+				{
+					deduplicationKey: undefined,
+					triggerEventKey: { key: 't1:wf-1:node-1:message:event-1', windowSeconds: 600 },
+				},
+			],
+			[
+				'a string key to `deduplicationKey`',
+				'wf-1:node-1:1700000000000',
+				{ deduplicationKey: 'wf-1:node-1:1700000000000', triggerEventKey: undefined },
+			],
+		])('should route %s only', async (_label, deduplication, expected) => {
+			const node = mock<INode>();
+			const workflow = mock<IWorkflowBase>({
+				active: true,
+				activeVersionId: 'some-version-id',
+				nodes: [node],
+			});
+			workflowRunner.run.mockResolvedValue('fake-execution-id');
+
+			await workflowExecutionService.runWorkflow(
+				workflow,
+				node,
+				[[]],
+				mock(),
+				'trigger',
+				undefined,
+				deduplication,
+			);
+
+			const runData = workflowRunner.run.mock.calls.at(-1)![0];
+			expect({
+				deduplicationKey: runData.deduplicationKey,
+				triggerEventKey: runData.triggerEventKey,
+			}).toEqual(expected);
+		});
+
 		test('grants only binary data that the trigger is allowed to read', async () => {
 			const node = mock<INode>();
 			const workflow = mock<IWorkflowBase>({ id: 'workflow-id', nodes: [node] });

@@ -217,6 +217,44 @@ describe('ActiveExecutions', () => {
 		);
 	});
 
+	describe('with a trigger event key', () => {
+		const triggerEventKey = { key: 't1:123:node-1:message:event-1', windowSeconds: 600 };
+
+		test('builds a keyed payload and leaves deduplicationKey unset', async () => {
+			executionPersistence.create.mockResolvedValue({
+				kind: 'created',
+				executionId: FAKE_EXECUTION_ID,
+			} as never);
+
+			const executionId = await activeExecutions.add({ ...executionData, triggerEventKey });
+
+			expect(executionId).toBe(FAKE_EXECUTION_ID);
+			const payload = executionPersistence.create.mock.calls[0][0];
+			expect(payload).toEqual(
+				expect.objectContaining({ triggerEventKey: { ...triggerEventKey, workflowId: '123' } }),
+			);
+			expect(payload.deduplicationKey).toBeUndefined();
+		});
+
+		test.each(['in-progress', 'succeeded'] as const)(
+			'throws TriggerEventDuplicateError with outcome %s before reserving capacity',
+			async (outcome) => {
+				executionPersistence.create.mockResolvedValue({ kind: 'duplicate', outcome } as never);
+
+				await expect(
+					activeExecutions.add({ ...executionData, executionMode: 'trigger', triggerEventKey }),
+				).rejects.toMatchObject({
+					name: 'TriggerEventDuplicateError',
+					outcome,
+				});
+
+				expect(concurrencyControl.throttle).not.toHaveBeenCalled();
+				expect(executionRepository.setRunning).not.toHaveBeenCalled();
+				expect(activeExecutions.getActiveExecutions()).toHaveLength(0);
+			},
+		);
+	});
+
 	test('Should pass the run source to executionPersistence.create for the ledger', async () => {
 		await activeExecutions.add({ ...executionData, source: 'instance_ai' });
 

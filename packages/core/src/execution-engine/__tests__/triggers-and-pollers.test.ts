@@ -1,3 +1,4 @@
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { NodeApiError, NodeOperationError } from 'n8n-workflow';
 import { UnexpectedError } from '@n8n/errors';
 import type {
@@ -10,6 +11,8 @@ import type {
 	INodeTypes,
 	ITriggerFunctions,
 	IRun,
+	IExecuteResponsePromiseData,
+	TriggerEventDuplicate,
 } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
@@ -142,6 +145,31 @@ describe('TriggersAndPollers', () => {
 
 				await hooks.runHook('sendResponse', [{ testResponse: true }]);
 				expect(responsePromise.resolve).toHaveBeenCalledWith({ testResponse: true });
+			});
+
+			it('should ignore emit deduplication options and never settle a promise with a duplicate', async () => {
+				const responsePromise = createDeferredPromise<
+					IExecuteResponsePromiseData | TriggerEventDuplicate
+				>();
+				const donePromise = createDeferredPromise<IRun | TriggerEventDuplicate>();
+				const resolveResponse = vi.spyOn(responsePromise, 'resolve');
+				const resolveDone = vi.spyOn(donePromise, 'resolve');
+				const mockRunData = mock<IRun>({ data: { resultData: { runData: {} } } });
+
+				const result = await runTriggerHelper('manual');
+				getMockTriggerFunctions()?.emit?.(mockEmitData, responsePromise, donePromise, {
+					key: 't1:123:node-1:message:event-1',
+					windowSeconds: 600,
+				});
+
+				await expect(result?.manualTriggerResponse).resolves.toBe(mockEmitData);
+				expect(resolveResponse).not.toHaveBeenCalled();
+				expect(resolveDone).not.toHaveBeenCalled();
+
+				await hooks.runHook('sendResponse', [{ testResponse: true }]);
+				await hooks.runHook('workflowExecuteAfter', [mockRunData, {}]);
+				expect(resolveResponse).toHaveBeenCalledWith({ testResponse: true });
+				expect(resolveDone).toHaveBeenCalledWith(mockRunData);
 			});
 
 			it('should handle both response and done promises', async () => {

@@ -295,6 +295,7 @@ describe('GlobalConfig', () => {
 				includeSchedulerMetrics: false,
 				schedulerMetricsInterval: 20,
 				includePollTriggerMetrics: false,
+				includeTriggerEventKeyMetrics: false,
 				includeSystemTaskMetrics: false,
 				includeAgentMetrics: false,
 				activeWorkflowCountInterval: 60,
