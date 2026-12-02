@@ -475,10 +475,7 @@ export class ExecutionLimitsService {
 		}
 	}
 
-	/**
-	 * `projectIds` are the projects whose policy the write changes. Their rows are locked
-	 * before the settings row: a project delete takes the same locks in the same order.
-	 */
+	/** Runs the write under the settings lock, so limit writes run one at a time. */
 	private async commit<T>(
 		updatedBy: string | null,
 		loginId: string | undefined,

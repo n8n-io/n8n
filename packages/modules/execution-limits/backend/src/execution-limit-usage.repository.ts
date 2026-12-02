@@ -115,7 +115,8 @@ export class ExecutionLimitUsageRepository {
 
 	/**
 	 * The usage of each project that has a policy with a maximum, in one query. A project with no usage
-	 * row in the range is not in the result. Reads `execution_limit_usage` only.
+	 * row in the range is not in the result. Reads `execution_limit_usage`, and the policy tables
+	 * for the maximum.
 	 */
 	async sumUsageOfLimitedProjects(
 		firstDay: string,
