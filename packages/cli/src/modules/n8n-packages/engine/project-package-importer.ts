@@ -1,4 +1,8 @@
-import type { SerializedCredential, SerializedVariable } from '@n8n/api-types';
+import type {
+	ImportedSkillSummary,
+	SerializedCredential,
+	SerializedVariable,
+} from '@n8n/api-types';
 import { Service } from '@n8n/di';
 
 import { UnexpectedError } from '@n8n/errors';
@@ -29,6 +33,7 @@ import type {
 	ImportBindingMap,
 	ImportedFolderSummary,
 	ImportedWorkflowSummary,
+	ImportedProjectSummary,
 	ImportPlanMode,
 	ImportSelection,
 	ResolvedImportRequest,
@@ -68,10 +73,18 @@ import { N8nPackageParser } from './n8n-package-parser';
 import { PackageImportPreflight } from './package-import-preflight';
 import type { ManifestEntry, PackageManifest } from '../spec/manifest.schema';
 import type { SerializedSkill } from '../spec/serialized/skill.schema';
+import type { SkillSelectionPlan } from '../entities/skill/skill-import.types';
+import {
+	planSelectedSkills,
+	applySelectedSkills,
+	addSkillResults,
+	throwWithSkillResults,
+} from './package-skill-plan';
 
 /** Everything an import will do, read before its first write. */
 export interface PackageImportPlan {
 	preferences?: PreferenceImportPlan;
+	skillPlan?: SkillSelectionPlan;
 	request: ResolvedImportRequest;
 	manifest: PackageManifest;
 	projectPlan: ProjectImportPlan;
@@ -161,10 +174,7 @@ export class ProjectPackageImporter {
 			? await this.packageParser.getCredentials(reader)
 			: undefined;
 		// Read once: Agents in any project can reference an instance skill.
-		const packageSkills =
-			!request.selection && manifest.agents?.length
-				? await this.packageParser.getSkills(reader)
-				: [];
+		const packageSkills = manifest.skills?.length ? await this.packageParser.getSkills(reader) : [];
 		// Projects match by id, so a package project id is also its destination project id.
 		const updateScope = credentialUpdateScope(selectedProjects.map(({ id }) => id));
 		// Projects the user is creating (vs matching an existing one). They will be admin of these,
@@ -180,7 +190,13 @@ export class ProjectPackageImporter {
 			request.selection?.deletedPreferenceIds?.length ||
 			request.deletedPreferenceIds?.length ||
 			request.selection?.selectedPreferenceIds?.length
-				? await this.preferenceImporter.plan(request, reader, manifest, [...pendingCreateIds])
+				? await this.preferenceImporter.plan(
+						request,
+						reader,
+						manifest,
+						[...pendingCreateIds],
+						importSource,
+					)
 				: undefined;
 
 		// Plan and validate every project's contents before writing anything, so a blocking issue in
@@ -204,11 +220,15 @@ export class ProjectPackageImporter {
 			inputs.push(input);
 		}
 		const draftPlans = await this.importOrchestrator.planPackage(inputs, mode);
+		const skillPlan = await planSelectedSkills(request, manifest, packageSkills, draftPlans, {
+			pendingProjectIds: pendingCreateIds,
+		});
 		const { plans, issues } = await this.importPreflight.check(
 			draftPlans,
 			reader,
 			request.apiKeyScopes,
 			mode,
+			skillPlan,
 		);
 		const scopes = selectedProjects.map((project, index) => ({ project, plan: plans[index] }));
 
@@ -217,6 +237,7 @@ export class ProjectPackageImporter {
 			manifest,
 			projectPlan,
 			scopes,
+			skillPlan,
 			preferences,
 			issues: [...issues, ...(preferences?.issues ?? [])],
 		};
@@ -224,7 +245,7 @@ export class ProjectPackageImporter {
 
 	/** Writes a plan that has no issues. */
 	async applyPlan(plan: PackageImportPlan): Promise<ImportOutcome> {
-		const { request, manifest, projectPlan, scopes: planned } = plan;
+		const { request, projectPlan, scopes: planned } = plan;
 		if (plan.issues.length > 0) {
 			throw new UnexpectedError('An import plan with blocking issues cannot be applied');
 		}
@@ -234,7 +255,26 @@ export class ProjectPackageImporter {
 		if (plan.preferences) await this.preferenceImporter.check(request, plan.preferences);
 
 		const projectSummaries = await this.projectImporter.apply(request.user, projectPlan.items);
+		const skillOutcomes = await applySelectedSkills(request, plan.skillPlan, 'writes');
+		try {
+			const outcome = await this.applyProjectContent(plan, projectSummaries, skillOutcomes);
+			return { ...outcome, result: addSkillResults(outcome.result, skillOutcomes, plan.skillPlan) };
+		} catch (error) {
+			throwWithSkillResults(error, skillOutcomes);
+		}
+	}
 
+	private async applyProjectContent(
+		{
+			request,
+			manifest,
+			scopes: planned,
+			skillPlan,
+			preferences: preferencePlan,
+		}: PackageImportPlan,
+		projectSummaries: ImportedProjectSummary[],
+		skillOutcomes: ImportedSkillSummary[],
+	): Promise<ImportOutcome> {
 		// Resolve every project's workflow ids up front so a sub-workflow reference
 		// that points into another project resolves when its parent is applied.
 		const packageWorkflowBindings: ImportBindingMap = new Map(
@@ -255,9 +295,10 @@ export class ProjectPackageImporter {
 				content: await this.importOrchestrator.apply(plan, packageWorkflowBindings),
 			});
 		}
+		skillOutcomes.push(...(await applySelectedSkills(request, skillPlan, 'removals')));
 
-		const preferences = plan.preferences
-			? await this.preferenceImporter.apply(request, plan.preferences)
+		const preferences = preferencePlan
+			? await this.preferenceImporter.apply(request, preferencePlan)
 			: undefined;
 
 		const { workflows: published, agentOutcomes } = await this.importOrchestrator
@@ -420,6 +461,9 @@ export class ProjectPackageImporter {
 			personalRoute: request.credentialPersonalRoute,
 			packageCredentials: importWide.packageCredentials,
 			updateScope: importWide.credentialUpdateScope,
+			...(request.allowUnresolvedCredentialIds?.length
+				? { allowUnresolvedIds: new Set(request.allowUnresolvedCredentialIds) }
+				: {}),
 		};
 
 		const dataTableRequest: DataTableImportRequest = {
@@ -461,6 +505,8 @@ export class ProjectPackageImporter {
 			workflows,
 			agents,
 			skills: importWide.packageSkills,
+			skipEmptyWorkflowPublishing:
+				!!manifest.skills && workflows.length === 0 && agents.length === 0,
 			agentRequirements: identifyRequirements(manifest.requirements?.agents, workflows, agents),
 			credentialRequest,
 			dataTableRequest,
@@ -485,11 +531,16 @@ export class ProjectPackageImporter {
 		request: ResolvedImportRequest,
 		manifest: PackageManifest,
 	): void {
-		if ((manifest.workflows?.length ?? 0) > 0) {
+		if (
+			(request.selection
+				? request.selection.selectedWorkflowIds.length +
+					(request.selection.deletedWorkflowIds?.length ?? 0)
+				: (manifest.workflows?.length ?? 0)) > 0
+		) {
 			assertPackageImportApiKeyScopes(request.apiKeyScopes, ['workflow:import']);
 		}
 
-		// Selection imports preserve folders, so explicit deletions need only workflow:delete.
+		// Selection imports preserve folders, so deletions need no folder permissions.
 		if (request.selection?.deletedWorkflowIds?.length) {
 			assertPackageImportApiKeyScopes(request.apiKeyScopes, ['workflow:delete']);
 		}

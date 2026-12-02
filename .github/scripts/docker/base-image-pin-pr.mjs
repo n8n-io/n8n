@@ -19,7 +19,7 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
-import { SEVERITIES } from './base-image-candidates.mjs';
+import { SEVERITIES, notPinnedReason } from './base-image-candidates.mjs';
 
 const BAKE_FILE = 'docker/docker-bake.hcl';
 
@@ -108,7 +108,7 @@ export function renderBody(results, { group, runUrl }) {
 	}
 	if (group === 'review') {
 		lines.push(
-			'This PR has no auto-merge. Review each pin below before you merge: it adds packages to the image, or a manual run skipped the 24-hour gate.',
+			'This PR has no auto-merge. Review each pin below before you merge: it adds packages to the image, a manual run skipped the 24-hour gate, or its publish time comes from the DHI log.',
 			'',
 		);
 	}
@@ -124,6 +124,16 @@ export function renderBody(results, { group, runUrl }) {
 		if (result.gateSkipped)
 			lines.push(
 				`A manual run skipped the 24-hour gate: ${result.publisher.publishedAt ? 'this digest is less than 24 hours old' : 'the publish time of this digest is unknown'}.`,
+				'',
+			);
+		if (result.publisher.timeSource === 'dhi-log')
+			lines.push(
+				'The signature of this digest has no Rekor entry. The publisher check used the DHI key without the transparency log, and the publish time comes from the [DHI log](https://github.com/docker-hardened-images/log). DHI controls that log, so check the digest before you merge.',
+				'',
+			);
+		if (result.notPinned)
+			lines.push(
+				`The newest digest \`${digestOf(result.notPinned.newest)}…\` ${notPinnedReason(result.notPinned)}. This PR pins the newest earlier digest of the tag that passed the publisher check and the 24-hour gate.`,
 				'',
 			);
 		const added = [...new Set(result.platforms.flatMap((platform) => platform.addedPackages))];

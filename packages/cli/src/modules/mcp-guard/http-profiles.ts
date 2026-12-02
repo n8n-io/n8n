@@ -1,18 +1,44 @@
+import { GOOGLE_SHEETS_PROFILE } from './google-sheets-profile';
+import { GOOGLE_CALENDAR_PROFILE } from './google-calendar-profile';
+import { GOOGLE_DRIVE_PROFILE } from './google-drive-profile';
+import { GOOGLE_DOCS_PROFILE } from './google-docs-profile';
+import { YOUTUBE_PROFILE } from './youtube-profile';
+import { FACEBOOKGRAPH_PROFILE } from './facebook-profile';
 import { isRecord } from '@n8n/utils/is-record';
+import { WHATSAPP_PROFILE } from './whatsapp-profile';
 import { looksLikeId, type HttpToolArgs } from './http-tool-caller';
+import type { PathSecretPattern } from './path-secret';
 
 /** What the guard needs to run one HTTP vendor on a gym. The instructions are in `vendors/<name>.md`. */
 export interface HttpVendorProfile {
 	// Name of the vendor file.
 	name: string;
-	// Local gym addresses. Env vars override them, see http-guard.service.ts.
-	defaultAdminUrl: string;
-	defaultGymUrl: string;
+	// The service name that the gym knows, when it differs from the vendor file name.
+	gymService?: string;
+	// True when the real ids are no UUIDs (Google ids). The hydration then keeps an id that the real
+	// data shows word for word, so the agent can use the real id in the gym.
+	opaqueIds?: boolean;
+	// Facts about the tenant of the gym that a call needs (the ids that the gym made). `data` is the issued
+	// credential. `ask` reads a path from the gym.
+	gymFacts?: (
+		data: Record<string, unknown>,
+		ask: (path: string) => Promise<unknown>,
+	) => Promise<Record<string, string>>;
+	// Changes the args of a call for the gym, for example a real id of the path into the id of the gym.
+	toGym?: (args: HttpToolArgs, facts: Readonly<Record<string, string>>) => HttpToolArgs;
+	// False for a call that `toGym` leaves as it is. Then the guard does not ask the gym for facts.
+	needsGymFacts?: (args: HttpToolArgs) => boolean;
+	// Names of query parameters that hold a secret (`access_token`). The guard removes them at once.
+	// A real read gets them back. The gym gets the token of the tenant in a header.
+	querySecrets?: readonly string[];
 	// How the gym issues a bearer, and where the bearer sits in its answer.
 	credentialKind: string;
 	credentialField: string;
 	// The gym issues a credential only for a tenant with an account. Seed one placeholder.
 	placeholderSeed: unknown;
+	// Set when the API puts a secret in the URL path. The guard removes the secret from the path at once.
+	// The real reads get it back, and the gym path gets the token of the tenant.
+	pathSecret?: PathSecretPattern;
 	// Adds fields to a real JSON answer that the model needs to copy it (decoded text, flat headers).
 	enrich?: (json: unknown) => unknown;
 	// Last change to an overlay, after the checks. Code adds data here that the real data does not hold.
@@ -25,8 +51,14 @@ export interface HttpVendorProfile {
 	) => Array<{ tool: string; args: Record<string, unknown> }>;
 	// False when a real read needs no copy in the gym.
 	hydrateRead?: (args: HttpToolArgs, real: unknown) => boolean;
+	// True when a read of one object shows only some of its fields. The gym then takes the object again
+	// from a later read that shows more.
+	partialRead?: (args: Record<string, unknown>) => boolean;
 	// True when a write names an object that the gym must get first. `gymIds` are the ids the gym made.
 	hydrateWrite?: (args: HttpToolArgs, gymIds: ReadonlySet<string>) => boolean;
+	// What of the body of an upload the model may see. The body of an upload can hold bytes, so the model
+	// sees none of it unless this gives a part (such as the parents of a new file).
+	uploadBodyForModel?: (args: HttpToolArgs) => unknown;
 }
 
 const MAX_BODY = 20_000;
@@ -132,8 +164,6 @@ export function withMailbox(overlay: Record<string, unknown>): Record<string, un
 
 export const GMAIL_PROFILE: HttpVendorProfile = {
 	name: 'gmail',
-	defaultAdminUrl: 'http://127.0.0.1:9093',
-	defaultGymUrl: 'http://127.0.0.1:8083',
 	credentialKind: 'google_oauth',
 	credentialField: 'oauthTokenData.access_token',
 	placeholderSeed: {
@@ -176,4 +206,13 @@ export const GMAIL_PROFILE: HttpVendorProfile = {
 	},
 };
 
-export const HTTP_PROFILES: readonly HttpVendorProfile[] = [GMAIL_PROFILE];
+export const HTTP_PROFILES: readonly HttpVendorProfile[] = [
+	GMAIL_PROFILE,
+	GOOGLE_SHEETS_PROFILE,
+	GOOGLE_CALENDAR_PROFILE,
+	GOOGLE_DRIVE_PROFILE,
+	GOOGLE_DOCS_PROFILE,
+	YOUTUBE_PROFILE,
+	WHATSAPP_PROFILE,
+	FACEBOOKGRAPH_PROFILE,
+];

@@ -16,6 +16,7 @@ const GENERIC_ISSUE_KEYS: Record<AgentConfigValidationIssue['code'], BaseTextKey
 };
 
 const SPECIFIC_ISSUE_KEYS: Record<string, BaseTextKey> = {
+	'humanReview.incompatible_reference': 'agents.hitl.validation.incompatibleWorkflow',
 	'subAgent.missing_reference':
 		'agents.builder.validation.issue.subAgent.missingReference' as BaseTextKey,
 	'subAgent.incompatible_reference':
@@ -38,6 +39,7 @@ const SPECIFIC_ISSUE_KEYS: Record<string, BaseTextKey> = {
 };
 
 const REASON_SPECIFIC_KEYS: Record<string, BaseTextKey> = {
+	no_decision_trigger: 'agents.hitl.validation.noDecisionTrigger',
 	incompatible_nodes:
 		'agents.builder.validation.issue.tool.workflow.incompatibleNodes' as BaseTextKey,
 	no_supported_trigger:
@@ -52,6 +54,8 @@ export function resolveAgentValidationIssueMessageKey(
 	issue: AgentConfigValidationIssue,
 ): BaseTextKey {
 	const { kind, toolType } = issue.capability;
+	if (kind === 'humanReview' && issue.reason === 'not_published')
+		return 'agents.hitl.validation.unpublishedWorkflow';
 	return (
 		(skillWorkflowIdOfIssue(issue)
 			? SPECIFIC_ISSUE_KEYS[`skillWorkflow.${issue.code}`]

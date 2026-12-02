@@ -4,7 +4,6 @@ import {
 	type RedactableExecution,
 	ExecutionRedactionServiceProxy,
 } from '@n8n/backend-services';
-import { ExecutionsConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { ExecutionRepository, UserRepository } from '@n8n/db';
 import { LifecycleMetadata } from '@n8n/decorators';
@@ -184,6 +183,7 @@ function hookFunctionsWorkflowEvents(
 	source?: IWorkflowExecutionDataProcess['source'],
 	telemetryMetadata?: IWorkflowExecutionDataProcess['telemetryMetadata'],
 	parentAgentRun?: RelatedAgentRun,
+	triggerNodeType?: string | null,
 ) {
 	const eventService = Container.get(EventService);
 	hooks.addHandler('workflowExecuteBefore', function () {
@@ -218,6 +218,11 @@ function hookFunctionsWorkflowEvents(
 		}
 
 		const { executionId, workflowData: workflow } = this;
+
+		// Early failures can return a new run object without the recorded start data.
+		if (runData.data.startData?.triggerNodeType === undefined && triggerNodeType !== undefined) {
+			(runData.data.startData ??= {}).triggerNodeType = triggerNodeType;
+		}
 
 		if (runData.data.startData) {
 			const originalDestination = runData.data.startData.originalDestinationNode;
@@ -557,21 +562,6 @@ function hookFunctionsPush(
 				pushRefUserId,
 			);
 		}
-	});
-}
-
-function hookFunctionsPreExecute(
-	hooks: ExecutionLifecycleHooks,
-	source?: IWorkflowExecutionDataProcess['source'],
-) {
-	if (!Container.get(ExecutionsConfig).preExecuteErrorCreatesExecution) {
-		return;
-	}
-
-	const externalHooks = Container.get(ExternalHooks);
-	const workflowContext = Container.get(WorkflowHookContextService);
-	hooks.addHandler('workflowExecuteBefore', async function (workflow) {
-		await externalHooks.run('workflow.preExecute', [workflow, this.mode, workflowContext, source]);
 	});
 }
 
@@ -1031,7 +1021,6 @@ export function getLifecycleHooksForSubExecutions(
 	hookFunctionsSave(hooks, { saveSettings, parentExecution });
 	hookFunctionsSaveProgress(hooks, { saveSettings });
 	hookFunctionsStatistics(hooks);
-	hookFunctionsPreExecute(hooks);
 	hookFunctionsPostExecute(hooks);
 	Container.get(ModulesHooksRegistry).addHooks(hooks);
 	return hooks;
@@ -1043,7 +1032,9 @@ export function getLifecycleHooksForSubExecutions(
  * execution and carry no transient top-level fields, so fall back to the copy
  * kept in `manualData`.
  */
-function resolveSuppressErrorWorkflow(data: IWorkflowExecutionDataProcess): boolean | undefined {
+export function resolveSuppressErrorWorkflow(
+	data: IWorkflowExecutionDataProcess,
+): boolean | undefined {
 	return data.suppressErrorWorkflow ?? data.executionData?.manualData?.suppressErrorWorkflow;
 }
 
@@ -1092,7 +1083,6 @@ export function getLifecycleHooksForScalingWorker(
 	hookFunctionsSaveWorker(hooks, optionalParameters);
 	hookFunctionsSaveProgress(hooks, optionalParameters);
 	hookFunctionsStatistics(hooks, source);
-	hookFunctionsPreExecute(hooks, source);
 	hookFunctionsPostExecute(hooks);
 
 	if (executionMode === 'manual' && Container.get(InstanceSettings).isWorker) {
@@ -1146,9 +1136,9 @@ export function getLifecycleHooksForScalingMain(
 		source,
 		telemetryMetadata,
 		data.executionData?.parentAgentRun,
+		data.executionData?.startData?.triggerNodeType,
 	);
 	hookFunctionsSaveProgress(hooks, optionalParameters);
-	hookFunctionsPreExecute(hooks, source);
 	hookFunctionsPostExecute(hooks);
 	hookFunctionsFinalizeExecutionStatus(hooks);
 
@@ -1266,6 +1256,7 @@ export function getLifecycleHooksForRegularMain(
 		source,
 		telemetryMetadata,
 		data.executionData?.parentAgentRun,
+		data.executionData?.startData?.triggerNodeType,
 	);
 	hookFunctionsNodeEvents(hooks);
 	hookFunctionsFinalizeExecutionStatus(hooks);
@@ -1273,7 +1264,6 @@ export function getLifecycleHooksForRegularMain(
 	hookFunctionsPush(hooks, optionalParameters, source);
 	hookFunctionsSaveProgress(hooks, optionalParameters);
 	hookFunctionsStatistics(hooks, source);
-	hookFunctionsPreExecute(hooks, source);
 	hookFunctionsPostExecute(hooks);
 	Container.get(ModulesHooksRegistry).addHooks(
 		hooks,
