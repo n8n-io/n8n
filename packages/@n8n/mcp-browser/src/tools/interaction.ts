@@ -33,7 +33,7 @@ export function createInteractionTools(
  * Read before the action, because a click can leave the page. A recording keeps it, so the
  * step can find an element that has no accessible name.
  */
-async function readStableSelector(
+export async function readStableSelector(
 	adapter: Adapter,
 	pageId: string,
 	element: ElementTarget,

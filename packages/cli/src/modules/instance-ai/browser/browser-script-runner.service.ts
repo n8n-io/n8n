@@ -156,11 +156,14 @@ export class BrowserScriptRunnerService {
 				results[index] = { ...results[index], status: 'skipped' };
 				continue;
 			}
-			const note =
-				step.action === 'navigate' ? await this.redirectNote(server, step.value) : undefined;
+			const note = outcome.healedUnsaved
+				? 'Repaired for this run only. The new element has no name and no stable selector, so the step can not be updated. Give the element an accessible name or a test ID on the page.'
+				: step.action === 'navigate'
+					? await this.redirectNote(server, step.value)
+					: undefined;
 			results[index] = {
 				...results[index],
-				status: outcome.healedTarget ? 'healed' : 'succeeded',
+				status: outcome.healedTarget || outcome.healedUnsaved ? 'healed' : 'succeeded',
 				...(note ? { note } : {}),
 				...(outcome.exists !== undefined ? { exists: outcome.exists } : {}),
 				...(outcome.healedTarget ? { healedTarget: outcome.healedTarget } : {}),
@@ -266,6 +269,20 @@ export class BrowserScriptRunnerService {
 			};
 		}
 
+		// A name or a stable selector finds the element again. Without either, a saved target would
+		// match any element of that role, so the repair holds for this run only.
+		let healedUnsaved = false;
+		if (healedTarget) {
+			const stable = result.structuredContent?.stableSelector;
+			const selector = typeof stable === 'string' && stable ? stable : undefined;
+			if (healedTarget.name || selector) {
+				healedTarget = { ...healedTarget, ...(selector ? { selector } : {}) };
+			} else {
+				healedTarget = undefined;
+				healedUnsaved = true;
+			}
+		}
+
 		const snapshot = result.structuredContent?.snapshot;
 		const read = step.action === 'extract' && typeof snapshot === 'string' ? snapshot : undefined;
 		const extracted =
@@ -279,7 +296,7 @@ export class BrowserScriptRunnerService {
 		const rawSnapshot = step.extractAs === 'snapshot' ? read : undefined;
 		return expectError
 			? { error: expectError }
-			: { healedTarget, extracted, extractedEntries, snapshot: rawSnapshot };
+			: { healedTarget, healedUnsaved, extracted, extractedEntries, snapshot: rawSnapshot };
 	}
 
 	/**
@@ -351,10 +368,11 @@ export class BrowserScriptRunnerService {
 		const ref = await heal({ step, snapshot });
 		if (!ref) return undefined;
 
-		// Only a ref that is on the page counts, because the model can invent one. A target
-		// with no name can't be saved as a step: it would match any unnamed element of that role.
+		// Only a ref that is on the page counts, because the model can invent one. The ref is
+		// exact, so it works for this run even when the element has no name. Whether the step can
+		// save the element is decided later, from its name or its selector.
 		const target = targetForRef(snapshot, ref);
-		return target?.name ? { ref, target } : undefined;
+		return target ? { ref, target } : undefined;
 	}
 
 	private async checkExpectation(
@@ -413,6 +431,8 @@ interface StepOutcome {
 	skipped?: boolean;
 	/** For an `exists` step. */
 	exists?: boolean;
+	/** Healing found the element, but it has no name or selector, so the step can't save it. */
+	healedUnsaved?: boolean;
 	healedTarget?: BrowserScriptTarget;
 	extracted?: string;
 	extractedEntries?: Array<Record<string, string>>;

@@ -5,6 +5,7 @@ import { analyzeHtmlSensitivity, type SensitivityResult } from '../sensitivity/a
 import type { ConnectionState, ToolDefinition } from '../types';
 import { formatCallToolResult, formatImageResponse } from '../utils';
 import { createConnectedTool, elementTargetSchema, pageIdField } from './helpers';
+import { readStableSelector } from './interaction';
 import type { SensitivityRefusal } from './sensitivity-types';
 
 export function createInspectionTools(connection: BrowserConnection): ToolDefinition[] {
@@ -40,6 +41,8 @@ const browserSnapshotSchema = z
 
 const browserSnapshotOutputSchema = z.object({
 	snapshot: z.string(),
+	/** For a snapshot scoped to a ref: a selector that finds the element again, when it has one. */
+	stableSelector: z.string().optional(),
 });
 
 function browserSnapshot(connection: BrowserConnection): ToolDefinition {
@@ -49,8 +52,16 @@ function browserSnapshot(connection: BrowserConnection): ToolDefinition {
 		'Use this tool as your primary way to observe the page. Returns a ref-annotated accessibility tree — a compact text representation of all visible elements. Each interactive element gets a numeric ref for use in subsequent tool calls (browser_click, browser_type, etc.). Snapshots are small and fast. Prefer this over browser_screenshot unless you specifically need visual/layout information.',
 		browserSnapshotSchema,
 		async (state, input, pageId) => {
+			// Read before the snapshot, as a scoped read of a ref is how a replay finds an element
+			// that has no accessible name.
+			const stableSelector = input.scope
+				? await readStableSelector(state.adapter, pageId, input.scope)
+				: undefined;
 			const result = await state.adapter.snapshot(pageId, input.scope, input.interactive);
-			return formatCallToolResult({ snapshot: result.tree });
+			return formatCallToolResult({
+				snapshot: result.tree,
+				...(stableSelector ? { stableSelector } : {}),
+			});
 		},
 		browserSnapshotOutputSchema,
 	);
