@@ -355,7 +355,13 @@ const onRoleAction = async (project: ProjectSharingData, role: string) => {
 				</N8nOption>
 			</N8nSelect>
 		</N8nTooltip>
-		<ul v-if="listEntries" :class="$style.selectedProjects">
+		<ul
+			v-if="listEntries"
+			:class="[
+				$style.selectedProjects,
+				(!props.static || props.disabledTooltip) && $style.afterLookup,
+			]"
+		>
 			<li v-if="props.homeProject" :class="$style.project" data-test-id="project-sharing-owner">
 				<ProjectSharingInfo :project="props.homeProject">
 					<span v-if="showStaticRole" :class="$style.rectBadge">
@@ -496,6 +502,10 @@ const onRoleAction = async (project: ProjectSharingData, role: string) => {
 		border-radius: var(--radius);
 		background-color: light-dark(var(--background--subtle), var(--background--surface));
 	}
+}
+
+.afterLookup {
+	margin-top: var(--spacing--xs);
 }
 
 .projectRoleSelect {
