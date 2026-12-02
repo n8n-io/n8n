@@ -313,6 +313,7 @@ describe('Promotions in Public API', () => {
 				whoCanApprove: 'projectAdminsAndEditors',
 				whoCanApply: 'instanceAdmins',
 				requireApproval: 'alwaysRequired',
+				projectEnvironments: false,
 			});
 
 			const user = expect.objectContaining({ id: owner.id });
@@ -346,11 +347,13 @@ describe('Promotions in Public API', () => {
 			});
 		});
 
-		it('rejects a change without securitySettings:manage on the role or the key, or with an unknown option', async () => {
+		it('rejects a read or change without promotions:manageEnvironments on the role or the key, or with an unknown option', async () => {
 			// The member's key holds the scope, so the role check must reject it.
-			const member = await createMemberWithApiKey({ scopes: ['securitySettings:manage'] });
+			const member = await createMemberWithApiKey({ scopes: ['promotions:manageEnvironments'] });
 			// The owner's role holds the scope, so the key check must reject it.
-			const promotionsOnlyOwner = await createOwnerWithApiKey({ scopes: ['promotions:promote'] });
+			const promotionsOnlyOwner = await createOwnerWithApiKey({
+				scopes: ['securitySettings:manage', 'promotions:readEnvironments'],
+			});
 			const owners = testServer.publicApiAgentFor(owner);
 			const before = (await owners.get('/promotions/settings')).body;
 			const widened = {
@@ -360,11 +363,12 @@ describe('Promotions in Public API', () => {
 			};
 
 			for (const caller of [member, promotionsOnlyOwner]) {
-				const response = await testServer
-					.publicApiAgentFor(caller)
-					.patch('/promotions/settings')
-					.send(widened);
-				expect(response.status).toBe(403);
+				const agent = testServer.publicApiAgentFor(caller);
+				expect((await agent.get('/promotions/settings')).status).toBe(403);
+				expect((await agent.patch('/promotions/settings').send(widened)).status).toBe(403);
+				expect(
+					(await agent.patch('/promotions/settings').send({ projectEnvironments: true })).status,
+				).toBe(403);
 			}
 			const unknownOption = await owners
 				.patch('/promotions/settings')
@@ -375,19 +379,23 @@ describe('Promotions in Public API', () => {
 		});
 	});
 
-	describe('project environments settings', () => {
-		const path = '/promotions/settings/project-environments';
+	describe('project environments setting', () => {
+		const path = '/promotions/settings';
 		const key = 'promotions.projectEnvironments';
 
 		beforeEach(async () => {
 			await Container.get(SettingsRepository).delete({ key });
 		});
+		afterEach(async () => await setPromotionSettings());
+
+		const projectEnvironmentsOf = async (agent: Agent) =>
+			(await agent.get(path)).body.projectEnvironments;
 
 		it('reads off when no value was saved', async () => {
 			const response = await testServer.publicApiAgentFor(owner).get(path);
 
 			expect(response.status, JSON.stringify(response.body)).toBe(200);
-			expect(response.body).toEqual({ enabled: false });
+			expect(response.body.projectEnvironments).toBe(false);
 		});
 
 		it('saves each change and reports it as an instance policy change', async () => {
@@ -396,26 +404,28 @@ describe('Promotions in Public API', () => {
 			onTestFinished(() => emit.mockRestore());
 			const user = expect.objectContaining({ id: owner.id });
 
-			const on = await agent.put(path).send({ enabled: true });
+			const on = await agent.patch(path).send({ projectEnvironments: true });
 			expect(on.status, JSON.stringify(on.body)).toBe(200);
-			expect(on.body).toEqual({ enabled: true });
-			expect((await agent.get(path)).body).toEqual({ enabled: true });
+			expect(on.body.projectEnvironments).toBe(true);
+			expect(await projectEnvironmentsOf(agent)).toBe(true);
 			expect(emit).toHaveBeenCalledWith('instance-policies-updated', {
 				user,
 				settingName: 'promotions_project_environments',
 				value: true,
 			});
+			// The switch has its own audit events, so the promotion settings event leaves it out.
+			expect(emit).not.toHaveBeenCalledWith('promotion-settings-updated', expect.anything());
 			emit.mockClear();
 
-			expect((await agent.put(path).send({ enabled: true })).status).toBe(200);
+			expect((await agent.patch(path).send({ projectEnvironments: true })).status).toBe(200);
 			expect(emit).not.toHaveBeenCalledWith(
 				'instance-policies-updated',
 				expect.objectContaining({ settingName: 'promotions_project_environments' }),
 			);
 
-			const off = await agent.put(path).send({ enabled: false });
-			expect(off.body).toEqual({ enabled: false });
-			expect((await agent.get(path)).body).toEqual({ enabled: false });
+			const off = await agent.patch(path).send({ projectEnvironments: false });
+			expect(off.body.projectEnvironments).toBe(false);
+			expect(await projectEnvironmentsOf(agent)).toBe(false);
 			expect(emit).toHaveBeenCalledWith('instance-policies-updated', {
 				user,
 				settingName: 'promotions_project_environments',
@@ -425,31 +435,18 @@ describe('Promotions in Public API', () => {
 
 		it('returns a value that another instance saved', async () => {
 			const agent = testServer.publicApiAgentFor(owner);
-			expect((await agent.get(path)).body).toEqual({ enabled: false });
+			expect(await projectEnvironmentsOf(agent)).toBe(false);
 
 			await Container.get(SettingsRepository).upsertByKey(key, 'true', false, {});
 
-			expect((await agent.get(path)).body).toEqual({ enabled: true });
+			expect(await projectEnvironmentsOf(agent)).toBe(true);
 		});
 
-		it('rejects a read or change without promotions:manageEnvironments on the role or the key, or with an invalid body', async () => {
-			// The owner's role holds the scope, so the key check must reject it.
-			const keyWithoutScope = await createOwnerWithApiKey({
-				scopes: ['securitySettings:manage', 'promotions:readEnvironments'],
-			});
-			// The member's key holds the scope, so the role check must reject it.
-			const member = await createMemberWithApiKey({ scopes: ['promotions:manageEnvironments'] });
+		it('rejects an invalid value', async () => {
+			const agent = testServer.publicApiAgentFor(owner);
 
-			for (const caller of [keyWithoutScope, member]) {
-				const agent = testServer.publicApiAgentFor(caller);
-				expect((await agent.get(path)).status).toBe(403);
-				expect((await agent.put(path).send({ enabled: true })).status).toBe(403);
-			}
-			const owners = testServer.publicApiAgentFor(owner);
-			expect((await owners.put(path).send({ enabled: 'yes' })).status).toBe(400);
-			expect((await owners.put(path).send({ enabled: true, extra: 1 })).status).toBe(400);
-
-			expect((await owners.get(path)).body).toEqual({ enabled: false });
+			expect((await agent.patch(path).send({ projectEnvironments: 'yes' })).status).toBe(400);
+			expect(await projectEnvironmentsOf(agent)).toBe(false);
 		});
 
 		it('requires the promotions license', async () => {
@@ -457,10 +454,10 @@ describe('Promotions in Public API', () => {
 			testServer.license.disable('feat:promotions');
 
 			expect((await agent.get(path)).status).toBe(403);
-			expect((await agent.put(path).send({ enabled: true })).status).toBe(403);
+			expect((await agent.patch(path).send({ projectEnvironments: true })).status).toBe(403);
 
 			testServer.license.enable('feat:promotions');
-			expect((await agent.get(path)).body).toEqual({ enabled: false });
+			expect(await projectEnvironmentsOf(agent)).toBe(false);
 		});
 
 		it('reads the project environments setting as off and refuses a change when project environments are not available', async () => {
@@ -468,8 +465,16 @@ describe('Promotions in Public API', () => {
 			await Container.get(SettingsRepository).upsertByKey(key, 'true', false, {});
 			vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', undefined);
 
-			expect((await agent.get(path)).body).toEqual({ enabled: false });
-			expect((await agent.put(path).send({ enabled: true })).status).toBe(403);
+			expect(await projectEnvironmentsOf(agent)).toBe(false);
+			// The refusal covers the whole request, so the other setting is not saved either.
+			const refused = await agent
+				.patch(path)
+				.send({ requireApproval: 'alwaysRequired', projectEnvironments: false });
+			expect(refused.status).toBe(403);
+			expect((await agent.get(path)).body.requireApproval).toBe('whenConfigured');
+			expect(await Container.get(SettingsRepository).findByKey(key)).toMatchObject({
+				value: 'true',
+			});
 		});
 	});
 

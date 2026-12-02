@@ -136,6 +136,7 @@ describe('PromotionEnvironmentView', () => {
 			whoCanApprove: 'instanceAdmins',
 			whoCanApply: 'instanceAdmins',
 			requireApproval: 'whenConfigured',
+			projectEnvironments: false,
 		});
 	});
 
@@ -361,6 +362,7 @@ describe('PromotionEnvironmentView', () => {
 			whoCanApprove: 'instanceAdmins',
 			whoCanApply: 'instanceAdmins',
 			requireApproval: 'alwaysRequired',
+			projectEnvironments: false,
 		});
 		api.fetchPromotionEnvironment.mockResolvedValue(
 			applyEnvironment({

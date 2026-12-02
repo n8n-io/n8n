@@ -22,18 +22,16 @@ const api = vi.hoisted(() => ({
 	deleteProviderIfUnused: vi.fn<typeof PromotionsApi.deleteProviderIfUnused>(),
 	connectPromotionCheckout: vi.fn<typeof PromotionsApi.connectPromotionCheckout>(),
 	fetchMissingPromotionProjects: vi.fn<typeof PromotionsApi.fetchMissingPromotionProjects>(),
-	getPromotionProjectEnvironmentsSettings:
-		vi.fn<typeof PromotionsApi.getPromotionProjectEnvironmentsSettings>(),
-	updatePromotionProjectEnvironmentsSettings:
-		vi.fn<typeof PromotionsApi.updatePromotionProjectEnvironmentsSettings>(),
 }));
 
 vi.mock('../promotionsSettings.api', () => api);
 
 const getPromotionSettings = vi.hoisted(() => vi.fn());
+const updatePromotionSettings = vi.hoisted(() => vi.fn());
 vi.mock('../promotions.api', async (importOriginal) => ({
 	...(await importOriginal<object>()),
 	getPromotionSettings,
+	updatePromotionSettings,
 }));
 
 // The protected instance setting of the shell.
@@ -133,14 +131,18 @@ describe('PromotionsSettingsView', () => {
 		},
 	);
 
-	it('shows who can promote in the Project access section to a user who manages security settings', async () => {
-		useRBACStore().setGlobalScopes([...PROMOTIONS_SETTINGS_SCOPES, 'securitySettings:manage']);
+	it('shows who can promote in the Project access section to a user who manages environments', async () => {
+		useRBACStore().setGlobalScopes([
+			...PROMOTIONS_SETTINGS_SCOPES,
+			'promotions:manageEnvironments',
+		]);
 		api.fetchPromotionEnvironments.mockResolvedValue([]);
 		getPromotionSettings.mockResolvedValue({
 			whoCanPromote: 'projectAdmins',
 			whoCanApprove: 'instanceAdmins',
 			whoCanApply: 'instanceAdmins',
 			requireApproval: 'whenConfigured',
+			projectEnvironments: false,
 		});
 		renderView();
 
@@ -435,7 +437,18 @@ describe('PromotionsSettingsView', () => {
 	});
 
 	describe('project environments setting', () => {
+		// What the server stored. The Project access rows read the same settings.
+		let stored: boolean;
+
 		beforeEach(() => {
+			stored = false;
+			getPromotionSettings.mockImplementation(async () => ({
+				whoCanPromote: 'instanceAdmins',
+				whoCanApprove: 'instanceAdmins',
+				whoCanApply: 'instanceAdmins',
+				requireApproval: 'whenConfigured',
+				projectEnvironments: stored,
+			}));
 			api.fetchPromotionEnvironments.mockResolvedValue([]);
 			useSettingsStore().moduleSettings = { promotions: { projectEnvironmentsAvailable: true } };
 		});
@@ -445,8 +458,10 @@ describe('PromotionsSettingsView', () => {
 				...PROMOTIONS_SETTINGS_SCOPES,
 				'promotions:manageEnvironments',
 			]);
-			api.getPromotionProjectEnvironmentsSettings.mockResolvedValue({ enabled: false });
-			api.updatePromotionProjectEnvironmentsSettings.mockResolvedValue({ enabled: true });
+			updatePromotionSettings.mockImplementation(async (_context, changes) => {
+				stored = changes.projectEnvironments;
+				return await getPromotionSettings();
+			});
 			renderView();
 
 			const toggle = await screen.findByRole('switch', { name: 'Project environments' });
@@ -454,10 +469,9 @@ describe('PromotionsSettingsView', () => {
 			expect(toggle).not.toBeChecked();
 			await userEvent.click(toggle);
 
-			expect(api.updatePromotionProjectEnvironmentsSettings).toHaveBeenCalledWith(
-				expect.anything(),
-				{ enabled: true },
-			);
+			expect(updatePromotionSettings).toHaveBeenCalledWith(expect.anything(), {
+				projectEnvironments: true,
+			});
 			await waitFor(() => expect(toggle).toBeChecked());
 		});
 
@@ -466,10 +480,11 @@ describe('PromotionsSettingsView', () => {
 				...PROMOTIONS_SETTINGS_SCOPES,
 				'promotions:manageEnvironments',
 			]);
-			api.getPromotionProjectEnvironmentsSettings
-				.mockResolvedValueOnce({ enabled: false })
-				.mockResolvedValueOnce({ enabled: true });
-			api.updatePromotionProjectEnvironmentsSettings.mockRejectedValue(new Error('Request failed'));
+			// The server saves the change, but the response fails.
+			updatePromotionSettings.mockImplementation(async () => {
+				stored = true;
+				throw new Error('Request failed');
+			});
 			renderView();
 
 			const toggle = await screen.findByRole('switch', { name: 'Project environments' });
@@ -492,7 +507,7 @@ describe('PromotionsSettingsView', () => {
 				...PROMOTIONS_SETTINGS_SCOPES,
 				'promotions:manageEnvironments',
 			]);
-			api.getPromotionProjectEnvironmentsSettings.mockRejectedValue(new Error('Request failed'));
+			getPromotionSettings.mockRejectedValue(new Error('Request failed'));
 			renderView();
 
 			const toggle = await screen.findByRole('switch', { name: 'Project environments' });
@@ -514,7 +529,7 @@ describe('PromotionsSettingsView', () => {
 			expect(
 				screen.queryByRole('switch', { name: 'Project environments' }),
 			).not.toBeInTheDocument();
-			expect(api.getPromotionProjectEnvironmentsSettings).not.toHaveBeenCalled();
+			expect(getPromotionSettings).not.toHaveBeenCalled();
 		});
 
 		it('hides the setting when project environments are not available', async () => {
@@ -529,7 +544,6 @@ describe('PromotionsSettingsView', () => {
 			expect(
 				screen.queryByRole('switch', { name: 'Project environments' }),
 			).not.toBeInTheDocument();
-			expect(api.getPromotionProjectEnvironmentsSettings).not.toHaveBeenCalled();
 		});
 	});
 });

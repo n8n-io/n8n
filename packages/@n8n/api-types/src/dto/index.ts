@@ -950,9 +950,7 @@ export {
 	type PromotionReviewTab,
 } from './promotions/promotion-review.dto';
 export {
-	PromotionProjectEnvironmentsSettingsPublicDto,
 	PromotionSettingsPublicDto,
-	UpdatePromotionProjectEnvironmentsSettingsDto,
 	UpdatePromotionSettingsDto,
 	promotionRequireApprovalSchema,
 	type PromotionRequireApproval,

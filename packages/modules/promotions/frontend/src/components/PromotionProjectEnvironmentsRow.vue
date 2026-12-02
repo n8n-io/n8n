@@ -5,10 +5,7 @@ import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { onMounted, ref } from 'vue';
 
-import {
-	getPromotionProjectEnvironmentsSettings,
-	updatePromotionProjectEnvironmentsSettings,
-} from '../promotionsSettings.api';
+import { getPromotionSettings, updatePromotionSettings } from '../promotions.api';
 
 const i18n = useI18n();
 const toast = useToast();
@@ -20,9 +17,7 @@ const busy = ref(true);
 
 onMounted(async () => {
 	try {
-		enabled.value = (
-			await getPromotionProjectEnvironmentsSettings(rootStore.publicApiContext)
-		).enabled;
+		enabled.value = (await getPromotionSettings(rootStore.publicApiContext)).projectEnvironments;
 		busy.value = false;
 	} catch (error) {
 		toast.showError(
@@ -37,18 +32,16 @@ async function save(value: boolean) {
 	busy.value = true;
 	try {
 		enabled.value = (
-			await updatePromotionProjectEnvironmentsSettings(rootStore.publicApiContext, {
-				enabled: value,
-			})
-		).enabled;
+			await updatePromotionSettings(rootStore.publicApiContext, { projectEnvironments: value })
+		).projectEnvironments;
 		toast.showMessage({
 			title: i18n.baseText('settings.promotions.projectAccess.toast.saved'),
 			type: 'success',
 		});
 	} catch (error) {
 		// The server can save the setting and the response can still fail, so show what it stored.
-		enabled.value = await getPromotionProjectEnvironmentsSettings(rootStore.publicApiContext)
-			.then((settings) => settings.enabled)
+		enabled.value = await getPromotionSettings(rootStore.publicApiContext)
+			.then((settings) => settings.projectEnvironments)
 			.catch(() => enabled.value);
 		toast.showError(
 			error,

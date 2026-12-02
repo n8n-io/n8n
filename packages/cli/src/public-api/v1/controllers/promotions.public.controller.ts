@@ -35,10 +35,8 @@ import {
 	PromotionReviewListPublicDto,
 	PromotionReviewPublicDto,
 	PromotionBranchListPublicDto,
-	PromotionProjectEnvironmentsSettingsPublicDto,
 	PromotionSettingsPublicDto,
 	UpdatePromotionEnvironmentDto,
-	UpdatePromotionProjectEnvironmentsSettingsDto,
 	UpdatePromotionProviderDto,
 	UpdatePromotionSettingsDto,
 	projectIdParamSchema,
@@ -106,12 +104,12 @@ export class PromotionsPublicController {
 
 	@Get('/settings')
 	@Licensed(LICENSE_FEATURES.PROMOTIONS)
-	@ApiKeyScope('securitySettings:manage')
-	@GlobalScope('securitySettings:manage')
+	@ApiKeyScope('promotions:manageEnvironments')
+	@GlobalScope('promotions:manageEnvironments')
 	@ApiSummary('Beta: Get the promotion settings')
 	@ApiDescription(
 		BETA_NOTE +
-			'Returns who can promote, approve, and apply in their own projects, and whether every promote needs a review. Instance owners and admins can always promote, approve, and apply.',
+			'Returns who can promote, approve, and apply in their own projects, whether every promote needs a review, and whether project environments are on. Instance owners and admins can always promote, approve, and apply.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionSettingsPublicDto)
@@ -122,12 +120,12 @@ export class PromotionsPublicController {
 
 	@Patch('/settings')
 	@Licensed(LICENSE_FEATURES.PROMOTIONS)
-	@ApiKeyScope('securitySettings:manage')
-	@GlobalScope('securitySettings:manage')
+	@ApiKeyScope('promotions:manageEnvironments')
+	@GlobalScope('promotions:manageEnvironments')
 	@ApiSummary('Beta: Update the promotion settings')
 	@ApiDescription(
 		BETA_NOTE +
-			'Changes who can promote, approve, and apply in their own projects, and whether every promote needs a review. Send only the settings to change. A setting that you leave out keeps its value. Each who-can setting gives its scopes to the project admin and project editor roles. Custom project roles keep their own scopes. When requireApproval is alwaysRequired, every promote pushes a new branch. With a gitlab provider, it also opens a merge request. With a git provider, n8n cannot see the review and cannot stop direct pushes.',
+			'Changes who can promote, approve, and apply in their own projects, whether every promote needs a review, and whether project environments are on. Send only the settings to change. A setting that you leave out keeps its value. Each who-can setting gives its scopes to the project admin and project editor roles. Custom project roles keep their own scopes. When requireApproval is alwaysRequired, every promote pushes a new branch. With a gitlab provider, it also opens a merge request. With a git provider, n8n cannot see the review and cannot stop direct pushes.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionSettingsPublicDto)
@@ -138,40 +136,6 @@ export class PromotionsPublicController {
 		@Body({ required: true }) body: UpdatePromotionSettingsDto,
 	): Promise<PromotionSettingsPublicDto> {
 		return await (await this.settingsService()).update(req.user, body, req.ctx);
-	}
-
-	@Get('/settings/project-environments')
-	@Licensed(LICENSE_FEATURES.PROMOTIONS)
-	@ApiKeyScope('promotions:manageEnvironments')
-	@GlobalScope('promotions:manageEnvironments')
-	@ApiSummary('Beta: Get the project environments setting')
-	@ApiDescription(BETA_NOTE + 'Returns whether project environments are on for this instance.')
-	@ApiTags(tags)
-	@ApiResponse(200, PromotionProjectEnvironmentsSettingsPublicDto)
-	@ApiErrorResponse(503)
-	async getPromotionProjectEnvironmentsSettings(): Promise<PromotionProjectEnvironmentsSettingsPublicDto> {
-		const service = await this.settingsService();
-		return { enabled: await service.isProjectEnvironmentsEnabled() };
-	}
-
-	@Put('/settings/project-environments')
-	@Licensed(LICENSE_FEATURES.PROMOTIONS)
-	@ApiKeyScope('promotions:manageEnvironments')
-	@GlobalScope('promotions:manageEnvironments')
-	@ApiSummary('Beta: Update the project environments setting')
-	@ApiDescription(BETA_NOTE + 'Turns project environments on or off for this instance.')
-	@ApiTags(tags)
-	@ApiResponse(200, PromotionProjectEnvironmentsSettingsPublicDto)
-	@ApiErrorResponse(503)
-	async updatePromotionProjectEnvironmentsSettings(
-		req: AuthenticatedRequest,
-		_res: Response,
-		@Body body: UpdatePromotionProjectEnvironmentsSettingsDto,
-	): Promise<PromotionProjectEnvironmentsSettingsPublicDto> {
-		const service = await this.settingsService();
-		return {
-			enabled: await service.setProjectEnvironmentsEnabled(req.user, body.enabled, req.ctx),
-		};
 	}
 
 	// -- Providers -----------------------------------------------------------

@@ -31,7 +31,7 @@ type PromotionSetting = (typeof PROMOTION_SETTINGS)[number];
 const SETTING_KEYS = {
 	...PROMOTION_PROJECT_ACCESS_SETTING_KEYS,
 	requireApproval: REQUIRE_APPROVAL_KEY,
-} as const satisfies Record<keyof PromotionSettings, string>;
+} as const satisfies Record<PromotionSetting, string>;
 
 const POLICY_SETTING_NAMES = {
 	whoCanPromote: 'promotions_who_can_promote',
@@ -62,6 +62,7 @@ export class PromotionSettingsService {
 		return {
 			...readPromotionProjectAccess(rows),
 			requireApproval: readRequireApproval(rows.find((r) => r.key === REQUIRE_APPROVAL_KEY)?.value),
+			projectEnvironments: await this.isProjectEnvironmentsEnabled(),
 		};
 	}
 
@@ -79,6 +80,10 @@ export class PromotionSettingsService {
 		settings: UpdatePromotionSettingsDto,
 		ctx: OperationContext = {},
 	): Promise<PromotionSettings> {
+		const { projectEnvironments } = settings;
+		// Checked before any write, so a refused request saves nothing.
+		if (projectEnvironments !== undefined) assertProjectEnvironmentsAvailable();
+
 		const before = await this.get();
 
 		await this.txRunner.run(ctx, async (trxCtx) => {
@@ -89,6 +94,9 @@ export class PromotionSettingsService {
 				await this.settingsRepository.upsertByKey(SETTING_KEYS[setting], value, false, trxCtx);
 			}
 		});
+		if (projectEnvironments !== undefined) {
+			await this.setProjectEnvironmentsEnabled(actor, projectEnvironments, ctx);
+		}
 
 		const after = await this.get();
 		// Report the change once it is saved. If the role update below fails, a retry finds
@@ -110,12 +118,11 @@ export class PromotionSettingsService {
 		return row?.value === 'true';
 	}
 
-	async setProjectEnvironmentsEnabled(
+	private async setProjectEnvironmentsEnabled(
 		actor: UserLike,
 		enabled: boolean,
-		ctx: OperationContext = {},
-	): Promise<boolean> {
-		assertProjectEnvironmentsAvailable();
+		ctx: OperationContext,
+	) {
 		// The lock makes the read and the write one step, so two parallel writes emit the right events.
 		const before = await this.txRunner.run(ctx, async (trxCtx) => {
 			const row = await this.settingsRepository.getOrCreateWithWriteLock(
@@ -142,8 +149,6 @@ export class PromotionSettingsService {
 				loginId: loginIdOf(ctx),
 			});
 		}
-
-		return enabled;
 	}
 
 	/**
