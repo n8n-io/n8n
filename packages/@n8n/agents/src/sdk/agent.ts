@@ -440,12 +440,6 @@ export class Agent implements BuiltAgent, AgentBuilder {
 		return this;
 	}
 
-	/** List the tools of all attached MCP clients. Connects lazily on the first call. */
-	async listMcpTools(): Promise<BuiltTool[]> {
-		const lists = await Promise.all(this.mcpClients.map(async (c) => await c.listTools()));
-		return lists.flat();
-	}
-
 	/** Read the declared tools. Lists only tools added via tool() */
 	get declaredTools(): BuiltTool[] {
 		return this.tools;
