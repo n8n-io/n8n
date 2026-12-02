@@ -2,33 +2,24 @@ import { useStorage } from '@n8n/composables/useStorage';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useMCPStore } from '@n8n/frontend-module-mcp';
 import { STORES } from '@n8n/stores';
+import { useCloudPlanStore } from '@n8n/stores/cloudPlan.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type { ITelemetryTrackProperties } from 'n8n-workflow';
 import { defineStore } from 'pinia';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 import { BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT as EXPERIMENT } from '@/app/constants/experiments';
-import { usePostHog } from '@/app/stores/posthog.store';
 import { getExperimentTelemetryPayload } from '@/experiments/utils';
 
-import { isOnBuildManuallyTrack } from '../enrollment';
+import { type BuildManuallyByDefaultVariant, getCloudAssignedVariant } from '../enrollment';
 
-export type BuildManuallyByDefaultVariant =
-	| typeof EXPERIMENT.control
-	| typeof EXPERIMENT.canvas
-	| typeof EXPERIMENT.canvasComposer;
+export type { BuildManuallyByDefaultVariant };
 
 export type EmptyCanvasConnectOption = 'claude' | 'other_assistants';
 
 export type FirstLandingEntryPoint = 'root' | 'onboarding_link';
-
-const VARIANTS: readonly BuildManuallyByDefaultVariant[] = [
-	EXPERIMENT.control,
-	EXPERIMENT.canvas,
-	EXPERIMENT.canvasComposer,
-];
 
 export const LANDED_ON_CANVAS_STORAGE_KEY = 'N8N_BUILD_MANUALLY_BY_DEFAULT_LANDED';
 
@@ -43,14 +34,10 @@ function parseLandedUserIds(raw: string | null): string[] {
 	}
 }
 
-function isVariant(value: unknown): value is BuildManuallyByDefaultVariant {
-	return VARIANTS.some((variant) => variant === value);
-}
-
 export const useBuildManuallyByDefaultStore = defineStore(
 	STORES.EXPERIMENT_BUILD_MANUALLY_BY_DEFAULT,
 	() => {
-		const posthogStore = usePostHog();
+		const cloudPlanStore = useCloudPlanStore();
 		const settingsStore = useSettingsStore();
 		const usersStore = useUsersStore();
 		const telemetry = useTelemetry();
@@ -59,15 +46,37 @@ export const useBuildManuallyByDefaultStore = defineStore(
 		const landedUserIds = computed(() => parseLandedUserIds(landedStorage.value));
 
 		/**
-		 * The only place that reads the assigned arm. Callers must not read PostHog
-		 * for this experiment directly. Users on the other onboarding track never
-		 * take part.
+		 * The only place that reads the assigned arm: the one that n8n Cloud saved at
+		 * signup. Callers must not read PostHog for this experiment directly.
 		 */
-		const currentVariant = computed<BuildManuallyByDefaultVariant | undefined>(() => {
-			if (!isOnBuildManuallyTrack(posthogStore.getVariant)) return undefined;
-			const variant = posthogStore.getVariant(EXPERIMENT.name);
-			return isVariant(variant) ? variant : undefined;
-		});
+		const currentVariant = computed(() =>
+			getCloudAssignedVariant(cloudPlanStore.currentUserCloudInfo),
+		);
+
+		/** Loads the Cloud account when the app has not loaded it yet. A failure leaves no arm. */
+		async function loadAssignment() {
+			if (cloudPlanStore.currentUserCloudInfo || !cloudPlanStore.hasCloudPlan) return;
+			try {
+				await cloudPlanStore.fetchUserCloudAccount();
+			} catch {
+				// No arm: the user keeps today's experience.
+			}
+		}
+
+		// Sent once in each session for every arm, control included, with the saved arm.
+		let trackedVariant: BuildManuallyByDefaultVariant | undefined;
+		watch(
+			currentVariant,
+			(variant) => {
+				if (!variant || variant === trackedVariant) return;
+				trackedVariant = variant;
+				telemetry.track(TELEMETRY_EVENT.PLATFORM.USER_IS_PART_OF_EXPERIMENT, {
+					name: EXPERIMENT.name,
+					variant,
+				});
+			},
+			{ immediate: true },
+		);
 
 		const landsOnCanvas = computed(
 			() =>
@@ -175,6 +184,7 @@ export const useBuildManuallyByDefaultStore = defineStore(
 
 		return {
 			currentVariant,
+			loadAssignment,
 			isComposerVariant,
 			shouldLandOnCanvas,
 			recordFirstLanding,

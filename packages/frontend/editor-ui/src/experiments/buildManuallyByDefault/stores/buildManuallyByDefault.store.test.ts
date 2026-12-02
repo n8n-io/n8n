@@ -1,3 +1,4 @@
+import * as cloudPlanStoreModule from '@n8n/stores/cloudPlan.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
@@ -14,9 +15,8 @@ import {
 	useBuildManuallyByDefaultStore,
 } from './buildManuallyByDefault.store';
 
-const { mockTrack, mockGetVariant, mockFetchOAuthClientsPreview } = vi.hoisted(() => ({
+const { mockTrack, mockFetchOAuthClientsPreview } = vi.hoisted(() => ({
 	mockTrack: vi.fn(),
-	mockGetVariant: vi.fn(),
 	mockFetchOAuthClientsPreview: vi.fn(),
 }));
 
@@ -24,20 +24,50 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: () => ({ track: mockTrack }),
 }));
 
-vi.mock('@/app/stores/posthog.store', () => ({
-	usePostHog: () => ({ getVariant: mockGetVariant }),
-}));
+vi.mock('@n8n/stores/cloudPlan.store', async () => {
+	const { reactive } = await import('vue');
+	const create = () =>
+		reactive({
+			currentUserCloudInfo: null as Record<string, unknown> | null,
+			hasCloudPlan: true,
+			fetchUserCloudAccount: vi.fn(),
+		});
+	// Each test gets a new account, so the stores of earlier tests do not react to it.
+	let cloudPlan = create();
+	return {
+		useCloudPlanStore: () => cloudPlan,
+		resetCloudPlanStore: () => {
+			cloudPlan = create();
+		},
+	};
+});
 
 vi.mock('@n8n/frontend-module-mcp', () => ({
 	useMCPStore: () => ({ fetchOAuthClientsPreview: mockFetchOAuthClientsPreview }),
 }));
 
-let track: string | undefined = TRACKS.buildManually;
-let arm: unknown;
+const { resetCloudPlanStore } = cloudPlanStoreModule as typeof cloudPlanStoreModule & {
+	resetCloudPlanStore: () => void;
+};
 
-/** Sets the arm of this experiment. The track flag keeps its own value. */
+let track: string | undefined = TRACKS.buildManually;
+
+/** Saves the arm on the Cloud account, as n8n Cloud does at signup, with the current track. */
 function setArm(value: unknown) {
-	arm = value;
+	cloudPlanStoreModule.useCloudPlanStore().currentUserCloudInfo = {
+		confirmed: true,
+		username: 'user',
+		email: 'user@example.com',
+		onboardingTrack: track,
+		buildManuallyVariant: value as string | undefined,
+	};
+}
+
+const participationEvent = TELEMETRY_EVENT.PLATFORM.USER_IS_PART_OF_EXPERIMENT;
+
+/** The tracked events other than participation, which the store sends on its own. */
+function experienceEvents() {
+	return mockTrack.mock.calls.filter(([event]) => event !== participationEvent);
 }
 
 const composerPayload = {
@@ -62,8 +92,7 @@ describe('buildManuallyByDefault store', () => {
 		localStorage.clear();
 		vi.clearAllMocks();
 		track = TRACKS.buildManually;
-		arm = undefined;
-		mockGetVariant.mockImplementation((name: string) => (name === TRACKS.name ? track : arm));
+		resetCloudPlanStore();
 		setMcpAccess(true);
 		useUsersStore().currentUserId = 'user-1';
 	});
@@ -83,12 +112,88 @@ describe('buildManuallyByDefault store', () => {
 
 			expect(useBuildManuallyByDefaultStore().currentVariant).toBeUndefined();
 		});
+
+		it('returns no arm before the Cloud account loads', () => {
+			expect(useBuildManuallyByDefaultStore().currentVariant).toBeUndefined();
+		});
+	});
+
+	describe('loadAssignment', () => {
+		it('loads the Cloud account when the app has not loaded it', async () => {
+			const cloudPlan = cloudPlanStoreModule.useCloudPlanStore();
+			vi.mocked(cloudPlan.fetchUserCloudAccount).mockImplementation(async () => {
+				setArm(EXPERIMENT.canvas);
+			});
+			const store = useBuildManuallyByDefaultStore();
+
+			await store.loadAssignment();
+
+			expect(cloudPlan.fetchUserCloudAccount).toHaveBeenCalledTimes(1);
+			expect(store.currentVariant).toBe(EXPERIMENT.canvas);
+		});
+
+		it('does not load the account again when it is there', async () => {
+			setArm(EXPERIMENT.canvas);
+
+			await useBuildManuallyByDefaultStore().loadAssignment();
+
+			expect(cloudPlanStoreModule.useCloudPlanStore().fetchUserCloudAccount).not.toHaveBeenCalled();
+		});
+
+		it('does not load an account without a Cloud plan', async () => {
+			cloudPlanStoreModule.useCloudPlanStore().hasCloudPlan = false;
+
+			await useBuildManuallyByDefaultStore().loadAssignment();
+
+			expect(cloudPlanStoreModule.useCloudPlanStore().fetchUserCloudAccount).not.toHaveBeenCalled();
+		});
+
+		it('leaves no arm when the account does not load', async () => {
+			vi.mocked(cloudPlanStoreModule.useCloudPlanStore().fetchUserCloudAccount).mockRejectedValue(
+				new Error('network'),
+			);
+			const store = useBuildManuallyByDefaultStore();
+
+			await expect(store.loadAssignment()).resolves.toBeUndefined();
+			expect(store.currentVariant).toBeUndefined();
+		});
+	});
+
+	describe('participation', () => {
+		it.each([EXPERIMENT.control, EXPERIMENT.canvas, EXPERIMENT.canvasComposer])(
+			'tracks participation once with the saved %s arm',
+			async (variant) => {
+				setArm(variant);
+				useBuildManuallyByDefaultStore();
+				setArm(variant);
+				await nextTick();
+
+				expect(mockTrack).toHaveBeenCalledTimes(1);
+				expect(mockTrack).toHaveBeenCalledWith(participationEvent, {
+					name: EXPERIMENT.name,
+					variant,
+				});
+			},
+		);
+
+		it('tracks participation when the account loads later', async () => {
+			useBuildManuallyByDefaultStore();
+			expect(mockTrack).not.toHaveBeenCalled();
+
+			setArm(EXPERIMENT.canvasComposer);
+			await nextTick();
+
+			expect(mockTrack).toHaveBeenCalledWith(participationEvent, {
+				name: EXPERIMENT.name,
+				variant: EXPERIMENT.canvasComposer,
+			});
+		});
 	});
 
 	describe('onboarding track', () => {
 		it.each([TRACKS.assistantPrompt, undefined, false])(
 			'enrolls nobody on the %s track, even with an arm',
-			(value) => {
+			async (value) => {
 				track = value as string | undefined;
 				setArm(EXPERIMENT.canvasComposer);
 				const store = useBuildManuallyByDefaultStore();
@@ -97,6 +202,7 @@ describe('buildManuallyByDefault store', () => {
 				expect(store.shouldLandOnCanvas).toBe(false);
 				store.trackComposerShown();
 				store.recordFirstLanding('root');
+				await nextTick();
 				expect(mockTrack).not.toHaveBeenCalled();
 			},
 		);
@@ -178,7 +284,7 @@ describe('buildManuallyByDefault store', () => {
 			await nextTick();
 			store.recordFirstLanding('root');
 
-			expect(mockTrack).toHaveBeenCalledTimes(1);
+			expect(experienceEvents()).toHaveLength(1);
 			expect(localStorage.getItem(LANDED_ON_CANVAS_STORAGE_KEY)).toBe('["user-1"]');
 		});
 
@@ -314,7 +420,7 @@ describe('buildManuallyByDefault store', () => {
 			store.minimizeComposer();
 			store.trackConnectOptionClicked('other_assistants');
 
-			expect(mockTrack).not.toHaveBeenCalled();
+			expect(experienceEvents()).toEqual([]);
 			expect(store.consumeAssistantButtonHighlight()).toBe(false);
 		});
 	});

@@ -8,12 +8,13 @@ import { PROMOTIONS_SETTINGS_VIEW } from '@n8n/frontend-module-promotions';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import {
 	BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT,
-	NEW_CLOUD_ONBOARDING_TRACKS,
+	NEW_CLOUD_ONBOARDING_TRACKS as TRACKS,
 	RESOURCE_CENTER_EXPERIMENT,
 } from '@/app/constants/experiments';
 
 import { setupServer } from '@/__tests__/server';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useCloudPlanStore } from '@n8n/stores/cloudPlan.store';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useNotificationsStore } from '@n8n/stores/notifications.store';
@@ -424,6 +425,20 @@ describe('router', () => {
 		});
 		// Experiment cleanup (158_build_manually_by_default)
 		describe('build manually by default experiment', () => {
+			/** Saves the track and the arm on the Cloud account, as n8n Cloud does at signup. */
+			function assign(
+				buildManuallyVariant: string,
+				onboardingTrack: string = TRACKS.buildManually,
+			) {
+				useCloudPlanStore().currentUserCloudInfo = {
+					confirmed: true,
+					username: 'owner',
+					email: 'owner@example.com',
+					onboardingTrack,
+					buildManuallyVariant,
+				};
+			}
+
 			beforeEach(() => {
 				// A fresh Pinia drops the landing flag that the experiment store keeps in memory.
 				localStorage.clear();
@@ -433,41 +448,32 @@ describe('router', () => {
 				freshSettingsStore.moduleSettings = { 'instance-ai': { ...instanceAiModuleSettings } };
 				useRBACStore().setGlobalScopes(['instanceAi:message']);
 				useUsersStore().currentUserId = 'user-1';
-				usePostHog().overrides[NEW_CLOUD_ONBOARDING_TRACKS.name] = {
-					value: NEW_CLOUD_ONBOARDING_TRACKS.buildManually,
-				};
-			});
-
-			afterEach(() => {
-				delete usePostHog().overrides[BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT.name];
-				delete usePostHog().overrides[NEW_CLOUD_ONBOARDING_TRACKS.name];
 			});
 
 			test.each([
 				BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT.canvas,
 				BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT.canvasComposer,
 			])('sends the first landing of the %s arm to a new workflow', async (variant) => {
-				usePostHog().overrides[BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT.name] = { value: variant };
+				assign(variant);
 
 				expect(await runRootRedirect()).toEqual({ name: VIEWS.NEW_WORKFLOW });
 				expect(await runRootRedirect()).toEqual({ name: INSTANCE_AI_VIEW });
 			});
 
 			test('keeps the Assistant landing on the other onboarding track', async () => {
-				usePostHog().overrides[NEW_CLOUD_ONBOARDING_TRACKS.name] = {
-					value: NEW_CLOUD_ONBOARDING_TRACKS.assistantPrompt,
-				};
-				usePostHog().overrides[BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT.name] = {
-					value: BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT.canvas,
-				};
+				assign(BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT.canvas, TRACKS.assistantPrompt);
 
 				expect(await runRootRedirect()).toEqual({ name: INSTANCE_AI_VIEW });
 			});
 
+			test('keeps the Assistant landing without a saved assignment', async () => {
+				expect(await runRootRedirect()).toEqual({ name: INSTANCE_AI_VIEW });
+				await nextTick();
+				expect(localStorage.getItem(LANDED_ON_CANVAS_STORAGE_KEY)).toBeNull();
+			});
+
 			test('keeps the Assistant landing for control', async () => {
-				usePostHog().overrides[BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT.name] = {
-					value: BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT.control,
-				};
+				assign(BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT.control);
 
 				expect(await runRootRedirect()).toEqual({ name: INSTANCE_AI_VIEW });
 				// Control records its first landing too, for the analysis.

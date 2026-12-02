@@ -271,6 +271,7 @@ export const CUSTOM_MCP_SERVERS_EXPERIMENT = createExperiment(CUSTOM_MCP_SERVERS
 /**
  * Splits new Cloud traffic into two tracks, one per onboarding experiment, so
  * their controls never mix. Each experiment flag depends on its own track.
+ * n8n Cloud evaluates it at signup and saves the track on the Cloud account.
  * It assigns no treatment, so it is not in EXPERIMENTS_TO_TRACK.
  */
 // The key and variants match the shared PostHog flag. The other track runs
@@ -282,6 +283,11 @@ export const NEW_CLOUD_ONBOARDING_TRACKS = createExperiment('157_new_cloud_onboa
 // EOF Experiment cleanup
 
 // Experiment cleanup (158_build_manually_by_default)
+/**
+ * n8n Cloud assigns the arm at signup and saves it on the Cloud account. The
+ * experiment store reads it and tracks participation, so it is not in
+ * EXPERIMENTS_TO_TRACK.
+ */
 export const BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT = createExperiment(
 	'158_build_manually_by_default',
 	{
@@ -293,9 +299,6 @@ export const BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT = createExperiment(
 // EOF Experiment cleanup
 
 export const EXPERIMENTS_TO_TRACK = [
-	// Experiment cleanup (158_build_manually_by_default)
-	BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT.name,
-	// EOF Experiment cleanup
 	AGENT_SETUP_HEADER_EXPERIMENT.name,
 	AGENT_TRIGGER_REDESIGN_EXPERIMENT.name,
 	CUSTOM_MCP_SERVERS_EXPERIMENT.name,

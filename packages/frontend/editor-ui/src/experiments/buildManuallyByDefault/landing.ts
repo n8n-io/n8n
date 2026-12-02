@@ -1,11 +1,9 @@
-import { usePostHog, waitForFeatureFlagsWithTimeout } from '@/app/stores/posthog.store';
-
 import {
 	type FirstLandingEntryPoint,
 	useBuildManuallyByDefaultStore,
 } from './stores/buildManuallyByDefault.store';
 
-const FLAG_WAIT_TIMEOUT_MS = 2000;
+const ASSIGNMENT_WAIT_TIMEOUT_MS = 2000;
 
 /**
  * Runs on the first landing of each user: `/` or the n8n Cloud onboarding link.
@@ -13,8 +11,12 @@ const FLAG_WAIT_TIMEOUT_MS = 2000;
  * workflow instead of the Assistant.
  */
 export async function resolveFirstLanding(entryPoint: FirstLandingEntryPoint): Promise<boolean> {
-	await waitForFeatureFlagsWithTimeout(usePostHog(), FLAG_WAIT_TIMEOUT_MS);
 	const store = useBuildManuallyByDefaultStore();
+	// A slow Cloud account must not block the landing. Without an arm, the user lands as today.
+	await Promise.race([
+		store.loadAssignment(),
+		new Promise((resolve) => setTimeout(resolve, ASSIGNMENT_WAIT_TIMEOUT_MS)),
+	]);
 	const landsOnCanvas = store.shouldLandOnCanvas;
 	store.recordFirstLanding(entryPoint);
 	return landsOnCanvas;
