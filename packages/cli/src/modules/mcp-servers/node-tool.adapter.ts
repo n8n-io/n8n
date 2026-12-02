@@ -86,7 +86,9 @@ function declaredInput(schema: WorkflowToolInputSchema, input: IDataObject): Cal
 	const declared = schema.properties ?? {};
 	return {
 		ok: true,
-		input: Object.fromEntries(Object.entries(input).filter(([key]) => key in declared)),
+		input: Object.fromEntries(
+			Object.entries(input).filter(([key]) => Object.hasOwn(declared, key)),
+		),
 	};
 }
 
