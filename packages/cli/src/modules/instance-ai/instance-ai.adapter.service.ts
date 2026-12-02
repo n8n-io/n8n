@@ -245,6 +245,7 @@ import { AiGatewayService } from '@/services/ai-gateway.service';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 import { writeAssistantPreference } from '@/services/ai-preference-write';
 import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
+import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
 import { FolderService } from '@/services/folder.service';
 import {
 	getParameterOptionsCredentialReferences,
@@ -2503,11 +2504,7 @@ export class InstanceAiAdapterService {
 			args: { workflowId: string; timeoutMs: number; abortSignal?: AbortSignal },
 		): Promise<{ executionId: string; waitOutcome: ExecutionWaitOutcome }> => {
 			const { workflowId, timeoutMs, abortSignal } = args;
-			const { EngineV2RunAwaiter } = await import(
-				'@/modules/engine-v2/engine-v2-run-awaiter.service.js'
-			);
-			const engineV2Runs = Container.get(EngineV2RunAwaiter);
-			if (!engineV2Runs.routesToEngineV2(runData)) {
+			if (!Container.get(EngineV2Dispatcher).routesToEngineV2(runData)) {
 				const executionId = await workflowRunner.run(runData);
 				const waitOutcome = await waitForInstanceAiExecution({
 					activeExecutions,
@@ -2518,7 +2515,11 @@ export class InstanceAiAdapterService {
 				return { executionId, waitOutcome };
 			}
 
-			const { executionId, outcome } = await engineV2Runs.runAndWait(runData, {
+			// Loaded here, because only an engine v2 run needs the module code.
+			const { EngineV2RunAwaiter } = await import(
+				'@/modules/engine-v2/engine-v2-run-awaiter.service.js'
+			);
+			const { executionId, outcome } = await Container.get(EngineV2RunAwaiter).runAndWait(runData, {
 				timeoutMs,
 				abortSignal,
 			});

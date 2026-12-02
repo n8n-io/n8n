@@ -91,6 +91,7 @@ import type { ExecutionIdV2 } from '@/executions/execution-id';
 import { ExecutionListService } from '@/executions/execution-list.service';
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
 import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
+import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
 import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks';
 import type { NodeCatalogService } from '@/node-catalog';
 import {
@@ -5968,10 +5969,10 @@ function createRunAdapterForTests(
 	};
 	const mockExecutionPersistence = mock<ExecutionPersistence>();
 	mockExecutionPersistence.findSingleExecution.mockResolvedValue(options?.execution as never);
-	const engineV2Runs = mock<EngineV2RunAwaiter>();
-	engineV2Runs.routesToEngineV2.mockReturnValue(false);
+	const engineV2Dispatcher = mock<EngineV2Dispatcher>();
+	engineV2Dispatcher.routesToEngineV2.mockReturnValue(false);
 	const getFromContainer = (token: unknown) =>
-		token === EngineV2RunAwaiter ? engineV2Runs : mockExecutionPersistence;
+		token === EngineV2Dispatcher ? engineV2Dispatcher : mockExecutionPersistence;
 	vi.spyOn(Container, 'get').mockImplementation(getFromContainer as typeof Container.get);
 	const mockWorkflowHistoryService = { getVersion: vi.fn() };
 	const mockTelemetry = { track: vi.fn() };
@@ -6054,6 +6055,7 @@ function createRunAdapterForTests(
 		mockWorkflowRunner,
 		mockWorkflowHistoryService,
 		getFromContainer,
+		engineV2Dispatcher,
 	};
 }
 
@@ -8161,8 +8163,8 @@ describe('createExecutionAdapter on engine v2', () => {
 		dataPlane.isAvailable.mockReturnValue(true);
 		dataPlane.cancelExecution.mockResolvedValue({ cancelled: true, finishedAt: new Date() });
 		const executionList = mock<ExecutionListService>();
+		harness.engineV2Dispatcher.routesToEngineV2.mockReturnValue(true);
 		const engineV2Runs = mock<EngineV2RunAwaiter>();
-		engineV2Runs.routesToEngineV2.mockReturnValue(true);
 		engineV2Runs.runAndWait.mockImplementation(async (runData) => {
 			await harness.mockWorkflowRunner.run(runData);
 			return {
@@ -8176,7 +8178,7 @@ describe('createExecutionAdapter on engine v2', () => {
 			if (token === EngineDataPlaneProxyService) return dataPlane;
 			if (token === ExecutionListService) return executionList;
 			if (token === EngineV2RunAwaiter) return engineV2Runs;
-			return harness.mockExecutionPersistence;
+			return harness.getFromContainer(token);
 		}) as typeof Container.get);
 
 		const runStep = harness.adapter.runStep as NonNullable<typeof harness.adapter.runStep>;
@@ -8414,8 +8416,14 @@ describe('createExecutionAdapter on engine v2', () => {
 		});
 
 		it('waits for a run that does not go to engine v2 as for any v1 run', async () => {
-			const { adapter, engineV2Runs, mockWorkflowRunner, mockActiveExecutions } = createV2Harness();
-			engineV2Runs.routesToEngineV2.mockReturnValue(false);
+			const {
+				adapter,
+				engineV2Runs,
+				engineV2Dispatcher,
+				mockWorkflowRunner,
+				mockActiveExecutions,
+			} = createV2Harness();
+			engineV2Dispatcher.routesToEngineV2.mockReturnValue(false);
 			mockWorkflowRunner.run.mockResolvedValue('exec-1');
 
 			const result = await adapter.run('wf-1', undefined);
@@ -8423,6 +8431,7 @@ describe('createExecutionAdapter on engine v2', () => {
 			expect(result).toMatchObject({ executionId: 'exec-1' });
 			expect(mockActiveExecutions.has).toHaveBeenCalledWith('exec-1');
 			expect(engineV2Runs.runAndWait).not.toHaveBeenCalled();
+			expect(Container.get).not.toHaveBeenCalledWith(EngineV2RunAwaiter);
 		});
 	});
 
