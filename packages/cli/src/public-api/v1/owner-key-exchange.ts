@@ -90,6 +90,7 @@ export function ownerKeyExchangeRouter(isApiKeyAuthEnabled: () => boolean): expr
 					authenticationMethod: 'email',
 					userEmail: email,
 					reason: 'wrong credentials',
+					reasonCode: 'wrong_credentials',
 				});
 				throw new AuthError('Unauthorized');
 			}
