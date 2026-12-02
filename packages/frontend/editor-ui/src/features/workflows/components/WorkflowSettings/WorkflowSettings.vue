@@ -709,14 +709,6 @@ type ErrorWorkflowChoice = {
 	active?: boolean;
 };
 
-function compareErrorWorkflowNames(a: ErrorWorkflowChoice, b: ErrorWorkflowChoice): number {
-	const left = a.name.toLowerCase();
-	const right = b.name.toLowerCase();
-	if (left < right) return -1;
-	if (left > right) return 1;
-	return 0;
-}
-
 const {
 	results: errorWorkflows,
 	load: loadErrorWorkflows,
@@ -734,7 +726,7 @@ const {
 			name: workflow.name,
 			active: workflow.active,
 		}));
-		choices.sort(compareErrorWorkflowNames);
+		choices.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
 		choices.unshift({
 			id: 'DEFAULT',
 			name: i18n.baseText('workflowSettings.noWorkflow'),
