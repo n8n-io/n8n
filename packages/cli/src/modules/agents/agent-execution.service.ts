@@ -982,7 +982,12 @@ export class AgentExecutionService {
 			filters,
 		);
 
-		return { ...page, threads: await this.toThreadListItems(page.threads, userId) };
+		return {
+			...page,
+			threads: await this.toThreadListItems(page.threads, userId, {
+				includeActivity: !filters.previewOnly,
+			}),
+		};
 	}
 
 	/**
@@ -1060,6 +1065,7 @@ export class AgentExecutionService {
 	private async toThreadListItems(
 		threads: AgentExecutionThread[],
 		userId: string,
+		{ includeActivity }: { includeActivity: boolean },
 	): Promise<ThreadListItem[]> {
 		if (threads.length === 0) return [];
 		const threadIds = threads.map((t) => t.id);
@@ -1067,7 +1073,9 @@ export class AgentExecutionService {
 			this.findFirstMessagePreviews(threads),
 			this.agentExecutionRepository.findFirstSourceByThreadIds(threadIds),
 			this.agentExecutionRepository.findFailureSummariesByThreadIds(threadIds),
-			this.agentExecutionRepository.findLatestStatusesByThreadIds(threadIds),
+			this.agentExecutionRepository.findLatestStatusesByThreadIds(threadIds, {
+				includeTimeline: includeActivity,
+			}),
 		]);
 
 		return threads.map((thread) => {
