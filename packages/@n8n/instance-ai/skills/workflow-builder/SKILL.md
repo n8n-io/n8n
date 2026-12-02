@@ -173,8 +173,12 @@ unsolicited `sticky()`. Fix every reported finding, then build again.
 - Native node first: shape, compute and format fields with **Edit Fields (Set)**
   and expressions; use **Filter**, **IF** / **Switch**, **Sort**, **Remove
   Duplicates**, **Aggregate**, **Split Out**, **Limit** and **Merge** for the
-  rest. A Code node is only for multi-pass algorithms, `$getWorkflowStaticData`
-  state, or a step that would need three or more nodes.
+  rest. A Code node is only for multi-pass algorithms or a step that would need
+  three or more nodes.
+- Keep state between runs in a Data Table, or use **Remove Duplicates** with
+  previous executions to skip items already handled. Use
+  `$getWorkflowStaticData` only when the user asks for it: manual runs do not
+  save it.
 - Write Code nodes in JavaScript unless the user explicitly asks for Python.
 - SDK source builds a static graph and does not run. Build strings with
   template literals, not `.map()` or `.join()`. Do runtime joining,

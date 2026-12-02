@@ -152,7 +152,7 @@ describe('a crawl job', () => {
 });
 
 describe('secrets', () => {
-	it('keeps the API key and the query out of the log and out of what goes to the gym', async () => {
+	it('keeps the API key and the query value out of the log, and the API key out of what goes to the gym', async () => {
 		const lines: string[] = [];
 		const sink = (line: string) => lines.push(line);
 		Container.set(Logger, { info: sink, warn: sink, error: sink } as unknown as Logger);

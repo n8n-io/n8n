@@ -58,6 +58,21 @@
 		"POST /ai-preferences": {
 			"status": "gap"
 		},
+		"GET /skills": {
+			"status": "gap"
+		},
+		"GET /skills/{skillId}": {
+			"status": "gap"
+		},
+		"POST /skills": {
+			"status": "gap"
+		},
+		"PUT /skills/{skillId}": {
+			"status": "gap"
+		},
+		"DELETE /skills/{skillId}": {
+			"status": "gap"
+		},
 		"GET /roles": {
 			"status": "gap"
 		},
@@ -353,6 +368,9 @@
 			"status": "gap"
 		},
 		"POST /promotions/environments/{promotionEnvironmentId}/promote": {
+			"status": "gap"
+		},
+		"GET /promotions/environments/{promotionEnvironmentId}/promote/check": {
 			"status": "gap"
 		},
 		"GET /promotions/projects/{projectId}/changes/{direction}": {

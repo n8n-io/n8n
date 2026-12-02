@@ -19,6 +19,7 @@ export interface LeaseSessionManagerDeps {
 	kind: string;
 	leaseSeconds: number;
 	renewSeconds: number;
+	renewJitterRatio: number;
 	marginSeconds: number;
 	hostId: string;
 	bootId: string;
@@ -26,6 +27,10 @@ export interface LeaseSessionManagerDeps {
 	sessions: LeaseSessionRepository;
 	clock: SessionClock;
 	logger: Logger;
+}
+
+export interface LeaseSessionListener {
+	onSessionStarted(sessionId: string): void;
 }
 
 interface InsertInFlight {
@@ -43,8 +48,6 @@ interface ClockReading {
 }
 
 const WATCHDOG_INTERVAL_MS = 100;
-
-const BEAT_JITTER = 0.1;
 
 export class LeaseSessionManager {
 	private currentId: string | undefined;
@@ -69,7 +72,17 @@ export class LeaseSessionManager {
 
 	private readonly abandonedInserts = new Set<Promise<void>>();
 
+	private listener: LeaseSessionListener | undefined;
+
 	constructor(private readonly deps: LeaseSessionManagerDeps) {}
+
+	get currentSessionId(): string | undefined {
+		return this.currentId;
+	}
+
+	setListener(listener: LeaseSessionListener): void {
+		this.listener = listener;
+	}
 
 	async start(): Promise<void> {
 		if (this.stopped) return;
@@ -168,11 +181,20 @@ export class LeaseSessionManager {
 		}
 		this.currentId = id;
 		this.moveDeadlines(sent);
+		this.notifySessionStarted(id);
+	}
+
+	private notifySessionStarted(id: string): void {
+		try {
+			this.listener?.onSessionStarted(id);
+		} catch (error) {
+			this.warn('Lease session listener failed', { sessionId: id, error });
+		}
 	}
 
 	private scheduleBeat(): void {
 		if (this.stopped) return;
-		const jitter = 1 + (Math.random() * 2 - 1) * BEAT_JITTER;
+		const jitter = 1 + (Math.random() * 2 - 1) * this.deps.renewJitterRatio;
 		this.beatTimer = setTimeout(
 			() => {
 				this.beatTimer = undefined;

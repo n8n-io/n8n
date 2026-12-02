@@ -636,6 +636,17 @@ export class SkillRepository {
 		);
 	}
 
+	/** Skill IDs in the selected projects, in a fixed order. */
+	async findIdsInProjects(projectIds: string[]): Promise<string[]> {
+		if (projectIds.length === 0) return [];
+		const rows = await this.table.find({
+			select: ['id'],
+			where: { projectId: In(projectIds) },
+			order: { id: 'ASC' },
+		});
+		return rows.map(({ id }) => id);
+	}
+
 	/** Ids of every skill, optionally of one source, in id order. For test fixtures. */
 	async findAllIds(filter: { source?: SkillSource } = {}): Promise<string[]> {
 		const skills = await this.table.find({ select: ['id'], where: filter, order: { id: 'ASC' } });

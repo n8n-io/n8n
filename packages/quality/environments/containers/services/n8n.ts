@@ -140,6 +140,8 @@ export interface N8NInstancesOptions {
 	startupTimeoutMs?: number;
 	/** Abort HTTP readiness polling immediately if the container exits during startup. Off by default. */
 	abortOnContainerExit?: boolean;
+	/** Disable Testcontainers container reuse for these instances. Off by default. */
+	disableReuse?: boolean;
 }
 
 export interface N8NInstancesResult {
@@ -347,6 +349,7 @@ interface SharedConfig {
 	n8nContainer?: StackConfig['n8nContainer'];
 	startupTimeoutMs?: number;
 	abortOnContainerExit?: boolean;
+	disableReuse?: boolean;
 }
 
 interface ContainerStartResult {
@@ -539,6 +542,7 @@ async function createContainer(
 		} = {},
 		startupTimeoutMs,
 		abortOnContainerExit,
+		disableReuse,
 	} = shared;
 	if (entrypoint !== undefined && entrypoint.length === 0) {
 		throw new Error(
@@ -680,6 +684,7 @@ async function createContainer(
 	// container would keep the binary data dir of an earlier stack.
 	// Testcontainers does not hash stack file contents or HostConfig settings.
 	if (
+		!disableReuse &&
 		!coverageHostDir &&
 		!userHomeHostDir &&
 		!binaryDataHostDir &&
@@ -772,6 +777,7 @@ export async function createN8NInstances(
 		n8nContainer,
 		startupTimeoutMs,
 		abortOnContainerExit,
+		disableReuse,
 		engine,
 		splitEngineRoles = false,
 		engineTlsFiles,
@@ -807,6 +813,7 @@ export async function createN8NInstances(
 		n8nContainer,
 		startupTimeoutMs,
 		abortOnContainerExit,
+		disableReuse,
 	};
 
 	const workerShared: SharedConfig = {
@@ -827,6 +834,7 @@ export async function createN8NInstances(
 		n8nContainer,
 		startupTimeoutMs,
 		abortOnContainerExit,
+		disableReuse,
 	};
 
 	const webhookShared: SharedConfig = {
@@ -846,6 +854,7 @@ export async function createN8NInstances(
 		n8nContainer,
 		startupTimeoutMs,
 		abortOnContainerExit,
+		disableReuse,
 	};
 
 	const engineShared: SharedConfig = {
@@ -864,6 +873,7 @@ export async function createN8NInstances(
 		user,
 		startupTimeoutMs,
 		abortOnContainerExit,
+		disableReuse,
 	};
 
 	const sharedByRole: Record<InstanceRole, SharedConfig> = {

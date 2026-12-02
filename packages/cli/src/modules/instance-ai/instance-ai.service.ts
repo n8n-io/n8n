@@ -2586,6 +2586,9 @@ export class InstanceAiService {
 		);
 
 		const experimentGates = await this.adapterService.resolveExperimentGates(user);
+		// The post-run checks in `finally` read this flag, also when the run fails
+		// before the turn environment writes it.
+		this.runState.setSetupPanelEnabled(threadId, experimentGates.setupPanelEnabled);
 		const contextAttachments = this.resolveContextAttachments(
 			attachments,
 			experimentGates.nodeContextEnabled,
