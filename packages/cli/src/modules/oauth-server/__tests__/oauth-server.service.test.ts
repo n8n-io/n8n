@@ -948,7 +948,7 @@ describe('OAuthServerService', () => {
 					{ gatewayCreditsEnabled: true, redirectQualifies: false },
 				],
 			])(
-				'answers invalid_scope, not the default scopes, when it is the only scope asked for and %s',
+				'answers invalid_scope, not the default scopes, when the only supported scope asked for is request-only and %s',
 				async (_case, options) => {
 					const res = mock<Response>();
 

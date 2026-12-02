@@ -1026,6 +1026,74 @@ describe('OAuthConsentService', () => {
 			);
 		});
 
+		describe('with request-only scopes and redirect URI rules', () => {
+			const REQUEST_ONLY = 'aiGateway:token';
+			const scopedResource = (extra: Partial<ProtectedResource> = {}) =>
+				({
+					isFirstParty: true,
+					scopes: ['workflow:read', REQUEST_ONLY],
+					requestOnlyScopes: [REQUEST_ONLY],
+					authorize: async () => true,
+					...extra,
+				}) as unknown as ProtectedResource;
+
+			beforeEach(() => {
+				userConsentRepository.findGrant.mockResolvedValue({
+					scope: ['workflow:read', REQUEST_ONLY],
+				} as unknown as UserConsent);
+				userConsentRepository.saveGrant.mockResolvedValue(undefined);
+				authorizationCodeService.createAuthorizationCode.mockResolvedValue('reused-code');
+			});
+
+			const reissuedScopes = () =>
+				authorizationCodeService.createAuthorizationCode.mock.calls[0]?.[6];
+
+			it('does not reissue a stored request-only scope to a client that did not ask for it', async () => {
+				protectedResourceRegistry.getByResourceUrl.mockResolvedValue(scopedResource());
+
+				const result = await service.tryReuseConsent(mock<User>({ id: 'user-1' }), sessionPayload);
+
+				expect(result?.redirectUrl).toContain('code=reused-code');
+				expect(reissuedScopes()).toEqual(['workflow:read']);
+			});
+
+			it('does not reissue a stored scope that the redirect URI rule now removes', async () => {
+				protectedResourceRegistry.getByResourceUrl.mockResolvedValue(
+					scopedResource({
+						narrowScopesForClient: (scopes: string[]) =>
+							scopes.filter((scope) => scope !== REQUEST_ONLY),
+					}),
+				);
+				oauthClientRepository.findById.mockResolvedValue(
+					mock<OAuthClient>({ redirectUris: ['https://client.example.org/cb'] }),
+				);
+
+				const result = await service.tryReuseConsent(mock<User>({ id: 'user-1' }), {
+					...sessionPayload,
+					requestedScopes: ['workflow:read', REQUEST_ONLY],
+				});
+
+				expect(result?.redirectUrl).toContain('code=reused-code');
+				expect(reissuedScopes()).toEqual(['workflow:read']);
+			});
+
+			it('applies both rules when the resource approves its own client without a prompt', async () => {
+				protectedResourceRegistry.getByResourceUrl.mockResolvedValue(
+					scopedResource({
+						skipConsent: true,
+						getResourceUrl: () => sessionPayload.resource,
+						narrowScopesForClient: (scopes: string[]) => scopes,
+					}),
+				);
+				oauthClientRepository.findById.mockResolvedValue(mock<OAuthClient>({ redirectUris: [] }));
+
+				await service.tryReuseConsent(mock<User>({ id: 'user-1' }), sessionPayload);
+
+				expect(userConsentRepository.findGrant).not.toHaveBeenCalled();
+				expect(reissuedScopes()).toEqual(['workflow:read']);
+			});
+		});
+
 		it('returns null when nothing the user consented to is grantable anymore', async () => {
 			// A grant of zero scopes on a scoped resource would be useless; the
 			// normal consent flow takes over instead.
