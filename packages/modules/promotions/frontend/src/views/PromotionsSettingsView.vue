@@ -29,7 +29,7 @@ import { ResponseError } from '@n8n/rest-api-client';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { nextTick, onMounted, reactive, ref, type ComponentPublicInstance } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref, type ComponentPublicInstance } from 'vue';
 import { I18nT } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
@@ -61,10 +61,15 @@ const message = useMessage();
 const router = useRouter();
 const rootStore = useRootStore();
 const settingsStore = useSettingsStore();
+const rbacStore = useRBACStore();
 const showProjectAccess =
 	PROJECT_ACCESS_SETTINGS_ON_ENVIRONMENTS_PAGE.length > 0 &&
-	useRBACStore().hasScope('securitySettings:manage');
-const showProjectEnvironments = useRBACStore().hasScope('promotions:manageEnvironments');
+	rbacStore.hasScope('securitySettings:manage');
+const showProjectEnvironments = computed(
+	() =>
+		settingsStore.moduleSettings.promotions?.projectEnvironmentsAvailable === true &&
+		rbacStore.hasScope('promotions:manageEnvironments'),
+);
 const documentTitle = useDocumentTitle({ releaseChannel: settingsStore.settings.releaseChannel });
 const { next: nextLoad } = useLatestFetch();
 const { connectErrors, canConnect, connect } = usePromotionCheckout();

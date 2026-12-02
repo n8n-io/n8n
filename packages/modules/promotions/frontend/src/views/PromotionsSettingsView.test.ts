@@ -437,6 +437,7 @@ describe('PromotionsSettingsView', () => {
 	describe('project environments setting', () => {
 		beforeEach(() => {
 			api.fetchPromotionEnvironments.mockResolvedValue([]);
+			useSettingsStore().moduleSettings = { promotions: { projectEnvironmentsAvailable: true } };
 		});
 
 		it('turns project environments on for a user who manages environments', async () => {
@@ -507,6 +508,21 @@ describe('PromotionsSettingsView', () => {
 
 		it('hides the setting from a user who cannot manage environments', async () => {
 			useRBACStore().setGlobalScopes([...PROMOTIONS_SETTINGS_SCOPES]);
+			renderView();
+
+			await screen.findByRole('switch', { name: 'Protected instance' });
+			expect(
+				screen.queryByRole('switch', { name: 'Project environments' }),
+			).not.toBeInTheDocument();
+			expect(api.getPromotionProjectEnvironmentsSettings).not.toHaveBeenCalled();
+		});
+
+		it('hides the setting when project environments are not available', async () => {
+			useRBACStore().setGlobalScopes([
+				...PROMOTIONS_SETTINGS_SCOPES,
+				'promotions:manageEnvironments',
+			]);
+			useSettingsStore().moduleSettings = {};
 			renderView();
 
 			await screen.findByRole('switch', { name: 'Protected instance' });

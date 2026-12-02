@@ -18,6 +18,11 @@ import {
 
 import type { UserLike } from '@/types/user-like.types';
 
+import {
+	assertProjectEnvironmentsAvailable,
+	isProjectEnvironmentsAvailable,
+} from './project-environments-flag';
+
 const REQUIRE_APPROVAL_KEY = 'promotions.requireApproval';
 
 const PROMOTION_SETTINGS = [...PROMOTION_PROJECT_ACCESS_SETTINGS, 'requireApproval'] as const;
@@ -100,6 +105,7 @@ export class PromotionSettingsService {
 
 	/** Has no license check: callers live in the licensed module or behind a licensed route. */
 	async isProjectEnvironmentsEnabled(ctx: OperationContext = {}): Promise<boolean> {
+		if (!isProjectEnvironmentsAvailable()) return false;
 		const row = await this.settingsRepository.findByKeyInContext(PROJECT_ENVIRONMENTS_KEY, ctx);
 		return row?.value === 'true';
 	}
@@ -109,6 +115,7 @@ export class PromotionSettingsService {
 		enabled: boolean,
 		ctx: OperationContext = {},
 	): Promise<boolean> {
+		assertProjectEnvironmentsAvailable();
 		// The lock makes the read and the write one step, so two parallel writes emit the right events.
 		const before = await this.txRunner.run(ctx, async (trxCtx) => {
 			const row = await this.settingsRepository.getOrCreateWithWriteLock(

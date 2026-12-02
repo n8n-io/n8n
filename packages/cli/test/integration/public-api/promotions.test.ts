@@ -136,6 +136,7 @@ describe('Promotions in Public API', () => {
 	});
 
 	beforeEach(async () => {
+		vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
 		testServer.license.reset();
 		// Delete children before parents to satisfy the foreign keys.
 		await Container.get(PromotionEnvironmentProjectRepository).delete({});
@@ -460,6 +461,15 @@ describe('Promotions in Public API', () => {
 
 			testServer.license.enable('feat:promotions');
 			expect((await agent.get(path)).body).toEqual({ enabled: false });
+		});
+
+		it('reads the project environments setting as off and refuses a change when project environments are not available', async () => {
+			const agent = testServer.publicApiAgentFor(owner);
+			await Container.get(SettingsRepository).upsertByKey(key, 'true', false, {});
+			vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', undefined);
+
+			expect((await agent.get(path)).body).toEqual({ enabled: false });
+			expect((await agent.put(path).send({ enabled: true })).status).toBe(403);
 		});
 	});
 
@@ -2568,6 +2578,35 @@ describe('Promotions in Public API', () => {
 			await Container.get(ProjectRepository).delete({ id: project.id });
 
 			expect(await linkOf(project.id)).toBeNull();
+		});
+
+		it('refuses to create a project-scoped environment, and to add or remove a project, when project environments are not available', async () => {
+			const agent = testServer.publicApiAgentFor(owner);
+			const id = await createProjectEnvironment(agent, 'First');
+			const linked = await createTeamProject('Linked project', owner);
+			const other = await createTeamProject('Other project', owner);
+			await agent.post(`/promotions/environments/${id}/projects/${linked.id}`);
+			const providerId = await createProvider(agent, { ...tokenProviderPayload, name: 'Second' });
+			vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', undefined);
+
+			const create = await agent.post('/promotions/environments').send({
+				name: 'Second',
+				scope: 'projects',
+				providerId,
+				remote,
+				direction: 'apply',
+				settings: applySettings,
+			});
+			const add = await agent.post(`/promotions/environments/${id}/projects/${other.id}`);
+			const remove = await agent.delete(`/promotions/environments/${id}/projects/${linked.id}`);
+
+			expect([create.status, add.status, remove.status]).toEqual([403, 403, 403]);
+			expect((await agent.get(`/promotions/environments/${id}/projects`)).body).toEqual({
+				projectIds: [linked.id],
+			});
+			expect(await createEnvironment(agent, { name: 'Instance', providerId })).toEqual(
+				expect.any(String),
+			);
 		});
 	});
 
