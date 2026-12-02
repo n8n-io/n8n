@@ -18,8 +18,8 @@ No vendor request of a run reaches a real service. One exception: a refresh of
 an OAuth2 token is not guarded (see Limits). A scenario with no request for the
 AI Gym runs in LLM mode.
 
-The data of a case is written once from the case text and stored. It never
-follows the workflow: a workflow that names a channel or a spreadsheet that the
+The data of a case is written once from the case text and stored with the
+case, in its `simSetup` field. It never follows the workflow: a workflow that names a channel or a spreadsheet that the
 case does not give finds it missing, as it would for the real user. The harness
 does not change the workflow.
 
@@ -51,7 +51,7 @@ pnpm eval:instance-ai \
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--mocking` | `llm` | `llm` uses the LLM mock. `sim` uses the AI Gym |
-| `--sim-data` | `<output-dir>/sim-data` | Directory that keeps the data of each case |
+| `--sim-data` | `<output-dir>/sim-data` | Directory for what a run had to write: the setup of a case that carries none, or of a scenario that the case's setup lacks |
 | `--sim-examples` | — | Folder of `<service>.json` files (`{ example, events }`) for services whose example world the AI Gym does not serve yet |
 
 ## The deployment contract
@@ -166,10 +166,32 @@ change. Every build and every scenario run uses its own tenant.
 | `TRIGGER FOUND NOTHING` | A polling trigger found no record, so the run stopped at the trigger. The verifier compares the trigger's filters with the starting data |
 | Not covered | The run needed a host that the AI Gym does not serve. The scenario is incomplete and is not scored |
 
-## The stored data of a case
+## The setup of a case (`simSetup`)
 
-The CLI writes the data of a case once and keeps it in `--sim-data`, one file
-per case. Three LLM steps write it, from the case only: the user's request, the
+A case carries the setup of the simulated services in its `simSetup` field,
+next to the scenarios. A scenario's `dataSetup` says in plain words what the
+services hold. `simSetup` holds the same thing in the form the AI Gym loads.
+
+Write it with one command, then store it with the case:
+
+```bash
+pnpm eval:sim-setup --base-url <eval instance> <case slug>   # writes simSetup into the case file
+pnpm eval:langtracer-push --suite <suite> <case slug>        # stores the case, simSetup included
+```
+
+The command needs an eval instance with the AI Gym package (see "The deployment
+contract"). It changes only the `simSetup` key of the case file. Run it again
+after you change the request or a scenario: it keeps what still fits the case
+text and writes the rest. `--rewrite` writes everything again. Read the gaps it
+prints. A gap is a part of the case that a simulated service cannot hold: fix
+the case, or report the gap against the AI Gym.
+
+A run reads `simSetup` and writes nothing. When a case has no `simSetup`, or
+its text changed since the setup was written, the run writes the missing part
+for that run only, keeps it in `--sim-data` and logs a warning. Such a case
+meets other data on each run, so store its setup.
+
+Three LLM steps write the setup, from the case only: the user's request, the
 scenarios and, for a seeded case, the earlier conversation and the workflows
 the user already has. None of them sees the workflow that the Assistant builds
 or changes.
@@ -205,10 +227,10 @@ or with a format from `YYYY`, `MM`, `DD`, `HH` and `mm`: `{{date:+2d|DD/MM}}`.
 Times are UTC.
 
 Every build of the case, every iteration and every model gets the same data.
-The file holds a digest of the request, of the seeded history and of each
-scenario's text. When a
-text or the writer's instructions change, the CLI writes that part again.
-Delete a file to write it again.
+The setup holds a digest of the request and the seeded history, and one of
+each scenario's text. That is how the CLI knows that a part no longer fits the
+case. A person can correct the setup by hand: the digests cover the case text,
+not the setup.
 
 ## Limits
 

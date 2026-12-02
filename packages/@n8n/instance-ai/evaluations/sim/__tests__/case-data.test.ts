@@ -16,7 +16,7 @@ import { mock } from 'vitest-mock-extended';
 import type { EvalLogger } from '../../harness/logger';
 import type { ExecutionScenario } from '../../types';
 import type { CaseSeed } from '../../harness/schema';
-import { scenarioDataFor, seededHistory } from '../case-data';
+import { scenarioDataFor, seededHistory, simSetupFor } from '../case-data';
 import { authorCase, authorScenario } from '../data-author';
 import { pickServices, writeCaseWorlds, writeScenarioChanges } from '../setup-writers';
 import type { SimAdminClient, SimService } from '../sim-admin-client';
@@ -122,6 +122,85 @@ describe('scenarioDataFor', () => {
 		expect(vi.mocked(writeScenarioChanges).mock.calls[1][0].previous?.errors).toContain(
 			'not a JSON object',
 		);
+	});
+
+	it('reads the setup that the case carries, and writes nothing', async () => {
+		// First, write a setup the normal way, to get one with the right digests.
+		const written = await simSetupFor(
+			context(),
+			{ ...caseInfo, scenarios: [scenario('a')] },
+			logger,
+		);
+		vi.mocked(pickServices).mockClear();
+		vi.mocked(writeCaseWorlds).mockClear();
+		vi.mocked(writeScenarioChanges).mockClear();
+		await rm(dataDir, { recursive: true, force: true });
+
+		const data = await scenarioDataFor(
+			context(),
+			{ ...caseInfo, scenarios: [scenario('a')], setup: written },
+			scenario('a'),
+			logger,
+		);
+
+		expect(data.services).toEqual(['google-sheets', 'slack']);
+		expect(pickServices).not.toHaveBeenCalled();
+		expect(writeCaseWorlds).not.toHaveBeenCalled();
+		expect(writeScenarioChanges).not.toHaveBeenCalled();
+	});
+
+	it('writes a scenario again when its text changed since the carried setup was written', async () => {
+		const written = await simSetupFor(
+			context(),
+			{ ...caseInfo, scenarios: [scenario('a')] },
+			logger,
+		);
+		vi.mocked(writeCaseWorlds).mockClear();
+		vi.mocked(writeScenarioChanges).mockClear();
+		await rm(dataDir, { recursive: true, force: true });
+		const changed = scenario('a', 'two orders');
+
+		await scenarioDataFor(
+			context(),
+			{ ...caseInfo, scenarios: [changed], setup: written },
+			changed,
+			logger,
+		);
+
+		expect(writeCaseWorlds).not.toHaveBeenCalled();
+		expect(writeScenarioChanges).toHaveBeenCalledTimes(1);
+	});
+
+	it('writes the whole setup again when the carried one was written from another request', async () => {
+		const written = await simSetupFor(
+			context(),
+			{ ...caseInfo, scenarios: [scenario('a')] },
+			logger,
+		);
+		vi.mocked(writeCaseWorlds).mockClear();
+		await rm(dataDir, { recursive: true, force: true });
+
+		await scenarioDataFor(
+			context(),
+			{ userRequest: 'Another request', scenarios: [scenario('a')], setup: written },
+			scenario('a'),
+			logger,
+		);
+
+		expect(writeCaseWorlds).toHaveBeenCalledTimes(1);
+		expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('older than the case text'));
+	});
+
+	it('gives the whole setup of a case, without a scenario that the case no longer has', async () => {
+		await simSetupFor(
+			context(),
+			{ ...caseInfo, scenarios: [scenario('a'), scenario('b')] },
+			logger,
+		);
+
+		const setup = await simSetupFor(context(), { ...caseInfo, scenarios: [scenario('b')] }, logger);
+
+		expect(Object.keys(setup.scenarios)).toEqual(['b']);
 	});
 
 	it('lets the writer check its data on the gym when the context can send requests, and passes the gaps on', async () => {

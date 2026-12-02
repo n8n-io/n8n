@@ -51,6 +51,8 @@ export interface LangTracerCreateCaseBody {
 	requiresMemoryCompaction?: boolean;
 	/** How the seeded Agent is run, stored at `metadata.agentRun`. */
 	agentRun?: EvalTestCaseInput['agentRun'];
+	/** The setup of the simulated services, forwarded as `eval:sim-setup` wrote it. */
+	simSetup?: Record<string, unknown>;
 }
 
 type InlineSeed = Extract<CaseSeed, { mode: 'inline' }>;
@@ -182,6 +184,7 @@ export function diskCaseToLangTracerCreate(
 		body.requiresMemoryCompaction = testCase.requiresMemoryCompaction;
 	}
 	if (testCase.agentRun !== undefined) body.agentRun = testCase.agentRun;
+	if (testCase.simSetup !== undefined) body.simSetup = testCase.simSetup;
 
 	return body;
 }

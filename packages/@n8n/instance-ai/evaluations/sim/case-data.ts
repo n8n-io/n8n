@@ -25,10 +25,8 @@ import {
 	type SeedError,
 } from './seeding';
 import {
-	CASE_INSTRUCTIONS,
 	type FailedTry,
 	pickServices,
-	SCENARIO_INSTRUCTIONS,
 	type ScenarioChanges,
 	writeCaseWorlds,
 	writeScenarioChanges,
@@ -37,8 +35,8 @@ import type { SimAdminClient, SimArrival, SimService } from './sim-admin-client'
 import { transcriptPrefixFromSeed } from '../harness/conversation-seed';
 import type { EvalLogger } from '../harness/logger';
 import type { CaseSeed } from '../harness/schema';
-import type { ExecutionScenario } from '../types';
-import { transcriptAsText } from '../utils/conversation-text';
+import type { ExecutionScenario, WorkflowTestCase } from '../types';
+import { conversationUserTurnsAsText, transcriptAsText } from '../utils/conversation-text';
 
 const worldsSchema = z.record(z.string(), z.record(z.string(), z.unknown()));
 
@@ -93,6 +91,25 @@ export interface SimCaseInfo {
 	history?: string;
 	/** Every scenario of the case: the accounts are written to fit them all. */
 	scenarios?: ExecutionScenario[];
+	/** The setup that the case carries (`simSetup`), as it was read from the case. */
+	setup?: unknown;
+}
+
+/** The case as its setup is written from it: the same text for the build and for each scenario. */
+export function simCaseInfoOf(
+	testCase: Pick<WorkflowTestCase, 'conversation' | 'seed' | 'simSetup'> | undefined,
+	scenarios: ExecutionScenario[] | undefined,
+	liveTurn?: string,
+): SimCaseInfo {
+	return {
+		userRequest: [liveTurn, conversationUserTurnsAsText(testCase?.conversation, testCase?.seed)]
+			.filter(Boolean)
+			.join('\n---\n')
+			.slice(0, 6000),
+		history: seededHistory(testCase?.seed),
+		scenarios,
+		setup: testCase?.simSetup,
+	};
 }
 
 /** What one scenario's run starts from. */
@@ -141,14 +158,9 @@ const authorContext = (context: CaseDataContext): AuthorContext | undefined =>
 const sha = (value: unknown) =>
 	createHash('sha1').update(JSON.stringify(value)).digest('hex').slice(0, 12);
 
+// A digest of the case text only: a change of the writer's instructions leaves a stored setup valid.
 const scenarioSource = (scenario: ExecutionScenario) =>
-	sha([
-		SCENARIO_INSTRUCTIONS,
-		scenario.name,
-		scenario.description,
-		scenario.dataSetup,
-		scenario.successCriteria,
-	]);
+	sha([scenario.name, scenario.description, scenario.dataSetup, scenario.successCriteria]);
 
 /** Seeds a throwaway tenant: the only proof that the services accept the data. */
 async function trySeed(
@@ -363,10 +375,41 @@ async function inTurn<T>(file: string, work: () => Promise<T>): Promise<T> {
 const caseFile = (context: CaseDataContext, caseInfo: SimCaseInfo) =>
 	path.join(context.dataDir, `${sha([caseInfo.userRequest, caseInfo.history ?? ''])}.json`);
 
-const caseSource = (caseInfo: SimCaseInfo) =>
-	sha([CASE_INSTRUCTIONS, caseInfo.userRequest, caseInfo.history ?? '']);
+const caseSource = (caseInfo: SimCaseInfo) => sha([caseInfo.userRequest, caseInfo.history ?? '']);
 
-/** The stored accounts of the case, written first when the store lacks them or holds another request's. */
+/**
+ * The setup that the case carries, when it was written from the case's current text. A
+ * scenario whose text changed since is left out, so it is written again.
+ */
+function setupOfCase(
+	caseInfo: SimCaseInfo,
+	source: string,
+	logger: EvalLogger,
+): SimCaseData | undefined {
+	if (caseInfo.setup === undefined) return undefined;
+	const parsed = caseDataSchema.safeParse(caseInfo.setup);
+	if (!parsed.success || parsed.data.source !== source) {
+		logger.warn(
+			`    sim: the case's simSetup ${parsed.success ? 'is older than the case text' : 'is not valid'}: it is written again for this run. Run \`pnpm eval:sim-setup\` and store the result.`,
+		);
+		return undefined;
+	}
+	const current = new Map((caseInfo.scenarios ?? []).map((s) => [s.name, scenarioSource(s)]));
+	return {
+		...parsed.data,
+		scenarios: Object.fromEntries(
+			Object.entries(parsed.data.scenarios).filter(
+				([name, scenario]) => current.get(name) === scenario.source,
+			),
+		),
+	};
+}
+
+/**
+ * The setup of the case. The one the case carries comes first. The local store keeps what a
+ * run had to write: the whole setup of a case that carries none, or a scenario that the
+ * case's setup lacks.
+ */
 async function storedCase(
 	context: CaseDataContext,
 	caseInfo: SimCaseInfo,
@@ -375,10 +418,38 @@ async function storedCase(
 	const file = caseFile(context, caseInfo);
 	const source = caseSource(caseInfo);
 	const stored = await readStored(file);
-	if (stored?.source === source) return stored;
+	const local = stored?.source === source ? stored : undefined;
+	const carried = setupOfCase(caseInfo, source, logger);
+	if (carried) {
+		return { ...carried, scenarios: { ...local?.scenarios, ...carried.scenarios } };
+	}
+	if (local) return local;
 	const data = await writeCase(context, caseInfo, source, logger);
 	await writeStored(file, data);
 	return data;
+}
+
+/**
+ * The whole setup of a case, to store with the case: the accounts and every scenario. What is
+ * missing or older than the case text is written first.
+ */
+export async function simSetupFor(
+	context: CaseDataContext,
+	caseInfo: SimCaseInfo,
+	logger: EvalLogger,
+): Promise<SimCaseData> {
+	await caseDataFor(context, caseInfo, logger);
+	for (const scenario of caseInfo.scenarios ?? []) {
+		await scenarioDataFor(context, caseInfo, scenario, logger);
+	}
+	const data = await caseDataFor(context, caseInfo, logger);
+	const names = new Set((caseInfo.scenarios ?? []).map((s) => s.name));
+	return {
+		...data,
+		scenarios: Object.fromEntries(
+			Object.entries(data.scenarios).filter(([name]) => names.has(name)),
+		),
+	};
 }
 
 /** The user's accounts when the request is made: what a build meets. */
