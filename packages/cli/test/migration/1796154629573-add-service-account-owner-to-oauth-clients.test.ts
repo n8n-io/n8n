@@ -119,6 +119,43 @@ describe('AddServiceAccountOwnerToOAuthClients Migration', () => {
 		return rows.map((r) => r.column_name);
 	}
 
+	/** Type and nullability of the owner columns, as the engine reports them. */
+	async function ownerColumns(): Promise<Array<{ name: string; type: string; nullable: boolean }>> {
+		const owner = ['serviceAccountId', 'trustedSourceId'];
+		if (context.isSqlite) {
+			const rows = await context.runQuery<Array<{ name: string; type: string; notnull: number }>>(
+				`PRAGMA table_info(${table('oauth_clients')})`,
+			);
+			return rows
+				.filter((r) => owner.includes(r.name))
+				.map((r) => ({ name: r.name, type: r.type.toLowerCase(), nullable: r.notnull === 0 }))
+				.sort((a, b) => a.name.localeCompare(b.name));
+		}
+		const rows = await context.runQuery<
+			Array<{
+				column_name: string;
+				data_type: string;
+				character_maximum_length: number | null;
+				is_nullable: string;
+			}>
+		>(
+			`SELECT column_name, data_type, character_maximum_length, is_nullable
+			 FROM information_schema.columns WHERE table_name = :name`,
+			{ name: `${context.tablePrefix}oauth_clients` },
+		);
+		return rows
+			.filter((r) => owner.includes(r.column_name))
+			.map((r) => ({
+				name: r.column_name,
+				type:
+					r.data_type === 'character varying'
+						? `varchar(${r.character_maximum_length})`
+						: r.data_type,
+				nullable: r.is_nullable === 'YES',
+			}))
+			.sort((a, b) => a.name.localeCompare(b.name));
+	}
+
 	async function foreignKeys(): Promise<
 		Array<{ column: string; table: string; onDelete: string }>
 	> {
@@ -149,9 +186,15 @@ describe('AddServiceAccountOwnerToOAuthClients Migration', () => {
 		it('adds nullable owner columns with cascading foreign keys', async () => {
 			await migrate(async () => await runSingleMigration(MIGRATION_NAME));
 
-			expect(await columnNames()).toEqual(
-				expect.arrayContaining(['serviceAccountId', 'trustedSourceId']),
-			);
+			expect(await ownerColumns()).toEqual([
+				{
+					name: 'serviceAccountId',
+					// Matches the type of `service_account_details.userId` on each engine.
+					type: context.isSqlite ? 'varchar' : 'uuid',
+					nullable: true,
+				},
+				{ name: 'trustedSourceId', type: 'varchar(36)', nullable: true },
+			]);
 			const prefix = context.tablePrefix;
 			expect(await foreignKeys()).toEqual([
 				{
@@ -231,9 +274,10 @@ describe('AddServiceAccountOwnerToOAuthClients Migration', () => {
 		it('deletes the client and its tokens with the service account', async () => {
 			await migrate(async () => await runSingleMigration(MIGRATION_NAME));
 			await insertClient({ id: 'owned', serviceAccountId, trustedSourceId: systemSourceId });
+			// The token belongs to the person, so only the cascade from the client can remove it.
 			await context.runQuery(
-				`INSERT INTO ${table('oauth_access_tokens')} (token, ${column('clientId')}, ${column('userId')}) VALUES ('owned-token', 'owned', :serviceAccountId)`,
-				{ serviceAccountId },
+				`INSERT INTO ${table('oauth_access_tokens')} (token, ${column('clientId')}, ${column('userId')}) VALUES ('owned-token', 'owned', :personId)`,
+				{ personId },
 			);
 
 			await context.runQuery(`DELETE FROM ${table('user')} WHERE id = :serviceAccountId`, {

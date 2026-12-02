@@ -92,35 +92,104 @@ describe('CreateOAuthClientCredentialTable Migration', () => {
 		);
 	}
 
-	async function columnNames(): Promise<string[]> {
+	type ColumnInfo = { name: string; type: string; nullable: boolean };
+
+	/** Type and nullability of each column, in one notation for both engines. */
+	async function columns(): Promise<ColumnInfo[]> {
 		if (context.isSqlite) {
-			const rows = await context.runQuery<Array<{ name: string }>>(
+			const rows = await context.runQuery<Array<{ name: string; type: string; notnull: number }>>(
 				`PRAGMA table_info(${table('oauth_client_credential')})`,
 			);
-			return rows.map((r) => r.name);
+			return rows
+				.map((r) => ({ name: r.name, type: r.type.toLowerCase(), nullable: r.notnull === 0 }))
+				.sort((a, b) => a.name.localeCompare(b.name));
 		}
-		const rows = await context.runQuery<Array<{ column_name: string }>>(
-			'SELECT column_name FROM information_schema.columns WHERE table_name = :name',
+		const rows = await context.runQuery<
+			Array<{
+				column_name: string;
+				data_type: string;
+				character_maximum_length: number | null;
+				datetime_precision: number | null;
+				is_nullable: string;
+			}>
+		>(
+			`SELECT column_name, data_type, character_maximum_length, datetime_precision, is_nullable
+			 FROM information_schema.columns WHERE table_name = :name`,
 			{ name: `${context.tablePrefix}oauth_client_credential` },
 		);
-		return rows.map((r) => r.column_name);
+		const typeOf = (r: (typeof rows)[number]) => {
+			if (r.data_type === 'character varying') {
+				return r.character_maximum_length ? `varchar(${r.character_maximum_length})` : 'varchar';
+			}
+			if (r.data_type === 'timestamp with time zone') return `timestamptz(${r.datetime_precision})`;
+			return r.data_type;
+		};
+		return rows
+			.map((r) => ({ name: r.column_name, type: typeOf(r), nullable: r.is_nullable === 'YES' }))
+			.sort((a, b) => a.name.localeCompare(b.name));
+	}
+
+	type ForeignKeyInfo = { column: string; table: string; references: string; onDelete: string };
+
+	async function foreignKeys(): Promise<ForeignKeyInfo[]> {
+		if (context.isSqlite) {
+			const rows = await context.runQuery<
+				Array<{ from: string; table: string; to: string; on_delete: string }>
+			>(`PRAGMA foreign_key_list(${table('oauth_client_credential')})`);
+			return rows
+				.map((r) => ({ column: r.from, table: r.table, references: r.to, onDelete: r.on_delete }))
+				.sort((a, b) => a.column.localeCompare(b.column));
+		}
+		const rows = await context.runQuery<
+			Array<{ column: string; table: string; references: string; on_delete: string }>
+		>(
+			`SELECT kcu.column_name AS column, ccu.table_name AS table, ccu.column_name AS references, rc.delete_rule AS on_delete
+			 FROM information_schema.referential_constraints rc
+			 JOIN information_schema.key_column_usage kcu ON kcu.constraint_name = rc.constraint_name
+			 JOIN information_schema.constraint_column_usage ccu ON ccu.constraint_name = rc.constraint_name
+			 WHERE kcu.table_name = :name`,
+			{ name: `${context.tablePrefix}oauth_client_credential` },
+		);
+		return rows
+			.map((r) => ({
+				column: r.column,
+				table: r.table,
+				references: r.references,
+				onDelete: r.on_delete,
+			}))
+			.sort((a, b) => a.column.localeCompare(b.column));
 	}
 
 	it('creates the table with every field of a credential', async () => {
-		expect((await columnNames()).sort()).toEqual(
-			[
-				'clientId',
-				'createdAt',
-				'createdById',
-				'expiresAt',
-				'id',
-				'lastUsedAt',
-				'name',
-				'secret',
-				'type',
-				'updatedAt',
-			].sort(),
-		);
+		const uuid = context.isSqlite ? 'varchar' : 'uuid';
+		const timestamp = context.isSqlite ? 'datetime(3)' : 'timestamptz(3)';
+
+		expect(await columns()).toEqual([
+			{ name: 'clientId', type: 'varchar', nullable: false },
+			{ name: 'createdAt', type: timestamp, nullable: false },
+			{ name: 'createdById', type: uuid, nullable: true },
+			{ name: 'expiresAt', type: timestamp, nullable: true },
+			{ name: 'id', type: uuid, nullable: false },
+			{ name: 'lastUsedAt', type: timestamp, nullable: true },
+			{ name: 'name', type: 'varchar(128)', nullable: false },
+			{ name: 'secret', type: 'text', nullable: false },
+			{ name: 'type', type: 'varchar(32)', nullable: false },
+			{ name: 'updatedAt', type: timestamp, nullable: false },
+		]);
+	});
+
+	it('declares exactly the foreign keys to the client and to the creator', async () => {
+		const prefix = context.tablePrefix;
+
+		expect(await foreignKeys()).toEqual([
+			{
+				column: 'clientId',
+				table: `${prefix}oauth_clients`,
+				references: 'id',
+				onDelete: 'CASCADE',
+			},
+			{ column: 'createdById', table: `${prefix}user`, references: 'id', onDelete: 'SET NULL' },
+		]);
 	});
 
 	it('stores several credentials for one client', async () => {
@@ -180,6 +249,6 @@ describe('CreateOAuthClientCredentialTable Migration', () => {
 		await runSingleMigration(MIGRATION_NAME);
 		context = createTestMigrationContext(dataSource);
 
-		expect(await columnNames()).toContain('secret');
+		expect((await columns()).map((c) => c.name)).toContain('secret');
 	});
 });
