@@ -520,38 +520,151 @@ describe('WorkflowSettingsVue', () => {
 		});
 	});
 
-	it('should not remove valid workflow ID characters including hyphens and underscores', async () => {
-		const validWorkflowList =
-			'1234567890, abcde, efgh, 1234, luPpn77f_KhU1e-F9bQXu, another-valid_id';
+	describe('Caller workflows', () => {
+		const secondWorkflow = createTestWorkflow({
+			id: 'wf-2',
+			name: 'Second Workflow',
+			active: true,
+			scopes: ['workflow:update'],
+		});
+		const thirdWorkflow = createTestWorkflow({
+			id: 'wf-3',
+			name: 'Third Workflow',
+			active: true,
+			scopes: ['workflow:update'],
+		});
 
-		settingsStore.settings.enterprise[EnterpriseEditionFeature.Sharing] = true;
-		const { getByTestId } = createComponent({ pinia });
+		function mockCallerWorkflowSearch() {
+			searchWorkflowsSpy.mockImplementation(async (params) => {
+				if (params.triggerNodeTypes) {
+					return [createTestWorkflow({ id: '1', name: 'Test Workflow', active: true })];
+				}
+				if (params.ids) {
+					return params.ids
+						.filter((id) => id !== 'missing')
+						.map((id) =>
+							id === secondWorkflow.id ? secondWorkflow : createTestWorkflow({ id, name: id }),
+						);
+				}
+				if (params.query === 'third') return [thirdWorkflow];
+				return [secondWorkflow, thirdWorkflow];
+			});
+		}
 
-		await flushPromises();
+		async function chooseSelectedWorkflowsPolicy(getByTestId: (id: string) => HTMLElement) {
+			const dropdownItems = await getDropdownItems(getByTestId('workflow-caller-policy'));
+			await userEvent.click(dropdownItems[2]);
+			await flushPromises();
+		}
 
-		const dropdownItems = await getDropdownItems(getByTestId('workflow-caller-policy'));
-		await userEvent.click(dropdownItems[2]);
+		it('should list workflows and save the selected ids', async () => {
+			settingsStore.settings.enterprise[EnterpriseEditionFeature.Sharing] = true;
+			mockCallerWorkflowSearch();
+			const { getByTestId, getByRole } = createComponent({ pinia });
 
-		await userEvent.type(getByTestId('workflow-caller-policy-workflow-ids'), validWorkflowList);
+			await flushPromises();
+			await chooseSelectedWorkflowsPolicy(getByTestId);
 
-		expect(getByTestId('workflow-caller-policy-workflow-ids')).toHaveValue(validWorkflowList);
-	});
+			expect(searchWorkflowsSpy).toHaveBeenCalledWith(
+				expect.objectContaining({
+					query: undefined,
+					isArchived: false,
+					select: ['id', 'name'],
+				}),
+			);
 
-	it('should remove invalid workflow ID characters', async () => {
-		const invalidWorkflowList = '1234567890@, abc/de, ef*gh, 12%34';
-		const cleanedUpWorkflowList = '1234567890, abcde, efgh, 1234';
+			const callerOptions = await getDropdownItems(
+				getByTestId('workflow-caller-policy-workflow-ids'),
+			);
+			const secondOption = Array.from(callerOptions).find((option) =>
+				option.textContent?.includes('Second Workflow'),
+			);
+			expect(secondOption).toBeTruthy();
 
-		settingsStore.settings.enterprise[EnterpriseEditionFeature.Sharing] = true;
-		const { getByTestId } = createComponent({ pinia });
+			await userEvent.click(secondOption as HTMLElement);
+			await userEvent.click(getByRole('button', { name: 'Save' }));
 
-		await flushPromises();
+			expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
+				'1',
+				expect.objectContaining({
+					settings: expect.objectContaining({
+						callerPolicy: 'workflowsFromAList',
+						callerIds: 'wf-2',
+					}),
+				}),
+			);
+		});
 
-		const dropdownItems = await getDropdownItems(getByTestId('workflow-caller-policy'));
-		await userEvent.click(dropdownItems[2]);
+		it('should show saved caller workflows by name and keep an unknown id', async () => {
+			settingsStore.settings.enterprise[EnterpriseEditionFeature.Sharing] = true;
+			workflowDocumentStore.setSettings({
+				callerPolicy: 'workflowsFromAList',
+				callerIds: 'wf-2, missing',
+			});
+			mockCallerWorkflowSearch();
+			const { getByTestId } = createComponent({ pinia });
 
-		await userEvent.type(getByTestId('workflow-caller-policy-workflow-ids'), invalidWorkflowList);
+			await flushPromises();
 
-		expect(getByTestId('workflow-caller-policy-workflow-ids')).toHaveValue(cleanedUpWorkflowList);
+			const field = getByTestId('workflow-caller-policy-workflow-ids');
+			expect(field).toHaveTextContent('Second Workflow');
+			expect(field).toHaveTextContent('missing');
+			expect(searchWorkflowsSpy).toHaveBeenCalledWith(
+				expect.objectContaining({
+					ids: ['wf-2', 'missing'],
+				}),
+			);
+		});
+
+		it('should search workflows by the typed name', async () => {
+			settingsStore.settings.enterprise[EnterpriseEditionFeature.Sharing] = true;
+			mockCallerWorkflowSearch();
+			const { getByTestId } = createComponent({ pinia });
+
+			await flushPromises();
+			await chooseSelectedWorkflowsPolicy(getByTestId);
+
+			await userEvent.type(
+				within(getByTestId('workflow-caller-policy-workflow-ids')).getByRole('combobox'),
+				'third',
+			);
+
+			await waitFor(
+				() => {
+					expect(searchWorkflowsSpy).toHaveBeenCalledWith(
+						expect.objectContaining({ query: 'third', isArchived: false }),
+					);
+				},
+				{ timeout: 2000 },
+			);
+		});
+
+		it('should keep a selected workflow name when a search omits it', async () => {
+			settingsStore.settings.enterprise[EnterpriseEditionFeature.Sharing] = true;
+			workflowDocumentStore.setSettings({
+				callerPolicy: 'workflowsFromAList',
+				callerIds: 'wf-2',
+			});
+			mockCallerWorkflowSearch();
+			const { getByTestId } = createComponent({ pinia });
+
+			await flushPromises();
+
+			const field = getByTestId('workflow-caller-policy-workflow-ids');
+			await userEvent.type(within(field).getByRole('combobox'), 'third');
+
+			await waitFor(
+				() => {
+					expect(searchWorkflowsSpy).toHaveBeenCalledWith(
+						expect.objectContaining({ query: 'third' }),
+					);
+				},
+				{ timeout: 2000 },
+			);
+			await flushPromises();
+
+			expect(within(field).getByTestId('tags-input-tag')).toHaveTextContent('Second Workflow');
+		});
 	});
 
 	test.each([
