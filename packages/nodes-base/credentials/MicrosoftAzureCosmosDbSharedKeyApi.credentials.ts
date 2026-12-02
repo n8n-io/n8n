@@ -7,6 +7,7 @@ import type {
 	INodeProperties,
 	IRequestOptions,
 } from 'n8n-workflow';
+import { decodePathValue } from 'n8n-workflow';
 import { OperationalError } from '@n8n/errors';
 
 import {
@@ -14,15 +15,6 @@ import {
 	HeaderConstants,
 	RESOURCE_TYPES,
 } from '../nodes/Microsoft/AzureCosmosDb/helpers/constants';
-
-function decodePathSegment(segment: string): string {
-	try {
-		return decodeURIComponent(segment);
-	} catch {
-		// Malformed percent sequence in a user-supplied URL, sign it as sent
-		return segment;
-	}
-}
 
 export class MicrosoftAzureCosmosDbSharedKeyApi implements ICredentialType {
 	name = 'microsoftAzureCosmosDbSharedKeyApi';
@@ -80,8 +72,12 @@ export class MicrosoftAzureCosmosDbSharedKeyApi implements ICredentialType {
 			(requestOptions as IRequestOptions).uri ?? requestOptions.baseURL + requestOptions.url,
 		);
 
-		// Cosmos DB signs the decoded resource link, while the request URL stays percent-encoded
-		const pathSegments = url.pathname.split('/').filter(Boolean).map(decodePathSegment);
+		// Cosmos DB signs the decoded resource link, while the request URL stays percent-encoded.
+		// Decode per segment after the split, so an encoded slash in an ID stays in its segment.
+		const pathSegments = url.pathname
+			.split('/')
+			.filter(Boolean)
+			.map((segment) => decodePathValue(segment));
 
 		const foundResource = RESOURCE_TYPES.map((type) => ({
 			type,
