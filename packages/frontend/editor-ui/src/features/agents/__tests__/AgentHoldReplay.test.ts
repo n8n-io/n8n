@@ -8,8 +8,6 @@ import type { ToolCall } from '@/features/ai/shared/agentsChat/types';
 import AgentHeldActionsTray from '../components/chatMode/AgentHeldActionsTray.vue';
 import AgentTestRunEmptyState from '../components/chatMode/AgentTestRunEmptyState.vue';
 import {
-	actionObject,
-	actionOutcome,
 	extractHeldActions,
 	formatCommitTime,
 	isHeldWriteToolCall,
@@ -81,6 +79,20 @@ describe('heldActions helpers', () => {
 		});
 	});
 
+	it('does not hold a write whose tool call failed', () => {
+		// The backend keeps the evidence of a call that threw, but holds no action for it.
+		const failed: ToolCall = {
+			tool: 'slack__post_message',
+			toolCallId: 'write-failed',
+			state: TOOL_CALL_STATE.ERROR,
+			output: 'channel_not_found',
+			simulation: { route: 'simulated', reason: 'served_from_world', evidence: ['world_write'] },
+		};
+
+		expect(isHeldWriteToolCall(failed)).toBe(false);
+		expect(extractHeldActions([failed])).toEqual([]);
+	});
+
 	it('keeps the verb of a tool name that starts with a verb', () => {
 		const [held] = extractHeldActions([
 			{
@@ -92,8 +104,6 @@ describe('heldActions helpers', () => {
 		]);
 
 		expect(held.actionLabel).toBe('Edit message');
-		expect(actionObject(held)).toBe('message');
-		expect(actionOutcome(held)).toBe('saved');
 	});
 
 	it.each(['mcp_linear_create_issue', 'mcp__linear__create_issue'])(
@@ -122,23 +132,6 @@ describe('heldActions helpers', () => {
 		const date = new Date(2026, 10, 20, 9, 5, 0);
 		expect(formatCommitTime(date.toISOString())).toBe('09:05');
 		expect(formatCommitTime('not-a-date')).toBe('');
-	});
-});
-
-describe('actionObject and actionOutcome', () => {
-	it.each([
-		['Send email', 'Gmail', 'email', 'sent'],
-		['Post message', 'Slack', 'message', 'sent'],
-		['Append row', 'Google Sheets', 'row', 'saved'],
-		['Create contact', 'HubSpot', 'contact', 'saved'],
-		['Reply', 'Gmail', 'reply', 'sent'],
-		['Send', 'Gmail', 'action', 'sent'],
-		['Edit message', 'Slack', 'message', 'saved'],
-		['Update message', 'Telegram', 'message', 'saved'],
-		['Gmail', 'Gmail', 'action', 'saved'],
-	] as const)('%s in %s is a %s that is %s', (actionLabel, appName, object, outcome) => {
-		expect(actionObject({ actionLabel, appName })).toBe(object);
-		expect(actionOutcome({ actionLabel, appName })).toBe(outcome);
 	});
 });
 
@@ -199,8 +192,8 @@ describe('AgentHeldActionsTray', () => {
 		expect(
 			getAllByTestId('agent-held-action-preview-toggle').map((row) => row.textContent),
 		).toEqual([
-			expect.stringContaining('Slack: message'),
-			expect.stringContaining('Linear: issue'),
+			expect.stringContaining('Slack: Post message'),
+			expect.stringContaining('Linear: Create issue'),
 		]);
 
 		// Expand first per-app preview
@@ -270,9 +263,10 @@ describe('AgentHeldActionsTray', () => {
 			'Some actions failed. The rest ran in your real apps at 14:07.',
 		);
 		const rows = getAllByTestId('agent-held-action-preview-toggle');
-		expect(rows[0]).toHaveTextContent('Slack: message sent');
-		expect(rows[1]).toHaveTextContent('Linear: issue');
-		expect(rows[1]).not.toHaveTextContent('Linear: issue saved');
+		expect(rows[0]).toHaveTextContent('Slack: Post message');
+		expect(rows[0].querySelector('[data-icon="check"]')).toBeInTheDocument();
+		expect(rows[1]).toHaveTextContent('Linear: Create issue');
+		expect(rows[1].querySelector('[data-icon="check"]')).not.toBeInTheDocument();
 		expect(getByTestId('agent-held-action-failed')).toHaveTextContent('Failed');
 		expect(getByTestId('agent-held-actions-committed-banner')).toHaveTextContent(
 			'1 of 2 actions done',
@@ -309,23 +303,47 @@ describe('AgentHeldActionsTray', () => {
 		).not.toBeInTheDocument();
 	});
 
-	it('shows a saved row for an action that changed data', async () => {
+	it('shows the verb of each action, so a delete reads apart from a create', async () => {
+		const [deleteIssue] = extractHeldActions([
+			{
+				tool: 'linear__delete_issue',
+				toolCallId: 'call-3',
+				state: TOOL_CALL_STATE.DONE,
+				simulation: { route: 'simulated', reason: 'served_from_world', evidence: ['world_write'] },
+			},
+		]);
 		const { getAllByTestId } = renderTray({
 			props: {
-				actions: [sampleActions[1]],
+				actions: [sampleActions[1], deleteIssue],
 				committed: {
 					committedAt: new Date(2026, 10, 20, 14, 7, 0).toISOString(),
 					results: [
 						{ actionId: 'call-2', toolName: 'linear__create_issue', status: 'already_committed' },
+						{ actionId: 'call-3', toolName: 'linear__delete_issue', status: 'done' },
 					],
 				},
 			},
 		});
 
+		await waitFor(() => expect(getAllByTestId('agent-held-action-preview-toggle')).toHaveLength(2));
+		const rows = getAllByTestId('agent-held-action-preview-toggle');
+		expect(rows[0]).toHaveTextContent('Linear: Create issue');
+		expect(rows[1]).toHaveTextContent('Linear: Delete issue');
+		for (const row of rows) {
+			expect(row).not.toHaveTextContent(/saved|sent/);
+			expect(row.querySelector('[data-icon="check"]')).toBeInTheDocument();
+		}
+	});
+
+	it('shows only the app for a tool named after its app', async () => {
+		const { getByTestId } = renderTray({
+			props: { actions: [{ ...sampleActions[0], appName: 'Gmail', actionLabel: 'Gmail' }] },
+		});
+
+		await fireEvent.click(getByTestId('agent-held-actions-toggle'));
 		await waitFor(() =>
-			expect(getAllByTestId('agent-held-action-preview-toggle')[0]).toHaveTextContent(
-				'Linear: issue saved',
-			),
+			expect(getByTestId('agent-held-action-preview-toggle')).toHaveTextContent('Gmail'),
 		);
+		expect(getByTestId('agent-held-action-preview-toggle')).not.toHaveTextContent('Gmail:');
 	});
 });

@@ -16,13 +16,7 @@ import type {
 	AgentTestRunCommitResult,
 } from '../../composables/useAgentApi';
 import AgentHeldActionIcon from './AgentHeldActionIcon.vue';
-import {
-	actionObject,
-	actionOutcome,
-	formatCommitTime,
-	formatPreviewEntries,
-	type AgentHeldAction,
-} from './heldActions';
+import { formatCommitTime, formatPreviewEntries, type AgentHeldAction } from './heldActions';
 
 const props = withDefaults(
 	defineProps<{
@@ -126,16 +120,16 @@ const doneCountText = computed(() => {
 	return i18n.baseText(key, { adjustToNumber: count, interpolate: { count } });
 });
 
-/** One row per action: `Gmail: email` while held, `Gmail: email sent` once it ran. */
+/**
+ * One row per action, with its verb so a delete reads apart from a create: `Linear: Delete issue`.
+ * The status icon next to it says whether it ran.
+ */
 function actionRowLabel(action: AgentHeldAction): string {
-	const interpolate = { app: action.appName, object: actionObject(action) };
-	const status = actionStatus(action.actionId);
-	if (status !== 'done' && status !== 'already_committed') {
-		return i18n.baseText('agents.testRun.holdReplay.actionRow', { interpolate });
-	}
-	return actionOutcome(action) === 'sent'
-		? i18n.baseText('agents.testRun.holdReplay.actionRowSent', { interpolate })
-		: i18n.baseText('agents.testRun.holdReplay.actionRowSaved', { interpolate });
+	// A tool named after its app has no separate action to show.
+	if (action.actionLabel === action.appName) return action.appName;
+	return i18n.baseText('agents.testRun.holdReplay.actionRow', {
+		interpolate: { app: action.appName, action: action.actionLabel },
+	});
 }
 
 const doneSummaryText = computed(() => {
