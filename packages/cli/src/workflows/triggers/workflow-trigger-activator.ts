@@ -424,7 +424,7 @@ export class WorkflowTriggerActivator {
 							abort,
 							retriedNodeIds,
 						),
-						this.registerAsyncTriggers(workflow.id, asyncNodes, outcome),
+						this.registerAsyncTriggers(workflow.id, asyncNodes, outcome, abort),
 					]);
 					this.throwRejectedPhaseError(phaseResults);
 
@@ -521,7 +521,7 @@ export class WorkflowTriggerActivator {
 						abort,
 					),
 			),
-			this.deregisterAsyncTriggers(workflowId, asyncNodeIds),
+			this.deregisterAsyncTriggers(workflowId, asyncNodeIds, abort),
 		]);
 		this.throwRejectedPhaseError(results);
 	}
@@ -560,6 +560,7 @@ export class WorkflowTriggerActivator {
 					this.deregisterAsyncTriggers(
 						dbWorkflow.id,
 						asyncNodes.map((node) => node.id),
+						abort,
 					),
 				]);
 				this.throwRejectedPhaseError([webhookPhase, nonWebhookPhase, asyncPhase]);
@@ -986,11 +987,12 @@ export class WorkflowTriggerActivator {
 		workflowId: WorkflowId,
 		nodes: INode[],
 		outcome: TriggerActivationOutcome,
+		abort: TriggerOperationAbort,
 	) {
 		if (!this.asyncTriggerRegistrar || nodes.length === 0) return;
 
 		try {
-			await this.asyncTriggerRegistrar.register(workflowId, nodes);
+			await raceAbort(this.asyncTriggerRegistrar.register(workflowId, nodes), abort);
 			outcome.activated.push(...nodes.map((node) => node.id));
 		} catch (e) {
 			const error = ensureError(e);
@@ -1000,10 +1002,14 @@ export class WorkflowTriggerActivator {
 		}
 	}
 
-	private async deregisterAsyncTriggers(workflowId: WorkflowId, nodeIds: Array<INode['id']>) {
+	private async deregisterAsyncTriggers(
+		workflowId: WorkflowId,
+		nodeIds: Array<INode['id']>,
+		abort: TriggerOperationAbort,
+	) {
 		if (!this.asyncTriggerRegistrar || nodeIds.length === 0) return;
 
-		await this.asyncTriggerRegistrar.deregister(workflowId, nodeIds);
+		await raceAbort(this.asyncTriggerRegistrar.deregister(workflowId, nodeIds), abort);
 	}
 
 	/** Resolves a node's name from its id, falling back to the id when unknown. */
