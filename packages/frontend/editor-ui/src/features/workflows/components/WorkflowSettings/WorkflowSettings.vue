@@ -758,12 +758,6 @@ function isInactiveErrorWorkflow(workflowId: string | number) {
 	);
 }
 
-function selectComboboxText(event: FocusEvent) {
-	// The field shows the selected label. Select that text so the next key starts a new search.
-	const target = event.target;
-	if (target instanceof HTMLInputElement) target.select();
-}
-
 const handleCreateNewResolver = async () => {
 	// Close the dropdown first
 	credentialResolverSelectRef.value?.blur();
@@ -1297,7 +1291,6 @@ onBeforeUnmount(() => {
 								ignore-filter
 								:disabled="readOnlyEnv || !workflowPermissions.update"
 								data-test-id="workflow-settings-error-workflow"
-								@focusin="selectComboboxText"
 								@update:search-term="onErrorWorkflowSearch"
 							>
 								<template #item-trailing="{ item }">
