@@ -8,10 +8,12 @@ import {
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 
+import NodeActionsSection from './NodeActionsSection.vue';
 import TypeAccessSection from './TypeAccessSection.vue';
 import { focusDialogContent } from './focusDialogContent';
+import { getNodeActions } from './nodeActions';
 import { useRelatedTypeIndex } from './useRelatedTypeIndex';
 import { useTypeAccessEdits } from './useTypeAccessEdits';
 import { ANY_CREDENTIAL_NODE_TYPES } from '../../related-types/relatedTypes.constants';
@@ -21,26 +23,53 @@ const { nodeType } = defineProps<{ nodeType: string }>();
 
 const open = defineModel<boolean>('open', { default: false });
 
+const ACTIONS_TAB = 'actions';
 const RELATED_TAB = 'related';
 
 const i18n = useI18n();
 const { typesLoaded, index, nodeTypeOf, nodeLabel, toSections } = useRelatedTypeIndex();
-const { canManage } = useTypeAccessEdits();
+const { canManage, accessOf } = useTypeAccessEdits();
 
 const nodeName = computed(() => nodeLabel(nodeType));
 const sections = computed(() => toSections(getRelatedTypes(nodeType, index.value)));
+
+const actionGroups = computed(() => {
+	const node = nodeTypeOf(nodeType);
+	return node ? getNodeActions(node) : [];
+});
+const actionCount = computed(() =>
+	actionGroups.value.reduce((count, group) => count + group.actions.length, 0),
+);
 
 const relatedCount = computed(() =>
 	sections.value.reduce((count, section) => count + section.items.length, 0),
 );
 
 const tabs = computed(() => [
+	...(actionCount.value > 0
+		? [
+				{
+					value: ACTIONS_TAB,
+					label: i18n.baseText('typeAvailabilityPolicies.nodeDialog.actionsTab'),
+					tag: String(actionCount.value),
+				},
+			]
+		: []),
 	{
 		value: RELATED_TAB,
 		label: i18n.baseText('typeAvailabilityPolicies.nodeDialog.relatedTab'),
 		tag: typesLoaded.value ? String(relatedCount.value) : undefined,
 	},
 ]);
+
+const selectedTab = ref<string>();
+// Actions is the default once the types load and show that the node has actions. A tab that the
+// admin picked wins while it still exists, because the dialog can switch to another node.
+const activeTab = computed(() => {
+	const selected = selectedTab.value;
+	if (selected && tabs.value.some((tab) => tab.value === selected)) return selected;
+	return actionCount.value > 0 ? ACTIONS_TAB : RELATED_TAB;
+});
 </script>
 
 <template>
@@ -65,9 +94,21 @@ const tabs = computed(() => [
 				data-test-id="node-type-access-node"
 			/>
 
-			<N8nTabs :model-value="RELATED_TAB" :options="tabs" />
+			<N8nTabs
+				:class="$style.tabs"
+				:model-value="activeTab"
+				:options="tabs"
+				@update:model-value="(tab: string) => (selectedTab = tab)"
+			/>
 
-			<template v-if="typesLoaded">
+			<NodeActionsSection
+				v-if="typesLoaded && activeTab === ACTIONS_TAB"
+				:groups="actionGroups"
+				:access="accessOf('node', nodeType)"
+				data-test-id="node-type-access-actions"
+			/>
+
+			<template v-else-if="typesLoaded">
 				<N8nText
 					tag="p"
 					size="small"
@@ -125,5 +166,9 @@ const tabs = computed(() => [
 <style lang="scss" module>
 .body {
 	gap: var(--spacing--sm);
+}
+
+.tabs > :first-child {
+	--n8n-tabs--tab--padding: var(--spacing--4xs) var(--spacing--sm) var(--spacing--xs);
 }
 </style>

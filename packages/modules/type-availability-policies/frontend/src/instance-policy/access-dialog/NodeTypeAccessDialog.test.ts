@@ -64,6 +64,24 @@ function nodeType(name: string, displayName: string, credentials: string[] = [])
 	} as INodeTypeDescription;
 }
 
+const NODE_WITH_ACTIONS = {
+	...nodeType('n8n-nodes-base.withActions', 'With Actions'),
+	properties: [
+		{
+			name: 'resource',
+			options: [{ name: 'Page', value: 'page' }],
+		},
+		{
+			name: 'operation',
+			displayOptions: { show: { resource: ['page'] } },
+			options: [
+				{ name: 'Create', value: 'create', action: 'Create a page' },
+				{ name: 'Get', value: 'get', action: 'Get a page' },
+			],
+		},
+	],
+} as unknown as INodeTypeDescription;
+
 const NODE_TYPES = [
 	nodeType('n8n-nodes-base.notion', 'Notion', ['notionApi', 'notionOAuth2Api', 'httpHeaderAuth']),
 	nodeType('n8n-nodes-base.notionTrigger', 'Notion Trigger', ['notionApi']),
@@ -72,6 +90,7 @@ const NODE_TYPES = [
 	nodeType('n8n-nodes-base.hackerNews', 'Hacker News'),
 	nodeType('n8n-nodes-base.httpRequest', 'HTTP Request', ['httpHeaderAuth']),
 	nodeType('n8n-nodes-base.many', 'Many', ['manyApi']),
+	NODE_WITH_ACTIONS,
 	...['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((letter) =>
 		nodeType(`n8n-nodes-base.other${letter}`, `Other ${letter}`, ['manyApi']),
 	),
@@ -169,6 +188,71 @@ describe('NodeTypeAccessDialog', () => {
 	afterEach(() => {
 		capabilityRegistry.clear();
 		componentRegistry.clear();
+	});
+
+	it('lists the actions of the node with the access of the node, and does not let them change', async () => {
+		mocks.fetchInstanceAccess.mockImplementation(async (_context, kind: string) =>
+			kind === 'node' ? access(kind, { 'n8n-nodes-base.withActions': 'deny' }) : access(kind, {}),
+		);
+		const { getByTestId, getAllByTestId } = await setup('n8n-nodes-base.withActions');
+
+		const section = getByTestId('node-type-access-actions');
+		expect(within(section).getByText('Page')).toBeInTheDocument();
+		const selects = getAllByTestId('node-action-access');
+		expect(selects.map((el) => [el.textContent, el.dataset.value])).toEqual([
+			['Create a page', 'deny'],
+			['Get a page', 'deny'],
+		]);
+		selects.forEach((el) => expect(el).toBeDisabled());
+	});
+
+	it('does not show the actions tab for a node without actions', async () => {
+		const { queryByRole, getByTestId, queryByTestId } = await setup('n8n-nodes-base.notion');
+
+		expect(queryByRole('tab', { name: /^Actions/ })).not.toBeInTheDocument();
+		expect(queryByTestId('node-type-access-actions')).not.toBeInTheDocument();
+		expect(getByTestId('node-type-access-related-node')).toBeInTheDocument();
+	});
+
+	it('switches between the actions tab and the related tab', async () => {
+		const { getByRole, getByTestId, queryByTestId } = await setup('n8n-nodes-base.withActions');
+		expect(getByTestId('node-type-access-actions')).toBeInTheDocument();
+
+		await fireEvent.mouseDown(getByRole('tab', { name: /^Related nodes and credentials/ }));
+		await waitFor(() => expect(queryByTestId('node-type-access-actions')).not.toBeInTheDocument());
+
+		await fireEvent.mouseDown(getByRole('tab', { name: /^Actions/ }));
+		await waitFor(() => expect(getByTestId('node-type-access-actions')).toBeInTheDocument());
+	});
+
+	it('shows the related tab when the dialog moves from a node with actions to one without', async () => {
+		const { rerender, getByRole, queryByTestId, getByTestId } = await setup(
+			'n8n-nodes-base.withActions',
+		);
+		// A tab that the admin picked, as opposed to the default.
+		await fireEvent.mouseDown(getByRole('tab', { name: /^Related nodes and credentials/ }));
+		await fireEvent.mouseDown(getByRole('tab', { name: /^Actions/ }));
+		await waitFor(() => expect(getByTestId('node-type-access-actions')).toBeInTheDocument());
+
+		await rerender({ nodeType: 'n8n-nodes-base.notion', open: true });
+
+		await waitFor(() => expect(queryByTestId('node-type-access-actions')).not.toBeInTheDocument());
+		expect(getByTestId('node-type-access-related-node')).toBeInTheDocument();
+	});
+
+	it('shows the actions with the allowed access of the node, and ignores clicks on them', async () => {
+		mocks.fetchInstanceAccess.mockImplementation(async (_context, kind: string) =>
+			kind === 'node' ? access(kind, { 'n8n-nodes-base.withActions': 'allow' }) : access(kind, {}),
+		);
+		const { getAllByTestId } = await setup('n8n-nodes-base.withActions');
+
+		const selects = getAllByTestId('node-action-access');
+		expect(selects.map((el) => el.dataset.value)).toEqual(['allow', 'allow']);
+
+		await fireEvent.click(selects[0]);
+
+		expect(mocks.setInstanceTypeAccess).not.toHaveBeenCalled();
+		expect(selects[0].dataset.value).toBe('allow');
 	});
 
 	it('shows the icon of the node and of each related type', async () => {
