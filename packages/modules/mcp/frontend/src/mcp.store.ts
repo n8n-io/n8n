@@ -15,6 +15,7 @@ import {
 	fetchMcpExposedWorkflows,
 	fetchMcpAgents,
 	getAllowedRedirectUris,
+	getGatewayCreditsAllowedRedirectUris,
 	updateAllowedRedirectUris,
 	type McpSettingsResponse,
 	type ToggleWorkflowsMcpAccessResponse,
@@ -26,12 +27,15 @@ import type { McpAgent, McpWorkflow } from './mcp.types';
 import { computed, ref } from 'vue';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { EMPTY_OAUTH_CLIENT_FILTERS, type OAuthClientFilters } from './clients.utils';
-import type {
-	ApiKey,
-	InstanceMcpClientStatsResponseDto,
-	ListOAuthClientsResponseDto,
-	OAuthClientResponseDto,
-	DeleteOAuthClientResponseDto,
+import {
+	MCP_GATEWAY_CREDITS_DEFAULT_ACCESS,
+	MCP_GATEWAY_CREDITS_DEFAULT_DAILY_LIMIT_USD,
+	type ApiKey,
+	type InstanceMcpClientStatsResponseDto,
+	type ListOAuthClientsResponseDto,
+	type McpGatewayCreditsAccess,
+	type OAuthClientResponseDto,
+	type DeleteOAuthClientResponseDto,
 } from '@n8n/api-types';
 import { i18n } from '@n8n/i18n';
 
@@ -73,6 +77,22 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 		() => !!settingsStore.moduleSettings.mcp?.autoExposeNewWorkflows,
 	);
 	const preferencesEnabled = computed(() => !!settingsStore.moduleSettings.mcp?.preferencesEnabled);
+	/** True when Gateway credits are enabled on this instance. */
+	const gatewayCreditsAvailable = computed(
+		() => !!settingsStore.moduleSettings.mcp?.gatewayCreditsAvailable,
+	);
+	const gatewayCreditsAccess = computed(
+		() =>
+			settingsStore.moduleSettings.mcp?.gatewayCreditsAccess ?? MCP_GATEWAY_CREDITS_DEFAULT_ACCESS,
+	);
+	const gatewayCreditsDailyLimitUsd = computed(
+		() =>
+			settingsStore.moduleSettings.mcp?.gatewayCreditsDailyLimitUsd ??
+			MCP_GATEWAY_CREDITS_DEFAULT_DAILY_LIMIT_USD,
+	);
+
+	// Not in the module settings, which every user can read. Loaded for users with mcp:gatewayCredits.
+	const gatewayCreditsAllowedRedirectUris = ref<string[]>([]);
 
 	// Backend-provided canonical URL, so a configured dedicated MCP base URL is
 	// reflected; the editor-base fallback covers settings not yet loaded.
@@ -146,7 +166,12 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 			mcpAccessEnabled: response.mcpAccessEnabled,
 			autoExposeNewWorkflows: response.autoExposeNewWorkflows,
 			preferencesEnabled: response.preferencesEnabled,
+			gatewayCreditsAccess: response.gatewayCreditsAccess,
+			gatewayCreditsDailyLimitUsd: response.gatewayCreditsDailyLimitUsd,
 		};
+		if (response.gatewayCreditsAllowedRedirectUris) {
+			gatewayCreditsAllowedRedirectUris.value = response.gatewayCreditsAllowedRedirectUris;
+		}
 	}
 
 	async function setMcpAccessEnabled(enabled: boolean): Promise<boolean> {
@@ -170,6 +195,39 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 			preferencesEnabled: enabled,
 		});
 		applyMcpSettingsResponse(response);
+	}
+
+	async function setGatewayCreditsAccess(
+		access: McpGatewayCreditsAccess,
+	): Promise<McpGatewayCreditsAccess> {
+		const response = await updateMcpSettings(rootStore.restApiContext, {
+			gatewayCreditsAccess: access,
+		});
+		applyMcpSettingsResponse(response);
+		return response.gatewayCreditsAccess;
+	}
+
+	async function setGatewayCreditsDailyLimitUsd(limitUsd: number): Promise<number> {
+		const response = await updateMcpSettings(rootStore.restApiContext, {
+			gatewayCreditsDailyLimitUsd: limitUsd,
+		});
+		applyMcpSettingsResponse(response);
+		return response.gatewayCreditsDailyLimitUsd;
+	}
+
+	/** Saves the list. The server normalizes the URIs, so the store keeps the saved form. */
+	async function setGatewayCreditsAllowedRedirectUris(uris: string[]): Promise<string[]> {
+		const response = await updateMcpSettings(rootStore.restApiContext, {
+			gatewayCreditsAllowedRedirectUris: uris,
+		});
+		applyMcpSettingsResponse(response);
+		return gatewayCreditsAllowedRedirectUris.value;
+	}
+
+	async function fetchGatewayCreditsAllowedRedirectUris(): Promise<string[]> {
+		const { uris } = await getGatewayCreditsAllowedRedirectUris(rootStore.restApiContext);
+		gatewayCreditsAllowedRedirectUris.value = uris;
+		return uris;
 	}
 
 	// Toggle MCP access for a single workflow
@@ -454,6 +512,10 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 		mcpManagedByEnv,
 		autoExposeNewWorkflows,
 		preferencesEnabled,
+		gatewayCreditsAvailable,
+		gatewayCreditsAccess,
+		gatewayCreditsDailyLimitUsd,
+		gatewayCreditsAllowedRedirectUris,
 		serverUrl,
 		fetchWorkflowsAvailableForMCP,
 		fetchWorkflowsAvailableForMCPPage,
@@ -462,6 +524,10 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 		setMcpAccessEnabled,
 		setAutoExposeNewWorkflows,
 		setPreferencesEnabled,
+		setGatewayCreditsAccess,
+		setGatewayCreditsDailyLimitUsd,
+		setGatewayCreditsAllowedRedirectUris,
+		fetchGatewayCreditsAllowedRedirectUris,
 		toggleWorkflowMcpAccess,
 		toggleWorkflowsMcpAccess,
 		toggleAgentMcpAccess,

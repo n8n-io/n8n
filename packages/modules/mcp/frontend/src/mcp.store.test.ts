@@ -6,12 +6,21 @@ import * as mcpApi from './mcp.api';
 import { useMCPStore } from './mcp.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createOAuthClient, createWorkflow } from './mcp.test.utils';
+import {
+	MCP_GATEWAY_CREDITS_DEFAULT_ACCESS,
+	MCP_GATEWAY_CREDITS_DEFAULT_DAILY_LIMIT_USD,
+} from '@n8n/api-types';
 
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ restApiContext: {} }),
 }));
 
 // There is no shell in a module test, so stub the capability the store calls.
+const GATEWAY_CREDITS_RESPONSE = {
+	gatewayCreditsAccess: 'admins' as const,
+	gatewayCreditsDailyLimitUsd: 5,
+};
+
 const syncWorkflowMcpAccess = vi.fn<(workflowIds: string[], availableInMCP: boolean) => void>();
 
 describe('mcp.store', () => {
@@ -555,6 +564,7 @@ describe('mcp.store', () => {
 					mcpAccessEnabled: true,
 					autoExposeNewWorkflows: true,
 					preferencesEnabled: true,
+					...GATEWAY_CREDITS_RESPONSE,
 				},
 			},
 			{
@@ -563,6 +573,7 @@ describe('mcp.store', () => {
 					mcpAccessEnabled: false,
 					autoExposeNewWorkflows: false,
 					preferencesEnabled: true,
+					...GATEWAY_CREDITS_RESPONSE,
 				},
 			},
 		])('$desc', async ({ response }) => {
@@ -589,6 +600,7 @@ describe('mcp.store', () => {
 				autoExposeNewWorkflows: response.autoExposeNewWorkflows,
 				preferencesEnabled: true,
 				serverUrl: 'https://example.com/mcp',
+				...GATEWAY_CREDITS_RESPONSE,
 			});
 			// The response carries both values, so no follow-up module-settings fetch.
 			expect(getModuleSettings).not.toHaveBeenCalled();
@@ -599,6 +611,7 @@ describe('mcp.store', () => {
 				mcpAccessEnabled: true,
 				autoExposeNewWorkflows: false,
 				preferencesEnabled: true,
+				...GATEWAY_CREDITS_RESPONSE,
 			});
 			const settingsStore = useSettingsStore();
 			settingsStore.moduleSettings.mcp = undefined;
@@ -611,6 +624,7 @@ describe('mcp.store', () => {
 				mcpManagedByEnv: false,
 				autoExposeNewWorkflows: false,
 				preferencesEnabled: true,
+				...GATEWAY_CREDITS_RESPONSE,
 			});
 		});
 	});
@@ -621,6 +635,7 @@ describe('mcp.store', () => {
 				mcpAccessEnabled: true,
 				autoExposeNewWorkflows: true,
 				preferencesEnabled: true,
+				...GATEWAY_CREDITS_RESPONSE,
 			});
 			const settingsStore = useSettingsStore();
 			settingsStore.moduleSettings.mcp = {
@@ -647,6 +662,7 @@ describe('mcp.store', () => {
 				mcpAccessEnabled: true,
 				autoExposeNewWorkflows: false,
 				preferencesEnabled: false,
+				...GATEWAY_CREDITS_RESPONSE,
 			};
 			const updateSpy = vi.spyOn(mcpApi, 'updateMcpSettings').mockResolvedValue(response);
 			const settingsStore = useSettingsStore();
@@ -661,6 +677,154 @@ describe('mcp.store', () => {
 
 			expect(updateSpy).toHaveBeenCalledWith(expect.anything(), { preferencesEnabled: false });
 			expect(settingsStore.moduleSettings.mcp).toEqual({ ...response, mcpManagedByEnv: false });
+		});
+	});
+
+	describe('Gateway credits settings', () => {
+		const baseSettings = {
+			mcpAccessEnabled: true,
+			mcpManagedByEnv: false,
+			autoExposeNewWorkflows: false,
+			preferencesEnabled: true,
+		};
+
+		it('uses the defaults when the module settings do not include the Gateway credits fields', () => {
+			useSettingsStore().moduleSettings.mcp = { ...baseSettings };
+
+			const store = useMCPStore();
+
+			expect(store.gatewayCreditsAvailable).toBe(false);
+			expect(store.gatewayCreditsAccess).toBe(MCP_GATEWAY_CREDITS_DEFAULT_ACCESS);
+			expect(store.gatewayCreditsDailyLimitUsd).toBe(MCP_GATEWAY_CREDITS_DEFAULT_DAILY_LIMIT_USD);
+			expect(store.gatewayCreditsAllowedRedirectUris).toEqual([]);
+		});
+
+		it('reads the Gateway credits fields from the module settings', () => {
+			useSettingsStore().moduleSettings.mcp = {
+				...baseSettings,
+				gatewayCreditsAvailable: true,
+				gatewayCreditsAccess: 'everyone',
+				gatewayCreditsDailyLimitUsd: 20,
+			};
+
+			const store = useMCPStore();
+
+			expect(store.gatewayCreditsAvailable).toBe(true);
+			expect(store.gatewayCreditsAccess).toBe('everyone');
+			expect(store.gatewayCreditsDailyLimitUsd).toBe(20);
+		});
+
+		it('loads the Gateway credits allowlist from its own endpoint', async () => {
+			const fetchSpy = vi
+				.spyOn(mcpApi, 'getGatewayCreditsAllowedRedirectUris')
+				.mockResolvedValue({ uris: ['https://nod.example.com/callback'] });
+
+			const store = useMCPStore();
+			await store.fetchGatewayCreditsAllowedRedirectUris();
+
+			expect(fetchSpy).toHaveBeenCalled();
+			expect(store.gatewayCreditsAllowedRedirectUris).toEqual(['https://nod.example.com/callback']);
+		});
+
+		it('keeps the allowlist when a settings response does not include it', async () => {
+			vi.spyOn(mcpApi, 'getGatewayCreditsAllowedRedirectUris').mockResolvedValue({
+				uris: ['https://nod.example.com/callback'],
+			});
+			vi.spyOn(mcpApi, 'updateMcpSettings').mockResolvedValue({
+				...baseSettings,
+				gatewayCreditsAccess: 'admins',
+				gatewayCreditsDailyLimitUsd: 5,
+			});
+			const store = useMCPStore();
+			await store.fetchGatewayCreditsAllowedRedirectUris();
+
+			await store.setMcpAccessEnabled(true);
+
+			expect(store.gatewayCreditsAllowedRedirectUris).toEqual(['https://nod.example.com/callback']);
+			expect(useSettingsStore().moduleSettings.mcp).not.toHaveProperty(
+				'gatewayCreditsAllowedRedirectUris',
+			);
+		});
+
+		it('patches only gatewayCreditsAccess and keeps the availability flag', async () => {
+			const response = {
+				...baseSettings,
+				gatewayCreditsAccess: 'off' as const,
+				gatewayCreditsDailyLimitUsd: 5,
+				gatewayCreditsAllowedRedirectUris: [],
+			};
+			const updateSpy = vi.spyOn(mcpApi, 'updateMcpSettings').mockResolvedValue(response);
+			const settingsStore = useSettingsStore();
+			settingsStore.moduleSettings.mcp = {
+				...baseSettings,
+				gatewayCreditsAvailable: true,
+				gatewayCreditsAccess: 'admins',
+				gatewayCreditsDailyLimitUsd: 5,
+			};
+
+			const result = await useMCPStore().setGatewayCreditsAccess('off');
+
+			expect(updateSpy).toHaveBeenCalledWith(expect.anything(), { gatewayCreditsAccess: 'off' });
+			expect(result).toBe('off');
+			expect(settingsStore.moduleSettings.mcp).toEqual({
+				...baseSettings,
+				gatewayCreditsAvailable: true,
+				gatewayCreditsAccess: 'off',
+				gatewayCreditsDailyLimitUsd: 5,
+			});
+		});
+
+		it('patches only gatewayCreditsDailyLimitUsd and syncs the value from the response', async () => {
+			const updateSpy = vi.spyOn(mcpApi, 'updateMcpSettings').mockResolvedValue({
+				...baseSettings,
+				gatewayCreditsAccess: 'admins',
+				gatewayCreditsDailyLimitUsd: 12,
+				gatewayCreditsAllowedRedirectUris: [],
+			});
+			const settingsStore = useSettingsStore();
+			settingsStore.moduleSettings.mcp = {
+				...baseSettings,
+				gatewayCreditsAvailable: true,
+				gatewayCreditsAccess: 'admins',
+				gatewayCreditsDailyLimitUsd: 5,
+			};
+
+			const result = await useMCPStore().setGatewayCreditsDailyLimitUsd(12);
+
+			expect(updateSpy).toHaveBeenCalledWith(expect.anything(), {
+				gatewayCreditsDailyLimitUsd: 12,
+			});
+			expect(result).toBe(12);
+			expect(settingsStore.moduleSettings.mcp?.gatewayCreditsDailyLimitUsd).toBe(12);
+		});
+
+		it('patches only gatewayCreditsAllowedRedirectUris and keeps the list that the server saved', async () => {
+			const saved = ['https://nod.example.com/oauth/callback'];
+			const updateSpy = vi.spyOn(mcpApi, 'updateMcpSettings').mockResolvedValue({
+				...baseSettings,
+				gatewayCreditsAccess: 'admins',
+				gatewayCreditsDailyLimitUsd: 5,
+				gatewayCreditsAllowedRedirectUris: saved,
+			});
+			const settingsStore = useSettingsStore();
+			settingsStore.moduleSettings.mcp = {
+				...baseSettings,
+				gatewayCreditsAvailable: true,
+				gatewayCreditsAccess: 'admins',
+				gatewayCreditsDailyLimitUsd: 5,
+			};
+
+			const store = useMCPStore();
+			const result = await store.setGatewayCreditsAllowedRedirectUris([
+				'https://NOD.example.com/oauth/callback',
+			]);
+
+			expect(updateSpy).toHaveBeenCalledWith(expect.anything(), {
+				gatewayCreditsAllowedRedirectUris: ['https://NOD.example.com/oauth/callback'],
+			});
+			expect(result).toEqual(saved);
+			expect(store.gatewayCreditsAllowedRedirectUris).toEqual(saved);
+			expect(settingsStore.moduleSettings.mcp?.gatewayCreditsAvailable).toBe(true);
 		});
 	});
 });

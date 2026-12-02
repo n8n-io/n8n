@@ -103,6 +103,11 @@ const createComponent = createComponentRenderer(SettingsMCPView, {
 			McpConnectClientDialog: {
 				template: '<div data-test-id="mcp-connect-dialog-stub" />',
 			},
+			McpGatewayCreditsRedirectUrisDialog: {
+				props: ['open', 'uris', 'saving'],
+				template:
+					'<div v-if="open" data-test-id="mcp-gateway-credits-redirect-uris-dialog-stub"><span data-test-id="stub-redirect-uris">{{ uris.join(\',\') }}</span><button data-test-id="stub-save-redirect-uris" @click="$emit(\'save\', [\'https://nod.example.com/callback\'])">Save</button></div>',
+			},
 			McpAllowedCallbackUrlsDialog: {
 				props: ['open', 'uris', 'saving'],
 				template:
@@ -926,6 +931,237 @@ describe('SettingsMCPView', () => {
 				);
 			},
 		);
+	});
+
+	describe('Gateway credits section', () => {
+		beforeEach(() => {
+			enableMcpSettings();
+			mcpStore.gatewayCreditsAvailable = true;
+			mcpStore.gatewayCreditsAccess = 'admins';
+			mcpStore.gatewayCreditsDailyLimitUsd = 5;
+			mcpStore.gatewayCreditsAllowedRedirectUris = [];
+			// Run the debounced limit save on the next tick.
+			sessionStorage.setItem('N8N_DEBOUNCE_MULTIPLIER', '0');
+		});
+
+		afterEach(() => {
+			sessionStorage.removeItem('N8N_DEBOUNCE_MULTIPLIER');
+		});
+
+		it('shows the saved access and daily limit to a user with mcp:manage', async () => {
+			const { getByTestId } = createComponent({ pinia });
+			await waitAllPromises();
+
+			expect(getByTestId('mcp-gateway-credits-section')).toBeVisible();
+			expect(getByTestId('mcp-gateway-credits-access-select')).toHaveTextContent(
+				'Owner and admins',
+			);
+			expect(
+				within(getByTestId('mcp-gateway-credits-daily-limit-input')).getByRole('spinbutton'),
+			).toHaveValue('5');
+		});
+
+		it('is hidden when Gateway credits are not available on the instance', async () => {
+			mcpStore.gatewayCreditsAvailable = false;
+
+			const { queryByTestId } = createComponent({ pinia });
+			await waitAllPromises();
+
+			expect(queryByTestId('mcp-gateway-credits-section')).toBeNull();
+		});
+
+		it('is hidden from a user without mcp:manage', async () => {
+			rbacStore.hasScope.mockReturnValue(false);
+
+			const { queryByTestId } = createComponent({ pinia });
+			await waitAllPromises();
+
+			expect(queryByTestId('mcp-gateway-credits-section')).toBeNull();
+		});
+
+		it('is hidden from a user without mcp:gatewayCredits, and does not load the allowlist', async () => {
+			rbacStore.hasScope.mockImplementation((scope) => scope !== 'mcp:gatewayCredits');
+
+			const { queryByTestId } = createComponent({ pinia });
+			await waitAllPromises();
+
+			expect(queryByTestId('mcp-gateway-credits-section')).toBeNull();
+			expect(mcpStore.fetchGatewayCreditsAllowedRedirectUris).not.toHaveBeenCalled();
+		});
+
+		it('loads the allowlist when the section shows', async () => {
+			createComponent({ pinia });
+			await waitAllPromises();
+
+			expect(mcpStore.fetchGatewayCreditsAllowedRedirectUris).toHaveBeenCalled();
+		});
+
+		it('is hidden while MCP access is off', async () => {
+			settingsStore.moduleSettings = {
+				mcp: {
+					mcpAccessEnabled: false,
+					mcpManagedByEnv: false,
+					autoExposeNewWorkflows: false,
+					preferencesEnabled: true,
+				},
+			};
+			mcpStore.mcpAccessEnabled = false;
+
+			const { queryByTestId } = createComponent({ pinia });
+			await waitAllPromises();
+
+			expect(queryByTestId('mcp-gateway-credits-section')).toBeNull();
+		});
+
+		it('disables the controls when MCP settings are managed by env', async () => {
+			mcpStore.mcpManagedByEnv = true;
+
+			const { getByTestId } = createComponent({ pinia });
+			await waitAllPromises();
+
+			expect(getByTestId('mcp-gateway-credits-access-select')).toHaveAttribute('data-disabled');
+			expect(
+				within(getByTestId('mcp-gateway-credits-daily-limit-input')).getByRole('spinbutton'),
+			).toBeDisabled();
+		});
+
+		it('saves the access that the user selects', async () => {
+			mcpStore.setGatewayCreditsAccess.mockResolvedValue('everyone');
+
+			const { getByTestId } = createComponent({ pinia });
+			await waitAllPromises();
+
+			await userEvent.click(getByTestId('mcp-gateway-credits-access-select'));
+			await userEvent.click(await within(document.body).findByRole('option', { name: 'Everyone' }));
+			await waitAllPromises();
+
+			expect(mcpStore.setGatewayCreditsAccess).toHaveBeenCalledWith('everyone');
+		});
+
+		it('shows a toast error when the access does not save', async () => {
+			mcpStore.setGatewayCreditsAccess.mockRejectedValueOnce(new Error('nope'));
+
+			const { getByTestId } = createComponent({ pinia });
+			await waitAllPromises();
+
+			await userEvent.click(getByTestId('mcp-gateway-credits-access-select'));
+			await userEvent.click(await within(document.body).findByRole('option', { name: 'Nobody' }));
+			await waitAllPromises();
+
+			expect(useToast().showError).toHaveBeenCalledWith(
+				expect.anything(),
+				'Could not update setting',
+			);
+		});
+
+		it('saves the daily limit that the user enters', async () => {
+			mcpStore.setGatewayCreditsDailyLimitUsd.mockResolvedValue(12);
+
+			const { getByTestId } = createComponent({ pinia });
+			await waitAllPromises();
+
+			const input = within(getByTestId('mcp-gateway-credits-daily-limit-input')).getByRole(
+				'spinbutton',
+			);
+			await userEvent.clear(input);
+			await userEvent.type(input, '12{Enter}');
+
+			await waitFor(() => expect(mcpStore.setGatewayCreditsDailyLimitUsd).toHaveBeenCalledWith(12));
+			expect(mcpStore.setGatewayCreditsDailyLimitUsd).toHaveBeenCalledTimes(1);
+		});
+
+		it('shows "None" on the redirect URIs row when no URIs are saved', async () => {
+			const { getByTestId } = createComponent({ pinia });
+			await waitAllPromises();
+
+			expect(getByTestId('mcp-gateway-credits-redirect-uris-row')).toHaveTextContent('None');
+		});
+
+		it('shows the number of saved redirect URIs', async () => {
+			mcpStore.gatewayCreditsAllowedRedirectUris = [
+				'https://a.example.com/callback',
+				'https://b.example.com/callback',
+			];
+
+			const { getByTestId } = createComponent({ pinia });
+			await waitAllPromises();
+
+			expect(getByTestId('mcp-gateway-credits-redirect-uris-row')).toHaveTextContent('2 URIs');
+		});
+
+		it('opens the dialog with the saved URIs and saves the new list', async () => {
+			mcpStore.gatewayCreditsAllowedRedirectUris = ['https://a.example.com/callback'];
+			mcpStore.setGatewayCreditsAllowedRedirectUris.mockResolvedValue([
+				'https://nod.example.com/callback',
+			]);
+
+			const { getByTestId, queryByTestId } = createComponent({ pinia });
+			await waitAllPromises();
+
+			await userEvent.click(getByTestId('mcp-gateway-credits-redirect-uris-row'));
+			expect(getByTestId('stub-redirect-uris')).toHaveTextContent('https://a.example.com/callback');
+
+			await userEvent.click(getByTestId('stub-save-redirect-uris'));
+			await waitAllPromises();
+
+			expect(mcpStore.setGatewayCreditsAllowedRedirectUris).toHaveBeenCalledWith([
+				'https://nod.example.com/callback',
+			]);
+			expect(useToast().showMessage).toHaveBeenCalledWith(
+				expect.objectContaining({ type: 'success', title: 'Redirect URIs saved' }),
+			);
+			expect(queryByTestId('mcp-gateway-credits-redirect-uris-dialog-stub')).toBeNull();
+		});
+
+		it('keeps the dialog open and shows a toast error when the redirect URIs do not save', async () => {
+			mcpStore.setGatewayCreditsAllowedRedirectUris.mockRejectedValueOnce(new Error('nope'));
+
+			const { getByTestId } = createComponent({ pinia });
+			await waitAllPromises();
+
+			await userEvent.click(getByTestId('mcp-gateway-credits-redirect-uris-row'));
+			await userEvent.click(getByTestId('stub-save-redirect-uris'));
+			await waitAllPromises();
+
+			expect(useToast().showError).toHaveBeenCalledWith(
+				expect.anything(),
+				'Could not update setting',
+			);
+			expect(getByTestId('mcp-gateway-credits-redirect-uris-dialog-stub')).toBeVisible();
+		});
+
+		it('does not open the redirect URIs dialog when MCP settings are managed by env', async () => {
+			mcpStore.mcpManagedByEnv = true;
+
+			const { getByTestId, queryByTestId } = createComponent({ pinia });
+			await waitAllPromises();
+
+			await userEvent.click(getByTestId('mcp-gateway-credits-redirect-uris-row'));
+
+			expect(queryByTestId('mcp-gateway-credits-redirect-uris-dialog-stub')).toBeNull();
+			expect(getByTestId('mcp-gateway-credits-redirect-uris-value')).toHaveTextContent('None');
+		});
+
+		it('shows the saved daily limit again and a toast error when the limit does not save', async () => {
+			mcpStore.setGatewayCreditsDailyLimitUsd.mockRejectedValueOnce(new Error('nope'));
+
+			const { getByTestId } = createComponent({ pinia });
+			await waitAllPromises();
+
+			const input = within(getByTestId('mcp-gateway-credits-daily-limit-input')).getByRole(
+				'spinbutton',
+			);
+			await userEvent.clear(input);
+			await userEvent.type(input, '20{Enter}');
+
+			await waitFor(() =>
+				expect(useToast().showError).toHaveBeenCalledWith(
+					expect.anything(),
+					'Could not update setting',
+				),
+			);
+			await waitFor(() => expect(input).toHaveValue('5'));
+		});
 	});
 
 	describe('preferences entry points experiment', () => {

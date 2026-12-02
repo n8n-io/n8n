@@ -5,6 +5,7 @@ import type {
 	DeleteOAuthClientResponseDto,
 	McpClientConnectedPeriod,
 	McpClientTypeFilter,
+	McpGatewayCreditsAccess,
 } from '@n8n/api-types';
 import type { McpAgent, McpWorkflow } from './mcp.types';
 import type { IRestApiContext } from '@n8n/rest-api-client';
@@ -14,6 +15,10 @@ export type McpSettingsResponse = {
 	mcpAccessEnabled: boolean;
 	autoExposeNewWorkflows: boolean;
 	preferencesEnabled: boolean;
+	gatewayCreditsAccess: McpGatewayCreditsAccess;
+	gatewayCreditsDailyLimitUsd: number;
+	/** Returned only to users with `mcp:gatewayCredits`. */
+	gatewayCreditsAllowedRedirectUris?: string[];
 };
 
 export type ToggleWorkflowsMcpAccessTarget =
@@ -62,6 +67,12 @@ export async function getAllowedRedirectUris(
 	context: IRestApiContext,
 ): Promise<{ uris: string[] }> {
 	return await makeRestApiRequest(context, 'GET', '/mcp/oauth/allowed-redirect-uris');
+}
+
+export async function getGatewayCreditsAllowedRedirectUris(
+	context: IRestApiContext,
+): Promise<{ uris: string[] }> {
+	return await makeRestApiRequest(context, 'GET', '/mcp/gateway-credits/allowed-redirect-uris');
 }
 
 export async function updateAllowedRedirectUris(
