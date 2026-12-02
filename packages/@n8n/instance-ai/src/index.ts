@@ -282,7 +282,10 @@ export { RESOURCE_EXPLORATION_UNAVAILABLE } from './constants/resource-explorati
 export { parseModelHeadersJson } from './utils/parse-model-headers';
 export { modelConfigId } from './utils/model-config-id';
 export { isEndpointModelConfig } from './utils/modal-session';
-export { resolveCustomModelExperimentDefaultsFromEnv } from './utils/custom-model-defaults';
+export {
+	hasCustomModelDefaults,
+	resolveCustomModelExperimentDefaultsFromEnv,
+} from './utils/custom-model-defaults';
 export {
 	AppNamespaceTakenError,
 	WorkflowSaveConflictError,
