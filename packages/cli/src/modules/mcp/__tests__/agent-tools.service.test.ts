@@ -105,7 +105,7 @@ type ToolResult = {
 };
 
 type RegisteredTool = {
-	config: { description?: string; annotations?: Record<string, unknown> };
+	config: { description?: string; annotations?: Record<string, unknown>; inputSchema?: unknown };
 	handler: (input: Record<string, unknown>, extra: { signal: AbortSignal }) => Promise<ToolResult>;
 };
 
