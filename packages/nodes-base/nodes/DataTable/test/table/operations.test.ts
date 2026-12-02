@@ -138,7 +138,8 @@ describe('Table Operations', () => {
 
 			expect(mockAggregateProxy.getManyAndCount).toHaveBeenCalledWith({
 				filter: { name: 'Existing Table' },
-				take: 1,
+				take: 100,
+				skip: 0,
 			});
 
 			expect(mockAggregateProxy.createDataTable).not.toHaveBeenCalled();
@@ -180,7 +181,8 @@ describe('Table Operations', () => {
 
 			expect(mockAggregateProxy.getManyAndCount).toHaveBeenCalledWith({
 				filter: { name: 'New Table' },
-				take: 1,
+				take: 100,
+				skip: 0,
 			});
 
 			expect(mockAggregateProxy.createDataTable).toHaveBeenCalledWith({

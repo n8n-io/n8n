@@ -66,11 +66,12 @@ export class SourceControlGetStatus {
 
 	constructor(values: {
 		direction: 'push' | 'pull';
-		preferLocalVersion: string | boolean;
+		preferLocalVersion?: string | boolean;
 		verbose: string | boolean;
 	}) {
 		this.direction = values.direction || 'push';
-		this.preferLocalVersion = booleanFromString(values.preferLocalVersion) || true;
+		this.preferLocalVersion =
+			values.preferLocalVersion !== false && values.preferLocalVersion !== 'false';
 		this.verbose = booleanFromString(values.verbose) || false;
 		// Never read from `values`, an untrusted query parameter must not be propagated through.
 		this.publicApi = false;

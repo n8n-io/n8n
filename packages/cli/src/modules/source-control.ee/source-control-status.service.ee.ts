@@ -759,7 +759,7 @@ export class SourceControlStatusService {
 					const isPull = options.direction === 'pull';
 					// On pull the entry carries the incoming table regardless of
 					// preferLocalVersion: its file is what the import consumes, and the
-					// dry-run (which always has preferLocalVersion=true) must preview the
+					// dry-run must preview the
 					// same entry the pull acts on. On push the collision surfaces on the
 					// local table.
 					const modified = isPull ? nameCollision : local;

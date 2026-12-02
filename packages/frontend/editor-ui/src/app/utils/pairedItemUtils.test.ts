@@ -263,6 +263,19 @@ describe('pairedItemUtils', () => {
 	});
 
 	describe('getPairedItemsMapping', () => {
+		it('should map a numeric paired item index of zero to its source item', () => {
+			const execution = structuredClone(MOCK_EXECUTION);
+			const item = execution.data?.resultData.runData.DebugHelper[0].data?.main[0]?.[0];
+			if (!item) throw new Error('Missing test fixture item');
+			item.pairedItem = 0;
+
+			const mapping = getPairedItemsMapping(execution);
+			const source = 'When clicking ‘Execute workflow’_r0_o0_i0';
+			const target = 'DebugHelper_r0_o0_i0';
+			expect(mapping[target]?.has(source)).toBe(true);
+			expect(mapping[source]?.has(target)).toBe(true);
+		});
+
 		it('should return the mapping of paired items', () => {
 			const actual = getPairedItemsMapping(MOCK_EXECUTION);
 			const expected = {
