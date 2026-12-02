@@ -374,6 +374,17 @@ describe('wrapLangChainParserError', () => {
 					expect(result.level).toBe('error');
 				}
 			});
+
+			it('keeps level as error for non-object throws', () => {
+				for (const err of ['service unavailable', null, 503]) {
+					const result = wrapLangChainParserError(err, node, 0, {
+						enrichNonParserErrors: true,
+					}) as NodeOperationError;
+
+					expect(result).toBeInstanceOf(NodeOperationError);
+					expect(result.level).toBe('error');
+				}
+			});
 		});
 	});
 });
