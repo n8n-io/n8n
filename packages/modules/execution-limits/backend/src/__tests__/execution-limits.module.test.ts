@@ -83,15 +83,54 @@ describe('ExecutionLimitsModule', () => {
 	};
 
 	it.each([false, true])(
-		'registers the project delete hook at boot when licensed is %s',
+		'registers both project hooks in one provider at boot when licensed is %s',
 		async (licensed) => {
 			licenseState.isExecutionLimitsLicensed.mockReturnValue(licensed);
 
 			await new ExecutionLimitsModule().init();
 
-			expect(Object.keys(registeredProvider())).toEqual(['beforeProjectDeleted']);
+			expect(Object.keys(registeredProvider()).sort()).toEqual([
+				'afterTeamProjectCreated',
+				'beforeProjectDeleted',
+			]);
 		},
 	);
+
+	describe('project created hook', () => {
+		let service: ReturnType<typeof mockInstance<ExecutionLimitsService>>;
+
+		beforeEach(() => {
+			service = mockInstance(ExecutionLimitsService);
+		});
+
+		it('does not call the service when unlicensed at the call', async () => {
+			licenseState.isExecutionLimitsLicensed.mockReturnValue(false);
+			await new ExecutionLimitsModule().init();
+
+			await registeredProvider().afterTeamProjectCreated?.('project-1');
+
+			expect(service.assignNewProjectsPolicyTo).not.toHaveBeenCalled();
+		});
+
+		it('assigns the policy of the new projects group when licensed at the call', async () => {
+			licenseState.isExecutionLimitsLicensed.mockReturnValue(true);
+			await new ExecutionLimitsModule().init();
+
+			await registeredProvider().afterTeamProjectCreated?.('project-1');
+
+			expect(service.assignNewProjectsPolicyTo).toHaveBeenCalledExactlyOnceWith('project-1');
+		});
+
+		it('assigns the policy when the licence started after the boot', async () => {
+			licenseState.isExecutionLimitsLicensed.mockReturnValue(false);
+			await new ExecutionLimitsModule().init();
+			licenseState.isExecutionLimitsLicensed.mockReturnValue(true);
+
+			await registeredProvider().afterTeamProjectCreated?.('project-1');
+
+			expect(service.assignNewProjectsPolicyTo).toHaveBeenCalledExactlyOnceWith('project-1');
+		});
+	});
 
 	it('records the policy of a deleted project also when unlicensed', async () => {
 		licenseState.isExecutionLimitsLicensed.mockReturnValue(false);
