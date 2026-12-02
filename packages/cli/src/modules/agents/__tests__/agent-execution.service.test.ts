@@ -11,6 +11,7 @@ import type { AgentExecutionMetrics } from '../agent-execution-metrics';
 import { AgentExecutionService, type RecordMessageParams } from '../agent-execution.service';
 import { SESSION_STOPPED_REASON } from '../agent-session-stop-reason';
 import type { AgentExecutionUpdateBroadcaster } from '../agent-execution-update-broadcaster';
+import type { AgentGoalBasedTelemetryService } from '../agent-goal-based-telemetry.service';
 import type { AgentUsageTelemetryService } from '../agent-usage-telemetry.service';
 import type {
 	AgentExecutionThread,
@@ -110,6 +111,7 @@ describe('AgentExecutionService', () => {
 	let n8nMemory: Mocked<N8nMemory>;
 	let memoryBackend: Mocked<N8nMemoryImplementation>;
 	let telemetry: Mocked<AgentUsageTelemetryService>;
+	let goalBasedTelemetry: Mocked<AgentGoalBasedTelemetryService>;
 	let agentExecutionLogStore: Mocked<AgentExecutionLogStore>;
 	let storageConfig: Mocked<StorageConfig>;
 	let errorReporter: Mocked<ErrorReporter>;
@@ -143,6 +145,7 @@ describe('AgentExecutionService', () => {
 		memoryBackend = mock<N8nMemoryImplementation>();
 		n8nMemory.getImplementation.mockReturnValue(memoryBackend);
 		telemetry = mock<AgentUsageTelemetryService>();
+		goalBasedTelemetry = mock<AgentGoalBasedTelemetryService>();
 		agentExecutionLogStore = mock<AgentExecutionLogStore>();
 		storageConfig = mock<StorageConfig>({ modeTag: 'db' });
 		errorReporter = mock<ErrorReporter>();
@@ -171,6 +174,7 @@ describe('AgentExecutionService', () => {
 			projectDeletion,
 			integrationMessageContext,
 			executionMetrics,
+			goalBasedTelemetry,
 		);
 	});
 
@@ -989,6 +993,7 @@ describe('AgentExecutionService', () => {
 				projectDeletion,
 				integrationMessageContext,
 				executionMetrics,
+				mock<AgentGoalBasedTelemetryService>(),
 			);
 
 			const record = makeMessageRecord({
@@ -1098,6 +1103,7 @@ describe('AgentExecutionService', () => {
 					projectDeletion,
 					integrationMessageContext,
 					executionMetrics,
+					mock<AgentGoalBasedTelemetryService>(),
 				);
 
 				const record = makeMessageRecord({
@@ -1872,6 +1878,7 @@ describe('AgentExecutionService', () => {
 				projectDeletion,
 				integrationMessageContext,
 				executionMetrics,
+				mock<AgentGoalBasedTelemetryService>(),
 			);
 			const partial = [{ type: 'text', content: 'Partial', timestamp: 1, endTime: 2 }] as const;
 			agentExecutionRepository.updateIfRunning.mockResolvedValue(true);
@@ -2858,6 +2865,80 @@ describe('AgentExecutionService', () => {
 				{ agentId: 'agent-1', threadId: 'thread-1', executionId: 'execution-1', storedAt: 'fs' },
 				{ agentId: 'agent-1', threadId: 'thread-2', executionId: 'execution-2', storedAt: 's3' },
 			]);
+		});
+	});
+
+	describe('activateExecution goal-based session start telemetry', () => {
+		const baseParams = {
+			projectId: 'project-1',
+			agentId: 'agent-1',
+			agentName: 'Researcher',
+			threadId: 'thread-1',
+			resourceId: 'user-1',
+			userMessage: 'Hello',
+			access: previewAccess,
+			source: 'task',
+			telemetry: {
+				userId: 'user-1',
+				runType: 'production' as const,
+				configuration: {
+					model: 'openai/gpt-4o',
+					channels: [],
+					tool_types: [],
+					tool_count: 0,
+					num_skills: 0,
+					memory_type: 'none' as const,
+				},
+			},
+		};
+
+		it('tracks session start for a newly created top-level project agent thread', () => {
+			vi.useFakeTimers();
+			try {
+				const execution = mock<AgentExecution>({ id: 'exec-1' });
+				service.activateExecution(
+					{ execution, needsTitleSync: true, threadCreated: true, inputMessageIds: [] },
+					baseParams,
+				);
+
+				expect(goalBasedTelemetry.trackSessionStarted).toHaveBeenCalledExactlyOnceWith({
+					agentId: 'agent-1',
+					threadId: 'thread-1',
+					userId: 'user-1',
+					runType: 'production',
+					source: 'task',
+				});
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('does not track session start for an existing thread, delegated child thread, or system agent', () => {
+			vi.useFakeTimers();
+			try {
+				const execution = mock<AgentExecution>({ id: 'exec-2' });
+				systemAgentRegistry.register({ agentId: 'assistant', name: 'n8n Assistant' } as never);
+
+				service.activateExecution(
+					{ execution, needsTitleSync: false, threadCreated: false, inputMessageIds: [] },
+					baseParams,
+				);
+				service.activateExecution(
+					{ execution, needsTitleSync: true, threadCreated: true, inputMessageIds: [] },
+					{
+						...baseParams,
+						threadMetadata: { parentThreadId: 'parent-1', parentAgentId: 'agent-0' },
+					},
+				);
+				service.activateExecution(
+					{ execution, needsTitleSync: true, threadCreated: true, inputMessageIds: [] },
+					{ ...baseParams, agentId: 'assistant' },
+				);
+
+				expect(goalBasedTelemetry.trackSessionStarted).not.toHaveBeenCalled();
+			} finally {
+				vi.useRealTimers();
+			}
 		});
 	});
 });
