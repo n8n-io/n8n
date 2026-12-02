@@ -1,6 +1,7 @@
 import { nextTick } from 'vue';
 import { mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 import type {
 	SetupTask,
@@ -252,4 +253,53 @@ describe('AgentSetupTasks', () => {
 			]);
 		},
 	);
+
+	it('tracks registered finish setup events with agent_id and ignores popover closure', async () => {
+		const wrapper = mount(AgentSetupTasks, { props: { agentId: 'agent-1', tasks } });
+		const trigger = wrapper.get('button');
+
+		await trigger.trigger('click');
+		expect(track).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.AGENTS.USER_CLICKED_FINISH_SETUP,
+			{ agent_id: 'agent-1', push_ref: 'session-xyz' },
+		);
+
+		track.mockClear();
+		await trigger.trigger('click');
+		expect(wrapper.find('[data-testid="agent-setup-tasks"]').exists()).toBe(false);
+		expect(track).not.toHaveBeenCalled();
+	});
+
+	it('tracks setup list item selection via keyboard and ignores completed tasks', async () => {
+		const wrapper = mount(AgentSetupTasks, { props: { agentId: 'agent-1', tasks } });
+		await wrapper.get('button').trigger('click');
+		track.mockClear();
+
+		await wrapper.get('[data-attr="agent-setup-task-choose-model"]').trigger('click');
+		expect(wrapper.emitted('action')).toBeUndefined();
+		expect(track).not.toHaveBeenCalled();
+
+		const menu = wrapper.get('[role="menu"]');
+		await menu.trigger('keydown', { key: 'ArrowDown' });
+		await menu.trigger('keydown', { key: 'Enter' });
+
+		expect(wrapper.emitted('action')).toEqual([[tasks[2]]]);
+		expect(track).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.AGENTS.USER_CLICKED_SETUP_LIST_ITEM,
+			{ agent_id: 'agent-1', item_name: 'add-instructions', push_ref: 'session-xyz' },
+		);
+	});
+
+	it('still opens the checklist and emits task actions when telemetry fails', async () => {
+		track.mockImplementation(() => {
+			throw new Error('telemetry unavailable');
+		});
+		const wrapper = mount(AgentSetupTasks, { props: { agentId: 'agent-1', tasks } });
+
+		await wrapper.get('button').trigger('click');
+		expect(wrapper.find('[data-testid="agent-setup-tasks"]').exists()).toBe(true);
+
+		await wrapper.get('[data-attr="agent-setup-task-add-instructions"]').trigger('click');
+		expect(wrapper.emitted('action')).toEqual([[tasks[2]]]);
+	});
 });

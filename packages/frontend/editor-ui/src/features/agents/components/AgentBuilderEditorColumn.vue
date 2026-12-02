@@ -253,6 +253,7 @@ defineExpose({ onSetupTaskAction });
 					<div :class="$style.identityActions" data-testid="agent-identity-actions">
 						<AgentSetupTasks
 							v-if="tasks && tasks.length > 0"
+							:agent-id="agentId"
 							:tasks="tasks"
 							@action="emit('setup-task-action', $event)"
 						/>

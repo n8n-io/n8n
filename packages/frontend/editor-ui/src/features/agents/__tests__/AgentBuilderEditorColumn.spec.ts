@@ -319,6 +319,7 @@ describe('AgentBuilderEditorColumn', () => {
 		const wrapper = await mountColumn({ tasks: [task] });
 		const actions = wrapper.get('[data-testid="agent-identity-actions"]');
 		const setupTasks = actions.getComponent(AgentSetupTasks);
+		expect(setupTasks.props('agentId')).toBe('agent-1');
 		expect(setupTasks.props('tasks')).toEqual([task]);
 		expect(actions.find('[data-testid="agent-header-preview-btn"]').exists()).toBe(true);
 
