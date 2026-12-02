@@ -1,3 +1,5 @@
+import type { Scope } from './types.ee';
+
 export const DEFAULT_OPERATIONS = ['create', 'read', 'update', 'delete', 'list'] as const;
 
 export const RESOURCES = {
@@ -130,6 +132,7 @@ export const RESOURCES = {
 	otel: ['manage'] as const,
 	workflowSettings: ['manage'] as const,
 	trustedSource: [...DEFAULT_OPERATIONS] as const,
+	serviceAccount: ['create', 'read', 'list'] as const,
 } as const;
 
 export const API_KEY_RESOURCES = {
@@ -205,6 +208,24 @@ export const GLOBAL_AGENT_ROLE_SLUG = 'global:agent';
  * role-mapping rule can assign them.
  */
 export const RESERVED_GLOBAL_ROLE_SLUGS = [GLOBAL_OWNER_ROLE_SLUG, GLOBAL_AGENT_ROLE_SLUG] as const;
+/**
+ * Scopes that the global role of a service account must never hold. A machine
+ * identity must not manage people, roles or other service accounts.
+ */
+export const SERVICE_ACCOUNT_FORBIDDEN_SCOPES = [
+	'user:create',
+	'user:update',
+	'user:delete',
+	'user:changeRole',
+	'user:resetPassword',
+	'user:generateInviteLink',
+	'user:enforceMfa',
+	'role:manage',
+	'role:manageProject',
+	'serviceAccount:create',
+	'serviceAccount:read',
+	'serviceAccount:list',
+] as const satisfies readonly Scope[];
 export const PROJECT_OWNER_ROLE_SLUG = 'project:personalOwner';
 export const PROJECT_ADMIN_ROLE_SLUG = 'project:admin';
 export const PROJECT_EDITOR_ROLE_SLUG = 'project:editor';
