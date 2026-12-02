@@ -26,7 +26,6 @@ export interface LeaseClaimerDeps {
 		| 'claimBatch'
 		| 'backoffBaseSeconds'
 		| 'backoffMaxSeconds'
-		| 'renewSeconds'
 	>;
 	leases: LeaseRepository;
 	kinds: LeaseKindRepository;
@@ -51,13 +50,9 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	private pollInFlight: Promise<void> | undefined;
 
-	private claimNotBefore = 0;
-
 	constructor(private readonly deps: LeaseClaimerDeps) {}
 
 	onSessionStarted(_sessionId: string): void {
-		// A new session waits one renewal interval before it claims, because its view of the live sessions is new.
-		this.claimNotBefore = this.deps.clock.monotonicMs() + this.deps.config.renewSeconds * 1000;
 		if (this.stopped || this.polling) return;
 		this.polling = true;
 		this.schedulePoll();
@@ -102,7 +97,6 @@ export class LeaseClaimer implements LeaseSessionListener {
 		const { kind, config, leases, kinds, sessions, txRunner, session } = this.deps;
 		const sessionId = session.currentSessionId;
 		if (sessionId === undefined) return false;
-		if (this.deps.clock.monotonicMs() < this.claimNotBefore) return false;
 
 		const filter = this.claimableFilter(sessionId);
 		if (!(await leases.hasClaimableWithoutLocking(filter, {}))) return false;
