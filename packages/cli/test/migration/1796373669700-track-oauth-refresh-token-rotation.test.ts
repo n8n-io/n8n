@@ -11,7 +11,7 @@ import { DataSource } from '@n8n/typeorm';
 import { nanoid } from 'nanoid';
 import { randomUUID } from 'node:crypto';
 
-const MIGRATION_NAME = 'TrackOAuthRefreshTokenRotation1796131390111';
+const MIGRATION_NAME = 'TrackOAuthRefreshTokenRotation1796373669700';
 const TABLE = 'oauth_refresh_tokens';
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 

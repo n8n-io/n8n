@@ -31,7 +31,7 @@ const sqliteRandomUuid = [
  * SQLite cascades nothing. One `addColumns` call makes both columns, so SQLite
  * rebuilds the table once.
  */
-export class TrackOAuthRefreshTokenRotation1796131390111 implements ReversibleMigration {
+export class TrackOAuthRefreshTokenRotation1796373669700 implements ReversibleMigration {
 	async up({ isPostgres, schemaBuilder: { addColumns, column, createIndex } }: MigrationContext) {
 		// The database evaluates the expression once for each row.
 		const randomUuid = isPostgres ? 'gen_random_uuid()' : `(${sqliteRandomUuid})`;
