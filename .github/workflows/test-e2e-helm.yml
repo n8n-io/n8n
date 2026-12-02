@@ -17,6 +17,7 @@ on:
       - 'packages/quality/environments/containers/test-containers.ts'
       - 'packages/quality/testing/playwright/playwright-projects.ts'
       - 'packages/quality/testing/playwright/playwright.config.ts'
+      - 'packages/quality/testing/playwright/tests/deployment/probe.ts'
       - 'packages/quality/testing/playwright/tests/helm/**'
   workflow_dispatch:
     inputs:
