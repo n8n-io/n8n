@@ -361,6 +361,8 @@ export class ExecutionLimitsService {
 		updatedBy: string | null,
 		loginId?: string,
 	): Promise<void> {
+		if (projectIds.length === 0) return;
+
 		await this.commit(updatedBy, loginId, this.removePoliciesOf(projectIds));
 	}
 
@@ -385,9 +387,15 @@ export class ExecutionLimitsService {
 					const own = before.find(({ name }) => name === null);
 					const content = { name: null, ...valid };
 					const policy: Policy = { id: own?.policyId ?? uuidv7(), ...content };
+					const policyChanges = diffPolicy(policy.id, own ?? null, policy);
 
-					if (own) await this.policyRepository.updatePolicy(policy.id, content, ctx);
-					else await this.policyRepository.insertPolicy(policy, ctx);
+					if (own) {
+						if (policyChanges.length > 0) {
+							await this.policyRepository.updatePolicy(policy.id, content, ctx);
+						}
+					} else {
+						await this.policyRepository.insertPolicy(policy, ctx);
+					}
 					if (!own || before.length > 1) {
 						await this.policyRepository.replacePoliciesOfProjects(policy.id, [projectId], ctx);
 					}
@@ -397,7 +405,7 @@ export class ExecutionLimitsService {
 
 					return {
 						result: policy,
-						changes: [...diffPolicy(policy.id, own ?? null, policy), ...changes],
+						changes: [...policyChanges, ...changes],
 					};
 				}),
 		);

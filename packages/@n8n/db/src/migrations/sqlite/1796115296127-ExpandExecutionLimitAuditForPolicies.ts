@@ -28,7 +28,7 @@ const quoted = (values: string[]) => values.map((value) => `'${value}'`).join(',
 
 /**
  * Lets the audit table record a change to an execution limit policy and a change to
- * the policy of a project or a project group. SQLite cannot change a check, so this
+ * the policy of a project or a scope. SQLite cannot change a check, so this
  * rebuilds the table one time. Postgres has its own file.
  */
 export class ExpandExecutionLimitAuditForPolicies1796115296127 implements ReversibleMigration {

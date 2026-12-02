@@ -896,9 +896,10 @@ describe('ExecutionLimitsService', () => {
 			expect(await readAuditRows()).toEqual(events);
 		});
 
-		it('records and emits nothing when no given project has a policy', async () => {
+		it('records and emits nothing when no given project has a policy or the list is empty', async () => {
 			const project = await createTeamProject();
 
+			await service.unassignPolicyFromProjects([], USER_ID);
 			await service.unassignPolicyFromProjects([project.id, 'project-with-no-policy'], USER_ID);
 
 			expect(events).toEqual([]);
@@ -942,6 +943,24 @@ describe('ExecutionLimitsService', () => {
 				projectChange(project.id, own.id, null, own.id),
 			]);
 			expect(events).toEqual(await readAuditRows());
+		});
+
+		it('records and emits nothing when the own limits stay the same', async () => {
+			const project = await createTeamProject();
+			const own = await service.setOwnProjectLimits(project.id, limits, USER_ID);
+			events.length = 0;
+			const rowsBefore = await readAuditRows();
+			const updateSpy = vi.spyOn(repository(), 'updatePolicy');
+			try {
+				const next = await service.setOwnProjectLimits(project.id, limits, USER_ID);
+
+				expect(next).toEqual(own);
+				expect(updateSpy).not.toHaveBeenCalled();
+				expect(events).toEqual([]);
+				expect(await readAuditRows()).toEqual(rowsBefore);
+			} finally {
+				updateSpy.mockRestore();
+			}
 		});
 
 		it('changes the same policy on a second call, with one row', async () => {

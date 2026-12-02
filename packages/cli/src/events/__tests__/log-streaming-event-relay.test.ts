@@ -5223,7 +5223,7 @@ describe('LogStreamingEventRelay', () => {
 				});
 			});
 
-			it('should send the name and the maximum of a policy that changed', () => {
+			it('should send the name, period and maximum of a policy that changed', () => {
 				const policyChange = {
 					...payload,
 					projectId: null,

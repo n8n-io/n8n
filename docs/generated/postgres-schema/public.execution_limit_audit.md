@@ -5,11 +5,11 @@
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
-| field | varchar(32) |  | false |  |  | What changed. periodUnit and instanceMaxExecutions are the instance settings in features.executionLimits. policy is the name or the maximum of the policy in policyId. projectPolicy is the policy of the project in projectId. newProjectsPolicy and personalProjectsPolicy are the policy of that project group. defaultProjectMaxExecutions and projectMaxExecutions are from earlier versions |
+| field | varchar(32) |  | false |  |  | What changed. periodUnit and instanceMaxExecutions are the instance settings in features.executionLimits. policy is the name, period or maximum of the policy in policyId. projectPolicy is the policy of the project in projectId. newProjectsPolicy and personalProjectsPolicy are the policy of that scope. defaultProjectMaxExecutions and projectMaxExecutions are from earlier versions |
 | id | integer |  | false |  |  |  |
 | loginId | varchar(255) |  | true |  |  | Login that a service account used to make the change. NULL for a person and for a change that n8n made. No foreign key, so the row stays when the login is deleted |
-| newValue | json |  | true |  |  | Value after the change: a period unit, a maximum number of executions, the name and the maximum of a policy, or a policy ID. NULL for no value |
-| oldValue | json |  | true |  |  | Value before the change: a period unit, a maximum number of executions, the name and the maximum of a policy, or a policy ID. NULL for no value |
+| newValue | json |  | true |  |  | Value after the change: a period unit, a maximum number of executions, the name, period and maximum of a policy, or a policy ID. NULL for no value |
+| oldValue | json |  | true |  |  | Value before the change: a period unit, a maximum number of executions, the name, period and maximum of a policy, or a policy ID. NULL for no value |
 | policyId | uuid |  | true |  |  | Policy that changed, or the policy that was assigned or removed. NULL for a change to the instance settings. No foreign key, so the row stays when the policy is deleted |
 | projectId | varchar(36) |  | true |  |  | Project whose execution limit changed. NULL for a change to the instance settings. No foreign key, so the row stays when the project is deleted |
 | updatedBy | uuid |  | true |  |  | User who made the change. NULL for a change that n8n made. No foreign key, so the row stays when the user is deleted |

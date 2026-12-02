@@ -22,14 +22,14 @@ const COMMENTS_BEFORE = {
 		'Value after the change: a period unit or a maximum number of executions. NULL for no limit',
 };
 const VALUE_COMMENT =
-	'a period unit, a maximum number of executions, the name and the maximum of a policy, ' +
+	'a period unit, a maximum number of executions, the name, period and maximum of a policy, ' +
 	'or a policy ID. NULL for no value';
 const COMMENTS_AFTER = {
 	field:
 		'What changed. periodUnit and instanceMaxExecutions are the instance settings in ' +
-		'features.executionLimits. policy is the name or the maximum of the policy in policyId. ' +
+		'features.executionLimits. policy is the name, period or maximum of the policy in policyId. ' +
 		'projectPolicy is the policy of the project in projectId. newProjectsPolicy and ' +
-		'personalProjectsPolicy are the policy of that project group. ' +
+		'personalProjectsPolicy are the policy of that scope. ' +
 		'defaultProjectMaxExecutions and projectMaxExecutions are from earlier versions',
 	oldValue: `Value before the change: ${VALUE_COMMENT}`,
 	newValue: `Value after the change: ${VALUE_COMMENT}`,
@@ -39,7 +39,7 @@ const quoted = (values: string[]) => values.map((value) => `'${value}'`).join(',
 
 /**
  * Lets the audit table record a change to an execution limit policy and a change to
- * the policy of a project or a project group. SQLite has its own file.
+ * the policy of a project or a scope. SQLite has its own file.
  */
 export class ExpandExecutionLimitAuditForPolicies1796115296127 implements ReversibleMigration {
 	async up(context: MigrationContext) {
