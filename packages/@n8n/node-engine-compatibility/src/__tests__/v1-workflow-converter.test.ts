@@ -1462,62 +1462,6 @@ describe('V1WorkflowConverter', () => {
 			]);
 		});
 
-		it('makes no attachment of a sub-node connection that is main by its key or by its type', () => {
-			// stored v1 connections can carry a type that differs from their key
-			const graph = converter.convert(
-				workflow({
-					nodes: [
-						trigger,
-						agent('agent-uuid', 'AI Agent', 200, 0),
-						subNode('calculator-uuid', 'Calculator', CALCULATOR, 300, 200),
-					],
-					connections: {
-						[trigger.name]: { main: [[main('AI Agent')]] },
-						Calculator: {
-							ai_tool: [[sub('AI Agent', 'ai_tool'), main('AI Agent', 1)]],
-							main: [[sub('AI Agent', 'ai_tool', 2)]],
-						},
-					},
-				}),
-			);
-
-			expect(graph.attachments).toEqual([
-				{ from: 'calculator-uuid', to: 'agent-uuid', kind: 'ai_tool', inputIndex: 0 },
-			]);
-		});
-
-		it('keeps no sub-node whose only connection is main by its key or by its type', () => {
-			// a stored connection under the main key can carry a sub-node type, and
-			// a stored connection under a sub-node key can carry the main type
-			const graph = converter.convert(
-				workflow({
-					nodes: [
-						trigger,
-						agent('agent-uuid', 'AI Agent', 200, 0),
-						subNode('model-uuid', 'Chat Model', MODEL, 100, 200),
-						subNode('calculator-uuid', 'Calculator', CALCULATOR, 300, 200),
-						subNode('parser-uuid', 'Parser', PARSER, 400, 200),
-					],
-					connections: {
-						[trigger.name]: { main: [[main('AI Agent')]] },
-						'Chat Model': attachedTo('ai_languageModel', 'AI Agent'),
-						Calculator: { main: [[sub('AI Agent', 'ai_tool')]] },
-						Parser: { ai_outputParser: [[main('AI Agent')]] },
-					},
-				}),
-			);
-
-			expect(graph.nodes).toEqual([
-				expect.objectContaining({ id: 'trigger-uuid', type: 'trigger' }),
-				agentNode,
-				attached('model-uuid', 'Chat Model', MODEL),
-			]);
-			expect(graph.attachments).toEqual([
-				{ from: 'model-uuid', to: 'agent-uuid', kind: 'ai_languageModel', inputIndex: 0 },
-			]);
-			expect(() => validateExecutableGraph(graph)).not.toThrow();
-		});
-
 		it('keeps no sub-node of an agent that the trigger reaches only through input 1 of a disabled node', () => {
 			// ┌───────┐ input 1 ┌──────────┐    ┌────────┐
 			// │trigger├────────►│Merge (XX)├───►│AI Agent│
@@ -1857,6 +1801,94 @@ describe('V1WorkflowConverter', () => {
 						'Node "Call Workflow" is a "Call n8n Workflow" tool',
 					);
 				}
+			});
+
+			describe('a sub-node connection whose key and type disagree', () => {
+				// Stored v1 connections can carry a type that differs from their key.
+				// v1 reads a sub-node connection by its type but runs a main connection
+				// by its key, so neither choice is faithful.
+				const mismatched = (connections: IConnections, extraNodes: INode[] = []) =>
+					workflow({
+						nodes: [
+							trigger,
+							agent('agent-uuid', 'AI Agent', 200, 0),
+							subNode('model-uuid', 'Chat Model', MODEL, 100, 200),
+							subNode('calculator-uuid', 'Calculator', CALCULATOR, 300, 200),
+							...extraNodes,
+						],
+						connections: {
+							[trigger.name]: { main: [[main('AI Agent')]] },
+							'Chat Model': attachedTo('ai_languageModel', 'AI Agent'),
+							...connections,
+						},
+					});
+
+				it.each([
+					[
+						'a sub-node type under the main key',
+						{ Calculator: { main: [[sub('AI Agent', 'ai_tool')]] } },
+						'Node "Calculator" has a connection of type "ai_tool" stored under "main".',
+					],
+					[
+						'the main type under a sub-node key',
+						{ Calculator: { ai_tool: [[main('AI Agent')]] } },
+						'Node "Calculator" has a connection of type "main" stored under "ai_tool".',
+					],
+					[
+						'a sub-node type under the main key, next to a valid attachment',
+						{
+							Calculator: {
+								ai_tool: [[sub('AI Agent', 'ai_tool')]],
+								main: [[sub('AI Agent', 'ai_tool', 1)]],
+							},
+						},
+						'Node "Calculator" has a connection of type "ai_tool" stored under "main".',
+					],
+					[
+						'a sub-node type under the main key, into a sub-node',
+						{ Calculator: { main: [[sub('Chat Model', 'ai_tool')]] } },
+						'Node "Calculator" has a connection of type "ai_tool" stored under "main".',
+					],
+				])('rejects %s, and names the node', (_name, connections, message) => {
+					const wf = mismatched(connections);
+
+					expect(() => converter.convert(wf)).toThrow(UnsupportedWorkflowError);
+					expect(() => converter.convert(wf)).toThrow(message);
+				});
+
+				it('accepts it out of a disabled node, which it drops', () => {
+					const graph = converter.convert(
+						mismatched({ Search: { main: [[sub('AI Agent', 'ai_tool')]] } }, [
+							{ ...subNode('search-uuid', 'Search', SEARCH, 300, 400), disabled: true },
+						]),
+					);
+
+					expect(graph.nodes.map(({ id }) => id)).toEqual([
+						'trigger-uuid',
+						'agent-uuid',
+						'model-uuid',
+					]);
+					expect(graph.attachments).toEqual([
+						{ from: 'model-uuid', to: 'agent-uuid', kind: 'ai_languageModel', inputIndex: 0 },
+					]);
+				});
+
+				it('accepts it into a node that the graph does not keep', () => {
+					const graph = converter.convert(
+						mismatched({ Calculator: { main: [[sub('Other Agent', 'ai_tool')]] } }, [
+							agent('other-uuid', 'Other Agent', 400, 0),
+						]),
+					);
+
+					expect(graph.nodes.map(({ id }) => id)).toEqual([
+						'trigger-uuid',
+						'agent-uuid',
+						'model-uuid',
+					]);
+					expect(graph.attachments).toEqual([
+						{ from: 'model-uuid', to: 'agent-uuid', kind: 'ai_languageModel', inputIndex: 0 },
+					]);
+				});
 			});
 
 			it('accepts a disabled Call n8n Workflow tool, which it drops', () => {

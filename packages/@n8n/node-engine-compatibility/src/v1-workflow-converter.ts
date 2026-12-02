@@ -82,7 +82,9 @@ const UNSUPPORTED_EXECUTION_SETTINGS: Array<
  * index. A disabled sub-node is dropped and cuts the chain: its own sub-nodes
  * are kept only if a kept node uses them. A node in the main flow cannot also
  * be a sub-node, so a connection other than `main` out of such a node is
- * rejected. Without a trigger, every node counts as in the main flow.
+ * rejected. A connection into a kept node whose key and type disagree, where
+ * one of them is `main`, is rejected too. Without a trigger, every node counts
+ * as in the main flow.
  */
 export interface ConvertOptions {
 	/**
@@ -611,6 +613,10 @@ function reachedFrom(rootId: string, edges: GraphEdge[]): Set<string> {
  * become attachments, so each sub-node has at least one attachment. A
  * disabled node does not pass the search on. A node in `mainNodes` is never a
  * sub-node: its connection other than `main` is rejected with the edges.
+ *
+ * v1 reads a sub-node connection by its type, but runs a `main` connection by
+ * its key. So a connection into a kept node whose key and type disagree, and
+ * one of them is `main`, has no faithful translation and is rejected.
  */
 function collectSubNodes(
 	workflow: IWorkflowBase,
@@ -621,12 +627,26 @@ function collectSubNodes(
 	const mainNodeNames = new Set(mainNodes.map((node) => node.name));
 
 	const subNodeSourcesByTarget = new Map<string, string[]>();
+	const mismatchesByTarget = new Map<
+		string,
+		Array<{ source: string; key: string; type: string }>
+	>();
 	for (const [sourceName, connectionsByType] of Object.entries(workflow.connections)) {
 		for (const [connectionType, outputSlots] of Object.entries(connectionsByType)) {
-			if (connectionType === MAIN_CONNECTION_TYPE) continue;
 			for (const outputSlot of outputSlots) {
 				for (const connection of outputSlot ?? []) {
-					if (connection.type === MAIN_CONNECTION_TYPE) continue;
+					const isMainByKey = connectionType === MAIN_CONNECTION_TYPE;
+					const isMainByType = connection.type === MAIN_CONNECTION_TYPE;
+					if (isMainByKey && isMainByType) continue;
+
+					if (isMainByKey || isMainByType) {
+						const mismatch = { source: sourceName, key: connectionType, type: connection.type };
+						const mismatches = mismatchesByTarget.get(connection.node);
+						if (mismatches) mismatches.push(mismatch);
+						else mismatchesByTarget.set(connection.node, [mismatch]);
+						continue;
+					}
+
 					const sources = subNodeSourcesByTarget.get(connection.node);
 					if (sources) sources.push(sourceName);
 					else subNodeSourcesByTarget.set(connection.node, [sourceName]);
@@ -638,6 +658,16 @@ function collectSubNodes(
 	const subNodeNames = new Set<string>();
 	const queue = mainNodes.filter((node) => reachedIds.has(node.id)).map((node) => node.name);
 	for (let i = 0; i < queue.length; i++) {
+		for (const { source, key, type } of mismatchesByTarget.get(queue[i]) ?? []) {
+			// A main-flow source is checked with the edges.
+			if (mainNodeNames.has(source)) continue;
+			const node = nodesByName.get(source);
+			if (node === undefined || node.disabled === true) continue;
+			throw new UnsupportedWorkflowError(
+				`Node "${source}" has a connection of type "${type}" stored under "${key}". A connection whose type differs from the key it is stored under is not supported.`,
+			);
+		}
+
 		for (const name of subNodeSourcesByTarget.get(queue[i]) ?? []) {
 			if (mainNodeNames.has(name) || subNodeNames.has(name)) continue;
 			const node = nodesByName.get(name);
