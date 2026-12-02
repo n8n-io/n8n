@@ -8488,6 +8488,20 @@ describe('createExecutionAdapter on engine v2', () => {
 			expect(dataPlane.cancelExecution).toHaveBeenCalledWith(V2_ID);
 		});
 
+		it('tracks the failed step run and passes on the error when the engine v2 wait cannot start', async () => {
+			const { runStep, engineV2Runs, mockTelemetry } = createV2Harness({ threadId: 'thread-1' });
+			const failure = new OperationalError('Engine v2 could not subscribe to the lifecycle events');
+			engineV2Runs.runAndWait.mockRejectedValue(failure);
+
+			await expect(runStep('wf-1', 'Send', { mockInput: [{ text: 'hello' }] })).rejects.toBe(
+				failure,
+			);
+			expect(mockTelemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
+				expect.objectContaining({ run_kind: 'step', status: 'error', error: failure.message }),
+			);
+		});
+
 		it('replays the run data of a past engine v2 execution', async () => {
 			const priorRunData = { Trigger: [makeTaskData([{}])], Fetch: [makeTaskData([{ id: 9 }])] };
 			const { runStep, mockWorkflowRunner, mockExecutionPersistence } = createV2Harness({
