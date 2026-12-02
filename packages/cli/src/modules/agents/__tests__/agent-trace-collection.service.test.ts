@@ -100,6 +100,27 @@ describe('AgentTraceCollectionService', () => {
 		});
 	});
 
+	describe('canSendFeedback', () => {
+		it('is true when the agent collects traces and the instance shares diagnostics', async () => {
+			const { service } = setup();
+
+			expect(await service.canSendFeedback('agent-1')).toBe(true);
+		});
+
+		it('is false when the instance does not share diagnostics', async () => {
+			const { service, agentRepository } = setup({ diagnosticsEnabled: false });
+
+			expect(await service.canSendFeedback('agent-1')).toBe(false);
+			expect(agentRepository.findCollectTraces).not.toHaveBeenCalled();
+		});
+
+		it('is false when the agent does not collect traces', async () => {
+			const { service } = setup({ collecting: false });
+
+			expect(await service.canSendFeedback('agent-1')).toBe(false);
+		});
+	});
+
 	describe('setCollecting', () => {
 		it('stores the choice and rebuilds the agent runtime', async () => {
 			const { service, agentRepository, runtimeCache } = setup();

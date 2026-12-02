@@ -180,7 +180,7 @@ See the [dedicated section](#mark_session_failed-session-outcomes).
 ### `send_feedback`
 
 - Purpose: Sends a short report to the n8n team when the agent is not sure how to do something, a tool or n8n behaves wrong, or n8n cannot do what the user needs. The report goes out as the `Agent sent feedback` telemetry event. Secrets and personal data are removed first. The tool sends at most three reports in one run. It uses the same input schema as the n8n Assistant tool with the same name.
-- Attach condition: Top-level agent with trace collection on. `N8N_AGENTS_ALLOW_REPORTING_TRACES` must be `true`, and the owner must turn on **Collect agent traces** for the agent. The tool stays eager, because nothing makes the model search for it. The event is not sent when the instance does not share diagnostics.
+- Attach condition: Top-level agent with trace collection on. `N8N_AGENTS_ALLOW_REPORTING_TRACES` must be `true`, and the owner must turn on **Collect agent traces** for the agent. The instance must also share diagnostics, because the report goes out as telemetry. The tool stays eager, because nothing makes the model search for it.
 - Source: [`tools/send-feedback.tool.ts`](./tools/send-feedback.tool.ts).
 
 ## Plan tools

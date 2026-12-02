@@ -51,6 +51,12 @@ export class AgentTraceCollectionService {
 		return await this.agentRepository.findCollectTraces(agentId);
 	}
 
+	/** Whether a `send_feedback` report from the agent reaches the team. Without it, the agent gets no tool. */
+	async canSendFeedback(agentId: string): Promise<boolean> {
+		if (!this.globalConfig.diagnostics.enabled) return false;
+		return await this.isCollecting(agentId);
+	}
+
 	async setCollecting(input: {
 		projectId: string;
 		agentId: string;
@@ -110,8 +116,7 @@ export class AgentTraceCollectionService {
 	async reportFeedback(
 		feedback: AgentFeedbackReport & { agentId: string; projectId: string },
 	): Promise<void> {
-		if (!this.globalConfig.diagnostics.enabled) return;
-		if (!(await this.isCollecting(feedback.agentId))) return;
+		if (!(await this.canSendFeedback(feedback.agentId))) return;
 		const { agentId, projectId, threadId, runId, category, severity, summary, toolName } = feedback;
 		this.telemetry.track(TELEMETRY_EVENT.AGENTS.AGENT_SENT_FEEDBACK, {
 			agent_id: agentId,

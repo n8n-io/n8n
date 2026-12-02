@@ -1505,7 +1505,7 @@ export class AgentRuntimeReconstructionService {
 	private async isFeedbackToolEnabled(options: RuntimeReconstructionOptions): Promise<boolean> {
 		if (options.runtimeProfile !== 'top-level') return false;
 		if (!Container.get(AgentsConfig).allowReportingTraces) return false;
-		return await Container.get(AgentTraceCollectionService).isCollecting(
+		return await Container.get(AgentTraceCollectionService).canSendFeedback(
 			options.memoryOwnerAgentId,
 		);
 	}

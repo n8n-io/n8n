@@ -97,12 +97,12 @@ function makeService(sandboxFilesEnabled = false) {
 	return { service, workspaceService };
 }
 
-function setup({ allowed = true, collecting = true } = {}) {
+function setup({ allowed = true, canSendFeedback = true } = {}) {
 	Container.set(AgentsConfig, mock<AgentsConfig>({ allowReportingTraces: allowed }));
 	Container.set(ChatIntegrationRegistry, new ChatIntegrationRegistry());
 	Container.set(SubAgentRunner, mock<SubAgentRunner>());
 	const traceCollection = mock<AgentTraceCollectionService>();
-	traceCollection.isCollecting.mockResolvedValue(collecting);
+	traceCollection.canSendFeedback.mockResolvedValue(canSendFeedback);
 	Container.set(AgentTraceCollectionService, traceCollection);
 	return { traceCollection, ...makeService() };
 }
@@ -151,13 +151,13 @@ describe('AgentRuntimeReconstructionService — send_feedback', () => {
 
 		await reconstruct(service);
 
-		expect(traceCollection.isCollecting).toHaveBeenCalledWith('agent-1');
+		expect(traceCollection.canSendFeedback).toHaveBeenCalledWith('agent-1');
 		expect(attachedTools().map(({ name }) => name)).toContain('send_feedback');
 		expect(builtAgent.nativeToolDeferral).toHaveBeenCalledWith(eagerFeedbackTool);
 	});
 
-	it('does not attach send_feedback when the agent does not collect traces', async () => {
-		const { service } = setup({ collecting: false });
+	it('does not attach send_feedback when no feedback can be sent for the agent', async () => {
+		const { service } = setup({ canSendFeedback: false });
 
 		await reconstruct(service);
 
@@ -170,7 +170,7 @@ describe('AgentRuntimeReconstructionService — send_feedback', () => {
 
 		await reconstruct(service);
 
-		expect(traceCollection.isCollecting).not.toHaveBeenCalled();
+		expect(traceCollection.canSendFeedback).not.toHaveBeenCalled();
 		expect(attachedTools().map(({ name }) => name)).not.toContain('send_feedback');
 	});
 
@@ -179,7 +179,7 @@ describe('AgentRuntimeReconstructionService — send_feedback', () => {
 
 		await reconstruct(service, 'sub-agent');
 
-		expect(traceCollection.isCollecting).not.toHaveBeenCalled();
+		expect(traceCollection.canSendFeedback).not.toHaveBeenCalled();
 		expect(attachedTools().map(({ name }) => name)).not.toContain('send_feedback');
 	});
 
