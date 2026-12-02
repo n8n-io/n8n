@@ -240,6 +240,15 @@ describe('Public API /api/v1/execution-limits/instance', () => {
 });
 
 describe('Public API /api/v1/execution-limits/instance/usage', () => {
+	// A frozen clock keeps the inserted day and the queried period in the same period.
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
 	test('reads the usage when the instance has no limit', async () => {
 		await countToday(7);
 
