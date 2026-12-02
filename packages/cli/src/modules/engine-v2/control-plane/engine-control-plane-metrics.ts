@@ -25,7 +25,13 @@ function routePath(req: Request): string {
 	return UNMATCHED_PATH;
 }
 
-export type EngineControlPlaneMetrics = ReturnType<typeof createEngineControlPlaneMetrics>;
+export interface EngineControlPlaneMetrics {
+	/** Times every request of the app it is mounted on. Mount it before the routes. */
+	middleware: RequestHandler;
+
+	/** Removes the series, so a later server can register them again. */
+	unregister(): void;
+}
 
 /**
  * The control plane server's Prometheus series. Main's route metrics cover the
@@ -35,7 +41,7 @@ export type EngineControlPlaneMetrics = ReturnType<typeof createEngineControlPla
 export function createEngineControlPlaneMetrics({
 	registry,
 	prefix,
-}: EngineControlPlaneMetricsOptions) {
+}: EngineControlPlaneMetricsOptions): EngineControlPlaneMetrics {
 	const name = `${prefix}engine_control_plane_request_duration_seconds`;
 	const requestDuration = new Histogram({
 		name,
@@ -59,11 +65,8 @@ export function createEngineControlPlaneMetrics({
 	};
 
 	return {
-		/** Times every request of the app it is mounted on. Mount it before the routes. */
 		middleware,
-
-		/** Removes the series, so a later server can register them again. */
-		unregister(): void {
+		unregister() {
 			registry.removeSingleMetric(name);
 		},
 	};
