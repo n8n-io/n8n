@@ -1,6 +1,8 @@
 import { rm } from 'node:fs/promises';
 import type { StartedNetwork, StartedTestContainer } from 'testcontainers';
 
+const DEFAULT_BEFORE_STOP_TIMEOUT_MS = 10_000;
+
 export interface CleanupFailure {
 	resource: string;
 	error: Error;
@@ -21,6 +23,8 @@ export class ResourceTracker {
 
 	private readonly paths = new Set<string>();
 
+	private readonly beforeStopSteps: Array<(signal: AbortSignal) => Promise<void>> = [];
+
 	private network: StartedNetwork | undefined;
 
 	private activeAcquisitions = 0;
@@ -39,8 +43,17 @@ export class ResourceTracker {
 		this.containers.set(container.getId(), container);
 	}
 
+	untrackContainer(container: StartedTestContainer): void {
+		this.containers.delete(container.getId());
+	}
+
 	trackPath(path: string): void {
 		this.paths.add(path);
+	}
+
+	/** Runs before the containers stop. If the step fails or times out, cleanup still tries to remove each resource. */
+	beforeStop(step: (signal: AbortSignal) => Promise<void>): void {
+		this.beforeStopSteps.push(step);
 	}
 
 	beginAcquisition(): () => void {
@@ -65,6 +78,24 @@ export class ResourceTracker {
 				this.resolveDisposalWait = resolve;
 			});
 			await this.disposalComplete;
+		}
+
+		for (const step of this.beforeStopSteps) {
+			const controller = new AbortController();
+			let timer: NodeJS.Timeout | undefined;
+			try {
+				const timedOut = new Promise<void>((resolve) => {
+					timer = setTimeout(() => {
+						controller.abort();
+						resolve();
+					}, options?.timeout ?? DEFAULT_BEFORE_STOP_TIMEOUT_MS);
+				});
+				await Promise.race([step(controller.signal), timedOut]);
+			} catch {
+				// Report any failure to remove the resource below.
+			} finally {
+				clearTimeout(timer);
+			}
 		}
 
 		const failures: CleanupFailure[] = [];

@@ -13,21 +13,26 @@
 import type { InstanceAiRunDebugResponse } from '@n8n/api-types';
 
 import type { BuildOrchestrator } from './build-orchestrator';
+import { directRunNeedsSerialScenarios, withSeedTableResets } from './direct-agent-run';
 import { sentinelOutcomeFromVerdicts, type TargetOutput } from './reshape';
 import { EvalUsageMeter } from '../../src/utils/eval-usage';
 import type { CliArgs } from '../cli/args';
 import {
 	draftAgentVerdict,
 	seededAgentConfig,
+	seededAgentResolution,
 	findAgentArtifactRef,
 	type AgentScenarioContext,
 } from '../harness/agent-execution';
-import { buildFailedOnInfra } from '../harness/build-workflow';
+import { AgentRunError } from '../harness/agent-conversation';
+import { isDirectAgentRun, isExpectationGraded } from '../harness/agent-run-schema';
+import { buildFailedOnInfra, harnessFault } from '../harness/build-workflow';
 import { cleanupBuild, effectiveTimeoutMs } from '../harness/cleanup';
 import type { EvalLogger } from '../harness/logger';
 import { selectScenarioWorkflowId } from '../harness/scenario-execution';
 import {
 	scenariosRequireSerialSeeding,
+	workflowDataTableKeys,
 	workflowDeduplicates,
 	type ScenarioSeedContext,
 } from '../harness/seed-tables';
@@ -39,11 +44,12 @@ import {
 	shouldRetryScenarioExecution,
 } from '../harness/transient-error';
 import { BUILD_ONLY_SCENARIO_NAME, type DatasetExampleInputs } from '../langsmith/dataset-sync';
+import type { AgentModelResolution } from '../credentials/model-resolver';
 import type { BuildExpectationResult, ExecutionScenario, WorkflowTestCase } from '../types';
 
 const NO_SEED_MAPPING_REASON =
 	'Scenario declares seedDataTables but the build provided no seeded-table mapping ' +
-	'(MCP/prebuilt builds do not seed data tables) — refusing to run without the declared rows';
+	'(prebuilt builds do not seed data tables) — refusing to run without the declared rows';
 
 /** Row inputs: the per-scenario fields (dataset example shape) plus the
  *  iteration tag the drivers stamp when expanding for N iterations. */
@@ -60,6 +66,8 @@ export interface CasePipelineDeps {
 	runDebugByThreadId: Map<string, Promise<InstanceAiRunDebugResponse[]>>;
 	/** Usage of the eval's own model calls, per `iteration:fileSlug`. Filled here. */
 	harnessUsageByKey: Map<string, EvalUsageMeter>;
+	/** Own-model resolutions of each case's seeded Agents, positional to `seed.agents`. */
+	agentModelResolutionsByFileSlug?: Map<string, AgentModelResolution[]>;
 }
 
 export interface CasePipeline {
@@ -79,6 +87,11 @@ const SILENT_LOGGER: EvalLogger = {
 	isVerbose: false,
 };
 
+/** Turns that got a reply before an Agent run failed: 0 unless the run says otherwise. */
+function turnsBeforeError(error: unknown): number {
+	return error instanceof AgentRunError ? error.turnCount : 0;
+}
+
 export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 	const {
 		args,
@@ -89,6 +102,7 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 		agentContextByKey,
 		runDebugByThreadId,
 		harnessUsageByKey,
+		agentModelResolutionsByFileSlug,
 	} = deps;
 	const { getOrBuild, buildCache } = orchestrator;
 
@@ -157,7 +171,28 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 		return await next;
 	}
 
-	const runRow = async (inputs: ScenarioRowInputs): Promise<TargetOutput> => {
+	/** An Agent row that ended in an error still records its turn count. */
+	const agentTurnFields = (inputs: ScenarioRowInputs, error: unknown) => {
+		const testCase = testCaseByFileSlug.get(inputs.testCaseFile);
+		const agentRow = error instanceof AgentRunError || (testCase && isDirectAgentRun(testCase));
+		return agentRow ? { agentTurnCount: turnsBeforeError(error) } : {};
+	};
+
+	/** A scenario graded by expectations is not a scored unit; its row says so on
+	 *  every outcome, so the baseline fetch can skip it too. */
+	const markExpectationGraded = (inputs: ScenarioRowInputs, output: TargetOutput): TargetOutput => {
+		const scenario = testCaseByFileSlug
+			.get(inputs.testCaseFile)
+			?.executionScenarios?.find((s) => s.name === inputs.scenarioName);
+		return scenario && isExpectationGraded(scenario)
+			? { ...output, expectationGraded: true }
+			: output;
+	};
+
+	const runRow = async (inputs: ScenarioRowInputs): Promise<TargetOutput> =>
+		markExpectationGraded(inputs, await runRowOutcome(inputs));
+
+	const runRowOutcome = async (inputs: ScenarioRowInputs): Promise<TargetOutput> => {
 		const iteration = inputs._iteration ?? 0;
 		try {
 			// Only rows start builds, so a build and its judges count on the meter of its own case.
@@ -182,6 +217,7 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 				attribution: classified.attribution,
 				rootCause: classified.rootCause,
 				execErrors: [message],
+				...agentTurnFields(inputs, error),
 				buildDurationMs: 0,
 				execDurationMs: 0,
 				nodeCount: 0,
@@ -226,6 +262,15 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 		// not a build failure (helper workflows are its tools) — mirrors the direct loop.
 		const agentRef = findAgentArtifactRef(build.artifactRefs);
 		const agentRunnable = agentRef !== undefined && build.transcript !== undefined;
+		// Recorded on every row of a seeded Agent, including those not run or not scored.
+		const modelResolution = agentRef
+			? seededAgentResolution(
+					agentModelResolutionsByFileSlug?.get(inputs.testCaseFile),
+					build.createdAgentIds,
+					agentRef.id,
+				)
+			: undefined;
+		const modelResolutionFields = modelResolution ? { modelResolution } : {};
 
 		// Stashed at build time with a `.catch` attached, so awaiting never rejects.
 		// Awaited only after each branch's own work is done, keeping the judge off
@@ -257,24 +302,27 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 		// grading against history the instance does not have. Checked BEFORE every other
 		// branch, and independently of `build.success`, because the biting case is a build
 		// that succeeded: `buildFailedOnInfra` returns false there, so the case would
-		// otherwise be scored as an agent failure on a premise that never existed.
-		if (build.priorRunFailed) {
+		// otherwise be scored as an agent failure on a premise that never existed. A read of
+		// another build's workflow takes the same route: the run did not start clean.
+		const fault = harnessFault(build);
+		if (fault) {
 			const capturedAgent = agentRef ? await agentContextByKey.get(cacheKey) : undefined;
 			return await attachExpectations({
 				buildSuccess: build.success,
 				...(agentRef ? { agentId: agentRef.id } : {}),
 				...(capturedAgent ? { agentContext: capturedAgent.rendered } : {}),
 				...(capturedAgent?.artifact ? { agentArtifact: capturedAgent.artifact } : {}),
+				...modelResolutionFields,
 				passed: false,
-				// Not graded rather than failed — the same treatment an ungraded expectation
-				// gets, so this stays out of the pass rate instead of landing in the
-				// builder's baseline as a red.
-				incomplete: true,
+				// A missing premise is not graded, so it stays out of the pass rate. A counted
+				// fault fails the run, but as framework_issue, not in the builder's baseline.
+				...(fault.counted ? {} : { incomplete: true }),
 				score: 0,
-				reasoning: `Prior run staging did not land, so the case premise is missing: ${build.priorRunFailed}`,
+				reasoning: `${fault.counted ? 'Harness fault' : 'Not scored'}: ${fault.reason}`,
 				failureCategory: 'framework_issue',
 				attribution: 'framework_issue',
-				execErrors: [build.priorRunFailed],
+				execErrors: [fault.reason],
+				...(agentRef ? { agentTurnCount: 0 } : {}),
 				buildDurationMs,
 				...buildSpendFields,
 				execDurationMs: 0,
@@ -301,6 +349,7 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 				...(agentRef ? { agentId: agentRef.id } : {}),
 				...(capturedAgent ? { agentContext: capturedAgent.rendered } : {}),
 				...(capturedAgent?.artifact ? { agentArtifact: capturedAgent.artifact } : {}),
+				...modelResolutionFields,
 				passed: outcome.passed,
 				score: outcome.score,
 				reasoning: outcome.reasoning,
@@ -361,9 +410,10 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 			});
 		}
 
+		const seedThreadId = build.seedThreadId ?? build.threadId;
 		const seedContext: ScenarioSeedContext | undefined =
-			build.threadId && build.seededScenarioTableIdsByName
-				? { threadId: build.threadId, tableIdsByName: build.seededScenarioTableIdsByName }
+			seedThreadId && build.seededScenarioTableIdsByName
+				? { threadId: seedThreadId, tableIdsByName: build.seededScenarioTableIdsByName }
 				: undefined;
 
 		// Agent scenario path — real model, mocked tool HTTP. Mirrors the
@@ -371,9 +421,10 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 		if (agentRunnable && agentRef) {
 			const capturedAgent = await agentContextByKey.get(cacheKey);
 			const agentContext = capturedAgent?.rendered ?? '(agent configuration could not be fetched)';
-			const agentArtifactFields = capturedAgent?.artifact
-				? { agentArtifact: capturedAgent.artifact }
-				: {};
+			const agentArtifactFields = {
+				...(capturedAgent?.artifact ? { agentArtifact: capturedAgent.artifact } : {}),
+				...modelResolutionFields,
+			};
 			const testCase = testCaseByFileSlug.get(inputs.testCaseFile);
 			// An Agent that cannot run throws before its first model turn; running it
 			// only produces a red the judge pins on the builder. Decide ownership here.
@@ -381,6 +432,7 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 				capturedAgent?.artifact,
 				testCase?.credentials,
 				seededAgentConfig(testCase?.seed, build.createdAgentIds, agentRef.id),
+				modelResolution,
 			);
 			if (draft) {
 				logger.warn(`    [${scenario.name}] not run: ${draft.reasoning}`);
@@ -394,7 +446,9 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 					reasoning: draft.reasoning,
 					failureCategory: draft.attribution,
 					attribution: draft.attribution,
+					...(draft.incomplete ? { incomplete: true } : {}),
 					execErrors: [draft.execError],
+					agentTurnCount: 0,
 					buildDurationMs,
 					...buildSpendFields,
 					execDurationMs: 0,
@@ -417,6 +471,7 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 					failureCategory: 'framework_issue',
 					attribution: 'framework_issue',
 					execErrors: [NO_SEED_MAPPING_REASON],
+					agentTurnCount: 0,
 					buildDurationMs,
 					...buildSpendFields,
 					execDurationMs: 0,
@@ -426,6 +481,9 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 					planRejections: build.proxyDecisionStats?.rejection ?? 0,
 				});
 			}
+			// A direct run resets every seed table before each scenario.
+			const agentRunScenario =
+				testCase && isDirectAgentRun(testCase) ? withSeedTableResets(testCase, scenario) : scenario;
 			const runAgentScenario = async (): Promise<TargetOutput> => {
 				const agentExecStart = Date.now();
 				let agentResult;
@@ -433,7 +491,7 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 					try {
 						agentResult = await builtOnLane.tracedExecuteAgent({
 							agentId: agentRef.id,
-							scenario,
+							scenario: agentRunScenario,
 							agentContext,
 							buildTrace: build.buildTrace,
 							timeoutMs: effectiveTimeoutMs(
@@ -466,6 +524,7 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 							failureCategory: 'framework_issue',
 							attribution: 'framework_issue',
 							execErrors: [errorMessage],
+							agentTurnCount: turnsBeforeError(error),
 							buildDurationMs,
 							...buildSpendFields,
 							execDurationMs: Date.now() - agentExecStart,
@@ -493,6 +552,13 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 					attribution: agentAttribution,
 					rootCause: agentRootCause,
 					...(agentResult.incomplete ? { incomplete: true } : {}),
+					...(agentResult.expectationResults
+						? { scenarioExpectationResults: agentResult.expectationResults }
+						: {}),
+					...(agentResult.agentTurnCount !== undefined
+						? { agentTurnCount: agentResult.agentTurnCount }
+						: {}),
+					...(agentResult.agentTranscript ? { agentTranscript: agentResult.agentTranscript } : {}),
 					execErrors: agentResult.agentEvalResult?.errors ?? [],
 					buildDurationMs,
 					...buildSpendFields,
@@ -503,7 +569,10 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 					planRejections: build.proxyDecisionStats?.rejection ?? 0,
 				});
 			};
-			return scenariosRequireSerialSeeding(authoredScenarios)
+			const serial =
+				scenariosRequireSerialSeeding(authoredScenarios) ||
+				(testCase !== undefined && directRunNeedsSerialScenarios(testCase));
+			return serial
 				? await withSerialSeeding(cacheKey, runAgentScenario)
 				: await runAgentScenario();
 		}
@@ -632,6 +701,8 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 		// resets them around every run, so a deduping scenario queues on the backend
 		// and the workflow it will actually run: a sibling entry point, or a prebuilt
 		// id that several iterations share. With no workflow JSON to read, it queues.
+		// The server empties and refills the workflow's Data Tables before each run,
+		// so runs that bind one table on a lane queue on that table, across cases too.
 		const targetWorkflowId = selectScenarioWorkflowId(
 			scenario,
 			workflowId,
@@ -642,13 +713,22 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 		const dedupes = target
 			? workflowDeduplicates(target)
 			: build.workflowJsons.length === 0 || build.workflowJsons.some(workflowDeduplicates);
-		const runQueued = dedupes
-			? async () =>
-					await withSerialSeeding(
-						`${builtOnLane.runner.baseUrl}:${targetWorkflowId}`,
-						runWorkflowScenario,
-					)
-			: runWorkflowScenario;
+		const lane = builtOnLane.runner.baseUrl;
+		const tableKeys = target
+			? workflowDataTableKeys(target)
+			: build.workflowJsons.flatMap(workflowDataTableKeys);
+		// Unique, or a run would wait on itself; sorted, so two runs take shared keys
+		// in the same order.
+		const queueKeys = [
+			...new Set([
+				...(dedupes ? [`${lane}:workflow:${targetWorkflowId}`] : []),
+				...tableKeys.map((key) => `${lane}:data-table:${key}`),
+			]),
+		].sort();
+		const runQueued = queueKeys.reduceRight<() => Promise<TargetOutput>>(
+			(run, key) => async () => await withSerialSeeding(key, run),
+			runWorkflowScenario,
+		);
 		return scenariosRequireSerialSeeding(authoredScenarios)
 			? await withSerialSeeding(cacheKey, runQueued)
 			: await runQueued();

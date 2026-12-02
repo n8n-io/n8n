@@ -1,6 +1,11 @@
-import type { InstanceAiRunDebugResponse } from '@n8n/api-types';
+import {
+	resolveBuilderToolName,
+	WORKFLOW_BUILDER_TOOL_NAMES,
+	type InstanceAiRunDebugResponse,
+} from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 
+import { agentUnderTestIndex, isDirectAgentRun, type AgentRun } from '../harness/agent-run-schema';
 import type { CaseSeed } from '../harness/schema';
 import type {
 	ConversationTurn,
@@ -58,9 +63,15 @@ function attachedResourceNote(
  * falls back to naming the attachment — otherwise it labels as '' in every report.
  */
 export function caseDisplayPrompt(
-	testCase: { conversation?: ConversationTurn[]; seed?: CaseSeed },
+	testCase: {
+		conversation?: ConversationTurn[];
+		seed?: CaseSeed;
+		description?: string;
+		agentRun?: AgentRun;
+	},
 	transcript?: TranscriptTurn[],
 ): string {
+	if (isDirectAgentRun(testCase)) return directRunLabel(testCase);
 	const authored = testCase.conversation?.[0]?.text;
 	if (authored) return authored;
 	const liveTurn = transcript?.find((t) => !t.seeded && t.userMessage)?.userMessage;
@@ -68,6 +79,18 @@ export function caseDisplayPrompt(
 	const { seed } = testCase;
 	if (seed?.mode === 'replay') return `[seeded] thread ${seed.threadId.slice(0, 8)}`;
 	return attachedResourceNote(testCase.conversation?.[0], seed);
+}
+
+/** A direct Agent run has no conversation: its description, else the Agent under test. */
+function directRunLabel(testCase: {
+	seed?: CaseSeed;
+	description?: string;
+	agentRun?: AgentRun;
+}): string {
+	if (testCase.description) return testCase.description;
+	const seedAgents = testCase.seed?.mode === 'inline' ? testCase.seed.agents : [];
+	const agent = seedAgents[agentUnderTestIndex(testCase.agentRun, seedAgents)];
+	return agent ? `[agent: ${agent.config.name}]` : '';
 }
 
 /**
@@ -208,7 +231,10 @@ export function transcriptAsText(
 	return transcript
 		.map((turn, i) => {
 			// No seeded label: the judge evaluates the whole conversation as one.
-			const lines: string[] = [`### Turn ${String(i + 1)}${turnUsageSuffix(turn, usageMap)}`];
+			const lines: string[] = [
+				...(turn.heading ? [turn.heading] : []),
+				`### Turn ${String(i + 1)}${turnUsageSuffix(turn, usageMap)}`,
+			];
 			if (turn.userMessage) lines.push(`User: ${turn.userMessage}`);
 			for (const step of turn.steps) {
 				const line = describeStep(step);
@@ -250,9 +276,9 @@ export function lastAgentText(transcript: TranscriptTurn[]): string {
 }
 
 /** Tool id the builder calls to create or modify the workflow graph. */
-export const BUILD_WORKFLOW_TOOL_NAME = 'build-workflow';
+export const BUILD_WORKFLOW_TOOL_NAME = WORKFLOW_BUILDER_TOOL_NAMES.BUILD_WORKFLOW;
 
-// Per-turn, per-tool call counts the judge can cite verbatim ("Turn 33: build-workflow×6") —
+// Per-turn, per-tool call counts the judge can cite verbatim ("Turn 33: workflow_builder_build_workflow×6") —
 // every tool, every turn; lets it reason from the counts instead of recounting prose.
 export function perTurnToolCallCounts(transcript: TranscriptTurn[]): string {
 	const lines: string[] = [];
@@ -270,13 +296,21 @@ export function perTurnToolCallCounts(transcript: TranscriptTurn[]): string {
 	return lines.length > 0 ? lines.join('\n') : '(no tool calls in any turn)';
 }
 
-// build-workflow calls per turn that FAILED (errored, or success:false / non-empty errors) —
+/** The MCP server's tools that build a workflow — the MCP path's counterpart of
+ *  workflow_builder_build_workflow. */
+const MCP_BUILD_TOOL_NAMES = new Set(['create_workflow_from_code', 'update_workflow']);
+
+// Build calls per turn that FAILED (errored, or success:false / non-empty errors) —
 // error-forced rebuilds, which generalise across prompts better than the raw call count.
 export function failedBuildsPerTurn(transcript: TranscriptTurn[]): number[] {
 	return transcript.map(
 		(turn) =>
 			turn.steps.filter((step) => {
-				if (step.kind !== 'tool-call' || step.toolName !== BUILD_WORKFLOW_TOOL_NAME) {
+				if (
+					step.kind !== 'tool-call' ||
+					(resolveBuilderToolName(step.toolName) !== BUILD_WORKFLOW_TOOL_NAME &&
+						!MCP_BUILD_TOOL_NAMES.has(step.toolName))
+				) {
 					return false;
 				}
 				// step.error = the call threw; step.result.errors = it ran but returned errors — both are failed builds.
@@ -329,16 +363,6 @@ function describeStep(step: TranscriptStep): string | null {
 
 function describeInteraction(interaction: ToolInteraction): string | null {
 	switch (interaction.kind) {
-		case 'plan': {
-			if (interaction.tasks.length === 0) return null;
-			const items = interaction.tasks
-				.map((t, i) => {
-					const title = t.title ?? `Task ${String(i + 1)}`;
-					return t.description ? `${title}: ${t.description}` : title;
-				})
-				.join('; ');
-			return cap(`Plan (${String(interaction.tasks.length)}): ${items}`);
-		}
 		case 'ask-user': {
 			if (interaction.questions.length === 0) return null;
 			const answerByQId = new Map<string, string>();

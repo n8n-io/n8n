@@ -42,10 +42,11 @@ const headerId = useId();
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--sm);
-	padding: var(--spacing--sm);
+	--agent-panel-padding-inline: var(--spacing--sm);
+	padding-inline: var(--agent-panel-padding-inline);
 	padding-block: var(--spacing--md);
 	background-color: var(--background--surface);
-	border-radius: var(--radius--lg);
+	border-radius: var(--radius);
 	border: var(--border);
 	box-shadow: var(--shadow--xs);
 }

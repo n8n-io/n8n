@@ -28,7 +28,7 @@ vi.mock('@vueuse/core', async function mockVueUse(importOriginal) {
 	};
 });
 
-vi.mock('@/features/ai/chatHub/components/ChatMarkdownChunk.vue', () => ({
+vi.mock('@/features/ai/chatHub/components/ChatHubMarkdownChunk.vue', () => ({
 	default: {
 		template: '<span>{{ source.content }}</span>',
 		props: ['source'],
@@ -89,6 +89,40 @@ describe('InstanceAiMessage', () => {
 		expect(getByTestId('instance-ai-user-message')).toBeInTheDocument();
 		expect(getByText('Hello there')).toBeInTheDocument();
 	});
+
+	it.each(['Build from this image', ''])(
+		'renders a restored image with user text %j',
+		(content) => {
+			const { getByRole, getByText, queryByTestId } = renderComponent({
+				props: {
+					message: makeMessage({
+						role: 'user',
+						content,
+						attachments: [
+							{
+								type: 'file',
+								fileName: 'diagram.png',
+								mimeType: 'image/png',
+								data: 'aW1hZ2U=',
+							},
+						],
+					}),
+				},
+			});
+
+			expect(getByRole('img', { name: 'diagram.png' })).toHaveAttribute(
+				'src',
+				'data:image/png;base64,aW1hZ2U=',
+			);
+			expect(queryByTestId('attachment-preview-remove')).not.toBeInTheDocument();
+			if (content) {
+				expect(
+					getByText(content).compareDocumentPosition(getByRole('img', { name: 'diagram.png' })) &
+						Node.DOCUMENT_POSITION_FOLLOWING,
+				).toBeTruthy();
+			}
+		},
+	);
 
 	it('should render assistant message with assistant wrapper', () => {
 		const { getByTestId, queryByTestId } = renderComponent({
@@ -263,7 +297,7 @@ describe('InstanceAiMessage', () => {
 		});
 
 		expect(getByTestId('instance-ai-out-of-credits')).toBeInTheDocument();
-		expect(getByText("You've run out of AI credits")).toBeInTheDocument();
+		expect(getByText("You've run out of Assistant credits")).toBeInTheDocument();
 		// Raw provider text and status code are hidden for the tailored state.
 		expect(queryByText('Have reached end of quota')).not.toBeInTheDocument();
 		expect(queryByText('403')).not.toBeInTheDocument();
@@ -301,7 +335,7 @@ describe('InstanceAiMessage', () => {
 		expect(container.querySelector('pre')?.textContent).toContain('plain text error details');
 	});
 
-	it('should show blinking cursor when streaming with no content and no agentTree', () => {
+	it('should show typing dots when streaming with no content and no agentTree', () => {
 		const { container } = renderComponent({
 			props: {
 				message: makeMessage({
@@ -312,8 +346,7 @@ describe('InstanceAiMessage', () => {
 			},
 		});
 
-		const cursor = container.querySelector('[class*="blinkingCursor"]');
-		expect(cursor).toBeTruthy();
+		expect(container.querySelector('[data-test-id="ai-typing-indicator"]')).toBeTruthy();
 	});
 
 	it('should show status message when streaming with agentTree.statusMessage', () => {
@@ -385,7 +418,7 @@ describe('InstanceAiMessage', () => {
 	describe('answered questions', () => {
 		const answeredCall = {
 			toolCallId: 'tc-1',
-			toolName: 'ask-user',
+			toolName: 'ask_user',
 			args: {},
 			isLoading: false,
 			confirmation: {

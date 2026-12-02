@@ -1,5 +1,5 @@
 import { Logger } from '@n8n/backend-common';
-import { CredentialsRepository, SharedCredentialsRepository } from '@n8n/db';
+import { CredentialAccessRepository, CredentialsRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { Tool as LangChainTool, type Tool as LangChainToolType } from '@langchain/core/tools';
@@ -18,18 +18,20 @@ import type {
 import {
 	Workflow,
 	Node,
-	UserError,
 	AI_VENDOR_NODE_TYPES,
 	createEmptyRunExecutionData,
 	DATA_TABLE_TOOL_NODE_TYPE,
 	NodeConnectionTypes,
 } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 import { v4 as uuid } from 'uuid';
 
 import { NodeTypes } from '@/node-types';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
-import { withExpressionIsolate } from '@/utils';
+import { findPolicyViolations, type NonEmptyViolations } from '@/policy/policy-violation.error';
+import { stripToolSuffix, withExpressionIsolate } from '@/utils';
 import { getBase } from '@/workflow-execute-additional-data';
+import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 
 import {
 	isUnsupportedEphemeralNodeOperation,
@@ -38,6 +40,7 @@ import {
 
 /** Minimal tool shape for constructing an in-memory single-node execution. */
 export type EphemeralWorkflowToolLike = {
+	binaryDataAccess?: string[];
 	projectId: string;
 	nodeType: string;
 	nodeTypeVersion: number;
@@ -50,13 +53,14 @@ export type EphemeralWorkflowToolLike = {
 };
 
 export interface InlineNodeExecutionRequest {
+	binaryDataAccess?: string[];
 	nodeType: string;
 	nodeTypeVersion: number;
 	nodeParameters: INodeParameters;
 	/** Credential type name → credential instance display name (resolved at execution). */
 	credentials?: Record<string, string>;
 	/**
-	 * Pre-resolved credential ids (e.g. from ToolFromNode which has { id, name } from list_credentials).
+	 * Pre-resolved credential ids (e.g. from ToolFromNode which has { id, name } from credentials setup).
 	 */
 	credentialDetails?: Record<string, INodeCredentialsDetails>;
 	inputData: INodeExecutionData[];
@@ -71,6 +75,25 @@ export interface NodeExecutionResult {
 	status: 'success' | 'error';
 	data: INodeExecutionData[];
 	error?: string;
+	/** Binary IDs that this execution may return to its caller. */
+	binaryDataAccess?: string[];
+	/** Set when a policy refused the run. */
+	violations?: NonEmptyViolations;
+}
+
+type SupplyDataToolOutcome<T> =
+	| { ok: true; value: T }
+	| { ok: false; error: string; violations?: NonEmptyViolations };
+
+/** The `{ status: 'error' }` result for a caught error, keeping a refusal's violations. */
+function errorResult(error: unknown): NodeExecutionResult {
+	const violations = findPolicyViolations(error);
+	return {
+		status: 'error',
+		data: [],
+		error: getErrorMessage(error),
+		...(violations && { violations }),
+	};
 }
 
 /**
@@ -85,17 +108,9 @@ export const AGENT_TOOL_NODE_DENYLIST = new Set<string>([
 	'n8n-nodes-base.executeCommand',
 	'n8n-nodes-base.ssh',
 	'n8n-nodes-base.readWriteFile',
+	'n8n-nodes-base.readBinaryFile',
+	'n8n-nodes-base.readBinaryFiles',
 ]);
-
-/**
- * The node-types resolver may hand us the `*Tool` variant of a node
- * (e.g. `executeCommand` -> `executeCommandTool`, see `resolveToolNodeType`
- * in `resolve-tool-node-type.ts`). Strip that suffix before checking the denylist
- * so both the base and tool-wrapped forms are caught.
- */
-function stripAgentToolSuffix(nodeType: string): string {
-	return nodeType.endsWith('Tool') ? nodeType.slice(0, -'Tool'.length) : nodeType;
-}
 
 /**
  * Vendor-API nodes the agent runtime can execute even though they aren't
@@ -154,9 +169,10 @@ export class EphemeralNodeExecutor {
 	constructor(
 		private readonly nodeTypes: NodeTypes,
 		private readonly credentialsRepository: CredentialsRepository,
-		private readonly sharedCredentialsRepository: SharedCredentialsRepository,
 		private readonly logger: Logger,
 		private readonly policyEnforcementService: PolicyEnforcementService,
+		private readonly credentialAccessRepository: CredentialAccessRepository,
+		private readonly deprecatedNodesValidationService: DeprecatedNodesValidationService,
 	) {}
 
 	/**
@@ -171,7 +187,7 @@ export class EphemeralNodeExecutor {
 			return null;
 		}
 
-		const accessible = await this.credentialsRepository.findAllCredentialsForProject(projectId);
+		const accessible = await this.credentialsRepository.findCredentialsUsableInProject(projectId);
 
 		const resolved: Record<string, INodeCredentialsDetails> = {};
 
@@ -222,24 +238,29 @@ export class EphemeralNodeExecutor {
 				);
 			}
 
-			const sharedCredential = await this.sharedCredentialsRepository.findOne({
-				where: { credentialsId: d.id, projectId },
-				relations: { credentials: true },
-			});
+			const [credential] = await this.credentialsRepository.findCredentialsUsableInProject(
+				projectId,
+				[d.id],
+			);
 
-			if (!sharedCredential) {
-				throw new UserError(`Credential "${d.name}" is not accessible or does not exist.`, {
-					extra: { credType, credentialId: d.id },
-				});
+			if (!credential) {
+				const [currentCredential] = await this.credentialAccessRepository.findCredentialNames([
+					d.id,
+				]);
+				const name = currentCredential ? ` "${currentCredential.name}"` : '';
+				throw new UserError(
+					`Credential${name} with ID "${d.id}" is not accessible or does not exist.`,
+					{ extra: { credType, credentialId: d.id } },
+				);
 			}
 
-			if (sharedCredential.credentials.type !== credType) {
+			if (credential.type !== credType) {
 				throw new UserError(
-					`Credential "${sharedCredential.credentials.name}" has type "${sharedCredential.credentials.type}" but the node expects credential slot "${credType}".`,
+					`Credential "${credential.name}" has type "${credential.type}" but the node expects credential slot "${credType}".`,
 					{
 						extra: {
 							credType,
-							actualType: sharedCredential.credentials.type,
+							actualType: credential.type,
 							credentialId: d.id,
 						},
 					},
@@ -247,8 +268,8 @@ export class EphemeralNodeExecutor {
 			}
 
 			verified[credType] = {
-				id: sharedCredential.credentials.id,
-				name: sharedCredential.credentials.name,
+				id: credential.id,
+				name: credential.name,
 			};
 		}
 
@@ -260,7 +281,8 @@ export class EphemeralNodeExecutor {
 		typeVersion: number,
 		nodeParameters: INodeParameters,
 	): void {
-		if (AGENT_TOOL_NODE_DENYLIST.has(stripAgentToolSuffix(nodeType))) {
+		// Strip `Tool` / `HitlTool` so the tool-wrapped forms of a denylisted node are caught too.
+		if (AGENT_TOOL_NODE_DENYLIST.has(stripToolSuffix(nodeType))) {
 			throw new UserError('Node type is not permitted for agent tool execution', {
 				extra: { nodeType },
 			});
@@ -288,8 +310,11 @@ export class EphemeralNodeExecutor {
 	/**
 	 * Every node run goes through `executeNodeDirectly` or `withSupplyDataTool`, so both call
 	 * this. Not a `WorkflowRunner` run, so `workflowExecuteBefore` never polices it.
+	 * It also refuses deprecated nodes, as saving a workflow does.
 	 */
 	private async enforceRunPolicy(node: INode, projectId: string) {
+		this.deprecatedNodesValidationService.validateAgentTool(node);
+
 		await this.policyEnforcementService.enforceWorkflowStart(
 			{ workflow: { id: null, name: node.name, nodes: [node], artifactKind: 'agent' }, projectId },
 			{ kind: 'system', reason: 'execution' },
@@ -328,6 +353,7 @@ export class EphemeralNodeExecutor {
 		}
 		tool.configureAdditionalData?.(additionalData);
 		const runExecutionData = createEmptyRunExecutionData();
+		runExecutionData.binaryDataAccess = tool.binaryDataAccess;
 		const inputData: ITaskDataConnections = { main: [inputItems] };
 		const executeData: IExecuteData = { node, data: inputData, source: null };
 		const mode = 'internal' as const;
@@ -390,11 +416,13 @@ export class EphemeralNodeExecutor {
 					return { status: 'success', data: output[0] };
 				},
 			);
-			return executionResult;
+			return parts.runExecutionData.binaryDataAccess?.length
+				? { ...executionResult, binaryDataAccess: parts.runExecutionData.binaryDataAccess }
+				: executionResult;
 		} catch (error) {
-			const message = getErrorMessage(error);
-			this.logger.debug('Node execution failed', { nodeType: tool.nodeType, error: message });
-			return { status: 'error', data: [], error: message };
+			const result = errorResult(error);
+			this.logger.debug('Node execution failed', { nodeType: tool.nodeType, error: result.error });
+			return result;
 		}
 	}
 
@@ -477,6 +505,7 @@ export class EphemeralNodeExecutor {
 				: { ...fromNames, ...fromDetails };
 
 		const tool: EphemeralWorkflowToolLike = {
+			binaryDataAccess: request.binaryDataAccess,
 			projectId: request.projectId,
 			nodeType: request.nodeType,
 			nodeTypeVersion: request.nodeTypeVersion,
@@ -514,7 +543,7 @@ export class EphemeralNodeExecutor {
 		tool: EphemeralWorkflowToolLike,
 		inputItems: INodeExecutionData[],
 		onTool: (response: LangChainToolType | StructuredToolkit) => Promise<T> | T,
-	): Promise<{ ok: true; value: T } | { ok: false; error: string }> {
+	): Promise<SupplyDataToolOutcome<T>> {
 		const closeFunctions: CloseFunction[] = [];
 
 		try {
@@ -560,8 +589,8 @@ export class EphemeralNodeExecutor {
 				};
 			});
 		} catch (error) {
-			const message = getErrorMessage(error);
-			return { ok: false, error: message };
+			const violations = findPolicyViolations(error);
+			return { ok: false, error: getErrorMessage(error), ...(violations && { violations }) };
 		} finally {
 			for (const closeFunction of closeFunctions) {
 				try {
@@ -611,7 +640,12 @@ export class EphemeralNodeExecutor {
 				nodeType: tool.nodeType,
 				error: result.error,
 			});
-			return { status: 'error', data: [], error: result.error };
+			return {
+				status: 'error',
+				data: [],
+				error: result.error,
+				...(result.violations && { violations: result.violations }),
+			};
 		}
 
 		return {

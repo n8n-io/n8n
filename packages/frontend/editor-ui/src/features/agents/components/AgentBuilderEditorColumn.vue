@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { N8nCard, N8nIcon, N8nTabs, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import type { AgentConfigValidationIssue, AgentFileDto } from '@n8n/api-types';
 
+import { useTestButtonPrimaryColorExperiment } from '@/experiments/testButtonPrimaryColor/useTestButtonPrimaryColorExperiment';
 import type { AgentBuilderMainTab } from '../composables/useAgentBuilderMainTabs';
-import type { SetupTask } from './AgentSetupTasks/agentSetupTasks.registry';
+import { useAgentTelemetry } from '../composables/useAgentTelemetry';
+import { useAgentTriggerRedesignFlag } from '../composables/useAgentTriggerRedesignFlag';
+import type { SetupTask, SetupTaskId } from './AgentSetupTasks/agentSetupTasks.registry';
 import type {
 	AgentJsonConfig,
 	AgentJsonVectorStoreConfig,
@@ -14,27 +17,37 @@ import type {
 } from '../types';
 import type { ToolOpenTarget, ToolPickerMode } from './AgentCapabilitiesSection.types';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useIsCollectionsEnabled } from '@/features/shared/knowledge/useIsCollectionsEnabled';
+import { useAgentApprovalDestinationsEnabled } from '@/features/agents/composables/useAgentApprovalDestinationsEnabled';
+import { hitlConfigurationUpdates } from '../utils/hitlConfiguration';
+import type { AgentHitlContext } from './agent-hitl.types';
+import { useTypeAvailability } from '@n8n/frontend-module-type-availability-policies';
 import AgentSessionsListView from '../views/AgentSessionsListView.vue';
 import AgentAdvancedPanel from './AgentAdvancedPanel.vue';
-import AgentBudgetPanel from './AgentBudgetPanel.vue';
+import AgentHitlPanel from './AgentHitlPanel.vue';
 import AgentCapabilitiesSection from './AgentCapabilitiesSection.vue';
 import AgentTriggersSection from './AgentTriggersSection.vue';
+import { provideAgentPersonalisation } from '../channels/agentPersonalisation';
 import AgentIdentityHeader from './AgentIdentityHeader.vue';
 import AgentInfoPanel from './AgentInfoPanel.vue';
 import AgentFilesPanel from './AgentFilesPanel.vue';
+import AgentKnowledgeCollectionsPanel from './AgentKnowledgeCollectionsPanel.vue';
+import AgentMemoryEntriesPanel from './AgentMemoryEntriesPanel.vue';
 import AgentVectorStoresPanel from './AgentVectorStoresPanel.vue';
 import AgentMcpPanel from './AgentMcpPanel.vue';
 import AgentMemoryPanel from './AgentMemoryPanel.vue';
+import AgentGuardrailsSection from './AgentGuardrailsSection.vue';
 import AgentSubAgentsPanel from './AgentSubAgentsPanel.vue';
 import AgentBuilderTabPanel from './AgentBuilderTabPanel.vue';
 import AgentPanel from './AgentPanel.vue';
 import AgentEvalsSection from './AgentEvalsSection.vue';
-import AgentPreviewButton from './AgentPreviewButton.vue';
+import AgentTestButton from './AgentTestButton.vue';
+import AgentSetupTasks from './AgentSetupTasks/AgentSetupTasks.vue';
 import AgentSkillsSection from './AgentSkillsSection.vue';
 
 const props = defineProps<{
-	activeMainTab: AgentBuilderMainTab;
-	mainTabOptions: Array<{ label: string; value: AgentBuilderMainTab }>;
+	activeMainTab: AgentBuilderMainTab['value'];
+	mainTabOptions: AgentBuilderMainTab[];
 	localConfig: AgentJsonConfig | null;
 	agent: AgentResource | null;
 	projectId: string;
@@ -53,13 +66,18 @@ const props = defineProps<{
 	executionsDescription: string;
 	generatingEvalCases?: boolean;
 	tasksReloadKey?: number;
+	tasks?: Array<SetupTask<SetupTaskId>>;
 	artifactMode?: boolean;
+	chatFirst?: boolean;
+	isPreviewOpen?: boolean;
+	hidePreviewButton?: boolean;
 	preventScroll?: boolean;
 	embeddedAiBuilding?: boolean;
 	/** No agent row exists yet, so agent-scoped endpoints would 404. */
 	agentUnsaved?: boolean;
 	ensureAgentPersisted?: () => Promise<void>;
 	configValidationIssues?: AgentConfigValidationIssue[];
+	previewDisabledReason?: string;
 	/** n8n Chat's saved description, forwarded to the channel modal. */
 	savedDescription?: string;
 	/** Persists n8n Chat's description, forwarded to the channel modal. */
@@ -67,15 +85,43 @@ const props = defineProps<{
 }>();
 
 const childrenDisabled = computed(() => !props.canEditAgent);
+provideAgentPersonalisation(
+	() => props.localConfig?.personalisation ?? props.agent?.config?.personalisation,
+);
 const isKnowledgeAdvancedExpanded = ref(false);
+const isMemoryViewAll = ref(false);
+const isCollectionsEnabled = useIsCollectionsEnabled();
+// Collections link to a saved agent, and the full memory list replaces the Knowledge cards.
+const showCollectionsPanel = computed(
+	() => isCollectionsEnabled.value && !props.agentUnsaved && !isMemoryViewAll.value,
+);
+
+watch(
+	() => !!props.localConfig?.vectorStores?.length,
+	(configured) => {
+		if (configured) isKnowledgeAdvancedExpanded.value = true;
+	},
+	{ immediate: true },
+);
 
 const settingsStore = useSettingsStore();
+const approvalDestinationsEnabled = useAgentApprovalDestinationsEnabled();
 const isMcpAvailable = computed(
 	() => settingsStore.isModuleActive('mcp') && !!settingsStore.moduleSettings.mcp?.mcpAccessEnabled,
 );
 
+// The full memory list replaces the Knowledge cards, so leaving the tab must close it.
+watch(
+	() => props.activeMainTab,
+	() => {
+		isMemoryViewAll.value = false;
+	},
+);
+
+useTypeAvailability(() => props.projectId);
+
 const emit = defineEmits<{
-	'update:activeMainTab': [tab: AgentBuilderMainTab];
+	'update:activeMainTab': [tab: AgentBuilderMainTab['value']];
 	'update:config': [updates: Partial<AgentJsonConfig>, meta?: { source: 'auto' }];
 	/** A budget settings modal saved — the view clears matching budget stops once the save persists. */
 	'update:budget-config': [updates: Partial<AgentJsonConfig>];
@@ -86,7 +132,6 @@ const emit = defineEmits<{
 	'add-skill': [];
 	'remove-tool': [index: number];
 	'remove-skill': [id: string];
-	'toggle-skill': [payload: { id: string; enabled: boolean }];
 	'upload-files': [files: File[]];
 	'delete-file': [file: AgentFileDto];
 	'add-vector-store': [];
@@ -94,21 +139,66 @@ const emit = defineEmits<{
 	'remove-vector-store': [vectorStore: AgentJsonVectorStoreConfig];
 	'update:connected-triggers': [triggers: string[]];
 	'trigger-added': [payload: { triggerType: string; triggers: string[] }];
+	'trigger-removed': [payload: { triggerType: string; triggers: string[] }];
 	'toggle-task': [payload: { id: string; enabled: boolean }];
 	'toggle-mcp-access': [enabled: boolean];
 	'tasks-changed': [];
 	'preview-task': [instructions: string];
 	'agent-changed': [];
 	'generate-eval-cases': [];
-	'open-preview': [];
+	'open-preview': [source: 'primary' | 'icon'];
+	'close-preview': [];
 	'publish-agent': [];
 	'setup-task-action': [task: SetupTask];
 }>();
 
 const i18n = useI18n();
+const agentTelemetry = useAgentTelemetry();
+const testButtonPrimaryColorExperiment = useTestButtonPrimaryColorExperiment();
+
+/**
+ * Write access to the agent's human-review configurations for the guardrail
+ * modal, so an empty approval picker can add a reviewer. Mirrors the context
+ * the Human-review panel builds for itself.
+ */
+const guardrailApprovalContext: AgentHitlContext = {
+	get agentId() {
+		return props.agentUnsaved ? undefined : props.agentId;
+	},
+	get isPublished() {
+		return Boolean(props.agent?.activeVersionId);
+	},
+	getConfig: () => props.localConfig,
+	getCustomToolName: (id) =>
+		props.agent?.tools && Object.hasOwn(props.agent.tools, id)
+			? props.agent.tools[id]?.descriptor.name
+			: undefined,
+	saveConfiguration: (configuration) => {
+		emit('update:config', hitlConfigurationUpdates(props.localConfig, configuration));
+	},
+	ensureAgentPersisted: () => props.ensureAgentPersisted?.() ?? Promise.resolve(),
+};
+
+// AGENT-1437 scopes the treatment to the standalone agent page. The same
+// component also renders inside the Assistant artifact builder, which must
+// keep the existing outlined button.
+const showPrimaryColorTestButton = computed(
+	() => !props.artifactMode && testButtonPrimaryColorExperiment.isEnabled.value,
+);
+const isTriggerRedesignEnabled = useAgentTriggerRedesignFlag();
 
 const agentInfoPanel = ref<InstanceType<typeof AgentInfoPanel>>();
 const agentTriggersSection = ref<InstanceType<typeof AgentTriggersSection>>();
+
+function onMainTabSelect(tab: AgentBuilderMainTab['value']) {
+	if (tab !== 'evals') {
+		agentTelemetry.trackClickedAgentsTab({
+			agentId: props.agentId,
+			name: tab === 'agent' ? 'build' : tab,
+		});
+	}
+	emit('update:activeMainTab', tab);
+}
 
 function onSetupTaskAction(task: SetupTask) {
 	if (task.id === 'publish-agent') {
@@ -141,18 +231,44 @@ defineExpose({ onSetupTaskAction });
 
 <template>
 	<section
-		:class="[$style.editorColumn, { [$style.embeddedAiBuilding]: props.embeddedAiBuilding }]"
+		:class="[
+			$style.editorColumn,
+			{
+				[$style.embeddedAiBuilding]: props.embeddedAiBuilding,
+				[$style.chatFirst]: props.chatFirst,
+			},
+		]"
 		:aria-label="i18n.baseText('agents.builder.editorColumn.ariaLabel')"
 		data-testid="agent-builder-editor-column"
 	>
 		<div :class="[$style.panelArea, { [$style.preventScroll]: props.preventScroll }]">
 			<div :class="$style.identityHeaderRow" data-testid="agent-builder-identity-header">
-				<AgentIdentityHeader
-					:config="localConfig"
-					:disabled="childrenDisabled"
-					:class="$style.identityHeader"
-					@update:config="emit('update:config', $event)"
-				/>
+				<div :class="$style.identityHeader">
+					<AgentIdentityHeader
+						:class="$style.identityContent"
+						:config="localConfig"
+						:disabled="childrenDisabled"
+						@update:config="emit('update:config', $event)"
+					/>
+					<div :class="$style.identityActions" data-testid="agent-identity-actions">
+						<AgentSetupTasks
+							v-if="tasks && tasks.length > 0"
+							:tasks="tasks"
+							@action="emit('setup-task-action', $event)"
+						/>
+						<AgentTestButton
+							v-if="!props.hidePreviewButton && !isTriggerRedesignEnabled"
+							:disabled-reason="props.previewDisabledReason"
+							:is-runnable="props.agent?.isRunnable === true"
+							:is-preview-open="props.isPreviewOpen"
+							:validation-issues="props.configValidationIssues ?? []"
+							:variant="showPrimaryColorTestButton ? 'solid' : 'outline'"
+							test-id="agent-header-preview-btn"
+							@open-preview="emit('open-preview', 'primary')"
+							@close-preview="emit('close-preview')"
+						/>
+					</div>
+				</div>
 			</div>
 			<div :class="$style.tabsRow" data-testid="agent-tabs-row">
 				<div :class="$style.tabsRule" data-testid="agent-tabs-rule">
@@ -160,59 +276,68 @@ defineExpose({ onSetupTaskAction });
 						:model-value="activeMainTab"
 						:options="mainTabOptions"
 						:class="$style.mainTabs"
+						show-border
 						data-testid="agent-header-tabs"
-						@update:model-value="emit('update:activeMainTab', $event)"
+						@update:model-value="onMainTabSelect"
 					/>
 				</div>
 			</div>
 			<div :class="$style.panelAreaContainer">
 				<AgentBuilderTabPanel v-if="activeMainTab === 'agent'" data-testid="agent-tab-content">
-					<AgentInfoPanel
-						ref="agentInfoPanel"
-						:config="localConfig"
-						:disabled="childrenDisabled"
-						:project-id="projectId"
-						@update:config="(changes, meta) => emit('update:config', changes, meta)"
-						@draft:config="emit('draft:config')"
-					/>
-
-					<AgentPanel
-						:header="i18n.baseText('agents.builder.skills.title')"
-						:description="i18n.baseText('agents.builder.skills.description')"
-						data-testid="agent-skills-panel"
-					>
-						<AgentSkillsSection
-							supports-activation
-							:skills="appliedSkills"
+					<template v-if="!isTriggerRedesignEnabled">
+						<AgentInfoPanel
+							ref="agentInfoPanel"
+							:config="localConfig"
 							:disabled="childrenDisabled"
-							:show-label="false"
-							:validation-issues="configValidationIssues ?? []"
-							@open-skill="emit('open-skill', $event)"
-							@add-skill="emit('add-skill')"
-							@remove-skill="emit('remove-skill', $event)"
-							@toggle-skill="emit('toggle-skill', $event)"
+							:project-id="projectId"
+							@update:config="(changes, meta) => emit('update:config', changes, meta)"
+							@draft:config="emit('draft:config')"
 						/>
-					</AgentPanel>
+
+						<AgentPanel
+							:header="i18n.baseText('agents.builder.skills.title')"
+							:description="i18n.baseText('agents.builder.skills.description')"
+							data-testid="agent-skills-panel"
+						>
+							<AgentSkillsSection
+								:skills="appliedSkills"
+								:disabled="childrenDisabled"
+								:show-label="false"
+								:validation-issues="configValidationIssues ?? []"
+								:outdated-skill-ids="agent?.outdatedSkillIds ?? []"
+								:tools="localConfig?.tools ?? []"
+								@open-skill="emit('open-skill', $event)"
+								@add-skill="emit('add-skill')"
+								@remove-skill="emit('remove-skill', $event)"
+							/>
+						</AgentPanel>
+					</template>
 
 					<AgentPanel
 						:header="i18n.baseText('agents.builder.triggers.title')"
 						:description="i18n.baseText('agents.builder.triggers.description')"
+						data-testid="agent-triggers-panel"
 					>
 						<template #header-actions>
-							<AgentPreviewButton
-								:icon-only="true"
+							<AgentTestButton
+								:disabled-reason="props.previewDisabledReason"
+								:icon-only="!isTriggerRedesignEnabled"
 								:is-runnable="props.agent?.isRunnable === true"
+								:is-preview-open="isTriggerRedesignEnabled && props.isPreviewOpen"
 								:validation-issues="props.configValidationIssues ?? []"
 								test-id="agent-triggers-preview-chat-button"
-								@open-preview="emit('open-preview')"
+								@open-preview="emit('open-preview', 'icon')"
+								@close-preview="emit('close-preview')"
 							/>
 						</template>
 						<AgentTriggersSection
+							:preview-disabled-reason="props.previewDisabledReason"
 							ref="agentTriggersSection"
 							:key="`${projectId}:${agentId}`"
 							:connected-triggers="connectedTriggers"
 							:disabled="childrenDisabled"
 							:agent-id="agentId"
+							:agent-name="localConfig?.name"
 							:project-id="projectId"
 							:is-published="Boolean(agent?.activeVersionId)"
 							:is-runnable="props.agent?.isRunnable === true"
@@ -223,10 +348,10 @@ defineExpose({ onSetupTaskAction });
 							:saved-description="savedDescription"
 							:save-description="saveDescription"
 							:task-refs="localConfig?.tasks ?? []"
-							:personalisation="localConfig?.personalisation ?? agent?.schema?.personalisation"
 							:reload-key="tasksReloadKey"
 							@update:connected-triggers="emit('update:connected-triggers', $event)"
 							@trigger-added="emit('trigger-added', $event)"
+							@trigger-removed="emit('trigger-removed', $event)"
 							@agent-changed="emit('agent-changed')"
 							@toggle-task="emit('toggle-task', $event)"
 							@tasks-changed="emit('tasks-changed')"
@@ -234,9 +359,39 @@ defineExpose({ onSetupTaskAction });
 						/>
 					</AgentPanel>
 
+					<template v-if="isTriggerRedesignEnabled">
+						<AgentInfoPanel
+							ref="agentInfoPanel"
+							:config="localConfig"
+							:disabled="childrenDisabled"
+							:project-id="projectId"
+							@update:config="(changes, meta) => emit('update:config', changes, meta)"
+							@draft:config="emit('draft:config')"
+						/>
+
+						<AgentPanel
+							:header="i18n.baseText('agents.builder.skills.title')"
+							:description="i18n.baseText('agents.builder.skills.description')"
+							data-testid="agent-skills-panel"
+						>
+							<AgentSkillsSection
+								:skills="appliedSkills"
+								:disabled="childrenDisabled"
+								:show-label="false"
+								:validation-issues="configValidationIssues ?? []"
+								:outdated-skill-ids="agent?.outdatedSkillIds ?? []"
+								:tools="localConfig?.tools ?? []"
+								@open-skill="emit('open-skill', $event)"
+								@add-skill="emit('add-skill')"
+								@remove-skill="emit('remove-skill', $event)"
+							/>
+						</AgentPanel>
+					</template>
+
 					<AgentPanel
 						:header="i18n.baseText('agents.builder.capabilities.title')"
 						:description="i18n.baseText('agents.builder.capabilities.description')"
+						data-testid="agent-capabilities-panel"
 					>
 						<AgentCapabilitiesSection
 							supports-activation
@@ -252,10 +407,44 @@ defineExpose({ onSetupTaskAction });
 							:agent-unsaved="agentUnsaved"
 							:sections="['tools', 'subAgents', 'tasks']"
 							@open-tool="emit('open-tool', $event)"
+							@open-skill="emit('open-skill', $event)"
 							@add-tool="emit('add-tool', $event)"
 							@update:config="emit('update:config', $event)"
 							@remove-tool="emit('remove-tool', $event)"
 						/>
+					</AgentPanel>
+
+					<AgentPanel
+						:header="i18n.baseText('agents.builder.guardrails.title')"
+						header-visibility="visually-hidden"
+						data-testid="agent-guardrails-panel"
+					>
+						<AgentGuardrailsSection
+							:config="localConfig"
+							:tools="localConfig?.tools ?? []"
+							:project-id="projectId"
+							:agent-id="agentId"
+							:disabled="childrenDisabled"
+							:validation-issues="configValidationIssues ?? []"
+							:approval-context="approvalDestinationsEnabled ? guardrailApprovalContext : undefined"
+							@update:config="emit('update:config', $event)"
+							@update:budget-config="emit('update:budget-config', $event)"
+						>
+							<template v-if="approvalDestinationsEnabled" #approval>
+								<AgentHitlPanel
+									:agent-id="agentId"
+									:agent-unsaved="agentUnsaved"
+									:is-published="Boolean(agent?.activeVersionId)"
+									:ensure-agent-persisted="ensureAgentPersisted"
+									:config="localConfig"
+									:custom-tools="agent?.tools"
+									:project-id="projectId"
+									:disabled="childrenDisabled"
+									@agent-changed="emit('agent-changed')"
+									@update:config="emit('update:config', $event)"
+								/>
+							</template>
+						</AgentGuardrailsSection>
 					</AgentPanel>
 
 					<AgentMemoryPanel
@@ -272,11 +461,12 @@ defineExpose({ onSetupTaskAction });
 					data-testid="agent-knowledge-tab-content"
 				>
 					<AgentPanel
-						v-if="knowledgeBaseEnabled"
+						v-if="knowledgeBaseEnabled && !isMemoryViewAll"
 						:header="i18n.baseText('agents.builder.files.title')"
 						:description="i18n.baseText('agents.builder.files.titleTooltip')"
 					>
 						<AgentFilesPanel
+							:agent-id="agentId"
 							:files="agentFiles"
 							:disabled="childrenDisabled"
 							:loading="agentFilesLoading"
@@ -287,7 +477,23 @@ defineExpose({ onSetupTaskAction });
 							@delete-file="emit('delete-file', $event)"
 						/>
 					</AgentPanel>
-					<AgentPanel :header="i18n.baseText('agents.builder.knowledge.advanced.title')">
+					<AgentKnowledgeCollectionsPanel
+						v-if="showCollectionsPanel"
+						:project-id="projectId"
+						:agent-id="agentId"
+						:disabled="childrenDisabled"
+					/>
+					<AgentMemoryEntriesPanel
+						v-if="!agentUnsaved"
+						v-model:show-all="isMemoryViewAll"
+						:project-id="projectId"
+						:agent-id="agentId"
+						:disabled="childrenDisabled"
+					/>
+					<AgentPanel
+						v-if="!isMemoryViewAll"
+						:header="i18n.baseText('agents.builder.knowledge.advanced.title')"
+					>
 						<template #header="{ headerId }">
 							<button
 								:id="headerId"
@@ -344,13 +550,6 @@ defineExpose({ onSetupTaskAction });
 					data-testid="agent-settings-tab-content"
 				>
 					<div :class="$style.settingsCards">
-						<AgentBudgetPanel
-							:config="localConfig"
-							:project-id="projectId"
-							:agent-id="agentId"
-							:disabled="childrenDisabled"
-							@update:config="emit('update:budget-config', $event)"
-						/>
 						<AgentSubAgentsPanel
 							:config="localConfig"
 							:disabled="childrenDisabled"
@@ -443,7 +642,8 @@ defineExpose({ onSetupTaskAction });
 	flex-direction: column;
 	background-color: light-dark(var(--background--surface), var(--background));
 	min-height: 0;
-	min-width: var(--agent-builder-editor-min-width, 35rem);
+	min-width: 0;
+	container: agent-editor / inline-size;
 }
 
 .panelArea {
@@ -458,6 +658,14 @@ defineExpose({ onSetupTaskAction });
 	overflow: auto;
 	scrollbar-gutter: stable;
 	@include scrollbar-mixins.hoverable-scroll-bar;
+}
+
+// A container query does not resolve a custom property.
+// 40rem is two 16rem steps plus one 8rem step.
+@container agent-editor (max-width: 40rem) {
+	.panelArea {
+		--agent-builder-content-padding-inline: var(--spacing--sm);
+	}
 }
 
 .preventScroll {
@@ -499,11 +707,32 @@ defineExpose({ onSetupTaskAction });
 }
 
 .identityHeader {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--sm);
+	flex-wrap: wrap;
 	box-sizing: border-box;
 	width: 100%;
 	max-width: var(--agent-builder-content-max-width);
 	margin: 0 auto;
 	padding: var(--spacing--2xl) var(--agent-builder-content-padding-inline) var(--spacing--xl);
+}
+
+.identityContent {
+	flex-basis: var(--spacing--5xl);
+}
+
+.identityActions {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--spacing--sm);
+}
+
+.chatFirst .identityContent {
+	flex-direction: column;
+	text-align: center;
+	gap: var(--spacing--xs);
 }
 
 .tabsRow {
@@ -523,11 +752,6 @@ defineExpose({ onSetupTaskAction });
 
 .mainTabs {
 	width: 100%;
-	border-bottom: var(--border);
-
-	:global([data-test-id='tab-agent'] > *) {
-		padding-left: 0;
-	}
 }
 
 .setupTasks {

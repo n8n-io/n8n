@@ -19,6 +19,7 @@ import { BASE_NODE_SURVEY_URL, VIEWS } from '@/app/constants';
 import NDVSubConnections from '@/features/ndv/panel/components/NDVSubConnections.vue';
 import NodeCredentials from '@/features/credentials/components/NodeCredentials.vue';
 import NodeSettingsHeader from './NodeSettingsHeader.vue';
+import NodeVersionPicker from './NodeVersionPicker.vue';
 import NodeWebhooks from './NodeWebhooks.vue';
 import ParameterInputList from '@/features/ndv/parameters/components/ParameterInputList.vue';
 import AgentNdvInlineControls from '@/features/ndv/agents/components/AgentNdvInlineControls.vue';
@@ -34,17 +35,20 @@ import NodeSettingsInvalidNodeWarning from './NodeSettingsInvalidNodeWarning.vue
 import { useExternalHooks } from '@/app/composables/useExternalHooks';
 import { useInstalledCommunityPackage } from '@/features/settings/communityNodes/composables/useInstalledCommunityPackage';
 import { useNodeCredentialOptions } from '@/features/credentials/composables/useNodeCredentialOptions';
-import { useCredentialSharing } from '@/features/credentials/composables/useCredentialSharing';
 import { useNodeHelpers } from '@/app/composables/useNodeHelpers';
 import {
 	RestrictedNodePanel,
+	RestrictedSubWorkflowCallout,
 	useNodeTypeRestriction,
 } from '@n8n/frontend-module-type-availability-policies';
 import { useNodeSettingsParameters } from '@/features/ndv/settings/composables/useNodeSettingsParameters';
+import { useNodeVersionPickerFlag } from '@/features/ndv/settings/composables/useNodeVersionPickerFlag';
+import { getNodeVersionChoices } from '@/features/ndv/settings/nodeVersionPicker.utils';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { importCurlEventBus } from '@/app/event-bus';
 import { ndvEventBus } from '@/features/ndv/shared/ndv.eventBus';
 import NodeStorageLimitCallout from '@/features/core/dataTable/components/NodeStorageLimitCallout.vue';
+import { usePolicyViolationLabels } from '@/app/composables/usePolicyViolationLabels';
 import { RenameNodeCommand } from '@/app/models/history';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useHistoryStore } from '@/app/stores/history.store';
@@ -70,7 +74,7 @@ import { useGatewayCreditsPromotion } from '@/features/credentials/gatewayCredit
 import GatewayCreditsPromotion from '@/features/credentials/gatewayCreditsPromotion/GatewayCreditsPromotion.vue';
 import { useQuickConnect } from '@/features/credentials/quickConnect/composables/useQuickConnect';
 
-import { N8nBlockUi, N8nIcon, N8nNotice, N8nText } from '@n8n/design-system';
+import { N8nBlockUi, N8nCallout, N8nIcon, N8nNotice, N8nText } from '@n8n/design-system';
 import { useRoute } from 'vue-router';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
@@ -146,6 +150,7 @@ const externalHooks = useExternalHooks();
 const i18n = useI18n();
 const route = useRoute();
 const nodeSettingsParameters = useNodeSettingsParameters();
+const isVersionPickerEnabled = useNodeVersionPickerFlag();
 
 const nodeParameterWrapper = useTemplateRef('nodeParameterWrapper');
 const shouldShowStaticScrollbar = ref(false);
@@ -179,21 +184,35 @@ const hasForeignCredential = computed(() => props.foreignCredentials.length > 0)
 const isHomeProjectTeam = computed(
 	() => currentWorkflow.value?.homeProject?.type === ProjectTypes.Team,
 );
-const isReadOnly = computed(
-	() => props.readOnly || (hasForeignCredential.value && !isHomeProjectTeam.value),
+const isDeprecated = computed(() => Boolean(nodeType.value?.deprecated));
+
+const replacementNodeType = computed(() =>
+	nodeType.value?.replacedByNodeType
+		? nodeTypesStore.getNodeType(nodeType.value.replacedByNodeType)
+		: null,
 );
-const { isEnabled: isCredentialSharingEnabled } = useCredentialSharing();
-/**
- * With credential sharing, the picker stays usable on a node locked by a
- * credential the user cannot use, so they can switch to one they can. The
- * parameters stay locked: editing them while the node runs on the owner's
- * account would let the owner later publish changed logic as themselves.
- */
-const isCredentialPickerReadOnly = computed(() =>
-	isCredentialSharingEnabled.value ? props.readOnly : isReadOnly.value,
+
+const deprecatedNotice = computed(() =>
+	replacementNodeType.value
+		? i18n.baseText('node.deprecatedWithReplacement', {
+				interpolate: { nodeTypeName: replacementNodeType.value.displayName },
+			})
+		: i18n.baseText('node.deprecated'),
+);
+
+const isReadOnly = computed(
+	() =>
+		props.readOnly ||
+		isDeprecated.value ||
+		(hasForeignCredential.value && !isHomeProjectTeam.value),
 );
 const node = computed(() => props.activeNode ?? ndvStore.value.activeNode);
-const { isRestricted, restrictionScope } = useNodeTypeRestriction(() => node.value?.type);
+
+const { labelOf } = usePolicyViolationLabels();
+const canCheckSubWorkflowPolicy = computed(
+	() => !props.readOnly && workflowDocumentStore.value.scopes.includes('workflow:update'),
+);
+const { isRestricted, restriction } = useNodeTypeRestriction(() => node.value?.type);
 
 const nodeType = computed(() =>
 	node.value ? nodeTypesStore.getNodeType(node.value.type, node.value.typeVersion) : null,
@@ -219,6 +238,38 @@ const nodeTypeVersions = computed(() => {
 	return nodeTypesStore.getNodeVersions(node.value.type);
 });
 
+const versionChoices = computed(() => {
+	const { type, typeVersion } = node.value ?? {};
+	if (type === undefined || typeVersion === undefined) return { latest: undefined, listed: [] };
+
+	return getNodeVersionChoices(
+		nodeTypeVersions.value,
+		(version) => nodeTypesStore.getNodeType(type, version)?.hidden === true,
+		typeVersion,
+		nodeType.value?.defaultVersion,
+	);
+});
+
+const showVersionPicker = computed(
+	() =>
+		isVersionPickerEnabled.value &&
+		!props.isEmbeddedInCanvas &&
+		versionChoices.value.listed.length > 1,
+);
+
+const isVersionPickerDisabled = computed(() => isReadOnly.value || isRestricted.value);
+
+const hasNewerVersion = computed(() => {
+	const { latest } = versionChoices.value;
+	return (
+		showVersionPicker.value &&
+		!isVersionPickerDisabled.value &&
+		latest !== undefined &&
+		!!node.value &&
+		node.value.typeVersion < latest
+	);
+});
+
 const latestVersion = computed(() => Math.max(...nodeTypeVersions.value));
 
 const isLatestNodeVersion = computed(
@@ -240,7 +291,7 @@ const executeButtonTooltip = computed(() => {
 });
 
 const nodeVersionTag = computed(() => {
-	if (!nodeType.value || nodeType.value.hidden) {
+	if (!nodeType.value || nodeType.value.hidden || nodeType.value.deprecated) {
 		return i18n.baseText('nodeSettings.deprecated');
 	}
 
@@ -347,7 +398,7 @@ const hasOutputConnection = computed(() => {
 
 const valueChanged = (parameterData: IUpdateInformation) => {
 	// The event bus and the curl import write here too, so hidden inputs alone do not lock the node.
-	if (isRestricted.value) {
+	if (isRestricted.value || isDeprecated.value) {
 		return;
 	}
 
@@ -554,6 +605,12 @@ const ndvAgentConfig = inject(NdvAgentConfigKey, null);
 const isAgentNode = computed(() => isAgentNodeV2(node.value));
 const showAgentNdvControls = computed(() => isAgentNode.value && ndvAgentConfig !== null);
 const agentNdvMode = computed(() => ndvAgentConfig?.mode?.value ?? 'referenced');
+// The inline agent controls read the usable-credentials slice for the agent scope.
+// The slice is last-writer-wins, so a workflow-scoped fetch here would leave the
+// model picker with no credentials and no models.
+const skipNodeCredentialsFetch = computed(
+	() => showAgentNdvControls.value && agentNdvMode.value === 'inline',
+);
 
 const onParameterBlur = (parameterName: string) => {
 	hiddenIssuesInputs.value = hiddenIssuesInputs.value.filter((name) => name !== parameterName);
@@ -609,6 +666,54 @@ const setNodeValues = () => {
 	}
 
 	nodeValuesInitialized.value = true;
+};
+
+const applyNodeVersion = (targetVersion: number) => {
+	const currentNode = node.value;
+	const currentType = nodeType.value;
+	if (!currentNode || !currentType || isVersionPickerDisabled.value) return;
+
+	const targetType = nodeTypesStore.getNodeType(currentNode.type, targetVersion);
+	if (!targetType) return;
+
+	// The store keeps default values, but the helper reads each value as set by the user.
+	const savedParameters = NodeHelpers.getNodeParameters(
+		currentType.properties,
+		currentNode.parameters,
+		false,
+		false,
+		currentNode,
+		currentType,
+	);
+	const { parameters: carriedParameters } = NodeHelpers.carryOverNodeParameters(
+		{ ...currentNode, parameters: savedParameters ?? {} },
+		currentType,
+		targetType,
+		targetVersion,
+	);
+	// Add the default values of the target version, as each parameter edit does.
+	const targetParameters = NodeHelpers.getNodeParameters(
+		targetType.properties,
+		carriedParameters,
+		true,
+		false,
+		{ ...currentNode, typeVersion: targetVersion },
+		targetType,
+	);
+
+	workflowDocumentStore.value.setNodeTypeVersion(
+		currentNode.name,
+		targetVersion,
+		targetParameters ?? carriedParameters,
+	);
+
+	// The node object keeps its identity, so the node watcher does not run.
+	setNodeValues();
+	hiddenIssuesInputs.value = [];
+	nodeHelpers.updateNodeParameterIssuesByName(currentNode.name);
+	nodeHelpers.updateNodeCredentialIssuesByName(currentNode.name);
+	nodeHelpers.updateNodeInputIssuesByName(currentNode.name);
+	openPanel.value = 'params';
 };
 
 const onStopExecution = () => {
@@ -698,7 +803,7 @@ function handleSelectAction(params: INodeParameters) {
 			v-if="isEmbeddedInCanvas && node"
 			:node="node"
 			:selected-tab="openPanel"
-			:read-only="readOnly || isRestricted"
+			:read-only="isReadOnly || isRestricted"
 			:hide-tabs="isRestricted"
 			:node-type="nodeType"
 			:push-ref="pushRef"
@@ -721,14 +826,16 @@ function handleSelectAction(params: INodeParameters) {
 			:node-name="node.name"
 			:node-type="nodeType"
 			:execute-button-tooltip="executeButtonTooltip"
-			:hide-execute="props.hideExecute || !isExecutable || blockUI || !node || !nodeValid"
+			:hide-execute="
+				props.hideExecute || !isExecutable || blockUI || !node || !nodeValid || isDeprecated
+			"
 			:disable-execute="outputPanelEditMode.enabled && !isTriggerNode"
 			:hide-tabs="!nodeValid"
 			:hide-docs="props.hideDocs"
 			:push-ref="pushRef"
+			:has-newer-version="hasNewerVersion"
 			@execute="onNodeExecute"
 			@stop-execution="onStopExecution"
-			@value-changed="valueChanged"
 			@tab-changed="onTabSelect"
 		/>
 
@@ -741,7 +848,7 @@ function handleSelectAction(params: INodeParameters) {
 		<RestrictedNodePanel
 			v-if="node && nodeValid && isRestricted"
 			:node-type-name="nodeType?.displayName ?? node.type"
-			:scope="restrictionScope"
+			:restriction="restriction"
 			:show-replace="!isEmbeddedInCanvas && !readOnly"
 			@replace-node="emit('replaceNode', node.id)"
 		/>
@@ -751,25 +858,38 @@ function handleSelectAction(params: INodeParameters) {
 			ref="nodeParameterWrapper"
 			:class="[
 				'node-parameters-wrapper',
+				'ph-no-capture',
 				shouldShowStaticScrollbar ? 'with-static-scrollbar' : '',
 				extraParameterWrapperClassName ?? '',
 			]"
 			data-test-id="node-parameters"
 			@wheel.capture="emit('captureWheelBody', $event)"
 		>
+			<N8nCallout
+				v-if="isDeprecated"
+				theme="danger"
+				class="mt-xs"
+				data-test-id="node-deprecated-notice"
+			>
+				{{ deprecatedNotice }}
+			</N8nCallout>
 			<N8nNotice
 				v-if="hasForeignCredential && !isHomeProjectTeam"
 				:content="
-					i18n.baseText(
-						isCredentialSharingEnabled
-							? 'nodeSettings.hasForeignCredential.canSwitch'
-							: 'nodeSettings.hasForeignCredential',
-						{ interpolate: { owner: credentialOwnerName } },
-					)
+					i18n.baseText('nodeSettings.hasForeignCredential', {
+						interpolate: { owner: credentialOwnerName },
+					})
 				"
 			/>
 			<FreeAiCreditsCallout />
 			<NodeStorageLimitCallout />
+			<RestrictedSubWorkflowCallout
+				v-if="node"
+				:parent-workflow-id="workflowDocumentStore.workflowId"
+				:node="node"
+				:enabled="canCheckSubWorkflowPolicy"
+				:label-of="labelOf"
+			/>
 			<NodeActionsList
 				v-if="openPanel === 'action'"
 				class="action-tab"
@@ -779,7 +899,7 @@ function handleSelectAction(params: INodeParameters) {
 			<NodeCredentials
 				v-if="openPanel === 'credential'"
 				:node="node"
-				:readonly="isCredentialPickerReadOnly"
+				:readonly="readOnly || isDeprecated"
 				:show-all="true"
 				:hide-issues="hiddenIssuesInputs.includes('credentials')"
 				:hide-ask-assistant="hideCredentialHelp"
@@ -817,8 +937,9 @@ function handleSelectAction(params: INodeParameters) {
 					<NodeCredentials
 						v-if="!isEmbeddedInCanvas && !isDemoPreview"
 						:node="node"
-						:readonly="isCredentialPickerReadOnly"
+						:readonly="readOnly || isDeprecated"
 						:show-all="true"
+						:skip-credentials-fetch="skipNodeCredentialsFetch"
 						:hide-issues="hiddenIssuesInputs.includes('credentials')"
 						:hide-ask-assistant="hideCredentialHelp"
 						@credential-selected="credentialSelected"
@@ -882,7 +1003,16 @@ function handleSelectAction(params: INodeParameters) {
 					@value-changed="valueChanged"
 					@parameter-blur="onParameterBlur"
 				/>
-				<div class="node-version" data-test-id="node-version">
+				<NodeVersionPicker
+					v-if="showVersionPicker"
+					:node-name="nodeType?.displayName ?? ''"
+					:current-version="node.typeVersion"
+					:latest="versionChoices.latest"
+					:versions="versionChoices.listed"
+					:disabled="isVersionPickerDisabled"
+					@update="applyNodeVersion"
+				/>
+				<div v-else class="node-version" data-test-id="node-version">
 					{{
 						i18n.baseText('nodeSettings.nodeVersion', {
 							interpolate: {
@@ -934,7 +1064,7 @@ function handleSelectAction(params: INodeParameters) {
 		margin-top: var(--spacing--xl);
 
 		font-size: var(--font-size--2xs);
-		font-weight: var(--font-weight--bold);
+		font-weight: var(--font-weight--medium);
 		color: var(--color--text--tint-1);
 	}
 }

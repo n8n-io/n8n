@@ -79,7 +79,6 @@ const props = withDefaults(
 		readOnly?: boolean;
 		workflowListEventBus?: EventBus;
 		showOwnershipBadge?: boolean;
-		areTagsEnabled?: boolean;
 		isMcpEnabled?: boolean;
 		isMcpModuleActive?: boolean;
 		canManageInstanceMcp?: boolean;
@@ -90,7 +89,6 @@ const props = withDefaults(
 		readOnly: false,
 		workflowListEventBus: undefined,
 		showOwnershipBadge: false,
-		areTagsEnabled: true,
 		isMcpEnabled: false,
 		isMcpModuleActive: false,
 		canManageInstanceMcp: false,
@@ -183,7 +181,7 @@ const cardBreadcrumbs = computed<PathItem[]>(() => {
 						projectId: props.data.homeProject?.id,
 						folderId: props.data.parentFolder.id,
 					},
-				}).href,
+				}).fullPath,
 			},
 		];
 	}
@@ -526,7 +524,7 @@ async function unpublishWorkflow() {
 		name: WORKFLOW_HISTORY_VERSION_UNPUBLISH,
 		data: {
 			workflowId: props.data.id,
-			versionName: props.data.name,
+			workflowName: props.data.name,
 			eventBus: unpublishEventBus,
 		},
 	});
@@ -688,6 +686,7 @@ const tags = computed(
 			[$style.cardArchived]: data.isArchived,
 		}"
 		data-test-id="workflow-card"
+		hoverable
 		@click="onClick"
 	>
 		<template #header>
@@ -737,11 +736,7 @@ const tags = computed(
 					size="small"
 				/>
 			</span>
-			<span
-				v-if="props.areTagsEnabled && data.tags && data.tags.length > 0"
-				v-show="data"
-				:class="$style.cardTags"
-			>
+			<span v-if="data.tags && data.tags.length > 0" v-show="data" :class="$style.cardTags">
 				<N8nTags
 					:tags="tags"
 					:truncate-at="3"
@@ -821,6 +816,7 @@ const tags = computed(
 					:actions="actions"
 					placement="bottom-end"
 					theme="dark"
+					icon-size="medium"
 					data-test-id="workflow-card-actions"
 					@action="onAction"
 				/>
@@ -833,14 +829,8 @@ const tags = computed(
 @use '@n8n/design-system/css/mixins/breakpoints';
 
 .cardLink {
-	transition: box-shadow 0.3s ease;
-	cursor: pointer;
 	padding: 0;
 	align-items: stretch;
-
-	&:hover {
-		box-shadow: var(--shadow--card-hover);
-	}
 }
 
 .cardHeading {

@@ -6,12 +6,7 @@ import {
 	type WorkflowSharingRole,
 } from '@n8n/permissions';
 import { DataSource, In, Not } from '@n8n/typeorm';
-import type {
-	EntityManager,
-	FindManyOptions,
-	FindOptionsWhere,
-	SelectQueryBuilder,
-} from '@n8n/typeorm';
+import type { EntityManager, FindOptionsWhere, SelectQueryBuilder } from '@n8n/typeorm';
 
 import { BaseRepository } from './base-repository';
 import {
@@ -22,6 +17,7 @@ import type { User } from '../entities';
 import { Project, ProjectRelation, SharedWorkflow } from '../entities';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
 import { chunkIds } from '../utils/chunk-ids';
+import { getWithWorkflowCollections } from '../utils/workflow-collections';
 
 @Service()
 export class SharedWorkflowRepository extends BaseRepository<SharedWorkflow> {
@@ -41,15 +37,22 @@ export class SharedWorkflowRepository extends BaseRepository<SharedWorkflow> {
 		return rows.map(({ workflowId }) => workflowId);
 	}
 
-	async findWorkflowIdsAccessibleToUser(
-		userId: string,
-		workflowRoleSlugs: string[],
-		projectRoleSlugs: string[],
-	): Promise<string[]> {
+	async findWorkflowIdsAccessibleToUser({
+		userId,
+		workflowRoleSlugs,
+		projectRoleSlugs,
+		projectId,
+	}: {
+		userId: string;
+		workflowRoleSlugs: string[];
+		projectRoleSlugs: string[];
+		projectId?: string;
+	}): Promise<string[]> {
 		const rows = await this.find({
 			where: {
 				role: In(workflowRoleSlugs),
 				project: {
+					id: projectId ?? undefined,
 					projectRelations: {
 						userId,
 						role: { slug: In(projectRoleSlugs) },
@@ -182,6 +185,33 @@ export class SharedWorkflowRepository extends BaseRepository<SharedWorkflow> {
 		return new Map(ownerRows.map(({ workflowId, project }) => [workflowId, project]));
 	}
 
+	/** Summary of a workflow owned by the given project, or null when the project does not own it. */
+	async findOwnedWorkflowSummary(
+		projectId: string,
+		workflowId: string,
+	): Promise<{ id: string; name: string; isArchived: boolean } | null> {
+		const row = await this.findOne({
+			where: {
+				projectId,
+				workflowId,
+				role: 'workflow:owner',
+			},
+			relations: { workflow: true },
+			select: {
+				projectId: true,
+				workflowId: true,
+				role: true,
+				workflow: { id: true, name: true, isArchived: true },
+			},
+		});
+		if (!row?.workflow) return null;
+		return {
+			id: row.workflow.id,
+			name: row.workflow.name,
+			isArchived: row.workflow.isArchived,
+		};
+	}
+
 	async findSharingRole(
 		userId: string,
 		workflowId: string,
@@ -231,15 +261,21 @@ export class SharedWorkflowRepository extends BaseRepository<SharedWorkflow> {
 		);
 	}
 
-	async findWithFields(
-		workflowIds: string[],
-		{ select }: Pick<FindManyOptions<SharedWorkflow>, 'select'>,
-	) {
-		return await this.find({
-			where: {
-				workflowId: In(workflowIds),
-			},
-			select,
+	/** Assigns the imported owner. Returns true only for a transfer from another project. */
+	async syncImportedWorkflowOwner(
+		workflowId: string,
+		targetProjectId: string,
+		ctx: OperationContext = {},
+	): Promise<boolean> {
+		return await this.runInTransaction(ctx, async (manager, txCtx) => {
+			const ownerProjectId = await this.getWorkflowOwningProjectId(workflowId, txCtx);
+			if (ownerProjectId === targetProjectId) return false;
+
+			if (ownerProjectId !== undefined) {
+				await this.deleteByIds([workflowId], ownerProjectId, manager);
+			}
+			await this.makeOwner([workflowId], targetProjectId, manager);
+			return ownerProjectId !== undefined;
 		});
 	}
 
@@ -293,6 +329,15 @@ export class SharedWorkflowRepository extends BaseRepository<SharedWorkflow> {
 		}, []);
 
 		return [...new Set(projectIds)];
+	}
+
+	/** Reads one column and no relation. Pass `ctx` inside a transaction. */
+	async getWorkflowOwningProjectId(workflowId: string, ctx: OperationContext = {}) {
+		const row = await this.managerFor(ctx).findOne(SharedWorkflow, {
+			select: { projectId: true },
+			where: { workflowId, role: 'workflow:owner' },
+		});
+		return row?.projectId;
 	}
 
 	/**
@@ -365,22 +410,26 @@ export class SharedWorkflowRepository extends BaseRepository<SharedWorkflow> {
 			em = this.managerFor(ctx),
 		} = options;
 
-		const sharedWorkflow = await em.findOne(SharedWorkflow, {
-			where: {
-				workflowId,
-				...where,
-			},
-			relations: {
-				workflow: {
-					shared: { project: true },
-					tags: includeTags,
-					parentFolder: includeParentFolder,
-					activeVersion: includeActiveVersion,
-				},
-			},
-		});
+		// One statement reads the share the user reaches the workflow through, the workflow, its
+		// one-row relations, shares and tags, so the access check covers all of it.
+		const qb = em
+			.createQueryBuilder(SharedWorkflow, 'sharedWorkflow')
+			.innerJoinAndSelect('sharedWorkflow.workflow', 'workflow')
+			.setFindOptions({ where: { workflowId, ...where } })
+			// Every join has at most one row per share row, so a plain LIMIT picks one share
+			// without the extra DISTINCT query TypeORM runs for `findOne` with joins.
+			.limit(1);
+		if (includeParentFolder) qb.leftJoinAndSelect('workflow.parentFolder', 'parentFolder');
+		if (includeActiveVersion) qb.leftJoinAndSelect('workflow.activeVersion', 'activeVersion');
 
-		const activeVersion = sharedWorkflow?.workflow.activeVersion;
+		const [sharedWorkflow] = await getWithWorkflowCollections(
+			qb,
+			{ shared: { project: true }, tags: includeTags },
+			({ workflow }) => workflow,
+		);
+		if (!sharedWorkflow) return null;
+
+		const activeVersion = sharedWorkflow.workflow.activeVersion;
 		if (activeVersion && publishHistory !== 'none') {
 			activeVersion.workflowPublishHistory =
 				await this.workflowPublishHistoryRepository.findByVersion(
@@ -402,6 +451,8 @@ export class SharedWorkflowRepository extends BaseRepository<SharedWorkflow> {
 		user: User,
 		sharingOptions: {
 			scopes?: Scope[];
+			/** Scopes that grant access without a share. Defaults to workflow read. */
+			globalScopes?: Scope[];
 			projectRoles?: string[];
 			workflowRoles?: string[];
 			isPersonalProject?: boolean;
@@ -412,6 +463,7 @@ export class SharedWorkflowRepository extends BaseRepository<SharedWorkflow> {
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	): SelectQueryBuilder<any> {
 		const {
+			globalScopes,
 			projectRoles,
 			workflowRoles,
 			isPersonalProject,
@@ -444,10 +496,13 @@ export class SharedWorkflowRepository extends BaseRepository<SharedWorkflow> {
 				.where('sw.role = :editorRole', { editorRole: 'workflow:editor' })
 				.andWhere('pr.userId = :subqueryUserId', { subqueryUserId: user.id })
 				.andWhere('pr.role = :projectOwnerRole', { projectOwnerRole: PROJECT_OWNER_ROLE_SLUG });
-		} else if (!hasGlobalScope(user, 'workflow:read')) {
+		} else if (!hasGlobalScope(user, globalScopes ?? ['workflow:read'], { mode: 'allOf' })) {
 			// Standard sharing based on roles (global-scope users need no additional filtering)
 			if (!workflowRoles || !projectRoles) {
 				throw new Error('workflowRoles and projectRoles are required when not using special cases');
+			}
+			if (globalScopes && (workflowRoles.length === 0 || projectRoles.length === 0)) {
+				return subquery.where('1 = 0');
 			}
 
 			subquery

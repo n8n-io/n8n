@@ -1,22 +1,33 @@
 <script setup lang="ts">
+import { ref } from 'vue';
 import type { AgentChatListItem } from '@n8n/api-types';
 
 import type { N8nChatAgentSource } from '../../composables/useAgentTelemetry';
 import SkeletonAgentCard from '@/features/ai/chatHub/components/SkeletonAgentCard.vue';
 import N8nChatAgentCard from './N8nChatAgentCard.vue';
+import N8nChatMakeAvailableModal from './N8nChatMakeAvailableModal.vue';
 
 withDefaults(
 	defineProps<{
 		agents: AgentChatListItem[];
 		loading?: boolean;
 		source: N8nChatAgentSource;
-		/** Puts an n8n Assistant card before the agents. */
-		includeAssistant?: boolean;
 	}>(),
-	{ loading: false, includeAssistant: false },
+	{ loading: false },
 );
 
+const emit = defineEmits<{
+	'agent-made-available': [];
+}>();
+
 const SKELETON_CARD_COUNT = 6;
+
+const agentToMakeAvailable = ref<AgentChatListItem | null>(null);
+
+function onAvailable(): void {
+	agentToMakeAvailable.value = null;
+	emit('agent-made-available');
+}
 </script>
 
 <template>
@@ -30,9 +41,20 @@ const SKELETON_CARD_COUNT = 6;
 			/>
 		</template>
 		<template v-else>
-			<N8nChatAgentCard v-if="includeAssistant" :agent="null" :source="source" />
-			<N8nChatAgentCard v-for="agent in agents" :key="agent.id" :agent="agent" :source="source" />
+			<N8nChatAgentCard
+				v-for="agent in agents"
+				:key="agent.id"
+				:agent="agent"
+				:source="source"
+				@make-available="agentToMakeAvailable = $event"
+			/>
 		</template>
+		<N8nChatMakeAvailableModal
+			v-if="agentToMakeAvailable"
+			:agent="agentToMakeAvailable"
+			@close="agentToMakeAvailable = null"
+			@available="onAvailable"
+		/>
 	</div>
 </template>
 

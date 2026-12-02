@@ -24,7 +24,7 @@ const VISIBLE_NODES_AFTER_COLLAPSED_LOAD = 2;
 test.describe(
 	'Canvas node groups',
 	{
-		annotation: [{ type: 'owner', description: 'Adore' }],
+		annotation: [{ type: 'owner', description: 'Knowledge' }],
 	},
 	() => {
 		let workflowId: string;
@@ -126,7 +126,9 @@ test.describe(
 
 			await n8n.canvas.deselectAll();
 			await n8n.canvas.selectNodes([TRIGGER, 'Set A']);
-			await expect(n8n.canvas.selectionToolbar.root()).toBeHidden();
+			// The toolbar still shows "Add to chat" for this selection while the Assistant is on.
+			await expect(n8n.canvas.selectionToolbar.groupButton()).toBeHidden();
+			await expect(n8n.canvas.selectionToolbar.extractSubWorkflowButton()).toBeHidden();
 		});
 
 		test('keeps a single-node group when one of two members is deleted', async ({ n8n }) => {
@@ -220,7 +222,7 @@ test.describe(
 			n8n,
 		}) => {
 			await n8n.canvas.selectNodes([TRIGGER, 'Set A']);
-			await expect(n8n.canvas.selectionToolbar.root()).toBeHidden();
+			await expect(n8n.canvas.selectionToolbar.extractSubWorkflowButton()).toBeHidden();
 		});
 
 		test('auto-extends the group when a new connection would otherwise invalidate it', async ({
@@ -249,7 +251,7 @@ test.describe(
 test.describe(
 	'Canvas node groups with sticky notes',
 	{
-		annotation: [{ type: 'owner', description: 'Adore' }],
+		annotation: [{ type: 'owner', description: 'Knowledge' }],
 	},
 	() => {
 		test.beforeEach(async ({ n8n }) => {
@@ -370,7 +372,7 @@ test.describe(
 test.describe(
 	'Canvas node groups with multi-output boundary',
 	{
-		annotation: [{ type: 'owner', description: 'Adore' }],
+		annotation: [{ type: 'owner', description: 'Knowledge' }],
 	},
 	() => {
 		test.beforeEach(async ({ n8n }) => {
@@ -400,7 +402,7 @@ test.describe(
 test.describe(
 	'Canvas node groups loaded from API',
 	{
-		annotation: [{ type: 'owner', description: 'Adore' }],
+		annotation: [{ type: 'owner', description: 'Knowledge' }],
 	},
 	() => {
 		test.beforeEach(async ({ n8n }) => {
@@ -418,7 +420,7 @@ test.describe(
 
 test.describe(
 	'Canvas node groups — collapse / expand',
-	{ annotation: [{ type: 'owner', description: 'Adore' }] },
+	{ annotation: [{ type: 'owner', description: 'Knowledge' }] },
 	() => {
 		test.describe('Default state on workflow load', () => {
 			test.beforeEach(async ({ n8n }) => {

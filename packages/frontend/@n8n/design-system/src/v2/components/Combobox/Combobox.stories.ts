@@ -3,7 +3,9 @@ import { computed, onUnmounted, reactive, ref } from 'vue';
 
 import N8nButton from '@n8n/design-system/components/N8nButton/Button.vue';
 import N8nDialog from '@n8n/design-system/components/N8nDialog/Dialog.vue';
+import N8nDialogBody from '@n8n/design-system/components/N8nDialog/DialogBody.vue';
 import N8nDialogClose from '@n8n/design-system/components/N8nDialog/DialogClose.vue';
+import N8nDialogDescription from '@n8n/design-system/components/N8nDialog/DialogDescription.vue';
 import N8nDialogFooter from '@n8n/design-system/components/N8nDialog/DialogFooter.vue';
 import N8nIcon from '@n8n/design-system/components/N8nIcon/Icon.vue';
 import N8nInput from '@n8n/design-system/components/N8nInput';
@@ -318,6 +320,26 @@ export const Items = {
 			},
 		},
 	},
+} satisfies Story;
+
+export const LongList = {
+	name: 'Long list',
+	render: () => ({
+		components: { Combobox },
+		setup() {
+			const items = Array.from({ length: 40 }, (_, index) => ({
+				label: `Option ${index + 1}`,
+				value: `option-${index + 1}`,
+			}));
+			const value = ref<string>();
+			return { items, value };
+		},
+		template: `
+		<div style="${storyContainerStyle}">
+			<Combobox :items="items" v-model="value" placeholder="Search options..." />
+		</div>
+		`,
+	}),
 } satisfies Story;
 
 export const ItemsTypes = {
@@ -917,7 +939,15 @@ const CREATE_FRUIT_VALUE = '__create_fruit__';
 export const WithHeaderAndFooterActions = {
 	name: 'With Header And Footer Actions',
 	render: () => ({
-		components: { Combobox, N8nDialog, N8nDialogFooter, N8nDialogClose, N8nButton },
+		components: {
+			Combobox,
+			N8nDialog,
+			N8nDialogBody,
+			N8nDialogDescription,
+			N8nDialogFooter,
+			N8nDialogClose,
+			N8nButton,
+		},
 		setup() {
 			const value = ref<string | undefined>();
 			const open = ref(false);
@@ -961,9 +991,13 @@ export const WithHeaderAndFooterActions = {
 			<N8nDialog
 				v-model:open="createOpen"
 				header="Create new fruit"
-				description="This action item uses onSelect with preventDefault so it never becomes the Combobox value."
 				size="small"
 			>
+				<N8nDialogBody>
+					<N8nDialogDescription>
+						This action item uses onSelect with preventDefault so it never becomes the Combobox value.
+					</N8nDialogDescription>
+				</N8nDialogBody>
 				<N8nDialogFooter>
 					<N8nDialogClose as-child>
 						<N8nButton label="Cancel" variant="outline" />

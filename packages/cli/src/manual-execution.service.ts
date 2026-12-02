@@ -10,7 +10,8 @@ import {
 	WorkflowExecute,
 	rewireGraph,
 } from 'n8n-core';
-import { NodeHelpers, UserError, createRunExecutionData } from 'n8n-workflow';
+import { NodeHelpers, createRunExecutionData, isTriggerNodeType } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 import type {
 	ExecutionStorageLocation,
 	IExecuteData,
@@ -58,6 +59,7 @@ export class ManualExecutionService {
 		executionId: string,
 		pinData?: IPinData,
 		storedAt: ExecutionStorageLocation = this.storageConfig.modeTag,
+		resumeToken?: string,
 	): PCancelable<IRun> {
 		if (data.triggerToStartFrom?.data && data.startNodes?.length) {
 			this.logger.debug(
@@ -87,7 +89,14 @@ export class ManualExecutionService {
 				waitingExecutionSource = recreatedStack.waitingExecutionSource;
 			}
 
+			const triggerNodeType = workflow.getNode(data.triggerToStartFrom.name)?.type;
 			const executionData = createRunExecutionData({
+				binaryDataAccess: data.binaryDataAccess,
+				startData: {
+					destinationNode: data.destinationNode,
+					triggerNodeType:
+						triggerNodeType && isTriggerNodeType(triggerNodeType) ? triggerNodeType : null,
+				},
 				resultData: {
 					runData,
 					pinData,
@@ -97,11 +106,8 @@ export class ManualExecutionService {
 					waitingExecution,
 					waitingExecutionSource,
 				},
+				resumeToken,
 			});
-
-			if (data.destinationNode) {
-				executionData.startData = { destinationNode: data.destinationNode };
-			}
 
 			const workflowExecute = new WorkflowExecute(
 				additionalData,
@@ -178,7 +184,7 @@ export class ManualExecutionService {
 			const workflowExecute = new WorkflowExecute(
 				additionalData,
 				data.executionMode,
-				undefined,
+				createRunExecutionData({ binaryDataAccess: data.binaryDataAccess, resumeToken }),
 				storedAt,
 			);
 			return workflowExecute.run({
@@ -201,7 +207,7 @@ export class ManualExecutionService {
 			const workflowExecute = new WorkflowExecute(
 				additionalData,
 				data.executionMode,
-				undefined,
+				createRunExecutionData({ binaryDataAccess: data.binaryDataAccess, resumeToken }),
 				storedAt,
 			);
 

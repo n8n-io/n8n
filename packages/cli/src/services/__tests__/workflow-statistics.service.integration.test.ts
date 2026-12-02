@@ -1,4 +1,4 @@
-import { EventService } from '@n8n/backend-services';
+import { EventService, ExecutionLedger } from '@n8n/backend-services';
 import type { Mock } from 'vitest';
 import {
 	getPersonalProject,
@@ -29,7 +29,6 @@ import {
 	type WorkflowExecutionSource,
 } from 'n8n-workflow';
 
-import { INSTANCE_ACTIVATED_SETTINGS_KEY } from '@/services/instance-activation.service';
 import { OwnershipService } from '@/services/ownership.service';
 import { UserService } from '@/services/user.service';
 import { WorkflowStatisticsService } from '@/services/workflow-statistics.service';
@@ -97,11 +96,9 @@ describe('WorkflowStatisticsService', () => {
 		beforeEach(async () => {
 			vi.restoreAllMocks();
 			await testDb.truncate(['WorkflowStatistics', 'WorkflowStatisticsDelta']);
-			// Clear the instance-level milestone settings; without this the first test to reach a
-			// milestone leaves the row behind and every later test silently skips emitting it.
+			// Clear first production failure setting
 			const settingsRepository = Container.get(SettingsRepository);
 			await settingsRepository.delete({ key: 'instance.firstProductionFailure' });
-			await settingsRepository.delete({ key: INSTANCE_ACTIVATED_SETTINGS_KEY });
 		});
 
 		test.each<WorkflowExecuteMode>(['cli', 'retry', 'trigger', 'webhook', 'evaluation'])(
@@ -271,6 +268,26 @@ describe('WorkflowStatisticsService', () => {
 			);
 		});
 
+		test('should not count a run that failed before start', async () => {
+			// ARRANGE
+			const data = createEmptyRunExecutionData();
+			data.resultData.failedBeforeStart = 'startFailed';
+			const runData: IRun = {
+				finished: false,
+				status: 'error',
+				data,
+				mode: 'webhook',
+				startedAt: new Date(),
+				storedAt: 'db',
+			};
+
+			// ACT
+			await completeAndFlush(workflowStatisticsService, workflow, runData);
+
+			// ASSERT
+			expect(await workflowStatisticsRepository.find()).toEqual([]);
+		});
+
 		test('should count user-sourced executions as production', async () => {
 			// ARRANGE
 			const runData: IRun = {
@@ -380,15 +397,6 @@ describe('WorkflowStatisticsService', () => {
 				workflowId: workflow.id,
 				userId: user.id,
 			});
-			const activationRow = await Container.get(SettingsRepository).findByKey(
-				INSTANCE_ACTIVATED_SETTINGS_KEY,
-			);
-			expect(JSON.parse(activationRow!.value)).toEqual({
-				projectId: personalProject.id,
-				workflowId: workflow.id,
-				userId: user.id,
-				timestamp: isPostgres ? expect.any(Number) : runData.startedAt.getTime(),
-			});
 		});
 
 		test('does not update user settings and does not emit first-production-workflow-succeeded for failing executions', async () => {
@@ -465,6 +473,7 @@ describe('WorkflowStatisticsService', () => {
 				settingsRepository,
 				workflowRepositoryNoErrorWorkflows,
 				Container.get(DatabaseConfig),
+				Container.get(ExecutionLedger),
 			);
 			const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
 
@@ -508,6 +517,7 @@ describe('WorkflowStatisticsService', () => {
 				settingsRepository,
 				workflowRepositoryNoErrorWorkflows,
 				Container.get(DatabaseConfig),
+				Container.get(ExecutionLedger),
 			);
 
 			// First failure - this will set the instance.firstProductionFailure setting
@@ -549,6 +559,7 @@ describe('WorkflowStatisticsService', () => {
 				settingsRepository,
 				workflowRepositoryWithErrorWorkflows,
 				Container.get(DatabaseConfig),
+				Container.get(ExecutionLedger),
 			);
 			const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
 
@@ -634,43 +645,6 @@ describe('WorkflowStatisticsService', () => {
 				workflowId: teamWorkflow.id,
 				userId: null,
 			});
-			// The activation row is the only signal here — `userActivated` skips team projects.
-			const activationRow = await Container.get(SettingsRepository).findByKey(
-				INSTANCE_ACTIVATED_SETTINGS_KEY,
-			);
-			expect(JSON.parse(activationRow!.value)).toEqual({
-				projectId: teamProject.id,
-				workflowId: teamWorkflow.id,
-				userId: null,
-				timestamp: expect.any(Number),
-			});
-		});
-
-		test('records the instance activation exactly once, whatever runs next', async () => {
-			// ARRANGE
-			const settingsRepository = Container.get(SettingsRepository);
-			const secondWorkflow = await createWorkflow({}, user);
-			const runData: IRun = {
-				finished: true,
-				status: 'success',
-				data: createEmptyRunExecutionData(),
-				mode: 'internal',
-				startedAt: new Date(),
-				storedAt: 'db',
-			};
-
-			// ACT
-			await completeAndFlush(workflowStatisticsService, workflow, runData);
-			const afterFirst = await settingsRepository.findByKey(INSTANCE_ACTIVATED_SETTINGS_KEY);
-
-			await completeAndFlush(workflowStatisticsService, secondWorkflow, runData);
-
-			// ASSERT — the row still names the *first* workflow, so the second run left it alone
-			expect(afterFirst).not.toBeNull();
-			expect(JSON.parse(afterFirst!.value)).toMatchObject({ workflowId: workflow.id });
-
-			const afterSecond = await settingsRepository.findByKey(INSTANCE_ACTIVATED_SETTINGS_KEY);
-			expect(JSON.parse(afterSecond!.value)).toMatchObject({ workflowId: workflow.id });
 		});
 
 		test('emits instance-first-production-workflow-failed with instance owner for team project', async () => {
@@ -704,6 +678,7 @@ describe('WorkflowStatisticsService', () => {
 				settingsRepository,
 				workflowRepositoryNoErrorWorkflows,
 				Container.get(DatabaseConfig),
+				Container.get(ExecutionLedger),
 			);
 			const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
 
@@ -740,6 +715,7 @@ describe('WorkflowStatisticsService', () => {
 					Container.get(SettingsRepository),
 					workflowRepositoryNoErrorWorkflows,
 					Container.get(DatabaseConfig),
+					Container.get(ExecutionLedger),
 				);
 			};
 
@@ -781,20 +757,6 @@ describe('WorkflowStatisticsService', () => {
 					([eventName]) => eventName === 'instance-first-production-workflow-failed',
 				);
 				expect(failureEvents).toHaveLength(1);
-			});
-
-			test('keeps the first value when the instance activation key is inserted twice', async () => {
-				const settingsRepository = Container.get(SettingsRepository);
-
-				await expect(
-					settingsRepository.insertIfAbsent(INSTANCE_ACTIVATED_SETTINGS_KEY, 'a'),
-				).resolves.toBe(true);
-				await expect(
-					settingsRepository.insertIfAbsent(INSTANCE_ACTIVATED_SETTINGS_KEY, 'b'),
-				).resolves.toBe(false);
-
-				const row = await settingsRepository.findByKey(INSTANCE_ACTIVATED_SETTINGS_KEY);
-				expect(row?.value).toBe('a');
 			});
 		});
 
@@ -1076,6 +1038,7 @@ describe('WorkflowStatisticsService', () => {
 				settingsRepository,
 				workflowRepository,
 				databaseConfig,
+				Container.get(ExecutionLedger),
 			);
 			globalConfig.diagnostics.enabled = true;
 			globalConfig.deployment.type = 'n8n-testing';

@@ -3,8 +3,7 @@ import type { User } from '@n8n/db';
 import { jsonParse } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
-import type { DataTable } from '@/modules/data-table/data-table.entity';
-import type { DataTableService } from '@/modules/data-table/data-table.service';
+import { type DataTable, type DataTableService } from '@n8n/backend-module-data-table';
 
 import { CapturingWriter } from '../../../io/__tests__/utils/capturing-writer';
 import { DataTableExporter } from '../data-table.exporter';
@@ -18,7 +17,7 @@ function makeDataTable(overrides: Partial<DataTable> = {}): DataTable {
 		id: 'dt1',
 		name: 'Customers',
 		projectId: 'proj-1',
-		columns: [{ id: 'col-1', name: 'email', type: 'string', index: 0 }],
+		columns: [{ id: 'col1', name: 'email', type: 'string', index: 0 }],
 		createdAt: new Date(),
 		updatedAt: new Date(),
 		...overrides,
@@ -48,6 +47,28 @@ function makeExporter() {
 }
 
 describe('DataTableExporter', () => {
+	it('keeps Agent and workflow consumers separate when their IDs match', async () => {
+		const { exporter, dataTableService } = makeExporter();
+		dataTableService.findDataTablesByIdsForUser.mockResolvedValue([makeDataTable()]);
+		const agent = { agentId: 'wf-1', projectId: 'proj-1', dataTableId: 'dt1' };
+		const result = await exporter.export({
+			user,
+			writer: new CapturingWriter(),
+			requirements: [agent, makeRequirement(), agent],
+		});
+		expect(result.entries).toHaveLength(1);
+		expect(result.requirements).toEqual([
+			{
+				id: 'dt1',
+				name: 'Customers',
+				usedBy: [
+					{ kind: 'agent', id: 'wf-1' },
+					{ kind: 'workflow', id: 'wf-1' },
+				],
+			},
+		]);
+	});
+
 	describe('empty input', () => {
 		it('returns empty result and writes nothing when given no requirements', async () => {
 			const { exporter, dataTableService } = makeExporter();
@@ -112,7 +133,7 @@ describe('DataTableExporter', () => {
 			expect(parsed).toEqual({
 				id: 'dt1',
 				name: 'Customers',
-				columns: [{ name: 'email', type: 'string', index: 0 }],
+				columns: [{ id: 'col1', name: 'email', type: 'string', index: 0 }],
 			});
 		});
 

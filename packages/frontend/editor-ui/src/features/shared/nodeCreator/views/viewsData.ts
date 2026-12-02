@@ -16,7 +16,6 @@ import {
 	AI_NODE_CREATOR_VIEW,
 	AI_OTHERS_NODE_CREATOR_VIEW,
 	AI_SUBCATEGORY,
-	AI_TRANSFORM_NODE_TYPE,
 	AI_UNCATEGORIZED_CATEGORY,
 	ADD_EMPTY_GROUP_NODE_CREATOR_ITEM,
 	AI_WORKFLOW_TOOL_LANGCHAIN_NODE_TYPE,
@@ -180,9 +179,9 @@ function getEvaluationNode(
 			...evaluationNode,
 			properties: {
 				...evaluationNode.properties,
+				iconColor: 'neutral',
 				defaults: {
 					name: 'Evaluation',
-					color: '#c3c9d5',
 				},
 			},
 		},
@@ -411,9 +410,9 @@ export function TriggerView(_nodes: SimplifiedNodeType[] = []) {
 					displayName: 'When running evaluation',
 					description: 'Run a dataset through your workflow to test performance',
 					icon: 'fa:check-double',
+					iconColor: 'neutral',
 					defaults: {
 						name: 'Evaluation',
-						color: '#c3c9d5',
 					},
 				},
 			}
@@ -530,7 +529,6 @@ export function RegularView(nodes: SimplifiedNodeType[]) {
 		CODE_NODE_TYPE,
 		DATA_TABLE_NODE_TYPE,
 		DATETIME_NODE_TYPE,
-		AI_TRANSFORM_NODE_TYPE,
 	];
 
 	const view: NodeView = {
@@ -552,7 +550,7 @@ export function RegularView(nodes: SimplifiedNodeType[]) {
 				category: CORE_NODES_CATEGORY,
 				properties: {
 					title: TRANSFORM_DATA_SUBCATEGORY,
-					icon: 'pen',
+					icon: 'pencil',
 					sections: [
 						{
 							key: 'popular',
@@ -597,7 +595,7 @@ export function RegularView(nodes: SimplifiedNodeType[]) {
 				category: CORE_NODES_CATEGORY,
 				properties: {
 					title: FLOWS_CONTROL_SUBCATEGORY,
-					icon: 'git-branch',
+					icon: 'flow',
 					sections: [
 						{
 							key: 'popular',
@@ -613,7 +611,7 @@ export function RegularView(nodes: SimplifiedNodeType[]) {
 				category: CORE_NODES_CATEGORY,
 				properties: {
 					title: HELPERS_SUBCATEGORY,
-					icon: 'toolbox',
+					icon: 'briefcase',
 					sections: [
 						{
 							key: 'popular',
@@ -639,7 +637,7 @@ export function RegularView(nodes: SimplifiedNodeType[]) {
 				category: HUMAN_IN_THE_LOOP_CATEGORY,
 				properties: {
 					title: HITL_SUBCATEGORY,
-					icon: 'badge-check',
+					icon: 'user',
 					sections: [
 						{
 							key: 'sendAndWait',
@@ -674,7 +672,7 @@ export function RegularView(nodes: SimplifiedNodeType[]) {
 				type: 'view',
 				properties: {
 					title: i18n.baseText('nodeCreator.triggerHelperPanel.addAnotherTrigger'),
-					icon: 'bolt-filled',
+					icon: 'zap',
 					description: i18n.baseText('nodeCreator.triggerHelperPanel.addAnotherTriggerDescription'),
 				},
 			} satisfies ViewCreateElement,

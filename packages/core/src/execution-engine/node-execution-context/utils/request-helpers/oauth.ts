@@ -26,28 +26,27 @@ import type {
 	IDataObject,
 	IHttpRequestOptions,
 	INode,
+	INodeCredentialsDetails,
 	IOAuth2Options,
 	IRequestOptions,
 	IWorkflowExecuteAdditionalData,
 	WorkflowExecuteMode,
 	Logger as WorkflowLogger,
 } from 'n8n-workflow';
-import {
-	OperationalError,
-	jsonParse,
-	NodeOperationError,
-	UserError,
-	UnexpectedError,
-} from 'n8n-workflow';
+import { jsonParse, NodeOperationError } from 'n8n-workflow';
+import { OperationalError, UserError, UnexpectedError } from '@n8n/errors';
 import type { Token } from 'oauth-1.0a';
 import clientOAuth1 from 'oauth-1.0a';
 import { Stream } from 'stream';
 
+import { getEvalEgressProxy } from '@/execution-engine/eval-mock-helpers';
 import type { IResponseError } from '@/interfaces';
 
 function createOAuth2Client(
 	credentials: OAuth2CredentialData,
 	ssrfBridge?: SsrfBridge,
+	/** Eval simulated-services runs: token requests go through the run's egress proxy. */
+	proxy?: string,
 ): ClientOAuth2 {
 	// Split and trim scopes; empty scope tokens are not RFC 6749-compliant and may be rejected by authorization servers
 	const scopes = credentials.scope
@@ -66,6 +65,7 @@ function createOAuth2Client(
 		ignoreSSLIssues: credentials.ignoreSSLIssues,
 		authentication: credentials.authentication ?? 'header',
 		ssrfBridge,
+		...(proxy ? { proxy } : {}),
 		...(credentials.additionalBodyProperties && {
 			additionalBodyProperties: jsonParse(credentials.additionalBodyProperties, {
 				fallbackValue: {},
@@ -147,7 +147,41 @@ function buildOAuth2ReconnectError(node: INode, credentialsType: string): NodeOp
 	);
 }
 
+/**
+ * Removes a per-user token whose refresh token the provider rejected, so the
+ * next run asks the caller to connect again. A failure here must not hide the
+ * reconnect error, so it is only logged.
+ */
+async function discardRejectedToken(
+	ctx: RefreshOAuth2TokenContext,
+	nodeCredentials: INodeCredentialsDetails,
+): Promise<void> {
+	const rejectedRefreshToken = ctx.token.refreshToken;
+	if (!rejectedRefreshToken) return;
+
+	try {
+		await ctx.additionalData.credentialsHelper.discardRejectedOauthTokenData?.(
+			nodeCredentials,
+			ctx.credentialsType,
+			rejectedRefreshToken,
+			ctx.additionalData,
+		);
+	} catch (error) {
+		ctx.logger.warn(`Could not discard the rejected OAuth2 token for "${ctx.credentialsType}"`, {
+			error,
+		});
+	}
+}
+
 const inFlightRefreshes = new SingleFlightLease<ClientOAuth2Token>();
+
+/**
+ * Whether the node's credential is n8n Connect's: its token comes from the AI gateway for
+ * each execution, and it has no stored credential to refresh it on.
+ */
+function isAiGatewayManaged(node: INode, credentialsType: string): boolean {
+	return node.credentials?.[credentialsType]?.__aiGatewayManaged === true;
+}
 
 async function refreshOrFetchToken(ctx: RefreshOAuth2TokenContext): Promise<ClientOAuth2Token> {
 	const nodeCredentials = ctx.node.credentials?.[ctx.credentialsType];
@@ -188,7 +222,7 @@ async function refreshOrFetchToken(ctx: RefreshOAuth2TokenContext): Promise<Clie
 			currentCredential?.oauthTokenData?.access_token;
 
 		// if the access token value changed, the refresh already happend in another process, so we can just return the new token
-		if (currentAccessToken !== token.accessToken) {
+		if (currentAccessToken && currentAccessToken !== token.accessToken) {
 			return buildSigningToken(
 				token.client,
 				currentCredential?.oauthTokenData as ClientOAuth2TokenData,
@@ -227,6 +261,9 @@ async function refreshOrFetchToken(ctx: RefreshOAuth2TokenContext): Promise<Clie
 			}
 		} catch (error) {
 			if (isRevokedOAuth2GrantError(error)) {
+				if (credentials.grantType !== 'clientCredentials') {
+					await discardRejectedToken(ctx, nodeCredentials);
+				}
 				throw buildOAuth2ReconnectError(node, credentialsType);
 			}
 			throw error;
@@ -245,6 +282,11 @@ async function refreshOrFetchToken(ctx: RefreshOAuth2TokenContext): Promise<Clie
 		// previous token data to ensure it's not lost on refresh.
 		if (!newOAuthTokenData.resource && token.data.resource) {
 			newOAuthTokenData.resource = token.data.resource;
+		}
+
+		// Salesforce requires the instance URL even when the refresh response returns an empty value.
+		if (!newOAuthTokenData.instance_url && token.data.instance_url) {
+			newOAuthTokenData.instance_url = token.data.instance_url;
 		}
 
 		const refreshedTokenData = await decryptOAuth2TokenDataIfConfigured(
@@ -412,7 +454,11 @@ export async function requestOAuth2(
 		throw new UserError('OAuth credentials not connected');
 	}
 
-	const oAuthClient = createOAuth2Client(credentials, additionalData.ssrfBridge);
+	const oAuthClient = createOAuth2Client(
+		credentials,
+		additionalData.ssrfBridge,
+		getEvalEgressProxy(additionalData),
+	);
 
 	let oauthTokenData = credentials.oauthTokenData as ClientOAuth2TokenData;
 	// if it's the first time using the credentials, get the access token and save it into the DB.
@@ -501,7 +547,7 @@ export async function requestOAuth2(
 	 * expiry to be checked first, instead of paying a refresh per missing item.
 	 */
 	const shouldRefreshToken = (status: unknown): boolean => {
-		if (shouldSkipTokenRefresh) return false;
+		if (shouldSkipTokenRefresh || isAiGatewayManaged(node, credentialsType)) return false;
 		if (!isTokenExpiredStatusCode(status, tokenExpiredStatusCode)) return false;
 		if (status === 401 || oAuth2Options?.skipRefreshWhileTokenIsFresh !== true) return true;
 		return !isTokenExpiryInFuture(credentials.oauthTokenData?.n8n_expires_at);
@@ -675,13 +721,26 @@ export async function refreshOAuth2Token(
 	const credentials = (await this.getCredentials(
 		credentialsType,
 	)) as unknown as OAuth2CredentialData;
+	// Nothing to refresh: the node's next request surfaces the gateway's own error.
+	if (isAiGatewayManaged(node, credentialsType)) {
+		return credentials.oauthTokenData as ClientOAuth2TokenData;
+	}
 	if (credentials.grantType === 'authorizationCode' && credentials.oauthTokenData === undefined) {
 		throw new UserError('OAuth credentials not connected');
 	}
 
-	const oAuthClient = createOAuth2Client(credentials, additionalData.ssrfBridge);
-	const oauthTokenData = credentials.oauthTokenData as ClientOAuth2TokenData;
-	const token = buildSigningToken(oAuthClient, oauthTokenData, oAuth2Options);
+	const oAuthClient = createOAuth2Client(
+		credentials,
+		additionalData.ssrfBridge,
+		getEvalEgressProxy(additionalData),
+	);
+	const oauthTokenData = credentials.oauthTokenData as ClientOAuth2TokenData | undefined;
+	// Client-credentials grants acquire their first token through refreshOrFetchToken as well.
+	const token = buildSigningToken(
+		oAuthClient,
+		oauthTokenData ?? { access_token: '', refresh_token: '' },
+		oAuth2Options,
+	);
 
 	const newToken = await refreshOrFetchToken({
 		credentials,

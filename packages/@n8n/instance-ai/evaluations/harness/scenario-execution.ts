@@ -16,6 +16,7 @@ import { attributionForScenario } from './attribution';
 import type { EvalLogger } from './logger';
 import { reseedScenarioTables, type ScenarioSeedContext } from './seed-tables';
 import {
+	throwIfFrameworkIssue,
 	throwIfServerBudgetStop,
 	isTransientExecutionAbort,
 	MAX_EXEC_ATTEMPTS,
@@ -30,6 +31,7 @@ import type {
 	ChecklistResult,
 	ExecutionScenarioResult,
 	ExecutionScenario,
+	TranscriptTurn,
 } from '../types';
 
 const EVAL_DATA_DIR = path.join(__dirname, '..', '..', '.data');
@@ -48,6 +50,15 @@ function slugifyArtifactSegment(value: string, fallback: string): string {
 	return slug.length > 0 ? slug : fallback;
 }
 
+/** What the verifier read. Expectation grading also reads the transcript and
+ *  the expectation texts, so a replay can reproduce it. */
+export interface VerifierInput {
+	checklist: ChecklistItem[];
+	artifact: VerificationArtifact;
+	transcript?: TranscriptTurn[];
+	expectations?: string[];
+}
+
 /** Exported for the agent scenario path — agent-execution.ts writes the same snapshots. */
 export async function writeScenarioVerificationSnapshot(input: {
 	testCaseName: string;
@@ -57,6 +68,8 @@ export async function writeScenarioVerificationSnapshot(input: {
 	result: ChecklistResult | undefined;
 	verificationResults: ChecklistResult[];
 	verifierAttempts: VerifierAttemptDebug[];
+	/** The verifier's exact input, for a replay on another judge model. */
+	verifierInput: VerifierInput;
 	buildTrace?: BuildTrace;
 	logger: EvalLogger;
 	/** --output-dir; falls back to EVAL_DATA_DIR. Concurrent eval children share
@@ -82,6 +95,7 @@ export async function writeScenarioVerificationSnapshot(input: {
 					result: input.result ?? null,
 					verificationResults: input.verificationResults,
 					verifierAttempts: input.verifierAttempts,
+					verifierInput: input.verifierInput,
 					buildTrace: input.buildTrace ?? null,
 				},
 				null,
@@ -281,7 +295,7 @@ async function runScenario(
 			logger,
 		);
 	}
-	// The server reads these tables live, so a read sees the rows and earlier writes.
+	// The server keeps these rows; it fills every other table the workflow uses.
 	const seededDataTableIds = seedContext
 		? (scenario.seedDataTables ?? []).map((table) => seedContext.tableIdsByName[table.name])
 		: undefined;
@@ -293,6 +307,7 @@ async function runScenario(
 		timeoutMs,
 		pinNodes,
 		seededDataTableIds,
+		scenario.description,
 	);
 	// DB write races abort the execution before any node runs and are reported
 	// in-band (success:false), bypassing the throw-based transient retry —
@@ -314,10 +329,12 @@ async function runScenario(
 			timeoutMs,
 			pinNodes,
 			seededDataTableIds,
+			scenario.description,
 		);
 	}
 	// Killed for time, not by the builder — throw so the timeout path classifies it.
 	throwIfServerBudgetStop(evalResult);
+	throwIfFrameworkIssue(evalResult);
 
 	const execMs = Date.now() - execStart;
 
@@ -358,6 +375,7 @@ async function runScenario(
 		result,
 		verificationResults,
 		verifierAttempts: verification.attempts,
+		verifierInput: { checklist: scenarioChecklist, artifact },
 		buildTrace,
 		logger,
 		outputDir,

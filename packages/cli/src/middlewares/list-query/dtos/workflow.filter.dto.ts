@@ -57,6 +57,11 @@ export class WorkflowFilter extends BaseFilter {
 	@Expose()
 	availableInMCP?: boolean;
 
+	@IsBoolean()
+	@IsOptional()
+	@Expose()
+	excludePersonalProjectsOfOthers?: boolean;
+
 	@IsArray()
 	@IsString({ each: true })
 	@IsOptional()
@@ -75,25 +80,6 @@ export class WorkflowFilter extends BaseFilter {
 	@IsOptional()
 	@Expose()
 	executionBlockedBy?: WorkflowExecutionBlockCause[];
-
-	/**
-	 * When `true`, the list is widened to include workflows that the workflow
-	 * identified by `parentWorkflowId` is permitted to call, even if those
-	 * workflows are not directly shared with the requesting user.
-	 */
-	@IsBoolean()
-	@IsOptional()
-	@Expose()
-	includeCallableSubworkflows?: boolean;
-
-	/**
-	 * ID of the workflow that will act as the caller.
-	 * Used together with `includeCallableSubworkflows` to evaluate `callerPolicy`.
-	 */
-	@IsString()
-	@IsOptional()
-	@Expose()
-	parentWorkflowId?: string;
 
 	static async fromString(rawFilter: string) {
 		return await this.toFilter(rawFilter, WorkflowFilter);
