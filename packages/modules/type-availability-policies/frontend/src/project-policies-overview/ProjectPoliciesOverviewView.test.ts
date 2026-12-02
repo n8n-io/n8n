@@ -173,7 +173,8 @@ describe('ProjectPoliciesOverviewView', () => {
 			cell.textContent?.trim(),
 		);
 		expect(labels.filter((label) => label === 'Project policy')).toHaveLength(6);
-		expect(labels.filter((label) => label === 'Instance policy')).toHaveLength(3);
+		// The 3 projects without a policy, and the instance row.
+		expect(labels.filter((label) => label === 'Instance policy')).toHaveLength(4);
 	});
 
 	it('shows the effective counts that the server returned, and the instance counts on its row', async () => {
@@ -240,10 +241,21 @@ describe('ProjectPoliciesOverviewView', () => {
 		expect(push).toHaveBeenCalledWith({ name: INSTANCE_POLICY_VIEW });
 	});
 
-	it('offers Delete policy only for a project that has its own policy', async () => {
-		const { container, findByText, queryByText } = await renderLoaded();
+	it('offers Delete policy as available only for a project that has its own policy', async () => {
+		const { container, findByText } = await renderLoaded();
 
 		await openMenu(rowOf(container, 'People Ops'));
+		await findByText('Edit policy');
+		expect((await findByText('Delete policy')).closest('[role="menuitem"]')).toHaveAttribute(
+			'aria-disabled',
+			'true',
+		);
+	});
+
+	it('has no Delete policy item in the menu of the instance row', async () => {
+		const { container, findByText, queryByText } = await renderLoaded();
+
+		await openMenu(rowOf(container, 'Global instance policy'));
 		await findByText('Edit policy');
 		expect(queryByText('Delete policy')).not.toBeInTheDocument();
 	});
@@ -287,7 +299,7 @@ describe('ProjectPoliciesOverviewView', () => {
 
 		await fireEvent.click(getByRole('checkbox', { name: 'Select Finance Automation' }));
 		await fireEvent.click(getByRole('checkbox', { name: 'Select Marketing' }));
-		await fireEvent.click(getByRole('button', { name: 'Delete policies' }));
+		await fireEvent.click(getByRole('button', { name: 'Delete' }));
 		const confirm = await findConfirm();
 		expect(confirm).toHaveTextContent('Delete 2 project policies?');
 
@@ -301,15 +313,24 @@ describe('ProjectPoliciesOverviewView', () => {
 				message: 'The projects follow the instance policy again.',
 			}),
 		);
-		await waitFor(() =>
-			expect(queryByRole('button', { name: 'Delete policies' })).not.toBeInTheDocument(),
-		);
+		await waitFor(() => expect(queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument());
 	});
 
-	it('does not let the admin select a project without a policy', async () => {
-		const { getByRole } = await renderLoaded();
+	it('has a checkbox only for a project that has its own policy', async () => {
+		const { getByRole, queryByRole } = await renderLoaded();
 
-		expect(getByRole('checkbox', { name: 'Select People Ops' })).toBeDisabled();
+		expect(getByRole('checkbox', { name: 'Select Finance Automation' })).toBeInTheDocument();
+		expect(queryByRole('checkbox', { name: 'Select People Ops' })).not.toBeInTheDocument();
+	});
+
+	it('selects every project that has a policy with the checkbox in the header', async () => {
+		const { getByRole, getAllByText } = await renderLoaded();
+
+		await fireEvent.click(getByRole('checkbox', { name: 'Select all rows on this page' }));
+
+		// The bar and its live region both say it.
+		expect(getAllByText('6 rows selected').length).toBeGreaterThan(0);
+		expect(getByRole('checkbox', { name: 'Select Finance Automation' })).toBeChecked();
 	});
 
 	it('names the policies that did not delete, keeps them selected and reloads on a stale version', async () => {
@@ -323,7 +344,7 @@ describe('ProjectPoliciesOverviewView', () => {
 
 		await fireEvent.click(getByRole('checkbox', { name: 'Select Finance Automation' }));
 		await fireEvent.click(getByRole('checkbox', { name: 'Select Marketing' }));
-		await fireEvent.click(getByRole('button', { name: 'Delete policies' }));
+		await fireEvent.click(getByRole('button', { name: 'Delete' }));
 		const confirm = await findConfirm();
 		await fireEvent.click(within(confirm).getByRole('button', { name: 'Delete policies' }));
 
@@ -430,7 +451,7 @@ describe('ProjectPoliciesOverviewView', () => {
 	it('goes back to the policies landing page', async () => {
 		const { getByRole } = await renderLoaded();
 
-		await fireEvent.click(getByRole('button', { name: /Policies/ }));
+		await fireEvent.click(getByRole('button', { name: /Node and credential policies/ }));
 
 		expect(push).toHaveBeenCalledWith({ name: POLICIES_LANDING_VIEW });
 	});

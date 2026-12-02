@@ -23,7 +23,6 @@ import { useProjectPolicies } from '../composables/useProjectPolicies';
 import AddProjectPolicyDialog from '../policies-landing/AddProjectPolicyDialog.vue';
 import { deleteProjectPolicy } from '../type-availability-policies.api';
 import {
-	INSTANCE_POLICY_DOCS_URL,
 	INSTANCE_POLICY_VIEW,
 	POLICIES_LANDING_VIEW,
 	PROJECT_POLICY_VIEW,
@@ -121,7 +120,7 @@ const confirmMessage = computed(() => {
 
 const confirmAction = computed(() =>
 	pendingDelete.value?.bulk
-		? i18n.baseText('typeAvailabilityPolicies.projectsOverview.bulk.action')
+		? i18n.baseText('typeAvailabilityPolicies.projectsOverview.bulk.confirmAction')
 		: i18n.baseText('typeAvailabilityPolicies.projectsOverview.delete.action'),
 );
 
@@ -238,16 +237,38 @@ onMounted(() => {
 <template>
 	<N8nSettingsLayout
 		show-back
-		:back-label="i18n.baseText('typeAvailabilityPolicies.backToPolicies')"
+		:back-label="i18n.baseText('typeAvailabilityPolicies.landing.title')"
 		:class="$style.layout"
 		data-test-id="project-policies-overview-view"
 		@back="onBack"
 	>
-		<N8nSettingsPageHeader
-			:title="i18n.baseText('typeAvailabilityPolicies.projectsOverview.title')"
-			:description="i18n.baseText('typeAvailabilityPolicies.projectsOverview.description')"
-			:docs-url="INSTANCE_POLICY_DOCS_URL"
-		/>
+		<div :class="$style.header">
+			<N8nSettingsPageHeader
+				:class="$style.headerText"
+				:title="i18n.baseText('typeAvailabilityPolicies.projectsOverview.title')"
+				:description="i18n.baseText('typeAvailabilityPolicies.projectsOverview.description')"
+				:show-docs-link="false"
+			/>
+			<N8nTooltip v-if="projects" :disabled="canAdd">
+				<template #content>
+					{{
+						projects.length === 0
+							? i18n.baseText('typeAvailabilityPolicies.landing.projects.noTeamProjects')
+							: i18n.baseText('typeAvailabilityPolicies.landing.projects.allHavePolicy')
+					}}
+				</template>
+				<N8nButton
+					variant="outline"
+					size="large"
+					icon="plus"
+					:disabled="!canAdd"
+					data-test-id="project-policies-add"
+					@click="onAdd"
+				>
+					{{ i18n.baseText('typeAvailabilityPolicies.landing.projects.add') }}
+				</N8nButton>
+			</N8nTooltip>
+		</div>
 		<template v-if="projects && instance">
 			<ProjectPoliciesTable
 				v-model:selection="selection"
@@ -255,29 +276,7 @@ onMounted(() => {
 				:instance="instance"
 				@edit="onEdit"
 				@delete="(project) => askToDelete([project], false)"
-			>
-				<template #toolbar-end>
-					<N8nTooltip :disabled="canAdd">
-						<template #content>
-							{{
-								projects.length === 0
-									? i18n.baseText('typeAvailabilityPolicies.landing.projects.noTeamProjects')
-									: i18n.baseText('typeAvailabilityPolicies.landing.projects.allHavePolicy')
-							}}
-						</template>
-						<N8nButton
-							variant="solid"
-							size="large"
-							icon="plus"
-							:disabled="!canAdd"
-							data-test-id="project-policies-add"
-							@click="onAdd"
-						>
-							{{ i18n.baseText('typeAvailabilityPolicies.landing.projects.add') }}
-						</N8nButton>
-					</N8nTooltip>
-				</template>
-			</ProjectPoliciesTable>
+			/>
 			<PolicySelectionBar :count="selection.length" :busy="deleting" @clear="selection = []">
 				<template #actions>
 					<!-- Not `loading`: it disables the native button, which loses the keyboard focus. -->
@@ -326,7 +325,24 @@ onMounted(() => {
 <style lang="scss" module>
 @use '../settings-subpage';
 
+/* Doubled to win over the layout's own rules: the table needs the full page width. */
+.layout.layout {
+	--settings-content--max-width: none;
+}
+
 .layout {
 	@include settings-subpage.layout;
+}
+
+.header {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: var(--spacing--lg);
+}
+
+.headerText {
+	flex: 1;
+	min-width: 0;
 }
 </style>
