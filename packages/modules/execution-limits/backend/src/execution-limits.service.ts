@@ -378,7 +378,8 @@ export class ExecutionLimitsService {
 
 	/**
 	 * Sets the own limits of a team project, with no named policy. It replaces the named policy
-	 * that the project has. The maximum cannot be above the instance limit.
+	 * that the project has. A new maximum cannot be above the instance limit. A period change
+	 * is accepted when the maximum is already above it.
 	 */
 	async setOwnProjectLimits(
 		projectId: string,
@@ -392,9 +393,11 @@ export class ExecutionLimitsService {
 		return await this.notFoundIfProjectWasDeleted(
 			async () =>
 				await this.commit(updatedBy, loginId, async (ctx, settings) => {
-					rejectAboveInstanceLimit(valid, settings);
 					const before = await this.policyRepository.findProjectPolicies(ctx, [projectId]);
 					const own = before.find(({ name }) => name === null);
+					if (valid.maxExecutions !== own?.maxExecutions) {
+						rejectAboveInstanceLimit(valid, settings);
+					}
 					const content = { name: null, ...valid };
 					const policy: Policy = { id: own?.policyId ?? uuidv7(), ...content };
 					if (own) {

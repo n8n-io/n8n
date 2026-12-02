@@ -938,6 +938,19 @@ describe('ExecutionLimitsService', () => {
 			expect(await policyRows()).toEqual([]);
 		});
 
+		it('allows a period change when the own maximum is already above a lowered instance limit', async () => {
+			const project = await createTeamProject();
+			const own = await service.setOwnProjectLimits(project.id, limits, USER_ID);
+			await service.updateSettings({ instanceMaxExecutions: 10 }, USER_ID);
+
+			await expect(
+				service.setOwnProjectLimits(project.id, { ...limits, periodUnit: 'day' }, USER_ID),
+			).resolves.toEqual({ ...own, periodUnit: 'day' });
+			await expect(
+				service.setOwnProjectLimits(project.id, { ...limits, maxExecutions: 21 }, USER_ID),
+			).rejects.toThrow(BadRequestError);
+		});
+
 		describe('a project with own limits and a named policy', () => {
 			const oldOwn = { name: null, periodUnit: 'month' as const, maxExecutions: 50 };
 			const seed = async () => {
