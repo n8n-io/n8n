@@ -36,8 +36,8 @@ stores outputs and derives inputs.
    ran, and its position among the recorded steps of that round. A retried step runs its node
    again, so each attempt keeps its own recorded steps. A run that ends with outputs has a round
    number too, although it writes no round row. The engine sets the position from the order of the
-   recorded runs in the step result. A recorded step stores the attempt in the `attempt` column.
-   These are the columns that key a spawned step
+   recorded runs in the step result. A recorded step stores the attempt in the `attempt` column,
+   which every step has. The other key columns are those that key a spawned step
    (ADR-20261123-store-rounds-in-their-own-table-and-spawned-steps-with-the-graph-steps, decision
    3). So the step table has no column that only a recorded step uses.
 3. **A recorded step stores outputs only.** For a chat model, that is the LLM response with its
@@ -81,8 +81,11 @@ stores outputs and derives inputs.
   give the second run its own round number.
 - The check constraint on the step table covers the third kind.
 - Recorded steps are deleted with their execution, as all step rows are.
-- A step that fails, is cancelled or is retried keeps the recorded steps of each run. The read
-  path shows the recorded steps of the step's current attempt. A token total can sum all of them.
+- A step that fails, is cancelled or is retried keeps the recorded steps of each run. A retry
+  applies to one round (ADR-20261123-steps-declare-actions-that-the-engine-runs-as-steps,
+  decision 8), so the attempts of one step can differ from round to round. For each round, the
+  read path shows the recorded steps of the latest attempt that ran it. A token total can sum all
+  of them.
 
 ## Links
 
