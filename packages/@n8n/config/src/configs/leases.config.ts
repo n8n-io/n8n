@@ -19,13 +19,19 @@ export class LeasesConfig {
 	renewSeconds: number = 5;
 
 	/**
+	 * The fraction by which each wait between renewals varies at random in either direction, as a number from 0 up to but not including 1. For example, 0.1 turns a 5 second interval into a wait between 4.5 and 5.5 seconds, so instances don't renew at the same time. Set to 0 to renew at exact intervals.
+	 */
+	@Env('N8N_LEASES_RENEW_JITTER_RATIO', jitterRatioSchema)
+	renewJitterRatio: number = 0.1;
+
+	/**
 	 * How long before a lease expires, in seconds, that an instance treats it as lost, as a whole number from 1 to 2147483. The lease length must be at least three times the renewal interval plus this margin. n8n checks this rule when you enable the `durable-leases` module (`N8N_ENABLED_MODULES=durable-leases`) and doesn't start if the values break it.
 	 */
 	@Env('N8N_LEASES_MARGIN_SECONDS', leaseSecondsSchema)
 	marginSeconds: number = 5;
 
 	/**
-	 * How often an instance looks for unclaimed leases to take, in milliseconds, as a whole number from 1 to 1000000000. The actual wait varies at random by `N8N_LEASES_CLAIM_POLL_JITTER_RATIO`. If you enable the `durable-leases` module (`N8N_ENABLED_MODULES=durable-leases`), n8n doesn't start when this interval is longer than the renewal interval.
+	 * How often an instance looks for unclaimed leases to take, in milliseconds, as a whole number from 1 to 1000000000. The actual wait varies at random by `N8N_LEASES_CLAIM_POLL_JITTER_RATIO`. If you enable the `durable-leases` module (`N8N_ENABLED_MODULES=durable-leases`), n8n doesn't start when the longest claim poll wait is longer than the shortest renewal wait.
 	 */
 	@Env('N8N_LEASES_CLAIM_POLL_MS', positiveIntSchema.max(1_000_000_000))
 	claimPollMs: number = 2000;

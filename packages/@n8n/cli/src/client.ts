@@ -5,10 +5,15 @@ import type {
 	ImportPackageSelectionRequestDto,
 } from '@n8n/api-types/dist/dto/packages/import-package-request.dto';
 import type { ImportResultDto } from '@n8n/api-types/dist/dto/packages/import-result.dto';
-import type { PromotionMissingProject } from '@n8n/api-types/dist/dto/promotions/promotion-apply-check.dto';
+import type {
+	PromotionDependencyWarning,
+	PromotionMissingDependency,
+	PromotionMissingProject,
+} from '@n8n/api-types/dist/dto/promotions/promotion-apply-check.dto';
 import type {
 	PromotionInstanceApplyPreview,
 	PromotionPreview,
+	PromotionPromoteCheck,
 } from '@n8n/api-types/dist/dto/promotions/promotion-preview.dto';
 import type { CreateProjectPublicDto } from '@n8n/api-types/dist/dto/project/project-public.dto';
 import { N8N_CLIENT_HEADER, N8N_CLIENT_N8N_CLI } from '@n8n/constants';
@@ -42,6 +47,7 @@ export type ExportPackageFields = Partial<ExportPackageRequestDto>;
 
 /** True per-entity counts of what ended up in an exported package. */
 export interface ExportPackageCounts {
+	preferences?: number;
 	/** Older servers can omit Agent and project counts. */
 	agents?: number;
 	projects?: number;
@@ -145,6 +151,11 @@ export interface PromotionApplyCheck {
 	accessRequirements: Array<Record<string, unknown>>;
 	conflicts: Array<Record<string, unknown>>;
 	warnings: Array<Record<string, unknown>>;
+	/**
+	 * What the applied workflows use and this instance cannot give them after the Apply.
+	 * An older server does not send it.
+	 */
+	missingDependencies?: PromotionMissingDependency[];
 }
 
 /** A team project that a full Apply deletes, because the package does not hold it. */
@@ -170,7 +181,13 @@ export type ApplyPackageResult =
 	| (ApplyPackageIdentity & { status: 'source-changed' })
 	| (ApplyPackageIdentity & { status: 'preview-changed' });
 
-export type { PromotionInstanceApplyPreview, PromotionPreview };
+export type {
+	PromotionDependencyWarning,
+	PromotionInstanceApplyPreview,
+	PromotionMissingDependency,
+	PromotionPreview,
+	PromotionPromoteCheck,
+};
 
 /** A repository that the token of a Git host provider can access. */
 export interface PromotionRepository {
@@ -473,6 +490,10 @@ export class N8nClient {
 
 	async promotePackage(id: string, body: { commitMessage?: string; force?: boolean }) {
 		return await this.post<PromotePackageResult>(`/promotions/environments/${id}/promote`, body);
+	}
+
+	async getPromoteCheck(id: string) {
+		return await this.get<PromotionPromoteCheck>(`/promotions/environments/${id}/promote/check`);
 	}
 
 	async listInstanceApplyChanges(id: string) {
@@ -820,6 +841,9 @@ export class N8nClient {
 	async exportPackage(fields: ExportPackageFields): Promise<ExportPackageResult> {
 		// Empty collections are dropped so the API's per-field "at least one" rule isn't tripped.
 		const body: ExportPackageFields = {};
+		if (fields.preferenceIds?.length) body.preferenceIds = fields.preferenceIds;
+		if (fields.includePreferences !== undefined)
+			body.includePreferences = fields.includePreferences;
 		if (fields.agentIds?.length) body.agentIds = fields.agentIds;
 		if (fields.workflowIds?.length) body.workflowIds = fields.workflowIds;
 		if (fields.folderIds?.length) body.folderIds = fields.folderIds;
@@ -861,6 +885,8 @@ export class N8nClient {
 	): Promise<ImportResultDto> {
 		const form = new FormData();
 		form.append('package', new Blob([new Uint8Array(file.buffer)]), file.filename);
+		if (fields.deletedPreferenceIds !== undefined)
+			form.append('deletedPreferenceIds', JSON.stringify(fields.deletedPreferenceIds));
 		for (const [key, value] of Object.entries(fields)) {
 			if (typeof value === 'string' && value !== '') form.append(key, value);
 		}
@@ -877,6 +903,7 @@ export class N8nClient {
 		form.append('package', new Blob([new Uint8Array(file.buffer)]), file.filename);
 		const stringFields: Record<string, string | undefined> = {
 			selectedProjectId: fields.selectedProjectId,
+			preferenceConflictPolicy: fields.preferenceConflictPolicy,
 			conflictPolicy: fields.conflictPolicy,
 			idPolicy: fields.idPolicy,
 			overwriteDeletionPolicy: fields.overwriteDeletionPolicy,
@@ -886,6 +913,10 @@ export class N8nClient {
 		}
 		// The endpoint expects ID arrays encoded as JSON in multipart text fields.
 		form.append('selectedWorkflowIds', JSON.stringify(fields.selectedWorkflowIds));
+		if (fields.selectedPreferenceIds !== undefined)
+			form.append('selectedPreferenceIds', JSON.stringify(fields.selectedPreferenceIds));
+		if (fields.deletedPreferenceIds !== undefined)
+			form.append('deletedPreferenceIds', JSON.stringify(fields.deletedPreferenceIds));
 		if (fields.deletedWorkflowIds !== undefined) {
 			form.append('deletedWorkflowIds', JSON.stringify(fields.deletedWorkflowIds));
 		}

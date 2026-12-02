@@ -70,6 +70,7 @@ describe('LeaseSessionManager', () => {
 			kind: 'test-kind',
 			leaseSeconds: LEASE_SECONDS,
 			renewSeconds: RENEW_SECONDS,
+			renewJitterRatio: 0.1,
 			marginSeconds: MARGIN_SECONDS,
 			hostId: 'host-1',
 			bootId: 'boot-1',

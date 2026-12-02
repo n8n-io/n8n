@@ -16,7 +16,7 @@ describe('dbNowLiteral', () => {
 });
 
 describe('dbClockNowLiteral', () => {
-	it('reads the statement time at millisecond precision on postgres', () => {
+	it('reads the time of evaluation at millisecond precision on postgres', () => {
 		expect(dbClockNowLiteral(true)).toBe('clock_timestamp()::timestamptz(3)');
 	});
 

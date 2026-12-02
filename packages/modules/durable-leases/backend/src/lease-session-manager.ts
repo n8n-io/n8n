@@ -20,6 +20,7 @@ export interface LeaseSessionManagerDeps {
 	kind: string;
 	leaseSeconds: number;
 	renewSeconds: number;
+	renewJitterRatio: number;
 	marginSeconds: number;
 	hostId: string;
 	bootId: string;
@@ -50,8 +51,6 @@ interface ClockReading {
 }
 
 const WATCHDOG_INTERVAL_MS = 100;
-
-const BEAT_JITTER = 0.1;
 
 export class LeaseSessionManager {
 	private currentId: string | undefined;
@@ -216,7 +215,7 @@ export class LeaseSessionManager {
 
 	private scheduleBeat(): void {
 		if (this.stopped) return;
-		const jitter = 1 + (Math.random() * 2 - 1) * BEAT_JITTER;
+		const jitter = 1 + (Math.random() * 2 - 1) * this.deps.renewJitterRatio;
 		this.beatTimer = setTimeout(
 			() => {
 				this.beatTimer = undefined;

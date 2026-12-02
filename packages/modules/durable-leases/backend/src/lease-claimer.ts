@@ -27,7 +27,6 @@ export interface LeaseClaimerDeps {
 		| 'claimBatch'
 		| 'backoffBaseSeconds'
 		| 'backoffMaxSeconds'
-		| 'renewSeconds'
 	>;
 	leases: LeaseRepository;
 	kinds: LeaseKindRepository;
@@ -60,13 +59,11 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	private pollTimer: NodeJS.Timeout | undefined;
 
-	private claimNotBefore = 0;
+	private pollInFlight: Promise<void> | undefined;
 
 	constructor(private readonly deps: LeaseClaimerDeps) {}
 
 	onSessionStarted(_sessionId: string): void {
-		// A new session waits one renewal interval before it claims, because its view of the live sessions is new.
-		this.claimNotBefore = this.deps.clock.monotonicMs() + this.deps.config.renewSeconds * 1000;
 		if (this.stopped || this.polling) return;
 		this.polling = true;
 		this.schedulePoll();
@@ -81,7 +78,8 @@ export class LeaseClaimer implements LeaseSessionListener {
 		clearTimeout(this.pollTimer);
 		this.pollTimer = undefined;
 		for (const lease of this.heldLeasesByKey.values()) lease.abort('shutdown');
-		await Promise.all(this.holdersInFlight);
+		// The session manager stops after this, so no claim transaction may still be open.
+		await Promise.all([this.pollInFlight, ...this.holdersInFlight]);
 	}
 
 	private schedulePoll(): void {
@@ -90,7 +88,10 @@ export class LeaseClaimer implements LeaseSessionListener {
 		const jitter = 1 + (Math.random() * 2 - 1) * this.deps.config.claimPollJitterRatio;
 		this.pollTimer = setTimeout(() => {
 			this.pollTimer = undefined;
-			void this.pollLoop().finally(() => this.schedulePoll());
+			this.pollInFlight = this.pollLoop().finally(() => {
+				this.pollInFlight = undefined;
+				this.schedulePoll();
+			});
 		}, this.deps.config.claimPollMs * jitter);
 	}
 
@@ -107,7 +108,6 @@ export class LeaseClaimer implements LeaseSessionListener {
 		const { kind, config, leases, kinds, sessions, txRunner, session, metrics } = this.deps;
 		const sessionId = session.currentSessionId;
 		if (sessionId === undefined) return false;
-		if (this.deps.clock.monotonicMs() < this.claimNotBefore) return false;
 
 		const filter = this.claimableFilter(sessionId);
 		if (!(await leases.hasClaimableWithoutLocking(filter, {}))) {
@@ -192,7 +192,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 		try {
 			await hold(lease);
 		} catch (error) {
-			logger.debug('Lease holder failed', { kind, key: lease.key, error });
+			logger.warn('Lease holder failed', { kind, key: lease.key, error });
 		}
 		try {
 			await leases.releaseIfStillHeld(lease.fence, {});
