@@ -236,15 +236,18 @@ export class AgentBackgroundJobRepository extends BaseRepository<AgentBackground
 		];
 	}
 
-	async findUnconsumedSettledApprovals(parent?: { runId: string; agentId: string }): Promise<
-		AgentBackgroundJob[]
-	> {
+	async findUnconsumedSettledApprovals(
+		parent?: { runId: string; agentId: string } | { threadId: string },
+	): Promise<AgentBackgroundJob[]> {
 		return await this.find({
 			where: {
 				kind: 'approval',
 				status: In(['completed', 'failed', 'cancelled']),
 				notifiedAt: IsNull(),
-				...(parent ? { parentRunId: parent.runId, parentAgentId: parent.agentId } : {}),
+				...(parent &&
+					('threadId' in parent
+						? { parentThreadId: parent.threadId }
+						: { parentRunId: parent.runId, parentAgentId: parent.agentId })),
 			},
 		});
 	}

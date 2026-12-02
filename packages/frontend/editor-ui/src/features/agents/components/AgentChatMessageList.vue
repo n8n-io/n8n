@@ -100,6 +100,8 @@ const props = defineProps<{
 	thinkingLabel?: string;
 	/** Replaces the generic "Session stopped" of a stopped turn. The Assistant sets it. */
 	stoppedLabel?: string;
+	/** The chat runs in test mode. */
+	testRun?: boolean;
 	/** The open card that the panel shows in place of the composer. */
 	dockedToolCallId?: string;
 }>();
@@ -743,6 +745,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:dismissed-tool-call-ids="dismissedFixToolCallIds"
 						:execution-id="group.executionId"
 						:host-events="getGroupHostEventItems(group.id).toolCalls"
+						:test-run="testRun"
 						@fix-with-assistant="onFixWithAssistant(group, $event)"
 					/>
 					<div
@@ -901,6 +904,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:dismissed-tool-call-ids="dismissedFixToolCallIds"
 						:execution-id="group.message.executionId"
 						:host-events="getGroupHostEventItems(group.id).toolCalls"
+						:test-run="testRun"
 						@fix-with-assistant="onFixWithAssistant(group, $event)"
 					/>
 					<div

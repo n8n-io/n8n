@@ -9,6 +9,7 @@ import { UserError } from '@n8n/errors';
 import { CredentialsService } from '@/credentials/credentials.service';
 import { TtlMap } from '@/utils/ttl-map';
 
+import { AgentGoalBasedFlagGate, type AgentGoalBasedFlags } from './agent-goal-based-flag-gate';
 import {
 	hashAgentSandboxPrincipal,
 	type AgentSandboxPrincipalHash,
@@ -88,8 +89,8 @@ interface RuntimeInitialization {
 export class AgentRuntimeCacheService {
 	/**
 	 * Cached agent runtimes.  Keys follow the pattern:
-	 *   Draft:     `{agentId}:draft[:preview][:{integrationType}][:no-background-tasks][:{callerScope}]`
-	 *   Published: `{agentId}:published[:{integrationType}][:no-background-tasks][:{callerScope}]`
+	 *   Draft:     `{agentId}:draft[:preview][:{integrationType}][:plans][:bg-tasks][:{callerScope}]`
+	 *   Published: `{agentId}:published[:{integrationType}][:plans][:bg-tasks][:{callerScope}]`
 	 *
 	 * TTL = 30 minutes of inactivity (sliding — each cache hit refreshes the
 	 * expiry) so actively used runtimes stay cached while idle agents are
@@ -126,9 +127,13 @@ export class AgentRuntimeCacheService {
 		private readonly credentialsService: CredentialsService,
 		private readonly agentSandboxRuntimeService: AgentSandboxRuntimeService,
 		private readonly agentSkillRefs: AgentSkillRefsService,
+		private readonly goalBasedFlags: AgentGoalBasedFlagGate,
 	) {}
 
-	private computeRuntimeCacheKey(params: GetRuntimeParams): string {
+	private computeRuntimeCacheKey(
+		params: GetRuntimeParams,
+		goalBasedFlags: AgentGoalBasedFlags,
+	): string {
 		const sandboxEnabled = this.agentSandboxRuntimeService.isEnabled();
 		const parts = [params.agentId, params.usePublishedVersion ? 'published' : 'draft'];
 		// ponytail: a whole second runtime per agent just to carry one extra
@@ -136,7 +141,10 @@ export class AgentRuntimeCacheService {
 		// runtime count becomes a problem — `@n8n/agents` has no such option yet.
 		if (params.previewChat) parts.push('preview');
 		if (params.integrationType) parts.push(params.integrationType);
-		if (params.allowBackgroundTasks === false) parts.push('no-background-tasks');
+		if (goalBasedFlags.planToolsEnabled) parts.push('plans');
+		if (params.allowBackgroundTasks !== false && goalBasedFlags.backgroundTasksEnabled) {
+			parts.push('bg-tasks');
+		}
 		if (params.attributionUserId) parts.push(`attribution:${params.attributionUserId}`);
 		if (params.simulation) parts.push(params.simulation.runtimeCacheKey);
 		// Per-user runtimes have node/workflow tools filtered by that user's
@@ -243,7 +251,8 @@ export class AgentRuntimeCacheService {
 				'Agent workspace scope is missing and the runtime cannot be reconstructed',
 			);
 		}
-		const cacheKey = this.computeRuntimeCacheKey(params);
+		const goalBasedFlags = await this.goalBasedFlags.resolveFlags();
+		const cacheKey = this.computeRuntimeCacheKey(params, goalBasedFlags);
 
 		const cached = this.runtimes.get(cacheKey);
 		if (cached) {
@@ -254,7 +263,9 @@ export class AgentRuntimeCacheService {
 		const initialization = this.runtimeInitializations.get(cacheKey);
 		if (initialization) return this.acquireRuntimeLease(await initialization.promise);
 
-		return this.acquireRuntimeLease(await this.initializeRuntime(cacheKey, params).promise);
+		return this.acquireRuntimeLease(
+			await this.initializeRuntime(cacheKey, params, goalBasedFlags).promise,
+		);
 	}
 
 	/**
@@ -306,7 +317,10 @@ export class AgentRuntimeCacheService {
 		}
 	}
 
-	private async reconstructRuntime(params: GetRuntimeParams): Promise<AgentRuntime> {
+	private async reconstructRuntime(
+		params: GetRuntimeParams,
+		goalBasedFlags: AgentGoalBasedFlags,
+	): Promise<AgentRuntime> {
 		const {
 			agentId,
 			projectId,
@@ -355,7 +369,7 @@ export class AgentRuntimeCacheService {
 			simulation?.instrumentation(),
 			usePublishedVersion ? 'integrated' : 'manual',
 			sandboxPrincipalHash,
-			{ previewChat, allowBackgroundTasks, attributionUserId },
+			{ previewChat, allowBackgroundTasks, attributionUserId, goalBasedFlags },
 		);
 		const {
 			agent: agentInstance,
@@ -410,12 +424,16 @@ export class AgentRuntimeCacheService {
 		return undefined;
 	}
 
-	private initializeRuntime(cacheKey: string, params: GetRuntimeParams): RuntimeInitialization {
+	private initializeRuntime(
+		cacheKey: string,
+		params: GetRuntimeParams,
+		goalBasedFlags: AgentGoalBasedFlags,
+	): RuntimeInitialization {
 		const token = Symbol(cacheKey);
 		const runtimeInitialization: RuntimeInitialization = {
 			token,
 			promise: (async () => {
-				const runtime = await this.reconstructRuntime(params);
+				const runtime = await this.reconstructRuntime(params, goalBasedFlags);
 				if (this.runtimeInitializations.get(cacheKey)?.token !== token) {
 					this.closeAgentResources(runtime.agent, params.agentId);
 					throw new Error(`Agent ${params.agentId} runtime initialization was invalidated`);

@@ -118,7 +118,9 @@ import type {
 } from '@n8n/instance-ai';
 import {
 	wrapUntrustedData,
+	buildCredentialHostIndex,
 	deriveCredentialHosts,
+	resolveCredentialByUrl,
 	AppNamespaceTakenError,
 	WorkflowSaveConflictError,
 	WorkflowNotFoundError,
@@ -138,6 +140,7 @@ import {
 	type IDataObject,
 	type INode,
 	type INodeParameters,
+	type ICredentialType,
 	type INodeProperties,
 	type INodeTypeDescription,
 	type IConnections,
@@ -588,6 +591,9 @@ export class InstanceAiAdapterService {
 			/** Pre-bound agent for the build-existing-agent flow. When omitted, the
 			 *  assistant can create one via the agent_builder_build_agent tool. */
 			agentId?: string;
+			/** Per-user agent-builder gate for the thread's project. Falsy → no
+			 *  builder delegate, so no agent-builder tools or skills are wired. */
+			agentBuilderEnabled?: boolean;
 			/** Per-user config-evals gate (via `resolveExperimentGates`). Falsy →
 			 *  eval-config service/tool not wired. */
 			configEvalsEnabled?: boolean;
@@ -635,6 +641,7 @@ export class InstanceAiAdapterService {
 			pushRef,
 			threadId,
 			projectId,
+			agentBuilderEnabled = true,
 			getCredentialIdAllowlist,
 			shouldBypassCredentialTest,
 			getCredentialTestTarget,
@@ -767,10 +774,10 @@ export class InstanceAiAdapterService {
 			// adapter tests construct the service with placeholder deps.
 			outputSchemaLookup: this.loadNodesAndCredentials.createOutputSchemaLookup?.(),
 			allowSendingParameterValues,
-			...(builderDelegateAdapter && agentId && projectId
+			...(builderDelegateAdapter && agentId && projectId && agentBuilderEnabled
 				? { agentBuilderTarget: { agentId, projectId } }
 				: {}),
-			...(builderDelegateAdapter && projectId
+			...(builderDelegateAdapter && projectId && agentBuilderEnabled
 				? {
 						builderDelegate: builderDelegateAdapter.createDelegate(
 							user,
@@ -2634,9 +2641,9 @@ export class InstanceAiAdapterService {
 				if (pinDataPlan.startNodeName) {
 					runData.startNodes = [{ name: pinDataPlan.startNodeName, sourceData: null }];
 				} else if (triggerNode) {
-					// No inputData but we have a trigger node (e.g. test-trigger from
-					// setup-workflow). Tell the execution engine which node to start from
-					// so it doesn't fail to auto-detect webhook-only triggers like ChatTrigger.
+					// No inputData but we have a trigger node. Tell the execution engine
+					// which node to start from so it doesn't fail to auto-detect
+					// webhook-only triggers like ChatTrigger.
 					runData.triggerToStartFrom = { name: triggerNode.name };
 				}
 				if (pinDataPlan.runPinData) {
@@ -2707,13 +2714,16 @@ export class InstanceAiAdapterService {
 				) => {
 					if (!threadId) return;
 
-					telemetry.track('Builder executed workflow', {
+					telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW, {
 						user_id: user.id,
 						thread_id: threadId,
 						workflow_id: workflowId,
 						executed_by: 'ai',
 						pinned_node_count: Object.keys(runData.pinData ?? {}).length,
 						exec_type: runData.executionMode,
+						// The execution mode cannot tell a builder verification run from a
+						// run that the user asked for, so send the reason for the run.
+						run_kind: options?.isVerificationRun ? 'verification' : 'execution',
 						status,
 						...(error ? { error: redactTelemetryText(error) } : {}),
 					});
@@ -3033,13 +3043,14 @@ export class InstanceAiAdapterService {
 				const trackStepRun = (status: ExecutionResult['status'], error?: string) => {
 					if (!threadId) return;
 
-					telemetry.track('Builder executed workflow', {
+					telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW, {
 						user_id: user.id,
 						thread_id: threadId,
 						workflow_id: workflowId,
 						executed_by: 'ai',
 						pinned_node_count: Object.keys(stepPinData ?? {}).length,
 						exec_type: 'step',
+						run_kind: 'step',
 						input_mode: plan.inputMode,
 						status,
 						...(error ? { error: redactTelemetryText(error) } : {}),
@@ -3544,47 +3555,62 @@ export class InstanceAiAdapterService {
 			},
 
 			async searchCredentialTypes(query: string): Promise<CredentialTypeSearchResult[]> {
-				const q = query.toLowerCase().trim();
-				if (!q) return [];
+				// Match word by word: "xai grok" names xAI, but no type contains the whole phrase.
+				const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+				if (words.length === 0) return [];
 
-				const known = loadNodesAndCredentials.knownCredentials;
-				const results: CredentialTypeSearchResult[] = [];
-
-				for (const typeName of Object.keys(known)) {
-					// Match against the type key name
-					if (typeName.toLowerCase().includes(q)) {
-						try {
-							const credClass = loadNodesAndCredentials.getCredential(typeName);
-							const docsUrl = credentialDocsUrl(credClass.type.documentationUrl);
-							results.push({
-								type: typeName,
-								displayName: credClass.type.displayName,
-								...(docsUrl ? { documentationUrl: docsUrl } : {}),
-							});
-						} catch {
-							// Type not loadable — include with type name as display name
-							results.push({ type: typeName, displayName: typeName });
+				// A host or URL word finds the types that the build check maps that host to.
+				const typesByHostWord = new Map<string, string[]>();
+				const hostWords = words.filter((word) => word.includes('.'));
+				if (hostWords.length > 0) {
+					const index = buildCredentialHostIndex((await adapter.listHttpCredentialHosts?.()) ?? []);
+					for (const word of hostWords) {
+						const resolution = resolveCredentialByUrl(
+							word.includes('://') ? word : `https://${word}`,
+							index,
+						);
+						if (resolution.status === 'match') {
+							typesByHostWord.set(word, [resolution.credentialType]);
+						} else if (resolution.status === 'ambiguous') {
+							typesByHostWord.set(word, resolution.candidates);
 						}
-						continue;
-					}
-
-					// Match against display name (requires loading the credential class)
-					try {
-						const credClass = loadNodesAndCredentials.getCredential(typeName);
-						if (credClass.type.displayName.toLowerCase().includes(q)) {
-							const docsUrl = credentialDocsUrl(credClass.type.documentationUrl);
-							results.push({
-								type: typeName,
-								displayName: credClass.type.displayName,
-								...(docsUrl ? { documentationUrl: docsUrl } : {}),
-							});
-						}
-					} catch {
-						// Type not loadable — skip
 					}
 				}
 
-				return results;
+				const matches: Array<{ score: number; result: CredentialTypeSearchResult }> = [];
+
+				for (const typeName of Object.keys(loadNodesAndCredentials.knownCredentials)) {
+					let credType: ICredentialType | undefined;
+					try {
+						credType = loadNodesAndCredentials.getCredential(typeName).type;
+					} catch {
+						// Type not loadable — match on the type name only.
+					}
+
+					const name = typeName.toLowerCase();
+					const displayName = credType?.displayName.toLowerCase() ?? '';
+					const score = words.filter(
+						(word) =>
+							name.includes(word) ||
+							displayName.includes(word) ||
+							typesByHostWord.get(word)?.includes(typeName),
+					).length;
+					if (score === 0) continue;
+
+					const docsUrl = credentialDocsUrl(credType?.documentationUrl);
+					matches.push({
+						score,
+						result: {
+							type: typeName,
+							displayName: credType?.displayName ?? typeName,
+							...(docsUrl ? { documentationUrl: docsUrl } : {}),
+						},
+					});
+				}
+
+				// Keep only the best matches: a common word such as "api" alone matches hundreds of types.
+				const bestScore = Math.max(0, ...matches.map((match) => match.score));
+				return matches.filter((match) => match.score === bestScore).map((match) => match.result);
 			},
 
 			async listHttpCredentialHosts(): Promise<CredentialHostInfo[]> {

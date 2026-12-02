@@ -66,6 +66,11 @@ export interface ReplaceN8NOptions {
 	env?: Record<string, string>;
 	/** Abort readiness polling immediately if the replacement container exits during startup. Off by default. */
 	abortOnContainerExit?: boolean;
+	/**
+	 * Keep the stack's `/opt/custom-certificates` bind mount on the replacement main.
+	 * Defaults to `true`. Set `false` to boot the replacement without custom CA certificates.
+	 */
+	mountCustomCaCerts?: boolean;
 }
 
 export interface N8NStack {
@@ -939,12 +944,14 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 				);
 				if (current) {
 					await current.stop();
+					resources.untrackContainer(current);
 					const allIndex = containers.indexOf(current);
 					if (allIndex !== -1) containers.splice(allIndex, 1);
 					const n8nIndex = n8nContainers.indexOf(current);
 					if (n8nIndex !== -1) n8nContainers.splice(n8nIndex, 1);
 					storageContainers.delete(current);
 				}
+				const keepCustomCaCerts = options.mountCustomCaCerts ?? true;
 				const endAcquisition = resources.beginAcquisition();
 				const replacementDeadline = new StartupDeadline(startupDeadlineMs);
 				try {
@@ -978,12 +985,13 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 						userHomeHostDir,
 						// Keep the storage directory across the swap.
 						binaryDataHostDir,
-						customCertificatesHostDir,
-						customCaCerts,
+						customCertificatesHostDir: keepCustomCaCerts ? customCertificatesHostDir : undefined,
+						customCaCerts: keepCustomCaCerts ? customCaCerts : undefined,
 						user,
 						n8nContainer,
 						startupTimeoutMs,
 						abortOnContainerExit: options.abortOnContainerExit,
+						disableReuse: true,
 					});
 				} finally {
 					replacementDeadline.dispose();

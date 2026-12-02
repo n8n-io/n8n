@@ -105,7 +105,7 @@ export function buildWorkflowTestRequestBlock(workflowId: string): string {
 		'If required setup is still open for this workflow, report the unresolved panel items and end the turn without running it.',
 		'Use run_workflow with this workflowId and suitable trigger input. Do not change publication state to test it.',
 		'Read the execution output and summarize the result in chat. If it fails, use debug_execution, fix the same workflow when possible, and report what remains unresolved.',
-		'Do not open the setup trigger-test wizard or substitute an earlier mocked verification result for this test.',
+		'Do not substitute an earlier mocked verification result for this test.',
 		WORKFLOW_TEST_REQUEST_CLOSE_TAG,
 	].join('\n');
 }

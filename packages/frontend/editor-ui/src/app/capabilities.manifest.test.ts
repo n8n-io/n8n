@@ -12,6 +12,7 @@ import { registerShellCapabilities } from './capabilities.manifest';
 
 import { ABOUT_MODAL_KEY } from '@/app/constants/modals';
 import { useModalPrefetch } from '@/app/composables/usePrefetchModals';
+import { useWorkflowDocument } from '@/app/composables/useWorkflowDocument';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useUIStore } from '@/app/stores/ui.store';
@@ -127,6 +128,12 @@ describe('registerShellCapabilities', () => {
 		capabilityRegistry.use(capabilities.modalOpeners).openModalWithData(payload);
 
 		expect(uiStore.openModalWithData).toHaveBeenCalledWith(payload);
+	});
+
+	it('provides the node parameters host factory without calling it at registration', () => {
+		registerShellCapabilities();
+
+		expect(capabilityRegistry.use(capabilities.workflowDocument)).toBe(useWorkflowDocument);
 	});
 
 	it('forwards closeModal to the UI store', () => {
