@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { AdmittanceRejectedError, type AdmittanceService } from '../../admittance';
 import { GraphValidationError, type WorkflowGraph } from '../../graph';
-import type { OrchestrationMessage, WorkQueue } from '../../queue';
+import type { OrchestrationMessage, WorkQueuePublisher } from '../../queue';
 import {
 	ExecutionNotFoundError,
 	ParentExecutionEndedError,
@@ -16,6 +16,7 @@ import type {
 } from '../execution.types';
 import { StartExecutionService, type InvalidParentLinkReason } from '../start-execution.service';
 import { StepNotFoundError, type StepRecord, type StepStore } from '../step-store';
+import { fakeWorkQueuePublisher } from '../../queue/__tests__/fake-work-queue';
 
 const sampleGraph: WorkflowGraph = {
 	nodes: [{ id: 'trigger', name: 'Manual Trigger', type: 'trigger', config: {} }],
@@ -29,8 +30,8 @@ const sampleWorkflow: WorkflowDocument = {
 	connections: {},
 };
 
-function makeQueue(): WorkQueue<OrchestrationMessage> {
-	return { publish: vi.fn(), start: vi.fn(), stop: vi.fn(), size: vi.fn() };
+function makeQueue(): WorkQueuePublisher<OrchestrationMessage> {
+	return fakeWorkQueuePublisher();
 }
 
 function makeStore(overrides: Partial<ExecutionStore> = {}): ExecutionStore {
@@ -49,6 +50,12 @@ function makeStore(overrides: Partial<ExecutionStore> = {}): ExecutionStore {
 		findPrunableExecutions: vi.fn(),
 		findRetentionCountCutoff: vi.fn(),
 		deleteEndedExecutions: vi.fn(),
+		loadErrorWorkflowState: vi
+			.fn()
+			.mockResolvedValue({ dueAt: null, hasErrorExecution: false, workflow: {} }),
+		findDueErrorWorkflows: vi.fn().mockResolvedValue([]),
+		deferErrorWorkflow: vi.fn().mockResolvedValue(true),
+		clearErrorWorkflowDue: vi.fn(),
 		...overrides,
 	};
 }

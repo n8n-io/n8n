@@ -53,12 +53,16 @@ import InstanceAiMcpServerEmptyState from '@/features/ai/instanceAi/components/I
 import InstanceAiMcpServerPreview from '@/features/ai/instanceAi/components/InstanceAiMcpServerPreview.vue';
 import InstanceAiDataTablePreview from '../components/InstanceAiDataTablePreview.vue';
 import InstanceAiFixWithAiPanel from '../components/InstanceAiFixWithAiPanel.vue';
+import InstanceAiSetupPanel from '@/features/ai/instanceAi/components/setupPanel/InstanceAiSetupPanel.vue';
+import { useSetupPanelWorkflow } from '@/features/ai/instanceAi/composables/useSetupPanelWorkflow';
 import InstanceAiInputMenu from '../components/InstanceAiInputMenu.vue';
 import InstanceAiPreviewTabBar from '../components/InstanceAiPreviewTabBar.vue';
 import InstanceAiSkillPreview from '../components/InstanceAiSkillPreview.vue';
 import InstanceAiViewHeader from '../components/InstanceAiViewHeader.vue';
 import InstanceAiWorkflowDraftPreview from '../components/InstanceAiWorkflowDraftPreview.vue';
 import { useDraftWorkflowPreview } from '../composables/useDraftWorkflowPreview';
+import { useBuiltWorkflowViewedTelemetry } from '@/features/ai/instanceAi/useBuiltWorkflowViewedTelemetry';
+import { useDraftCanvasRenderTelemetry } from '@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewTelemetry';
 import { useToolLabel } from '../toolLabels';
 import {
 	AGENT_CHAT_MARKDOWN_HOST_KEY,
@@ -82,14 +86,16 @@ import { useCreditWarningBanner } from '../composables/useCreditWarningBanner';
 import type { AgentTestHandoffParams } from '../composables/useInstanceAiAgentTestHandoff';
 import {
 	buildInstanceAiAgentPreviewHandoffContext,
+	claimPendingFirstMessage,
 	clearPendingComposerDraft,
+	clearPendingFirstMessage,
 	clearPendingHandoffContext,
 	clearPendingWorkflowAttachment,
 	consumePendingDraftAttachment,
-	consumePendingFirstMessage,
 	getPendingComposerDraft,
 	getPendingHandoffContext,
 	getPendingWorkflowAttachment,
+	readPendingFirstMessage,
 	type PendingFirstMessage,
 } from '../composables/useInstanceAiHandoff';
 import {
@@ -152,6 +158,7 @@ import {
 	useAssistantAgentMessageTelemetry,
 	type AssistantAgentSendingMessage,
 } from './useAssistantAgentMessageTelemetry';
+import { useAssistantAgentDraftPreviewTelemetry } from './useAssistantAgentDraftPreviewTelemetry';
 import { useAssistantAgentTurnTelemetry } from './useAssistantAgentTurnTelemetry';
 import {
 	ASSISTANT_AGENT_SETUP_SAVED,
@@ -186,14 +193,18 @@ const settingsStore = useInstanceAiSettingsStore();
 const identity = useN8nAssistantIdentity();
 const threadsStore = useAssistantAgentThreadsStore();
 const toast = useToast();
-const messageTelemetry = useAssistantAgentMessageTelemetry(props.threadId);
+// The setup panel is defined later in setup. The chat sends no message before then.
+const messageTelemetry = useAssistantAgentMessageTelemetry(props.threadId, () =>
+	readSetupChatTelemetryContext(),
+);
 
 // A new thread has a launch marker until the server accepts its first message.
 // The server does not know the thread before then.
 const launch = getAssistantAgentLaunch(props.threadId);
-// What the empty view or a hand-off left for this new thread. The first message
-// and the nodes are read once, so a reload cannot send them again. The rest
-// stays until the server accepts the first message.
+// What the empty view or a hand-off left for this new thread. The nodes are read
+// once, so a reload cannot add them again. A hand-off message stays until this
+// view sends it (see `beforeSend`). The rest stays until the server accepts the
+// first message.
 const handoff = readPendingHandoff();
 const isNewThread = launch !== undefined || handoff.firstMessage !== undefined;
 const isNewSession = ref(isNewThread);
@@ -226,7 +237,12 @@ function readPendingHandoff() {
 	// The empty view keeps its message in memory, because it can carry files. A
 	// hand-off stores its message in localStorage, so a new tab can read it.
 	const fromEmptyView = consumePendingAssistantAgentMessage(props.threadId);
-	const fromHandoff = consumePendingFirstMessage(props.threadId);
+	// Not removed here: when the editor or a template page hands off before the
+	// Assistant layout has loaded, the outgoing layout mounts a copy of this view
+	// that is removed before it can send. The copy that remains must still find it.
+	const fromHandoff = readPendingFirstMessage(props.threadId);
+	// The message from the empty view goes first, so a stashed one is never sent.
+	if (fromEmptyView) clearPendingFirstMessage(props.threadId);
 	const firstMessage = firstMessageOf(fromEmptyView, fromHandoff);
 	// The handed-off workflow shows as a composer chip, so the user sees it and can remove it.
 	const workflowChip = getPendingWorkflowAttachment(props.threadId) ?? undefined;
@@ -236,6 +252,7 @@ function readPendingHandoff() {
 	const references: InstanceAiAttachment[] = firstMessage?.references ?? [];
 	return {
 		firstMessage,
+		firstMessageIsStashed: !fromEmptyView && fromHandoff !== null,
 		draft,
 		nodes,
 		context,
@@ -338,6 +355,23 @@ function assertCreditsAvailable(): void {
 	if (creditsStore.isOutOfCredits) throw new Error('No Assistant credits are left');
 }
 
+// True from when the hand-off message is queued in the chat until it is sent.
+let sendsStashedFirstMessage = false;
+
+function beforeSend(): void {
+	// Checked first, so a send refused for credits keeps the hand-off message for a
+	// later send or a reload.
+	assertCreditsAvailable();
+	if (sendsStashedFirstMessage) {
+		sendsStashedFirstMessage = false;
+		// Claim it only now, so a copy of this view that is removed before it sends
+		// leaves it to the other. The claim also stops a second send of it.
+		if (!claimPendingFirstMessage(props.threadId)) {
+			throw new Error('The hand-off message was sent already');
+		}
+	}
+}
+
 const trace = useAssistantAgentTrace({
 	threadId: props.threadId,
 	messages: () => panel.value?.messages ?? [],
@@ -366,6 +400,7 @@ function onStreamEvent(event: AgentSseEvent): void {
 	trace.recordEvent(event);
 	turnTelemetry.handleStreamEvent(event);
 	workflowDrafts.handleStreamEvent(event);
+	draftPreviewTelemetry.handleStreamEvent(event);
 }
 
 const setupSavedTelemetry = useAssistantAgentSetupSavedTelemetry({
@@ -381,6 +416,7 @@ watch(panel, (current) => {
 		current.addComposerAttachment(chip, clientContextPatch);
 	}
 	if (handoff.firstMessage) {
+		sendsStashedFirstMessage = handoff.firstMessageIsStashed;
 		messageTelemetry.expectHostSend(handoff.firstMessage);
 		current.sendMessageFromOutside(handoff.firstMessage.text, handoff.firstMessage.files);
 	} else if (handoff.draft) {
@@ -519,6 +555,12 @@ const thread = useAssistantArtifactThread({
 	activeArtifactId: () => activeArtifactId.value,
 });
 provideArtifactThread(thread);
+useBuiltWorkflowViewedTelemetry({
+	threadId: props.threadId,
+	artifactTurns: () => thread.artifactTurns,
+	isHydratingThread: () => thread.isHydratingThread,
+	runtime: 'agents',
+});
 
 const interactionExtensions = [
 	assistantConfirmationExtension,
@@ -547,7 +589,7 @@ const draftPreview = useDraftWorkflowPreview({
 	dismissWorkflowDrafts: workflowDrafts.dismiss,
 	isRunning: isAgentRunning,
 	isAwaitingUser,
-	isAwaitingApproval: () => panel.value?.isAwaitingUserApproval ?? false,
+	awaitedInput: () => (panel.value?.isAwaitingUserApproval ? 'approval' : 'answer'),
 });
 // The tool steps of the chat name what a node lookup or a workflow source write works on.
 const { getSpecificToolLabel } = useToolLabel();
@@ -576,6 +618,29 @@ const preview = useCanvasPreview({
 });
 
 const canvasRunState = draftPreview.useCanvasRunState(preview);
+
+// --- Setup panel (checklist docked above the composer) ---
+const setupPanelRef = useTemplateRef<InstanceType<typeof InstanceAiSetupPanel>>('setupPanel');
+const {
+	workflowId: setupPanelWorkflowId,
+	projectId: setupPanelProjectId,
+	readChatTelemetryContext: readSetupChatTelemetryContext,
+} = useSetupPanelWorkflow(thread, preview, setupPanelRef);
+
+// Experiment cleanup (137_instance_ai_draft_workflow_preview)
+const draftPreviewTelemetry = useAssistantAgentDraftPreviewTelemetry({
+	threadId: props.threadId,
+	artifactTurns: () => thread.artifactTurns,
+	isSubmitting: () => panel.value?.isSubmitting ?? false,
+});
+useDraftCanvasRenderTelemetry(preview, draftPreviewTelemetry.trackCanvasRendered);
+// The saved canvas loaded under its draft, so the draft has nothing left to cover.
+function handleSavedWorkflowLoaded(workflowId: string) {
+	// Only the workflow that the build works on counts, not one the user opens.
+	if (draftPreview.isBuiltWorkflow(workflowId)) draftPreviewTelemetry.trackCanvasRendered('saved');
+	workflowDrafts.dismiss(workflowId);
+}
+// EOF Experiment cleanup
 provide('openWorkflowPreview', preview.openWorkflowPreview);
 provide('openDataTablePreview', preview.openDataTablePreview);
 provide('openAppPreview', preview.openAppPreview);
@@ -1114,10 +1179,11 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 						:message-references="messageReferences"
 						:input-draft="mentions.draft.value"
 						:interaction-extensions="interactionExtensions"
+						:steer-open-cards="false"
 						:show-attach-button="false"
 						:max-length="EXTENDED_PROMPT_MAX_LENGTH"
 						:disabled="creditsStore.isOutOfCredits"
-						:before-send="assertCreditsAvailable"
+						:before-send="beforeSend"
 						@stream-event="onStreamEvent"
 						@session-created="onSessionCreated"
 						@message-sending="onMessageSending"
@@ -1158,6 +1224,12 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 								:dismissible="!creditsStore.isOutOfCredits"
 								@upgrade-click="goToUpgrade('instance-ai', 'upgrade-instance-ai')"
 								@dismiss="creditBanner.dismiss()"
+							/>
+							<InstanceAiSetupPanel
+								v-if="setupPanelWorkflowId"
+								ref="setupPanel"
+								:workflow-id="setupPanelWorkflowId"
+								:project-id="setupPanelProjectId"
 							/>
 						</template>
 						<template #message-actions="{ executionId }">
@@ -1282,7 +1354,7 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 								:execution-result="preview.activeWorkflowExecutionResult.value"
 								@workflow-failures="handleWorkflowFailures"
 								@workflow-succeeded="handleWorkflowSucceeded"
-								@workflow-loaded="workflowDrafts.dismiss"
+								@workflow-loaded="handleSavedWorkflowLoaded"
 							/>
 							<InstanceAiWorkflowDraftPreview
 								v-if="preview.isPreviewVisible.value && preview.activeWorkflowDraft.value"

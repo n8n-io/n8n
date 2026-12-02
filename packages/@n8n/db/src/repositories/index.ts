@@ -68,6 +68,14 @@ export { AgentExecutionStatisticsRepository } from './agent-execution-statistics
 export { LeaseKindRepository } from './lease-kind.repository';
 export { LeaseSessionRepository, type NewLeaseSession } from './lease-session.repository';
 export {
+	LeaseRepository,
+	type ClaimableFilter,
+	type ClaimableLease,
+	type HeldLeaseToken,
+	type LeaseAssignment,
+	type LeaseHolderFence,
+} from './lease.repository';
+export {
 	TriggerEventKeyRepository,
 	TRIGGER_EVENT_KEY_PRUNE_GRACE_MS,
 } from './trigger-event-key.repository';

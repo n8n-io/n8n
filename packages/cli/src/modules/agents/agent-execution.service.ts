@@ -27,6 +27,7 @@ import type {
 	AgentRunTelemetryType,
 	IAgentConfigurationTelemetryProperties,
 } from './agent-telemetry.types';
+import { AgentGoalBasedTelemetryService } from './agent-goal-based-telemetry.service';
 import { AgentUsageTelemetryService } from './agent-usage-telemetry.service';
 import type { StoredAttachmentRef } from './types/agent-chat-attachment';
 import {
@@ -35,6 +36,7 @@ import {
 	type FinishedAgentExecutionStatus,
 } from './agent-execution-metrics';
 import { AgentExecutionUpdateBroadcaster } from './agent-execution-update-broadcaster';
+import { getBackgroundApproval } from './approval/decision-continuation';
 import { AgentTurnAlreadyRunningError } from './agent-turn-already-running.error';
 import { SESSION_STOPPED_REASON } from './agent-session-stop-reason';
 import { AgentMessageQueueRepository } from './repositories/agent-message-queue.repository';
@@ -141,6 +143,7 @@ export interface StartExecutionParams extends Omit<RecordMessageParams, 'record'
 export interface AgentExecutionReservation {
 	execution: AgentExecution;
 	needsTitleSync: boolean;
+	threadCreated?: boolean;
 	inputMessageIds: string[];
 }
 
@@ -230,6 +233,7 @@ export class AgentExecutionService {
 		private readonly attentionFlags: AgentAttentionFlagRepository,
 		private readonly integrationMessageContext: IntegrationMessageContextService,
 		private readonly metrics: AgentExecutionMetrics,
+		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
 	) {}
 
 	async startExecutionRecording(
@@ -328,6 +332,7 @@ export class AgentExecutionService {
 		return {
 			execution: inserted,
 			needsTitleSync: prepared.created || !prepared.thread.title,
+			threadCreated: prepared.created,
 			inputMessageIds,
 		};
 	}
@@ -371,6 +376,10 @@ export class AgentExecutionService {
 		return [message.id];
 	}
 
+	async findBackgroundApprovalToolCalls(agentId: string, threadId: string): Promise<string[]> {
+		return await this.checkpointStorage.findBackgroundApprovalToolCalls(agentId, threadId);
+	}
+
 	private async checkAdmission(params: StartExecutionParams, ctx: OperationContext) {
 		const { threadId, agentId, resumeRunId, queueItemId } = params;
 		const running = await this.agentExecutionRepository.findRunningByThread(threadId, ctx);
@@ -385,6 +394,17 @@ export class AgentExecutionService {
 				throw new AgentTurnAlreadyRunningError();
 			}
 			const predecessorId = checkpointExecutionId(checkpoint.checkpoint);
+			const backgroundApproval = getBackgroundApproval(checkpoint.checkpoint);
+			if (
+				backgroundApproval &&
+				(running.length ||
+					active ||
+					(await this.checkpointStorage.findSuspendedForThread(agentId, threadId, ctx, {
+						includeBackground: false,
+					})))
+			) {
+				throw new AgentTurnAlreadyRunningError();
+			}
 			const legacyPredecessor = !predecessorId && !active && params.allowSuspendedPredecessor;
 			if (
 				running.some(({ id }) => id !== predecessorId) &&
@@ -396,13 +416,18 @@ export class AgentExecutionService {
 				checkpoint.checkpoint.persistence?.hostMetadata?.[EXECUTION_METADATA_KEY];
 			return {
 				queueItem: active,
-				predecessorId: typeof inputExecutionId === 'string' ? inputExecutionId : undefined,
+				predecessorId:
+					!backgroundApproval && typeof inputExecutionId === 'string'
+						? inputExecutionId
+						: undefined,
 			};
 		}
 		if (
 			running.length ||
 			active ||
-			(await this.checkpointStorage.findSuspendedForThread(agentId, threadId, ctx))
+			(await this.checkpointStorage.findSuspendedForThread(agentId, threadId, ctx, {
+				includeBackground: false,
+			}))
 		) {
 			throw new AgentTurnAlreadyRunningError();
 		}
@@ -413,7 +438,7 @@ export class AgentExecutionService {
 
 	/** Activate only after the reservation transaction commits. */
 	activateExecution(
-		{ execution, needsTitleSync }: AgentExecutionReservation,
+		{ execution, needsTitleSync, threadCreated }: AgentExecutionReservation,
 		params: StartExecutionParams,
 	): void {
 		this.executionControllers.set(execution.id, new AbortController());
@@ -426,6 +451,20 @@ export class AgentExecutionService {
 			threadId: params.threadId,
 			executionId: execution.id,
 		});
+		if (
+			threadCreated &&
+			!params.threadMetadata?.parentThreadId &&
+			!this.systemAgents.has(params.agentId) &&
+			params.telemetry
+		) {
+			void this.goalBasedTelemetry.trackSessionStarted({
+				agentId: params.agentId,
+				threadId: params.threadId,
+				userId: params.telemetry.userId ?? params.access.ownerId ?? undefined,
+				runType: params.telemetry.runType,
+				source: params.source,
+			});
+		}
 	}
 
 	getAbortSignal(executionId: string): AbortSignal {

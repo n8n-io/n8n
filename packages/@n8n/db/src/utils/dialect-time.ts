@@ -15,6 +15,28 @@ export function dbNowLiteral(isPostgres: boolean): string {
 }
 
 /**
+ * @returns The DB-clock time when the expression is evaluated, so a check made after a lock wait uses the time after the wait.
+ */
+export function dbClockNowLiteral(isPostgres: boolean): string {
+	return isPostgres ? 'clock_timestamp()::timestamptz(3)' : dbNowLiteral(false);
+}
+
+/**
+ * @returns The DB-clock time when the statement started, so every row time one statement writes is the same and is not early by a transaction's lock wait.
+ */
+export function dbStatementStartLiteral(isPostgres: boolean): string {
+	return isPostgres ? 'statement_timestamp()::timestamptz(3)' : dbNowLiteral(false);
+}
+
+/**
+ * @returns {@link dbStatementStartLiteral} plus a millisecond offset; `ms` is caller-computed (safe to inline).
+ */
+export function dbStatementStartPlusMsLiteral(isPostgres: boolean, ms: number): string {
+	if (!isPostgres) return dbNowPlusMsLiteral(false, ms);
+	return `${dbStatementStartLiteral(true)} + (${Math.round(ms)} || ' milliseconds')::interval`;
+}
+
+/**
  * DB-clock `now` plus a millisecond offset, per dialect.
  * A negative `ms` gives an instant in the past (e.g. a retention cutoff).
  * `ms` is caller-computed (safe to inline).
