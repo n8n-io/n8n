@@ -211,7 +211,7 @@ describe('InstanceAiPage scope configuration', () => {
 		"this.page.getByRole('menuitem', { name: 'Other action', exact: true }).click()",
 		"this.page.getByTestId('instance-ai-thread-list').getByRole('button')",
 		"this.page.getByRole('dialog').getByTestId('input-panel')",
-		"this.page.getByTestId('tool-credential-picker-search').getByRole('textbox')",
+		"this.page.getByTestId('tool-credential-picker').getByRole('textbox')",
 		"this.page.getByTestId('project-instance-ai-menu-item')",
 		"this.page.getByTestId('project-instance-ai-menu-item').getByRole('menuitem', { name: 'Other action', exact: true })",
 		"this.page.getByTestId('other-menu-item').getByRole('menuitem', { name: 'Assistant', exact: true })",
