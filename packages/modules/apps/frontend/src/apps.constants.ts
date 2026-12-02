@@ -1,4 +1,5 @@
-import type { ListAppsQueryDto } from '@n8n/api-types';
+import type { AppTemplateSummary, ListAppsQueryDto } from '@n8n/api-types';
+import type { IconName } from '@n8n/design-system';
 
 export const APPS_LIST_VIEW = 'AppsListView';
 export const PROJECT_APPS = 'ProjectApps';
@@ -16,3 +17,20 @@ export const APPS_SORT_MAP = {
 	nameAsc: 'name:asc',
 	nameDesc: 'name:desc',
 } as const satisfies Record<string, AppsSortBy>;
+
+export type AppTemplateCategory = AppTemplateSummary['category'];
+
+/** The order of the categories in the template gallery. */
+export const APP_TEMPLATE_CATEGORIES = [
+	'approvals',
+	'intake',
+	'support',
+	'operations',
+] as const satisfies readonly AppTemplateCategory[];
+
+export const APP_TEMPLATE_CATEGORY_ICONS: Record<AppTemplateCategory, IconName> = {
+	approvals: 'clipboard-check',
+	intake: 'inbox',
+	support: 'life-buoy',
+	operations: 'list-checks',
+};

@@ -46,15 +46,24 @@ async function install(service: AppTemplateInstallService, dto = {}) {
 describe('AppTemplateInstallService', () => {
 	describe('list', () => {
 		it('summarizes each template', () => {
-			expect(setup().service.list()).toEqual([
-				{
-					id: 'approval-portal',
-					name: 'Approval portal',
-					description: expect.any(String),
-					category: 'approvals',
-					includes: { dataTables: 1, workflows: 2 },
-				},
+			const templates = setup().service.list();
+			expect(templates.map(({ id }) => id)).toEqual([
+				'approval-portal',
+				'it-access-request',
+				'support-desk',
+				'client-intake',
+				'employee-onboarding',
 			]);
+			expect(templates[0]).toEqual({
+				id: 'approval-portal',
+				name: 'Approval portal',
+				description: expect.any(String),
+				category: 'approvals',
+				includes: { dataTables: 1, workflows: 2 },
+				dataTableNames: ['Approval requests'],
+				workflowNames: ['Approval portal: Submit request', 'Approval portal: Decide request'],
+			});
+			expect(templates[1].includes).toEqual({ dataTables: 2, workflows: 3 });
 		});
 	});
 

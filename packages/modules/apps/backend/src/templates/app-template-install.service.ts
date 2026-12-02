@@ -21,6 +21,7 @@ import {
 import { AppChangeService } from '../versions/app-change.service';
 import {
 	createTemplateFiles,
+	listTemplateWorkflowNames,
 	resolveTemplateBindings,
 	resolveTemplateWorkflow,
 	type AppTemplate,
@@ -52,13 +53,18 @@ export class AppTemplateInstallService {
 	) {}
 
 	list(): AppTemplateSummary[] {
-		return APP_TEMPLATES.map(({ manifest }) => ({
-			id: manifest.id,
-			name: manifest.name,
-			description: manifest.description,
-			category: manifest.category,
-			includes: { dataTables: manifest.dataTables.length, workflows: manifest.workflows.length },
-		}));
+		return APP_TEMPLATES.map((template) => {
+			const { manifest } = template;
+			return {
+				id: manifest.id,
+				name: manifest.name,
+				description: manifest.description,
+				category: manifest.category,
+				includes: { dataTables: manifest.dataTables.length, workflows: manifest.workflows.length },
+				dataTableNames: manifest.dataTables.map(({ name }) => name),
+				workflowNames: listTemplateWorkflowNames(template),
+			};
+		});
 	}
 
 	async install(

@@ -1,21 +1,23 @@
 <script setup lang="ts">
-import type { AppTemplateSummary } from '@n8n/api-types';
+import type { AppTemplateSummary, InstallAppTemplateDto } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
-import {
-	N8nBadge,
-	N8nButton,
-	N8nDialog,
-	N8nDialogBody,
-	N8nSpinner,
-	N8nText,
-} from '@n8n/design-system';
+import { N8nDialog, N8nDialogBody, N8nMenuItem, N8nSpinner, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
 import { installAppTemplate, listAppTemplates } from '../../apps.api';
-import { APP_DETAIL_VIEW } from '../../apps.constants';
+import {
+	APP_DETAIL_VIEW,
+	APP_TEMPLATE_CATEGORIES,
+	APP_TEMPLATE_CATEGORY_ICONS,
+	type AppTemplateCategory,
+} from '../../apps.constants';
+import AppTemplateCard from './AppTemplateCard.vue';
+import AppTemplateDetail from './AppTemplateDetail.vue';
+
+type CategoryFilter = 'all' | AppTemplateCategory;
 
 const props = defineProps<{ projectId: string }>();
 
@@ -29,7 +31,41 @@ const toast = useToast();
 const templates = ref<AppTemplateSummary[]>([]);
 const loading = ref(false);
 const loadFailed = ref(false);
-const installingId = ref<string | null>(null);
+const category = ref<CategoryFilter>('all');
+const selected = ref<AppTemplateSummary | null>(null);
+const appName = ref('');
+const installing = ref(false);
+
+// Only the categories that have a template show in the list.
+const categories = computed(() => [
+	{ id: 'all' as const, count: templates.value.length },
+	...APP_TEMPLATE_CATEGORIES.map((id) => ({
+		id,
+		count: templates.value.filter((template) => template.category === id).length,
+	})).filter(({ count }) => count > 0),
+]);
+
+const visibleTemplates = computed(() =>
+	category.value === 'all'
+		? templates.value
+		: templates.value.filter((template) => template.category === category.value),
+);
+
+function categoryLabel(id: CategoryFilter) {
+	return id === 'all'
+		? i18n.baseText('apps.templates.category.all')
+		: i18n.baseText(`apps.templates.category.${id}`);
+}
+
+function categoryItem({ id, count }: { id: CategoryFilter; count: number }) {
+	return {
+		id: `app-templates-category-${id}`,
+		label: i18n.baseText('apps.templates.category.withCount', {
+			interpolate: { name: categoryLabel(id), count },
+		}),
+		icon: id === 'all' ? ('layout-template' as const) : APP_TEMPLATE_CATEGORY_ICONS[id],
+	};
+}
 
 // An answer that arrives after the dialog closed or the project changed must not show.
 let latestLoad = 0;
@@ -50,11 +86,35 @@ async function load() {
 	}
 }
 
-async function install(template: AppTemplateSummary) {
-	if (installingId.value) return;
-	installingId.value = template.id;
+function selectCategory(id: CategoryFilter) {
+	if (installing.value) return;
+	category.value = id;
+	selected.value = null;
+}
+
+function selectTemplate(template: AppTemplateSummary) {
+	selected.value = template;
+	appName.value = template.name;
+}
+
+function back() {
+	if (!installing.value) selected.value = null;
+}
+
+async function install() {
+	const template = selected.value;
+	const name = appName.value.trim();
+	if (!template || !name || installing.value) return;
+	installing.value = true;
+	// The template names the app when the user keeps its name.
+	const options: InstallAppTemplateDto = name === template.name ? {} : { name };
 	try {
-		const app = await installAppTemplate(rootStore.restApiContext, props.projectId, template.id);
+		const app = await installAppTemplate(
+			rootStore.restApiContext,
+			props.projectId,
+			template.id,
+			options,
+		);
 		open.value = false;
 		await router.push({
 			name: APP_DETAIL_VIEW,
@@ -63,36 +123,26 @@ async function install(template: AppTemplateSummary) {
 	} catch (error) {
 		toast.showError(error, i18n.baseText('apps.templates.install.error'));
 	} finally {
-		installingId.value = null;
+		installing.value = false;
 	}
 }
 
 // A close during an install would leave the user with an app that they never see open.
 function onUpdateOpen(value: boolean) {
-	if (!value && installingId.value) return;
+	if (!value && installing.value) return;
 	open.value = value;
-}
-
-function includesLabel({ includes }: AppTemplateSummary) {
-	return i18n.baseText('apps.templates.includes', {
-		interpolate: {
-			dataTables: i18n.baseText('apps.templates.includes.dataTables', {
-				interpolate: { count: includes.dataTables },
-				adjustToNumber: includes.dataTables,
-			}),
-			workflows: i18n.baseText('apps.templates.includes.workflows', {
-				interpolate: { count: includes.workflows },
-				adjustToNumber: includes.workflows,
-			}),
-		},
-	});
 }
 
 watch(
 	open,
 	(isOpen) => {
-		if (isOpen) void load();
-		else latestLoad++;
+		if (isOpen) {
+			category.value = 'all';
+			selected.value = null;
+			void load();
+		} else {
+			latestLoad++;
+		}
 	},
 	{ immediate: true },
 );
@@ -101,10 +151,10 @@ watch(
 <template>
 	<N8nDialog
 		:open="open"
-		size="medium"
+		size="xlarge"
 		:header="i18n.baseText('apps.templates.dialog.title')"
 		:aria-description="i18n.baseText('apps.templates.dialog.description')"
-		:show-close-button="installingId === null"
+		:show-close-button="!installing"
 		data-test-id="app-templates-dialog"
 		@update:open="onUpdateOpen"
 	>
@@ -123,33 +173,36 @@ watch(
 			>
 				{{ i18n.baseText('apps.templates.empty') }}
 			</N8nText>
-			<ul v-else :class="$style.list">
-				<li
-					v-for="template in templates"
-					:key="template.id"
-					:class="$style.item"
-					:data-test-id="`app-template-${template.id}`"
+			<div v-else :class="$style.layout">
+				<nav
+					:class="$style.categories"
+					:aria-label="i18n.baseText('apps.templates.categories.label')"
 				>
-					<div :class="$style.details">
-						<div :class="$style.title">
-							<N8nText tag="h3" size="large" bold>{{ template.name }}</N8nText>
-							<N8nBadge variant="subtle">
-								{{ i18n.baseText(`apps.templates.category.${template.category}`) }}
-							</N8nBadge>
-						</div>
-						<N8nText color="text-base">{{ template.description }}</N8nText>
-						<N8nText size="small" color="text-light">{{ includesLabel(template) }}</N8nText>
-					</div>
-					<N8nButton
-						variant="solid"
-						:label="i18n.baseText('apps.templates.use')"
-						:loading="installingId === template.id"
-						:disabled="installingId !== null"
-						:data-test-id="`app-template-use-${template.id}`"
-						@click="install(template)"
+					<N8nMenuItem
+						v-for="item in categories"
+						:key="item.id"
+						:item="categoryItem(item)"
+						:active="category === item.id"
+						@click="selectCategory(item.id)"
 					/>
-				</li>
-			</ul>
+				</nav>
+				<AppTemplateDetail
+					v-if="selected"
+					v-model:name="appName"
+					:template="selected"
+					:installing="installing"
+					@back="back"
+					@install="install"
+				/>
+				<div v-else :class="$style.grid" data-test-id="app-templates-grid">
+					<AppTemplateCard
+						v-for="template in visibleTemplates"
+						:key="template.id"
+						:template="template"
+						@select="selectTemplate(template)"
+					/>
+				</div>
+			</div>
 		</N8nDialogBody>
 	</N8nDialog>
 </template>
@@ -161,34 +214,22 @@ watch(
 	gap: var(--spacing--sm);
 }
 
-.list {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--xs);
-	margin: 0;
-	padding: 0;
-	list-style: none;
+.layout {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+	gap: var(--spacing--md);
+	align-items: start;
 }
 
-.item {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: var(--spacing--sm);
-	padding: var(--spacing--sm);
-	border: var(--border);
-	border-radius: var(--radius--sm);
-}
-
-.details {
+.categories {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--4xs);
 }
 
-.title {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
+.grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: var(--spacing--xs);
 }
 </style>

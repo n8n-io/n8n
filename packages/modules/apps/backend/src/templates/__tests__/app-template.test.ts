@@ -10,6 +10,7 @@ import {
 	type AppTemplate,
 } from '../app-template';
 import { APP_TEMPLATES, findAppTemplate } from '../index';
+import { TRIGGER_NAME } from '../shared/workflow-nodes';
 
 const tableIds = new Map([['requests', 'table-1']]);
 const workflowIds = new Map([
@@ -22,40 +23,86 @@ function withManifest(changes: Partial<AppTemplate['manifest']>): AppTemplate {
 }
 
 describe('app templates', () => {
-	it('registers the approval portal', () => {
-		expect(APP_TEMPLATES.map(({ manifest }) => manifest.id)).toEqual(['approval-portal']);
+	it('registers the templates in gallery order', () => {
+		expect(APP_TEMPLATES.map(({ manifest }) => manifest.id)).toEqual([
+			'approval-portal',
+			'it-access-request',
+			'support-desk',
+			'client-intake',
+			'employee-onboarding',
+		]);
 		expect(findAppTemplate('approval-portal')).toBe(approvalPortal);
 		expect(findAppTemplate('missing')).toBeUndefined();
 	});
 
-	it('gives every template unique ids', () => {
-		const ids = APP_TEMPLATES.map(({ manifest }) => manifest.id);
-		expect(new Set(ids).size).toBe(ids.length);
+	it('gives every template unique ids, names and namespaces', () => {
+		for (const key of ['id', 'name', 'defaultNamespace'] as const) {
+			const values = APP_TEMPLATES.map(({ manifest }) => manifest[key]);
+			expect(new Set(values).size).toBe(values.length);
+		}
 	});
 });
 
-describe('createTemplateFiles', () => {
-	it('keeps the scaffold package files and replaces the app source', () => {
-		const files = createTemplateFiles(approvalPortal);
-		expect(files.get('src/App.vue')?.toString()).toContain('Approval portal');
-		expect(files.has('src/main.js')).toBe(true);
-		expect(files.has('package-lock.json')).toBe(true);
-	});
+describe.each(APP_TEMPLATES.map((template) => [template.manifest.id, template] as const))(
+	'template %s',
+	(_id, template) => {
+		const tableIds = new Map(template.manifest.dataTables.map(({ ref }) => [ref, `id-${ref}`]));
+		const workflowIds = new Map(template.manifest.workflows.map(({ ref }) => [ref, `id-${ref}`]));
 
-	it('passes the build source check', () => {
-		expect(() => checkBuildSource(createTemplateFiles(approvalPortal))).not.toThrow();
-	});
+		it('keeps the scaffold package files and replaces the app source', () => {
+			const files = createTemplateFiles(template);
+			expect(files.get('src/App.vue')?.toString()).not.toContain('Your app');
+			expect(files.has('src/main.js')).toBe(true);
+			expect(files.has('package-lock.json')).toBe(true);
+		});
 
-	it('uses only bindings that the manifest declares', () => {
-		const source = approvalPortal.files.get('src/App.vue')?.toString() ?? '';
-		const used = [...source.matchAll(/n8n\.(?:tables|workflows)\.([A-Za-z0-9]+)/g)].map(
-			([, key]) => key,
-		);
-		const keys = approvalPortal.manifest.bindings.map(({ key }) => key);
-		expect(used.length).toBeGreaterThan(0);
-		for (const key of used) expect(keys).toContain(key);
-	});
-});
+		it('passes the build source check', () => {
+			expect(() => checkBuildSource(createTemplateFiles(template))).not.toThrow();
+		});
+
+		it('uses only bindings that the manifest declares', () => {
+			const source = template.files.get('src/App.vue')?.toString() ?? '';
+			const used = [...source.matchAll(/n8n\.(?:tables|workflows)\.([A-Za-z0-9]+)/g)].map(
+				([, key]) => key,
+			);
+			const keys = template.manifest.bindings.map(({ key }) => key);
+			expect(used.length).toBeGreaterThan(0);
+			for (const key of used) expect(keys).toContain(key);
+			// A binding that the app never uses is a mistake in the manifest.
+			for (const key of keys) expect(used).toContain(key);
+		});
+
+		it('sends every input field that its workflows declare', () => {
+			const source = template.files.get('src/App.vue')?.toString() ?? '';
+			for (const { ref } of template.manifest.workflows) {
+				const workflow = resolveTemplateWorkflow(template, ref, tableIds);
+				const trigger = workflow.nodes.find(({ name }) => name === TRIGGER_NAME);
+				const parameters = trigger?.parameters as {
+					workflowInputs: { values: Array<{ name: string }> };
+				};
+				for (const { name } of parameters.workflowInputs.values) {
+					expect(source, `${ref} input "${name}"`).toMatch(new RegExp(`\\b${name}\\b\\s*[:,}]`));
+				}
+			}
+		});
+
+		it('resolves every table placeholder and every binding', () => {
+			for (const { ref } of template.manifest.workflows) {
+				const text = JSON.stringify(resolveTemplateWorkflow(template, ref, tableIds));
+				expect(text).not.toContain('{{table:');
+			}
+			const bindings = resolveTemplateBindings(template.manifest, tableIds, workflowIds);
+			expect(bindings).toHaveLength(template.manifest.bindings.length);
+		});
+
+		it('lets the app change a table only through its workflows', () => {
+			const tables = template.manifest.bindings.filter(({ kind }) => kind === 'dataTable');
+			for (const binding of tables) {
+				if (binding.kind === 'dataTable') expect(binding.permissions).toEqual(['read']);
+			}
+		});
+	},
+);
 
 describe('resolveTemplateWorkflow', () => {
 	it.each(['submitRequest', 'decideRequest'])('puts the table ID into %s', (ref) => {

@@ -102,6 +102,11 @@ export function validateAppTemplate(template: AppTemplate): AppTemplate {
 	return template;
 }
 
+/** The names of the workflows that an install creates, in manifest order. */
+export function listTemplateWorkflowNames(template: AppTemplate): string[] {
+	return template.manifest.workflows.map(({ ref }) => parseWorkflow(template, ref).name);
+}
+
 /** The workflow with each table placeholder replaced by the ID of the created table. */
 export function resolveTemplateWorkflow(
 	template: AppTemplate,

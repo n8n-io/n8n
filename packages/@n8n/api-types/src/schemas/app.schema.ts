@@ -37,9 +37,12 @@ export const appTemplateSummarySchema = z.object({
 	id: z.string(),
 	name: appNameSchema,
 	description: z.string(),
-	category: z.enum(['approvals', 'intake', 'support']),
+	category: z.enum(['approvals', 'intake', 'support', 'operations']),
 	/** What an install creates besides the app. */
 	includes: z.object({ dataTables: z.number().int(), workflows: z.number().int() }),
+	/** The names of the data tables and workflows that an install creates. */
+	dataTableNames: z.array(z.string()),
+	workflowNames: z.array(z.string()),
 });
 export type AppTemplateSummary = z.infer<typeof appTemplateSummarySchema>;
 
