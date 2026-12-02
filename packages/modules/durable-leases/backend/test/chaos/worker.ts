@@ -1,5 +1,5 @@
 import { Logger } from '@n8n/backend-common';
-import { DatabaseConfig, LeasesConfig } from '@n8n/config';
+import { LeasesConfig } from '@n8n/config';
 import {
 	BaseRepository,
 	DbConnection,
@@ -17,11 +17,13 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { KIND } from './types';
-import type { WorkerCommand } from './types';
 import { DatabaseLeaseProvider } from '../../src/database-lease-provider';
 import { systemClock } from '../../src/lease-session-manager';
 
 const WRITE_INTERVAL_MS = 100;
+
+/** Longer than the time the runner needs to freeze the process after the `stalled` message. */
+const STALL_MS = 1_000;
 
 class ChaosTable extends BaseRepository<LeaseEntity> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -29,21 +31,15 @@ class ChaosTable extends BaseRepository<LeaseEntity> {
 	}
 }
 
-interface KeyRow {
-	key: string;
-	version: number;
-}
-
-function specOf(row: KeyRow): LeaseSpec {
-	return { key: row.key, data: { version: Number(row.version) } };
+function specOf({ key }: { key: string }): LeaseSpec {
+	return { key, data: {} };
 }
 
 async function main(): Promise<void> {
 	const hostId = process.env.CHAOS_HOST_ID ?? '';
 	const bootId = randomUUID();
 	const unfenced = process.env.CHAOS_UNFENCED === '1';
-	const isPostgres = Container.get(DatabaseConfig).type === 'postgresdb';
-	const param = (index: number): string => (isPostgres ? `$${index}` : '?');
+	let stallNextWrite = false;
 
 	const dbConnection = Container.get(DbConnection);
 	await dbConnection.init();
@@ -64,16 +60,15 @@ async function main(): Promise<void> {
 
 	provider.registerSource(KIND, {
 		async listDesired(keys: readonly string[]): Promise<LeaseSpec[]> {
-			const placeholders = keys.map((_, index) => param(index + 1)).join(', ');
-			const rows: KeyRow[] = await table.manager.query(
-				`SELECT key, version FROM chaos_key WHERE key IN (${placeholders})`,
-				[...keys],
+			const rows: Array<{ key: string }> = await table.manager.query(
+				'SELECT key FROM chaos_key WHERE key = ANY($1)',
+				[[...keys]],
 			);
 			return rows.map(specOf);
 		},
 		async pageDesired(cursor: string | undefined, limit: number): Promise<LeaseSpecPage> {
-			const rows: KeyRow[] = await table.manager.query(
-				`SELECT key, version FROM chaos_key WHERE key > ${param(1)} ORDER BY key LIMIT ${limit}`,
+			const rows: Array<{ key: string }> = await table.manager.query(
+				`SELECT key FROM chaos_key WHERE key > $1 ORDER BY key LIMIT ${limit}`,
 				[cursor ?? ''],
 			);
 			return {
@@ -89,11 +84,16 @@ async function main(): Promise<void> {
 	): Promise<boolean> {
 		let held = true;
 		if (!unfenced) held = await lease.isHeld(ctx);
+		if (held && stallNextWrite) {
+			stallNextWrite = false;
+			process.send?.('stalled');
+			await sleep(STALL_MS);
+		}
 		if (held) {
 			await table
 				.managerFor(ctx)
 				.query(
-					`INSERT INTO chaos_write (key, token, "storedToken", "hostId", "bootId") VALUES (${param(1)}, ${param(2)}, (SELECT "fencingToken" FROM lease WHERE "leaseKind" = '${KIND}' AND key = ${param(3)}), ${param(4)}, ${param(5)})`,
+					`INSERT INTO chaos_write (key, token, "storedToken", "hostId", "bootId") VALUES ($1, $2, (SELECT "fencingToken" FROM lease WHERE "leaseKind" = '${KIND}' AND key = $3), $4, $5)`,
 					[lease.key, lease.fencingToken, lease.key, hostId, bootId],
 				);
 		}
@@ -113,20 +113,8 @@ async function main(): Promise<void> {
 		},
 	);
 
-	process.on('message', (command: WorkerCommand) => {
-		if (command.do === 'sync') {
-			void provider.sync(KIND, command.keys).then(
-				() => process.send?.({ synced: true }),
-				() => process.send?.({ synced: false }),
-			);
-		} else {
-			void txRunner
-				.run({}, async (ctx) => {
-					await table.managerFor(ctx).query('UPDATE chaos_key SET version = version');
-					await sleep(command.seconds * 1000);
-				})
-				.catch(() => {});
-		}
+	process.on('message', (command: 'stall') => {
+		if (command === 'stall') stallNextWrite = true;
 	});
 	// The runner is gone, so no one else stops this process.
 	process.on('disconnect', () => process.exit(0));

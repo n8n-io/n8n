@@ -9,5 +9,5 @@
 		"sourceMap": false,
 		"types": ["node"]
 	},
-	"include": ["./worker.ts", "./sqlite-template.ts"]
+	"include": ["./worker.ts"]
 }

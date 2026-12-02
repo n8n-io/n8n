@@ -6,24 +6,20 @@ export interface WriteRow {
 	storedToken: number | null;
 	hostId: string;
 	bootId: string;
-	/** Commit time in ms; `null` on SQLite. */
-	committedAt: number | null;
-	recordedAt: number;
+	/** Commit time in ms. */
+	committedAt: number;
 }
 
 export interface ClaimRow {
 	key: string;
 	token: number;
-	/** The session that made the claim. */
-	sessionId: string;
-	committedAt: number | null;
-	recordedAt: number;
+	/** Commit time in ms. */
+	committedAt: number;
 }
 
 export interface LeaseRow {
 	key: string;
 	fencingToken: number;
-	held: boolean;
 }
 
 export interface History {
@@ -45,11 +41,6 @@ export interface Violation {
 	rule: Rule;
 	key: string;
 	detail: string;
-}
-
-/** The commit time of a row, or its recorded time on SQLite. */
-export function time(row: { committedAt: number | null; recordedAt: number }): number {
-	return row.committedAt ?? row.recordedAt;
 }
 
 function sharedTokens(writes: WriteRow[]): Violation[] {
@@ -101,13 +92,14 @@ function writesAfterClaim(writes: WriteRow[], claims: ClaimRow[]): Violation[] {
 	const found: Violation[] = [];
 	for (const row of writes) {
 		const newer = claims.find(
-			(claim) => claim.key === row.key && claim.token > row.token && time(claim) < time(row),
+			(claim) =>
+				claim.key === row.key && claim.token > row.token && claim.committedAt < row.committedAt,
 		);
 		if (newer) {
 			found.push({
 				rule: 'write-after-claim',
 				key: row.key,
-				detail: `write ${row.id} with token ${row.token} is later than the claim of token ${newer.token}`,
+				detail: `write ${row.id} with token ${row.token} commits after the claim of token ${newer.token}`,
 			});
 		}
 	}
@@ -121,7 +113,7 @@ function endStateBreaks({ writes, leases, counter }: History): Violation[] {
 	const found: Violation[] = [];
 	for (const lease of leases) {
 		const written = highest.get(lease.key) ?? 0;
-		if (lease.held && written > lease.fencingToken) {
+		if (written > lease.fencingToken) {
 			found.push({
 				rule: 'above-stored-token',
 				key: lease.key,
