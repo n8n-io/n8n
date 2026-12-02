@@ -224,7 +224,7 @@ export class SimAdminClient {
 		if (isRecord(body) && isRecord(body.refs)) {
 			for (const [ref, id] of Object.entries(body.refs)) {
 				// A record that the service stored without an id is not seeded.
-				if (id !== null && id !== undefined && id !== '') refs[ref] = String(id);
+				if ((typeof id === 'string' && id !== '') || typeof id === 'number') refs[ref] = String(id);
 			}
 		}
 		return refs;
