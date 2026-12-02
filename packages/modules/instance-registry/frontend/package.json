@@ -1,6 +1,6 @@
 {
   "name": "@n8n/frontend-module-instance-registry",
-  "version": "0.15.5",
+  "version": "0.15.6",
   "type": "module",
   "main": "src/index.ts",
   "exports": {
