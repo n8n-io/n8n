@@ -88,7 +88,7 @@ const failureText = computed(() =>
 			},
 );
 
-const serverHost = computed(() => (share.value ? new URL(share.value.serverUrl).host : ''));
+const serverUrl = computed(() => (share.value ? new URL(share.value.serverUrl) : null));
 
 const signInHref = computed(
 	() =>
@@ -163,8 +163,14 @@ const signInHref = computed(
 						</template>
 					</N8nText>
 					<span :class="$style.host" data-test-id="mcp-share-host">
-						<N8nIcon icon="lock" size="small" color="success" />
-						{{ serverHost }}
+						<N8nIcon
+							v-if="serverUrl?.protocol === 'https:'"
+							icon="lock"
+							size="small"
+							color="success"
+							data-test-id="mcp-share-host-lock"
+						/>
+						{{ serverUrl?.host }}
 					</span>
 					<N8nText v-if="share.canConnect && share.description" tag="p">
 						{{ share.description }}

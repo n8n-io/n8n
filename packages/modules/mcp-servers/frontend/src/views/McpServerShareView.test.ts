@@ -92,6 +92,7 @@ describe('McpServerShareView', () => {
 				'Connect your AI client to Sales tools',
 			);
 			expect(screen.getByTestId('mcp-share-host')).toHaveTextContent('acme.n8n.cloud');
+			expect(screen.getByTestId('mcp-share-host-lock')).toBeInTheDocument();
 			expect(screen.getAllByDisplayValue(SERVER_URL)).toHaveLength(1);
 			expect(screen.getByTestId('mcp-share-who')).toHaveTextContent(
 				'Only members of the Marketing project can connect.',
@@ -102,6 +103,18 @@ describe('McpServerShareView', () => {
 			expect(screen.getByTestId('mcp-client-setup')).toBeInTheDocument();
 			expect(screen.queryByTestId('mcp-share-tools')).not.toBeInTheDocument();
 			expect(screen.queryByText('Pipeline numbers for the sales team.')).not.toBeInTheDocument();
+		});
+
+		it('shows no lock next to the host when the server URL is not HTTPS', async () => {
+			api.getMcpServerPublicShare.mockResolvedValue({
+				...publicShare,
+				serverUrl: 'http://n8n.internal:5678/mcp-servers/sales-tools',
+			});
+
+			await renderPage();
+
+			expect(screen.getByTestId('mcp-share-host')).toHaveTextContent('n8n.internal:5678');
+			expect(screen.queryByTestId('mcp-share-host-lock')).not.toBeInTheDocument();
 		});
 
 		it('offers a sign-in that comes back to the share page', async () => {
