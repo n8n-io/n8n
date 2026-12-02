@@ -1,0 +1,21 @@
+packages/cli/src/modules/promotions.ee/promotion-environment.resolver.ts
+  s_8de661805d135f::t_db6cd1fc7ae882 46
+packages/frontend/editor-ui/src/features/collaboration/projects/views/ProjectSettings.vue
+  s_8de661805d135f::t_db6cd1fc7ae882 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "d26989cac8faaeeeed479a832dbffc087a2dfb84",
+  "prompts": {},
+  "sessions": {
+    "s_8de661805d135f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7e5886b4-330a-41b8-929a-b192df9696d4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}
