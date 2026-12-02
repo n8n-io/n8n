@@ -1,6 +1,14 @@
 import type { MockInstance } from 'vitest';
 import { LicenseState } from '@n8n/backend-common';
-import { mockInstance, getPersonalProject, testDb } from '@n8n/backend-test-utils';
+import {
+	createActiveWorkflow,
+	createTeamProject,
+	createWorkflow,
+	getPersonalProject,
+	linkUserToProject,
+	mockInstance,
+	testDb,
+} from '@n8n/backend-test-utils';
 import type { CredentialsEntity, User } from '@n8n/db';
 import {
 	GLOBAL_OWNER_ROLE,
@@ -13,16 +21,17 @@ import { mock } from 'vitest-mock-extended';
 import { InstanceSettings } from 'n8n-core';
 import nock from 'nock';
 import { v4 as uuid } from 'uuid';
-import type { INode } from 'n8n-workflow';
+import { CHAT_TRIGGER_NODE_TYPE, NodeConnectionTypes, type INode } from 'n8n-workflow';
 
 import * as utils from '../shared/utils';
+import { SYSTEM_RESOLVER_ID } from '@/modules/dynamic-credentials.ee/constants';
 import { DynamicCredentialResolverService } from '@/modules/dynamic-credentials.ee/services/credential-resolver.service';
 import { N8nResolverSeeder } from '@/modules/dynamic-credentials.ee/services/n8n-resolver-seeder.service';
 import { Telemetry } from '@/telemetry';
 import { createCredentials } from '../shared/db/credentials';
 import { DynamicCredentialsConfig } from '@/modules/dynamic-credentials.ee/dynamic-credentials.config';
 
-import { createUser } from '../shared/db/users';
+import { createChatUser, createMember, createUser } from '../shared/db/users';
 
 mockInstance(Telemetry);
 
@@ -278,6 +287,170 @@ describe('Workflow Status API', () => {
 						.set('Authorization', 'Bearer test-token');
 
 					expect([403, 404]).toContain(response.status);
+					expect(response.body?.data).toBeUndefined();
+				});
+			});
+
+			// Regression coverage for IAM-1972: Chat Hub fetches execution status with
+			// `authSource=cookie` so users can connect end-user credentials before chatting.
+			// Chat users (`project:chatUser`) hold `workflow:execute-chat` without `workflow:read`.
+			describe('when a published Chat Hub workflow uses an end-user MCP OAuth2 credential (IAM-1972)', () => {
+				let fullAccessMember: User;
+				let chatUser: User;
+				let mcpEndUserCredential: CredentialsEntity;
+				let publishedChatWorkflow: WorkflowEntity;
+				let unpublishedChatWorkflow: WorkflowEntity;
+
+				beforeAll(async () => {
+					const teamProject = await createTeamProject('Chat Hub Team Project', owner);
+
+					fullAccessMember = await createMember();
+					await linkUserToProject(fullAccessMember, teamProject, 'project:admin');
+
+					chatUser = await createChatUser();
+					await linkUserToProject(chatUser, teamProject, 'project:chatUser');
+
+					mcpEndUserCredential = await createCredentials(
+						{
+							name: 'MCP End-User OAuth2',
+							type: 'mcpOAuth2Api',
+							data: '',
+							isResolvable: true,
+							resolverId: null,
+						},
+						teamProject,
+					);
+
+					const buildChatWorkflowNodes = (): INode[] => [
+						{
+							id: uuid(),
+							name: 'When chat message received',
+							type: CHAT_TRIGGER_NODE_TYPE,
+							typeVersion: 1.4,
+							position: [0, 0],
+							parameters: {
+								availableInChat: true,
+								options: {
+									responseMode: 'streaming',
+								},
+							},
+						},
+						{
+							id: uuid(),
+							name: 'AI Agent',
+							type: '@n8n/n8n-nodes-langchain.agent',
+							typeVersion: 3,
+							position: [260, 0],
+							parameters: {},
+						},
+						{
+							id: uuid(),
+							name: 'MCP Client',
+							type: '@n8n/n8n-nodes-langchain.mcpClientTool',
+							typeVersion: 1,
+							position: [260, 220],
+							parameters: {
+								authentication: 'mcpOAuth2Api',
+							},
+							credentials: {
+								mcpOAuth2Api: {
+									id: mcpEndUserCredential.id,
+									name: mcpEndUserCredential.name,
+								},
+							},
+						},
+					];
+
+					const chatWorkflowConnections = {
+						'When chat message received': {
+							main: [[{ node: 'AI Agent', type: NodeConnectionTypes.Main, index: 0 }]],
+						},
+						'MCP Client': {
+							ai_tool: [[{ node: 'AI Agent', type: NodeConnectionTypes.AiTool, index: 0 }]],
+						},
+					};
+
+					publishedChatWorkflow = await createActiveWorkflow(
+						{
+							name: 'Published Chat Hub Agent',
+							nodes: buildChatWorkflowNodes(),
+							connections: chatWorkflowConnections,
+						},
+						teamProject,
+					);
+
+					unpublishedChatWorkflow = await createWorkflow(
+						{
+							name: 'Unpublished Chat Hub Agent',
+							active: false,
+							nodes: buildChatWorkflowNodes(),
+							connections: chatWorkflowConnections,
+						},
+						teamProject,
+					);
+				});
+
+				it('should return end-user credential status for a full-access project member', async () => {
+					const response = await testServer
+						.authAgentFor(fullAccessMember)
+						.get(`/workflows/${publishedChatWorkflow.id}/execution-status`)
+						.query({ authSource: 'cookie' });
+
+					expect(response.status).toBe(200);
+					expect(response.body.data).toMatchObject({
+						workflowId: publishedChatWorkflow.id,
+						readyToExecute: false,
+						credentials: [
+							expect.objectContaining({
+								credentialId: mcpEndUserCredential.id,
+								credentialName: mcpEndUserCredential.name,
+								credentialType: 'mcpOAuth2Api',
+								credentialStatus: 'missing',
+								authorizationUrl: expect.stringContaining(
+									`/credentials/${mcpEndUserCredential.id}/authorize?resolverId=${encodeURIComponent(SYSTEM_RESOLVER_ID)}`,
+								),
+								revokeUrl: expect.stringContaining(
+									`/credentials/${mcpEndUserCredential.id}/revoke?resolverId=${encodeURIComponent(SYSTEM_RESOLVER_ID)}`,
+								),
+							}),
+						],
+					});
+				});
+
+				it('should return end-user credential status for a Chat user with workflow:execute-chat access', async () => {
+					const response = await testServer
+						.authAgentFor(chatUser)
+						.get(`/workflows/${publishedChatWorkflow.id}/execution-status`)
+						.query({ authSource: 'cookie' });
+
+					expect(response.status).toBe(200);
+					expect(response.body.data).toMatchObject({
+						workflowId: publishedChatWorkflow.id,
+						readyToExecute: false,
+						credentials: [
+							expect.objectContaining({
+								credentialId: mcpEndUserCredential.id,
+								credentialName: mcpEndUserCredential.name,
+								credentialType: 'mcpOAuth2Api',
+								credentialStatus: 'missing',
+								authorizationUrl: expect.stringContaining(
+									`/credentials/${mcpEndUserCredential.id}/authorize?resolverId=${encodeURIComponent(SYSTEM_RESOLVER_ID)}`,
+								),
+								revokeUrl: expect.stringContaining(
+									`/credentials/${mcpEndUserCredential.id}/revoke?resolverId=${encodeURIComponent(SYSTEM_RESOLVER_ID)}`,
+								),
+							}),
+						],
+					});
+				});
+
+				it('should not expose unpublished draft workflows to a Chat user', async () => {
+					const response = await testServer
+						.authAgentFor(chatUser)
+						.get(`/workflows/${unpublishedChatWorkflow.id}/execution-status`)
+						.query({ authSource: 'cookie' });
+
+					expect(response.status).toBe(404);
 					expect(response.body?.data).toBeUndefined();
 				});
 			});
