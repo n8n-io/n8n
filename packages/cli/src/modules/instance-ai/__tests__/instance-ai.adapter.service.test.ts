@@ -8236,6 +8236,24 @@ describe('createExecutionAdapter on engine v2', () => {
 			expect(dataPlane.cancelExecution).not.toHaveBeenCalled();
 		});
 
+		it.each(['error', 'canceled'] as const)(
+			'reads the result of a run that ends with the %s status, and does not stop the run',
+			async (status) => {
+				const { adapter, dataPlane } = createV2Harness({
+					outcome: { kind: 'finished', status },
+					execution: makeExecution({ status, error: { message: 'Node "Fetch" failed' } }),
+				});
+
+				const result = await adapter.run('wf-1', undefined, { timeout: 300 });
+
+				expect(result).toMatchObject({
+					executionId: V2_ID,
+					error: expect.stringContaining('Node "Fetch" failed'),
+				});
+				expect(dataPlane.cancelExecution).not.toHaveBeenCalled();
+			},
+		);
+
 		it.each(['success', 'waiting'])(
 			'reads the result of a run whose status is %s when the time runs out',
 			async (status) => {
