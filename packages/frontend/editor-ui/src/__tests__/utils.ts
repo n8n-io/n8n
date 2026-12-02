@@ -60,9 +60,9 @@ export const getDropdownItems = async (dropdownTriggerParent: HTMLElement) => {
 	// there, and user-event will not open the menu. Restore the body style after the click
 	// so the dialog keeps its modal lock. The menu keeps its own pointer-events so the
 	// returned items stay clickable. Remove both assignments when these controls use Reka.
+	const combobox = within(dropdownTriggerParent).getByRole('combobox');
 	const previousPointerEvents = document.body.style.pointerEvents;
 	document.body.style.pointerEvents = 'auto';
-	const combobox = within(dropdownTriggerParent).getByRole('combobox');
 	try {
 		await userEvent.click(combobox);
 	} finally {
