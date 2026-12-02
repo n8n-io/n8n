@@ -11,27 +11,31 @@ import type {
 import { computed, ref, watch } from 'vue';
 import {
 	N8nButton,
-	N8nBadge,
 	N8nCallout,
 	N8nCheckbox,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
-	N8nDialogHeader,
-	N8nDialogTitle,
-	N8nIcon,
 	N8nLink,
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { ResponseError } from '@n8n/rest-api-client';
+import SkillScopeBadge from './SkillScopeBadge.vue';
+import SkillSourceDialogHeader from './SkillSourceDialogHeader.vue';
 import SkillSourceReview from './SkillSourceReview.vue';
 import SkillSourceFilesView from './SkillSourceFilesView.vue';
+import SkillDiffCount from '@/features/agents/components/skillVersions/SkillDiffCount.vue';
 import { useSkillsStore } from '../skills.store';
-import { useSkillSourceReasons } from '../skills.utils';
+import { SKIPPED_FILE_RULES, useSkillSourceReasons } from '../skills.utils';
 
-const props = defineProps<{ source: SkillSourceListItem }>();
+const props = defineProps<{
+	source: SkillSourceListItem;
+	/** `new` shows the skills of the source that are not imported, as the review of an import. */
+	mode?: 'updates' | 'new';
+}>();
+const isImport = computed(() => props.mode === 'new');
 const emit = defineEmits<{ close: []; changed: [] }>();
 const i18n = useI18n();
 const store = useSkillsStore();
@@ -43,9 +47,8 @@ const selected = ref<string[]>([]);
 const reviewed = ref(false);
 const loading = ref(true);
 const saving = ref(false);
+const hiding = ref(false);
 const error = ref('');
-/** Why the new skills did not load. The stored updates still show. */
-const newSkillsError = ref('');
 const previewKey = ref<string | null>(null);
 const detail = ref<SkillUpdateReview | null>(null);
 const detailLoading = ref(false);
@@ -64,6 +67,18 @@ const disabledImportKeys = computed(() =>
 	props.source.canImport
 		? []
 		: updates.value.filter((update) => update.newSkill).map(({ skillId }) => skillId),
+);
+/** The import button names the scope, as in the import of a new source. */
+const importLabel = computed(() =>
+	i18n.baseText(
+		props.source.projectId
+			? 'settings.context.skills.connect.importProject'
+			: 'settings.context.skills.connect.importGlobal',
+		{
+			interpolate: { count: selectedUpdates.value.length, project: scopeLabel.value },
+			adjustToNumber: selectedUpdates.value.length,
+		},
+	),
 );
 const selectedUpdates = computed(() =>
 	updates.value.filter((update) => selected.value.includes(update.skillId) && acceptable(update)),
@@ -84,9 +99,7 @@ const discovery = computed(() => ({
 			webUrl: update.webUrl,
 			check: update.check,
 			skippedFiles: update.check.findings.flatMap((finding) =>
-				(finding.rule === 'file_skipped' || finding.rule === 'file_unstorable') && finding.file
-					? [finding.file]
-					: [],
+				SKIPPED_FILE_RULES.has(finding.rule) && finding.file ? [finding.file] : [],
 			),
 			previewFiles: update.newSkill?.previewFiles ?? [],
 			previewTruncated: update.newSkill?.previewTruncated ?? false,
@@ -138,10 +151,15 @@ function isStale(cause: unknown) {
 	return cause instanceof ResponseError && cause.meta?.reason === 'stale';
 }
 function errorText(cause: unknown) {
-	if (cause instanceof ResponseError && typeof cause.meta?.reason === 'string') {
-		return reasonText(cause.meta.reason) || i18n.baseText('settings.context.skills.updates.error');
-	}
-	return i18n.baseText('settings.context.skills.updates.error');
+	const reason = cause instanceof ResponseError ? cause.meta?.reason : cause;
+	return (
+		(typeof reason === 'string' && reasonText(reason)) ||
+		i18n.baseText(
+			isImport.value
+				? 'settings.context.skills.newSkills.error'
+				: 'settings.context.skills.updates.error',
+		)
+	);
 }
 
 async function load() {
@@ -153,9 +171,10 @@ async function load() {
 	try {
 		const result = await store.fetchSourceUpdates(props.source.id);
 		if (closed || request !== listRequest) return;
+		// Each mode has its own list: the updates, or the skills that are not imported.
 		updates.value = [
-			...result.updates,
-			...(result.newSkills ?? []).map(
+			...(isImport.value ? [] : result.updates),
+			...((isImport.value && result.newSkills) || []).map(
 				(skill): ReviewItem => ({
 					skillId: skill.key,
 					name: skill.name ?? skill.location,
@@ -181,14 +200,8 @@ async function load() {
 			)
 			.map(({ skillId }) => skillId);
 		loaded = true;
-		newSkillsError.value = result.newSkillsError
-			? [
-					i18n.baseText('settings.context.skills.updates.newSkillsError'),
-					result.newSkillsError.reason ? reasonText(result.newSkillsError.reason) : '',
-				]
-					.filter(Boolean)
-					.join(' ')
-			: '';
+		if (isImport.value && result.newSkillsError)
+			error.value = errorText(result.newSkillsError.reason);
 		if (commit.value?.revision !== result.commit?.revision) commit.value = result.commit;
 	} catch (cause) {
 		if (!closed && request === listRequest) error.value = errorText(cause);
@@ -204,20 +217,8 @@ async function loadPreview() {
 	detailError.value = '';
 	detailLoading.value = false;
 	if (!update) return;
-	if (update.check.verdict === 'blocked') return;
-	if (update.newSkill) {
-		detail.value = {
-			files: update.newSkill.previewFiles.map(({ path, text }) => ({
-				path,
-				before: '',
-				after: text,
-				status: 'added',
-			})),
-			agents: [],
-			hiddenAgentCount: 0,
-		};
-		return;
-	}
+	// A new skill shows the files that came with the list, as an import does.
+	if (update.newSkill) return;
 	detailLoading.value = true;
 	try {
 		const result = await store.fetchSourceUpdate(props.source.id, update.skillId, {
@@ -240,7 +241,7 @@ watch(focused, loadPreview);
 watch(
 	() => focused.value?.revision,
 	async (revision) => {
-		if (!revision) return;
+		if (!revision || isImport.value) return;
 		commit.value = {
 			revision,
 			webUrl: focused.value?.revisionUrl ?? null,
@@ -334,6 +335,7 @@ async function hideNewSkill() {
 	const update = focused.value;
 	if (!update?.newSkill || saving.value) return;
 	saving.value = true;
+	hiding.value = true;
 	error.value = '';
 	try {
 		await store.acceptSourceUpdates(props.source.id, {
@@ -342,37 +344,59 @@ async function hideNewSkill() {
 			skippedNewSkills: [{ key: update.newSkill.key, contentHash: update.contentHash }],
 			reviewedWarnings: false,
 		});
-		selected.value = selected.value.filter((id) => id !== update.skillId);
+		update.newSkill.skipped = true;
+		if (selected.value.includes(update.skillId))
+			selected.value = selected.value.filter((id) => id !== update.skillId);
+		showMessage({
+			type: 'success',
+			title: i18n.baseText('settings.context.skills.updates.hiddenNew'),
+		});
 		emit('changed');
-		await load();
 	} catch (cause) {
 		error.value = errorText(cause);
 		if (cause instanceof ResponseError && cause.httpStatusCode === 409) await load();
 	} finally {
 		saving.value = false;
+		hiding.value = false;
 	}
 }
+async function retry() {
+	error.value = '';
+	await load();
+}
+
 void load();
 </script>
 
 <template>
 	<N8nDialog
 		:open="true"
-		:aria-description="i18n.baseText('settings.context.skills.updates.description')"
+		:aria-description="
+			isImport ? undefined : i18n.baseText('settings.context.skills.updates.description')
+		"
 		size="full"
 		:container-class="$style.wide"
-		data-test-id="skill-source-updates-dialog"
+		:data-test-id="isImport ? 'skill-source-new-skills-dialog' : 'skill-source-updates-dialog'"
 		@update:open="!$event && close()"
 	>
-		<N8nDialogHeader :class="$style.header">
-			<N8nDialogTitle>{{ i18n.baseText('settings.context.skills.updates.title') }}</N8nDialogTitle>
-			<div :class="$style.metadata">
-				<N8nText size="small" color="text-light" :class="$style.source">
-					<N8nIcon icon="git-branch" size="small" />
-					{{ sourceLine }}
-				</N8nText>
-				<div v-if="commit" :class="$style.commit" data-test-id="skill-update-commit">
-					<span aria-hidden="true">·</span>
+		<SkillSourceDialogHeader
+			:title="
+				i18n.baseText(
+					isImport
+						? 'settings.context.skills.connect.title'
+						: 'settings.context.skills.updates.title',
+				)
+			"
+			:source-line="sourceLine"
+		>
+			<template v-if="isImport" #trailing>
+				<SkillScopeBadge
+					:skill="{ ...source, scope: source.projectId ? 'project' : 'instance' }"
+					:label="scopeLabel"
+				/>
+			</template>
+			<template v-if="commit && !isImport" #details>
+				<div :class="$style.commit" data-test-id="skill-update-commit">
 					<N8nLink
 						v-if="commit.webUrl"
 						:href="commit.webUrl"
@@ -384,23 +408,39 @@ void load();
 						new-window
 						>{{ commitTitle }}</N8nLink
 					>
-					<N8nText v-else size="small" color="text-light">{{ commitTitle }}</N8nText>
-					<N8nText v-if="commit.author || commitDate" size="small" color="text-light">
+					<N8nText
+						v-else
+						size="small"
+						color="text-light"
+						:class="$style.commitLink"
+						:title="commitTitle"
+						>{{ commitTitle }}</N8nText
+					>
+					<N8nText
+						v-if="commit.author || commitDate"
+						size="small"
+						color="text-light"
+						:class="$style.commitDetails"
+					>
 						· {{ [commit.author, commitDate].filter(Boolean).join(' · ') }}
 					</N8nText>
 				</div>
-			</div>
-		</N8nDialogHeader>
+			</template>
+		</SkillSourceDialogHeader>
 		<N8nDialogBody :class="$style.body">
-			<N8nCallout v-if="error" theme="warning" data-test-id="skill-updates-error">{{
-				error
-			}}</N8nCallout>
-			<N8nCallout
-				v-if="newSkillsError && !loading"
-				theme="warning"
-				data-test-id="skill-updates-new-error"
-				>{{ newSkillsError }}</N8nCallout
-			>
+			<N8nCallout v-if="error" theme="warning" data-test-id="skill-updates-error">
+				{{ error }}
+				<!-- With no list to review, the only way forward is to load it again. -->
+				<template v-if="!loading && !updates.length" #trailingContent>
+					<N8nButton
+						variant="ghost"
+						size="small"
+						:label="i18n.baseText('generic.retry')"
+						data-test-id="skill-updates-retry"
+						@click="retry"
+					/>
+				</template>
+			</N8nCallout>
 			<N8nText v-if="loading">{{ i18n.baseText('generic.loading') }}</N8nText>
 			<SkillSourceReview
 				v-else-if="updates.length"
@@ -411,90 +451,98 @@ void load();
 				:disabled-skill-keys="disabledImportKeys"
 				@preview="previewKey = $event"
 			>
-				<template #row-details="{ skill }">
-					<N8nBadge
-						v-if="byId.get(skill.key)?.newSkill"
-						variant="secondary"
-						data-test-id="skill-update-new"
-						>{{ i18n.baseText('settings.context.skills.updates.new') }}</N8nBadge
-					>
-					<N8nText v-else size="small" color="text-light" data-test-id="skill-update-counts">{{
-						i18n.baseText('settings.context.skills.updates.lines', {
-							interpolate: {
-								added: byId.get(skill.key)?.changes.added ?? 0,
-								removed: byId.get(skill.key)?.changes.removed ?? 0,
-							},
-						})
-					}}</N8nText>
-				</template>
-				<template #preview="{ skill }">
-					<div :class="$style.detailHeader">
-						<N8nText size="small" bold>{{
-							i18n.baseText('settings.context.skills.updates.nextVersion', {
+				<template #row-trailing="{ skill }">
+					<SkillDiffCount
+						:class="$style.counts"
+						:count="byId.get(skill.key)?.changes"
+						:title="
+							i18n.baseText('settings.context.skills.updates.lines', {
 								interpolate: {
-									name: skill.name ?? '',
-									version: byId.get(skill.key)?.nextVersion ?? '',
+									added: byId.get(skill.key)?.changes.added ?? 0,
+									removed: byId.get(skill.key)?.changes.removed ?? 0,
 								},
 							})
-						}}</N8nText>
-						<N8nText v-if="detail && !focused?.newSkill" size="small" color="text-light"
-							>{{ impact }}
-							{{ i18n.baseText('settings.context.skills.updates.publishedUnchanged') }}</N8nText
-						>
-						<template v-if="focused?.newSkill">
-							<N8nText v-if="!source.canImport" size="small" color="text-light">{{
-								i18n.baseText('settings.context.skills.updates.importNotAllowed')
-							}}</N8nText>
-							<N8nText size="small" color="text-light">{{
-								i18n.baseText('settings.context.skills.updates.newHint')
-							}}</N8nText>
-							<N8nButton
-								variant="ghost"
-								:disabled="saving || focused.newSkill.skipped"
-								:label="
-									i18n.baseText(
-										focused.newSkill.skipped
-											? 'settings.context.skills.updates.hiddenNew'
-											: 'settings.context.skills.updates.hideNew',
-									)
-								"
-								data-test-id="skill-new-hide"
-								data-attr="skill-new-hide"
-								@click="hideNewSkill"
-							/>
-						</template>
-					</div>
+						"
+						data-test-id="skill-update-counts"
+					/>
+				</template>
+				<template #preview="{ skill }">
 					<N8nText v-if="detailLoading" :class="$style.detailNotice">{{
 						i18n.baseText('generic.loading')
 					}}</N8nText>
-					<N8nCallout v-else-if="detailError" theme="warning" :class="$style.detailNotice"
-						>{{ detailError }}
-						<N8nButton variant="ghost" :label="i18n.baseText('generic.retry')" @click="loadPreview"
-					/></N8nCallout>
-					<N8nCallout
-						v-else-if="skill.check?.verdict === 'blocked'"
-						theme="danger"
-						:class="$style.detailNotice"
-						data-test-id="skill-update-blocked"
-						>{{ i18n.baseText('settings.context.skills.updates.blocked') }}</N8nCallout
+					<!-- The findings of the skill come with the list, so they show when the files fail to load. -->
+					<SkillSourceFilesView
+						v-else
+						:skill="{ ...skill, ...detail?.preview }"
+						:diff-files="detail?.preview || focused?.newSkill ? undefined : (detail?.files ?? [])"
 					>
-					<SkillSourceFilesView v-else-if="detail" :skill="skill" :diff-files="detail.files" />
+						<template #footer>
+							<N8nCallout
+								v-if="detailError"
+								theme="warning"
+								data-test-id="skill-update-detail-error"
+							>
+								{{ detailError }}
+								<template #trailingContent>
+									<N8nButton
+										variant="ghost"
+										size="small"
+										:label="i18n.baseText('generic.retry')"
+										@click="loadPreview"
+									/>
+								</template>
+							</N8nCallout>
+							<N8nText
+								v-if="detail && !focused?.newSkill && skill.check?.verdict !== 'blocked'"
+								size="small"
+								color="text-light"
+								data-test-id="skill-update-impact"
+							>
+								{{ impact }}
+								{{ i18n.baseText('settings.context.skills.updates.publishedUnchanged') }}
+							</N8nText>
+							<N8nCallout
+								v-if="skill.check?.verdict === 'blocked' && !skill.check.findings.length"
+								theme="danger"
+								data-test-id="skill-update-blocked"
+								>{{ i18n.baseText('settings.context.skills.updates.blocked') }}</N8nCallout
+							>
+							<div v-if="focused?.newSkill" :class="$style.detailActions">
+								<N8nText v-if="!source.canImport" size="small" color="text-light">{{
+									i18n.baseText('settings.context.skills.updates.importNotAllowed')
+								}}</N8nText>
+								<N8nText size="small" color="text-light">{{
+									i18n.baseText('settings.context.skills.updates.newHint')
+								}}</N8nText>
+								<N8nButton
+									variant="ghost"
+									:loading="hiding"
+									:disabled="saving || focused.newSkill.skipped"
+									:label="
+										i18n.baseText(
+											focused.newSkill.skipped
+												? 'settings.context.skills.updates.hiddenNew'
+												: 'settings.context.skills.updates.hideNew',
+										)
+									"
+									data-test-id="skill-new-hide"
+									data-attr="skill-new-hide"
+									@click="hideNewSkill"
+								/>
+							</div>
+						</template>
+					</SkillSourceFilesView>
 				</template>
 			</SkillSourceReview>
 			<N8nText v-else-if="!error">{{
-				i18n.baseText('settings.context.skills.updates.empty')
+				i18n.baseText(
+					isImport
+						? 'settings.context.skills.newSkills.empty'
+						: 'settings.context.skills.updates.empty',
+				)
 			}}</N8nText>
-			<N8nButton
-				v-else
-				variant="ghost"
-				:label="i18n.baseText('generic.retry')"
-				@click="
-					error = '';
-					load();
-				"
-			/>
 		</N8nDialogBody>
-		<N8nDialogFooter>
+		<N8nDialogFooter :class="$style.footer">
 			<N8nCheckbox
 				v-if="needsReview"
 				v-model="reviewed"
@@ -509,20 +557,15 @@ void load();
 				@click="close"
 			/>
 			<N8nButton
-				:loading="saving"
+				:loading="saving && !hiding"
 				:disabled="loading || saving || selectedUpdates.length === 0 || (needsReview && !reviewed)"
 				:label="
-					i18n.baseText(
-						selectedNew.length
-							? selectedNew.length === selectedUpdates.length
-								? 'settings.context.skills.updates.import'
-								: 'settings.context.skills.updates.apply'
-							: 'settings.context.skills.updates.accept',
-						{
-							interpolate: { count: selectedUpdates.length },
-							adjustToNumber: selectedUpdates.length,
-						},
-					)
+					isImport
+						? importLabel
+						: i18n.baseText('settings.context.skills.updates.accept', {
+								interpolate: { count: selectedUpdates.length },
+								adjustToNumber: selectedUpdates.length,
+							})
 				"
 				data-test-id="skill-updates-accept"
 				@click="accept"
@@ -533,51 +576,51 @@ void load();
 
 <style lang="scss" module>
 .body,
-.detailHeader {
+.detailActions {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--2xs);
 }
 
-.header {
-	flex-direction: column;
-	align-items: stretch;
-	gap: var(--spacing--3xs);
-	padding-bottom: var(--spacing--xs);
-}
-
-.metadata,
-.commit,
-.source {
+.commit {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
-}
-
-.metadata,
-.commit {
-	flex-wrap: wrap;
-	row-gap: var(--spacing--4xs);
 	min-width: 0;
 	color: var(--text-color--subtler);
 }
 
 .commitLink {
 	min-width: 0;
-	overflow-wrap: anywhere;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 
 	&:hover {
 		text-decoration: underline;
 	}
 }
 
-.source {
-	overflow-wrap: anywhere;
+.commitDetails {
+	flex-shrink: 0;
 }
 
-.detailHeader {
+/* The counts have the size of the skill name next to them. */
+.counts {
+	--skill-diff-count--font-size: var(--font-size--2xs);
+}
+
+.footer {
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--spacing--sm);
+}
+
+.detailActions {
 	gap: var(--spacing--4xs);
-	padding: var(--spacing--sm) var(--spacing--sm) 0;
+	align-items: flex-start;
+	padding-top: var(--spacing--xs);
+	border-top: var(--border);
 }
 .detailNotice {
 	margin: var(--spacing--sm);

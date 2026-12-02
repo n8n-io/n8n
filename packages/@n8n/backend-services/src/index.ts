@@ -10,15 +10,18 @@ export {
 	savesTime,
 	toLedgerFact,
 	toLedgerOutcome,
+	toWorkflowStatisticsCount,
 	type CompletedRun,
 	type LedgerEntityType,
 	type LedgerEvent,
 	type LedgerFact,
 	type LedgerOutcome,
 	type LedgerSource,
+	type WorkflowStatisticsCount,
 } from './executions/counting-rules';
 export { computeTimeSavedMinutes, sumNodeTimeSavedMinutes } from './executions/time-saved';
 export {
+	toEndedFactsFromCancel,
 	toEndedFactsFromCrash,
 	toEndedFactsFromRun,
 } from './executions/execution-ledger-ended-facts';
@@ -49,6 +52,12 @@ export {
 	type RoleDeletionChecker,
 } from './services/role-deletion-check-proxy.service';
 export { RoleService } from './services/role.service';
+export {
+	ProjectMutationHooksProxy,
+	type AfterProjectDeleted,
+	type ProjectDeletion,
+	type ProjectMutationHooks,
+} from './services/project-mutation-hooks-proxy.service';
 export { ProjectScopeService } from './services/project-scope.service';
 export { UserDeactivationHooks } from './services/user-deactivation-hooks.service';
 export { PasswordUtility } from './services/password.utility';
@@ -66,6 +75,7 @@ export {
 export { WorkflowProjectService } from './services/workflow-project.service';
 export {
 	OwnershipTransferHandlerRegistry,
+	type AfterUserDeleted,
 	type ProjectOwnershipTransferHandler,
 	type UserDeletionActor,
 	type UserDeletionContext,
@@ -203,3 +213,10 @@ export * from './auth';
 export { ProjectNotFoundError } from './errors/project-not-found.error';
 
 export { ExecutionRetentionService } from './services/execution-retention.service';
+
+export {
+	toSharedPreferenceIssue,
+	SharedPreferenceApplyError,
+	type SharedPreferenceChange,
+	type SharedPreferencePlan,
+} from './services/ai-preference-changes';

@@ -83,7 +83,12 @@ import { WorkflowPublicationStatusService } from './publication/workflow-publica
 import { NodeGroupRulesFlagGate } from './node-group-rules-flag-gate';
 
 import { getEnabledTriggerNodes } from './triggers/enabled-trigger-nodes';
-import { getErrorDescription, getErrorNodeId, getRequiredRedactionScopes } from './utils';
+import {
+	getErrorDescription,
+	getErrorNodeId,
+	getRequiredRedactionScopes,
+	getWorkflowProjectDetailsSafe,
+} from './utils';
 import { WorkflowFinderService } from './workflow-finder.service';
 import { WorkflowHistoryService } from './workflow-history/workflow-history.service';
 
@@ -117,6 +122,7 @@ import { OwnershipService } from '@/services/ownership.service';
 import { ProjectService } from '@/services/project.service.ee';
 
 import { TagService } from '@/services/tag.service';
+import { toUserLike } from '@/utils/to-user-like';
 import { WEBHOOK_CONFLICT_MESSAGE } from '@/webhooks/constants';
 import { WebhookService } from '@/webhooks/webhook.service';
 import { getBase as getWorkflowExecutionData } from '@/workflow-execute-additional-data';
@@ -185,7 +191,6 @@ export type PreparedWorkflowUpdate = {
 	updatePayload: QueryDeepPartialEntity<WorkflowEntity>;
 	cleared: PolicyCleared<'workflowSave'>;
 	saveNewVersion: boolean;
-	tagsDisabled: boolean;
 	versionIdToPublish: string | null;
 	settingsChanged: boolean;
 	/** The caller's context, for the audit events after the save. */
@@ -875,7 +880,6 @@ export class WorkflowService {
 			updatePayload,
 			cleared,
 			saveNewVersion,
-			tagsDisabled: this.globalConfig.tags.disabled,
 			versionIdToPublish,
 			settingsChanged: settingsChange.live,
 			ctx,
@@ -1002,7 +1006,7 @@ export class WorkflowService {
 		ctx: OperationContext = {},
 		{ propagateVersionHistoryErrors = false }: { propagateVersionHistoryErrors?: boolean } = {},
 	) {
-		const { user, updatePayload, cleared, saveNewVersion, tagsDisabled } = prepared;
+		const { user, updatePayload, cleared, saveNewVersion } = prepared;
 		const workflowId = prepared.workflow.id;
 		const { tagIds, autosaved, source, versionName, versionDescription } = prepared.options;
 		if (saveNewVersion) {
@@ -1026,12 +1030,12 @@ export class WorkflowService {
 			...ctx,
 			policyCleared: cleared,
 		});
-		if (tagIds && !tagsDisabled) {
+		if (tagIds) {
 			await this.workflowTagMappingRepository.overwriteTaggings(workflowId, tagIds, ctx);
 		}
 		const savedWorkflow = await this.workflowRepository.get(
 			{ id: workflowId },
-			{ relations: tagsDisabled ? ['activeVersion'] : ['tags', 'activeVersion'] },
+			{ relations: ['tags', 'activeVersion'] },
 			ctx,
 		);
 		if (!savedWorkflow) {
@@ -1154,7 +1158,11 @@ export class WorkflowService {
 		workflowId: string,
 		workflow: WorkflowEntity,
 		mode: 'activate' | 'update',
-		options: { source: WorkflowActionSource; publicApi?: PublicApiCaller } = { source: 'ui' },
+		options: {
+			source: WorkflowActionSource;
+			publicApi?: PublicApiCaller;
+			previousActiveVersionId?: string | null;
+		} = { source: 'ui' },
 		ctx: OperationContext = {},
 	): Promise<void> {
 		let didPublish = false;
@@ -1223,6 +1231,7 @@ export class WorkflowService {
 					user,
 					workflowId,
 					workflow,
+					previousActiveVersionId: options.previousActiveVersionId ?? undefined,
 					publicApi: options.publicApi ?? false,
 					source: options.source,
 					loginId: loginIdOf(ctx),
@@ -1489,6 +1498,7 @@ export class WorkflowService {
 				user,
 				workflowId,
 				workflow: activatedWorkflow,
+				previousActiveVersionId: previousActiveVersionId ?? undefined,
 				publicApi,
 				source,
 				loginId,
@@ -1538,7 +1548,7 @@ export class WorkflowService {
 				workflowId,
 				workflowForActivation,
 				activationMode,
-				{ source, publicApi },
+				{ source, publicApi, previousActiveVersionId },
 				ctx,
 			);
 		}
@@ -2137,6 +2147,23 @@ export class WorkflowService {
 			},
 		});
 		return this.roleService.combineResourceScopes('workflow', user, shared, userProjectRelations);
+	}
+
+	async emitWorkflowExecuted(user: User, workflow: WorkflowEntity, executionId: string) {
+		const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
+			this.ownershipService,
+			workflow.id,
+		);
+
+		this.eventService.emit('workflow-executed', {
+			user: toUserLike(user),
+			workflowId: workflow.id,
+			workflowName: workflow.name,
+			executionId,
+			projectId,
+			projectName,
+			source: 'user-manual',
+		});
 	}
 
 	/**

@@ -3,7 +3,7 @@
 import { createPairedItemPagination } from './fixtures/paired-item-pagination';
 import * as Helpers from './helpers';
 import type * as NativeEvaluation from '../src/expressions/native-evaluation';
-import { canVerifyNatively, nativeSkeleton } from '../src/expressions/native-evaluation/verify';
+import { canVerifyNatively, nativeSkeleton } from '../src/expressions/native-evaluation';
 import type { IDataObject } from '../src/interfaces';
 import { createRunExecutionData } from '../src/run-execution-data-factory';
 import type { Workflow } from '../src/workflow';
@@ -260,6 +260,18 @@ describe('Expression - native evaluation verify mode', () => {
 			}
 		});
 
+		test('does not report an evaluation after the workflow released its isolate', async () => {
+			const { workflow } = modules;
+			await workflow.expression.releaseIsolate();
+			try {
+				expect(() => evaluate('={{ $json.user.name }}', { user: { name: 'Ada' } })).toThrow();
+				expect(evaluateNatively).toHaveReturnedWith({ handled: true, value: 'Ada' });
+				expect(report).not.toHaveBeenCalled();
+			} finally {
+				await workflow.expression.acquireIsolate();
+			}
+		});
+
 		test('does not compare values too large to compare', () => {
 			const list = Array.from({ length: 20_000 }, () => 0);
 			evaluateNatively.mockReturnValueOnce({ handled: true, value: [...list.slice(1), 1] });
@@ -324,72 +336,7 @@ describe('Expression - native evaluation verify mode', () => {
 			expect(report).not.toHaveBeenCalled();
 		});
 
-		describe.each([
-			'n8n-nodes-base.function',
-			'n8n-nodes-base.functionItem',
-			'@n8n/n8n-nodes-langchain.code',
-		])('in a workflow with a %s node', (sandboxNodeType) => {
-			let sandboxWorkflow: Workflow;
-
-			beforeAll(async () => {
-				const { Workflow } = await import('../src/workflow');
-				sandboxWorkflow = new Workflow({
-					nodes: [
-						{
-							name: 'Sandbox',
-							typeVersion: 1,
-							type: sandboxNodeType,
-							id: 'uuid-sandbox',
-							position: [0, 0],
-							parameters: {},
-						},
-						{
-							name: 'node',
-							typeVersion: 1,
-							type: 'test.set',
-							id: 'uuid-node',
-							position: [0, 0],
-							parameters: {},
-						},
-					],
-					connections: {},
-					active: false,
-					nodeTypes: Helpers.NodeTypes(),
-				});
-				await sandboxWorkflow.expression.acquireIsolate();
-			});
-
-			afterAll(async () => {
-				await sandboxWorkflow.expression.releaseIsolate();
-			});
-
-			const evaluateInSandboxWorkflow = (value: string) =>
-				sandboxWorkflow.expression.getParameterValue(
-					value,
-					null,
-					0,
-					0,
-					'node',
-					[{ json: { name: 'secret-name' } }],
-					'manual',
-					{},
-				);
-
-			test('gives the expression of a later node to the engine in verify mode', () => {
-				expect(evaluateInSandboxWorkflow('={{ $json.name.toUpperCase() }}')).toBe('SECRET-NAME');
-				expect(evaluateNatively).not.toHaveBeenCalled();
-				expect(report).not.toHaveBeenCalled();
-			});
-
-			test('gives the expression of a later node to the engine while native evaluation is on', () => {
-				modules.Expression.setNativeEvaluation(true);
-
-				expect(evaluateInSandboxWorkflow('={{ $json.name.toUpperCase() }}')).toBe('SECRET-NAME');
-				expect(evaluateNatively).not.toHaveBeenCalled();
-			});
-		});
-
-		test('uses native evaluation in a workflow without a vm2 sandbox node', () => {
+		test('uses native evaluation in a workflow', () => {
 			modules.Expression.setNativeEvaluation(true);
 			evaluateNatively.mockReturnValueOnce({ handled: true, value: 'native' });
 

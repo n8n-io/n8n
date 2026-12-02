@@ -121,12 +121,13 @@ describe('N8nPackagesPublicController', () => {
 			expect(mockService.exportPackage).not.toHaveBeenCalled();
 		});
 
-		it('throws BadRequestError when neither workflowIds, folderIds nor projectIds are provided', async () => {
+		it('throws BadRequestError when no resource IDs are provided', async () => {
 			const caught = await runAndCatch({}, ['workflow:export']);
 
 			expect(caught).toBeInstanceOf(BadRequestError);
 			expect(caught).toMatchObject({
-				message: 'At least one agentId, workflowId, folderId, or projectId is required',
+				message:
+					'At least one agentId, workflowId, folderId, projectId, or preferenceId is required',
 			});
 			expect(mockService.exportPackage).not.toHaveBeenCalled();
 		});
@@ -161,6 +162,19 @@ describe('N8nPackagesPublicController', () => {
 
 			expect(caught).toBeInstanceOf(ForbiddenError);
 			expect(mockService.exportPackage).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			{ preferenceIds: ['00000000-0000-4000-8000-000000000001'] },
+			{ includePreferences: true },
+		])('requires the Preference export grant with project selection: %j', async (selection) => {
+			const body = { projectIds: ['project-1'], ...selection };
+			expect(await runAndCatch(body, ['project:export'])).toBeInstanceOf(ForbiddenError);
+			expect(mockService.exportPackage).not.toHaveBeenCalled();
+
+			mockExportStream();
+			expect(await runAndCatch(body, ['project:export', 'aiPreference:export'])).toBeUndefined();
+			expect(mockService.exportPackage).toHaveBeenCalledWith(expect.objectContaining(selection));
 		});
 
 		it('does not reject upfront without variable:list scope; forwards canExportVariableValues=false for the service to enforce', async () => {

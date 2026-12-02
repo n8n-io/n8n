@@ -56,12 +56,10 @@ import {
 	DRAG_EVENT_DATA_KEY,
 	FROM_AI_PARAMETERS_MODAL_KEY,
 	MAIN_HEADER_TABS,
-	MANUAL_CHAT_TRIGGER_NODE_TYPE,
 	MODAL_CONFIRM,
 	NODE_CREATOR_OPEN_SOURCES,
 	NO_OP_NODE_TYPE,
 	STICKY_NODE_TYPE,
-	VALID_WORKFLOW_IMPORT_URL_REGEX,
 	VIEWS,
 	WORKFLOW_SETTINGS_MODAL_KEY,
 	WORKFLOW_PUBLISH_MODAL_KEY,
@@ -104,6 +102,9 @@ import { useNpsSurveyStore } from '@/app/stores/npsSurvey.store';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useTypeAvailability } from '@n8n/frontend-module-type-availability-policies';
+import { EngineV2CompatibilityButton } from '@n8n/frontend-module-engine-v2';
+import { useWorkflowEngineV2Compatibility } from '@/app/composables/useWorkflowEngineV2Compatibility';
+import EngineV2CompatibilityFindings from '@/app/components/EngineV2CompatibilityFindings.vue';
 import { useNodeHelpers } from '@/app/composables/useNodeHelpers';
 import { useUsersStore } from '@n8n/stores/users.store';
 
@@ -214,6 +215,7 @@ const workflowDocumentStore = injectWorkflowDocumentStore();
 const workflowExecutionState = computed(() =>
 	useWorkflowExecutionStateStore(workflowDocumentStore.value.documentId),
 );
+const { groups: engineV2Groups } = useWorkflowEngineV2Compatibility();
 const workflowsListStore = useWorkflowsListStore();
 const sourceControlStore = useSourceControlStore();
 const settingsStore = useSettingsStore();
@@ -280,7 +282,6 @@ const {
 	clearNodeActive,
 	tryToOpenSubworkflowInNewTab,
 	importWorkflowData,
-	fetchWorkflowDataFromUrl,
 	resetWorkspace,
 	initializeWorkspace,
 	lastClickPosition,
@@ -631,35 +632,8 @@ async function onClipboardPaste(plainTextData: string): Promise<void> {
 		return;
 	}
 
-	let workflowData: WorkflowDataUpdate | null | undefined = null;
-
-	// Check if it is an URL which could contain workflow data
-	if (plainTextData.match(VALID_WORKFLOW_IMPORT_URL_REGEX)) {
-		const importConfirm = await message.confirm(
-			i18n.baseText('nodeView.confirmMessage.onClipboardPasteEvent.message', {
-				interpolate: { plainTextData },
-			}),
-			i18n.baseText('nodeView.confirmMessage.onClipboardPasteEvent.headline'),
-			{
-				type: 'warning',
-				confirmButtonText: i18n.baseText(
-					'nodeView.confirmMessage.onClipboardPasteEvent.confirmButtonText',
-				),
-				cancelButtonText: i18n.baseText(
-					'nodeView.confirmMessage.onClipboardPasteEvent.cancelButtonText',
-				),
-			},
-		);
-
-		if (importConfirm !== MODAL_CONFIRM) {
-			return;
-		}
-
-		workflowData = await fetchWorkflowDataFromUrl(plainTextData);
-	} else {
-		// Pasted data is possible workflow data
-		workflowData = jsonParse<WorkflowDataUpdate | null>(plainTextData, { fallbackValue: null });
-	}
+	// Pasted data is possible workflow data
+	const workflowData = jsonParse<WorkflowDataUpdate | null>(plainTextData, { fallbackValue: null });
 
 	if (!workflowData) {
 		return;
@@ -962,39 +936,14 @@ async function onImportWorkflowDataEvent(data: IDataObject) {
 	}
 }
 
-async function onImportWorkflowUrlEvent(data: IDataObject) {
-	const workflowData = await fetchWorkflowDataFromUrl(data.url as string);
-	if (!workflowData) {
-		return;
-	}
-
-	const originWorkflowId = workflowId.value;
-	const importUrl = async () => {
-		if (!isStillOnWorkflow(originWorkflowId)) {
-			return;
-		}
-
-		await importWorkflowData(workflowData, 'url', {
-			viewport: viewportBoundaries.value,
-			warnRestrictedNodes: true,
-		});
-
-		canvasRef.value?.ensureNodesAreVisible(workflowData.nodes?.map((node) => node.id) ?? []);
-	};
-
-	await mcpJsonNudgeTrigger.gate('import_url', importUrl);
-}
-
 function addImportEventBindings() {
 	nodeViewEventBus.on('importWorkflowData', onImportWorkflowDataEvent);
-	nodeViewEventBus.on('importWorkflowUrl', onImportWorkflowUrlEvent);
 	nodeViewEventBus.on('openChat', onOpenChat);
 	nodeViewEventBus.on('replaceNode', onReplaceNodeEvent);
 }
 
 function removeImportEventBindings() {
 	nodeViewEventBus.off('importWorkflowData', onImportWorkflowDataEvent);
-	nodeViewEventBus.off('importWorkflowUrl', onImportWorkflowUrlEvent);
 	nodeViewEventBus.off('openChat', onOpenChat);
 	nodeViewEventBus.off('replaceNode', onReplaceNodeEvent);
 }
@@ -1055,7 +1004,8 @@ async function onAddNodesAndConnections(
 
 	if (addedNodes.length > 0) {
 		const lastAddedNodeId = addedNodes[addedNodes.length - 1].id;
-		selectNodes([lastAddedNodeId]);
+		// The placement does not keep the node in the viewport, so pan to it
+		selectNodes([lastAddedNodeId], { panIntoView: true });
 	}
 }
 
@@ -1507,9 +1457,7 @@ const containsChatTriggerNodes = computed(() => {
 	return (
 		!isExecutionWaitingForWebhook.value &&
 		!!workflowDocumentStore?.value?.allNodes.find(
-			(node) =>
-				[MANUAL_CHAT_TRIGGER_NODE_TYPE, CHAT_TRIGGER_NODE_TYPE].includes(node.type) &&
-				node.disabled !== true,
+			(node) => node.type === CHAT_TRIGGER_NODE_TYPE && node.disabled !== true,
 		)
 	);
 });
@@ -1757,8 +1705,8 @@ function onViewportChange(viewport: ViewportTransform, dimensions: Dimensions) {
 	uiStore.nodeViewOffsetPosition = [viewport.x, viewport.y];
 }
 
-function selectNodes(ids: string[]) {
-	setTimeout(() => canvasEventBus.emit('nodes:select', { ids }));
+function selectNodes(ids: string[], { panIntoView = false } = {}) {
+	setTimeout(() => canvasEventBus.emit('nodes:select', { ids, panIntoView }));
 }
 
 /**
@@ -2291,6 +2239,16 @@ onBeforeUnmount(() => {
 				{{ i18n.baseText('readOnlyEnv.cantEditOrRun') }}
 			</N8nCallout>
 
+			<!-- An editable canvas shows the button above the node creator's toolbar instead. -->
+			<div
+				v-if="isCanvasReadOnly && engineV2Groups.length > 0"
+				:class="$style.canvasTopRightContainer"
+			>
+				<EngineV2CompatibilityButton :groups="engineV2Groups" :class="$style.canvasTopRight" />
+			</div>
+			<!-- One findings dialog for the pill, the Publish tooltip and workflow settings. -->
+			<EngineV2CompatibilityFindings :read-only="isCanvasReadOnly" />
+
 			<N8nCanvasCollaborationPill
 				v-if="collaborationStore.currentWriter && !collaborationStore.isCurrentTabWriter"
 				:class="$style.canvasCenterPill"
@@ -2317,7 +2275,14 @@ onBeforeUnmount(() => {
 					@add-nodes="onAddNodesAndConnections"
 					@add-empty-group="onAddEmptyGroup"
 					@close="onNodeCreatorClose"
-				/>
+				>
+					<template #above-toolbar>
+						<EngineV2CompatibilityButton
+							v-if="engineV2Groups.length > 0"
+							:groups="engineV2Groups"
+						/>
+					</template>
+				</LazyNodeCreation>
 			</Suspense>
 			<Suspense>
 				<LazyNodeDetailsView
@@ -2422,6 +2387,18 @@ onBeforeUnmount(() => {
 	bottom: 16px;
 	left: 50%;
 	transform: translateX(-50%);
+}
+
+.canvasTopRightContainer {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+}
+
+.canvasTopRight {
+	position: absolute;
+	top: var(--spacing--sm);
+	right: var(--spacing--sm);
 }
 
 .canvasCenterPill {

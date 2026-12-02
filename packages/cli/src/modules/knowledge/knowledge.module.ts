@@ -45,11 +45,32 @@ export class KnowledgeModule implements ModuleInterface {
 			executionDataJsonStore: Container.get(ExecutionDataJsonStore),
 			knowledgeFileStore: Container.get(KnowledgeFileStore),
 		});
+
+		const { registerUserDeletionHandler } = await import('./register-user-deletion-handler.js');
+		registerUserDeletionHandler();
+
+		await import('./collections/knowledge-collections.controller.js');
+		await import('./collections/knowledge-collection-files.controller.js');
+		await import('./collections/knowledge-collection-list.controller.js');
 	}
 
 	async entities(): Promise<EntityClass[]> {
-		const { KnowledgeFile } = await import('./entities/knowledge-file.entity.js');
+		const {
+			AgentFile,
+			KnowledgeCollection,
+			SharedKnowledgeCollection,
+			KnowledgeFile,
+			KnowledgeVectorStore,
+			AgentKnowledgeDependency,
+		} = await import('./entities/index.js');
 
-		return [KnowledgeFile];
+		return [
+			AgentFile,
+			KnowledgeCollection,
+			SharedKnowledgeCollection,
+			KnowledgeFile,
+			KnowledgeVectorStore,
+			AgentKnowledgeDependency,
+		];
 	}
 }
