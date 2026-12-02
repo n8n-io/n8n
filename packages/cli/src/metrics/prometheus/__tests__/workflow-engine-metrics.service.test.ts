@@ -65,56 +65,61 @@ describe('PrometheusWorkflowEngineMetricsService', () => {
 	});
 
 	describe('init', () => {
-		it('creates the workflow_count gauge with engine and scope labels', () => {
+		it('creates one gauge for all workflows and one for active workflows, each by engine', () => {
 			service.init();
 
-			expect(promClient.Gauge).toHaveBeenCalledWith({
-				name: 'n8n_workflow_count',
-				help: expect.stringContaining('by engine') as unknown,
-				labelNames: ['engine', 'scope'],
-				collect: expect.any(Function) as unknown,
-			});
+			expect(vi.mocked(promClient.Gauge).mock.calls.map(([options]) => options)).toEqual([
+				expect.objectContaining({ name: 'n8n_workflows', labelNames: ['engine'] }),
+				expect.objectContaining({ name: 'n8n_active_workflows', labelNames: ['engine'] }),
+			]);
 		});
 	});
 
 	describe('collect callback', () => {
-		const extractCollectFn = () => {
+		/** Runs the collect callback of the gauge with the given name on a fake gauge. */
+		const collect = async (name: string) => {
 			service.init();
-			return vi.mocked(promClient.Gauge).mock.calls[0][0].collect!;
+			const options = vi
+				.mocked(promClient.Gauge)
+				.mock.calls.map(([gaugeOptions]) => gaugeOptions)
+				.find((gaugeOptions) => gaugeOptions.name === name)!;
+			const mockGauge = { set: vi.fn() };
+			await options.collect!.call(mockGauge as unknown as promClient.Gauge<string>);
+			return mockGauge.set.mock.calls;
 		};
 
-		it('sets one value per engine and scope from the repository', async () => {
+		it('sets the count of all workflows per engine from the repository', async () => {
 			cacheService.get.mockResolvedValue(undefined);
 			workflowRepository.getCountByEngine.mockResolvedValue(counts);
-			const collectFn = extractCollectFn();
-			const mockGauge = { set: vi.fn() };
 
-			await collectFn.call(mockGauge as unknown as promClient.Gauge<string>);
-
+			expect(await collect('n8n_workflows')).toEqual([
+				[{ engine: 'v1' }, 7],
+				[{ engine: 'v2' }, 5],
+			]);
 			expect(workflowRepository.getCountByEngine).toHaveBeenCalledTimes(1);
 			expect(cacheService.set.mock.calls[0]).toEqual([
 				'metrics:workflow-count-by-engine:v1',
 				counts,
 				30 * 1000,
 			]);
-			expect(mockGauge.set.mock.calls).toEqual([
-				[{ engine: 'v1', scope: 'total' }, 7],
-				[{ engine: 'v2', scope: 'total' }, 5],
-				[{ engine: 'v1', scope: 'active' }, 2],
-				[{ engine: 'v2', scope: 'active' }, 3],
+		});
+
+		it('sets the count of active workflows per engine from the repository', async () => {
+			cacheService.get.mockResolvedValue(undefined);
+			workflowRepository.getCountByEngine.mockResolvedValue(counts);
+
+			expect(await collect('n8n_active_workflows')).toEqual([
+				[{ engine: 'v1' }, 2],
+				[{ engine: 'v2' }, 3],
 			]);
 		});
 
 		it('uses the cached counts when the cache hits', async () => {
 			cacheService.get.mockResolvedValue(counts);
-			const collectFn = extractCollectFn();
-			const mockGauge = { set: vi.fn() };
 
-			await collectFn.call(mockGauge as unknown as promClient.Gauge<string>);
-
+			expect(await collect('n8n_active_workflows')).toContainEqual([{ engine: 'v2' }, 3]);
 			expect(cacheService.get.mock.calls[0]).toEqual(['metrics:workflow-count-by-engine:v1']);
 			expect(workflowRepository.getCountByEngine).not.toHaveBeenCalled();
-			expect(mockGauge.set).toHaveBeenCalledWith({ engine: 'v2', scope: 'active' }, 3);
 		});
 	});
 });

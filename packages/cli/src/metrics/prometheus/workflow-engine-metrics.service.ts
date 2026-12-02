@@ -1,6 +1,7 @@
 import { ModuleRegistry } from '@n8n/backend-common';
 import { PrometheusMetricsConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
+import type { WorkflowCountByEngine } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { WORKFLOW_ENGINE_TYPES } from 'n8n-workflow';
 import promClient from 'prom-client';
@@ -9,13 +10,14 @@ import type { PrometheusMetricsCollector } from './base';
 import { toGaugeValue } from './cached-metric-query';
 import { DatabaseMetricQueryService } from './database-metric-query.service';
 
-const SCOPES = ['total', 'active'] as const;
-
 /**
  * Counts workflows by engine, so a rollout of engine v2 can be followed per
- * instance. Only a main with the `engine-v2` module active exports the gauge, so
+ * instance. Only a main with the `engine-v2` module active exports the gauges, so
  * the other processes never run the query. Cached with the same interval as the
  * active workflow count.
+ *
+ * Two gauges, not one with a scope label: the active workflows are a subset of
+ * all workflows, so a sum over such a label would count them twice.
  */
 @Service()
 export class PrometheusWorkflowEngineMetricsService implements PrometheusMetricsCollector {
@@ -33,21 +35,28 @@ export class PrometheusWorkflowEngineMetricsService implements PrometheusMetrics
 		const cacheTtl = this.config.activeWorkflowCountInterval * Time.seconds.toMilliseconds;
 		const query = this.databaseQueries.workflowCountByEngine(cacheTtl);
 
-		new promClient.Gauge({
-			name: `${this.config.prefix}workflow_count`,
-			help: 'Number of workflows by engine. scope="total" counts every workflow by the engine in its settings. scope="active" counts active workflows by the engine of the active version.',
-			labelNames: ['engine', 'scope'],
-			async collect() {
-				const counts = await query.get();
-				for (const scope of SCOPES) {
+		// Both gauges read one cached query, so a scrape runs it at most once.
+		const gauge = (name: string, help: string, scope: keyof WorkflowCountByEngine) =>
+			new promClient.Gauge({
+				name: `${this.config.prefix}${name}`,
+				help,
+				labelNames: ['engine'],
+				async collect() {
+					const counts = await query.get();
 					for (const engine of WORKFLOW_ENGINE_TYPES) {
 						this.set(
-							{ engine, scope },
+							{ engine },
 							toGaugeValue(counts, (c) => c[scope][engine]),
 						);
 					}
-				}
-			},
-		});
+				},
+			});
+
+		gauge('workflows', 'Number of workflows by the engine in their settings.', 'total');
+		gauge(
+			'active_workflows',
+			'Number of active workflows by the engine of their active version.',
+			'active',
+		);
 	}
 }
