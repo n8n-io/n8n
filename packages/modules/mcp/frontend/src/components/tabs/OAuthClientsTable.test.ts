@@ -686,6 +686,36 @@ describe('OAuthClientsTable', () => {
 			expect(mockMcpStore.updateOAuthClientDetails).not.toHaveBeenCalled();
 		});
 
+		it('should keep a stored display name that equals the trimmed registered name', async () => {
+			mockHasScope.mockReturnValue(true);
+			const client = createOAuthClient({ name: ' Claude ', displayName: 'Claude' });
+			mockMcpStore.updateOAuthClientDetails.mockResolvedValue({
+				...client,
+				description: 'Used by the marketing team',
+			});
+
+			const { getByTestId } = createComponent({
+				props: { clients: [client], loading: false },
+			});
+
+			await userEvent.click(getByTestId('mcp-client-name'));
+			const modal = within(getModal());
+			const saveButton = modal.getByTestId('mcp-client-details-save');
+			expect(saveButton).toBeDisabled();
+
+			await userEvent.type(
+				modal.getByTestId('mcp-client-details-description-input'),
+				'Used by the marketing team',
+			);
+			await userEvent.click(saveButton);
+
+			expect(mockMcpStore.updateOAuthClientDetails).toHaveBeenCalledWith(
+				client,
+				{ description: 'Used by the marketing team' },
+				{ refreshList: true },
+			);
+		});
+
 		it('should not allow saving the registered name as a display name', async () => {
 			mockHasScope.mockReturnValue(true);
 			const client = createOAuthClient({ name: 'Claude' });

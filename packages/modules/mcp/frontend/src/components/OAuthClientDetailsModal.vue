@@ -56,11 +56,13 @@ const mcpStore = useMCPStore();
 const canEdit = computed(() => rbacStore.hasScope('mcp:manage'));
 
 const nameDraft = ref('');
+const initialNameDraft = ref('');
 const descriptionDraft = ref('');
 const saving = ref(false);
 
 function resetDrafts() {
 	nameDraft.value = props.client ? getClientDisplayName(props.client) : '';
+	initialNameDraft.value = nameDraft.value;
 	descriptionDraft.value = props.client?.description ?? '';
 }
 
@@ -78,8 +80,12 @@ const displayNameToSave = computed(() => {
 	return trimmedName === '' || trimmedName === props.client?.name.trim() ? null : trimmedName;
 });
 const trimmedDescription = computed(() => descriptionDraft.value.trim());
+// An unedited name keeps the stored display name, even one that equals the trimmed registered name.
 const displayNameChanged = computed(
-	() => !!props.client && displayNameToSave.value !== props.client.displayName,
+	() =>
+		!!props.client &&
+		nameDraft.value.trim() !== initialNameDraft.value.trim() &&
+		displayNameToSave.value !== props.client.displayName,
 );
 const descriptionChanged = computed(
 	() => !!props.client && trimmedDescription.value !== (props.client.description ?? ''),
