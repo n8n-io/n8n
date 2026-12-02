@@ -6,7 +6,8 @@ import { fetchProjectPolicies } from '../type-availability-policies.api';
 
 /**
  * `projects` stays `null` until a read succeeds. `instance` is what a project without a policy can
- * use.
+ * use. `load` returns `false` when the read failed, so a caller that changed a policy can say that
+ * the list is stale.
  */
 export function useProjectPolicies() {
 	const rootStore = useRootStore();
@@ -14,7 +15,7 @@ export function useProjectPolicies() {
 	const instance = shallowRef<ProjectPoliciesResponse['instance'] | null>(null);
 	let latestLoad = 0;
 
-	async function load(): Promise<void> {
+	async function load(): Promise<boolean> {
 		const thisLoad = ++latestLoad;
 		try {
 			const response = await fetchProjectPolicies(rootStore.restApiContext);
@@ -23,8 +24,10 @@ export function useProjectPolicies() {
 				projects.value = response.projects;
 				instance.value = response.instance;
 			}
+			return true;
 		} catch {
 			// A failed read keeps the last list, so the page shows nothing it cannot back up.
+			return false;
 		}
 	}
 

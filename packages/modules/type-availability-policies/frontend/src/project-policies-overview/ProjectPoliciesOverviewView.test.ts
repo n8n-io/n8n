@@ -344,6 +344,49 @@ describe('ProjectPoliciesOverviewView', () => {
 		expect(getByRole('checkbox', { name: 'Select Marketing' })).toBeChecked();
 	});
 
+	it('keeps the selected rows that were not part of a delete from the row menu', async () => {
+		const { getByRole, container, findByText } = await renderLoaded();
+
+		await fireEvent.click(getByRole('checkbox', { name: 'Select Finance Automation' }));
+		await fireEvent.click(getByRole('checkbox', { name: 'Select Marketing' }));
+		await openMenu(rowOf(container, 'Sales'));
+		await fireEvent.click(await findByText('Delete policy'));
+		const confirm = await findConfirm();
+		await fireEvent.click(within(confirm).getByRole('button', { name: 'Delete policy' }));
+
+		await waitFor(() =>
+			expect(api.deleteProjectPolicy).toHaveBeenCalledWith(
+				expect.anything(),
+				'sales',
+				expect.anything(),
+			),
+		);
+		await waitFor(() => expect(showMessage).toHaveBeenCalled());
+		expect(getByRole('checkbox', { name: 'Select Finance Automation' })).toBeChecked();
+		expect(getByRole('checkbox', { name: 'Select Marketing' })).toBeChecked();
+	});
+
+	it('warns that the list is stale when it does not reload after a delete', async () => {
+		const { container, findByText } = await renderLoaded();
+		api.fetchProjectPolicies.mockRejectedValue(new Error('offline'));
+
+		await openMenu(rowOf(container, 'Sales'));
+		await fireEvent.click(await findByText('Delete policy'));
+		const confirm = await findConfirm();
+		await fireEvent.click(within(confirm).getByRole('button', { name: 'Delete policy' }));
+
+		await waitFor(() =>
+			expect(showMessage).toHaveBeenCalledWith({
+				type: 'warning',
+				title: 'The list did not update',
+				message: 'The policy change was saved. Reload the page to see the current list.',
+			}),
+		);
+		expect(showMessage).toHaveBeenCalledWith(
+			expect.objectContaining({ type: 'success', title: 'Sales policy deleted' }),
+		);
+	});
+
 	it('opens the add dialog with the project of a row that has no policy of its own', async () => {
 		const { getAllByTestId, findByTestId } = await renderLoaded();
 

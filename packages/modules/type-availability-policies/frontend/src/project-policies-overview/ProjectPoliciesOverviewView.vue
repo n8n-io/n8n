@@ -47,8 +47,9 @@ const withoutPolicy = computed(() => (projects.value ?? []).filter((p) => !p.has
 const canAdd = computed(() => withoutPolicy.value.length > 0);
 
 async function reload() {
-	await load();
+	const loaded = await load();
 	loading.value = false;
+	return loaded;
 }
 
 // A reload can remove a project, or another admin can delete its policy, so the selection keeps
@@ -155,8 +156,14 @@ async function confirmDelete() {
 
 	pendingDelete.value = null;
 	deleting.value = false;
-	selection.value = failed.map(({ project }) => project.projectId);
-	await reload();
+	// Only the deleted rows leave the selection. A failed row stays selected, and so does a selected
+	// row that was not part of this delete.
+	const failedIds = new Set(failed.map(({ project }) => project.projectId));
+	const deletedIds = new Set(
+		pending.projects.map(({ projectId }) => projectId).filter((id) => !failedIds.has(id)),
+	);
+	selection.value = selection.value.filter((id) => !deletedIds.has(id));
+	const reloaded = await reload();
 
 	if (deletedCount > 0) {
 		toast.showMessage(
@@ -176,6 +183,15 @@ async function confirmDelete() {
 						}),
 					},
 		);
+	}
+
+	if (deletedCount > 0 && !reloaded) {
+		// The table still shows the old list, so it must not look as if the policy is still there.
+		toast.showMessage({
+			type: 'warning',
+			title: i18n.baseText('typeAvailabilityPolicies.projectsOverview.reloadError'),
+			message: i18n.baseText('typeAvailabilityPolicies.projectsOverview.reloadErrorMessage'),
+		});
 	}
 
 	if (failed.length > 0) {

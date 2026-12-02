@@ -3423,6 +3423,8 @@
 	"typeAvailabilityPolicies.projectsOverview.description": "What each team project can use, next to the instance policy. Personal projects always follow the instance policy.",
 	"typeAvailabilityPolicies.projectsOverview.viewAll": "View all",
 	"typeAvailabilityPolicies.projectsOverview.loadError": "The projects did not load.",
+	"typeAvailabilityPolicies.projectsOverview.reloadError": "The list did not update",
+	"typeAvailabilityPolicies.projectsOverview.reloadErrorMessage": "The policy change was saved. Reload the page to see the current list.",
 	"typeAvailabilityPolicies.projectsOverview.search.placeholder": "Search projects",
 	"typeAvailabilityPolicies.projectsOverview.filter.label": "Filter by who sets the policy",
 	"typeAvailabilityPolicies.projectsOverview.setBy.project": "Project policy",
