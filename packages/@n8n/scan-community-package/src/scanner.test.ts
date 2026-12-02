@@ -355,6 +355,7 @@ describe('lintDirectory', () => {
 		expect(result.warnings?.map((warning) => warning.rule)).toContain(
 			'@n8n/community-nodes/require-homepage',
 		);
+		expect(result.details, 'the details list the errors only').not.toContain('require-homepage');
 	});
 
 	it('flags forbidden lifecycle scripts in package.json', async () => {
@@ -562,6 +563,10 @@ describe('analyzeLocalPackage', () => {
 			message: 'ESLint violations found: 1 in the source, 1 in the package',
 		});
 		expect(getExitCode(result)).toBe(EXIT_CODES.SCAN_FAILED);
+		expect(
+			result.warnings?.map((warning) => warning.rule),
+			'a failed scan still reports the warnings of both lint runs',
+		).toContain('@n8n/community-nodes/require-homepage');
 		expect(result.findings?.map((f) => [f.origin, f.file])).toEqual([
 			['source', path.join('nodes', 'Foo', 'Foo.node.ts')],
 			['package', path.join('dist', 'nodes', 'Foo', 'Foo.node.js')],

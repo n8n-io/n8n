@@ -515,7 +515,8 @@ export const lintDirectory = async (
 
 		if (findings.length > 0) {
 			const formatter = await eslint.loadFormatter('stylish');
-			const formattedResults = await formatter.format(results);
+			// Only the errors, since the warnings are reported on their own
+			const formattedResults = await formatter.format(ESLint.getErrorResults(results));
 			return {
 				passed: false,
 				check: CHECKS.ESLINT,

@@ -74,9 +74,8 @@ const run = async (spec: string): Promise<{ report: JsonReport; exitCode: number
 			}
 		}
 
-		// A failed scan already lists its warnings in the details above
 		const warnings = result.warnings ?? [];
-		if (result.passed && warnings.length > 0) {
+		if (warnings.length > 0) {
 			console.log(
 				`\n⚠️ ${warnings.length} lint warning${warnings.length === 1 ? '' : 's'}. Warnings do not fail the scan:`,
 			);
