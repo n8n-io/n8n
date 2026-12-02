@@ -44,7 +44,7 @@ const quoted = (values: string[]) => values.map((value) => `'${value}'`).join(',
  * its assignments. SQLite cannot change a check, so this rebuilds the table one time.
  * Postgres has its own file.
  */
-export class ExpandExecutionLimitAuditForPolicies1796223732738 implements ReversibleMigration {
+export class ExpandExecutionLimitAuditForPolicies1796230188597 implements ReversibleMigration {
 	async up(context: MigrationContext) {
 		const field = context.escape.columnName('field');
 		const entity = `CASE WHEN ${field} = 'projectMaxExecutions' THEN 'project_execution_limit' ELSE 'settings' END`;

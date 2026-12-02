@@ -18,29 +18,29 @@ export class ExecutionLimitsModule implements ModuleInterface {
 
 		Container.get(FoldStepRegistry).register(Container.get(ExecutionLimitUsageFoldStep));
 
-		// Loaded even when unlicensed so an unlicensed instance returns 403 instead of 404.
-		await import('./execution-limits.controller.js');
-
-		// Registered even when unlicensed: a limit set under an earlier licence still exists,
-		// and the licence can change while n8n runs.
+		// Registered without a licence: a policy assigned under an earlier licence still exists.
 		const hooks = Container.get(ProjectMutationHooksProxy);
 		hooks.registerProvider({
 			beforeProjectDeleted: async ({ projectId, userId, loginId }, ctx) => {
 				const { ExecutionLimitsService } = await import('./execution-limits.service.js');
-				return await Container.get(ExecutionLimitsService).removeLimitOfDeletedProject(
+				return await Container.get(ExecutionLimitsService).recordPolicyOfDeletedProject(
 					projectId,
 					userId,
 					loginId,
 					ctx,
 				);
 			},
-			// The licence can change while n8n runs, so check it on each call.
+			// Checked at each call: a licence can start after the boot.
 			afterTeamProjectCreated: async (projectId) => {
 				if (!Container.get(LicenseState).isExecutionLimitsLicensed()) return;
+
 				const { ExecutionLimitsService } = await import('./execution-limits.service.js');
-				await Container.get(ExecutionLimitsService).applyDefaultLimitToNewProject(projectId);
+				await Container.get(ExecutionLimitsService).assignNewProjectsPolicyTo(projectId);
 			},
 		});
+
+		// Loaded even when unlicensed so an unlicensed instance returns 403 instead of 404.
+		await import('./execution-limits.controller.js');
 
 		// Loaded before the process takes work, so the first read already has the limits.
 		const { ExecutionLimitsSnapshot } = await import('./execution-limits-snapshot.js');
@@ -78,10 +78,8 @@ export class ExecutionLimitsModule implements ModuleInterface {
 			'./execution-limit-policy-scope-assignment.entity.js'
 		);
 		const { ExecutionLimitUsage } = await import('./execution-limit-usage.entity.js');
-		const { ProjectExecutionLimit } = await import('./project-execution-limit.entity.js');
 
 		return [
-			ProjectExecutionLimit,
 			ExecutionLimitPolicy,
 			ExecutionLimitPolicyAssignment,
 			ExecutionLimitPolicyScopeAssignment,

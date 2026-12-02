@@ -1,75 +1,13 @@
 import {
-	findDuplicateProjectIds,
-	diffProjectLimits,
-	findProjectLimitsAboveInstanceLimit,
 	diffLimitSettings,
 	diffPolicy,
 	diffProjectAssignments,
 	diffScopeAssignments,
 	isAboveInstanceLimit,
-	isDefaultProjectLimitAboveInstanceLimit,
 	isLowerLimit,
 	resolveProjectPolicies,
 } from '../execution-limit-rules';
 import type { ProjectPolicy } from '../execution-limits.types';
-
-describe('findDuplicateProjectIds', () => {
-	it('returns each project that occurs more than one time, one time', () => {
-		const limits = [
-			{ projectId: 'a', maxExecutions: 1 },
-			{ projectId: 'b', maxExecutions: 2 },
-			{ projectId: 'a', maxExecutions: 3 },
-			{ projectId: 'a', maxExecutions: 4 },
-		];
-
-		expect(findDuplicateProjectIds(limits)).toEqual(['a']);
-	});
-
-	it('returns nothing when each project occurs one time', () => {
-		const limits = [
-			{ projectId: 'a', maxExecutions: 1 },
-			{ projectId: 'b', maxExecutions: 1 },
-		];
-
-		expect(findDuplicateProjectIds(limits)).toEqual([]);
-	});
-});
-
-describe('findProjectLimitsAboveInstanceLimit', () => {
-	const limits = [
-		{ projectId: 'below', maxExecutions: 99 },
-		{ projectId: 'equal', maxExecutions: 100 },
-		{ projectId: 'above', maxExecutions: 101 },
-	];
-
-	it('returns only the projects with a limit higher than the instance limit', () => {
-		expect(findProjectLimitsAboveInstanceLimit(limits, 100)).toEqual(['above']);
-	});
-
-	it('returns nothing when the instance has no limit', () => {
-		expect(findProjectLimitsAboveInstanceLimit(limits, null)).toEqual([]);
-	});
-});
-
-describe('isDefaultProjectLimitAboveInstanceLimit', () => {
-	it.each([
-		[100, 101, true],
-		[100, 100, false],
-		[null, 101, false],
-		[100, null, false],
-	])(
-		'with instance limit %s and default %s returns %s',
-		(instanceMaxExecutions, defaultProjectMaxExecutions, expected) => {
-			const settings = {
-				periodUnit: 'month' as const,
-				instanceMaxExecutions,
-				defaultProjectMaxExecutions,
-			};
-
-			expect(isDefaultProjectLimitAboveInstanceLimit(settings)).toBe(expected);
-		},
-	);
-});
 
 describe('isAboveInstanceLimit', () => {
 	it.each([
@@ -89,7 +27,6 @@ describe('diffLimitSettings', () => {
 	const before = {
 		periodUnit: 'month' as const,
 		instanceMaxExecutions: 100,
-		defaultProjectMaxExecutions: null,
 	};
 	const change = (field: string, oldValue: unknown, newValue: unknown) => ({
 		entity: 'settings',
@@ -101,7 +38,7 @@ describe('diffLimitSettings', () => {
 	});
 
 	it('returns one change for each setting with a new value', () => {
-		const after = { ...before, periodUnit: 'week' as const, instanceMaxExecutions: null };
+		const after = { periodUnit: 'week' as const, instanceMaxExecutions: null };
 
 		expect(diffLimitSettings(before, after)).toEqual([
 			change('periodUnit', 'month', 'week'),
@@ -111,36 +48,6 @@ describe('diffLimitSettings', () => {
 
 	it('returns nothing when no setting has a new value', () => {
 		expect(diffLimitSettings(before, { ...before })).toEqual([]);
-	});
-});
-
-describe('diffProjectLimits', () => {
-	const change = (projectId: string, oldValue: number | null, newValue: number | null) => ({
-		entity: 'project_execution_limit',
-		field: 'projectMaxExecutions',
-		projectId,
-		policyId: null,
-		oldValue,
-		newValue,
-	});
-
-	it('returns the set, changed and removed limits and leaves out the equal ones', () => {
-		const before = [
-			{ projectId: 'changed', maxExecutions: 10 },
-			{ projectId: 'equal', maxExecutions: 10 },
-			{ projectId: 'removed', maxExecutions: 10 },
-		];
-		const after = [
-			{ projectId: 'set', maxExecutions: 20 },
-			{ projectId: 'changed', maxExecutions: 20 },
-			{ projectId: 'equal', maxExecutions: 10 },
-		];
-
-		expect(diffProjectLimits(before, after)).toEqual([
-			change('set', null, 20),
-			change('changed', 10, 20),
-			change('removed', 10, null),
-		]);
 	});
 });
 

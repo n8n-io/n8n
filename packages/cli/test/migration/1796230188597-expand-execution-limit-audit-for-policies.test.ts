@@ -10,7 +10,7 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 
-const MIGRATION_NAME = 'ExpandExecutionLimitAuditForPolicies1796223732738';
+const MIGRATION_NAME = 'ExpandExecutionLimitAuditForPolicies1796230188597';
 const TABLE = 'execution_limit_audit';
 
 type AuditRow = {

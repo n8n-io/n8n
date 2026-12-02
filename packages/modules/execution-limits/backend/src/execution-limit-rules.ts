@@ -1,52 +1,7 @@
 import type { ExecutionLimitSettings } from '@n8n/api-types';
 
 import type { ExecutionLimitPolicyScope } from './execution-limit-policy-scope-assignment.entity';
-import type {
-	ExecutionLimitChange,
-	PolicyContent,
-	ProjectLimit,
-	ProjectPolicy,
-} from './execution-limits.types';
-
-/** The project ids that occur more than one time in `limits`. */
-export function findDuplicateProjectIds(limits: ProjectLimit[]): string[] {
-	const seen = new Set<string>();
-	const duplicates = new Set<string>();
-
-	for (const { projectId } of limits) {
-		if (seen.has(projectId)) duplicates.add(projectId);
-		seen.add(projectId);
-	}
-
-	return [...duplicates];
-}
-
-/**
- * The project ids with a limit higher than the instance limit. A project limit equal to the
- * instance limit is allowed. With no instance limit, no project limit is too high.
- */
-export function findProjectLimitsAboveInstanceLimit(
-	limits: ProjectLimit[],
-	instanceMaxExecutions: number | null,
-): string[] {
-	if (instanceMaxExecutions === null) return [];
-
-	return limits
-		.filter(({ maxExecutions }) => maxExecutions > instanceMaxExecutions)
-		.map(({ projectId }) => projectId);
-}
-
-/** A default limit for new projects equal to the instance limit is allowed. */
-export function isDefaultProjectLimitAboveInstanceLimit({
-	instanceMaxExecutions,
-	defaultProjectMaxExecutions,
-}: ExecutionLimitSettings): boolean {
-	return (
-		instanceMaxExecutions !== null &&
-		defaultProjectMaxExecutions !== null &&
-		defaultProjectMaxExecutions > instanceMaxExecutions
-	);
-}
+import type { ExecutionLimitChange, PolicyContent, ProjectPolicy } from './execution-limits.types';
 
 /** A maximum equal to the instance limit is allowed. No maximum is never above it. */
 export function isAboveInstanceLimit(
@@ -75,40 +30,9 @@ export function diffLimitSettings(
 			oldValue: before.instanceMaxExecutions,
 			newValue: after.instanceMaxExecutions,
 		},
-		{
-			...row,
-			field: 'defaultProjectMaxExecutions',
-			oldValue: before.defaultProjectMaxExecutions,
-			newValue: after.defaultProjectMaxExecutions,
-		},
 	];
 
 	return changes.filter(isChange);
-}
-
-export function diffProjectLimits(
-	before: ProjectLimit[],
-	after: ProjectLimit[],
-): ExecutionLimitChange[] {
-	const oldValues = new Map(
-		before.map(({ projectId, maxExecutions }) => [projectId, maxExecutions]),
-	);
-	const newValues = new Map(
-		after.map(({ projectId, maxExecutions }) => [projectId, maxExecutions]),
-	);
-
-	return [...new Set([...newValues.keys(), ...oldValues.keys()])]
-		.map(
-			(projectId): ExecutionLimitChange => ({
-				entity: 'project_execution_limit',
-				field: 'projectMaxExecutions',
-				projectId,
-				policyId: null,
-				oldValue: oldValues.get(projectId) ?? null,
-				newValue: newValues.get(projectId) ?? null,
-			}),
-		)
-		.filter(isChange);
 }
 
 /** One change for each column that differs. A `null` policy does not exist. */

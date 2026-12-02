@@ -1,5 +1,4 @@
 import { ModuleRegistry } from '@n8n/backend-common';
-import { ExecutionLimitsService } from '@n8n/backend-module-execution-limits';
 import { testDb } from '@n8n/backend-test-utils';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type { User } from '@n8n/db';
@@ -16,7 +15,6 @@ const testServer = utils.setupTestServer({
 	endpointGroups: ['publicApi'],
 	modules: ['execution-limits'],
 	enabledFeatures: [LICENSE_FEATURES.EXECUTION_LIMITS, LICENSE_FEATURES.PROJECT_ROLE_ADMIN],
-	quotas: { 'quota:maxTeamProjects': -1 },
 });
 
 const INSTANCE_PATH = '/execution-limits/instance';
@@ -39,7 +37,7 @@ beforeAll(async () => {
 
 afterEach(async () => {
 	vi.restoreAllMocks();
-	await testDb.truncate(['Settings', 'ExecutionLimitAudit', 'ProjectExecutionLimit']);
+	await testDb.truncate(['Settings', 'ExecutionLimitAudit']);
 });
 
 describe('Public API /api/v1/execution-limits/instance', () => {
@@ -50,7 +48,6 @@ describe('Public API /api/v1/execution-limits/instance', () => {
 		expect(response.body).toEqual({
 			periodUnit: 'month',
 			maxExecutions: null,
-			defaultProjectMaxExecutions: null,
 		});
 	});
 
@@ -58,14 +55,12 @@ describe('Public API /api/v1/execution-limits/instance', () => {
 		const write = await testServer.publicApiAgentFor(admin).put(INSTANCE_PATH).send({
 			periodUnit: 'day',
 			maxExecutions: 100_000,
-			defaultProjectMaxExecutions: 10_000,
 		});
 
 		expect(write.statusCode).toBe(200);
 		expect(write.body).toEqual({
 			periodUnit: 'day',
 			maxExecutions: 100_000,
-			defaultProjectMaxExecutions: 10_000,
 		});
 
 		const read = await testServer.publicApiAgentFor(admin).get(INSTANCE_PATH);
@@ -78,15 +73,17 @@ describe('Public API /api/v1/execution-limits/instance', () => {
 	});
 
 	test.each([
-		['missing periodUnit', { maxExecutions: 100, defaultProjectMaxExecutions: null }],
-		['missing maxExecutions', { periodUnit: 'month', defaultProjectMaxExecutions: null }],
-		['missing defaultProjectMaxExecutions', { periodUnit: 'month', maxExecutions: 100 }],
+		['missing periodUnit', { maxExecutions: 100 }],
+		['missing maxExecutions', { periodUnit: 'month' }],
+		[
+			'removed defaultProjectMaxExecutions field',
+			{ periodUnit: 'month', maxExecutions: 100, defaultProjectMaxExecutions: null },
+		],
 		[
 			'extra unknown field',
 			{
 				periodUnit: 'month',
 				maxExecutions: 100,
-				defaultProjectMaxExecutions: null,
 				unknownField: true,
 			},
 		],
@@ -94,23 +91,6 @@ describe('Public API /api/v1/execution-limits/instance', () => {
 		const response = await testServer.publicApiAgentFor(owner).put(INSTANCE_PATH).send(body);
 
 		expect(response.statusCode).toBe(400);
-	});
-
-	test('rejects defaultProjectMaxExecutions above maxExecutions with 400 and changes nothing', async () => {
-		const response = await testServer.publicApiAgentFor(owner).put(INSTANCE_PATH).send({
-			periodUnit: 'month',
-			maxExecutions: 100,
-			defaultProjectMaxExecutions: 101,
-		});
-
-		expect(response.statusCode).toBe(400);
-
-		const current = await testServer.publicApiAgentFor(owner).get(INSTANCE_PATH);
-		expect(current.body).toEqual({
-			periodUnit: 'month',
-			maxExecutions: null,
-			defaultProjectMaxExecutions: null,
-		});
 	});
 
 	test('rejects unauthenticated requests with 401', async () => {
@@ -122,7 +102,6 @@ describe('Public API /api/v1/execution-limits/instance', () => {
 				await testServer.publicApiAgentWithoutApiKey().put(INSTANCE_PATH).send({
 					periodUnit: 'month',
 					maxExecutions: null,
-					defaultProjectMaxExecutions: null,
 				})
 			).statusCode,
 		).toBe(401);
@@ -137,7 +116,6 @@ describe('Public API /api/v1/execution-limits/instance', () => {
 				await testServer.publicApiAgentFor(unscopedOwner).put(INSTANCE_PATH).send({
 					periodUnit: 'month',
 					maxExecutions: 100,
-					defaultProjectMaxExecutions: null,
 				})
 			).statusCode,
 		).toBe(403);
@@ -148,7 +126,6 @@ describe('Public API /api/v1/execution-limits/instance', () => {
 				await testServer.publicApiAgentFor(member).put(INSTANCE_PATH).send({
 					periodUnit: 'month',
 					maxExecutions: 100,
-					defaultProjectMaxExecutions: null,
 				})
 			).statusCode,
 		).toBe(403);
@@ -162,7 +139,6 @@ describe('Public API /api/v1/execution-limits/instance', () => {
 				await testServer.publicApiAgentFor(readOnlyOwner).put(INSTANCE_PATH).send({
 					periodUnit: 'month',
 					maxExecutions: 100,
-					defaultProjectMaxExecutions: null,
 				})
 			).statusCode,
 		).toBe(403);
@@ -177,7 +153,6 @@ describe('Public API /api/v1/execution-limits/instance', () => {
 				await testServer.publicApiAgentFor(owner).put(INSTANCE_PATH).send({
 					periodUnit: 'month',
 					maxExecutions: 100,
-					defaultProjectMaxExecutions: null,
 				})
 			).statusCode,
 		).toBe(403);
@@ -192,28 +167,8 @@ describe('Public API /api/v1/execution-limits/instance', () => {
 				await testServer.publicApiAgentFor(owner).put(INSTANCE_PATH).send({
 					periodUnit: 'month',
 					maxExecutions: 100,
-					defaultProjectMaxExecutions: null,
 				})
 			).statusCode,
 		).toBe(503);
-	});
-
-	test('applies defaultProjectMaxExecutions set via PUT to a newly created team project', async () => {
-		const updateResponse = await testServer.publicApiAgentFor(owner).put(INSTANCE_PATH).send({
-			periodUnit: 'month',
-			maxExecutions: 10_000,
-			defaultProjectMaxExecutions: 500,
-		});
-		expect(updateResponse.statusCode).toBe(200);
-
-		const createProjectResponse = await testServer
-			.publicApiAgentFor(owner)
-			.post('/projects')
-			.send({ name: 'Public API Team Project' });
-		expect(createProjectResponse.statusCode).toBe(201);
-
-		const projectId = createProjectResponse.body.id as string;
-		const limits = await Container.get(ExecutionLimitsService).getProjectLimits([projectId]);
-		expect(limits).toEqual([{ projectId, maxExecutions: 500 }]);
 	});
 });

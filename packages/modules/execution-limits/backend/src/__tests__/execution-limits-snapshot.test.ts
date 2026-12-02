@@ -1,26 +1,46 @@
 import { DEFAULT_EXECUTION_LIMIT_SETTINGS, type ExecutionLimitSettings } from '@n8n/api-types';
-import type { LicenseState } from '@n8n/backend-common';
+import type { LicenseState, Logger } from '@n8n/backend-common';
 import { mockLogger } from '@n8n/backend-test-utils';
 import type { Publisher } from '@n8n/backend-services';
 import { PubSubMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
 
+import type { ExecutionLimitPolicyRepository } from '../execution-limit-policy.repository';
 import type { ExecutionLimitSettingsStore } from '../execution-limit-settings.store';
 import { ExecutionLimitsSnapshot, REFRESH_INTERVAL_MS } from '../execution-limits-snapshot';
-import type { ProjectExecutionLimitRepository } from '../project-execution-limit.repository';
 
 const SETTINGS: ExecutionLimitSettings = {
 	periodUnit: 'week',
 	instanceMaxExecutions: 1000,
-	defaultProjectMaxExecutions: null,
 };
 
-const LIMITED = { periodUnit: 'week', instanceMaxExecutions: 1000, projectMaxExecutions: 50 };
+const POLICY = { id: 'policy-1', name: 'Free tier' };
+const LIMITED = {
+	periodUnit: 'week',
+	instanceMaxExecutions: 1000,
+	projectMaxExecutions: 50,
+	projectPeriodUnit: 'day',
+	projectPolicy: POLICY,
+};
+const UNLIMITED = {
+	...LIMITED,
+	projectMaxExecutions: null,
+	projectPeriodUnit: null,
+	projectPolicy: null,
+};
+const row = (projectId: string, policyId: string, maxExecutions: number | null) => ({
+	projectId,
+	policyId,
+	name: `name-${policyId}`,
+	periodUnit: 'day' as const,
+	maxExecutions,
+});
+const PROJECT_POLICIES = [{ ...row('limited', 'policy-1', 50), name: 'Free tier' }];
 
 describe('ExecutionLimitsSnapshot', () => {
 	const settingsStore = mock<ExecutionLimitSettingsStore>();
-	const projectLimitRepository = mock<ProjectExecutionLimitRepository>();
+	const policyRepository = mock<ExecutionLimitPolicyRepository>();
 	const publisher = mock<Publisher>();
 	const licenseState = mock<LicenseState>();
 	let snapshot: ExecutionLimitsSnapshot;
@@ -28,12 +48,12 @@ describe('ExecutionLimitsSnapshot', () => {
 	beforeEach(() => {
 		vi.resetAllMocks();
 		settingsStore.read.mockResolvedValue(SETTINGS);
-		projectLimitRepository.findAll.mockResolvedValue([{ projectId: 'limited', maxExecutions: 50 }]);
+		policyRepository.findProjectPolicies.mockResolvedValue(PROJECT_POLICIES);
 		publisher.publishCommand.mockResolvedValue();
 		licenseState.isExecutionLimitsLicensed.mockReturnValue(true);
 		snapshot = new ExecutionLimitsSnapshot(
 			settingsStore,
-			projectLimitRepository,
+			policyRepository,
 			publisher,
 			licenseState,
 			mockLogger(),
@@ -49,13 +69,13 @@ describe('ExecutionLimitsSnapshot', () => {
 		await snapshot.reload();
 
 		expect(snapshot.read('limited')).toEqual(LIMITED);
-		expect(snapshot.read('other')).toEqual({ ...LIMITED, projectMaxExecutions: null });
+		expect(snapshot.read('other')).toEqual(UNLIMITED);
 	});
 
 	it('gives only the instance limit to a run with no project', async () => {
 		await snapshot.reload();
 
-		expect(snapshot.read(null)).toEqual({ ...LIMITED, projectMaxExecutions: null });
+		expect(snapshot.read(null)).toEqual(UNLIMITED);
 	});
 
 	it('has nothing to read until a load succeeds', async () => {
@@ -73,19 +93,22 @@ describe('ExecutionLimitsSnapshot', () => {
 		await snapshot.start();
 		expect(snapshot.read('limited')).toEqual(LIMITED);
 
-		projectLimitRepository.findAll.mockResolvedValue([]);
+		policyRepository.findProjectPolicies.mockResolvedValue([]);
 		await vi.advanceTimersByTimeAsync(REFRESH_INTERVAL_MS);
-		expect(snapshot.read('limited')).toEqual({ ...LIMITED, projectMaxExecutions: null });
+		expect(snapshot.read('limited')).toEqual(UNLIMITED);
 
 		snapshot.stop();
-		projectLimitRepository.findAll.mockResolvedValue([{ projectId: 'limited', maxExecutions: 50 }]);
+		policyRepository.findProjectPolicies.mockResolvedValue(PROJECT_POLICIES);
 		await vi.advanceTimersByTimeAsync(REFRESH_INTERVAL_MS);
-		expect(snapshot.read('limited')).toEqual({ ...LIMITED, projectMaxExecutions: null });
+		expect(snapshot.read('limited')).toEqual(UNLIMITED);
 	});
 
-	it('keeps the loaded limits when a reload fails', async () => {
+	it.each([
+		['settings', () => settingsStore.read],
+		['policy', () => policyRepository.findProjectPolicies],
+	])('keeps the loaded limits when a %s read fails', async (_, read) => {
 		await snapshot.reload();
-		projectLimitRepository.findAll.mockRejectedValueOnce(new Error('database is down'));
+		read().mockRejectedValueOnce(new Error('database is down'));
 
 		await snapshot.reload();
 
@@ -95,7 +118,7 @@ describe('ExecutionLimitsSnapshot', () => {
 	it('loads the changed limits on a reload request', async () => {
 		await snapshot.reload();
 		settingsStore.read.mockResolvedValue(DEFAULT_EXECUTION_LIMIT_SETTINGS);
-		projectLimitRepository.findAll.mockResolvedValue([]);
+		policyRepository.findProjectPolicies.mockResolvedValue([]);
 
 		await snapshot.reload();
 
@@ -103,6 +126,96 @@ describe('ExecutionLimitsSnapshot', () => {
 			periodUnit: 'month',
 			instanceMaxExecutions: null,
 			projectMaxExecutions: null,
+			projectPeriodUnit: null,
+			projectPolicy: null,
+		});
+	});
+
+	it('reads the policy of a project with its id and name', async () => {
+		await snapshot.reload();
+
+		expect(snapshot.read('limited')?.projectPolicy).toEqual(POLICY);
+		expect(snapshot.read('other')?.projectPolicy).toBeNull();
+		expect(snapshot.read(null)?.projectPolicy).toBeNull();
+	});
+
+	it('applies the lowest policy of a project that has several policies', async () => {
+		policyRepository.findProjectPolicies.mockResolvedValue([
+			row('limited', 'high', 500),
+			row('limited', 'low', 5),
+		]);
+
+		await snapshot.reload();
+
+		expect(snapshot.read('limited')).toMatchObject({
+			projectMaxExecutions: 5,
+			projectPolicy: { id: 'low', name: 'name-low' },
+		});
+	});
+
+	describe('warning for projects with several policies', () => {
+		let logger: ReturnType<typeof mock<Logger>>;
+		const several = [row('a', 'low', 5), row('a', 'high', 500)];
+
+		beforeEach(() => {
+			logger = mock<Logger>();
+			logger.scoped.mockReturnValue(logger);
+			snapshot = new ExecutionLimitsSnapshot(
+				settingsStore,
+				policyRepository,
+				publisher,
+				licenseState,
+				logger,
+			);
+		});
+
+		it('logs one time for a list that does not change', async () => {
+			policyRepository.findProjectPolicies.mockResolvedValue(several);
+
+			await snapshot.reload();
+			await snapshot.reload();
+			await snapshot.reload();
+
+			expect(logger.warn).toHaveBeenCalledTimes(1);
+			expect(logger.warn).toHaveBeenCalledWith(
+				expect.any(String),
+				expect.objectContaining({ projectCount: 1, projectIds: ['a'] }),
+			);
+		});
+
+		it('logs again when the list changes', async () => {
+			policyRepository.findProjectPolicies.mockResolvedValue(several);
+			await snapshot.reload();
+
+			policyRepository.findProjectPolicies.mockResolvedValue([
+				...several,
+				row('b', 'low', 5),
+				row('b', 'high', 500),
+			]);
+			await snapshot.reload();
+
+			expect(logger.warn).toHaveBeenCalledTimes(2);
+			expect(logger.warn).toHaveBeenLastCalledWith(
+				expect.any(String),
+				expect.objectContaining({ projectCount: 2, projectIds: ['a', 'b'] }),
+			);
+		});
+
+		it('does not log for a list with no project that has several policies', async () => {
+			policyRepository.findProjectPolicies.mockResolvedValue([row('a', 'low', 5)]);
+
+			await snapshot.reload();
+
+			expect(logger.warn).not.toHaveBeenCalled();
+		});
+
+		it('does not log when the list goes back to empty', async () => {
+			policyRepository.findProjectPolicies.mockResolvedValue(several);
+			await snapshot.reload();
+			policyRepository.findProjectPolicies.mockResolvedValue([]);
+			await snapshot.reload();
+
+			expect(logger.warn).toHaveBeenCalledTimes(1);
 		});
 	});
 
@@ -111,24 +224,51 @@ describe('ExecutionLimitsSnapshot', () => {
 			expect(snapshot.readLimitedScopes()).toBeNull();
 		});
 
-		it('reflects the period unit and which scopes have a limit', async () => {
+		it('gives the period of the instance limit and of each limited project', async () => {
 			await snapshot.reload();
 
 			expect(snapshot.readLimitedScopes()).toEqual({
-				periodUnit: 'week',
-				hasInstanceLimit: true,
-				limitedProjectIds: new Set(['limited']),
+				instancePeriodUnit: 'week',
+				projectPeriodUnits: new Map([['limited', 'day']]),
 			});
 
 			settingsStore.read.mockResolvedValue(DEFAULT_EXECUTION_LIMIT_SETTINGS);
-			projectLimitRepository.findAll.mockResolvedValue([]);
+			policyRepository.findProjectPolicies.mockResolvedValue([]);
 			await snapshot.reload();
 
 			expect(snapshot.readLimitedScopes()).toEqual({
-				periodUnit: 'month',
-				hasInstanceLimit: false,
-				limitedProjectIds: new Set(),
+				instancePeriodUnit: null,
+				projectPeriodUnits: new Map(),
 			});
+		});
+
+		it('leaves out a project whose policy has no maximum, and still reads its policy', async () => {
+			policyRepository.findProjectPolicies.mockResolvedValue([row('open', 'policy-2', null)]);
+
+			await snapshot.reload();
+
+			expect(snapshot.readLimitedScopes()?.projectPeriodUnits).toEqual(new Map());
+			expect(snapshot.read('open')).toMatchObject({
+				projectMaxExecutions: null,
+				projectPeriodUnit: 'day',
+				projectPolicy: { id: 'policy-2', name: 'name-policy-2' },
+			});
+		});
+
+		it('gives each project the period of its own policy', async () => {
+			policyRepository.findProjectPolicies.mockResolvedValue([
+				{ ...row('daily', 'p1', 5), periodUnit: 'day' },
+				{ ...row('monthly', 'p2', 5), periodUnit: 'month' },
+			]);
+
+			await snapshot.reload();
+
+			expect(snapshot.readLimitedScopes()?.projectPeriodUnits).toEqual(
+				new Map([
+					['daily', 'day'],
+					['monthly', 'month'],
+				]),
+			);
 		});
 
 		it('gives a new object at each successful load only', async () => {
@@ -172,7 +312,7 @@ describe('ExecutionLimitsSnapshot', () => {
 		await snapshot.reload();
 
 		expect(settingsStore.read).not.toHaveBeenCalled();
-		expect(projectLimitRepository.findAll).not.toHaveBeenCalled();
+		expect(policyRepository.findProjectPolicies).not.toHaveBeenCalled();
 		expect(snapshot.read('limited')).toBeNull();
 		expect(snapshot.readLimitedScopes()).toBeNull();
 	});

@@ -6,13 +6,6 @@ import type {
 	ExecutionLimitPolicyScopeAssignment,
 } from './execution-limit-policy-scope-assignment.entity';
 import type { ExecutionLimitPolicy } from './execution-limit-policy.entity';
-import type { ProjectExecutionLimit } from './project-execution-limit.entity';
-
-/** The execution limit of one project, as stored. */
-export type ProjectLimit = {
-	projectId: string;
-	maxExecutions: number;
-};
 
 /** The limits of a policy. A `null` maximum means no execution limit. */
 export type PolicyLimits = {
@@ -45,19 +38,19 @@ export type AssignablePolicyScope = Extract<ExecutionLimitPolicyScope, 'newProje
  * above the instance limit is returned as it is.
  */
 export type ApplicableLimits = {
+	/** The period of the instance limit. */
 	periodUnit: ExecutionLimitPeriodUnit;
 	instanceMaxExecutions: number | null;
 	projectMaxExecutions: number | null;
+	/** The period of the project limit, or `null` when the project has no policy. */
+	projectPeriodUnit: ExecutionLimitPeriodUnit | null;
+	/** The policy that sets the project limit. A policy with no name is the project's own limits. */
+	projectPolicy: Pick<Policy, 'id' | 'name'> | null;
 };
 
 // The audited columns of each table. `settings` is `features.executionLimits`.
 type AuditedEntities = {
-	settings: Pick<
-		ExecutionLimitSettings,
-		'periodUnit' | 'instanceMaxExecutions' | 'defaultProjectMaxExecutions'
-	>;
-	// Rows from before policies name this column `projectMaxExecutions`.
-	project_execution_limit: { projectMaxExecutions: ProjectExecutionLimit['maxExecutions'] };
+	settings: Pick<ExecutionLimitSettings, 'periodUnit' | 'instanceMaxExecutions'>;
 	execution_limit_policy: Pick<ExecutionLimitPolicy, 'name' | 'periodUnit' | 'maxExecutions'>;
 	execution_limit_policy_assignment: Pick<ExecutionLimitPolicyAssignment, 'policyId'>;
 	execution_limit_policy_scope_assignment: Pick<ExecutionLimitPolicyScopeAssignment, 'scope'>;
@@ -72,7 +65,7 @@ export type ExecutionLimitChange = {
 			entity: E;
 			field: F;
 			projectId: string | null;
-			/** The policy that the row is about. `null` for `settings` and `project_execution_limit`. */
+			/** The policy that the row is about. `null` for `settings`. */
 			policyId: string | null;
 			oldValue: AuditedEntities[E][F] | null;
 			newValue: AuditedEntities[E][F] | null;
