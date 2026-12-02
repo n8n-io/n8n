@@ -110,6 +110,26 @@ describe('ResourceMapper.vue', () => {
 		);
 	});
 
+	it('shows the new tag with auto-map off when the sub-workflow has no fields to map', async () => {
+		fetchFieldsSpy.mockResolvedValueOnce({ fields: [], emptyFieldsNotice: 'Nothing here' });
+		const { getByTestId } = renderComponent({
+			props: {
+				...DEFAULT_SETUP.props,
+				parameter: merge({}, DEFAULT_SETUP.props?.parameter, {
+					typeOptions: { resourceMapper: { supportAutoMap: false } },
+				}),
+			},
+			global: {
+				provide: {
+					[NodeVersionNewParameterKey as symbol]: (path: string) => path === 'parameters.columns',
+				},
+			},
+		});
+		await waitAllPromises();
+		expect(getByTestId('empty-fields-notice')).toBeInTheDocument();
+		expect(getByTestId('parameter-new-tag')).toBeInTheDocument();
+	});
+
 	it('renders an input for url fields', async () => {
 		fetchFieldsSpy.mockResolvedValueOnce({
 			fields: [
