@@ -363,7 +363,7 @@ describe('Test Google BigQuery V2, executeQuery named parameter types (NODE-5865
 			type: 'JSON',
 			expected: '"2026-01-15T10:30:45.123Z"',
 		},
-		{ label: 'invalid JS Date', value: new Date('bad'), type: 'DATE', expected: 'Invalid Date' },
+		{ label: 'invalid JS Date', value: new Date('bad'), expected: null },
 
 		{ label: 'Luxon DateTime as DATE', value: luxonDateTime, type: 'DATE', expected: '2026-01-15' },
 		{

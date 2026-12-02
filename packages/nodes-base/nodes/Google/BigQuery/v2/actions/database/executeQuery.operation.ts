@@ -41,7 +41,7 @@ function isValidJson(value: string): boolean {
 
 function toIsoString(value: object): string | null | undefined {
 	if (value instanceof Date) {
-		return Number.isNaN(value.getTime()) ? null : value.toISOString();
+		return value.toISOString();
 	}
 	if (DateTime.isDateTime(value) || Duration.isDuration(value)) {
 		return value.toISO();
@@ -73,7 +73,12 @@ function serializeQueryParameterValue(
 	parameterType: string,
 	context: { node: INode; itemIndex: number; parameterName: string },
 ): string | null {
-	if (value === null || value === undefined) {
+	// An invalid Date is sent as null, as JSON.stringify did before typed parameters
+	if (
+		value === null ||
+		value === undefined ||
+		(value instanceof Date && Number.isNaN(value.getTime()))
+	) {
 		return null;
 	}
 	if (typeof value === 'string') {
