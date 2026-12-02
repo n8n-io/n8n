@@ -2278,9 +2278,9 @@ describe('RunData', () => {
 		otherNodeRuns,
 		fetchedRunData,
 		inputNodes,
+		stubPinButton = true,
 		node,
 		disablePin = false,
-		stubPinButton = true,
 	}: {
 		defaultRunItems?: INodeExecutionData[];
 		workflowId?: string;
@@ -2309,9 +2309,9 @@ describe('RunData', () => {
 		fetchedRunData?: IRunData;
 		/** The parent nodes that the input panel's schema view shows. */
 		inputNodes?: IConnectedNode[];
+		stubPinButton?: boolean;
 		node?: INodeUi;
 		disablePin?: boolean;
-		stubPinButton?: boolean;
 		lastSuccessfulExecution?: {
 			id: string;
 			finished: boolean;
