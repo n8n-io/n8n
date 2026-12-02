@@ -130,6 +130,8 @@ const slots = defineSlots<{
 	 * show before the files of the message, in the same group.
 	 */
 	'user-message-references'?: (props: { message: ChatMessage }) => unknown;
+	/** Content right under a user message, for example the tool calls that a host ran for it. */
+	'user-message-footer'?: (props: { message: ChatMessage }) => unknown;
 }>();
 
 function showsReferences(message: ChatMessage): boolean {
@@ -1098,6 +1100,11 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:class="$style.typingIndicator"
 					/>
 				</N8nChatMessage>
+				<slot
+					v-if="group.message.role === CHAT_MESSAGE_ROLE.USER"
+					name="user-message-footer"
+					:message="group.message"
+				/>
 			</div>
 		</template>
 

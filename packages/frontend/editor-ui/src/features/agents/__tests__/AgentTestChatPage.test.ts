@@ -3,6 +3,7 @@ import {
 	MANAGED_CREDENTIAL_TOKEN,
 	type AgentJsonConfig,
 } from '@n8n/api-types';
+import { createTestingPinia } from '@pinia/testing';
 import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent, h } from 'vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -55,6 +56,12 @@ const AgentTestScenariosEmptyStateStub = defineComponent({
 	`,
 });
 
+const AgentChatEmptyStateStub = defineComponent({
+	name: 'AgentChatEmptyState',
+	props: ['agentConfig'],
+	template: '<div data-testid="default-empty-state-fallback" />',
+});
+
 function mountPage(props: Partial<InstanceType<typeof AgentTestChatPage>['$props']> = {}) {
 	return mount(AgentTestChatPage, {
 		props: {
@@ -68,7 +75,9 @@ function mountPage(props: Partial<InstanceType<typeof AgentTestChatPage>['$props
 			...props,
 		},
 		global: {
+			plugins: [createTestingPinia({ stubActions: false })],
 			stubs: {
+				AgentChatEmptyState: AgentChatEmptyStateStub,
 				AgentChatPanel: AgentChatPanelStub,
 				AgentTestScenariosEmptyState: AgentTestScenariosEmptyStateStub,
 			},

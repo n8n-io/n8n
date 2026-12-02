@@ -1283,3 +1283,37 @@ export class AgentTestRunResetDto extends Z.class({
 }) {}
 
 export class AgentHitlOptionsQueryDto extends Z.class(AgentHitlOptionsQuerySchema.shape) {}
+
+export class SimulateUserTurnDto extends Z.class({
+	/** Goal from an earlier turn. Omitted on the first turn, so the server derives it. */
+	goal: z.string().max(1000).optional(),
+	transcript: z
+		.array(z.object({ role: z.enum(['user', 'agent']), text: z.string().max(20000) }))
+		.max(50),
+}) {}
+
+export interface SimulateUserTurnResponse {
+	goal: string;
+	/** Next message of the simulated user. Empty when `done` is true. */
+	message: string;
+	done: boolean;
+}
+
+export interface SimulateUserGoal {
+	/** What the simulated user wants to achieve. It stays the goal of the simulation. */
+	goal: string;
+	/** The first message that the simulated user sends to the agent. */
+	message: string;
+}
+
+export interface SimulateUserGoalsResponse {
+	/** Goals, each with a first message, that the user can pick for a simulation. */
+	goals: SimulateUserGoal[];
+}
+
+/** One line of the streamed response of the simulate-user endpoint. */
+export type SimulateUserTurnChunk =
+	| { type: 'tool-start'; toolCallId: string; toolName: string; input?: unknown }
+	| { type: 'tool-end'; toolCallId: string; toolName: string; output?: unknown; isError: boolean }
+	| { type: 'turn'; turn: SimulateUserTurnResponse }
+	| { type: 'error'; message: string };

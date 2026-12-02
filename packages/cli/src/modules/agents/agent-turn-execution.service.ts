@@ -11,6 +11,8 @@ import type {
 } from '@n8n/agents';
 import type { AgentBackgroundJobSignal, ToolCallSimulation } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+
+import { AgentTurnTiming } from './agent-turn-timing';
 import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
@@ -119,6 +121,7 @@ interface TurnExecutionState {
 	receivedFinish: boolean;
 	suspendedRunId?: string;
 	runId?: string;
+	timing?: AgentTurnTiming;
 }
 
 /** Controls cancellation for Preview and n8n Chat turns. */
@@ -167,6 +170,9 @@ export class AgentTurnExecutionService {
 			executionStarted: false,
 			receivedFinish: false,
 			executionId: config.admittedExecution?.executionId,
+			timing: new AgentTurnTiming(config.context.threadId.slice(0, 8), (message) =>
+				this.logger.info(message),
+			),
 		};
 		const recorder = this.createRecorder(
 			config.toolRegistry,
@@ -286,6 +292,7 @@ export class AgentTurnExecutionService {
 				async () => await config.agentInstance.stream(turn.input, turn.options),
 				config.context.agentId,
 			);
+			state.timing?.setupDone();
 			state.runId = started.runId;
 			return started.stream;
 		}
@@ -305,6 +312,7 @@ export class AgentTurnExecutionService {
 				}),
 			config.context.agentId,
 		);
+		state.timing?.setupDone();
 		state.runId = resumed.runId;
 		return resumed.stream;
 	}
@@ -319,6 +327,7 @@ export class AgentTurnExecutionService {
 		const attributionTracker = createAttributionTracker(config.mcpServerAttributions);
 
 		for await (let chunk of streamAgentChunks(stream)) {
+			state.timing?.observe(chunk);
 			if (chunk.type === 'input-boundary') {
 				chunk.acknowledge();
 				continue;

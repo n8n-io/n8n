@@ -4,6 +4,9 @@ import {
 	CreateAgentDto,
 	ListAgentsQueryDto,
 	MoveAgentDto,
+	SimulateUserGoalsResponse,
+	SimulateUserTurnChunk,
+	SimulateUserTurnDto,
 	UpdateAgentDto,
 } from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
@@ -27,7 +30,10 @@ import { AgentWriteLockService } from './agent-write-lock.service';
 
 import { AgentConfigService } from './agent-config.service';
 import { AgentDefaultModelResolverService } from './agent-default-model-resolver.service';
+import { STREAM_SEPARATOR } from '@/constants';
+import type { FlushableResponse } from './agent-sse-stream';
 import { AgentResponseMapper } from './agent-response.mapper';
+import { AgentUserSimulatorService } from './agent-user-simulator.service';
 import { AgentsService } from './agents.service';
 
 @RestController('/projects/:projectId/agents/v2')
@@ -38,6 +44,7 @@ export class AgentsController {
 		private readonly agentDefaultModelResolverService: AgentDefaultModelResolverService,
 		private readonly agentWriteLockService: AgentWriteLockService,
 		private readonly agentConfigService: AgentConfigService,
+		private readonly userSimulator: AgentUserSimulatorService,
 	) {}
 
 	@Post('/')
@@ -161,6 +168,47 @@ export class AgentsController {
 	): Promise<AgentCapabilitySummary> {
 		const { projectId, agentId } = req.params;
 		return await this.agentsService.getCapabilitySummary(agentId, projectId);
+	}
+
+	/** Returns goals that the user can pick to simulate a conversation. */
+	@Post('/:agentId/simulate-user/goals')
+	@ProjectScope('agent:execute')
+	async suggestSimulationGoals(
+		req: AuthenticatedRequest<{ projectId: string }>,
+		_res: Response,
+		@Param('agentId') agentId: string,
+	): Promise<SimulateUserGoalsResponse> {
+		return await this.userSimulator.suggestGoals(req.user, req.params.projectId, agentId);
+	}
+
+	/** Returns the next message of a simulated user for the agent preview. */
+	@Post('/:agentId/simulate-user')
+	@ProjectScope('agent:execute')
+	async simulateUser(
+		req: AuthenticatedRequest<{ projectId: string }>,
+		res: Response,
+		@Param('agentId') agentId: string,
+		@Body payload: SimulateUserTurnDto,
+	) {
+		// The tool calls of the simulated user stream live. The last line is the turn.
+		res.header('Content-type', 'application/json-lines').flushHeaders();
+		const write = (chunk: SimulateUserTurnChunk) => {
+			res.write(JSON.stringify(chunk) + STREAM_SEPARATOR);
+			(res as FlushableResponse).flush?.();
+		};
+		try {
+			const turn = await this.userSimulator.nextTurn(
+				req.user,
+				req.params.projectId,
+				agentId,
+				payload,
+				write,
+			);
+			write({ type: 'turn', turn });
+		} catch (error) {
+			write({ type: 'error', message: error instanceof Error ? error.message : String(error) });
+		}
+		res.end();
 	}
 
 	@Delete('/:agentId')

@@ -5,12 +5,13 @@ import type { HydrationModel } from '../hydration-llm';
 import { RunRegistry } from '../runs';
 import { LINEAR_PROFILE } from '../services';
 
-vi.mock('../mcp-upstream', () => ({
-	createMcpCaller: vi.fn(() => ({
+vi.mock('../mcp-upstream', () => {
+	const caller = () => ({
 		listTools: async () => [],
 		callTool: async () => ({ content: [] }),
-	})),
-}));
+	});
+	return { createMcpCaller: vi.fn(caller), createStatelessMcpCaller: vi.fn(caller) };
+});
 
 const model: HydrationModel = { resolve: async () => ({}) as never };
 

@@ -1,7 +1,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-import { createMcpCaller } from '../mcp-upstream';
+import { createMcpCaller, createStatelessMcpCaller } from '../mcp-upstream';
 
 interface Seen {
 	host?: string;
@@ -79,5 +79,37 @@ describe('createMcpCaller', () => {
 	it('should fail when the server is not there', async () => {
 		await new Promise((resolve) => server.close(resolve));
 		await expect(createMcpCaller(url, 'secret').listTools()).rejects.toThrow();
+	});
+});
+
+describe('createStatelessMcpCaller', () => {
+	let server: http.Server;
+	let url: string;
+	let seen: Seen;
+
+	beforeEach(async () => {
+		seen = { methods: [] };
+		server = await startServer(seen);
+		url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`;
+	});
+
+	afterEach(async () => await new Promise((resolve) => server.close(resolve)));
+
+	it('should call a tool with one request and no handshake', async () => {
+		const result = await createStatelessMcpCaller(url, 'secret', {
+			Host: 'mcp.linear.app',
+		}).callTool('get_issue', { id: 'X-1' });
+
+		expect(result.content).toEqual([{ type: 'text', text: 'called get_issue' }]);
+		expect(seen.methods).toEqual(['tools/call']);
+		expect(seen.host).toBe('mcp.linear.app');
+		expect(seen.authorization).toBe('Bearer secret');
+	});
+
+	it('should list the tools with one request', async () => {
+		const tools = await createStatelessMcpCaller(url, 'secret').listTools();
+
+		expect(tools.map((tool) => tool.name)).toEqual(['get_issue']);
+		expect(seen.methods).toEqual(['tools/list']);
 	});
 });

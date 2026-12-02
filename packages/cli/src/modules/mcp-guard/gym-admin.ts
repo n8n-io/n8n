@@ -12,7 +12,8 @@ export class GymAdmin {
 	private async call(method: string, path: string, body?: unknown): Promise<unknown> {
 		const res = await fetch(this.baseUrl + path, {
 			method,
-			headers: { 'content-type': 'application/json' },
+			// The gym serves one connection at a time. A kept-open connection of ours would block the others.
+			headers: { 'content-type': 'application/json', connection: 'close' },
 			body: body === undefined ? undefined : JSON.stringify(body),
 		}).catch((error: unknown) => {
 			// Name the target and the cause. A bare "fetch failed" does not say which gym is down.

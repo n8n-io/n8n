@@ -91,6 +91,16 @@ function checkDeadline(stats: HydrationStats): void {
 		throw new OperationalError('mcp-guard hydration deadline passed');
 }
 
+// Logs how long a step of a hydration took. Step name and time only.
+async function timed<T>(step: string, fn: () => Promise<T>): Promise<T> {
+	const started = Date.now();
+	try {
+		return await fn();
+	} finally {
+		Container.get(Logger).info(`mcp-guard plan step ${step}: ${Date.now() - started} ms`);
+	}
+}
+
 // Keys and value types of a value, without the values. For logs.
 function shapeOf(value: unknown): unknown {
 	if (Array.isArray(value)) return value.slice(0, 2).map(shapeOf);
@@ -301,7 +311,10 @@ export class PlanHydrator implements Hydrator {
 		const ctx: PointerContext = { result, reads: [], args };
 		let fullPrompt = prompt;
 		const wanted = this.deps.lookups?.(tool, args, result).slice(0, MAX_LOOKUPS) ?? [];
-		const { rest: lookups, held } = await this.withoutGymObjects(wanted);
+		const { rest: lookups, held } = await timed(
+			'gym check of lookups',
+			async () => await this.withoutGymObjects(wanted),
+		);
 		if (held.length > 0) {
 			this.seeded.hold(
 				held.flatMap(({ args: a }) => Object.values(a).filter((v) => typeof v === 'string')),
@@ -310,13 +323,19 @@ export class PlanHydrator implements Hydrator {
 			fullPrompt = `${fullPrompt}\n\nThe gym holds these objects already. Do not seed them: ${named}`;
 		}
 		if (lookups.length > 0) {
-			const answers = await this.execute(lookups, ctx, stats, true);
+			const answers = await timed(
+				`lookups (${lookups.length} reads)`,
+				async () => await this.execute(lookups, ctx, stats, true),
+			);
 			fullPrompt = `${fullPrompt}\n\nThe call names objects in its args. These are the real results of looking them up (${ctx.reads.length} reads, usable as $reads[n]). Each object that the call names must exist in the gym, also when the real result above has no items. Take it from these results.\n${answers}`;
 		}
 		let plan = await this.ask(fullPrompt, stats);
 		if (plan.reads.length > 0) {
 			const first = ctx.reads.length;
-			const answers = await this.execute(plan.reads.slice(0, MAX_READS), ctx, stats);
+			const answers = await timed(
+				`plan reads (${plan.reads.length} reads)`,
+				async () => await this.execute(plan.reads.slice(0, MAX_READS), ctx, stats),
+			);
 			fullPrompt = `${fullPrompt}\n\nResults of the reads you asked for (in order, from $reads[${first}]):\n${answers}\n\nNow answer with the overlay. You may not ask for more reads.`;
 			plan = await this.ask(fullPrompt, stats);
 		}
@@ -490,18 +509,22 @@ export class PlanHydrator implements Hydrator {
 			return `these values are not in the real data: ${shown}. Take each from the real data with a pointer, or leave it out.`;
 		}
 		try {
-			const report = overlay ? await admin.seed(tenant, overlay) : undefined;
+			const report = overlay
+				? await timed('seed', async () => await admin.seed(tenant, overlay))
+				: undefined;
 			const ignored = ignoredBySeed(report);
 			// The gym holds what it took. Record that before a repair, which must not seed it again.
 			if (isRecord(overlay)) {
 				this.seeded.record(ignored ? withoutPaths(overlay, ignored.paths) : overlay, shallow);
 			}
 			if (ignored && !last) return `the gym ignored parts of it: ${ignored.message}`;
-			for (const event of events) await admin.event(tenant, event);
+			for (const event of events) {
+				await timed('event', async () => await admin.event(tenant, event));
+			}
 		} catch (e) {
 			return `the gym refused it: ${errText(e)}`;
 		}
-		return verify ? await this.check(verify) : undefined;
+		return verify ? await timed('verify', async () => await this.check(verify)) : undefined;
 	}
 
 	// Replays the original call on the gym. Every id the call names, and the real result shows, must be in the answer.
