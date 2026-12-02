@@ -2,6 +2,7 @@ import type { Logger } from '@n8n/backend-common';
 import { testDb } from '@n8n/backend-test-utils';
 import { DbConnectionOptions, LeaseKind, LeaseKindRepository, TransactionRunner } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { UnexpectedError } from '@n8n/errors';
 import { DataSource } from '@n8n/typeorm';
 import { createRequire } from 'node:module';
 import { mock } from 'vitest-mock-extended';
@@ -105,6 +106,22 @@ describe('LeaseKindRepository', () => {
 			expect(locked).toBe(7);
 			expect(await readCounter()).toBe(10);
 		});
+
+		it.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1])(
+			'rejects a count of %s and leaves the counter unchanged',
+			async (count) => {
+				await repository.insertIfMissing('test-kind', {});
+				await setCounter(7);
+
+				await expect(
+					Container.get(TransactionRunner).run(
+						{},
+						async (ctx) => await repository.advanceTokenCounter('test-kind', count, ctx),
+					),
+				).rejects.toThrow(UnexpectedError);
+				expect(await readCounter()).toBe(7);
+			},
+		);
 
 		it('gives two concurrent transactions disjoint token ranges', async () => {
 			await repository.insertIfMissing('test-kind', {});
