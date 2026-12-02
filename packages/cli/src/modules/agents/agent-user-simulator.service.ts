@@ -44,6 +44,14 @@ const TurnSchema = z.object({
 
 const GOAL_COUNT = 3;
 
+/** Read-only MCP tools and the call that closes their MCP clients. */
+interface ReadOnlyTools {
+	tools: BuiltTool[];
+	close: () => Promise<void>;
+}
+
+const NO_TOOLS: ReadOnlyTools = { tools: [], close: async () => {} };
+
 const GoalsSchema = z.object({
 	goals: z
 		.array(
@@ -52,6 +60,7 @@ const GoalsSchema = z.object({
 				message: z.string().describe('The first message that the person sends to the agent.'),
 			}),
 		)
+		.min(GOAL_COUNT)
 		.describe(`Exactly ${GOAL_COUNT} different goals, each with its first message.`),
 });
 
@@ -100,13 +109,8 @@ export class AgentUserSimulatorService {
 		const { saved, config, modelConfig } = await this.loadAgent(user, projectId, agentId);
 		const { Agent } = await import('@n8n/agents');
 		// The same read-only tools as the first turn of a run, so messages can name real items.
-		const readOnlyTools = await this.loadReadOnlyToolsWithTimeout(
-			user,
-			projectId,
-			saved,
-			config,
-			agentId,
-		);
+		const loaded = await this.loadReadOnlyToolsWithTimeout(user, projectId, saved, config, agentId);
+		const readOnlyTools = loaded.tools;
 		const suggest = async (tools: BuiltTool[], prompt: string) => {
 			const suggester = new Agent('goal-suggester')
 				.model(modelConfig)
@@ -120,13 +124,18 @@ export class AgentUserSimulatorService {
 			`Agent description: ${config.description ?? '(none)'}`,
 			`Agent instructions:\n${config.instructions}`,
 		].join('\n\n');
-		let result = await suggest(limitLookups(readOnlyTools), prompt);
-		if (!GoalsSchema.safeParse(result.structuredOutput).success && readOnlyTools.length) {
-			// The tools used up the steps. Answer once more without tools, but keep what they found.
-			result = await suggest(
-				[],
-				`${prompt}\n\nLookups that you already made. This is real data. Use it:\n${formatLookups(result.toolCalls)}`,
-			);
+		let result;
+		try {
+			result = await suggest(limitLookups(readOnlyTools), prompt);
+			if (!GoalsSchema.safeParse(result.structuredOutput).success && readOnlyTools.length) {
+				// The tools used up the steps. Answer once more without tools, but keep what they found.
+				result = await suggest(
+					[],
+					`${prompt}\n\nLookups that you already made. This is real data. Use it:\n${formatLookups(result.toolCalls)}`,
+				);
+			}
+		} finally {
+			await loaded.close().catch(() => undefined);
 		}
 		const parsed = GoalsSchema.safeParse(result.structuredOutput);
 		if (!parsed.success) {
@@ -199,9 +208,10 @@ export class AgentUserSimulatorService {
 
 		// Only the first turn looks things up. Later turns follow the conversation.
 		const isFirstTurn = dto.transcript.length === 0;
-		const readOnlyTools = isFirstTurn
+		const loaded = isFirstTurn
 			? await this.loadReadOnlyToolsWithTimeout(user, projectId, saved, config, agentId)
-			: [];
+			: NO_TOOLS;
+		const readOnlyTools = loaded.tools;
 
 		const transcript = dto.transcript.length
 			? dto.transcript.map((turn) => `${turn.role.toUpperCase()}: ${turn.text}`).join('\n\n')
@@ -214,42 +224,58 @@ export class AgentUserSimulatorService {
 			`Conversation:\n${transcript}`,
 		].join('\n\n');
 
-		let result = await buildSimulator(limitLookups(readOnlyTools)).generate(prompt, {
-			maxIterations: MAX_TURN_ITERATIONS,
-		});
-		let parsed = TurnSchema.safeParse(result.structuredOutput);
-		if (!parsed.success && readOnlyTools.length) {
-			// The tools used up the steps. Answer once more without tools, but keep what they found.
-			const lookups = formatLookups(result.toolCalls);
-			result = await buildSimulator([]).generate(
-				`${prompt}\n\nLookups that you already made. This is real data. Use it:\n${lookups || '(none)'}`,
-			);
+		let result;
+		let parsed;
+		try {
+			result = await buildSimulator(limitLookups(readOnlyTools)).generate(prompt, {
+				maxIterations: MAX_TURN_ITERATIONS,
+			});
 			parsed = TurnSchema.safeParse(result.structuredOutput);
+			if (!parsed.success && readOnlyTools.length) {
+				// The tools used up the steps. Answer once more without tools, but keep what they found.
+				const lookups = formatLookups(result.toolCalls);
+				result = await buildSimulator([]).generate(
+					`${prompt}\n\nLookups that you already made. This is real data. Use it:\n${lookups || '(none)'}`,
+				);
+				parsed = TurnSchema.safeParse(result.structuredOutput);
+			}
+		} finally {
+			await loaded.close().catch(() => undefined);
 		}
 		if (!parsed.success) throw new UserError('The simulated user returned an invalid turn.');
 		const turn = parsed.data;
+		const message = turn.message.trim();
+		const done = turn.done || message === '';
 		return {
 			// The first turn may refine a given goal with real ids. Later turns keep the goal.
 			goal: isFirstTurn ? turn.goal : (dto.goal ?? turn.goal),
-			done: turn.done || turn.message.trim() === '',
-			message: turn.message.trim(),
+			done,
+			// A finished run sends nothing.
+			message: done ? '' : message,
 		};
 	}
 
 	private async loadReadOnlyToolsWithTimeout(
 		...args: Parameters<AgentUserSimulatorService['loadReadOnlyTools']>
-	): Promise<BuiltTool[]> {
+	): Promise<ReadOnlyTools> {
 		let timer: NodeJS.Timeout | undefined;
-		const timeout = new Promise<BuiltTool[]>((resolve) => {
+		let timedOut = false;
+		const timeout = new Promise<ReadOnlyTools>((resolve) => {
 			timer = setTimeout(() => {
 				this.logger.warn('Simulated user timed out while loading read-only tools', {
 					agentId: args[4],
 				});
-				resolve([]);
+				timedOut = true;
+				resolve(NO_TOOLS);
 			}, TOOL_LOAD_TIMEOUT_MS);
 		});
+		const loading = this.loadReadOnlyTools(...args);
+		// A load that finishes after the timeout has no user. Close its MCP clients.
+		void loading.then(async (late) => {
+			if (timedOut) await late.close();
+		});
 		try {
-			return await Promise.race([this.loadReadOnlyTools(...args), timeout]);
+			return await Promise.race([loading, timeout]);
 		} finally {
 			clearTimeout(timer);
 		}
@@ -262,8 +288,8 @@ export class AgentUserSimulatorService {
 		saved: NonNullable<Awaited<ReturnType<AgentRepository['findByIdAndProjectId']>>>,
 		config: ReturnType<typeof toAgentDocument>,
 		agentId: string,
-	): Promise<BuiltTool[]> {
-		if (!config.mcpServers?.length) return [];
+	): Promise<ReadOnlyTools> {
+		if (!config.mcpServers?.length) return NO_TOOLS;
 		try {
 			const refs = await this.skillRefs.refsForDraft(saved, {});
 			const pruned = fromAgentDocument(config);
@@ -284,15 +310,23 @@ export class AgentUserSimulatorService {
 				undefined,
 				'manual',
 				hashAgentSandboxPrincipal({ type: 'n8n-user', userId: user.id }),
+				// A preview chat sends MCP calls to the guard, so a lookup reads the gym and not the live service.
+				{ previewChat: true },
 			);
-			const tools = await agent.listMcpTools();
-			return tools.filter(isReadOnlyTool);
+			try {
+				const tools = await agent.listMcpTools();
+				// The tools keep the MCP clients. The caller closes them after the model call.
+				return { tools: tools.filter(isReadOnlyTool), close: async () => await agent.close() };
+			} catch (error) {
+				await agent.close().catch(() => undefined);
+				throw error;
+			}
 		} catch (error) {
 			this.logger.warn('Simulated user could not load read-only tools', {
 				agentId,
 				error: error instanceof Error ? error.message : String(error),
 			});
-			return [];
+			return NO_TOOLS;
 		}
 	}
 }

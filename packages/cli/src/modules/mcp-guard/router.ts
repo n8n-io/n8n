@@ -61,6 +61,7 @@ export class GuardRouter {
 			}
 		}
 
+		const startedAt = Date.now();
 		let gymNames: Set<string>;
 		try {
 			gymNames = await this.getGymToolNames();
@@ -70,11 +71,13 @@ export class GuardRouter {
 		// The gym says when it lacks a feature of a call (the SQL mode of a Notion query). Then the real
 		// read and the hydration are useless: the gym can not answer, so tell the agent now.
 		const timing: Record<string, number> = {};
-		const startedAt = Date.now();
 		if (gymNames.has(name)) {
 			const refused = await this.gymRefusal(name, args);
 			timing.precheck = Date.now() - startedAt;
-			if (refused) return refused;
+			if (refused) {
+				logTiming(name, timing, Date.now() - startedAt);
+				return refused;
+			}
 		}
 		let upstreamResult: CallToolResult;
 		try {

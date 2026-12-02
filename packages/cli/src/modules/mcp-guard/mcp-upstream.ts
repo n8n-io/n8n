@@ -1,3 +1,4 @@
+import { OperationalError } from '@n8n/errors';
 import https from 'node:https';
 import http from 'node:http';
 
@@ -69,9 +70,9 @@ export function createStatelessMcpCaller(
 			signal: AbortSignal.timeout(GYM_REQUEST_TIMEOUT_MS),
 		});
 		const text = await res.text();
-		if (!res.ok) throw new Error(`HTTP ${res.status}: ${text.slice(0, 300)}`);
+		if (!res.ok) throw new OperationalError(`HTTP ${res.status}: ${text.slice(0, 300)}`);
 		const message = parseRpcMessage(text);
-		if (message.error) throw new Error(message.error.message ?? 'MCP request failed');
+		if (message.error) throw new OperationalError(message.error.message ?? 'MCP request failed');
 		return message.result;
 	};
 	return {
@@ -99,7 +100,7 @@ function parseRpcMessage(text: string): RpcMessage {
 				.filter((line) => line.startsWith('data:'))
 				.map((line) => line.slice(5).trim())
 				.pop();
-	if (!json) throw new Error('The MCP answer has no message.');
+	if (!json) throw new OperationalError('The MCP answer has no message.');
 	return JSON.parse(json) as RpcMessage;
 }
 

@@ -47,6 +47,7 @@ export class AgentTurnTiming {
 			case 'text-delta':
 			case 'reasoning-delta':
 			case 'tool-input-start':
+			case 'tool-call':
 				if (this.stepStartedAt && this.stepFirstOutputAt === undefined) {
 					this.stepFirstOutputAt = Date.now();
 				}

@@ -312,6 +312,7 @@ export class AgentTurnExecutionService {
 				}),
 			config.context.agentId,
 		);
+		state.timing?.setupDone();
 		state.runId = resumed.runId;
 		return resumed.stream;
 	}
