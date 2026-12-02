@@ -229,10 +229,9 @@ function sanitizeCheckboxTag(tagHTML: string): string | undefined {
 		return undefined;
 	}
 
-	let rawAttrs = tagHTML.slice(spaceIndex + 1, -1).trim();
-	if (rawAttrs.endsWith('/')) {
-		rawAttrs = rawAttrs.slice(0, -1).trim();
-	}
+	// Pass any trailing `/` to `parseAttr`. Unquoted values keep it, and `parseAttr` ignores
+	// standalone self-closing markers.
+	const rawAttrs = tagHTML.slice(spaceIndex + 1, -1).trim();
 
 	let hasCheckboxType = false;
 	let hasInvalidType = false;

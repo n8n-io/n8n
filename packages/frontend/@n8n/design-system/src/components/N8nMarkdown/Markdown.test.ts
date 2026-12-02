@@ -568,12 +568,76 @@ describe('components', () => {
 			const wrapper = render(N8nMarkdown, {
 				props: {
 					content:
-						'<input autofocus>\n<input type="text" type="checkbox">\n<input type="checkbox" type="text">\n</input type="checkbox">',
+						'<input>\n<input/>\n<input autofocus>\n<input type=checkbox/>\n<input type="text" type="checkbox">\n<input type="checkbox" type="text">\n</input type="checkbox">',
 					options: { markdown: { html: true } },
 				},
 			});
 
 			expect(wrapper.container.querySelector('input')).toBeNull();
+		});
+
+		it('preserves trailing slashes in unquoted attributes while handling self-closing checkboxes', () => {
+			const wrapper = render(N8nMarkdown, {
+				props: {
+					content: [
+						'<input type=checkbox id=task/><label for="task/">Unquoted slash</label>',
+						'<input type=checkbox id=spaced /><label for="spaced">Spaced self-closing</label>',
+						'<input type="checkbox" id="quoted"/><label for="quoted">Quoted self-closing</label>',
+						'<input type="checkbox" id="quoted-slash/"/><label for="quoted-slash/">Quoted trailing slash</label>',
+						'<input type="checkbox" id="bool-self" checked/><label for="bool-self">Boolean self-closing</label>',
+					].join('\n'),
+					options: { markdown: { html: true } },
+				},
+			});
+
+			const unquoted = wrapper.getByLabelText('Unquoted slash');
+			expect(unquoted).toHaveAttribute('id', 'task/');
+
+			const spaced = wrapper.getByLabelText('Spaced self-closing');
+			expect(spaced).toHaveAttribute('id', 'spaced');
+
+			const quoted = wrapper.getByLabelText('Quoted self-closing');
+			expect(quoted).toHaveAttribute('id', 'quoted');
+
+			const quotedSlash = wrapper.getByLabelText('Quoted trailing slash');
+			expect(quotedSlash).toHaveAttribute('id', 'quoted-slash/');
+
+			const boolSelf = wrapper.getByLabelText('Boolean self-closing');
+			expect(boolSelf).toBeChecked();
+		});
+
+		it('keeps only the first occurrence of duplicate allowlisted checkbox attributes', () => {
+			const wrapper = render(N8nMarkdown, {
+				props: {
+					content:
+						'<input type="checkbox" id="first-id" id="second-id" class="first-class" class="second-class" checked checked>',
+					options: { markdown: { html: true } },
+				},
+			});
+
+			const checkbox = wrapper.getByRole('checkbox');
+			expect(checkbox).toHaveAttribute('id', 'first-id');
+			expect(checkbox).toHaveAttribute('class', 'first-class');
+			expect(checkbox).toBeChecked();
+		});
+
+		it('does not render unclosed input tags emitted by custom plugins', () => {
+			const wrapper = render(N8nMarkdown, {
+				props: {
+					content: 'Example',
+					plugins: [
+						function appendUnclosedInput(parser) {
+							const renderParagraphClose = parser.renderer.rules.paragraph_close;
+							parser.renderer.rules.paragraph_close = (tokens, idx, options, env, self) =>
+								(renderParagraphClose?.(tokens, idx, options, env, self) ??
+									self.renderToken(tokens, idx, options)) + '<input type="checkbox" ';
+						},
+					],
+				},
+			});
+
+			expect(wrapper.container.querySelector('input')).toBeNull();
+			expect(wrapper.container.textContent).toContain('<input type="checkbox"');
 		});
 	});
 });
