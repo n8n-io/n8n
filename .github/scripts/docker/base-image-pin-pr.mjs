@@ -19,7 +19,7 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
-import { SEVERITIES } from './base-image-candidates.mjs';
+import { SEVERITIES, notPinnedReason } from './base-image-candidates.mjs';
 
 const BAKE_FILE = 'docker/docker-bake.hcl';
 
@@ -126,9 +126,9 @@ export function renderBody(results, { group, runUrl }) {
 				`A manual run skipped the 24-hour gate: ${result.publisher.publishedAt ? 'this digest is less than 24 hours old' : 'the publish time of this digest is unknown'}.`,
 				'',
 			);
-		if (result.gated)
+		if (result.notPinned)
 			lines.push(
-				`The newest digest \`${digestOf(result.gated.newest)}…\` is less than 24 hours old (published ${result.gated.publishedAt}). This PR pins the newest earlier digest of the tag that passed the 24-hour gate.`,
+				`The newest digest \`${digestOf(result.notPinned.newest)}…\` ${notPinnedReason(result.notPinned)}. This PR pins the newest earlier digest of the tag that passed the publisher check and the 24-hour gate.`,
 				'',
 			);
 		const added = [...new Set(result.platforms.flatMap((platform) => platform.addedPackages))];
