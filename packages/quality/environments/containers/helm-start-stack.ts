@@ -32,11 +32,11 @@ ${colors.yellow}Usage:${colors.reset}
 
 ${colors.yellow}Options:${colors.reset}
   --profile <name>          Opt-in Helm profile preset: standalone, minimal, multi-main,
-                            webhook-processor, or s3.
+                            webhook-processor, s3, or upgrade.
   --example <name>          Chart example to install (default: standalone). The name is a file in
                             charts/n8n/examples, without .yaml. "minimal" is queue mode
                             (PostgreSQL + Redis + one worker).
-  --values <path>           Extra Helm values file layered after the example and CI overlay (repeatable)
+  --values <path>           Extra Helm values file layered after the example, CI overlay, and profile defaults (repeatable)
   --localstack-s3           Deploy LocalStack S3 inside K3s and configure chart s3.* values against it
   --s3-bucket <name>        S3 bucket name to create in LocalStack S3 (requires --localstack-s3)
   --no-pre-hook             Skip charts/n8n/ci/install/<example>.pre.sh even when it exists
@@ -47,7 +47,13 @@ ${colors.yellow}Options:${colors.reset}
   --chart-license-secret    Treat the chart as managing N8N_LICENSE_ACTIVATION_KEY / TENANT_ID
   --no-chart-license-secret Pass host/override license env vars via env.shared secretKeyRef instead
   --image <image>           n8n Docker image (default: n8nio/n8n:local). The runner image is the
-                            same name with "runners" as the last path segment.
+                            same name with "runners" as the last path segment. With
+                            --profile upgrade, selects the previous baseline image instead
+                            (default: pinned DEFAULT_UPGRADE_FROM_IMAGE in helm-helpers.ts;
+                            override: N8N_HELM_UPGRADE_FROM_IMAGE).
+  --upgrade-target-image <image> Candidate n8n image to preload alongside its runner image for
+                            in-place helm upgrade testing (default with --profile upgrade:
+                            n8nio/n8n:local, or TEST_IMAGE_N8N).
   --chart-ref <ref>         Git branch/tag for n8n-hosting repo (default: the tag pinned in
                             helm-helpers.ts). Needs chart 2.0 or later.
   --chart-repo <url>        Git repo URL (default: https://github.com/n8n-io/n8n-hosting.git)
@@ -131,6 +137,9 @@ async function main() {
 				`LocalStack S3: ${colors.bright}${stack.s3.endpoint}${colors.reset} (bucket: ${stack.s3.bucket})`,
 			);
 		}
+		if (stack.upgradeTargetImage) {
+			log.info(`Upgrade target image: ${colors.bright}${stack.upgradeTargetImage}${colors.reset}`);
+		}
 		log.info(`Kubeconfig: ${colors.bright}${stack.kubeConfigPath}${colors.reset}`);
 
 		if (parsed.urlFile) {
@@ -153,6 +162,10 @@ async function main() {
 				mainPods: stack.mainPods,
 				webhookUrl: stack.webhookUrl,
 				s3: stack.s3,
+				n8nImage: stack.n8nImage,
+				upgradeTargetImage: stack.upgradeTargetImage,
+				helmChartRepo: stack.helmChartRepo,
+				helmChartRef: stack.helmChartRef,
 			};
 			writeFileSync(parsed.infoFile, JSON.stringify(info, null, 2));
 			log.info(`Stack info written to ${parsed.infoFile}`);
