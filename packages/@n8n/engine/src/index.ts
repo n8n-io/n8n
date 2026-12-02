@@ -120,6 +120,7 @@ export type {
 	ExecutionLocation,
 	ExternalDependencies,
 	IStepExecutor,
+	RecordedRun,
 	StepExecutionContext,
 	StepExecutionRequest,
 	StepInputSources,

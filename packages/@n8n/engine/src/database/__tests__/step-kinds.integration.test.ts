@@ -3,7 +3,13 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testconta
 import postgresVersions from 'n8n-containers/postgres-versions.json';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import type { StepKind, StepSlots, StepStatus } from '../../execution/execution.types';
+import type { RecordedRun } from '../../dependencies';
+import type {
+	ExecutionStatus,
+	StepKind,
+	StepSlots,
+	StepStatus,
+} from '../../execution/execution.types';
 import { createDataSource } from '../data-source';
 import { WorkflowExecution } from '../entities/workflow-execution.entity';
 import { WorkflowStepExecution } from '../entities/workflow-step-execution.entity';
@@ -76,8 +82,9 @@ describe('step kinds and workflow_step_round (integration)', () => {
 	}
 
 	/**
-	 * Fixture-only: seeds a spawned or a recorded step. No store method writes
-	 * one yet, so the row goes in through the repository.
+	 * Fixture-only: seeds a spawned or a recorded step in any status. The store
+	 * writes recorded steps only with the outcome of their declaring step, so
+	 * the row goes in through the repository.
 	 */
 	async function seedDeclaredStep(record: {
 		executionId: string;
@@ -687,6 +694,216 @@ describe('step kinds and workflow_step_round (integration)', () => {
 				round: 1,
 				position: 2,
 			});
+		});
+	});
+
+	describe('recorded runs of a step', () => {
+		const runs: RecordedRun[] = [
+			{ nodeId: 'model', outputs: [[{ json: { response: 'hi', tokenUsage: { total: 7 } } }]] },
+			{ nodeId: 'memory', outputs: [[{ json: { history: [] } }]] },
+		];
+
+		async function setup({
+			executionStatus = 'running',
+		}: { executionStatus?: ExecutionStatus } = {}): Promise<{
+			executionId: string;
+			stepId: string;
+		}> {
+			const executionId = await createExecution();
+			if (executionStatus !== 'running') {
+				await dataSource
+					.getRepository(WorkflowExecution)
+					.update({ id: executionId }, { status: executionStatus });
+			}
+			const { id } = await seedGraphStep({
+				executionId,
+				nodeId: 'agent',
+				iteration: 2,
+				status: 'running',
+			});
+			return { executionId, stepId: id };
+		}
+
+		async function recordedRows(declaringStepId: string) {
+			return await dataSource.getRepository(WorkflowStepExecution).find({
+				where: { declaringStepId, kind: 'recorded' },
+				order: { position: 'ASC' },
+			});
+		}
+
+		function expectRecordedRows(
+			rows: WorkflowStepExecution[],
+			{ executionId, stepId }: { executionId: string; stepId: string },
+		) {
+			expect(
+				rows.map((row) => ({
+					executionId: row.executionId,
+					nodeId: row.nodeId,
+					iteration: row.iteration,
+					kind: row.kind,
+					declaringStepId: row.declaringStepId,
+					round: row.round,
+					position: row.position,
+					status: row.status,
+					outputs: row.outputs,
+					error: row.error,
+					waitDeclaration: row.waitDeclaration,
+					staleAfter: row.staleAfter,
+				})),
+			).toEqual(
+				runs.map(({ nodeId, outputs }, position) => ({
+					executionId,
+					nodeId,
+					// The iteration of the declaring step.
+					iteration: 2,
+					kind: 'recorded',
+					declaringStepId: stepId,
+					round: 0,
+					position,
+					status: 'completed',
+					outputs,
+					error: null,
+					waitDeclaration: null,
+					// Nothing announces a recorded step, so no message can be lost.
+					staleAfter: null,
+				})),
+			);
+		}
+
+		it('completeStep writes one completed recorded step for each run', async () => {
+			const ids = await setup();
+
+			expect(
+				await stepStore().completeStep(ids.stepId, 1, [[{ json: { ok: true } }]], null, {
+					round: 0,
+					runs,
+				}),
+			).toBe(true);
+
+			expect((await stepStore().loadStep(ids.stepId)).status).toBe('completed');
+			expectRecordedRows(await recordedRows(ids.stepId), ids);
+		});
+
+		it('suspendStep writes one completed recorded step for each run', async () => {
+			const ids = await setup();
+
+			expect(
+				await stepStore().suspendStep(
+					ids.stepId,
+					1,
+					{ resumeBinding: 'execution' },
+					{ round: 0, runs },
+				),
+			).toBe(true);
+
+			expect((await stepStore().loadStep(ids.stepId)).status).toBe('waiting');
+			expectRecordedRows(await recordedRows(ids.stepId), ids);
+		});
+
+		it('writes the round that the caller passes', async () => {
+			const ids = await setup();
+
+			await stepStore().completeStep(ids.stepId, 1, [], null, { round: 3, runs });
+
+			const rows = await recordedRows(ids.stepId);
+			expect(rows.map(({ round, position }) => ({ round, position }))).toEqual([
+				{ round: 3, position: 0 },
+				{ round: 3, position: 1 },
+			]);
+		});
+
+		it('writes no recorded step when there are no runs', async () => {
+			const ids = await setup();
+
+			expect(await stepStore().completeStep(ids.stepId, 1, [], null, { round: 0, runs: [] })).toBe(
+				true,
+			);
+
+			expect(await recordedRows(ids.stepId)).toEqual([]);
+		});
+
+		it.each([
+			{ case: 'a step that is not running', status: 'queued' as const, attempt: 1 },
+			{ case: 'an earlier attempt', status: 'running' as const, attempt: 2 },
+		])('completeStep writes no recorded step for $case', async ({ status, attempt }) => {
+			const executionId = await createExecution();
+			const { id } = await seedGraphStep({ executionId, nodeId: 'agent', status });
+			await dataSource.getRepository(WorkflowStepExecution).update({ id }, { attempt });
+
+			expect(await stepStore().completeStep(id, 1, [], null, { round: 0, runs })).toBe(false);
+			expect(
+				await stepStore().suspendStep(id, 1, { resumeBinding: 'execution' }, { round: 0, runs }),
+			).toBe(false);
+
+			expect((await stepStore().loadStep(id)).status).toBe(status);
+			expect(await recordedRows(id)).toEqual([]);
+		});
+
+		it.each<ExecutionStatus>(['completed', 'failed', 'cancelled'])(
+			'suspendStep in a %s execution cancels the step and writes no recorded step',
+			async (executionStatus) => {
+				const { stepId } = await setup({ executionStatus });
+
+				expect(
+					await stepStore().suspendStep(
+						stepId,
+						1,
+						{ resumeBinding: 'execution' },
+						{ round: 0, runs },
+					),
+				).toBe(false);
+
+				expect((await stepStore().loadStep(stepId)).status).toBe('cancelled');
+				expect(await recordedRows(stepId)).toEqual([]);
+			},
+		);
+
+		it('rolls the status change back when a recorded step cannot be written', async () => {
+			const { executionId, stepId } = await setup();
+			// Takes the key of the second run.
+			await seedDeclaredStep({
+				executionId,
+				kind: 'recorded',
+				declaringStepId: stepId,
+				nodeId: 'other',
+				position: 1,
+				status: 'completed',
+				outputs: [],
+			});
+
+			await expect(
+				stepStore().completeStep(stepId, 1, [[{ json: { ok: true } }]], null, { round: 0, runs }),
+			).rejects.toThrow('uniq_workflow_step_execution_kind_declaring_step_round_position');
+
+			const step = await stepStore().loadStep(stepId);
+			expect(step.status).toBe('running');
+			expect(step.outputs).toBeNull();
+			expect((await recordedRows(stepId)).map(({ nodeId }) => nodeId)).toEqual(['other']);
+		});
+
+		it.each([-1, 0.5, Number.NaN])('rejects round %s and changes nothing', async (round) => {
+			const { stepId } = await setup();
+
+			await expect(
+				stepStore().completeStep(stepId, 1, [], null, { round, runs }),
+			).rejects.toMatchObject({ name: 'UnexpectedError' });
+			await expect(
+				stepStore().suspendStep(stepId, 1, { resumeBinding: 'execution' }, { round, runs }),
+			).rejects.toMatchObject({ name: 'UnexpectedError' });
+
+			expect((await stepStore().loadStep(stepId)).status).toBe('running');
+			expect(await recordedRows(stepId)).toEqual([]);
+		});
+
+		it('is not a settled step that waits for its message', async () => {
+			const { stepId } = await setup();
+			await stepStore().completeStep(stepId, 1, [], null, { round: 0, runs });
+
+			const stale = await stepStore().findStaleSettledSteps(new Date('2999-01-01'), 10_000);
+
+			expect(stale.map(({ id }) => id)).toContain(stepId);
+			const recordedIds = (await recordedRows(stepId)).map(({ id }) => id);
+			expect(stale.filter(({ id }) => recordedIds.includes(id))).toEqual([]);
 		});
 	});
 

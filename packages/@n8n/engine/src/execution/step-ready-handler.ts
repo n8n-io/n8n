@@ -1,7 +1,10 @@
+import { isRecord } from '@n8n/utils/is-record';
+
 import { UnexpectedError, UnimplementedError, type JsonValue } from '../common';
 import type {
 	ExternalDependencies,
 	IStepExecutor,
+	RecordedRun,
 	SubExecutionDeclaration,
 	StepExecutionResult,
 	StepInputSources,
@@ -42,7 +45,7 @@ import {
 	refreshLiveStatusAndAnnounceWait,
 	stepEventFields,
 } from './step-events';
-import type { StepRecord, StepStore } from './step-store';
+import type { RecordedRuns, StepRecord, StepStore } from './step-store';
 import { createStoreLoopReader } from './store-loop-reader';
 import { validateStepContext } from './validate-step-context';
 
@@ -74,6 +77,9 @@ type Dispatch =
  * settles the step, and is announced. A wait suspends it instead
  * (`running -> waiting`): the step still owes the execution a settlement, so
  * nothing is announced and no successor is planned until it resumes.
+ *
+ * The sub-node calls that ran inside the step are written as recorded steps,
+ * with the outputs or the wait. Nothing announces them.
  *
  * A step that cannot run — no executor, an input shape we don't support yet —
  * makes the handler throw, leaving the step `running` for reconciliation
@@ -142,6 +148,9 @@ export class StepReadyHandler {
 			| { kind: 'wait'; wait: ExecutorWaitDeclaration }
 			| { kind: 'subExecution'; subExecution: SubExecutionDeclaration }
 			| { kind: 'error'; error: StepError };
+		// The sub-node calls of the run. They are written with the outcome or the
+		// wait, and never with a failure.
+		let recordedRuns: RecordedRun[] = [];
 		try {
 			if (dispatch.kind === 'batch') {
 				run = { kind: 'outputs', ...(await this.runBatchNode(step, execution, node)) };
@@ -157,15 +166,24 @@ export class StepReadyHandler {
 				} else {
 					run = { kind: 'outputs', outputs: result.outputs, outputSources: null };
 				}
+				recordedRuns = result.recordedRuns ?? [];
 			}
 		} catch (error) {
 			run = { kind: 'error', error: toStepError(error) };
 		}
+		const recordedRunsArgs = toRecordedRunsArgs(recordedRuns);
 
 		if (run.kind === 'subExecution') {
 			const { subExecution } = run;
 			if (subExecution.awaited) {
-				await this.handleAwaitedSubExecution(event, step, execution, node, subExecution);
+				await this.handleAwaitedSubExecution(
+					event,
+					step,
+					execution,
+					node,
+					subExecution,
+					recordedRunsArgs,
+				);
 				return;
 			}
 			const started = await this.handleDetachedSubExecution(step, execution, subExecution);
@@ -182,9 +200,15 @@ export class StepReadyHandler {
 				step.attempt,
 				run.outputs,
 				run.outputSources,
+				...recordedRunsArgs,
 			);
 		} else if (run.kind === 'wait') {
-			recorded = await this.stepStore.suspendStep(event.stepId, step.attempt, run.wait);
+			recorded = await this.stepStore.suspendStep(
+				event.stepId,
+				step.attempt,
+				run.wait,
+				...recordedRunsArgs,
+			);
 		} else {
 			recorded = await this.stepStore.failStep(event.stepId, step.attempt, run.error);
 		}
@@ -240,12 +264,16 @@ export class StepReadyHandler {
 		execution: ExecutionRecord,
 		node: GraphNode,
 		subExecution: SubExecutionDeclaration,
+		recordedRunsArgs: RecordedRunsArgs,
 	): Promise<void> {
 		// A CAS on `running`: losing it means something else took the step over, or
 		// the execution has ended.
-		const recorded = await this.stepStore.suspendStep(event.stepId, step.attempt, {
-			subExecutionId: subExecution.executionId,
-		});
+		const recorded = await this.stepStore.suspendStep(
+			event.stepId,
+			step.attempt,
+			{ subExecutionId: subExecution.executionId },
+			...recordedRunsArgs,
+		);
 		if (!recorded) return;
 		// If the suspension results in no running steps, mark the execution as waiting.
 		await refreshLiveStatusAndAnnounceWait(
@@ -365,6 +393,7 @@ export class StepReadyHandler {
 		});
 
 		if (result.wait) validateWaitDeclaration(step.id, result.wait);
+		if (result.recordedRuns !== undefined) validateRecordedRuns(step.id, result.recordedRuns);
 
 		return result;
 	}
@@ -588,6 +617,40 @@ function recordedOutputs(step: StepRecord, cause: ReplayCause): StepSlots {
 		);
 	}
 	return outputs;
+}
+
+/** The trailing argument of `completeStep` and `suspendStep`: none when the run called no sub-node. */
+type RecordedRunsArgs = [] | [RecordedRuns];
+
+function toRecordedRunsArgs(runs: RecordedRun[]): RecordedRunsArgs {
+	if (runs.length === 0) return [];
+	// A run's round is the number of earlier rounds of its step. No step writes
+	// a round yet, so every run is in round 0. Known limit: a step resumed by an
+	// awaited sub-execution runs again in the same round, so its keys can repeat.
+	return [{ round: 0, runs }];
+}
+
+/**
+ * Rejects recorded runs the store cannot write. The executor is outside the
+ * type system, and a store error after the run would leave the step `running`.
+ * Throwing here records the step as failed instead.
+ */
+function validateRecordedRuns(stepId: string, runs: unknown): void {
+	if (!Array.isArray(runs)) {
+		throw new UnexpectedError(`step ${stepId} reports sub-node runs that are not a list`);
+	}
+	runs.forEach((run: unknown, index) => {
+		if (
+			!isRecord(run) ||
+			typeof run.nodeId !== 'string' ||
+			run.nodeId === '' ||
+			!Array.isArray(run.outputs)
+		) {
+			throw new UnexpectedError(
+				`step ${stepId} reports a sub-node run at index ${index} without a node id and a list of output slots`,
+			);
+		}
+	});
 }
 
 /**

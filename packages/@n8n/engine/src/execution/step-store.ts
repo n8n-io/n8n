@@ -1,3 +1,4 @@
+import type { RecordedRun } from '../dependencies';
 import type {
 	StepError,
 	StepKey,
@@ -42,6 +43,18 @@ export type StepKindFields =
 			/** Where the step is in its round, among the steps of its kind. */
 			position: number;
 	  };
+
+/**
+ * The sub-node calls that ran inside one run of a step, as `completeStep` and
+ * `suspendStep` write them. Each run becomes a `recorded` step row, keyed by
+ * the declaring step, `round` and its index in `runs`.
+ */
+export interface RecordedRuns {
+	/** The number of earlier rounds of the declaring step. */
+	round: number;
+	/** In the order they ran. */
+	runs: RecordedRun[];
+}
 
 /**
  * Type of what running and settling a step needs of its row
@@ -190,12 +203,18 @@ export interface StepStore {
 	 * written together, so they can't be observed apart. `outputSources` is what
 	 * the step states about where its items came from; `null` when it states
 	 * nothing.
+	 *
+	 * `recordedRuns` are the sub-node calls of the run. Each becomes a
+	 * `recorded` step row, `completed`, at the iteration of the step. They are
+	 * written in the same transaction as the status, and only when the status
+	 * changes. Nothing queues, claims or announces a recorded step.
 	 */
 	completeStep(
 		id: string,
 		attempt: number,
 		outputs: StepSlots,
 		outputSources: StepOutputSources | null,
+		recordedRuns?: RecordedRuns,
 	): Promise<boolean>;
 
 	/**
@@ -205,8 +224,16 @@ export interface StepStore {
 	 * counts it settled. If the execution has ended, the step is cancelled
 	 * instead and the call returns `false`: nothing resumes a wait in an ended
 	 * execution.
+	 *
+	 * `recordedRuns` are written as in `completeStep`, and only when the step
+	 * moves to `waiting`.
 	 */
-	suspendStep(id: string, attempt: number, waitDeclaration: WaitDeclaration): Promise<boolean>;
+	suspendStep(
+		id: string,
+		attempt: number,
+		waitDeclaration: WaitDeclaration,
+		recordedRuns?: RecordedRuns,
+	): Promise<boolean>;
 
 	/**
 	 * Resume a wait: persist `resume_cause` and return the step to `queued`, from

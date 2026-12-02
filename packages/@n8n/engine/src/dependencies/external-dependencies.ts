@@ -115,8 +115,12 @@ export type SubExecutionMode =
  * The `?: never` members give every branch the same keys, so `result.wait`
  * reads on the union and narrows it — without them a caller could only test
  * `'wait' in result`, and a value carrying two fields would type-check.
+ *
+ * A result of any kind can also carry the sub-node calls that ran inside the
+ * step. The engine writes one recorded step for each, in the same transaction
+ * as the result.
  */
-export type StepExecutionResult =
+export type StepExecutionResult = (
 	| {
 			/** Output slots; persisted by the engine without inspecting slot contents. */
 			outputs: StepSlots;
@@ -132,7 +136,23 @@ export type StepExecutionResult =
 			subExecution: SubExecutionDeclaration;
 			outputs?: never;
 			wait?: never;
-	  };
+	  }
+) & {
+	/** The sub-node calls of this run, in the order they ran. */
+	recordedRuns?: RecordedRun[];
+};
+
+/**
+ * One call of a sub-node (a chat model, a memory) that ran inside the step of
+ * its root node. No step runs a sub-node, so the engine records the call as a
+ * completed step of the sub-node.
+ */
+export interface RecordedRun {
+	/** The sub-node that was called. */
+	nodeId: string;
+	/** What the call returned, indexed by output slot. The input is not stored. */
+	outputs: StepSlots;
+}
 
 /**
  * Executes a step whose behaviour the engine does not implement itself.
