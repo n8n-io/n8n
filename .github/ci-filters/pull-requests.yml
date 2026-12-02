@@ -16,22 +16,53 @@ defaults:
 
 # Shared path groups expanded in place with `@group` (last-match-wins gitignore order).
 groups:
+  # Files that never affect compiled code, lint, typecheck, or runtime.
   non_ci:
     - '!packages/@n8n/task-runner-python/**'
     - '!.github/**'
+    - '!.agents/**'
+    - '!.claude/**'
+    - '!.claude-plugin/**'
+    - '!.opencode/**'
+    - '!.vscode/**'
+    - '!.editorconfig'
+    - '!.gitattributes'
+    - '!.gitignore'
+    - '!.prettierignore'
+    - '!OWNERS'
+    - '!cubic.yaml'
+    - '!codecov.yml'
+    - '!.poutine.yml'
+    - '!agent-harness.lock.json'
     - '!**/*.md'
     - '!**/LICENSE'
     - '!**/CHANGELOG.md'
 
+  # Dev and repo-maintenance scripts excluded from unit/E2E unless explicitly re-included.
   non_runtime_scripts:
     - '!.devcontainer/**'
-    - '!scripts/agent-setup.mjs'
-    - '!scripts/backend-module/**'
-    - '!scripts/cloud-session.mjs'
-    - '!scripts/codespace-preview/**'
-    - '!scripts/licenses/**'
-    - '!scripts/mutation-health/**'
-    - '!scripts/sync-agent-skill-links.mjs'
+    - '!scripts/**'
+    - scripts/build-n8n.mjs
+    - scripts/dockerize-n8n.mjs
+    - scripts/smoke-n8n-image.mjs
+    - scripts/scan-n8n-image.mjs
+    - scripts/prepare.mjs
+    - scripts/generate-*.mjs
+    - scripts/os-normalize.mjs
+    - scripts/ensure-zx.mjs
+
+  # Test-only files that should not trigger Docker builds or E2E runs.
+  test_only:
+    - '!**/*.test.ts'
+    - '!**/*.test.tsx'
+    - '!**/*.test.js'
+    - '!**/*.test.mjs'
+    - '!**/*.spec.ts'
+    - '!**/*.spec.tsx'
+    - '!**/*.spec.js'
+    - '!**/*.spec.mjs'
+    - '!**/*.snap'
+    - '!**/__snapshots__/**'
 
   db_shared:
     - packages/@n8n/db/**
@@ -48,8 +79,7 @@ groups:
   runtime:
     - '**'
     - '@non_ci'
-    - '!**/*.test.ts'
-    - '!**/*.spec.ts'
+    - '@test_only'
     - '!packages/quality/testing/playwright/**'
     - '!packages/quality/efficiency/**'
     - '!packages/frontend/@n8n/storybook/**'
@@ -74,6 +104,7 @@ filters:
       - '@non_ci'
       - '!packages/quality/testing/playwright/**'
       - '@non_runtime_scripts'
+      - scripts/experimental/rig/**
       - .github/workflows/test-unit-reusable.yml
 
   db:
@@ -128,6 +159,7 @@ filters:
     forks: true
     paths:
       - .github/**
+      - .poutine.yml
 
   workflow-scripts:
     on: [pull_request, merge_group]

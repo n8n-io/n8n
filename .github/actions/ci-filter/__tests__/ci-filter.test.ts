@@ -420,7 +420,13 @@ describe('resolveHeadRef', () => {
 	it('diffs HEAD on every other event', () => {
 		assert.equal(resolveHeadRef('merge_group'), 'HEAD');
 		assert.equal(resolveHeadRef('workflow_dispatch'), 'HEAD');
-		assert.equal(resolveHeadRef(undefined), 'HEAD');
+		const saved = process.env.GITHUB_EVENT_NAME;
+		delete process.env.GITHUB_EVENT_NAME;
+		try {
+			assert.equal(resolveHeadRef(undefined), 'HEAD');
+		} finally {
+			if (saved !== undefined) process.env.GITHUB_EVENT_NAME = saved;
+		}
 	});
 });
 

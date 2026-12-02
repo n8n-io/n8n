@@ -211,8 +211,10 @@ the base branch, as before.
 
 ### Draft PRs and stacked PRs
 
-`ci-pull-requests.yml` scopes work on draft PRs to keep fast feedback without
-flooding runners on WIP stacks:
+Job eligibility for `ci-pull-requests.yml` (events, forks, drafts, force labels,
+and path groups) is defined in `.github/ci-filters/pull-requests.yml` and
+evaluated by `.github/actions/ci-filter`. `ci-pull-requests.yml` scopes work on
+draft PRs to keep fast feedback without flooding runners on WIP stacks:
 
 - **Upper-stack drafts** (`draft == true` and `base.ref` is not `master`, `3.x`,
   `1.x`, `2.x`, `release/*`, `release-candidate/*`, or `bundle/*`): all jobs in
