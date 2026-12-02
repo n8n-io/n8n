@@ -132,8 +132,9 @@ function readInput(ctx: IExecuteFunctions, properties: INodeProperties[], i: num
 		}
 		for (const { key, path } of fields) {
 			const value = ctx.getNodeParameter(path, i, '', { extractValue: true });
-			// Linear rejects empty IDs, so leave out optional IDs that are not set
-			if (value === '' && key.endsWith('Id')) continue;
+			// An expression can resolve to nothing, and Linear rejects empty IDs. Keep null,
+			// because it clears a field.
+			if (value === undefined || (value === '' && key.endsWith('Id'))) continue;
 			input[key] = value as IDataObject[keyof IDataObject];
 		}
 	}

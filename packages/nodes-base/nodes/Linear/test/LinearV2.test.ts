@@ -1,4 +1,5 @@
 import get from 'lodash/get';
+import has from 'lodash/has';
 import type {
 	IDataObject,
 	IExecuteFunctions,
@@ -30,9 +31,12 @@ async function run(params: Params | Params[], { continueOnFail = false } = {}) {
 		getNode: () => ({ name: 'Linear' }),
 		continueOnFail: () => continueOnFail,
 		getNodeParameter: (path: string, i: number, fallback?: unknown, options?: IDataObject) => {
-			const value: unknown = get(perItem[i], path, fallback);
-			// Like n8n core, a missing parameter without a fallback is an error
-			if (value === undefined) throw new Error(`Could not get parameter "${path}"`);
+			// Like n8n core: a missing parameter without a fallback is an error, and a stored
+			// parameter can still resolve to undefined through an expression
+			if (!has(perItem[i], path) && fallback === undefined) {
+				throw new Error(`Could not get parameter "${path}"`);
+			}
+			const value: unknown = has(perItem[i], path) ? get(perItem[i], path) : fallback;
 			const isLocator = typeof value === 'object' && value !== null && '__rl' in value;
 			return isLocator && options?.extractValue ? (value as IDataObject).value : value;
 		},
@@ -296,6 +300,20 @@ describe('Linear v2', () => {
 			const [, body, limit] = requestAll.mock.calls[0];
 			expect(limit).toBe(50);
 			expect(body?.variables.filter).toEqual({});
+		});
+
+		it('getAll: leaves out a filter whose expression resolves to nothing', async () => {
+			requestAll.mockResolvedValue([]);
+			await run({
+				resource: 'issue',
+				operation: 'getAll',
+				returnAll: true,
+				filters: { teamId: rl('team-1'), assigneeId: undefined },
+			});
+
+			expect(requestAll.mock.calls[0][1]?.variables.filter).toEqual({
+				team: { id: { eq: 'team-1' } },
+			});
 		});
 
 		it('returns an error item per failed input when continueOnFail is enabled', async () => {
