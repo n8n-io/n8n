@@ -1459,12 +1459,15 @@ describe('ProjectSettings', () => {
 	});
 
 	describe('Project environments', () => {
-		it('shows the environments to a role that can manage members but not update the project', async () => {
+		beforeEach(() => {
 			settingsStore.isModuleActive.mockImplementation((name: string) => name === 'promotions');
 			useSourceControlStore().preferences.environmentsVersion = 'v2';
+		});
+
+		it('shows the environments to a role that can update the project', async () => {
 			projectsStore.currentProject = {
 				...projectsStore.currentProject!,
-				scopes: ['project:read', 'project:manageMembers'],
+				scopes: ['project:read', 'project:update'],
 			};
 
 			const { findByTestId } = renderComponent();
@@ -1473,6 +1476,18 @@ describe('ProjectSettings', () => {
 				'data-project-id',
 				'123',
 			);
+		});
+
+		it('hides the environments from a role that can manage members but not update the project', async () => {
+			projectsStore.currentProject = {
+				...projectsStore.currentProject!,
+				scopes: ['project:read', 'project:manageMembers'],
+			};
+
+			const { queryByTestId } = renderComponent();
+			await new Promise((resolve) => setTimeout(resolve));
+
+			expect(queryByTestId('project-promotion-environments-section')).not.toBeInTheDocument();
 		});
 	});
 

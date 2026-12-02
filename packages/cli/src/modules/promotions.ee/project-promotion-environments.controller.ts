@@ -12,7 +12,7 @@ export class ProjectPromotionEnvironmentsController {
 
 	@Get('/')
 	@Licensed(LICENSE_FEATURES.PROMOTIONS)
-	@ProjectScope('project:read')
+	@ProjectScope('project:update')
 	async get(
 		_req: AuthenticatedRequest,
 		_res: Response,

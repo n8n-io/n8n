@@ -1037,7 +1037,11 @@ onMounted(async () => {
 			</template>
 
 			<ProjectPromotionEnvironmentsSection
-				v-if="isPromotionsEnabled && projectsStore.currentProject?.type === ProjectTypes.Team"
+				v-if="
+					canUpdateProject &&
+					isPromotionsEnabled &&
+					projectsStore.currentProject?.type === ProjectTypes.Team
+				"
 				:project-id="projectsStore.currentProject.id"
 			/>
 

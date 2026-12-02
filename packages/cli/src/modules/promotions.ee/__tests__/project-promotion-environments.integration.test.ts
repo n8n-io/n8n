@@ -30,7 +30,7 @@ const SETTINGS = {
 } as const;
 
 let owner: User;
-let viewer: User;
+let projectAdmin: User;
 let project: Project;
 
 async function createEnvironment(
@@ -77,14 +77,14 @@ beforeEach(async () => {
 	await Container.get(PromotionProviderRepository).delete({});
 	await testDb.truncate(['User']);
 	owner = await createOwner();
-	viewer = await createMember();
+	projectAdmin = await createMember();
 	project = await createTeamProject('Team', owner);
-	await linkUserToProject(viewer, project, 'project:viewer');
+	await linkUserToProject(projectAdmin, project, 'project:admin');
 	await setProjectEnvironments(true);
 });
 
 describe('GET /projects/:projectId/promotion-environments', () => {
-	it('shows a project reader the name and provider type of each default environment', async () => {
+	it('shows a project admin the name and provider type of each default environment', async () => {
 		await createEnvironment('promote', { name: 'To production', scope: 'instance', gitlab: true });
 		await createEnvironment('apply', { name: 'From staging', scope: 'instance' });
 		const other = await createTeamProject('Other', owner);
@@ -95,7 +95,7 @@ describe('GET /projects/:projectId/promotion-environments', () => {
 			'promote',
 		);
 
-		const response = await getEnvironments(viewer);
+		const response = await getEnvironments(projectAdmin);
 
 		expect(response.status).toBe(200);
 		expect(response.body.data).toEqual({
@@ -108,7 +108,7 @@ describe('GET /projects/:projectId/promotion-environments', () => {
 	it('says no environment is set up for a direction without a default environment', async () => {
 		await createEnvironment('promote', { name: 'To production', scope: 'instance' });
 
-		const response = await getEnvironments(viewer);
+		const response = await getEnvironments(projectAdmin);
 
 		expect(response.status).toBe(200);
 		expect(response.body.data.apply).toEqual({ state: 'none' });
@@ -123,17 +123,18 @@ describe('GET /projects/:projectId/promotion-environments', () => {
 			'apply',
 		);
 
-		const response = await getEnvironments(viewer);
+		const response = await getEnvironments(projectAdmin);
 
 		expect(response.status).toBe(200);
 		expect(response.body.data.apply).toEqual({ state: 'own' });
 	});
 
-	it('refuses a user who cannot read the project', async () => {
+	it('refuses a project member who cannot update the project', async () => {
 		await createEnvironment('promote', { name: 'To production', scope: 'instance' });
-		const outsider = await createMember();
+		const viewer = await createMember();
+		await linkUserToProject(viewer, project, 'project:viewer');
 
-		const response = await getEnvironments(outsider);
+		const response = await getEnvironments(viewer);
 
 		expect(response.status).toBe(403);
 		expect(response.body.data).toBeUndefined();
@@ -152,7 +153,7 @@ describe('GET /projects/:projectId/promotion-environments', () => {
 		await createEnvironment('promote', { name: 'To production', scope: 'instance' });
 		testServer.license.disable('feat:promotions');
 
-		const response = await getEnvironments(viewer);
+		const response = await getEnvironments(projectAdmin);
 
 		expect(response.status).toBe(403);
 		expect(response.body.data).toBeUndefined();
@@ -168,7 +169,7 @@ describe('GET /projects/:projectId/promotion-environments', () => {
 		);
 		await setProjectEnvironments(false);
 
-		const response = await getEnvironments(viewer);
+		const response = await getEnvironments(projectAdmin);
 
 		expect(response.status).toBe(200);
 		expect(response.body.data).toEqual({ enabled: false });
@@ -184,7 +185,7 @@ describe('GET /projects/:projectId/promotion-environments', () => {
 		);
 		vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', undefined);
 
-		const response = await getEnvironments(viewer);
+		const response = await getEnvironments(projectAdmin);
 
 		expect(response.status).toBe(200);
 		expect(response.body.data).toEqual({ enabled: false });
