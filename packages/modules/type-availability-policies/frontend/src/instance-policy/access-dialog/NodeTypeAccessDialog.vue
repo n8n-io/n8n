@@ -84,12 +84,7 @@ const activeTab = ref(ACTIONS_TAB);
 				data-test-id="node-type-access-node"
 			/>
 
-			<N8nTabs
-				:class="$style.tabs"
-				:model-value="activeTab"
-				:options="tabs"
-				@update:model-value="(tab: string) => (activeTab = tab)"
-			>
+			<N8nTabs v-model="activeTab" :class="$style.tabs" :options="tabs">
 				<template #content>
 					<AnimatedHeight>
 						<NodeActionsSection
@@ -171,6 +166,7 @@ const activeTab = ref(ACTIONS_TAB);
 	min-height: 0;
 }
 
+// N8nTabs renders the tab list first and the panel last, so the position selects the panel.
 .tabs > :last-child:not(:first-child) {
 	display: flex;
 	flex-direction: column;

@@ -466,6 +466,9 @@ describe('NodeTypeAccessDialog', () => {
 		);
 
 		await waitFor(() => expect(actionValues()).toEqual(['deny', 'deny']));
+		expect(
+			within(getByTestId('node-type-access-node')).getByTestId('type-access-select'),
+		).toHaveAttribute('data-value', 'deny');
 		// A save that ends ends the choice, so it must not outlive the test.
 		save.reject(new Error('offline'));
 		await waitFor(() => expect(toast.showError).toHaveBeenCalled());
@@ -515,6 +518,9 @@ describe('NodeTypeAccessDialog', () => {
 		await waitFor(() => expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(2));
 
 		expect(nodeSelect()).toHaveAttribute('data-value', 'allow');
+		// The pending choice is shared by the whole file, so the save must end with the test.
+		secondSave.reject(new Error('offline'));
+		await waitFor(() => expect(toast.showError).toHaveBeenCalled());
 	});
 
 	it('asks before it restricts a node type in use, and keeps Allowed when the admin cancels', async () => {

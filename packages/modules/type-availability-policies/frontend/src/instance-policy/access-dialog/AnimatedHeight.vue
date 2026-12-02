@@ -7,19 +7,23 @@ const content = ref<HTMLElement>();
 
 // A scrollbar would flash while the panel is still shorter than its content, so it hides while the
 // height changes. A timer ends this, because `transitionend` does not fire for a skipped transition.
-const { start: showScrollbarAfter } = useTimeoutFn(
+const scrollbarDelay = ref(0);
+const { start: showScrollbar } = useTimeoutFn(
 	() => {
 		if (wrapper.value) wrapper.value.style.overflowY = '';
 	},
-	0,
+	scrollbarDelay,
 	{ immediate: false },
 );
+
+// The layout height. `getBoundingClientRect` also scales with the opening animation of the dialog.
+const layoutHeight = (el: HTMLElement) => parseFloat(getComputedStyle(el).height);
 
 /** The height that the layout gives to the wrapper when it has no fixed height. */
 function autoHeight(el: HTMLElement) {
 	el.style.transition = 'none';
 	el.style.height = 'auto';
-	return el.getBoundingClientRect().height;
+	return layoutHeight(el);
 }
 
 // A height transition cannot start from `auto`. The wrapper lets the layout resolve `auto` first,
@@ -28,7 +32,7 @@ useResizeObserver(content, () => {
 	const el = wrapper.value;
 	if (!el) return;
 
-	const from = el.getBoundingClientRect().height;
+	const from = layoutHeight(el);
 	const to = autoHeight(el);
 	el.style.height = `${from}px`;
 	void el.offsetHeight;
@@ -38,7 +42,8 @@ useResizeObserver(content, () => {
 	const duration = parseFloat(getComputedStyle(el).transitionDuration) * 1000;
 	if (Math.abs(from - to) < 1 || !(duration > 0)) return;
 	el.style.overflowY = 'hidden';
-	showScrollbarAfter(duration + 50);
+	scrollbarDelay.value = duration + 50;
+	showScrollbar();
 });
 
 // The fixed height does not follow the space of the dialog, so it is measured again after a resize.

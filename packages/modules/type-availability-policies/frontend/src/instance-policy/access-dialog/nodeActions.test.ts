@@ -110,6 +110,100 @@ describe('getNodeActions', () => {
 		expect(groups[0].actions.map((action) => action.label)).toEqual(['New']);
 	});
 
+	it('skips a resource that no operation property belongs to', () => {
+		const groups = getNodeActions(
+			node([
+				property({
+					name: 'resource',
+					options: [
+						{ name: 'Page', value: 'page' },
+						{ name: 'Block', value: 'block' },
+					],
+				}),
+				property({
+					name: 'operation',
+					displayOptions: { show: { resource: ['page'] } },
+					options: [{ name: 'Get', value: 'get', action: 'Get a page' }],
+				}),
+			]),
+		);
+
+		expect(groups).toEqual([
+			{ heading: 'Page', actions: [{ key: 'page:get', label: 'Get a page' }] },
+		]);
+	});
+
+	it('uses the operation of the only resource when it does not name a resource', () => {
+		const groups = getNodeActions(
+			node([
+				property({ name: 'resource', options: [{ name: 'Page', value: 'page' }] }),
+				property({ name: 'operation', options: [{ name: 'Get', value: 'get' }] }),
+			]),
+		);
+
+		expect(groups).toEqual([
+			{ heading: 'Page', actions: [{ key: 'page:get', label: 'Page Get' }] },
+		]);
+	});
+
+	it('does not give an operation without a resource to several resources', () => {
+		const groups = getNodeActions(
+			node([
+				property({
+					name: 'resource',
+					options: [
+						{ name: 'Page', value: 'page' },
+						{ name: 'Block', value: 'block' },
+					],
+				}),
+				property({ name: 'operation', options: [{ name: 'Get', value: 'get' }] }),
+			]),
+		);
+
+		expect(groups).toEqual([]);
+	});
+
+	it('uses the default version instead of the highest one', () => {
+		const groups = getNodeActions({
+			...node(
+				[
+					property({
+						name: 'operation',
+						displayOptions: { show: { '@version': [1] } },
+						options: [{ name: 'Old', value: 'old' }],
+					}),
+					property({
+						name: 'operation',
+						displayOptions: { show: { '@version': [2] } },
+						options: [{ name: 'New', value: 'new' }],
+					}),
+				],
+				[1, 2],
+			),
+			defaultVersion: 1,
+		});
+
+		expect(groups[0].actions.map((action) => action.label)).toEqual(['Old']);
+	});
+
+	it('skips placeholder and custom API call operations of a flat node', () => {
+		const groups = getNodeActions(
+			node([
+				property({
+					name: 'operation',
+					options: [
+						{ name: 'Send', value: 'send' },
+						{ name: ' ', value: 'blank' },
+						{ name: '', value: 'empty' },
+						{ name: 'Custom API Call', value: '__CUSTOM_API_CALL__' },
+					],
+				}),
+			]),
+		);
+
+		expect(groups).toEqual([{ heading: undefined, actions: [{ key: 'send', label: 'Send' }] }]);
+	});
+
 	it('returns no actions for a node without an operation property', () => {
 		expect(getNodeActions(node([]))).toEqual([]);
 	});
