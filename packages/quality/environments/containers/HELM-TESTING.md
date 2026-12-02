@@ -74,7 +74,7 @@ Playwright ──── http://localhost:<host-port> ──→ NodePort ──�
 4. The chart's `prepare-cluster.sh` creates the Secrets and starts the Postgres and Redis fixtures; `n8n-license` is synced from host license env vars via Kubernetes Secret files
 5. When enabled, LocalStack S3 deploys inside K3s and creates the bucket; otherwise `charts/n8n/ci/install/<example>.pre.sh` runs if present
 6. Host `helm` installs the chart with the example, its CI overlay, any custom values files (`--values`), and dynamic overrides
-7. The n8n services are patched to NodePort, routing traffic through K3s's exposed ports
+7. Dedicated NodePort Services route K3s's exposed ports to the n8n pods without mutating Helm-managed Services
 8. Playwright tests connect via `N8N_BASE_URL=http://localhost:<host-port>` (and `--info-file` for multi-main, webhook processor, and S3 endpoints)
 
 ## Local Usage
@@ -125,12 +125,13 @@ Every new profile is opt-in. Existing `standalone` and `minimal` runs stay uncha
 | `multi-main` | HLM-03 | `multi-main-queue` + `helm-values/multi-main.yaml` | Two mains (leader + follower), one worker, `pre.sh` hook, per-main-pod NodePorts (requires license) |
 | `webhook-processor` | HLM-04 | `mcp-server` + `helm-values/webhook-processor.yaml` | Main (production webhooks disabled), dedicated webhook processor NodePort, one worker |
 | `s3` | HLM-07 | `production-s3` + LocalStack S3 in K3s | Multi-main, worker, webhook processor, and LocalStack S3 binary storage (requires license) |
+| `upgrade` | HLV-05 | `standalone` | Installs pinned previous release (`ghcr.io/n8n-io/n8n:3.4.1`, override via `--image` or `N8N_HELM_UPGRADE_FROM_IMAGE`), preloads candidate image (`n8nio/n8n:local`), verifies app data survives `helm upgrade` |
 
 ### CLI Options
 
 ```
 --profile <name>           Opt-in Helm profile preset (standalone, minimal, multi-main,
-                           webhook-processor, s3)
+                           webhook-processor, s3, upgrade)
 --example <name>           Chart example to install (default: standalone). `minimal` is queue
                            mode: PostgreSQL + Redis + one worker.
 --values <path>            Extra Helm values file layered after the example and overlay (repeatable)
@@ -144,7 +145,15 @@ Every new profile is opt-in. Existing `standalone` and `minimal` runs stay uncha
 --chart-license-secret     Treat the chart as managing N8N_LICENSE_ACTIVATION_KEY / TENANT_ID
 --no-chart-license-secret  Pass host/override license env vars via env.shared secretKeyRef instead
 --image <image>            n8n Docker image (default: n8nio/n8n:local). The runner image is the
-                           same name with `runners` as the last path segment.
+                           same name with `runners` as the last path segment. With
+                           `--profile upgrade`, `--image` selects the previous baseline image
+                           instead (default: pinned `DEFAULT_UPGRADE_FROM_IMAGE` in
+                           helm-helpers.ts, e.g. `ghcr.io/n8n-io/n8n:3.4.1`; override:
+                           `N8N_HELM_UPGRADE_FROM_IMAGE`).
+--upgrade-target-image <image> Candidate n8n image to preload alongside its runner image for
+                           `helm upgrade` testing (default with `--profile upgrade`:
+                           `n8nio/n8n:local`, or `TEST_IMAGE_N8N`). With `--profile upgrade`,
+                           `--image` sets the previous baseline image instead.
 --chart-ref <ref>          Git branch/tag for n8n-hosting (default: the tag pinned in helm-helpers.ts)
 --chart-repo <url>         Git repo URL (default: https://github.com/n8n-io/n8n-hosting.git)
 --k3s-image <image>        K3s image (default: rancher/k3s:v1.32.2-k3s1)
@@ -161,7 +170,7 @@ The `test-e2e-helm.yml` workflow handles everything:
 
 - **Trigger:** Nightly, a same-repo pull request that changes the harness or Helm specs (fork PRs are skipped because building and pushing ephemeral GHCR images requires write access), or manual dispatch
 - **Build:** Creates the n8n and runner Docker images, pushes to GHCR
-- **Test:** Runs `standalone` and `minimal` with a Code node execution, and runs `multi-main`, `webhook-processor`, and `s3` against their Helm profile specs (`tests/helm/`). Only `multi-main` and `s3` receive license secrets.
+- **Test:** Runs `standalone` with a Code node execution, runs `minimal` with both a Code node execution and `tests/helm/queue.spec.ts` (proving Redis Bull dispatch and worker pod execution), and runs `multi-main`, `webhook-processor`, `s3`, and `upgrade` against their Helm profile specs (`tests/helm/`). Only `multi-main` and `s3` receive license secrets.
 - **Cleanup:** Removes the ephemeral GHCR images
 - **Alert:** A nightly failure posts to Slack
 

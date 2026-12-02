@@ -22,7 +22,8 @@ export {
 } from './services/n8n';
 
 // K3s + Helm chart stack - for Kubernetes deployment validation
-export { createHelmStack } from './helm-stack';
+export { createHelmStack, upgradeHelmRelease } from './helm-stack';
+export { DEFAULT_UPGRADE_FROM_IMAGE, deriveRunnersImage } from './helm-helpers';
 export type {
 	HelmMainPodEndpoint,
 	HelmProfileName,
@@ -30,6 +31,7 @@ export type {
 	HelmStack,
 	HelmStackConfig,
 	HelmStackInfo,
+	UpgradeHelmReleaseOptions,
 } from './helm-stack';
 
 // Service-only stack (no n8n containers) - for integration tests
