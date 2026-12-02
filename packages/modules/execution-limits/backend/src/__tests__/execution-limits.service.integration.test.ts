@@ -378,21 +378,30 @@ describe('ExecutionLimitsService', () => {
 	});
 
 	describe('instance usage', () => {
+		// A fixed clock keeps the inserted day and the queried period in the same period.
+		const NOW = new Date('2026-11-18T12:00:00.000Z');
+
 		const countToday = async (startedCount: number, blockedCount = 0) => {
 			await Container.get(DataSource)
 				.getRepository(ExecutionLimitInstanceUsage)
-				.insert({ day: toUtcDay(new Date()), entityType: 'workflow', startedCount, blockedCount });
+				.insert({ day: toUtcDay(NOW), entityType: 'workflow', startedCount, blockedCount });
 		};
 
 		beforeEach(async () => {
+			vi.useFakeTimers({ toFake: ['Date'] });
+			vi.setSystemTime(NOW);
 			await Container.get(DataSource).getRepository(ExecutionLimitInstanceUsage).clear();
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
 		});
 
 		it('reads zero usage and no limit on a fresh instance', async () => {
 			expect(await service.getInstanceUsage()).toEqual({
 				usage: {
 					scope: { type: 'instance' },
-					period: periodRange('month', new Date()),
+					period: periodRange('month', NOW),
 					executions: 0,
 					lastCountedAt: null,
 				},
@@ -422,9 +431,7 @@ describe('ExecutionLimitsService', () => {
 		it('uses the period unit of the settings', async () => {
 			await service.updateSettings({ periodUnit: 'day' }, USER_ID);
 
-			expect((await service.getInstanceUsage()).usage.period).toEqual(
-				periodRange('day', new Date()),
-			);
+			expect((await service.getInstanceUsage()).usage.period).toEqual(periodRange('day', NOW));
 		});
 
 		it('reads the database and not the cache of the limit check', async () => {
