@@ -353,6 +353,39 @@ function onClear() {
 function onTagsUpdate(value: TagsInputValue[]) {
 	setSelectedValue(value.filter((tag): tag is string => typeof tag === 'string'));
 }
+
+// Single selection writes the chosen label into the input. Select that label on
+// focus so the next key replaces it and starts a search. The click that focuses
+// the field places a caret on mouseup, which would clear the selection. Skip
+// that mouseup. A later click can place the caret.
+let keepLabelSelection = false;
+
+function onInputMouseDown(event: MouseEvent) {
+	keepLabelSelection =
+		event.target instanceof HTMLInputElement && document.activeElement !== event.target;
+}
+
+function onInputFocus(event: FocusEvent) {
+	const target = event.target;
+	if (!(target instanceof HTMLInputElement) || target.value.length === 0) {
+		return;
+	}
+
+	target.select();
+}
+
+function onInputMouseUp(event: MouseEvent) {
+	if (!keepLabelSelection) {
+		return;
+	}
+
+	keepLabelSelection = false;
+	event.preventDefault();
+}
+
+function onInputBlur() {
+	keepLabelSelection = false;
+}
 </script>
 
 <template>
@@ -443,6 +476,10 @@ function onTagsUpdate(value: TagsInputValue[]) {
 				:auto-focus="props.autoFocus"
 				:display-value="getDisplayValue"
 				v-bind="inputAttrs"
+				@mousedown="onInputMouseDown"
+				@focus="onInputFocus"
+				@mouseup="onInputMouseUp"
+				@blur="onInputBlur"
 				@update:model-value="onSearchTermUpdate"
 			/>
 
