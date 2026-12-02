@@ -270,7 +270,7 @@ describe('resolveNodeTool → model-facing description', () => {
 				},
 			],
 		},
-	} as INodeType;
+	} as unknown as INodeType;
 
 	function withExampleNodeType() {
 		Container.set(NodeTypesProxy, {
