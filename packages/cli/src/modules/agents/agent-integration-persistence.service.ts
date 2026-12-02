@@ -114,6 +114,12 @@ function toChatIntegrationDescriptor(i: AgentChatIntegration): ChatIntegrationDe
 	};
 }
 
+function toBuilderChatIntegrationDescriptor(i: AgentChatIntegration): ChatIntegrationDescriptor {
+	const setupSteps = i.builderGuidance?.setupSteps;
+	const descriptor = toChatIntegrationDescriptor(i);
+	return setupSteps ? { ...descriptor, setupSteps } : descriptor;
+}
+
 @Service()
 export class AgentIntegrationPersistenceService {
 	constructor(
@@ -143,10 +149,12 @@ export class AgentIntegrationPersistenceService {
 	 * catalog, plus n8n Chat while the user is in an active arm of its experiment.
 	 */
 	async listBuilderChatIntegrations(user: User): Promise<ChatIntegrationDescriptor[]> {
-		const integrations = this.listChatIntegrations();
+		const integrations = this.chatIntegrationRegistry
+			.listPublic()
+			.map(toBuilderChatIntegrationDescriptor);
 		const n8nChat = this.chatIntegrationRegistry.get(N8N_CHAT_INTEGRATION_TYPE);
 		if (!n8nChat || !(await this.n8nChatFlag.isEnabledFor(user))) return integrations;
-		return [...integrations, toChatIntegrationDescriptor(n8nChat)];
+		return [...integrations, toBuilderChatIntegrationDescriptor(n8nChat)];
 	}
 
 	/**
