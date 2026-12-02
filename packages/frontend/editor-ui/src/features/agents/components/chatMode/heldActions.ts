@@ -228,6 +228,17 @@ export function extractHeldActions(toolCalls: readonly ToolCall[]): AgentHeldAct
 	});
 }
 
+/**
+ * One row per action, with its verb so a delete reads apart from a create: `Linear: Delete issue`.
+ */
+export function heldActionRowLabel(action: AgentHeldAction): string {
+	// A tool named after its app (`github`) or a verb alone (`edit_message`) has one name to show.
+	if (action.actionLabel.toLowerCase() === action.appName.toLowerCase()) return action.appName;
+	return i18n.baseText('agents.testRun.holdReplay.actionRow', {
+		interpolate: { app: action.appName, action: action.actionLabel },
+	});
+}
+
 export function formatPreviewEntries(input: unknown): Array<{ key: string; value: string }> {
 	if (!isRecord(input)) {
 		if (input === undefined || input === null) return [];
