@@ -80,7 +80,7 @@ const AGENT_INPUT: ToolInputSchema = {
 		sessionId: {
 			type: 'string',
 			description:
-				'The sessionId from an earlier result of this tool. Send it to continue that conversation. Omit it to start a new conversation.',
+				'The sessionId from an earlier result of this tool. Send it to continue that conversation without having to repeat previous messages. Omit it to start a new conversation.',
 		},
 	},
 	required: ['message'],
