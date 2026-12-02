@@ -484,33 +484,36 @@ async function onAccessChange(row: InstancePolicyTableRow, access: PolicyAction)
 					<N8nIcon icon="search" />
 				</template>
 			</N8nInput>
-			<N8nDropdownMenu
-				:items="filterItems"
-				placement="bottom-end"
-				:class="$style.filter"
-				@select="onFilterSelect"
-			>
-				<template #trigger>
-					<N8nButton
-						variant="outline"
-						size="large"
-						:class="$style.filterTrigger"
-						:aria-label="
-							i18n.baseText(
-								showSource
-									? 'typeAvailabilityPolicies.instancePolicy.table.filter.labelWithSource'
-									: 'typeAvailabilityPolicies.instancePolicy.table.filter.label',
-							)
-						"
-						data-filter-trigger
-						data-test-id="instance-policy-access-filter"
-					>
-						<N8nIcon icon="funnel" size="small" />
-						<span :class="$style.filterSummary">{{ filterSummary }}</span>
-						<N8nIcon icon="chevron-down" size="small" />
-					</N8nButton>
-				</template>
-			</N8nDropdownMenu>
+			<!-- The menu renders no element of its own, so this one takes the layout. -->
+			<div :class="$style.filter">
+				<N8nDropdownMenu
+					:items="filterItems"
+					placement="bottom-end"
+					:extra-popper-class="$style.filterMenu"
+					@select="onFilterSelect"
+				>
+					<template #trigger>
+						<!-- A button looks like a pill, so the trigger takes the look of the select instead. -->
+						<button
+							type="button"
+							:class="$style.filterTrigger"
+							:aria-label="
+								i18n.baseText(
+									showSource
+										? 'typeAvailabilityPolicies.instancePolicy.table.filter.labelWithSource'
+										: 'typeAvailabilityPolicies.instancePolicy.table.filter.label',
+								)
+							"
+							data-filter-trigger
+							data-test-id="instance-policy-access-filter"
+						>
+							<N8nIcon icon="funnel" size="small" />
+							<span :class="$style.filterSummary">{{ filterSummary }}</span>
+							<N8nIcon icon="chevron-down" size="small" />
+						</button>
+					</template>
+				</N8nDropdownMenu>
+			</div>
 		</div>
 		<!-- Focusable when disabled: a click that selects everything must not lose the focus. -->
 		<N8nButton
@@ -676,6 +679,7 @@ async function onAccessChange(row: InstancePolicyTableRow, access: PolicyAction)
 
 <style lang="scss" module>
 @use '@n8n/design-system/css/mixins/_focus.scss' as focus;
+@use '@n8n/design-system/css/mixins/_input.scss' as input;
 
 .table {
 	display: flex;
@@ -700,9 +704,38 @@ async function onAccessChange(row: InstancePolicyTableRow, access: PolicyAction)
 }
 
 .filterTrigger {
+	@include input.theme-variables;
+	@include input.size-variables('large');
+	@include focus.focus-visible-ring;
+
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--4xs);
 	/* No width token fits; this matches the filter of the design. */
 	width: 232px;
-	justify-content: flex-start;
+	height: var(--input--height);
+	padding: 0 var(--input--padding);
+	border: var(--border-width) var(--border-style) var(--input--border-color);
+	border-radius: var(--input--radius);
+	background-color: var(--input--color--background);
+	color: var(--input--color--text);
+	font-family: inherit;
+	font-size: var(--input--font-size);
+	cursor: pointer;
+
+	&:hover {
+		border-color: var(--input--border-color--hover);
+	}
+
+	&:focus-visible {
+		border-color: var(--input--border-color--focus);
+	}
+}
+
+/* Two classes win over the content width of the menu, whatever the order of the style sheets. */
+.filterMenu.filterMenu {
+	width: var(--reka-dropdown-menu-trigger-width);
+	max-width: none;
 }
 
 .filterSummary {

@@ -155,10 +155,10 @@ describe('InstancePolicyTable source filter', () => {
 	it('has no Source section without the prop', async () => {
 		const { getByRole } = setupSource(false);
 
+		expect(accessFilter(getByRole)).toHaveAccessibleName('Filter by access');
 		await openFilter(getByRole);
 
 		expect(popupLabels(MENU_ITEM)).toEqual(['All (2)', 'Allowed (1)', 'Restricted (1)']);
-		expect(accessFilter(getByRole)).toHaveAccessibleName('Filter by access');
 	});
 });
 
