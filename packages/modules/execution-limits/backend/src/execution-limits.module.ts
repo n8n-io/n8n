@@ -70,10 +70,8 @@ export class ExecutionLimitsModule implements ModuleInterface {
 			'./execution-limit-policy-scope-assignment.entity.js'
 		);
 		const { ExecutionLimitUsage } = await import('./execution-limit-usage.entity.js');
-		const { ProjectExecutionLimit } = await import('./project-execution-limit.entity.js');
 
 		return [
-			ProjectExecutionLimit,
 			ExecutionLimitPolicy,
 			ExecutionLimitPolicyAssignment,
 			ExecutionLimitPolicyScopeAssignment,
