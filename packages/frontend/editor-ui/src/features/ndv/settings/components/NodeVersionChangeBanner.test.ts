@@ -230,6 +230,7 @@ describe('NodeVersionChangeBanner', () => {
 
 		const banner = getByTestId('node-version-change-banner');
 		expect(banner).toHaveTextContent(GREEN_HEADLINE);
+		expect(banner).not.toHaveTextContent(GREEN_DROPPED_HEADLINE);
 		expect(banner.querySelector('details')).toBeNull();
 	});
 
@@ -245,7 +246,9 @@ describe('NodeVersionChangeBanner', () => {
 	it('keeps the green headline when only a default changed', () => {
 		const { getByTestId } = renderBanner({ changedDefaults });
 
-		expect(getByTestId('node-version-change-banner')).toHaveTextContent(GREEN_HEADLINE);
+		const banner = getByTestId('node-version-change-banner');
+		expect(banner).toHaveTextContent(GREEN_HEADLINE);
+		expect(banner).not.toHaveTextContent(GREEN_DROPPED_HEADLINE);
 	});
 
 	it('asks for the highlighted parameters while a required parameter is empty', () => {
