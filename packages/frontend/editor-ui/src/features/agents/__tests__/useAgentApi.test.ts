@@ -7,9 +7,15 @@ import {
 	cancelAgentChatRun,
 	createAgent,
 	deleteN8nChatThread,
+	deleteSystemAgentThread,
+	generateAgentTestScenarios,
 	getAgentBackgroundJobs,
 	getAgentBudgetSpend,
 	getAgentChatQueue,
+	getAgentTaskCancellation,
+	getAgentHitlChannels,
+	getAgentHitlChannelOptions,
+	getIntegrationAccount,
 	getN8nChatAgent,
 	getN8nChatThread,
 	removeAgentQueuedMessage,
@@ -19,15 +25,20 @@ import {
 	stopAgentBackgroundJobs,
 	updateAgentQueuedMessage,
 	getChatMessages,
+	getChatAttachmentUrl,
+	getSessionFiles,
 	listAgents,
 	listAgentsPage,
 	listN8nChatAgents,
 	listN8nChatThreads,
+	listSystemAgentThreads,
 	duplicateAgent,
 	listAttachableSkills,
 	createAgentSkill,
-	getHubSkill,
+	getSkillDetail,
 	updateAgentSkill,
+	getAgentTestRunTools,
+	resetAgentTestRun,
 } from '../composables/useAgentApi';
 import type { SkillListItem } from '@n8n/api-types';
 import type { AgentResource, AgentJsonConfig } from '../types';
@@ -45,15 +56,64 @@ describe('useAgentApi', () => {
 		vi.clearAllMocks();
 	});
 
+	describe('test run', () => {
+		it('reads the test run tools of an agent', async () => {
+			const response = {
+				tools: [{ toolName: 'gmail_send', kind: 'node', testability: 'simulated' }],
+			};
+			vi.mocked(makeRestApiRequest).mockResolvedValue(response);
+
+			await expect(getAgentTestRunTools(restApiContext, 'project/1', 'agent/1')).resolves.toEqual(
+				response,
+			);
+
+			expect(makeRestApiRequest).toHaveBeenCalledExactlyOnceWith(
+				restApiContext,
+				'GET',
+				'/projects/project%2F1/agents/v2/agent%2F1/test-run/tools',
+			);
+		});
+
+		it('resets the test run of one chat session', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValue({ reset: true });
+
+			await expect(
+				resetAgentTestRun(restApiContext, 'project/1', 'agent/1', 'session-1'),
+			).resolves.toEqual({ reset: true });
+
+			expect(makeRestApiRequest).toHaveBeenCalledExactlyOnceWith(
+				restApiContext,
+				'POST',
+				'/projects/project%2F1/agents/v2/agent%2F1/test-run/reset',
+				{ sessionId: 'session-1' },
+			);
+		});
+	});
+
+	describe('getIntegrationAccount', () => {
+		it('requests the account of the integration type with GET', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValueOnce({ botName: 'bot' });
+
+			await expect(
+				getIntegrationAccount(restApiContext, 'project-1', 'agent-1', 'slack/x'),
+			).resolves.toEqual({ botName: 'bot' });
+			expect(makeRestApiRequest).toHaveBeenCalledWith(
+				restApiContext,
+				'GET',
+				'/projects/project-1/agents/v2/agent-1/integrations/slack%2Fx/account',
+			);
+		});
+	});
+
 	describe('listAttachableSkills', () => {
 		it('lists the attachable skills of the agent in one call, by target and then by name', async () => {
-			const skill = (name: string, scope: SkillListItem['scope'], agentId: string | null = null) =>
-				({ id: name, name, scope, agentId }) as SkillListItem;
+			const skill = (name: string, scope: SkillListItem['scope']) =>
+				({ id: name, name, scope }) as SkillListItem;
 			vi.mocked(makeRestApiRequest).mockResolvedValueOnce({
 				count: 5,
 				data: [
 					skill('Tone', 'instance'),
-					skill('Notes', 'project', 'agent-1'),
+					skill('Notes', 'project'),
 					skill('SQL', 'project'),
 					skill('Brand', 'instance'),
 					skill('Billing', 'project'),
@@ -65,15 +125,15 @@ describe('useAgentApi', () => {
 			expect(makeRestApiRequest).toHaveBeenCalledWith(restApiContext, 'GET', '/skills', {
 				attachableTo: 'agent-1',
 			});
-			expect(result.map(({ name }) => name)).toEqual(['Billing', 'SQL', 'Notes', 'Brand', 'Tone']);
+			expect(result.map(({ name }) => name)).toEqual(['Billing', 'Notes', 'SQL', 'Brand', 'Tone']);
 		});
 	});
 
-	describe('hub skill requests', () => {
+	describe('skill requests', () => {
 		const skill = { name: 'Tone', description: 'Use for replies', instructions: 'Be kind' };
 
 		it('creates an agent skill with its target, and without one when none is given', async () => {
-			await createAgentSkill(restApiContext, 'project-1', 'agent-1', skill, 'agent');
+			await createAgentSkill(restApiContext, 'project-1', 'agent-1', skill, 'instance');
 			await createAgentSkill(restApiContext, 'project-1', 'agent-1', skill);
 
 			expect(makeRestApiRequest).toHaveBeenNthCalledWith(
@@ -81,7 +141,7 @@ describe('useAgentApi', () => {
 				restApiContext,
 				'POST',
 				'/projects/project-1/agents/v2/agent-1/skills',
-				{ ...skill, availableTo: 'agent' },
+				{ ...skill, availableTo: 'instance' },
 			);
 			expect(makeRestApiRequest).toHaveBeenNthCalledWith(
 				2,
@@ -122,8 +182,8 @@ describe('useAgentApi', () => {
 			);
 		});
 
-		it('gets one hub skill', async () => {
-			await getHubSkill(restApiContext, 'skill-1');
+		it('gets one skill', async () => {
+			await getSkillDetail(restApiContext, 'skill-1');
 
 			expect(makeRestApiRequest).toHaveBeenCalledWith(restApiContext, 'GET', '/skills/skill-1');
 		});
@@ -138,8 +198,8 @@ describe('useAgentApi', () => {
 			vi.mocked(getFullApiResponse).mockResolvedValueOnce(response);
 
 			const result = await listAgentsPage(restApiContext, 'project-1', {
-				skip: 10,
-				take: 25,
+				offset: 10,
+				limit: 25,
 				sortBy: 'name:asc',
 				filter: { query: 'support' },
 			});
@@ -149,8 +209,8 @@ describe('useAgentApi', () => {
 				'GET',
 				'/projects/project-1/agents/v2',
 				{
-					skip: 10,
-					take: 25,
+					offset: 10,
+					limit: 25,
 					sortBy: 'name:asc',
 					filter: { query: 'support' },
 				},
@@ -175,14 +235,14 @@ describe('useAgentApi', () => {
 				restApiContext,
 				'GET',
 				'/projects/project-1/agents/v2',
-				{ skip: 0, take: 250 },
+				{ offset: 0, limit: 250 },
 			);
 			expect(getFullApiResponse).toHaveBeenNthCalledWith(
 				2,
 				restApiContext,
 				'GET',
 				'/projects/project-1/agents/v2',
-				{ skip: 1, take: 250 },
+				{ offset: 1, limit: 250 },
 			);
 		});
 	});
@@ -198,6 +258,74 @@ describe('useAgentApi', () => {
 			method,
 			`/projects/project%2F1/agents/v2/agent%2F1/chat/agent%3Achat%231/background-tasks${suffix}`,
 		);
+	});
+
+	describe('system channel', () => {
+		it('builds system-agent chat URLs without a project', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValue({ items: [] });
+
+			await getChatMessages(restApiContext, 'project-1', 'assistant', 'thread-1', 'system');
+			await getAgentChatQueue(restApiContext, 'project-1', 'assistant', 'thread-1', 'system');
+			await cancelAgentChatRun(restApiContext, 'project-1', 'assistant', 'run-1', 'system');
+
+			expect(vi.mocked(makeRestApiRequest).mock.calls.map((call) => call.slice(1, 3))).toEqual([
+				['GET', '/agents/system/assistant/chat/thread-1/messages'],
+				['GET', '/agents/system/assistant/chat/thread-1/queue'],
+				['DELETE', '/agents/system/assistant/chat/runs/run-1'],
+			]);
+		});
+
+		it('reads a page of chat messages, with the cursor only when set', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValue({ messages: [], openSuspensions: [] });
+
+			await getChatMessages(restApiContext, 'project-1', 'agent-1', 'thread-1');
+			await getChatMessages(restApiContext, 'project-1', 'agent-1', 'thread-1', 'chat', {
+				limit: 20,
+			});
+			await getChatMessages(restApiContext, 'project-1', 'agent-1', 'thread-1', 'chat', {
+				limit: 20,
+				cursor: 'cursor-1',
+			});
+
+			expect(vi.mocked(makeRestApiRequest).mock.calls.map((call) => call.slice(3))).toEqual([
+				[],
+				[{ limit: '20' }],
+				[{ limit: '20', cursor: 'cursor-1' }],
+			]);
+		});
+
+		it('lists a page of system-agent threads, with the cursor and search only when set', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValue({ data: [], nextCursor: null });
+
+			await listSystemAgentThreads(restApiContext, 'assistant', { limit: 30 });
+			await listSystemAgentThreads(restApiContext, 'assistant', {
+				limit: 30,
+				cursor: 'cursor-1',
+				search: 'digest',
+			});
+
+			expect(vi.mocked(makeRestApiRequest).mock.calls).toEqual([
+				[restApiContext, 'GET', '/agents/system/assistant/threads', { limit: 30 }],
+				[
+					restApiContext,
+					'GET',
+					'/agents/system/assistant/threads',
+					{ limit: 30, cursor: 'cursor-1', search: 'digest' },
+				],
+			]);
+		});
+
+		it('deletes one of the own system-agent threads', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValueOnce({ success: true });
+
+			await deleteSystemAgentThread(restApiContext, 'assistant', 'thread/1');
+
+			expect(makeRestApiRequest).toHaveBeenCalledWith(
+				restApiContext,
+				'DELETE',
+				'/agents/system/assistant/chat/thread%2F1',
+			);
+		});
 	});
 
 	describe('background task routes on both channels', () => {
@@ -288,6 +416,56 @@ describe('useAgentApi', () => {
 		]);
 	});
 
+	describe('getChatAttachmentUrl', () => {
+		it('adds the session thread only when given', () => {
+			const url = getChatAttachmentUrl(restApiContext, 'p1', 'a1', 'att-1');
+			expect(url).toBe('/rest/projects/p1/agents/v2/a1/chat/attachments/att-1');
+			expect(getChatAttachmentUrl(restApiContext, 'p1', 'a1', 'att-1', 'chat', 'th/1')).toBe(
+				`${url}?threadId=th%2F1`,
+			);
+		});
+	});
+
+	describe('getSessionFiles', () => {
+		it('lists the files of a preview session', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValueOnce({ files: [] });
+
+			await expect(getSessionFiles(restApiContext, 'p1', 'a1', 'th/1')).resolves.toEqual({
+				files: [],
+			});
+
+			expect(makeRestApiRequest).toHaveBeenCalledWith(
+				restApiContext,
+				'GET',
+				'/projects/p1/agents/v2/a1/chat/th%2F1/files',
+			);
+		});
+
+		it('lists the files of an n8n Chat session on the n8n Chat route', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValueOnce({ files: [] });
+
+			await getSessionFiles(restApiContext, 'p1', 'a1', 'th-1', 'n8n-chat');
+
+			expect(makeRestApiRequest).toHaveBeenCalledWith(
+				restApiContext,
+				'GET',
+				'/projects/p1/agents/v2/a1/n8n-chat/th-1/files',
+			);
+		});
+
+		it('lists the files of a system agent session on the system route, without a project', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValueOnce({ files: [] });
+
+			await getSessionFiles(restApiContext, 'p1', 'assistant', 'th-1', 'system');
+
+			expect(makeRestApiRequest).toHaveBeenCalledWith(
+				restApiContext,
+				'GET',
+				'/agents/system/assistant/chat/th-1/files',
+			);
+		});
+	});
+
 	describe('getChatMessages', () => {
 		it('percent-encodes the thread id so a rotated session id survives as a URL, not a fragment', async () => {
 			vi.mocked(makeRestApiRequest).mockResolvedValueOnce({ messages: [] });
@@ -300,6 +478,24 @@ describe('useAgentApi', () => {
 				restApiContext,
 				'GET',
 				'/projects/project-1/agents/v2/agent-1/chat/agent-1%3Achat%3Abot-1-2%231/messages',
+			);
+		});
+	});
+
+	describe('generateAgentTestScenarios', () => {
+		it('posts to the test-scenarios endpoint with encoded identifiers and optional previousScenarios', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValueOnce({ scenarios: ['Scenario 1'] });
+
+			const result = await generateAgentTestScenarios(restApiContext, 'project/1', 'agent/1', {
+				previousScenarios: ['Old scenario'],
+			});
+
+			expect(result).toEqual({ scenarios: ['Scenario 1'] });
+			expect(makeRestApiRequest).toHaveBeenCalledWith(
+				restApiContext,
+				'POST',
+				'/projects/project%2F1/agents/v2/agent%2F1/chat/test-scenarios',
+				{ previousScenarios: ['Old scenario'] },
 			);
 		});
 	});
@@ -319,6 +515,7 @@ describe('useAgentApi', () => {
 			restApiContext,
 			'DELETE',
 			'/projects/project%2F1/agents/v2/agent%2F1/chat/agent%3Achat%231/executions/execution%2F1',
+			{ scope: 'foreground' },
 		);
 	});
 
@@ -338,6 +535,7 @@ describe('useAgentApi', () => {
 			await getChatMessages(...args, 'n8n-chat');
 			await cancelAgentChatExecution(...args, 'execution-1', 'n8n-chat');
 			await cancelAgentChatRun(restApiContext, 'project-1', 'agent-1', 'run-1', 'n8n-chat');
+			await getAgentTaskCancellation(...args, 'n8n-chat');
 
 			// Relative paths only: makeRestApiRequest prepends `restApiContext.baseUrl` itself.
 			const path = '/projects/project-1/agents/v2/agent-1/n8n-chat/thread-1';
@@ -353,8 +551,14 @@ describe('useAgentApi', () => {
 				],
 				[restApiContext, 'POST', `${path}/queue/queue-1/steer`, { executionId: 'execution-1' }],
 				[restApiContext, 'GET', `${path}/messages`],
-				[restApiContext, 'DELETE', `${path}/executions/execution-1`],
-				[restApiContext, 'DELETE', '/projects/project-1/agents/v2/agent-1/n8n-chat/runs/run-1'],
+				[restApiContext, 'DELETE', `${path}/executions/execution-1`, { scope: 'foreground' }],
+				[
+					restApiContext,
+					'DELETE',
+					'/projects/project-1/agents/v2/agent-1/n8n-chat/runs/run-1',
+					{ scope: 'foreground' },
+				],
+				[restApiContext, 'GET', `${path}/task-cancellation`],
 			]);
 		});
 	});
@@ -421,15 +625,15 @@ describe('useAgentApi', () => {
 
 			const result = await listN8nChatAgents(restApiContext, {
 				query: '  support  ',
-				skip: 10,
-				take: 50,
+				offset: 10,
+				limit: 50,
 				sortBy: 'usage:desc',
 			});
 
 			expect(getFullApiResponse).toHaveBeenCalledWith(restApiContext, 'GET', '/agents/v2', {
 				filter: { availableInChat: true, query: 'support' },
-				skip: 10,
-				take: 50,
+				offset: 10,
+				limit: 50,
 				sortBy: 'usage:desc',
 			});
 			expect(result).toBe(response);
@@ -438,19 +642,19 @@ describe('useAgentApi', () => {
 		it('omits the query from the filter when blank — not given, empty, or whitespace-only', async () => {
 			vi.mocked(getFullApiResponse).mockResolvedValue({ count: 0, data: [] });
 
-			await listN8nChatAgents(restApiContext, { skip: 0, take: 50 });
-			await listN8nChatAgents(restApiContext, { query: '   ', skip: 0, take: 50 });
+			await listN8nChatAgents(restApiContext, { offset: 0, limit: 50 });
+			await listN8nChatAgents(restApiContext, { query: '   ', offset: 0, limit: 50 });
 
 			expect(getFullApiResponse).toHaveBeenNthCalledWith(1, restApiContext, 'GET', '/agents/v2', {
 				filter: { availableInChat: true },
-				skip: 0,
-				take: 50,
+				offset: 0,
+				limit: 50,
 				sortBy: undefined,
 			});
 			expect(getFullApiResponse).toHaveBeenNthCalledWith(2, restApiContext, 'GET', '/agents/v2', {
 				filter: { availableInChat: true },
-				skip: 0,
-				take: 50,
+				offset: 0,
+				limit: 50,
 				sortBy: undefined,
 			});
 		});
@@ -494,7 +698,7 @@ describe('useAgentApi', () => {
 		it('posts the initial config and reserved agent id', async () => {
 			const config: AgentJsonConfig = {
 				name: 'Support Agent',
-				model: 'anthropic/claude-sonnet-4-5',
+				model: 'anthropic/claude-sonnet-5-5',
 				instructions: 'Triage tickets.',
 			};
 
@@ -513,25 +717,22 @@ describe('useAgentApi', () => {
 	});
 
 	describe('duplicateAgent', () => {
-		it('fetches the source agent and config, then creates a clone with the new name', async () => {
+		it('fetches the source agent, then creates a clone with the new name', async () => {
+			const sourceConfig = {
+				name: 'Support Agent',
+				model: 'anthropic/claude-sonnet-5-5',
+				instructions: 'Triage tickets.',
+			} as unknown as AgentJsonConfig;
 			const sourceAgent = {
 				id: 'agent-1',
 				name: 'Support Agent',
-				schema: { personalisation: { icon: 'bot' } },
+				config: sourceConfig,
 				tools: { refund_tool: { code: 'return 1', descriptor: { name: 'refund_tool' } } },
 				skills: { skill_abc: { name: 'Triage', description: '', instructions: '' } },
 			} as unknown as AgentResource;
-			const sourceConfig = {
-				name: 'Support Agent',
-				model: 'anthropic/claude-sonnet-4-5',
-				instructions: 'Triage tickets.',
-			} as unknown as AgentJsonConfig;
 			const cloned = { id: 'agent-2', name: 'Support Agent (copy)' } as unknown as AgentResource;
-			// getAgent, getAgentConfig, then createAgent — in Promise.all order then sequential.
-			// getAgentConfig returns the AgentConfigResponse envelope { config, configHash }.
 			vi.mocked(makeRestApiRequest)
 				.mockResolvedValueOnce(sourceAgent)
-				.mockResolvedValueOnce({ config: sourceConfig, configHash: 'hash-1' })
 				.mockResolvedValueOnce(cloned);
 
 			const result = await duplicateAgent(
@@ -542,23 +743,16 @@ describe('useAgentApi', () => {
 			);
 
 			expect(result).toBe(cloned);
-			// getAgent + getAgentConfig fetched in parallel.
 			expect(makeRestApiRequest).toHaveBeenNthCalledWith(
 				1,
 				restApiContext,
 				'GET',
 				'/projects/project-1/agents/v2/agent-1',
 			);
-			expect(makeRestApiRequest).toHaveBeenNthCalledWith(
-				2,
-				restApiContext,
-				'GET',
-				'/projects/project-1/agents/v2/agent-1/config',
-			);
 			// createAgent posts the copied config with the new name overriding the source name;
 			// tasks are dropped and integrations are copied without their credential.
 			expect(makeRestApiRequest).toHaveBeenNthCalledWith(
-				3,
+				2,
 				restApiContext,
 				'POST',
 				'/projects/project-1/agents/v2',
@@ -572,16 +766,9 @@ describe('useAgentApi', () => {
 		});
 
 		it('copies channels without their credential so the clone opens as drafts', async () => {
-			const sourceAgent = {
-				id: 'agent-1',
-				name: 'Support Agent',
-				schema: { personalisation: { icon: 'bot' } },
-				tools: {},
-				skills: {},
-			} as unknown as AgentResource;
 			const sourceConfig = {
 				name: 'Support Agent',
-				model: 'anthropic/claude-sonnet-4-5',
+				model: 'anthropic/claude-sonnet-5-5',
 				instructions: 'Triage tickets.',
 				integrations: [
 					{ type: 'telegram', credentialId: 'cred-telegram-1' },
@@ -589,15 +776,21 @@ describe('useAgentApi', () => {
 					{ type: 'n8n_chat', credentialId: '' },
 				],
 			} as unknown as AgentJsonConfig;
+			const sourceAgent = {
+				id: 'agent-1',
+				name: 'Support Agent',
+				config: sourceConfig,
+				tools: {},
+				skills: {},
+			} as unknown as AgentResource;
 			const cloned = { id: 'agent-2', name: 'Support Agent (copy)' } as unknown as AgentResource;
 			vi.mocked(makeRestApiRequest)
 				.mockResolvedValueOnce(sourceAgent)
-				.mockResolvedValueOnce({ config: sourceConfig, configHash: 'hash-1' })
 				.mockResolvedValueOnce(cloned);
 
 			await duplicateAgent(restApiContext, 'project-1', 'agent-1', 'Support Agent (copy)');
 
-			const [, , , postBody] = vi.mocked(makeRestApiRequest).mock.calls[2] as [
+			const [, , , postBody] = vi.mocked(makeRestApiRequest).mock.calls[1] as [
 				unknown,
 				string,
 				string,
@@ -610,6 +803,37 @@ describe('useAgentApi', () => {
 				{ type: 'slack', credentialId: '', settings: { channel: 'C1' } },
 				{ type: 'n8n_chat', credentialId: '' },
 			]);
+		});
+	});
+
+	describe('Human review channels', () => {
+		it('lists the review channels of an agent', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValue([]);
+			await getAgentHitlChannels(restApiContext, 'project 1', 'agent/1');
+			expect(makeRestApiRequest).toHaveBeenCalledWith(
+				restApiContext,
+				'GET',
+				'/projects/project%201/agents/v2/agent%2F1/hitl/channels',
+			);
+		});
+
+		it('sends the destination search as query options', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValue({ options: [] });
+			const query = {
+				channel: 'discord' as const,
+				credentialId: 'bot',
+				field: 'recipient' as const,
+				query: 'approvals',
+				cursor: 'next',
+				guildId: '123',
+			};
+			await getAgentHitlChannelOptions(restApiContext, 'project-1', 'agent-1', query);
+			expect(makeRestApiRequest).toHaveBeenCalledWith(
+				restApiContext,
+				'GET',
+				'/projects/project-1/agents/v2/agent-1/hitl/channel-options',
+				query,
+			);
 		});
 	});
 });

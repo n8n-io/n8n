@@ -97,11 +97,23 @@ describe('validateAuth', () => {
 			mockContext.getNodeParameter.calledWith('authentication').mockReturnValue('n8nUserAuth');
 		});
 
-		it('should skip validation for the setup webhook, and identify nobody', async () => {
+		it('should skip validation for the setup webhook in hostedChat mode, and identify nobody', async () => {
+			mockContext.getNodeParameter.calledWith('mode', 'hostedChat').mockReturnValue('hostedChat');
 			mockContext.getWebhookName.mockReturnValue('setup');
 			mockContext.getHeaderData.mockReturnValue({});
 
 			await expect(validateAuth(mockContext)).resolves.toBeUndefined();
+		});
+
+		it('should require the n8n-auth cookie for the setup webhook in webhook mode', async () => {
+			mockContext.getNodeParameter.calledWith('mode', 'hostedChat').mockReturnValue('webhook');
+			mockContext.getWebhookName.mockReturnValue('setup');
+			mockContext.getHeaderData.mockReturnValue({});
+
+			await expect(validateAuth(mockContext)).rejects.toMatchObject({
+				responseCode: 401,
+				message: 'User not authenticated!',
+			});
 		});
 
 		it('should throw 401 when no n8n-auth cookie is present', async () => {
@@ -302,6 +314,51 @@ describe('validateAuth', () => {
 
 				await expect(validateAuth(mockContext)).resolves.toEqual(authedUser);
 				expect(mockContext.validateCookieAuth).toHaveBeenCalledWith('valid.jwt.token');
+			});
+		});
+	});
+
+	describe('unsupported authentication modes', () => {
+		it.each(['unsupportedMode', 'BasicAuth'])(
+			'should throw 500 for unsupported authentication mode "%s"',
+			async (authentication) => {
+				mockContext.getNodeParameter.calledWith('authentication').mockReturnValue(authentication);
+				mockContext.getCredentials.mockResolvedValue({
+					user: 'admin',
+					password: 'secret',
+				} as ICredentialDataDecryptedObject);
+				mockContext.getRequestObject.mockReturnValue({
+					headers: {},
+				} as never);
+				mockContext.getHeaderData.mockReturnValue({});
+
+				const authCheck = validateAuth(mockContext);
+
+				await expect(authCheck).rejects.toThrow(ChatTriggerAuthorizationError);
+				await expect(authCheck).rejects.toMatchObject({
+					responseCode: 500,
+					message: 'Unsupported authentication method!',
+				});
+			},
+		);
+
+		it.each([
+			['empty string', ''],
+			['null', null],
+			['undefined', undefined],
+		])('should throw 500 for non-matching authentication value (%s)', async (_label, value) => {
+			mockContext.getNodeParameter.calledWith('authentication').mockReturnValue(value as never);
+			mockContext.getRequestObject.mockReturnValue({
+				headers: {},
+			} as never);
+			mockContext.getHeaderData.mockReturnValue({});
+
+			const authCheck = validateAuth(mockContext);
+
+			await expect(authCheck).rejects.toThrow(ChatTriggerAuthorizationError);
+			await expect(authCheck).rejects.toMatchObject({
+				responseCode: 500,
+				message: 'Unsupported authentication method!',
 			});
 		});
 	});

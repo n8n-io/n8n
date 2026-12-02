@@ -5,7 +5,7 @@ import {
 	type WorkspaceSandbox,
 } from '@n8n/agents';
 import type { WorkflowSuggestionBaseline } from '@n8n/api-types';
-import { computeChatModelValidationIssues, type InstanceAiContext } from '@n8n/instance-ai';
+import { computeChatModelValidationWarnings, type InstanceAiContext } from '@n8n/instance-ai';
 import {
 	buildImports,
 	generateWorkflowCode,
@@ -24,7 +24,7 @@ import { compileCandidateWorkflow } from '../candidate-workflow';
 
 vi.mock('@n8n/instance-ai', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@n8n/instance-ai')>()),
-	computeChatModelValidationIssues: vi.fn(async () => ({})),
+	computeChatModelValidationWarnings: vi.fn(async () => []),
 }));
 
 function makeBaseline(): WorkflowSuggestionBaseline {
@@ -81,7 +81,7 @@ describe('compileCandidateWorkflow', () => {
 	let context: InstanceAiContext;
 
 	beforeEach(async () => {
-		vi.mocked(computeChatModelValidationIssues).mockResolvedValue({});
+		vi.mocked(computeChatModelValidationWarnings).mockResolvedValue([]);
 		baseline = makeBaseline();
 		directory = await mkdtemp(join(tmpdir(), 'n8n-candidate-test-'));
 		const filesystem = mock<WorkspaceFilesystem>({
@@ -226,9 +226,18 @@ describe('compileCandidateWorkflow', () => {
 			model: 'existing-model',
 			options: { temperature: 0.7 },
 		};
-		vi.mocked(computeChatModelValidationIssues).mockImplementation(
-			async (_context, node): Promise<Record<string, string[]>> =>
-				node.name === 'Request' ? { model: ['The selected model is unavailable.'] } : {},
+		vi.mocked(computeChatModelValidationWarnings).mockImplementation(async (_context, node) =>
+			node.name === 'Request'
+				? [
+						{
+							code: 'chat_model_validation',
+							message: 'Request: The selected model is unavailable.',
+							nodeName: 'Request',
+							parameterPath: 'model',
+							severity: 'error',
+						},
+					]
+				: [],
 		);
 		const workflow = generatedWorkflow();
 		if (kind === 'restored') {
@@ -391,6 +400,71 @@ describe('compileCandidateWorkflow', () => {
 		});
 		expect(result.workflow.nodes.find((node) => node.id === 'new-request')?.credentials).toEqual(
 			{},
+		);
+	});
+
+	it.each([{ id: 'other-workflow' }, { id: undefined }])(
+		'rejects a candidate that declares workflow $id',
+		async ({ id }) => {
+			await writeCandidate({ ...generatedWorkflow(), id });
+
+			expect(await compile()).toMatchObject({
+				success: false,
+				reason: 'candidate_workflow_mismatch',
+			});
+		},
+	);
+
+	describe('workflow engine', () => {
+		function addExecuteOnce(workflow: WorkflowJSON) {
+			const request = workflow.nodes.find((node) => node.id === 'request');
+			if (!request) throw new Error('The request node is missing.');
+			request.executeOnce = true;
+		}
+
+		it('checks a candidate without engineType against the engine v2 of the baseline', async () => {
+			baseline.original.settings = { ...baseline.original.settings, engineType: 'v2' };
+			const workflow = generatedWorkflow();
+			delete workflow.settings?.engineType;
+			addExecuteOnce(workflow);
+			await writeCandidate(workflow);
+
+			const result = await compile();
+
+			expect(result).toMatchObject({ success: false, reason: 'candidate_invalid' });
+			if (result.success) return;
+			expect(result.errors.join('\n')).toContain('engine v2 does not support Execute Once yet');
+		});
+
+		it('keeps the v1 checks for a baseline without engineType', async () => {
+			const workflow = generatedWorkflow();
+			addExecuteOnce(workflow);
+			await writeCandidate(workflow);
+
+			expect(await compile()).toMatchObject({ success: true });
+		});
+
+		it.each([
+			{ baselineEngine: 'v2', codeEngine: 'v1' },
+			{ baselineEngine: undefined, codeEngine: 'v2' },
+		] as const)(
+			'rejects a candidate that moves a $baselineEngine baseline to $codeEngine',
+			async ({ baselineEngine, codeEngine }) => {
+				if (baselineEngine) {
+					baseline.original.settings = {
+						...baseline.original.settings,
+						engineType: baselineEngine,
+					};
+				}
+				const workflow = generatedWorkflow();
+				workflow.settings = { ...workflow.settings, engineType: codeEngine };
+				await writeCandidate(workflow);
+
+				expect(await compile()).toMatchObject({
+					success: false,
+					reason: 'candidate_engine_changed',
+				});
+			},
 		);
 	});
 

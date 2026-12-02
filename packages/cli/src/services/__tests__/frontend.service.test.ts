@@ -18,6 +18,7 @@ import type { MfaService } from '@/mfa/mfa.service';
 import type { InboxService } from '@/modules/inbox/inbox.service';
 import { CommunityPackagesConfig } from '@/modules/community-packages/community-packages.config';
 import type { PushConfig } from '@/push/push.config';
+import type { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 import type { AiUsageService } from '@/services/ai-usage.service';
 import { FrontendService, type PublicFrontendSettings } from '@/services/frontend.service';
 import type { UrlService } from '@n8n/backend-services';
@@ -39,7 +40,6 @@ describe('FrontendService', () => {
 		diagnostics: { enabled: false },
 		templates: { enabled: false, host: '' },
 		nodes: {},
-		tags: { disabled: false },
 		collaboration: { crdt: 'off' },
 		logging: { level: 'info' },
 		expressionEngine: { frontendEngine: 'legacy' },
@@ -100,6 +100,7 @@ describe('FrontendService', () => {
 	const instanceSettings = mock<InstanceSettings>({
 		isDocker: false,
 		instanceId: 'test-instance',
+		installId: 'test-install',
 		isMultiMain: false,
 		hostId: 'test-host',
 		staticCacheDir: '/tmp/test-cache',
@@ -120,8 +121,8 @@ describe('FrontendService', () => {
 	});
 
 	const binaryDataConfig = mock<BinaryDataConfig>({
-		mode: 'default',
-		availableModes: ['default'],
+		mode: 'filesystem',
+		availableModes: ['filesystem'],
 	});
 
 	const credentialTypes = mock<CredentialTypes>({
@@ -130,6 +131,7 @@ describe('FrontendService', () => {
 
 	const credentialsOverwrites = mock<CredentialsOverwrites>({
 		getAll: vi.fn().mockReturnValue({}),
+		getNewerAppProperties: vi.fn().mockReturnValue([]),
 	});
 
 	const license = mock<License>({
@@ -153,7 +155,6 @@ describe('FrontendService', () => {
 		getTeamProjectLimit: vi.fn().mockReturnValue(0),
 		isBinaryDataS3Licensed: vi.fn().mockReturnValue(false),
 		isAiAssistantEnabled: vi.fn().mockReturnValue(false),
-		isAskAiEnabled: vi.fn().mockReturnValue(false),
 		isAiCreditsEnabled: vi.fn().mockReturnValue(false),
 		getAiCredits: vi.fn().mockReturnValue(0),
 		isFoldersEnabled: vi.fn().mockReturnValue(false),
@@ -208,6 +209,10 @@ describe('FrontendService', () => {
 
 	const workflowReviewPolicyService = mock<WorkflowReviewPolicyService>();
 	const inboxService = mock<InboxService>();
+	const aiPreferenceSettingsService = mock<AiPreferenceSettingsService>({
+		isSwitchOn: true,
+		isManagedByEnv: false,
+	});
 
 	const createMockService = () => {
 		Container.set(
@@ -248,6 +253,7 @@ describe('FrontendService', () => {
 					workflowRepository,
 					workflowReviewPolicyService,
 					inboxService,
+					aiPreferenceSettingsService,
 				),
 				license,
 			};
@@ -618,6 +624,17 @@ describe('FrontendService', () => {
 			expect(settings.evaluationConcurrencyLimit).toBe(4);
 		});
 
+		it('surfaces the license plan group', async () => {
+			(license.getValue as Mock).mockImplementation((feature: string) =>
+				feature === 'planGroup' ? 'trial' : undefined,
+			);
+
+			const { service } = createMockService();
+			const settings = await service.getSettings();
+
+			expect(settings.license.planGroup).toBe('trial');
+		});
+
 		it('surfaces the forceAgentWorthTesting operator override', async () => {
 			globalConfig.evaluation = {
 				...globalConfig.evaluation,
@@ -717,6 +734,8 @@ describe('FrontendService', () => {
 				communityNodesEnabled: false,
 				previewMode: false,
 				enterprise: { saml: false, ldap: false, oidc: false },
+				activeModules: [],
+				expressionEngine: 'legacy',
 			};
 
 			const { service } = createMockService();
@@ -747,6 +766,8 @@ describe('FrontendService', () => {
 				communityNodesEnabled: false,
 				previewMode: false,
 				enterprise: { saml: false, ldap: false, oidc: false },
+				activeModules: [],
+				expressionEngine: 'legacy',
 				mfa: {
 					enabled: false,
 					enforced: false,
@@ -757,6 +778,31 @@ describe('FrontendService', () => {
 			const settings = await service.getPublicSettings(true);
 
 			expect(settings).toEqual(expectedPublicSettings);
+		});
+
+		it('should include the install ID in the settings for signed-in users', async () => {
+			const { service } = createMockService();
+
+			const settings = await service.getSettings();
+
+			expect(settings.instanceId).toBe('test-instance');
+			expect(settings.installId).toBe('test-install');
+		});
+
+		it('should include the active modules and no settings that need a user', async () => {
+			moduleRegistry.getActiveModules.mockReturnValue(['data-table', 'insights']);
+
+			const { service } = createMockService();
+			const publicSettings = await service.getPublicSettings(false);
+
+			expect(publicSettings.activeModules).toEqual(['data-table', 'insights']);
+			expect(publicSettings).not.toHaveProperty('instanceId');
+			expect(publicSettings).not.toHaveProperty('installId');
+			expect(publicSettings).not.toHaveProperty('urlBaseWebhook');
+			expect(publicSettings).not.toHaveProperty('telemetry');
+			expect(publicSettings).not.toHaveProperty('mfa');
+
+			moduleRegistry.getActiveModules.mockReturnValue([]);
 		});
 
 		it('should expose configured passwordMinLength in settings', async () => {
@@ -887,6 +933,49 @@ describe('FrontendService', () => {
 		});
 	});
 
+	describe('serviceAccounts setting', () => {
+		it('should be off when the flag is not set', async () => {
+			delete process.env.N8N_ENV_FEAT_SERVICE_ACCOUNTS;
+
+			const { service } = createMockService();
+			const settings = await service.getSettings();
+
+			expect(settings.serviceAccounts.enabled).toBe(false);
+		});
+
+		it('should be on when the flag is true', async () => {
+			process.env.N8N_ENV_FEAT_SERVICE_ACCOUNTS = 'true';
+
+			const { service } = createMockService();
+			const settings = await service.getSettings();
+
+			expect(settings.serviceAccounts.enabled).toBe(true);
+		});
+
+		// The UI reads this boolean, so it must use the same strict check as the API.
+		it.each(['1', 'TRUE', 'yes', 'false', ''])(
+			'should be off when the flag is %j',
+			async (value) => {
+				process.env.N8N_ENV_FEAT_SERVICE_ACCOUNTS = value;
+
+				const { service } = createMockService();
+				const settings = await service.getSettings();
+
+				expect(settings.serviceAccounts.enabled).toBe(false);
+			},
+		);
+
+		it('should refresh the value when getSettings is called', async () => {
+			delete process.env.N8N_ENV_FEAT_SERVICE_ACCOUNTS;
+			const { service } = createMockService();
+			expect((await service.getSettings()).serviceAccounts.enabled).toBe(false);
+
+			process.env.N8N_ENV_FEAT_SERVICE_ACCOUNTS = 'true';
+
+			expect((await service.getSettings()).serviceAccounts.enabled).toBe(true);
+		});
+	});
+
 	describe('expressionEngine setting', () => {
 		afterEach(() => {
 			globalConfig.expressionEngine.frontendEngine = 'legacy';
@@ -905,6 +994,14 @@ describe('FrontendService', () => {
 			const { service } = createMockService();
 			const settings = await service.getSettings();
 			expect(settings.expressionEngine).toBe('quickjs');
+		});
+
+		it('should surface the engine in the public settings', async () => {
+			globalConfig.expressionEngine.frontendEngine = 'quickjs';
+
+			const { service } = createMockService();
+			const publicSettings = await service.getPublicSettings(false);
+			expect(publicSettings.expressionEngine).toBe('quickjs');
 		});
 	});
 
@@ -963,6 +1060,41 @@ describe('FrontendService', () => {
 			const settings = await service.getSettings();
 
 			expect(settings.ai.allowSendingParameterValues).toBe(false);
+		});
+	});
+
+	describe('ai.allowModelTraining setting', () => {
+		it('should use the value from AiUsageService', async () => {
+			const { service } = createMockService();
+			aiUsageService.isModelTrainingAllowed.mockResolvedValueOnce(false);
+
+			const settings = await service.getSettings();
+
+			expect(settings.ai.allowModelTraining).toBe(false);
+		});
+
+		it('should report opted out when the stored value cannot be read', async () => {
+			const { service } = createMockService();
+			aiUsageService.isModelTrainingAllowed.mockRejectedValueOnce(new Error('DB error'));
+
+			const settings = await service.getSettings();
+
+			expect(settings.ai.allowModelTraining).toBe(false);
+		});
+	});
+
+	describe('aiPreferences setting', () => {
+		afterEach(() => {
+			Object.assign(aiPreferenceSettingsService, { isSwitchOn: true, isManagedByEnv: false });
+		});
+
+		it('reports the switch and whether the env manages it', async () => {
+			const { service } = createMockService();
+			Object.assign(aiPreferenceSettingsService, { isSwitchOn: false, isManagedByEnv: true });
+
+			const settings = await service.getSettings();
+
+			expect(settings.aiPreferences).toEqual({ enabled: false, managedByEnv: true });
 		});
 	});
 
@@ -1153,6 +1285,32 @@ describe('FrontendService', () => {
 			(service as any).overwriteCredentialsProperties();
 
 			expect(credential.__skipManagedCreation).toBeUndefined();
+		});
+
+		it('should hide the fields that only the newer app of a rollout sets', () => {
+			const credential = {
+				name: 'notionOAuth2Api',
+				displayName: 'Notion OAuth2 API',
+				properties: [],
+			} as ICredentialType;
+			loadNodesAndCredentials.types = { credentials: [credential], nodes: [] };
+			(globalConfig as any).credentials = { overwrite: { skipTypes: [] } };
+			(credentialsOverwrites.getAll as Mock).mockReturnValue({
+				notionOAuth2Api: { clientId: 'id', clientSecret: 'secret' },
+			});
+			(credentialsOverwrites.getNewerAppProperties as Mock).mockReturnValue([
+				'clientId',
+				'clientSecret',
+				'scope',
+			]);
+
+			const { service } = createMockService();
+			(service as any).overwriteCredentialsProperties();
+
+			expect(credential.__overwrittenProperties).toEqual(['clientId', 'clientSecret', 'scope']);
+
+			(credentialsOverwrites.getAll as Mock).mockReturnValue({});
+			(credentialsOverwrites.getNewerAppProperties as Mock).mockReturnValue([]);
 		});
 
 		it('should not propagate __skipManagedCreation from a skip-listed parent to extending types', () => {

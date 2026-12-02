@@ -261,26 +261,12 @@ describe('createToolsFromLocalMcpServer', () => {
 	});
 
 	describe('media output', () => {
-		it('returns native file parts from toMessage for MCP image results', () => {
+		it('does not set an extra message converter', () => {
 			const server = makeMockServer();
 			const tool = createToolsFromLocalMcpServer({ server, logger: mockLogger }).get('write_file');
 
-			const message = tool?.toMessage?.(SCREENSHOT_RESULT);
-
-			expect(message).toEqual({
-				role: 'assistant',
-				content: [
-					{ type: 'text', text: 'current browser screenshot' },
-					{ type: 'file', data: 'base64-screenshot', mediaType: 'image/png' },
-				],
-			});
-		});
-
-		it('does not create an extra message for text-only results', () => {
-			const server = makeMockServer();
-			const tool = createToolsFromLocalMcpServer({ server, logger: mockLogger }).get('write_file');
-
-			expect(tool?.toMessage?.(SUCCESS_RESULT)).toBeUndefined();
+			expect(tool).toBeDefined();
+			expect(tool?.toMessage).toBeUndefined();
 		});
 
 		it('returns AI SDK content output for MCP image results', () => {
@@ -300,16 +286,6 @@ describe('createToolsFromLocalMcpServer', () => {
 			});
 		});
 
-		it('returns a native file part from toMessage for MCP resource results', () => {
-			const server = makeMockServer();
-			const tool = createToolsFromLocalMcpServer({ server, logger: mockLogger }).get('write_file');
-
-			expect(tool?.toMessage?.(PDF_RESULT)).toEqual({
-				role: 'assistant',
-				content: [{ type: 'file', data: 'base64-pdf', mediaType: 'application/pdf' }],
-			});
-		});
-
 		it('falls back to application/octet-stream when resource has no mimeType', () => {
 			const server = makeMockServer();
 			const tool = createToolsFromLocalMcpServer({ server, logger: mockLogger }).get('write_file');
@@ -318,9 +294,15 @@ describe('createToolsFromLocalMcpServer', () => {
 				content: [{ type: 'resource', resource: { uri: 'file:///x', blob: 'base64-bytes' } }],
 			};
 
-			expect(tool?.toMessage?.(result)).toEqual({
-				role: 'assistant',
-				content: [{ type: 'file', data: 'base64-bytes', mediaType: 'application/octet-stream' }],
+			expect(tool?.toModelOutput?.(result)).toEqual({
+				type: 'content',
+				value: [
+					{
+						type: 'file',
+						data: { type: 'data', data: 'base64-bytes' },
+						mediaType: 'application/octet-stream',
+					},
+				],
 			});
 		});
 
@@ -422,6 +404,34 @@ describe('createToolsFromLocalMcpServer', () => {
 			});
 		});
 
+		it('keeps the saved login and its options in a host-with-saved-login confirmation', async () => {
+			const savedLoginPayload = {
+				toolGroup: 'browser',
+				kind: 'host-with-saved-login',
+				resource: 'mail.google.com',
+				description: 'Browser: mail.google.com',
+				options: ['allowWithSavedLogin', 'allowWithoutSavedLogin', 'denyOnce'],
+				savedLogin: { domain: 'google.com', savedAt: '2026-11-12T10:00:00.000Z' },
+			};
+			const server = makeMockServer();
+			server.callTool.mockResolvedValue({
+				content: [
+					{
+						type: 'text',
+						text: `${GATEWAY_CONFIRMATION_REQUIRED_PREFIX}${JSON.stringify(savedLoginPayload)}`,
+					},
+				],
+				isError: true,
+			});
+			const suspend = vi.fn().mockResolvedValue(undefined);
+			const execute = getExecute(server);
+
+			await execute({}, makeCtx({ suspend }));
+
+			expect(suspend).toHaveBeenCalledTimes(1);
+			expect(suspend.mock.calls[0][0].resourceDecision).toEqual(savedLoginPayload);
+		});
+
 		it('calls suspend() for a JSON-envelope GATEWAY_CONFIRMATION_REQUIRED error', async () => {
 			const server = makeMockServer();
 			server.callTool.mockResolvedValue(JSON_ENVELOPE_CONFIRMATION_ERROR);
@@ -468,6 +478,22 @@ describe('createToolsFromLocalMcpServer', () => {
 					name: 'write_file',
 					arguments: { filePath: 'test.ts', _confirmation: 'allowForSession' },
 				},
+				{ abortSignal: undefined },
+			);
+		});
+
+		it('re-calls the server with a saved-login decision', async () => {
+			const server = makeMockServer();
+			server.callTool.mockResolvedValue(SUCCESS_RESULT);
+			const execute = getExecute(server);
+
+			await execute(
+				{},
+				makeCtx({ resumeData: { approved: true, resourceDecision: 'allowWithoutSavedLogin' } }),
+			);
+
+			expect(server.callTool).toHaveBeenCalledWith(
+				{ name: 'write_file', arguments: { _confirmation: 'allowWithoutSavedLogin' } },
 				{ abortSignal: undefined },
 			);
 		});

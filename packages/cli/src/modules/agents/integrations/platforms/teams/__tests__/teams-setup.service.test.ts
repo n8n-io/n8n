@@ -8,6 +8,7 @@ import type { InstanceSettings } from 'n8n-core';
 
 import { JwtService, type UrlService } from '@n8n/backend-services';
 
+import type { CredentialsHelper } from '@/credentials-helper';
 import type { CredentialsService } from '@/credentials/credentials.service';
 
 import type { Agent, ProjectAgent } from '../../../../entities/agent.entity';
@@ -16,6 +17,11 @@ import type { AgentRepository } from '../../../../repositories/agent.repository'
 import { TeamsArmTemplateService } from '../teams-arm-template.service';
 import { TeamsManifestService } from '../teams-manifest.service';
 import { TeamsSetupService } from '../teams-setup.service';
+
+const getBaseMock = vi.fn<(...args: unknown[]) => Promise<object>>();
+vi.mock('@/workflow-execute-additional-data', () => ({
+	getBase: async (...args: unknown[]) => await getBaseMock(...args),
+}));
 
 const PROJECT_ID = 'project-1';
 const AGENT_ID = 'agent-1';
@@ -34,6 +40,7 @@ const jwtService = new JwtService(
 describe('TeamsSetupService', () => {
 	let agentRepository: ReturnType<typeof mock<AgentRepository>>;
 	let credentialsService: ReturnType<typeof mock<CredentialsService>>;
+	let credentialsHelper: ReturnType<typeof mock<CredentialsHelper>>;
 	let urlService: ReturnType<typeof mock<UrlService>>;
 	let armTemplateService: TeamsArmTemplateService;
 	let service: TeamsSetupService;
@@ -61,7 +68,7 @@ describe('TeamsSetupService', () => {
 		credentialsService.findAllCredentialIdsForProject.mockResolvedValue([
 			mock({ id: CREDENTIAL_ID, type }),
 		]);
-		credentialsService.decrypt.mockResolvedValue({
+		credentialsHelper.getDecrypted.mockResolvedValue({
 			clientId: CLIENT_ID,
 			tenantId: TENANT_ID,
 			clientSecret: 'super-secret',
@@ -71,6 +78,8 @@ describe('TeamsSetupService', () => {
 	beforeEach(() => {
 		agentRepository = mock<AgentRepository>();
 		credentialsService = mock<CredentialsService>();
+		credentialsHelper = mock<CredentialsHelper>();
+		getBaseMock.mockResolvedValue({});
 		urlService = mock<UrlService>();
 		urlService.getWebhookBaseUrl.mockReturnValue('https://n8n.example.com/');
 		urlService.getInstanceBaseUrl.mockReturnValue('https://n8n.example.com');
@@ -85,7 +94,7 @@ describe('TeamsSetupService', () => {
 		armTemplateService = new TeamsArmTemplateService(jwtService, urlService);
 		service = new TeamsSetupService(
 			agentRepository,
-			new AgentCredentialLookupService(credentialsService),
+			new AgentCredentialLookupService(credentialsService, credentialsHelper),
 			new TeamsManifestService(),
 			armTemplateService,
 			urlService,
@@ -112,7 +121,7 @@ describe('TeamsSetupService', () => {
 			credentialsService.findAllCredentialIdsForProject.mockResolvedValue([
 				mock({ id: CREDENTIAL_ID, type: 'microsoftEntraServicePrincipalApi' }),
 			]);
-			credentialsService.decrypt.mockResolvedValue({
+			credentialsHelper.getDecrypted.mockResolvedValue({
 				clientId: CLIENT_ID,
 				tenantId: TENANT_ID,
 				clientSecret: 'super-secret',
@@ -164,7 +173,7 @@ describe('TeamsSetupService', () => {
 		describe('the provenance that offers the managed app', () => {
 			const provisionedFor = (agentId: string) => {
 				connectTeamsCredential();
-				credentialsService.decrypt.mockResolvedValue({
+				credentialsHelper.getDecrypted.mockResolvedValue({
 					clientId: CLIENT_ID,
 					tenantId: TENANT_ID,
 					clientSecret: 'super-secret',
@@ -186,7 +195,7 @@ describe('TeamsSetupService', () => {
 
 			it('links the Azure Bot the recommended setup recorded', async () => {
 				provisionedFor(AGENT_ID);
-				credentialsService.decrypt.mockResolvedValue({
+				credentialsHelper.getDecrypted.mockResolvedValue({
 					clientId: CLIENT_ID,
 					tenantId: TENANT_ID,
 					provisionedForAgentId: AGENT_ID,
@@ -245,7 +254,7 @@ describe('TeamsSetupService', () => {
 	describe('whether Teams holds an older version', () => {
 		const scope = { projectId: PROJECT_ID, agentId: AGENT_ID };
 		const recorded = (teamsAppFingerprint: string) =>
-			credentialsService.decrypt.mockResolvedValue({
+			credentialsHelper.getDecrypted.mockResolvedValue({
 				clientId: CLIENT_ID,
 				tenantId: TENANT_ID,
 				teamsAppFingerprint,
@@ -451,7 +460,7 @@ describe('TeamsSetupService', () => {
 			credentialsService.findAllCredentialIdsForProject.mockResolvedValue([
 				mock({ id: CREDENTIAL_ID, type: 'microsoftEntraServicePrincipalApi' }),
 			]);
-			credentialsService.decrypt.mockResolvedValue({
+			credentialsHelper.getDecrypted.mockResolvedValue({
 				clientId: CLIENT_ID,
 				tenantId: TENANT_ID,
 			});
@@ -474,7 +483,7 @@ describe('TeamsSetupService', () => {
 			credentialsService.findAllCredentialIdsForProject.mockResolvedValue([
 				mock({ id: CREDENTIAL_ID, type: 'microsoftEntraServicePrincipalApi' }),
 			]);
-			credentialsService.decrypt.mockResolvedValue({
+			credentialsHelper.getDecrypted.mockResolvedValue({
 				clientId: 'not-a-guid',
 				tenantId: TENANT_ID,
 			});
@@ -575,7 +584,10 @@ describe('TeamsSetupService', () => {
 			credentialsService.findAllCredentialIdsForProject.mockResolvedValue([
 				mock({ id: CREDENTIAL_ID, type: 'microsoftEntraServicePrincipalApi' }),
 			]);
-			credentialsService.decrypt.mockResolvedValue({ clientId: CLIENT_ID, tenantId: TENANT_ID });
+			credentialsHelper.getDecrypted.mockResolvedValue({
+				clientId: CLIENT_ID,
+				tenantId: TENANT_ID,
+			});
 
 			const archive = await service.buildPackage(user, {
 				projectId: PROJECT_ID,
@@ -591,7 +603,7 @@ describe('TeamsSetupService', () => {
 		credentialsService.findAllCredentialIdsForProject.mockResolvedValue([
 			mock({ id: CREDENTIAL_ID, type: 'microsoftEntraServicePrincipalApi' }),
 		]);
-		credentialsService.decrypt.mockResolvedValue({ clientId: '', tenantId: '' });
+		credentialsHelper.getDecrypted.mockResolvedValue({ clientId: '', tenantId: '' });
 
 		const state = await service.getSetupState(
 			user,

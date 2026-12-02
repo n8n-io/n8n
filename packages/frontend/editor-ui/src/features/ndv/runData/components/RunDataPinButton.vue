@@ -30,7 +30,11 @@ const icon = computed<'pin' | 'pin-off'>(() =>
 </script>
 
 <template>
-	<N8nTooltip placement="bottom-end" :visible="visible">
+	<N8nTooltip
+		:as-child="!props.disabled || props.tooltipContentsVisibility.binaryDataTooltipContent"
+		placement="bottom-end"
+		:visible="visible"
+	>
 		<template #content>
 			<div v-if="props.tooltipContentsVisibility.binaryDataTooltipContent">
 				{{ locale.baseText('ndv.pinData.pin.binary') }}
@@ -68,6 +72,7 @@ const icon = computed<'pin' | 'pin-off'>(() =>
 				)
 			"
 			:disabled="props.disabled"
+			:focusable-when-disabled="props.tooltipContentsVisibility.binaryDataTooltipContent"
 			data-test-id="ndv-pin-data"
 			@click="emit('togglePinData')"
 		/>

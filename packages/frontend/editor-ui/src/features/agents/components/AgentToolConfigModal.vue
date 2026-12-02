@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { N8nButton, N8nIcon } from '@n8n/design-system';
-import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
+import { useTypeAvailability } from '@n8n/frontend-module-type-availability-policies';
 import { useI18n } from '@n8n/i18n';
-import { computed, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { CREDENTIAL_EDIT_MODAL_KEY } from '@/features/credentials/credentials.constants';
 import { toolRefToNode } from '../composables/useAgentToolRefAdapter';
+import { AGENT_GUARDRAIL_MODAL_KEY } from '../constants';
+import type { OpenGuardrailRequest } from './AgentToolGuardrailsSection.vue';
 import AgentModal from './modals/AgentModal.vue';
 import AgentToolConfigContent, { type AgentToolConfigData } from './AgentToolConfigContent.vue';
 import AgentToolConfigCredentialPicker from './AgentToolConfigCredentialPicker.vue';
@@ -23,7 +25,7 @@ const props = defineProps<{
 const i18n = useI18n();
 const uiStore = useUIStore();
 const nodeTypesStore = useNodeTypesStore();
-const typeAvailabilityPoliciesStore = useTypeAvailabilityPoliciesStore();
+useTypeAvailability(() => props.data.projectId);
 const content = ref<InstanceType<typeof AgentToolConfigContent> | null>(null);
 const credentialPicker = ref<InstanceType<typeof AgentToolConfigCredentialPicker> | null>(null);
 const formTitle = ref(initialTitle());
@@ -53,14 +55,6 @@ const canRender = computed(() => {
 });
 
 void nodeTypesStore.loadNodeTypesIfNotLoaded();
-
-watch(
-	() => props.data.projectId,
-	(projectId) => {
-		if (projectId) void typeAvailabilityPoliciesStore.fetchForProject(projectId);
-	},
-	{ immediate: true },
-);
 
 function initialTitle(): string {
 	if (props.data.kind === 'mcpServer' || props.data.kind === 'registryMcpServer') {
@@ -96,6 +90,41 @@ function handleConfirm() {
 async function handleRemove() {
 	if (await content.value?.remove()) closeDialog();
 }
+
+/**
+ * A guardrail edit replaces this modal: close it (its data stays in the store,
+ * the kept ref) and hand over to the guardrail modal. Its exit callback reopens
+ * this modal with the same tool, so the form returns with live guardrail chips.
+ */
+function handleOpenGuardrail(request: OpenGuardrailRequest) {
+	const data = props.data;
+	if (data.kind === 'mcpServer' || data.kind === 'registryMcpServer') return;
+	const wiring = data.guardrails;
+	if (!wiring) return;
+	const draftToolRef = content.value?.getToolDraft();
+	closeDialog();
+	uiStore.openModalWithData({
+		name: AGENT_GUARDRAIL_MODAL_KEY,
+		data: {
+			guardrail: request.guardrail,
+			...(request.kind ? { kind: request.kind } : {}),
+			getGuardrails: wiring.getGuardrails,
+			getTools: wiring.getTools,
+			getApprovalConfigurations: wiring.getApprovalConfigurations,
+			getApprovalContext: wiring.getApprovalContext,
+			getProjectId: wiring.getProjectId,
+			disabled: wiring.disabled,
+			onUpdateGuardrails: wiring.onUpdateGuardrails,
+			onExit: () => {
+				uiStore.setModalData({
+					name: props.modalName,
+					data: { ...data, draftToolRef, initialTab: 'guardrails' },
+				});
+				uiStore.openModal(props.modalName);
+			},
+		},
+	});
+}
 </script>
 
 <template>
@@ -105,7 +134,6 @@ async function handleRemove() {
 		:title="formTitle"
 		:title-error="content?.titleError"
 		:editable-title="!isCustomTool && !isRestricted"
-		stable-height
 		:trap-focus="!credentialModalOpen"
 		:disable-outside-pointer-events="!credentialModalOpen"
 		data-testid="agent-tool-config-modal"
@@ -136,6 +164,7 @@ async function handleRemove() {
 			@update:title="formTitle = $event"
 			@update:restricted="isRestricted = $event"
 			@request-credential-picker="credentialPicker?.open()"
+			@open-guardrail="handleOpenGuardrail"
 		/>
 
 		<template v-if="data.onRemove" #footerLeft>
