@@ -235,7 +235,7 @@ test.describe(
 
 			await n8n.canvas.nodeByName('n8n').hover();
 			await n8n.canvas.nodeOverflowButton('n8n').click();
-			await n8n.canvas.getContextMenuItem('open').click();
+			await n8n.canvas.getNodeMenuItem('open').click();
 
 			await expect(n8n.ndv.getNodeCredentialsEmptyState()).toBeVisible();
 		});

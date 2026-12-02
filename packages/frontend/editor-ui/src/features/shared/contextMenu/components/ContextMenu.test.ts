@@ -4,13 +4,13 @@ import { createTestingPinia } from '@pinia/testing';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import type { ActionDropdownItem } from '@/Interface';
-import type { ContextMenuAction } from '../composables/useContextMenuItems';
+import type { CanvasMenuAction } from '@/features/workflows/canvas/composables/useCanvasMenuItems';
 import ContextMenu from './ContextMenu.vue';
 
 const menuState = vi.hoisted(() => ({
 	target: { value: undefined as { source: 'canvas'; nodeIds: string[] } | undefined },
 	position: { value: [0, 0] as [number, number] },
-	actions: { value: [] as Array<ActionDropdownItem<ContextMenuAction>> },
+	actions: { value: [] as Array<ActionDropdownItem<CanvasMenuAction>> },
 	close: vi.fn(),
 }));
 
@@ -41,7 +41,7 @@ const renderComponent = createComponentRenderer(ContextMenu, {
 	pinia: createTestingPinia(),
 });
 
-function open(actions: Array<ActionDropdownItem<ContextMenuAction>> = []) {
+function open(actions: Array<ActionDropdownItem<CanvasMenuAction>> = []) {
 	menuState.actions.value = actions;
 	menuState.position.value = [120, 80];
 	menuState.target.value = { source: 'canvas', nodeIds: ['node-1'] };
@@ -84,6 +84,9 @@ describe('ContextMenu', () => {
 		await getMenu();
 
 		expect(document.querySelector('[data-test-id="context-menu-item-open"]')).toBeInTheDocument();
+		expect(
+			document.querySelector('[data-test-id="canvas-node-menu-item-open"]'),
+		).not.toBeInTheDocument();
 		expect(document.querySelector('[role="separator"]')).toBeInTheDocument();
 
 		await userEvent.click(document.querySelector('[data-test-id="context-menu-item-delete"]')!);

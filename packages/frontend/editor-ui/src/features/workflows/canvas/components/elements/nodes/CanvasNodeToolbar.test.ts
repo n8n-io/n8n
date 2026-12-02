@@ -207,8 +207,9 @@ describe('CanvasNodeToolbar', () => {
 
 			expect(screen.getByTestId('canvas-node-menu')).toHaveAttribute('data-align', 'end');
 			expect(contextMenu.isOpen.value).toBe(false);
-			expect(screen.getByTestId('context-menu-item-copy')).toHaveTextContent('Copy');
-			await userEvent.click(screen.getByTestId('context-menu-item-copy'));
+			expect(screen.queryByTestId('context-menu-item-copy')).not.toBeInTheDocument();
+			expect(screen.getByTestId('canvas-node-menu-item-copy')).toHaveTextContent('Copy');
+			await userEvent.click(screen.getByTestId('canvas-node-menu-item-copy'));
 
 			expect(emitted('menu:action')).toEqual([['copy']]);
 			await waitFor(() => expect(screen.queryByTestId('canvas-node-menu')).not.toBeInTheDocument());
@@ -230,7 +231,7 @@ describe('CanvasNodeToolbar', () => {
 		it('disables mutating actions on a read-only canvas', async () => {
 			const { getByTestId, emitted } = renderMenu(true);
 			await userEvent.click(getByTestId('overflow-node-button'));
-			const deleteItem = screen.getByTestId('context-menu-item-delete');
+			const deleteItem = screen.getByTestId('canvas-node-menu-item-delete');
 			expect(deleteItem).toHaveAttribute('aria-disabled', 'true');
 			await userEvent.click(deleteItem);
 			expect(emitted('menu:action')).toBeUndefined();

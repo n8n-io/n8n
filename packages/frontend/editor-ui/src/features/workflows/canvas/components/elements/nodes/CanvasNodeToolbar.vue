@@ -22,9 +22,9 @@ import {
 } from '@n8n/design-system';
 import {
 	isFocusHandoffAction,
-	useContextMenuItems,
-	type ContextMenuAction,
-} from '@/features/shared/contextMenu/composables/useContextMenuItems';
+	useCanvasMenuItems,
+	type CanvasMenuAction,
+} from '@/features/workflows/canvas/composables/useCanvasMenuItems';
 import type { ActionDropdownItem } from '@/Interface';
 import CanvasNodeStickyColorSelector from './toolbar/CanvasNodeStickyColorSelector.vue';
 
@@ -33,7 +33,7 @@ const emit = defineEmits<{
 	toggle: [];
 	run: [];
 	update: [parameters: Record<string, unknown>];
-	'menu:action': [action: ContextMenuAction];
+	'menu:action': [action: CanvasMenuAction];
 	focus: [id: string];
 	'add:ai': [id: string];
 	'add-nodes-to-chat': [id: string];
@@ -57,7 +57,7 @@ const i18n = useI18n();
 const { isExecuting, isExperimentalNdvActive } = useCanvas();
 const { id, isDisabled, isRestricted, render, name, isDeprecated } = useCanvasNode();
 const menuOpen = defineModel<boolean>('menuOpen', { default: false });
-const menuActions = useContextMenuItems(
+const menuActions = useCanvasMenuItems(
 	computed(() => [id.value]),
 	undefined,
 	computed(() => !!props.readOnly),
@@ -65,16 +65,14 @@ const menuActions = useContextMenuItems(
 const menuItems = computed(() =>
 	menuOpen.value
 		? menuActions.value.map(
-				(
-					item,
-				): DropdownMenuItemProps<ContextMenuAction, ActionDropdownItem<ContextMenuAction>> => ({
+				(item): DropdownMenuItemProps<CanvasMenuAction, ActionDropdownItem<CanvasMenuAction>> => ({
 					id: item.id,
 					label: item.label,
 					icon: item.icon ? { type: 'icon', value: item.icon } : undefined,
 					iconSize: 'medium',
 					disabled: item.disabled,
 					divided: item.divided,
-					testId: `context-menu-item-${item.id}`,
+					testId: `canvas-node-menu-item-${item.id}`,
 					suppressCloseAutoFocus: isFocusHandoffAction(item.id),
 					data: item,
 				}),

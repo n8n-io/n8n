@@ -23,7 +23,7 @@ import CanvasHandleRenderer from '../handles/CanvasHandleRenderer.vue';
 import { useNodeConnections } from '@/app/composables/useNodeConnections';
 import { CanvasNodeKey } from '@/app/constants';
 import { injectCanvasRenderData } from '@/features/workflows/canvas/canvas.utils';
-import type { ContextMenuAction } from '@/features/shared/contextMenu/composables/useContextMenuItems';
+import type { CanvasMenuAction } from '@/features/workflows/canvas/composables/useCanvasMenuItems';
 import type { NodeProps, XYPosition } from '@vue-flow/core';
 import { Position } from '@vue-flow/core';
 import { useCanvas } from '../../../composables/useCanvas';
@@ -64,7 +64,7 @@ const emit = defineEmits<{
 	activate: [id: string, event?: MouseEvent];
 	deactivate: [id: string];
 	'open:contextmenu': [id: string, event: MouseEvent, source: 'node-right-click'];
-	'menu:action': [action: ContextMenuAction, nodeIds: string[]];
+	'menu:action': [action: CanvasMenuAction, nodeIds: string[]];
 	update: [id: string, parameters: Record<string, unknown>];
 	'update:inputs': [id: string];
 	'update:outputs': [id: string];
@@ -275,7 +275,7 @@ function onDeactivate() {
 	emit('deactivate', props.id);
 }
 
-function onToolbarMenuAction(action: ContextMenuAction) {
+function onToolbarMenuAction(action: CanvasMenuAction) {
 	emit('menu:action', action, [props.id]);
 }
 
