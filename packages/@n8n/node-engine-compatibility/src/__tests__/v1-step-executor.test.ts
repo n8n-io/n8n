@@ -983,6 +983,7 @@ describe('sub-workflows', () => {
 		graph: subWorkflowGraph,
 		workflow: { id: 'sub-workflow', name: 'Sub-workflow' },
 		triggerOutputs: [[{ json: { a: 1 } }]],
+		resolveErrorWorkflowOnFailure: true,
 	};
 	const input = items({ a: 1 }, { a: 2 });
 	const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -1040,6 +1041,24 @@ describe('sub-workflows', () => {
 			],
 		});
 	});
+
+	it.each([true, false])(
+		'passes resolveErrorWorkflowOnFailure %s from the host into the declaration',
+		async (resolveErrorWorkflowOnFailure) => {
+			const { graph, executor } = executorWith('test.runsSubWorkflow', {
+				resolveSubWorkflow: vi
+					.fn()
+					.mockResolvedValue({ ...resolved, resolveErrorWorkflowOnFailure }),
+			});
+
+			const result = await executor.execute(stepRequest(graph, 'n', input));
+
+			// Read through the engine's declaration type, so a renamed field fails to compile.
+			expect(result.subExecution?.resolveErrorWorkflowOnFailure).toBe(
+				resolveErrorWorkflowOnFailure,
+			);
+		},
+	);
 
 	it('starts a fire-and-forget call as a detached sub-execution and keeps the node outputs', async () => {
 		const { graph, executor } = executorWith('test.firesSubWorkflow');

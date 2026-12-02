@@ -1,6 +1,6 @@
 {
   "name": "@n8n/frontend-module-roles",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "main": "src/index.ts",
   "exports": {
@@ -31,7 +31,6 @@
     "@n8n/stores": "workspace:*",
     "@vueuse/core": "catalog:frontend",
     "dateformat": "^3.0.3",
-    "element-plus": "catalog:frontend",
     "lodash": "catalog:",
     "pinia": "catalog:frontend",
     "vue": "catalog:frontend",

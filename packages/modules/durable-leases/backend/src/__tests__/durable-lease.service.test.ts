@@ -22,6 +22,7 @@ describe('DurableLeaseService', () => {
 	const validTimings = {
 		leaseSeconds: 20,
 		renewSeconds: 5,
+		renewJitterRatio: 0.1,
 		marginSeconds: 5,
 		claimPollMs: 2000,
 		claimPollJitterRatio: 0.2,
@@ -130,8 +131,8 @@ describe('DurableLeaseService', () => {
 
 	it.each([
 		[
-			'a claim poll longer than the renewal interval',
-			{ claimPollMs: 5001 },
+			'a longest claim poll wait above the shortest renewal wait',
+			{ claimPollMs: 3751 },
 			'N8N_LEASES_CLAIM_POLL_MS',
 		],
 		[
@@ -145,7 +146,11 @@ describe('DurableLeaseService', () => {
 	});
 
 	it.each([
-		['a claim poll equal to the renewal interval', { claimPollMs: 5000 }],
+		['a longest claim poll wait equal to the shortest renewal wait', { claimPollMs: 3750 }],
+		[
+			'a claim poll equal to the renewal interval when neither wait varies',
+			{ claimPollMs: 5000, claimPollJitterRatio: 0, renewJitterRatio: 0 },
+		],
 		[
 			'a backoff base equal to the backoff maximum',
 			{ backoffBaseSeconds: 300, backoffMaxSeconds: 300 },

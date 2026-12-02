@@ -5,7 +5,7 @@ import { AI_GATEWAY_MANAGED_TAG, isCredentialAgentIntegration } from '@n8n/api-t
 import { CredentialsFinderService } from '@n8n/backend-services';
 import { Logger } from '@n8n/backend-common';
 import { WorkflowRepository, type User } from '@n8n/db';
-import { OnShutdown } from '@n8n/decorators';
+import { OnPubSubEvent, OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { NotFoundError, UnexpectedError, UserError } from '@n8n/errors';
 
@@ -46,6 +46,12 @@ export interface OpenSimulationInput {
 	testRunRequested?: boolean;
 }
 
+/**
+ * The longest time held actions keep a session past its idle time, counted from when the session
+ * opened. After it, an idle session expires and its held actions are lost.
+ */
+export const HELD_ACTIONS_MAX_SESSION_LIFETIME_MS = 4 * Time.hours.toMilliseconds;
+
 /** Decides whether a draft run is a test run. A marked test chat stays one, also with the flag off. */
 @Service()
 export class SimulationSessionService {
@@ -57,6 +63,11 @@ export class SimulationSessionService {
 		(expired) => {
 			void this.closeWorld(expired.session);
 		},
+		// The held actions exist only in the session, so it stays until they are committed.
+		// The cap stops an abandoned chat from keeping its world open for ever.
+		(cached) =>
+			cached.session.hasPendingHeldActions() &&
+			Date.now() - cached.createdAt < HELD_ACTIONS_MAX_SESSION_LIFETIME_MS,
 	);
 
 	private readonly opening = new Map<string, Promise<SimulationSession | undefined>>();
@@ -73,6 +84,39 @@ export class SimulationSessionService {
 		private readonly chatIntegrations: ChatIntegrationRegistry,
 		private readonly credentialsFinder: CredentialsFinderService,
 	) {}
+
+	/**
+	 * Returns the active simulation session bound to this owner, project, agent, and test chat.
+	 * Returns nothing when the test chat was removed or the connections of the draft changed,
+	 * so the held actions of that world cannot run.
+	 */
+	async getSession(params: SessionOwner): Promise<SimulationSession | undefined> {
+		const key = sessionKey(params);
+		const cached = this.sessions.get(key);
+		if (!cached) return undefined;
+		const valid = await this.isStillValid(params, cached);
+		// A new turn can replace the entry during the lookups. Its world is not the one read here.
+		if (this.sessions.get(key) !== cached) return undefined;
+		if (!valid) {
+			this.dropSession(key, cached);
+			return undefined;
+		}
+		this.sessions.touch(key);
+		return cached.session;
+	}
+
+	/** The checks of each turn: the thread keeps its marker and the connections did not change. */
+	private async isStillValid(params: SessionOwner, cached: CachedSession): Promise<boolean> {
+		if (
+			cached.marked &&
+			!(await this.threadRepository.findTestChatState(params.testChatId))?.testChat
+		) {
+			return false;
+		}
+		if (cached.bindingDigest === undefined) return true;
+		const { config } = await this.describeAgent(params.agentId, params.projectId);
+		return (await this.bindingFor(config, params.user)).digest === cached.bindingDigest;
+	}
 
 	async openForDraftRun(input: OpenSimulationInput): Promise<SimulationSession | undefined> {
 		const key = sessionKey(input);
@@ -290,6 +334,7 @@ export class SimulationSessionService {
 			// The binding stays in this process. The backend never receives it.
 			...(binding ? { bindingDigest: binding.digest } : {}),
 			marked,
+			createdAt: Date.now(),
 		};
 		this.sessions.set(sessionKey(input), entry);
 		return session;
@@ -298,6 +343,28 @@ export class SimulationSessionService {
 	/** Testability of each tool, before the run starts. */
 	async describeTools(agentId: string, projectId: string): Promise<ToolTestCapability[]> {
 		return await this.capabilitiesFor(await this.describeAgent(agentId, projectId));
+	}
+
+	/**
+	 * Drops the cached simulation session for a test chat and closes its backend world. Another
+	 * main can hold the world of the chat, so the reset route also relays the reset to them.
+	 */
+	@OnPubSubEvent('reset-agent-test-run', { instanceType: 'main' })
+	resetForTestChat(input: {
+		userId: string;
+		projectId: string;
+		agentId: string;
+		testChatId: string;
+	}): void {
+		const key = sessionKeyFromIds(input);
+		const drop = () => {
+			const cached = this.sessions.get(key);
+			if (cached) this.dropSession(key, cached);
+		};
+		drop();
+		// An open that still runs caches its world after this call, so that world goes too.
+		const opening = this.opening.get(key);
+		if (opening) void opening.then(drop, () => undefined);
 	}
 
 	private async describeAgent(agentId: string, projectId: string): Promise<DescribedAgent> {
@@ -398,8 +465,7 @@ export class SimulationSessionService {
 		const workflows = await findWorkflowToolWorkflows(this.workflowRepository, refs, projectId);
 		for (const ref of refs) {
 			const workflow = workflows.get(ref.workflowId ?? ref.workflow);
-			// Draft runs start workflow tools in manual mode.
-			const gap = workflow ? instrumentedRunGap(workflow, 'manual') : undefined;
+			const gap = workflow ? instrumentedRunGap(workflow) : undefined;
 			if (gap) gaps.set(sanitizeToolName(ref.name ?? ref.workflow), gap);
 		}
 		return gaps;
@@ -494,6 +560,8 @@ interface CachedSession {
 	bindingDigest?: string;
 	/** True after this session stored the test chat marker of its thread. */
 	marked: boolean;
+	/** When the session opened, in milliseconds since the epoch. */
+	createdAt: number;
 }
 
 interface DescribedAgent {
@@ -503,9 +571,20 @@ interface DescribedAgent {
 	hostGaps: Map<string, string>;
 }
 
+type SessionOwner = Pick<OpenSimulationInput, 'user' | 'projectId' | 'agentId' | 'testChatId'>;
+
 /** A session belongs to one chat of one agent and user, so a reused chat ID never shares a world. */
-function sessionKey({ user, projectId, agentId, testChatId }: OpenSimulationInput): string {
-	return `${user.id}:${projectId}:${agentId}:${testChatId}`;
+function sessionKey({ user, projectId, agentId, testChatId }: SessionOwner): string {
+	return sessionKeyFromIds({ userId: user.id, projectId, agentId, testChatId });
+}
+
+function sessionKeyFromIds(params: {
+	userId: string;
+	projectId: string;
+	agentId: string;
+	testChatId: string;
+}): string {
+	return `${params.userId}:${params.projectId}:${params.agentId}:${params.testChatId}`;
 }
 
 /**

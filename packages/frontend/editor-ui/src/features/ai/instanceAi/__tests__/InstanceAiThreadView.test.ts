@@ -9,6 +9,7 @@ import { mock } from 'vitest-mock-extended';
 import type {
 	AgentEvalVerdict,
 	InstanceAiAgentNode,
+	InstanceAiConfirmation,
 	InstanceAiHandoffContext,
 	SkillDetail,
 } from '@n8n/api-types';
@@ -108,9 +109,13 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 }));
 
 const trackCanvasRendered = vi.fn();
-vi.mock('@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewTelemetry', () => ({
-	useDraftWorkflowPreviewTelemetry: () => ({ trackCanvasRendered }),
-}));
+vi.mock(
+	'@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewTelemetry',
+	async (importOriginal) => ({
+		...(await importOriginal()),
+		useDraftWorkflowPreviewTelemetry: () => ({ trackCanvasRendered }),
+	}),
+);
 
 vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showError: showErrorSpy, showMessage: showMessageSpy }),
@@ -2945,7 +2950,9 @@ describe('InstanceAiThreadView', () => {
 			] as typeof thread.messages;
 		}
 
-		function pendingConfirmation(confirmation: { requestId: string; inputType?: string }) {
+		function pendingConfirmation(
+			confirmation: Pick<InstanceAiConfirmation, 'requestId'> & Partial<InstanceAiConfirmation>,
+		) {
 			return {
 				messageId: 'msg-run',
 				agentNode: { agentId: 'agent-root', role: 'orchestrator' },
@@ -3060,6 +3067,44 @@ describe('InstanceAiThreadView', () => {
 
 			expect(await findByTestId('instance-ai-canvas-waiting-pill')).toHaveTextContent(
 				'Waiting for your answer in the chat',
+			);
+		});
+
+		it('asks for the setup while a setup card waits for the user', async () => {
+			mockedStore(usePostHog).getVariant.mockImplementation((name) =>
+				name === INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_EXPERIMENT.name ? 'variant' : undefined,
+			);
+			const { findByTestId } = renderView({ props: { threadId: 'thread-1' } });
+			thread.isStreaming = true;
+			stageNewWorkflow();
+
+			thread.pendingConfirmations = [
+				pendingConfirmation({
+					requestId: 'req-setup',
+					setupRequests: [
+						{
+							node: {
+								id: 'slack',
+								name: 'Slack',
+								type: 'n8n-nodes-base.slack',
+								typeVersion: 2,
+								parameters: {},
+								position: [0, 0],
+							},
+							isTrigger: false,
+						},
+					],
+				}),
+				pendingConfirmation({
+					requestId: 'req-credentials',
+					credentialRequests: [],
+					credentialFlow: { stage: 'generic' },
+				}),
+			] as unknown as ThreadRuntime['pendingConfirmations'];
+			thread.isAwaitingUserInput = true;
+
+			expect(await findByTestId('instance-ai-canvas-waiting-pill')).toHaveTextContent(
+				'Waiting for your setup in the chat',
 			);
 		});
 
