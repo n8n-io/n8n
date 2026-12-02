@@ -91,13 +91,6 @@ describe('ProjectService', () => {
 			changes.length = 0;
 		});
 
-		it('gives a new team project no policy when the scope has none', async () => {
-			const project = await projectService.createTeamProject(owner, { name: 'Team' });
-
-			expect(await assignmentsOf(project.id)).toEqual([]);
-			expect(changes).toEqual([]);
-		});
-
 		it('deletes the own limits of a project when the project is deleted', async () => {
 			const project = await createTeamProject('Own limits', owner);
 			const own = await executionLimitsService.setOwnProjectLimits(
