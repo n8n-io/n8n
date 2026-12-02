@@ -861,7 +861,7 @@ describe('step kinds and workflow_step_round (integration)', () => {
 			});
 
 			await expect(stepStore().recordRuns(step, { round: 0, runs })).rejects.toThrow(
-				'uniq_workflow_step_execution_declared_key',
+				'uniq_workflow_step_execution_recorded_key',
 			);
 
 			expect((await recordedRows(step.id)).map(({ nodeId }) => nodeId)).toEqual(['other']);
