@@ -176,6 +176,16 @@ watch(
 	},
 );
 
+// The module settings load once at sign-in. Reload them when the screen offers Gateway credits,
+// so the warning shows the daily limit that applies now. On a failure, the loaded limit stays.
+watch(
+	() => availableScopes.value.includes(MCP_GATEWAY_TOKEN_SCOPE),
+	(offered) => {
+		if (offered) void settingsStore.getModuleSettings().catch(() => {});
+	},
+	{ immediate: true },
+);
+
 // Preselect the user's previous grant for this client so re-consent respects
 // their earlier decision; first-time consents default to everything grantable.
 watch(

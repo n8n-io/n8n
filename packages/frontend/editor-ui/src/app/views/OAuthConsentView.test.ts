@@ -752,10 +752,39 @@ describe('OAuthConsentView', () => {
 				scopes: ['workflow:read', 'aiGateway:token'],
 			};
 
+			let settingsStore: ReturnType<typeof mockedStore<typeof useSettingsStore>>;
+
 			beforeEach(() => {
-				mockedStore(useSettingsStore).moduleSettings = {
+				settingsStore = mockedStore(useSettingsStore);
+				settingsStore.moduleSettings = {
 					mcp: { gatewayCreditsDailyLimitUsd: 5 },
 				} as ReturnType<typeof useSettingsStore>['moduleSettings'];
+				settingsStore.getModuleSettings.mockResolvedValue(undefined);
+			});
+
+			it('reloads the module settings, so the warning shows the current daily limit', async () => {
+				settingsStore.getModuleSettings.mockImplementation(async () => {
+					settingsStore.moduleSettings = {
+						mcp: { gatewayCreditsDailyLimitUsd: 12 },
+					} as ReturnType<typeof useSettingsStore>['moduleSettings'];
+				});
+				useDetails(gatewayDetails);
+
+				const { getByTestId } = renderComponent();
+				await waitAllPromises();
+
+				expect(settingsStore.getModuleSettings).toHaveBeenCalled();
+				expect(getByTestId('consent-gateway-credits-warning')).toHaveTextContent(
+					'up to $12 each day',
+				);
+			});
+
+			it('does not reload the module settings when Gateway credits are not offered', async () => {
+				const { queryByTestId } = renderComponent();
+				await waitAllPromises();
+
+				expect(queryByTestId('consent-gateway-credits-warning')).toBeNull();
+				expect(settingsStore.getModuleSettings).not.toHaveBeenCalled();
 			});
 
 			const useDetails = (details: ConsentDetailsPicker) => {
