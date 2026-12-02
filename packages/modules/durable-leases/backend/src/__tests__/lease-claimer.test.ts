@@ -446,6 +446,31 @@ describe('LeaseClaimer', () => {
 			expect(leases.releaseIfStillHeld).toHaveBeenCalledTimes(2);
 		});
 
+		it('waits for a running claim round before it resolves', async () => {
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+			let commit!: () => void;
+			txRunner.run.mockImplementationOnce(async (_ctx, fn) => {
+				const result = await fn(txCtx);
+				await new Promise<void>((resolve) => (commit = resolve));
+				return result;
+			});
+			await startAndPoll();
+
+			let stopped = false;
+			const stopping = claimer.stop().then(() => {
+				stopped = true;
+			});
+			await vi.advanceTimersByTimeAsync(0);
+			expect(stopped).toBe(false);
+
+			commit();
+			await stopping;
+
+			expect(stopped).toBe(true);
+			expect(hold).not.toHaveBeenCalled();
+		});
+
 		it('stops polling', async () => {
 			await startAndPoll();
 			await claimer.stop();
