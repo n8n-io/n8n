@@ -27,19 +27,19 @@ export type SimulationStatus =
 	| 'error';
 
 interface ChatPanelHandle {
-	messages: unknown[];
+	messages: readonly unknown[];
 	isBusy: boolean;
 	isAwaitingUserAnswer: boolean;
 	sendHostMessage: (text: string) => Promise<'sent' | 'busy' | 'rejected'>;
 }
 
-function userMessages(messages: unknown[]): Array<Record<string, unknown>> {
+function userMessages(messages: readonly unknown[]): Array<Record<string, unknown>> {
 	return messages.filter(
 		(message): message is Record<string, unknown> => isRecord(message) && message.role === 'user',
 	);
 }
 
-function toTranscript(messages: unknown[]) {
+function toTranscript(messages: readonly unknown[]) {
 	const transcript: Array<{ role: 'user' | 'agent'; text: string }> = [];
 	for (const message of messages) {
 		if (!isRecord(message) || typeof message.content !== 'string' || !message.content.trim()) {

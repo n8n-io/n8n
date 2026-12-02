@@ -372,8 +372,10 @@ defineExpose({ focusInput, getConversationMarkdown, clearBudgetStops });
 						</template>
 					</AgentChatEmptyState>
 				</template>
-				<template v-if="simulationBanner" #above-input>
+				<template v-if="simulationBanner || $slots['above-input']" #above-input>
+					<slot v-if="$slots['above-input']" name="above-input" />
 					<N8nCallout
+						v-if="simulationBanner"
 						:theme="simulationBanner.theme"
 						data-test-id="agent-simulation-banner"
 						:data-simulation-status="simulationStatus"
@@ -427,9 +429,6 @@ defineExpose({ focusInput, getConversationMarkdown, clearBudgetStops });
 						:agent-id="agentId"
 						data-test-id="agent-simulation-tool-calls"
 					/>
-				</template>
-				<template v-if="$slots['above-input']" #above-input>
-					<slot name="above-input" />
 				</template>
 				<template v-if="$slots['composer-start']" #composer-start>
 					<slot name="composer-start" />
