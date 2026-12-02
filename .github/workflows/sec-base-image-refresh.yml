@@ -4,9 +4,10 @@ name: 'Security: Base Image Refresh'
 # images, and opens the pin PRs. See .github/scripts/docker/base-image-candidates.mjs.
 
 on:
-  # Monday to Friday, so no PR or alert waits over the weekend.
+  # Monday to Friday, so no PR or alert waits over the weekend. 06:00 UTC is
+  # 07:00 in Berlin in winter (CET) and 08:00 in summer (CEST).
   schedule:
-    - cron: '0 2 * * 1-5'
+    - cron: '0 6 * * 1-5'
   # Master published our own images, so the next pin PR of a chain is due.
   workflow_run:
     workflows: ['Build: Base Image', 'Build: Node PC Image']
@@ -97,6 +98,8 @@ jobs:
       - name: Find candidate digests
         env:
           EVENT: ${{ github.event_name }}
+          # Reads the DHI log on GitHub when a DHI signature has no Rekor entry.
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           args=(--out base-image-candidates.json --earlier earlier-candidates)
           if [ "$EVENT" = workflow_dispatch ]; then args+=(--skip-gate); fi
