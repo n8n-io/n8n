@@ -11,7 +11,8 @@ import { createResultError, createResultOk, type Result } from '@n8n/utils/resul
 import { setAllWorkflowExecutionMetadata } from 'n8n-core';
 import type { IDataObject } from 'n8n-workflow';
 
-/** The max size of a result file that the code daemon sends inline. */
+// TODO(CET-1335): download a result that is larger than this size.
+/** The max size of a result file that n8n asks the code daemon to send inline. */
 export const MAX_INLINE_RESULT_BYTES = 1024 * 1024;
 
 export class CodeTaskResultTooLargeError extends UserError {
