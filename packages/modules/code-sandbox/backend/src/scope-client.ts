@@ -87,20 +87,18 @@ export class ScopeClient {
 
 	/** Deletes the sandboxes of the scope. A failed delete is ignored, because the sandbox service expires idle sandboxes. */
 	private async releaseScope(scopeKey: ScopeKey, options: SandboxOptions) {
+		// All shard names get a delete, also the unused ones. To track the used shards needs
+		// more state, and a missed name leaves a sandbox behind.
 		const names = Array.from({ length: MAX_SANDBOXES_PER_SCOPE }, (_, shard) =>
 			this.sandboxName(scopeKey, options, shard),
 		);
-		await Promise.allSettled(names.map(async (name) => await this.deleteSandbox(name)));
+		await Promise.allSettled(names.map(async (name) => await this.deleteSandboxes(name)));
 		this.lastShards.delete(scopeKey.value);
 	}
 
-	private async deleteSandbox(name: string) {
-		const sandboxId = this.sandboxIds.get(name);
-
-		if (sandboxId !== undefined) {
-			this.sandboxIds.delete(name);
-			await this.client.deleteSandbox(sandboxId);
-		}
+	private async deleteSandboxes(name: string) {
+		this.sandboxIds.delete(name);
+		await this.client.deleteSandboxesByName(name);
 	}
 
 	private async runOnShard(

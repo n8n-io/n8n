@@ -5,6 +5,42 @@ import { CodeSandboxClient } from '../code-sandbox-client';
 import { CodeTaskOutcomeUnknownError } from '../task-outcome';
 import { MAX_INLINE_RESULT_BYTES } from '../task-result';
 
+describe('CodeSandboxClient deletes', () => {
+	const config = { url: 'http://sandbox', apiKey: 'key' } as CodeSandboxConfig;
+
+	afterEach(() => vi.restoreAllMocks());
+
+	it('deletes a code sandbox by id', async () => {
+		const deleteCodeSandbox = vi
+			.spyOn(SandboxClient.prototype, 'deleteCodeSandbox')
+			.mockResolvedValue();
+
+		await new CodeSandboxClient(config).deleteSandbox('sbx');
+
+		expect(deleteCodeSandbox).toHaveBeenCalledExactlyOnceWith('sbx');
+	});
+
+	it('deletes the code sandboxes of a name', async () => {
+		const deleteCodeSandboxByName = vi
+			.spyOn(SandboxClient.prototype, 'deleteCodeSandboxByName')
+			.mockResolvedValue();
+
+		await new CodeSandboxClient(config).deleteSandboxesByName('scope-1');
+
+		expect(deleteCodeSandboxByName).toHaveBeenCalledExactlyOnceWith('scope-1');
+	});
+
+	it('passes on a failed delete', async () => {
+		const badGateway = new SandboxServiceError('runner did not delete the sandbox', 502);
+		vi.spyOn(SandboxClient.prototype, 'deleteCodeSandbox').mockRejectedValue(badGateway);
+		vi.spyOn(SandboxClient.prototype, 'deleteCodeSandboxByName').mockRejectedValue(badGateway);
+		const client = new CodeSandboxClient(config);
+
+		await expect(client.deleteSandbox('sbx')).rejects.toBe(badGateway);
+		await expect(client.deleteSandboxesByName('scope-1')).rejects.toBe(badGateway);
+	});
+});
+
 describe('CodeSandboxClient.runTask', () => {
 	const config = {
 		url: 'http://sandbox',

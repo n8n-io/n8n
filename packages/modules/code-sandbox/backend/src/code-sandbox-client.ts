@@ -27,8 +27,14 @@ export class CodeSandboxClient {
 		return await this.client.createCodeSandbox(options);
 	}
 
+	/** Deletes the sandbox and stops its tasks. A sandbox that does not exist is a success. */
 	async deleteSandbox(sandboxId: string): Promise<void> {
-		await this.client.deleteSandbox(sandboxId);
+		await this.client.deleteCodeSandbox(sandboxId);
+	}
+
+	/** Deletes all sandboxes of the name, draining ones too, and stops their tasks. A name with no sandbox is a success. */
+	async deleteSandboxesByName(name: string): Promise<void> {
+		await this.client.deleteCodeSandboxByName(name);
 	}
 
 	async runTask(
