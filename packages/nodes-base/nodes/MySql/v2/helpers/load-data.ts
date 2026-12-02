@@ -81,19 +81,26 @@ const LOCAL_INFILE_OFF = new Set([3948, 1148, 4166]);
 
 // LOAD DATA reads a BIT field as bytes, so 1 would be stored as 0x31.
 // A BIT column therefore gets its field through a variable and a CAST.
+// The text '1' then also loads as the number 1, where INSERT stores the byte 0x31.
+// information_schema, not SHOW COLUMNS: a user with only INSERT rights can read it.
 async function findBitColumns(
 	connection: Mysql2PoolConnection,
 	{ table, columns }: LoadDataRequest,
 ): Promise<Set<string>> {
+	// The same parts as escapeSqlIdentifier, without the quotes
+	const parts = (table.match(/(`(?:[^`]|``)*`|[^.`]+)/g) ?? []).map((part) => {
+		const name = part.trim();
+		return name.startsWith('`') && name.endsWith('`')
+			? name.slice(1, -1).replace(/``/g, '`')
+			: name;
+	});
 	const [rows] = await connection.query<RowDataPacket[]>(
-		`SHOW COLUMNS FROM ${escapeSqlIdentifier(table)}`,
+		"SELECT COLUMN_NAME AS name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = COALESCE(?, DATABASE()) AND TABLE_NAME = ? AND DATA_TYPE = 'bit'",
+		[parts.length > 1 ? parts.at(-2) : null, parts.at(-1)],
 	);
-	const bit = new Set(
-		rows
-			.filter(({ Type }) => /^bit\b/i.test(String(Type)))
-			.map(({ Field }) => String(Field).toLowerCase()),
-	);
-	return new Set(columns.filter((column) => bit.has(column.toLowerCase())));
+	const bit = new Set(rows.map(({ name }) => String(name).toLowerCase()));
+	// escapeSqlIdentifier trims the name, so the match trims it too
+	return new Set(columns.filter((column) => bit.has(column.trim().toLowerCase())));
 }
 
 // Hex literals keep the same meaning when the session has NO_BACKSLASH_ESCAPES
@@ -174,6 +181,7 @@ export async function loadData(
 		const bitColumns = await findBitColumns(connection, request);
 		// A strict INSERT accepts Notes (for example DECIMAL rounding). Without them, the server
 		// counts only warnings and errors, so the check below holds beyond max_error_count.
+		// No reset: the router ends the pool after this one operation.
 		try {
 			await connection.query('SET SESSION sql_notes = 0');
 		} catch {

@@ -384,14 +384,19 @@ describe('MySQL Integration - Insert with LOAD DATA', () => {
 		);
 
 	// Runs Insert with LOAD DATA on or off, so a test can compare the stored values
-	const insertWith = async (useLoadData: boolean, params: IDataObject, items: IDataObject[]) =>
+	const insertWith = async (
+		useLoadData: boolean,
+		params: IDataObject,
+		items: IDataObject[],
+		skipOnConflict = false,
+	) =>
 		await router.call(
 			mockExecuteFunctions(
 				{
 					resource: 'database',
 					operation: 'insert',
 					...params,
-					options: { useLoadData, nodeVersion: 2.5 },
+					options: { useLoadData, skipOnConflict, nodeVersion: 2.5 },
 				},
 				rootCredentials(),
 				false,
@@ -535,34 +540,61 @@ describe('MySQL Integration - Insert with LOAD DATA', () => {
 		expect((await selectRows(table)).map(({ v }) => v as string).sort()).toEqual(['', 'a', 'b']);
 	});
 
-	test('stores the same BIT values as INSERT', async () => {
-		const columns = 'id INT PRIMARY KEY, f BIT(1) NULL, w BIT(8) NULL';
-		const rows = [
-			{ id: 1, f: true, w: 1 },
-			{ id: 2, f: false, w: 0 },
-			{ id: 3, f: 1, w: 255 },
-			{ id: 4, f: 0, w: true },
-			{ id: 5, f: null, w: null },
-		];
-		const stored = async (useLoadData: boolean) => {
-			const table = await createTable(columns);
-			await insertWith(useLoadData, { table, dataMode: 'autoMapInputData' }, rows);
-			const [result] = await admin.query<mysql2.RowDataPacket[]>(
-				`SELECT id, HEX(f) AS f, HEX(w) AS w FROM ${table} ORDER BY id`,
+	test.each([false, true])(
+		'stores the same BIT values as INSERT, Skip on Conflict %s',
+		async (skipOnConflict) => {
+			const columns = 'id INT PRIMARY KEY, f BIT(1) NULL, w BIT(8) NULL';
+			const rows = [
+				{ id: 1, f: true, w: 1 },
+				{ id: 2, f: false, w: 0 },
+				{ id: 3, f: 1, w: 255 },
+				{ id: 4, f: 0, w: true },
+				{ id: 5, f: null, w: null },
+			];
+			const stored = async (useLoadData: boolean) => {
+				const table = await createTable(columns);
+				await insertWith(
+					useLoadData,
+					{ table, dataMode: 'autoMapInputData' },
+					rows,
+					skipOnConflict,
+				);
+				const [result] = await admin.query<mysql2.RowDataPacket[]>(
+					`SELECT id, HEX(f) AS f, HEX(w) AS w FROM ${table} ORDER BY id`,
+				);
+				return result.map((row) => ({ ...row }));
+			};
+
+			const loaded = await stored(true);
+
+			expect(loaded).toEqual(await stored(false));
+			expect(loaded).toEqual([
+				{ id: 1, f: '1', w: '1' },
+				{ id: 2, f: '0', w: '0' },
+				{ id: 3, f: '1', w: 'FF' },
+				{ id: 4, f: '0', w: '1' },
+				{ id: 5, f: null, w: null },
+			]);
+		},
+	);
+
+	test('loads BIT values as a user with only INSERT rights', async () => {
+		const table = await createTable('id INT PRIMARY KEY, f BIT(1), w BIT(8)');
+		await admin.query("CREATE USER IF NOT EXISTS 'insert_only'@'%' IDENTIFIED BY 'insert_only'");
+		await admin.query(`GRANT INSERT ON \`${credentials.database}\`.* TO 'insert_only'@'%'`);
+		try {
+			const creds = { ...credentials, user: 'insert_only', password: 'insert_only' };
+
+			const result = await loadRows(table, [{ id: 1, f: true, w: 1 }], false, creds);
+
+			expect(result[0][0].json).toEqual({ affectedRows: 1, warnings: [] });
+			const [[row]] = await admin.query<mysql2.RowDataPacket[]>(
+				`SELECT HEX(f) AS f, HEX(w) AS w FROM ${table}`,
 			);
-			return result.map((row) => ({ ...row }));
-		};
-
-		const loaded = await stored(true);
-
-		expect(loaded).toEqual(await stored(false));
-		expect(loaded).toEqual([
-			{ id: 1, f: '1', w: '1' },
-			{ id: 2, f: '0', w: '0' },
-			{ id: 3, f: '1', w: 'FF' },
-			{ id: 4, f: '0', w: '1' },
-			{ id: 5, f: null, w: null },
-		]);
+			expect({ ...row }).toEqual({ f: '1', w: '1' });
+		} finally {
+			await admin.query("DROP USER IF EXISTS 'insert_only'@'%'");
+		}
 	});
 
 	test('stores a Manual Date value as INSERT does', async () => {
@@ -606,6 +638,17 @@ describe('MySQL Integration - Insert with LOAD DATA', () => {
 				description: expect.stringMatching(/^Warning 1366: /),
 			});
 			expect(await selectRows(table)).toEqual([]);
+		});
+
+		test('returns only the warning, not the notes, with Skip on Conflict', async () => {
+			const table = await createTable('id INT PRIMARY KEY, v DECIMAL(10,2), n INT');
+
+			const result = await loadRows(table, roundedRows(1050), true, credentials);
+
+			expect(result[0][0].json).toEqual({
+				affectedRows: 1100,
+				warnings: [expect.objectContaining({ Level: 'Warning', Code: 1366 })],
+			});
 		});
 	});
 

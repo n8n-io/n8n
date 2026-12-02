@@ -133,7 +133,7 @@ export const optionsCollection: INodeProperties = {
 			type: 'boolean',
 			default: false,
 			description:
-				'Whether to send all rows in one LOAD DATA LOCAL statement, which is faster for many rows. The server must have local_infile set to ON. With Skip on Conflict off, a row that the server skips or changes stops the load, and InnoDB tables then keep none of the rows. The output is one item with the number of inserted rows and the server warnings.',
+				'Whether to send all rows in one LOAD DATA LOCAL statement, which is faster for many rows. The server must have local_infile set to ON. With Skip on Conflict off, a skipped row or a server warning stops the load, and InnoDB tables then keep none of the rows. The output is one item with the number of inserted rows and the server warnings, without notes.',
 			displayOptions: {
 				show: {
 					'@version': [{ _cnd: { gte: 2.5 } }],

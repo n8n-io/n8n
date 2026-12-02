@@ -119,18 +119,15 @@ const warning = (Level: string, Code = 1265, Message = 'Data truncated') => ({
 	Message,
 });
 
-const SHOW_COLUMNS = 'SHOW COLUMNS FROM `orders`';
+const BIT_COLUMNS = 'BIT COLUMNS';
 const NO_NOTES = 'SET SESSION sql_notes = 0';
-const START = [SHOW_COLUMNS, NO_NOTES, 'BEGIN', 'LOAD'];
+const START = [BIT_COLUMNS, NO_NOTES, 'BEGIN', 'LOAD'];
 
 function createFakePool({
 	affectedRows = 2,
 	warningStatus = 0,
 	warnings = [] as unknown[] | Error,
-	tableColumns = [
-		{ Field: 'id', Type: 'int' },
-		{ Field: 'name', Type: 'varchar(255)' },
-	] as unknown[] | Error,
+	bitColumns = [] as unknown[] | Error,
 	noNotesError = undefined as Error | undefined,
 	loadError = undefined as Error | undefined,
 	rollbackError = undefined as Error | undefined,
@@ -138,17 +135,20 @@ function createFakePool({
 } = {}) {
 	const log: string[] = [];
 	let loadOptions: LoadOptions | undefined;
+	let bitColumnsValues: unknown[] | undefined;
 	const connection = {
 		beginTransaction: async () => {
 			log.push('BEGIN');
 		},
-		query: async (options: string | LoadOptions) => {
+		query: async (options: string | LoadOptions, values?: unknown[]) => {
+			if (typeof options === 'string' && options.includes('information_schema.COLUMNS')) {
+				log.push(BIT_COLUMNS);
+				bitColumnsValues = values;
+				if (bitColumns instanceof Error) throw bitColumns;
+				return [bitColumns];
+			}
 			if (typeof options === 'string') {
 				log.push(options);
-				if (options === SHOW_COLUMNS) {
-					if (tableColumns instanceof Error) throw tableColumns;
-					return [tableColumns];
-				}
 				if (options === NO_NOTES) {
 					if (noNotesError) throw noNotesError;
 					return [{}];
@@ -177,7 +177,12 @@ function createFakePool({
 			return connection;
 		},
 	} as unknown as Mysql2Pool;
-	return { pool, log, loadOptions: () => loadOptions };
+	return {
+		pool,
+		log,
+		loadOptions: () => loadOptions,
+		bitColumnsValues: () => bitColumnsValues,
+	};
 }
 
 const request = (skipOnConflict = false) => ({
@@ -233,8 +238,12 @@ describe('MySQL v2 / LOAD DATA / loadData', () => {
 		expect(fake.log).toEqual([...START, 'COMMIT', 'release']);
 	});
 
-	it('commits a load that has only notes', async () => {
-		const fake = createFakePool({ warningStatus: 1, warnings: [warning('Note', 1)] });
+	it('commits a load that has only notes when the server keeps reporting notes', async () => {
+		const fake = createFakePool({
+			warningStatus: 1,
+			warnings: [warning('Note', 1)],
+			noNotesError: mysqlError(1227, 'Access denied'),
+		});
 
 		expect(await load(fake)).toEqual({ affectedRows: 2, warnings: [warning('Note', 1)] });
 		expect(fake.log).toEqual([...START, 'SHOW WARNINGS', 'COMMIT', 'release']);
@@ -328,17 +337,11 @@ describe('MySQL v2 / LOAD DATA / loadData', () => {
 	});
 
 	it('loads a BIT column through a variable and a CAST, whatever the case of its name', async () => {
-		const fake = createFakePool({
-			tableColumns: [
-				{ Field: 'id', Type: 'int' },
-				{ Field: 'flag', Type: 'bit(1)' },
-				{ Field: 'name', Type: 'varchar(255)' },
-			],
-		});
+		const fake = createFakePool({ bitColumns: [{ name: 'flag' }] });
 
 		await loadData.call(context(), fake.pool, {
 			...request(),
-			columns: ['id', 'FLAG', 'name'],
+			columns: ['id', ' FLAG', 'name'],
 			rows: [[1, true, 'a']],
 		});
 
@@ -354,15 +357,24 @@ describe('MySQL v2 / LOAD DATA / loadData', () => {
 		expect(fake.log).toEqual([...START, 'COMMIT', 'release']);
 	});
 
-	it('releases the connection and starts no load when the table cannot be read', async () => {
-		const fake = createFakePool({
-			tableColumns: mysqlError(1146, "Table 'n8n.orders' doesn't exist", {
-				code: 'ER_NO_SUCH_TABLE',
-			}),
-		});
+	it.each([
+		['orders', [null, 'orders']],
+		['`shop`.`orders`', ['shop', 'orders']],
+		['shop.orders', ['shop', 'orders']],
+		['`my ``db```.`my table`', ['my `db`', 'my table']],
+	])('looks up the BIT columns of %s by database and table name', async (table, values) => {
+		const fake = createFakePool();
 
-		expect((await loadError(fake)).message).toBe("Table 'n8n.orders' doesn't exist");
-		expect(fake.log).toEqual([SHOW_COLUMNS, 'ROLLBACK', 'release']);
+		await loadData.call(context(), fake.pool, { ...request(), table });
+
+		expect(fake.bitColumnsValues()).toEqual(values);
+	});
+
+	it('releases the connection and starts no load when the columns cannot be read', async () => {
+		const fake = createFakePool({ bitColumns: mysqlError(1146, 'No access') });
+
+		expect((await loadError(fake)).message).toBe('No access');
+		expect(fake.log).toEqual([BIT_COLUMNS, 'ROLLBACK', 'release']);
 	});
 
 	it('rolls back and releases the connection on a server error', async () => {
