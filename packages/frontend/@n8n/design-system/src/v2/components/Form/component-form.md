@@ -34,10 +34,11 @@ Rule: the field owns the space around the control. The control owns the space in
 
 ### Which field to use
 
-| Control                                                                           | Component           | Label                                                                                     |
-| --------------------------------------------------------------------------------- | ------------------- | ----------------------------------------------------------------------------------------- |
-| Input, Select, Combobox, TagsInput, Slider, Color picker, single Checkbox, Switch | `N8nFormField`      | `<label for>`. A click on the label focuses the control.                                  |
-| Radio group, checkbox group                                                       | `N8nFormFieldGroup` | Text that `aria-labelledby` points to. It names the group. Each option has its own label. |
+| Control                                                                                     | Component           | Label                                                                                     |
+| ------------------------------------------------------------------------------------------- | ------------------- | ----------------------------------------------------------------------------------------- |
+| Input, Select, Combobox, TagsInput, Color picker with a text input, single Checkbox, Switch | `N8nFormField`      | `<label for>`. A click on the label focuses the control.                                  |
+| Slider, Color picker without a text input                                                   | `N8nFormField`      | `aria-labelledby` names the control. A click on the label does not focus it.              |
+| Radio group, checkbox group                                                                 | `N8nFormFieldGroup` | Text that `aria-labelledby` points to. It names the group. Each option has its own label. |
 
 `N8nFormField` and `N8nFormFieldGroup` share one internal part for the label row, hint, error, and spacing. Do not copy this markup into each component.
 
@@ -127,7 +128,7 @@ interface FormFieldProps {
 
 - When `error` is set, the error text replaces the hint in the same position. The layout does not move.
 - `N8nFormField` only displays the error. It does not validate and does not decide when to show the error. The consumer (`N8nFormInputs`, or a screen with its own validation) passes the string.
-- The error text uses `aria-live="polite"` so screen readers announce it when it appears.
+- The control uses `aria-describedby` to announce the field error. Do not add a live region for the same error. On submit, the consumer focuses the first invalid control.
 
 **Control props (scoped slot)**
 

@@ -43,6 +43,8 @@ const slots = defineSlots<FormFieldLayoutSlots>();
 const hasError = computed(() => !!props.error);
 const hasHint = () => !hasError.value && (!!props.hint || !!slots.hint);
 const hasMessage = () => hasError.value || hasHint();
+const hasLabelRow = () =>
+	props.labelVisibility === 'visible' || !!slots['label-leading'] || !!slots['label-trailing'];
 </script>
 
 <template>
@@ -51,18 +53,11 @@ const hasMessage = () => hasError.value || hasHint();
 			$style.field,
 			orientation === 'horizontal' ? $style.horizontal : $style.vertical,
 			!hasMessage() && $style.noMessage,
+			!hasLabelRow() && $style.noLabel,
 		]"
 		:data-invalid="hasError ? '' : undefined"
 	>
-		<div
-			:class="[
-				$style.labelRow,
-				labelVisibility === 'visually-hidden' &&
-					!slots['label-leading'] &&
-					!slots['label-trailing'] &&
-					$style.labelRowHidden,
-			]"
-		>
+		<div :class="[$style.labelRow, !hasLabelRow() && $style.labelRowHidden]">
 			<span v-if="$slots['label-leading']" :class="$style.labelLeading">
 				<slot name="label-leading" />
 			</span>
@@ -86,16 +81,16 @@ const hasMessage = () => hasError.value || hasHint();
 			<N8nText v-if="hasHint()" :id="hintId" step="xs" color="text-light">
 				<slot name="hint">{{ hint }}</slot>
 			</N8nText>
-			<div aria-live="polite">
-				<N8nText v-if="hasError" :id="errorId" step="xs" color="danger">
-					<slot name="error">{{ error }}</slot>
-				</N8nText>
-			</div>
+			<N8nText v-if="hasError" :id="errorId" step="xs" color="danger">
+				<slot name="error">{{ error }}</slot>
+			</N8nText>
 		</div>
 	</div>
 </template>
 
-<style lang="css" module>
+<style lang="scss" module>
+@use '../../../css/mixins/utils';
+
 .field {
 	--form-field--gap: var(--n8n-form-field--gap, var(--spacing--3xs));
 	--form-field--column-gap: var(--n8n-form-field--column-gap, var(--spacing--md));
@@ -137,7 +132,8 @@ const hasMessage = () => hasError.value || hasHint();
 }
 
 .labelRowHidden {
-	position: absolute;
+	@include utils.utils-sr-only;
+	grid-area: auto;
 }
 
 .labelContent {
@@ -186,5 +182,17 @@ const hasMessage = () => hasError.value || hasHint();
 .horizontal.noMessage {
 	grid-template-rows: auto;
 	grid-template-areas: 'label control';
+}
+
+.noLabel {
+	grid-template-columns: minmax(0, 1fr);
+	grid-template-rows: auto;
+	grid-template-areas:
+		'control'
+		'message';
+
+	&.noMessage {
+		grid-template-areas: 'control';
+	}
 }
 </style>

@@ -91,9 +91,10 @@ describe('v2/components/FormField', () => {
 		expect(queryByText('A hint')).not.toBeInTheDocument();
 	});
 
-	it('should put the error in a polite live region', () => {
-		const { getByText } = renderField({ error: 'Name is required' });
-		expect(getByText('Name is required').closest('[aria-live="polite"]')).not.toBeNull();
+	it('should describe the error without a second live announcement', () => {
+		const { getByText, getByRole } = renderField({ error: 'Name is required' });
+		expect(getByRole('textbox')).toHaveAccessibleDescription('Name is required');
+		expect(getByText('Name is required').closest('[aria-live]')).toBeNull();
 	});
 
 	it('should prefer the hint slot over the hint prop', () => {

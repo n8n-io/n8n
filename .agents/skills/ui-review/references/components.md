@@ -27,3 +27,7 @@ Guidance on constructing, using, and building components, particularly from N8n\
 | A card or tile acts as a selector. It has its own active style and animation, and no `aria-pressed` or `aria-selected`. | Use `N8nCard` with `N8nButton`. For selection, use `N8nListbox` or `N8nRadioGroup`. |
 | Two or more components render the same buttons, selects, and dividers with copied state. | Use one renderer. Build its parts from `N8nButton`, `N8nSelect`, and `N8nCard`. |
 | A `loader` icon with `spin` prop or custom spinning animation. | Use `N8nSpinner` with `type='dots'` |
+
+## Forms
+
+Use the [form layout guide](../../../../packages/frontend/@n8n/design-system/src/v2/components/Form/component-form.md) for field labels, descriptions, validation, and spacing.
