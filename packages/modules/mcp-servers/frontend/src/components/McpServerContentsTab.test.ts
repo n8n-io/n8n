@@ -2675,8 +2675,8 @@ describe('McpServerContentsTab', () => {
 			expect(await screen.findByTestId('mcp-tool-dialog-open-agent')).toBeInTheDocument();
 			expect(screen.queryByTestId('tools-connection-modal')).not.toBeInTheDocument();
 
-			expect(screen.getByTestId('mcp-tool-dialog-cancel')).toHaveTextContent('Back');
-			await userEvent.click(screen.getByTestId('mcp-tool-dialog-cancel'));
+			expect(screen.getByTestId('mcp-tool-dialog-cancel')).toHaveTextContent('Cancel');
+			await userEvent.click(screen.getByTestId('mcp-tool-dialog-back'));
 
 			expect(await screen.findByTestId('tools-connection-modal')).toBeInTheDocument();
 			await waitFor(() =>
@@ -2684,7 +2684,7 @@ describe('McpServerContentsTab', () => {
 			);
 		});
 
-		it('shows Cancel when the tool opens from its chip', async () => {
+		it('shows no Back when the tool opens from its chip', async () => {
 			api.getMcpServer.mockResolvedValue(server([agentTool]));
 			const { findByTestId } = await render();
 
@@ -2692,6 +2692,7 @@ describe('McpServerContentsTab', () => {
 			await userEvent.click(within(row).getByTestId('mcp-tool-chip'));
 
 			expect(await screen.findByTestId('mcp-tool-dialog-cancel')).toHaveTextContent('Cancel');
+			expect(screen.queryByTestId('mcp-tool-dialog-back')).not.toBeInTheDocument();
 		});
 
 		it('hides Generate on an agent tool without the agent permissions', async () => {
