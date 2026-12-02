@@ -1282,11 +1282,11 @@ export function buildCompletedReport(
 
 /**
  * Find applied parameter values that look like a secret (e.g. a URL with
- * `?token=<key>`). The value is saved as the user typed it; the caller tells
- * the agent to move it into a credential.
+ * `?token=<key>`). The value is saved as the user typed it; the caller asks
+ * the agent to check it and move a literal secret into a credential.
  */
-// shortcut: shape-based, so an expression such as `?token={{ $json.t }}` is also
-// reported; skip expressions if that confuses the agent.
+// Shape-based, so expressions and code (`?token={{ $json.t }}`, `const token = getToken()`)
+// also match. The guidance makes the agent check each value before it acts.
 export function findParametersWithSecrets(
 	appliedParameters: Record<string, Record<string, unknown>> | undefined,
 	appliedNodeNames: string[],
@@ -1302,8 +1302,10 @@ export function findParametersWithSecrets(
 }
 
 export const SECRET_PARAMETERS_GUIDANCE =
-	'These values look like an API key or token, and the node now stores them as plain text. ' +
-	'Tell the user, and do not repeat the value. Offer to move the secret into a credential: ' +
+	'These values can contain a literal API key or token. Check each value. Ignore an expression ' +
+	'or code that only reads a secret when the workflow runs. If a value contains a literal secret, ' +
+	'tell the user that the node stores it as plain text, and do not repeat the value. ' +
+	'Offer to move the secret into a credential: ' +
 	'remove it from the parameter, set the node to use a credential (the service credential, or ' +
 	'httpQueryAuth / httpHeaderAuth for an HTTP Request node), then run setup so the user enters ' +
 	'the secret in the credential form.';
