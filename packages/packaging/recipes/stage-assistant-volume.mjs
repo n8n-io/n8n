@@ -1,9 +1,11 @@
-const { createHash } = require('node:crypto');
-const { mkdir, writeFile } = require('node:fs/promises');
-const { createRequire } = require('node:module');
-const { dirname, join, posix } = require('node:path');
+import { createHash } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { dirname, join, posix } from 'node:path';
 
-const instanceAiRequire = createRequire(join(__dirname, '../../@n8n/instance-ai/package.json'));
+const instanceAiRequire = createRequire(
+	new URL('../../@n8n/instance-ai/package.json', import.meta.url),
+);
 const { PORTABLE_WORKSPACE_ROOT } = instanceAiRequire('@n8n/agents/sandbox');
 const { buildKnowledgeBaseWorkspaceBundle } = instanceAiRequire(
 	'./dist/knowledge-base/materialize-knowledge-base',
@@ -43,7 +45,4 @@ async function main(directory) {
 	}
 }
 
-main(process.argv[2]).catch((error) => {
-	console.error(error);
-	process.exitCode = 1;
-});
+await main(process.argv[2]);

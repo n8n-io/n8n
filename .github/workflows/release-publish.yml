@@ -91,7 +91,7 @@ jobs:
           "$PNPM_HOME/pnpm" publish -r --publish-branch "$PUBLISH_BRANCH" --access public --tag "$PUBLISH_TAG" --no-git-checks
 
       - name: Stage Assistant volume inputs
-        run: node packages/packaging/recipes/stage-assistant-volume.cjs "$RUNNER_TEMP/assistant-volume-input"
+        run: node packages/packaging/recipes/stage-assistant-volume.mjs "$RUNNER_TEMP/assistant-volume-input"
         continue-on-error: true
         id: stage-assistant-volume
 

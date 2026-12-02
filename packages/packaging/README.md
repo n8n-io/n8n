@@ -29,7 +29,7 @@ Docker and uses the Linux AMD64 Node 24 image for installation and smoke testing
 ```sh
 work=$(mktemp -d)
 version=3.0.0-local
-node packages/packaging/recipes/stage-assistant-volume.cjs "$work/input"
+node packages/packaging/recipes/stage-assistant-volume.mjs "$work/input"
 node packages/packaging/cli.mjs --recipe assistant --version "$version" \
   --input "$work/input" --output "$work/output"
 ```
