@@ -53,7 +53,9 @@ export const n8nChatDescriptionKey = () =>
 
 /** The channel setup card's save button: master reads "Make available", variant C "Connect". */
 export const n8nChatConnectLabelKey = () =>
-	isVariantCNow() ? ('generic.connect' as const) : ('agents.channels.n8nChat.makeAvailable' as const);
+	isVariantCNow()
+		? ('generic.connect' as const)
+		: ('agents.channels.n8nChat.makeAvailable' as const);
 
 export const n8nChatRemoveLabelKey = () =>
 	isVariantCNow() ? ('agents.chatChip.remove' as const) : ('generic.disconnect' as const);

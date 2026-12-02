@@ -2,9 +2,7 @@ import { N8N_CHAT_INTEGRATION_TYPE, type AgentIntegrationDisconnectWarning } fro
 import { N8nButton } from '@n8n/design-system';
 import { h, readonly, ref } from 'vue';
 
-import {
-	n8nChatDescriptionKey,
-} from '../composables/useAgentsN8nChatVariantC';
+import { n8nChatDescriptionKey } from '../composables/useAgentsN8nChatVariantC';
 
 import AgentChannelDiscordSetup from '../components/AgentChannelDiscordSetup.vue';
 import AgentChannelDiscordEditView from './discord/AgentChannelDiscordEditView.vue';
