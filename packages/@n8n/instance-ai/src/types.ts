@@ -1106,10 +1106,15 @@ export interface InstanceAiNodeService {
 		polling?: boolean;
 		triggerPanel?: unknown;
 	} | null>;
-	/** List available resource/operation discriminators for a node. Null for flat nodes. */
+	/**
+	 * List the resource/operation discriminators of a node, or the operations of a node
+	 * without resources. Null for flat nodes and mode-split nodes.
+	 */
 	listDiscriminators?(
 		nodeType: string,
-	): Promise<{ resources: Array<{ name: string; operations: string[] }> } | null>;
+	): Promise<
+		{ resources: Array<{ name: string; operations: string[] }> } | { operations: string[] } | null
+	>;
 	/** Query real resources via a node's listSearch or loadOptions methods (e.g. list spreadsheets, models). */
 	exploreResources?(params: ExploreResourcesParams): Promise<ExploreResourcesResult>;
 	resolveParameterOptions?(
