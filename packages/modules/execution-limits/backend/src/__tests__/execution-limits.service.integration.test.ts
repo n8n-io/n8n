@@ -12,7 +12,6 @@ import { ExecutionLimitAuditRepository } from '../execution-limit-audit.reposito
 import { ExecutionLimitInstanceUsage } from '../execution-limit-instance-usage.entity';
 import { ExecutionLimitPolicy } from '../execution-limit-policy.entity';
 import { ExecutionLimitPolicyRepository } from '../execution-limit-policy.repository';
-import { ExecutionLimitSettingsStore } from '../execution-limit-settings.store';
 import type { ExecutionLimitsEventMap } from '../execution-limits.events';
 import { ExecutionLimitsService } from '../execution-limits.service';
 import { ExecutionLimitsSnapshot } from '../execution-limits-snapshot';
@@ -761,73 +760,6 @@ describe('ExecutionLimitsService', () => {
 			expect(
 				await Container.get(SettingsRepository).findByKey('features.executionLimits'),
 			).toBeNull();
-		});
-
-		it('locks the deleted project before it reads the policies of the project', async () => {
-			const project = await createTeamProject();
-			const repository = Container.get(ExecutionLimitPolicyRepository);
-			const lock = vi.spyOn(repository, 'lockProject');
-			const read = vi.spyOn(repository, 'findProjectPolicies');
-
-			try {
-				await Container.get(TransactionRunner).run(
-					{},
-					async (ctx) =>
-						await service.recordPolicyOfDeletedProject(project.id, USER_ID, undefined, ctx),
-				);
-
-				expect(lock).toHaveBeenCalledWith(project.id, expect.anything());
-				expect(lock.mock.invocationCallOrder[0]).toBeLessThan(read.mock.invocationCallOrder[0]);
-			} finally {
-				lock.mockRestore();
-				read.mockRestore();
-			}
-		});
-
-		it.each([
-			['an assignment', 'assign'],
-			['an unassignment', 'unassign'],
-			['own limits that are set', 'setOwn'],
-			['own limits that are removed', 'removeOwn'],
-		] as const)('locks the project before the settings row for %s', async (_, write) => {
-			const project = await createTeamProject();
-			const policyId = await insertPolicy();
-			if (write === 'removeOwn') {
-				await service.setOwnProjectLimits(
-					project.id,
-					{ periodUnit: 'month', maxExecutions: 10 },
-					USER_ID,
-				);
-			}
-			const projectLock = vi.spyOn(
-				Container.get(ExecutionLimitPolicyRepository),
-				'lockProjectsForAssignment',
-			);
-			const settingsLock = vi.spyOn(Container.get(ExecutionLimitSettingsStore), 'lockAndRead');
-			const writes = {
-				assign: async () => await service.assignPolicyToProjects(policyId, [project.id], USER_ID),
-				unassign: async () =>
-					await service.unassignPolicyFromProjects(policyId, [project.id], USER_ID),
-				setOwn: async () =>
-					await service.setOwnProjectLimits(
-						project.id,
-						{ periodUnit: 'month', maxExecutions: 10 },
-						USER_ID,
-					),
-				removeOwn: async () => await service.removeOwnProjectLimits(project.id, USER_ID),
-			};
-
-			try {
-				await writes[write]();
-
-				expect(projectLock).toHaveBeenCalledWith([project.id], expect.anything());
-				expect(projectLock.mock.invocationCallOrder[0]).toBeLessThan(
-					settingsLock.mock.invocationCallOrder[0],
-				);
-			} finally {
-				projectLock.mockRestore();
-				settingsLock.mockRestore();
-			}
 		});
 	});
 

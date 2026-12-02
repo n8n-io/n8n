@@ -52,7 +52,7 @@ beforeAll(async () => {
 });
 
 afterEach(async () => {
-	await testDb.truncate(['Settings', 'ExecutionLimitAudit']);
+	await testDb.truncate(['Settings', 'ExecutionLimitAudit', 'ProjectExecutionLimit']);
 	await instanceUsageTable().clear();
 });
 

@@ -60,8 +60,8 @@ writes yet, so these writes add no audit row and emit no event.
   instance limit is accepted later, and the policy stays as it is.
 - A new team project gets no policy.
 - A deleted policy removes its assignments.
-- A write that changes the policy of a project locks the project row before the settings
-  row. A project delete takes them in the same order, so the two cannot deadlock.
+- A project delete takes no lock when the project has no policy. Own limits that are set
+  on the project at the same moment can stay as a policy with no project. It has no effect.
 
 ## Limit check
 
