@@ -3,7 +3,7 @@ import {
 	getModelPromptCachingCapability,
 	getProviderPrefix,
 	isAzureFoundryAnthropicModel,
-	isGoogleVertexAnthropicModel,
+	resolveCapabilityProvider,
 	splitModelId,
 } from '@n8n/ai-utilities/agent-config';
 import { isRecord } from '@n8n/utils/is-record';
@@ -65,11 +65,10 @@ function isEnabledForProvider(
 
 /** Providers that speak the Anthropic Messages API (including Vertex Claude). */
 export function isAnthropicMessagesProvider(modelId: string): boolean {
-	const provider = getProviderPrefix(modelId);
+	const effectiveProvider = resolveCapabilityProvider(modelId);
 	return (
-		provider === 'anthropic' ||
-		provider === 'google-vertex-anthropic' ||
-		isGoogleVertexAnthropicModel(modelId) ||
+		effectiveProvider === 'anthropic' ||
+		effectiveProvider === 'google-vertex-anthropic' ||
 		isAzureFoundryAnthropicModel(modelId)
 	);
 }

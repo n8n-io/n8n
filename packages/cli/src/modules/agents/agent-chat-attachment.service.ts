@@ -1,8 +1,10 @@
 import {
 	isAttachmentMediaTypeSupported,
+	isMediaTypeSupportedByCapabilities,
 	MAX_AGENT_CHAT_ATTACHMENT_SIZE_BYTES,
 	type AgentSessionFile,
 	type AgentToolOutputFile,
+	type ProviderAttachmentCapabilities,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { AgentsConfig } from '@n8n/config';
@@ -564,13 +566,12 @@ export class AgentChatAttachmentService {
 	 * thread can read the file (see {@link getReadable}) when the runtime
 	 * provides one, so a fileId from another conversation, or one not granted
 	 * to a sub-agent, resolves to nothing; runs without a thread fall back to
-	 * the agent + project scope. `providerOrModelId` drives capability gating of
-	 * hydration (a `provider/model` ID lets multi-vendor providers like
-	 * `google-vertex` resolve capabilities by model family).
+	 * the agent + project scope. `target` accepts resolved attachment
+	 * capabilities, a `provider/model` ID, or a provider prefix for gating.
 	 */
 	getFileStore(
 		scope: { agentId: string; projectId: string },
-		providerOrModelId: string,
+		target: string | ProviderAttachmentCapabilities,
 	): BuiltFileStore {
 		// Hydration loads many files for each model call. Find the root thread
 		// one time for each thread. A thread never changes its parent, so the
@@ -627,7 +628,9 @@ export class AgentChatAttachmentService {
 				}
 			},
 			isMediaTypeSupported: (mediaType) =>
-				isAttachmentMediaTypeSupported(providerOrModelId, mediaType),
+				typeof target === 'string'
+					? isAttachmentMediaTypeSupported(target, mediaType)
+					: isMediaTypeSupportedByCapabilities(target, mediaType),
 		};
 	}
 }

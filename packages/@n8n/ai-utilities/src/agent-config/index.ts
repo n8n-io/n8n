@@ -6,6 +6,9 @@ export {
 	isGoogleVertexAnthropicModel,
 	isOpenRouterAnthropicModel,
 	isRoutedAnthropicModel,
+	resolveCapabilityProvider,
+	resolveModelCapabilities,
+	type ResolvedModelCapabilities,
 } from '@n8n/api-types';
 export {
 	getNativeWebSearchProviderTools,

@@ -1,6 +1,6 @@
 import type { Agent, AnthropicThinkingEffort, ModelConfig } from '@n8n/agents';
 import { isOpenAiCustomEndpoint } from '@n8n/ai-utilities/model-discovery';
-import { isGoogleVertexAnthropicModel, PROVIDER_CAPABILITIES, splitModelId } from '@n8n/api-types';
+import { resolveModelCapabilities } from '@n8n/api-types';
 
 import { resolveModelIdString, resolveModelProvider } from './model-config-identity';
 import {
@@ -44,16 +44,6 @@ function getConfiguredEffort(): AnthropicEffort | undefined {
 	return ANTHROPIC_EFFORTS.find((supported) => supported === effort);
 }
 
-function resolveThinkingProvider(
-	provider: string | undefined,
-	resolvedModelId: string,
-): string | undefined {
-	if (provider !== 'google-vertex') return provider;
-	if (isGoogleVertexAnthropicModel(resolvedModelId)) return 'google-vertex-anthropic';
-	if (splitModelId(resolvedModelId).model.startsWith('gemini-')) return 'google';
-	return provider;
-}
-
 /** An explicit effort wins over the env override and the OpenAI per-model default. */
 export function applyAgentThinking(
 	agent: Agent,
@@ -61,7 +51,8 @@ export function applyAgentThinking(
 	effort?: AnthropicThinkingEffort,
 ): void {
 	const resolvedModelId = resolveModelIdString(modelId) ?? '';
-	const provider = resolveThinkingProvider(resolveModelProvider(modelId), resolvedModelId);
+	const capabilities = resolveModelCapabilities(resolvedModelId || resolveModelProvider(modelId));
+	const provider = capabilities.effectiveProvider;
 
 	if (provider === 'openrouter') {
 		const reasoningEffort = effort ?? getConfiguredEffort();
@@ -76,7 +67,7 @@ export function applyAgentThinking(
 		return;
 	}
 
-	if (!provider || !PROVIDER_CAPABILITIES[provider]?.thinking) return;
+	if (!provider || !capabilities.thinking) return;
 
 	if (provider === 'custom') {
 		// No blanket default: env override → known-model map → omit.

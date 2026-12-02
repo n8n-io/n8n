@@ -1,5 +1,9 @@
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
-import { getProviderPrefix } from '@n8n/ai-utilities/agent-config';
+import {
+	getProviderPrefix,
+	resolveModelCapabilities,
+	type ResolvedModelCapabilities,
+} from '@n8n/ai-utilities/agent-config';
 import type { JSONSchema7 } from 'json-schema';
 import type { z } from 'zod';
 
@@ -144,6 +148,8 @@ export interface AgentSnapshot {
 	name: string;
 	/** Parsed model identifier. Both fields are null if no model has been set. */
 	model: { provider: string | null; name: string | null };
+	/** Resolved static capabilities for the configured model (family-aware for multi-vendor gateways). */
+	modelCapabilities: ResolvedModelCapabilities;
 	/** Instruction text passed to `.instructions()`, or null if not set. */
 	instructions: string | null;
 	/** Minimal description of each directly registered tool. */
@@ -826,9 +832,15 @@ export class Agent implements BuiltAgent, AgentBuilder {
 			model = { provider: null, name: null };
 		}
 
+		const modelIdForCapabilities =
+			model.provider && model.name
+				? `${model.provider}/${model.name}`
+				: (model.provider ?? undefined);
+
 		return {
 			name: this.name,
 			model,
+			modelCapabilities: resolveModelCapabilities(modelIdForCapabilities),
 			instructions: this.instructionsText ?? null,
 			tools: this.tools.map((t) => ({ name: t.name, description: t.description })),
 			hasMemory: this.memoryConfig !== undefined,

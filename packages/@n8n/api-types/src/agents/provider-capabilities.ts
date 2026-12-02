@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 
 import type { PromptCachingConfigSchema } from './agent-json-config.schema';
-import { getProviderPrefix, splitModelId } from './model-id';
+import { splitModelId } from './model-id';
 
 /**
  * Static capability map for LLM providers the agent runtime can target.
@@ -188,6 +188,24 @@ export const PROVIDER_CAPABILITIES: Record<string, ProviderCapabilities> = {
 	},
 };
 
+const DEFAULT_PROVIDER_CAPABILITIES: ProviderCapabilities = {
+	thinking: false,
+	promptCaching: false,
+	webSearch: false,
+	providerTools: [],
+	attachments: NO_ATTACHMENTS,
+};
+
+export interface ResolvedModelCapabilities extends ProviderCapabilities {
+	/**
+	 * Effective provider whose capabilities apply to this model.
+	 * Matches the model's provider prefix for direct providers, or the routed
+	 * backend family for multi-vendor gateways (for example `google-vertex/claude-*`
+	 * resolves to `google-vertex-anthropic` and `google-vertex/gemini-*` to `google`).
+	 */
+	effectiveProvider: string | undefined;
+}
+
 export function isGoogleVertexAnthropicModel(modelId: string): boolean {
 	const { provider, model } = splitModelId(modelId);
 	return provider === 'google-vertex' && model.startsWith('claude-');
@@ -218,12 +236,58 @@ export function isRoutedAnthropicModel(modelId: string): boolean {
 	);
 }
 
+/**
+ * Resolve the effective provider key for a `provider/model` ID or bare provider name.
+ * Multi-vendor gateways map each recognized model family to the provider entry
+ * that describes its underlying API; unrecognized gateway models keep their
+ * gateway key so callers fall back conservatively.
+ */
+export function resolveCapabilityProvider(
+	providerOrModelId: string | undefined,
+): string | undefined {
+	if (!providerOrModelId) return undefined;
+	const slashIndex = providerOrModelId.indexOf('/');
+	if (slashIndex === -1) return providerOrModelId;
+	const { provider, model } = splitModelId(providerOrModelId);
+	if (!provider) return undefined;
+
+	if (provider === 'google-vertex') {
+		if (model.startsWith('gemini-')) return 'google';
+		if (model.startsWith('claude-')) return 'google-vertex-anthropic';
+		if (model.startsWith('mistral-')) return 'mistral';
+		return 'google-vertex';
+	}
+
+	return provider;
+}
+
+/**
+ * Resolve the full static capability set for a `provider/model` ID or bare
+ * provider name. Multi-vendor gateways resolve by model family when possible
+ * and fall back to conservative defaults otherwise.
+ */
+export function resolveModelCapabilities(
+	providerOrModelId: string | undefined,
+): ResolvedModelCapabilities {
+	const effectiveProvider = resolveCapabilityProvider(providerOrModelId);
+	const base =
+		(effectiveProvider ? PROVIDER_CAPABILITIES[effectiveProvider] : undefined) ??
+		DEFAULT_PROVIDER_CAPABILITIES;
+	const promptCaching =
+		providerOrModelId && isRoutedAnthropicModel(providerOrModelId) ? 'ttl' : base.promptCaching;
+
+	return {
+		...base,
+		promptCaching,
+		effectiveProvider,
+	};
+}
+
 /** Cache support depends on the model when the provider routes to several vendors. */
 export function getModelPromptCachingCapability(
 	modelId: string,
 ): ProviderCapabilities['promptCaching'] {
-	if (isRoutedAnthropicModel(modelId)) return 'ttl';
-	return PROVIDER_CAPABILITIES[getProviderPrefix(modelId)]?.promptCaching ?? false;
+	return resolveModelCapabilities(modelId).promptCaching;
 }
 
 /**
@@ -234,23 +298,27 @@ export function getModelPromptCachingCapability(
 export function getProviderAttachmentCapabilities(
 	providerOrModelId: string | undefined,
 ): ProviderAttachmentCapabilities {
-	if (!providerOrModelId) return NO_ATTACHMENTS;
-	const slashIndex = providerOrModelId.indexOf('/');
-	const provider = slashIndex > 0 ? providerOrModelId.slice(0, slashIndex) : providerOrModelId;
-	if (provider === 'google-vertex' && slashIndex > 0) {
-		const model = providerOrModelId.slice(slashIndex + 1);
-		if (model.startsWith('gemini-')) return PROVIDER_CAPABILITIES.google.attachments;
-		if (model.startsWith('claude-')) {
-			return PROVIDER_CAPABILITIES['google-vertex-anthropic'].attachments;
-		}
-		if (model.startsWith('mistral-')) return PROVIDER_CAPABILITIES.mistral.attachments;
-		return NO_ATTACHMENTS;
-	}
-	return PROVIDER_CAPABILITIES[provider]?.attachments || NO_ATTACHMENTS;
+	return resolveModelCapabilities(providerOrModelId).attachments;
 }
 
 // Raster types that every provider with image support accepts. Others, such as SVG, TIFF or HEIC, make the model call fail.
 const MODEL_IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+
+/**
+ * Whether a media type is accepted as an inline file part given resolved
+ * attachment capabilities.
+ */
+export function isMediaTypeSupportedByCapabilities(
+	attachments: ProviderAttachmentCapabilities | undefined,
+	mediaType: string | undefined,
+): boolean {
+	if (!attachments || !mediaType) return false;
+	if (mediaType.startsWith('image/'))
+		return attachments.image && MODEL_IMAGE_MEDIA_TYPES.has(mediaType);
+	if (mediaType === 'application/pdf') return attachments.pdf;
+	if (mediaType.startsWith('audio/')) return attachments.audio;
+	return false;
+}
 
 /**
  * Whether a media type is accepted as an inline file part by the given
@@ -261,13 +329,10 @@ export function isAttachmentMediaTypeSupported(
 	providerOrModelId: string | undefined,
 	mediaType: string | undefined,
 ): boolean {
-	if (!mediaType) return false;
-	const attachments = getProviderAttachmentCapabilities(providerOrModelId);
-	if (mediaType.startsWith('image/'))
-		return attachments.image && MODEL_IMAGE_MEDIA_TYPES.has(mediaType);
-	if (mediaType === 'application/pdf') return attachments.pdf;
-	if (mediaType.startsWith('audio/')) return attachments.audio;
-	return false;
+	return isMediaTypeSupportedByCapabilities(
+		getProviderAttachmentCapabilities(providerOrModelId),
+		mediaType,
+	);
 }
 
 /** Build a file-input `accept` string from a provider's attachment capabilities. */

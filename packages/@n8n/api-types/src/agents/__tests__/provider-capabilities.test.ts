@@ -2,6 +2,8 @@ import {
 	acceptedMimeTypesFromCapabilities,
 	getProviderAttachmentCapabilities,
 	isAttachmentMediaTypeSupported,
+	resolveCapabilityProvider,
+	resolveModelCapabilities,
 	resolvePromptCaching,
 } from '../provider-capabilities';
 
@@ -98,5 +100,55 @@ describe('isAttachmentMediaTypeSupported', () => {
 
 		expect(isAttachmentMediaTypeSupported('google-vertex/unknown-model', 'image/png')).toBe(false);
 		expect(isAttachmentMediaTypeSupported('google-vertex', 'image/png')).toBe(false);
+	});
+});
+
+describe('resolveModelCapabilities', () => {
+	it('resolves direct providers and multi-vendor gateway models through one table', () => {
+		expect(resolveModelCapabilities('anthropic/claude-opus-5-5')).toMatchObject({
+			effectiveProvider: 'anthropic',
+			thinking: 'budgetTokens',
+			promptCaching: 'ttl',
+			attachments: { image: true, pdf: true, audio: false },
+		});
+		expect(resolveModelCapabilities('google-vertex/gemini-4-neon')).toMatchObject({
+			effectiveProvider: 'google',
+			thinking: false,
+			promptCaching: false,
+			attachments: { image: true, pdf: true, audio: true },
+		});
+		expect(resolveModelCapabilities('google-vertex/claude-opus-5-5')).toMatchObject({
+			effectiveProvider: 'google-vertex-anthropic',
+			thinking: 'budgetTokens',
+			promptCaching: 'ttl',
+			attachments: { image: true, pdf: true, audio: false },
+		});
+		expect(resolveModelCapabilities('google-vertex/mistral-medium-3')).toMatchObject({
+			effectiveProvider: 'mistral',
+			thinking: false,
+			promptCaching: false,
+			attachments: { image: true, pdf: false, audio: false },
+		});
+		expect(resolveModelCapabilities('google-vertex/meta/llama-4-maas')).toMatchObject({
+			effectiveProvider: 'google-vertex',
+			thinking: false,
+			promptCaching: false,
+			attachments: { image: false, pdf: false, audio: false },
+		});
+		expect(resolveModelCapabilities('openrouter/anthropic/claude-sonnet-4.5')).toMatchObject({
+			effectiveProvider: 'openrouter',
+			promptCaching: 'ttl',
+		});
+		expect(resolveModelCapabilities('azure-openai/anthropic/my-claude')).toMatchObject({
+			effectiveProvider: 'azure-openai',
+			promptCaching: 'ttl',
+		});
+		expect(resolveModelCapabilities(undefined)).toMatchObject({
+			effectiveProvider: undefined,
+			thinking: false,
+			promptCaching: false,
+			attachments: { image: false, pdf: false, audio: false },
+		});
+		expect(resolveCapabilityProvider('google-vertex/gemini-4-neon')).toBe('google');
 	});
 });

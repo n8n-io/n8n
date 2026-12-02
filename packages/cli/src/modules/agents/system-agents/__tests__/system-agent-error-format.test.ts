@@ -1,5 +1,5 @@
 import type { StreamChunk } from '@n8n/agents';
-import type { AgentSseEvent } from '@n8n/api-types';
+import { resolveModelCapabilities, type AgentSseEvent } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { TransactionRunner, User } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
@@ -71,7 +71,10 @@ function claim(): ClaimedAgentMessage {
 function runtimeAgent(behavior: { chunks: StreamChunk[] } | { throws: Error }) {
 	return {
 		fileStore: vi.fn(),
-		snapshot: { model: { provider: 'anthropic' } },
+		snapshot: {
+			model: { provider: 'anthropic', name: null },
+			modelCapabilities: resolveModelCapabilities('anthropic'),
+		},
 		stream: vi.fn(async () => {
 			if ('throws' in behavior) throw behavior.throws;
 			return {
