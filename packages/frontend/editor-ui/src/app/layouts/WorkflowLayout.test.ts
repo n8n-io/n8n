@@ -3,7 +3,7 @@ import { flushPromises } from '@vue/test-utils';
 import userEvent from '@testing-library/user-event';
 import { createComponentRenderer } from '@/__tests__/render';
 import WorkflowLayout from './WorkflowLayout.vue';
-import { computed, nextTick, ref, shallowRef } from 'vue';
+import { computed, nextTick, ref, shallowRef, type Ref } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import { useLogsStore } from '@/app/stores/logs.store';
 import { LOCAL_STORAGE_LOGS_PANEL_OPEN } from '@/app/constants';
@@ -271,25 +271,38 @@ describe('WorkflowLayout', () => {
 	});
 
 	describe('type load failure', () => {
-		async function setup(overrides: { isOnboardingRoute?: boolean } = {}) {
+		type Failed = { nodeTypes: boolean; credentialTypes: boolean };
+
+		async function setup(
+			overrides: {
+				isOnboardingRoute?: boolean;
+				initializeData?: (failed: Ref<Failed>) => Promise<void>;
+			} = {},
+		) {
 			const { useWorkflowInitialization } = await import(
 				'@/app/composables/useWorkflowInitialization'
 			);
 			const state = useWorkflowInitialization();
-			const failed = ref({ nodeTypes: false, credentialTypes: false });
+			const failed = ref<Failed>({ nodeTypes: false, credentialTypes: false });
+			const workflowId = ref('test-workflow-id');
 			// Like the real composable: initializeData reports the failure.
-			vi.mocked(state.initializeData).mockImplementation(async () => {
-				failed.value = { nodeTypes: true, credentialTypes: false };
-			});
+			vi.mocked(state.initializeData).mockImplementation(
+				overrides.initializeData
+					? async () => await overrides.initializeData?.(failed)
+					: async () => {
+							failed.value = { nodeTypes: true, credentialTypes: false };
+						},
+			);
 			vi.mocked(useWorkflowInitialization).mockReturnValueOnce({
 				...state,
+				workflowId: computed(() => workflowId.value),
 				isOnboardingRoute: computed(() => overrides.isOnboardingRoute ?? false),
 				failedTypeLoads: computed(() => failed.value),
 			});
 
 			const rendered = renderComponent();
 			await flushPromises();
-			return { ...rendered, state, failed, useWorkflowInitialization };
+			return { ...rendered, state, failed, workflowId, useWorkflowInitialization };
 		}
 
 		it('shows the error state in place of the workflow, and does not open it', async () => {
@@ -331,6 +344,35 @@ describe('WorkflowLayout', () => {
 			vi.mocked(state.retryTypeLoads).mockResolvedValue(false);
 
 			await userEvent.click(getByTestId('types-load-error-retry'));
+			await flushPromises();
+
+			expect(state.retryTypeLoads).toHaveBeenCalledOnce();
+			expect(getByTestId('types-load-error')).toBeInTheDocument();
+			expect(state.initializeWorkflow).not.toHaveBeenCalled();
+		});
+
+		it('opens the workflow once when the failure clears before the startup loads end', async () => {
+			const { promise: dataLoaded, resolve: endDataLoad } = Promise.withResolvers<void>();
+			const { queryByTestId, state, failed } = await setup({
+				initializeData: async (failedLoads) => {
+					failedLoads.value = { nodeTypes: false, credentialTypes: true };
+					await dataLoaded;
+				},
+			});
+
+			failed.value = { nodeTypes: false, credentialTypes: false };
+			await flushPromises();
+			endDataLoad();
+			await flushPromises();
+
+			expect(queryByTestId('types-load-error')).not.toBeInTheDocument();
+			expect(state.initializeWorkflow).toHaveBeenCalledOnce();
+		});
+
+		it('does not open another workflow while the error state shows', async () => {
+			const { getByTestId, state, workflowId } = await setup();
+
+			workflowId.value = 'other-workflow-id';
 			await flushPromises();
 
 			expect(getByTestId('types-load-error')).toBeInTheDocument();

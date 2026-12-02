@@ -60,6 +60,8 @@ const hasFailedTypeLoad = computed(
 // The onboarding route only redirects and needs no types. The route it opens shows the error.
 const showTypesLoadError = computed(() => hasFailedTypeLoad.value && !isOnboardingRoute.value);
 const isRetryingTypeLoads = ref(false);
+// Until initializeData ends, onMounted decides if the workflow opens. Then only the watcher opens it.
+const isDataInitialized = ref(false);
 
 async function onRetryTypeLoads() {
 	isRetryingTypeLoads.value = true;
@@ -80,6 +82,7 @@ onMounted(async () => {
 	pushConnectionStore.pushConnect();
 	setupPostMessages();
 	await initializeData();
+	isDataInitialized.value = true;
 	// Without the types, every node renders as unknown. The watcher below opens the workflow later.
 	if (showTypesLoadError.value) return;
 	await initializeWorkflow();
@@ -87,7 +90,7 @@ onMounted(async () => {
 
 // Opens the workflow once the types arrive, by any path: a retry, a late startup load, or another caller.
 watch(hasFailedTypeLoad, async (hasFailed, hadFailed) => {
-	if (hadFailed && !hasFailed && !isOnboardingRoute.value) {
+	if (isDataInitialized.value && hadFailed && !hasFailed && !isOnboardingRoute.value) {
 		await initializeWorkflow(true);
 	}
 });
@@ -131,17 +134,17 @@ onBeforeUnmount(() => {
 		<template v-if="!isCanvasOnly" #sidebar>
 			<AppSidebar />
 		</template>
-		<!-- Gate on a non-null document store, not just isLoading: during a load/switch the
-		provided store is briefly null (disposed before the new one is created), and NodeView's
-		strict injectNDVStore() reads throw if it mounts in that window. Mirrors WorkflowCanvasHostBody's isReady.
-		Exclude the onboarding route: it renders a redirect-only view that never provides a
-		document store and must mount so its onMounted redirect can fire. -->
 		<TypesLoadErrorState
 			v-if="showTypesLoadError"
 			:failed="failedTypeLoads"
 			:retrying="isRetryingTypeLoads"
 			@retry="onRetryTypeLoads"
 		/>
+		<!-- Gate on a non-null document store, not just isLoading: during a load/switch the
+		provided store is briefly null (disposed before the new one is created), and NodeView's
+		strict injectNDVStore() reads throw if it mounts in that window. Mirrors WorkflowCanvasHostBody's isReady.
+		Exclude the onboarding route: it renders a redirect-only view that never provides a
+		document store and must mount so its onMounted redirect can fire. -->
 		<LoadingView v-else-if="isLoading || (!currentWorkflowDocumentStore && !isOnboardingRoute)" />
 		<RouterView v-else />
 		<template v-if="layoutProps.logs" #footer>

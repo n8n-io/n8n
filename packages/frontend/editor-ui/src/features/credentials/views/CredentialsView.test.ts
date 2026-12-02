@@ -194,20 +194,22 @@ describe('CredentialsView', () => {
 			await flushPromises();
 
 			expect(credentialsStore.fetchCredentialTypes).toHaveBeenCalledTimes(1);
+			expect(credentialsStore.fetchCredentialTypes).toHaveBeenCalledWith(false);
 			expect(queryByTestId('types-load-error')).not.toBeInTheDocument();
 			expect(getByTestId('resources-list-item')).toBeVisible();
 		});
 
 		it('keeps the error state after a failed retry', async () => {
-			mockedStore(useCredentialsStore).fetchCredentialTypes.mockRejectedValue(
-				new Error('credential types'),
-			);
+			const credentialsStore = mockedStore(useCredentialsStore);
+			credentialsStore.fetchCredentialTypes.mockRejectedValue(new Error('credential types'));
 			const { getByTestId } = renderComponent();
 			await flushPromises();
+			credentialsStore.fetchCredentialTypes.mockClear();
 
 			await userEvent.click(getByTestId('types-load-error-retry'));
 			await flushPromises();
 
+			expect(credentialsStore.fetchCredentialTypes).toHaveBeenCalledTimes(1);
 			expect(getByTestId('types-load-error')).toBeInTheDocument();
 		});
 	});
