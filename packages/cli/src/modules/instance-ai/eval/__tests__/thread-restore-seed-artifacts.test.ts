@@ -1,4 +1,5 @@
 import type { LicenseState } from '@n8n/backend-common';
+import { mockInstance } from '@n8n/backend-test-utils';
 import type {
 	CredentialsRepository,
 	SharedWorkflowRepository,
@@ -11,6 +12,7 @@ import type { DataTableService } from '@n8n/backend-module-data-table';
 import { seedAgentBuilderTargetMetadata } from '@n8n/instance-ai';
 import { mock } from 'vitest-mock-extended';
 
+import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import type { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import type { FolderService } from '@/services/folder.service';
 import type { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
@@ -185,6 +187,50 @@ describe('EvalThreadRestoreService.restoreSeedArtifacts', () => {
 
 			expectNothingCreated();
 			expectNothingUndone();
+		});
+
+		describe('knowledge files', () => {
+			const knowledgeAvailability = mockInstance(KnowledgeAvailabilityService);
+			const withFiles = {
+				...seed,
+				agents: [
+					{
+						...agent,
+						knowledgeFiles: [
+							{ name: 'checkin.md', content: 'Check-in starts at 3 pm.' },
+							{ name: 'rates.csv', content: 'room,price' },
+						],
+					},
+				],
+			} as SeedArtifactsRequest;
+
+			it('refuses them as a harness limitation when file knowledge is off, before creating anything', async () => {
+				// The tools would never attach, so the run would grade an agent without its documents.
+				knowledgeAvailability.isFileKnowledgeEnabled.mockReturnValue(false);
+
+				await expect(service.restoreSeedArtifacts(withFiles, PROJECT_ID, user)).rejects.toThrow(
+					/harness limitation/,
+				);
+
+				expectNothingCreated();
+				expectNothingUndone();
+			});
+
+			it('counts the files it attached', async () => {
+				knowledgeAvailability.isFileKnowledgeEnabled.mockReturnValue(true);
+
+				const result = await service.restoreSeedArtifacts(withFiles, PROJECT_ID, user);
+
+				expect(result.knowledgeFileCount).toBe(2);
+			});
+
+			it('restores a seed without files while file knowledge is off', async () => {
+				knowledgeAvailability.isFileKnowledgeEnabled.mockReturnValue(false);
+
+				const result = await service.restoreSeedArtifacts(seed, PROJECT_ID, user);
+
+				expect(result.knowledgeFileCount).toBe(0);
+			});
 		});
 
 		it('refuses a workflow placed in an undeclared folder, before creating anything', async () => {

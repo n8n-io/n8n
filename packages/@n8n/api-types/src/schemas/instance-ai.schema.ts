@@ -3722,6 +3722,60 @@ export const instanceAiEvalAgentToolBodiesSchema = z.record(
 		.strict(),
 );
 
+/** The most knowledge files one seeded agent can carry. */
+export const INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_COUNT = 10;
+/** The largest seeded knowledge file, in UTF-8 bytes. */
+export const INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES = 200 * 1024;
+
+const SEED_KNOWLEDGE_FILE_EXTENSION = /\.(md|txt|csv)$/i;
+
+/** No path separator and no control character, so the name stays one file. */
+const isPlainFileName = (name: string) =>
+	!/[\\/]/.test(name) && [...name].every((character) => character.charCodeAt(0) >= 32);
+
+const utf8ByteLength = (value: string) => new TextEncoder().encode(value).length;
+
+/** A synthetic document attached to a seeded agent as an uploaded knowledge
+ *  file. Text only: a seed carries no binary, so a PDF cannot be seeded. */
+export const instanceAiEvalSeedKnowledgeFileSchema = z
+	.object({
+		name: z
+			.string()
+			.max(255)
+			.refine((name) => isPlainFileName(name) && SEED_KNOWLEDGE_FILE_EXTENSION.test(name), {
+				message: 'must be a plain file name ending in .md, .txt or .csv',
+			}),
+		content: z
+			.string()
+			.min(1)
+			.refine(
+				(content) => utf8ByteLength(content) <= INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES,
+				{
+					message: `is larger than ${INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES / 1024} KB`,
+				},
+			),
+	})
+	.strict();
+
+export type InstanceAiEvalSeedKnowledgeFile = z.infer<typeof instanceAiEvalSeedKnowledgeFileSchema>;
+
+const instanceAiEvalSeedKnowledgeFilesSchema = z
+	.array(instanceAiEvalSeedKnowledgeFileSchema)
+	.max(INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_COUNT)
+	.superRefine((files, ctx) => {
+		const seen = new Set<string>();
+		for (const [index, file] of files.entries()) {
+			if (seen.has(file.name)) {
+				ctx.addIssue({
+					code: z.ZodIssueCode.custom,
+					path: [index, 'name'],
+					message: `Duplicate knowledge file name "${file.name}"; an agent's files are named uniquely`,
+				});
+			}
+			seen.add(file.name);
+		}
+	});
+
 /** An agent a conversation seed references, recreated at its given id in the
  *  thread's project. `config`/`skills` are the shapes the agent's own config and
  *  skills routes return, so a seed can be authored from a fetched agent verbatim.
@@ -3736,6 +3790,10 @@ export const instanceAiEvalSeedAgentSchema = z
 		/** Custom tool bodies keyed by the ids `config.tools[]` custom refs use, as the
 		 *  agent row stores them: the key is the tool's descriptor name. */
 		tools: instanceAiEvalAgentToolBodiesSchema.optional(),
+		/** Documents attached as the agent's uploaded knowledge files, so its
+		 *  knowledge tools have something to find. Restoring them needs the agent
+		 *  sandbox and the knowledge module. */
+		knowledgeFiles: instanceAiEvalSeedKnowledgeFilesSchema.optional(),
 	})
 	// A reference the seed can't back restores an agent that is missing the
 	// capability the case grades, which reads as a build failure rather than a

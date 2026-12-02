@@ -36,6 +36,9 @@ import { randomUUID } from 'node:crypto';
 
 import { BadRequestError } from '@n8n/errors';
 import { AgentDraftService } from '@/modules/agents/agent-draft.service';
+import { AgentKnowledgeService } from '@/modules/agents/agent-knowledge.service';
+import { AgentRuntimeCacheService } from '@/modules/agents/agent-runtime-cache.service';
+import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import { DataTableService } from '@n8n/backend-module-data-table';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { hasViolations, PolicyViolationError } from '@/policy/policy-violation.error';
@@ -79,6 +82,21 @@ function blankCredentialValues(value: unknown): unknown {
 	);
 }
 
+function countKnowledgeFiles(agents: InstanceAiEvalSeedAgent[]): number {
+	return agents.reduce((total, agent) => total + (agent.knowledgeFiles?.length ?? 0), 0);
+}
+
+/** Without the knowledge module and the agent sandbox, an agent gets no
+ *  knowledge tools, and the case would grade it without its documents. */
+function assertFileKnowledgeEnabled(): void {
+	if (Container.get(KnowledgeAvailabilityService).isFileKnowledgeEnabled()) return;
+	throw new BadRequestError(
+		'The seed attaches knowledge files, but this instance cannot search them: file knowledge ' +
+			'needs the knowledge module and the agent sandbox (N8N_AGENTS_AI_SANDBOX_ENABLED). ' +
+			'This is a harness limitation, not an agent failure.',
+	);
+}
+
 /** The part of a restore request that names the artifacts to recreate. The
  *  messages are read only to build the agent-builder binding. */
 export type SeedArtifactsRequest = Pick<
@@ -96,6 +114,8 @@ export interface RestoredSeedArtifacts {
 	createdWorkflowIds: string[];
 	publishedWorkflowIds: string[];
 	agentIds: string[];
+	/** The knowledge files attached across the seeded agents. */
+	knowledgeFileCount: number;
 	/** Thread metadata that binds the seeded agents as build targets. Undefined
 	 *  when the restore created no agents. The caller writes it. */
 	agentBuilderBinding: Record<string, unknown> | undefined;
@@ -160,6 +180,8 @@ export class EvalThreadRestoreService {
 		if (folderIssues.length > 0) {
 			throw new BadRequestError(folderIssues.join('; '));
 		}
+		const knowledgeFileCount = countKnowledgeFiles(agents);
+		if (knowledgeFileCount > 0) assertFileKnowledgeEnabled();
 		// Folders first: the workflows are created inside them. `restoreFolders`
 		// rolls its own partial work back, so nothing else exists yet if it fails.
 		const folderIdMap = await this.restoreFolders(folders, projectId, user);
@@ -235,6 +257,7 @@ export class EvalThreadRestoreService {
 				createdWorkflowIds,
 				publishedWorkflowIds,
 				agentIds,
+				knowledgeFileCount,
 				agentBuilderBinding,
 				rollback,
 			};
@@ -472,12 +495,30 @@ export class EvalThreadRestoreService {
 					...(agent.tools ? { tools: agent.tools } : {}),
 				});
 				created.push(agent.id);
+				await this.attachKnowledgeFiles(agent, projectId);
 			}
 		} catch (error) {
 			await this.deleteAgents(created, projectId, user);
 			throw error;
 		}
 		return created;
+	}
+
+	/** Attach the seed's documents as the agent's uploaded files. Runs after the
+	 *  create, so deleting the agent on a failure also deletes what was stored. */
+	private async attachKnowledgeFiles(
+		agent: InstanceAiEvalSeedAgent,
+		projectId: string,
+	): Promise<void> {
+		const files = agent.knowledgeFiles ?? [];
+		if (files.length === 0) return;
+		await Container.get(AgentKnowledgeService).uploadTextFiles(
+			agent.id,
+			projectId,
+			files.map(({ name, content }) => ({ fileName: name, content })),
+		);
+		// The runtime decides on the knowledge tools when it is built.
+		Container.get(AgentRuntimeCacheService).clearRuntimes(agent.id);
 	}
 
 	/** Point each model at the thread project's one credential of its provider's

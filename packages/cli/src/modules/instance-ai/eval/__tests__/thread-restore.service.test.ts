@@ -17,6 +17,8 @@ import { mock } from 'vitest-mock-extended';
 
 import { BadRequestError } from '@n8n/errors';
 import { AgentDraftService } from '@/modules/agents/agent-draft.service';
+import { AgentKnowledgeService } from '@/modules/agents/agent-knowledge.service';
+import { AgentRuntimeCacheService } from '@/modules/agents/agent-runtime-cache.service';
 import { type DataTable, type DataTableService } from '@n8n/backend-module-data-table';
 
 import type { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
@@ -1081,6 +1083,47 @@ describe('EvalThreadRestoreService', () => {
 				'project-1',
 				'agent-1',
 			);
+		});
+
+		describe('knowledge files', () => {
+			const agentKnowledge = mockInstance(AgentKnowledgeService);
+			const runtimeCache = mockInstance(AgentRuntimeCacheService);
+			const knowledgeFiles = [{ name: 'checkin.md', content: 'Check-in starts at 3 pm.' }];
+
+			it('attaches the files after creating the agent, then drops its cached runtime', async () => {
+				await service.restoreAgents([{ ...seedAgent(), knowledgeFiles }], 'project-1', evalUser);
+
+				expect(agentKnowledge.uploadTextFiles).toHaveBeenCalledExactlyOnceWith(
+					'agent-original',
+					'project-1',
+					[{ fileName: 'checkin.md', content: 'Check-in starts at 3 pm.' }],
+				);
+				expect(agentsService.createDraft.mock.invocationCallOrder[0]).toBeLessThan(
+					agentKnowledge.uploadTextFiles.mock.invocationCallOrder[0],
+				);
+				// The runtime decides on the knowledge tools once, when it is built.
+				expect(runtimeCache.clearRuntimes).toHaveBeenCalledWith('agent-original');
+			});
+
+			it('uploads nothing for an agent without files', async () => {
+				await service.restoreAgents([seedAgent()], 'project-1', evalUser);
+
+				expect(agentKnowledge.uploadTextFiles).not.toHaveBeenCalled();
+			});
+
+			it('deletes the agent, and with it any stored file, when its files are refused', async () => {
+				agentKnowledge.uploadTextFiles.mockRejectedValueOnce(new Error('duplicate name'));
+
+				await expect(
+					service.restoreAgents([{ ...seedAgent(), knowledgeFiles }], 'project-1', evalUser),
+				).rejects.toThrow('duplicate name');
+
+				expect(agentsService.deleteDraft).toHaveBeenCalledExactlyOnceWith(
+					evalUser,
+					'project-1',
+					'agent-original',
+				);
+			});
 		});
 
 		it('fails loudly when the agents module is disabled, rather than seeding nothing', async () => {
