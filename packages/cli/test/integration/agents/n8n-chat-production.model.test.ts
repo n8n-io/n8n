@@ -23,6 +23,7 @@ import { saveCredential } from '../shared/db/credentials';
 import { createOwner, createMember } from '../shared/db/users';
 import { initCredentialsTypes, setupTestServer } from '../shared/utils';
 import { storedAgentConfig } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
+import { aiEndpoints } from '@test-integration/endpoint-groups/ai';
 
 vi.mock('@/utils/ai-proxy-fetch', async (importOriginal) => {
 	const original = await importOriginal<typeof import('@/utils/ai-proxy-fetch')>();
@@ -58,7 +59,6 @@ function bypassLocalFetchInterceptors() {
 const approvalToolCode = `
 import { Tool } from '@n8n/agents';
 import { z } from 'zod';
-import { aiEndpoints } from '@test-integration/endpoint-groups/ai';
 
 export default new Tool('approve_marker')
   .description('Approve a marker before recording it')
