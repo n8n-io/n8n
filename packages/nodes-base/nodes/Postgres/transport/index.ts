@@ -1,6 +1,4 @@
 import { formatPemBlock } from '@n8n/utils/format-pem-block';
-import { ConnectionPoolManager } from '@utils/connection-pool-manager';
-import { LOCALHOST } from '@utils/constants';
 import type {
 	IExecuteFunctions,
 	ICredentialTestFunctions,
@@ -10,6 +8,10 @@ import type {
 } from 'n8n-workflow';
 import { createServer, type AddressInfo, type Server } from 'node:net';
 import pgPromise from 'pg-promise';
+
+import { ConnectionPoolManager } from '@utils/connection-pool-manager';
+import { LOCALHOST } from '@utils/constants';
+import { getDateAsStringTypeParsers, getLegacyDateTypeParsers } from '@utils/postgres';
 
 import type {
 	ConnectionsData,
@@ -51,15 +53,6 @@ export function createReceiveHandler(
 	};
 }
 
-export function parseDateToISO(value: string) {
-	const parsedDate = new Date(value);
-
-	if (isNaN(parsedDate.getTime())) {
-		return value;
-	}
-	return parsedDate.toISOString();
-}
-
 const getPostgresConfig = (
 	credentials: PostgresNodeCredentials,
 	options: PostgresNodeOptions = {},
@@ -90,6 +83,27 @@ const getPostgresConfig = (
 		dbConfig.ssl = !['disable', undefined].includes(credentials.ssl as string | undefined);
 		// @ts-ignore these typings need to be updated
 		dbConfig.sslmode = credentials.ssl || 'disable';
+	}
+
+	if (
+		dbConfig.ssl &&
+		(credentials.caCertificate || credentials.clientCertificate || credentials.clientPrivateKey)
+	) {
+		const ssl = typeof dbConfig.ssl === 'object' ? dbConfig.ssl : {};
+
+		if (credentials.caCertificate) {
+			ssl.ca = formatPemBlock(credentials.caCertificate);
+		}
+
+		if (credentials.clientCertificate) {
+			ssl.cert = formatPemBlock(credentials.clientCertificate);
+		}
+
+		if (credentials.clientPrivateKey) {
+			ssl.key = formatPemBlock(credentials.clientPrivateKey);
+		}
+
+		dbConfig.ssl = ssl;
 	}
 
 	return dbConfig;
@@ -135,14 +149,17 @@ export async function configurePostgres(
 			receive: createReceiveHandler(options.largeNumbersOutput),
 		});
 
-		if (typeof options.nodeVersion === 'number' && options.nodeVersion >= 2.1) {
-			// Always return dates as ISO strings
-			[pgp.pg.types.builtins.TIMESTAMP, pgp.pg.types.builtins.TIMESTAMPTZ].forEach((type) => {
-				pgp.pg.types.setTypeParser(type, parseDateToISO);
-			});
-		}
-
 		const dbConfig = getPostgresConfig(credentials, options);
+
+		if (typeof options.nodeVersion === 'number' && options.nodeVersion >= 2.7) {
+			// Also return DATE and date/timestamp array columns as strings
+			dbConfig.types = getDateAsStringTypeParsers(pgp, {
+				legacyUtcTimestamps: options.nodeVersion < 2.9,
+			});
+		} else if (typeof options.nodeVersion === 'number' && options.nodeVersion >= 2.1) {
+			// DATE columns still return Date objects on these versions
+			dbConfig.types = getLegacyDateTypeParsers(pgp);
+		}
 
 		if (!credentials.sshTunnel) {
 			const db = pgp(dbConfig);
@@ -164,22 +181,47 @@ export async function configurePostgres(
 			});
 
 			proxy.on('connection', (localSocket) => {
-				sshClient.forwardOut(
-					LOCALHOST,
-					localSocket.remotePort!,
-					credentials.host,
-					credentials.port,
-					(error, clientChannel) => {
-						if (error) {
-							this.logger.error('SSH Client: Port forwarding encountered an error', { error });
-							abortController.abort();
-						} else {
-							localSocket.pipe(clientChannel);
-							clientChannel.pipe(localSocket);
-						}
-					},
-				);
+				// Closing the proxy server does not close sockets it already accepted, so
+				// destroy this one too. Otherwise pg waits on it forever.
+				const onForwardError = (error: unknown) => {
+					this.logger.error('SSH Client: Port forwarding encountered an error', { error });
+					localSocket.destroy();
+					abortController.abort();
+				};
+
+				try {
+					sshClient.forwardOut(
+						LOCALHOST,
+						localSocket.remotePort!,
+						credentials.host,
+						credentials.port,
+						(error, clientChannel) => {
+							if (error) {
+								onForwardError(error);
+							} else {
+								localSocket.pipe(clientChannel);
+								clientChannel.pipe(localSocket);
+							}
+						},
+					);
+				} catch (error) {
+					// `forwardOut` throws synchronously once the SSH client has been closed,
+					// e.g. when another pool sharing it was cleaned up.
+					onForwardError(error);
+				}
 			});
+
+			// Only for custom certificates, so existing SSH + SSL setups keep verifying against the tunnel address
+			if (
+				dbConfig.ssl &&
+				(credentials.caCertificate || credentials.clientCertificate || credentials.clientPrivateKey)
+			) {
+				const ssl = {
+					...(typeof dbConfig.ssl === 'object' ? dbConfig.ssl : {}),
+					servername: credentials.host,
+				};
+				dbConfig.ssl = ssl;
+			}
 
 			const db = pgp({
 				...dbConfig,

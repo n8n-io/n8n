@@ -1,340 +1,153 @@
-import type {
-	BuiltTelemetry,
-	CredentialProvider,
-	ModelConfig,
-	SerializableAgentState,
-	StreamChunk,
-	StreamResult,
-	Telemetry,
-	Agent as RuntimeAgent,
-} from '@n8n/agents';
-import { Logger } from '@n8n/backend-common';
-import { AgentsConfig } from '@n8n/config';
+import type { BuiltTool, CredentialProvider } from '@n8n/agents';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { IsNull } from '@n8n/typeorm';
-import { jsonParse } from 'n8n-workflow';
+import { ForbiddenError, UnexpectedError, UserError } from '@n8n/errors';
+import type { Scope } from '@n8n/permissions';
 
-import { NotFoundError } from '@/errors/response-errors/not-found.error';
-import { NodeCatalogService } from '@/node-catalog';
+import { CredentialsService } from '@/credentials/credentials.service';
+import { userHasScopes } from '@/permissions.ee/check-access';
 
+import type { AgentCredentialProvider } from '../agent-credential-provider.contracts';
+import { AgentSkillRefsService } from '../agent-skill-refs.service';
+import { AgentValidationService } from '../agent-validation.service';
+import { AgentsSettingsService } from '../agents-settings.service';
 import { AgentsService } from '../agents.service';
-import { composeJsonConfig } from '../json-config/agent-config-composition';
-import { N8NCheckpointStorage } from '../integrations/n8n-checkpoint-storage';
 import { N8nMemory } from '../integrations/n8n-memory';
-import type { AgentJsonConfig } from '@n8n/api-types';
-import { AgentCheckpointRepository } from '../repositories/agent-checkpoint.repository';
-import { streamAgentChunks } from '../utils/agent-stream';
-import { buildAgentPreviewPath } from './agent-builder-preview-path';
-import { buildBuilderPrompt } from './agents-builder-prompts';
-import { AgentsBuilderToolsService, getAgentConfigHash } from './agents-builder-tools.service';
-import { BuilderCheckpointUnavailableError } from './errors';
-import { AgentsBuilderSettingsService } from './agents-builder-settings.service';
-import { buildBuilderTelemetry } from '../tracing/builder-telemetry';
-import { getModelRecommendationsSection } from './agents-builder-model-recommendations';
+import { toAgentDocument } from '../json-config/agent-document';
+import { AgentThreadRepository } from '../repositories/agent-thread.repository';
+import { countAgentCapabilities, totalAgentCapabilities } from '../utils/agent-capabilities';
+import { createAgentCredentialProvider } from '../utils/agent-credential-provider';
+import { buildBuilderSessionContext } from './agent-builder-session-context';
+import { AgentsBuilderToolsService } from './agents-builder-tools.service';
+import type { BuilderCredentialService, BuilderToolsOptions } from './builder-session';
 import { getBuilderRuntimeSkills } from './skills';
-
-interface FindSuspendedCheckpointOptions {
-	includeUnscoped?: boolean;
-}
-
-/** Options for a builder session that isn't the default agents-UI chat (e.g. an instance-AI sub-agent). */
-export interface BuilderSessionOptions {
-	/** Persistence thread id for this builder session. */
-	threadId: string;
-	/** Extra text appended to the builder prompt (e.g. instance-AI sub-agent rules). */
-	instructionsAddendum?: string;
-	/**
-	 * Overrides model resolution for this session — when set, the builder runs
-	 * on this model directly instead of `AgentsBuilderSettingsService.resolveModelConfig`.
-	 * Used by hosts (e.g. instance AI) that already resolved a model upstream.
-	 */
-	modelConfig?: ModelConfig;
-	/**
-	 * Host-provided telemetry for this session (e.g. instance AI's parent-trace
-	 * telemetry). When set, it replaces the builder's own LangSmith wiring so
-	 * sub-agent spans join the host trace.
-	 */
-	telemetry?: Telemetry | BuiltTelemetry;
-}
 
 @Service()
 export class AgentsBuilderService {
 	constructor(
-		private readonly logger: Logger,
-		private readonly agentsService: AgentsService,
-		private readonly nodeCatalogService: NodeCatalogService,
-		private readonly agentsBuilderToolsService: AgentsBuilderToolsService,
-		private readonly n8nMemory: N8nMemory,
-		private readonly builderSettings: AgentsBuilderSettingsService,
-		private readonly n8nCheckpointStorage: N8NCheckpointStorage,
-		private readonly agentCheckpointRepository: AgentCheckpointRepository,
-		private readonly agentsConfig: AgentsConfig,
+		private readonly agents: AgentsService,
+		private readonly tools: AgentsBuilderToolsService,
+		private readonly memory: N8nMemory,
+		private readonly threads: AgentThreadRepository,
+		private readonly credentials: CredentialsService,
+		private readonly settings: AgentsSettingsService,
+		private readonly validation: AgentValidationService,
+		private readonly skillRefs: AgentSkillRefsService,
 	) {}
 
-	// ---------------------------------------------------------------------------
-	// Public — streaming
-	// ---------------------------------------------------------------------------
+	private async assertProjectScope(user: User, projectId: string, scopes: Scope[]): Promise<void> {
+		if (!(await userHasScopes(user, scopes, false, { projectId }))) {
+			throw new ForbiddenError('You do not have permission to access agents in this project.');
+		}
+	}
 
-	async *buildAgent(
-		agentId: string,
-		projectId: string,
-		message: string,
-		credentialProvider: CredentialProvider,
+	private async assertAccess(user: User, projectId: string, scopes: Scope[]): Promise<void> {
+		await this.settings.assertEnabled();
+		await this.assertProjectScope(user, projectId, scopes);
+	}
+
+	getTools(
 		user: User,
-		session: BuilderSessionOptions,
-	): AsyncGenerator<StreamChunk> {
-		const builder = await this.createBuilderAgent(
-			agentId,
+		projectId: string,
+		resolveTargetAgentId: () => Promise<string | undefined>,
+		credentialProviderFor: (agentId: string) => CredentialProvider,
+		credentialService: BuilderCredentialService,
+		options: BuilderToolsOptions = {},
+	): BuiltTool[] {
+		return this.tools.getToolsForResolvedTarget(
+			async (pinnedAgentId) => {
+				await this.assertAccess(user, projectId, ['agent:update']);
+				if (pinnedAgentId) return pinnedAgentId;
+				const agentId = await resolveTargetAgentId();
+				if (!agentId) {
+					throw new UserError(
+						'No agent is selected. Call agent_builder_select_agent before using the builder tools.',
+					);
+				}
+				return agentId;
+			},
 			projectId,
-			credentialProvider,
+			credentialProviderFor,
+			credentialService,
 			user,
-			session,
+			options,
 		);
-
-		this.logger.debug('Starting builder agent stream', { agentId, projectId });
-
-		const resourceId = user.id;
-		const resultStream = await builder.stream(message, {
-			persistence: { threadId: session.threadId, resourceId },
-		});
-
-		yield* this.streamFromAgent(resultStream);
 	}
 
 	/**
-	 * Resume a suspended builder tool call and yield the resulting stream chunks.
-	 *
-	 * The `runId` is supplied by the caller — it originates from the live
-	 * `tool-call-suspended` chunk, from the `openSuspensions` sidecar returned
-	 * by the chat controller's messages endpoints (history reload), or from
-	 * the instance-AI delegate's `findOpenSuspensions`. A fresh builder agent
-	 * is reconstructed every time; the SDK's `agent.resume(...)` rehydrates
-	 * the suspended state from the persisted checkpoint, so the new instance
-	 * picks up where the old one left off.
+	 * Whether the user may build agents in the project: creating a new one or
+	 * editing an existing one. The orchestrator gets no builder tools without
+	 * this, so it answers that it cannot build instead of failing per tool call.
 	 */
-	async *resumeBuild(
-		agentId: string,
-		projectId: string,
-		runId: string,
-		toolCallId: string,
-		resumeData: unknown,
-		credentialProvider: CredentialProvider,
-		user: User,
-		session: BuilderSessionOptions,
-	): AsyncGenerator<StreamChunk> {
-		const checkpointStatus = await this.n8nCheckpointStorage.getStatus(runId);
-		if (checkpointStatus.status === 'expired') {
-			this.logger.debug('Builder checkpoint unavailable', {
-				runId,
-				status: checkpointStatus.status,
-			});
-			throw new BuilderCheckpointUnavailableError('expired');
-		}
-		if (checkpointStatus.status === 'not-found') {
-			this.logger.debug('Builder checkpoint unavailable', {
-				runId,
-				status: checkpointStatus.status,
-			});
-			throw new BuilderCheckpointUnavailableError('not-found');
-		}
-
-		const builder = await this.createBuilderAgent(
-			agentId,
-			projectId,
-			credentialProvider,
-			user,
-			session,
+	async canUseBuilder(user: User, projectId: string): Promise<boolean> {
+		return (
+			(await userHasScopes(user, ['agent:create'], false, { projectId })) ||
+			(await userHasScopes(user, ['agent:update'], false, { projectId }))
 		);
-
-		this.logger.debug('Resuming builder agent', { agentId, runId, toolCallId });
-
-		const resultStream = await builder.resume('stream', resumeData, {
-			runId,
-			toolCallId,
-		});
-
-		yield* this.streamFromAgent(resultStream);
 	}
 
-	/** Expire a suspended builder checkpoint (e.g. when a host cannot render its question), scoped to the agent that owns it. */
-	async cancelCheckpoint(agentId: string, runId: string): Promise<void> {
-		await this.n8nCheckpointStorage.delete(runId, agentId);
+	getRuntimeSkills() {
+		return getBuilderRuntimeSkills();
 	}
 
-	// ---------------------------------------------------------------------------
-	// Private — builder agent construction
-	// ---------------------------------------------------------------------------
+	async getSessionContext(user: User, projectId: string, agentId: string): Promise<string> {
+		await this.assertAccess(user, projectId, ['agent:read']);
+		return buildBuilderSessionContext(projectId, agentId);
+	}
 
-	/**
-	 * Build a fresh builder `Agent` instance for the given target agent.
-	 *
-	 * Encapsulates: env-key validation, prompt assembly from current config,
-	 * tool registration, memory storage, and checkpoint wiring. Called on
-	 * every `buildAgent` / `resumeBuild` — resume rehydrates state from the
-	 * persisted checkpoint via the SDK, so the new instance picks up where
-	 * the previous one left off.
-	 */
-	private async createBuilderAgent(
-		agentId: string,
-		projectId: string,
-		credentialProvider: CredentialProvider,
+	async getCredentialDefaults(user: User, projectId: string, agentId: string) {
+		await this.assertAccess(user, projectId, ['agent:read']);
+		return await this.tools.getCredentialDefaults(agentId, projectId);
+	}
+
+	createCredentialProvider(
 		user: User,
-		session: BuilderSessionOptions,
-	): Promise<RuntimeAgent> {
-		const agent = await this.agentsService.findById(agentId, projectId);
-		if (!agent) {
-			throw new NotFoundError(`Agent "${agentId}" not found`);
-		}
+		projectId: string,
+		agentId: string,
+	): AgentCredentialProvider {
+		return createAgentCredentialProvider(this.credentials, projectId, user, agentId);
+	}
 
-		// Warm the node catalog in the background so the first node-related tool call
-		// can reuse an initialized parser.
-		void this.nodeCatalogService.initialize().catch((error) => {
-			this.logger.warn('Failed to initialize node catalog in builder warmup', {
-				error: error instanceof Error ? error.message : String(error),
-				agentId,
-			});
-		});
-
-		// Resolve the model the builder should run on. When the session already
-		// carries a host-resolved model (e.g. instance AI's sub-agent), use it
-		// directly and skip the builder's own settings chain entirely — no
-		// `BuilderNotConfiguredError` is possible on this path, and there is no
-		// tracing-proxy config to forward since it isn't the builder's own proxy.
-		// Hosts that want tracing on this path pass `session.telemetry` instead.
-		const { config: modelConfig, tracingProxyConfig } = session.modelConfig
-			? { config: session.modelConfig, tracingProxyConfig: undefined }
-			: await this.builderSettings.resolveModelConfig(user);
-
-		const currentConfig = composeJsonConfig(agent) as unknown as AgentJsonConfig | null;
-		const currentToolsMap = agent.tools ?? {};
-		const toolList =
-			Object.entries(currentToolsMap)
-				.map(([id, t]) => `- ${id}: ${t.descriptor.name} -- ${t.descriptor.description}`)
-				.join('\n') || '(none)';
-
-		const configJson = currentConfig ? JSON.stringify(currentConfig, null, 2) : '(no config yet)';
-		const modelRecommendationsSection = await getModelRecommendationsSection();
-		const enabledModules = this.agentsConfig.modules;
-		const instructions = buildBuilderPrompt({
-			configJson,
-			configHash: getAgentConfigHash(currentConfig),
-			configUpdatedAt: agent.updatedAt.toISOString(),
-			toolList,
-			agentPreviewPath: buildAgentPreviewPath(projectId, agentId),
-			modelRecommendationsSection,
-			enabledModules,
-		});
-		const finalInstructions = session.instructionsAddendum
-			? `${instructions}\n\n${session.instructionsAddendum}`
-			: instructions;
-		const runtimeSkills = getBuilderRuntimeSkills();
-
-		const tools = this.agentsBuilderToolsService.getTools(
-			agentId,
+	async validateAgent(
+		user: User,
+		projectId: string,
+		agentId: string,
+		credentialProviderFor: (agentId: string) => CredentialProvider,
+	) {
+		await this.assertProjectScope(user, projectId, ['agent:read']);
+		const agent = await this.agents.findById(agentId, projectId);
+		if (!agent) return undefined;
+		const skillRefs = await this.skillRefs.refsForDraft(agent, {});
+		const validation = await this.validation.validateLoadedAgentConfiguration(
+			agent,
 			projectId,
-			credentialProvider,
+			credentialProviderFor(agentId),
+			'publish',
+			{ skillRefs },
 			user,
 		);
+		const config = agent.schema ? toAgentDocument(agent.schema, skillRefs) : null;
+		return {
+			valid: validation.status === 'valid',
+			issueCodes: [...new Set(validation.issues.map((issue) => issue.code))].sort(),
+			issueCount: validation.issues.length,
+			capabilityCount: totalAgentCapabilities(countAgentCapabilities(config, agent.integrations)),
+		};
+	}
 
-		const { Agent, Memory } = await import('@n8n/agents');
-
-		const builderMemory = new Memory()
-			.storage(this.n8nMemory.getImplementation(agentId))
-			.observationalMemory();
-
-		const builder = new Agent('agent-builder')
-			.model(modelConfig)
-			.instructions(finalInstructions)
-			.skills(runtimeSkills)
-			.memory(builderMemory)
-			.checkpoint(this.n8nCheckpointStorage.getStorage(agentId))
-			.configuration({ maxIterations: 30 });
-
-		const telemetry =
-			session.telemetry ??
-			(await buildBuilderTelemetry({
-				agentId,
-				projectId,
-				userId: user.id,
-				threadId: session.threadId,
-				model: modelConfig,
-				tracingProxyConfig,
-			}));
-		if (telemetry) builder.telemetry(telemetry);
-
-		for (const tool of [...tools.json, ...tools.shared]) {
-			builder.tool(tool);
+	async deleteBuilderSessions(prefix: string): Promise<void> {
+		const namespace = 'ia-builder:';
+		if (
+			!prefix.startsWith(namespace) ||
+			!prefix.endsWith(':') ||
+			prefix.length <= namespace.length + 1
+		) {
+			throw new UnexpectedError('Invalid builder session prefix.');
 		}
 
-		return builder;
-	}
-
-	/**
-	 * Pump SDK stream chunks through to the caller. The runId is now carried
-	 * on each `tool-call-suspended` chunk by the SDK, so this is just a
-	 * plain reader→generator adapter.
-	 */
-	private async *streamFromAgent(resultStream: StreamResult): AsyncGenerator<StreamChunk> {
-		for await (const value of streamAgentChunks(resultStream.stream)) {
-			yield value;
+		const threadIds = await this.threads.findBuilderSessionIds(prefix);
+		for (const threadId of threadIds) {
+			await this.memory.getImplementation(threadId.slice(prefix.length)).deleteThread(threadId);
 		}
-	}
-
-	// ---------------------------------------------------------------------------
-	// Private — open-suspension lookup
-	// ---------------------------------------------------------------------------
-
-	/**
-	 * Return the parsed state of the most recent non-expired suspended
-	 * checkpoint for this agent, or `null` if there isn't one. Each pending
-	 * tool call inside the state already carries its own `runId`, so callers
-	 * don't need a separate runId from this helper.
-	 */
-	async findOpenCheckpoint(agentId: string): Promise<SerializableAgentState | null> {
-		return await this.findSuspendedCheckpoint(agentId);
-	}
-
-	/**
-	 * Like {@link findOpenCheckpoint}, but scoped to one chat thread. Used by
-	 * the chat history endpoints to rebuild open interactive cards (with
-	 * runIds) after a page refresh.
-	 */
-	async findOpenCheckpointForThread(
-		agentId: string,
-		threadId: string,
-		options: FindSuspendedCheckpointOptions = {},
-	): Promise<SerializableAgentState | null> {
-		return await this.findSuspendedCheckpoint(agentId, threadId, options);
-	}
-
-	private async findSuspendedCheckpoint(
-		agentId: string,
-		threadId?: string,
-		options: FindSuspendedCheckpointOptions = {},
-	): Promise<SerializableAgentState | null> {
-		const rows = await this.agentCheckpointRepository.find({
-			where: options.includeUnscoped
-				? [
-						{ agentId, expired: false },
-						{ agentId: IsNull(), expired: false },
-					]
-				: { agentId, expired: false },
-			order: { updatedAt: 'DESC' },
-			...(threadId === undefined && { take: 5 }),
-		});
-		for (const row of rows) {
-			if (!row.state) continue;
-			let parsed: SerializableAgentState;
-			try {
-				parsed = jsonParse<SerializableAgentState>(row.state);
-			} catch {
-				continue;
-			}
-			if (parsed.status !== 'suspended') continue;
-			if (threadId !== undefined && parsed.persistence?.threadId !== threadId) continue;
-			return parsed;
-		}
-		return null;
 	}
 }

@@ -23,7 +23,7 @@ import {
 	linearApiRequestAllItems,
 	sort,
 	validateCredentials,
-} from '../shared/GenericFunctions';
+} from '../GenericFunctions';
 
 interface IGraphqlBody extends IDataObject {
 	query: string;

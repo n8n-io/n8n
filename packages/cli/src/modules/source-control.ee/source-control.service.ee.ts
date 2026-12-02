@@ -1,27 +1,21 @@
-import type {
-	PullWorkFolderRequestDto,
-	PushWorkFolderRequestDto,
-	SourceControlledFile,
-} from '@n8n/api-types';
+import type { PullWorkFolderRequestDto, SourceControlledFile } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import { EventService } from '@n8n/backend-services';
 import { type User } from '@n8n/db';
 import { OnPubSubEvent } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { writeFileSync } from 'fs';
-import { UnexpectedError, UserError, jsonParse } from 'n8n-workflow';
+import { jsonParse } from 'n8n-workflow';
 import pLimit from 'p-limit';
 import * as path from 'path';
 import type { PushResult } from 'simple-git';
 
-import { BadRequestError } from '@/errors/response-errors/bad-request.error';
-import { ForbiddenError } from '@/errors/response-errors/forbidden.error';
-import { EventService } from '@/events/event.service';
+import { BadRequestError, ForbiddenError, UnexpectedError, UserError } from '@n8n/errors';
 import { IWorkflowToImport } from '@/interfaces';
+import type { PublicApiCaller } from '@/public-api/public-api-client';
 
 import {
 	SOURCE_CONTROL_DEFAULT_BRANCH_COLOR,
-	SOURCE_CONTROL_DEFAULT_EMAIL,
-	SOURCE_CONTROL_DEFAULT_NAME,
 	SOURCE_CONTROL_README,
 	SOURCE_CONTROL_WORKFLOW_EXPORT_FOLDER,
 } from './constants';
@@ -32,6 +26,7 @@ import {
 	getTagsPath,
 	getTrackingInformationFromPostPushResult,
 	getTrackingInformationFromPullResult,
+	gitAuthor,
 	normalizeAndValidateSourceControlledFilePath,
 	sourceControlFoldersExistCheck,
 } from './source-control-helper.ee';
@@ -42,11 +37,21 @@ import {
 	getDeletedResources,
 	getNonDeletedResources,
 } from './source-control-resource-helper';
+import { SourceControlRemoteAheadError } from './source-control-remote-ahead.error';
 import { SourceControlScopedService } from './source-control-scoped.service';
 import { SourceControlStatusService } from './source-control-status.service.ee';
 import type { ImportResult } from './types/import-result';
 import type { SourceControlGetStatus } from './types/source-control-get-status';
 import type { SourceControlPreferences } from './types/source-control-preferences';
+
+export type PushWorkfolderOptions = {
+	commitMessage?: string;
+	/** Pushes with `git push -f` and skips the file conflict check. */
+	force?: boolean;
+	/** Skips the file conflict check only. The git push stays a normal push. */
+	acceptConflicts?: boolean;
+	fileNames: Array<Pick<SourceControlledFile, 'id' | 'type'>>;
+};
 
 @Service()
 export class SourceControlService {
@@ -195,6 +200,7 @@ export class SourceControlService {
 				branchColor: SOURCE_CONTROL_DEFAULT_BRANCH_COLOR,
 				connectionType: preferences.connectionType,
 			});
+			await this.sourceControlPreferencesService.clearLastSyncedCommit();
 			await this.sourceControlExportService.deleteRepositoryFolder();
 
 			if (preferences.connectionType === 'https') {
@@ -256,9 +262,12 @@ export class SourceControlService {
 				}
 			}
 		}
+		// A first connect moves the instance to Environments v1, also while the promotions flag is off.
+		const wasConnected = this.sourceControlPreferencesService.isSourceControlConnected();
 		await this.sourceControlPreferencesService.setPreferences({
 			branchName: getBranchesResult.currentBranch,
 			connected: true,
+			...(wasConnected ? {} : { environmentsVersion: 'v1' }),
 		});
 		return getBranchesResult;
 	}
@@ -276,11 +285,17 @@ export class SourceControlService {
 		if (!this.gitService.git) {
 			await this.initGitService();
 		}
+		// Check out the branch before persisting it, so a failed switch (for example a
+		// remote branch that no longer exists) never leaves the stored preferences
+		// pointing at a branch this instance is not on.
+		const result = await this.gitService.setBranch(branch);
 		await this.sourceControlPreferencesService.setPreferences({
 			branchName: branch,
 			connected: branch?.length > 0,
 		});
-		return await this.gitService.setBranch(branch);
+		// The stored commit belongs to the previous branch.
+		await this.sourceControlPreferencesService.clearLastSyncedCommit();
+		return result;
 	}
 
 	// will reset the branch to the remote branch and pull
@@ -307,20 +322,74 @@ export class SourceControlService {
 
 	async pushWorkfolder(
 		user: User,
-		options: PushWorkFolderRequestDto,
+		options: PushWorkfolderOptions,
+		publicApi: PublicApiCaller = false,
 	): Promise<{
 		statusCode: number;
 		pushResult: PushResult | undefined;
 		statusResult: SourceControlledFile[];
 	}> {
 		return await this.workfolderMutex(
-			async () => await this.pushWorkfolderWithoutLock(user, options),
+			async () => await this.pushWorkfolderWithoutLock(user, options, publicApi),
 		);
+	}
+
+	/**
+	 * Resolves which resources a push may act on. The status service is the single source of
+	 * truth for what the user may push: it scopes resources to the user's projects and derives
+	 * each resource's file path and status on the server. The client only selects resources by
+	 * (id, type); file path and status are always taken from the matching authorized entry, so
+	 * an authorized (id, type) cannot be pointed at another resource's file.
+	 */
+	private async resolveAuthorizedFilesToPush(
+		user: User,
+		requestedFiles: Array<Pick<SourceControlledFile, 'id' | 'type'>>,
+		publicApi: PublicApiCaller,
+	): Promise<SourceControlledFile[]> {
+		const allowedResources = await this.sourceControlStatusService.getStatus(user, {
+			direction: 'push',
+			verbose: false,
+			preferLocalVersion: true,
+			publicApi,
+		});
+
+		// No explicit selection: push everything the user is allowed to.
+		let filesToPush = allowedResources;
+
+		if (requestedFiles.length) {
+			const allowedKeys = new Set(
+				allowedResources.map((allowed) => `${allowed.type}:${allowed.id}`),
+			);
+			const requestedKeys = new Set<string>();
+			for (const requested of requestedFiles) {
+				const key = `${requested.type}:${requested.id}`;
+				if (!allowedKeys.has(key)) {
+					throw new ForbiddenError('You are not allowed to push these changes');
+				}
+				requestedKeys.add(key);
+			}
+			// Keep every authorized record for the requested resources. Filtering rather than
+			// mapping each request to a single record means a server-reported conflict for a
+			// (type, id) is never dropped by de-duplication, so the conflict check in the caller
+			// still sees it.
+			filesToPush = allowedResources.filter((allowed) =>
+				requestedKeys.has(`${allowed.type}:${allowed.id}`),
+			);
+		}
+
+		// Defense in depth: every path we act on must stay inside the git work folder.
+		// Server-derived paths already are, but this guards against a regression producing
+		// a path outside it.
+		return filesToPush.map((file) => ({
+			...file,
+			file: normalizeAndValidateSourceControlledFilePath(this.gitFolder, file.file),
+		}));
 	}
 
 	private async pushWorkfolderWithoutLock(
 		user: User,
-		options: PushWorkFolderRequestDto,
+		options: PushWorkfolderOptions,
+		publicApi: PublicApiCaller = false,
 	): Promise<{
 		statusCode: number;
 		pushResult: PushResult | undefined;
@@ -334,45 +403,21 @@ export class SourceControlService {
 
 		const context = await this.sourceControlContextFactory.createContext(user);
 
-		let filesToPush: SourceControlledFile[] = options.fileNames.map((file) => {
-			const normalizedPath = normalizeAndValidateSourceControlledFilePath(
-				this.gitFolder,
-				file.file,
-			);
+		const filesToPush = await this.resolveAuthorizedFilesToPush(user, options.fileNames, publicApi);
 
-			return {
-				...file,
-				file: normalizedPath,
-			};
-		});
-
-		const allowedResources = await this.sourceControlStatusService.getStatus(user, {
-			direction: 'push',
-			verbose: false,
-			preferLocalVersion: true,
-		});
-
-		// Fallback to all allowed resources if no fileNames are provided
-		if (!filesToPush.length) {
-			filesToPush = allowedResources;
-		}
-
-		// If fileNames are provided, we need to check if they are allowed
-		if (
-			filesToPush !== allowedResources &&
-			filesToPush.some(
-				(file) =>
-					!allowedResources.some((allowed) => {
-						return allowed.id === file.id && allowed.type === file.type;
-					}),
-			)
-		) {
-			throw new ForbiddenError('You are not allowed to push these changes');
+		if (!options.force) {
+			// Runs after the status: it fast-forwards the work folder, which would hide a remote commit
+			// that arrived before it. A commit that arrives later makes the push a non-fast-forward,
+			// which git rejects. The check still runs before the export and commit, so a stale push
+			// leaves no commit.
+			if (await this.isRemoteAheadOfDatabase()) {
+				throw new SourceControlRemoteAheadError();
+			}
 		}
 
 		let statusResult: SourceControlledFile[] = filesToPush;
 
-		if (!options.force) {
+		if (!options.force && !options.acceptConflicts) {
 			const possibleConflicts = filesToPush?.filter((file) => file.conflict);
 			if (possibleConflicts?.length > 0) {
 				return {
@@ -453,12 +498,8 @@ export class SourceControlService {
 			// repo-wide git config between staging and this commit. Fall back to defaults when the
 			// user has no full profile, matching repo initialization, so the commit can't fail on an
 			// empty git identity.
-			await this.gitService.setGitUserDetails(
-				user.firstName && user.lastName
-					? `${user.firstName} ${user.lastName}`
-					: SOURCE_CONTROL_DEFAULT_NAME,
-				user.email || SOURCE_CONTROL_DEFAULT_EMAIL,
-			);
+			const author = gitAuthor(user);
+			await this.gitService.setGitUserDetails(author.name, author.email);
 
 			await this.gitService.commit(options.commitMessage ?? 'Updated Workfolder');
 		} catch (error) {
@@ -490,14 +531,21 @@ export class SourceControlService {
 			} catch (resetError) {
 				this.logger.error('Failed to reset branch after push error', { error: resetError });
 			}
+			// A commit that arrived after the check makes git reject the push. Report it like the check.
+			if (!options.force && (await this.remoteAheadAfterFailedPush())) {
+				throw new SourceControlRemoteAheadError();
+			}
 			throw error;
 		}
 
+		// Outside the try block: a failed save must not reset the branch after a push that worked.
+		await this.recordSyncedCommit();
+
 		// #region Tracking Information
-		this.eventService.emit(
-			'source-control-user-finished-push-ui',
-			getTrackingInformationFromPostPushResult(user.id, statusResult),
-		);
+		this.eventService.emit('source-control-user-finished-push-ui', {
+			...getTrackingInformationFromPostPushResult(user.id, statusResult),
+			publicApi,
+		});
 		// #endregion
 
 		return {
@@ -510,15 +558,17 @@ export class SourceControlService {
 	async pullWorkfolder(
 		user: User,
 		options: PullWorkFolderRequestDto,
+		publicApi: PublicApiCaller = false,
 	): Promise<{ statusCode: number; statusResult: SourceControlledFile[] }> {
 		return await this.workfolderMutex(
-			async () => await this.pullWorkfolderWithoutLock(user, options),
+			async () => await this.pullWorkfolderWithoutLock(user, options, publicApi),
 		);
 	}
 
 	private async pullWorkfolderWithoutLock(
 		user: User,
 		options: PullWorkFolderRequestDto,
+		publicApi: PublicApiCaller,
 	): Promise<{ statusCode: number; statusResult: SourceControlledFile[] }> {
 		await this.sanityCheck();
 
@@ -526,6 +576,7 @@ export class SourceControlService {
 			direction: 'pull',
 			verbose: false,
 			preferLocalVersion: false,
+			publicApi,
 		});
 
 		if (options.force !== true) {
@@ -561,10 +612,32 @@ export class SourceControlService {
 		// validates against the freshly imported credential state (e.g. a credential's
 		// resolvable/private status), instead of the stale local state.
 		const credentialsToBeImported = getNonDeletedResources(statusResult, 'credential');
-		await this.sourceControlImportService.importCredentialsFromWorkFolder(
-			credentialsToBeImported,
-			user.id,
+		const credentialImportResults =
+			await this.sourceControlImportService.importCredentialsFromWorkFolder(
+				credentialsToBeImported,
+				user.id,
+			);
+
+		// Add content-import policy violations to status result
+		const statusByCredentialId = new Map(
+			statusResult.filter((item) => item.type === 'credential').map((item) => [item.id, item]),
 		);
+
+		for (const { id, contentImportPolicy } of credentialImportResults) {
+			if (!contentImportPolicy) continue;
+
+			if (contentImportPolicy.violations.length) {
+				this.logger.warn(
+					`Skipped credential ${id}: ${contentImportPolicy.violations.length} policy violation(s)`,
+					{ violations: contentImportPolicy.violations },
+				);
+			}
+
+			const statusItem = statusByCredentialId.get(id);
+			if (statusItem) {
+				statusItem.contentImportPolicy = contentImportPolicy;
+			}
+		}
 
 		const workflowsToBeImported = getNonDeletedResources(statusResult, 'workflow');
 		const workflowImportResults =
@@ -579,12 +652,35 @@ export class SourceControlService {
 			statusResult.filter((item) => item.type === 'workflow').map((item) => [item.id, item]),
 		);
 
-		for (const { id, publishingError } of workflowImportResults) {
-			if (!publishingError) continue;
-
+		for (const {
+			id,
+			publishingError,
+			publishingErrorDetails,
+			contentImportPolicy,
+		} of workflowImportResults) {
 			const statusItem = statusByWorkflowId.get(id);
+
+			if (contentImportPolicy?.violations.length) {
+				this.logger.warn(
+					`Skipped workflow ${id}: ${contentImportPolicy.violations.length} content-import policy violation(s)`,
+					{ violations: contentImportPolicy.violations },
+				);
+			} else {
+				// A pull writes the workflow directly, so no save event fires for it.
+				this.eventService.emit('workflow-imported', { workflowId: id });
+			}
+
+			if (contentImportPolicy && statusItem) {
+				statusItem.contentImportPolicy = contentImportPolicy;
+			}
+
+			if (!publishingError && !publishingErrorDetails) continue;
+
 			if (statusItem) {
 				statusItem.publishingError = publishingError;
+				if (publishingErrorDetails) {
+					statusItem.publishingErrorDetails = publishingErrorDetails;
+				}
 			}
 		}
 
@@ -639,7 +735,11 @@ export class SourceControlService {
 		await this.sourceControlImportService.deleteFoldersNotInWorkfolder(foldersToBeDeleted);
 
 		const projectsToBeDeleted = getDeletedResources(statusResult, 'project');
-		await this.sourceControlImportService.deleteTeamProjectsNotInWorkfolder(projectsToBeDeleted);
+		await this.sourceControlImportService.deleteTeamProjectsNotInWorkfolder(
+			user,
+			projectsToBeDeleted,
+			credentialsToBeImported,
+		);
 
 		// #region Tracking Information
 		this.eventService.emit(
@@ -648,16 +748,62 @@ export class SourceControlService {
 		);
 		// #endregion
 
+		await this.recordSyncedCommit();
+
 		return {
 			statusCode: 200,
 			statusResult,
 		};
 	}
 
+	/**
+	 * Stores the commit that the database now matches, so that the next push can detect newer
+	 * remote commits. A failed save is logged only. The sync itself already succeeded, and the
+	 * old value makes the next push stricter, not looser.
+	 */
+	private async recordSyncedCommit(): Promise<void> {
+		try {
+			await this.sourceControlPreferencesService.setLastSyncedCommit(
+				await this.gitService.getHeadCommit(),
+			);
+		} catch (error) {
+			this.logger.warn('Failed to store the last synced commit', { error });
+		}
+	}
+
+	private async remoteAheadAfterFailedPush(): Promise<boolean> {
+		try {
+			return await this.isRemoteAheadOfDatabase();
+		} catch {
+			// The original push error is the useful one.
+			return false;
+		}
+	}
+
+	/** Fetches, then checks whether the remote branch has commits that the database has not synced. */
+	private async isRemoteAheadOfDatabase(): Promise<boolean> {
+		await this.gitService.fetch();
+		const lastSyncedCommit = await this.sourceControlPreferencesService.getLastSyncedCommit();
+		// Without a stored commit (an instance that has not synced since the upgrade), the check
+		// falls back to the local HEAD.
+		return await this.gitService.isRemoteAhead(
+			this.sourceControlPreferencesService.getBranchName(),
+			lastSyncedCommit,
+		);
+	}
+
 	async getStatus(user: User, options: SourceControlGetStatus) {
 		return await this.workfolderMutex(async () => {
 			await this.sanityCheck();
-			return await this.sourceControlStatusService.getStatus(user, options);
+			const result = await this.sourceControlStatusService.getStatus(user, options);
+
+			// Only the preview pays for this; the pull enforces on its own status call.
+			if (options.direction === 'pull') {
+				const files = Array.isArray(result) ? result : result.sourceControlledFiles;
+				await this.sourceControlImportService.previewContentImportPolicy(files, user.id);
+			}
+
+			return result;
 		});
 	}
 

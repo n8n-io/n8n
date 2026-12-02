@@ -1,4 +1,17 @@
 import { parseFlatted } from '@n8n/backend-common';
+import {
+	EventService,
+	ExecutionLedger,
+	ExecutionRetentionService,
+	CorruptedExecutionDataError,
+	ExecutionDataJsonStore,
+	isExecutionDataPayload,
+	type BlobStorageLocation,
+	type BundleWorkflowSnapshot,
+	type ExecutionDataPayload,
+	type ExecutionRef,
+	toWorkflowSnapshot,
+} from '@n8n/backend-services';
 import { DatabaseConfig, ExecutionsConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import type {
@@ -11,35 +24,52 @@ import type {
 	IExecutionBase,
 	IExecutionFlattedDb,
 	IExecutionResponse,
+	OperationContext,
 	UpdateExecutionConditions,
 } from '@n8n/db';
 import { ExecutionEntity, ExecutionRepository, In, Not } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { stringify } from 'flatted';
+import chunk from 'lodash/chunk';
 import { BinaryDataService, ErrorReporter, StorageConfig } from 'n8n-core';
-import type { ExecutionStatus, IRunExecutionData, IRunExecutionDataAll } from 'n8n-workflow';
+import type {
+	ExecutionStatus,
+	IRunExecutionData,
+	IRunExecutionDataAll,
+	WorkflowExecuteMode,
+	WorkflowExecutionSource,
+} from 'n8n-workflow';
 import {
 	createEmptyRunExecutionData,
+	isTerminalExecutionStatus,
 	migrateRunExecutionData,
-	UnexpectedError,
+	UNFINISHED_EXECUTION_STATUSES,
 } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 
-import { CorruptedExecutionDataError } from './execution-data/corrupted-execution-data.error';
 import { DbStore } from './execution-data/db-store';
-import { ExecutionDataJsonStore } from './execution-data/execution-data-json-store';
 import { MissingExecutionDataError } from './execution-data/missing-execution-data.error';
-import type {
-	BlobStorageLocation,
-	BundleWorkflowSnapshot,
-	ExecutionDataPayload,
-	ExecutionRef,
-	WorkflowSnapshot,
-} from './execution-data/types';
+import { UnreadableRunDataError } from './execution-data/unreadable-run-data.error';
 import { sumBinaryDataBytes } from './sum-binary-data-bytes';
 import { DuplicateExecutionError } from '../errors/duplicate-execution.error';
-import { EventService } from '../events/event.service';
 
 type DeletionTarget = ExecutionRef & { storedAt: ExecutionDataStorageLocation };
+
+type ReclaimedTombstone = DeletionTarget & { mode: WorkflowExecuteMode };
+
+export type CreateExecutionOptions = {
+	/** Who started the run. The execution row does not store it, so the ledger gets it here. */
+	source?: WorkflowExecutionSource;
+	/** The owner project of the workflow. The ledger looks it up when this is unset or empty. */
+	projectId?: string;
+	/** For rows that copy a run from elsewhere: that run is not a run of this instance. */
+	skipLedger?: true;
+};
+
+type InFlightExecutionOutcome = Pick<IExecutionResponse, 'status' | 'finished' | 'stoppedAt'>;
+
+/** `ended` is true only for the write that moved the run from an unfinished to a terminal status. */
+export type ExecutionOutcomeSaveResult = { updated: boolean; ended: boolean };
 
 type FoundExecution = IExecutionFlattedDb | IExecutionResponse | IExecutionBase;
 
@@ -53,7 +83,15 @@ type UpdatableEntityColumns = Omit<
 	| 'createdAt'
 	| 'startedAt'
 	| 'customData'
+	| 'deletedAt'
 >;
+
+type OutcomeColumns = UpdatableEntityColumns & Pick<Partial<IExecutionResponse>, 'deletedAt'>;
+
+type UpdateEntity = (
+	where: FindOptionsWhere<ExecutionEntity>,
+	columns: OutcomeColumns,
+) => Promise<{ affected?: number }>;
 
 /**
  * Performs a persistence operation on an execution and its blob of data.
@@ -61,6 +99,18 @@ type UpdatableEntityColumns = Omit<
  */
 @Service()
 export class ExecutionPersistence {
+	/** Batch size for bulk deletion: stays below SQLite's expression-tree depth limit (~1000). */
+	private static readonly bulkDeletionBatchSize = 500;
+
+	/**
+	 * Fallback runaway safeguard: caps one bulk-deletion run at 10M executions.
+	 * On Postgres the cap scales with the table-size estimate instead (see
+	 * `maxBulkDeletionBatches`). Deletion resumes on retry, so a larger history
+	 * still converges across runs — only a workflow that keeps producing
+	 * executions hits the cap repeatedly.
+	 */
+	private static readonly maxBulkDeletionBatchesPerRun = 20_000;
+
 	constructor(
 		private readonly executionRepository: ExecutionRepository,
 		private readonly binaryDataService: BinaryDataService,
@@ -69,37 +119,45 @@ export class ExecutionPersistence {
 		private readonly storageConfig: StorageConfig,
 		private readonly executionsConfig: ExecutionsConfig,
 		private readonly databaseConfig: DatabaseConfig,
+		private readonly retention: ExecutionRetentionService,
 		private readonly errorReporter: ErrorReporter,
 		private readonly eventService: EventService,
+		private readonly executionLedger: ExecutionLedger,
 	) {}
 
 	/**
 	 * Create an execution entity and persist its data to the configured storage.
 	 * - In `db` mode, we write both entity and data to the DB in a transaction.
 	 * - In blob modes (`fs`, `s3`, `az`), we write the entity to the DB and its data to the blob store.
+	 *
+	 * With a `ctx` carrying a transaction, this row commits together with everything
+	 * else in it; with none, it gets a transaction of its own.
 	 */
-	async create(payload: CreateExecutionPayload) {
+	async create(
+		payload: CreateExecutionPayload,
+		ctx: OperationContext = {},
+		options: CreateExecutionOptions = {},
+	): Promise<string> {
 		const { data: rawData, workflowData, ...rest } = payload;
-		const { connections, nodes, name, settings, id, nodeGroups } = workflowData;
-		const workflowSnapshot: WorkflowSnapshot = {
-			connections,
-			nodes,
-			name,
-			settings,
-			id,
-			nodeGroups,
-		};
+		const { id } = workflowData;
+		const workflowSnapshot = toWorkflowSnapshot(workflowData);
 		const storedAt = this.storageConfig.modeTag;
 		const workflowVersionId = workflowData.versionId ?? null;
 		const executionEntity = { ...rest, createdAt: new Date(), storedAt, workflowVersionId };
 
+		let reclaimedTombstone: ReclaimedTombstone | null = null;
+		const failedCreate: {
+			blobTarget: (ExecutionRef & { storedAt: BlobStorageLocation }) | null;
+		} = { blobTarget: null };
 		try {
-			return await this.executionRepository.manager.transaction(async (tx) => {
+			const executionId = await this.executionRepository.runInTransaction(ctx, async (tx, c) => {
+				reclaimedTombstone = await this.reclaimTombstone(tx, executionEntity.deduplicationKey);
 				const { identifiers } = await tx.insert(ExecutionEntity, executionEntity);
 				const executionId = String(identifiers[0].id);
 				const ref = { workflowId: id, executionId };
+				if (storedAt !== 'db') failedCreate.blobTarget = { ...ref, storedAt };
 
-				const jsonSizeBytes = await this.trackWrite(storedAt, async () => {
+				const jsonSizeBytes = await this.trackWrite(storedAt, ref.workflowId, async () => {
 					const bundle: ExecutionDataPayload = {
 						data: stringify(rawData),
 						workflowData: workflowSnapshot,
@@ -114,13 +172,131 @@ export class ExecutionPersistence {
 					{ jsonSizeBytes, binaryDataSizeBytes },
 				);
 
+				if (this.executionLedger.isEnabled) {
+					await this.executionLedger.recordCreated(
+						{
+							started: {
+								executionId,
+								workflowId: executionEntity.workflowId,
+								workflowName: workflowData.name,
+								mode: executionEntity.mode,
+								source: options.source,
+								projectId: options.projectId || undefined,
+								occurredAt: executionEntity.createdAt,
+							},
+							status: executionEntity.status,
+							startedAt: executionEntity.startedAt,
+							stoppedAt: executionEntity.stoppedAt,
+							isCopy: options.skipLedger,
+							reclaimedTombstone,
+						},
+						c,
+					);
+				}
+
 				return executionId;
 			});
+
+			// Clear the reclaimed tombstone's blob only now, once the replacement has
+			// committed (blob deletes are not transactional; see the method).
+			await this.deleteReclaimedTombstoneData(reclaimedTombstone);
+
+			return executionId;
 		} catch (error) {
+			const failedTarget = failedCreate.blobTarget;
+			if (failedTarget) {
+				try {
+					await this.jsonStore.delete([failedTarget]);
+				} catch (cleanupError) {
+					this.errorReporter.error(cleanupError, {
+						extra: {
+							executionId: failedTarget.executionId,
+							storedAt: failedTarget.storedAt,
+						},
+					});
+				}
+			}
 			if (executionEntity.deduplicationKey && this.isDuplicateExecutionError(error)) {
 				throw new DuplicateExecutionError(executionEntity.deduplicationKey, error);
 			}
 			throw error;
+		}
+	}
+
+	/**
+	 * Clear an orphaned tombstone before claiming its dedup key.
+	 *
+	 * A prior attempt can insert the execution under this key and then die before
+	 * dispatching it, so the row never advances past `new`. That tombstone asserts
+	 * an effect that never happened: without clearing it, the redelivered occurrence
+	 * collides on insert and the caller mistakes it for an already-run handoff,
+	 * dropping the occurrence. Deleting the row lets the redelivery take over the key;
+	 * in `db` mode that cascades its data, while blob-stored data (fs/s3/az) lives out
+	 * of band and is returned here so `create` can delete it after the replacement
+	 * commits. Any other status reflects a real dispatch, so it is left in place and the
+	 * insert still surfaces the duplicate.
+	 *
+	 * Known imprecision, accepted under the scheduler's at-least-once contract: in
+	 * queue mode an execution stays `new` between being enqueued and a worker picking
+	 * it up, so a redelivery racing that window deletes a genuinely enqueued row and
+	 * re-dispatches the occurrence (the worker's job then finds no execution and fails
+	 * noisily, but the occurrence still runs). Telling "inserted, never enqueued" from
+	 * "enqueued, not yet picked up" apart needs an enqueued marker the execution row
+	 * does not carry.
+	 *
+	 * @returns the deleted tombstone's storage location, so `create` can clear its
+	 * out-of-band data after committing, or `null` when there was nothing to reclaim.
+	 */
+	private async reclaimTombstone(
+		tx: EntityManager,
+		deduplicationKey: string | null | undefined,
+	): Promise<ReclaimedTombstone | null> {
+		if (!deduplicationKey) return null;
+
+		// Load the tombstone before deleting it so its out-of-band blob can be cleared
+		// after the replacement commits. The unique `deduplicationKey` index means at
+		// most one row carries this key.
+		const tombstone = await tx.findOne(ExecutionEntity, {
+			where: { deduplicationKey, status: 'new' },
+			select: ['id', 'workflowId', 'storedAt', 'mode'],
+		});
+		if (!tombstone) return null;
+
+		// Scope the delete to `new`: the `findOne` above takes no lock, so a worker may
+		// start the row (moving it out of `new`) between the read and here. Deleting only
+		// while still `new` leaves a started execution in place; the redelivery's insert
+		// then collides and is handled as an existing handoff. Return null when nothing
+		// was deleted, so no blob cleanup runs for a row we kept.
+		const { affected } = await tx.delete(ExecutionEntity, { id: tombstone.id, status: 'new' });
+		if (!affected) return null;
+		return {
+			workflowId: tombstone.workflowId,
+			executionId: tombstone.id,
+			storedAt: tombstone.storedAt,
+			mode: tombstone.mode,
+		};
+	}
+
+	/**
+	 * Delete a reclaimed tombstone's out-of-band data blob, best-effort. Called after
+	 * the replacement execution has committed, since blob deletes are not
+	 * transactional: doing it earlier would strand the tombstone's blob if the insert
+	 * rolled back. `toBlobRefs` skips a `db`-stored tombstone, whose data the row
+	 * delete already removed. A failed cleanup only leaks the orphan blob, so it is
+	 * reported rather than allowed to fail the (already-persisted) create.
+	 */
+	private async deleteReclaimedTombstoneData(target: DeletionTarget | null): Promise<void> {
+		if (!target) return;
+		// A `db`-stored tombstone's data cascaded with the row delete, so `toBlobRefs`
+		// narrows it away and there is nothing to clear out of band.
+		const blobRefs = this.toBlobRefs([target]);
+		if (blobRefs.length === 0) return;
+		try {
+			await this.jsonStore.delete(blobRefs);
+		} catch (error) {
+			this.errorReporter.error(error, {
+				extra: { executionId: target.executionId, storedAt: target.storedAt },
+			});
 		}
 	}
 
@@ -134,18 +310,41 @@ export class ExecutionPersistence {
 		execution: Partial<IExecutionResponse>,
 		conditions?: UpdateExecutionConditions,
 	): Promise<boolean> {
+		const { updated } = await this.save(executionId, execution, conditions, { gate: false });
+		return updated;
+	}
+
+	/**
+	 * Like {@link updateExistingExecution}, but also reports whether this write finished the run.
+	 * When several writers finish the same run at once, only one of them gets `ended`.
+	 */
+	async saveExecutionOutcome(
+		executionId: string,
+		execution: Partial<IExecutionResponse>,
+		conditions?: UpdateExecutionConditions,
+	): Promise<ExecutionOutcomeSaveResult> {
+		return await this.save(executionId, execution, conditions, { gate: true });
+	}
+
+	private async save(
+		executionId: string,
+		execution: Partial<IExecutionResponse>,
+		conditions: UpdateExecutionConditions | undefined,
+		{ gate }: { gate: boolean },
+	): Promise<ExecutionOutcomeSaveResult> {
 		const hasDataField = execution.data !== undefined || execution.workflowData !== undefined;
 
 		if (!hasDataField) {
-			return await this.updateEntityOnly(executionId, execution, conditions);
+			return await this.updateEntityOnly(executionId, execution, conditions, gate);
 		}
 
 		const entity = await this.executionRepository.findOne({
 			where: this.buildEntityWhereCondition(executionId, conditions),
 			select: ['id', 'workflowId', 'storedAt', 'workflowVersionId'],
+			withDeleted: conditions?.includeDeleted,
 		});
 
-		if (!entity) return false;
+		if (!entity) return { updated: false, ended: false };
 
 		const ref = { workflowId: entity.workflowId, executionId };
 
@@ -155,6 +354,7 @@ export class ExecutionPersistence {
 			entity.workflowVersionId,
 			execution,
 			conditions,
+			gate,
 		);
 	}
 
@@ -225,6 +425,32 @@ export class ExecutionPersistence {
 
 		if (!entity) return undefined;
 
+		return await this.readSingleExecution(entity, options);
+	}
+
+	/**
+	 * A finished manual execution that n8n did not save, with its run data, until pruning
+	 * hard-deletes it. The caller must check that the reader started it.
+	 */
+	async findUnsavedManualExecution(executionId: string): Promise<IExecutionResponse | undefined> {
+		const entity = await this.executionRepository.findUnsavedManualExecution(executionId);
+		if (!entity) return undefined;
+
+		return await this.readSingleExecution(entity, { includeData: true, unflattenData: true });
+	}
+
+	private async readSingleExecution(
+		entity: ExecutionEntity,
+		options: { includeData: true; unflattenData: true; includeAnnotation?: boolean },
+	): Promise<IExecutionResponse | undefined>;
+	private async readSingleExecution(
+		entity: ExecutionEntity,
+		options: { unflattenData?: boolean; includeAnnotation?: boolean; maxDataSizeBytes?: number },
+	): Promise<FoundExecution | undefined>;
+	private async readSingleExecution(
+		entity: ExecutionEntity,
+		options: { unflattenData?: boolean; includeAnnotation?: boolean; maxDataSizeBytes?: number },
+	): Promise<FoundExecution | undefined> {
 		const max = this.maxDisplayDataSize(options);
 		const ref = { workflowId: entity.workflowId, executionId: entity.id };
 
@@ -311,6 +537,26 @@ export class ExecutionPersistence {
 			return await this.executionRepository.findMultipleExecutions(queryParams, options);
 		}
 
+		const { executions } = await this.readMultiple(queryParams, options);
+		return executions;
+	}
+
+	/**
+	 * Read entities together with their data bundles, reporting which entities had no readable
+	 * bundle. An id lands in `unreadableIds` only on permanent loss - a missing bundle or a
+	 * corrupt one - since transient store failures propagate as throws instead.
+	 */
+	private async readMultiple(
+		queryParams: FindManyOptions<ExecutionEntity>,
+		options: {
+			unflattenData?: boolean;
+			includeData?: boolean;
+			maxDataSizeBytes?: number;
+		},
+	): Promise<{
+		executions: IExecutionFlattedDb[] | IExecutionResponse[] | IExecutionBase[];
+		unreadableIds: string[];
+	}> {
 		queryParams.relations ??= [];
 		if (Array.isArray(queryParams.relations)) {
 			if (!queryParams.relations.includes('metadata')) queryParams.relations.push('metadata');
@@ -339,7 +585,7 @@ export class ExecutionPersistence {
 		}
 
 		const entities = await this.executionRepository.find(queryParams);
-		if (entities.length === 0) return [];
+		if (entities.length === 0) return { executions: [], unreadableIds: [] };
 
 		const assembledById = new Map<string, Awaited<ReturnType<typeof this.assembleExecution>>>();
 
@@ -407,12 +653,19 @@ export class ExecutionPersistence {
 			}),
 		);
 
-		return entities
-			.map((e) => assembledById.get(e.id))
-			.filter((e): e is NonNullable<typeof e> => e !== undefined) as
-			| IExecutionFlattedDb[]
-			| IExecutionResponse[]
-			| IExecutionBase[];
+		const executions: Array<Awaited<ReturnType<typeof this.assembleExecution>>> = [];
+		// An entity with no assembled result is one whose bundle was missing or corrupt.
+		const unreadableIds: string[] = [];
+		for (const entity of entities) {
+			const assembled = assembledById.get(entity.id);
+			if (assembled === undefined) unreadableIds.push(entity.id);
+			else executions.push(assembled);
+		}
+
+		return {
+			executions: executions as IExecutionFlattedDb[] | IExecutionResponse[] | IExecutionBase[],
+			unreadableIds,
+		};
 	}
 
 	/** Find an execution scoped to accessible workflows, with unflattened data and annotation. */
@@ -425,45 +678,46 @@ export class ExecutionPersistence {
 		});
 	}
 
-	/** Find an execution scoped to shared workflows, with unflattened data and annotation (a display read). */
-	async findIfSharedUnflatten(
+	/**
+	 * Find one execution scoped to the given workflow IDs (display read).
+	 * Defaults: include data + annotation, unflattened.
+	 */
+	async findOneInWorkflows(
 		executionId: string,
-		sharedWorkflowIds: string[],
-		maxDataSizeBytes?: number,
-	) {
-		return await this.findSingleExecution(executionId, {
-			where: { workflowId: In(sharedWorkflowIds) },
-			includeData: true,
-			unflattenData: true,
-			includeAnnotation: true,
-			maxDataSizeBytes,
-		});
-	}
-
-	/** Find an execution scoped to the given workflows for the public API (a display read). */
-	async getExecutionInWorkflowsForPublicApi(
-		id: string,
 		workflowIds: string[],
-		includeData?: boolean,
-		maxDataSizeBytes?: number,
-	): Promise<IExecutionBase | undefined> {
-		return await this.findSingleExecution(id, {
+		options: {
+			includeData?: boolean;
+			includeAnnotation?: boolean;
+			maxDataSizeBytes?: number;
+		} = {},
+	): Promise<IExecutionResponse | IExecutionBase | undefined> {
+		const { includeData = true, includeAnnotation = true, maxDataSizeBytes } = options;
+
+		return await this.findSingleExecution(executionId, {
 			where: { workflowId: In(workflowIds) },
 			includeData,
 			unflattenData: true,
+			includeAnnotation,
 			maxDataSizeBytes,
 		});
 	}
 
-	/** Find executions scoped to the given workflows for the public API, with data per `storedAt`. */
-	async getExecutionsForPublicApi(
-		params: {
+	/** Statuses of the given executions in one read; ids that no longer exist are absent. */
+	async findStatusesByIds(ids: string[]): Promise<Array<{ id: string; status: ExecutionStatus }>> {
+		return await this.executionRepository.findStatusesByIds(ids);
+	}
+
+	/** Find executions scoped to the given workflows, with data per `storedAt`. */
+	async findManyInWorkflows(
+		workflowIds: string[],
+		options: {
 			limit: number;
 			includeData?: boolean;
 			lastId?: string;
-			workflowIds?: string[];
 			status?: ExecutionStatus;
 			excludedExecutionsIds?: string[];
+			startedAfter?: string;
+			startedBefore?: string;
 		},
 		maxDataSizeBytes?: number,
 	): Promise<IExecutionBase[]> {
@@ -481,47 +735,202 @@ export class ExecutionPersistence {
 					'finished',
 					'status',
 				],
-				where: this.executionRepository.getFindExecutionsForPublicApiCondition(params),
+				where: this.executionRepository.getFindManyInWorkflowsCondition(workflowIds, options),
 				order: { id: 'DESC' },
-				take: params.limit,
+				take: options.limit,
 			},
-			{ includeData: params.includeData, unflattenData: true, maxDataSizeBytes },
+			{ includeData: options.includeData, unflattenData: true, maxDataSizeBytes },
 		);
 	}
 
 	/**
 	 * Delete an in-flight execution that is not meant to be saved.
 	 *
-	 * - When pruning is enabled, soft-deletes with a backdated `deletedAt` so the
-	 * execution is immediately eligible for the next pruning hard-delete batch.
-	 * - When pruning is disabled, hard-deletes immediately so the execution
-	 * is not persisted indefinitely.
+	 * - When pruning is enabled, writes the final state and soft-deletes with a
+	 * backdated `deletedAt` so the execution is immediately eligible for the
+	 * next pruning hard-delete batch. A canceled execution keeps its status.
+	 * - When pruning is disabled, writes the final state, then hard-deletes
+	 * immediately so the execution is not persisted indefinitely.
 	 */
-	async deleteInFlightExecution(target: DeletionTarget) {
-		if (this.executionsConfig.pruneData) {
-			const bufferMs = this.executionsConfig.pruneDataHardDeleteBuffer * Time.hours.toMilliseconds;
-			const deletedAt = new Date(Date.now() - bufferMs);
-			await this.executionRepository.update(target.executionId, { deletedAt });
-		} else {
+	async deleteInFlightExecution(
+		target: DeletionTarget,
+		outcome: InFlightExecutionOutcome,
+	): Promise<Pick<ExecutionOutcomeSaveResult, 'ended'>> {
+		if (!this.executionsConfig.pruneData) {
+			// The write before the delete tells whether this run ended here or earlier.
+			const { ended } = await this.writeOutcome(target.executionId, this.toOutcomeColumns(outcome));
 			await this.hardDelete(target);
+			return { ended };
 		}
+
+		const bufferMs = this.executionsConfig.pruneDataHardDeleteBuffer * Time.hours.toMilliseconds;
+		const deletedAt = new Date(Date.now() - bufferMs);
+		const { updated, ended } = await this.writeOutcome(target.executionId, {
+			deletedAt,
+			...this.toOutcomeColumns(outcome),
+		});
+		if (!updated) await this.executionRepository.update(target.executionId, { deletedAt });
+		return { ended };
+	}
+
+	/**
+	 * Soft-delete a finished execution and write its final state in the same statement, so a
+	 * crash sweep cannot finish it again. A canceled execution keeps its status.
+	 */
+	async softDeleteWithOutcome(
+		executionId: string,
+		outcome: InFlightExecutionOutcome,
+	): Promise<Pick<ExecutionOutcomeSaveResult, 'ended'>> {
+		const { updated, ended } = await this.writeOutcome(executionId, {
+			deletedAt: new Date(),
+			...this.toOutcomeColumns(outcome),
+		});
+		if (!updated) await this.executionRepository.softDelete(executionId);
+		return { ended };
+	}
+
+	private async writeOutcome(executionId: string, columns: OutcomeColumns) {
+		return await this.writeEntityColumns(
+			async (where, values) => await this.executionRepository.update(where, values),
+			executionId,
+			columns,
+			{ requireNotCanceled: true },
+			true,
+		);
+	}
+
+	private toOutcomeColumns(outcome: InFlightExecutionOutcome): OutcomeColumns {
+		return {
+			status: outcome.status,
+			// oxlint-disable-next-line typescript/no-deprecated
+			finished: outcome.finished,
+			stoppedAt: outcome.stoppedAt,
+		};
 	}
 
 	async hardDelete(target: DeletionTarget | DeletionTarget[]) {
 		const targets = Array.isArray(target) ? target : [target];
 		if (targets.length === 0) return;
 
-		await Promise.all([
-			this.executionRepository.deleteByIds(targets.map((t) => t.executionId)),
-			this.binaryDataService.deleteMany(targets.map((t) => ({ type: 'execution' as const, ...t }))),
-			this.jsonStore.delete(this.toBlobRefs(targets)),
-		]);
+		await this.retention.assertCanDelete(targets.map((target) => target.executionId));
+
+		// Binaries first. A failure leaves the payload and the rows, so the execution stays openable.
+		await this.binaryDataService.deleteMany(
+			targets.map((t) => ({ type: 'execution' as const, ...t })),
+		);
+		// Payload next. A failure leaves the rows, so the next run retries them.
+		await this.jsonStore.delete(this.toBlobRefs(targets));
+
+		await this.executionRepository.deleteByIds(targets.map((t) => t.executionId));
+	}
+
+	/** Resolve and remove one execution together with every storage-backed payload it owns. */
+	async hardDeleteById(executionId: string) {
+		const execution = await this.executionRepository.findOne({
+			select: ['id', 'workflowId', 'storedAt'],
+			where: { id: executionId },
+			withDeleted: true,
+		});
+		if (!execution) return;
+
+		await this.hardDelete({
+			executionId: execution.id,
+			workflowId: execution.workflowId,
+			storedAt: execution.storedAt,
+		});
 	}
 
 	async hardDeleteBy(criteria: ExecutionDeletionCriteria) {
-		const refs = await this.executionRepository.deleteExecutionsByFilter(criteria);
+		const refs = await this.executionRepository.findExecutionsToDelete(criteria);
+		// Check every target before the first batch commits, so a retained execution
+		// does not stop the deletion part way through.
+		await this.retention.assertCanDelete(refs.map((ref) => ref.executionId));
 
-		await this.jsonStore.delete(this.toBlobRefs(refs));
+		// Batches keep each row delete under the SQLite expression-depth limit.
+		// Each batch deletes binaries, then the payload, then the rows.
+		for (const batch of chunk(refs, this.executionRepository.hardDeletionBatchSize)) {
+			await this.hardDelete(batch);
+		}
+	}
+
+	/**
+	 * Hard-delete all executions of a workflow, in batches small enough that no
+	 * single statement can exceed a DB statement timeout, no matter how large
+	 * the execution history is. Each batch commits independently, so an
+	 * interrupted deletion picks up where it left off when retried.
+	 *
+	 * Callers must deactivate the workflow first — if something keeps producing
+	 * executions for it, this throws once the per-run batch cap is exhausted,
+	 * instead of looping forever.
+	 */
+	async hardDeleteByWorkflowId(workflowId: string) {
+		// Check before the first batch commits. Each batch checks again for work that
+		// starts during the deletion.
+		await this.retention.assertNoneRetained(
+			async (retainedIds) =>
+				await this.executionRepository.hasWorkflowExecutionAmong(workflowId, retainedIds),
+		);
+		const maxBatches = await this.maxBulkDeletionBatches();
+
+		for (let batch = 0; batch < maxBatches; batch++) {
+			// Soft-deleted executions are swept too, or they'd be left to the FK cascade.
+			const targets = await this.executionRepository.findForDeletionByWorkflowId(
+				workflowId,
+				ExecutionPersistence.bulkDeletionBatchSize,
+			);
+
+			if (targets.length === 0) return;
+
+			await this.hardDelete(targets);
+		}
+
+		// The loop may have converged exactly on its last allowed batch - only
+		// fail if executions actually remain.
+		const remaining = await this.executionRepository.findForDeletionByWorkflowId(workflowId, 1);
+		if (remaining.length === 0) return;
+
+		throw new UnexpectedError(
+			`Failed to delete all executions of workflow ${workflowId}: executions keep being added while deleting them - is the workflow still active?`,
+		);
+	}
+
+	/**
+	 * Runaway-safeguard cap for `hardDeleteByWorkflowId`: twice the table-size
+	 * estimate when one is available — no single workflow can have more
+	 * executions than the whole table, so large deployments never hit the cap
+	 * on legitimate work — floored at the fixed per-run cap, which is also the
+	 * fallback when no estimate is available.
+	 */
+	private async maxBulkDeletionBatches(): Promise<number> {
+		const { bulkDeletionBatchSize, maxBulkDeletionBatchesPerRun: fallback } = ExecutionPersistence;
+
+		const estimate = await this.estimateExecutionsTableSize();
+		if (estimate === null) return fallback;
+
+		return Math.max(Math.ceil((estimate * 2) / bulkDeletionBatchSize), fallback);
+	}
+
+	/**
+	 * Table-size estimate for executions from the Postgres system catalogs
+	 * (O(1) lookup). Returns null on other DBs, on never-analyzed tables
+	 * (`reltuples` is -1), or when the lookup fails — this is best-effort only.
+	 */
+	private async estimateExecutionsTableSize(): Promise<number | null> {
+		if (this.databaseConfig.type !== 'postgresdb') return null;
+
+		try {
+			const { schema, tableName } = this.executionRepository.metadata;
+			const table = schema ? `"${schema}"."${tableName}"` : `"${tableName}"`;
+			const rows = (await this.executionRepository.query(
+				'SELECT reltuples::bigint AS estimate FROM pg_class WHERE oid = to_regclass($1)',
+				[table],
+			)) as Array<{ estimate: string | number }>;
+
+			const estimate = Number(rows[0]?.estimate);
+			return Number.isFinite(estimate) && estimate >= 0 ? estimate : null;
+		} catch {
+			return null;
+		}
 	}
 
 	/** Narrow deletion targets to those whose data lives in a blob store, i.e. all but `db`. */
@@ -532,14 +941,67 @@ export class ExecutionPersistence {
 	private async updateEntityOnly(
 		executionId: string,
 		execution: Partial<IExecutionResponse>,
-		conditions?: UpdateExecutionConditions,
-	): Promise<boolean> {
+		conditions: UpdateExecutionConditions | undefined,
+		gate: boolean,
+	): Promise<ExecutionOutcomeSaveResult> {
 		const updatableColumns = this.pickUpdatableEntityColumns(execution);
-		if (Object.keys(updatableColumns).length === 0) return true;
+		if (Object.keys(updatableColumns).length === 0) return { updated: true, ended: false };
 
-		const whereCondition = this.buildEntityWhereCondition(executionId, conditions);
-		const result = await this.executionRepository.update(whereCondition, updatableColumns);
-		return (result.affected ?? 0) > 0;
+		return await this.writeEntityColumns(
+			async (where, columns) => await this.executionRepository.update(where, columns),
+			executionId,
+			updatableColumns,
+			conditions,
+			gate,
+		);
+	}
+
+	/**
+	 * With `gate`, a terminal status is first written only to an unfinished row. That statement
+	 * matches for one writer only, so its caller is the one that ended the run. When it matches
+	 * nothing, the plain statement runs, so a late write still lands as before.
+	 */
+	private async writeEntityColumns(
+		update: UpdateEntity,
+		executionId: string,
+		columns: OutcomeColumns,
+		conditions: UpdateExecutionConditions | undefined,
+		gate: boolean,
+	): Promise<ExecutionOutcomeSaveResult> {
+		const where = this.buildEntityWhereCondition(executionId, conditions);
+		const endingWhere = gate
+			? this.buildEndingWhereCondition(where, columns, conditions)
+			: undefined;
+
+		if (!endingWhere) {
+			const { affected } = await update(where, columns);
+			return { updated: (affected ?? 0) > 0, ended: false };
+		}
+
+		const { affected: endedRows } = await update(endingWhere, columns);
+		if ((endedRows ?? 0) > 0) return { updated: true, ended: true };
+		// The required status is unfinished here, so the plain statement would match nothing too.
+		if (conditions?.requireStatus) return { updated: false, ended: false };
+
+		const { affected } = await update(where, columns);
+		return { updated: (affected ?? 0) > 0, ended: false };
+	}
+
+	private buildEndingWhereCondition(
+		where: FindOptionsWhere<ExecutionEntity>,
+		columns: OutcomeColumns,
+		conditions: UpdateExecutionConditions | undefined,
+	): FindOptionsWhere<ExecutionEntity> | undefined {
+		if (!isTerminalExecutionStatus(columns.status)) return undefined;
+
+		const requiredStatus = conditions?.requireStatus;
+		if (requiredStatus) return isTerminalExecutionStatus(requiredStatus) ? undefined : where;
+
+		const requiredStatuses = conditions?.requireStatuses;
+		const unfinished = requiredStatuses
+			? requiredStatuses.filter((status) => !isTerminalExecutionStatus(status))
+			: UNFINISHED_EXECUTION_STATUSES;
+		return unfinished.length > 0 ? { ...where, status: In([...unfinished]) } : undefined;
 	}
 
 	private async applyDataUpdate(
@@ -547,17 +1009,33 @@ export class ExecutionPersistence {
 		mode: ExecutionDataStorageLocation,
 		workflowVersionId: string | null,
 		execution: Partial<IExecutionResponse>,
-		conditions?: UpdateExecutionConditions,
-	): Promise<boolean> {
+		conditions: UpdateExecutionConditions | undefined,
+		gate: boolean,
+	): Promise<ExecutionOutcomeSaveResult> {
 		const { data, workflowData } = execution;
 		const updatableColumns = this.pickUpdatableEntityColumns(execution);
 
+		// Skip the read on a full overwrite. Safe only with a known version id, except in db mode:
+		// the DB overwrite leaves that column untouched, whereas a blob write would clobber it with null.
+		const isFullOverwrite =
+			data !== undefined &&
+			workflowData !== undefined &&
+			(workflowVersionId !== null || mode === 'db');
+
 		return await this.executionRepository.manager.transaction(async (tx) => {
 			const whereCondition = this.buildEntityWhereCondition(ref.executionId, conditions);
+			let ended = false;
 
 			if (Object.keys(updatableColumns).length > 0) {
-				const result = await tx.update(ExecutionEntity, whereCondition, updatableColumns);
-				if ((result.affected ?? 0) === 0) return false;
+				const result = await this.writeEntityColumns(
+					async (where, columns) => await tx.update(ExecutionEntity, where, columns),
+					ref.executionId,
+					updatableColumns,
+					conditions,
+					gate,
+				);
+				if (!result.updated) return result;
+				ended = result.ended;
 			} else if (conditions) {
 				// No entity columns to update, but the caller still requested a guarded write.
 				const lock =
@@ -568,22 +1046,17 @@ export class ExecutionPersistence {
 					where: whereCondition,
 					select: ['id'],
 					lock,
+					withDeleted: conditions.includeDeleted,
 				});
-				if (!matchingRow) return false;
+				if (!matchingRow) return { updated: false, ended: false };
 			}
 
-			// Skip the read on a full overwrite. Safe only with a known version id, except in db mode:
-			// the DB overwrite leaves that column untouched, whereas a blob write would clobber it with null.
-			if (
-				data !== undefined &&
-				workflowData !== undefined &&
-				(workflowVersionId !== null || mode === 'db')
-			) {
+			if (isFullOverwrite) {
 				const binaryDataSizeBytes = sumBinaryDataBytes(data);
-				const jsonSizeBytes = await this.trackWrite(mode, async () => {
+				const jsonSizeBytes = await this.trackWrite(mode, ref.workflowId, async () => {
 					const bundle: ExecutionDataPayload = {
 						data: stringify(data),
-						workflowData: this.toWorkflowSnapshot(workflowData),
+						workflowData: toWorkflowSnapshot(workflowData),
 						workflowVersionId,
 					};
 
@@ -597,25 +1070,39 @@ export class ExecutionPersistence {
 					{ id: ref.executionId },
 					{ jsonSizeBytes, binaryDataSizeBytes },
 				);
-				return true;
+				return { updated: true, ended };
 			}
 
-			// Read the existing bundle to merge the field the caller didn't supply (or to recover the
-			// version id when the entity row doesn't have it).
-			const existing = await this.trackRead(mode, async () => await this.readData(mode, ref, tx));
-			if (!existing) throw new MissingExecutionDataError(ref);
+			const stored = await this.trackRead(mode, async () =>
+				data !== undefined && mode === 'db'
+					? await this.dbStore.readWorkflowData(ref, tx) // do not load .data, it will be overwritten
+					: await this.readData(mode, ref, tx),
+			);
+			if (!stored) throw new MissingExecutionDataError(ref);
 
-			const jsonSizeBytes = await this.trackWrite(mode, async () => {
+			const jsonSizeBytes = await this.trackWrite(mode, ref.workflowId, async () => {
+				let serializedData: string;
+
+				if (data !== undefined) {
+					// the caller replaces it, the stored one was not read
+					serializedData = stringify(data);
+				} else if (isExecutionDataPayload(stored)) {
+					// carried over from the full read
+					serializedData = stored.data;
+				} else {
+					// should not happen, ensures serializedData type safety
+					throw new UnreadableRunDataError(ref);
+				}
+
 				const bundle: ExecutionDataPayload = {
-					data: data !== undefined ? stringify(data) : existing.data,
-					workflowData: workflowData
-						? this.toWorkflowSnapshot(workflowData)
-						: existing.workflowData,
-					workflowVersionId: existing.workflowVersionId,
+					data: serializedData,
+					workflowData: workflowData ? toWorkflowSnapshot(workflowData) : stored.workflowData,
+					workflowVersionId: stored.workflowVersionId,
 				};
 
 				return await this.writeData(mode, ref, bundle, tx);
 			});
+
 			// Binary size is derived from the in-memory run data, so only recompute it when the
 			// caller supplied `data`. A workflowData-only update leaves the column untouched (and
 			// doesn't affect binary anyway), mirroring when `jsonSizeBytes` would have changed.
@@ -625,7 +1112,7 @@ export class ExecutionPersistence {
 					: { jsonSizeBytes };
 			await tx.update(ExecutionEntity, { id: ref.executionId }, sizeColumns);
 
-			return true;
+			return { updated: true, ended };
 		});
 	}
 
@@ -657,6 +1144,9 @@ export class ExecutionPersistence {
 			customData: _customData,
 			jsonSizeBytes: _jsonSizeBytes,
 			binaryDataSizeBytes: _binaryDataSizeBytes,
+			// Only the delete paths set it. A caller that writes back an execution it read
+			// earlier must not restore a row that was deleted in the meantime.
+			deletedAt: _deletedAt,
 			...updatableColumns
 		} = execution;
 		return updatableColumns;
@@ -666,15 +1156,22 @@ export class ExecutionPersistence {
 		executionId: string,
 		conditions?: UpdateExecutionConditions,
 	): FindOptionsWhere<ExecutionEntity> {
-		if (conditions?.requireStatus && conditions?.requireNotCanceled) {
-			throw new UnexpectedError('`requireStatus` and `requireNotCanceled` cannot be combined');
+		const statusConstraintCount =
+			(conditions?.requireStatus !== undefined ? 1 : 0) +
+			(conditions?.requireStatuses !== undefined ? 1 : 0) +
+			(conditions?.requireNotCanceled ? 1 : 0);
+		if (statusConstraintCount > 1) {
+			throw new UnexpectedError('Only one `status` constraint can be applied per update');
 		}
 
 		const where: FindOptionsWhere<ExecutionEntity> = { id: executionId };
+		if (conditions?.requireWaitTill) where.waitTill = conditions.requireWaitTill;
 		if (conditions?.requireStatus) where.status = conditions.requireStatus;
+		if (conditions?.requireStatuses) where.status = In([...conditions.requireStatuses]);
 		// TODO(CAT-3214): `ExecutionEntity.finished` is deprecated and we should rely on statuses
 		// only, but for now we still use it to filter out finished executions for parity with
 		// ExecutionRepository.
+		// oxlint-disable-next-line typescript/no-deprecated
 		if (conditions?.requireNotFinished) where.finished = false;
 		if (conditions?.requireNotCanceled) where.status = Not('canceled');
 		return where;
@@ -708,6 +1205,7 @@ export class ExecutionPersistence {
 	 */
 	private async trackWrite(
 		mode: ExecutionDataStorageLocation,
+		workflowId: string,
 		op: () => Promise<number>,
 	): Promise<number> {
 		const start = Date.now();
@@ -720,6 +1218,7 @@ export class ExecutionPersistence {
 		} finally {
 			this.eventService.emit('execution-data-write', {
 				mode,
+				workflowId,
 				durationMs: Date.now() - start,
 				success,
 				jsonSizeBytes,
@@ -748,13 +1247,6 @@ export class ExecutionPersistence {
 		if (mode !== 'db') return await this.jsonStore.read(ref, mode);
 
 		return tx ? await this.dbStore.read(ref, tx) : await this.dbStore.read(ref);
-	}
-
-	private toWorkflowSnapshot(
-		workflowData: NonNullable<IExecutionResponse['workflowData']>,
-	): WorkflowSnapshot {
-		const { id, name, nodes, connections, settings, nodeGroups } = workflowData;
-		return { id, name, nodes, connections, settings, nodeGroups };
 	}
 
 	private async assembleExecution(

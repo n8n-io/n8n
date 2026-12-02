@@ -10,7 +10,6 @@ import {
 import { createEventHook } from '@vueuse/core';
 import { structuralComputed } from '@n8n/composables/structuralComputed';
 import type {
-	INode,
 	INodeCredentials,
 	INodeCredentialsDetails,
 	INodeIssueData,
@@ -443,6 +442,24 @@ export function useWorkflowDocumentNodes(deps: WorkflowDocumentNodesDeps) {
 		}
 	}
 
+	/** Writes the version and its parameters in one update, so no subscriber sees a mixed state. */
+	function setNodeTypeVersion(
+		name: string,
+		typeVersion: number,
+		parameters: INodeParameters,
+	): void {
+		const nodeIndex = nodes.value.findIndex((node) => node.name === name);
+
+		if (nodeIndex === -1) {
+			throw new Error(`Node with the name "${name}" could not be found to set the version.`);
+		}
+
+		if (updateNodeAtIndex(nodeIndex, { typeVersion, parameters })) {
+			void onStateDirty.trigger();
+			deps.nodeMetadata.touchParametersLastUpdatedAt(name);
+		}
+	}
+
 	function setLastNodeParameters(updateInformation: IUpdateInformation): void {
 		const latestNode = findLast(nodes.value, (node) => node.type === updateInformation.key);
 		if (!latestNode) return;
@@ -499,7 +516,14 @@ export function useWorkflowDocumentNodes(deps: WorkflowDocumentNodesDeps) {
 		return updateNodeAtIndex(nodeIndex, nodeData);
 	}
 
-	function updateNodeProperties(updateInformation: INodeUpdatePropertiesInformation): void {
+	/**
+	 * `markDirty: false` is for writes that mirror already-saved server state:
+	 * the document changes, but there is nothing new to save.
+	 */
+	function updateNodeProperties(
+		updateInformation: INodeUpdatePropertiesInformation,
+		{ markDirty = true }: { markDirty?: boolean } = {},
+	): void {
 		const nodeIndex = nodes.value.findIndex((node) => node.name === updateInformation.name);
 
 		if (nodeIndex !== -1) {
@@ -509,7 +533,7 @@ export function useWorkflowDocumentNodes(deps: WorkflowDocumentNodesDeps) {
 
 				const changed = updateNodeAtIndex(nodeIndex, { [key]: property });
 
-				if (changed) {
+				if (changed && markDirty) {
 					void onStateDirty.trigger();
 				}
 			}
@@ -568,31 +592,30 @@ export function useWorkflowDocumentNodes(deps: WorkflowDocumentNodesDeps) {
 		type: string;
 	}) {
 		nodes.value.forEach((node: INodeUi) => {
-			const nodeCredentials: INodeCredentials | undefined = (node as unknown as INode).credentials;
-			if (!nodeCredentials?.[data.type]) {
+			const nodeCredentialDetails: INodeCredentialsDetails | string | undefined =
+				node.credentials?.[data.type];
+			if (!nodeCredentialDetails) {
 				return;
 			}
 
-			const nodeCredentialDetails: INodeCredentialsDetails | string = nodeCredentials[data.type];
-
-			if (
-				typeof nodeCredentialDetails === 'string' &&
-				nodeCredentialDetails === data.invalid.name
-			) {
-				(node.credentials as INodeCredentials)[data.type] = data.credentials;
-				return;
-			}
-
-			if (nodeCredentialDetails.id === null) {
-				if (nodeCredentialDetails.name === data.invalid.name) {
-					(node.credentials as INodeCredentials)[data.type] = data.credentials;
+			if (typeof nodeCredentialDetails === 'string') {
+				if (nodeCredentialDetails !== data.invalid.name) {
+					return;
 				}
+			} else if (nodeCredentialDetails.id === null) {
+				if (nodeCredentialDetails.name !== data.invalid.name) {
+					return;
+				}
+			} else if (nodeCredentialDetails.id !== data.invalid.id) {
 				return;
 			}
 
-			if (nodeCredentialDetails.id === data.invalid.id) {
-				(node.credentials as INodeCredentials)[data.type] = data.credentials;
-			}
+			updateNodeProperties({
+				name: node.name,
+				properties: {
+					credentials: { ...node.credentials, [data.type]: data.credentials },
+				},
+			});
 		});
 	}
 
@@ -672,6 +695,7 @@ export function useWorkflowDocumentNodes(deps: WorkflowDocumentNodesDeps) {
 		removeNode,
 		removeNodeById,
 		setNodeParameters,
+		setNodeTypeVersion,
 		setNodeValue,
 		setNodePositionById,
 		updateNodeProperties,

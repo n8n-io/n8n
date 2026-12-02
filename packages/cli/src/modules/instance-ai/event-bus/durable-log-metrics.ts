@@ -1,6 +1,5 @@
+import { EventService } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
-
-import { EventService } from '@/events/event.service';
 
 /**
  * Durable-log instrumentation (RFC: instance-ai durable event log,
@@ -51,6 +50,14 @@ export class DurableLogMetrics {
 		treesDerived: 0,
 	};
 
+	/** Interrupted-run sweep (phase 3). */
+	sweep = {
+		runsExamined: 0,
+		runsMarkedInterrupted: 0,
+		runsCrashResumed: 0,
+		toolInterruptedFacts: 0,
+	};
+
 	constructor(private readonly eventService: EventService) {}
 
 	recordDrainBatch(rows: number, bytes: number): void {
@@ -95,12 +102,17 @@ export class DurableLogMetrics {
 		this.eventService.emit('instance-ai-history-folded', { latencyMs, trees });
 	}
 
-	/**
-	 * The parser is pure module code and keeps its own counter
-	 * (messageParserStats); this only forwards new activations to the
-	 * metrics pipeline.
-	 */
-	notifyParserFallbacks(count: number): void {
-		if (count > 0) this.eventService.emit('instance-ai-parser-fallback', { count });
+	recordSweepRunExamined(): void {
+		this.sweep.runsExamined++;
+	}
+
+	recordSweepToolInterruptedFact(): void {
+		this.sweep.toolInterruptedFacts++;
+	}
+
+	recordSweepOutcome(outcome: 'interrupted' | 'crash-resumed', toolInterruptedFacts: number): void {
+		if (outcome === 'interrupted') this.sweep.runsMarkedInterrupted++;
+		else this.sweep.runsCrashResumed++;
+		this.eventService.emit('instance-ai-run-swept', { outcome, toolInterruptedFacts });
 	}
 }

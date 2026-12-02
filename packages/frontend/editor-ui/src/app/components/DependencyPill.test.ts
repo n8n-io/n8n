@@ -5,11 +5,13 @@ import { useUIStore } from '@/app/stores/ui.store';
 import { mockedStore } from '@/__tests__/utils';
 import { VIEWS } from '@/app/constants';
 import { DATA_TABLE_DETAILS } from '@/features/core/dataTable/constants';
+import { AGENT_BUILDER_VIEW } from '@/features/agents/constants';
+import { useI18n } from '@n8n/i18n';
 import * as vueRouter from 'vue-router';
 import type { MockInstance } from 'vitest';
 
 const telemetryTrackMock = vi.fn();
-vi.mock('@/app/composables/useTelemetry', () => ({
+vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: () => ({ track: telemetryTrackMock }),
 }));
 
@@ -34,7 +36,8 @@ vi.mock('@/app/composables/useDependencies', () => ({
 	useDependencies: () => ({
 		getDependencies: () => mockDepsResult,
 		fetchDependencies: fetchDependenciesMock,
-		getTotalCount: () => 0,
+		getDependencyCount: () =>
+			mockDepsResult ? mockDepsResult.dependencies.length + mockDepsResult.inaccessibleCount : 0,
 	}),
 }));
 
@@ -42,6 +45,7 @@ let capturedSelectHandler: ((value: string) => void) | undefined;
 let capturedOpenHandler: ((open: boolean) => void) | undefined;
 let capturedItems: unknown[] = [];
 let capturedSearchable: boolean | undefined;
+let capturedPopperClass: string | undefined;
 
 vi.mock('@n8n/design-system', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('@n8n/design-system')>();
@@ -64,11 +68,12 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 			],
 			emits: ['select', 'search', 'update:modelValue'],
 			setup(
-				props: { items: unknown[]; searchable: boolean },
+				props: { items: unknown[]; searchable: boolean; extraPopperClass?: string },
 				{ emit }: { emit: (e: string, v: unknown) => void },
 			) {
 				capturedItems = props.items;
 				capturedSearchable = props.searchable;
+				capturedPopperClass = props.extraPopperClass;
 				capturedSelectHandler = (value: string) => emit('select', value);
 				capturedOpenHandler = (open: boolean) => emit('update:modelValue', open);
 			},
@@ -109,6 +114,7 @@ describe('DependencyPill', () => {
 		capturedOpenHandler = undefined;
 		capturedItems = [];
 		capturedSearchable = undefined;
+		capturedPopperClass = undefined;
 		mockDepsResult = undefined;
 	});
 
@@ -121,6 +127,18 @@ describe('DependencyPill', () => {
 		const { getByText } = renderComponent({ props: defaultProps });
 
 		expect(getByText(String(mockDepsResult.dependencies.length))).toBeInTheDocument();
+	});
+
+	it('should lower the menu z-index outside a dialog', () => {
+		renderComponent({ props: defaultProps });
+
+		expect(capturedPopperClass).toBe('dependency-pill-dropdown');
+	});
+
+	it('should keep the default menu z-index inside a dialog', () => {
+		renderComponent({ props: { ...defaultProps, inDialog: true } });
+
+		expect(capturedPopperClass).toBeUndefined();
 	});
 
 	it('should render badge with zero count when no dependencies', () => {
@@ -154,6 +172,26 @@ describe('DependencyPill', () => {
 		// Fourth group: parent workflows
 		expect(items[6].id).toBe('header-workflowParent');
 		expect(items[7].id).toBe('workflowParent:wf-2');
+	});
+
+	it('should group agent usages under the agents i18n label', () => {
+		const baseTextSpy = vi.spyOn(useI18n(), 'baseText');
+		mockDepsResult = {
+			dependencies: [
+				{ type: 'agentUsage', id: 'agent-1', name: 'Support Agent', projectId: 'proj-1' },
+			],
+			inaccessibleCount: 0,
+		};
+		renderComponent({ props: defaultProps });
+
+		const items = capturedItems as Array<{ id: string; label: string; disabled?: boolean }>;
+
+		expect(items).toHaveLength(2);
+		expect(items[0]).toMatchObject({ id: 'header-agentUsage', disabled: true });
+		expect(baseTextSpy).toHaveBeenCalledWith('workflows.dependencies.type.agents');
+		expect(items[1].id).toBe('agentUsage:agent-1');
+
+		baseTextSpy.mockRestore();
 	});
 
 	it('should open credential on select', () => {
@@ -227,6 +265,24 @@ describe('DependencyPill', () => {
 		capturedSelectHandler?.('dataTableId:dt-1');
 
 		expect(windowOpenSpy).not.toHaveBeenCalled();
+	});
+
+	it('should open an agent using the credential in a new tab on select', () => {
+		mockDepsResult = {
+			dependencies: [
+				{ type: 'agentUsage', id: 'agent-1', name: 'Support Agent', projectId: 'proj-1' },
+			],
+			inaccessibleCount: 0,
+		};
+		renderComponent({ props: defaultProps });
+
+		capturedSelectHandler?.('agentUsage:agent-1');
+
+		expect(router.resolve).toHaveBeenCalledWith({
+			name: AGENT_BUILDER_VIEW,
+			params: { projectId: 'proj-1', agentId: 'agent-1' },
+		});
+		expect(windowOpenSpy).toHaveBeenCalledWith('/mock-href', '_blank');
 	});
 
 	it('should ignore select with invalid value', () => {

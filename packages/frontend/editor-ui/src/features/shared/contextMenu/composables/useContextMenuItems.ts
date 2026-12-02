@@ -6,24 +6,25 @@ import {
 } from '@/app/constants';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
-import { useUIStore } from '@/app/stores/ui.store';
 import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
 import { useFocusedNodesStore } from '@/features/ai/assistant/focusedNodes.store';
 import { useI18n } from '@n8n/i18n';
 import { getResourcePermissions } from '@n8n/permissions';
 import type { INode, INodeTypeDescription } from 'n8n-workflow';
-import { NodeHelpers, WEBHOOK_NODE_TYPE } from 'n8n-workflow';
-import { computed, type ComputedRef } from 'vue';
+import { getEmptyGroupAnchor, NodeHelpers, WEBHOOK_NODE_TYPE } from 'n8n-workflow';
+import { computed, type ComputedRef, type Ref } from 'vue';
 import { isPresent } from '@/app/utils/typesUtils';
 import { useEditorContext } from '@/app/composables/useEditorContext';
 import { usePinnedData } from '@/app/composables/usePinnedData';
 import { useSelectionValidation } from '@/app/composables/useSelectionValidation';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
+import { isNodeTypeRestricted } from '@n8n/frontend-module-type-availability-policies';
 import { injectContextMenuGroupView } from './contextMenuGroupView';
 
 export type ContextMenuAction =
 	| 'open'
 	| 'copy'
+	| 'paste'
 	| 'toggle_activation'
 	| 'duplicate'
 	| 'execute'
@@ -48,7 +49,12 @@ export type ContextMenuAction =
 	| 'collapse_all_groups'
 	| 'expand_selected_groups'
 	| 'collapse_selected_groups'
-	| 'focus_ai_on_selected';
+	| 'show_all_group_descriptions'
+	| 'hide_all_group_descriptions'
+	| 'show_group_description'
+	| 'hide_group_description'
+	| 'focus_ai_on_selected'
+	| 'add_nodes_to_chat';
 
 /**
  * Actions that, once selected, hand off to another floating layer or input
@@ -62,6 +68,9 @@ const FOCUS_HANDOFF_ACTIONS = new Set<ContextMenuAction>([
 	'change_color',
 	'rename_group',
 	'group_nodes',
+	// Staging hands focus to the Instance AI composer; a focus restore here would
+	// steal it straight back to the canvas.
+	'add_nodes_to_chat',
 ]);
 
 export function isFocusHandoffAction(action: ContextMenuAction): boolean {
@@ -74,14 +83,14 @@ export function useContextMenuItems(
 	targetNodeIds: ComputedRef<string[]>,
 	targetGroupId?: ComputedRef<string | undefined>,
 	targetReadOnly?: ComputedRef<boolean>,
+	clipboardHasPasteData?: Ref<boolean | undefined>,
 ): ComputedRef<Item[]> {
-	const uiStore = useUIStore();
 	const nodeTypesStore = useNodeTypesStore();
 	const workflowDocumentStore = injectWorkflowDocumentStore();
 	const sourceControlStore = useSourceControlStore();
 	const collaborationStore = useCollaborationStore();
 	const focusedNodesStore = useFocusedNodesStore();
-	const { resolveGroupableNodeIds } = useSelectionValidation();
+	const { resolveGroupableNodeIds, isSubworkflowConversionDisabled } = useSelectionValidation();
 	const groupView = injectContextMenuGroupView();
 	const i18n = useI18n();
 
@@ -94,11 +103,13 @@ export function useContextMenuItems(
 		() => getResourcePermissions(workflowDocumentStore?.value?.scopes).workflow,
 	);
 
+	// The canvas carries its own read-only state on the target. The route-based
+	// `uiStore.isReadOnlyView` is not used: an editor embedded outside the
+	// workflow routes (e.g. the Instance AI artifact) is editable on its route.
 	const isReadOnly = computed(
 		() =>
 			(targetReadOnly?.value ?? false) ||
 			sourceControlStore.preferences.branchReadOnly ||
-			uiStore.isReadOnlyView ||
 			!workflowPermissions.value.update ||
 			(workflowDocumentStore?.value?.isArchived ?? false) ||
 			collaborationStore.shouldBeReadOnly,
@@ -120,6 +131,14 @@ export function useContextMenuItems(
 			.filter(isPresent),
 	);
 
+	const isEmptyGroupTarget = computed(() => {
+		const groupId = targetGroupId?.value;
+		if (!groupId) return false;
+
+		const group = workflowDocumentStore?.value?.getGroupById(groupId);
+		return group !== undefined && getEmptyGroupAnchor(group, targetNodes.value) !== undefined;
+	});
+
 	// Mirrors the Cmd+G eligibility — the same resolver also produces the
 	// member ids at execution time, so enablement can't diverge from it.
 	const canGroupTargetNodes = computed(() => resolveGroupableNodeIds(targetNodeIds.value) !== null);
@@ -131,9 +150,13 @@ export function useContextMenuItems(
 		return nodeType.maxNodes === undefined || sameTypeNodes.length < nodeType.maxNodes;
 	};
 
+	const isRestricted = (node: INode): boolean => isNodeTypeRestricted(node.type);
+
 	const canDuplicateNode = (node: INode): boolean => {
+		if (isRestricted(node)) return false;
+
 		const nodeType = nodeTypesStore.getNodeType(node.type, node.typeVersion);
-		if (!nodeType) return false;
+		if (!nodeType || nodeTypesStore.isNodeDeprecated(node)) return false;
 		if (NOT_DUPLICATABLE_NODE_TYPES.includes(nodeType.name)) return false;
 
 		return canAddNodeOfType(nodeType);
@@ -176,19 +199,80 @@ export function useContextMenuItems(
 		// A group target gets the multi-selection menu over its member nodes,
 		// worded for the group as a whole, plus the group's own actions on top.
 		const isGroupTarget = targetGroupId?.value !== undefined;
+
+		// Workflow-wide show/hide, for the empty-canvas menu only. A view
+		// preference, so it stays enabled in read-only mode.
+		const allGroupsDescriptionActions: Item[] = (() => {
+			if (groupView === undefined) return [];
+
+			const groupsWithDescription = (workflowDocumentStore?.value?.allGroups ?? []).filter(
+				(group) => !!group.description?.trim(),
+			);
+			if (groupsWithDescription.length === 0) return [];
+
+			const anyDisplayed = groupsWithDescription.some((group) =>
+				groupView.isDescriptionVisible(group.id),
+			);
+			const anyHidden = groupsWithDescription.some(
+				(group) => !groupView.isDescriptionVisible(group.id),
+			);
+
+			const items: Item[] = [];
+			if (anyHidden) {
+				items.push({
+					id: 'show_all_group_descriptions',
+					label: i18n.baseText('contextMenu.showAllGroupDescriptions'),
+				});
+			}
+			if (anyDisplayed) {
+				items.push({
+					id: 'hide_all_group_descriptions',
+					label: i18n.baseText('contextMenu.hideAllGroupDescriptions'),
+				});
+			}
+			return items;
+		})();
+
+		// Show/hide the targeted group's own description. Collapsed only — the
+		// pinned panel it toggles exists only then.
+		const groupDescriptionActions: Item[] = (() => {
+			const groupId = targetGroupId?.value;
+			if (groupView === undefined || groupId === undefined) return [];
+
+			const group = workflowDocumentStore?.value?.allGroups.find((g) => g.id === groupId);
+			if (!group?.description?.trim() || !groupView.isGroupCollapsed(groupId)) return [];
+
+			const visible = groupView.isDescriptionVisible(groupId);
+			return [
+				{
+					id: visible ? 'hide_group_description' : 'show_group_description',
+					divided: true,
+					label: visible
+						? i18n.baseText('contextMenu.hideGroupDescription')
+						: i18n.baseText('contextMenu.showGroupDescription'),
+				},
+			];
+		})();
+
 		const groupActions: Item[] = isGroupTarget
 			? [
 					{
 						id: 'rename_group',
 						label: i18n.baseText('contextMenu.renameGroup'),
+						shortcut: { keys: ['Space'] },
 						disabled: isReadOnly.value,
 					},
-					{
-						id: 'ungroup_nodes',
-						label: i18n.baseText('contextMenu.ungroupNodes'),
-						shortcut: { metaKey: true, shiftKey: true, keys: ['G'] },
-						disabled: isReadOnly.value,
-					},
+					...(!isEmptyGroupTarget.value
+						? [
+								{
+									id: 'ungroup_nodes' as const,
+									label: i18n.baseText('contextMenu.ungroupNodes'),
+									shortcut: { metaKey: true, shiftKey: true, keys: ['G'] },
+									disabled: isReadOnly.value,
+								},
+							]
+						: []),
+					...groupDescriptionActions,
 				]
 			: [];
 
@@ -201,7 +285,8 @@ export function useContextMenuItems(
 		}
 
 		const onlyStickies = nodes.every((node) => node.type === STICKY_NODE_TYPE);
-		const canExtract = nodes.some(isExecutable) && !nodes.every(isAiSubNode);
+		const canExtract =
+			!isSubworkflowConversionDisabled() && nodes.some(isExecutable) && !nodes.every(isAiSubNode);
 
 		const i18nOptions = isGroupTarget
 			? {
@@ -235,15 +320,17 @@ export function useContextMenuItems(
 			},
 		];
 
-		const extractionActions: Item[] = [
-			{
-				id: 'extract_sub_workflow',
-				divided: true,
-				label: i18n.baseText('contextMenu.extract', i18nOptions),
-				shortcut: { altKey: true, keys: ['X'] },
-				disabled: isReadOnly.value,
-			},
-		];
+		const extractionActions: Item[] = isEmptyGroupTarget.value
+			? []
+			: [
+					{
+						id: 'extract_sub_workflow',
+						divided: true,
+						label: i18n.baseText('contextMenu.extract', i18nOptions),
+						shortcut: { altKey: true, keys: ['X'] },
+						disabled: isReadOnly.value || nodes.some(nodeTypesStore.isNodeDeprecated),
+					},
+				];
 
 		// Grouping doesn't apply to an existing group — it offers ungroup instead.
 		const groupingActions: Item[] = !isGroupTarget
@@ -272,12 +359,28 @@ export function useContextMenuItems(
 				},
 		].filter(Boolean) as Item[];
 
+		const addToChatAction: Item | null =
+			!onlyStickies && nodes.length >= 1 && instanceAi.value
+				? {
+						id: 'add_nodes_to_chat',
+						icon: 'sparkles',
+						label: i18n.baseText('contextMenu.addNodesToChat', {
+							adjustToNumber: nodes.length,
+							interpolate: { count: nodes.length },
+						}),
+						shortcut: { altKey: true, keys: ['I'] },
+						disabled: false, // It only adds chat context, so it stays enabled in read-only mode.
+					}
+				: null;
+
 		const layoutActions: Item[] = [
 			{
 				id: 'tidy_up',
 				divided: true,
 				label: i18n.baseText(
-					nodes.length < 2 ? 'contextMenu.tidyUpWorkflow' : 'contextMenu.tidyUpSelection',
+					isGroupTarget || nodes.length >= 2
+						? 'contextMenu.tidyUpSelection'
+						: 'contextMenu.tidyUpWorkflow',
 				),
 				shortcut: { shiftKey: true, altKey: true, keys: ['T'] },
 				disabled: isReadOnly.value,
@@ -358,14 +461,27 @@ export function useContextMenuItems(
 					label: i18n.baseText('contextMenu.addNode'),
 					disabled: isReadOnly.value,
 				},
+				...(nodeTypesStore.isNodeTypeUnavailable(STICKY_NODE_TYPE)
+					? []
+					: [
+							{
+								id: 'add_sticky' as const,
+								shortcut: { shiftKey: true, keys: ['s'] },
+								label: i18n.baseText('contextMenu.addSticky'),
+								disabled: isReadOnly.value,
+							},
+						]),
 				{
-					id: 'add_sticky',
-					shortcut: { shiftKey: true, keys: ['s'] },
-					label: i18n.baseText('contextMenu.addSticky'),
-					disabled: isReadOnly.value,
+					id: 'paste',
+					label: i18n.baseText('contextMenu.paste'),
+					shortcut: { metaKey: true, keys: ['V'] },
+					// Unknown clipboard content keeps paste enabled; the click explains a failure
+					disabled: isReadOnly.value || clipboardHasPasteData?.value === false,
 				},
 				...layoutActions,
 				...groupViewActions,
+				// Join the group-view section
+				...allGroupsDescriptionActions.map((item) => ({ ...item, divided: false })),
 				...selectionActions,
 			];
 		} else {
@@ -376,7 +492,10 @@ export function useContextMenuItems(
 						? i18n.baseText('contextMenu.activate', i18nOptions)
 						: i18n.baseText('contextMenu.deactivate', i18nOptions),
 					shortcut: { keys: ['D'] },
-					disabled: isReadOnly.value,
+					disabled:
+						isReadOnly.value ||
+						nodes.some(nodeTypesStore.isNodeDeprecated) ||
+						nodes.some(isRestricted),
 				},
 				!onlyStickies && {
 					id: 'toggle_pin',
@@ -384,7 +503,10 @@ export function useContextMenuItems(
 						? i18n.baseText('contextMenu.unpin', i18nOptions)
 						: i18n.baseText('contextMenu.pin', i18nOptions),
 					shortcut: { keys: ['p'] },
-					disabled: isReadOnly.value || !nodes.every((n) => usePinnedData(n).canPinNode(true)),
+					disabled:
+						isReadOnly.value ||
+						nodes.some(isRestricted) ||
+						!nodes.every((n) => usePinnedData(n).canPinNode(true)),
 				},
 				{
 					id: 'copy',
@@ -465,7 +587,11 @@ export function useContextMenuItems(
 							{
 								id: 'execute',
 								label: i18n.baseText('contextMenu.test'),
-								disabled: isReadOnly.value || !isExecutable(nodes[0]),
+								disabled:
+									isReadOnly.value ||
+									isRestricted(nodes[0]) ||
+									!isExecutable(nodes[0]) ||
+									nodeTypesStore.isNodeDeprecated(nodes[0]),
 							},
 							...copyWebhookActions,
 							{
@@ -473,7 +599,7 @@ export function useContextMenuItems(
 								id: 'rename',
 								label: i18n.baseText('contextMenu.rename'),
 								shortcut: { keys: ['Space'] },
-								disabled: isReadOnly.value,
+								disabled: isReadOnly.value || nodeTypesStore.isNodeDeprecated(nodes[0]),
 							},
 							{
 								id: 'replace',
@@ -493,6 +619,13 @@ export function useContextMenuItems(
 				}
 				// Add actions only available for a single node
 				menuActions.unshift(...singleNodeActions);
+			}
+
+			// The AI "add to chat" action sits at the very top of the menu, set off
+			// from the rest by a divider on the item that follows it.
+			if (addToChatAction) {
+				if (menuActions[0]) menuActions[0] = { ...menuActions[0], divided: true };
+				menuActions.unshift(addToChatAction);
 			}
 
 			return menuActions;

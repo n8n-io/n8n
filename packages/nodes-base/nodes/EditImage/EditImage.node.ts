@@ -1,28 +1,16 @@
-import { writeFile as fsWriteFile } from 'fs/promises';
 import getSystemFonts from 'get-system-fonts';
-import gm from 'gm';
 import type {
-	IBinaryData,
-	IDataObject,
 	IExecuteFunctions,
 	ILoadOptionsFunctions,
-	INodeExecutionData,
 	INodeProperties,
 	INodePropertyOptions,
 	INodeType,
 	INodeTypeDescription,
 } from 'n8n-workflow';
-import { NodeOperationError, NodeConnectionTypes, deepCopy } from 'n8n-workflow';
+import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 import { parse as pathParse } from 'path';
-import { file } from 'tmp-promise';
 
-type EditImageNodeOptions = {
-	destinationKey?: string;
-	font?: string;
-	fileName?: string;
-	format?: string;
-	quality?: number;
-};
+import { router } from './v2/actions/router';
 
 const nodeOperations: INodePropertyOptions[] = [
 	{
@@ -321,6 +309,60 @@ const nodeOperationOptions: INodeProperties[] = [
 		description: 'Y (vertical) position of the text',
 	},
 	{
+		displayName: 'Horizontal Alignment',
+		name: 'horizontalAlignment',
+		type: 'options',
+		options: [
+			{
+				name: 'Left',
+				value: 'west',
+			},
+			{
+				name: 'Center',
+				value: 'center',
+			},
+			{
+				name: 'Right',
+				value: 'east',
+			},
+		],
+		default: 'center',
+		displayOptions: {
+			show: {
+				operation: ['text'],
+				'@version': [{ _cnd: { gte: 1.1 } }],
+			},
+		},
+		description: 'Horizontal alignment of the text',
+	},
+	{
+		displayName: 'Vertical Alignment',
+		name: 'verticalAlignment',
+		type: 'options',
+		options: [
+			{
+				name: 'Top',
+				value: 'north',
+			},
+			{
+				name: 'Middle',
+				value: 'middle',
+			},
+			{
+				name: 'Bottom',
+				value: 'south',
+			},
+		],
+		default: 'middle',
+		displayOptions: {
+			show: {
+				operation: ['text'],
+				'@version': [{ _cnd: { gte: 1.1 } }],
+			},
+		},
+		description: 'Vertical alignment of the text',
+	},
+	{
 		displayName: 'Max Line Length',
 		name: 'lineLength',
 		type: 'number',
@@ -351,6 +393,7 @@ const nodeOperationOptions: INodeProperties[] = [
 		displayOptions: {
 			show: {
 				operation: ['blur'],
+				'@version': [{ _cnd: { lt: 2 } }],
 			},
 		},
 		description: 'How strong the blur should be',
@@ -367,9 +410,27 @@ const nodeOperationOptions: INodeProperties[] = [
 		displayOptions: {
 			show: {
 				operation: ['blur'],
+				'@version': [{ _cnd: { lt: 2 } }],
 			},
 		},
 		description: 'The sigma of the blur',
+	},
+	{
+		displayName: 'Blur Radius',
+		name: 'blurRadius',
+		type: 'number',
+		typeOptions: {
+			minValue: 0,
+			maxValue: 1000,
+		},
+		default: 5,
+		displayOptions: {
+			show: {
+				operation: ['blur'],
+				'@version': [{ _cnd: { gte: 2 } }],
+			},
+		},
+		description: 'Blur radius in pixels',
 	},
 
 	// ----------------------------------
@@ -768,7 +829,8 @@ export class EditImage implements INodeType {
 		icon: 'node:edit-image',
 		iconColor: 'purple',
 		group: ['transform'],
-		version: 1,
+		version: [1, 1.1, 2],
+		defaultVersion: 2,
 		description: 'Edits an image like blur, resize or adding border and text',
 		defaults: {
 			name: 'Edit Image',
@@ -776,6 +838,18 @@ export class EditImage implements INodeType {
 		inputs: [NodeConnectionTypes.Main],
 		outputs: [NodeConnectionTypes.Main],
 		properties: [
+			{
+				displayName:
+					'This node version is no longer supported. Upgrade to version 2 to run this workflow.',
+				name: 'legacyVersionNotice',
+				type: 'notice',
+				default: '',
+				displayOptions: {
+					show: {
+						'@version': [{ _cnd: { lt: 2 } }],
+					},
+				},
+			},
 			{
 				displayName: 'Operation',
 				name: 'operation',
@@ -955,9 +1029,27 @@ export class EditImage implements INodeType {
 						displayOptions: {
 							show: {
 								format: ['jpeg', 'png', 'tiff'],
+								'@version': [{ _cnd: { lt: 2 } }],
 							},
 						},
 						description: 'Sets the jpeg|png|tiff compression level from 0 to 100 (best)',
+					},
+					{
+						displayName: 'Quality',
+						name: 'quality',
+						type: 'number',
+						typeOptions: {
+							minValue: 0,
+							maxValue: 100,
+						},
+						default: 100,
+						displayOptions: {
+							show: {
+								format: ['jpeg', 'webp'],
+								'@version': [{ _cnd: { gte: 2 } }],
+							},
+						},
+						description: 'Sets the JPEG or WebP quality from 0 to 100',
 					},
 				],
 			},
@@ -997,354 +1089,14 @@ export class EditImage implements INodeType {
 		},
 	};
 
-	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
-		const items = this.getInputData();
-
-		const returnData: INodeExecutionData[] = [];
-		const length = items.length;
-		let item: INodeExecutionData;
-
-		for (let itemIndex = 0; itemIndex < length; itemIndex++) {
-			try {
-				item = items[itemIndex];
-
-				const operation = this.getNodeParameter('operation', itemIndex);
-				const dataPropertyName = this.getNodeParameter('dataPropertyName', itemIndex) as
-					| string
-					| IBinaryData;
-
-				const options = this.getNodeParameter('options', itemIndex, {}) as EditImageNodeOptions;
-
-				let binaryPropertyName = options.destinationKey;
-				if (!binaryPropertyName) {
-					binaryPropertyName = typeof dataPropertyName === 'string' ? dataPropertyName : 'data';
-				}
-
-				const cleanupFunctions: Array<() => void> = [];
-
-				let gmInstance: gm.State;
-
-				const requiredOperationParameters: {
-					[key: string]: string[];
-				} = {
-					blur: ['blur', 'sigma'],
-					border: ['borderColor', 'borderWidth', 'borderHeight'],
-					create: ['backgroundColor', 'height', 'width'],
-					crop: ['height', 'positionX', 'positionY', 'width'],
-					composite: ['dataPropertyNameComposite', 'operator', 'positionX', 'positionY'],
-					draw: [
-						'color',
-						'cornerRadius',
-						'endPositionX',
-						'endPositionY',
-						'primitive',
-						'startPositionX',
-						'startPositionY',
-					],
-					information: [],
-					resize: ['height', 'resizeOption', 'width'],
-					rotate: ['backgroundColor', 'rotate'],
-					shear: ['degreesX', 'degreesY'],
-					text: ['font', 'fontColor', 'fontSize', 'lineLength', 'positionX', 'positionY', 'text'],
-					transparent: ['color'],
-				};
-
-				let operations: IDataObject[] = [];
-				if (operation === 'multiStep') {
-					// Operation parameters are already in the correct format
-					const operationsData = this.getNodeParameter('operations', itemIndex, {
-						operations: [],
-					}) as IDataObject;
-					operations = operationsData.operations as IDataObject[];
-				} else {
-					// Operation parameters have to first get collected
-					const operationParameters: IDataObject = {};
-					requiredOperationParameters[operation].forEach((parameterName) => {
-						try {
-							operationParameters[parameterName] = this.getNodeParameter(parameterName, itemIndex);
-						} catch (error) {}
-					});
-
-					operations = [
-						{
-							operation,
-							...operationParameters,
-						},
-					];
-				}
-
-				if (operations[0].operation !== 'create') {
-					// "create" generates a new image so does not require any incoming data.
-					this.helpers.assertBinaryData(itemIndex, dataPropertyName);
-					const binaryDataBuffer = await this.helpers.getBinaryDataBuffer(
-						itemIndex,
-						dataPropertyName,
-					);
-					gmInstance = gm(binaryDataBuffer);
-					gmInstance = gmInstance.background('transparent');
-					gmInstance = gmInstance.autoOrient();
-					gmInstance = gmInstance.out('-orient', 'TopLeft');
-				}
-
-				const newItem: INodeExecutionData = {
-					json: item.json,
-					binary: {},
-					pairedItem: {
-						item: itemIndex,
-					},
-				};
-
-				if (operation === 'information') {
-					// Just return the information
-					const imageData = await new Promise<IDataObject>((resolve, reject) => {
-						gmInstance = gmInstance.identify((error, data) => {
-							if (error) {
-								reject(error);
-								return;
-							}
-							resolve(data as unknown as IDataObject);
-						});
-					});
-
-					newItem.json = imageData;
-				}
-
-				for (let i = 0; i < operations.length; i++) {
-					const operationData = operations[i];
-					if (operationData.operation === 'blur') {
-						gmInstance = gmInstance!.blur(
-							operationData.blur as number,
-							operationData.sigma as number,
-						);
-					} else if (operationData.operation === 'border') {
-						gmInstance = gmInstance!
-							.borderColor(operationData.borderColor as string)
-							.border(operationData.borderWidth as number, operationData.borderHeight as number);
-					} else if (operationData.operation === 'composite') {
-						const positionX = operationData.positionX as number;
-						const positionY = operationData.positionY as number;
-						const operator = operationData.operator as string;
-
-						const geometryString =
-							(positionX >= 0 ? '+' : '') + positionX + (positionY >= 0 ? '+' : '') + positionY;
-
-						const binaryPropertyName = operationData.dataPropertyNameComposite as string;
-						this.helpers.assertBinaryData(itemIndex, binaryPropertyName);
-						const binaryDataBuffer = await this.helpers.getBinaryDataBuffer(
-							itemIndex,
-							binaryPropertyName,
-						);
-
-						const { path, cleanup } = await file();
-						cleanupFunctions.push(cleanup);
-						await fsWriteFile(path, binaryDataBuffer);
-
-						gmInstance = gm(gmInstance!.stream('png'))
-							.compose(operator)
-							.geometry(geometryString)
-							.composite(path);
-
-						if (operations.length !== i + 1) {
-							// If there are other operations after the current one create a new gm instance
-							// because else things do get messed up
-							gmInstance = gm(gmInstance.stream());
-						}
-					} else if (operationData.operation === 'create') {
-						gmInstance = gm(
-							operationData.width as number,
-							operationData.height as number,
-							operationData.backgroundColor as string,
-						);
-						if (!options.format) {
-							options.format = 'png';
-						}
-					} else if (operationData.operation === 'crop') {
-						gmInstance = gmInstance!.crop(
-							operationData.width as number,
-							operationData.height as number,
-							operationData.positionX as number,
-							operationData.positionY as number,
-						);
-					} else if (operationData.operation === 'draw') {
-						gmInstance = gmInstance!.fill(operationData.color as string);
-
-						if (operationData.primitive === 'line') {
-							gmInstance = gmInstance.drawLine(
-								operationData.startPositionX as number,
-								operationData.startPositionY as number,
-								operationData.endPositionX as number,
-								operationData.endPositionY as number,
-							);
-						} else if (operationData.primitive === 'circle') {
-							gmInstance = gmInstance.drawCircle(
-								operationData.startPositionX as number,
-								operationData.startPositionY as number,
-								operationData.endPositionX as number,
-								operationData.endPositionY as number,
-							);
-						} else if (operationData.primitive === 'rectangle') {
-							gmInstance = gmInstance.drawRectangle(
-								operationData.startPositionX as number,
-								operationData.startPositionY as number,
-								operationData.endPositionX as number,
-								operationData.endPositionY as number,
-								(operationData.cornerRadius as number) || undefined,
-							);
-						}
-					} else if (operationData.operation === 'resize') {
-						const resizeOption = operationData.resizeOption as string;
-
-						// By default use "maximumArea"
-						let option: gm.ResizeOption = '@';
-						if (resizeOption === 'ignoreAspectRatio') {
-							option = '!';
-						} else if (resizeOption === 'minimumArea') {
-							option = '^';
-						} else if (resizeOption === 'onlyIfSmaller') {
-							option = '<';
-						} else if (resizeOption === 'onlyIfLarger') {
-							option = '>';
-						} else if (resizeOption === 'percent') {
-							option = '%';
-						}
-
-						gmInstance = gmInstance!.resize(
-							operationData.width as number,
-							operationData.height as number,
-							option,
-						);
-					} else if (operationData.operation === 'rotate') {
-						gmInstance = gmInstance!.rotate(
-							operationData.backgroundColor as string,
-							operationData.rotate as number,
-						);
-					} else if (operationData.operation === 'shear') {
-						gmInstance = gmInstance!.shear(
-							operationData.degreesX as number,
-							operationData.degreesY as number,
-						);
-					} else if (operationData.operation === 'text') {
-						// Split the text in multiple lines
-						const lines: string[] = [];
-						let currentLine = '';
-						(operationData.text as string).split('\n').forEach((textLine: string) => {
-							textLine.split(' ').forEach((textPart: string) => {
-								if (
-									currentLine.length + textPart.length + 1 >
-									(operationData.lineLength as number)
-								) {
-									lines.push(currentLine.trim());
-									currentLine = `${textPart} `;
-									return;
-								}
-								currentLine += `${textPart} `;
-							});
-
-							lines.push(currentLine.trim());
-							currentLine = '';
-						});
-
-						// Combine the lines to a single string
-						const renderText = lines.join('\n');
-
-						let font = (options.font || operationData.font) as string | undefined;
-						if (!font) {
-							const fonts = await getSystemFonts();
-							font = fonts.find((_font) => _font.includes('Arial.'));
-						}
-
-						if (!font) {
-							throw new NodeOperationError(
-								this.getNode(),
-								'Default font not found. Select a font from the options.',
-							);
-						}
-
-						gmInstance = gmInstance!
-							.fill(operationData.fontColor as string)
-							.fontSize(operationData.fontSize as number)
-							.font(font)
-							.drawText(
-								operationData.positionX as number,
-								operationData.positionY as number,
-								renderText,
-							);
-					} else if (operationData.operation === 'transparent') {
-						gmInstance = gmInstance!.transparent(operationData.color as string);
-					}
-				}
-
-				if (item.binary !== undefined && newItem.binary) {
-					// Create a shallow copy of the binary data so that the old
-					// data references which do not get changed still stay behind
-					// but the incoming data does not get changed.
-					Object.assign(newItem.binary, item.binary);
-					// Make a deep copy of the binary data we change
-					if (newItem.binary[binaryPropertyName]) {
-						newItem.binary[binaryPropertyName] = deepCopy(newItem.binary[binaryPropertyName]);
-					}
-				}
-
-				if (newItem.binary![binaryPropertyName] === undefined) {
-					newItem.binary![binaryPropertyName] = {
-						data: '',
-						mimeType: '',
-					};
-				}
-
-				if (options.quality !== undefined) {
-					gmInstance = gmInstance!.quality(options.quality as number);
-				}
-
-				if (options.format !== undefined) {
-					gmInstance = gmInstance!.setFormat(options.format as string);
-					newItem.binary![binaryPropertyName].fileExtension = options.format as string;
-					newItem.binary![binaryPropertyName].mimeType = `image/${options.format}`;
-					const fileName = newItem.binary![binaryPropertyName].fileName;
-					if (fileName?.includes('.')) {
-						newItem.binary![binaryPropertyName].fileName =
-							fileName.split('.').slice(0, -1).join('.') + '.' + options.format;
-					}
-				}
-
-				if (options.fileName !== undefined) {
-					newItem.binary![binaryPropertyName].fileName = options.fileName as string;
-				}
-
-				returnData.push(
-					await new Promise<INodeExecutionData>((resolve, reject) => {
-						gmInstance.toBuffer(async (error: Error | null, buffer: Buffer) => {
-							cleanupFunctions.forEach(async (cleanup) => cleanup());
-
-							if (error) {
-								return reject(error);
-							}
-
-							const binaryData = await this.helpers.prepareBinaryData(Buffer.from(buffer));
-							newItem.binary![binaryPropertyName] = {
-								...newItem.binary![binaryPropertyName],
-								...binaryData,
-							};
-
-							return resolve(newItem);
-						});
-					}),
-				);
-			} catch (error) {
-				if (this.continueOnFail()) {
-					returnData.push({
-						json: {
-							error: error.message,
-						},
-						pairedItem: {
-							item: itemIndex,
-						},
-					});
-					continue;
-				}
-				throw error;
-			}
+	async execute(this: IExecuteFunctions) {
+		if (this.getNode().typeVersion < 2) {
+			throw new NodeOperationError(
+				this.getNode(),
+				'Edit Image versions 1 and 1.1 are no longer supported. Upgrade the node to version 2.',
+			);
 		}
-		return [returnData];
+
+		return await router.call(this);
 	}
 }

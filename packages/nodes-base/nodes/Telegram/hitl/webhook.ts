@@ -1,9 +1,9 @@
 import { timingSafeEqual } from 'crypto';
-import { parseHitlCallbackReference } from 'n8n-core';
+import { isTelegramInteractionRequest, parseHitlCallbackReference } from 'n8n-core';
 import type { IWebhookFunctions, IWebhookResponseData } from 'n8n-workflow';
 
 import type { TelegramChatApprovalOptions } from './descriptions';
-import { deriveHitlSecretToken } from './tokens';
+import { deriveHitlSecretToken, deriveLegacyHitlSecretToken } from './tokens';
 import type { SendAndWaitResponder } from '../../../utils/sendAndWait/interfaces';
 import { sendAndWaitWebhook } from '../../../utils/sendAndWait/utils';
 import { apiRequest } from '../GenericFunctions';
@@ -82,7 +82,8 @@ async function applyPostDecisionEdit(
  * verification, approver allow-list, acknowledgement, message edit); any
  * other request (link-button GET, freeText/customForm POST) delegates to the
  * shared `sendAndWaitWebhook` unchanged, so flag/section-off behavior and
- * degraded (link-button) mode are untouched.
+ * degraded (link-button) mode are untouched. Requests on the fixed interaction
+ * route are the exception: that route serves the chat-approval branch only.
  */
 export async function telegramSendAndWaitWebhook(
 	this: IWebhookFunctions,
@@ -94,6 +95,12 @@ export async function telegramSendAndWaitWebhook(
 	const chatApproval = this.getNodeParameter('chatApproval', false) as boolean;
 
 	if (!bodyData.callback_query || !chatApproval) {
+		// The fixed interaction route serves the chat-approval branch below and nothing else.
+		if (isTelegramInteractionRequest(this.getRequestObject())) {
+			// Fail closed: the execution stays waiting.
+			this.getResponseObject().status(403).send('');
+			return { noWebhookResponse: true };
+		}
 		return await sendAndWaitWebhook.call(this);
 	}
 
@@ -111,27 +118,37 @@ export async function telegramSendAndWaitWebhook(
 	const expectedToken = deriveHitlSecretToken(credentials.accessToken as string);
 	const providedToken = String(this.getHeaderData()['x-telegram-bot-api-secret-token'] ?? '');
 
-	if (!safeTokensMatch(providedToken, expectedToken)) {
+	// Both compares run every time, so an accepted tap has one timing shape.
+	const matchesCurrent = safeTokensMatch(providedToken, expectedToken);
+	const matchesLegacy = safeTokensMatch(
+		providedToken,
+		deriveLegacyHitlSecretToken(credentials.accessToken as string),
+	);
+
+	if (!matchesCurrent && !matchesLegacy) {
 		// Fail closed: the execution stays waiting.
 		res.status(403).send('');
 		return { noWebhookResponse: true };
 	}
 
 	// --- authorization: reject a tap from outside the approver allow-list ---
-	const options = this.getNodeParameter('chatApprovalOptions', {}) as TelegramChatApprovalOptions;
 	const from = callbackQuery.from;
 	const callbackQueryId = callbackQuery.id ?? '';
 
-	const approverIds = (options.approverIds ?? '')
+	const approverIds = (this.getNodeParameter('approverIds', '') as string)
 		.split(',')
 		.map((id) => id.trim())
 		.filter(Boolean);
 
 	if (!isAuthorizedResponder(from, approverIds)) {
+		this.logHitlResponse({ approved: parsed.decision === 'a', authorized: false });
 		try {
 			await apiRequest.call(this, 'POST', 'answerCallbackQuery', {
 				callback_query_id: callbackQueryId,
-				text: options.unauthorizedReplyText ?? 'You are not authorized to respond to this request.',
+				text: this.getNodeParameter(
+					'unauthorizedReplyText',
+					'You are not authorized to respond to this request.',
+				) as string,
 				show_alert: true,
 			});
 		} catch {
@@ -156,7 +173,11 @@ export async function telegramSendAndWaitWebhook(
 	const chatId = callbackQuery.message?.chat?.id;
 	const messageId = callbackQuery.message?.message_id;
 	const approved = parsed.decision === 'a';
-	const postDecisionBehavior = options.postDecisionBehavior ?? 'showOutcome';
+	this.logHitlResponse({ approved, authorized: true });
+	const postDecisionBehavior = this.getNodeParameter(
+		'postDecisionBehavior',
+		'showOutcome',
+	) as TelegramChatApprovalOptions['postDecisionBehavior'];
 
 	if (chatId !== undefined && messageId !== undefined) {
 		await applyPostDecisionEdit(this, {

@@ -11,8 +11,15 @@ import {
 	validateNodeSelectionForGrouping,
 } from 'n8n-workflow';
 
+import { useNodeGroupRules } from '@/app/composables/useNodeGroupRules';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import {
+	EXECUTE_WORKFLOW_NODE_TYPE,
+	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
+	STICKY_NODE_TYPE,
+} from '@/app/constants/nodeTypes';
+import { useEmptyCanvasGroupsFlag } from '@/features/workflows/canvas/composables/useEmptyCanvasGroupsFlag';
 import type { INodeUi } from '@/Interface';
 
 export type SelectionValidationResult = NodeSelectionValidationResult<INodeUi>;
@@ -25,6 +32,15 @@ type GroupValidationOptions = {
 export function useSelectionValidation() {
 	const nodeTypesStore = useNodeTypesStore();
 	const workflowDocumentStore = injectWorkflowDocumentStore();
+	const { allowTriggerInGroup, allowMultipleBoundaryNodes } = useNodeGroupRules();
+	const emptyCanvasGroupsEnabled = useEmptyCanvasGroupsFlag();
+
+	function isSubworkflowConversionDisabled(): boolean {
+		return (
+			nodeTypesStore.isNodeTypeUnavailable(EXECUTE_WORKFLOW_NODE_TYPE) ||
+			nodeTypesStore.isNodeTypeUnavailable(EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE)
+		);
+	}
 
 	/**
 	 * Expands a selection of node ids to include all sub-nodes (memory, tools,
@@ -72,6 +88,8 @@ export function useSelectionValidation() {
 		return validateNodeSelectionForGrouping({
 			...getValidationInput(nodeIds, connectionsBySourceNode),
 			existingNodeGroups,
+			allowTriggerInGroup: allowTriggerInGroup.value,
+			allowMultipleBoundaryNodes: allowMultipleBoundaryNodes.value,
 		});
 	}
 
@@ -79,6 +97,10 @@ export function useSelectionValidation() {
 	 * Resolves a prospective group selection: drops ids that don't resolve to a
 	 * node, expands the rest with their attached sub-nodes, and validates the
 	 * result. Returns the expanded member ids when groupable, null otherwise.
+	 *
+	 * Creating a group requires at least one connectable (non-sticky) member,
+	 * counted after sub-node expansion. A group can therefore contain one real
+	 * node and can later transition to the empty-group anchor state.
 	 *
 	 * Group creation eligibility and execution must both go through this so the
 	 * checked selection and the created group can't diverge (e.g. stale ids
@@ -90,6 +112,12 @@ export function useSelectionValidation() {
 		if (resolvedIds.length === 0) return null;
 
 		const expandedIds = expandSelectionWithSubNodes(resolvedIds);
+		const connectableCount = expandedIds.filter(
+			(id) => store?.getNodeById(id)?.type !== STICKY_NODE_TYPE,
+		).length;
+		const minimumConnectableCount = emptyCanvasGroupsEnabled.value ? 1 : 2;
+		if (connectableCount < minimumConnectableCount) return null;
+
 		return isSelectionGroupable(expandedIds).valid ? expandedIds : null;
 	}
 
@@ -116,6 +144,7 @@ export function useSelectionValidation() {
 	}
 
 	return {
+		isSubworkflowConversionDisabled,
 		isSelectionExtractable,
 		isSelectionGroupable,
 		expandSelectionWithSubNodes,

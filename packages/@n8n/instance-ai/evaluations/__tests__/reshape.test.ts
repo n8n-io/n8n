@@ -1,12 +1,12 @@
 import type { Run } from 'langsmith/schemas';
 
+import type { WorkflowTestCaseWithFile } from '../data/workflows';
+import { BUILD_ONLY_SCENARIO_NAME } from '../langsmith/dataset-sync';
 import {
 	parseTargetOutput,
 	reshapeLangSmithRuns,
 	sentinelOutcomeFromVerdicts,
-} from '../cli/reshape';
-import type { WorkflowTestCaseWithFile } from '../data/workflows';
-import { BUILD_ONLY_SCENARIO_NAME } from '../langsmith/dataset-sync';
+} from '../run/reshape';
 import type {
 	BuildExpectationResult,
 	ExecutionScenario,
@@ -77,6 +77,109 @@ describe('reshapeLangSmithRuns', () => {
 		expect(tc.executionScenarioResults.map((r) => r.success)).toEqual([true, true]);
 	});
 
+	it('folds the expectation verdicts of each agent scenario row into the case units', () => {
+		const cases = [withFile('agent-case', [scenario('s1'), scenario('s2')])];
+		const s1Verdict = { expectation: 's1 › Quotes the price', pass: true, reason: 'quoted' };
+		const s2Verdict = { expectation: 's2 › Recalls the order', pass: false, reason: 'forgot' };
+		const rows = [
+			row(
+				{ testCaseFile: 'agent-case', scenarioName: 's1', _iteration: 0 },
+				{
+					buildSuccess: true,
+					passed: true,
+					scenarioExpectationResults: [s1Verdict],
+					agentTurnCount: 3,
+					execDurationMs: 4200,
+					agentTranscript: [{ userMessage: 'hi', steps: [{ kind: 'agent-text', text: 'hello' }] }],
+				},
+			),
+			row(
+				{ testCaseFile: 'agent-case', scenarioName: 's2', _iteration: 0 },
+				{ buildSuccess: true, passed: false, scenarioExpectationResults: [s2Verdict] },
+			),
+		];
+
+		const [[tc]] = reshapeLangSmithRuns(
+			rows,
+			cases,
+			1,
+			new Map(),
+			new Map([['0:agent-case', [verdict]]]),
+			'http://localhost:5678',
+		);
+
+		expect(tc.buildExpectationResults).toEqual([verdict, s1Verdict, s2Verdict]);
+		expect(tc.executionScenarioResults.map((r) => r.expectationResults)).toEqual([
+			[s1Verdict],
+			[s2Verdict],
+		]);
+		expect(tc.executionScenarioResults[0]).toMatchObject({
+			agentTurnCount: 3,
+			durationMs: 4200,
+			agentTranscript: [{ userMessage: 'hi', steps: [{ kind: 'agent-text', text: 'hello' }] }],
+		});
+		expect(tc.executionScenarioResults[1]?.agentTranscript).toBeUndefined();
+	});
+
+	it('retains the structured agent artifact from a target row', () => {
+		const cases = [withFile('agent-case', [scenario('s1')])];
+		const agentArtifact = {
+			agentId: 'agent-1',
+			config: {
+				name: 'Support agent',
+				model: 'anthropic/claude-sonnet-5-5',
+				instructions: 'Triage requests.',
+			},
+			skills: {},
+		};
+		const rows = [
+			row(
+				{ testCaseFile: 'agent-case', scenarioName: 's1', _iteration: 0 },
+				{
+					buildSuccess: true,
+					passed: true,
+					score: 1,
+					reasoning: 'ok',
+					agentId: 'agent-1',
+					agentContext: 'AGENT CONTEXT',
+					agentArtifact,
+				},
+			),
+		];
+
+		const result = reshapeLangSmithRuns(rows, cases, 1, new Map(), new Map(), undefined);
+
+		expect(result[0][0]).toMatchObject({
+			agentId: 'agent-1',
+			agentArtifactContext: 'AGENT CONTEXT',
+			agentArtifact,
+		});
+	});
+
+	it('keeps the model resolution of an agent run on its scenario result', () => {
+		const cases = [withFile('agent-case', [scenario('s1')])];
+		const modelResolution = {
+			modelResolution: 'openrouter-same' as const,
+			originalModel: 'xai/grok-4',
+			actualModel: 'openrouter/x-ai/grok-4',
+			slots: [],
+			droppedOptions: [],
+			credentialTypes: ['openRouterApi'],
+			embeddings: 'none' as const,
+			tags: [],
+		};
+		const rows = [
+			row(
+				{ testCaseFile: 'agent-case', scenarioName: 's1', _iteration: 0 },
+				{ buildSuccess: true, passed: true, score: 1, reasoning: 'ok', modelResolution },
+			),
+		];
+
+		const result = reshapeLangSmithRuns(rows, cases, 1, new Map(), new Map(), undefined);
+
+		expect(result[0][0].executionScenarioResults[0].modelResolution).toEqual(modelResolution);
+	});
+
 	it('grades a build-only case (0 scenarios) from the sentinel row without a scenario unit', () => {
 		const cases = [withFile('build-only', [])];
 		const rows = [
@@ -135,6 +238,32 @@ describe('reshapeLangSmithRuns', () => {
 		expect(tc.buildError).toBe('Build failed: agent produced no workflow');
 	});
 
+	it('carries `claude` build spend from any row of the case (first defined wins)', () => {
+		const cases = [withFile('airtable', [scenario('s1'), scenario('s2')])];
+		const rows = [
+			row(
+				{ testCaseFile: 'airtable', scenarioName: 's1', _iteration: 0 },
+				{ buildSuccess: true, passed: true, score: 1, reasoning: 'ok' },
+			),
+			row(
+				{ testCaseFile: 'airtable', scenarioName: 's2', _iteration: 0 },
+				{
+					buildSuccess: true,
+					passed: true,
+					score: 1,
+					reasoning: 'ok',
+					buildCostUsd: 0.37,
+					buildTurns: 6,
+				},
+			),
+		];
+
+		const result = reshapeLangSmithRuns(rows, cases, 1, new Map(), new Map(), undefined);
+
+		expect(result[0][0].buildCostUsd).toBe(0.37);
+		expect(result[0][0].buildTurns).toBe(6);
+	});
+
 	it('attaches build-expectation verdicts by iteration:fileSlug even with no threadId (prebuilt/MCP path)', () => {
 		// Prebuilt/MCP builds have no threadId. Transcript stays threadId-gated (so it
 		// remains undefined here), but outcome-expectation verdicts must still attach via
@@ -179,6 +308,9 @@ describe('reshapeLangSmithRuns', () => {
 		expect(s2.success).toBe(false);
 		expect(s2.reasoning).toBe('No run result for this scenario');
 		expect(s2.score).toBe(0);
+		// Unowned and unmeasured: visible as a gap, but out of the pass rate.
+		expect(s2.attribution).toBe('verification_gap');
+		expect(s2.incomplete).toBe(true);
 	});
 
 	it('skips a malformed run output rather than scoring it as a failure', () => {
@@ -190,6 +322,8 @@ describe('reshapeLangSmithRuns', () => {
 		const s1 = result[0][0].executionScenarioResults[0];
 		expect(s1.success).toBe(false);
 		expect(s1.reasoning).toBe('Malformed run output — skipped');
+		expect(s1.attribution).toBe('verification_gap');
+		expect(s1.incomplete).toBe(true);
 	});
 
 	it('groups runs into separate iterations by the injected _iteration index', () => {
@@ -319,6 +453,44 @@ describe('reshapeLangSmithRuns', () => {
 
 		expect(result[0][0]?.runDebug).toHaveLength(1);
 		expect(result[0][0]?.runDebug?.[0]?.runId).toBe('run-1');
+	});
+
+	it('attaches each iteration its own harness model usage by iteration:fileSlug', () => {
+		const cases = [withFile('airtable', [scenario('s1')])];
+		const rows = [0, 1].map((iteration) =>
+			row(
+				{ testCaseFile: 'airtable', scenarioName: 's1', _iteration: iteration },
+				{ buildSuccess: true, passed: true, score: 1, reasoning: 'ok' },
+			),
+		);
+		const usage = (calls: number) => [
+			{
+				agent: 'eval-checklist-verifier',
+				model: 'anthropic/claude-sonnet-4-6',
+				calls,
+				uncachedInputTokens: 1000 * calls,
+				cacheReadTokens: 0,
+				cacheWriteTokens: 0,
+				outputTokens: 100 * calls,
+			},
+		];
+		const harnessUsageByKey = new Map([
+			['0:airtable', usage(1)],
+			['1:airtable', usage(2)],
+		]);
+
+		const result = reshapeLangSmithRuns(
+			rows,
+			cases,
+			2,
+			new Map(),
+			new Map(),
+			undefined,
+			new Map(),
+			harnessUsageByKey,
+		);
+
+		expect(result.map((iteration) => iteration[0]?.harnessUsage)).toEqual([usage(1), usage(2)]);
 	});
 });
 

@@ -2,8 +2,6 @@
 import { useI18n } from '@n8n/i18n';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
-import type { UserAction } from '@n8n/design-system/types';
-import { type PathItem } from '@n8n/design-system/components/N8nBreadcrumbs/Breadcrumbs.vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useFoldersStore } from '../folders.store';
 import type { FolderPathItem, FolderShortInfo } from '../folders.types';
@@ -16,11 +14,14 @@ import {
 	N8nText,
 	N8nTooltip,
 	type DropdownMenuItemProps,
+	type PathItem,
+	type UserAction,
 } from '@n8n/design-system';
 
 type FolderBreadcrumbAction = UserAction<IUser> & {
 	children?: FolderBreadcrumbAction[];
 	tooltip?: string;
+	suppressCloseAutoFocus?: boolean;
 };
 
 type MenuItemData = {
@@ -101,6 +102,7 @@ function toMenuItem(action: FolderBreadcrumbAction): DropdownMenuItemProps<strin
 		disabled: action.disabled,
 		children: action.children?.map(toMenuItem),
 		data: action.tooltip ? { tooltip: action.tooltip } : undefined,
+		suppressCloseAutoFocus: action.suppressCloseAutoFocus,
 	};
 }
 
@@ -276,8 +278,9 @@ onBeforeUnmount(() => {
 				<N8nIconButton
 					:class="['action-toggle', $style['actions-menu']]"
 					variant="ghost"
-					icon="ellipsis-vertical"
-					size="medium"
+					icon="ellipsis-12"
+					size="small"
+					icon-size="medium"
 					data-test-id="folder-breadcrumbs-actions"
 				/>
 			</template>
@@ -287,7 +290,7 @@ onBeforeUnmount(() => {
 					:content="item.data.tooltip"
 					placement="left"
 					:show-after="300"
-					:teleported="false"
+					teleported
 				>
 					<N8nText
 						:class="ui.class"

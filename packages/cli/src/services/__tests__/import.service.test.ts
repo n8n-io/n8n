@@ -1,13 +1,22 @@
 import type { Mock } from 'vitest';
 import { safeJoinPath, type Logger } from '@n8n/backend-common';
-import type { CredentialsRepository, TagRepository, UserRepository } from '@n8n/db';
+import type {
+	CredentialsRepository,
+	SharedWorkflowRepository,
+	TagRepository,
+	UserRepository,
+	WorkflowRepository,
+} from '@n8n/db';
 import { type DataSource, type EntityManager } from '@n8n/typeorm';
+import { createReadStream, type ReadStream } from 'fs';
 import { readdir, readFile } from 'fs/promises';
+import { Readable } from 'stream';
 import { mock } from 'vitest-mock-extended';
 import type { Cipher } from 'n8n-core';
 
-import type { DataTableDDLService } from '@/modules/data-table/data-table-ddl.service';
+import type { DataTableDDLService } from '@n8n/backend-module-data-table';
 import type { WorkflowIndexService } from '@/modules/workflow-index/workflow-index.service';
+import type { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import type { WorkflowService } from '@/workflows/workflow.service';
 
 import { ImportService } from '../import.service';
@@ -21,7 +30,25 @@ vi.mock('@/utils/compression.util');
 vi.mock('fs', async (importOriginal) => ({
 	...(await importOriginal<typeof import('fs')>()),
 	existsSync: vi.fn(),
+	createReadStream: vi.fn(),
 }));
+
+function mockArchiveFile(content: string): void {
+	vi.mocked(createReadStream).mockImplementation(
+		() => Readable.from([content]) as unknown as ReadStream,
+	);
+}
+
+function mockArchiveFileError(error: Error): void {
+	vi.mocked(createReadStream).mockImplementation(
+		() =>
+			new Readable({
+				read() {
+					this.destroy(error);
+				},
+			}) as unknown as ReadStream,
+	);
+}
 
 vi.mock('@n8n/backend-common', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@n8n/backend-common')>()),
@@ -47,6 +74,9 @@ describe('ImportService', () => {
 	let mockDataTableDDLService: DataTableDDLService;
 	let mockUserRepository: UserRepository;
 	let mockWorkflowService: WorkflowService;
+	let mockPolicyEnforcementService: PolicyEnforcementService;
+	let mockSharedWorkflowRepository: SharedWorkflowRepository;
+	let mockWorkflowRepository: WorkflowRepository;
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -61,6 +91,14 @@ describe('ImportService', () => {
 		mockDataTableDDLService = mock<DataTableDDLService>();
 		mockUserRepository = mock<UserRepository>();
 		mockWorkflowService = mock<WorkflowService>();
+		mockPolicyEnforcementService = mock<PolicyEnforcementService>();
+		mockPolicyEnforcementService.hasChecksFor = vi.fn().mockReturnValue(true);
+		mockPolicyEnforcementService.enforceContentImport = vi.fn().mockResolvedValue(mock());
+		mockSharedWorkflowRepository = mock<SharedWorkflowRepository>();
+		mockWorkflowRepository = mock<WorkflowRepository>();
+		mockSharedWorkflowRepository.findOwnerProjectsByWorkflowIds = vi
+			.fn()
+			.mockResolvedValue(new Map());
 
 		// Set up cipher mock
 		mockCipher.decryptV2 = vi.fn(async (data: string) =>
@@ -114,7 +152,24 @@ describe('ImportService', () => {
 			mockDataTableDDLService,
 			mockUserRepository,
 			mockWorkflowService,
+			mockPolicyEnforcementService,
+			mockSharedWorkflowRepository,
+			mockWorkflowRepository,
+			mock(),
 		);
+	});
+
+	describe('initRecords', () => {
+		it('loads only credentials available to workflows', async () => {
+			vi.mocked(mockCredentialsRepository.find).mockResolvedValue([]);
+			vi.mocked(mockTagRepository.find).mockResolvedValue([]);
+
+			await importService.initRecords();
+
+			expect(mockCredentialsRepository.find).toHaveBeenCalledWith({
+				where: { usageScope: 'project' },
+			});
+		});
 	});
 
 	describe('isTableEmpty', () => {
@@ -388,7 +443,7 @@ describe('ImportService', () => {
 	describe('readEntityFile', () => {
 		it('should parse valid JSONL file', async () => {
 			const mockContent = '{"id":1,"name":"Test"}\n{"id":2,"name":"Test2"}';
-			vi.mocked(readFile).mockResolvedValue(mockContent);
+			mockArchiveFile(mockContent);
 
 			const result = await importService.readEntityFile('/test/data.jsonl');
 
@@ -402,7 +457,7 @@ describe('ImportService', () => {
 
 		it('should handle empty lines in JSONL file', async () => {
 			const mockContent = '{"id":1,"name":"Test"}\n\n{"id":2,"name":"Test2"}\n';
-			vi.mocked(readFile).mockResolvedValue(mockContent);
+			mockArchiveFile(mockContent);
 
 			const result = await importService.readEntityFile('/test/data.jsonl');
 
@@ -414,7 +469,7 @@ describe('ImportService', () => {
 
 		it('should handle Windows line endings', async () => {
 			const mockContent = '{"id":1,"name":"Test"}\r\n{"id":2,"name":"Test2"}';
-			vi.mocked(readFile).mockResolvedValue(mockContent);
+			mockArchiveFile(mockContent);
 
 			const result = await importService.readEntityFile('/test/data.jsonl');
 
@@ -426,7 +481,7 @@ describe('ImportService', () => {
 
 		it('should handle empty file', async () => {
 			const mockContent = '';
-			vi.mocked(readFile).mockResolvedValue(mockContent);
+			mockArchiveFile(mockContent);
 
 			const result = await importService.readEntityFile('/test/data.jsonl');
 
@@ -435,7 +490,7 @@ describe('ImportService', () => {
 
 		it('should throw error for invalid JSON', async () => {
 			const mockContent = '{"id":1,"name":"Test"}\n{invalid json}';
-			vi.mocked(readFile).mockResolvedValue(mockContent);
+			mockArchiveFile(mockContent);
 
 			await expect(importService.readEntityFile('/test/invalid.jsonl')).rejects.toThrow(
 				'Invalid JSON on line 1 in file /test/invalid.jsonl. JSONL format requires one complete JSON object per line.',
@@ -443,7 +498,7 @@ describe('ImportService', () => {
 		});
 
 		it('should handle file read errors', async () => {
-			vi.mocked(readFile).mockRejectedValue(new Error('File not found'));
+			mockArchiveFileError(new Error('File not found'));
 
 			await expect(importService.readEntityFile('/test/missing.jsonl')).rejects.toThrow(
 				'File not found',
@@ -466,7 +521,7 @@ describe('ImportService', () => {
 
 			const mockEntities = [{ id: 1, name: 'Test User' }];
 			const mockContent = JSON.stringify(mockEntities[0]);
-			vi.mocked(readFile).mockResolvedValue(mockContent);
+			mockArchiveFile(mockContent);
 
 			await importService.importEntitiesFromFiles(
 				'/test/input',
@@ -475,7 +530,11 @@ describe('ImportService', () => {
 				importMetadata.entityFiles,
 			);
 
-			expect(readFile).toHaveBeenCalledWith('/test/input/user.jsonl', 'utf8');
+			expect(mockDataSource.driver.escapeQueryWithParameters).toHaveBeenCalledWith(
+				expect.any(String),
+				{ id: 1, name: 'Test User' },
+				{},
+			);
 			expect(mockEntityManager.query).toHaveBeenCalledWith('INSERT COMMAND', { data: 'data' });
 		});
 
@@ -492,7 +551,7 @@ describe('ImportService', () => {
 				importMetadata.entityFiles,
 			);
 
-			expect(readFile).not.toHaveBeenCalled();
+			expect(mockEntityManager.query).not.toHaveBeenCalled();
 			expect(mockEntityManager.insert).not.toHaveBeenCalled();
 		});
 
@@ -509,7 +568,7 @@ describe('ImportService', () => {
 				importMetadata.entityFiles,
 			);
 
-			expect(readFile).not.toHaveBeenCalled();
+			expect(mockEntityManager.query).not.toHaveBeenCalled();
 			expect(mockEntityManager.insert).not.toHaveBeenCalled();
 		});
 
@@ -522,7 +581,7 @@ describe('ImportService', () => {
 			};
 
 			const mockContent = '';
-			vi.mocked(readFile).mockResolvedValue(mockContent);
+			mockArchiveFile(mockContent);
 
 			await importService.importEntitiesFromFiles(
 				'/test/input',
@@ -531,7 +590,7 @@ describe('ImportService', () => {
 				importMetadata.entityFiles,
 			);
 
-			expect(readFile).toHaveBeenCalledWith('/test/input/user.jsonl', 'utf8');
+			expect(mockEntityManager.query).not.toHaveBeenCalled();
 			expect(mockEntityManager.insert).not.toHaveBeenCalled();
 		});
 
@@ -549,7 +608,7 @@ describe('ImportService', () => {
 
 			const mockEntities = [{ id: 1, name: 'Test User' }];
 			const mockContent = JSON.stringify(mockEntities[0]);
-			vi.mocked(readFile).mockResolvedValue(mockContent);
+			mockArchiveFile(mockContent);
 
 			await importService.importEntitiesFromFiles(
 				'/test/input',
@@ -563,7 +622,11 @@ describe('ImportService', () => {
 				'{"id":1,"name":"Test User"}',
 				'custom-encryption-key',
 			);
-			expect(readFile).toHaveBeenCalledWith('/test/input/user.jsonl', 'utf8');
+			expect(mockDataSource.driver.escapeQueryWithParameters).toHaveBeenCalledWith(
+				expect.any(String),
+				{ id: 1, name: 'Test User' },
+				{},
+			);
 			expect(mockEntityManager.query).toHaveBeenCalledWith('INSERT COMMAND', { data: 'data' });
 		});
 	});
@@ -585,7 +648,7 @@ describe('ImportService', () => {
 			await importService.disableForeignKeyConstraints(mockEntityManager);
 
 			expect(mockEntityManager.query).toHaveBeenCalledWith(
-				'SET session_replication_role = replica;',
+				'SET LOCAL session_replication_role = replica;',
 			);
 		});
 	});
@@ -607,7 +670,7 @@ describe('ImportService', () => {
 			await importService.enableForeignKeyConstraints(mockEntityManager);
 
 			expect(mockEntityManager.query).toHaveBeenCalledWith(
-				'SET session_replication_role = ORIGIN;',
+				'SET LOCAL session_replication_role = ORIGIN;',
 			);
 		});
 	});
@@ -816,6 +879,33 @@ describe('ImportService', () => {
 
 			await expect(importService.validateMigrations('/test/input')).resolves.not.toThrow();
 		});
+
+		it('should reject a 2.49.0 archive before any insert', async () => {
+			// 2.48 and 2.49 wrote the `agent_files` rows to a file named after the entity class of that
+			// time. The class `KnowledgeFile` now maps `knowledge_file`, so only this check keeps them out.
+			// The last migration of 2.49.0 against the migration of the collection tables.
+			const migrationsContent =
+				'{"id":"1","timestamp":"1794826383663","name":"AddAgentFolderPlacement1794826383663"}';
+			const dbMigrations = [
+				{
+					id: '2',
+					timestamp: '1795076463180',
+					name: 'CreateKnowledgeCollectionTables1795076463180',
+				},
+			];
+
+			const { existsSync } = await import('fs');
+			vi.mocked(existsSync).mockReturnValueOnce(true);
+			vi.mocked(readFile).mockResolvedValue(migrationsContent);
+			vi.mocked(mockDataSource.query).mockResolvedValue(dbMigrations);
+
+			await expect(importService.importEntities('/test/input', false)).rejects.toThrow(
+				'Migration timestamp mismatch',
+			);
+
+			expect(mockDataSource.transaction).not.toHaveBeenCalled();
+			expect(mockEntityManager.query).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('normalizeEntityJsonColumns', () => {
@@ -927,7 +1017,7 @@ describe('ImportService', () => {
 
 			// SQLite-origin: nodes is a serialised string, not an object
 			const sqliteEntity = { id: '1', nodes: '[{"id":"abc"}]' };
-			vi.mocked(readFile).mockResolvedValue(JSON.stringify(sqliteEntity));
+			mockArchiveFile(JSON.stringify(sqliteEntity));
 
 			const capturedParams: Array<Record<string, unknown>> = [];
 			mockDataSource.driver.escapeQueryWithParameters = vi
@@ -964,7 +1054,7 @@ describe('ImportService', () => {
 
 			// Postgres-origin: nodes is a parsed object in the JSONL
 			const postgresEntity = { id: '1', nodes: [{ id: 'abc' }] };
-			vi.mocked(readFile).mockResolvedValue(JSON.stringify(postgresEntity));
+			mockArchiveFile(JSON.stringify(postgresEntity));
 
 			const capturedParams: Array<Record<string, unknown>> = [];
 			mockDataSource.driver.escapeQueryWithParameters = vi
@@ -1144,7 +1234,7 @@ describe('ImportService', () => {
 					updatedAt: '2024-01-01 12:00:00',
 					flag: 0,
 				};
-				vi.mocked(readFile).mockResolvedValue(JSON.stringify(row));
+				mockArchiveFile(JSON.stringify(row));
 
 				await importService.recreateDataTableUserTablesFromRegistry(mockEntityManager, {
 					abc: ['/test/input/data_table_user_abc.jsonl'],
@@ -1191,7 +1281,7 @@ describe('ImportService', () => {
 					.mockResolvedValueOnce([{ column_name: 'id' }]) // information_schema lookup
 					.mockResolvedValue(undefined);
 
-				vi.mocked(readFile).mockResolvedValue(
+				mockArchiveFile(
 					JSON.stringify({
 						id: 5,
 						createdAt: '2024-01-01T00:00:00.000Z',
@@ -1229,37 +1319,6 @@ describe('ImportService', () => {
 				);
 				expect(setvalCalls).toHaveLength(0);
 			});
-		});
-	});
-
-	describe('extractSubworkflowId', () => {
-		it('should extract workflow ID from legacy string format', () => {
-			const node = {
-				parameters: { workflowId: 'abc123' },
-			};
-
-			// @ts-expect-error accessing private method for testing
-			expect(importService.extractSubworkflowId(node)).toBe('abc123');
-		});
-
-		it('should extract workflow ID from resource-locator object format', () => {
-			const node = {
-				parameters: {
-					workflowId: { __rl: true, value: 'LCEM9GnTcIVSy1D8', mode: 'list' },
-				},
-			};
-
-			// @ts-expect-error accessing private method for testing
-			expect(importService.extractSubworkflowId(node)).toBe('LCEM9GnTcIVSy1D8');
-		});
-
-		it('should return undefined when workflowId is missing', () => {
-			const node = {
-				parameters: {},
-			};
-
-			// @ts-expect-error accessing private method for testing
-			expect(importService.extractSubworkflowId(node)).toBeUndefined();
 		});
 	});
 
@@ -1303,6 +1362,21 @@ describe('ImportService', () => {
 			const result = importService.sortWorkflowsForActivation(workflows, toActivate);
 
 			expect(result.map((w) => w.workflowId)).toEqual(['B', 'A']);
+		});
+
+		it('should activate callee (B) before a caller (A) that calls it twice, and A before its caller (C)', () => {
+			const workflows = [
+				makeWorkflow('C', [makeExecuteWorkflowNode('n1', 'A')]),
+				makeWorkflow('A', [makeExecuteWorkflowNode('n2', 'B'), makeExecuteWorkflowNode('n3', 'B')]),
+				makeWorkflow('B'),
+			];
+			const toActivate = makeToActivate(['C', 'A', 'B']);
+
+			// @ts-expect-error accessing private method for testing
+			const result = importService.sortWorkflowsForActivation(workflows, toActivate);
+
+			expect(result.map((w) => w.workflowId)).toEqual(['B', 'A', 'C']);
+			expect(mockLogger.warn).not.toHaveBeenCalled();
 		});
 
 		it('should activate C → B → A for a three-level chain', () => {
@@ -1359,8 +1433,7 @@ describe('ImportService', () => {
 			// @ts-expect-error accessing private method for testing
 			const result = importService.sortWorkflowsForActivation(workflows, toActivate);
 
-			// A has no active dependencies on B, so order can be anything — just verify both present
-			expect(result).toHaveLength(2);
+			expect(result).toBe(toActivate);
 		});
 
 		it('should handle resource-locator workflowId format in nodes', () => {
@@ -1374,6 +1447,49 @@ describe('ImportService', () => {
 			const result = importService.sortWorkflowsForActivation(workflows, toActivate);
 
 			expect(result.map((w) => w.workflowId)).toEqual(['B', 'A']);
+		});
+
+		it('should handle a workflowId object without __rl', () => {
+			const node = makeNode('n1', 'n8n-nodes-base.executeWorkflow', {
+				workflowId: { value: 'B', mode: 'list' },
+			});
+			const workflows = [makeWorkflow('A', [node]), makeWorkflow('B')];
+			const toActivate = makeToActivate(['A', 'B']);
+
+			// @ts-expect-error accessing private method for testing
+			const result = importService.sortWorkflowsForActivation(workflows, toActivate);
+
+			expect(result.map((w) => w.workflowId)).toEqual(['B', 'A']);
+		});
+
+		it('should ignore nodes without parameters and workflow tool nodes', () => {
+			const workflows = [
+				makeWorkflow('A', [
+					{ id: 'n1', type: 'n8n-nodes-base.executeWorkflow' },
+					makeNode('n2', '@n8n/n8n-nodes-langchain.toolWorkflow', { workflowId: 'B' }),
+				]),
+				makeWorkflow('B'),
+			];
+			const toActivate = makeToActivate(['A', 'B']);
+
+			// @ts-expect-error accessing private method for testing
+			const result = importService.sortWorkflowsForActivation(workflows, toActivate);
+
+			expect(result).toBe(toActivate);
+		});
+
+		it('should ignore self-references and an empty workflow ID', () => {
+			const workflows = [
+				makeWorkflow('A', [makeExecuteWorkflowNode('n1', 'A'), makeExecuteWorkflowNode('n2', '')]),
+				makeWorkflow('', [makeNode('n3', 'n8n-nodes-base.set')]),
+			];
+			const toActivate = makeToActivate(['A', '']);
+
+			// @ts-expect-error accessing private method for testing
+			const result = importService.sortWorkflowsForActivation(workflows, toActivate);
+
+			expect(result).toBe(toActivate);
+			expect(mockLogger.warn).not.toHaveBeenCalled();
 		});
 
 		it('should return original order (fast path) when no workflow references another batch workflow', () => {

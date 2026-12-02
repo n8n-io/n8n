@@ -9,7 +9,6 @@ import { isValueExpression } from '@/app/utils/nodeTypesUtils';
 import { computed, inject } from 'vue';
 import { ChatHubToolContextKey } from '@/app/constants';
 import { injectNDVStoreIfProvided } from '@/features/ndv/shared/ndv.store';
-import { AI_TRANSFORM_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { getParameterTypeOption } from '@/features/ndv/shared/ndv.utils';
 import { useIsInExperimentalNdv } from '@/features/workflows/canvas/experimental/composables/useIsInExperimentalNdv';
 import { useExperimentalNdvStore } from '@/features/workflows/canvas/experimental/experimentalNdv.store';
@@ -18,18 +17,18 @@ import {
 	N8nActionToggle,
 	N8nIcon,
 	N8nIconButton,
-	N8nRadioButtons,
+	N8nSegmentControl,
 	N8nText,
 } from '@n8n/design-system';
 interface Props {
 	parameter: INodeProperties;
 	isReadOnly: boolean;
 	value: NodeParameterValueType;
+	inputMode?: 'ai' | 'fixed' | 'expression';
 	showOptions?: boolean;
 	showExpressionSelector?: boolean;
 	showFocusPanel?: boolean;
 	customActions?: Array<{ label: string; value: string; disabled?: boolean }>;
-	iconOrientation?: 'horizontal' | 'vertical';
 	loading?: boolean;
 	loadingMessage?: string;
 	isContentOverridden?: boolean;
@@ -42,7 +41,6 @@ const props = withDefaults(defineProps<Props>(), {
 	showExpressionSelector: true,
 	showFocusPanel: true,
 	customActions: () => [],
-	iconOrientation: 'vertical',
 	loading: false,
 	loadingMessage: () => useI18n().baseText('genericHelpers.loading'),
 	isContentOverridden: false,
@@ -60,7 +58,10 @@ const ndvStore = injectNDVStoreIfProvided();
 
 const activeNode = computed(() => ndvStore.value?.activeNode ?? null);
 const isDefault = computed(() => props.parameter.default === props.value);
-const isValueAnExpression = computed(() => isValueExpression(props.parameter, props.value));
+const isValueAnExpression = computed(() => {
+	if (props.inputMode !== undefined) return props.inputMode === 'expression';
+	return isValueExpression(props.parameter, props.value);
+});
 const editor = computed(() => getParameterTypeOption(props.parameter, 'editor'));
 const isChatHubToolContext = inject(ChatHubToolContextKey, false);
 
@@ -117,14 +118,6 @@ const hasRemoteMethod = computed(
 	() =>
 		!!props.parameter.typeOptions?.loadOptionsMethod || !!props.parameter.typeOptions?.loadOptions,
 );
-const resetValueLabel = computed(() => {
-	if (activeNode.value && [AI_TRANSFORM_NODE_TYPE].includes(activeNode.value.type)) {
-		return i18n.baseText('parameterInput.clearContents');
-	}
-
-	return i18n.baseText('parameterInput.resetValue');
-});
-
 const actions = computed(() => {
 	if (Array.isArray(props.customActions) && props.customActions.length > 0) {
 		return props.customActions;
@@ -140,7 +133,7 @@ const actions = computed(() => {
 	}
 
 	const resetAction = {
-		label: resetValueLabel.value,
+		label: i18n.baseText('parameterInput.resetValue'),
 		value: 'resetValue',
 		disabled: isDefault.value,
 	};
@@ -194,8 +187,8 @@ const onViewSelected = (selected: string) => {
 			<N8nIconButton
 				variant="ghost"
 				v-if="canBeOpenedInFocusPanel"
-				size="small"
-				icon-size="large"
+				size="xsmall"
+				icon-size="small"
 				icon="panel-right"
 				:class="$style.focusButton"
 				:title="i18n.baseText('parameterInput.focusParameter')"
@@ -207,19 +200,18 @@ const onViewSelected = (selected: string) => {
 				<N8nActionToggle
 					v-if="shouldShowOptions"
 					placement="bottom-end"
-					size="small"
+					size="xsmall"
+					icon-size="small"
 					theme="dark"
-					icon-size="large"
 					:actions="actions"
-					:icon-orientation="iconOrientation"
 					@action="(action: string) => $emit('update:modelValue', action)"
 					@visible-change="onMenuToggle"
 				/>
 			</div>
 
-			<N8nRadioButtons
+			<N8nSegmentControl
 				v-if="shouldShowExpressionSelector"
-				size="small"
+				size="mini"
 				:class="$style.expressionSwitch"
 				:model-value="selectedView"
 				:disabled="isReadOnly"
@@ -233,7 +225,7 @@ const onViewSelected = (selected: string) => {
 			<N8nIconButton
 				variant="ghost"
 				v-if="showDelete && onDelete"
-				size="small"
+				size="xsmall"
 				icon-size="large"
 				icon="trash-2"
 				:class="$style.deleteButton"
@@ -248,8 +240,8 @@ const onViewSelected = (selected: string) => {
 <style lang="scss" module>
 .container {
 	display: flex;
-	min-height: var(--parameter-input-options--height, 22px);
-	max-height: var(--parameter-input-options--height, 22px);
+	min-height: var(--parameter-input-options--height, 24px);
+	max-height: var(--parameter-input-options--height, 24px);
 	overflow: hidden;
 }
 
@@ -267,6 +259,8 @@ const onViewSelected = (selected: string) => {
 }
 
 .expressionSwitch {
+	--n8n-segment-control--height: 24px;
+	margin-left: var(--spacing--4xs);
 	margin-right: var(--spacing--4xs);
 }
 

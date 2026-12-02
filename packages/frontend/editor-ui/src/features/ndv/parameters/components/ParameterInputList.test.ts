@@ -12,7 +12,6 @@ import {
 	useWorkflowDocumentStore,
 	createWorkflowDocumentId,
 } from '@/app/stores/workflowDocument.store';
-import { usePostHog } from '@/app/stores/posthog.store';
 
 vi.mock('@/app/stores/workflowDocument.store', async (importOriginal) => ({
 	...(await importOriginal()),
@@ -65,13 +64,11 @@ import { FORM_NODE_TYPE, FORM_TRIGGER_NODE_TYPE } from 'n8n-workflow';
 import type { INode, INodeProperties } from 'n8n-workflow';
 import type { INodeUi } from '@/Interface';
 import type { MockInstance } from 'vitest';
-import {
-	WAIT_NODE_TYPE,
-	AGENT_NODE_TYPE,
-	TELEGRAM_NODE_TYPE,
-	SLACK_NODE_TYPE,
-} from '@/app/constants';
+import { WAIT_NODE_TYPE, AGENT_NODE_TYPE } from '@/app/constants';
 import { useAiGateway } from '@/app/composables/useAiGateway';
+import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
+import { useUIStore } from '@/app/stores/ui.store';
+import { AI_GATEWAY_TOP_UP_MODAL_KEY } from '@/app/constants';
 
 const mockConfirm = vi.fn();
 vi.mock('@/app/composables/useMessage', () => ({
@@ -90,11 +87,13 @@ vi.mock('@/app/composables/useAiGateway', () => ({
 	useAiGateway: vi.fn(() => ({
 		isEnabled: { value: false },
 		isCredentialTypeSupported: vi.fn(() => false),
+		canServeCredentialType: vi.fn(() => false),
 		isActionSupported: vi.fn(() => true),
 		isActionOptionVisible: vi.fn(() => true),
 		isNodePropertyHidden: vi.fn(() => false),
 		balance: { value: undefined },
 		budget: { value: undefined },
+		creditsLabelKey: { value: 'generic.freeCredits' },
 		fetchError: { value: null },
 		fetchConfig: vi.fn(),
 		fetchWallet: vi.fn(),
@@ -125,7 +124,7 @@ const workflowDocumentStoreMock = {
 	getParentNodes: vi.fn().mockReturnValue([]),
 	getParentNodesByDepth: vi.fn().mockReturnValue([]),
 	getNodeByName: vi.fn().mockReturnValue(undefined),
-	checkIfNodeHasChatOrManualChatParent: vi.fn().mockReturnValue(false),
+	checkIfNodeHasChatParent: vi.fn().mockReturnValue(false),
 	name: '',
 	settings: {},
 	getPinDataSnapshot: vi.fn().mockReturnValue({}),
@@ -155,7 +154,7 @@ describe('ParameterInputList', () => {
 		workflowDocumentStoreMock.getParentNodes.mockReturnValue([]);
 		workflowDocumentStoreMock.getParentNodesByDepth.mockReturnValue([]);
 		workflowDocumentStoreMock.getNodeByName.mockReturnValue(undefined);
-		workflowDocumentStoreMock.checkIfNodeHasChatOrManualChatParent.mockReturnValue(false);
+		workflowDocumentStoreMock.checkIfNodeHasChatParent.mockReturnValue(false);
 		vi.mocked(injectWorkflowDocumentStore).mockReturnValue(
 			shallowRef(workflowDocumentStoreMock) as unknown as ReturnType<
 				typeof injectWorkflowDocumentStore
@@ -277,6 +276,64 @@ describe('ParameterInputList', () => {
 		expect(await findByText('notice link')).toBeInTheDocument();
 		const link = await findByText('notice link');
 		expect(link.getAttribute('href')).toEqual('notice.n8n.io');
+	});
+
+	it('renders a notice with typeOptions.sectionHeader as a section header, not a notice box', async () => {
+		ndvStore.activeNode = TEST_NODE_NO_ISSUES;
+		const sectionHeaderParam: INodeProperties[] = [
+			{
+				displayName: 'Advanced Interactivity',
+				name: 'advancedInteractivityNotice',
+				type: 'notice',
+				default: '',
+				typeOptions: { sectionHeader: true },
+			},
+		];
+		const { getByTestId, queryByText } = renderComponent({
+			props: {
+				parameters: sectionHeaderParam,
+				nodeValues: TEST_NODE_VALUES,
+			},
+		});
+		await flushPromises();
+
+		// Renders as the section-header divider...
+		expect(getByTestId('section-header-title')).toHaveTextContent('Advanced Interactivity');
+		// ...and not as the fallthrough N8nNotice box.
+		expect(queryByText('Note: This is a notice with')).not.toBeInTheDocument();
+	});
+
+	it('indents the fields that follow a section header, ending at the next collection', async () => {
+		ndvStore.activeNode = TEST_NODE_NO_ISSUES;
+		const params: INodeProperties[] = [
+			{ displayName: 'Before', name: 'before', type: 'string', default: '' },
+			{
+				displayName: 'Advanced Interactivity',
+				name: 'advancedInteractivityNotice',
+				type: 'notice',
+				default: '',
+				typeOptions: { sectionHeader: true },
+			},
+			{ displayName: 'Toggle', name: 'toggle', type: 'boolean', default: false },
+			{ displayName: 'Field A', name: 'fieldA', type: 'string', default: '' },
+			{ displayName: 'Options', name: 'options', type: 'collection', default: {}, options: [] },
+		];
+		const { container } = renderComponent({
+			props: { parameters: params, nodeValues: TEST_NODE_VALUES },
+		});
+		await flushPromises();
+
+		// Only the two fields between the header and the Options collection are indented.
+		expect(container.querySelectorAll('[data-section-indent="true"]')).toHaveLength(2);
+		expect(
+			container.querySelector('[path="before"]')?.closest('[data-section-indent="true"]'),
+		).toBeNull();
+		expect(
+			container.querySelector('[path="toggle"]')?.closest('[data-section-indent="true"]'),
+		).not.toBeNull();
+		expect(
+			container.querySelector('[path="fieldA"]')?.closest('[data-section-indent="true"]'),
+		).not.toBeNull();
 	});
 
 	it('renders callout correctly', async () => {
@@ -686,33 +743,10 @@ describe('ParameterInputList', () => {
 
 	/**
 	 * Tests rendering of all parameter types to ensure each type works correctly.
-	 * Covers: button, collection, resourceMapper, filter, assignmentCollection,
+	 * Covers: collection, resourceMapper, filter, assignmentCollection,
 	 * curlImport, and multipleValues parameters.
 	 */
 	describe('Different Parameter Types', () => {
-		it('should render button parameter', async () => {
-			const buttonParameters: INodeProperties[] = [
-				{
-					displayName: 'Test Button',
-					name: 'testButton',
-					type: 'button',
-					default: '',
-				},
-			];
-
-			ndvStore.activeNode = TEST_NODE_NO_ISSUES;
-			const { container, findByText } = renderComponent({
-				props: {
-					parameters: buttonParameters,
-					nodeValues: TEST_NODE_VALUES,
-				},
-			});
-			await flushPromises();
-
-			expect(container.querySelector('.parameter-item')).toBeInTheDocument();
-			expect(await findByText('Test Button')).toBeInTheDocument();
-		});
-
 		it('should render collection parameter', async () => {
 			const collectionParameters: INodeProperties[] = [
 				{
@@ -777,6 +811,51 @@ describe('ParameterInputList', () => {
 			// ResourceMapper is rendered as a standalone component without label wrapper
 			expect(container.querySelector('.parameter-input-list-wrapper')).toBeInTheDocument();
 			expect(await findByTestId('parameter-item')).toBeInTheDocument();
+		});
+
+		it('should resolve relative loadOptionsDependsOn against the fixedCollection entry', async () => {
+			const parameters: INodeProperties[] = [
+				{
+					displayName: 'Attributes',
+					name: 'attributes',
+					type: 'resourceMapper',
+					default: { mappingMode: 'defineBelow', value: null },
+					typeOptions: {
+						loadOptionsDependsOn: ['&recordType'],
+						resourceMapper: { resourceMapperMethod: 'getAttributeFields', mode: 'add' },
+					},
+				},
+			];
+			const nodeParameters = {
+				options: { entries: { entry: [{ recordType: 'first' }, { recordType: 'second' }] } },
+			};
+			ndvStore.activeNode = { ...TEST_NODE_NO_ISSUES, parameters: nodeParameters };
+			const actualUseWorkflowHelpers = workflowHelpers.useWorkflowHelpers;
+			const workflowHelpersSpy = vi
+				.spyOn(workflowHelpers, 'useWorkflowHelpers')
+				.mockImplementation(() => ({
+					...actualUseWorkflowHelpers(),
+					resolveParameter: vi.fn(async (value) => value),
+				}));
+
+			const { findByTestId } = renderComponent({
+				props: {
+					parameters,
+					nodeValues: { parameters: nodeParameters },
+					path: 'parameters.options.entries.entry[1]',
+				},
+				global: {
+					stubs: {
+						ResourceMapper: {
+							props: ['dependentParametersValues'],
+							template: '<div data-test-id="rm-stub">{{ dependentParametersValues }}</div>',
+						},
+					},
+				},
+			});
+
+			await waitFor(async () => expect(await findByTestId('rm-stub')).toHaveTextContent('second'));
+			workflowHelpersSpy.mockRestore();
 		});
 
 		it('should render filter parameter', async () => {
@@ -1201,7 +1280,12 @@ describe('ParameterInputList', () => {
 				type: 'options',
 				default: 'auto',
 				options: [
-					{ name: 'Connected Chat Trigger Node', value: 'auto' },
+					{
+						name: 'Connected Chat Trigger Node',
+						value: 'auto',
+						description:
+							"Looks for an input field called 'chatInput' that is coming from a directly connected Chat Trigger",
+					},
 					{ name: 'Define below', value: 'define' },
 				],
 			},
@@ -1225,7 +1309,7 @@ describe('ParameterInputList', () => {
 
 		it('should keep the auto option visible but disabled when no chat trigger is connected', async () => {
 			ndvStore.activeNode = agentNode(3.1);
-			workflowDocumentStoreMock.checkIfNodeHasChatOrManualChatParent.mockReturnValue(false);
+			workflowDocumentStoreMock.checkIfNodeHasChatParent.mockReturnValue(false);
 
 			const { findByText, getByTestId } = renderComponent({
 				props: {
@@ -1253,7 +1337,7 @@ describe('ParameterInputList', () => {
 
 		it('should keep the auto option when a chat trigger is connected', async () => {
 			ndvStore.activeNode = agentNode(3.1);
-			workflowDocumentStoreMock.checkIfNodeHasChatOrManualChatParent.mockReturnValue(true);
+			workflowDocumentStoreMock.checkIfNodeHasChatParent.mockReturnValue(true);
 
 			const { findByText, getByTestId } = renderComponent({
 				props: {
@@ -1280,7 +1364,7 @@ describe('ParameterInputList', () => {
 			vi.useFakeTimers();
 			try {
 				const hasChatParent = ref(false);
-				workflowDocumentStoreMock.checkIfNodeHasChatOrManualChatParent.mockImplementation(
+				workflowDocumentStoreMock.checkIfNodeHasChatParent.mockImplementation(
 					() => hasChatParent.value,
 				);
 
@@ -1483,12 +1567,6 @@ describe('ParameterInputList', () => {
 					default: {},
 					options: [],
 				},
-				{
-					displayName: 'Button',
-					name: 'buttonParam',
-					type: 'button',
-					default: '',
-				},
 			];
 
 			ndvStore.activeNode = TEST_NODE_NO_ISSUES;
@@ -1504,7 +1582,6 @@ describe('ParameterInputList', () => {
 			expect(container.querySelector('[path="stringParam"]')).toBeInTheDocument();
 			expect(await findByText('Notice')).toBeInTheDocument();
 			expect(await findByText('Fixed Collection')).toBeInTheDocument();
-			expect(await findByText('Button')).toBeInTheDocument();
 		});
 
 		it('should handle nested paths correctly', () => {
@@ -1893,12 +1970,14 @@ describe('ParameterInputList', () => {
 			vi.mocked(useAiGateway).mockReturnValue({
 				isEnabled: { value: true } as never,
 				isCredentialTypeSupported: vi.fn(() => true),
+				canServeCredentialType: vi.fn(() => true),
 				isNodeTypeVersionSupported: vi.fn(() => true),
 				isActionSupported: vi.fn(() => false),
 				isActionOptionVisible: vi.fn(() => true),
 				isNodePropertyHidden: vi.fn(() => false),
 				balance: { value: undefined } as never,
 				budget: { value: undefined } as never,
+				creditsLabelKey: { value: 'generic.freeCredits' } as never,
 				fetchError: { value: null } as never,
 				fetchConfig: vi.fn(),
 				fetchWallet: vi.fn(),
@@ -1929,12 +2008,14 @@ describe('ParameterInputList', () => {
 			vi.mocked(useAiGateway).mockReturnValue({
 				isEnabled: { value: true } as never,
 				isCredentialTypeSupported: vi.fn(() => true),
+				canServeCredentialType: vi.fn(() => true),
 				isNodeTypeVersionSupported: vi.fn(() => true),
 				isActionSupported: vi.fn(() => true),
 				isActionOptionVisible: vi.fn(() => true),
 				isNodePropertyHidden: vi.fn(() => false),
 				balance: { value: undefined } as never,
 				budget: { value: undefined } as never,
+				creditsLabelKey: { value: 'generic.freeCredits' } as never,
 				fetchError: { value: null } as never,
 				fetchConfig: vi.fn(),
 				fetchWallet: vi.fn(),
@@ -1986,6 +2067,7 @@ describe('ParameterInputList', () => {
 			vi.mocked(useAiGateway).mockReturnValue({
 				isEnabled: { value: true } as never,
 				isCredentialTypeSupported: vi.fn(() => true),
+				canServeCredentialType: vi.fn(() => true),
 				isNodeTypeVersionSupported: vi.fn(() => true),
 				isActionSupported: vi.fn(() => true),
 				isActionOptionVisible: vi.fn(() => true),
@@ -1994,6 +2076,7 @@ describe('ParameterInputList', () => {
 				),
 				balance: { value: undefined } as never,
 				budget: { value: undefined } as never,
+				creditsLabelKey: { value: 'generic.freeCredits' } as never,
 				fetchError: { value: null } as never,
 				fetchConfig: vi.fn(),
 				fetchWallet: vi.fn(),
@@ -2031,6 +2114,7 @@ describe('ParameterInputList', () => {
 			vi.mocked(useAiGateway).mockReturnValue({
 				isEnabled: { value: true } as never,
 				isCredentialTypeSupported: vi.fn(() => true),
+				canServeCredentialType: vi.fn(() => true),
 				isNodeTypeVersionSupported: vi.fn(() => true),
 				isActionSupported: vi.fn(() => true),
 				isActionOptionVisible: vi.fn(() => true),
@@ -2043,6 +2127,7 @@ describe('ParameterInputList', () => {
 				),
 				balance: { value: undefined } as never,
 				budget: { value: undefined } as never,
+				creditsLabelKey: { value: 'generic.freeCredits' } as never,
 				fetchError: { value: null } as never,
 				fetchConfig: vi.fn(),
 				fetchWallet: vi.fn(),
@@ -2104,12 +2189,14 @@ describe('ParameterInputList', () => {
 			vi.mocked(useAiGateway).mockReturnValue({
 				isEnabled: { value: true } as never,
 				isCredentialTypeSupported: vi.fn(() => true),
+				canServeCredentialType: vi.fn(() => true),
 				isNodeTypeVersionSupported: vi.fn(() => true),
 				isActionSupported: vi.fn(() => false),
 				isActionOptionVisible: vi.fn(() => true),
 				isNodePropertyHidden: vi.fn(() => false),
 				balance: { value: undefined } as never,
 				budget: { value: undefined } as never,
+				creditsLabelKey: { value: 'generic.freeCredits' } as never,
 				fetchError: { value: null } as never,
 				fetchConfig: vi.fn(),
 				fetchWallet: vi.fn(),
@@ -2139,12 +2226,14 @@ describe('ParameterInputList', () => {
 			vi.mocked(useAiGateway).mockReturnValue({
 				isEnabled: { value: true } as never,
 				isCredentialTypeSupported: vi.fn(() => true),
+				canServeCredentialType: vi.fn(() => true),
 				isNodeTypeVersionSupported: vi.fn(() => true),
 				isActionSupported: vi.fn(() => true),
 				isActionOptionVisible: vi.fn(() => true),
 				isNodePropertyHidden: vi.fn(() => false),
 				balance: { value: undefined } as never,
 				budget: { value: undefined } as never,
+				creditsLabelKey: { value: 'generic.freeCredits' } as never,
 				fetchError: { value: null } as never,
 				fetchConfig: vi.fn(),
 				fetchWallet: vi.fn(),
@@ -2178,12 +2267,14 @@ describe('ParameterInputList', () => {
 			vi.mocked(useAiGateway).mockReturnValue({
 				isEnabled: { value: true } as never,
 				isCredentialTypeSupported: vi.fn(() => true),
+				canServeCredentialType: vi.fn(() => true),
 				isNodeTypeVersionSupported: vi.fn(() => true),
 				isActionSupported: vi.fn(() => false),
 				isActionOptionVisible: vi.fn(() => true),
 				isNodePropertyHidden: vi.fn(() => false),
 				balance: { value: undefined } as never,
 				budget: { value: undefined } as never,
+				creditsLabelKey: { value: 'generic.freeCredits' } as never,
 				fetchError: { value: null } as never,
 				fetchConfig: vi.fn(),
 				fetchWallet: vi.fn(),
@@ -2222,12 +2313,14 @@ describe('ParameterInputList', () => {
 			vi.mocked(useAiGateway).mockReturnValue({
 				isEnabled: { value: true } as never,
 				isCredentialTypeSupported: vi.fn(() => true),
+				canServeCredentialType: vi.fn(() => true),
 				isNodeTypeVersionSupported: vi.fn(() => true),
 				isActionSupported: vi.fn(() => false),
 				isActionOptionVisible: vi.fn(() => true),
 				isNodePropertyHidden: vi.fn(() => false),
 				balance: { value: undefined } as never,
 				budget: { value: undefined } as never,
+				creditsLabelKey: { value: 'generic.freeCredits' } as never,
 				fetchError: { value: null } as never,
 				fetchConfig: vi.fn(),
 				fetchWallet: vi.fn(),
@@ -2283,6 +2376,126 @@ describe('ParameterInputList', () => {
 		});
 	});
 
+	describe('AI Gateway premium models notice', () => {
+		const modelParameter: INodeProperties = {
+			displayName: 'Model',
+			name: 'model',
+			type: 'string',
+			default: '',
+		};
+		const temperatureParameter: INodeProperties = {
+			displayName: 'Temperature',
+			name: 'temperature',
+			type: 'number',
+			default: 0.7,
+		};
+
+		function setup({ hiddenPremiumModels = true }: { hiddenPremiumModels?: boolean } = {}) {
+			const aiGatewayStore = mockedStore(useAiGatewayStore);
+			aiGatewayStore.hasHiddenPremiumModels.mockReturnValue(hiddenPremiumModels);
+			ndvStore.activeNode = {
+				...TEST_NODE_NO_ISSUES,
+				type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+				credentials: { openAiApi: { id: null, name: '', __aiGatewayManaged: true } },
+			};
+			return { aiGatewayStore, uiStore: mockedStore(useUIStore) };
+		}
+
+		async function render(parameters: INodeProperties[], path = 'parameters') {
+			// `I18nT` resolves against the real global i18n instance.
+			const { i18nInstance } = await vi.importActual<typeof import('@n8n/i18n')>('@n8n/i18n');
+			const result = renderComponent({
+				props: { parameters, nodeValues: { parameters: {} }, path },
+				global: { plugins: [i18nInstance] },
+			});
+			await flushPromises();
+			return result;
+		}
+
+		it.each(['model', 'modelId', 'modelName'])(
+			'shows the notice once under the "%s" parameter',
+			async (name) => {
+				setup();
+
+				const { queryAllByTestId } = await render([
+					{ ...modelParameter, name },
+					temperatureParameter,
+				]);
+
+				expect(queryAllByTestId('ai-gateway-premium-models-notice')).toHaveLength(1);
+			},
+		);
+
+		it('shows the notice only once when several model parameters are visible', async () => {
+			setup();
+
+			const { queryAllByTestId } = await render([
+				modelParameter,
+				{ ...modelParameter, name: 'modelId' },
+			]);
+
+			expect(queryAllByTestId('ai-gateway-premium-models-notice')).toHaveLength(1);
+		});
+
+		it('passes the node to the store check', async () => {
+			const { aiGatewayStore } = setup();
+
+			await render([modelParameter]);
+
+			expect(aiGatewayStore.hasHiddenPremiumModels).toHaveBeenCalledWith(
+				expect.objectContaining({ type: '@n8n/n8n-nodes-langchain.lmChatOpenAi' }),
+			);
+		});
+
+		it('hides the notice when the store reports no hidden premium models', async () => {
+			setup({ hiddenPremiumModels: false });
+
+			const { queryByTestId } = await render([modelParameter]);
+
+			expect(queryByTestId('ai-gateway-premium-models-notice')).not.toBeInTheDocument();
+		});
+
+		it('hides the notice when no model parameter is visible', async () => {
+			setup();
+
+			const { queryByTestId } = await render([temperatureParameter]);
+
+			expect(queryByTestId('ai-gateway-premium-models-notice')).not.toBeInTheDocument();
+		});
+
+		it('shows the notice for top-level parameters without a path', async () => {
+			setup();
+
+			const { queryAllByTestId } = await render([modelParameter], '');
+
+			expect(queryAllByTestId('ai-gateway-premium-models-notice')).toHaveLength(1);
+		});
+
+		it('hides the notice for nested model parameters', async () => {
+			setup();
+
+			const { queryByTestId } = await render([modelParameter], 'parameters.options');
+
+			expect(queryByTestId('ai-gateway-premium-models-notice')).not.toBeInTheDocument();
+		});
+
+		it('opens the premium models modal from the notice link', async () => {
+			const { uiStore } = setup();
+
+			const { getByTestId, getByText } = await render([modelParameter]);
+			expect(getByTestId('ai-gateway-premium-models-notice')).toHaveTextContent(
+				"Some models aren't listed. Using premium models with Gateway credits requires a paid plan. generic.upgrade or use your own credential",
+			);
+
+			await fireEvent.click(getByText('generic.upgrade'));
+
+			expect(uiStore.openModalWithData).toHaveBeenCalledWith({
+				name: AI_GATEWAY_TOP_UP_MODAL_KEY,
+				data: { variant: 'premiumModels' },
+			});
+		});
+	});
+
 	describe('Node Type Variations', () => {
 		it('should handle nodes without type', async () => {
 			ndvStore.activeNode = {
@@ -2323,184 +2536,6 @@ describe('ParameterInputList', () => {
 				// Note: actual parameters rendered depend on node-type specific transformations
 				expect(container.querySelector('.parameter-input-list-wrapper')).toBeInTheDocument();
 			});
-		});
-	});
-
-	describe('Telegram HITL parameter gating', () => {
-		const telegramNode = {
-			...TEST_NODE_NO_ISSUES,
-			type: TELEGRAM_NODE_TYPE,
-		};
-
-		// All three are simple types that route through the stubbed ParameterInputFull,
-		// which forwards its `path` prop as a DOM attribute, so presence/absence can be
-		// asserted without needing each parameter's real (unstubbed) rendering.
-		const telegramParameters: INodeProperties[] = [
-			{ displayName: 'Chat ID', name: 'chatId', type: 'string', default: '' },
-			{ displayName: 'Approve Within Chat', name: 'chatApproval', type: 'boolean', default: false },
-			{
-				displayName: 'Chat Approval Options',
-				name: 'chatApprovalOptions',
-				type: 'string',
-				default: '',
-			},
-		];
-
-		it('hides the advanced HITL parameters when the experiment is off', async () => {
-			ndvStore.activeNode = telegramNode;
-			const { container } = renderComponent({
-				props: {
-					parameters: telegramParameters,
-					nodeValues: TEST_NODE_VALUES,
-				},
-			});
-			await flushPromises();
-
-			expect(container.querySelector('[path="chatId"]')).toBeInTheDocument();
-			expect(container.querySelector('[path="chatApproval"]')).not.toBeInTheDocument();
-			expect(container.querySelector('[path="chatApprovalOptions"]')).not.toBeInTheDocument();
-		});
-
-		it('shows the advanced HITL parameters when the experiment is on', async () => {
-			mockedStore(usePostHog).isFeatureEnabled.mockReturnValue(true);
-			ndvStore.activeNode = telegramNode;
-			const { container } = renderComponent({
-				props: {
-					parameters: telegramParameters,
-					nodeValues: TEST_NODE_VALUES,
-				},
-			});
-			await flushPromises();
-
-			expect(container.querySelector('[path="chatId"]')).toBeInTheDocument();
-			expect(container.querySelector('[path="chatApproval"]')).toBeInTheDocument();
-			expect(container.querySelector('[path="chatApprovalOptions"]')).toBeInTheDocument();
-		});
-
-		it('does not filter parameters for other node types', async () => {
-			ndvStore.activeNode = TEST_NODE_NO_ISSUES;
-			const { container } = renderComponent({
-				props: {
-					parameters: telegramParameters,
-					nodeValues: TEST_NODE_VALUES,
-				},
-			});
-			await flushPromises();
-
-			expect(container.querySelector('[path="chatApproval"]')).toBeInTheDocument();
-			expect(container.querySelector('[path="chatApprovalOptions"]')).toBeInTheDocument();
-		});
-
-		it('reveals the advanced HITL parameters once the flag resolves after mount', async () => {
-			// PostHog flags resolve asynchronously after the app boots, so the NDV can
-			// mount before the real flag value is known. The parameter list must pick
-			// up the flag turning on afterwards, not just at initial render.
-			vi.useFakeTimers();
-			try {
-				const flagEnabled = ref(false);
-				mockedStore(usePostHog).isFeatureEnabled.mockImplementation(() => flagEnabled.value);
-				ndvStore.activeNode = telegramNode;
-
-				const { container } = renderComponent({
-					props: {
-						parameters: telegramParameters,
-						nodeValues: TEST_NODE_VALUES,
-					},
-				});
-				await flushPromises();
-
-				expect(container.querySelector('[path="chatApproval"]')).not.toBeInTheDocument();
-
-				flagEnabled.value = true;
-				await nextTick();
-				await vi.advanceTimersByTimeAsync(250);
-				await flushPromises();
-
-				expect(container.querySelector('[path="chatApproval"]')).toBeInTheDocument();
-				expect(container.querySelector('[path="chatApprovalOptions"]')).toBeInTheDocument();
-			} finally {
-				vi.useRealTimers();
-			}
-		});
-	});
-
-	describe('Slack HITL parameter gating', () => {
-		const slackNode = {
-			...TEST_NODE_NO_ISSUES,
-			type: SLACK_NODE_TYPE,
-		};
-
-		// captureResponder/approvers are simple types that route through the stubbed
-		// ParameterInputFull (which forwards its `path` prop as a DOM attribute), so
-		// presence/absence can be asserted without their real rendering.
-		const slackParameters: INodeProperties[] = [
-			{ displayName: 'Channel', name: 'channelId', type: 'string', default: '' },
-			{
-				displayName: 'Capture Who Responded',
-				name: 'captureResponder',
-				type: 'boolean',
-				default: false,
-			},
-			{ displayName: 'Approvers', name: 'approvers', type: 'string', default: '' },
-		];
-
-		it('hides the advanced HITL parameters when the experiment is off', async () => {
-			ndvStore.activeNode = slackNode;
-			const { container } = renderComponent({
-				props: {
-					parameters: slackParameters,
-					nodeValues: TEST_NODE_VALUES,
-				},
-			});
-			await flushPromises();
-
-			expect(container.querySelector('[path="channelId"]')).toBeInTheDocument();
-			expect(container.querySelector('[path="captureResponder"]')).not.toBeInTheDocument();
-			expect(container.querySelector('[path="approvers"]')).not.toBeInTheDocument();
-		});
-
-		it('shows the advanced HITL parameters when the experiment is on', async () => {
-			mockedStore(usePostHog).isFeatureEnabled.mockReturnValue(true);
-			ndvStore.activeNode = slackNode;
-			const { container } = renderComponent({
-				props: {
-					parameters: slackParameters,
-					nodeValues: TEST_NODE_VALUES,
-				},
-			});
-			await flushPromises();
-
-			expect(container.querySelector('[path="channelId"]')).toBeInTheDocument();
-			expect(container.querySelector('[path="captureResponder"]')).toBeInTheDocument();
-			expect(container.querySelector('[path="approvers"]')).toBeInTheDocument();
-		});
-
-		it('gates the Slack tool variant too', async () => {
-			ndvStore.activeNode = { ...slackNode, type: `${SLACK_NODE_TYPE}Tool` };
-			const { container } = renderComponent({
-				props: {
-					parameters: slackParameters,
-					nodeValues: TEST_NODE_VALUES,
-				},
-			});
-			await flushPromises();
-
-			expect(container.querySelector('[path="captureResponder"]')).not.toBeInTheDocument();
-			expect(container.querySelector('[path="approvers"]')).not.toBeInTheDocument();
-		});
-
-		it('does not filter parameters for other node types', async () => {
-			ndvStore.activeNode = TEST_NODE_NO_ISSUES;
-			const { container } = renderComponent({
-				props: {
-					parameters: slackParameters,
-					nodeValues: TEST_NODE_VALUES,
-				},
-			});
-			await flushPromises();
-
-			expect(container.querySelector('[path="captureResponder"]')).toBeInTheDocument();
-			expect(container.querySelector('[path="approvers"]')).toBeInTheDocument();
 		});
 	});
 });

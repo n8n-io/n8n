@@ -2,9 +2,12 @@ import { MAX_PINNED_DATA_SIZE, MAX_WORKFLOW_SIZE, MAX_EXPECTED_REQUEST_SIZE } fr
 import { mockInstance } from '@n8n/backend-test-utils';
 import type { CredentialsEntity, IExecutionResponse, Project, Variables } from '@n8n/db';
 import { CredentialsRepository } from '@n8n/db';
+import { GROUP_DESCRIPTION_MAX_LENGTH, STICKY_NODE_TYPE } from 'n8n-workflow';
 import type {
 	DynamicCredentialsUsage,
+	IExecutionContext,
 	ExecutionError,
+	INodeCredentialsDetails,
 	IRun,
 	ITaskData,
 	IWorkflowBase,
@@ -14,6 +17,8 @@ import type {
 
 import { VariablesService } from '@/environments.ee/variables/variables.service.ee';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
+import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks';
+import { NodeTypes } from '@/node-types';
 import { OwnershipService } from '@/services/ownership.service';
 import {
 	getLastExecutedNodeData,
@@ -27,12 +32,18 @@ import {
 	validatePinDataSize,
 	validateWorkflowNodeGroups,
 	validateWorkflowStructure,
+	sanitizeNodeGroupDescriptions,
 	WorkflowStructureBadRequestError,
 } from '@/workflow-helpers';
-import { BadRequestError } from '@/errors/response-errors/bad-request.error';
+import { BadRequestError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 describe('workflow-helpers', () => {
+	const ownershipService = mockInstance(OwnershipService);
+	ownershipService.getWorkflowProjectCached.mockResolvedValue(
+		mock<Project>({ id: '1', name: 'project' }),
+	);
+
 	beforeAll(() => {
 		mockInstance(VariablesService, {
 			async getAllCached() {
@@ -62,12 +73,6 @@ describe('workflow-helpers', () => {
 				] as Variables[];
 			},
 		});
-
-		mockInstance(OwnershipService, {
-			async getWorkflowProjectCached(_workflowId: string) {
-				return { id: '1', name: 'project' } as unknown as Project;
-			},
-		});
 	});
 
 	describe('getVariables', () => {
@@ -94,6 +99,12 @@ describe('workflow-helpers', () => {
 		it('should let a project variable override a same-key global regardless of order', async () => {
 			const variables = await getVariables(undefined, '1');
 			expect(variables.VAR2).toBe('value1Project');
+		});
+
+		it('should reject when the owning project cannot be resolved', async () => {
+			ownershipService.getWorkflowProjectCached.mockRejectedValueOnce(new Error('not found'));
+
+			await expect(getVariables('1')).rejects.toThrow('not found');
 		});
 	});
 });
@@ -291,6 +302,70 @@ describe('replaceInvalidCredentials', () => {
 		});
 	});
 
+	it('should reuse a shared credential cache across workflows', async () => {
+		const credential = { id: 'cred-1', name: 'My Cred' } as CredentialsEntity;
+		credentialsRepository.findOneBy.mockResolvedValue(credential);
+		const cache = new Map<string, INodeCredentialsDetails>();
+		const firstWorkflow = makeWorkflow({
+			httpHeaderAuth: { id: 'cred-1', name: 'My Cred' },
+		});
+		const secondWorkflow = makeWorkflow({
+			httpHeaderAuth: { id: 'cred-1', name: 'My Cred' },
+		});
+
+		await replaceInvalidCredentials(firstWorkflow, 'project-1', cache);
+		await replaceInvalidCredentials(secondWorkflow, 'project-1', cache);
+
+		expect(credentialsRepository.findOneBy).toHaveBeenCalledTimes(1);
+		expect(firstWorkflow.nodes[0].credentials!.httpHeaderAuth).not.toBe(
+			secondWorkflow.nodes[0].credentials!.httpHeaderAuth,
+		);
+	});
+
+	it('should cache a name fallback for the stale credential id and name', async () => {
+		const credential = { id: 'cred-new', name: 'My Cred' } as CredentialsEntity;
+		credentialsRepository.findOneBy.mockResolvedValue(null);
+		credentialsRepository.findByNameAndTypeInProject.mockResolvedValue([credential]);
+		const cache = new Map<string, INodeCredentialsDetails>();
+
+		for (let index = 0; index < 2; index++) {
+			await replaceInvalidCredentials(
+				makeWorkflow({ httpHeaderAuth: { id: 'cred-stale', name: 'My Cred' } }),
+				'project-1',
+				cache,
+			);
+		}
+
+		expect(credentialsRepository.findOneBy).toHaveBeenCalledTimes(1);
+		expect(credentialsRepository.findByNameAndTypeInProject).toHaveBeenCalledTimes(1);
+	});
+
+	it('should resolve the same stale credential id independently when names differ', async () => {
+		credentialsRepository.findOneBy.mockResolvedValue(null);
+		credentialsRepository.findByNameAndTypeInProject
+			.mockResolvedValueOnce([{ id: 'resolved-First', name: 'First' } as CredentialsEntity])
+			.mockResolvedValueOnce([{ id: 'resolved-Second', name: 'Second' } as CredentialsEntity]);
+		const cache = new Map<string, INodeCredentialsDetails>();
+		const firstWorkflow = makeWorkflow({
+			httpHeaderAuth: { id: 'cred-stale', name: 'First' },
+		});
+		const secondWorkflow = makeWorkflow({
+			httpHeaderAuth: { id: 'cred-stale', name: 'Second' },
+		});
+
+		await replaceInvalidCredentials(firstWorkflow, 'project-1', cache);
+		await replaceInvalidCredentials(secondWorkflow, 'project-1', cache);
+
+		expect(firstWorkflow.nodes[0].credentials!.httpHeaderAuth).toEqual({
+			id: 'resolved-First',
+			name: 'First',
+		});
+		expect(secondWorkflow.nodes[0].credentials!.httpHeaderAuth).toEqual({
+			id: 'resolved-Second',
+			name: 'Second',
+		});
+	});
+
 	it('should skip credential types that resolve to object internal keys', async () => {
 		// JSON.parse keeps `__proto__` as an own enumerable key, unlike an object literal.
 		const credentials = JSON.parse(
@@ -407,6 +482,29 @@ describe('removeDefaultValues', () => {
 		});
 	});
 
+	it('should remove redactCallerExecutions when true', () => {
+		const settings: IWorkflowSettings = {
+			redactCallerExecutions: true,
+			timezone: 'America/New_York',
+		};
+		const result = removeDefaultValues(settings, DEFAULT_EXECUTION_TIMEOUT);
+		expect(result).toEqual({
+			timezone: 'America/New_York',
+		});
+	});
+
+	it('should keep redactCallerExecutions when false', () => {
+		const settings: IWorkflowSettings = {
+			redactCallerExecutions: false,
+			timezone: 'America/New_York',
+		};
+		const result = removeDefaultValues(settings, DEFAULT_EXECUTION_TIMEOUT);
+		expect(result).toEqual({
+			redactCallerExecutions: false,
+			timezone: 'America/New_York',
+		});
+	});
+
 	it('should not mutate the original settings object', () => {
 		const settings = {
 			errorWorkflow: DEFAULT,
@@ -470,10 +568,18 @@ describe('validateWorkflowStructure', () => {
 	});
 });
 
-describe('validateWorkflowNodeGroups', () => {
-	const makeNode = (id: string) =>
-		({ id, name: `Node ${id}`, type: 'test', position: [0, 0], parameters: {} }) as never;
+// Shared by both node-group suites: the connection fixtures below key off the
+// `Node <id>` naming, so the two must stay defined together.
+const makeNode = (id: string) =>
+	({ id, name: `Node ${id}`, type: 'test', position: [0, 0], parameters: {} }) as never;
+const regularNodeType = { group: ['transform'] } as never;
+// Two nodes connected n1 → n2 form a groupable chain.
+const connectedNodes = [makeNode('n1'), makeNode('n2')];
+const chainConnections = {
+	'Node n1': { main: [[{ node: 'Node n2', type: 'main', index: 0 }]] },
+} as never;
 
+describe('validateWorkflowNodeGroups', () => {
 	it('should pass when nodeGroups is undefined', () => {
 		expect(() =>
 			validateWorkflowNodeGroups({ nodes: [makeNode('n1')], nodeGroups: undefined }, null),
@@ -522,6 +628,18 @@ describe('validateWorkflowNodeGroups', () => {
 		).toThrow('Group "Empty Group" references node ID "bad1"');
 	});
 
+	it('should throw when a group has no members', () => {
+		expect(() =>
+			validateWorkflowNodeGroups(
+				{
+					nodes: [makeNode('n1')],
+					nodeGroups: [{ id: 'g1', name: 'My Group', nodeIds: [] }],
+				},
+				null,
+			),
+		).toThrow('Group "My Group" has no members.');
+	});
+
 	it('should throw when a node belongs to multiple groups', () => {
 		expect(() =>
 			validateWorkflowNodeGroups(
@@ -534,7 +652,7 @@ describe('validateWorkflowNodeGroups', () => {
 				},
 				null,
 			),
-		).toThrow('Node "n1" belongs to multiple groups: "Group A" and "Group B".');
+		).toThrow('Node "Node n1" belongs to multiple groups: "Group A" and "Group B".');
 	});
 
 	it('should throw when group names are not unique', () => {
@@ -569,12 +687,8 @@ describe('validateWorkflowNodeGroups', () => {
 
 	describe('full validation', () => {
 		const triggerType = { group: ['trigger'] } as never;
-		const regularType = { group: ['transform'] } as never;
-		// Two nodes connected n1 → n2 form a groupable chain.
-		const connectedNodes = [makeNode('n1'), makeNode('n2')];
-		const connections = {
-			'Node n1': { main: [[{ node: 'Node n2', type: 'main', index: 0 }]] },
-		} as never;
+		const regularType = regularNodeType;
+		const connections = chainConnections;
 
 		it('passes for a valid connected group', () => {
 			expect(() =>
@@ -599,7 +713,7 @@ describe('validateWorkflowNodeGroups', () => {
 					},
 					() => triggerType,
 				),
-			).toThrow('Node group "Has trigger" (g1) cannot contain trigger nodes');
+			).toThrow('Node group "Has trigger" cannot contain trigger nodes');
 		});
 
 		it('does not run full checks when getNodeType is null (basic-only)', () => {
@@ -615,6 +729,113 @@ describe('validateWorkflowNodeGroups', () => {
 				),
 			).not.toThrow();
 		});
+
+		describe('sticky notes', () => {
+			const makeStickyNode = (id: string) =>
+				({
+					id,
+					name: `Sticky ${id}`,
+					type: STICKY_NODE_TYPE,
+					position: [0, 0],
+					parameters: {},
+				}) as never;
+			const stickyType = { name: STICKY_NODE_TYPE, group: ['input'] } as never;
+			const getNodeType = (node: { type: string }) =>
+				node.type === STICKY_NODE_TYPE ? stickyType : regularType;
+
+			it('passes for a group containing a sticky alongside a connected chain', () => {
+				expect(() =>
+					validateWorkflowNodeGroups(
+						{
+							nodes: [...connectedNodes, makeStickyNode('s1')],
+							connections,
+							nodeGroups: [{ id: 'g1', name: 'Chain', nodeIds: ['n1', 'n2', 's1'] }],
+						},
+						getNodeType,
+					),
+				).not.toThrow();
+			});
+
+			it('passes for a sticky-only group', () => {
+				// Groups can degenerate to sticky-only when their last connectable
+				// node is deleted; such groups must keep saving.
+				expect(() =>
+					validateWorkflowNodeGroups(
+						{
+							nodes: [makeStickyNode('s1'), makeStickyNode('s2')],
+							connections: {},
+							nodeGroups: [{ id: 'g1', name: 'Notes', nodeIds: ['s1', 's2'] }],
+						},
+						getNodeType,
+					),
+				).not.toThrow();
+			});
+
+			it('still rejects disconnected connectable nodes when a sticky is present', () => {
+				expect(() =>
+					validateWorkflowNodeGroups(
+						{
+							nodes: [makeNode('n1'), makeNode('n2'), makeStickyNode('s1')],
+							connections: {},
+							nodeGroups: [{ id: 'g1', name: 'Disconnected', nodeIds: ['n1', 'n2', 's1'] }],
+						},
+						getNodeType,
+					),
+				).toThrow(
+					'Node group "Disconnected" must form a single connected subgraph with a single entry and exit (no path from "Node n1" to "Node n2").',
+				);
+			});
+		});
+	});
+});
+
+describe('sanitizeNodeGroupDescriptions', () => {
+	it('returns no warnings and leaves descriptions within the cap untouched', () => {
+		const workflow = {
+			nodeGroups: [{ id: 'g1', name: 'Group 1', nodeIds: [], description: 'short' }],
+		};
+		expect(sanitizeNodeGroupDescriptions(workflow)).toEqual([]);
+		expect(workflow.nodeGroups[0].description).toBe('short');
+	});
+
+	it('truncates an over-cap description and returns a warning', () => {
+		const workflow = {
+			nodeGroups: [
+				{
+					id: 'g1',
+					name: 'Group 1',
+					nodeIds: [],
+					description: 'a'.repeat(GROUP_DESCRIPTION_MAX_LENGTH + 10),
+				},
+			],
+		};
+		const warnings = sanitizeNodeGroupDescriptions(workflow);
+
+		expect(workflow.nodeGroups[0].description).toHaveLength(GROUP_DESCRIPTION_MAX_LENGTH);
+		expect(warnings).toEqual([
+			`Group "Group 1" description exceeded ${GROUP_DESCRIPTION_MAX_LENGTH} characters and was truncated.`,
+		]);
+	});
+
+	it.each([
+		['a number', 123],
+		['an object', { a: 1 }],
+		['an array', Array.from({ length: GROUP_DESCRIPTION_MAX_LENGTH + 10 }, (_, i) => i)],
+	])('removes a non-string description (%s) and returns a warning', (_label, description) => {
+		const workflow = {
+			nodeGroups: [{ id: 'g1', name: 'Group 1', nodeIds: [], description: description as never }],
+		};
+		const warnings = sanitizeNodeGroupDescriptions(workflow);
+
+		expect(workflow.nodeGroups[0].description).toBeUndefined();
+		expect(warnings).toEqual(['Group "Group 1" description was not plain text and was removed.']);
+	});
+
+	it('handles missing nodeGroups and groups without a description', () => {
+		expect(sanitizeNodeGroupDescriptions({ nodeGroups: undefined })).toEqual([]);
+		expect(
+			sanitizeNodeGroupDescriptions({ nodeGroups: [{ id: 'g1', name: 'G', nodeIds: [] }] }),
+		).toEqual([]);
 	});
 });
 
@@ -782,6 +1003,11 @@ describe('getLastExecutedNodeRuns', () => {
 describe('updateParentExecutionWithChildResults', () => {
 	const PARENT_ID = 'parent-execution-id';
 
+	// A child with no credentials of its own, unless a test says otherwise.
+	beforeEach(() => {
+		mockInstance(CredentialsPermissionChecker).getCredentialIdsForNodes.mockReturnValue([]);
+	});
+
 	const waitingParent = (): IExecutionResponse =>
 		({
 			status: 'waiting',
@@ -814,6 +1040,88 @@ describe('updateParentExecutionWithChildResults', () => {
 			},
 		}) as unknown as IRun;
 
+	it('waits for all children and preserves input when the node must execute again', async () => {
+		const persistence = mockInstance(ExecutionPersistence);
+		const parent = waitingParent();
+		const stack = parent.data.executionData!.nodeExecutionStack[0];
+		stack.metadata = {
+			resumeMode: 'reexecute',
+			waitingChildExecutionIds: ['a', 'b'],
+		};
+		const input = structuredClone(stack.data);
+		const child = childRun('success', 'Decision', {
+			data: { main: [[{ json: { approved: true } }]] },
+		});
+		persistence.findSingleExecution.mockResolvedValue(parent);
+		persistence.findStatusesByIds.mockResolvedValue([
+			{ id: 'a', status: 'success' },
+			{ id: 'b', status: 'waiting' },
+		]);
+		expect(
+			await updateParentExecutionWithChildResults(PARENT_ID, child, {
+				executionId: 'a',
+				workflowId: 'review',
+			}),
+		).toBe(false);
+		expect(persistence.updateExistingExecution).not.toHaveBeenCalled();
+		persistence.findStatusesByIds.mockResolvedValue([
+			{ id: 'a', status: 'success' },
+			{ id: 'b', status: 'error' },
+		]);
+		persistence.findSingleExecution.mockResolvedValueOnce(parent).mockResolvedValueOnce({
+			data: {
+				resultData: { runData: {} },
+				executionData: {
+					runtimeData: { redaction: { version: 2, production: true, manual: true } },
+				},
+			},
+			workflowData: { settings: { redactCallerExecutions: true }, nodes: [] },
+		} as unknown as IExecutionResponse);
+		parent.data.executionData!.runtimeData = {} as IExecutionContext;
+		expect(
+			await updateParentExecutionWithChildResults(PARENT_ID, child, {
+				executionId: 'a',
+				workflowId: 'review',
+			}),
+		).toBe(true);
+		expect(stack.data).toEqual(input);
+		expect(stack.metadata.resumeError).toBeUndefined();
+		expect(parent.data.executionData!.runtimeData.subWorkflowRedaction).toEqual({
+			production: true,
+			manual: true,
+		});
+	});
+
+	it('skips the full parent load for a child without a result when the parent is not waiting', async () => {
+		const persistence = mockInstance(ExecutionPersistence);
+		persistence.findStatusesByIds.mockResolvedValue([{ id: PARENT_ID, status: 'running' }]);
+
+		const patched = await updateParentExecutionWithChildResults(
+			PARENT_ID,
+			childRun('success', 'Done', {}),
+		);
+
+		expect(patched).toBe(false);
+		expect(persistence.findStatusesByIds).toHaveBeenCalledWith([PARENT_ID]);
+		expect(persistence.findSingleExecution).not.toHaveBeenCalled();
+	});
+
+	it('resumes a waiting parent in re-execute mode for a child without a result', async () => {
+		const persistence = mockInstance(ExecutionPersistence);
+		const parent = waitingParent();
+		parent.data.executionData!.nodeExecutionStack[0].metadata = { resumeMode: 'reexecute' };
+		persistence.findStatusesByIds.mockResolvedValue([{ id: PARENT_ID, status: 'waiting' }]);
+		persistence.findSingleExecution.mockResolvedValue(parent);
+
+		const patched = await updateParentExecutionWithChildResults(
+			PARENT_ID,
+			childRun('success', 'Done', {}),
+		);
+
+		expect(patched).toBe(true);
+		expect(persistence.updateExistingExecution).toHaveBeenCalledTimes(1);
+	});
+
 	type StackEntry = {
 		data?: unknown;
 		metadata?: {
@@ -823,18 +1131,124 @@ describe('updateParentExecutionWithChildResults', () => {
 		};
 	};
 
+	it('leaves a parent parked at a node boundary alone', async () => {
+		const executionPersistence = mockInstance(ExecutionPersistence);
+		const parked = waitingParent();
+		parked.data.waitReason = 'suspended';
+		executionPersistence.findSingleExecution.mockResolvedValue(parked);
+
+		const resumed = await updateParentExecutionWithChildResults(
+			PARENT_ID,
+			childRun('success', 'Last', { data: { main: [[{ json: { out: 1 } }]] } }),
+		);
+
+		expect(resumed).toBe(false);
+		expect(executionPersistence.updateExistingExecution).not.toHaveBeenCalled();
+	});
+
 	// Runs the workflow helper against a waiting parent and returns the updated stack entry.
-	async function resumeWith(child: IRun, childExecution?: RelatedExecution) {
+	async function resumeWith(
+		child: IRun,
+		childExecution?: RelatedExecution,
+		workflowData?: IWorkflowBase,
+	) {
 		const executionPersistence = mockInstance(ExecutionPersistence);
 		executionPersistence.findSingleExecution.mockResolvedValue(waitingParent());
 
-		await updateParentExecutionWithChildResults(PARENT_ID, child, childExecution);
+		await updateParentExecutionWithChildResults(PARENT_ID, child, childExecution, workflowData);
 
 		expect(executionPersistence.updateExistingExecution).toHaveBeenCalledTimes(1);
 		const [, payload] = executionPersistence.updateExistingExecution.mock.calls[0];
 		return (payload as IExecutionResponse).data.executionData!
 			.nodeExecutionStack[0] as unknown as StackEntry;
 	}
+
+	function savedWorkflow(outputCount: number): IWorkflowBase {
+		mockInstance(NodeTypes).getByNameAndVersion.mockReturnValue({
+			description: {
+				name: 'test',
+				displayName: 'Test',
+				group: ['transform'],
+				version: 1,
+				description: '',
+				defaults: {},
+				inputs: ['main'],
+				outputs: Array.from({ length: outputCount }, () => 'main'),
+				properties: [],
+			},
+		});
+		return {
+			...mock<IWorkflowBase>(),
+			nodes: [
+				{
+					id: 'last',
+					name: 'Last',
+					type: 'test',
+					typeVersion: 1,
+					position: [0, 0],
+					parameters: {},
+				},
+			],
+			connections: {},
+			settings: {},
+			staticData: undefined,
+		};
+	}
+
+	it.each([false, true])('uses the saved lastRunOnly=%s policy on resume', async (lastRunOnly) => {
+		const child = childRun('success', 'Last', {
+			executionIndex: 1,
+			data: { main: [[], [{ json: { id: 57 } }]] },
+		});
+		child.data.resultData.runData.Last.unshift({
+			startTime: 0,
+			executionTime: 0,
+			source: [],
+			executionIndex: 0,
+			data: { main: [[], [{ json: { id: 55 } }]] },
+		});
+		if (!lastRunOnly) child.data.resultData.runData.Last.reverse();
+		child.data.subWorkflowOutput = { lastRunOnly };
+		const entry = await resumeWith(child, undefined, savedWorkflow(2));
+		expect(entry.data).toEqual({
+			main: [lastRunOnly ? [{ json: { id: 57 } }] : [{ json: { id: 55 } }, { json: { id: 57 } }]],
+		});
+	});
+
+	it.each([true, false])(
+		'excludes discarded items on resume when Filter keeps items: %s',
+		async (keepsItems) => {
+			const kept = keepsItems ? [{ json: { id: 55 } }] : [];
+			const child = childRun('success', 'Last', { data: { main: [kept, [{ json: { id: 56 } }]] } });
+			child.data.subWorkflowOutput = { lastRunOnly: false };
+			const entry = await resumeWith(child, undefined, savedWorkflow(1));
+			expect(entry.data).toEqual({ main: [kept] });
+		},
+	);
+
+	it('keeps the final run and branch shape for an execution without a saved policy', async () => {
+		const child = childRun('success', 'Last', { data: { main: [[], [{ json: { id: 57 } }]] } });
+		child.data.resultData.runData.Last.unshift({
+			startTime: 0,
+			executionTime: 0,
+			executionIndex: 0,
+			source: [],
+			data: { main: [[{ json: { id: 55 } }]] },
+		});
+		const entry = await resumeWith(child, undefined, savedWorkflow(2));
+		expect(entry.data).toEqual({ main: [[], [{ json: { id: 57 } }]] });
+	});
+
+	it('requires the execution snapshot for a saved output policy', async () => {
+		const child = childRun('success', 'Last', { data: { main: [[{ json: {} }]] } });
+		child.data.subWorkflowOutput = { lastRunOnly: false };
+		const persistence = mockInstance(ExecutionPersistence);
+		persistence.findSingleExecution.mockResolvedValue(waitingParent());
+		await expect(updateParentExecutionWithChildResults(PARENT_ID, child)).rejects.toThrow(
+			'saved child workflow',
+		);
+		expect(persistence.updateExistingExecution).not.toHaveBeenCalled();
+	});
 
 	it('carries the child error and execution reference onto the parent node so resume can fail it', async () => {
 		const error = { name: 'NodeOperationError', message: 'ERROR' } as unknown as ExecutionError;
@@ -986,6 +1400,207 @@ describe('updateParentExecutionWithChildResults', () => {
 		expect(persisted.data.executionData?.runtimeData?.executedByUserId).toBe('resolved-user');
 	});
 
+	describe('credentials the sub-workflows reference', () => {
+		it('stamps them on the waiting task and the resume stash, joining sibling children', async () => {
+			const parent = waitingParent();
+			parent.data.resultData = {
+				runData: {
+					'Execute Sub-workflow': [
+						{
+							startTime: 0,
+							executionTime: 0,
+							executionIndex: 0,
+							executionStatus: 'waiting',
+							source: [],
+						} as ITaskData,
+					],
+				},
+			} as unknown as IExecutionResponse['data']['resultData'];
+			const executionPersistence = mockInstance(ExecutionPersistence);
+			executionPersistence.findSingleExecution.mockResolvedValue(parent);
+			const permissionChecker = mockInstance(CredentialsPermissionChecker);
+			permissionChecker.getCredentialIdsForNodes
+				.mockReturnValueOnce(['first-cred'])
+				.mockReturnValueOnce(['second-cred']);
+			const childWorkflow = mock<IWorkflowBase>({ nodes: [] });
+			const child = () => childRun('success', 'Done', { data: { main: [[{ json: { out: 1 } }]] } });
+
+			await updateParentExecutionWithChildResults(PARENT_ID, child(), undefined, childWorkflow);
+			await updateParentExecutionWithChildResults(PARENT_ID, child(), undefined, childWorkflow);
+
+			const waitingTask = parent.data.resultData.runData['Execute Sub-workflow'][0];
+			expect(waitingTask.usedCredentialIds).toEqual(['first-cred', 'second-cred']);
+			const entry = parent.data.executionData!.nodeExecutionStack[0] as unknown as StackEntry;
+			expect(entry.metadata?.dynamicCredentialsUsage?.usedCredentialIds).toEqual([
+				'first-cred',
+				'second-cred',
+			]);
+		});
+
+		it('stamps them when the sub-workflow fails, next to the resume error', async () => {
+			const parent = waitingParent();
+			parent.data.resultData = {
+				runData: {
+					'Execute Sub-workflow': [
+						{
+							startTime: 0,
+							executionTime: 0,
+							executionIndex: 0,
+							executionStatus: 'waiting',
+							source: [],
+						} as ITaskData,
+					],
+				},
+			} as unknown as IExecutionResponse['data']['resultData'];
+			const executionPersistence = mockInstance(ExecutionPersistence);
+			executionPersistence.findSingleExecution.mockResolvedValue(parent);
+			mockInstance(CredentialsPermissionChecker).getCredentialIdsForNodes.mockReturnValue([
+				'child-cred',
+			]);
+			const error = { name: 'NodeOperationError', message: 'ERROR' } as unknown as ExecutionError;
+
+			await updateParentExecutionWithChildResults(
+				PARENT_ID,
+				childRun('error', 'Stop and Error', { error }, error),
+				undefined,
+				mock<IWorkflowBase>({ nodes: [] }),
+			);
+
+			const waitingTask = parent.data.resultData.runData['Execute Sub-workflow'][0];
+			expect(waitingTask.usedCredentialIds).toEqual(['child-cred']);
+			const entry = parent.data.executionData!.nodeExecutionStack[0] as unknown as StackEntry;
+			expect(entry.metadata?.resumeError).toMatchObject({ message: 'ERROR' });
+			expect(entry.metadata?.dynamicCredentialsUsage?.usedCredentialIds).toEqual(['child-cred']);
+		});
+	});
+
+	describe('sub-workflow redaction', () => {
+		const parentWithContext = (subWorkflowRedaction?: {
+			production: boolean;
+			manual: boolean;
+		}): IExecutionResponse => {
+			const parent = waitingParent();
+			parent.data.executionData!.runtimeData = {
+				version: 1,
+				establishedAt: 0,
+				source: 'manual',
+				redaction: { version: 2, production: false, manual: false },
+				...(subWorkflowRedaction && { subWorkflowRedaction }),
+			};
+			return parent;
+		};
+
+		const childWithRedaction = (
+			redaction: { production: boolean; manual: boolean },
+			error?: ExecutionError,
+		): IRun =>
+			({
+				mode: 'integrated',
+				status: error ? 'error' : 'success',
+				data: {
+					resultData: {
+						lastNodeExecuted: 'Done',
+						error,
+						runData: { Done: [error ? { error } : { data: { main: [[{ json: { out: 1 } }]] } }] },
+					},
+					executionData: {
+						runtimeData: {
+							version: 1,
+							establishedAt: 0,
+							source: 'integrated',
+							redaction: { version: 2, ...redaction },
+						},
+					},
+				},
+			}) as unknown as IRun;
+
+		async function persistedContextAfter(
+			parent: IExecutionResponse,
+			child: IRun,
+			childWorkflowData?: IWorkflowBase,
+		) {
+			const executionPersistence = mockInstance(ExecutionPersistence);
+			executionPersistence.findSingleExecution.mockResolvedValue(parent);
+
+			await updateParentExecutionWithChildResults(PARENT_ID, child, undefined, childWorkflowData);
+
+			const [, payload] = executionPersistence.updateExistingExecution.mock.calls[0];
+			return (payload as IExecutionResponse).data.executionData?.runtimeData;
+		}
+
+		// The resume keeps the saved context, so the escalation must be in it before it is saved.
+		it('escalates the parent context with the channels of the child final run', async () => {
+			const runtimeData = await persistedContextAfter(
+				parentWithContext(),
+				childWithRedaction({ production: true, manual: true }),
+			);
+
+			expect(runtimeData?.subWorkflowRedaction).toEqual({ production: true, manual: true });
+			// The start snapshot keeps its meaning.
+			expect(runtimeData?.redaction).toEqual({ version: 2, production: false, manual: false });
+		});
+
+		it('escalates the parent context when the child failed', async () => {
+			const error = { name: 'NodeOperationError', message: 'ERROR' } as unknown as ExecutionError;
+			const runtimeData = await persistedContextAfter(
+				parentWithContext(),
+				childWithRedaction({ production: true, manual: false }, error),
+			);
+
+			expect(runtimeData?.subWorkflowRedaction).toEqual({ production: true, manual: false });
+		});
+
+		it('never lowers a channel that an earlier child reported', async () => {
+			const runtimeData = await persistedContextAfter(
+				parentWithContext({ production: true, manual: true }),
+				childWithRedaction({ production: true, manual: false }),
+			);
+
+			expect(runtimeData?.subWorkflowRedaction).toEqual({ production: true, manual: true });
+		});
+
+		it('leaves the parent context alone when the child redacts no channel', async () => {
+			const runtimeData = await persistedContextAfter(
+				parentWithContext(),
+				childWithRedaction({ production: false, manual: false }),
+			);
+
+			expect(runtimeData).not.toHaveProperty('subWorkflowRedaction');
+		});
+
+		describe('when the child opts out of redacting its callers', () => {
+			const library = {
+				id: 'library',
+				name: 'Library',
+				nodes: [],
+				connections: {},
+				settings: { redactCallerExecutions: false },
+			} as unknown as IWorkflowBase;
+
+			it("does not escalate the parent context with the child's own channels", async () => {
+				const runtimeData = await persistedContextAfter(
+					parentWithContext(),
+					childWithRedaction({ production: true, manual: true }),
+					library,
+				);
+
+				expect(runtimeData).not.toHaveProperty('subWorkflowRedaction');
+			});
+
+			it('still escalates with the channels its own sub-workflows reported', async () => {
+				const child = childWithRedaction({ production: true, manual: true });
+				child.data.executionData!.runtimeData!.subWorkflowRedaction = {
+					production: true,
+					manual: false,
+				};
+
+				const runtimeData = await persistedContextAfter(parentWithContext(), child, library);
+
+				expect(runtimeData?.subWorkflowRedaction).toEqual({ production: true, manual: false });
+			});
+		});
+	});
+
 	// In "run once for each item" mode multiple children update the same waiting
 	// parent. Contract: if any child errored before the parent resumed, the parent
 	// node fails — a later successful sibling must not mask the error.
@@ -1023,4 +1638,55 @@ describe('updateParentExecutionWithChildResults', () => {
 			expect(executionPersistence.updateExistingExecution).toHaveBeenCalledTimes(2);
 		},
 	);
+
+	describe('when the parent names the children its current wait is parked on', () => {
+		const parentWaitingOn = (childExecutionIds: string[]): IExecutionResponse => {
+			const parent = waitingParent();
+			parent.data.executionData!.nodeExecutionStack[0].metadata = {
+				waitingChildExecutionIds: childExecutionIds,
+			};
+			return parent;
+		};
+
+		const child = () => childRun('success', 'Done', { data: { main: [[{ json: { out: 2 } }]] } });
+
+		it('patches for a child the parent is waiting on', async () => {
+			const executionPersistence = mockInstance(ExecutionPersistence);
+			executionPersistence.findSingleExecution.mockResolvedValue(parentWaitingOn(['child-2']));
+
+			const patched = await updateParentExecutionWithChildResults(PARENT_ID, child(), {
+				executionId: 'child-2',
+				workflowId: 'child-workflow-id',
+			});
+
+			expect(patched).toBe(true);
+			expect(executionPersistence.updateExistingExecution).toHaveBeenCalledTimes(1);
+		});
+
+		it('leaves the parent alone for a child left over from an earlier wait', async () => {
+			const executionPersistence = mockInstance(ExecutionPersistence);
+			executionPersistence.findSingleExecution.mockResolvedValue(parentWaitingOn(['child-2']));
+
+			const patched = await updateParentExecutionWithChildResults(PARENT_ID, child(), {
+				executionId: 'child-1',
+				workflowId: 'child-workflow-id',
+			});
+
+			expect(patched).toBe(false);
+			expect(executionPersistence.updateExistingExecution).not.toHaveBeenCalled();
+		});
+
+		it('patches for any child when the parent names none', async () => {
+			const executionPersistence = mockInstance(ExecutionPersistence);
+			executionPersistence.findSingleExecution.mockResolvedValue(waitingParent());
+
+			const patched = await updateParentExecutionWithChildResults(PARENT_ID, child(), {
+				executionId: 'child-1',
+				workflowId: 'child-workflow-id',
+			});
+
+			expect(patched).toBe(true);
+			expect(executionPersistence.updateExistingExecution).toHaveBeenCalledTimes(1);
+		});
+	});
 });

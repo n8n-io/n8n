@@ -6,12 +6,19 @@ import { extendedFunctions } from '../extensions/function-extensions';
 import { __sanitize, createSafeErrorSubclass, ExpressionError } from './safe-globals';
 import {
 	createDeepLazyProxy,
+	createLazyBoxedPrimitive,
 	isArrayMetadata,
+	isBoxedMetadata,
 	isObjectMetadata,
+	readHostResult,
 	throwIfErrorSentinel,
 } from './lazy-proxy';
+import type { ReadBatch } from './lazy-proxy';
 import { jmesPath } from './jmespath';
+import { assign, defineProperty } from './intrinsics';
+import { decodeHostValue } from './transfer-codec';
 import { isKeyOf } from './utils';
+import { REMOVED_EXPRESSION_GLOBALS, removedGlobalMessage } from './removed-globals';
 import type { BridgeMessage } from '../bridge/bridge-messages';
 
 // Pre-create safe error subclass wrappers (reused across evaluations)
@@ -47,47 +54,130 @@ const INPUT_RPC_TYPES = {
 } as const satisfies Record<string, BridgeMessage['type']>;
 type InputRpcType = (typeof INPUT_RPC_TYPES)[keyof typeof INPUT_RPC_TYPES];
 
+const REMOVED_GLOBAL_THROWERS: ReadonlyArray<[string, () => never]> = (
+	Object.keys(REMOVED_EXPRESSION_GLOBALS) as Array<keyof typeof REMOVED_EXPRESSION_GLOBALS>
+).map((name) => [
+	name,
+	() => {
+		throw new ExpressionError(removedGlobalMessage(name));
+	},
+]);
+
+/**
+ * Creates a check that returns true when a name is a valid IANA timezone.
+ * The check remembers valid names, because luxon builds a new
+ * `Intl.DateTimeFormat` for each validation.
+ */
+function createTimezoneCheck(): (timezone: string) => boolean {
+	const validTimezones = new Set<string>();
+	return (timezone) => {
+		if (!validTimezones.has(timezone) && IANAZone.isValidZone(timezone)) {
+			validTimezones.add(timezone);
+		}
+		return validTimezones.has(timezone);
+	};
+}
+
+const isValidTimezone = createTimezoneCheck();
+
+/**
+ * Defines a property whose value is created on the first read and then kept.
+ * A write replaces the value, as with a plain data property.
+ */
+function defineLazyValue(
+	target: Record<string, unknown>,
+	key: string,
+	create: () => unknown,
+): void {
+	let value: unknown;
+	let isCreated = false;
+	defineProperty(target, key, {
+		get: () => {
+			if (!isCreated) {
+				value = create();
+				isCreated = true;
+			}
+			return value;
+		},
+		set: (newValue: unknown) => {
+			value = newValue;
+			isCreated = true;
+		},
+		enumerable: true,
+		configurable: true,
+	});
+}
+
 // ============================================================================
 // Build Context Function
 // ============================================================================
 
 /**
- * The subset of `ivm.Reference` shape the in-isolate runtime relies on.
- * Declared locally rather than importing from `isolated-vm` because this
- * module is bundled into the isolate IIFE, where the native module is
- * unavailable. The host wires real `ivm.Reference` instances which
- * structurally satisfy this interface.
+ * A bridge callback as seen from inside the isolate: a plain function.
+ * The host wires these as `ivm.Callback` instances, which arrive in the
+ * isolate as ordinary functions whose arguments and return value are copied
+ * via the structured-clone algorithm.
  */
-interface BridgeCallback {
-	applySync(
-		thisArg: unknown,
-		args: unknown[],
-		options?: { arguments?: { copy?: boolean }; result?: { copy?: boolean } },
-	): unknown;
-}
+type BridgeCallback = (...args: unknown[]) => unknown;
 
 /**
- * Bridge callbacks the in-isolate runtime can invoke synchronously via
- * `ivm.Reference.applySync`.
+ * Bridge callbacks the in-isolate runtime invokes synchronously as plain
+ * functions (host-side `ivm.Callback` instances).
  *
  *   - `getValueAtPath`, `getArrayElement`: data-access primitives used by the
- *     lazy-proxy system. Hot path; one ivm.Reference each for minimum overhead.
+ *     lazy-proxy system. Hot path; one ivm.Callback each for minimum overhead.
+ *   - `readBatch`: reads a batch of item data values in one call.
  *   - `callHost`: typed-RPC dispatcher. The in-isolate runtime constructs
  *     an envelope (e.g. `{ type: 'getNodeFirst', nodeName, ... }`) and the
  *     host-side dispatcher validates it with zod before routing to a handler.
- *     A single ivm.Reference covers every typed operation; new operations
+ *     A single ivm.Callback covers every typed operation; new operations
  *     are new schemas in `bridge/bridge-messages.ts` + new cases in the
  *     dispatcher switch. The name reflects what this is: a synchronous
  *     host RPC, not a postMessage-style async send.
  *
- * The bridge wires all three callbacks unconditionally before invoking
+ * The bridge wires all four callbacks unconditionally before invoking
  * `buildContext`, so the runtime treats them as present — no defensive
  * null/undefined checks at each call site.
  */
 export interface BridgeCallbacks {
 	getValueAtPath: BridgeCallback;
 	getArrayElement: BridgeCallback;
+	readBatch: ReadBatch;
 	callHost: BridgeCallback;
+}
+
+/**
+ * Convert a `$()` argument to the node name the host `$` resolves. An empty name means the previous node.
+ * Return `undefined` for a truthy argument that converts to an empty name, such as `[]`: it names no node.
+ */
+function toNodeName(nodeSelector: unknown): string | undefined {
+	const nodeName = nodeSelector ? String(nodeSelector) : '';
+	return nodeSelector && nodeName === '' ? undefined : nodeName;
+}
+
+/** Return the error the legacy `$` throws for a node name that matches no node. */
+function createNodeNotFoundError(callbacks: BridgeCallbacks, nodeCause: string): ExpressionError {
+	const readHostValue = (key: string) =>
+		decodeHostValue(readHostResult(callbacks.getValueAtPath([key])));
+	return Object.assign(new ExpressionError("Referenced node doesn't exist"), {
+		context: {
+			runIndex: readHostValue('$runIndex'),
+			itemIndex: readHostValue('$itemIndex'),
+			nodeCause,
+			descriptionKey: 'nodeNotFound',
+		},
+	});
+}
+
+/** Return a check that throws when a node does not exist. It asks the host once per node name. */
+function createNodeCheck(callHost: (message: unknown) => unknown): (nodeName: string) => void {
+	const checkedNodeNames = new Set<string>();
+	return (nodeName) => {
+		if (!checkedNodeNames.has(nodeName)) {
+			callHost({ type: 'checkNode', nodeName });
+			checkedNodeNames.add(nodeName);
+		}
+	};
 }
 
 /**
@@ -108,17 +198,21 @@ export function buildContext(
 	callbacks: BridgeCallbacks,
 	timezone?: string,
 ): Record<string, unknown> {
-	if (timezone && !IANAZone.isValidZone(timezone)) {
+	if (timezone && !isValidTimezone(timezone)) {
 		throw new Error(`Invalid timezone: "${timezone}"`);
 	}
 	Settings.defaultZone = timezone ?? 'system';
+
+	// Check the error flag before decoding. Decoded data can hold the flag as user data.
+	const callHost = (message: unknown) =>
+		decodeHostValue(readHostResult(callbacks.callHost(message)));
 
 	const target: Record<string, unknown> = {};
 
 	// __sanitize must be on the context because PrototypeSanitizer generates:
 	// obj[this.__sanitize(expr)] where 'this' is the context (via .call(ctx) wrapping)
 	// Use a non-writable property descriptor so override attempts throw instead of silently succeeding.
-	Object.defineProperty(target, '__sanitize', {
+	defineProperty(target, '__sanitize', {
 		get: () => __sanitize,
 		set: () => {
 			throw new ExpressionError('Cannot override "__sanitize" due to security concerns');
@@ -134,14 +228,19 @@ export function buildContext(
 	// already set via Settings.defaultZone above.
 	// -------------------------------------------------------------------------
 
-	target.$now = DateTime.now();
-	target.$today = DateTime.now().set({ hour: 0, minute: 0, second: 0, millisecond: 0 });
+	// The dates are created on first read, because most expressions do not use them.
+	// Keep the zone now: a later evaluation can change Settings.defaultZone before that read.
+	const zone = Settings.defaultZone;
+	defineLazyValue(target, '$now', () => DateTime.now().setZone(zone));
+	defineLazyValue(target, '$today', () =>
+		DateTime.now().setZone(zone).set({ hour: 0, minute: 0, second: 0, millisecond: 0 }),
+	);
 
 	// -------------------------------------------------------------------------
 	// Expose standalone functions (min, max, average, numberList, zip, $ifEmpty, etc.)
 	// -------------------------------------------------------------------------
 
-	Object.assign(target, extendedFunctions);
+	assign(target, extendedFunctions);
 
 	// -------------------------------------------------------------------------
 	// Expose globals on target so tournament's "x in this ? this.x : global.x"
@@ -174,6 +273,8 @@ export function buildContext(
 		return createDeepLazyProxy(['$item', String(itemIndex)], undefined, callbacks);
 	};
 
+	const checkNode = createNodeCheck(callHost);
+
 	// $() function for accessing other nodes.
 	//
 	// The returned object is a Proxy whose `get` trap intercepts properties
@@ -194,17 +295,16 @@ export function buildContext(
 	// The `has` trap mirrors the `get` trap for typed-RPC names so that
 	// tournament's `"first" in this.$('Foo')` check resolves true even though
 	// the inner target is empty.
-	target.$ = function (nodeName: string) {
+	target.$ = function (nodeSelector: unknown) {
+		const nodeName = toNodeName(nodeSelector);
+		if (nodeName === undefined) {
+			throw createNodeNotFoundError(callbacks, '');
+		}
+		checkNode(nodeName);
 		const lazyProxy = createDeepLazyProxy(['$', nodeName], undefined, callbacks);
 		const sendNodeMethod = (type: NodeRpcType) => {
 			return (branchIndex?: number, runIndex?: number) => {
-				const result = callbacks.callHost.applySync(
-					null,
-					[{ type, nodeName, branchIndex, runIndex }],
-					{ arguments: { copy: true }, result: { copy: true } },
-				);
-				throwIfErrorSentinel(result);
-				return result;
+				return callHost({ type, nodeName, branchIndex, runIndex });
 			};
 		};
 		// Paired-item cluster: `.pairedItem(idx?)`, `.itemMatching(idx)`,
@@ -217,20 +317,10 @@ export function buildContext(
 			type: 'getNodePairedItem' | 'getNodeItemMatching',
 			itemIndex?: number,
 		) => {
-			const result = callbacks.callHost.applySync(null, [{ type, nodeName, itemIndex }], {
-				arguments: { copy: true },
-				result: { copy: true },
-			});
-			throwIfErrorSentinel(result);
-			return result;
+			return callHost({ type, nodeName, itemIndex });
 		};
 		const sendGetNodeItem = () => {
-			const result = callbacks.callHost.applySync(null, [{ type: 'getNodeItem', nodeName }], {
-				arguments: { copy: true },
-				result: { copy: true },
-			});
-			throwIfErrorSentinel(result);
-			return result;
+			return callHost({ type: 'getNodeItem', nodeName });
 		};
 		return new Proxy({} as Record<string, unknown>, {
 			get(_emptyTarget, prop) {
@@ -271,12 +361,7 @@ export function buildContext(
 	const lazyInputProxy = createDeepLazyProxy(['$input'], undefined, callbacks);
 	const sendInputMethod = (type: InputRpcType) => {
 		return () => {
-			const result = callbacks.callHost.applySync(null, [{ type }], {
-				arguments: { copy: true },
-				result: { copy: true },
-			});
-			throwIfErrorSentinel(result);
-			return result;
+			return callHost({ type });
 		};
 	};
 	target.$input = new Proxy({} as Record<string, unknown>, {
@@ -295,13 +380,7 @@ export function buildContext(
 	// args, and the host's `WorkflowDataProxy.$items` applies its own
 	// defaults when fields are undefined.
 	target.$items = (nodeName?: string, outputIndex?: number, runIndex?: number) => {
-		const result = callbacks.callHost.applySync(
-			null,
-			[{ type: 'getItems', nodeName, outputIndex, runIndex }],
-			{ arguments: { copy: true }, result: { copy: true } },
-		);
-		throwIfErrorSentinel(result);
-		return result;
+		return callHost({ type: 'getItems', nodeName, outputIndex, runIndex });
 	};
 
 	// $fromAI / $fromAi / $fromai — AI-builder placeholder accessor.
@@ -316,13 +395,13 @@ export function buildContext(
 		valueType?: string,
 		defaultValue?: unknown,
 	) => {
-		const result = callbacks.callHost.applySync(
-			null,
-			[{ type: 'fromAi', name, description, valueType, defaultValue }],
-			{ arguments: { copy: true }, result: { copy: true } },
-		);
-		throwIfErrorSentinel(result);
-		return result;
+		return callHost({
+			type: 'fromAi',
+			name,
+			description,
+			valueType,
+			defaultValue,
+		});
 	};
 	target.$fromAI = sendFromAi;
 	target.$fromAi = sendFromAi;
@@ -333,40 +412,17 @@ export function buildContext(
 	// Under the VM engine this re-enters the bridge on a fresh evaluation;
 	// the legacy engine handles it inline.
 	target.$evaluateExpression = (expression: string, itemIndex?: number) => {
-		const result = callbacks.callHost.applySync(
-			null,
-			[{ type: 'evaluateExpression', expression, itemIndex }],
-			{ arguments: { copy: true }, result: { copy: true } },
-		);
-		throwIfErrorSentinel(result);
-		return result;
+		return callHost({ type: 'evaluateExpression', expression, itemIndex });
 	};
 
-	// $getPairedItem — walks the paired-item ancestry chain back to the
-	// named upstream node. The host validates the structural shape of
-	// `incomingSourceData` and `initialPairedItem` via the typed-RPC
-	// schema; bad input surfaces as a schema-parse error sentinel rather
-	// than a host throw, keeping the protocol surface tight.
-	target.$getPairedItem = (
-		destinationNodeName: string,
-		incomingSourceData: unknown,
-		initialPairedItem: unknown,
-	) => {
-		const result = callbacks.callHost.applySync(
-			null,
-			[
-				{
-					type: 'getPairedItem',
-					destinationNodeName,
-					incomingSourceData,
-					initialPairedItem,
-				},
-			],
-			{ arguments: { copy: true }, result: { copy: true } },
-		);
-		throwIfErrorSentinel(result);
-		return result;
-	};
+	// Globals removed in a major version. Bound to a thrower so a call fails
+	// with a message naming the replacement, instead of resolving to undefined
+	// and feeding that into the workflow's data. Thrown in-isolate: the message
+	// is static, so no host round-trip is needed. The throwers are created once
+	// at module scope; buildContext runs per evaluation and only assigns them.
+	for (const [name, thrower] of REMOVED_GLOBAL_THROWERS) {
+		target[name] = thrower;
+	}
 
 	// -------------------------------------------------------------------------
 	// Resolve an unknown key from the host. Called by the proxy's has/get traps
@@ -374,7 +430,7 @@ export function buildContext(
 	// so each key is fetched at most once per evaluation.
 	// -------------------------------------------------------------------------
 
-	// Track keys we've already probed so we never call applySync twice
+	// Track keys we've already probed so we never call getValueAtPath twice
 	// for the same key — even if the host returned undefined.
 	const probedKeys = new Set<string>();
 
@@ -383,10 +439,7 @@ export function buildContext(
 
 		let value: unknown;
 		try {
-			value = callbacks.getValueAtPath.applySync(null, [[key]], {
-				arguments: { copy: true },
-				result: { copy: true },
-			});
+			value = callbacks.getValueAtPath([key]);
 		} catch {
 			// Don't mark as probed — the throw may be transient
 			// (e.g. host data not yet available) and a retry should be allowed.
@@ -413,9 +466,13 @@ export function buildContext(
 			target[key] = createDeepLazyProxy([key], { kind: 'object', keys: value.__keys }, callbacks);
 			return true;
 		}
+		if (isBoxedMetadata(value)) {
+			target[key] = createLazyBoxedPrimitive([key], value, callbacks);
+			return true;
+		}
 
-		// Primitive or null — store directly
-		target[key] = value;
+		// Decode after the metadata checks. User data can hold the same keys.
+		target[key] = decodeHostValue(value);
 		return true;
 	}
 

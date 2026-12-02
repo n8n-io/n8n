@@ -1,4 +1,5 @@
-import type { IDataObject, IHttpRequestMethods, IHttpRequestOptions } from 'n8n-workflow';
+import type { IDataObject, IHttpRequestMethods, RequestPath } from 'n8n-workflow';
+import { requestUrl } from 'n8n-workflow';
 
 import { DEFAULT_GRAPH_BASE_URL } from './constants';
 
@@ -8,6 +9,10 @@ export type GraphRequestError = {
 	message?: string;
 	code?: string;
 	error?: { error?: GraphRequestError };
+	// Once `httpRequestWithAuthentication` has already wrapped a failure in a
+	// NodeApiError (the normal case for a real request), Graph's parsed body
+	// lives here instead of under `error.error`.
+	context?: { data?: { error?: GraphRequestError } };
 };
 
 /** Normalizes Graph's inconsistent status-code fields (string, number, or absent) into a clean number. */
@@ -26,10 +31,16 @@ export function toGraphBaseUrl(graphApiBaseUrl: unknown): string {
 	return base.replace(/\/+$/, '');
 }
 
-/** Graph nests its real error one level under `error.error`; unwraps it while preserving the outer status code. */
+/**
+ * Graph nests its real error one level under `error.error` on a raw HTTP client error, or
+ * under `context.data.error` once n8n has already wrapped the failure in a NodeApiError
+ * (the case for every request that goes through `httpRequestWithAuthentication`). Unwraps
+ * whichever is present while preserving the outer status code.
+ */
 export function unwrapGraphError(error: GraphRequestError): GraphRequestError {
-	if (!error.error?.error) return error;
-	return { ...error.error.error, statusCode: error.statusCode };
+	const nested = error.error?.error ?? error.context?.data?.error;
+	if (!nested) return error;
+	return { ...nested, statusCode: error.statusCode };
 }
 
 /** Builds the `REQUIRED_PERMISSIONS` lookup key for a resource/operation pair. */
@@ -39,7 +50,7 @@ export function toPermissionKey(resource: string, operation: string): string {
 
 export type RequestOptionsParams = {
 	method: IHttpRequestMethods;
-	resource: string;
+	resource: RequestPath;
 	body: IDataObject;
 	qs: IDataObject;
 	uri?: string;
@@ -48,18 +59,18 @@ export type RequestOptionsParams = {
 };
 
 /** Shapes the raw call args into Graph request options, resolving the base URL and merging in any extra headers. */
-export function buildRequestOptions(params: RequestOptionsParams): IHttpRequestOptions {
+export function buildRequestOptions(params: RequestOptionsParams) {
 	const baseUrl = toGraphBaseUrl(params.graphApiBaseUrl);
-	const options: IHttpRequestOptions = {
-		headers: {
-			// eslint-disable-next-line @typescript-eslint/naming-convention
-			'Content-Type': 'application/json',
-		},
+	const headers: IDataObject = {
+		'Content-Type': 'application/json',
+	};
+	const options = {
+		headers,
 		method: params.method,
 		body: params.body,
 		qs: params.qs,
 		// An explicit `uri` (e.g. a next-page link from Graph) is used verbatim
-		url: params.uri ?? `${baseUrl}${params.resource}`,
+		...(params.uri ? { url: params.uri } : { url: requestUrl`${baseUrl}${params.resource}` }),
 		json: true,
 	};
 	if (Object.keys(params.headers).length !== 0) {

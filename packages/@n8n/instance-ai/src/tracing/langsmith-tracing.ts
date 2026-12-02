@@ -1,12 +1,18 @@
 import {
 	LangSmithTelemetry,
 	Telemetry,
+	isAbortError,
+	raceWithAbort,
 	type AttributeValue,
 	type BuiltTelemetry,
 	type BuiltTool,
 	type InterruptibleToolContext,
+	type ScopedMemoryTaskEvent,
 	type ToolContext,
+	type ToolSuspendOptions,
 } from '@n8n/agents';
+import type { InstanceAiApprovalMode } from '@n8n/api-types';
+import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { isRecord } from '@n8n/utils/is-record';
 import {
 	ROOT_CONTEXT,
@@ -17,6 +23,7 @@ import {
 import type { Context as OtelContext, Span as OtelApiSpan } from '@opentelemetry/api';
 import { Client } from 'langsmith';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join, parse } from 'node:path';
@@ -46,6 +53,7 @@ import {
 	rawTracePayload,
 	redactLangSmithTelemetrySpan,
 	sanitizeTracePayload,
+	type SanitizeTracePayloadOptions,
 	sanitizeTraceValue,
 	serializeModelIdForTrace,
 	toTelemetryAttributeValue,
@@ -76,6 +84,76 @@ const proxyHeaderStore = new AsyncLocalStorage<Record<string, string>>();
 
 const otelTraceRuntimes = new Map<string, ProductOtelTraceRuntime>();
 const hostRequire = createRequire(__filename);
+
+/** Every live {@link ProductTelemetryLifetime}, until its provider has shut down. Drained on process shutdown. */
+const activeProductTelemetryLifetimes = new Set<ProductTelemetryLifetime>();
+
+/**
+ * Reference-counts how many holders (the root trace, plus any in-flight
+ * observational-memory task) still need one trace's dedicated LangSmith
+ * provider alive. The root trace holds the initial reference; a queued
+ * observer/reflector task (see `InstanceAiTraceContext.onMemoryTaskEvent`)
+ * retains its own reference before its async body starts, so the provider
+ * can't shut down mid-flight even though the root trace usually finalizes
+ * first. The provider force-flushes then shuts down exactly once, when the
+ * last reference releases.
+ */
+class ProductTelemetryLifetime {
+	private refCount = 1;
+	private shutdownPromise: Promise<void> | undefined;
+
+	constructor(private readonly telemetry: BuiltTelemetry) {
+		activeProductTelemetryLifetimes.add(this);
+	}
+
+	/**
+	 * Add a holder and return its release function. The release function is
+	 * idempotent — calling it more than once only decrements the refcount once.
+	 */
+	retain(): () => Promise<void> {
+		this.refCount++;
+		let released = false;
+		return async () => {
+			if (released) return;
+			released = true;
+			await this.decrementAndMaybeShutdown();
+		};
+	}
+
+	/** Release the trace's own root holder. Callers are responsible for their own idempotence (the root release is already guarded by `ProductOtelTraceRuntime.shutdown`). */
+	async release(): Promise<void> {
+		await this.decrementAndMaybeShutdown();
+	}
+
+	/** Force shutdown now regardless of outstanding holders. Intended for tests and process shutdown. */
+	async shutdownNow(): Promise<void> {
+		await this.shutdown();
+	}
+
+	private async decrementAndMaybeShutdown(): Promise<void> {
+		this.refCount = Math.max(0, this.refCount - 1);
+		if (this.refCount > 0) return;
+		await this.shutdown();
+	}
+
+	private async shutdown(): Promise<void> {
+		this.shutdownPromise ??= (async () => {
+			try {
+				await Telemetry.shutdown(this.telemetry);
+			} catch {
+				// Telemetry teardown is best-effort.
+			}
+			activeProductTelemetryLifetimes.delete(this);
+		})();
+		await this.shutdownPromise;
+	}
+}
+
+/** Shut down every live trace's product telemetry provider. Intended for tests and process shutdown. */
+export async function shutdownProductTelemetryProviders(): Promise<void> {
+	const lifetimes = [...activeProductTelemetryLifetimes];
+	await Promise.all(lifetimes.map(async (lifetime) => await lifetime.shutdownNow()));
+}
 
 /**
  * Fetch wrapper for LangSmith clients:
@@ -109,8 +187,16 @@ interface ProductOtelTraceRuntime {
 	telemetry: BuiltTelemetry;
 	spans: Map<string, OtelApiSpan>;
 	contexts: Map<string, OtelContext>;
+	pendingOperations: Map<string, InstanceAiTraceRun>;
+	/** Work started in the trace that can outlive the root run. The release waits for it. */
+	backgroundOperations: Set<Promise<unknown>>;
+	releaseDeferred: boolean;
 	shutdown: boolean;
+	lifetime: ProductTelemetryLifetime;
 }
+
+/** Upper limit for how long a background operation can keep a closed trace open. */
+const BACKGROUND_OPERATION_RELEASE_TIMEOUT_MS = 2 * 60 * 1000;
 
 interface OTelTracer {
 	startSpan(
@@ -216,6 +302,7 @@ function buildProductSpanAttributes(options: {
 	tags?: string[];
 	metadata?: Record<string, unknown>;
 	inputs?: unknown;
+	root?: boolean;
 }): Record<string, AttributeValue> {
 	const attributes: Record<string, AttributeValue> = {
 		[LANGSMITH_TRACEABLE]: 'true',
@@ -226,7 +313,8 @@ function buildProductSpanAttributes(options: {
 
 	const tags = normalizeTags(DEFAULT_TAGS, options.tags);
 	if (tags?.length) {
-		attributes[LANGSMITH_SPAN_TAGS] = tags;
+		// LangSmith reads tags only from a comma-separated string, not from an array.
+		attributes[LANGSMITH_SPAN_TAGS] = tags.join(', ');
 	}
 
 	const metadata = buildProductSpanMetadata(options);
@@ -239,7 +327,10 @@ function buildProductSpanAttributes(options: {
 		}
 	}
 
-	const inputs = options.inputs === undefined ? undefined : stringifyTracePayload(options.inputs);
+	const inputs =
+		options.inputs === undefined
+			? undefined
+			: stringifyTracePayload(options.inputs, { conversationText: options.root === true });
 	if (inputs !== undefined) {
 		attributes[GEN_AI_PROMPT] = inputs;
 	}
@@ -247,12 +338,20 @@ function buildProductSpanAttributes(options: {
 	return attributes;
 }
 
-function stringifyTracePayload(value: unknown): string | undefined {
+function stringifyTracePayload(
+	value: unknown,
+	options?: SanitizeTracePayloadOptions,
+): string | undefined {
 	try {
-		return JSON.stringify(sanitizeTracePayload(value));
+		return JSON.stringify(sanitizeTracePayload(value, options));
 	} catch {
 		return undefined;
 	}
+}
+
+/** Only a root run carries the user message and the assistant reply of a turn. */
+function conversationTextFor(run: InstanceAiTraceRun): SanitizeTracePayloadOptions {
+	return { conversationText: run.parentRunId === undefined };
 }
 
 function startProductSpan(
@@ -308,7 +407,11 @@ function startProductSpan(
 		...(parentRun ? { parentRunId: parentRun.id } : {}),
 		...(options.tags ? { tags: normalizeTags(DEFAULT_TAGS, parentRun?.tags, options.tags) } : {}),
 		...(runMetadata ? { metadata: runMetadata } : {}),
-		...(options.inputs !== undefined ? { inputs: sanitizeTracePayload(options.inputs) } : {}),
+		...(options.inputs !== undefined
+			? {
+					inputs: sanitizeTracePayload(options.inputs, { conversationText: options.root === true }),
+				}
+			: {}),
 	};
 
 	if (parentRun) {
@@ -350,8 +453,8 @@ async function finishProductSpan(
 				// Unserializable (cycles) — fall through to the sanitized path.
 			}
 		}
-		completion ??= stringifyTracePayload(options.outputs);
-		runOutputs ??= sanitizeTracePayload(options.outputs);
+		completion ??= stringifyTracePayload(options.outputs, conversationTextFor(run));
+		runOutputs ??= sanitizeTracePayload(options.outputs, conversationTextFor(run));
 		if (completion !== undefined) {
 			attributes[GEN_AI_COMPLETION] = completion;
 		}
@@ -397,21 +500,67 @@ async function finishProductSpanBestEffort(
 	}
 }
 
-async function shutdownProductOtelRuntime(
+/**
+ * Release a trace's OTel bookkeeping: mark it not-live, drop its span/context
+ * maps, and release the trace's own reference on its dedicated provider (see
+ * `ProductTelemetryLifetime`). Callers that need pending spans flushed before
+ * this (e.g. the root run) pass `forceFlush: true` to their own span-finish
+ * call first — see `finishRun`. The provider shuts down once every
+ * reference — this root release plus any in-flight observational-memory task
+ * leases — has released, so spans from background tasks that outlive the
+ * trace still export.
+ */
+async function releaseProductOtelRuntime(
 	runtime: ProductOtelTraceRuntime,
 	traceId: string,
 ): Promise<void> {
-	if (runtime.shutdown) return;
+	if (runtime.shutdown || runtime.releaseDeferred) return;
+
+	if (runtime.backgroundOperations.size > 0) {
+		// Do not block the caller. Release after the background work settles, so its
+		// spans finish normally instead of being cancelled.
+		runtime.releaseDeferred = true;
+		void settleBackgroundOperations(runtime).then(async () => {
+			runtime.releaseDeferred = false;
+			runtime.backgroundOperations.clear();
+			await releaseProductOtelRuntime(runtime, traceId);
+		});
+		return;
+	}
 
 	runtime.shutdown = true;
+	for (const run of runtime.pendingOperations.values()) {
+		await finishProductSpanBestEffort(runtime, run, {
+			error: 'Operation did not finish before the trace closed',
+			metadata: { final_status: 'cancelled' },
+		});
+	}
+	runtime.pendingOperations.clear();
 	runtime.spans.clear();
 	runtime.contexts.clear();
 	otelTraceRuntimes.delete(traceId);
 
+	await runtime.lifetime.release();
+}
+
+async function settleBackgroundOperations(runtime: ProductOtelTraceRuntime): Promise<void> {
+	let timer: NodeJS.Timeout | undefined;
+	const timeout = new Promise<void>((resolve) => {
+		timer = setTimeout(resolve, BACKGROUND_OPERATION_RELEASE_TIMEOUT_MS);
+		timer.unref?.();
+	});
+	const allSettled = (async () => {
+		// Operations can register while earlier ones are in flight.
+		while (runtime.backgroundOperations.size > 0) {
+			const operations = [...runtime.backgroundOperations];
+			await Promise.allSettled(operations);
+			for (const operation of operations) runtime.backgroundOperations.delete(operation);
+		}
+	})();
 	try {
-		await Telemetry.shutdown(runtime.telemetry);
-	} catch {
-		// Product tracing is best-effort and must not fail or mask agent execution.
+		await Promise.race([allSettled, timeout]);
+	} finally {
+		clearTimeout(timer);
 	}
 }
 
@@ -509,6 +658,25 @@ function getCurrentProductTrace():
 	return productTraceStorage.getStore();
 }
 
+/** Reuse the active product provider and parent for synchronous verification helpers. */
+export function getCurrentHelperTelemetry(name: string): BuiltTelemetry | undefined {
+	const current = getCurrentProductTrace();
+	if (!current || current.runtime.shutdown || !current.runtime.telemetry.enabled) return undefined;
+	return {
+		...current.runtime.telemetry,
+		functionId: name,
+		metadata: toTelemetryMetadata(current.currentRun.metadata, {
+			evalRole: 'helper',
+			agent_role: name,
+		}),
+		recordInputs: false,
+		recordOutputs: false,
+		runtimeRootSpanEnabled: true,
+		rootAnchored: false,
+		traceModelRequests: true,
+	};
+}
+
 function getActiveOtelContextWithSpan(expectedTraceId?: string): OtelContext | undefined {
 	const activeContext = otelContext.active();
 	const activeSpanContext = otelTrace.getSpan(activeContext)?.spanContext();
@@ -560,10 +728,13 @@ function updateProductRunInputs(
 	run: InstanceAiTraceRun,
 	inputs: Record<string, unknown>,
 ): void {
-	const mergedInputs = sanitizeTracePayload(mergeTraceInputs(run.inputs, inputs));
+	const mergedInputs = sanitizeTracePayload(
+		mergeTraceInputs(run.inputs, inputs),
+		conversationTextFor(run),
+	);
 	run.inputs = mergedInputs;
 
-	const prompt = stringifyTracePayload(mergedInputs);
+	const prompt = stringifyTracePayload(mergedInputs, conversationTextFor(run));
 	if (prompt !== undefined) {
 		try {
 			runtime.spans.get(run.id)?.setAttributes({ [GEN_AI_PROMPT]: prompt });
@@ -607,6 +778,11 @@ function getOrCreateProxyClient(proxyConfig: ServiceProxyConfig): Client {
 	return client;
 }
 
+export interface BrowserExtensionTraceContext {
+	connectionState: 'connected' | 'disconnected';
+	version?: string;
+}
+
 interface CreateInstanceAiTraceContextOptions {
 	projectName?: string;
 	threadId: string;
@@ -620,23 +796,9 @@ interface CreateInstanceAiTraceContextOptions {
 	metadata?: Record<string, unknown>;
 	n8nVersion?: string;
 	workflowSdkVersion?: string;
+	browserExtension?: BrowserExtensionTraceContext;
 	/** When set, traces are routed through the AI service proxy instead of directly to LangSmith. */
 	proxyConfig?: ServiceProxyConfig;
-}
-
-interface CreateDetachedSubAgentTraceContextOptions extends CreateInstanceAiTraceContextOptions {
-	agentId: string;
-	role: string;
-	kind: string;
-	taskId?: string;
-	plannedTaskId?: string;
-	workItemId?: string;
-	spawnedByTraceId?: string;
-	spawnedBySpanId?: string;
-	spawnedByRunId?: string;
-	spawnedByAgentId?: string;
-	spawnedByAgentRole?: string;
-	spawnedByToolCallId?: string;
 }
 
 interface CreateInternalOperationTraceContextOptions
@@ -653,6 +815,9 @@ interface CurrentTraceSpanOptions<T = unknown> {
 	metadata?: Record<string, unknown>;
 	inputs?: unknown;
 	processOutputs?: (result: T) => unknown;
+	processResult?: (
+		result: T,
+	) => InstanceAiTraceRunFinishOptions | Promise<InstanceAiTraceRunFinishOptions>;
 }
 
 type NativeToolContext = ToolContext | InterruptibleToolContext;
@@ -671,7 +836,11 @@ function resolveDefaultProjectName(): string {
 	return process.env.LANGSMITH_PROJECT ?? process.env.LANGCHAIN_PROJECT ?? DEFAULT_PROJECT_NAME;
 }
 
-function isLangSmithTracingEnabled(proxyAvailable = false): boolean {
+/**
+ * Whether a trace context is created. Pass `true` when the caller has a
+ * tracing proxy config. Callers use it to skip work that only a trace needs.
+ */
+export function isLangSmithTracingEnabled(proxyAvailable = false): boolean {
 	if (readBooleanEnvFlag(process.env.N8N_DIAGNOSTICS_ENABLED) === false) {
 		return false;
 	}
@@ -702,14 +871,19 @@ function isInternalOperationTracingEnabled(): boolean {
 	);
 }
 
-function normalizeErrorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
-
 function normalizeTags(...tagGroups: Array<string[] | undefined>): string[] | undefined {
 	const merged = tagGroups.flatMap((group) => group ?? []).filter(Boolean);
 	if (merged.length === 0) return undefined;
 	return [...new Set(merged)];
+}
+
+/** Merges tags into a span's comma-separated `langsmith.span.tags` attribute. */
+function addLangSmithSpanTags(span: unknown, tags: string[]): unknown {
+	if (!isRecord(span) || !isRecord(span.attributes)) return span;
+	const current = span.attributes[LANGSMITH_SPAN_TAGS];
+	const existing = typeof current === 'string' ? current.split(',').map((tag) => tag.trim()) : [];
+	span.attributes[LANGSMITH_SPAN_TAGS] = normalizeTags(existing, tags)?.join(', ');
+	return span;
 }
 
 function mergeMetadata(
@@ -739,7 +913,7 @@ export function releaseTraceClient(traceId: string): void {
 		return;
 	}
 
-	void shutdownProductOtelRuntime(runtime, traceId);
+	void releaseProductOtelRuntime(runtime, traceId);
 }
 
 export interface SubmitLangsmithUserFeedbackOptions {
@@ -786,38 +960,6 @@ export async function submitLangsmithUserFeedback(
 	return true;
 }
 
-export function getCurrentOtelSpanContext(): { traceId: string; spanId: string } | undefined {
-	const activeSpanContext = otelTrace.getSpan(otelContext.active())?.spanContext();
-	if (activeSpanContext) {
-		return {
-			traceId: activeSpanContext.traceId,
-			spanId: activeSpanContext.spanId,
-		};
-	}
-
-	const currentRun = getCurrentProductTrace()?.currentRun;
-	if (currentRun?.otelTraceId && currentRun.otelSpanId) {
-		return {
-			traceId: currentRun.otelTraceId,
-			spanId: currentRun.otelSpanId,
-		};
-	}
-
-	return undefined;
-}
-
-export function getCurrentTraceToolCallId(): string | undefined {
-	const metadata = getCurrentProductTrace()?.currentRun.metadata;
-	return typeof metadata?.tool_call_id === 'string' ? metadata.tool_call_id : undefined;
-}
-
-export function mergeCurrentTraceMetadata(metadata: Record<string, unknown>): void {
-	const currentProductTrace = getCurrentProductTrace();
-	if (currentProductTrace) {
-		updateProductRunMetadata(currentProductTrace.runtime, currentProductTrace.currentRun, metadata);
-	}
-}
-
 export function appendRootRunMetadata(
 	root: InstanceAiTraceRun,
 	patch: Record<string, unknown>,
@@ -831,6 +973,55 @@ export function appendRootRunMetadata(
 	const mergedMetadata = mergeMetadata(root.metadata, patch);
 	if (mergedMetadata) {
 		root.metadata = mergedMetadata;
+	}
+}
+
+export function setTracePromptVersion(
+	tracing: InstanceAiTraceContext | undefined,
+	version: string | undefined,
+): void {
+	if (!tracing || version === undefined) return;
+	const metadata = { prompt_version: version };
+	appendRootRunMetadata(tracing.rootRun, metadata);
+	if (tracing.actorRun.id !== tracing.rootRun.id) {
+		appendRootRunMetadata(tracing.actorRun, metadata);
+	}
+}
+
+/** Serialized `provider/model` id for LangSmith metadata and AI SDK telemetry. */
+export function modelIdTraceMetadata(
+	modelId: unknown,
+): { model_id: string } | Record<string, never> {
+	if (modelId === undefined) {
+		return {};
+	}
+	const serialized = serializeModelIdForTrace(modelId);
+	return typeof serialized === 'string' && serialized.length > 0 ? { model_id: serialized } : {};
+}
+
+export function setTraceModelId(
+	tracing: InstanceAiTraceContext | undefined,
+	modelId: unknown,
+): void {
+	if (!tracing) return;
+	const metadata = modelIdTraceMetadata(modelId);
+	if (!('model_id' in metadata)) return;
+	appendRootRunMetadata(tracing.rootRun, metadata);
+	if (tracing.actorRun.id !== tracing.rootRun.id) {
+		appendRootRunMetadata(tracing.actorRun, metadata);
+	}
+}
+
+/** Without a mode, the approval modes are not available for the run, and the trace says so. */
+export function setTraceApprovalMode(
+	tracing: InstanceAiTraceContext | undefined,
+	approvalMode: InstanceAiApprovalMode | undefined,
+): void {
+	if (!tracing) return;
+	const metadata = { approval_mode: approvalMode ?? 'unavailable' };
+	appendRootRunMetadata(tracing.rootRun, metadata);
+	if (tracing.actorRun.id !== tracing.rootRun.id) {
+		appendRootRunMetadata(tracing.actorRun, metadata);
 	}
 }
 
@@ -862,7 +1053,7 @@ export function mergeTraceRunInputs(
 		return;
 	}
 
-	run.inputs = sanitizeTracePayload(mergeTraceInputs(run.inputs, inputs));
+	run.inputs = sanitizeTracePayload(mergeTraceInputs(run.inputs, inputs), conversationTextFor(run));
 }
 
 export async function withCurrentTraceSpan<T>(
@@ -870,7 +1061,7 @@ export async function withCurrentTraceSpan<T>(
 	fn: () => Promise<T>,
 ): Promise<T> {
 	const currentProductTrace = getCurrentProductTrace();
-	if (!currentProductTrace) {
+	if (!currentProductTrace || currentProductTrace.runtime.shutdown) {
 		return await fn();
 	}
 
@@ -885,7 +1076,7 @@ export async function withCurrentTraceSpan<T>(
 			canonicalName: options.canonicalName,
 			runType: options.runType ?? 'chain',
 			tags: options.tags,
-			metadata: options.metadata,
+			metadata: mergeMetadata(currentProductTrace.currentRun.metadata, options.metadata),
 			inputs: options.inputs,
 			parentRun: currentProductTrace.currentRun,
 			...(activeParentContext ? { parentContext: activeParentContext } : {}),
@@ -894,19 +1085,30 @@ export async function withCurrentTraceSpan<T>(
 		return await fn();
 	}
 
+	currentProductTrace.runtime.pendingOperations.set(spanRun.id, spanRun);
 	try {
 		const result = await withProductSpanContextBestEffort(currentProductTrace.runtime, spanRun, fn);
+		let finish: InstanceAiTraceRunFinishOptions = {};
+		try {
+			finish = (await options.processResult?.(result)) ?? {
+				...(options.processOutputs ? { outputs: options.processOutputs(result) } : {}),
+			};
+		} catch {
+			// Trace serialization must not change the operation result.
+		}
 		await finishProductSpanBestEffort(currentProductTrace.runtime, spanRun, {
-			...(options.processOutputs ? { outputs: options.processOutputs(result) } : {}),
-			metadata: { final_status: 'completed' },
+			...finish,
+			metadata: { final_status: finish.error ? 'error' : 'completed', ...finish.metadata },
 		});
 		return result;
 	} catch (error) {
 		await finishProductSpanBestEffort(currentProductTrace.runtime, spanRun, {
-			error: normalizeErrorMessage(error),
-			metadata: { final_status: 'error' },
+			error: getErrorMessage(error),
+			metadata: { final_status: isAbortError(error) ? 'cancelled' : 'error' },
 		});
 		throw error;
+	} finally {
+		currentProductTrace.runtime.pendingOperations.delete(spanRun.id);
 	}
 }
 
@@ -985,6 +1187,69 @@ async function startAndFinishProductChildSpan(
 	});
 }
 
+function isLiveTraceHandle(
+	tracing: InstanceAiTraceContext | undefined,
+): tracing is InstanceAiTraceContext {
+	return tracing !== undefined && (tracing.isLive?.() ?? true);
+}
+
+/** Whether {@link emitTraceOnlyChildRun} would export a run, so callers can skip costly payloads. */
+function trackBackgroundOperation(
+	runtime: ProductOtelTraceRuntime,
+	operation: Promise<unknown>,
+): void {
+	if (runtime.shutdown) return;
+	runtime.backgroundOperations.add(operation);
+	void operation
+		.catch(() => undefined)
+		.finally(() => runtime.backgroundOperations.delete(operation));
+}
+
+/**
+ * Run `work` detached from the caller, in the trace that `emitTraceOnlyChildRun`
+ * would export to, and keep that trace open until `work` settles. Prefers the
+ * ambient trace for the same reason `emitTraceOnlyChildRun` does. Without one,
+ * `work` is bound to the handle's actor run now: finishing a run drops its span
+ * context, so a child run started after that would land in a trace of its own.
+ */
+export function runDetachedInTrace(
+	fallbackTracing: InstanceAiTraceContext | undefined,
+	work: () => Promise<void>,
+): void {
+	const currentTrace = getCurrentProductTrace();
+	if (currentTrace) {
+		trackBackgroundOperation(
+			currentTrace.runtime,
+			work().catch(() => undefined),
+		);
+		return;
+	}
+	if (!isLiveTraceHandle(fallbackTracing)) {
+		void work().catch(() => undefined);
+		return;
+	}
+	const run = fallbackTracing.actorRun;
+	const runtime = otelTraceRuntimes.get(run.traceId);
+	const spanContext = runtime?.contexts.get(run.id);
+	const operation = (
+		runtime && spanContext
+			? productTraceStorage.run(
+					{ runtime, currentRun: run },
+					async () => await otelContext.with(spanContext, work),
+				)
+			: work()
+	).catch(() => undefined);
+	fallbackTracing.keepOpenUntilSettled?.(operation);
+}
+
+export function canEmitTraceOnlyChildRun(fallbackTracing: InstanceAiTraceContext | undefined) {
+	const currentTrace = getCurrentProductTrace();
+	return (
+		(currentTrace !== undefined && !currentTrace.runtime.shutdown) ||
+		isLiveTraceHandle(fallbackTracing)
+	);
+}
+
 /**
  * Emit a trace-only child run, preferring the current turn's ambient trace: a
  * tool suspended in one turn and resumed in a later one holds a stale handle
@@ -1016,7 +1281,7 @@ export async function emitTraceOnlyChildRun(
 		return 'ambient';
 	}
 	// A dead handle's runs are spanless and export nothing — don't claim 'handle'.
-	if (fallbackTracing && (fallbackTracing.isLive?.() ?? true)) {
+	if (isLiveTraceHandle(fallbackTracing)) {
 		try {
 			const run = await fallbackTracing.startChildRun(fallbackTracing.actorRun, {
 				...init,
@@ -1049,7 +1314,7 @@ async function traceProductSuspendableToolExecute(
 		typeof originalSuspend === 'function'
 			? {
 					...context,
-					suspend: async (suspendPayload: unknown) => {
+					suspend: async (suspendPayload: unknown, options?: ToolSuspendOptions) => {
 						await startAndFinishProductChildSpan(currentTrace, {
 							name: 'hitl: suspend',
 							canonicalName: 'instance-ai.hitl.suspend',
@@ -1062,7 +1327,7 @@ async function traceProductSuspendableToolExecute(
 							outputs: suspendPayload,
 							forceFlush: true,
 						});
-						return await originalSuspend(suspendPayload);
+						return await originalSuspend(suspendPayload, options);
 					},
 				}
 			: context;
@@ -1112,6 +1377,26 @@ function createTraceContext(
 ): InstanceAiTraceContext {
 	otelTraceRuntimes.set(rootRun.traceId, otelRuntime);
 
+	// Keyed by ScopedMemoryTaskInfo.id, released exactly once on whichever
+	// terminal event (`completed` | `failed` | `skipped`) arrives first for
+	// that task. A `queued` task retains the trace's provider synchronously —
+	// before its async observer/reflector body starts — so the provider can't
+	// shut down mid-flight even though the root trace usually finalizes first
+	// (see MemoryOrchestrator.saveToMemory, which schedules memory tasks
+	// before the stream's `finish` chunk).
+	const memoryTaskReleases = new Map<string, () => Promise<void>>();
+	const onMemoryTaskEvent = (event: ScopedMemoryTaskEvent): void => {
+		if (event.type === 'queued') {
+			memoryTaskReleases.set(event.task.id, otelRuntime.lifetime.retain());
+			return;
+		}
+		if (event.type === 'started') return;
+		const release = memoryTaskReleases.get(event.task.id);
+		if (!release) return;
+		memoryTaskReleases.delete(event.task.id);
+		void release();
+	};
+
 	const startChildRun = async (
 		parentRun: InstanceAiTraceRun,
 		init: InstanceAiTraceRunInit,
@@ -1159,7 +1444,7 @@ function createTraceContext(
 		if (isRootRun) {
 			await withProxyHeadersBestEffort(
 				proxyConfig,
-				async () => await shutdownProductOtelRuntime(otelRuntime, run.traceId),
+				async () => await releaseProductOtelRuntime(otelRuntime, run.traceId),
 			);
 		}
 	};
@@ -1174,7 +1459,7 @@ function createTraceContext(
 			proxyConfig,
 			async () =>
 				await finishProductSpanBestEffort(otelRuntime, run, {
-					error: normalizeErrorMessage(error),
+					error: getErrorMessage(error),
 					metadata,
 					forceFlush: isRootRun,
 				}),
@@ -1182,7 +1467,7 @@ function createTraceContext(
 		if (isRootRun) {
 			await withProxyHeadersBestEffort(
 				proxyConfig,
-				async () => await shutdownProductOtelRuntime(otelRuntime, run.traceId),
+				async () => await releaseProductOtelRuntime(otelRuntime, run.traceId),
 			);
 		}
 	};
@@ -1202,6 +1487,8 @@ function createTraceContext(
 		toHeaders: () => ({}),
 		finishRun,
 		failRun,
+		onMemoryTaskEvent,
+		keepOpenUntilSettled: (operation) => trackBackgroundOperation(otelRuntime, operation),
 		...(telemetryFactory ? { getTelemetry: telemetryFactory } : {}),
 		wrapTools: (tools, traceOptions) => {
 			if (ctx.replayMode === 'replay' && ctx.traceIndex && ctx.idRemapper) {
@@ -1276,7 +1563,7 @@ function replayWrapTool(
 			const remappedInput: unknown = idRemapper.remapInput(input);
 			const realOutput = await tool.handler(remappedInput, context);
 			if (event) {
-				idRemapper.learn(event.output, realOutput as Record<string, unknown>);
+				idRemapper.learn(event.output, realOutput);
 			}
 			return realOutput;
 		},
@@ -1353,7 +1640,7 @@ function recordWrapTool(
 			const wrappedContext: NativeToolContext = isInterruptibleToolContext(context)
 				? {
 						...context,
-						suspend: async (suspendPayload: unknown) => {
+						suspend: async (suspendPayload: unknown, options?: ToolSuspendOptions) => {
 							capturedSuspendPayload = isRecord(suspendPayload) ? suspendPayload : {};
 							traceWriter.recordToolSuspend(
 								agentRole,
@@ -1363,7 +1650,7 @@ function recordWrapTool(
 								capturedSuspendPayload,
 							);
 							recordedSuspend = true;
-							return await context.suspend(suspendPayload);
+							return await context.suspend(suspendPayload, options);
 						},
 					}
 				: context;
@@ -1538,45 +1825,18 @@ async function buildBaseMetadata(
 		...(options.workflowSdkVersion !== undefined
 			? { workflow_sdk_version: options.workflowSdkVersion }
 			: {}),
+		...(options.browserExtension
+			? {
+					browser_connection_state: options.browserExtension.connectionState,
+					...(options.browserExtension.version !== undefined
+						? { browser_extension_version: options.browserExtension.version }
+						: {}),
+				}
+			: {}),
 		...(options.modelId !== undefined
 			? { model_id: serializeModelIdForTrace(options.modelId) }
 			: {}),
 		...options.metadata,
-	};
-}
-
-function buildDetachedSubAgentMetadata(
-	options: CreateDetachedSubAgentTraceContextOptions,
-	includeSpawnMetadata: boolean,
-): Record<string, unknown> {
-	return {
-		agent_role: options.role,
-		agent_id: options.agentId,
-		execution_mode: 'background_subagent',
-		trace_kind: 'background_subagent',
-		task_kind: options.kind,
-		...(options.taskId ? { task_id: options.taskId } : {}),
-		...(options.plannedTaskId ? { planned_task_id: options.plannedTaskId } : {}),
-		...(options.workItemId ? { work_item_id: options.workItemId } : {}),
-		...(includeSpawnMetadata && options.spawnedByTraceId
-			? { spawned_by_trace_id: options.spawnedByTraceId }
-			: {}),
-		...(includeSpawnMetadata && options.spawnedBySpanId
-			? { spawned_by_span_id: options.spawnedBySpanId }
-			: {}),
-		...(includeSpawnMetadata && options.spawnedByRunId
-			? { spawned_by_run_id: options.spawnedByRunId }
-			: {}),
-		...(includeSpawnMetadata && options.spawnedByAgentId
-			? { spawned_by_agent_id: options.spawnedByAgentId }
-			: {}),
-		...(includeSpawnMetadata && options.spawnedByAgentRole
-			? { spawned_by_agent_role: options.spawnedByAgentRole }
-			: {}),
-		...(includeSpawnMetadata && options.spawnedByToolCallId
-			? { spawned_by_tool_call_id: options.spawnedByToolCallId }
-			: {}),
-		subagent_role: options.role,
 	};
 }
 
@@ -1605,19 +1865,30 @@ function createTelemetryFactory(options: {
 		const executionMode =
 			telemetryOptions.executionMode ??
 			(options.traceKind === 'background_subagent' ? 'background_subagent' : 'foreground');
-		const metadata = toTelemetryMetadata(options.baseMetadata, telemetryOptions.metadata, {
-			agent_role: agentRole,
-			execution_mode: executionMode,
-			trace_kind: options.traceKind,
-			langsmith_trace_id: options.rootRun.traceId,
-			langsmith_root_run_id: options.rootRun.id,
-			langsmith_actor_run_id: actorRun.id,
-		});
+		const metadata = toTelemetryMetadata(
+			options.baseMetadata,
+			{
+				prompt_version: options.rootRun.metadata?.prompt_version,
+				...(typeof options.rootRun.metadata?.model_id === 'string'
+					? { model_id: options.rootRun.metadata.model_id }
+					: {}),
+			},
+			telemetryOptions.metadata,
+			{
+				agent_role: agentRole,
+				execution_mode: executionMode,
+				trace_kind: options.traceKind,
+				langsmith_trace_id: options.rootRun.traceId,
+				langsmith_root_run_id: options.rootRun.id,
+				langsmith_actor_run_id: actorRun.id,
+			},
+		);
 		const functionId = telemetryOptions.functionId ?? formatTelemetryFunctionId(agentRole);
 
 		if (options.baseTelemetry) {
 			return {
 				...options.baseTelemetry,
+				traceModelRequests: true,
 				functionId,
 				metadata,
 				recordInputs: true,
@@ -1639,9 +1910,12 @@ function createLangSmithTelemetryBuilder(
 	projectName: string,
 	proxyConfig?: ServiceProxyConfig,
 ): LangSmithTelemetry {
+	const traceTags = proxyConfig?.traceTags;
 	return new LangSmithTelemetry({
 		project: projectName,
-		transformExportedSpan: redactLangSmithTelemetrySpan,
+		transformExportedSpan: traceTags?.length
+			? (span) => addLangSmithSpanTags(redactLangSmithTelemetrySpan(span), traceTags)
+			: redactLangSmithTelemetrySpan,
 		...(proxyConfig
 			? {
 					apiKey: '-',
@@ -1667,7 +1941,11 @@ async function createProductOtelRuntime(
 		telemetry,
 		spans: new Map(),
 		contexts: new Map(),
+		pendingOperations: new Map(),
+		backgroundOperations: new Set(),
+		releaseDeferred: false,
 		shutdown: false,
+		lifetime: new ProductTelemetryLifetime(telemetry),
 	};
 }
 
@@ -1769,7 +2047,14 @@ export async function continueInstanceAiTraceContext(
 		return existingContext;
 	}
 
-	const baseMetadata = await buildBaseMetadata(options);
+	const promptVersion = existingContext?.rootRun.metadata?.prompt_version;
+	const baseMetadata = await buildBaseMetadata({
+		...options,
+		metadata: {
+			...(typeof promptVersion === 'string' ? { prompt_version: promptVersion } : {}),
+			...options.metadata,
+		},
+	});
 	const projectName =
 		existingContext?.projectName ?? options.projectName ?? resolveDefaultProjectName();
 	const continuedMetadata =
@@ -1838,69 +2123,120 @@ export async function continueInstanceAiTraceContext(
 	}
 }
 
-export async function createDetachedSubAgentTraceContext(
-	options: CreateDetachedSubAgentTraceContextOptions,
-): Promise<InstanceAiTraceContext | undefined> {
-	if (!isLangSmithTracingEnabled(!!options.proxyConfig)) {
-		return undefined;
-	}
-
-	const projectName = options.projectName ?? resolveDefaultProjectName();
-	const baseMetadata = await buildBaseMetadata(options);
-
-	const createDetachedRuns = async () => {
-		const otelRuntime = await createProductOtelRuntime(projectName, options.proxyConfig);
-		const rootMetadata = buildDetachedSubAgentMetadata(options, true);
-		const actorMetadata = buildDetachedSubAgentMetadata(options, false);
-		const rootRun = startProductSpan(otelRuntime, {
-			projectName,
-			name: `background task: ${formatAgentRoleLabel(options.role)}`,
-			canonicalName: 'instance-ai.background_subagent',
-			runType: 'chain',
-			tags: normalizeTags(
-				['sub-agent', 'background'],
-				options.plannedTaskId ? ['planned'] : undefined,
-			),
-			metadata: mergeMetadata(baseMetadata, rootMetadata),
-			inputs: options.input,
-			root: true,
-		});
-		const actorRun = startProductSpan(otelRuntime, {
-			projectName,
-			name: `agent: ${formatAgentRoleLabel(options.role)}`,
-			canonicalName: `instance-ai.agent.${options.role}`,
-			runType: 'chain',
-			tags: normalizeTags(
-				['sub-agent', 'background'],
-				options.plannedTaskId ? ['planned'] : undefined,
-			),
-			metadata: mergeMetadata(baseMetadata, actorMetadata),
-			inputs: options.input,
-			parentRun: rootRun,
-		});
-
-		return createProductTraceContext({
-			projectName,
-			traceKind: 'background_subagent',
-			rootRun,
-			actorRun,
-			otelRuntime,
-			baseMetadata: mergeMetadata(baseMetadata, rootMetadata) ?? baseMetadata,
-			...(options.proxyConfig ? { proxyConfig: options.proxyConfig } : {}),
-		});
-	};
-
-	try {
-		return await withProxyHeaders(options.proxyConfig, createDetachedRuns);
-	} catch {
-		return undefined;
-	}
-}
-
 export async function createInternalOperationTraceContext(
 	options: CreateInternalOperationTraceContextOptions,
 ): Promise<InstanceAiTraceContext | undefined> {
-	if (!isInternalOperationTracingEnabled() || !isLangSmithTracingEnabled(!!options.proxyConfig)) {
+	if (!isInternalOperationTracingEnabled()) return undefined;
+	return await createOperationTraceContext(options);
+}
+
+const SANDBOX_TRACE_TIMEOUT_MS = 1_000;
+
+interface SandboxLifecycleTraceOptions {
+	detached?: boolean;
+	resolveConfig?: () => Promise<{ userId: string; proxyConfig?: ServiceProxyConfig }>;
+}
+
+export async function withSandboxLifecycleTrace<T>(
+	threadId: string,
+	operation: string,
+	inputs: Record<string, unknown>,
+	fn: () => Promise<T>,
+	options?: SandboxLifecycleTraceOptions,
+): Promise<T> {
+	const current = getCurrentProductTrace();
+	if (
+		!options?.detached &&
+		current &&
+		!current.runtime.shutdown &&
+		current.currentRun.metadata?.thread_id === threadId
+	) {
+		return await withCurrentTraceSpan(
+			{
+				name: `sandbox: ${operation}`,
+				canonicalName: `instance-ai.sandbox.${operation}`,
+				tags: ['sandbox'],
+				metadata: { sandbox_operation: operation },
+				inputs,
+			},
+			fn,
+		);
+	}
+
+	let tracing: InstanceAiTraceContext | undefined;
+	try {
+		if (isLangSmithTracingEnabled(true)) {
+			const controller = new AbortController();
+			const timer = setTimeout(() => controller.abort(), SANDBOX_TRACE_TIMEOUT_MS);
+			timer.unref();
+			try {
+				tracing = await raceWithAbort(async () => {
+					const config = await options?.resolveConfig?.();
+					if (controller.signal.aborted) return undefined;
+					const created = await createOperationTraceContext({
+						threadId,
+						runId: randomUUID(),
+						userId: config?.userId ?? 'system',
+						proxyConfig: config?.proxyConfig,
+						operationName: `sandbox.${operation}`,
+						metadata: { sandbox_operation: operation },
+						input: inputs,
+					});
+					if (controller.signal.aborted && created) {
+						releaseTraceClient(created.rootRun.traceId);
+						return undefined;
+					}
+					return created;
+				}, controller.signal);
+			} finally {
+				clearTimeout(timer);
+			}
+		}
+	} catch {
+		// Trace setup must not prevent cleanup.
+	}
+	if (!tracing) {
+		return await productTraceStorage.exit(async () => await otelContext.with(ROOT_CONTEXT, fn));
+	}
+
+	try {
+		// Authentication was resolved within the setup deadline.
+		const runtime = otelTraceRuntimes.get(tracing.rootRun.traceId);
+		const result = runtime
+			? await withProductSpanContextBestEffort(runtime, tracing.rootRun, fn)
+			: await fn();
+		try {
+			await raceWithAbort(
+				async () =>
+					await tracing.finishRun(tracing.rootRun, { metadata: { final_status: 'completed' } }),
+				AbortSignal.timeout(SANDBOX_TRACE_TIMEOUT_MS),
+			);
+		} catch {
+			// Export failures must not change the cleanup result.
+		}
+		return result;
+	} catch (error) {
+		try {
+			await raceWithAbort(
+				async () =>
+					await tracing.failRun(tracing.rootRun, error, {
+						final_status: isAbortError(error) ? 'cancelled' : 'error',
+					}),
+				AbortSignal.timeout(SANDBOX_TRACE_TIMEOUT_MS),
+			);
+		} catch {
+			// Preserve the cleanup error.
+		}
+		throw error;
+	} finally {
+		releaseTraceClient(tracing.rootRun.traceId);
+	}
+}
+
+async function createOperationTraceContext(
+	options: CreateInternalOperationTraceContextOptions,
+): Promise<InstanceAiTraceContext | undefined> {
+	if (!isLangSmithTracingEnabled(!!options.proxyConfig)) {
 		return undefined;
 	}
 

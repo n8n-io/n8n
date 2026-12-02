@@ -1,4 +1,4 @@
-import { sleep, jsonParse, NodeOperationError, NodeConnectionTypes } from 'n8n-workflow';
+import { jsonParse, NodeOperationError, NodeConnectionTypes } from 'n8n-workflow';
 import type {
 	IExecuteFunctions,
 	INodeExecutionData,
@@ -6,6 +6,8 @@ import type {
 	INodeTypeDescription,
 	IDataObject,
 } from 'n8n-workflow';
+
+import { sleep } from '@n8n/utils/sleep';
 
 import {
 	executionDurationProperty,
@@ -25,9 +27,9 @@ export class Simulate implements INodeType {
 		description: 'Simulate a node',
 		subtitle: '={{$parameter.subtitle || undefined}}',
 		icon: 'fa:arrow-right',
+		iconColor: 'neutral',
 		defaults: {
 			name: 'Simulate',
-			color: '#b0b0b0',
 		},
 		inputs: [NodeConnectionTypes.Main],
 		outputs: [NodeConnectionTypes.Main],

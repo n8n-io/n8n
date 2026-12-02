@@ -25,14 +25,14 @@ vi.mock('@/features/agents/composables/useModelCatalog', () => ({
 
 const ChipsStub = {
 	name: 'CanvasNodeAgentChips',
-	props: ['chips'],
+	props: ['chips', 'isReadOnly'],
 	template: '<div data-testid="chips-stub" />',
 };
 
 function makeConfig(overrides: Partial<AgentJsonConfig> = {}): AgentJsonConfig {
 	return {
 		name: 'Support Agent',
-		model: 'anthropic/claude-sonnet-4-5',
+		model: 'anthropic/claude-sonnet-5-5',
 		instructions: 'Help the user.',
 		tools: [],
 		...overrides,
@@ -48,6 +48,7 @@ function createNdvStub(
 		appliedSkills: Array<{ id: string; skill: { name: string } }>;
 		loading: boolean;
 		isUnavailable: boolean;
+		agentsDisabled: boolean;
 	}> = {},
 ) {
 	const openBuilder = vi.fn();
@@ -63,6 +64,7 @@ function createNdvStub(
 			appliedSkills: computed(() => overrides.appliedSkills ?? []),
 			loading: ref(overrides.loading ?? false),
 			isUnavailable: ref(overrides.isUnavailable ?? false),
+			agentsDisabled: ref(overrides.agentsDisabled ?? false),
 			openBuilder,
 		},
 	} as unknown as UseNdvAgentConfigReturn;
@@ -70,9 +72,10 @@ function createNdvStub(
 	return { value, openBuilder };
 }
 
-function mountSummary(ndv: UseNdvAgentConfigReturn) {
+function mountSummary(ndv: UseNdvAgentConfigReturn, props: { isReadOnly?: boolean } = {}) {
 	setActivePinia(createTestingPinia());
 	return mount(AgentNdvReferencedSummary, {
+		props,
 		global: {
 			provide: { [NdvAgentConfigKey as symbol]: ndv },
 			stubs: { CanvasNodeAgentChips: ChipsStub },
@@ -81,6 +84,13 @@ function mountSummary(ndv: UseNdvAgentConfigReturn) {
 }
 
 describe('AgentNdvReferencedSummary', () => {
+	it('says agents are disabled instead of claiming the agent is gone', () => {
+		const wrapper = mountSummary(createNdvStub({ agentsDisabled: true, config: null }).value);
+
+		expect(wrapper.find('[data-test-id="agent-ndv-agents-disabled"]').exists()).toBe(true);
+		expect(wrapper.find('[data-test-id="agent-ndv-unavailable"]').exists()).toBe(false);
+	});
+
 	it('renders only when an agent is referenced', () => {
 		const withAgent = mountSummary(createNdvStub().value);
 		expect(withAgent.find('[data-test-id="agent-ndv-referenced-summary"]').exists()).toBe(true);
@@ -117,6 +127,17 @@ describe('AgentNdvReferencedSummary', () => {
 		await wrapper.find('[data-test-id="agent-ndv-edit-in-builder"]').trigger('click');
 
 		expect(openBuilder).toHaveBeenCalled();
+	});
+
+	it('disables interactions in read-only workflows', () => {
+		const wrapper = mountSummary(
+			createNdvStub({ config: makeConfig({ tools: [{ type: 'workflow', workflow: 'Lookup' }] }) })
+				.value,
+			{ isReadOnly: true },
+		);
+
+		expect(wrapper.find('[data-test-id="agent-ndv-edit-in-builder"]').exists()).toBe(false);
+		expect(wrapper.findComponent(ChipsStub).props('isReadOnly')).toBe(true);
 	});
 
 	it('shows the terminal unavailable state without the builder link', () => {

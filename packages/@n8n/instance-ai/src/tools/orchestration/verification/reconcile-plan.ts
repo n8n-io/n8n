@@ -8,7 +8,7 @@ import { buildCredentialMap } from '../../workflows/resolve-credentials';
 /**
  * Refresh the build outcome's mocked-credential plan against the live
  * workflow before a verification run. Credentials assigned after the build
- * (setup flow, apply-workflow-credentials, manual selection in the editor)
+ * (setup flow, workflow_builder_apply_workflow_credentials, manual selection in the editor)
  * never trigger a rebuild, so without this step every verify replays the
  * build-time mock. Best-effort: on any failure the stored plan is used as-is.
  */
@@ -18,8 +18,20 @@ export async function reconcileStaleCredentialPlan(args: {
 	domainContext: NonNullable<OrchestrationContext['domainContext']>;
 	workflowTaskService: WorkflowTaskService;
 	logger: OrchestrationContext['logger'];
+	/** Host-resolved main model for the run. The utility model comes from `domainContext`. */
+	model?: OrchestrationContext['modelId'];
+	/** Transport for the classification model call. */
+	modelFetch?: OrchestrationContext['modelFetch'];
 }): Promise<WorkflowBuildOutcome> {
-	const { buildOutcome, workflowId, domainContext, workflowTaskService, logger } = args;
+	const {
+		buildOutcome,
+		workflowId,
+		domainContext,
+		workflowTaskService,
+		logger,
+		model,
+		modelFetch,
+	} = args;
 	// Reconciliation can change something only when the outcome holds mocked
 	// credentials or an AI root simulated for missing model credentials.
 	const hasMockedCredentials = Object.keys(buildOutcome.mockedCredentialsByNode ?? {}).length > 0;
@@ -32,12 +44,20 @@ export async function reconcileStaleCredentialPlan(args: {
 	try {
 		const workflow = await domainContext.workflowService.getAsWorkflowJSON(workflowId);
 		const availableCredentials = await buildCredentialMap(domainContext.credentialService);
-		const patch = await reconcileSimulationPlan({ buildOutcome, workflow, availableCredentials });
+		const patch = await reconcileSimulationPlan({
+			buildOutcome,
+			workflow,
+			availableCredentials,
+			model,
+			utilityModel: domainContext.utilityModelId,
+			modelFetch,
+			onHelperUsage: domainContext.onHelperUsage,
+		});
 		if (!patch) return buildOutcome;
 
 		await workflowTaskService.updateBuildOutcome(buildOutcome.workItemId, patch);
 		logger.info(
-			'verify-built-workflow: refreshed stale mocked-credential plan from the live workflow',
+			'workflow_builder_verify_built_workflow: refreshed stale mocked-credential plan from the live workflow',
 			{
 				workItemId: buildOutcome.workItemId,
 				workflowId,
@@ -46,11 +66,14 @@ export async function reconcileStaleCredentialPlan(args: {
 		);
 		return { ...buildOutcome, ...patch };
 	} catch (error) {
-		logger.warn('verify-built-workflow: could not reconcile mocked-credential plan', {
-			workItemId: buildOutcome.workItemId,
-			workflowId,
-			error: error instanceof Error ? error.message : String(error),
-		});
+		logger.warn(
+			'workflow_builder_verify_built_workflow: could not reconcile mocked-credential plan',
+			{
+				workItemId: buildOutcome.workItemId,
+				workflowId,
+				error: error instanceof Error ? error.message : String(error),
+			},
+		);
 		return buildOutcome;
 	}
 }

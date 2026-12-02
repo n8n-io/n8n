@@ -2,7 +2,7 @@ import { reactive, computed } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import { WorkflowIdKey } from '@/app/constants/injectionKeys';
 import userEvent from '@testing-library/user-event';
-import type { NodeError } from 'n8n-workflow';
+import type { IDataObject, NodeError } from 'n8n-workflow';
 import { mockedStore } from '@/__tests__/utils';
 import { createComponentRenderer } from '@/__tests__/render';
 import type { IExecutionResponse } from '@/features/execution/executions/executions.types';
@@ -13,6 +13,8 @@ import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 import { createWorkflowDocumentId } from '@/app/stores/workflowDocument.store';
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
+import { useUIStore } from '@/app/stores/ui.store';
+import { AI_GATEWAY_TOP_UP_MODAL_KEY } from '@/app/constants';
 
 const mockRouterResolve = vi.fn(() => ({
 	href: '',
@@ -38,7 +40,6 @@ vi.mock('@/app/composables/useEditorContext', async () => {
 		useEditorContext: () => ({
 			aiAssistant: computed(() => true),
 			aiBuilder: computed(() => true),
-			askAi: computed(() => true),
 			instanceAi: computed(() => false),
 			readOnly: computed(() => false),
 		}),
@@ -133,10 +134,10 @@ describe('NodeErrorView.vue', () => {
 		expect(errorMessage).toHaveTextContent('Unexpected identifier [line 1]');
 	});
 
-	it('should not render AI assistant button when error happens in deprecated function node', () => {
+	it('should not render AI assistant button when error happens in a hidden node', () => {
 		// @ts-expect-error - Mock node type store method
 		mockNodeTypeStore.getNodeType = vi.fn(() => ({
-			type: 'n8n-nodes-base.function',
+			type: 'n8n-nodes-base.test',
 			typeVersion: 1,
 			hidden: true,
 		}));
@@ -148,7 +149,7 @@ describe('NodeErrorView.vue', () => {
 				error: {
 					node: {
 						...error.node,
-						type: 'n8n-nodes-base.function',
+						type: 'n8n-nodes-base.test',
 						typeVersion: 1,
 					},
 				} as NodeError,
@@ -181,6 +182,48 @@ describe('NodeErrorView.vue', () => {
 			props: { error, showDetails: true },
 		});
 		expect(getByText('Test stack trace')).toBeTruthy();
+	});
+
+	it('tags the node version as deprecated when the node type is deprecated', () => {
+		mockNodeTypeStore.isNodeDeprecated = vi.fn(() => true);
+
+		const { getByText } = renderComponent({
+			props: { error, showDetails: true },
+		});
+
+		expect(getByText('(Deprecated)')).toBeTruthy();
+	});
+
+	describe('circular error payloads', () => {
+		// Streamed request bodies (e.g. a binary file upload) reach the UI with a
+		// circular object graph; interpolating one used to throw and blank the panel.
+		function circular() {
+			const value: IDataObject = { method: 'POST', nested: {} };
+			(value.nested as IDataObject).self = value;
+			return value;
+		}
+
+		// `httpCode` is load-bearing: the enclosing <details> is gated on it.
+		function renderWith(extra: IDataObject) {
+			return renderComponent({
+				props: {
+					error: { ...error, httpCode: '400', ...extra } as unknown as NodeError,
+					showDetails: true,
+				},
+			});
+		}
+
+		it.each([
+			['context.request', { context: { request: circular() } }],
+			['context.data', { context: { data: circular() } }],
+			['context.causeDetailed', { context: { causeDetailed: circular() } }],
+			['extra', { extra: circular() }],
+			['cause', { cause: circular() }],
+		])('renders %s', (_name, extra) => {
+			const { getByText } = renderWith(extra);
+
+			expect(getByText(/\[Circular Reference\]/)).toBeTruthy();
+		});
 	});
 
 	it('renders open node button when the error is in sub node', () => {
@@ -326,6 +369,60 @@ describe('NodeErrorView.vue', () => {
 
 			expect(window.open).not.toHaveBeenCalled();
 			expect(mockNDVStore.setActiveNodeName).toHaveBeenCalledWith('ErrorCode', expect.any(String));
+		});
+	});
+
+	describe('gateway trial request cost limit', () => {
+		const gatewayLimitError = (): NodeError =>
+			({
+				...error,
+				message: 'Forbidden - perhaps check your credentials?',
+				description:
+					'Request is over your Gateway credits limit for trial plan. This execution was estimated to cost over the $0.50 limit.',
+				context: {},
+			}) as NodeError;
+
+		it('opens the request limit modal from the Upgrade button', async () => {
+			const uiStore = mockedStore(useUIStore);
+
+			const { getByTestId } = renderComponent({ props: { error: gatewayLimitError() } });
+
+			expect(getByTestId('node-error-message')).toHaveTextContent(
+				'Request is over your Gateway credits limit for trial plan',
+			);
+			expect(getByTestId('node-error-description')).toHaveTextContent(
+				'This execution was estimated to cost over the $0.50 limit. Upgrade to a paid plan, or use your own credential.',
+			);
+
+			await userEvent.click(getByTestId('node-error-view-ai-gateway-upgrade-button'));
+
+			expect(uiStore.openModalWithData).toHaveBeenCalledWith({
+				name: AI_GATEWAY_TOP_UP_MODAL_KEY,
+				data: { variant: 'requestLimit' },
+			});
+		});
+
+		it('names the failed sub-node and shows the limit text for sub-node errors', () => {
+			const subNodeError = {
+				...gatewayLimitError(),
+				name: 'NodeOperationError',
+				functionality: 'configuration-node',
+			} as NodeError;
+
+			const { getByTestId } = renderComponent({ props: { error: subNodeError } });
+
+			expect(getByTestId('node-error-message')).toHaveTextContent('Error in sub-node');
+			expect(getByTestId('node-error-description')).toHaveTextContent(
+				'This execution was estimated to cost over the $0.50 limit.',
+			);
+			expect(getByTestId('node-error-view-open-node-button')).toBeInTheDocument();
+			expect(getByTestId('node-error-view-ai-gateway-upgrade-button')).toBeInTheDocument();
+		});
+
+		it('hides the Upgrade button for other errors', () => {
+			const { queryByTestId } = renderComponent({ props: { error } });
+
+			expect(queryByTestId('node-error-view-ai-gateway-upgrade-button')).not.toBeInTheDocument();
 		});
 	});
 });

@@ -1,30 +1,31 @@
+import { AGENT_BUILDER_TOOL_NAMES } from '@n8n/api-types';
+
 /**
  * Tool names used by the agent builder. Centralised so tool implementations,
  * prompts, and tests can't drift on string typos.
  *
- * The interactive tools (`ask_credential`, `ask_embedding_credential`,
- * `ask_questions`, `configure_channel`) are NOT listed here — their names live
- * in `@n8n/api-types` (`agent-builder-interactive.ts` / `agents/agent-interaction.schema.ts`)
- * alongside the suspend/resume schemas they share with instance AI's FE cards.
+ * The values come from `AGENT_BUILDER_TOOL_NAMES` in `@n8n/api-types`. When you
+ * rename a tool, add the former name to `LEGACY_BUILDER_TOOL_NAMES` there so
+ * persisted checkpoints still resolve.
+ *
+ * The interactive `CONFIGURE_CHANNEL_TOOL_NAME` tool is NOT listed here. It
+ * lives in `@n8n/api-types` (`agents/agent-interaction.schema.ts`) alongside the suspend/resume schemas it shares with instance AI's FE cards.
  */
 export const BUILDER_TOOLS = {
-	READ_CONFIG: 'read_config',
-	// WRITE_CONFIG / PATCH_CONFIG values must match `CONFIG_MUTATION_TOOL_NAMES`
-	// in `@n8n/api-types` (agents/agent-interaction.schema.ts).
-	WRITE_CONFIG: 'write_config',
-	PATCH_CONFIG: 'patch_config',
-	BUILD_CUSTOM_TOOL: 'build_custom_tool',
-	CREATE_SKILL: 'create_skill',
-	CREATE_TASK: 'create_task',
-	GET_RESOURCE_LOCATOR_OPTIONS: 'get_resource_locator_options',
-	LIST_INTEGRATION_TYPES: 'list_integration_types',
-	LIST_SUB_AGENTS: 'list_sub_agents',
-	RESOLVE_LLM: 'resolve_llm',
-	SEARCH_MCP_SERVERS: 'search_mcp_servers',
-	VERIFY_MCP_SERVER: 'verify_mcp_server',
+	WRITE_CONFIG: AGENT_BUILDER_TOOL_NAMES.WRITE_CONFIG,
+	PATCH_CONFIG: AGENT_BUILDER_TOOL_NAMES.PATCH_CONFIG,
+	BUILD_CUSTOM_TOOL: AGENT_BUILDER_TOOL_NAMES.BUILD_CUSTOM_TOOL,
+	CREATE_SKILLS: AGENT_BUILDER_TOOL_NAMES.CREATE_SKILLS,
+	UPDATE_SKILL: AGENT_BUILDER_TOOL_NAMES.UPDATE_SKILL,
+	CREATE_TASKS: AGENT_BUILDER_TOOL_NAMES.CREATE_TASKS,
+	UPDATE_TASK: AGENT_BUILDER_TOOL_NAMES.UPDATE_TASK,
+	FINISH_SETUP: AGENT_BUILDER_TOOL_NAMES.FINISH_SETUP,
+	CALL_AGENT: AGENT_BUILDER_TOOL_NAMES.CALL_AGENT,
+	PUBLISH_AGENT: AGENT_BUILDER_TOOL_NAMES.PUBLISH_AGENT,
+	UNPUBLISH_AGENT: AGENT_BUILDER_TOOL_NAMES.UNPUBLISH_AGENT,
+	RESOLVE_LLM: AGENT_BUILDER_TOOL_NAMES.RESOLVE_LLM,
+	VERIFY_MCP_SERVER: AGENT_BUILDER_TOOL_NAMES.VERIFY_MCP_SERVER,
 } as const;
-
-export type BuilderToolName = (typeof BUILDER_TOOLS)[keyof typeof BUILDER_TOOLS];
 
 /** Thread-id prefix scoping the test-chat surface of an agent. */
 export const AGENT_THREAD_PREFIX = {

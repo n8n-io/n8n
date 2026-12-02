@@ -7,7 +7,8 @@ import type {
 	IDataObject,
 	INodeInputConfiguration,
 } from 'n8n-workflow';
-import { NodeConnectionTypes, sleep } from 'n8n-workflow';
+import { sleep } from '@n8n/utils/sleep';
+import { NodeConnectionTypes } from 'n8n-workflow';
 
 import { getBatchingOptionFields, getTemplateNoticeField } from '@n8n/ai-utilities';
 
@@ -57,9 +58,9 @@ export class ChainSummarizationV2 implements INodeType {
 		this.description = {
 			...baseDescription,
 			version: [2, 2.1],
+			iconColor: 'gray',
 			defaults: {
 				name: 'Summarization Chain',
-				color: '#909298',
 			},
 
 			inputs: `={{ ((parameter) => { ${getInputs.toString()}; return getInputs(parameter) })($parameter) }}`,

@@ -1,17 +1,65 @@
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
-import type { INode } from 'n8n-workflow';
+import { isMcpAiGatewayAuthentication, type INode } from 'n8n-workflow';
 import type { AiGatewayConfigDto, AiGatewayUsageEntry } from '@n8n/api-types';
 import { STORES } from '@n8n/stores';
 import { useRootStore } from '@n8n/stores/useRootStore';
-
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import {
 	getGatewayConfig,
 	getGatewayWallet,
 	getGatewayUsage,
 } from '@/features/ai/assistant/assistant.api';
+import { TIME } from '@/app/constants';
 
 const OPERATION_ONLY = '__operation_only__';
+
+function hasNestedProperty(value: unknown, key: string): boolean {
+	if (Array.isArray(value)) return value.some((item) => hasNestedProperty(item, key));
+	if (value === null || typeof value !== 'object') return false;
+
+	if (Object.prototype.hasOwnProperty.call(value, key)) return true;
+	return Object.values(value).some((item) => hasNestedProperty(item, key));
+}
+
+// The balance is shown in passive spots (sidebar pill, model selectors, node
+// creator) that each fetch on mount, so it gets re-requested constantly during a
+// building session. Serve a recently fetched balance from cache; callers that need
+// an up-to-date figure (e.g. after a run consumes credits) pass `{ force: true }`.
+const WALLET_CACHE_TTL_MS = TIME.MINUTE;
+
+/**
+ * Wraps a fetcher so concurrent callers share one request (single-flight) and
+ * results are reused within `ttlMs`. `force` bypasses the cache; a forced call
+ * won't reuse an in-flight *unforced* request (which may predate the event it
+ * cares about), but forced calls coalesce with each other. A failed fetch clears
+ * the cache so the next call retries instead of serving a stale value.
+ */
+function createCachedFetch<T>(fetcher: () => Promise<T>, ttlMs: number) {
+	let inFlight: { promise: Promise<T>; forced: boolean } | null = null;
+	let cached: { value: T; at: number } | null = null;
+
+	return async function fetch({ force = false } = {}): Promise<T> {
+		if (!force && cached && Date.now() - cached.at < ttlMs) return cached.value;
+		if (force && inFlight && !inFlight.forced) await inFlight.promise.catch(() => {});
+		if (!inFlight) {
+			const promise = (async () => {
+				try {
+					const value = await fetcher();
+					cached = { value, at: Date.now() };
+					return value;
+				} catch (error) {
+					cached = null;
+					throw error;
+				} finally {
+					inFlight = null;
+				}
+			})();
+			inFlight = { promise, forced: force };
+		}
+		return await inFlight.promise;
+	};
+}
 
 function toError(e: unknown): Error {
 	return e instanceof Error ? e : new Error(String(e));
@@ -22,31 +70,77 @@ function toError(e: unknown): Error {
 export const stripToolSuffix = (nodeName: string) =>
 	nodeName.replace(/HitlTool$/, '').replace(/Tool$/, '');
 
+/** Free credits until we know they topped up or the balance is gone. */
+export function usesFreeCreditsLabel(
+	hasEverToppedUp: boolean | undefined,
+	balance: number | undefined,
+): boolean {
+	return hasEverToppedUp !== true && (balance === undefined || balance > 0);
+}
+
+// On trial and free plans, the gateway hides the premium models of these nodes.
+const PREMIUM_MODEL_NODE_TYPES = new Set([
+	'@n8n/n8n-nodes-langchain.openAi',
+	'@n8n/n8n-nodes-langchain.anthropic',
+	'@n8n/n8n-nodes-langchain.googleGemini',
+	'@n8n/n8n-nodes-langchain.lmChatOpenAi',
+	'@n8n/n8n-nodes-langchain.lmChatAnthropic',
+	'@n8n/n8n-nodes-langchain.lmChatGoogleGemini',
+	'@n8n/n8n-nodes-langchain.lmOpenAi',
+	'@n8n/n8n-nodes-langchain.openAiAssistant',
+]);
+
 export const useAiGatewayStore = defineStore(STORES.AI_GATEWAY, () => {
 	const rootStore = useRootStore();
+	const settingsStore = useSettingsStore();
+
+	const isTrialOrFreePlan = computed(() => {
+		const planGroup = settingsStore.settings.license?.planGroup;
+		return planGroup === 'trial' || planGroup === 'free';
+	});
 
 	const config = ref<AiGatewayConfigDto | null>(null);
 	const balance = ref<number | undefined>(undefined);
 	const budget = ref<number | undefined>(undefined);
+	const hasEverToppedUp = ref<boolean | undefined>(undefined);
+	const creditsLabelKey = computed((): 'generic.freeCredits' | 'generic.n8nCredits' =>
+		usesFreeCreditsLabel(hasEverToppedUp.value, balance.value)
+			? 'generic.freeCredits'
+			: 'generic.n8nCredits',
+	);
 	const usageEntries = ref<AiGatewayUsageEntry[]>([]);
 	const usageTotal = ref<number>(0);
 	const fetchError = ref<Error | null>(null);
 
+	// Every model selector fetches on mount, so several can be in flight before the
+	// first response lands. Share the promise rather than firing one request each.
+	let configFetch: Promise<void> | null = null;
+	const fetchWalletData = createCachedFetch(
+		async () => await getGatewayWallet(rootStore.restApiContext),
+		WALLET_CACHE_TTL_MS,
+	);
+
 	async function fetchConfig(): Promise<void> {
 		if (config.value !== null) return;
-		try {
-			config.value = await getGatewayConfig(rootStore.restApiContext);
-			fetchError.value = null;
-		} catch (error) {
-			fetchError.value = toError(error);
-		}
+		configFetch ??= (async () => {
+			try {
+				config.value = await getGatewayConfig(rootStore.restApiContext);
+				fetchError.value = null;
+			} catch (error) {
+				fetchError.value = toError(error);
+			} finally {
+				configFetch = null;
+			}
+		})();
+		await configFetch;
 	}
 
-	async function fetchWallet(): Promise<void> {
+	async function fetchWallet(options?: { force?: boolean }): Promise<void> {
 		try {
-			const data = await getGatewayWallet(rootStore.restApiContext);
+			const data = await fetchWalletData(options);
 			balance.value = data.balance;
 			budget.value = data.budget;
+			hasEverToppedUp.value = data.hasEverToppedUp;
 			fetchError.value = null;
 		} catch (error) {
 			fetchError.value = toError(error);
@@ -76,11 +170,28 @@ export const useAiGatewayStore = defineStore(STORES.AI_GATEWAY, () => {
 	}
 
 	function isNodeSupported(nodeName: string): boolean {
-		return config.value?.nodes.includes(nodeName) ?? false;
+		if (!config.value) return false;
+		return (
+			config.value.nodes.includes(nodeName) ||
+			config.value.nodes.includes(stripToolSuffix(nodeName))
+		);
 	}
 
 	function isCredentialTypeSupported(credentialType: string): boolean {
+		// Registry MCP servers generate these types only for a server the AI Gateway lists.
+		if (isMcpAiGatewayAuthentication(credentialType)) return true;
 		return config.value?.credentialTypes.includes(credentialType) ?? false;
+	}
+
+	/**
+	 * Whether the gateway holds a provider config for this credential type, i.e.
+	 * whether it can actually mint a managed credential for it. Narrower than
+	 * {@link isCredentialTypeSupported}, which lists every credential type the
+	 * gateway serves for any node — use this one to gate model providers, so the
+	 * offer matches what the backend will accept.
+	 */
+	function canServeCredentialType(credentialType: string): boolean {
+		return config.value?.providerConfig?.[credentialType] !== undefined;
 	}
 
 	/**
@@ -120,9 +231,46 @@ export const useAiGatewayStore = defineStore(STORES.AI_GATEWAY, () => {
 		return typeVersion >= minVersion;
 	}
 
+	/** Checks whether AI Gateway can replace the node's custom credential. */
+	function isNodeEligible(
+		node: Pick<INode, 'type' | 'typeVersion' | 'parameters'>,
+		credentialType: string,
+		resolvedParameters: Record<string, unknown> = node.parameters,
+	): boolean {
+		if (!config.value || !isNodeSupported(node.type)) return false;
+		if (!isCredentialTypeSupported(credentialType)) return false;
+		if (!isNodeTypeVersionSupported(node.type, node.typeVersion)) return false;
+
+		const nodeKey = config.value.nodes.includes(node.type) ? node.type : stripToolSuffix(node.type);
+		const hiddenProperties = config.value.hiddenNodeProperties?.[nodeKey];
+		if (hiddenProperties?.some((property) => hasNestedProperty(node.parameters, property))) {
+			return false;
+		}
+
+		const supportedActions = config.value.supportedActions?.[nodeKey];
+		if (!supportedActions) return true;
+
+		const resource =
+			typeof resolvedParameters.resource === 'string'
+				? resolvedParameters.resource
+				: OPERATION_ONLY;
+		const operation =
+			typeof resolvedParameters.operation === 'string' ? resolvedParameters.operation : undefined;
+
+		return operation !== undefined && supportedActions[resource]?.includes(operation) === true;
+	}
+
 	function hasGatewayManagedCredential(node: INode | null): node is INode {
 		if (!node?.credentials) return false;
 		return Object.values(node.credentials).some((cred) => cred.__aiGatewayManaged === true);
+	}
+
+	function hasHiddenPremiumModels(node: INode | null): boolean {
+		return (
+			isTrialOrFreePlan.value &&
+			hasGatewayManagedCredential(node) &&
+			PREMIUM_MODEL_NODE_TYPES.has(stripToolSuffix(node.type))
+		);
 	}
 
 	function isNodePropertyHidden(node: INode | null, propertyName: string): boolean {
@@ -169,6 +317,8 @@ export const useAiGatewayStore = defineStore(STORES.AI_GATEWAY, () => {
 		config,
 		balance,
 		budget,
+		hasEverToppedUp,
+		creditsLabelKey,
 		usageEntries,
 		usageTotal,
 		fetchError,
@@ -177,10 +327,14 @@ export const useAiGatewayStore = defineStore(STORES.AI_GATEWAY, () => {
 		fetchUsage,
 		fetchMoreUsage,
 		isNodeSupported,
+		isNodeEligible,
 		isNodeTypeVersionSupported,
 		isCredentialTypeSupported,
+		canServeCredentialType,
 		isActionSupported,
 		isActionOptionVisible,
 		isNodePropertyHidden,
+		hasGatewayManagedCredential,
+		hasHiddenPremiumModels,
 	};
 });

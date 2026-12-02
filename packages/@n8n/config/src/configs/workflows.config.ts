@@ -2,10 +2,13 @@ import { Time } from '@n8n/constants';
 import { z } from 'zod';
 
 import { Config, Env } from '../decorators';
-import { positiveIntSchema } from '../schemas';
+import { concurrencyLimitSchema, positiveIntSchema } from '../schemas';
 
 const callerPolicySchema = z.enum(['any', 'none', 'workflowsFromAList', 'workflowsFromSameOwner']);
 type CallerPolicy = z.infer<typeof callerPolicySchema>;
+
+// Bounded so lease-derived timeouts stay far below Node's max timer delay (~24.8 days).
+const outboxLeaseSecondsSchema = positiveIntSchema.max(Time.days.toSeconds);
 
 @Config
 export class WorkflowsConfig {
@@ -25,17 +28,18 @@ export class WorkflowsConfig {
 	@Env('N8N_WORKFLOW_INDEX_BATCH_SIZE')
 	indexingBatchSize: number = 10;
 
-	/** Whether to use the workflow publication service. Still under development. */
+	/** Whether to use the workflow publication service. */
 	@Env('N8N_USE_WORKFLOW_PUBLICATION_SERVICE')
-	useWorkflowPublicationService: boolean = false;
+	useWorkflowPublicationService: boolean = true;
 
 	/** Interval in milliseconds between polls of the workflow publication outbox on the leader. */
 	@Env('N8N_WORKFLOW_PUBLICATION_OUTBOX_POLL_INTERVAL_MS')
 	publicationOutboxPollIntervalMs: number = 15 * Time.seconds.toMilliseconds;
 
 	/** Seconds after which an `in_progress` workflow publication outbox record
-	 *  is considered stale (its leader likely died) and may be reclaimed by a poll cycle. */
-	@Env('N8N_WORKFLOW_PUBLICATION_OUTBOX_LEASE_SECONDS')
+	 *  is considered stale (its leader likely died) and may be reclaimed by a poll cycle.
+	 *  Must be at most one day. */
+	@Env('N8N_WORKFLOW_PUBLICATION_OUTBOX_LEASE_SECONDS', outboxLeaseSecondsSchema)
 	publicationOutboxLeaseSeconds: number = 2 * Time.minutes.toSeconds;
 
 	/** Number of workflow publication outbox records the leader processes in parallel per drain. */
@@ -63,7 +67,19 @@ export class WorkflowsConfig {
 	@Env('N8N_WORKFLOW_PUBLICATION_RECONCILE_INTERVAL_SECONDS', positiveIntSchema)
 	publicationReconcileIntervalSeconds: number = 10;
 
+	/** Maximum number of workflow executions that tools of custom MCP servers can run at the same time in each main process. An execution counts until it finishes or reaches a Wait node. Tool calls above the limit fail until a slot frees up. Set to -1 to remove the limit. */
+	@Env('N8N_CALLABLE_WORKFLOW_MAX_CONCURRENT_RUNS', concurrencyLimitSchema)
+	callableMaxConcurrentRuns: number = 20;
+
 	/** Whether to disable automatic workflow saving in the editor */
 	@Env('N8N_WORKFLOWS_AUTOSAVE_DISABLED')
 	autosaveDisabled: boolean = false;
+
+	/** Force-enables groups that hold a trigger. `false` falls back to PostHog. */
+	@Env('N8N_WORKFLOWS_GROUPS_WITH_TRIGGERS_ENABLED')
+	groupsWithTriggersEnabled: boolean = false;
+
+	/** Force-enables groups with several entry and exit nodes. `false` falls back to PostHog. */
+	@Env('N8N_WORKFLOWS_GROUPS_WITH_MANY_BOUNDARIES_ENABLED')
+	groupsWithManyBoundariesEnabled: boolean = false;
 }

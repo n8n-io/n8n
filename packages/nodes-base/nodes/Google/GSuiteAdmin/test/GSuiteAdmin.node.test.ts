@@ -1,5 +1,5 @@
 import type { ILoadOptionsFunctions, IExecuteFunctions } from 'n8n-workflow';
-import { NodeOperationError } from 'n8n-workflow';
+import { NodeOperationError, requestPath } from 'n8n-workflow';
 import nock from 'nock';
 
 import { returnData } from '../../../E2eTest/mock';
@@ -102,9 +102,17 @@ describe('GSuiteAdmin Node - loadOptions', () => {
 
 			const result = await node.methods.loadOptions.getOrgUnits.call(mockThis);
 			expect(result).toEqual([
+				{ name: '/', value: '/' },
 				{ name: 'Engineering', value: '/engineering' },
 				{ name: 'HR', value: '/hr' },
 			]);
+		});
+
+		it('should return only the root unit when the response has no organizational units', async () => {
+			(googleApiRequest as Mock).mockResolvedValue({ kind: 'admin#directory#orgUnits' });
+
+			const result = await node.methods.loadOptions.getOrgUnits.call(mockThis);
+			expect(result).toEqual([{ name: '/', value: '/' }]);
 		});
 	});
 });
@@ -366,7 +374,7 @@ describe('GSuiteAdmin Node - user:create logic', () => {
 
 		expect(mockCall).toHaveBeenCalledWith(
 			'POST',
-			'/directory/v1/users',
+			requestPath`/directory/v1/users`,
 			expect.objectContaining({
 				changePasswordAtNextLogin: true,
 				password: 'SecurePassword123!',
@@ -424,7 +432,7 @@ describe('GSuiteAdmin Node - user:create logic', () => {
 
 		expect(mockCall).toHaveBeenCalledWith(
 			'POST',
-			'/directory/v1/users',
+			requestPath`/directory/v1/users`,
 			expect.objectContaining({
 				changePasswordAtNextLogin: false,
 				password: 'AnotherPassword456!',
@@ -475,7 +483,7 @@ describe('GSuiteAdmin Node - user:create logic', () => {
 
 		expect(mockCall).toHaveBeenCalledWith(
 			'POST',
-			'/directory/v1/users',
+			requestPath`/directory/v1/users`,
 			{
 				name: { familyName: 'Johnson', givenName: 'Bob' },
 				password: 'Password789!',
@@ -557,7 +565,7 @@ describe('GSuiteAdmin Node - user:create logic', () => {
 
 		expect(mockCall).toHaveBeenCalledWith(
 			'POST',
-			'/directory/v1/users',
+			requestPath`/directory/v1/users`,
 			{
 				name: { familyName: 'Johnson', givenName: 'Bob' },
 				password: 'Password789!',
@@ -642,6 +650,48 @@ describe('GSuiteAdmin Node - user:update logic', () => {
 		});
 	});
 
+	it('should include suspended set to false in update operation', async () => {
+		const mockCall = vi.fn().mockResolvedValue({ id: 'user-id-123', suspended: false });
+		(googleApiRequest as Mock).mockImplementation(mockCall);
+
+		const mockContext = {
+			getNode: () => ({ name: 'GSuiteAdmin' }),
+			getNodeParameter: vi.fn((paramName: string) => {
+				switch (paramName) {
+					case 'resource':
+						return 'user';
+					case 'operation':
+						return 'update';
+					case 'userId':
+						return 'user-id-123';
+					case 'updateFields':
+						return {
+							suspendUi: false,
+						};
+					default:
+						return undefined;
+				}
+			}),
+			helpers: {
+				returnJsonArray: (data: unknown) => [data],
+				constructExecutionMetaData: (data: unknown) => data,
+			},
+			continueOnFail: () => false,
+			getInputData: () => [{ json: {} }],
+		} as unknown as IExecuteFunctions;
+
+		await new GSuiteAdmin().execute.call(mockContext);
+
+		expect(mockCall).toHaveBeenCalledWith(
+			'PUT',
+			requestPath`/directory/v1/users/user-id-123`,
+			{
+				suspended: false,
+			},
+			{},
+		);
+	});
+
 	it('should include password and changePasswordAtNextLogin in update operation', async () => {
 		const mockCall = vi.fn().mockResolvedValue({ id: 'user-id-456', success: true });
 		(googleApiRequest as Mock).mockImplementation(mockCall);
@@ -677,7 +727,7 @@ describe('GSuiteAdmin Node - user:update logic', () => {
 
 		expect(mockCall).toHaveBeenCalledWith(
 			'PUT',
-			'/directory/v1/users/user-id-456',
+			requestPath`/directory/v1/users/user-id-456`,
 			expect.objectContaining({
 				password: 'NewSecurePassword123!',
 				changePasswordAtNextLogin: true,
@@ -721,7 +771,7 @@ describe('GSuiteAdmin Node - user:update logic', () => {
 
 		expect(mockCall).toHaveBeenCalledWith(
 			'PUT',
-			'/directory/v1/users/user-id-999',
+			requestPath`/directory/v1/users/user-id-999`,
 			expect.objectContaining({
 				password: 'TestPassword!',
 				changePasswordAtNextLogin: false,
@@ -847,7 +897,7 @@ describe('GSuiteAdmin Node - user:update logic', () => {
 
 		expect(mockCall).toHaveBeenCalledWith(
 			'PUT',
-			'/directory/v1/users/user-id-123',
+			requestPath`/directory/v1/users/user-id-123`,
 			{
 				customSchemas: {
 					validSchema: {

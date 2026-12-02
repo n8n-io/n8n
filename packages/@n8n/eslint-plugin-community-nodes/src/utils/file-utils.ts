@@ -1,3 +1,4 @@
+import { isRecord } from '@n8n/utils/is-record';
 import type { TSESTree } from '@typescript-eslint/typescript-estree';
 import { parse, simpleTraverse, AST_NODE_TYPES } from '@typescript-eslint/typescript-estree';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
@@ -69,21 +70,37 @@ interface PackageJsonN8n {
 	[key: string]: unknown;
 }
 
-function isValidPackageJson(obj: unknown): obj is { n8n?: PackageJsonN8n } {
-	return typeof obj === 'object' && obj !== null;
+export function readJsonObject(filePath: string): Record<string, unknown> | null {
+	try {
+		const parsed: unknown = JSON.parse(readFileSync(filePath, 'utf8'));
+		return isRecord(parsed) ? parsed : null;
+	} catch {
+		return null;
+	}
 }
 
-function readPackageJsonN8n(packageJsonPath: string): PackageJsonN8n {
-	try {
-		const content = readFileSync(packageJsonPath, 'utf8');
-		const parsed: unknown = JSON.parse(content);
-		if (isValidPackageJson(parsed)) {
-			return parsed.n8n ?? {};
-		}
-		return {};
-	} catch {
-		return {};
+export function readPackageJsonN8n(packageJsonPath: string): PackageJsonN8n {
+	const parsed = readJsonObject(packageJsonPath);
+	if (parsed) {
+		const n8n = parsed.n8n;
+		return typeof n8n === 'object' && n8n !== null ? (n8n as PackageJsonN8n) : {};
 	}
+	return {};
+}
+
+/**
+ * Returns the set of package names listed under `devDependencies` in the given
+ * package.json. Dev dependencies are never installed at runtime on n8n Cloud
+ * (only the built `dist/` is shipped), so importing them is not a runtime
+ * dependency concern and is permitted by `no-restricted-imports`.
+ */
+export function readPackageJsonDevDependencies(packageJsonPath: string | null): Set<string> {
+	if (!packageJsonPath) return new Set();
+	const parsed = readJsonObject(packageJsonPath);
+	if (!parsed) return new Set();
+	const devDeps = parsed.devDependencies;
+	if (typeof devDeps !== 'object' || devDeps === null) return new Set();
+	return new Set(Object.keys(devDeps));
 }
 
 function resolveN8nFilePaths(packageJsonPath: string, filePaths: string[]): string[] {
@@ -100,6 +117,39 @@ function resolveN8nFilePaths(packageJsonPath: string, filePaths: string[]): stri
 	}
 
 	return resolvedFiles;
+}
+
+export interface RegisteredFile {
+	/** The path as written in "n8n.nodes" or "n8n.credentials", e.g. `dist/nodes/Foo/Foo.node.js`. */
+	registeredPath: string;
+	/** Absolute path of the file that was found on disk for it. */
+	filePath: string;
+}
+
+/**
+ * Resolves every entry of "n8n.nodes" and "n8n.credentials" to a file on disk.
+ * A published package ships the registered (compiled) file itself, while a
+ * source checkout only has the TypeScript source, so the registered path is
+ * tried first and its source second. Entries found in neither form are skipped.
+ */
+export function readPackageJsonRegisteredFiles(packageJsonPath: string): RegisteredFile[] {
+	const n8nConfig = readPackageJsonN8n(packageJsonPath);
+	const packageDir = dirname(packageJsonPath);
+	const registeredPaths = [...(n8nConfig.nodes ?? []), ...(n8nConfig.credentials ?? [])];
+	const registeredFiles: RegisteredFile[] = [];
+
+	for (const registeredPath of registeredPaths) {
+		const sourcePath = registeredPath.replace(/^dist\//, '').replace(/\.js$/, '.ts');
+		const filePath = [registeredPath, sourcePath]
+			.map((candidate) => safeJoinPath(packageDir, candidate))
+			.find((candidate) => existsSync(candidate));
+
+		if (filePath) {
+			registeredFiles.push({ registeredPath, filePath });
+		}
+	}
+
+	return registeredFiles;
 }
 
 export function readPackageJsonCredentials(packageJsonPath: string): Set<string> {
@@ -217,6 +267,29 @@ export function findNodeSourceFilesOnDisk(packageJsonPath: string): string[] {
 	return findFilesRecursively(nodesDir, (fileName) => fileName.endsWith('.node.ts'));
 }
 
+/**
+ * Recursively finds files matching `matches` within the given subdirectories of
+ * the package (relative to its `package.json`). Missing subdirectories are
+ * skipped. Returns absolute paths.
+ */
+export function findFilesInPackageDirs(
+	packageJsonPath: string,
+	dirs: string[],
+	matches: (fileName: string) => boolean,
+): string[] {
+	const packageDir = dirname(packageJsonPath);
+	const results: string[] = [];
+
+	for (const dir of dirs) {
+		const fullPath = safeJoinPath(packageDir, dir);
+		if (existsSync(fullPath)) {
+			results.push(...findFilesRecursively(fullPath, matches));
+		}
+	}
+
+	return results;
+}
+
 export function areAllCredentialUsagesTestedByNodes(
 	credentialName: string,
 	packageDir: string,
@@ -257,10 +330,7 @@ function checkCredentialUsageInFile(
 			enter(node: TSESTree.Node) {
 				if (node.type === AST_NODE_TYPES.ClassDeclaration && isNodeTypeClass(node)) {
 					const descriptionProperty = findClassProperty(node, 'description');
-					if (
-						!descriptionProperty?.value ||
-						descriptionProperty.value.type !== AST_NODE_TYPES.ObjectExpression
-					) {
+					if (descriptionProperty?.value?.type !== AST_NODE_TYPES.ObjectExpression) {
 						return;
 					}
 

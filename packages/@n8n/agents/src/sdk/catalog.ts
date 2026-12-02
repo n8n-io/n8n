@@ -1,3 +1,6 @@
+import { splitModelId } from '@n8n/ai-utilities/agent-config';
+import { z } from 'zod';
+
 const MODELS_DEV_URL = 'https://models.dev/api.json';
 
 const MODELS_DEV_PROVIDER_ALIASES: Record<string, string> = {
@@ -9,6 +12,7 @@ const MODELS_DEV_PROVIDER_ALIASES: Record<string, string> = {
 const AGENT_PROVIDER_NAMES: Record<string, string> = {
 	'aws-bedrock': 'AWS Bedrock',
 	'azure-openai': 'Azure OpenAI',
+	'google-vertex-anthropic': 'Google Vertex Anthropic',
 };
 
 /** Cost per million tokens. */
@@ -31,22 +35,53 @@ export interface ModelLimits {
 	output?: number;
 }
 
+/** Input and output types supported by a model. */
+export interface ModelModalities {
+	/** Supported input types. */
+	input?: string[];
+	/** Supported output types. */
+	output?: string[];
+}
+
 /** Information about a single model. */
 export interface ModelInfo {
-	/** Model ID (e.g. 'claude-sonnet-4-5'). */
+	/** Model ID (e.g. 'claude-sonnet-5-5'). */
 	id: string;
-	/** Human-readable name (e.g. 'Claude Sonnet 4.5'). */
+	/** Human-readable name (e.g. 'Claude Sonnet 5.5'). */
 	name: string;
+	/** AI SDK package selected by the model or its parent provider. */
+	sdk?: string;
 	/** Release date in ISO date format when available from models.dev. */
 	releaseDate?: string;
-	/** Whether the model supports reasoning / thinking. */
-	reasoning: boolean;
+	/** Model family reported by models.dev (e.g. 'gpt-mini'). */
+	family?: string;
+	/** Lifecycle status reported by the catalog, such as alpha or beta. */
+	status?: string;
+	/** Whether the model supports reasoning / thinking, when reported by models.dev. */
+	reasoning?: boolean;
+	/**
+	 * Whether the model accepts a temperature sampling parameter, when
+	 * reported by models.dev. Reasoning-family models typically report false.
+	 */
+	temperature?: boolean;
 	/** Whether the model supports tool calling. */
 	toolCall: boolean;
+	/** Whether the catalog supplied tool-call support. Keeps the legacy false default intact. */
+	toolCallKnown?: boolean;
+	/** Input and output types supported by the model. */
+	modalities?: ModelModalities;
 	/** Cost per million tokens. */
 	cost?: ModelCost;
 	/** Token limits. */
 	limits?: ModelLimits;
+}
+
+/** What models.dev reports about a deprecated model. */
+export interface DeprecatedModelInfo {
+	/** Model family (e.g. 'gpt-mini'). */
+	family?: string;
+	/** Whether the model accepts a temperature sampling parameter. */
+	temperature?: boolean;
 }
 
 /** Information about a provider. */
@@ -55,29 +90,62 @@ export interface ProviderInfo {
 	id: string;
 	/** Human-readable name (e.g. 'Anthropic'). */
 	name: string;
-	/** Available models keyed by model ID. */
+	/** Available (non-deprecated) models keyed by model ID. */
 	models: Record<string, ModelInfo>;
+	/**
+	 * Model IDs models.dev marks as deprecated for this provider. Kept out of
+	 * `models` so existing consumers never offer them, but exposed so callers
+	 * can tell deprecated IDs from merely-absent ones. Instance AI validation
+	 * gives deprecated IDs an informational warning that does not block a save.
+	 */
+	deprecatedModelIds?: string[];
+	/** What models.dev reports about each deprecated model ID, keyed by that ID. */
+	deprecatedModels?: Record<string, DeprecatedModelInfo>;
 }
 
 /** The full catalog of providers and their models. */
 export type ProviderCatalog = Record<string, ProviderInfo>;
 
-interface ModelsDevModel {
-	id: string;
-	name: string;
-	release_date?: string;
-	reasoning?: boolean;
-	tool_call?: boolean;
-	status?: string;
-	cost?: { input?: number; output?: number; cache_read?: number; cache_write?: number };
-	limit?: { context?: number; output?: number };
-}
+const modelsDevModelSchema = z.object({
+	id: z.string().min(1),
+	name: z.string().min(1),
+	provider: z.object({ npm: z.string().optional() }).optional(),
+	release_date: z.string().optional(),
+	family: z.string().optional(),
+	reasoning: z.boolean().optional(),
+	temperature: z.boolean().optional(),
+	tool_call: z.boolean().optional(),
+	status: z.string().optional(),
+	modalities: z
+		.object({
+			input: z.array(z.string()).optional(),
+			output: z.array(z.string()).optional(),
+		})
+		.optional(),
+	cost: z
+		.object({
+			input: z.number().optional(),
+			output: z.number().optional(),
+			cache_read: z.number().optional(),
+			cache_write: z.number().optional(),
+		})
+		.optional(),
+	limit: z
+		.object({
+			context: z.number().optional(),
+			output: z.number().optional(),
+		})
+		.optional(),
+});
 
-interface ModelsDevProvider {
-	id: string;
-	name: string;
-	models?: Record<string, ModelsDevModel>;
-}
+const modelsDevProviderSchema = z.object({
+	id: z.string().min(1),
+	name: z.string().min(1),
+	npm: z.string().optional(),
+	models: z.record(z.string(), z.unknown()).optional(),
+});
+
+const modelsDevCatalogSchema = z.record(z.string(), z.unknown());
 
 function toAgentProviderId(modelsDevProviderId: string): string {
 	return MODELS_DEV_PROVIDER_ALIASES[modelsDevProviderId] ?? modelsDevProviderId;
@@ -120,34 +188,66 @@ function normalizeLatestModelNames(models: Record<string, ModelInfo>): void {
  * ```typescript
  * import { fetchProviderCatalog } from '@n8n/agents';
  *
- * const catalog = await fetchProviderCatalog();
+ * const catalog = await fetchProviderCatalog({ fetch });
  * console.log(Object.keys(catalog)); // ['anthropic', 'openai', ...]
- * console.log(catalog.anthropic.models['claude-sonnet-4-5'].reasoning); // true
+ * console.log(catalog.anthropic.models['claude-sonnet-5-5'].reasoning); // true
  * ```
  */
-export async function fetchProviderCatalog(): Promise<ProviderCatalog> {
-	const response = await fetch(MODELS_DEV_URL);
+export async function fetchProviderCatalog(options: {
+	signal?: AbortSignal;
+	fetch: typeof globalThis.fetch;
+}): Promise<ProviderCatalog> {
+	const response = await options.fetch(MODELS_DEV_URL, { signal: options.signal });
 	if (!response.ok) {
 		throw new Error(`Failed to fetch provider catalog: ${response.statusText}`);
 	}
 
-	const data = (await response.json()) as Record<string, ModelsDevProvider>;
+	const data = modelsDevCatalogSchema.parse(await response.json());
 	const catalog: ProviderCatalog = {};
 
-	for (const [key, provider] of Object.entries(data)) {
+	for (const [key, rawProvider] of Object.entries(data)) {
+		const providerResult = modelsDevProviderSchema.safeParse(rawProvider);
+		if (!providerResult.success) continue;
+		const provider = providerResult.data;
 		if (!provider.models || Object.keys(provider.models).length === 0) continue;
 
+		const providerId = toAgentProviderId(key);
 		const models: Record<string, ModelInfo> = {};
-		for (const [modelId, model] of Object.entries(provider.models)) {
-			// Deprecated models still 404 at call time when the provider retires
-			// them, so never offer them.
-			if (model.status === 'deprecated') continue;
+		const deprecatedModelIds = new Set<string>(catalog[providerId]?.deprecatedModelIds);
+		const deprecatedModels: Record<string, DeprecatedModelInfo> = {
+			...catalog[providerId]?.deprecatedModels,
+		};
+		for (const [modelId, rawModel] of Object.entries(provider.models)) {
+			const modelResult = modelsDevModelSchema.safeParse(rawModel);
+			if (!modelResult.success) continue;
+			const model = modelResult.data;
+			// Never offer deprecated models in `models`. Record the id, the family
+			// and temperature support, so validation can warn about the model,
+			// name newer ones, and still check its parameters.
+			if (model.status === 'deprecated') {
+				const info: DeprecatedModelInfo = {
+					...(model.family !== undefined && { family: model.family }),
+					...(model.temperature !== undefined && { temperature: model.temperature }),
+				};
+				for (const id of [modelId, model.id]) {
+					deprecatedModelIds.add(id);
+					deprecatedModels[id] = info;
+				}
+				continue;
+			}
+			const sdk = model.provider?.npm ?? provider.npm;
 			const info: ModelInfo = {
 				id: model.id,
 				name: model.name,
+				...(sdk !== undefined && { sdk }),
 				...(model.release_date !== undefined && { releaseDate: model.release_date }),
-				reasoning: model.reasoning ?? false,
+				...(model.family !== undefined && { family: model.family }),
+				...(model.status !== undefined && { status: model.status }),
+				...(model.reasoning !== undefined && { reasoning: model.reasoning }),
+				...(model.temperature !== undefined && { temperature: model.temperature }),
 				toolCall: model.tool_call ?? false,
+				toolCallKnown: model.tool_call !== undefined,
+				...(model.modalities !== undefined && { modalities: model.modalities }),
 			};
 			if (model.cost?.input !== undefined && model.cost?.output !== undefined) {
 				info.cost = {
@@ -166,9 +266,8 @@ export async function fetchProviderCatalog(): Promise<ProviderCatalog> {
 			models[modelId] = info;
 		}
 
-		if (Object.keys(models).length === 0) continue;
+		if (Object.keys(models).length === 0 && deprecatedModelIds.size === 0) continue;
 
-		const providerId = toAgentProviderId(key);
 		catalog[providerId] = {
 			id: providerId,
 			name: catalog[providerId]?.name ?? AGENT_PROVIDER_NAMES[providerId] ?? provider.name,
@@ -176,6 +275,8 @@ export async function fetchProviderCatalog(): Promise<ProviderCatalog> {
 				...(catalog[providerId]?.models ?? {}),
 				...models,
 			},
+			deprecatedModelIds: Array.from(deprecatedModelIds),
+			deprecatedModels,
 		};
 	}
 
@@ -195,12 +296,16 @@ let catalogFetchPromise: Promise<ProviderCatalog | undefined> | undefined;
  * Get the cached catalog, fetching once if needed.
  * Returns undefined if the fetch fails (offline, timeout, etc.).
  * On failure, clears the in-flight promise so the next call retries.
+ * `fetch` is used only when this call starts the fetch.
  * @internal
  */
-export async function getCachedCatalog(): Promise<ProviderCatalog | undefined> {
+export async function getCachedCatalog(options?: {
+	fetch?: typeof globalThis.fetch;
+}): Promise<ProviderCatalog | undefined> {
 	if (cachedCatalog) return cachedCatalog;
 
-	catalogFetchPromise ??= fetchProviderCatalog()
+	// The runtime falls back to the global `fetch` until `modelFetch` is required.
+	catalogFetchPromise ??= fetchProviderCatalog({ fetch: options?.fetch ?? fetch })
 		.then((c) => {
 			cachedCatalog = c;
 			return c;
@@ -209,7 +314,7 @@ export async function getCachedCatalog(): Promise<ProviderCatalog | undefined> {
 			// Clear so subsequent calls retry
 			catalogFetchPromise = undefined;
 			console.warn(
-				'[agents] Failed to fetch model catalog from models.dev — cost data will be unavailable:',
+				'[agents] Failed to fetch model catalog from models.dev — model metadata will be unavailable:',
 				error instanceof Error ? error.message : error,
 			);
 			return undefined;
@@ -219,18 +324,37 @@ export async function getCachedCatalog(): Promise<ProviderCatalog | undefined> {
 }
 
 /**
- * Look up cost info for a model by its full ID (e.g. 'anthropic/claude-sonnet-4-5').
+ * Look up cost info for a model by its full ID (e.g. 'anthropic/claude-sonnet-5-5').
  * Returns undefined if catalog is unavailable or model not found.
  * @internal
  */
-export async function getModelCost(modelId: string): Promise<ModelCost | undefined> {
-	const catalog = await getCachedCatalog();
+export async function getModelCost(
+	modelId: string,
+	fetch?: typeof globalThis.fetch,
+): Promise<ModelCost | undefined> {
+	const catalog = await getCachedCatalog({ fetch });
 	if (!catalog) return undefined;
 
-	const [provider, ...rest] = modelId.split('/');
-	const modelName = rest.join('/');
+	const { provider, model: modelName } = splitModelId(modelId);
 
 	return catalog[provider]?.models[modelName]?.cost;
+}
+
+/**
+ * Look up a model's context window size by its full ID.
+ * Returns undefined if catalog is unavailable or the model has no limit.
+ * @internal
+ */
+export async function getModelContextWindow(
+	modelId: string,
+	fetch?: typeof globalThis.fetch,
+): Promise<number | undefined> {
+	const catalog = await getCachedCatalog({ fetch });
+	if (!catalog) return undefined;
+
+	const { provider, model: modelName } = splitModelId(modelId);
+
+	return catalog[provider]?.models[modelName]?.limits?.context;
 }
 
 /**

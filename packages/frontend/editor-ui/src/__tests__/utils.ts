@@ -1,43 +1,23 @@
 import { within, waitFor } from '@testing-library/vue';
-import userEvent from '@testing-library/user-event';
+import userEvent, { PointerEventsCheckLevel } from '@testing-library/user-event';
 import type { ISettingsState } from '@/Interface';
-import { UserManagementAuthenticationMethod } from '@/Interface';
-import { defaultSettings } from './defaults';
-import type { Mock } from 'vitest';
-import type { Store, StoreDefinition } from 'pinia';
-import type { ComputedRef } from 'vue';
+import { AuthenticationMethod } from '@n8n/api-types';
+import { defaultSettings, getTooltip } from '@n8n/frontend-test-utils';
 
-/**
- * Retries the given assertion until it passes or the timeout is reached
- *
- * @example
- * await retry(
- *   () => expect(screen.getByText('Hello')).toBeInTheDocument()
- * );
- */
-export const retry = async (assertion: () => void, { interval = 20, timeout = 1000 } = {}) => {
-	return await new Promise((resolve, reject) => {
-		const startTime = Date.now();
-
-		const tryAgain = () => {
-			setTimeout(() => {
-				try {
-					resolve(assertion());
-				} catch (error) {
-					if (Date.now() - startTime > timeout) {
-						reject(error);
-					} else {
-						tryAgain();
-					}
-				}
-			}, interval);
-		};
-
-		tryAgain();
-	});
-};
-
-export const waitAllPromises = async () => await new Promise((resolve) => setTimeout(resolve));
+// `mockedStore`, `retry`, `waitAllPromises`, `useEmitters` and `getTooltip` now live in
+// `@n8n/frontend-test-utils`, so a module package can reach them. They are re-exported rather
+// than codemodded away: `mockedStore` alone has 200+ importers here, and this file stays for the
+// helpers below it that are bound to the shell (`ISettingsState`) or to editor-ui's own DOM.
+export {
+	getTooltip,
+	mockedStore,
+	retry,
+	useEmitters,
+	waitAllPromises,
+	type Emitter,
+	type Emitters,
+	type MockedStore,
+} from '@n8n/frontend-test-utils';
 
 export const SETTINGS_STORE_DEFAULT_STATE: ISettingsState = {
 	initialized: true,
@@ -45,7 +25,7 @@ export const SETTINGS_STORE_DEFAULT_STATE: ISettingsState = {
 	userManagement: {
 		showSetupOnFirstLoad: false,
 		smtpSetup: false,
-		authenticationMethod: UserManagementAuthenticationMethod.Email,
+		authenticationMethod: AuthenticationMethod.Email,
 		quota: defaultSettings.userManagement.quota,
 		passwordMinLength: 8,
 	},
@@ -76,7 +56,17 @@ export const SETTINGS_STORE_DEFAULT_STATE: ISettingsState = {
 };
 
 export const getDropdownItems = async (dropdownTriggerParent: HTMLElement) => {
-	await userEvent.click(within(dropdownTriggerParent).getByRole('combobox'));
+	// The Element Plus menu is portaled onto the body. A dialog sets pointer-events: none
+	// there, and user-event will not open the menu. Restore the body style after the click
+	// so the dialog keeps its modal lock. The menu keeps its own pointer-events so the
+	// returned items stay clickable. Remove both assignments when these controls use Reka.
+	const previousPointerEvents = document.body.style.pointerEvents;
+	document.body.style.pointerEvents = 'auto';
+	try {
+		await userEvent.click(within(dropdownTriggerParent).getByRole('combobox'));
+	} finally {
+		document.body.style.pointerEvents = previousPointerEvents;
+	}
 	const selectTrigger = dropdownTriggerParent.querySelector(
 		'.select-trigger[aria-describedby]',
 	) as HTMLElement;
@@ -85,76 +75,29 @@ export const getDropdownItems = async (dropdownTriggerParent: HTMLElement) => {
 	const selectDropdownId = selectTrigger.getAttribute('aria-describedby');
 	const selectDropdown = document.getElementById(selectDropdownId as string) as HTMLElement;
 	await waitFor(() => expect(selectDropdown).toBeInTheDocument());
+	selectDropdown.style.pointerEvents = 'auto';
 
 	return selectDropdown.querySelectorAll('.el-select-dropdown__item');
+};
+
+/**
+ * Click a teleported select option.
+ *
+ * A modal sets pointer-events: none on the body. The dialog stylesheet sets
+ * pointer-events: auto on .el-popper, so the option receives the click in a
+ * browser. jsdom does not apply that rule, and the pointer-events check rejects
+ * the click.
+ */
+export const clickDropdownItem = async (item: Element) => {
+	await userEvent.click(item, {
+		pointerEventsCheck: PointerEventsCheckLevel.Never,
+	});
 };
 
 export const getSelectedDropdownValue = async (items: NodeListOf<Element>) => {
 	const selectedItem = Array.from(items).find((item) => item.classList.contains('selected'));
 	expect(selectedItem).toBeInTheDocument();
 	return selectedItem?.querySelector('p')?.textContent?.trim();
-};
-
-/**
- * Typescript helper for mocking pinia store actions return value
- *
- * @see https://pinia.vuejs.org/cookbook/testing.html#Mocking-the-returned-value-of-an-action
- */
-export const mockedStore = <TStoreDef extends (...args: never[]) => unknown>(
-	useStore: TStoreDef,
-	...args: Parameters<TStoreDef>
-): TStoreDef extends StoreDefinition<infer Id, infer State, infer Getters, infer Actions>
-	? Store<
-			Id,
-			State,
-			Record<string, never>,
-			{
-				[K in keyof Actions]: Actions[K] extends (...args: infer Args) => infer ReturnT
-					? Mock<(...args: Args) => ReturnT>
-					: Actions[K];
-			}
-		> & {
-			[K in keyof Getters]: Getters[K] extends ComputedRef<infer T> ? T : never;
-		}
-	: ReturnType<TStoreDef> => {
-	// eslint-disable-next-line @typescript-eslint/no-explicit-any
-	return useStore(...args) as any;
-};
-
-export type MockedStore<T extends (...args: never[]) => unknown> = ReturnType<
-	typeof mockedStore<T>
->;
-
-export type Emitter = (event: string, ...args: unknown[]) => void;
-export type Emitters<T extends string> = Record<
-	T,
-	{
-		emit: Emitter;
-	}
->;
-export const useEmitters = <T extends string>() => {
-	const emitters = {} as Emitters<T>;
-	return {
-		emitters,
-		addEmitter: (name: T, emitter: Emitter) => {
-			emitters[name] = { emit: emitter };
-		},
-	};
-};
-
-/**
- * Helper to get the visible tooltip content container.
- * Queries the tooltip by its CSS class which is applied by N8nTooltip component.
- * This is the semantic approach since .n8n-tooltip is the design system class.
- *
- * Usage: const tooltip = getTooltip(); expect(tooltip).toHaveTextContent('...');
- */
-export const getTooltip = () => {
-	const tooltip = document.querySelector('.n8n-tooltip');
-	if (!tooltip) {
-		throw new Error('Unable to find tooltip with class .n8n-tooltip');
-	}
-	return tooltip as HTMLElement;
 };
 
 /**

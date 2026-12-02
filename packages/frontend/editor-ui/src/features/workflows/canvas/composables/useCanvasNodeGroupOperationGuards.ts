@@ -9,14 +9,14 @@ import {
 	useSelectionValidation,
 	type GroupValidationResult,
 } from '@/app/composables/useSelectionValidation';
-import { useToast } from '@/app/composables/useToast';
+import { useToast } from '@n8n/composables/useToast';
 import {
 	createWorkflowDocumentId,
 	useWorkflowDocumentStore,
 } from '@/app/stores/workflowDocument.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useHistoryStore } from '@/app/stores/history.store';
-import { RemoveNodeGroupCommand } from '@/app/models/history';
+import { deleteGroupWithHistory } from '@/features/workflows/canvas/nodeGroups.utils';
 import { useCanvasNodeGroupTelemetry } from './useCanvasNodeGroupTelemetry';
 
 type ConnectionChangeAction = 'add' | 'remove';
@@ -190,9 +190,7 @@ export function useCanvasNodeGroupOperationGuards() {
 				onClick: (event: MouseEvent) => {
 					event.preventDefault();
 					event.stopPropagation();
-					const snapshot = { ...group, nodeIds: [...group.nodeIds] };
-					workflowDocumentStore.value.deleteGroup(group.id);
-					historyStore.pushCommandToUndo(new RemoveNodeGroupCommand(snapshot, Date.now()));
+					deleteGroupWithHistory(group, workflowDocumentStore.value, historyStore);
 					groupTelemetry.trackUngrouped(group, 'update-blocked-toast');
 					notification?.close();
 				},
@@ -349,6 +347,7 @@ export function useCanvasNodeGroupOperationGuards() {
 		nodeIds,
 		connectionsToRemove,
 		connectionsToAdd,
+		additionalGroupNodeIds = [],
 		connectionsBySourceNode,
 	}: {
 		previousNodeId: string;
@@ -356,6 +355,8 @@ export function useCanvasNodeGroupOperationGuards() {
 		nodeIds: string[];
 		connectionsToRemove: Array<[IConnection, IConnection]>;
 		connectionsToAdd: Array<[IConnection, IConnection]>;
+		/** Nodes that will be added to the previous node's group as part of the same operation. */
+		additionalGroupNodeIds?: string[];
 		connectionsBySourceNode: IConnections;
 	}): boolean {
 		const previousGroup = workflowDocumentStore.value.getGroupForNode(previousNodeId);
@@ -382,9 +383,10 @@ export function useCanvasNodeGroupOperationGuards() {
 			connectionsToRemove,
 			connectionsToAdd,
 		});
-		const swappedPreviousGroupNodeIds = uniq(
-			previousGroup.nodeIds.map((nodeId) => (nodeId === previousNodeId ? newNodeId : nodeId)),
-		);
+		const swappedPreviousGroupNodeIds = uniq([
+			...previousGroup.nodeIds.map((nodeId) => (nodeId === previousNodeId ? newNodeId : nodeId)),
+			...additionalGroupNodeIds,
+		]);
 		const getNodeIdsForGroup = (group: IWorkflowGroup) =>
 			group.id === previousGroup.id ? swappedPreviousGroupNodeIds : group.nodeIds;
 

@@ -74,13 +74,13 @@ const MODELS_DEV_FIXTURE = {
 				cost: { input: 0.8, output: 4 },
 				limit: { context: 200000, output: 8192 },
 			},
-			'claude-sonnet-4-5': {
-				id: 'claude-sonnet-4-5',
-				name: 'Claude Sonnet 4.5',
+			'claude-sonnet-5-5': {
+				id: 'claude-sonnet-5-5',
+				name: 'Claude Sonnet 5.5',
 				reasoning: true,
 				tool_call: true,
-				cost: { input: 3, output: 15 },
-				limit: { context: 200000, output: 64000 },
+				cost: { input: 2, output: 10 },
+				limit: { context: 1000000, output: 128000 },
 			},
 			'claude-sonnet-4-6': {
 				id: 'claude-sonnet-4-6',
@@ -124,7 +124,13 @@ const MODELS_DEV_FIXTURE = {
 	},
 };
 
-const SENSITIVE_RESPONSE_HEADERS = ['anthropic-organization-id'];
+const SENSITIVE_RESPONSE_HEADERS = [
+	'openai-organization',
+	'openai-project',
+	'anthropic-organization-id',
+	'anthropic-workspace-id',
+	'set-cookie',
+];
 const ENCODING_RESPONSE_HEADERS = ['content-encoding', 'content-length', 'transfer-encoding'];
 
 function sanitizeCassette(defs: nock.Definition[]): nock.Definition[] {
@@ -173,6 +179,7 @@ function decodeCompressedJsonResponse(
 if (IS_REPLAY_MODE) {
 	process.env.OPENAI_API_KEY = 'sk-proj-1234567890';
 	process.env.ANTHROPIC_API_KEY = 'sk-proj-1234567890';
+	process.env.VERCEL_AI_GATEWAY_API_KEY = 'vercel-test-replay';
 }
 
 if (IS_RECORD_MODE || IS_REPLAY_MODE) {

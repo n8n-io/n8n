@@ -1,30 +1,49 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
-import { ref, shallowRef } from 'vue';
+import { defineComponent, h, ref, shallowRef } from 'vue';
 import { fireEvent, waitFor } from '@testing-library/vue';
 import { createRunExecutionData, type INodeTypeDescription, type IRunData } from 'n8n-workflow';
+import type { NodeTypeAvailabilityScope } from '@n8n/api-types';
 
 import { createTestNode, createTestWorkflow } from '@/__tests__/mocks';
+import { mockRestrictedNodeTypes } from '@n8n/frontend-module-type-availability-policies/__tests__/mocks';
 import { createComponentRenderer } from '@/__tests__/render';
 
 import NodeSettings from './NodeSettings.vue';
 import { MESSAGE_AN_AGENT_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { NdvAgentConfigKey } from '@/features/ndv/agents/composables/useNdvAgentConfig';
 import type { UseNdvAgentConfigReturn } from '@/features/ndv/agents/composables/useNdvAgentConfig';
+import { ndvEventBus } from '@/features/ndv/shared/ndv.eventBus';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import {
 	createWorkflowDocumentId,
 	injectWorkflowDocumentStore,
 	useWorkflowDocumentStore,
 } from '@/app/stores/workflowDocument.store';
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
+import { useUIStore } from '@/app/stores/ui.store';
+import { useCredentialsStore } from '@/features/credentials/credentials.store';
+import { getUsableCredentials } from '@/features/credentials/credentials.api';
 
 vi.mock('@/app/stores/workflowDocument.store', async () => {
 	const actual = await vi.importActual('@/app/stores/workflowDocument.store');
 	return { ...actual, injectWorkflowDocumentStore: vi.fn() };
+});
+
+vi.mock('@/features/credentials/credentials.api', async () => {
+	const actual = await vi.importActual('@/features/credentials/credentials.api');
+	return { ...actual, getUsableCredentials: vi.fn().mockResolvedValue([]) };
+});
+
+const versionPickerFlag = vi.hoisted(() => ({ enabled: false }));
+vi.mock('@/features/ndv/settings/composables/useNodeVersionPickerFlag', async () => {
+	const { computed } = await import('vue');
+	return { useNodeVersionPickerFlag: () => computed(() => versionPickerFlag.enabled) };
 });
 
 vi.mock('vue-router', () => ({
@@ -81,11 +100,7 @@ const agentNodeType = {
 		{
 			displayName: 'Agent Source',
 			name: 'agentSource',
-			type: 'options',
-			options: [
-				{ name: 'Saved Agent', value: 'referenced' },
-				{ name: 'Inline Agent', value: 'inline' },
-			],
+			type: 'hidden',
 			default: 'referenced',
 		},
 		{
@@ -112,25 +127,46 @@ interface RenderOptions {
 	runData?: IRunData;
 	node?: typeof httpNode;
 	nodeType?: INodeTypeDescription;
+	/** Registers these descriptions and not `nodeType`. Use it for a node type with many versions. */
+	nodeTypes?: INodeTypeDescription[];
 	provide?: Record<symbol, unknown>;
 	stubs?: Record<string, unknown>;
+	canvasOnly?: boolean;
+	props?: Record<string, unknown>;
+	restrictedNodeTypes?: Record<string, NodeTypeAvailabilityScope>;
+	/** Runs with the test pinia active, before the component mounts. */
+	beforeMount?: () => void;
 }
 
 const renderNodeSettings = (options: RenderOptions = {}) => {
-	const { runData, node = httpNode, nodeType = httpNodeType, provide = {}, stubs = {} } = options;
+	const {
+		runData,
+		node = httpNode,
+		nodeType = httpNodeType,
+		nodeTypes = [nodeType],
+		provide = {},
+		stubs = {},
+		canvasOnly = false,
+		props = {},
+		restrictedNodeTypes = {},
+		beforeMount,
+	} = options;
 	const pinia = createTestingPinia({ stubActions: false });
 	setActivePinia(pinia);
 
 	const workflow = createTestWorkflow({ nodes: [node], connections: {} });
 	const workflowsStore = useWorkflowsStore();
 	const nodeTypesStore = useNodeTypesStore();
+	const settingsStore = useSettingsStore();
+	settingsStore.settings = { ...settingsStore.settings, canvasOnly };
 	workflowsStore.setWorkflowId(workflow.id);
 	const ndvStore = useNDVStore(createWorkflowDocumentId(workflow.id));
 	const workflowDocumentStore = useWorkflowDocumentStore(createWorkflowDocumentId(workflow.id));
 
 	workflowDocumentStore.hydrate(workflow);
-	nodeTypesStore.setNodeTypes([nodeType]);
+	nodeTypesStore.setNodeTypes(nodeTypes);
 	ndvStore.activeNodeName = node.name;
+	mockRestrictedNodeTypes(restrictedNodeTypes);
 
 	if (runData) {
 		useWorkflowExecutionStateStore(createWorkflowDocumentId(workflow.id)).setWorkflowExecutionData({
@@ -156,17 +192,16 @@ const renderNodeSettings = (options: RenderOptions = {}) => {
 	vi.mocked(injectWorkflowDocumentStore).mockReturnValue(
 		shallowRef(useWorkflowDocumentStore(createWorkflowDocumentId(workflowsStore.workflowId))),
 	);
+	beforeMount?.();
 
 	const renderResult = createComponentRenderer(NodeSettings, {
 		global: {
 			provide,
 			stubs: {
-				NodeTitle: true,
 				NodeExecuteButton: true,
 				NodeCredentials: true,
 				NodeWebhooks: true,
 				NodeActionsList: true,
-				NodeSettingsHeader: true,
 				NodeSettingsInvalidNodeWarning: true,
 				ExperimentalEmbeddedNdvHeader: true,
 				NDVSubConnections: true,
@@ -176,7 +211,6 @@ const renderNodeSettings = (options: RenderOptions = {}) => {
 				QuickConnectBanner: true,
 				CommunityNodeFooter: true,
 				CommunityNodeUpdateInfo: true,
-				AgentNdvBuilderBanner: true,
 				AgentNdvReferencedSummary: true,
 				AgentNdvInlineControls: true,
 				...stubs,
@@ -190,13 +224,117 @@ const renderNodeSettings = (options: RenderOptions = {}) => {
 			foreignCredentials: [],
 			blockUI: false,
 			executable: false,
+			...props,
 		},
 	});
 
 	return { ...renderResult, workflowDocumentStore };
 };
 
+/** Renders the test id the shared `NodeExecuteButton: true` stub drops, so its absence can be asserted. */
+const nodeExecuteButtonStub = {
+	NodeExecuteButton: { template: '<button data-test-id="node-execute-button" />' },
+};
+
+const urlUpdate = { node: httpNode.name, name: 'parameters.url', value: 'https://example.com' };
+/** The store writes into the node object, so a test that writes must not share the fixture. */
+const freshHttpNode = () => ({ ...httpNode, parameters: {} });
+
 describe('NodeSettings', () => {
+	it('shows the execute button for an executable node', async () => {
+		const { findByTestId } = renderNodeSettings({
+			props: { readOnly: false, executable: true },
+			stubs: nodeExecuteButtonStub,
+		});
+
+		expect(await findByTestId('node-execute-button')).toBeInTheDocument();
+	});
+
+	it('applies a parameter update from the event bus', async () => {
+		const { findByTestId, workflowDocumentStore } = renderNodeSettings({
+			node: freshHttpNode(),
+			props: { readOnly: false },
+		});
+		await findByTestId('tab-params');
+
+		ndvEventBus.emit('updateParameterValue', urlUpdate);
+
+		expect(workflowDocumentStore.getNodeByName(httpNode.name)?.parameters.url).toBe(
+			'https://example.com',
+		);
+	});
+
+	it('marks the workflow dirty after each nested custom span attribute edit', async () => {
+		const { findByTestId, findAllByTestId, workflowDocumentStore } = renderNodeSettings({
+			node: freshHttpNode(),
+			props: { readOnly: false },
+			stubs: {
+				ParameterInputList: defineComponent({
+					props: ['nodeValues'],
+					emits: ['valueChanged'],
+					setup(props, { emit }) {
+						return () =>
+							h('button', {
+								'data-test-id': 'add-attribute',
+								onClick: () => {
+									const tags = (
+										props.nodeValues as {
+											customTelemetryTags: { tag: Array<{ key: string; value: string }> };
+										}
+									).customTelemetryTags.tag;
+									tags.push({ key: '', value: '' });
+									emit('valueChanged', { name: 'customTelemetryTags.tag', value: tags });
+								},
+							});
+					},
+				}),
+			},
+		});
+		await findByTestId('tab-params');
+		const markStateDirty = vi.mocked(useUIStore().markStateDirty);
+		markStateDirty.mockClear();
+
+		ndvEventBus.emit('updateParameterValue', {
+			name: 'customTelemetryTags.tag',
+			value: [{ key: '', value: '' }],
+		});
+		expect(markStateDirty).toHaveBeenCalledTimes(1);
+
+		ndvEventBus.emit('updateParameterValue', {
+			name: 'customTelemetryTags.tag[0].key',
+			value: 'userIdentifier',
+		});
+		expect(markStateDirty).toHaveBeenCalledTimes(2);
+
+		ndvEventBus.emit('updateParameterValue', {
+			name: 'customTelemetryTags.tag[0].value',
+			value: '={{ $json.foo }}',
+		});
+		expect(markStateDirty).toHaveBeenCalledTimes(3);
+
+		const addButtons = await findAllByTestId('add-attribute');
+		await fireEvent.click(addButtons[addButtons.length - 1]);
+		expect(markStateDirty).toHaveBeenCalledTimes(4);
+
+		ndvEventBus.emit('updateParameterValue', {
+			name: 'customTelemetryTags.tag[1].key',
+			value: 'region',
+		});
+		expect(markStateDirty).toHaveBeenCalledTimes(5);
+
+		ndvEventBus.emit('updateParameterValue', {
+			name: 'customTelemetryTags.tag[1].value',
+			value: 'eu',
+		});
+		expect(markStateDirty).toHaveBeenCalledTimes(6);
+		expect(workflowDocumentStore.getNodeByName(httpNode.name)?.customTelemetryTags).toEqual({
+			tag: [
+				{ key: 'userIdentifier', value: '={{ $json.foo }}' },
+				{ key: 'region', value: 'eu' },
+			],
+		});
+	});
+
 	it('defaults to the Parameters tab when read-only and the active node has execution data', async () => {
 		const runData: IRunData = {
 			[httpNode.name]: [
@@ -214,7 +352,7 @@ describe('NodeSettings', () => {
 
 		const paramsTab = await findByTestId('tab-params');
 		await waitFor(() => {
-			expect(paramsTab.querySelector('.tab')?.className).toContain('activeTab');
+			expect(paramsTab.querySelector('.tab')).toHaveAttribute('data-state', 'active');
 		});
 	});
 
@@ -225,16 +363,31 @@ describe('NodeSettings', () => {
 		const settingsTab = await findByTestId('tab-settings');
 
 		await waitFor(() => {
-			expect(paramsTab.querySelector('.tab')?.className).toContain('activeTab');
+			expect(paramsTab.querySelector('.tab')).toHaveAttribute('data-state', 'active');
 		});
 
 		const settingsTabClickable = settingsTab.querySelector<HTMLElement>('.tab');
 		expect(settingsTabClickable).not.toBeNull();
-		await fireEvent.click(settingsTabClickable!);
+		await fireEvent.mouseDown(settingsTabClickable!);
 
 		await waitFor(() => {
-			expect(settingsTab.querySelector('.tab')?.className).toContain('activeTab');
-			expect(paramsTab.querySelector('.tab')?.className).not.toContain('activeTab');
+			expect(settingsTab.querySelector('.tab')).toHaveAttribute('data-state', 'active');
+			expect(paramsTab.querySelector('.tab')).toHaveAttribute('data-state', 'inactive');
+		});
+	});
+
+	describe('feature request link', () => {
+		it('renders the feature request link by default', async () => {
+			const { findByTestId } = renderNodeSettings({});
+
+			expect(await findByTestId('node-feature-request')).toBeInTheDocument();
+		});
+
+		it('hides the feature request link when in canvas-only mode', async () => {
+			const { findByTestId, queryByTestId } = renderNodeSettings({ canvasOnly: true });
+
+			await findByTestId('tab-params');
+			expect(queryByTestId('node-feature-request')).not.toBeInTheDocument();
 		});
 	});
 
@@ -245,7 +398,7 @@ describe('NodeSettings', () => {
 			[NdvAgentConfigKey as symbol]: {} as UseNdvAgentConfigReturn,
 		};
 
-		it('renders the banner and referenced summary on the Parameters tab', async () => {
+		it('renders the referenced summary on the Parameters tab', async () => {
 			const { container } = renderNodeSettings({
 				node: agentNode,
 				nodeType: agentNodeType,
@@ -253,7 +406,6 @@ describe('NodeSettings', () => {
 			});
 
 			await waitFor(() => {
-				expect(container.querySelector('agent-ndv-builder-banner-stub')).not.toBeNull();
 				expect(container.querySelector('agent-ndv-referenced-summary-stub')).not.toBeNull();
 			});
 			expect(container.querySelector('agent-ndv-inline-controls-stub')).toBeNull();
@@ -269,7 +421,6 @@ describe('NodeSettings', () => {
 			});
 
 			await waitFor(() => {
-				expect(container.querySelector('agent-ndv-builder-banner-stub')).not.toBeNull();
 				expect(container.querySelector('agent-ndv-inline-controls-stub')).not.toBeNull();
 			});
 			expect(container.querySelector('agent-ndv-referenced-summary-stub')).toBeNull();
@@ -282,65 +433,542 @@ describe('NodeSettings', () => {
 			});
 
 			await findByTestId('tab-params');
-			expect(container.querySelector('agent-ndv-builder-banner-stub')).toBeNull();
 			expect(container.querySelector('agent-ndv-referenced-summary-stub')).toBeNull();
+		});
+
+		describe('node credentials fetch', () => {
+			// Render the slot so the NodeCredentials inside the parameter list mounts.
+			const stubs = {
+				ParameterInputList: { template: '<div><slot /></div>' },
+				NodeCredentials: {
+					props: ['skipCredentialsFetch'],
+					template:
+						'<div data-test-id="node-credentials-stub" :data-skip-fetch="String(skipCredentialsFetch)" />',
+				},
+			};
+
+			it('skips the workflow-scoped fetch in inline mode', async () => {
+				const { findByTestId } = renderNodeSettings({
+					node: agentNode,
+					nodeType: agentNodeType,
+					provide: {
+						[NdvAgentConfigKey as symbol]: { mode: ref('inline') } as UseNdvAgentConfigReturn,
+					},
+					stubs,
+				});
+
+				expect((await findByTestId('node-credentials-stub')).dataset.skipFetch).toBe('true');
+			});
+
+			it('keeps the fetch in referenced mode and for other nodes', async () => {
+				const referenced = renderNodeSettings({
+					node: agentNode,
+					nodeType: agentNodeType,
+					provide,
+					stubs,
+				});
+				expect((await referenced.findByTestId('node-credentials-stub')).dataset.skipFetch).toBe(
+					'false',
+				);
+				referenced.unmount();
+
+				const other = renderNodeSettings({ provide, stubs });
+				expect((await other.findByTestId('node-credentials-stub')).dataset.skipFetch).toBe('false');
+			});
+
+			it.each([
+				{ mode: 'inline', keepsAgentScope: true },
+				{ mode: 'referenced', keepsAgentScope: false },
+			])(
+				'$mode mode: the agent scope is kept after NodeCredentials mounts: $keepsAgentScope',
+				async ({ mode, keepsAgentScope }) => {
+					const agentScope = { projectId: 'project-1', forAgent: true };
+					const { workflowDocumentStore } = renderNodeSettings({
+						node: agentNode,
+						nodeType: agentNodeType,
+						provide: {
+							[NdvAgentConfigKey as symbol]: { mode: ref(mode) } as UseNdvAgentConfigReturn,
+						},
+						stubs: {
+							ParameterInputList: { template: '<div><slot /></div>' },
+							NodeCredentials: false,
+						},
+						beforeMount: () => {
+							// A saved workflow, so NodeCredentials has a workflow scope to fetch.
+							const workflowId = useWorkflowsStore().workflowId;
+							useWorkflowsListStore().workflowsById = {
+								[workflowId]: { id: workflowId },
+							} as unknown as ReturnType<typeof useWorkflowsListStore>['workflowsById'];
+							// The inline agent controls fetch the agent scope before NodeCredentials mounts.
+							void useCredentialsStore().fetchUsableCredentials(agentScope);
+						},
+					});
+
+					await waitFor(() => {
+						expect(useCredentialsStore().hasFetchedUsableCredentials).toBe(true);
+					});
+					expect(useCredentialsStore().hasUsableCredentialsForScope(agentScope)).toBe(
+						keepsAgentScope,
+					);
+					expect(
+						vi
+							.mocked(getUsableCredentials)
+							.mock.calls.some(
+								([, scope]) =>
+									'workflowId' in scope && scope.workflowId === workflowDocumentStore.workflowId,
+							),
+					).toBe(!keepsAgentScope);
+				},
+			);
 		});
 
 		it('renders no agent surfaces for a non-agent node', async () => {
 			const { container, findByTestId } = renderNodeSettings({ provide });
 
 			await findByTestId('tab-params');
-			expect(container.querySelector('agent-ndv-builder-banner-stub')).toBeNull();
 			expect(container.querySelector('agent-ndv-referenced-summary-stub')).toBeNull();
 		});
+	});
 
-		it('re-points an inline node at a saved agent in a single referenced-mode commit', async () => {
-			const inlineAgentNode = createTestNode({
-				name: 'Message an Agent',
-				type: MESSAGE_AN_AGENT_NODE_TYPE,
-				typeVersion: 2,
-				parameters: { agentSource: 'inline' },
+	describe('restricted node type', () => {
+		const restricted = {
+			restrictedNodeTypes: { [httpNode.type]: 'instance' as const },
+			props: { readOnly: false },
+		};
+
+		it('replaces the header and the parameters with the restricted panel', async () => {
+			const { findByTestId, queryByTestId } = renderNodeSettings({
+				...restricted,
+				props: { readOnly: false, executable: true },
+				stubs: nodeExecuteButtonStub,
 			});
-			const agentReference = {
-				__rl: true,
-				mode: 'list',
-				value: 'agent-9',
-				cachedResultName: 'Drafted',
-			};
 
+			expect(await findByTestId('node-restricted-panel')).toHaveTextContent(
+				"An administrator blocked 'HTTP Request' on this instance.",
+			);
+			expect(queryByTestId('node-parameters')).not.toBeInTheDocument();
+			expect(queryByTestId('tab-params')).not.toBeInTheDocument();
+			expect(queryByTestId('node-execute-button')).not.toBeInTheDocument();
+		});
+
+		it('ignores a parameter update from the event bus', async () => {
 			const { findByTestId, workflowDocumentStore } = renderNodeSettings({
-				node: inlineAgentNode,
-				nodeType: agentNodeType,
-				provide: {
-					[NdvAgentConfigKey as symbol]: { mode: ref('inline') } as UseNdvAgentConfigReturn,
-				},
+				...restricted,
+				node: freshHttpNode(),
+			});
+			await findByTestId('node-restricted-panel');
+
+			ndvEventBus.emit('updateParameterValue', urlUpdate);
+
+			expect(workflowDocumentStore.getNodeByName(httpNode.name)?.parameters.url).toBeUndefined();
+		});
+
+		it('re-emits the replace action with the node id', async () => {
+			const { findByTestId, emitted } = renderNodeSettings(restricted);
+
+			await fireEvent.click(await findByTestId('node-restricted-replace'));
+
+			expect(emitted('replaceNode')).toEqual([[httpNode.id]]);
+		});
+
+		it('offers no replace action while the canvas is read-only', async () => {
+			const { findByTestId, queryByTestId } = renderNodeSettings({
+				...restricted,
+				props: { readOnly: true },
+			});
+
+			expect(await findByTestId('node-restricted-panel')).toBeInTheDocument();
+			expect(queryByTestId('node-restricted-replace')).not.toBeInTheDocument();
+		});
+
+		it('locks the embedded header and offers no replace action', async () => {
+			const { findByTestId, getByTestId, queryByTestId } = renderNodeSettings({
+				...restricted,
+				props: { readOnly: false, isEmbeddedInCanvas: true },
 				stubs: {
-					// The banner's draft-creation flow ends in this emit; the stub only
-					// needs to fire it with the new saved agent's resource locator.
-					AgentNdvBuilderBanner: {
+					ExperimentalEmbeddedNdvHeader: {
+						props: ['readOnly', 'hideTabs'],
 						template:
-							'<button data-test-id="set-agent-reference-stub" @click="$emit(\'set-agent-reference\', agentReference)" />',
-						emits: ['set-agent-reference'],
-						data: () => ({ agentReference }),
+							'<div data-test-id="embedded-ndv-header" :data-read-only="readOnly" :data-hide-tabs="hideTabs" />',
 					},
 				},
 			});
 
-			await fireEvent.click(await findByTestId('set-agent-reference-stub'));
+			expect(await findByTestId('node-restricted-panel')).toBeInTheDocument();
+			expect(queryByTestId('node-restricted-replace')).not.toBeInTheDocument();
+			expect(getByTestId('embedded-ndv-header')).toHaveAttribute('data-read-only', 'true');
+			expect(getByTestId('embedded-ndv-header')).toHaveAttribute('data-hide-tabs', 'true');
+		});
+	});
 
-			// One commit flips the node back to referenced mode AND points it at the
-			// new agent — a two-commit sequence would leave an inconsistent
-			// intermediate state (e.g. inline mode with a dangling reference).
-			expect(workflowDocumentStore.setNodeParameters).toHaveBeenCalledTimes(1);
-			expect(workflowDocumentStore.setNodeParameters).toHaveBeenCalledWith(
-				expect.objectContaining({
-					name: inlineAgentNode.name,
-					value: expect.objectContaining({
-						agentId: agentReference,
-						agentSource: 'referenced',
-					}),
-				}),
+	it('ignores a parameter update from the event bus for a deprecated node', async () => {
+		const { findByTestId, workflowDocumentStore } = renderNodeSettings({
+			node: freshHttpNode(),
+			nodeType: { ...httpNodeType, deprecated: true },
+			props: { readOnly: false },
+		});
+		await findByTestId('tab-params');
+
+		ndvEventBus.emit('updateParameterValue', urlUpdate);
+
+		expect(workflowDocumentStore.getNodeByName(httpNode.name)?.parameters.url).toBeUndefined();
+	});
+
+	describe('sub-workflow restriction callout', () => {
+		const calloutStub = {
+			RestrictedSubWorkflowCallout: {
+				props: ['parentWorkflowId', 'node', 'enabled', 'labelOf'],
+				template:
+					'<div data-test-id="sub-workflow-callout-stub" :data-parent="parentWorkflowId" :data-enabled="String(enabled)" :data-node="node.name" />',
+			},
+		};
+
+		it('checks the active node for a builder who can update the workflow', async () => {
+			const { findByTestId, workflowDocumentStore } = renderNodeSettings({
+				stubs: calloutStub,
+				props: { readOnly: false },
+			});
+			workflowDocumentStore.setScopes(['workflow:update']);
+
+			const callout = await findByTestId('sub-workflow-callout-stub');
+			await vi.waitFor(() => expect(callout).toHaveAttribute('data-enabled', 'true'));
+			expect(callout).toHaveAttribute('data-parent', workflowDocumentStore.workflowId);
+			expect(callout).toHaveAttribute('data-node', httpNode.name);
+		});
+
+		it('does not check in a read-only panel', async () => {
+			const { findByTestId, workflowDocumentStore } = renderNodeSettings({ stubs: calloutStub });
+			workflowDocumentStore.setScopes(['workflow:update']);
+
+			expect(await findByTestId('sub-workflow-callout-stub')).toHaveAttribute(
+				'data-enabled',
+				'false',
 			);
+		});
+	});
+
+	describe('a node on a credential the user cannot use', () => {
+		const exposeReadOnlyStubs = {
+			ParameterInputList: {
+				props: ['isReadOnly'],
+				template: '<div data-test-id="parameters-stub" :data-read-only="isReadOnly"><slot /></div>',
+			},
+			NodeCredentials: {
+				props: ['readonly'],
+				template: '<div data-test-id="credentials-stub" :data-read-only="readonly" />',
+			},
+		};
+
+		/** Every rendered instance: the params and settings tabs each hold a parameter list. */
+		const readOnlyStates = async (
+			findAllByTestId: (id: string) => Promise<HTMLElement[]>,
+			testId: string,
+		) => (await findAllByTestId(testId)).map((element) => element.getAttribute('data-read-only'));
+
+		const renderOnForeignCredential = (readOnly = false) =>
+			renderNodeSettings({
+				props: { readOnly, foreignCredentials: ['alice-cred'] },
+				stubs: exposeReadOnlyStubs,
+			});
+
+		it('keeps the parameters locked but the picker usable', async () => {
+			const { findAllByTestId, getByText } = renderOnForeignCredential();
+
+			expect(new Set(await readOnlyStates(findAllByTestId, 'parameters-stub'))).toEqual(
+				new Set(['true']),
+			);
+			expect(await readOnlyStates(findAllByTestId, 'credentials-stub')).toEqual(['false']);
+			expect(getByText(/Switch to a credential you can use/)).toBeInTheDocument();
+		});
+
+		it('locks the picker on a read-only canvas', async () => {
+			const { findAllByTestId } = renderOnForeignCredential(true);
+
+			expect(new Set(await readOnlyStates(findAllByTestId, 'parameters-stub'))).toEqual(
+				new Set(['true']),
+			);
+			expect(await readOnlyStates(findAllByTestId, 'credentials-stub')).toEqual(['true']);
+		});
+	});
+
+	describe('version picker', () => {
+		const versionedType = (version: number, overrides: Partial<INodeTypeDescription> = {}) =>
+			({ ...httpNodeType, version, defaultVersion: 2, ...overrides }) as INodeTypeDescription;
+
+		const typeV1 = versionedType(1, {
+			properties: [
+				{ displayName: 'URL', name: 'url', type: 'string', default: '' },
+				{ displayName: 'Timeout', name: 'timeout', type: 'number', default: 10 },
+			],
+		});
+		const typeV2 = versionedType(2, {
+			properties: [
+				{ displayName: 'URL', name: 'url', type: 'string', default: '' },
+				{ displayName: 'Timeout', name: 'timeout', type: 'number', default: 30 },
+				{ displayName: 'Method', name: 'method', type: 'string', default: 'GET' },
+				{ displayName: 'Token', name: 'token', type: 'string', default: '', required: true },
+			],
+		});
+		const typeV2AndV2Point1 = versionedType(2, {
+			version: [2, 2.1],
+			defaultVersion: 2.1,
+			properties: [
+				{ displayName: 'URL', name: 'url', type: 'string', default: '' },
+				{
+					displayName: 'Mode',
+					name: 'mode',
+					type: 'string',
+					default: 'fast',
+					displayOptions: { show: { '@version': [2.1] } },
+				},
+			],
+		});
+
+		/** The editor keeps the default values in the node, so the fixture has them too. */
+		const nodeOnVersion = (typeVersion: number) => ({
+			...httpNode,
+			typeVersion,
+			parameters: { url: 'https://example.com', timeout: 10 },
+		});
+
+		const pickerStubsEmitting = (version: number) => ({
+			NodeVersionPicker: {
+				props: ['nodeName', 'currentVersion', 'latest', 'versions', 'disabled'],
+				emits: ['update'],
+				template:
+					'<button data-test-id="node-version-select" :data-node-name="nodeName" :data-current="currentVersion" :data-latest="latest" :data-versions="versions.join()" :data-disabled="String(disabled)" @click="$emit(\'update\', ' +
+					version +
+					')" />',
+			},
+			ParameterInputList: {
+				props: ['parameters', 'nodeValues', 'hiddenIssuesInputs'],
+				template:
+					'<div data-test-id="parameters-stub" :data-names="parameters.map((parameter) => parameter.name).join()" :data-values="JSON.stringify(nodeValues.parameters)" :data-hidden-issues="hiddenIssuesInputs.join()" />',
+			},
+		});
+		const pickerStubs = pickerStubsEmitting(2);
+
+		const renderVersioned = (options: RenderOptions = {}) =>
+			renderNodeSettings({
+				node: nodeOnVersion(1),
+				nodeTypes: [typeV1, typeV2],
+				stubs: pickerStubs,
+				...options,
+				props: { readOnly: false, ...options.props },
+			});
+
+		beforeEach(() => {
+			versionPickerFlag.enabled = true;
+		});
+
+		afterEach(() => {
+			versionPickerFlag.enabled = false;
+		});
+
+		it('keeps the version line when the flag is off', async () => {
+			versionPickerFlag.enabled = false;
+			const { findByTestId, queryByTestId } = renderVersioned();
+
+			expect(await findByTestId('node-version')).toHaveTextContent(
+				'HTTP Request node version 1 (Latest version: 2)',
+			);
+			expect(queryByTestId('node-version-select')).not.toBeInTheDocument();
+		});
+
+		it('shows the picker with the listed versions when the flag is on', async () => {
+			const { findByTestId, queryByTestId } = renderVersioned();
+
+			const picker = await findByTestId('node-version-select');
+			expect(picker).toHaveAttribute('data-node-name', 'HTTP Request');
+			expect(picker).toHaveAttribute('data-current', '1');
+			expect(picker).toHaveAttribute('data-latest', '2');
+			expect(picker).toHaveAttribute('data-versions', '2,1');
+			expect(picker).toHaveAttribute('data-disabled', 'false');
+			expect(queryByTestId('node-version')).not.toBeInTheDocument();
+		});
+
+		it('keeps the version line for a node type with one version', async () => {
+			const { findByTestId, queryByTestId } = renderVersioned({ nodeTypes: [typeV1] });
+
+			expect(await findByTestId('node-version')).toBeInTheDocument();
+			expect(queryByTestId('node-version-select')).not.toBeInTheDocument();
+		});
+
+		it('keeps the version line when embedded in the canvas', async () => {
+			const { findByTestId, queryByTestId } = renderVersioned({
+				props: { isEmbeddedInCanvas: true },
+			});
+
+			expect(await findByTestId('node-version')).toBeInTheDocument();
+			expect(queryByTestId('node-version-select')).not.toBeInTheDocument();
+		});
+
+		it('disables the picker on a read-only canvas', async () => {
+			const { findByTestId } = renderVersioned({ props: { readOnly: true } });
+
+			expect(await findByTestId('node-version-select')).toHaveAttribute('data-disabled', 'true');
+		});
+
+		it('keeps the node as it is when the picker emits on a read-only canvas', async () => {
+			const { findByTestId, workflowDocumentStore } = renderVersioned({
+				props: { readOnly: true },
+			});
+			const picker = await findByTestId('node-version-select');
+			const markStateDirty = vi.mocked(useUIStore().markStateDirty);
+			markStateDirty.mockClear();
+
+			await fireEvent.click(picker);
+
+			expect(workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion).toBe(1);
+			expect(markStateDirty).not.toHaveBeenCalled();
+		});
+
+		it('writes a version that shares its description with other versions', async () => {
+			const { findByTestId, workflowDocumentStore } = renderVersioned({
+				nodeTypes: [typeV1, typeV2AndV2Point1],
+				stubs: pickerStubsEmitting(2.1),
+			});
+
+			await fireEvent.click(await findByTestId('node-version-select'));
+
+			const node = workflowDocumentStore.getNodeByName(httpNode.name);
+			expect(node?.typeVersion).toBe(2.1);
+			expect(node?.parameters.mode).toBe('fast');
+		});
+
+		it('writes the default for a value that the new version does not accept', async () => {
+			const formatProperty = (options: string[]) => ({
+				displayName: 'Format',
+				name: 'format',
+				type: 'options' as const,
+				default: 'json',
+				options: options.map((value) => ({ name: value, value })),
+			});
+			const { findByTestId, workflowDocumentStore } = renderVersioned({
+				node: { ...httpNode, typeVersion: 1, parameters: { format: 'xml' } },
+				nodeTypes: [
+					versionedType(1, { properties: [formatProperty(['json', 'xml'])] }),
+					versionedType(2, { properties: [formatProperty(['json', 'text'])] }),
+				],
+			});
+
+			await fireEvent.click(await findByTestId('node-version-select'));
+
+			const node = workflowDocumentStore.getNodeByName(httpNode.name);
+			expect(node?.typeVersion).toBe(2);
+			expect(node?.parameters).toEqual({ format: 'json' });
+		});
+
+		describe('after the user confirms a version', () => {
+			const renderAndUpdate = async () => {
+				const rendered = renderVersioned();
+				const settingsTab = await rendered.findByTestId('tab-settings');
+				await fireEvent.mouseDown(settingsTab.querySelector<HTMLElement>('.tab')!);
+				await waitFor(() => {
+					expect(settingsTab.querySelector('.tab')).toHaveAttribute('data-state', 'active');
+				});
+				const [parametersBefore] = await rendered.findAllByTestId('parameters-stub');
+				const hiddenIssuesBefore = parametersBefore.getAttribute('data-hidden-issues');
+				const markStateDirty = vi.mocked(useUIStore().markStateDirty);
+				markStateDirty.mockClear();
+
+				await fireEvent.click(await rendered.findByTestId('node-version-select'));
+
+				return { ...rendered, hiddenIssuesBefore, markStateDirty };
+			};
+
+			it('writes the version and the parameters of that version to the node', async () => {
+				const { workflowDocumentStore, markStateDirty } = await renderAndUpdate();
+
+				const node = workflowDocumentStore.getNodeByName(httpNode.name);
+				expect(node?.typeVersion).toBe(2);
+				// `timeout` was at the old default, so it takes the new default.
+				// `method` and `token` are new and are written with their defaults.
+				expect(node?.parameters).toEqual({
+					url: 'https://example.com',
+					timeout: 30,
+					method: 'GET',
+					token: '',
+				});
+				expect(markStateDirty).toHaveBeenCalledTimes(1);
+			});
+
+			it('reports the required parameter of that version that has no value', async () => {
+				const { workflowDocumentStore } = await renderAndUpdate();
+
+				const node = workflowDocumentStore.getNodeByName(httpNode.name);
+				expect(node?.issues?.parameters?.token).toEqual(['Parameter "Token" is required.']);
+			});
+
+			it('shows the Parameters tab with the parameters of that version', async () => {
+				const { findByTestId, findAllByTestId, hiddenIssuesBefore } = await renderAndUpdate();
+
+				const paramsTab = await findByTestId('tab-params');
+				await waitFor(() => {
+					expect(paramsTab.querySelector('.tab')).toHaveAttribute('data-state', 'active');
+				});
+
+				const [parameters] = await findAllByTestId('parameters-stub');
+				expect(parameters).toHaveAttribute('data-names', 'url,timeout,method,token');
+				expect(JSON.parse(parameters.getAttribute('data-values') ?? '')).toEqual({
+					url: 'https://example.com',
+					timeout: 30,
+					method: 'GET',
+					token: '',
+				});
+				expect(hiddenIssuesBefore).toBe('credentials,url,timeout');
+				expect(parameters).toHaveAttribute('data-hidden-issues', '');
+			});
+		});
+
+		describe('Settings tab dot', () => {
+			const dot = async (options: RenderOptions = {}) => {
+				const { findByTestId } = renderVersioned({ stubs: {}, ...options });
+				return (await findByTestId('tab-settings')).querySelector('.notification');
+			};
+
+			it('shows when the user can update the node to a newer version', async () => {
+				expect(await dot()).toBeInTheDocument();
+			});
+
+			it('does not show when the flag is off', async () => {
+				versionPickerFlag.enabled = false;
+
+				expect(await dot()).toBeNull();
+			});
+
+			it('does not show when the node is on the latest version', async () => {
+				expect(await dot({ node: nodeOnVersion(2) })).toBeNull();
+			});
+
+			it('does not show on a read-only canvas', async () => {
+				expect(await dot({ props: { readOnly: true } })).toBeNull();
+			});
+
+			it('does not show when the node is above the default version', async () => {
+				expect(
+					await dot({
+						node: nodeOnVersion(2),
+						nodeTypes: [
+							versionedType(1, { defaultVersion: 1 }),
+							versionedType(2, { defaultVersion: 1 }),
+						],
+					}),
+				).toBeNull();
+			});
+
+			it('does not show when the only newer version is hidden', async () => {
+				expect(
+					await dot({
+						node: nodeOnVersion(2),
+						nodeTypes: [
+							versionedType(1, { defaultVersion: 3 }),
+							versionedType(2, { defaultVersion: 3 }),
+							versionedType(3, { defaultVersion: 3, hidden: true }),
+						],
+					}),
+				).toBeNull();
+			});
 		});
 	});
 });

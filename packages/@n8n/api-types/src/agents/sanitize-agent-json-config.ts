@@ -1,6 +1,6 @@
 import { z, type ZodDiscriminatedUnionOption } from 'zod';
 
-import { AgentJsonConfigSchema } from './agent-json-config.schema';
+import { AgentJsonConfigBaseSchema } from './agent-json-config.schema';
 import { agentSkillSchema } from './agent-skill.schema';
 
 const TYPED_ARRAY_CONFIG_KEYS = ['integrations', 'tools', 'skills', 'tasks'] as const;
@@ -44,6 +44,12 @@ function isZodObjectSchema(schema: z.ZodTypeAny): schema is z.ZodObject<z.ZodRaw
 
 function isDiscriminatedUnionSchema(schema: z.ZodTypeAny): schema is DiscriminatedUnionSchema {
 	return schema instanceof z.ZodDiscriminatedUnion;
+}
+
+function isZodUnionSchema(
+	schema: z.ZodTypeAny,
+): schema is z.ZodUnion<[z.ZodTypeAny, ...z.ZodTypeAny[]]> {
+	return schema instanceof z.ZodUnion;
 }
 
 function filterUnsupportedTypedEntries(
@@ -185,12 +191,19 @@ function stripUnknownSchemaFields(value: unknown, schema: z.ZodTypeAny): unknown
 		return option === undefined ? value : stripUnknownSchemaFields(value, option);
 	}
 
+	if (isZodUnionSchema(schema)) {
+		// Strip against the first matching variant; a value matching none is
+		// kept as-is so strict validation surfaces the error.
+		const option = schema.options.find((candidate) => candidate.safeParse(value).success);
+		return option === undefined ? value : stripUnknownSchemaFields(value, option);
+	}
+
 	return value;
 }
 
 /**
  * Strip legacy or unsupported typed entries from agent JSON config before strict
- * Zod validation. Unknown top-level keys are dropped from `AgentJsonConfigSchema`.
+ * Zod validation. Unknown top-level keys are dropped from `AgentJsonConfigBaseSchema`.
  * This intentionally cleans unknown fields gracefully, so older persisted configs
  * and generated drafts can move forward as the schema evolves.
  *
@@ -202,12 +215,12 @@ export function sanitizeAgentJsonConfig(raw: unknown): unknown {
 		return raw;
 	}
 
-	const sanitized = stripUnknownSchemaFields(raw, AgentJsonConfigSchema);
+	const sanitized = stripUnknownSchemaFields(raw, AgentJsonConfigBaseSchema);
 	if (!isRecord(sanitized)) return sanitized;
 
 	for (const key of TYPED_ARRAY_CONFIG_KEYS) {
 		if (key in sanitized) {
-			const schema = getArrayElementSchema(AgentJsonConfigSchema.shape[key]);
+			const schema = getArrayElementSchema(AgentJsonConfigBaseSchema.shape[key]);
 			if (schema === undefined) continue;
 
 			sanitized[key] = filterUnsupportedTypedEntries(
@@ -217,7 +230,52 @@ export function sanitizeAgentJsonConfig(raw: unknown): unknown {
 		}
 	}
 
+	healApprovalGuardrailReferences(sanitized);
+
 	return sanitized;
+}
+
+/**
+ * Heal approval guardrails whose human-review configuration is gone: deleting a
+ * configuration must not wedge every later save. A guardrail whose
+ * `approval` response can no longer route falls back to the blocking response
+ * and drops the unusable reference, so it keeps firing without a dead link.
+ * The runtime already treats an unroutable approval as a warn-and-skip, so
+ * `block` is the honest fallback: the guardrail still stops the call.
+ */
+function healApprovalGuardrailReferences(sanitized: Record<string, unknown>): void {
+	const config = sanitized.config;
+	if (!isRecord(config)) return;
+	const guardrails = config.guardrails;
+	if (!isRecord(guardrails) || !Array.isArray(guardrails.tools)) return;
+
+	const configurations = new Map(
+		(Array.isArray(sanitized.hitlConfigurations) ? sanitized.hitlConfigurations : [])
+			.filter((entry) => isRecord(entry) && typeof entry.id === 'string')
+			.map((entry) => [
+				(entry as Record<string, unknown>).id as string,
+				(entry as Record<string, unknown>).method,
+			]),
+	);
+
+	let healed = false;
+	const healedTools = guardrails.tools.map((tool) => {
+		if (!isRecord(tool)) return tool;
+		const approvalId = tool.approvalConfigurationId;
+		// An `approval` response with no configuration, any response with a
+		// configuration that no longer exists, and a configuration that cannot
+		// receive guardrail flags, are the reject paths; all heal to the
+		// blocking response.
+		const approvalWithoutTarget = tool.response === 'approval' && typeof approvalId !== 'string';
+		const danglingTarget = typeof approvalId === 'string' && !configurations.has(approvalId);
+		const channelTarget =
+			typeof approvalId === 'string' && configurations.get(approvalId) === 'channel';
+		if (!approvalWithoutTarget && !danglingTarget && !channelTarget) return tool;
+		healed = true;
+		const { approvalConfigurationId, ...rest } = tool;
+		return { ...rest, response: 'block' };
+	});
+	if (healed) guardrails.tools = healedTools;
 }
 
 /**

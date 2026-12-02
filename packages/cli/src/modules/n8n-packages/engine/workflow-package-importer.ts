@@ -1,31 +1,46 @@
-import { LicenseState } from '@n8n/backend-common';
 import type { Project, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import type { Scope } from '@n8n/permissions';
-import { UserError } from 'n8n-workflow';
 
-import { ForbiddenError } from '@/errors/response-errors/forbidden.error';
-import { NotFoundError } from '@/errors/response-errors/not-found.error';
-import { EventService } from '@/events/event.service';
+import { ForbiddenError, NotFoundError, UserError } from '@n8n/errors';
 import { FolderService } from '@/services/folder.service';
 import { ProjectService } from '@/services/project.service.ee';
 
+import {
+	credentialUpdateScope,
+	resolveCredentialConflictPolicy,
+} from '../entities/credential/credential-conflict-policy';
 import type { CredentialBindingRequest } from '../entities/credential/credential.types';
 import type { DataTableImportRequest } from '../entities/data-table/data-table.types';
-import type {
-	PreparedWorkflow,
-	WorkflowImportOutcome,
-} from '../entities/workflow/workflow-import.types';
-import type { ImportContext, ImportPackageRequest, ImportResult } from '../n8n-packages.types';
+import type { TagImportRequest } from '../entities/tag/tag.types';
+import type { VariableImportRequest } from '../entities/variable/variable.types';
 import type { PackageReader } from '../io/package-reader';
-import type { PackageManifest } from '../spec/manifest.schema';
-import { ImportOrchestrator, type ImportOrchestrationResult } from './import-orchestrator';
+import { VariableParentPolicy } from '../n8n-packages.types';
+import type { ImportContext, ResolvedImportRequest } from '../n8n-packages.types';
+import { isPreferenceOnlyPackage, packageImportScopes } from './import-gates';
+import { toImportBlockedError } from './import-blocked.error';
+import { PreferenceImportError } from './preference-import.error';
+import { PreferenceImporter } from '../entities/preference/preference.importer';
+import { ImportOrchestrator } from './import-orchestrator';
 import {
-	assertPackageImportApiKeyScopes,
 	buildImportResult,
+	emptyImportResult,
+	identifyRequirements,
+	reconcileCredentialSummary,
+	toImportedWorkflowSummaries,
 	toPackageSummary,
+	toTagSummary,
+	toVariableSummary,
 } from './import-result';
+import type { ImportOutcome, PackageImportScope } from './import-telemetry';
 import { N8nPackageParser } from './n8n-package-parser';
+import { PackageImportPreflight } from './package-import-preflight';
+import {
+	needsBundledCredentialFiles,
+	needsBundledVariableValues,
+	placeByPolicy,
+} from './package-layout';
+import type { PackageManifest } from '../spec/manifest.schema';
 
 /**
  * Imports loose top-level workflows, their folder shells, and credential & data table deps into a target project.
@@ -35,46 +50,69 @@ import { N8nPackageParser } from './n8n-package-parser';
 export class WorkflowPackageImporter {
 	constructor(
 		private readonly packageParser: N8nPackageParser,
+		private readonly preferenceImporter: PreferenceImporter,
 		private readonly importOrchestrator: ImportOrchestrator,
+		private readonly importPreflight: PackageImportPreflight,
 		private readonly projectService: ProjectService,
 		private readonly folderService: FolderService,
-		private readonly eventService: EventService,
-		private readonly licenseState: LicenseState,
 	) {}
 
 	async import(
-		request: ImportPackageRequest,
+		request: ResolvedImportRequest,
 		reader: PackageReader,
 		manifest: PackageManifest,
-	): Promise<ImportResult> {
-		const folders = await this.packageParser.getFolders(reader);
-		if (folders.length > 0) {
-			this.assertFoldersLicensed();
-			assertPackageImportApiKeyScopes(request.apiKeyScopes, ['folder:create', 'folder:update']);
+	): Promise<ImportOutcome> {
+		const preferencePlan =
+			manifest.preferences !== undefined || request.deletedPreferenceIds?.length
+				? await this.preferenceImporter.plan(request, reader, manifest)
+				: undefined;
+		if (preferencePlan?.issues.length) throw toImportBlockedError(preferencePlan.issues);
+		if (preferencePlan && isPreferenceOnlyPackage(manifest)) {
+			const preferences = await this.preferenceImporter.apply(request, preferencePlan);
+			return { result: emptyImportResult(manifest, preferences), scopes: [], agentOutcomes: [] };
 		}
-
-		const context = await this.findImportLocation(
+		const folders = await this.packageParser.getFolders(reader);
+		const importLocation = await this.findImportLocation(
 			request.user,
 			request.projectId,
 			request.folderId,
 			folders.length > 0,
+			packageImportScopes(manifest),
 		);
+		const context: ImportContext = {
+			...importLocation,
+			publicApi: request.publicApi,
+			ctx: request.ctx,
+		};
 
 		const workflows = await this.packageParser.getWorkflows(reader);
+		const agents = manifest.agents?.length ? await this.packageParser.getAgents(reader) : [];
+		const credentialRequirements = identifyRequirements(
+			manifest.requirements?.credentials,
+			workflows,
+			agents,
+		);
 		const credentialRequest: CredentialBindingRequest = {
-			requirements: identifyRequirements(manifest.requirements?.credentials, workflows),
+			requirements: credentialRequirements,
 			matchingMode: request.credentialMatchingMode,
 			missingMode: request.credentialMissingMode,
 			credentialBindings: request.bindings?.credentials,
+			conflictPolicy: resolveCredentialConflictPolicy(request.credentialConflictPolicy),
+			personalRoute: request.credentialPersonalRoute,
+			packageCredentials: needsBundledCredentialFiles(
+				request,
+				(credentialRequirements?.length ?? 0) > 0,
+			)
+				? await this.packageParser.getCredentials(reader)
+				: undefined,
+			updateScope: credentialUpdateScope([context.projectId]),
 		};
 
 		const dataTableRequirements = identifyRequirements(
 			manifest.requirements?.dataTables,
 			workflows,
+			agents,
 		);
-		if (dataTableRequirements?.length && request.dataTableMissingMode === 'create') {
-			assertPackageImportApiKeyScopes(request.apiKeyScopes, ['dataTable:create']);
-		}
 		const dataTableRequest: DataTableImportRequest = {
 			requirements: dataTableRequirements,
 			packageDataTables: await this.packageParser.getDataTables(reader),
@@ -83,103 +121,114 @@ export class WorkflowPackageImporter {
 			schemaConflictPolicy: request.dataTableSchemaConflictPolicy,
 		};
 
-		const imported = await this.importOrchestrator.import({
+		const variableRequirements = identifyRequirements(
+			manifest.requirements?.variables,
+			workflows,
+			agents,
+		);
+		const bundledVariables = needsBundledVariableValues(
+			request,
+			(variableRequirements?.length ?? 0) > 0,
+		)
+			? await this.packageParser.getVariables(reader)
+			: undefined;
+		const variableRequest: VariableImportRequest = {
+			requirements: placeByPolicy({
+				requirements: variableRequirements,
+				manifestVariables: manifest.variables,
+				policy: request.variableParentPolicy ?? VariableParentPolicy.Project,
+				bundledVariables,
+			}),
+			missingMode: request.variableMissingMode,
+			conflictPolicy: request.variableConflictPolicy,
+		};
+
+		const tagRequest: TagImportRequest = {
+			requirements: manifest.requirements?.tags,
+			missingMode: request.tagMissingMode,
+			conflictPolicy: request.tagConflictPolicy,
+		};
+
+		const draftPlan = await this.importOrchestrator.plan({
 			context,
 			folders,
 			workflows,
 			credentialRequest,
+			agents,
+			skills: agents.length > 0 ? await this.packageParser.getSkills(reader) : [],
+			agentRequirements: identifyRequirements(manifest.requirements?.agents, workflows, agents),
 			dataTableRequest,
+			variableRequest,
+			tagRequest,
 			options: request,
+			subWorkflowRequirements: identifyRequirements(
+				manifest.requirements?.workflows,
+				workflows,
+				agents,
+			),
+			checkRootPlacement: false,
 		});
 
-		this.emitImportedEvent(
-			request,
-			context,
-			manifest,
-			imported,
-			credentialRequest,
-			dataTableRequest,
-		);
+		const [plan] = await this.importPreflight.prepare([draftPlan], reader, request.apiKeyScopes);
 
-		return buildImportResult({
+		if (preferencePlan) await this.preferenceImporter.check(request, preferencePlan);
+		const content = await this.importOrchestrator.apply(plan);
+
+		const preferences = preferencePlan
+			? await this.preferenceImporter.apply(request, preferencePlan)
+			: undefined;
+
+		const { workflows: published, agentOutcomes } = await this.importOrchestrator
+			.publishPackage({
+				user: request.user,
+				publicApi: request.publicApi,
+				ctx: request.ctx,
+				content: [content],
+				policy: request.publishingPolicy,
+				subWorkflowRequirements: plan.input.subWorkflowRequirements,
+			})
+			.catch((error: unknown) => {
+				if (preferences) throw new PreferenceImportError(error, preferences);
+				throw error;
+			});
+
+		const scopes: PackageImportScope[] = [
+			{
+				context,
+				imported: content,
+				credentialRequest: plan.input.credentialRequest,
+				dataTableRequest: plan.input.dataTableRequest,
+				variableRequest: plan.input.variableRequest,
+				tagRequest,
+			},
+		];
+
+		const result = buildImportResult({
+			preferences,
 			package: toPackageSummary(manifest),
-			projectId: context.projectId,
-			workflows: imported.workflowOutcomes,
-			folders: imported.folderSummaries,
+			agentOutcomes,
+			workflows: toImportedWorkflowSummaries(
+				content.workflowOutcomes,
+				context.projectId,
+				published,
+			),
+			// Always empty: `folderConflictPolicy=overwrite` is rejected for workflow packages.
+			removedWorkflows: content.removedWorkflows,
+			removedFolders: content.removedFolders,
+			folders: content.folderSummaries,
 			projects: [],
-			bindings: imported.bindings,
-			credentials: {
-				matched: imported.credentialResult.matched,
-				stubbed: imported.credentialResult.stubbed,
+			bindings: content.bindings,
+			credentials: reconcileCredentialSummary(content.credentialResult),
+			dataTables: {
+				matched: content.dataTablePlan.matchedCount,
+				created: content.dataTablePlan.creations.length,
+				updated: content.dataTablePlan.updates.length,
 			},
+			variables: toVariableSummary(content.variablePlan, content.variableResult),
+			tags: toTagSummary(content.tagPlan),
 		});
-	}
 
-	private assertFoldersLicensed(): void {
-		if (!this.licenseState.isLicensed('feat:folders')) {
-			throw new ForbiddenError(
-				'Your license does not allow folders. Importing a package with folders requires a license that supports folders.',
-			);
-		}
-	}
-
-	private emitImportedEvent(
-		request: ImportPackageRequest,
-		context: ImportContext,
-		manifest: PackageManifest,
-		imported: ImportOrchestrationResult,
-		credentialRequest: CredentialBindingRequest,
-		dataTableRequest: DataTableImportRequest,
-	): void {
-		const { workflowOutcomes, credentialResult, dataTablePlan } = imported;
-		const importedWorkflows = workflowOutcomes.filter(({ status }) => status !== 'skipped');
-		const countByStatus = (status: WorkflowImportOutcome['status']) =>
-			workflowOutcomes.filter((outcome) => outcome.status === status).length;
-
-		this.eventService.emit('n8n-package-imported', {
-			user: context.user,
-			projectId: context.projectId,
-			folderId: context.folderId,
-			workflowIds: importedWorkflows.map(({ workflow }) => workflow.id),
-			options: {
-				workflowConflictPolicy: request.workflowConflictPolicy,
-				workflowIdPolicy: request.workflowIdPolicy,
-				credentialMatchingMode: request.credentialMatchingMode,
-				credentialMissingMode: request.credentialMissingMode,
-				workflowPublishingPolicy: request.workflowPublishingPolicy,
-				dataTableMatchingMode: request.dataTableMatchingMode,
-				dataTableMissingMode: request.dataTableMissingMode,
-				dataTableSchemaConflictPolicy: request.dataTableSchemaConflictPolicy,
-			},
-			packageSourceId: manifest.sourceId,
-			packageVersion: manifest.packageFormatVersion,
-			credentialIds: {
-				matched: credentialResult.matched.map(
-					(sourceId) => credentialResult.bindings.get(sourceId)!,
-				),
-				created: credentialResult.stubbed.map(
-					(sourceId) => credentialResult.bindings.get(sourceId)!,
-				),
-				updated: [],
-			},
-			counts: {
-				workflows: {
-					created: countByStatus('created'),
-					updated: countByStatus('updated'),
-					skipped: countByStatus('skipped'),
-				},
-				credentials: {
-					matched: credentialResult.matched.length,
-					created: credentialResult.stubbed.length,
-					requirements: credentialRequest.requirements?.length ?? 0,
-				},
-				dataTables: {
-					matched: dataTablePlan.matchedCount,
-					created: dataTablePlan.creations.length,
-					requirements: dataTableRequest.requirements?.length ?? 0,
-				},
-			},
-		});
+		return { result, scopes, agentOutcomes };
 	}
 
 	private async findImportLocation(
@@ -187,10 +236,11 @@ export class WorkflowPackageImporter {
 		projectId: string | undefined,
 		folderId: string | undefined,
 		needsFolderCreate: boolean,
-	): Promise<ImportContext> {
+		importScopes: Scope[],
+	): Promise<Omit<ImportContext, 'publicApi'>> {
 		const scopes: Scope[] = needsFolderCreate
-			? ['workflow:import', 'folder:create', 'folder:update']
-			: ['workflow:import'];
+			? [...importScopes, 'folder:create', 'folder:update']
+			: importScopes;
 		const project = await this.resolveImportProject(user, projectId, scopes);
 		await this.assertFolderExistsInProject(folderId, project.id);
 
@@ -207,7 +257,7 @@ export class WorkflowPackageImporter {
 			if (!personalProject) {
 				throw new NotFoundError('Personal project not found');
 			}
-			return personalProject;
+			projectId = personalProject.id;
 		}
 
 		const project = await this.projectService.getProjectWithScope(user, projectId, scopes);
@@ -230,25 +280,9 @@ export class WorkflowPackageImporter {
 		}
 
 		try {
-			await this.folderService.findFolderInProjectOrFail(folderId, projectId);
+			await this.folderService.findFolderInProjectOrFail(folderId, projectId, 'workflow');
 		} catch (cause) {
 			throw new UserError(`Folder not found in target project: ${folderId}`, { cause });
 		}
 	}
-}
-
-/** Keeps only the requirements used by the imported workflows, trimming `usedByWorkflows` to match. */
-function identifyRequirements<T extends { usedByWorkflows: string[] }>(
-	requirements: T[] | undefined,
-	workflows: PreparedWorkflow[],
-): T[] | undefined {
-	if (!requirements) return undefined;
-
-	const importedIds = new Set(workflows.map((workflow) => workflow.sourceWorkflowId));
-	return requirements
-		.map((requirement) => ({
-			...requirement,
-			usedByWorkflows: requirement.usedByWorkflows.filter((id) => importedIds.has(id)),
-		}))
-		.filter((requirement) => requirement.usedByWorkflows.length > 0);
 }

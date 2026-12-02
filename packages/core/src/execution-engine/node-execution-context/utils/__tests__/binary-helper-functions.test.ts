@@ -1,14 +1,16 @@
 import type { Logger } from '@n8n/backend-common';
 import { Container } from '@n8n/di';
 import { mkdtempSync, readFileSync } from 'fs';
-import { IncomingMessage } from 'http';
+import { type ClientRequest, IncomingMessage } from 'http';
 import type {
 	IBinaryData,
 	INode,
+	IRunExecutionData,
 	ITaskDataConnections,
 	IWorkflowExecuteAdditionalData,
+	WorkflowSettingsBinaryMode,
 } from 'n8n-workflow';
-import { BINARY_MODE_COMBINED } from 'n8n-workflow';
+import { BINARY_ENCODING, BINARY_MODE_COMBINED, createRunExecutionData } from 'n8n-workflow';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { Readable } from 'stream';
@@ -22,14 +24,42 @@ import {
 	assertBinaryData,
 	copyBinaryFile,
 	detectBinaryEncoding,
-	getBinaryDataBuffer,
+	getBinaryDataBuffer as getBinaryDataBufferWithAccess,
 	getBinaryHelperFunctions,
+	getNodeBinaryHelperFunctions,
 	prepareBinaryData,
 	setBinaryDataBuffer,
 } from '../binary-helper-functions';
 
 const workflowId = 'workflow123';
 const executionId = 'execution456';
+const isBinaryDataAllowed = vi.fn(
+	async (_binaryDataId: string, _workflowId: string, _grantedIds?: string[]) => true,
+);
+const binaryAccessAdditionalData = mock<IWorkflowExecuteAdditionalData>({
+	binaryDataAccess: {
+		grant: vi.fn(),
+		isGranted: vi.fn(),
+		isAllowed: isBinaryDataAllowed,
+	},
+});
+
+const getBinaryDataBuffer = async (
+	inputData: ITaskDataConnections,
+	itemIndex: number,
+	parameterData: string | IBinaryData,
+	inputIndex: number,
+	binaryMode?: WorkflowSettingsBinaryMode,
+) =>
+	await getBinaryDataBufferWithAccess(
+		inputData,
+		itemIndex,
+		parameterData,
+		inputIndex,
+		binaryMode,
+		binaryAccessAdditionalData,
+		workflowId,
+	);
 
 const bufferToIncomingMessage = (buffer: Buffer, encoding = 'utf-8') => {
 	const incomingMessage = Readable.from(buffer) as IncomingMessage;
@@ -42,8 +72,8 @@ const bufferToIncomingMessage = (buffer: Buffer, encoding = 'utf-8') => {
 describe('test binary data helper methods', () => {
 	const temporaryDir = mkdtempSync(join(tmpdir(), 'n8n'));
 	const binaryDataConfig = mock<BinaryDataConfig>({
-		mode: 'default',
-		availableModes: ['default', 'filesystem'],
+		mode: 'filesystem',
+		availableModes: ['filesystem'],
 		localStoragePath: temporaryDir,
 	});
 	const errorReporter = mock<ErrorReporter>();
@@ -52,55 +82,9 @@ describe('test binary data helper methods', () => {
 
 	beforeEach(() => {
 		vi.resetAllMocks();
+		isBinaryDataAllowed.mockResolvedValue(true);
 		binaryDataService = new BinaryDataService(binaryDataConfig, errorReporter, logger);
 		Container.set(BinaryDataService, binaryDataService);
-	});
-
-	test("test getBinaryDataBuffer(...) & setBinaryDataBuffer(...) methods in 'default' mode", async () => {
-		// Setup a 'default' binary data manager instance
-		binaryDataConfig.mode = 'default';
-		await binaryDataService.init();
-
-		// Set our binary data buffer
-		const inputData: Buffer = Buffer.from('This is some binary data', 'utf8');
-		const setBinaryDataBufferResponse: IBinaryData = await setBinaryDataBuffer(
-			{
-				mimeType: 'txt',
-				data: 'This should be overwritten by the actual payload in the response',
-			},
-			inputData,
-			'workflowId',
-			'executionId',
-		);
-
-		// Expect our return object to contain the base64 encoding of the input data, as it should be stored in memory.
-		expect(setBinaryDataBufferResponse.data).toEqual(inputData.toString('base64'));
-
-		// Now, re-fetch our data.
-		// An ITaskDataConnections object is used to share data between nodes. The top level property, 'main', represents the successful output object from a previous node.
-		const taskDataConnectionsInput: ITaskDataConnections = {
-			main: [],
-		};
-
-		// We add an input set, with one item at index 0, to this input. It contains an empty json payload and our binary data.
-		taskDataConnectionsInput.main.push([
-			{
-				json: {},
-				binary: {
-					data: setBinaryDataBufferResponse,
-				},
-			},
-		]);
-
-		// Now, lets fetch our data! The item will be item index 0.
-		const getBinaryDataBufferResponse: Buffer = await getBinaryDataBuffer(
-			taskDataConnectionsInput,
-			0,
-			'data',
-			0,
-		);
-
-		expect(getBinaryDataBufferResponse).toEqual(inputData);
 	});
 
 	test("test getBinaryDataBuffer(...) & setBinaryDataBuffer(...) methods in 'filesystem' mode", async () => {
@@ -157,26 +141,32 @@ describe('test binary data helper methods', () => {
 		expect(getBinaryDataBufferResponse).toEqual(inputData);
 	});
 
+	test('getBinaryDataBuffer(...) should read inline base64 data when binary data has no id', async () => {
+		await binaryDataService.init();
+
+		// Pinned data and executions stored under the removed in-memory mode
+		// carry inline base64 in `data` with no id - they must stay readable.
+		const inputData: Buffer = Buffer.from('This is some binary data', 'utf8');
+		const inlineBinaryData: IBinaryData = {
+			mimeType: 'txt',
+			data: inputData.toString(BINARY_ENCODING),
+		};
+
+		const taskDataConnectionsInput: ITaskDataConnections = {
+			main: [[{ json: {}, binary: { data: inlineBinaryData } }]],
+		};
+
+		const getBinaryDataBufferResponse: Buffer = await getBinaryDataBuffer(
+			taskDataConnectionsInput,
+			0,
+			'data',
+			0,
+		);
+
+		expect(getBinaryDataBufferResponse).toEqual(inputData);
+	});
+
 	describe('getBinaryDataBuffer with IBinaryData parameter', () => {
-		it('should return buffer when passed IBinaryData directly in default mode', async () => {
-			binaryDataConfig.mode = 'default';
-			await binaryDataService.init();
-
-			const inputBuffer = Buffer.from('direct binary data', 'utf8');
-			const binaryData = await setBinaryDataBuffer(
-				{ mimeType: 'application/octet-stream', data: '' },
-				inputBuffer,
-				workflowId,
-				executionId,
-			);
-
-			// Empty input data since we're passing binary data directly
-			const inputData: ITaskDataConnections = { main: [] };
-
-			const result = await getBinaryDataBuffer(inputData, 0, binaryData, 0);
-			expect(result).toEqual(inputBuffer);
-		});
-
 		it('should return buffer when passed IBinaryData directly in filesystem mode', async () => {
 			binaryDataConfig.mode = 'filesystem';
 			await binaryDataService.init();
@@ -196,7 +186,7 @@ describe('test binary data helper methods', () => {
 		});
 
 		it('should handle IBinaryData with different mime types', async () => {
-			binaryDataConfig.mode = 'default';
+			binaryDataConfig.mode = 'filesystem';
 			await binaryDataService.init();
 
 			const jsonBuffer = Buffer.from('{"test": "json"}', 'utf8');
@@ -214,7 +204,7 @@ describe('test binary data helper methods', () => {
 		});
 
 		it('should handle IBinaryData with all properties', async () => {
-			binaryDataConfig.mode = 'default';
+			binaryDataConfig.mode = 'filesystem';
 			await binaryDataService.init();
 
 			const inputBuffer = Buffer.from('comprehensive test data', 'utf8');
@@ -239,7 +229,7 @@ describe('test binary data helper methods', () => {
 		});
 
 		it('should handle empty buffer with IBinaryData', async () => {
-			binaryDataConfig.mode = 'default';
+			binaryDataConfig.mode = 'filesystem';
 			await binaryDataService.init();
 
 			const emptyBuffer = Buffer.alloc(0);
@@ -258,7 +248,7 @@ describe('test binary data helper methods', () => {
 		});
 
 		it('should handle large binary data with IBinaryData', async () => {
-			binaryDataConfig.mode = 'default';
+			binaryDataConfig.mode = 'filesystem';
 			await binaryDataService.init();
 
 			// Create a 1MB buffer
@@ -280,7 +270,7 @@ describe('test binary data helper methods', () => {
 		}, 20000);
 
 		it('should handle binary data with special characters using IBinaryData', async () => {
-			binaryDataConfig.mode = 'default';
+			binaryDataConfig.mode = 'filesystem';
 			await binaryDataService.init();
 
 			const specialBuffer = Buffer.from('Hello 世界! 🚀 Special chars: àáâãäå', 'utf8');
@@ -334,7 +324,7 @@ describe('test binary data helper methods', () => {
 
 	describe('getBinaryDataBuffer with combined binary mode', () => {
 		beforeEach(async () => {
-			binaryDataConfig.mode = 'default';
+			binaryDataConfig.mode = 'filesystem';
 			await binaryDataService.init();
 		});
 
@@ -544,7 +534,7 @@ describe('test binary data helper methods', () => {
 
 	describe('getBinaryDataBuffer with separate binary mode', () => {
 		beforeEach(async () => {
-			binaryDataConfig.mode = 'default';
+			binaryDataConfig.mode = 'filesystem';
 			await binaryDataService.init();
 		});
 
@@ -1160,6 +1150,48 @@ describe('copyBinaryFile', () => {
 		binaryDataService.copyBinaryFile.mockResolvedValueOnce(binaryData);
 	});
 
+	it('should read the workflow and execution IDs when the node helper runs', async () => {
+		const additionalData = mock<IWorkflowExecuteAdditionalData>();
+		const { copyBinaryFile: copy } = getNodeBinaryHelperFunctions(
+			{ id: workflowId },
+			additionalData,
+		);
+		additionalData.executionId = executionId;
+
+		await expect(copy(filePath, fileName, 'application/octet-stream')).resolves.toBe(binaryData);
+		expect(binaryDataService.copyBinaryFile).toHaveBeenCalledWith(
+			{ type: 'execution', workflowId, executionId },
+			{
+				...binaryData,
+				fileExtension: 'bin',
+				fileType: undefined,
+				mimeType: 'application/octet-stream',
+			},
+			filePath,
+		);
+	});
+
+	it('grants access to the copied file for the current execution', async () => {
+		const access = mock<NonNullable<IWorkflowExecuteAdditionalData['binaryDataAccess']>>();
+		const additionalData = mock<IWorkflowExecuteAdditionalData>({
+			executionId,
+			binaryDataAccess: access,
+		});
+		const data = createRunExecutionData();
+		const stored = { ...binaryData, id: 'stored-id' };
+		binaryDataService.copyBinaryFile.mockReset().mockResolvedValue(stored);
+		const { copyBinaryFile: copy } = getNodeBinaryHelperFunctions(
+			{ id: workflowId },
+			additionalData,
+			data,
+		);
+
+		await expect(copy(filePath, fileName, 'text/plain')).resolves.toBe(stored);
+
+		expect(access.grant).toHaveBeenCalledWith(stored.id);
+		expect(data.binaryDataAccess).toEqual([stored.id]);
+	});
+
 	it('should handle files without explicit mime type', async () => {
 		const result = await copyBinaryFile(workflowId, executionId, filePath, fileName);
 
@@ -1262,7 +1294,8 @@ describe('prepareBinaryData', () => {
 
 	it('sanitizes responseUrl before storing in directory metadata', async () => {
 		const incomingMessage = bufferToIncomingMessage(buffer);
-		incomingMessage.responseUrl = 'http://user:pass@example.com/path/file.txt';
+		incomingMessage.responseUrl =
+			'http://user:pass@example.com/path/file.txt?download=true#preview';
 
 		const result = await prepareBinaryData(incomingMessage, executionId, workflowId);
 
@@ -1270,6 +1303,20 @@ describe('prepareBinaryData', () => {
 		expect(result.fileName).toBe('file.txt');
 		expect(result.directory).not.toContain('user');
 		expect(result.directory).not.toContain('pass');
+		expect(result.directory).not.toContain('download');
+	});
+
+	it('derives the file name from the request pathname', async () => {
+		const incomingMessage = bufferToIncomingMessage(buffer);
+		incomingMessage.req = mock<ClientRequest>({
+			path: '/path/file.txt?download=true',
+		});
+
+		const result = await prepareBinaryData(incomingMessage, executionId, workflowId);
+
+		expect(result.fileName).toBe('file.txt');
+		expect(result.fileExtension).toBe('txt');
+		expect(result.fileName).not.toContain('download');
 	});
 
 	it('handles buffer with no detectable mime type', async () => {
@@ -1320,16 +1367,141 @@ describe('getBinaryHelperFunctions', () => {
 			'binaryToString',
 			'prepareBinaryData',
 			'setBinaryDataBuffer',
-			'copyBinaryFile',
 		] as const;
 
 		expectedMethods.forEach((method) => {
 			expect(helperFunctions).toHaveProperty(method);
 			expect(typeof helperFunctions[method]).toBe('function');
 		});
+	});
 
-		await expect(async () => await helperFunctions.copyBinaryFile()).rejects.toThrow(
-			'`copyBinaryFile` has been removed',
+	describe('binary data access', () => {
+		const binaryData = { id: 'stored-id', data: 'filesystem-v2', mimeType: 'text/plain' };
+		const runExecutionData = mock<IRunExecutionData>({ binaryDataAccess: ['stored-id'] });
+		const isAllowed = vi.fn(
+			async (id: string, idWorkflow: string, grants?: string[]) =>
+				id === 'stored-id' && idWorkflow === workflowId && grants?.includes(id) === true,
+		);
+		const additionalData = mock<IWorkflowExecuteAdditionalData>({
+			executionId,
+			binaryDataAccess: {
+				grant: vi.fn(),
+				isGranted: vi.fn(),
+				isAllowed,
+			},
+		});
+		const binaryDataService = mock<BinaryDataService>();
+
+		beforeEach(() => {
+			Container.set(BinaryDataService, binaryDataService);
+			isAllowed.mockImplementation(
+				async (id, idWorkflow, grants) =>
+					id === 'stored-id' && idWorkflow === workflowId && grants?.includes(id) === true,
+			);
+		});
+
+		it.each([
+			[
+				'path',
+				async () =>
+					await getBinaryHelperFunctions(additionalData, workflowId).getBinaryPath('stored-id'),
+			],
+			[
+				'buffer',
+				async () =>
+					await getBinaryDataBufferWithAccess(
+						{ main: [] },
+						0,
+						binaryData,
+						0,
+						undefined,
+						additionalData,
+						workflowId,
+					),
+			],
+			[
+				'stream',
+				async () =>
+					await getBinaryHelperFunctions(additionalData, workflowId).getBinaryStream('stored-id'),
+			],
+			[
+				'metadata',
+				async () =>
+					await getBinaryHelperFunctions(additionalData, workflowId).getBinaryMetadata('stored-id'),
+			],
+		])('denies a stored %s read before storage access', async (_kind, read) => {
+			await expect(read()).rejects.toThrow('not available to the current workflow');
+
+			expect(binaryDataService.getAsBuffer).not.toHaveBeenCalled();
+			expect(binaryDataService.getAsStream).not.toHaveBeenCalled();
+			expect(binaryDataService.getMetadata).not.toHaveBeenCalled();
+			expect(binaryDataService.getPath).not.toHaveBeenCalled();
+		});
+
+		it('allows stored path, buffer, stream, and metadata reads with the exact grant', async () => {
+			const path = '/tmp/stored';
+			const buffer = Buffer.from('stored');
+			const stream = Readable.from(buffer);
+			const metadata = { fileName: 'stored.txt', fileSize: 6 };
+			binaryDataService.getPath.mockReturnValue(path);
+			binaryDataService.getAsBuffer.mockResolvedValue(buffer);
+			binaryDataService.getAsStream.mockResolvedValue(stream);
+			binaryDataService.getMetadata.mockResolvedValue(metadata);
+			const helpers = getBinaryHelperFunctions(additionalData, workflowId, runExecutionData);
+
+			await expect(
+				getBinaryDataBufferWithAccess(
+					{ main: [] },
+					0,
+					binaryData,
+					0,
+					undefined,
+					additionalData,
+					workflowId,
+					runExecutionData,
+				),
+			).resolves.toBe(buffer);
+			await expect(helpers.getBinaryPath('stored-id')).resolves.toBe(path);
+			await expect(helpers.getBinaryStream('stored-id')).resolves.toBe(stream);
+			await expect(helpers.getBinaryMetadata('stored-id')).resolves.toBe(metadata);
+		});
+
+		it('reads an in-memory buffer without checking access', async () => {
+			const buffer = Buffer.from('inline');
+			binaryDataService.getAsBuffer.mockResolvedValue(buffer);
+
+			await expect(
+				getBinaryDataBufferWithAccess(
+					{ main: [] },
+					0,
+					{ data: buffer.toString('base64'), mimeType: 'text/plain' },
+					0,
+					undefined,
+					additionalData,
+					workflowId,
+				),
+			).resolves.toBe(buffer);
+			expect(additionalData.binaryDataAccess!.isAllowed).not.toHaveBeenCalled();
+		});
+
+		it.each(['prepareBinaryData', 'setBinaryDataBuffer'] as const)(
+			'grants a newly stored ID once through %s',
+			async (helperName) => {
+				binaryDataService.store.mockResolvedValue({ ...binaryData });
+				const data = createRunExecutionData();
+				const helpers = getBinaryHelperFunctions(additionalData, workflowId, data);
+
+				if (helperName === 'prepareBinaryData') {
+					await helpers.prepareBinaryData(Buffer.from('stored'));
+					await helpers.prepareBinaryData(Buffer.from('stored'));
+				} else {
+					await helpers.setBinaryDataBuffer(binaryData, Buffer.from('stored'));
+					await helpers.setBinaryDataBuffer(binaryData, Buffer.from('stored'));
+				}
+
+				expect(additionalData.binaryDataAccess!.grant).toHaveBeenCalledWith('stored-id');
+				expect(data.binaryDataAccess).toEqual(['stored-id']);
+			},
 		);
 	});
 });
@@ -1337,20 +1509,44 @@ describe('getBinaryHelperFunctions', () => {
 describe('createBinarySignedUrl', () => {
 	const restApiUrl = 'https://n8n.host/rest';
 
-	it('should get a signed url', async () => {
-		const additionalData = { restApiUrl } as IWorkflowExecuteAdditionalData;
-		const helperFunctions = getBinaryHelperFunctions(additionalData, workflowId);
+	it.each<{ source: string; grants?: string[]; transient: boolean; granted: boolean }>([
+		{ source: 'explicit', grants: ['stored-id'], transient: false, granted: true },
+		{ source: 'transient', transient: true, granted: true },
+		{ source: 'no', transient: false, granted: false },
+	])(
+		'should sign the workflow id for binary data with $source grant only when not granted',
+		({ grants, transient, granted }) => {
+			const isGranted = vi.fn((_binaryDataId: string) => transient);
+			const additionalData = mock<IWorkflowExecuteAdditionalData>({
+				restApiUrl,
+				binaryDataAccess: {
+					grant: vi.fn(),
+					isGranted,
+					isAllowed: vi.fn(),
+				},
+			});
+			const runExecutionData = createRunExecutionData({ binaryDataAccess: grants });
+			const helperFunctions = getBinaryHelperFunctions(
+				additionalData,
+				workflowId,
+				runExecutionData,
+			);
 
-		const binaryData = mock<IBinaryData>();
-		const token = 'signed-token';
+			const binaryData = mock<IBinaryData>({ id: 'stored-id' });
+			const token = 'signed-token';
 
-		const binaryDataService = mock<BinaryDataService>();
-		Container.set(BinaryDataService, binaryDataService);
-		binaryDataService.createSignedToken.mockReturnValueOnce(token);
+			const binaryDataService = mock<BinaryDataService>();
+			Container.set(BinaryDataService, binaryDataService);
+			binaryDataService.createSignedToken.mockReturnValueOnce(token);
 
-		const result = helperFunctions.createBinarySignedUrl(binaryData);
+			const result = helperFunctions.createBinarySignedUrl(binaryData);
 
-		expect(result).toBe(`${restApiUrl}/binary-data/signed?token=${token}`);
-		expect(binaryDataService.createSignedToken).toHaveBeenCalledWith(binaryData, undefined);
-	});
+			expect(result).toBe(`${restApiUrl}/binary-data/signed?token=${token}`);
+			expect(binaryDataService.createSignedToken).toHaveBeenCalledWith(
+				binaryData,
+				undefined,
+				granted ? undefined : workflowId,
+			);
+		},
+	);
 });

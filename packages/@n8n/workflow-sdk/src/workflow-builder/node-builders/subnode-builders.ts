@@ -105,7 +105,10 @@ class SubnodeInstanceImpl<
 		this.type = type;
 		this.version = version;
 		this.config = normalizeNodeConfig(config);
-		this.id = id ?? uuid();
+		// An explicit `id` argument (update/clone) wins over one declared in the source,
+		// so `update()` can never re-identify a node. Read the NORMALIZED config so a blank
+		// declaration is treated as absent.
+		this.id = id ?? this.config.id ?? uuid();
 		this.name = name ?? config.name ?? generateNodeName(type);
 		this._subnodeType = subnodeType;
 	}
@@ -114,6 +117,8 @@ class SubnodeInstanceImpl<
 		const mergedConfig = {
 			...this.config,
 			...config,
+			// Identity is not patchable — see NodeInstanceImpl.update().
+			id: this.config.id,
 			parameters: config.parameters ?? this.config.parameters,
 			credentials: config.credentials ?? this.config.credentials,
 		};
@@ -381,7 +386,7 @@ export function retriever<TNode extends NodeInput>(
  * Create a document loader subnode instance.
  *
  * Use this for nodes that output `ai_document` connection type,
- * such as Default Data Loader, Binary Input Loader, etc.
+ * such as Default Data Loader, etc.
  *
  * @example
  * ```typescript

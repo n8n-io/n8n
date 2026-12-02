@@ -1,70 +1,476 @@
+import { getN8nVersion, ModuleRegistry } from '@n8n/backend-common';
+import { EventService, loginIdOf } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
-import type { Readable } from 'node:stream';
 
-import { N8N_VERSION } from '@/constants';
-import { EventService } from '@/events/event.service';
+import { BadRequestError, ForbiddenError } from '@n8n/errors';
 
+import { emptyImportResult } from './engine/import-result';
+import { assertPackageImportApiKeyScopes, packageImportScopes } from './engine/import-gates';
+import { emitPackageImportedEvent, type ImportOutcome } from './engine/import-telemetry';
 import { N8nPackageParser } from './engine/n8n-package-parser';
-import { ProjectPackageImporter } from './engine/project-package-importer';
+import { ProjectPackageImporter, type PackageImportPlan } from './engine/project-package-importer';
 import { WorkflowPackageImporter } from './engine/workflow-package-importer';
+import { AgentSelectionExporter } from './entities/agent/agent-selection.exporter';
 import { CredentialExporter } from './entities/credential/credential.exporter';
 import { DataTableExporter } from './entities/data-table/data-table.exporter';
+import {
+	folderPolicyRejection,
+	resolveFolderConflictPolicy,
+} from './entities/folder/folder-conflict-policy';
 import { FolderExporter } from './entities/folder/folder.exporter';
-import { PackageExportBlockedError } from './entities/package-export.errors';
+import { PreferenceExporter } from './entities/preference/preference.exporter';
 import { ProjectExporter } from './entities/project/project.exporter';
 import { mergeRequirements } from './entities/requirements.types';
-import { PackageWorkflowRequirementValidator } from './entities/workflow/package-workflow-requirement.validator';
+import { TagExporter } from './entities/tag/tag.exporter';
+import { VariableExporter } from './entities/variable/variable.exporter';
+import { collectNodeTypeUsage } from './entities/workflow/node-type-usage';
+import { assertStaticSubWorkflowsIncluded } from './entities/workflow/static-sub-workflow-requirements';
+import {
+	AutoIncludedWorkflowResolver,
+	type WorkflowExportSeed,
+} from './entities/workflow/auto-included-workflow-resolver';
+import {
+	AutoIncludedWorkflowExporter,
+	type AutoIncludedWorkflowExportResult,
+} from './entities/workflow/auto-included-workflow.exporter';
+import { WorkflowDependencyResolver } from './entities/workflow/workflow-dependency-resolver';
+import { WorkflowRequirementExporter } from './entities/workflow/workflow-requirement.exporter';
 import { WorkflowExporter } from './entities/workflow/workflow.exporter';
+import { DirectoryPackageReader } from './io/directory/directory-package-reader';
+import { DirectoryPackageWriter } from './io/directory/directory-package-writer';
+import { formatEntityFile } from './io/entity-file-format';
+import type { PackageReader } from './io/package-reader';
+import type { PackageWriter } from './io/package-writer';
 import { TarPackageReader } from './io/tar/tar-package-reader';
 import { TarPackageWriter } from './io/tar/tar-package-writer';
 import { PackageImportConfig } from './n8n-packages.config';
 import {
-	MissingWorkflowDependencyPolicy,
+	CredentialConflictPolicy,
+	CredentialExportPolicy,
+	DataTableSchemaConflictPolicy,
+	ExportDependencyPolicy,
+	ExportVersionPolicy,
+	OverwriteDeletionPolicy,
+	ProjectConflictPolicy,
+	LayoutConflictPolicy,
+	TagConflictPolicy,
+	ImportConflictPolicy,
+	WorkflowIdPolicy,
+	WorkflowPublishingPolicy,
+	type ExportPackageEventCounts,
 	type ExportPackageRequest,
+	type ExportPackageDirectoryResult,
+	type ExportPackageResult,
+	type ExportPackageSummary,
 	type ImportPackageRequest,
+	type ImportPackageSelectionRequest,
+	type ImportPlanMode,
+	type ImportRequest,
 	type ImportResult,
+	type ImportSelection,
+	type ImportSelectionRequest,
+	type PackageImportSource,
+	type PromotionLayoutProperties,
+	type ResolvedImportPackageRequest,
+	type ResolvedImportRequest,
 } from './n8n-packages.types';
-import { FORMAT_VERSION } from './spec/constants';
+import { EXTENDED_FORMAT_VERSION, FORMAT_VERSION } from './spec/constants';
 import {
+	packageManifestSchema,
 	type ManifestEntry,
 	type PackageManifest,
-	packageManifestSchema,
 } from './spec/manifest.schema';
 import type { PackageRequirements } from './spec/requirements.schema';
+
+interface WrittenExport {
+	manifest: PackageManifest;
+	counts: ExportPackageEventCounts & { preferences?: number };
+	agentIds: string[];
+	workflowIds: string[];
+	folderIds: string[];
+	projectIds: string[];
+	credentialExportPolicy: CredentialExportPolicy;
+	includeArchived: boolean;
+}
+
+type DirectoryProjectPackage =
+	| { status: 'empty'; result: ImportResult }
+	| { status: 'project'; reader: PackageReader; manifest: PackageManifest };
+
+/**
+ * A cherry-pick import acts only on its selection, so most policies are fixed here. Deletion mode is
+ * left to the caller (`overwriteDeletionPolicy`): promotion passes `hard-delete` for diff convergence,
+ * while the public selection import defaults to the safe `archive`. The caller also sets
+ * `dataTableSchemaConflictPolicy`, which defaults to `fail`, `tagConflictPolicy`, which defaults to
+ * `skip`, `credentialConflictPolicy`, which defaults to `keep-existing`, `layoutConflictPolicy`,
+ * which defaults to `fail`, and `publishingPolicy`, which defaults to `match-source`.
+ */
+const CHERRY_PICK_IMPORT_POLICY = {
+	projectConflictPolicy: 'merge',
+	folderConflictPolicy: 'merge',
+	missingNodeTypeMode: 'fail',
+	credentialMatchingMode: 'id-only',
+	credentialMissingMode: 'must-preexist',
+	dataTableMatchingMode: 'by-id',
+	dataTableMissingMode: 'create',
+	variableMissingMode: 'must-preexist',
+	variableConflictPolicy: 'keep-existing',
+	tagMissingMode: 'create',
+} as const satisfies Omit<
+	ResolvedImportRequest,
+	| 'user'
+	| 'projectId'
+	| 'folderId'
+	| 'apiKeyScopes'
+	| 'publicApi'
+	| 'bindings'
+	| 'selection'
+	| 'overwriteDeletionPolicy'
+	| 'conflictPolicy'
+	| 'idPolicy'
+	| 'dataTableSchemaConflictPolicy'
+	| 'tagConflictPolicy'
+	| 'credentialConflictPolicy'
+	| 'layoutConflictPolicy'
+	| 'publishingPolicy'
+>;
 
 @Service()
 export class N8nPackagesService {
 	constructor(
 		private readonly projectExporter: ProjectExporter,
+		private readonly preferenceExporter: PreferenceExporter,
 		private readonly workflowExporter: WorkflowExporter,
 		private readonly folderExporter: FolderExporter,
 		private readonly credentialExporter: CredentialExporter,
 		private readonly dataTableExporter: DataTableExporter,
+		private readonly variableExporter: VariableExporter,
+		private readonly tagExporter: TagExporter,
 		private readonly instanceSettings: InstanceSettings,
 		private readonly packageParser: N8nPackageParser,
 		private readonly packageImportConfig: PackageImportConfig,
 		private readonly projectPackageImporter: ProjectPackageImporter,
 		private readonly workflowPackageImporter: WorkflowPackageImporter,
 		private readonly eventService: EventService,
-		private readonly workflowRequirementValidator: PackageWorkflowRequirementValidator,
+		private readonly workflowRequirementExporter: WorkflowRequirementExporter,
+		private readonly workflowDependencyResolver: WorkflowDependencyResolver,
+		private readonly autoIncludedWorkflowResolver: AutoIncludedWorkflowResolver,
+		private readonly autoIncludedWorkflowExporter: AutoIncludedWorkflowExporter,
+		private readonly agentSelectionExporter: AgentSelectionExporter,
+		private readonly moduleRegistry: ModuleRegistry,
 	) {}
 
-	async exportPackage(request: ExportPackageRequest): Promise<Readable> {
-		// TODO: remove this once the other options are implemented
-		const missingWorkflowDependencyPolicy =
-			request.missingWorkflowDependencyPolicy ?? MissingWorkflowDependencyPolicy.Fail;
+	async exportPackage(request: ExportPackageRequest): Promise<ExportPackageResult> {
+		const writer = new TarPackageWriter();
+		const result = await this.writeExport(writer, request);
+		const stream = writer.finalize();
 
-		if (missingWorkflowDependencyPolicy !== MissingWorkflowDependencyPolicy.Fail) {
-			throw new PackageExportBlockedError(
-				`missingWorkflowDependencyPolicy="${missingWorkflowDependencyPolicy}" is not supported yet. Only "fail" is currently supported.`,
+		// This event represents a user-facing archive export, not an internal directory write.
+		this.eventService.emit('n8n-package-exported', {
+			user: request.user,
+			...(result.agentIds.length ? { agentIds: result.agentIds } : {}),
+			...(result.workflowIds.length ? { workflowIds: result.workflowIds } : {}),
+			...(result.folderIds.length ? { folderIds: result.folderIds } : {}),
+			...(result.projectIds.length ? { projectIds: result.projectIds } : {}),
+			counts: {
+				agents: result.counts.agents,
+				workflows: result.counts.workflows,
+				folders: result.counts.folders,
+				credentials: result.counts.credentials,
+				dataTables: result.counts.dataTables,
+				variables: result.counts.variables,
+				tags: result.counts.tags,
+			},
+			credentialExportPolicy: result.credentialExportPolicy,
+			includeArchived: result.includeArchived,
+			loginId: loginIdOf(request.ctx),
+		});
+
+		return { stream, counts: result.counts };
+	}
+
+	/**
+	 * Exports the same n8n-packages layout as {@link exportPackage}, but as loose
+	 * files on disk (the unzipped format) under `target.targetDir` instead of a tar
+	 * stream. Reuses the full export orchestration; only the writer differs.
+	 */
+	async exportPackageToDirectory(
+		request: ExportPackageRequest,
+		target: { targetDir: string },
+	): Promise<ExportPackageDirectoryResult> {
+		const writer = new DirectoryPackageWriter(target.targetDir);
+		const result = await this.exportPackageToWriter(request, writer);
+		await writer.finalize();
+		return { counts: result.counts, manifest: result.manifest };
+	}
+
+	async exportPackageToWriter(
+		request: ExportPackageRequest,
+		writer: PackageWriter,
+	): Promise<ExportPackageSummary & { manifest: PackageManifest }> {
+		const { manifest, counts } = await this.writeExport(writer, request);
+		return { manifest, counts };
+	}
+
+	private async writeExport(
+		writer: PackageWriter,
+		request: ExportPackageRequest,
+	): Promise<WrittenExport> {
+		const dependencyPolicy = request.dependencyPolicy ?? ExportDependencyPolicy.Fail;
+		const isReferenceOnly = dependencyPolicy === ExportDependencyPolicy.ReferenceOnly;
+
+		const includeTags = request.includeTags ?? true;
+		const versionPolicy = request.versionPolicy ?? ExportVersionPolicy.Latest;
+		const credentialExportPolicy =
+			request.credentialExportPolicy ?? CredentialExportPolicy.ExpressionValuesOnly;
+		const includeArchived = request.includeArchived ?? false;
+
+		const { folderExportResult, workflowExportResult, projectExportResult, agentExportResult } =
+			await this.exportSelectedEntities(writer, request, {
+				includeTags,
+				versionPolicy,
+				dependencyPolicy,
+				includeArchived,
+			});
+
+		const allFoldersBeforeAutoInclude = [
+			...(folderExportResult?.entries ?? []),
+			...(projectExportResult?.folderEntries ?? []),
+			...(agentExportResult?.folderEntries ?? []),
+		];
+		const allProjectsBeforeAutoInclude = [
+			...(projectExportResult?.entries ?? []),
+			...(agentExportResult?.projectEntries ?? []),
+		];
+		const projectTargetsBeforeAutoInclude =
+			agentExportResult?.projectTargetsById ?? projectExportResult?.projectTargetsById;
+		const allWorkflowsBeforeAutoInclude = [
+			...(workflowExportResult?.entries ?? []),
+			...(folderExportResult?.workflowEntries ?? []),
+			...(projectExportResult?.workflowEntries ?? []),
+		];
+		const agentWorkflowRequirements = agentExportResult?.workflowRequirements ?? [];
+		const exportedWorkflowIds = allWorkflowsBeforeAutoInclude.map(({ id }) => id);
+		const workflowIdsToResolve = [...exportedWorkflowIds];
+		if (!isReferenceOnly) {
+			workflowIdsToResolve.push(
+				...agentWorkflowRequirements.map(({ referencedWorkflowId }) => referencedWorkflowId),
 			);
 		}
 
-		const writer = new TarPackageWriter();
+		// Reference-only keeps missing dependencies out of the package, so only the
+		// direct references of packaged workflows matter — a referenced workflow's
+		// own dependency closure is assumed to exist on the target alongside it.
+		const workflowRequirements = await this.workflowDependencyResolver.resolve({
+			user: request.user,
+			workflowIds: workflowIdsToResolve,
+			traversal: isReferenceOnly ? 'direct' : 'transitive',
+			versionPolicy,
+		});
+		const allWorkflowRequirements = [...agentWorkflowRequirements, ...workflowRequirements];
+
+		let autoIncludedExportResult: AutoIncludedWorkflowExportResult | undefined;
+
+		if (dependencyPolicy === ExportDependencyPolicy.IncludeInPackage) {
+			const autoIncludedWorkflowResolution = await this.autoIncludedWorkflowResolver.resolve({
+				user: request.user,
+				requirements: workflowRequirements,
+				exportedWorkflowIds,
+				workflowSeeds: [
+					...(workflowExportResult?.entries ?? []).map<WorkflowExportSeed>(({ id }) => ({
+						workflowId: id,
+						origin: 'top-level',
+					})),
+					...(folderExportResult?.workflowEntries ?? []).map<WorkflowExportSeed>(({ id }) => ({
+						workflowId: id,
+						origin: 'folder',
+					})),
+					...(projectExportResult?.workflowEntries ?? []).map<WorkflowExportSeed>(({ id }) => ({
+						workflowId: id,
+						origin: 'project',
+					})),
+					...agentWorkflowRequirements.map(({ referencedWorkflowId, origin }) => ({
+						workflowId: referencedWorkflowId,
+						origin,
+					})),
+				],
+				includeTags,
+				versionPolicy,
+			});
+
+			autoIncludedExportResult = await this.autoIncludedWorkflowExporter.export({
+				writer,
+				workflows: autoIncludedWorkflowResolution.autoIncludedWorkflows,
+				existingWorkflowEntries: allWorkflowsBeforeAutoInclude,
+				existingFolderEntries: allFoldersBeforeAutoInclude,
+				existingProjectEntries: allProjectsBeforeAutoInclude,
+				includeTags,
+				projectTargetsById: projectTargetsBeforeAutoInclude,
+			});
+		}
+
+		const requirements = mergeRequirements(
+			workflowExportResult?.requirements,
+			folderExportResult?.requirements,
+			projectExportResult?.requirements,
+			agentExportResult?.requirements,
+			autoIncludedExportResult?.requirements,
+		);
+
+		const includeVariableValues = request.includeVariableValues ?? true;
+		if (
+			includeVariableValues &&
+			requirements.variables.length > 0 &&
+			request.canExportVariableValues === false
+		) {
+			throw new ForbiddenError(
+				'The exported entities reference variables, but the API key is missing the variable:list scope needed to bundle their values. Add the scope or set includeVariableValues to false.',
+			);
+		}
+
+		const allFolders = this.dedupeManifestEntries([
+			...allFoldersBeforeAutoInclude,
+			...(autoIncludedExportResult?.folderEntries ?? []),
+		]);
+		const allProjects = this.dedupeManifestEntries([
+			...allProjectsBeforeAutoInclude,
+			...(autoIncludedExportResult?.projectEntries ?? []),
+		]);
+		const allWorkflowsInPackage = this.dedupeManifestEntries([
+			...allWorkflowsBeforeAutoInclude,
+			...(autoIncludedExportResult?.workflowEntries ?? []),
+		]);
+
+		// Reference-only records missing dependencies as requirements instead of aborting.
+		if (!isReferenceOnly) {
+			assertStaticSubWorkflowsIncluded(
+				allWorkflowRequirements,
+				new Set(allWorkflowsInPackage.map(({ id }) => id)),
+			);
+		}
+
+		// Workflow dependencies can add project shells to the selected entities' targets.
+		const projectTargetsById =
+			autoIncludedExportResult?.projectTargetsById ?? projectTargetsBeforeAutoInclude;
+
+		const credentialExportResult = await this.credentialExporter.export({
+			user: request.user,
+			requirements: requirements.credentials,
+			writer,
+			credentialExportPolicy,
+			// Routes project-owned credentials into their project namespace; others stay top-level.
+			projectTargetsById,
+			additionalCredentialIds: request.projectCredentialIds,
+		});
+
+		const dataTableExportResult = await this.dataTableExporter.export({
+			user: request.user,
+			requirements: requirements.dataTables,
+			writer,
+			// Routes project-owned data tables into their project namespace; others stay top-level.
+			projectTargetsById,
+		});
+
+		const workflowRequirementExportResult = await this.workflowRequirementExporter.export({
+			user: request.user,
+			requirements: allWorkflowRequirements,
+			workflows: allWorkflowsInPackage,
+		});
+
+		const variableExportResult = await this.variableExporter.export({
+			user: request.user,
+			requirements: requirements.variables,
+			writer,
+			includeVariableValues,
+			projectTargetsById,
+		});
+
+		const tagExportResult = await this.tagExporter.export({
+			usages: requirements.tags,
+			writer,
+		});
+
+		const manifestRequirements = this.buildManifestRequirements({
+			agents: agentExportResult?.agentRequirements,
+			credentials: credentialExportResult.requirements,
+			dataTables: dataTableExportResult.requirements,
+			workflows: workflowRequirementExportResult.requirements,
+			variables: variableExportResult.requirements,
+			tags: tagExportResult.requirements,
+			nodeTypes: collectNodeTypeUsage(requirements.nodeTypes),
+		});
+
+		const preferencesIncluded = request.includePreferences || !!request.preferenceIds?.length;
+		const preferenceEntries = await this.preferenceExporter.export(
+			request,
+			writer,
+			projectTargetsById,
+		);
+		const agentEntries = agentExportResult?.agentEntries ?? [];
+		const written = {
+			packageFormatVersion: preferencesIncluded ? EXTENDED_FORMAT_VERSION : FORMAT_VERSION,
+			...(preferencesIncluded ? { preferences: preferenceEntries } : {}),
+			sourceN8nVersion: getN8nVersion(),
+			sourceId: this.instanceSettings.instanceId,
+			...(agentEntries.length > 0 ? { agents: agentEntries } : {}),
+			...(agentExportResult?.skillEntries.length ? { skills: agentExportResult.skillEntries } : {}),
+			...(credentialExportResult.entries.length > 0
+				? { credentials: credentialExportResult.entries }
+				: {}),
+			...(dataTableExportResult.entries.length > 0
+				? { dataTables: dataTableExportResult.entries }
+				: {}),
+			...(variableExportResult.entries.length > 0
+				? { variables: variableExportResult.entries }
+				: {}),
+			...(tagExportResult.entries.length > 0 ? { tags: tagExportResult.entries } : {}),
+			...(manifestRequirements ? { requirements: manifestRequirements } : {}),
+			...(allWorkflowsInPackage.length > 0 ? { workflows: allWorkflowsInPackage } : {}),
+			...(allFolders.length > 0 ? { folders: allFolders } : {}),
+			...(allProjects.length > 0 ? { projects: allProjects } : {}),
+		} satisfies PackageManifest;
+		const manifest = packageManifestSchema.parse(written);
+
+		await writer.writeFile('manifest.json', formatEntityFile(manifest));
+
+		const counts: ExportPackageEventCounts & { preferences?: number } = {
+			...(preferencesIncluded ? { preferences: preferenceEntries.length } : {}),
+			agents: agentEntries.length,
+			workflows: allWorkflowsInPackage.length,
+			folders: allFolders.length,
+			credentials: credentialExportResult.entries.length,
+			dataTables: dataTableExportResult.entries.length,
+			variables: variableExportResult.entries.length,
+			tags: tagExportResult.entries.length,
+		};
+
+		return {
+			manifest,
+			counts,
+			agentIds: agentEntries.map(({ id }) => id),
+			workflowIds: allWorkflowsInPackage.map(({ id }) => id),
+			folderIds: allFolders.map(({ id }) => id),
+			projectIds: allProjects.map(({ id }) => id),
+			credentialExportPolicy,
+			includeArchived,
+		};
+	}
+
+	private async exportSelectedEntities(
+		writer: PackageWriter,
+		request: ExportPackageRequest,
+		options: {
+			includeTags: boolean;
+			versionPolicy: ExportVersionPolicy;
+			dependencyPolicy: ExportDependencyPolicy;
+			includeArchived: boolean;
+		},
+	) {
 		const workflowIds = request.workflowIds ?? [];
 		const folderIds = request.folderIds ?? [];
 		const projectIds = request.projectIds ?? [];
+		const { includeTags, versionPolicy, dependencyPolicy, includeArchived } = options;
 
 		const folderExportResult =
 			folderIds.length > 0
@@ -72,6 +478,10 @@ export class N8nPackagesService {
 						user: request.user,
 						folderIds,
 						writer,
+						includeTags,
+						versionPolicy,
+						includeArchived,
+						includeAgentFolders: request.includeAgents !== false,
 					})
 				: undefined;
 
@@ -86,6 +496,8 @@ export class N8nPackagesService {
 						user: request.user,
 						workflowIds: workflowsForExport,
 						writer,
+						includeTags,
+						versionPolicy,
 					})
 				: undefined;
 
@@ -94,103 +506,304 @@ export class N8nPackagesService {
 				? await this.projectExporter.export({
 						user: request.user,
 						projectIds,
+						workflowIds: request.projectWorkflowIds,
+						folderIds: request.projectFolderIds,
 						writer,
+						includeTags,
+						versionPolicy,
+						includeArchived,
+						includeAgentFolders: request.includeAgents !== false,
 					})
 				: undefined;
 
-		const requirements = mergeRequirements(
-			workflowExportResult?.requirements,
-			folderExportResult?.requirements,
-			projectExportResult?.requirements,
-		);
+		const agentExportResult =
+			request.includeAgents === false
+				? undefined
+				: await this.agentSelectionExporter.export({
+						user: request.user,
+						writer,
+						agentIds: request.agentIds,
+						folderIds: folderExportResult?.entries.map(({ id }) => id),
+						projectIds,
+						projectWorkflowIds: request.projectWorkflowIds,
+						versionPolicy,
+						dependencyPolicy,
+						includeArchived,
+						projectTargetsById: projectExportResult?.projectTargetsById,
+						existingFolderEntries: [
+							...(projectExportResult?.folderEntries ?? []),
+							...(folderExportResult?.entries ?? []),
+						],
+					});
 
-		const allFolders = [
-			...(folderExportResult?.entries ?? []),
-			...(projectExportResult?.folderEntries ?? []),
-		];
-
-		const allWorkflowsInPackage = [
-			...(workflowExportResult?.entries ?? []),
-			...(folderExportResult?.workflowEntries ?? []),
-			...(projectExportResult?.workflowEntries ?? []),
-		];
-
-		await this.workflowRequirementValidator.validateStaticSubWorkflowsIncluded(
-			request.user,
-			new Set(allWorkflowsInPackage.map(({ id }) => id)),
-		);
-
-		const credentialExportResult = await this.credentialExporter.export({
-			user: request.user,
-			requirements: requirements.credentials,
-			writer,
-			// Routes project-owned credentials into their project namespace; others stay top-level.
-			projectTargetsById: projectExportResult?.projectTargetsById,
-		});
-
-		const dataTableExportResult = await this.dataTableExporter.export({
-			user: request.user,
-			requirements: requirements.dataTables,
-			writer,
-			// Routes project-owned data tables into their project namespace; others stay top-level.
-			projectTargetsById: projectExportResult?.projectTargetsById,
-		});
-
-		const manifestRequirements = this.buildManifestRequirements(
-			credentialExportResult.requirements,
-			dataTableExportResult.requirements,
-		);
-
-		const manifest = packageManifestSchema.parse({
-			packageFormatVersion: FORMAT_VERSION,
-			exportedAt: new Date().toISOString(),
-			sourceN8nVersion: N8N_VERSION,
-			sourceId: this.instanceSettings.instanceId,
-			...(credentialExportResult.entries.length > 0
-				? { credentials: credentialExportResult.entries }
-				: {}),
-			...(dataTableExportResult.entries.length > 0
-				? { dataTables: dataTableExportResult.entries }
-				: {}),
-			...(manifestRequirements ? { requirements: manifestRequirements } : {}),
-			...(allWorkflowsInPackage.length > 0 ? { workflows: allWorkflowsInPackage } : {}),
-			...(allFolders.length > 0 ? { folders: allFolders } : {}),
-			...(projectExportResult?.entries ? { projects: projectExportResult.entries } : {}),
-		});
-
-		writer.writeFile('manifest.json', JSON.stringify(manifest, null, '\t'));
-
-		const stream = writer.finalize();
-
-		this.eventService.emit('n8n-package-exported', {
-			user: request.user,
-			...(workflowExportResult?.entries.length
-				? { workflowIds: workflowExportResult.entries.map(({ id }) => id) }
-				: {}),
-			...(folderExportResult?.entries.length
-				? { folderIds: folderExportResult.entries.map(({ id }) => id) }
-				: {}),
-			...(projectExportResult?.entries.length
-				? { projectIds: projectExportResult.entries.map(({ id }) => id) }
-				: {}),
-			counts: {
-				workflows: allWorkflowsInPackage.length,
-				folders: allFolders.length,
-				credentials: credentialExportResult.entries.length,
-				dataTables: dataTableExportResult.entries.length,
-			},
-		});
-
-		return stream;
+		return { folderExportResult, workflowExportResult, projectExportResult, agentExportResult };
 	}
 
 	async importPackage(request: ImportPackageRequest): Promise<ImportResult> {
 		const reader = new TarPackageReader(request.packageBuffer, this.packageImportConfig);
-		const manifest = await this.packageParser.getManifest(reader);
-		if (isProjectPackage(manifest)) {
-			return await this.projectPackageImporter.import(request, reader, manifest);
+		const manifest = await this.readImportManifest(reader, { allowAgents: true });
+		assertPackageImportApiKeyScopes(request.apiKeyScopes, packageImportScopes(manifest));
+		const { result, scopes } = await this.dispatchImport(
+			request,
+			reader,
+			manifest,
+			'package-import',
+		);
+
+		const resolvedRequest: ResolvedImportPackageRequest = {
+			...request,
+			folderConflictPolicy: resolveFolderConflictPolicy(
+				request,
+				isProjectPackage(manifest) ? 'project' : 'workflow',
+			),
+		};
+		emitPackageImportedEvent(this.eventService, { request: resolvedRequest, manifest, scopes });
+
+		return result;
+	}
+
+	async importPackageFromDirectory(
+		request: ImportRequest & PromotionLayoutProperties,
+		source: { sourceDir: string },
+	): Promise<ImportResult> {
+		const opened = await this.readDirectoryProjectPackage(source);
+		if (opened.status === 'empty') return opened.result;
+		const { result } = await this.dispatchImport(
+			request,
+			opened.reader,
+			opened.manifest,
+			'git-pull',
+		);
+		return result;
+	}
+
+	async importPackageSelectionFromDirectory(
+		request: ImportSelectionRequest,
+		source: { sourceDir: string },
+		selection: ImportSelection,
+	): Promise<ImportResult> {
+		const opened = await this.readDirectoryProjectPackage(source);
+		if (opened.status === 'empty') return opened.result;
+		const { result } = await this.dispatchSelectionImport(
+			request,
+			opened.reader,
+			opened.manifest,
+			selection,
+			'git-pull',
+		);
+		return result;
+	}
+
+	/** Emit import telemetry for public API requests. Directory imports use the Git pull path. */
+	async importPackageSelection(
+		request: ImportPackageSelectionRequest,
+		selection: ImportSelection,
+	): Promise<ImportResult> {
+		const reader = new TarPackageReader(request.packageBuffer, this.packageImportConfig);
+		const manifest = await this.readImportManifest(reader);
+		if (!isProjectPackage(manifest)) {
+			throw new BadRequestError('A selection import requires a project package.');
 		}
-		return await this.workflowPackageImporter.import(request, reader, manifest);
+		const { result, scopes, resolvedRequest } = await this.dispatchSelectionImport(
+			request,
+			reader,
+			manifest,
+			selection,
+			'package-import',
+		);
+
+		emitPackageImportedEvent(this.eventService, {
+			request: { ...resolvedRequest, packageBuffer: request.packageBuffer },
+			manifest,
+			scopes,
+		});
+
+		return result;
+	}
+
+	private async readImportManifest(
+		reader: PackageReader,
+		{ allowAgents = false } = {},
+	): Promise<PackageManifest> {
+		const manifest = await this.packageParser.getManifest(reader);
+		if (manifest.agents?.length) {
+			if (!allowAgents) {
+				throw new BadRequestError('Agent packages require the ordinary archive import endpoint.');
+			}
+
+			if (!this.moduleRegistry.isActive('agents')) {
+				throw new BadRequestError('The Agents module is not enabled.');
+			}
+		}
+
+		if (!allowAgents && manifest.folders?.length) {
+			const prefixes = ['', ...(manifest.projects ?? []).map(({ target }) => `${target}/`)];
+
+			for (const prefix of prefixes) {
+				const folders = await this.packageParser.getFolders(reader, prefix);
+
+				if (folders.some((folder) => folder.resourceType === 'agent')) {
+					throw new BadRequestError('Agent folders require the ordinary archive import endpoint.');
+				}
+			}
+		}
+
+		return manifest;
+	}
+
+	/** An empty working copy needs no import. Reject content without a project. */
+	private async readDirectoryProjectPackage(source: {
+		sourceDir: string;
+	}): Promise<DirectoryProjectPackage> {
+		const reader = new DirectoryPackageReader(source.sourceDir, this.packageImportConfig);
+		await reader.listEntries();
+		const manifest = await this.readImportManifest(reader);
+		if (isProjectPackage(manifest)) {
+			return { status: 'project', reader, manifest };
+		}
+		if (hasContentWithoutProjects(manifest)) {
+			throw new BadRequestError('Directory packages must contain projects');
+		}
+		return { status: 'empty', result: emptyImportResult(manifest) };
+	}
+
+	/**
+	 * Plans a project package import. Like the directory import, it uses the Git pull source and
+	 * emits no telemetry. Write the plan with {@link applyPackagePlan}. In `check` mode, refusals
+	 * become issues and policy checks write no audit events.
+	 */
+	async planPackage(
+		request: ImportRequest & PromotionLayoutProperties,
+		reader: PackageReader,
+		mode: ImportPlanMode,
+	): Promise<PackageImportPlan> {
+		const manifest = await this.readImportManifest(reader);
+		if (!isProjectPackage(manifest) && hasContentWithoutProjects(manifest)) {
+			throw new BadRequestError('Directory packages must contain projects');
+		}
+		return await this.projectPackageImporter.planImport(
+			this.resolveProjectPackageRequest(request),
+			reader,
+			manifest,
+			'git-pull',
+			mode,
+		);
+	}
+
+	/** Plans a selection import like {@link planPackage}. */
+	async planPackageSelection(
+		request: ImportSelectionRequest,
+		reader: PackageReader,
+		selection: ImportSelection,
+		mode: ImportPlanMode,
+	): Promise<PackageImportPlan> {
+		const manifest = await this.readImportManifest(reader);
+		return await this.projectPackageImporter.planImport(
+			this.resolveSelectionRequest(request, manifest, selection),
+			reader,
+			manifest,
+			'git-pull',
+			mode,
+		);
+	}
+
+	/** Writes a plan from {@link planPackage} or {@link planPackageSelection} that has no issues. */
+	async applyPackagePlan(plan: PackageImportPlan): Promise<ImportResult> {
+		const { result } = await this.projectPackageImporter.applyPlan(plan);
+		return result;
+	}
+
+	/** The caller must validate that the manifest describes a project package. */
+	private async dispatchSelectionImport(
+		request: ImportSelectionRequest,
+		reader: PackageReader,
+		manifest: PackageManifest,
+		selection: ImportSelection,
+		importSource: PackageImportSource,
+	): Promise<ImportOutcome & { resolvedRequest: ResolvedImportRequest }> {
+		const resolvedRequest = this.resolveSelectionRequest(request, manifest, selection);
+		const outcome = await this.projectPackageImporter.import(
+			resolvedRequest,
+			reader,
+			manifest,
+			importSource,
+		);
+		return { ...outcome, resolvedRequest };
+	}
+
+	private resolveSelectionRequest(
+		request: ImportSelectionRequest,
+		manifest: PackageManifest,
+		selection: ImportSelection,
+	): ResolvedImportRequest {
+		const packageProjectIds = new Set((manifest.projects ?? []).map((project) => project.id));
+		if (!packageProjectIds.has(selection.selectedProjectId)) {
+			throw new BadRequestError(
+				`The selected project "${selection.selectedProjectId}" is not present in the package.`,
+			);
+		}
+
+		return {
+			user: request.user,
+			publicApi: request.publicApi,
+			...(request.ctx !== undefined ? { ctx: request.ctx } : {}),
+			...(request.apiKeyScopes !== undefined ? { apiKeyScopes: request.apiKeyScopes } : {}),
+			...(request.bindings !== undefined ? { bindings: request.bindings } : {}),
+			...CHERRY_PICK_IMPORT_POLICY,
+			preferenceConflictPolicy: request.preferenceConflictPolicy,
+			projectConflictPolicy: request.projectConflictPolicy ?? ProjectConflictPolicy.Merge,
+			overwriteDeletionPolicy: request.overwriteDeletionPolicy ?? OverwriteDeletionPolicy.Archive,
+			conflictPolicy: request.conflictPolicy ?? ImportConflictPolicy.NewVersion,
+			idPolicy: request.idPolicy ?? WorkflowIdPolicy.Source,
+			dataTableSchemaConflictPolicy:
+				request.dataTableSchemaConflictPolicy ?? DataTableSchemaConflictPolicy.Fail,
+			tagConflictPolicy: request.tagConflictPolicy ?? TagConflictPolicy.Skip,
+			credentialConflictPolicy:
+				request.credentialConflictPolicy ?? CredentialConflictPolicy.KeepExisting,
+			layoutConflictPolicy: request.layoutConflictPolicy ?? LayoutConflictPolicy.Fail,
+			...(request.credentialPersonalRoute !== undefined
+				? { credentialPersonalRoute: request.credentialPersonalRoute }
+				: {}),
+			publishingPolicy: request.publishingPolicy ?? WorkflowPublishingPolicy.MatchSource,
+			selection,
+		};
+	}
+
+	private async dispatchImport(
+		request: ImportRequest & PromotionLayoutProperties,
+		reader: PackageReader,
+		manifest: PackageManifest,
+		importSource: PackageImportSource,
+	): Promise<ImportOutcome> {
+		if (isProjectPackage(manifest)) {
+			return await this.projectPackageImporter.import(
+				this.resolveProjectPackageRequest(request),
+				reader,
+				manifest,
+				importSource,
+			);
+		}
+
+		const rejection = folderPolicyRejection(request, 'workflow');
+		if (rejection) throw new BadRequestError(rejection);
+		return await this.workflowPackageImporter.import(
+			{ ...request, folderConflictPolicy: resolveFolderConflictPolicy(request, 'workflow') },
+			reader,
+			manifest,
+		);
+	}
+
+	private resolveProjectPackageRequest(
+		request: ImportRequest & PromotionLayoutProperties,
+	): ResolvedImportRequest {
+		if (request.variableParentPolicy !== undefined) {
+			throw new BadRequestError(
+				'variableParentPolicy is not supported for project packages, where variable placement follows the package layout. Omit it.',
+			);
+		}
+		const rejection = folderPolicyRejection(request, 'project');
+		if (rejection) throw new BadRequestError(rejection);
+		return { ...request, folderConflictPolicy: resolveFolderConflictPolicy(request, 'project') };
 	}
 
 	filterWorkflowsAlreadyInFolders(workflowsInFolders: ManifestEntry[] = [], workflowIds: string[]) {
@@ -198,13 +811,35 @@ export class N8nPackagesService {
 		return workflowIds.filter((id) => !folderWorkflowIds.has(id));
 	}
 
-	private buildManifestRequirements(
-		credentials: PackageRequirements['credentials'],
-		dataTables: PackageRequirements['dataTables'],
-	): PackageRequirements | undefined {
+	private dedupeManifestEntries<T extends ManifestEntry>(entries: T[]): T[] {
+		const byId = new Map<string, T>();
+		for (const entry of entries) {
+			if (!byId.has(entry.id)) {
+				byId.set(entry.id, entry);
+			}
+		}
+		return [...byId.values()];
+	}
+
+	private buildManifestRequirements(input: {
+		agents: PackageRequirements['agents'];
+		credentials: PackageRequirements['credentials'];
+		dataTables: PackageRequirements['dataTables'];
+		workflows: PackageRequirements['workflows'];
+		variables: PackageRequirements['variables'];
+		tags: PackageRequirements['tags'];
+		nodeTypes: PackageRequirements['nodeTypes'];
+	}): PackageRequirements | undefined {
+		const { agents, credentials, dataTables, workflows, variables, tags, nodeTypes } = input;
+
 		const requirements: PackageRequirements = {
+			...(agents?.length ? { agents } : {}),
 			...(credentials?.length ? { credentials } : {}),
 			...(dataTables?.length ? { dataTables } : {}),
+			...(workflows?.length ? { workflows } : {}),
+			...(variables?.length ? { variables } : {}),
+			...(tags?.length ? { tags } : {}),
+			...(nodeTypes?.length ? { nodeTypes } : {}),
 		};
 		return Object.keys(requirements).length > 0 ? requirements : undefined;
 	}
@@ -212,4 +847,18 @@ export class N8nPackagesService {
 
 function isProjectPackage(manifest: PackageManifest): boolean {
 	return (manifest.projects?.length ?? 0) > 0;
+}
+
+function hasContentWithoutProjects(manifest: PackageManifest): boolean {
+	return (
+		[
+			manifest.preferences,
+			manifest.workflows,
+			manifest.folders,
+			manifest.credentials,
+			manifest.dataTables,
+			manifest.variables,
+			manifest.tags,
+		].some((entries) => (entries?.length ?? 0) > 0) || manifest.requirements !== undefined
+	);
 }

@@ -1,41 +1,62 @@
 <script setup lang="ts">
-import { SelectItem, SelectItemIndicator, SelectItemText, type AcceptableValue } from 'reka-ui';
+// Aliased: this SFC is itself named `SelectItem`, so an unaliased import leaves
+// `<SelectItem>` in the template ambiguous with the component's own
+// self-reference. Runtime always picked reka-ui's, but the type checker resolved
+// it to this component's own props during declaration emit.
+import { SelectItem as RekaSelectItem, SelectItemIndicator, SelectItemText } from 'reka-ui';
 import { computed, useCssModule } from 'vue';
 
-import Icon from '@n8n/design-system/components/N8nIcon/Icon.vue';
-
-import type { SelectItemProps, SelectValue } from './Select.types';
+import type { SelectItemOverflow, SelectItemSlots, SelectOptionBase } from './Select.types';
+import Icon from '../../../components/N8nIcon/Icon.vue';
 
 defineOptions({ inheritAttrs: false });
-const props = defineProps<SelectItemProps>();
-const $style = useCssModule();
 
-function isAcceptable(value?: SelectValue) {
-	return value as AcceptableValue;
-}
+type SelectItemComponentProps = SelectOptionBase & {
+	class?: string | Record<string, boolean> | Array<string | Record<string, boolean>>;
+	strokeWidth?: number;
+	/**
+	 * How the label fits when it is wider than the row.
+	 * @defaultValue 'truncate'
+	 */
+	itemOverflow?: SelectItemOverflow;
+};
+
+const props = withDefaults(defineProps<SelectItemComponentProps>(), {
+	itemOverflow: 'truncate',
+});
+defineSlots<SelectItemSlots>();
+const $style = useCssModule();
 
 const leadingProps = computed(() => ({
 	class: $style.itemLeading,
 	strokeWidth: props.strokeWidth,
 }));
+
 const trailingProps = computed(() => ({
 	class: $style.itemTrailing,
 	strokeWidth: props.strokeWidth,
 }));
+
+const typeaheadText = computed(() => props.textValue ?? props.label);
 </script>
 
 <template>
-	<SelectItem
+	<RekaSelectItem
+		data-test-id="select-item"
 		:disabled="props.disabled"
-		:value="isAcceptable(props.value)"
+		:value="props.value"
+		:text-value="typeaheadText"
 		:class="props.class"
 		@select="props.onSelect?.($event)"
 	>
 		<slot name="item-leading" :item="props" :ui="leadingProps">
-			<Icon v-if="props.icon" :icon="props.icon" v-bind="leadingProps" />
+			<Icon v-if="props.icon" :icon="props.icon" color="text-base" v-bind="leadingProps" />
 		</slot>
 
-		<SelectItemText :class="$style.itemText">
+		<SelectItemText
+			:class="[$style.itemText, props.itemOverflow === 'truncate' && $style.itemTextTruncate]"
+			:data-overflow="props.itemOverflow"
+		>
 			<slot name="item-label" :item="props">
 				{{ props.label }}
 			</slot>
@@ -43,23 +64,41 @@ const trailingProps = computed(() => ({
 
 		<slot name="item-trailing" :item="props" :ui="trailingProps" />
 		<SelectItemIndicator as-child>
-			<Icon icon="check" :class="$style.itemIndicator" />
+			<Icon icon="check" color="text-light" :class="$style.itemIndicator" />
 		</SelectItemIndicator>
-	</SelectItem>
+	</RekaSelectItem>
 </template>
 
-<style module>
+<style lang="scss" module>
+@use '../../../css/mixins/utils';
+
 .itemLeading {
 	flex-shrink: 0;
+	margin-top: var(--spacing--5xs);
 }
 
 .itemText {
 	flex-grow: 1;
+	min-width: 0;
+	overflow-wrap: break-word;
+	line-height: var(--line-height--lg);
+}
+
+.itemTextTruncate {
+	@include utils.utils-ellipsis;
 }
 
 .itemIndicator,
 .itemTrailing {
 	margin-left: auto;
 	flex-shrink: 0;
+}
+
+.itemIndicator {
+	margin-top: var(--spacing--5xs);
+}
+
+.itemTrailing {
+	align-self: center;
 }
 </style>

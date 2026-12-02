@@ -3,13 +3,47 @@ import type { ModelMessage, SystemModelMessage } from 'ai';
 
 import { toAiMessages } from './messages';
 import { filterLlmMessages, getCreatedAt } from '../../sdk/message';
+import { detectLoadedSkills } from '../../skills/loaded-skills';
 import type { SerializedMessageList } from '../../types/runtime/message-list';
-import type { AgentDbMessage, AgentMessage, ContentToolCall } from '../../types/sdk/message';
+import type {
+	AgentDbMessage,
+	AgentMessage,
+	ContentToolCall,
+	ToolCallSuspensionInfo,
+} from '../../types/sdk/message';
+import type { ReasoningReplayScope } from '../../types/sdk/provider';
 import type { JSONValue } from '../../types/utils/json';
 import { stringifyError } from '../loop/runtime-helpers';
+import { compareKeyset } from '../memory/memory-store';
 import { stripOrphanedToolMessages } from '../memory/strip-orphaned-tool-messages';
 
 export type { SerializedMessageList };
+
+/**
+ * Synthetic user message prepended to the LLM window when observation masking
+ * leaves it empty or starting with a non-user message. Built per `forLlm` call —
+ * never added to the list, persisted, or serialized.
+ */
+export const OBSERVATION_CONTINUATION_REMINDER =
+	'<system-reminder>Earlier conversation was reviewed for memory. Use the observation log if one is present. Continue the task from the available context. Do not repeat completed work. Do not mention this memory processing to the user.</system-reminder>';
+
+/**
+ * Put the notes at the start of the first user message, so the model reads
+ * the notes and then the request in one turn. A new user message carries
+ * them when the window does not start with one.
+ */
+function prependNotes(messages: ModelMessage[], notes: string): void {
+	const first = messages[0];
+	if (first?.role !== 'user') {
+		messages.unshift({ role: 'user', content: notes });
+		return;
+	}
+	const parts =
+		typeof first.content === 'string'
+			? [{ type: 'text' as const, text: first.content }]
+			: first.content;
+	messages[0] = { ...first, content: [{ type: 'text', text: notes }, ...parts] };
+}
 
 export type LlmContext = {
 	system: SystemModelMessage | SystemModelMessage[];
@@ -23,40 +57,48 @@ export type LlmContext = {
  * are both kept out of it and folded into a second, uncached system message
  * instead — either would otherwise change the bytes under the instruction
  * cache breakpoint (and OpenAI's automatic prefix cache) on nearly every
- * call, for no future read.
+ * call, for no future read. Providers that do not support multiple system
+ * messages receive one merged message instead.
  */
 export function buildSystemMessages(
 	baseInstructions: string,
 	observationLogMemory: string | undefined,
 	instructionProviderOptions?: ProviderOptions,
 	volatileInstructions?: string,
+	mcpConnectionNote?: string,
+	splitSystemMessages = true,
 ): SystemModelMessage | SystemModelMessage[] {
 	const cacheOptions = instructionProviderOptions
 		? { providerOptions: instructionProviderOptions }
 		: {};
-	const volatileSections = [volatileInstructions?.trim(), observationLogMemory?.trim()].filter(
-		(s): s is string => Boolean(s),
-	);
+	const volatileSections = [
+		volatileInstructions?.trim(),
+		mcpConnectionNote?.trim(),
+		observationLogMemory?.trim(),
+	].filter((s): s is string => Boolean(s));
 
-	if (volatileSections.length === 0) {
+	if (!splitSystemMessages || volatileSections.length === 0) {
 		return {
 			role: 'system',
-			content: baseInstructions,
+			content: [baseInstructions, ...volatileSections].join('\n\n'),
 			...cacheOptions,
 		};
 	}
 
-	return [
+	const messages: SystemModelMessage[] = [
 		{
 			role: 'system',
 			content: baseInstructions,
 			...cacheOptions,
 		},
-		{
+	];
+	if (volatileSections.length > 0) {
+		messages.push({
 			role: 'system',
 			content: `\n\n${volatileSections.join('\n\n')}`,
-		},
-	];
+		});
+	}
+	return messages;
 }
 
 type MessageSource = 'history' | 'input' | 'response';
@@ -86,6 +128,22 @@ export class AgentMessageList {
 	private responseSet = new Set<AgentDbMessage>();
 
 	private lastCreatedAt: number = 0;
+
+	private toolContinuation?: SerializedMessageList['toolContinuation'];
+
+	/**
+	 * Observation-cursor keyset boundary. When set, messages at or before it are
+	 * hidden from the LLM window (`forLlm`) but remain in `all` for turnDelta /
+	 * responseDelta / serialize. Runtime-only — not serialized; resume paths
+	 * re-derive it from the persisted cursor.
+	 */
+	private observationMaskBoundary: { createdAt: Date; id: string } | undefined;
+
+	/**
+	 * Skills that `load_skill` loaded in thread messages that this run did not
+	 * load, because the resume point starts after them.
+	 */
+	private earlierLoadedSkillIds = new Set<string>();
 
 	/**
 	 * Normalize an AgentMessage into an AgentDbMessage and push it onto `this.all`,
@@ -144,11 +202,26 @@ export class AgentMessageList {
 				m.createdAt instanceof Date ? m.createdAt.getTime() : new Date(m.createdAt).getTime();
 			if (Number.isFinite(t) && t > max) max = t;
 		}
-		this.lastCreatedAt = max;
+		this.lastCreatedAt = Math.max(this.lastCreatedAt, max);
 	}
 
 	/** Rendered observation-log memory for this run. Set by buildMessageList / resume. */
 	observationLogMemory: string | undefined;
+
+	/**
+	 * Where the observation log goes. `system` folds it into the volatile system
+	 * message; `message` sends it as the first conversation message, so log
+	 * updates leave the system prefix byte-stable.
+	 */
+	observationLogPlacement: 'system' | 'message' = 'message';
+
+	/**
+	 * Short, model-facing note about MCP servers that failed to connect for
+	 * this run, so the agent can mention them to the user when relevant. Set
+	 * by `runAgentLoop` from `AgentRuntimeConfig.mcpConnectionFailures`. Folded
+	 * into the uncached volatile system message — never persisted to memory.
+	 */
+	mcpConnectionNote: string | undefined;
 
 	/**
 	 * Bump the monotonic clock so subsequent live messages are timestamped strictly
@@ -169,6 +242,32 @@ export class AgentMessageList {
 			this.historySet.add(dbMsg);
 		}
 		this.sortAllByCreatedAt();
+	}
+
+	/** Replace stored history while keeping this turn's input and results. */
+	refreshHistory(messages: AgentDbMessage[]): void {
+		const activeIds = new Set(this.turnDelta().map(({ id }) => id));
+		this.all = this.all.filter(
+			(message) => !this.historySet.has(message) || activeIds.has(message.id),
+		);
+		this.historySet.clear();
+		this.addHistory(messages.filter(({ id }) => !activeIds.has(id)));
+	}
+
+	setToolContinuation(toolCallId: string, instruction: string): void {
+		this.toolContinuation = { toolCallId, instruction };
+	}
+
+	hasToolContinuation(toolCallId: string): boolean {
+		return this.toolContinuation?.toolCallId === toolCallId;
+	}
+
+	completeToolContinuation(toolCallId: string): void {
+		if (this.toolContinuation?.toolCallId === toolCallId) this.toolContinuation.ready = true;
+	}
+
+	clearToolContinuationInstruction(): void {
+		if (this.toolContinuation) delete this.toolContinuation.instruction;
 	}
 
 	addInput(messages: AgentMessage[] | AgentDbMessage[]): void {
@@ -244,6 +343,20 @@ export class AgentMessageList {
 		return host;
 	}
 
+	/**
+	 * Record on a pending tool-call block what confirmation the user was shown
+	 * (HITL suspension). No-op when the toolCallId is unknown or the block is
+	 * already settled. Lets a later history load of an abandoned suspension
+	 * explain the unanswered confirmation instead of silently dropping it.
+	 */
+	markToolCallSuspended(toolCallId: string, suspension: ToolCallSuspensionInfo): void {
+		const host = this.findToolCallHost(toolCallId);
+		if (!host) return;
+		const block = this.findToolCallBlock(host, toolCallId);
+		if (block?.state !== 'pending') return;
+		block.suspension = suspension;
+	}
+
 	private findToolCallHost(toolCallId: string): AgentDbMessage | undefined {
 		// Start from the last message and go backwards to find the host message
 		for (let i = this.all.length - 1; i >= 0; i--) {
@@ -270,23 +383,94 @@ export class AgentMessageList {
 	 * Full LLM context for a generateText / streamText call.
 	 * Returns the system prompt separately (observation-log memory and any
 	 * volatile tool-instruction fragments in their own uncached system
-	 * message when present) and conversation messages stripped via
-	 * filterLlmMessages.
+	 * message when the provider supports split system messages) and
+	 * conversation messages stripped via filterLlmMessages.
 	 */
 	forLlm(
 		baseInstructions: string,
 		instructionProviderOptions?: ProviderOptions,
 		volatileInstructions?: string,
+		splitSystemMessages = true,
+		providerId?: string,
+		replayReasoning?: ReasoningReplayScope,
 	): LlmContext {
+		const messages = toAiMessages(
+			filterLlmMessages(stripOrphanedToolMessages(this.llmVisibleMessages())),
+			providerId,
+			replayReasoning,
+		);
+		// A masked window may be empty or start mid-exchange; anchor it with a
+		// synthetic user message so the model call stays valid.
+		if (this.observationMaskBoundary && messages[0]?.role !== 'user') {
+			messages.unshift({ role: 'user', content: OBSERVATION_CONTINUATION_REMINDER });
+		}
+		const logInMessage =
+			this.observationLogPlacement === 'message' && this.observationLogMemory?.trim();
+		if (logInMessage) prependNotes(messages, logInMessage);
+		if (this.toolContinuation?.ready && this.toolContinuation.instruction) {
+			messages.push({
+				role: 'user',
+				content: `<system-reminder>${this.toolContinuation.instruction}</system-reminder>`,
+			});
+		}
 		return {
 			system: buildSystemMessages(
 				baseInstructions,
-				this.observationLogMemory,
+				logInMessage ? undefined : this.observationLogMemory,
 				instructionProviderOptions,
 				volatileInstructions,
+				this.mcpConnectionNote,
+				splitSystemMessages,
 			),
-			messages: toAiMessages(filterLlmMessages(stripOrphanedToolMessages(this.all))),
+			messages,
 		};
+	}
+
+	/**
+	 * Hide messages at or before the observation cursor from the LLM window.
+	 * Later calls overwrite the boundary (cursors only move forward).
+	 */
+	maskObservedMessages(cursor?: { lastObservedAt: Date; lastObservedMessageId: string }): void {
+		if (!cursor) {
+			this.observationMaskBoundary = undefined;
+			return;
+		}
+		// Store adapters are an open interface: a JSON-backed one can hand back
+		// lastObservedAt as an ISO string. An unusable date would compare as NaN
+		// and mask every message, so fail open and leave the window unmasked.
+		const lastObservedAt =
+			cursor.lastObservedAt instanceof Date
+				? cursor.lastObservedAt
+				: new Date(cursor.lastObservedAt);
+		if (isNaN(lastObservedAt.getTime())) return;
+		this.observationMaskBoundary = {
+			createdAt: lastObservedAt,
+			id: cursor.lastObservedMessageId,
+		};
+	}
+
+	/**
+	 * Messages visible to the LLM: everything after the observation mask
+	 * boundary. Every user input of the current turn stays visible after a
+	 * mid-turn swap, so the model sees the notes, then the request (and any
+	 * follow-ups added during the run), then its own steps.
+	 */
+	llmVisibleMessages(): AgentDbMessage[] {
+		const boundary = this.observationMaskBoundary;
+		if (!boundary) return this.all;
+		const resumedToolCallHost = this.toolContinuation?.ready
+			? this.findToolCallHost(this.toolContinuation.toolCallId)
+			: undefined;
+		return this.all.filter((m) => {
+			if (m === resumedToolCallHost) return true;
+			if (this.inputSet.has(m) && 'role' in m && m.role === 'user') return true;
+			// createdAt can be an ISO string after a checkpoint JSON round-trip. An
+			// unparseable date cannot be compared — keep the message visible rather
+			// than silently dropping it from the window.
+			const createdAt = getCreatedAt(m);
+			if (!createdAt) return true;
+			return compareKeyset({ createdAt, id: m.id }, boundary) > 0;
+		});
 	}
 
 	/**
@@ -313,6 +497,30 @@ export class AgentMessageList {
 		return this.all.filter((m) => this.inputSet.has(m));
 	}
 
+	removeInput(messageIds: readonly string[]): void {
+		const ids = new Set(messageIds);
+		this.all = this.all.filter((message) => {
+			if (!this.inputSet.has(message) || !ids.has(message.id)) return true;
+			this.inputSet.delete(message);
+			return false;
+		});
+	}
+
+	/** Record skills that earlier messages loaded, when the list does not hold those messages. */
+	addEarlierLoadedSkills(skillIds: Iterable<string>): void {
+		for (const id of skillIds) this.earlierLoadedSkillIds.add(id);
+	}
+
+	/** Skills that `load_skill` loaded in the thread, also where compaction hides the call. */
+	loadedSkillIds(): Set<string> {
+		return new Set([...this.earlierLoadedSkillIds, ...detectLoadedSkills(this.all)]);
+	}
+
+	/** All messages currently in the list, as live references. */
+	messages(): readonly AgentDbMessage[] {
+		return this.all;
+	}
+
 	serialize(): SerializedMessageList {
 		const toIds = (set: Set<AgentDbMessage>) => Array.from(set).map((m) => m.id);
 		return {
@@ -320,6 +528,10 @@ export class AgentMessageList {
 			historyIds: toIds(this.historySet),
 			inputIds: toIds(this.inputSet),
 			responseIds: toIds(this.responseSet),
+			...(this.toolContinuation && { toolContinuation: { ...this.toolContinuation } }),
+			...(this.earlierLoadedSkillIds.size > 0 && {
+				earlierLoadedSkillIds: [...this.earlierLoadedSkillIds],
+			}),
 		};
 	}
 
@@ -329,11 +541,17 @@ export class AgentMessageList {
 		const inputIdSet = new Set(data.inputIds);
 		const responseIdSet = new Set(data.responseIds);
 		for (const m of data.messages) {
-			list.all.push(m);
-			if (historyIdSet.has(m.id)) list.historySet.add(m);
-			if (inputIdSet.has(m.id)) list.inputSet.add(m);
-			if (responseIdSet.has(m.id)) list.responseSet.add(m);
+			// createdAt is an ISO string after the checkpoint JSON round-trip —
+			// rehydrate so downstream consumers can rely on the declared Date type.
+			const createdAt = getCreatedAt(m) ?? m.createdAt;
+			const msg = createdAt === m.createdAt ? m : { ...m, createdAt };
+			list.all.push(msg);
+			if (historyIdSet.has(msg.id)) list.historySet.add(msg);
+			if (inputIdSet.has(msg.id)) list.inputSet.add(msg);
+			if (responseIdSet.has(msg.id)) list.responseSet.add(msg);
 		}
+		list.toolContinuation = data.toolContinuation && { ...data.toolContinuation };
+		list.addEarlierLoadedSkills(data.earlierLoadedSkillIds ?? []);
 		list.sortAllByCreatedAt();
 		return list;
 	}

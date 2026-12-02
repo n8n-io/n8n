@@ -1,5 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { mock } from 'vitest-mock-extended';
+import type { ICredentialType, INodeTypeDescription } from 'n8n-workflow';
+import type { INodeUi } from '@/Interface';
 import type { ICredentialsResponse } from '../credentials.types';
 import * as credentialsApi from '../credentials.api';
 import { useCredentialsStore } from '../credentials.store';
@@ -17,13 +19,18 @@ vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore,
 }));
 
-vi.mock('@/app/stores/nodeTypes.store', () => ({
-	useNodeTypesStore: vi.fn(() => ({
+const { mockNodeTypesStore } = vi.hoisted(() => ({
+	mockNodeTypesStore: {
 		getNodeType: vi.fn(),
-	})),
+		getNodeVersions: vi.fn(() => [] as number[]),
+	},
 }));
 
-vi.mock('@/app/stores/settings.store', () => ({
+vi.mock('@/app/stores/nodeTypes.store', () => ({
+	useNodeTypesStore: vi.fn(() => mockNodeTypesStore),
+}));
+
+vi.mock('@n8n/stores/settings.store', () => ({
 	useSettingsStore: vi.fn(() => ({
 		isEnterpriseFeatureEnabled: {
 			sharing: true,
@@ -38,6 +45,73 @@ describe('credentials.store', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		setActivePinia(createPinia());
+	});
+
+	describe('isCredentialTypeTestable', () => {
+		/**
+		 * Registers one credential type backed by a versioned node, with `testedBy` on
+		 * whichever versions `testedByOn` names.
+		 */
+		// Plain literals rather than `mock<T>` on purpose: an auto-mocked `test` property
+		// is a truthy proxy, which would short-circuit the getter in every case.
+		const credentialType = (overrides: Partial<ICredentialType>): ICredentialType => ({
+			name: 'kafka',
+			displayName: 'Kafka',
+			properties: [],
+			...overrides,
+		});
+
+		const setupVersionedNode = (versions: number[], testedByOn: number[]) => {
+			const store = useCredentialsStore();
+			store.setCredentialTypes([credentialType({ supportedNodes: ['kafka'] })]);
+
+			mockNodeTypesStore.getNodeVersions.mockReturnValue(versions);
+			mockNodeTypesStore.getNodeType.mockImplementation(
+				(_name: string, version?: number) =>
+					({
+						credentials: [
+							{
+								name: 'kafka',
+								...(version !== undefined && testedByOn.includes(version)
+									? { testedBy: 'kafkaConnectionTest' }
+									: {}),
+							},
+						],
+					}) as INodeTypeDescription,
+			);
+
+			return store;
+		};
+
+		it('finds a test declared only on an older version, not just the newest', () => {
+			// Regression guard: reading a single version hid Kafka's v1 test once v2 registered
+			// without `testedBy`, silently disabling the on-save connection test.
+			const store = setupVersionedNode([1, 2], [1]);
+
+			expect(store.isCredentialTypeTestable('kafka')).toBe(true);
+		});
+
+		it('is false when no registered version declares a test', () => {
+			const store = setupVersionedNode([1, 2], []);
+
+			expect(store.isCredentialTypeTestable('kafka')).toBe(false);
+		});
+
+		it('is true when the credential type defines its own test, without consulting nodes', () => {
+			const store = useCredentialsStore();
+			store.setCredentialTypes([
+				credentialType({ name: 'slackApi', test: { request: { url: '/test' } } }),
+			]);
+
+			expect(store.isCredentialTypeTestable('slackApi')).toBe(true);
+			expect(mockNodeTypesStore.getNodeVersions).not.toHaveBeenCalled();
+		});
+
+		it('is false for an unknown credential type', () => {
+			const store = useCredentialsStore();
+
+			expect(store.isCredentialTypeTestable('nopeApi')).toBe(false);
+		});
 	});
 
 	describe('testCredential', () => {
@@ -86,8 +160,44 @@ describe('credentials.store', () => {
 				includeScopes: true,
 				onlySharedWithMe: false,
 				includeGlobal: true,
+				includeRestrictions: false,
 				externalSecretsStore: undefined,
 			});
+		});
+
+		it('asks the API for restrictions when requested', async () => {
+			const store = useCredentialsStore();
+			vi.spyOn(credentialsApi, 'getAllCredentials').mockResolvedValue([]);
+
+			await store.fetchAllCredentials({ includeRestrictions: true });
+
+			expect(credentialsApi.getAllCredentials).toHaveBeenCalledWith(
+				mockRootStore.restApiContext,
+				expect.objectContaining({ includeRestrictions: true }),
+			);
+		});
+
+		it('keeps the restrictions of the last fetch that asked for them', async () => {
+			const store = useCredentialsStore();
+			const restriction = {
+				reason: 'typeRestricted' as const,
+				restriction: { name: 'slackApi', available: false, scope: 'instance' as const },
+			};
+			const credential = (id: string, extra = {}) =>
+				({ id, name: id, type: 'slackApi', ...extra }) as ICredentialsResponse;
+			const getAll = vi.spyOn(credentialsApi, 'getAllCredentials');
+
+			getAll.mockResolvedValueOnce([credential('cred-1', { restriction }), credential('cred-2')]);
+			await store.fetchAllCredentials({ includeRestrictions: true });
+			expect(store.restrictionsById).toEqual({ 'cred-1': restriction });
+
+			getAll.mockResolvedValueOnce([credential('cred-1')]);
+			await store.fetchAllCredentials();
+			expect(store.restrictionsById).toEqual({ 'cred-1': restriction });
+
+			getAll.mockResolvedValueOnce([credential('cred-1')]);
+			await store.fetchAllCredentials({ includeRestrictions: true });
+			expect(store.restrictionsById).toEqual({});
 		});
 
 		it('should pass includeGlobal as true when not provided', async () => {
@@ -111,6 +221,7 @@ describe('credentials.store', () => {
 				includeScopes: true,
 				onlySharedWithMe: false,
 				includeGlobal: true,
+				includeRestrictions: false,
 				externalSecretsStore: undefined,
 			});
 		});
@@ -147,7 +258,289 @@ describe('credentials.store', () => {
 		});
 	});
 
+	describe('fetchUsableCredentials', () => {
+		const credential = (
+			overrides: Partial<ICredentialsResponse> & Pick<ICredentialsResponse, 'id'>,
+		): ICredentialsResponse =>
+			mock<ICredentialsResponse>({
+				name: `Credential ${overrides.id}`,
+				type: 'httpBasicAuth',
+				updatedAt: '2026-01-01T00:00:00.000Z',
+				...overrides,
+			});
+
+		const inScope = credential({ id: 'in-scope', name: 'Project credential' });
+		const outOfScope = credential({ id: 'out-of-scope', name: 'Personal credential' });
+
+		it('populates the usable slice and flips the fetched flag', async () => {
+			const store = useCredentialsStore();
+			expect(store.hasFetchedUsableCredentials).toBe(false);
+
+			vi.spyOn(credentialsApi, 'getUsableCredentials').mockResolvedValue([inScope]);
+
+			await store.fetchUsableCredentials({ workflowId: 'wf-1' });
+
+			expect(credentialsApi.getUsableCredentials).toHaveBeenCalledWith(
+				mockRootStore.restApiContext,
+				{ workflowId: 'wf-1' },
+			);
+			expect(store.hasFetchedUsableCredentials).toBe(true);
+			expect(store.getUsableCredentialByType('httpBasicAuth')).toEqual([inScope]);
+			// The flat map keeps its existing replace semantics.
+			expect(store.allCredentials).toEqual([inScope]);
+		});
+
+		it('does not treat the agent slice and the non-agent slice of a scope as interchangeable', async () => {
+			const store = useCredentialsStore();
+
+			vi.spyOn(credentialsApi, 'getUsableCredentials').mockResolvedValue([inScope]);
+			await store.fetchUsableCredentials({ projectId: 'project-1' });
+
+			expect(store.hasUsableCredentialsForScope({ projectId: 'project-1' })).toBe(true);
+			expect(store.hasUsableCredentialsForScope({ projectId: 'project-1', forAgent: true })).toBe(
+				false,
+			);
+
+			await store.fetchUsableCredentials({ projectId: 'project-1', forAgent: true });
+
+			expect(credentialsApi.getUsableCredentials).toHaveBeenLastCalledWith(
+				mockRootStore.restApiContext,
+				{ projectId: 'project-1', forAgent: true },
+			);
+			expect(store.hasUsableCredentialsForScope({ projectId: 'project-1', forAgent: true })).toBe(
+				true,
+			);
+			expect(store.hasUsableCredentialsForScope({ projectId: 'project-1' })).toBe(false);
+		});
+
+		it('reads an unfetched slice as empty rather than falling back to the flat map', async () => {
+			const store = useCredentialsStore();
+
+			vi.spyOn(credentialsApi, 'getAllCredentials').mockResolvedValue([outOfScope]);
+			await store.fetchAllCredentials();
+
+			expect(store.allCredentials).toEqual([outOfScope]);
+			expect(store.hasFetchedUsableCredentials).toBe(false);
+			expect(store.getUsableCredentialByType('httpBasicAuth')).toEqual([]);
+		});
+
+		it('keeps the usable slice when a later unscoped fetch widens the flat map', async () => {
+			const store = useCredentialsStore();
+
+			vi.spyOn(credentialsApi, 'getUsableCredentials').mockResolvedValue([inScope]);
+			vi.spyOn(credentialsApi, 'getAllCredentials').mockResolvedValue([inScope, outOfScope]);
+
+			await store.fetchUsableCredentials({ projectId: 'project-1' });
+			await store.fetchAllCredentials();
+
+			expect(store.allCredentials).toHaveLength(2);
+			expect(store.getUsableCredentialByType('httpBasicAuth')).toEqual([inScope]);
+		});
+
+		it('keeps the usable slice when the unscoped fetch resolved first', async () => {
+			const store = useCredentialsStore();
+
+			vi.spyOn(credentialsApi, 'getAllCredentials').mockResolvedValue([inScope, outOfScope]);
+			vi.spyOn(credentialsApi, 'getUsableCredentials').mockResolvedValue([inScope]);
+
+			await store.fetchAllCredentials();
+			await store.fetchUsableCredentials({ projectId: 'project-1' });
+
+			expect(store.getUsableCredentialByType('httpBasicAuth')).toEqual([inScope]);
+		});
+
+		it('returns an empty list for a type with no usable credentials', async () => {
+			const store = useCredentialsStore();
+
+			vi.spyOn(credentialsApi, 'getUsableCredentials').mockResolvedValue([inScope]);
+			await store.fetchUsableCredentials({ workflowId: 'wf-1' });
+
+			expect(store.getUsableCredentialByType('unknownType')).toEqual([]);
+		});
+
+		it('never yields undefined entries for a node whose types are only partly usable', async () => {
+			const store = useCredentialsStore();
+
+			mockNodeTypesStore.getNodeType.mockReturnValue(
+				mock<INodeTypeDescription>({
+					credentials: [{ name: 'httpBasicAuth' }, { name: 'oAuth2Api' }],
+				}),
+			);
+			vi.spyOn(credentialsApi, 'getUsableCredentials').mockResolvedValue([inScope]);
+			await store.fetchUsableCredentials({ workflowId: 'wf-1' });
+
+			const credentials = store.allUsableCredentialsForNode(
+				mock<INodeUi>({ type: 'n8n-nodes-base.httpRequest', typeVersion: 1 }),
+			);
+
+			expect(credentials).toEqual([inScope]);
+		});
+
+		it('drops the slice while a different scope is in flight', async () => {
+			const store = useCredentialsStore();
+
+			vi.spyOn(credentialsApi, 'getUsableCredentials').mockResolvedValue([inScope]);
+			await store.fetchUsableCredentials({ workflowId: 'wf-1' });
+
+			let resolveSecond: (credentials: ICredentialsResponse[]) => void = () => {};
+			vi.spyOn(credentialsApi, 'getUsableCredentials').mockReturnValue(
+				new Promise((resolve) => {
+					resolveSecond = resolve;
+				}),
+			);
+			const pending = store.fetchUsableCredentials({ workflowId: 'wf-2' });
+
+			// The previous workflow's credentials must not stand in for the new scope.
+			expect(store.hasFetchedUsableCredentials).toBe(false);
+			expect(store.getUsableCredentialByType('httpBasicAuth')).toEqual([]);
+
+			resolveSecond([outOfScope]);
+			await pending;
+
+			expect(store.hasFetchedUsableCredentials).toBe(true);
+			expect(store.getUsableCredentialByType('httpBasicAuth')).toEqual([outOfScope]);
+		});
+
+		it('ignores a response for a scope that is no longer active', async () => {
+			const store = useCredentialsStore();
+
+			let resolveFirst: (credentials: ICredentialsResponse[]) => void = () => {};
+			vi.spyOn(credentialsApi, 'getUsableCredentials').mockReturnValueOnce(
+				new Promise((resolve) => {
+					resolveFirst = resolve;
+				}),
+			);
+			const stale = store.fetchUsableCredentials({ workflowId: 'wf-1' });
+
+			vi.spyOn(credentialsApi, 'getUsableCredentials').mockResolvedValue([inScope]);
+			await store.fetchUsableCredentials({ workflowId: 'wf-2' });
+
+			resolveFirst([outOfScope]);
+			await stale;
+
+			expect(store.getUsableCredentialByType('httpBasicAuth')).toEqual([inScope]);
+		});
+
+		it('ignores an older response for the scope already loaded', async () => {
+			const store = useCredentialsStore();
+
+			// A refresh — the one a quick connect triggers, say — can overtake a fetch the
+			// same scope started earlier; the newest answer has to win.
+			let resolveFirst: (credentials: ICredentialsResponse[]) => void = () => {};
+			vi.spyOn(credentialsApi, 'getUsableCredentials').mockReturnValueOnce(
+				new Promise((resolve) => {
+					resolveFirst = resolve;
+				}),
+			);
+			const stale = store.fetchUsableCredentials({ workflowId: 'wf-1' });
+
+			vi.spyOn(credentialsApi, 'getUsableCredentials').mockResolvedValue([inScope, outOfScope]);
+			await store.fetchUsableCredentials({ workflowId: 'wf-1' });
+
+			resolveFirst([inScope]);
+			await stale;
+
+			expect(store.getUsableCredentialByType('httpBasicAuth')).toEqual([outOfScope, inScope]);
+		});
+
+		it('keeps the slice when the same scope is fetched again', async () => {
+			const store = useCredentialsStore();
+
+			vi.spyOn(credentialsApi, 'getUsableCredentials').mockResolvedValue([inScope]);
+			await store.fetchUsableCredentials({ workflowId: 'wf-1' });
+
+			const pending = store.fetchUsableCredentials({ workflowId: 'wf-1' });
+
+			expect(store.hasFetchedUsableCredentials).toBe(true);
+			expect(store.getUsableCredentialByType('httpBasicAuth')).toEqual([inScope]);
+			await pending;
+		});
+	});
+
+	describe('refreshUsableCredentials', () => {
+		const inScope = mock<ICredentialsResponse>({
+			id: 'in-scope',
+			name: 'A project credential',
+			type: 'httpBasicAuth',
+		});
+		const connected = mock<ICredentialsResponse>({
+			id: 'connected',
+			name: 'B just connected',
+			type: 'httpBasicAuth',
+		});
+
+		it('re-reads the scope the slice was last fetched for', async () => {
+			const store = useCredentialsStore();
+
+			const fetchSpy = vi
+				.spyOn(credentialsApi, 'getUsableCredentials')
+				.mockResolvedValue([inScope]);
+			await store.fetchUsableCredentials({ projectId: 'project-1' });
+
+			fetchSpy.mockResolvedValue([inScope, connected]);
+			await store.refreshUsableCredentials();
+
+			expect(fetchSpy).toHaveBeenLastCalledWith(mockRootStore.restApiContext, {
+				projectId: 'project-1',
+			});
+			expect(store.getUsableCredentialByType('httpBasicAuth')).toEqual([inScope, connected]);
+		});
+
+		it('does nothing when no scoped fetch has happened', async () => {
+			const store = useCredentialsStore();
+
+			const fetchSpy = vi.spyOn(credentialsApi, 'getUsableCredentials');
+			await store.refreshUsableCredentials();
+
+			expect(fetchSpy).not.toHaveBeenCalled();
+			expect(store.hasFetchedUsableCredentials).toBe(false);
+		});
+	});
+
 	describe('createNewCredential', () => {
+		it('passes pendingAuthorization through to the API', async () => {
+			const store = useCredentialsStore();
+			vi.spyOn(credentialsApi, 'createNewCredential').mockResolvedValue(
+				mock<ICredentialsResponse>({ id: 'pending-1' }),
+			);
+
+			await store.createNewCredential(
+				{ id: '', name: 'Pending account', type: 'slackOAuth2Api', data: {} },
+				'project-123',
+				undefined,
+				{ skipStoreUpdate: true, pendingAuthorization: true },
+			);
+
+			expect(credentialsApi.createNewCredential).toHaveBeenCalledWith(
+				mockRootStore.restApiContext,
+				expect.objectContaining({ pendingAuthorization: true }),
+			);
+			expect(store.getCredentialById('pending-1')).toBeUndefined();
+		});
+
+		it.each(['Use for production reports', null])(
+			'passes description %j as credential metadata',
+			async (description) => {
+				const store = useCredentialsStore();
+				const credential = mock<ICredentialsResponse>({ id: 'new-cred', description });
+				vi.mocked(credentialsApi.createNewCredential).mockResolvedValue(credential);
+
+				await store.createNewCredential({
+					id: '',
+					name: 'Reporting account',
+					type: 'httpBasicAuth',
+					data: { user: 'reports' },
+					description,
+				});
+
+				expect(credentialsApi.createNewCredential).toHaveBeenCalledExactlyOnceWith(
+					mockRootStore.restApiContext,
+					expect.objectContaining({ description, data: { user: 'reports' } }),
+				);
+				expect(store.getCredentialById(credential.id)?.description).toBe(description);
+			},
+		);
+
 		it('should pass isGlobal parameter to API when creating credential', async () => {
 			const store = useCredentialsStore();
 
@@ -253,6 +646,34 @@ describe('credentials.store', () => {
 				},
 			);
 		});
+	});
+
+	describe('updateCredential', () => {
+		it.each(['Use for production reports', null])(
+			'passes description %j in the update request',
+			async (description) => {
+				const store = useCredentialsStore();
+				const credential = mock<ICredentialsResponse>({ id: 'cred-1', description });
+				vi.mocked(credentialsApi.updateCredential).mockResolvedValue(credential);
+
+				await store.updateCredential({
+					id: credential.id,
+					data: {
+						id: credential.id,
+						name: 'Reporting account',
+						type: 'httpBasicAuth',
+						data: { user: 'reports' },
+						description,
+					},
+				});
+
+				expect(credentialsApi.updateCredential).toHaveBeenCalledExactlyOnceWith(
+					mockRootStore.restApiContext,
+					credential.id,
+					expect.objectContaining({ description, data: { user: 'reports' } }),
+				);
+			},
+		);
 	});
 
 	describe('setCredentialSharedWith', () => {

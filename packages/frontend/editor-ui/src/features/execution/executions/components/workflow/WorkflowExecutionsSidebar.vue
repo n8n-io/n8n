@@ -5,6 +5,7 @@ import type { RouteLocationNormalizedLoaded } from 'vue-router';
 import { useRoute, useRouter } from 'vue-router';
 import WorkflowExecutionsCard from './WorkflowExecutionsCard.vue';
 import WorkflowExecutionsInfoAccordion from './WorkflowExecutionsInfoAccordion.vue';
+import WorkflowExecutionsLastRunInfo from './WorkflowExecutionsLastRunInfo.vue';
 import ExecutionsFilter from '../ExecutionsFilter.vue';
 import { VIEWS } from '@/app/constants';
 import type { ExecutionSummary } from 'n8n-workflow';
@@ -14,7 +15,7 @@ import type { ExecutionFilterType } from '../../executions.types';
 import { isComponentPublicInstance } from '@/app/utils/typeGuards';
 import { getResourcePermissions } from '@n8n/permissions';
 import { useI18n } from '@n8n/i18n';
-import { useSettingsStore } from '@/app/stores/settings.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import ConcurrentExecutionsHeader from '../ConcurrentExecutionsHeader.vue';
 import ExecutionStopAllText from '../ExecutionStopAllText.vue';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
@@ -172,9 +173,12 @@ const goToUpgrade = () => {
 <template>
 	<div :class="['executions-sidebar', $style.container]" data-test-id="executions-sidebar">
 		<div :class="$style.heading">
-			<N8nHeading tag="h2" size="medium" color="text-dark">
-				{{ i18n.baseText('generic.executions') }}
-			</N8nHeading>
+			<div :class="$style.title">
+				<N8nHeading tag="h2" size="medium" color="text-dark">
+					{{ i18n.baseText('generic.executions') }}
+				</N8nHeading>
+				<WorkflowExecutionsLastRunInfo />
+			</div>
 
 			<ConcurrentExecutionsHeader
 				v-if="showConcurrencyHeader"
@@ -195,6 +199,7 @@ const goToUpgrade = () => {
 				@update:model-value="onAutoRefreshChange"
 			/>
 			<ExecutionsFilter
+				:initial-filters="executionsStore.filters"
 				popover-side="right"
 				popover-align="start"
 				:workflow-id="props.workflow?.id"
@@ -276,6 +281,12 @@ const goToUpgrade = () => {
 	padding-right: var(--spacing--md);
 }
 
+.title {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--3xs);
+}
+
 .controls {
 	display: flex;
 	align-items: center;
@@ -301,7 +312,7 @@ const goToUpgrade = () => {
 	}
 
 	// Lower first execution card so fader is not visible when not scrolled
-	& > div:first-child {
+	& > div:first-child:not(.noResultsContainer) {
 		margin-top: 3px;
 	}
 }
@@ -322,7 +333,10 @@ const goToUpgrade = () => {
 
 .noResultsContainer {
 	width: 100%;
-	margin-top: var(--spacing--2xl);
+	height: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
 	text-align: center;
 }
 

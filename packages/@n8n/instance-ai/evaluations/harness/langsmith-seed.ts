@@ -4,25 +4,45 @@
 // reconstruct each seed workflow from its source at the build boundary. Transient:
 // traces retain ~14 days.
 
+import {
+	DATA_TABLE_TOOL_NAMES,
+	isFormerDataTablesTool,
+	REMOVED_BUILDER_TOOL_NAMES,
+	resolveBuilderToolName,
+} from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 import { Client } from 'langsmith';
 import type { Run } from 'langsmith/schemas';
 
-import type { ConversationSeed } from './conversation-seed';
+import type { ConversationSeed, SeedMessage } from './conversation-seed';
 import { parseSeedWorkflowCode } from './parse-seed-workflow';
 import { COMPILED_WORKFLOW_TRACE_RUN_NAME, DOMAIN_TOOL_IDS } from '../../src/tools/tool-ids';
 
 /** Default project that instance-ai conversations are traced to (same name in
- *  every workspace). Override per case with `seedThread.project` if it differs. */
+ *  every workspace). Override per case with `seed.project` if it differs. */
 const DEFAULT_SOURCE_PROJECT = 'instance-ai';
 
 // Reference the live tool-id so a rename there follows here (or breaks the import).
-// patch/submit-workflow were removed in #32545 but stay for older traces.
+// Trace tool names are resolved with `resolveTraceToolName` so older traces still match.
 const WORKFLOW_BUILD_TOOLS = new Set<string>([
 	DOMAIN_TOOL_IDS.BUILD_WORKFLOW,
-	'patch-workflow',
-	'submit-workflow',
+	REMOVED_BUILDER_TOOL_NAMES.PATCH_WORKFLOW,
+	REMOVED_BUILDER_TOOL_NAMES.SUBMIT_WORKFLOW,
 ]);
+
+/**
+ * Resolves a former tool name in a trace run name. Keeps an `[action]` suffix,
+ * unless the action now has its own tool.
+ */
+function resolveTraceToolName(name: string): string {
+	const bracket = name.indexOf('[');
+	if (bracket === -1) return resolveBuilderToolName(name);
+	const base = resolveBuilderToolName(name.slice(0, bracket));
+	const action = name.slice(bracket + 1, name.indexOf(']', bracket));
+	// A split tool names the action, so the bracket is no longer needed.
+	const split = resolveBuilderToolName(base, action);
+	return split !== base ? split : base + name.slice(bracket);
+}
 
 // Workspace tools (@n8n/agents) whose ops mutate file content we replay. The names
 // live here only; a contract test pins them — and the arg keys below — against the
@@ -32,7 +52,7 @@ const WORKSPACE_TOOL = {
 	WRITE: 'workspace_write_file',
 	APPEND: 'workspace_append_file',
 	STR_REPLACE: 'workspace_str_replace_file',
-	BATCH_STR_REPLACE: 'workspace_batch_str_replace_file',
+	EDIT_FILES: 'workspace_edit_files',
 	MOVE: 'workspace_move_file',
 	COPY: 'workspace_copy_file',
 	DELETE: 'workspace_delete_file',
@@ -42,8 +62,8 @@ const WORKSPACE_TOOL = {
 export const REPLAYED_WORKSPACE_TOOL_ARGS: Record<string, readonly string[]> = {
 	[WORKSPACE_TOOL.WRITE]: ['path', 'content'],
 	[WORKSPACE_TOOL.APPEND]: ['path', 'content'],
-	[WORKSPACE_TOOL.STR_REPLACE]: ['path', 'old_str', 'new_str'],
-	[WORKSPACE_TOOL.BATCH_STR_REPLACE]: ['path', 'replacements'],
+	[WORKSPACE_TOOL.STR_REPLACE]: ['path', 'replacements'],
+	[WORKSPACE_TOOL.EDIT_FILES]: ['operations'],
 	[WORKSPACE_TOOL.MOVE]: ['src', 'dest'],
 	[WORKSPACE_TOOL.COPY]: ['src', 'dest'],
 	[WORKSPACE_TOOL.DELETE]: ['path'],
@@ -53,6 +73,8 @@ export const REPLAYED_WORKSPACE_TOOL_ARGS: Record<string, readonly string[]> = {
  *  the contract test can prove every live filesystem tool is classified. */
 export const IGNORED_WORKSPACE_TOOLS: readonly string[] = [
 	'workspace_read_file',
+	'workspace_read_files',
+	'workspace_read_tool_result',
 	'workspace_list_files',
 	'workspace_file_stat',
 	'workspace_mkdir',
@@ -64,7 +86,7 @@ export const IGNORED_WORKSPACE_TOOLS: readonly string[] = [
 // enumerate them and find the one holding the thread; reads are read-only.
 //
 // Reads are also dual-tenant: during the US→EU migration a US-sourced case
-// carries `seedThread.endpoint` = the US host, while results always write to the
+// carries `seed.endpoint` = the US host, while results always write to the
 // home (EU) tenant elsewhere. `configFor` maps an endpoint → host + key via env.
 
 /** The langsmith SDK's default endpoint is the US tenant, so an unset
@@ -100,13 +122,13 @@ export function configFor(endpoint?: string): { apiUrl: string; apiKey: string }
 		const usKey = process.env.LANGSMITH_API_KEY_US ?? '';
 		if (!usKey) {
 			throw new Error(
-				`seedThread.endpoint "${endpoint}" is the secondary (US) tenant but LANGSMITH_API_KEY_US is not set — refusing to read it with the home key. Set LANGSMITH_API_KEY_US.`,
+				`seed.endpoint "${endpoint}" is the secondary (US) tenant but LANGSMITH_API_KEY_US is not set — refusing to read it with the home key. Set LANGSMITH_API_KEY_US.`,
 			);
 		}
 		return { apiUrl: usHost, apiKey: usKey };
 	}
 	throw new Error(
-		`seedThread.endpoint "${endpoint}" matches no configured LangSmith tenant (home: ${homeHost}; secondary: ${usHost}). Set LANGSMITH_ENDPOINT_US + LANGSMITH_API_KEY_US, or omit endpoint to use the home tenant.`,
+		`seed.endpoint "${endpoint}" matches no configured LangSmith tenant (home: ${homeHost}; secondary: ${usHost}). Set LANGSMITH_ENDPOINT_US + LANGSMITH_API_KEY_US, or omit endpoint to use the home tenant.`,
 	);
 }
 
@@ -231,7 +253,7 @@ function isSuspendArtifact(output: unknown): boolean {
 }
 
 /** A HITL request envelope: `{ payload: { requestId, … } }` — emitted by both the
- *  suspend and resume halves of ask-user / setup-card. Used (with the absence of
+ *  suspend and resume halves of ask_user / setup-card. Used (with the absence of
  *  a pending id) to identify the suspend half to drop. */
 function isHitlRequestEnvelope(output: unknown): boolean {
 	return (
@@ -239,34 +261,49 @@ function isHitlRequestEnvelope(output: unknown): boolean {
 	);
 }
 
-/** Top-level fields that carry data-table row values across the data-table
- *  tools (insert/upsert/update take `rows`; reads return `data`). */
+/** Fields that carry data-table row values across the data-table tools
+ *  (insert/upsert/update take `rows`; reads return `data`). */
 const DATA_TABLE_ROW_FIELDS = new Set(['rows', 'data']);
 
 /** Replace data-table row arrays with an omission marker, keeping the rest of
- *  the payload — so seeded history carries no real (PII) row values. */
+ *  the payload — so seeded history carries no real (PII) row values. The batch
+ *  tool nests its row payloads in `changes[]`, so redact each change too. */
 function redactDataTableRowPayload(value: unknown): Record<string, unknown> {
 	if (!isRecord(value)) return {};
 	const out: Record<string, unknown> = {};
 	for (const [key, val] of Object.entries(value)) {
-		out[key] =
-			DATA_TABLE_ROW_FIELDS.has(key) && Array.isArray(val) ? `<${val.length} row(s) omitted>` : val;
+		out[key] = redactDataTableRowField(key, val);
 	}
 	return out;
 }
 
-interface TextBlock {
+function redactDataTableRowField(key: string, value: unknown): unknown {
+	if (DATA_TABLE_ROW_FIELDS.has(key) && Array.isArray(value)) {
+		return `<${value.length} row(s) omitted>`;
+	}
+	if (key === 'changes' && Array.isArray(value)) {
+		return value.map((change: unknown) =>
+			isRecord(change) ? redactDataTableRowPayload(change) : change,
+		);
+	}
+	return value;
+}
+
+// Type aliases, not interfaces: seed content blocks are open by design
+// (`.passthrough()`), and an interface has no index signature so it isn't
+// assignable to that. Converting these back to interfaces breaks the build.
+type TextBlock = {
 	type: 'text';
 	text: string;
-}
-interface ToolCallBlock {
+};
+type ToolCallBlock = {
 	type: 'tool-call';
 	toolCallId: string;
 	toolName: string;
 	state: 'resolved';
 	input: unknown;
 	output: unknown;
-}
+};
 
 /**
  * Reconstruct a thread's seed + live turn. The workspace holding the thread is
@@ -318,7 +355,7 @@ async function discoverAndReconstruct(
 		}
 	}
 	throw new Error(
-		`Thread ${ref.threadId} not found in project "${project}" across ${String(workspaces.length)} workspace(s): ${tried.join(', ')}. The trace may have aged out (~14-day base retention), or the project name differs (set seedThread.project).`,
+		`Thread ${ref.threadId} not found in project "${project}" across ${String(workspaces.length)} workspace(s): ${tried.join(', ')}. The trace may have aged out (~14-day base retention), or the project name differs (set seed.project).`,
 	);
 }
 
@@ -347,8 +384,10 @@ async function reconstructWithClient(
 		);
 	}
 
+	// `?? NaN` keeps the SDK's optional start_time behavior-identical: an absent
+	// value still yields NaN comparisons, never a valid epoch-0 date.
 	const byStartTime = (a: Run, b: Run) =>
-		new Date(a.start_time).getTime() - new Date(b.start_time).getTime();
+		new Date(a.start_time ?? NaN).getTime() - new Date(b.start_time ?? NaN).getTime();
 	const rootRuns = runs.filter((r) => r.run_type === 'chain' && !r.parent_run_id).sort(byStartTime);
 	// Real agent tool calls only — the compiled-workflow bookkeeping event is
 	// excluded BY NAME (it must never become a tool-call block in the rebuilt
@@ -386,7 +425,7 @@ async function reconstructWithClient(
 		);
 	}
 	const liveTurnRun = userTurns[liveIndex];
-	const boundaryMs = new Date(liveTurnRun.start_time).getTime();
+	const boundaryMs = new Date(liveTurnRun.start_time ?? NaN).getTime();
 	const liveTurn = userMessageOf(liveTurnRun)!;
 
 	const messages = buildSeedMessages(rootRuns, toolRuns, boundaryMs);
@@ -407,6 +446,13 @@ async function reconstructWithClient(
 			messages,
 			workflows,
 			dataTables,
+			// A trace carries no agent artifacts yet; only authored seeds can seed one.
+			agents: [],
+			// Likewise no projects: a replayed thread ran in whatever project it ran in,
+			// and a seeded project is a fixture an author declares, not something a trace records.
+			projects: [],
+			// And no folders: a trace records which workflows ran, not where they sat.
+			folders: [],
 		},
 		liveTurn,
 		runCount: runs.length,
@@ -415,11 +461,7 @@ async function reconstructWithClient(
 }
 
 /** Rebuild the native message log for every run before the seed boundary. */
-function buildSeedMessages(
-	rootRuns: Run[],
-	toolRuns: Run[],
-	boundaryMs: number,
-): Array<Record<string, unknown>> {
+function buildSeedMessages(rootRuns: Run[], toolRuns: Run[], boundaryMs: number): SeedMessage[] {
 	const toolsByRoot = new Map<string, Run[]>();
 	for (const tool of toolRuns) {
 		const rootId = asString(metadata(tool).langsmith_root_run_id) ?? tool.trace_id ?? '';
@@ -429,10 +471,12 @@ function buildSeedMessages(
 	}
 
 	const emittedToolCallIds = new Set<string>();
-	const messages: Array<Record<string, unknown>> = [];
+	// Typed, so the compiler enforces the envelope on the machine-producer side
+	// while ConversationSeedSchema enforces it on hand-authored seeds.
+	const messages: SeedMessage[] = [];
 
 	for (const root of rootRuns) {
-		if (new Date(root.start_time).getTime() >= boundaryMs) break;
+		if (new Date(root.start_time ?? NaN).getTime() >= boundaryMs) break;
 
 		const userText = userMessageOf(root);
 		if (userText) {
@@ -440,7 +484,7 @@ function buildSeedMessages(
 				id: `${root.id}-user`,
 				role: 'user',
 				type: 'llm',
-				createdAt: new Date(root.start_time).toISOString(),
+				createdAt: new Date(root.start_time ?? NaN).toISOString(),
 				content: [{ type: 'text', text: userText }],
 			});
 		}
@@ -461,11 +505,14 @@ function buildSeedMessages(
 			emittedToolCallIds.add(toolCallId);
 			// Redact data-table row payloads: seeded messages are written to the eval
 			// instance + shown to the judge, so real (PII) rows must not ride along.
-			const isDataTable = tool.name.startsWith('data-tables');
+			const toolName = resolveTraceToolName(tool.name);
+			const baseToolName = toolName.split('[')[0];
+			const isDataTable =
+				DATA_TABLE_TOOL_NAMES.includes(baseToolName) || isFormerDataTablesTool(baseToolName);
 			content.push({
 				type: 'tool-call',
 				toolCallId,
-				toolName: tool.name,
+				toolName,
 				state: 'resolved',
 				input: isDataTable ? redactDataTableRowPayload(tool.inputs) : (tool.inputs ?? {}),
 				output: isDataTable ? redactDataTableRowPayload(tool.outputs) : (tool.outputs ?? {}),
@@ -478,13 +525,60 @@ function buildSeedMessages(
 				role: 'assistant',
 				type: 'llm',
 				// +1ms so the assistant reply orders after its user turn.
-				createdAt: new Date(new Date(root.start_time).getTime() + 1).toISOString(),
+				createdAt: new Date(new Date(root.start_time ?? NaN).getTime() + 1).toISOString(),
 				content,
 			});
 		}
 	}
 
 	return messages;
+}
+
+function applyWrite(files: Map<string, string>, input: Record<string, unknown>) {
+	const path = asString(input.path);
+	const content = asString(input.content);
+	if (path && content !== undefined) files.set(path, content);
+}
+
+/** Returns false when an anchor is absent: the reconstruction has diverged. */
+function applyReplace(files: Map<string, string>, input: Record<string, unknown>): boolean {
+	// The real tool is atomic — it validates every anchor up front and applies
+	// all or nothing (@n8n/ai-utilities TextEditorDocument.executeBatch).
+	const path = asString(input.path);
+	const current = path !== undefined ? files.get(path) : undefined;
+	if (path === undefined || current === undefined) return true;
+	const replacements = Array.isArray(input.replacements) ? input.replacements : [];
+	let next = current;
+	for (const replacement of replacements) {
+		if (!isRecord(replacement)) continue;
+		const oldStr = asString(replacement.old_str);
+		const newStr = asString(replacement.new_str);
+		if (!oldStr || newStr === undefined) continue;
+		if (!next.includes(oldStr)) return false;
+		next = next.replace(oldStr, () => newStr);
+	}
+	files.set(path, next);
+	return true;
+}
+
+/** Replay a batch edit. Each operation reports its own result, and a failed one left its file unchanged. */
+function replayEditFiles(files: Map<string, string>, divergedPaths: Set<string>, tool: Run) {
+	const input = isRecord(tool.inputs) ? tool.inputs : {};
+	const operations = Array.isArray(input.operations) ? input.operations : [];
+	const results =
+		isRecord(tool.outputs) && Array.isArray(tool.outputs.results) ? tool.outputs.results : [];
+	operations.forEach((operation: unknown, index) => {
+		const result: unknown = results[index];
+		if (!isRecord(operation) || (isRecord(result) && result.success === false)) return;
+		const path = asString(operation.path);
+		if (path === undefined) return;
+		if (operation.type === 'write') {
+			applyWrite(files, operation);
+			divergedPaths.delete(path);
+		} else if (operation.type === 'replace' && !applyReplace(files, operation)) {
+			divergedPaths.add(path);
+		}
+	});
 }
 
 /** Replay one content-mutating workspace tool onto the reconstructed file map.
@@ -495,9 +589,7 @@ function applyFileMutation(files: Map<string, string>, tool: Run): boolean {
 	// A failed edit left the real file unchanged — treat as a no-op (no divergence).
 	if (isRecord(tool.outputs) && tool.outputs.success === false) return true;
 	if (tool.name === WORKSPACE_TOOL.WRITE) {
-		const path = asString(input.path);
-		const content = asString(input.content);
-		if (path && content !== undefined) files.set(path, content);
+		applyWrite(files, input);
 		return true;
 	}
 	if (tool.name === WORKSPACE_TOOL.APPEND) {
@@ -505,37 +597,7 @@ function applyFileMutation(files: Map<string, string>, tool: Run): boolean {
 		if (path) files.set(path, (files.get(path) ?? '') + (asString(input.content) ?? ''));
 		return true;
 	}
-	if (tool.name === WORKSPACE_TOOL.STR_REPLACE) {
-		// The tool requires one exact, unique match; mirror it (first occurrence).
-		const path = asString(input.path);
-		const current = path !== undefined ? files.get(path) : undefined;
-		const oldStr = asString(input.old_str);
-		const newStr = asString(input.new_str);
-		if (path === undefined || current === undefined || !oldStr || newStr === undefined) return true;
-		if (!current.includes(oldStr)) return false;
-		files.set(path, current.replace(oldStr, newStr));
-		return true;
-	}
-	if (tool.name === WORKSPACE_TOOL.BATCH_STR_REPLACE) {
-		// The real tool is atomic — it validates every anchor up front and applies
-		// all or nothing (@n8n/ai-utilities TextEditorDocument.executeBatch). Mirror
-		// that, like single str-replace: any missing anchor → file untouched, diverged.
-		const path = asString(input.path);
-		const current = path !== undefined ? files.get(path) : undefined;
-		if (path === undefined || current === undefined) return true;
-		const replacements = Array.isArray(input.replacements) ? input.replacements : [];
-		let next = current;
-		for (const replacement of replacements) {
-			if (!isRecord(replacement)) continue;
-			const oldStr = asString(replacement.old_str);
-			const newStr = asString(replacement.new_str);
-			if (!oldStr || newStr === undefined) continue;
-			if (!next.includes(oldStr)) return false;
-			next = next.replace(oldStr, newStr);
-		}
-		files.set(path, next);
-		return true;
-	}
+	if (tool.name === WORKSPACE_TOOL.STR_REPLACE) return applyReplace(files, input);
 	if (tool.name === WORKSPACE_TOOL.MOVE || tool.name === WORKSPACE_TOOL.COPY) {
 		const src = asString(input.src);
 		const dest = asString(input.dest);
@@ -556,7 +618,7 @@ function applyFileMutation(files: Map<string, string>, tool: Run): boolean {
 
 /** Reconstruct the seed's workflows: the latest successful build per workflow id
  *  before the boundary, excluding any workflow deleted (and not rebuilt) before it.
- *  Post-#32545 the builder builds from a workspace file (`build-workflow {filePath}`,
+ *  Post-#32545 the builder builds from a workspace file (`workflow_builder_build_workflow {filePath}`,
  *  no inline code), so the source is that file replayed from the workspace ops; inline
  *  `code` and `get-as-code` are fallbacks. Only files an actual build references become
  *  workflows. */
@@ -614,6 +676,11 @@ function buildSeedWorkflows(
 			continue;
 		}
 
+		if (tool.name === WORKSPACE_TOOL.EDIT_FILES) {
+			replayEditFiles(files, divergedPaths, tool);
+			continue;
+		}
+
 		if (tool.name.startsWith('workspace_')) {
 			const path = asString((isRecord(tool.inputs) ? tool.inputs : {}).path);
 			const applied = applyFileMutation(files, tool);
@@ -626,15 +693,18 @@ function buildSeedWorkflows(
 			continue;
 		}
 
-		// A `workflows`-tool delete (traced as `workflows[delete]`) drops that id's prior
-		// reconstruction. Gated to the `workflows` tool so an unrelated delete-shaped input
-		// can't evict a seed workflow, and to success === true so a suspended (HITL) or denied
-		// delete keeps it. Chronological loop ⇒ a later rebuild re-adds it.
-		if (
-			tool.name.split('[')[0] === DOMAIN_TOOL_IDS.WORKFLOWS &&
-			isRecord(tool.inputs) &&
-			tool.inputs.action === 'delete'
-		) {
+		// Older traces name the multi-action workflows tool, with the action in the
+		// name (`workflows[delete]`) or in the inputs.
+		const toolName = resolveBuilderToolName(
+			resolveTraceToolName(tool.name),
+			isRecord(tool.inputs) ? tool.inputs.action : undefined,
+		);
+
+		// An archive drops that id's prior reconstruction. Gated to the archive tool so an
+		// unrelated delete-shaped input can't evict a seed workflow, and to success === true so
+		// a suspended (HITL) or denied archive keeps it. Chronological loop ⇒ a later rebuild
+		// re-adds it.
+		if (toolName === DOMAIN_TOOL_IDS.ARCHIVE_WORKFLOW && isRecord(tool.inputs)) {
 			const deletedId = asString(tool.inputs.workflowId);
 			const deleteSucceeded = isRecord(tool.outputs) && tool.outputs.success === true;
 			if (deletedId !== undefined && deleteSucceeded) {
@@ -647,7 +717,7 @@ function buildSeedWorkflows(
 		}
 
 		const out = isRecord(tool.outputs) ? tool.outputs : {};
-		if (tool.name.includes('get-as-code')) {
+		if (toolName === DOMAIN_TOOL_IDS.GET_WORKFLOW_AS_CODE || tool.name.includes('get-as-code')) {
 			const code = asString(out.code);
 			const workflowId = asString(out.workflowId);
 			if (code && workflowId) getAsCodeByWorkflowId.set(workflowId, code);
@@ -661,7 +731,7 @@ function buildSeedWorkflows(
 		if (filePath === undefined && inlineCode === undefined) continue;
 		// A build happened for this id (even if the tool's name isn't recognised).
 		buildSignalIds.add(workflowId);
-		if (!WORKFLOW_BUILD_TOOLS.has(tool.name)) continue;
+		if (!WORKFLOW_BUILD_TOOLS.has(resolveTraceToolName(tool.name))) continue;
 		// Current builder: the workspace file's content at this build. Legacy: inline code.
 		const code = filePath !== undefined ? (files.get(filePath) ?? '') : (inlineCode ?? '');
 		const diverged = filePath !== undefined ? divergedPaths.has(filePath) : false;
@@ -848,7 +918,7 @@ function tryParseSeedWorkflow(code: string): { workflow: ParsedSeedWorkflow } | 
 			workflow: {
 				name: workflow.name,
 				nodes: (workflow.nodes ?? []) as unknown as Array<Record<string, unknown>>,
-				connections: (workflow.connections ?? {}) as Record<string, unknown>,
+				connections: workflow.connections ?? {},
 			},
 		};
 	} catch (error) {
@@ -875,17 +945,39 @@ function buildSeedDataTables(toolRuns: Run[], boundaryMs: number): ConversationS
 
 		// A `create`: output carries the new table's id, name and columns.
 		const table = isRecord(out.table) ? out.table : undefined;
-		const tableId = table ? asString(table.id) : undefined;
-		if (!table || !tableId || !Array.isArray(table.columns)) continue;
-		const columns = table.columns.flatMap((col) => {
-			if (!isRecord(col)) return [];
-			const name = asString(col.name);
-			const type = asString(col.type);
-			if (!name || !type || !isDataTableColumnType(type)) return [];
-			return [{ name, type }];
-		});
-		created.set(tableId, { id: tableId, name: asString(table.name) ?? 'data table', columns });
+		if (table) addSeedDataTable(created, table, table.columns);
+
+		// A batch: each applied `create` carries the table, with its columns in `result`.
+		// A later `delete` of that table removes it again.
+		const applied = Array.isArray(out.applied) ? out.applied : [];
+		for (const change of applied) {
+			if (!isRecord(change) || !isRecord(change.table)) continue;
+			if (change.action === 'create') {
+				const result = isRecord(change.result) ? change.result : {};
+				addSeedDataTable(created, change.table, result.columns);
+			} else if (change.action === 'delete') {
+				const deletedId = asString(change.table.id);
+				if (deletedId) created.delete(deletedId);
+			}
+		}
 	}
 
 	return [...created.values()];
+}
+
+function addSeedDataTable(
+	created: Map<string, ConversationSeed['dataTables'][number]>,
+	table: Record<string, unknown>,
+	rawColumns: unknown,
+): void {
+	const tableId = asString(table.id);
+	if (!tableId || !Array.isArray(rawColumns)) return;
+	const columns = rawColumns.flatMap((col: unknown) => {
+		if (!isRecord(col)) return [];
+		const name = asString(col.name);
+		const type = asString(col.type);
+		if (!name || !type || !isDataTableColumnType(type)) return [];
+		return [{ name, type }];
+	});
+	created.set(tableId, { id: tableId, name: asString(table.name) ?? 'data table', columns });
 }

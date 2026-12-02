@@ -1,3 +1,4 @@
+import { ScheduledJobMisfirePolicy } from '@n8n/constants';
 import { testDb } from '@n8n/backend-test-utils';
 import type {
 	NewScheduledJob,
@@ -13,6 +14,8 @@ import {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource, In } from '@n8n/typeorm';
+
+import { selfOwned, workflowOwned } from './shared/job-factory';
 
 // SKIP LOCKED and truly parallel writes only apply on Postgres; the local sqlite driver
 // serializes every writer through a single lock. Tests that need real parallelism are
@@ -61,15 +64,15 @@ describe('scheduled repositories', () => {
 	// to now rather than a fixed instant we can't inject.
 	const secondsFromNow = (seconds: number) => new Date(Date.now() + seconds * 1000);
 
-	/** Insert a system interval job (null workflowId), return the saved entity. */
+	/** Insert a self-owned interval job, return the saved entity. */
 	async function createJob(
 		overrides: Partial<ScheduledJobEntity> = {},
 	): Promise<ScheduledJobEntity> {
+		const jobName = `job-${Math.random().toString(36).slice(2)}`;
 		return await jobRepository.save(
 			jobRepository.create({
-				name: `job-${Math.random().toString(36).slice(2)}`,
-				workflowId: null,
-				nodeId: null,
+				name: jobName,
+				...selfOwned(jobName),
 				taskType: 'scheduleTrigger',
 				payload: {},
 				kind: 'interval',
@@ -81,6 +84,28 @@ describe('scheduled repositories', () => {
 			}),
 		);
 	}
+
+	/** A minimal interval job row; bookkeeping columns take their defaults. */
+	const newJobRow = (name: string, overrides: Partial<NewScheduledJob> = {}): NewScheduledJob => ({
+		name,
+		misfirePolicy: ScheduledJobMisfirePolicy.Coalesce,
+		misfireGraceSeconds: 60,
+		concurrencyLimit: null,
+		...selfOwned(name),
+		taskType: 'scheduleTrigger',
+		payload: {},
+		kind: 'interval',
+		cronExpression: null,
+		timezone: null,
+		recurrenceUnit: null,
+		recurrenceSize: null,
+		intervalSeconds: 60,
+		fireAt: null,
+		nextRunAt: secondsFromNow(-60),
+		maxAttempts: 1,
+		timeoutSeconds: 300,
+		...overrides,
+	});
 
 	/** Insert a task in a given lifecycle state; `scheduledFor` is made unique per row. */
 	let taskSequence = 0;
@@ -120,6 +145,7 @@ describe('scheduled repositories', () => {
 						scheduledFor,
 						runAt: scheduledFor,
 						maxAttempts: 1,
+						timeoutSeconds: 300,
 					},
 				]);
 			});
@@ -144,6 +170,7 @@ describe('scheduled repositories', () => {
 							scheduledFor,
 							runAt: scheduledFor,
 							maxAttempts: 1,
+							timeoutSeconds: 300,
 						},
 					]);
 					await jobRepository.advanceMany(trx, [
@@ -175,6 +202,7 @@ describe('scheduled repositories', () => {
 						scheduledFor,
 						runAt: scheduledFor,
 						maxAttempts: 1,
+						timeoutSeconds: 300,
 					},
 				]),
 			).rejects.toThrow('insertIgnoringDuplicates must run within a transaction');
@@ -195,6 +223,32 @@ describe('scheduled repositories', () => {
 			);
 
 			expect(claimed?.jobs.map((j) => j.id)).toEqual([dueEarly.id, dueLate.id]);
+		});
+
+		it('claims a not-yet-due job whose nextRunAt falls within the lookahead', async () => {
+			// The materializer polls on a fixed tick, so a job due just after a tick would
+			// otherwise wait a whole interval to be noticed. Claiming ahead of due lets the
+			// job be planned before its window lapses. Default (0) lookahead ignores it.
+			const soon = await createJob({ nextRunAt: secondsFromNow(5) });
+
+			const strict = await dataSource.transaction(
+				async (trx) => await jobRepository.claimDue(trx, 100),
+			);
+			expect(strict).toBeUndefined();
+
+			const withLookahead = await dataSource.transaction(
+				async (trx) => await jobRepository.claimDue(trx, 100, 10_000),
+			);
+			expect(withLookahead?.jobs.map((j) => j.id)).toEqual([soon.id]);
+		});
+
+		it('still excludes a job whose nextRunAt is beyond the lookahead', async () => {
+			await createJob({ nextRunAt: secondsFromNow(60) });
+
+			const claimed = await dataSource.transaction(
+				async (trx) => await jobRepository.claimDue(trx, 100, 10_000),
+			);
+			expect(claimed).toBeUndefined();
 		});
 
 		it('excludes disabled, future, and null-nextRunAt jobs', async () => {
@@ -340,30 +394,61 @@ describe('scheduled repositories', () => {
 				expect(reloaded.nextRunAt!.getTime()).toBe(nextRunAt.getTime());
 			}
 		});
+
+		it('advances a batch larger than the default chunk without overflowing', async () => {
+			// insertMany seeds the rows in bulk; the default advanceMany chunk on sqlite is 200,
+			// so 600 advances span multiple chunks. Built as one statement, the CASE would overflow
+			// SQLite's expression-depth cap, so this guards the dialect-aware chunk default.
+			const ids = await dataSource.transaction(
+				async (trx) =>
+					await jobRepository.insertMany(
+						trx,
+						Array.from({ length: 600 }, (_, i) => newJobRow(`wf:node:${i}`)),
+					),
+			);
+			const nextRunAt = secondsFromNow(3600);
+
+			await dataSource.transaction(
+				async (trx) =>
+					await jobRepository.advanceMany(
+						trx,
+						ids.map((id) => ({ id, nextRunAt, lastFiredAt: null })),
+					),
+			);
+
+			const reloaded = await jobRepository.findBy({ id: In(ids) });
+			expect(reloaded).toHaveLength(600);
+			expect(reloaded.every((row) => row.nextRunAt?.getTime() === nextRunAt.getTime())).toBe(true);
+		});
+
+		it('clamps an oversized chunk size to the dialect maximum', async () => {
+			const ids = await dataSource.transaction(
+				async (trx) =>
+					await jobRepository.insertMany(
+						trx,
+						Array.from({ length: 600 }, (_, i) => newJobRow(`wf:node:${i}`)),
+					),
+			);
+			const nextRunAt = secondsFromNow(3600);
+
+			// A chunk far past the driver's limit must be clamped, not run as one statement: on
+			// sqlite an unclamped 600-branch CASE would overflow the expression-depth cap.
+			await dataSource.transaction(
+				async (trx) =>
+					await jobRepository.advanceMany(
+						trx,
+						ids.map((id) => ({ id, nextRunAt, lastFiredAt: null })),
+						10_000_000,
+					),
+			);
+
+			const reloaded = await jobRepository.findBy({ id: In(ids) });
+			expect(reloaded).toHaveLength(600);
+			expect(reloaded.every((row) => row.nextRunAt?.getTime() === nextRunAt.getTime())).toBe(true);
+		});
 	});
 
 	describe('ScheduledJobRepository.insertMany', () => {
-		/** A minimal interval job row for insertMany; bookkeeping columns take their defaults. */
-		const newJobRow = (
-			name: string,
-			overrides: Partial<NewScheduledJob> = {},
-		): NewScheduledJob => ({
-			name,
-			workflowId: null,
-			nodeId: null,
-			taskType: 'scheduleTrigger',
-			payload: {},
-			kind: 'interval',
-			cronExpression: null,
-			timezone: null,
-			recurrenceUnit: null,
-			recurrenceSize: null,
-			intervalSeconds: 60,
-			fireAt: null,
-			nextRunAt: secondsFromNow(-60),
-			...overrides,
-		});
-
 		it('inserts new rows and returns one id per input job, in input order', async () => {
 			const jobs = [newJobRow('wf:node:0'), newJobRow('wf:node:1')];
 
@@ -377,6 +462,17 @@ describe('scheduled repositories', () => {
 			const stored = await jobRepository.findBy({ name: In(['wf:node:0', 'wf:node:1']) });
 			const idByName = new Map(stored.map((row) => [row.name, row.id]));
 			expect(ids).toEqual([idByName.get('wf:node:0'), idByName.get('wf:node:1')]);
+		});
+
+		it('stores a concurrency limit, and leaves an omitted one unlimited', async () => {
+			const jobs = [newJobRow('wf:node:0'), newJobRow('wf:node:1', { concurrencyLimit: 2 })];
+
+			await dataSource.transaction(async (trx) => await jobRepository.insertMany(trx, jobs));
+
+			const unlimited = await jobRepository.findOneByOrFail({ name: 'wf:node:0' });
+			const limited = await jobRepository.findOneByOrFail({ name: 'wf:node:1' });
+			expect(unlimited.concurrencyLimit).toBeNull();
+			expect(limited.concurrencyLimit).toBe(2);
 		});
 
 		it('returns the existing id for a name already taken, without duplicating the row', async () => {
@@ -452,6 +548,217 @@ describe('scheduled repositories', () => {
 
 			expect(await jobRepository.countBy({ name: 'wf:node:0' })).toBe(0);
 		});
+
+		it('inserts and reads back a batch larger than both chunk sizes', async () => {
+			// 1500 jobs spans two insert chunks (1000) and, on sqlite, three read-back chunks
+			// (500). A single read-back `name IN (...)` this long would overflow SQLite's
+			// expression-depth cap, so this guards the chunked read-back.
+			const jobs = Array.from({ length: 1500 }, (_, i) => newJobRow(`wf:node:${i}`));
+
+			const ids = await dataSource.transaction(
+				async (trx) => await jobRepository.insertMany(trx, jobs),
+			);
+
+			expect(ids).toHaveLength(1500);
+			// Every job got a distinct id back: no name was dropped or duplicated by the chunking.
+			expect(new Set(ids).size).toBe(1500);
+			expect(await jobRepository.count()).toBe(1500);
+			// Spot-check that ids come back in input order: index i belongs to that job's name.
+			for (const i of [0, 750, 1499]) {
+				const stored = await jobRepository.findOneByOrFail({ name: `wf:node:${i}` });
+				expect(ids[i]).toBe(stored.id);
+			}
+		});
+	});
+
+	describe('ScheduledJobRepository.updateRunOptions', () => {
+		it('rewrites the attempts, policy and grace of the given jobs only', async () => {
+			const updated = await createJob({
+				maxAttempts: 1,
+				misfirePolicy: ScheduledJobMisfirePolicy.Coalesce,
+				misfireGraceSeconds: 60,
+			});
+			const untouched = await createJob({
+				maxAttempts: 1,
+				misfirePolicy: ScheduledJobMisfirePolicy.Coalesce,
+				misfireGraceSeconds: 60,
+			});
+
+			await dataSource.transaction(
+				async (trx) =>
+					await jobRepository.updateRunOptions(trx, [updated.id], {
+						maxAttempts: 5,
+						timeoutSeconds: 300,
+						misfirePolicy: ScheduledJobMisfirePolicy.Skip,
+						misfireGraceSeconds: 120,
+						concurrencyLimit: null,
+					}),
+			);
+
+			const after = await jobRepository.findOneByOrFail({ id: updated.id });
+			expect(after.maxAttempts).toBe(5);
+			expect(after.misfirePolicy).toBe(ScheduledJobMisfirePolicy.Skip);
+			expect(after.misfireGraceSeconds).toBe(120);
+			expect(after.intervalSeconds).toBe(updated.intervalSeconds);
+			expect(after.nextRunAt).toEqual(updated.nextRunAt);
+
+			const other = await jobRepository.findOneByOrFail({ id: untouched.id });
+			expect(other.maxAttempts).toBe(1);
+			expect(other.misfirePolicy).toBe(ScheduledJobMisfirePolicy.Coalesce);
+			expect(other.misfireGraceSeconds).toBe(60);
+		});
+
+		it('rewrites the concurrency limit of the given jobs', async () => {
+			const job = await createJob({ concurrencyLimit: null });
+
+			await dataSource.transaction(
+				async (trx) =>
+					await jobRepository.updateRunOptions(trx, [job.id], {
+						maxAttempts: job.maxAttempts,
+						timeoutSeconds: 300,
+						misfirePolicy: job.misfirePolicy,
+						misfireGraceSeconds: job.misfireGraceSeconds,
+						concurrencyLimit: 3,
+					}),
+			);
+
+			const after = await jobRepository.findOneByOrFail({ id: job.id });
+			expect(after.concurrencyLimit).toBe(3);
+		});
+
+		it('leaves the queued occurrences of an updated job in place', async () => {
+			const job = await createJob();
+			await createTask(job.id);
+
+			await dataSource.transaction(
+				async (trx) =>
+					await jobRepository.updateRunOptions(trx, [job.id], {
+						maxAttempts: job.maxAttempts,
+						timeoutSeconds: 300,
+						misfirePolicy: ScheduledJobMisfirePolicy.Skip,
+						misfireGraceSeconds: 60,
+						concurrencyLimit: null,
+					}),
+			);
+
+			expect(await taskRepository.countBy({ jobId: job.id })).toBe(1);
+		});
+
+		it('does nothing when given no jobs', async () => {
+			const job = await createJob();
+
+			await dataSource.transaction(
+				async (trx) =>
+					await jobRepository.updateRunOptions(trx, [], {
+						maxAttempts: job.maxAttempts,
+						timeoutSeconds: 300,
+						misfirePolicy: ScheduledJobMisfirePolicy.Skip,
+						misfireGraceSeconds: 120,
+						concurrencyLimit: null,
+					}),
+			);
+
+			const after = await jobRepository.findOneByOrFail({ id: job.id });
+			expect(after.misfirePolicy).toBe(ScheduledJobMisfirePolicy.Coalesce);
+		});
+	});
+
+	describe('ScheduledJobRepository.findOwnerMemberIds', () => {
+		it('lists each member once, for this owner and task type only, skipping member-less jobs', async () => {
+			const agent = { ownerType: 'agent', ownerId: 'agent-1' };
+			const taskType = 'agent:scheduled-task';
+			// Two jobs under one member must yield that member once.
+			await createJob({ ...agent, ownerMemberId: 'task-1', taskType });
+			await createJob({ ...agent, ownerMemberId: 'task-1', taskType });
+			await createJob({ ...agent, ownerMemberId: 'task-2', taskType });
+			// Not this task type, not a member, not this owner.
+			await createJob({ ...agent, ownerMemberId: 'timer-1', taskType: 'agent:wakeup' });
+			await createJob({ ...agent, ownerMemberId: null, taskType });
+			await createJob({ ...agent, ownerId: 'agent-2', ownerMemberId: 'task-9', taskType });
+
+			const memberIds = await jobRepository.findOwnerMemberIds(agent, taskType);
+
+			expect(memberIds.sort()).toEqual(['task-1', 'task-2']);
+		});
+	});
+
+	describe('ScheduledJobRepository.findQuarantinedByOwnerIds', () => {
+		it('returns at most `limit` jobs', async () => {
+			const owner = workflowOwned('wf-quarantined', 'node');
+			for (let i = 0; i < 3; i++) {
+				await createJob({ ...owner, ownerMemberId: `node-${i}`, orphanedAt: new Date() });
+			}
+
+			const found = await jobRepository.findQuarantinedByOwnerIds(
+				owner.ownerType,
+				[owner.ownerId],
+				2,
+			);
+
+			expect(found).toHaveLength(2);
+		});
+	});
+
+	describe('ScheduledJobRepository.liftQuarantineByOwner', () => {
+		it('rejects a call made outside a transaction', async () => {
+			const owner = workflowOwned('wf-lift', 'node');
+			const job = await createJob({ ...owner, enabled: false, orphanedAt: new Date() });
+
+			await expect(jobRepository.liftQuarantineByOwner(dataSource.manager, owner)).rejects.toThrow(
+				'liftQuarantineByOwner must run within a transaction',
+			);
+
+			expect(await jobRepository.findOneByOrFail({ id: job.id })).toMatchObject({
+				enabled: false,
+			});
+		});
+
+		it('clears the stamp and leaves enabled as it was', async () => {
+			const owner = workflowOwned('wf-lift-disabled', 'node');
+			const job = await createJob({ ...owner, enabled: false, orphanedAt: new Date() });
+
+			const lifted = await dataSource.transaction(
+				async (trx) => await jobRepository.liftQuarantineByOwner(trx, owner),
+			);
+
+			expect(lifted).toBe(1);
+			expect(await jobRepository.findOneByOrFail({ id: job.id })).toMatchObject({
+				enabled: false,
+				orphanedAt: null,
+			});
+		});
+	});
+
+	describe('ScheduledJobRepository.deleteIfPayloadUnchanged', () => {
+		it.skipIf(!isPostgres)(
+			'keeps a row whose restamp was in flight when the delete started',
+			async () => {
+				const observed = { n8nVersion: '0.0.1' };
+				const restamped = { n8nVersion: '0.0.2' };
+				const job = await createJob({ payload: observed });
+
+				const restamp = secondaryDataSource!.createQueryRunner();
+				try {
+					await restamp.connect();
+					await restamp.startTransaction();
+					await jobRepository.updatePayload(restamp.manager, [job.id], restamped);
+
+					const pendingDelete = dataSource.transaction(
+						async (trx) => await jobRepository.deleteIfPayloadUnchanged(trx, job.id, observed),
+					);
+					// The delete must reach the row before the restamp commits.
+					await new Promise((resolve) => setTimeout(resolve, 200));
+					await restamp.commitTransaction();
+
+					expect(await pendingDelete).toBe(0);
+					expect(await jobRepository.findOneByOrFail({ id: job.id })).toMatchObject({
+						payload: restamped,
+					});
+				} finally {
+					await restamp.release();
+				}
+			},
+		);
 	});
 
 	describe('ScheduledTaskRepository.insertIgnoringDuplicates', () => {
@@ -469,6 +776,7 @@ describe('scheduled repositories', () => {
 							scheduledFor,
 							runAt: scheduledFor,
 							maxAttempts: 1,
+							timeoutSeconds: 300,
 						},
 					]),
 			);
@@ -495,6 +803,7 @@ describe('scheduled repositories', () => {
 							scheduledFor,
 							runAt: scheduledFor,
 							maxAttempts: 1,
+							timeoutSeconds: 300,
 						},
 					]),
 			);
@@ -518,6 +827,7 @@ describe('scheduled repositories', () => {
 				scheduledFor,
 				runAt: scheduledFor,
 				maxAttempts: 1,
+				timeoutSeconds: 300,
 			};
 
 			const first = await dataSource.transaction(
@@ -545,6 +855,7 @@ describe('scheduled repositories', () => {
 					scheduledFor: when,
 					runAt: when,
 					maxAttempts: 1,
+					timeoutSeconds: 300,
 				};
 			});
 
@@ -570,6 +881,7 @@ describe('scheduled repositories', () => {
 					scheduledFor,
 					runAt: scheduledFor,
 					maxAttempts: 1,
+					timeoutSeconds: 300,
 				};
 
 				const [first, second] = await Promise.all([
@@ -829,6 +1141,21 @@ describe('scheduled repositories', () => {
 			expect(snapshot.due).toBe(0);
 			expect(snapshot.running).toBe(1);
 			expect(snapshot.oldestPendingAgeMs).toBeNull();
+		});
+
+		it('counts a task held back by its concurrencyLimit as due', async () => {
+			const job = await createJob({ concurrencyLimit: 1 });
+			await createTask(job.id, {
+				status: 'running',
+				claimedBy: 'main-1',
+				leaseExpiresAt: secondsFromNow(60),
+			});
+			await createTask(job.id, { status: 'pending', runAt: secondsFromNow(-30) });
+
+			const snapshot = await taskRepository.getMetricSnapshot();
+
+			expect(snapshot.due).toBe(1);
+			expect(snapshot.oldestPendingAgeMs).not.toBeNull();
 		});
 
 		it('reports all-zero counts and a null age on an empty queue', async () => {

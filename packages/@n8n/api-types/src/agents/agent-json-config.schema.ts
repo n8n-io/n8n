@@ -1,6 +1,10 @@
 import { z, type ZodError } from 'zod';
 
+import { isDraftAgentConfig } from './agent-config-lifecycle';
 import { AgentIntegrationConfigSchema } from './agent-integration.schema';
+import { AgentApprovalRouteSchema, AgentHitlConfigurationSchema } from './agent-hitl.schema';
+import { AGENT_MODEL_STRING_REGEX } from './model-providers';
+import { AGENT_REASONING_LEVELS } from './reasoning';
 /**
  * Regex for valid custom tool ids. Shared with the backend service layer
  * so validation stays in sync with the JSON config schema.
@@ -11,21 +15,21 @@ import {
 	SUB_AGENT_MAX_CHILDREN_MAX,
 	SUB_AGENT_MAX_CHILDREN_MIN,
 } from './sub-agent.schema';
+import { jsonValueSchema } from '../schemas/json-value.schema';
+import { mcpToolPermissionsSchema } from '../schemas/mcp-tool-permissions.schema';
 
 export const MANAGED_CREDENTIAL_TOKEN = 'managed' as const;
 
-export const AgentModelSchema = z
-	.string()
-	.min(1)
-	.regex(
-		/**
-		 * [a-z0-9-]+: Provider name (e.g. "anthropic")
-		 * (?:[a-z0-9._-]+\/)*: Zero or more sub-providers (e.g. "openrouter/amazon/nova-micro-v1")
-		 * [a-z0-9._-]+: Model name (e.g. "claude-sonnet-4-5")
-		 */
-		/^[a-z0-9-]+\/(?:[a-z0-9._-]+\/)*[a-z0-9._-]+$/i,
-		'Model must be "provider/model-name" format (e.g. "anthropic/claude-sonnet-4-5" or "openrouter/amazon/nova-micro-v1")',
-	);
+export const AgentModelSchema = z.string().min(1).regex(
+	/**
+	 * [a-z0-9-]+: Provider name (e.g. "anthropic")
+	 * (?:[a-z0-9._:@-]+\/)*: Zero or more sub-providers (e.g. "openrouter/amazon/nova-micro-v1")
+	 * [a-z0-9._:@-]+: Model name (e.g. "claude-fable-5@default")
+	 * `@` allows gateway model IDs after the provider (e.g. "openai/@OpenAI/gpt-5-mini")
+	 */
+	AGENT_MODEL_STRING_REGEX,
+	'Model must be "provider/model-name" format (e.g. "anthropic/claude-sonnet-5-5" or "openrouter/amazon/nova-micro-v1")',
+);
 
 const CredentialIdSchema = z.string().trim();
 const EpisodicMemoryCredentialSchema = z.union([
@@ -47,6 +51,24 @@ const ObservationalMemoryConfigSchema = z.object({
 	renderTokenBudget: z.number().int().min(1).optional(),
 	observationLogTailLimit: z.number().int().min(1).optional(),
 	lockTtlMs: z.number().int().min(0).optional(),
+	windowShares: z
+		.object({
+			// 0 removes the default cap; the model's context window still applies.
+			maxContextWindowTokens: z.number().int().min(0).optional(),
+		})
+		.optional(),
+});
+
+export const EPISODIC_MEMORY_GUIDANCE_MAX_TOPICS = 20;
+export const EPISODIC_MEMORY_GUIDANCE_TOPIC_MAX_LENGTH = 100;
+
+const EpisodicMemoryGuidanceTopicsSchema = z
+	.array(z.string().trim().min(1).max(EPISODIC_MEMORY_GUIDANCE_TOPIC_MAX_LENGTH))
+	.max(EPISODIC_MEMORY_GUIDANCE_MAX_TOPICS);
+
+const EpisodicMemoryGuidanceSchema = z.object({
+	include: EpisodicMemoryGuidanceTopicsSchema.optional(),
+	exclude: EpisodicMemoryGuidanceTopicsSchema.optional(),
 });
 
 const EpisodicMemoryConfigSchema = z.discriminatedUnion('enabled', [
@@ -56,10 +78,10 @@ const EpisodicMemoryConfigSchema = z.discriminatedUnion('enabled', [
 	z.object({
 		enabled: z.literal(true),
 		credential: EpisodicMemoryCredentialSchema,
-		extractorModel: MemoryWorkerModelSchema.optional(),
 		reflectorModel: MemoryWorkerModelSchema.optional(),
 		topK: z.number().int().min(1).max(100).optional(),
 		maxEntriesPerRun: z.number().int().min(1).max(50).optional(),
+		guidance: EpisodicMemoryGuidanceSchema.optional(),
 	}),
 ]);
 
@@ -68,12 +90,6 @@ const MemoryConfigSchema = z.object({
 	storage: z.enum(['n8n']),
 	observationalMemory: ObservationalMemoryConfigSchema.optional(),
 	episodicMemory: EpisodicMemoryConfigSchema.optional(),
-});
-
-const ThinkingConfigSchema = z.object({
-	provider: z.enum(['anthropic', 'openai']),
-	budgetTokens: z.number().int().optional(),
-	reasoningEffort: z.string().optional(),
 });
 
 // Mandatory for supporting providers (the user cannot disable it). Anthropic
@@ -89,7 +105,9 @@ const WebSearchConfigSchema = z.object({
 	credential: z.string().optional(),
 });
 
-const HexColorSchema = z.string().regex(/^#[0-9A-Fa-f]{6}$/);
+const HexColorSchema = z
+	.string()
+	.regex(/^#[0-9A-Fa-f]{6}$/, 'Color must be a 6-digit hex value (e.g. #FF5500)');
 
 export const DEFAULT_AGENT_PERSONALISATION = {
 	icon: 'bot',
@@ -102,7 +120,7 @@ export const DEFAULT_AGENT_PERSONALISATION = {
 	},
 } as const;
 
-const AgentPersonalisationGradientSchema = z
+export const AgentPersonalisationGradientSchema = z
 	.object({
 		from: HexColorSchema,
 		to: HexColorSchema,
@@ -137,6 +155,7 @@ const SubAgentConfigSchema = z
 	.object({
 		agentId: z.string().trim().min(1),
 		useWhen: z.string().trim().max(SUB_AGENT_USE_WHEN_MAX_LENGTH).optional(),
+		enabled: z.boolean().optional(),
 	})
 	.strict();
 
@@ -176,10 +195,10 @@ const SubAgentsConfigSchema = z
 	})
 	.strict();
 
-const NodeToolCredentialSchema = z.object({
-	id: z.string(),
-	name: z.string(),
-});
+const NodeToolCredentialSchema = z.union([
+	z.object({ id: z.string(), name: z.string() }),
+	z.object({ id: z.null(), name: z.string(), __aiGatewayManaged: z.literal(true) }),
+]);
 
 export const DraftAgentModelSchema = z.union([z.literal(''), AgentModelSchema]);
 
@@ -190,12 +209,21 @@ export const NodeConfigSchema = z.object({
 	credentials: z.record(NodeToolCredentialSchema).optional(),
 });
 
+/**
+ * A ref to a skill. A skill has no on/off state: a ref is attached or it is
+ * not. `versionId` pins the ref of a saved agent to one saved version of the
+ * skill. Without it, the agent draft runs the latest saved version.
+ */
 const AgentJsonSkillConfigSchema = z.object({
 	type: z.literal('skill'),
+	versionId: z.string().uuid().optional(),
 	id: z
 		.string()
 		.min(1)
-		.regex(/^[A-Za-z0-9_-]+$/),
+		.regex(
+			/^[A-Za-z0-9_-]+$/,
+			'Skill id can only contain letters, numbers, hyphens, and underscores',
+		),
 });
 
 const AgentJsonTaskConfigSchema = z.object({
@@ -203,7 +231,10 @@ const AgentJsonTaskConfigSchema = z.object({
 	id: z
 		.string()
 		.min(1)
-		.regex(/^[A-Za-z0-9_-]+$/),
+		.regex(
+			/^[A-Za-z0-9_-]+$/,
+			'Task id can only contain letters, numbers, hyphens, and underscores',
+		),
 	enabled: z.boolean(),
 });
 
@@ -214,6 +245,8 @@ export const McpAuthenticationSchemaTypes = z.enum([
 	'multipleHeadersAuth',
 	'mcpOAuth2Api',
 ]);
+
+export const McpOAuth2CredentialTypeSchema = z.string().regex(/^(?:oAuth2Api|.*OAuth2(?:Api)?)$/);
 
 /**
  * Configuration for a single MCP (Model Context Protocol) server attached to
@@ -227,26 +260,27 @@ export const McpServerConfigSchema = z
 			.string()
 			.min(1)
 			.max(64)
-			.regex(/^[a-zA-Z0-9_-]+$/)
-			.describe(
-				'Unique server name, also used as the SDK tool-name prefix (e.g. github -> github_create_issue)',
-			),
+			.refine((name) => name.trim().length > 0, 'MCP server name cannot be blank')
+			.describe('Unique display name. The SDK normalizes it when building model-facing tool names'),
 		description: z.string().max(512).optional().describe('Human-readable server description'),
-		url: z.string().min(1).describe('MCP server endpoint URL'),
+		url: z.string().describe('MCP server endpoint URL. Empty string means setup is incomplete'),
 		transport: z
 			.enum(['sse', 'streamableHttp'])
 			.default('streamableHttp')
 			.describe('Transport protocol'),
+		// todo: make McpOAuth2CredentialTypeSchema an object?
 		authentication: z
-			.union([McpAuthenticationSchemaTypes, z.string().endsWith('McpOAuth2Api')])
+			.union([McpAuthenticationSchemaTypes, McpOAuth2CredentialTypeSchema])
 			.default('none')
 			.describe(
-				'Auth method. Named variants or any string ending in McpOAuth2Api for registry credential types',
+				'Auth method. Named variants or an OAuth2 credential type returned by the registry',
 			),
 		credential: z
 			.string()
 			.optional()
-			.describe('Credential id from ask_credential. Required when authentication is not "none"'),
+			.describe(
+				'Credential id from setup_credentials(target: "agent"). Required when authentication is not "none"',
+			),
 		metadata: z
 			.object({
 				nodeTypeName: z
@@ -258,37 +292,14 @@ export const McpServerConfigSchema = z
 			})
 			.optional()
 			.describe(
-				'Server-generated metadata. Do not set this manually, only copy from search_mcp_servers result if present',
+				'Server-generated metadata. Do not set this manually; only copy it from an MCP discovery result when present',
 			),
-		toolFilter: z
-			.discriminatedUnion('mode', [
-				z
-					.object({
-						mode: z.literal('allow'),
-						tools: z.array(z.string().min(1)).default([]),
-					})
-					.strict(),
-				z
-					.object({
-						mode: z.literal('exclude'),
-						tools: z.array(z.string().min(1)).default([]),
-					})
-					.strict(),
-			])
+		toolPermissions: mcpToolPermissionsSchema
 			.optional()
-			.describe('Restricts which tools are surfaced. Tools matched by original un-prefixed name'),
-		approval: z
-			.discriminatedUnion('mode', [
-				z.object({ mode: z.literal('global') }).strict(),
-				z
-					.object({
-						mode: z.literal('selected'),
-						tools: z.array(z.string().min(1)).min(1),
-					})
-					.strict(),
-			])
-			.optional()
-			.describe('Human-in-the-loop approval. Absent = no approval required'),
+			.describe(
+				'Optional read/write category permissions with exact-name tool overrides. Omission allows all tools without approval',
+			),
+		approvalRoute: AgentApprovalRouteSchema.optional(),
 		connectionTimeoutMs: z
 			.number()
 			.int()
@@ -324,7 +335,10 @@ const VectorStoreBaseShape = {
 		.string()
 		.min(1)
 		.max(64)
-		.regex(VECTOR_STORE_NAME_REGEX)
+		.regex(
+			VECTOR_STORE_NAME_REGEX,
+			'Vector store name can only contain letters, numbers, hyphens, and underscores',
+		)
 		.describe('Unique connection name, also used as the SDK tool-name suffix: search_<name>'),
 	credential: CredentialIdSchema,
 	useWhen: z.string().trim().min(1).max(VECTOR_STORE_USE_WHEN_MAX_LENGTH),
@@ -365,15 +379,49 @@ export const AgentVectorStoreConfigSchema = z.discriminatedUnion('provider', [
 ]);
 
 const CustomToolJsonConfigSchema = z.object({
+	approvalRoute: AgentApprovalRouteSchema.optional(),
 	type: z.literal('custom'),
-	id: z.string().min(1).regex(CUSTOM_TOOL_ID_REGEX),
+	enabled: z.boolean().optional(),
+	id: z
+		.string()
+		.min(1)
+		.regex(
+			CUSTOM_TOOL_ID_REGEX,
+			'Custom tool id can only contain letters, numbers, and underscores',
+		),
 	requireApproval: z.boolean().optional(),
 });
 
+/**
+ * Per-field binding for a workflow tool's Execute Workflow Trigger inputs.
+ * - `ai`: field is advertised to the LLM with optional input guidance.
+ * - `fixed`: field is omitted from the LLM schema and injected at invoke time.
+ * - `expression`: field is omitted from the LLM schema and resolved at invoke time.
+ */
+export const WorkflowToolInputFieldSchema = z.discriminatedUnion('mode', [
+	z.object({ mode: z.literal('ai'), description: z.string().optional() }).strict(),
+	z
+		.object({
+			mode: z.literal('fixed'),
+			// Reject missing/undefined — fixed bindings must pin a concrete value.
+			value: jsonValueSchema,
+		})
+		.strict(),
+	z
+		.object({
+			mode: z.literal('expression'),
+			value: z.string().regex(/^=\s*\S/, 'Enter an expression that starts with ='),
+		})
+		.strict(),
+]);
+
 export const WorkflowToolJsonConfigSchema = z
 	.object({
+		approvalRoute: AgentApprovalRouteSchema.optional(),
 		type: z.literal('workflow'),
-		workflow: z.string().min(1),
+		enabled: z.boolean().optional(),
+		workflowId: z.string().min(1).optional().describe("The workflow's stable ID."),
+		workflow: z.string().min(1).describe("The workflow's display name and legacy lookup key."),
 		name: z.string().optional(),
 		description: z.string().optional(),
 		requireApproval: z.boolean().optional(),
@@ -381,12 +429,20 @@ export const WorkflowToolJsonConfigSchema = z
 			.boolean()
 			.optional()
 			.describe('Whether to return all node outputs instead of just the last node'),
+		inputs: z
+			.record(z.string(), WorkflowToolInputFieldSchema)
+			.optional()
+			.describe(
+				'Optional per-field bindings for Execute Workflow Trigger inputs. Missing keys default to AI-determined.',
+			),
 	})
 	.strict();
 
 export const NodeToolJsonConfigSchema = z
 	.object({
+		approvalRoute: AgentApprovalRouteSchema.optional(),
 		type: z.literal('node'),
+		enabled: z.boolean().optional(),
 		name: z.string().min(1),
 		description: z.string().optional(),
 		inputSchema: z.never().optional(),
@@ -401,8 +457,255 @@ const AgentJsonToolConfigSchema = z.discriminatedUnion('type', [
 	NodeToolJsonConfigSchema,
 ]);
 
-export const AgentJsonConfigSchema = z.object({
+const PositiveUsdSchema = z.number().positive();
+
+/** Opt-in session cap and monthly budget. Amounts are greater than 0. `enabled: false` keeps the saved amounts. */
+export const BudgetGuardrailConfigSchema = z
+	.object({
+		enabled: z.boolean(),
+		monthlyBudgetUsd: PositiveUsdSchema.optional(),
+		alertThresholdPercent: z.number().int().min(1).max(100).optional(),
+		sessionCostCapUsd: PositiveUsdSchema.optional(),
+	})
+	.superRefine((budget, ctx) => {
+		if (budget.alertThresholdPercent !== undefined && budget.monthlyBudgetUsd === undefined) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				path: ['alertThresholdPercent'],
+				message: 'Set a monthly budget to use an alert threshold',
+			});
+		}
+	});
+
+/**
+ * PII entity set for `pii` tool guardrails. Mirrors `PIIEntity` in
+ * `@n8n/ai-utilities` (`src/guardrails/checks/pii.ts`) — api-types cannot
+ * depend on that package (it depends on api-types). Keep in sync.
+ */
+export const TOOL_GUARDRAIL_PII_ENTITIES = [
+	// Global
+	'CREDIT_CARD',
+	'CRYPTO',
+	'DATE_TIME',
+	'EMAIL_ADDRESS',
+	'IBAN_CODE',
+	'IP_ADDRESS',
+	'LOCATION',
+	'PHONE_NUMBER',
+	'MEDICAL_LICENSE',
+	// USA
+	'US_BANK_NUMBER',
+	'US_DRIVER_LICENSE',
+	'US_ITIN',
+	'US_PASSPORT',
+	'US_SSN',
+	// UK
+	'UK_NHS',
+	'UK_NINO',
+	// Spain
+	'ES_NIF',
+	'ES_NIE',
+	// Italy
+	'IT_FISCAL_CODE',
+	'IT_DRIVER_LICENSE',
+	'IT_VAT_CODE',
+	'IT_PASSPORT',
+	'IT_IDENTITY_CARD',
+	// Poland
+	'PL_PESEL',
+	// Singapore
+	'SG_NRIC_FIN',
+	'SG_UEN',
+	// Australia
+	'AU_ABN',
+	'AU_ACN',
+	'AU_TFN',
+	'AU_MEDICARE',
+	// India
+	'IN_PAN',
+	'IN_AADHAAR',
+	'IN_VEHICLE_REGISTRATION',
+	'IN_VOTER',
+	'IN_PASSPORT',
+	// Finland
+	'FI_PERSONAL_IDENTITY_CODE',
+] as const;
+
+export type ToolGuardrailPiiEntity = (typeof TOOL_GUARDRAIL_PII_ENTITIES)[number];
+
+/**
+ * A typed ref to a tool configured on the agent, resolving to a runtime tool
+ * name at reconstruction.
+ */
+export const ToolGuardrailToolRefSchema = z.discriminatedUnion('type', [
+	z.object({ type: z.literal('workflow'), workflowId: z.string().min(1) }),
+	z.object({ type: z.literal('node'), name: z.string().min(1) }),
+]);
+
+const toolGuardrailBaseShape = {
+	id: z
+		.string()
+		.min(1)
+		.regex(
+			/^[A-Za-z0-9_-]+$/,
+			'Guardrail id can only contain letters, numbers, hyphens, and underscores',
+		),
+	name: z.string().trim().min(1).optional(),
+	/** When absent, runs at every stage the kind supports (both, for pattern kinds). */
+	stage: z.enum(['before', 'after']).optional(),
+	/** Covers every tool when absent. At least one ref when present. */
+	tools: z.array(ToolGuardrailToolRefSchema).min(1).optional(),
+	/**
+	 * The human-review configuration the `approval` response routes flagged
+	 * content to. Required for `approval`, rejected for every other response.
+	 * Refers to an entry of the agent's `hitlConfigurations`.
+	 */
+	approvalConfigurationId: z.string().min(1).optional(),
+};
+
+const modelToolGuardrailShape = {
+	prompt: z.string().min(1).optional(),
+	threshold: z.number().min(0).max(1).optional(),
+};
+
+export type ToolGuardrailResponse = 'block' | 'redact' | 'approval';
+
+/**
+ * Stage scope per kind: absent `stage` means these stages, so a kind cannot
+ * run outside its scope. Single source for the backend hook builder and the
+ * builder modal presets.
+ */
+export const TOOL_GUARDRAIL_STAGE_SCOPE: Record<
+	AgentToolGuardrailKind,
+	ReadonlyArray<'before' | 'after'>
+> = {
+	keywords: ['before', 'after'],
+	pii: ['before'],
+	secretKeys: ['before'],
+	urls: ['before'],
+	jailbreak: ['after'],
+	nsfw: ['after'],
+	topicalAlignment: ['before', 'after'],
+	workflow: ['before'],
+};
+
+/**
+ * Response presets per kind: the agreed default and the allowed alternatives.
+ * Absent `response` means the kind's default; the schema rejects a response
+ * the kind does not allow.
+ */
+export const TOOL_GUARDRAIL_RESPONSES = {
+	keywords: { default: 'block', allowed: ['block', 'redact', 'approval'] },
+	pii: { default: 'redact', allowed: ['redact', 'block', 'approval'] },
+	secretKeys: { default: 'redact', allowed: ['redact', 'block', 'approval'] },
+	urls: { default: 'block', allowed: ['block', 'redact', 'approval'] },
+	jailbreak: { default: 'block', allowed: ['block', 'approval'] },
+	nsfw: { default: 'block', allowed: ['block', 'approval'] },
+	topicalAlignment: { default: 'block', allowed: ['block', 'approval'] },
+	workflow: { default: 'block', allowed: ['block', 'approval'] },
+} as const;
+
+const toolGuardrailResponseSchema = <K extends keyof typeof TOOL_GUARDRAIL_RESPONSES>(kind: K) =>
+	// Optional: the kind's preset in TOOL_GUARDRAIL_RESPONSES is the default
+	// the runtime and the modal resolve for an absent response.
+	z
+		.enum(TOOL_GUARDRAIL_RESPONSES[kind].allowed)
+		.optional();
+
+/**
+ * A guardrail running before or after the referenced tools. Pattern kinds
+ * run locally; model kinds call a model with an optional prompt and
+ * threshold; the workflow kind runs a check workflow before the call.
+ */
+export const ToolGuardrailConfigSchema = z.discriminatedUnion('kind', [
+	z.object({
+		kind: z.literal('keywords'),
+		...toolGuardrailBaseShape,
+		response: toolGuardrailResponseSchema('keywords'),
+		keywords: z.array(z.string().min(1)).min(1),
+	}),
+	z.object({
+		kind: z.literal('pii'),
+		...toolGuardrailBaseShape,
+		response: toolGuardrailResponseSchema('pii'),
+		type: z.enum(['all', 'selected']),
+		entities: z.array(z.enum(TOOL_GUARDRAIL_PII_ENTITIES)).min(1).optional(),
+	}),
+	z.object({
+		kind: z.literal('secretKeys'),
+		...toolGuardrailBaseShape,
+		response: toolGuardrailResponseSchema('secretKeys'),
+		permissiveness: z.enum(['strict', 'balanced', 'permissive']),
+	}),
+	z.object({
+		kind: z.literal('urls'),
+		...toolGuardrailBaseShape,
+		response: toolGuardrailResponseSchema('urls'),
+		allowedUrls: z.array(z.string().min(1)).optional(),
+		allowedSchemes: z.array(z.string().min(1)).optional(),
+		blockUserinfo: z.boolean().optional(),
+		allowSubdomains: z.boolean().optional(),
+	}),
+	z.object({
+		kind: z.literal('jailbreak'),
+		...toolGuardrailBaseShape,
+		response: toolGuardrailResponseSchema('jailbreak'),
+		...modelToolGuardrailShape,
+	}),
+	z.object({
+		kind: z.literal('nsfw'),
+		...toolGuardrailBaseShape,
+		response: toolGuardrailResponseSchema('nsfw'),
+		...modelToolGuardrailShape,
+	}),
+	z.object({
+		kind: z.literal('topicalAlignment'),
+		...toolGuardrailBaseShape,
+		response: toolGuardrailResponseSchema('topicalAlignment'),
+		...modelToolGuardrailShape,
+	}),
+	z.object({
+		kind: z.literal('workflow'),
+		...toolGuardrailBaseShape,
+		response: toolGuardrailResponseSchema('workflow'),
+		/** The check workflow, run before each covered call. */
+		workflowId: z.string().min(1),
+	}),
+]);
+
+export const AGENT_SANDBOX_EGRESS_POLICIES = ['disabled', 'opt-in', 'opt-out'] as const;
+export type AgentSandboxEgressPolicy = (typeof AGENT_SANDBOX_EGRESS_POLICIES)[number];
+
+/**
+ * Resolves whether outbound internet access is enabled for an Agent sandbox.
+ * The instance policy acts as a hard ceiling when set to `disabled`.
+ */
+export function resolveAgentSandboxEgressEnabled(
+	policy: AgentSandboxEgressPolicy,
+	agentSetting?: boolean,
+): boolean {
+	if (policy === 'disabled') return false;
+	if (policy === 'opt-in') return agentSetting === true;
+	return agentSetting !== false;
+}
+
+export const AGENT_DESCRIPTION_MAX_LENGTH = 512;
+
+/**
+ * Unrefined agent config object shape. Use for schema derivation only
+ * (`.extend`, `.pick`, `.partial`, `.shape`) — validate with
+ * {@link AgentJsonConfigSchema} instead.
+ */
+export const AgentJsonConfigBaseSchema = z.object({
+	hitlConfigurations: z
+		.array(AgentHitlConfigurationSchema)
+		.refine((entries) => new Set(entries.map(({ id }) => id)).size === entries.length, {
+			message: 'Human review IDs must be unique',
+		})
+		.optional(),
 	name: z.string().min(1).max(128),
+	/** An empty string is a deliberate clear of a previously stored value. */
+	description: z.string().trim().max(AGENT_DESCRIPTION_MAX_LENGTH).optional(),
 	model: DraftAgentModelSchema,
 	credential: z.string().optional(),
 	instructions: z.string(),
@@ -442,7 +745,15 @@ export const AgentJsonConfigSchema = z.object({
 		.optional(),
 	tasks: z.array(AgentJsonTaskConfigSchema).optional(),
 	providerTools: z.record(z.record(z.unknown())).optional(),
-	integrations: z.array(AgentIntegrationConfigSchema).optional(),
+	integrations: z
+		.array(AgentIntegrationConfigSchema)
+		.refine(
+			(integrations) => integrations.filter((entry) => entry.type === 'n8n_chat').length <= 1,
+			{
+				message: 'Only one n8n Chat channel is allowed',
+			},
+		)
+		.optional(),
 	mcpServers: z
 		.array(McpServerConfigSchema)
 		.max(20)
@@ -462,7 +773,7 @@ export const AgentJsonConfigSchema = z.object({
 		.optional(),
 	config: z
 		.object({
-			thinking: ThinkingConfigSchema.optional(),
+			reasoning: z.enum(AGENT_REASONING_LEVELS).optional(),
 			promptCaching: PromptCachingConfigSchema.optional(),
 			webSearch: WebSearchConfigSchema.optional(),
 			toolCallConcurrency: z.number().int().min(1).max(100).optional(),
@@ -475,23 +786,175 @@ export const AgentJsonConfigSchema = z.object({
 				.describe(
 					'Maximum number of agent loop iterations per run. Do not set unless the user explicitly asks.',
 				),
+			sandboxEgress: z
+				.boolean()
+				.optional()
+				.describe(
+					'Whether the agent sandbox can access the public internet. Do not set unless the user explicitly asks.',
+				),
+			guardrails: z
+				.object({
+					budget: BudgetGuardrailConfigSchema.optional(),
+					tools: z
+						.array(ToolGuardrailConfigSchema)
+						.superRefine((guardrails, ctx) => {
+							const seen = new Set<string>();
+							for (let index = 0; index < guardrails.length; index++) {
+								const guardrail = guardrails[index];
+								if (seen.has(guardrail.id)) {
+									ctx.addIssue({
+										code: z.ZodIssueCode.custom,
+										path: [index, 'id'],
+										message: `Duplicate tool guardrail id: "${guardrail.id}"`,
+									});
+								}
+								seen.add(guardrail.id);
+								if (
+									guardrail.kind === 'pii' &&
+									guardrail.type === 'selected' &&
+									!guardrail.entities?.length
+								) {
+									ctx.addIssue({
+										code: z.ZodIssueCode.custom,
+										path: [index, 'entities'],
+										message: 'Select at least one PII entity or set type to "all"',
+									});
+								}
+								// The workflow kind registers before-only, so an
+								// after-stage check workflow cannot run: reject the
+								// config instead of silently dropping the hook. Every
+								// other kind honors an explicit stage, so an older
+								// config saved with one stays valid.
+								if (guardrail.kind === 'workflow' && guardrail.stage === 'after') {
+									ctx.addIssue({
+										code: z.ZodIssueCode.custom,
+										path: [index, 'stage'],
+										message: 'A workflow guardrail cannot run after a tool call',
+									});
+								}
+								// The approval response routes flagged content to a
+								// human-review configuration; no other response has
+								// anywhere to route it to.
+								if (guardrail.response === 'approval' && !guardrail.approvalConfigurationId) {
+									ctx.addIssue({
+										code: z.ZodIssueCode.custom,
+										path: [index, 'approvalConfigurationId'],
+										message: 'Send to review requires a human-review configuration',
+									});
+								}
+								if (guardrail.response !== 'approval' && guardrail.approvalConfigurationId) {
+									ctx.addIssue({
+										code: z.ZodIssueCode.custom,
+										path: [index, 'approvalConfigurationId'],
+										message: 'A human-review configuration only applies to send to review',
+									});
+								}
+							}
+						})
+						.optional(),
+				})
+				.optional(),
 		})
 		.optional(),
 });
 
-export const RunnableAgentJsonConfigSchema = AgentJsonConfigSchema.extend({
+/**
+ * An approval-response guardrail routes through a human-review configuration of
+ * the same agent, so the referenced id must exist on the document and the
+ * configuration must be able to receive the flagged content. Shared by
+ * the draft and runnable schemas: a runnable or sub-agent config must not
+ * carry a dangling reference either.
+ */
+function checkApprovalConfigurationReferences(
+	config: z.infer<typeof AgentJsonConfigBaseSchema>,
+	ctx: z.RefinementCtx,
+): void {
+	const configurations = new Map(
+		(config.hitlConfigurations ?? []).map((entry) => [entry.id, entry]),
+	);
+	for (const [index, guardrail] of (config.config?.guardrails?.tools ?? []).entries()) {
+		if (!guardrail.approvalConfigurationId) continue;
+		const configuration = configurations.get(guardrail.approvalConfigurationId);
+		if (!configuration) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				path: ['config', 'guardrails', 'tools', index, 'approvalConfigurationId'],
+				message: 'Select a human-review configuration of this agent',
+			});
+			continue;
+		}
+		// A channel destination has no notify-only delivery, so an approval
+		// routed there would neither block, redact, nor notify.
+		if (configuration.method === 'channel') {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				path: ['config', 'guardrails', 'tools', index, 'approvalConfigurationId'],
+				message:
+					'Send to review requires a workflow review; a channel review cannot receive guardrail flags',
+			});
+		}
+	}
+}
+
+export const AgentJsonConfigSchema = AgentJsonConfigBaseSchema.superRefine((config, ctx) => {
+	if (config.credential?.trim() && isDraftAgentConfig(config)) {
+		ctx.addIssue({
+			code: z.ZodIssueCode.custom,
+			path: ['credential'],
+			message: 'A credential requires a model to be set',
+		});
+	}
+	checkApprovalConfigurationReferences(config, ctx);
+});
+
+export const RunnableAgentJsonConfigSchema = AgentJsonConfigBaseSchema.extend({
 	model: AgentModelSchema,
 	credential: z.string().refine((value) => value.trim().length > 0, {
 		message: 'Credential is required',
 	}),
-});
-
-export const AgentJsonConfigPartialSchema = AgentJsonConfigSchema.partial();
+}).superRefine(checkApprovalConfigurationReferences);
 
 export type AgentJsonConfig = z.infer<typeof AgentJsonConfigSchema>;
+
+declare const storedSkillRefsBrand: unique symbol;
+
+/**
+ * Opaque type of the legacy `skills` key in a stored config. Nothing reads
+ * or writes this key: the skill refs live in the skill tables. The data
+ * migration removes the key from stored configs.
+ */
+export interface OpaqueStoredSkillRefs {
+	readonly [storedSkillRefsBrand]: true;
+}
+
+/**
+ * Agent config as the backend stores it on the agent draft and on each
+ * published version. It holds no skill refs: read and write them through
+ * `AgentSkillRefsService`. `AgentJsonConfig` (with `skills`) stays the
+ * document format of REST, MCP and the agent builder.
+ *
+ * Because the `skills` key is opaque, a stored config is not assignable to
+ * `AgentJsonConfig`. To get a document, compose one with the skill refs.
+ */
+export type StoredAgentConfig = Omit<AgentJsonConfig, 'skills'> & {
+	readonly skills?: OpaqueStoredSkillRefs;
+};
+export type BudgetGuardrailConfig = z.infer<typeof BudgetGuardrailConfigSchema>;
+export type AgentToolGuardrailToolRef = z.infer<typeof ToolGuardrailToolRefSchema>;
+export type AgentToolGuardrailConfig = z.infer<typeof ToolGuardrailConfigSchema>;
+export type AgentToolGuardrailKind = AgentToolGuardrailConfig['kind'];
+
+/** In-memory monthly spend for one agent. This process only. */
+export interface AgentBudgetSpend {
+	spentUsd: number;
+}
+export type AgentModelCredentialConfig = Required<Pick<AgentJsonConfig, 'model' | 'credential'>>;
 export type RunnableAgentJsonConfig = z.infer<typeof RunnableAgentJsonConfigSchema>;
 export type AgentJsonToolConfig = z.infer<typeof AgentJsonToolConfigSchema>;
 export type AgentJsonWorkflowToolConfig = Extract<AgentJsonToolConfig, { type: 'workflow' }>;
+export type AgentJsonWorkflowToolInputField = NonNullable<
+	AgentJsonWorkflowToolConfig['inputs']
+>[string];
 export type AgentJsonNodeToolConfig = Extract<AgentJsonToolConfig, { type: 'node' }>;
 export type AgentJsonCustomToolConfig = Extract<AgentJsonToolConfig, { type: 'custom' }>;
 export type AgentJsonSkillConfig = z.infer<typeof AgentJsonSkillConfigSchema>;
@@ -537,21 +1000,68 @@ export function findVectorStoreToolNameCollisions(
 	if (!config.vectorStores?.length) return [];
 
 	const toolNames = new Set(
-		(config.tools ?? []).map((tool) => {
-			switch (tool.type) {
-				case 'custom':
-					return tool.id;
-				case 'workflow':
-					return tool.name ?? tool.workflow;
-				case 'node':
-					return tool.name;
-			}
-		}),
+		(config.tools ?? [])
+			.filter((tool) => tool.enabled !== false)
+			.map((tool) => {
+				switch (tool.type) {
+					case 'custom':
+						return tool.id;
+					case 'workflow':
+						return tool.name ?? tool.workflow;
+					case 'node':
+						return tool.name;
+				}
+			}),
 	);
 
 	return config.vectorStores
 		.map((store) => `search_${store.name.replace(/-/g, '_')}`)
 		.filter((toolName) => toolNames.has(toolName));
+}
+
+export interface ToolGuardrailRefIssue {
+	guardrailIndex: number;
+	toolIndex: number;
+	ref: AgentToolGuardrailToolRef;
+}
+
+/**
+ * Flags tool guardrail refs that point at no configured tool. Disabled tools
+ * still count as configured: a disabled tool keeps its guardrail. A workflow
+ * tool without a `workflowId` (legacy name-only configs) matches no
+ * `workflow` ref. Draft save tolerates dangling refs; the validation service
+ * surfaces them at publish and run.
+ */
+export function findToolGuardrailRefIssues(
+	config: Pick<AgentJsonConfig, 'config' | 'tools'>,
+): ToolGuardrailRefIssue[] {
+	const guardrails = config.config?.guardrails?.tools;
+	if (!guardrails?.length) return [];
+
+	const workflowIds = new Set<string>();
+	const nodeNames = new Set<string>();
+	for (const tool of config.tools ?? []) {
+		if (tool.type === 'workflow' && tool.workflowId !== undefined) {
+			workflowIds.add(tool.workflowId);
+		} else if (tool.type === 'node') {
+			nodeNames.add(tool.name);
+		}
+	}
+
+	const issues: ToolGuardrailRefIssue[] = [];
+	for (let guardrailIndex = 0; guardrailIndex < guardrails.length; guardrailIndex++) {
+		const refs = guardrails[guardrailIndex].tools;
+		// A guardrail without `tools` covers every tool, so it has no refs to dangle.
+		if (!refs) continue;
+		for (let toolIndex = 0; toolIndex < refs.length; toolIndex++) {
+			const ref = refs[toolIndex];
+			const matches =
+				(ref.type === 'workflow' && workflowIds.has(ref.workflowId)) ||
+				(ref.type === 'node' && nodeNames.has(ref.name));
+			if (!matches) issues.push({ guardrailIndex, toolIndex, ref });
+		}
+	}
+	return issues;
 }
 
 export function formatZodErrors(error: ZodError): ConfigValidationError[] {
@@ -561,4 +1071,10 @@ export function formatZodErrors(error: ZodError): ConfigValidationError[] {
 		expected: 'expected' in issue ? String(issue.expected) : undefined,
 		received: 'received' in issue ? String(issue.received) : undefined,
 	}));
+}
+
+export function formatAgentConfigZodError(error: ZodError): string {
+	return formatZodErrors(error)
+		.map((issue) => `${issue.path}: ${issue.message}`)
+		.join('; ');
 }

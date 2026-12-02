@@ -1,7 +1,8 @@
-# Pinned to a multi-arch index digest (linux/amd64 + linux/arm64) for reproducible builds.
-# The tag is the human-readable version; Docker resolves by the digest. Bump the tag and
-# digest together when updating the base image.
-FROM dhi.io/node:24.16.0-alpine3.24-dev@sha256:0fda302d7d6f2436b27edc9392bd6a4f8ae9ce86e9837c2b8676abdf26a4a7fb
+# check=skip=InvalidDefaultArgInFrom
+# docker/docker-bake.hcl sets the DHI reference of the current Node version.
+# build-base-image.yml sets it for the older Node versions.
+ARG DHI_REF
+FROM ${DHI_REF}
 
 # Install all dependencies in a single layer to minimize image size
 RUN apk add --no-cache busybox-binsh && \
@@ -18,11 +19,11 @@ RUN apk add --no-cache busybox-binsh && \
     # libs Node uses (the openssl CLI binary isn't needed at runtime).
     apk add --no-cache \
         openssh \
-        graphicsmagick \
         tini \
         tzdata \
         ca-certificates \
-        libc6-compat && \
+        libc6-compat \
+        librdkafka && \
     # Cleanup
     rm -rf /tmp/* /root/.npm /root/.cache/node /opt/yarn* && \
     apk del apk-tools

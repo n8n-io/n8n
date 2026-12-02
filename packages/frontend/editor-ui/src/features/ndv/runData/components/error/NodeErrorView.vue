@@ -1,10 +1,10 @@
 <script lang="ts" setup>
-import { computed } from 'vue';
+import { computed, toRaw } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from '@n8n/i18n';
-import { useClipboard } from '@/app/composables/useClipboard';
+import { useClipboard } from '@n8n/composables/useClipboard';
 import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
-import { useToast } from '@/app/composables/useToast';
+import { useToast } from '@n8n/composables/useToast';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
 import { useEditorContext } from '@/app/composables/useEditorContext';
@@ -20,7 +20,7 @@ import type {
 	NodeError,
 	NodeOperationError,
 } from 'n8n-workflow';
-import { isCommunityPackageName } from 'n8n-workflow';
+import { isCommunityPackageName, replaceCircularReferences } from 'n8n-workflow';
 import { sanitizeHtml } from '@/app/utils/htmlUtils';
 import { MAX_DISPLAY_DATA_SIZE, NEW_ASSISTANT_SESSION_MODAL, VIEWS } from '@/app/constants';
 import type { BaseTextKey } from '@n8n/i18n';
@@ -29,6 +29,8 @@ import { useAssistantStore } from '@/features/ai/assistant/assistant.store';
 import type { ChatRequest } from '@/features/ai/assistant/assistant.types';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useAIAssistantHelpers } from '@/features/ai/assistant/composables/useAIAssistantHelpers';
+import { useAiGatewayTopUp } from '@/app/composables/useAiGatewayTopUp';
+import { isGatewayTrialRequestCostLimitError } from '@/features/ai/gateway/gatewayErrors';
 import {
 	N8nInlineAskAssistantButton,
 	N8nButton,
@@ -60,11 +62,20 @@ const rootStore = useRootStore();
 const assistantStore = useAssistantStore();
 const chatPanelStore = useChatPanelStore();
 const uiStore = useUIStore();
+const { openUpgrade: openAiGatewayUpgrade } = useAiGatewayTopUp();
 
 const executionId = computed(() => workflowExecutionStateStore.value.activeExecution?.id);
 
+// Error payloads can carry live request/response objects, whose graphs are
+// circular. Vue interpolates via `JSON.stringify`, which throws on those — and
+// the render error blanks the whole panel — so interpolate sanitized copies.
+// `toRaw` keeps the copy off the reactive proxy, which is far cheaper to walk.
+const safeContext = computed(() => replaceCircularReferences(toRaw(props.error.context)));
+const safeExtra = computed(() => replaceCircularReferences(toRaw(props.error.extra)));
+const safeCause = computed(() => replaceCircularReferences(toRaw(props.error.cause)));
+
 const displayCause = computed(() => {
-	return JSON.stringify(props.error.cause ?? '').length < MAX_DISPLAY_DATA_SIZE;
+	return JSON.stringify(safeCause.value ?? '').length < MAX_DISPLAY_DATA_SIZE;
 });
 
 const node = computed(() => {
@@ -161,6 +172,10 @@ const isInstanceAiHandoffAvailable = computed(
 		chatPanelStore.isEditableCanvasView && instanceAi.value && !!instanceAiCapability.openWorkflow,
 );
 
+const isAiGatewayRequestLimitError = computed(() =>
+	isGatewayTrialRequestCostLimitError(props.error),
+);
+
 const assistantAlreadyAsked = computed(() => {
 	return assistantStore.isNodeErrorActive({
 		error: assistantHelpers.simplifyErrorForAssistant(props.error),
@@ -176,7 +191,11 @@ const isSubNodeError = computed(() => {
 });
 
 function nodeVersionTag(nodeType: NodeError['node']): string {
-	if (!nodeType || ('hidden' in nodeType && nodeType.hidden)) {
+	if (
+		!nodeType ||
+		('hidden' in nodeType && nodeType.hidden) ||
+		nodeTypesStore.isNodeDeprecated(nodeType)
+	) {
 		return i18n.baseText('nodeSettings.deprecated');
 	}
 
@@ -196,6 +215,10 @@ function prepareDescription(description: string): string {
 }
 
 function getErrorDescription(): string {
+	if (isAiGatewayRequestLimitError.value) {
+		return i18n.baseText('aiGateway.requestLimit.message');
+	}
+
 	if (props.error.context?.descriptionKey) {
 		const interpolate = {
 			nodeCause: props.error.context.nodeCause as string,
@@ -242,6 +265,8 @@ function getErrorMessage(): string {
 		message = i18n.baseText('nodeErrorView.errorSubNode', {
 			interpolate: { node: props.error.node?.name ?? '' },
 		});
+	} else if (isAiGatewayRequestLimitError.value) {
+		message = i18n.baseText('aiGateway.requestLimit.title');
 	} else if (
 		isNonEmptyString(props.error.message) &&
 		(props.error.message === props.error.description || !props.error.context?.messageTemplate)
@@ -321,7 +346,7 @@ function getParameterName(
 }
 
 function copyErrorDetails() {
-	const error = props.error;
+	const error = toRaw(props.error);
 
 	const errorInfo: IDataObject = {
 		errorMessage: getErrorMessage(),
@@ -401,7 +426,7 @@ function copyErrorDetails() {
 
 	errorInfo.n8nDetails = n8nDetails;
 
-	void clipboard.copy(JSON.stringify(errorInfo, null, 2));
+	void clipboard.copy(JSON.stringify(replaceCircularReferences(errorInfo), null, 2));
 	copySuccess();
 }
 
@@ -489,7 +514,10 @@ async function onInstanceAiHandoffClick() {
 				</div>
 			</div>
 			<div
-				v-if="(error.description || error.context?.descriptionKey) && !isSubNodeError"
+				v-if="
+					isAiGatewayRequestLimitError ||
+					((error.description || error.context?.descriptionKey) && !isSubNodeError)
+				"
 				v-n8n-html="getErrorDescription()"
 				data-test-id="node-error-description"
 				class="node-error-view__header-description"
@@ -497,12 +525,21 @@ async function onInstanceAiHandoffClick() {
 
 			<div v-if="isSubNodeError">
 				<N8nButton
-					variant="subtle"
+					variant="outline"
 					icon="arrow-right"
 					:label="i18n.baseText('pushConnection.executionError.openNode')"
 					class="node-error-view__button"
 					data-test-id="node-error-view-open-node-button"
 					@click="onOpenErrorNodeDetailClick"
+				/>
+			</div>
+			<div v-if="isAiGatewayRequestLimitError">
+				<N8nButton
+					variant="outline"
+					:label="i18n.baseText('generic.upgrade')"
+					class="node-error-view__button"
+					data-test-id="node-error-view-ai-gateway-upgrade-button"
+					@click="openAiGatewayUpgrade('requestLimit')"
 				/>
 			</div>
 			<div
@@ -582,7 +619,7 @@ async function onInstanceAiHandoffClick() {
 								{{ i18n.baseText('nodeErrorView.details.errorData') }}
 							</p>
 							<div class="node-error-view__details-value">
-								<pre><code>{{ error.context.data }}</code></pre>
+								<pre><code>{{ safeContext?.data }}</code></pre>
 							</div>
 						</div>
 						<div v-if="error.extra" class="node-error-view__details-row">
@@ -590,15 +627,15 @@ async function onInstanceAiHandoffClick() {
 								{{ i18n.baseText('nodeErrorView.details.errorExtra') }}
 							</p>
 							<div class="node-error-view__details-value">
-								<pre><code>{{ error.extra }}</code></pre>
+								<pre><code>{{ safeExtra }}</code></pre>
 							</div>
 						</div>
-						<div v-if="error.context && error.context.request" class="node-error-view__details-row">
+						<div v-if="error.context?.request" class="node-error-view__details-row">
 							<p class="node-error-view__details-label">
 								{{ i18n.baseText('nodeErrorView.details.request') }}
 							</p>
 							<div class="node-error-view__details-value">
-								<pre><code>{{ error.context.request }}</code></pre>
+								<pre><code>{{ safeContext?.request }}</code></pre>
 							</div>
 						</div>
 					</div>
@@ -690,20 +727,17 @@ async function onInstanceAiHandoffClick() {
 								{{ i18n.baseText('nodeErrorView.details.errorCause') }}
 							</p>
 
-							<pre class="node-error-view__details-value"><code>{{ error.cause }}</code></pre>
+							<pre class="node-error-view__details-value"><code>{{ safeCause }}</code></pre>
 						</div>
 
-						<div
-							v-if="error.context && error.context.causeDetailed"
-							class="node-error-view__details-row"
-						>
+						<div v-if="error.context?.causeDetailed" class="node-error-view__details-row">
 							<p class="node-error-view__details-label">
 								{{ i18n.baseText('nodeErrorView.details.causeDetailed') }}
 							</p>
 
 							<pre
 								class="node-error-view__details-value"
-							><code>{{ error.context.causeDetailed }}</code></pre>
+							><code>{{ safeContext?.causeDetailed }}</code></pre>
 						</div>
 
 						<div v-if="error.stack" class="node-error-view__details-row">
@@ -855,7 +889,7 @@ async function onInstanceAiHandoffClick() {
 
 	&__info-title {
 		font-size: var(--font-size--2xs);
-		font-weight: var(--font-weight--bold);
+		font-weight: var(--font-weight--medium);
 		color: var(--color--text--shade-1);
 	}
 

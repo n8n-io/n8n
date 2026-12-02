@@ -8,33 +8,31 @@ import {
 	USERS_LIST_SORT_OPTIONS,
 } from '@n8n/api-types';
 import type { UserAction } from '@n8n/design-system';
-import type { TableOptions } from '@n8n/design-system/components/N8nDataTableServer';
-import {
-	DEBOUNCE_TIME,
-	EnterpriseEditionFeature,
-	getDebounceTime,
-	MODAL_CONFIRM,
-} from '@/app/constants';
+import type { TableOptions } from '@n8n/design-system';
+import { getDebounceTime } from '@n8n/composables/useDebounce';
+import { DEBOUNCE_TIME, EnterpriseEditionFeature, MODAL_CONFIRM } from '@/app/constants';
 import { DELETE_USER_MODAL_KEY, INVITE_USER_MODAL_KEY } from '../users.constants';
 import type { InvitableRoleName } from '../users.types';
 import type { IUser } from '@n8n/rest-api-client/api/users';
-import { useToast } from '@/app/composables/useToast';
+import { useToast } from '@n8n/composables/useToast';
 import { useUIStore } from '@/app/stores/ui.store';
-import { useSettingsStore } from '@/app/stores/settings.store';
-import { useRolesStore } from '@/app/stores/roles.store';
-import { useUsersStore } from '../users.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useRolesStore } from '@n8n/stores/roles.store';
+import { useUsersStore } from '@n8n/stores/users.store';
+import { copyInviteLink } from '../invite-link.utils';
 import { useSSOStore } from '@/features/settings/sso/sso.store';
 import { hasPermission } from '@/app/utils/rbac/permissions';
-import { useClipboard } from '@/app/composables/useClipboard';
+import { useClipboard } from '@n8n/composables/useClipboard';
 import { useI18n } from '@n8n/i18n';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
+import { usePrefetchModals } from '@/app/composables/usePrefetchModals';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import SettingsUsersTable from '../components/SettingsUsersTable.vue';
 import { I18nT } from 'vue-i18n';
 import { useUserRoleProvisioningStore } from '@/features/settings/sso/provisioning/composables/userRoleProvisioning.store';
-import N8nAlert from '@n8n/design-system/components/N8nAlert/Alert.vue';
 import {
-	N8nActionBox,
+	N8nAlert,
+	N8nEmptyState,
 	N8nButton,
 	N8nHeading,
 	N8nIcon,
@@ -83,6 +81,21 @@ const isExpressionMappingEnabled = computed(
 
 const isSSOEnabled = computed(() => !!ssoStore.isSamlLoginEnabled || !!ssoStore.isOidcLoginEnabled);
 
+// The same conditions as the invite button and the delete action.
+usePrefetchModals([INVITE_USER_MODAL_KEY], {
+	enabled: () =>
+		!showUMSetupWarning.value &&
+		!isSSOEnabled.value &&
+		usersStore.usersLimitNotReached &&
+		// With the provisioning license, wait for its config: it can hide the invite button.
+		(!settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.Provisioning] ||
+			userRoleProvisioningStore.provisioningConfig !== undefined) &&
+		!isInstanceRoleProvisioningEnabled.value,
+});
+usePrefetchModals([DELETE_USER_MODAL_KEY], {
+	enabled: () => hasPermission(['rbac'], { rbac: { scope: 'user:delete' } }),
+});
+
 onMounted(async () => {
 	documentTitle.set(i18n.baseText('settings.users'));
 
@@ -90,7 +103,14 @@ onMounted(async () => {
 		await updateUsersTableData(usersTableState.value);
 	}
 
-	await userRoleProvisioningStore.getProvisioningConfig();
+	// Needed for the projects dialog to map project role slugs to display names.
+	if (!rolesStore.roles.project.length) {
+		void rolesStore.fetchRoles();
+	}
+
+	if (settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.Provisioning]) {
+		await userRoleProvisioningStore.getProvisioningConfig();
+	}
 });
 
 const usersListActions = computed((): Array<UserAction<IUser>> => {
@@ -254,8 +274,7 @@ async function onGenerateInviteLink(userId: string) {
 	try {
 		const user = usersStore.usersList.state.items.find((u) => u.id === userId);
 		if (user) {
-			const url = await usersStore.generateInviteLink({ id: userId });
-			void clipboard.copy(url.link);
+			await copyInviteLink(clipboard, usersStore, userId);
 
 			showToast({
 				type: 'success',
@@ -449,7 +468,7 @@ const onSearch = (value: string) => {
 			}}</N8nText>
 		</N8nHeading>
 		<div v-if="!usersStore.usersLimitNotReached" :class="$style.setupInfoContainer">
-			<N8nActionBox
+			<N8nEmptyState
 				:heading="
 					i18n.baseText(uiStore.contextBasedTranslationKeys.users.settings.unavailable.title)
 				"
@@ -502,21 +521,20 @@ const onSearch = (value: string) => {
 					<N8nIcon icon="search" />
 				</template>
 			</N8nInput>
-			<N8nTooltip :disabled="!isSSOEnabled">
+			<N8nTooltip as-child :disabled="!isSSOEnabled">
 				<template #content>
 					<span> {{ i18n.baseText('settings.users.invite.tooltip') }} </span>
 				</template>
-				<div>
-					<N8nButton
-						:disabled="
-							isSSOEnabled || !usersStore.usersLimitNotReached || isInstanceRoleProvisioningEnabled
-						"
-						:label="i18n.baseText('settings.users.invite')"
-						size="large"
-						data-test-id="settings-users-invite-button"
-						@click="onInvite"
-					/>
-				</div>
+				<N8nButton
+					:disabled="
+						isSSOEnabled || !usersStore.usersLimitNotReached || isInstanceRoleProvisioningEnabled
+					"
+					:label="i18n.baseText('settings.users.invite')"
+					:focusable-when-disabled="isSSOEnabled"
+					size="large"
+					data-test-id="settings-users-invite-button"
+					@click="onInvite"
+				/>
 			</N8nTooltip>
 		</div>
 		<!-- If there's more than 1 user it means the account quota was more than 1 in the past. So we need to allow instance owner to be able to delete users and transfer workflows.

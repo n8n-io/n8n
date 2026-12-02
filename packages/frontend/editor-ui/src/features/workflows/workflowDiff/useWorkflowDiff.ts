@@ -4,6 +4,7 @@ import {
 	toValue,
 	computed,
 	ref,
+	watch,
 	watchEffect,
 	shallowRef,
 	onScopeDispose,
@@ -17,6 +18,7 @@ import { useCanvasMapping } from '@/features/workflows/canvas/composables/useCan
 import type { IConnections, INodeTypeDescription, NodeDiff } from 'n8n-workflow';
 import { compareWorkflowsNodes, NodeDiffStatus } from 'n8n-workflow';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useNodeTypesLoad } from '@/app/composables/useNodeTypesLoad';
 import {
 	useWorkflowDocumentStore,
 	createWorkflowDocumentId,
@@ -123,6 +125,7 @@ function createDiffRenderData(
 	workflowRef: ComputedRef<IWorkflowDb | undefined>,
 	workflowNodes: Ref<INodeUi[]>,
 	side: string,
+	nodeTypes: { isLoading: ComputedRef<boolean>; isLoaded: ComputedRef<boolean> },
 ) {
 	const renderData = shallowRef<CanvasRenderData>(createEmptyCanvasRenderData());
 	let workflowDocumentStore: ReturnType<typeof useWorkflowDocumentStore> | null = null;
@@ -147,31 +150,36 @@ function createDiffRenderData(
 		}
 	}
 
-	watchEffect(() => {
-		const wf = workflowRef.value;
-		if (!wf?.id) return;
+	watch(
+		// `isLoaded` also hydrates again when the node types arrive after a failed load.
+		[workflowRef, workflowNodes, nodeTypes.isLoading, nodeTypes.isLoaded],
+		([wf, , isLoading]) => {
+			// The workflow object reads the node types once, when it hydrates.
+			if (!wf?.id || isLoading) return;
 
-		disposeStores();
+			disposeStores();
 
-		const versionId = wf.versionId ?? `diff-${side}`;
-		const docId = createWorkflowDocumentId(wf.id, versionId);
+			const versionId = wf.versionId ?? `diff-${side}`;
+			const docId = createWorkflowDocumentId(wf.id, versionId);
 
-		workflowDocumentStore = useWorkflowDocumentStore(docId);
-		// Hydrate from the same normalized nodes that feed the canvas so the
-		// render-data maps are keyed by the same node IDs the canvas looks up.
-		// Shallow-copy the nodes so the document store owns/mutates its own node
-		// objects (e.g. position snapping) without leaking into `workflowNodes`.
-		workflowDocumentStore.hydrate({
-			...wf,
-			nodes: workflowNodes.value.map((node) => ({ ...node })),
-			versionId,
-		} as IWorkflowDb);
-		currentDocumentId = docId;
-		renderDataScope = effectScope(true);
-		renderDataScope.run(() => {
-			renderData.value = useWorkflowDocumentRenderData(docId);
-		});
-	});
+			workflowDocumentStore = useWorkflowDocumentStore(docId);
+			// Hydrate from the same normalized nodes that feed the canvas so the
+			// render-data maps are keyed by the same node IDs the canvas looks up.
+			// Shallow-copy the nodes so the document store owns/mutates its own node
+			// objects (e.g. position snapping) without leaking into `workflowNodes`.
+			workflowDocumentStore.hydrate({
+				...wf,
+				nodes: workflowNodes.value.map((node) => ({ ...node })),
+				versionId,
+			} as IWorkflowDb);
+			currentDocumentId = docId;
+			renderDataScope = effectScope(true);
+			renderDataScope.run(() => {
+				renderData.value = useWorkflowDocumentRenderData(docId);
+			});
+		},
+		{ immediate: true },
+	);
 
 	return { renderData, dispose: disposeStores };
 }
@@ -181,6 +189,7 @@ export const useWorkflowDiff = (
 	targetWorkflow: MaybeRefOrGetter<IWorkflowDb | undefined>,
 ) => {
 	const nodeTypesStore = useNodeTypesStore();
+	const nodeTypes = useNodeTypesLoad();
 
 	const sourceRefs = createWorkflowRefs(sourceWorkflow);
 	const targetRefs = createWorkflowRefs(targetWorkflow);
@@ -189,11 +198,13 @@ export const useWorkflowDiff = (
 		sourceRefs.workflowRef,
 		sourceRefs.workflowNodes,
 		'source',
+		nodeTypes,
 	);
 	const { renderData: targetRenderData, dispose: disposeTarget } = createDiffRenderData(
 		targetRefs.workflowRef,
 		targetRefs.workflowNodes,
 		'target',
+		nodeTypes,
 	);
 
 	const sourceDiff = createWorkflowDiff(

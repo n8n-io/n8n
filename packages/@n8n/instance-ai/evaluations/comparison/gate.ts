@@ -14,11 +14,14 @@
 // nothing to judge.
 // ---------------------------------------------------------------------------
 
+import { isExpectationGraded } from '../harness/agent-run-schema';
+import { GATED_TIER_NAMES } from '../run/tiers';
 import type { MultiRunEvaluation, WorkflowTestCase } from '../types';
 
 // Tiers whose runs assert an absolute green bar instead of comparing to a
-// baseline. Keep this the single source of truth for "is this a gated run".
-export const GATED_TIERS = new Set(['pr']);
+// baseline — declared in run/tiers.ts, the single source of truth for
+// "is this a gated run". Tier names are otherwise free-form (`datasets`).
+export const GATED_TIERS = GATED_TIER_NAMES;
 
 export function isGatedTier(tier?: string): boolean {
 	return tier !== undefined && GATED_TIERS.has(tier);
@@ -98,6 +101,8 @@ export function evaluateGate(
 		const prefix = fileSlug ?? 'unknown';
 
 		for (const sa of tc.executionScenarios) {
+			// Graded by its expectations, which are gated as units of their own.
+			if (isExpectationGraded(sa.scenario)) continue;
 			// Verifier-incomplete runs carry no verdict — out of the denominator and
 			// the failure tally, mirroring build expectations.
 			const evaluated = sa.runs.filter((r) => !r.incomplete);

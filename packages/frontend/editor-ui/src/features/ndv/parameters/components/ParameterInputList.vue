@@ -15,6 +15,7 @@ import {
 	resolveRelativePath,
 } from 'n8n-workflow';
 import { computed, defineAsyncComponent, nextTick, onErrorCaptured, ref, watch } from 'vue';
+import { I18nT } from 'vue-i18n';
 
 import type { INodeUi, IUpdateInformation } from '@/Interface';
 
@@ -26,8 +27,6 @@ import {
 	FORM_TRIGGER_NODE_TYPE,
 	KEEP_AUTH_IN_NDV_FOR_NODES,
 	MODAL_CONFIRM,
-	SLACK_NODE_TYPE,
-	TELEGRAM_NODE_TYPE,
 	WAIT_NODE_TYPE,
 } from '@/app/constants';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -35,7 +34,6 @@ import { useNodeSettingsParameters } from '@/features/ndv/settings/composables/u
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
 import { useI18n } from '@n8n/i18n';
 import AssignmentCollection from './AssignmentCollection/AssignmentCollection.vue';
-import ButtonParameter from './ButtonParameter/ButtonParameter.vue';
 import FilterConditions from './FilterConditions/FilterConditions.vue';
 import ImportCurlParameter from './ImportCurlParameter.vue';
 import MultipleParameter from './MultipleParameter.vue';
@@ -44,20 +42,14 @@ import ResourceMapper from './ResourceMapper/ResourceMapper.vue';
 
 import { useCalloutHelpers } from '@/app/composables/useCalloutHelpers';
 import { useAiGateway } from '@/app/composables/useAiGateway';
+import { useAiGatewayTopUp } from '@/app/composables/useAiGatewayTopUp';
+import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useCollectionOverhaul } from '@/app/composables/useCollectionOverhaul';
-import {
-	filterTelegramHitlParameters,
-	useEnhancedHitlTelegramExperiment,
-} from '@/experiments/enhancedHitlTelegram';
-import {
-	filterSlackHitlParameters,
-	useEnhancedHitlSlackExperiment,
-} from '@/experiments/enhancedHitlSlack';
 import {
 	getParameterTypeOption,
 	type ParameterOptionsOverrides,
 } from '@/features/ndv/shared/ndv.utils';
-import type { IconName } from '@n8n/design-system/components/N8nIcon/icons';
+import type { IconName } from '@n8n/design-system';
 import { captureException } from '@sentry/vue';
 import { throttledWatch } from '@vueuse/core';
 import get from 'lodash/get';
@@ -66,9 +58,11 @@ import {
 	N8nCallout,
 	N8nIcon,
 	N8nIconButton,
+	N8nInfoTip,
 	N8nInputLabel,
 	N8nLink,
 	N8nNotice,
+	N8nSectionHeader,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
@@ -100,6 +94,8 @@ type Props = {
 	optionsOverrides?: ParameterOptionsOverrides;
 	assignmentCollectionEditableValueIndices?: Record<string, number[]>;
 	layout?: 'inline';
+	parameterIssues?: Record<string, string[]>;
+	fromAiDisabledParameters?: string[];
 };
 
 const props = withDefaults(defineProps<Props>(), {
@@ -123,8 +119,6 @@ const asyncLoadingError = ref(false);
 const workflowHelpers = useWorkflowHelpers();
 const i18n = useI18n();
 const { isEnabled: isCollectionOverhaulEnabled } = useCollectionOverhaul();
-const { isFeatureEnabled: isEnhancedHitlTelegramEnabled } = useEnhancedHitlTelegramExperiment();
-const { isFeatureEnabled: isEnhancedHitlSlackEnabled } = useEnhancedHitlSlackExperiment();
 const {
 	dismissCallout,
 	isCalloutDismissed,
@@ -132,6 +126,8 @@ const {
 	isRagStarterCalloutVisible,
 } = useCalloutHelpers();
 const aiGateway = useAiGateway();
+const aiGatewayStore = useAiGatewayStore();
+const { openUpgrade: openAiGatewayUpgrade } = useAiGatewayTopUp();
 
 const MODEL_PARAMETER_NAMES = new Set(['modelId', 'model', 'modelName']);
 
@@ -158,14 +154,11 @@ onErrorCaptured((e, component) => {
 
 const node = computed(() => props.node ?? ndvStore.value.activeNode);
 
-// Whether the active Agent v3+ node has a Chat Trigger (or Manual Chat Trigger) in its
-// main-connection ancestry. Used as a reactive dependency of the parameter watch so the
-// prompt-source dropdown re-filters when a chat trigger is wired/removed while the NDV is open.
-const hasChatOrManualChatParent = computed(() =>
-	Boolean(
-		node.value &&
-			workflowDocumentStore?.value?.checkIfNodeHasChatOrManualChatParent(node.value.name),
-	),
+// Whether the active Agent v3+ node has a Chat Trigger in its main-connection ancestry.
+// Used as a reactive dependency of the parameter watch so the prompt-source dropdown
+// re-filters when a chat trigger is wired or removed while the NDV is open.
+const hasChatParent = computed(() =>
+	Boolean(node.value && workflowDocumentStore?.value?.checkIfNodeHasChatParent(node.value.name)),
 );
 
 const nodeType = computed(() => {
@@ -188,6 +181,7 @@ interface ParameterComputedData {
 	dependentParametersValues: string | null;
 	issues: string[];
 	isCalloutVisible: boolean;
+	indentedUnderSection: boolean;
 }
 
 const parameterItems = ref<ParameterComputedData[]>([]);
@@ -196,14 +190,7 @@ const parameterItems = ref<ParameterComputedData[]>([]);
 let previousParameterNames: string[] = [];
 
 throttledWatch(
-	[
-		() => props.parameters,
-		() => props.nodeValues,
-		node,
-		hasChatOrManualChatParent,
-		isEnhancedHitlTelegramEnabled,
-		isEnhancedHitlSlackEnabled,
-	],
+	[() => props.parameters, () => props.nodeValues, node, hasChatParent],
 	async () => {
 		// Pre-calculate disabled state map
 		const disabledMap: Record<string, boolean> = {};
@@ -244,19 +231,6 @@ throttledWatch(
 			(node.value.typeVersion ?? 0) >= 3.1
 		) {
 			filteredParameters = updateAgentParameters(parameters, node.value.name);
-		} else if (
-			node.value &&
-			node.value.type === TELEGRAM_NODE_TYPE &&
-			!isEnhancedHitlTelegramEnabled.value
-		) {
-			filteredParameters = filterTelegramHitlParameters(parameters);
-		} else if (
-			node.value &&
-			// usableAsTool appends `Tool` to the node type; gate the tool variant too.
-			(node.value.type === SLACK_NODE_TYPE || node.value.type === `${SLACK_NODE_TYPE}Tool`) &&
-			!isEnhancedHitlSlackEnabled.value
-		) {
-			filteredParameters = filterSlackHitlParameters(parameters);
 		} else {
 			filteredParameters = parameters;
 		}
@@ -283,9 +257,30 @@ throttledWatch(
 					dependentParametersValues,
 					issues,
 					isCalloutVisible: calloutVisible,
+					indentedUnderSection: false,
 				};
 			}),
 		);
+
+		// Fields following a section header (a `typeOptions.sectionHeader` notice) render
+		// indented beneath it, so the section visually groups its fields. The run ends at
+		// the next section header or the next collection (e.g. the trailing "Options" block).
+		let inSection = false;
+		for (const item of items) {
+			const isSectionHeader =
+				item.parameter.type === 'notice' && item.parameter.typeOptions?.sectionHeader === true;
+			const endsSection =
+				isSectionHeader ||
+				item.parameter.type === 'collection' ||
+				item.parameter.type === 'fixedCollection';
+			item.indentedUnderSection = inSection && !endsSection;
+			if (isSectionHeader) {
+				inSection = true;
+			} else if (endsSection) {
+				inSection = false;
+			}
+		}
+
 		parameterItems.value = items;
 
 		// Get new parameter names
@@ -439,12 +434,11 @@ function updateWaitParameters(parameters: INodeProperties[], nodeName: string) {
 	return parameters;
 }
 
-// Agent v3+ 'auto' prompt source reads the message from a connected chat trigger
-// (Chat Trigger or Manual Chat Trigger). Keep it visible, but disable it when neither
-// is in the node's main-connection ancestry so users can still discover the mode.
+// Agent v3+ 'auto' prompt source reads the message from a connected Chat Trigger.
+// Keep it visible, but disable it when no Chat Trigger is in the node's
+// main-connection ancestry so users can still discover the mode.
 function updateAgentParameters(parameters: INodeProperties[], nodeName: string) {
-	const hasChatParent =
-		workflowDocumentStore?.value?.checkIfNodeHasChatOrManualChatParent(nodeName);
+	const hasChatParent = workflowDocumentStore?.value?.checkIfNodeHasChatParent(nodeName);
 	if (hasChatParent) {
 		return parameters;
 	}
@@ -461,9 +455,7 @@ function updateAgentParameters(parameters: INodeProperties[], nodeName: string) 
 				return {
 					...option,
 					disabled: true,
-					description:
-						option.description ??
-						i18n.baseText('parameterInputList.autoRequiresChatTriggerDescription'),
+					description: i18n.baseText('parameterInputList.autoRequiresChatTriggerDescription'),
 				};
 			}),
 		};
@@ -610,7 +602,10 @@ async function getDependentParametersValues(parameter: INodeProperties): Promise
 
 		const returnValues: string[] = [];
 		for (let parameterPath of loadOptionsDependsOn) {
-			parameterPath = resolveRelativePath(props.path, parameterPath);
+			// '&recordType' means the recordType next to this parameter. resolveRelativePath
+			// replaces the last path segment, so give it this parameter's path, not the list path:
+			// 'parameters.entries.entry[1].attributes' -> 'entries.entry[1].recordType'
+			parameterPath = resolveRelativePath(getPath(parameter.name), parameterPath);
 
 			returnValues.push(get(resolvedNodeParameters, parameterPath) as string);
 		}
@@ -671,6 +666,14 @@ const aiGatewayUnsupportedNoticeIndex = computed(() => {
 	return selectorIndex !== -1
 		? selectorIndex
 		: items.findIndex((item) => item.parameter.name === 'operation');
+});
+
+// Render the premium-models hint once, under the top-level model parameter.
+const aiGatewayPremiumModelsHintIndex = computed(() => {
+	// The tool configuration panel renders the top-level parameters with an empty path.
+	const isTopLevel = props.path === '' || props.path === 'parameters';
+	if (!isTopLevel || !aiGatewayStore.hasHiddenPremiumModels(node.value)) return -1;
+	return parameterItems.value.findIndex((item) => MODEL_PARAMETER_NAMES.has(item.parameter.name));
 });
 
 const aiGatewayOperationDisplayName = computed(() => {
@@ -783,6 +786,7 @@ watch(
 				},
 			]"
 			data-test-id="parameter-item"
+			:data-section-indent="item.indentedUnderSection ? 'true' : undefined"
 		>
 			<slot v-if="indexToShowSlotAt === index" />
 
@@ -804,6 +808,13 @@ watch(
 				v-else-if="item.parameter.type === 'curlImport'"
 				:is-read-only="isReadOnly"
 				@value-changed="valueChanged"
+			/>
+
+			<N8nSectionHeader
+				v-else-if="item.parameter.type === 'notice' && item.parameter.typeOptions?.sectionHeader"
+				class="parameter-item"
+				:title="i18n.nodeText(activeNode?.type).inputLabelDisplayName(item.parameter, path)"
+				bordered
 			/>
 
 			<N8nNotice
@@ -846,7 +857,7 @@ watch(
 					<template #trailingContent>
 						<N8nIcon
 							icon="x"
-							title="Dismiss"
+							:title="i18n.baseText('generic.dismiss')"
 							size="medium"
 							type="secondary"
 							class="callout-dismiss"
@@ -856,16 +867,6 @@ watch(
 					</template>
 				</N8nCallout>
 			</template>
-
-			<div v-else-if="item.parameter.type === 'button'" class="parameter-item">
-				<ButtonParameter
-					:parameter="item.parameter"
-					:path="path"
-					:value="getParameterValue<string>(item.parameter.name)"
-					:is-read-only="isReadOnly"
-					@value-changed="valueChanged"
-				/>
-			</div>
 
 			<div
 				v-else-if="['collection', 'fixedCollection'].includes(item.parameter.type)"
@@ -997,6 +998,7 @@ watch(
 			/>
 			<AssignmentCollection
 				v-else-if="item.parameter.type === 'assignmentCollection'"
+				class="parameter-item"
 				:parameter="item.parameter"
 				:value="getParameterValue<AssignmentCollectionValue>(item.parameter.name)"
 				:path="item.path"
@@ -1028,6 +1030,8 @@ watch(
 					:key="node?.name"
 					:parameter="item.parameter"
 					:hide-issues="hiddenIssuesInputs.includes(item.parameter.name)"
+					:external-issues="parameterIssues?.[item.parameter.name]"
+					:disable-from-ai="fromAiDisabledParameters?.includes(item.parameter.name)"
 					:value="getParameterValue(item.parameter.name)"
 					:display-options="item.showOptions"
 					:options-overrides="optionsOverrides"
@@ -1059,6 +1063,21 @@ watch(
 					})
 				}}
 			</N8nNotice>
+
+			<N8nInfoTip
+				v-if="index === aiGatewayPremiumModelsHintIndex"
+				:bold="false"
+				class="mt-2xs"
+				data-test-id="ai-gateway-premium-models-notice"
+			>
+				<I18nT keypath="aiGateway.premiumModels.notice" tag="span" scope="global">
+					<template #upgrade>
+						<N8nLink theme="text" size="small" @click="openAiGatewayUpgrade('premiumModels')">
+							{{ i18n.baseText('generic.upgrade') }}
+						</N8nLink>
+					</template>
+				</I18nT>
+			</N8nInfoTip>
 		</div>
 		<div v-if="parameterItems.length === 0" :class="{ indent }">
 			<slot />
@@ -1067,6 +1086,8 @@ watch(
 </template>
 
 <style lang="scss">
+@use '@/app/css/variables' as *;
+
 .parameter-input-list-wrapper {
 	--input--color--background--disabled: var(--color--background);
 	.icon-button {
@@ -1113,7 +1134,7 @@ watch(
 		padding: 0.7em;
 
 		a {
-			font-weight: var(--font-weight--bold);
+			font-weight: var(--font-weight--medium);
 		}
 	}
 
@@ -1136,6 +1157,11 @@ watch(
 <style lang="scss" module>
 .parameterContainer {
 	scroll-margin: var(--spacing--xl);
+}
+
+/* Fields grouped under a section header (e.g. "Advanced Interactivity") are indented. */
+.parameterContainer[data-section-indent='true'] {
+	padding-left: var(--spacing--sm);
 }
 
 .firstParameter {

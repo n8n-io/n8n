@@ -1,4 +1,4 @@
-import { type FrontendModuleDescription } from '@n8n/frontend-module-sdk';
+import { defineFrontendModule } from '@n8n/frontend-module-sdk';
 import {
 	CHAT_VIEW,
 	CHAT_CONVERSATION_VIEW,
@@ -15,15 +15,15 @@ import {
 import { i18n } from '@n8n/i18n';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 
-const ChatView = async () => await import('@/features/ai/chatHub/ChatView.vue');
-const ChatWorkflowAgentsView = async () =>
-	await import('@/features/ai/chatHub/ChatWorkflowAgentsView.vue');
-const ChatPersonalAgentsView = async () =>
-	await import('@/features/ai/chatHub/ChatPersonalAgentsView.vue');
+const ChatHubView = async () => await import('@/features/ai/chatHub/ChatHubView.vue');
+const ChatHubWorkflowAgentsView = async () =>
+	await import('@/features/ai/chatHub/ChatHubWorkflowAgentsView.vue');
+const ChatHubPersonalAgentsView = async () =>
+	await import('@/features/ai/chatHub/ChatHubPersonalAgentsView.vue');
 const SettingsChatHubView = async () =>
 	await import('@/features/ai/chatHub/SettingsChatHubView.vue');
 
-export const ChatModule: FrontendModuleDescription = {
+export const ChatModule = defineFrontendModule({
 	id: 'chat-hub',
 	name: 'Chat',
 	description: 'Chat with LLM models or your n8n AI agents.',
@@ -106,7 +106,7 @@ export const ChatModule: FrontendModuleDescription = {
 		{
 			name: CHAT_VIEW,
 			path: '/home/chat',
-			component: ChatView,
+			component: ChatHubView,
 			meta: {
 				layout: 'chat',
 				middleware: ['authenticated'],
@@ -120,7 +120,7 @@ export const ChatModule: FrontendModuleDescription = {
 		{
 			name: CHAT_CONVERSATION_VIEW,
 			path: '/home/chat/:id',
-			component: ChatView,
+			component: ChatHubView,
 			meta: {
 				layout: 'chat',
 				middleware: ['authenticated'],
@@ -134,7 +134,7 @@ export const ChatModule: FrontendModuleDescription = {
 		{
 			name: CHAT_WORKFLOW_AGENTS_VIEW,
 			path: '/home/chat/workflow-agents',
-			component: ChatWorkflowAgentsView,
+			component: ChatHubWorkflowAgentsView,
 			meta: {
 				layout: 'chat',
 				middleware: ['authenticated'],
@@ -148,7 +148,7 @@ export const ChatModule: FrontendModuleDescription = {
 		{
 			name: CHAT_PERSONAL_AGENTS_VIEW,
 			path: '/home/chat/personal-agents',
-			component: ChatPersonalAgentsView,
+			component: ChatHubPersonalAgentsView,
 			meta: {
 				layout: 'chat',
 				middleware: ['authenticated'],
@@ -195,14 +195,15 @@ export const ChatModule: FrontendModuleDescription = {
 	settingsPages: [
 		{
 			id: 'settings-chat-hub',
+			order: 70,
+			section: 'ai',
 			icon: 'message-circle',
 			label: i18n.baseText('settings.chatHub'),
 			position: 'top',
 			route: { to: { name: CHAT_SETTINGS_VIEW } },
-			preview: true,
 			get available() {
 				return hasPermission(['rbac'], { rbac: { scope: 'chatHub:manage' } });
 			},
 		},
 	],
-};
+});

@@ -1,7 +1,7 @@
 import type { AuthenticatedRequest } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
-import { BadRequestError } from '@/errors/response-errors/bad-request.error';
+import { BadRequestError } from '@n8n/errors';
 
 import type { UserFavorite } from '../database/entities/user-favorite.entity';
 import { FavoritesController } from '../favorites.controller';
@@ -37,7 +37,7 @@ describe('FavoritesController', () => {
 				resourceType: 'workflow',
 			});
 
-			expect(favoritesService.addFavorite).toHaveBeenCalledWith('user1', 'res1', 'workflow');
+			expect(favoritesService.addFavorite).toHaveBeenCalledWith(req.user, 'res1', 'workflow');
 			expect(result).toBe(favorite);
 		});
 	});

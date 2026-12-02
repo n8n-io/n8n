@@ -11,6 +11,7 @@ import {
 	DeleteDateColumn,
 } from '@n8n/typeorm';
 import type { SimpleColumnType } from '@n8n/typeorm/driver/types/ColumnTypes';
+import type { ExecutionTracingContext } from 'n8n-workflow';
 import { ExecutionStatus, WorkflowExecuteMode } from 'n8n-workflow';
 
 import { DateTimeColumn, datetimeColumnType, jsonColumnType } from './abstract-entity';
@@ -23,6 +24,7 @@ import { bigintStringToNumber, idStringifier } from '../utils/transformers';
 export type ExecutionDataStorageLocation = 'db' | 'fs' | 's3' | 'az';
 
 @Entity()
+@Index(['workflowId'])
 @Index(['workflowId', 'id'])
 @Index(['waitTill', 'id'])
 @Index(['finished', 'id'])
@@ -31,6 +33,11 @@ export type ExecutionDataStorageLocation = 'db' | 'fs' | 's3' | 'az';
 // Partial index (Postgres only) — supports paginated list queries filtered by
 // workflowId + status without full sequential scans. See migration 1784000000029.
 @Index(['workflowId', 'status', 'id'], { where: '"deletedAt" IS NULL' })
+// Partial unique index, critical for the durable scheduler: this index, not
+// the scheduler's claim, lease, or epoch fencing, is what suppresses a duplicate
+// effect per deduplicationKey when the at-least-once scheduler redelivers an
+// occurrence. Dropping it silently removes that protection.
+@Index(['deduplicationKey'], { unique: true, where: '"deduplicationKey" IS NOT NULL' })
 export class ExecutionEntity {
 	@Generated()
 	@PrimaryColumn({ transformer: idStringifier })
@@ -71,12 +78,12 @@ export class ExecutionEntity {
 
 	@Index()
 	@DateTimeColumn({ nullable: true })
-	stoppedAt: Date;
+	stoppedAt: Date | null;
 
 	@DeleteDateColumn({ type: datetimeColumnType as SimpleColumnType, nullable: true })
-	deletedAt: Date;
+	deletedAt: Date | null;
 
-	@Column({ nullable: true })
+	@Column()
 	workflowId: string;
 
 	@DateTimeColumn({ nullable: true })
@@ -89,7 +96,7 @@ export class ExecutionEntity {
 	storedAt: ExecutionDataStorageLocation;
 
 	@Column({ type: jsonColumnType, nullable: true })
-	tracingContext: { traceparent: string; tracestate?: string } | null;
+	tracingContext: ExecutionTracingContext | null;
 	/**
 	 * Optional caller-supplied key that uniquely identifies this logical
 	 * execution. Enforced unique via an index, so concurrent attempts
@@ -118,6 +125,10 @@ export class ExecutionEntity {
 	 */
 	@Column({ type: 'bigint', default: 0, transformer: bigintStringToNumber })
 	binaryDataSizeBytes: number;
+
+	/** Resume attempts since the execution last entered `waiting` or `new`. Reset once it runs. */
+	@Column({ type: 'smallint', default: 0 })
+	resumeAttempts: number;
 
 	/**
 	 * Version id of the workflow this execution ran, denormalized from the data

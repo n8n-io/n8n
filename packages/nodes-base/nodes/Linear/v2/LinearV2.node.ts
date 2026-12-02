@@ -9,30 +9,47 @@ import type {
 	INodeTypeBaseDescription,
 	INodeTypeDescription,
 } from 'n8n-workflow';
+import { NodeConnectionTypes } from 'n8n-workflow';
 
-import { router } from './actions/router';
-import { versionDescription } from './actions/versionDescription';
+import { buildProperties, router } from './engine';
+import { listSearch, loadOptions } from './methods';
+import { customer, customerNeed } from './resources/customer';
+import { attachment, comment, issue, issueRelation } from './resources/issue';
+import { initiative, project, projectMilestone, projectUpdate } from './resources/project';
 import {
-	getTeams as loadTeams,
-	getUsers as loadUsers,
-	getLabels as loadLabels,
-} from '../shared/methods/loadOptions';
-import {
-	getInitiatives,
-	getProjects as searchProjects,
-	getCustomers,
-	getIssues,
-	getTeams as searchTeams,
-	getUsers as searchUsers,
-	getStates as searchStates,
-	getLabels as searchLabels,
-	getCycles as searchCycles,
-	getDocuments,
-	getReleases,
-	getReleasePipelines,
-	getViews,
-} from '../shared/methods/listSearch';
-import { validateCredentials } from '../shared/GenericFunctions';
+	cycle,
+	document,
+	label,
+	release,
+	team,
+	teamMembership,
+	user,
+	view,
+	workflowState,
+} from './resources/workspace';
+import { validateCredentials } from '../GenericFunctions';
+
+export const resources = [
+	attachment,
+	comment,
+	customer,
+	customerNeed,
+	cycle,
+	document,
+	initiative,
+	issue,
+	issueRelation,
+	label,
+	project,
+	projectMilestone,
+	projectUpdate,
+	release,
+	team,
+	teamMembership,
+	user,
+	view,
+	workflowState,
+];
 
 export class LinearV2 implements INodeType {
 	description: INodeTypeDescription;
@@ -40,8 +57,49 @@ export class LinearV2 implements INodeType {
 	constructor(baseDescription: INodeTypeBaseDescription) {
 		this.description = {
 			...baseDescription,
-			...versionDescription,
+			version: 2,
+			subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
+			defaults: { name: 'Linear' },
 			usableAsTool: true,
+			inputs: [NodeConnectionTypes.Main],
+			outputs: [NodeConnectionTypes.Main],
+			credentials: [
+				{
+					name: 'linearApi',
+					required: true,
+					testedBy: 'linearApiTest',
+					displayOptions: { show: { authentication: ['apiToken'] } },
+				},
+				{
+					name: 'linearOAuth2Api',
+					required: true,
+					displayOptions: { show: { authentication: ['oAuth2'] } },
+				},
+				{
+					name: 'linearClientCredentialsOAuth2Api',
+					required: true,
+					displayOptions: { show: { authentication: ['clientCredentials'] } },
+				},
+			],
+			properties: [
+				{
+					displayName: 'Authentication',
+					name: 'authentication',
+					type: 'options',
+					options: [
+						{ name: 'API Token', value: 'apiToken' },
+						{
+							name: 'Client Credentials',
+							value: 'clientCredentials',
+							description:
+								'Server-to-server token that acts as the application. The Linear Trigger does not support it.',
+						},
+						{ name: 'OAuth2', value: 'oAuth2' },
+					],
+					default: 'apiToken',
+				},
+				...buildProperties(resources),
+			],
 		};
 	}
 
@@ -57,9 +115,7 @@ export class LinearV2 implements INodeType {
 					const apiErrors = (
 						error as { error?: { errors?: Array<{ extensions?: { code?: string } }> } }
 					)?.error?.errors;
-					const isAuthError =
-						apiErrors?.some((e) => e?.extensions?.code === 'AUTHENTICATION_ERROR') ?? false;
-					if (isAuthError) {
+					if (apiErrors?.some((e) => e?.extensions?.code === 'AUTHENTICATION_ERROR')) {
 						return {
 							status: 'Error',
 							message: 'The security token included in the request is invalid',
@@ -67,38 +123,14 @@ export class LinearV2 implements INodeType {
 					}
 					throw error;
 				}
-
-				return {
-					status: 'OK',
-					message: 'Connection successful!',
-				};
+				return { status: 'OK', message: 'Connection successful!' };
 			},
 		},
-		loadOptions: {
-			// Kept for multi-select fields (label IDs, subscriber IDs, team IDs), which
-			// resource locators can't express — they hold a single value.
-			getTeams: loadTeams,
-			getUsers: loadUsers,
-			getLabels: loadLabels,
-		},
-		listSearch: {
-			getInitiatives,
-			getProjects: searchProjects,
-			getCustomers,
-			getIssues,
-			getTeams: searchTeams,
-			getUsers: searchUsers,
-			getStates: searchStates,
-			getLabels: searchLabels,
-			getCycles: searchCycles,
-			getDocuments,
-			getReleases,
-			getReleasePipelines,
-			getViews,
-		},
+		loadOptions,
+		listSearch,
 	};
 
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
-		return await router.call(this);
+		return await router.call(this, resources);
 	}
 }

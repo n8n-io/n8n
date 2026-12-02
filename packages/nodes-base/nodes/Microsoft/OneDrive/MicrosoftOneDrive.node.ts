@@ -6,9 +6,13 @@ import type {
 	INodeType,
 	INodeTypeDescription,
 	JsonObject,
+	RequestPath,
 } from 'n8n-workflow';
-import { NodeApiError, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
+import { NodeApiError, NodeConnectionTypes, NodeOperationError, requestPath } from 'n8n-workflow';
 
+import { escapeODataValue } from '@utils/query-escaping';
+
+import { stampItemIndexOnError } from '../GenericFunctions';
 import { targetDescription } from './descriptions/TargetDescription';
 import { fileFields, fileOperations } from './FileDescription';
 import { folderFields, folderOperations } from './FolderDescription';
@@ -125,18 +129,19 @@ export class MicrosoftOneDrive implements INodeType {
 		const resource = this.getNodeParameter('resource', 0);
 		const operation = this.getNodeParameter('operation', 0);
 
-		// The target (user/drive) is per-node, not per-item, so resolve the app-only
-		// scope root once before the loop. `undefined` for OAuth2 (uses /me).
+		// The credential/auth selectors are `noDataExpression` (per-node); the target id
+		// itself is resolved per item inside the loop below.
 		const credentialType = getOneDriveCredentialType.call(this);
 		const isServicePrincipal = credentialType === 'microsoftEntraServicePrincipalApi';
-		const driveScopeRoot = resolveDriveScopeRoot.call(this, false);
 
 		// Copy/Move under app-only need the destination drive. Resolving it can cost a
-		// `GET /<root>/drive?$select=id`, so resolve lazily and cache for the whole run.
-		let resolvedDestinationDriveId: string | undefined;
+		// `GET /<root>/drive?$select=id`, so resolve lazily and cache per scope root —
+		// with per-item targets, user A's default drive must not be reused for user B.
+		const resolvedDestinationDriveIds = new Map<string, string>();
 		const resolveDestinationDriveId = async (
 			providedDriveId: string,
 			itemIndex: number,
+			driveScopeRoot: RequestPath | undefined,
 		): Promise<string | undefined> => {
 			// Explicit destination drive (any auth) wins — supports cross-drive moves.
 			if (providedDriveId) return providedDriveId;
@@ -150,12 +155,13 @@ export class MicrosoftOneDrive implements INodeType {
 					extractValue: true,
 				}) as string;
 			}
-			// SP + user: resolve the default drive once and cache it.
-			if (resolvedDestinationDriveId === undefined) {
+			// SP + user: resolve the default drive once per distinct scope root.
+			let resolvedDriveId = resolvedDestinationDriveIds.get(driveScopeRoot.value);
+			if (resolvedDriveId === undefined) {
 				const drive = (await microsoftApiRequest.call(
 					this,
 					'GET',
-					'/drive',
+					requestPath``,
 					{},
 					{ $select: 'id' },
 					undefined,
@@ -175,13 +181,19 @@ export class MicrosoftOneDrive implements INodeType {
 						},
 					);
 				}
-				resolvedDestinationDriveId = driveId;
+				resolvedDestinationDriveIds.set(driveScopeRoot.value, driveId);
+				resolvedDriveId = driveId;
 			}
-			return resolvedDestinationDriveId;
+			return resolvedDriveId;
 		};
 
 		for (let i = 0; i < length; i++) {
 			try {
+				// The target RLC accepts expressions, so resolve the app-only scope root per
+				// item — each item may address a different user/drive. `undefined` for OAuth2
+				// (uses /me). Resolving inside the try means a bad target on item N fails
+				// item N (continueOnFail emits an error item) instead of aborting the run.
+				const driveScopeRoot = resolveDriveScopeRoot.call(this, false, i);
 				if (resource === 'file') {
 					//https://docs.microsoft.com/en-us/onedrive/developer/rest-api/api/driveitem_copy?view=odsp-graph-online
 					if (operation === 'copy') {
@@ -199,7 +211,11 @@ export class MicrosoftOneDrive implements INodeType {
 						if (isServicePrincipal) {
 							const providedDriveId =
 								typeof parentReference?.driveId === 'string' ? parentReference.driveId : '';
-							const destinationDriveId = await resolveDestinationDriveId(providedDriveId, i);
+							const destinationDriveId = await resolveDestinationDriveId(
+								providedDriveId,
+								i,
+								driveScopeRoot,
+							);
 							if (destinationDriveId) {
 								body.parentReference = {
 									...(body.parentReference as IDataObject),
@@ -207,12 +223,10 @@ export class MicrosoftOneDrive implements INodeType {
 								};
 							}
 						}
-						// Encode the path-interpolated item id (same as upload/move): it keeps
-						// any `/ : ? #` in the id from changing which item the URL addresses.
 						responseData = await microsoftApiRequest.call(
 							this,
 							'POST',
-							`/drive/items/${encodeURIComponent(fileId)}/copy`,
+							requestPath`/items/${fileId}/copy`,
 							body,
 							{},
 							undefined,
@@ -224,11 +238,11 @@ export class MicrosoftOneDrive implements INodeType {
 					}
 					//https://docs.microsoft.com/en-us/onedrive/developer/rest-api/api/driveitem_delete?view=odsp-graph-online
 					if (operation === 'delete') {
-						const fileId = encodeURIComponent(this.getNodeParameter('fileId', i) as string);
+						const fileId = this.getNodeParameter('fileId', i) as string;
 						responseData = await microsoftApiRequest.call(
 							this,
 							'DELETE',
-							`/drive/items/${fileId}`,
+							requestPath`/items/${fileId}`,
 							{},
 							{},
 							undefined,
@@ -240,12 +254,12 @@ export class MicrosoftOneDrive implements INodeType {
 					}
 					//https://docs.microsoft.com/en-us/onedrive/developer/rest-api/api/driveitem_list_children?view=odsp-graph-online
 					if (operation === 'download') {
-						const fileId = encodeURIComponent(this.getNodeParameter('fileId', i) as string);
+						const fileId = this.getNodeParameter('fileId', i) as string;
 						const dataPropertyNameDownload = this.getNodeParameter('binaryPropertyName', i);
 						responseData = await microsoftApiRequest.call(
 							this,
 							'GET',
-							`/drive/items/${fileId}`,
+							requestPath`/items/${fileId}`,
 							{},
 							{},
 							undefined,
@@ -272,7 +286,7 @@ export class MicrosoftOneDrive implements INodeType {
 							responseData = await microsoftApiRequest.call(
 								this,
 								'GET',
-								`/drive/items/${fileId}/content`,
+								requestPath`/items/${fileId}/content`,
 								{},
 								{},
 								undefined,
@@ -328,11 +342,11 @@ export class MicrosoftOneDrive implements INodeType {
 					}
 					//https://docs.microsoft.com/en-us/onedrive/developer/rest-api/api/driveitem_get?view=odsp-graph-online
 					if (operation === 'get') {
-						const fileId = encodeURIComponent(this.getNodeParameter('fileId', i) as string);
+						const fileId = this.getNodeParameter('fileId', i) as string;
 						responseData = await microsoftApiRequest.call(
 							this,
 							'GET',
-							`/drive/items/${fileId}`,
+							requestPath`/items/${fileId}`,
 							{},
 							{},
 							undefined,
@@ -354,18 +368,18 @@ export class MicrosoftOneDrive implements INodeType {
 								},
 							);
 						}
-						const query = this.getNodeParameter('query', i) as string;
+						const query = escapeODataValue(this.getNodeParameter('query', i));
 						responseData = await microsoftApiRequestAllItems.call(
 							this,
 							'value',
 							'GET',
-							`/drive/root/search(q='${query}')`,
+							requestPath`/root/search(q='${query}')`,
 						);
 						responseData = responseData.filter((item: IDataObject) => item.file);
 					}
 					//https://docs.microsoft.com/en-us/onedrive/developer/rest-api/api/driveitem_createlink?view=odsp-graph-online
 					if (operation === 'share') {
-						const fileId = encodeURIComponent(this.getNodeParameter('fileId', i) as string);
+						const fileId = this.getNodeParameter('fileId', i) as string;
 						const type = this.getNodeParameter('type', i) as string;
 						const scope = this.getNodeParameter('scope', i) as string;
 						const body: IDataObject = {
@@ -375,7 +389,7 @@ export class MicrosoftOneDrive implements INodeType {
 						responseData = await microsoftApiRequest.call(
 							this,
 							'POST',
-							`/drive/items/${fileId}/createLink`,
+							requestPath`/items/${fileId}/createLink`,
 							body,
 							{},
 							undefined,
@@ -387,15 +401,11 @@ export class MicrosoftOneDrive implements INodeType {
 					//https://docs.microsoft.com/en-us/onedrive/developer/rest-api/api/driveitem_put_content?view=odsp-graph-online#example-upload-a-new-file
 					if (operation === 'upload') {
 						const parentId = this.getNodeParameter('parentId', i) as string;
-						// Encode the parent ID before interpolating it into the Graph `:/path:/`
-						// URL — like the file name, an unescaped `/ : ? #` here would retarget
-						// the request to a different item/endpoint.
-						const encodedParentId = encodeURIComponent(parentId);
 						const isBinaryData = this.getNodeParameter('binaryData', i);
 						const fileName = this.getNodeParameter('fileName', i) as string;
 
 						if (isBinaryData) {
-							const binaryPropertyName = this.getNodeParameter('binaryPropertyName', 0);
+							const binaryPropertyName = this.getNodeParameter('binaryPropertyName', i);
 							const binaryData = this.helpers.assertBinaryData(i, binaryPropertyName);
 
 							// Resolve the effective file name following each version's precedence:
@@ -421,12 +431,10 @@ export class MicrosoftOneDrive implements INodeType {
 							validateOneDriveFileName(this.getNode(), resolvedFileName, i);
 
 							const body = await this.helpers.getBinaryDataBuffer(i, binaryPropertyName);
-							const encodedFilename = encodeURIComponent(resolvedFileName);
-
 							responseData = await microsoftApiRequest.call(
 								this,
 								'PUT',
-								`/drive/items/${encodedParentId}:/${encodedFilename}:/content`,
+								requestPath`/items/${parentId}:/${resolvedFileName}:/content`,
 								body,
 								{},
 								undefined,
@@ -439,11 +447,10 @@ export class MicrosoftOneDrive implements INodeType {
 						} else {
 							const body = this.getNodeParameter('fileContent', i) as string;
 							validateOneDriveFileName(this.getNode(), fileName, i);
-							const encodedFilename = encodeURIComponent(fileName);
 							responseData = await microsoftApiRequest.call(
 								this,
 								'PUT',
-								`/drive/items/${encodedParentId}:/${encodedFilename}:/content`,
+								requestPath`/items/${parentId}:/${fileName}:/content`,
 								body,
 								{},
 								undefined,
@@ -467,9 +474,9 @@ export class MicrosoftOneDrive implements INodeType {
 								name,
 								folder: {},
 							};
-							let endpoint = '/drive/root/children';
+							let endpoint = requestPath`/root/children`;
 							if (parentFolderId) {
-								endpoint = `/drive/items/${encodeURIComponent(parentFolderId as string)}/children`;
+								endpoint = requestPath`/items/${parentFolderId}/children`;
 							}
 							responseData = await microsoftApiRequest.call(
 								this,
@@ -490,11 +497,11 @@ export class MicrosoftOneDrive implements INodeType {
 					}
 					//https://docs.microsoft.com/en-us/onedrive/developer/rest-api/api/driveitem_delete?view=odsp-graph-online
 					if (operation === 'delete') {
-						const folderId = encodeURIComponent(this.getNodeParameter('folderId', i) as string);
+						const folderId = this.getNodeParameter('folderId', i) as string;
 						responseData = await microsoftApiRequest.call(
 							this,
 							'DELETE',
-							`/drive/items/${folderId}`,
+							requestPath`/items/${folderId}`,
 							{},
 							{},
 							undefined,
@@ -506,12 +513,12 @@ export class MicrosoftOneDrive implements INodeType {
 					}
 					//https://docs.microsoft.com/en-us/onedrive/developer/rest-api/api/driveitem_list_children?view=odsp-graph-online
 					if (operation === 'getChildren') {
-						const folderId = encodeURIComponent(this.getNodeParameter('folderId', i) as string);
+						const folderId = this.getNodeParameter('folderId', i) as string;
 						responseData = await microsoftApiRequestAllItems.call(
 							this,
 							'value',
 							'GET',
-							`/drive/items/${folderId}/children`,
+							requestPath`/items/${folderId}/children`,
 							{},
 							{},
 							driveScopeRoot,
@@ -530,18 +537,18 @@ export class MicrosoftOneDrive implements INodeType {
 								},
 							);
 						}
-						const query = this.getNodeParameter('query', i) as string;
+						const query = escapeODataValue(this.getNodeParameter('query', i));
 						responseData = await microsoftApiRequestAllItems.call(
 							this,
 							'value',
 							'GET',
-							`/drive/root/search(q='${query}')`,
+							requestPath`/root/search(q='${query}')`,
 						);
 						responseData = responseData.filter((item: IDataObject) => item.folder);
 					}
 					//https://docs.microsoft.com/en-us/onedrive/developer/rest-api/api/driveitem_createlink?view=odsp-graph-online
 					if (operation === 'share') {
-						const folderId = encodeURIComponent(this.getNodeParameter('folderId', i) as string);
+						const folderId = this.getNodeParameter('folderId', i) as string;
 						const type = this.getNodeParameter('type', i) as string;
 						const scope = this.getNodeParameter('scope', i) as string;
 						const body: IDataObject = {
@@ -551,7 +558,7 @@ export class MicrosoftOneDrive implements INodeType {
 						responseData = await microsoftApiRequest.call(
 							this,
 							'POST',
-							`/drive/items/${folderId}/createLink`,
+							requestPath`/items/${folderId}/createLink`,
 							body,
 							{},
 							undefined,
@@ -563,13 +570,13 @@ export class MicrosoftOneDrive implements INodeType {
 				}
 				if (resource === 'file' || resource === 'folder') {
 					if (operation === 'rename') {
-						const itemId = encodeURIComponent(this.getNodeParameter('itemId', i) as string);
+						const itemId = this.getNodeParameter('itemId', i) as string;
 						const newName = this.getNodeParameter('newName', i) as string;
 						const body = { name: newName };
 						responseData = await microsoftApiRequest.call(
 							this,
 							'PATCH',
-							`/drive/items/${itemId}`,
+							requestPath`/items/${itemId}`,
 							body,
 							{},
 							undefined,
@@ -612,7 +619,7 @@ export class MicrosoftOneDrive implements INodeType {
 						// user can't pick a destination drive. For app-only we still inject the
 						// scope drive id so a same-drive move resolves to the right drive; OAuth2
 						// resolves to `undefined` (same `/me` drive) — unchanged behaviour.
-						const destinationDriveId = await resolveDestinationDriveId('', i);
+						const destinationDriveId = await resolveDestinationDriveId('', i, driveScopeRoot);
 						if (destinationDriveId) {
 							moveParentReference.driveId = destinationDriveId;
 						}
@@ -625,12 +632,10 @@ export class MicrosoftOneDrive implements INodeType {
 							body.name = renameName;
 						}
 
-						// Encode the path-interpolated item id (same as upload/copy): it keeps
-						// any `/ : ? #` in the id from changing which item the URL addresses.
 						responseData = await microsoftApiRequest.call(
 							this,
 							'PATCH',
-							`/drive/items/${encodeURIComponent(itemId)}`,
+							requestPath`/items/${itemId}`,
 							body,
 							{},
 							undefined,
@@ -653,7 +658,8 @@ export class MicrosoftOneDrive implements INodeType {
 					}
 					continue;
 				}
-				throw error;
+				// A NodeError from the transport may be missing the itemIndex, add it
+				throw stampItemIndexOnError(error, i);
 			}
 			const executionData = this.helpers.constructExecutionMetaData(
 				this.helpers.returnJsonArray(responseData as IDataObject),

@@ -1,4 +1,5 @@
 import { StreamWriterGuard } from './stream-writer-guard';
+import { createAbortError } from '../../sdk/abort';
 import type { StreamChunk } from '../../types';
 import { AgentEvent } from '../../types/runtime/event';
 import type { AgentEventData } from '../../types/runtime/event';
@@ -29,10 +30,10 @@ export interface StreamSessionDeps {
 	 */
 	persistTurnOnAbort?: () => Promise<void>;
 	/**
-	 * Usage + model to stamp on the terminal finish chunk of an aborted run, so a
-	 * cancelled run still bills the tokens consumed before the stop.
+	 * Usage + model to stamp on the terminal finish chunk of an aborted or failed
+	 * run, so a run cut short still bills the tokens consumed before the stop.
 	 */
-	getAbortFinish?: () => { usage?: TokenUsage; model?: string };
+	getTerminalFinish?: () => { usage?: TokenUsage; model?: string };
 }
 
 /**
@@ -73,16 +74,28 @@ export function startStreamSession(deps: StreamSessionDeps): ReadableStream<Stre
 		const { type: _type, ...payload } = data;
 		void guard.write({ type: 'subagent-started', ...payload });
 	};
+	const onToolApproval = (data: AgentEventData): void => {
+		if (data.type !== AgentEvent.ToolApproval) return;
+		const { type: _type, ...payload } = data;
+		void guard.write({ type: 'tool-approval', ...payload });
+	};
 	const onSubAgentCompleted = (data: AgentEventData): void => {
 		if (data.type !== AgentEvent.SubAgentCompleted) return;
 		const { type: _type, ...payload } = data;
 		void guard.write({ type: 'subagent-completed', ...payload });
 	};
+	const onSubAgentChunk = (data: AgentEventData): void => {
+		if (data.type !== AgentEvent.SubAgentChunk) return;
+		const { type: _type, ...payload } = data;
+		void guard.write({ type: 'subagent-chunk', ...payload });
+	};
 
 	deps.eventBus.on(AgentEvent.ToolExecutionStart, onToolExecutionStart);
 	deps.eventBus.on(AgentEvent.ToolExecutionEnd, onToolExecutionEnd);
 	deps.eventBus.on(AgentEvent.SubAgentStarted, onSubAgentStarted);
+	deps.eventBus.on(AgentEvent.ToolApproval, onToolApproval);
 	deps.eventBus.on(AgentEvent.SubAgentCompleted, onSubAgentCompleted);
+	deps.eventBus.on(AgentEvent.SubAgentChunk, onSubAgentChunk);
 
 	deps
 		.withRootSpan('stream', deps.options, deps.runId, async () => await deps.runLoop(guard))
@@ -102,17 +115,22 @@ export function startStreamSession(deps: StreamSessionDeps): ReadableStream<Stre
 			}
 			await deps.cleanupRun();
 			await deps.flushTelemetry(deps.options);
+			// Attach usage on both abort and error shutdowns: turns completed before
+			// a mid-run failure were already reported to the sink and must still be
+			// billed on the terminal chunk.
 			await guard.fail(
-				isAbort ? new Error('Agent run was aborted') : error,
+				isAbort ? createAbortError('Agent run was aborted') : error,
 				'error',
-				isAbort ? deps.getAbortFinish?.() : undefined,
+				deps.getTerminalFinish?.(),
 			);
 		})
 		.finally(() => {
 			deps.eventBus.off(AgentEvent.ToolExecutionStart, onToolExecutionStart);
 			deps.eventBus.off(AgentEvent.ToolExecutionEnd, onToolExecutionEnd);
 			deps.eventBus.off(AgentEvent.SubAgentStarted, onSubAgentStarted);
+			deps.eventBus.off(AgentEvent.ToolApproval, onToolApproval);
 			deps.eventBus.off(AgentEvent.SubAgentCompleted, onSubAgentCompleted);
+			deps.eventBus.off(AgentEvent.SubAgentChunk, onSubAgentChunk);
 			void guard.close();
 			deps.abortScope.dispose();
 		});

@@ -1,13 +1,14 @@
+import type { TelemetryProxy } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { hasGlobalScope } from '@n8n/permissions';
 import z from 'zod';
 
 import type { TagService } from '@/services/tag.service';
-import type { Telemetry } from '@/telemetry';
 
 import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../mcp.types';
 import { createLimitSchema } from './schemas';
+import { trackAndRethrowToolError } from './tool-error.utils';
 
 const MAX_RESULTS = 500;
 
@@ -60,15 +61,15 @@ export type ListTagsResult = {
 export const createListTagsTool = (
 	user: User,
 	tagService: TagService,
-	telemetry: Telemetry,
+	telemetry: TelemetryProxy,
 ): ToolDefinition<typeof inputSchema> => ({
-	name: 'list_tags',
+	name: 'list_workflow_tags',
 	config: {
 		description: 'List all workflow tags in the instance.',
 		inputSchema,
 		outputSchema,
 		annotations: {
-			title: 'List Tags',
+			title: 'List Workflow Tags',
 			readOnlyHint: true,
 			destructiveHint: false,
 			idempotentHint: true,
@@ -78,7 +79,7 @@ export const createListTagsTool = (
 	handler: async ({ limit = MAX_RESULTS }: ListTagsParams) => {
 		const telemetryPayload: UserCalledMCPToolEventPayload = {
 			user_id: user.id,
-			tool_name: 'list_tags',
+			tool_name: 'list_workflow_tags',
 			parameters: { limit },
 		};
 
@@ -100,12 +101,7 @@ export const createListTagsTool = (
 				structuredContent: payload,
 			};
 		} catch (error) {
-			telemetryPayload.results = {
-				success: false,
-				error: error instanceof Error ? error.message : String(error),
-			};
-			telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
-			throw error;
+			trackAndRethrowToolError(telemetry, telemetryPayload, error);
 		}
 	},
 });

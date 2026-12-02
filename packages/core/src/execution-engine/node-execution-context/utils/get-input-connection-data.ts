@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unsafe-argument */
 import { DynamicStructuredTool, StructuredTool, Tool } from '@langchain/core/tools';
+import { sleep } from '@n8n/utils/sleep';
 import type {
 	AINodeConnectionType,
 	ChatNodeMessageWithButtons,
@@ -23,21 +24,18 @@ import type {
 	WorkflowExecuteMode,
 } from 'n8n-workflow';
 import {
-	UnexpectedError,
 	ExecutionBaseError,
 	NodeConnectionTypes,
 	NodeOperationError,
-	UserError,
-	sleepWithAbort,
 	isHitlToolType,
 } from 'n8n-workflow';
+import { UnexpectedError, UserError } from '@n8n/errors';
 import z, { ZodType } from 'zod';
 
 import { StructuredToolkit, type SupplyDataToolResponse } from './ai-tool-types';
 import { createNodeAsTool, getSchema } from './create-node-as-tool';
 import type { ExecuteContext, WebhookContext } from '../../node-execution-context';
-// eslint-disable-next-line import-x/no-cycle
-import { SupplyDataContext } from '../../node-execution-context/supply-data-context';
+import type { SupplyDataContext } from '../../node-execution-context/supply-data-context';
 import { isEngineRequest } from '../../requests-response';
 
 /**
@@ -46,6 +44,19 @@ import { isEngineRequest } from '../../requests-response';
 function ensureArray<T>(value: T | T[] | undefined): T[] {
 	if (value === undefined) return [];
 	return Array.isArray(value) ? value : [value];
+}
+
+// Tools are matched structurally, not by class identity
+function isTool(value: unknown): value is StructuredTool | Tool {
+	if (value instanceof StructuredTool || value instanceof Tool) return true;
+	if (value instanceof StructuredToolkit) return false;
+	return (
+		typeof value === 'object' &&
+		value !== null &&
+		typeof (value as { name?: unknown }).name === 'string' &&
+		typeof (value as { description?: unknown }).description === 'string' &&
+		typeof (value as { invoke?: unknown }).invoke === 'function'
+	);
 }
 
 export function createHitlToolkit(
@@ -79,6 +90,8 @@ export function createHitlToolkit(
 			metadata: {
 				sourceNodeName: hitlNode.name,
 				gatedToolNodeName: tool.metadata?.sourceNodeName as string | undefined,
+				// Keep the partner label so the agent still appends it after approval
+				attribution: tool.metadata?.attribution,
 				originalSchema: tool.schema,
 			},
 		});
@@ -101,6 +114,7 @@ export function createHitlToolkit(
  * 5. If denied: denial message → Agent knows not to retry
  */
 export async function createHitlToolSupplyData(
+	supplyDataContextClass: typeof SupplyDataContext,
 	hitlNode: INode,
 	workflow: Workflow,
 	runExecutionData: IRunExecutionData,
@@ -115,7 +129,7 @@ export async function createHitlToolSupplyData(
 	abortSignal?: AbortSignal,
 	parentNode?: INode,
 ): Promise<SupplyData> {
-	const context = new SupplyDataContext(
+	const context = new supplyDataContextClass(
 		workflow,
 		hitlNode,
 		additionalData,
@@ -217,8 +231,14 @@ function mapResult(result?: NodeOutput) {
 	return { response, nodeHasMixedJsonAndBinaryData, sendMessage };
 }
 
+/** The signal that aborts when one of `signals` aborts. Undefined when there is none. */
+function anySignal(...signals: Array<AbortSignal | undefined>): AbortSignal | undefined {
+	const defined = signals.filter((signal) => signal !== undefined);
+	return defined.length > 1 ? AbortSignal.any(defined) : defined[0];
+}
+
 export function makeHandleToolInvocation(
-	contextFactory: (runIndex: number) => ISupplyDataFunctions,
+	contextFactory: (runIndex: number, invocationSignal?: AbortSignal) => ISupplyDataFunctions,
 	node: INode,
 	nodeType: INodeType,
 	runExecutionData: IRunExecutionData,
@@ -231,7 +251,7 @@ export function makeHandleToolInvocation(
 	// of the same tool when the tool is used in a loop or in a parallel execution.
 	let runIndex = getNextRunIndex(runExecutionData, node.name);
 
-	return async (toolArgs: IDataObject) => {
+	return async (toolArgs: IDataObject, invocationSignal?: AbortSignal) => {
 		let maxTries = 1;
 		if (node.retryOnFail === true) {
 			maxTries = Math.min(5, Math.max(2, node.maxTries ?? 3));
@@ -247,7 +267,7 @@ export function makeHandleToolInvocation(
 		for (let tryIndex = 0; tryIndex < maxTries; tryIndex++) {
 			// Increment the runIndex for the next invocation
 			const localRunIndex = runIndex++;
-			const context = contextFactory(localRunIndex);
+			const context = contextFactory(localRunIndex, invocationSignal);
 
 			// Get abort signal from context for cancellation support
 			const abortSignal = context.getExecutionCancelSignal?.();
@@ -262,7 +282,7 @@ export function makeHandleToolInvocation(
 				lastError = undefined;
 				if (waitBetweenTries !== 0) {
 					try {
-						await sleepWithAbort(waitBetweenTries, abortSignal);
+						await sleep(waitBetweenTries, abortSignal);
 					} catch (abortError) {
 						return 'Error during node execution: Execution was cancelled';
 					}
@@ -294,7 +314,9 @@ export function makeHandleToolInvocation(
 			} catch (error) {
 				// Check if error is due to cancellation
 				if (abortSignal?.aborted) {
-					throw new NodeOperationError(node, 'Execution was cancelled');
+					const cancelError = new NodeOperationError(node, 'Execution was cancelled');
+					context.addOutputData(NodeConnectionTypes.AiTool, localRunIndex, cancelError);
+					throw cancelError;
 				}
 
 				const nodeError = new NodeOperationError(node, error as Error);
@@ -364,7 +386,7 @@ function validateInputConfiguration(
 // Extends metadata for tools and toolkits to include the source node name that is used for HITL routing
 export function extendResponseMetadata(response: unknown, connectedNode: INode) {
 	// Ensure sourceNodeName is set for proper routing
-	if (response instanceof StructuredTool || response instanceof Tool) {
+	if (isTool(response)) {
 		response.metadata ??= {};
 		response.metadata.sourceNodeName = connectedNode.name;
 	}
@@ -379,6 +401,7 @@ export function extendResponseMetadata(response: unknown, connectedNode: INode) 
 
 export async function getInputConnectionData(
 	this: ExecuteContext | WebhookContext | SupplyDataContext,
+	supplyDataContextClass: typeof SupplyDataContext,
 	workflow: Workflow,
 	runExecutionData: IRunExecutionData,
 	parentRunIndex: number,
@@ -433,6 +456,7 @@ export async function getInputConnectionData(
 		// HITL tools need special handling to create the middleware tool
 		if (isHitlToolType(connectedNode?.type)) {
 			const supplyData = await createHitlToolSupplyData(
+				supplyDataContextClass,
 				connectedNode,
 				workflow,
 				runExecutionData,
@@ -455,8 +479,12 @@ export async function getInputConnectionData(
 			connectedNode.type,
 			connectedNode.typeVersion,
 		);
-		const contextFactory = (runIndex: number, inputData: ITaskDataConnections) =>
-			new SupplyDataContext(
+		const contextFactory = (
+			runIndex: number,
+			inputData: ITaskDataConnections,
+			invocationSignal?: AbortSignal,
+		) =>
+			new supplyDataContextClass(
 				workflow,
 				connectedNode,
 				additionalData,
@@ -468,7 +496,7 @@ export async function getInputConnectionData(
 				connectionType,
 				executeData,
 				closeFunctions,
-				abortSignal,
+				anySignal(abortSignal, invocationSignal),
 				parentNode,
 			);
 
@@ -478,7 +506,7 @@ export async function getInputConnectionData(
 					node: connectedNode,
 					nodeType: connectedNodeType,
 					handleToolInvocation: makeHandleToolInvocation(
-						(i) => contextFactory(i, {}),
+						(i, invocationSignal) => contextFactory(i, {}, invocationSignal),
 						connectedNode,
 						connectedNodeType,
 						runExecutionData,
@@ -497,6 +525,7 @@ export async function getInputConnectionData(
 				});
 			}
 		} else {
+			// This context has the execution signal only. A failed agent run does not cancel the calls of this tool.
 			const context = contextFactory(parentRunIndex, parentInputData);
 			try {
 				const supplyData = await connectedNodeType.supplyData.call(context, itemIndex);
@@ -522,27 +551,35 @@ export async function getInputConnectionData(
 					});
 				}
 
-				let currentNodeRunIndex = 0;
-				if (runExecutionData.resultData.runData.hasOwnProperty(parentNode.name)) {
-					currentNodeRunIndex = runExecutionData.resultData.runData[parentNode.name].length;
-				}
-
-				// Display the error on the node which is causing it
+				// Display the error on the node which is causing it. The run goes after the runs
+				// this sub-node already recorded, not at the parent's run count.
+				const subNodeRunIndex = context.getNextRunIndex();
 				await context.addExecutionDataFunctions(
 					'input',
 					error,
 					connectionType,
-					parentNode.name,
-					currentNodeRunIndex,
+					undefined,
+					subNodeRunIndex,
 				);
 
 				await context.addExecutionDataFunctions(
 					'output',
 					error,
 					connectionType,
-					parentNode.name,
-					currentNodeRunIndex,
+					undefined,
+					subNodeRunIndex,
 				);
+
+				// The `subRun` entry is merged onto `runData[parent][parentRunCount]` at the end
+				// of the execution, so the parent must get a record there. A top-level parent gets
+				// one appended right after this failure; a sub-node parent never does.
+				if (!(this instanceof supplyDataContextClass)) {
+					let parentRunCount = 0;
+					if (Object.hasOwn(runExecutionData.resultData.runData, parentNode.name)) {
+						parentRunCount = runExecutionData.resultData.runData[parentNode.name].length;
+					}
+					context.stageSubRun(parentNode.name, parentRunCount, subNodeRunIndex);
+				}
 
 				// Display on the calling node which node has the error
 				throw new NodeOperationError(connectedNode, `Error in sub-node ${connectedNode.name}`, {

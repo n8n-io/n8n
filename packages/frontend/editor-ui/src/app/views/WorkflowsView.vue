@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import Draggable from '@/app/components/Draggable.vue';
 import EmptySharedSectionActionBox from '@/features/core/folders/components/EmptySharedSectionActionBox.vue';
 import FolderBreadcrumbs from '@/features/core/folders/components/FolderBreadcrumbs.vue';
@@ -14,9 +15,9 @@ import ProjectHeader from '@/features/collaboration/projects/components/ProjectH
 import WorkflowCard from '@/app/components/WorkflowCard.vue';
 import WorkflowTagsDropdown from '@/features/shared/tags/components/WorkflowTagsDropdown.vue';
 import { useAutoScrollOnDrag } from '@/app/composables/useAutoScrollOnDrag';
-import { useDebounce } from '@/app/composables/useDebounce';
+import { getDebounceTime, useDebounce } from '@n8n/composables/useDebounce';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
-import { useLatestFetch } from '@/app/composables/useLatestFetch';
+import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import type {
 	DragTarget,
 	DropTarget,
@@ -27,14 +28,13 @@ import { useDependencies } from '@/app/composables/useDependencies';
 import { useFolders } from '@/features/core/folders/composables/useFolders';
 import { useMessage } from '@/app/composables/useMessage';
 import { useProjectPages } from '@/features/collaboration/projects/composables/useProjectPages';
-import { useTelemetry } from '@/app/composables/useTelemetry';
-import { useToast } from '@/app/composables/useToast';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { useToast } from '@n8n/composables/useToast';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import {
 	DEBOUNCE_TIME,
 	DEFAULT_WORKFLOW_PAGE_SIZE,
 	EnterpriseEditionFeature,
-	getDebounceTime,
 	MODAL_CONFIRM,
 	VIEWS,
 } from '@/app/constants';
@@ -46,14 +46,14 @@ import { usePersonalizedTemplatesStore } from '@/experiments/personalizedTemplat
 import { useReadyToRunWorkflowsStore } from '@/experiments/readyToRunWorkflows/stores/readyToRunWorkflows.store';
 import TemplateRecommendationV2 from '@/experiments/templateRecoV2/components/TemplateRecommendationV2.vue';
 import TemplateRecommendationV3 from '@/experiments/personalizedTemplatesV3/components/TemplateRecommendationV3.vue';
-import RecommendedTemplatesSection from '@/features/workflows/templates/recommendations/components/RecommendedTemplatesSection.vue';
 import { usePersonalizedTemplatesV2Store } from '@/experiments/templateRecoV2/stores/templateRecoV2.store';
 import { usePersonalizedTemplatesV3Store } from '@/experiments/personalizedTemplatesV3/stores/personalizedTemplatesV3.store';
+import { useTrialIntroModalStore } from '@/experiments/trialIntroModal/stores/trialIntroModal.store';
 import EmptyStateLayout from '@/app/components/layouts/EmptyStateLayout.vue';
 import { useReadyToRunStore } from '@/features/workflows/readyToRun/stores/readyToRun.store';
 import { useEmptyStateDetection } from '@/features/workflows/readyToRun/composables/useEmptyStateDetection';
-import InsightsSummary from '@/features/execution/insights/components/InsightsSummary.vue';
-import { useInsightsStore } from '@/features/execution/insights/insights.store';
+import { useAgentListStore } from '@/features/agents/agentList.store';
+import { InsightsSummary, useInsightsStore } from '@n8n/frontend-module-insights';
 import { useWorkflowsEmptyState } from '@/features/workflows/composables/useWorkflowsEmptyState';
 import type {
 	BaseFilters,
@@ -66,40 +66,52 @@ import type {
 	WorkflowResource,
 } from '@/Interface';
 import { useFoldersStore } from '@/features/core/folders/folders.store';
+import { foldersEventBus } from '@/features/core/folders/folders.eventBus';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { WORKFLOW_CARD_MCP_TOGGLE_EXPERIMENT } from '@/app/constants/experiments';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import { useSettingsStore } from '@/app/stores/settings.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
+import { promotionEventBus } from '@n8n/frontend-module-promotions';
 import { useTagsStore } from '@/features/shared/tags/tags.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useUsageStore } from '@/features/settings/usage/usage.store';
-import { useUsersStore } from '@/features/settings/users/users.store';
+import { useUsersStore } from '@n8n/stores/users.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useEnvironmentsStore } from '@/features/settings/environments.ee/environments.store';
 import { useDataTableStore } from '@/features/core/dataTable/dataTable.store';
-import { MCP_SETTINGS_VIEW } from '@/features/ai/mcpAccess/mcp.constants';
-import { useMCPStore } from '@/features/ai/mcpAccess/mcp.store';
-import type { ToggleWorkflowsMcpAccessResponse } from '@/features/ai/mcpAccess/mcp.api';
+import {
+	MCP_SETTINGS_VIEW,
+	useMCPStore,
+	type ToggleWorkflowsMcpAccessResponse,
+} from '@n8n/frontend-module-mcp';
+import {
+	parseExecutionBlockCauses,
+	useTypeAvailabilityPoliciesStore,
+	WontExecuteCallout,
+	WontExecuteFilter,
+} from '@n8n/frontend-module-type-availability-policies';
+import type { WorkflowExecutionBlockCause } from '@n8n/api-types';
 import {
 	type Project,
 	type ProjectSharingData,
 	ProjectTypes,
 } from '@/features/collaboration/projects/projects.types';
-import type { PathItem } from '@n8n/design-system/components/N8nBreadcrumbs/Breadcrumbs.vue';
+import type { PathItem } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { getResourcePermissions } from '@n8n/permissions';
 import { createEventBus } from '@n8n/utils/event-bus';
 import debounce from 'lodash/debounce';
+import isEqual from 'lodash/isEqual';
 import { type IUser, PROJECT_ROOT } from 'n8n-workflow';
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
 import { type LocationQueryRaw, useRoute, useRouter } from 'vue-router';
 
 import {
-	N8nActionBox,
+	N8nEmptyState,
 	N8nButton,
 	N8nCallout,
 	N8nCard,
@@ -113,7 +125,6 @@ import {
 	N8nOption,
 	N8nSelect,
 	N8nText,
-	N8nTooltip,
 } from '@n8n/design-system';
 
 const SEARCH_DEBOUNCE_TIME = getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH);
@@ -123,6 +134,7 @@ interface Filters extends BaseFilters {
 	status: string | boolean;
 	showArchived: boolean;
 	tags: string[];
+	executionBlockedBy: WorkflowExecutionBlockCause[];
 }
 
 const StatusFilter = {
@@ -170,14 +182,16 @@ const readyToRunWorkflowsStore = useReadyToRunWorkflowsStore();
 const personalizedTemplatesV2Store = usePersonalizedTemplatesV2Store();
 const personalizedTemplatesV3Store = usePersonalizedTemplatesV3Store();
 const readyToRunStore = useReadyToRunStore();
+const agentListStore = useAgentListStore();
+const trialIntroModalStore = useTrialIntroModalStore();
+const typeAvailabilityPoliciesStore = useTypeAvailabilityPoliciesStore();
 
 const documentTitle = useDocumentTitle();
 const { callDebounced } = useDebounce();
 const projectPages = useProjectPages();
 const { next: nextFetch } = useLatestFetch();
 const { fetchDependencyCounts } = useDependencies();
-const { showRecommendedTemplatesInline, readOnlyEnv, projectPermissions } =
-	useWorkflowsEmptyState();
+const { readOnlyEnv, projectPermissions } = useWorkflowsEmptyState();
 const { hasKnownInstanceContent } = useEmptyStateDetection();
 const emptinessResolved = ref(false);
 
@@ -198,6 +212,7 @@ const filters = ref<Filters>({
 	status: StatusFilter.ALL,
 	showArchived: false,
 	tags: [],
+	executionBlockedBy: [],
 });
 
 const workflowListEventBus = createEventBus<WorkflowListEventMap>();
@@ -205,6 +220,7 @@ const workflowListEventBus = createEventBus<WorkflowListEventMap>();
 type BreadcrumbAction = UserAction<IUser> & {
 	children?: BreadcrumbAction[];
 	tooltip?: string;
+	suppressCloseAutoFocus?: boolean;
 };
 
 type McpAccessScope = {
@@ -236,7 +252,7 @@ const showCardsBadge = ref(false);
  * 'onlyAvailableOn' is used to specify where the action should be available, if not specified it will be available on both
  */
 const folderActions = computed<
-	Array<UserAction<IUser> & { onlyAvailableOn?: 'mainBreadcrumbs' | 'card' }>
+	Array<BreadcrumbAction & { onlyAvailableOn?: 'mainBreadcrumbs' | 'card' }>
 >(() => [
 	{
 		label: i18n.baseText('generic.open'),
@@ -267,6 +283,8 @@ const folderActions = computed<
 		label: i18n.baseText('generic.rename'),
 		value: FOLDER_LIST_ITEM_ACTIONS.RENAME,
 		disabled: readOnlyEnv.value || !hasPermissionToUpdateFolders.value,
+		// Focus moves to the name input; returning it to the trigger blurs and ends the edit.
+		suppressCloseAutoFocus: true,
 	},
 	{
 		label: i18n.baseText('folders.actions.moveToFolder'),
@@ -287,11 +305,10 @@ const folderCardActions = computed(
 		),
 );
 
-const mainBreadcrumbsActions = computed(
-	(): Array<UserAction<IUser>> =>
-		folderActions.value.filter(
-			(action) => !action.onlyAvailableOn || action.onlyAvailableOn === 'mainBreadcrumbs',
-		),
+const mainBreadcrumbsActions = computed((): BreadcrumbAction[] =>
+	folderActions.value.filter(
+		(action) => !action.onlyAvailableOn || action.onlyAvailableOn === 'mainBreadcrumbs',
+	),
 );
 
 const isShareable = computed(
@@ -400,10 +417,6 @@ const currentBreadcrumbsProjectName = computed(() => {
 		? i18n.baseText('projects.menu.personal')
 		: project.name;
 });
-
-const currentParentName = computed(
-	() => currentFolder.value?.name ?? currentBreadcrumbsProjectName.value,
-);
 
 const projectRootBreadcrumbsActions = computed<Array<UserAction<IUser>>>(() => {
 	const project = currentBreadcrumbsProject.value;
@@ -539,6 +552,7 @@ const workflowListResources = computed<Resource[]>(() => {
 				parentFolder: resource.parentFolder,
 				settings: resource.settings,
 				hasResolvableCredentials: resource.hasResolvableCredentials,
+				publicationStatus: resource.publicationStatus,
 			} satisfies WorkflowResource;
 		}
 	});
@@ -574,12 +588,24 @@ const showReadyToRunWorkflowsCallout = computed(() => {
 	);
 });
 
+// When the module is off, the backend returns no workflows for this filter.
+const isWontExecuteFilterActive = computed(
+	() => typeAvailabilityPoliciesStore.isEnabled && filters.value.executionBlockedBy.length > 0,
+);
+
+// With no match, the empty filtered list already says so; a warning would be a false alarm.
+const showWontExecuteCallout = computed(
+	() =>
+		isWontExecuteFilterActive.value && !loading.value && workflowsListStore.totalWorkflowCount > 0,
+);
+
 const hasFilters = computed(() => {
 	return !!(
 		filters.value.search ||
 		filters.value.status !== StatusFilter.ALL ||
 		filters.value.showArchived ||
-		filters.value.tags.length
+		filters.value.tags.length ||
+		isWontExecuteFilterActive.value
 	);
 });
 
@@ -648,12 +674,21 @@ watch([() => route.params?.projectId, () => route.name], async () => {
 	}
 });
 
+let isClearingSearchOnFolderChange = false;
+
 watch(
 	() => route.params?.folderId,
 	async (newVal) => {
 		currentFolderId.value = newVal as string;
 		filters.value.search = '';
-		saveFiltersOnQueryString();
+		// A route-name change can run initialize() before the URL drops the old
+		// search term. Stop it from restoring that term from the stale URL.
+		isClearingSearchOnFolderChange = true;
+		try {
+			await saveFiltersOnQueryString();
+		} finally {
+			isClearingSearchOnFolderChange = false;
+		}
 		await Promise.all([
 			fetchWorkflows(),
 			foldersStore.fetchTotalWorkflowsAndFoldersCount(
@@ -669,6 +704,11 @@ sourceControlStore.$onAction(({ name, after }) => {
 	after(async () => await initialize());
 });
 
+/** The project header leaves the page when the package removed this project. */
+async function onPromotionApplied() {
+	await initialize();
+}
+
 const refreshWorkflows = async () => {
 	await Promise.all([
 		fetchWorkflows(),
@@ -677,6 +717,11 @@ const refreshWorkflows = async () => {
 			currentFolderId.value ?? undefined,
 		),
 	]);
+};
+
+const onFolderCreated = async (payload: { projectId: string }) => {
+	if (currentBreadcrumbsProject.value?.id !== payload.projectId) return;
+	await refreshWorkflows();
 };
 
 const onFolderDeleted = async (payload: {
@@ -705,7 +750,8 @@ const onFolderDeleted = async (payload: {
 	} else {
 		await fetchWorkflows();
 	}
-	telemetry.track('User deleted folder', {
+	telemetry.track(TELEMETRY_EVENT.PLATFORM.USER_DELETED_FOLDER, {
+		resource_type: 'workflow',
 		folder_id: payload.folderId,
 		deleted_sub_folders: payload.folderCount,
 		deleted_sub_workflows: payload.workflowCount,
@@ -752,9 +798,12 @@ onMounted(async () => {
 	workflowListEventBus.on('folder-transferred', onFolderTransferred);
 	workflowListEventBus.on('workflow-moved', onWorkflowMoved);
 	workflowListEventBus.on('workflow-transferred', onWorkflowTransferred);
+	foldersEventBus.on('folder-created', onFolderCreated);
+	promotionEventBus.on('applied', onPromotionApplied);
 });
 
 onBeforeUnmount(() => {
+	promotionEventBus.off('applied', onPromotionApplied);
 	workflowListEventBus.off('resource-moved', fetchWorkflows);
 	workflowListEventBus.off('workflow-duplicated', fetchWorkflows);
 	workflowListEventBus.off('folder-deleted', onFolderDeleted);
@@ -762,6 +811,7 @@ onBeforeUnmount(() => {
 	workflowListEventBus.off('folder-transferred', onFolderTransferred);
 	workflowListEventBus.off('workflow-moved', onWorkflowMoved);
 	workflowListEventBus.off('workflow-transferred', onWorkflowTransferred);
+	foldersEventBus.off('folder-created', onFolderCreated);
 });
 
 /**
@@ -782,6 +832,7 @@ const fetchEmptyStateData = async () => {
 			credentialsStore.fetchAllCredentials(),
 			variablesEnabled ? environmentsStore.fetchAllVariables() : Promise.resolve(),
 			dataTablesEnabled ? dataTableStore.fetchDataTables('', 1, 1) : Promise.resolve(),
+			settingsStore.isAgentsEnabled ? agentListStore.fetchTotalCount() : Promise.resolve(),
 		]);
 	} catch (error) {
 		toast.showError(error, i18n.baseText('workflows.list.error.fetching.emptyStateData'));
@@ -869,8 +920,14 @@ const fetchWorkflows = async () => {
 
 	const archivedFilter = filters.value.showArchived ? undefined : false;
 
-	// Only fetch folders if showFolders is enabled and there are not tags or active filter applied
-	const fetchFolders = showFolders.value && !tags.length && activeFilter === undefined;
+	const executionBlockedBy = isWontExecuteFilterActive.value
+		? filters.value.executionBlockedBy
+		: undefined;
+
+	// Only fetch folders if showFolders is enabled and there are not tags or active filter applied.
+	// The folder query ignores these filters, so folders would stay in the list and in the count.
+	const fetchFolders =
+		showFolders.value && !tags.length && activeFilter === undefined && !executionBlockedBy;
 
 	try {
 		const fetchedResources = await workflowsListStore.fetchWorkflowsPage(
@@ -883,6 +940,7 @@ const fetchWorkflows = async () => {
 				active: activeFilter,
 				isArchived: archivedFilter,
 				tags: tags.length ? tags : undefined,
+				executionBlockedBy,
 				parentFolderId: getParentFolderId(parentFolder),
 			},
 			fetchFolders,
@@ -923,7 +981,8 @@ const fetchWorkflows = async () => {
 			projectPages.isOverviewSubPage ||
 			projectPages.isSharedSubPage ||
 			filters.value.search !== '' ||
-			filters.value.tags.length > 0;
+			filters.value.tags.length > 0 ||
+			isWontExecuteFilterActive.value;
 
 		return fetchedResources;
 	} catch (error) {
@@ -957,8 +1016,8 @@ const getParentFolderId = (routeId?: string) => {
 		return undefined;
 	}
 
-	// If filtering by tags, search across all folders
-	if (filters.value.tags.length > 0) {
+	// If filtering by tags or by execution blockers, search across all folders
+	if (filters.value.tags.length > 0 || isWontExecuteFilterActive.value) {
 		return undefined;
 	}
 
@@ -969,7 +1028,7 @@ const getParentFolderId = (routeId?: string) => {
 // Filter and sort methods
 const onFiltersUpdated = async () => {
 	currentPage.value = 1;
-	saveFiltersOnQueryString();
+	void saveFiltersOnQueryString();
 	if (!loading.value) {
 		await callDebounced(fetchWorkflows, { debounceTime: FILTERS_DEBOUNCE_TIME, trailing: true });
 	}
@@ -977,7 +1036,7 @@ const onFiltersUpdated = async () => {
 
 const onSearchUpdated = async (search: string) => {
 	currentPage.value = 1;
-	saveFiltersOnQueryString();
+	void saveFiltersOnQueryString();
 	if (search) {
 		await callDebounced(fetchWorkflows, { debounceTime: SEARCH_DEBOUNCE_TIME, trailing: true });
 	} else {
@@ -1009,14 +1068,14 @@ const onClickTag = async (tagId: string) => {
 	if (!filters.value.tags.includes(tagId)) {
 		filters.value.tags.push(tagId);
 		currentPage.value = 1;
-		saveFiltersOnQueryString();
+		void saveFiltersOnQueryString();
 		await fetchWorkflows();
 	}
 };
 
 // Query string methods
 
-const saveFiltersOnQueryString = () => {
+const saveFiltersOnQueryString = async () => {
 	// Get current query parameters
 	const currentQuery = { ...route.query };
 
@@ -1045,20 +1104,28 @@ const saveFiltersOnQueryString = () => {
 		delete currentQuery.tags;
 	}
 
+	if (filters.value.executionBlockedBy.length) {
+		currentQuery.executionBlockedBy = filters.value.executionBlockedBy.join(',');
+	} else {
+		delete currentQuery.executionBlockedBy;
+	}
+
 	if (filters.value.homeProject) {
 		currentQuery.homeProject = filters.value.homeProject;
 	} else {
 		delete currentQuery.homeProject;
 	}
 
-	void router.replace({
+	await router.replace({
 		query: Object.keys(currentQuery).length ? currentQuery : undefined,
 	});
 };
 
 const setFiltersFromQueryString = async () => {
+	const { fullPath } = route;
 	const newQuery: LocationQueryRaw = { ...route.query };
-	const { tags, status, search, homeProject, sort, showArchived } = route.query ?? {};
+	const { tags, status, search, homeProject, sort, showArchived, executionBlockedBy } =
+		route.query ?? {};
 
 	// Helper to check if string value is not empty
 	const isValidString = (value: unknown): value is string =>
@@ -1078,7 +1145,7 @@ const setFiltersFromQueryString = async () => {
 	}
 
 	// Handle search
-	if (isValidString(search)) {
+	if (isValidString(search) && !isClearingSearchOnFolderChange) {
 		newQuery.search = search;
 		filters.value.search = search;
 	} else {
@@ -1101,6 +1168,17 @@ const setFiltersFromQueryString = async () => {
 	} else {
 		delete newQuery.tags;
 	}
+
+	const validCauses =
+		typeAvailabilityPoliciesStore.isEnabled && isValidString(executionBlockedBy)
+			? parseExecutionBlockCauses(executionBlockedBy.split(','))
+			: [];
+	if (validCauses.length) {
+		newQuery.executionBlockedBy = validCauses.join(',');
+	} else {
+		delete newQuery.executionBlockedBy;
+	}
+	filters.value.executionBlockedBy = validCauses;
 
 	// Handle status
 	if (isValidString(status)) {
@@ -1127,7 +1205,13 @@ const setFiltersFromQueryString = async () => {
 		filters.value.showArchived = false;
 	}
 
-	void router.replace({ query: newQuery });
+	// The route changed while the stores loaded. Do not write this query onto the new route.
+	if (route.fullPath !== fullPath) return;
+
+	// A replace cancels any pending navigation, e.g. a tab click made while this view loads.
+	if (!isEqual(newQuery, route.query)) {
+		void router.replace({ query: newQuery });
+	}
 };
 
 // Misc methods
@@ -1244,6 +1328,11 @@ const onShowArchived = async () => {
 	await onFiltersUpdated();
 };
 
+const onClearWontExecuteFilter = async () => {
+	filters.value.executionBlockedBy = [];
+	await onFiltersUpdated();
+};
+
 const handleDismissReadyToRunCallout = () => {
 	readyToRunWorkflowsStore.dismissCallout();
 	readyToRunWorkflowsStore.trackDismissCallout();
@@ -1256,6 +1345,9 @@ const onWorkflowActiveToggle = async (data: { id: string; active: boolean }) => 
 	if (!workflow) return;
 	workflow.active = data.active;
 	workflow.activeVersionId = data.active ? workflow.versionId : null;
+	// The server-derived status outranks activeVersionId on the card and is now
+	// stale either way; clearing it falls back to the legacy indicator until a refetch.
+	workflow.publicationStatus = undefined;
 
 	// Fetch the updated workflow to get the latest settings
 	try {
@@ -1276,6 +1368,21 @@ const onWorkflowUnpublished = async (data: { id: string }) => {
 
 	// Update the workflow to reflect unpublished state
 	workflow.activeVersionId = null;
+	// A stale server-derived status would keep the card indicator lit; clear it too.
+	workflow.publicationStatus = undefined;
+};
+
+const onWorkflowPublished = async (data: { id: string }) => {
+	const workflow: WorkflowListItem | undefined = workflowsAndFolders.value.find(
+		(w): w is WorkflowListItem => w.id === data.id,
+	);
+	if (!workflow) return;
+
+	// Refresh the item so activeVersionId reflects the newly published version.
+	// Publication status updates separately via the publication-status push.
+	const updated = await workflowsListStore.fetchWorkflow(data.id).catch(() => null);
+	if (!updated) return;
+	workflow.activeVersionId = updated.activeVersionId ?? null;
 };
 
 const getFolderListItem = (folderId: string): FolderListItem | undefined => {
@@ -1712,18 +1819,7 @@ const createFolder = async (
 	const projectId = currentBreadcrumbsProject.value?.id;
 	if (!projectId) return;
 
-	const promptResponsePromise = message.prompt(
-		i18n.baseText('folders.add.to.parent.message', { interpolate: { parent: parent.name } }),
-		{
-			confirmButtonText: i18n.baseText('generic.create'),
-			cancelButtonText: i18n.baseText('generic.cancel'),
-			inputValidator: folderHelpers.validateFolderName,
-			customClass: 'add-folder-modal',
-		},
-	);
-	const promptResponse = await promptResponsePromise;
-	if (promptResponse.action === MODAL_CONFIRM) {
-		const folderName = promptResponse.value;
+	uiStore.openCreateFolderModal(parent.name, async (folderName) => {
 		try {
 			const newFolder = await foldersStore.createFolder(
 				folderName,
@@ -1751,7 +1847,8 @@ const createFolder = async (
 				},
 				type: 'success',
 			});
-			telemetry.track('User created folder', {
+			telemetry.track(TELEMETRY_EVENT.PLATFORM.USER_CREATED_FOLDER, {
+				resource_type: 'workflow',
 				folder_id: newFolder.id,
 			});
 			if (options.openAfterCreate) {
@@ -1786,7 +1883,7 @@ const createFolder = async (
 		} catch (error) {
 			toast.showError(error, i18n.baseText('folders.create.error.title'));
 		}
-	}
+	});
 };
 
 const renameFolder = async (folderId: string) => {
@@ -1815,7 +1912,8 @@ const renameFolder = async (folderId: string) => {
 				type: 'success',
 			});
 			await fetchWorkflows();
-			telemetry.track('User renamed folder', {
+			telemetry.track(TELEMETRY_EVENT.PLATFORM.USER_RENAMED_FOLDER, {
+				resource_type: 'workflow',
 				folder_id: folderId,
 			});
 		} catch (error) {
@@ -2100,7 +2198,8 @@ const onWorkflowMoved = async (payload: WorkflowListEventMap['workflow-moved']) 
 			},
 			type: 'success',
 		});
-		telemetry.track('User moved content', {
+		telemetry.track(TELEMETRY_EVENT.PLATFORM.USER_MOVED_CONTENT, {
+			resource_type: 'workflow',
 			workflow_id: payload.workflow.id,
 			source_folder_id: payload.workflow.oldParentId,
 			destination_folder_id: payload.newParent.id,
@@ -2124,11 +2223,7 @@ const onCreateWorkflowClick = () => {
 
 const renameInput = useTemplateRef('renameInput');
 function onNameToggle() {
-	setTimeout(() => {
-		if (renameInput.value?.forceFocus) {
-			renameInput.value.forceFocus();
-		}
-	}, 0);
+	renameInput.value?.forceFocus();
 }
 
 const onNameSubmit = async (name: string) => {
@@ -2169,7 +2264,8 @@ const onNameSubmit = async (name: string) => {
 				}),
 				type: 'success',
 			});
-			telemetry.track('User renamed folder', {
+			telemetry.track(TELEMETRY_EVENT.PLATFORM.USER_RENAMED_FOLDER, {
+				resource_type: 'workflow',
 				folder_id: currentFolder.value.id,
 			});
 		} catch (error) {
@@ -2181,8 +2277,12 @@ const onNameSubmit = async (name: string) => {
 </script>
 
 <template>
+	<div
+		v-if="trialIntroModalStore.shouldSuppressTrialBackground"
+		data-test-id="trial-intro-background-placeholder"
+	/>
 	<ResourcesListLoadingState
-		v-if="deferChromeForOnboarding"
+		v-else-if="deferChromeForOnboarding"
 		data-test-id="workflows-onboarding-loading"
 	/>
 	<EmptyStateLayout v-else-if="shouldUseSimplifiedLayout" @click:add="addWorkflow" />
@@ -2223,31 +2323,14 @@ const onNameSubmit = async (name: string) => {
 				/>
 			</ProjectHeader>
 		</template>
-		<template v-if="showRegisteredCommunityCTA" #add-button>
-			<N8nTooltip placement="top">
-				<template #content>
-					<span>
-						{{
-							currentParentName
-								? i18n.baseText('folders.add.to.parent.message', {
-										interpolate: { parent: currentParentName },
-									})
-								: i18n.baseText('folders.add.here.message')
-						}}
-					</span>
-				</template>
-				<N8nButton
-					variant="outline"
-					size="medium"
-					iconOnly
-					icon="folder-plus"
-					:aria-label="i18n.baseText('workflows.addFolder')"
-					data-test-id="add-folder-button"
-					@click="createFolderInCurrent"
-				/>
-			</N8nTooltip>
-		</template>
 		<template #callout>
+			<WontExecuteCallout
+				v-if="showWontExecuteCallout"
+				:count="workflowsListStore.totalWorkflowCount"
+				:causes="filters.executionBlockedBy"
+				:class="$style['easy-ai-workflow-callout']"
+				@clear="onClearWontExecuteFilter"
+			/>
 			<N8nCallout
 				v-if="showAIStarterCollectionCallout"
 				theme="secondary"
@@ -2258,7 +2341,7 @@ const onNameSubmit = async (name: string) => {
 				<template #trailingContent>
 					<div :class="$style['callout-trailing-content']">
 						<N8nButton
-							variant="subtle"
+							variant="outline"
 							data-test-id="easy-ai-button"
 							size="small"
 							@click="createAIStarterWorkflows('callout')"
@@ -2296,7 +2379,7 @@ const onNameSubmit = async (name: string) => {
 				<template #trailingContent>
 					<div :class="$style['callout-trailing-content']">
 						<N8nButton
-							variant="subtle"
+							variant="outline"
 							data-test-id="easy-ai-button"
 							size="small"
 							@click="handleCreateReadyToRunWorkflows('callout')"
@@ -2428,7 +2511,6 @@ const onNameSubmit = async (name: string) => {
 					:data-resourcename="(data as WorkflowResource).name"
 					:show-ownership-badge="showCardsBadge"
 					:are-folders-enabled="settingsStore.isFoldersFeatureEnabled"
-					:are-tags-enabled="settingsStore.areTagsEnabled"
 					:is-mcp-enabled="mcpEnabled"
 					:is-mcp-module-active="mcpModuleActive"
 					:can-manage-instance-mcp="canManageInstanceMcp"
@@ -2440,6 +2522,7 @@ const onNameSubmit = async (name: string) => {
 					@workflow:moved="fetchWorkflows"
 					@workflow:duplicated="fetchWorkflows"
 					@workflow:unpublished="onWorkflowUnpublished"
+					@workflow:published="onWorkflowPublished"
 					@workflow:active-toggle="onWorkflowActiveToggle"
 					@action:move-to-folder="moveWorkflowToFolder"
 					@mouseenter="isDragging ? folderHelpers.resetDropTarget() : {}"
@@ -2453,11 +2536,7 @@ const onNameSubmit = async (name: string) => {
 				resource-type="workflows"
 			/>
 			<div v-else>
-				<div v-if="showRecommendedTemplatesInline" :class="$style.templatesContainer">
-					<RecommendedTemplatesSection />
-				</div>
 				<ResourcesListEmptyState
-					v-else
 					resource-key="workflows"
 					:button-disabled="readOnlyEnv || !projectPermissions.workflow.create"
 					:disabled-tooltip-text="
@@ -2470,7 +2549,7 @@ const onNameSubmit = async (name: string) => {
 			</div>
 		</template>
 		<template #filters="{ setKeyValue }">
-			<div v-if="settingsStore.areTagsEnabled" class="mb-s">
+			<div class="mb-s">
 				<N8nInputLabel
 					:label="i18n.baseText('workflows.filters.tags')"
 					:bold="false"
@@ -2516,6 +2595,12 @@ const onNameSubmit = async (name: string) => {
 					@update:model-value="setKeyValue('showArchived', $event)"
 				/>
 			</div>
+			<div v-if="typeAvailabilityPoliciesStore.isEnabled" class="mb-s">
+				<WontExecuteFilter
+					:model-value="filters.executionBlockedBy"
+					@update:model-value="setKeyValue('executionBlockedBy', $event)"
+				/>
+			</div>
 		</template>
 		<template #postamble>
 			<!-- Empty states for shared section and folders -->
@@ -2535,7 +2620,7 @@ const onNameSubmit = async (name: string) => {
 					:personal-project="personalProject"
 					resource-type="workflows"
 				/>
-				<N8nActionBox
+				<N8nEmptyState
 					v-else-if="currentFolder"
 					data-test-id="empty-folder-action-box"
 					:heading="
@@ -2554,10 +2639,10 @@ const onNameSubmit = async (name: string) => {
 								? i18n.baseText('readOnlyEnv.cantAdd.workflow')
 								: i18n.baseText('generic.missing.permissions')
 						}}
-					</template></N8nActionBox
+					</template></N8nEmptyState
 				>
 				<ResourcesListEmptyState
-					v-else-if="showArchivedOnlyHint && !showRecommendedTemplatesInline"
+					v-else-if="showArchivedOnlyHint"
 					resource-key="workflows"
 					:button-disabled="readOnlyEnv || !projectPermissions.workflow.create"
 					:disabled-tooltip-text="
@@ -2566,26 +2651,12 @@ const onNameSubmit = async (name: string) => {
 					@click:button="addWorkflow"
 				/>
 			</div>
-			<div
-				v-if="showRecommendedTemplatesInline && showArchivedOnlyHint"
-				:class="$style.templatesContainer"
-			>
-				<RecommendedTemplatesSection />
-			</div>
 		</template>
 	</ResourcesListLayout>
 </template>
 
 <style lang="scss" module>
-.templatesContainer {
-	display: flex;
-	justify-content: center;
-	width: 100%;
-
-	> section {
-		margin-top: var(--spacing--2xl);
-	}
-}
+@use '@/app/css/variables' as *;
 
 .easy-ai-workflow-callout {
 	// Make the callout padding in line with workflow cards
@@ -2653,21 +2724,5 @@ const onNameSubmit = async (name: string) => {
 
 .pointer-disabled {
 	pointer-events: none;
-}
-</style>
-
-<style lang="scss">
-.add-folder-modal {
-	width: 500px;
-	padding-bottom: 0;
-	.el-message-box__message {
-		font-size: var(--font-size--xl);
-	}
-	.el-message-box__btns {
-		padding: 0 var(--spacing--lg) var(--spacing--lg);
-	}
-	.el-message-box__content {
-		padding: var(--spacing--lg);
-	}
 }
 </style>

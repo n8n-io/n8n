@@ -41,11 +41,35 @@ export interface ExecutorTaskStore {
 	/**
 	 * Atomically claim up to `batchSize` due tasks of the given types: mark them
 	 * `running`, owned by `host`, with a lease of `leaseMs` and a bumped epoch.
+	 *
+	 * A job's `concurrencyLimit` caps how many of its tasks run at once. Extra tasks
+	 * stay `pending`.
 	 */
 	claimDueTasks(batch: ClaimDueTasksBatch): Promise<ClaimedTask[]>;
 
-	/** Record that a claimed task actually began executing (sets `startedAt`). */
-	markStarted(claim: ClaimedTaskRef): Promise<number>;
+	/**
+	 * Pre-dispatch mutex: atomically claim the sole right to run this occurrence's
+	 * handler for this lease and refresh the lease (`leaseExpiresAt = now + leaseMs`)
+	 * for the execution window. Returns rows affected: 1 for the single winner, 0 when
+	 * the row was deleted, reclaimed, or already dispatched on this lease. 0 means do
+	 * not run the handler. This is the executor's at-most-once-execute-per-lease guard.
+	 */
+	beginDispatch(claim: ClaimedTaskRef, leaseMs: number): Promise<number>;
+
+	/**
+	 * Extend the lease of a claim whose handler is still running.
+	 *
+	 * @param {ClaimedTaskRef} claim the claim to renew
+	 * @param {number} expiresInMs the new lease expiry, in milliseconds from the store's now
+	 * @returns {Promise<boolean>} `true` when the lease was extended, `false` when the claim is gone
+	 */
+	renewLease(claim: ClaimedTaskRef, expiresInMs: number): Promise<boolean>;
+
+	/**
+	 * Stamp the effect-boundary marker (`dispatchedAt`) once the handler reports its
+	 * effect handed off. Guarded on the claim; 0 rows affected is a benign no-op.
+	 */
+	markDispatched(claim: ClaimedTaskRef): Promise<number>;
 
 	/** Terminal success. */
 	completeTask(claim: ClaimedTaskRef): Promise<number>;

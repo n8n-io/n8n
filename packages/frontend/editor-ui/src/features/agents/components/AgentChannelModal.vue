@@ -1,58 +1,80 @@
 <script setup lang="ts">
+import type {
+	AgentApproval,
+	AgentConfigValidationIssue,
+	AgentTaskDto,
+	ChatIntegrationDescriptor,
+} from '@n8n/api-types';
+import { AGENT_TASK_NAME_MAX_LENGTH, N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
+import { useToast } from '@n8n/composables/useToast';
+import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
+import { useI18n, type BaseTextKey } from '@n8n/i18n';
+import { computed, onUnmounted, ref, watch } from 'vue';
+
 import {
-	N8nButton,
-	N8nIconButton,
-	N8nDialog,
-	N8nDialogFooter,
-	N8nDialogHeader,
-	N8nDialogTitle,
-	N8nIcon,
-	N8nText,
-} from '@n8n/design-system';
-import type { IconName } from '@n8n/design-system/components/N8nIcon/icons';
-import { useI18n } from '@n8n/i18n';
-import { computed, ref, watch } from 'vue';
+	agentChannelPlatforms,
+	createAgentChannelRuntime,
+	getAgentChannelPlatform,
+} from '../channels/registry';
+import { useN8nChatChannel } from '../channels/n8nChat/useN8nChatChannel';
+import type {
+	AgentChannelRestart,
+	AgentChannelRuntime,
+	AgentChannelView,
+	AgentChannelViewExpose,
+} from '../channels/types';
 import { useAgentChannelSetup } from '../composables/useAgentChannelSetup';
+import { useAgentChannelRemoval } from '../composables/useAgentChannelRemoval';
 import { useAgentIntegrationStatus } from '../composables/useAgentIntegrationStatus';
 import { useAgentIntegrationsCatalog } from '../composables/useAgentIntegrationsCatalog';
-import AgentChannelListItem from './AgentChannelListItem.vue';
-import AgentChannelSlackSetup from './AgentChannelSlackSetup.vue';
-import AgentChannelLinearSetup from './AgentChannelLinearSetup.vue';
-import AgentChannelTelegramSetup from './AgentChannelTelegramSetup.vue';
+import { useAgentTelemetry } from '../composables/useAgentTelemetry';
+import AgentChannelApprovalSetting from './AgentChannelApprovalSetting.vue';
+import AgentChannelCard from './AgentChannelCard.vue';
+import AgentTaskForm from './AgentTaskForm.vue';
+import AgentTestButton from './AgentTestButton.vue';
+import AgentModalMultiStep from './modals/AgentModalMultiStep.vue';
+import { AGENT_SCHEDULE_VIEW_TYPE } from '../constants';
 
-export type ChannelView =
-	| 'list'
-	| 'slack_setup'
-	| 'slack_edit'
-	| 'linear_setup'
-	| 'linear_edit'
-	| 'telegram_setup'
-	| 'telegram_edit';
+export type ChannelView = AgentChannelView;
 
 interface Props {
 	open: boolean;
 	agentId: string;
 	projectId: string;
 	view: ChannelView;
-	connectedChannels: string[];
-	isPublished: boolean;
-	/**
-	 * Force creating a new credential in the setup flow (hides the existing-credential
-	 * picker). Used by the AIA channel-setup HITL so a new agent gets its own credential.
-	 */
-	forceNewCredential?: boolean;
-	/**
-	 * Restrict the modal to the simple, guided per-channel setup — used when the
-	 * modal is opened from the AI-assistant-embedded agent preview (artifact mode).
-	 * Forces a new credential and skips the advanced list/edit UI: any request to
-	 * edit a connected channel is redirected to the simple setup view instead.
-	 */
+	disabled?: boolean;
+	isPublished?: boolean;
 	simpleSetup?: boolean;
+	stacked?: boolean;
+	/** Restricts the picker when a caller supports only some platforms. */
+	channelTypes?: readonly string[];
+	ensureAgentPersisted?: () => Promise<void>;
+	/** n8n Chat's saved description, seeded into its view when opened. */
+	savedDescription?: string;
+	/** Persists n8n Chat's description. It skips the request when nothing changed. */
+	saveDescription?: (description: string) => Promise<void>;
+	/** Shows the schedule row and the schedule views. */
+	showSchedule?: boolean;
+	/** The task that the schedule edit view shows. */
+	task?: AgentTaskDto | null;
+	/** The saved enabled state of `task`. */
+	taskEnabled?: boolean;
+	isRunnable?: boolean;
+	validationIssues?: AgentConfigValidationIssue[];
+	previewDisabledReason?: string;
 }
 
 const props = withDefaults(defineProps<Props>(), {
-	forceNewCredential: false,
+	disabled: false,
+	isPublished: false,
 	simpleSetup: false,
+	ensureAgentPersisted: undefined,
+	showSchedule: false,
+	task: null,
+	taskEnabled: true,
+	isRunnable: false,
+	validationIssues: () => [],
+	previewDisabledReason: undefined,
 });
 
 const emit = defineEmits<{
@@ -61,59 +83,142 @@ const emit = defineEmits<{
 	'channel-connected': [channelType: string];
 	'channel-disconnected': [channelType: string];
 	'agent-changed': [];
+	'tasks-changed': [];
+	'preview-task': [instructions: string];
 }>();
 
 const i18n = useI18n();
+const toast = useToast();
+const agentTelemetry = useAgentTelemetry();
 const { catalog, ensureLoaded } = useAgentIntegrationsCatalog();
+const integrationStatus = useAgentIntegrationStatus(props.projectId, props.agentId);
 const {
 	fetchStatus,
+	n8nChatPublishedEnabled,
 	connectedCredentials,
 	integrationSettings,
+	integrationApproval,
 	loadingMap,
 	errorMessages,
 	errorIsConflict,
+	runtimeErrors,
 	isConnected: isIntegrationConnected,
+	isConfigured: isIntegrationConfigured,
+	hasRuntimeError,
 	connect,
-	disconnect,
-} = useAgentIntegrationStatus(props.projectId, props.agentId);
+	clearError: clearIntegrationError,
+} = integrationStatus;
 
-// In simple-setup mode there is no advanced edit UI, so any request to edit a
-// connected channel is redirected to its (simple) setup view instead.
-function normalizeView(view: ChannelView): ChannelView {
-	if (props.simpleSetup && view.endsWith('_edit')) {
-		return view.replace('_edit', '_setup') as ChannelView;
-	}
-	return view;
+const currentView = ref<ChannelView>(props.view);
+const openedFromList = ref(props.view === 'list');
+const viewSession = ref(0);
+const credentialIdAtEditOpen = ref('');
+const channelActionInFlight = ref(false);
+const saveAttempted = ref(false);
+
+/**
+ * A setup whose remaining steps happen outside n8n writes several times and
+ * reaches no single terminal step, so the first successful write is the
+ * completion. Later writes must not report it again: each one would re-run the
+ * `trigger-added` telemetry and the channel reload on the agent page.
+ */
+const connectReported = ref(false);
+
+function channelTypeFromView(view: ChannelView): string | null {
+	if (view === 'list') return null;
+	return view.replace(/_(setup|edit)$/, '');
 }
 
-const currentView = ref<ChannelView>(normalizeView(props.view));
-
-watch(
-	() => props.view,
-	(newView) => {
-		currentView.value = normalizeView(newView);
-	},
-);
+function captureConnectedCredential(channelType: string | null) {
+	credentialIdAtEditOpen.value = channelType ? (connectedCredentials.value[channelType] ?? '') : '';
+}
 
 watch(currentView, (newView) => {
 	emit('update:view', newView);
 });
 
 const selectedChannelType = computed(() => {
-	if (currentView.value === 'list') return null;
-	return currentView.value.split('_')[0];
+	return channelTypeFromView(currentView.value);
 });
 
 const isSetupMode = computed(() => currentView.value.endsWith('_setup'));
 const isEditMode = computed(() => currentView.value.endsWith('_edit'));
+const isN8nChatSelected = computed(() => selectedChannelType.value === N8N_CHAT_INTEGRATION_TYPE);
+const isScheduleSelected = computed(
+	() => props.showSchedule && selectedChannelType.value === AGENT_SCHEDULE_VIEW_TYPE,
+);
+
+const scheduleIntegration = computed<ChatIntegrationDescriptor>(() => ({
+	type: AGENT_SCHEDULE_VIEW_TYPE,
+	label: i18n.baseText('agents.builder.tasks.title'),
+	icon: 'clock',
+	credentialTypes: [],
+}));
+const taskFormRef = ref<InstanceType<typeof AgentTaskForm>>();
+const taskName = ref('');
+/** The task the schedule view shows. Setup always starts a new task. */
+const scheduleTask = computed(() => (isEditMode.value ? props.task : null));
+const taskBusy = computed(
+	() => taskFormRef.value?.saving === true || taskFormRef.value?.deleting === true,
+);
+
+const { withN8nChat } = useN8nChatChannel();
+const channelList = computed(() =>
+	withN8nChat(catalog.value ?? []).filter(
+		(channel) => !props.channelTypes || props.channelTypes.includes(channel.type),
+	),
+);
+const removeChannelLabel = computed(() => i18n.baseText('generic.disconnect'));
+const n8nChatSaveLabel = computed(() =>
+	i18n.baseText(isSetupMode.value ? 'generic.connect' : 'generic.save'),
+);
 
 const currentIntegration = computed(() => {
 	if (!selectedChannelType.value) return null;
-	return catalog.value?.find((i) => i.type === selectedChannelType.value) ?? null;
+	return channelList.value.find((i) => i.type === selectedChannelType.value) ?? null;
 });
 
+/** The channel whose setup view is on screen, so the close event fires once per start. */
+let trackedSetupType: string | null = null;
+
+function endSetupTracking(completed: boolean) {
+	if (!trackedSetupType) return;
+	agentTelemetry.trackClosedChannelSetup({
+		agentId: props.agentId,
+		channelType: trackedSetupType,
+		completed,
+	});
+	trackedSetupType = null;
+}
+
+watch(
+	// The template renders the setup view only once the catalog knows the channel.
+	() =>
+		props.open && isSetupMode.value && currentIntegration.value ? selectedChannelType.value : null,
+	(channelType) => {
+		if (channelType === trackedSetupType) return;
+		endSetupTracking(false);
+		if (!channelType) return;
+		trackedSetupType = channelType;
+		agentTelemetry.trackStartedChannelSetup({ agentId: props.agentId, channelType });
+	},
+	{ immediate: true },
+);
+
+onUnmounted(() => endSetupTracking(false));
+
+function trackSetupFailure(channelType: string, stage: 'persist' | 'before_save' | 'connect') {
+	// Only setup feeds the funnel; a failed save from the edit view is not part of it.
+	if (!isSetupMode.value) return;
+	agentTelemetry.trackFailedToConnectChannel({
+		agentId: props.agentId,
+		channelType,
+		stage,
+		conflict: stage === 'connect' && (errorIsConflict.value[channelType] ?? false),
+	});
+}
+
 const {
-	channelSetupRef,
 	selectedCredentials,
 	credentialsLoading,
 	credentialPermissions,
@@ -123,56 +228,174 @@ const {
 	loadChannelState: loadSharedChannelState,
 	createCredential,
 	editCredential,
-	setupSlackApp: runSlackAppSetup,
 } = useAgentChannelSetup({
 	projectId: () => props.projectId,
-	agentId: () => props.agentId,
 	currentIntegration,
 	connectedCredentials,
 	fetchStatus,
-	isIntegrationConnected,
 });
 
-const showFooterActions = computed(
-	() =>
-		isEditMode.value && selectedChannelType.value !== null && selectedChannelType.value !== 'slack',
+watch(
+	() => {
+		const type = selectedChannelType.value;
+		return {
+			type,
+			credentialId: type ? selectedCredentials.value[type] : undefined,
+		};
+	},
+	(current, previous) => {
+		if (
+			current.type &&
+			current.type === previous.type &&
+			current.credentialId !== previous.credentialId
+		) {
+			clearIntegrationError(current.type);
+		}
+	},
 );
 
-// Simple-setup mode always creates a fresh credential — mirrors the AIA
-// channel-setup HITL card so the artifact preview gets the same guided flow.
-const effectiveForceNewCredential = computed(() => props.forceNewCredential || props.simpleSetup);
+const projectIdRef = computed(() => props.projectId);
+const agentIdRef = computed(() => props.agentId);
+const runtimes: Record<string, AgentChannelRuntime> = Object.fromEntries(
+	Object.values(agentChannelPlatforms).map((platform) => [
+		platform.type,
+		createAgentChannelRuntime(platform, {
+			projectId: projectIdRef,
+			agentId: agentIdRef,
+			selectedCredentialId: computed(() => getChannelCredentialId(platform.type)),
+			credentialModalOpen,
+			fetchStatus,
+			isConnected: isIntegrationConnected,
+			isConfigured: isIntegrationConfigured,
+			ensureAgentPersisted: props.ensureAgentPersisted,
+		}),
+	]),
+);
+const fallbackRuntime = createAgentChannelRuntime(getAgentChannelPlatform('unknown'), {
+	projectId: projectIdRef,
+	agentId: agentIdRef,
+	selectedCredentialId: ref(''),
+	credentialModalOpen,
+	fetchStatus,
+	isConnected: isIntegrationConnected,
+	isConfigured: isIntegrationConfigured,
+	ensureAgentPersisted: props.ensureAgentPersisted,
+});
+const runtimeFor = (type: string): AgentChannelRuntime => runtimes[type] ?? fallbackRuntime;
+const currentPlatform = computed(() =>
+	getAgentChannelPlatform(selectedChannelType.value ?? 'unknown'),
+);
+const currentRuntime = computed(() => runtimeFor(selectedChannelType.value ?? 'unknown'));
+const channelViewRef = ref<AgentChannelViewExpose>();
+/** Pending approval edit for the channel being edited, seeded from what is saved. */
+const channelApproval = ref<AgentApproval | undefined>();
+const channelApprovalValid = ref(true);
+const approvableActions = computed(() => currentIntegration.value?.approvableActions ?? []);
+const channelViewLoading = computed(() => channelViewRef.value?.loading === true);
+/**
+ * Persisting the Agent and setting the channel up are one action from here: the
+ * modal opens before the Agent row exists, so guarding on the connect request
+ * alone leaves the whole `ensureAgentPersisted` await open to a second submit.
+ */
+const actionInFlight = computed(
+	() =>
+		channelActionInFlight.value ||
+		taskBusy.value ||
+		removingChannel.value ||
+		channelViewLoading.value ||
+		(selectedChannelType.value ? isLoading(selectedChannelType.value) : false),
+);
+const listLoading = computed(
+	() => actionInFlight.value || Object.values(runtimes).some((runtime) => runtime.loading.value),
+);
+const {
+	pendingDisconnect,
+	disconnectConfirmationComponent,
+	removing: removingChannel,
+	requestDisconnect,
+	confirmDisconnect,
+} = useAgentChannelRemoval({
+	projectId: () => props.projectId,
+	agentId: () => props.agentId,
+	isPublished: () => props.isPublished,
+	disabled: () => props.disabled || channelActionInFlight.value || channelViewLoading.value,
+	status: integrationStatus,
+	runtimeFor,
+	onRemoved: (channelType, { restartWith }) => {
+		if (!isIntegrationConfigured(channelType)) emit('channel-disconnected', channelType);
+		emit('agent-changed');
+		if (restartWith) restartSetup(channelType, restartWith);
+		else completeAndClose();
+	},
+});
+
+const headerContentDisabled = computed(
+	() => currentRuntime.value.loading.value || actionInFlight.value,
+);
+const headerContentComponent = computed(() => {
+	if (isSetupMode.value) {
+		return currentPlatform.value.headerContent?.setupModal;
+	}
+	if (isEditMode.value) {
+		return currentPlatform.value.headerContent?.editModal;
+	}
+	return undefined;
+});
+function prepareChannelEdit(channelType: string | null) {
+	captureConnectedCredential(channelType);
+	channelApproval.value = channelType ? integrationApproval.value[channelType] : undefined;
+	if (!channelType) return;
+	clearIntegrationError(channelType);
+	if (credentialIdAtEditOpen.value) {
+		selectedCredentials.value[channelType] = credentialIdAtEditOpen.value;
+	}
+}
+
+watch(
+	() => props.view,
+	(newView) => {
+		currentView.value = newView;
+		prepareChannelEdit(newView.endsWith('_edit') ? channelTypeFromView(newView) : null);
+	},
+);
+
+// n8n Chat's setup view also needs a footer ("Make available"), unlike every
+// other channel's setup, which connects straight from its own view.
+const setupCanFinish = computed(
+	() => isSetupMode.value && channelViewRef.value?.canFinish === true,
+);
+const showFooterActions = computed(
+	() =>
+		selectedChannelType.value !== null &&
+		(isScheduleSelected.value ||
+			isEditMode.value ||
+			(isSetupMode.value && isN8nChatSelected.value)),
+);
 
 const currentChannelCredentialId = computed(() =>
 	getChannelCredentialId(selectedChannelType.value),
 );
-
-const canSaveChannelConfig = computed(() => {
-	const validationError = channelSetupRef.value?.validationError;
-	return (
-		selectedChannelType.value !== null &&
-		currentChannelCredentialId.value.length > 0 &&
-		!validationError
-	);
-});
-
-// Backend integration descriptors ship icon names that may include legacy
-// aliases; N8nIcon resolves them at runtime but the static IconName union
-// doesn't enumerate them.
-function toIconName(icon: string): IconName {
-	return icon as IconName;
-}
-
+/** A channel view can say that the channel runs without a credential. */
+const credentialMissing = computed(
+	() => channelViewRef.value?.credentialRequired !== false && !currentChannelCredentialId.value,
+);
 const headerText = computed(() => {
 	const isListMode = currentView.value === 'list';
 	const channel = selectedChannelType.value;
+	if (isScheduleSelected.value) return taskName.value;
 	if (channel && !isListMode) {
-		return channel;
+		return currentIntegration.value?.label ?? channel;
 	}
-	return i18n.baseText('agents.channels.modal.title');
+	return i18n.baseText('agents.builder.addTrigger.modal.title');
 });
+const currentStep = computed(() => (currentView.value === 'list' ? 'list' : 'configure'));
 
 function isConnected(channelType: string): boolean {
-	return props.connectedChannels.includes(channelType) || isIntegrationConnected(channelType);
+	return isIntegrationConnected(channelType);
+}
+
+function isConfigured(channelType: string): boolean {
+	return isIntegrationConfigured(channelType);
 }
 
 function isLoading(channelType: string): boolean {
@@ -183,81 +406,308 @@ function hasError(channelType: string): boolean {
 	return (errorMessages.value[channelType] ?? '').length > 0;
 }
 
-const CONNECTED_TEXT_KEYS = {
-	telegram: 'agents.builder.addTrigger.connectedText.telegram',
-	linear: 'agents.builder.addTrigger.connectedText.linear',
-} as const;
-
 function integrationConnectedText(channelType: string): string {
-	const key = CONNECTED_TEXT_KEYS[channelType as keyof typeof CONNECTED_TEXT_KEYS];
-	return key ? i18n.baseText(key) : '';
+	if (!isIntegrationConnected(channelType)) return '';
+	return (
+		getAgentChannelPlatform(channelType).getConnectedDescription?.({
+			text: (key) => i18n.baseText(key),
+		}) ?? ''
+	);
 }
 
-function goToSetup(channelType: string) {
-	currentView.value = `${channelType}_setup` as ChannelView;
+function connectAction(channelType: string) {
+	return getAgentChannelPlatform(channelType).getConnectAction(
+		{ text: (key) => i18n.baseText(key) },
+		runtimeFor(channelType),
+	);
 }
 
-function goToEdit(channelType: string) {
-	currentView.value = normalizeView(`${channelType}_edit` as ChannelView);
-}
-
-function goBackToList() {
-	currentView.value = 'list';
-}
-
-function handleListDisconnect(channelType: string) {
-	void handleDisconnected(channelType);
-}
-
-function closeModal() {
-	emit('update:open', false);
-}
-
-async function saveChannelConfig() {
-	const channelType = selectedChannelType.value;
-	const credentialId = currentChannelCredentialId.value;
-	if (!channelType || !credentialId) return;
-	if (channelSetupRef.value?.validationError) return;
-
-	await connect(channelType, credentialId, channelSetupRef.value?.currentSettings);
-	emit('channel-connected', channelType);
-	emit('agent-changed');
-	closeModal();
-}
-
-async function setupSlackApp(appConfigurationToken: string): Promise<boolean> {
-	return await runSlackAppSetup(appConfigurationToken, () => {
-		emit('channel-connected', 'slack');
-		emit('agent-changed');
-		closeModal();
+function listCardContent(channelType: string) {
+	return getAgentChannelPlatform(channelType).getListDescription?.({
+		text: (key) => i18n.baseText(key),
 	});
 }
 
-async function handleDisconnected(channelType: string) {
-	const credentialId = connectedCredentials.value[channelType];
-	if (!credentialId) return;
-
-	await disconnect(channelType, credentialId);
-	emit('channel-disconnected', channelType);
-	emit('agent-changed');
+function goToSetup(channelType: string) {
+	clearIntegrationError(channelType);
+	openedFromList.value = true;
+	saveAttempted.value = false;
+	connectReported.value = false;
+	currentView.value = `${channelType}_setup`;
 }
 
-async function disconnectSlackApp() {
-	await handleDisconnected('slack');
-	closeModal();
+function goToEdit(channelType: string) {
+	prepareChannelEdit(channelType);
+	openedFromList.value = true;
+	saveAttempted.value = false;
+	connectReported.value = false;
+	currentView.value = `${channelType}_edit`;
+}
+
+function goBackToList() {
+	if (actionInFlight.value) return;
+	prepareChannelEdit(null);
+	saveAttempted.value = false;
+	connectReported.value = false;
+	currentView.value = 'list';
+}
+
+/**
+ * Close once a flow has finished its own work. Separate from `closeModal`
+ * because a platform reports `connected` from inside its setup flow, while that
+ * flow still counts as in flight — the user-facing guard would refuse to close.
+ */
+function completeAndClose() {
+	emit('update:open', false);
+}
+
+/**
+ * Done is the save for a setup that never ran one. The routes that bind the
+ * credential themselves emit `persist`; a step already finished when the setup
+ * reopened does not, so closing on Done left the channel unbound and absent
+ * from the agent. Staying open on a failure keeps the reason on screen.
+ */
+async function finishSetup() {
+	if (!setupCanFinish.value) return completeAndClose();
+	if (await writeChannelConfig()) completeAndClose();
+}
+
+function handleModalOpenUpdate(isOpen: boolean) {
+	if (!isOpen && actionInFlight.value) return;
+	emit('update:open', isOpen);
+}
+
+// Only block outside-close while the teleported credential modal is open.
+function handleInteractOutside(event: Event) {
+	if (credentialModalOpen.value) event.preventDefault();
+}
+
+async function persistAgent(): Promise<boolean> {
+	try {
+		await props.ensureAgentPersisted?.();
+		return true;
+	} catch (error) {
+		// Needs a toast — unlike `connect`, this step has no inline error surface.
+		toast.showError(error, i18n.baseText('agents.channels.modal.saveChannelError'));
+		return false;
+	}
+}
+
+/**
+ * The platform's own pre-save step (Slack managed settings). Only some of its
+ * failures render inline in the view, so a rejection is reported here rather
+ * than closing the modal on settings that were never saved.
+ */
+async function runBeforeSave(): Promise<boolean> {
+	try {
+		await channelViewRef.value?.beforeSave?.();
+		return true;
+	} catch (error) {
+		toast.showError(error, i18n.baseText('agents.channels.modal.saveChannelError'));
+		return false;
+	}
+}
+
+/**
+ * Writes the channel config and reports whether it landed. Separate from
+ * closing, because a setup whose remaining steps happen outside n8n writes
+ * what it has and leaves the dialog open.
+ */
+async function writeChannelConfig(): Promise<boolean> {
+	if (actionInFlight.value) return false;
+	saveAttempted.value = true;
+	const channelType = selectedChannelType.value;
+	// The lookup falls back to the connected credential. A channel that needs none
+	// (an API channel switched to none) must keep a cleared selection empty.
+	const credentialId =
+		channelType && channelViewRef.value?.credentialRequired === false
+			? (selectedCredentials.value[channelType] ?? '')
+			: currentChannelCredentialId.value;
+	if (!channelType || credentialMissing.value) return false;
+	if (channelViewRef.value?.validationError) return false;
+	if (!channelApprovalValid.value) return false;
+
+	// Swapping the credential of a configured channel is one request: the
+	// backend brings the new channel up, swaps both entries in a single write,
+	// and only then releases the old one. The old credential can be '' for a
+	// channel that runs without one.
+	const credentialIdToReplace =
+		isEditMode.value && isConfigured(channelType) && credentialIdAtEditOpen.value !== credentialId
+			? credentialIdAtEditOpen.value
+			: undefined;
+
+	channelActionInFlight.value = true;
+	try {
+		if (!(await persistAgent())) {
+			trackSetupFailure(channelType, 'persist');
+			return false;
+		}
+		if (!(await runBeforeSave())) {
+			trackSetupFailure(channelType, 'before_save');
+			return false;
+		}
+		await connect(channelType, credentialId, channelViewRef.value?.currentSettings, {
+			...(credentialIdToReplace !== undefined
+				? { replaces: { credentialId: credentialIdToReplace } }
+				: {}),
+			// Only the edit view shows the approval control, so only it may carry one.
+			...(isEditMode.value && channelApproval.value ? { approval: channelApproval.value } : {}),
+		});
+		await channelViewRef.value?.afterSave?.();
+	} catch {
+		// Only `connect` is left to throw here, and `useAgentIntegrationStatus`
+		// exposes that failure to the setup view.
+		trackSetupFailure(channelType, 'connect');
+		return false;
+	} finally {
+		channelActionInFlight.value = false;
+	}
+
+	emit('agent-changed');
+	reportConnected(channelType);
+	return true;
+}
+
+async function saveChannelConfig() {
+	if (!(await writeChannelConfig())) return;
+	const channelType = selectedChannelType.value;
+	// Through `finishConnect`, so one place decides whether a connect closes the
+	// modal. The report it makes first has already happened and is one-shot.
+	if (channelType) finishConnect(channelType);
+}
+
+function reportConnected(channelType: string) {
+	if (connectReported.value) return;
+	connectReported.value = true;
+	endSetupTracking(true);
+	emit('channel-connected', channelType);
+}
+
+function finishConnect(channelType: string) {
+	reportConnected(channelType);
+	// A view that drives steps of its own past the connect closes itself, by
+	// emitting `done`.
+	if (!channelViewRef.value?.keepOpenAfterConnect) completeAndClose();
+}
+
+/** Same shape as `persistAgent`: reports its own failure and returns whether it saved. */
+async function persistDescription(description: string): Promise<boolean> {
+	try {
+		await props.saveDescription?.(description);
+		return true;
+	} catch (error) {
+		toast.showError(error, i18n.baseText('agents.channels.modal.saveChannelError'));
+		return false;
+	}
+}
+
+/**
+ * n8n Chat has no credential and no per-platform view logic, so it saves
+ * separately rather than bending `saveChannelConfig` to a channel that skips
+ * most of what that function does (credentials, `beforeSave`, approval).
+ */
+async function saveN8nChat() {
+	if (actionInFlight.value) return;
+	// Read the view before any await: it can unmount while a request runs.
+	const description = channelViewRef.value?.description;
+	if (description === undefined) return;
+	const settingUp = isSetupMode.value;
+	channelActionInFlight.value = true;
+	try {
+		if (!(await persistAgent())) {
+			trackSetupFailure(N8N_CHAT_INTEGRATION_TYPE, 'persist');
+			return;
+		}
+		if (!(await persistDescription(description))) return;
+		if (settingUp) {
+			await connect(N8N_CHAT_INTEGRATION_TYPE, '');
+		}
+	} catch (error) {
+		// Only `connect` is left to throw here. The n8n Chat view shows no inline
+		// error, so the failure goes to a toast.
+		toast.showError(error, i18n.baseText('agents.channels.modal.saveChannelError'));
+		trackSetupFailure(N8N_CHAT_INTEGRATION_TYPE, 'connect');
+		return;
+	} finally {
+		channelActionInFlight.value = false;
+	}
+
+	emit('agent-changed');
+	if (settingUp) {
+		finishConnect(N8N_CHAT_INTEGRATION_TYPE);
+		return;
+	}
+	completeAndClose();
+}
+
+function handlePlatformConnected() {
+	const channelType = selectedChannelType.value;
+	if (!channelType) return;
+	emit('agent-changed');
+	finishConnect(channelType);
+}
+
+function removeCurrentChannel(restartWith?: AgentChannelRestart) {
+	const channelType = selectedChannelType.value;
+	if (!channelType) return;
+	void requestDisconnect(
+		channelType,
+		credentialIdAtEditOpen.value || connectedCredentials.value[channelType] || '',
+		restartWith,
+	);
+}
+
+function restartSetup(channelType: string, restart: AgentChannelRestart) {
+	runtimeFor(channelType).reset?.(restart);
+	prepareChannelEdit(null);
+	selectedCredentials.value[channelType] = restart.credentialId;
+	viewSession.value += 1;
+	goToSetup(channelType);
+}
+
+async function saveTask() {
+	if (!(await taskFormRef.value?.save())) return;
+	emit('tasks-changed');
+	completeAndClose();
+}
+
+async function removeTask() {
+	if (!(await taskFormRef.value?.remove())) return;
+	emit('tasks-changed');
+	completeAndClose();
+}
+
+function previewTask() {
+	const objective = taskFormRef.value?.previewObjective();
+	if (!objective || props.previewDisabledReason) return;
+	completeAndClose();
+	emit('preview-task', objective);
 }
 
 async function loadChannelState() {
 	const integrations = await ensureLoaded(props.projectId).catch(() => catalog.value ?? []);
-	await loadSharedChannelState(integrations);
+	await Promise.all([
+		// n8n Chat is not in the catalog, but its status must refresh too.
+		loadSharedChannelState(withN8nChat(integrations)),
+		...integrations.map(({ type }) => runtimeFor(type).load()),
+	]);
+	if (isEditMode.value) {
+		prepareChannelEdit(selectedChannelType.value);
+	}
 }
 
 watch(
 	() => props.open,
 	(isOpen) => {
 		if (isOpen) {
+			viewSession.value += 1;
 			void loadChannelState();
-			currentView.value = normalizeView(props.view);
+			openedFromList.value = props.view === 'list';
+			saveAttempted.value = false;
+			connectReported.value = false;
+			currentView.value = props.view;
+		} else {
+			captureConnectedCredential(null);
 		}
 	},
 	{ immediate: true },
@@ -265,277 +715,254 @@ watch(
 </script>
 
 <template>
-	<N8nDialog
+	<AgentModalMultiStep
 		:open="open"
-		size="2xlarge"
+		:stacked="stacked"
+		:step="currentStep"
+		:title="headerText"
+		:editable-title="isScheduleSelected"
+		:title-placeholder="
+			isScheduleSelected ? i18n.baseText('agents.builder.tasks.name.placeholder') : ''
+		"
+		:title-max-length="AGENT_TASK_NAME_MAX_LENGTH"
+		:title-error="isScheduleSelected ? (taskFormRef?.visibleNameError ?? '') : ''"
+		:show-back="currentView !== 'list' && openedFromList"
+		:show-footer="showFooterActions"
+		:show-cancel="!isN8nChatSelected"
+		:busy="actionInFlight"
 		:trap-focus="!credentialModalOpen"
 		:disable-outside-pointer-events="!credentialModalOpen"
-		@interact-outside="(e) => e.preventDefault()"
-		@update:open="$emit('update:open', $event)"
+		@interact-outside="handleInteractOutside"
+		@update:open="handleModalOpenUpdate"
+		@update:title="taskName = $event"
+		@back="goBackToList"
 	>
-		<N8nDialogHeader :class="$style.customHeader">
-			<Transition name="channel-header-fade" mode="out-in">
-				<div v-if="currentView === 'list'" key="list" :class="$style.headerContent">
-					<div :class="$style.headerTitle">
-						<N8nDialogTitle>{{ headerText }}</N8nDialogTitle>
-					</div>
-				</div>
-				<div v-else :key="currentView" :class="$style.headerContent">
-					<N8nIconButton
-						variant="ghost"
-						size="small"
-						icon-size="medium"
-						icon="arrow-left"
-						:class="$style.backButton"
-						@click="goBackToList"
+		<template #headerActions>
+			<component
+				:is="headerContentComponent"
+				v-if="headerContentComponent"
+				:runtime="currentRuntime"
+				:disabled="headerContentDisabled"
+			/>
+		</template>
+
+		<div data-testid="agent-channel-modal" :class="$style.container">
+			<div v-show="currentView === 'list'" key="list" :class="$style.listView">
+				<ul :class="$style.channelList">
+					<AgentChannelCard
+						v-for="integration in channelList"
+						:key="integration.type"
+						:integration="integration"
+						:description="listCardContent(integration.type)?.description"
+						:requirement="listCardContent(integration.type)?.requirement"
+						:configured="isConfigured(integration.type)"
+						:connected="isConnected(integration.type)"
+						:not-running="hasRuntimeError(integration.type)"
+						:runtime-error="runtimeErrors[integration.type]"
+						:loading="listLoading"
+						:connect-action="connectAction(integration.type)"
+						@setup="goToSetup"
+						@edit="goToEdit"
+					/>
+					<AgentChannelCard
+						v-if="showSchedule"
+						:integration="scheduleIntegration"
+						:description="i18n.baseText('agents.builder.tasks.description')"
+						:configured="false"
+						:connected="false"
+						:loading="listLoading"
+						:connect-action="{ label: i18n.baseText('generic.add') }"
+						data-testid="agent-channel-schedule-row"
+						@setup="goToSetup"
+					/>
+				</ul>
+			</div>
+
+			<div v-if="isScheduleSelected" :class="$style.editView">
+				<AgentTaskForm
+					:key="`${currentView}-${viewSession}-${scheduleTask?.id ?? 'new'}`"
+					ref="taskFormRef"
+					v-model:name="taskName"
+					:project-id="projectId"
+					:agent-id="agentId"
+					:task="scheduleTask"
+					:is-published="isPublished"
+					:enabled="isEditMode ? taskEnabled : true"
+					:ensure-agent-persisted="ensureAgentPersisted"
+				/>
+			</div>
+
+			<div
+				v-if="currentView !== 'list' && currentIntegration"
+				:key="`${isSetupMode ? 'setup' : 'edit'}-${currentView}`"
+				:class="isSetupMode ? $style.setupView : $style.editView"
+			>
+				<component
+					:is="isSetupMode ? currentPlatform.setupComponent : currentPlatform.editComponent"
+					v-bind="isN8nChatSelected ? { availableInChat: n8nChatPublishedEnabled } : {}"
+					:key="viewSession"
+					ref="channelViewRef"
+					v-model="selectedCredentials[currentIntegration.type]"
+					:mode="isSetupMode ? 'setup' : 'edit'"
+					:integration="currentIntegration"
+					:credentials="getCredentials(currentIntegration.type)"
+					:credential-permissions="credentialPermissions"
+					:credentials-loading="credentialsLoading"
+					:loading="isLoading(currentIntegration.type)"
+					:connected="isConfigured(currentIntegration.type)"
+					:connected-description="integrationConnectedText(currentIntegration.type)"
+					:error-message="
+						hasError(currentIntegration.type) ? errorMessages[currentIntegration.type] : ''
+					"
+					:error-is-conflict="errorIsConflict[currentIntegration.type]"
+					:saved-settings="integrationSettings[currentIntegration.type]"
+					:saved-credential-id="connectedCredentials[currentIntegration.type] ?? ''"
+					:is-published="isPublished"
+					:agent-name="agentId"
+					:project-id="projectId"
+					:agent-id="agentId"
+					:ensure-agent-persisted="ensureAgentPersisted"
+					:persist-channel="writeChannelConfig"
+					:force-new-credential="false"
+					:simple-setup="simpleSetup"
+					:runtime="currentRuntime"
+					:saved-description="isN8nChatSelected ? savedDescription : undefined"
+					@create="createCredential"
+					@edit="editCredential"
+					@connect="saveChannelConfig"
+					@persist="writeChannelConfig"
+					@connected="handlePlatformConnected"
+					@done="finishSetup"
+					@restart="removeCurrentChannel"
+				>
+					<template
+						v-if="isEditMode && currentIntegration.type === 'slack' && approvableActions.length > 0"
+						#additionalSettings
 					>
-						<template #icon>
-							<N8nIcon icon="arrow-left" size="small" />
-						</template>
-					</N8nIconButton>
-					<div :class="$style.headerTitle">
-						<N8nIcon
-							v-if="currentIntegration?.icon"
-							:icon="toIconName(currentIntegration.icon)"
-							size="large"
+						<AgentChannelApprovalSetting
+							v-model="channelApproval"
+							:actions="approvableActions"
+							@update:valid="channelApprovalValid = $event"
 						/>
-						<N8nDialogTitle>{{ headerText }}</N8nDialogTitle>
-					</div>
-				</div>
-			</Transition>
-		</N8nDialogHeader>
+					</template>
+				</component>
+				<N8nText
+					v-if="saveAttempted && credentialMissing"
+					size="small"
+					color="danger"
+					data-testid="agent-channel-credential-required"
+				>
+					{{ i18n.baseText('agents.channels.modal.credentialRequired' as BaseTextKey) }}
+				</N8nText>
 
-		<div :class="$style.container">
-			<Transition name="channel-view-fade" mode="out-in">
-				<div v-if="currentView === 'list'" key="list" :class="$style.listView">
-					<ul :class="$style.channelList">
-						<AgentChannelListItem
-							v-for="integration in catalog"
-							:key="integration.type"
-							:integration="integration"
-							:connected="isConnected(integration.type)"
-							@setup="goToSetup"
-							@edit="goToEdit"
-							@disconnect="handleListDisconnect"
-						/>
-					</ul>
-				</div>
-
-				<div v-else-if="isSetupMode" :key="`setup-${currentView}`" :class="$style.setupView">
-					<AgentChannelSlackSetup
-						v-if="selectedChannelType === 'slack'"
-						ref="channelSetupRef"
-						v-model="selectedCredentials.slack"
-						mode="setup"
-						:connected="isConnected('slack')"
-						:is-published="isPublished"
-						:setup-slack-app="setupSlackApp"
-						:project-id="projectId"
-						:agent-id="agentId"
-						:integration="currentIntegration ?? undefined"
-						:credentials="getCredentials('slack')"
-						:credential-permissions="credentialPermissions"
-						:credentials-loading="credentialsLoading"
-						:loading="isLoading('slack')"
-						:error-message="hasError('slack') ? errorMessages.slack : ''"
-						:error-is-conflict="errorIsConflict.slack"
-						:force-new-credential="effectiveForceNewCredential"
-						:setup-mode="simpleSetup ? 'simple' : 'advanced'"
-						@create="createCredential"
-						@edit="editCredential"
-						@connect="saveChannelConfig"
-					/>
-					<AgentChannelLinearSetup
-						v-else-if="currentIntegration?.type === 'linear'"
-						ref="channelSetupRef"
-						v-model="selectedCredentials[currentIntegration.type]"
-						mode="setup"
-						:integration="currentIntegration"
-						:credentials="getCredentials(currentIntegration.type)"
-						:credential-permissions="credentialPermissions"
-						:credentials-loading="credentialsLoading"
-						:loading="isLoading(currentIntegration.type)"
-						:connected="isConnected(currentIntegration.type)"
-						:connected-description="integrationConnectedText(currentIntegration.type)"
-						:error-message="
-							hasError(currentIntegration.type) ? errorMessages[currentIntegration.type] : ''
-						"
-						:error-is-conflict="errorIsConflict[currentIntegration.type]"
-						:saved-settings="integrationSettings[currentIntegration.type]"
-						:is-published="isPublished"
-						:agent-name="agentId"
-						:project-id="projectId"
-						:agent-id="agentId"
-						:force-new-credential="effectiveForceNewCredential"
-						@create="createCredential"
-						@edit="editCredential"
-						@connect="saveChannelConfig"
-					/>
-					<AgentChannelTelegramSetup
-						v-else-if="currentIntegration?.type === 'telegram'"
-						ref="channelSetupRef"
-						v-model="selectedCredentials[currentIntegration.type]"
-						mode="setup"
-						:integration="currentIntegration"
-						:credentials="getCredentials(currentIntegration.type)"
-						:credential-permissions="credentialPermissions"
-						:credentials-loading="credentialsLoading"
-						:loading="isLoading(currentIntegration.type)"
-						:connected="isConnected(currentIntegration.type)"
-						:connected-description="integrationConnectedText(currentIntegration.type)"
-						:error-message="
-							hasError(currentIntegration.type) ? errorMessages[currentIntegration.type] : ''
-						"
-						:error-is-conflict="errorIsConflict[currentIntegration.type]"
-						:saved-settings="integrationSettings[currentIntegration.type]"
-						:is-published="isPublished"
-						:agent-name="agentId"
-						:project-id="projectId"
-						:agent-id="agentId"
-						:force-new-credential="effectiveForceNewCredential"
-						@create="createCredential"
-						@edit="editCredential"
-						@connect="saveChannelConfig"
-					/>
-				</div>
-
-				<div v-else-if="isEditMode" :key="`edit-${currentView}`" :class="$style.editView">
-					<AgentChannelSlackSetup
-						v-if="currentIntegration?.type === 'slack'"
-						ref="channelSetupRef"
-						v-model="selectedCredentials.slack"
-						mode="edit"
-						:connected="isConnected('slack')"
-						:is-published="isPublished"
-						:disabled="isLoading('slack')"
-						:disconnect-slack-app="disconnectSlackApp"
-						:integration="currentIntegration"
-						:credentials="getCredentials('slack')"
-						:credential-permissions="credentialPermissions"
-						:connected-credential-id="connectedCredentials.slack ?? ''"
-						:credentials-loading="credentialsLoading"
-						:loading="isLoading('slack')"
-						:error-message="hasError('slack') ? errorMessages.slack : ''"
-						:error-is-conflict="errorIsConflict.slack"
-						@create="createCredential"
-						@edit="editCredential"
-						@connect="saveChannelConfig"
-					/>
-					<AgentChannelLinearSetup
-						v-else-if="currentIntegration?.type === 'linear'"
-						ref="channelSetupRef"
-						v-model="selectedCredentials[currentIntegration.type]"
-						mode="edit"
-						:integration="currentIntegration"
-						:credentials="getCredentials(currentIntegration.type)"
-						:credential-permissions="credentialPermissions"
-						:credentials-loading="credentialsLoading"
-						:loading="isLoading(currentIntegration.type)"
-						:connected="isConnected(currentIntegration.type)"
-						:connected-description="integrationConnectedText(currentIntegration.type)"
-						:error-message="
-							hasError(currentIntegration.type) ? errorMessages[currentIntegration.type] : ''
-						"
-						:error-is-conflict="errorIsConflict[currentIntegration.type]"
-						:saved-settings="integrationSettings[currentIntegration.type]"
-						:agent-name="agentId"
-						:project-id="projectId"
-						:agent-id="agentId"
-						@create="createCredential"
-						@edit="editCredential"
-					/>
-					<AgentChannelTelegramSetup
-						v-else-if="currentIntegration?.type === 'telegram'"
-						ref="channelSetupRef"
-						v-model="selectedCredentials[currentIntegration.type]"
-						mode="edit"
-						:integration="currentIntegration"
-						:credentials="getCredentials(currentIntegration.type)"
-						:credential-permissions="credentialPermissions"
-						:credentials-loading="credentialsLoading"
-						:loading="isLoading(currentIntegration.type)"
-						:connected="isConnected(currentIntegration.type)"
-						:connected-description="integrationConnectedText(currentIntegration.type)"
-						:error-message="
-							hasError(currentIntegration.type) ? errorMessages[currentIntegration.type] : ''
-						"
-						:error-is-conflict="errorIsConflict[currentIntegration.type]"
-						:saved-settings="integrationSettings[currentIntegration.type]"
-						:agent-name="agentId"
-						:project-id="projectId"
-						:agent-id="agentId"
-						@create="createCredential"
-						@edit="editCredential"
-					/>
-					<N8nText v-else size="small" color="text-light">
-						{{
-							i18n.baseText('agents.channels.modal.editPlaceholder', {
-								interpolate: { channel: selectedChannelType ?? '' },
-							})
-						}}
-					</N8nText>
-				</div>
-			</Transition>
+				<AgentChannelApprovalSetting
+					v-if="isEditMode && currentIntegration.type !== 'slack' && approvableActions.length > 0"
+					v-model="channelApproval"
+					:actions="approvableActions"
+					@update:valid="channelApprovalValid = $event"
+				/>
+			</div>
 		</div>
 
-		<Transition name="channel-footer-fade">
-			<N8nDialogFooter v-if="showFooterActions" :class="$style.customFooter">
-				<div :class="$style.footer">
-					<N8nButton variant="ghost" size="medium" @click="closeModal">
-						{{ i18n.baseText('generic.cancel') }}
-					</N8nButton>
-					<N8nButton
-						variant="solid"
-						size="medium"
-						:disabled="!canSaveChannelConfig"
-						data-testid="agent-channel-save-channel-config"
-						@click="saveChannelConfig"
-					>
-						{{ i18n.baseText('generic.save') }}
-					</N8nButton>
-				</div>
-			</N8nDialogFooter>
-		</Transition>
-	</N8nDialog>
+		<template v-if="isScheduleSelected && isEditMode" #footerLeft>
+			<N8nButton
+				variant="ghost"
+				size="medium"
+				:loading="taskFormRef?.deleting"
+				:disabled="disabled || actionInFlight"
+				data-testid="agent-task-delete"
+				@click="removeTask"
+			>
+				<template #icon><N8nIcon icon="trash-2" :size="16" /></template>
+				{{ i18n.baseText('agents.builder.tasks.delete') }}
+			</N8nButton>
+		</template>
+		<template v-else-if="showFooterActions && isEditMode && !isScheduleSelected" #footerLeft>
+			<N8nButton
+				variant="ghost"
+				size="medium"
+				:loading="selectedChannelType ? isLoading(selectedChannelType) : false"
+				:disabled="disabled || actionInFlight || !selectedChannelType"
+				data-testid="agent-channel-remove-channel"
+				@click="removeCurrentChannel()"
+			>
+				<template #icon><N8nIcon icon="trash-2" :size="16" /></template>
+				{{ removeChannelLabel }}
+			</N8nButton>
+		</template>
+		<template v-if="isScheduleSelected" #footerBeforeCancel>
+			<AgentTestButton
+				:disabled-reason="previewDisabledReason"
+				:is-runnable="isRunnable"
+				:validation-issues="validationIssues"
+				variant="ghost"
+				test-id="agent-task-preview"
+				@open-preview="previewTask"
+			/>
+		</template>
+		<template v-if="showFooterActions" #footerActions>
+			<N8nButton
+				v-if="isScheduleSelected"
+				variant="solid"
+				size="medium"
+				:loading="taskFormRef?.saving"
+				:disabled="actionInFlight"
+				data-testid="agent-task-save"
+				@click="saveTask"
+			>
+				{{ i18n.baseText('generic.save') }}
+			</N8nButton>
+			<template v-else-if="isN8nChatSelected">
+				<N8nButton
+					variant="ghost"
+					size="medium"
+					:disabled="actionInFlight"
+					data-testid="agent-channel-cancel"
+					@click="handleModalOpenUpdate(false)"
+				>
+					{{ i18n.baseText('generic.cancel') }}
+				</N8nButton>
+				<N8nButton
+					variant="solid"
+					size="medium"
+					:loading="actionInFlight"
+					:disabled="actionInFlight"
+					data-testid="agent-channel-save-channel-config"
+					@click="saveN8nChat"
+				>
+					{{ n8nChatSaveLabel }}
+				</N8nButton>
+			</template>
+			<N8nButton
+				v-else
+				variant="solid"
+				size="medium"
+				:loading="actionInFlight"
+				:disabled="!channelApprovalValid || actionInFlight"
+				data-testid="agent-channel-save-channel-config"
+				@click="saveChannelConfig"
+			>
+				{{ channelViewRef?.saveLabel || i18n.baseText('generic.save') }}
+			</N8nButton>
+		</template>
+		<component
+			:is="disconnectConfirmationComponent"
+			v-if="pendingDisconnect && disconnectConfirmationComponent"
+			:open="true"
+			:loading="removingChannel"
+			@cancel="pendingDisconnect = null"
+			@confirm="confirmDisconnect"
+		/>
+	</AgentModalMultiStep>
 </template>
 
 <style module lang="scss">
-@use '@n8n/design-system/css/mixins/motion';
+@use '@n8n/design-system/css/mixins/mixins' as scrollbar-mixins;
 
 .container {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--md);
-	min-height: var(--height--5xl);
-	aspect-ratio: 4/3;
-	overflow-y: auto;
-	scrollbar-width: thin;
-	margin-bottom: calc(var(--spacing--lg) * -1);
-	scrollbar-color: transparent transparent;
-}
-
-.customHeader {
-	flex-direction: row;
-	align-items: center;
-	gap: var(--spacing--md);
-	padding-inline: var(--spacing--lg);
-	padding-bottom: var(--spacing--md);
-	height: var(--height--2xl);
-	border-bottom: var(--border);
-	margin-inline: calc(var(--spacing--lg) * -1);
-}
-
-.headerContent {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--md);
-}
-
-.headerTitle {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-	text-transform: capitalize;
 }
 
 .listView {
@@ -544,9 +971,15 @@ watch(
 }
 
 .channelList {
-	display: flex;
-	flex-direction: column;
-	padding-block: var(--spacing--xs);
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+	align-items: stretch;
+	gap: var(--spacing--xs);
+	padding-bottom: var(--spacing--xs);
+	max-height: min(60dvh, calc(var(--height--5xl) * 5));
+	overflow-y: auto;
+
+	@include scrollbar-mixins.scroll-bar;
 }
 
 .setupView,
@@ -554,49 +987,5 @@ watch(
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--md);
-	padding: var(--spacing--md) 0;
-}
-
-.customFooter {
-	position: absolute;
-	inset-inline: 0;
-	bottom: 0;
-	padding: var(--spacing--md) var(--spacing--lg);
-	border-top: var(--border);
-	background: light-dark(var(--color--neutral-white), var(--color--neutral-800));
-}
-
-.footer {
-	display: flex;
-	justify-content: flex-end;
-	gap: var(--spacing--xs);
-	height: var(--height--md);
-}
-
-:global(.channel-view-fade-enter-active) {
-	--animation--fade-in--duration: var(--duration--snappy);
-	--animation--fade-in--translate: 0;
-	@include motion.fade-in;
-}
-
-:global(.channel-view-fade-leave-active) {
-	--animation--fade-out--duration: var(--duration--snappy);
-
-	@include motion.fade-out;
-}
-
-:global(.channel-header-fade-enter-active),
-:global(.channel-footer-fade-enter-active) {
-	--animation--fade-in--duration: var(--duration--snappy);
-	--animation--fade-in--translate: 0;
-
-	@include motion.fade-in;
-}
-
-:global(.channel-header-fade-leave-active),
-:global(.channel-footer-fade-leave-active) {
-	--animation--fade-out--duration: var(--duration--snappy);
-
-	@include motion.fade-out;
 }
 </style>

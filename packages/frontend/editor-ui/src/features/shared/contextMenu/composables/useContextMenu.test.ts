@@ -23,11 +23,19 @@ import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/
 import { useUIStore } from '@/app/stores/ui.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useFocusedNodesStore } from '@/features/ai/assistant/focusedNodes.store';
+import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
 import {
 	useWorkflowDocumentStore,
 	createWorkflowDocumentId,
 	injectWorkflowDocumentStore,
 } from '@/app/stores/workflowDocument.store';
+
+const mockEmptyCanvasGroupsEnabled = vi.hoisted(() => ({ value: true }));
+
+vi.mock('@/features/workflows/canvas/composables/useEmptyCanvasGroupsFlag', () => ({
+	useEmptyCanvasGroupsFlag: () => mockEmptyCanvasGroupsEnabled,
+}));
 
 vi.mock('@/app/stores/workflowDocument.store', async (importOriginal) => ({
 	...(await importOriginal()),
@@ -38,17 +46,32 @@ vi.mock('@/app/stores/workflowDocument.store', async (importOriginal) => ({
 // unavailable in this non-component harness — stub it with a mutable holder.
 // undefined mirrors a host without a canvas (items stay enabled).
 const groupViewState = vi.hoisted(() => ({
-	current: undefined as { isGroupCollapsed: (groupId: string) => boolean } | undefined,
+	current: undefined as
+		| {
+				isGroupCollapsed: (groupId: string) => boolean;
+				isDescriptionVisible: (groupId: string) => boolean;
+		  }
+		| undefined,
 }));
 vi.mock('./contextMenuGroupView', async (importOriginal) => ({
 	...(await importOriginal<typeof import('./contextMenuGroupView')>()),
 	injectContextMenuGroupView: () => groupViewState.current,
 }));
 
-/** Fakes the canvas group view: the given group ids are collapsed, the rest expanded. */
-function fakeGroupView(collapsedGroupIds: string[] = []) {
+/**
+ * Fakes the canvas group view: the given group ids are collapsed, the rest
+ * expanded; `visibleDescriptionGroupIds` have their description pinned.
+ */
+function fakeGroupView(
+	collapsedGroupIds: string[] = [],
+	visibleDescriptionGroupIds: string[] = [],
+) {
 	const collapsed = new Set(collapsedGroupIds);
-	groupViewState.current = { isGroupCollapsed: (groupId) => collapsed.has(groupId) };
+	const visibleDescriptions = new Set(visibleDescriptionGroupIds);
+	groupViewState.current = {
+		isGroupCollapsed: (groupId) => collapsed.has(groupId),
+		isDescriptionVisible: (groupId) => visibleDescriptions.has(groupId),
+	};
 }
 
 // useContextMenuItems resolves per-editor host overrides via inject, which is
@@ -65,7 +88,6 @@ vi.mock('@/app/composables/useEditorContext', async () => {
 			aiAssistant: computed(() => editorContextFlags.aiAssistant),
 			aiBuilder: computed(() => editorContextFlags.aiBuilder),
 			instanceAi: computed(() => editorContextFlags.instanceAi),
-			askAi: computed(() => true),
 			readOnly: computed(() => false),
 			executionSuccessToasts: computed(() => true),
 			executionErrorToasts: computed(() => true),
@@ -79,6 +101,7 @@ import {
 	WEBHOOK_NODE_TYPE,
 	WORKFLOW_TOOL_LANGCHAIN_NODE_TYPE,
 } from 'n8n-workflow';
+import type { INodeTypeDescription } from 'n8n-workflow';
 
 const nodeFactory = (data: Partial<INodeUi> = {}): INodeUi => ({
 	id: faker.string.uuid(),
@@ -95,6 +118,7 @@ describe('useContextMenu', () => {
 	let uiStore: ReturnType<typeof useUIStore>;
 	let workflowsStore: ReturnType<typeof useWorkflowsStore>;
 	let workflowDocumentStore: ReturnType<typeof useWorkflowDocumentStore>;
+	let nodeTypesStore: ReturnType<typeof useNodeTypesStore>;
 	let focusedNodesStore: ReturnType<typeof useFocusedNodesStore>;
 	const nodes = [nodeFactory(), nodeFactory(), nodeFactory()];
 	const selectedNodes = nodes.slice(0, 2);
@@ -103,7 +127,9 @@ describe('useContextMenu', () => {
 	// `restoreMocks` restores spies before each test, so re-establish them per-test.
 	beforeEach(() => {
 		groupViewState.current = undefined;
+		mockEmptyCanvasGroupsEnabled.value = true;
 		setActivePinia(createPinia());
+		vi.spyOn(useNodeTypesStore(), 'isNodeTypeUnavailable').mockReturnValue(false);
 		sourceControlStore = useSourceControlStore();
 		vi.spyOn(sourceControlStore, 'preferences', 'get').mockReturnValue({
 			branchReadOnly: false,
@@ -121,12 +147,15 @@ describe('useContextMenu', () => {
 		workflowDocumentStore.setScopes(['workflow:update']);
 		vi.mocked(injectWorkflowDocumentStore).mockReturnValue(shallowRef(workflowDocumentStore));
 
+		nodeTypesStore = useNodeTypesStore();
+
 		vi.spyOn(NodeHelpers, 'getNodeInputs').mockReturnValue([]);
 		vi.spyOn(NodeHelpers, 'isExecutable').mockReturnValue(true);
 	});
 
 	afterEach(() => {
 		useContextMenu().close();
+		nodeTypesStore.nodeTypes = {};
 		vi.clearAllMocks();
 	});
 
@@ -154,6 +183,43 @@ describe('useContextMenu', () => {
 			open(mockEvent, { source: 'canvas', nodeIds: selectedNodes.map((n) => n.id) });
 
 			expect(actions.value.some((action) => action.id === 'focus_ai_on_selected')).toBe(false);
+		});
+
+		// Regression for ADO-5013: the focused-nodes experiment is cloud-only —
+		// the store-level gate (see focusedNodes.store.ts) turns the feature off
+		// on self-hosted instances even when AI is licensed and the experiment is on.
+		it('hides "Focus AI on selected" when the focused-nodes feature is off (e.g. self-hosted)', () => {
+			vi.spyOn(focusedNodesStore, 'isFeatureEnabled', 'get').mockReturnValue(false);
+
+			const { open, actions } = useContextMenu();
+			open(mockEvent, { source: 'canvas', nodeIds: selectedNodes.map((n) => n.id) });
+
+			expect(actions.value.some((action) => action.id === 'focus_ai_on_selected')).toBe(false);
+		});
+	});
+
+	describe('extract_sub_workflow gating', () => {
+		it('hides convert to sub-workflow when executeWorkflow is excluded', () => {
+			vi.spyOn(useNodeTypesStore(), 'isNodeTypeUnavailable').mockImplementation(
+				(type) => type === EXECUTE_WORKFLOW_NODE_TYPE,
+			);
+
+			const { open, actions } = useContextMenu();
+			open(mockEvent, { source: 'canvas', nodeIds: selectedNodes.map((n) => n.id) });
+
+			expect(actions.value.some((action) => action.id === 'extract_sub_workflow')).toBe(false);
+		});
+
+		it('hides convert to sub-workflow on a group target when executeWorkflow is excluded', () => {
+			vi.spyOn(useNodeTypesStore(), 'isNodeTypeUnavailable').mockImplementation(
+				(type) => type === EXECUTE_WORKFLOW_NODE_TYPE,
+			);
+			const group = workflowDocumentStore.createGroup([nodes[0].id, nodes[1].id], 'My group');
+
+			const { open, actions } = useContextMenu();
+			open(mockEvent, { source: 'group', groupId: group.id, nodeIds: group.nodeIds });
+
+			expect(actions.value.some((action) => action.id === 'extract_sub_workflow')).toBe(false);
 		});
 	});
 
@@ -206,9 +272,12 @@ describe('useContextMenu', () => {
 		});
 
 		it('shows "Group nodes" disabled in read-only mode', () => {
-			vi.spyOn(uiStore, 'isReadOnlyView', 'get').mockReturnValue(true);
 			const { open, actions } = useContextMenu();
-			open(mockEvent, { source: 'canvas', nodeIds: [nodes[0].id, nodes[1].id] });
+			open(mockEvent, {
+				source: 'canvas',
+				nodeIds: [nodes[0].id, nodes[1].id],
+				readOnly: true,
+			});
 
 			expect(actions.value.find((action) => action.id === 'group_nodes')?.disabled).toBe(true);
 		});
@@ -266,6 +335,38 @@ describe('useContextMenu', () => {
 				expect(ids).not.toContain(singleNodeAction);
 			}
 			expect(actions.value.find((action) => action.id === 'copy')?.label).toBe('Copy group');
+			expect(actions.value.find((action) => action.id === 'tidy_up')?.label).toBe(
+				'Tidy up selection',
+			);
+		});
+
+		it('hides ungroup and convert actions for an empty group', () => {
+			const anchor = nodeFactory({ parameters: { emptyGroupAnchor: true } });
+			workflowDocumentStore.setNodes([...nodes, anchor]);
+			const group = workflowDocumentStore.createGroup([anchor.id], 'Empty group');
+			const { open, actions } = useContextMenu();
+			open(mockEvent, { source: 'group', groupId: group.id, nodeIds: group.nodeIds });
+
+			const ids = actions.value.map((action) => action.id);
+			expect(ids).not.toContain('ungroup_nodes');
+			expect(ids).not.toContain('extract_sub_workflow');
+			expect(ids).toContain('rename_group');
+		});
+
+		it('refreshes the target to the anchor when the last real member is deleted', () => {
+			const anchor = nodeFactory({ parameters: { emptyGroupAnchor: true } });
+			workflowDocumentStore.setNodes([...nodes, anchor]);
+			const group = workflowDocumentStore.createGroup([nodes[0].id], 'Empty group');
+			const { open, actions, targetNodeIds } = useContextMenu();
+			open(mockEvent, { source: 'group', groupId: group.id, nodeIds: group.nodeIds });
+
+			workflowDocumentStore.replaceNodeInGroup(group.id, nodes[0].id, anchor.id);
+			workflowDocumentStore.setNodes([...nodes.slice(1), anchor]);
+
+			expect(targetNodeIds.value).toEqual([anchor.id]);
+			const ids = actions.value.map((action) => action.id);
+			expect(ids).not.toContain('ungroup_nodes');
+			expect(ids).not.toContain('extract_sub_workflow');
 		});
 
 		it('falls back to the group actions alone when no member node resolves', () => {
@@ -277,10 +378,14 @@ describe('useContextMenu', () => {
 		});
 
 		it('disables the mutating actions in read-only mode but keeps copy available', () => {
-			vi.spyOn(uiStore, 'isReadOnlyView', 'get').mockReturnValue(true);
 			const group = workflowDocumentStore.createGroup([nodes[0].id, nodes[1].id], 'My group');
 			const { open, actions } = useContextMenu();
-			open(mockEvent, { source: 'group', groupId: group.id, nodeIds: group.nodeIds });
+			open(mockEvent, {
+				source: 'group',
+				groupId: group.id,
+				nodeIds: group.nodeIds,
+				readOnly: true,
+			});
 
 			const byId = Object.fromEntries(actions.value.map((action) => [action.id, action]));
 			for (const mutating of [
@@ -314,6 +419,85 @@ describe('useContextMenu', () => {
 
 			expect(isOpen.value).toBe(true);
 			expect(targetGroupId.value).toBe(groupB.id);
+		});
+	});
+
+	describe('show/hide group description', () => {
+		// A group target gets a single-group action for its own description; the
+		// workflow-wide "all" action is reserved for the empty-canvas menu.
+		function openGroupMenuActionIds(groupId: string, nodeIds: string[]): string[] {
+			const { open, actions } = useContextMenu();
+			open(mockEvent, { source: 'group', groupId, nodeIds });
+			return actions.value.map((action) => action.id);
+		}
+
+		it('offers "show" when the collapsed group\'s description is hidden', () => {
+			const group = workflowDocumentStore.createGroup([nodes[0].id, nodes[1].id], 'G', {
+				description: 'Docs',
+			});
+			fakeGroupView([group.id], []); // collapsed, not pinned
+
+			const ids = openGroupMenuActionIds(group.id, group.nodeIds);
+
+			expect(ids).toContain('show_group_description');
+			expect(ids).not.toContain('hide_group_description');
+			// The workflow-wide action never appears on a group target.
+			expect(ids).not.toContain('show_all_group_descriptions');
+		});
+
+		it('offers "hide" when the collapsed group\'s description is displayed', () => {
+			const group = workflowDocumentStore.createGroup([nodes[0].id, nodes[1].id], 'G', {
+				description: 'Docs',
+			});
+			fakeGroupView([group.id], [group.id]); // collapsed, pinned
+
+			const ids = openGroupMenuActionIds(group.id, group.nodeIds);
+
+			expect(ids).toContain('hide_group_description');
+			expect(ids).not.toContain('show_group_description');
+			expect(ids).not.toContain('hide_all_group_descriptions');
+		});
+
+		it('targets only the group behind the menu, ignoring other groups', () => {
+			const groupA = workflowDocumentStore.createGroup([nodes[0].id], 'A', { description: 'Da' });
+			// Another described group exists but must not influence the single-group action.
+			workflowDocumentStore.createGroup([nodes[1].id], 'B', { description: 'Db' });
+			fakeGroupView([groupA.id], [groupA.id]); // A collapsed + pinned
+
+			const ids = openGroupMenuActionIds(groupA.id, groupA.nodeIds);
+
+			expect(ids).toContain('hide_group_description');
+			expect(ids).not.toContain('show_group_description');
+		});
+
+		it('offers nothing when the group has no description', () => {
+			const group = workflowDocumentStore.createGroup([nodes[0].id, nodes[1].id], 'G');
+			fakeGroupView([group.id], []);
+
+			const ids = openGroupMenuActionIds(group.id, group.nodeIds);
+
+			expect(ids).not.toContain('show_group_description');
+			expect(ids).not.toContain('hide_group_description');
+		});
+
+		it('offers nothing when the group is expanded', () => {
+			const group = workflowDocumentStore.createGroup([nodes[0].id], 'G', { description: 'Docs' });
+			fakeGroupView([], []); // expanded
+
+			const ids = openGroupMenuActionIds(group.id, group.nodeIds);
+
+			expect(ids).not.toContain('show_group_description');
+			expect(ids).not.toContain('hide_group_description');
+		});
+
+		it('offers nothing without a canvas group view', () => {
+			const group = workflowDocumentStore.createGroup([nodes[0].id], 'G', { description: 'Docs' });
+			// groupViewState.current stays undefined (host without a canvas)
+
+			const ids = openGroupMenuActionIds(group.id, group.nodeIds);
+
+			expect(ids).not.toContain('show_group_description');
+			expect(ids).not.toContain('hide_group_description');
 		});
 	});
 
@@ -364,6 +548,94 @@ describe('useContextMenu', () => {
 			const byId = Object.fromEntries(actions.value.map((action) => [action.id, action]));
 			expect(byId.add_node?.disabled).toBe(true);
 			expect(byId.add_sticky?.disabled).toBe(true);
+			expect(byId.paste?.disabled).toBe(true);
+		});
+
+		it('offers an enabled paste action in the empty-selection menu', () => {
+			const { open, actions } = useContextMenu();
+			open(mockEvent, { source: 'canvas', nodeIds: [] });
+
+			const paste = actions.value.find((action) => action.id === 'paste');
+			expect(paste?.disabled).toBe(false);
+		});
+
+		describe('with clipboard access', () => {
+			function mockClipboard(state: PermissionState, text: string) {
+				Object.defineProperty(window.navigator, 'permissions', {
+					value: { query: vi.fn().mockResolvedValue({ state }) },
+					configurable: true,
+				});
+				Object.defineProperty(window.navigator, 'clipboard', {
+					value: { readText: vi.fn().mockResolvedValue(text) },
+					configurable: true,
+				});
+			}
+
+			afterEach(() => {
+				Reflect.deleteProperty(window.navigator, 'permissions');
+				Reflect.deleteProperty(window.navigator, 'clipboard');
+			});
+
+			const pasteDisabled = (actions: ReturnType<typeof useContextMenu>['actions']) =>
+				actions.value.find((action) => action.id === 'paste')?.disabled;
+
+			it('disables paste when the clipboard has no workflow data', async () => {
+				mockClipboard('granted', 'just some text');
+				const { open, actions } = useContextMenu();
+				open(mockEvent, { source: 'canvas', nodeIds: [] });
+
+				await vi.waitFor(() => expect(pasteDisabled(actions)).toBe(true));
+			});
+
+			it('keeps paste enabled when the clipboard has workflow data', async () => {
+				mockClipboard('granted', JSON.stringify({ nodes: [], connections: {} }));
+				const { open, actions } = useContextMenu();
+				open(mockEvent, { source: 'canvas', nodeIds: [] });
+
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				expect(pasteDisabled(actions)).toBe(false);
+			});
+
+			it('ignores a clipboard result that arrives after the menu was reopened', async () => {
+				let resolveRead: (text: string) => void = () => {};
+				mockClipboard('granted', '');
+				vi.mocked(navigator.clipboard.readText)
+					.mockImplementationOnce(
+						async () => await new Promise<string>((resolve) => (resolveRead = resolve)),
+					)
+					.mockImplementationOnce(async () => await new Promise<string>(() => {}));
+				const { open, close, actions } = useContextMenu();
+
+				open(mockEvent, { source: 'canvas', nodeIds: [] });
+				close();
+				open(mockEvent, { source: 'canvas', nodeIds: [] });
+				// Let both permission checks finish so both reads have started
+				await vi.waitFor(() => expect(navigator.clipboard.readText).toHaveBeenCalledTimes(2));
+				resolveRead('just some text');
+
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				expect(pasteDisabled(actions)).toBe(false);
+			});
+
+			it('keeps paste enabled and does not read the clipboard without permission', async () => {
+				mockClipboard('prompt', 'just some text');
+				const { open, actions } = useContextMenu();
+				open(mockEvent, { source: 'canvas', nodeIds: [] });
+
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				expect(pasteDisabled(actions)).toBe(false);
+				expect(navigator.clipboard.readText).not.toHaveBeenCalled();
+			});
+		});
+
+		it('leaves out add sticky when the sticky note type is not loaded', () => {
+			vi.mocked(useNodeTypesStore().isNodeTypeUnavailable).mockImplementation(
+				(type) => type === STICKY_NODE_TYPE,
+			);
+			const { open, actions } = useContextMenu();
+			open(mockEvent, { source: 'canvas', nodeIds: [] });
+
+			expect(actions.value.some((action) => action.id === 'add_sticky')).toBe(false);
 		});
 
 		it('keeps the mutating actions enabled when the target is not read-only', () => {
@@ -390,10 +662,9 @@ describe('useContextMenu', () => {
 			// Collapse state is a view preference, not workflow data — read-only
 			// must not disable these. Without a canvas-provided group view
 			// (groupViewState stays undefined) both remain enabled.
-			vi.spyOn(uiStore, 'isReadOnlyView', 'get').mockReturnValue(true);
 			workflowDocumentStore.createGroup([nodes[0].id], 'My group');
 			const { open, actions } = useContextMenu();
-			open(mockEvent, { source: 'canvas', nodeIds: [] });
+			open(mockEvent, { source: 'canvas', nodeIds: [], readOnly: true });
 
 			const byId = Object.fromEntries(actions.value.map((action) => [action.id, action]));
 			expect(byId.expand_all_groups?.disabled).toBe(false);
@@ -434,6 +705,66 @@ describe('useContextMenu', () => {
 			const byId = Object.fromEntries(actions.value.map((action) => [action.id, action]));
 			expect(byId.expand_all_groups?.disabled).toBe(false);
 			expect(byId.collapse_all_groups?.disabled).toBe(false);
+		});
+	});
+
+	describe('show/hide all descriptions (empty selection menu)', () => {
+		function openPaneMenuActionIds(): string[] {
+			const { open, actions } = useContextMenu();
+			open(mockEvent, { source: 'canvas', nodeIds: [] });
+			return actions.value.map((action) => action.id);
+		}
+
+		it('offers "show all" from the empty-canvas menu when a description is hidden', () => {
+			workflowDocumentStore.createGroup([nodes[0].id], 'A', { description: 'Docs' });
+			fakeGroupView([], []); // nothing pinned
+
+			const ids = openPaneMenuActionIds();
+
+			expect(ids).toContain('show_all_group_descriptions');
+			expect(ids).not.toContain('hide_all_group_descriptions');
+		});
+
+		it('offers "hide all" from the empty-canvas menu when a description is shown', () => {
+			const group = workflowDocumentStore.createGroup([nodes[0].id], 'A', { description: 'Docs' });
+			fakeGroupView([], [group.id]); // pinned
+
+			const ids = openPaneMenuActionIds();
+
+			expect(ids).toContain('hide_all_group_descriptions');
+			expect(ids).not.toContain('show_all_group_descriptions');
+		});
+
+		it('places the descriptions action in the group-view section, not a new one', () => {
+			workflowDocumentStore.createGroup([nodes[0].id], 'A', { description: 'Docs' });
+			fakeGroupView([], []);
+
+			const { open, actions } = useContextMenu();
+			open(mockEvent, { source: 'canvas', nodeIds: [] });
+
+			const ids = actions.value.map((action) => action.id);
+			const byId = Object.fromEntries(actions.value.map((action) => [action.id, action]));
+
+			// Follows the expand/collapse-all-groups items without opening a new
+			// section, and sits before the selection items.
+			expect(ids.slice(ids.indexOf('expand_all_groups'))).toEqual([
+				'expand_all_groups',
+				'collapse_all_groups',
+				'show_all_group_descriptions',
+				'select_all',
+				'deselect_all',
+			]);
+			expect(byId.show_all_group_descriptions?.divided).toBeFalsy();
+		});
+
+		it('offers neither when no group has a description', () => {
+			workflowDocumentStore.createGroup([nodes[0].id], 'A');
+			fakeGroupView([], []);
+
+			const ids = openPaneMenuActionIds();
+
+			expect(ids).not.toContain('show_all_group_descriptions');
+			expect(ids).not.toContain('hide_all_group_descriptions');
 		});
 
 		it('does not add the actions to node selection menus', () => {
@@ -811,29 +1142,120 @@ describe('useContextMenu', () => {
 		expect(targetNodeIds.value).toEqual([node.id]);
 	});
 
+	describe('Deprecated node', () => {
+		it('should disable mutating actions when the node type is deprecated', () => {
+			const node = nodeFactory();
+			nodeTypesStore.nodeTypes = {
+				[node.type]: {
+					[node.typeVersion]: {
+						deprecated: true,
+						group: [],
+					} as Partial<INodeTypeDescription> as INodeTypeDescription,
+				},
+			};
+			vi.spyOn(workflowDocumentStore, 'getNodeById').mockReturnValue(node);
+
+			const { open, isOpen, actions, targetNodeIds } = useContextMenu();
+			open(mockEvent, { source: 'node-right-click', nodeId: node.id });
+
+			expect(isOpen.value).toBe(true);
+			expect(targetNodeIds.value).toEqual([node.id]);
+			for (const id of [
+				'extract_sub_workflow',
+				'toggle_activation',
+				'duplicate',
+				'execute',
+				'rename',
+			] as const) {
+				expect(actions.value.find((action) => action.id === id)?.disabled).toBe(true);
+			}
+			expect(actions.value.find((action) => action.id === 'delete')?.disabled).toBe(false);
+		});
+	});
+
 	describe('Read-only mode', () => {
 		it('should return the correct actions when right clicking a sticky', () => {
-			vi.spyOn(uiStore, 'isReadOnlyView', 'get').mockReturnValue(true);
 			workflowDocumentStore.setScopes(['workflow:read']);
 			const { open, isOpen, actions, targetNodeIds } = useContextMenu();
 			const sticky = nodeFactory({ type: STICKY_NODE_TYPE });
 			vi.spyOn(workflowDocumentStore, 'getNodeById').mockReturnValue(sticky);
-			open(mockEvent, { source: 'node-right-click', nodeId: sticky.id });
+			open(mockEvent, { source: 'node-right-click', nodeId: sticky.id, readOnly: true });
 
 			expect(isOpen.value).toBe(true);
 			expect(actions.value).toMatchSnapshot();
 			expect(targetNodeIds.value).toEqual([sticky.id]);
 		});
 		it('should return the correct actions when right clicking a Node', () => {
-			vi.spyOn(uiStore, 'isReadOnlyView', 'get').mockReturnValue(true);
 			const { open, isOpen, actions, targetNodeIds } = useContextMenu();
 			const node = nodeFactory();
 			vi.spyOn(workflowDocumentStore, 'getNodeById').mockReturnValue(node);
-			open(mockEvent, { source: 'node-right-click', nodeId: node.id });
+			open(mockEvent, { source: 'node-right-click', nodeId: node.id, readOnly: true });
 
 			expect(isOpen.value).toBe(true);
 			expect(actions.value).toMatchSnapshot();
 			expect(targetNodeIds.value).toEqual([node.id]);
+		});
+
+		// AST-2145: the Instance AI artifact embeds an editable canvas on its own
+		// route, which is not a workflow route.
+		it('keeps the mutating actions enabled on an editable canvas outside the workflow routes', () => {
+			vi.spyOn(uiStore, 'isReadOnlyView', 'get').mockReturnValue(true);
+			const node = nodeFactory();
+			nodeTypesStore.nodeTypes = {
+				[node.type]: {
+					[node.typeVersion]: {
+						name: node.type,
+						group: [],
+					} as Partial<INodeTypeDescription> as INodeTypeDescription,
+				},
+			};
+			vi.spyOn(workflowDocumentStore, 'getNodeById').mockReturnValue(node);
+			const { open, actions } = useContextMenu();
+			open(mockEvent, { source: 'node-right-click', nodeId: node.id, readOnly: false });
+
+			const byId = Object.fromEntries(actions.value.map((action) => [action.id, action]));
+			for (const id of ['toggle_activation', 'duplicate', 'rename', 'replace', 'delete']) {
+				expect(byId[id]?.disabled, id).toBe(false);
+			}
+		});
+	});
+
+	describe('restricted node type', () => {
+		const restrictedNode = nodeFactory({ type: 'n8n-nodes-base.slack' });
+
+		beforeEach(() => {
+			workflowDocumentStore.setNodes([...nodes, restrictedNode]);
+			const typeAvailabilityPoliciesStore = useTypeAvailabilityPoliciesStore();
+			vi.spyOn(typeAvailabilityPoliciesStore, 'getNodeTypeAvailability').mockImplementation(
+				(name) => ({ name, available: name !== restrictedNode.type }),
+			);
+		});
+
+		it('keeps replace, rename, open and copy available but blocks running, deactivating, pinning and duplicating', () => {
+			const { open, actions } = useContextMenu();
+			open(mockEvent, { source: 'node-right-click', nodeId: restrictedNode.id });
+
+			const byId = Object.fromEntries(actions.value.map((action) => [action.id, action]));
+			expect(byId.replace?.disabled).toBe(false);
+			expect(byId.rename?.disabled).toBe(false);
+			expect(byId.open).toBeDefined();
+			expect(byId.open?.disabled).toBeFalsy();
+			expect(byId.toggle_activation?.disabled).toBe(true);
+			expect(byId.execute?.disabled).toBe(true);
+			expect(byId.toggle_pin?.disabled).toBe(true);
+			expect(byId.copy?.disabled).toBeFalsy();
+			expect(byId.duplicate?.disabled).toBe(true);
+		});
+
+		it('blocks pinning and duplicating but allows copying a selection that contains a restricted node', () => {
+			const { open, actions } = useContextMenu();
+			open(mockEvent, { source: 'canvas', nodeIds: [nodes[0].id, restrictedNode.id] });
+
+			const byId = Object.fromEntries(actions.value.map((action) => [action.id, action]));
+			expect(byId.toggle_activation?.disabled).toBe(true);
+			expect(byId.toggle_pin?.disabled).toBe(true);
+			expect(byId.copy?.disabled).toBeFalsy();
+			expect(byId.duplicate?.disabled).toBe(true);
 		});
 	});
 });

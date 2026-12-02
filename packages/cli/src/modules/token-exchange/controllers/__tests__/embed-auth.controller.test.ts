@@ -1,12 +1,11 @@
 import { EmbedLoginBodyDto, EmbedLoginQueryDto } from '@n8n/api-types';
-import { GLOBAL_MEMBER_ROLE, type User } from '@n8n/db';
+import type { EventService, UrlService } from '@n8n/backend-services';
+import { GLOBAL_MEMBER_ROLE, type Person } from '@n8n/db';
 import type { Response } from 'express';
 import { mock } from 'vitest-mock-extended';
 
 import type { AuthService } from '@/auth/auth.service';
-import type { EventService } from '@/events/event.service';
 import type { AuthlessRequest } from '@/requests';
-import type { UrlService } from '@/services/url.service';
 
 import type { TokenExchangeService } from '../../services/token-exchange.service';
 import type { TokenExchangeConfig } from '../../token-exchange.config';
@@ -26,17 +25,18 @@ const controller = new EmbedAuthController(
 	eventService,
 );
 
-const mockUser = mock<User>({
+const mockPerson = mock<Person>({
 	id: '123',
 	email: 'user@example.com',
 	role: GLOBAL_MEMBER_ROLE,
 });
 
 const embedLoginResult = {
-	user: mockUser,
+	user: mockPerson,
 	subject: 'ext-sub-1',
 	issuer: 'https://issuer.example.com',
 	kid: 'key-id-1',
+	resolution: 'existing' as const,
 };
 
 describe('EmbedAuthController', () => {
@@ -73,6 +73,22 @@ describe('EmbedAuthController', () => {
 	});
 
 	describe('GET /auth/embed', () => {
+		it('should report a user linked by email as linked, not provisioned', async () => {
+			const req = mock<AuthlessRequest>({ browserId: 'browser-id-123', ip: '192.168.1.1' });
+			const res = mock<Response>();
+			tokenExchangeService.embedLogin.mockResolvedValue({
+				...embedLoginResult,
+				resolution: 'linked',
+			});
+
+			await controller.getLogin(req, res, new EmbedLoginQueryDto({ token: 'subject-token' }));
+
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'embed-login',
+				expect.objectContaining({ userId: '123', jitProvisioned: false, identityLinked: true }),
+			);
+		});
+
 		it('should login, issue cookie with embed overrides, emit audit event, and redirect', async () => {
 			const req = mock<AuthlessRequest>({ browserId: 'browser-id-123', ip: '192.168.1.1' });
 			const res = mock<Response>();
@@ -84,7 +100,7 @@ describe('EmbedAuthController', () => {
 			expect(tokenExchangeService.embedLogin).toHaveBeenCalledWith('subject-token');
 			expect(authService.issueCookie).toHaveBeenCalledWith(
 				res,
-				mockUser,
+				mockPerson,
 				true,
 				'browser-id-123',
 				true,
@@ -98,6 +114,9 @@ describe('EmbedAuthController', () => {
 				issuer: 'https://issuer.example.com',
 				kid: 'key-id-1',
 				clientIp: '192.168.1.1',
+				userId: '123',
+				jitProvisioned: false,
+				identityLinked: false,
 			});
 			expect(res.redirect).toHaveBeenCalledWith('http://localhost:5678/');
 		});
@@ -115,7 +134,7 @@ describe('EmbedAuthController', () => {
 			expect(tokenExchangeService.embedLogin).toHaveBeenCalledWith('subject-token');
 			expect(authService.issueCookie).toHaveBeenCalledWith(
 				res,
-				mockUser,
+				mockPerson,
 				true,
 				'browser-id-456',
 				true,
@@ -129,6 +148,9 @@ describe('EmbedAuthController', () => {
 				issuer: 'https://issuer.example.com',
 				kid: 'key-id-1',
 				clientIp: '10.0.0.1',
+				userId: '123',
+				jitProvisioned: false,
+				identityLinked: false,
 			});
 			expect(res.redirect).toHaveBeenCalledWith('http://localhost:5678/');
 		});

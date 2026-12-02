@@ -2,14 +2,28 @@
 import ContextMenu from '@/features/shared/contextMenu/components/ContextMenu.vue';
 import type { ContextMenuTarget } from '@/features/shared/contextMenu/composables/useContextMenu';
 import { useContextMenu } from '@/features/shared/contextMenu/composables/useContextMenu';
-import type { CanvasLayoutEvent } from '../composables/useCanvasLayout';
+import type { CanvasLayoutEvent, CanvasLayoutResult } from '../composables/useCanvasLayout';
 import { useCanvasLayout } from '../composables/useCanvasLayout';
 import { useCanvasNodeHover } from '../composables/useCanvasNodeHover';
 import { useCanvasTraversal } from '../composables/useCanvasTraversal';
 import { type KeyMap, useKeybindings } from '@/app/composables/useKeybindings';
 import type { PinDataSource } from '@/app/composables/usePinnedData';
-import { CanvasKey } from '@/app/constants';
-import { useUsersStore } from '@/features/settings/users/users.store';
+import {
+	CANVAS_GROUP_HEADER_TOGGLE_SUPPRESS_DURATION,
+	CANVAS_PAN_INTO_VIEW_DURATION,
+	CanvasKey,
+	MODAL_CONFIRM,
+	STICKY_NODE_TYPE,
+} from '@/app/constants';
+import { useMessage } from '@/app/composables/useMessage';
+import { findGroupIdsWithTrigger } from '../nodeGroups.utils';
+import { useNodeGroupRules } from '@/app/composables/useNodeGroupRules';
+import { useSelectionValidation } from '@/app/composables/useSelectionValidation';
+import { useToast } from '@n8n/composables/useToast';
+import { useI18n } from '@n8n/i18n';
+import { useUsersStore } from '@n8n/stores/users.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { NODE_CREATOR_SHORTCUT_COACHMARK_KEY } from '@/features/shared/nodeCreator/composables/useNodeCreatorShortcutCoachmark';
 import type { NodeCreatorOpenSource } from '@/Interface';
@@ -25,6 +39,7 @@ import type {
 } from '../canvas.types';
 import {
 	CanvasNodeRenderType,
+	CanvasConnectionMode,
 	createCanvasGroupNodeId,
 	isCanvasGroupNode,
 	parseCanvasGroupNodeId,
@@ -38,6 +53,9 @@ import {
 import { isPresent } from '@/app/utils/typesUtils';
 import { useDeviceSupport } from '@n8n/composables/useDeviceSupport';
 import { useShortKeyPress } from '@n8n/composables/useShortKeyPress';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { useRootStore } from '@n8n/stores/useRootStore';
 import type { EventBus } from '@n8n/utils/event-bus';
 import { createEventBus } from '@n8n/utils/event-bus';
 import type {
@@ -51,9 +69,18 @@ import type {
 } from '@vue-flow/core';
 import { getRectOfNodes, MarkerType, PanelPosition, useVueFlow, VueFlow } from '@vue-flow/core';
 import { MiniMap } from '@vue-flow/minimap';
-import { onKeyDown, onKeyUp, useThrottleFn } from '@vueuse/core';
-import { NodeConnectionTypes, type IConnections, type IWorkflowGroup } from 'n8n-workflow';
-import type { CanvasRenderData } from '../canvas.utils';
+import { onKeyDown, onKeyUp, useThrottleFn, watchDebounced } from '@vueuse/core';
+import {
+	getEmptyGroupAnchor,
+	NodeConnectionTypes,
+	type IConnections,
+	type IWorkflowGroup,
+} from 'n8n-workflow';
+import {
+	createCanvasConnectionHandleString,
+	shouldIgnoreCanvasShortcut,
+	type CanvasRenderData,
+} from '../canvas.utils';
 import { CanvasRenderDataKey } from '@/app/constants/injectionKeys';
 import {
 	computed,
@@ -84,11 +111,20 @@ import {
 	type CanvasNodeGroupEventSource,
 } from '../composables/useCanvasNodeGroupTelemetry';
 import { NodeGroupViewKey } from '../composables/useCanvasNodeGroupView';
+import { NodeGroupDescriptionVisibilityKey } from '../composables/useCanvasNodeGroupDescriptionVisibility';
 import { useExperimentalNdvStore } from '../experimental/experimentalNdv.store';
 import { type ContextMenuAction } from '@/features/shared/contextMenu/composables/useContextMenuItems';
 import { useFocusedNodesStore } from '@/features/ai/assistant/focusedNodes.store';
 import { useChatPanelStore } from '@/features/ai/assistant/chatPanel.store';
 import { useSetupPanelStore } from '@/features/setupPanel/setupPanel.store';
+import { useCanvasAgentNodeGeometry } from '../composables/useCanvasAgentNodeGeometry';
+import {
+	useAddNodesToChat,
+	type AddNodesToChatSource,
+} from '@/features/ai/instanceAi/composables/useAddNodesToChat';
+import type { NodeContextWorkflow } from '@/features/ai/instanceAi/utils/buildNodesAttachment';
+import { useInstanceAiStore } from '@/features/ai/instanceAi/instanceAi.store';
+import { useInstanceAiEditorCapability } from '@/app/composables/useInstanceAiEditorCapability';
 
 const $style = useCssModule();
 
@@ -117,13 +153,15 @@ const emit = defineEmits<{
 	'delete:node': [id: string];
 	'replace:node': [id: string];
 	'create:node': [source: NodeCreatorOpenSource];
-	'create:sticky': [];
-	'delete:nodes': [ids: string[]];
+	'create:sticky': [position?: XYPosition];
+	'cursor:position': [position: XYPosition];
+	'delete:nodes': [ids: string[], deleteWholeGroupIds?: string[]];
 	'update:nodes:enabled': [ids: string[]];
 	'copy:nodes': [ids: string[]];
+	'paste:clipboard': [];
 	'duplicate:nodes': [ids: string[]];
 	'update:nodes:pin': [ids: string[], source: PinDataSource];
-	'cut:nodes': [ids: string[]];
+	'cut:nodes': [ids: string[], deleteWholeGroupIds?: string[]];
 	'delete:connection': [connection: Connection];
 	'create:connection:start': [handle: ConnectStartEvent];
 	'create:connection': [connection: Connection];
@@ -194,9 +232,14 @@ const props = withDefaults(
 	},
 );
 
-const { isMobileDevice, controlKeyCode } = useDeviceSupport();
+const { isMobileDevice, isTouchDevice, controlKeyCode } = useDeviceSupport();
 const usersStore = useUsersStore();
+const settingsStore = useSettingsStore();
+const nodeTypesStore = useNodeTypesStore();
 const workflowDocumentStore = injectWorkflowDocumentStore();
+const message = useMessage();
+const toast = useToast();
+const i18n = useI18n();
 
 const renderData = toRef(props, 'renderData');
 provide(CanvasRenderDataKey, renderData);
@@ -204,6 +247,11 @@ const experimentalNdvStore = useExperimentalNdvStore();
 const focusedNodesStore = useFocusedNodesStore();
 const chatPanelStore = useChatPanelStore();
 const setupPanelStore = useSetupPanelStore();
+const { addSelectedNodesToChat, isNodeContextEnabled } = useAddNodesToChat();
+const instanceAiStore = useInstanceAiStore();
+const instanceAiCapability = useInstanceAiEditorCapability();
+const telemetry = useTelemetry();
+const rootStore = useRootStore();
 
 const isExperimentalNdvActive = computed(() => experimentalNdvStore.isActive(viewport.value.zoom));
 
@@ -228,6 +276,7 @@ const {
 	nodes: graphNodes,
 	onPaneReady,
 	onNodesInitialized,
+	onNodesChange,
 	findNode,
 	viewport,
 	dimensions,
@@ -241,6 +290,14 @@ const {
 	onNodeMouseEnter,
 	onNodeMouseLeave,
 } = vueFlow;
+
+useCanvasAgentNodeGeometry({
+	canvasId: props.id,
+	getNodeById: (id) => workflowDocumentStore.value.getNodeById(id),
+	setNodePosition: (id, position) =>
+		workflowDocumentStore.value.setNodePositionById(id, [position.x, position.y]),
+	onNodesChange,
+});
 const {
 	getIncomingNodes,
 	getOutgoingNodes,
@@ -260,6 +317,7 @@ const selectableNodesAndGroups = computed(() =>
 const isPaneReady = ref(false);
 const autofocusGroupTitleId = ref<string | null>(null);
 const injectedNodeGroupView = inject(NodeGroupViewKey, null);
+const injectedNodeGroupDescriptionVisibility = inject(NodeGroupDescriptionVisibilityKey, null);
 
 const classes = computed(() => ({
 	[$style.canvas]: true,
@@ -272,10 +330,19 @@ const classes = computed(() => ({
  * Panning and Selection key bindings
  */
 
+const isTouchPanningDevice = isMobileDevice || isTouchDevice;
+
 // @see https://developer.mozilla.org/en-US/docs/Web/API/UI_Events/Keyboard_event_key_values#whitespace_keys
-const panningKeyCode = ref<string[] | true>(isMobileDevice ? true : [' ', controlKeyCode]);
-const panningMouseButton = ref<number[] | true>(isMobileDevice ? true : [1]);
-const selectionKeyCode = ref<string | true | null>(isMobileDevice ? 'Shift' : true);
+const desktopPanningKeyCode = [' ', controlKeyCode];
+// On touch devices, pan-on-drag and pan-on-scroll are always active.
+// Keep panActivationKeyCode null and zoomActivationKeyCode on controlKeyCode
+// so wheel scroll pans and trackpad pinch zooms.
+const panningKeyCode = ref<string[] | null>(isTouchPanningDevice ? null : desktopPanningKeyCode);
+const zoomActivationKeyCode = ref<string[]>(
+	isTouchPanningDevice ? [controlKeyCode] : desktopPanningKeyCode,
+);
+const panningMouseButton = ref<number[] | true>(isTouchPanningDevice ? true : [1]);
+const selectionKeyCode = ref<string | true | null>(isTouchPanningDevice ? 'Shift' : true);
 const isInPanningMode = ref(false);
 
 function switchToPanningMode() {
@@ -285,16 +352,22 @@ function switchToPanningMode() {
 }
 
 function switchToSelectionMode() {
+	if (isTouchPanningDevice) return;
+
 	selectionKeyCode.value = true;
 	panningMouseButton.value = [1];
 	isInPanningMode.value = false;
 }
 
-onKeyDown(panningKeyCode.value, switchToPanningMode, {
-	dedupe: true,
-});
+// Keep panning active on touch devices; desktop key listeners must not
+// replace panOnDrag with a mouse-button array that rejects TouchEvent.
+if (!isTouchPanningDevice) {
+	onKeyDown(desktopPanningKeyCode, switchToPanningMode, {
+		dedupe: true,
+	});
 
-onKeyUp(panningKeyCode.value, switchToSelectionMode);
+	onKeyUp(desktopPanningKeyCode, switchToSelectionMode);
+}
 
 /**
  * Rename node key bindings
@@ -306,6 +379,9 @@ const renameKeyCode = ' ';
 useShortKeyPress(
 	renameKeyCode,
 	() => {
+		// A selection that unambiguously targets a group renames the group;
+		// anything else falls through to node rename.
+		if (renameSelectedGroup()) return;
 		if (lastSelectedNode.value) {
 			emit('update:node:name', lastSelectedNode.value.id);
 		}
@@ -400,10 +476,70 @@ const {
 	groupNodes,
 	groupSelection,
 	renameGroup,
+	updateGroupDescription,
 	ungroup,
 	selectedGroupIds,
 } = useCanvasNodeGroupActions(selectedNodesAndGroups, {
 	readOnly: () => props.readOnly || props.suppressInteraction,
+});
+
+const { isSelectionExtractable, isSubworkflowConversionDisabled } = useSelectionValidation();
+const { allowTriggerInGroup } = useNodeGroupRules();
+
+// Groups that start the workflow themselves
+const groupIdsWithTrigger = computed(() => {
+	if (!allowTriggerInGroup.value) {
+		return new Set<string>();
+	}
+
+	return findGroupIdsWithTrigger(
+		workflowDocumentStore.value.allGroups,
+		(nodeId) => workflowDocumentStore.value.getNodeById(nodeId),
+		(nodeType) => nodeTypesStore.isTriggerNode(nodeType),
+	);
+});
+
+// Groups that can be extracted to sub-workflows
+const extractableGroupIds = computed(() => {
+	const ids = new Set<string>();
+	if (isSubworkflowConversionDisabled()) return ids;
+	for (const group of workflowDocumentStore.value.allGroups) {
+		if (isEmptyGroup(group.id)) continue;
+		if (isSelectionExtractable(group.nodeIds).valid) {
+			ids.add(group.id);
+		}
+	}
+	return ids;
+});
+
+const soleSelectedGroupId = computed<string | null>(() => {
+	const selectedGroups = selectedNodesAndGroups.value.filter(isCanvasGroupNode);
+	if (selectedGroups.length !== 1) return null;
+
+	const groupId = parseCanvasGroupNodeId(selectedGroups[0].id);
+	if (!groupId) return null;
+	const group = workflowDocumentStore.value.getGroupById(groupId);
+	if (!group) return null;
+
+	const memberIds = new Set(group.nodeIds);
+	return selectedNodes.value.every((node) => memberIds.has(node.id)) ? groupId : null;
+});
+
+const soleSelectedEmptyGroup = computed(() => {
+	const selectedGroups = selectedNodesAndGroups.value.filter(isCanvasGroupNode);
+	if (selectedGroups.length !== 1) return false;
+
+	const groupNode = selectedGroups[0];
+	if (groupNode.data?.isEmptyGroup !== true) return false;
+
+	const groupId = parseCanvasGroupNodeId(groupNode.id);
+	if (!groupId) return false;
+
+	const group = workflowDocumentStore.value.getGroupById(groupId);
+	if (!group) return false;
+
+	const memberIds = new Set(group.nodeIds);
+	return selectedNodes.value.every((node) => memberIds.has(node.id));
 });
 
 const groupTelemetry = useCanvasNodeGroupTelemetry();
@@ -465,7 +601,7 @@ const keyMap = computed(() => {
 
 	const fullKeymap: KeyMap = {
 		...readOnlyKeymap,
-		ctrl_x: emitWithSelectedNodes((ids) => emit('cut:nodes', ids)),
+		ctrl_x: emitWithSelectedNodes((ids) => emit('cut:nodes', ids, getDeleteWholeGroupIds())),
 		'delete|backspace': onDeleteSelection,
 		ctrl_d: emitWithSelectedNodes((ids) => emit('duplicate:nodes', ids)),
 		d: emitWithSelectedNodes((ids) => emit('update:nodes:enabled', ids)),
@@ -478,20 +614,39 @@ const keyMap = computed(() => {
 				props.eventBus.emit('deprecated:tab-shortcut');
 			},
 		},
-		shift_s: () => emit('create:sticky'),
+		shift_s: {
+			disabled: () => nodeTypesStore.isNodeTypeUnavailable(STICKY_NODE_TYPE),
+			run: () => emit('create:sticky'),
+		},
 		shift_f: () => emit('toggle:focus-panel'),
-		ctrl_alt_n: () => emit('create:workflow'),
+		ctrl_alt_n: {
+			disabled: () => settingsStore.isCanvasOnly,
+			run: () => emit('create:workflow'),
+		},
 		ctrl_enter: () => emit('run:workflow'),
 		// override the default cmd+s which saves the page html as file
 		// also triggers manual save when autosave is disabled
-		ctrl_s: () => emit('save:workflow'),
+		ctrl_s: {
+			disabled: () => settingsStore.isCanvasOnly,
+			run: () => emit('save:workflow'),
+		},
 		shift_alt_t: async () => await onTidyUp({ source: 'keyboard-shortcut' }),
-		alt_x: emitWithSelectedNodes((ids) => emit('extract-workflow', ids)),
+		alt_x: {
+			disabled: () => isSubworkflowConversionDisabled() || soleSelectedEmptyGroup.value,
+			run: emitWithSelectedNodes((ids) => emit('extract-workflow', ids)),
+		},
 		c: () => emit('start-chat'),
-		r: emitWithLastSelectedNode((id) => emit('replace:node', id)),
+		r: () => {
+			const id = getReplaceTargetId();
+			if (id) emit('replace:node', id);
+		},
 		shift_alt_u: emitWithLastSelectedNode((id) => emit('copy:test:url', id)),
 		alt_u: emitWithLastSelectedNode((id) => emit('copy:production:url', id)),
-		alt_i: emitWithSelectedNodes((ids) => onAddSelectedNodesToAi(ids)),
+		// Alt+I adds the selected nodes to the AI chat. The two features are mutually
+		// exclusive (Focus AI requires !instanceAi), so they share the same key.
+		alt_i: emitWithSelectedNodes((ids) =>
+			isNodeContextEnabled.value ? onAddNodesToChat(ids) : onAddSelectedNodesToAi(ids),
+		),
 	};
 
 	fullKeymap.ctrl_g = {
@@ -535,7 +690,35 @@ const selectedNodeIdsWithGroupMembers = computed(() => {
 	return [...ids];
 });
 
+function buildNodeContextWorkflow(): NodeContextWorkflow {
+	const s = workflowDocumentStore.value;
+	return {
+		nodes: s.allNodes.map((n) => ({ id: n.id, name: n.name, type: n.type })),
+		connections: s.connectionsBySourceNode,
+		groupsById: new Map(s.allGroups.map((g) => [g.id, { id: g.id, name: g.name }])),
+		nodeIdToGroupId: s.nodeIdToGroupId,
+	};
+}
+
+async function onAddNodesToChat(
+	ids: string[] = selectedNodeIdsWithGroupMembers.value,
+	source: AddNodesToChatSource = 'keyboard',
+) {
+	const doc = workflowDocumentStore.value;
+	await addSelectedNodesToChat({
+		workflowId: doc.workflowId,
+		selectedNodeIds: ids,
+		workflow: buildNodeContextWorkflow(),
+		isInsideThread: !instanceAiCapability.openWorkflow,
+		onStaged: () => instanceAiStore.requestComposerFocus(),
+		workflowName: doc.name,
+		workflowSnapshot: doc.getSnapshot(),
+		source,
+	});
+}
+
 const lastSelectedNode = ref<GraphNode>();
+const lastInteractedNode = ref<{ id: string; documentId: string }>();
 const triggerNodes = computed<CanvasNode[]>(() =>
 	props.nodes.filter((node): node is CanvasNode => {
 		if (isCanvasGroupNode(node)) return false;
@@ -558,6 +741,24 @@ watch(selectedNodes, (nodes) => {
 		lastSelectedNode.value = nodes[nodes.length - 1];
 	}
 });
+
+// Report a multi-selection once it settles. Debouncing keeps a rubber-band drag from emitting an
+// event for every node it sweeps over; keying the watch on the selected ids (not just the count)
+// means swapping one settled selection for a different one of the same size still reports.
+watchDebounced(
+	() => selectedNodeIds.value.join(','),
+	() => {
+		const nodeCount = selectedNodeIds.value.length;
+		if (nodeCount >= 2) {
+			telemetry.track(TELEMETRY_EVENT.WORKFLOW.MULTIPLE_NODES_SELECTED, {
+				workflow_id: workflowDocumentStore.value.workflowId,
+				node_count: nodeCount,
+				push_ref: rootStore.pushRef,
+			});
+		}
+	},
+	{ debounce: 500 },
+);
 
 watch(selectedNodeIds, (newIds) => {
 	if (chatPanelStore.isOpen && focusedNodesStore.isFeatureEnabled) {
@@ -600,6 +801,29 @@ function commitManualNodePositions(events: CanvasNodeMoveEvent[]) {
 	);
 }
 
+function getCanvasNodesByIds(nodeIds: string[]) {
+	return nodeIds.map(findNode).filter(isPresent);
+}
+
+function settleLayoutResult(result: CanvasLayoutResult): CanvasLayoutResult {
+	const settled = injectedNodeGroupView?.settleManualNodePositions(
+		result.nodes.map(({ id, x, y }) => ({ id, position: { x, y } })),
+		getStoredNodePositionById,
+	);
+	if (!settled) return result;
+
+	const resultNodeById = new Map(result.nodes.map((node) => [node.id, node]));
+	return {
+		...result,
+		nodes: settled.map(({ id, position }) => ({
+			...resultNodeById.get(id),
+			id,
+			x: position.x,
+			y: position.y,
+		})),
+	};
+}
+
 // Bake the positions of nodes that `sourceGroupIds` were visually pushing into
 // the document, so those targets stay put instead of snapping back when the
 // source stops pushing — whether it was moved or removed via ungroup.
@@ -629,14 +853,19 @@ const groupDrag = useCanvasNodeGroupDrag({
 
 // Groups select as one unit: title bar and member selection stay in sync,
 // and a fully selected group surfaces the selection instead of its members.
-const { fullySelectedGroupMemberIds, selectedElementCount, selectionBoxBounds } =
-	useCanvasNodeGroupSelection({
-		canvasId: props.id,
-		isEnabled: () => props.showNodeGroups,
-		getGroupById: (id) => workflowDocumentStore.value.getGroupById(id),
-		getGroupForNode: (id) => workflowDocumentStore.value.getGroupForNode(id),
-		isGroupCollapsed: (id) => injectedNodeGroupView?.isGroupCollapsed(id) ?? false,
-	});
+const {
+	fullySelectedGroupMemberIds,
+	selectedElementCount,
+	selectionBoxBounds,
+	explicitlySelectedGroupIds,
+} = useCanvasNodeGroupSelection({
+	canvasId: props.id,
+	isEnabled: () => props.showNodeGroups,
+	getGroupById: (id) => workflowDocumentStore.value.getGroupById(id),
+	getGroupForNode: (id) => workflowDocumentStore.value.getGroupForNode(id),
+	isEmptyGroup,
+	isGroupCollapsed: (id) => injectedNodeGroupView?.isGroupCollapsed(id) ?? false,
+});
 
 // VueFlow sizes its selection box to the selected VueFlow nodes, but a group
 // node is only the title bar — its expanded frame overflows the box. Feed the
@@ -713,8 +942,114 @@ function onCanvasGroupToggle(
 	}
 }
 
+function isGroupNameTaken(groupId: string, name: string): boolean {
+	return workflowDocumentStore.value.allGroups.some(
+		(other) => other.id !== groupId && other.name === name,
+	);
+}
+
 function onCanvasGroupNameUpdate(groupId: string, name: string) {
+	if (isGroupNameTaken(groupId, name)) {
+		toast.showToast({
+			title: i18n.baseText('canvas.nodeGroup.renameBlocked.title'),
+			message: i18n.baseText('canvas.nodeGroup.duplicateName'),
+			type: 'error',
+			duration: 5000,
+		});
+		autofocusGroupTitleId.value = groupId;
+		return;
+	}
 	renameGroup(groupId, name);
+}
+
+// Collapsed groups have no inline title editor, so they rename through a
+// prompt (mirroring node rename); expanded groups focus the inline editor.
+function openGroupRename(groupId: string) {
+	if (injectedNodeGroupView?.isGroupCollapsed(groupId)) {
+		void onOpenGroupRenameModal(groupId);
+	} else {
+		autofocusGroupTitleId.value = groupId;
+	}
+}
+
+// Space renames a selected group the same way it renames a selected node.
+// Only an unambiguous target acts (see soleSelectedGroupId). Loose nodes or
+// multiple groups fall through to node rename. Returns whether the rename
+// was handled.
+function renameSelectedGroup(): boolean {
+	if (disableKeyBindings.value) return false;
+
+	const activeElement = document.activeElement;
+	if (activeElement && shouldIgnoreCanvasShortcut(activeElement)) return false;
+
+	const groupId = soleSelectedGroupId.value;
+	if (!groupId) return false;
+
+	openGroupRename(groupId);
+	return true;
+}
+
+async function onOpenGroupRenameModal(groupId: string) {
+	if (props.readOnly || props.suppressInteraction) return;
+
+	const group = workflowDocumentStore.value.getGroupById(groupId);
+	if (!group) return;
+
+	if (disableKeyBindings.value || document.querySelector('.rename-prompt')) return;
+
+	try {
+		const promptResponsePromise = message.prompt(
+			i18n.baseText('nodeView.prompt.newName') + ':',
+			i18n.baseText('canvas.nodeGroup.prompt.renameGroup') + `: ${group.name}`,
+			{
+				customClass: 'rename-prompt',
+				confirmButtonText: i18n.baseText('nodeView.prompt.rename'),
+				cancelButtonText: i18n.baseText('nodeView.prompt.cancel'),
+				inputErrorMessage: i18n.baseText('nodeView.prompt.invalidName'),
+				inputValue: group.name,
+				inputValidator: (value: string) => {
+					const trimmed = value.trim();
+					if (!trimmed) {
+						return i18n.baseText('nodeView.prompt.invalidName');
+					}
+					if (isGroupNameTaken(groupId, trimmed)) {
+						return i18n.baseText('canvas.nodeGroup.duplicateName');
+					}
+					return true;
+				},
+			},
+		);
+
+		// Wait till input is displayed
+		await nextTick();
+
+		// Focus and select input content
+		const nameInput = document.querySelector<HTMLInputElement>('.rename-prompt .el-input__inner');
+		nameInput?.focus();
+		nameInput?.select();
+
+		// Stop propagation for space key to prevent VueFlow from intercepting it
+		// when modifier keys (like Shift) are pressed.
+		// See: https://github.com/bcakmakoglu/vue-flow/issues/1999
+		const handleKeyDown = (e: KeyboardEvent) => {
+			if (e.key === ' ') {
+				e.stopPropagation();
+			}
+		};
+		nameInput?.addEventListener('keydown', handleKeyDown);
+
+		const promptResponse = await promptResponsePromise;
+
+		nameInput?.removeEventListener('keydown', handleKeyDown);
+
+		if (promptResponse.action === MODAL_CONFIRM) {
+			renameGroup(groupId, promptResponse.value.trim());
+		}
+	} catch (e) {}
+}
+
+function onCanvasGroupDescriptionUpdate(groupId: string, description: string) {
+	updateGroupDescription(groupId, description);
 }
 
 function onCanvasGroupUngroup(
@@ -723,6 +1058,7 @@ function onCanvasGroupUngroup(
 ) {
 	// Capture before deletion — the group is gone by the time we track.
 	const group = workflowDocumentStore.value.getGroupById(groupId);
+	if (!group || isEmptyGroup(groupId)) return;
 	// Ungrouping a collapsed group makes its hidden members reappear, so expand
 	// it first: the expansion pushes overlapping nodes aside, and the commit
 	// below persists that displacement (the group is gone after, so the push
@@ -735,9 +1071,31 @@ function onCanvasGroupUngroup(
 	commitPushedPositionsForSourceGroups([groupId]);
 	ungroup(groupId);
 
-	if (group) {
-		groupTelemetry.trackUngrouped(group, source);
-	}
+	groupTelemetry.trackUngrouped(group, source);
+}
+
+// Same downstream path as extracting the members through Alt+X or the
+// context menu, so collapsed and expanded groups behave identically.
+function onCanvasGroupExtract(groupId: string) {
+	const group = workflowDocumentStore.value.getGroupById(groupId);
+	if (!group || isEmptyGroup(groupId)) return;
+	emit('extract-workflow', [...group.nodeIds]);
+}
+
+function isEmptyGroup(groupId: string): boolean {
+	const group = workflowDocumentStore.value.getGroupById(groupId);
+	if (!group) return false;
+
+	const memberNodes = group.nodeIds
+		.map((nodeId) => workflowDocumentStore.value.getNodeById(nodeId))
+		.filter(isPresent);
+	return getEmptyGroupAnchor(group, memberNodes) !== undefined;
+}
+
+function onCanvasGroupAddNodesToChat(groupId: string) {
+	const group = workflowDocumentStore.value.getGroupById(groupId);
+	if (!group) return;
+	void onAddNodesToChat([...group.nodeIds], 'group_title_bar');
 }
 
 // Expand or collapse groups through the same path as the single toggle so
@@ -764,6 +1122,22 @@ function onSetAllGroupsExpanded(expanded: boolean, source: CanvasNodeGroupEventS
 		expanded,
 		source,
 	);
+}
+
+// Pin or unpin the descriptions of every group that has one — the workflow-wide
+// counterpart to the per-group pin toggle in the title bar.
+function onSetAllDescriptionsVisible(visible: boolean) {
+	if (!injectedNodeGroupDescriptionVisibility) return;
+	const groupIds = workflowDocumentStore.value.allGroups
+		.filter((group) => !!group.description?.trim())
+		.map((group) => group.id);
+	injectedNodeGroupDescriptionVisibility.setVisibleForGroups(groupIds, visible);
+}
+
+// Pin or unpin a single group's description, from its own context menu.
+function onSetGroupDescriptionVisible(groupId: string | undefined, visible: boolean) {
+	if (!injectedNodeGroupDescriptionVisibility || !groupId) return;
+	injectedNodeGroupDescriptionVisibility.setVisible(groupId, visible);
 }
 
 // Distinct groups behind a context menu target: the carried group when a
@@ -810,13 +1184,52 @@ function onKeyboardSetGroupsExpanded(expanded: boolean) {
  */
 function onDeleteSelection() {
 	const ids = selectedNodeIdsWithGroupMembers.value;
-	// Removing the last group member also deletes the group via the document store
-	if (ids.length > 0) emit('delete:nodes', ids);
+	// Expand selected groups to their member nodes before deletion.
+	if (ids.length > 0) {
+		emit('delete:nodes', ids, getDeleteWholeGroupIds());
+	}
 }
 
+function getDeleteWholeGroupIds() {
+	return selectedNodesAndGroups.value
+		.filter(isCanvasGroupNode)
+		.map((node) => parseCanvasGroupNodeId(node.id))
+		.filter(
+			(groupId) =>
+				groupId &&
+				(selectedNodeIds.value.length === 0 || explicitlySelectedGroupIds.value.has(groupId)),
+		)
+		.filter(isPresent);
+}
+
+// Last header-click toggle, for double-click suppression in onNodeClick.
+let lastHeaderToggle: { groupId: string; at: number } | undefined;
+
 function onNodeClick({ event, node }: NodeMouseEvent) {
-	// Title bars have their own click handlers
-	if (isCanvasGroupNode(node)) return;
+	if (isCanvasGroupNode(node)) {
+		// Modifier clicks keep VueFlow's multi-select behavior (cmd/ctrl+click).
+		if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+
+		// A plain click both selects the title bar (VueFlow selected it before
+		// emitting this event) and toggles collapse. Staying selected pairs the
+		// click with Space-to-rename, like nodes.
+		const groupId = parseCanvasGroupNodeId(node.id);
+		if (groupId) {
+			const isRepeatClick =
+				lastHeaderToggle?.groupId === groupId &&
+				event.timeStamp - lastHeaderToggle.at < CANVAS_GROUP_HEADER_TOGGLE_SUPPRESS_DURATION;
+			if (!isRepeatClick) {
+				lastHeaderToggle = { groupId, at: event.timeStamp };
+				onCanvasGroupToggle(groupId, 'group-header');
+			}
+		}
+		return;
+	}
+
+	lastInteractedNode.value = {
+		id: node.id,
+		documentId: workflowDocumentStore.value.documentId,
+	};
 
 	if (chatPanelStore.isOpen && focusedNodesStore.isFeatureEnabled) {
 		focusedNodesStore.setUnconfirmedFromCanvasSelection([node.id]);
@@ -859,6 +1272,11 @@ function clearSelectedNodes() {
 	removeSelectedNodes(selectedNodesAndGroups.value);
 }
 
+watch(
+	() => instanceAiStore.clearCanvasSelectionRequest,
+	() => clearSelectedNodes(),
+);
+
 function onSelectAllNodes() {
 	addSelectedNodes(selectableNodesAndGroups.value);
 }
@@ -867,7 +1285,12 @@ function onSelectNode() {
 	emit('update:node:selected', lastSelectedNode.value?.id);
 }
 
+// A pan request for nodes that Vue Flow does not have yet, for example a node that was just added
+const pendingPanIntoView = ref<CanvasEventBusEvents['nodes:select']>();
+
 function onSelectNodes({ ids, panIntoView }: CanvasEventBusEvents['nodes:select']) {
+	pendingPanIntoView.value = undefined;
+
 	// A collapsed group hides its members, so selecting one would leave a lingering
 	// selection box. Map members of collapsed groups to the group node instead.
 	const resolvedIds = [
@@ -888,14 +1311,25 @@ function onSelectNodes({ ids, panIntoView }: CanvasEventBusEvents['nodes:select'
 		const nodes = resolvedIds.map(findNode).filter(isPresent);
 
 		if (nodes.length === 0) {
+			// Select and pan when the nodes mount
+			pendingPanIntoView.value = { ids: resolvedIds, panIntoView };
 			return;
 		}
 
 		const newViewport = updateViewportToContainNodes(viewport.value, dimensions.value, nodes, 100);
 
-		void setViewport(newViewport, { duration: 200, interpolate: 'linear' });
+		// E2E tests click nodes right after they are added, so the pan must not animate there
+		const duration = settingsStore.isE2ETestMode ? 0 : CANVAS_PAN_INTO_VIEW_DURATION;
+		void setViewport(newViewport, { duration, interpolate: 'linear' });
 	}
 }
+
+watch(graphNodes, () => {
+	const request = pendingPanIntoView.value;
+	if (request?.ids.some((id) => findNode(id))) {
+		onSelectNodes(request);
+	}
+});
 
 function onToggleNodeEnabled(id: string) {
 	emit('update:node:enabled', id);
@@ -961,17 +1395,66 @@ const connectionCreated = ref(false);
 const connectingHandle = ref<ConnectStartEvent>();
 const connectedHandle = ref<Connection>();
 
-function onConnectStart(handle: ConnectStartEvent) {
-	emit('create:connection:start', handle);
+function getEmptyGroupAnchorFromCanvasNode(
+	nodeId: string | undefined,
+): { nodeId: string; isCollapsed: boolean } | undefined {
+	if (!nodeId) return undefined;
+	const node = findNode(nodeId);
+	if (!node || !isCanvasGroupNode(node) || !node.data?.isEmptyGroup) return undefined;
 
-	connectingHandle.value = handle;
+	const anchorId = node.data.group.nodeIds[0];
+	if (!anchorId) return undefined;
+
+	return { nodeId: anchorId, isCollapsed: node.data.isCollapsed };
+}
+
+function normalizeEmptyGroupConnection(connection: Connection): Connection {
+	const normalized = { ...connection };
+	const sourceGroup = getEmptyGroupAnchorFromCanvasNode(connection.source);
+	if (sourceGroup?.isCollapsed) {
+		normalized.source = sourceGroup.nodeId;
+		normalized.sourceHandle = createCanvasConnectionHandleString({ mode: 'outputs' });
+	}
+
+	const targetGroup = getEmptyGroupAnchorFromCanvasNode(connection.target);
+	if (targetGroup?.isCollapsed) {
+		normalized.target = targetGroup.nodeId;
+		normalized.targetHandle = createCanvasConnectionHandleString({ mode: 'inputs' });
+	}
+
+	return normalized;
+}
+
+function normalizeEmptyGroupConnectionStart(handle: ConnectStartEvent): ConnectStartEvent {
+	const group = getEmptyGroupAnchorFromCanvasNode(handle.nodeId);
+	if (!group?.isCollapsed) return handle;
+
+	return {
+		...handle,
+		nodeId: group.nodeId,
+		isEmptyGroupTargetStart: handle.handleType === 'target',
+		// Preserve the side the user started from. A left/input drag should add
+		// a node into the group's input, not turn into an output replacement.
+		handleId: createCanvasConnectionHandleString({
+			mode:
+				handle.handleType === 'target' ? CanvasConnectionMode.Input : CanvasConnectionMode.Output,
+		}),
+	};
+}
+
+function onConnectStart(handle: ConnectStartEvent) {
+	const normalizedHandle = normalizeEmptyGroupConnectionStart(handle);
+	emit('create:connection:start', normalizedHandle);
+
+	connectingHandle.value = normalizedHandle;
 	connectionCreated.value = false;
 }
 
 function onConnect(connection: Connection) {
-	emit('create:connection', connection);
+	const normalizedConnection = normalizeEmptyGroupConnection(connection);
+	emit('create:connection', normalizedConnection);
 
-	connectedHandle.value = connection;
+	connectedHandle.value = normalizedConnection;
 	connectionCreated.value = true;
 }
 
@@ -1075,6 +1558,26 @@ function emitWithLastSelectedNode(emitFn: (id: string) => void) {
 	};
 }
 
+function getReplaceTargetId(): string | undefined {
+	const lastInteractedNodeId =
+		lastInteractedNode.value?.documentId === workflowDocumentStore.value.documentId
+			? lastInteractedNode.value.id
+			: undefined;
+
+	if (
+		lastInteractedNodeId &&
+		selectedNodes.value.some((node) => node.id === lastInteractedNodeId)
+	) {
+		return lastInteractedNodeId;
+	}
+
+	if (selectedNodes.value.length === 1) {
+		return selectedNodes.value[0].id;
+	}
+
+	return lastSelectedNode.value?.id;
+}
+
 /**
  * View
  */
@@ -1143,6 +1646,9 @@ function onViewportChange() {
 	emit('viewport:change', viewport.value, dimensions.value);
 }
 
+// The viewport boundaries change when the pane resizes, also when the transform stays the same
+watch(dimensions, onViewportChange);
+
 // #AI-716: Due to a bug in vue-flow reactivity, the node data is not updated when the node is added
 // resulting in outdated data. We use this computed property as a workaround to get the latest node data.
 const nodeDataById = computed(() =>
@@ -1185,6 +1691,22 @@ function onOpenContextMenu(
 		nodeIds: selectedNodeIdsWithGroupMembers.value,
 		readOnly: isContextMenuReadOnly.value,
 		...target,
+	});
+}
+
+let paneContextMenuPosition: XYPosition | undefined;
+
+function onPaneContextMenu(event: MouseEvent) {
+	paneContextMenuPosition = getProjectedPosition(event);
+	emit('cursor:position', paneContextMenuPosition);
+	clearSelectedNodes();
+	nodesSelectionActive.value = false;
+	lastSelectedNode.value = undefined;
+	emit('update:node:selected', undefined);
+	contextMenu.open(event, {
+		source: 'canvas',
+		nodeIds: [],
+		readOnly: isContextMenuReadOnly.value,
 	});
 }
 
@@ -1242,11 +1764,17 @@ async function onContextMenuAction(action: ContextMenuAction, nodeIds: string[],
 		case 'add_node':
 			return emit('create:node', 'context_menu');
 		case 'add_sticky':
-			return emit('create:sticky');
+			return emit('create:sticky', paneContextMenuPosition);
 		case 'copy':
 			return emit('copy:nodes', nodeIds);
-		case 'delete':
-			return emit('delete:nodes', nodeIds);
+		case 'paste':
+			return emit('paste:clipboard');
+		case 'delete': {
+			const deleteWholeGroupIds = new Set(getDeleteWholeGroupIds());
+			if (groupId) deleteWholeGroupIds.add(groupId);
+
+			return emit('delete:nodes', nodeIds, [...deleteWholeGroupIds]);
+		}
 		case 'select_all':
 			return onSelectAllNodes();
 		case 'deselect_all':
@@ -1267,12 +1795,21 @@ async function onContextMenuAction(action: ContextMenuAction, nodeIds: string[],
 			return onSetNodeActivated(nodeIds[0]);
 		case 'rename':
 			return emit('update:node:name', nodeIds[0]);
-		case 'replace':
-			return emit('replace:node', nodeIds[0]);
+		case 'replace': {
+			const contextTarget = contextMenu.target.value;
+			const targetNodeId =
+				contextTarget && contextTarget.source !== 'group' ? contextTarget.nodeId : nodeIds[0];
+			if (targetNodeId) return emit('replace:node', targetNodeId);
+			return;
+		}
 		case 'change_color':
 			return props.eventBus.emit('nodes:action', { ids: nodeIds, action: 'update:sticky:color' });
 		case 'tidy_up':
-			return await onTidyUp({ source: 'context-menu' });
+			return await onTidyUp(
+				groupId !== undefined || nodeIds.length > 1
+					? { source: 'context-menu', target: 'selection', nodeIdsFilter: nodeIds }
+					: { source: 'context-menu', target: 'all' },
+			);
 		case 'extract_sub_workflow':
 			return emit('extract-workflow', nodeIds);
 		case 'group_nodes': {
@@ -1284,7 +1821,7 @@ async function onContextMenuAction(action: ContextMenuAction, nodeIds: string[],
 		}
 		case 'rename_group': {
 			if (groupId && workflowDocumentStore.value.getGroupById(groupId)) {
-				autofocusGroupTitleId.value = groupId;
+				openGroupRename(groupId);
 			}
 			return;
 		}
@@ -1302,6 +1839,14 @@ async function onContextMenuAction(action: ContextMenuAction, nodeIds: string[],
 			return setGroupsExpanded(resolveTargetGroupIds(nodeIds, groupId), true, 'context-menu');
 		case 'collapse_selected_groups':
 			return setGroupsExpanded(resolveTargetGroupIds(nodeIds, groupId), false, 'context-menu');
+		case 'show_all_group_descriptions':
+			return onSetAllDescriptionsVisible(true);
+		case 'hide_all_group_descriptions':
+			return onSetAllDescriptionsVisible(false);
+		case 'show_group_description':
+			return onSetGroupDescriptionVisible(groupId, true);
+		case 'hide_group_description':
+			return onSetGroupDescriptionVisible(groupId, false);
 		case 'open_sub_workflow': {
 			return emit('open:sub-workflow', nodeIds[0]);
 		}
@@ -1310,21 +1855,29 @@ async function onContextMenuAction(action: ContextMenuAction, nodeIds: string[],
 			void chatPanelStore.open({ mode: 'builder' });
 			return;
 		}
+		case 'add_nodes_to_chat': {
+			void onAddNodesToChat(nodeIds, 'context_menu');
+			return;
+		}
 	}
 }
 
 async function onTidyUp(payload: CanvasEventBusEvents['tidyUp']) {
-	if (payload.nodeIdsFilter && payload.nodeIdsFilter.length > 0) {
-		clearSelectedNodes();
-		addSelectedNodes(payload.nodeIdsFilter.map(findNode).filter(isPresent));
-	}
-	const applyOnSelection = selectedNodes.value.length > 1;
-	const target = applyOnSelection ? 'selection' : 'all';
-	const result = layout(target);
+	const explicitNodes = payload.nodeIdsFilter ? getCanvasNodesByIds(payload.nodeIdsFilter) : [];
+	const explicitNodeIds = explicitNodes.length > 0 ? explicitNodes.map(({ id }) => id) : undefined;
+	const target =
+		payload.target ??
+		(explicitNodeIds !== undefined || selectedNodes.value.length > 1 ? 'selection' : 'all');
+	const applyOnSelection = target === 'selection';
+	const layoutResult = layout(
+		target,
+		applyOnSelection && explicitNodeIds ? { nodeIdsFilter: explicitNodeIds } : {},
+	);
+	const result = settleLayoutResult(layoutResult);
 
 	emit(
 		'tidy-up',
-		{ result, target, source: payload.source },
+		{ result, target, targetNodeCount: layoutResult.nodes.length, source: payload.source },
 		{
 			trackEvents: payload.trackEvents,
 			trackHistory: payload.trackHistory,
@@ -1334,7 +1887,7 @@ async function onTidyUp(payload: CanvasEventBusEvents['tidyUp']) {
 
 	await nextTick();
 	if (applyOnSelection) {
-		await onFitBounds(selectedNodes.value);
+		await onFitBounds(explicitNodes.length > 0 ? explicitNodes : selectedNodes.value);
 	} else {
 		await onFitView();
 	}
@@ -1561,7 +2114,7 @@ defineExpose({
 		:min-zoom="0"
 		:max-zoom="experimentalNdvStore.isZoomedViewEnabled ? experimentalNdvStore.maxCanvasZoom : 4"
 		:selection-key-code="selectionKeyCode"
-		:zoom-activation-key-code="panningKeyCode"
+		:zoom-activation-key-code="zoomActivationKeyCode"
 		:pan-activation-key-code="panningKeyCode"
 		:disable-keyboard-a11y="true"
 		:delete-key-code="null"
@@ -1570,7 +2123,7 @@ defineExpose({
 		@connect="onConnect"
 		@connect-end="onConnectEnd"
 		@pane-click="onClickPane"
-		@pane-context-menu="onOpenContextMenu"
+		@pane-context-menu="onPaneContextMenu"
 		@move="onPaneMove"
 		@move-end="onPaneMoveEnd"
 		@node-drag-start="onNodeDragStart"
@@ -1592,10 +2145,15 @@ defineExpose({
 				:data="nodeProps.data ?? groupNodeFallbackDataById[nodeProps.id]"
 				:autofocus-group-id="autofocusGroupTitleId"
 				:read-only="readOnly || suppressInteraction"
+				:can-extract="extractableGroupIds.has(parseCanvasGroupNodeId(nodeProps.id) ?? '')"
+				:has-trigger="groupIdsWithTrigger.has(parseCanvasGroupNodeId(nodeProps.id) ?? '')"
 				@toggle="onCanvasGroupToggle"
 				@update:name="onCanvasGroupNameUpdate"
+				@update:description="onCanvasGroupDescriptionUpdate"
 				@title:focused="onNodeGroupTitleFocused"
 				@ungroup="onCanvasGroupUngroup"
+				@extract="onCanvasGroupExtract"
+				@add-nodes-to-chat="onCanvasGroupAddNodesToChat"
 				@open:contextmenu="onOpenGroupContextMenu"
 			/>
 		</template>
@@ -1627,6 +2185,7 @@ defineExpose({
 					@focus="onFocusNode"
 					@replace:node="onReplaceNode"
 					@add:ai="onAddToAi"
+					@add-nodes-to-chat="onAddNodesToChat([$event], 'node_toolbar')"
 				>
 					<template v-if="$slots.nodeToolbar" #toolbar="toolbarProps">
 						<slot name="nodeToolbar" v-bind="toolbarProps" />
@@ -1660,13 +2219,16 @@ defineExpose({
 			<CanvasBackground :viewport="viewport" :striped="readOnly && stripedBackground" />
 		</slot>
 
+		<!-- A selection that is exactly one group acts through the group's own
+		toolbar; the selection toolbar would only duplicate it and cover it. -->
 		<CanvasSelectionToolbar
-			v-if="showNodeGroups"
+			v-if="showNodeGroups && soleSelectedGroupId === null"
 			:selected-nodes="selectedNodes"
 			:selection-bounds="selectionBoxBounds"
 			:read-only="readOnly || suppressInteraction"
 			@group-created="onNodeGroupCreated"
 			@extract-workflow="emit('extract-workflow', $event)"
+			@add-nodes-to-chat="onAddNodesToChat($event, 'selection_toolbar')"
 		/>
 
 		<Transition name="minimap">
@@ -1698,7 +2260,6 @@ defineExpose({
 			@zoom-to-fit="onFitView"
 			@zoom-in="onZoomIn"
 			@zoom-out="onZoomOut"
-			@reset-zoom="onResetZoom"
 			@tidy-up="onTidyUp({ source: 'canvas-button' })"
 			@toggle-zoom-mode="onToggleZoomMode"
 		/>

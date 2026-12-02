@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { computed } from 'vue';
+import { NO_OP_NODE_TYPE } from '@/app/constants';
 
 import { useCanvasNodeGroupActions } from './useCanvasNodeGroupActions';
 import {
@@ -217,6 +218,51 @@ describe('useCanvasNodeGroupActions', () => {
 			expect(command.after).toEqual({ id: group.id, name: 'New', nodeIds: ['a', 'b'] });
 		});
 
+		it('records an UpdateNodeGroupCommand with before/after snapshots on description change', () => {
+			const group = workflowDocumentStore.createGroup(['a', 'b'], 'G');
+			const historyStore = useHistoryStore();
+			const { updateGroupDescription } = useCanvasNodeGroupActions(
+				computed(() => [createCanvasGraphNode({ id: 'a' })]),
+			);
+
+			updateGroupDescription(group.id, 'A helpful description');
+
+			expect(historyStore.undoStack).toHaveLength(1);
+			const command = historyStore.undoStack[0] as UpdateNodeGroupCommand;
+			expect(command).toBeInstanceOf(UpdateNodeGroupCommand);
+			expect(command.before.description).toBeUndefined();
+			expect(command.after.description).toBe('A helpful description');
+		});
+
+		it('does not change the description in read-only mode', () => {
+			const group = workflowDocumentStore.createGroup(['a', 'b'], 'G');
+			const historyStore = useHistoryStore();
+			const { updateGroupDescription } = useCanvasNodeGroupActions(
+				computed(() => []),
+				{
+					readOnly: () => true,
+				},
+			);
+
+			updateGroupDescription(group.id, 'New');
+
+			expect(workflowDocumentStore.getGroupById(group.id)?.description).toBeUndefined();
+			expect(historyStore.undoStack).toHaveLength(0);
+		});
+
+		it('records nothing when the description does not change', () => {
+			const group = workflowDocumentStore.createGroup(['a', 'b'], 'G');
+			workflowDocumentStore.updateDescription(group.id, 'Same');
+			const historyStore = useHistoryStore();
+			const { updateGroupDescription } = useCanvasNodeGroupActions(
+				computed(() => [createCanvasGraphNode({ id: 'a' })]),
+			);
+
+			updateGroupDescription(group.id, 'Same');
+
+			expect(historyStore.undoStack).toHaveLength(0);
+		});
+
 		it('does not rename in read-only mode', () => {
 			const group = workflowDocumentStore.createGroup(['a', 'b'], 'Old');
 			const historyStore = useHistoryStore();
@@ -360,6 +406,26 @@ describe('useCanvasNodeGroupActions', () => {
 				computed(() => [createCanvasGraphGroupNode({ id: group.id })]),
 			);
 			expect(selectedGroupIds.value).toEqual([group.id]);
+		});
+
+		it('does not include an empty group in ungroup actions', () => {
+			const anchor = {
+				id: 'anchor',
+				name: 'Empty group anchor',
+				parameters: { emptyGroupAnchor: true },
+				position: [0, 0] as [number, number],
+				type: NO_OP_NODE_TYPE,
+				typeVersion: 1,
+			};
+			workflowDocumentStore.setNodes([anchor]);
+			const group = workflowDocumentStore.createGroup([anchor.id], 'Empty group');
+
+			const { canUngroup, selectedGroupIds } = useCanvasNodeGroupActions(
+				computed(() => [createCanvasGraphGroupNode({ id: group.id, nodeIds: group.nodeIds })]),
+			);
+
+			expect(selectedGroupIds.value).toEqual([]);
+			expect(canUngroup.value).toBe(false);
 		});
 
 		it('is empty when no selected node belongs to a group', () => {

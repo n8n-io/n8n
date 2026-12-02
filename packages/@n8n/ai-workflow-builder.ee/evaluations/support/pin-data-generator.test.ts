@@ -117,7 +117,7 @@ describe('identifyPinDataNodes', () => {
 			nodes: [
 				makeNode({ name: 'Chat Trigger', type: '@n8n/n8n-nodes-langchain.chatTrigger' }),
 				makeNode({ name: 'Agent', type: '@n8n/n8n-nodes-langchain.agent' }),
-				makeNode({ name: 'OpenAI', type: '@n8n/n8n-nodes-langchain.lmOpenAi' }),
+				makeNode({ name: 'OpenAI', type: '@n8n/n8n-nodes-langchain.lmChatOpenAi' }),
 				makeNode({ name: 'Tool', type: '@n8n/n8n-nodes-langchain.toolCalculator' }),
 			],
 			connections: {
@@ -407,6 +407,24 @@ describe('generateEvalPinData', () => {
 		};
 
 		const llmResponse = '```json\n{"Slack": [{"json": {"ok": true}}]}\n```';
+
+		const result = await generateEvalPinData(workflow, {
+			llm: createMockLLM(llmResponse),
+			nodeTypes,
+		});
+
+		expect(result.Slack).toHaveLength(1);
+	});
+
+	it('should read fenced JSON that the model explains afterwards', async () => {
+		const workflow: SimpleWorkflow = {
+			name: 'Test',
+			nodes: [makeNode({ name: 'Slack', type: 'n8n-nodes-base.slack' })],
+			connections: {},
+		};
+
+		const llmResponse =
+			'```json\n{"Slack": [{"json": {"ok": true}}]}\n```\n\n**Slack:** the post succeeds, so one item.';
 
 		const result = await generateEvalPinData(workflow, {
 			llm: createMockLLM(llmResponse),

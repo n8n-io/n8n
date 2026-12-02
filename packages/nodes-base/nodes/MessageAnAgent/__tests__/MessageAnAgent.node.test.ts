@@ -1,11 +1,21 @@
 import type { IExecuteFunctions, ExecuteAgentData, NodeParameterValueType } from 'n8n-workflow';
-import { NodeOperationError } from 'n8n-workflow';
+import { getNodeParameters, NodeOperationError } from 'n8n-workflow';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Mocked } from 'vitest';
 import { mockDeep } from 'vitest-mock-extended';
 
 import { MessageAnAgent, baseDescription } from '../MessageAnAgent.node';
 import { MessageAnAgentV1 } from '../v1/MessageAnAgentV1.node';
 import { MessageAnAgentV2 } from '../v2/MessageAnAgentV2.node';
+
+/** The JSON Schema type name of a JSON value. */
+function jsonType(value: unknown): string {
+	if (value === null) return 'null';
+	if (Array.isArray(value)) return 'array';
+	return typeof value;
+}
 
 describe('MessageAnAgent Node', () => {
 	let node: MessageAnAgentV2;
@@ -44,6 +54,7 @@ describe('MessageAnAgent Node', () => {
 				if (param === 'message') return 'Hello agent';
 				if (param === 'advanced.invokeMode') return 'perItem';
 				if (param === 'advanced') return fallback ?? {};
+				if (param === 'advanced.session.session') return fallback ?? {};
 				return undefined;
 			},
 		);
@@ -64,6 +75,52 @@ describe('MessageAnAgent Node', () => {
 		});
 
 		executeFunctions.getExecutionId.mockReturnValue('exec-123');
+	});
+
+	it('stops before later items when an invocation suspends', async () => {
+		mockParams();
+		executeFunctions.getNode.mockReturnValue({ ...executeFunctions.getNode(), typeVersion: 4 });
+		const context = { agentInvocations: { runIndex: 0, items: [] } };
+		executeFunctions.getContext.mockReturnValue(context);
+		executeFunctions.getInputData.mockReturnValue([
+			{ json: { item: 0 } },
+			{ json: { item: 1 } },
+			{ json: { item: 2 } },
+		]);
+		executeFunctions.executeAgent.mockResolvedValueOnce(mockAgentResult).mockResolvedValueOnce({
+			...mockAgentResult,
+			waiting: { runId: 'run', executionIds: ['decision'] },
+		});
+		const result = await node.execute.call(executeFunctions);
+		expect(executeFunctions.executeAgent).toHaveBeenCalledTimes(2);
+		expect(result[0]).toHaveLength(1);
+		expect(context).toHaveProperty('agentInvocations');
+	});
+
+	it('keeps invocation results when a version 4 invocation suspends', async () => {
+		executeFunctions.getNode.mockReturnValue({ ...executeFunctions.getNode(), typeVersion: 4 });
+		mockParams();
+		executeFunctions.getInputData.mockReturnValue([{ json: { item: 0 } }, { json: { item: 1 } }]);
+		executeFunctions.executeAgent.mockResolvedValueOnce(mockAgentResult).mockResolvedValueOnce({
+			...mockAgentResult,
+			waiting: { runId: 'run', executionIds: ['decision'] },
+		});
+		const result = await node.execute.call(executeFunctions);
+		expect(executeFunctions.executeAgent).toHaveBeenCalledTimes(2);
+		expect(result[0]).toHaveLength(1);
+		expect(executeFunctions.setMetadata).not.toHaveBeenCalledWith({ agentInvocations: undefined });
+	});
+
+	it('drops temporary invocation results when version 4 finishes its items', async () => {
+		executeFunctions.getNode.mockReturnValue({ ...executeFunctions.getNode(), typeVersion: 4 });
+		const context = { agentInvocations: { runIndex: 0, items: [] }, otherState: 'preserved' };
+		executeFunctions.getContext.mockReturnValue(context);
+		executeFunctions.getInputData.mockReturnValue([{ json: {} }, { json: {} }]);
+		mockParams();
+		executeFunctions.executeAgent.mockResolvedValue(mockAgentResult);
+		await node.execute.call(executeFunctions);
+		expect(context).toEqual({ otherState: 'preserved' });
+		expect(executeFunctions.setMetadata).toHaveBeenCalledWith({ resumeMode: undefined });
 	});
 
 	it('should send a message and return the agent response', async () => {
@@ -244,6 +301,27 @@ describe('MessageAnAgent Node', () => {
 				],
 			},
 		};
+
+		it('uses inline defaults when legacy advanced values are still saved', async () => {
+			executeFunctions.getInputData.mockReturnValue([{ json: {} }, { json: {} }]);
+			mockParams({
+				agentSource: 'inline',
+				inlineAgent,
+				'advanced.invokeMode': 'perItem',
+				advanced: { allowOtherNodesData: true },
+			});
+			executeFunctions.executeAgent.mockResolvedValue({ ...mockAgentResult, session: null });
+
+			await node.execute.call(executeFunctions);
+
+			expect(executeFunctions.executeAgent).toHaveBeenCalledTimes(1);
+			expect(executeFunctions.executeAgent).toHaveBeenCalledWith(
+				expect.objectContaining({ inputDataScope: 'all', exposeWorkflowData: false }),
+				'Hello agent',
+				'exec-123',
+				0,
+			);
+		});
 
 		it('passes the inline definition and never resolves its embedded expressions', async () => {
 			executeFunctions.getInputData.mockReturnValue([{ json: {} }]);
@@ -556,6 +634,347 @@ describe('MessageAnAgent Node', () => {
 		expect(executeFunctions.executeAgent).not.toHaveBeenCalled();
 	});
 
+	describe('v3 schema from example', () => {
+		let v3: MessageAnAgentV2;
+
+		beforeEach(() => {
+			v3 = new MessageAnAgentV2(baseDescription);
+			executeFunctions.getNode.mockReturnValue({
+				id: 'test-node-id',
+				name: 'Message an Agent',
+				type: 'n8n-nodes-base.messageAnAgent',
+				typeVersion: 3,
+				position: [0, 0],
+				parameters: {},
+			});
+		});
+
+		it('infers an all-required JSON Schema from a JSON example, without a $schema keyword', async () => {
+			executeFunctions.getInputData.mockReturnValue([{ json: {} }]);
+			mockParams({
+				useStructuredOutput: true,
+				schemaType: 'fromJson',
+				jsonSchemaExample: JSON.stringify({
+					result: 'ok',
+					nested: { count: 1 },
+				}),
+			});
+			executeFunctions.executeAgent.mockResolvedValue(mockAgentResult);
+
+			await v3.execute.call(executeFunctions);
+
+			expect(executeFunctions.executeAgent).toHaveBeenCalledWith(
+				expect.objectContaining({
+					outputSchema: {
+						type: 'object',
+						properties: {
+							result: { type: 'string' },
+							nested: {
+								type: 'object',
+								properties: {
+									count: { type: 'number' },
+								},
+								required: ['count'],
+							},
+						},
+						required: ['result', 'nested'],
+					},
+				}),
+				'Hello agent',
+				'exec-123',
+				0,
+			);
+		});
+
+		it('forwards a manual output schema when schemaType is manual', async () => {
+			const schemaString = JSON.stringify({
+				type: 'object',
+				properties: { result: { type: 'string' } },
+				required: ['result'],
+			});
+
+			executeFunctions.getInputData.mockReturnValue([{ json: {} }]);
+			mockParams({
+				useStructuredOutput: true,
+				schemaType: 'manual',
+				outputSchema: schemaString,
+			});
+			executeFunctions.executeAgent.mockResolvedValue(mockAgentResult);
+
+			await v3.execute.call(executeFunctions);
+
+			expect(executeFunctions.executeAgent).toHaveBeenCalledWith(
+				expect.objectContaining({
+					outputSchema: {
+						type: 'object',
+						properties: { result: { type: 'string' } },
+						required: ['result'],
+					},
+				}),
+				'Hello agent',
+				'exec-123',
+				0,
+			);
+		});
+
+		it('throws when the JSON example is empty', async () => {
+			executeFunctions.getInputData.mockReturnValue([{ json: {} }]);
+			mockParams({
+				useStructuredOutput: true,
+				schemaType: 'fromJson',
+				jsonSchemaExample: '   ',
+			});
+			executeFunctions.continueOnFail.mockReturnValue(false);
+
+			await expect(v3.execute.call(executeFunctions)).rejects.toThrow('JSON example is empty');
+			expect(executeFunctions.executeAgent).not.toHaveBeenCalled();
+		});
+
+		it('throws when the JSON example is not valid JSON', async () => {
+			executeFunctions.getInputData.mockReturnValue([{ json: {} }]);
+			mockParams({
+				useStructuredOutput: true,
+				schemaType: 'fromJson',
+				jsonSchemaExample: '{ not valid',
+			});
+			executeFunctions.continueOnFail.mockReturnValue(false);
+
+			await expect(v3.execute.call(executeFunctions)).rejects.toThrow(
+				'JSON example is not valid JSON',
+			);
+			expect(executeFunctions.executeAgent).not.toHaveBeenCalled();
+		});
+
+		it('throws when the JSON example is an array instead of an object', async () => {
+			executeFunctions.getInputData.mockReturnValue([{ json: {} }]);
+			mockParams({
+				useStructuredOutput: true,
+				schemaType: 'fromJson',
+				jsonSchemaExample: JSON.stringify([{ result: 'ok' }]),
+			});
+			executeFunctions.continueOnFail.mockReturnValue(false);
+
+			await expect(v3.execute.call(executeFunctions)).rejects.toThrow(
+				'JSON example must be a JSON object',
+			);
+			expect(executeFunctions.executeAgent).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('v3.1 session resolution', () => {
+		const chatTriggerNode = {
+			id: 'chat-trigger-id',
+			name: 'When chat message received',
+			type: '@n8n/n8n-nodes-langchain.chatTrigger',
+			typeVersion: 1,
+			position: [0, 0] as [number, number],
+			parameters: {},
+		};
+
+		beforeEach(() => {
+			executeFunctions.getNode.mockReturnValue({
+				id: 'test-node-id',
+				name: 'Message an Agent',
+				type: 'n8n-nodes-base.messageAnAgent',
+				typeVersion: 3.1,
+				position: [0, 0],
+				parameters: {},
+			});
+			executeFunctions.getChatTrigger.mockReturnValue(null);
+			executeFunctions.evaluateExpression.mockReturnValue(undefined);
+		});
+
+		it('defaults to the sessionId from the input item without any configuration', async () => {
+			executeFunctions.getInputData.mockReturnValue([{ json: { sessionId: 'chat-session-1' } }]);
+			mockParams();
+			executeFunctions.evaluateExpression.mockImplementation((expression: string) =>
+				expression === '{{ $json.sessionId }}' ? 'chat-session-1' : undefined,
+			);
+			executeFunctions.executeAgent.mockResolvedValue(mockAgentResult);
+
+			await node.execute.call(executeFunctions);
+
+			expect(executeFunctions.executeAgent).toHaveBeenCalledWith(
+				expect.objectContaining({ sessionId: 'chat-session-1' }),
+				'Hello agent',
+				'exec-123',
+				0,
+			);
+		});
+
+		it('falls back to the Chat Trigger output when the input has no sessionId', async () => {
+			executeFunctions.getInputData.mockReturnValue([{ json: {} }]);
+			mockParams();
+			executeFunctions.getChatTrigger.mockReturnValue(chatTriggerNode);
+			executeFunctions.evaluateExpression.mockImplementation((expression: string) =>
+				expression === "{{ $('When chat message received').first().json.sessionId }}"
+					? 'chat-session-2'
+					: undefined,
+			);
+			executeFunctions.executeAgent.mockResolvedValue(mockAgentResult);
+
+			await node.execute.call(executeFunctions);
+
+			expect(executeFunctions.executeAgent).toHaveBeenCalledWith(
+				expect.objectContaining({ sessionId: 'chat-session-2' }),
+				'Hello agent',
+				'exec-123',
+				0,
+			);
+		});
+
+		it('falls back to a per-execution session when nothing resolves', async () => {
+			executeFunctions.getInputData.mockReturnValue([{ json: {} }]);
+			mockParams();
+			executeFunctions.executeAgent.mockResolvedValue(mockAgentResult);
+
+			await node.execute.call(executeFunctions);
+
+			expect(executeFunctions.executeAgent).toHaveBeenCalledWith(
+				expect.objectContaining({ sessionId: undefined }),
+				'Hello agent',
+				'exec-123',
+				0,
+			);
+		});
+
+		it('ignores a disabled Chat Trigger', async () => {
+			executeFunctions.getInputData.mockReturnValue([{ json: {} }]);
+			mockParams();
+			executeFunctions.getChatTrigger.mockReturnValue({ ...chatTriggerNode, disabled: true });
+			executeFunctions.evaluateExpression.mockImplementation((expression: string) =>
+				expression === '{{ $json.sessionId }}' ? undefined : 'unexpected-session',
+			);
+			executeFunctions.executeAgent.mockResolvedValue(mockAgentResult);
+
+			await node.execute.call(executeFunctions);
+
+			expect(executeFunctions.executeAgent).toHaveBeenCalledWith(
+				expect.objectContaining({ sessionId: undefined }),
+				'Hello agent',
+				'exec-123',
+				0,
+			);
+		});
+
+		it('ignores expression evaluation errors and falls back', async () => {
+			executeFunctions.getInputData.mockReturnValue([{ json: {} }]);
+			mockParams();
+			executeFunctions.getChatTrigger.mockReturnValue(chatTriggerNode);
+			executeFunctions.evaluateExpression.mockImplementation(() => {
+				throw new Error('No data found');
+			});
+			executeFunctions.executeAgent.mockResolvedValue(mockAgentResult);
+
+			await node.execute.call(executeFunctions);
+
+			expect(executeFunctions.executeAgent).toHaveBeenCalledWith(
+				expect.objectContaining({ sessionId: undefined }),
+				'Hello agent',
+				'exec-123',
+				0,
+			);
+		});
+
+		it('hashes a chat-derived sessionId longer than the thread-key budget', async () => {
+			const longSessionId = 'x'.repeat(80);
+			const expectedHash = createHash('sha256').update(longSessionId).digest('hex');
+
+			executeFunctions.getInputData.mockReturnValue([{ json: { sessionId: longSessionId } }]);
+			mockParams();
+			executeFunctions.evaluateExpression.mockImplementation((expression: string) =>
+				expression === '{{ $json.sessionId }}' ? longSessionId : undefined,
+			);
+			executeFunctions.executeAgent.mockResolvedValue(mockAgentResult);
+
+			await node.execute.call(executeFunctions);
+
+			expect(executeFunctions.executeAgent).toHaveBeenCalledWith(
+				expect.objectContaining({ sessionId: expectedHash }),
+				'Hello agent',
+				'exec-123',
+				0,
+			);
+		});
+
+		it('uses the custom key when "Define below" is selected', async () => {
+			executeFunctions.getInputData.mockReturnValue([{ json: {} }]);
+			mockParams({
+				'advanced.session.session': { sessionIdType: 'customKey', sessionKey: '  my-key  ' },
+			});
+			executeFunctions.executeAgent.mockResolvedValue(mockAgentResult);
+
+			await node.execute.call(executeFunctions);
+
+			expect(executeFunctions.executeAgent).toHaveBeenCalledWith(
+				expect.objectContaining({ sessionId: 'my-key' }),
+				'Hello agent',
+				'exec-123',
+				0,
+			);
+			expect(executeFunctions.evaluateExpression).not.toHaveBeenCalled();
+		});
+
+		it('rejects a custom key longer than the thread-key budget', async () => {
+			executeFunctions.getInputData.mockReturnValue([{ json: {} }]);
+			mockParams({
+				'advanced.session.session': { sessionIdType: 'customKey', sessionKey: 'x'.repeat(75) },
+			});
+			executeFunctions.continueOnFail.mockReturnValue(false);
+
+			await expect(node.execute.call(executeFunctions)).rejects.toThrow(
+				'Session ID must be at most 74 characters',
+			);
+			expect(executeFunctions.executeAgent).not.toHaveBeenCalled();
+		});
+
+		it('treats an empty custom key as no override', async () => {
+			executeFunctions.getInputData.mockReturnValue([{ json: {} }]);
+			mockParams({
+				'advanced.session.session': { sessionIdType: 'customKey', sessionKey: '   ' },
+			});
+			executeFunctions.executeAgent.mockResolvedValue(mockAgentResult);
+
+			await node.execute.call(executeFunctions);
+
+			expect(executeFunctions.executeAgent).toHaveBeenCalledWith(
+				expect.objectContaining({ sessionId: undefined }),
+				'Hello agent',
+				'exec-123',
+				0,
+			);
+		});
+
+		it('forwards the chat session for inline agents (thread memory persistence)', async () => {
+			executeFunctions.getInputData.mockReturnValue([{ json: { sessionId: 'chat-session-3' } }]);
+			mockParams({
+				agentSource: 'inline',
+				inlineAgent: {
+					config: {
+						name: 'Inline Agent',
+						model: 'openai/gpt-5',
+						credential: 'cred-1',
+						instructions: 'Help users',
+						tools: [],
+					},
+				},
+			});
+			executeFunctions.evaluateExpression.mockImplementation((expression: string) =>
+				expression === '{{ $json.sessionId }}' ? 'chat-session-3' : undefined,
+			);
+			executeFunctions.executeAgent.mockResolvedValue({ ...mockAgentResult, session: null });
+
+			await node.execute.call(executeFunctions);
+
+			expect(executeFunctions.executeAgent).toHaveBeenCalledWith(
+				expect.objectContaining({ sessionId: 'chat-session-3' }),
+				'Hello agent',
+				'exec-123',
+				0,
+			);
+		});
+	});
+
 	it('invokes the agent once with all-items scope in "Once for All Items" mode', async () => {
 		executeFunctions.getInputData.mockReturnValue([{ json: { i: 0 } }, { json: { i: 1 } }]);
 		executeFunctions.getNodeParameter.mockImplementation(
@@ -659,14 +1078,77 @@ describe('MessageAnAgent Node', () => {
 		expect(executeFunctions.executeAgent).not.toHaveBeenCalled();
 		expect(result[0]).toHaveLength(0);
 	});
+
+	// Version 3 has no schema folder of its own: schema readers take the same major first.
+	it.each([
+		[1, 'v1.0.0'],
+		[2, 'v2.0.0'],
+		[3, 'v3.1.0'],
+		[3.1, 'v3.1.0'],
+	])('emits on v%s an item that the %s output schema describes', async (typeVersion, schemaDir) => {
+		const schema = JSON.parse(
+			readFileSync(join(__dirname, '..', '__schema__', schemaDir, 'output.json'), 'utf8'),
+		) as { required: string[]; properties: Record<string, { type?: string | string[] }> };
+		const versionNode =
+			typeVersion === 1
+				? new MessageAnAgentV1(baseDescription)
+				: new MessageAnAgentV2(baseDescription);
+		executeFunctions.getNode.mockReturnValue({
+			id: 'test-node-id',
+			name: 'Message an Agent',
+			type: 'n8n-nodes-base.messageAnAgent',
+			typeVersion,
+			position: [0, 0],
+			parameters: {},
+		});
+		executeFunctions.getInputData.mockReturnValue([{ json: {} }]);
+		mockParams();
+
+		// Every field set; every nullable field null; and an array, which a manual
+		// output schema can ask for.
+		for (const agentResult of [
+			mockAgentResult,
+			{ ...mockAgentResult, usage: null, session: null },
+			{ ...mockAgentResult, structuredOutput: ['first', 'second'] },
+		]) {
+			executeFunctions.executeAgent.mockResolvedValue(agentResult);
+			const [[{ json: item }]] = await versionNode.execute.call(executeFunctions);
+
+			expect(Object.keys(item).sort()).toEqual([...schema.required].sort());
+			for (const [key, value] of Object.entries(item)) {
+				const declared = schema.properties[key].type;
+				if (declared) expect([declared].flat()).toContain(jsonType(value));
+			}
+		}
+	});
 });
 
 describe('MessageAnAgent versioning', () => {
-	it('exposes v1 and v2 with v2 as the default', () => {
+	it('uses Message an Agent as the display and default name', () => {
+		expect(baseDescription.displayName).toBe('Message an Agent');
+		expect(new MessageAnAgentV1(baseDescription).description.defaults.name).toBe(
+			'Message an Agent',
+		);
+		expect(new MessageAnAgentV2(baseDescription).description.defaults.name).toBe(
+			'Message an Agent',
+		);
+	});
+
+	it('keeps version 3.1 as the default and exposes version 4 explicitly', () => {
 		const versioned = new MessageAnAgent();
 
-		expect(versioned.description.defaultVersion).toBe(2);
-		expect(Object.keys(versioned.nodeVersions)).toEqual(['1', '2']);
+		expect(versioned.description.defaultVersion).toBe(3.1);
+		expect(Object.keys(versioned.nodeVersions).sort()).toEqual(['1', '2', '3', '3.1', '4']);
+	});
+
+	// `hidden` marks a node as retired for the AI builder, the editor and the website.
+	// The node panel hides this node only while agents are disabled.
+	it('is not hidden in any version', () => {
+		const versioned = new MessageAnAgent();
+
+		for (const version of Object.values(versioned.nodeVersions)) {
+			expect(version.description.hidden).toBeUndefined();
+		}
 	});
 
 	it('keeps the original resourceLocator picker on v1 (non-breaking) with the listAgents method', () => {
@@ -678,12 +1160,121 @@ describe('MessageAnAgent versioning', () => {
 		expect(v1.methods?.listSearch?.listAgents).toBeDefined();
 	});
 
-	it('uses the agentSelector picker on v2', () => {
+	it('keeps advanced parameters when resolving v1 workflows', () => {
+		const v1 = new MessageAnAgentV1(baseDescription);
+
+		const parameters = getNodeParameters(
+			v1.description.properties,
+			{
+				agentId: { __rl: true, mode: 'id', value: 'agent-1' },
+				message: 'Hello',
+				useStructuredOutput: false,
+				advanced: {
+					invokeMode: 'perItem',
+					sessionId: 'thread-1',
+					allowOtherNodesData: true,
+				},
+			},
+			false,
+			false,
+			{ typeVersion: 1 },
+			v1.description,
+		);
+
+		expect(parameters?.advanced).toEqual({
+			invokeMode: 'perItem',
+			sessionId: 'thread-1',
+			allowOtherNodesData: true,
+		});
+	});
+
+	it('serves v2 through v4 from the same class with the agentSelector picker', () => {
 		const v2 = new MessageAnAgentV2(baseDescription);
 		const agentId = v2.description.properties.find((p) => p.name === 'agentId');
+		const schemaType = v2.description.properties.find((p) => p.name === 'schemaType');
 
-		expect(v2.description.version).toBe(2);
+		expect(v2.description.version).toEqual([2, 3, 3.1, 4]);
 		expect(agentId?.type).toBe('agentSelector');
+		expect(schemaType?.default).toBe('fromJson');
+	});
+
+	it('resolves parameters for a newly added v2 node', () => {
+		const v2 = new MessageAnAgentV2(baseDescription);
+
+		expect(() =>
+			getNodeParameters(
+				v2.description.properties,
+				{
+					agentSource: 'referenced',
+					agentId: { __rl: true, mode: 'list', value: '' },
+					inlineAgent: {},
+					message: '',
+					useStructuredOutput: false,
+					advanced: {},
+				},
+				false,
+				false,
+				{ typeVersion: 2 },
+				v2.description,
+			),
+		).not.toThrow();
+	});
+
+	it('resolves parameters for a newly added v3 node', () => {
+		const v3 = new MessageAnAgentV2(baseDescription);
+
+		expect(() =>
+			getNodeParameters(
+				v3.description.properties,
+				{
+					agentSource: 'referenced',
+					agentId: { __rl: true, mode: 'list', value: '' },
+					inlineAgent: {},
+					message: '',
+					useStructuredOutput: true,
+					schemaType: 'fromJson',
+					jsonSchemaExample: '{ "result": "ok" }',
+					advanced: {},
+				},
+				false,
+				false,
+				{ typeVersion: 3 },
+				v3.description,
+			),
+		).not.toThrow();
+	});
+
+	it('resolves parameters for a newly added v3.1 node', () => {
+		const v31 = new MessageAnAgentV2(baseDescription);
+
+		expect(() =>
+			getNodeParameters(
+				v31.description.properties,
+				{
+					agentSource: 'referenced',
+					agentId: { __rl: true, mode: 'list', value: '' },
+					inlineAgent: {},
+					message: '',
+					useStructuredOutput: false,
+					advanced: {
+						session: { session: { sessionIdType: 'customKey', sessionKey: 'thread-1' } },
+					},
+				},
+				false,
+				false,
+				{ typeVersion: 3.1 },
+				v31.description,
+			),
+		).not.toThrow();
+	});
+
+	it('keeps agentSource hidden with a referenced default on v2', () => {
+		const v2 = new MessageAnAgentV2(baseDescription);
+		const agentSource = v2.description.properties.find((p) => p.name === 'agentSource');
+
+		expect(agentSource?.type).toBe('hidden');
+		expect(agentSource?.default).toBe('referenced');
+		expect(agentSource?.displayOptions).toBeUndefined();
 	});
 
 	it('keeps the same message field on both versions', () => {
