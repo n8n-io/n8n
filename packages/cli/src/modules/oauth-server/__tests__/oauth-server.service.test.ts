@@ -876,6 +876,126 @@ describe('OAuthServerService', () => {
 			expect(oauthSessionService.createSession).not.toHaveBeenCalled();
 		});
 
+		describe('a scope the client must request by name', () => {
+			const client = {
+				client_id: 'client-123',
+				client_name: 'Test Client',
+				redirect_uris: ['http://127.0.0.1:4000/callback'],
+				grant_types: ['authorization_code'],
+				token_endpoint_auth_method: 'none',
+				response_types: ['code'],
+				logo_uri: undefined,
+				tos_uri: undefined,
+			};
+
+			/** A service whose MCP resource offers `aiGateway:token` only when told to. */
+			function serviceWithRequestOnlyScope({
+				gatewayCreditsEnabled,
+				redirectQualifies,
+			}: {
+				gatewayCreditsEnabled: boolean;
+				redirectQualifies: boolean;
+			}) {
+				const registry = new ProtectedResourceRegistry(mock<Logger>());
+				registry.register({
+					surface: 'instance-mcp',
+					id: 'instance-mcp',
+					getResourceUrl: () => TEST_RESOURCE_URL,
+					getAudiences: () => [TEST_RESOURCE_URL],
+					scopes: gatewayCreditsEnabled ? ['workflow:read', 'aiGateway:token'] : ['workflow:read'],
+					requestOnlyScopes: ['aiGateway:token'],
+					narrowScopesForClient: (scopes) =>
+						redirectQualifies ? scopes : scopes.filter((scope) => scope !== 'aiGateway:token'),
+					isDefault: true,
+					getAllowedRedirectUris,
+					isAvailable: isResourceAvailable,
+					authorize: async () => true,
+				});
+				return new OAuthServerService(
+					logger,
+					mockInstance(GlobalConfig),
+					oauthSessionService,
+					oauthClientRepository,
+					tokenService,
+					authorizationCodeService,
+					userConsentRepository,
+					registry,
+					mailer,
+					urlServiceMock,
+					eventService,
+					authService,
+					oauthConsentService,
+					grantService,
+				);
+			}
+
+			const params = (scopes: string[]) => ({
+				redirectUri: 'http://127.0.0.1:4000/callback',
+				codeChallenge: 'challenge-123',
+				state: 'state-xyz',
+				scopes,
+				resource: new URL(TEST_RESOURCE_URL),
+			});
+
+			beforeEach(() => {
+				urlServiceMock.getInstanceBaseUrl.mockReturnValue('https://n8n.example.com');
+			});
+
+			it.each([
+				['Gateway credits are off', { gatewayCreditsEnabled: false, redirectQualifies: true }],
+				[
+					'the redirect URI does not qualify',
+					{ gatewayCreditsEnabled: true, redirectQualifies: false },
+				],
+			])(
+				'answers invalid_scope, not the default scopes, when it is the only scope asked for and %s',
+				async (_case, options) => {
+					const res = mock<Response>();
+
+					await serviceWithRequestOnlyScope(options).authorize(
+						client,
+						params(['aiGateway:token', 'openid']),
+						res,
+					);
+
+					expect(oauthSessionService.createSession).not.toHaveBeenCalled();
+					const [redirectTarget] = res.redirect.mock.calls[0] as unknown as [string];
+					const redirectUrl = new URL(redirectTarget);
+					expect(redirectUrl.origin + redirectUrl.pathname).toBe('http://127.0.0.1:4000/callback');
+					expect(redirectUrl.searchParams.get('error')).toBe('invalid_scope');
+					expect(redirectUrl.searchParams.get('state')).toBe('state-xyz');
+				},
+			);
+
+			it('keeps the other scopes asked for when the request-only scope is not available', async () => {
+				const res = mock<Response>();
+
+				await serviceWithRequestOnlyScope({
+					gatewayCreditsEnabled: false,
+					redirectQualifies: true,
+				}).authorize(client, params(['workflow:read', 'aiGateway:token']), res);
+
+				expect(oauthSessionService.createSession).toHaveBeenCalledWith(
+					res,
+					expect.objectContaining({ requestedScopes: ['workflow:read'] }),
+				);
+			});
+
+			it('passes the request-only scope on to consent when it is available', async () => {
+				const res = mock<Response>();
+
+				await serviceWithRequestOnlyScope({
+					gatewayCreditsEnabled: true,
+					redirectQualifies: true,
+				}).authorize(client, params(['aiGateway:token']), res);
+
+				expect(oauthSessionService.createSession).toHaveBeenCalledWith(
+					res,
+					expect.objectContaining({ requestedScopes: ['aiGateway:token'] }),
+				);
+			});
+		});
+
 		describe('reusing a prior consent (auto-approval)', () => {
 			const client = {
 				client_id: 'client-123',
