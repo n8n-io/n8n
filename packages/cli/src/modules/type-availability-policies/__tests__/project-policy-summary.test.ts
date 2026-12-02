@@ -1,5 +1,5 @@
 import type { EventService } from '@n8n/backend-services';
-import type { ProjectRepository, TransactionRunner } from '@n8n/db';
+import type { Project, ProjectRepository, TransactionRunner } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
 import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
@@ -105,6 +105,9 @@ describe('TypeAvailabilityPolicyService project policy reads', () => {
 				memberCount: 0,
 			}));
 		projectRepository.findTeamProjectsWithMemberCount.mockResolvedValue(teamProjects);
+		projectRepository.findTeamProjects.mockResolvedValue(
+			teamProjects.map(({ id, name, icon }) => mock<Project>({ id, name, icon })),
+		);
 	}
 
 	const attachment = (scopeId: string) => ({
@@ -357,7 +360,7 @@ describe('TypeAvailabilityPolicyService project policy reads', () => {
 			{ instance: 'allow', rules: [] },
 			{ instance: 'deny', rules: [deny('r1', SLACK)] },
 		])(
-			'does not list an allow rule as an opt-in when the instance says $instance',
+			'gives no opt-in entry for an allow rule when the instance says $instance',
 			async ({ rules }) => {
 				givenInstance(rules);
 				givenProjects({ id: 'project-a', rules: [allow('p1', SLACK)] });
@@ -387,7 +390,7 @@ describe('TypeAvailabilityPolicyService project policy reads', () => {
 			});
 		});
 
-		it('does not list a project with no rules and an allow default', async () => {
+		it('gives no type entry to a project with no rules and an allow default', async () => {
 			givenProjects({ id: 'project-a', rules: [] });
 
 			expect(await byType()).toEqual({

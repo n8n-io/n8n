@@ -1393,7 +1393,7 @@ export class TypeAvailabilityPolicyService {
 	): Promise<TypeProjectPoliciesResponse> {
 		const [{ projects, listed }, allTeamProjects] = await Promise.all([
 			this.readListedPolicies(kind, typeNames, listTypes),
-			this.projectRepository.findTeamProjectsWithMemberCount(),
+			this.projectRepository.findTeamProjects(),
 		]);
 		const teamProjects = allTeamProjects.sort(
 			(a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
