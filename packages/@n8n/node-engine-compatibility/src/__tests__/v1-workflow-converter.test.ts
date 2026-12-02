@@ -1462,6 +1462,30 @@ describe('V1WorkflowConverter', () => {
 			]);
 		});
 
+		it('makes no attachment of a sub-node connection that is main by its key or by its type', () => {
+			// stored v1 connections can carry a type that differs from their key
+			const graph = converter.convert(
+				workflow({
+					nodes: [
+						trigger,
+						agent('agent-uuid', 'AI Agent', 200, 0),
+						subNode('calculator-uuid', 'Calculator', CALCULATOR, 300, 200),
+					],
+					connections: {
+						[trigger.name]: { main: [[main('AI Agent')]] },
+						Calculator: {
+							ai_tool: [[sub('AI Agent', 'ai_tool'), main('AI Agent', 1)]],
+							main: [[sub('AI Agent', 'ai_tool', 2)]],
+						},
+					},
+				}),
+			);
+
+			expect(graph.attachments).toEqual([
+				{ from: 'calculator-uuid', to: 'agent-uuid', kind: 'ai_tool', inputIndex: 0 },
+			]);
+		});
+
 		it('collects each sub-node of a cycle of sub-nodes once, and leaves the rejection to the engine', () => {
 			//                     ┌────────┐
 			// trigger ───────────►│AI Agent│
