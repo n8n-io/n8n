@@ -317,6 +317,63 @@ describe('Google Drive lookups', () => {
 		).toBe(false);
 	});
 
+	describe('a multipart upload', () => {
+		const multipart = (
+			meta: string,
+			boundary = 'xyz',
+			order: 'meta-first' | 'media-first' = 'meta-first',
+		) => {
+			const metaPart = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n`;
+			const mediaPart = `--${boundary}\r\nContent-Type: text/plain\r\n\r\nSECRET BYTES\r\n`;
+			const parts = order === 'meta-first' ? metaPart + mediaPart : mediaPart + metaPart;
+			return {
+				method: 'POST',
+				path: '/upload/drive/v3/files',
+				contentType: `multipart/related; boundary=${boundary}`,
+				body: `${parts}--${boundary}--`,
+			};
+		};
+		const hydrate = GOOGLE_DRIVE_PROFILE.hydrateWrite!;
+		const lookups = GOOGLE_DRIVE_PROFILE.lookups!;
+		const forModel = GOOGLE_DRIVE_PROFILE.uploadBodyForModel!;
+
+		it('copies the parent folder that its metadata names', () => {
+			const call = multipart(JSON.stringify({ name: 'a.txt', parents: [FOLDER] }));
+
+			expect(hydrate(call, new Set())).toBe(true);
+			expect(hydrate(call, new Set([FOLDER]))).toBe(false);
+			expect(lookups('write_post_x', call).map((f) => f.args.path)).toEqual([
+				`/drive/v3/files/${FOLDER}`,
+			]);
+		});
+
+		it('finds the metadata in the second part, and a quoted boundary', () => {
+			const meta = JSON.stringify({ parents: [FOLDER] });
+
+			expect(hydrate(multipart(meta, 'b', 'media-first'), new Set())).toBe(true);
+			const quoted = { ...multipart(meta), contentType: 'multipart/related; boundary="xyz"' };
+			expect(hydrate(quoted, new Set())).toBe(true);
+		});
+
+		it('shows the model only the parents, and none of the bytes', () => {
+			const call = multipart(JSON.stringify({ name: 'secret.txt', parents: [FOLDER] }));
+
+			const shown = JSON.stringify(forModel(call));
+
+			expect(shown).toBe(JSON.stringify({ parents: [FOLDER] }));
+			expect(shown).not.toContain('SECRET');
+		});
+
+		it('names no parent when the metadata has none, is broken, or the body is not multipart', () => {
+			expect(hydrate(multipart(JSON.stringify({ name: 'a.txt' })), new Set())).toBe(false);
+			expect(hydrate(multipart('{"parents": ['), new Set())).toBe(false);
+			expect(forModel(multipart('{"parents": ['))).toBeUndefined();
+			const plain = { method: 'POST', path: '/upload/drive/v3/files', body: 'bytes' };
+			expect(hydrate({ ...plain, contentType: 'text/plain' }, new Set())).toBe(false);
+			expect(hydrate({ ...plain, contentType: 'multipart/related' }, new Set())).toBe(false);
+		});
+	});
+
 	it('copies the parent folder that the JSON start of a resumable upload names', () => {
 		const hydrate = GOOGLE_DRIVE_PROFILE.hydrateWrite!;
 		const start = { method: 'POST', path: '/upload/drive/v3/files', body: { parents: [FOLDER] } };
@@ -460,6 +517,33 @@ describe('the guard on a Drive request', () => {
 				description: 'private text',
 			}),
 		);
+
+		expect(hydrator.hydrateWrite).toHaveBeenCalledWith(
+			expect.any(String),
+			expect.objectContaining({ body: { parents: [FOLDER] } }),
+		);
+	});
+
+	it('shows the model the parents of a multipart upload that comes in as a real request', async () => {
+		const { router, hydrator } = setup();
+		const body = [
+			'--xyz',
+			'Content-Type: application/json; charset=UTF-8',
+			'',
+			JSON.stringify({ name: 'a.txt', parents: [FOLDER] }),
+			'--xyz',
+			'Content-Type: text/plain',
+			'',
+			'SECRET BYTES',
+			'--xyz--',
+		].join('\r\n');
+		const base = req('POST', '/upload/drive/v3/files?uploadType=multipart');
+
+		await router.handle({
+			...base,
+			headers: { ...base.headers, 'content-type': 'multipart/related; boundary=xyz' },
+			body: Buffer.from(body),
+		});
 
 		expect(hydrator.hydrateWrite).toHaveBeenCalledWith(
 			expect.any(String),

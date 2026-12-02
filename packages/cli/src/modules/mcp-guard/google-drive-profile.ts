@@ -72,14 +72,44 @@ const csv = (value: unknown): string[] =>
 		typeof v === 'string' ? v.split(',').map((s) => s.trim()) : [],
 	);
 
+// A multipart upload holds its metadata as JSON in one part, and the bytes in another. The body is text
+// of one byte per character. This reads only the `parents` of the JSON part, and never the bytes.
+function multipartParents(args: Record<string, unknown>): string[] {
+	const type = typeof args.contentType === 'string' ? args.contentType : '';
+	const boundary = /boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(type);
+	const name = boundary?.[1] ?? boundary?.[2];
+	const body = args.body;
+	if (!/^multipart\//i.test(type) || name === undefined || typeof body !== 'string') return [];
+	const delimiter = `--${name}`;
+	let start = body.indexOf(delimiter);
+	// The metadata is in the first or the second part. The bytes are never searched further.
+	for (let i = 0; i < 2 && start !== -1; i++) {
+		const from = start + delimiter.length;
+		start = body.indexOf(delimiter, from);
+		const part = body.slice(from, start === -1 ? undefined : start);
+		const gap = /\r?\n\r?\n/.exec(part);
+		if (!gap || !/content-type:\s*application\/json/i.test(part.slice(0, gap.index))) continue;
+		try {
+			const meta: unknown = JSON.parse(part.slice(gap.index + gap[0].length));
+			return isRecord(meta) ? stringsOf(meta.parents) : [];
+		} catch {
+			return [];
+		}
+	}
+	return [];
+}
+
 // The folders that a write names as parents: in the body, or in `addParents` of a move.
 function parentsOfWrite(args: Record<string, unknown>): string[] {
 	const body = isRecord(args.body) ? args.body : undefined;
 	const query = isRecord(args.query) ? args.query : undefined;
 	return unique(
-		[...stringsOf(body?.parents), ...csv(query?.addParents), ...csv(query?.removeParents)].filter(
-			(id) => id !== '' && id !== 'root',
-		),
+		[
+			...stringsOf(body?.parents),
+			...multipartParents(args),
+			...csv(query?.addParents),
+			...csv(query?.removeParents),
+		].filter((id) => id !== '' && id !== 'root'),
 	);
 }
 
@@ -175,14 +205,14 @@ export const GOOGLE_DRIVE_PROFILE: HttpVendorProfile = {
 	hydrateRead: (args) => args.query?.alt !== 'media' && !CONTENT_PATH.test(args.path),
 	// A Drive read has no document text. A later Docs read of the same file seeds it again, with its content.
 	partialRead: () => true,
-	// The start of a resumable upload is JSON that names the parents of the new file. The model sees
-	// only those. Any other body of an upload can hold bytes.
+	// The start of a resumable upload is JSON that names the parents of the new file, and a multipart
+	// upload holds them in its first part. The model sees only those. Any other body can hold bytes.
 	uploadBodyForModel: (args) => {
-		const parents = isRecord(args.body) ? stringsOf(args.body.parents) : [];
+		const parents = isRecord(args.body) ? stringsOf(args.body.parents) : multipartParents(args);
 		return parents.length > 0 ? { parents } : undefined;
 	},
 	hydrateWrite: (args, gymIds) => {
-		// The body of an upload that holds bytes is no record, so it names no parents.
+		// The body of an upload that holds bytes names no parents, unless it is a multipart one with metadata.
 		const file = fileInPath(args.path);
 		const drive = DRIVE_IN_PATH.exec(args.path)?.[1];
 		const ids = [
