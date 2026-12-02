@@ -423,7 +423,7 @@ defineExpose({ reloadTasks });
 }
 
 .liveDot {
-	display: inline-block;
+	align-self: center;
 	inline-size: var(--spacing--3xs);
 	block-size: var(--spacing--3xs);
 	border-radius: 50%;

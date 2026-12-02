@@ -183,17 +183,19 @@ onBeforeUnmount(() => clearTimeout(closeTimer));
 							data-test-id="agent-chat-chip"
 							@click="emit('open')"
 						>
-							{{ props.label }}
-							<N8nText v-if="state === 'suggested'" tag="span" step="3xs" color="text-base">
-								{{ i18n.baseText('agents.chatChip.suggested.tag') }}
-							</N8nText>
-							<span
-								v-else-if="state === 'live'"
-								role="img"
-								:aria-label="i18n.baseText('agents.chatChip.live.label')"
-								:class="$style.liveDot"
-								data-test-id="agent-chat-chip-live"
-							/>
+							<span :class="$style.label">
+								{{ props.label }}
+								<N8nText v-if="state === 'suggested'" tag="span" step="3xs" color="text-base">
+									{{ i18n.baseText('agents.chatChip.suggested.tag') }}
+								</N8nText>
+								<span
+									v-else-if="state === 'live'"
+									role="img"
+									:aria-label="i18n.baseText('agents.chatChip.live.label')"
+									:class="$style.liveDot"
+									data-test-id="agent-chat-chip-live"
+								/>
+							</span>
 						</AgentChipButton>
 					</slot>
 				</span>
@@ -312,11 +314,16 @@ onBeforeUnmount(() => clearTimeout(closeTimer));
 	min-inline-size: 0;
 }
 
+// Label, tag and dot share one flex row, so the dot centres on the text instead of its baseline.
+.label {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--spacing--4xs);
+}
+
 .liveDot {
-	display: inline-block;
 	inline-size: var(--spacing--3xs);
 	block-size: var(--spacing--3xs);
-	margin-inline-start: var(--spacing--4xs);
 	border-radius: 50%;
 	background-color: var(--color--success);
 }
