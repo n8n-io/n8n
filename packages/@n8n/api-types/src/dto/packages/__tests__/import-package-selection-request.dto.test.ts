@@ -188,6 +188,8 @@ describe('ImportPackageSelectionRequestDto', () => {
 			'preferenceConflictPolicy',
 			'selectedPreferenceIds',
 			'deletedPreferenceIds',
+			'selectedSkillIds',
+			'deletedSkillIds',
 			'selectedProjectId',
 			'selectedWorkflowIds',
 			'deletedWorkflowIds',

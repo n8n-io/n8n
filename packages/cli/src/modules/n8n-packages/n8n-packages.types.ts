@@ -1,5 +1,11 @@
 import type { AgentImportIssue } from './entities/agent/agent-import.types';
-import type { ImportedAgentChannel, PolicyViolation } from '@n8n/api-types';
+import type {
+	ImportedAgentChannel,
+	PolicyViolation,
+	ImportedSkillSummary,
+	SkillImportCounts,
+	SkillImportIssue,
+} from '@n8n/api-types';
 import type { OperationContext, User } from '@n8n/db';
 import type { Readable } from 'node:stream';
 
@@ -269,6 +275,9 @@ export interface ExportPackageRequest {
 	preferenceIds?: string[];
 	includePreferences?: boolean;
 	user: User;
+	skillIds?: string[];
+	/** Include every Skill owned by the selected projects. */
+	includeSkills?: boolean;
 	/** The caller's operation context. Audit events read the login of a service account from it. */
 	ctx?: OperationContext;
 	agentIds?: string[];
@@ -307,6 +316,10 @@ export type ImportRequest = {
 	preferenceConflictPolicy?: PreferenceConflictPolicy;
 	deletedPreferenceIds?: string[];
 	user: User;
+	/** Omit to use the explicit Skill selection in the package. */
+	skillIds?: string[];
+	/** Destination Skills to remove explicitly. */
+	deletedSkillIds?: string[];
 	/** The caller's operation context. Audit events read the login of a service account from it. */
 	ctx?: OperationContext;
 	projectId?: string;
@@ -342,6 +355,8 @@ export interface ImportSelection {
 	selectedProjectId: string;
 	/** Source workflow IDs from the selected project. */
 	selectedWorkflowIds: string[];
+	selectedSkillIds?: string[];
+	deletedSkillIds?: string[];
 	/** Source folder IDs from the selected project. Their parents come along. */
 	selectedFolderIds?: string[];
 	/** Destination workflow IDs to remove. */
@@ -557,6 +572,7 @@ export type ImportPackageEventCounts = {
 /** Per-entity counts for an export, carried on `n8n-package-exported` for telemetry. */
 export type ExportPackageEventCounts = {
 	agents: number;
+	skills?: number;
 	workflows: number;
 	folders: number;
 	credentials: number;
@@ -699,6 +715,7 @@ export type BlockingIssue =
 			preferenceId?: string;
 			message: string;
 	  }
+	| SkillImportIssue
 	| AgentImportIssue
 	| ({ type: 'workflow-conflict' } & WorkflowConflict)
 	| ({ type: 'workflow-lineage-conflict' } & WorkflowLineageConflict)
@@ -916,10 +933,12 @@ export interface ImportedPreferenceSummary {
 export interface ImportResult {
 	preferences?: ImportedPreferenceSummary[];
 	package: ImportPackageSummary;
+	skills?: ImportedSkillSummary[];
 	agents: ImportedAgentSummary[];
 	counts: {
 		agents: ImportStatusCounts;
 		preferences?: { created: number; updated: number; removed: number; skipped: number };
+		skills?: SkillImportCounts;
 	};
 	workflows: ImportedWorkflowSummary[];
 	/** Workflows the package did not contain, removed under `folderConflictPolicy=overwrite`. */

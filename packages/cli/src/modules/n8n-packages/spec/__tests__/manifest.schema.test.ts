@@ -272,7 +272,7 @@ describe('Preference package compatibility', () => {
 		}
 	});
 
-	it('rejects explicit Skill selections until the reader supports them', () => {
+	it('accepts explicit Skill selections with or without Preferences', () => {
 		for (const collections of [{ skills }, { preferences, skills }]) {
 			expect(
 				packageManifestSchema.safeParse({
@@ -282,8 +282,34 @@ describe('Preference package compatibility', () => {
 					...collections,
 					selectedSkillIds: ['skill-1'],
 				}).success,
-			).toBe(false);
+			).toBe(true);
 		}
+	});
+
+	it.each([undefined, ['missing']])(
+		'rejects a missing or invalid Skill selection: %s',
+		(selectedSkillIds) => {
+			expect(
+				packageManifestSchema.safeParse({
+					...validManifest,
+					packageFormatVersion: '2',
+					skills,
+					selectedSkillIds,
+				}).success,
+			).toBe(false);
+		},
+	);
+
+	it('accepts an empty Skill selection without importing bundled Skills', () => {
+		expect(
+			packageManifestSchema.parse({
+				...validManifest,
+				packageFormatVersion: '2',
+				preferences,
+				skills,
+				selectedSkillIds: [],
+			}).selectedSkillIds,
+		).toEqual([]);
 	});
 
 	it('rejects unknown fields in format 2', () => {
@@ -310,7 +336,13 @@ describe('Preference package compatibility', () => {
 	it('makes readers that support only format 1 reject format-2 packages', () => {
 		// Released readers accept only format 1 and ignore unknown fields.
 		const formatOneReader = z.object({ packageFormatVersion: z.literal('1') }).passthrough();
-		const formatTwo = { ...validManifest, packageFormatVersion: '2', preferences, skills };
+		const formatTwo = {
+			...validManifest,
+			packageFormatVersion: '2',
+			preferences,
+			skills,
+			selectedSkillIds: ['skill-1'],
+		};
 
 		expect(packageManifestSchema.safeParse(formatTwo).success).toBe(true);
 		expect(formatOneReader.safeParse(formatTwo).success).toBe(false);
