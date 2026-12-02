@@ -12,7 +12,10 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import type { Project } from '@/features/collaboration/projects/projects.types';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { mockedStore } from '@/__tests__/utils';
+import { useToast } from '@n8n/composables/useToast';
+import type { ICredentialType } from 'n8n-workflow';
 import type { IWorkflowDb } from '@/Interface';
 import { ResponseError } from '@n8n/rest-api-client';
 
@@ -256,6 +259,139 @@ describe('useWorkflowInitialization', () => {
 			resolve();
 			await initializing;
 			expect(done).toBe(true);
+		});
+	});
+
+	describe('type load failures', () => {
+		const credentialType = { name: 'testApi', displayName: 'Test API', properties: [] };
+
+		function setup(options?: Parameters<typeof useWorkflowInitialization>[0]) {
+			let init!: ReturnType<typeof useWorkflowInitialization>;
+			renderWithComposable(
+				(value) => {
+					init = value;
+				},
+				undefined,
+				options,
+			);
+			const { showError } = vi.mocked(useToast).mock.results[0].value;
+			return { init, showError };
+		}
+
+		it('shows the init toast for a type load failure without the option', async () => {
+			mockedStore(useNodeTypesStore).loadNodeTypesIfNotLoaded.mockRejectedValueOnce(
+				new Error('node types'),
+			);
+			const { init, showError } = setup();
+
+			await init.initializeData();
+
+			expect(showError).toHaveBeenCalledWith(
+				expect.any(Error),
+				'nodeView.showError.mounted1.title',
+				expect.anything(),
+			);
+		});
+
+		it('reports a node types failure without a toast when the option is set', async () => {
+			mockedStore(useNodeTypesStore).loadNodeTypesIfNotLoaded.mockRejectedValueOnce(
+				new Error('node types'),
+			);
+			const { init, showError } = setup({ showTypesLoadErrorInPlace: true });
+
+			await init.initializeData();
+
+			expect(showError).not.toHaveBeenCalled();
+			expect(init.failedTypeLoads.value).toEqual({ nodeTypes: true, credentialTypes: false });
+		});
+
+		it('reports a credential types failure without a toast when the option is set', async () => {
+			mockedStore(useCredentialsStore).fetchCredentialTypes.mockRejectedValueOnce(
+				new Error('credential types'),
+			);
+			const { init, showError } = setup({ showTypesLoadErrorInPlace: true });
+
+			await init.initializeData();
+
+			expect(showError).not.toHaveBeenCalled();
+			expect(init.failedTypeLoads.value).toEqual({ nodeTypes: false, credentialTypes: true });
+		});
+
+		it('still shows the init toast for other failures when the option is set', async () => {
+			mockedStore(useWorkflowsListStore).fetchActiveWorkflows.mockRejectedValueOnce(
+				new Error('active workflows'),
+			);
+			const { init, showError } = setup({ showTypesLoadErrorInPlace: true });
+
+			await init.initializeData();
+
+			expect(showError).toHaveBeenCalledWith(
+				expect.any(Error),
+				'nodeView.showError.mounted1.title',
+				expect.anything(),
+			);
+			expect(init.failedTypeLoads.value).toEqual({ nodeTypes: false, credentialTypes: false });
+		});
+
+		it('reports no credential types failure when the store already holds the types', async () => {
+			const credentialsStore = mockedStore(useCredentialsStore);
+			credentialsStore.allCredentialTypes = [credentialType as ICredentialType];
+			credentialsStore.fetchCredentialTypes.mockRejectedValueOnce(new Error('credential types'));
+			const { init } = setup({ showTypesLoadErrorInPlace: true });
+
+			await init.initializeData();
+
+			expect(init.failedTypeLoads.value.credentialTypes).toBe(false);
+		});
+
+		it('clears a failure when the store fills without a retry', async () => {
+			const nodeTypesStore = mockedStore(useNodeTypesStore);
+			nodeTypesStore.loadNodeTypesIfNotLoaded.mockRejectedValueOnce(new Error('node types'));
+			const { init } = setup({ showTypesLoadErrorInPlace: true });
+			await init.initializeData();
+			expect(init.failedTypeLoads.value.nodeTypes).toBe(true);
+
+			nodeTypesStore.hasNodeTypes = true;
+
+			expect(init.failedTypeLoads.value.nodeTypes).toBe(false);
+		});
+
+		it('retries the failed loads through the shared loads', async () => {
+			const nodeTypesStore = mockedStore(useNodeTypesStore);
+			const credentialsStore = mockedStore(useCredentialsStore);
+			nodeTypesStore.loadNodeTypesIfNotLoaded
+				.mockRejectedValueOnce(new Error('node types'))
+				.mockImplementationOnce(async () => {
+					nodeTypesStore.hasNodeTypes = true;
+				});
+			credentialsStore.fetchCredentialTypes
+				.mockRejectedValueOnce(new Error('credential types'))
+				.mockImplementationOnce(async () => {
+					credentialsStore.allCredentialTypes = [credentialType as ICredentialType];
+				});
+			const { init } = setup({ showTypesLoadErrorInPlace: true });
+			await init.initializeData();
+			expect(init.failedTypeLoads.value).toEqual({ nodeTypes: true, credentialTypes: true });
+			credentialsStore.fetchCredentialTypes.mockClear();
+
+			await expect(init.retryTypeLoads()).resolves.toBe(true);
+
+			expect(credentialsStore.fetchCredentialTypes).toHaveBeenCalledTimes(1);
+			expect(credentialsStore.fetchCredentialTypes).toHaveBeenCalledWith(false);
+			expect(nodeTypesStore.loadNodeTypesIfNotLoaded).toHaveBeenCalledTimes(2);
+			expect(nodeTypesStore.getNodeTypes).not.toHaveBeenCalled();
+			expect(init.failedTypeLoads.value).toEqual({ nodeTypes: false, credentialTypes: false });
+		});
+
+		it('keeps the failure when the retry fails', async () => {
+			const nodeTypesStore = mockedStore(useNodeTypesStore);
+			nodeTypesStore.loadNodeTypesIfNotLoaded.mockRejectedValue(new Error('node types'));
+			const { init } = setup({ showTypesLoadErrorInPlace: true });
+			await init.initializeData();
+
+			await expect(init.retryTypeLoads()).resolves.toBe(false);
+
+			expect(init.failedTypeLoads.value.nodeTypes).toBe(true);
 		});
 	});
 

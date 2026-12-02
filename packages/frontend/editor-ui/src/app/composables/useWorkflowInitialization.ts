@@ -1,4 +1,4 @@
-import { ref, computed } from 'vue';
+import { ref, computed, type Ref } from 'vue';
 import { type RouteRecordNameGeneric, useRoute, useRouter } from 'vue-router';
 import { useI18n } from '@n8n/i18n';
 import { safeParseWorkflowStructure, WorkflowStructureValidationError } from 'n8n-workflow';
@@ -16,6 +16,7 @@ import { useUIStore } from '@/app/stores/ui.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useNodeTypesLoad } from '@/app/composables/useNodeTypesLoad';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
+import { useCredentialTypesLoad } from '@/features/credentials/composables/useCredentialTypesLoad';
 import { useEnvironmentsStore } from '@/features/settings/environments.ee/environments.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
@@ -40,10 +41,20 @@ import { injectStrict } from '@/app/utils/injectStrict';
 import { useWorkflowId } from '@/app/composables/useWorkflowId';
 import { hasNewWorkflowQuery, withoutNewWorkflowQuery } from '@/app/utils/workflowUtils';
 
+/** The type loads that failed and whose store is still empty. */
+export type FailedTypeLoads = { nodeTypes: boolean; credentialTypes: boolean };
+
+type TypeLoad = ReturnType<typeof useNodeTypesLoad> | ReturnType<typeof useCredentialTypesLoad>;
+
 export function useWorkflowInitialization(
 	options: {
 		/** Shows a failed workflow load in place. Without it, the app opens an error page. */
 		onLoadError?: (error: unknown, workflowId: string) => void;
+		/**
+		 * Shows no toast when the node types or the credential types fail to load.
+		 * The host shows `failedTypeLoads` in place and retries with `retryTypeLoads`.
+		 */
+		showTypesLoadErrorInPlace?: boolean;
 	} = {},
 ) {
 	const route = useRoute();
@@ -85,6 +96,45 @@ export function useWorkflowInitialization(
 	const initializedWorkflowId = ref<string | undefined>();
 
 	const { fetchParentFolder } = useParentFolder();
+
+	const nodeTypesLoadFailed = ref(false);
+	const credentialTypesLoadFailed = ref(false);
+
+	// A failure clears when the store fills, by any path, so the host never waits for a retry.
+	const failedTypeLoads = computed<FailedTypeLoads>(() => ({
+		nodeTypes: nodeTypesLoadFailed.value && !nodeTypesStore.hasNodeTypes,
+		credentialTypes:
+			credentialTypesLoadFailed.value && credentialsStore.allCredentialTypes.length === 0,
+	}));
+
+	async function trackTypeLoad(load: Promise<unknown>, failed: Ref<boolean>) {
+		try {
+			await load;
+			failed.value = false;
+		} catch (error) {
+			failed.value = true;
+			if (!options.showTypesLoadErrorInPlace) throw error;
+		}
+	}
+
+	async function settleTypeLoad(load: TypeLoad, failed: Ref<boolean>) {
+		await load.whenSettled();
+		failed.value = load.error.value !== undefined;
+	}
+
+	/**
+	 * Runs the failed type loads again. A new load instance starts or joins the shared load,
+	 * so this sends one request per type file. Resolves `true` when both stores hold their types.
+	 * Never rejects.
+	 */
+	async function retryTypeLoads() {
+		const failed = failedTypeLoads.value;
+		await Promise.all([
+			failed.nodeTypes && settleTypeLoad(useNodeTypesLoad(), nodeTypesLoadFailed),
+			failed.credentialTypes && settleTypeLoad(useCredentialTypesLoad(), credentialTypesLoadFailed),
+		]);
+		return nodeTypesStore.hasNodeTypes && credentialsStore.allCredentialTypes.length > 0;
+	}
 
 	function disposeCurrentWorkflowDocumentStore() {
 		const workflowDocumentStore = currentWorkflowDocumentStore.value;
@@ -237,7 +287,7 @@ export function useWorkflowInitialization(
 
 			const promises: Array<Promise<unknown>> = [
 				workflowsListStore.fetchActiveWorkflows(),
-				credentialsStore.fetchCredentialTypes(true),
+				trackTypeLoad(credentialsStore.fetchCredentialTypes(true), credentialTypesLoadFailed),
 				loadCredentials(),
 			];
 
@@ -250,7 +300,7 @@ export function useWorkflowInitialization(
 
 		// Joins the node types load that startup began, so the canvas sends no second request.
 		// A new instance on each call retries a load that failed.
-		loadPromises.push(useNodeTypesLoad().whenLoaded());
+		loadPromises.push(trackTypeLoad(useNodeTypesLoad().whenLoaded(), nodeTypesLoadFailed));
 
 		try {
 			// important to load community nodes to render them correctly
@@ -529,5 +579,7 @@ export function useWorkflowInitialization(
 		handleDebugModeRoute,
 		initializeWorkflow,
 		cleanup,
+		failedTypeLoads,
+		retryTypeLoads,
 	};
 }
