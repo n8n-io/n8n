@@ -7,12 +7,7 @@ import type {
 	WorkflowGraph,
 } from '@n8n/engine';
 import type { INode, INodeConnections, IWorkflowBase } from 'n8n-workflow';
-import {
-	getChildNodes,
-	getParentNodes,
-	isTriggerNodeType,
-	mapConnectionsByDestination,
-} from 'n8n-workflow';
+import { getChildNodes, isTriggerNodeType } from 'n8n-workflow';
 
 import {
 	AI_TOOL_CONNECTION_TYPE,
@@ -81,13 +76,13 @@ const UNSUPPORTED_EXECUTION_SETTINGS: Array<
  *
  * Sub-nodes (a chat model, a memory, a tool) connect to the node that uses
  * them through a connection other than `main`. The trigger does not reach them
- * over `main`, so we collect them from the nodes we keep, recursively, and add
- * them as `attached` nodes. Each of their connections becomes an attachment of
- * the same kind and input index. A disabled sub-node is dropped and cuts the
- * chain: its own sub-nodes are kept only if a kept node uses them. A node in
- * the main flow cannot also be a sub-node, so a connection other than `main`
- * out of such a node is rejected. Without a trigger, every node counts as in
- * the main flow.
+ * over `main`, so we collect them, recursively, from the nodes that the trigger
+ * reaches over the edges after the splice, and add them as `attached` nodes.
+ * Each of their connections becomes an attachment of the same kind and input
+ * index. A disabled sub-node is dropped and cuts the chain: its own sub-nodes
+ * are kept only if a kept node uses them. A node in the main flow cannot also
+ * be a sub-node, so a connection other than `main` out of such a node is
+ * rejected. Without a trigger, every node counts as in the main flow.
  */
 export interface ConvertOptions {
 	/**
@@ -113,28 +108,37 @@ export class V1WorkflowConverter {
 		const trigger = this.resolveFiredTrigger(workflow, firedTriggerName, options);
 		// Rooted first: a disabled node must not cut the reachable set short.
 		const rooted = trigger === undefined ? workflow : rootAt(workflow, trigger);
-		const subNodes = trigger === undefined ? [] : collectSubNodes(workflow, rooted.nodes);
-		const subNodeIds = new Set(subNodes.map((node) => node.id));
-
-		// In canvas order, top to bottom and then left to right, as v1 orders the
-		// branches it runs. Anything that reads the graph in node order sees the same order.
-		const liveNodes = rooted.nodes
-			.filter((node) => node.disabled !== true)
-			.concat(subNodes)
-			.sort((a, b) => a.position[1] - b.position[1] || a.position[0] - b.position[0]);
+		const mainNodes = rooted.nodes.filter((node) => node.disabled !== true);
 		const disabledNodeIds = rooted.nodes
 			.filter((node) => node.disabled === true)
 			.map((node) => node.id);
 
-		const nodes = liveNodes.map((node) =>
-			subNodeIds.has(node.id)
-				? this.toAttachedNode(node, options.isIdempotent)
-				: this.toGraphNode(node, trigger?.id, options.isIdempotent),
+		// Before the edges, so a node setting is reported before a connection type.
+		const mainGraphNodes = new Map(
+			mainNodes.map((node) => [node.id, this.toGraphNode(node, trigger?.id, options.isIdempotent)]),
 		);
 
 		let edges = this.toEdges(rooted);
 		edges = this.spliceOutDisabledNodes(edges, disabledNodeIds);
 		edges = this.dedupeEdges(edges);
+
+		// Only a node that the trigger still reaches after the splice can run, so
+		// only its sub-nodes are kept. A node behind input 1 or higher of a
+		// disabled node stays idle, as in v1.
+		const subNodes =
+			trigger === undefined
+				? []
+				: collectSubNodes(workflow, reachedFrom(trigger.id, edges), rooted.nodes);
+
+		// In canvas order, top to bottom and then left to right, as v1 orders the
+		// branches it runs. Anything that reads the graph in node order sees the same order.
+		const nodes = mainNodes
+			.concat(subNodes)
+			.sort((a, b) => a.position[1] - b.position[1] || a.position[0] - b.position[0])
+			.map(
+				(node) => mainGraphNodes.get(node.id) ?? this.toAttachedNode(node, options.isIdempotent),
+			);
+
 		this.markBackEdges(nodes, edges);
 
 		const attachments = this.toAttachments(workflow, subNodes, nodes);
@@ -586,22 +590,55 @@ function rootAt(workflow: IWorkflowBase, trigger: INode): IWorkflowBase {
 	};
 }
 
+/** The ids of the nodes that the edges reach from `rootId`, including `rootId`. */
+function reachedFrom(rootId: string, edges: GraphEdge[]): Set<string> {
+	const reached = new Set([rootId]);
+	const queue = [rootId];
+	for (let i = 0; i < queue.length; i++) {
+		for (const edge of edges) {
+			if (edge.from !== queue[i] || reached.has(edge.to)) continue;
+			reached.add(edge.to);
+			queue.push(edge.to);
+		}
+	}
+	return reached;
+}
+
 /**
- * The enabled sub-nodes of the enabled `mainNodes`, recursively, in workflow
+ * The enabled sub-nodes of the nodes in `reachedIds`, recursively, in workflow
  * order. A sub-node connects to the node that uses it through a connection
- * other than `main`. A disabled node does not pass the search on. A node in
- * `mainNodes` is never a sub-node: its connection other than `main` is
- * rejected with the edges.
+ * that is not `main` by its key nor by its type. Only these connections
+ * become attachments, so each sub-node has at least one attachment. A
+ * disabled node does not pass the search on. A node in `mainNodes` is never a
+ * sub-node: its connection other than `main` is rejected with the edges.
  */
-function collectSubNodes(workflow: IWorkflowBase, mainNodes: INode[]): INode[] {
+function collectSubNodes(
+	workflow: IWorkflowBase,
+	reachedIds: Set<string>,
+	mainNodes: INode[],
+): INode[] {
 	const nodesByName = new Map(workflow.nodes.map((node) => [node.name, node]));
 	const mainNodeNames = new Set(mainNodes.map((node) => node.name));
-	const connectionsByDestination = mapConnectionsByDestination(workflow.connections);
+
+	const subNodeSourcesByTarget = new Map<string, string[]>();
+	for (const [sourceName, connectionsByType] of Object.entries(workflow.connections)) {
+		for (const [connectionType, outputSlots] of Object.entries(connectionsByType)) {
+			if (connectionType === MAIN_CONNECTION_TYPE) continue;
+			for (const outputSlot of outputSlots) {
+				for (const connection of outputSlot ?? []) {
+					if (connection.type === MAIN_CONNECTION_TYPE) continue;
+					const sources = subNodeSourcesByTarget.get(connection.node);
+					if (sources) sources.push(sourceName);
+					else subNodeSourcesByTarget.set(connection.node, [sourceName]);
+				}
+			}
+		}
+	}
 
 	const subNodeNames = new Set<string>();
-	const queue = mainNodes.filter((node) => node.disabled !== true).map((node) => node.name);
+	const queue = mainNodes.filter((node) => reachedIds.has(node.id)).map((node) => node.name);
 	for (let i = 0; i < queue.length; i++) {
-		for (const name of getParentNodes(connectionsByDestination, queue[i], 'ALL_NON_MAIN', 1)) {
+		for (const name of subNodeSourcesByTarget.get(queue[i]) ?? []) {
 			if (mainNodeNames.has(name) || subNodeNames.has(name)) continue;
 			const node = nodesByName.get(name);
 			if (node === undefined || node.disabled === true) continue;

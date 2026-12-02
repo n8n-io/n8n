@@ -1486,6 +1486,70 @@ describe('V1WorkflowConverter', () => {
 			]);
 		});
 
+		it('keeps no sub-node whose only connection is main by its key', () => {
+			// a stored connection under the main key can carry a sub-node type
+			const graph = converter.convert(
+				workflow({
+					nodes: [
+						trigger,
+						agent('agent-uuid', 'AI Agent', 200, 0),
+						subNode('model-uuid', 'Chat Model', MODEL, 100, 200),
+						subNode('calculator-uuid', 'Calculator', CALCULATOR, 300, 200),
+					],
+					connections: {
+						[trigger.name]: { main: [[main('AI Agent')]] },
+						'Chat Model': attachedTo('ai_languageModel', 'AI Agent'),
+						Calculator: { main: [[sub('AI Agent', 'ai_tool')]] },
+					},
+				}),
+			);
+
+			expect(graph.nodes).toEqual([
+				expect.objectContaining({ id: 'trigger-uuid', type: 'trigger' }),
+				agentNode,
+				attached('model-uuid', 'Chat Model', MODEL),
+			]);
+			expect(graph.attachments).toEqual([
+				{ from: 'model-uuid', to: 'agent-uuid', kind: 'ai_languageModel', inputIndex: 0 },
+			]);
+			expect(() => validateExecutableGraph(graph)).not.toThrow();
+		});
+
+		it('keeps no sub-node of an agent that the trigger reaches only through input 1 of a disabled node', () => {
+			// ┌───────┐ input 1 ┌──────────┐    ┌────────┐
+			// │trigger├────────►│Merge (XX)├───►│AI Agent│
+			// └───────┘         └──────────┘    └▲───────┘
+			//  Chat Model ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┘ ai_languageModel
+			const graph = converter.convert(
+				workflow({
+					nodes: [
+						trigger,
+						node('merge-uuid', 'Merge', {
+							type: 'n8n-nodes-base.merge',
+							typeVersion: 3,
+							disabled: true,
+							...at(100, 0),
+						}),
+						agent('agent-uuid', 'AI Agent', 200, 0),
+						subNode('model-uuid', 'Chat Model', MODEL, 100, 200),
+					],
+					connections: {
+						[trigger.name]: { main: [[main('Merge', 1)]] },
+						Merge: { main: [[main('AI Agent')]] },
+						'Chat Model': attachedTo('ai_languageModel', 'AI Agent'),
+					},
+				}),
+			);
+
+			expect(graph.nodes).toEqual([
+				expect.objectContaining({ id: 'trigger-uuid', type: 'trigger' }),
+				agentNode,
+			]);
+			expect(graph.edges).toEqual([]);
+			expect(graph).not.toHaveProperty('attachments');
+			expect(() => validateExecutableGraph(graph)).not.toThrow();
+		});
+
 		it('collects each sub-node of a cycle of sub-nodes once, and leaves the rejection to the engine', () => {
 			//                     ┌────────┐
 			// trigger ───────────►│AI Agent│
