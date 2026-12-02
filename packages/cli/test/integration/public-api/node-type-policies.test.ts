@@ -208,6 +208,22 @@ describe('node type policies public API instance scope', () => {
 		});
 	});
 
+	test('GET warns about a rule for a package that is not loaded', async () => {
+		const missing = {
+			id: 'r-missing',
+			action: 'allow',
+			selector: { kind: 'package', value: 'n8n-nodes-missing' },
+		};
+		await testServer
+			.publicApiAgentFor(owner)
+			.put('/node-type-policies/instance')
+			.send({ rules: [missing], defaultAction: 'allow', version: 0 });
+
+		const read = await testServer.publicApiAgentFor(owner).get('/node-type-policies/instance');
+
+		expect(read.body.warnings).toEqual([{ kind: 'notLoaded', ruleId: 'r-missing' }]);
+	});
+
 	test('PUT persists, bumps version, and fires the same audit events as the internal controller', async () => {
 		const eventService = Container.get(EventService);
 		const emitSpy = vi.spyOn(eventService, 'emit');

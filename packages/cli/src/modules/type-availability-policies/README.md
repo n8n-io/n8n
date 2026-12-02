@@ -569,7 +569,7 @@ through a sealed repository method, and the lint rule that guards that has no al
 | `policy-evaluator.ts`                             | Pure evaluation: first match per scope, then the instance ∩ project composition |
 | `policy-shadow-lint.ts`                           | Warns at write time about rules an earlier rule already covers                  |
 | `policy-access-changes.ts`                        | Places the rules for an access write, so that only the changed types move       |
-| `policy-rule-lint.ts`                             | Adds `notLoaded` and `blockedByInstance` warnings and merges all warnings in rule order |
+| `policy-rule-lint.ts`                             | Adds `notLoaded` and `blockedByInstance` warnings, merges all in rule order     |
 | `package-resolver.ts`                             | Resolves a type's package per `kind`, for the `package` selector                |
 | `type-availability-policy.service.ts`             | Reads and writes the store, with versioning and row locks                       |
 | `type-availability-policy-snapshot.ts`            | Holds every scope in memory for decisions, and keeps it fresh                   |

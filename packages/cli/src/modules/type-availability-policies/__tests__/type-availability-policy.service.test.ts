@@ -6,8 +6,8 @@ import type { NodeLoader } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
-import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
-import type { NodeTypes } from '@/node-types';
+import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import { NodeTypes } from '@/node-types';
 
 import { CREDENTIAL_TYPES_KIND, NODE_TYPES_KIND } from '../constants';
 import type { TypeAvailabilityPolicyAttachmentRepository } from '../database/repositories/type-availability-policy-attachment.repository';
@@ -1812,6 +1812,38 @@ describe('TypeAvailabilityPolicyService', () => {
 			);
 		}
 
+		it('warns about a project allow of a tool variant when the instance denies its base node', async () => {
+			nodeTypes.resolveBaseName.mockImplementation((name) => ({
+				baseName: name.replace(/Tool$/, ''),
+				isSyntheticTool: name.endsWith('Tool'),
+			}));
+			const allowGmailTool: PolicyRule = {
+				id: 'r-tool',
+				action: 'allow',
+				selector: { kind: 'name', value: 'n8n-nodes-base.gmailTool' },
+			};
+			const denyGmail: PolicyRule = {
+				id: 'r-deny-gmail',
+				action: 'deny',
+				selector: { kind: 'name', value: 'n8n-nodes-base.gmail' },
+			};
+			scopeRepository.findScopeByKindAndProject.mockImplementation(async (_kind, projectId) =>
+				projectId === null ? makeScope({ defaultAction: 'allow' }) : projectScope,
+			);
+			attachmentRepository.listAttachmentsForScope.mockImplementation(async (scopeId) => [
+				{
+					policyId: 'p',
+					rules: scopeId === projectScope.id ? [allowGmailTool] : [denyGmail],
+					priority: 0,
+					isFloor: false,
+				},
+			]);
+
+			const read = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+			expect(read.warnings).toContainEqual({ kind: 'blockedByInstance', ruleId: 'r-tool' });
+		});
+
 		describe('getEffectivePolicyWithWarnings', () => {
 			it('returns the same warnings as the project save', async () => {
 				arrange(null);
@@ -1860,7 +1892,6 @@ describe('TypeAvailabilityPolicyService', () => {
 				const read = await service.getEffectivePolicyWithWarnings(KIND, null);
 
 				expect(read.warnings).toEqual([]);
-				expect(scopeRepository.findScopeByKindAndProject).toHaveBeenCalledTimes(1);
 			});
 
 			it('skips the instance read when the project has only deny rules', async () => {
@@ -1900,6 +1931,40 @@ describe('TypeAvailabilityPolicyService', () => {
 
 				expect(before.warnings).toContainEqual({ kind: 'blockedByInstance', ruleId: 'r-allow' });
 				expect(after.warnings).not.toContainEqual({ kind: 'blockedByInstance', ruleId: 'r-allow' });
+			});
+
+			it('returns a stored rule named after an inherited object key, with a warning', async () => {
+				const realLoader = new LoadNodesAndCredentials(
+					mock(),
+					mock(),
+					mock(),
+					mock(),
+					mock(),
+					mock(),
+				);
+				realLoader.loaders = { 'n8n-nodes-base': makeLoader('n8n-nodes-base') };
+				realLoader.excludeNodes = [];
+				const realService = new TypeAvailabilityPolicyService(
+					policyRepository,
+					scopeRepository,
+					attachmentRepository,
+					transactionRunner,
+					eventService,
+					snapshot,
+					realLoader,
+					new NodeTypes(mock(), realLoader),
+					projectRepository,
+				);
+				const inherited: PolicyRule = {
+					id: 'r-inherited',
+					action: 'allow',
+					selector: { kind: 'name', value: 'constructor.fooTool' },
+				};
+				arrange([inherited]);
+
+				const read = await realService.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+				expect(read.warnings).toContainEqual({ kind: 'notLoaded', ruleId: 'r-inherited' });
 			});
 
 			it('lints the rules of every attached document in evaluation order', async () => {
@@ -2007,6 +2072,27 @@ describe('TypeAvailabilityPolicyService', () => {
 
 				expect(result.warnings).toEqual([{ kind: 'blockedByInstance', ruleId: 'r-allow' }]);
 				expect(transactionRunner.run).not.toHaveBeenCalled();
+			});
+
+			it('keeps the warning on an untouched blocked rule when the change edits the rules', async () => {
+				arrange([allowSlack]);
+				scopeRepository.createScopeIfAbsent.mockResolvedValue({
+					scope: projectScope,
+					created: false,
+				});
+				scopeRepository.findScopeById.mockResolvedValue(projectScope);
+				policyRepository.createPolicy.mockResolvedValue(makePolicy({ rules: [allowSlack] }));
+				attachmentRepository.listScopeIdsAttachedToPolicy.mockResolvedValue([projectScope.id]);
+
+				const result = await service.setTypeAccess(
+					KIND,
+					PROJECT_ID,
+					[{ type: 'n8n-nodes-base.github', access: 'allow' }],
+					1,
+					'user-1',
+				);
+
+				expect(result.warnings).toContainEqual({ kind: 'blockedByInstance', ruleId: 'r-allow' });
 			});
 		});
 

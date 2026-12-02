@@ -419,6 +419,7 @@ export class TypeAvailabilityPolicyService {
 	/**
 	 * The instance policy that a project's rules are linted against. Uncached, like every admin
 	 * read. Skipped for instance scope and for rules with no `allow`, which cannot be blocked.
+	 * The read is outside the write transaction, so warnings can lag the instance by one concurrent write.
 	 */
 	private async readInstanceForLint(
 		kind: string,

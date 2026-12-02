@@ -173,4 +173,58 @@ describe.each(KINDS)('policy warnings for $label', ({ route, registry, typeName 
 			ruleId: 'r-allow',
 		});
 	});
+
+	test('PATCH access that edits the rules keeps the blocked warning of an untouched rule', async () => {
+		await putInstance([denyType]);
+		const saved = await putProject();
+
+		const response = await testServer
+			.authAgentFor(projectAdmin)
+			.patch(`${projectPath()}/access`)
+			.send({
+				changes: [{ type: 'other.type', access: 'allow' }],
+				version: saved.body.data.version,
+			});
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.warnings).toContainEqual({
+			kind: 'blockedByInstance',
+			ruleId: 'r-allow',
+		});
+	});
+});
+
+describe('policy warnings for a tool variant', () => {
+	const route = '/node-type-policies';
+
+	beforeEach(() => {
+		Object.defineProperty(Container.get(LoadNodesAndCredentials), 'knownNodes', {
+			configurable: true,
+			value: { 'n8n-nodes-base.gmail': { className: 'Gmail', sourcePath: '' } },
+		});
+	});
+
+	test('a project GET warns about an allow of a tool variant that the instance denies by base node', async () => {
+		await testServer
+			.authAgentFor(owner)
+			.put(`${route}/instance`)
+			.send({
+				rules: [rule('i-deny', 'deny', { kind: 'name', value: 'n8n-nodes-base.gmail' })],
+				defaultAction: 'allow',
+				version: 0,
+			});
+		const projectPath = `/projects/${project.id}/${route.slice(1)}/project`;
+		await testServer
+			.authAgentFor(projectAdmin)
+			.put(projectPath)
+			.send({
+				rules: [rule('r-tool', 'allow', { kind: 'name', value: 'n8n-nodes-base.gmailTool' })],
+				defaultAction: 'allow',
+				version: 0,
+			});
+
+		const read = await testServer.authAgentFor(projectAdmin).get(projectPath);
+
+		expect(read.body.data.warnings).toContainEqual({ kind: 'blockedByInstance', ruleId: 'r-tool' });
+	});
 });
