@@ -23,7 +23,7 @@ import {
 	type SkillVersionSummary,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { ProjectScopeService } from '@n8n/backend-services';
+import { InstanceWriteAccessService, ProjectScopeService } from '@n8n/backend-services';
 import {
 	accountSummary,
 	TransactionRunner,
@@ -32,7 +32,7 @@ import {
 	type User,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { ConflictError, NotFoundError, UserError } from '@n8n/errors';
+import { ConflictError, ForbiddenError, NotFoundError, UserError } from '@n8n/errors';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 
@@ -186,7 +186,14 @@ export class SkillService {
 		private readonly skillSyncFlagGate: SkillSyncFlagGate,
 		private readonly sourceClients: SkillSourceClientRegistry,
 		private readonly workflowsInSkillsFlagGate: WorkflowsInSkillsFlagGate,
+		private readonly instanceWriteAccess: InstanceWriteAccessService,
 	) {}
+
+	assertWritable(): void {
+		if (this.instanceWriteAccess.isReadOnly()) {
+			throw new ForbiddenError('Cannot modify Skills on a protected instance.');
+		}
+	}
 
 	// ---------------------------------------------------------------- user actions
 
@@ -486,6 +493,7 @@ export class SkillService {
 		payload: CreateSkillDto,
 		source: SkillTelemetrySource = 'ui',
 	): Promise<SkillDetail> {
+		this.assertWritable();
 		const target = await this.skillAccess.resolveCreateTarget(user, payload);
 		await this.skillAccess.assertCanReadMentionedWorkflows(user, payload.skill);
 		const input = {
@@ -538,6 +546,7 @@ export class SkillService {
 			keepUnnamedBinaryFiles?: boolean;
 		} = {},
 	): Promise<SkillSaveResponse> {
+		this.assertWritable();
 		const skill = await this.skillAccess.requireAccess(user, skillId, 'update');
 		const { scope, projectId, availableToAssistant, availableToMCP, ...update } = payload;
 		if (options.keepUnnamedBinaryFiles && update.references) {
@@ -671,6 +680,7 @@ export class SkillService {
 	}
 
 	async delete(user: User, skillId: string, source: SkillTelemetrySource = 'ui'): Promise<void> {
+		this.assertWritable();
 		const skill = await this.skillAccess.requireAccess(user, skillId, 'delete');
 		// The conflict message names only the agents the user may read, as the detail does.
 		const agentProjectIds = await this.projectScopeService.getProjectIds(user, ['agent:read']);
@@ -699,6 +709,7 @@ export class SkillService {
 		},
 		ctx: OperationContext = {},
 	): Promise<string> {
+		this.assertWritable();
 		return await this.txRunner.run(ctx, async (txCtx) => {
 			const skill = withTrimmedName(input.skill);
 			assertHasInstructions(skill);
@@ -752,6 +763,7 @@ export class SkillService {
 			sourceRevision?: string;
 		} = {},
 	): Promise<SkillSaveResult> {
+		this.assertWritable();
 		const { saved, following } = await this.txRunner.run(ctx, async (txCtx) => {
 			await this.skillRepository.lockForEdit([skillId], txCtx);
 			const latest = (await this.skillRepository.findLatestSaved([skillId], txCtx)).get(skillId);
@@ -841,6 +853,7 @@ export class SkillService {
 			movingSourceId,
 		}: SkillMoveOptions = {},
 	): Promise<void> {
+		this.assertWritable();
 		await this.txRunner.run(ctx, async (txCtx) => {
 			await this.skillRepository.lockForEdit([skillId], txCtx);
 			// `assertCanMove` ran before the lock. If another move changed the scope since,
@@ -888,6 +901,7 @@ export class SkillService {
 		checkedTarget: SkillTarget,
 		ctx: OperationContext = {},
 	): Promise<void> {
+		this.assertWritable();
 		await this.txRunner.run(ctx, async (txCtx) => {
 			await this.lockInCheckedTarget(skillId, checkedTarget, txCtx);
 			await this.skillRepository.setAssistantAvailability(skillId, available, txCtx);
@@ -900,6 +914,7 @@ export class SkillService {
 		checkedTarget: SkillTarget,
 		ctx: OperationContext = {},
 	): Promise<void> {
+		this.assertWritable();
 		await this.txRunner.run(ctx, async (txCtx) => {
 			await this.lockInCheckedTarget(skillId, checkedTarget, txCtx);
 			await this.skillRepository.updateAvailableToMCP(skillId, available, txCtx);
@@ -1123,7 +1138,10 @@ export class SkillService {
 			skill: content,
 			skillHash: getSkillHash(content),
 			usedBy,
-			syncedFrom,
+			syncedFrom: syncedFrom && {
+				...syncedFrom,
+				canStopSyncing: item.canStopSyncing && syncedFrom.canStopSyncing,
+			},
 		};
 	}
 
@@ -1155,6 +1173,7 @@ export class SkillService {
 	}
 
 	private async toListItems(user: User, skills: Skill[]): Promise<SkillListItem[]> {
+		const writable = !this.instanceWriteAccess.isReadOnly();
 		const ids = skills.map((skill) => skill.id);
 		const [latest, usage, projects, creators, canEdit, canDelete, synced, skillSyncOn] =
 			await Promise.all([
@@ -1188,11 +1207,11 @@ export class SkillService {
 				availableToAssistant: skill.availableToAssistant,
 				availableToMCP: skill.availableToMCP,
 				// The source holds the content of a synced skill, so n8n cannot edit it.
-				canEdit: canEdit(skill) && !synced.has(skill.id),
-				canDelete: canDelete(skill),
+				canEdit: writable && canEdit(skill) && !synced.has(skill.id),
+				canDelete: writable && canDelete(skill),
 				// Stop syncing needs the update permission of the scope that the skill shares with its source.
 				// The route answers 404 while the Skill Sync flag is off for the user.
-				canStopSyncing: skillSyncOn && synced.has(skill.id) && canEdit(skill),
+				canStopSyncing: writable && skillSyncOn && synced.has(skill.id) && canEdit(skill),
 				syncState: synced.get(skill.id)?.state ?? null,
 				sourceId: synced.get(skill.id)?.sourceId ?? null,
 				createdAt: skill.createdAt.toISOString(),
