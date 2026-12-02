@@ -27,6 +27,7 @@ import { JOB_TYPE_NAME } from './constants';
 import { JobOutcomeTracker } from './job-outcome-tracker';
 import { JobProcessor } from './job-processor';
 import { throwJobBackToQueue } from './job-return';
+import { getMcpServiceResponseHandler } from './mcp-service-response-handler';
 import { DEFAULT_QUEUE_NAME, resolveQueueName, resolveWorkerPoolName } from './queue-name';
 import type {
 	JobQueue,
@@ -63,8 +64,6 @@ export class ScalingService {
 	private createBullQueue?: (name: string) => JobQueue;
 
 	private stopping = false;
-
-	private mcpServiceResponseHandler?: (executionId: string, runData: IRun) => void;
 
 	constructor(
 		private readonly logger: Logger,
@@ -732,10 +731,6 @@ export class ScalingService {
 		return typeof candidate === 'object' && candidate !== null && 'kind' in candidate;
 	}
 
-	registerMcpServiceResponseHandler(handler: (executionId: string, runData: IRun) => void): void {
-		this.mcpServiceResponseHandler = handler;
-	}
-
 	/**
 	 * Handle MCP response from worker - forward to appropriate MCP handler.
 	 * For MCP Service: fetches execution data from DB and forwards IRun.
@@ -751,7 +746,8 @@ export class ScalingService {
 	): Promise<void> {
 		try {
 			if (mcpType === 'service') {
-				if (!this.mcpServiceResponseHandler) {
+				const handler = getMcpServiceResponseHandler();
+				if (!handler) {
 					this.logger.debug('No MCP service response handler registered', { executionId });
 					return;
 				}
@@ -779,7 +775,7 @@ export class ScalingService {
 					storedAt: executionData.storedAt,
 				};
 
-				this.mcpServiceResponseHandler(executionId, runData);
+				handler(executionId, runData);
 			} else {
 				const { McpServer } = await import('@n8n/n8n-nodes-langchain/mcp/core');
 				const mcpServer = McpServer.instance(this.logger);

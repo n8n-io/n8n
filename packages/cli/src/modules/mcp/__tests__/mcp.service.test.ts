@@ -59,7 +59,10 @@ import { ExecutionListService } from '@/executions/execution-list.service';
 import { ExecutionService } from '@/executions/execution.service';
 import { DataTableProxyService } from '@n8n/backend-module-data-table';
 import { NodeCatalogService } from '@/node-catalog';
-import { ScalingService } from '@/scaling/scaling.service';
+import {
+	getMcpServiceResponseHandler,
+	registerMcpServiceResponseHandler,
+} from '@/scaling/mcp-service-response-handler';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 import { FolderService } from '@/services/folder.service';
@@ -284,14 +287,13 @@ describe('McpService', () => {
 				expect(mcpService.pendingExecutionCount).toBe(3);
 			});
 
-			it('should register the worker response handler on ScalingService when present', async () => {
-				const scalingService = mockInstance(ScalingService);
+			it('should register the worker response handler when creating a pending response', async () => {
 				try {
 					const deferred = mcpService.createPendingResponse('exec-scaled');
 
-					expect(scalingService.registerMcpServiceResponseHandler).toHaveBeenCalledTimes(1);
-					const [registeredHandler] =
-						scalingService.registerMcpServiceResponseHandler.mock.calls[0];
+					const registeredHandler = getMcpServiceResponseHandler();
+					expect(registeredHandler).toBeDefined();
+
 					const runData: IRun = {
 						status: 'success',
 						mode: 'trigger',
@@ -301,10 +303,10 @@ describe('McpService', () => {
 						data: createEmptyRunExecutionData(),
 					};
 
-					registeredHandler('exec-scaled', runData);
+					registeredHandler?.('exec-scaled', runData);
 					await expect(deferred.promise).resolves.toBe(runData);
 				} finally {
-					Container.remove(ScalingService);
+					registerMcpServiceResponseHandler(undefined);
 				}
 			});
 		});
