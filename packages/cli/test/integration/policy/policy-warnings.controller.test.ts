@@ -48,8 +48,10 @@ beforeAll(async () => {
 });
 
 afterEach(async () => {
-	delete (Container.get(LoadNodesAndCredentials) as Record<string, unknown>).knownNodes;
-	delete (Container.get(LoadNodesAndCredentials) as Record<string, unknown>).knownCredentials;
+	const registries: { knownNodes?: unknown; knownCredentials?: unknown } =
+		Container.get(LoadNodesAndCredentials);
+	delete registries.knownNodes;
+	delete registries.knownCredentials;
 	await testDb.truncate([
 		'TypeAvailabilityPolicyAttachment',
 		'TypeAvailabilityPolicyScope',
