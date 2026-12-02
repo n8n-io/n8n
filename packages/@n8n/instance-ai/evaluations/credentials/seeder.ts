@@ -61,7 +61,7 @@ const CREDENTIAL_TEMPLATES: Record<string, CredentialTemplate> = {
 	},
 	googleBigQueryOAuth2Api: {
 		defaultName: '[eval] Google BigQuery',
-		envVar: 'EVAL_GOOGLE_BIGQUERY_ACCESS_TOKEN',
+		envVars: ['EVAL_GOOGLE_BIGQUERY_ACCESS_TOKEN'],
 		buildData: (token) => ({ oauthTokenData: { access_token: token } }),
 	},
 	googleCalendarOAuth2Api: {
