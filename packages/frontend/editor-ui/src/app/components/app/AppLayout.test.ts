@@ -1,42 +1,31 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createComponentRenderer } from '@/__tests__/render';
 import { createRouter, createWebHistory, type RouteMeta } from 'vue-router';
-import type { ComponentOptions } from 'vue';
+import { defineComponent, h } from 'vue';
 import { flushPromises } from '@vue/test-utils';
 import AppLayout from './AppLayout.vue';
 
-const mockLayouts = {
-	DefaultLayout: {
-		template: '<div data-test-id="default-layout"><slot /></div>',
-		mounted() {
-			this.$emit('mounted', this.$el);
-		},
-	} as ComponentOptions,
-	SettingsLayout: {
-		template: '<div data-test-id="settings-layout"><slot /></div>',
-		mounted() {
-			this.$emit('mounted', this.$el);
-		},
-	} as ComponentOptions,
-	WorkflowLayout: {
-		template: '<div data-test-id="workflow-layout"><slot /></div>',
-		mounted() {
-			this.$emit('mounted', this.$el);
-		},
-	} as ComponentOptions,
-	AuthLayout: {
-		template: '<div data-test-id="auth-layout"><slot /></div>',
-		mounted() {
-			this.$emit('mounted', this.$el);
-		},
-	} as ComponentOptions,
-	DemoLayout: {
-		template: '<div data-test-id="demo-layout"><slot /></div>',
-		mounted() {
-			this.$emit('mounted', this.$el);
-		},
-	} as ComponentOptions,
-};
+const { mockLayout } = vi.hoisted(() => ({
+	mockLayout: (testId: string) => async () => {
+		const { defineComponent, h } = await import('vue');
+		const { RouterView } = await import('vue-router');
+		return {
+			default: defineComponent({
+				emits: ['mounted'],
+				mounted() {
+					this.$emit('mounted', this.$el);
+				},
+				render: () => h('div', { 'data-test-id': testId }, h(RouterView)),
+			}),
+		};
+	},
+}));
+
+vi.mock('@/app/layouts/DefaultLayout.vue', mockLayout('default-layout'));
+vi.mock('@/app/layouts/SettingsLayout.vue', mockLayout('settings-layout'));
+vi.mock('@/app/layouts/WorkflowLayout.vue', mockLayout('workflow-layout'));
+vi.mock('@/app/layouts/AuthLayout.vue', mockLayout('auth-layout'));
+vi.mock('@/app/layouts/DemoLayout.vue', mockLayout('demo-layout'));
 
 const component = { template: '<div>Page Content</div>' };
 
@@ -88,16 +77,6 @@ const renderComponent = (router = createTestRouter()) => {
 	return createComponentRenderer(AppLayout, {
 		global: {
 			plugins: [router],
-			stubs: {
-				DefaultLayout: mockLayouts.DefaultLayout,
-				SettingsLayout: mockLayouts.SettingsLayout,
-				WorkflowLayout: mockLayouts.WorkflowLayout,
-				AuthLayout: mockLayouts.AuthLayout,
-				DemoLayout: mockLayouts.DemoLayout,
-				Suspense: {
-					template: '<div><slot /></div>',
-				},
-			},
 		},
 	});
 };
@@ -197,15 +176,28 @@ describe('AppLayout', () => {
 		expect(onMounted).toHaveBeenCalled();
 	});
 
-	it('should use Suspense to handle async component loading', async () => {
+	it('should mount the target view one time on the first navigation into another layout', async () => {
+		const targetSetup = vi.fn();
 		const router = createTestRouter();
-		const { container } = renderComponent(router)();
+		router.addRoute({
+			path: '/target',
+			component: defineComponent({
+				setup() {
+					targetSetup();
+					return () => h('div', { 'data-test-id': 'target-view' });
+				},
+			}),
+			meta: { layout: 'settings' },
+		});
+		const { getByTestId } = renderComponent(router)();
 		await router.push('/');
-
-		// The component should be wrapped in Suspense
-		// We can't directly check for Suspense, but we can verify the layout renders
 		await flushPromises();
-		expect(container.querySelector('[data-test-id="default-layout"]')).toBeInTheDocument();
+
+		await router.push('/target');
+		await flushPromises();
+
+		expect(getByTestId('settings-layout')).toContainElement(getByTestId('target-view'));
+		expect(targetSetup).toHaveBeenCalledTimes(1);
 	});
 
 	it('should render the correct layout based on current route', async () => {

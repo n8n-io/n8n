@@ -495,7 +495,7 @@ test or workflow execution passed. Failed connection checks appear in `validatio
 Validation and destination approval run before the announcement. The agent follows
 the returned guidance for errors, denials, or approvals. Explicit
 `preferNewCredentials` requests use the selection card. Existing cards keep their
-`apply`, `test-trigger`, and decline paths.
+`apply` and decline paths.
 
 Each new user turn carries a `<workflow-setup-state>` block with current saved
 state and items that settled since the previous look. This observation does not
@@ -514,7 +514,7 @@ the host adds a private `workflow-test-request` block that identifies the target
 If required setup remains open, the agent reports those items and ends the turn
 without a run. Otherwise, it runs the saved workflow through `workflow_builder_executions(action="run")`, inspects
 the output, and reports the test result in chat. Execution approval policy still
-applies. The new panel does not use the wizard's trigger-test resume loop.
+applies.
 
 ### `publish_workflow`
 
@@ -928,7 +928,10 @@ Permanently delete a credential. **Irreversible** — HITL confirmation required
 
 ### `search_credential_types`
 
-Search available credential types by name or description.
+Search available credential types by type name, display name, or API host.
+The tool matches each word of the query and returns the types that match the
+most words. A host or URL word (`api.x.ai`) finds the types that the
+`PREFER_PREDEFINED_CREDENTIAL` build check maps to that host.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
