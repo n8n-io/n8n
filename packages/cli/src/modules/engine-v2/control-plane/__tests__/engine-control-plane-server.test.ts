@@ -7,6 +7,7 @@ import type { Request, Response } from 'express';
 import { generateTlsCerts, type TlsCertFiles } from 'n8n-containers/helpers/tls-certs';
 import { X509Certificate } from 'node:crypto';
 import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { get } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -451,7 +452,7 @@ describe('EngineControlPlaneServer', () => {
 		});
 
 		/** How many requests the histogram saw under the given labels. */
-		const requestCount = async (path: string, statusCode: number) => {
+		const requestCount = async (path: string, statusCode: number | string) => {
 			const { values } = await registry.getSingleMetric(metricName)!.get();
 			return values.find(
 				(value) =>
@@ -469,6 +470,39 @@ describe('EngineControlPlaneServer', () => {
 			expect(await requestCount('/internal/credentials/resolve', 200)).toBe(1);
 			expect(await requestCount('/internal/credentials/resolve', 401)).toBe(1);
 			expect(await requestCount('/healthz', 200)).toBe(1);
+		});
+
+		it('times a request that the data plane aborts before the answer', async () => {
+			let entered!: () => void;
+			const handlerEntered = new Promise<void>((resolve) => (entered = resolve));
+			let release!: () => void;
+			const answer = new Promise<void>((resolve) => (release = resolve));
+			vi.mocked(credentialsController.resolveCredential).mockImplementation(
+				async (_req: Request, res: Response) => {
+					entered();
+					await answer;
+					res.status(200).json({ data: {} });
+				},
+			);
+			const payload = JSON.stringify(body);
+			const aborted = httpRequest(`${baseUrl}/internal/credentials/resolve`, {
+				method: 'POST',
+				headers: {
+					authorization: `Bearer ${mintActionToken(authSecret, 'credentials:read')}`,
+					'content-type': 'application/json',
+					'content-length': Buffer.byteLength(payload),
+				},
+			});
+			aborted.on('error', () => {});
+			aborted.end(payload);
+			await handlerEntered;
+
+			aborted.destroy();
+
+			await vi.waitFor(async () => {
+				expect(await requestCount('/internal/credentials/resolve', 'aborted')).toBe(1);
+			});
+			release();
 		});
 
 		it('files a request for a route it does not have under one label, not under its path', async () => {
