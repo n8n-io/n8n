@@ -612,6 +612,32 @@ export class WorkflowTriggerActivator {
 		);
 	}
 
+	async reportAsyncTriggerFailure(workflowId: string, nodeId: string, error: Error): Promise<void> {
+		const workflowData =
+			await this.triggerExecutionContextFactory.findPublishedWorkflowData(workflowId);
+		if (!workflowData) return;
+
+		const node = workflowData.nodes.find((candidate) => candidate.id === nodeId);
+		if (!node) return;
+
+		const mode = 'trigger';
+		const activationError = this.createRuntimeFailureError(node, error);
+		this.errorReporter.warn(activationError, {
+			extra: { workflowId, nodeId: node.id, nodeName: node.name, mode },
+			shouldBeLogged: true,
+		});
+
+		await this.reportActivationError(workflowId, error, activationError, workflowData, mode);
+	}
+
+	async reportAsyncTriggerRecovered(workflowId: string): Promise<void> {
+		const workflowData =
+			await this.triggerExecutionContextFactory.findPublishedWorkflowData(workflowId);
+		if (!workflowData) return;
+
+		await this.activationErrorsService.deregister(workflowId);
+	}
+
 	private emitTriggerOperation(
 		operation: PublicationTriggerOperation,
 		result: PublicationOperationResult,
