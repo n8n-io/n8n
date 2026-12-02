@@ -3,7 +3,8 @@ import { computed, onMounted } from 'vue';
 
 import { useProjectPolicyStore } from './project-policy.store';
 import type { TypeAccessRow } from '../policy-access/typeAccessTable.types';
-import { usePendingTypeAccess } from '../policy-access/usePendingTypeAccess';
+import { useBulkSelection } from '../policy-access/useBulkSelection';
+import { usePendingTypeAccess, type PendingChange } from '../policy-access/usePendingTypeAccess';
 import { isLockedByInstance, setByOf } from './typeAccessSetBy';
 import { usePolicyAccess } from '../policy-access/usePolicyAccess';
 import type { RestrictedTypeKind, TypeAccessSetBy } from '../type-availability-policies.constants';
@@ -41,16 +42,39 @@ export function useProjectTypeAccess(kind: RestrictedTypeKind) {
 	});
 
 	/**
-	 * Restricts the type, or allows it again. Allowed removes the rule of the project, because a
+	 * Restricts the types, or allows them again, in one save. Types that a project cannot change, or
+	 * that already have the access, are left out. Allowed removes the rule of the project, because a
 	 * project can only restrict more: an `allow` rule would show the type as set by the project.
+	 * Returns `true` when the save went through.
 	 */
-	async function changeAccess(typeName: string, access: PolicyAction) {
-		if (access !== 'allow' && access !== 'deny') return;
+	async function changeAccessMany(
+		selected: ReadonlyArray<{ name: string }>,
+		access: PolicyAction,
+	): Promise<boolean> {
+		if (access !== 'allow' && access !== 'deny') return false;
 
-		const change = start(typeName, access);
-		const result = await setAccessMany(kind, [typeName], access === 'allow' ? 'inherit' : 'deny');
-		settle([[typeName, change]], result.status === 'saved');
+		const byName = new Map(types.value.map((type) => [type.name, type]));
+		const names = selected.flatMap(({ name }) => {
+			const type = byName.get(name);
+			// A save that still runs can fail, so its access does not count as the current access.
+			const change = pending.get(name);
+			const unsaved = change !== undefined && change.savedVersion === undefined;
+			return type?.editable && (type.access !== access || unsaved) ? [name] : [];
+		});
+		if (names.length === 0) return false;
+
+		const changes = names.map((name): [string, PendingChange] => [name, start(name, access)]);
+		const result = await setAccessMany(kind, names, access === 'allow' ? 'inherit' : 'deny');
+		const saved = result.status === 'saved';
+		settle(changes, saved);
+		return saved;
 	}
 
-	return { types, loading, changeAccess };
+	async function changeAccess(typeName: string, access: PolicyAction) {
+		await changeAccessMany([{ name: typeName }], access);
+	}
+
+	const { selection, bulkBusy, bulkChange } = useBulkSelection(changeAccessMany);
+
+	return { types, loading, changeAccess, changeAccessMany, selection, bulkBusy, bulkChange };
 }

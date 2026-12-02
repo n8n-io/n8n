@@ -153,6 +153,47 @@ describe('useProjectTypeAccess', () => {
 			);
 		});
 
+		it('changes the selected types in one save, and leaves out a locked type', async () => {
+			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
+			const { changeAccessMany, selection, bulkChange } = await setup();
+			selection.value = [SLACK];
+
+			await bulkChange(
+				[
+					{ name: SLACK, label: 'Slack' },
+					{ name: TELEGRAM, label: 'Telegram' },
+				],
+				'deny',
+			);
+
+			expect(mocks.setProjectTypeAccess).toHaveBeenCalledTimes(1);
+			expect(mocks.setProjectTypeAccess).toHaveBeenCalledWith(
+				expect.anything(),
+				'node',
+				'project-1',
+				{
+					changes: [{ type: SLACK, access: 'deny' }],
+					version: 1,
+				},
+			);
+			// The saved row leaves the selection.
+			expect(selection.value).toEqual([]);
+			expect(await changeAccessMany([{ name: TELEGRAM }], 'allow')).toBe(false);
+		});
+
+		it('keeps the selection when the bulk save fails', async () => {
+			mocks.setProjectTypeAccess.mockRejectedValue(
+				new ResponseError('nope', { httpStatusCode: 500 }),
+			);
+			const { selection, bulkBusy, bulkChange } = await setup();
+			selection.value = [SLACK];
+
+			await bulkChange([{ name: SLACK, label: 'Slack' }], 'deny');
+
+			expect(selection.value).toEqual([SLACK]);
+			expect(bulkBusy.value).toBe(false);
+		});
+
 		it('sends nothing for an access that a project cannot set', async () => {
 			const { changeAccess } = await setup();
 

@@ -851,6 +851,11 @@ async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
 	gap: var(--spacing--2xs);
 }
 
+.readOnly {
+	/* The padding of the Access button, so that a read-only access lines up with an editable one. */
+	padding-inline: var(--spacing--xs);
+}
+
 .name {
 	/* The cell clips a wider button, and the focus ring with it, so a long name truncates instead. */
 	max-width: 100%;
@@ -870,7 +875,6 @@ async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
 }
 
 .nameStatic {
-	display: inline-block;
 	cursor: inherit;
 }
 

@@ -12,7 +12,7 @@ import { reactive } from 'vue';
 import ProjectPolicyView from './ProjectPolicyView.vue';
 import { mockProjectPolicy } from '../__tests__/mocks';
 import { findPopupItem, MENU_ITEM, OPTION, popupLabels } from '../__tests__/popups';
-import { accessFilter, policyTableCells } from '../__tests__/table';
+import { accessFilter, policyTableCells, rowCheckbox } from '../__tests__/table';
 import type {
 	CredentialTypeSummary,
 	InstancePolicy,
@@ -515,8 +515,7 @@ describe('ProjectPolicyView', () => {
 			expect(setByOf(getByTestId, SLACK)).toBe('Instance');
 			expect(accessCell(getByTestId, TELEGRAM)).toHaveTextContent('Restricted');
 			expect(setByOf(getByTestId, TELEGRAM)).toBe('Locked by instance');
-			// The project page has no bulk, usage or type dialog yet.
-			expect(document.querySelector('[data-test-id="instance-policy-select-all"]')).toBeNull();
+			// The project page has no usage columns or type dialog yet.
 			expect(document.body).not.toHaveTextContent('Active workflows');
 		});
 
@@ -607,6 +606,38 @@ describe('ProjectPolicyView', () => {
 			// Reka also renders a hidden copy for screen readers, so more than one element has the text.
 			expect(await within(document.body).findAllByText(LOCKED_TOOLTIP)).not.toHaveLength(0);
 			expect(cell).toHaveAttribute('aria-describedby');
+		});
+
+		it('lets the admin select rows, except a locked one, and restrict them together', async () => {
+			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2, [DENY_SLACK]), warnings: [] });
+			const { findByText, getByRole, getByTestId, queryByTestId } = renderPage();
+			await findByText('Slack');
+
+			expect(getByTestId('instance-policy-select-all')).toHaveTextContent('Select all 2 rows');
+			expect(rowCheckbox(getByRole, 'Telegram')).toBeDisabled();
+
+			await userEvent.click(rowCheckbox(getByRole, 'Slack'));
+			await userEvent.click(rowCheckbox(getByRole, 'Slack Trigger'));
+			await userEvent.click(
+				within(getByTestId('selected-items-info')).getByRole('button', { name: 'Restrict' }),
+			);
+
+			await waitFor(() =>
+				expect(mocks.setProjectTypeAccess).toHaveBeenCalledWith(
+					expect.anything(),
+					'node',
+					'security',
+					{
+						changes: [
+							{ type: SLACK, access: 'deny' },
+							{ type: SLACK_TRIGGER, access: 'deny' },
+						],
+						version: 1,
+					},
+				),
+			);
+			// The saved rows leave the selection, so the bar goes.
+			await waitFor(() => expect(queryByTestId('selected-items-info')).not.toBeInTheDocument());
 		});
 
 		it('lists the filters by who sets the access', async () => {

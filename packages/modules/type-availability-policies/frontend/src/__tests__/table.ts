@@ -29,9 +29,9 @@ export function policyTableCells(defaultName: string) {
 			.slice(3)
 			.map((cell) => cell.textContent?.trim());
 
-	/** The Set by cell, which follows Name and Access. */
+	/** The Set by cell. The cells before it are the select checkbox, Name and Access. */
 	const setByCell = (getByTestId: GetByTestId, name = defaultName) =>
-		within(accessCell(getByTestId, name).closest('tr') as HTMLElement).getAllByRole('cell')[2];
+		within(accessCell(getByTestId, name).closest('tr') as HTMLElement).getAllByRole('cell')[3];
 
 	/** Opens the access menu of a row and picks the item with this label. */
 	const pickAccess = async (getByTestId: GetByTestId, label: string, name = defaultName) => {

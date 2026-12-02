@@ -10,7 +10,9 @@ import type { RestrictedTypeKind } from '../type-availability-policies.constants
 const props = defineProps<{ kind: RestrictedTypeKind }>();
 
 const i18n = useI18n();
-const { types, loading, changeAccess } = useProjectTypeAccess(props.kind);
+const { types, loading, changeAccess, selection, bulkBusy, bulkChange } = useProjectTypeAccess(
+	props.kind,
+);
 const { ready, decorationOf, load: loadDecorations } = useTypeDecorations(props.kind);
 
 // Empty until the summaries load, so that the rows do not show type names first.
@@ -22,11 +24,12 @@ onMounted(loadDecorations);
 </script>
 
 <template>
-	<!-- Bulk changes, usage and the type dialog are not part of the project page yet. -->
+	<!-- Usage and the type dialog are not part of the project page yet. A bulk restriction does not review usage either. -->
 	<TypeAccessTable
+		v-model:selection="selection"
 		:rows="rows"
+		:bulk-busy="bulkBusy"
 		:loading="loading || !ready"
-		:selectable="false"
 		:openable="false"
 		:show-usage="false"
 		show-set-by
@@ -36,6 +39,7 @@ onMounted(loadDecorations);
 		:no-match-text="i18n.baseText(`typeAvailabilityPolicies.instancePolicy.table.noMatch.${kind}`)"
 		:data-test-id="`project-${kind}-types-tab`"
 		@change="changeAccess"
+		@bulk-change="bulkChange"
 	>
 		<template #toolbar-start>
 			<slot name="toolbar-start" />
