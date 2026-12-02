@@ -703,11 +703,7 @@ const agentListItemShape = {
 	 * skill-only changes without loading the agent.
 	 */
 	skillVersions: agentSkillVersionsSchema.optional(),
-	/**
-	 * Whether the published version includes n8n Chat, so the chat page can serve the
-	 * agent. `false` for an unpublished agent. Optional: older rows and rows projected
-	 * from a response that lacks it omit it.
-	 */
+	/** Whether the published version includes n8n Chat (`false` when unpublished). */
 	publishedIncludesN8nChat: z.boolean().optional(),
 };
 

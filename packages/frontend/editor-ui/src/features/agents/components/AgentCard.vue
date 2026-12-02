@@ -371,7 +371,6 @@ async function toggleMCPAccess(enabled: boolean) {
 <style lang="scss" module>
 @use '@n8n/design-system/css/mixins/breakpoints';
 
-// Read by screen readers only (the tooltip text, linked with aria-describedby).
 .srOnly {
 	position: absolute;
 	inline-size: 1px;

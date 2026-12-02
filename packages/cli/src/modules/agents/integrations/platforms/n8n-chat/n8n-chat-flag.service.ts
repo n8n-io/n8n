@@ -14,10 +14,7 @@ export class N8nChatFlagService {
 		return typeof variant === 'string' && variant !== 'control';
 	}
 
-	/**
-	 * Whether a new agent starts with n8n Chat added: on for variant A, off for control and for
-	 * variant C, whose builder suggests Chat instead ("Chat · Suggested").
-	 */
+	/** Whether a new agent starts with n8n Chat added: not for control and variant C (it suggests Chat). */
 	async isAddedToNewAgentsFor(user: User): Promise<boolean> {
 		const variant = await this.variantFor(user);
 		return typeof variant === 'string' && variant !== 'control' && variant !== 'variant-c';

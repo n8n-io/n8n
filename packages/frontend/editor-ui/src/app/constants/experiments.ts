@@ -196,7 +196,6 @@ export const AGENTS_N8N_CHAT_EXPERIMENT = createExperiment(AGENTS_N8N_CHAT_FLAG,
 	control: 'control',
 	variantA: 'variant-a',
 	variantB: 'variant-b',
-	// Agents get their own standalone chat page, outside the New chat tab (AGENT-1630).
 	variantC: 'variant-c',
 });
 

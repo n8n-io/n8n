@@ -15,7 +15,6 @@ export function useN8nChatChannel() {
 	const isEnabled = useAgentsN8nChatFlag();
 	const descriptor = computed<ChatIntegrationDescriptor>(() => ({
 		type: N8N_CHAT_INTEGRATION_TYPE,
-		// Variant C renames "n8n Chat" to "Chat".
 		label: i18n.baseText(n8nChatChannelLabelKey()),
 		icon: 'message-square',
 		credentialTypes: [],

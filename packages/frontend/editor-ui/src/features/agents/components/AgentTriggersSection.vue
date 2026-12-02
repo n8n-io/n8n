@@ -361,8 +361,7 @@ agentsEventBus.on('agentUpdated', onChannelSetup);
 
 onBeforeUnmount(() => agentsEventBus.off('agentUpdated', onChannelSetup));
 
-// Variant C: Chat is live only when the published version includes it. A publish
-// changes the active version, so the status is read again then.
+// Variant C: Chat is live only when the published version includes it.
 const chatLive = computed(
 	() => props.isPublished && integrationStatus.n8nChatPublishedEnabled.value,
 );

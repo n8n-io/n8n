@@ -45,8 +45,7 @@ import type {
 const route = useRoute();
 const router = useRouter();
 const { isStandaloneAgentChat } = useStandaloneAgentChat();
-// The banners are not rendered on the standalone page, so the height they last reported
-// (which offsets toasts and floating UI) must not linger. They report again once back.
+// The banners are not rendered on the standalone page: drop the height they last reported.
 const bannersStore = useBannersStore();
 watch(
 	isStandaloneAgentChat,
@@ -153,7 +152,6 @@ useExposeCssVar('--ask-assistant--floating-button--margin-bottom', askAiFloating
 <template>
 	<LoadingView v-if="loading" />
 	<BaseLayout v-else id="n8n-app" :class="$style.app">
-		<!-- The standalone agent chat page (n8n Chat variant C) is outside the n8n interface. -->
 		<template v-if="!isStandaloneAgentChat" #banners>
 			<AppBanners />
 		</template>

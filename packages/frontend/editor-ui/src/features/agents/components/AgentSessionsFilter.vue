@@ -37,7 +37,6 @@ const statuses: Array<{ id: AgentSessionFilters['status']; name: string }> = [
 	{ id: 'awaiting', name: i18n.baseText('agentSessions.status.awaiting') },
 ];
 
-// Computed, so the Chat label follows the experiment flag once PostHog resolves.
 const origins = computed<Array<{ id: AgentSessionFilters['origin']; name: string }>>(() => [
 	{ id: 'all', name: i18n.baseText('agentSessions.filters.anyOrigin') },
 	{ id: 'preview', name: i18n.baseText('agentSessions.origin.preview') },

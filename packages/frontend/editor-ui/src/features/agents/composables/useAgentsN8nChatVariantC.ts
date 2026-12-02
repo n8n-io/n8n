@@ -8,12 +8,9 @@ import { usePostHog, waitForFeatureFlagsWithTimeout } from '@/app/stores/posthog
 import { useAgentsN8nChatFlag } from './useAgentsN8nChatFlag';
 
 /*
- * n8n Chat variant C (AGENT-1630) separates agents from Chat: agents are off the New chat
- * page and the chat lists, and talking to an agent happens on its own standalone page
- * (`AGENT_N8N_CHAT_VIEW`, rendered without the app shell), opened in a new tab.
- *
- * Anything that is not `variant-c` keeps the variant A / control behaviour. All the
- * variant C branching reads this file, so it is easy to remove once the experiment ends.
+ * n8n Chat variant C (AGENT-1630): agents leave Chat and talk on their own standalone page.
+ * Anything that is not `variant-c` keeps the variant A / control behaviour. All the variant C
+ * branching reads this file, so it is easy to remove once the experiment ends.
  */
 
 function isVariantCSelected(): boolean {
@@ -28,7 +25,6 @@ export function useAgentsN8nChatVariantC() {
 	};
 }
 
-/** i18n key for the n8n Chat session origin: variant C renames "n8n Chat" to "Chat". */
 export function n8nChatOriginLabelKey() {
 	return useAgentsN8nChatVariantC().isVariantC.value
 		? ('agentSessions.origin.n8nChatVariantC' as const)
@@ -36,8 +32,8 @@ export function n8nChatOriginLabelKey() {
 }
 
 /*
- * Key helpers: variant C renames "n8n Chat" to "Chat" and "Disconnect" to "Remove" for Chat. Call them where the text is built (inside a computed or
- * a render), so they follow the flag once it resolves.
+ * Key helpers: variant C renames "n8n Chat" to "Chat" and "Disconnect" to "Remove" for Chat. Call
+ * them where the text is built (a computed or a render), so they follow the flag once it resolves.
  */
 const isVariantCNow = () => useAgentsN8nChatVariantC().isVariantC.value;
 
@@ -69,7 +65,6 @@ export const useAgentsInChat = () => {
 	return computed(() => isFlagOn.value && !isVariantCSelected());
 };
 
-/** Waits for a pending client-side flag evaluation, for route guards that branch on variant C. */
 export async function isAgentsN8nChatVariantCOnceEvaluated(): Promise<boolean> {
 	await waitForFeatureFlagsWithTimeout(usePostHog(), 3000);
 	return isVariantCSelected();

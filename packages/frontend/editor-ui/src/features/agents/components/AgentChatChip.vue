@@ -11,9 +11,8 @@ import AgentChipButton from './AgentChipButton.vue';
 import AgentValidationTooltip from './AgentValidationTooltip.vue';
 
 /**
- * The Chat channel chip of the agent builder in n8n Chat variant C. Hovering it shows what
- * Chat does for the agent and the next step: add Chat, publish, or talk to the agent on
- * its own page. Clicking the chip opens the Chat settings, as for every other channel.
+ * The Chat channel chip of the builder (n8n Chat variant C). Hovering or focusing it shows the next
+ * step: add Chat, publish, or talk to the agent. Clicking it opens the Chat settings.
  */
 const props = withDefaults(
 	defineProps<{
@@ -25,10 +24,7 @@ const props = withDefaults(
 		disabled?: boolean;
 		/** Same issues that block the Publish button; they explain a disabled "Talk to agent". */
 		validationIssues?: AgentConfigValidationIssue[];
-		/**
-		 * Whether the builder's Publish button can run now. False without publish permission,
-		 * while saving or while validation is pending; "Publish agent" is disabled then.
-		 */
+		/** Whether the builder's Publish button can run now (permission, not saving, validated). */
 		publishReady?: boolean;
 		projectId: string;
 		busy?: boolean;
@@ -89,7 +85,6 @@ function keepOpen() {
 	if (!props.disabled) open.value = true;
 }
 
-// The popover is teleported, so it is a separate tree from the chip: keep a ref to it.
 const triggerRef = ref<HTMLElement>();
 const contentRef = ref<HTMLElement>();
 
@@ -180,7 +175,6 @@ onBeforeUnmount(() => clearTimeout(closeTimer));
 					@keydown.esc="closeNow"
 					@keydown.tab="onTriggerTab"
 				>
-					<!-- The trigger redesign list swaps the chip for its own row. -->
 					<slot name="trigger" :state="state">
 						<AgentChipButton
 							icon="message-circle"
@@ -312,7 +306,6 @@ onBeforeUnmount(() => clearTimeout(closeTimer));
 	display: inline-flex;
 }
 
-// A caller-provided trigger (the trigger list row) fills its row.
 .fill {
 	display: flex;
 	flex: 1 1 auto;
@@ -342,7 +335,6 @@ onBeforeUnmount(() => clearTimeout(closeTimer));
 	gap: var(--spacing--3xs);
 }
 
-// Read by screen readers only (linked with aria-describedby).
 .srOnly {
 	position: absolute;
 	inline-size: 1px;

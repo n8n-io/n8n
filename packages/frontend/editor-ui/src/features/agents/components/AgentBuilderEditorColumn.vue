@@ -90,9 +90,8 @@ const props = defineProps<{
 
 const childrenDisabled = computed(() => !props.canEditAgent);
 
-// n8n Chat variant C: the validation result is dropped on every unsaved edit and for a new
-// agent, so the Chat chip would have no reason for its blocked "Publish agent". Until the
-// server answers again, name the required fields the working copy lacks, as the server does.
+// Variant C: the validation result is dropped on unsaved edits and for new agents, so until the
+// server answers, name the missing required fields to explain the Chat chip's blocked Publish.
 const { isVariantC } = useAgentsN8nChatVariantC();
 const triggersValidationIssues = computed<AgentConfigValidationIssue[]>(() => {
 	const issues = props.configValidationIssues ?? [];

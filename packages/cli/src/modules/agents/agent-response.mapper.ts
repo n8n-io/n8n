@@ -151,7 +151,6 @@ export function mapAgentListItem(
 		updatedAt: toIsoTimestamp(agent.updatedAt),
 		personalisation: agent.schema?.personalisation ?? null,
 		hasConfig: isPresent(agent.schema),
-		// The list query already joins the active version, so this adds no read.
 		publishedIncludesN8nChat: hasN8nChatChannel(agent.activeVersion?.schema?.integrations),
 		...(agent.skillVersions === undefined ? {} : { skillVersions: agent.skillVersions }),
 		...(agent.folderPath === undefined ? {} : { folderPath: agent.folderPath }),
