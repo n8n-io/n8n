@@ -386,6 +386,17 @@ describe('LeaseClaimer', () => {
 			expect(leases.releaseIfStillHeld).toHaveBeenCalledTimes(1);
 		});
 
+		it('logs a warning when the holder throws', async () => {
+			hold.mockRejectedValue(new Error('arming failed'));
+
+			await startAndPoll();
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Lease holder failed',
+				expect.objectContaining({ kind: 'test-kind', key: 'a' }),
+			);
+		});
+
 		it('releases the lease with its fence only after the lease is aborted when the holder waits', async () => {
 			await startAndPoll();
 			expect(leases.releaseIfStillHeld).not.toHaveBeenCalled();
