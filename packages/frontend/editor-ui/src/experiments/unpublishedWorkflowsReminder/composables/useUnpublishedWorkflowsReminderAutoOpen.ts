@@ -64,10 +64,12 @@ export function useUnpublishedWorkflowsReminderAutoOpen() {
 	);
 
 	// The workflow cards on the workflows list show the current status of the shown workflows.
+	// After a reload the list opens before the flags and the Cloud plan load, so the readiness
+	// also triggers the load.
 	watch(
-		() => route.name,
-		() => {
-			if (getUnpublishedWorkflowsReminderSurface(route) === 'workflows_list') {
+		() => [route.name, store.canLoadCardStatuses] as const,
+		([, canLoad]) => {
+			if (canLoad && getUnpublishedWorkflowsReminderSurface(route) === 'workflows_list') {
 				void store.refreshCardStatuses();
 			}
 		},

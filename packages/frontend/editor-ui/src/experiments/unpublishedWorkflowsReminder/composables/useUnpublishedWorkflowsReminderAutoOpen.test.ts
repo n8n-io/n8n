@@ -21,6 +21,7 @@ const noteActivity = vi.fn();
 const refreshCardStatuses = vi.fn(async () => {});
 const store = reactive({
 	canEvaluate: false,
+	canLoadCardStatuses: true,
 	isTracking: false,
 	evaluate,
 	noteActivity,
@@ -50,6 +51,7 @@ describe('useUnpublishedWorkflowsReminderAutoOpen', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		store.canEvaluate = false;
+		store.canLoadCardStatuses = true;
 		store.isTracking = false;
 		uiStore.isAnyModalOpen = false;
 		land('', []);
@@ -62,6 +64,19 @@ describe('useUnpublishedWorkflowsReminderAutoOpen', () => {
 
 		land(VIEWS.WORKFLOWS);
 		await nextTick();
+		expect(refreshCardStatuses).toHaveBeenCalledTimes(1);
+	});
+
+	it('loads the shown workflows once the store is ready, after a reload on the workflows list', async () => {
+		// After a reload the flags and the Cloud plan load after the list opens.
+		store.canLoadCardStatuses = false;
+		land(VIEWS.WORKFLOWS);
+		mount();
+		expect(refreshCardStatuses).not.toHaveBeenCalled();
+
+		store.canLoadCardStatuses = true;
+		await nextTick();
+
 		expect(refreshCardStatuses).toHaveBeenCalledTimes(1);
 	});
 

@@ -395,6 +395,19 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 		}
 
 		/**
+		 * The user, the flags and the Cloud plan are loaded for the card list. After a reload they
+		 * load after the workflows list opens, so the list waits for this. It does not depend on
+		 * the modal, so opening the modal does not load the list again before its save.
+		 */
+		const canLoadCardStatuses = computed(
+			() =>
+				currentUserId.value !== undefined &&
+				treatmentVariant.value !== null &&
+				isTrialActive.value &&
+				!isTestMode.value,
+		);
+
+		/**
 		 * Loads the current status of the shown workflows, so that the workflow cards show a fix,
 		 * a new test or a publish after the modal. Test mode keeps its list only in this page.
 		 */
@@ -402,13 +415,7 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 			const userId = currentUserId.value;
 			const record = shownRecord.value;
 			// Without a local copy, the seen marker tells that the server can have a list.
-			if (
-				!treatmentVariant.value ||
-				!isTrialActive.value ||
-				isTestMode.value ||
-				(!record && !hasSeen.value)
-			)
-				return;
+			if (!canLoadCardStatuses.value || (!record && !hasSeen.value)) return;
 			if (!projectsStore.personalProject) {
 				await projectsStore.getPersonalProject().catch(() => undefined);
 			}
@@ -474,6 +481,7 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 
 		return {
 			canEvaluate,
+			canLoadCardStatuses,
 			isTracking,
 			noteActivity,
 			modalWorkflows,
