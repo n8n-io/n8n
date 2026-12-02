@@ -1,5 +1,6 @@
-import { executionLimitSettingsSchema, type ExecutionLimitSettings } from '@n8n/api-types';
+import type { ExecutionLimitSettings } from '@n8n/api-types';
 
+import type { ExecutionLimitPolicyScope } from './execution-limit-policy-scope-assignment.entity';
 import type { ExecutionLimitChange, PolicyContent, ProjectPolicy } from './execution-limits.types';
 
 /** A default limit for new projects equal to the instance limit is allowed. */
@@ -26,24 +27,56 @@ export function isAboveInstanceLimit(
 	);
 }
 
+const isChange = ({ oldValue, newValue }: ExecutionLimitChange) => oldValue !== newValue;
+
 export function diffLimitSettings(
 	before: ExecutionLimitSettings,
 	after: ExecutionLimitSettings,
 ): ExecutionLimitChange[] {
-	return executionLimitSettingsSchema
-		.keyof()
-		.options.filter((field) => before[field] !== after[field])
-		.map((field) => ({
-			projectId: null,
-			field,
-			oldValue: before[field],
-			newValue: after[field],
-		}));
+	const row = { entity: 'settings', projectId: null, policyId: null } as const;
+	const changes: ExecutionLimitChange[] = [
+		{ ...row, field: 'periodUnit', oldValue: before.periodUnit, newValue: after.periodUnit },
+		{
+			...row,
+			field: 'instanceMaxExecutions',
+			oldValue: before.instanceMaxExecutions,
+			newValue: after.instanceMaxExecutions,
+		},
+		{
+			...row,
+			field: 'defaultProjectMaxExecutions',
+			oldValue: before.defaultProjectMaxExecutions,
+			newValue: after.defaultProjectMaxExecutions,
+		},
+	];
+
+	return changes.filter(isChange);
 }
 
-/** True when the name, the period and the maximum stay the same. */
-export function isSamePolicy(a: PolicyContent, b: PolicyContent): boolean {
-	return a.name === b.name && a.periodUnit === b.periodUnit && a.maxExecutions === b.maxExecutions;
+/** One change for each column that differs. A `null` policy does not exist. */
+export function diffPolicy(
+	policyId: string,
+	before: PolicyContent | null,
+	after: PolicyContent | null,
+): ExecutionLimitChange[] {
+	const row = { entity: 'execution_limit_policy', projectId: null, policyId } as const;
+	const changes: ExecutionLimitChange[] = [
+		{ ...row, field: 'name', oldValue: before?.name ?? null, newValue: after?.name ?? null },
+		{
+			...row,
+			field: 'periodUnit',
+			oldValue: before?.periodUnit ?? null,
+			newValue: after?.periodUnit ?? null,
+		},
+		{
+			...row,
+			field: 'maxExecutions',
+			oldValue: before?.maxExecutions ?? null,
+			newValue: after?.maxExecutions ?? null,
+		},
+	];
+
+	return changes.filter(isChange);
 }
 
 /** The assignments in `before` that are not in `after`. */
@@ -55,6 +88,67 @@ export function findRemovedAssignments(
 	const kept = new Set(after.map(key));
 
 	return before.filter((row) => !kept.has(key(row)));
+}
+
+export function projectAssignmentChange(
+	projectId: string,
+	policyId: string,
+	change: 'removed' | 'added',
+): ExecutionLimitChange {
+	return {
+		entity: 'execution_limit_policy_assignment',
+		field: 'policyId',
+		projectId,
+		policyId,
+		oldValue: change === 'removed' ? policyId : null,
+		newValue: change === 'added' ? policyId : null,
+	};
+}
+
+/** One change for each assignment that the write removes, then one for each that it adds. */
+export function diffProjectAssignments(
+	before: ProjectPolicy[],
+	after: ProjectPolicy[],
+): ExecutionLimitChange[] {
+	return [
+		...findRemovedAssignments(before, after).map(({ projectId, policyId }) =>
+			projectAssignmentChange(projectId, policyId, 'removed'),
+		),
+		...findRemovedAssignments(after, before).map(({ projectId, policyId }) =>
+			projectAssignmentChange(projectId, policyId, 'added'),
+		),
+	];
+}
+
+export function scopeAssignmentChange(
+	scope: ExecutionLimitPolicyScope,
+	policyId: string,
+	change: 'removed' | 'added',
+): ExecutionLimitChange {
+	return {
+		entity: 'execution_limit_policy_scope_assignment',
+		field: 'scope',
+		projectId: null,
+		policyId,
+		oldValue: change === 'removed' ? scope : null,
+		newValue: change === 'added' ? scope : null,
+	};
+}
+
+/** `before` and `after` hold the ids of the policies of the scope. */
+export function diffScopeAssignments(
+	scope: ExecutionLimitPolicyScope,
+	before: string[],
+	after: string[],
+): ExecutionLimitChange[] {
+	return [
+		...before
+			.filter((id) => !after.includes(id))
+			.map((id) => scopeAssignmentChange(scope, id, 'removed')),
+		...after
+			.filter((id) => !before.includes(id))
+			.map((id) => scopeAssignmentChange(scope, id, 'added')),
+	];
 }
 
 /**

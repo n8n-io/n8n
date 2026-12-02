@@ -5286,7 +5286,18 @@ describe('LogStreamingEventRelay', () => {
 		describe('execution limits', () => {
 			const payload = {
 				updatedBy: 'sa-1',
+				entity: 'execution_limit_policy_assignment',
+				projectId: 'project-1',
+				policyId: 'policy-1',
+				field: 'policyId',
+				oldValue: 'policy-1',
+				newValue: null,
+			} as const;
+			const settingsPayload = {
+				updatedBy: 'sa-1',
+				entity: 'settings',
 				projectId: null,
+				policyId: null,
 				field: 'instanceMaxExecutions',
 				oldValue: 100,
 				newValue: null,
@@ -5300,13 +5311,39 @@ describe('LogStreamingEventRelay', () => {
 				},
 			]);
 
-			it('should send the changed limit with its old and new value', () => {
+			it('should send the changed row with its table, its policy and its old and new value', () => {
 				eventService.emit('execution-limit-updated', payload);
 
 				expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
 					eventName: 'n8n.audit.execution-limit.updated',
 					payload,
 				});
+			});
+
+			it('should send a changed column of a policy', () => {
+				const policyChange = {
+					...payload,
+					entity: 'execution_limit_policy',
+					projectId: null,
+					field: 'maxExecutions',
+					oldValue: 10,
+					newValue: 20,
+				} as const;
+
+				eventService.emit('execution-limit-updated', policyChange);
+
+				expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+					eventName: 'n8n.audit.execution-limit.updated',
+					payload: policyChange,
+				});
+			});
+
+			it('should send no policy id key for a settings change', () => {
+				eventService.emit('execution-limit-updated', settingsPayload);
+
+				const [{ payload: sent }] = eventBus.sendAuditEvent.mock.calls[0];
+				expect(sent).not.toHaveProperty('policyId');
+				expect(sent).toMatchObject({ field: 'instanceMaxExecutions', oldValue: 100 });
 			});
 
 			it('should send no user for a limit that n8n changed', () => {

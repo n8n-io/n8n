@@ -48,8 +48,8 @@ that policy. If a project has several policies, the lowest maximum applies. The 
 limit and its period are in the `features.executionLimits` settings row.
 
 Write policies and assignments through `ExecutionLimitsService` only. Each write locks the
-settings row and reloads the limits in memory. The audit table does not record policy
-writes yet, so these writes add no audit row and emit no event.
+settings row. A write that changes a value adds rows to `execution_limit_audit` and reloads
+the limits in memory.
 
 - A project and a scope have one policy. An assignment replaces the policy that is there.
 - Unassigning a named policy from a project leaves a different policy or own limits in place.
@@ -61,9 +61,13 @@ writes yet, so these writes add no audit row and emit no event.
 - A new team project gets the policy of the `newProjects` scope. A change of that scope
   does not change existing projects.
 - The settings still store `defaultProjectMaxExecutions`, but a new project does not get it.
-- A deleted policy removes its assignments.
+- A deleted policy removes its assignments. The audit table gets one row for each removed
+  assignment and for each column of the policy.
 - A project delete takes no lock when the project has no policy. Own limits that are set
   on the project at the same moment can stay as a policy with no project. It has no effect.
+
+Each audit row is one changed column of one row. `entity` names the table and `field` names
+the column. A replacement of policy A by policy B gives two rows: A removed and B added.
 
 ## Limit check
 
