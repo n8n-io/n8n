@@ -61,7 +61,6 @@ const icon = computed<'pin' | 'pin-off'>(() =>
 		<N8nIconButton
 			variant="outline"
 			size="small"
-			icon-size="small"
 			icon-only
 			:class="$style.pinDataButton"
 			:active="props.pinnedData.hasData.value"
@@ -80,9 +79,12 @@ const icon = computed<'pin' | 'pin-off'>(() =>
 </template>
 
 <style lang="scss" module>
-.pinDataButton {
-	svg {
-		transition: transform 0.3s ease;
-	}
+/**
+	* PinOff is a Lucide icon, not a branded icon. Optically match the stroke width by bumping it up.
+	* TODO: Replace Lucide PinOff with branded version.
+*/
+
+.pinDataButton svg path {
+	stroke-width: 2.35px;
 }
 </style>
