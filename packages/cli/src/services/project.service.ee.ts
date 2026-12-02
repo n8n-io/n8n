@@ -23,6 +23,7 @@ import {
 	type ProjectListOptions,
 	type OperationContext,
 	RoleRepository,
+	ServiceAccountRepository,
 	type UserKind,
 } from '@n8n/db';
 import { AgentsConfig } from '@n8n/config';
@@ -54,6 +55,7 @@ import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { OwnershipService } from './ownership.service';
 import { type AccountProject, ServiceAccountProjects } from './service-account-projects';
+import { isServiceAccountsFeatureEnabled } from './service-accounts-flag';
 
 /** Pickers ask for service accounts only where a share to one has an effect. */
 export type SharingCandidateOptions = ProjectListOptions & { includeServiceAccounts?: boolean };
@@ -120,6 +122,7 @@ export class ProjectService {
 		private readonly projectMutationHooks: ProjectMutationHooksProxy,
 		private readonly workflowFinderService: WorkflowFinderService,
 		private readonly credentialsFinderService: CredentialsFinderService,
+		private readonly serviceAccountRepository: ServiceAccountRepository,
 	) {}
 
 	private get workflowService() {
@@ -487,17 +490,26 @@ export class ProjectService {
 	}
 
 	/**
-	 * Every agent has a service account. With the flag off, its personal project
-	 * stays out of project lists, pickers and the Assistant.
+	 * Which personal projects of service accounts project lists, pickers and the
+	 * Assistant include. The accounts of agents show with their switch on. The
+	 * accounts that admins create show with the service accounts flag on.
 	 */
-	private serviceAccountListOptions(): { serviceAccountIds?: string[] } {
-		return this.agentsConfig.serviceAccountsEnabled ? {} : { serviceAccountIds: [] };
+	private async serviceAccountListOptions(): Promise<{ serviceAccountIds?: string[] }> {
+		const agents = this.agentsConfig.serviceAccountsEnabled;
+		const nonAgents = isServiceAccountsFeatureEnabled();
+		if (agents && nonAgents) return {};
+		return {
+			serviceAccountIds: [
+				...(agents ? await this.serviceAccountRepository.findAgentAccountIds() : []),
+				...(nonAgents ? await this.serviceAccountRepository.findNonAgentAccountIds() : []),
+			],
+		};
 	}
 
 	async getAccessibleProjects(user: User): Promise<Project[]> {
 		// This user is probably an admin, show them everything
 		if (hasGlobalScope(user, 'project:read')) {
-			return await this.projectRepository.findAllProjects(this.serviceAccountListOptions());
+			return await this.projectRepository.findAllProjects(await this.serviceAccountListOptions());
 		}
 		return await this.projectRepository.getAccessibleProjects(user.id);
 	}
@@ -506,7 +518,7 @@ export class ProjectService {
 		user: User,
 		options: ProjectListOptions,
 	): Promise<{ projects: ProjectWithAccountKind[]; count: number }> {
-		const listOptions = { ...options, ...this.serviceAccountListOptions() };
+		const listOptions = { ...options, ...(await this.serviceAccountListOptions()) };
 		const [projects, count] = hasGlobalScope(user, 'project:read')
 			? await this.projectRepository.findAllProjectsAndCount(listOptions)
 			: await this.projectRepository.getAccessibleProjectsAndCount(user.id, listOptions);
@@ -525,9 +537,11 @@ export class ProjectService {
 		const isAdmin = hasGlobalScope(user, 'project:read');
 		const listOptions = {
 			...options,
-			serviceAccountIds: includeServiceAccounts
-				? await this.findShareableServiceAccountIds(user, isAdmin)
-				: [],
+			serviceAccountIds: await this.findShareableServiceAccountIds(
+				user,
+				isAdmin,
+				includeServiceAccounts,
+			),
 		};
 		const [projects, count] = isAdmin
 			? await this.projectRepository.findAllProjectsAndCount(listOptions)
@@ -538,21 +552,35 @@ export class ProjectService {
 
 	/**
 	 * The service accounts that the user can pick for a new share. `undefined`
-	 * means all of them. With the flag off, there are none. Existing shares still
-	 * show on the resource, so users can revoke them. A member sees only the
-	 * accounts of their own projects, so the agents of other projects stay private.
+	 * means all of them.
+	 *
+	 * The accounts that admins create are share targets like people, with the
+	 * service accounts flag on. The accounts of agents need their switch and
+	 * `includeAgentAccounts`. Existing shares still show on the resource, so
+	 * users can revoke them. A member sees only the agents of their own
+	 * projects, so the agents of other projects stay private.
 	 */
 	private async findShareableServiceAccountIds(
 		user: User,
 		isAdmin: boolean,
+		includeAgentAccounts: boolean,
 	): Promise<string[] | undefined> {
-		if (!this.agentsConfig.serviceAccountsEnabled) return [];
-		if (isAdmin) return undefined;
+		const nonAgentsEnabled = isServiceAccountsFeatureEnabled();
+		const nonAgentIds = nonAgentsEnabled
+			? await this.serviceAccountRepository.findNonAgentAccountIds()
+			: [];
+		if (!includeAgentAccounts || !this.agentsConfig.serviceAccountsEnabled) return nonAgentIds;
+
+		if (isAdmin) {
+			if (nonAgentsEnabled) return undefined;
+			return await this.serviceAccountRepository.findAgentAccountIds();
+		}
 
 		const relations = await this.projectRelationRepository.findAllByUser(user.id);
-		return await this.serviceAccountProjects.findAccountIdsInProjects(
+		const agentIds = await this.serviceAccountProjects.findAccountIdsInProjects(
 			relations.map((relation) => relation.projectId),
 		);
+		return [...agentIds, ...nonAgentIds];
 	}
 
 	async getProjectsAndCount({

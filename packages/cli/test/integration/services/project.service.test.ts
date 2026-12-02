@@ -1,7 +1,7 @@
 import { LicenseState } from '@n8n/backend-common';
 import { createTeamProject, getPersonalProject, testDb } from '@n8n/backend-test-utils';
 import { AgentsConfig } from '@n8n/config';
-import { ProjectRelationRepository, ProjectRepository } from '@n8n/db';
+import { GLOBAL_AGENT_ROLE, ProjectRelationRepository, ProjectRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { PROJECT_OWNER_ROLE_SLUG, type ProjectRole, type Scope } from '@n8n/permissions';
 import { createRole } from '@test-integration/db/roles';
@@ -459,7 +459,7 @@ describe('ProjectService', () => {
 				agentsConfig.serviceAccountsEnabled = flag;
 				const [owner, serviceAccount] = await Promise.all([
 					createOwner(),
-					createServiceAccountWithProject(),
+					createServiceAccountWithProject(GLOBAL_AGENT_ROLE),
 				]);
 				const team = await createTeamProject();
 				const [ownerPersonal, serviceAccountPersonal] = await Promise.all([
