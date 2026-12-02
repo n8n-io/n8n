@@ -56,6 +56,7 @@ import {
 	ManualExecutionCancelledError,
 	Workflow,
 	createRunExecutionData,
+	isTriggerNodeType,
 	mergeRunsPerBranch,
 	collectSubWorkflowOutput,
 	getSubWorkflowOutputPolicy,
@@ -87,6 +88,7 @@ import {
 import type { UpdateExecutionPayload } from '@/interfaces';
 import { NodeTypes } from '@/node-types';
 import { Push } from '@/push';
+import { getExecutionOrigin } from '@/telemetry/execution-origin';
 import { findSubworkflowStart } from '@/utils';
 import { buildSubWorkflowError } from '@/utils/sub-workflow-error';
 import * as WorkflowHelpers from '@/workflow-helpers';
@@ -123,6 +125,9 @@ export function getRunData(
 
 	const runExecutionData = createRunExecutionData({
 		binaryDataAccess,
+		startData: {
+			triggerNodeType: isTriggerNodeType(startingNode.type) ? startingNode.type : null,
+		},
 		executionData: {
 			nodeExecutionStack,
 		},
@@ -198,14 +203,9 @@ async function fetchWorkflowData(
 	if (workflowInfo.id !== undefined) {
 		const workflowId = normalizeWorkflowId(workflowInfo.id, parentWorkflowId);
 
-		const baseRelations = ['activeVersion'];
-		const relations = Container.get(GlobalConfig).tags.disabled
-			? [...baseRelations]
-			: [...baseRelations, 'tags'];
-
 		const workflowFromDb = await Container.get(WorkflowRepository).get(
 			{ id: workflowId },
-			{ relations },
+			{ relations: ['activeVersion', 'tags'] },
 		);
 
 		if (workflowFromDb === undefined || workflowFromDb === null) {
@@ -778,7 +778,8 @@ async function startExecution(
 
 		// The hooks read this object when the run ends, so the credential check
 		// below can still fill it in.
-		const telemetryMetadata: IWorkflowExecutionTelemetryMetadata = {};
+		const origin = getExecutionOrigin(runData);
+		const telemetryMetadata: IWorkflowExecutionTelemetryMetadata = origin ? { origin } : {};
 		hooks = getLifecycleHooksForSubExecutions(
 			runData.executionMode,
 			executionId,
@@ -910,6 +911,9 @@ async function startExecution(
 			startTime,
 		);
 		if (blockedReason) fullRunData.data.resultData.failedBeforeStart = blockedReason;
+		// The failed run is a new object without the recorded start data.
+		(fullRunData.data.startData ??= {}).triggerNodeType =
+			runData.executionData?.startData?.triggerNodeType;
 
 		// When failing, we might not have finished the execution
 		// Therefore, database might not contain finished errors.

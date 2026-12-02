@@ -1,5 +1,8 @@
 import type { AgentTaskCancellationState } from '@n8n/api-types';
 import type {
+	AgentHitlChannelDescriptor,
+	AgentHitlOptionsPage,
+	AgentHitlOptionsQuery,
 	AgentPlanSnapshotDto,
 	AgentKnowledgeCollectionDto,
 	AgentApproval,
@@ -41,6 +44,8 @@ import type {
 	AgentSkillWorkflowAccessResponse,
 	AgentTaskConfig,
 	AgentTaskDto,
+	AgentTestRunResetResponse,
+	AgentTestRunToolsResponse,
 	AgentIntegrationSettings,
 	AgentCatalogModel,
 	AgentProviderModelsResponse,
@@ -1251,6 +1256,32 @@ export const clearTestChatMessages = async (
 	);
 };
 
+export const getAgentTestRunTools = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+): Promise<AgentTestRunToolsResponse> => {
+	return await makeRestApiRequest<AgentTestRunToolsResponse>(
+		context,
+		'GET',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/test-run/tools`,
+	);
+};
+
+export const resetAgentTestRun = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	sessionId: string,
+): Promise<AgentTestRunResetResponse> => {
+	return await makeRestApiRequest<AgentTestRunResetResponse>(
+		context,
+		'POST',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/test-run/reset`,
+		{ sessionId },
+	);
+};
+
 export const generateAgentTestScenarios = async (
 	context: IRestApiContext,
 	projectId: string,
@@ -1344,6 +1375,31 @@ export const getAgentWriteLock = async (
 		`/projects/${projectId}/agents/v2/${agentId}/collaboration/write-lock`,
 	);
 };
+
+export async function getAgentHitlChannels(
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+): Promise<AgentHitlChannelDescriptor[]> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/hitl/channels`,
+	);
+}
+export async function getAgentHitlChannelOptions(
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	query: AgentHitlOptionsQuery,
+): Promise<AgentHitlOptionsPage> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/hitl/channel-options`,
+		query,
+	);
+}
 
 export const getAgentTaskCancellation = async (
 	context: IRestApiContext,

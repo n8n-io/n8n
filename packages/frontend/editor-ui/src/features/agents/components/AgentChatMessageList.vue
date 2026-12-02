@@ -100,6 +100,10 @@ const props = defineProps<{
 	thinkingLabel?: string;
 	/** Replaces the generic "Session stopped" of a stopped turn. The Assistant sets it. */
 	stoppedLabel?: string;
+	/** The chat runs in test mode. */
+	testRun?: boolean;
+	/** The open card that the panel shows in place of the composer. */
+	dockedToolCallId?: string;
 }>();
 
 const emit = defineEmits<{
@@ -183,11 +187,13 @@ function externalWaitPlatform(tc: ToolCall): string | undefined {
 }
 
 /**
- * Tool approvals replace the composer. Answered chat cards collapse into
- * their tool-step summary. Display-only cards remain in the conversation.
+ * Tool approvals and docked cards replace the composer. Answered chat cards
+ * collapse into their tool-step summary. Display-only cards remain in the
+ * conversation.
  */
 function shouldRenderInteractive(payload: InteractivePayload): boolean {
 	if (payload.toolName === APPROVAL_TOOL_NAME) return false;
+	if (payload.toolCallId === props.dockedToolCallId) return false;
 	if (!payload.resolvedAt) return !!payload.runId;
 	return payload.toolName === N8N_CHAT_ACTION_TOOL_NAME && !isAwaitingCard(payload.input.card);
 }
@@ -741,6 +747,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:dismissed-tool-call-ids="dismissedFixToolCallIds"
 						:execution-id="group.executionId"
 						:host-events="getGroupHostEventItems(group.id).toolCalls"
+						:test-run="testRun"
 						@fix-with-assistant="onFixWithAssistant(group, $event)"
 					/>
 					<div
@@ -899,6 +906,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:dismissed-tool-call-ids="dismissedFixToolCallIds"
 						:execution-id="group.message.executionId"
 						:host-events="getGroupHostEventItems(group.id).toolCalls"
+						:test-run="testRun"
 						@fix-with-assistant="onFixWithAssistant(group, $event)"
 					/>
 					<div

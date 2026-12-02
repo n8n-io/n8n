@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { MANAGED_CREDENTIAL_TOKEN, type SimulateUserGoal } from '@n8n/api-types';
+import {
+	MANAGED_CREDENTIAL_TOKEN,
+	type AgentChatMode,
+	type SimulateUserGoal,
+} from '@n8n/api-types';
 import {
 	N8nButton,
 	N8nCallout,
@@ -58,6 +62,8 @@ const props = withDefaults(
 		budgetCards?: boolean;
 		/** Persists a raised budget cap. Omitted when the agent is read-only. */
 		increaseBudget?: (payload: { field: BudgetAmountField; amount: number }) => Promise<boolean>;
+		/** Safe-testing execution mode (`'test'` or `'live'`). Omitted when safe testing is off. */
+		chatMode?: AgentChatMode;
 	}>(),
 	{
 		visible: true,
@@ -68,6 +74,7 @@ const props = withDefaults(
 		dismissedFixToolCallIds: () => [],
 		budgetCards: false,
 		increaseBudget: undefined,
+		chatMode: undefined,
 	},
 );
 
@@ -79,6 +86,8 @@ const emit = defineEmits<{
 	'send-to-assistant': [event?: AgentSendToAssistantEvent];
 	'initial-consumed': [];
 	'message-sent': [];
+	'new-session': [];
+	'first-user-message': [text: string | undefined];
 }>();
 
 const i18n = useI18n();
@@ -201,10 +210,12 @@ const canShowTestScenarios = computed(() => {
 });
 
 function onFirstUserMessage(text: string | undefined) {
+	emit('first-user-message', text);
 	if (text !== undefined) emit('message-sent');
 }
 
-function onSelectTestScenario(prompt: string) {
+/** Sends an empty state's prompt without touching the user's composer draft. */
+function sendHostPrompt(prompt: string) {
 	void chatPanel.value?.sendHostMessage(prompt);
 }
 
@@ -264,6 +275,7 @@ defineExpose({ focusInput, getConversationMarkdown, clearBudgetStops });
 				:increase-budget="increaseBudget"
 				:disabled="isSimulating"
 				:hide-composer="isSimulating"
+				:chat-mode="chatMode"
 				@continue-loaded="emit('continue-loaded', $event)"
 				@usage-updated="emit('usage-updated', $event)"
 				@session-created="emit('session-created', $event)"
@@ -271,14 +283,16 @@ defineExpose({ focusInput, getConversationMarkdown, clearBudgetStops });
 				@open-build="emit('open-build')"
 				@send-to-assistant="emit('send-to-assistant', $event)"
 				@first-user-message="onFirstUserMessage"
+				@new-test-run="emit('new-session')"
 			>
 				<template #empty-state>
+					<slot v-if="$slots['empty-state']" name="empty-state" :send-prompt="sendHostPrompt" />
 					<AgentTestScenariosEmptyState
-						v-if="canShowTestScenarios"
+						v-else-if="canShowTestScenarios"
 						:project-id="projectId"
 						:agent-id="agentId"
 						:before-generate="beforeGenerate"
-						@select="onSelectTestScenario"
+						@select="sendHostPrompt"
 					/>
 					<AgentChatEmptyState v-else :agent-config="localConfig">
 						{{ i18n.baseText('agents.simulation.or') }}
@@ -413,6 +427,9 @@ defineExpose({ focusInput, getConversationMarkdown, clearBudgetStops });
 						:agent-id="agentId"
 						data-test-id="agent-simulation-tool-calls"
 					/>
+				</template>
+				<template v-if="$slots['above-input']" #above-input>
+					<slot name="above-input" />
 				</template>
 				<template v-if="$slots['composer-start']" #composer-start>
 					<slot name="composer-start" />

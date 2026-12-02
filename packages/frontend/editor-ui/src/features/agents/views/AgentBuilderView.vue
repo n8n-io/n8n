@@ -169,6 +169,8 @@ import type { SetupTask } from '../components/AgentSetupTasks/agentSetupTasks.re
 import AgentTestHeader from '../components/AgentTestHeader.vue';
 import AgentTestChatPage from '../components/AgentTestChatPage.vue';
 import AgentTestDock from '../components/AgentTestDock.vue';
+import AgentTestRunEmptyState from '../components/chatMode/AgentTestRunEmptyState.vue';
+import { useAgentSafeTestingFlag } from '../composables/useAgentSafeTestingFlag';
 import AgentVersionHistoryPanel from '../components/VersionHistory/AgentVersionHistoryPanel.vue';
 import {
 	buildInstanceAiAgentPreviewHandoffContext,
@@ -995,6 +997,7 @@ const {
 	isDeletingSession,
 	setSessionInUrl,
 	clearContinueSessionParam,
+	waitForSessionInUrl,
 	onSessionPick,
 	onNewChat,
 	markSessionCreated,
@@ -1117,6 +1120,11 @@ function onSetupTaskPublishAgent() {
 const tasksReloadKey = ref(0);
 const versionHistoryPanel = useTemplateRef<{ refresh: () => Promise<void> }>('versionHistoryPanel');
 const previewChatPage = useTemplateRef<InstanceType<typeof AgentTestChatPage>>('previewChatPage');
+const isSafeTestingEnabled = useAgentSafeTestingFlag();
+const panelChatMode = computed<'test' | undefined>(() =>
+	isSafeTestingEnabled.value ? 'test' : undefined,
+);
+
 const previewDock = useTemplateRef<InstanceType<typeof AgentTestDock>>('previewDock');
 const executionsCount = computed(() => sessionsStore.threads.length);
 const { count: sessionErrorCount } = useAgentAttentionFlags(projectId, agentId);
@@ -2215,6 +2223,7 @@ async function refreshValidationBeforePublish(): Promise<boolean> {
 	const unpublishedWorkflows = unpublishedWorkflowTools(
 		configValidation.value.issues,
 		localConfig.value?.tools ?? [],
+		localConfig.value?.hitlConfigurations ?? [],
 	);
 
 	if (unpublishedWorkflows.length > 0) {
@@ -2293,6 +2302,7 @@ const caps = useAgentCapabilitiesActions({
 	beforeAgentMutation: flushAutosaveIgnoringResult,
 	refreshAgentAfterMutation: onConfigUpdated,
 	validationIssues: computed(() => configValidation.value?.issues ?? []),
+	canEditAgent: effectiveCanEditAgent,
 	scheduleConfigUpdate: onConfigFieldUpdate,
 	scheduleSkillSave: ({ skillId, skill, availableTo }) => {
 		// Acquire the write lock before persisting any change.
@@ -3470,9 +3480,11 @@ function onRemoveVectorStore(vectorStore: AgentJsonVectorStoreConfig) {
 	});
 }
 
-function onContinueLoaded({ sessionId, count }: AgentContinueLoadedEvent) {
+async function onContinueLoaded({ sessionId, count }: AgentContinueLoadedEvent) {
+	if (count !== 0) return;
+	// A new session loads no history, so this can run before its id is in the URL.
+	await waitForSessionInUrl();
 	if (
-		count === 0 &&
 		currentSessionIsEphemeral.value &&
 		sessionId === effectiveSessionId.value &&
 		sessionId === continueSessionId.value
@@ -3761,17 +3773,29 @@ useKeybindings({
 					:effective-session-id="effectiveSessionId"
 					:show-test-scenarios="showTestScenariosEmptyState"
 					:new-session="currentSessionIsEphemeral"
+					:initial-prompt="taskPreviewPrompt"
 					:can-send-to-assistant="isArtifactMode ? instanceAiAvailable : instanceAiReady"
 					:dismissed-fix-tool-call-ids="dismissedFixToolCallIds"
 					:before-send="beforePreviewSend"
 					:before-generate="beforeTestScenariosGenerate"
 					budget-cards
 					:increase-budget="effectiveCanEditAgent ? onPreviewIncreaseBudget : undefined"
+					:chat-mode="panelChatMode"
 					@continue-loaded="onContinueLoaded"
 					@session-created="markSessionCreated"
+					@new-session="startNewPreviewSession"
 					@open-build="returnToBuilderFromPreview"
 					@send-to-assistant="onSendPreviewToAssistant"
-				/>
+					@initial-consumed="taskPreviewPrompt = undefined"
+				>
+					<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt }">
+						<AgentTestRunEmptyState
+							:agent-config="localConfig"
+							:agent-name="localConfig?.name || agentName"
+							@select-prompt="sendPrompt"
+						/>
+					</template>
+				</AgentTestChatPage>
 
 				<AgentBuilderEditorColumn
 					ref="editorColumn"
@@ -3922,6 +3946,7 @@ useKeybindings({
 							:before-generate="beforeTestScenariosGenerate"
 							budget-cards
 							:increase-budget="effectiveCanEditAgent ? onPreviewIncreaseBudget : undefined"
+							:chat-mode="panelChatMode"
 							@view-trace="viewPreviewTrace"
 							@new-session="startNewPreviewSession"
 							@delete-session="onDeletePreviewSession"
@@ -3933,6 +3958,13 @@ useKeybindings({
 							@open-build="!isArtifactMode && setChatMode('build')"
 							@initial-consumed="taskPreviewPrompt = undefined"
 						>
+							<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt }">
+								<AgentTestRunEmptyState
+									:agent-config="localConfig"
+									:agent-name="localConfig?.name || agentName"
+									@select-prompt="sendPrompt"
+								/>
+							</template>
 							<template v-if="inlineTestChat" #composer-footer>
 								<AgentBuilderChatDisclaimer />
 							</template>

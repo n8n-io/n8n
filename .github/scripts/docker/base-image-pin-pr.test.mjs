@@ -168,6 +168,22 @@ describe('renderBody', () => {
 		assert.doesNotMatch(body, /New packages/);
 	});
 
+	it('names the newest digest that is in the gate when an earlier digest takes its place', () => {
+		const result = {
+			...ready('DHI_REF', true, [platform('linux/amd64', [finding('CVE-1', 'zlib')])]),
+			gated: {
+				newest: `dhi.io/node:26.13.1-alpine3.24-dev@${digest('c')}`,
+				publishedAt: '2026-12-01T20:00:00.000Z',
+			},
+		};
+		const body = renderBody([result], { group: 'daily', runUrl });
+		assert.match(
+			body,
+			/The newest digest `sha256:cccccccccccc…` is less than 24 hours old \(published 2026-12-01T20:00:00\.000Z\)\. This PR pins the newest earlier digest of the tag that passed the 24-hour gate\./,
+		);
+		assert.doesNotMatch(body, /A manual run skipped/);
+	});
+
 	it('does not claim an age for a digest without a publish time', () => {
 		const result = {
 			...ready('DHI_REF', false, [platform('linux/amd64', [finding('CVE-1', 'zlib')])]),

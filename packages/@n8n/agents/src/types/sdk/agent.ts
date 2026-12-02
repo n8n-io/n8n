@@ -254,6 +254,8 @@ export interface AgentInputBoundary {
 }
 
 export interface ExecutionOptions {
+	/** Tool calls in thread history whose background work can still resume. */
+	pendingBackgroundToolCallIds?: readonly string[];
 	/** Allow tool calls. Defaults to true. Keep tool definitions for history replay when false. */
 	toolsEnabled?: boolean;
 	/**
@@ -467,6 +469,8 @@ export interface StreamResult {
 export interface ResumeOptions {
 	runId: string;
 	toolCallId: string;
+	/** For a single suspended call. Refresh history after it settles, then give the model this instruction. */
+	continuationInstruction?: string;
 	/** Merge these host metadata keys after the resume claim succeeds. Requires persistence. */
 	hostMetadata?: JSONObject;
 	/** @internal Host lifecycle hook invoked after the checkpoint claim succeeds. */
@@ -557,6 +561,11 @@ export type PendingToolCall = {
 			resumeSchema: JsonSchema7Type;
 			continuation?: JSONValue;
 			runId: string;
+			/**
+			 * If the input was schema-validated and then rewritten by a
+			 * before-stage guardrail redaction.
+			 */
+			inputRedacted?: true;
 	  }
 	| {
 			suspended: false;

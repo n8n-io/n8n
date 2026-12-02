@@ -43,6 +43,8 @@ export interface AiActivityToolItem<TTool = unknown> {
 	waiting?: boolean;
 	error?: string;
 	errorIcon?: IconName;
+	/** Overrides the default danger color of the error icon. */
+	errorIconColor?: string;
 	hideErrorCallout?: boolean;
 	/** The feature renders the error callout through the `tool-error-callout` slot. */
 	customErrorCallout?: boolean;
