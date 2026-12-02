@@ -251,7 +251,11 @@ function onActivate(event: MouseEvent) {
 		/>
 		<CanvasNodeDisabledStrikeThrough v-if="isStrikethroughVisible" />
 		<div :class="$style.description">
-			<div v-if="label" :class="$style.label" :title="label">
+			<div
+				v-if="label"
+				:class="$style.label"
+				:title="typeof label === 'string' ? label : undefined"
+			>
 				{{ label }}
 			</div>
 			<div v-if="isDisabled" :class="$style.disabledLabel">
