@@ -11,7 +11,7 @@ import { reactive } from 'vue';
 
 import ProjectPolicyView from './ProjectPolicyView.vue';
 import { mockProjectPolicy } from '../__tests__/mocks';
-import { findPopupItem, MENU_ITEM, OPTION, popupLabels } from '../__tests__/popups';
+import { findPopupItem, MENU_ITEM, popupLabels } from '../__tests__/popups';
 import { accessFilter, policyTableCells, rowCheckbox } from '../__tests__/table';
 import type {
 	CredentialTypeSummary,
@@ -137,8 +137,12 @@ function policiesWith(versions: typeof VERSIONS, nodeRuleCount: number, credenti
 }
 const POLICIES = policiesWith(VERSIONS, 4, 3);
 
-
-function renderWithScopes(scopes: Array<'nodeTypePolicy:manage' | 'credentialTypePolicy:manage'>) {
+function renderWithScopes(
+	scopes: Array<'nodeTypePolicy:manage' | 'credentialTypePolicy:manage'> = [
+		'nodeTypePolicy:manage',
+		'credentialTypePolicy:manage',
+	],
+) {
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
 	useRBACStore().setGlobalScopes(scopes);
@@ -183,10 +187,13 @@ const setByOf = (getByTestId: (id: string) => HTMLElement, name: string) =>
 describe('ProjectPolicyView', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		route.params = { teamProjectId: 'security' };
 		route.query = {};
 		mocks.fetchProjectPolicies.mockResolvedValue({
 			projects: [
 				mockProjectPolicy({ projectId: 'security', name: 'Security Engineering', hasPolicy: true }),
+				// A project that the admin moves to, because a link to an unknown project leaves the page.
+				mockProjectPolicy({ projectId: 'other', name: 'Other', hasPolicy: true }),
 			],
 		});
 		mocks.fetchProjectPolicy.mockResolvedValue(policy(1));
@@ -242,7 +249,7 @@ describe('ProjectPolicyView', () => {
 	it.each(['nodeTypePolicy:manage', 'credentialTypePolicy:manage'] as const)(
 		'redirects a user with only %s to the instance policy page',
 		(scope) => {
-			renderWithScopes([scope]);
+			const { queryByRole } = renderWithScopes([scope]);
 
 			expect(mocks.replace).toHaveBeenCalledWith({ name: INSTANCE_POLICY_VIEW });
 			expect(mocks.fetchProjectPolicies).not.toHaveBeenCalled();
@@ -322,7 +329,11 @@ describe('ProjectPolicyView', () => {
 			await confirmDelete(renderWithScopes());
 
 			await waitFor(() => expect(mocks.push).toHaveBeenCalledWith({ name: POLICIES_LANDING_VIEW }));
-			expect(mocks.deleteProjectPolicy).toHaveBeenCalledWith(expect.anything(), 'security', VERSIONS);
+			expect(mocks.deleteProjectPolicy).toHaveBeenCalledWith(
+				expect.anything(),
+				'security',
+				VERSIONS,
+			);
 			expect(mocks.showMessage).toHaveBeenCalledWith({
 				type: 'success',
 				title: 'Security Engineering policy deleted',
@@ -438,7 +449,10 @@ describe('ProjectPolicyView', () => {
 			await confirmDelete(view);
 
 			await waitFor(() =>
-				expect(mocks.showError).toHaveBeenCalledWith(expect.any(Error), 'Could not load the policy'),
+				expect(mocks.showError).toHaveBeenCalledWith(
+					expect.any(Error),
+					'Could not load the policy',
+				),
 			);
 
 			expect(await openDeleteItem(view)).toHaveAttribute('data-disabled');
@@ -647,7 +661,7 @@ describe('ProjectPolicyView', () => {
 			await userEvent.click(accessFilter(getByRole));
 
 			await waitFor(() =>
-				expect(popupLabels(OPTION)).toEqual([
+				expect(popupLabels(MENU_ITEM)).toEqual([
 					'All (3)',
 					'Allowed (2)',
 					'Restricted (1)',
@@ -656,7 +670,7 @@ describe('ProjectPolicyView', () => {
 				]),
 			);
 
-			await userEvent.click(await findPopupItem(OPTION, 'Locked by instance (1)'));
+			await userEvent.click(await findPopupItem(MENU_ITEM, 'Locked by instance (1)'));
 
 			await waitFor(() =>
 				expect(getByTestId('instance-policy-table')).toHaveTextContent('Telegram'),
@@ -739,7 +753,7 @@ describe('ProjectPolicyView', () => {
 
 			await userEvent.click(accessFilter(getByRole));
 			await waitFor(() =>
-				expect(popupLabels(OPTION)).toEqual([
+				expect(popupLabels(MENU_ITEM)).toEqual([
 					'All (2)',
 					'Allowed (1)',
 					'Restricted (1)',

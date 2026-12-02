@@ -111,8 +111,9 @@ describe('useProjectPolicyStore', () => {
 		});
 
 		it('is false when one kind has a rule', async () => {
-			mocks.fetchProjectPolicy.mockImplementation(async (_context: unknown, _projectId: string, kind: string) =>
-				kind === 'node' ? policy(2, [DENY_SLACK]) : policy(1),
+			mocks.fetchProjectPolicy.mockImplementation(
+				async (_context: unknown, _projectId: string, kind: string) =>
+					kind === 'node' ? policy(2, [DENY_SLACK]) : policy(1),
 			);
 			const store = openStore();
 

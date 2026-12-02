@@ -885,7 +885,7 @@ describe('TypeAccessTable', () => {
 
 			expect(queryByRole('columnheader', { name: 'Set by' })).not.toBeInTheDocument();
 			await openFilter(getByRole);
-			expect(popupLabels(OPTION)).toEqual(['All (3)', 'Allowed (1)', 'Restricted (2)']);
+			expect(popupLabels(MENU_ITEM)).toEqual(['All (3)', 'Allowed (1)', 'Restricted (2)']);
 			expect(getByTestId('instance-policy-table')).not.toHaveTextContent('This project');
 		});
 
@@ -906,7 +906,7 @@ describe('TypeAccessTable', () => {
 
 			await openFilter(getByRole);
 
-			expect(popupLabels(OPTION)).toEqual([
+			expect(popupLabels(MENU_ITEM)).toEqual([
 				'All (1)',
 				'Allowed (1)',
 				'Restricted (0)',
@@ -922,7 +922,7 @@ describe('TypeAccessTable', () => {
 			const { getByTestId, getByRole } = setup(SET_BY_ROWS, { showSetBy: true });
 
 			await openFilter(getByRole);
-			await userEvent.click(await findPopupItem(OPTION, label));
+			await userEvent.click(await findPopupItem(MENU_ITEM, label));
 
 			await waitFor(() => expect(rowNames(getByTestId('instance-policy-table'))).toEqual([name]));
 		});
@@ -934,7 +934,7 @@ describe('TypeAccessTable', () => {
 			await openFilter(getByRole);
 
 			await waitFor(() =>
-				expect(popupLabels(OPTION)).toEqual([
+				expect(popupLabels(MENU_ITEM)).toEqual([
 					'All (1)',
 					'Allowed (0)',
 					'Restricted (1)',
