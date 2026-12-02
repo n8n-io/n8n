@@ -27,7 +27,7 @@ export function toLoadDataField(value: unknown): string {
 	if (typeof value === 'boolean') {
 		text = value ? '1' : '0';
 	} else if (typeof value === 'object') {
-		text = JSON.stringify(value);
+		text = JSON.stringify(value) ?? String(value);
 	} else {
 		text = String(value);
 	}
@@ -36,7 +36,7 @@ export function toLoadDataField(value: unknown): string {
 }
 
 export function* toLoadDataChunks(rows: unknown[][]): Generator<Buffer> {
-	// ponytail: holds the whole payload in memory once (about the size of the items), stream rows if that becomes a limit
+	// ponytail: the rows, the joined text and the buffer are in memory together, about 3 times the payload. Stream the rows if this becomes a limit.
 	const data = Buffer.from(rows.map((row) => `${row.map(toLoadDataField).join('\t')}\n`).join(''));
 	for (let offset = 0; offset < data.length; offset += CHUNK_SIZE) {
 		yield data.subarray(offset, offset + CHUNK_SIZE);
@@ -170,7 +170,7 @@ export async function insertWithLoadData(
 		const json = await loadData.call(this, pool, request);
 		return [{ json, pairedItem }];
 	} catch (error) {
-		if (!this.continueOnFail() || !(error instanceof NodeOperationError)) throw error;
+		if (!this.continueOnFail()) throw error;
 		return [{ json: { message: error.message, error: { ...error } }, pairedItem }];
 	}
 }

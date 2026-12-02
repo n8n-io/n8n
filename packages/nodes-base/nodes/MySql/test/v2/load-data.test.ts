@@ -33,6 +33,7 @@ describe('MySQL v2 / LOAD DATA / toLoadDataField', () => {
 		['a bigint', 12345678901234567890n, '12345678901234567890'],
 		['an object', { a: 'x\ty' }, String.raw`{"a":"x\\ty"}`],
 		['an array', [1, 'a'], '[1,"a"]'],
+		['an object without JSON text', { toJSON: () => undefined }, '[object Object]'],
 	])('writes %s', (_name, value, expected) => {
 		expect(toLoadDataField(value)).toBe(expected);
 	});
@@ -191,14 +192,14 @@ describe('MySQL v2 / LOAD DATA / loadData', () => {
 		expect(fake.log).toEqual(['BEGIN', 'LOAD', 'SHOW WARNINGS', 'COMMIT', 'release']);
 	});
 
-	it('rolls back a load that has a warning', async () => {
-		const fake = createFakePool({ warningStatus: 1, warnings: [warning('Warning')] });
+	it.each(['Warning', 'Error'])('rolls back a load that has a row of Level %s', async (level) => {
+		const fake = createFakePool({ warningStatus: 1, warnings: [warning(level)] });
 
 		const error = await loadError(fake);
 
 		expect(error).toBeInstanceOf(NodeOperationError);
 		expect(error.message).toBe('LOAD DATA rejected rows: 2 of 2 inserted, 1 warnings');
-		expect(error.description).toContain('Warning 1265: Data truncated');
+		expect(error.description).toContain(`${level} 1265: Data truncated`);
 		expect(fake.log).toEqual(['BEGIN', 'LOAD', 'SHOW WARNINGS', 'ROLLBACK', 'release']);
 	});
 
@@ -328,8 +329,27 @@ describe('MySQL v2 / LOAD DATA / insertWithLoadData', () => {
 		const [item] = await insertWithLoadData.call(context(true), pool, request());
 
 		expect(item.json.message).toBe('Connection refused');
-		expect(item.json.error).toBeDefined();
+		// The spread copies only enumerable fields, so `message` is on json, not on json.error
+		expect(item.json.error).toEqual(
+			expect.objectContaining({
+				name: 'NodeOperationError',
+				description: 'sql: LOAD DATA, code: ER_TEST',
+			}),
+		);
 		expect(item.pairedItem).toEqual([{ item: 0 }, { item: 1 }]);
+	});
+
+	it('returns the rejected warnings in the error item with continueOnFail', async () => {
+		const { pool } = createFakePool({ warningStatus: 1, warnings: [warning('Warning')] });
+
+		const [item] = await insertWithLoadData.call(context(true), pool, request());
+
+		expect(item.json.message).toBe('LOAD DATA rejected rows: 2 of 2 inserted, 1 warnings');
+		expect(item.json.error).toEqual(
+			expect.objectContaining({
+				description: expect.stringContaining('Warning 1265: Data truncated'),
+			}),
+		);
 	});
 
 	it('names local_infile in the error item with continueOnFail', async () => {
