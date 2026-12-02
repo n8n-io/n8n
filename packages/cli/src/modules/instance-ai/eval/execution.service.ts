@@ -861,6 +861,8 @@ export class EvalExecutionService {
 			nodeHints: hints.nodeHints,
 			pinnedOutputs: summarizePinnedOutputs(hints.bypassPinData),
 			signal: mockAbort.signal,
+			// A file the mock gives may go to a simulated service, which holds small files only.
+			...(sim ? { largestBinary: 'medium' as const } : {}),
 		});
 
 		const runMockNodeNames = new Set(identifyNodesForRunMock(workflowEntity).map((n) => n.name));
