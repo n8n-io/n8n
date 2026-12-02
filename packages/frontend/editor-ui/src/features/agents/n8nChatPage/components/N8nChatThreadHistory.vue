@@ -30,6 +30,9 @@ const threadsStore = useAgentN8nChatThreadsStore();
 const NEW_CHAT_ITEM_ID = '__new-chat__';
 
 const open = ref(false);
+// The tooltip stays closed after the panel opens or closes (focus returns to the button, which
+// would reopen it) until the pointer re-enters or focus leaves the button.
+const tooltipHidden = ref(false);
 
 const currentThreadId = computed(() =>
 	typeof route.params.agentThreadId === 'string' ? route.params.agentThreadId : undefined,
@@ -64,6 +67,7 @@ function handleAction(action: string, itemId: string): void {
 
 function handleOpenChange(isOpen: boolean): void {
 	open.value = isOpen;
+	tooltipHidden.value = true;
 	// Reopening keeps the shown items and refreshes the first page in the background
 	// (replaced once it lands) — only a first-ever open has nothing to show meanwhile.
 	if (isOpen) {
@@ -146,7 +150,10 @@ const showLoadMore = computed(
 		<template #trigger>
 			<ChatHistoryDropdownTrigger
 				:title="props.title"
+				:hide-tooltip="tooltipHidden"
 				data-test-id="agent-n8n-chat-history-toggle"
+				@pointerenter="tooltipHidden = false"
+				@blur="tooltipHidden = false"
 			/>
 		</template>
 

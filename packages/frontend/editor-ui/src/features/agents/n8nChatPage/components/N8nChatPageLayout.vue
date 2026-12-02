@@ -24,7 +24,7 @@ function goBack(): void {
 </script>
 
 <template>
-	<div :class="[$style.page, { [$style.fill]: fill, [$style.dotted]: isStandaloneAgentChat }]">
+	<div :class="[$style.page, { [$style.fill]: fill }]">
 		<div :class="$style.topRow">
 			<button
 				v-if="!isStandaloneAgentChat"
@@ -62,18 +62,6 @@ function goBack(): void {
 	&.fill {
 		overflow-y: hidden;
 	}
-}
-
-// The standalone page sits on a dotted canvas, like the workflow canvas.
-.dotted {
-	// Same tokens and dot alpha as the other previews of the workflow canvas.
-	background-color: var(--canvas--color--background);
-	background-image: radial-gradient(
-		circle,
-		oklch(from var(--canvas--dot--color) l c h / 0.5) var(--border-width),
-		transparent var(--border-width)
-	);
-	background-size: var(--spacing--sm) var(--spacing--sm);
 }
 
 .topRow {

@@ -59,6 +59,54 @@ async function renderAndOpen(props: { agentId?: string } = {}) {
 	return result;
 }
 
+describe('N8nChatThreadHistory tooltip on the trigger', () => {
+	const triggerStub = {
+		name: 'ChatHistoryDropdownTrigger',
+		props: ['title', 'hideTooltip'],
+		template:
+			'<button :data-hide-tooltip="String(hideTooltip)" data-test-id="agent-n8n-chat-history-toggle" />',
+	};
+
+	async function renderWithTriggerStub() {
+		listN8nChatThreadsMock.mockResolvedValue({ data: [thread('t1')], nextCursor: null });
+		return renderHistory({
+			props: { agentId: 'agent-1', title: 'Thread t0' },
+			global: {
+				plugins: [createTestingPinia()],
+				stubs: {
+					ActionDropdown: actionDropdownStub,
+					N8nActionDropdown: actionDropdownStub,
+					ChatHistoryDropdownTrigger: triggerStub,
+				},
+			},
+		});
+	}
+
+	it('hides the tooltip once a conversation is picked, until the pointer re-enters', async () => {
+		const { getByTestId, getAllByTestId } = await renderWithTriggerStub();
+		const toggle = () => getByTestId('agent-n8n-chat-history-toggle');
+		expect(toggle().getAttribute('data-hide-tooltip')).toBe('false');
+
+		await fireEvent.click(toggle());
+		await waitFor(() => expect(getAllByTestId('agent-n8n-chat-history-item')).toHaveLength(1));
+		await fireEvent.click(getAllByTestId('agent-n8n-chat-history-item')[0]);
+
+		await waitFor(() => expect(toggle().getAttribute('data-hide-tooltip')).toBe('true'));
+		await fireEvent.pointerEnter(toggle());
+		expect(toggle().getAttribute('data-hide-tooltip')).toBe('false');
+	});
+
+	it('hides the tooltip when the panel opens, and shows it again when focus leaves the button', async () => {
+		const { getByTestId } = await renderWithTriggerStub();
+		const toggle = () => getByTestId('agent-n8n-chat-history-toggle');
+
+		await fireEvent.click(toggle());
+		await waitFor(() => expect(toggle().getAttribute('data-hide-tooltip')).toBe('true'));
+		await fireEvent.blur(toggle());
+		expect(toggle().getAttribute('data-hide-tooltip')).toBe('false');
+	});
+});
+
 describe('N8nChatThreadHistory', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
