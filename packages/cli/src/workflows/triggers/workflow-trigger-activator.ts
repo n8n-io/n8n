@@ -40,6 +40,7 @@ import type {
 } from '@/events/maps/workflow-publication-metrics.event-map';
 import { NodeTypes } from '@/node-types';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
+import type { AsyncTriggerRegistrar } from '@/workflows/triggers/async-trigger-registrar';
 import type { WorkflowTriggerVersion } from '@/workflows/triggers/enabled-trigger-nodes';
 import { getEnabledTriggerNodes } from '@/workflows/triggers/enabled-trigger-nodes';
 import type { PreparedNonWebhookTriggerRegistration } from '@/workflows/triggers/non-webhook-trigger-registrar';
@@ -149,6 +150,8 @@ export type TriggerActivationOutcome = {
  */
 @Service()
 export class WorkflowTriggerActivator {
+	private asyncTriggerRegistrar: AsyncTriggerRegistrar | undefined;
+
 	constructor(
 		private readonly logger: Logger,
 		private readonly errorReporter: ErrorReporter,
@@ -169,6 +172,23 @@ export class WorkflowTriggerActivator {
 			'WorkflowTriggerActivator requires workflow publication service to be enabled',
 		);
 		this.logger = this.logger.scoped(['workflow-activation']);
+	}
+
+	setAsyncTriggerRegistrar(registrar: AsyncTriggerRegistrar | undefined): void {
+		this.asyncTriggerRegistrar = registrar;
+	}
+
+	private isHandledByAsyncRegistrar(node: INode): boolean {
+		return this.asyncTriggerRegistrar?.handles(node.type) ?? false;
+	}
+
+	private splitAsyncTriggerNodes(nodes: INode[], nodeIds: Set<INode['id']>) {
+		const asyncNodes = nodes.filter(
+			(node) => nodeIds.has(node.id) && this.isHandledByAsyncRegistrar(node),
+		);
+		const leaderNodeIds = new Set(nodeIds);
+		for (const node of asyncNodes) leaderNodeIds.delete(node.id);
+		return { asyncNodes, leaderNodeIds };
 	}
 
 	/**
@@ -202,7 +222,10 @@ export class WorkflowTriggerActivator {
 
 		const inMemoryNodeIds = new Set(
 			[...workflow.getPollNodes(), ...workflow.getTriggerNodes()]
-				.filter((node) => !PSEUDO_TRIGGER_NODE_TYPES.has(node.type))
+				.filter(
+					(node) =>
+						!PSEUDO_TRIGGER_NODE_TYPES.has(node.type) && !this.isHandledByAsyncRegistrar(node),
+				)
 				.map((node) => node.id),
 		);
 
@@ -250,7 +273,8 @@ export class WorkflowTriggerActivator {
 		dbWorkflow: WorkflowEntity,
 		version: WorkflowTriggerVersion,
 	): Promise<Set<INode['id']>> {
-		const desiredNodes = new Set(this.getEnabledTriggerNodes(version).map((node) => node.id));
+		const enabledNodes = this.getEnabledTriggerNodes(version);
+		const desiredNodes = new Set(enabledNodes.map((node) => node.id));
 		if (desiredNodes.size === 0) return new Set();
 
 		this.applyVersionToDbWorkflow(dbWorkflow, version);
@@ -261,11 +285,23 @@ export class WorkflowTriggerActivator {
 			workflowSettings: dbWorkflow.settings,
 		});
 
-		return await this.webhookTriggerRegistrar.getNodesWithUnregisteredWebhooks(
-			workflow,
-			additionalData,
-			desiredNodes,
+		const unregistered = new Set(
+			await this.webhookTriggerRegistrar.getNodesWithUnregisteredWebhooks(
+				workflow,
+				additionalData,
+				desiredNodes,
+			),
 		);
+
+		const asyncNodes = enabledNodes.filter((node) => this.isHandledByAsyncRegistrar(node));
+		if (this.asyncTriggerRegistrar && asyncNodes.length > 0) {
+			const registered = await this.asyncTriggerRegistrar.registeredNodeIds(workflow.id);
+			for (const node of asyncNodes) {
+				if (!registered.has(node.id)) unregistered.add(node.id);
+			}
+		}
+
+		return unregistered;
 	}
 
 	/**
@@ -283,7 +319,9 @@ export class WorkflowTriggerActivator {
 			nodeTypes: this.nodeTypes,
 		});
 
-		return [...workflow.getTriggerNodes(), ...workflow.getPollNodes()].map((node) => node.id);
+		return [...workflow.getTriggerNodes(), ...workflow.getPollNodes()]
+			.filter((node) => !this.isHandledByAsyncRegistrar(node))
+			.map((node) => node.id);
 	}
 
 	/**
@@ -356,6 +394,7 @@ export class WorkflowTriggerActivator {
 				});
 
 				const outcome: TriggerActivationOutcome = { activated: [], failures: [] };
+				const { asyncNodes, leaderNodeIds } = this.splitAsyncTriggerNodes(version.nodes, nodeIds);
 
 				let triggerCount = 0;
 				await workflow.expression.acquireIsolate();
@@ -368,7 +407,7 @@ export class WorkflowTriggerActivator {
 						this.registerWebhookTriggers(
 							workflow,
 							additionalData,
-							nodeIds,
+							leaderNodeIds,
 							outcome,
 							activationMode,
 							abort,
@@ -379,12 +418,13 @@ export class WorkflowTriggerActivator {
 							workflow,
 							additionalData,
 							resolveWorkflowData,
-							nodeIds,
+							leaderNodeIds,
 							outcome,
 							activationMode,
 							abort,
 							retriedNodeIds,
 						),
+						this.registerAsyncTriggers(workflow.id, asyncNodes, outcome),
 					]);
 					this.throwRejectedPhaseError(phaseResults);
 
@@ -468,17 +508,21 @@ export class WorkflowTriggerActivator {
 			workflowId,
 			nodes.map((node) => node.name),
 		);
+		const asyncNodeIds = nodes
+			.filter((node) => this.isHandledByAsyncRegistrar(node))
+			.map((node) => node.id);
 		// Settle every node before rethrowing: the caller releases the workflow
 		// lock on a throw, and a sibling still tearing down must not outlive it.
-		const results = await Promise.allSettled(
-			nodes.map(
+		const results = await Promise.allSettled([
+			...nodes.map(
 				async (node) =>
 					await raceAbort(
 						this.nonWebhookTriggerRegistrar.deregister(workflowId, node.id, abort.onDetached),
 						abort,
 					),
 			),
-		);
+			this.deregisterAsyncTriggers(workflowId, asyncNodeIds),
+		]);
 		this.throwRejectedPhaseError(results);
 	}
 
@@ -506,13 +550,19 @@ export class WorkflowTriggerActivator {
 					workflowSettings: dbWorkflow.settings,
 				});
 
+				const { asyncNodes, leaderNodeIds } = this.splitAsyncTriggerNodes(version.nodes, nodeIds);
+
 				// The non-webhook phase doesn't touch the expression isolate that the
 				// webhook deregister acquires, so the two phases can overlap.
-				const [webhookPhase, nonWebhookPhase] = await Promise.allSettled([
-					this.deregisterWebhookTriggers(workflow, additionalData, nodeIds, abort),
-					this.deregisterNonWebhookTriggers(dbWorkflow.id, workflow, nodeIds, abort),
+				const [webhookPhase, nonWebhookPhase, asyncPhase] = await Promise.allSettled([
+					this.deregisterWebhookTriggers(workflow, additionalData, leaderNodeIds, abort),
+					this.deregisterNonWebhookTriggers(dbWorkflow.id, workflow, leaderNodeIds, abort),
+					this.deregisterAsyncTriggers(
+						dbWorkflow.id,
+						asyncNodes.map((node) => node.id),
+					),
 				]);
-				this.throwRejectedPhaseError([webhookPhase, nonWebhookPhase]);
+				this.throwRejectedPhaseError([webhookPhase, nonWebhookPhase, asyncPhase]);
 
 				span.setStatus({ code: SpanStatus.ok });
 
@@ -930,6 +980,30 @@ export class WorkflowTriggerActivator {
 				outcome.failures.push(result.error);
 			}
 		}
+	}
+
+	private async registerAsyncTriggers(
+		workflowId: WorkflowId,
+		nodes: INode[],
+		outcome: TriggerActivationOutcome,
+	) {
+		if (!this.asyncTriggerRegistrar || nodes.length === 0) return;
+
+		try {
+			await this.asyncTriggerRegistrar.register(workflowId, nodes);
+			outcome.activated.push(...nodes.map((node) => node.id));
+		} catch (e) {
+			const error = ensureError(e);
+			outcome.failures.push(
+				...nodes.map((node) => ({ nodeId: node.id, nodeName: node.name, error })),
+			);
+		}
+	}
+
+	private async deregisterAsyncTriggers(workflowId: WorkflowId, nodeIds: Array<INode['id']>) {
+		if (!this.asyncTriggerRegistrar || nodeIds.length === 0) return;
+
+		await this.asyncTriggerRegistrar.deregister(workflowId, nodeIds);
 	}
 
 	/** Resolves a node's name from its id, falling back to the id when unknown. */
