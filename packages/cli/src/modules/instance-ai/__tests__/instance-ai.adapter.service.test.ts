@@ -2423,6 +2423,62 @@ describe('createNodeAdapter', () => {
 		});
 	});
 
+	it('offers the default version, not the latest, when no version is requested', async () => {
+		const adapter = createNodeAdapterForTests([
+			{
+				name: 'n8n-nodes-base.optInNode',
+				displayName: 'Opt-in Node',
+				description: 'Ships a newer opt-in version',
+				group: ['transform'],
+				version: 1,
+				defaultVersion: 3.1,
+				inputs: ['main'],
+				outputs: ['main'],
+				properties: [{ displayName: 'Agent', name: 'v1Only', type: 'string', default: '' }],
+			},
+			{
+				name: 'n8n-nodes-base.optInNode',
+				displayName: 'Opt-in Node',
+				description: 'Ships a newer opt-in version',
+				group: ['transform'],
+				version: [2, 3, 3.1, 4],
+				defaultVersion: 3.1,
+				inputs: ['main'],
+				outputs: ['main'],
+				properties: [],
+			},
+		]);
+
+		const description = await adapter.getDescription('n8n-nodes-base.optInNode');
+		const available = await adapter.listAvailable();
+		const [searchable] = await adapter.listSearchable();
+
+		expect(description.version).toBe(3.1);
+		expect(description.properties).toEqual([]);
+		expect(available.map((n) => n.version)).toEqual([1, 3.1]);
+		expect(searchable.defaultVersion).toBe(3.1);
+	});
+
+	it('reports a requested version that is newer than the default version', async () => {
+		const adapter = createNodeAdapterForTests([
+			{
+				name: 'n8n-nodes-base.optInNode',
+				displayName: 'Opt-in Node',
+				description: 'Ships a newer opt-in version',
+				group: ['transform'],
+				version: [2, 3, 3.1, 4],
+				defaultVersion: 3.1,
+				inputs: ['main'],
+				outputs: ['main'],
+				properties: [],
+			},
+		]);
+
+		const description = await adapter.getDescription('n8n-nodes-base.optInNode', 4);
+
+		expect(description.version).toBe(4);
+	});
+
 	it('preserves credential displayOptions in getDescription()', async () => {
 		const adapter = createNodeAdapterForTests([
 			{
@@ -2933,6 +2989,7 @@ function createWorkflowAdapterForTests(overrides?: {
 	namedVersionsLicensed?: boolean;
 	foldersLicensed?: boolean;
 	teamProjectsLicensed?: boolean;
+	apiDisabledByLicense?: boolean;
 	branchReadOnly?: boolean;
 	sharingEnabled?: boolean;
 	folderExploration?: boolean;
@@ -3123,6 +3180,7 @@ function createWorkflowAdapterForTests(overrides?: {
 		undefined,
 		{
 			isTeamProjectsLicensed: vi.fn().mockReturnValue(overrides?.teamProjectsLicensed ?? true),
+			isAPIDisabled: vi.fn().mockReturnValue(overrides?.apiDisabledByLicense ?? false),
 		} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[44],
 	);
 
@@ -5646,6 +5704,25 @@ describe('license-gated features', () => {
 			});
 
 			expect(context.licenseHints).toEqual([expect.stringContaining('Team projects')]);
+		});
+
+		describe('n8n API', () => {
+			const allLicensed = { namedVersionsLicensed: true, foldersLicensed: true };
+
+			it('includes a hint when the license disables the n8n API', () => {
+				const { context } = createWorkflowAdapterForTests({
+					...allLicensed,
+					apiDisabledByLicense: true,
+				});
+
+				expect(context.licenseHints).toEqual([expect.stringContaining('n8n API')]);
+			});
+
+			it('omits the hint when the n8n API is available', () => {
+				const { context } = createWorkflowAdapterForTests(allLicensed);
+
+				expect(context.licenseHints).toEqual([]);
+			});
 		});
 	});
 });

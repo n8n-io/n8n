@@ -729,6 +729,30 @@ describe('Folders', () => {
 		expect(getByTestId('folder-breadcrumbs-actions')).toBeInTheDocument();
 	});
 
+	it('should keep the folder name in edit mode after the breadcrumb rename action', async () => {
+		vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(false);
+		vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);
+		const projectsStore = mockedStore(useProjectsStore);
+		projectsStore.currentProject = {
+			id: '1',
+			name: 'Project 1',
+			type: 'team',
+			scopes: ['folder:update'],
+		} as Project;
+		foldersStore.breadcrumbsCache = { f1: { id: 'f1', name: 'Folder 1' } };
+		await router.push('/1/folders/f1');
+
+		const { getByTestId, queryByTestId, unmount } = renderComponent({ pinia });
+		await waitAllPromises();
+
+		await userEvent.click(getByTestId('folder-breadcrumbs-actions'));
+		await userEvent.click(getByTestId('action-rename'));
+
+		await waitFor(() => expect(queryByTestId('action-rename')).not.toBeInTheDocument());
+		expect(getByTestId('inline-edit-input')).toHaveFocus();
+		unmount();
+	});
+
 	it('refreshes the current project after a folder is created', async () => {
 		vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(false);
 		vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);

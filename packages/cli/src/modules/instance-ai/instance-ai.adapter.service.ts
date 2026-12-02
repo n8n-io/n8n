@@ -1,6 +1,10 @@
 import type { FetchFn } from '@n8n/agents';
 import { braveSearch, searxngSearch, type WebSearchResponse } from '@n8n/ai-utilities';
 import {
+	getDefaultNodeVersion,
+	selectDefaultNodeDescription,
+} from '@n8n/ai-utilities/node-catalog';
+import {
 	AI_GATEWAY_MANAGED_TAG,
 	CreateAppDto,
 	ListAppsQueryDto,
@@ -1169,6 +1173,11 @@ export class InstanceAiAdapterService {
 		if (!this.teamProjectsLicensed()) {
 			hints.push(
 				'**Team projects** — this instance has no team-project license. `list_projects` returns only the user personal project and the project of this conversation, even when the instance holds more. Do not offer to create or move resources into another project. Team projects need a plan upgrade.',
+			);
+		}
+		if (this.licenseState?.isAPIDisabled()) {
+			hints.push(
+				'**n8n API**: the plan of this instance does not include the n8n API. Users cannot create API keys for this instance, so an n8n API credential (`n8nApi`) or the n8n node cannot connect to this instance. They can still connect to another n8n instance. Tell the user this before you give API key steps for this instance, before you build a workflow that calls its API, and before you open a setup card for it.',
 			);
 		}
 		return hints;
@@ -4470,7 +4479,7 @@ export class InstanceAiAdapterService {
 						displayName: n.displayName,
 						description: n.description ?? '',
 						group: n.group ?? [],
-						version: Array.isArray(n.version) ? n.version[n.version.length - 1] : n.version,
+						version: getDefaultNodeVersion(n),
 					};
 					const meta = buildMeta(gatewayConfig, n.name);
 					if (meta) summary.aiGateway = meta;
@@ -4498,6 +4507,7 @@ export class InstanceAiAdapterService {
 						displayName: n.displayName,
 						description: n.description ?? '',
 						version: n.version,
+						...(n.defaultVersion !== undefined ? { defaultVersion: n.defaultVersion } : {}),
 						inputs: toStringArray(n.inputs),
 						outputs: toStringArray(n.outputs),
 					};
@@ -4551,7 +4561,7 @@ export class InstanceAiAdapterService {
 					getAllNodes(),
 					options?.includeGatewayMetadata === false ? Promise.resolve(null) : getGatewayConfig(),
 				]);
-				let desc =
+				const exact =
 					version !== undefined
 						? nodes.find((n) => {
 								if (n.name !== nodeType) return false;
@@ -4559,10 +4569,9 @@ export class InstanceAiAdapterService {
 								return n.version === version;
 							})
 						: undefined;
-				// Fallback to any version if exact match not found
-				if (!desc) {
-					desc = nodes.find((n) => n.name === nodeType);
-				}
+				// Without an exact match, use the description a new node would get.
+				const desc =
+					exact ?? selectDefaultNodeDescription(nodes.filter((n) => n.name === nodeType));
 
 				if (!desc) {
 					throw new Error(`Node type ${nodeType} not found`);
@@ -4576,9 +4585,7 @@ export class InstanceAiAdapterService {
 					displayName: desc.displayName,
 					description: desc.description ?? '',
 					group: desc.group ?? [],
-					version: Array.isArray(desc.version)
-						? desc.version[desc.version.length - 1]
-						: desc.version,
+					version: exact && version !== undefined ? version : getDefaultNodeVersion(desc),
 					properties: desc.properties.map((p) => ({
 						displayName: p.displayName,
 						name: p.name,

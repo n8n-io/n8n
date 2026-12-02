@@ -313,8 +313,8 @@ const tailSummaryId = computed(() => {
 interface GroupToolCalls {
 	/** Calls that render as default tool steps. */
 	steps: ToolCall[];
-	/** Finished calls that a host extension renders after the steps: in place of a step, or as a step footer. */
-	hostResults: Array<{ toolCall: ToolCall; renderer: AgentsChatToolResultRenderer }>;
+	/** Finished calls that a host extension renders after the steps: in place of a step, or as a footer. */
+	hostResults: Array<{ key: string; toolCall: ToolCall; renderer: AgentsChatToolResultRenderer }>;
 }
 
 const NO_GROUP_TOOL_CALLS: GroupToolCalls = { steps: [], hostResults: [] };
@@ -337,14 +337,13 @@ const toolCallsByGroupId = computed(() => {
 		for (const toolCall of toolCalls) {
 			const renderer =
 				extensions.length > 0 ? findToolResultRenderer(toolCall, extensions) : undefined;
-			if (renderer) {
-				split.hostResults.push({ toolCall, renderer });
-				continue;
-			}
-			split.steps.push(toolCall);
+			const { toolCallId } = toolCall;
+			if (renderer) split.hostResults.push({ key: `result-${toolCallId}`, toolCall, renderer });
+			else split.steps.push(toolCall);
 			const footer =
 				extensions.length > 0 ? findToolFooterRenderer(toolCall, extensions) : undefined;
-			if (footer) split.hostResults.push({ toolCall, renderer: footer });
+			if (footer)
+				split.hostResults.push({ key: `footer-${toolCallId}`, toolCall, renderer: footer });
 		}
 		byGroupId.set(group.id, split);
 	}
@@ -750,7 +749,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 					/>
 					<div
 						v-for="result in getGroupToolCalls(group.id).hostResults"
-						:key="`result-${result.toolCall.toolCallId}`"
+						:key="result.key"
 						:class="$style.toolResult"
 						data-testid="agent-chat-host-tool-result"
 					>
@@ -803,7 +802,8 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 					/>
 					<div
 						v-else-if="group.finalMessage?.content"
-						:class="{ [$style.chatMessageError]: group.finalMessage.status === 'error' }"
+						:class="{ [$style.chatMessageError]: group.finalMessage.errorNotice }"
+						:data-testid="group.finalMessage.errorNotice ? 'agent-chat-error-notice' : undefined"
 					>
 						<AgentMarkdownChunk
 							:source="group.finalMessage.content"
@@ -909,7 +909,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 					/>
 					<div
 						v-for="result in getGroupToolCalls(group.id).hostResults"
-						:key="`result-${result.toolCall.toolCallId}`"
+						:key="result.key"
 						:class="$style.toolResult"
 						data-testid="agent-chat-host-tool-result"
 					>
@@ -1001,7 +1001,8 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						<template v-for="item in getMessageRenderItems(group.message)" v-else :key="item.key">
 							<div
 								v-if="item.type === 'text'"
-								:class="{ [$style.chatMessageError]: group.message.status === 'error' }"
+								:class="{ [$style.chatMessageError]: group.message.errorNotice }"
+								:data-testid="group.message.errorNotice ? 'agent-chat-error-notice' : undefined"
 							>
 								<AgentMarkdownChunk
 									:source="item.text"

@@ -66,7 +66,7 @@ function getToolDiscoverySection(
 	if (!toolSearchEnabled) return '';
 
 	const mcpSearchGuidance = mcpToolSearchEnabled
-		? 'You have access to connected MCP integrations. For requests involving a connected service or MCP integration, call `find_tools` with the service name and task keywords before saying the integration is unavailable or asking the user to connect it.\n'
+		? 'You have access to connected MCP integrations. When a request depends on data in a connected service, read that data with its tools before you plan, ask the user, or build. Do this for a workflow or Agent build too, even when the build will read the same data at run time, so that the design fits the data as it is. For requests involving a connected service or MCP integration, call `find_tools` with the service name and task keywords before saying the integration is unavailable or asking the user to connect it.\n'
 		: '';
 	const mcpExamples = mcpToolSearchEnabled
 		? 'search "notion page" or "linear issue" for the corresponding MCP tool, '

@@ -1179,6 +1179,7 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 						:message-references="messageReferences"
 						:input-draft="mentions.draft.value"
 						:interaction-extensions="interactionExtensions"
+						:steer-open-cards="false"
 						:show-attach-button="false"
 						:max-length="EXTENDED_PROMPT_MAX_LENGTH"
 						:disabled="creditsStore.isOutOfCredits"
