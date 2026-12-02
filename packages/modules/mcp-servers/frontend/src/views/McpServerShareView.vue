@@ -274,6 +274,8 @@ const signInHref = computed(
 }
 
 .pair {
+	--tile-size: calc(var(--spacing--2xl) + var(--spacing--2xs));
+
 	display: flex;
 	align-items: flex-start;
 	margin-bottom: var(--spacing--xs);
@@ -290,8 +292,8 @@ const signInHref = computed(
 .tile {
 	display: grid;
 	place-items: center;
-	width: var(--spacing--2xl);
-	height: var(--spacing--2xl);
+	width: var(--tile-size);
+	height: var(--tile-size);
 	border: var(--border);
 	border-radius: var(--radius--sm);
 	background: var(--background--subtle);
@@ -299,7 +301,7 @@ const signInHref = computed(
 
 .clients {
 	grid-template-columns: 1fr 1fr;
-	gap: var(--spacing--4xs);
+	gap: var(--spacing--3xs);
 	padding: var(--spacing--2xs);
 }
 
@@ -315,8 +317,8 @@ const signInHref = computed(
 
 .connector {
 	position: relative;
-	width: var(--spacing--2xl);
-	margin-top: calc(var(--spacing--2xl) / 2);
+	width: var(--spacing--3xl);
+	margin-top: calc(var(--tile-size) / 2);
 	border-top: 2px dashed var(--border-color);
 
 	&::after {
