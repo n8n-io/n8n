@@ -8432,17 +8432,21 @@ describe('createExecutionAdapter on engine v2', () => {
 		});
 
 		it('stops a step run that still runs when the time runs out', async () => {
-			const { runStep, dataPlane } = createV2Harness({
+			const { runStep, dataPlane, reader } = createV2Harness({
 				outcome: { kind: 'timeout' },
 				statuses: ['running'],
 			});
 
-			const result = await runStep('wf-1', 'Send', { mockInput: [{ text: 'hello' }] });
+			const result = await runStep('wf-1', 'Send', {
+				mockInput: [{ text: 'hello' }],
+				timeout: 300,
+			});
 
 			expect(result).toMatchObject({
 				status: 'error',
-				error: expect.stringContaining('timed out'),
+				error: 'Execution timed out after 300ms and was cancelled',
 			});
+			expect(reader.findOne).toHaveBeenCalledWith(V2_ID, ['wf-1'], { includeData: false });
 			expect(dataPlane.cancelExecution).toHaveBeenCalledWith(V2_ID);
 		});
 
