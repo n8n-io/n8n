@@ -142,6 +142,34 @@ describe('createSimRequestGuard', () => {
 		expect(response).toMatchObject({ statusCode: 200, body: { ok: true } });
 	});
 
+	it('sends the basic auth of a credential, for both request helpers', async () => {
+		const { guard, viaLegacy } = newGuard();
+		const basic = `Basic ${Buffer.from('AC1:token').toString('base64')}`;
+
+		await viaLegacy({
+			method: 'POST',
+			uri: 'https://slack.com/2010-04-01/Accounts/AC1/Messages.json',
+			auth: { user: 'AC1', pass: 'token' },
+			form: { To: '+15550000002', Body: 'hi' },
+			json: true,
+		});
+		await viaLegacy({
+			method: 'POST',
+			uri: 'https://slack.com/2010-04-01/Accounts/AC1/Messages.json',
+			auth: { username: 'AC1', password: 'token' },
+			form: { To: '+15550000002', Body: 'hi' },
+			json: true,
+		});
+		await guard({
+			method: 'POST',
+			url: 'https://slack.com/2010-04-01/Accounts/AC1/Messages.json',
+			auth: { username: 'AC1', password: 'token' },
+			body: { To: '+15550000002' },
+		});
+
+		expect(seen.map((request) => request.headers.authorization)).toEqual([basic, basic, basic]);
+	});
+
 	it('returns an error status as it is, for core to raise', async () => {
 		answer = { status: 429, headers: { 'retry-after': '1' }, body: 'slow down' };
 
