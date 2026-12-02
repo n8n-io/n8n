@@ -21,7 +21,7 @@ function causeToText(cause: unknown): string {
 
 function scrub(error: Error, depth: number): Error {
 	const copy = new Error(sanitizeErrorDetail(error.message, MAX_MESSAGE_LENGTH));
-	copy.name = error.name;
+	copy.name = sanitizeErrorDetail(error.name, MAX_MESSAGE_LENGTH);
 	copy.stack = error.stack ? sanitizeErrorDetail(error.stack, MAX_STACK_LENGTH) : undefined;
 
 	const { cause } = error;
