@@ -5,7 +5,6 @@ import {
 	CreateAppDto,
 	ListAppsQueryDto,
 	SetAppBindingsDto,
-	CREDENTIAL_DESCRIPTIONS_FLAG,
 	CONFIG_EVALUATIONS_FLAG,
 	CONFIG_EVALUATIONS_ENABLED_VARIANT,
 	INSTANCE_AI_NODE_USAGE_FLAG,
@@ -22,7 +21,7 @@ import {
 	INSTANCE_AI_CONCISE_STYLE_FLAG,
 	INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT,
 } from '@n8n/api-types';
-import type { AiGatewayConfigDto } from '@n8n/api-types';
+import type { AiGatewayConfigDto, AppResponse } from '@n8n/api-types';
 import { LicenseState, Logger, ModuleRegistry } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
 import {
@@ -55,7 +54,9 @@ import {
 import { redactTelemetryText, TELEMETRY_EVENT } from '@n8n/telemetry';
 import { Container, Service } from '@n8n/di';
 import type {
+	InstanceAiApp,
 	InstanceAiAppService,
+	InstanceAiCustomMcpServerService,
 	InstanceAiContext,
 	InstanceAiConversationHistoryReader,
 	InstanceAiWorkflowService,
@@ -117,7 +118,9 @@ import type {
 } from '@n8n/instance-ai';
 import {
 	wrapUntrustedData,
+	buildCredentialHostIndex,
 	deriveCredentialHosts,
+	resolveCredentialByUrl,
 	AppNamespaceTakenError,
 	WorkflowSaveConflictError,
 	WorkflowNotFoundError,
@@ -137,6 +140,7 @@ import {
 	type IDataObject,
 	type INode,
 	type INodeParameters,
+	type ICredentialType,
 	type INodeProperties,
 	type INodeTypeDescription,
 	type IConnections,
@@ -211,6 +215,7 @@ import {
 	type AgentCredentialProvider,
 } from './eval/scoped-credential-provider';
 import { InstanceAiBuilderDelegateAdapterService } from './instance-ai-builder-delegate.adapter';
+import { InstanceAiCustomMcpServersAdapterService } from './instance-ai-custom-mcp-servers.adapter';
 import { InstanceAiSkillsAdapterService } from './instance-ai-skills.adapter';
 import type { AssistantCredentialTestTarget } from './turn-setup/assistant-turn-overrides';
 import { DataTableRepository, DataTableService } from '@n8n/backend-module-data-table';
@@ -456,6 +461,8 @@ export interface InstanceAiFeatureFlags {
 	skillSourcesEnabled?: boolean;
 	workflowsInSkillsEnabled?: boolean;
 	preferencesNoteVariant?: string;
+	/** Custom MCP servers: only the variant `test` of the flag turns them on. */
+	customMcpServersEnabled: boolean;
 }
 
 const AGENT_FEEDBACK_SUMMARY_MAX_LENGTH = 1000;
@@ -584,6 +591,9 @@ export class InstanceAiAdapterService {
 			/** Pre-bound agent for the build-existing-agent flow. When omitted, the
 			 *  assistant can create one via the agent_builder_build_agent tool. */
 			agentId?: string;
+			/** Per-user agent-builder gate for the thread's project. Falsy → no
+			 *  builder delegate, so no agent-builder tools or skills are wired. */
+			agentBuilderEnabled?: boolean;
 			/** Per-user config-evals gate (via `resolveExperimentGates`). Falsy →
 			 *  eval-config service/tool not wired. */
 			configEvalsEnabled?: boolean;
@@ -609,6 +619,8 @@ export class InstanceAiAdapterService {
 			credentialDescriptionsEnabled?: boolean;
 			assistantSkillsEnabled?: boolean;
 			skillSourcesEnabled?: boolean;
+			/** Falsy → the custom MCP servers service and tool are not wired. */
+			customMcpServersEnabled?: boolean;
 			workflowsInSkillsEnabled?: boolean;
 			/** Host-resolved main model for the run. */
 			modelId?: ModelConfig;
@@ -629,6 +641,7 @@ export class InstanceAiAdapterService {
 			pushRef,
 			threadId,
 			projectId,
+			agentBuilderEnabled = true,
 			getCredentialIdAllowlist,
 			shouldBypassCredentialTest,
 			getCredentialTestTarget,
@@ -644,6 +657,7 @@ export class InstanceAiAdapterService {
 			credentialDescriptionsEnabled,
 			assistantSkillsEnabled,
 			skillSourcesEnabled,
+			customMcpServersEnabled,
 			workflowsInSkillsEnabled,
 			modelId,
 			utilityModelId,
@@ -746,6 +760,9 @@ export class InstanceAiAdapterService {
 				workflowsInSkillsEnabled,
 			),
 			appService: this.createAppAdapter(user, projectId, threadId),
+			...(customMcpServersEnabled === true
+				? { customMcpServerService: this.createCustomMcpServerAdapter(user, projectId, threadId) }
+				: {}),
 			webResearchService: this.createWebResearchAdapter(user, searchProxyConfig),
 			workspaceService: this.createWorkspaceAdapter(user, projectId),
 			workflowTemplateService: this.createWorkflowTemplateAdapter(),
@@ -757,10 +774,10 @@ export class InstanceAiAdapterService {
 			// adapter tests construct the service with placeholder deps.
 			outputSchemaLookup: this.loadNodesAndCredentials.createOutputSchemaLookup?.(),
 			allowSendingParameterValues,
-			...(builderDelegateAdapter && agentId && projectId
+			...(builderDelegateAdapter && agentId && projectId && agentBuilderEnabled
 				? { agentBuilderTarget: { agentId, projectId } }
 				: {}),
-			...(builderDelegateAdapter && projectId
+			...(builderDelegateAdapter && projectId && agentBuilderEnabled
 				? {
 						builderDelegate: builderDelegateAdapter.createDelegate(
 							user,
@@ -860,6 +877,20 @@ export class InstanceAiAdapterService {
 		}
 	}
 
+	/**
+	 * Reads the flag for the instance, as the server routes do. So the tool is in the chat only
+	 * when its calls can work.
+	 */
+	private async isCustomMcpServersEnabled(): Promise<boolean> {
+		try {
+			if (!Container.get(ModuleRegistry).isActive('mcp-servers')) return false;
+			const { CustomMcpServersFlagGate } = await import('@n8n/backend-module-mcp-servers');
+			return await Container.get(CustomMcpServersFlagGate).isEnabled();
+		} catch {
+			return false;
+		}
+	}
+
 	/** Resolves experiment assignments. */
 	async resolveExperimentGates(user: User): Promise<InstanceAiFeatureFlags> {
 		let flags: Awaited<ReturnType<PostHogClient['getFeatureFlags']>> = {};
@@ -881,7 +912,7 @@ export class InstanceAiAdapterService {
 		const setupPanelVariant = flags[INSTANCE_AI_SETUP_PANEL_FLAG];
 		const preferencesNoteVariant = flags[INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG];
 		return {
-			credentialDescriptionsEnabled: flags[CREDENTIAL_DESCRIPTIONS_FLAG] === true,
+			credentialDescriptionsEnabled: true,
 			configEvalsEnabled: flags[CONFIG_EVALUATIONS_FLAG] === CONFIG_EVALUATIONS_ENABLED_VARIANT,
 			conversationHistoryEnabled:
 				flags[INSTANCE_AI_CONVERSATION_HISTORY_FLAG] ===
@@ -899,6 +930,7 @@ export class InstanceAiAdapterService {
 			nodeContextEnabled: true,
 			folderExplorationEnabled: true,
 			approvalModesEnabled: flags[INSTANCE_AI_APPROVAL_MODES_FLAG] === true,
+			customMcpServersEnabled: await this.isCustomMcpServersEnabled(),
 			instanceContextEnabled: this.globalConfig.activityLog.enabled,
 			assistantSkillsEnabled: true,
 			...(skillSourcesEnabled ? { skillSourcesEnabled } : {}),
@@ -2659,12 +2691,9 @@ export class InstanceAiAdapterService {
 				// serialization, so wrap them into `executionData` — mirroring
 				// `workflow-execution.service`. A trigger run already carries its stack in
 				// `executionData`, so only wrap when it's absent.
-				const offloadingManualExecutionsInQueueMode =
-					globalConfig.executions?.mode === 'queue' &&
-					process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS === 'true';
 				if (
 					runData.executionMode === 'manual' &&
-					offloadingManualExecutionsInQueueMode &&
+					globalConfig.executions?.mode === 'queue' &&
 					!runData.executionData
 				) {
 					runData.executionData = createRunExecutionData({
@@ -2991,10 +3020,7 @@ export class InstanceAiAdapterService {
 				// `workflow-execution.service` persists. `runData` stays `null` when the
 				// plan has none, so `createRunExecutionData` does not initialize it and
 				// turn a chain run into a partial one.
-				const offloadingManualExecutionsInQueueMode =
-					globalConfig.executions?.mode === 'queue' &&
-					process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS === 'true';
-				if (offloadingManualExecutionsInQueueMode) {
+				if (globalConfig.executions?.mode === 'queue') {
 					runData.executionData = createRunExecutionData({
 						startData: { destinationNode: runData.destinationNode },
 						resultData: { pinData: stepPinData, runData: plan.runData ?? null },
@@ -3525,47 +3551,62 @@ export class InstanceAiAdapterService {
 			},
 
 			async searchCredentialTypes(query: string): Promise<CredentialTypeSearchResult[]> {
-				const q = query.toLowerCase().trim();
-				if (!q) return [];
+				// Match word by word: "xai grok" names xAI, but no type contains the whole phrase.
+				const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+				if (words.length === 0) return [];
 
-				const known = loadNodesAndCredentials.knownCredentials;
-				const results: CredentialTypeSearchResult[] = [];
-
-				for (const typeName of Object.keys(known)) {
-					// Match against the type key name
-					if (typeName.toLowerCase().includes(q)) {
-						try {
-							const credClass = loadNodesAndCredentials.getCredential(typeName);
-							const docsUrl = credentialDocsUrl(credClass.type.documentationUrl);
-							results.push({
-								type: typeName,
-								displayName: credClass.type.displayName,
-								...(docsUrl ? { documentationUrl: docsUrl } : {}),
-							});
-						} catch {
-							// Type not loadable — include with type name as display name
-							results.push({ type: typeName, displayName: typeName });
+				// A host or URL word finds the types that the build check maps that host to.
+				const typesByHostWord = new Map<string, string[]>();
+				const hostWords = words.filter((word) => word.includes('.'));
+				if (hostWords.length > 0) {
+					const index = buildCredentialHostIndex((await adapter.listHttpCredentialHosts?.()) ?? []);
+					for (const word of hostWords) {
+						const resolution = resolveCredentialByUrl(
+							word.includes('://') ? word : `https://${word}`,
+							index,
+						);
+						if (resolution.status === 'match') {
+							typesByHostWord.set(word, [resolution.credentialType]);
+						} else if (resolution.status === 'ambiguous') {
+							typesByHostWord.set(word, resolution.candidates);
 						}
-						continue;
-					}
-
-					// Match against display name (requires loading the credential class)
-					try {
-						const credClass = loadNodesAndCredentials.getCredential(typeName);
-						if (credClass.type.displayName.toLowerCase().includes(q)) {
-							const docsUrl = credentialDocsUrl(credClass.type.documentationUrl);
-							results.push({
-								type: typeName,
-								displayName: credClass.type.displayName,
-								...(docsUrl ? { documentationUrl: docsUrl } : {}),
-							});
-						}
-					} catch {
-						// Type not loadable — skip
 					}
 				}
 
-				return results;
+				const matches: Array<{ score: number; result: CredentialTypeSearchResult }> = [];
+
+				for (const typeName of Object.keys(loadNodesAndCredentials.knownCredentials)) {
+					let credType: ICredentialType | undefined;
+					try {
+						credType = loadNodesAndCredentials.getCredential(typeName).type;
+					} catch {
+						// Type not loadable — match on the type name only.
+					}
+
+					const name = typeName.toLowerCase();
+					const displayName = credType?.displayName.toLowerCase() ?? '';
+					const score = words.filter(
+						(word) =>
+							name.includes(word) ||
+							displayName.includes(word) ||
+							typesByHostWord.get(word)?.includes(typeName),
+					).length;
+					if (score === 0) continue;
+
+					const docsUrl = credentialDocsUrl(credType?.documentationUrl);
+					matches.push({
+						score,
+						result: {
+							type: typeName,
+							displayName: credType?.displayName ?? typeName,
+							...(docsUrl ? { documentationUrl: docsUrl } : {}),
+						},
+					});
+				}
+
+				// Keep only the best matches: a common word such as "api" alone matches hundreds of types.
+				const bestScore = Math.max(0, ...matches.map((match) => match.score));
+				return matches.filter((match) => match.score === bestScore).map((match) => match.result);
 			},
 
 			async listHttpCredentialHosts(): Promise<CredentialHostInfo[]> {
@@ -3842,18 +3883,24 @@ export class InstanceAiAdapterService {
 			};
 		};
 
+		const withUrl = (
+			apps: { appUrl(namespace: string): string | null },
+			app: AppResponse,
+		): InstanceAiApp => ({ ...app, url: apps.appUrl(app.namespace) });
+
 		return {
-			createApp: async ({ name, namespace, visibility, id }) => {
+			createApp: async ({ name, namespace, id }) => {
 				const { apps } = await services('app:create');
 				// The user doesn't see the namespace on the plan card, so a taken
 				// namespace moves on to the next numbered one instead of failing.
 				for (const candidate of appNamespaceCandidates(namespace, apps.maxNamespaceLength())) {
 					try {
-						return await apps.createApp(
+						const app = await apps.createApp(
 							projectId,
-							CreateAppDto.parse({ name, namespace: candidate, visibility }),
+							CreateAppDto.parse({ name, namespace: candidate }),
 							{ id, actor },
 						);
+						return withUrl(apps, app);
 					} catch (error) {
 						// The namespace is the only unique field that the Assistant picks.
 						if (!(error instanceof ConflictError)) throw error;
@@ -3863,16 +3910,20 @@ export class InstanceAiAdapterService {
 			},
 			listApps: async ({ name }) => {
 				const { apps } = await services('app:list');
-				return await apps.listApps(projectId, ListAppsQueryDto.parse({ name, take: '50' }));
+				const { data, count } = await apps.listApps(
+					projectId,
+					ListAppsQueryDto.parse({ name, take: '50' }),
+				);
+				return { data: data.map((app) => withUrl(apps, app)), count };
 			},
 			getApp: async (appId) => {
 				const { apps } = await services('app:read');
-				return await apps.getApp(projectId, appId);
+				return withUrl(apps, await apps.getApp(projectId, appId));
 			},
 			findApp: async (appId) => {
 				const { apps } = await services('app:read');
 				try {
-					return await apps.getApp(projectId, appId);
+					return withUrl(apps, await apps.getApp(projectId, appId));
 				} catch (error) {
 					if (error instanceof NotFoundError) return undefined;
 					throw error;
@@ -3909,6 +3960,18 @@ export class InstanceAiAdapterService {
 				return await sources.exportSdk();
 			},
 		};
+	}
+
+	private createCustomMcpServerAdapter(
+		user: User,
+		projectId?: string,
+		threadId?: string,
+	): InstanceAiCustomMcpServerService | undefined {
+		const access = this.createProjectScopeHelpers(user, projectId);
+		return Container.get(InstanceAiCustomMcpServersAdapterService).createService(user, {
+			threadId,
+			access,
+		});
 	}
 
 	private createDataTableAdapter(user: User, boundProjectId?: string): InstanceAiDataTableService {

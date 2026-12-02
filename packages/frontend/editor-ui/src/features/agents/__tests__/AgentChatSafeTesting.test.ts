@@ -256,6 +256,53 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 		expect(emitted('new-test-run')).toHaveLength(1);
 	});
 
+	it('does not repeat the changes note under a custom empty state', async () => {
+		vi.mocked(getAgentTestRunTools).mockResolvedValue({
+			tools: [
+				{
+					toolName: 'run_custom_code',
+					kind: 'custom',
+					testability: 'blocked',
+					reason: 'not_simulatable',
+				},
+			],
+		});
+
+		const pinia = createTestingPinia();
+		const posthog = mockedStore(usePostHog);
+		posthog.isFeatureEnabled.mockImplementation((flag) => flag === AGENT_SAFE_TESTING_FLAG);
+		const pushStore = mockedStore(usePushConnectionStore);
+		pushStore.addEventListener.mockReturnValue(() => {});
+
+		const { container, getByTestId } = renderChatPanel({
+			props: {
+				projectId: 'project-1',
+				agentId: 'agent-1',
+				continueSessionId: 'session-1',
+				agentConfig: {
+					name: 'Support Agent',
+					model: 'anthropic/claude-sonnet-5-5',
+					instructions: 'Help users',
+				},
+				agentStatus: 'draft',
+				connectedTriggers: [],
+				visible: true,
+			},
+			slots: {
+				'empty-state': '<div data-test-id="custom-empty-state">Test safely</div>',
+			},
+			pinia,
+		});
+
+		await waitFor(() => {
+			expect(container.querySelector('[data-testid="agent-test-run-tools"]')).toBeInTheDocument();
+		});
+		expect(getByTestId('custom-empty-state')).toBeInTheDocument();
+		expect(
+			container.querySelector('[data-testid="agent-test-run-changes-note"]'),
+		).not.toBeInTheDocument();
+	});
+
 	it('does not start a new test run in a chat that the panel opened during the reset', async () => {
 		vi.mocked(getAgentTestRunTools).mockResolvedValue({
 			tools: [

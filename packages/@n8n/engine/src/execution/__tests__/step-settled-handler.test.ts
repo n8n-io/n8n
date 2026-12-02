@@ -6,9 +6,10 @@ import {
 	type LifecycleEventPublisher,
 } from '../../lifecycle-events';
 import type { EngineLogger } from '../../logging';
-import type { OrchestrationMessage, StepMessage, WorkQueue } from '../../queue';
+import type { OrchestrationMessage, StepMessage, WorkQueuePublisher } from '../../queue';
 import type { ExecutionResponseSender } from '../../response-channel';
 import type { CancelExecutionService } from '../cancel-execution.service';
+import type { ErrorWorkflowStarter } from '../error-workflow-starter';
 import {
 	ExecutionNotFoundError,
 	type ExecutionRecord,
@@ -23,6 +24,7 @@ import {
 	type StepStore,
 	type StepSummary,
 } from '../step-store';
+import { fakeWorkQueuePublisher } from '../../queue/__tests__/fake-work-queue';
 
 /**
  * trigger -> a -> {b (out 0), c (out 1)} -> m. So `a` fans out across two output
@@ -96,6 +98,12 @@ function makeExecutionStore(
 		findPrunableExecutions: vi.fn(),
 		findRetentionCountCutoff: vi.fn(),
 		deleteEndedExecutions: vi.fn(),
+		loadErrorWorkflowState: vi
+			.fn()
+			.mockResolvedValue({ dueAt: null, hasErrorExecution: false, workflow: {} }),
+		findDueErrorWorkflows: vi.fn().mockResolvedValue([]),
+		deferErrorWorkflow: vi.fn().mockResolvedValue(true),
+		clearErrorWorkflowDue: vi.fn(),
 		...storeOverrides,
 	};
 }
@@ -115,6 +123,7 @@ function makeStepStore(
 		outputSources: null,
 		waitDeclaration: null,
 		resumeCause: null,
+		attempt: 1,
 		...step,
 	};
 	const summariesByKey = Object.fromEntries(summaries.map((s) => [stepKeyId(s), s]));
@@ -135,6 +144,7 @@ function makeStepStore(
 		renewQueuedStep: vi.fn(),
 		findStaleRunningSteps: vi.fn().mockResolvedValue([]),
 		failStaleRunningStep: vi.fn(),
+		requeueStaleRunningStep: vi.fn(),
 		findStaleSettledSteps: vi.fn().mockResolvedValue([]),
 		renewSettledStep: vi.fn(),
 		acknowledgeSettledStep: vi.fn().mockResolvedValue(undefined),
@@ -165,12 +175,12 @@ function makeStepStore(
 	} satisfies StepStore;
 }
 
-function makeStepQueue(): WorkQueue<StepMessage> {
-	return { publish: vi.fn(), start: vi.fn(), stop: vi.fn(), size: vi.fn() };
+function makeStepQueue(): WorkQueuePublisher<StepMessage> {
+	return fakeWorkQueuePublisher();
 }
 
-function makeOrchestrationQueue(): WorkQueue<OrchestrationMessage> {
-	return { publish: vi.fn(), start: vi.fn(), stop: vi.fn(), size: vi.fn() };
+function makeOrchestrationQueue(): WorkQueuePublisher<OrchestrationMessage> {
+	return fakeWorkQueuePublisher();
 }
 
 /** A publisher fake; tests that care assert on `publish`. */
@@ -201,6 +211,10 @@ function makeHandler(
 		responseSender = makeResponseSender(),
 		subExecutionCanceller = { cancelSubExecutions: vi.fn() } as SubExecutionCanceller,
 		logger = makeLogger(),
+		errorWorkflowStarter = { startAfterFailure: vi.fn() } as Pick<
+			ErrorWorkflowStarter,
+			'startAfterFailure'
+		>,
 	} = {},
 ) {
 	return {
@@ -213,6 +227,7 @@ function makeHandler(
 			responseSender,
 			subExecutionCanceller as CancelExecutionService,
 			logger,
+			errorWorkflowStarter as ErrorWorkflowStarter,
 		),
 		executionStore,
 		stepQueue,
@@ -221,6 +236,7 @@ function makeHandler(
 		responseSender,
 		subExecutionCanceller,
 		logger,
+		errorWorkflowStarter,
 	};
 }
 
@@ -695,6 +711,34 @@ describe('StepSettledHandler', () => {
 		expect(stepStore.countSettledSteps).not.toHaveBeenCalled();
 	});
 
+	it('starts the error workflow last, after the sub-executions are cancelled', async () => {
+		const stepStore = makeStepStore({ status: 'failed' });
+		const { handler, subExecutionCanceller, errorWorkflowStarter } = makeHandler(stepStore, {
+			executionStore: makeExecutionStore(
+				{},
+				{ finishExecution: vi.fn().mockResolvedValue({ finishedAt: new Date() }) },
+			),
+		});
+
+		await handler.handle(event);
+
+		expect(errorWorkflowStarter.startAfterFailure).toHaveBeenCalledExactlyOnceWith('exec-1');
+		expect(
+			vi.mocked(subExecutionCanceller.cancelSubExecutions).mock.invocationCallOrder[0],
+		).toBeLessThan(vi.mocked(errorWorkflowStarter.startAfterFailure).mock.invocationCallOrder[0]);
+	});
+
+	it('starts no error workflow when another worker won the failure write', async () => {
+		const stepStore = makeStepStore({ status: 'failed' });
+		const { handler, errorWorkflowStarter } = makeHandler(stepStore, {
+			executionStore: makeExecutionStore({}, { finishExecution: vi.fn().mockResolvedValue(null) }),
+		});
+
+		await handler.handle(event);
+
+		expect(errorWorkflowStarter.startAfterFailure).not.toHaveBeenCalled();
+	});
+
 	it('cancels queued steps again on a redelivered failure event', async () => {
 		// finishExecution false = the execution was already marked failed
 		const stepStore = makeStepStore({ status: 'failed' });
@@ -866,6 +910,7 @@ describe('StepSettledHandler sub-executions', () => {
 			outputSources: null,
 			waitDeclaration: null,
 			resumeCause: null,
+			attempt: 1,
 		};
 	}
 
@@ -997,11 +1042,13 @@ describe('StepSettledHandler sub-executions', () => {
 				loadFailedSteps: vi.fn().mockResolvedValue([{ ...row('b', 'failed', null), error }]),
 			},
 		);
-		const { handler, subExecutionCanceller } = makeHandler(stepStore, {
+		const { handler, subExecutionCanceller, errorWorkflowStarter } = makeHandler(stepStore, {
 			executionStore: makeExecutionStore({ parent }),
 		});
 
 		await handler.handle({ ...event, stepId: 'step-m' });
+
+		expect(errorWorkflowStarter.startAfterFailure).toHaveBeenCalledExactlyOnceWith('exec-1');
 
 		expect(stepStore.resumeStep).toHaveBeenCalledExactlyOnceWith('step-call', {
 			kind: 'subExecution',

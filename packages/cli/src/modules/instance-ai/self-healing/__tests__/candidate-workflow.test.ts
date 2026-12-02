@@ -5,7 +5,11 @@ import {
 	type WorkspaceSandbox,
 } from '@n8n/agents';
 import type { WorkflowSuggestionBaseline } from '@n8n/api-types';
-import { computeChatModelValidationIssues, type InstanceAiContext } from '@n8n/instance-ai';
+import {
+	computeChatModelValidationWarnings,
+	resolveCredentials,
+	type InstanceAiContext,
+} from '@n8n/instance-ai';
 import {
 	buildImports,
 	generateWorkflowCode,
@@ -22,10 +26,14 @@ import { mock } from 'vitest-mock-extended';
 import { toWorkflowJSON } from '../../workflow-json';
 import { compileCandidateWorkflow } from '../candidate-workflow';
 
-vi.mock('@n8n/instance-ai', async (importOriginal) => ({
-	...(await importOriginal<typeof import('@n8n/instance-ai')>()),
-	computeChatModelValidationIssues: vi.fn(async () => ({})),
-}));
+vi.mock('@n8n/instance-ai', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@n8n/instance-ai')>();
+	return {
+		...actual,
+		computeChatModelValidationWarnings: vi.fn(async () => []),
+		resolveCredentials: vi.fn(actual.resolveCredentials),
+	};
+});
 
 function makeBaseline(): WorkflowSuggestionBaseline {
 	return {
@@ -81,7 +89,7 @@ describe('compileCandidateWorkflow', () => {
 	let context: InstanceAiContext;
 
 	beforeEach(async () => {
-		vi.mocked(computeChatModelValidationIssues).mockResolvedValue({});
+		vi.mocked(computeChatModelValidationWarnings).mockResolvedValue([]);
 		baseline = makeBaseline();
 		directory = await mkdtemp(join(tmpdir(), 'n8n-candidate-test-'));
 		const filesystem = mock<WorkspaceFilesystem>({
@@ -226,9 +234,18 @@ describe('compileCandidateWorkflow', () => {
 			model: 'existing-model',
 			options: { temperature: 0.7 },
 		};
-		vi.mocked(computeChatModelValidationIssues).mockImplementation(
-			async (_context, node): Promise<Record<string, string[]>> =>
-				node.name === 'Request' ? { model: ['The selected model is unavailable.'] } : {},
+		vi.mocked(computeChatModelValidationWarnings).mockImplementation(async (_context, node) =>
+			node.name === 'Request'
+				? [
+						{
+							code: 'chat_model_validation',
+							message: 'Request: The selected model is unavailable.',
+							nodeName: 'Request',
+							parameterPath: 'model',
+							severity: 'error',
+						},
+					]
+				: [],
 		);
 		const workflow = generatedWorkflow();
 		if (kind === 'restored') {
@@ -253,6 +270,62 @@ describe('compileCandidateWorkflow', () => {
 				errors: ['Request: The selected model is unavailable.'],
 			});
 		}
+	});
+
+	it('drops Gateway credits that resolution attached and keeps the restored setup values', async () => {
+		baseline.original.nodes[0].type = '@n8n/n8n-nodes-langchain.lmChatOpenAi';
+		baseline.original.nodes[0].parameters = {
+			model: 'existing-model',
+			options: { temperature: 0.7 },
+		};
+		baseline.original.nodes[0].credentials = { openAiApi: { id: 'openai-1', name: 'OpenAI' } };
+		const gateway = {
+			type: 'openAiApi',
+			id: null,
+			name: 'Gateway credits',
+			__aiGatewayManaged: true as const,
+		};
+		const actual = await vi.importActual<typeof import('@n8n/instance-ai')>('@n8n/instance-ai');
+		vi.mocked(resolveCredentials).mockImplementationOnce(async (json, ...rest) => {
+			const resolution = await actual.resolveCredentials(json, ...rest);
+			const request = json.nodes.find((node) => node.name === 'Request')!;
+			request.credentials = {
+				openAiApi: { id: null, name: gateway.name, __aiGatewayManaged: true },
+			};
+			resolution.resolvedCredentialsByNode.Request = [gateway];
+			return resolution;
+		});
+		vi.mocked(computeChatModelValidationWarnings).mockImplementation(async (_context, node) =>
+			node.name === 'Request'
+				? [
+						{
+							code: 'chat_model_validation',
+							message: 'Request: The selected model is unavailable.',
+							nodeName: 'Request',
+							parameterPath: 'model',
+							severity: 'error',
+						},
+					]
+				: [],
+		);
+		const workflow = generatedWorkflow();
+		const request = workflow.nodes.find((node) => node.name === 'Request')!;
+		request.parameters = {
+			...request.parameters,
+			options: { temperature: '<__PLACEHOLDER_VALUE__Temperature__>' },
+		};
+		await writeCandidate(workflow);
+
+		const result = await compile();
+
+		expect(result.success).toBe(true);
+		if (!result.success) return;
+		const saved = result.workflow.nodes.find((node) => node.name === 'Request');
+		expect(saved?.parameters).toEqual({ model: 'existing-model', options: { temperature: 0.7 } });
+		expect(Object.values(saved?.credentials ?? {})).not.toContainEqual(
+			expect.objectContaining({ __aiGatewayManaged: true }),
+		);
+		expect(result.credentialResolution.resolvedCredentialsByNode.Request).toBeUndefined();
 	});
 
 	it('restores an existing webhook ID through the builder preparation', async () => {

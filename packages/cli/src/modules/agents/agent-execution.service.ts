@@ -27,6 +27,7 @@ import type {
 	AgentRunTelemetryType,
 	IAgentConfigurationTelemetryProperties,
 } from './agent-telemetry.types';
+import { AgentGoalBasedTelemetryService } from './agent-goal-based-telemetry.service';
 import { AgentUsageTelemetryService } from './agent-usage-telemetry.service';
 import type { StoredAttachmentRef } from './types/agent-chat-attachment';
 import {
@@ -67,8 +68,10 @@ import { N8NCheckpointStorage } from './integrations/n8n-checkpoint-storage';
 import {
 	draftChatMemoryResourceId,
 	productionChatMemoryResourceId,
+	publicApiMemoryResourceId,
 } from './utils/agent-memory-scope';
 import {
+	canContinuePublicApiThread,
 	canContinueThreadInN8nChat,
 	canContinueThreadInPreview,
 	canUseTopLevelDraftThread,
@@ -139,6 +142,7 @@ export interface StartExecutionParams extends Omit<RecordMessageParams, 'record'
 export interface AgentExecutionReservation {
 	execution: AgentExecution;
 	needsTitleSync: boolean;
+	threadCreated?: boolean;
 	inputMessageIds: string[];
 }
 
@@ -228,6 +232,7 @@ export class AgentExecutionService {
 		private readonly attentionFlags: AgentAttentionFlagRepository,
 		private readonly integrationMessageContext: IntegrationMessageContextService,
 		private readonly metrics: AgentExecutionMetrics,
+		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
 	) {}
 
 	async startExecutionRecording(
@@ -326,6 +331,7 @@ export class AgentExecutionService {
 		return {
 			execution: inserted,
 			needsTitleSync: prepared.created || !prepared.thread.title,
+			threadCreated: prepared.created,
 			inputMessageIds,
 		};
 	}
@@ -411,7 +417,7 @@ export class AgentExecutionService {
 
 	/** Activate only after the reservation transaction commits. */
 	activateExecution(
-		{ execution, needsTitleSync }: AgentExecutionReservation,
+		{ execution, needsTitleSync, threadCreated }: AgentExecutionReservation,
 		params: StartExecutionParams,
 	): void {
 		this.executionControllers.set(execution.id, new AbortController());
@@ -424,6 +430,20 @@ export class AgentExecutionService {
 			threadId: params.threadId,
 			executionId: execution.id,
 		});
+		if (
+			threadCreated &&
+			!params.threadMetadata?.parentThreadId &&
+			!this.systemAgents.has(params.agentId) &&
+			params.telemetry
+		) {
+			void this.goalBasedTelemetry.trackSessionStarted({
+				agentId: params.agentId,
+				threadId: params.threadId,
+				userId: params.telemetry.userId ?? params.access.ownerId ?? undefined,
+				runType: params.telemetry.runType,
+				source: params.source,
+			});
+		}
 	}
 
 	getAbortSignal(executionId: string): AbortSignal {
@@ -1368,6 +1388,34 @@ export class AgentExecutionService {
 			return false;
 		const sources = await this.agentExecutionRepository.findFirstSourceByThreadIds([threadId]);
 		return canContinueThreadInN8nChat(
+			thread,
+			userId,
+			sources.get(threadId),
+			this.systemAgents.has(thread.agentId),
+		);
+	}
+
+	async canUsePublicApiThread(
+		threadId: string,
+		projectId: string,
+		agentId: string,
+		userId: string,
+		sessionMode: AgentSessionMode,
+	): Promise<boolean> {
+		const thread = await this.findThreadById(threadId);
+		if (!thread)
+			return (
+				sessionMode === 'new' &&
+				(await this.canUseUnrecordedThread(threadId, agentId, publicApiMemoryResourceId(userId)))
+			);
+		if (
+			thread.projectId !== projectId ||
+			thread.agentId !== agentId ||
+			!canUseTopLevelDraftThread(thread, userId)
+		)
+			return false;
+		const sources = await this.agentExecutionRepository.findFirstSourceByThreadIds([threadId]);
+		return canContinuePublicApiThread(
 			thread,
 			userId,
 			sources.get(threadId),

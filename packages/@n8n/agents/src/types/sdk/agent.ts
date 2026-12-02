@@ -557,6 +557,11 @@ export type PendingToolCall = {
 			resumeSchema: JsonSchema7Type;
 			continuation?: JSONValue;
 			runId: string;
+			/**
+			 * If the input was schema-validated and then rewritten by a
+			 * before-stage guardrail redaction.
+			 */
+			inputRedacted?: true;
 	  }
 	| {
 			suspended: false;

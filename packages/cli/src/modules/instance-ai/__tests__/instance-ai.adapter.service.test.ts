@@ -11,6 +11,9 @@ vi.mock('@n8n/instance-ai', async () => {
 		FolderResolutionError,
 		formatRedactedError,
 	} = await import('@n8n/instance-ai/errors');
+	// The real host resolver, so credential type search agrees with the build check.
+	const { buildCredentialHostIndex, deriveCredentialHosts, resolveCredentialByUrl } =
+		await vi.importActual<typeof import('@n8n/instance-ai')>('@n8n/instance-ai');
 	return {
 		AppNamespaceTakenError,
 		WorkflowSaveConflictError,
@@ -30,7 +33,9 @@ vi.mock('@n8n/instance-ai', async () => {
 			const safeContent = content.replace(/<\/untrusted_data/gi, '&lt;/untrusted_data');
 			return `<untrusted_data source="${esc(source)}"${safeLabel}>\n${safeContent}\n</untrusted_data>`;
 		},
-		deriveCredentialHosts: vi.fn().mockReturnValue([]),
+		buildCredentialHostIndex,
+		deriveCredentialHosts,
+		resolveCredentialByUrl,
 	};
 });
 
@@ -1933,6 +1938,12 @@ vi.mock('@/permissions.ee/check-access', () => ({
 	userHasScopes: vi.fn(),
 }));
 
+vi.mock('@n8n/backend-module-mcp-servers', () => ({
+	CustomMcpServersFlagGate: class {},
+	McpServersService: class {},
+	McpServerToolsService: class {},
+}));
+
 vi.mock('@n8n/backend-module-apps', () => ({
 	AppsService: class {},
 	AppSourceArchiveService: class {},
@@ -2012,6 +2023,13 @@ import {
 	AppSourceArchiveService,
 	renderBindingTypes,
 } from '@n8n/backend-module-apps';
+
+import {
+	CustomMcpServersFlagGate,
+	McpServersService,
+	McpServerToolsService,
+} from '@n8n/backend-module-mcp-servers';
+import { InstanceAiCustomMcpServersAdapterService } from '../instance-ai-custom-mcp-servers.adapter';
 
 const mockedUserHasScopes = vi.mocked(userHasScopes);
 
@@ -2581,6 +2599,7 @@ function createDataTableAdapterForTests(overrides?: {
 	branchReadOnly?: boolean;
 	projectId?: string;
 	threadId?: string;
+	customMcpServersEnabled?: boolean;
 }) {
 	const mockProjectRepository = {
 		getPersonalProjectForUserOrFail: vi.fn().mockResolvedValue({ id: 'personal-project-id' }),
@@ -2665,6 +2684,7 @@ function createDataTableAdapterForTests(overrides?: {
 	const context = service.createContext(mockUser, {
 		projectId: overrides?.projectId,
 		threadId: overrides?.threadId,
+		customMcpServersEnabled: overrides?.customMcpServersEnabled,
 	});
 	const adapter = context.dataTableService;
 
@@ -6874,41 +6894,34 @@ describe('createExecutionAdapter run()', () => {
 		);
 	});
 
-	it('wraps manual metadata into executionData when offloading to workers so the worker can run it', async () => {
-		const original = process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS;
-		process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS = 'true';
-		try {
-			const { adapter, mockWorkflowRunner } = createRunAdapterForTests(
-				{
-					id: 'wf-1',
-					// No trigger node: the adapter sets neither startNodes nor executionData,
-					// so an offloaded worker would receive an execution with no run data.
-					nodes: [
-						{
-							id: 'n1',
-							name: 'Set',
-							type: 'n8n-nodes-base.set',
-							typeVersion: 3,
-							position: [0, 0],
-							parameters: {},
-						},
-					],
-					settings: { executionOrder: 'v1' },
-				},
-				{ queueMode: true, execution: makeExecution({ status: 'success' }) },
-			);
+	it('wraps manual metadata into executionData in queue mode so the worker can run it', async () => {
+		const { adapter, mockWorkflowRunner } = createRunAdapterForTests(
+			{
+				id: 'wf-1',
+				// No trigger node: the adapter sets neither startNodes nor executionData,
+				// so an offloaded worker would receive an execution with no run data.
+				nodes: [
+					{
+						id: 'n1',
+						name: 'Set',
+						type: 'n8n-nodes-base.set',
+						typeVersion: 3,
+						position: [0, 0],
+						parameters: {},
+					},
+				],
+				settings: { executionOrder: 'v1' },
+			},
+			{ queueMode: true, execution: makeExecution({ status: 'success' }) },
+		);
 
-			await adapter.run('wf-1');
+		await adapter.run('wf-1');
 
-			const runData = mockWorkflowRunner.run.mock.calls[0][0];
-			// Offloaded workers reconstruct the run from execution.data (= runData.executionData).
-			// Without this wrapping it is undefined and job-processor throws "without run data".
-			expect(runData.executionData).toBeDefined();
-			expect(runData.executionData?.manualData?.userId).toBe('user-1');
-		} finally {
-			if (original === undefined) delete process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS;
-			else process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS = original;
-		}
+		const runData = mockWorkflowRunner.run.mock.calls[0][0];
+		// Offloaded workers reconstruct the run from execution.data (= runData.executionData).
+		// Without this wrapping it is undefined and job-processor throws "without run data".
+		expect(runData.executionData).toBeDefined();
+		expect(runData.executionData?.manualData?.userId).toBe('user-1');
 	});
 });
 
@@ -7256,51 +7269,39 @@ describe('createExecutionAdapter runStep()', () => {
 	});
 
 	it('persists the partial-run shape the worker rebuilds from in queue mode', async () => {
-		const previous = process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS;
-		process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS = 'true';
-		try {
-			const { runData } = await runStepOn(
-				chainWorkflow,
-				'Send',
-				{ mockInput: [{ a: 1 }] },
-				{ queueMode: true },
-			);
+		const { runData } = await runStepOn(
+			chainWorkflow,
+			'Send',
+			{ mockInput: [{ a: 1 }] },
+			{ queueMode: true },
+		);
 
-			// The worker takes the `runManually` branch only when `executionData`
-			// carries no node execution stack, and reads these three fields.
-			expect(runData.executionData.startData.destinationNode).toEqual({
-				nodeName: 'Send',
-				mode: 'inclusive',
-			});
-			expect(runData.executionData.resultData.runData.Fetch).toBeDefined();
-			expect(runData.executionData.manualData.dirtyNodeNames).toEqual(['Send']);
-			expect(runData.executionData.manualData.source).toBe('instance_ai');
-		} finally {
-			// Assigning `undefined` stores the string "undefined", which leaves the
-			// variable set for every later test in this file.
-			if (previous === undefined) delete process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS;
-			else process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS = previous;
-		}
+		// The worker takes the `runManually` branch only when `executionData`
+		// carries no node execution stack, and reads these three fields.
+		expect(runData.executionData.startData.destinationNode).toEqual({
+			nodeName: 'Send',
+			mode: 'inclusive',
+		});
+		expect(runData.executionData.resultData.runData.Fetch).toBeDefined();
+		expect(runData.executionData.manualData.dirtyNodeNames).toEqual(['Send']);
+		expect(runData.executionData.manualData.source).toBe('instance_ai');
 	});
 
 	it('leaves run data unset in queue mode for a chain run, so the worker runs the chain', async () => {
-		const previous = process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS;
-		process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS = 'true';
-		try {
-			const { runData } = await runStepOn(chainWorkflow, 'Send', undefined, { queueMode: true });
+		const { runData } = await runStepOn(chainWorkflow, 'Send', undefined, { queueMode: true });
 
-			// `createRunExecutionData` turns the explicit null into undefined, and
-			// the worker's `runManually` routes a chain run on exactly that.
-			expect(runData.executionData.resultData.runData).toBeUndefined();
-			// No node execution stack, so `job-processor` rebuilds through
-			// `runManually` instead of replaying a prepared stack.
-			expect(runData.executionData.executionData).toBeUndefined();
-		} finally {
-			// Assigning `undefined` stores the string "undefined", which leaves the
-			// variable set for every later test in this file.
-			if (previous === undefined) delete process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS;
-			else process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS = previous;
-		}
+		// `createRunExecutionData` turns the explicit null into undefined, and
+		// the worker's `runManually` routes a chain run on exactly that.
+		expect(runData.executionData.resultData.runData).toBeUndefined();
+		// No node execution stack, so `job-processor` rebuilds through
+		// `runManually` instead of replaying a prepared stack.
+		expect(runData.executionData.executionData).toBeUndefined();
+	});
+
+	it('leaves execution data unset outside queue mode, so the main runs the step', async () => {
+		const { runData } = await runStepOn(chainWorkflow, 'Send', { mockInput: [{ a: 1 }] });
+
+		expect(runData.executionData).toBeUndefined();
 	});
 
 	it("drops the target's pin so the step actually executes the node", async () => {
@@ -7990,28 +7991,19 @@ describe('createExecutionAdapter runStep()', () => {
 		});
 
 		it('carries the agent request to a worker in queue mode', async () => {
-			const previous = process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS;
-			process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS = 'true';
-			try {
-				const { runData } = await runStepOn(
-					agentWorkflow,
-					'Calculator',
-					{ mockInput: [{}], toolArguments: { input: '2 + 2' } },
-					{ queueMode: true },
-				);
+			const { runData } = await runStepOn(
+				agentWorkflow,
+				'Calculator',
+				{ mockInput: [{}], toolArguments: { input: '2 + 2' } },
+				{ queueMode: true },
+			);
 
-				// The transient top-level fields do not survive the hand-off, so the
-				// worker rebuilds the run from `execution.data`.
-				expect(runData.executionData.manualData.agentRequest).toEqual({
-					query: { Calculator: { input: '2 + 2' } },
-					tool: { name: '' },
-				});
-			} finally {
-				// Assigning `undefined` stores the string "undefined", which leaves the
-				// variable set for every later test in this file.
-				if (previous === undefined) delete process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS;
-				else process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS = previous;
-			}
+			// The transient top-level fields do not survive the hand-off, so the
+			// worker rebuilds the run from `execution.data`.
+			expect(runData.executionData.manualData.agentRequest).toEqual({
+				query: { Calculator: { input: '2 + 2' } },
+				tool: { name: '' },
+			});
 		});
 	});
 
@@ -8616,10 +8608,19 @@ describe('resolveExperimentGates', () => {
 	const user = { id: 'user-1', createdAt: new Date() } as unknown as User;
 	const getFeatureFlagForInstance = vi.fn();
 
-	function stubContainer(flags: Record<string, string | boolean>) {
+	function stubContainer(
+		flags: Record<string, string | boolean>,
+		{ customMcpServers = false }: { customMcpServers?: boolean } = {},
+	) {
 		const getFeatureFlags = vi.fn().mockResolvedValue(flags);
 		getFeatureFlagForInstance.mockReset();
-		vi.spyOn(Container, 'get').mockReturnValue({ getFeatureFlags, getFeatureFlagForInstance });
+		// One stub for every token: the PostHog client, the module registry, and the flag gate.
+		vi.spyOn(Container, 'get').mockReturnValue({
+			getFeatureFlags,
+			getFeatureFlagForInstance,
+			isActive: () => true,
+			isEnabled: vi.fn().mockResolvedValue(customMcpServers),
+		});
 		return getFeatureFlags;
 	}
 
@@ -8641,7 +8642,7 @@ describe('resolveExperimentGates', () => {
 		const getFeatureFlags = stubContainer(allEnabled);
 
 		await expect(createAdapter().resolveExperimentGates(user)).resolves.toEqual({
-			credentialDescriptionsEnabled: false,
+			credentialDescriptionsEnabled: true,
 			configEvalsEnabled: true,
 			conversationHistoryEnabled: true,
 			draftWorkflowPreviewEnabled: true,
@@ -8654,6 +8655,7 @@ describe('resolveExperimentGates', () => {
 			approvalModesEnabled: true,
 			instanceContextEnabled: true,
 			assistantSkillsEnabled: true,
+			customMcpServersEnabled: false,
 		});
 		expect(getFeatureFlags).toHaveBeenCalledTimes(1);
 		expect(getFeatureFlags).toHaveBeenCalledWith(user);
@@ -8728,7 +8730,7 @@ describe('resolveExperimentGates', () => {
 		});
 
 		await expect(createAdapter().resolveExperimentGates(user)).resolves.toEqual({
-			credentialDescriptionsEnabled: false,
+			credentialDescriptionsEnabled: true,
 			configEvalsEnabled: false,
 			conversationHistoryEnabled: false,
 			draftWorkflowPreviewEnabled: false,
@@ -8741,6 +8743,7 @@ describe('resolveExperimentGates', () => {
 			approvalModesEnabled: false,
 			instanceContextEnabled: true,
 			assistantSkillsEnabled: true,
+			customMcpServersEnabled: false,
 		});
 	});
 
@@ -8767,6 +8770,20 @@ describe('resolveExperimentGates', () => {
 		});
 	});
 
+	it.each([
+		[true, true],
+		[false, false],
+	])(
+		'reads the custom MCP servers gate for the instance, as the server routes do (%s)',
+		async (instanceOn, enabled) => {
+			stubContainer(allEnabled, { customMcpServers: instanceOn });
+
+			await expect(createAdapter().resolveExperimentGates(user)).resolves.toMatchObject({
+				customMcpServersEnabled: enabled,
+			});
+		},
+	);
+
 	it('closes the instance context gate while the activity log is off', async () => {
 		stubContainer(allEnabled);
 
@@ -8789,7 +8806,7 @@ describe('resolveExperimentGates', () => {
 		stubContainer({});
 
 		await expect(createAdapter().resolveExperimentGates(user)).resolves.toEqual({
-			credentialDescriptionsEnabled: false,
+			credentialDescriptionsEnabled: true,
 			configEvalsEnabled: false,
 			conversationHistoryEnabled: false,
 			draftWorkflowPreviewEnabled: false,
@@ -8801,6 +8818,7 @@ describe('resolveExperimentGates', () => {
 			approvalModesEnabled: false,
 			instanceContextEnabled: true,
 			assistantSkillsEnabled: true,
+			customMcpServersEnabled: false,
 		});
 	});
 
@@ -8809,7 +8827,7 @@ describe('resolveExperimentGates', () => {
 		getFeatureFlags.mockRejectedValueOnce(new Error('PostHog unreachable'));
 
 		await expect(createAdapter().resolveExperimentGates(user)).resolves.toEqual({
-			credentialDescriptionsEnabled: false,
+			credentialDescriptionsEnabled: true,
 			configEvalsEnabled: false,
 			conversationHistoryEnabled: false,
 			draftWorkflowPreviewEnabled: false,
@@ -8821,6 +8839,7 @@ describe('resolveExperimentGates', () => {
 			approvalModesEnabled: false,
 			instanceContextEnabled: true,
 			assistantSkillsEnabled: true,
+			customMcpServersEnabled: false,
 		});
 	});
 });
@@ -9214,7 +9233,14 @@ describe('createContext — builder delegate wiring', () => {
 			agentsEnabled: true,
 			expected: false,
 		},
-	])('$name', async ({ moduleActive, agentsEnabled, expected }) => {
+		{
+			name: 'omits Agent builds when the user lacks the per-project builder scopes',
+			moduleActive: true,
+			agentsEnabled: true,
+			agentBuilderEnabled: false,
+			expected: false,
+		},
+	])('$name', async ({ moduleActive, agentsEnabled, agentBuilderEnabled, expected }) => {
 		const { createOrchestrationTools } = await import(
 			'../../../../../@n8n/instance-ai/dist/tools/index.js'
 		);
@@ -9230,6 +9256,7 @@ describe('createContext — builder delegate wiring', () => {
 			threadId: 'thread-1',
 			projectId: 'proj-1',
 			agentId: 'agent-42',
+			...(agentBuilderEnabled === false ? { agentBuilderEnabled: false } : {}),
 		});
 		const orchestrationContext = mock<OrchestrationContext>();
 		orchestrationContext.domainContext = context;
@@ -9897,6 +9924,44 @@ describe('createCredentialAdapter', () => {
 
 			expect(results).toEqual([{ type: 'slackApi', displayName: 'slackApi' }]);
 		});
+
+		describe('with several types', () => {
+			// xAiApi takes its host from the default of the property its test URL names.
+			const types: Record<string, Record<string, unknown>> = {
+				xAiApi: {
+					displayName: 'xAi',
+					authenticate: { type: 'generic', properties: {} },
+					properties: [{ name: 'url', default: 'https://api.x.ai/v1' }],
+					test: { request: { baseURL: '={{ $credentials.url }}', url: '/models' } },
+				},
+				slackApi: { displayName: 'Slack API' },
+			};
+			const search = async (query: string) => {
+				const { credentialService } = createNodeAdapterServiceForTests([], {
+					loadNodesAndCredentials: {
+						getCredential: (name: string) => ({ type: { name, ...types[name] } }),
+						knownCredentials: { xAiApi: {}, slackApi: {} },
+					},
+				});
+				const results = await credentialService.searchCredentialTypes!(query);
+				return results.map((result) => result.type);
+			};
+
+			// "xai grok" names the xAI service, but no type contains the whole phrase.
+			it('finds a type when one word of a multi-word query matches', async () => {
+				expect(await search('xai grok')).toEqual(['xAiApi']);
+			});
+
+			it('returns only the types that match the most words', async () => {
+				// "api" alone matches both types. "xai" decides.
+				expect(await search('xai api')).toEqual(['xAiApi']);
+			});
+
+			it('finds a type by the API host or URL that the build check maps to it', async () => {
+				expect(await search('api.x.ai')).toEqual(['xAiApi']);
+				expect(await search('https://api.x.ai/v1/chat/completions')).toEqual(['xAiApi']);
+			});
+		});
 	});
 
 	describe('isTestable', () => {
@@ -10122,11 +10187,161 @@ describe('createContext — skill service wiring', () => {
 	});
 });
 
+describe('createContext: customMcpServerService', () => {
+	function mockMcpServersModule(active: boolean) {
+		const servers = mock<McpServersService>();
+		const tools = mock<McpServerToolsService>();
+		const registry = { isActive: (name: string) => active && name === 'mcp-servers' };
+		const get = Container.get.bind(Container);
+		vi.spyOn(Container, 'get').mockImplementation(((token: Parameters<typeof get>[0]) => {
+			if (token === InstanceAiCustomMcpServersAdapterService) {
+				return new InstanceAiCustomMcpServersAdapterService(registry as unknown as ModuleRegistry);
+			}
+			if (token === McpServersService) return servers;
+			if (token === McpServerToolsService) return tools;
+			if (token === CustomMcpServersFlagGate) return { assertEnabled: async () => {} };
+			return get(token);
+		}) as typeof get);
+		return { servers, tools };
+	}
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		mockedUserHasScopes.mockResolvedValue(true);
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it.each([
+		{ name: 'the flag is off', enabled: false, active: true },
+		{ name: 'the module is inactive', enabled: true, active: false },
+	])('omits the service when $name', ({ enabled, active }) => {
+		mockMcpServersModule(active);
+
+		const { context } = createDataTableAdapterForTests({
+			projectId: 'project-1',
+			customMcpServersEnabled: enabled,
+		});
+
+		expect(context.customMcpServerService).toBeUndefined();
+	});
+
+	it('creates a server in the bound project with the create scope and the Assistant source', async () => {
+		const { servers } = mockMcpServersModule(true);
+		const { context, mockUser } = createDataTableAdapterForTests({
+			projectId: 'project-1',
+			threadId: 'thread-1',
+			customMcpServersEnabled: true,
+		});
+
+		await context.customMcpServerService?.create({ name: 'Marketing Tools' });
+
+		expect(mockedUserHasScopes).toHaveBeenCalledWith(mockUser, ['mcpServer:create'], false, {
+			projectId: 'project-1',
+		});
+		expect(servers.create).toHaveBeenCalledWith(
+			'project-1',
+			{ name: 'Marketing Tools', slug: 'marketing-tools', description: '' },
+			{ userId: 'user-1', source: 'assistant', threadId: 'thread-1' },
+		);
+	});
+
+	it('refuses a write to another project of a bound conversation', async () => {
+		const { servers } = mockMcpServersModule(true);
+		const { context } = createDataTableAdapterForTests({
+			projectId: 'project-1',
+			customMcpServersEnabled: true,
+		});
+
+		await expect(
+			context.customMcpServerService?.create({ projectId: 'project-2', name: 'Marketing Tools' }),
+		).rejects.toThrow();
+		expect(servers.create).not.toHaveBeenCalled();
+	});
+
+	describe('without a bound project', () => {
+		const SERVER_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a01';
+		const PERMISSION_ERROR = 'User does not have the required permissions in this project';
+
+		function createService() {
+			const { context, mockUser } = createDataTableAdapterForTests({
+				customMcpServersEnabled: true,
+			});
+			const service = context.customMcpServerService;
+			if (!service) throw new Error('The service must be wired while the flag is on.');
+			return { service, mockUser };
+		}
+
+		it('refuses each action in a project where the user has no mcpServer scope', async () => {
+			const { servers, tools } = mockMcpServersModule(true);
+			mockedUserHasScopes.mockResolvedValue(false);
+			const { service } = createService();
+			const ref = { serverId: SERVER_ID, projectId: 'project-2' };
+
+			await expect(service.get(ref)).rejects.toThrow(PERMISSION_ERROR);
+			await expect(service.delete(ref)).rejects.toThrow(PERMISSION_ERROR);
+			await expect(service.addTools(ref, ['workflow-1'])).rejects.toThrow(PERMISSION_ERROR);
+			await expect(service.assertCanWrite('project-2', 'update')).rejects.toThrow(PERMISSION_ERROR);
+
+			expect(servers.get).not.toHaveBeenCalled();
+			expect(servers.delete).not.toHaveBeenCalled();
+			expect(tools.addWorkflowTools).not.toHaveBeenCalled();
+		});
+
+		it('checks the scope in each project on its own', async () => {
+			const { servers } = mockMcpServersModule(true);
+			servers.list.mockResolvedValue([]);
+			mockedUserHasScopes.mockImplementation(
+				async (_user, _scopes, _global, options) => options?.projectId === 'project-1',
+			);
+			const { service, mockUser } = createService();
+
+			await expect(service.list('project-2')).rejects.toThrow(PERMISSION_ERROR);
+			await expect(service.list('project-1')).resolves.toEqual([]);
+			expect(servers.list).toHaveBeenCalledTimes(1);
+			expect(servers.list).toHaveBeenCalledWith('project-1', mockUser);
+		});
+
+		it('creates a server in the personal project when no project is given', async () => {
+			const { servers } = mockMcpServersModule(true);
+			const { service, mockUser } = createService();
+
+			await service.create({ name: 'Marketing Tools' });
+
+			expect(mockedUserHasScopes).toHaveBeenCalledWith(mockUser, ['mcpServer:create'], false, {
+				projectId: 'personal-project-id',
+			});
+			expect(servers.create).toHaveBeenCalledWith(
+				'personal-project-id',
+				expect.anything(),
+				expect.anything(),
+			);
+		});
+	});
+});
+
 describe('createContext: appService', () => {
 	const APP_ID = '0190a5d2-6f4b-7c3e-8a1d-2b3c4d5e6f70';
+	const APP: AppResponse = {
+		id: APP_ID,
+		projectId: 'project-1',
+		name: 'Todos',
+		namespace: 'todos',
+		draftVersionId: null,
+		publishedVersionId: null,
+		publishedUrl: null,
+		createdAt: '2026-11-27T00:00:00.000Z',
+		updatedAt: '2026-11-27T00:00:00.000Z',
+	};
 
 	function mockAppsModule(active: boolean) {
 		const apps = mock<AppsService>();
+		apps.createApp.mockResolvedValue(APP);
+		apps.getApp.mockResolvedValue(APP);
+		apps.listApps.mockResolvedValue({ data: [APP], count: 1 });
+		apps.appUrl.mockImplementation((namespace) => `https://${namespace}.apps.example.com`);
 		const sources = mock<AppSourceArchiveService>();
 		const bindings = mock<AppBindingsService>();
 		const get = Container.get.bind(Container);
@@ -10170,7 +10385,6 @@ describe('createContext: appService', () => {
 		await context.appService?.createApp({
 			name: 'Todos',
 			namespace: 'todos',
-			visibility: 'instance',
 			id: APP_ID,
 		});
 
@@ -10179,7 +10393,7 @@ describe('createContext: appService', () => {
 		});
 		expect(apps.createApp).toHaveBeenCalledWith(
 			'project-1',
-			{ name: 'Todos', namespace: 'todos', visibility: 'instance' },
+			{ name: 'Todos', namespace: 'todos' },
 			{ id: APP_ID, actor: { userId: 'user-1', threadId: 'thread-1' } },
 		);
 	});
@@ -10195,7 +10409,11 @@ describe('createContext: appService', () => {
 
 		await expect(
 			context.appService?.createApp({ name: 'Todos', namespace: 'todos' }),
-		).resolves.toBe(created);
+		).resolves.toMatchObject({
+			id: APP_ID,
+			namespace: 'todos-3',
+			url: 'https://todos-3.apps.example.com',
+		});
 
 		expect(apps.createApp.mock.calls.map(([, dto]) => dto.namespace)).toEqual([
 			'todos',
@@ -10376,6 +10594,19 @@ describe('createContext: appService', () => {
 			'project-1',
 			expect.objectContaining({ name: 'Todo', take: 50 }),
 		);
+	});
+
+	it('adds the app address to each app, also before it is published', async () => {
+		mockAppsModule(true);
+		const { context } = createDataTableAdapterForTests({ projectId: 'project-1' });
+		const expected = { ...APP, url: 'https://todos.apps.example.com', publishedUrl: null };
+
+		expect(await context.appService?.createApp({ name: 'Todos', namespace: 'todos' })).toEqual(
+			expected,
+		);
+		expect(await context.appService?.getApp(APP_ID)).toEqual(expected);
+		expect(await context.appService?.findApp(APP_ID)).toEqual(expected);
+		expect(await context.appService?.listApps({})).toEqual({ data: [expected], count: 1 });
 	});
 
 	it('finds no app only when the app does not exist', async () => {

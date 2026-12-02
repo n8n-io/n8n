@@ -63,6 +63,7 @@ import type { TracingContext } from '@/modules/otel/tracing-context';
 import type { McpCallerAuth } from '@n8n/backend-services/auth';
 import type { PolicySystemReason } from '@/policy/policy-enforcement-backend';
 import type { UserLike } from '@/types/user-like.types';
+import type { InternalApiClient } from '@/internal-api-client';
 import type { PublicApiCaller, PublicApiClient } from '@/public-api/public-api-client';
 import type { PublicApiResult } from '@/public-api/types';
 
@@ -263,6 +264,8 @@ export type RelayEventMap = ModuleEventMap & {
 		user: UserLike;
 		workflowId: string;
 		workflow: IWorkflowDb;
+		/** The version that was live before this publish. Absent on a first publish. */
+		previousActiveVersionId?: string;
 		publicApi: PublicApiCaller;
 		source?: WorkflowActionSource;
 		/** Login of the service account that acted. Absent for people and outside a request. */
@@ -562,6 +565,15 @@ export type RelayEventMap = ModuleEventMap & {
 		apiVersion: string;
 		userAgent?: string;
 		client: PublicApiClient;
+	};
+
+	// #endregion
+
+	// #region Internal API
+
+	'internal-api-invoked': {
+		route: string;
+		client: InternalApiClient;
 	};
 
 	// #endregion
@@ -1047,11 +1059,6 @@ export type RelayEventMap = ModuleEventMap & {
 		providerKey: string;
 		vaultType: string;
 		projects: ProjectSummary[];
-	};
-
-	'external-secrets-system-roles-toggled': {
-		userId: string;
-		enabled: boolean;
 	};
 
 	// #endregion
@@ -2015,6 +2022,20 @@ export type RelayEventMap = ModuleEventMap & {
 		origin: PolicyWriteOrigin;
 		before: { rules: readonly PolicyRule[]; version: number };
 		after: { rules: readonly PolicyRule[]; version: number };
+		/** Login of the service account that acted. Absent for people and outside a request. */
+		loginId?: string;
+	};
+
+	'node-type-policy-scope-deleted': {
+		updatedBy: string;
+		kind: string;
+		projectId: string;
+		scopeId: string;
+		before: {
+			defaultAction: PolicyAction;
+			version: number;
+			attachments: readonly PolicyAttachment[];
+		};
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
 	};

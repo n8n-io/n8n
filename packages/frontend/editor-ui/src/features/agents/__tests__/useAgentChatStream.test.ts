@@ -232,6 +232,7 @@ function buildHook(
 	options: {
 		newSession?: Ref<boolean>;
 		onSessionCreated?: (sessionId: string) => void;
+		onHistoryLoaded?: UseAgentChatStreamParams['onHistoryLoaded'];
 		onUsageUpdated?: UseAgentChatStreamParams['onUsageUpdated'];
 		onAgentUnavailable?: () => void;
 		budgetCards?: boolean;
@@ -3530,12 +3531,53 @@ describe('useAgentChatStream — loadHistory', () => {
 		const onSessionCreated = vi.fn(() => {
 			newSession.value = false;
 		});
-		const hook = buildHook('thread-new', { newSession, onSessionCreated });
+		buildHook('thread-new', { newSession, onSessionCreated });
 
-		await hook.loadHistory();
+		for (const listener of [...pushListeners]) {
+			listener({
+				type: 'agentExecutionUpdated',
+				data: { projectId: 'p1', agentId: 'a1', threadId: 'thread-new', executionId: 'exec-1' },
+			});
+		}
+		await flushPromises();
 
 		expect(onSessionCreated).toHaveBeenCalledOnce();
 		expect(onSessionCreated).toHaveBeenCalledWith('thread-new');
+	});
+
+	it('loads no history for a client-minted session that the server has not created', async () => {
+		const onHistoryLoaded = vi.fn();
+		const hook = buildHook('thread-new', { newSession: ref(true), onHistoryLoaded });
+
+		await hook.loadHistory();
+
+		expect(getChatMessagesMock).not.toHaveBeenCalled();
+		expect(getAgentChatQueueMock).not.toHaveBeenCalled();
+		expect(hook.isLoadingHistory.value).toBe(false);
+		expect(onHistoryLoaded).toHaveBeenCalledWith(0);
+	});
+
+	it('does not refresh a client-minted session that the server has not created', async () => {
+		const threadId = ref('thread-new');
+		const scope = effectScope();
+		hookScopes.push(scope);
+		const hook = scope.run(() =>
+			useAgentChatStream({
+				projectId: ref('p1'),
+				agentId: ref('a1'),
+				continueSessionId: threadId,
+				newSession: ref(true),
+			}),
+		)!;
+		await hook.loadHistory();
+
+		hook.refresh();
+		threadId.value = 'thread-newer';
+		await flushPromises();
+
+		expect(getChatMessagesMock).not.toHaveBeenCalled();
+		expect(getAgentChatQueueMock).not.toHaveBeenCalled();
+		expect(hook.isStreaming.value).toBe(false);
 	});
 });
 

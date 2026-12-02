@@ -25,6 +25,7 @@ import {
 	forgetAssistantAgentThread,
 	rememberAssistantAgentThread,
 } from '@/features/ai/instanceAi/assistantAgent/assistantAgentThreads';
+import type { AgentTestHandoffParams } from '@/features/ai/instanceAi/composables/useInstanceAiAgentTestHandoff';
 import type {
 	AgentJsonConfig,
 	AgentJsonSkillRef,
@@ -466,6 +467,7 @@ vi.mock('../agentSessions.store', () => ({
 	useAgentSessionsStore: () => ({
 		threads: sessionThreads,
 		previewThreads: previewSessionThreads,
+		attentionFlags: [],
 		get previewLoading() {
 			return previewSessionsLoading.value;
 		},
@@ -1044,6 +1046,7 @@ function resetViewMocks() {
 // Load the view after the shared mocks exist. Module loading must finish before
 // tests start, so a cold transform cannot outlive a test and mount in the next one.
 const { default: AgentBuilderView } = await import('../views/AgentBuilderView.vue');
+const { AGENT_SESSION_ASSISTANT_KEY } = await import('../components/agentBuilderInjectionKeys');
 
 describe('AgentBuilderView — preview routing', () => {
 	beforeEach(() => {
@@ -1908,6 +1911,96 @@ describe('AgentBuilderView — preview routing', () => {
 			},
 		],
 	};
+
+	it.each([
+		{
+			label: 'parent session',
+			targetAgentId: 'a1',
+			targetProjectId: 'p1',
+			staleField: undefined,
+			accepted: true,
+		},
+		{
+			label: 'child session',
+			targetAgentId: 'child-agent',
+			targetProjectId: 'p1',
+			staleField: undefined,
+			accepted: true,
+		},
+		{
+			label: 'another project',
+			targetAgentId: 'child-agent',
+			targetProjectId: 'p2',
+			staleField: undefined,
+			accepted: false,
+		},
+		{
+			label: 'changed Agent route',
+			targetAgentId: 'child-agent',
+			targetProjectId: 'p1',
+			staleField: 'agentId',
+			accepted: false,
+		},
+		{
+			label: 'changed project route',
+			targetAgentId: 'child-agent',
+			targetProjectId: 'p1',
+			staleField: 'projectId',
+			accepted: false,
+		},
+	] as const)(
+		'handles a session handoff for $label',
+		async ({ targetAgentId, targetProjectId, staleField, accepted }) => {
+			handoffMock.mockReturnValueOnce(true);
+			const wrapper = await renderView();
+			const editor = wrapper.findComponent({ name: 'AgentBuilderEditorColumn' });
+			/** SAFETY: The editor inherits the builder's Vue providers. */
+			const { provides } = editor.vm.$ as typeof editor.vm.$ & {
+				provides: Record<symbol, unknown>;
+			};
+			/** SAFETY: This key identifies the session Assistant capability supplied by the builder. */
+			const sessionAssistant = provides[AGENT_SESSION_ASSISTANT_KEY as symbol] as {
+				handoff: (params: AgentTestHandoffParams) => Promise<boolean>;
+			};
+			const params = {
+				projectId: targetProjectId,
+				agentId: targetAgentId,
+				threadId: 'failed-session',
+				agentName: 'Agent One',
+				sessionTitle: 'Failed order lookup',
+				executionId: 'failed-execution',
+				initialDraft: {
+					text: 'Fix this error: Service unavailable',
+					prefillType: 'handoff_agent_change_request',
+				},
+			} satisfies AgentTestHandoffParams;
+
+			const handoff = sessionAssistant.handoff(params);
+			if (staleField) routeParams[staleField] = 'changed-route';
+			expect(await handoff).toBe(accepted);
+			await flushPromises();
+
+			if (!accepted) {
+				expect(handoffMock).not.toHaveBeenCalled();
+				return;
+			}
+
+			expect(wrapper.find('[data-testid="agent-ai-dock"]').exists()).toBe(true);
+			expect(wrapper.findComponent({ name: 'InstanceAiChatPanel' }).exists()).toBe(true);
+			expect(handoffMock).toHaveBeenCalledExactlyOnceWith(
+				{
+					source: 'agent-preview',
+					agentId: targetAgentId,
+					threadId: 'failed-session',
+					agentName: 'Agent One',
+					sessionTitle: 'Failed order lookup',
+					executionId: 'failed-execution',
+				},
+				params.initialDraft,
+			);
+			expect(routerPush).not.toHaveBeenCalled();
+		},
+	);
 
 	it.each([
 		{ label: 'without execution context', event: undefined },
@@ -3511,6 +3604,36 @@ describe('AgentBuilderView — preview routing', () => {
 		await flushPromises();
 
 		expect(routerReplace).not.toHaveBeenCalled();
+		expect(preview.props('effectiveSessionId')).toBe(newSessionId);
+	});
+
+	it('removes a new session from the URL when its empty history loads before the URL update', async () => {
+		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		const wrapper = await renderView();
+		const preview = wrapper.findComponent({ name: 'AgentTestDock' });
+		routerReplace.mockClear();
+		const routeUpdate = Promise.withResolvers<void>();
+		routerReplace.mockImplementationOnce(async ({ query }: { query: Record<string, string> }) => {
+			await routeUpdate.promise;
+			Object.assign(routeQuery, query);
+		});
+
+		preview.vm.$emit('new-session');
+		await nextTick();
+		const newSessionId = preview.props('effectiveSessionId') as string;
+		(
+			wrapper.vm as unknown as {
+				onContinueLoaded: (event: { sessionId: string; count: number }) => void;
+			}
+		).onContinueLoaded({ sessionId: newSessionId, count: 0 });
+		await flushPromises();
+		expect(routerReplace).toHaveBeenCalledTimes(1);
+
+		routeUpdate.resolve();
+		await flushPromises();
+
+		expect(routerReplace).toHaveBeenCalledTimes(2);
+		expect(routerReplace.mock.lastCall?.[0]?.query).not.toHaveProperty('continueSessionId');
 		expect(preview.props('effectiveSessionId')).toBe(newSessionId);
 	});
 
@@ -8155,10 +8278,19 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 		wrapper.unmount();
 	});
 
-	it('runs in test mode with the Hold & Replay empty state and starter chips when the flag is on', async () => {
+	it('runs in test mode with the safe testing empty state and starter chips when the flag is on', async () => {
+		const sendPrompt = vi.fn();
 		const wrapper = await renderView({
 			seedStores: () => {
 				usePostHog().overrides = { [AGENT_SAFE_TESTING_FLAG]: { value: true } };
+			},
+			stubs: {
+				AgentTestDock: {
+					...commonStubs.AgentTestDock,
+					template:
+						'<aside data-testid="stub-agent-preview-dock"><slot name="empty-state" :send-prompt="sendPrompt" /></aside>',
+					setup: () => ({ sendPrompt }),
+				},
 			},
 		});
 
@@ -8178,7 +8310,9 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 		expect(firstChip).toBeDefined();
 		await firstChip.trigger('click');
 		await nextTick();
-		expect(dock.props('initialPrompt')).toBe(firstChip.text());
+		// Starters go through the host send, so the composer draft stays as it is.
+		expect(sendPrompt).toHaveBeenCalledExactlyOnceWith(firstChip.text());
+		expect(dock.props('initialPrompt')).toBeUndefined();
 		wrapper.unmount();
 	});
 
@@ -8350,8 +8484,9 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 		wrapper.unmount();
 	});
 
-	it('sends a starter prompt from the standalone preview page', async () => {
+	it('sends a starter prompt from the standalone preview page without the composer', async () => {
 		routeState.name = AGENT_PREVIEW_VIEW;
+		const sendHostMessage = vi.fn().mockResolvedValue('accepted');
 		const sendMessageFromOutside = vi.fn();
 		const wrapper = await renderView({
 			seedStores: () => {
@@ -8361,8 +8496,7 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 				AgentChatPanel: {
 					name: 'AgentChatPanel',
 					template: '<div><slot name="empty-state" /></div>',
-					emits: ['initial-consumed'],
-					methods: { sendMessageFromOutside },
+					methods: { sendHostMessage, sendMessageFromOutside },
 				},
 			},
 		});
@@ -8373,14 +8507,14 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 		await firstChip.trigger('click');
 		await flushPromises();
 
-		expect(page.props('initialPrompt')).toBe(firstChip.text());
-		expect(sendMessageFromOutside).toHaveBeenCalledExactlyOnceWith(firstChip.text());
-
-		// The panel accepts the message, so the same starter can be sent again.
-		wrapper.findComponent({ name: 'AgentChatPanel' }).vm.$emit('initial-consumed');
-		await nextTick();
-
+		// A host send leaves the user's composer draft alone.
+		expect(sendHostMessage).toHaveBeenCalledExactlyOnceWith(firstChip.text());
+		expect(sendMessageFromOutside).not.toHaveBeenCalled();
 		expect(page.props('initialPrompt')).toBeUndefined();
+
+		await firstChip.trigger('click');
+		await flushPromises();
+		expect(sendHostMessage).toHaveBeenCalledTimes(2);
 		wrapper.unmount();
 	});
 });

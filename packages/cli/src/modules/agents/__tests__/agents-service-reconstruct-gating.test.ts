@@ -37,6 +37,7 @@ import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/
 
 import type { AgentChatAttachmentService } from '../agent-chat-attachment.service';
 import type { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
+import { AgentGoalBasedFlagGate } from '../agent-goal-based-flag-gate';
 import { AgentPlanService } from '../agent-plan.service';
 import { AgentWakeService } from '../background/agent-wake.service';
 import { AgentBackgroundJobService } from '../background/agent-background-job.service';
@@ -534,6 +535,39 @@ describe('AgentRuntimeReconstructionService — workspace attachment', () => {
 			expect.arrayContaining(['find_file', 'search_text', 'read_file']),
 		);
 	});
+
+	it.each([
+		{ collectionsFlag: true, expectHint: true },
+		{ collectionsFlag: false, expectHint: false },
+	])(
+		'tells the knowledge tools about collections only while collections are on (flag: $collectionsFlag)',
+		async ({ collectionsFlag, expectHint }) => {
+			const knowledgeRetriever = mock<KnowledgeRetrievalService>();
+			const agentSandboxRuntimeService = mock<AgentSandboxRuntimeService>({
+				isEnabled: () => true,
+			});
+			const agentWorkspaceService = mock<AgentWorkspaceService>();
+			knowledgeRetriever.hasFiles.mockResolvedValue(true);
+			agentWorkspaceService.getAgentWorkspace.mockResolvedValue({
+				workspace: new Workspace({}),
+				handle: mock<AgentSandboxRuntime>(),
+			});
+			const service = makeReconstructionService({
+				agentSandboxRuntimeService,
+				knowledgeRetriever,
+				agentWorkspaceService,
+				knowledgeAvailabilityService: makeKnowledgeAvailabilityService({ collectionsFlag }),
+			});
+
+			await reconstructWithWorkspace(service);
+
+			const findFileTool = builtAgent.tool.mock.calls
+				.flatMap(([tools]) => (Array.isArray(tools) ? tools : [tools]))
+				.map((tool) => (tool as { build?: () => { name: string; description?: string } }).build?.())
+				.find((tool) => tool?.name === 'find_file');
+			expect(findFileTool?.description?.includes('knowledge collections')).toBe(expectHint);
+		},
+	);
 
 	it('keeps the workspace but skips knowledge tools when the knowledge module is inactive', async () => {
 		const knowledgeRetriever = mock<KnowledgeRetrievalService>();
@@ -1264,6 +1298,38 @@ describe('AgentRuntimeReconstructionService — plan tools gating', () => {
 		for (const name of planToolNames) expect(getInjectedToolNames()).not.toContain(name);
 		expect(builtAgent.contextCueProvider).not.toHaveBeenCalled();
 		expect(builtAgent.volatileInstructionsProvider).not.toHaveBeenCalled();
+	});
+
+	it('attaches plan tools and background jobs when the PostHog instance flag is true', async () => {
+		const { PostHogClient } = await import('@n8n/backend-services');
+		const { AGENTS_GOAL_BASED_RUNS_FLAG } = await import('@n8n/api-types');
+		const postHogClient = mock<InstanceType<typeof PostHogClient>>();
+		postHogClient.getFeatureFlagForInstance.mockResolvedValue(true);
+		const previousFlagService = Container.get(AgentGoalBasedFlagGate);
+		Container.set(
+			AgentGoalBasedFlagGate,
+			new AgentGoalBasedFlagGate(Container.get(AgentsConfig), postHogClient),
+		);
+
+		try {
+			Container.get(AgentsConfig).planToolsEnabled = false;
+			Container.get(AgentsConfig).backgroundTasksEnabled = false;
+
+			await makeReconstructionService().reconstructFromAgentEntity(
+				storedRunSource(makeAgentEntity()),
+				mock<CredentialProvider>(),
+				'production',
+			);
+
+			expect(postHogClient.getFeatureFlagForInstance).toHaveBeenCalledWith(
+				AGENTS_GOAL_BASED_RUNS_FLAG,
+			);
+			expect(getInjectedToolNames()).toEqual(expect.arrayContaining(planToolNames));
+			expect(getInjectedToolNames()).toContain('background_jobs');
+			expect(getInjectedToolNames()).not.toContain(WRITE_TODOS_TOOL_NAME);
+		} finally {
+			Container.set(AgentGoalBasedFlagGate, previousFlagService);
+		}
 	});
 
 	it.each([false, true])(

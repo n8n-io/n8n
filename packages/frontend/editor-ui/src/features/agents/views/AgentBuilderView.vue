@@ -49,6 +49,7 @@ import { ResponseError } from '@n8n/rest-api-client';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useAgentProjectBreadcrumb } from '@/features/agents/composables/useAgentProjectBreadcrumb';
+import { useAgentAttentionFlags } from '@/features/agents/composables/useAgentAttentionFlags';
 import { useDeviceSupport } from '@n8n/composables/useDeviceSupport';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
@@ -150,6 +151,7 @@ import {
 import {
 	AGENT_CONFIG_WRITE_KEY,
 	AGENT_BUILDER_STANDALONE_KEY,
+	AGENT_SESSION_ASSISTANT_KEY,
 	type AgentConfigWrite,
 } from '../components/agentBuilderInjectionKeys';
 import AgentBuilderChatMode from '../components/AgentBuilderChatMode.vue';
@@ -999,6 +1001,7 @@ const {
 	isDeletingSession,
 	setSessionInUrl,
 	clearContinueSessionParam,
+	waitForSessionInUrl,
 	onSessionPick,
 	onNewChat,
 	markSessionCreated,
@@ -1131,19 +1134,12 @@ const heldActionsState = useAgentHeldActions({
 	sessionId: effectiveSessionId,
 });
 
-function sendStarterPrompt(prompt: string) {
-	const target = { projectId: projectId.value, agentId: agentId.value };
-	taskPreviewPrompt.value = undefined;
-	void nextTick(() => {
-		if (isStaleAgentTarget(target.projectId, target.agentId)) return;
-		taskPreviewPrompt.value = prompt;
-	});
-}
-
 const previewDock = useTemplateRef<InstanceType<typeof AgentTestDock>>('previewDock');
 const executionsCount = computed(() => sessionsStore.threads.length);
+const { count: sessionErrorCount } = useAgentAttentionFlags(projectId, agentId);
 const { activeMainTab, mainTabOptions, executionsDescription } = useAgentBuilderMainTabs({
 	executionsCount,
+	failedSessionCount: sessionErrorCount,
 	routeBacked: computed(() => !isArtifactMode.value),
 });
 
@@ -2011,6 +2007,17 @@ const runConfigWrite: AgentConfigWrite = async (write) => {
 		}
 	}
 };
+provide(AGENT_SESSION_ASSISTANT_KEY, {
+	isAvailable: computed(() => !isArtifactMode.value && instanceAiReady.value),
+	async handoff(params) {
+		/** A child session can target a different Agent. The panel guards the current route. */
+		if (params.projectId !== projectId.value) return false;
+		return await handoffToAssistantPanel(
+			buildInstanceAiAgentPreviewHandoffContext(params),
+			params.initialDraft,
+		);
+	},
+});
 provide(AGENT_CONFIG_WRITE_KEY, runConfigWrite);
 
 async function flushAutosave(): Promise<AutosaveResult> {
@@ -2225,6 +2232,7 @@ async function refreshValidationBeforePublish(): Promise<boolean> {
 	const unpublishedWorkflows = unpublishedWorkflowTools(
 		configValidation.value.issues,
 		localConfig.value?.tools ?? [],
+		localConfig.value?.hitlConfigurations ?? [],
 	);
 
 	if (unpublishedWorkflows.length > 0) {
@@ -2303,6 +2311,7 @@ const caps = useAgentCapabilitiesActions({
 	beforeAgentMutation: flushAutosaveIgnoringResult,
 	refreshAgentAfterMutation: onConfigUpdated,
 	validationIssues: computed(() => configValidation.value?.issues ?? []),
+	canEditAgent: effectiveCanEditAgent,
 	scheduleConfigUpdate: onConfigFieldUpdate,
 	scheduleSkillSave: ({ skillId, skill, availableTo }) => {
 		// Acquire the write lock before persisting any change.
@@ -3480,9 +3489,11 @@ function onRemoveVectorStore(vectorStore: AgentJsonVectorStoreConfig) {
 	});
 }
 
-function onContinueLoaded({ sessionId, count }: AgentContinueLoadedEvent) {
+async function onContinueLoaded({ sessionId, count }: AgentContinueLoadedEvent) {
+	if (count !== 0) return;
+	// A new session loads no history, so this can run before its id is in the URL.
+	await waitForSessionInUrl();
 	if (
-		count === 0 &&
 		currentSessionIsEphemeral.value &&
 		sessionId === effectiveSessionId.value &&
 		sessionId === continueSessionId.value
@@ -3786,11 +3797,11 @@ useKeybindings({
 					@send-to-assistant="onSendPreviewToAssistant"
 					@initial-consumed="taskPreviewPrompt = undefined"
 				>
-					<template v-if="isSafeTestingEnabled" #empty-state>
+					<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt }">
 						<AgentTestRunEmptyState
 							:agent-config="localConfig"
 							:agent-name="localConfig?.name || agentName"
-							@select-prompt="sendStarterPrompt"
+							@select-prompt="sendPrompt"
 						/>
 					</template>
 					<template v-if="isSafeTestingEnabled" #after-reply="{ groupId, toolCalls, complete }">
@@ -3965,11 +3976,11 @@ useKeybindings({
 							@open-build="!isArtifactMode && setChatMode('build')"
 							@initial-consumed="taskPreviewPrompt = undefined"
 						>
-							<template v-if="isSafeTestingEnabled" #empty-state>
+							<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt }">
 								<AgentTestRunEmptyState
 									:agent-config="localConfig"
 									:agent-name="localConfig?.name || agentName"
-									@select-prompt="sendStarterPrompt"
+									@select-prompt="sendPrompt"
 								/>
 							</template>
 							<template v-if="isSafeTestingEnabled" #after-reply="{ groupId, toolCalls, complete }">
