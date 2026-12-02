@@ -203,7 +203,7 @@ describe('createNodeRequestGuard', () => {
 		});
 
 		it('goes to the simulator when a vendor host has no vendor for the path', async () => {
-			const options = { url: 'https://www.googleapis.com/drive/v3/files' };
+			const options = { url: 'https://www.googleapis.com/tasks/v1/users/@me/lists' };
 
 			const answer = await createNodeRequestGuard(scope)(options, httpNode);
 
