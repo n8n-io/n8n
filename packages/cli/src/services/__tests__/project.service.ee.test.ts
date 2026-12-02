@@ -1,4 +1,5 @@
-import type { OperationContext, TransactionRunner } from '@n8n/db';
+import type { AgentsConfig } from '@n8n/config';
+import type { OperationContext, ServiceAccountRepository, TransactionRunner } from '@n8n/db';
 import type { AgentProjectDeletionRepository } from '@/modules/agents/repositories/agent-project-deletion.repository';
 import type { AgentSessionStopService } from '@/modules/agents/agent-session-stop.service';
 import type { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
@@ -74,6 +75,7 @@ describe('ProjectService', () => {
 	const projectMutationHooks = mock<ProjectMutationHooksProxy>();
 	projectMutationHooks.beforeProjectDeleted.mockResolvedValue(async () => {});
 	const transactions = mock<TransactionRunner>();
+	const serviceAccountRepository = mock<ServiceAccountRepository>();
 	transactions.run.mockImplementation(async (ctx, fn) => await fn(ctx));
 	const projectService = new ProjectService(
 		sharedWorkflowRepository,
@@ -91,9 +93,10 @@ describe('ProjectService', () => {
 		userRepository,
 		roleRepository,
 		transactions,
-		mock(), // agentsConfig
+		mock<AgentsConfig>({ serviceAccountsEnabled: false }),
 		mock(), // serviceAccountProjects
 		projectMutationHooks,
+		serviceAccountRepository,
 	);
 
 	beforeEach(() => {
@@ -162,7 +165,11 @@ describe('ProjectService', () => {
 
 			const result = await projectService.getAccessibleProjectsAndCount(adminUser, options);
 
-			expect(projectRepository.findAllProjectsAndCount).toHaveBeenCalledWith(options);
+			// With both service account switches off, no personal project of an account shows.
+			expect(projectRepository.findAllProjectsAndCount).toHaveBeenCalledWith({
+				...options,
+				serviceAccountIds: [],
+			});
 			expect(result).toEqual({ projects: expected[0], count: expected[1] });
 		});
 
@@ -177,10 +184,10 @@ describe('ProjectService', () => {
 
 			const result = await projectService.getAccessibleProjectsAndCount(memberUser, options);
 
-			expect(projectRepository.getAccessibleProjectsAndCount).toHaveBeenCalledWith(
-				'member-user',
-				options,
-			);
+			expect(projectRepository.getAccessibleProjectsAndCount).toHaveBeenCalledWith('member-user', {
+				...options,
+				serviceAccountIds: [],
+			});
 			expect(result).toEqual({ projects: expected[0], count: expected[1] });
 		});
 	});
