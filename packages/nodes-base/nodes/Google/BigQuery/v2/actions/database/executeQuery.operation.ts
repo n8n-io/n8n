@@ -1,4 +1,4 @@
-import { DateTime } from 'luxon';
+import { DateTime, Duration, Interval } from 'luxon';
 import type {
 	IDataObject,
 	IExecuteFunctions,
@@ -25,33 +25,45 @@ interface IQueryParameterOptions {
 	namedParameters?: INamedQueryParameter[];
 }
 
-interface IToIsoLike {
-	toISO: () => string | null;
+const ISO_DATE_TIME_REGEX =
+	/^(\d{4}-\d{2}-\d{2})[Tt ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(?:[Zz]|[+-]\d{2}(?::?\d{2})?)?$/;
+const ISO_TIME_WITH_OFFSET_REGEX =
+	/^(\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(?:[Zz]|[+-]\d{2}(?::?\d{2})?)$/;
+
+function isValidJson(value: string): boolean {
+	try {
+		JSON.parse(value);
+		return true;
+	} catch {
+		return false;
+	}
 }
 
-function isToIsoLike(value: object): value is IToIsoLike {
-	return 'toISO' in value && typeof value.toISO === 'function';
+function toIsoString(value: object): string | null | undefined {
+	if (value instanceof Date) {
+		return Number.isNaN(value.getTime()) ? null : value.toISOString();
+	}
+	if (DateTime.isDateTime(value) || Duration.isDuration(value)) {
+		return value.toISO();
+	}
+	if (Interval.isInterval(value)) {
+		// cleanupParameterData turns start and end into strings, so toISO() fails
+		return value.isValid ? `${String(value.start)}/${String(value.end)}` : null;
+	}
+	return undefined;
 }
 
-function formatDateTimeForParameterType(
-	dateTime: DateTime,
-	parameterType: string,
-	fallback: string,
-): string {
-	if (!dateTime.isValid) {
-		return fallback;
+function trimIsoForParameterType(value: string, parameterType: string): string {
+	const dateTimeMatch = ISO_DATE_TIME_REGEX.exec(value);
+	if (dateTimeMatch) {
+		const [, date, time] = dateTimeMatch;
+		if (parameterType === 'DATE') return date;
+		if (parameterType === 'DATETIME') return `${date}T${time}`;
+		if (parameterType === 'TIME') return time;
+		return value;
 	}
-
-	switch (parameterType) {
-		case 'DATE':
-			return dateTime.toISODate();
-		case 'DATETIME':
-			return dateTime.toISO({ includeOffset: false });
-		case 'TIME':
-			return dateTime.toISOTime({ includeOffset: false });
-		default:
-			return dateTime.toISO();
-	}
+	const timeMatch = parameterType === 'TIME' ? ISO_TIME_WITH_OFFSET_REGEX.exec(value) : null;
+	return timeMatch ? timeMatch[1] : value;
 }
 
 function serializeQueryParameterValue(
@@ -63,47 +75,39 @@ function serializeQueryParameterValue(
 		return null;
 	}
 	if (typeof value === 'string') {
-		return value;
+		if (parameterType === 'JSON') {
+			return isValidJson(value) ? value : JSON.stringify(value);
+		}
+		return trimIsoForParameterType(value, parameterType);
 	}
-	if (value instanceof Date) {
-		return formatDateTimeForParameterType(
-			DateTime.fromJSDate(value, { zone: 'utc' }),
-			parameterType,
-			String(value),
-		);
+	if (typeof value !== 'object') {
+		return String(value);
+	}
+
+	const isoValue = toIsoString(value);
+	if (isoValue === null) {
+		return String(value);
+	}
+	if (isoValue !== undefined) {
+		return parameterType === 'JSON'
+			? JSON.stringify(isoValue)
+			: trimIsoForParameterType(isoValue, parameterType);
+	}
+	if (parameterType === 'JSON') {
+		return JSON.stringify(value) ?? null;
 	}
 	if (Buffer.isBuffer(value)) {
 		return value.toString('base64');
 	}
-	if (typeof value === 'object') {
-		if (isToIsoLike(value)) {
-			const isoValue = value.toISO();
-			if (typeof isoValue !== 'string') {
-				return String(value);
-			}
-			if (parameterType === 'DATE' || parameterType === 'DATETIME' || parameterType === 'TIME') {
-				const parsed = DateTime.fromISO(isoValue, { setZone: true });
-				if (parsed.isValid) {
-					return formatDateTimeForParameterType(parsed, parameterType, isoValue);
-				}
-			}
-			return isoValue;
-		}
-		if (parameterType === 'JSON') {
-			const serialized = JSON.stringify(value);
-			return serialized ?? null;
-		}
-		throw new NodeOperationError(
-			context.node,
-			`Array and struct values are not supported for parameter "${context.parameterName}" of type "${parameterType}"`,
-			{
-				description:
-					'Select type "JSON" to pass an object or array as a JSON parameter, or convert the value to a string.',
-				itemIndex: context.itemIndex,
-			},
-		);
-	}
-	return String(value);
+	throw new NodeOperationError(
+		context.node,
+		`Array and struct values are not supported for parameter "${context.parameterName}" of type "${parameterType}"`,
+		{
+			description:
+				'Select type "JSON" to pass an object or array as a JSON parameter, or convert the value to a string.',
+			itemIndex: context.itemIndex,
+		},
+	);
 }
 
 const properties: INodeProperties[] = [
@@ -419,8 +423,7 @@ export async function execute(this: IExecuteFunctions): Promise<INodeExecutionDa
 
 					body.queryParameters = namedParameters.map(({ name, value, type }) => {
 						const parameterName = name.trim();
-						const parameterType =
-							typeof type === 'string' && type.trim() !== '' ? type.trim().toUpperCase() : 'STRING';
+						const parameterType = type || 'STRING';
 
 						return {
 							name: parameterName,
