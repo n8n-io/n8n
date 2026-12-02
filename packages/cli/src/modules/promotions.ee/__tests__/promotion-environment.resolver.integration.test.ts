@@ -1,3 +1,4 @@
+import { onTestFinished } from 'vitest';
 import type { PromotionDirection, PromotionEnvironmentSettings } from '@n8n/api-types';
 import {
 	createTeamProject,
@@ -185,7 +186,13 @@ describe('PromotionEnvironmentResolver', () => {
 				const applyLinked = await createTeamProject('Billing', owner);
 				await linkRepository.linkProject(promoteLinked.id, projectPromote.id, 'promote');
 				await linkRepository.linkProject(applyLinked.id, projectApply.id, 'apply');
-				await Container.get(PromotionSettingsService).setProjectEnvironmentsEnabled(owner, enabled);
+				vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
+				onTestFinished(() => {
+					vi.unstubAllEnvs();
+				});
+				await Container.get(PromotionSettingsService).update(owner, {
+					projectEnvironments: enabled,
+				});
 
 				const outside = await resolver.findProjectIdsOutsideInstanceEnvironment('promote');
 

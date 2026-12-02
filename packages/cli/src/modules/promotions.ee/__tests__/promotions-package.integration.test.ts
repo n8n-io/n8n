@@ -5471,7 +5471,11 @@ describe('Promote with projects that have their own Promote environment', () => 
 		)?.target;
 		assert(ordersTarget);
 
-		await Container.get(PromotionSettingsService).setProjectEnvironmentsEnabled(owner, true);
+		vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+		await Container.get(PromotionSettingsService).update(owner, { projectEnvironments: true });
 		const { project: fresh } = await setupProjectWithWorkflows('Fresh', []);
 		const ownEnvironment = await createProjectEnvironment({
 			providerId: environments.promote.providerId,
@@ -5532,7 +5536,11 @@ describe('Promote with projects that have their own Promote environment', () => 
 		const { project: orders } = await setupProjectWithWorkflows('Orders', ['Process order']);
 		const { project: billing } = await setupProjectWithWorkflows('Billing', ['Send invoice']);
 		await service.promote(environments.promote.id, owner, { commitMessage: 'Baseline' });
-		await Container.get(PromotionSettingsService).setProjectEnvironmentsEnabled(owner, true);
+		vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+		await Container.get(PromotionSettingsService).update(owner, { projectEnvironments: true });
 		const ownEnvironment = await createProjectEnvironment({
 			providerId: environments.promote.providerId,
 			remoteUrl: remote.bareDir,
@@ -5563,7 +5571,11 @@ describe('Promote with projects that have their own Promote environment', () => 
 		const environments = await createInstanceEnvironments(remote.bareDir);
 		await service.clone(environments.promote.id, owner);
 		const { project: orders } = await setupProjectWithWorkflows('Orders', ['Process order']);
-		await Container.get(PromotionSettingsService).setProjectEnvironmentsEnabled(owner, enabled);
+		vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+		await Container.get(PromotionSettingsService).update(owner, { projectEnvironments: enabled });
 		const ownEnvironment = await createProjectEnvironment({
 			providerId: environments.promote.providerId,
 			remoteUrl: remote.bareDir,

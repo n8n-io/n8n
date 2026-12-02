@@ -1,3 +1,4 @@
+import { onTestFinished } from 'vitest';
 import type { PromotionResource } from '@n8n/api-types';
 import { createTeamProject, createWorkflow, mockInstance, testDb } from '@n8n/backend-test-utils';
 import type { Person } from '@n8n/db';
@@ -645,7 +646,11 @@ it('lists the resources of a project that moved to its own Promote environment a
 	const order = await createWorkflow({ name: 'Process order', nodes: [], connections: {} }, orders);
 	const baseline = await promote('Baseline');
 	await mergeOnHost(baseline.iid, baseline.commitSha);
-	await Container.get(PromotionSettingsService).setProjectEnvironmentsEnabled(owner, true);
+	vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
+	onTestFinished(() => {
+		vi.unstubAllEnvs();
+	});
+	await Container.get(PromotionSettingsService).update(owner, { projectEnvironments: true });
 	const ownEnvironment = await createProjectEnvironment({
 		providerId,
 		remoteUrl: remoteFolder,
