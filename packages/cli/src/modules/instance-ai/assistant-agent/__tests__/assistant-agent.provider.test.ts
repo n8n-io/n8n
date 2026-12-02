@@ -1,5 +1,9 @@
-import { ModelStreamStallError } from '@n8n/agents';
-import { ASSISTANT_TRACE_EVENT, ASSISTANT_WORKFLOWS_ARCHIVED_EVENT } from '@n8n/api-types';
+import { ModelStreamStallError, type Workspace } from '@n8n/agents';
+import {
+	ASSISTANT_TRACE_EVENT,
+	ASSISTANT_WORKFLOWS_ARCHIVED_EVENT,
+	type InstanceAiEvent,
+} from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { GlobalConfig } from '@n8n/config';
 import type { User, UserRepository } from '@n8n/db';
@@ -11,12 +15,15 @@ import { mock } from 'vitest-mock-extended';
 
 import type {
 	SystemAgentResumeTurn,
+	SystemAgentSandboxFiles,
 	SystemAgentStartTurn,
 } from '@/modules/agents/system-agents/system-agent.types';
+import type { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
 import type { TelemetryProxy } from '@n8n/backend-services';
 
 import type { InstanceAiCreditService } from '../../instance-ai-credit.service';
 import { InstanceAiErrorReporterService } from '../../instance-ai-error-reporter.service';
+import { buildThreadArtifactsBlock, buildThreadContextBlock } from '../../internal-messages';
 import type { InstanceAiSettingsService } from '../../instance-ai-settings.service';
 import type { InstanceAiAdapterService } from '../../instance-ai.adapter.service';
 import type { AssistantAgentFactory } from '../../turn-setup/assistant-agent.factory';
@@ -33,8 +40,10 @@ import { QuotaExhaustedStreamError } from '../../turn-setup/assistant-credits';
 import { AssistantTurnOverrides } from '../../turn-setup/assistant-turn-overrides';
 import { QUOTA_EXHAUSTED_USER_MESSAGE } from '../../user-facing-errors';
 import { AssistantAgentProvider, FILES_ONLY_MESSAGE } from '../assistant-agent.provider';
+import type { AssistantRunDebugService } from '../assistant-run-debug.service';
 import type { AssistantThreadTabsService } from '../assistant-thread-tabs.service';
 import type { AssistantTurnTrace, AssistantTurnTracer } from '../assistant-turn-trace';
+import type { AssistantClientRequest } from '../assistant-turn-options';
 import type {
 	AssistantSandboxLease,
 	AssistantSandboxWorkspaceSource,
@@ -81,7 +90,10 @@ function setup() {
 	} as unknown as AssistantTurnInput;
 	turnInput.buildInput.mockResolvedValue(input);
 	turnInput.onInputAccepted.mockResolvedValue(undefined);
-	const agent = { name: 'assistant' };
+	const agent = {
+		name: 'assistant',
+		snapshot: { model: { provider: 'anthropic', name: 'claude-sonnet' } },
+	};
 	const agentFactory = mock<AssistantAgentFactory>();
 	agentFactory.createAgent.mockResolvedValue(
 		agent as unknown as Awaited<ReturnType<AssistantAgentFactory['createAgent']>>,
@@ -100,6 +112,10 @@ function setup() {
 	// The real default, so that the tests see "no override" unless a test sets one.
 	const turnOverrides = new AssistantTurnOverrides();
 	const telemetry = mock<TelemetryProxy>();
+	const runDebug = mock<AssistantRunDebugService>();
+	runDebug.stepHooksForTurn.mockReturnValue(undefined);
+	const turnEvents = mock<SystemAgentTurnEventsService>();
+	turnEvents.readRecentHostEvents.mockResolvedValue([]);
 	const provider = new AssistantAgentProvider(
 		logger,
 		mock<GlobalConfig>({ ai: {} }),
@@ -116,12 +132,16 @@ function setup() {
 		userRepository,
 		turnOverrides,
 		telemetry,
+		runDebug,
+		turnEvents,
 	);
 	return {
+		turnEvents,
 		userRepository,
 		provider,
 		telemetry,
 		turnOverrides,
+		runDebug,
 		sentry,
 		errorReporter,
 		adapterService,
@@ -141,6 +161,19 @@ function setup() {
 	};
 }
 
+/** The sandbox files that a turn has when the sandbox files flag is on. */
+function turnSandboxFiles(
+	overrides: Partial<SystemAgentSandboxFiles> = {},
+): SystemAgentSandboxFiles {
+	return {
+		maxImportBytes: 200 * 1024 * 1024,
+		importFiles: vi.fn(),
+		storeOutput: vi.fn(),
+		listFiles: vi.fn(async () => []),
+		...overrides,
+	};
+}
+
 function startTurn(
 	overrides: Partial<SystemAgentStartTurn<AssistantSandboxLease>> = {},
 ): SystemAgentStartTurn<AssistantSandboxLease> {
@@ -151,6 +184,7 @@ function startTurn(
 		resourceId: 'system-chat:user-1',
 		abortSignal: new AbortController().signal,
 		emitHostEvent: vi.fn(),
+		emitTransientHostEvent: vi.fn(),
 		memory: mock<SystemAgentStartTurn['memory']>(),
 		checkpointStore: mock<SystemAgentStartTurn['checkpointStore']>(),
 		sessionGrants: mock<SystemAgentStartTurn['sessionGrants']>(),
@@ -180,23 +214,23 @@ function startTurn(
 }
 
 describe('AssistantAgentProvider', () => {
-	describe('authorize', () => {
+	describe('authorizeUser', () => {
 		it('requires the Assistant message scope and an enabled Assistant', async () => {
 			const { provider, settingsService } = setup();
 			vi.mocked(hasGlobalScope).mockReturnValue(true);
 
-			await expect(provider.authorize(user)).resolves.toBe(true);
+			await expect(provider.authorizeUser(user)).resolves.toBe(true);
 			expect(hasGlobalScope).toHaveBeenCalledWith(user, 'instanceAi:message');
 
 			settingsService.isAgentEnabled.mockReturnValue(false);
-			await expect(provider.authorize(user)).resolves.toBe(false);
+			await expect(provider.authorizeUser(user)).resolves.toBe(false);
 		});
 
 		it('refuses a user without the Assistant message scope', async () => {
 			const { provider } = setup();
 			vi.mocked(hasGlobalScope).mockReturnValue(false);
 
-			await expect(provider.authorize(user)).resolves.toBe(false);
+			await expect(provider.authorizeUser(user)).resolves.toBe(false);
 		});
 	});
 
@@ -217,6 +251,37 @@ describe('AssistantAgentProvider', () => {
 		});
 	});
 
+	describe('readMessageReferences', () => {
+		it('reads the resources that the stored model input of a user turn attached', () => {
+			const { provider } = setup();
+			const attachments = [
+				{ type: 'workflow' as const, id: 'wf-1', name: 'Uptime monitor' },
+				{ type: 'agent' as const, id: 'agent-1', name: 'Support agent', projectId: 'project-1' },
+			];
+			const threadContext = buildThreadContextBlock([
+				buildThreadArtifactsBlock(undefined, attachments),
+			]);
+
+			expect(
+				provider.readMessageReferences({
+					role: 'user',
+					content: [{ type: 'text', text: `${threadContext}\n\nCompare them` }],
+				}),
+			).toEqual(attachments);
+		});
+
+		it('reads nothing from a message without attached resources', () => {
+			const { provider } = setup();
+
+			expect(
+				provider.readMessageReferences({
+					role: 'user',
+					content: [{ type: 'text', text: 'Compare them' }],
+				}),
+			).toEqual([]);
+		});
+	});
+
 	it('turns a card confirmation into the resume data of the tool', () => {
 		const { provider } = setup();
 
@@ -224,6 +289,37 @@ describe('AssistantAgentProvider', () => {
 			approved: true,
 		});
 		expect(provider.normalizeResumeData({ other: 'shape' })).toEqual({ other: 'shape' });
+	});
+
+	it('tracks a user stop on the Agents runtime', () => {
+		const { provider, telemetry } = setup();
+
+		provider.onUserStoppedTurn({ agentId: 'assistant', threadId: 'thread-1', userId: 'user-1' });
+
+		expect(telemetry.track).toHaveBeenCalledWith(TELEMETRY_EVENT.INSTANCE_AI.USER_STOPPED_RUN, {
+			user_id: 'user-1',
+			thread_id: 'thread-1',
+			runtime: 'agents',
+		});
+	});
+
+	it('sends the run end when a stop cancels a run that waits on a card', () => {
+		const { provider, telemetry } = setup();
+
+		void provider.onUserStoppedTurn({
+			agentId: 'assistant',
+			threadId: 'thread-1',
+			userId: 'user-1',
+			suspendedHostMetadata: { assistantTurn: { runId: 'run-1', messageGroupId: 'mg-1' } },
+		});
+
+		expect(telemetry.track).toHaveBeenLastCalledWith('instance_ai_run_finished', {
+			thread_id: 'thread-1',
+			run_id: 'run-1',
+			runtime: 'agents',
+			user_id: 'user-1',
+			status: 'cancelled',
+		});
 	});
 
 	describe('onBeforeThreadDeletion', () => {
@@ -312,6 +408,62 @@ describe('AssistantAgentProvider', () => {
 				id: 'wf-1',
 				name: 'Digest',
 			});
+		});
+
+		it('reads back the setup checklists of earlier turns under the ones of this turn', async () => {
+			const { provider, turnEnvironment, turnEvents } = setup();
+			const slack = {
+				id: 'wf-1:credential:slackApi',
+				kind: 'credential',
+				credentialType: 'slackApi',
+			};
+			turnEvents.readRecentHostEvents.mockResolvedValue([
+				{ workflowId: 'wf-1', items: [] },
+				{ workflowId: 'wf-2', items: [] },
+			]);
+			await provider.prepareTurn(startTurn());
+
+			const runtime: AssistantTurnRuntime = turnEnvironment.create.mock.calls[0][1];
+			runtime.eventBus.publish('thread-1', {
+				type: 'setup-items',
+				runId: 'run-1',
+				agentId: 'agent-1',
+				payload: { workflowId: 'wf-1', items: [slack] },
+			} as InstanceAiEvent);
+
+			await expect(runtime.readSetupItemsSnapshots()).resolves.toEqual([
+				{ workflowId: 'wf-2', items: [] },
+				{ workflowId: 'wf-1', items: [slack] },
+			]);
+			expect(turnEvents.readRecentHostEvents).toHaveBeenCalledWith(
+				'assistant',
+				user,
+				'thread-1',
+				'setup-items',
+				20,
+			);
+		});
+
+		it('reads back the checklists of this turn when earlier turns cannot be read', async () => {
+			const { provider, turnEnvironment, turnEvents, logger } = setup();
+			turnEvents.readRecentHostEvents.mockRejectedValue(new Error('db down'));
+			await provider.prepareTurn(startTurn());
+
+			const runtime: AssistantTurnRuntime = turnEnvironment.create.mock.calls[0][1];
+			runtime.eventBus.publish('thread-1', {
+				type: 'setup-items',
+				runId: 'run-1',
+				agentId: 'agent-1',
+				payload: { workflowId: 'wf-1', items: [] },
+			} as InstanceAiEvent);
+
+			await expect(runtime.readSetupItemsSnapshots()).resolves.toEqual([
+				{ workflowId: 'wf-1', items: [] },
+			]);
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Failed to read the setup checklists of earlier turns',
+				{ threadId: 'thread-1', error: 'db down' },
+			);
 		});
 
 		it('logs and continues when the artifact tab cannot be stored', async () => {
@@ -439,6 +591,7 @@ describe('AssistantAgentProvider', () => {
 				fileName: 'notes.csv',
 				mimeType: 'text/csv',
 				sizeBytes: 3,
+				hasContent: vi.fn(async () => true),
 				readContent: vi.fn(async () => Buffer.from('a,b')),
 			};
 			const turn = startTurn({
@@ -464,6 +617,125 @@ describe('AssistantAgentProvider', () => {
 			expect(handle.input).toBe('Build a digest');
 		});
 
+		it('lets the Assistant import files into its sandbox only when the turn has sandbox files', async () => {
+			const off = setup();
+			await off.provider.prepareTurn(startTurn());
+			expect(off.environment.context.sandboxFiles).toBeUndefined();
+
+			const on = setup();
+			const sandboxWorkspace = { id: 'workspace-1' };
+			on.environment.context.workspace = sandboxWorkspace as never;
+			const imported = [
+				{
+					fileId: 'f1',
+					fileName: 'a.csv',
+					mimeType: 'text/csv',
+					sizeBytes: 1,
+					path: 'inputs/a.csv',
+				},
+			];
+			const importFiles = vi.fn(async () => imported);
+			await on.provider.prepareTurn(startTurn({ sandboxFiles: turnSandboxFiles({ importFiles }) }));
+			const { sandboxFiles } = on.environment.context;
+			expect(sandboxFiles?.maxImportBytes).toBe(200 * 1024 * 1024);
+			// The Assistant gives the files only. The host adds the sandbox of the turn.
+			const abortSignal = new AbortController().signal;
+			await expect(sandboxFiles?.importFiles({ 'a.csv': 'f1' }, abortSignal)).resolves.toEqual(
+				imported,
+			);
+			expect(importFiles).toHaveBeenCalledWith(sandboxWorkspace, { 'a.csv': 'f1' }, abortSignal);
+		});
+
+		it('tells the model that a conversation without a sandbox cannot import files', async () => {
+			const { provider, environment } = setup();
+			const importFiles = vi.fn();
+			await provider.prepareTurn(startTurn({ sandboxFiles: turnSandboxFiles({ importFiles }) }));
+
+			await expect(
+				environment.context.sandboxFiles?.importFiles({ 'a.csv': 'f1' }),
+			).rejects.toThrow('This conversation has no sandbox');
+			expect(importFiles).not.toHaveBeenCalled();
+		});
+
+		it('lists the files of the thread for the model only when the sandbox files flag is on', async () => {
+			const off = setup();
+			await off.provider.prepareTurn(startTurn());
+			expect(off.environment.context.storedFiles?.list).toBeUndefined();
+
+			const on = setup();
+			const files = [
+				{
+					fileId: 'out-1',
+					fileName: 'report.csv',
+					mimeType: 'text/csv',
+					sizeBytes: 3,
+					origin: 'sandbox' as const,
+					createdAt: '2026-11-18T10:00:00.000Z',
+				},
+			];
+			await on.provider.prepareTurn(
+				startTurn({ sandboxFiles: turnSandboxFiles({ listFiles: vi.fn(async () => files) }) }),
+			);
+
+			await expect(on.environment.context.storedFiles?.list?.()).resolves.toEqual(files);
+		});
+
+		it.each([
+			['anthropic', 'image/png', true],
+			['anthropic', 'application/pdf', true],
+			['anthropic', 'image/svg+xml', false],
+			['xai', 'image/png', false],
+			['xai', 'application/pdf', false],
+		])('with a %s model, lets the model view %s: %s', async (modelProvider, mimeType, viewable) => {
+			const { provider, environment, agent } = setup();
+			// The provider of the built agent decides, as for the file store of the runtime.
+			agent.snapshot.model.provider = modelProvider;
+
+			await provider.prepareTurn(startTurn());
+
+			expect(environment.context.storedFiles?.canView?.(mimeType)).toBe(viewable);
+		});
+
+		describe('storing a file of outputs/', () => {
+			async function prepareWithSandbox(workspace?: Workspace) {
+				const context = setup();
+				context.environment.context.workspace = workspace;
+				const turnStoreOutput = vi.fn(async () => ({
+					fileId: 'file-1',
+					fileName: 'report.csv',
+					mimeType: 'text/csv',
+					sizeBytes: 3,
+				}));
+				await context.provider.prepareTurn(
+					startTurn({ sandboxFiles: turnSandboxFiles({ storeOutput: turnStoreOutput }) }),
+				);
+				const sandboxFiles = context.environment.context.sandboxFiles;
+				if (!sandboxFiles) throw new Error('expected the sandbox files of the turn');
+				return { turnStoreOutput, storeOutput: sandboxFiles.storeOutput };
+			}
+
+			it('stores the file of the turn sandbox through the turn', async () => {
+				const workspace = mock<Workspace>();
+				const { turnStoreOutput, storeOutput } = await prepareWithSandbox(workspace);
+				const abortSignal = new AbortController().signal;
+
+				await expect(storeOutput('report.csv', abortSignal)).resolves.toEqual({
+					fileId: 'file-1',
+					fileName: 'report.csv',
+					mimeType: 'text/csv',
+					sizeBytes: 3,
+				});
+				expect(turnStoreOutput).toHaveBeenCalledWith(workspace, 'report.csv', abortSignal);
+			});
+
+			it('refuses to store a file when the conversation has no sandbox', async () => {
+				const { turnStoreOutput, storeOutput } = await prepareWithSandbox();
+
+				await expect(storeOutput('report.csv')).rejects.toThrow(UserError);
+				expect(turnStoreOutput).not.toHaveBeenCalled();
+			});
+		});
+
 		it('asks the model to inspect the files of a message without text', async () => {
 			const { provider, turnInput } = setup();
 			const ref = { id: 'att-1', fileName: 'notes.csv', mimeType: 'text/csv', sizeBytes: 3 };
@@ -484,6 +756,7 @@ describe('AssistantAgentProvider', () => {
 				fileName: 'notes.csv',
 				mimeType: 'text/csv',
 				sizeBytes: 3,
+				hasContent: vi.fn(async () => true),
 				readContent: vi.fn(async () => Buffer.from('a,b')),
 			};
 			const turn: SystemAgentResumeTurn<AssistantSandboxLease> = {
@@ -493,6 +766,7 @@ describe('AssistantAgentProvider', () => {
 				resourceId: start.resourceId,
 				abortSignal: start.abortSignal,
 				emitHostEvent: start.emitHostEvent,
+				emitTransientHostEvent: start.emitTransientHostEvent,
 				memory: start.memory,
 				checkpointStore: start.checkpointStore,
 				sessionGrants: start.sessionGrants,
@@ -510,40 +784,57 @@ describe('AssistantAgentProvider', () => {
 			expect(turn.readFile).toHaveBeenCalledWith('att-1');
 		});
 
-		describe('attached agent', () => {
-			type ThreadPatchArgs = {
-				threadId: string;
-				update: (current: {
-					id: string;
-					metadata?: Record<string, unknown>;
-				}) => { metadata?: Record<string, unknown> } | null | undefined;
-			};
+		type ThreadPatchArgs = {
+			threadId: string;
+			update: (current: {
+				id: string;
+				metadata?: Record<string, unknown>;
+			}) => { metadata?: Record<string, unknown> } | null | undefined;
+		};
 
-			/** A turn whose memory behaves like `N8nMemory`: a patch replaces the metadata,
-			 *  and it returns `null` when the thread row does not exist yet. */
+		/** A turn whose memory behaves like `N8nMemory`: a patch replaces the metadata,
+		 *  and it returns `null` when the thread row does not exist yet. */
+		function turnWithMetadata(
+			request: AssistantClientRequest,
+			metadata: Record<string, unknown> | undefined,
+		) {
+			const memory = mock<SystemAgentStartTurn['memory']>();
+			const written: { metadata?: Record<string, unknown> } = {};
+			const patchThread = vi.fn(async ({ threadId, update }: ThreadPatchArgs) => {
+				if (!metadata) return null;
+				const patch = update({ id: threadId, metadata: { ...metadata } });
+				if (patch?.metadata) written.metadata = patch.metadata;
+				return { id: threadId, metadata: written.metadata ?? metadata };
+			});
+			Object.assign(memory, { patchThread });
+			const base = startTurn();
+			const turn = startTurn({ memory, options: { ...base.options, request } });
+			return { turn, written };
+		}
+
+		describe('agent subject', () => {
 			function agentTurn(
 				agent: Record<string, unknown>,
 				metadata: Record<string, unknown> | undefined = undefined,
 			) {
-				const memory = mock<SystemAgentStartTurn['memory']>();
-				const written: { metadata?: Record<string, unknown> } = {};
-				const patchThread = vi.fn(async ({ threadId, update }: ThreadPatchArgs) => {
-					if (!metadata) return null;
-					const patch = update({ id: threadId, metadata: { ...metadata } });
-					if (patch?.metadata) written.metadata = patch.metadata;
-					return { id: threadId, metadata: written.metadata ?? metadata };
-				});
-				Object.assign(memory, { patchThread });
-				const base = startTurn();
-				const turn = startTurn({
-					memory,
-					options: {
-						...base.options,
-						request: { attachments: [{ type: 'agent', projectId: 'project-1', ...agent }] },
-					},
-				});
-				return { turn, written };
+				return turnWithMetadata(
+					{ subject: { type: 'agent', projectId: 'project-1', ...agent } as never },
+					metadata,
+				);
 			}
+
+			it('does not bind an agent that is only attached to the message', async () => {
+				const { provider } = setup();
+				const { turn, written } = turnWithMetadata(
+					{ attachments: [{ type: 'agent', id: 'agent-1', projectId: 'project-1' }] },
+					{ emoji: '🤖' },
+				);
+
+				await provider.prepareTurn(turn);
+
+				expect(written.metadata).toBeUndefined();
+				expect(turn.memory.saveThread).not.toHaveBeenCalled();
+			});
 
 			it('binds a saved agent to a new thread', async () => {
 				const { provider } = setup();
@@ -619,6 +910,78 @@ describe('AssistantAgentProvider', () => {
 			])('keeps the thread metadata when %s', async (_case, agent, metadata) => {
 				const { provider } = setup();
 				const { turn, written } = agentTurn(agent, metadata);
+
+				await provider.prepareTurn(turn);
+
+				expect(written.metadata).toBeUndefined();
+				expect(turn.memory.saveThread).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('thread subject', () => {
+			const APP_ID = '0190a5d2-6f4b-7c3e-8a1d-2b3c4d5e6f70';
+
+			function appTurn(
+				app: Record<string, unknown>,
+				metadata: Record<string, unknown> | undefined = undefined,
+			) {
+				return turnWithMetadata(
+					{ subject: { type: 'app', id: APP_ID, projectId: 'project-1', ...app } as never },
+					metadata,
+				);
+			}
+
+			it('binds a saved app to a new thread', async () => {
+				const { provider } = setup();
+				const { turn } = appTurn({ name: 'Inventory' });
+
+				await provider.prepareTurn(turn);
+
+				expect(turn.memory.saveThread).toHaveBeenCalledWith({
+					id: 'thread-1',
+					resourceId: 'system-chat:user-1',
+					metadata: {
+						instanceAiAppTargets: [{ appId: APP_ID, projectId: 'project-1', name: 'Inventory' }],
+					},
+				});
+			});
+
+			it('marks a pending app, so the first build creates it under its id', async () => {
+				const { provider } = setup();
+				const { turn, written } = appTurn({ pending: true }, { emoji: '🧩' });
+
+				await provider.prepareTurn(turn);
+
+				expect(written.metadata).toEqual({
+					emoji: '🧩',
+					instanceAiPendingAppTarget: { appId: APP_ID, projectId: 'project-1' },
+				});
+				expect(turn.memory.saveThread).not.toHaveBeenCalled();
+			});
+
+			it('binds an app next to the agent of the thread', async () => {
+				const { provider } = setup();
+				const agentTarget = { agentId: 'agent-1', projectId: 'project-1' };
+				const { turn, written } = appTurn({}, { instanceAiAgentBuilderTarget: agentTarget });
+
+				await provider.prepareTurn(turn);
+
+				expect(written.metadata).toEqual({
+					instanceAiAgentBuilderTarget: agentTarget,
+					instanceAiAppTargets: [{ appId: APP_ID, projectId: 'project-1' }],
+				});
+			});
+
+			it.each([
+				[
+					'the thread already has the app',
+					{},
+					{ instanceAiAppTargets: [{ appId: APP_ID, projectId: 'project-1' }] },
+				],
+				['the app is in another project', { projectId: 'project-2' }, undefined],
+			])('keeps the thread metadata when %s', async (_case, app, metadata) => {
+				const { provider } = setup();
+				const { turn, written } = appTurn(app, metadata);
 
 				await provider.prepareTurn(turn);
 
@@ -705,6 +1068,144 @@ describe('AssistantAgentProvider', () => {
 			);
 		});
 
+		describe('settled turn telemetry', () => {
+			const scope = { thread_id: 'thread-1', runtime: 'agents' };
+			const text = (delta: string) => ({ type: 'text-delta', delta }) as never;
+
+			it('sends the reply and the run events of a completed turn', async () => {
+				const { provider, telemetry } = setup();
+
+				const handle = await provider.prepareTurn(startTurn());
+				handle.onChunk?.(text('Your digest '));
+				handle.onChunk?.(text('is ready.'));
+				await handle.onSettled?.({ executionId: 'exec-1', status: 'completed' });
+
+				expect(telemetry.track.mock.calls).toEqual([
+					['Builder sent message', { ...scope, message: 'Your digest is ready.' }],
+					['Builder satisfied user intent', scope],
+					[
+						'instance_ai_run_finished',
+						{
+							...scope,
+							run_id: 'run-1',
+							model_id: 'anthropic/claude-sonnet',
+							status: 'completed',
+							user_id: user.id,
+						},
+					],
+				]);
+			});
+
+			it('sends only the text before the card of a suspended turn', async () => {
+				const { provider, telemetry } = setup();
+
+				const handle = await provider.prepareTurn(startTurn());
+				handle.onChunk?.(text('One question first.'));
+				await handle.onSettled?.({ executionId: 'exec-1', status: 'suspended' });
+
+				expect(telemetry.track.mock.calls).toEqual([
+					[
+						'Builder sent message',
+						{ ...scope, message: 'One question first.', is_intermediate: true },
+					],
+				]);
+			});
+
+			it('sends only the run end of a cancelled turn, with the prompt version of the turn', async () => {
+				const { provider, telemetry, environment } = setup();
+				Object.assign(environment.orchestrationContext, {
+					promptConfiguration: { version: 'concise@1' },
+				});
+
+				const handle = await provider.prepareTurn(startTurn());
+				await handle.onSettled?.({ executionId: 'exec-1', status: 'cancelled' });
+
+				expect(telemetry.track.mock.calls).toEqual([
+					[
+						'instance_ai_run_finished',
+						expect.objectContaining({ ...scope, status: 'cancelled', prompt_version: 'concise@1' }),
+					],
+				]);
+			});
+
+			it('sends the run end of a turn that fails before it starts', async () => {
+				const { provider, telemetry, turnEnvironment } = setup();
+				turnEnvironment.create.mockRejectedValue(new Error('No sandbox'));
+				const run = { ...scope, run_id: 'run-1', user_id: user.id };
+
+				await expect(provider.prepareTurn(startTurn())).rejects.toThrow('No sandbox');
+
+				expect(telemetry.track.mock.calls).toEqual([
+					['instance_ai_run_finished', { ...run, status: 'error' }],
+					[
+						'Builder generation errored',
+						{ ...run, error_message: 'No sandbox', error_source: 'exception' },
+					],
+				]);
+			});
+
+			it.each([
+				['stream', true],
+				['exception', false],
+			] as const)('sends the error of a turn that errored (%s)', async (source, inStream) => {
+				const { provider, telemetry } = setup();
+				const error = new Error('Model overloaded');
+				const run = {
+					...scope,
+					run_id: 'run-1',
+					model_id: 'anthropic/claude-sonnet',
+					user_id: user.id,
+				};
+
+				const handle = await provider.prepareTurn(startTurn());
+				if (inStream) handle.onChunk?.({ type: 'error', error } as never);
+				await handle.onSettled?.({ executionId: 'exec-1', status: 'errored', error });
+
+				expect(telemetry.track.mock.calls).toEqual([
+					['instance_ai_run_finished', { ...run, status: 'error' }],
+					[
+						'Builder generation errored',
+						{ ...run, error_message: 'Model overloaded', error_source: source },
+					],
+				]);
+			});
+
+			it('sends the preferences that the turn put into the conversation', async () => {
+				const { provider, telemetry, input } = setup();
+				input.aiPreferencesTurn = {
+					block: '<preferences />',
+					payload: {
+						preferences: [{ id: 'pref-1', scope: 'user' }],
+						renderedLength: 15,
+						injectedThisTurn: true,
+					} as NonNullable<AssistantTurnInput['aiPreferencesTurn']>['payload'],
+				};
+
+				const handle = await provider.prepareTurn(startTurn());
+				handle.onChunk?.({
+					type: 'finish',
+					finishReason: 'stop',
+					usage: { promptTokens: 100, completionTokens: 20, totalTokens: 120 },
+				} as never);
+				await handle.onSettled?.({ executionId: 'exec-1', status: 'suspended' });
+
+				expect(telemetry.track.mock.calls).toEqual([
+					[
+						TELEMETRY_EVENT.CONTEXT.PREFERENCES_APPLIED_TO_TURN,
+						expect.objectContaining({
+							...scope,
+							user_id: user.id,
+							run_id: 'run-1',
+							count: 1,
+							preference_ids: ['pref-1'],
+							turn_latency_ms: expect.any(Number),
+							turn_token_count: 100,
+						}),
+					],
+				]);
+			});
+		});
+
 		describe('"Builder asked for input" telemetry', () => {
 			function card(requestId: string, extra: Record<string, unknown> = {}) {
 				return { requestId, message: 'Delete the workflow?', severity: 'destructive', ...extra };
@@ -732,6 +1233,7 @@ describe('AssistantAgentProvider', () => {
 					resourceId: start.resourceId,
 					abortSignal: start.abortSignal,
 					emitHostEvent: start.emitHostEvent,
+					emitTransientHostEvent: start.emitTransientHostEvent,
 					memory: start.memory,
 					checkpointStore,
 					sessionGrants: start.sessionGrants,
@@ -842,6 +1344,104 @@ describe('AssistantAgentProvider', () => {
 					TELEMETRY_EVENT.INSTANCE_AI.BUILDER_ASKED_FOR_INPUT,
 					expect.objectContaining({ approval_mode: 'auto' }),
 				);
+			});
+		});
+
+		describe('instance context turn telemetry', () => {
+			const injection = { state: 'absent', reason: 'disabled' } as const;
+
+			function contextRows(telemetry: ReturnType<typeof setup>['telemetry']) {
+				return telemetry.track.mock.calls
+					.filter(
+						([event]) => (event as unknown) === TELEMETRY_EVENT.INSTANCE_AI.INSTANCE_CONTEXT_TURN,
+					)
+					.map(([, properties]) => properties);
+			}
+
+			function resumeOf(
+				start: SystemAgentStartTurn<AssistantSandboxLease>,
+			): SystemAgentResumeTurn<AssistantSandboxLease> {
+				return {
+					type: 'resume',
+					user,
+					thread,
+					resourceId: start.resourceId,
+					abortSignal: start.abortSignal,
+					emitHostEvent: start.emitHostEvent,
+					emitTransientHostEvent: start.emitTransientHostEvent,
+					memory: start.memory,
+					checkpointStore: start.checkpointStore,
+					sessionGrants: start.sessionGrants,
+					readFile: vi.fn(async () => undefined),
+					runId: 'agent-run-1',
+					toolCallId: 'tc-1',
+					checkpointHostMetadata: { assistantTurn: { runId: 'run-1', messageGroupId: 'mg-1' } },
+					openSuspensions: [{ toolCallId: 'tc-1', toolName: 'ask-user', suspendPayload: {} }],
+					resumeData: { approved: true },
+				};
+			}
+
+			it('reports each segment of a suspended turn with the Agents runtime', async () => {
+				const { provider, telemetry, turnInput, input, environment } = setup();
+				environment.instanceContextEnabled = false;
+				environment.nodeUsageEnabled = true;
+				turnInput.buildInput.mockImplementation(async (_environment, _runtime, params) => {
+					params.onInstanceContextInjection?.(injection);
+					return input;
+				});
+				const start = startTurn({ memory: createMemory() });
+
+				const startHandle = await provider.prepareTurn(start);
+				startHandle.onChunk?.({
+					type: 'tool-call',
+					toolCallId: 'tc-1',
+					toolName: 'ask-user',
+					input: {},
+				});
+				startHandle.onChunk?.({
+					type: 'finish',
+					finishReason: 'tool-calls',
+					model: 'anthropic/claude-sonnet',
+					usage: { promptTokens: 10, completionTokens: 2, totalTokens: 12 },
+				});
+				await startHandle.onSettled?.({ executionId: 'exec-1', status: 'suspended' });
+
+				const resumeHandle = await provider.prepareTurn(resumeOf(start));
+				await resumeHandle.onSettled?.({ executionId: 'exec-2', status: 'completed' });
+
+				const rows = contextRows(telemetry);
+				for (const row of rows) {
+					expect(
+						TELEMETRY_EVENT.INSTANCE_AI.INSTANCE_CONTEXT_TURN.getValidationError(row),
+					).toBeNull();
+				}
+				expect(rows).toEqual([
+					expect.objectContaining({
+						runtime: 'agents',
+						run_id: 'run-1',
+						segment: 'suspended',
+						status: 'suspended',
+						instance_context_enabled: false,
+						node_usage_enabled: true,
+						block_state: 'absent',
+						tool_calls: 1,
+						turn_total_tokens: 12,
+						hub_skill_snapshot_sequence: 1,
+					}),
+					expect.objectContaining({
+						runtime: 'agents',
+						run_id: 'run-1',
+						segment: 'resumed',
+						status: 'completed',
+						instance_context_enabled: false,
+						node_usage_enabled: true,
+						block_state: 'absent',
+						tool_calls: 0,
+						hub_skill_snapshot_sequence: 2,
+					}),
+				]);
+				const stored = await start.memory.getThread('thread-1');
+				expect(stored?.metadata).not.toHaveProperty('assistantSuspendedContextTurn');
 			});
 		});
 
@@ -1118,6 +1718,7 @@ describe('AssistantAgentProvider', () => {
 				resourceId: start.resourceId,
 				abortSignal: start.abortSignal,
 				emitHostEvent: start.emitHostEvent,
+				emitTransientHostEvent: start.emitTransientHostEvent,
 				memory: start.memory,
 				checkpointStore: start.checkpointStore,
 				sessionGrants: start.sessionGrants,
@@ -1267,6 +1868,7 @@ describe('AssistantAgentProvider', () => {
 					resourceId: start.resourceId,
 					abortSignal: start.abortSignal,
 					emitHostEvent: start.emitHostEvent,
+					emitTransientHostEvent: start.emitTransientHostEvent,
 					memory: start.memory,
 					checkpointStore: start.checkpointStore,
 					sessionGrants: start.sessionGrants,
@@ -1380,6 +1982,7 @@ describe('AssistantAgentProvider', () => {
 						resourceId: start.resourceId,
 						abortSignal: start.abortSignal,
 						emitHostEvent: start.emitHostEvent,
+						emitTransientHostEvent: start.emitTransientHostEvent,
 						memory: start.memory,
 						checkpointStore: start.checkpointStore,
 						sessionGrants: start.sessionGrants,

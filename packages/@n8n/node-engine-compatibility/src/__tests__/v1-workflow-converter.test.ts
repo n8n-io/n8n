@@ -82,6 +82,37 @@ describe('V1WorkflowConverter', () => {
 		expect(graph.nodes.map(({ name }) => name)).toEqual([manualTrigger.name, 'A', 'B', 'C']);
 	});
 
+	describe('idempotent nodes', () => {
+		const twoNodes = workflow({
+			nodes: [manualTrigger, node('a-uuid', 'A'), node('b-uuid', 'B')],
+			connections: {
+				[manualTrigger.name]: { main: [[main('A')]] },
+				A: { main: [[main('B')]] },
+			},
+		});
+
+		it('writes the flag on each node that the caller reports as idempotent', () => {
+			const graph = converter.convert(twoNodes, undefined, {
+				isIdempotent: ({ name }) => name === 'A',
+			});
+
+			expect(graph.nodes.find(({ name }) => name === 'A')).toMatchObject({ idempotent: true });
+			expect(graph.nodes.find(({ name }) => name === 'B')).not.toHaveProperty('idempotent');
+		});
+
+		it('writes no flag when the caller gives no answer', () => {
+			const graph = converter.convert(twoNodes);
+
+			for (const graphNode of graph.nodes) expect(graphNode).not.toHaveProperty('idempotent');
+		});
+
+		it('does not ask about the trigger, which the engine never runs', () => {
+			const graph = converter.convert(twoNodes, undefined, { isIdempotent: () => true });
+
+			expect(graph.nodes.find(({ type }) => type === 'trigger')).not.toHaveProperty('idempotent');
+		});
+	});
+
 	describe('trigger nodes', () => {
 		const trigger = (id: string, name: string, type: string, extra: Partial<INode> = {}): INode =>
 			node(id, name, { type, ...extra });
@@ -423,6 +454,48 @@ describe('V1WorkflowConverter', () => {
 					workflow({
 						nodes: [manualTrigger, { ...mergeNode({ mode: "={{ 'append' }}" }), typeVersion: 1 }],
 						connections: toMerge,
+					}),
+				),
+			).not.toThrow();
+		});
+
+		const toNoOp = { 'When clicking Execute': { main: [[main('No Operation')]] } };
+		const convertNoOp = (extra: Partial<INode>) => () =>
+			converter.convert(
+				workflow({
+					nodes: [manualTrigger, node('noop-uuid', 'No Operation', extra)],
+					connections: toNoOp,
+				}),
+			);
+
+		it.each<{ setting: string; extra: Partial<INode>; error: string }>([
+			{ setting: 'Retry On Fail', extra: { retryOnFail: true }, error: 'Retry On Fail' },
+			{
+				setting: 'Always Output Data',
+				extra: { alwaysOutputData: true },
+				error: 'Always Output Data',
+			},
+			{ setting: 'Execute Once', extra: { executeOnce: true }, error: 'Execute Once' },
+		])('rejects a node with $setting on', ({ extra, error }) => {
+			expect(convertNoOp(extra)).toThrow(UnsupportedWorkflowError);
+			expect(convertNoOp(extra)).toThrow(error);
+		});
+
+		it('accepts a node with the execution settings explicitly off', () => {
+			expect(
+				convertNoOp({ retryOnFail: false, alwaysOutputData: false, executeOnce: false }),
+			).not.toThrow();
+		});
+
+		it('ignores the execution settings of the fired trigger', () => {
+			expect(() =>
+				converter.convert(
+					workflow({
+						nodes: [
+							{ ...manualTrigger, retryOnFail: true, alwaysOutputData: true, executeOnce: true },
+							node('noop-uuid', 'No Operation'),
+						],
+						connections: toNoOp,
 					}),
 				),
 			).not.toThrow();

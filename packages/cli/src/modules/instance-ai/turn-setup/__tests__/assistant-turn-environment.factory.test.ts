@@ -14,12 +14,16 @@ import {
 import { mock } from 'vitest-mock-extended';
 
 import type { InstanceAiAdapterService } from '../../instance-ai.adapter.service';
+import { isAgentsAccessEnabled } from '../../agents-access';
+import { AgentsBuilderService } from '@/modules/agents/builder/agents-builder.service';
 import { QuotaExhaustedStreamError } from '../assistant-credits';
 import { AssistantTurnEnvironmentFactory } from '../assistant-turn-environment.factory';
 import { AssistantTurnOverrides } from '../assistant-turn-overrides';
 import type { AssistantTurnRuntime } from '../assistant-turn-runtime';
 
 const user = { id: 'user-1' } as User;
+
+vi.mock('../../agents-access', () => ({ isAgentsAccessEnabled: vi.fn() }));
 
 type FactoryFields = Record<string, unknown>;
 
@@ -31,7 +35,13 @@ function createFactory(fields: FactoryFields): AssistantTurnEnvironmentFactory {
 }
 
 function createSetupFactory() {
-	const createContext = vi.fn((): InstanceAiContext => mock<InstanceAiContext>({}));
+	// A plain object, so the test can see which optional hooks the factory sets.
+	const createContext = vi.fn(
+		(): InstanceAiContext => ({
+			...mock<InstanceAiContext>({}),
+			credentialService: mock<InstanceAiContext['credentialService']>(),
+		}),
+	);
 	const fields = {
 		logger: { warn: vi.fn(), debug: vi.fn() },
 		instanceAiConfig: {},
@@ -44,6 +54,7 @@ function createSetupFactory() {
 			resolveExperimentGates: vi.fn(async () => ({
 				configEvalsEnabled: false,
 				conversationHistoryEnabled: false,
+				draftWorkflowPreviewEnabled: false,
 				conciseStyleEnabled: false,
 				setupPanelEnabled: false,
 				setupPanelVariant: 'control',
@@ -52,6 +63,9 @@ function createSetupFactory() {
 				approvalModesEnabled: false,
 				instanceContextEnabled: false,
 				nodeUsageEnabled: false,
+				preferencesNoteVariant: undefined as string | undefined,
+				skillSourcesEnabled: undefined as boolean | undefined,
+				workflowsInSkillsEnabled: undefined as boolean | undefined,
 			})),
 		},
 		settingsService: {
@@ -60,6 +74,7 @@ function createSetupFactory() {
 				cloudBrowserEnabled: false,
 			})),
 			getPermissions: vi.fn(() => ({})),
+			getCloudBrowserSavedLoginPolicy: vi.fn(() => ({ mode: 'all', sites: [] as string[] })),
 			getSandboxStatus: vi.fn(() => ({ workflowBuilderAvailable: true })),
 			isMcpAccessEnabled: vi.fn(() => false),
 		},
@@ -75,6 +90,7 @@ function createSetupFactory() {
 			resolveUtilityModelConfig: vi.fn(async () => undefined),
 			resolveApprovalJudgeModelConfig: vi.fn(async () => 'anthropic/claude-haiku'),
 			getModelFetch: vi.fn(() => undefined),
+			getLabeledModelFetch: vi.fn(() => undefined),
 		},
 		creditService: { claimRunUsage: vi.fn(), helperUsageClaimer: vi.fn(() => vi.fn()) },
 		instanceAiErrorReporter: {
@@ -94,7 +110,13 @@ function createSetupFactory() {
 		},
 		areMcpConnectionsAvailable: () => false,
 	};
-	return { factory: createFactory(fields), fields };
+	const agentsBuilder = { canUseBuilder: vi.fn(async () => true) };
+	vi.mocked(isAgentsAccessEnabled).mockReturnValue(true);
+	vi.spyOn(Container, 'get').mockImplementation((token: unknown) => {
+		if (token === AgentsBuilderService) return agentsBuilder;
+		throw new Error(`Unexpected Container.get call in test: ${String(token)}`);
+	});
+	return { factory: createFactory(fields), fields, agentsBuilder };
 }
 
 function createRuntime(overrides: Partial<AssistantTurnRuntime> = {}): AssistantTurnRuntime {
@@ -219,6 +241,30 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			);
 		});
 
+		it('gates the builder delegate on the user agent scopes in the thread project', async () => {
+			const { factory, fields, agentsBuilder } = createSetupFactory();
+			agentsBuilder.canUseBuilder.mockResolvedValue(false);
+
+			await factory.create(params, createRuntime());
+
+			expect(agentsBuilder.canUseBuilder).toHaveBeenCalledWith(user, 'project-1');
+			const [, options] = fields.adapterService.createContext.mock
+				.calls[0] as unknown as Parameters<InstanceAiAdapterService['createContext']>;
+			expect(options?.agentBuilderEnabled).toBe(false);
+		});
+
+		it('disables agent building without resolving the builder service when Agents are off', async () => {
+			const { factory, fields, agentsBuilder } = createSetupFactory();
+			vi.mocked(isAgentsAccessEnabled).mockReturnValue(false);
+
+			await factory.create(params, createRuntime());
+
+			expect(agentsBuilder.canUseBuilder).not.toHaveBeenCalled();
+			const [, options] = fields.adapterService.createContext.mock
+				.calls[0] as unknown as Parameters<InstanceAiAdapterService['createContext']>;
+			expect(options?.agentBuilderEnabled).toBe(false);
+		});
+
 		it('gives the trace of the turn to the error reports of the setup', async () => {
 			const { factory, fields } = createSetupFactory();
 			const report = vi.fn();
@@ -285,6 +331,58 @@ describe('AssistantTurnEnvironmentFactory', () => {
 				);
 			},
 		);
+
+		it("passes the cloud browser task a way to read the admin's current saved login rules", async () => {
+			const { factory, fields } = createSetupFactory();
+			fields.settingsService.getAdminSettings.mockResolvedValue({
+				browserUseEnabled: false,
+				cloudBrowserEnabled: true,
+			});
+			const cloudBrowser = {
+				isAvailable: vi.fn(async () => true),
+				startTask: vi.fn(async () => ({ status: 'started' as const, taskId: 'task-1' })),
+			};
+
+			const { orchestrationContext } = await factory.create(
+				params,
+				createRuntime({ cloudBrowser }),
+			);
+			await orchestrationContext.startCloudBrowserTask?.({ title: 'Sign in', goal: 'Sign in' });
+			const [, runOptions] = cloudBrowser.startTask.mock.calls[0] as unknown as [
+				unknown,
+				{ getSavedLoginPolicy: () => unknown },
+			];
+			// The admin changes the rules while the task runs.
+			fields.settingsService.getCloudBrowserSavedLoginPolicy.mockReturnValue({
+				mode: 'except',
+				sites: ['github.com'],
+			});
+
+			expect(runOptions.getSavedLoginPolicy()).toEqual({ mode: 'except', sites: ['github.com'] });
+		});
+
+		it('creates no workflow draft publisher when the draft preview gate is off', async () => {
+			const { factory } = createSetupFactory();
+
+			const { context } = await factory.create(params, createRuntime());
+
+			expect(context.workflowDraftPublisher).toBeUndefined();
+		});
+
+		it('creates a workflow draft publisher when the draft preview gate is on', async () => {
+			const { factory, fields } = createSetupFactory();
+			const gates = await fields.adapterService.resolveExperimentGates();
+			fields.adapterService.resolveExperimentGates.mockResolvedValue({
+				...gates,
+				draftWorkflowPreviewEnabled: true,
+			});
+
+			const { context } = await factory.create(params, createRuntime());
+
+			expect(context.workflowDraftPublisher).toEqual(
+				expect.objectContaining({ publish: expect.any(Function) }),
+			);
+		});
 
 		it('leaves out the optional hooks that a runtime does not supply', async () => {
 			const { factory } = createSetupFactory();
@@ -378,6 +476,37 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			expect(fields.approvalReviewerFactory.create).not.toHaveBeenCalled();
 		});
 
+		it.each(['control', 'variant'])(
+			'passes the preferences note variant %s to the turn',
+			async (variant) => {
+				const { factory, fields } = createSetupFactory();
+				fields.adapterService.resolveExperimentGates.mockResolvedValue({
+					...(await fields.adapterService.resolveExperimentGates()),
+					preferencesNoteVariant: variant,
+				});
+
+				const environment = await factory.create(params, createRuntime());
+
+				expect(environment.preferencesNoteVariant).toBe(variant);
+			},
+		);
+
+		it('passes the skill sources and workflows in skills gates of the turn to the tool context', async () => {
+			const { factory, fields } = createSetupFactory();
+			fields.adapterService.resolveExperimentGates.mockResolvedValue({
+				...(await fields.adapterService.resolveExperimentGates()),
+				skillSourcesEnabled: true,
+				workflowsInSkillsEnabled: true,
+			});
+
+			await factory.create(params, createRuntime());
+
+			expect(fields.adapterService.createContext).toHaveBeenCalledWith(
+				user,
+				expect.objectContaining({ skillSourcesEnabled: true, workflowsInSkillsEnabled: true }),
+			);
+		});
+
 		it('keeps the MCP settings of a user who picked Manual', async () => {
 			const { factory, fields } = createSetupFactory();
 			fields.adapterService.resolveExperimentGates.mockResolvedValue({
@@ -438,51 +567,31 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			expect(reviewerParams.getTracing()).toBe(tracing);
 		});
 
-		describe('in the Agent Builder', () => {
-			async function autoModeSetup() {
-				const setup = createSetupFactory();
-				setup.fields.adapterService.resolveExperimentGates.mockResolvedValue({
-					...(await setup.fields.adapterService.resolveExperimentGates()),
-					approvalModesEnabled: true,
-				});
-				setup.fields.approvalModeService.resolveMode.mockReturnValue('auto');
-				return setup;
-			}
-
-			it('keeps every card in a thread that builds an agent', async () => {
-				const { factory, fields } = await autoModeSetup();
-				const runtime = createRuntime({
-					memory: mock<AssistantTurnRuntime['memory']>({
-						getThread: vi.fn(
-							async () =>
-								({
-									resourceId: 'user-1',
-									metadata: {
-										instanceAiAgentBuilderTarget: { agentId: 'agent-1', projectId: 'project-1' },
-									},
-								}) as never,
-						),
-					}),
-				});
-
-				const { context } = await factory.create(params, runtime);
-
-				expect(context.approvalMode).toBe('manual');
-				expect(context.enforceAdminMcpPermissions).toBe(false);
-				expect(fields.approvalReviewerFactory.create).not.toHaveBeenCalled();
+		it('creates the Auto mode reviewer in a thread that builds an agent', async () => {
+			const { factory, fields } = createSetupFactory();
+			fields.adapterService.resolveExperimentGates.mockResolvedValue({
+				...(await fields.adapterService.resolveExperimentGates()),
+				approvalModesEnabled: true,
+			});
+			fields.approvalModeService.resolveMode.mockReturnValue('auto');
+			const runtime = createRuntime({
+				memory: mock<AssistantTurnRuntime['memory']>({
+					getThread: vi.fn(
+						async () =>
+							({
+								resourceId: 'user-1',
+								metadata: {
+									instanceAiAgentBuilderTarget: { agentId: 'agent-1', projectId: 'project-1' },
+								},
+							}) as never,
+					),
+				}),
 			});
 
-			it('keeps every card when the message attaches an agent', async () => {
-				const { factory, fields } = await autoModeSetup();
+			const { context } = await factory.create(params, runtime);
 
-				const { context } = await factory.create(
-					{ ...params, attachesAgent: true },
-					createRuntime(),
-				);
-
-				expect(context.enforceAdminMcpPermissions).toBe(false);
-				expect(fields.approvalReviewerFactory.create).not.toHaveBeenCalled();
-			});
+			expect(context.approvalMode).toBe('auto');
+			expect(context.approvalReviewer).toBeDefined();
 		});
 
 		it('refuses a thread that another user owns', async () => {
@@ -499,6 +608,44 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			expect(
 				(fields.adapterService as { createContext: unknown }).createContext,
 			).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('createProxyRunConfig', () => {
+		function createProxyFactory(isModelTrainingAllowed: () => Promise<boolean>) {
+			return createFactory({
+				aiService: {
+					isProxyEnabled: vi.fn(() => true),
+					getClient: vi.fn(async () => ({ getApiProxyBaseUrl: () => 'https://proxy.test' })),
+				},
+				aiUsageService: { isModelTrainingAllowed: vi.fn(isModelTrainingAllowed) },
+			});
+		}
+
+		it('tags traces when the instance opted out of model training', async () => {
+			const { tracingProxyConfig, searchProxyConfig } = await createProxyFactory(
+				async () => false,
+			).createProxyRunConfig(user);
+
+			expect(tracingProxyConfig?.traceTags).toEqual(['model-training-opt-out']);
+			expect(searchProxyConfig?.traceTags).toBeUndefined();
+		});
+
+		it('does not tag traces when the instance allows model training', async () => {
+			const { tracingProxyConfig } = await createProxyFactory(
+				async () => true,
+			).createProxyRunConfig(user);
+
+			expect(tracingProxyConfig?.apiUrl).toBe('https://proxy.test/langsmith');
+			expect(tracingProxyConfig?.traceTags).toBeUndefined();
+		});
+
+		it('tags traces when the model training setting cannot be read', async () => {
+			const { tracingProxyConfig } = await createProxyFactory(async () => {
+				throw new Error('db down');
+			}).createProxyRunConfig(user);
+
+			expect(tracingProxyConfig?.traceTags).toEqual(['model-training-opt-out']);
 		});
 	});
 

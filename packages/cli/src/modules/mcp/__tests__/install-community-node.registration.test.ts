@@ -27,6 +27,7 @@ import { ExecutionListService } from '@/executions/execution-list.service';
 import { DataTableProxyService } from '@n8n/backend-module-data-table';
 import { NodeCatalogService } from '@/node-catalog';
 import { AiGatewayService } from '@/services/ai-gateway.service';
+import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 import { FolderService } from '@/services/folder.service';
 import { NodeResourceExplorerService } from '@/services/node-resource-explorer.service';
 import { ProjectService } from '@/services/project.service.ee';
@@ -71,7 +72,6 @@ vi.mock('@n8n/permissions', async (importOriginal) => ({
 const hasGlobalScope = vi.mocked(permissions.hasGlobalScope);
 
 const mcpFeatureFlags = (overrides: Partial<McpFeatureFlags> = {}): McpFeatureFlags => ({
-	mcpApps: { enabled: false, variant: 'unassigned' },
 	instanceContextEnabled: false,
 	...overrides,
 });
@@ -94,6 +94,9 @@ const OAUTH_WITH_INSTALL: McpAuthContext = {
  * harness. Without this file that exemption would mean nothing checks the tool
  * ever registers, so renaming it would silently remove it for every client.
  */
+
+mockInstance(AiPreferenceSettingsService, { isEnabled: true });
+
 describe('install_community_node registration', () => {
 	const user = Object.assign(new User(), { id: 'user-1' });
 
@@ -118,7 +121,6 @@ describe('install_community_node registration', () => {
 					rest: 'rest',
 					mcpBuilderEnabled: builderEnabled,
 				},
-				tags: { disabled: false },
 				diagnostics: { enabled: false, frontendConfig: '' },
 				instanceSettingsLoader: { communityPackagesManagedByEnv: managedByEnv },
 			}),
@@ -152,6 +154,9 @@ describe('install_community_node registration', () => {
 			mockInstance(McpPostSaveMetricsService),
 			mockInstance(ModuleRegistry, {
 				isActive: vi.fn().mockImplementation((name: string) => name === 'community-packages'),
+				settings: {
+					get: (name: string) => (name === 'mcp' ? { preferencesEnabled: true } : undefined),
+				} as unknown as ModuleRegistry['settings'],
 			}),
 			mockInstance(EventService),
 			mockInstance(FolderService),

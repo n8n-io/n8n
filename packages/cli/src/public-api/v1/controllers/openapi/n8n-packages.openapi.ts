@@ -1,7 +1,7 @@
 export const PACKAGE_TAGS = ['N8nPackage'];
 
 export const EXPORT_SUMMARY =
-	'Beta: Export agents, workflows, folders, or projects as an n8n package';
+	'Beta: Export agents, workflows, projects, or Preferences as an n8n package';
 export const EXPORT_DESCRIPTION =
 	'**Beta** — breaking changes may still occur without major version bump.\n\n' +
 	'Export agents, workflows, and folders, or whole projects, as a gzipped tar\n' +
@@ -23,7 +23,17 @@ export const EXPORT_DESCRIPTION =
 	'variables, `variable:list` is also required. Exports that reference no variables\n' +
 	'do not need it.\n\n' +
 	'Agent definitions include referenced skills, custom tools, and schedules.\n' +
-	'Knowledge base files and runtime data are excluded.\n';
+	'Knowledge base files and runtime data are excluded.\n\n' +
+	'Select Preferences with `preferenceIds`, or include project Preferences with ' +
+	'`includePreferences=true`. Personal Preferences require explicit IDs and must belong to the caller. ' +
+	'Project Preferences can belong to team or personal projects. Preference export also needs ' +
+	'`aiPreference:export`. Packages with Preferences use format 2 and ' +
+	'require a destination that supports this format. Older readers reject them. ' +
+	'Packages without Preferences keep format 1.\n';
+
+export const EXPORT_422_DESCRIPTION =
+	'A requested workflow cannot be exported because its stored data is invalid. ' +
+	'The message names the workflow and the invalid fields.';
 
 export const EXPORT_200_DESCRIPTION =
 	'A gzipped tar archive containing the exported package contents.';
@@ -35,7 +45,7 @@ export const EXPORT_COUNTS_HEADER_DESCRIPTION =
 export const IMPORT_SUMMARY = 'Beta: Import an n8n package into a project';
 export const IMPORT_DESCRIPTION =
 	'**Beta** — breaking changes may still occur without major version bump.\n\n' +
-	'Imports Agent-only, workflow-only, mixed, and whole-project packages. The Agents module ' +
+	'Imports Agent-only, workflow-only, Preference-only, mixed, and whole-project packages. The Agents module ' +
 	'must be active for packages that contain Agents. Send the gzip-compressed tar ' +
 	'archive (`.n8np`) as the multipart field `package`. Optional routing uses form fields `projectId` ' +
 	'and `folderId` (omit or send empty for defaults). Every optional mode/policy field ' +
@@ -77,6 +87,18 @@ export const IMPORT_DESCRIPTION =
 	'returns HTTP 200.\n\n' +
 	'Selected-Agent exports use this endpoint. Agent content is rejected by `/import-selection`, ' +
 	'directory imports, and Promotions before writes.\n\n' +
+	'Preferences keep their UUIDs. Identical content is a no-op. Changed content requires ' +
+	'`preferenceConflictPolicy=replace`; the default is `fail`. `deletedPreferenceIds` removes only ' +
+	'explicit UUIDs. Personal Preferences belong to the importing user. An ID owned by another user ' +
+	'blocks the import. Standalone project Preferences use the requested team or personal project. ' +
+	'Missing collections and unselected rows stay local. ' +
+	'Preferences must be available, and protected environments reject ordinary shared writes. ' +
+	'Preference import requires `aiPreference:import`, plus `aiPreference:create`, ' +
+	'`aiPreference:update`, or `aiPreference:delete` for the planned writes. Skipped Preferences ' +
+	'need no write grant. Results include `preferences` and ' +
+	'`counts.preferences`. Conflicts appear as `preference-conflict` issues. Preferences are validated ' +
+	'before package writes and applied after other content writes. Later failures retain earlier ' +
+	'changes and return completed Preference results and counts.\n\n' +
 	'Example multipart fields: `conflictPolicy=new-version`, `idPolicy=source`, ' +
 	'`publishingPolicy=match-source`, ' +
 	'and `bindings={"credentials":{"source-credential":"target-credential"}}`.';
@@ -131,7 +153,9 @@ export const IMPORT_SELECTION_DESCRIPTION =
 	'workflow, the API key also needs `workflow:activate`. When it unpublishes one, the key ' +
 	'needs `workflow:deactivate`. Archiving or restoring a matched workflow also needs ' +
 	'`workflow:delete`. Restoring and publishing a workflow requires both `workflow:delete` ' +
-	'and `workflow:activate`.';
+	'and `workflow:activate`. Preference selection requires `aiPreference:import`, plus ' +
+	'`aiPreference:create`, `aiPreference:update`, or `aiPreference:delete` for the planned writes. ' +
+	'Skipped Preferences need no write grant.';
 
 export const IMPORT_SELECTION_409_DESCRIPTION =
 	'Import blocked by at least one conflict among the issues — for example a workflow ' +

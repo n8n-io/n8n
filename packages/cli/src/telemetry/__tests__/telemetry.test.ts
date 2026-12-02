@@ -11,6 +11,7 @@ import { ProjectRelationRepository, ProjectRepository, UserRepository } from '@n
 import type { WorkflowRepository } from '@n8n/db';
 import {
 	defineTelemetryEvents,
+	INTERNAL_API_USAGE_JSON_FIELDS,
 	PUBLIC_API_USAGE_JSON_FIELDS,
 	TELEMETRY_EVENT,
 } from '@n8n/telemetry';
@@ -45,7 +46,7 @@ describe('Telemetry', () => {
 	let postHog: PostHogClient;
 	const instanceId = 'Telemetry unit test';
 	const testDateTime = new Date('2022-01-01 00:00:00');
-	const instanceSettings = mockInstance(InstanceSettings, { instanceId });
+	const instanceSettings = mockInstance(InstanceSettings, { instanceId, installId: undefined });
 	const globalConfig = mock<GlobalConfig>({
 		diagnostics: { enabled: true },
 		logging: { level: 'info', outputs: ['console'] },
@@ -300,6 +301,108 @@ describe('Telemetry', () => {
 			expect(execBuffer['1'].personal_credentials_manual?.first).toEqual(manualExecTime);
 		});
 
+		test('should count runs by trigger node, mode, caller and status', () => {
+			const webhookRun: Parameters<Telemetry['trackWorkflowExecution']>[0] = {
+				workflow_id: '1',
+				is_manual: false,
+				success: true,
+				execution_mode: 'webhook',
+				trigger_node_type: 'n8n-nodes-base.webhook',
+			};
+			const agentRun: Parameters<Telemetry['trackWorkflowExecution']>[0] = {
+				workflow_id: '1',
+				is_manual: false,
+				success: true,
+				execution_mode: 'integrated',
+				trigger_node_type: 'n8n-nodes-base.executeWorkflowTrigger',
+				execution_caller: 'agent',
+			};
+
+			const webhookSuccessTime = fakeTestSystemTime('2022-01-01 12:00:00');
+			telemetry.trackWorkflowExecution(webhookRun);
+			const webhookLastSuccessTime = fakeTestSystemTime('2022-01-01 12:30:00');
+			telemetry.trackWorkflowExecution(webhookRun);
+			const webhookErrorTime = fakeTestSystemTime('2022-01-01 13:00:00');
+			telemetry.trackWorkflowExecution({ ...webhookRun, success: false });
+			const agentSuccessTime = fakeTestSystemTime('2022-01-01 14:00:00');
+			telemetry.trackWorkflowExecution(agentRun);
+			// A run without run data has no mode and no trigger node.
+			const noRunDataTime = fakeTestSystemTime('2022-01-01 15:00:00');
+			telemetry.trackWorkflowExecution({ workflow_id: '1', is_manual: false, success: false });
+
+			const triggerCounts = [...(telemetry.getCountsBuffer()['1'].trigger_counts?.values() ?? [])];
+
+			expect(triggerCounts).toEqual([
+				{
+					node_type: 'n8n-nodes-base.webhook',
+					mode: 'webhook',
+					caller: null,
+					status: 'success',
+					count: 2,
+					first: webhookSuccessTime,
+					last: webhookLastSuccessTime,
+				},
+				{
+					node_type: 'n8n-nodes-base.webhook',
+					mode: 'webhook',
+					caller: null,
+					status: 'error',
+					count: 1,
+					first: webhookErrorTime,
+					last: webhookErrorTime,
+				},
+				{
+					node_type: 'n8n-nodes-base.executeWorkflowTrigger',
+					mode: 'integrated',
+					caller: 'agent',
+					status: 'success',
+					count: 1,
+					first: agentSuccessTime,
+					last: agentSuccessTime,
+				},
+				{
+					node_type: null,
+					mode: null,
+					caller: null,
+					status: 'error',
+					count: 1,
+					first: noRunDataTime,
+					last: noRunDataTime,
+				},
+			]);
+			const rowTotal = triggerCounts.reduce((total, row) => total + row.count, 0);
+			const execBuffer = telemetry.getCountsBuffer();
+			expect(rowTotal).toBe(
+				(execBuffer['1'].prod_success?.count ?? 0) + (execBuffer['1'].prod_error?.count ?? 0),
+			);
+		});
+
+		test('should count a crashed run in a row of its own', () => {
+			const crashTime = fakeTestSystemTime('2022-01-01 12:00:00');
+			telemetry.trackWorkflowExecution({
+				workflow_id: '1',
+				is_manual: false,
+				success: false,
+				crashed: true,
+				execution_mode: 'trigger',
+				trigger_node_type: 'n8n-nodes-base.scheduleTrigger',
+			});
+
+			const execBuffer = telemetry.getCountsBuffer();
+			expect([...(execBuffer['1'].trigger_counts?.values() ?? [])]).toEqual([
+				{
+					node_type: 'n8n-nodes-base.scheduleTrigger',
+					mode: 'trigger',
+					caller: null,
+					status: 'crashed',
+					count: 1,
+					first: crashTime,
+					last: crashTime,
+				},
+			]);
+			expect(execBuffer['1'].prod_crashed?.count).toBe(1);
+		});
+
 		test('should fire "Workflow execution errored" event for failed executions', async () => {
 			const payload = {
 				workflow_id: '1',
@@ -527,9 +630,28 @@ describe('Telemetry', () => {
 			expect(execBuffer['1'].prod_crashed).toBeUndefined();
 			expect(execBuffer['2'].manual_crashed).toBeUndefined();
 		});
+
+		test.each(['__proto__', 'constructor'])(
+			'should keep counts for workflow id "%s" as an own entry',
+			(workflowId) => {
+				telemetry.trackWorkflowExecution({
+					workflow_id: workflowId,
+					is_manual: true,
+					success: true,
+				});
+
+				const execBuffer = telemetry.getCountsBuffer();
+				expect(Object.hasOwn(execBuffer, workflowId)).toBe(true);
+				// A fresh entry, not a built-in reached through the key.
+				expect(Object.getPrototypeOf(execBuffer[workflowId])).toBe(Object.prototype);
+				expect(execBuffer[workflowId].manual_success?.count).toBe(1);
+				expect(Object.hasOwn(Object.prototype, 'manual_success')).toBe(false);
+				expect(Object.hasOwn(Object, 'manual_success')).toBe(false);
+			},
+		);
 	});
 
-	describe('trackApiInvocation', () => {
+	describe('trackPublicApiInvocation', () => {
 		beforeEach(() => {
 			vi.setSystemTime(testDateTime);
 		});
@@ -537,7 +659,7 @@ describe('Telemetry', () => {
 		test('should count calls per user', () => {
 			const execTime1 = fakeTestSystemTime('2022-01-01 12:00:00');
 
-			telemetry.trackApiInvocation({
+			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
 				route: 'GET /workflows',
 				result: '2xx',
@@ -546,7 +668,7 @@ describe('Telemetry', () => {
 				client: 'other',
 			});
 
-			telemetry.trackApiInvocation({
+			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
 				route: 'GET /workflows',
 				result: '2xx',
@@ -555,7 +677,7 @@ describe('Telemetry', () => {
 				client: 'other',
 			});
 
-			telemetry.trackApiInvocation({
+			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
 				route: 'POST /executions',
 				result: '2xx',
@@ -564,7 +686,7 @@ describe('Telemetry', () => {
 				client: 'other',
 			});
 
-			const buffer = telemetry.getApiInvocationsBuffer();
+			const buffer = telemetry.getPublicApiInvocationsBuffer();
 
 			expect(buffer['user1'].total_calls).toBe(3);
 			expect(buffer['user1'].first).toEqual(execTime1);
@@ -572,11 +694,11 @@ describe('Telemetry', () => {
 			expect(buffer['user1'].endpoints['POST /executions']).toBe(1);
 			expect(buffer['user1'].user_agents['n8n-cli/1.0']).toBe(2);
 			expect(buffer['user1'].user_agents['custom-app/2.0']).toBe(1);
-			expect(buffer['user1'].clients).toEqual({ editor_ui: 0, n8n_node: 0, other: 3 });
+			expect(buffer['user1'].clients).toEqual({ editor_ui: 0, n8n_node: 0, n8n_cli: 0, other: 3 });
 		});
 
 		test('should count calls per route, result and caller', () => {
-			telemetry.trackApiInvocation({
+			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
 				route: 'GET /workflows/{workflowId}',
 				result: '2xx',
@@ -584,7 +706,7 @@ describe('Telemetry', () => {
 				client: 'other',
 			});
 
-			telemetry.trackApiInvocation({
+			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
 				route: 'GET /workflows/{workflowId}',
 				result: '4xx',
@@ -592,7 +714,7 @@ describe('Telemetry', () => {
 				client: 'editor_ui',
 			});
 
-			telemetry.trackApiInvocation({
+			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
 				route: 'GET /workflows/{workflowId}',
 				result: '2xx',
@@ -600,7 +722,7 @@ describe('Telemetry', () => {
 				client: 'other',
 			});
 
-			const buffer = telemetry.getApiInvocationsBuffer();
+			const buffer = telemetry.getPublicApiInvocationsBuffer();
 
 			expect(buffer['user1'].routes).toStrictEqual([
 				{ route: 'GET /workflows/{workflowId}', result: '2xx', caller: 'other', calls: 2 },
@@ -609,7 +731,7 @@ describe('Telemetry', () => {
 		});
 
 		test('should handle missing user_agent', () => {
-			telemetry.trackApiInvocation({
+			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
 				route: 'GET /workflows',
 				result: '2xx',
@@ -617,14 +739,14 @@ describe('Telemetry', () => {
 				client: 'other',
 			});
 
-			const buffer = telemetry.getApiInvocationsBuffer();
+			const buffer = telemetry.getPublicApiInvocationsBuffer();
 
 			expect(buffer['user1'].total_calls).toBe(1);
 			expect(buffer['user1'].user_agents).toEqual({});
 		});
 
 		test('should track multiple users independently', () => {
-			telemetry.trackApiInvocation({
+			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
 				route: 'GET /workflows',
 				result: '2xx',
@@ -633,7 +755,7 @@ describe('Telemetry', () => {
 				client: 'other',
 			});
 
-			telemetry.trackApiInvocation({
+			telemetry.trackPublicApiInvocation({
 				user_id: 'user2',
 				route: 'POST /executions',
 				result: '2xx',
@@ -642,7 +764,7 @@ describe('Telemetry', () => {
 				client: 'other',
 			});
 
-			const buffer = telemetry.getApiInvocationsBuffer();
+			const buffer = telemetry.getPublicApiInvocationsBuffer();
 
 			expect(buffer['user1'].total_calls).toBe(1);
 			expect(buffer['user1'].endpoints['GET /workflows']).toBe(1);
@@ -653,8 +775,8 @@ describe('Telemetry', () => {
 		test.each([
 			{
 				client: 'editor_ui',
-				clients: { editor_ui: 1, n8n_node: 0, other: 2 },
-				endpointsByClient: { editor_ui: { 'GET /workflows': 1 }, n8n_node: {} },
+				clients: { editor_ui: 1, n8n_node: 0, n8n_cli: 0, other: 2 },
+				endpointsByClient: { editor_ui: { 'GET /workflows': 1 }, n8n_node: {}, n8n_cli: {} },
 				routes: [
 					{ route: 'GET /workflows', result: '2xx', caller: 'other', calls: 1 },
 					{ route: 'GET /workflows', result: '2xx', caller: 'editor_ui', calls: 1 },
@@ -663,18 +785,28 @@ describe('Telemetry', () => {
 			},
 			{
 				client: 'n8n_node',
-				clients: { editor_ui: 0, n8n_node: 1, other: 2 },
-				endpointsByClient: { editor_ui: {}, n8n_node: { 'GET /workflows': 1 } },
+				clients: { editor_ui: 0, n8n_node: 1, n8n_cli: 0, other: 2 },
+				endpointsByClient: { editor_ui: {}, n8n_node: { 'GET /workflows': 1 }, n8n_cli: {} },
 				routes: [
 					{ route: 'GET /workflows', result: '2xx', caller: 'other', calls: 1 },
 					{ route: 'GET /workflows', result: '2xx', caller: 'n8n_node', calls: 1 },
 					{ route: 'GET /executions', result: '2xx', caller: 'other', calls: 1 },
 				],
 			},
+			{
+				client: 'n8n_cli',
+				clients: { editor_ui: 0, n8n_node: 0, n8n_cli: 1, other: 2 },
+				endpointsByClient: { editor_ui: {}, n8n_node: {}, n8n_cli: { 'GET /workflows': 1 } },
+				routes: [
+					{ route: 'GET /workflows', result: '2xx', caller: 'other', calls: 1 },
+					{ route: 'GET /workflows', result: '2xx', caller: 'n8n_cli', calls: 1 },
+					{ route: 'GET /executions', result: '2xx', caller: 'other', calls: 1 },
+				],
+			},
 		] as const)(
 			'should count endpoints for the $client client in the same entry',
 			({ client, clients, endpointsByClient, routes }) => {
-				telemetry.trackApiInvocation({
+				telemetry.trackPublicApiInvocation({
 					user_id: 'user1',
 					route: 'GET /workflows',
 					result: '2xx',
@@ -682,7 +814,7 @@ describe('Telemetry', () => {
 					client: 'other',
 				});
 
-				telemetry.trackApiInvocation({
+				telemetry.trackPublicApiInvocation({
 					user_id: 'user1',
 					route: 'GET /workflows',
 					result: '2xx',
@@ -690,7 +822,7 @@ describe('Telemetry', () => {
 					client,
 				});
 
-				telemetry.trackApiInvocation({
+				telemetry.trackPublicApiInvocation({
 					user_id: 'user1',
 					route: 'GET /executions',
 					result: '2xx',
@@ -698,7 +830,7 @@ describe('Telemetry', () => {
 					client: 'other',
 				});
 
-				const buffer = telemetry.getApiInvocationsBuffer();
+				const buffer = telemetry.getPublicApiInvocationsBuffer();
 
 				expect(buffer).toStrictEqual({
 					user1: {
@@ -721,7 +853,7 @@ describe('Telemetry', () => {
 			// @ts-expect-error Assigning to private property
 			telemetry.rudderStack = undefined;
 
-			telemetry.trackApiInvocation({
+			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
 				route: 'GET /workflows',
 				result: '2xx',
@@ -729,8 +861,66 @@ describe('Telemetry', () => {
 				client: 'other',
 			});
 
-			const buffer = telemetry.getApiInvocationsBuffer();
+			const buffer = telemetry.getPublicApiInvocationsBuffer();
 			expect(Object.keys(buffer)).toHaveLength(0);
+		});
+	});
+
+	describe('trackInternalApiInvocation', () => {
+		beforeEach(() => {
+			vi.setSystemTime(testDateTime);
+		});
+
+		test('should count calls per client', () => {
+			telemetry.trackInternalApiInvocation({ route: 'GET /rest/workflows', client: 'other' });
+			telemetry.trackInternalApiInvocation({ route: 'GET /rest/workflows', client: 'editor_ui' });
+			telemetry.trackInternalApiInvocation({ route: 'GET /rest/credentials', client: 'other' });
+
+			const buffer = telemetry.getInternalApiInvocationsBuffer();
+
+			expect(buffer).toMatchObject({
+				total_calls: 3,
+				clients: { editor_ui: 1, other: 2 },
+			});
+		});
+
+		test('should add one route row with the calls of each client', () => {
+			telemetry.trackInternalApiInvocation({ route: 'GET /rest/workflows', client: 'editor_ui' });
+			telemetry.trackInternalApiInvocation({ route: 'GET /rest/workflows', client: 'other' });
+
+			const buffer = telemetry.getInternalApiInvocationsBuffer();
+
+			expect([...buffer!.routeCalls.values()]).toStrictEqual([
+				{ route: 'GET /rest/workflows', editor_ui: 1, other: 1 },
+			]);
+		});
+
+		test('should add the calls to the same route row', () => {
+			telemetry.trackInternalApiInvocation({
+				route: 'GET /rest/workflows/{workflowId}',
+				client: 'other',
+			});
+			telemetry.trackInternalApiInvocation({ route: 'GET /rest/credentials', client: 'other' });
+			telemetry.trackInternalApiInvocation({
+				route: 'GET /rest/workflows/{workflowId}',
+				client: 'other',
+			});
+
+			const buffer = telemetry.getInternalApiInvocationsBuffer();
+
+			expect([...buffer!.routeCalls.values()]).toStrictEqual([
+				{ route: 'GET /rest/workflows/{workflowId}', editor_ui: 0, other: 2 },
+				{ route: 'GET /rest/credentials', editor_ui: 0, other: 1 },
+			]);
+		});
+
+		test('should not buffer when rudderStack is not initialized', () => {
+			// @ts-expect-error Assigning to private property
+			telemetry.rudderStack = undefined;
+
+			telemetry.trackInternalApiInvocation({ route: 'GET /rest/workflows', client: 'other' });
+
+			expect(telemetry.getInternalApiInvocationsBuffer().total_calls).toBe(0);
 		});
 	});
 
@@ -947,6 +1137,78 @@ describe('Telemetry', () => {
 		});
 	});
 
+	describe('install ID', () => {
+		const installId = 'test-install-id';
+		const traits = { version: '1.0' } as Record<string, string | number>;
+
+		beforeEach(() => {
+			instanceSettings.installId = installId;
+		});
+
+		afterEach(() => {
+			instanceSettings.installId = undefined;
+		});
+
+		test('should add install_id next to instance_id on tracked events', () => {
+			telemetry.track('Test Event', { user_id: '1234' });
+
+			expect(mockRudderStack.track).toHaveBeenCalledWith(
+				expect.objectContaining({
+					userId: `${instanceId}#1234`,
+					properties: expect.objectContaining({ instance_id: instanceId, install_id: installId }),
+				}),
+			);
+			expect(postHog.track).toHaveBeenCalledWith(
+				expect.objectContaining({
+					properties: expect.objectContaining({ instance_id: instanceId, install_id: installId }),
+				}),
+			);
+		});
+
+		test('should add installId to RudderStack identify traits', () => {
+			telemetry.identify({ name: 'Test User' });
+
+			expect(mockRudderStack.identify).toHaveBeenCalledWith({
+				userId: instanceId,
+				traits: { name: 'Test User', instanceId, installId },
+				context: { ip: '0.0.0.0' },
+			});
+		});
+
+		test('should add install_id to the instance group traits without changing the group key', () => {
+			telemetry.groupIdentify({ traits, postHog: { userId: 'owner-1', traits } });
+
+			expect(postHog.groupIdentify).toHaveBeenLastCalledWith({
+				distinctId: `${instanceId}#owner-1`,
+				instanceId,
+				properties: { ...traits, install_id: installId },
+			});
+			expect(mockRudderStack.group).toHaveBeenLastCalledWith({
+				groupId: instanceId,
+				userId: instanceId,
+				traits: { ...traits, install_id: installId },
+				context: { ip: '0.0.0.0' },
+			});
+		});
+
+		test('should not send group traits when there were none to send', () => {
+			telemetry.groupIdentify({ userId: 'owner-1', postHog: { userId: 'owner-1' } });
+
+			expect(mockRudderStack.group).toHaveBeenLastCalledWith(
+				expect.objectContaining({ traits: undefined }),
+			);
+		});
+
+		test('should leave install_id out while the install ID is unknown', () => {
+			instanceSettings.installId = undefined;
+
+			telemetry.track('Test Event', { user_id: '1234' });
+
+			const [[payload]] = mockRudderStack.track.mock.calls;
+			expect(payload.properties).not.toHaveProperty('install_id');
+		});
+	});
+
 	describe('track() with registry entries', () => {
 		const TEST_TELEMETRY = defineTelemetryEvents({
 			USER_TESTED_REGISTRY_ENTRY: {
@@ -1148,7 +1410,7 @@ describe('Telemetry', () => {
 
 	describe('flushBuffers', () => {
 		test('should send the buffered events and empty the buffers', () => {
-			telemetry.trackApiInvocation({
+			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
 				route: 'GET /workflows',
 				result: '2xx',
@@ -1163,15 +1425,69 @@ describe('Telemetry', () => {
 				expect.objectContaining({
 					user_id: 'user1',
 					total_calls: 1,
-					clients: JSON.stringify({ editor_ui: 0, n8n_node: 0, other: 1 }),
-					endpoints_by_client: JSON.stringify({ editor_ui: {}, n8n_node: {} }),
+					clients: JSON.stringify({ editor_ui: 0, n8n_node: 0, n8n_cli: 0, other: 1 }),
+					endpoints_by_client: JSON.stringify({ editor_ui: {}, n8n_node: {}, n8n_cli: {} }),
 					routes: JSON.stringify([
 						{ route: 'GET /workflows', result: '2xx', caller: 'other', calls: 1 },
 					]),
 				}),
 			);
 			expect(spyTrack).not.toHaveBeenCalledWith('pulse', expect.anything());
-			expect(telemetry.getApiInvocationsBuffer()).toEqual({});
+			expect(telemetry.getPublicApiInvocationsBuffer()).toEqual({});
+		});
+
+		test('should send the trigger counts of a workflow as a list', () => {
+			const scheduleRun: Parameters<Telemetry['trackWorkflowExecution']>[0] = {
+				workflow_id: '1',
+				user_id: 'user1',
+				is_manual: false,
+				success: true,
+				execution_mode: 'trigger',
+				trigger_node_type: 'n8n-nodes-base.scheduleTrigger',
+			};
+			const execTime = fakeTestSystemTime('2022-01-01 12:00:00');
+			telemetry.trackWorkflowExecution(scheduleRun);
+			telemetry.trackWorkflowExecution({
+				workflow_id: '1',
+				user_id: 'user1',
+				is_manual: true,
+				success: true,
+				execution_mode: 'manual',
+				trigger_node_type: 'n8n-nodes-base.manualTrigger',
+			});
+			const lastExecTime = fakeTestSystemTime('2022-01-01 12:20:00');
+			telemetry.trackWorkflowExecution(scheduleRun);
+
+			telemetry.flushBuffers();
+
+			expect(spyTrack).toHaveBeenCalledWith('Workflow execution count', {
+				event_version: '3',
+				workflow_id: '1',
+				user_id: 'user1',
+				prod_success: { count: 2, first: execTime },
+				manual_success: { count: 1, first: execTime },
+				trigger_counts: [
+					{
+						node_type: 'n8n-nodes-base.scheduleTrigger',
+						mode: 'trigger',
+						caller: null,
+						status: 'success',
+						count: 2,
+						first: execTime.toISOString(),
+						last: lastExecTime.toISOString(),
+					},
+					{
+						node_type: 'n8n-nodes-base.manualTrigger',
+						mode: 'manual',
+						caller: null,
+						status: 'success',
+						count: 1,
+						first: execTime.toISOString(),
+						last: execTime.toISOString(),
+					},
+				],
+			});
+			expect(telemetry.getCountsBuffer()).toEqual({});
 		});
 
 		test('should run the added flushers between the workflow counts and the API usage', () => {
@@ -1182,7 +1498,7 @@ describe('Telemetry', () => {
 			telemetry.addBufferFlusher(() => flushOrder.push('first flusher'));
 			telemetry.addBufferFlusher(() => flushOrder.push('second flusher'));
 			telemetry.trackWorkflowExecution({ workflow_id: '1', is_manual: true, success: true });
-			telemetry.trackApiInvocation({
+			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
 				route: 'GET /workflows',
 				result: '2xx',
@@ -1201,7 +1517,7 @@ describe('Telemetry', () => {
 		});
 
 		test('should send a Public API usage report that passes its registry schema', () => {
-			telemetry.trackApiInvocation({
+			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
 				route: 'GET /workflows/{workflowId}',
 				result: '4xx',
@@ -1218,6 +1534,69 @@ describe('Telemetry', () => {
 			expect(event.getValidationError(report)).toBeNull();
 			for (const [field, schema] of Object.entries(PUBLIC_API_USAGE_JSON_FIELDS)) {
 				expect(schema.safeParse(jsonParse(report[field] as string)).success).toBe(true);
+			}
+		});
+
+		test('should send an Internal API usage report that passes its registry schema', () => {
+			telemetry.trackInternalApiInvocation({
+				route: 'GET /rest/workflows/{workflowId}',
+				client: 'other',
+			});
+			telemetry.trackInternalApiInvocation({ route: 'GET /rest/workflows', client: 'editor_ui' });
+
+			telemetry.flushBuffers();
+
+			const [event, report] = spyTrack.mock.calls.find(
+				([e]) => e === TELEMETRY_EVENT.INTERNAL_API.INTERNAL_API_USAGE,
+			)!;
+			expect(event.getValidationError(report)).toBeNull();
+			for (const [field, schema] of Object.entries(INTERNAL_API_USAGE_JSON_FIELDS)) {
+				expect(schema.safeParse(jsonParse(report[field] as string)).success).toBe(true);
+			}
+			expect(report).toMatchObject({
+				total_calls: 2,
+				clients: JSON.stringify({ editor_ui: 1, other: 1 }),
+				routes: JSON.stringify([
+					{ route: 'GET /rest/workflows/{workflowId}', editor_ui: 0, other: 1 },
+					{ route: 'GET /rest/workflows', editor_ui: 1, other: 0 },
+				]),
+			});
+			expect(report).not.toHaveProperty('user_id');
+			expect(telemetry.getInternalApiInvocationsBuffer().total_calls).toBe(0);
+		});
+
+		test('should send no Internal API usage report for a window without calls', () => {
+			telemetry.flushBuffers();
+
+			expect(spyTrack).not.toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INTERNAL_API.INTERNAL_API_USAGE,
+				expect.anything(),
+			);
+		});
+
+		test('should send editor route rows when the editor is the only caller', () => {
+			telemetry.trackInternalApiInvocation({ route: 'GET /rest/workflows', client: 'editor_ui' });
+			telemetry.trackInternalApiInvocation({
+				route: 'GET /rest/workflows/{workflowId}',
+				client: 'editor_ui',
+			});
+
+			telemetry.flushBuffers();
+
+			const reports = spyTrack.mock.calls
+				.filter(([e]) => e === TELEMETRY_EVENT.INTERNAL_API.INTERNAL_API_USAGE)
+				.map(([, report]) => report);
+			expect(reports).toHaveLength(1);
+			expect(reports[0]).toMatchObject({
+				total_calls: 2,
+				routes: JSON.stringify([
+					{ route: 'GET /rest/workflows', editor_ui: 1, other: 0 },
+					{ route: 'GET /rest/workflows/{workflowId}', editor_ui: 1, other: 0 },
+				]),
+				clients: JSON.stringify({ editor_ui: 2, other: 0 }),
+			});
+			for (const [field, schema] of Object.entries(INTERNAL_API_USAGE_JSON_FIELDS)) {
+				expect(schema.safeParse(jsonParse(reports[0][field] as string)).success).toBe(true);
 			}
 		});
 
@@ -1249,7 +1628,7 @@ describe('Telemetry', () => {
 
 	describe('stopTracking', () => {
 		test('should send the buffered events before it drains the queue', async () => {
-			telemetry.trackApiInvocation({
+			telemetry.trackPublicApiInvocation({
 				user_id: 'user1',
 				route: 'GET /workflows',
 				result: '2xx',
@@ -1266,7 +1645,7 @@ describe('Telemetry', () => {
 			expect(mockRudderStack.track.mock.invocationCallOrder.at(-1)).toBeLessThan(
 				mockRudderStack.flush.mock.invocationCallOrder.at(-1)!,
 			);
-			expect(telemetry.getApiInvocationsBuffer()).toEqual({});
+			expect(telemetry.getPublicApiInvocationsBuffer()).toEqual({});
 		});
 	});
 });
@@ -1308,7 +1687,7 @@ const mockPulsePacketSources = () => {
 	mockInstance(UserRepository, { countUsersByRole: async () => ({ owner: 1 }) });
 	mockInstance(ProjectRepository, { getProjectCounts: async () => ({ personal: 3, team: 2 }) });
 	mockInstance(ProjectRelationRepository, {
-		countUsersByRole: async () => ({
+		countPeopleByRole: async () => ({
 			'project:admin': 4,
 			'project:chatUser': 0,
 			'project:editor': 0,

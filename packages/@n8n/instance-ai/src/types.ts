@@ -19,24 +19,37 @@ import type {
 import type { AiGatewayNodeMeta } from '@n8n/ai-utilities/node-catalog';
 import type {
 	AgentConfigValidationIssueCode,
+	AgentToolOutputFile,
 	AgentJsonConfig,
 	AgentSessionStatus,
 	AgentSkill,
 	AppBinding,
 	AppBindingsResponse,
 	AppBuildResponse,
-	AppListResponse,
 	AppResponse,
+	McpServerDetailResponse,
+	McpServerResponse,
+	McpServerToolCandidate,
+	McpServerToolDraftField,
+	McpServerToolDraftResponse,
+	McpServerToolResponse,
 	SaveSkillDto,
+	UpdateMcpServerDto,
+	UpdateMcpServerToolDto,
 	SkillDetail,
 	SkillListResponse,
 	SkillSaveResponse,
 	SkillScope,
+	ConnectPublicSkillSource,
+	DiscoverPublicSkillSource,
+	PublicSkillSourceDiscovery,
+	PublicSkillSourceImportCheck,
+	SkillSourceConnectResponse,
+	SkillSourceListItem,
 	EvaluationMetric,
 	TaskList,
 	InstanceAiApprovalMode,
 	InstanceAiPromptConfiguration,
-	InstanceAiEvent,
 	InstanceAiFileAttachment,
 	InstanceAiPermissions,
 	InstanceAiSetupItem,
@@ -45,6 +58,9 @@ import type {
 	McpToolPermissions,
 	McpToolCallRequest,
 	McpToolCallResult,
+	WorkflowReviewBlockedDetails,
+	InstanceAiAgentFeedbackCategory,
+	InstanceAiAgentFeedbackSeverity,
 } from '@n8n/api-types';
 import type { NodeJSON, OutputSchemaLookup, WorkflowJSON } from '@n8n/workflow-sdk';
 import type {
@@ -54,6 +70,7 @@ import type {
 	INodeTypes,
 	ITaskData,
 	NodeConnectionType,
+	WorkflowEngineType,
 } from 'n8n-workflow';
 import type { z } from 'zod';
 
@@ -90,7 +107,7 @@ import type {
 	WorkflowVerificationEvidence,
 	WorkflowTriggerVerificationProgress,
 } from './workflow-loop/workflow-loop-state';
-import type { BuilderTemplatesService } from './workspace/builder-templates-service';
+import type { WorkflowDraftPublisher } from './tools/workflows/workflow-draft-publisher';
 
 // ── Data shapes ──────────────────────────────────────────────────────────────
 
@@ -624,6 +641,14 @@ export interface InstanceAiWorkflowService {
 		options?: { versionId?: string; name?: string; description?: string },
 	): Promise<{ activeVersionId: string }>;
 	unpublish(workflowId: string): Promise<void>;
+	/**
+	 * The workflow review rule that blocks publishing this version (the draft when omitted), or
+	 * undefined when the version may go live. Absent when the host has no review rules.
+	 */
+	getPublishReviewBlock?(
+		workflowId: string,
+		versionId?: string,
+	): Promise<WorkflowReviewBlockedDetails['reason'] | undefined>;
 	/** List version history for a workflow (metadata only, no nodes/connections). */
 	listVersions?(
 		workflowId: string,
@@ -1135,6 +1160,8 @@ export interface SearchableNodeDescription {
 	displayName: string;
 	description: string;
 	version: number | number[];
+	/** Version a new node gets, when it is not the latest one. */
+	defaultVersion?: number;
 	inputs: string[] | string;
 	outputs: string[] | string;
 	codex?: { alias?: string[] };
@@ -1242,8 +1269,31 @@ export interface InstanceAiPreferenceService {
 	): void;
 }
 
+/** One report from the `send_feedback` tool. */
+export interface InstanceAiAgentFeedback {
+	category: InstanceAiAgentFeedbackCategory;
+	severity: InstanceAiAgentFeedbackSeverity;
+	summary: string;
+	toolName?: string;
+	threadId?: string;
+	runId?: string;
+}
+
+export interface InstanceAiAgentFeedbackService {
+	/** Records the report for the n8n team. Nothing replies to it. */
+	send(feedback: InstanceAiAgentFeedback): void;
+}
+
 export interface InstanceAiSkillService {
 	assistantSkillsEnabled: boolean;
+	workflowsInSkillsEnabled?: boolean;
+	sources?: {
+		list(): Promise<SkillSourceListItem[]>;
+		discover(input: DiscoverPublicSkillSource): Promise<PublicSkillSourceDiscovery>;
+		/** What an import of the selection does, before the user approves it. Stores nothing. */
+		checkImport(input: ConnectPublicSkillSource): Promise<PublicSkillSourceImportCheck>;
+		connect(input: ConnectPublicSkillSource): Promise<SkillSourceConnectResponse>;
+	};
 	list(options: {
 		query?: string;
 		scope?: SkillScope;
@@ -1315,16 +1365,21 @@ export interface InstanceAiDataTableService {
 	): Promise<{ deletedCount: number; dataTableId: string; tableName: string; projectId: string }>;
 }
 
+/**
+ * An app with `url`, the address where it is served once published.
+ * `publishedUrl` stays null until then.
+ */
+export type InstanceAiApp = AppResponse & { url: string | null };
+
 export interface InstanceAiAppService {
 	createApp(input: {
 		name: string;
 		namespace: string;
-		visibility?: AppResponse['visibility'];
 		id?: string;
-	}): Promise<AppResponse>;
-	listApps(query: { name?: string }): Promise<AppListResponse>;
-	getApp(appId: string): Promise<AppResponse>;
-	findApp(appId: string): Promise<AppResponse | undefined>;
+	}): Promise<InstanceAiApp>;
+	listApps(query: { name?: string }): Promise<{ data: InstanceAiApp[]; count: number }>;
+	getApp(appId: string): Promise<InstanceAiApp>;
+	findApp(appId: string): Promise<InstanceAiApp | undefined>;
 	/** The draft source as a gzip tar archive, with the version it is based on. */
 	exportDraft(appId: string): Promise<{ baseVersionId: string | null; archive: Buffer }>;
 	commit(
@@ -1343,6 +1398,97 @@ export interface InstanceAiAppService {
 	): Promise<AppBindingsResponse & { types: string }>;
 	/** The `@n8n/app-sdk` package of this instance as a gzip tar archive. */
 	exportSdk(): Promise<Buffer>;
+}
+
+// ── Custom MCP servers ──────────────────────────────────────────────────────
+
+/**
+ * One server of a project. Without `projectId`, the adapter uses the project of the
+ * conversation, or else the personal project of the user.
+ */
+export interface CustomMcpServerRef {
+	serverId: string;
+	projectId?: string;
+}
+
+export interface CustomMcpServerCandidateQuery {
+	/** Only workflows whose name or description contains this text, in any case. */
+	query?: string;
+	limit: number;
+	includeUnusable?: boolean;
+}
+
+export interface CustomMcpServerCandidatePage {
+	candidates: McpServerToolCandidate[];
+	/** Checked workflows that are not in `candidates`, because they cannot be a tool. */
+	unusable: number;
+	/** `true` when the page stopped at the limit, and at least one more workflow fits. */
+	more: boolean;
+}
+
+/**
+ * The builder actions on custom MCP servers. The adapter calls the same module services as the
+ * REST API, with the same project scopes, and marks each event with the source "assistant".
+ */
+export interface InstanceAiCustomMcpServerService {
+	/** The servers of one project, or of every project that the user can list. */
+	list(projectId?: string): Promise<McpServerResponse[]>;
+	/** One server with its tools. It checks every tool, so a card reads `getServer` or `getTool`. */
+	get(ref: CustomMcpServerRef): Promise<McpServerDetailResponse>;
+	/** One server, without its tools. */
+	getServer(ref: CustomMcpServerRef): Promise<McpServerResponse>;
+	/** One tool with its server. It checks only this tool. */
+	getTool(
+		ref: CustomMcpServerRef,
+		toolId: string,
+	): Promise<{
+		server: McpServerResponse;
+		tool: McpServerToolResponse;
+		toolDraftsAvailable: boolean;
+	}>;
+	/** The names of these workflows of the project, for an approval card. */
+	workflowNames(
+		ref: CustomMcpServerRef,
+		workflowIds: string[],
+	): Promise<Array<{ workflowId: string; name: string }>>;
+	/**
+	 * Throws when the user cannot make this change in the project, or when a conversation bound
+	 * to a project writes to another project. The tool calls it before it shows a card.
+	 */
+	assertCanWrite(
+		projectId: string | undefined,
+		change: 'create' | 'update' | 'delete',
+	): Promise<void>;
+	create(input: {
+		projectId?: string;
+		name: string;
+		/** Without a slug, the adapter makes one from the name. */
+		slug?: string;
+		description?: string;
+	}): Promise<McpServerResponse>;
+	update(ref: CustomMcpServerRef, changes: UpdateMcpServerDto): Promise<McpServerResponse>;
+	delete(ref: CustomMcpServerRef): Promise<void>;
+	/**
+	 * The first workflows of the project in name order, up to `limit`. Without
+	 * `includeUnusable`, only the workflows that can be a tool.
+	 */
+	listToolCandidates(
+		ref: CustomMcpServerRef,
+		options: CustomMcpServerCandidateQuery,
+	): Promise<CustomMcpServerCandidatePage>;
+	addTools(ref: CustomMcpServerRef, workflowIds: string[]): Promise<McpServerToolResponse[]>;
+	updateTool(
+		ref: CustomMcpServerRef,
+		toolId: string,
+		changes: UpdateMcpServerToolDto,
+	): Promise<McpServerToolResponse>;
+	/** "Generate": an AI draft of one field, or of both fields without `field`. */
+	generateTool(
+		ref: CustomMcpServerRef,
+		toolId: string,
+		field?: McpServerToolDraftField,
+	): Promise<McpServerToolDraftResponse>;
+	removeTool(ref: CustomMcpServerRef, toolId: string): Promise<void>;
 }
 
 // ── Evaluation configs (config-based evals) ──────────────────────────────────
@@ -1699,6 +1845,12 @@ type WithResolvedAgentId<T> = T extends { agentId?: string }
 
 export type AgentContextLookup = WithResolvedAgentId<AgentContextInput>;
 
+/** Agent archive operations bound to one user and project. */
+export interface InstanceAiAgentArchiveService {
+	preview(agentId: string): Promise<{ name: string }>;
+	archive(agentId: string): Promise<{ name: string }>;
+}
+
 /** Read-only Agent context. The host binds this reader to one user and project. */
 export interface InstanceAiAgentContextReader {
 	lookup(input: AgentContextLookup): Promise<Record<string, unknown>>;
@@ -1709,13 +1861,65 @@ export interface InstanceAiStoredFile {
 	fileName: string;
 	mimeType: string;
 	sizeBytes: number;
+	/** Checks that storage still has the bytes, without loading them. */
+	hasContent(): Promise<boolean>;
 	/** Loads the bytes. Gives `undefined` when storage no longer has them. */
 	readContent(): Promise<Buffer | undefined>;
+}
+
+/** A conversation file, as the chat shows it. */
+export type InstanceAiConversationFile = AgentToolOutputFile;
+
+/** The sandbox files feature of the host: conversation files in and out of the sandbox. */
+export interface InstanceAiSandboxFiles {
+	/** Most bytes that one `import-files` call copies, for all files together. */
+	maxImportBytes: number;
+	/**
+	 * Copy conversation files into `inputs/` of the sandbox. Each key is a path
+	 * relative to `inputs/`, each value a fileId. The host checks every file,
+	 * path and the cap before the first write. Throws when a check or the copy
+	 * fails. The message is for the model, and for a failed copy it names the
+	 * files that were copied before it.
+	 */
+	importFiles(
+		files: Record<string, string>,
+		abortSignal?: AbortSignal,
+	): Promise<InstanceAiImportedFile[]>;
+	/**
+	 * Store one file of `outputs/` as a conversation file, or give the stored
+	 * file when its name and bytes did not change. `path` is relative to `outputs/`.
+	 * Throws when the file is missing or over a storage cap. The message is for the model.
+	 */
+	storeOutput(path: string, abortSignal?: AbortSignal): Promise<InstanceAiConversationFile>;
+}
+
+/** A conversation file that the host copied into the sandbox. */
+export type InstanceAiImportedFile = AgentToolOutputFile & {
+	/** Path relative to the workspace root, e.g. `inputs/sales.csv`. */
+	path: string;
+};
+
+/** A file in the list of the thread's files. */
+export interface InstanceAiListedFile extends InstanceAiConversationFile {
+	/** `upload`: the user attached it. `sandbox`: it came from `outputs/` of the sandbox. */
+	origin: 'upload' | 'sandbox';
+	/** ISO date and time when n8n stored the file. */
+	createdAt: string;
 }
 
 export interface InstanceAiStoredFileReader {
 	/** Gives `undefined` when the thread has no such file. */
 	read(fileId: string): Promise<InstanceAiStoredFile | undefined>;
+	/**
+	 * The files of the thread, newest first. `read` finds each listed file.
+	 * The host sets it only when the sandbox files feature is on.
+	 */
+	list?(): Promise<InstanceAiListedFile[]>;
+	/**
+	 * Whether the model of the turn can see a file of this type. The runtime
+	 * attaches only these types to the model input. `view-file` needs it.
+	 */
+	canView?(mimeType: string): boolean;
 }
 
 // ── Context bundle ───────────────────────────────────────────────────────────
@@ -1725,6 +1929,14 @@ export type InstanceAiChangedArtifact = Pick<
 	InstanceAiThreadArtifact,
 	'type' | 'id' | 'name' | 'projectId'
 >;
+
+/** The workflow engine setup of the instance. */
+export interface InstanceAiEngineSetup {
+	/** True when the `engine-v2` module is active, so the instance can run workflows on engine v2. */
+	engineV2Available: boolean;
+	/** The engine that a new workflow gets when it is saved without `settings.engineType`. */
+	newWorkflowEngine: WorkflowEngineType;
+}
 
 export interface InstanceAiContext {
 	/** Instance-wide gate for credential description output and guidance. */
@@ -1757,8 +1969,10 @@ export interface InstanceAiContext {
 	 * utility calls use `modelId`.
 	 */
 	utilityModelId?: ModelConfig;
-	/** Transport for those utility LLM calls. It carries no run labels. */
+	/** Transport for those utility LLM calls. It carries run labels when request labels are enabled. */
 	modelFetch?: FetchFn;
+	/** Unlabeled transport for non-LLM utility fetches such as the models.dev catalog. */
+	catalogFetch?: FetchFn;
 	/** Bills the token usage of one helper LLM call. Best effort: it never throws. */
 	onHelperUsage?: HelperUsageHook;
 	workflowService: InstanceAiWorkflowService;
@@ -1778,13 +1992,19 @@ export interface InstanceAiContext {
 	conversationHistoryService?: InstanceAiConversationHistoryReader;
 	/** Present when the user can read Agents in the bound project. */
 	agentContextService?: InstanceAiAgentContextReader;
+	/** Present when the user can archive Agents in the bound project. */
+	agentArchiveService?: InstanceAiAgentArchiveService;
 	/** Present only when the instance-context reader is enabled; its absence hides the tool. */
 	activityService?: InstanceAiActivityService;
 	/** Present only when saved preferences are enabled for this user; its
 	 *  absence hides the `save_user_preference` tool. */
 	aiPreferenceService?: InstanceAiPreferenceService;
+	/** Present when the host can record agent feedback; its absence hides `send_feedback`. */
+	agentFeedbackService?: InstanceAiAgentFeedbackService;
 	skillService?: InstanceAiSkillService;
 	appService?: InstanceAiAppService;
+	/** Present when custom MCP servers are on for the user; its absence hides the tool. */
+	customMcpServerService?: InstanceAiCustomMcpServerService;
 	/** Per-run inventory behind `mcp-servers`' `connected` action. Captured when the
 	 *  agent is built, which is also when its MCP tools are attached, so it always
 	 *  matches what this agent can actually call. */
@@ -1806,8 +2026,6 @@ export interface InstanceAiContext {
 		executionId?: string;
 	}) => Promise<{ title: string; sessionNumber: number; transcript: string } | null>;
 	webResearchService?: InstanceAiWebResearchService;
-	/** Curated workflow-template provider — materializes `knowledge-base/templates/` in the sandbox. */
-	templatesService?: BuilderTemplatesService;
 	workspaceService?: InstanceAiWorkspaceService;
 	workflowTemplateService: InstanceAiWorkflowTemplateService;
 	/**
@@ -1849,6 +2067,11 @@ export interface InstanceAiContext {
 	/** Human-readable hints about licensed features that are NOT available on this instance.
 	 *  Injected into the system prompt so the agent can explain why certain capabilities are missing. */
 	licenseHints?: string[];
+	/**
+	 * The workflow engine setup of the instance. The host resolves it when it builds the
+	 * context. Absent means that new workflows run on engine v1.
+	 */
+	engineSetup?: InstanceAiEngineSetup;
 	/** Domain access tracker for HITL gating of fetch-url and similar tools. */
 	domainAccessTracker?: DomainAccessTracker;
 	/** Current run ID — used for transient (allow_once) domain approvals. */
@@ -1874,6 +2097,8 @@ export interface InstanceAiContext {
 	 * paths stay in effect.
 	 */
 	setupItemsEmitter?: SetupItemsEmitter;
+	/** Shows each compiled workflow on the canvas before the build saves it. Present only while the draft preview gate is on. */
+	workflowDraftPublisher?: WorkflowDraftPublisher;
 	/**
 	 * Setup panel v2: the setup tool announced a workflow's final checklist
 	 * instead of suspending, so the host must treat that build's setup as
@@ -1921,6 +2146,11 @@ export interface InstanceAiContext {
 	 * and files from earlier messages stay readable.
 	 */
 	storedFiles?: InstanceAiStoredFileReader;
+	/**
+	 * Moves conversation files in and out of the sandbox. The host sets it only
+	 * when the sandbox files feature is on, so its presence is the gate.
+	 */
+	sandboxFiles?: InstanceAiSandboxFiles;
 	/** Logger for diagnostics from domain tools. */
 	logger: Logger;
 	/** Optional telemetry sink for domain tools. */
@@ -2069,14 +2299,13 @@ export interface InstanceAiMemoryConfig {
 		onTaskUsage?: (report: MemoryTaskUsageReport) => void | Promise<void>;
 	};
 	/**
-	 * Generate a title for a thread that has none, after the first turn. The
-	 * runtime reports the usage of the title call through `onSideCallUsage`.
+	 * Generate a title for a thread that has none. The title call runs beside the
+	 * first turn, and the run does not wait for it. The runtime reports the usage
+	 * of the title call through `onSideCallUsage`.
 	 */
 	titleGeneration?: {
 		/** Model for the title call. Defaults to the agent's model. */
 		model?: ModelConfig;
-		/** Saves the title before the run ends, instead of after it in the background. */
-		sync?: boolean;
 	};
 }
 
@@ -2125,6 +2354,8 @@ export interface ServiceProxyConfig {
 	 * transparently refreshed during long-running agent turns.
 	 */
 	getAuthHeaders: () => Promise<Record<string, string>>;
+	/** Tags added to every span exported through the LangSmith proxy. Other proxies ignore them. */
+	traceTags?: string[];
 }
 
 // ── LangSmith tracing ────────────────────────────────────────────────────────
@@ -2326,8 +2557,6 @@ export interface OrchestrationContext {
 	mcpTools?: InstanceAiToolRegistry;
 	/** Skills that the agent can load. */
 	skills?: RuntimeSkillSource;
-	/** Add loaded Hub content to UI events without changing agent memory. */
-	mapSkillEventForDisplay?: (event: InstanceAiEvent) => InstanceAiEvent;
 	/** OAuth2 callback URL for the n8n instance (e.g. http://localhost:5678/rest/oauth2-credential/callback) */
 	oauth2CallbackUrl?: string;
 	/** Cancel a running background task by its ID */

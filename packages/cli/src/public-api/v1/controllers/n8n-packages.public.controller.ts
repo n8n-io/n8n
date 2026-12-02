@@ -5,7 +5,7 @@ import {
 	ImportPackageSelectionRequestDto,
 	ImportResultDto,
 } from '@n8n/api-types';
-import { EventService } from '@n8n/backend-services';
+import { EventService, loginIdOf } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import type { AuthenticatedRequest } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -24,7 +24,6 @@ import {
 import { BadRequestError, ForbiddenError, UserError } from '@n8n/errors';
 import type { Response } from 'express';
 
-import { loginIdOf } from '@/events/login-id';
 import {
 	PackageEntityAccessDeniedError,
 	PackageEntityNotFoundError,
@@ -41,6 +40,7 @@ import type { PublicApiRequest } from '@/public-api/public-api-client';
 
 import {
 	EXPORT_200_DESCRIPTION,
+	EXPORT_422_DESCRIPTION,
 	EXPORT_COUNTS_HEADER_DESCRIPTION,
 	EXPORT_DESCRIPTION,
 	EXPORT_SUMMARY,
@@ -73,12 +73,15 @@ function assertPackageExportApiKeyScopes(
 	workflowIds: string[],
 	folderIds: string[],
 	projectIds: string[],
+	preferenceIds: string[],
+	includePreferences: boolean,
 ): string[] {
 	if (!apiKeyScopes) {
 		throw new ForbiddenError('Forbidden');
 	}
 
 	const requiredScopes: string[] = [];
+	if (preferenceIds.length > 0 || includePreferences) requiredScopes.push('aiPreference:export');
 	if (agentIds.length > 0) {
 		requiredScopes.push('agent:export');
 	}
@@ -107,7 +110,7 @@ export class N8nPackagesPublicController {
 	) {}
 
 	@Post('/import')
-	@ApiKeyScope({ anyOf: ['workflow:import', 'agent:import'] })
+	@ApiKeyScope({ anyOf: ['workflow:import', 'agent:import', 'aiPreference:import'] })
 	@ApiSummary(IMPORT_SUMMARY)
 	@ApiDescription(IMPORT_DESCRIPTION)
 	@ApiTags(PACKAGE_TAGS)
@@ -115,6 +118,7 @@ export class N8nPackagesPublicController {
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(409, { dto: ImportBlockedErrorDto, description: IMPORT_409_DESCRIPTION })
 	@ApiErrorResponse(422, { dto: ImportBlockedErrorDto, description: IMPORT_422_DESCRIPTION })
+	@ApiErrorResponse(500, { dto: ImportBlockedErrorDto })
 	async importPackage(
 		req: PublicApiRequest,
 		_res: Response,
@@ -153,7 +157,7 @@ export class N8nPackagesPublicController {
 	}
 
 	@Post('/import-selection')
-	@ApiKeyScope('workflow:import')
+	@ApiKeyScope({ anyOf: ['workflow:import', 'aiPreference:import'] })
 	@ApiSummary(IMPORT_SELECTION_SUMMARY)
 	@ApiDescription(IMPORT_SELECTION_DESCRIPTION)
 	@ApiTags(PACKAGE_TAGS)
@@ -167,6 +171,7 @@ export class N8nPackagesPublicController {
 		dto: ImportBlockedErrorDto,
 		description: IMPORT_SELECTION_422_DESCRIPTION,
 	})
+	@ApiErrorResponse(500, { dto: ImportBlockedErrorDto })
 	async importPackageSelection(
 		req: PublicApiRequest,
 		_res: Response,
@@ -181,6 +186,8 @@ export class N8nPackagesPublicController {
 			selectedProjectId,
 			selectedWorkflowIds,
 			deletedWorkflowIds,
+			selectedPreferenceIds,
+			deletedPreferenceIds,
 			...policies
 		} = body;
 
@@ -198,6 +205,8 @@ export class N8nPackagesPublicController {
 					selectedProjectId,
 					selectedWorkflowIds,
 					deletedWorkflowIds,
+					selectedPreferenceIds,
+					deletedPreferenceIds,
 				},
 			);
 		} catch (error) {
@@ -211,7 +220,9 @@ export class N8nPackagesPublicController {
 	}
 
 	@Post('/export')
-	@ApiKeyScope({ anyOf: ['project:export', 'workflow:export', 'agent:export'] })
+	@ApiKeyScope({
+		anyOf: ['project:export', 'workflow:export', 'agent:export', 'aiPreference:export'],
+	})
 	@ApiSummary(EXPORT_SUMMARY)
 	@ApiDescription(EXPORT_DESCRIPTION)
 	@ApiTags(PACKAGE_TAGS)
@@ -221,6 +232,7 @@ export class N8nPackagesPublicController {
 		headers: { [EXPORT_COUNTS_HEADER]: { description: EXPORT_COUNTS_HEADER_DESCRIPTION } },
 	})
 	@ApiErrorResponse(404)
+	@ApiErrorResponse(422, { description: EXPORT_422_DESCRIPTION })
 	async exportPackage(
 		req: AuthenticatedRequest,
 		_res: Response,
@@ -238,9 +250,9 @@ export class N8nPackagesPublicController {
 				);
 			}
 
-			if (!hasLooseSelection && projectIds.length === 0) {
+			if (!hasLooseSelection && projectIds.length === 0 && !body.preferenceIds?.length) {
 				throw new BadRequestError(
-					'At least one agentId, workflowId, folderId, or projectId is required',
+					'At least one agentId, workflowId, folderId, projectId, or preferenceId is required',
 				);
 			}
 
@@ -250,6 +262,8 @@ export class N8nPackagesPublicController {
 				workflowIds,
 				folderIds,
 				projectIds,
+				body.preferenceIds ?? [],
+				body.includePreferences ?? false,
 			);
 
 			exportResult = await this.n8nPackagesService.exportPackage({
@@ -259,6 +273,8 @@ export class N8nPackagesPublicController {
 				workflowIds,
 				folderIds,
 				projectIds,
+				preferenceIds: body.preferenceIds,
+				includePreferences: body.includePreferences,
 				includeVariableValues: body.includeVariableValues,
 				canExportVariableValues: apiKeyScopes.includes('variable:list'),
 				includeTags: body.includeTags,

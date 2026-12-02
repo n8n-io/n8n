@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
 	displayForm,
 	executionFilterToQueryFilter,
+	getDefaultExecutionFilters,
+	getExecutionEngine,
 	hasCancellableExecutions,
 	isEngineV2ExecutionId,
 	waitingNodeTooltip,
@@ -30,6 +32,8 @@ import {
 } from '@/app/constants';
 import { createTestNode, mockNodeTypeDescription } from '@/__tests__/mocks';
 import type { VNode } from 'vue';
+import { render, screen } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
 
 // `restoreMocks` restores spies before each test, so this is (re)established in beforeEach.
 let windowOpenSpy: MockInstance;
@@ -59,10 +63,18 @@ vi.mock('@n8n/i18n', () => ({
 			const texts: { [key: string]: string } = {
 				'pushConnection.executionError': `Execution error${options?.interpolate?.error}`,
 				'pushConnection.executionError.details': `Details: ${options?.interpolate?.details}`,
+				'aiGateway.requestLimit.message': 'Over the limit.',
+				'generic.upgrade': 'Upgrade',
 			};
 			return texts[key] || key;
 		},
 	},
+}));
+
+const openUpgradeMock = vi.hoisted(() => vi.fn());
+
+vi.mock('@/app/composables/useAiGatewayTopUp', () => ({
+	useAiGatewayTopUp: () => ({ openUpgrade: openUpgradeMock }),
 }));
 
 vi.mock('@/app/stores/nodeTypes.store', () => ({
@@ -146,6 +158,15 @@ describe('executionFilterToQueryFilter()', () => {
 		expect(executionFilterToQueryFilter({ status: 'new' }).status).toStrictEqual(
 			expect.arrayContaining(['new']),
 		);
+	});
+
+	it('adds no engine for any engine, the default', () => {
+		expect(getDefaultExecutionFilters().engine).toBe('all');
+		expect(executionFilterToQueryFilter(getDefaultExecutionFilters())).not.toHaveProperty('engine');
+	});
+
+	it.each(['v1', 'v2'] as const)('adds the %s engine', (engine) => {
+		expect(executionFilterToQueryFilter({ engine }).engine).toBe(engine);
 	});
 });
 
@@ -510,6 +531,29 @@ describe('getExecutionErrorToastConfiguration', () => {
 		expect(result).toEqual({
 			title: 'Problem executing workflow',
 			message: 'Execution error.Details: Something broke',
+		});
+	});
+
+	describe('gateway trial request cost limit', () => {
+		const gatewayLimitError = executionErrorFactory({
+			name: 'NodeOperationError',
+			message: 'Forbidden - perhaps check your credentials?',
+			description:
+				'Request is over your Gateway credits limit for trial plan. This execution was estimated to cost over the $0.50 limit.',
+			functionality: 'configuration-node',
+			node: { name: 'OpenAI Chat Model' },
+		});
+
+		it('links to the upgrade modal', async () => {
+			const { title, message } = getExecutionErrorToastConfiguration({ error: gatewayLimitError });
+			render({ render: () => message });
+
+			expect(title).toBe('aiGateway.requestLimit.title');
+			expect((message as VNode).props).toEqual({ message: 'Over the limit.' });
+			expect(screen.getByText(/Over the limit\./)).toHaveTextContent('Over the limit.Upgrade');
+
+			await userEvent.click(screen.getByText('Upgrade'));
+			await vi.waitFor(() => expect(openUpgradeMock).toHaveBeenCalledWith('requestLimit'));
 		});
 	});
 });
@@ -918,5 +962,14 @@ describe('isEngineV2ExecutionId', () => {
 		['an empty string', ''],
 	])('returns false for %s', (_label, executionId) => {
 		expect(isEngineV2ExecutionId(executionId)).toBe(false);
+	});
+});
+
+describe('getExecutionEngine', () => {
+	it.each([
+		['v1', '123'],
+		['v2', '019a3b2c-4d5e-7f60-8a1b-2c3d4e5f6a7b'],
+	])('returns %s for execution %s', (engine, executionId) => {
+		expect(getExecutionEngine(executionId)).toBe(engine);
 	});
 });

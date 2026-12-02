@@ -8,6 +8,7 @@ import type { TableOptions } from '@n8n/design-system';
 import { getResourcePermissions } from '@n8n/permissions';
 import { ResponseError } from '@n8n/rest-api-client';
 
+import { hasPermission } from '@/app/utils/rbac/permissions';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { splitName } from '@/features/collaboration/projects/projects.utils';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -132,12 +133,25 @@ export function isContextSkillsEnabled(): boolean {
 	);
 }
 
+export function isContextPreferencesEnabled(): boolean {
+	const { settings, moduleSettings } = useSettingsStore();
+	return (
+		settings.aiPreferences?.enabled === true &&
+		(moduleSettings['instance-ai']?.enabled === true ||
+			moduleSettings.mcp?.mcpAccessEnabled === true)
+	);
+}
+
+export function canManageContextPreferences(): boolean {
+	return hasPermission(['rbac'], { rbac: { scope: 'aiPreference:manage' } });
+}
+
 /** The service builds the cap message from the scope and the number, so match the fixed part. */
 const SCOPE_FULL_MESSAGE = 'cannot hold more than';
 
 /**
  * Why a save from the settings page did not land, in the same words the assistant surfaces use.
- * The status is what the service throws: 409 for the duplicate check, 403 for a scope the user
+ * The service marks stale writes in metadata. Other 409s are duplicates; 403 is a scope the user
  * may not write. A 400 covers the per-scope cap and several malformed requests alike, so only
  * the cap message counts as `scope_full`. Anything else is `failed`, which keeps a form bug out
  * of the number that reviews the cap.
@@ -146,7 +160,9 @@ export function preferenceWriteRejectionReason(
 	error: unknown,
 ): 'duplicate' | 'scope_full' | 'not_permitted' | 'failed' {
 	if (!(error instanceof ResponseError)) return 'failed';
-	if (error.httpStatusCode === 409) return 'duplicate';
+	if (error.httpStatusCode === 409) {
+		return error.meta?.reason === 'stale' ? 'failed' : 'duplicate';
+	}
 	if (error.httpStatusCode === 403) return 'not_permitted';
 	if (error.httpStatusCode === 400 && error.message.includes(SCOPE_FULL_MESSAGE)) {
 		return 'scope_full';

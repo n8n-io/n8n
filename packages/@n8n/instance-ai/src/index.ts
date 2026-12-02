@@ -25,6 +25,7 @@ import type * as TerminalResponseGuardMod from './runtime/terminal-response-guar
 import type * as CloudBrowserAgentMod from './agent/cloud-browser-agent';
 import type * as SkillsMod from './skills/skills';
 import type * as StorageMod from './storage';
+import type * as AssistantUsageMod from './stream/assistant-usage';
 import type * as InstanceContextReachMod from './stream/instance-context-reach';
 import type * as MapChunkMod from './stream/map-chunk';
 import type * as UsageAccumulatorMod from './stream/usage-accumulator';
@@ -48,6 +49,7 @@ import type * as ChatModelValidationMod from './tools/workflows/chat-model-valid
 import type * as WorkflowValidationWarningsMod from './tools/workflows/workflow-validation-warnings';
 import type * as SanitizeWebContentMod from './tools/web-research/sanitize-web-content';
 import type * as AgentSnapshotEventMod from './tracing/agent-snapshot-event';
+import type * as ApprovalReviewEventMod from './tracing/approval-review-event';
 import type * as BuilderMetricEventMod from './tracing/builder-metric-event';
 import type * as BuilderToolsMod from './tools/orchestration/builder-tools';
 import type * as LangsmithTracingMod from './tracing/langsmith-tracing';
@@ -58,7 +60,6 @@ import type * as EvalUsageMod from './utils/eval-usage';
 import type * as StreamHelpersMod from './utils/stream-helpers';
 import type * as WorkflowLoopMod from './workflow-loop';
 import type * as WorkflowLoopRuntimeMod from './workflow-loop/runtime';
-import type * as BuilderTemplatesServiceMod from './workspace/builder-templates-service';
 import type * as CreateWorkspaceMod from './workspace/create-workspace';
 import type * as LazyRuntimeWorkspaceMod from './workspace/lazy-runtime-workspace';
 import type * as SandboxSetupMod from './workspace/sandbox-setup';
@@ -113,6 +114,9 @@ const loadTraceReplay = lazyModule(
 );
 const loadAgentSnapshotEvent = lazyModule(
 	() => require('./tracing/agent-snapshot-event') as typeof AgentSnapshotEventMod,
+);
+const loadApprovalReviewEvent = lazyModule(
+	() => require('./tracing/approval-review-event') as typeof ApprovalReviewEventMod,
 );
 const loadBuilderMetricEvent = lazyModule(
 	() => require('./tracing/builder-metric-event') as typeof BuilderMetricEventMod,
@@ -212,6 +216,9 @@ const loadWorkSummaryAccumulator = lazyModule<typeof WorkSummaryAccumulatorMod>(
 const loadInstanceContextReach = lazyModule<typeof InstanceContextReachMod>(() =>
 	require('./stream/instance-context-reach'),
 );
+const loadAssistantUsage = lazyModule<typeof AssistantUsageMod>(() =>
+	require('./stream/assistant-usage'),
+);
 const loadInstanceContextState = lazyModule<typeof InstanceContextStateMod>(() =>
 	require('./runtime/instance-context-state'),
 );
@@ -222,9 +229,6 @@ const loadPromptProfiles = lazyModule(
 const loadEvalAgents = lazyModule(() => require('./utils/eval-agents') as typeof EvalAgentsMod);
 const loadEvalUsage = lazyModule(() => require('./utils/eval-usage') as typeof EvalUsageMod);
 const loadAgentTree = lazyModule(() => require('./utils/agent-tree') as typeof AgentTreeMod);
-const loadBuilderTemplatesService = lazyModule(
-	() => require('./workspace/builder-templates-service') as typeof BuilderTemplatesServiceMod,
-);
 const loadCreateWorkspace = lazyModule(
 	() => require('./workspace/create-workspace') as typeof CreateWorkspaceMod,
 );
@@ -273,6 +277,7 @@ const loadApprovalJudge = lazyModule(
 );
 
 export { MAX_STEPS } from './constants/max-steps';
+export { CLOUD_BROWSER_SUMMARY_MAX_LENGTH } from './constants/cloud-browser';
 export { RESOURCE_EXPLORATION_UNAVAILABLE } from './constants/resource-exploration';
 export { parseModelHeadersJson } from './utils/parse-model-headers';
 export { modelConfigId } from './utils/model-config-id';
@@ -287,7 +292,11 @@ export {
 	OutsideThreadProjectError,
 	formatRedactedError,
 } from './errors';
-export { deriveCredentialHosts } from './tools/workflows/credential-url-resolver';
+export {
+	buildCredentialHostIndex,
+	deriveCredentialHosts,
+	resolveCredentialByUrl,
+} from './tools/workflows/credential-url-resolver';
 export {
 	createSampleFile,
 	resolveSampleFileMarkers,
@@ -303,8 +312,6 @@ export {
 	rereadAgentBuilderTarget,
 	saveAgentBuilderTarget,
 	threadAuthorizesAgentAdoption,
-	threadTargetsAgent,
-	withAttachedAgentTarget,
 	withBoundAgentTarget,
 } from './tools/orchestration/agent-target-binding';
 export type {
@@ -316,6 +323,8 @@ export type {
 	CloudBrowserTaskStartResult,
 } from './tools/orchestration/start-cloud-browser-task.tool';
 export { parseAppTargets, parsePendingAppTarget } from './tools/apps/app-target-binding';
+export { withThreadSubject } from './tools/thread-subject-binding';
+export { parseMcpServerTarget } from './tools/custom-mcp-server-target-binding';
 export {
 	resolveAgentPreviewSession,
 	saveAgentPreviewSession,
@@ -356,6 +365,9 @@ export const snapshotAgent: typeof BuilderToolsMod.snapshotAgent = lazyFunction(
 	() => loadBuilderTools().snapshotAgent,
 );
 
+export const emitApprovalReviewTraceEvent: typeof ApprovalReviewEventMod.emitApprovalReviewTraceEvent =
+	lazyFunction(() => loadApprovalReviewEvent().emitApprovalReviewTraceEvent);
+
 export const emitBuilderMetric: typeof BuilderMetricEventMod.emitBuilderMetric = lazyFunction(
 	() => loadBuilderMetricEvent().emitBuilderMetric,
 );
@@ -390,6 +402,10 @@ export const setTracePromptVersion: typeof LangsmithTracingMod.setTracePromptVer
 
 export const setTraceModelId: typeof LangsmithTracingMod.setTraceModelId = lazyFunction(
 	() => loadLangsmithTracing().setTraceModelId,
+);
+
+export const setTraceApprovalMode: typeof LangsmithTracingMod.setTraceApprovalMode = lazyFunction(
+	() => loadLangsmithTracing().setTraceApprovalMode,
 );
 
 export const modelIdTraceMetadata: typeof LangsmithTracingMod.modelIdTraceMetadata = lazyFunction(
@@ -569,15 +585,6 @@ export const setupSandboxWorkspace: typeof SandboxSetupMod.setupSandboxWorkspace
 );
 export const isSandboxWorkspaceInitialized: typeof SandboxSetupMod.isSandboxWorkspaceInitialized =
 	lazyFunction(() => loadSandboxSetup().isSandboxWorkspaceInitialized);
-export type BuilderTemplatesService = BuilderTemplatesServiceMod.BuilderTemplatesService;
-export const BuilderTemplatesService: typeof BuilderTemplatesServiceMod.BuilderTemplatesService =
-	lazyClass(() => loadBuilderTemplatesService().BuilderTemplatesService);
-export const builderTemplatesOptionsFromEnv: typeof BuilderTemplatesServiceMod.builderTemplatesOptionsFromEnv =
-	lazyFunction(() => loadBuilderTemplatesService().builderTemplatesOptionsFromEnv);
-export type {
-	BuilderTemplatesBundle,
-	BuilderTemplatesServiceOptions,
-} from './workspace/builder-templates-service';
 export const createSandbox: typeof CreateWorkspaceMod.createSandbox = lazyFunction(
 	() => loadCreateWorkspace().createSandbox,
 );
@@ -611,6 +618,10 @@ export { orchestratorAgentId } from './runtime/orchestrator-identity';
 export declare const suspendedInstanceContextSchema: typeof InstanceContextStateMod.suspendedInstanceContextSchema;
 export type { HubSkillTelemetryState } from './runtime/instance-context-state';
 export { createSetupItemsEmitter, isSetupPanelEnabled } from './tools/workflows/setup-items';
+export {
+	createWorkflowDraftPublisher,
+	type WorkflowDraftPublisher,
+} from './tools/workflows/workflow-draft-publisher';
 export {
 	formatWorkflowSetupStateNote,
 	observeWorkflowSetupStates,
@@ -647,6 +658,8 @@ export type {
 	CloudBrowserCredentialToCreate,
 	CloudBrowserAgentOutcome,
 	CloudBrowserAgentResult,
+	CloudBrowserUserActionHost,
+	CloudBrowserUserControlResult,
 	RunCloudBrowserAgentOptions,
 } from './agent/cloud-browser-agent';
 export const executeResumableStream: typeof ResumableStreamExecutorMod.executeResumableStream =
@@ -669,6 +682,11 @@ export const deriveInstanceContextReach: typeof InstanceContextReachMod.deriveIn
 	lazyFunction(() => loadInstanceContextReach().deriveInstanceContextReach);
 export const mergeInstanceContextReach: typeof InstanceContextReachMod.mergeInstanceContextReach =
 	lazyFunction(() => loadInstanceContextReach().mergeInstanceContextReach);
+export const deriveAssistantUsageTier: typeof AssistantUsageMod.deriveAssistantUsageTier =
+	lazyFunction(() => loadAssistantUsage().deriveAssistantUsageTier);
+export const listAssistantToolsUsed: typeof AssistantUsageMod.listAssistantToolsUsed = lazyFunction(
+	() => loadAssistantUsage().listAssistantToolsUsed,
+);
 export type { RunTokenUsage, BuilderUsageItem } from './stream/usage-accumulator';
 export const tokenUsageToBuilderUsageItems: typeof UsageAccumulatorMod.tokenUsageToBuilderUsageItems =
 	lazyFunction(() => loadUsageAccumulator().tokenUsageToBuilderUsageItems);
@@ -741,6 +759,8 @@ export const computeChangedNodeNames: typeof WorkflowNodeDiffMod.computeChangedN
 	lazyFunction(() => loadWorkflowNodeDiff().computeChangedNodeNames);
 export const computeChatModelValidationIssues: typeof ChatModelValidationMod.computeChatModelValidationIssues =
 	lazyFunction(() => loadChatModelValidation().computeChatModelValidationIssues);
+export const computeChatModelValidationWarnings: typeof ChatModelValidationMod.computeChatModelValidationWarnings =
+	lazyFunction(() => loadChatModelValidation().computeChatModelValidationWarnings);
 export const partitionWarnings: typeof WorkflowValidationWarningsMod.partitionWarnings =
 	lazyFunction(() => loadWorkflowValidationWarnings().partitionWarnings);
 export const planVerificationSimulation: typeof VerificationSimulationMod.planVerificationSimulation =
@@ -765,6 +785,7 @@ export const WorkflowLoopRuntime: typeof WorkflowLoopRuntimeMod.WorkflowLoopRunt
 export type {
 	InstanceAiChangedArtifact,
 	InstanceAiContext,
+	InstanceAiEngineSetup,
 	InstanceAiToolRegistry,
 	InstanceAiWorkflowService,
 	InstanceAiExecutionService,
@@ -773,7 +794,12 @@ export type {
 	ExecuteNodeResult,
 	InstanceAiCredentialService,
 	InstanceAiNodeService,
+	InstanceAiApp,
 	InstanceAiAppService,
+	CustomMcpServerCandidatePage,
+	CustomMcpServerCandidateQuery,
+	CustomMcpServerRef,
+	InstanceAiCustomMcpServerService,
 	InstanceAiDataTableService,
 	DataTableSummary,
 	DataTableColumnInfo,
@@ -783,6 +809,8 @@ export type {
 	InstanceAiActivityExpansion,
 	InstanceAiActivityService,
 	InstanceAiPreferenceService,
+	InstanceAiAgentFeedback,
+	InstanceAiAgentFeedbackService,
 	InstanceAiPreferenceWriteResult,
 	InstanceAiPreferenceWriteRejection,
 	InstanceAiSavedPreference,
@@ -867,6 +895,9 @@ export type {
 	AgentSessionSummary,
 	AgentContextLookup,
 	InstanceAiAgentContextReader,
+	InstanceAiConversationFile,
+	InstanceAiImportedFile,
+	InstanceAiSandboxFiles,
 	InstanceAiStoredFile,
 	InstanceAiStoredFileReader,
 	InstanceAiSkillService,

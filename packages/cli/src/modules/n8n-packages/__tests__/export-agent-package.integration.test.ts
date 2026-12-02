@@ -30,6 +30,7 @@ import {
 } from '@/modules/skills/testing';
 import type { CredentialTypes } from '@/credential-types';
 import type { NodeTypes } from '@/node-types';
+import { createAgent } from '@test-integration/db/agents';
 import { saveCredential } from '@test-integration/db/credentials';
 import { createOwner } from '@test-integration/db/users';
 
@@ -131,7 +132,7 @@ beforeAll(async () => {
 			cronExpression: '0 12 * * 1',
 			timezone: 'Europe/Vienna',
 		};
-		const agent = await agentRepository.save({
+		const agent = await createAgent({
 			id: draft.id,
 			name: draft.name,
 			projectId: project.id,
@@ -321,6 +322,19 @@ it('rejects a stale draft through the definition service', async () => {
 	);
 });
 
+it('keeps format 1 when exporting Skills as Agent dependencies', async () => {
+	const agent = sources[0].agent;
+	const writer = new CapturingWriter();
+	const { manifest } = await Container.get(N8nPackagesService).exportPackageToWriter(
+		{ user: owner, agentIds: [agent.id] },
+		writer,
+	);
+
+	expect(manifest.packageFormatVersion).toBe('1');
+	expect(manifest.skills).toEqual([expect.objectContaining({ id: `${agent.id}_skill` })]);
+	expect(writer.files.some(({ path }) => path.endsWith('/skill.json'))).toBe(true);
+});
+
 it('exports channels without credential IDs and requires no channel-only credential', async () => {
 	const model = await saveCredential(
 		{ name: 'Model', type: 'openAiApi', data: { apiKey: 'key' } },
@@ -336,7 +350,7 @@ it('exports channels without credential IDs and requires no channel-only credent
 		credential: model.id,
 		instructions: '',
 	});
-	const agent = await agentRepository.save({
+	const agent = await createAgent({
 		id: 'channels_agent',
 		name: 'Channels',
 		projectId: project.id,
@@ -361,7 +375,7 @@ it('exports channels without credential IDs and requires no channel-only credent
 	await agentRepository.delete(agent.id);
 });
 it('skips an archived Agent in a project export unless the request includes archived entities', async () => {
-	const archived = await agentRepository.save({
+	const archived = await createAgent({
 		id: 'archived_agent',
 		name: 'Archived',
 		projectId: project.id,

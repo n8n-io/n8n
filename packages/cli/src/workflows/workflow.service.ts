@@ -14,6 +14,7 @@ import {
 	WorkflowMutationHooksProxy,
 	WorkflowPublishGuardProxy,
 	WorkflowVersionedSettingsService,
+	loginIdOf,
 } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import type {
@@ -82,7 +83,12 @@ import { WorkflowPublicationStatusService } from './publication/workflow-publica
 import { NodeGroupRulesFlagGate } from './node-group-rules-flag-gate';
 
 import { getEnabledTriggerNodes } from './triggers/enabled-trigger-nodes';
-import { getErrorDescription, getErrorNodeId, getRequiredRedactionScopes } from './utils';
+import {
+	getErrorDescription,
+	getErrorNodeId,
+	getRequiredRedactionScopes,
+	getWorkflowProjectDetailsSafe,
+} from './utils';
 import { WorkflowFinderService } from './workflow-finder.service';
 import { WorkflowHistoryService } from './workflow-history/workflow-history.service';
 
@@ -98,7 +104,6 @@ import { WorkflowValidationError } from '@/errors/response-errors/workflow-valid
 import { TriggerCredentialAccessError } from '@/errors/trigger-credential-access.error';
 import { WorkflowHistoryVersionNotFoundError } from '@/errors/workflow-history-version-not-found.error';
 import type { SystemDeactivationReason, WorkflowActionSource } from '@/events/maps/relay.event-map';
-import { loginIdOf } from '@/events/login-id';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 import { ExternalHooks, toWorkflowLifecycleHookActor } from '@/external-hooks';
 import { validateEntity } from '@/generic-helpers';
@@ -117,6 +122,7 @@ import { OwnershipService } from '@/services/ownership.service';
 import { ProjectService } from '@/services/project.service.ee';
 
 import { TagService } from '@/services/tag.service';
+import { toUserLike } from '@/utils/to-user-like';
 import { WEBHOOK_CONFLICT_MESSAGE } from '@/webhooks/constants';
 import { WebhookService } from '@/webhooks/webhook.service';
 import { getBase as getWorkflowExecutionData } from '@/workflow-execute-additional-data';
@@ -167,6 +173,16 @@ type WorkflowUpdateOptions = {
 	restoredVersionSettings?: VersionedWorkflowSettings;
 };
 
+type ActivateWorkflowOptions = {
+	versionId?: string;
+	name?: string;
+	description?: string;
+	expectedChecksum?: string;
+	source?: WorkflowActionSource;
+	publicApi?: PublicApiCaller;
+	publishHistory?: PublishHistoryScope;
+};
+
 export type PreparedWorkflowUpdate = {
 	user: User;
 	previousWorkflow: WorkflowEntity;
@@ -175,7 +191,6 @@ export type PreparedWorkflowUpdate = {
 	updatePayload: QueryDeepPartialEntity<WorkflowEntity>;
 	cleared: PolicyCleared<'workflowSave'>;
 	saveNewVersion: boolean;
-	tagsDisabled: boolean;
 	versionIdToPublish: string | null;
 	settingsChanged: boolean;
 	/** The caller's context, for the audit events after the save. */
@@ -865,7 +880,6 @@ export class WorkflowService {
 			updatePayload,
 			cleared,
 			saveNewVersion,
-			tagsDisabled: this.globalConfig.tags.disabled,
 			versionIdToPublish,
 			settingsChanged: settingsChange.live,
 			ctx,
@@ -992,7 +1006,7 @@ export class WorkflowService {
 		ctx: OperationContext = {},
 		{ propagateVersionHistoryErrors = false }: { propagateVersionHistoryErrors?: boolean } = {},
 	) {
-		const { user, updatePayload, cleared, saveNewVersion, tagsDisabled } = prepared;
+		const { user, updatePayload, cleared, saveNewVersion } = prepared;
 		const workflowId = prepared.workflow.id;
 		const { tagIds, autosaved, source, versionName, versionDescription } = prepared.options;
 		if (saveNewVersion) {
@@ -1016,12 +1030,12 @@ export class WorkflowService {
 			...ctx,
 			policyCleared: cleared,
 		});
-		if (tagIds && !tagsDisabled) {
+		if (tagIds) {
 			await this.workflowTagMappingRepository.overwriteTaggings(workflowId, tagIds, ctx);
 		}
 		const savedWorkflow = await this.workflowRepository.get(
 			{ id: workflowId },
-			{ relations: tagsDisabled ? ['activeVersion'] : ['tags', 'activeVersion'] },
+			{ relations: ['tags', 'activeVersion'] },
 			ctx,
 		);
 		if (!savedWorkflow) {
@@ -1144,7 +1158,11 @@ export class WorkflowService {
 		workflowId: string,
 		workflow: WorkflowEntity,
 		mode: 'activate' | 'update',
-		options: { source: WorkflowActionSource; publicApi?: PublicApiCaller } = { source: 'ui' },
+		options: {
+			source: WorkflowActionSource;
+			publicApi?: PublicApiCaller;
+			previousActiveVersionId?: string | null;
+		} = { source: 'ui' },
 		ctx: OperationContext = {},
 	): Promise<void> {
 		let didPublish = false;
@@ -1213,6 +1231,7 @@ export class WorkflowService {
 					user,
 					workflowId,
 					workflow,
+					previousActiveVersionId: options.previousActiveVersionId ?? undefined,
 					publicApi: options.publicApi ?? false,
 					source: options.source,
 					loginId: loginIdOf(ctx),
@@ -1271,23 +1290,45 @@ export class WorkflowService {
 	 * @param options - Optional versionId, name and description updates
 	 * @returns The activated workflow
 	 */
-	// eslint-disable-next-line complexity
 	async activateWorkflow(
 		user: User,
 		workflowId: string,
-		options?: {
-			versionId?: string;
-			name?: string;
-			description?: string;
-			expectedChecksum?: string;
-			source?: WorkflowActionSource;
-			publicApi?: PublicApiCaller;
-			publishHistory?: PublishHistoryScope;
-		},
+		options?: ActivateWorkflowOptions,
 		ctx: OperationContext = {},
 	): Promise<WorkflowEntity> {
-		const source = options?.source ?? 'ui';
-		const publicApi = options?.publicApi ?? false;
+		return await this._activateWorkflow(
+			user,
+			workflowId,
+			{ ...options, fromSourceControlPull: false },
+			ctx,
+		);
+	}
+
+	/**
+	 * Publishes a version that a source control pull imported. A publish guard can relax its
+	 * checks for it.
+	 * `SourceControlImportService` is the single caller.
+	 */
+	async activateWorkflowFromSourceControlPull(
+		user: User,
+		workflowId: string,
+		versionId: string,
+	): Promise<WorkflowEntity> {
+		return await this._activateWorkflow(user, workflowId, {
+			versionId,
+			fromSourceControlPull: true,
+		});
+	}
+
+	// eslint-disable-next-line complexity
+	private async _activateWorkflow(
+		user: User,
+		workflowId: string,
+		options: ActivateWorkflowOptions & { fromSourceControlPull: boolean },
+		ctx: OperationContext = {},
+	): Promise<WorkflowEntity> {
+		const source = options.source ?? 'ui';
+		const publicApi = options.publicApi ?? false;
 		const loginId = loginIdOf(ctx);
 
 		let workflow = await this.workflowFinderService.findWorkflowForUser(workflowId, user, [
@@ -1320,7 +1361,7 @@ export class WorkflowService {
 			throw new BadRequestError('Cannot activate an archived workflow.');
 		}
 
-		const versionIdToActivate = options?.versionId ?? workflow.versionId;
+		const versionIdToActivate = options.versionId ?? workflow.versionId;
 		const previousActiveVersionId = workflow.activeVersionId;
 
 		// Reached with access to the workflow but not the right to release a version, so there is no
@@ -1352,7 +1393,7 @@ export class WorkflowService {
 			throw error;
 		}
 
-		if (options?.expectedChecksum) {
+		if (options.expectedChecksum) {
 			await this._detectConflicts(workflow, options.expectedChecksum);
 		}
 
@@ -1376,6 +1417,7 @@ export class WorkflowService {
 		// the previous active version running instead of deactivating it.
 		const candidateWorkflow = this.workflowRepository.create({
 			...workflow,
+			// oxlint-disable-next-line typescript/no-deprecated -- Preserve the active field for existing lifecycle hook consumers.
 			active: true,
 			activeVersionId: versionIdToActivate,
 			activeVersion: versionToActivate,
@@ -1415,7 +1457,10 @@ export class WorkflowService {
 		// races — accepted, because both outcomes degrade gracefully (the approval
 		// stands and auto-publish reports `failed`).`.
 		if (versionIdToActivate !== previousActiveVersionId) {
-			await this.workflowPublishGuard.assertCanPublish(workflowId);
+			await this.workflowPublishGuard.assertCanPublish(workflowId, {
+				versionId: versionIdToActivate,
+				fromSourceControlPull: options.fromSourceControlPull,
+			});
 		}
 
 		if (this.globalConfig.workflows.useWorkflowPublicationService) {
@@ -1441,6 +1486,7 @@ export class WorkflowService {
 
 			const activatedWorkflow = this.workflowRepository.create({
 				...workflow,
+				// oxlint-disable-next-line typescript/no-deprecated -- Preserve the active field for existing event consumers.
 				active: true,
 				activeVersionId: versionIdToActivate,
 				activeVersion: versionToActivate,
@@ -1452,6 +1498,7 @@ export class WorkflowService {
 				user,
 				workflowId,
 				workflow: activatedWorkflow,
+				previousActiveVersionId: previousActiveVersionId ?? undefined,
 				publicApi,
 				source,
 				loginId,
@@ -1481,6 +1528,7 @@ export class WorkflowService {
 
 			await this.workflowRepository.update(workflowId, {
 				activeVersionId: versionIdToActivate,
+				// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy active column in sync with publication state.
 				active: true,
 				// workflow content did not change, so we keep updatedAt as is
 				updatedAt: workflow.updatedAt,
@@ -1500,7 +1548,7 @@ export class WorkflowService {
 				workflowId,
 				workflowForActivation,
 				activationMode,
-				{ source, publicApi },
+				{ source, publicApi, previousActiveVersionId },
 				ctx,
 			);
 		}
@@ -1515,7 +1563,7 @@ export class WorkflowService {
 			userId: user.id,
 		});
 
-		if (options?.name !== undefined || options?.description !== undefined) {
+		if (options.name !== undefined || options.description !== undefined) {
 			const updateFields: UpdateWorkflowHistoryVersionDto = {};
 			if (options.name !== undefined) updateFields.name = options.name;
 			if (options.description !== undefined) updateFields.description = options.description;
@@ -1536,7 +1584,7 @@ export class WorkflowService {
 			throw new NotFoundError(`Workflow with ID "${workflowId}" could not be found.`);
 		}
 
-		const publishHistory = options?.publishHistory ?? 'all';
+		const publishHistory = options.publishHistory ?? 'all';
 		if (updatedWorkflow.activeVersion && publishHistory !== 'none') {
 			updatedWorkflow.activeVersion.workflowPublishHistory =
 				await this.workflowPublishHistoryRepository.findByVersion(
@@ -1823,6 +1871,7 @@ export class WorkflowService {
 			await this.activeWorkflowManager.remove(workflowId);
 
 			await this.workflowRepository.update(workflowId, {
+				// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy active column in sync with publication state.
 				active: false,
 				activeVersionId: null,
 				// workflow content did not change, so we keep updatedAt as is
@@ -1997,6 +2046,7 @@ export class WorkflowService {
 
 		await this.workflowRepository.update(workflowId, {
 			isArchived: true,
+			// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy active column in sync with publication state.
 			active: false,
 			activeVersion: null,
 			versionId,
@@ -2097,6 +2147,23 @@ export class WorkflowService {
 			},
 		});
 		return this.roleService.combineResourceScopes('workflow', user, shared, userProjectRelations);
+	}
+
+	async emitWorkflowExecuted(user: User, workflow: WorkflowEntity, executionId: string) {
+		const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
+			this.ownershipService,
+			workflow.id,
+		);
+
+		this.eventService.emit('workflow-executed', {
+			user: toUserLike(user),
+			workflowId: workflow.id,
+			workflowName: workflow.name,
+			executionId,
+			projectId,
+			projectName,
+			source: 'user-manual',
+		});
 	}
 
 	/**
@@ -2383,6 +2450,7 @@ export class WorkflowService {
 				: { id: workflowId, activeVersionId: options.onlyIfActiveVersionIs },
 			{
 				activeVersionId: versionIdToActivate,
+				// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy active column in sync with publication state.
 				active: true,
 				// workflow content did not change, so we keep updatedAt as is
 				updatedAt,
@@ -2443,6 +2511,7 @@ export class WorkflowService {
 				WorkflowEntity,
 				{ id: workflowId },
 				{
+					// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy active column in sync with publication state.
 					active: false,
 					activeVersionId: null,
 					// workflow content did not change, so we keep updatedAt as is

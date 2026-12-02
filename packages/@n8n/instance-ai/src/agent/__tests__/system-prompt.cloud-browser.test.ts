@@ -16,6 +16,28 @@ describe('getSystemPrompt — cloud browser', () => {
 		expect(getSystemPrompt({})).not.toContain('## Virtual Browser');
 	});
 
+	it('tells the model the browser agent can get the user to sign in', () => {
+		const section = cloudBrowserSection();
+
+		expect(section).toContain('**The browser agent can get the user to sign in.**');
+		expect(section).toContain('Never tell the browser agent to stop at a sign-in');
+		expect(section).toContain('never ask the user for a password');
+		expect(section).not.toContain('The browser agent cannot sign in for them');
+	});
+
+	it('tells the model what to say about the login results of a task', () => {
+		const section = cloudBrowserSection();
+
+		expect(section).toContain('**Login results:**');
+		expect(section).toContain('n8n writes them, not the browser agent');
+		expect(section).toContain('Your login for example.com is saved, so I can use it next time.');
+		expect(section).toContain('[Saved logins](/settings/personal?savedLogins=open)');
+		expect(section).toContain('Sign in again next time to save it.');
+		expect(section).toContain('`Saved logins removed:`');
+		expect(section).toContain("it couldn't be updated, so it's no longer saved");
+		expect(section).not.toContain('n8n Assistant can reuse');
+	});
+
 	it('names the start tool when the cloud browser is on', () => {
 		expect(cloudBrowserSection()).toContain(ORCHESTRATION_TOOL_IDS.START_CLOUD_BROWSER_TASK);
 	});
