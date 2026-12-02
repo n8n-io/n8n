@@ -131,7 +131,10 @@ export function useRoleEditorForm({
 			}
 		},
 		initialForm(),
-		{ shallow: false },
+		// Only run the async fetch when editing an existing role; otherwise initialForm()
+		// already seeded the defaults, and an immediate async run flashes isLoading and
+		// overwrites form edits made before the microtask settles.
+		{ shallow: false, immediate: Boolean(roleSlug()) },
 	);
 
 	const isReadOnly = computed(
