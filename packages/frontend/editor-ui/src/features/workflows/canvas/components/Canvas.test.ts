@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { createEvent, fireEvent, waitFor, within } from '@testing-library/vue';
-import { computed } from 'vue';
+import { computed, nextTick } from 'vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import Canvas from './Canvas.vue';
 import { createPinia, setActivePinia } from 'pinia';
@@ -3066,6 +3066,7 @@ describe('Canvas', () => {
 		);
 
 		it('selects and pans to a node that mounts after the pan request', async () => {
+			workflowDocumentStore.setNodes([createTestNode({ id: 'new', name: 'New' })]);
 			const { container, eventBus, setViewport, rerender } = renderWithSetViewportSpy([]);
 			await waitFor(() => expect(container.querySelector('.vue-flow')).toBeInTheDocument());
 
@@ -3082,6 +3083,43 @@ describe('Canvas', () => {
 			);
 			const { getSelectedNodes } = useVueFlow(canvasId);
 			expect(getSelectedNodes.value.map(({ id }) => id)).toEqual(['new']);
+		});
+
+		it('does not pan to a node that was not in the workflow when the pan was requested', async () => {
+			const { container, eventBus, setViewport, rerender } = renderWithSetViewportSpy([]);
+			await waitFor(() => expect(container.querySelector('.vue-flow')).toBeInTheDocument());
+
+			// For example, a deleted node in the AI builder's list of changes
+			eventBus.emit('nodes:select', { ids: ['new'], panIntoView: true });
+
+			// A version restore keeps the node IDs
+			workflowDocumentStore.setNodes([createTestNode({ id: 'new', name: 'New' })]);
+			await rerender({ nodes: [offscreenNode()] });
+			await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(1));
+
+			expect(setViewport).not.toHaveBeenCalled();
+			const { getSelectedNodes } = useVueFlow(canvasId);
+			expect(getSelectedNodes.value).toEqual([]);
+		});
+
+		it('drops the request when its node leaves the workflow before it mounts', async () => {
+			const newNode = createTestNode({ id: 'new', name: 'New' });
+			workflowDocumentStore.setNodes([newNode]);
+			const { container, eventBus, setViewport, rerender } = renderWithSetViewportSpy([]);
+			await waitFor(() => expect(container.querySelector('.vue-flow')).toBeInTheDocument());
+
+			eventBus.emit('nodes:select', { ids: ['new'], panIntoView: true });
+
+			// Undo, then redo, before the canvas maps the node
+			workflowDocumentStore.setNodes([]);
+			await nextTick();
+			workflowDocumentStore.setNodes([newNode]);
+			await rerender({ nodes: [offscreenNode()] });
+			await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(1));
+
+			expect(setViewport).not.toHaveBeenCalled();
+			const { getSelectedNodes } = useVueFlow(canvasId);
+			expect(getSelectedNodes.value).toEqual([]);
 		});
 
 		describe('when the graph changes before the requested node mounts', () => {
