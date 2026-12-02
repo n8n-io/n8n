@@ -7,8 +7,8 @@ description: >-
   changed files, and rules on the claims of other reviewers with those decisions and with
   rules learned from merged PRs. Use in a multi-agent review panel, or when the user asks
   if a review point was already decided, or asks for the domain expert on a PR or branch.
-  Needs git, gh and node.
-allowed-tools: Bash(node:*), Bash(git:*), Bash(gh:*), Read, Grep, Glob
+  Needs git and gh.
+allowed-tools: Bash(git:*), Bash(gh:*), Read, Grep, Glob
 ---
 
 # Promotions domain expert
@@ -47,35 +47,36 @@ them.
 
 ## Workflow
 
-1. Write the claims, if any, to a JSON file outside the repository:
-   `[{ "file": "...", "line": 12, "claim": "..." }]`.
-2. Build the case file. Run the script from this skill folder:
-   - `node scripts/case-file.mjs --pr <number> --claims <file>`
-   - `node scripts/case-file.mjs --branch <ref> --base origin/master --claims <file>`
+1. List the changed files and keep the diff for later:
+   - PR: `gh pr diff <number> --repo n8n-io/n8n --name-only`, then
+     `gh pr diff <number> --repo n8n-io/n8n`
+   - Branch: `git diff --name-only $(git merge-base origin/master <ref>) <ref>`, then the
+     same command without `--name-only`
 
-   The script prints the case file. It holds the commits, the changed files, the known
-   decisions on those files (K1, K2, …), the "Do not flag" rules for these paths, the
-   claims (C1, C2, …) and a cut diff of the files that have decisions. It makes no model
-   call. When `node` is not available, search `references/known-decisions.md` for each
-   changed path and its parent folder instead.
-3. Read the case file once. Use the diff in it. Read code outside it only when a status or
-   a ruling depends on a function that the cut diff does not show. Use
-   `git show <ref>:<path>` for that, because the working tree can be on another branch.
-4. For each known decision, pick one status:
+   Leave out generated files (`*.generated.yml`) and snapshots (`*.snap`).
+2. Find the known decisions. For each changed path, search `references/known-decisions.md`
+   for a `## <path>` heading and for a folder heading (`## <folder>/**`) that covers it.
+   Read only those sections. Give each decision an ID (K1, K2, …) in your notes.
+3. Find the rules. Read the `Applies to:` line of each file in `references/rules/`. Keep
+   the files whose paths match a changed file. `general.md` always applies. Read their
+   "Do not flag" sections.
+4. Read the diff of the files that have a decision on the file itself. Skip test files.
+   Read code outside the diff only when a status or a ruling depends on it. Use
+   `git show <ref>:<path>`, because the working tree can be on another branch.
+5. For each known decision, pick one status:
    - `holds`: the decision applies, and its reason is still true. Nobody should raise the
      point again.
    - `premise_changed`: the diff changes what the reason depends on. Say what changed and
      what a reviewer should check now.
    - `resolved`: the diff is the fix that a deferral waited for.
    - `not_relevant`: leave it out of the output.
-5. For each claim, pick one verdict:
+6. For each claim (C1, C2, …), pick one verdict:
    - `known_decision`: a known decision already settled the point. Name it.
    - `disputes`: a "Do not flag" rule or the code shows that the claim is wrong. Name it.
-   - `no_precedent`: nothing in the case file settles it. The panel decides.
-6. Raise findings only when the user or the panel asks for them. Then read the "Flag"
-   section of the rule files whose `Applies to:` matches a changed file. Raise a finding
-   only where the code shows a concrete failure: the inputs or state, the wrong outcome and
-   the fix.
+   - `no_precedent`: nothing in the knowledge settles it. The panel decides.
+7. Raise findings only when the user or the panel asks for them. Then read the "Flag"
+   section of the matching rule files. Raise a finding only where the code shows a concrete
+   failure: the inputs or state, the wrong outcome and the fix.
 
 ## Rules of evidence
 
@@ -107,10 +108,10 @@ Return one JSON object. Keep each reason to one or two sentences.
 }
 ```
 
-`findings` is an empty list unless step 6 applies.
+`findings` is an empty list unless step 7 applies.
 
 ## Cost
 
-The case file of a branch with 30 changed files is about 14k tokens. One read and one
-answer are enough for most cases. A review that reads the whole diff with tools costs
-about ten times more.
+Keep the context small. Read only the matching sections of `known-decisions.md`, never the
+whole file, and only the diff of the files that have decisions. Most cases need a few reads
+and one answer.
