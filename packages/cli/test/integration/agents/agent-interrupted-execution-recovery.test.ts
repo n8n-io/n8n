@@ -205,13 +205,13 @@ describe('Agent executions that a restart interrupted', () => {
 			useMultiMain(true);
 		});
 
-		it('relays the stop of a fresh execution and does not report a stop', async () => {
+		it('relays the stop of a fresh execution and reports it as a requested cancel', async () => {
 			const publish = vi
 				.spyOn(Container.get(Publisher), 'publishCommand')
 				.mockResolvedValue(undefined);
 			const run = await abandonedPreviewRun(secondsAgo(5));
 
-			expect(await requestCancel(run)).toBe(false);
+			expect(await requestCancel(run)).toBe(true);
 
 			expect(publish).toHaveBeenCalledWith(
 				expect.objectContaining({ command: 'cancel-agent-chat-foreground' }),
