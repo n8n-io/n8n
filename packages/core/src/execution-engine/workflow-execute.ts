@@ -947,12 +947,21 @@ export class WorkflowExecute {
 					typeUnknown: true,
 				};
 			} else {
-				nodeIssues = NodeHelpers.getNodeParametersIssues(
-					nodeType.description.properties,
-					node,
-					nodeType.description,
-					inputData.pinDataNodeNames,
-				);
+				try {
+					nodeIssues = NodeHelpers.getNodeParametersIssues(
+						nodeType.description.properties,
+						node,
+						nodeType.description,
+						inputData.pinDataNodeNames,
+					);
+				} catch (error) {
+					// This runs before the first node, so without the node name the error points nowhere
+					const reason = error instanceof Error ? error.message : String(error);
+					throw new OperationalError(
+						`Could not check the parameters of node "${node.name}": ${reason}`,
+						{ cause: error },
+					);
+				}
 			}
 
 			if (nodeIssues !== null) {
