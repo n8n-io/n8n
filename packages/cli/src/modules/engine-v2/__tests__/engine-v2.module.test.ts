@@ -102,12 +102,13 @@ describe('EngineV2Module', () => {
 			{ enable: true, registry: promClient.register, given: 'the global metrics registry' },
 			{ enable: false, registry: undefined, given: 'no metrics registry' },
 		])(
-			'gives the in-process engine $given when N8N_METRICS is $enable',
+			'gives the control plane server and the in-process engine $given when N8N_METRICS is $enable',
 			async ({ enable, registry }) => {
 				mockInstance(PrometheusMetricsConfig, { enable });
 
 				await module.init();
 
+				expect(controlPlaneServer.start).toHaveBeenCalledWith({ metricsRegistry: registry });
 				expect(vi.mocked(runtime.init).mock.calls[0][0].metricsRegistry).toBe(registry);
 			},
 		);
