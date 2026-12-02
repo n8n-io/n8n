@@ -3,6 +3,7 @@ import {
 	MCP_SKILL_SCOPES,
 	MCP_PREFERENCE_SCOPES,
 	MCP_INSTANCE_SCOPES,
+	MCP_REQUEST_ONLY_SCOPES,
 } from '@n8n/api-types';
 import { LicenseState, ModuleRegistry } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
@@ -12,6 +13,7 @@ import { Container, Service } from '@n8n/di';
 import type { ProtectedResource, ResourcePrincipal, ResourceUser } from '@n8n/inbound-auth';
 import { UrlService } from '@n8n/backend-services';
 import { SkillsGate, SkillSyncFlagGate } from '@/modules/skills';
+import { AiGatewayService } from '@/services/ai-gateway.service';
 
 import {
 	ACTIVITY_LOG_TOOLS,
@@ -27,6 +29,7 @@ import {
 	areMcpPreferencesAvailable,
 	isMigrationReportAvailable,
 } from './mcp-tool-availability';
+import { GATEWAY_TOKEN_SCOPE, canClientHoldGatewayToken } from './mcp-gateway-token';
 import { McpConfig } from './mcp.config';
 import { McpSettingsService } from './mcp.settings.service';
 
@@ -71,6 +74,9 @@ export class McpProtectedResource implements ProtectedResource {
 	 */
 	readonly isDefault = true;
 
+	/** Spending Gateway credits from outside n8n is never part of a default grant. */
+	readonly requestOnlyScopes = MCP_REQUEST_ONLY_SCOPES;
+
 	constructor(
 		private readonly urlService: UrlService,
 		private readonly mcpSettingsService: McpSettingsService,
@@ -85,12 +91,15 @@ export class McpProtectedResource implements ProtectedResource {
 		const skillsAvailable = Container.get(SkillsGate).isEnabled;
 		const preferencesAvailable = areMcpPreferencesAvailable(this.moduleRegistry);
 		const migrationReportAvailable = isMigrationReportAvailable(this.moduleRegistry);
+		// Same predicate as the endpoint, so a grant is never recorded for a token n8n cannot issue.
+		const gatewayCreditsEnabled = Container.get(AiGatewayService).isEnabled();
 		return SUPPORTED_SCOPES.filter(
 			(scope) =>
 				(agentsAvailable || !AGENT_SCOPES.has(scope)) &&
 				(skillsAvailable || !SKILL_SCOPES.has(scope)) &&
 				(preferencesAvailable || !PREFERENCE_SCOPES.has(scope)) &&
-				(migrationReportAvailable || !MIGRATION_REPORT_SCOPES.has(scope)),
+				(migrationReportAvailable || !MIGRATION_REPORT_SCOPES.has(scope)) &&
+				(gatewayCreditsEnabled || scope !== GATEWAY_TOKEN_SCOPE),
 		);
 	}
 
@@ -179,6 +188,9 @@ export class McpProtectedResource implements ProtectedResource {
 	 * `breakingChanges:list` and `breakingChanges:migrate` are dropped for a user
 	 * whose role cannot read the migration report, for the first reason:
 	 * registration checks the same permission, so the grant could do nothing.
+	 *
+	 * `aiGateway:token` is dropped for a user that the Gateway credits setting does not
+	 * allow. The token endpoint checks the same rule on every call.
 	 */
 	async getGrantableScopes(user: ResourceUser): Promise<string[]> {
 		const { CommunityPackagesConfig } = await import(
@@ -192,12 +204,39 @@ export class McpProtectedResource implements ProtectedResource {
 			user,
 		);
 		const migrationReportReadable = canReadMigrationReport(this.moduleRegistry, user);
+		const gatewayCreditsAllowed =
+			this.scopes.includes(GATEWAY_TOKEN_SCOPE) &&
+			(await this.mcpSettingsService.canUseGatewayCredits(user));
 
 		return this.scopes.filter(
 			(scope) =>
 				(installAvailable || scope !== 'communityPackage:install') &&
-				(migrationReportReadable || !MIGRATION_REPORT_SCOPES.has(scope)),
+				(migrationReportReadable || !MIGRATION_REPORT_SCOPES.has(scope)) &&
+				(gatewayCreditsAllowed || scope !== GATEWAY_TOKEN_SCOPE),
 		);
+	}
+
+	/**
+	 * `aiGateway:token` is granted only to a client whose every redirect URI is on the user's own
+	 * computer or allowlisted, by the operator or by an admin. The token endpoint runs the same
+	 * check on every call.
+	 */
+	async narrowScopesForClient(
+		scopes: string[],
+		redirectUris: readonly string[],
+	): Promise<string[]> {
+		if (!scopes.includes(GATEWAY_TOKEN_SCOPE)) return scopes;
+		const allowlist = await this.gatewayCreditsRedirectAllowlist();
+		if (canClientHoldGatewayToken(redirectUris, allowlist)) return scopes;
+		return scopes.filter((scope) => scope !== GATEWAY_TOKEN_SCOPE);
+	}
+
+	/** Redirect URIs of apps on other servers: the operator's environment list plus the admin's list. */
+	async gatewayCreditsRedirectAllowlist(): Promise<string[]> {
+		return [
+			...this.mcpConfig.gatewayCreditsAllowedRedirectUris,
+			...(await this.mcpSettingsService.getGatewayCreditsAllowedRedirectUris()),
+		];
 	}
 
 	async isAvailable(): Promise<boolean> {

@@ -208,6 +208,9 @@ describe('PATCH /mcp/settings', () => {
 			mcpAccessEnabled: true,
 			autoExposeNewWorkflows: false,
 			preferencesEnabled: true,
+			gatewayCreditsAccess: 'admins',
+			gatewayCreditsDailyLimitUsd: 5,
+			gatewayCreditsAllowedRedirectUris: [],
 		});
 
 		const stored = await Container.get(SettingsRepository).findByKey(settingsKey);
@@ -227,6 +230,9 @@ describe('PATCH /mcp/settings', () => {
 			mcpAccessEnabled: false,
 			autoExposeNewWorkflows: false,
 			preferencesEnabled: true,
+			gatewayCreditsAccess: 'admins',
+			gatewayCreditsDailyLimitUsd: 5,
+			gatewayCreditsAllowedRedirectUris: [],
 		});
 
 		const stored = await Container.get(SettingsRepository).findByKey(settingsKey);
@@ -298,6 +304,29 @@ describe('PATCH /mcp/settings', () => {
 			const stored = await Container.get(SettingsRepository).findByKey(settingsKey);
 			expect(stored).toBeNull();
 		});
+	});
+});
+
+describe('GET /mcp/gateway-credits/allowed-redirect-uris', () => {
+	test('returns the saved URIs to the owner', async () => {
+		await Container.get(McpSettingsService).setGatewayCreditsAllowedRedirectUris([
+			'https://nod.example.com/callback',
+		]);
+
+		const response = await testServer
+			.authAgentFor(owner)
+			.get('/mcp/gateway-credits/allowed-redirect-uris');
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data).toEqual({ uris: ['https://nod.example.com/callback'] });
+	});
+
+	test('is forbidden for a member', async () => {
+		const response = await testServer
+			.authAgentFor(member)
+			.get('/mcp/gateway-credits/allowed-redirect-uris');
+
+		expect(response.statusCode).toBe(403);
 	});
 });
 

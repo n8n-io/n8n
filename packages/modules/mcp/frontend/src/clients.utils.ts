@@ -1,6 +1,10 @@
 import type { Component } from 'vue';
 
-import { MCP_CLIENT_BRAND_MATCHERS, MCP_INSTANCE_SCOPES } from '@n8n/api-types';
+import {
+	MCP_CLIENT_BRAND_MATCHERS,
+	MCP_INSTANCE_SCOPES,
+	MCP_REQUEST_ONLY_SCOPES,
+} from '@n8n/api-types';
 import type {
 	McpClientBrandName,
 	McpClientConnectedPeriod,
@@ -77,7 +81,11 @@ export function scopeLabel(
  * full grant on such an instance would never count as full access.
  */
 export function isFullAccessGrant(scopes: string[], offeredScopes?: string[]): boolean {
-	const required = offeredScopes?.length ? offeredScopes : MCP_INSTANCE_SCOPES;
+	const offered = offeredScopes?.length ? offeredScopes : MCP_INSTANCE_SCOPES;
+	// A default grant never includes a scope the client must ask for by name.
+	const required = offered.filter(
+		(scope) => !(MCP_REQUEST_ONLY_SCOPES as readonly string[]).includes(scope),
+	);
 	return scopes.length > 0 && required.every((scope) => scopes.includes(scope));
 }
 

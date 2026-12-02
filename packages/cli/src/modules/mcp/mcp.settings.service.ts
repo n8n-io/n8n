@@ -1,3 +1,9 @@
+import {
+	MCP_GATEWAY_CREDITS_ACCESS,
+	MCP_GATEWAY_CREDITS_DEFAULT_ACCESS,
+	MCP_GATEWAY_CREDITS_DEFAULT_DAILY_LIMIT_USD,
+	type McpGatewayCreditsAccess,
+} from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import {
@@ -8,6 +14,7 @@ import {
 	type EntityManager,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { hasGlobalScope, type AuthPrincipal } from '@n8n/permissions';
 import { In } from '@n8n/typeorm';
 import {
 	calculateWorkflowChecksum,
@@ -29,6 +36,12 @@ const KEY = 'mcp.access.enabled';
 const REDIRECT_URIS_KEY = 'mcp.oauth.allowedRedirectUris';
 const AUTO_EXPOSE_NEW_WORKFLOWS_KEY = 'mcp.autoExposeNewWorkflows';
 const PREFERENCES_ENABLED_KEY = 'mcp.preferences.enabled';
+const GATEWAY_CREDITS_ACCESS_KEY = 'mcp.gatewayCredits.access';
+const GATEWAY_CREDITS_DAILY_LIMIT_KEY = 'mcp.gatewayCredits.dailyLimitUsd';
+const GATEWAY_CREDITS_REDIRECT_URIS_KEY = 'mcp.gatewayCredits.allowedRedirectUris';
+
+const isGatewayCreditsAccess = (value: unknown): value is McpGatewayCreditsAccess =>
+	(MCP_GATEWAY_CREDITS_ACCESS as readonly unknown[]).includes(value);
 
 const BULK_CHUNK_SIZE = 500;
 
@@ -155,6 +168,64 @@ export class McpSettingsService {
 			true,
 			{},
 		);
+	}
+
+	/** Who can let an app outside n8n use Gateway credits through MCP OAuth. */
+	async getGatewayCreditsAccess(): Promise<McpGatewayCreditsAccess> {
+		const row = await this.settingsRepository.findByKey(GATEWAY_CREDITS_ACCESS_KEY);
+		return isGatewayCreditsAccess(row?.value) ? row.value : MCP_GATEWAY_CREDITS_DEFAULT_ACCESS;
+	}
+
+	async setGatewayCreditsAccess(access: McpGatewayCreditsAccess): Promise<void> {
+		await this.settingsRepository.upsertByKey(GATEWAY_CREDITS_ACCESS_KEY, access, true, {});
+	}
+
+	/**
+	 * Exact redirect URIs of apps outside n8n on other servers, such as a hosted Nod, that an admin
+	 * allows to use Gateway credits. Apps on the user's own computer need no entry.
+	 */
+	async getGatewayCreditsAllowedRedirectUris(): Promise<string[]> {
+		const row = await this.settingsRepository.findByKey(GATEWAY_CREDITS_REDIRECT_URIS_KEY);
+		const uris = row?.value ? jsonParse<unknown>(row.value, { fallbackValue: [] }) : [];
+		return Array.isArray(uris) ? uris.filter((uri): uri is string => typeof uri === 'string') : [];
+	}
+
+	async setGatewayCreditsAllowedRedirectUris(uris: string[]): Promise<void> {
+		await this.settingsRepository.upsertByKey(
+			GATEWAY_CREDITS_REDIRECT_URIS_KEY,
+			JSON.stringify(uris),
+			true,
+			{},
+		);
+	}
+
+	/** What the apps of one user can spend each day, in USD. */
+	async getGatewayCreditsDailyLimitUsd(): Promise<number> {
+		const row = await this.settingsRepository.findByKey(GATEWAY_CREDITS_DAILY_LIMIT_KEY);
+		const limit = Number(row?.value);
+		return row && Number.isFinite(limit) && limit > 0
+			? limit
+			: MCP_GATEWAY_CREDITS_DEFAULT_DAILY_LIMIT_USD;
+	}
+
+	async setGatewayCreditsDailyLimitUsd(limitUsd: number): Promise<void> {
+		await this.settingsRepository.upsertByKey(
+			GATEWAY_CREDITS_DAILY_LIMIT_KEY,
+			String(limitUsd),
+			true,
+			{},
+		);
+	}
+
+	/**
+	 * Whether this user can let an app outside n8n use Gateway credits. With `admins`, the
+	 * user's role must have `mcp:gatewayCredits`, as the owner and admin roles do.
+	 */
+	async canUseGatewayCredits(user: AuthPrincipal): Promise<boolean> {
+		const access = await this.getGatewayCreditsAccess();
+		if (access === 'everyone') return true;
+		if (access === 'admins') return hasGlobalScope(user, 'mcp:gatewayCredits');
+		return false;
 	}
 
 	async bulkSetAvailableInMCP(

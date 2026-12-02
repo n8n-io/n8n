@@ -114,7 +114,8 @@ export const RESOURCES = {
 	testRun: ['read', 'list'] as const,
 	workflowTags: ['update', 'list'] as const,
 	role: ['manage', 'read', 'manageProject', 'list'] as const,
-	mcp: ['manage', 'oauth'] as const,
+	// `gatewayCredits` lets a user allow an app outside n8n to use Gateway credits.
+	mcp: ['manage', 'oauth', 'gatewayCredits'] as const,
 	mcpApiKey: ['create', 'rotate'] as const,
 	// Custom MCP servers of a project. `mcp` is the instance MCP. `connect` lets a person
 	// connect an AI client to a server.
