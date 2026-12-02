@@ -1,0 +1,19 @@
+packages/nodes-base/nodes/MySql/__schema__/v2.5.0/database/insert.json
+  s_70cc87deb8aebc::t_e2bd6c192c1a22 2-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fec599356d770e22f96c3ed081aca2e8843218fa",
+  "prompts": {},
+  "sessions": {
+    "s_70cc87deb8aebc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ba002e84-1edd-46f8-8d21-340216c2ae7a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}
