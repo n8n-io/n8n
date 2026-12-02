@@ -9,6 +9,7 @@ description: >-
   requested artifact is no longer clear.
 shared_references:
   - credential-setup-with-browser-use
+  - data-source-schemas
 recommended_tool_groups:
   - agents
   - nodes
