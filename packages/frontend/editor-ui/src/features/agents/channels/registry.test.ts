@@ -179,19 +179,20 @@ describe('agent channel platform registry', () => {
 	it.each(['slack', 'telegram', 'teams', 'whatsapp', 'discord', 'linear', 'webhook'])(
 		'describes %s in the channel list',
 		(type) => {
-			expect(getAgentChannelPlatform(type).getListDescription?.({ text })).toBe(
-				`agents.channels.${type}.listDescription`,
-			);
+			expect(getAgentChannelPlatform(type).getListDescription?.({ text })).toEqual({
+				description: `agents.channels.${type}.description`,
+				requirement: `agents.channels.${type}.requirement`,
+			});
 		},
 	);
 
 	it('describes n8n Chat in the channel list', () => {
-		expect(getAgentChannelPlatform('n8n_chat').getListDescription?.({ text })).toBe(
-			'agents.channels.n8nChat.listDescription',
-		);
+		expect(getAgentChannelPlatform('n8n_chat').getListDescription?.({ text })).toEqual({
+			description: 'agents.channels.n8nChat.description',
+		});
 	});
 
-	it('registers n8n Chat with its "Make available" connect action', () => {
+	it('registers n8n Chat with the standard Connect action', () => {
 		const platform = getAgentChannelPlatform('n8n_chat');
 		const action = platform.getConnectAction(
 			{ text },
@@ -199,7 +200,7 @@ describe('agent channel platform registry', () => {
 		);
 
 		expect(platform.type).toBe('n8n_chat');
-		expect(action).toEqual({ label: 'agents.channels.n8nChat.makeAvailable' });
+		expect(action).toEqual({ label: 'generic.connect' });
 		expect(platform.setupComponent).toBeDefined();
 		expect(platform.editComponent).toBeDefined();
 		expect(platform.setupComponent).toBe(platform.editComponent);

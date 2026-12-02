@@ -1,5 +1,6 @@
 import { Logger } from '@n8n/backend-common';
 import { AgentsConfig, GlobalConfig } from '@n8n/config';
+import { LEGACY_AGENT_APPROVAL_MODULE } from '@n8n/constants';
 import type { ModuleInterface, SystemTaskClass } from '@n8n/decorators';
 import { BackendModule } from '@n8n/decorators';
 import { Container } from '@n8n/di';
@@ -282,11 +283,15 @@ export class AgentsModule implements ModuleInterface {
 		const proxyEnabled = aiService.isProxyEnabled();
 		return {
 			enabled: await Container.get(AgentsSettingsService).getEnabled(),
-			modules: [...config.modules],
+			modules: [
+				...config.modules,
+				...(config.humanReviewEnabled ? [LEGACY_AGENT_APPROVAL_MODULE] : []),
+			],
 			knowledgeBaseEnabled: Container.get(KnowledgeAvailabilityService).isFileKnowledgeEnabled(),
 			sandboxEnabled: Container.get(SandboxSettingsService).isAgentSandboxEnabled(),
 			sandboxEgressPolicy: config.sandboxEgressPolicy,
 			proxyEnabled,
+			serviceAccountsEnabled: config.serviceAccountsEnabled,
 		};
 	}
 

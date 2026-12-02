@@ -1123,6 +1123,33 @@ describe('AgentSkillModal', () => {
 				},
 			);
 
+			it('reports the created skill id of a recommended skill so a delete can clear it', async () => {
+				listAttachableSkills.mockResolvedValue([]);
+				const onConfirm = vi.fn().mockResolvedValue({ saved: true, skillId: 'skill-new' });
+				const { findAllByTestId, getByTestId } = renderModal({
+					skillRefsEnabled: true,
+					onAttach: vi.fn(),
+					onConfirm,
+				});
+
+				await fireEvent.click((await findAllByTestId('agent-skill-picker-add'))[1]);
+				await waitFor(() =>
+					expect(getByTestId('agent-skill-name-input').querySelector('input')!).toHaveValue(
+						'cold-email',
+					),
+				);
+				await fireEvent.click(getByTestId('agent-skill-create-save'));
+
+				await waitFor(() =>
+					expect(recommendedSkills.trackSkillAdded).toHaveBeenCalledWith(
+						'cold-email',
+						'skill-new',
+						'agent_skill_modal',
+					),
+				);
+				expect(uiStore.closeModal).toHaveBeenCalledWith(MODAL_NAME);
+			});
+
 			it('loads one recommended skill at a time', async () => {
 				listAttachableSkills.mockResolvedValue([]);
 				const humanizer = RECOMMENDED_SKILLS.find(({ id }) => id === 'humanizer')!;

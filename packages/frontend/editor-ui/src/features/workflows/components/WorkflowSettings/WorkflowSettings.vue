@@ -814,9 +814,10 @@ function settingsToSave(): IWorkflowSettings {
 const saveSettings = async (): Promise<boolean> => {
 	if (hasCustomTelemetryTagErrors.value) return false;
 
-	// Set that the active state should be changed
+	// Set that the active state should be changed. Use a copy of the form, so that a failed
+	// save keeps the form as it was, with the instance maximum for the next timeout check.
 	const data: WorkflowDataUpdate & { settings: IWorkflowSettings } = {
-		settings: workflowSettings.value,
+		settings: { ...workflowSettings.value },
 	};
 
 	// Convert hours, minutes, seconds into seconds for the workflow timeout
@@ -881,7 +882,7 @@ const saveSettings = async (): Promise<boolean> => {
 
 	// Get the settings without the defaults set for local workflow settings
 	const localWorkflowSettings = Object.fromEntries(
-		Object.entries(workflowSettings.value).filter(([, value]) => value !== 'DEFAULT'),
+		Object.entries(data.settings).filter(([, value]) => value !== 'DEFAULT'),
 	);
 
 	const oldSettings = workflowDocumentStore.value.getSettingsSnapshot() as IWorkflowSettings;

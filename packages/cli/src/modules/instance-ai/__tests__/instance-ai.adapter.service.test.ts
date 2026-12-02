@@ -11,6 +11,9 @@ vi.mock('@n8n/instance-ai', async () => {
 		FolderResolutionError,
 		formatRedactedError,
 	} = await import('@n8n/instance-ai/errors');
+	// The real host resolver, so credential type search agrees with the build check.
+	const { buildCredentialHostIndex, deriveCredentialHosts, resolveCredentialByUrl } =
+		await vi.importActual<typeof import('@n8n/instance-ai')>('@n8n/instance-ai');
 	return {
 		AppNamespaceTakenError,
 		WorkflowSaveConflictError,
@@ -30,7 +33,9 @@ vi.mock('@n8n/instance-ai', async () => {
 			const safeContent = content.replace(/<\/untrusted_data/gi, '&lt;/untrusted_data');
 			return `<untrusted_data source="${esc(source)}"${safeLabel}>\n${safeContent}\n</untrusted_data>`;
 		},
-		deriveCredentialHosts: vi.fn().mockReturnValue([]),
+		buildCredentialHostIndex,
+		deriveCredentialHosts,
+		resolveCredentialByUrl,
 	};
 });
 
@@ -2416,6 +2421,62 @@ describe('createNodeAdapter', () => {
 				}),
 			);
 		});
+	});
+
+	it('offers the default version, not the latest, when no version is requested', async () => {
+		const adapter = createNodeAdapterForTests([
+			{
+				name: 'n8n-nodes-base.optInNode',
+				displayName: 'Opt-in Node',
+				description: 'Ships a newer opt-in version',
+				group: ['transform'],
+				version: 1,
+				defaultVersion: 3.1,
+				inputs: ['main'],
+				outputs: ['main'],
+				properties: [{ displayName: 'Agent', name: 'v1Only', type: 'string', default: '' }],
+			},
+			{
+				name: 'n8n-nodes-base.optInNode',
+				displayName: 'Opt-in Node',
+				description: 'Ships a newer opt-in version',
+				group: ['transform'],
+				version: [2, 3, 3.1, 4],
+				defaultVersion: 3.1,
+				inputs: ['main'],
+				outputs: ['main'],
+				properties: [],
+			},
+		]);
+
+		const description = await adapter.getDescription('n8n-nodes-base.optInNode');
+		const available = await adapter.listAvailable();
+		const [searchable] = await adapter.listSearchable();
+
+		expect(description.version).toBe(3.1);
+		expect(description.properties).toEqual([]);
+		expect(available.map((n) => n.version)).toEqual([1, 3.1]);
+		expect(searchable.defaultVersion).toBe(3.1);
+	});
+
+	it('reports a requested version that is newer than the default version', async () => {
+		const adapter = createNodeAdapterForTests([
+			{
+				name: 'n8n-nodes-base.optInNode',
+				displayName: 'Opt-in Node',
+				description: 'Ships a newer opt-in version',
+				group: ['transform'],
+				version: [2, 3, 3.1, 4],
+				defaultVersion: 3.1,
+				inputs: ['main'],
+				outputs: ['main'],
+				properties: [],
+			},
+		]);
+
+		const description = await adapter.getDescription('n8n-nodes-base.optInNode', 4);
+
+		expect(description.version).toBe(4);
 	});
 
 	it('preserves credential displayOptions in getDescription()', async () => {
@@ -6318,14 +6379,72 @@ describe('createExecutionAdapter run()', () => {
 
 		await adapter.run('wf-1');
 
-		expect(mockTelemetry.track).toHaveBeenCalledWith('Builder executed workflow', {
-			user_id: 'user-1',
-			thread_id: 'thread-1',
-			workflow_id: 'wf-1',
-			executed_by: 'ai',
-			pinned_node_count: 0,
-			exec_type: 'manual',
-			status: 'success',
+		expect(mockTelemetry.track).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
+			{
+				user_id: 'user-1',
+				thread_id: 'thread-1',
+				workflow_id: 'wf-1',
+				executed_by: 'ai',
+				pinned_node_count: 0,
+				exec_type: 'manual',
+				run_kind: 'execution',
+				status: 'success',
+			},
+		);
+	});
+
+	describe('a builder verification run', () => {
+		const webhookWorkflow = {
+			id: 'wf-1',
+			nodes: [
+				{
+					id: 'n1',
+					name: 'Webhook',
+					type: 'n8n-nodes-base.webhook',
+					typeVersion: 2,
+					position: [0, 0],
+				},
+			],
+			connections: {},
+		};
+
+		it('is tracked apart from a user-requested run of the same workflow', async () => {
+			const { adapter, mockTelemetry } = createRunAdapterForTests(webhookWorkflow, {
+				execution: makeExecution({ status: 'success' }),
+				threadId: 'thread-1',
+			});
+
+			await adapter.run('wf-1', undefined, {
+				isVerificationRun: true,
+				verificationPinData: { Webhook: [{ body: { name: 'Ada' } }] },
+			});
+			await adapter.run('wf-1', { body: { name: 'Ada' } });
+
+			const tracked = mockTelemetry.track.mock.calls
+				.filter(([event]) => event === TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW)
+				.map(([, properties]) => properties);
+			expect(tracked).toEqual([
+				expect.objectContaining({ exec_type: 'webhook', run_kind: 'verification' }),
+				expect.objectContaining({ exec_type: 'webhook', run_kind: 'execution' }),
+			]);
+		});
+
+		it('is tracked as a verification run when it fails to launch', async () => {
+			const { adapter, mockTelemetry, mockWorkflowRunner } = createRunAdapterForTests(
+				webhookWorkflow,
+				{ threadId: 'thread-1' },
+			);
+			mockWorkflowRunner.run.mockRejectedValueOnce(new Error('Failed to launch'));
+
+			await expect(adapter.run('wf-1', undefined, { isVerificationRun: true })).rejects.toThrow(
+				'Failed to launch',
+			);
+
+			expect(mockTelemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
+				expect.objectContaining({ run_kind: 'verification', status: 'error' }),
+			);
 		});
 	});
 
@@ -6344,7 +6463,7 @@ describe('createExecutionAdapter run()', () => {
 		await adapter.run('wf-1');
 
 		expect(mockTelemetry.track).toHaveBeenCalledWith(
-			'Builder executed workflow',
+			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
 			expect.objectContaining({
 				workflow_id: 'wf-1',
 				status: 'error',
@@ -6371,7 +6490,7 @@ describe('createExecutionAdapter run()', () => {
 		await adapter.run('wf-1');
 
 		const tracked = mockTelemetry.track.mock.calls.find(
-			([event]) => event === 'Builder executed workflow',
+			([event]) => event === TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
 		);
 		expect(tracked?.[1].error).not.toContain('jane.doe@example.com');
 		expect(tracked?.[1].error).not.toContain('sk-ant-api03');
@@ -6400,7 +6519,7 @@ describe('createExecutionAdapter run()', () => {
 		expect(result.error).toContain('Account 12 Ridge Road is suspended');
 		// ...but analytics only gets the sanitized message.
 		const tracked = mockTelemetry.track.mock.calls.find(
-			([event]) => event === 'Builder executed workflow',
+			([event]) => event === TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
 		);
 		expect(tracked?.[1].error).toContain('Request failed with status code 403');
 		expect(tracked?.[1].error).not.toContain('Ridge Road');
@@ -6428,7 +6547,7 @@ describe('createExecutionAdapter run()', () => {
 			expect.objectContaining({ name: 'TimeoutExecutionCancelledError' }),
 		);
 		expect(mockTelemetry.track).toHaveBeenCalledWith(
-			'Builder executed workflow',
+			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
 			expect.objectContaining({
 				workflow_id: 'wf-1',
 				status: 'error',
@@ -6467,7 +6586,7 @@ describe('createExecutionAdapter run()', () => {
 			expect.objectContaining({ name: 'ManualExecutionCancelledError' }),
 		);
 		expect(mockTelemetry.track).toHaveBeenCalledWith(
-			'Builder executed workflow',
+			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
 			expect.objectContaining({
 				workflow_id: 'wf-1',
 				status: 'error',
@@ -6493,7 +6612,7 @@ describe('createExecutionAdapter run()', () => {
 		await expect(adapter.run('wf-1')).rejects.toThrow(launchError);
 
 		expect(mockTelemetry.track).toHaveBeenCalledWith(
-			'Builder executed workflow',
+			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
 			expect.objectContaining({
 				workflow_id: 'wf-1',
 				status: 'error',
@@ -6852,7 +6971,7 @@ describe('createExecutionAdapter run()', () => {
 		expect(result.nodeErrors).toEqual([{ nodeName: 'Schedule Trigger', message: reason }]);
 		// Redaction strips the saved reason, so telemetry gets it from the check.
 		expect(mockTelemetry.track).toHaveBeenCalledWith(
-			'Builder executed workflow',
+			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
 			expect.objectContaining({
 				status: 'error',
 				error: 'Node "Schedule Trigger" uses the credential "Bot", which you cannot use',
@@ -6884,7 +7003,7 @@ describe('createExecutionAdapter run()', () => {
 		expect(mockWorkflowRunner.run).not.toHaveBeenCalled();
 		// The description names the project, so telemetry gets the message only.
 		expect(mockTelemetry.track).toHaveBeenCalledWith(
-			'Builder executed workflow',
+			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
 			expect.objectContaining({ status: 'error', error: message }),
 		);
 	});
@@ -7153,7 +7272,7 @@ describe('createExecutionAdapter runStep()', () => {
 		});
 		expect(harness.mockWorkflowRunner.run).not.toHaveBeenCalled();
 		expect(harness.mockTelemetry.track).toHaveBeenCalledWith(
-			'Builder executed workflow',
+			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
 			expect.objectContaining({ status: 'error' }),
 		);
 	});
@@ -7435,10 +7554,11 @@ describe('createExecutionAdapter runStep()', () => {
 		);
 
 		expect(mockTelemetry.track).toHaveBeenCalledWith(
-			'Builder executed workflow',
+			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
 			expect.objectContaining({
 				workflow_id: 'wf-1',
 				exec_type: 'step',
+				run_kind: 'step',
 				input_mode: 'mocked',
 			}),
 		);
@@ -9228,7 +9348,14 @@ describe('createContext — builder delegate wiring', () => {
 			agentsEnabled: true,
 			expected: false,
 		},
-	])('$name', async ({ moduleActive, agentsEnabled, expected }) => {
+		{
+			name: 'omits Agent builds when the user lacks the per-project builder scopes',
+			moduleActive: true,
+			agentsEnabled: true,
+			agentBuilderEnabled: false,
+			expected: false,
+		},
+	])('$name', async ({ moduleActive, agentsEnabled, agentBuilderEnabled, expected }) => {
 		const { createOrchestrationTools } = await import(
 			'../../../../../@n8n/instance-ai/dist/tools/index.js'
 		);
@@ -9244,6 +9371,7 @@ describe('createContext — builder delegate wiring', () => {
 			threadId: 'thread-1',
 			projectId: 'proj-1',
 			agentId: 'agent-42',
+			...(agentBuilderEnabled === false ? { agentBuilderEnabled: false } : {}),
 		});
 		const orchestrationContext = mock<OrchestrationContext>();
 		orchestrationContext.domainContext = context;
@@ -9910,6 +10038,44 @@ describe('createCredentialAdapter', () => {
 			);
 
 			expect(results).toEqual([{ type: 'slackApi', displayName: 'slackApi' }]);
+		});
+
+		describe('with several types', () => {
+			// xAiApi takes its host from the default of the property its test URL names.
+			const types: Record<string, Record<string, unknown>> = {
+				xAiApi: {
+					displayName: 'xAi',
+					authenticate: { type: 'generic', properties: {} },
+					properties: [{ name: 'url', default: 'https://api.x.ai/v1' }],
+					test: { request: { baseURL: '={{ $credentials.url }}', url: '/models' } },
+				},
+				slackApi: { displayName: 'Slack API' },
+			};
+			const search = async (query: string) => {
+				const { credentialService } = createNodeAdapterServiceForTests([], {
+					loadNodesAndCredentials: {
+						getCredential: (name: string) => ({ type: { name, ...types[name] } }),
+						knownCredentials: { xAiApi: {}, slackApi: {} },
+					},
+				});
+				const results = await credentialService.searchCredentialTypes!(query);
+				return results.map((result) => result.type);
+			};
+
+			// "xai grok" names the xAI service, but no type contains the whole phrase.
+			it('finds a type when one word of a multi-word query matches', async () => {
+				expect(await search('xai grok')).toEqual(['xAiApi']);
+			});
+
+			it('returns only the types that match the most words', async () => {
+				// "api" alone matches both types. "xai" decides.
+				expect(await search('xai api')).toEqual(['xAiApi']);
+			});
+
+			it('finds a type by the API host or URL that the build check maps to it', async () => {
+				expect(await search('api.x.ai')).toEqual(['xAiApi']);
+				expect(await search('https://api.x.ai/v1/chat/completions')).toEqual(['xAiApi']);
+			});
 		});
 	});
 

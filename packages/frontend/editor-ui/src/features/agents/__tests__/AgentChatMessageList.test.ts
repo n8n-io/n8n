@@ -2199,19 +2199,21 @@ describe('AgentChatMessageList', () => {
 				'keeps the default step and renders a host footer after the steps',
 				[testToolFooterExtension],
 				['tc-http', 'tc-note'],
+				1,
 			],
 			[
-				'renders no footer for a call that a host result replaces',
+				'renders a host footer for a call that a host result replaces',
 				[testToolResultExtension, testToolFooterExtension],
 				['tc-http'],
+				2,
 			],
-		])('%s', (_, extensions, steps) => {
+		])('%s', (_, extensions, steps, hostComponents) => {
 			const wrapper = mount(AgentChatMessageList, {
 				props: { messages: [assistantMessage([httpCall, savedNote])], messagingState: 'idle' },
 				global: { provide: { [AGENTS_CHAT_INTERACTION_EXTENSIONS]: computed(() => extensions) } },
 			});
 
-			expect(wrapper.findAll('[data-testid="test-tool-result"]')).toHaveLength(1);
+			expect(wrapper.findAll('[data-testid="test-tool-result"]')).toHaveLength(hostComponents);
 			expect(stepToolCallIds(wrapper)).toEqual(steps);
 			wrapper.unmount();
 		});

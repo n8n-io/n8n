@@ -4,6 +4,7 @@ import { mount, flushPromises } from '@vue/test-utils';
 import { nextTick, ref, computed, reactive, type Component } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import {
+	AGENT_SAFE_TESTING_FLAG,
 	MAX_AGENT_FILE_SIZE_BYTES,
 	MAX_AGENT_FILES_PER_UPLOAD,
 	MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES,
@@ -738,7 +739,7 @@ const commonStubs = {
 	AgentTestDock: {
 		name: 'AgentTestDock',
 		template:
-			'<aside data-testid="stub-agent-preview-dock"><slot name="composer-start" /><slot name="composer-footer" /></aside>',
+			'<aside data-testid="stub-agent-preview-dock"><slot name="empty-state" /><slot name="composer-start" /><slot name="composer-footer" /></aside>',
 		props: [
 			'isOpen',
 			'overlay',
@@ -762,6 +763,7 @@ const commonStubs = {
 			'canDeleteSession',
 			'isDeletingSession',
 			'increaseBudget',
+			'chatMode',
 		],
 		emits: [
 			'view-trace',
@@ -8253,4 +8255,93 @@ describe('chat-first builder', () => {
 			}
 		},
 	);
+});
+
+describe('AgentBuilderView — safe testing', () => {
+	beforeEach(() => {
+		resetViewMocks();
+		agentPermissionsMock.canUpdate.value = true;
+		agentPermissionsMock.canExecute.value = true;
+	});
+
+	it('is a complete no-op when the safe-testing flag is off', async () => {
+		const wrapper = await renderView();
+		const dock = wrapper.getComponent({ name: 'AgentTestDock' });
+
+		expect(dock.props('chatMode')).toBeUndefined();
+		expect(wrapper.find('[data-testid="agent-test-run-empty-state"]').exists()).toBe(false);
+		wrapper.unmount();
+	});
+
+	it('runs in test mode with the safe testing empty state and starter chips when the flag is on', async () => {
+		const sendPrompt = vi.fn();
+		const wrapper = await renderView({
+			seedStores: () => {
+				usePostHog().overrides = { [AGENT_SAFE_TESTING_FLAG]: { value: true } };
+			},
+			stubs: {
+				AgentTestDock: {
+					...commonStubs.AgentTestDock,
+					template:
+						'<aside data-testid="stub-agent-preview-dock"><slot name="empty-state" :send-prompt="sendPrompt" /></aside>',
+					setup: () => ({ sendPrompt }),
+				},
+			},
+		});
+
+		const dock = wrapper.getComponent({ name: 'AgentTestDock' });
+		expect(dock.props('chatMode')).toBe('test');
+		expect(wrapper.get('[data-testid="agent-test-run-empty-title"]').text()).toBe(
+			'agents.testRun.holdReplay.emptyState.title',
+		);
+		expect(wrapper.get('[data-testid="agent-test-run-empty-bullets"]').text()).toContain(
+			'agents.testRun.holdReplay.emptyState.bulletReads',
+		);
+		expect(wrapper.get('[data-testid="agent-test-run-empty-bullets"]').text()).toContain(
+			'agents.testRun.holdReplay.emptyState.bulletHolds',
+		);
+
+		const firstChip = wrapper.findAll('[data-testid="agent-test-run-starter-chip"]')[0];
+		expect(firstChip).toBeDefined();
+		await firstChip.trigger('click');
+		await nextTick();
+		// Starters go through the host send, so the composer draft stays as it is.
+		expect(sendPrompt).toHaveBeenCalledExactlyOnceWith(firstChip.text());
+		expect(dock.props('initialPrompt')).toBeUndefined();
+		wrapper.unmount();
+	});
+
+	it('sends a starter prompt from the standalone preview page without the composer', async () => {
+		routeState.name = AGENT_PREVIEW_VIEW;
+		const sendHostMessage = vi.fn().mockResolvedValue('accepted');
+		const sendMessageFromOutside = vi.fn();
+		const wrapper = await renderView({
+			seedStores: () => {
+				usePostHog().overrides = { [AGENT_SAFE_TESTING_FLAG]: { value: true } };
+			},
+			stubs: {
+				AgentChatPanel: {
+					name: 'AgentChatPanel',
+					template: '<div><slot name="empty-state" /></div>',
+					methods: { sendHostMessage, sendMessageFromOutside },
+				},
+			},
+		});
+
+		const page = wrapper.getComponent({ name: 'AgentTestChatPage' });
+		const firstChip = wrapper.findAll('[data-testid="agent-test-run-starter-chip"]')[0];
+		expect(firstChip).toBeDefined();
+		await firstChip.trigger('click');
+		await flushPromises();
+
+		// A host send leaves the user's composer draft alone.
+		expect(sendHostMessage).toHaveBeenCalledExactlyOnceWith(firstChip.text());
+		expect(sendMessageFromOutside).not.toHaveBeenCalled();
+		expect(page.props('initialPrompt')).toBeUndefined();
+
+		await firstChip.trigger('click');
+		await flushPromises();
+		expect(sendHostMessage).toHaveBeenCalledTimes(2);
+		wrapper.unmount();
+	});
 });

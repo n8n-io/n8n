@@ -1020,6 +1020,37 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			total: z.number().int().describe('Rows matching every filter, ignoring limit'),
 		}),
 	},
+	BUILDER_EXECUTED_WORKFLOW: {
+		name: 'Builder executed workflow',
+		description:
+			'The n8n Assistant ran a workflow or a single node. Fires once per run when the run ends, fails to start, or is refused. Fires only in a conversation thread. run_kind tells the runs that a user or the agent asked for from the verification runs of the builder.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string(),
+			workflow_id: z.string(),
+			executed_by: z.literal('ai'),
+			pinned_node_count: z.number().int().describe('Nodes whose output came from pin data'),
+			exec_type: z
+				.string()
+				.describe(
+					"The execution mode of the run, for example 'manual', 'trigger' or 'webhook'. 'step' for a single-node run",
+				),
+			run_kind: z
+				.enum(['execution', 'verification', 'step'])
+				.describe(
+					"Why the run happened. 'execution': the user or the agent asked to run the workflow. 'verification': the builder tested its own work. 'step': a single-node run",
+				),
+			input_mode: z
+				.enum(['chain', 'reused-execution', 'mocked'])
+				.optional()
+				.describe('Where the input of a single-node run came from. Only on step runs'),
+			status: z.enum(['running', 'success', 'error', 'waiting', 'unknown']),
+			error: z
+				.string()
+				.optional()
+				.describe('The error message, with secrets and personal data removed'),
+		}),
+	},
 	USER_STARTED_AI_ASSISTANT_ONBOARDING: {
 		name: 'User started AI Assistant onboarding',
 		description:
