@@ -13,9 +13,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, onMounted, ref } from 'vue';
 
 import { getPromotionSettings, updatePromotionSettings } from '../promotions.api';
-
-// The switch of project environments has its own row.
-type PromotionSetting = Exclude<keyof PromotionSettings, 'projectEnvironments'>;
+import type { PromotionSelectSetting as PromotionSetting } from '../promotions.constants';
 
 const props = defineProps<{
 	settings: readonly PromotionSetting[];
