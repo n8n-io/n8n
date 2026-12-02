@@ -81,6 +81,7 @@ describe('AbstractServer', () => {
 				form: 'form',
 				formTest: 'form-test',
 				formWaiting: 'form-waiting',
+				formDataFileSizeMax: 200,
 				webhook: 'webhook',
 				webhookTest: 'webhook-test',
 				webhookWaiting: 'webhook-waiting',
@@ -239,6 +240,10 @@ describe('AbstractServer', () => {
 			await testServer.start();
 
 			expect(createWebhookHandlerFor).toHaveBeenCalledWith(waitingForms, undefined, 'form');
+		});
+
+		it('should expose formDataFileSizeMax on app.locals for form templates', () => {
+			expect(mockApp.locals.maxFormDataSize).toBe(200);
 		});
 	});
 
