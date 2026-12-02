@@ -4,7 +4,7 @@ import type { WorkflowsConfig } from '@n8n/config';
 import type { IWorkflowDb, WorkflowEntity, WorkflowRepository } from '@n8n/db';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { ErrorReporter, Span, Tracing } from 'n8n-core';
-import type { IWebhookData, IWorkflowExecuteAdditionalData } from 'n8n-workflow';
+import type { INode, IWebhookData, IWorkflowExecuteAdditionalData } from 'n8n-workflow';
 import {
 	WebhookPathTakenError,
 	WorkflowActivationError,
@@ -17,6 +17,7 @@ import { mock, type MockProxy } from 'vitest-mock-extended';
 import type { ActivationErrorsService } from '@/activation-errors.service';
 import { TRIGGER_ACTIVATION_MAX_ATTEMPTS, TRIGGER_TEARDOWN_MAX_ATTEMPTS } from '@/constants';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
+import type { AsyncTriggerRegistrar } from '@/workflows/triggers/async-trigger-registrar';
 import type {
 	NonWebhookTriggerRegistrar,
 	PreparedNonWebhookTriggerRegistration,
@@ -1679,6 +1680,269 @@ describe('WorkflowTriggerActivator', () => {
 				'Webhook OK',
 				'Webhook Stuck',
 			]);
+		});
+	});
+
+	describe('async trigger registrar', () => {
+		function createAsyncTriggerRegistrar(
+			handledTypes: string[] = ['leased'],
+			registered: string[] = [],
+		) {
+			const registeredIds = new Set(registered);
+			return {
+				handles: vi.fn((nodeType: string) => handledTypes.includes(nodeType)),
+				register: vi.fn(async (_workflowId: string, nodes: INode[]) => {
+					for (const registeredNode of nodes) registeredIds.add(registeredNode.id);
+				}),
+				deregister: vi.fn(async (_workflowId: string, nodeIds: string[]) => {
+					for (const nodeId of nodeIds) registeredIds.delete(nodeId);
+				}),
+				registeredNodeIds: vi.fn(async (_workflowId: string) => new Set(registeredIds)),
+			} satisfies AsyncTriggerRegistrar;
+		}
+
+		function createLeasedNodeTypes() {
+			const nodeTypes = createNodeTypes();
+			const base = createNodeTypes();
+			nodeTypes.getByNameAndVersion.mockImplementation((type: string, version?: number) =>
+				base.getByNameAndVersion(type === 'leased' ? 'trigger' : type, version),
+			);
+			return nodeTypes;
+		}
+
+		function createInMemoryRegistrar(registered: string[] = []) {
+			const nonWebhookTriggerRegistrar = mock<NonWebhookTriggerRegistrar>();
+			nonWebhookTriggerRegistrar.getTriggerNodeIds.mockImplementation((workflow) =>
+				[...workflow.getTriggerNodes(), ...workflow.getPollNodes()].map(
+					(triggerNode) => triggerNode.id,
+				),
+			);
+			nonWebhookTriggerRegistrar.getRegisteredTriggerNodeIds.mockReturnValue(new Set(registered));
+			nonWebhookTriggerRegistrar.createRegistrationContext.mockReturnValue(
+				mock<PreparedNonWebhookTriggerRegistration>(),
+			);
+			return nonWebhookTriggerRegistrar;
+		}
+
+		function createWebhookRegistrar() {
+			const webhookTriggerRegistrar = mock<WebhookTriggerRegistrar>();
+			webhookTriggerRegistrar.getWebhookTriggers.mockReturnValue([]);
+			webhookTriggerRegistrar.getNodeWebhookTriggers.mockReturnValue([]);
+			webhookTriggerRegistrar.getNodesWithUnregisteredWebhooks.mockResolvedValue(new Set());
+			return webhookTriggerRegistrar;
+		}
+
+		const dbWorkflow = () =>
+			mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} });
+
+		beforeEach(() => {
+			vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(
+				mock<IWorkflowExecuteAdditionalData>(),
+			);
+		});
+
+		test('keeps a handled type in memory once the registrar is unset', () => {
+			const activator = buildActivator({
+				nodeTypes: createLeasedNodeTypes(),
+				nonWebhookTriggerRegistrar: createInMemoryRegistrar(),
+			});
+			activator.setAsyncTriggerRegistrar(createAsyncTriggerRegistrar());
+			activator.setAsyncTriggerRegistrar(undefined);
+
+			expect(activator.getTriggerKinds([node('l', 'leased')])).toEqual(
+				new Map([['l', 'in-memory']]),
+			);
+			expect(
+				activator.getUnregisteredNonWebhookTriggerNodeIds('wf-1', [node('l', 'leased')]),
+			).toEqual(new Set(['l']));
+		});
+
+		test('classifies handled nodes as persisted', () => {
+			const activator = buildActivator({ nodeTypes: createLeasedNodeTypes() });
+			activator.setAsyncTriggerRegistrar(createAsyncTriggerRegistrar());
+
+			const kinds = activator.getTriggerKinds([
+				node('l', 'leased'),
+				node('t', 'trigger'),
+				node('w', 'webhook'),
+			]);
+
+			expect(kinds).toEqual(
+				new Map([
+					['l', 'persisted'],
+					['t', 'in-memory'],
+					['w', 'persisted'],
+				]),
+			);
+		});
+
+		test('never reports a handled node as missing from memory', () => {
+			const activator = buildActivator({
+				nodeTypes: createLeasedNodeTypes(),
+				nonWebhookTriggerRegistrar: createInMemoryRegistrar(),
+			});
+			activator.setAsyncTriggerRegistrar(createAsyncTriggerRegistrar());
+
+			const result = activator.getUnregisteredNonWebhookTriggerNodeIds('wf-1', [
+				node('l', 'leased'),
+				node('t', 'trigger'),
+			]);
+
+			expect(result).toEqual(new Set(['t']));
+		});
+
+		test('reports enabled handled nodes the registrar has not registered', async () => {
+			const webhookTriggerRegistrar = createWebhookRegistrar();
+			webhookTriggerRegistrar.getNodesWithUnregisteredWebhooks.mockResolvedValue(new Set(['w']));
+			const registrar = createAsyncTriggerRegistrar(['leased'], ['registered']);
+			const activator = buildActivator({
+				nodeTypes: createLeasedNodeTypes(),
+				webhookTriggerRegistrar,
+			});
+			activator.setAsyncTriggerRegistrar(registrar);
+
+			const result = await activator.getNodesWithUnregisteredWebhooks(dbWorkflow(), {
+				nodes: [
+					node('registered', 'leased'),
+					node('missing', 'leased'),
+					node('disabled', 'leased', { disabled: true }),
+					node('w', 'webhook'),
+				],
+				connections: {},
+			});
+
+			expect(result).toEqual(new Set(['w', 'missing']));
+			expect(registrar.registeredNodeIds).toHaveBeenCalledWith('wf-1');
+		});
+
+		test('passes the requested handled nodes to the registrar instead of registering them in memory', async () => {
+			const nonWebhookTriggerRegistrar = createInMemoryRegistrar();
+			const registrar = createAsyncTriggerRegistrar();
+			const activator = buildActivator({
+				nodeTypes: createLeasedNodeTypes(),
+				nonWebhookTriggerRegistrar,
+				webhookTriggerRegistrar: createWebhookRegistrar(),
+			});
+			activator.setAsyncTriggerRegistrar(registrar);
+			const leasedA = node('a', 'leased');
+			const leasedB = node('b', 'leased');
+
+			const outcome = await activator.activate(
+				dbWorkflow(),
+				{
+					nodes: [leasedA, leasedB, node('not-requested', 'leased'), node('t', 'trigger')],
+					connections: {},
+				},
+				new Set(['a', 'b', 't']),
+				'update',
+				abort,
+			);
+
+			expect(registrar.register).toHaveBeenCalledExactlyOnceWith('wf-1', [leasedA, leasedB]);
+			expect(nonWebhookTriggerRegistrar.register).toHaveBeenCalledExactlyOnceWith(
+				expect.anything(),
+				expect.anything(),
+				't',
+			);
+			expect([...outcome.activated].sort()).toEqual(['a', 'b', 't']);
+			expect(outcome.failures).toEqual([]);
+		});
+
+		test('fails every handled node of the call with the register error and leaves leader nodes activated', async () => {
+			const error = new Error('lease store down');
+			const registrar = createAsyncTriggerRegistrar();
+			registrar.register.mockRejectedValue(error);
+			const activator = buildActivator({
+				nodeTypes: createLeasedNodeTypes(),
+				nonWebhookTriggerRegistrar: createInMemoryRegistrar(),
+				webhookTriggerRegistrar: createWebhookRegistrar(),
+			});
+			activator.setAsyncTriggerRegistrar(registrar);
+
+			const outcome = await activator.activate(
+				dbWorkflow(),
+				{
+					nodes: [node('a', 'leased'), node('b', 'leased'), node('t', 'trigger')],
+					connections: {},
+				},
+				new Set(['a', 'b', 't']),
+				'update',
+				abort,
+			);
+
+			expect(outcome.activated).toEqual(['t']);
+			expect(outcome.failures).toHaveLength(2);
+			expect(outcome.failures).toEqual(
+				expect.arrayContaining([
+					{ nodeId: 'a', nodeName: 'a', error },
+					{ nodeId: 'b', nodeName: 'b', error },
+				]),
+			);
+		});
+
+		test('passes handled nodes to the registrar on deactivation instead of the in-memory registry', async () => {
+			const nonWebhookTriggerRegistrar = createInMemoryRegistrar(['t']);
+			const registrar = createAsyncTriggerRegistrar(['leased'], ['a']);
+			const activator = buildActivator({
+				nodeTypes: createLeasedNodeTypes(),
+				nonWebhookTriggerRegistrar,
+				webhookTriggerRegistrar: createWebhookRegistrar(),
+			});
+			activator.setAsyncTriggerRegistrar(registrar);
+
+			await activator.deactivate(
+				dbWorkflow(),
+				{ nodes: [node('a', 'leased'), node('t', 'trigger')], connections: {} },
+				new Set(['a', 't']),
+				abort,
+			);
+
+			expect(registrar.deregister).toHaveBeenCalledExactlyOnceWith('wf-1', ['a']);
+			expect(nonWebhookTriggerRegistrar.deregister).toHaveBeenCalledExactlyOnceWith(
+				'wf-1',
+				't',
+				expect.any(Function),
+			);
+		});
+
+		test('fails deactivation when the registrar cannot deregister', async () => {
+			const registrar = createAsyncTriggerRegistrar(['leased'], ['a']);
+			registrar.deregister.mockRejectedValue(new Error('lease store down'));
+			const activator = buildActivator({
+				nodeTypes: createLeasedNodeTypes(),
+				nonWebhookTriggerRegistrar: createInMemoryRegistrar(),
+				webhookTriggerRegistrar: createWebhookRegistrar(),
+			});
+			activator.setAsyncTriggerRegistrar(registrar);
+
+			await expect(
+				activator.deactivate(
+					dbWorkflow(),
+					{ nodes: [node('a', 'leased')], connections: {} },
+					new Set(['a']),
+					abort,
+				),
+			).rejects.toThrow('lease store down');
+		});
+
+		test('passes unresolvable handled nodes to the registrar by type without loading the type', async () => {
+			const nodeTypes = createNodeTypes();
+			const registrar = createAsyncTriggerRegistrar(['n8n-nodes-gone.trigger']);
+			const activator = buildActivator({
+				nodeTypes,
+				webhookTriggerRegistrar: createWebhookRegistrar(),
+				nonWebhookTriggerRegistrar: createInMemoryRegistrar(),
+			});
+			activator.setAsyncTriggerRegistrar(registrar);
+
+			await activator.deregisterUnresolvableNodes(
+				'wf-1',
+				[node('x', 'n8n-nodes-gone.trigger'), node('y', 'n8n-nodes-gone.other')],
+				abort,
+			);
+
+			expect(registrar.deregister).toHaveBeenCalledExactlyOnceWith('wf-1', ['x']);
+			expect(nodeTypes.getByNameAndVersion).not.toHaveBeenCalled();
 		});
 	});
 });
