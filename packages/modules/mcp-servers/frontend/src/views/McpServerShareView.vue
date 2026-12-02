@@ -2,7 +2,15 @@
 import { mcpServerSlugSchema, type McpServerShare } from '@n8n/api-types';
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
-import { N8nButton, N8nCard, N8nHeading, N8nIcon, N8nSpinner, N8nText } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nCard,
+	N8nHeading,
+	N8nIcon,
+	N8nLogo,
+	N8nSpinner,
+	N8nText,
+} from '@n8n/design-system';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
@@ -12,6 +20,9 @@ import { computed, ref, watch } from 'vue';
 import { I18nT } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 
+import ClaudeIcon from '../assets/client-icons/claude.svg?component';
+import CursorIcon from '../assets/client-icons/cursor.svg?component';
+import OpenAiIcon from '../assets/client-icons/openai.svg?component';
 import McpServerClientSetup from '../components/McpServerClientSetup.vue';
 import { getMcpServerPublicShare, getMcpServerShare } from '../mcp-servers.api';
 
@@ -77,6 +88,8 @@ const failureText = computed(() =>
 			},
 );
 
+const serverHost = computed(() => (share.value ? new URL(share.value.serverUrl).host : ''));
+
 const signInHref = computed(
 	() =>
 		router.resolve({
@@ -103,8 +116,30 @@ const signInHref = computed(
 		<N8nCard v-else :class="$style.card">
 			<div :class="$style.body">
 				<header :class="$style.header">
+					<div :class="$style.pair" aria-hidden="true">
+						<div :class="$style.end">
+							<div :class="[$style.tile, $style.clients]">
+								<ClaudeIcon :class="$style.clientIcon" />
+								<OpenAiIcon :class="[$style.clientIcon, $style.monochrome]" />
+								<CursorIcon :class="[$style.clientIcon, $style.monochrome]" />
+								<N8nIcon icon="mcp" :class="$style.clientIcon" />
+							</div>
+							<N8nText size="xsmall" color="text-light">
+								{{ i18n.baseText('mcpServers.share.pair.client') }}
+							</N8nText>
+						</div>
+						<span :class="$style.connector" />
+						<div :class="$style.end">
+							<div :class="$style.tile">
+								<N8nLogo size="small" :collapsed="true" release-channel="stable" />
+							</div>
+							<N8nText size="xsmall" color="text-light">
+								{{ i18n.baseText('mcpServers.share.pair.n8n') }}
+							</N8nText>
+						</div>
+					</div>
 					<N8nHeading tag="h1" size="xlarge" bold data-test-id="mcp-share-name">
-						{{ share.name }}
+						{{ i18n.baseText('mcpServers.share.heading', { interpolate: { name: share.name } }) }}
 					</N8nHeading>
 					<N8nText color="text-light" data-test-id="mcp-share-who">
 						<I18nT
@@ -127,15 +162,16 @@ const signInHref = computed(
 							{{ i18n.baseText('mcpServers.share.who.personalUnnamed') }}
 						</template>
 					</N8nText>
+					<span :class="$style.host" data-test-id="mcp-share-host">
+						<N8nIcon icon="lock" size="small" color="success" />
+						{{ serverHost }}
+					</span>
 					<N8nText v-if="share.canConnect && share.description" tag="p">
 						{{ share.description }}
 					</N8nText>
 				</header>
 
 				<section :class="$style.section">
-					<N8nHeading tag="h2" size="medium" bold>
-						{{ i18n.baseText('mcpServers.share.title') }}
-					</N8nHeading>
 					<McpServerClientSetup :server="share" surface="share_page" />
 				</section>
 
@@ -224,6 +260,79 @@ const signInHref = computed(
 	gap: var(--spacing--sm);
 	padding-top: var(--spacing--md);
 	border-top: var(--border);
+}
+
+.header {
+	align-items: center;
+	text-align: center;
+}
+
+.pair {
+	display: flex;
+	align-items: flex-start;
+	margin-bottom: var(--spacing--xs);
+}
+
+.end {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--spacing--3xs);
+	width: calc(var(--spacing--2xl) * 2);
+}
+
+.tile {
+	display: grid;
+	place-items: center;
+	width: var(--spacing--2xl);
+	height: var(--spacing--2xl);
+	border: var(--border);
+	border-radius: var(--radius--sm);
+	background: var(--background--subtle);
+}
+
+.clients {
+	grid-template-columns: 1fr 1fr;
+	gap: var(--spacing--4xs);
+	padding: var(--spacing--2xs);
+}
+
+.clientIcon {
+	width: var(--spacing--sm);
+	height: var(--spacing--sm);
+	color: var(--text-color);
+}
+
+.monochrome path {
+	fill: currentColor;
+}
+
+.connector {
+	position: relative;
+	width: var(--spacing--2xl);
+	margin-top: calc(var(--spacing--2xl) / 2);
+	border-top: 2px dashed var(--border-color);
+
+	&::after {
+		content: '';
+		position: absolute;
+		top: calc(-1 * var(--spacing--3xs));
+		left: 50%;
+		width: var(--spacing--2xs);
+		height: var(--spacing--2xs);
+		margin-left: calc(-1 * var(--spacing--4xs));
+		border-radius: 50%;
+		background: var(--color--success);
+	}
+}
+
+.host {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--spacing--4xs);
+	font-family: var(--font-family--monospace);
+	font-size: var(--font-size--2xs);
+	color: var(--text-color--subtle);
 }
 
 // The base style of `strong` is the medium weight, too close to the regular text to show.

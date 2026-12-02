@@ -83,12 +83,15 @@ describe('McpServerShareView', () => {
 			api.getMcpServerPublicShare.mockResolvedValue(publicShare);
 		});
 
-		it('shows the name, the URL, who can connect, and the client setup, but no tools', async () => {
+		it('shows the name, the host, the URL, who can connect, and the client setup, but no tools', async () => {
 			await renderPage();
 
 			expect(api.getMcpServerPublicShare).toHaveBeenCalledWith(expect.anything(), 'sales-tools');
 			expect(api.getMcpServerShare).not.toHaveBeenCalled();
-			expect(screen.getByTestId('mcp-share-name')).toHaveTextContent('Sales tools');
+			expect(screen.getByTestId('mcp-share-name')).toHaveTextContent(
+				'Connect your AI client to Sales tools',
+			);
+			expect(screen.getByTestId('mcp-share-host')).toHaveTextContent('acme.n8n.cloud');
 			expect(screen.getAllByDisplayValue(SERVER_URL)).toHaveLength(1);
 			expect(screen.getByTestId('mcp-share-who')).toHaveTextContent(
 				'Only members of the Marketing project can connect.',
