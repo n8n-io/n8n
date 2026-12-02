@@ -1399,7 +1399,7 @@ export const properties: INodeProperties[] = [
 				name: "includeData",
 				type: "boolean",
 				default: false,
-				description: "Whether to include the execution's detailed data",
+				description: "Whether or not to include the execution's detailed data",
 				routing: {
 					send: {
 						type: "query",
@@ -1413,7 +1413,7 @@ export const properties: INodeProperties[] = [
 				name: "redactExecutionData",
 				type: "boolean",
 				default: true,
-				description: "Whether to redact the execution output data. When `false`, the request asks for unredacted (revealed) data and needs the `execution:reveal` scope. When omitted, the workflow redaction policy applies.",
+				description: "Whether to redact execution data. When `true`, execution output data is always redacted. When `false`, requests unredacted (revealed) data — requires the `execution:reveal` scope. When omitted, follows the workflow redaction policy.",
 				routing: {
 					send: {
 						type: "query",
@@ -1534,7 +1534,7 @@ export const properties: INodeProperties[] = [
 				name: "includeData",
 				type: "boolean",
 				default: false,
-				description: "Whether to include the execution's detailed data",
+				description: "Whether or not to include the execution's detailed data",
 				routing: {
 					send: {
 						type: "query",
@@ -1560,7 +1560,7 @@ export const properties: INodeProperties[] = [
 				name: "redactExecutionData",
 				type: "boolean",
 				default: true,
-				description: "Whether to redact the execution output data. When `false`, the request asks for unredacted (revealed) data and needs the `execution:reveal` scope. When omitted, the workflow redaction policy applies.",
+				description: "Whether to redact execution data. When `true`, execution output data is always redacted. When `false`, requests unredacted (revealed) data — requires the `execution:reveal` scope. When omitted, follows the workflow redaction policy.",
 				routing: {
 					send: {
 						type: "query",
