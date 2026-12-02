@@ -261,6 +261,18 @@ describe('EngineV2Dispatcher', () => {
 			expect(dispatcher.routesToEngineV2(errorRunData({ engineType: 'v1' }))).toBe(false);
 		});
 
+		it('does not route an error run on an instance without the data plane client', () => {
+			proxy.isAvailable.mockReturnValue(false);
+
+			expect(dispatcher.routesToEngineV2(errorRunData())).toBe(false);
+		});
+
+		it('still routes a manual run on an instance without the data plane client', () => {
+			proxy.isAvailable.mockReturnValue(false);
+
+			expect(dispatcher.routesToEngineV2(runData())).toBe(true);
+		});
+
 		it('does not route a polled run, which hands `run` its own execution row', () => {
 			const existingExecution = mock<ResumableExecution>({ executionId: '42' });
 

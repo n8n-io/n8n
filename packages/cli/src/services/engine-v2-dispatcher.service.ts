@@ -126,7 +126,12 @@ export class EngineV2Dispatcher {
 	 * before the webhook node runs — and so before it can build the run data.
 	 */
 	handlesWorkflow(workflowData: IWorkflowBase, executionMode: WorkflowExecuteMode): boolean {
-		return workflowData.settings?.engineType === 'v2' && ROUTED_MODES.has(executionMode);
+		if (workflowData.settings?.engineType !== 'v2' || !ROUTED_MODES.has(executionMode)) {
+			return false;
+		}
+		// In queue mode, a worker starts the error workflow of a failed v1 run, and a
+		// worker has no data plane client. That error run stays on v1, as before.
+		return executionMode !== 'error' || this.proxy.isAvailable();
 	}
 
 	/**
