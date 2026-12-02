@@ -464,6 +464,10 @@ export const setupTestServer = ({
 						await import('@/modules/inbound-auth-core/trusted-source.controller.js');
 						break;
 
+					case 'service-accounts':
+						await import('@/modules/service-accounts/service-accounts.controller.js');
+						break;
+
 					case 'test-webhooks':
 						await import('@/webhooks/test-webhooks.controller.js');
 						break;

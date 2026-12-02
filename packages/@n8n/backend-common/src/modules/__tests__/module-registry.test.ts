@@ -171,6 +171,7 @@ describe('eligibleModules', () => {
 			'oauth-server',
 			'mcp',
 			'mcp-servers',
+			'service-accounts',
 			// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 			'mcp-discovery',
 			// EOF Experiment cleanup
@@ -221,6 +222,7 @@ describe('eligibleModules', () => {
 			'oauth-server',
 			'mcp',
 			'mcp-servers',
+			'service-accounts',
 			// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 			'mcp-discovery',
 			// EOF Experiment cleanup
