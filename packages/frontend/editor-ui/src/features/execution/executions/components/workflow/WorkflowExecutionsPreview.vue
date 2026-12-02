@@ -10,6 +10,7 @@ import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { useMessage } from '@/app/composables/useMessage';
 import { EnterpriseEditionFeature, MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { AGENT_BUILDER_VIEW } from '@/features/agents/constants';
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { formatBytes } from '@n8n/utils/number/bytes';
 import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
@@ -201,6 +202,11 @@ const workflowVersionRoute = computed(() => {
 		},
 	};
 });
+
+// Read from the per-execution data store, like `redactionInfo` above.
+const agentRun = computed(
+	() => useExecutionDataStore(createExecutionDataId(executionId.value)).execution?.agentRun,
+);
 
 const executionMetaText = computed(() => {
 	if (!executionUIDetails.value) return null;
@@ -415,6 +421,29 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 								</N8nTooltip>
 							</N8nText>
 						</template>
+					</N8nText>
+				</div>
+				<div
+					v-if="agentRun"
+					:class="$style.executionDetailsRetry"
+					data-test-id="execution-preview-agent-run"
+				>
+					<N8nText v-if="agentRun.status === 'deleted'" color="text-base" size="small">
+						{{ locale.baseText('executionDetails.agentRun.deleted') }}
+					</N8nText>
+					<N8nText v-else color="text-base" size="small">
+						{{ locale.baseText('executionDetails.agentRun') }}
+						<RouterLink
+							v-if="agentRun.canOpen"
+							:class="$style.executionLink"
+							:to="{
+								name: AGENT_BUILDER_VIEW,
+								params: { projectId: agentRun.projectId, agentId: agentRun.agentId },
+							}"
+						>
+							{{ agentRun.name }}
+						</RouterLink>
+						<template v-else>{{ agentRun.name }}</template>
 					</N8nText>
 				</div>
 				<div v-if="execution.mode === 'retry'" :class="$style.executionDetailsRetry">
