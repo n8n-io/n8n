@@ -222,7 +222,10 @@ export class SimAdminClient {
 		const body = await this.ok('POST', '/_gym/v1/ops/get_refs', { tenant });
 		const refs: Record<string, string> = {};
 		if (isRecord(body) && isRecord(body.refs)) {
-			for (const [ref, id] of Object.entries(body.refs)) refs[ref] = String(id);
+			for (const [ref, id] of Object.entries(body.refs)) {
+				// A record that the service stored without an id is not seeded.
+				if (id !== null && id !== undefined && id !== '') refs[ref] = String(id);
+			}
 		}
 		return refs;
 	}
@@ -275,8 +278,9 @@ export class SimAdminClient {
 	/** The tenant's event log, every service in one list. */
 	async events(tenant: string): Promise<SimEvent[]> {
 		const body = await this.ok('GET', `${this.tenantPath(tenant)}/monitor?limit=10000`);
-		// The monitor answers with a plain array of events.
-		return (Array.isArray(body) ? body : []).filter(isSimEvent);
+		// The monitor answers with a plain array of events. Anything else is a failed read, not "no requests".
+		if (!Array.isArray(body)) throw new Error(`tenant ${tenant}: the request log is not a list`);
+		return body.filter(isSimEvent);
 	}
 
 	/** Applies simulated-user actions to a live tenant, in order; the server stops at the first error. */

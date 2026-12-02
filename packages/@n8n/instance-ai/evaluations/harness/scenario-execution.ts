@@ -299,6 +299,10 @@ async function retryAfterTransientAbort(
 	return true;
 }
 
+/** The warnings a sim run labels itself. */
+const SIM_WARNING =
+	/^(SIMULATION GAP|SETUP FIELD LEFT EMPTY|TRIGGER FOUND NOTHING|SIM NOT COVERED):/;
+
 async function runScenario(
 	client: N8nClient,
 	scenario: ExecutionScenario,
@@ -629,8 +633,10 @@ function buildScenarioContextBlock(
 	const preAnalysis: string[] = [];
 	if (evalResult.hints.warnings.length > 0) {
 		for (const warning of evalResult.hints.warnings) {
-			// Sim warnings carry their own label (SIMULATION GAP).
-			preAnalysis.push(sim ? `⚠ ${warning}` : `⚠ FRAMEWORK ISSUE: ${warning}`);
+			// A sim warning carries its own label. Any other warning is the instance's own.
+			preAnalysis.push(
+				sim && SIM_WARNING.test(warning) ? `⚠ ${warning}` : `⚠ FRAMEWORK ISSUE: ${warning}`,
+			);
 		}
 	}
 	const emptyPoll = evalResult.hints.warnings.some((w) => w.startsWith(TRIGGER_FOUND_NOTHING));

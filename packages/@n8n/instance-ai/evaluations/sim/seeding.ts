@@ -143,7 +143,10 @@ export async function applyArrivals(
 			.map(({ type, params }) => {
 				const resolved = structuredClone(params);
 				const own = seeded.refsByService[service.slug] ?? {};
-				substituteStrings(resolved, (text) => own[text] ?? seeded.refs[text] ?? text);
+				substituteStrings(resolved, (text) => {
+					const id = own[text] ?? seeded.refs[text];
+					return id === undefined ? text : bareId(id);
+				});
 				return { type, params: resolved };
 			});
 		if (events.length === 0) continue;

@@ -109,11 +109,13 @@ async function createContext(options: SimOptions, client: N8nClient): Promise<Si
 	if (services.length === 0) {
 		throw new Error(`the AI Gym of ${client.baseUrl} simulates no services`);
 	}
+	// Awaited here, so a failed read drops the context and the next scenario reads again.
+	const nodeTypes = indexNodeTypes(await client.getNodeTypes());
 	return {
 		admin,
 		services,
 		catalog: buildCatalog(services),
-		nodeTypes: client.getNodeTypes().then(indexNodeTypes),
+		nodeTypes: Promise.resolve(nodeTypes),
 		options,
 	};
 }
@@ -128,6 +130,9 @@ export async function contextFor(options: SimOptions, client: N8nClient): Promis
 	}
 	return await context;
 }
+
+/** The mock route takes this many characters of hints. */
+const HINTS_LIMIT = 2000;
 
 /** Prefix of the eval instance's warnings about what the run could not simulate. */
 const SIM_NOT_COVERED = 'SIM NOT COVERED:';
@@ -245,8 +250,10 @@ export async function runScenarioInSim(input: {
 				if (!service) continue;
 				if (fault.type === 'revoke_tokens') await context.admin.revokeTokens(seeded.tenant);
 				if (fault.type !== 'force_429' && fault.type !== 'force_status') continue;
-				const status = fault.type === 'force_429' ? 429 : (fault.code ?? 503);
-				const count = fault.count ?? 1;
+				// A stored fault always fails a call: a code outside 5xx or a count below 1 would not.
+				const code = fault.code !== undefined && fault.code >= 500 && fault.code <= 599;
+				const status = fault.type === 'force_429' ? 429 : code ? (fault.code ?? 503) : 503;
+				const count = Math.max(1, fault.count ?? 1);
 				// The service's own flag answers in the vendor's error format, but it cannot pick one call.
 				const flag = fault.contains
 					? undefined
@@ -358,12 +365,13 @@ export async function runScenarioInSim(input: {
 		}
 		const startNode = trigger.startNode;
 
+		const dataSetup = substitute(scenario.dataSetup);
 		// A mock run with the `sim` option: the AI Gym answers the seeded services, and the run
 		// treats everything else as a plain mock run does.
 		const result = await input.buildClient.executeWithLlmMock(
 			workflow.id,
 			// The route takes 2,000 characters of hints. The services' data travels whole, in `dataContext`.
-			substitute(scenario.dataSetup).slice(0, 2000),
+			dataSetup.slice(0, HINTS_LIMIT),
 			input.timeoutMs,
 			undefined,
 			input.seededDataTableIds,
@@ -386,7 +394,13 @@ export async function runScenarioInSim(input: {
 								})),
 							}
 						: {}),
-					dataContext: JSON.stringify(worlds).slice(0, 20_000),
+					dataContext: [
+						// What the hints above cut off.
+						...(dataSetup.length > HINTS_LIMIT ? [`Data setup: ${dataSetup}`] : []),
+						JSON.stringify(worlds),
+					]
+						.join('\n\n')
+						.slice(0, 20_000),
 				},
 			},
 		);

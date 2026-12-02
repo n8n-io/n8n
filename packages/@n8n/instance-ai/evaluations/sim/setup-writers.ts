@@ -92,8 +92,8 @@ export interface FailedTry {
 const historySection = (history: string | undefined): string[] =>
 	history
 		? [
-				'## Before this conversation (the earlier conversation, and the workflows the user already has)',
-				cap(history, 24000),
+				'## Before this conversation (the workflows the user already has, and the earlier conversation)',
+				cap(history, 60000),
 			]
 		: [];
 
@@ -410,8 +410,14 @@ export async function writeTriggerInput(input: {
 			`trigger writer picked "${trigger.data.startNode}", which is not a trigger of the workflow (${input.triggerNodes.join(', ')})`,
 		);
 	}
-	const items = trigger.data.items.map((item): unknown => JSON.parse(item));
+	const items = trigger.data.items.map((item): unknown => {
+		try {
+			return JSON.parse(item);
+		} catch {
+			return undefined;
+		}
+	});
 	if (!items.every(isRecord))
-		throw new Error('trigger writer returned an item that is not an object');
+		throw new Error('trigger writer returned an item that is not a JSON object');
 	return { startNode: trigger.data.startNode, items };
 }

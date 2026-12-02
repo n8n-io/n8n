@@ -169,7 +169,7 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 		scenarios: ExecutionScenario[] | undefined,
 		liveTurn?: string,
 	): SimCaseInfo => ({
-		userRequest: [liveTurn, conversationUserTurnsAsText(testCase?.conversation)]
+		userRequest: [liveTurn, conversationUserTurnsAsText(testCase?.conversation, testCase?.seed)]
 			.filter(Boolean)
 			.join('\n---\n')
 			.slice(0, 6000),

@@ -35,7 +35,7 @@ import { transcriptPrefixFromSeed } from '../harness/conversation-seed';
 import type { EvalLogger } from '../harness/logger';
 import type { CaseSeed } from '../harness/schema';
 import type { ExecutionScenario } from '../types';
-import { agentTextOf } from '../utils/conversation-text';
+import { transcriptAsText } from '../utils/conversation-text';
 
 const worldsSchema = z.record(z.string(), z.record(z.string(), z.unknown()));
 
@@ -99,23 +99,21 @@ export interface ScenarioData {
 	notes: string;
 }
 
-/** The earlier conversation and the workflows of an inline seed, as the text the data is written from. */
+/**
+ * The workflows and the earlier conversation of an inline seed, as the text the data is written
+ * from. The workflows come first: their node parameters hold the names and ids of the resources.
+ */
 export function seededHistory(seed: CaseSeed | undefined): string | undefined {
 	if (seed?.mode !== 'inline') return undefined;
-	const turns = transcriptPrefixFromSeed(seed.messages).flatMap((turn) => {
-		const said = agentTextOf(turn);
-		return [
-			...(turn.userMessage ? [`User: ${turn.userMessage}`] : []),
-			...(said ? [`Assistant: ${said}`] : []),
-		];
-	});
 	const workflows = seed.workflows.map(
 		(workflow) =>
 			`Workflow "${workflow.name}": ${JSON.stringify(
 				workflow.nodes.map(({ name, type, parameters }) => ({ name, type, parameters })),
 			)}`,
 	);
-	return [...turns, ...workflows].join('\n') || undefined;
+	// With the tool calls: a lookup of an earlier turn can be the only place that names a resource.
+	const conversation = transcriptAsText(transcriptPrefixFromSeed(seed.messages));
+	return [...workflows, conversation].filter(Boolean).join('\n\n') || undefined;
 }
 
 export interface CaseDataContext {

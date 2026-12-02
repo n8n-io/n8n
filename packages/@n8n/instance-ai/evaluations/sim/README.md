@@ -14,8 +14,9 @@ Each request of the run has one of two answers:
   not simulated, a service whose data did not seed, an AI model. It answers
   as in LLM mode.
 
-No request reaches a real service. A scenario with no request for the AI Gym
-runs in LLM mode.
+No vendor request of a run reaches a real service. One exception: a refresh of
+an OAuth2 token is not guarded (see Limits). A scenario with no request for the
+AI Gym runs in LLM mode.
 
 The data of a case is written once from the case text and stored. It never
 follows the workflow: a workflow that names a channel or a spreadsheet that the
@@ -112,8 +113,8 @@ change. Every build and every scenario run uses its own tenant.
 4. **Ids.** An id that the build looked up in its own tenant is replaced by
    the id of the same record in this tenant. An id that the case names and
    its service does not keep is replaced the same way.
-5. **Trigger.** A polling trigger that the AI Gym serves (Gmail Trigger,
-   Google Sheets Trigger) polls as a published workflow does. The instance
+5. **Trigger.** A polling trigger that the AI Gym serves (Gmail Trigger)
+   polls as a published workflow does. The instance
    polls it once (`POST /rest/instance-ai/eval/poll-with-sim/:id`), and the
    node records where it starts reading. Then the CLI sends the arrivals and
    the scenario's faults. The run polls again from that point, and the
@@ -121,10 +122,11 @@ change. Every build and every scenario run uses its own tenant.
    the arrivals first, and an LLM writes the trigger's output items from the
    scenario, with the services' ids where a field names a record they hold.
 6. **Run.** The CLI calls the mock route,
-   `POST /rest/instance-ai/eval/execute-with-llm-mock/:id`, with a `sim` object:
-   the node parameters whose ids changed, the issued credentials, the trigger
-   items (or the first poll's state), the AI Gym's host patterns and the
-   run's tenant. The run is a mock run in every other way: a node that sends
+   `POST /rest/instance-ai/eval/execute-with-llm-mock/:id`. The start node
+   and the trigger items are fields of the request. The `sim` object holds
+   the node parameters whose ids changed, the issued credentials, the AI
+   Gym's host patterns, the run's tenant and, for a polling trigger, the
+   first poll's state. The run is a mock run in every other way: a node that sends
    no HTTP request (a database node, an MCP node) gets the mock's answer in
    the same run. The instance:
    - stores the issued credentials in the workflow's project for the run
@@ -192,6 +194,9 @@ Delete a file to write it again.
 
 ## Limits
 
+- A node whose URL is computed at run time is not matched to a service before
+  the run. When no other node calls a simulated service, the scenario runs in
+  LLM mode.
 - Routing is by host. Two services on one host (Google Drive and Google
   Calendar) both go to the AI Gym when one of them has data in the run.
 - A service that has no example world gets one try at seeding. When its data
