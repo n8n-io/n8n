@@ -7,6 +7,7 @@ import { IdempotencyKeyCleanupTask } from '@/public-api/idempotency-key-cleanup.
 import { ActivityPruningTask } from '@/services/pruning/activity-pruning.task';
 import { ExecutionPruningHardDeleteTask } from '@/services/pruning/execution-pruning-hard-delete.task';
 import { ExecutionPruningSoftDeleteTask } from '@/services/pruning/execution-pruning-soft-delete.task';
+import { TriggerEventKeyPruningTask } from '@/services/pruning/trigger-event-key-pruning.task';
 import { WorkflowHistoryCompactionOptimizeTask } from '@/services/pruning/workflow-history-compaction-optimize.task';
 import { WorkflowHistoryCompactionTrimTask } from '@/services/pruning/workflow-history-compaction-trim.task';
 import { WorkflowHistoryPruningTask } from '@/services/pruning/workflow-history-pruning.task';
@@ -43,6 +44,7 @@ it('should return every main task when all features are on', async () => {
 		WorkflowHistoryPruningTask,
 		PendingAuthorizationCleanupTask,
 		IdempotencyKeyCleanupTask,
+		TriggerEventKeyPruningTask,
 		WorkflowHistoryCompactionTrimTask,
 		LicenseRenewalTask,
 		ExecutionPruningSoftDeleteTask,
