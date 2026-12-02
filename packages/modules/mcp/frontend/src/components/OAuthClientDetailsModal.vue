@@ -74,7 +74,8 @@ watch(
 
 const displayNameToSave = computed(() => {
 	const trimmedName = nameDraft.value.trim();
-	return trimmedName === '' || trimmedName === props.client?.name ? null : trimmedName;
+	// Registration stores the name as sent, so it can have spaces at either end.
+	return trimmedName === '' || trimmedName === props.client?.name.trim() ? null : trimmedName;
 });
 const trimmedDescription = computed(() => descriptionDraft.value.trim());
 const displayNameChanged = computed(
@@ -85,8 +86,16 @@ const descriptionChanged = computed(
 );
 // Not a native maxlength: that counts UTF-16 units, while registration and the API count code points.
 const nameTooLong = computed(() => isOAuthClientDisplayNameTooLong(nameDraft.value.trim()));
-const canSave = computed(
-	() => !nameTooLong.value && (displayNameChanged.value || descriptionChanged.value),
+const hasChanges = computed(() => displayNameChanged.value || descriptionChanged.value);
+
+const nameInputRef = ref<InstanceType<typeof N8nInput> | null>(null);
+const nameErrorId = 'mcp-client-details-name-error';
+const nameHintId = 'mcp-client-details-name-hint';
+const nameDescribedBy = computed(
+	() =>
+		[nameTooLong.value && nameErrorId, props.client?.displayName && nameHintId]
+			.filter(Boolean)
+			.join(' ') || undefined,
 );
 
 // A row is one consent (client × owner), so the owner is part of its identity.
@@ -96,7 +105,11 @@ function isSameRow(a: OAuthClientResponseDto | null, b: OAuthClientResponseDto) 
 
 async function onSave() {
 	const client = props.client;
-	if (!client || !canSave.value || saving.value) return;
+	if (!client || !hasChanges.value || saving.value) return;
+	if (nameTooLong.value) {
+		nameInputRef.value?.focus();
+		return;
+	}
 
 	try {
 		saving.value = true;
@@ -192,15 +205,19 @@ function onRevoke() {
 						<div :class="$style['name-field']">
 							<N8nInput
 								id="mcp-client-details-name"
+								ref="nameInputRef"
 								v-model="nameDraft"
 								size="small"
 								:placeholder="client.name"
 								:disabled="saving"
+								:aria-invalid="nameTooLong || undefined"
+								:aria-describedby="nameDescribedBy"
 								data-test-id="mcp-client-details-name-input"
 								@keydown.enter="onNameEnter"
 							/>
 							<N8nText
 								v-if="nameTooLong"
+								:id="nameErrorId"
 								color="danger"
 								size="xsmall"
 								data-test-id="mcp-client-details-name-too-long"
@@ -213,6 +230,7 @@ function onRevoke() {
 							</N8nText>
 							<N8nText
 								v-if="client.displayName"
+								:id="nameHintId"
 								color="text-light"
 								size="xsmall"
 								data-test-id="mcp-client-details-registered-name"
@@ -312,7 +330,7 @@ function onRevoke() {
 				</N8nButton>
 				<N8nButton
 					v-if="canEdit"
-					:disabled="!canSave"
+					:disabled="!hasChanges"
 					:loading="saving"
 					data-test-id="mcp-client-details-save"
 					@click="onSave"

@@ -614,10 +614,76 @@ describe('OAuthClientsTable', () => {
 			expect(nameInput).toHaveValue('🚀'.repeat(255));
 			expect(saveButton).toBeEnabled();
 			expect(modal.queryByTestId('mcp-client-details-name-too-long')).not.toBeInTheDocument();
+			expect(nameInput).not.toHaveAttribute('aria-invalid');
 
 			await userEvent.paste('🚀');
-			expect(saveButton).toBeDisabled();
 			expect(modal.getByTestId('mcp-client-details-name-too-long')).toBeInTheDocument();
+		});
+
+		it('should validate the name on save and link the error to the input', async () => {
+			mockHasScope.mockReturnValue(true);
+			const client = createOAuthClient({ name: 'Claude' });
+
+			const { getByTestId } = createComponent({
+				props: { clients: [client], loading: false },
+			});
+
+			await userEvent.click(getByTestId('mcp-client-name'));
+			const modal = within(getModal());
+			const nameInput = modal.getByTestId('mcp-client-details-name-input');
+			const saveButton = modal.getByTestId('mcp-client-details-save');
+
+			await userEvent.clear(nameInput);
+			await userEvent.click(nameInput);
+			await userEvent.paste('a'.repeat(256));
+
+			const error = modal.getByTestId('mcp-client-details-name-too-long');
+			expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+			expect(nameInput.getAttribute('aria-describedby')?.split(' ')).toContain(error.id);
+			expect(nameInput).toHaveAccessibleDescription(error.textContent?.trim());
+
+			expect(saveButton).toBeEnabled();
+			await userEvent.click(saveButton);
+			expect(mockMcpStore.updateOAuthClientDetails).not.toHaveBeenCalled();
+			expect(nameInput).toHaveFocus();
+
+			await fireEvent.keyDown(nameInput, { key: 'Enter' });
+			expect(mockMcpStore.updateOAuthClientDetails).not.toHaveBeenCalled();
+		});
+
+		it('should link the registered name hint to the name input', async () => {
+			mockHasScope.mockReturnValue(true);
+			const client = createOAuthClient({ name: 'Claude', displayName: 'Marketing assistant' });
+
+			const { getByTestId } = createComponent({
+				props: { clients: [client], loading: false },
+			});
+
+			await userEvent.click(getByTestId('mcp-client-name'));
+			const modal = within(getModal());
+			const hint = modal.getByTestId('mcp-client-details-registered-name');
+			expect(modal.getByTestId('mcp-client-details-name-input')).toHaveAttribute(
+				'aria-describedby',
+				hint.id,
+			);
+		});
+
+		it('should not enable save for a registered name with spaces at either end', async () => {
+			mockHasScope.mockReturnValue(true);
+			const client = createOAuthClient({ name: ' Claude ' });
+
+			const { getByTestId } = createComponent({
+				props: { clients: [client], loading: false },
+			});
+
+			await userEvent.click(getByTestId('mcp-client-name'));
+			const modal = within(getModal());
+			expect(modal.getByTestId('mcp-client-details-save')).toBeDisabled();
+
+			await fireEvent.keyDown(modal.getByTestId('mcp-client-details-name-input'), {
+				key: 'Enter',
+			});
+			expect(mockMcpStore.updateOAuthClientDetails).not.toHaveBeenCalled();
 		});
 
 		it('should not allow saving the registered name as a display name', async () => {
