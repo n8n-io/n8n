@@ -22,6 +22,7 @@ const props = withDefaults(
 
 defineSlots<{
 	default?: () => unknown;
+	suggestions?: () => unknown;
 }>();
 
 const emit = defineEmits<{
@@ -39,19 +40,21 @@ const i18n = useI18n();
 				<N8nText color="text-light">{{ props.description }}</N8nText>
 			</div>
 
-			<N8nButton
-				v-if="props.itemCount === 0"
-				variant="ghost"
-				size="medium"
-				icon="plus"
-				:disabled="props.disabled"
-				focusable-when-disabled
-				:data-testid="props.addButtonTestId"
-				:aria-label="props.addLabel"
-				@click="emit('add')"
-			>
-				{{ i18n.baseText('generic.add') }}
-			</N8nButton>
+			<div v-if="props.itemCount === 0" :class="$style.emptyActions">
+				<N8nButton
+					variant="ghost"
+					size="medium"
+					icon="plus"
+					:disabled="props.disabled"
+					focusable-when-disabled
+					:data-testid="props.addButtonTestId"
+					:aria-label="props.addLabel"
+					@click="emit('add')"
+				>
+					{{ i18n.baseText('generic.add') }}
+				</N8nButton>
+				<slot name="suggestions" />
+			</div>
 		</div>
 
 		<AgentChipRow
@@ -92,5 +95,11 @@ const i18n = useI18n();
 	flex-direction: column;
 	gap: var(--spacing--5xs);
 	min-width: min(100%, 16rem);
+}
+
+.emptyActions {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--3xs);
 }
 </style>

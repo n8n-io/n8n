@@ -29,6 +29,17 @@ describe('AgentCapabilitiesSubSection', () => {
 		expect(emitted('add')).toHaveLength(1);
 	});
 
+	it('shows suggestions only while the list is empty', async () => {
+		const { getByText, queryByText, rerender } = renderComponent({
+			slots: { suggestions: '<span>Suggested tool</span>' },
+		});
+
+		expect(getByText('Suggested tool')).toBeVisible();
+
+		await rerender({ itemCount: 1 });
+		expect(queryByText('Suggested tool')).not.toBeInTheDocument();
+	});
+
 	it('shows an icon-only add button after the items when the list has items', async () => {
 		const user = userEvent.setup();
 		const { getAllByRole, getByRole, emitted } = renderComponent({
