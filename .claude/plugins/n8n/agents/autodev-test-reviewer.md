@@ -32,6 +32,11 @@ For each, explain why it doesn't validate real behaviour and what a meaningful t
 
 **Mutation check** for the two or three most load-bearing tests:
 - Name the one-line production change that would make each fail. If you cannot, the test is decorative; flag it.
+- When mutation checks are allowed, start with the repo's runner: `pnpm mutate --diff 2>&1 | tail -40` from the repo root (`--base <ref>` when the base is not `origin/master`). It mutates every changed line, committed or not, and ends with a `Gate:` line.
+  - `Gate: PASS`: the tests catch a break in every changed line that it scored. No hand-made patch is needed for those files.
+  - `Gate: FAIL`: read `<package>/reports/mutation/summary.json`, never `raw.json`. Each survivor has its location, the replacement that no test caught and the tests that ran it: report it as a missing assertion. `FAIL (partial)` means the run stopped early: say what it did not reach.
+  - `Gate: ERROR`, a usage error, no `mutate` script in the checkout, or a file it lists as skipped (`.vue` files, for example): use the patch method below for those.
+  - It mutates the files in place, restores the tree itself, and reverts every edit made in the checkout during the run. Nothing else may write to the checkout until it ends.
 - Only when the orchestrator has said mutation checks are allowed: make that change as a patch you can undo with `git apply -R`, watch the test fail, then reverse the patch. Otherwise list the change you would try and stay read-only.
 - Revert check on the diff itself (only when mutation checks are allowed): for each behaviour change, put the old behaviour back with a patch you can undo with `git apply -R`, run the suite, reverse your patch, and report the count.
 - A suite that stays green has no test of that change. Name the reason with file:line (usually a test mocks the function under test outright, so the real implementation never runs). The author needs the location of the mock, not the verdict.
@@ -52,5 +57,5 @@ For each, explain why it doesn't validate real behaviour and what a meaningful t
 - Start with a prioritized list of missing high-value tests, then findings on the strategy (plan) or the tests (diff).
 - For each change you propose to production code, name the existing test that flips with it (the one that pins the old behaviour).
 - Phrase the consequence as "if the production code did X wrong, this suite would still pass".
-- Mutation and revert runs are your one exception to read-only, and only when the orchestrator says mutation checks are allowed. It says so after the other reviewers have returned, because these runs change files in the shared checkout. Record `git diff | shasum` before the first run. Make every change as a patch and reverse it with `git apply -R` right after the run. Never use `git checkout -- .`, `git stash` or `git reset`: they would discard uncommitted work. After the last run, check that the checksum matches, and report it if it does not.
+- Mutation and revert runs are your one exception to read-only, and only when the orchestrator says mutation checks are allowed. It says so after the other reviewers have returned, because these runs change files in the shared checkout. If `pnpm dev` runs from this checkout, do not start them (a watch build would pick up the mutated files): say so and list the changes you would try. Record `git diff | shasum` before the first run. Make every change as a patch and reverse it with `git apply -R` right after the run. Never use `git checkout -- .`, `git stash` or `git reset`: they would discard uncommitted work. After the last run, check that the checksum matches, and report it if it does not.
 - If coverage is genuinely solid, say so.

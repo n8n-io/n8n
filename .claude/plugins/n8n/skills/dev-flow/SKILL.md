@@ -232,7 +232,8 @@ skip it rather than dispatch a no-op reviewer:
    whether they actually assert behavior. (`n8n:autodev-test-reviewer`)
    Dispatch it read-only with the other lenses. Mutation and revert checks change the shared
    checkout, so for logic-heavy changes send it back once, after all lenses have returned, with
-   "mutation checks allowed".
+   "mutation checks allowed". Start no fix until it returns: the run puts the tree back when it
+   ends, so an edit made in the meantime is lost.
 5. **Frontend / Vue** *(only when the diff touches frontend)* — Vue 3 + Pinia reactivity, design-system
    and i18n conventions, a11y, component health. (`n8n:autodev-vue-reviewer`)
 
