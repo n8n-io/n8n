@@ -489,7 +489,8 @@ describe('MySQL Integration - Insert with LOAD DATA', () => {
 			expect(session).toBe('1024');
 			const table = await createTable('id INT PRIMARY KEY, v VARCHAR(255)');
 
-			// With one connection, SELECT 1 can only run if the broken connection was destroyed
+			// The pool must stay usable after the stream stops. mysql2 also removes a connection
+			// with a broken socket, so this does not prove that loadData destroys it.
 			await withSharedPool(
 				table,
 				async ({ load, query }) => {
