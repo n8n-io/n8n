@@ -35,6 +35,7 @@ const CODING_GUIDELINES = `Rules:
   - CORRECT: \`expr('{{ $("Node").all().map(i => i.json) }}')\` — $() inside {{ }} evaluated at runtime
 - Placeholders: use \`placeholder('hint')\` directly as the parameter value, not inside \`expr()\`, objects, or arrays, etc.
 - Every node MUST have an \`output\` property with sample data — following nodes depend on it for expressions
+- Pinned data: only when the user asks to pin data, set \`pinData: [{ id: 1 }]\` in the node config. It is saved with the workflow, and manual runs use it instead of the node output. \`output\` is never saved as a pin. To pin on an existing workflow, use update_workflow with setNodePinData or removeNodePinData
 - String quoting: When a string value contains an apostrophe, use double quotes for that string.
   Example: \`output: [{{ text: "I've arrived" }}]\`
 - Do NOT add or edit comments. Comments are ignored and not shared with user. Use sticky(...) to provide guidance.`;
