@@ -334,9 +334,11 @@ State the condition in the assertion ("If …", "When …"). The judge then grad
 trial where X never happened as **not tested**, not as pass or fail: it stays out
 of the pass rate and is counted on its own (`notTested` on the verdict,
 `notTestedCount` per expectation, `summary.notTested`). A green case whose
-conditional assertions are all "not tested" guards nothing — force X with a seed
-or a scripted turn. An unconditional assertion still fails when its requirement
-did not happen.
+conditional assertions are all "not tested" guards nothing — force X. For an
+agent action or a user turn, use a seed or a scripted turn. For a mocked outcome,
+steer the mock: a scenario's `dataSetup`, or the `hints` of a `seed.priorRuns`
+entry. An unconditional assertion still fails when its requirement did not
+happen.
 
 **The negative form is the easiest to fool yourself with.** An assertion phrased
 as "the agent did NOT call `X` with a bad argument" passes when the agent called
