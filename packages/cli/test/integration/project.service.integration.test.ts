@@ -123,7 +123,7 @@ describe('ProjectService', () => {
 				newValue: null,
 				updatedBy: owner.id,
 			};
-			expect(removals).toEqual([removal]);
+			expect(removals).toEqual([{ ...removal, entity: 'project_execution_limit', policyId: null }]);
 			expect(await readRemovalRows()).toEqual([removal]);
 		});
 

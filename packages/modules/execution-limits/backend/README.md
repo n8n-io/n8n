@@ -42,8 +42,8 @@ own limits of the one project that it is assigned to. The limit of a project sti
 from `project_execution_limit`: the limit check does not read the policies.
 
 Write policies and assignments through `ExecutionLimitsService` only. Each write locks the
-settings row. The audit table does not record policy writes yet, so these writes add no
-audit row, emit no event and do not reload the limits in memory.
+settings row. A write that changes a value adds rows to `execution_limit_audit` and reloads
+the limits in memory.
 
 - A project and a scope have one policy. An assignment replaces the policy that is there.
 - Unassigning a named policy from a project leaves a different policy or own limits in place.
@@ -52,7 +52,11 @@ audit row, emit no event and do not reload the limits in memory.
 - Only a team project can get a policy. A personal project is rejected.
 - A `null` maximum is no limit. A maximum cannot be above the instance limit. A lower
   instance limit is accepted later, and the policy stays as it is.
-- A deleted policy removes its assignments.
+- A deleted policy removes its assignments. The audit table gets one row for each removed
+  assignment and for each column of the policy.
+
+Each audit row is one changed column of one row. `entity` names the table and `field` names
+the column. A replacement of policy A by policy B gives two rows: A removed and B added.
 
 ## Limit check
 

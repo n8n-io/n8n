@@ -3,11 +3,12 @@ import {
 	diffProjectLimits,
 	findProjectLimitsAboveInstanceLimit,
 	diffLimitSettings,
-	findRemovedAssignments,
+	diffPolicy,
+	diffProjectAssignments,
+	diffScopeAssignments,
 	isAboveInstanceLimit,
 	isDefaultProjectLimitAboveInstanceLimit,
 	isLowerLimit,
-	isSamePolicy,
 	resolveProjectPolicies,
 } from '../execution-limit-rules';
 import type { ProjectPolicy } from '../execution-limits.types';
@@ -90,13 +91,21 @@ describe('diffLimitSettings', () => {
 		instanceMaxExecutions: 100,
 		defaultProjectMaxExecutions: null,
 	};
+	const change = (field: string, oldValue: unknown, newValue: unknown) => ({
+		entity: 'settings',
+		field,
+		projectId: null,
+		policyId: null,
+		oldValue,
+		newValue,
+	});
 
 	it('returns one change for each setting with a new value', () => {
 		const after = { ...before, periodUnit: 'week' as const, instanceMaxExecutions: null };
 
 		expect(diffLimitSettings(before, after)).toEqual([
-			{ projectId: null, field: 'periodUnit', oldValue: 'month', newValue: 'week' },
-			{ projectId: null, field: 'instanceMaxExecutions', oldValue: 100, newValue: null },
+			change('periodUnit', 'month', 'week'),
+			change('instanceMaxExecutions', 100, null),
 		]);
 	});
 
@@ -106,6 +115,15 @@ describe('diffLimitSettings', () => {
 });
 
 describe('diffProjectLimits', () => {
+	const change = (projectId: string, oldValue: number | null, newValue: number | null) => ({
+		entity: 'project_execution_limit',
+		field: 'projectMaxExecutions',
+		projectId,
+		policyId: null,
+		oldValue,
+		newValue,
+	});
+
 	it('returns the set, changed and removed limits and leaves out the equal ones', () => {
 		const before = [
 			{ projectId: 'changed', maxExecutions: 10 },
@@ -119,30 +137,65 @@ describe('diffProjectLimits', () => {
 		];
 
 		expect(diffProjectLimits(before, after)).toEqual([
-			{ projectId: 'set', field: 'projectMaxExecutions', oldValue: null, newValue: 20 },
-			{ projectId: 'changed', field: 'projectMaxExecutions', oldValue: 10, newValue: 20 },
-			{ projectId: 'removed', field: 'projectMaxExecutions', oldValue: 10, newValue: null },
+			change('set', null, 20),
+			change('changed', 10, 20),
+			change('removed', 10, null),
 		]);
 	});
 });
 
-describe('isSamePolicy', () => {
+describe('diffPolicy', () => {
 	const free = { name: 'Free', periodUnit: 'month' as const, maxExecutions: 10 as number | null };
+	const change = (field: string, oldValue: unknown, newValue: unknown) => ({
+		entity: 'execution_limit_policy',
+		field,
+		projectId: null,
+		policyId: 'p1',
+		oldValue,
+		newValue,
+	});
 
-	it('returns true when the name, the period and the maximum stay the same', () => {
-		expect(isSamePolicy(free, { ...free })).toBe(true);
+	it('returns one change for each column of a policy that is created', () => {
+		expect(diffPolicy('p1', null, free)).toEqual([
+			change('name', null, 'Free'),
+			change('periodUnit', null, 'month'),
+			change('maxExecutions', null, 10),
+		]);
+	});
+
+	it('returns one change for each column of a policy that is deleted', () => {
+		expect(diffPolicy('p1', free, null)).toEqual([
+			change('name', 'Free', null),
+			change('periodUnit', 'month', null),
+			change('maxExecutions', 10, null),
+		]);
 	});
 
 	it.each([
-		['a new name', { ...free, name: 'Paid' }],
-		['a new period', { ...free, periodUnit: 'week' as const }],
-		['no maximum', { ...free, maxExecutions: null }],
-	])('returns false for %s', (_, other) => {
-		expect(isSamePolicy(free, other)).toBe(false);
+		['a new name', { ...free, name: 'Paid' }, change('name', 'Free', 'Paid')],
+		[
+			'a new period',
+			{ ...free, periodUnit: 'week' as const },
+			change('periodUnit', 'month', 'week'),
+		],
+		['a new maximum', { ...free, maxExecutions: 20 }, change('maxExecutions', 10, 20)],
+		['no maximum', { ...free, maxExecutions: null }, change('maxExecutions', 10, null)],
+	])('returns only the changed column for %s', (_, after, expected) => {
+		expect(diffPolicy('p1', free, after)).toEqual([expected]);
+	});
+
+	it('returns nothing when the name, the period and the maximum stay the same', () => {
+		expect(diffPolicy('p1', free, { ...free })).toEqual([]);
+	});
+
+	it('leaves out an empty column of a policy that is created', () => {
+		const own = { name: null, periodUnit: 'month' as const, maxExecutions: null };
+
+		expect(diffPolicy('p1', null, own)).toEqual([change('periodUnit', null, 'month')]);
 	});
 });
 
-describe('findRemovedAssignments', () => {
+describe('diffProjectAssignments', () => {
 	const row = (projectId: string, policyId: string, maxExecutions = 1): ProjectPolicy => ({
 		projectId,
 		policyId,
@@ -150,12 +203,55 @@ describe('findRemovedAssignments', () => {
 		periodUnit: 'month',
 		maxExecutions,
 	});
+	const change = (projectId: string, policyId: string, kind: 'removed' | 'added') => ({
+		entity: 'execution_limit_policy_assignment',
+		field: 'policyId',
+		projectId,
+		policyId,
+		oldValue: kind === 'removed' ? policyId : null,
+		newValue: kind === 'added' ? policyId : null,
+	});
 
-	it('returns the assignments that are not in after, also when their values changed', () => {
-		const before = [row('a', 'own'), row('a', 'kept'), row('b', 'own')];
-		const after = [row('a', 'kept', 5), row('b', 'new')];
+	it('returns a removal for the old policy and an addition for the new one', () => {
+		expect(diffProjectAssignments([row('a', 'A')], [row('a', 'B')])).toEqual([
+			change('a', 'A', 'removed'),
+			change('a', 'B', 'added'),
+		]);
+	});
 
-		expect(findRemovedAssignments(before, after)).toEqual([row('a', 'own'), row('b', 'own')]);
+	it('returns one change for each assignment that the write removes or adds', () => {
+		const before = [row('a', 'own'), row('a', 'other'), row('b', 'kept')];
+		const after = [row('b', 'kept'), row('c', 'new')];
+
+		expect(diffProjectAssignments(before, after)).toEqual([
+			change('a', 'own', 'removed'),
+			change('a', 'other', 'removed'),
+			change('c', 'new', 'added'),
+		]);
+	});
+
+	it('returns nothing when the assignments stay the same', () => {
+		expect(diffProjectAssignments([row('a', 'A')], [row('a', 'A', 5)])).toEqual([]);
+	});
+});
+
+describe('diffScopeAssignments', () => {
+	const change = (policyId: string, kind: 'removed' | 'added') => ({
+		entity: 'execution_limit_policy_scope_assignment',
+		field: 'scope',
+		projectId: null,
+		policyId,
+		oldValue: kind === 'removed' ? 'newProjects' : null,
+		newValue: kind === 'added' ? 'newProjects' : null,
+	});
+
+	it.each([
+		[[], ['p1'], [change('p1', 'added')]],
+		[['p1'], ['p2'], [change('p1', 'removed'), change('p2', 'added')]],
+		[['p1', 'p2'], [], [change('p1', 'removed'), change('p2', 'removed')]],
+		[['p1'], ['p1'], []],
+	])('from %j to %j returns the removals, then the additions', (before, after, expected) => {
+		expect(diffScopeAssignments('newProjects', before, after)).toEqual(expected);
 	});
 });
 

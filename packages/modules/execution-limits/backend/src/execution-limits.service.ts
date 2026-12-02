@@ -22,10 +22,14 @@ import {
 	diffProjectLimits,
 	findProjectLimitsAboveInstanceLimit,
 	diffLimitSettings,
+	diffPolicy,
+	diffProjectAssignments,
+	diffScopeAssignments,
 	findRemovedAssignments,
 	isAboveInstanceLimit,
 	isDefaultProjectLimitAboveInstanceLimit,
-	isSamePolicy,
+	projectAssignmentChange,
+	scopeAssignmentChange,
 } from './execution-limit-rules';
 import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
 import { ExecutionLimitsSnapshot } from './execution-limits-snapshot';
@@ -56,12 +60,6 @@ function rejectIfAny(
 }
 
 const POLICY_NAME_MAX_LENGTH = 128;
-
-// The audit table cannot hold policy changes yet. With no change, the write also skips the
-// reload of the limits in memory, which is safe while the limit check does not read policies.
-function unaudited<T>(result: T): { result: T; changes: ExecutionLimitChange[] } {
-	return { result, changes: [] };
-}
 
 type NamedPolicy = Policy & { name: string };
 
@@ -267,7 +265,9 @@ export class ExecutionLimitsService {
 		const valid = toValidPolicyValues(values);
 
 		return await this.commit(updatedBy, loginId, async (ctx, settings) => {
-			return unaudited(await this.insertNamedPolicy(valid, settings, ctx));
+			const policy = await this.insertNamedPolicy(valid, settings, ctx);
+
+			return { result: policy, changes: diffPolicy(policy.id, null, policy) };
 		});
 	}
 
@@ -295,11 +295,10 @@ export class ExecutionLimitsService {
 				rejectAboveInstanceLimit(next, settings);
 			}
 
-			if (!isSamePolicy(current, next)) {
-				await this.policyRepository.updatePolicy(policyId, next, ctx);
-			}
+			const recorded = diffPolicy(policyId, current, next);
+			if (recorded.length > 0) await this.policyRepository.updatePolicy(policyId, next, ctx);
 
-			return unaudited({ id: policyId, ...next });
+			return { result: { id: policyId, ...next }, changes: recorded };
 		});
 	}
 
@@ -312,19 +311,32 @@ export class ExecutionLimitsService {
 	): Promise<Policy> {
 		return await this.commit(updatedBy, loginId, async (ctx, settings) => {
 			const { periodUnit, maxExecutions } = await this.getNamedPolicyOrFail(policyId, ctx);
-			const values = toValidPolicyValues({ name, periodUnit, maxExecutions });
+			const policy = await this.insertNamedPolicy(
+				toValidPolicyValues({ name, periodUnit, maxExecutions }),
+				settings,
+				ctx,
+			);
 
-			return unaudited(await this.insertNamedPolicy(values, settings, ctx));
+			return { result: policy, changes: diffPolicy(policy.id, null, policy) };
 		});
 	}
 
 	/** The projects and the scopes of the policy then have no policy. */
 	async deletePolicy(policyId: string, updatedBy: string | null, loginId?: string): Promise<void> {
 		await this.commit(updatedBy, loginId, async (ctx) => {
-			await this.getNamedPolicyOrFail(policyId, ctx);
+			const current = await this.getNamedPolicyOrFail(policyId, ctx);
+			const projectIds = await this.policyRepository.findProjectIdsOfPolicy(policyId, ctx);
+			const scopes = await this.policyRepository.findScopesOfPolicy(policyId, ctx);
 			await this.policyRepository.deletePolicies([policyId], ctx);
 
-			return unaudited(undefined);
+			return {
+				result: undefined,
+				changes: [
+					...projectIds.map((id) => projectAssignmentChange(id, policyId, 'removed')),
+					...scopes.map((scope) => scopeAssignmentChange(scope, policyId, 'removed')),
+					...diffPolicy(policyId, current, null),
+				],
+			};
 		});
 	}
 
@@ -367,7 +379,7 @@ export class ExecutionLimitsService {
 			const { id } = await this.getNamedPolicyOrFail(policyId, ctx);
 			const before = await this.policyRepository.findProjectPolicies(ctx, projectIds);
 			const after = before.filter((assignment) => assignment.policyId !== id);
-			if (after.length === before.length) return unaudited(undefined);
+			if (after.length === before.length) return { result: undefined, changes: [] };
 
 			const holders = before.filter((a) => a.policyId === id).map((a) => a.projectId);
 			await this.policyRepository.deletePolicyFromProjects(id, holders, ctx);
@@ -397,8 +409,10 @@ export class ExecutionLimitsService {
 					const own = before.find(({ name }) => name === null);
 					const content = { name: null, ...valid };
 					const policy: Policy = { id: own?.policyId ?? uuidv7(), ...content };
+					const policyChanges = diffPolicy(policy.id, own ?? null, policy);
+
 					if (own) {
-						if (!isSamePolicy(own, content)) {
+						if (policyChanges.length > 0) {
 							await this.policyRepository.updatePolicy(policy.id, content, ctx);
 						}
 					} else {
@@ -409,9 +423,12 @@ export class ExecutionLimitsService {
 					}
 
 					const after = [{ projectId, policyId: policy.id, ...content }];
-					await this.finishProjectPolicyChange(before, after, ctx);
+					const { changes } = await this.finishProjectPolicyChange(before, after, ctx);
 
-					return unaudited(policy);
+					return {
+						result: policy,
+						changes: [...policyChanges, ...changes],
+					};
 				}),
 		);
 	}
@@ -439,9 +456,10 @@ export class ExecutionLimitsService {
 	): Promise<void> {
 		await this.commit(updatedBy, loginId, async (ctx) => {
 			await this.getNamedPolicyOrFail(policyId, ctx);
+			const before = await this.policyRepository.findPolicyIdsOfScope(scope, ctx);
 			await this.policyRepository.replaceScopePolicy(policyId, scope, ctx);
 
-			return unaudited(undefined);
+			return { result: undefined, changes: diffScopeAssignments(scope, before, [policyId]) };
 		});
 	}
 
@@ -451,9 +469,10 @@ export class ExecutionLimitsService {
 		loginId?: string,
 	): Promise<void> {
 		await this.commit(updatedBy, loginId, async (ctx) => {
+			const before = await this.policyRepository.findPolicyIdsOfScope(scope, ctx);
 			await this.policyRepository.deleteScopePolicy(scope, ctx);
 
-			return unaudited(undefined);
+			return { result: undefined, changes: diffScopeAssignments(scope, before, []) };
 		});
 	}
 
@@ -471,7 +490,13 @@ export class ExecutionLimitsService {
 			ctx,
 		);
 
-		return unaudited(undefined);
+		return {
+			result: undefined,
+			changes: [
+				...diffProjectAssignments(before, after),
+				...removedOwnPolicies.flatMap((own) => diffPolicy(own.policyId, own, null)),
+			],
+		};
 	}
 
 	private async rejectUnlessTeamProjects(projectIds: string[]): Promise<void> {
