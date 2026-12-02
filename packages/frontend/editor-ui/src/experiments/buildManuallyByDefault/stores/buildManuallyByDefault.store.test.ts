@@ -141,7 +141,8 @@ describe('buildManuallyByDefault store', () => {
 		});
 
 		it('does not load an account without a Cloud plan', async () => {
-			cloudPlanStoreModule.useCloudPlanStore().hasCloudPlan = false;
+			// The mocked store is a plain reactive object, so the computed is writable here.
+			(cloudPlanStoreModule.useCloudPlanStore() as { hasCloudPlan: boolean }).hasCloudPlan = false;
 
 			await useBuildManuallyByDefaultStore().loadAssignment();
 
