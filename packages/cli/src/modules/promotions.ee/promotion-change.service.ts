@@ -381,11 +381,12 @@ export class PromotionChangeService {
 export async function unreadableCredentialKeys(
 	user: User,
 	keys: readonly string[],
-	...indexes: SideIndex[]
+	primaryIndex: SideIndex,
+	fallbackIndex?: SideIndex,
 ): Promise<Set<string>> {
 	const hidden = new Set<string>();
 	for (const key of keys) {
-		const resource = indexes.map((index) => index.get(key)).find(Boolean);
+		const resource = primaryIndex.get(key) ?? fallbackIndex?.get(key);
 		if (resource?.type !== 'credential') continue;
 		const canRead = await userHasScopes(user, ['credential:read'], false, {
 			credentialId: resource.id,

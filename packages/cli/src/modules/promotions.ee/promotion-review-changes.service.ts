@@ -111,11 +111,7 @@ export class PromotionReviewChangesService {
 		const projectIds = reviewProjectIds(target.review, base.side.manifest, head.side.manifest);
 		// Owned credentials list only what the viewer can read, as the Promote preview does.
 		const visibleCredentialIds = new Set(
-			(
-				await Promise.all(
-					projectIds.map(async (id) => await this.credentialSelection.findSelectableIds(user, id)),
-				)
-			).flat(),
+			await this.credentialSelection.findSelectableIdsInProjects(user, projectIds),
 		);
 		const { resources, dependencies } = buildPreview({
 			operation: null,
