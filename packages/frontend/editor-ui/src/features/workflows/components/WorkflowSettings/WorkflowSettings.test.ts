@@ -2078,12 +2078,19 @@ describe('WorkflowSettingsVue', () => {
 				const { getByTestId, getByRole } = createComponent({ pinia });
 				await flushPromises();
 
+				const manualInput = getByTestId('workflow-settings-redact-manual-select').querySelector(
+					'input',
+				) as HTMLInputElement;
+
 				const productionItems = await getDropdownItems(
 					getByTestId('workflow-settings-redact-production-select'),
 				);
 				expect(productionItems[0]).toHaveTextContent('Default - Do not redact');
 				await userEvent.click(productionItems[0]);
 				await flushPromises();
+
+				// Query the manual select before Save, because Save closes the modal.
+				expect(manualInput.value).toBe('Default - Do not redact');
 
 				toast.showError.mockClear();
 				await userEvent.click(getByRole('button', { name: 'Save' }));
@@ -2095,11 +2102,6 @@ describe('WorkflowSettingsVue', () => {
 						settings: expect.objectContaining({ redactionPolicy: 'none' }),
 					}),
 				);
-
-				const manualInput = getByTestId('workflow-settings-redact-manual-select').querySelector(
-					'input',
-				) as HTMLInputElement;
-				expect(manualInput.value).toBe('Default - Do not redact');
 			});
 
 			it('preserves a stored manual-only policy when saved without redaction changes', async () => {
