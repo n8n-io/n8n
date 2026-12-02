@@ -89,64 +89,66 @@ const activeTab = ref(ACTIONS_TAB);
 				:model-value="activeTab"
 				:options="tabs"
 				@update:model-value="(tab: string) => (activeTab = tab)"
-			/>
-
-			<AnimatedHeight>
-				<NodeActionsSection
-					v-if="typesLoaded && activeTab === ACTIONS_TAB"
-					:groups="actionGroups"
-					:node-name="nodeName"
-					:access="accessOf('node', nodeType)"
-					data-test-id="node-type-access-actions"
-				/>
-
-				<template v-else-if="typesLoaded">
-					<N8nText
-						tag="p"
-						size="small"
-						color="text-dark"
-						v-if="ANY_CREDENTIAL_NODE_TYPES.has(nodeType) && canManage('credential')"
-						data-test-id="node-type-access-any-credential"
-					>
-						{{
-							i18n.baseText('typeAvailabilityPolicies.nodeDialog.related.anyCredential', {
-								interpolate: { name: nodeName },
-							})
-						}}
-					</N8nText>
-					<N8nText
-						tag="p"
-						size="small"
-						color="text-dark"
-						v-else-if="sections.length === 0"
-						data-test-id="node-type-access-empty"
-					>
-						{{
-							i18n.baseText('typeAvailabilityPolicies.nodeDialog.related.empty', {
-								interpolate: { name: nodeName },
-							})
-						}}
-					</N8nText>
-					<template v-else>
-						<N8nText tag="p" size="small" color="text-dark">
-							{{
-								i18n.baseText('typeAvailabilityPolicies.accessDialog.related.description', {
-									interpolate: { name: nodeName },
-								})
-							}}
-						</N8nText>
-						<TypeAccessSection
-							v-for="section in sections"
-							:key="`${nodeType}:${section.kind}`"
-							:kind="section.kind"
-							:heading="section.heading"
-							:items="section.items"
-							:node-type-of="nodeTypeOf"
-							:data-test-id="`node-type-access-related-${section.kind}`"
+			>
+				<template #content>
+					<AnimatedHeight>
+						<NodeActionsSection
+							v-if="typesLoaded && activeTab === ACTIONS_TAB"
+							:groups="actionGroups"
+							:node-name="nodeName"
+							:access="accessOf('node', nodeType)"
+							data-test-id="node-type-access-actions"
 						/>
-					</template>
+
+						<template v-else-if="typesLoaded">
+							<N8nText
+								tag="p"
+								size="small"
+								color="text-dark"
+								v-if="ANY_CREDENTIAL_NODE_TYPES.has(nodeType) && canManage('credential')"
+								data-test-id="node-type-access-any-credential"
+							>
+								{{
+									i18n.baseText('typeAvailabilityPolicies.nodeDialog.related.anyCredential', {
+										interpolate: { name: nodeName },
+									})
+								}}
+							</N8nText>
+							<N8nText
+								tag="p"
+								size="small"
+								color="text-dark"
+								v-else-if="sections.length === 0"
+								data-test-id="node-type-access-empty"
+							>
+								{{
+									i18n.baseText('typeAvailabilityPolicies.nodeDialog.related.empty', {
+										interpolate: { name: nodeName },
+									})
+								}}
+							</N8nText>
+							<template v-else>
+								<N8nText tag="p" size="small" color="text-dark">
+									{{
+										i18n.baseText('typeAvailabilityPolicies.accessDialog.related.description', {
+											interpolate: { name: nodeName },
+										})
+									}}
+								</N8nText>
+								<TypeAccessSection
+									v-for="section in sections"
+									:key="`${nodeType}:${section.kind}`"
+									:kind="section.kind"
+									:heading="section.heading"
+									:items="section.items"
+									:node-type-of="nodeTypeOf"
+									:data-test-id="`node-type-access-related-${section.kind}`"
+								/>
+							</template>
+						</template>
+					</AnimatedHeight>
 				</template>
-			</AnimatedHeight>
+			</N8nTabs>
 		</N8nDialogBody>
 		<N8nDialogFooter>
 			<N8nButton variant="solid" data-test-id="node-type-access-done" @click="open = false">
@@ -159,6 +161,20 @@ const activeTab = ref(ACTIONS_TAB);
 <style lang="scss" module>
 .body {
 	gap: var(--spacing--sm);
+}
+
+// The panel and its parents must be able to shrink, so a long panel scrolls inside the dialog.
+.tabs {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--sm);
+	min-height: 0;
+}
+
+.tabs > :last-child:not(:first-child) {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
 }
 
 .tabs > :first-child {

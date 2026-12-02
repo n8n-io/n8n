@@ -49,10 +49,10 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 
 // Element Plus selects do not open in jsdom, so the stub shows the value and picks the other one.
 const typeAccessSelectStub = {
-	props: ['modelValue', 'label', 'loading'],
+	props: ['modelValue', 'label', 'loading', 'disabled'],
 	emits: ['update:modelValue'],
 	template:
-		'<button data-test-id="type-access-select" :data-value="modelValue" :data-loading="loading" @click="$emit(\'update:modelValue\', modelValue === \'deny\' ? \'allow\' : \'deny\')">{{ label }}</button>',
+		'<button data-test-id="type-access-select" :data-value="modelValue" :data-loading="loading" :disabled="disabled" @click="$emit(\'update:modelValue\', modelValue === \'deny\' ? \'allow\' : \'deny\')">{{ label }}</button>',
 };
 
 function nodeType(name: string, displayName: string, credentials: string[] = []) {
@@ -239,6 +239,10 @@ describe('NodeTypeAccessDialog', () => {
 			'actions',
 		);
 		expect(getByTestId('node-type-access-actions')).toBeInTheDocument();
+		expect(getByRole('tab', { name: /^Actions/ })).toHaveAttribute(
+			'aria-controls',
+			getByRole('tabpanel').id,
+		);
 
 		await fireEvent.mouseDown(getByRole('tab', { name: /^Related nodes and credentials/ }));
 		await waitFor(() => expect(queryByTestId('node-type-access-actions')).not.toBeInTheDocument());
@@ -247,7 +251,7 @@ describe('NodeTypeAccessDialog', () => {
 		await waitFor(() => expect(getByTestId('node-type-access-actions')).toBeInTheDocument());
 	});
 
-	it('shows the actions with the allowed access of the node, and ignores clicks on them', async () => {
+	it('shows the actions with the allowed access of the node, and locks them', async () => {
 		mocks.fetchInstanceAccess.mockImplementation(async (_context, kind: string) =>
 			kind === 'node' ? access(kind, { 'n8n-nodes-base.withActions': 'allow' }) : access(kind, {}),
 		);
@@ -256,10 +260,7 @@ describe('NodeTypeAccessDialog', () => {
 		const selects = getAllByTestId('node-action-access');
 		expect(selects.map((el) => el.dataset.value)).toEqual(['allow', 'allow']);
 
-		await fireEvent.click(selects[0]);
-
-		expect(mocks.setInstanceTypeAccess).not.toHaveBeenCalled();
-		expect(selects[0].dataset.value).toBe('allow');
+		selects.forEach((el) => expect(el).toBeDisabled());
 	});
 
 	it('shows the icon of the node and of each related type', async () => {
