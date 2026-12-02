@@ -87,43 +87,23 @@ describe('useUnpublishedWorkflowsReminderHandoff', () => {
 		localStorage.clear();
 	});
 
-	it('opens n8n Assistant with the prompt, the workflow and the unpublished workflows reminder context', async () => {
-		await useUnpublishedWorkflowsReminderHandoff().continueWorkflow(workflow, 'modal');
-
-		expect(trackWorkflowClicked).toHaveBeenCalledWith(workflow, 'modal', 'assistant', false);
-		expect(startThread).toHaveBeenCalledWith(
-			'personal-project',
-			'experiments.unpublishedWorkflowsReminder.prompt.manualOnly',
-			{ kind: 'prefill', prefillType: 'handoff_unpublished_workflows_reminder' },
-			expect.objectContaining({ source: 'unpublished_workflows_reminder' }),
-			[{ type: 'workflow', id: 'wf-1', name: 'Invoice sync' }],
-			undefined,
-			{
-				context: { source: 'unpublished-workflows-reminder', workflowId: 'wf-1' },
-			},
-		);
-		expect(push).not.toHaveBeenCalled();
-	});
-
-	it.each(['needsTest', 'failed'] as const)(
-		'sends a %s workflow to the Assistant, not to the canvas',
+	it.each(['manualOnly', 'needsTest', 'failed'] as const)(
+		'opens n8n Assistant on a %s workflow with its prompt and the reminder context',
 		async (status) => {
-			await useUnpublishedWorkflowsReminderHandoff().continueWorkflow(
-				{ ...workflow, status },
-				'modal',
-			);
+			const clicked = { ...workflow, status };
+			await useUnpublishedWorkflowsReminderHandoff().continueWorkflow(clicked, 'modal');
 
+			expect(trackWorkflowClicked).toHaveBeenCalledWith(clicked, 'modal', 'assistant', false);
 			expect(startThread).toHaveBeenCalledWith(
 				'personal-project',
 				`experiments.unpublishedWorkflowsReminder.prompt.${status}`,
-				expect.anything(),
-				expect.anything(),
+				{ kind: 'prefill', prefillType: 'handoff_unpublished_workflows_reminder' },
+				expect.objectContaining({ source: 'unpublished_workflows_reminder' }),
 				[{ type: 'workflow', id: 'wf-1', name: 'Invoice sync' }],
 				undefined,
-				{
-					context: { source: 'unpublished-workflows-reminder', workflowId: 'wf-1' },
-				},
+				{ context: { source: 'unpublished-workflows-reminder', workflowId: 'wf-1' } },
 			);
+			expect(push).not.toHaveBeenCalled();
 			expect(emitNodeViewEvent).not.toHaveBeenCalled();
 		},
 	);

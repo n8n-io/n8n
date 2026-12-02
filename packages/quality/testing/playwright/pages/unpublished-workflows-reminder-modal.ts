@@ -11,10 +11,6 @@ export class UnpublishedWorkflowsReminderModal extends BasePage {
 		return this.page.getByTestId('unpublished-workflows-reminder-modal');
 	}
 
-	getRows(): Locator {
-		return this.container.getByTestId('unpublished-workflows-reminder-row');
-	}
-
 	/** Exact match, so that a name that contains another name does not match two rows. */
 	getRow(workflowName: string): Locator {
 		return this.container

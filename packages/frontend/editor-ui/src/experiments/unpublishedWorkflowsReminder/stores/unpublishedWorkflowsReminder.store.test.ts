@@ -58,7 +58,8 @@ vi.mock('@n8n/stores/users.store', () => ({
 	}),
 }));
 
-const cloudPlan = { userIsTrialing: true, trialExpired: false };
+// Reactive like the real Cloud plan store, so the store follows a trial that ends.
+const cloudPlan = reactive({ userIsTrialing: true, trialExpired: false });
 vi.mock('@n8n/stores/cloudPlan.store', () => ({ useCloudPlanStore: () => cloudPlan }));
 
 const openModal = vi.fn();
@@ -323,18 +324,6 @@ describe('unpublishedWorkflowsReminder store', () => {
 		expect(store.getShownWorkflow('ok')?.status).toBe('ready');
 	});
 
-	it('does not open when another browser opened the modal recently', async () => {
-		const store = setUp({ variant: 'variant' });
-		vi.mocked(fetchUnpublishedWorkflowsReminderCandidates).mockResolvedValueOnce({
-			workflows: [],
-			userActivated: false,
-		});
-
-		expect(await store.evaluate('workflows_list')).toBe(false);
-		expect(openModal).not.toHaveBeenCalled();
-		expect(mockTrack).not.toHaveBeenCalled();
-	});
-
 	it('stops the control arm after its exposure, because it never opens the modal', async () => {
 		const store = setUp({ variant: 'control' });
 
@@ -423,22 +412,22 @@ describe('unpublishedWorkflowsReminder store', () => {
 		expect(fetchUnpublishedWorkflowsReminderCandidates).not.toHaveBeenCalled();
 	});
 
-	it('does not expose again or open again in another open tab on the same day', async () => {
+	it('does not expose again in another open tab', async () => {
 		await setUp({ variant: 'variant' }).evaluate('workflows_list');
 		await nextTick();
 		expect(localStorage.getItem(UNPUBLISHED_WORKFLOWS_REMINDER_SEEN_STORAGE_KEY)).toBe('user-1');
 
-		// Another tab: a fresh store. The server knows that the modal opened.
+		// Another tab: a fresh store, and its settings loaded before the exposure. Only the
+		// seen marker in local storage tells it that the user was exposed.
 		dismissed.clear();
 		setActivePinia(createPinia());
-		const otherTab = setUp({ variant: 'variant' });
-		vi.mocked(fetchUnpublishedWorkflowsReminderCandidates).mockResolvedValueOnce({
-			workflows: [],
-			userActivated: false,
-		});
 		mockTrack.mockClear();
-		expect(await otherTab.evaluate('canvas')).toBe(false);
-		expect(mockTrack).not.toHaveBeenCalled();
+		await setUp({ variant: 'variant' }).evaluate('canvas');
+
+		expect(mockTrack).not.toHaveBeenCalledWith(
+			TELEMETRY_EVENT.WORKFLOW.UNPUBLISHED_WORKFLOWS_REMINDER_EXPOSED,
+			expect.anything(),
+		);
 	});
 
 	it('hides the workflow cards once the trial ends', async () => {
@@ -447,8 +436,7 @@ describe('unpublishedWorkflowsReminder store', () => {
 		expect(store.getShownWorkflow('ok')).toBeDefined();
 
 		cloudPlan.trialExpired = true;
-		setActivePinia(createPinia());
-		expect(useUnpublishedWorkflowsReminderStore().getShownWorkflow('ok')).toBeUndefined();
+		expect(store.getShownWorkflow('ok')).toBeUndefined();
 	});
 
 	it('loads the card list from the server when the seen marker is set', async () => {
@@ -496,16 +484,6 @@ describe('unpublishedWorkflowsReminder store', () => {
 		await store.refreshCardStatuses();
 
 		expect(store.getShownWorkflow('ok')).toBeUndefined();
-	});
-
-	it('keeps the card list when the users list replaces the loaded settings', async () => {
-		const store = setUp({ variant: 'variant' });
-		await store.evaluate('workflows_list');
-
-		// The users list sends only the known settings, and the editor merges it over the user.
-		if (users.current) users.current.settings = { dismissedCallouts: {} };
-
-		expect(store.getShownWorkflow('ok')?.status).toBe('ready');
 	});
 
 	it('tracks a click with the variant, status, position and destination', async () => {

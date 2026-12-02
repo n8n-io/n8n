@@ -279,20 +279,14 @@ describe('GET /projects/:projectId/unpublished-workflows-reminder/workflows', ()
 			.expect(404);
 	});
 
-	it("returns 403 for an instance owner who asks for a member's personal project", async () => {
+	it.each([
+		['an instance owner', () => instanceOwner],
+		['another member', () => otherMember],
+	])("returns 403 for %s who asks for a member's personal project", async (_, caller) => {
 		const project = await getPersonalProject(member);
 
 		await testServer
-			.authAgentFor(instanceOwner)
-			.get(`/projects/${project.id}/unpublished-workflows-reminder/workflows`)
-			.expect(403);
-	});
-
-	it("returns 403 for another user's personal project", async () => {
-		const project = await getPersonalProject(member);
-
-		await testServer
-			.authAgentFor(otherMember)
+			.authAgentFor(caller())
 			.get(`/projects/${project.id}/unpublished-workflows-reminder/workflows`)
 			.expect(403);
 	});

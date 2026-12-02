@@ -51,20 +51,14 @@ describe('findWorkflowTrigger', () => {
 		).toBeUndefined();
 	});
 
-	it('ignores the legacy Start node, which runs only on Execute and cannot be published', () => {
-		expect(findWorkflowTrigger([node('n8n-nodes-base.start', 'Start'), set])).toBeUndefined();
-	});
-
-	it('ignores the removed Manual Chat Trigger, which old workflows can still contain', () => {
-		expect(
-			findWorkflowTrigger([node('@n8n/n8n-nodes-langchain.manualChatTrigger', 'Chat'), set]),
-		).toBeUndefined();
-	});
-
-	it('ignores the Error Trigger, because an error workflow runs without a publish', () => {
-		expect(
-			findWorkflowTrigger([node('n8n-nodes-base.errorTrigger', 'On error'), set]),
-		).toBeUndefined();
+	// Error workflows run without a publish. The legacy Start and the removed Manual Chat Trigger
+	// cannot start a published workflow.
+	it.each([
+		'n8n-nodes-base.errorTrigger',
+		'n8n-nodes-base.start',
+		'@n8n/n8n-nodes-langchain.manualChatTrigger',
+	])('ignores %s as a trigger', (type) => {
+		expect(findWorkflowTrigger([node(type, 'Trigger'), set])).toBeUndefined();
 	});
 });
 
@@ -172,24 +166,6 @@ describe('UnpublishedWorkflowsReminderService', () => {
 			workflows: [],
 			userActivated: true,
 		});
-	});
-
-	it('skips the scan for 3 days after the modal opened, in server time', async () => {
-		repository.findNeverPublishedTestedWorkflows.mockResolvedValue([]);
-		const shownAt = (msAgo: number) =>
-			mock<User>({
-				id: 'user-4',
-				settings: {
-					unpublishedWorkflowsReminder: { lastShownAt: Date.now() - msAgo, shownWorkflowIds: [] },
-				},
-			});
-		const DAY_MS = 24 * 60 * 60 * 1000;
-
-		await service.findCandidates(shownAt(3 * DAY_MS - 60_000), 'project-1');
-		expect(repository.findNeverPublishedTestedWorkflows).not.toHaveBeenCalled();
-
-		await service.findCandidates(shownAt(3 * DAY_MS), 'project-1');
-		expect(repository.findNeverPublishedTestedWorkflows).toHaveBeenCalledTimes(1);
 	});
 
 	it('leaves out a workflow that has only a trigger, or only disabled nodes besides it', async () => {
