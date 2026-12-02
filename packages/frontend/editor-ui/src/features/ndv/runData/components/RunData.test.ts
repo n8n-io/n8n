@@ -2417,14 +2417,6 @@ describe('RunData', () => {
 		}
 
 		schemaPreviewStore.getSchemaPreview = vi.fn().mockResolvedValue({});
-		const pinButtonStub = stubPinButton
-			? {
-					RunDataPinButton: {
-						template:
-							'<button data-test-id="ndv-pin-data" @click="$emit(\'togglePinData\')"></button>',
-					},
-				}
-			: {};
 
 		return createComponentRenderer(RunData, {
 			props: {
@@ -2444,7 +2436,12 @@ describe('RunData', () => {
 					[WorkflowIdKey as unknown as string]: computed(() => workflowId ?? 'test-workflow'),
 				},
 				stubs: {
-					...pinButtonStub,
+					RunDataPinButton: stubPinButton
+						? {
+								template:
+									'<button data-test-id="ndv-pin-data" @click="$emit(\'togglePinData\')"></button>',
+							}
+						: false,
 					NodeErrorView: { template: '<div data-test-id="node-error-view"></div>' },
 					// Stub the async wrapper before Vue loads the schema module.
 					LazyRunDataSchema: {
