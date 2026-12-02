@@ -723,6 +723,17 @@ describe('applyOperations', () => {
 			expect(result.pinDataChanged).toBe(false);
 		});
 
+		test('is a no-op when the batch already removed the node', () => {
+			const wf = { ...baseWorkflow(), pinData: { B: [{ json: { b: 1 } }] } };
+			const result = applyOperations(wf, [
+				{ type: 'removeNode', nodeName: 'B' },
+				{ type: 'removeNodePinData', nodeName: 'B' },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.pinData).toEqual({});
+		});
+
 		test('rejects when neither a node nor a pin has the name', () => {
 			const result = applyOperations(baseWorkflow(), [
 				{ type: 'removeNodePinData', nodeName: 'Nope' },

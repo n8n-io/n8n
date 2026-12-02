@@ -177,7 +177,7 @@ export const partialUpdateOperationSchema = z.discriminatedUnion('type', [
 		nodeName: z
 			.string()
 			.describe(
-				'Name of the node to remove. All inbound and outbound connections are removed, including any sub-node attachments (LLM models, memory, tools) — the sub-nodes themselves remain in the workflow but become disconnected and will not be re-attached automatically. To modify a node, use updateNodeParameters or setNodeParameter instead.',
+				'Name of the node to remove. All inbound and outbound connections are removed, including any sub-node attachments (LLM models, memory, tools) — the sub-nodes themselves remain in the workflow but become disconnected and will not be re-attached automatically. Pinned data stored on the node is removed too. To modify a node, use updateNodeParameters or setNodeParameter instead.',
 			),
 	}),
 	z.strictObject({
@@ -773,6 +773,8 @@ interface ApplyContext {
 	workflow: WorkflowSlice;
 	nodeByName: Map<string, INode>;
 	addedNodeNames: Set<string>;
+	/** Names of nodes this batch removed, so a later unpin of them is a no-op. */
+	removedNodeNames: Set<string>;
 	// Null until the first tag op runs; keeps "no tag ops" distinguishable from
 	// "tag ops applied to an empty set" at return time.
 	tagSet: Set<string> | null;
@@ -922,6 +924,7 @@ const handleRemoveNode: OpHandler<'removeNode'> = (op, ctx) => {
 	ctx.nodeByName.delete(op.nodeName);
 	removeConnectionsFor(ctx.workflow.connections, op.nodeName);
 	ctx.addedNodeNames.delete(op.nodeName);
+	ctx.removedNodeNames.add(op.nodeName);
 	deletePinData(ctx, op.nodeName);
 	// Prune the removed node from any group, dropping a group that empties out —
 	// mirrors the editor's delete behavior and keeps the save-path group
@@ -1047,7 +1050,11 @@ const handleSetNodePinData: OpHandler<'setNodePinData'> = (op, ctx) => {
 };
 
 const handleRemoveNodePinData: OpHandler<'removeNodePinData'> = (op, ctx) => {
-	if (deletePinData(ctx, op.nodeName) || ctx.nodeByName.has(op.nodeName)) {
+	if (
+		deletePinData(ctx, op.nodeName) ||
+		ctx.nodeByName.has(op.nodeName) ||
+		ctx.removedNodeNames.has(op.nodeName)
+	) {
 		return null;
 	}
 
@@ -1430,6 +1437,7 @@ export function applyOperations(
 		workflow,
 		nodeByName: new Map(workflow.nodes.map((n) => [n.name, n])),
 		addedNodeNames: new Set<string>(),
+		removedNodeNames: new Set<string>(),
 		tagSet: null,
 		nodeGroupsChanged: false,
 		pinDataChanged: false,
