@@ -270,6 +270,53 @@ describe('SecretsProviderConnectionModal', () => {
 		});
 	});
 
+	describe('segmented control property', () => {
+		const onePasswordType: SecretProviderTypeResponse = {
+			type: 'onePassword' as const,
+			displayName: '1Password',
+			icon: 'one-password',
+			properties: [
+				{
+					displayName: 'Connect To',
+					name: 'connectionType',
+					type: 'options',
+					default: 'connectServer',
+					typeOptions: { segmentedControl: true },
+					options: [
+						{ name: 'Connect Server', value: 'connectServer' },
+						{ name: 'Environment', value: 'environment' },
+					],
+				},
+			],
+		};
+		const originalProviderType = mockConnectionModal.selectedProviderType.value;
+
+		afterEach(() => {
+			mockConnectionModal.selectedProviderType.value = originalProviderType;
+		});
+
+		it('should render the options as a segmented control and update the setting', async () => {
+			mockConnectionModal.selectedProviderType.value =
+				onePasswordType as typeof originalProviderType;
+
+			const { getByRole } = renderComponent({
+				props: {
+					modalName: SECRETS_PROVIDER_CONNECTION_MODAL_KEY,
+					data: { providerTypes: [onePasswordType] },
+				},
+			});
+
+			expect(getByRole('radio', { name: 'Connect Server' })).toBeChecked();
+
+			await userEvent.click(getByRole('radio', { name: 'Environment' }));
+
+			expect(mockConnectionModal.updateSettings).toHaveBeenCalledWith(
+				'connectionType',
+				'environment',
+			);
+		});
+	});
+
 	describe('edit mode', () => {
 		it('should render modal in edit mode', async () => {
 			mockConnection.getConnection.mockResolvedValue(createMockConnectionData());

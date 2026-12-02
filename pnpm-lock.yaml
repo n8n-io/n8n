@@ -5138,6 +5138,9 @@ importers:
       '@1password/connect':
         specifier: 1.4.2
         version: 1.4.2(supports-color@8.1.1)
+      '@1password/sdk':
+        specifier: 0.5.0
+        version: 0.5.0
       '@ai-sdk/anthropic':
         specifier: 'catalog:'
         version: 4.0.87(zod@3.25.76)
@@ -11267,6 +11270,12 @@ packages:
 
   '@1password/connect@1.4.2':
     resolution: {integrity: sha512-CxcDQIr76nloWwGWRrmz/U7DuU65WKrN/yarq45LrC3L6b/pC7bZyskvougadG32fRwBieLJX143lTI8T1bAtQ==}
+
+  '@1password/sdk-core@0.5.0':
+    resolution: {integrity: sha512-9g7LWOKRKdePZ85evVgE9xEom3DAg3hRIyQdOwLPvpL/F7KpDXmUHMi72rsqJxKaDbWApXmrYjDExMSPqUg7xw==}
+
+  '@1password/sdk@0.5.0':
+    resolution: {integrity: sha512-k6kov3pcA7PRg2tev9CgTfEf/3JSyAp11BPQNCEsqAD32QbqM032OXC1rfjyC8Ba0sfH+NHYZxcifUZToyGyYA==}
 
   '@aashutoshrathi/word-wrap@1.2.6':
     resolution: {integrity: sha512-1Yjs2SvM8TflER/OD3cOjhWWOZb58A2t7wpE2S9XfBYTiIl+XFhQG2bjy4Pu1I+EAlCNUzRDYDdFwFYUKvXcIA==}
@@ -28501,6 +28510,12 @@ snapshots:
       uuid: 13.0.1
     transitivePeerDependencies:
       - supports-color
+
+  '@1password/sdk-core@0.5.0': {}
+
+  '@1password/sdk@0.5.0':
+    dependencies:
+      '@1password/sdk-core': 0.5.0
 
   '@aashutoshrathi/word-wrap@1.2.6': {}
 

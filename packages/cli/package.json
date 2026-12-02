@@ -136,6 +136,7 @@
   },
   "dependencies": {
     "@1password/connect": "1.4.2",
+    "@1password/sdk": "0.5.0",
     "@ai-sdk/anthropic": "catalog:",
     "@ai-sdk/openai-compatible": "catalog:",
     "@asteasolutions/zod-to-openapi": "catalog:",
