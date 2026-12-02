@@ -14,12 +14,16 @@ import {
 import { mock } from 'vitest-mock-extended';
 
 import type { InstanceAiAdapterService } from '../../instance-ai.adapter.service';
+import { isAgentsAccessEnabled } from '../../agents-access';
+import { AgentsBuilderService } from '@/modules/agents/builder/agents-builder.service';
 import { QuotaExhaustedStreamError } from '../assistant-credits';
 import { AssistantTurnEnvironmentFactory } from '../assistant-turn-environment.factory';
 import { AssistantTurnOverrides } from '../assistant-turn-overrides';
 import type { AssistantTurnRuntime } from '../assistant-turn-runtime';
 
 const user = { id: 'user-1' } as User;
+
+vi.mock('../../agents-access', () => ({ isAgentsAccessEnabled: vi.fn() }));
 
 type FactoryFields = Record<string, unknown>;
 
@@ -106,7 +110,13 @@ function createSetupFactory() {
 		},
 		areMcpConnectionsAvailable: () => false,
 	};
-	return { factory: createFactory(fields), fields };
+	const agentsBuilder = { canUseBuilder: vi.fn(async () => true) };
+	vi.mocked(isAgentsAccessEnabled).mockReturnValue(true);
+	vi.spyOn(Container, 'get').mockImplementation((token: unknown) => {
+		if (token === AgentsBuilderService) return agentsBuilder;
+		throw new Error(`Unexpected Container.get call in test: ${String(token)}`);
+	});
+	return { factory: createFactory(fields), fields, agentsBuilder };
 }
 
 function createRuntime(overrides: Partial<AssistantTurnRuntime> = {}): AssistantTurnRuntime {
@@ -229,6 +239,30 @@ describe('AssistantTurnEnvironmentFactory', () => {
 				params.user,
 				expect.objectContaining({ onHelperUsage: claimer }),
 			);
+		});
+
+		it('gates the builder delegate on the user agent scopes in the thread project', async () => {
+			const { factory, fields, agentsBuilder } = createSetupFactory();
+			agentsBuilder.canUseBuilder.mockResolvedValue(false);
+
+			await factory.create(params, createRuntime());
+
+			expect(agentsBuilder.canUseBuilder).toHaveBeenCalledWith(user, 'project-1');
+			const [, options] = fields.adapterService.createContext.mock
+				.calls[0] as unknown as Parameters<InstanceAiAdapterService['createContext']>;
+			expect(options?.agentBuilderEnabled).toBe(false);
+		});
+
+		it('disables agent building without resolving the builder service when Agents are off', async () => {
+			const { factory, fields, agentsBuilder } = createSetupFactory();
+			vi.mocked(isAgentsAccessEnabled).mockReturnValue(false);
+
+			await factory.create(params, createRuntime());
+
+			expect(agentsBuilder.canUseBuilder).not.toHaveBeenCalled();
+			const [, options] = fields.adapterService.createContext.mock
+				.calls[0] as unknown as Parameters<InstanceAiAdapterService['createContext']>;
+			expect(options?.agentBuilderEnabled).toBe(false);
 		});
 
 		it('gives the trace of the turn to the error reports of the setup', async () => {
