@@ -378,7 +378,7 @@ describe('GET /workflows', () => {
 		expect(response.body.nextCursor).toBeNull();
 	});
 
-	test('should include archived workflows unless excludeArchived is true', async () => {
+	test('should filter workflows by isArchived', async () => {
 		const [archived, active] = await Promise.all([
 			createWorkflowWithHistory({ isArchived: true, name: 'Archived workflow' }, member),
 			createWorkflowWithHistory({ name: 'Active workflow' }, member),
@@ -390,32 +390,31 @@ describe('GET /workflows', () => {
 		expect(included.body.data.map((workflow: { id: string }) => workflow.id).sort()).toEqual(
 			[archived.id, active.id].sort(),
 		);
-		expect(included.body.nextCursor).toBeNull();
 
-		const kept = await authMemberAgent.get('/workflows?excludeArchived=false');
+		const onlyArchived = await authMemberAgent.get('/workflows?isArchived=true');
 
-		expect(kept.statusCode).toBe(200);
-		expect(kept.body.data.map((workflow: { id: string }) => workflow.id).sort()).toEqual(
-			[archived.id, active.id].sort(),
-		);
+		expect(onlyArchived.statusCode).toBe(200);
+		expect(onlyArchived.body.data).toHaveLength(1);
+		expect(onlyArchived.body.data[0].id).toBe(archived.id);
+		expect(onlyArchived.body.data[0].isArchived).toBe(true);
 
-		const excluded = await authMemberAgent.get('/workflows?excludeArchived=true');
+		const onlyActive = await authMemberAgent.get('/workflows?isArchived=false');
 
-		expect(excluded.statusCode).toBe(200);
-		expect(excluded.body.data).toHaveLength(1);
-		expect(excluded.body.data[0].id).toBe(active.id);
-		expect(excluded.body.data[0].isArchived).toBe(false);
-		expect(excluded.body.nextCursor).toBeNull();
+		expect(onlyActive.statusCode).toBe(200);
+		expect(onlyActive.body.data).toHaveLength(1);
+		expect(onlyActive.body.data[0].id).toBe(active.id);
+		expect(onlyActive.body.data[0].isArchived).toBe(false);
+		expect(onlyActive.body.nextCursor).toBeNull();
 	});
 
-	test('should keep full pages when excludeArchived drops workflows before pagination', async () => {
+	test('should keep full pages when isArchived filters workflows before pagination', async () => {
 		const archived = await createWorkflowWithHistory({ isArchived: true }, member);
 		await Promise.all([
 			createWorkflowWithHistory({}, member),
 			createWorkflowWithHistory({}, member),
 		]);
 
-		const firstPage = await authMemberAgent.get('/workflows?excludeArchived=true&limit=1');
+		const firstPage = await authMemberAgent.get('/workflows?isArchived=false&limit=1');
 
 		expect(firstPage.statusCode).toBe(200);
 		expect(firstPage.body.data).toHaveLength(1);
@@ -424,7 +423,7 @@ describe('GET /workflows', () => {
 		expect(firstPage.body.nextCursor).not.toBeNull();
 
 		const secondPage = await authMemberAgent.get(
-			`/workflows?excludeArchived=true&limit=1&cursor=${firstPage.body.nextCursor}`,
+			`/workflows?isArchived=false&limit=1&cursor=${firstPage.body.nextCursor}`,
 		);
 
 		expect(secondPage.statusCode).toBe(200);
@@ -435,8 +434,8 @@ describe('GET /workflows', () => {
 		expect(secondPage.body.nextCursor).toBeNull();
 	});
 
-	test('should reject an invalid excludeArchived value', async () => {
-		const response = await authMemberAgent.get('/workflows?excludeArchived=yes');
+	test('should reject an invalid isArchived value', async () => {
+		const response = await authMemberAgent.get('/workflows?isArchived=yes');
 
 		expect(response.statusCode).toBe(400);
 	});

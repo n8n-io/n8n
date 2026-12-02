@@ -10,22 +10,22 @@ describe('ListWorkflowsQueryDto', () => {
 			expect(result.data.limit).toBe(100);
 			expect(result.data.excludePinnedData).toBe(false);
 			expect(result.data.includeParentFolder).toBe(false);
-			expect(result.data.excludeArchived).toBe(false);
+			expect(result.data.isArchived).toBeUndefined();
 		}
 	});
 
-	test('parses excludeArchived from a query string', () => {
-		const enabled = ListWorkflowsQueryDto.safeParse({ excludeArchived: 'true' });
-		const disabled = ListWorkflowsQueryDto.safeParse({ excludeArchived: 'false' });
-		const invalid = ListWorkflowsQueryDto.safeParse({ excludeArchived: 'yes' });
+	test('parses isArchived from a query string', () => {
+		const archived = ListWorkflowsQueryDto.safeParse({ isArchived: 'true' });
+		const notArchived = ListWorkflowsQueryDto.safeParse({ isArchived: 'false' });
+		const invalid = ListWorkflowsQueryDto.safeParse({ isArchived: 'yes' });
 
-		expect(enabled.success).toBe(true);
-		if (enabled.success) {
-			expect(enabled.data.excludeArchived).toBe(true);
+		expect(archived.success).toBe(true);
+		if (archived.success) {
+			expect(archived.data.isArchived).toBe(true);
 		}
-		expect(disabled.success).toBe(true);
-		if (disabled.success) {
-			expect(disabled.data.excludeArchived).toBe(false);
+		expect(notArchived.success).toBe(true);
+		if (notArchived.success) {
+			expect(notArchived.data.isArchived).toBe(false);
 		}
 		expect(invalid.success).toBe(false);
 	});
