@@ -232,7 +232,7 @@ describe('resolveCredentialAwareModelConfig', () => {
 		});
 	});
 
-	it('pins the Responses API for an n8n Router preset on the managed tag', async () => {
+	it('resolves an n8n Router preset on the managed tag to the router credential', async () => {
 		const credentialProvider = mock<CredentialProvider & AiGatewayModelCredentialResolver>();
 		credentialProvider.resolveAiGatewayModelCredential.mockResolvedValue({
 			apiKey: 'gateway-jwt',
@@ -250,7 +250,6 @@ describe('resolveCredentialAwareModelConfig', () => {
 			id: 'n8n-router/balanced',
 			apiKey: 'gateway-jwt',
 			baseURL: 'https://gw.example/v1/gateway/n8n-router/v1',
-			apiStyle: 'responses',
 		});
 	});
 

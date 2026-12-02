@@ -1,13 +1,7 @@
 import { z } from 'zod';
 
-/** Agent model provider id of the n8n Router. */
-export const N8N_ROUTER_PROVIDER = 'n8n-router';
-
-/** Built-in presets: the model id is `n8n-router/<preset>` and needs no other config. */
-export const N8N_ROUTER_BUILTIN_PRESETS = ['cost', 'balanced', 'quality'] as const;
-
-/** Model id of a custom preset. Its tiers come from `config.n8nRouter`. */
-export const N8N_ROUTER_CUSTOM_MODEL = `${N8N_ROUTER_PROVIDER}/custom`;
+/** Model id of a custom n8n Router preset. Its tiers come from `config.n8nRouter`. */
+export const N8N_ROUTER_CUSTOM_MODEL = 'n8n-router/custom';
 
 /** Task complexity tiers of a preset, lowest first. */
 export const N8N_ROUTER_TIERS = ['simple', 'moderate', 'complex'] as const;

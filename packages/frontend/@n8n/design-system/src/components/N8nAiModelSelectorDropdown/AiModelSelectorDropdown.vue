@@ -184,8 +184,8 @@ defineExpose({
 		</template>
 
 		<template #item-label="{ item, ui }">
-			<div v-if="item.data?.parts" :class="[$style.labelBlock, ui.class]">
-				<div :class="$style.flattenedLabel">
+			<template v-if="item.data?.parts">
+				<div :class="[$style.flattenedLabel, ui.class, item.data.subtitle && $style.withSubtitle]">
 					<template v-for="(part, index) in item.data.parts" :key="index">
 						<N8nText v-if="index > 0" color="text-light" :class="$style.separator">
 							<N8nIcon icon="chevron-right" size="small" />
@@ -197,42 +197,47 @@ defineExpose({
 							{{ part }}
 						</N8nText>
 					</template>
-				</div>
-				<!-- Search results keep the subtitle under the breadcrumb. -->
-				<N8nText v-if="item.data.subtitle" size="small" color="text-light" :class="$style.subtitle">
-					{{ item.data.subtitle }}
-				</N8nText>
-			</div>
-			<div v-else :class="[$style.labelBlock, ui.class]">
-				<div :class="$style.labelWithBadge">
-					<span v-if="item.data?.loading" :class="$style.modelLoading" aria-hidden="true"></span>
-					<N8nText v-else size="medium" :color="item.disabled ? 'text-xlight' : 'text-dark'">
-						{{ item.label }}
+					<N8nText
+						v-if="item.data.subtitle"
+						size="small"
+						color="text-light"
+						:class="$style.subtitle"
+					>
+						{{ item.data.subtitle }}
 					</N8nText>
-					<N8nBadge
-						v-if="item.data?.badgeLabel"
-						:class="$style.badge"
-						variant="secondary"
-						size="xsmall"
-					>
-						{{ item.data.badgeLabel }}
-					</N8nBadge>
-					<N8nBadge
-						v-if="item.data?.actionPill"
-						size="xxsmall"
-						:variant="
-							item.data.actionPill.type === 'danger' || item.data.actionPill.type === 'info'
-								? item.data.actionPill.type
-								: 'success'
-						"
-					>
-						{{ item.data.actionPill.text }}
-					</N8nBadge>
-					<span v-if="item.data?.connectedLabel" :class="$style.connected">
-						<N8nIcon icon="check" size="small" :class="$style.connectedIcon" />
-						<N8nText size="small" color="text-light">{{ item.data.connectedLabel }}</N8nText>
-					</span>
 				</div>
+			</template>
+			<div
+				v-else
+				:class="[$style.labelWithBadge, ui.class, item.data?.subtitle && $style.withSubtitle]"
+			>
+				<span v-if="item.data?.loading" :class="$style.modelLoading" aria-hidden="true"></span>
+				<N8nText v-else size="medium" :color="item.disabled ? 'text-xlight' : 'text-dark'">
+					{{ item.label }}
+				</N8nText>
+				<N8nBadge
+					v-if="item.data?.badgeLabel"
+					:class="$style.badge"
+					variant="secondary"
+					size="xsmall"
+				>
+					{{ item.data.badgeLabel }}
+				</N8nBadge>
+				<N8nBadge
+					v-if="item.data?.actionPill"
+					size="xxsmall"
+					:variant="
+						item.data.actionPill.type === 'danger' || item.data.actionPill.type === 'info'
+							? item.data.actionPill.type
+							: 'success'
+					"
+				>
+					{{ item.data.actionPill.text }}
+				</N8nBadge>
+				<span v-if="item.data?.connectedLabel" :class="$style.connected">
+					<N8nIcon icon="check" size="small" :class="$style.connectedIcon" />
+					<N8nText size="small" color="text-light">{{ item.data.connectedLabel }}</N8nText>
+				</span>
 				<N8nText
 					v-if="item.data?.subtitle"
 					size="small"
@@ -408,13 +413,6 @@ defineExpose({
 	align-items: center;
 }
 
-.labelBlock {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--5xs);
-	min-width: 0;
-}
-
 .labelWithBadge {
 	display: flex;
 	align-items: center;
@@ -422,15 +420,22 @@ defineExpose({
 	min-width: 0;
 }
 
-.subtitle {
-	white-space: normal;
-	line-height: var(--line-height--lg);
-}
-
 .labelWithBadge > :global(.n8n-text) {
 	overflow: hidden;
 	white-space: nowrap;
 	text-overflow: ellipsis;
+}
+
+/* An item with a subtitle wraps it onto a full-width line under its label row. */
+.withSubtitle {
+	flex-wrap: wrap;
+	row-gap: var(--spacing--5xs);
+}
+
+.withSubtitle > .subtitle {
+	flex-basis: 100%;
+	white-space: normal;
+	line-height: var(--line-height--lg);
 }
 
 .badge {

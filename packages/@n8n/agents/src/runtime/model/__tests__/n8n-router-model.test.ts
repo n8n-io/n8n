@@ -11,7 +11,7 @@ async function captureRequest(baseURL: string) {
 		return new Response('{}', { status: 500 });
 	};
 	const model = createModel(
-		{ id: 'n8n-router/balanced', apiKey: 'gateway-jwt', baseURL, apiStyle: 'responses' } as never,
+		{ id: 'n8n-router/balanced', apiKey: 'gateway-jwt', baseURL } as never,
 		fetch as never,
 	);
 	await generateText({ model, prompt: 'hi', maxRetries: 0 }).catch(() => {});

@@ -733,10 +733,12 @@ export async function resolveModelConfig(
 ): Promise<ModelConfig> {
 	if (!config.credential) return config.model;
 
-	return withN8nRouterPreset(
-		config,
-		await resolveCredentialAwareModelConfig(config.model, config.credential, credentialProvider),
+	const model = await resolveCredentialAwareModelConfig(
+		config.model,
+		config.credential,
+		credentialProvider,
 	);
+	return withN8nRouterPreset(config, model);
 }
 
 async function resolveMemoryWorkerModelConfig(

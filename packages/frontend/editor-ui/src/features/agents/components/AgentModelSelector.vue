@@ -212,21 +212,12 @@ const isCredentialsMissing = computed(
 		!(boundCredentialId && credentialsStore.getCredentialById(boundCredentialId)),
 );
 
-const selectedLabel = computed(() => {
-	// A router preset is stored by its id (`balanced`), so show its label instead.
-	const preset =
-		selectedModel?.provider === 'n8n-router'
-			? N8N_ROUTER_PRESETS.find((p) => p.value === selectedModel.model)
-			: undefined;
-	if (preset) return i18n.baseText(`${preset.labelKey}.label`);
-	if (
-		selectedModel?.provider === 'n8n-router' &&
-		selectedModel.model === N8N_ROUTER_CUSTOM_PRESET
-	) {
-		return customRouterPresetLabel ?? i18n.baseText('agents.modelSelector.n8nRouter.custom.label');
-	}
-	return selectedModel?.name ?? i18n.baseText('agents.modelSelector.defaultLabel');
-});
+const selectedLabel = computed(
+	() =>
+		n8nRouterPresetLabel() ??
+		selectedModel?.name ??
+		i18n.baseText('agents.modelSelector.defaultLabel'),
+);
 
 const triggerCredentialTypeName = computed(() =>
 	selectedModel ? getProviderCredentialTypes(selectedModel.provider)[0] : null,
@@ -537,9 +528,19 @@ const N8N_ROUTER_PRESETS = [
 	{ value: 'quality', labelKey: 'agents.modelSelector.n8nRouter.quality' },
 ] as const;
 
-const N8N_ROUTER_CREDENTIAL_TYPE = 'n8nRouterApi';
+const N8N_ROUTER_CREDENTIAL_TYPE = getProviderCredentialTypes('n8n-router')[0];
 /** Model id (after `n8n-router/`) of the custom preset; its tiers are in the agent config. */
 const N8N_ROUTER_CUSTOM_PRESET = 'custom';
+
+/** A router preset is stored by its id (`balanced`), so show its label instead. */
+function n8nRouterPresetLabel(): string | undefined {
+	if (selectedModel?.provider !== 'n8n-router') return undefined;
+	if (selectedModel.model === N8N_ROUTER_CUSTOM_PRESET) {
+		return customRouterPresetLabel ?? i18n.baseText('agents.modelSelector.n8nRouter.custom.label');
+	}
+	const preset = N8N_ROUTER_PRESETS.find((p) => p.value === selectedModel.model);
+	return preset && i18n.baseText(`${preset.labelKey}.label`);
+}
 
 function showN8nRouter(): boolean {
 	return aiGateway.isEnabled.value && aiGateway.canServeCredentialType(N8N_ROUTER_CREDENTIAL_TYPE);
@@ -605,7 +606,7 @@ const menu = computed(() => {
 
 	for (const provider of AGENT_MODEL_PROVIDERS) {
 		if (provider === selectedProvider) continue;
-		// The auto-router is a bespoke preset item, not a generic provider tile.
+		// The n8n Router is a bespoke preset item, not a generic provider tile.
 		if (provider === 'n8n-router') continue;
 		if (isAiGatewayProvider(provider)) aiGatewayProviders.push(provider);
 		else if (isAggregatorProvider(provider)) aggregatorProviders.push(provider);

@@ -9,10 +9,9 @@ describe('n8n Router credential schema', () => {
 	const schema = PROVIDER_CREDENTIAL_SCHEMAS['n8n-router'];
 
 	it('accepts a token and a base URL', () => {
-		expect(
-			schema.safeParse({ apiKey: 'jwt', baseURL: 'https://gw.example/v1', apiStyle: 'responses' })
-				.success,
-		).toBe(true);
+		expect(schema.safeParse({ apiKey: 'jwt', baseURL: 'https://gw.example/v1' }).success).toBe(
+			true,
+		);
 	});
 
 	it.each([

@@ -510,8 +510,7 @@ const LANGUAGE_PROVIDERS: ProviderRegistry = {
 	'n8n-router': {
 		build: (creds, model, fetch) => {
 			const { createOpenAI } = require('@ai-sdk/openai') as typeof import('@ai-sdk/openai');
-			const { apiStyle: _apiStyle, ...providerCreds } = creds;
-			return statelessResponses(createOpenAI({ ...providerCreds, fetch })(model));
+			return statelessResponses(createOpenAI({ ...creds, fetch })(model));
 		},
 	},
 	custom: {

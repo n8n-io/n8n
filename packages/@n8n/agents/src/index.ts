@@ -596,5 +596,5 @@ export type {
 
 export type { JSONObject, JSONArray, JSONValue } from './types/utils/json';
 
-export { getCatalogModelId, modelConfigToId } from './utils/model';
+export { getCatalogModelId, modelConfigToId, withModelConfigHeaders } from './utils/model';
 export { isZodSchema, zodToJsonSchema } from './utils/zod';

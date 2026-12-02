@@ -11,21 +11,18 @@ const apiKeyCreds = z.object({
  * Per-provider Zod schemas for credential validation.
  * Keys are the provider prefixes used in model IDs (e.g. 'anthropic' in 'anthropic/claude-sonnet-5-5').
  */
-const openAiCreds = apiKeyCreds.extend({
-	// Pins the API for a custom baseURL: an OpenAI-COMPATIBLE server only speaks
-	// /chat/completions, but a proxy sitting in front of real OpenAI can serve
-	// /responses. Leave unset to let `model-factory` read the choice off the
-	// endpoint itself.
-	apiStyle: z.enum(['responses', 'chat']).optional(),
-});
-
 export const PROVIDER_CREDENTIAL_SCHEMAS = {
-	openai: openAiCreds,
+	openai: apiKeyCreds.extend({
+		// Pins the API for a custom baseURL: an OpenAI-COMPATIBLE server only speaks
+		// /chat/completions, but a proxy sitting in front of real OpenAI can serve
+		// /responses. Leave unset to let `model-factory` read the choice off the
+		// endpoint itself.
+		apiStyle: z.enum(['responses', 'chat']).optional(),
+	}),
 	// n8n Router. The gateway picks the model for each request and serves the
-	// OpenAI Responses API, so its credential is shaped like OpenAI's. Both fields
-	// are required: without a baseURL the OpenAI client would send the gateway
-	// token to api.openai.com.
-	'n8n-router': openAiCreds.extend({
+	// OpenAI Responses API. Both fields are required: without a baseURL the OpenAI
+	// client would send the gateway token to api.openai.com.
+	'n8n-router': apiKeyCreds.extend({
 		apiKey: z.string().min(1, 'apiKey is required'),
 		baseURL: z.string().min(1, 'baseURL is required'),
 	}),

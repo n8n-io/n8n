@@ -47,6 +47,19 @@ function makeCatalog(): ProviderCatalog {
 const modelCatalog = ref<ProviderCatalog>(makeCatalog());
 
 // Mutable holder so tests can vary the composable's (localStorage-backed) selection state.
+const { managedOpenAiModels } = vi.hoisted(() => ({
+	managedOpenAiModels: {
+		models: ['gpt-6-luna', 'gpt-image-2', 'whisper-1'].map((model) => ({
+			provider: 'openai',
+			model,
+			name: model,
+			description: null,
+			createdAt: null,
+			metadata: { functionCalling: true, available: true },
+		})),
+	},
+}));
+
 const { credsHolder } = vi.hoisted(() => ({
 	credsHolder: { value: { anthropic: 'credential-1' } as Record<string, string | null> },
 }));
@@ -125,42 +138,30 @@ vi.mock('../composables/useModelCatalog', () => ({
 	useModelCatalog: () => ({
 		catalog: modelCatalog,
 		ensureLoaded: ensureLoadedMock,
-		getModelsForPicker: (credentials: Record<string, string | null> | null) =>
-			credentials?.openai === '__AI_GATEWAY_MANAGED__'
-				? {
-						openai: {
-							models: ['gpt-6-luna', 'gpt-image-2', 'whisper-1'].map((model) => ({
-								provider: 'openai',
-								model,
-								name: model,
-								description: null,
-								createdAt: null,
-								metadata: { functionCalling: true, available: true },
-							})),
-						},
-					}
-				: {
-						anthropic: {
-							models: [
-								{
-									provider: 'anthropic',
-									model: 'claude-sonnet-5-5',
-									name: 'Claude Sonnet 5.5',
-									description: null,
-									createdAt: null,
-									metadata: { functionCalling: true, available: true },
-								},
-								{
-									provider: 'anthropic',
-									model: 'claude-3-haiku',
-									name: 'Claude 3 Haiku',
-									description: null,
-									createdAt: null,
-									metadata: { functionCalling: true, available: true },
-								},
-							],
-						},
+		getModelsForPicker: (credentials: Record<string, string | null> | null) => ({
+			// The managed (Gateway credits) list, for the n8n Router custom preset editor.
+			...(credentials?.openai === '__AI_GATEWAY_MANAGED__' && { openai: managedOpenAiModels }),
+			anthropic: {
+				models: [
+					{
+						provider: 'anthropic',
+						model: 'claude-sonnet-5-5',
+						name: 'Claude Sonnet 5.5',
+						description: null,
+						createdAt: null,
+						metadata: { functionCalling: true, available: true },
 					},
+					{
+						provider: 'anthropic',
+						model: 'claude-3-haiku',
+						name: 'Claude 3 Haiku',
+						description: null,
+						createdAt: null,
+						metadata: { functionCalling: true, available: true },
+					},
+				],
+			},
+		}),
 		getDefaultModelForPicker: getDefaultModelForPickerMock,
 		isLoading: ref(false),
 	}),
