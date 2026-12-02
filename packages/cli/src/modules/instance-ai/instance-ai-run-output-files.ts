@@ -104,9 +104,11 @@ function declaredMainOutputCount(
 		const { outputs } = nodeTypes.getByNameAndVersion(node.type, node.typeVersion).description;
 		// Dynamic outputs were resolved during execution. Their expressions can depend on input data.
 		if (typeof outputs === 'string') return branchCount;
-		return NodeHelpers.getConnectionTypes(outputs).filter(
+		const mainCount = NodeHelpers.getConnectionTypes(outputs).filter(
 			(type) => type === NodeConnectionTypes.Main,
 		).length;
+		// The engine adds the error output after the declared main outputs, as `getNodeOutputs` does.
+		return node.onError === 'continueErrorOutput' ? mainCount + 1 : mainCount;
 	} catch {
 		return 1;
 	}

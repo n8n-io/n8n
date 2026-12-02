@@ -632,7 +632,7 @@ points to the stored bytes of the conversation file, so nothing is copied.
 With `files` and no `inputData`, the trigger output is still injected. A
 workflow without a trigger node cannot take files, so the run fails before it
 starts. After a successful run, the files of the declared main outputs of the
-node that ran last are stored as conversation files with the `tool` source,
+node that ran last, and of its error output, are stored as conversation files with the `tool` source,
 one time for each binary and at most 10 for each run. In the combined binary
 mode, the stored binaries in the item JSON count too. A run that waits or
 fails stores no files. Only a binary of the workflow that ran, or one granted

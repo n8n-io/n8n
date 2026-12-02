@@ -3,6 +3,7 @@ import { mock } from 'vitest-mock-extended';
 import type {
 	ExecutionStatus,
 	IBinaryData,
+	INode,
 	INodeExecutionData,
 	INodeType,
 	INodeTypeDescription,
@@ -48,6 +49,7 @@ function executionOf(
 		status?: ExecutionStatus;
 		lastNodeExecuted?: string;
 		binaryMode?: WorkflowSettingsBinaryMode;
+		onError?: INode['onError'];
 	} = {},
 ): IExecutionResponse {
 	const nodeNames = Object.keys(runData);
@@ -55,7 +57,12 @@ function executionOf(
 		status: options.status ?? 'success',
 		workflowId: 'wf-1',
 		workflowData: {
-			nodes: nodeNames.map((name) => ({ name, type: `test.${name}`, typeVersion: 1 })),
+			nodes: nodeNames.map((name) => ({
+				name,
+				type: `test.${name}`,
+				typeVersion: 1,
+				...(options.onError ? { onError: options.onError } : {}),
+			})),
 			settings: options.binaryMode ? { binaryMode: options.binaryMode } : {},
 		},
 		data: {
@@ -234,6 +241,25 @@ describe('storeRunOutputFiles', () => {
 		const result = await storeRunOutputFiles(execution, storeOutputFile, options);
 
 		expect(result).toEqual({ files: [storedFile(binary('done'))] });
+	});
+
+	it('stores the files of the error output of a node that continues on error', async () => {
+		const storeOutputFile = vi.fn(async (b: IBinaryData) => storedFile(b));
+		const execution = executionOf(
+			runOf({
+				Convert: {
+					branches: [
+						[{ json: {}, binary: { data: binary('ok') } }],
+						[{ json: {}, binary: { data: binary('failed') } }],
+					],
+				},
+			}),
+			{ onError: 'continueErrorOutput' },
+		);
+
+		const result = await storeRunOutputFiles(execution, storeOutputFile, options);
+
+		expect(result).toEqual({ files: [storedFile(binary('ok')), storedFile(binary('failed'))] });
 	});
 
 	it('stores only the files of the declared outputs of the last node', async () => {
