@@ -421,14 +421,17 @@ describe('WorkflowExecuteAdditionalData', () => {
 
 		it('keeps the request guard of a run on its sub-workflows', async () => {
 			const nodeRequestGuard = vi.fn();
+			const evalLlmMockHandler = vi.fn();
 			await executeWorkflow(
 				mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
-				mock<IWorkflowExecuteAdditionalData>({ nodeRequestGuard }),
+				mock<IWorkflowExecuteAdditionalData>({ nodeRequestGuard, evalLlmMockHandler }),
 				mockExecuteOptions({ loadedWorkflowData: undefined, doNotWaitToFinish: false }),
 			);
 
 			const subExecutionData = vi.mocked(WorkflowExecute).mock.calls.at(-1)?.[0];
 			expect(subExecutionData?.nodeRequestGuard).toBe(nodeRequestGuard);
+			// The mock answers the hosts that the guard refuses.
+			expect(subExecutionData?.evalLlmMockHandler).toBe(evalLlmMockHandler);
 		});
 
 		it.each<{ parentRootMode: WorkflowExecuteMode | undefined; parentMode: WorkflowExecuteMode }>([

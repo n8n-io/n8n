@@ -148,7 +148,9 @@ What `sim` changes in the run:
   that state as `sim.pollState`: the trigger polls again before the run, its
   output starts the run, and its poll time is the trigger's first entry in
   `runTimes`. An error the poll itself throws comes back without the
-  `FRAMEWORK ISSUE:` prefix: it is the built workflow's error, judged as one.
+  `FRAMEWORK ISSUE:` prefix: it is the poll's result. It can be the built
+  workflow's error or a refusal of the simulated service, and the poll adds
+  no separate `SIM NOT COVERED` warning.
 
 A node that sends no HTTP request (a database node, an MCP node, a chain whose
 model the wire server cannot stand in for) gets the same treatment as in a
