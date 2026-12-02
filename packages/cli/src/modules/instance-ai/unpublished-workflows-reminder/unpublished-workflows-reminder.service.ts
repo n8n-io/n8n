@@ -5,6 +5,7 @@ import type {
 	UnpublishedWorkflowsReminderShownDto,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import { InstanceAiConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -31,8 +32,6 @@ import {
  */
 const MAX_CANDIDATE_WORKFLOWS = 5;
 
-/** The modal opens again only after 3 days, in server time. Every day is too often during a trial. */
-const SHOWN_INTERVAL_MS = 3 * Time.days.toMilliseconds;
 /**
  * Tested, unpublished workflows that one check loads, before the node and trigger checks. This
  * keeps the check fast for a user with many workflows. Most new users have only a few.
@@ -60,6 +59,7 @@ export class UnpublishedWorkflowsReminderService {
 		private readonly repository: UnpublishedWorkflowsReminderRepository,
 		private readonly executionPersistence: ExecutionPersistence,
 		private readonly userService: UserService,
+		private readonly config: InstanceAiConfig,
 	) {}
 
 	/**
@@ -77,7 +77,11 @@ export class UnpublishedWorkflowsReminderService {
 		await this.ensurePersonalProject(user, projectId);
 		const userActivated = user.settings?.userActivated === true;
 		const lastShownAt = user.settings?.unpublishedWorkflowsReminder?.lastShownAt;
-		if (lastShownAt !== undefined && Date.now() - lastShownAt < SHOWN_INTERVAL_MS) {
+		// The modal opens again only after the interval, in server time. 3 days by default, because
+		// every day is too often during a trial. Test instances can shorten it.
+		const intervalMs =
+			this.config.unpublishedWorkflowsReminderIntervalMinutes * Time.minutes.toMilliseconds;
+		if (lastShownAt !== undefined && Date.now() - lastShownAt < intervalMs) {
 			return { workflows: [], userActivated };
 		}
 		return { workflows: await this.classifyWorkflows(projectId), userActivated };

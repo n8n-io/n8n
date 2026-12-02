@@ -3,6 +3,7 @@ import type { Logger } from '@n8n/backend-common';
 import type { IExecutionResponse, User } from '@n8n/db';
 import type { INode, IRunExecutionData } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
+import type { InstanceAiConfig } from '@n8n/config';
 
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
 import type { UserService } from '@/services/user.service';
@@ -107,6 +108,7 @@ describe('UnpublishedWorkflowsReminderService', () => {
 		repository,
 		executionPersistence,
 		userService,
+		mock<InstanceAiConfig>({ unpublishedWorkflowsReminderIntervalMinutes: 3 * 24 * 60 }),
 	);
 	const user = mock<User>({ id: 'user-1', settings: {} });
 	const candidates = async () => (await service.findCandidates(user, 'project-1')).workflows;
@@ -166,6 +168,33 @@ describe('UnpublishedWorkflowsReminderService', () => {
 			workflows: [],
 			userActivated: true,
 		});
+	});
+
+	it('uses the interval from the config, so a test instance can shorten it', async () => {
+		repository.findNeverPublishedTestedWorkflows.mockResolvedValue([]);
+		const shortInterval = new UnpublishedWorkflowsReminderService(
+			mock<Logger>(),
+			repository,
+			executionPersistence,
+			userService,
+			mock<InstanceAiConfig>({ unpublishedWorkflowsReminderIntervalMinutes: 2 }),
+		);
+		const shownMinutesAgo = (minutes: number) =>
+			mock<User>({
+				id: 'user-5',
+				settings: {
+					unpublishedWorkflowsReminder: {
+						lastShownAt: Date.now() - minutes * 60_000,
+						shownWorkflowIds: [],
+					},
+				},
+			});
+
+		await shortInterval.findCandidates(shownMinutesAgo(1), 'project-1');
+		expect(repository.findNeverPublishedTestedWorkflows).not.toHaveBeenCalled();
+
+		await shortInterval.findCandidates(shownMinutesAgo(2), 'project-1');
+		expect(repository.findNeverPublishedTestedWorkflows).toHaveBeenCalledTimes(1);
 	});
 
 	it('leaves out a workflow that has only a trigger, or only disabled nodes besides it', async () => {
