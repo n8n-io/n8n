@@ -130,14 +130,22 @@ describe('EmptyCanvasComposer', () => {
 		expect(getByTestId('empty-canvas-composer-input')).toHaveValue('Send me a daily summary');
 	});
 
-	it('collapses the connect row while the user types', async () => {
+	it('collapses the connect row while the input has focus or text', async () => {
 		const { getByTestId } = render({ props: { isCanvasEmpty: true } });
 		const row = getByTestId('empty-canvas-composer-connect-row');
+		const input = getByTestId('empty-canvas-composer-input');
 		expect(row).toHaveAttribute('aria-hidden', 'false');
 
-		await userEvent.type(getByTestId('empty-canvas-composer-input'), 'Hi');
-
+		await userEvent.click(input);
 		expect(row).toHaveAttribute('aria-hidden', 'true');
+
+		await userEvent.type(input, 'Hi');
+		await userEvent.click(document.body);
+		expect(row).toHaveAttribute('aria-hidden', 'true');
+
+		await userEvent.clear(input);
+		await userEvent.click(document.body);
+		expect(row).toHaveAttribute('aria-hidden', 'false');
 	});
 
 	it('sends with Enter and adds a line with Shift+Enter', async () => {

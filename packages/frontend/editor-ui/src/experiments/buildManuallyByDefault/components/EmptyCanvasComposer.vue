@@ -47,6 +47,8 @@ const prompt = ref('');
 const isSending = ref(false);
 const hasText = computed(() => prompt.value.trim().length > 0);
 const isFocused = ref(false);
+/** The "or connect" row collapses while the user writes a prompt. */
+const isConnectRowHidden = computed(() => isFocused.value || hasText.value);
 /** True when the input shows more than one line. The composer is a pill until then. */
 const isMultiline = ref(false);
 
@@ -301,8 +303,8 @@ async function onConnectOptionClick(client: EmptyCanvasConnectOption) {
 				</form>
 				<div
 					v-if="store.showConnectRow"
-					:class="[$style.connectRow, { [$style.connectRowHidden]: hasText }]"
-					:aria-hidden="hasText"
+					:class="[$style.connectRow, { [$style.connectRowHidden]: isConnectRowHidden }]"
+					:aria-hidden="isConnectRowHidden"
 					data-test-id="empty-canvas-composer-connect-row"
 				>
 					<span :class="$style.connectLabel">

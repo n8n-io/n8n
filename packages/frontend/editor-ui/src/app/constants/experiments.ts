@@ -273,11 +273,11 @@ export const CUSTOM_MCP_SERVERS_EXPERIMENT = createExperiment(CUSTOM_MCP_SERVERS
  * their controls never mix. Each experiment flag depends on its own track.
  * It assigns no treatment, so it is not in EXPERIMENTS_TO_TRACK.
  */
-// The key and variants match the shared PostHog flag. The other track keeps its
-// placeholder value until its owner renames it with experiment_1_ff.
+// The key and variants match the shared PostHog flag. The other track runs
+// 162_onboarding_builds_prompt.
 export const NEW_CLOUD_ONBOARDING_TRACKS = createExperiment('157_new_cloud_onboarding_tracks', {
 	buildManually: 'build-manually',
-	assistantPrompt: 'experiment_1',
+	assistantPrompt: 'onboarding_builds_prompt',
 });
 // EOF Experiment cleanup
 
