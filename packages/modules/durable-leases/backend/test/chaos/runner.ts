@@ -338,17 +338,18 @@ export async function runScenario(scenario: Setup, infra: Infra): Promise<Run> {
 
 /** Why the fault of the scenario had no effect, or `undefined` when it had one. */
 export function missingEffect(effect: Effect, { history, events }: Run): string | undefined {
-	const [first] = events;
 	const held = events.flatMap((event) => event.heldBefore);
 	let missing: string | undefined;
 
 	if (effect === 'takeover-before-thaw') {
-		const late = held.filter(
-			(key) =>
-				!history.claims.some(
-					(claim) =>
-						claim.key === key.key && claim.token > key.token && claim.committedAt < first.endedAt,
-				),
+		const late = events.flatMap((event) =>
+			event.heldBefore.filter(
+				(key) =>
+					!history.claims.some(
+						(claim) =>
+							claim.key === key.key && claim.token > key.token && claim.committedAt < event.endedAt,
+					),
+			),
 		);
 		if (held.length === 0 || late.length > 0) {
 			missing = `${late.length} of ${held.length} keys had no new holder before the thaw`;
