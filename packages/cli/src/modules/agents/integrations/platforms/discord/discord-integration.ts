@@ -111,6 +111,7 @@ export class DiscordIntegration extends AgentChatIntegration {
 			'Open the Bot section and copy the bot token. If it is hidden, click Reset Token first. Turn on Message Content Intent.',
 			'Open OAuth2, then URL Generator. Select the bot scope and the permissions View Channels, Send Messages, Send Messages in Threads, Create Public Threads, Embed Links, Add Reactions and Read Message History. Open the generated URL to invite the bot to the server.',
 			'In the card, click New credential, enter the bot token, Application ID and Public Key, then connect. After the Agent is published, paste the interactions endpoint URL from the card into Interactions Endpoint URL on General Information, so that approval buttons work.',
+			'Messages reach the Agent also when this n8n instance runs on localhost. Approval buttons work only when Discord can reach the instance from the internet over HTTPS.',
 		],
 	};
 
