@@ -22,8 +22,6 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 
 import {
 	UNPUBLISHED_WORKFLOWS_REMINDER_ACTIVITY_WRITE_INTERVAL_MS,
-	UNPUBLISHED_WORKFLOWS_REMINDER_EMPTY_CHECK_STORAGE_KEY,
-	UNPUBLISHED_WORKFLOWS_REMINDER_EMPTY_RECHECK_HOURS,
 	UNPUBLISHED_WORKFLOWS_REMINDER_LAST_ACTIVE_STORAGE_KEY,
 	UNPUBLISHED_WORKFLOWS_REMINDER_MODAL_KEY,
 	UNPUBLISHED_WORKFLOWS_REMINDER_SEEN_CALLOUT,
@@ -81,7 +79,6 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 		const cloudPlanStore = useCloudPlanStore();
 		const seenStorage = useStorage(UNPUBLISHED_WORKFLOWS_REMINDER_SEEN_STORAGE_KEY);
 		/** `<userId>:<timestamp>` of the last check that found no workflow. */
-		const emptyCheckStorage = useStorage(UNPUBLISHED_WORKFLOWS_REMINDER_EMPTY_CHECK_STORAGE_KEY);
 		/** `<userId>:<timestamp>` of the last activity, shared by all tabs of this browser. */
 		const lastActiveStorage = useStorage(UNPUBLISHED_WORKFLOWS_REMINDER_LAST_ACTIVE_STORAGE_KEY);
 
@@ -235,18 +232,6 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 			}
 		}
 
-		/** A check that found no workflow is not repeated for some hours. */
-		function wasCheckedRecently(userId: string): boolean {
-			if (isTestMode.value) return false;
-			const [storedUserId, checkedAt] = (emptyCheckStorage.value ?? '').split(':');
-			const elapsedMs = Date.now() - Number(checkedAt);
-			return (
-				storedUserId === userId &&
-				elapsedMs >= 0 &&
-				elapsedMs < UNPUBLISHED_WORKFLOWS_REMINDER_EMPTY_RECHECK_HOURS * 60 * 60 * 1000
-			);
-		}
-
 		/** `statuses` are the rows that the modal shows, or would show in control. */
 		function trackExposed(
 			surface: UnpublishedWorkflowsReminderSurface,
@@ -283,11 +268,6 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 			if (checkRunning || checkDone || !canEvaluate.value || !userId || uiStore.isAnyModalOpen) {
 				return false;
 			}
-			if (wasCheckedRecently(userId)) {
-				// This return is used up. The next return after the wait checks again.
-				sessionReturn.value = null;
-				return false;
-			}
 			checkRunning = true;
 			try {
 				return await runCheck(surface, isActive, userId);
@@ -320,14 +300,13 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 				candidates = response.workflows;
 				userActivated = response.userActivated;
 			} catch {
-				// A failed check backs off like an empty one, so it does not repeat on every app load.
-				emptyCheckStorage.value = `${userId}:${Date.now()}`;
+				// The next later session tries again.
 				checkDone = true;
 				return false;
 			}
-			// Without an eligible workflow the user is not exposed. An app load after the recheck delay checks again.
+			// Without an eligible workflow the user is not exposed. The next later session checks again,
+			// so a workflow that the user tests later today still gets its reminder.
 			if (candidates.length === 0) {
-				emptyCheckStorage.value = `${userId}:${Date.now()}`;
 				checkDone = true;
 				return false;
 			}

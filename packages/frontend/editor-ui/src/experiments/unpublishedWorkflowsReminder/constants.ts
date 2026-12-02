@@ -15,13 +15,6 @@ export const UNPUBLISHED_WORKFLOWS_REMINDER_SEEN_STORAGE_KEY =
 export const UNPUBLISHED_WORKFLOWS_REMINDER_THREADS_STORAGE_KEY =
 	'N8N_UNPUBLISHED_WORKFLOWS_REMINDER_THREADS';
 
-/** The last check that found no workflow, so the next app loads skip the request. */
-export const UNPUBLISHED_WORKFLOWS_REMINDER_EMPTY_CHECK_STORAGE_KEY =
-	'N8N_UNPUBLISHED_WORKFLOWS_REMINDER_EMPTY_CHECK';
-
-/** After a check that found no workflow, the reminder checks again after this many hours. */
-export const UNPUBLISHED_WORKFLOWS_REMINDER_EMPTY_RECHECK_HOURS = 24;
-
 /** `<userId>:<timestamp>` of the user's last click or key press in this browser. */
 export const UNPUBLISHED_WORKFLOWS_REMINDER_LAST_ACTIVE_STORAGE_KEY =
 	'N8N_UNPUBLISHED_WORKFLOWS_REMINDER_LAST_ACTIVE';

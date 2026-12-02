@@ -6,7 +6,6 @@ import { nextTick, reactive } from 'vue';
 
 import { UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT } from '@/app/constants/experiments';
 import {
-	UNPUBLISHED_WORKFLOWS_REMINDER_EMPTY_CHECK_STORAGE_KEY,
 	UNPUBLISHED_WORKFLOWS_REMINDER_LAST_ACTIVE_STORAGE_KEY,
 	UNPUBLISHED_WORKFLOWS_REMINDER_MODAL_KEY,
 	UNPUBLISHED_WORKFLOWS_REMINDER_SEEN_CALLOUT,
@@ -280,12 +279,15 @@ describe('unpublishedWorkflowsReminder store', () => {
 		expect(dismissed.has(UNPUBLISHED_WORKFLOWS_REMINDER_SEEN_CALLOUT)).toBe(false);
 	});
 
-	it('does not repeat a check that found no workflow on the next app load', async () => {
-		await setUp({ variant: 'variant', candidates: [] }).evaluate('workflows_list');
+	it('checks again in the next later session after a check that found no workflow', async () => {
+		expect(await setUp({ variant: 'variant', candidates: [] }).evaluate('workflows_list')).toBe(
+			false,
+		);
 
+		// The user tests a workflow and comes back later the same day.
 		setActivePinia(createPinia());
-		expect(await useUnpublishedWorkflowsReminderStore().evaluate('workflows_list')).toBe(false);
-		expect(fetchUnpublishedWorkflowsReminderCandidates).toHaveBeenCalledTimes(1);
+		expect(await setUp({ variant: 'variant' }).evaluate('workflows_list')).toBe(true);
+		expect(fetchUnpublishedWorkflowsReminderCandidates).toHaveBeenCalledTimes(2);
 	});
 
 	it('does not open while the server says the modal opened recently, and exposes only once', async () => {
@@ -298,10 +300,6 @@ describe('unpublishedWorkflowsReminder store', () => {
 		// A later session within 3 days: the server answers with no workflows.
 		setActivePinia(createPinia());
 		expect(await setUp({ variant: 'variant', shownRecently: true }).evaluate('canvas')).toBe(false);
-		// The browser waits before it asks again, like after any empty answer.
-		expect(localStorage.getItem(UNPUBLISHED_WORKFLOWS_REMINDER_EMPTY_CHECK_STORAGE_KEY)).toMatch(
-			/^user-1:/,
-		);
 		expect(openModal).toHaveBeenCalledTimes(1);
 		expect(exposures()).toHaveLength(1);
 	});
@@ -401,14 +399,12 @@ describe('unpublishedWorkflowsReminder store', () => {
 	});
 
 	it('ignores a test-mode payload that comes from PostHog', async () => {
-		// Test mode would skip the wait after an empty check. A PostHog payload must not.
-		localStorage.setItem(
-			UNPUBLISHED_WORKFLOWS_REMINDER_EMPTY_CHECK_STORAGE_KEY,
-			`user-1:${Date.now()}`,
-		);
+		// Test mode would skip the later-session rule. A PostHog payload must not.
 		flagPayload = { testMode: true };
 
-		expect(await setUp({ variant: 'variant' }).evaluate('canvas')).toBe(false);
+		expect(await setUp({ variant: 'variant', lastActiveMinutesAgo: 0 }).evaluate('canvas')).toBe(
+			false,
+		);
 		expect(fetchUnpublishedWorkflowsReminderCandidates).not.toHaveBeenCalled();
 	});
 
