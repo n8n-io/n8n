@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { createReadStream, createWriteStream } from 'node:fs';
@@ -7,6 +7,27 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+const exec = promisify(execFile);
+
+async function findGnuTar() {
+	const override = process.env.VOLUME_TAR;
+	for (const command of override ? [override] : ['tar', 'gtar']) {
+		try {
+			const { stdout } = await exec(command, ['--version'], {
+				env: { ...process.env, LC_ALL: 'C', TAR_OPTIONS: '' },
+			});
+			if (stdout.startsWith('tar (GNU tar)')) return command;
+		} catch {
+			continue;
+		}
+	}
+	if (override) throw new Error(`VOLUME_TAR must point to an executable GNU tar: ${override}`);
+	throw new Error(
+		'GNU tar is required. On macOS, run `brew install gnu-tar`. Otherwise install GNU tar or set VOLUME_TAR to its path.',
+	);
+}
 
 function start(command, args, options) {
 	const child = spawn(command, args, options);
@@ -26,10 +47,10 @@ export async function sha256(path) {
 	return hash.digest('hex');
 }
 
-async function archive(directory, destination) {
+async function archive(tarCommand, directory, destination) {
 	const env = { ...process.env, LC_ALL: 'C', TAR_OPTIONS: '', GZIP: '' };
 	const tar = start(
-		process.env.VOLUME_TAR ?? 'tar',
+		tarCommand,
 		[
 			'--format=gnu',
 			'--sort=name',
@@ -61,6 +82,7 @@ async function archive(directory, destination) {
 export async function packVolume(recipe, { version, inputDirectory, outputDirectory }) {
 	const name = recipe.name(version);
 	if (!/^[a-z0-9][a-z0-9._-]*$/.test(name)) throw new Error(`Invalid volume name: ${name}`);
+	const tarCommand = await findGnuTar();
 	const output = resolve(outputDirectory);
 	await mkdir(output, { recursive: true });
 	const pending = await mkdtemp(join(output, '.volume-'));
@@ -75,9 +97,9 @@ export async function packVolume(recipe, { version, inputDirectory, outputDirect
 		await mkdir(staged);
 		await recipe.stage({ directory: staged, inputDirectory, version, run });
 		await run('python3', [fileURLToPath(new URL('./validate-volume.py', import.meta.url)), staged]);
-		await archive(staged, temporaryArchive);
+		await archive(tarCommand, staged, temporaryArchive);
 		await mkdir(extracted);
-		await run(process.env.VOLUME_TAR ?? 'tar', ['-xf', temporaryArchive, '-C', extracted], {
+		await run(tarCommand, ['-xf', temporaryArchive, '-C', extracted], {
 			env: { ...process.env, TAR_OPTIONS: '', GZIP: '' },
 		});
 		await recipe.smokeTest({ directory: extracted, version, run });

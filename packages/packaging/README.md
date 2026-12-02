@@ -19,8 +19,9 @@ target platform and owns its dependencies and manifest. The packer rejects
 unsupported files and symlinks that leave the archive. It stores hard-linked
 files as regular files. It writes the archive only after the smoke test passes.
 
-Run `pnpm --filter @n8n/packaging test` to test the packer. Set `VOLUME_TAR=gtar`
-if GNU tar is installed under that name.
+Run `pnpm --filter @n8n/packaging test` to test the packer. On macOS, first run
+`brew install gnu-tar`. The packer detects both `tar` and `gtar`. Set
+`VOLUME_TAR` if GNU tar is not on `PATH`.
 
 ## Build the Assistant volume locally
 

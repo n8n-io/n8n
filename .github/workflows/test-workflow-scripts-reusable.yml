@@ -38,6 +38,7 @@ jobs:
         run: npm test --prefix=.github/scripts
 
       - name: Test release volume packaging
+        if: ${{ !cancelled() && steps.run-tests.outcome != 'skipped' }}
         run: pnpm --filter @n8n/packaging test
 
       - name: Check cubic.yaml
