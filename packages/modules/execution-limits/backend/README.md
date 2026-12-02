@@ -60,6 +60,7 @@ writes yet, so these writes add no audit row and emit no event.
   instance limit is accepted later, and the policy stays as it is.
 - A new team project gets the policy of the `newProjects` scope. A change of that scope
   does not change existing projects.
+- The settings still store `defaultProjectMaxExecutions`, but a new project does not get it.
 - A deleted policy removes its assignments.
 - A write that changes the policy of a project locks the project row before the settings
   row. A project delete takes them in the same order, so the two cannot deadlock.

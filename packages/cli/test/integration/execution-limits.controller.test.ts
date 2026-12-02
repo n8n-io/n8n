@@ -69,6 +69,7 @@ describe('Internal API /rest/execution-limits/instance', () => {
 		expect(response.body.data).toEqual({
 			periodUnit: 'month',
 			maxExecutions: null,
+			defaultProjectMaxExecutions: null,
 		});
 	});
 
@@ -76,12 +77,14 @@ describe('Internal API /rest/execution-limits/instance', () => {
 		const write = await testServer.authAgentFor(admin).put(INSTANCE_PATH).send({
 			periodUnit: 'week',
 			maxExecutions: 100_000,
+			defaultProjectMaxExecutions: 10_000,
 		});
 
 		expect(write.statusCode).toBe(200);
 		expect(write.body.data).toEqual({
 			periodUnit: 'week',
 			maxExecutions: 100_000,
+			defaultProjectMaxExecutions: 10_000,
 		});
 
 		const read = await testServer.authAgentFor(admin).get(INSTANCE_PATH);
@@ -95,17 +98,15 @@ describe('Internal API /rest/execution-limits/instance', () => {
 	});
 
 	test.each([
-		['missing periodUnit', { maxExecutions: 100 }],
-		['missing maxExecutions', { periodUnit: 'month' }],
-		[
-			'removed defaultProjectMaxExecutions field',
-			{ periodUnit: 'month', maxExecutions: 100, defaultProjectMaxExecutions: null },
-		],
+		['missing periodUnit', { maxExecutions: 100, defaultProjectMaxExecutions: null }],
+		['missing maxExecutions', { periodUnit: 'month', defaultProjectMaxExecutions: null }],
+		['missing defaultProjectMaxExecutions', { periodUnit: 'month', maxExecutions: 100 }],
 		[
 			'extra unknown field',
 			{
 				periodUnit: 'month',
 				maxExecutions: 100,
+				defaultProjectMaxExecutions: null,
 				unknownField: true,
 			},
 		],
@@ -115,6 +116,23 @@ describe('Internal API /rest/execution-limits/instance', () => {
 		expect(response.statusCode).toBe(400);
 	});
 
+	test('rejects defaultProjectMaxExecutions above maxExecutions with 400 and changes nothing', async () => {
+		const response = await testServer.authAgentFor(owner).put(INSTANCE_PATH).send({
+			periodUnit: 'month',
+			maxExecutions: 100,
+			defaultProjectMaxExecutions: 101,
+		});
+
+		expect(response.statusCode).toBe(400);
+
+		const current = await testServer.authAgentFor(owner).get(INSTANCE_PATH);
+		expect(current.body.data).toEqual({
+			periodUnit: 'month',
+			maxExecutions: null,
+			defaultProjectMaxExecutions: null,
+		});
+	});
+
 	test('rejects unauthenticated requests with 401', async () => {
 		expect((await testServer.authlessAgent.get(INSTANCE_PATH)).statusCode).toBe(401);
 		expect(
@@ -122,6 +140,7 @@ describe('Internal API /rest/execution-limits/instance', () => {
 				await testServer.authlessAgent.put(INSTANCE_PATH).send({
 					periodUnit: 'month',
 					maxExecutions: null,
+					defaultProjectMaxExecutions: null,
 				})
 			).statusCode,
 		).toBe(401);
@@ -134,6 +153,7 @@ describe('Internal API /rest/execution-limits/instance', () => {
 				await testServer.authAgentFor(member).put(INSTANCE_PATH).send({
 					periodUnit: 'month',
 					maxExecutions: 100,
+					defaultProjectMaxExecutions: null,
 				})
 			).statusCode,
 		).toBe(403);
@@ -145,6 +165,7 @@ describe('Internal API /rest/execution-limits/instance', () => {
 				await testServer.authAgentFor(readOnlyUser).put(INSTANCE_PATH).send({
 					periodUnit: 'month',
 					maxExecutions: 100,
+					defaultProjectMaxExecutions: null,
 				})
 			).statusCode,
 		).toBe(403);
@@ -159,6 +180,7 @@ describe('Internal API /rest/execution-limits/instance', () => {
 				await testServer.authAgentFor(owner).put(INSTANCE_PATH).send({
 					periodUnit: 'month',
 					maxExecutions: 100,
+					defaultProjectMaxExecutions: null,
 				})
 			).statusCode,
 		).toBe(403);

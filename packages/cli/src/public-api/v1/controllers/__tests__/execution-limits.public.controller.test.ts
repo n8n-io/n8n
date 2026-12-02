@@ -111,11 +111,13 @@ describe('ExecutionLimitsPublicController handler bodies', () => {
 		service.getSettings.mockResolvedValue({
 			periodUnit: 'month',
 			instanceMaxExecutions: 100_000,
+			defaultProjectMaxExecutions: 10_000,
 		});
 
 		expect(await controller.getInstanceExecutionLimit()).toEqual({
 			periodUnit: 'month',
 			maxExecutions: 100_000,
+			defaultProjectMaxExecutions: 10_000,
 		});
 	});
 
@@ -149,6 +151,7 @@ describe('ExecutionLimitsPublicController handler bodies', () => {
 		service.updateSettings.mockResolvedValue({
 			periodUnit: 'day',
 			instanceMaxExecutions: 500,
+			defaultProjectMaxExecutions: 100,
 		});
 		const req = mock<AuthenticatedRequest>({
 			user: mock<User>({ id: 'user-1' }),
@@ -161,6 +164,7 @@ describe('ExecutionLimitsPublicController handler bodies', () => {
 		const dto = {
 			periodUnit: 'day',
 			maxExecutions: 500,
+			defaultProjectMaxExecutions: 100,
 		} as PutInstanceExecutionLimitDto;
 
 		const result = await controller.putInstanceExecutionLimit(req, res, dto);
@@ -169,6 +173,7 @@ describe('ExecutionLimitsPublicController handler bodies', () => {
 			{
 				periodUnit: 'day',
 				instanceMaxExecutions: 500,
+				defaultProjectMaxExecutions: 100,
 			},
 			'user-1',
 			'login-1',
@@ -176,6 +181,7 @@ describe('ExecutionLimitsPublicController handler bodies', () => {
 		expect(result).toEqual({
 			periodUnit: 'day',
 			maxExecutions: 500,
+			defaultProjectMaxExecutions: 100,
 		});
 	});
 });

@@ -45,7 +45,7 @@ export type ApplicableLimits = {
 
 export type ExecutionLimitField = keyof Pick<
 	ExecutionLimitSettings,
-	'periodUnit' | 'instanceMaxExecutions'
+	'periodUnit' | 'instanceMaxExecutions' | 'defaultProjectMaxExecutions'
 >;
 
 export type ExecutionLimitChange = {
