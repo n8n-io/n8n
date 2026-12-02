@@ -17,11 +17,7 @@ describe('SecurityPolicyInstanceSettingsLoader', () => {
 	const logger = mock<Logger>({ scoped: vi.fn().mockReturnThis() });
 	const mfaService = mock<MfaService>();
 	const securitySettingsService = mock<SecuritySettingsService>();
-<<<<<<< HEAD
-=======
-	const workflowReviewPolicyService = mock<WorkflowReviewPolicyService>();
 	const instanceRedactionEnforcementService = mock<InstanceRedactionEnforcementService>();
->>>>>>> f5e5d7fe (feat(core): Manage the data redaction enforcement scope with an environment variable (#45932))
 
 	const createLoader = (configOverrides: Partial<InstanceSettingsLoaderConfig> = {}) => {
 		const config = {
@@ -29,12 +25,7 @@ describe('SecurityPolicyInstanceSettingsLoader', () => {
 			mfaEnforcedEnabled: false,
 			personalSpacePublishingEnabled: true,
 			personalSpaceSharingEnabled: true,
-<<<<<<< HEAD
-=======
-			workflowReviewsEnabled: false,
-			workflowReviewsAlwaysRequired: false,
 			dataRedactionEnforcementScope: 'none',
->>>>>>> f5e5d7fe (feat(core): Manage the data redaction enforcement scope with an environment variable (#45932))
 			...configOverrides,
 		} as InstanceSettingsLoaderConfig;
 
@@ -42,11 +33,7 @@ describe('SecurityPolicyInstanceSettingsLoader', () => {
 			config,
 			securitySettingsService,
 			mfaService,
-<<<<<<< HEAD
-=======
-			workflowReviewPolicyService,
 			instanceRedactionEnforcementService,
->>>>>>> f5e5d7fe (feat(core): Manage the data redaction enforcement scope with an environment variable (#45932))
 			logger,
 		);
 	};

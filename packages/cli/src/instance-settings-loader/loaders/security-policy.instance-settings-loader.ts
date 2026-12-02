@@ -27,11 +27,7 @@ export class SecurityPolicyInstanceSettingsLoader {
 		private readonly instanceSettingsLoaderConfig: InstanceSettingsLoaderConfig,
 		private readonly securitySettingsService: SecuritySettingsService,
 		private readonly mfaService: MfaService,
-<<<<<<< HEAD
-=======
-		private readonly workflowReviewPolicyService: WorkflowReviewPolicyService,
 		private readonly instanceRedactionEnforcementService: InstanceRedactionEnforcementService,
->>>>>>> f5e5d7fe (feat(core): Manage the data redaction enforcement scope with an environment variable (#45932))
 		private logger: Logger,
 	) {
 		this.logger = this.logger.scoped('instance-settings-loader');
@@ -43,12 +39,7 @@ export class SecurityPolicyInstanceSettingsLoader {
 			mfaEnforcedEnabled,
 			personalSpacePublishingEnabled,
 			personalSpaceSharingEnabled,
-<<<<<<< HEAD
-=======
-			workflowReviewsEnabled,
-			workflowReviewsAlwaysRequired,
 			dataRedactionEnforcementScope,
->>>>>>> f5e5d7fe (feat(core): Manage the data redaction enforcement scope with an environment variable (#45932))
 		} = this.instanceSettingsLoaderConfig;
 
 		if (!securityPolicyManagedByEnv) {
@@ -74,27 +65,8 @@ export class SecurityPolicyInstanceSettingsLoader {
 			personalSpaceSharingEnabled,
 		);
 
-<<<<<<< HEAD
-=======
-		const { before, after } = await this.workflowReviewPolicyService.update({
-			enabled: workflowReviewsEnabled,
-			alwaysRequired: workflowReviewsAlwaysRequired,
-		});
-
-		if (before.enabled && !after.enabled) {
-			this.logger.warn(
-				'Workflow reviews were turned off because N8N_WORKFLOW_REVIEWS_ENABLED is not true',
-			);
-		}
-		if (before.alwaysRequired && !after.alwaysRequired) {
-			this.logger.warn(
-				'Required workflow reviews were turned off because N8N_WORKFLOW_REVIEWS_ALWAYS_REQUIRED is not true',
-			);
-		}
-
 		await this.instanceRedactionEnforcementService.set(redactionFloor);
 
->>>>>>> f5e5d7fe (feat(core): Manage the data redaction enforcement scope with an environment variable (#45932))
 		return 'created';
 	}
 
