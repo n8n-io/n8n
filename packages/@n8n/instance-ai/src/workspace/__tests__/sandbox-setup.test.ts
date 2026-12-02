@@ -60,6 +60,7 @@ vi.mock('../sandbox-fs', () => ({
 	escapeSingleQuotes: (value: string) => value.replace(/'/g, "'\\''"),
 }));
 
+import { PORTABLE_WORKSPACE_ROOT } from '@n8n/agents/sandbox';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -70,12 +71,20 @@ import type { Mock } from 'vitest';
 
 import { buildKnowledgeBaseWorkspaceBundle } from '../../knowledge-base/materialize-knowledge-base';
 import type { InstanceAiContext, SearchableNodeDescription } from '../../types';
+import { computeWorkspaceContentHash } from '../compute-workspace-content-hash';
 import type { SandboxWorkspace } from '../sandbox-fs';
 import {
+	BUILD_MJS,
 	isSandboxWorkspaceInitialized,
+	PACKAGE_JSON,
 	setupSandboxWorkspace,
+	TSCONFIG_JSON,
 	type formatNodeCatalogLine as formatNodeCatalogLineFunction,
 } from '../sandbox-setup';
+import {
+	loadWorkflowDiagnosticsWorker,
+	WORKFLOW_DIAGNOSTICS_FILENAME,
+} from '../sandbox-typescript';
 
 type SetupSandboxWorkspace = typeof setupSandboxWorkspace;
 type FormatNodeCatalogLine = typeof formatNodeCatalogLineFunction;
@@ -917,6 +926,240 @@ describe('setupSandboxWorkspace', () => {
 		expect(installCommandsFrom(runInSandbox)).toEqual([
 			'npm install --ignore-scripts --no-audit --no-fund --prefer-offline',
 		]);
+	});
+
+	async function expectedWorkspaceFilesHash(): Promise<string> {
+		return computeWorkspaceContentHash(
+			new Map([
+				['package.json', PACKAGE_JSON],
+				['tsconfig.json', TSCONFIG_JSON],
+				['build.mjs', BUILD_MJS],
+				[WORKFLOW_DIAGNOSTICS_FILENAME, await loadWorkflowDiagnosticsWorker()],
+			]),
+		);
+	}
+
+	function createVolumeSandboxFixture(
+		manifest: Record<string, unknown> | null,
+		onCommand?: (
+			command: string,
+			files: Map<string, string>,
+		) => { exitCode: number; stdout: string; stderr: string } | undefined,
+	) {
+		const files = new Map<string, string>();
+		if (manifest !== null) {
+			files.set('/mnt/assistant/.assistant-bundle-manifest.json', JSON.stringify(manifest));
+		}
+		const readFile = vi.fn(async (filePath: string) => {
+			const content = files.get(filePath);
+			if (content === undefined) return await Promise.reject(new Error(`ENOENT: ${filePath}`));
+			return await Promise.resolve(content);
+		});
+		const writeFile = vi.fn<
+			(...args: [string, string | Buffer, { recursive?: boolean }?]) => Promise<void>
+		>(async () => {});
+		const writeFiles = vi.fn<
+			(...args: [Array<{ path: string; content: string | Buffer }>]) => Promise<void>
+		>(async () => {});
+		const mkdir = vi.fn<(...args: [string, { recursive?: boolean }?]) => Promise<void>>(
+			async () => {},
+		);
+		const runInSandbox: RunInSandboxMock = vi.fn(async (_workspace, command) => {
+			await Promise.resolve();
+			return onCommand?.(command, files) ?? { exitCode: 0, stdout: '', stderr: '' };
+		});
+		const readFileViaSandbox: ReadFileViaSandboxMock = vi.fn(
+			async () => await Promise.resolve(null),
+		);
+		const setup = loadSetupSandboxWorkspaceWithFsMocks(runInSandbox, readFileViaSandbox);
+		const workspace: SandboxWorkspace = {
+			filesystem: {
+				provider: 'n8n-sandbox',
+				basePath: PORTABLE_WORKSPACE_ROOT,
+				readFile,
+				writeFile,
+				writeFiles,
+				mkdir,
+			},
+			sandbox: {
+				provider: 'n8n-sandbox',
+				executeCommand: vi.fn().mockResolvedValue({ exitCode: 0, stdout: '', stderr: '' }),
+			},
+		};
+		return { readFile, writeFile, writeFiles, mkdir, runInSandbox, setup, workspace };
+	}
+
+	async function createVolumeCopyFixture(knowledgeBaseRoot: string, context: InstanceAiContext) {
+		const workspaceFilesHash = await expectedWorkspaceFilesHash();
+		const knowledgeBase = await buildKnowledgeBaseWorkspaceBundle({
+			root: knowledgeBaseRoot,
+			logger: context.logger,
+		});
+		const volumeKnowledgeBaseManifest = knowledgeBase.files.get(knowledgeBase.manifestPath);
+		if (!volumeKnowledgeBaseManifest) {
+			throw new Error('Expected knowledge base bundle to include a manifest');
+		}
+		const fixture = createVolumeSandboxFixture(
+			{
+				schemaVersion: 1,
+				knowledgeBaseHash: knowledgeBase.contentHash,
+				workspaceFilesHash,
+			},
+			(command, files) => {
+				if (command.includes("cp -rT --no-preserve=mode '/mnt/assistant/knowledge-base'")) {
+					files.set(
+						`${PORTABLE_WORKSPACE_ROOT}/knowledge-base/.manifest.json`,
+						volumeKnowledgeBaseManifest,
+					);
+				}
+			},
+		);
+		return { fixture, knowledgeBase, workspaceFilesHash };
+	}
+
+	it('copies config files and knowledge base from the assistant volume and skips knowledge base writes when built for PORTABLE_WORKSPACE_ROOT', async () => {
+		const context = createSetupContext();
+		const { fixture, knowledgeBase, workspaceFilesHash } = await createVolumeCopyFixture(
+			PORTABLE_WORKSPACE_ROOT,
+			context,
+		);
+		const verifiedBundles = new Map<string, string>();
+
+		await expect(fixture.setup(fixture.workspace, context, { verifiedBundles })).resolves.toBe(
+			true,
+		);
+
+		expect(installCommandsFrom(fixture.runInSandbox)).toEqual([]);
+		expect(fixture.mkdir).not.toHaveBeenCalled();
+		expect(fixture.writeFile).not.toHaveBeenCalled();
+		expect(fixture.writeFiles).toHaveBeenCalledTimes(1);
+		expect(fixture.writeFiles.mock.calls[0][0].map(({ path }) => path)).toEqual([
+			`${PORTABLE_WORKSPACE_ROOT}/node-types/index.txt`,
+		]);
+		expect(fixture.runInSandbox.mock.calls.map(([, command]) => command)).toEqual([
+			[
+				"test -d '/mnt/assistant/node_modules'",
+				"test -d '/mnt/assistant/knowledge-base'",
+				'mkdir -p src chunks node-types',
+				"cp -f --no-preserve=mode '/mnt/assistant/package.json' '/mnt/assistant/tsconfig.json' '/mnt/assistant/build.mjs' '/mnt/assistant/workflow-diagnostics.mts' .",
+				"rm -rf '.knowledge-base.tmp'",
+				"cp -rT --no-preserve=mode '/mnt/assistant/knowledge-base' '.knowledge-base.tmp'",
+				"rm -rf 'knowledge-base'",
+				"mv -T '.knowledge-base.tmp' 'knowledge-base'",
+				'rm -rf node_modules',
+				"ln -s '/mnt/assistant/node_modules' node_modules",
+				'date -u +%Y-%m-%dT%H:%M:%SZ > .sandbox-initialized',
+			].join(' && '),
+		]);
+		expect(fixture.readFile.mock.calls.map(([readPath]) => readPath)).toEqual([
+			`${PORTABLE_WORKSPACE_ROOT}/.sandbox-initialized`,
+			'/mnt/assistant/.assistant-bundle-manifest.json',
+			knowledgeBase.manifestPath,
+		]);
+		expect(verifiedBundles.get(knowledgeBase.manifestPath)).toBe(knowledgeBase.contentHash);
+		expect(context.logger.info).toHaveBeenCalledWith(
+			'Copied assistant shared volume; skipped npm install',
+			{ mountPath: '/mnt/assistant', workspaceFilesHash },
+		);
+		expect(context.logger.warn).not.toHaveBeenCalled();
+	});
+
+	it('rewrites the knowledge base when the copied manifest was built for a different workspace root', async () => {
+		const context = createSetupContext();
+		const { fixture } = await createVolumeCopyFixture('/home/daytona/workspace', context);
+
+		await expect(fixture.setup(fixture.workspace, context)).resolves.toBe(true);
+
+		expect(fixture.writeFiles).toHaveBeenCalledTimes(2);
+		expect(fixture.writeFiles.mock.calls[0][0].map(({ path }) => path)).toEqual([
+			`${PORTABLE_WORKSPACE_ROOT}/node-types/index.txt`,
+		]);
+		expect(
+			fixture.writeFiles.mock.calls[1][0].every(({ path }) =>
+				path.startsWith(`${PORTABLE_WORKSPACE_ROOT}/knowledge-base/`),
+			),
+		).toBe(true);
+		expect(fixture.writeFile.mock.calls.map(([writtenPath]) => writtenPath)).toEqual([
+			`${PORTABLE_WORKSPACE_ROOT}/knowledge-base/.manifest.json`,
+		]);
+	});
+
+	it('falls back to npm install and warns when the assistant volume manifest does not match', async () => {
+		const context = createSetupContext();
+		const expectedHash = await expectedWorkspaceFilesHash();
+		const fixture = createVolumeSandboxFixture({
+			schemaVersion: 1,
+			workspaceFilesHash: 'stale-workspace-hash',
+		});
+
+		await expect(fixture.setup(fixture.workspace, context)).resolves.toBe(true);
+
+		expect(fixture.writeFiles.mock.calls[0][0].map(({ path }) => path).sort()).toEqual([
+			`${PORTABLE_WORKSPACE_ROOT}/build.mjs`,
+			`${PORTABLE_WORKSPACE_ROOT}/node-types/index.txt`,
+			`${PORTABLE_WORKSPACE_ROOT}/package.json`,
+			`${PORTABLE_WORKSPACE_ROOT}/tsconfig.json`,
+			`${PORTABLE_WORKSPACE_ROOT}/workflow-diagnostics.mts`,
+		]);
+		expect(installCommandsFrom(fixture.runInSandbox)).toEqual([
+			'npm install --ignore-scripts --no-audit --no-fund --prefer-online',
+		]);
+		expect(context.logger.warn).toHaveBeenCalledWith(
+			'Assistant shared volume manifest does not match; falling back to npm install',
+			{
+				mountPath: '/mnt/assistant',
+				hashField: 'workspaceFilesHash',
+				expected: expectedHash,
+				actual: 'stale-workspace-hash',
+			},
+		);
+	});
+
+	it('falls back to npm install without warning when no assistant volume manifest exists', async () => {
+		const context = createSetupContext();
+		const fixture = createVolumeSandboxFixture(null);
+
+		await expect(fixture.setup(fixture.workspace, context)).resolves.toBe(true);
+
+		expect(installCommandsFrom(fixture.runInSandbox)).toEqual([
+			'npm install --ignore-scripts --no-audit --no-fund --prefer-online',
+		]);
+		expect(context.logger.warn).not.toHaveBeenCalled();
+	});
+
+	it('throws without falling back to npm install when copying from the assistant volume fails', async () => {
+		const workspaceFilesHash = await expectedWorkspaceFilesHash();
+		const fixture = createVolumeSandboxFixture({ schemaVersion: 1, workspaceFilesHash }, () => ({
+			exitCode: 1,
+			stdout: '',
+			stderr: 'cp: cannot stat /mnt/assistant/build.mjs',
+		}));
+
+		await expect(fixture.setup(fixture.workspace, createSetupContext())).rejects.toMatchObject({
+			step: 'copy-assistant-volume',
+			message: expect.stringContaining('Failed to copy assistant shared volume'),
+		});
+		expect(installCommandsFrom(fixture.runInSandbox)).toEqual([]);
+	});
+
+	it('does not copy the volume or write the marker when writing the node catalog fails', async () => {
+		const workspaceFilesHash = await expectedWorkspaceFilesHash();
+		const fixture = createVolumeSandboxFixture({ schemaVersion: 1, workspaceFilesHash }, () => ({
+			exitCode: 1,
+			stdout: '',
+			stderr: 'write fallback failed',
+		}));
+		fixture.writeFiles.mockRejectedValue(new Error('archive upload failed'));
+		fixture.writeFile.mockRejectedValue(new Error('file write failed'));
+
+		await expect(fixture.setup(fixture.workspace, createSetupContext())).rejects.toMatchObject({
+			step: 'write-workspace-files',
+		});
+		expect(
+			fixture.runInSandbox.mock.calls.some(([, command]) =>
+				command.includes('.sandbox-initialized'),
+			),
+		).toBe(false);
 	});
 
 	it('retries packing linked workspace packages after a null pack result', async () => {
