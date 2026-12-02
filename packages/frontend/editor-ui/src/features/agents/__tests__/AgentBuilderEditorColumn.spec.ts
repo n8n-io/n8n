@@ -239,6 +239,7 @@ async function mountColumn(
 		humanReviewEnabled: boolean;
 		tasks: Array<SetupTask<SetupTaskId>>;
 		hidePreviewButton: boolean;
+		traceCollectionAllowed: boolean;
 	}> = {},
 ) {
 	const { default: AgentBuilderEditorColumn } = await import(
@@ -248,6 +249,14 @@ async function mountColumn(
 	vi.mocked(useSettingsStore().isAgentModuleActive).mockReturnValue(
 		overrides.humanReviewEnabled ?? false,
 	);
+	useSettingsStore().moduleSettings = {
+		agents: {
+			modules: [],
+			knowledgeBaseEnabled: false,
+			proxyEnabled: true,
+			traceCollectionAllowed: overrides.traceCollectionAllowed ?? false,
+		},
+	};
 
 	return mount(AgentBuilderEditorColumn, {
 		props: {
@@ -294,6 +303,12 @@ async function mountColumn(
 				},
 				AgentSetupTasks: true,
 				AgentAdvancedPanel: true,
+				AgentTraceCollectionPanel: {
+					name: 'AgentTraceCollectionPanel',
+					template: '<div />',
+					props: ['projectId', 'agentId', 'collectTraces', 'disabled'],
+					emits: ['update:collectTraces'],
+				},
 				AgentSessionsListView: true,
 				AgentVectorStoresPanel: true,
 			},
@@ -758,6 +773,46 @@ describe('AgentBuilderEditorColumn', () => {
 		const advancedPanel = wrapper.findComponent({ name: 'AgentAdvancedPanel' });
 		expect(advancedPanel.exists()).toBe(true);
 		expect(advancedPanel.props('projectId')).toBe('project-1');
+	});
+
+	it('shows the trace collection setting when the instance allows it', async () => {
+		const agent = { id: 'agent-1', collectTraces: true } as AgentResource;
+		const wrapper = await mountColumn({
+			activeMainTab: 'settings',
+			traceCollectionAllowed: true,
+			agent,
+		});
+		await flushPromises();
+
+		const panel = wrapper.findComponent({ name: 'AgentTraceCollectionPanel' });
+		expect(panel.exists()).toBe(true);
+		expect(panel.props()).toMatchObject({
+			projectId: 'project-1',
+			agentId: 'agent-1',
+			collectTraces: true,
+			disabled: false,
+		});
+
+		panel.vm.$emit('update:collectTraces', false);
+		expect(wrapper.emitted('update:collect-traces')).toEqual([[false]]);
+	});
+
+	it('hides the trace collection setting when the instance does not allow it', async () => {
+		const wrapper = await mountColumn({ activeMainTab: 'settings' });
+		await flushPromises();
+
+		expect(wrapper.findComponent({ name: 'AgentTraceCollectionPanel' }).exists()).toBe(false);
+	});
+
+	it('hides the trace collection setting before the agent is saved', async () => {
+		const wrapper = await mountColumn({
+			activeMainTab: 'settings',
+			traceCollectionAllowed: true,
+			agentUnsaved: true,
+		});
+		await flushPromises();
+
+		expect(wrapper.findComponent({ name: 'AgentTraceCollectionPanel' }).exists()).toBe(false);
 	});
 
 	it('does not render Guardrails or Approval on the Settings tab', async () => {
