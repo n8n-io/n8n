@@ -91,6 +91,8 @@ describe('Promotions in Public API', () => {
 		group: 'other-project' as const,
 		reason: 'not-on-branch' as const,
 		accessible: true,
+		// The entry carries the project, so these tests fail when the response schema drops it.
+		project: { id: 'proj2', name: 'Beta' },
 		blocking: false,
 		consumers: [
 			{ project: { id: 'proj1', name: 'Alpha' }, workflows: [{ id: 'w1', name: 'Sync' }] },
