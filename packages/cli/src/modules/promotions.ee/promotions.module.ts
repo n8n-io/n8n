@@ -19,7 +19,6 @@ export class PromotionsModule implements ModuleInterface {
 
 	async init() {
 		await import('./promotion-reviews.controller.js');
-		await import('./project-promotion-environments.controller.js');
 
 		const { PromotionsService } = await import('./promotions.service.js');
 		Container.get(PromotionsService);

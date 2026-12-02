@@ -16,6 +16,3 @@ export const loadPromotionReviewChanges = async () =>
 
 export const loadPromotionSettingsRows = async () =>
 	await import('./components/PromotionSettingsRows.vue');
-
-export const loadProjectPromotionEnvironmentsSection = async () =>
-	await import('./components/ProjectPromotionEnvironmentsSection.vue');
