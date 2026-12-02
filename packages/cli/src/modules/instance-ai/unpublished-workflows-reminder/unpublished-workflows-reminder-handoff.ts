@@ -1,22 +1,28 @@
 // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
-import type { InstanceAiUnpublishedWorkflowsReminderHandoffContext } from '@n8n/api-types';
+import type {
+	InstanceAiUnpublishedWorkflowsReminderHandoffContext,
+	UnpublishedWorkflowsReminderCandidate,
+	UnpublishedWorkflowsReminderWorkflowStatus,
+} from '@n8n/api-types';
+import { ProjectRepository, type User } from '@n8n/db';
+import { Container } from '@n8n/di';
 
 import {
 	UNPUBLISHED_WORKFLOWS_REMINDER_CONTEXT_CLOSE_TAG,
 	UNPUBLISHED_WORKFLOWS_REMINDER_CONTEXT_OPEN_TAG,
 	sanitisePromptText,
 } from '../internal-messages';
+import { UnpublishedWorkflowsReminderService } from './unpublished-workflows-reminder.service';
 
-/** How close the workflow was to running on its own when the user clicked. */
-const STATUS_TEXT: Record<InstanceAiUnpublishedWorkflowsReminderHandoffContext['status'], string> =
-	{
-		ready:
-			'Ready to publish: it has a real trigger and its last full test of this version passed without pinned data. It only needs to be published.',
-		needsTest:
-			'Needs one full test: it has a real trigger and its last test passed, but only single steps ran, the workflow changed after the test, or it has pinned data.',
-		manualOnly: 'Runs only on Execute: it starts with a manual trigger and its last test passed.',
-		failed: 'Last test failed: its last test ended with an error.',
-	};
+/** How close the workflow is to running on its own. */
+const STATUS_TEXT: Record<UnpublishedWorkflowsReminderWorkflowStatus, string> = {
+	ready:
+		'Ready to publish: it has a real trigger and its last full test of this version passed without pinned data. It only needs to be published.',
+	needsTest:
+		'Needs one full test: it has a real trigger and its last test passed, but only single steps ran, the workflow changed after the test, or it has pinned data.',
+	manualOnly: 'Runs only on Execute: it starts with a manual trigger and its last test passed.',
+	failed: 'Last test failed: its last test ended with an error.',
+};
 
 /**
  * The publish-helper instructions. They live only in this hand-off block, and not in the
@@ -47,13 +53,14 @@ The user has a workflow that they already tested, and they want it to run on its
  * The opening-turn block of an unpublished workflows reminder hand-off: which workflow, its status, and the
  * publish-helper instructions, so the work starts without a `load_skill` call.
  */
+/** The briefing for the workflow, with the status that the server found. */
 export function buildUnpublishedWorkflowsReminderContextBlock(
-	context: InstanceAiUnpublishedWorkflowsReminderHandoffContext,
+	workflow: Pick<UnpublishedWorkflowsReminderCandidate, 'id' | 'status'>,
 ): string {
 	return [
 		UNPUBLISHED_WORKFLOWS_REMINDER_CONTEXT_OPEN_TAG,
-		`The user opened this conversation from the unpublished workflows reminder to finish the workflow with id \`${sanitisePromptText(context.workflowId)}\` and get it running on its own.`,
-		`Status when they clicked: ${STATUS_TEXT[context.status]}`,
+		`The user opened this conversation from the unpublished workflows reminder to finish the workflow with id \`${sanitisePromptText(workflow.id)}\` and get it running on its own.`,
+		`Status now: ${STATUS_TEXT[workflow.status]}`,
 		'Opening this from the unpublished workflows reminder counts as the user asking to publish this workflow.',
 		'Follow the publish-helper instructions below for this thread.',
 		'',
@@ -62,5 +69,23 @@ export function buildUnpublishedWorkflowsReminderContextBlock(
 		'</publish-helper-skill>',
 		UNPUBLISHED_WORKFLOWS_REMINDER_CONTEXT_CLOSE_TAG,
 	].join('\n');
+}
+
+/**
+ * The briefing for a hand-off, built from the server's own view of the workflow, not from
+ * the browser. `undefined` when the workflow is not an eligible workflow of the user's
+ * personal project, for example after a publish. Then the plain hand-off block applies.
+ */
+export async function resolveUnpublishedWorkflowsReminderHandoff(
+	context: InstanceAiUnpublishedWorkflowsReminderHandoffContext,
+	user: User,
+): Promise<string | undefined> {
+	const project = await Container.get(ProjectRepository).getPersonalProjectForUser(user.id);
+	if (!project) return undefined;
+	const workflow = await Container.get(UnpublishedWorkflowsReminderService).findWorkflow(
+		project.id,
+		context.workflowId,
+	);
+	return workflow ? buildUnpublishedWorkflowsReminderContextBlock(workflow) : undefined;
 }
 // EOF Experiment cleanup

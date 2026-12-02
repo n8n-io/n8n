@@ -17,6 +17,13 @@ import {
 	buildThreadContextBlock,
 } from '../../internal-messages';
 import type { AssistantTurnEnvironment } from '../assistant-turn-environment.factory';
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+import { resolveUnpublishedWorkflowsReminderHandoff } from '../../unpublished-workflows-reminder/unpublished-workflows-reminder-handoff';
+
+vi.mock('../../unpublished-workflows-reminder/unpublished-workflows-reminder-handoff', () => ({
+	resolveUnpublishedWorkflowsReminderHandoff: vi.fn(),
+}));
+// EOF Experiment cleanup
 import {
 	AssistantTurnInputBuilder,
 	OPENED_METADATA_KEY,
@@ -847,24 +854,38 @@ async function buildOpeningTurn(
 
 // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 describe('AssistantTurnInputBuilder — unpublished workflows reminder hand-off', () => {
-	const handoffContext = {
-		source: 'unpublished-workflows-reminder',
-		workflowId: 'wf-1',
-		status: 'manualOnly',
-	};
+	const handoffContext = { source: 'unpublished-workflows-reminder', workflowId: 'wf-1' };
+	const resolve = vi.mocked(resolveUnpublishedWorkflowsReminderHandoff);
 
-	it('adds the publish helper for the variant arm', async () => {
+	beforeEach(() => resolve.mockReset());
+
+	it('adds the briefing that the server built for the variant arm', async () => {
+		resolve.mockResolvedValueOnce(`${UNPUBLISHED_WORKFLOWS_REMINDER_CONTEXT_OPEN_TAG}briefing`);
+
 		const { fullMessage } = await buildOpeningTurn(createMemory({}), {
 			handoffContext,
 			environment: { unpublishedWorkflowsReminderEnabled: true },
 		});
 
-		expect(fullMessage).toContain(UNPUBLISHED_WORKFLOWS_REMINDER_CONTEXT_OPEN_TAG);
+		expect(resolve).toHaveBeenCalledWith(handoffContext, expect.anything());
+		expect(fullMessage).toContain(`${UNPUBLISHED_WORKFLOWS_REMINDER_CONTEXT_OPEN_TAG}briefing`);
+	});
+
+	it('uses the plain hand-off when the server finds the workflow not eligible', async () => {
+		resolve.mockResolvedValueOnce(undefined);
+
+		const { fullMessage } = await buildOpeningTurn(createMemory({}), {
+			handoffContext,
+			environment: { unpublishedWorkflowsReminderEnabled: true },
+		});
+
+		expect(fullMessage).not.toContain(UNPUBLISHED_WORKFLOWS_REMINDER_CONTEXT_OPEN_TAG);
 	});
 
 	it('leaves the publish helper out for users outside the variant arm', async () => {
 		const { fullMessage } = await buildOpeningTurn(createMemory({}), { handoffContext });
 
+		expect(resolve).not.toHaveBeenCalled();
 		expect(fullMessage).not.toContain(UNPUBLISHED_WORKFLOWS_REMINDER_CONTEXT_OPEN_TAG);
 	});
 });

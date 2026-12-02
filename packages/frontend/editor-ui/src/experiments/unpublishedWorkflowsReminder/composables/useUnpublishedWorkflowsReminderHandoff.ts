@@ -159,18 +159,12 @@ export function useUnpublishedWorkflowsReminderHandoff() {
 			{
 				source: 'unpublished_workflows_reminder',
 				origin: 'internal',
-				sourceContext: { workflowId: workflow.id, status: workflow.status, entry: source },
+				sourceContext: { workflowId: workflow.id, entry: source },
 			},
 			[{ type: 'workflow', id: workflow.id, name: workflow.name }],
 			undefined,
-			// The server adds the publish-helper instructions to the first turn from this context.
-			{
-				context: {
-					source: 'unpublished-workflows-reminder',
-					workflowId: workflow.id,
-					status: workflow.status,
-				},
-			},
+			// The server reads the workflow and adds the publish-helper instructions to the first turn.
+			{ context: { source: 'unpublished-workflows-reminder', workflowId: workflow.id } },
 		);
 
 		// A started hand-off lands on the new thread.

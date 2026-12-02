@@ -2013,12 +2013,11 @@ export interface UnpublishedWorkflowsReminderShownResponse {
 
 /**
  * Opens the Assistant on one workflow from the unpublished workflows reminder.
- * `status` is how close the workflow was to running on its own when the user clicked.
+ * The server reads the status of the workflow itself.
  */
 export const instanceAiUnpublishedWorkflowsReminderHandoffContextSchema = z.object({
 	source: z.literal('unpublished-workflows-reminder'),
 	workflowId: z.string().min(1).max(64),
-	status: z.enum(UNPUBLISHED_WORKFLOWS_REMINDER_WORKFLOW_STATUSES),
 });
 export type InstanceAiUnpublishedWorkflowsReminderHandoffContext = z.infer<
 	typeof instanceAiUnpublishedWorkflowsReminderHandoffContextSchema

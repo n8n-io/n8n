@@ -234,6 +234,24 @@ describe('UnpublishedWorkflowsReminderService', () => {
 		expect(candidate.status).toBe('ready');
 	});
 
+	it('finds one workflow of the project with its current status, for the Assistant hand-off', async () => {
+		repository.findNeverPublishedTestedWorkflows.mockResolvedValue([
+			workflow('wf', [schedule, set]),
+		]);
+		repository.findLatestFinishedTestRuns.mockResolvedValue([testRun('run', { status: 'error' })]);
+		executionPersistence.findOneInWorkflows.mockResolvedValue(fullRun);
+
+		const found = await service.findWorkflow('project-1', 'wf');
+
+		expect(repository.findNeverPublishedTestedWorkflows).toHaveBeenCalledWith(
+			'project-1',
+			expect.any(Number),
+			expect.anything(),
+			['wf'],
+		);
+		expect(found?.status).toBe('failed');
+	});
+
 	it('needs a full test when a passed run is too large to read', async () => {
 		repository.findNeverPublishedTestedWorkflows.mockResolvedValue([
 			workflow('wf', [schedule, set]),

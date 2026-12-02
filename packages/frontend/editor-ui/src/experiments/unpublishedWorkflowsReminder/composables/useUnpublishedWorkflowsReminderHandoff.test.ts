@@ -99,11 +99,7 @@ describe('useUnpublishedWorkflowsReminderHandoff', () => {
 			[{ type: 'workflow', id: 'wf-1', name: 'Invoice sync' }],
 			undefined,
 			{
-				context: {
-					source: 'unpublished-workflows-reminder',
-					workflowId: 'wf-1',
-					status: 'manualOnly',
-				},
+				context: { source: 'unpublished-workflows-reminder', workflowId: 'wf-1' },
 			},
 		);
 		expect(push).not.toHaveBeenCalled();
@@ -125,11 +121,7 @@ describe('useUnpublishedWorkflowsReminderHandoff', () => {
 				[{ type: 'workflow', id: 'wf-1', name: 'Invoice sync' }],
 				undefined,
 				{
-					context: {
-						source: 'unpublished-workflows-reminder',
-						workflowId: 'wf-1',
-						status,
-					},
+					context: { source: 'unpublished-workflows-reminder', workflowId: 'wf-1' },
 				},
 			);
 			expect(emitNodeViewEvent).not.toHaveBeenCalled();

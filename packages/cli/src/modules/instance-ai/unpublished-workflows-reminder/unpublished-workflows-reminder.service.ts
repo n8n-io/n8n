@@ -99,6 +99,15 @@ export class UnpublishedWorkflowsReminderService {
 		return shownIds.flatMap((id) => current.find((workflow) => workflow.id === id) ?? []);
 	}
 
+	/** The workflow with its current status, or `undefined` when it does not qualify anymore. */
+	async findWorkflow(
+		projectId: string,
+		workflowId: string,
+	): Promise<UnpublishedWorkflowsReminderCandidate | undefined> {
+		const [workflow] = await this.classifyWorkflows(projectId, [workflowId]);
+		return workflow;
+	}
+
 	/** Stamps the time on the user, so that every browser of the user waits for the interval. */
 	async markShown(
 		user: User,
