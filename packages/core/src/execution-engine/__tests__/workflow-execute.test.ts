@@ -1825,6 +1825,7 @@ describe('WorkflowExecute', () => {
 					message:
 						'Could not check the parameters of node "Start Node": Regular expression execution timed out',
 					cause: regexTimeout,
+					level: 'error',
 				}),
 			);
 		});

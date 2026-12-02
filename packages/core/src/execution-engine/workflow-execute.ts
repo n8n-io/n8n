@@ -959,7 +959,7 @@ export class WorkflowExecute {
 					const reason = error instanceof Error ? error.message : String(error);
 					throw new OperationalError(
 						`Could not check the parameters of node "${node.name}": ${reason}`,
-						{ cause: error },
+						{ cause: error, level: 'error' },
 					);
 				}
 			}

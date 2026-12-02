@@ -2133,7 +2133,8 @@ function parameterCheckError(check: string, parameterPath: string, error: unknow
 	const reason = error instanceof Error ? error.message : String(error);
 	return new OperationalError(
 		`Could not evaluate the ${check} of parameter "${parameterPath}" in the node description: ${reason}`,
-		{ cause: error },
+		// The error reporter skips warning-level errors, but must report e.g. a bug in a check
+		{ cause: error, level: 'error' },
 	);
 }
 
