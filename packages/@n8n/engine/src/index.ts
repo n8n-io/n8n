@@ -188,6 +188,7 @@ export type {
 	StepKey,
 	StepKeyId,
 	StepKind,
+	RecordedRuns,
 	StepRecord,
 	ResumeCause,
 	StepSlots,
