@@ -1,0 +1,66 @@
+packages/@n8n/instance-ai/src/tools/workflows/workflow-file-bindings.ts
+  s_31a8d2914b9e9a::t_b08ffe11e9c972 37
+  s_31a8d2914b9e9a::t_fcdd653a340718 36
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/resolve-credentials.test.ts
+  s_31a8d2914b9e9a::t_db57fcdfe6995f 832,835-836,838-839,842-847,860-862,864-865,867-875,901-902
+  s_31a8d2914b9e9a::t_fc4f9ed08d9bf9 300-312,314-391
+  s_31a8d2914b9e9a::t_a0f4c0f14b72bd 760-761,833-834,837,840-841,863,866,876-884,897-900
+  s_31a8d2914b9e9a::t_70dda7f76d6418 848-859,885-896
+  s_31a8d2914b9e9a::t_6263af0f55588f 313
+  s_1b0429fab71c5f::t_b281269233903a 1
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/build-workflow.tool.test.ts
+  s_31a8d2914b9e9a::t_f15870205ea650 3718-3739
+packages/@n8n/instance-ai/src/tools/workflows/build-workflow.tool.ts
+  s_31a8d2914b9e9a::t_f2d9a2871fc21d 1594
+  s_31a8d2914b9e9a::t_2694076226647e 1289
+packages/cli/src/modules/mcp/__tests__/credentials-auto-assign.test.ts
+  s_31a8d2914b9e9a::t_5bfb2a26e43d92 563-621
+packages/@n8n/instance-ai/src/tools/workflows/resolve-credentials.ts
+  s_31a8d2914b9e9a::t_d920534ed00892 314-317,322,325-327,329-340,345,347-353,358-359,387
+  s_31a8d2914b9e9a::t_7cc444dc64e32a 707
+  s_31a8d2914b9e9a::t_9c9a3630e918f3 713
+  s_31a8d2914b9e9a::t_1c7fcc5804b75c 238
+  s_31a8d2914b9e9a::t_6da3051f838669 341-344,346,356,360-378
+  s_31a8d2914b9e9a::t_cce9183bac9675 575
+  s_31a8d2914b9e9a::t_de78dfbd687a2c 111-112,114-116,119
+  s_31a8d2914b9e9a::t_fcdd653a340718 113,224-226
+  s_31a8d2914b9e9a::t_bfb2b746bb6a9a 223,227
+  s_31a8d2914b9e9a::t_70dda7f76d6418 354-355
+  s_31a8d2914b9e9a::t_45b5fb1f0773b0 567
+  s_31a8d2914b9e9a::t_8e7d885a222883 744
+  s_31a8d2914b9e9a::t_190f4d711f08a1 120
+packages/cli/src/modules/mcp/tools/workflow-builder/credentials-auto-assign.ts
+  s_28bf79e90e63bd::t_7851ee4e53dfa8 351,367-370
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "456c22552bdfe76d7ba9650f4a1e0482cf171681",
+  "prompts": {},
+  "sessions": {
+    "s_1b0429fab71c5f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fc2a8d75-1e45-48ff-aa27-e0a505f79574",
+        "model": "unknown"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    },
+    "s_28bf79e90e63bd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "acde5107-2652-4aa2-8127-cd1de3e99273",
+        "model": "unknown"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    },
+    "s_31a8d2914b9e9a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fe5ddc9d-548c-49e5-82a2-2fe8f3659bcf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

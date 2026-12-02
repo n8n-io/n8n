@@ -1,0 +1,24 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/useAgentChatStream.test.ts
+  s_d8cd488fd53511::t_26c6b2ef813cb2 234
+  s_d8cd488fd53511::t_aa9d079f5f937a 3532,3534-3540,3545-3579
+packages/frontend/editor-ui/src/features/agents/composables/useAgentChatStream.ts
+  s_d8cd488fd53511::t_ac133fe7a34c96 476-480
+  s_d8cd488fd53511::t_d4110350956dcc 245-249
+  s_d8cd488fd53511::t_f74d3a027c4335 696-700
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7352d55dea29e3d7ecd0a0a31f25455ded9257d1",
+  "prompts": {},
+  "sessions": {
+    "s_d8cd488fd53511": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4d603fb-fbfe-4d96-9bd0-718bb874f57b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

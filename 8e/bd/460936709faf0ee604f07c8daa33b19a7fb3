@@ -1,0 +1,121 @@
+packages/cli/src/modules/n8n-packages/entities/preference/__tests__/preference.serializer.test.ts
+  s_1b3760c92ccdfb::t_0e8718840be3c5 37-38,40,49
+packages/@n8n/backend-services/src/services/ai-preference.md
+  s_1b3760c92ccdfb::t_bb3e1909956170 234,247-250
+packages/@n8n/api-types/src/dto/packages/import-result.dto.ts
+  s_1b3760c92ccdfb::t_fbe39eee3d97c6 338
+  s_1b3760c92ccdfb::t_b54ad38d585e12 334,339
+packages/@n8n/api-types/src/dto/packages/__tests__/preference.schema.test.ts
+  s_1b3760c92ccdfb::t_0e8718840be3c5 10,17-18
+packages/@n8n/db/src/repositories/ai-preference.repository.ts
+  s_1b3760c92ccdfb::t_8378c1a498193f 11,157-166
+packages/@n8n/backend-services/src/services/ai-preference.service.ts
+  s_1b3760c92ccdfb::t_e5a8a21f8d6c11 492-499
+  s_1b3760c92ccdfb::t_8378c1a498193f 391-399,491
+  s_1b3760c92ccdfb::t_fbe39eee3d97c6 413-417,468-472,480,508,517,1041
+packages/cli/src/public-api/v1/controllers/openapi/n8n-packages.openapi.ts
+  s_1b3760c92ccdfb::t_62d84c27eef29c 4,27-29,89,91-92
+packages/cli/src/modules/n8n-packages/engine/n8n-package-parser.ts
+  s_1b3760c92ccdfb::t_fbe39eee3d97c6 146
+packages/cli/src/public-api/v1/handlers/n8n-packages/spec/paths/exportPackage.generated.yml
+  ai_agent 4,31,51,54
+packages/@n8n/cli/src/commands/package/import.ts
+  s_1b3760c92ccdfb::t_62d84c27eef29c 24
+  s_1b3760c92ccdfb::t_73f55bb37fac48 29-30
+packages/@n8n/backend-services/src/errors/__tests__/rest-error-response.test.ts
+  s_1b3760c92ccdfb::t_b54ad38d585e12 14
+packages/@n8n/cli/docs/commands/package.md
+  s_1b3760c92ccdfb::t_bb3e1909956170 306,308-310,318-319,323,326,335,342,351,356-357
+  s_1b3760c92ccdfb::t_707da0190216b3 320-322
+  s_1b3760c92ccdfb::t_87af7afdbc910d 314-315,343-344,352-353
+  s_1b3760c92ccdfb::t_614fd89e4fa16b 368-370
+packages/cli/src/modules/n8n-packages/engine/__tests__/n8n-package-parser.preference.test.ts
+  s_1b3760c92ccdfb::t_0e8718840be3c5 49,75-82,84
+packages/cli/src/modules/n8n-packages/n8n-packages.types.ts
+  s_1b3760c92ccdfb::t_b54ad38d585e12 913
+  s_1b3760c92ccdfb::t_fbe39eee3d97c6 911
+packages/cli/src/modules/n8n-packages/entities/preference/preference.exporter.ts
+  s_1b3760c92ccdfb::t_fbe39eee3d97c6 60-61
+packages/@n8n/api-types/src/dto/packages/import-package-request.openapi.ts
+  s_1b3760c92ccdfb::t_62d84c27eef29c 6
+  s_1b3760c92ccdfb::t_bb3e1909956170 10
+  s_1b3760c92ccdfb::t_b602931516149e 272
+packages/cli/src/modules/n8n-packages/engine/import-result.ts
+  s_1b3760c92ccdfb::t_b54ad38d585e12 316-319
+packages/@n8n/cli/src/commands/package/export.ts
+  s_1b3760c92ccdfb::t_bb3e1909956170 47
+packages/@n8n/api-types/src/dto/packages/preference.schema.ts
+  s_1b3760c92ccdfb::t_fbe39eee3d97c6 9
+packages/@n8n/cli/src/__tests__/package-error.test.ts
+  s_1b3760c92ccdfb::t_70c49ccff8b37b 25-33
+  s_1b3760c92ccdfb::t_e5a8a21f8d6c11 9-11
+  s_1b3760c92ccdfb::t_b54ad38d585e12 20
+packages/@n8n/api-types/src/dto/packages/__tests__/import-result.dto.test.ts
+  s_1b3760c92ccdfb::t_bb3e1909956170 207,213,219
+  s_1b3760c92ccdfb::t_b54ad38d585e12 161,199
+packages/cli/src/public-api/v1/shared/spec/schemas/importResultDto.generated.yml
+  ai_agent 143-146,161,165-168
+packages/cli/src/modules/n8n-packages/entities/preference/preference.serializer.ts
+  s_1b3760c92ccdfb::t_fbe39eee3d97c6 15-16
+packages/cli/src/modules/n8n-packages/__tests__/preferences.integration.test.ts
+  s_1b3760c92ccdfb::t_b54ad38d585e12 410,511,621,654,752,965
+  s_1b3760c92ccdfb::t_fce5d14361d7ce 422-425
+  s_1b3760c92ccdfb::t_70c49ccff8b37b 433-439,445-454,456,464-475
+  s_1b3760c92ccdfb::t_0e8718840be3c5 396,398-409,411-418,420-421,427-432,476-488,490,492-510,512-550
+  s_1b3760c92ccdfb::t_73f55bb37fac48 265-279
+  s_1b3760c92ccdfb::t_812742dcd778de 419,426
+  s_1b3760c92ccdfb::t_e5a8a21f8d6c11 440-444,457-463
+  s_1b3760c92ccdfb::t_614fd89e4fa16b 455
+packages/cli/src/public-api/v1/handlers/n8n-packages/spec/paths/importPackageSelection.generated.yml
+  ai_agent 31,34,41,125-128,143,147-150,213-216,231,235-238,299-302,317,321-324
+packages/cli/src/modules/n8n-packages/entities/preference/preference.importer.ts
+  s_1b3760c92ccdfb::t_8378c1a498193f 155-164
+  s_1b3760c92ccdfb::t_fbe39eee3d97c6 1,23,46,68-69,102-105,116,181,184,197-202
+  s_1b3760c92ccdfb::t_812742dcd778de 9,154
+packages/@n8n/backend-services/src/services/ai-preference-changes.ts
+  s_1b3760c92ccdfb::t_8378c1a498193f 2,33-34
+  s_1b3760c92ccdfb::t_b54ad38d585e12 44
+  s_1b3760c92ccdfb::t_e5a8a21f8d6c11 46-50
+  s_1b3760c92ccdfb::t_fbe39eee3d97c6 6,8-9
+packages/@n8n/cli/README.md
+  s_1b3760c92ccdfb::t_bb3e1909956170 143-144
+packages/cli/src/modules/n8n-packages/engine/__tests__/preference-import.error.test.ts
+  s_1b3760c92ccdfb::t_b54ad38d585e12 11
+packages/@n8n/db/src/repositories/__tests__/ai-preference.repository.test.ts
+  s_1b3760c92ccdfb::t_e5a8a21f8d6c11 54-56
+  s_1b3760c92ccdfb::t_70c49ccff8b37b 66-80
+packages/cli/test/integration/public-api/n8n-packages-preferences.test.ts
+  s_1b3760c92ccdfb::t_62d84c27eef29c 33,63,145-150,153-155
+  s_1b3760c92ccdfb::t_73f55bb37fac48 69-86,97-112,114-144
+  s_1b3760c92ccdfb::t_b54ad38d585e12 113
+  s_1b3760c92ccdfb::t_e5a8a21f8d6c11 288-290
+packages/cli/src/modules/n8n-packages/engine/project-package-importer.ts
+  s_1b3760c92ccdfb::t_73f55bb37fac48 183-189
+packages/@n8n/cli/src/commands/package/import-selection.ts
+  s_1b3760c92ccdfb::t_73f55bb37fac48 34-35
+  s_1b3760c92ccdfb::t_26d50b971b78ad 22
+  s_1b3760c92ccdfb::t_62d84c27eef29c 29
+packages/@n8n/api-types/src/dto/packages/export-package-request.openapi.ts
+  s_1b3760c92ccdfb::t_62d84c27eef29c 6
+  s_1b3760c92ccdfb::t_b602931516149e 10
+packages/@n8n/cli/src/commands/package/package-error.ts
+  s_1b3760c92ccdfb::t_8378c1a498193f 191
+packages/cli/src/public-api/v1/handlers/n8n-packages/spec/paths/importPackage.generated.yml
+  ai_agent 20,41,44,251-254,269,273-276,339-342,357,361-364,425-428,443,447-450
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "8ebd460936709faf0ee604f07c8daa33b19a7fb3",
+  "prompts": {},
+  "sessions": {
+    "s_1b3760c92ccdfb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20df9-cb98-7aa1-a82b-883694996695",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Arvin Ansari <arvin.ansari@n8n.io>"
+    }
+  }
+}

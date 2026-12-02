@@ -1,0 +1,31 @@
+packages/modules/code-sandbox/backend/src/__tests__/code-sandbox-backend.test.ts
+  s_8dfd950a513d7a::t_05d0e71724ce4d 1,3-10,14-18,21-107,109-110
+packages/modules/code-sandbox/backend/src/code-sandbox-backend.ts
+  s_9310a9389401a6::t_1a35c0daeac115 1,8-38,43-55,61-72
+packages/modules/code-sandbox/backend/src/__tests__/code-sandbox.module.test.ts
+  ai_agent 10,24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "fd86fdec6241b90b2ca5eaa79eaa68c1b7716869",
+  "prompts": {},
+  "sessions": {
+    "s_8dfd950a513d7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "30466947-aeff-48e6-9020-0de824f91b19",
+        "model": "unknown"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    },
+    "s_9310a9389401a6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dcc1aea9-2012-4de2-b174-e1d04cd486a1",
+        "model": "unknown"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
