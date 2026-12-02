@@ -751,18 +751,36 @@ describe('every shape a gateway can answer with', () => {
 		it.each([
 			['the closing usage frame', USAGE, '1'],
 			['the closing usage frame, against a credential that is an ordinary word', USAGE, 'on'],
-			['the Azure content filter prologue', AZURE_PROLOGUE, 'safe'],
-			[
-				'the Azure prologue in its older spelling',
-				AZURE_PROLOGUE.replace('prompt_filter_results', 'prompt_annotations'),
-				'safe',
-			],
 			['the stream terminator', TERMINATOR, 'ON'],
 		])('hands back %s byte for byte', async (_name, frame, secret) => {
 			// Without this the row proves nothing: the filter has to have somewhere to land
 			expect(frame).toContain(secret);
 
 			expect(await throughWith(frame, [secret])).toBe(frame);
+		});
+
+		// The prologue is gateway metadata rather than the user's own content, so it is read as a
+		// refusal is: a credential echoed into it is taken out, and it stays JSON, which is what
+		// the byte filter could not manage. A credential that is not in it leaves it untouched.
+		it.each([
+			['the Azure content filter prologue', AZURE_PROLOGUE],
+			[
+				'the Azure prologue in its older spelling',
+				AZURE_PROLOGUE.replace('prompt_filter_results', 'prompt_annotations'),
+			],
+		])('leaves %s alone when the credential is not in it', async (_case, frame) => {
+			expect(await throughWith(frame, ['1'])).toBe(frame);
+		});
+
+		it.each([
+			['a value', 'safe'],
+			['a field name', 'hate'],
+		])('takes a credential out of the Azure prologue when it is %s', async (_case, secret) => {
+			const surfaced = await throughWith(AZURE_PROLOGUE, [secret]);
+
+			expect(AZURE_PROLOGUE).toContain(secret);
+			expect(surfaced).not.toContain(secret);
+			expect(() => JSON.parse(surfaced.slice('data: '.length).trim())).not.toThrow();
 		});
 
 		// None of the above may be reached by naming the shape. Every mark has to be there.
@@ -774,6 +792,11 @@ describe('every shape a gateway can answer with', () => {
 			[
 				'a chunk whose usage carries no total',
 				`{"object":"chat.completion.chunk","choices":[],"usage":{},"detail":"bad key ${KEY}"}`,
+			],
+			// Every mark of a closing usage frame, so only the `detail` guard refuses it
+			[
+				'a complete usage frame that also says why',
+				`{"object":"chat.completion.chunk","choices":[],"usage":{"total_tokens":18},"detail":"bad key ${KEY}"}`,
 			],
 			['a prologue with no filter report', `{"object":"","choices":[],"detail":"bad key ${KEY}"}`],
 			[

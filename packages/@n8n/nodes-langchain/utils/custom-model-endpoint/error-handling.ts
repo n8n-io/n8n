@@ -175,33 +175,6 @@ function isClosingUsageFrame(parsed: Record<string, unknown>): boolean {
 	);
 }
 
-/** Every field Azure puts in the chunk that reports its content filter, and no other. */
-const PROLOGUE_FIELDS = new Set([
-	'choices',
-	'created',
-	'id',
-	'model',
-	'object',
-	'prompt_annotations',
-	'prompt_filter_results',
-	'usage',
-]);
-
-/**
- * Azure reports its content filter in a leading chunk. Every mark a refusal could also carry
- * is free, so the test is what the chunk does NOT hold: a refusal says why somewhere, and
- * any field it says it in is a field this chunk never has. `prompt_annotations` is the
- * spelling Azure used before the rename, and its own samples still show it.
- */
-function isContentFilterPrologue(parsed: Record<string, unknown>): boolean {
-	return (
-		Array.isArray(parsed.choices) &&
-		parsed.choices.length === 0 &&
-		(Array.isArray(parsed.prompt_filter_results) || Array.isArray(parsed.prompt_annotations)) &&
-		Object.keys(parsed).every((field) => PROLOGUE_FIELDS.has(field))
-	);
-}
-
 /**
  * What this node reads as an answer, and nothing else.
  *
@@ -224,7 +197,6 @@ function isAnswer(parsed: unknown): boolean {
 		// No choices is what the client reports as an empty answer, so it is not one
 		(Array.isArray(parsed.choices) && parsed.choices.length > 0) ||
 		isClosingUsageFrame(parsed) ||
-		isContentFilterPrologue(parsed) ||
 		modelIdsIn(parsed) !== undefined ||
 		parsed.object === 'response' ||
 		Array.isArray(parsed.output) ||
