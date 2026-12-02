@@ -1616,6 +1616,17 @@ describe('V1WorkflowConverter', () => {
 				expect(() => converter.convert(dualRole)).toThrow(
 					'Node "Tool" is in the main flow and has a "ai_tool" connection. A node in the main flow cannot also be a sub-node.',
 				);
+
+				// Checked as a main-flow node, which refuses an error output that a sub-node may keep.
+				const withErrorOutput = workflow({
+					...dualRole,
+					nodes: dualRole.nodes.map((n) =>
+						n.name === 'Tool' ? { ...n, onError: 'continueErrorOutput' as const } : n,
+					),
+				});
+				expect(() => converter.convert(withErrorOutput)).toThrow(
+					'Node "Tool" uses onError=continueErrorOutput, which is not supported yet.',
+				);
 			});
 
 			it('rejects the Call n8n Workflow tool, also behind an approval node or in the main flow', () => {
