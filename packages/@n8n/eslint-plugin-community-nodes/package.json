@@ -39,7 +39,8 @@
     "fastest-levenshtein": "catalog:",
     "pluralize": "catalog:",
     "postcss": "^8.4.38",
-    "saxes": "^6.0.0"
+    "saxes": "^6.0.0",
+    "semver": "catalog:"
   },
   "devDependencies": {
     "@n8n/typescript-config": "workspace:*",
@@ -47,6 +48,7 @@
     "@types/node": "catalog:",
     "@types/culori": "^4.0.1",
     "@types/pluralize": "catalog:",
+    "@types/semver": "catalog:",
     "n8n-workflow": "workspace:*",
     "@typescript-eslint/rule-tester": "catalog:",
     "eslint-doc-generator": "^2.2.2",
