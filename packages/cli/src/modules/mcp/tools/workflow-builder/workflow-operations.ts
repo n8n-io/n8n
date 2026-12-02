@@ -814,7 +814,20 @@ const handleSetNodeParameter: OpHandler<'setNodeParameter'> = (op, ctx) => {
 	}
 
 	const params = (node.parameters ?? {}) as Record<string, unknown>;
-	const setError = setAtPointer(params, segments, op.value);
+	// Paths are relative to the node's parameters by default, but a caller may
+	// also pass an explicit `/parameters/...` pointer. Strip that leading
+	// segment so we write into the single existing parameters object instead
+	// of creating a second nested `parameters` key (which silently leaves the
+	// old value in effect).
+	let targetSegments = segments;
+	if (segments[0] === 'parameters') {
+		if (segments.length === 1) {
+			node.parameters = sanitizeUnsafeKeys(op.value) as INodeParameters;
+			return null;
+		}
+		targetSegments = segments.slice(1);
+	}
+	const setError = setAtPointer(params, targetSegments, sanitizeUnsafeKeys(op.value));
 	if (setError) {
 		return setError;
 	}
