@@ -15,10 +15,9 @@ export function useInstanceTypeAccess(kind: RestrictedTypeKind) {
 	const instancePolicy = useInstancePolicy();
 	const restrictReview = useRestrictReviewStore();
 
-	const { pending, start, settle } = usePendingTypeAccess({
-		accessVersion: () => instancePolicy.typeAccess[kind]?.version,
-		policyVersion: () => instancePolicy.policies[kind]?.version,
-	});
+	const { pending, start, settle } = usePendingTypeAccess(
+		() => instancePolicy.typeAccess[kind]?.version,
+	);
 
 	const types = computed<InstanceTypeAccessRow[]>(() =>
 		Array.from(instancePolicy.typeAccess[kind]?.types.values() ?? [], (type) => ({
@@ -48,7 +47,7 @@ export function useInstanceTypeAccess(kind: RestrictedTypeKind) {
 
 		const change = start(typeName, access);
 		const result = await instancePolicy.setAccess(kind, typeName, access);
-		settle([[typeName, change]], result.status === 'saved');
+		settle([[typeName, change]], result.status === 'saved' ? result.version : undefined);
 	}
 
 	/**
@@ -90,9 +89,8 @@ export function useInstanceTypeAccess(kind: RestrictedTypeKind) {
 
 		const changes = names.map((name): [string, PendingChange] => [name, start(name, access)]);
 		const result = await instancePolicy.setAccessMany(kind, names, access);
-		const saved = result.status === 'saved';
-		settle(changes, saved);
-		return saved;
+		settle(changes, result.status === 'saved' ? result.version : undefined);
+		return result.status === 'saved';
 	}
 
 	// One selection for each use of the composable, so a selection stays in its tab.

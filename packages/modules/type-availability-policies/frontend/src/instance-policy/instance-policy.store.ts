@@ -5,10 +5,7 @@ import { defineStore } from 'pinia';
 
 import { useTypeUsage } from './useTypeUsage';
 import type { CommunityNodeInfo } from '../policy-access/communityNode';
-import {
-	usePolicyAccessState,
-	type TypeAccessSnapshot,
-} from '../policy-access/policyAccessState';
+import { usePolicyAccessState, type TypeAccessSnapshot } from '../policy-access/policyAccessState';
 import {
 	fetchCredentialTypeUsage,
 	fetchInstancePolicy,
@@ -21,6 +18,7 @@ import {
 	INSTANCE_POLICY_STORE_ID,
 	type RestrictedTypeKind,
 } from '../type-availability-policies.constants';
+import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
 
 type TypeAccessEntry = InstanceTypeAccess & { community?: CommunityNodeInfo };
 
@@ -53,6 +51,7 @@ function toTypeAccess(response: InstanceTypeAccessResponse): TypeAccessSnapshot<
 
 export const useInstancePolicyStore = defineStore(INSTANCE_POLICY_STORE_ID, () => {
 	const rootStore = useRootStore();
+	const typeAvailabilityStore = useTypeAvailabilityPoliciesStore();
 
 	// The instance source: the three `/instance` calls. The state itself does not know the scope.
 	const state = usePolicyAccessState({
@@ -67,6 +66,10 @@ export const useInstancePolicyStore = defineStore(INSTANCE_POLICY_STORE_ID, () =
 					kind === 'node' ? { includeUninstalledCommunityTypes: true } : undefined,
 				),
 			),
+		// The availability store holds the instance answer too, so a new instance policy refreshes it.
+		onPolicyChanged: () => {
+			void typeAvailabilityStore.reload();
+		},
 		writeAccess: async (kind, changes, version) =>
 			await setInstanceTypeAccess(rootStore.restApiContext, kind, {
 				changes: [...changes],

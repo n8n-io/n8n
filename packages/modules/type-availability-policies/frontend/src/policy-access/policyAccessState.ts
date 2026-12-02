@@ -5,13 +5,12 @@ import { shallowReactive } from 'vue';
 
 import type { PolicyRuleWarnings } from '../type-availability-policies.api';
 import type { RestrictedTypeKind } from '../type-availability-policies.constants';
-import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
 
 type PolicyLoadState = 'idle' | 'loading' | 'loaded' | 'failed';
 
 export type PolicySaveResult =
 	/** `accessError` is set when the policy saved but the access of its types could not be read. */
-	| { status: 'saved'; warnings: PolicyRuleWarnings; accessError?: unknown }
+	| { status: 'saved'; version: number; warnings: PolicyRuleWarnings; accessError?: unknown }
 	/**
 	 * The state now holds the newer policy, and nothing was saved. `accessError` is set when the
 	 * access of its types could not be read.
@@ -57,6 +56,8 @@ export type PolicyAccessSource<P extends { version: number }, E extends { name: 
 		changes: readonly TypeAccessChange[],
 		version: number,
 	) => Promise<P & { warnings: PolicyRuleWarnings }>;
+	/** Runs when a read or a save brings a newer policy version of a scope than the state held. */
+	onPolicyChanged?: () => void;
 };
 
 const isConflict = (error: unknown) =>
@@ -69,8 +70,6 @@ const isConflict = (error: unknown) =>
 export function usePolicyAccessState<P extends { version: number }, E extends { name: string }>(
 	source: PolicyAccessSource<P, E>,
 ) {
-	const typeAvailabilityStore = useTypeAvailabilityPoliciesStore();
-
 	const policies: Record<RestrictedTypeKind, P | null> = shallowReactive({
 		node: null,
 		credential: null,
@@ -142,7 +141,7 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 		if (current && policy.version > current.version) {
 			// A new version may come from a fix to the policy documents, so the next save tries again.
 			notEditable[kind] = false;
-			void typeAvailabilityStore.reload();
+			source.onPolicyChanged?.();
 		}
 	}
 
@@ -235,7 +234,7 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 		try {
 			const result = await source.writeAccess(kind, changes, current.version);
 			accept(kind, result);
-			return { status: 'saved', warnings: result.warnings };
+			return { status: 'saved', version: result.version, warnings: result.warnings };
 		} catch (error) {
 			if (!isConflict(error)) return { status: 'failed', error };
 
