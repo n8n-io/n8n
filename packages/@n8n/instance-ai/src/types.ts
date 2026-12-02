@@ -1974,12 +1974,21 @@ export interface InstanceAiSkippedFiles {
 	files: InstanceAiSkippedFile[];
 }
 
+/** The workflow run that returned a binary. */
+export interface InstanceAiWorkflowFileSource {
+	workflowId: string;
+	/** The stored binaries that the run had read access to without an owner check. */
+	grantedBinaryIds?: string[];
+}
+
 /**
  * Stores a binary that a workflow run returned as a conversation file. Gives a
- * skipped file for a file over a cap, and `undefined` when storage fails.
+ * skipped file for a file over a cap, or for a binary that the run's workflow
+ * does not own and was not granted, and `undefined` when storage fails.
  */
 export type InstanceAiStoreWorkflowFile = (
 	binary: IBinaryData,
+	source: InstanceAiWorkflowFileSource,
 ) => Promise<InstanceAiConversationFile | InstanceAiSkippedFile | undefined>;
 
 // ── Context bundle ───────────────────────────────────────────────────────────

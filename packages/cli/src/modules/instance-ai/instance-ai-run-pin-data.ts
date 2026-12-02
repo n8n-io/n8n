@@ -1,6 +1,9 @@
 import { Container } from '@n8n/di';
 import { resolveSampleFileMarkers } from '@n8n/instance-ai';
+import { isRecord } from '@n8n/utils/is-record';
 import {
+	BINARY_IN_JSON_PROPERTY,
+	BINARY_MODE_COMBINED,
 	CHAT_TRIGGER_NODE_TYPE,
 	FORM_TRIGGER_NODE_TYPE,
 	type IBinaryKeyData,
@@ -11,6 +14,7 @@ import {
 	SCHEDULE_TRIGGER_NODE_TYPE,
 	WEBHOOK_NODE_TYPE,
 	type WorkflowExecutionMockDataSource,
+	type WorkflowSettingsBinaryMode,
 } from 'n8n-workflow';
 
 import { isExecutionIdV2 } from '@/executions/execution-id';
@@ -34,6 +38,8 @@ export function buildInstanceAiRunPinDataPlan(args: {
 	inputData?: Record<string, unknown>;
 	/** Binary data for the trigger item. With binary data, the trigger output is injected also without `inputData`. */
 	binary?: IBinaryKeyData;
+	/** The binary mode of the workflow. It decides where the trigger item carries `binary`. */
+	binaryMode?: WorkflowSettingsBinaryMode;
 	triggerNode?: INode;
 }): InstanceAiRunPinDataPlan {
 	const workflowPinData = args.workflowPinData;
@@ -58,7 +64,7 @@ export function buildInstanceAiRunPinDataPlan(args: {
 	if (inputData && args.triggerNode) {
 		const triggerPinData = getPinDataForTrigger(args.triggerNode, inputData);
 		const firstItem = triggerPinData[args.triggerNode.name]?.[0];
-		if (firstItem && args.binary) firstItem.binary = args.binary;
+		if (firstItem && args.binary) addTriggerBinary(firstItem, args.binary, args.binaryMode);
 		const runPinData = { ...basePinData, ...triggerPinData };
 		nonVerificationPinData = { ...nonVerificationPinData, ...triggerPinData };
 		const triggerItems = triggerPinData[args.triggerNode.name];
@@ -108,6 +114,27 @@ export function sdkPinDataToRuntime(pinData: Record<string, unknown[]> | undefin
 			items.map((item) => resolveSampleFileMarkers(item)),
 		]),
 	);
+}
+
+/**
+ * Give the trigger item its files where the workflow's nodes look for them.
+ * Pinned items skip the engine step that moves stored binaries into the JSON
+ * in combined binary mode, so do the same here.
+ */
+function addTriggerBinary(
+	item: IPinData[string][number],
+	binary: IBinaryKeyData,
+	binaryMode: WorkflowSettingsBinaryMode | undefined,
+) {
+	if (binaryMode !== BINARY_MODE_COMBINED) {
+		item.binary = binary;
+		return;
+	}
+	const existing = item.json[BINARY_IN_JSON_PROPERTY];
+	item.json[BINARY_IN_JSON_PROPERTY] = {
+		...(isRecord(existing) ? existing : {}),
+		...binary,
+	};
 }
 
 export async function pruneUnreachedVerificationPinData(args: {

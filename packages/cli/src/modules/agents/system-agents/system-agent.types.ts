@@ -103,11 +103,13 @@ interface SystemAgentTurnBase<TLease> {
 	/**
 	 * Store a binary that a workflow run returned as a file of this thread, in
 	 * the system chat of the user, the same as the workflow tools of project
-	 * agents. Gives a skipped file for a file over a cap, and `undefined` when
+	 * agents. Gives a skipped file for a file over a cap, or for a binary that
+	 * the run's workflow does not own and was not granted, and `undefined` when
 	 * storage fails.
 	 */
 	storeWorkflowFile(
 		binary: IBinaryData,
+		source: SystemAgentWorkflowFileSource,
 	): Promise<SystemAgentStoredFile | SystemAgentSkippedFile | undefined>;
 	/**
 	 * The sandbox files of project agents, for this turn. It is set only when
@@ -157,6 +159,13 @@ export type SystemAgentStoredFile = AgentToolOutputFile;
 
 /** A file that a system-agent turn did not store, with the reason. */
 export type SystemAgentSkippedFile = AgentToolSkippedFile;
+
+/** The workflow run that returned a binary. */
+export interface SystemAgentWorkflowFileSource {
+	workflowId: string;
+	/** The stored binaries that the run had read access to without an owner check. */
+	grantedBinaryIds?: string[];
+}
 
 /** A file of a system-agent thread, as `listFiles` gives it. */
 export interface SystemAgentListedFile extends SystemAgentStoredFile {

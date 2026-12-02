@@ -626,13 +626,17 @@ Default timeout: 5 minutes; max: 10 minutes. On timeout, execution is cancelled.
 
 **Files**: the Assistant on the Agents runtime sets `readBinary` and
 `storeWorkflowFile`, the same as the workflow tools of project Agents. Each
-file in `files` becomes a binary data entry of the trigger item. The entry
+file in `files` becomes a binary data entry of the trigger item, or an entry
+of `json._files` when the workflow uses the combined binary mode. The entry
 points to the stored bytes of the conversation file, so nothing is copied.
 With `files` and no `inputData`, the trigger output is still injected. A
 workflow without a trigger node cannot take files, so the run fails before it
-starts. After the run, the files of the last node are stored as conversation
-files with the `tool` source, one time for each binary and at most 10 for each
-run. A file of the conversation that the run passes on unchanged keeps its
+starts. After a successful run, the files of the declared main outputs of the
+node that ran last are stored as conversation files with the `tool` source,
+one time for each binary and at most 10 for each run. In the combined binary
+mode, the stored binaries in the item JSON count too. A run that waits or
+fails stores no files. Only a binary of the workflow that ran, or one granted
+to the run, is stored. A file of the conversation that the run passes on unchanged keeps its
 fileId and is not copied. A renamed or retyped file becomes a new file. The result lists the files in `files`, so the chat
 shows them. `skippedFiles.files` lists at most 10 files that were not stored, and
 `skippedFiles.total` counts all of them. A redacted execution stores no

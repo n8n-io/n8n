@@ -68,6 +68,7 @@ import type {
 	SystemAgentTurnOptions,
 	SystemAgentTurnOutcome,
 	SystemAgentUserStopScope,
+	SystemAgentWorkflowFileSource,
 	SystemAgentWorkspaceScope,
 	SuspendedToolCall,
 } from './system-agent.types';
@@ -740,7 +741,7 @@ export class SystemAgentExecutionService {
 						...this.turnStateOf(thread),
 						emitHostEvent: hostEvents.emit,
 						emitTransientHostEvent: hostEvents.emitTransient,
-						...this.threadFilesOf(thread, resourceId, user),
+						...this.threadFilesOf(thread, resourceId),
 						...(await this.sandboxFilesOf(thread, resourceId)),
 						executionId: admission.executionId,
 						message: payload.message,
@@ -839,7 +840,7 @@ export class SystemAgentExecutionService {
 					...this.turnStateOf(thread),
 					emitHostEvent: hostEvents.emit,
 					emitTransientHostEvent: hostEvents.emitTransient,
-					...this.threadFilesOf(thread, resourceId, params.user),
+					...this.threadFilesOf(thread, resourceId),
 					...(await this.sandboxFilesOf(thread, resourceId)),
 					runId,
 					toolCallId: pending.toolCallId,
@@ -1124,13 +1125,12 @@ export class SystemAgentExecutionService {
 	private threadFilesOf(
 		thread: AgentExecutionThread,
 		resourceId: string,
-		user: User,
 	): Pick<SystemAgentStartTurn, 'readFile' | 'readFileBinary' | 'storeWorkflowFile'> {
 		return {
 			readFile: async (fileId) => await this.readThreadFile(thread, resourceId, fileId),
 			readFileBinary: async (fileId) => await this.readThreadFileBinary(thread, resourceId, fileId),
-			storeWorkflowFile: async (binary) =>
-				await this.storeWorkflowFile(thread, resourceId, user, binary),
+			storeWorkflowFile: async (binary, source) =>
+				await this.storeWorkflowFile(thread, resourceId, binary, source),
 		};
 	}
 
@@ -1154,8 +1154,8 @@ export class SystemAgentExecutionService {
 	private async storeWorkflowFile(
 		thread: AgentExecutionThread,
 		resourceId: string,
-		user: User,
 		binary: IBinaryData,
+		source: SystemAgentWorkflowFileSource,
 	): Promise<SystemAgentStoredFile | SystemAgentSkippedFile | undefined> {
 		// A file of this thread proves access to its bytes.
 		const threadFile = binary.id
@@ -1183,15 +1183,22 @@ export class SystemAgentExecutionService {
 				};
 			}
 		} else if (binary.id) {
-			// Execution data can name any stored binary, for example in pinned data, so the
-			// id alone does not prove access. Check it as the binary data download route does.
-			if (!(await this.binaryDataAccess.hasReadAccess(user, binary.id))) {
-				this.logger.warn('Refused to store a workflow file that the user cannot read', {
+			// Execution data can name any stored binary, for example in a Code node, so the
+			// id alone does not prove access. Accept only a binary of the workflow that ran,
+			// or one granted to the run, as the workflow tools of project agents do.
+			try {
+				await this.binaryDataAccess.assertIsAllowed(
+					binary.id,
+					source.workflowId,
+					source.grantedBinaryIds,
+				);
+			} catch {
+				this.logger.warn('Refused to store a workflow file of another workflow', {
 					threadId: thread.id,
 				});
 				return {
 					fileName: binary.fileName ?? 'file',
-					reason: 'you do not have access to this file',
+					reason: 'the file does not belong to this workflow',
 				};
 			}
 		}

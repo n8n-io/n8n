@@ -711,9 +711,10 @@ describe('AssistantAgentProvider', () => {
 
 			const { storedFiles } = environment.context;
 			await expect(storedFiles?.readBinary?.('att-1')).resolves.toBe(binary);
-			await expect(storedFiles?.storeWorkflowFile?.(binary)).resolves.toBe(stored);
+			const source = { workflowId: 'wf-1' };
+			await expect(storedFiles?.storeWorkflowFile?.(binary, source)).resolves.toBe(stored);
 			expect(turn.readFileBinary).toHaveBeenCalledWith('att-1');
-			expect(turn.storeWorkflowFile).toHaveBeenCalledWith(binary);
+			expect(turn.storeWorkflowFile).toHaveBeenCalledWith(binary, source);
 		});
 
 		describe('storing a file of outputs/', () => {

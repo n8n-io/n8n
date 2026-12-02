@@ -124,7 +124,7 @@ function setup(
 	sandboxFiles.isEnabled.mockResolvedValue(false);
 	const fileBridge = mock<AgentFileBridge>();
 	const binaryDataAccess = mock<BinaryDataAccessService>();
-	binaryDataAccess.hasReadAccess.mockResolvedValue(false);
+	binaryDataAccess.assertIsAllowed.mockRejectedValue(new Error('not allowed'));
 	attachmentService.findSystemAgentThreadFileByBinary.mockResolvedValue(null);
 
 	const onChunk = vi.fn();
@@ -1114,14 +1114,17 @@ describe('SystemAgentExecutionService', () => {
 			describe('storing a workflow output file', () => {
 				const binary = { id: 'filesystem-v2:run/1', data: 'filesystem-v2', mimeType: 'image/png' };
 				const stored = { fileId: 'f-1', fileName: 'a.png', mimeType: 'image/png', sizeBytes: 3 };
+				const source = { workflowId: 'wf-1', grantedBinaryIds: ['filesystem-v2:granted'] };
 
-				it('stores a binary of an execution that the user can read in the system chat of the user', async () => {
+				it('stores a binary of the workflow that ran in the system chat of the user', async () => {
 					const { turn, fileBridge, binaryDataAccess } = await startTurnWithAttachment();
-					binaryDataAccess.hasReadAccess.mockResolvedValue(true);
+					binaryDataAccess.assertIsAllowed.mockResolvedValue();
 					fileBridge.adoptBinary.mockResolvedValue(stored);
 
-					await expect(turn.storeWorkflowFile(binary)).resolves.toBe(stored);
-					expect(binaryDataAccess.hasReadAccess).toHaveBeenCalledWith(user, binary.id);
+					await expect(turn.storeWorkflowFile(binary, source)).resolves.toBe(stored);
+					expect(binaryDataAccess.assertIsAllowed).toHaveBeenCalledWith(binary.id, 'wf-1', [
+						'filesystem-v2:granted',
+					]);
 					expect(fileBridge.adoptBinary).toHaveBeenCalledWith(binary, {
 						agentId: thread.agentId,
 						projectId: thread.projectId,
@@ -1144,7 +1147,7 @@ describe('SystemAgentExecutionService', () => {
 					attachmentService.findSystemAgentThreadFileByBinary.mockResolvedValue(threadFile);
 					attachmentService.hasStoredData.mockResolvedValue(true);
 
-					await expect(turn.storeWorkflowFile(passedOn)).resolves.toEqual({
+					await expect(turn.storeWorkflowFile(passedOn, source)).resolves.toEqual({
 						fileId: 'upload-1',
 						fileName: 'a.png',
 						mimeType: 'image/png',
@@ -1160,7 +1163,7 @@ describe('SystemAgentExecutionService', () => {
 							sources: ['system_chat', 'sandbox', 'tool'],
 						},
 					);
-					expect(binaryDataAccess.hasReadAccess).not.toHaveBeenCalled();
+					expect(binaryDataAccess.assertIsAllowed).not.toHaveBeenCalled();
 				});
 
 				it('stores a new file when a run renames or retypes a file of the thread', async () => {
@@ -1174,11 +1177,11 @@ describe('SystemAgentExecutionService', () => {
 						{ ...passedOn, fileName: 'b.png' },
 						{ ...passedOn, mimeType: 'image/jpeg' },
 					]) {
-						await expect(turn.storeWorkflowFile(changed)).resolves.toBe(stored);
+						await expect(turn.storeWorkflowFile(changed, source)).resolves.toBe(stored);
 						expect(fileBridge.adoptBinary).toHaveBeenLastCalledWith(changed, expect.anything());
 					}
 					// The file of the thread proves access to the bytes.
-					expect(binaryDataAccess.hasReadAccess).not.toHaveBeenCalled();
+					expect(binaryDataAccess.assertIsAllowed).not.toHaveBeenCalled();
 				});
 
 				it('skips a file of the thread whose bytes are gone', async () => {
@@ -1186,7 +1189,7 @@ describe('SystemAgentExecutionService', () => {
 					attachmentService.findSystemAgentThreadFileByBinary.mockResolvedValue(threadFile);
 					attachmentService.hasStoredData.mockResolvedValue(false);
 
-					await expect(turn.storeWorkflowFile(passedOn)).resolves.toEqual({
+					await expect(turn.storeWorkflowFile(passedOn, source)).resolves.toEqual({
 						fileName: 'a.png',
 						reason: 'the file is no longer stored',
 					});
@@ -1194,12 +1197,14 @@ describe('SystemAgentExecutionService', () => {
 					expect(fileBridge.adoptBinary).not.toHaveBeenCalled();
 				});
 
-				it('skips a binary that the user cannot read and that is not a file of the thread', async () => {
+				it('skips a binary of another workflow that is not a file of the thread', async () => {
 					const { turn, fileBridge } = await startTurnWithAttachment();
 
-					await expect(turn.storeWorkflowFile({ ...binary, fileName: 'a.png' })).resolves.toEqual({
+					await expect(
+						turn.storeWorkflowFile({ ...binary, fileName: 'a.png' }, source),
+					).resolves.toEqual({
 						fileName: 'a.png',
-						reason: 'you do not have access to this file',
+						reason: 'the file does not belong to this workflow',
 					});
 					expect(fileBridge.adoptBinary).not.toHaveBeenCalled();
 				});
@@ -1209,8 +1214,8 @@ describe('SystemAgentExecutionService', () => {
 					const inline = { data: 'aGk=', mimeType: 'text/plain' };
 					fileBridge.adoptBinary.mockResolvedValue(stored);
 
-					await expect(turn.storeWorkflowFile(inline)).resolves.toBe(stored);
-					expect(binaryDataAccess.hasReadAccess).not.toHaveBeenCalled();
+					await expect(turn.storeWorkflowFile(inline, source)).resolves.toBe(stored);
+					expect(binaryDataAccess.assertIsAllowed).not.toHaveBeenCalled();
 				});
 			});
 

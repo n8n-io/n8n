@@ -1,5 +1,15 @@
 import type { IExecutionResponse } from '@n8n/db';
-import type { IBinaryData, INodeExecutionData, IRunData } from 'n8n-workflow';
+import { mock } from 'vitest-mock-extended';
+import type {
+	ExecutionStatus,
+	IBinaryData,
+	INodeExecutionData,
+	INodeType,
+	INodeTypeDescription,
+	INodeTypes,
+	IRunData,
+	WorkflowSettingsBinaryMode,
+} from 'n8n-workflow';
 
 import {
 	MAX_RUN_OUTPUT_FILES,
@@ -11,25 +21,64 @@ function binary(id: string, fileName = `${id}.png`): IBinaryData {
 	return { id: `filesystem-v2:${id}`, data: 'filesystem-v2', mimeType: 'image/png', fileName };
 }
 
-function runOf(nodes: Record<string, INodeExecutionData[]>): IRunData {
+/** Each node gets one run. A node with many branches gives an array of branches. */
+function runOf(
+	nodes: Record<string, INodeExecutionData[] | { branches: INodeExecutionData[][] }>,
+): IRunData {
 	return Object.fromEntries(
 		Object.entries(nodes).map(([name, items]) => [
 			name,
-			[{ startTime: 0, executionTime: 0, executionIndex: 0, source: [], data: { main: [items] } }],
+			[
+				{
+					startTime: 0,
+					executionTime: 0,
+					executionIndex: 0,
+					source: [],
+					data: { main: Array.isArray(items) ? [items] : items.branches },
+				},
+			],
 		]),
 	);
 }
 
-function executionOf(runData: IRunData, redacted = false): IExecutionResponse {
+function executionOf(
+	runData: IRunData,
+	options: {
+		redacted?: boolean;
+		status?: ExecutionStatus;
+		lastNodeExecuted?: string;
+		binaryMode?: WorkflowSettingsBinaryMode;
+	} = {},
+): IExecutionResponse {
+	const nodeNames = Object.keys(runData);
 	return {
+		status: options.status ?? 'success',
+		workflowId: 'wf-1',
+		workflowData: {
+			nodes: nodeNames.map((name) => ({ name, type: `test.${name}`, typeVersion: 1 })),
+			settings: options.binaryMode ? { binaryMode: options.binaryMode } : {},
+		},
 		data: {
-			resultData: { runData },
-			...(redacted
+			resultData: { runData, lastNodeExecuted: options.lastNodeExecuted ?? nodeNames.at(-1) },
+			...(options.redacted
 				? { redactionInfo: { isRedacted: true, reason: 'policy', canReveal: false } }
 				: {}),
 		},
 	} as unknown as IExecutionResponse;
 }
+
+/** Node types with one main output, except the ones listed. */
+function nodeTypesWith(outputs: Record<string, INodeTypeDescription['outputs']> = {}): INodeTypes {
+	const nodeTypes = mock<INodeTypes>();
+	nodeTypes.getByNameAndVersion.mockImplementation((type) =>
+		mock<INodeType>({
+			description: { outputs: outputs[type.replace('test.', '')] ?? ['main'] },
+		}),
+	);
+	return nodeTypes;
+}
+
+const options = { nodeTypes: nodeTypesWith() };
 
 const storedFile = (b: IBinaryData) => ({
 	fileId: `file-${b.fileName}`,
@@ -52,7 +101,7 @@ describe('storeRunOutputFiles', () => {
 			}),
 		);
 
-		const result = await storeRunOutputFiles(execution, storeOutputFile);
+		const result = await storeRunOutputFiles(execution, storeOutputFile, options);
 
 		expect(storeOutputFile.mock.calls.map(([b]) => b.id)).toEqual([
 			'filesystem-v2:a',
@@ -68,7 +117,7 @@ describe('storeRunOutputFiles', () => {
 		}));
 		const execution = executionOf(runOf({ Resize: [{ json: {}, binary: { data: binary('a') } }] }));
 
-		await expect(storeRunOutputFiles(execution, storeOutputFile)).resolves.toEqual({
+		await expect(storeRunOutputFiles(execution, storeOutputFile, options)).resolves.toEqual({
 			skippedFiles: { total: 1, files: [{ fileName: 'a.png', reason: 'larger than 50 MB' }] },
 		});
 	});
@@ -80,7 +129,11 @@ describe('storeRunOutputFiles', () => {
 			binary: { data: binary(`f${index}`) },
 		}));
 
-		const result = await storeRunOutputFiles(executionOf(runOf({ Split: items })), storeOutputFile);
+		const result = await storeRunOutputFiles(
+			executionOf(runOf({ Split: items })),
+			storeOutputFile,
+			options,
+		);
 
 		expect(storeOutputFile).toHaveBeenCalledTimes(MAX_RUN_OUTPUT_FILES);
 		expect(result.files).toHaveLength(MAX_RUN_OUTPUT_FILES);
@@ -96,7 +149,11 @@ describe('storeRunOutputFiles', () => {
 			binary: { data: binary(`f${index}`) },
 		}));
 
-		const result = await storeRunOutputFiles(executionOf(runOf({ Split: items })), storeOutputFile);
+		const result = await storeRunOutputFiles(
+			executionOf(runOf({ Split: items })),
+			storeOutputFile,
+			options,
+		);
 
 		expect(result.files).toHaveLength(MAX_RUN_OUTPUT_FILES);
 		expect(result.skippedFiles?.files).toHaveLength(MAX_RUN_SKIPPED_FILES);
@@ -113,7 +170,11 @@ describe('storeRunOutputFiles', () => {
 			binary: { data: binary(`f${index}`) },
 		}));
 
-		const result = await storeRunOutputFiles(executionOf(runOf({ Split: items })), storeOutputFile);
+		const result = await storeRunOutputFiles(
+			executionOf(runOf({ Split: items })),
+			storeOutputFile,
+			options,
+		);
 
 		expect(result.skippedFiles?.files).toHaveLength(MAX_RUN_SKIPPED_FILES);
 		expect(result.skippedFiles?.total).toBe(MAX_RUN_SKIPPED_FILES + 1);
@@ -123,10 +184,129 @@ describe('storeRunOutputFiles', () => {
 		const storeOutputFile = vi.fn();
 		const execution = executionOf(
 			runOf({ Resize: [{ json: {}, binary: { data: binary('a') } }] }),
-			true,
+			{ redacted: true },
 		);
 
-		await expect(storeRunOutputFiles(execution, storeOutputFile)).resolves.toEqual({});
+		await expect(storeRunOutputFiles(execution, storeOutputFile, options)).resolves.toEqual({});
+		expect(storeOutputFile).not.toHaveBeenCalled();
+	});
+
+	it.each(['waiting', 'error', 'canceled'] as const)(
+		'stores nothing from a run with status %s',
+		async (status) => {
+			const storeOutputFile = vi.fn();
+			const execution = executionOf(
+				runOf({ Wait: [{ json: {}, binary: { data: binary('a') } }] }),
+				{ status },
+			);
+
+			await expect(storeRunOutputFiles(execution, storeOutputFile, options)).resolves.toEqual({});
+			expect(storeOutputFile).not.toHaveBeenCalled();
+		},
+	);
+
+	it('passes the workflow of the run and the granted binaries to the store', async () => {
+		const storeOutputFile = vi.fn(async (b: IBinaryData) => storedFile(b));
+		const execution = executionOf(runOf({ Resize: [{ json: {}, binary: { data: binary('a') } }] }));
+
+		await storeRunOutputFiles(execution, storeOutputFile, {
+			...options,
+			grantedBinaryIds: ['filesystem-v2:in'],
+		});
+
+		expect(storeOutputFile).toHaveBeenCalledWith(binary('a'), {
+			workflowId: 'wf-1',
+			grantedBinaryIds: ['filesystem-v2:in'],
+		});
+	});
+
+	it('stores the files of the node that ran last, not of the last node in the run data', async () => {
+		const storeOutputFile = vi.fn(async (b: IBinaryData) => storedFile(b));
+		// A loop ran Loop again after Process, so Loop ran last.
+		const execution = executionOf(
+			runOf({
+				Loop: [{ json: {}, binary: { data: binary('done') } }],
+				Process: [{ json: {}, binary: { data: binary('step') } }],
+			}),
+			{ lastNodeExecuted: 'Loop' },
+		);
+
+		const result = await storeRunOutputFiles(execution, storeOutputFile, options);
+
+		expect(result).toEqual({ files: [storedFile(binary('done'))] });
+	});
+
+	it('stores only the files of the declared outputs of the last node', async () => {
+		const storeOutputFile = vi.fn(async (b: IBinaryData) => storedFile(b));
+		// A Filter declares one output but records its discarded items as a second branch.
+		const execution = executionOf(
+			runOf({
+				Filter: {
+					branches: [
+						[{ json: {}, binary: { data: binary('kept') } }],
+						[{ json: {}, binary: { data: binary('discarded') } }],
+					],
+				},
+			}),
+		);
+
+		const result = await storeRunOutputFiles(execution, storeOutputFile, options);
+
+		expect(result).toEqual({ files: [storedFile(binary('kept'))] });
+	});
+
+	it('stores the files of every declared output, and of every branch of dynamic outputs', async () => {
+		const storeOutputFile = vi.fn(async (b: IBinaryData) => storedFile(b));
+		const branches = [
+			[{ json: {}, binary: { data: binary('true') } }],
+			[{ json: {}, binary: { data: binary('false') } }],
+		];
+
+		const declared = [
+			['main', 'main'],
+			'={{ $parameter.outputs }}',
+		] as INodeTypeDescription['outputs'][];
+		for (const outputs of declared) {
+			const result = await storeRunOutputFiles(
+				executionOf(runOf({ Branch: { branches } })),
+				storeOutputFile,
+				{ nodeTypes: nodeTypesWith({ Branch: outputs }) },
+			);
+
+			expect(result.files).toHaveLength(2);
+		}
+	});
+
+	it('reads the stored files in the JSON of an item in combined binary mode', async () => {
+		const storeOutputFile = vi.fn(async (b: IBinaryData) => storedFile(b));
+		const execution = executionOf(
+			runOf({
+				Convert: [
+					{
+						json: {
+							_files: { data: binary('a') },
+							nested: [{ report: binary('b') }],
+							// An inline value is any JSON that looks like a file.
+							inline: { data: 'aGk=', mimeType: 'text/plain' },
+						},
+					},
+				],
+			}),
+			{ binaryMode: 'combined' },
+		);
+
+		const result = await storeRunOutputFiles(execution, storeOutputFile, options);
+
+		expect(result).toEqual({ files: [storedFile(binary('a')), storedFile(binary('b'))] });
+	});
+
+	it('does not read files in the JSON of an item in separate binary mode', async () => {
+		const storeOutputFile = vi.fn();
+		const execution = executionOf(
+			runOf({ Convert: [{ json: { _files: { data: binary('a') } } }] }),
+		);
+
+		await expect(storeRunOutputFiles(execution, storeOutputFile, options)).resolves.toEqual({});
 		expect(storeOutputFile).not.toHaveBeenCalled();
 	});
 });

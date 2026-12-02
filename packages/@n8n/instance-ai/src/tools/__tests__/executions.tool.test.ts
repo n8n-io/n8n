@@ -1193,8 +1193,9 @@ describe('execution tools', () => {
 			const stored = { fileId: 'out-1', fileName: 'a.png', mimeType: 'image/png', sizeBytes: 3 };
 			storedFiles.storeWorkflowFile.mockResolvedValue(stored);
 			const { storeOutputFile } = vi.mocked(context.executionService.run).mock.calls[0][2] ?? {};
-			await expect(storeOutputFile?.(pngBinary)).resolves.toBe(stored);
-			expect(storedFiles.storeWorkflowFile).toHaveBeenCalledWith(pngBinary);
+			const source = { workflowId: 'wf-1' };
+			await expect(storeOutputFile?.(pngBinary, source)).resolves.toBe(stored);
+			expect(storedFiles.storeWorkflowFile).toHaveBeenCalledWith(pngBinary, source);
 		});
 
 		it.each(['__proto__', 'constructor', 'prototype'])(

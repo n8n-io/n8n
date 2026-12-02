@@ -6225,6 +6225,7 @@ describe('createExecutionAdapter run()', () => {
 					execution: makeExecution({
 						status: 'success',
 						runData: { 'Convert to File': [fileTask] },
+						lastNodeExecuted: 'Convert to File',
 					}),
 					allowSendingParameterValues,
 				},

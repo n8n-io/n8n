@@ -202,16 +202,19 @@ export class AgentFileBridge {
 
 	/** Read the size from the metadata, so the bytes are not loaded. An unknown size is not too large. */
 	private async isTooLarge(binary: IBinaryData): Promise<boolean> {
-		let size = binary.bytes;
-		if (size === undefined && binary.id) {
+		let size: number | undefined;
+		if (binary.id) {
+			// The item sets `bytes`, so it can be wrong. Storage knows the real size.
 			try {
 				size = (await this.binaryDataService.getMetadata(binary.id)).fileSize;
 			} catch {
-				// The size stays unknown, so the file is stored as before.
+				// Fall back to the item's size below.
 			}
+			size ??= binary.bytes;
+		} else {
+			// Without an ID the bytes are already in memory as base64.
+			size = Buffer.byteLength(binary.data, 'base64');
 		}
-		// Without an ID the bytes are already in memory as base64.
-		if (size === undefined && !binary.id) size = Buffer.byteLength(binary.data, 'base64');
 		const tooLarge = size !== undefined && size > this.attachmentService.maxGeneratedFileBytes;
 		if (tooLarge) {
 			this.logger.warn('Skipped an agent tool output file that is too large', {
