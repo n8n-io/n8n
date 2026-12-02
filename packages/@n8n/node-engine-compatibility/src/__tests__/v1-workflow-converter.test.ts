@@ -1396,6 +1396,67 @@ describe('V1WorkflowConverter', () => {
 			]);
 		});
 
+		it('drops a sub-node connection out of a node that is not in the workflow', () => {
+			// a stale connection keeps the name of a deleted node
+			const graph = converter.convert(
+				workflow({
+					nodes: [
+						trigger,
+						agent('agent-uuid', 'AI Agent', 200, 0),
+						subNode('model-uuid', 'Chat Model', MODEL, 100, 200),
+					],
+					connections: {
+						[trigger.name]: { main: [[main('AI Agent')]] },
+						'Chat Model': attachedTo('ai_languageModel', 'AI Agent'),
+						'Deleted Tool': attachedTo('ai_tool', 'AI Agent'),
+					},
+				}),
+			);
+
+			expect(graph.nodes.map(({ id }) => id)).toEqual(['trigger-uuid', 'agent-uuid', 'model-uuid']);
+			expect(graph.attachments).toEqual([
+				{ from: 'model-uuid', to: 'agent-uuid', kind: 'ai_languageModel', inputIndex: 0 },
+			]);
+		});
+
+		it('collects each sub-node of a cycle of sub-nodes once, and leaves the rejection to the engine', () => {
+			//                     ┌────────┐
+			// trigger ───────────►│AI Agent│
+			//                     └▲───────┘
+			//  Researcher ┄┄┄┄┄┄┄┄┄┘ ai_tool
+			//    ▲ ┆
+			//    ┆ └┄┄► Helper   ai_tool
+			//    └┄┄┄┄┄ Helper   ai_tool
+			const graph = converter.convert(
+				workflow({
+					nodes: [
+						trigger,
+						agent('agent-uuid', 'AI Agent', 200, 0),
+						subNode('researcher-uuid', 'Researcher', AGENT_TOOL, 200, 200),
+						subNode('helper-uuid', 'Helper', AGENT_TOOL, 200, 400),
+					],
+					connections: {
+						[trigger.name]: { main: [[main('AI Agent')]] },
+						Researcher: attachedTo('ai_tool', 'AI Agent', 'Helper'),
+						Helper: attachedTo('ai_tool', 'Researcher'),
+					},
+				}),
+			);
+
+			expect(graph.nodes.map(({ id }) => id)).toEqual([
+				'trigger-uuid',
+				'agent-uuid',
+				'researcher-uuid',
+				'helper-uuid',
+			]);
+			expect(graph.attachments).toEqual([
+				{ from: 'researcher-uuid', to: 'agent-uuid', kind: 'ai_tool', inputIndex: 0 },
+				{ from: 'researcher-uuid', to: 'helper-uuid', kind: 'ai_tool', inputIndex: 0 },
+				{ from: 'helper-uuid', to: 'researcher-uuid', kind: 'ai_tool', inputIndex: 0 },
+			]);
+			expect(() => validateExecutableGraph(graph)).toThrow('form a cycle of attachments');
+		});
+
 		it('keeps no sub-node of a disabled agent in the main flow', () => {
 			const graph = converter.convert(
 				workflow({
@@ -1514,7 +1575,7 @@ describe('V1WorkflowConverter', () => {
 				);
 			});
 
-			it('rejects the Call n8n Workflow tool, also behind an approval node', () => {
+			it('rejects the Call n8n Workflow tool, also behind an approval node or in the main flow', () => {
 				const toolWorkflow = (connections: IConnections) =>
 					workflow({
 						nodes: [
@@ -1538,6 +1599,7 @@ describe('V1WorkflowConverter', () => {
 						'Call Workflow': attachedTo('ai_tool', 'Approval'),
 						Approval: attachedTo('ai_tool', 'AI Agent'),
 					}),
+					toolWorkflow({ [trigger.name]: { main: [[main('AI Agent'), main('Call Workflow')]] } }),
 				]) {
 					expect(() => converter.convert(wf)).toThrow(UnsupportedWorkflowError);
 					expect(() => converter.convert(wf)).toThrow(
