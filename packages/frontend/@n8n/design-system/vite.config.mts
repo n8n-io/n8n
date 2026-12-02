@@ -146,9 +146,7 @@ export default mergeConfig(
 							processor: 'vue',
 							afterBuild: async () => {
 								const { checkDeclarations } = await import('./scripts/check-declarations');
-								checkDeclarations([
-									resolve(distDir, 'index.d.ts'),
-								]);
+								checkDeclarations([resolve(distDir, 'index.d.ts')]);
 							},
 						}),
 					]
