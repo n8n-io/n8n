@@ -93,6 +93,10 @@ function onUpdate(value: boolean | 'indeterminate') {
 		border: var(--border);
 		border-color: var(--border-color--strong);
 
+		&[aria-invalid='true'] {
+			border-color: var(--focus--border-color--danger);
+		}
+
 		&[data-disabled] {
 			border: var(--border);
 		}

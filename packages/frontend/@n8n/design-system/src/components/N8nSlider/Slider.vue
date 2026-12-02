@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, useCssModule, useId, useSlots, useTemplateRef } from 'vue';
+import { reactiveOmit, reactivePick } from '@vueuse/core';
+import { computed, ref, useAttrs, useCssModule, useId, useSlots, useTemplateRef } from 'vue';
 import N8nText from '../N8nText';
 
 import type { SliderEmits, SliderProps, SliderValue } from './Slider.types';
+
+defineOptions({ inheritAttrs: false });
 
 const props = withDefaults(defineProps<SliderProps>(), {
 	size: 'large',
@@ -20,6 +23,9 @@ const emit = defineEmits<SliderEmits>();
 const styles = useCssModule();
 const labelId = useId();
 const slots = useSlots();
+const attrs = useAttrs();
+const controlAttrs = reactivePick(attrs, 'id', 'aria-invalid', 'aria-describedby');
+const rootAttrs = reactiveOmit(attrs, 'id', 'aria-invalid', 'aria-describedby', 'aria-required');
 
 defineSlots<{
 	/** Replaces the visible label text. */
@@ -188,7 +194,7 @@ function handleDragEnd(event: PointerEvent) {
 </script>
 
 <template>
-	<div :class="[$style.wrapper, sizeClass]">
+	<div v-bind="rootAttrs" :class="[$style.wrapper, sizeClass]">
 		<div v-if="hasLabel() || !hideValue" :class="$style.header">
 			<N8nText
 				v-if="hasLabel()"
@@ -224,6 +230,7 @@ function handleDragEnd(event: PointerEvent) {
 		>
 			<div
 				ref="control"
+				v-bind="controlAttrs"
 				:class="$style.control"
 				role="slider"
 				:tabindex="disabled ? -1 : 0"
@@ -257,11 +264,6 @@ function handleDragEnd(event: PointerEvent) {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--4xs);
-
-	/** The root receives aria-invalid through attribute fallthrough. */
-	&[aria-invalid='true'] {
-		@include focus.invalid-focus-variables;
-	}
 }
 
 .header {
@@ -283,6 +285,11 @@ function handleDragEnd(event: PointerEvent) {
 	border: 1px solid var(--n8n-slider--background, var(--border-color));
 	background-color: var(--n8n-slider--background, var(--background--subtle));
 	overflow: hidden;
+
+	&:has(> [aria-invalid='true']) {
+		@include focus.invalid-focus-variables;
+		border-color: var(--focus--border-color--danger);
+	}
 
 	&:focus-within {
 		@include focus.focus-ring-with-border;

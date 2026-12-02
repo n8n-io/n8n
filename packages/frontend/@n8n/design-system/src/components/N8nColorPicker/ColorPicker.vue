@@ -1,6 +1,7 @@
 <script lang="ts" setup>
+import { reactiveOmit, reactivePick } from '@vueuse/core';
 import { ElColorPicker } from 'element-plus';
-import { computed, ref } from 'vue';
+import { computed, ref, useAttrs } from 'vue';
 
 import { uid } from '../../utils';
 import N8nInput from '../N8nInput';
@@ -17,7 +18,7 @@ export type ColorPickerProps = {
 	name?: string;
 };
 
-defineOptions({ name: 'N8nColorPicker' });
+defineOptions({ name: 'N8nColorPicker', inheritAttrs: false });
 const props = withDefaults(defineProps<ColorPickerProps>(), {
 	disabled: false,
 	size: 'large',
@@ -29,6 +30,17 @@ const props = withDefaults(defineProps<ColorPickerProps>(), {
 	showInput: true,
 	name: uid('color-picker'),
 });
+
+const fieldAttrKeys = [
+	'id',
+	'aria-labelledby',
+	'aria-invalid',
+	'aria-describedby',
+	'aria-required',
+] as const;
+const attrs = useAttrs();
+const fieldAttrs = reactivePick(attrs, ...fieldAttrKeys);
+const rootAttrs = reactiveOmit(attrs, ...fieldAttrKeys);
 
 const color = ref(props.modelValue);
 const colorPickerProps = computed(() => {
@@ -60,9 +72,10 @@ const onColorSelect = (value: string | null) => {
 </script>
 
 <template>
-	<span :class="['n8n-color-picker', $style.component]">
+	<span v-bind="rootAttrs" :class="['n8n-color-picker', $style.component]">
 		<ElColorPicker
 			v-bind="colorPickerProps"
+			:id="showInput ? undefined : fieldAttrs.id"
 			:model-value="modelValue"
 			:size="props.size"
 			@change="onChange"
@@ -71,6 +84,7 @@ const onColorSelect = (value: string | null) => {
 		/>
 		<N8nInput
 			v-if="showInput"
+			v-bind="fieldAttrs"
 			:class="$style.input"
 			:disabled="props.disabled"
 			:size="props.size"
@@ -83,16 +97,9 @@ const onColorSelect = (value: string | null) => {
 </template>
 
 <style lang="scss" module>
-@use '../../css/mixins/focus';
-
 .component {
 	display: inline-flex;
 	align-items: center;
-
-	/** The root receives aria-invalid through attribute fallthrough. The inner input inherits the ring color. */
-	&[aria-invalid='true'] {
-		@include focus.invalid-focus-variables;
-	}
 }
 
 .input {
