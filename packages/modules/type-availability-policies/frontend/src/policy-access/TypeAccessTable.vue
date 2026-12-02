@@ -223,7 +223,6 @@ const listedRows = computed(() =>
 		: searchedRows.value.filter((row) => row.community?.installed !== false),
 );
 
-
 const SOURCE_ORDER: SourceFilter[] = ['all', 'builtIn', 'community'];
 
 const SOURCE_LABEL_KEY: Record<Exclude<SourceFilter, 'all'>, BaseTextKey> = {
@@ -239,7 +238,8 @@ const filterOptions = computed<AccessFilter[]>(() => [
 ]);
 
 function filterLabel(filter: AccessFilter): string {
-	if (filter === 'all') return i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.filter.all');
+	if (filter === 'all')
+		return i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.filter.all');
 	if (filter === 'project' || filter === 'lockedByInstance') {
 		return i18n.baseText(SET_BY_FILTER_LABEL_KEY[filter]);
 	}

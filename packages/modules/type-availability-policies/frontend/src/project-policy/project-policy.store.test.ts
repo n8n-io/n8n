@@ -151,6 +151,21 @@ describe('useProjectPolicyStore', () => {
 			);
 		});
 
+		it.each([
+			['reloads the availability of the project that it saved', 'project-1', 1],
+			['leaves the availability of another project alone', 'project-2', 0],
+		])('%s', async (_name, availabilityProject, reloads) => {
+			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2, [DENY_SLACK]), warnings: [] });
+			const availability = useTypeAvailabilityPoliciesStore();
+			availability.requestedProjectId = availabilityProject;
+			const store = openStore();
+			await store.load(['node']);
+
+			await store.setAccess('node', DENY_SLACK_CHANGE);
+
+			expect(availability.reload).toHaveBeenCalledTimes(reloads);
+		});
+
 		it('refuses a change that delegates a type', async () => {
 			const store = openStore();
 			await store.load(['node']);

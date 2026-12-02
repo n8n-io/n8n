@@ -15,10 +15,7 @@ type ProjectTypeAccessRow = TypeAccessRow & { setBy: TypeAccessSetBy };
 export function useProjectTypeAccess(kind: RestrictedTypeKind) {
 	const store = useProjectPolicyStore();
 	const { loadAccess, setAccessMany } = usePolicyAccess(store, [kind]);
-	const { pending, start, settle } = usePendingTypeAccess({
-		accessVersion: () => store.typeAccess[kind]?.version,
-		policyVersion: () => store.policies[kind]?.version,
-	});
+	const { pending, start, settle } = usePendingTypeAccess(() => store.typeAccess[kind]?.version);
 
 	const types = computed<ProjectTypeAccessRow[]>(() =>
 		Array.from(store.typeAccess[kind]?.types.values() ?? [], (type) => {
@@ -65,9 +62,8 @@ export function useProjectTypeAccess(kind: RestrictedTypeKind) {
 
 		const changes = names.map((name): [string, PendingChange] => [name, start(name, access)]);
 		const result = await setAccessMany(kind, names, access === 'allow' ? 'inherit' : 'deny');
-		const saved = result.status === 'saved';
-		settle(changes, saved);
-		return saved;
+		settle(changes, result.status === 'saved' ? result.version : undefined);
+		return result.status === 'saved';
 	}
 
 	async function changeAccess(typeName: string, access: PolicyAction) {

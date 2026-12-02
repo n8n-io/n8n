@@ -15,6 +15,7 @@ import {
 	PROJECT_POLICY_STORE_ID,
 	type RestrictedTypeKind,
 } from '../type-availability-policies.constants';
+import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
 
 /** A project policy never delegates a type: no scope is narrower than a project. */
 function toProjectChanges(
@@ -29,6 +30,7 @@ function toProjectChanges(
 /** The policy and the access of the types of one team project, for the page that shows it. */
 export const useProjectPolicyStore = defineStore(PROJECT_POLICY_STORE_ID, () => {
 	const rootStore = useRootStore();
+	const typeAvailabilityStore = useTypeAvailabilityPoliciesStore();
 	const projectId = ref<string | null>(null);
 
 	function currentProjectId(): string {
@@ -48,6 +50,12 @@ export const useProjectPolicyStore = defineStore(PROJECT_POLICY_STORE_ID, () => 
 			);
 			// The write checks the version of the project policy, so that is the version of the access.
 			return toTypeAccessSnapshot(projectVersion, types);
+		},
+		// The availability store holds one project. It reloads only when that project is the one saved.
+		onPolicyChanged: () => {
+			if (typeAvailabilityStore.requestedProjectId === projectId.value) {
+				void typeAvailabilityStore.reload();
+			}
 		},
 		writeAccess: async (kind, changes, version) =>
 			await setProjectTypeAccess(rootStore.restApiContext, kind, currentProjectId(), {
