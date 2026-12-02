@@ -21,6 +21,7 @@ import {
 	diffLimitSettings,
 	findRemovedAssignments,
 	isAboveInstanceLimit,
+	isDefaultProjectLimitAboveInstanceLimit,
 	isSamePolicy,
 } from './execution-limit-rules';
 import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
@@ -108,7 +109,7 @@ export class ExecutionLimitsService {
 		return this.snapshot.read(projectId);
 	}
 
-	/** The period and the instance limit. */
+	/** The period, the instance limit and the default limit for new projects. */
 	async getSettings(): Promise<ExecutionLimitSettings> {
 		return await this.settingsStore.read({});
 	}
@@ -130,6 +131,7 @@ export class ExecutionLimitsService {
 	/**
 	 * Changes the given settings and keeps the others. A `null` maximum removes that limit.
 	 * An instance limit below the maximum of a policy is accepted. The policy stays as it is.
+	 * The default limit for new projects cannot be above the instance limit.
 	 */
 	async updateSettings(
 		changes: Partial<ExecutionLimitSettings>,
@@ -140,6 +142,11 @@ export class ExecutionLimitsService {
 			const merged = executionLimitSettingsSchema.safeParse({ ...current, ...changes });
 			if (!merged.success) {
 				throw BadRequestError.wrap('The execution limit settings are not valid', merged.error);
+			}
+			if (isDefaultProjectLimitAboveInstanceLimit(merged.data)) {
+				throw new BadRequestError(
+					'The default limit for new projects cannot be above the instance limit',
+				);
 			}
 
 			await this.settingsStore.write(merged.data, ctx);
@@ -368,27 +375,6 @@ export class ExecutionLimitsService {
 
 			return unaudited(undefined);
 		});
-	}
-
-	/** Gives a new team project the policy of the `newProjects` scope, if there is one. */
-	async assignNewProjectsPolicyTo(projectId: string): Promise<void> {
-		// Most instances have no scope policy, so they do not take the lock.
-		if ((await this.policyRepository.findScopePolicyId('newProjects', {})) === null) return;
-
-		await this.commit(
-			null,
-			undefined,
-			async (ctx) => {
-				const policyId = await this.policyRepository.findScopePolicyId('newProjects', ctx);
-				const before = await this.policyRepository.findProjectPolicies(ctx, [projectId]);
-				if (policyId === null || before.length > 0) return unaudited(undefined);
-
-				await this.policyRepository.replacePoliciesOfProjects(policyId, [projectId], ctx);
-
-				return unaudited(undefined);
-			},
-			[projectId],
-		);
 	}
 
 	/**

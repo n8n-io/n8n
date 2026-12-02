@@ -18,6 +18,7 @@ import { ExecutionUsageCache } from '../execution-usage-cache';
 import { ExecutionLimitsModule } from '../execution-limits.module';
 import { ExecutionLimitsService } from '../execution-limits.service';
 import { ExecutionLimitsSnapshot } from '../execution-limits-snapshot';
+import { ProjectExecutionLimit } from '../project-execution-limit.entity';
 
 const registeredCheckNames = () =>
 	Container.get(PolicyCheckMetadata)
@@ -82,54 +83,15 @@ describe('ExecutionLimitsModule', () => {
 	};
 
 	it.each([false, true])(
-		'registers both project hooks in one provider at boot when licensed is %s',
+		'registers the project delete hook at boot when licensed is %s',
 		async (licensed) => {
 			licenseState.isExecutionLimitsLicensed.mockReturnValue(licensed);
 
 			await new ExecutionLimitsModule().init();
 
-			expect(Object.keys(registeredProvider()).sort()).toEqual([
-				'afterTeamProjectCreated',
-				'beforeProjectDeleted',
-			]);
+			expect(Object.keys(registeredProvider())).toEqual(['beforeProjectDeleted']);
 		},
 	);
-
-	describe('project created hook', () => {
-		let service: ReturnType<typeof mockInstance<ExecutionLimitsService>>;
-
-		beforeEach(() => {
-			service = mockInstance(ExecutionLimitsService);
-		});
-
-		it('does not call the service when unlicensed at the call', async () => {
-			licenseState.isExecutionLimitsLicensed.mockReturnValue(false);
-			await new ExecutionLimitsModule().init();
-
-			await registeredProvider().afterTeamProjectCreated?.('project-1');
-
-			expect(service.assignNewProjectsPolicyTo).not.toHaveBeenCalled();
-		});
-
-		it('assigns the policy of the new projects group when licensed at the call', async () => {
-			licenseState.isExecutionLimitsLicensed.mockReturnValue(true);
-			await new ExecutionLimitsModule().init();
-
-			await registeredProvider().afterTeamProjectCreated?.('project-1');
-
-			expect(service.assignNewProjectsPolicyTo).toHaveBeenCalledExactlyOnceWith('project-1');
-		});
-
-		it('assigns the policy when the licence started after the boot', async () => {
-			licenseState.isExecutionLimitsLicensed.mockReturnValue(false);
-			await new ExecutionLimitsModule().init();
-			licenseState.isExecutionLimitsLicensed.mockReturnValue(true);
-
-			await registeredProvider().afterTeamProjectCreated?.('project-1');
-
-			expect(service.assignNewProjectsPolicyTo).toHaveBeenCalledExactlyOnceWith('project-1');
-		});
-	});
 
 	it('records the policy of a deleted project also when unlicensed', async () => {
 		licenseState.isExecutionLimitsLicensed.mockReturnValue(false);
@@ -183,10 +145,11 @@ describe('ExecutionLimitsModule', () => {
 		expect(onInitDone).toHaveBeenCalledTimes(1);
 	});
 
-	it('owns the policy entities, the two usage entities and the audit entity', async () => {
+	it('owns the project limit entity, the policy entities, the two usage entities and the audit entity', async () => {
 		const module = new ExecutionLimitsModule();
 
 		expect(await module.entities()).toEqual([
+			ProjectExecutionLimit,
 			ExecutionLimitPolicy,
 			ExecutionLimitPolicyAssignment,
 			ExecutionLimitPolicyScopeAssignment,
