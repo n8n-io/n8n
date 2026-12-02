@@ -128,6 +128,8 @@ export class ActiveWorkflowTriggers {
 			if (node) keptKeys.add(`node:${node.name}`);
 		}
 
+		// The refreshed data equals the database copy, so the refresh alone must not cause a save.
+		const wasChanged = shared.__dataChanged;
 		for (const key of Object.keys(shared)) {
 			if (!keptKeys.has(key)) delete shared[key];
 		}
@@ -138,6 +140,7 @@ export class ActiveWorkflowTriggers {
 					? ObservableObject.create(deepCopy(value as IDataObject), shared as IObservableObject)
 					: value;
 		}
+		shared.__dataChanged = wasChanged;
 
 		workflow.staticData = shared;
 	}

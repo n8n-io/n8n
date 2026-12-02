@@ -1399,6 +1399,26 @@ describe('ActiveWorkflowTriggers', () => {
 				expect(registered['node:A']).toEqual({ lastMessageUid: 201 });
 			});
 
+			it('does not mark the shared object as changed by the refresh alone', async () => {
+				const { registered, loaded } = await registerA({ global: { count: 1 } });
+				loaded.staticData = ObservableObject.create({ global: { count: 2 } });
+				registered.__dataChanged = false;
+
+				activeWorkflowTriggers.shareStaticData(loaded, new Set(['b']));
+
+				expect(registered.__dataChanged).toBe(false);
+			});
+
+			it('keeps a change of a registered trigger that is not saved yet', async () => {
+				const { registered, loaded } = await registerA({ 'node:A': { lastMessageUid: 201 } });
+				loaded.staticData = ObservableObject.create({});
+				(registered['node:A'] as IDataObject).lastMessageUid = 202;
+
+				activeWorkflowTriggers.shareStaticData(loaded, new Set(['b']));
+
+				expect(registered.__dataChanged).toBe(true);
+			});
+
 			it('marks the shared object as changed when a nested value of new node data changes', async () => {
 				const { registered, loaded } = await registerA({});
 				loaded.staticData = ObservableObject.create({ 'node:B': { cursor: 1 } });
