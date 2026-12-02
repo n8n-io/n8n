@@ -1,6 +1,6 @@
 import type { MigrationContext, ReversibleMigration } from '../migration-types';
 
-export class AddLeaseClaimColumns1795794900000 implements ReversibleMigration {
+export class AddLeaseClaimColumns1796202030266 implements ReversibleMigration {
 	async up({ escape, runQuery, isPostgres }: MigrationContext) {
 		const tableName = escape.tableName('lease');
 		const failedStartAttempts = escape.columnName('failedStartAttempts');
