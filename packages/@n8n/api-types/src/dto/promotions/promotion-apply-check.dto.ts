@@ -259,7 +259,7 @@ export const promotionBindingConflictSchema = z.discriminatedUnion('code', [
 	}),
 ]);
 
-export const promotionBindingWarningSchema = z.object({
+const promotionVariableShadowedWarningSchema = z.object({
 	kind: z.literal('variable'),
 	code: z.literal('variable-shadowed'),
 	name: z.string().min(1),
@@ -333,7 +333,7 @@ export const promotionMissingDependencySchema = z
 		}),
 		blocking: z.boolean().openapi({
 			description:
-				'Whether the operation stops on this dependency. When false, the operation continues without it.',
+				'Whether the dependency stops the operation. When false, the operation continues without it if the request has `confirmMissingDependencies: true`. Always false for a Promote.',
 		}),
 		condition: z.enum(['target-selected', 'target-not-selected']).optional().openapi({
 			description:
@@ -350,12 +350,17 @@ export const promotionDependencyWarningSchema = z
 		code: z.literal('missing-on-source'),
 		id: sourceId.optional(),
 		name: z.string(),
-		blocking: z.boolean().openapi({
-			description: 'Whether the operation stops on this reference.',
-		}),
 		consumers: consumersSchema,
 	})
 	.openapi('PromotionDependencyWarning');
+
+/** What an Apply reports without stopping. A `missing-on-source` warning needs no confirmation. */
+export const promotionApplyWarningSchema = z
+	.discriminatedUnion('code', [
+		promotionVariableShadowedWarningSchema,
+		promotionDependencyWarningSchema,
+	])
+	.openapi('PromotionApplyWarning');
 
 /**
  * What stops an Apply. Source IDs define creation scope.
@@ -378,7 +383,7 @@ export const promotionApplyCheckSchema = z
 		),
 		accessRequirements: z.array(promotionBindingAccessRequirementSchema),
 		conflicts: z.array(promotionBindingConflictSchema),
-		warnings: z.array(promotionBindingWarningSchema),
+		warnings: z.array(promotionApplyWarningSchema),
 		missingDependencies: z.array(promotionMissingDependencySchema).openapi({
 			description:
 				'Every credential, variable, sub-workflow and error workflow that the applied workflows use, and that is not usable on this instance after the Apply. ' +
@@ -418,3 +423,4 @@ export type PromotionMissingDependencyReason = z.infer<
 >;
 export type PromotionMissingDependency = z.infer<typeof promotionMissingDependencySchema>;
 export type PromotionDependencyWarning = z.infer<typeof promotionDependencyWarningSchema>;
+export type PromotionApplyWarning = z.infer<typeof promotionApplyWarningSchema>;
