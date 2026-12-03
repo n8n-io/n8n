@@ -39,7 +39,10 @@ describe('RedisClientService', () => {
 					db: 0,
 					timeoutThreshold: 10000,
 					clusterNodes: '',
-					keepAlive: undefined,
+					dualStack: false,
+					keepAlive: false,
+					tls: false,
+					reconnectOnFailover: false,
 				},
 			},
 		},
@@ -49,6 +52,10 @@ describe('RedisClientService', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+		globalConfig.queue.bull.redis.dualStack = false;
+		globalConfig.queue.bull.redis.keepAlive = false;
+		globalConfig.queue.bull.redis.tls = false;
+		globalConfig.queue.bull.redis.reconnectOnFailover = false;
 	});
 
 	it('should create client with basic options', () => {
@@ -60,13 +67,28 @@ describe('RedisClientService', () => {
 				host: 'localhost',
 				port: 6379,
 				db: 0,
+				family: 4,
+				keepAlive: 0,
 				enableReadyCheck: false,
 				maxRetriesPerRequest: null,
 			}),
 		);
 
 		const callArgs = mockedRedis.mock.calls[0][0];
-		expect(callArgs).not.toHaveProperty('keepAlive');
+		expect(callArgs).not.toHaveProperty('keepAliveInterval');
+	});
+
+	it('should set family to 0 when dualStack is enabled', () => {
+		globalConfig.queue.bull.redis.dualStack = true;
+
+		const service = new RedisClientService(logger, globalConfig);
+		service.createClient({ type: 'client(bull)' });
+
+		expect(Redis).toHaveBeenCalledWith(
+			expect.objectContaining({
+				family: 0,
+			}),
+		);
 	});
 
 	it('should set tls options with servername when tls and serverName are configured', () => {
