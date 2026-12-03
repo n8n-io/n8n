@@ -1,4 +1,10 @@
-import type { AgentMessage, JSONObject, SideCallUsageReport, TokenUsage } from '@n8n/agents';
+import {
+	isCancellation,
+	type AgentMessage,
+	type JSONObject,
+	type SideCallUsageReport,
+	type TokenUsage,
+} from '@n8n/agents';
 import {
 	ASSISTANT_RUN_EVENT,
 	ASSISTANT_WORKFLOWS_ARCHIVED_EVENT,
@@ -33,6 +39,7 @@ import {
 import { buildResumeData, toConfirmationData } from '@n8n/instance-ai/confirmation-payload';
 import { hasGlobalScope } from '@n8n/permissions';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
+import { isRecord } from '@n8n/utils/is-record';
 import { nanoid } from 'nanoid';
 
 import type {
@@ -56,6 +63,11 @@ import {
 	readAssistantConfirmationPayload,
 	trackBuilderAskedForInput,
 } from '../builder-input-telemetry';
+import {
+	AssistantUsageService,
+	type AssistantUsageScope,
+	type AssistantUserAction,
+} from '../assistant-usage/assistant-usage.service';
 import { InstanceAiCreditService } from '../instance-ai-credit.service';
 import { InstanceAiErrorReporterService } from '../instance-ai-error-reporter.service';
 import { InstanceAiAdapterService } from '../instance-ai.adapter.service';
@@ -126,10 +138,9 @@ type FormattedTurnError = NonNullable<
 	Awaited<ReturnType<NonNullable<SystemAgentTurnHandle['formatError']>>>
 >;
 
-/** The resource attachments that reach the agent. Node attachments need their gate. */
+/** The resource attachments that reach the agent. */
 function contextAttachmentsOf(
 	attachments: InstanceAiAttachment[] | undefined,
-	nodeContextEnabled: boolean,
 ): InstanceAiResourceAttachment[] {
 	return (attachments ?? []).filter(
 		(
@@ -142,7 +153,7 @@ function contextAttachmentsOf(
 			attachment.type === 'workflow' ||
 			attachment.type === 'agent' ||
 			attachment.type === 'element' ||
-			(attachment.type === 'nodes' && nodeContextEnabled),
+			attachment.type === 'nodes',
 	);
 }
 
@@ -193,6 +204,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		private readonly telemetry: TelemetryProxy,
 		private readonly runDebug: AssistantRunDebugService,
 		private readonly turnEvents: SystemAgentTurnEventsService,
+		private readonly usageService: AssistantUsageService,
 	) {
 		this.logger = logger.scoped('instance-ai');
 		this.aiConfig = globalConfig.ai;
@@ -301,10 +313,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		try {
 			const experimentGates = await this.adapterService.resolveExperimentGates(user);
 			const turnFiles = turn.type === 'start' ? turn.attachments : [];
-			const contextAttachments = contextAttachmentsOf(
-				request.attachments,
-				experimentGates.nodeContextEnabled,
-			);
+			const contextAttachments = contextAttachmentsOf(request.attachments);
 			// One token manager backs the run and its trace.
 			const proxyRunConfig = await this.turnEnvironment.createProxyRunConfig(user);
 			trace = await this.tracer.startForTurn(turn, {
@@ -354,6 +363,11 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 	): Promise<SystemAgentTurnHandle> {
 		const { user, thread } = turn;
 		const { runId, request } = options;
+		const usageScope = toUsageScope(turn);
+		const userAction = userActionOf(turn);
+		// Recorded when the turn starts, so a long turn or a restart does not move or lose it.
+		// Not awaited: the record must not delay the turn.
+		if (userAction) void this.usageService.recordAction(usageScope, userAction);
 		const { trace, errorReporting, experimentGates, contextAttachments, proxyRunConfig } = setup;
 		// The editor events of the turn carry the run id of the backend events.
 		turn.emitTransientHostEvent(ASSISTANT_RUN_EVENT, { runId });
@@ -529,6 +543,10 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				contextTurn.observeChunk(chunk);
 				if (chunk.type === 'error') streamErrors.add(chunk.error);
 				if (chunk.type === 'text-delta') replyText += chunk.delta;
+				// A message that the user sends while the turn runs joins the turn.
+				if (chunk.type === 'message-steered') {
+					void this.usageService.recordAction(usageScope, { type: 'message-sent' });
+				}
 				if (chunk.type === 'tool-call-suspended') {
 					setupRoute.observeSuspension(chunk.toolName, chunk.suspendPayload);
 					this.trackAskedForInput(
@@ -572,6 +590,12 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 					});
 					await this.claimTurnUsage(user, thread.id, runId, outcome, usage);
 					await this.settleContextTurn(turn, runId, outcome, contextTurn, usage?.usage);
+					if (usage) {
+						void this.usageService.recordTokens(
+							usageScope,
+							tokenUsageToBuilderUsageItems(usage.model, usage.usage),
+						);
+					}
 					// Before the card resumes, so that the resumed turn does not route setup again.
 					await setupRoute.markSuspendedSetupsRouted();
 					// A suspended turn can still be building the workflows it marked.
@@ -603,8 +627,15 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 					this.errorReporter.endRun(runId, errorReporting);
 				}
 			},
-			onSideCallUsage: async (report) =>
-				await this.claimSideCallUsage(user, thread.id, runId, report),
+			onSideCallUsage: async (report) => {
+				// The memory options record and claim these through `onTaskUsage`, which reports each call again here.
+				if (MEMORY_OPTION_CLAIMED_TASKS.has(report.task)) return;
+				void this.usageService.recordTokens(
+					usageScope,
+					tokenUsageToBuilderUsageItems(report.model, report.usage),
+				);
+				await this.claimSideCallUsage(user, thread.id, runId, report);
+			},
 			formatError: async (error) => toFormattedTurnError(await shownErrorOf(error)),
 		};
 	}
@@ -794,6 +825,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			trace ? (event) => trace.observeEvent(event) : undefined,
 		);
 		let earlierSetupItems: Promise<unknown[]> | undefined;
+		const usageScope = toUsageScope(turn);
 		return {
 			memory: turn.memory,
 			resourceId: turn.resourceId,
@@ -819,6 +851,13 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 						error: getErrorMessage(error),
 					});
 				}
+				void this.usageService.recordArtifact(usageScope, artifact);
+			},
+			recordModelUsage: (usage) => {
+				void this.usageService.recordTokens(usageScope, usage);
+			},
+			recordAutoApproval: (approval) => {
+				void this.usageService.recordAutoApproval(usageScope, approval);
 			},
 			recordWorkflowCodeSnapshot: this.runDebug.workflowCodeRecorderForTurn({
 				runId: options.runId,
@@ -1075,8 +1114,6 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		runId: string,
 		report: SideCallUsageReport,
 	): Promise<void> {
-		// The memory options claim these through `onTaskUsage`, which reports each call again here.
-		if (MEMORY_OPTION_CLAIMED_TASKS.has(report.task)) return;
 		await this.creditService.claimSideCallUsage(
 			user,
 			threadId,
@@ -1086,7 +1123,28 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 	}
 }
 
-/** Side calls that the memory options of the agent factory already claim. */
+/** The user, thread and working project that the usage records of a turn name. */
+function toUsageScope(turn: SystemAgentTurn<AssistantSandboxLease>): AssistantUsageScope {
+	return { userId: turn.user.id, threadId: turn.thread.id, projectId: turn.thread.projectId };
+}
+
+/**
+ * What the user did to start the turn: a start sends a message, and a resume
+ * answers a card. A message that the user types while a card waits cancels the
+ * card, and counts as a message.
+ */
+function userActionOf(turn: SystemAgentTurn<AssistantSandboxLease>): AssistantUserAction | null {
+	if (turn.type === 'start' || isCancellation(turn.resumeData)) return { type: 'message-sent' };
+	const card = turn.openSuspensions.find(({ toolCallId }) => toolCallId === turn.toolCallId);
+	const { resumeData } = turn;
+	if (!card || !isRecord(resumeData) || typeof resumeData.approved !== 'boolean') return null;
+	return {
+		type: 'card-answered',
+		data: { toolName: card.toolName, approved: resumeData.approved },
+	};
+}
+
+/** Side calls that the memory options of the agent factory already record and claim. */
 const MEMORY_OPTION_CLAIMED_TASKS: ReadonlySet<SideCallUsageReport['task']> = new Set([
 	'observer',
 	'reflector',
