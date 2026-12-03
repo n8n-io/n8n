@@ -2313,6 +2313,34 @@ describe('InstanceAiSettingsService', () => {
 			expect((await service.getAdminSettings()).modelEnvConfigured).toBe(true);
 		});
 
+		it('reports google-vertex as env-configured only when project id and service-account credentials are present', async () => {
+			globalConfig.instanceAi.model = 'google-vertex/gemini-3-flash-preview';
+			expect((await service.getAdminSettings()).modelEnvConfigured).toBe(false);
+
+			// Leftover generic API key or model URL must not mark incomplete Vertex credentials ready.
+			globalConfig.instanceAi.modelApiKey = 'stale-key';
+			globalConfig.instanceAi.modelUrl = 'https://stale.example.com/v1';
+			const incompleteWithLeftovers = await service.getAdminSettings();
+			expect(incompleteWithLeftovers.modelEnvConfigured).toBe(false);
+			expect(incompleteWithLeftovers.envManaged.model.provider).toBe(false);
+			globalConfig.instanceAi.modelApiKey = '';
+			globalConfig.instanceAi.modelUrl = '';
+
+			globalConfig.instanceAi.vertexProjectId = 'from-env';
+			expect((await service.getAdminSettings()).modelEnvConfigured).toBe(false);
+
+			globalConfig.instanceAi.vertexServiceAccountJson =
+				'{"client_email":"svc@example.com","private_key":"k"}';
+			expect((await service.getAdminSettings()).modelEnvConfigured).toBe(true);
+
+			globalConfig.instanceAi.vertexProjectId = '';
+			expect((await service.getAdminSettings()).modelEnvConfigured).toBe(false);
+
+			globalConfig.instanceAi.vertexServiceAccountJson =
+				'{"project_id":"from-json","client_email":"svc@example.com","private_key":"k"}';
+			expect((await service.getAdminSettings()).modelEnvConfigured).toBe(true);
+		});
+
 		it('reports environment configuration for the selected sandbox provider', async () => {
 			globalConfig.instanceAi.sandboxProvider = 'daytona';
 			globalConfig.instanceAi.daytonaApiKey = 'dtn-key';
@@ -2444,6 +2472,25 @@ describe('InstanceAiSettingsService', () => {
 					id: 'google-vertex-anthropic/replacement',
 					project: 'acme',
 					location: 'us-east5',
+				},
+			],
+			[
+				{
+					kind: 'google-vertex',
+					id: 'google-vertex/original',
+					project: 'acme',
+					location: 'global',
+					clientEmail: 'svc@acme.iam.gserviceaccount.com',
+					privateKey: 'private-key',
+				},
+				'replacement',
+				{
+					kind: 'google-vertex',
+					id: 'google-vertex/replacement',
+					project: 'acme',
+					location: 'global',
+					clientEmail: 'svc@acme.iam.gserviceaccount.com',
+					privateKey: 'private-key',
 				},
 			],
 		] as const)(
@@ -2579,6 +2626,89 @@ describe('InstanceAiSettingsService', () => {
 			await expect(service.resolveModelConfig(mock<User>())).resolves.toMatchObject({
 				location: 'us-east5',
 			});
+		});
+
+		it('builds google-vertex configs from Vertex environment variables', async () => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+			vi.stubEnv('N8N_INSTANCE_AI_MODEL', 'google-vertex/gemini-3-flash-preview');
+			Object.assign(globalConfig.instanceAi, {
+				model: 'google-vertex/gemini-3-flash-preview',
+				modelUrl: '',
+				modelApiKey: '',
+				vertexProjectId: 'instance-ai-494613',
+				vertexLocation: 'global',
+				vertexServiceAccountJson: '{"client_email":"svc@example.com","private_key":"k"}',
+			});
+
+			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+				kind: 'google-vertex',
+				id: 'google-vertex/gemini-3-flash-preview',
+				project: 'instance-ai-494613',
+				location: 'global',
+				clientEmail: 'svc@example.com',
+				privateKey: 'k',
+			});
+		});
+
+		it('derives the google-vertex project from service-account JSON when env project is unset', async () => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+			vi.stubEnv('N8N_INSTANCE_AI_MODEL', 'google-vertex/claude-opus-5-5');
+			Object.assign(globalConfig.instanceAi, {
+				model: 'google-vertex/claude-opus-5-5',
+				modelUrl: '',
+				modelApiKey: '',
+				vertexProjectId: '',
+				vertexLocation: '',
+				vertexServiceAccountJson:
+					'{"project_id":"from-json","client_email":"svc@example.com","private_key":"k"}',
+			});
+
+			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+				kind: 'google-vertex',
+				id: 'google-vertex/claude-opus-5-5',
+				project: 'from-json',
+				location: 'global',
+				clientEmail: 'svc@example.com',
+				privateKey: 'k',
+			});
+		});
+
+		it('logs a warning when google-vertex service-account JSON cannot be parsed', async () => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+			vi.stubEnv('N8N_INSTANCE_AI_MODEL', 'google-vertex/gemini-3-flash-preview');
+			Object.assign(globalConfig.instanceAi, {
+				model: 'google-vertex/gemini-3-flash-preview',
+				modelUrl: '',
+				modelApiKey: '',
+				vertexProjectId: 'instance-ai-494613',
+				vertexLocation: 'global',
+				vertexServiceAccountJson: '{"client_email":"svc@example.com","private_key":"line1\nline2"}',
+			});
+
+			await service.resolveModelConfig(mock<User>());
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				expect.stringContaining('N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON'),
+			);
+		});
+
+		it('logs a warning when google-vertex service-account JSON is missing required fields', async () => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+			vi.stubEnv('N8N_INSTANCE_AI_MODEL', 'google-vertex/gemini-3-flash-preview');
+			Object.assign(globalConfig.instanceAi, {
+				model: 'google-vertex/gemini-3-flash-preview',
+				modelUrl: '',
+				modelApiKey: '',
+				vertexProjectId: 'instance-ai-494613',
+				vertexLocation: 'global',
+				vertexServiceAccountJson: '{"project_id":"instance-ai-494613"}',
+			});
+
+			await service.resolveModelConfig(mock<User>());
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				expect.stringContaining('missing client_email or private_key'),
+			);
 		});
 	});
 

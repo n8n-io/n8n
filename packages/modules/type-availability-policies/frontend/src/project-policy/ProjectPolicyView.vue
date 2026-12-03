@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nActionToggle, N8nSettingsLayout, N8nSettingsPageHeader } from '@n8n/design-system';
+import {
+	N8nActionToggle,
+	N8nBadge,
+	N8nSegmentControl,
+	N8nSettingsLayout,
+	N8nSettingsPageHeader,
+} from '@n8n/design-system';
 import { useMessage } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
@@ -9,14 +15,22 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
+import ProjectTypesTab from './ProjectTypesTab.vue';
+import { useProjectPolicyStore } from './project-policy.store';
 import { usePolicyAdminAccess } from '../composables/usePolicyAdminAccess';
 import { useProjectPolicies } from '../composables/useProjectPolicies';
+import { usePolicyAccess } from '../policy-access/usePolicyAccess';
 import {
 	deleteProjectPolicy,
 	fetchProjectPolicyByKind,
 	type ProjectPolicyByKind,
 } from '../type-availability-policies.api';
-import { POLICIES_LANDING_VIEW } from '../type-availability-policies.constants';
+import {
+	POLICIES_LANDING_VIEW,
+	POLICY_KINDS,
+	POLICY_TAB_LABEL_KEY,
+	type RestrictedTypeKind,
+} from '../type-availability-policies.constants';
 
 const i18n = useI18n();
 const route = useRoute();
@@ -25,10 +39,15 @@ const documentTitle = useDocumentTitle();
 const toast = useToast();
 const message = useMessage();
 const rootStore = useRootStore();
-const { entryRouteName } = usePolicyAdminAccess();
+const { manageableKinds, entryRouteName } = usePolicyAdminAccess();
 const { projects, load } = useProjectPolicies();
+const store = useProjectPolicyStore();
+const { load: loadPolicy } = usePolicyAccess(store, POLICY_KINDS);
 
-const projectId = computed(() => String(route.params.teamProjectId));
+const projectId = computed(() => {
+	const { teamProjectId } = route.params;
+	return typeof teamProjectId === 'string' ? teamProjectId : '';
+});
 
 const project = computed(() =>
 	projects.value?.find((candidate) => candidate.projectId === projectId.value),
@@ -65,6 +84,24 @@ watch(title, (value) => {
 	if (value) documentTitle.set(value);
 });
 
+const tabOptions = computed(() =>
+	manageableKinds.value.map((kind) => ({
+		value: kind,
+		label: i18n.baseText(POLICY_TAB_LABEL_KEY[kind]),
+	})),
+);
+
+// The tab lives in the query so that a link can open the Credentials tab directly.
+const activeTab = computed<RestrictedTypeKind | undefined>({
+	get: () => {
+		const requested = route.query.tab;
+		return manageableKinds.value.find((kind) => kind === requested) ?? manageableKinds.value[0];
+	},
+	set: (tab) => {
+		void router.replace({ query: { ...route.query, tab } });
+	},
+});
+
 async function loadPolicies() {
 	const readProjectId = projectId.value;
 	try {
@@ -77,15 +114,31 @@ async function loadPolicies() {
 	}
 }
 
+function openProject() {
+	store.open(projectId.value);
+	void loadPolicy();
+	void loadPolicies();
+	void store.loadUsage(manageableKinds.value);
+}
+
 // The router reuses this view when only the project in the URL changes.
 watch(projectId, () => {
 	policies.value = null;
-	void loadPolicies();
+	if (entryRouteName.value === POLICIES_LANDING_VIEW) openProject();
 });
 
 function openLandingPage() {
 	void router.push({ name: POLICIES_LANDING_VIEW });
 }
+
+// A link to a project that the list does not have goes back to the list. A watcher stops with the
+// page, so a list that arrives after the admin left does not navigate again.
+watch(
+	() => projects.value !== null && !project.value,
+	(unknown) => {
+		if (unknown) openLandingPage();
+	},
+);
 
 /**
  * A request that ends after the page moved to another project does not act on the page. An admin
@@ -151,6 +204,7 @@ function onDeleteError(error: unknown, deletedProjectId: string) {
 		if (!isStillOn(deletedProjectId)) return;
 		policies.value = null;
 		void load();
+		void loadPolicy();
 		void loadPolicies();
 		return;
 	}
@@ -174,14 +228,15 @@ onMounted(() => {
 		void router.replace({ name: entryRouteName.value });
 		return;
 	}
+	openProject();
 	void load();
-	void loadPolicies();
 });
 </script>
 
 <template>
 	<N8nSettingsLayout
 		show-back
+		full-width
 		:back-label="i18n.baseText('typeAvailabilityPolicies.instancePolicy.back')"
 		:class="$style.layout"
 		data-test-id="project-policy-view"
@@ -193,6 +248,13 @@ onMounted(() => {
 			:description="i18n.baseText('typeAvailabilityPolicies.projectPolicy.description')"
 		>
 			<template #titleTrailing>
+				<N8nBadge
+					v-if="store.followsInstance"
+					variant="subtle"
+					data-test-id="project-policy-follows-instance"
+				>
+					{{ i18n.baseText('typeAvailabilityPolicies.projectPolicy.followsInstance') }}
+				</N8nBadge>
 				<N8nActionToggle
 					:class="$style.pageMenu"
 					:actions="pageActions"
@@ -202,11 +264,28 @@ onMounted(() => {
 				/>
 			</template>
 		</N8nSettingsPageHeader>
+		<template v-if="activeTab">
+			<!-- Another kind or another project is another instance, so it starts with its own state. -->
+			<ProjectTypesTab :key="`${projectId}:${activeTab}`" :kind="activeTab">
+				<template #toolbar-start>
+					<N8nSegmentControl
+						v-model="activeTab"
+						:options="tabOptions"
+						size="xlarge"
+						data-test-id="project-policy-tabs"
+					/>
+				</template>
+			</ProjectTypesTab>
+		</template>
 	</N8nSettingsLayout>
 </template>
 
 <style lang="scss" module>
 @use '../settings-subpage';
+
+.layout.layout {
+	@include settings-subpage.full-width;
+}
 
 .layout {
 	@include settings-subpage.layout;
