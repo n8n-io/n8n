@@ -6,8 +6,8 @@ const DB_NOW = dbNowLiteral(dbType === 'postgresdb');
 
 /**
  * An old URL slug of a custom MCP server. It stays reserved so no other server can take it and
- * calls to the old URL keep answering 404. A project delete deletes the server row and cascades
- * to its reserved slugs.
+ * calls to the old URL keep answering 404. The server that reserved it can take it back. A project
+ * delete deletes the server row and cascades to its reserved slugs.
  */
 @Entity({ name: 'mcp_server_reserved_slug' })
 export class McpServerReservedSlug extends BaseEntity {

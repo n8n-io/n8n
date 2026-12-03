@@ -450,16 +450,12 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId', () => {
 			name: 'Revenue tools',
 			slug: 'revenue-tools',
 		});
-		// Old slug stays reserved so no server (including this one) can reuse it.
+		// Old slug stays reserved so no other server can take it.
 		expect(
 			(await ownerAgent.get(`${serversPath()}/slug-available`).query({ slug: 'sales-tools' })).body
 				.data,
 		).toEqual({ available: false, reason: 'reserved' });
 		await ownerAgent.post(serversPath()).send({ name: 'Other', slug: 'sales-tools' }).expect(409);
-		await ownerAgent
-			.patch(`${serversPath()}/${server.id}`)
-			.send({ slug: 'sales-tools' })
-			.expect(409);
 		// Connections were cleared, while blocks stayed.
 		expect(await findMcpServerConnections(server.id)).toHaveLength(0);
 		expect(await findMcpServerBlocks(server.id)).toHaveLength(1);
@@ -470,6 +466,60 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId', () => {
 			source: 'ui',
 			connectionCount: 2,
 		});
+	});
+
+	it('lets a server take back a slug that it reserved, and keeps it reserved for other servers', async () => {
+		const server = await createServer({ name: 'Sales tools', slug: 'sales-tools' });
+		const other = await createServer({ name: 'Support desk', slug: 'support-desk' });
+		const path = `${serversPath()}/${server.id}`;
+		await ownerAgent.patch(path).send({ slug: 'revenue-tools' }).expect(200);
+
+		// Only the server that moved away sees its old slug as free.
+		expect(
+			(await ownerAgent.get(`${path}/slug-available`).query({ slug: 'sales-tools' })).body.data,
+		).toEqual({ available: true, reason: null });
+		expect(
+			(
+				await ownerAgent
+					.get(`${serversPath()}/${other.id}/slug-available`)
+					.query({ slug: 'sales-tools' })
+			).body.data,
+		).toEqual({ available: false, reason: 'reserved' });
+		await ownerAgent
+			.patch(`${serversPath()}/${other.id}`)
+			.send({ slug: 'sales-tools' })
+			.expect(409);
+		emit.mockClear();
+
+		const response = await ownerAgent
+			.patch(path)
+			.send({ slug: 'sales-tools', expectedSlug: 'revenue-tools' })
+			.expect(200);
+
+		expect(response.body.data).toMatchObject({ slug: 'sales-tools' });
+		expect(emit).toHaveBeenCalledWith(
+			'mcp-server-url-changed',
+			expect.objectContaining({ serverId: server.id }),
+		);
+		// The slug that it left is reserved now, and the slug that it took back is in use.
+		expect(
+			(await ownerAgent.get(`${serversPath()}/slug-available`).query({ slug: 'revenue-tools' }))
+				.body.data,
+		).toEqual({ available: false, reason: 'reserved' });
+		expect(
+			(await ownerAgent.get(`${serversPath()}/slug-available`).query({ slug: 'sales-tools' })).body
+				.data,
+		).toEqual({ available: false, reason: 'taken' });
+	});
+
+	it('answers 404 for a server slug check of a server in another project', async () => {
+		const other = await createTeamProject();
+		const elsewhere = await createServer({ name: 'Elsewhere', slug: 'elsewhere' }, other.id);
+
+		await agentFor('project:admin')
+			.get(`${serversPath()}/${elsewhere.id}/slug-available`)
+			.query({ slug: 'free-slug' })
+			.expect(404);
 	});
 
 	it('refuses a slug taken by another server or reserved by a deleted server, without altering the server', async () => {

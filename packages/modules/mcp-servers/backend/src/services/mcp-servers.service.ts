@@ -181,9 +181,16 @@ export class McpServersService {
 		this.events.emit('mcp-server-deleted', { ...actor, serverId, projectId });
 	}
 
-	/** Slugs are unique on the instance, so the check looks at the servers of all projects. */
-	async slugAvailability(slug: string): Promise<McpServerSlugAvailability> {
-		const status = await this.servers.slugStatus(slug);
+	/**
+	 * Slugs are unique on the instance, so the check looks at the servers of all projects. With
+	 * `server`, a slug that this server reserved earlier is available to it again.
+	 */
+	async slugAvailability(
+		slug: string,
+		server?: { projectId: string; serverId: string },
+	): Promise<McpServerSlugAvailability> {
+		const owner = server ? await this.find(server.projectId, server.serverId) : undefined;
+		const status = await this.servers.slugStatus(slug, owner?.id);
 		return status === 'free'
 			? { available: true, reason: null }
 			: { available: false, reason: status };

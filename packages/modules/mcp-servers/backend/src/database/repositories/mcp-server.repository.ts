@@ -38,7 +38,10 @@ export type McpServerProject = { name: string; type: ProjectType };
 
 export type McpServerWithProject = { server: McpServer; project: McpServerProject };
 
-/** `reserved`: a deleted server used the slug, or a server moved away from it. A slug never goes back to the pool. */
+/**
+ * `reserved`: a deleted server used the slug, or a server moved away from it. A reserved slug never
+ * goes back to the pool. Only the server that moved away from it can take it back.
+ */
 export type McpServerSlugStatus = 'free' | 'taken' | 'reserved';
 
 /** The servers that `deletedAt` marks as deleted are hidden from every method, except the slug check. */
@@ -137,15 +140,24 @@ export class McpServerRepository {
 		});
 	}
 
-	async slugStatus(slug: string, ctx: OperationContext = {}): Promise<McpServerSlugStatus> {
+	/** With `forServerId`, a slug that this server reserved when it moved away counts as free. */
+	async slugStatus(
+		slug: string,
+		forServerId?: string,
+		ctx: OperationContext = {},
+	): Promise<McpServerSlugStatus> {
 		const manager = this.table.managerFor(ctx);
 		const server = await manager.findOne(McpServer, {
 			select: ['id', 'deletedAt'],
 			where: { slug },
 		});
 		if (server) return server.deletedAt ? 'reserved' : 'taken';
-		const reserved = await manager.existsBy(McpServerReservedSlug, { slug });
-		return reserved ? 'reserved' : 'free';
+		const reservation = await manager.findOne(McpServerReservedSlug, {
+			select: ['slug', 'serverId'],
+			where: { slug },
+		});
+		if (!reservation) return 'free';
+		return reservation.serverId === forServerId ? 'free' : 'reserved';
 	}
 
 	async update(
@@ -167,7 +179,8 @@ export class McpServerRepository {
 
 	/**
 	 * Moves a server from `oldSlug` to `newSlug` and keeps `oldSlug` reserved for this server.
-	 * Rejects a slug that another server uses or that is already reserved.
+	 * Rejects a slug that another server uses or reserved. A slug that this server reserved
+	 * earlier goes back to it, so a builder can undo a URL change.
 	 */
 	async changeSlug(
 		projectId: string,
@@ -202,8 +215,13 @@ export class McpServerRepository {
 				}
 				return null;
 			}
-			if (await manager.existsBy(McpServerReservedSlug, { slug: newSlug })) {
-				throw new McpServerUrlReservedError();
+			const reservation = await manager.findOne(McpServerReservedSlug, {
+				select: ['slug', 'serverId'],
+				where: { slug: newSlug },
+			});
+			if (reservation) {
+				if (reservation.serverId !== serverId) throw new McpServerUrlReservedError();
+				await manager.delete(McpServerReservedSlug, { slug: newSlug, serverId });
 			}
 			await manager.insert(McpServerReservedSlug, { slug: oldSlug, serverId });
 			return await manager.findOneBy(McpServer, { id: serverId, projectId, deletedAt: IsNull() });
