@@ -16,7 +16,6 @@ vi.mock('../mcp-servers.api', () => api);
 
 const route = vi.hoisted(() => ({
 	params: { slug: 'sales-tools' },
-	fullPath: '/mcp-share/sales-tools',
 }));
 
 const usersStore = vi.hoisted(() => ({ currentUser: null as { id: string } | null }));
@@ -35,11 +34,6 @@ vi.mock('vue-router', async (importOriginal) => {
 	return {
 		...(await importOriginal()),
 		useRoute: () => live,
-		useRouter: () => ({
-			resolve: (to: { query?: { redirect?: string } }) => ({
-				href: `/signin?redirect=${to.query?.redirect ?? ''}`,
-			}),
-		}),
 	};
 });
 
@@ -117,13 +111,11 @@ describe('McpServerShareView', () => {
 			expect(screen.queryByTestId('mcp-share-host-lock')).not.toBeInTheDocument();
 		});
 
-		it('offers a sign-in that comes back to the share page', async () => {
+		it('shows no sign-in prompt for the tools', async () => {
 			await renderPage();
 
-			expect(screen.getByTestId('mcp-share-sign-in')).toHaveAttribute(
-				'href',
-				`/signin?redirect=${encodeURIComponent('/mcp-share/sales-tools')}`,
-			);
+			expect(screen.queryByRole('link', { name: /sign in/i })).not.toBeInTheDocument();
+			expect(screen.queryByRole('button', { name: /sign in/i })).not.toBeInTheDocument();
 		});
 	});
 
@@ -140,17 +132,15 @@ describe('McpServerShareView', () => {
 			expect(api.getMcpServerPublicShare).not.toHaveBeenCalled();
 			expect(screen.getByText('Pipeline numbers for the sales team.')).toBeInTheDocument();
 			expect(screen.getByTestId('mcp-share-tools')).toHaveTextContent('get_pipeline_summary');
-			expect(screen.queryByTestId('mcp-share-sign-in')).not.toBeInTheDocument();
 		});
 
-		it('shows the public page with no sign-in when the person cannot connect', async () => {
+		it('shows the public page with no tools when the person cannot connect', async () => {
 			api.getMcpServerShare.mockResolvedValue(publicShare);
 
 			await renderPage();
 
 			expect(screen.getByTestId('mcp-share-who')).toBeInTheDocument();
 			expect(screen.queryByTestId('mcp-share-tools')).not.toBeInTheDocument();
-			expect(screen.queryByTestId('mcp-share-sign-in')).not.toBeInTheDocument();
 		});
 	});
 
