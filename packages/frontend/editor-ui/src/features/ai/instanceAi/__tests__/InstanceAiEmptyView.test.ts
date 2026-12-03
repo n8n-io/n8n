@@ -645,6 +645,16 @@ describe('InstanceAiEmptyView', () => {
 		const id = '20000000-0000-4000-8000-000000000000';
 		const prompt = 'When a lead emails me, add a row to Google Sheets.';
 		const renderDraft = () => renderView({ global: { stubs: { InstanceAiInput: false } } });
+		function deferPersonalProject() {
+			const projects = mockedStore(useProjectsStore);
+			const project = createDeferredPromise<Project>();
+			projects.personalProject = null;
+			projects.getPersonalProject.mockImplementationOnce(async () => {
+				projects.personalProject = await project.promise;
+			});
+			return project;
+		}
+
 		beforeEach(() => {
 			buildRoute.hash = `#onboardingBuild=${id}`;
 			appSettingsStoreMock.isCloudDeployment = true;
@@ -666,6 +676,7 @@ describe('InstanceAiEmptyView', () => {
 				const input = view.getByRole('textbox');
 				expect(input).toHaveValue(prompt);
 				expect(claimOnboardingBuild).toHaveBeenCalledWith('/rest', id);
+				expect(mockedStore(useProjectsStore).getPersonalProject).not.toHaveBeenCalled();
 				expect(store.syncThread).not.toHaveBeenCalled();
 				expect(thread.sendMessage).not.toHaveBeenCalled();
 
@@ -683,6 +694,54 @@ describe('InstanceAiEmptyView', () => {
 						},
 					}),
 				);
+			},
+		);
+
+		it('waits for the personal project before claiming a draft and sends in that project', async () => {
+			const project = deferPersonalProject();
+			const view = renderDraft();
+			await flushPromises();
+			expect(claimOnboardingBuild).not.toHaveBeenCalled();
+
+			project.resolve({ id: PERSONAL_PROJECT_ID } as Project);
+			await flushPromises();
+			expect(view.getByRole('textbox')).toHaveValue(prompt);
+			await fireEvent.click(view.getByTestId('instance-ai-send-button'));
+			await flushPromises();
+			expect(store.syncThread).toHaveBeenCalledWith(
+				'thread-placeholder',
+				PERSONAL_PROJECT_ID,
+				expect.anything(),
+			);
+			expect(thread.sendMessage).toHaveBeenCalledOnce();
+		});
+
+		it('keeps the draft link available for retry when the personal project is missing', async () => {
+			const project = deferPersonalProject();
+			const view = renderDraft();
+			project.reject(new ResponseError('Missing project', { httpStatusCode: 404 }));
+			await flushPromises();
+			expect(claimOnboardingBuild).not.toHaveBeenCalled();
+			expect(view.getByRole('textbox')).toHaveValue('');
+			expect(replaceMock).not.toHaveBeenCalled();
+			expect(showMessageMock).toHaveBeenCalledWith(
+				expect.objectContaining({ message: 'Reload this page to try again.' }),
+			);
+		});
+
+		it.each(['route', 'owner', 'project'])(
+			'skips the claim when the %s changes while loading the personal project',
+			async (changed) => {
+				const project = deferPersonalProject();
+				const view = renderDraft();
+				if (changed === 'route') buildRoute.name = INSTANCE_AI_THREAD_VIEW;
+				if (changed === 'owner') mockedStore(useUsersStore).currentUserId = 'another-owner';
+				if (changed === 'project') routeQuery.projectId = 'team-project';
+				project.resolve({ id: PERSONAL_PROJECT_ID } as Project);
+				await flushPromises();
+				expect(claimOnboardingBuild).not.toHaveBeenCalled();
+				expect(view.getByRole('textbox')).toHaveValue('');
+				expect(showMessageMock).not.toHaveBeenCalled();
 			},
 		);
 
@@ -1592,18 +1651,39 @@ describe('InstanceAiEmptyView', () => {
 			expect(consumePendingAssistantAgentMessage('thread-placeholder')?.text).toBe('hello');
 		});
 
-		it('drops the first message and restores the draft when the navigation fails', async () => {
-			pushMock.mockResolvedValueOnce(new Error('navigation aborted'));
+		it.each(['aborted', 'rejected'])(
+			'drops the first message and restores the draft when navigation is %s',
+			async (outcome) => {
+				const error = new Error('Could not open the thread');
+				if (outcome === 'rejected') pushMock.mockRejectedValueOnce(error);
+				else pushMock.mockResolvedValueOnce(error);
+
+				const { getByTestId } = renderView();
+				await fireEvent.click(getByTestId('instance-ai-input-stub-submit'));
+				await flushPromises();
+
+				expect(consumePendingAssistantAgentMessage('thread-placeholder')).toBeUndefined();
+				expect(localStorage.removeItem).toHaveBeenCalledWith(
+					'n8n-assistant-agent-launch:thread-placeholder',
+				);
+				expect(getByTestId('instance-ai-input-text')).toHaveTextContent('hello');
+			},
+		);
+
+		it('does not restore a message the thread already consumed when navigation rejects', async () => {
+			pushMock.mockImplementationOnce(() => {
+				consumePendingAssistantAgentMessage('thread-placeholder');
+				return Promise.reject(new Error('Could not finish navigation'));
+			});
 			const { getByTestId } = renderView();
 
 			await fireEvent.click(getByTestId('instance-ai-input-stub-submit'));
 			await flushPromises();
 
-			expect(consumePendingAssistantAgentMessage('thread-placeholder')).toBeUndefined();
-			expect(localStorage.removeItem).toHaveBeenCalledWith(
+			expect(localStorage.removeItem).not.toHaveBeenCalledWith(
 				'n8n-assistant-agent-launch:thread-placeholder',
 			);
-			expect(getByTestId('instance-ai-input-text')).toHaveTextContent('hello');
+			expect(getByTestId('instance-ai-input-text')).toBeEmptyDOMElement();
 		});
 
 		it('keeps the draft when the message has only references', async () => {

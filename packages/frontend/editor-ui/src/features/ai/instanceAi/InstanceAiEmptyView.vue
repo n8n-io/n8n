@@ -46,7 +46,7 @@ import { useAssistantCreditsStore } from './assistantCredits.store';
 import type { InstanceAiMessageAuthorship } from './prefills';
 import { useInstanceAiSettingsStore } from './instanceAiSettings.store';
 import {
-	INSTANCE_AI_VIEW,
+	INSTANCE_AI_VIEW, // Experiment cleanup (162_onboarding_builds_prompt)
 	INSTANCE_AI_THREAD_VIEW,
 	INSTANCE_AI_PENDING_APP_ID_QUERY,
 	INSTANCE_AI_PROJECT_ID_QUERY,
@@ -127,7 +127,12 @@ import {
 } from './assistantAgent/assistantAgentThreads';
 import { base64ToFile, resolveFileMimeType } from '@/app/utils/fileUtils';
 import { isFileAcceptedByAccept } from '@/features/ai/shared/utils/fileAccept';
-import { provisionSubjectThread } from './composables/useInstanceAiHandoff';
+import {
+	// Experiment cleanup (162_onboarding_builds_prompt)
+	ensurePersonalProjectId,
+	// EOF Experiment cleanup
+	provisionSubjectThread,
+} from './composables/useInstanceAiHandoff';
 import {
 	INSTANCE_AI_APP_SUGGESTIONS,
 	INSTANCE_AI_APP_SUGGESTIONS_VERSION,
@@ -250,11 +255,12 @@ const isTaxonomyExperimentAssigned = computed(
 			INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT.variant,
 );
 // EOF Experiment cleanup
-// Experiment cleanup (162_onboarding_builds_prompt): keep the live layout flags when removing this override.
+// Experiment cleanup (162_onboarding_builds_prompt)
 const onboardingProactiveStarter = ref<boolean>();
+// EOF Experiment cleanup
 const showProactiveStarter = computed(
 	() =>
-		onboardingProactiveStarter.value ??
+		onboardingProactiveStarter.value ?? // Experiment cleanup (162_onboarding_builds_prompt)
 		(isProactiveAgentExperimentEnabled.value && !forcesDefaultEmptyLayout.value),
 );
 const shouldTrackPersonalizedPromptSuggestionsExposure = computed(
@@ -669,7 +675,7 @@ async function prefillOnboardingDraft() {
 	const users = useUsersStore();
 	const ownerId = users.currentUserId;
 	const instanceId = rootStore.instanceId;
-	const projectId = selectedProject.value;
+	let projectId = selectedProject.value;
 	const isCurrent = () =>
 		chatInputRef.value !== null &&
 		users.isInstanceOwner &&
@@ -692,6 +698,13 @@ async function prefillOnboardingDraft() {
 	);
 
 	try {
+		if (!projectId) {
+			const personalProjectId = await ensurePersonalProjectId();
+			if (!isCurrent()) return;
+			if (!personalProjectId) throw new Error('Could not load the personal project');
+			projectId = personalProjectId;
+			selectedProject.value = personalProjectId;
+		}
 		const prompt = await claimOnboardingBuild(rootStore.restApiContext.baseUrl, id);
 		const input = chatInputRef.value;
 		if (isCurrent() && input && !input.isDirty() && !isStartingThread.value) {
@@ -942,11 +955,16 @@ async function startAssistantAgentThread(
 		origin: 'internal',
 		...(subject ? { subject } : {}),
 	});
-	const failure = await router.push({
-		name: INSTANCE_AI_THREAD_VIEW,
-		params: { threadId: pendingMessage.threadId },
-	});
-	if (failure && discardPendingAssistantAgentMessage(pendingMessage)) {
+	try {
+		const failure = await router.push({
+			name: INSTANCE_AI_THREAD_VIEW,
+			params: { threadId: pendingMessage.threadId },
+		});
+		if (!failure) return;
+	} catch (error) {
+		toast.showError(error, i18n.baseText('generic.error'));
+	}
+	if (discardPendingAssistantAgentMessage(pendingMessage)) {
 		clearAssistantAgentLaunch(pendingMessage.threadId);
 		restoreDraftAfterFailedSubmit(restoreDraft);
 	}
