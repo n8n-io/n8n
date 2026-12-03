@@ -305,6 +305,7 @@ async function save() {
 			}),
 			message: connectErrors.get(saved.id),
 			type: 'error',
+			duration: 0,
 		});
 	}
 	if (connected) {

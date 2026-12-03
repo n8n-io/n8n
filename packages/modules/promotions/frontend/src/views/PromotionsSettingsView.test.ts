@@ -519,6 +519,7 @@ describe('PromotionsSettingsView', () => {
 				expect(showMessage).toHaveBeenCalledWith({
 					title: 'Delete the project environments first, then turn off project environments',
 					type: 'error',
+					duration: 0,
 				}),
 			);
 		});

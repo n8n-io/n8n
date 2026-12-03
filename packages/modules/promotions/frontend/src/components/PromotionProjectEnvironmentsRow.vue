@@ -48,6 +48,7 @@ async function save(value: boolean) {
 			toast.showMessage({
 				title: i18n.baseText('settings.promotions.projectEnvironments.toast.error.disable'),
 				type: 'error',
+				duration: 0,
 			});
 			return;
 		}

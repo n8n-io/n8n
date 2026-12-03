@@ -495,7 +495,11 @@ describe('PromotionEnvironmentView', () => {
 				expect(router.currentRoute.value.name).toBe(PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW),
 			);
 			expect(mockShowMessage).toHaveBeenCalledWith(
-				expect.objectContaining({ type: 'error', message: 'Permission denied (publickey)' }),
+				expect.objectContaining({
+					type: 'error',
+					message: 'Permission denied (publickey)',
+					duration: 0,
+				}),
 			);
 		});
 	});
