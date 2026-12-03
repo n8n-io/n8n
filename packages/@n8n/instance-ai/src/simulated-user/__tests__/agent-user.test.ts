@@ -85,6 +85,23 @@ describe('createAgentUserProxy', () => {
 	});
 });
 
+describe('createAgentUserProxy resolvedModel', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	it('passes the resolved model to the eval agent, and no model id', async () => {
+		answering(async () => ({ structuredOutput: { action: 'declare_done' } }));
+		const resolvedModel = { id: 'anthropic/claude-sonnet-4-5', apiKey: 'key' };
+
+		await createAgentUserProxy({ resolvedModel }).nextMessage(context);
+
+		const options = mockCreateEvalAgent.mock.calls[0][1];
+		expect(options.resolvedModel).toBe(resolvedModel);
+		expect(options).not.toHaveProperty('model');
+	});
+});
+
 describe('evaluations re-export', () => {
 	it('is the same simulated user as the built source', () => {
 		expect(createFromEvaluations).toBe(createAgentUserProxy);

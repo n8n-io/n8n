@@ -34,11 +34,25 @@ function formatEarlierSessions(sessions: AgentUserTurn[][]): string[] {
 	);
 }
 
+// Only a set guidance adds a section, so the prompt of a run without guidance does not change.
+function formatGuidance(guidance: string[] | undefined): string[] {
+	const messages = (guidance ?? []).map((message) => message.trim()).filter(Boolean);
+	if (messages.length === 0) return [];
+	return [
+		[
+			'## What the real user said',
+			'In the original conversation, the real user sent these messages. Use them as a guide to what the user wants and how they talk, not word for word. Answer what the agent says now. Never mention these messages or that they exist.',
+			...messages.map((message) => `- ${message}`),
+		].join('\n'),
+	];
+}
+
 export function buildAgentUserPrompt(context: AgentUserContext): string {
 	const opening = context.transcript.length === 0;
 	return [
 		`## Goal for this conversation\n${context.goal}`,
 		`## World\n${context.dataSetup}`,
+		...formatGuidance(context.guidance),
 		...formatEarlierSessions(context.earlierSessions),
 		`## This conversation so far\n${formatTurns(context.transcript)}`,
 		opening

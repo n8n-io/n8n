@@ -5,6 +5,7 @@
 // scenario's expectations, so it cannot leak them to the Agent.
 // ---------------------------------------------------------------------------
 
+import type { ModelConfig } from '@n8n/agents';
 import { z } from 'zod';
 
 import { AGENT_USER_SYSTEM_PROMPT, buildAgentUserPrompt } from './agent-user-prompts';
@@ -34,6 +35,8 @@ export interface AgentUserContext {
 	transcript: AgentUserTurn[];
 	/** Earlier sessions with the same Agent, in order. The user remembers them. */
 	earlierSessions: AgentUserTurn[][];
+	/** The messages that the real user sent in the original conversation. A guide to what the user wants, not a script. */
+	guidance?: string[];
 }
 
 /** What the simulated user does next. `error`: no usable decision (the model
@@ -54,6 +57,8 @@ export interface SimulatedUserLogger {
 
 export interface AgentUserProxyConfig {
 	modelId?: string;
+	/** A model that the host resolved (with its credential). Used as is. It wins over `modelId`. */
+	resolvedModel?: ModelConfig;
 	logger?: SimulatedUserLogger;
 }
 
@@ -77,7 +82,11 @@ async function decide(
 ): Promise<AgentUserDecision | { error: string }> {
 	try {
 		const agent = createEvalAgent('eval-agent-user-proxy', {
-			...(config.modelId ? { model: config.modelId } : {}),
+			...(config.resolvedModel
+				? { resolvedModel: config.resolvedModel }
+				: config.modelId
+					? { model: config.modelId }
+					: {}),
 			instructions: AGENT_USER_SYSTEM_PROMPT,
 			cache: true,
 		}).structuredOutput(agentUserDecisionSchema);
