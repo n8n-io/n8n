@@ -484,8 +484,8 @@ export class WorkflowTriggerActivator {
 	 *   `externalTeardownFailures` for the caller to surface — retrying the
 	 *   operation forever would block the publication on a third party.
 	 *
-	 * An `AsyncTriggerRegistrar` teardown failure rejects in the same way as a
-	 * non-webhook one.
+	 * An `AsyncTriggerRegistrar` teardown failure other than a `UserError` rejects
+	 * deactivation for retry, like a non-webhook teardown failure.
 	 */
 	async deactivate(
 		dbWorkflow: WorkflowEntity,
