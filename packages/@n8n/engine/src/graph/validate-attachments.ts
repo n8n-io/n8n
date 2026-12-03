@@ -1,15 +1,7 @@
 import { GraphValidationError } from './graph-validation.error';
 import { MAX_SLOT_INDEX } from './slot-index';
-import type { GraphAttachment, GraphNode, WorkflowGraph } from './workflow-graph';
+import type { GraphAttachment, WorkflowGraph } from './workflow-graph';
 import { createNodeLabeler } from './workflow-graph-queries';
-
-/** Where the run of an action target is shown: the first hop of its path. */
-export interface ActionTargetPath {
-	/** The kind of the attachment that leaves the target. */
-	kind: string;
-	/** The node that the target attaches to on the chosen path. */
-	attachedToNodeId: string;
-}
 
 /**
  * Structural rules for attachments:
@@ -20,8 +12,10 @@ export interface ActionTargetPath {
  *    only once.
  * 3. An `attached` node has no edge. Attachments are its only links.
  * 4. Attachments have no cycles.
- * 5. Each `attached` node leads, through attachments, to a node that the
- *    trigger reaches. No other node could ever use it.
+ * 5. Each `attached` node leads, through attachments, to at least one node
+ *    that the trigger reaches, or no node could ever use it. An `attached`
+ *    node that several nodes share, such as one chat model for two agents, is
+ *    one node with several attachments.
  *
  * `reachableFromTrigger` holds the trigger and the nodes that its edges reach.
  */
@@ -102,57 +96,6 @@ export function validateAttachments(
 			);
 		}
 	}
-}
-
-/**
- * The target check for an action. The action must target an `attached` node
- * that leads, through attachments, to the declaring node. Each attachment on
- * the path must have a kind that the node it attaches to lists in
- * `actionTargetKinds`. Returns `null` when there is no such path.
- *
- * When the target has several valid paths, the first hop decides where its run
- * is shown:
- *
- * - With `attachedToNodeId`, the first hop must attach to that node and lie on
- *   a valid path. There is no fallback.
- * - Without it, a direct attachment to the declaring node wins. Otherwise the
- *   first valid path in the order of `graph.attachments` wins.
- *
- * The choice never decides whether a node on the path runs: the declaring
- * node does.
- */
-export function findActionTargetPath(
-	graph: WorkflowGraph,
-	declaringNodeId: string,
-	targetNodeId: string,
-	attachedToNodeId?: string,
-): ActionTargetPath | null {
-	if (targetNodeId === declaringNodeId) return null;
-
-	const nodesById = new Map(graph.nodes.map((node) => [node.id, node]));
-	if (nodesById.get(targetNodeId)?.type !== 'attached') return null;
-
-	const allowedHops = (graph.attachments ?? []).filter((attachment) =>
-		acceptsAsTarget(nodesById.get(attachment.to), attachment.kind),
-	);
-	const outgoing = groupByFrom(allowedHops);
-	const reachesDeclaringNode = (nodeId: string) =>
-		leadsToAny(nodeId, outgoing, new Set([declaringNodeId]));
-
-	const firstHops = (outgoing.get(targetNodeId) ?? []).filter((hop) =>
-		reachesDeclaringNode(hop.to),
-	);
-
-	const chosen =
-		attachedToNodeId !== undefined
-			? firstHops.find((hop) => hop.to === attachedToNodeId)
-			: (firstHops.find((hop) => hop.to === declaringNodeId) ?? firstHops[0]);
-
-	return chosen ? { kind: chosen.kind, attachedToNodeId: chosen.to } : null;
-}
-
-function acceptsAsTarget(node: GraphNode | undefined, kind: string): boolean {
-	return node?.actionTargetKinds?.includes(kind) ?? false;
 }
 
 function groupByFrom(attachments: GraphAttachment[]): Map<string, GraphAttachment[]> {
