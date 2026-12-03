@@ -719,6 +719,14 @@ describe('LeaseRepository', () => {
 		);
 	});
 
+	describe('limitFencedTransaction', () => {
+		it.each([0, -1, 1.5, Number.NaN])('rejects a timeout of %s', async (timeoutMs) => {
+			await expect(
+				repository.limitFencedTransaction({ transactionTimeoutMs: timeoutMs }, {}),
+			).rejects.toThrow('transactionTimeoutMs must be a positive safe integer');
+		});
+	});
+
 	describe('readPostgresServerVersion', () => {
 		it('returns the server version number on Postgres and undefined on SQLite', async () => {
 			const version = await repository.readPostgresServerVersion({});

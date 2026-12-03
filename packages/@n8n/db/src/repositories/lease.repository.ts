@@ -247,14 +247,20 @@ export class LeaseRepository {
 		limits: FencedTransactionLimits,
 		ctx: OperationContext,
 	): Promise<void> {
+		for (const [name, value] of Object.entries(limits)) {
+			// A timeout of 0 turns the Postgres timeout off.
+			if (!Number.isSafeInteger(value) || value <= 0) {
+				throw new UnexpectedError(`${name} must be a positive safe integer`);
+			}
+		}
 		const manager = this.table.managerFor(ctx);
 		if ('transactionTimeoutMs' in limits) {
-			await manager.query(`SET LOCAL transaction_timeout = ${Number(limits.transactionTimeoutMs)}`);
+			await manager.query(`SET LOCAL transaction_timeout = ${limits.transactionTimeoutMs}`);
 			return;
 		}
-		await manager.query(`SET LOCAL statement_timeout = ${Number(limits.statementTimeoutMs)}`);
+		await manager.query(`SET LOCAL statement_timeout = ${limits.statementTimeoutMs}`);
 		await manager.query(
-			`SET LOCAL idle_in_transaction_session_timeout = ${Number(limits.idleInTransactionTimeoutMs)}`,
+			`SET LOCAL idle_in_transaction_session_timeout = ${limits.idleInTransactionTimeoutMs}`,
 		);
 	}
 
