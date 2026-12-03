@@ -366,14 +366,24 @@ describe('native tool catalog', () => {
 		['anthropic', 'anthropic.tool_search_bm25_20251119'],
 		['anthropic', 'anthropic.tool_search_regex_20251119'],
 	] as const)('reuses configured %s search %s', async (provider, id) => {
-		const tools = {
+		const configuredOutputSchema = z.object({ raw: z.string() });
+		const providerTools = toAiSdkProviderTools([{ name: id, args: {} }]);
+		const tools: ToolSet = {
 			...toAiSdkTools([makeTool('lookup')]),
-			...toAiSdkProviderTools([{ name: id, args: {} }]),
+			[id]: {
+				...providerTools[id],
+				outputSchema: configuredOutputSchema,
+			},
 		};
 		const { tools: native } = await applyNativeToolDeferral(tools, providers[provider], policy);
 		expect(Object.keys(native)).toEqual(Object.keys(tools));
 		expect(native[id]).toMatchObject({ type: 'provider', id, args: {} });
+		expect(native[id].inputSchema).not.toBe(tools[id].inputSchema);
 		expect(native[id].outputSchema).toBeDefined();
+		expect(native[id].outputSchema).not.toBe(configuredOutputSchema);
+		expect(native[id].inputSchema).toMatchObject({
+			jsonSchema: { type: 'object' },
+		});
 	});
 
 	it.each(Object.entries(providers))(
