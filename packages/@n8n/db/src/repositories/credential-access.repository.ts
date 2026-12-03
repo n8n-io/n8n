@@ -236,7 +236,7 @@ export class CredentialAccessRepository extends BaseRepository<SharedCredentials
 	): Promise<string[]> {
 		const ids: string[] = [];
 		const manager = this.managerFor(ctx);
-		for (const chunk of chunkIds(credentialIds)) {
+		for (const chunk of chunkIds([...new Set(credentialIds)])) {
 			const rows = await manager.find(CredentialsEntity, {
 				select: { id: true },
 				where: { id: In(chunk) },
@@ -252,7 +252,7 @@ export class CredentialAccessRepository extends BaseRepository<SharedCredentials
 	): Promise<Array<Pick<CredentialsEntity, 'id' | 'name'>>> {
 		const credentials: Array<Pick<CredentialsEntity, 'id' | 'name'>> = [];
 		const manager = this.managerFor(ctx);
-		for (const chunk of chunkIds(credentialIds)) {
+		for (const chunk of chunkIds([...new Set(credentialIds)])) {
 			const rows = await manager.find(CredentialsEntity, {
 				select: { id: true, name: true },
 				where: { id: In(chunk) },
