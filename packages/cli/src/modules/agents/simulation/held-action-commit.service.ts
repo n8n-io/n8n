@@ -259,12 +259,12 @@ export class HeldActionCommitService {
 			}
 		}
 
-		const done = results.filter(
+		const reported = results.filter(
 			(result): result is AgentTestRunCommitActionResult => result !== undefined,
 		);
 		const counts = countBy(
 			{ done: 0, failed: 0, already_committed: 0 },
-			done.map((result) => result.status),
+			reported.map((result) => result.status),
 		);
 		// A double submit or a retry of actions that all ran before does nothing, so it has no event.
 		if (counts.done + counts.failed > 0) {
@@ -280,7 +280,7 @@ export class HeldActionCommitService {
 			});
 		}
 
-		return { committedAt, results: done };
+		return { committedAt, results: reported };
 	}
 }
 
