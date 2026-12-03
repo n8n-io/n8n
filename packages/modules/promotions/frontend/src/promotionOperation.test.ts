@@ -215,7 +215,7 @@ describe('promotion operation', () => {
 		expect([...checkNotRun.blocked]).toEqual(listed);
 	});
 
-	it('should block the row of a selected credential that no workflow uses', () => {
+	it('should block the row of a listed credential that no workflow uses', () => {
 		const preview = billingPreview();
 		const owned = resource({
 			key: 'credential:c9',

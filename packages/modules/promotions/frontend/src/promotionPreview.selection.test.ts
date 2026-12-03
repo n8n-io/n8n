@@ -223,6 +223,12 @@ describe('promotion preview selection', () => {
 		// The project checkbox selects its workflows and folders, and leaves the credential as it is.
 		const toggled = toggleContainer(selectedState(), withCredential, 'project:p1');
 		expect(toggled.selected.has(credential.key)).toBe(false);
+		const toggledWithCredential = toggleContainer(
+			selectedState(credential.key),
+			withCredential,
+			'project:p1',
+		);
+		expect(toggledWithCredential.selected.has(credential.key)).toBe(true);
 	});
 
 	it('should leave a blocked workflow out until its blockers are resolved, and never remove a selected one', () => {
