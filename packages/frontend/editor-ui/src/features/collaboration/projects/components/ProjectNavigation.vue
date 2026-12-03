@@ -48,10 +48,9 @@ import { hasPermission } from '@/app/utils/rbac/permissions';
 
 const PROJECTS_COLLAPSED_KEY = 'n8n:sidebar:projects-collapsed';
 const INSTANCE_AI_CHATS_COLLAPSED_KEY = 'n8n:sidebar:instance-ai-chats-collapsed';
-// Clear .home horizontal padding (8px expanded, 6px collapsed) + 1px sidebar border + 4px gap
+// Clear the expanded .home padding (8px) + 1px sidebar border + 4px gap
 // so the popover and its caret sit outside the sidebar border.
-const SIDEBAR_HINT_SIDE_OFFSET_EXPANDED = 13;
-const SIDEBAR_HINT_SIDE_OFFSET_COLLAPSED = 11;
+const SIDEBAR_HINT_SIDE_OFFSET = 13;
 
 type Props = {
 	collapsed: boolean;
@@ -281,13 +280,11 @@ onBeforeUnmount(() => {
 			<N8nChatHintPopover
 				v-if="isInstanceAiNavVisible"
 				hint="new_chat_sidebar"
-				:active="isAgentsN8nChatAvailable"
+				:active="isAgentsN8nChatAvailable && !props.collapsed"
 				:title="locale.baseText('agents.n8nChatHint.newChatSidebar.title')"
 				:body="locale.baseText('agents.n8nChatHint.newChatSidebar.body')"
 				side="right"
-				:side-offset="
-					props.collapsed ? SIDEBAR_HINT_SIDE_OFFSET_COLLAPSED : SIDEBAR_HINT_SIDE_OFFSET_EXPANDED
-				"
+				:side-offset="SIDEBAR_HINT_SIDE_OFFSET"
 			>
 				<N8nMenuItem
 					:item="instanceAi"

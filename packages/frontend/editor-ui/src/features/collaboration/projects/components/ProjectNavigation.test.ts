@@ -511,7 +511,7 @@ describe('ProjectsNavigation', () => {
 			);
 		});
 
-		it('offsets the sidebar hint popover past the sidebar border in expanded and collapsed states', async () => {
+		it('closes the sidebar hint popover while the sidebar is collapsed', async () => {
 			setupInstanceAiMember();
 			enableFlag();
 
@@ -520,18 +520,19 @@ describe('ProjectsNavigation', () => {
 				global: {
 					stubs: {
 						N8nChatHintPopover: {
-							props: ['sideOffset'],
+							props: ['sideOffset', 'active'],
 							template:
-								'<div data-test-id="sidebar-hint-popover" :data-side-offset="sideOffset"><slot /></div>',
+								'<div data-test-id="sidebar-hint-popover" :data-side-offset="sideOffset" :data-active="String(active)"><slot /></div>',
 						},
 					},
 				},
 			});
 
 			expect(getByTestId('sidebar-hint-popover')).toHaveAttribute('data-side-offset', '13');
+			expect(getByTestId('sidebar-hint-popover')).toHaveAttribute('data-active', 'true');
 
 			await rerender({ collapsed: true });
-			expect(getByTestId('sidebar-hint-popover')).toHaveAttribute('data-side-offset', '11');
+			expect(getByTestId('sidebar-hint-popover')).toHaveAttribute('data-active', 'false');
 		});
 
 		it('tracks a telemetry event when a chat item is clicked', async () => {
