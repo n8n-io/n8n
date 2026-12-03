@@ -358,6 +358,30 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 			expect(access.assertInBoundProject).toHaveBeenCalledTimes(2);
 		});
 
+		it('reads the node of a tool with the read scope, and writes nothing', async () => {
+			await createService().getToolDetail(ref, TOOL_ID);
+
+			expect(access.resolveProjectId).toHaveBeenCalledWith(['mcpServer:read'], 'project-1');
+			expect(tools.getToolDetail).toHaveBeenCalledWith(user, 'project-1', SERVER_ID, TOOL_ID);
+			expect(access.assertInBoundProject).not.toHaveBeenCalled();
+		});
+
+		it('updates the node of a node tool with the update scope', async () => {
+			tools.updateNodeTool.mockResolvedValue(tool);
+
+			await createService().updateNodeTool(ref, TOOL_ID, node);
+
+			expect(access.resolveProjectId).toHaveBeenCalledWith(['mcpServer:update'], 'project-1');
+			expect(access.assertInBoundProject).toHaveBeenCalledWith('project-1');
+			expect(tools.updateNodeTool).toHaveBeenCalledWith(
+				user,
+				'project-1',
+				SERVER_ID,
+				TOOL_ID,
+				node,
+			);
+		});
+
 		it('refuses a node with unknown fields, as the REST route does', async () => {
 			await expect(
 				createService().addNodeTool(ref, { ...node, toolDescription: 'x' } as never),

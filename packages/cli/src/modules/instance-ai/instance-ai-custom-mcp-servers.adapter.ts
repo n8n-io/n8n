@@ -6,6 +6,7 @@ import {
 	MCP_SERVER_ACTION_SCOPES,
 	mcpServerSlugFromName,
 	UpdateMcpServerDto,
+	UpdateMcpServerNodeToolDto,
 	UpdateMcpServerToolDto,
 } from '@n8n/api-types';
 import { ModuleRegistry } from '@n8n/backend-common';
@@ -194,6 +195,26 @@ export class InstanceAiCustomMcpServersAdapterService {
 					serverId,
 					dto.node,
 					actor,
+				);
+			},
+			getToolDetail: async ({ serverId, projectId }, toolId) => {
+				const { tools } = await services();
+				return await tools.getToolDetail(
+					user,
+					await readProject(MCP_SERVER_ACTION_SCOPES.readTool, projectId),
+					serverId,
+					toolId,
+				);
+			},
+			updateNodeTool: async ({ serverId, projectId }, toolId, node) => {
+				const dto = UpdateMcpServerNodeToolDto.parse({ node });
+				const { tools } = await services();
+				return await tools.updateNodeTool(
+					user,
+					await writeProject(MCP_SERVER_ACTION_SCOPES.updateTool, projectId),
+					serverId,
+					toolId,
+					dto.node,
 				);
 			},
 			updateTool: async ({ serverId, projectId }, toolId, changes) => {

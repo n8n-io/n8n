@@ -111,7 +111,10 @@ function buildSingleAlwaysAllowKey(
 	if (toolName === 'skills' && action === 'import-from-source') return null;
 	// The backend asks before each removal of a server tool and before each node tool, so the UI
 	// stores no grant for them.
-	if (toolName === 'custom-mcp-servers' && (action === 'remove-tool' || action === 'add-node-tool'))
+	if (
+		toolName === 'custom-mcp-servers' &&
+		['remove-tool', 'add-node-tool', 'update-node-tool'].includes(action)
+	)
 		return null;
 	const workflowId = resolveAlwaysAllowWorkflowId(args, confirmationWorkflowId);
 	// Running a workflow grants "always allow" per workflow, so the grant applies only to the

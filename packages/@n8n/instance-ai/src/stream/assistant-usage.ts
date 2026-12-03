@@ -69,6 +69,8 @@ const CUSTOM_MCP_SERVERS_ACTION_TIERS: Readonly<
 	'add-tools': 'strict',
 	'add-agent-tool': 'strict',
 	'add-node-tool': 'strict',
+	'get-node-tool': 'broad',
+	'update-node-tool': 'strict',
 	'update-tool': 'strict',
 	generate: 'strict',
 	'remove-tool': 'strict',

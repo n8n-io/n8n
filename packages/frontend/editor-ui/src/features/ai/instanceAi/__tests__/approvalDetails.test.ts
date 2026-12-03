@@ -141,6 +141,16 @@ describe('approval details', () => {
 				}),
 			).toBe(title);
 		});
+
+		it('names the tool when the Assistant asks to update a node tool', () => {
+			expect(
+				formatApprovalTitle({
+					toolName: 'custom-mcp-servers',
+					args: { action: 'update-node-tool', serverId: 'server-1' },
+					resourceName: 'send_slack_message',
+				}),
+			).toBe('Assistant wants to update the node tool send_slack_message');
+		});
 	});
 
 	describe('data table changes', () => {

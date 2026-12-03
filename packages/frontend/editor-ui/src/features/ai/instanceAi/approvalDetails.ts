@@ -518,6 +518,8 @@ const approvalTitleKeys = new Map<string, BaseTextKey>(
 			'instanceAi.tools.custom-mcp-servers.add-agent-tool.imperativeWithResource',
 			'instanceAi.tools.custom-mcp-servers.add-node-tool.imperative',
 			'instanceAi.tools.custom-mcp-servers.add-node-tool.imperativeWithResource',
+			'instanceAi.tools.custom-mcp-servers.update-node-tool.imperative',
+			'instanceAi.tools.custom-mcp-servers.update-node-tool.imperativeWithResource',
 			'instanceAi.tools.custom-mcp-servers.update-tool.imperative',
 			'instanceAi.tools.custom-mcp-servers.update-tool.imperativeWithResource',
 			'instanceAi.tools.custom-mcp-servers.generate.imperative',

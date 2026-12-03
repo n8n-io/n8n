@@ -33,6 +33,7 @@ import type {
 	McpServerResponse,
 	McpServerToolCandidate,
 	McpServerToolDraftField,
+	McpServerToolDetailResponse,
 	McpServerToolDraftResponse,
 	McpServerToolResponse,
 	SaveSkillDto,
@@ -1481,6 +1482,13 @@ export interface InstanceAiCustomMcpServerService {
 	addAgentTool(ref: CustomMcpServerRef, agentId: string): Promise<McpServerToolResponse>;
 	checkNodeTool(ref: CustomMcpServerRef, node: McpServerNodeTool): Promise<void>;
 	addNodeTool(ref: CustomMcpServerRef, node: McpServerNodeTool): Promise<McpServerToolResponse>;
+	/** One tool with its stored node when it is a node tool. */
+	getToolDetail(ref: CustomMcpServerRef, toolId: string): Promise<McpServerToolDetailResponse>;
+	updateNodeTool(
+		ref: CustomMcpServerRef,
+		toolId: string,
+		node: McpServerNodeTool,
+	): Promise<McpServerToolResponse>;
 	updateTool(
 		ref: CustomMcpServerRef,
 		toolId: string,
