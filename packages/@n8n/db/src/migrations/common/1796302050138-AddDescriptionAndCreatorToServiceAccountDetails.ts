@@ -14,7 +14,7 @@ const createdByComment =
  * references this table with a CASCADE FK, and the DSL recreates the table on
  * SQLite. The columns are nullable, so SQLite adds them in place.
  */
-export class AddDescriptionAndCreatorToServiceAccountDetails1796224188545
+export class AddDescriptionAndCreatorToServiceAccountDetails1796302050138
 	implements ReversibleMigration
 {
 	async up({

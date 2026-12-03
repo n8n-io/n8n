@@ -60,8 +60,8 @@ export class ModuleRegistry {
 		'oauth-server',
 		'mcp',
 		'mcp-servers',
-		// service-accounts follows inbound-auth-core and oauth-server: it registers each
-		// account's client at the OAuth server and checks that both modules are active.
+		// service-accounts follows oauth-server: it registers the client of each account
+		// at the OAuth server and checks that that module is active.
 		'service-accounts',
 		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 		'mcp-discovery',

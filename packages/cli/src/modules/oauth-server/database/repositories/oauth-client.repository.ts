@@ -49,12 +49,12 @@ export class OAuthClientRepository {
 	}
 
 	/**
-	 * Registers the client of a service account at a trusted source. The client
-	 * uses the client credentials grant. It has no redirect URI and no secret of
-	 * its own: its credentials are in `oauth_client_credential`.
+	 * Registers the client of a service account at this server. The client uses
+	 * the client credentials grant. It has no redirect URI and no secret of its
+	 * own: the hashes of its credentials are in `oauth_client_credential`.
 	 */
 	async registerServiceAccountClient(
-		client: { id: string; name: string; serviceAccountId: string; trustedSourceId: string },
+		client: { id: string; name: string; serviceAccountId: string },
 		ctx: OperationContext,
 	): Promise<void> {
 		await this.table.managerFor(ctx).insert(OAuthClient, {
@@ -68,16 +68,15 @@ export class OAuthClientRepository {
 		});
 	}
 
-	/** The client ID of each of these service accounts at the trusted source, by account ID. */
+	/** The client ID of each of these service accounts at this server, by account ID. */
 	async findServiceAccountClientIds(
 		serviceAccountIds: string[],
-		trustedSourceId: string,
 		ctx: OperationContext,
 	): Promise<Map<string, string>> {
 		if (serviceAccountIds.length === 0) return new Map();
 		const clients = await this.table.managerFor(ctx).find(OAuthClient, {
 			select: { id: true, serviceAccountId: true },
-			where: { serviceAccountId: In(serviceAccountIds), trustedSourceId },
+			where: { serviceAccountId: In(serviceAccountIds) },
 		});
 		return new Map(
 			clients.flatMap(({ id, serviceAccountId }) =>

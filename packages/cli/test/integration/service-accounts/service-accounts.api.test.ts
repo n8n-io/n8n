@@ -14,18 +14,17 @@ import { DataSource } from '@n8n/typeorm';
 import type { MockInstance } from 'vitest';
 
 import { ExternalHooks } from '@/external-hooks';
-import { TrustedSourceEntity } from '@/modules/inbound-auth-core/database/entities/trusted-source.entity';
 import { OAuthClient } from '@/modules/oauth-server/database/entities/oauth-client.entity';
+import { OAuthClientRepository } from '@/modules/oauth-server/database/repositories/oauth-client.repository';
 import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createAdmin, createMember, createOwner } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
 
 const FLAG = 'N8N_ENV_FEAT_SERVICE_ACCOUNTS';
-const SYSTEM_SOURCE_ID = 'n8n-internal';
 
 const testServer = utils.setupTestServer({
 	endpointGroups: ['service-accounts', 'users', 'project'],
-	modules: ['oauth-server', 'inbound-auth-core'],
+	modules: ['oauth-server'],
 	enabledFeatures: [LICENSE_FEATURES.CUSTOM_ROLES],
 });
 
@@ -34,29 +33,6 @@ let admin: User;
 let member: User;
 let emit: MockInstance;
 let runHook: MockInstance;
-
-/** The system trusted source is seeded at startup; tests seed it themselves. */
-async function seedSystemSource() {
-	const sources = Container.get(DataSource).getRepository(TrustedSourceEntity);
-	if (await sources.existsBy({ id: SYSTEM_SOURCE_ID })) return;
-	await sources.save(
-		sources.create({
-			id: SYSTEM_SOURCE_ID,
-			name: 'n8n',
-			type: 'oauth2',
-			issuer: 'https://n8n.example.com',
-			managedBy: 'system',
-			status: 'healthy',
-			lastError: null,
-			lastCheckedAt: null,
-			configVersion: 1,
-			config: '{}',
-			metadata: null,
-			discoveryClaimToken: null,
-			discoveryClaimedAt: null,
-		}),
-	);
-}
 
 async function create(by: User, body: Record<string, unknown>) {
 	return await testServer.authAgentFor(by).post('/service-accounts').send(body);
@@ -76,7 +52,6 @@ beforeAll(async () => {
 
 beforeEach(async () => {
 	vi.stubEnv(FLAG, 'true');
-	await seedSystemSource();
 	emit = vi.spyOn(Container.get(EventService), 'emit');
 	runHook = vi.spyOn(Container.get(ExternalHooks), 'run');
 });
@@ -84,9 +59,6 @@ beforeEach(async () => {
 afterEach(async () => {
 	vi.unstubAllEnvs();
 	vi.restoreAllMocks();
-	await Container.get(DataSource)
-		.getRepository(OAuthClient)
-		.delete({ trustedSourceId: SYSTEM_SOURCE_ID });
 	// Deleting the accounts also deletes their details, clients and project relations.
 	await Container.get(DataSource).getRepository(User).delete({ kind: 'service' });
 });
@@ -123,7 +95,6 @@ describe('POST /service-accounts', () => {
 		expect(clients).toEqual([
 			expect.objectContaining({
 				id: account.clientId,
-				trustedSourceId: SYSTEM_SOURCE_ID,
 				grantTypes: ['client_credentials'],
 				redirectUris: [],
 				clientSecret: null,
@@ -188,15 +159,17 @@ describe('POST /service-accounts', () => {
 		expect((await create(member, { name: 'Bot', role: 'global:member' })).statusCode).toBe(403);
 	});
 
-	test('creates nothing when the OAuth server is not ready', async () => {
-		await Container.get(DataSource)
-			.getRepository(TrustedSourceEntity)
-			.delete({ id: SYSTEM_SOURCE_ID });
+	test('creates nothing when the client cannot be registered', async () => {
+		vi.spyOn(
+			Container.get(OAuthClientRepository),
+			'registerServiceAccountClient',
+		).mockRejectedValue(new Error('Registration failed'));
 
 		const response = await create(owner, { name: 'Bot', role: 'global:member' });
 
-		expect(response.statusCode).toBe(503);
+		expect(response.statusCode).toBe(500);
 		expect(await Container.get(ServiceAccountRepository).findNonAgentAccountIds()).toEqual([]);
+		expect(emit).not.toHaveBeenCalledWith('service-account-created', expect.anything());
 	});
 
 	test('sends the audit event with the admin and the account, and no event or hook for people', async () => {

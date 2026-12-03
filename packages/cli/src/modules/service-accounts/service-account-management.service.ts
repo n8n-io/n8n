@@ -17,18 +17,11 @@ import {
 	type User,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import {
-	BadRequestError,
-	ForbiddenError,
-	NotFoundError,
-	ServiceUnavailableError,
-} from '@n8n/errors';
+import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import { isBuiltInRole, SERVICE_ACCOUNT_FORBIDDEN_SCOPES } from '@n8n/permissions';
 import { randomUUID } from 'node:crypto';
 import { validate as isUuid } from 'uuid';
 
-import { SYSTEM_TRUSTED_SOURCE_ID } from '@/modules/inbound-auth-core/constants';
-import { TrustedSourceRepository } from '@/modules/inbound-auth-core/database/repositories/trusted-source.repository';
 import { OAuthClientRepository } from '@/modules/oauth-server/database/repositories/oauth-client.repository';
 
 const forbiddenScopes: ReadonlySet<string> = new Set(SERVICE_ACCOUNT_FORBIDDEN_SCOPES);
@@ -44,7 +37,6 @@ export class ServiceAccountManagementService {
 		private readonly roleRepository: RoleRepository,
 		private readonly roleService: RoleService,
 		private readonly oauthClientRepository: OAuthClientRepository,
-		private readonly trustedSourceRepository: TrustedSourceRepository,
 		private readonly transactionRunner: TransactionRunner,
 		private readonly eventService: EventService,
 	) {}
@@ -63,24 +55,12 @@ export class ServiceAccountManagementService {
 		const clientId = randomUUID();
 
 		const serviceAccountId = await this.transactionRunner.run(ctx, async (txCtx) => {
-			// Seeded at startup. A conflict at seeding leaves it out, and the client needs it.
-			if (!(await this.trustedSourceRepository.findById(SYSTEM_TRUSTED_SOURCE_ID, txCtx))) {
-				throw new ServiceUnavailableError(
-					'The OAuth server of this instance is not ready. Try again later.',
-				);
-			}
-
 			const { serviceAccount } = await this.serviceAccountRepository.createWithPersonalProject(
 				{ name, role, description: description || null, createdById: actor.id },
 				txCtx,
 			);
 			await this.oauthClientRepository.registerServiceAccountClient(
-				{
-					id: clientId,
-					name,
-					serviceAccountId: serviceAccount.id,
-					trustedSourceId: SYSTEM_TRUSTED_SOURCE_ID,
-				},
+				{ id: clientId, name, serviceAccountId: serviceAccount.id },
 				txCtx,
 			);
 			return serviceAccount.id;
@@ -104,7 +84,6 @@ export class ServiceAccountManagementService {
 		});
 		const clientIds = await this.oauthClientRepository.findServiceAccountClientIds(
 			accounts.map(({ id }) => id),
-			SYSTEM_TRUSTED_SOURCE_ID,
 			{},
 		);
 		return {
@@ -121,11 +100,7 @@ export class ServiceAccountManagementService {
 			: null;
 		if (!account) throw new NotFoundError('Service account not found');
 
-		const clientIds = await this.oauthClientRepository.findServiceAccountClientIds(
-			[id],
-			SYSTEM_TRUSTED_SOURCE_ID,
-			{},
-		);
+		const clientIds = await this.oauthClientRepository.findServiceAccountClientIds([id], {});
 		return toResponse(account, clientIds.get(id) ?? null);
 	}
 
