@@ -44,9 +44,9 @@ function withManagedCredential(
 	// Keep each credential's displayOptions, so the managed type is required only where the
 	// original one was, e.g. not on a Webhook with inbound authentication off.
 	const conditional = description.credentials.filter((c) => c.displayOptions);
-	if (conditional.length < description.credentials.length) {
-		const required = description.credentials.some((c) => !c.displayOptions && c.required);
-		return { ...description, credentials: [{ name: managedType, required }] };
+	const alwaysRequired = description.credentials.some((c) => !c.displayOptions && c.required);
+	if (alwaysRequired || conditional.length === 0) {
+		return { ...description, credentials: [{ name: managedType, required: alwaysRequired }] };
 	}
 
 	return {

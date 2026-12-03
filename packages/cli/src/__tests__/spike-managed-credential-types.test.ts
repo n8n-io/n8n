@@ -129,6 +129,28 @@ describe('spike managed credential types', () => {
 				expect(out.credentials).toEqual([{ name: 'platformManagedApi', required: true }]);
 			});
 
+			it('keeps conditional required credentials next to an optional one without conditions', () => {
+				const node = description({
+					name: 'n8n-nodes-base.example',
+					credentials: [
+						{ name: 'optionalApi', required: false },
+						{
+							name: 'exampleApi',
+							required: true,
+							displayOptions: { show: { authentication: ['apiKey'] } },
+						},
+					],
+				});
+				const out = applyManagedCredentialToDescription(node);
+				expect(out.credentials).toEqual([
+					{
+						name: 'platformManagedApi',
+						required: true,
+						displayOptions: { show: { authentication: ['apiKey'] } },
+					},
+				]);
+			});
+
 			it('leaves HTTP Request unchanged, because it picks its credential type in a parameter', () => {
 				expect(t.nodes.find((n) => n.name === http.name)).toEqual(http);
 			});
