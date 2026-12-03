@@ -502,6 +502,26 @@ describe('WhatsAppCredentialCheckService', () => {
 		expect(callsTo('phoneNumbers')).toHaveLength(20);
 	});
 
+	it('stops walking phone number pages when cursors cycle', async () => {
+		replies.phoneNumbers = async (options) => {
+			const next = options.qs.after === 'cursor-a' ? 'cursor-b' : 'cursor-a';
+			return ok({
+				data: [{ id: 'other-number' }],
+				paging: {
+					cursors: { after: next },
+					next: `https://graph.example.com/${next}`,
+				},
+			});
+		};
+
+		expect(await check()).toEqual({ status: 'failed', reason: 'mismatch' });
+		expect(callsTo('phoneNumbers').map((call) => call.qs.after)).toEqual([
+			undefined,
+			'cursor-a',
+			'cursor-b',
+		]);
+	});
+
 	it('reports Meta as unreachable when a later phone numbers page returns a server error', async () => {
 		replies.phoneNumbers = async (options) =>
 			!options.qs.after

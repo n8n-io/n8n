@@ -377,6 +377,7 @@ export class WhatsAppCredentialCheckService {
 				...this.errorDetail(businesses),
 			});
 			for (const businessId of listedIds(businesses.body)) {
+				const seenCursors = new Set<string>();
 				let after: string | undefined;
 				for (let page = 0; page < MAX_SYSTEM_USER_PAGES; page++) {
 					const users = await this.get(
@@ -405,7 +406,8 @@ export class WhatsAppCredentialCheckService {
 					);
 					if (self) return stringProperty(self, 'role');
 					const next = nextCursor(users.body);
-					if (!next || next === after) break;
+					if (!next || seenCursors.has(next)) break;
+					seenCursors.add(next);
 					after = next;
 				}
 			}
@@ -511,6 +513,7 @@ export class WhatsAppCredentialCheckService {
 		accessToken: string,
 		proof: string,
 	): Promise<{ status: 'found' | 'notFound' } | { status: 'refused'; response: GraphResponse }> {
+		const seenCursors = new Set<string>();
 		let after: string | undefined;
 		for (let page = 0; page < MAX_PHONE_NUMBER_PAGES; page++) {
 			const response = await this.get(
@@ -530,7 +533,8 @@ export class WhatsAppCredentialCheckService {
 				return { status: 'found' };
 			}
 			const next = nextCursor(response.body);
-			if (!next || next === after) break;
+			if (!next || seenCursors.has(next)) break;
+			seenCursors.add(next);
 			after = next;
 		}
 		return { status: 'notFound' };
