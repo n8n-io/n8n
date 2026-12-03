@@ -23,7 +23,8 @@ export function useSkillVersions(
 	/** Newest first. Null until the Versions panel opens. */
 	const versions = ref<SkillVersionSummary[] | null>(null);
 	/** An older version the user opened. Null shows the latest. */
-	const viewedVersion = ref<SkillVersionDetail | null>(null);
+	const viewedVersionState = ref<SkillVersionDetail | null>(null);
+	const viewedVersion = computed(() => viewedVersionState.value);
 	// A saved version never changes, so a fetched one is kept, keyed by skill and version.
 	const fetched = new Map<string, SkillVersionDetail>();
 
@@ -70,27 +71,38 @@ export function useSkillVersions(
 		}
 	}
 
-	/** The version the user asked for last, so a slower earlier answer cannot replace it. */
-	let requestedVersion: number | null = null;
+	/** Counts open and close calls so a slower earlier answer cannot overwrite a later state. */
+	let openRequest = 0;
 
 	/** Shows another version. The base version shows the editor again. */
 	async function openVersion(version: number) {
-		requestedVersion = version;
+		const id = toValue(skillId);
+		const request = ++openRequest;
 		if (version === (toValue(baseVersion) ?? versions.value?.[0]?.version)) {
-			viewedVersion.value = null;
+			viewedVersionState.value = null;
 			return;
 		}
+		if (!id) return;
 		const detail = await fetchVersion(version);
-		if (detail && requestedVersion === version) viewedVersion.value = detail;
+		if (detail && request === openRequest && toValue(skillId) === id) {
+			viewedVersionState.value = detail;
+		}
+	}
+
+	/** Exits version preview and ignores any version request still in flight. */
+	function closeVersion() {
+		openRequest++;
+		viewedVersionState.value = null;
 	}
 
 	/** Compare mode: the two versions and their skills, older first. Null outside compare mode. */
-	const comparison = shallowRef<{
+	const comparisonState = shallowRef<{
 		from: number;
 		to: number;
 		fromSkill: AgentSkill;
 		toSkill: AgentSkill;
 	} | null>(null);
+	const comparison = computed(() => comparisonState.value);
 	const diffSections = computed(() =>
 		comparison.value ? diffSkills(comparison.value.fromSkill, comparison.value.toSkill) : [],
 	);
@@ -113,12 +125,20 @@ export function useSkillVersions(
 	let compareRequest = 0;
 
 	async function compareVersions(a: number, b: number) {
+		const id = toValue(skillId);
 		const [from, to] = a < b ? [a, b] : [b, a];
 		const request = ++compareRequest;
+		if (!id) return;
 		const [fromDetail, toDetail] = await Promise.all([fetchVersion(from), fetchVersion(to)]);
 		// A later pick of the version selectors wins over a slower earlier one.
-		if (!fromDetail || !toDetail || request !== compareRequest) return;
-		comparison.value = { from, to, fromSkill: fromDetail.skill, toSkill: toDetail.skill };
+		if (!fromDetail || !toDetail || request !== compareRequest || toValue(skillId) !== id) return;
+		comparisonState.value = { from, to, fromSkill: fromDetail.skill, toSkill: toDetail.skill };
+	}
+
+	/** Exits compare mode and ignores any compare request still in flight. */
+	function closeComparison() {
+		compareRequest++;
+		comparisonState.value = null;
 	}
 
 	return {
@@ -128,10 +148,12 @@ export function useSkillVersions(
 		reloadVersions,
 		fetchVersion,
 		openVersion,
+		closeVersion,
 		comparison,
 		diffSections,
 		diffCounts,
 		comparedSkill,
 		compareVersions,
+		closeComparison,
 	};
 }

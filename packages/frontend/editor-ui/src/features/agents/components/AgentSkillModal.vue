@@ -1165,11 +1165,13 @@ const {
 	reloadVersions,
 	fetchVersion,
 	openVersion,
+	closeVersion,
 	comparison,
 	diffSections,
 	diffCounts,
 	comparedSkill,
 	compareVersions,
+	closeComparison,
 } = useSkillVersions(
 	() => props.data.skillId,
 	() => baseVersion.value,
@@ -1297,8 +1299,8 @@ async function onCompare(a: number, b: number) {
 
 /** Done leaves compare mode for the latest version, which the user can edit. */
 function leaveCompare() {
-	comparison.value = null;
-	viewedVersion.value = null;
+	closeComparison();
+	closeVersion();
 }
 
 /** Saves the content of an older version as the next version and keeps the editor open on it. */
@@ -1516,8 +1518,8 @@ function onUseLatestVersion() {
 function showSavedSkill(saved: AgentSkill) {
 	initialSkill.value = toFormSkill(saved);
 	skill.value = cloneDeep(initialSkill.value);
-	viewedVersion.value = null;
-	comparison.value = null;
+	closeVersion();
+	closeComparison();
 	if (!(saved.references ?? []).some((file) => file.path === selectedPath.value)) {
 		selectedPath.value = SKILL_FILE;
 	}
@@ -2006,11 +2008,7 @@ function onRemove() {
 				{{ i18n.baseText('agents.builder.skills.picker.add') }}
 			</N8nButton>
 			<template v-else-if="footerPrimaryAction === 'viewing' && viewedVersion">
-				<N8nButton
-					variant="outline"
-					data-testid="agent-skill-version-done"
-					@click="viewedVersion = null"
-				>
+				<N8nButton variant="outline" data-testid="agent-skill-version-done" @click="closeVersion">
 					{{ i18n.baseText('agents.builder.skills.versions.done') }}
 				</N8nButton>
 				<N8nButton
