@@ -102,23 +102,30 @@ function onUpdate(value: unknown) {
 }
 
 // The server lists the types that its policy pages show, so the picker offers the same ones.
-async function loadNames() {
+async function loadNames(): Promise<Record<RestrictedTypeKind, string[]> | null> {
 	try {
 		const [nodeAccess, credentialAccess] = await Promise.all([
 			fetchInstanceAccess(rootStore.restApiContext, 'node'),
 			fetchInstanceAccess(rootStore.restApiContext, 'credential'),
 		]);
-		names.value = {
+		return {
 			node: nodeAccess.types.map((type) => type.name),
 			credential: credentialAccess.types.map((type) => type.name),
 		};
 	} catch {
 		// `names` stays `null`, and the picker stays disabled.
+		return null;
 	}
 }
 
+// The options appear only with their display names, so a pick never keeps an internal name.
 onMounted(async () => {
-	await Promise.all([decorations.node.load(), decorations.credential.load(), loadNames()]);
+	const [loadedNames] = await Promise.all([
+		loadNames(),
+		decorations.node.load(),
+		decorations.credential.load(),
+	]);
+	names.value = loadedNames;
 	loading.value = false;
 });
 </script>

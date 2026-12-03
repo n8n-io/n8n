@@ -11,6 +11,7 @@ import {
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { createTestingPinia } from '@pinia/testing';
 import { fireEvent, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
@@ -713,6 +714,21 @@ describe('ProjectPoliciesOverviewView', () => {
 				expect(view.getByRole('combobox', { name: TYPE_ACCESS_LABEL })).toBeDisabled(),
 			);
 			expect(rowOf(view.container, 'Finance Automation')).toBeInTheDocument();
+		});
+
+		it('offers no type before the display names load', async () => {
+			const summaries = createDeferredPromise<typeof NODE_SUMMARIES>();
+			api.fetchNodeTypeSummaries.mockReturnValue(summaries.promise);
+			const view = await renderLoaded();
+			const input = view.getByRole('combobox', { name: TYPE_ACCESS_LABEL });
+
+			await userEvent.click(input);
+			await userEvent.type(input, 'notion');
+			expect(popupLabels(OPTION)).toEqual([]);
+
+			summaries.resolve(NODE_SUMMARIES);
+			await findPopupItem(OPTION, 'Notion Trigger');
+			expect(popupLabels(OPTION)).not.toContain(NOTION_TRIGGER);
 		});
 
 		it('shows Locked by instance in every project when the instance restricts the type', async () => {
