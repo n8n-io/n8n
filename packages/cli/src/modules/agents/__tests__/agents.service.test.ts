@@ -247,6 +247,8 @@ function makeService() {
 		setupCompletion,
 		transactionRunner,
 		skillRefs,
+		skillRuntime,
+		skillVersionTelemetry,
 		agentPolicyService,
 		agentRepository,
 		projectRelationRepository,
@@ -654,6 +656,102 @@ describe('AgentsService', () => {
 			user,
 		);
 		expect(emitSetupCompleted).toHaveBeenCalledOnce();
+	});
+
+	it('emits explicit skill version pin telemetry when creating an Agent with pinned skills in config', async () => {
+		const pinV1 = '11111111-1111-4111-8111-111111111111';
+		const { service, agentRepository, skillRuntime, skillVersionTelemetry, telemetry } =
+			makeService();
+		const recordVersionChangesSpy = vi.spyOn(skillVersionTelemetry, 'recordVersionChanges');
+		mockCreateReturning(agentRepository, makeAgent());
+		skillRuntime.runtimeVersions.mockResolvedValue((ref) =>
+			ref.id === 'skill-pinned' && ref.versionId === pinV1
+				? { version: 1, pinned: true, latest: 3 }
+				: { version: 3, pinned: false, latest: 3 },
+		);
+
+		await service.createOrAdopt(projectId, 'Support Agent', {
+			actor,
+			user,
+			createdBy: 'mcp',
+			config: {
+				model: 'openai/gpt-5-mini',
+				instructions: 'Help users',
+				skills: [
+					{ type: 'skill', id: 'skill-pinned', versionId: pinV1 },
+					{ type: 'skill', id: 'skill-latest' },
+				],
+			},
+		});
+
+		expect(recordVersionChangesSpy).toHaveBeenCalledWith({
+			agentId,
+			projectId,
+			userId: user.id,
+			surface: 'mcp',
+			origin: 'explicit',
+			previousSkillRefs: [],
+			nextSkillRefs: [
+				{ type: 'skill', id: 'skill-pinned', versionId: pinV1 },
+				{ type: 'skill', id: 'skill-latest' },
+			],
+		});
+		expect(telemetry.track).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.AGENTS.MCP_CREATED_AGENT,
+			expect.objectContaining({
+				draft_skill_count: 2,
+				draft_pinned_skill_count: 1,
+				draft_outdated_pinned_skill_count: 1,
+			}),
+		);
+		expect(telemetry.track).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.AGENTS.AGENT_SKILL_VERSION_CHANGED,
+			{
+				agent_id: agentId,
+				project_id: projectId,
+				user_id: user.id,
+				skill_id: 'skill-pinned',
+				action: 'pin',
+				origin: 'explicit',
+				surface: 'mcp',
+				previous_selection: 'unattached',
+				selection: 'pinned',
+				selected_version: 1,
+				latest_version: 3,
+				is_older_than_latest: true,
+			},
+		);
+	});
+
+	it('does not record explicit skill version changes when creating without an initial config', async () => {
+		const pinV1 = '11111111-1111-4111-8111-111111111111';
+		const { service, agentRepository, skillRuntime, skillVersionTelemetry, telemetry } =
+			makeService();
+		const recordVersionChangesSpy = vi.spyOn(skillVersionTelemetry, 'recordVersionChanges');
+		mockCreateReturning(agentRepository, makeAgent());
+		skillRuntime.runtimeVersions.mockResolvedValue((ref) =>
+			ref.id === 'skill-pinned' && ref.versionId === pinV1
+				? { version: 1, pinned: true, latest: 2 }
+				: { version: 2, pinned: false, latest: 2 },
+		);
+
+		await service.createOrAdopt(projectId, 'Copied Agent', {
+			actor,
+			user,
+			createdBy: 'user',
+			schema: {
+				name: 'Copied Agent',
+				model: 'openai/gpt-5-mini',
+				instructions: 'Help users',
+				skills: [{ type: 'skill', id: 'skill-pinned', versionId: pinV1 }],
+			},
+		});
+
+		expect(recordVersionChangesSpy).not.toHaveBeenCalled();
+		expect(telemetry.track).not.toHaveBeenCalledWith(
+			TELEMETRY_EVENT.AGENTS.AGENT_SKILL_VERSION_CHANGED,
+			expect.anything(),
+		);
 	});
 
 	it('rejects invalid initial configuration before inserting an Agent', async () => {

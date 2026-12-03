@@ -42,9 +42,9 @@ The following existing backend events carry three additive optional properties t
 
 | Property | Type | Meaning |
 | --- | --- | --- |
-| `draft_skill_count` | number (optional) | Total Skills attached to the Agent draft, including `0`. Absent on rows before CONTEXT-645. |
-| `draft_pinned_skill_count` | number (optional) | Attached draft Skills with a draft version pin (`agent_skill_dependency.skillVersionId`), including `0`. Never counts automatic pins in saved Agent versions. |
-| `draft_outdated_pinned_skill_count` | number (optional) | Attached draft Skills pinned to a version older than the Skill's latest saved version at event time, including `0`. |
+| `draft_skill_count` | number (optional) | Total Skills attached to the Agent draft, including `0`. Absent on rows before CONTEXT-645 and when a pinned-Skill version lookup (or draft Skill ref read on publish) fails. |
+| `draft_pinned_skill_count` | number (optional) | Attached draft Skills with a draft version pin (`agent_skill_dependency.skillVersionId`), including `0`. Never counts automatic pins in saved Agent versions. Absent on rows before CONTEXT-645 and on lookup failure. |
+| `draft_outdated_pinned_skill_count` | number (optional) | Attached draft Skills pinned to a version older than the Skill's latest saved version at event time, including `0`. Absent on rows before CONTEXT-645 and on lookup failure. |
 
 On publish events, `skill_count` describes the published Agent version, while `draft_skill_count`, `draft_pinned_skill_count`, and `draft_outdated_pinned_skill_count` always describe the Agent draft.
 
@@ -59,10 +59,11 @@ Restrict adoption ratios to observed active users or persisted Agents that have 
 ## Rollout boundary, reporting interval, and coverage limits
 
 - **Rollout boundary**: Filter to timestamps on or after the release deployment date where CONTEXT-645 shipped, and require `draft_skill_count IS NOT NULL` on lifecycle events. Historical rows before CONTEXT-645 omit these fields; do not coalesce `NULL` to `0`.
-- **Reporting interval**: Event-driven. Counts emit on every committed Agent draft creation, draft modification (including config saves, Skill changes, pin changes, and Agent restores), and Agent publish.
-- **Snapshot aggregation rule**: Aggregate draft state fields are point-in-time totals for one Agent draft, not increments. Take the latest event per `agent_id` in the window; do not sum counts across multiple events for the same Agent.
+- **Reporting interval**: Event-driven. The backend attempts to emit counts on every committed Agent draft creation, draft modification (including config saves, Skill changes, pin changes, and Agent restores), and Agent publish. If a pinned-Skill version lookup (or the draft Skill ref read on publish) fails, the lifecycle event still fires without the three optional count fields.
+- **Snapshot aggregation rule**: Aggregate draft state fields are point-in-time totals for one Agent draft, not increments. Take the latest event per `agent_id` in the window and break timestamp ties by event `uuid`; do not sum counts across multiple events for the same Agent.
 - **Coverage limits**:
   - Covers observed active Agents only. Dormant drafts that are never created, modified, or published during the window emit no row.
+  - A failed pinned-Skill version lookup (or a failed draft Skill ref read on publish) omits all three optional `draft_*` count fields from that lifecycle event. Because queries require non-null counts, affected events are excluded rather than treated as `0`.
   - If a Skill receives a new version after an Agent draft was last modified or published, an existing pin to the prior version becomes older than latest without emitting a new Agent event until that Agent is next modified or published.
   - Excludes self-hosted instances with diagnostics disabled and PostHog internal/test accounts (`filterTestAccounts: true`).
   - Does not estimate historical pinning usage before rollout.
@@ -154,9 +155,18 @@ SELECT
 WITH latest_draft_state AS (
   SELECT
     properties.agent_id AS agent_id,
-    argMax(toInt64OrNull(toString(properties.draft_skill_count)), timestamp) AS draft_skill_count,
-    argMax(toInt64OrNull(toString(properties.draft_pinned_skill_count)), timestamp) AS draft_pinned_skill_count,
-    argMax(toInt64OrNull(toString(properties.draft_outdated_pinned_skill_count)), timestamp) AS draft_outdated_pinned_skill_count
+    argMax(
+      toInt64OrNull(toString(properties.draft_skill_count)),
+      tuple(timestamp, toString(uuid))
+    ) AS draft_skill_count,
+    argMax(
+      toInt64OrNull(toString(properties.draft_pinned_skill_count)),
+      tuple(timestamp, toString(uuid))
+    ) AS draft_pinned_skill_count,
+    argMax(
+      toInt64OrNull(toString(properties.draft_outdated_pinned_skill_count)),
+      tuple(timestamp, toString(uuid))
+    ) AS draft_outdated_pinned_skill_count
   FROM events
   WHERE event IN (
     'User created agent',
@@ -169,7 +179,9 @@ WITH latest_draft_state AS (
     'Builder published agent',
     'MCP published agent'
   )
-    AND properties.draft_skill_count IS NOT NULL
+    AND toInt64OrNull(toString(properties.draft_skill_count)) IS NOT NULL
+    AND toInt64OrNull(toString(properties.draft_pinned_skill_count)) IS NOT NULL
+    AND toInt64OrNull(toString(properties.draft_outdated_pinned_skill_count)) IS NOT NULL
     AND timestamp >= toDateTime('{start_utc}')
     AND timestamp < toDateTime('{end_utc}')
   GROUP BY agent_id
