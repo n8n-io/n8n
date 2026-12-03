@@ -1,0 +1,21 @@
+packages/modules/code-sandbox/backend/src/__tests__/scope-client.test.ts
+  ai_agent 1,33,43-48,97-120,163
+packages/modules/code-sandbox/backend/src/scope-client.ts
+  s_67494484dbfd44::t_4a4ec66b64408d 107-113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "caf36eb1e5a700dcba9a06cabc33bb4c4a24a6f6",
+  "prompts": {},
+  "sessions": {
+    "s_67494484dbfd44": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "32c3d996-f19a-41e2-badf-0ad98ec28d1c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
