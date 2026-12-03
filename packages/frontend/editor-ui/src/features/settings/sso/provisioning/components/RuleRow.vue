@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { computed } from 'vue';
-import { N8nIcon, N8nOption, N8nSelect, N8nTooltip } from '@n8n/design-system';
+import { N8nIcon, N8nTooltip } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import type {
 	RoleMappingRuleResponse,

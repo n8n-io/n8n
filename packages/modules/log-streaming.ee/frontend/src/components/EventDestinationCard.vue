@@ -9,14 +9,8 @@ import type { EventBus } from '@n8n/utils/event-bus';
 import { useI18n } from '@n8n/i18n';
 import { assert } from '@n8n/utils/assert';
 
-import {
-	N8nActionToggle,
-	N8nCard,
-	N8nHeading,
-	N8nSwitch,
-	N8nText,
-	useMessage,
-} from '@n8n/design-system';
+import { N8nActionToggle, N8nCard, N8nHeading, N8nSwitch, N8nText } from '@n8n/design-system';
+import { useMessage } from '@n8n/design-system/legacy';
 import { MODAL_CONFIRM } from '../logStreaming.constants';
 
 const DESTINATION_LIST_ITEM_ACTIONS = {

@@ -3,10 +3,10 @@ import {
 	N8nHoverCard,
 	N8nIcon,
 	N8nIconButton,
-	N8nLoading,
 	N8nTabsList,
 	N8nTabsTrigger,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import {
 	ContextMenuContent,

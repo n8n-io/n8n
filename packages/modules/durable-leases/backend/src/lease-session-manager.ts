@@ -29,6 +29,11 @@ export interface LeaseSessionManagerDeps {
 	logger: Logger;
 }
 
+export interface LeaseSessionListener {
+	onSessionStarted(sessionId: string): void;
+	onSessionLost(sessionId: string): void;
+}
+
 interface InsertInFlight {
 	id: string;
 	startedMono: number;
@@ -68,7 +73,17 @@ export class LeaseSessionManager {
 
 	private readonly abandonedInserts = new Set<Promise<void>>();
 
+	private listener: LeaseSessionListener | undefined;
+
 	constructor(private readonly deps: LeaseSessionManagerDeps) {}
+
+	get currentSessionId(): string | undefined {
+		return this.currentId;
+	}
+
+	setListener(listener: LeaseSessionListener): void {
+		this.listener = listener;
+	}
 
 	async start(): Promise<void> {
 		if (this.stopped) return;
@@ -133,6 +148,7 @@ export class LeaseSessionManager {
 		this.watchdogTimer = undefined;
 		this.inFlightInsert?.giveUp();
 
+		// No `onSessionLost` here: the claimer stops first and aborts its leases with `shutdown`.
 		const id = this.currentId;
 		this.currentId = undefined;
 		if (id !== undefined) this.deleteRow(id);
@@ -167,6 +183,23 @@ export class LeaseSessionManager {
 		}
 		this.currentId = id;
 		this.moveDeadlines(sent);
+		this.notifySessionStarted(id);
+	}
+
+	private notifySessionStarted(id: string): void {
+		try {
+			this.listener?.onSessionStarted(id);
+		} catch (error) {
+			this.warn('Lease session listener failed', { sessionId: id, error });
+		}
+	}
+
+	private notifySessionLost(id: string): void {
+		try {
+			this.listener?.onSessionLost(id);
+		} catch (error) {
+			this.warn('Lease session listener failed', { sessionId: id, error });
+		}
 	}
 
 	private scheduleBeat(): void {
@@ -266,6 +299,7 @@ export class LeaseSessionManager {
 		this.currentId = undefined;
 		this.warn('Lost lease session', { sessionId: id, reason });
 		this.deleteRow(id);
+		this.notifySessionLost(id);
 	}
 
 	private deleteRow(id: string): void {

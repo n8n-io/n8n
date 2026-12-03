@@ -59,6 +59,10 @@ import { ExecutionListService } from '@/executions/execution-list.service';
 import { ExecutionService } from '@/executions/execution.service';
 import { DataTableProxyService } from '@n8n/backend-module-data-table';
 import { NodeCatalogService } from '@/node-catalog';
+import {
+	getMcpServiceResponseHandler,
+	registerMcpServiceResponseHandler,
+} from '@/scaling/mcp-service-response-handler';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 import { FolderService } from '@/services/folder.service';
@@ -78,6 +82,7 @@ import { WorkflowPublicationStatusService } from '@/workflows/publication/workfl
 import { registerWorkflowPreviewApp, WORKFLOW_PREVIEW_APP_URI } from '@n8n/mcp-apps/server';
 
 import { McpConfig } from '../mcp.config';
+import { trackAndReturnToolError } from '../tools/tool-error.utils';
 import {
 	MCP_DISCOVER_METHOD,
 	MCP_PREVIEW_RENDER_REQUESTED_EVENT,
@@ -281,6 +286,29 @@ describe('McpService', () => {
 				mcpService.createPendingResponse('exec-3');
 
 				expect(mcpService.pendingExecutionCount).toBe(3);
+			});
+
+			it('should register the worker response handler when creating a pending response', async () => {
+				try {
+					const deferred = mcpService.createPendingResponse('exec-scaled');
+
+					const registeredHandler = getMcpServiceResponseHandler();
+					expect(registeredHandler).toBeDefined();
+
+					const runData: IRun = {
+						status: 'success',
+						mode: 'trigger',
+						startedAt: new Date(),
+						finished: true,
+						storedAt: 'db',
+						data: createEmptyRunExecutionData(),
+					};
+
+					registeredHandler?.('exec-scaled', runData);
+					await expect(deferred.promise).resolves.toBe(runData);
+				} finally {
+					registerMcpServiceResponseHandler(undefined);
+				}
 			});
 		});
 
@@ -1342,6 +1370,28 @@ describe('McpService', () => {
 					toolName: 'text_err_tool',
 					status: 'error',
 					errorMessage: 'plain failure',
+				}),
+			);
+		});
+
+		it('should report the plain message of an error from trackAndReturnToolError', async () => {
+			const server = await mcpService.getServer(mcpUser(), mcpFeatureFlags());
+			const telemetry = { track: vi.fn() } as unknown as TelemetryProxy;
+
+			await registerAndInvoke(server, 'helper_err_tool', async () =>
+				trackAndReturnToolError(
+					telemetry,
+					{ tool_name: 'helper_err_tool' },
+					new Error('Duplicate name'),
+				),
+			);
+
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'mcp-tool-called',
+				expect.objectContaining({
+					toolName: 'helper_err_tool',
+					status: 'error',
+					errorMessage: 'Duplicate name',
 				}),
 			);
 		});

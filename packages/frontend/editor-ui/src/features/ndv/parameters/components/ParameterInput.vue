@@ -123,10 +123,9 @@ import {
 	N8nIconPicker,
 	N8nInput,
 	N8nInputNumber,
-	N8nOption,
-	N8nSelect,
 	N8nSwitch,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useCollectionOverhaul } from '@/app/composables/useCollectionOverhaul';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import {

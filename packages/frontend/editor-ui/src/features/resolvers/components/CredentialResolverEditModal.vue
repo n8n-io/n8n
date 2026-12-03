@@ -7,14 +7,13 @@ import {
 	N8nDialogTitle,
 	N8nIconButton,
 	N8nSpinner,
-	N8nSelect,
-	N8nOption,
 	N8nMenuItem,
 	N8nText,
 	N8nInlineTextEdit,
 	N8nCallout,
 	type IMenuItem,
 } from '@n8n/design-system';
+import { N8nSelect, N8nOption } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { CREDENTIAL_RESOLVER_EDIT_MODAL_KEY } from '@/app/constants';
