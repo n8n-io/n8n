@@ -4,7 +4,12 @@ import type { MemoryTaskUsageReport } from '@n8n/agents';
 import type { InstanceAiConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
-import type { InstanceAiContext, ModelConfig, OrchestrationContext } from '@n8n/instance-ai';
+import type {
+	BuilderUsageItem,
+	InstanceAiContext,
+	ModelConfig,
+	OrchestrationContext,
+} from '@n8n/instance-ai';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
@@ -139,6 +144,7 @@ describe('AssistantAgentFactory — createAgentMemoryOptions', () => {
 			utilityModelId?: ModelConfig,
 			observerThresholdTokens?: number,
 			generateTitle?: boolean,
+			recordModelUsage?: (usage: BuilderUsageItem[]) => void,
 		) => {
 			observationalMemory: {
 				observerThresholdTokens: number;
@@ -334,6 +340,43 @@ describe('AssistantAgentFactory — createAgentMemoryOptions', () => {
 			report,
 		);
 	});
+
+	it.each(['observer', 'reflector'] as const)(
+		'records the tokens of each %s call as Assistant usage',
+		async (task) => {
+			const service = buildService();
+			const recordModelUsage = vi.fn();
+			const { onTaskUsage } = service.createAgentMemoryOptions(
+				{ id: 'user-1' } as User,
+				'thread-1',
+				'run-1',
+				undefined,
+				undefined,
+				false,
+				recordModelUsage,
+			).observationalMemory;
+
+			await onTaskUsage({
+				task,
+				model: 'anthropic/claude-sonnet-4-5',
+				usage: {
+					promptTokens: 100,
+					completionTokens: 20,
+					totalTokens: 120,
+					inputTokenDetails: { noCache: 100 },
+				},
+				reportId: 'report-1',
+			});
+
+			expect(recordModelUsage).toHaveBeenCalledWith([
+				expect.objectContaining({
+					model: 'anthropic/claude-sonnet-4-5',
+					uncachedInput: 100,
+					output: 20,
+				}),
+			]);
+		},
+	);
 });
 
 describe('AssistantAgentFactory — model transport', () => {

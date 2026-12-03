@@ -1,6 +1,6 @@
 import type { Themed } from 'n8n-workflow';
 
-import type { TypeIcon } from './instancePolicyTable.types';
+import type { TypeIcon } from './typeAccessTable.types';
 import type { AppliedTheme } from '../composables/useAppliedTheme';
 
 type IconFields = {

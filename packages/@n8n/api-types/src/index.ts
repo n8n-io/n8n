@@ -616,6 +616,11 @@ export {
 	instanceAiEvalSeedDataTableSchema,
 	instanceAiEvalAgentRunOptionsSchema,
 	instanceAiEvalSeedAgentSchema,
+	instanceAiEvalSeedKnowledgeFileSchema,
+	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES,
+	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_COUNT,
+	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_TOTAL_MAX_BYTES,
+	findSeedKnowledgeFileIssues,
 	instanceAiEvalSeedFolderSchema,
 	instanceAiEvalSeedArtifactIdSchema,
 	findUnbackedSeedWorkflowTools,
@@ -822,6 +827,7 @@ export type {
 	InstanceAiEvalSeedWorkflow,
 	InstanceAiEvalSeedDataTable,
 	InstanceAiEvalSeedAgent,
+	InstanceAiEvalSeedKnowledgeFile,
 	InstanceAiEvalSeedFolder,
 } from './schemas/instance-ai.schema';
 

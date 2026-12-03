@@ -1,4 +1,4 @@
-import type { TypeIcon } from './instancePolicyTable.types';
+import type { TypeIcon } from './typeAccessTable.types';
 import { typeIcon } from './typeIcon';
 import type { AppliedTheme } from '../composables/useAppliedTheme';
 import type { NodeTypeSummary } from '../type-availability-policies.api';

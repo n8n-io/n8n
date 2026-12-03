@@ -528,7 +528,7 @@ async function reportWorkflowChange<T>(
 	result: T,
 ): Promise<T> {
 	if (isRecord(result) && result.success === true) {
-		await context.onArtifactChanged?.({ type: 'workflow', id: workflowId });
+		await context.onArtifactChanged?.({ type: 'workflow', id: workflowId, change: 'modified' });
 	}
 	return result;
 }

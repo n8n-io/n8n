@@ -103,8 +103,19 @@ const RestoreThreadEnvelope = z.object({
 		dataTableIds: z.array(z.string()).default([]),
 		agentIds: z.array(z.string()).default([]),
 		folderIds: z.array(z.string()).default([]),
+		knowledgeFileCount: z.number().default(0),
 	}),
 });
+
+/** The response defaults the count to 0 for a backend that predates knowledge
+ *  file seeding, which would leave the agent without its documents unnoticed. */
+function assertKnowledgeFilesAttached(agents: InstanceAiEvalSeedAgent[], attached: number): void {
+	const requested = agents.reduce((total, agent) => total + (agent.knowledgeFiles?.length ?? 0), 0);
+	if (requested === attached) return;
+	throw new Error(
+		`Restore was asked to attach ${String(requested)} knowledge file(s) but the response carried ${String(attached)} — the backend likely predates knowledge file seeding.`,
+	);
+}
 
 // ---------------------------------------------------------------------------
 // Browser-use relay response shapes (Zod-validated to keep the client honest
@@ -1088,6 +1099,7 @@ export class N8nClient {
 		dataTableIds: string[];
 		agentIds: string[];
 		folderIds: string[];
+		knowledgeFileCount: number;
 	}> {
 		const folders = options.folders ?? [];
 		const body: Record<string, unknown> = {
@@ -1120,6 +1132,7 @@ export class N8nClient {
 				`Restore was asked to seed ${String(folders.length)} folder(s) but the response carried ${String(restored.folderIds.length)} — the backend likely predates folder seeding.`,
 			);
 		}
+		assertKnowledgeFilesAttached(agents, restored.knowledgeFileCount);
 		return restored;
 	}
 
