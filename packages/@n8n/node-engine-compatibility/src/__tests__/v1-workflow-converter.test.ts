@@ -1367,6 +1367,30 @@ describe('V1WorkflowConverter', () => {
 			expect(graph.nodes.find(({ id }) => id === 'agent-uuid')).not.toHaveProperty(
 				'actionTargetKinds',
 			);
+
+			// Only a tool is limited to one attachment for each pair of nodes.
+			const oneModelTwice = converter.convert(
+				workflow({
+					nodes: [
+						trigger,
+						agent('agent-uuid', 'AI Agent', 200, 0),
+						subNode('model-uuid', 'Chat Model', MODEL, 100, 200),
+					],
+					connections: {
+						[trigger.name]: { main: [[main('AI Agent')]] },
+						'Chat Model': {
+							ai_languageModel: [
+								[sub('AI Agent', 'ai_languageModel', 0), sub('AI Agent', 'ai_languageModel', 1)],
+							],
+						},
+					},
+				}),
+			);
+
+			expect(oneModelTwice.attachments).toEqual([
+				{ from: 'model-uuid', to: 'agent-uuid', kind: 'ai_languageModel', inputIndex: 0 },
+				{ from: 'model-uuid', to: 'agent-uuid', kind: 'ai_languageModel', inputIndex: 1 },
+			]);
 		});
 
 		it('drops an attachment into a node that is not in the graph', () => {
@@ -1822,6 +1846,26 @@ describe('V1WorkflowConverter', () => {
 				expect(() => converter.convert(twice)).toThrow(
 					'Node "Calculator" attaches to "AI Agent" as a tool more than once. A tool can attach to a node only once.',
 				);
+			});
+
+			it('accepts a tool connection that v1 stores twice, and attaches it once', () => {
+				const storedTwice = workflow({
+					nodes: [
+						trigger,
+						agent('agent-uuid', 'AI Agent', 200, 0),
+						subNode('calculator-uuid', 'Calculator', CALCULATOR, 200, 200),
+					],
+					connections: {
+						[trigger.name]: { main: [[main('AI Agent')]] },
+						Calculator: {
+							ai_tool: [[sub('AI Agent', 'ai_tool', 0), sub('AI Agent', 'ai_tool', 0)]],
+						},
+					},
+				});
+
+				expect(converter.convert(storedTwice).attachments).toEqual([
+					{ from: 'calculator-uuid', to: 'agent-uuid', kind: 'ai_tool', inputIndex: 0 },
+				]);
 			});
 
 			describe('a sub-node connection whose key and type disagree', () => {
