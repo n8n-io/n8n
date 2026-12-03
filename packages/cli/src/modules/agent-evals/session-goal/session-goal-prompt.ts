@@ -28,7 +28,7 @@ export function buildSessionGoalPrompt(transcript: string): string {
 		`- ${TOOL_RESULT_RULE}`,
 		'- achieved = the user got what they wanted.',
 		'- not_achieved = the user did not get it: the assistant failed, gave up, did something else, or never answered.',
-		'- inconclusive = the transcript does not show whether the goal was reached (for example, the assistant asked a question and the user did not answer).',
+		'- inconclusive = the transcript does not show whether the goal was reached (for example, it is cut off, or you cannot tell what the user wanted).',
 		'',
 		'Keep the reason to 1 or 2 short sentences. Say what shows the verdict, with no preamble.',
 		'',
