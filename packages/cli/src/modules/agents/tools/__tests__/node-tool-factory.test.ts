@@ -166,8 +166,6 @@ describe('resolveNodeTool → tool name sanitization', () => {
 				},
 			}),
 		);
-		// The ref description is the model text. The stored toolDescription is stale.
-		expect(tool.description).toBe('Make an HTTP request to any URL');
 	});
 
 	it('uses the introspected supplyData schema directly', async () => {
@@ -315,6 +313,19 @@ describe('resolveNodeTool → model-facing description', () => {
 		await expect(
 			descriptionFor({ toolDescription: 'Make an HTTP request and return the response' }),
 		).resolves.toBe('Make an HTTP request and return the response');
+	});
+
+	it('lets a toolDescription with no descriptionType win over the ref description', async () => {
+		await expect(
+			descriptionFor(
+				{ toolDescription: 'Make an HTTP request and return the response' },
+				'Inbound description',
+			),
+		).resolves.toBe('Make an HTTP request and return the response');
+	});
+
+	it('uses the ref description when the node has no tool description', async () => {
+		await expect(descriptionFor({}, 'Inbound description')).resolves.toBe('Inbound description');
 	});
 
 	it('generates the description when descriptionType is auto', async () => {

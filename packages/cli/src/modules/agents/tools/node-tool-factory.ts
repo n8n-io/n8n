@@ -158,15 +158,14 @@ type NodeToolSchema = Extract<AgentJsonToolConfig, { type: 'node' }>;
 function nonEmptyString(value: unknown): string | undefined {
 	return typeof value === 'string' && value.trim() ? value : undefined;
 }
+
 function resolveNodeToolDescription(toolSchema: NodeToolSchema, resolvedNodeType: string): string {
 	const parameters = toolSchema.node.nodeParameters as INodeParameters | undefined;
 	const toolDescription = nonEmptyString(parameters?.toolDescription);
 	const refDescription = nonEmptyString(toolSchema.description);
 
-	if (parameters?.descriptionType === 'manual' && toolDescription) return toolDescription;
-	if (refDescription) return refDescription;
-	// HTTP Request and other nodes have no descriptionType. A set toolDescription is the text.
 	if (parameters?.descriptionType !== 'auto' && toolDescription) return toolDescription;
+	if (refDescription) return refDescription;
 
 	return (
 		generatedToolDescription(toolSchema, resolvedNodeType) ?? `Execute the ${resolvedNodeType} node`
