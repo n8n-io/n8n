@@ -6,17 +6,23 @@ import { OnPubSubEvent, OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { latestWins } from '@n8n/utils/promise/latest-wins';
 
+import {
+	ExecutionLimitAssignmentRepository,
+	type PolicyAssignmentRow,
+} from './execution-limit-assignment.repository';
+import { resolveProjectPolicies } from './execution-limit-rules';
 import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
 import type { ApplicableLimits } from './execution-limits.types';
-import { ProjectExecutionLimitRepository } from './project-execution-limit.repository';
 
 export const REFRESH_INTERVAL_MS = 60 * Time.seconds.toMilliseconds;
+
+const LOGGED_PROJECT_IDS = 20;
 
 /** Which scopes have a limit, and over which period, so a reader of usage loads only those. */
 export type LimitedScopes = {
 	/** `null` when the instance has no limit. */
 	instancePeriodUnit: ExecutionLimitPeriodUnit | null;
-	/** The period of each project that has a limit. */
+	/** The period of each project whose policy has a maximum. */
 	projectPeriodUnits: ReadonlyMap<string, ExecutionLimitPeriodUnit>;
 };
 
@@ -32,15 +38,17 @@ export type LimitedScopes = {
 export class ExecutionLimitsSnapshot {
 	private loaded: {
 		settings: ExecutionLimitSettings;
-		projectMaxExecutions: ReadonlyMap<string, number>;
+		projectPolicies: ReadonlyMap<string, PolicyAssignmentRow>;
 		limitedScopes: LimitedScopes;
 	} | null = null;
 
 	private refreshTimer: NodeJS.Timeout | undefined;
 
+	private warnedProjectIds = '';
+
 	constructor(
 		private readonly settingsStore: ExecutionLimitSettingsStore,
-		private readonly projectLimitRepository: ProjectExecutionLimitRepository,
+		private readonly assignmentRepository: ExecutionLimitAssignmentRepository,
 		private readonly publisher: Publisher,
 		private readonly licenseState: LicenseState,
 		private readonly logger: Logger,
@@ -66,11 +74,12 @@ export class ExecutionLimitsSnapshot {
 	read(projectId: string | null): ApplicableLimits | null {
 		if (!this.loaded) return null;
 
+		const policy = projectId === null ? undefined : this.loaded.projectPolicies.get(projectId);
+
 		return {
 			periodUnit: this.loaded.settings.periodUnit,
 			instanceMaxExecutions: this.loaded.settings.instanceMaxExecutions,
-			projectMaxExecutions:
-				projectId === null ? null : (this.loaded.projectMaxExecutions.get(projectId) ?? null),
+			projectMaxExecutions: policy?.maxExecutions ?? null,
 		};
 	}
 
@@ -108,23 +117,37 @@ export class ExecutionLimitsSnapshot {
 			return;
 		}
 
-		const [settings, projectLimits] = await Promise.all([
+		const [settings, rows] = await Promise.all([
 			this.settingsStore.read({}),
-			this.projectLimitRepository.findAll({}),
+			this.assignmentRepository.findAllAssignments({}),
 		]);
+		const { byProject, projectsWithSeveralPolicies } = resolveProjectPolicies(rows);
+		this.warnOfSeveralPolicies(projectsWithSeveralPolicies);
 
 		this.loaded = {
 			settings,
-			projectMaxExecutions: new Map(
-				projectLimits.map(({ projectId, maxExecutions }) => [projectId, maxExecutions]),
-			),
+			projectPolicies: byProject,
 			limitedScopes: {
 				instancePeriodUnit: settings.instanceMaxExecutions === null ? null : settings.periodUnit,
-				// A project limit counts over the instance period.
 				projectPeriodUnits: new Map(
-					projectLimits.map(({ projectId }) => [projectId, settings.periodUnit]),
+					[...byProject.values()]
+						.filter(({ maxExecutions }) => maxExecutions !== null)
+						.map(({ projectId, periodUnit }) => [projectId, periodUnit]),
 				),
 			},
 		};
 	});
+
+	// Logs when the list changes, not at each reload.
+	private warnOfSeveralPolicies(projectIds: string[]): void {
+		const key = projectIds.join(',');
+		if (key === this.warnedProjectIds) return;
+		this.warnedProjectIds = key;
+		if (projectIds.length === 0) return;
+
+		this.logger.warn('Projects have several execution limit policies, so the lowest applies', {
+			projectCount: projectIds.length,
+			projectIds: projectIds.slice(0, LOGGED_PROJECT_IDS),
+		});
+	}
 }

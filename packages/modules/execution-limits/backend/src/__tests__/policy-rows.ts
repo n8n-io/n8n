@@ -11,7 +11,7 @@ import {
 
 type PolicyFields = Pick<ExecutionLimitPolicy, 'name' | 'periodUnit' | 'maxExecutions'>;
 
-/** Inserts a policy and returns its id. A `null` name makes the own policy of a project. */
+/** Inserts a policy and returns its id. A `null` name holds project-specific limits. */
 export async function insertPolicy(overrides: Partial<PolicyFields> = {}): Promise<string> {
 	const id = randomUUID();
 	await Container.get(DataSource)
