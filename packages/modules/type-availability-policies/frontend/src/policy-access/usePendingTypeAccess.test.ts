@@ -37,6 +37,17 @@ describe('usePendingTypeAccess', () => {
 		expect(pending.get('notion')?.savedVersion).toBe(3);
 	});
 
+	it('drops the saved picks of older versions and keeps the unsaved picks', () => {
+		const { pending, start, settle, dropSavedBefore } = setup(1);
+		settle([['slack', start('slack', 'deny')]], 2);
+		settle([['notion', start('notion', 'deny')]], 3);
+		start('jira', 'deny');
+
+		dropSavedBefore(3);
+
+		expect([...pending.keys()]).toEqual(['notion', 'jira']);
+	});
+
 	it('counts a pick as unsaved until its save returns a version', () => {
 		const { start, settle, isUnsaved } = setup(1);
 		expect(isUnsaved('slack')).toBe(false);

@@ -1160,7 +1160,7 @@ describe('ProjectPolicyView', () => {
 				),
 			).toBeInTheDocument();
 			const { item, select } = await dialogItem('Slack');
-			expect(select).toHaveAttribute('data-value', 'allow');
+			await waitFor(() => expect(select).toHaveAttribute('data-value', 'allow'));
 			await waitFor(() =>
 				expect(within(item).getByTestId('type-access-item-usage')).toHaveTextContent(
 					'Used 3 times across 2 workflows · 1 active',

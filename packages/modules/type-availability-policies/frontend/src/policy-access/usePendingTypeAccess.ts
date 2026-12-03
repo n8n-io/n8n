@@ -55,7 +55,14 @@ export function usePendingTypeAccess(
 		return change !== undefined && change.savedVersion === undefined;
 	}
 
-	return { pending, start, settle, isUnsaved, clear: () => pending.clear() };
+	/** Drops the saved picks that a later policy version can have changed. */
+	function dropSavedBefore(version: number) {
+		for (const [name, change] of pending) {
+			if (change.savedVersion !== undefined && change.savedVersion < version) pending.delete(name);
+		}
+	}
+
+	return { pending, start, settle, isUnsaved, dropSavedBefore, clear: () => pending.clear() };
 }
 
 export type PendingTypeAccess = ReturnType<typeof usePendingTypeAccess>;
