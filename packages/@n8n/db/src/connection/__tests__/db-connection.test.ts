@@ -98,6 +98,17 @@ describe('DbConnection', () => {
 			expect(dbConnection.connectionState.connected).toBe(true);
 		});
 
+		it('should watch the Postgres TLS files again before it connects', async () => {
+			dataSource.initialize.mockResolvedValue(dataSource);
+
+			await dbConnection.init();
+
+			expect(connectionOptions.resume).toHaveBeenCalled();
+			expect(connectionOptions.resume.mock.invocationCallOrder[0]).toBeLessThan(
+				dataSource.initialize.mock.invocationCallOrder[0],
+			);
+		});
+
 		it('should start the monitor after a successful init', async () => {
 			dataSource.initialize.mockResolvedValue(dataSource);
 

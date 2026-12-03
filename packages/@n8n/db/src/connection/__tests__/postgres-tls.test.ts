@@ -332,6 +332,19 @@ describe('PostgresTls', () => {
 			await new Promise((resolve) => setTimeout(resolve, 200));
 			expect(ssl.ca).toBe(read(certs.caFile));
 		});
+
+		it('applies a change made while closed and reloads again after resume', async () => {
+			const ssl = open({ ca: caFile() }) as TlsOptions;
+
+			postgresTls.close();
+			publish(material(otherCaFile, 'server'));
+			postgresTls.resume();
+
+			expect(ssl.ca).toBe(read(otherCaFile));
+
+			publish(material(certs.caFile, 'server'));
+			await vi.waitFor(() => expect(ssl.ca).toBe(read(certs.caFile)));
+		});
 	});
 
 	describe('with a pg client', () => {

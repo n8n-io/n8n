@@ -58,6 +58,8 @@ export class PostgresTls {
 
 	private timer: NodeJS.Timeout | undefined;
 
+	private closed = false;
+
 	constructor(
 		private readonly config: DatabaseConfig,
 		private readonly logger: Logger,
@@ -72,8 +74,23 @@ export class PostgresTls {
 		return this.options;
 	}
 
-	/** Stops watching the files. */
+	/** Stops watching the files. `resume()` starts the watch again. */
 	close(): void {
+		this.stopWatching();
+		this.closed = true;
+	}
+
+	/**
+	 * Watches the files again after `close()`, for example when the connection
+	 * is initialized again. Applies a change made while closed.
+	 */
+	resume(): void {
+		if (!this.closed) return;
+		this.closed = false;
+		if (this.applied && typeof this.options === 'object') this.watch(this.options);
+	}
+
+	private stopWatching(): void {
 		clearTimeout(this.timer);
 		for (const watcher of this.watchers) watcher.close();
 		this.watchers = [];
@@ -128,7 +145,7 @@ export class PostgresTls {
 				this.watchers.push(watcher);
 			}
 		} catch (error) {
-			this.close();
+			this.stopWatching();
 			this.logger.warn(
 				'Cannot watch the Postgres TLS files for changes. Restart n8n to apply new files.',
 				{ directories: [...directories], error },

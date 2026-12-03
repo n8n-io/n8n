@@ -28,6 +28,11 @@ export class DbConnectionOptions {
 		this.postgresTls.close();
 	}
 
+	/** Watches the Postgres TLS files again after `close()`. */
+	resume() {
+		this.postgresTls.resume();
+	}
+
 	getPostgresOverrides() {
 		return {
 			database: this.config.postgresdb.database,

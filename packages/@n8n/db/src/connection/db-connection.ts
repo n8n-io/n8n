@@ -129,6 +129,7 @@ export class DbConnection {
 		const { connectionState } = this;
 		if (connectionState.connected) return;
 
+		this.connectionOptions.resume();
 		await this.connectWithRetry();
 
 		connectionState.connected = true;
