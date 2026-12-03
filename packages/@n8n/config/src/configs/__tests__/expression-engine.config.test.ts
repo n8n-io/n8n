@@ -25,6 +25,28 @@ describe('ExpressionEngineConfig', () => {
 		test('bridgeMemoryLimit defaults to 128', () => {
 			expect(Container.get(ExpressionEngineConfig).bridgeMemoryLimit).toBe(128);
 		});
+
+		test('lazyAcquire defaults to true', () => {
+			expect(Container.get(ExpressionEngineConfig).lazyAcquire).toBe(true);
+		});
+
+		test('nativeEvaluation defaults to true', () => {
+			expect(Container.get(ExpressionEngineConfig).nativeEvaluation).toBe(true);
+		});
+	});
+
+	describe('N8N_EXPRESSION_ENGINE_LAZY_ACQUIRE', () => {
+		test('turns lazyAcquire off', () => {
+			vi.stubEnv('N8N_EXPRESSION_ENGINE_LAZY_ACQUIRE', 'false');
+			expect(Container.get(ExpressionEngineConfig).lazyAcquire).toBe(false);
+		});
+	});
+
+	describe('N8N_EXPRESSION_ENGINE_NATIVE_EVALUATION', () => {
+		test('turns nativeEvaluation off', () => {
+			vi.stubEnv('N8N_EXPRESSION_ENGINE_NATIVE_EVALUATION', 'false');
+			expect(Container.get(ExpressionEngineConfig).nativeEvaluation).toBe(false);
+		});
 	});
 
 	describe('N8N_EXPRESSION_ENGINE', () => {
