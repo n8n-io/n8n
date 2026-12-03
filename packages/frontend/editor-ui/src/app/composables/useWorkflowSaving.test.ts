@@ -1856,6 +1856,54 @@ describe('useWorkflowSaving', () => {
 			);
 		});
 
+		it('suppresses repeat conflict modals for autosave but still prompts on manual save', async () => {
+			vi.useFakeTimers();
+
+			try {
+				const { workflow } = prepareHydratedWorkflow('w-conflict-manual-after-autosave');
+				const conflictError = new ResponseError('Workflow was modified in another tab', {
+					httpStatusCode: 409,
+				});
+				const updateSpy = vi
+					.spyOn(workflowsStore, 'updateWorkflow')
+					.mockRejectedValue(conflictError);
+
+				modalConfirmSpy.mockResolvedValue(MODAL_CANCEL);
+
+				const saveStore = useWorkflowSaveStore();
+				const { saveCurrentWorkflow } = useWorkflowSaving({ router });
+
+				// First autosave conflict shows the confirmation modal and marks it shown
+				expect(await saveCurrentWorkflow({ id: workflow.id }, true, false, true)).toBe(false);
+				expect(modalConfirmSpy).toHaveBeenCalledTimes(1);
+				expect(saveStore.conflictModalShown).toBe(true);
+
+				// Second autosave conflict suppresses the modal
+				expect(await saveCurrentWorkflow({ id: workflow.id }, true, false, true)).toBe(false);
+				expect(modalConfirmSpy).toHaveBeenCalledTimes(1);
+
+				// Manual save after autosave conflict still shows the modal
+				expect(await saveCurrentWorkflow({ id: workflow.id }, true, false, false)).toBe(false);
+				expect(modalConfirmSpy).toHaveBeenCalledTimes(2);
+				expect(saveStore.conflictModalShown).toBe(true);
+
+				// Confirming overwrite on a manual save forces the save and resets conflictModalShown
+				modalConfirmSpy.mockResolvedValueOnce(MODAL_CONFIRM);
+				updateSpy.mockRejectedValueOnce(conflictError).mockResolvedValueOnce({
+					...workflow,
+					checksum: 'updated-checksum',
+					versionId: 'v2',
+				});
+
+				expect(await saveCurrentWorkflow({ id: workflow.id }, true, false, false)).toBe(true);
+				expect(modalConfirmSpy).toHaveBeenCalledTimes(3);
+				expect(updateSpy).toHaveBeenLastCalledWith(workflow.id, expect.any(Object), true);
+				expect(saveStore.conflictModalShown).toBe(false);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
 		it('should not schedule autosave when network is offline', () => {
 			prepareHydratedWorkflow('w-offline');
 			const saveStore = useWorkflowSaveStore();
