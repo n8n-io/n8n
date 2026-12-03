@@ -54,6 +54,13 @@ function placeholderFor(opts: RedactionOptions, category: RedactionCategory): st
  * already-redacted placeholders are left untouched by the underlying patterns.
  */
 export function redactText(input: string, opts: RedactionOptions = {}): RedactionResult {
+	// Inside a kept URL only a bare, URL-safe placeholder is written, so the
+	// link still works. The category adds nothing there.
+	const urlPartPlaceholder =
+		(typeof opts.placeholder === 'string' ? opts.placeholder : DEFAULT_PLACEHOLDER).replace(
+			/[^A-Za-z0-9_.~-]/g,
+			'',
+		) || 'REDACTED';
 	const patterns = resolvePatterns(
 		{
 			secrets: opts.secrets ?? true,
@@ -62,8 +69,8 @@ export function redactText(input: string, opts: RedactionOptions = {}): Redactio
 		opts.piiPatterns,
 	);
 	// The url pass runs FIRST, so every URL is still whole when it is scanned.
-	// The url regex reads a `[REDACTED…]` placeholder as part of the URL, so a
-	// second pass over its own output changes nothing.
+	// The url regex reads a `[REDACTED…]` placeholder that another pattern left
+	// inside a URL as part of it, so the URL's tail is still scanned.
 	const ordered = [
 		...patterns.filter((pattern) => pattern.category === 'url'),
 		...patterns.filter((pattern) => pattern.category !== 'url'),
@@ -78,7 +85,11 @@ export function redactText(input: string, opts: RedactionOptions = {}): Redactio
 		text = text.replace(pattern.regex, (match) => {
 			if (pattern.validate && !pattern.validate(match)) return match;
 			if (opts.preserveUrlStructure && pattern.category === 'url') {
-				const rebuilt = stripUrlSensitiveParts(match, placeholderFor(opts, pattern.category));
+				const rebuilt = stripUrlSensitiveParts(
+					match,
+					urlPartPlaceholder,
+					placeholderFor(opts, pattern.category),
+				);
 				if (rebuilt !== match) matches.push({ category: pattern.category });
 				return rebuilt;
 			}
@@ -103,10 +114,12 @@ function isTokenLikeSegment(segment: string): boolean {
 }
 
 /** Keep origin + path (token-like segments redacted) + query names; redact
- *  query values, drop userinfo and fragment. The placeholder is written as is,
- *  so the result is for reading, not a working link. Unparseable ⇒ fully
- *  redacted. */
-function stripUrlSensitiveParts(match: string, placeholder: string): string {
+ *  query values, drop userinfo and fragment. Unparseable ⇒ fully redacted. */
+function stripUrlSensitiveParts(
+	match: string,
+	placeholder: string,
+	wholeUrlPlaceholder: string,
+): string {
 	try {
 		const url = new URL(match);
 		const pathname = url.pathname
@@ -120,7 +133,7 @@ function stripUrlSensitiveParts(match: string, placeholder: string): string {
 				: '';
 		return `${url.origin}${pathname}${query}`;
 	} catch {
-		return placeholder;
+		return wholeUrlPlaceholder;
 	}
 }
 

@@ -122,7 +122,7 @@ describe('compiled-workflow trace payload fidelity through export scrubbing', ()
 
 		// The URL keeps its routable identity; only the query value is redacted.
 		expect(wf.nodes[2].parameters.url).toBe(
-			'https://jsonplaceholder.typicode.com/posts?userId=[REDACTED:url]',
+			'https://jsonplaceholder.typicode.com/posts?userId=REDACTED',
 		);
 
 		// Sensitive-named keys are still nuked wholesale…

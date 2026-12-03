@@ -105,14 +105,14 @@ describe('redactText', () => {
 			).toBe('mail [REDACTED:email], key [REDACTED:secret], born [REDACTED:date]');
 		});
 
-		it('names the category inside a kept URL too', () => {
+		it('keeps a bare, URL-safe placeholder inside a kept URL', () => {
 			const once = redactText(
 				'see https://api.example.com/hooks/T0A1B2C3D4E5F6G7H8/v1?token=abc123xyz&user=jane',
 				options,
 			).text;
 
 			expect(once).toBe(
-				'see https://api.example.com/hooks/[REDACTED:url]/v1?token=[REDACTED:url]&user=[REDACTED:url]',
+				'see https://api.example.com/hooks/REDACTED/v1?token=REDACTED&user=REDACTED',
 			);
 			expect(redactText(once, options).text).toBe(once);
 		});
@@ -120,7 +120,7 @@ describe('redactText', () => {
 		it('reads a hyphenated category placeholder as part of the URL', () => {
 			expect(
 				redactText('see https://x.com/cards/[REDACTED:credit-card]/pay?ref=abc123', options).text,
-			).toBe('see https://x.com/cards/[REDACTED:credit-card]/pay?ref=[REDACTED:url]');
+			).toBe('see https://x.com/cards/[REDACTED:credit-card]/pay?ref=REDACTED');
 		});
 
 		it('is idempotent', () => {
