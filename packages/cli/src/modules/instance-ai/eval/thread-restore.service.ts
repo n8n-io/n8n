@@ -36,8 +36,6 @@ import { randomUUID } from 'node:crypto';
 
 import { BadRequestError } from '@n8n/errors';
 import { AgentDraftService } from '@/modules/agents/agent-draft.service';
-import { AgentKnowledgeService } from '@/modules/agents/agent-knowledge.service';
-import { AgentRuntimeCacheService } from '@/modules/agents/agent-runtime-cache.service';
 import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import { DataTableService } from '@n8n/backend-module-data-table';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
@@ -233,7 +231,7 @@ export class EvalThreadRestoreService {
 				allowedCredentialIds,
 			);
 			// After every create, so the rollback's agent delete also removes what was stored.
-			const knowledgeFileCount = await this.attachKnowledgeFiles(agents, projectId);
+			const knowledgeFileCount = await this.attachKnowledgeFiles(agents, projectId, user);
 			// Built (and validated) here, BEFORE the caller writes the messages: a
 			// rejected binding (two agents whose refs collide) must fail while the
 			// restore is still fully rollback-able.
@@ -508,19 +506,18 @@ export class EvalThreadRestoreService {
 	async attachKnowledgeFiles(
 		agents: InstanceAiEvalSeedAgent[],
 		projectId: string,
+		user: User,
 	): Promise<number> {
 		let stored = 0;
 		for (const agent of agents) {
 			const files = agent.knowledgeFiles ?? [];
 			if (files.length === 0) continue;
-			const results = await Container.get(AgentKnowledgeService).uploadTextFiles(
-				agent.id,
+			stored += await this.agentDrafts().attachKnowledgeFiles(
+				user,
 				projectId,
+				agent.id,
 				files.map(({ name, content }) => ({ fileName: name, content })),
 			);
-			stored += results.length;
-			// The runtime decides on the knowledge tools when it is built.
-			Container.get(AgentRuntimeCacheService).clearRuntimes(agent.id);
 		}
 		return stored;
 	}

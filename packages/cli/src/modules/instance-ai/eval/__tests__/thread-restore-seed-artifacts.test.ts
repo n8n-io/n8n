@@ -223,7 +223,7 @@ describe('EvalThreadRestoreService.restoreSeedArtifacts', () => {
 
 				const result = await service.restoreSeedArtifacts(withFiles, PROJECT_ID, user);
 
-				expect(steps.attachKnowledgeFiles).toHaveBeenCalledWith(withFiles.agents, PROJECT_ID);
+				expect(steps.attachKnowledgeFiles).toHaveBeenCalledWith(withFiles.agents, PROJECT_ID, user);
 				expect(result.knowledgeFileCount).toBe(2);
 			});
 
