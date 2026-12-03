@@ -120,6 +120,16 @@ export class ExecutionLimitAssignmentRepository {
 		await this.deletePolicies(await this.findProjectSpecificPolicyIds(projectIds, ctx), ctx);
 	}
 
+	/** Deletes every assignment of the projects, and their project-specific limits. */
+	async deleteAssignmentsOfProjects(projectIds: string[], ctx: OperationContext): Promise<void> {
+		await this.removeProjectSpecificLimits(projectIds, ctx);
+
+		const manager = this.table.managerFor(ctx);
+		for (const batch of chunkIds(projectIds)) {
+			await manager.delete(ExecutionLimitPolicyAssignment, { projectId: In(batch) });
+		}
+	}
+
 	/** Gives the scope this policy only. */
 	async replaceScopeAssignment(
 		policyId: string,
