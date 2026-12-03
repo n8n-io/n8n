@@ -4,6 +4,8 @@ import { CodeSandboxConfig } from '@n8n/config';
 import { Container, Service } from '@n8n/di';
 
 import { CodeSandboxBackend } from './code-sandbox-backend';
+// Registers the lifecycle and shutdown handlers that close scopes
+import './scope-lifecycle';
 import { MAX_INLINE_RESULT_BYTES } from './task-result';
 import { validateCodeSandboxConfig } from './validate-code-sandbox-config';
 
