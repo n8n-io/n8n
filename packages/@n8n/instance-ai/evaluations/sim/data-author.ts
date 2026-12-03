@@ -174,20 +174,31 @@ function scratchTools(
 			.build(),
 		new Tool('get_credential')
 			.description(
-				"Gives the credential n8n would use on one service of the scratch copy (a token, a key). Send it with call_api the way the service's API expects.",
+				"Gives the credential n8n would use on one service of the scratch copy (a token, a key). Send it with call_api the way the service's API expects. A service can issue several credentials with different rights: the answer lists the other types.",
 			)
-			.input(z.object({ service: z.string() }))
+			.input(
+				z.object({
+					service: z.string(),
+					type: z
+						.string()
+						.describe('the n8n credential type to get, or an empty string for the default'),
+				}),
+			)
 			.handler(async (input) => {
 				if (!scratch.seeded) return NOT_LOADED;
 				const info = service(input.service)?.credentialInfo;
-				const credential = info?.find((c) => c.isDefault) ?? info?.[0];
+				const credential =
+					info?.find((c) => c.n8nType === input.type) ??
+					info?.find((c) => c.isDefault) ??
+					info?.[0];
 				if (!credential) return `"${input.service}" issues no credential.`;
 				try {
 					const issued = await context.admin.issueCredential(scratch.seeded.tenant, {
 						service: input.service,
 						credential: credential.id,
 					});
-					return shown({ n8nType: credential.n8nType, data: issued.data });
+					const otherTypes = info?.filter((c) => c !== credential).map((c) => c.n8nType);
+					return shown({ n8nType: credential.n8nType, data: issued.data, otherTypes });
 				} catch (error) {
 					return `No credential: ${getErrorMessage(error)}`;
 				}
