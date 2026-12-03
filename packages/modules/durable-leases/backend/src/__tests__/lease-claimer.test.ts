@@ -624,6 +624,21 @@ describe('LeaseClaimer', () => {
 			expect(leaseOf('a').signal.aborted).toBe(false);
 		});
 
+		it('skips a lease claimed under another session', async () => {
+			await claimHeld(['a']);
+			session.currentSessionId = 'session-2';
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('b')]);
+			await vi.advanceTimersByTimeAsync(POLL_MS);
+			nowMs = 100;
+			leases.fetchHeldKeysAndTokens.mockResolvedValue([]);
+
+			await beat('session-1');
+
+			expect(leaseOf('a').signal.reason).toMatchObject({ reason: 'lost' });
+			expect(leaseOf('b').signal.aborted).toBe(false);
+		});
+
 		it('runs one check at a time', async () => {
 			await claimHeld(['a']);
 			nowMs = 100;
