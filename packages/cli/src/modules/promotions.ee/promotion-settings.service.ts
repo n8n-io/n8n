@@ -114,7 +114,15 @@ export class PromotionSettingsService {
 	/** Has no license check: callers live in the licensed module or behind a licensed route. */
 	async isProjectEnvironmentsEnabled(ctx: OperationContext = {}): Promise<boolean> {
 		if (!isProjectEnvironmentsAvailable()) return false;
-		const row = await this.settingsRepository.findByKeyInContext(PROJECT_ENVIRONMENTS_KEY, ctx);
+		// In a transaction, hold a read lock until it commits, so turning the setting off waits for it.
+		const row = ctx.trx
+			? await this.settingsRepository.getOrCreateWithReadLock(
+					PROJECT_ENVIRONMENTS_KEY,
+					'false',
+					false,
+					ctx,
+				)
+			: await this.settingsRepository.findByKeyInContext(PROJECT_ENVIRONMENTS_KEY, ctx);
 		return row?.value === 'true';
 	}
 

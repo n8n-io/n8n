@@ -53,9 +53,13 @@ export class PromotionEnvironmentRepository extends BaseRepository<PromotionEnvi
 	 * Only one instance environment may exist for each direction, so a second one
 	 * loses to the partial unique index rather than to a count check.
 	 */
-	async insertEnvironment(environment: NewPromotionEnvironment): Promise<PromotionEnvironment> {
+	async insertEnvironment(
+		environment: NewPromotionEnvironment,
+		ctx: OperationContext = {},
+	): Promise<PromotionEnvironment> {
+		const manager = this.managerFor(ctx);
 		try {
-			return await this.save(this.create(environment));
+			return await manager.save(manager.create(PromotionEnvironment, environment));
 		} catch (error) {
 			if (isUniqueConstraintError(error)) {
 				throw new PromotionConflictError(

@@ -41,6 +41,7 @@ import { assertProjectEnvironmentsAvailable } from './project-environments-flag'
 import { PromotionCheckoutCleanupService } from './promotion-checkout-cleanup.service';
 import { mapPromotionConflicts } from './promotion-conflicts';
 import { PromotionProvidersService } from './promotion-providers.service';
+import { PromotionSettingsService } from './promotion-settings.service';
 import { PromotionWorkingDirectoryService } from './promotion-working-directory.service';
 import { PromotionsGitService } from './promotions-git.service';
 import { buildCacheDescriptor, checkoutBranchName } from './promotions-git.utils';
@@ -96,6 +97,7 @@ export class PromotionEnvironmentsService {
 		private readonly txRunner: TransactionRunner,
 		private readonly logger: Logger,
 		private readonly eventService: EventService,
+		private readonly settingsService: PromotionSettingsService,
 	) {
 		this.logger = this.logger.scoped('promotions');
 	}
@@ -113,13 +115,24 @@ export class PromotionEnvironmentsService {
 
 		const environment = await mapPromotionConflicts(
 			async () =>
-				await this.environmentRepository.insertEnvironment({
-					name: input.name,
-					scope: input.scope,
-					providerId: input.providerId,
-					remote,
-					direction: input.direction,
-					settings,
+				await this.txRunner.run(ctx, async (trxCtx) => {
+					if (
+						input.scope === 'projects' &&
+						!(await this.settingsService.isProjectEnvironmentsEnabled(trxCtx))
+					) {
+						throw new ForbiddenError('Project environments are turned off on this instance');
+					}
+					return await this.environmentRepository.insertEnvironment(
+						{
+							name: input.name,
+							scope: input.scope,
+							providerId: input.providerId,
+							remote,
+							direction: input.direction,
+							settings,
+						},
+						trxCtx,
+					);
 				}),
 		);
 

@@ -159,6 +159,12 @@ describe('Promotions in Public API', () => {
 		await Container.get(PromotionEnvironmentProjectRepository).delete({});
 		await Container.get(PromotionEnvironmentRepository).delete({});
 		await Container.get(PromotionProviderRepository).delete({});
+		await Container.get(SettingsRepository).upsertByKey(
+			'promotions.projectEnvironments',
+			'true',
+			false,
+			{},
+		);
 		owner = await createOwnerWithApiKey();
 	});
 
@@ -330,7 +336,7 @@ describe('Promotions in Public API', () => {
 				whoCanApprove: 'projectAdminsAndEditors',
 				whoCanApply: 'instanceAdmins',
 				requireApproval: 'alwaysRequired',
-				projectEnvironments: false,
+				projectEnvironments: true,
 			});
 
 			const user = expect.objectContaining({ id: owner.id });
@@ -2647,6 +2653,42 @@ describe('Promotions in Public API', () => {
 			expect(await createEnvironment(agent, { name: 'Instance', providerId })).toEqual(
 				expect.any(String),
 			);
+		});
+	});
+
+	describe('project environments', () => {
+		const settingKey = 'promotions.projectEnvironments';
+		const turnOff = async () =>
+			await Container.get(SettingsRepository).upsertByKey(settingKey, 'false', false, {});
+
+		it('refuses a new project environment while project environments are off, and still lists, edits, tests and deletes an existing one', async () => {
+			const agent = testServer.publicApiAgentFor(owner);
+			const providerId = await createProvider(agent);
+			const id = await createEnvironment(agent, { scope: 'projects', providerId });
+			await turnOff();
+
+			const create = await agent.post('/promotions/environments').send({
+				name: 'Second',
+				scope: 'projects',
+				providerId,
+				remote,
+				direction: 'apply',
+				settings: applySettings,
+			});
+			expect(create.status).toBe(403);
+			expect(await createEnvironment(agent, { name: 'Instance', providerId })).toEqual(
+				expect.any(String),
+			);
+
+			const list = await agent.get('/promotions/environments?scope=projects');
+			expect(list.status).toBe(200);
+			expect(list.body.data.map((row: { id: string }) => row.id)).toEqual([id]);
+			const rename = await agent.put(`/promotions/environments/${id}`).send({ name: 'Renamed' });
+			expect(rename.status, JSON.stringify(rename.body)).toBe(200);
+			failClone();
+			const connect = await agent.post(`/promotions/environments/${id}/connect`);
+			expect(connect.body.message).toBe('Clone stopped for test');
+			expect((await agent.delete(`/promotions/environments/${id}`)).status).toBe(204);
 		});
 	});
 
