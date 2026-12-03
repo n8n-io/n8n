@@ -572,4 +572,20 @@ describe('LeaseClaimer', () => {
 			expect(newer.signal.reason).toMatchObject({ reason: 'shutdown' });
 		});
 	});
+
+	describe('session loss', () => {
+		it('aborts every held lease with lost when the session is lost', async () => {
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a'), row('b')]);
+			await startAndPoll();
+			expect(heldLeases()).toHaveLength(2);
+
+			claimer.onSessionLost('session-1');
+
+			for (const lease of heldLeases()) {
+				expect(lease.signal.aborted).toBe(true);
+				expect(lease.signal.reason).toMatchObject({ name: 'LeaseEndedError', reason: 'lost' });
+			}
+		});
+	});
 });

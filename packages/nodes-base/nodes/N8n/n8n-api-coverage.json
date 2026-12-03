@@ -637,6 +637,9 @@
 		},
 		"PUT /execution-limits/instance": {
 			"status": "gap"
+		},
+		"GET /execution-limits/instance/usage": {
+			"status": "gap"
 		}
 	}
 }

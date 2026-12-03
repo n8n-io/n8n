@@ -571,7 +571,7 @@ export class ExecutionService {
 			status: 'error',
 		};
 
-		await this.executionPersistence.create(fullExecutionData);
+		await this.executionPersistence.createRecordWithoutRun(fullExecutionData);
 	}
 
 	// ----------------------------------
