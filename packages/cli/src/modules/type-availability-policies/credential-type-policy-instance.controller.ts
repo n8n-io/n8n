@@ -53,13 +53,17 @@ export class CredentialTypePolicyInstanceController {
 	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
 	@GlobalScope('credentialTypePolicy:manage')
 	async getInstancePolicy() {
-		const effective = await this.service.getEffectivePolicy(CREDENTIAL_TYPES_KIND, null);
+		const effective = await this.service.getEffectivePolicyWithWarnings(
+			CREDENTIAL_TYPES_KIND,
+			null,
+		);
 
 		return {
 			scopeId: effective.scopeId,
 			rules: effective.rules,
 			defaultAction: effective.defaultAction,
 			version: effective.version,
+			warnings: effective.warnings,
 		};
 	}
 

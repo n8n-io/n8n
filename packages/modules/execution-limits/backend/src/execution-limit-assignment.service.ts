@@ -127,6 +127,32 @@ export class ExecutionLimitAssignmentService {
 		});
 	}
 
+	/**
+	 * Deletes the project-specific limits of a deleted project in the transaction of the delete.
+	 * The database deletes its assignments with the project. Call the returned function after
+	 * that transaction commits.
+	 */
+	async removePolicyOfDeletedProject(
+		projectId: string,
+		updatedBy: string | null,
+		loginId: string | undefined,
+		ctx: OperationContext,
+	): Promise<() => Promise<void>> {
+		// Most projects have no policy, so their delete does not take the settings lock. A
+		// concurrent policy write can leave an unassigned project-specific policy, and the
+		// deleted project can stay in the snapshot until the next reload.
+		const rows = await this.assignmentRepository.findAssignmentsOfProjects([projectId], ctx);
+		if (rows.length === 0) return async () => {};
+
+		const { announce } = await this.writer.writeIn(ctx, updatedBy, loginId, async (ctx) => {
+			await this.assignmentRepository.removeProjectSpecificLimits([projectId], ctx);
+
+			return unaudited(undefined);
+		});
+
+		return announce;
+	}
+
 	// Use the returned id: Postgres accepts a uuid in any case and returns it in lower case.
 	private async getPolicyIdOrFail(policyId: string, ctx: OperationContext): Promise<string> {
 		const policy = await this.policyRepository.findSharedPolicy(policyId, ctx);

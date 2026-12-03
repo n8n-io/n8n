@@ -6,6 +6,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { useProjectPolicyStore } from './project-policy.store';
 import { useProjectTypeAccess } from './useProjectTypeAccess';
+import { useBulkSelection } from '../policy-access/useBulkSelection';
 import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
 import type { InstancePolicy } from '../type-availability-policies.api';
 import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
@@ -59,7 +60,9 @@ const setup = async () => {
 	const store = useProjectPolicyStore();
 	store.open('project-1');
 	await store.load(['node']);
-	return useProjectTypeAccess('node');
+	const access = useProjectTypeAccess('node');
+	// The tab adds the bulk selection, as here.
+	return { ...access, ...useBulkSelection(access.changeAccessMany) };
 };
 
 describe('useProjectTypeAccess', () => {

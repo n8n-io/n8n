@@ -57,3 +57,5 @@ export function usePendingTypeAccess(
 
 	return { pending, start, settle, isUnsaved };
 }
+
+export type PendingTypeAccess = ReturnType<typeof usePendingTypeAccess>;

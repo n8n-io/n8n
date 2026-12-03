@@ -234,7 +234,9 @@ describe('Public API /api/v1/execution-limits/instance', () => {
 		expect(createProjectResponse.statusCode).toBe(201);
 
 		const projectId = createProjectResponse.body.id as string;
-		const limits = await Container.get(ExecutionLimitsService).getProjectLimits([projectId]);
+		const limits = await Container.get(DataSource)
+			.getRepository('ProjectExecutionLimit')
+			.find({ select: ['projectId', 'maxExecutions'], where: { projectId } });
 		expect(limits).toEqual([{ projectId, maxExecutions: 500 }]);
 	});
 });
