@@ -99,7 +99,11 @@ export class AppShieldService {
 				report.findings.push(...result.findings);
 			}
 		}
-		if (report.failures.length === 0) this.reports.set(cacheKey, report);
+		// Keep only passing reports. A blocked version is checked again, so a fix in the
+		// security tool or its rules takes effect on the next publish.
+		const passed =
+			report.failures.length === 0 && report.findings.every((finding) => !finding.blocking);
+		if (passed) this.reports.set(cacheKey, report);
 		return report;
 	}
 

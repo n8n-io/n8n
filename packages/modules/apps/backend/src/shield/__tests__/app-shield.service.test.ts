@@ -179,6 +179,16 @@ describe('AppShieldService', () => {
 		expect(scanner.scan).toHaveBeenCalledOnce();
 	});
 
+	it('checks a blocked version again, so a change in the security tool takes effect', async () => {
+		const { service, scanner } = setup();
+		scanner.scan.mockResolvedValueOnce([finding({ severity: 'high' })]);
+
+		await expect(service.assertVersionPasses(projectId, appId, versionId)).rejects.toThrow();
+		await service.assertVersionPasses(projectId, appId, versionId);
+
+		expect(scanner.scan).toHaveBeenCalledTimes(2);
+	});
+
 	it('checks again after a failed check', async () => {
 		const { service, scanner } = setup();
 		scanner.scan.mockRejectedValueOnce(new Error('Network error'));
