@@ -529,7 +529,12 @@ describe('CredentialTypeAccessDialog', () => {
 
 		const { getByTestId } = renderPageDialog({
 			pinia,
-			props: { kind: 'credential', name: 'airtableApi', open: true },
+			props: {
+				kind: 'credential',
+				name: 'airtableApi',
+				useScope: useInstanceTypeAccessScope,
+				open: true,
+			},
 		});
 
 		await waitFor(() =>

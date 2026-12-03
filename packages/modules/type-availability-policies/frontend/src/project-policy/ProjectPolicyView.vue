@@ -16,6 +16,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, 
 import { useRoute, useRouter } from 'vue-router';
 
 import TypeAccessDialog from '../instance-policy/access-dialog/TypeAccessDialog.vue';
+import { useProjectTypeAccessScope } from './useProjectTypeAccessScope';
 import ProjectTypesTab from './ProjectTypesTab.vue';
 import { useProjectPolicyStore } from './project-policy.store';
 import { usePolicyAdminAccess } from '../composables/usePolicyAdminAccess';
@@ -296,6 +297,7 @@ onMounted(() => {
 			:kind="details.kind"
 			:name="details.name"
 			:project-name="project.name"
+			:use-scope="useProjectTypeAccessScope"
 			@update:open="closeDetails"
 			@close-auto-focus="onDialogCloseAutoFocus"
 		/>
