@@ -50,6 +50,7 @@ import path from 'path';
 import picocolors from 'picocolors';
 
 import { CUSTOM_API_CALL_KEY, CUSTOM_API_CALL_NAME, CLI_DIR, inE2ETests } from '@/constants';
+import { applyManagedCredentialToTypes } from '@/managed-credential-types';
 import { getParameterDefaults } from '@/output-schema-parameter-defaults';
 import { createAiTools, createHitlTools } from '@/tool-generation';
 
@@ -695,6 +696,8 @@ export class LoadNodesAndCredentials {
 		this.injectCustomApiCallOptions();
 
 		this.injectContextEstablishmentHooks();
+
+		applyManagedCredentialToTypes(this.types);
 
 		for (const postProcessor of this.postProcessors) {
 			await postProcessor();
