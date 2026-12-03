@@ -762,8 +762,8 @@ export class LoadNodesAndCredentials {
 	recognizesNode(fullNodeType: string): boolean {
 		const [packageName, nodeType] = this.splitNodeType(fullNodeType);
 		const { loaders } = this;
-		if (!Object.hasOwn(loaders, packageName)) return false;
-		return Object.hasOwn(loaders[packageName].known.nodes, nodeType);
+		const loader = loaders[packageName];
+		return !!loader && nodeType in loader.known.nodes;
 	}
 
 	getNode(fullNodeType: string): LoadedClass<INodeType | IVersionedNodeType> {

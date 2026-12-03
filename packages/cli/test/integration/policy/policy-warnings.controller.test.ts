@@ -157,41 +157,6 @@ describe.each(KINDS)('policy warnings for $label', ({ route, registry, typeName 
 			expect.objectContaining({ kind: 'blockedByInstance' }),
 		);
 	});
-
-	test('PATCH access returns the blocked warning', async () => {
-		await putInstance([denyType]);
-		const saved = await putProject();
-
-		const response = await testServer
-			.authAgentFor(projectAdmin)
-			.patch(`${projectPath()}/access`)
-			.send({ changes: [{ type: typeName, access: 'allow' }], version: saved.body.data.version });
-
-		expect(response.statusCode).toBe(200);
-		expect(response.body.data.warnings).toContainEqual({
-			kind: 'blockedByInstance',
-			ruleId: 'r-allow',
-		});
-	});
-
-	test('PATCH access that edits the rules keeps the blocked warning of an untouched rule', async () => {
-		await putInstance([denyType]);
-		const saved = await putProject();
-
-		const response = await testServer
-			.authAgentFor(projectAdmin)
-			.patch(`${projectPath()}/access`)
-			.send({
-				changes: [{ type: 'other.type', access: 'allow' }],
-				version: saved.body.data.version,
-			});
-
-		expect(response.statusCode).toBe(200);
-		expect(response.body.data.warnings).toContainEqual({
-			kind: 'blockedByInstance',
-			ruleId: 'r-allow',
-		});
-	});
 });
 
 describe('policy warnings for a tool variant', () => {

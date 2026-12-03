@@ -1021,9 +1021,6 @@ export class TypeAvailabilityPolicyService {
 			rulesAfter: result.documentAfter.rules,
 			shadowWarningCount: warnings.filter((warning) => warning.kind === 'shadowed').length,
 			notLoadedWarningCount: warnings.filter((warning) => warning.kind === 'notLoaded').length,
-			blockedByInstanceWarningCount: warnings.filter(
-				(warning) => warning.kind === 'blockedByInstance',
-			).length,
 		});
 
 		return {
@@ -1141,8 +1138,6 @@ export class TypeAvailabilityPolicyService {
 				rulesAfter: [],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
-				// Deliberately 0: a new project policy has no rules to block.
-				blockedByInstanceWarningCount: 0,
 				origin: 'add-project-policy',
 			});
 		}

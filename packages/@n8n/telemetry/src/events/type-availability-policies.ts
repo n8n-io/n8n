@@ -93,11 +93,6 @@ export const TYPE_AVAILABILITY_POLICIES_TELEMETRY = defineTelemetryEvents({
 			not_loaded_warning_count: z
 				.number()
 				.describe('Saved rules that name a package or type this instance has not loaded'),
-			blocked_by_instance_warning_count: z
-				.number()
-				.describe(
-					'Saved project allow rules that the instance policy denies, so they change nothing',
-				),
 			version: z.number().describe('The scope version after the write'),
 			origin: z
 				.enum(['save', 'add-project-policy'])

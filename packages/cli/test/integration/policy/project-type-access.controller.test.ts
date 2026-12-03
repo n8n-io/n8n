@@ -357,39 +357,6 @@ describe('GET /projects/:projectId/node-type-policies/project/access', () => {
 	});
 });
 
-describe('the access route and the blockedByInstance warning', () => {
-	beforeEach(() => {
-		Object.defineProperty(Container.get(LoadNodesAndCredentials), 'knownNodes', {
-			configurable: true,
-			value: knownTypes([SLACK, NOTION, GMAIL]),
-		});
-	});
-
-	afterEach(() => {
-		delete (Container.get(LoadNodesAndCredentials) as { knownNodes?: unknown }).knownNodes;
-	});
-
-	test('report the same denial for a project allow that the instance denies', async () => {
-		await putInstancePolicy(NODE_KIND_ROUTE, [rule('deny-slack', 'deny', SLACK)]);
-		const saved = await putProjectPolicy(NODE_KIND_ROUTE, [
-			rule('allow-slack', 'allow', SLACK),
-			rule('allow-notion', 'allow', NOTION),
-		]);
-
-		const access = await readAccess(NODE_KIND_ROUTE);
-
-		expect(saved.body.data.warnings).toEqual([
-			{ kind: 'blockedByInstance', ruleId: 'allow-slack' },
-		]);
-		expect(access.body.data.types).toContainEqual(
-			expect.objectContaining({ name: SLACK, access: 'deny', scope: 'instance' }),
-		);
-		expect(access.body.data.types).toContainEqual(
-			expect.objectContaining({ name: NOTION, access: 'allow', scope: 'project' }),
-		);
-	});
-});
-
 describe('GET /projects/:projectId/credential-type-policies/project/access', () => {
 	test('reads the credential type policies, not the node type policies', async () => {
 		await putInstancePolicy(NODE_KIND_ROUTE, [rule('deny-slack-node', 'deny', SLACK)]);

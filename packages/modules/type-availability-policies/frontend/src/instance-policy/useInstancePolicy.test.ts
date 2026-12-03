@@ -31,7 +31,6 @@ const policy = (version: number): InstancePolicy<'node'> => ({
 	rules: [],
 	defaultAction: 'allow',
 	version,
-	warnings: [],
 });
 
 const setup = (scopes: Scope[] = ['nodeTypePolicy:manage', 'credentialTypePolicy:manage']) => {

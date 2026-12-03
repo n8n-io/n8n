@@ -970,7 +970,6 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [denyRule],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
-				blockedByInstanceWarningCount: 0,
 			});
 
 			expect(telemetry.track).toHaveBeenCalledWith(
@@ -994,7 +993,6 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [denyRule, allowPackageRule, delegateRule],
 				shadowWarningCount: 2,
 				notLoadedWarningCount: 1,
-				blockedByInstanceWarningCount: 3,
 			};
 
 			eventService.emit('node-type-policy-saved', event);
@@ -1025,7 +1023,6 @@ describe('TelemetryEventRelay', () => {
 					previous_rule_count: null,
 					shadow_warning_count: 2,
 					not_loaded_warning_count: 1,
-					blocked_by_instance_warning_count: 3,
 					version: 1,
 					origin: 'save',
 				},
@@ -1044,7 +1041,6 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
-				blockedByInstanceWarningCount: 0,
 				origin: 'add-project-policy',
 			});
 
@@ -1081,7 +1077,6 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [credentialDenyRule],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
-				blockedByInstanceWarningCount: 0,
 			};
 
 			eventService.emit('node-type-policy-saved', event);
@@ -1123,7 +1118,6 @@ describe('TelemetryEventRelay', () => {
 				],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
-				blockedByInstanceWarningCount: 0,
 			});
 
 			expect(telemetry.track).toHaveBeenCalledWith(
@@ -1154,7 +1148,6 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [credentialPackageDenyRule],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
-				blockedByInstanceWarningCount: 0,
 			};
 
 			eventService.emit('node-type-policy-saved', event);
@@ -1183,7 +1176,6 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
-				blockedByInstanceWarningCount: 0,
 			};
 
 			eventService.emit('node-type-policy-saved', event);
@@ -1203,7 +1195,6 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [allowPackageRule],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
-				blockedByInstanceWarningCount: 0,
 			};
 
 			eventService.emit('node-type-policy-saved', event);
@@ -1235,7 +1226,6 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
-				blockedByInstanceWarningCount: 0,
 			};
 
 			eventService.emit('node-type-policy-saved', event);
@@ -1359,7 +1349,6 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [denyRule],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
-				blockedByInstanceWarningCount: 0,
 			});
 
 			expect(telemetry.track).toHaveBeenCalledWith(
@@ -1385,7 +1374,6 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [{ ...allowPackageRule, action: 'deny' }],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
-				blockedByInstanceWarningCount: 0,
 			});
 
 			expect(telemetry.track).toHaveBeenCalledWith(
@@ -1417,7 +1405,6 @@ describe('TelemetryEventRelay', () => {
 				})),
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
-				blockedByInstanceWarningCount: 0,
 			});
 
 			const properties = vi.mocked(telemetry.track).mock.calls.at(-1)?.[1];
@@ -1442,7 +1429,6 @@ describe('TelemetryEventRelay', () => {
 				rulesAfter: [],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
-				blockedByInstanceWarningCount: 0,
 			});
 
 			expect(telemetry.track).toHaveBeenCalledWith(

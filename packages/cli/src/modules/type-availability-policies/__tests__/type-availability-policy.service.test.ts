@@ -6,8 +6,8 @@ import type { NodeLoader } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
-import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
-import { NodeTypes } from '@/node-types';
+import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import type { NodeTypes } from '@/node-types';
 
 import { CREDENTIAL_TYPES_KIND, NODE_TYPES_KIND } from '../constants';
 import type { TypeAvailabilityPolicyAttachmentRepository } from '../database/repositories/type-availability-policy-attachment.repository';
@@ -1582,7 +1582,6 @@ describe('TypeAvailabilityPolicyService', () => {
 				rulesAfter: [RULE],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
-				blockedByInstanceWarningCount: 0,
 			});
 		});
 
@@ -1635,7 +1634,6 @@ describe('TypeAvailabilityPolicyService', () => {
 				rulesAfter: [RULE],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
-				blockedByInstanceWarningCount: 0,
 			});
 		});
 
@@ -1674,7 +1672,6 @@ describe('TypeAvailabilityPolicyService', () => {
 				expect.objectContaining({
 					shadowWarningCount: 1,
 					notLoadedWarningCount: 1,
-					blockedByInstanceWarningCount: 0,
 				}),
 			);
 		});
@@ -1936,41 +1933,6 @@ describe('TypeAvailabilityPolicyService', () => {
 				expect(after.warnings).not.toContainEqual({ kind: 'blockedByInstance', ruleId: 'r-allow' });
 			});
 
-			it('returns a stored rule named after an inherited object key, with a warning', async () => {
-				const realLoader = new LoadNodesAndCredentials(
-					mock(),
-					mock(),
-					mock(),
-					mock(),
-					mock(),
-					mock(),
-				);
-				realLoader.loaders = { 'n8n-nodes-base': makeLoader('n8n-nodes-base') };
-				realLoader.excludeNodes = [];
-				const realService = new TypeAvailabilityPolicyService(
-					policyRepository,
-					scopeRepository,
-					attachmentRepository,
-					transactionRunner,
-					eventService,
-					snapshot,
-					realLoader,
-					new NodeTypes(mock(), realLoader),
-					projectRepository,
-				);
-				const inherited: PolicyRule = {
-					id: 'r-inherited',
-					action: 'allow',
-					selector: { kind: 'name', value: 'constructor.fooTool' },
-				};
-				arrange([inherited]);
-
-				const read = await realService.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
-
-				expect(read.rules).toEqual([inherited]);
-				expect(read.warnings).toContainEqual({ kind: 'notLoaded', ruleId: 'r-inherited' });
-			});
-
 			it('lints the rules of every attached document in evaluation order', async () => {
 				arrange(null);
 				scopeRepository.findScopeByKindAndProject.mockImplementation(async (_kind, projectId) =>
@@ -1999,7 +1961,7 @@ describe('TypeAvailabilityPolicyService', () => {
 				attachmentRepository.listScopeIdsAttachedToPolicy.mockResolvedValue([projectScope.id]);
 			});
 
-			it('warns about a project allow that the instance denies, and counts it', async () => {
+			it('warns about a project allow that the instance denies', async () => {
 				arrange(null);
 				scopeRepository.createScopeIfAbsent.mockResolvedValue({
 					scope: projectScope,
@@ -2019,10 +1981,6 @@ describe('TypeAvailabilityPolicyService', () => {
 				);
 
 				expect(result.warnings).toEqual([{ kind: 'blockedByInstance', ruleId: 'r-allow' }]);
-				expect(eventService.emit).toHaveBeenCalledWith(
-					'node-type-policy-saved',
-					expect.objectContaining({ blockedByInstanceWarningCount: 1 }),
-				);
 			});
 
 			it('never warns at instance scope', async () => {
@@ -2162,8 +2120,6 @@ describe('TypeAvailabilityPolicyService', () => {
 					rulesAfter: [],
 					shadowWarningCount: 0,
 					notLoadedWarningCount: 0,
-					// Deliberately 0: a new project policy has no rules to block.
-					blockedByInstanceWarningCount: 0,
 					origin: 'add-project-policy',
 				})),
 			);

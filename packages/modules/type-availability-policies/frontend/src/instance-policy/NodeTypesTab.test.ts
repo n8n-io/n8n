@@ -51,13 +51,7 @@ const SUMMARIES = new Map([
 const policy = (
 	version: number,
 	rules: InstancePolicy<'node'>['rules'] = [],
-): InstancePolicy<'node'> => ({
-	scopeId: 'scope-1',
-	rules,
-	defaultAction: 'allow',
-	version,
-	warnings: [],
-});
+): InstancePolicy<'node'> => ({ scopeId: 'scope-1', rules, defaultAction: 'allow', version });
 
 const access = (
 	version: number,

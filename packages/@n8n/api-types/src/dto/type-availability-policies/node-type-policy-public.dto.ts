@@ -20,8 +20,8 @@ import { publicApiPaginationSchema } from '../pagination/pagination.dto';
  * has not loaded, so nothing here uses it yet. `NODES_EXCLUDE` and `NODES_INCLUDE` count too.
  * `blockedByInstance` when a project `allow` rule is denied by the instance policy for every
  * type it is the first match for, so it changes nothing. The instance policy is not readable
- * by a project admin, so the warning carries no instance rule id. Only a project policy read or
- * save returns it. A policy document write never does, but this schema is shared with it.
+ * by a project admin, so the warning carries no instance rule id. Only a project policy save
+ * returns it. A policy document write never does, but this schema is shared with it.
  */
 const ruleWarningSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('shadowed'), ruleId: z.string(), shadowedByRuleId: z.string() }),
@@ -39,8 +39,6 @@ function publicSchemasFor<Rule extends z.ZodTypeAny>(rule: Rule) {
 		rules,
 		defaultAction: policyActionSchema,
 		version: z.number().int().nonnegative(),
-		// The same list that a save of these rules returns.
-		warnings: z.array(ruleWarningSchema),
 	});
 
 	const policyDocument = z.object({
@@ -63,7 +61,7 @@ function publicSchemasFor<Rule extends z.ZodTypeAny>(rule: Rule) {
 
 	return {
 		effective: effectivePolicy.shape,
-		effectiveWriteResult: effectivePolicy.shape,
+		effectiveWriteResult: { ...effectivePolicy.shape, warnings: z.array(ruleWarningSchema) },
 		document: policyDocument.shape,
 		documentWriteResult: { policy: policyDocument, warnings: z.array(ruleWarningSchema) },
 		documentList: { data: z.array(policyDocument), nextCursor: z.string().nullable() },
@@ -75,7 +73,7 @@ function publicSchemasFor<Rule extends z.ZodTypeAny>(rule: Rule) {
 const nodeType = publicSchemasFor(nodeTypePolicyRuleSchemas.rule);
 const credentialType = publicSchemasFor(credentialTypePolicyRuleSchemas.rule);
 
-/** `GET` of a scope's composed node type policy, plus rule warnings. */
+/** `GET` of a scope's composed node type policy. */
 export class PolicyEffectivePublicDto extends Z.class(nodeType.effective) {}
 
 /** `PUT` of a scope's composed node type policy: the new state plus rule warnings. */

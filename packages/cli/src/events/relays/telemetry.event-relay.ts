@@ -1028,7 +1028,6 @@ export class TelemetryEventRelay extends EventRelay {
 		rulesAfter,
 		shadowWarningCount,
 		notLoadedWarningCount,
-		blockedByInstanceWarningCount,
 		origin,
 	}: RelayEventMap['node-type-policy-saved']) {
 		if (!isPolicyKind(kind)) return;
@@ -1055,7 +1054,6 @@ export class TelemetryEventRelay extends EventRelay {
 				previous_rule_count: rulesBefore?.length ?? null,
 				shadow_warning_count: shadowWarningCount,
 				not_loaded_warning_count: notLoadedWarningCount,
-				blocked_by_instance_warning_count: blockedByInstanceWarningCount,
 				version: after.version,
 				origin: origin ?? 'save',
 			},
