@@ -9,6 +9,7 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import { useAssistantAgentThreadsStore } from '@/features/ai/instanceAi/assistantAgent/assistantAgentThreads.store';
 import { useInstanceAiStore } from '@/features/ai/instanceAi/instanceAi.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import { mockedStore } from '@/__tests__/utils';
 import { useAgentN8nChatThreadsStore } from './n8nChatThreads.store';
 import { useRecentChats } from './useRecentChats';
 
@@ -31,11 +32,11 @@ const makeThread = (id: string, updatedAt: string): AgentN8nChatThreadSummary =>
 describe('useRecentChats', () => {
 	beforeEach(() => {
 		setActivePinia(createTestingPinia({ stubActions: false }));
-		useUsersStore().currentUser = { globalScopes: ['agent:execute'] } as never;
+		mockedStore(useUsersStore).currentUser = { globalScopes: ['agent:execute'] } as never;
 	});
 
 	it('omits agent threads when the user cannot execute an agent', () => {
-		useUsersStore().currentUser = { globalScopes: [] } as never;
+		mockedStore(useUsersStore).currentUser = { globalScopes: [] } as never;
 		useProjectsStore().myProjects = [];
 		useInstanceAiStore().threads = [];
 		const agentThreadsStore = useAgentN8nChatThreadsStore();
