@@ -6,6 +6,7 @@ import {
 	buildInstructionPromptCacheOptions,
 	getEffectiveAnthropicCacheTtl,
 	mergeProviderOptions,
+	moveCallCacheControlToLastMessage,
 	getPromptCacheRetentionMs,
 } from '../prompt-cache';
 
@@ -463,6 +464,101 @@ describe('applyRuntimeCacheBreakpoints', () => {
 		expect(result.aiTools.tool_b?.providerOptions).toEqual({
 			anthropic: { cacheControl: { type: 'ephemeral', ttl: '1h' } },
 		});
+	});
+});
+
+describe('moveCallCacheControlToLastMessage', () => {
+	const toolMessage = {
+		role: 'tool',
+		content: [
+			{
+				type: 'tool-result',
+				toolCallId: 'call-1',
+				toolName: 'lookup',
+				output: { type: 'text', value: 'ok' },
+			},
+		],
+	} as ModelMessage;
+
+	function move(overrides: Partial<Parameters<typeof moveCallCacheControlToLastMessage>[0]>) {
+		return moveCallCacheControlToLastMessage({
+			system: plainSystem,
+			messages: [makeUserMessage('hi')],
+			aiTools: {},
+			providerOptions: ANTHROPIC_CACHE_CONTROL,
+			modelId: 'anthropic/claude-sonnet-5-5',
+			...overrides,
+		});
+	}
+
+	it.each([
+		['user', makeUserMessage('there')],
+		['tool', toolMessage],
+	])('moves the call-level marker onto a last %s message', (_role, lastMessage) => {
+		const result = move({
+			messages: [makeUserMessage('hi'), lastMessage],
+			providerOptions: { anthropic: { cacheControl: { type: 'ephemeral' }, effort: 'low' } },
+		});
+
+		expect(result.messages[0].providerOptions).toBeUndefined();
+		expect(result.messages[1].providerOptions).toEqual(ANTHROPIC_CACHE_CONTROL);
+		expect(result.providerOptions).toEqual({ anthropic: { effort: 'low' } });
+	});
+
+	it('keeps the TTL of the call-level marker', () => {
+		const cacheControl = { type: 'ephemeral', ttl: '1h' };
+
+		const result = move({ providerOptions: { anthropic: { cacheControl } } });
+
+		expect(result.messages[0].providerOptions).toEqual({ anthropic: { cacheControl } });
+	});
+
+	it('adds no marker when four breakpoints are in use', () => {
+		const messages = [
+			makeUserMessage('a', ANTHROPIC_CACHE_CONTROL),
+			makeUserMessage('b', ANTHROPIC_CACHE_CONTROL),
+			makeUserMessage('c'),
+		];
+
+		const result = move({
+			system: anthropicSystem,
+			messages,
+			aiTools: { tool_a: makeTool(ANTHROPIC_CACHE_CONTROL) },
+		});
+
+		expect(result.messages).toBe(messages);
+		expect(result.providerOptions).toEqual({ anthropic: {} });
+	});
+
+	it('leaves a marker that is already on the last message', () => {
+		const marker = { anthropic: { cacheControl: { type: 'ephemeral', ttl: '1h' } } };
+		const messages = [makeUserMessage('hi', marker)];
+
+		const result = move({ messages });
+
+		expect(result.messages).toBe(messages);
+		expect(result.providerOptions).toEqual({ anthropic: {} });
+	});
+
+	it('changes nothing for a model outside the Anthropic Messages API', () => {
+		const messages = [makeUserMessage('hi')];
+
+		const result = move({ messages, modelId: 'openai/gpt-5.1' });
+
+		expect(result.messages).toBe(messages);
+		expect(result.providerOptions).toBe(ANTHROPIC_CACHE_CONTROL);
+	});
+
+	it('changes nothing when the last message is not a user or tool message', () => {
+		const messages = [
+			makeUserMessage('hi'),
+			{ role: 'assistant', content: [{ type: 'text', text: 'hello' }] } as ModelMessage,
+		];
+
+		const result = move({ messages });
+
+		expect(result.messages).toBe(messages);
+		expect(result.providerOptions).toBe(ANTHROPIC_CACHE_CONTROL);
 	});
 });
 

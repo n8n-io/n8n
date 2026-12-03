@@ -12,13 +12,12 @@ import {
 	N8nText,
 	N8nTooltip,
 	type DropdownMenuItemProps,
-	type IconName,
-	type TextColor,
 } from '@n8n/design-system';
 import { N8nDataTableServer, type TableHeader, type TableOptions } from '@n8n/design-system/legacy';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 
+import { ACCESS_ICON, ACCESS_LABEL_KEY } from './accessDisplay';
 import type { TypeAccessRow, TypeIcon } from './typeAccessTable.types';
 import PolicySelectionBar from '../components/PolicySelectionBar.vue';
 import { SET_BY_LABEL_KEY, type TypeAccessSetBy } from '../type-availability-policies.constants';
@@ -80,18 +79,6 @@ const emit = defineEmits<{
 const selection = defineModel<string[]>('selection', { default: () => [] });
 
 const i18n = useI18n();
-
-const ACCESS_LABEL_KEY: Record<PolicyAction, BaseTextKey> = {
-	allow: 'typeAvailabilityPolicies.instancePolicy.table.access.allow',
-	deny: 'typeAvailabilityPolicies.instancePolicy.table.access.deny',
-	delegate: 'typeAvailabilityPolicies.instancePolicy.table.access.delegate',
-};
-
-const ACCESS_ICON: Record<PolicyAction, { icon: IconName; color: TextColor }> = {
-	allow: { icon: 'check', color: 'success' },
-	deny: { icon: 'lock', color: 'danger' },
-	delegate: { icon: 'lock-unlocked', color: 'secondary' },
-};
 
 const USAGE_COLUMNS: Array<{ key: keyof TypeUsage; title: BaseTextKey }> = [
 	{ key: 'projects', title: 'typeAvailabilityPolicies.instancePolicy.table.projects' },
@@ -526,7 +513,8 @@ function onRowClick(_event: MouseEvent, { item }: { item: TypeAccessTableRow }) 
 }
 
 async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
-	if (access === row.access) return;
+	// A restriction that waits for its review still shows the old access, and this pick replaces it.
+	if (access === row.access && !row.checking) return;
 	emit('change', row.name, access, row.displayName);
 	await nextTick();
 	// The menu returns the focus to its trigger, which a row that left the filter took with it.

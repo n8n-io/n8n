@@ -33,7 +33,7 @@ onMounted(loadDecorations);
 </script>
 
 <template>
-	<!-- The type dialog is not part of the project page yet. A bulk restriction does not review usage. -->
+	<!-- The type dialog is not part of the project page yet. -->
 	<TypeAccessTable
 		v-model:selection="selection"
 		:rows="rows"

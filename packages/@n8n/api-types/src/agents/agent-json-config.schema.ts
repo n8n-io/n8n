@@ -140,7 +140,7 @@ export const AgentPersonalisationGradientSchema = z
 	})
 	.strict();
 
-const AgentPersonalisationConfigSchema = z
+export const AgentPersonalisationConfigSchema = z
 	.object({
 		icon: z.string().trim().min(1).max(64),
 		gradient: AgentPersonalisationGradientSchema.default(() => ({

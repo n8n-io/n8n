@@ -565,6 +565,7 @@ describe('GlobalConfig', () => {
 			claimPollMs: 2000,
 			claimPollJitterRatio: 0.2,
 			claimBatch: 25,
+			heldLeaseCheckTimeoutMs: 4500,
 			backoffBaseSeconds: 5,
 			backoffMaxSeconds: 300,
 		},
@@ -798,6 +799,7 @@ describe('GlobalConfig', () => {
 			humanReviewEnabled: false,
 			backgroundTasksEnabled: false,
 			serviceAccountsEnabled: false,
+			simulationBackend: 'llm-mock',
 			sandboxEnabled: false,
 			sandboxImage: 'daytonaio/sandbox:0.5.0',
 			sandboxSnapshot: 'daytonaio/sandbox:0.8.0',
@@ -1341,6 +1343,23 @@ describe('GlobalConfig', () => {
 					expect(consoleWarnMock).toHaveBeenCalledWith(expect.stringContaining(envName));
 				},
 			);
+		});
+	});
+
+	describe('N8N_LEASES_HELD_CHECK_TIMEOUT_MS', () => {
+		it.each([
+			[{}, 4500],
+			[{ N8N_LEASES_RENEW_SECONDS: '4' }, 3600],
+			[{ N8N_LEASES_RENEW_SECONDS: '4', N8N_LEASES_RENEW_JITTER_RATIO: '0' }, 4000],
+			[{ N8N_LEASES_RENEW_SECONDS: '4', N8N_LEASES_HELD_CHECK_TIMEOUT_MS: '0' }, 3600],
+		])('should default to the shortest renewal wait with %o', (env, expected) => {
+			process.env = env;
+			expect(Container.get(GlobalConfig).leases.heldLeaseCheckTimeoutMs).toBe(expected);
+		});
+
+		it('should keep an explicit value', () => {
+			process.env = { N8N_LEASES_RENEW_SECONDS: '4', N8N_LEASES_HELD_CHECK_TIMEOUT_MS: '1000' };
+			expect(Container.get(GlobalConfig).leases.heldLeaseCheckTimeoutMs).toBe(1000);
 		});
 	});
 
