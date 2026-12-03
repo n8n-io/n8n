@@ -2,7 +2,7 @@ import { DEFAULT_EXECUTION_LIMIT_SETTINGS } from '@n8n/api-types';
 import { LicenseState } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
-import { ProjectRepository, TransactionRunner } from '@n8n/db';
+import { ProjectRepository, SettingsRepository, TransactionRunner } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
@@ -70,13 +70,6 @@ describe('ExecutionLimitsService', () => {
 		});
 	}
 
-	async function removeLimitInTransaction(projectId: string) {
-		return await Container.get(TransactionRunner).run(
-			{},
-			async (ctx) => await service.removeLimitOfDeletedProject(projectId, USER_ID, undefined, ctx),
-		);
-	}
-
 	afterAll(async () => {
 		await testDb.terminate();
 	});
@@ -100,6 +93,12 @@ describe('ExecutionLimitsService', () => {
 		const [policyId] = await policyIdsOf(projectId);
 		return policyId;
 	};
+	const deleteProjectLimits = async (projectId: string) =>
+		await Container.get(TransactionRunner).run(
+			{},
+			async (ctx) =>
+				await assignmentService.recordPolicyOfDeletedProject(projectId, USER_ID, undefined, ctx),
+		);
 
 	describe('settings', () => {
 		it('reads the default settings when none were saved', async () => {
@@ -365,14 +364,12 @@ describe('ExecutionLimitsService', () => {
 			);
 			await service.setProjectLimits([{ projectId: first.id, maxExecutions: 30 }], USER_ID);
 			await service.removeProjectLimits([second.id], USER_ID);
-			await (await removeLimitInTransaction(first.id))();
 
 			expect(events).toEqual([
 				{ ...project, projectId: first.id, oldValue: null, newValue: 10 },
 				{ ...project, projectId: second.id, oldValue: null, newValue: 20 },
 				{ ...project, projectId: first.id, oldValue: 10, newValue: 30 },
 				{ ...project, projectId: second.id, oldValue: 20, newValue: null },
-				{ ...project, projectId: first.id, oldValue: 30, newValue: null },
 			]);
 			expect(await readAuditRows()).toEqual(events);
 		});
@@ -387,7 +384,6 @@ describe('ExecutionLimitsService', () => {
 			await service.updateSettings({ instanceMaxExecutions: 1000 }, USER_ID);
 			await service.setProjectLimits([{ projectId: project.id, maxExecutions: 10 }], USER_ID);
 			await service.removeProjectLimits(['project-with-no-limit'], USER_ID);
-			await (await removeLimitInTransaction('project-with-no-limit'))();
 
 			expect(events).toEqual([]);
 			expect(await readAuditRows()).toEqual(rowsBefore);
@@ -943,6 +939,40 @@ describe('ExecutionLimitsService', () => {
 			expect(await policyIdsOf(moved.id)).toEqual([policyB]);
 			expect(await policyIdsOf(withOwn.id)).toEqual([own]);
 			expect(await policyIdsOf(free.id)).toEqual([]);
+		});
+		it('removes the policy of a deleted project in the transaction of the delete', async () => {
+			const project = await createTeamProject();
+			const policyId = await insertPolicy({ maxExecutions: 10 });
+			await assignPolicyToProject(policyId, project.id);
+
+			const announce = await deleteProjectLimits(project.id);
+			await announce();
+
+			expect(await policyIdsOf(project.id)).toEqual([]);
+			expect(events).toEqual([]);
+			expect(await readAuditRows()).toEqual([]);
+		});
+
+		it('deletes the project-specific limits of a deleted project', async () => {
+			const project = await createTeamProject();
+			const own = await setProjectSpecific(project.id, { periodUnit: 'week', maxExecutions: 10 });
+
+			await (await deleteProjectLimits(project.id))();
+
+			expect(await findPolicyRow(own)).toBeNull();
+		});
+
+		it('takes no settings lock for a deleted project with no policy', async () => {
+			const project = await createTeamProject();
+
+			await (await deleteProjectLimits(project.id))();
+
+			expect(events).toEqual([]);
+			expect(await readAuditRows()).toEqual([]);
+			// The lock creates the settings row, so no row means no lock.
+			expect(
+				await Container.get(SettingsRepository).findByKey('features.executionLimits'),
+			).toBeNull();
 		});
 	});
 
