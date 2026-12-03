@@ -99,8 +99,6 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 	// tells which answer is current.
 	const accessReads = { node: useLatestFetch(), credential: useLatestFetch() };
 
-	// After a failed read the snapshot can be older than the policy. A reader that must not show a
-	// saved change as lost compares the two versions.
 	const typeAccess = shallowReactive<Record<RestrictedTypeKind, TypeAccessSnapshot<E> | null>>({
 		node: null,
 		credential: null,
@@ -109,7 +107,10 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 		node: false,
 		credential: false,
 	});
-	/** `false` when a failed read left the access older than the policy. */
+	/**
+	 * `false` when a failed read left the access older than the policy. Old access can show a saved
+	 * change as lost, so a reader that must not do that checks it.
+	 */
 	const isCurrent = (kind: RestrictedTypeKind) =>
 		typeAccess[kind]?.version === policies[kind]?.version;
 
@@ -139,13 +140,19 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 		} catch (error) {
 			if (!isLatest()) return null;
 			accessReadFailed[kind] = true;
-			// No read confirms a pick that an older version saved, so it can show a value that is gone.
-			const policyVersion = policies[kind]?.version;
-			if (policyVersion !== undefined) pendingAccess[kind].dropSavedBefore(policyVersion);
 			return error;
 		} finally {
 			if (isLatest()) accessLoading[kind] = false;
 		}
+	}
+
+	/**
+	 * Runs after a read brought a policy version and its access failed to load. A version that no
+	 * pick saved comes from another admin, who can have changed what the saved picks show.
+	 */
+	function dropOutdatedPicks(kind: RestrictedTypeKind): void {
+		const version = policies[kind]?.version;
+		if (version !== undefined) pendingAccess[kind].dropSavedBefore(version);
 	}
 
 	function accept(kind: RestrictedTypeKind, policy: P): void {
@@ -183,6 +190,7 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 			if (requestEpoch !== epoch) return { error: null, accessError: null };
 			accept(kind, policy);
 			const accessError = await loadTypeAccess(kind);
+			if (accessError !== null) dropOutdatedPicks(kind);
 			if (request !== loadRequests[kind]) return { error: null, accessError: null };
 
 			loadStates[kind] = 'loaded';
@@ -238,6 +246,7 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 
 		// Outside the queue, so the next save does not wait for a read that its own result replaces.
 		const accessError = await syncTypeAccess(kind);
+		if (accessError !== null && result.status === 'changed') dropOutdatedPicks(kind);
 		return accessError === null ? result : { ...result, accessError };
 	}
 

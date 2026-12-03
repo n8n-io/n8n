@@ -14,14 +14,15 @@ export function usePendingTypeAccess(
 	// A save that does not apply drops its entry, so the row goes back to the server value.
 	const pending = shallowReactive(new Map<string, PendingChange>());
 
+	function dropSavedThrough(version: number) {
+		for (const [name, change] of pending) {
+			if (change.savedVersion !== undefined && change.savedVersion <= version) pending.delete(name);
+		}
+	}
+
 	// A saved change shows until the access of the version that it saved arrives.
 	watch(accessVersion, (version) => {
-		if (version === undefined) return;
-		for (const [name, change] of pending) {
-			if (change.savedVersion !== undefined && version >= change.savedVersion) {
-				pending.delete(name);
-			}
-		}
+		if (version !== undefined) dropSavedThrough(version);
 	});
 
 	/** Shows `access` for the type until the save settles. */
@@ -55,11 +56,12 @@ export function usePendingTypeAccess(
 		return change !== undefined && change.savedVersion === undefined;
 	}
 
-	/** Drops the saved picks that a later policy version can have changed. */
+	/** Drops the saved picks when `version` is newer than each of them. */
 	function dropSavedBefore(version: number) {
-		for (const [name, change] of pending) {
-			if (change.savedVersion !== undefined && change.savedVersion < version) pending.delete(name);
+		for (const change of pending.values()) {
+			if (change.savedVersion !== undefined && change.savedVersion >= version) return;
 		}
+		dropSavedThrough(version - 1);
 	}
 
 	return { pending, start, settle, isUnsaved, dropSavedBefore, clear: () => pending.clear() };

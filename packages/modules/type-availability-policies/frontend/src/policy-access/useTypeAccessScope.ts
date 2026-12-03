@@ -33,7 +33,7 @@ export function useTypeAccessScope(
 	const rowOf = (kind: RestrictedTypeKind, name: string) => accessByKind[kind].rowOf(name);
 
 	return {
-		// Old access can show a saved change as lost, and an old lock can be lifted since.
+		// An old lock can be lifted since.
 		accessOf: (kind, name) =>
 			state.isCurrent(kind) || state.pendingAccess[kind].pending.has(name)
 				? rowOf(kind, name)?.access

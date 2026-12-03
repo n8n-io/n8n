@@ -52,11 +52,5 @@ export function useInstanceTypeAccess(kind: RestrictedTypeKind) {
 		void loadAccess();
 	});
 
-	return {
-		types,
-		rowOf,
-		loading,
-		changeAccess,
-		changeAccessMany,
-	};
+	return { types, rowOf, loading, changeAccess, changeAccessMany };
 }
