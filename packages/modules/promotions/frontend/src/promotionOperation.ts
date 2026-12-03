@@ -72,6 +72,7 @@ export type Blocker = {
 export const isBlocking = ({ kind }: Blocker) => kind !== 'destructive' && kind !== 'warning';
 
 const workflowKey = (id: string) => `workflow:${id}`;
+const credentialKey = (id: string) => `credential:${id}`;
 
 // The same keys as the preview rows.
 function variableKey(name: string, scope: PromotionVariableScope) {
@@ -168,9 +169,20 @@ export function scopeCheck(check: ApplyCheckResult, graph: SelectionGraph): Appl
 	const listed = (id: string) => graph.resources.has(workflowKey(id));
 	const scope = <Entry extends UsedByWorkflows>(entries: Entry[]) =>
 		scopeConsumers(entries, listed);
+	// A selected credential that no workflow uses blocks its own row.
+	const scopeOrOwnRow = <Entry extends UsedByWorkflows & { kind: string }>(
+		entries: Entry[],
+		credentialId: (entry: Entry) => string,
+	) =>
+		entries.flatMap((entry) => {
+			if (entry.kind !== 'credential' || entry.consumers.length > 0) return scope([entry]);
+			return graph.resources.has(credentialKey(credentialId(entry))) ? [entry] : [];
+		});
 	return {
 		...check,
-		missingBindings: scope(check.missingBindings),
+		missingBindings: scopeOrOwnRow(check.missingBindings, (binding) =>
+			binding.kind === 'credential' ? binding.sourceId : '',
+		),
 		accessRequirements: scope(check.accessRequirements),
 		conflicts: check.conflicts.flatMap((conflict): PromotionBindingConflict[] => {
 			if ('consumers' in conflict) return scope([conflict]);
@@ -180,7 +192,7 @@ export function scopeCheck(check: ApplyCheckResult, graph: SelectionGraph): Appl
 			return [conflict];
 		}),
 		warnings: scope(check.warnings),
-		missingDependencies: scope(check.missingDependencies),
+		missingDependencies: scopeOrOwnRow(check.missingDependencies, ({ id }) => id ?? ''),
 		movedWorkflows: check.movedWorkflows.filter(({ id }) => listed(id)),
 		// A folder that moved into the project stops the import for every selection, so keep all.
 		movedFolders: check.movedFolders,
@@ -206,13 +218,15 @@ export function listBlockers(
 ): Blocker[] {
 	const blockers: Blocker[] = [];
 	for (const binding of missingBindings) {
+		const resourceKey =
+			binding.kind === 'credential'
+				? credentialKey(binding.sourceId)
+				: variableKey(binding.name, binding.scope);
 		blockers.push({
 			kind: 'missing',
-			resourceKey:
-				binding.kind === 'credential'
-					? `credential:${binding.sourceId}`
-					: variableKey(binding.name, binding.scope),
-			workflowKeys: consumerKeys(binding.consumers),
+			resourceKey,
+			// Without a consumer, the binding blocks its own row.
+			workflowKeys: binding.consumers.length > 0 ? consumerKeys(binding.consumers) : [resourceKey],
 		});
 	}
 	for (const access of accessRequirements) {

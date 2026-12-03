@@ -100,9 +100,15 @@ export function usePromotionPreviewLabels() {
 		if (first.kind === 'moved' && resource.type === 'folder') {
 			return i18n.baseText('promotions.preview.marker.movedFolder');
 		}
-		const count = new Set(blocking.flatMap(({ workflowKeys }) => workflowKeys)).size;
+		// A credential that no workflow uses lists its own key, which is not a workflow.
+		const count = new Set(
+			blocking.flatMap(({ workflowKeys }) => workflowKeys).filter((key) => key !== resource.key),
+		).size;
 		const options = { adjustToNumber: count, interpolate: { count: String(count) } };
 		if (first.kind === 'access') return i18n.baseText('promotions.preview.marker.access', options);
+		if (first.kind === 'missing' && resource.type === 'credential' && count === 0) {
+			return i18n.baseText('promotions.preview.marker.missingCredentialUnused');
+		}
 		if (first.kind === 'missing' && resource.type === 'credential') {
 			return i18n.baseText('promotions.preview.marker.missingCredential', options);
 		}
