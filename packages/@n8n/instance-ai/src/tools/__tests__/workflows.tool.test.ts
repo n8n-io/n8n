@@ -16,6 +16,8 @@ import {
 	analyzeWorkflow,
 	applyNodeChanges,
 	buildCompletedReport,
+	findParametersWithSecrets,
+	SECRET_PARAMETERS_GUIDANCE,
 } from '../workflows/setup-workflow.service';
 import { FULL_PAYLOAD_TOO_LARGE_NOTE, STRUCTURE_ONLY_NOTE } from '../workflows/summarize-workflow';
 import { validateWorkflowConfig } from '../workflows/validate-workflow.service';
@@ -37,6 +39,8 @@ vi.mock('../workflows/setup-workflow.service', () => ({
 	applyCredentialHints: vi.fn(),
 	applyNodeChanges: vi.fn().mockResolvedValue({ applied: [], failed: [] }),
 	buildCompletedReport: vi.fn().mockReturnValue([]),
+	findParametersWithSecrets: vi.fn().mockReturnValue([]),
+	SECRET_PARAMETERS_GUIDANCE: 'Move the secret into a credential.',
 }));
 
 vi.mock('../workflows/validate-workflow.service', () => ({
@@ -461,7 +465,11 @@ describe('workflows tool', () => {
 			const input = { action: 'restore-version', workflowId: 'wf1', versionId: 'v1' } as never;
 
 			await executeTool(tool, input, {} as never);
-			expect(onArtifactChanged).toHaveBeenCalledWith({ type: 'workflow', id: 'wf1' });
+			expect(onArtifactChanged).toHaveBeenCalledWith({
+				type: 'workflow',
+				id: 'wf1',
+				change: 'modified',
+			});
 
 			onArtifactChanged.mockClear();
 			await expect(executeTool(tool, input, {} as never)).resolves.toMatchObject({
@@ -3348,7 +3356,8 @@ describe('workflows tool', () => {
 			expect(result).toMatchObject({
 				success: false,
 				denied: true,
-				reason: 'User did not approve credential use with https://api.example.com.',
+				reason:
+					'The user chose not to use this credential with https://api.example.com. The user answered this card. "Approve for me" (Auto mode) never answers it.',
 			});
 			expect(analyzeWorkflow).not.toHaveBeenCalled();
 		});
@@ -3487,6 +3496,29 @@ describe('workflows tool', () => {
 				{ 'HTTP Request': { url: 'https://example.com/api' } },
 				['HTTP Request'],
 			);
+		});
+
+		it('reports applied parameters that look like secrets, with guidance', async () => {
+			(analyzeWorkflow as Mock).mockResolvedValue([]);
+			(applyNodeChanges as Mock).mockResolvedValue({ applied: ['HTTP Request'], failed: [] });
+			(findParametersWithSecrets as Mock).mockReturnValueOnce([
+				{ nodeName: 'HTTP Request', parameterNames: ['url'] },
+			]);
+			const nodeParameters = {
+				'HTTP Request': { url: 'https://api.example.com/run?token=abc123def456ghi789' },
+			};
+
+			const tool = createWorkflowToolRouter(createMockContext());
+			const result = await executeTool(tool, { action: 'setup', workflowId: 'wf1' }, {
+				resumeData: { approved: true, action: 'apply', nodeParameters },
+			} as never);
+
+			expect(findParametersWithSecrets).toHaveBeenCalledWith(nodeParameters, ['HTTP Request']);
+			expect(result).toMatchObject({
+				success: true,
+				parametersWithSecrets: [{ nodeName: 'HTTP Request', parameterNames: ['url'] }],
+				parametersWithSecretsGuidance: SECRET_PARAMETERS_GUIDANCE,
+			});
 		});
 
 		it('returns a failed result when the save fails so nothing counts as applied', async () => {

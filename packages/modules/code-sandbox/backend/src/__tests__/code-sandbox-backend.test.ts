@@ -75,6 +75,45 @@ describe('CodeSandboxBackend', () => {
 		);
 	});
 
+	it('writes the console entries of the task to the node console', async () => {
+		const entries = [["'hello'"], ["'count'", '2']];
+		scopeClient.runTask.mockResolvedValue({
+			...done,
+			result: { ...success, console: { entries } },
+		});
+		const request = newRequest();
+		const logNodeOutput = vi.fn();
+		Object.assign(request.executeFunctions, { logNodeOutput });
+
+		await backend.runTask(request);
+
+		expect(logNodeOutput.mock.calls).toEqual(entries);
+	});
+
+	it('writes the console entries of a failed task to the node console', async () => {
+		const entries = [["'hello'"]];
+		scopeClient.runTask.mockResolvedValue({
+			type: 'error',
+			taskId: 't1',
+			code: 'user_error',
+			message: 'boom',
+			userError: { message: 'boom' },
+			result: {
+				version: CODE_TASK_CONTRACT_VERSION,
+				status: 'error',
+				error: { message: 'boom' },
+				console: { entries },
+			},
+		});
+		const request = newRequest();
+		const logNodeOutput = vi.fn();
+		Object.assign(request.executeFunctions, { logNodeOutput });
+
+		await backend.runTask(request);
+
+		expect(logNodeOutput.mock.calls).toEqual(entries);
+	});
+
 	it('returns the error of a failed task', async () => {
 		const failure: CodeTaskErrorEvent = {
 			type: 'error',
