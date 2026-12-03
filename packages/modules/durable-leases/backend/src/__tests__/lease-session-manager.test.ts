@@ -1,6 +1,7 @@
 import type { Logger } from '@n8n/backend-common';
 import type { LeaseKindRepository, LeaseSessionRepository, NewLeaseSession } from '@n8n/db';
 import { OperationalError } from '@n8n/errors';
+import type { LeaseMetrics } from '@n8n/leases';
 import { mock } from 'vitest-mock-extended';
 
 import type { SessionClock } from '../lease-session-manager';
@@ -19,6 +20,7 @@ describe('LeaseSessionManager', () => {
 	let sessions: ReturnType<typeof mock<LeaseSessionRepository>>;
 	let session: LeaseSessionManager;
 	let logger: ReturnType<typeof mock<Logger>>;
+	let metrics: ReturnType<typeof mock<LeaseMetrics>>;
 
 	const insertedSessions = () =>
 		sessions.insertSession.mock.calls.map(([inserted]: [NewLeaseSession, unknown]) => inserted);
@@ -58,7 +60,13 @@ describe('LeaseSessionManager', () => {
 		sessions.renewLive.mockResolvedValue(true);
 		sessions.deleteSession.mockResolvedValue();
 		logger = mock<Logger>();
-		session = new LeaseSessionManager({
+		metrics = mock<LeaseMetrics>({ recording: true });
+		sessions.countUnexpired.mockResolvedValue(3);
+		session = build();
+	});
+
+	const build = () =>
+		new LeaseSessionManager({
 			kind: 'test-kind',
 			leaseSeconds: LEASE_SECONDS,
 			renewSeconds: RENEW_SECONDS,
@@ -70,8 +78,8 @@ describe('LeaseSessionManager', () => {
 			sessions,
 			clock,
 			logger,
+			metrics,
 		});
-	});
 
 	afterEach(async () => {
 		const stopping = session.stop().catch(() => {});
@@ -946,4 +954,156 @@ describe('LeaseSessionManager', () => {
 			expect(session.remainingMs).toBe(DEADLINE_MS - 5000);
 		},
 	);
+
+	describe('live sessions gauge', () => {
+		beforeEach(() => {
+			vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		});
+
+		it('sets the gauge to the count of live sessions of the kind after a successful renewal', async () => {
+			await session.start();
+
+			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+
+			expect(sessions.countUnexpired).toHaveBeenCalledWith('test-kind', expect.anything());
+			expect(metrics.setLiveSessions).toHaveBeenCalledExactlyOnceWith('test-kind', 3);
+		});
+
+		it('counts no live sessions when nothing records the metrics', async () => {
+			metrics = mock<LeaseMetrics>({ recording: false });
+			session = build();
+			await session.start();
+
+			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+
+			expect(sessions.renewLive).toHaveBeenCalledTimes(1);
+			expect(sessions.countUnexpired).not.toHaveBeenCalled();
+			expect(metrics.setLiveSessions).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			[
+				'a renewal fails with a database error',
+				() => sessions.renewLive.mockRejectedValueOnce(new Error('database unavailable')),
+			],
+			[
+				'a later renewal finds the session expired',
+				() => sessions.renewLive.mockResolvedValueOnce(true).mockResolvedValueOnce(false),
+			],
+		])('sets the gauge only after the renewal that succeeds when %s', async (_, arrange) => {
+			arrange();
+			await session.start();
+
+			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000 * 2);
+
+			expect(sessions.renewLive).toHaveBeenCalledTimes(2);
+			expect(sessions.countUnexpired).toHaveBeenCalledTimes(1);
+			expect(metrics.setLiveSessions).toHaveBeenCalledExactlyOnceWith('test-kind', 3);
+		});
+
+		it('starts no second count while one is pending, and stop waits for the pending count and discards it', async () => {
+			let finishCount!: (count: number) => void;
+			sessions.countUnexpired.mockImplementationOnce(
+				async () => await new Promise<number>((resolve) => (finishCount = resolve)),
+			);
+			await session.start();
+
+			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000 * 2);
+
+			expect(sessions.renewLive).toHaveBeenCalledTimes(2);
+			expect(sessions.countUnexpired).toHaveBeenCalledTimes(1);
+
+			let stopped = false;
+			const stopping = session.stop().then(() => (stopped = true));
+			await vi.advanceTimersByTimeAsync(0);
+			expect(stopped).toBe(false);
+
+			finishCount(3);
+			await stopping;
+			expect(stopped).toBe(true);
+			expect(metrics.setLiveSessions).not.toHaveBeenCalled();
+		});
+
+		it('sets no gauge when the session is lost during the count', async () => {
+			let finishCount!: (count: number) => void;
+			sessions.countUnexpired.mockImplementationOnce(
+				async () => await new Promise<number>((resolve) => (finishCount = resolve)),
+			);
+			await session.start();
+			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+			expect(sessions.countUnexpired).toHaveBeenCalledTimes(1);
+
+			now.mono += DEADLINE_MS + 1;
+			await vi.advanceTimersByTimeAsync(100);
+			expect(session.currentSessionId).toBeUndefined();
+			finishCount(3);
+			await vi.advanceTimersByTimeAsync(0);
+
+			expect(metrics.setLiveSessions).not.toHaveBeenCalled();
+		});
+
+		it('keeps the gauge value when the session is lost', async () => {
+			await session.start();
+			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+
+			now.mono += DEADLINE_MS + 1;
+			await vi.advanceTimersByTimeAsync(100);
+
+			expect(session.currentSessionId).toBeUndefined();
+			expect(metrics.setLiveSessions.mock.calls).toEqual([['test-kind', 3]]);
+		});
+
+		it('logs a failing count at debug level and renews on the next beat', async () => {
+			sessions.countUnexpired.mockRejectedValueOnce(new Error('database unavailable'));
+			await session.start();
+			const [first] = insertedSessions();
+
+			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+
+			expect(logger.debug).toHaveBeenCalledWith(
+				'Failed to count live lease sessions',
+				expect.objectContaining({ kind: 'test-kind' }),
+			);
+			expect(metrics.setLiveSessions).not.toHaveBeenCalled();
+
+			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+
+			expect(sessions.renewLive).toHaveBeenCalledTimes(2);
+			expect(sessions.renewLive).toHaveBeenLastCalledWith(
+				first.id,
+				LEASE_SECONDS,
+				expect.anything(),
+			);
+			expect(metrics.setLiveSessions).toHaveBeenCalledExactlyOnceWith('test-kind', 3);
+		});
+	});
+
+	describe('sessions lost counter', () => {
+		it('records one loss when a renewal finds the session expired', async () => {
+			vi.spyOn(Math, 'random').mockReturnValue(0.5);
+			sessions.renewLive.mockResolvedValueOnce(false);
+			await session.start();
+
+			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+
+			expect(metrics.recordSessionLost).toHaveBeenCalledExactlyOnceWith('test-kind');
+		});
+
+		it('records one loss when the deadline passes', async () => {
+			await session.start();
+
+			now.mono += DEADLINE_MS + 1;
+			await vi.advanceTimersByTimeAsync(500);
+
+			expect(metrics.recordSessionLost).toHaveBeenCalledExactlyOnceWith('test-kind');
+		});
+
+		it('records no loss on stop', async () => {
+			await session.start();
+
+			await session.stop();
+
+			expect(metrics.recordSessionLost).not.toHaveBeenCalled();
+		});
+	});
 });
