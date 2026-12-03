@@ -15,7 +15,7 @@ import {
 const scriptedUser = (replies: AgentUserReply[]) => {
 	const asked: AgentUserContext[] = [];
 	const user: AgentUserProxy = {
-		nextMessage: vi.fn(async (context: AgentUserContext) => {
+		nextMessage: vi.fn(async (context: AgentUserContext): Promise<AgentUserReply> => {
 			asked.push(structuredClone(context));
 			return replies.shift() ?? { kind: 'done' };
 		}),
