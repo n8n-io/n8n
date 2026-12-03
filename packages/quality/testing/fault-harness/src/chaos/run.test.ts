@@ -30,7 +30,7 @@ describe('chaosProfile', () => {
 		expect(stack.engine).toBe('in-process');
 		expect(settings).toEqual({ engineType: 'v2' });
 		expect(menu.targets).toEqual(['main']);
-		expect(menu.restartTargets).toEqual(['main']);
+		expect(menu.restartTargets).toEqual([]);
 		expect(menu.hookTargets).toEqual(['main']);
 		expect(menu.upstreams).toEqual({ main: ['postgres'] });
 		expect(stack.hooks?.every((h) => h.roles?.join() === 'main')).toBe(true);
@@ -40,12 +40,13 @@ describe('chaosProfile', () => {
 			'engine-wait-sweep-interval',
 		]);
 		expect(menu.hookPoints).toEqual(engineChaosHooks('in-process').map((h) => h.point));
+		expect(menu.hookPoints).not.toContain('chaos-crash-after-step-complete');
 	});
 
 	it('hooks the engine container and cuts links between both planes and their services in remote mode', () => {
 		const { stack, menu } = chaosProfile({ workers: 0, engine: 'container' });
 		expect(menu.targets).toEqual(['main', 'engine']);
-		expect(menu.restartTargets).toEqual(['main', 'engine']);
+		expect(menu.restartTargets).toEqual(['engine']);
 		expect(menu.hookTargets).toEqual(['engine']);
 		expect(menu.upstreams).toEqual({
 			main: ['postgres', 'redis', 'engine'],
@@ -56,7 +57,7 @@ describe('chaosProfile', () => {
 });
 
 describe('engineChaosHooks', () => {
-	it('are valid hook specs with one crash point', () => {
+	it('are valid hook specs with one crash point in the engine container', () => {
 		const hooks = parseHookSpecs(engineChaosHooks('container'));
 		expect(hooks.filter((h) => (h.kind ?? 'pause') === 'pause').map((h) => h.point)).toEqual([
 			'chaos-crash-after-step-complete',
@@ -66,7 +67,11 @@ describe('engineChaosHooks', () => {
 
 describe('chaosSchedule', () => {
 	it('keeps an engine schedule on the profile targets and links', () => {
-		const schedule = chaosSchedule({ ...options, kinds: [...options.kinds], engine: 'in-process' });
+		const schedule = chaosSchedule({
+			...options,
+			kinds: ['freeze', 'delay', 'cut', 'hook'],
+			engine: 'in-process',
+		});
 		expect(schedule).toHaveLength(12);
 		for (const { fault } of schedule) {
 			expect(fault.target).toBe('main');

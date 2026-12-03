@@ -52,12 +52,21 @@ const scopedTo = (file: string, target: string) => ({ file, target, method: 'han
 
 /**
  * Hooks an engine v2 chaos schedule can arm, in the container that runs the data plane.
- * The `pause` hook is a crash point: the run kills the container when a call reaches it.
+ * The `pause` hook is a crash point: the run kills the container when a call reaches it, so only the engine container gets it.
  */
 export function engineChaosHooks(engine: EngineMode): HookSpec[] {
 	const roles: Role[] = [engine === 'container' ? 'engine' : 'main'];
 	const stepStore = { file: FILES.engineStepStore, target: 'TypeOrmStepStore.prototype' };
 	const ready = scopedTo(FILES.engineStepReady, 'StepReadyHandler.prototype');
+	const crash: HookSpec = {
+		point: 'chaos-crash-after-step-complete',
+		...stepStore,
+		method: 'completeStep',
+		kind: 'pause',
+		phase: 'after',
+		scope: ready,
+		roles,
+	};
 	return [
 		{
 			point: 'chaos-fail-settled-load',
@@ -87,15 +96,7 @@ export function engineChaosHooks(engine: EngineMode): HookSpec[] {
 			scope: ready,
 			roles,
 		},
-		{
-			point: 'chaos-crash-after-step-complete',
-			...stepStore,
-			method: 'completeStep',
-			kind: 'pause',
-			phase: 'after',
-			scope: ready,
-			roles,
-		},
+		...(engine === 'container' ? [crash] : []),
 	];
 }
 
@@ -168,7 +169,7 @@ export function chaosProfile({
 		stack: { workers: 0, engine, hooks: [...hooks, ...timers] },
 		menu: {
 			targets,
-			restartTargets: targets,
+			restartTargets: engine === 'container' ? ['engine'] : [],
 			hookTargets: [engine === 'container' ? 'engine' : 'main'],
 			hookPoints: hooks.map((h) => h.point),
 			upstreams:
