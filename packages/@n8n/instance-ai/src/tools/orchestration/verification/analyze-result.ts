@@ -372,7 +372,6 @@ function classifyVerificationFailure(
 		});
 	}
 
-	// A cancel says nothing about the workflow code.
 	if (cancelled) {
 		return createRemediation({
 			category: 'blocked',

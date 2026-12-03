@@ -5647,7 +5647,7 @@ export async function extractExecutionOutcome(
 	// Extract error if present
 	const error = execution.data?.resultData?.error;
 	const redactedError = execution.data?.resultData?.redactedError;
-	// A cancel does not always record an error. Without one, the agent cannot tell why the run failed.
+	// A cancel does not always record an error.
 	const cancelled = execution.status === 'canceled';
 	const cancelMessage = cancelled ? 'Execution was cancelled' : undefined;
 	const errorMessage = error
