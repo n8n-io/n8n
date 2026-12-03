@@ -65,6 +65,7 @@ function reportServerError(error: Error): void {
 
 	Container.get(ErrorReporter).error(scrubErrorCopy(error), {
 		shouldBeLogged: false,
+		shouldIsolate: true,
 		tags: { source: 'public-api' },
 	});
 }
