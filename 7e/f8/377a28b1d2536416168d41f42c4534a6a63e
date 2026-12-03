@@ -1,0 +1,22 @@
+packages/cli/src/modules/n8n-packages/engine/project-package-importer.ts
+  s_a9b07e4b2ca095::t_b5599833137c29 565
+packages/cli/src/modules/n8n-packages/__tests__/import-package-selection.integration.test.ts
+  s_a9b07e4b2ca095::t_08a59d178260ef 840,853-859,998-1006
+  s_a9b07e4b2ca095::t_e4922622acb055 42,48,944-996
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "7ef8377a28b1d2536416168d41f42c4534a6a63e",
+  "prompts": {},
+  "sessions": {
+    "s_a9b07e4b2ca095": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "839b5d94-e705-4e6b-8416-60a1ba23524b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}
