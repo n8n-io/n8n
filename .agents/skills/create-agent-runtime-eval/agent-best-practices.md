@@ -80,6 +80,19 @@ example. Add to it while calibrating (see
 - **Without it:** "leave empty for all" led the Agent to send an empty project
   filter when it knew the project.
 
+### Watch optional date columns in Data Table tools
+
+- **Rule:** a Data Table write tool that maps a date column with `$fromAI`
+  fails when the model has no date to send. OpenAI models in strict mode must
+  send every parameter, so they send an empty string, and the write is
+  rejected as an invalid date. Claude can leave the parameter out.
+- **Without it:** an Agent on an OpenAI model recalculated 5 cached cards but
+  could upsert only the one card that had every date set. It then skipped the
+  rest of the report. The same Agent on Claude passed.
+- **Until the runtime treats an empty date as null:** don't map optional
+  dates with `$fromAI`, or store them in a string column. When a case's
+  Agent hits this, it's a runtime red, not a case error.
+
 ## Context
 
 ### Put the sender's identity in the message
