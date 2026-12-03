@@ -13,11 +13,10 @@ import {
 	N8nIconButton,
 	N8nInputLabel,
 	N8nLink,
-	N8nOption,
-	N8nSelect,
 	N8nStepper,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useClipboard } from '@n8n/composables/useClipboard';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { useI18n } from '@n8n/i18n';

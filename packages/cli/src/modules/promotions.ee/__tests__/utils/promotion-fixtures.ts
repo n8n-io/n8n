@@ -1,6 +1,7 @@
 import {
 	promotionProviderTypeCapabilities,
-	type PromoteSelectionResultDto,
+	type PromotePackageResultDto,
+	type PromotedResult,
 	type PromotionDirection,
 	type PromotionGitHostConfig,
 	type PromotionProviderConfig,
@@ -87,8 +88,6 @@ export async function writeInstancePromotionPackage(user: User, targetDir: strin
 }
 
 /** Fails the test unless the selective promote pushed. Narrows the result to its pushed shape. */
-export function expectPushed(
-	result: PromoteSelectionResultDto,
-): asserts result is Extract<PromoteSelectionResultDto, { status: 'promoted' }> {
+export function expectPushed(result: PromotePackageResultDto): asserts result is PromotedResult {
 	if (result.status !== 'promoted') throw new Error(`Expected a push, got "${result.status}"`);
 }

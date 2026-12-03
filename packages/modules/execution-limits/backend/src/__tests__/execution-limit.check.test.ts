@@ -30,9 +30,14 @@ describe('ExecutionLimitPolicyCheck', () => {
 
 	const setLimits = (projectMaxExecutions: number | null, instanceMaxExecutions: number | null) =>
 		limitsService.getApplicableLimits.mockReturnValue({
-			periodUnit: 'month',
-			projectMaxExecutions,
-			instanceMaxExecutions,
+			instance:
+				instanceMaxExecutions === null
+					? null
+					: { periodUnit: 'month', maxExecutions: instanceMaxExecutions },
+			project:
+				projectMaxExecutions === null
+					? null
+					: { periodUnit: 'month', maxExecutions: projectMaxExecutions },
 		});
 
 	const setUsage = (project: number | null, instance: number | null) =>

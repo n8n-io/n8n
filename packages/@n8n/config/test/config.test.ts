@@ -404,6 +404,7 @@ describe('GlobalConfig', () => {
 			braveSearchApiKey: '',
 			searxngUrl: '',
 			threadTtlDays: 30,
+			usageMaxAgeDays: 365,
 			pruneInterval: 3_600_000,
 			snapshotRetention: 86_400_000,
 			checkpointGcRetention: 604_800_000,
@@ -487,6 +488,7 @@ describe('GlobalConfig', () => {
 				url: '',
 				apiKey: '',
 				scope: 'execution',
+				taskTimeoutSeconds: 60,
 			},
 		},
 		sentry: {
@@ -563,6 +565,7 @@ describe('GlobalConfig', () => {
 			claimPollMs: 2000,
 			claimPollJitterRatio: 0.2,
 			claimBatch: 25,
+			heldLeaseCheckTimeoutMs: 4500,
 			backoffBaseSeconds: 5,
 			backoffMaxSeconds: 300,
 		},
@@ -791,10 +794,12 @@ describe('GlobalConfig', () => {
 			tracingEnabled: true,
 			tracingRecordInputs: true,
 			tracingRecordOutputs: true,
+			allowReportingTraces: false,
 			modules: [],
 			humanReviewEnabled: false,
 			backgroundTasksEnabled: false,
 			serviceAccountsEnabled: false,
+			simulationBackend: 'llm-mock',
 			sandboxEnabled: false,
 			sandboxImage: 'daytonaio/sandbox:0.5.0',
 			sandboxSnapshot: 'daytonaio/sandbox:0.8.0',
@@ -856,6 +861,15 @@ describe('GlobalConfig', () => {
 		const config = Container.get(GlobalConfig);
 
 		expect(config.agents.tracingRecordOutputs).toBe(false);
+	});
+
+	it('should parse N8N_AGENTS_ALLOW_REPORTING_TRACES from env variables', () => {
+		process.env = {
+			N8N_AGENTS_ALLOW_REPORTING_TRACES: 'true',
+		};
+		const config = Container.get(GlobalConfig);
+
+		expect(config.agents.allowReportingTraces).toBe(true);
 	});
 
 	it('should parse N8N_AGENTS_AI_SANDBOX_SNAPSHOT from env variables', () => {
@@ -1329,6 +1343,23 @@ describe('GlobalConfig', () => {
 					expect(consoleWarnMock).toHaveBeenCalledWith(expect.stringContaining(envName));
 				},
 			);
+		});
+	});
+
+	describe('N8N_LEASES_HELD_CHECK_TIMEOUT_MS', () => {
+		it.each([
+			[{}, 4500],
+			[{ N8N_LEASES_RENEW_SECONDS: '4' }, 3600],
+			[{ N8N_LEASES_RENEW_SECONDS: '4', N8N_LEASES_RENEW_JITTER_RATIO: '0' }, 4000],
+			[{ N8N_LEASES_RENEW_SECONDS: '4', N8N_LEASES_HELD_CHECK_TIMEOUT_MS: '0' }, 3600],
+		])('should default to the shortest renewal wait with %o', (env, expected) => {
+			process.env = env;
+			expect(Container.get(GlobalConfig).leases.heldLeaseCheckTimeoutMs).toBe(expected);
+		});
+
+		it('should keep an explicit value', () => {
+			process.env = { N8N_LEASES_RENEW_SECONDS: '4', N8N_LEASES_HELD_CHECK_TIMEOUT_MS: '1000' };
+			expect(Container.get(GlobalConfig).leases.heldLeaseCheckTimeoutMs).toBe(1000);
 		});
 	});
 

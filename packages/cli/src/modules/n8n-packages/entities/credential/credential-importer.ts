@@ -9,6 +9,7 @@ import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import type { ICredentialDataDecryptedObject } from 'n8n-workflow';
 
 import { CredentialsService } from '@/credentials/credentials.service';
+import { CredentialTypes } from '@/credential-types';
 import { getExternalSecretExpressionPaths } from '@/credentials/external-secrets.utils';
 import { CredentialsOverwrites } from '@/credentials-overwrites';
 
@@ -19,6 +20,7 @@ import {
 	mergeIntoStored,
 	plannedCredentialUpdates,
 } from './credential-conflict-policy';
+import { keepConfirmedCredentialData } from './credential-display-controllers';
 import { CredentialMatcherFactory } from './credential-matcher-factory';
 import {
 	canStayUnresolved,
@@ -26,6 +28,7 @@ import {
 	credentialMissingModeUsesPackageData,
 	credentialsToStub,
 } from './credential-missing-mode';
+import { resolveCredentialProperties } from './credential-shareable-values';
 import type {
 	CredentialBindResult,
 	CredentialBindingRequest,
@@ -47,6 +50,7 @@ export class CredentialImporter {
 		private readonly credentialsFinder: CredentialsFinderService,
 		private readonly eventService: EventService,
 		private readonly credentialsOverwrites: CredentialsOverwrites,
+		private readonly credentialTypes: CredentialTypes,
 	) {}
 
 	/**
@@ -184,15 +188,14 @@ export class CredentialImporter {
 				continue;
 			}
 
+			const applied = this.withoutSettings(packageCredential, destination.type);
 			const candidate: CredentialUpdateCandidate = {
 				...match,
 				targetType: destination.type,
 				ownerProjectId,
-				name: packageCredential.name,
-				...(packageCredential.data !== undefined ? { data: packageCredential.data } : {}),
-				...(packageCredential.description !== undefined
-					? { description: packageCredential.description }
-					: {}),
+				name: applied.name,
+				...(applied.data !== undefined ? { data: applied.data } : {}),
+				...(applied.description !== undefined ? { description: applied.description } : {}),
 			};
 			candidates.push(candidate);
 
@@ -202,12 +205,33 @@ export class CredentialImporter {
 					description: destination.description,
 					data: await this.readStoredData(destination),
 				},
-				packageCredential,
+				applied,
 			);
 			if (differs) updates.push(candidate);
 		}
 
 		return { candidates, updates, forbidden };
+	}
+
+	/**
+	 * A package credential can carry settings, such as a port. An update does not apply them yet:
+	 * it applies what it applied before packages carried settings, which is the expressions and the
+	 * plain values that decide which expression fields show. The diff and the merge both read the
+	 * result, so a changed setting is neither a difference nor a write. LIGO-1591 removes this
+	 * filter and adds the choice between keeping the local value and overwriting it.
+	 */
+	private withoutSettings(
+		packageCredential: SerializedCredential,
+		destinationType: string,
+	): SerializedCredential {
+		if (packageCredential.data === undefined) return packageCredential;
+
+		const { data } = keepConfirmedCredentialData(
+			packageCredential.data,
+			resolveCredentialProperties(this.credentialTypes, destinationType),
+		);
+		const { data: _all, ...rest } = packageCredential;
+		return data === undefined ? rest : { ...rest, data };
 	}
 
 	/**
