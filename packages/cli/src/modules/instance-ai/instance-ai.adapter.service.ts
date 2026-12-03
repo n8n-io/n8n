@@ -2369,6 +2369,7 @@ export class InstanceAiAdapterService {
 			nodeTypes,
 			roleService,
 			telemetry,
+			settingsService,
 			logger,
 			globalConfig,
 		} = this;
@@ -2778,7 +2779,7 @@ export class InstanceAiAdapterService {
 						// run that the user asked for, so send the reason for the run.
 						run_kind: options?.isVerificationRun ? 'verification' : 'execution',
 						status,
-						...(error ? { error: redactTelemetryText(error) } : {}),
+						...(error ? settingsService.telemetryContent('error', error) : {}),
 					});
 				};
 
@@ -3103,7 +3104,7 @@ export class InstanceAiAdapterService {
 						run_kind: 'step',
 						input_mode: plan.inputMode,
 						status,
-						...(error ? { error: redactTelemetryText(error) } : {}),
+						...(error ? settingsService.telemetryContent('error', error) : {}),
 					});
 				};
 
