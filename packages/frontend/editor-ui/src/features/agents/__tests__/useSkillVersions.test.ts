@@ -1,3 +1,4 @@
+import { ref } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import type { SkillVersionDetail } from '@n8n/api-types';
@@ -71,5 +72,107 @@ describe('useSkillVersions', () => {
 
 		expect(first?.skill.name).toBe('tone');
 		expect(second?.skill.name).toBe('voice');
+	});
+
+	it('does not reopen preview when an in-flight openVersion resolves after closeVersion', async () => {
+		let answer: (value: SkillVersionDetail) => void = () => {};
+		getSkillVersion.mockImplementationOnce(
+			async () => await new Promise((resolve) => (answer = resolve)),
+		);
+		const { viewedVersion, loadVersions, openVersion, closeVersion } = useSkillVersions('tone');
+		await loadVersions();
+
+		const pending = openVersion(1);
+		closeVersion();
+		answer(detail(1));
+		await pending;
+
+		expect(viewedVersion.value).toBeNull();
+	});
+
+	it('ignores an in-flight openVersion response after switching skills', async () => {
+		let answer: (value: SkillVersionDetail) => void = () => {};
+		getSkillVersion.mockImplementationOnce(
+			async () => await new Promise((resolve) => (answer = resolve)),
+		);
+		const skillId = { value: 'tone' };
+		const { viewedVersion, loadVersions, openVersion } = useSkillVersions(() => skillId.value);
+		await loadVersions();
+
+		const pending = openVersion(1);
+		skillId.value = 'voice';
+		answer(detail(1));
+		await pending;
+
+		expect(viewedVersion.value).toBeNull();
+	});
+
+	it('does not reopen compare mode when an in-flight compareVersions resolves after closeComparison', async () => {
+		let answer: (value: SkillVersionDetail) => void = () => {};
+		getSkillVersion
+			.mockImplementationOnce(async () => await new Promise((resolve) => (answer = resolve)))
+			.mockResolvedValueOnce(detail(2));
+		const { comparison, loadVersions, compareVersions, closeComparison } = useSkillVersions('tone');
+		await loadVersions();
+
+		const pending = compareVersions(1, 2);
+		closeComparison();
+		answer(detail(1));
+		await pending;
+
+		expect(comparison.value).toBeNull();
+	});
+
+	it('ignores an in-flight compareVersions response after switching skills', async () => {
+		let answer: (value: SkillVersionDetail) => void = () => {};
+		getSkillVersion
+			.mockImplementationOnce(async () => await new Promise((resolve) => (answer = resolve)))
+			.mockResolvedValueOnce(detail(2));
+		const skillId = { value: 'tone' };
+		const { comparison, loadVersions, compareVersions } = useSkillVersions(() => skillId.value);
+		await loadVersions();
+
+		const pending = compareVersions(1, 2);
+		skillId.value = 'voice';
+		answer(detail(1));
+		await pending;
+
+		expect(comparison.value).toBeNull();
+	});
+
+	it('ignores an in-flight openVersion response after switching skills and returning (A -> B -> A)', async () => {
+		let answer: (value: SkillVersionDetail) => void = () => {};
+		getSkillVersion.mockImplementationOnce(
+			async () => await new Promise((resolve) => (answer = resolve)),
+		);
+		const skillId = ref('tone');
+		const { viewedVersion, loadVersions, openVersion } = useSkillVersions(skillId);
+		await loadVersions();
+
+		const pending = openVersion(1);
+		skillId.value = 'voice';
+		skillId.value = 'tone';
+		answer(detail(1));
+		await pending;
+
+		expect(viewedVersion.value).toBeNull();
+	});
+
+	it('ignores an in-flight compareVersions response after switching skills and returning (A -> B -> A)', async () => {
+		let answer: (value: SkillVersionDetail) => void = () => {};
+		getSkillVersion
+			.mockImplementationOnce(async () => await new Promise((resolve) => (answer = resolve)))
+			.mockResolvedValueOnce(detail(2));
+		const skillId = ref('tone');
+		const { comparison, loadVersions, compareVersions } = useSkillVersions(skillId);
+		await loadVersions();
+
+		const pending = compareVersions(1, 2);
+		skillId.value = 'voice';
+		skillId.value = 'tone';
+		answer(detail(1));
+		await pending;
+
+		expect(comparison.value).toBeNull();
 	});
 });
