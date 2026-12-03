@@ -319,6 +319,7 @@ describe('GET /executions/:id', () => {
 				locateResume: vi.fn(),
 				resolveStep: vi.fn(),
 				readApprovalCallback: vi.fn(),
+				setExecutionRetention: vi.fn(),
 			});
 		});
 

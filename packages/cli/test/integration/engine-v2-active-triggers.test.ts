@@ -98,6 +98,7 @@ beforeAll(async () => {
 		locateResume: vi.fn(),
 		resolveStep: vi.fn(),
 		readApprovalCallback: vi.fn(),
+		setExecutionRetention: vi.fn(),
 	});
 });
 
