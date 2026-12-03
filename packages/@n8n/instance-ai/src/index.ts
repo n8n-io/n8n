@@ -830,6 +830,7 @@ export type {
 	ModelConfig,
 	EndpointModelConfig,
 	VertexAnthropicModelConfig,
+	GoogleVertexModelConfig,
 	HelperModelUsageReport,
 	HelperUsageHook,
 	InstanceAiMemoryConfig,

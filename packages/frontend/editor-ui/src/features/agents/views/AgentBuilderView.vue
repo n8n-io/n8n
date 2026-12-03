@@ -1909,6 +1909,11 @@ const mcpAutosave = useAgentConfigAutosave<McpAvailabilitySnapshot>({
 	},
 });
 
+function onCollectTracesUpdated(collectTraces: boolean) {
+	if (!agent.value) return;
+	agent.value = { ...agent.value, collectTraces };
+}
+
 function onToggleMcpAccess(enabled: boolean) {
 	if (!agent.value) return;
 	// Acquire the write lock before persisting any change.
@@ -3015,6 +3020,7 @@ function draftAgentResource(personalisation: AgentJsonConfig['personalisation'])
 		project: null,
 		isArchived: false,
 		availableInMCP: false,
+		collectTraces: false,
 		isRunnable: false,
 		hasPublishHistory: false,
 		hasVersionHistory: false,
@@ -3878,6 +3884,7 @@ useKeybindings({
 					@trigger-removed="caps.onTriggerRemoved"
 					@toggle-task="caps.onToggleTask"
 					@toggle-mcp-access="onToggleMcpAccess"
+					@update:collect-traces="onCollectTracesUpdated"
 					@tasks-changed="() => onConfigUpdated()"
 					@preview-task="onPreviewTask"
 					@agent-changed="refreshAgentAfterIntegrationChange"

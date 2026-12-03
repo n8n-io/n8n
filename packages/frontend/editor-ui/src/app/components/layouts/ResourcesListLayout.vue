@@ -25,12 +25,11 @@ import {
 	N8nInfoTip,
 	N8nInput,
 	N8nLink,
-	N8nOption,
 	N8nPagination,
 	N8nRecycleScroller,
-	N8nSelect,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 const route = useRoute();
 const router = useRouter();
 const { callDebounced } = useDebounce();

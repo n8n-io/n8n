@@ -857,7 +857,7 @@ const commonStubs = {
 	AgentSkillsSection: {
 		name: 'AgentSkillsSection',
 		template: '<div data-testid="stub-agent-skills-section" />',
-		props: ['skills', 'disabled', 'showLabel', 'validationIssues'],
+		props: ['skills', 'disabled', 'validationIssues'],
 		emits: ['open-skill', 'add-skill', 'remove-skill'],
 	},
 	AgentSubAgentsPanel: {
