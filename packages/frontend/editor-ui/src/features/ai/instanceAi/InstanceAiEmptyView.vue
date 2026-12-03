@@ -14,12 +14,7 @@ import type {
 	InstanceAiThreadSubject,
 } from '@n8n/api-types';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
-import {
-	// Experiment cleanup (162_onboarding_builds_prompt)
-	N8nSpinner,
-	// EOF Experiment cleanup
-	useChatInputAutoFocus,
-} from '@n8n/design-system';
+import { useChatInputAutoFocus } from '@n8n/design-system';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useToast } from '@n8n/composables/useToast';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
@@ -43,19 +38,15 @@ import { useCloudPlanStore } from '@n8n/stores/cloudPlan.store';
 // Experiment cleanup (162_onboarding_builds_prompt)
 import { useUsersStore } from '@n8n/stores/users.store';
 import { ResponseError } from '@n8n/rest-api-client';
-import { claimOnboardingBuild, reserveOnboardingBuildSend } from './onboardingBuild';
-import { instanceAiResponseNow } from './instanceAi.responseTiming';
+import { claimOnboardingBuild } from './onboardingBuild';
 import { getOnboardingBuildId } from './onboardingHandoff';
-import { useInstanceAiReady } from './composables/useInstanceAiAvailability';
 // EOF Experiment cleanup
 import { useInstanceAiStore } from './instanceAi.store';
 import { useAssistantCreditsStore } from './assistantCredits.store';
 import type { InstanceAiMessageAuthorship } from './prefills';
 import { useInstanceAiSettingsStore } from './instanceAiSettings.store';
 import {
-	// Experiment cleanup (162_onboarding_builds_prompt)
 	INSTANCE_AI_VIEW,
-	// EOF Experiment cleanup
 	INSTANCE_AI_THREAD_VIEW,
 	INSTANCE_AI_PENDING_APP_ID_QUERY,
 	INSTANCE_AI_PROJECT_ID_QUERY,
@@ -137,12 +128,7 @@ import {
 } from './assistantAgent/assistantAgentThreads';
 import { base64ToFile, resolveFileMimeType } from '@/app/utils/fileUtils';
 import { isFileAcceptedByAccept } from '@/features/ai/shared/utils/fileAccept';
-import {
-	// Experiment cleanup (162_onboarding_builds_prompt)
-	ensurePersonalProjectId,
-	// EOF Experiment cleanup
-	provisionSubjectThread,
-} from './composables/useInstanceAiHandoff';
+import { provisionSubjectThread } from './composables/useInstanceAiHandoff';
 import {
 	INSTANCE_AI_APP_SUGGESTIONS,
 	INSTANCE_AI_APP_SUGGESTIONS_VERSION,
@@ -673,107 +659,35 @@ watch(chatInputRef, () => {
 	composerHasContent.value = false;
 });
 const isStartingThread = ref(false);
-// Experiment cleanup (162_onboarding_builds_prompt)
-const assistantReady = useInstanceAiReady();
-const users = useUsersStore();
-const recoveryHash: unknown = window.history.state?.cloudOnboardingBuild;
-const onboardingHash = route.hash || (typeof recoveryHash === 'string' ? recoveryHash : '');
-const onboardingBuildId =
-	appSettingsStore.isCloudDeployment && users.isInstanceOwner && !Object.keys(route.query).length
-		? getOnboardingBuildId(onboardingHash)
-		: undefined;
-// Set before the first render. A confirmed build opens a thread directly.
-const isOpeningOnboardingThread = ref(!!onboardingBuildId);
 
-// Retire the instanceAi.onboardingBuild.* keys in @n8n/i18n/src/locales/en.json with this handoff.
-// Only the authenticated Cloud owner endpoint supplies the prompt and confirms its intent.
-let isOnEmptyView = true;
-onUnmounted(() => {
-	isOnEmptyView = false;
-});
-async function openOnboardingBuild() {
-	const id = onboardingBuildId;
-	const owner = users.currentUserId;
-	if (!id || !owner) {
-		isOpeningOnboardingThread.value = false;
-		return;
-	}
-	const originalPath = route.fullPath;
+// Experiment cleanup (162_onboarding_builds_prompt)
+async function prefillOnboardingDraft() {
+	const id = getOnboardingBuildId(route.hash);
+	if (!id || !appSettingsStore.isCloudDeployment) return;
+	const users = useUsersStore();
+	const ownerId = users.currentUserId;
 	const instanceId = rootStore.instanceId;
+	const projectId = selectedProject.value;
 	const isCurrent = () =>
-		isOnEmptyView &&
-		users.currentUserId === owner &&
+		chatInputRef.value !== null &&
 		users.isInstanceOwner &&
+		users.currentUserId === ownerId &&
 		rootStore.instanceId === instanceId &&
+		selectedProject.value === projectId &&
 		route.name === INSTANCE_AI_VIEW &&
-		!Object.keys(route.query).length &&
-		(route.hash === onboardingHash ||
-			(!route.hash && window.history.state?.cloudOnboardingBuild === onboardingHash));
-	const canAutoSend = () =>
-		assistantReady.value && settingsStore.isWorkflowBuilderAvailable && !isOutOfCredits.value;
-	let openedThread = false;
+		getOnboardingBuildId(route.hash) === id &&
+		Object.keys(route.query).length === 0;
+	if (!ownerId || !isCurrent()) return;
+
 	try {
-		const project = selectedProject.value ?? (await ensurePersonalProjectId());
-		if (!isCurrent() || route.fullPath !== originalPath) return;
-		if (!project) throw new Error('No personal project');
 		const prompt = await claimOnboardingBuild(rootStore.restApiContext.baseUrl, id);
-		if (
-			!isCurrent() ||
-			route.fullPath !== originalPath ||
-			chatInputRef.value?.isDirty() ||
-			(selectedProject.value && selectedProject.value !== project)
-		)
-			return;
-		// Keep a reload recovery pointer in this history entry. The prompt never enters the URL or history.
-		if (
-			route.hash &&
-			(await router.replace({ hash: '', state: { cloudOnboardingBuild: route.hash } }))
-		)
-			return;
-		if (!isCurrent()) return;
-		selectedProject.value = project;
-		if (canAutoSend() && (await reserveOnboardingBuildSend(id)) && canAutoSend()) {
-			if (!isCurrent() || selectedProject.value !== project) return;
-			try {
-				const result = await handleSubmit(
-					prompt.trim(),
-					undefined,
-					() => false,
-					{ kind: 'prefill', prefillType: 'cloud_onboarding_build' },
-					instanceAiResponseNow(),
-				);
-				openedThread = result === 'opened';
-				if (result === 'sent') {
-					if (isCurrent()) {
-						window.history.replaceState(
-							{ ...window.history.state, cloudOnboardingBuild: null },
-							'',
-						);
-						toast.showMessage({
-							type: 'info',
-							title: i18n.baseText('instanceAi.onboardingBuild.sent'),
-						});
-					}
-					return;
-				}
-			} catch (error) {
-				isStartingThread.value = false;
-				toast.showError(error, i18n.baseText('generic.error'));
-			}
-			if (openedThread) return;
-		}
-		// Keep the prompt in the composer if automatic submission was unavailable.
-		isOpeningOnboardingThread.value = false;
-		await nextTick();
 		const input = chatInputRef.value;
-		if (!isCurrent() || !input || input.isDirty() || selectedProject.value !== project) return;
-		input.setPrefill({ text: prompt, prefillType: 'cloud_onboarding_build' });
+		if (isCurrent() && input && !input.isDirty() && !isStartingThread.value) {
+			input.setPrefill({ text: prompt, prefillType: 'cloud_onboarding_build' });
+		}
 	} catch (error) {
 		if (!isCurrent()) return;
 		const expired = error instanceof ResponseError && error.httpStatusCode === 404;
-		if (expired) {
-			await router.replace({ hash: '', state: { cloudOnboardingBuild: null } });
-		}
 		toast.showMessage({
 			type: 'error',
 			title: i18n.baseText('instanceAi.onboardingBuild.loadFailed'),
@@ -781,11 +695,9 @@ async function openOnboardingBuild() {
 				expired ? 'instanceAi.onboardingBuild.expired' : 'instanceAi.onboardingBuild.retry',
 			),
 		});
-	} finally {
-		if (!openedThread) isOpeningOnboardingThread.value = false;
+		if (expired) await router.replace({ hash: '' });
 	}
 }
-
 // EOF Experiment cleanup
 
 watch(
@@ -838,7 +750,7 @@ function handleWorkflowPreview(workflowFile: string | null) {
 onMounted(() => {
 	void nextTick(() => chatInputRef.value?.focus());
 	// Experiment cleanup (162_onboarding_builds_prompt)
-	void openOnboardingBuild();
+	void prefillOnboardingDraft();
 	// EOF Experiment cleanup
 });
 
@@ -873,8 +785,7 @@ async function handleSubmit(
 	}
 
 	if (settingsStore.newThreadsUseAssistantAgent) {
-		// Experiment cleanup (162_onboarding_builds_prompt): preserve the shared send; only the handoff uses its outcome.
-		return startAssistantAgentThread(
+		await startAssistantAgentThread(
 			selectedProject.value,
 			message,
 			attachments,
@@ -882,6 +793,7 @@ async function handleSubmit(
 			authorship,
 			mentionCounts,
 		);
+		return;
 	}
 
 	let threadId: string;
@@ -956,17 +868,12 @@ async function handleSubmit(
 	}
 
 	try {
-		const failure = await router.replace({
+		await router.replace({
 			name: INSTANCE_AI_THREAD_VIEW,
 			params: { threadId },
 		});
-		// Experiment cleanup (162_onboarding_builds_prompt): the message was accepted before navigation.
-		return failure ? ('sent' as const) : ('opened' as const);
 	} catch (error) {
 		toast.showError(error, i18n.baseText('generic.error'));
-		// Experiment cleanup (162_onboarding_builds_prompt)
-		return 'sent' as const;
-		// EOF Experiment cleanup
 	} finally {
 		isStartingThread.value = false;
 	}
@@ -1023,19 +930,13 @@ async function startAssistantAgentThread(
 		origin: 'internal',
 		...(subject ? { subject } : {}),
 	});
-	let opened = false;
-	try {
-		opened = !(await router.push({
-			name: INSTANCE_AI_THREAD_VIEW,
-			params: { threadId: pendingMessage.threadId },
-		}));
-		// Experiment cleanup (162_onboarding_builds_prompt): reports navigation to the Cloud handoff.
-		return opened ? ('opened' as const) : undefined;
-	} finally {
-		if (!opened && discardPendingAssistantAgentMessage(pendingMessage)) {
-			clearAssistantAgentLaunch(pendingMessage.threadId);
-			restoreDraftAfterFailedSubmit(restoreDraft);
-		}
+	const failure = await router.push({
+		name: INSTANCE_AI_THREAD_VIEW,
+		params: { threadId: pendingMessage.threadId },
+	});
+	if (failure && discardPendingAssistantAgentMessage(pendingMessage)) {
+		clearAssistantAgentLaunch(pendingMessage.threadId);
+		restoreDraftAfterFailedSubmit(restoreDraft);
 	}
 }
 
@@ -1065,18 +966,7 @@ async function handleWorkflowPreviewExampleUse(
 </script>
 
 <template>
-	<!-- Experiment cleanup (162_onboarding_builds_prompt): remove this loading branch and the following v-else. -->
-	<div
-		v-if="isOpeningOnboardingThread"
-		:class="$style.openingThread"
-		role="status"
-		:aria-label="i18n.baseText('generic.loading')"
-		data-test-id="instance-ai-onboarding-build-loading"
-	>
-		<N8nSpinner size="large" />
-	</div>
-	<!-- EOF Experiment cleanup -->
-	<div v-else :class="$style.chatArea">
+	<div :class="$style.chatArea">
 		<InstanceAiViewHeader />
 
 		<div :class="$style.contentArea">
@@ -1258,14 +1148,6 @@ async function handleWorkflowPreviewExampleUse(
 	display: flex;
 	flex-direction: row;
 }
-
-// Experiment cleanup (162_onboarding_builds_prompt)
-.openingThread {
-	display: grid;
-	flex: 1;
-	place-items: center;
-}
-// EOF Experiment cleanup
 
 .chatArea {
 	flex: 1;

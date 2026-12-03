@@ -1,10 +1,8 @@
 // Experiment cleanup (162_onboarding_builds_prompt)
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { EXTENDED_PROMPT_MAX_LENGTH } from '@n8n/api-types';
 import { post } from '@n8n/rest-api-client';
-import {
-	claimOnboardingBuild,
-	reserveOnboardingBuildSend,
-} from '@/features/ai/instanceAi/onboardingBuild';
+import { claimOnboardingBuild } from '@/features/ai/instanceAi/onboardingBuild';
 import { getOnboardingBuildId } from '@/features/ai/instanceAi/onboardingHandoff';
 
 vi.mock('@n8n/rest-api-client', () => ({ post: vi.fn() }));
@@ -14,12 +12,11 @@ const other = '30000000-0000-4000-8000-000000000000';
 
 afterEach(() => {
 	vi.clearAllMocks();
-	vi.unstubAllGlobals();
 	sessionStorage.clear();
 	localStorage.clear();
 });
 
-describe('Cloud onboarding build', () => {
+describe('Cloud onboarding draft', () => {
 	it('only recognizes an opaque UUIDv4 in the dedicated fragment', () => {
 		expect(getOnboardingBuildId(`#onboardingBuild=${id}`)).toBe(id);
 		expect(getOnboardingBuildId(`#onboardingDraft=${id}`)).toBeUndefined();
@@ -38,9 +35,9 @@ describe('Cloud onboarding build', () => {
 	it('retries the same owner claim after a lost response and never writes the prompt to storage', async () => {
 		vi.mocked(post)
 			.mockRejectedValueOnce(new Error('offline'))
-			.mockResolvedValue({ prompt: 'Build the approved workflow', intent: 'build' });
+			.mockResolvedValue({ prompt: 'Build my workflow', intent: 'draft' });
 		await expect(claimOnboardingBuild('/rest', id)).rejects.toThrow('offline');
-		expect(await claimOnboardingBuild('/rest', id)).toBe('Build the approved workflow');
+		expect(await claimOnboardingBuild('/rest', id)).toBe('Build my workflow');
 		const first = vi.mocked(post).mock.calls[0];
 		expect(first).toEqual([
 			'/rest',
@@ -48,7 +45,10 @@ describe('Cloud onboarding build', () => {
 			{ id, claimId: expect.stringMatching(/^[a-f0-9-]{36}$/) },
 		]);
 		expect(vi.mocked(post).mock.calls[1]).toEqual(first);
-		expect(JSON.stringify(sessionStorage)).not.toContain('Build the approved workflow');
+		expect(sessionStorage.length).toBe(1);
+		expect(sessionStorage.key(0)).toBe('n8n.cloud.onboardingBuild');
+		expect(sessionStorage.getItem('n8n.cloud.onboardingBuild')).toBe(`${id}/${first[2]?.claimId}`);
+		expect(localStorage.length).toBe(0);
 		await claimOnboardingBuild('/rest', other);
 		expect(vi.mocked(post).mock.calls[2][2]?.claimId).not.toBe(first[2]?.claimId);
 	});
@@ -57,61 +57,19 @@ describe('Cloud onboarding build', () => {
 		{},
 		'Plan this',
 		{ prompt: 'Plan this' },
-		{ prompt: 'Plan this', intent: 'draft' },
-		{ prompt: '   ', intent: 'build' },
-		{ prompt: 'x'.repeat(16001), intent: 'build' },
+		{ prompt: 'Plan this', intent: 'build' },
+		{ prompt: '   ', intent: 'draft' },
+		{ prompt: 'x'.repeat(EXTENDED_PROMPT_MAX_LENGTH + 1), intent: 'draft' },
 		{ prompt: 'Plan this', intent: 'other' },
 	])('rejects an invalid claim response', async (response) => {
 		vi.mocked(post).mockResolvedValue(response);
 		await expect(claimOnboardingBuild('/rest', id)).rejects.toThrow('Invalid onboarding prompt');
 	});
 
-	it('grants one automatic submit across duplicated tabs for each approved build', async () => {
-		vi.stubGlobal('navigator', {
-			locks: { request: async (_key: string, take: () => Promise<boolean>) => take() },
-		});
-		expect(await reserveOnboardingBuildSend(id)).toBe(true);
-		expect(await reserveOnboardingBuildSend(id)).toBe(false);
-		expect(await reserveOnboardingBuildSend(other)).toBe(true);
-		expect(await reserveOnboardingBuildSend(id)).toBe(false);
-	});
-
-	it('leaves submission manual if a shared send receipt is unavailable', async () => {
-		vi.stubGlobal('navigator', {});
-		expect(await reserveOnboardingBuildSend(id)).toBe(false);
-	});
-
-	it('leaves submission manual when the receipt cannot reach persistent storage', async () => {
-		vi.stubGlobal('navigator', {
-			locks: { request: async (_key: string, take: () => Promise<boolean>) => await take() },
-		});
-		const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-			throw new Error('Storage is full');
-		});
-		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-		try {
-			expect(await reserveOnboardingBuildSend(id)).toBe(false);
-			expect(write).toHaveBeenCalled();
-		} finally {
-			write.mockRestore();
-			log.mockRestore();
-		}
-		expect(await reserveOnboardingBuildSend(id)).toBe(true);
-	});
-
-	it('prunes old receipts when the next build is reserved', async () => {
-		vi.useFakeTimers();
-		try {
-			vi.stubGlobal('navigator', {
-				locks: { request: async (_key: string, take: () => Promise<boolean>) => take() },
-			});
-			expect(await reserveOnboardingBuildSend(id)).toBe(true);
-			vi.advanceTimersByTime(16 * 60_000);
-			expect(await reserveOnboardingBuildSend(other)).toBe(true);
-			expect(JSON.stringify(localStorage)).not.toContain(id);
-		} finally {
-			vi.useRealTimers();
-		}
+	it('accepts drafts up to the composer limit', async () => {
+		const prompt = 'x'.repeat(EXTENDED_PROMPT_MAX_LENGTH);
+		vi.mocked(post).mockResolvedValue({ prompt, intent: 'draft' });
+		expect(await claimOnboardingBuild('/rest', id)).toBe(prompt);
 	});
 });
 // EOF Experiment cleanup
