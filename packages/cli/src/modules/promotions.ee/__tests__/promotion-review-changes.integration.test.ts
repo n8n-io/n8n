@@ -343,6 +343,48 @@ it('lists workflow credentials that the review viewer can read', async () => {
 	expect(changes.dependencies).toEqual([]);
 }, 60_000);
 
+it('lists context for credential changes the review viewer can read', async () => {
+	const sales = await createTeamProject('Sales', owner);
+	const support = await createTeamProject('Support', owner);
+	const credential = await saveCredential(
+		{ name: 'Helpdesk API', type: 'httpHeaderAuth', data: {} },
+		{ project: support, role: 'credential:owner' },
+	);
+	const workflow = await buildWorkflowReferencingCredential({
+		name: 'Open ticket',
+		project: sales,
+		credential,
+	});
+	const first = await promote('Baseline');
+	await mergeOnHost(first.iid, first.commitSha);
+
+	await Container.get(CredentialsRepository).update(credential.id, {
+		description: 'Opens helpdesk tickets',
+	});
+	const review = await promote('Changes');
+	await Container.get(PromotionReviewRepository).update(review.reviewId, { projectId: sales.id });
+	const salesAdmin = await createPromotingProjectAdmin(owner, sales);
+
+	const ownerChanges = await changesOf(review.reviewId);
+	expect(ownerChanges.resources.map(({ key, change }) => [key, change])).toEqual([
+		[`project:${sales.id}`, 'unchanged'],
+		[`workflow:${workflow.id}`, 'unchanged'],
+		[`credential:${credential.id}`, 'modified'],
+	]);
+	expect(ownerChanges.dependencies).toEqual([
+		{
+			workflowKey: `workflow:${workflow.id}`,
+			resourceKey: `credential:${credential.id}`,
+			included: true,
+		},
+	]);
+
+	expect(await changesOf(review.reviewId, salesAdmin)).toMatchObject({
+		resources: [],
+		dependencies: [],
+	});
+}, 60_000);
+
 it('shows only the changes of the review after a rebase on the host', async () => {
 	const project = await createTeamProject('Sales', owner);
 	const quote = await createWorkflow({ name: 'Quote', nodes: [], connections: {} }, project);

@@ -31,6 +31,7 @@ import {
 	buildPreview,
 	indexProjects,
 	parsePackageManifest,
+	resourceKey,
 	type PreviewSide,
 } from './promotion-preview';
 import { PromotionReviewCommitsMissingError } from './promotion-review-commits-missing.error';
@@ -107,24 +108,31 @@ export class PromotionReviewChangesService {
 		if (warnings.length > 0) return { ...commitShas, resources: [], dependencies: [], warnings };
 
 		const projectIds = reviewProjectIds(target.review, base.side.manifest, head.side.manifest);
+		const baseIndex = indexProjects(base.side, projectIds);
+		const headIndex = indexProjects(head.side, projectIds);
+		const hiddenKeys = await unreadableCredentialKeys(
+			user,
+			[...new Set([...baseIndex.keys(), ...headIndex.keys()])],
+			headIndex,
+			baseIndex,
+		);
+		for (const { side } of [base, head]) {
+			if (side.manifest?.credentials) {
+				side.manifest = {
+					...side.manifest,
+					credentials: side.manifest.credentials.filter(
+						({ id }) => !hiddenKeys.has(resourceKey('credential', id)),
+					),
+				};
+			}
+		}
 		const { resources, dependencies } = buildPreview({
 			operation: null,
 			projectIds,
 			base: base.side,
 			desired: head.side,
 		});
-		const hiddenKeys = await unreadableCredentialKeys(
-			user,
-			resources.map(({ key }) => key),
-			indexProjects(head.side, projectIds),
-			indexProjects(base.side, projectIds),
-		);
-		return {
-			...commitShas,
-			resources: resources.filter(({ key }) => !hiddenKeys.has(key)),
-			dependencies: dependencies.filter(({ resourceKey }) => !hiddenKeys.has(resourceKey)),
-			warnings,
-		};
+		return { ...commitShas, resources, dependencies, warnings };
 	}
 
 	/** Reads both sides at the commits of the summary, without the host. */
