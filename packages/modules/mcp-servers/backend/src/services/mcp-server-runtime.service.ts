@@ -374,7 +374,10 @@ export class McpServerRuntimeService {
 
 	/** A broken tool stays in the list with its name, so the client sees it and gets the reason on a call. */
 	private async listTools(server: McpServer): Promise<ListToolsResult> {
-		const tools = await this.tools.listByServerAndKind(server.id, 'workflow');
+		// A skill row holds a key in the tool name column. It is not a tool.
+		const tools = (await this.tools.listByServer(server.id)).filter(
+			(tool) => tool.kind !== 'skill',
+		);
 		return {
 			tools: await Promise.all(
 				tools.map(async (tool) => ({

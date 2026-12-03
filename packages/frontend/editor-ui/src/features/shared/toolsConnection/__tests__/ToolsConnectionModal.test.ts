@@ -323,6 +323,7 @@ describe('ToolsConnectionModal', () => {
 			title: id,
 			category: 'project',
 			status,
+			attached: status === 'connected',
 		});
 		const items = [skill('alpha', 'none'), skill('beta', 'none'), skill('gamma', 'connected')];
 		const rowTitles = (rows: HTMLElement[]) =>
