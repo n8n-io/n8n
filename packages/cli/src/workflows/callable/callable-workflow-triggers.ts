@@ -102,6 +102,7 @@ const CHAT_INPUT_FIELDS: readonly CallableTriggerInputField[] = [
 
 const VALID_SCHEMA_KEY_REGEX = /^[a-zA-Z0-9_.-]{1,64}$/;
 const MAX_SCHEMA_KEY_LENGTH = 64;
+const RESERVED_SCHEMA_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 function isSupportedTriggerType(type: string): type is SupportedCustomMcpWorkflowTrigger {
 	return Object.prototype.hasOwnProperty.call(CALLABLE_TRIGGER_KINDS, type);
@@ -247,11 +248,11 @@ function formFieldInputType(field: RawFormField): string {
 
 /**
  * Produces a property key matching `^[a-zA-Z0-9_.-]{1,64}$` so MCP clients accept the schema,
- * while deduplicating collisions across fields on the same form.
+ * avoids reserved object prototype keys, and deduplicates collisions across fields on the same form.
  */
 function sanitizeFormFieldKey(rawIdentifier: string, index: number, usedKeys: Set<string>): string {
 	let base: string;
-	if (VALID_SCHEMA_KEY_REGEX.test(rawIdentifier)) {
+	if (VALID_SCHEMA_KEY_REGEX.test(rawIdentifier) && !RESERVED_SCHEMA_KEYS.has(rawIdentifier)) {
 		base = rawIdentifier;
 	} else {
 		const cleaned = rawIdentifier
@@ -259,7 +260,8 @@ function sanitizeFormFieldKey(rawIdentifier: string, index: number, usedKeys: Se
 			.replace(/[\u0300-\u036f]/g, '')
 			.replace(/[^a-zA-Z0-9_.-]+/g, '_')
 			.replace(/^_+|_+$/g, '');
-		base = (cleaned || `field_${index + 1}`).slice(0, MAX_SCHEMA_KEY_LENGTH);
+		const safeCleaned = cleaned && !RESERVED_SCHEMA_KEYS.has(cleaned) ? cleaned : '';
+		base = (safeCleaned || `field_${index + 1}`).slice(0, MAX_SCHEMA_KEY_LENGTH);
 	}
 
 	if (!usedKeys.has(base)) return base;
@@ -357,9 +359,14 @@ function schemaFromFields(fields: CallableTriggerInputField[]): z.ZodObject<z.Zo
 	const shape: z.ZodRawShape = {};
 	for (const field of fields) {
 		const label = field.description ?? field.name;
-		shape[field.name] = field.required
-			? requiredFieldTypeToZod(field.type, label)
-			: fieldTypeToZod(field.type, label);
+		Object.defineProperty(shape, field.name, {
+			value: field.required
+				? requiredFieldTypeToZod(field.type, label)
+				: fieldTypeToZod(field.type, label),
+			enumerable: true,
+			writable: true,
+			configurable: true,
+		});
 	}
 	return Object.keys(shape).length > 0 ? z.object(shape) : null;
 }
@@ -511,7 +518,7 @@ export async function buildCallableTriggerPinData(
 							headers: isDataObject(parsedInput.headers) ? parsedInput.headers : {},
 							params: {},
 							query: isDataObject(parsedInput.query) ? parsedInput.query : {},
-							body: parsedInput.body ?? {},
+							body: parsedInput.body === undefined ? {} : parsedInput.body,
 						},
 					},
 				],

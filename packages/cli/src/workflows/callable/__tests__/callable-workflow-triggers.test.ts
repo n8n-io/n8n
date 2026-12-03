@@ -329,6 +329,7 @@ describe('callable-workflow-triggers', () => {
 			expect(schema.safeParse({ body: { a: 1 } }).success).toBe(true);
 			expect(schema.safeParse({ body: [{ a: 1 }] }).success).toBe(true);
 			expect(schema.safeParse({ body: 'raw text' }).success).toBe(true);
+			expect(schema.safeParse({ body: null }).success).toBe(true);
 			expect(schema.safeParse({ query: 'not-object' }).success).toBe(false);
 		});
 
@@ -371,6 +372,48 @@ describe('callable-workflow-triggers', () => {
 			for (const field of legacyFields) {
 				expect(field.name).toMatch(/^[a-zA-Z0-9_.-]{1,64}$/);
 			}
+		});
+
+		it('sanitizes reserved object keys on Form Trigger fields so they stay in the MCP schema', () => {
+			const reservedKeyForm = makeNode(FORM_TRIGGER_NODE_TYPE, 'Reserved Form', {
+				typeVersion: 2.5,
+				parameters: {
+					formFields: {
+						values: [
+							{ fieldLabel: '__proto__', fieldName: '__proto__', fieldType: 'text' },
+							{ fieldLabel: 'constructor', fieldName: 'constructor', fieldType: 'text' },
+							{ fieldLabel: 'prototype', fieldName: 'prototype', fieldType: 'text' },
+							{ fieldLabel: 'constructor!', fieldType: 'text' },
+						],
+					},
+				},
+			});
+			const trigger = { node: reservedKeyForm, triggerType: 'formTrigger' as const };
+			expect(listCallableTriggerInputFields(trigger)).toEqual([
+				{ name: 'proto', type: 'string', description: '__proto__' },
+				{ name: 'field_2', type: 'string', description: 'constructor' },
+				{ name: 'field_3', type: 'string', description: 'prototype' },
+				{ name: 'field_4', type: 'string', description: 'constructor!' },
+			]);
+
+			const jsonSchema = toCallableTriggerInputJsonSchema(trigger);
+			expect(Object.keys(jsonSchema.properties ?? {})).toEqual([
+				'proto',
+				'field_2',
+				'field_3',
+				'field_4',
+			]);
+			expect(
+				inferCallableTriggerInputSchema(trigger).safeParse({
+					proto: 'a',
+					field_2: 'b',
+					field_3: 'c',
+					field_4: 'd',
+				}),
+			).toEqual({
+				success: true,
+				data: { proto: 'a', field_2: 'b', field_3: 'c', field_4: 'd' },
+			});
 		});
 
 		it('handles Form Trigger with empty fields or JSON definition', () => {
@@ -492,8 +535,14 @@ describe('callable-workflow-triggers', () => {
 			const textBody = await buildCallableTriggerPinData(trigger, { body: 'plain text' }, {});
 			expect(textBody.Webhook[0].json.body).toBe('plain text');
 
+			const nullBody = await buildCallableTriggerPinData(trigger, { body: null }, {});
+			expect(nullBody.Webhook[0].json.body).toBeNull();
+
 			const emptyBody = await buildCallableTriggerPinData(trigger, { body: undefined }, {});
 			expect(emptyBody.Webhook[0].json.body).toEqual({});
+
+			const omittedBody = await buildCallableTriggerPinData(trigger, {}, {});
+			expect(omittedBody.Webhook[0].json.body).toEqual({});
 		});
 
 		it('builds formTrigger pinData with submittedAt, formMode, hidden defaults, caller values, and reverse-mapped labels', async () => {
@@ -549,6 +598,24 @@ describe('callable-workflow-triggers', () => {
 					},
 				},
 			]);
+
+			const reservedForm = makeNode(FORM_TRIGGER_NODE_TYPE, 'Reserved Form', {
+				typeVersion: 2.5,
+				parameters: {
+					formFields: {
+						values: [{ fieldLabel: '__proto__', fieldName: '__proto__', fieldType: 'text' }],
+					},
+				},
+			});
+			const reservedMapped = await buildCallableTriggerPinData(
+				{ node: reservedForm, triggerType: 'formTrigger' },
+				{ proto: 'safe-value' },
+				{},
+			);
+			const reservedJson = reservedMapped['Reserved Form'][0].json;
+			expect(Object.getPrototypeOf(reservedJson)).toBe(Object.prototype);
+			expect(Object.prototype.hasOwnProperty.call(reservedJson, '__proto__')).toBe(true);
+			expect(Object.getOwnPropertyDescriptor(reservedJson, '__proto__')?.value).toBe('safe-value');
 		});
 
 		it('builds chatTrigger pinData with action sendMessage and explicit or generated sessionId', async () => {
