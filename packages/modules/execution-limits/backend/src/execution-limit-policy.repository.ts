@@ -8,7 +8,6 @@ import {
 	type ExecutionLimitPolicyScope,
 } from './execution-limit-policy-scope-assignment.entity';
 import { ExecutionLimitPolicy } from './execution-limit-policy.entity';
-import { isLowerLimit } from './execution-limit-rules';
 import type { Policy, PolicyContent, ProjectPolicy } from './execution-limits.types';
 
 class PolicyTable extends BaseRepository<ExecutionLimitPolicy> {
@@ -108,27 +107,6 @@ export class ExecutionLimitPolicyRepository {
 		for (const batch of chunkIds(projectIds)) {
 			await manager.delete(ExecutionLimitPolicyAssignment, { policyId, projectId: In(batch) });
 		}
-	}
-
-	/** The policy of the scope: the lowest maximum when the scope has several. */
-	async findScopePolicyId(
-		scope: ExecutionLimitPolicyScope,
-		ctx: OperationContext,
-	): Promise<string | null> {
-		const rows = await this.table
-			.managerFor(ctx)
-			.createQueryBuilder(ExecutionLimitPolicyScopeAssignment, 'assignment')
-			.innerJoin(ExecutionLimitPolicy, 'policy', 'policy.id = assignment.policyId')
-			.select('policy.id', 'policyId')
-			.addSelect('policy.maxExecutions', 'maxExecutions')
-			.where('assignment.scope = :scope', { scope })
-			.getRawMany<{ policyId: string; maxExecutions: number | null }>();
-
-		const lowest = rows.reduce<(typeof rows)[number] | null>(
-			(best, row) => (best === null || isLowerLimit(row, best) ? row : best),
-			null,
-		);
-		return lowest?.policyId ?? null;
 	}
 
 	/** Gives the scope this policy only. */
