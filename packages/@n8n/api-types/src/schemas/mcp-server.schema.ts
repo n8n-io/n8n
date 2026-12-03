@@ -536,7 +536,8 @@ export const mcpServerConnectionsResponseSchema = z.object({
 });
 export type McpServerConnectionsResponse = z.infer<typeof mcpServerConnectionsResponseSchema>;
 
-export const mcpServerToolCallStatusSchema = z.enum(['success', 'error']);
+/** `unfinished`: the run was still going when the call stopped waiting for it. */
+export const mcpServerToolCallStatusSchema = z.enum(['success', 'error', 'unfinished']);
 export type McpServerToolCallStatus = z.infer<typeof mcpServerToolCallStatusSchema>;
 
 export const mcpServerToolCallSortBySchema = z.enum([

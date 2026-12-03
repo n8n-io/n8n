@@ -34,8 +34,10 @@ export class CreateMcpServerToolCallTable1796303960885 implements ReversibleMigr
 					.notNull.comment('Snapshot of the OAuth client name at call time, e.g. "Claude Code"'),
 				column('status')
 					.varchar(16)
-					.notNull.withEnumCheck(['success', 'error'])
-					.comment('Outcome of the tool call: success or error'),
+					.notNull.withEnumCheck(['success', 'error', 'unfinished'])
+					.comment(
+						'Outcome of the tool call: success, error, or unfinished (the run outlived the call)',
+					),
 				column('durationMs').int.notNull.comment('Duration of the tool call in milliseconds'),
 				// No foreign key to `execution_entity`: executions are pruned on a schedule and the table is busy.
 				column('executionId')

@@ -384,4 +384,17 @@ describe('McpServerLogsTab', () => {
 		);
 		expect(tooltip.querySelector('a, b')).toBeNull();
 	});
+
+	it('shows a call whose run outlived the wait as Unfinished', async () => {
+		api.listMcpServerToolCalls.mockResolvedValue(
+			makeResponse([
+				makeCall({ status: 'unfinished', errorMessage: 'The workflow is still running.' }),
+			]),
+		);
+
+		renderComponent({ props: { server } });
+
+		expect(await screen.findByTestId('mcp-server-log-status')).toHaveTextContent('Unfinished');
+		expect(screen.getByTestId('mcp-server-log-view-execution')).toBeInTheDocument();
+	});
 });

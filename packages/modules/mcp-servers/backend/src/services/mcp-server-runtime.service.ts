@@ -1,3 +1,4 @@
+import type { McpServerToolCallStatus } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
@@ -129,7 +130,7 @@ export type McpServerCaller = { userId: string; clientId?: string };
 
 type CallOutcome = {
 	result: CallToolResult;
-	status: 'success' | 'error';
+	status: McpServerToolCallStatus;
 	executionId?: string;
 	errorMessage?: string;
 };
@@ -414,7 +415,7 @@ export class McpServerRuntimeService {
 				};
 			case 'running':
 				return {
-					status: 'error',
+					status: 'unfinished',
 					result: errorResult(NODE_RUNNING_MESSAGE),
 					errorMessage: NODE_RUNNING_MESSAGE,
 				};
@@ -476,7 +477,7 @@ export class McpServerRuntimeService {
 			}
 			case 'running': {
 				const message = agentRunningMessage(run.sessionId);
-				return { status: 'error', result: errorResult(message), errorMessage: message };
+				return { status: 'unfinished', result: errorResult(message), errorMessage: message };
 			}
 		}
 	}
@@ -546,7 +547,8 @@ export class McpServerRuntimeService {
 			default: {
 				const message = RUN_STATUS_MESSAGES[run.status];
 				return {
-					status: 'error',
+					// A running or waiting execution can still succeed: "View execution" shows the end.
+					status: run.status === 'running' || run.status === 'waiting' ? 'unfinished' : 'error',
 					executionId: run.executionId,
 					errorMessage: message,
 					result: errorResult(message),
@@ -608,7 +610,7 @@ export class McpServerRuntimeService {
 		tool: McpServerTool,
 		caller: McpServerCaller,
 		details: {
-			status: 'success' | 'error';
+			status: McpServerToolCallStatus;
 			startedAt: Date;
 			durationMs: number;
 			executionId: string | null;
@@ -650,7 +652,8 @@ export class McpServerRuntimeService {
 			userId: caller.userId,
 			clientName: registered ?? 'unknown',
 			toolKind: tool.kind,
-			status: details.status,
+			// The event keeps two values: a call that returned without a result did not succeed.
+			status: details.status === 'success' ? 'success' : 'error',
 			durationMs: details.durationMs,
 		});
 	}

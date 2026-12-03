@@ -9,6 +9,7 @@ import {
 	type OAuthDiscoveryClient,
 } from '@n8n/backend-services';
 import { createTeamProject, linkUserToProject } from '@n8n/backend-test-utils';
+import { NodeToolPort } from '@n8n/backend-module-mcp-servers';
 import {
 	clearMcpServerTables,
 	createMcpServer,
@@ -292,6 +293,43 @@ describe('Custom MCP server runtime with a node tool', () => {
 				status: 'error',
 				executionId: null,
 				errorMessage: 'Error: The greeting service is down',
+			}),
+		]);
+		await client.close();
+	});
+
+	it('logs a node run that outlives the wait as unfinished', async () => {
+		await addNodeTool(
+			'call_greeting_service',
+			{
+				name: 'Call the greeting service',
+				nodeType: 'n8n-nodes-base.greetingService',
+				nodeTypeVersion: 1,
+				nodeParameters: {},
+			},
+			1,
+		);
+		vi.spyOn(Container.get(NodeToolPort), 'run').mockResolvedValue({
+			status: 'running',
+			finished: Promise.resolve(),
+		});
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
+		const client = await connect(member);
+
+		const result = await client.callTool({ name: 'call_greeting_service', arguments: {} });
+
+		expect(result.isError).toBe(true);
+		expect(emit).toHaveBeenCalledWith(
+			'mcp-server-tool-called',
+			expect.objectContaining({ serverId, toolKind: 'node', status: 'error' }),
+		);
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				toolName: 'call_greeting_service',
+				toolKind: 'node',
+				targetId: null,
+				status: 'unfinished',
+				executionId: null,
 			}),
 		]);
 		await client.close();

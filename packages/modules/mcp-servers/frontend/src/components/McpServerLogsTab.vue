@@ -5,6 +5,7 @@ import type {
 	McpServerToolCallResponse,
 	McpServerToolCallSortBy,
 	McpServerToolCallSortDirection,
+	McpServerToolCallStatus,
 } from '@n8n/api-types';
 import {
 	N8nAvatar,
@@ -22,7 +23,7 @@ import {
 } from '@n8n/design-system';
 import { N8nDataTableServer, type TableHeader, type TableOptions } from '@n8n/design-system/legacy';
 import { VIEWS } from '@n8n/frontend-constants/views';
-import { useI18n } from '@n8n/i18n';
+import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
 
@@ -83,6 +84,15 @@ const selectedSortKey = computed<SortOptionKey>(
 const tableSortBy = computed(() => [
 	{ id: logs.sortBy.value, desc: logs.sortDirection.value === 'desc' },
 ]);
+
+const STATUS_BADGES: Record<
+	McpServerToolCallStatus,
+	{ variant: 'success' | 'danger' | 'warning'; label: BaseTextKey }
+> = {
+	success: { variant: 'success', label: 'mcpServers.logs.status.success' },
+	error: { variant: 'danger', label: 'mcpServers.logs.status.error' },
+	unfinished: { variant: 'warning', label: 'mcpServers.logs.status.unfinished' },
+};
 
 const rows = computed(() => logs.data.value?.items ?? []);
 const total = computed(() => logs.data.value?.total ?? 0);
@@ -313,28 +323,20 @@ defineExpose({ reload: () => logs.load() });
 						}}</span>
 					</template>
 					<N8nBadge
-						:variant="item.status === 'success' ? 'success' : 'danger'"
+						:variant="STATUS_BADGES[item.status].variant"
 						size="small"
 						data-test-id="mcp-server-log-status"
 					>
-						{{
-							item.status === 'success'
-								? i18n.baseText('mcpServers.logs.status.success')
-								: i18n.baseText('mcpServers.logs.status.error')
-						}}
+						{{ i18n.baseText(STATUS_BADGES[item.status].label) }}
 					</N8nBadge>
 				</N8nTooltip>
 				<N8nBadge
 					v-else
-					:variant="item.status === 'success' ? 'success' : 'danger'"
+					:variant="STATUS_BADGES[item.status].variant"
 					size="small"
 					data-test-id="mcp-server-log-status"
 				>
-					{{
-						item.status === 'success'
-							? i18n.baseText('mcpServers.logs.status.success')
-							: i18n.baseText('mcpServers.logs.status.error')
-					}}
+					{{ i18n.baseText(STATUS_BADGES[item.status].label) }}
 				</N8nBadge>
 			</template>
 			<template #[`item.startedAt`]="{ item }">

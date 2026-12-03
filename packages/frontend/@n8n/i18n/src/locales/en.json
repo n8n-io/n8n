@@ -2897,6 +2897,7 @@
 	"mcpServers.logs.column.execution": "Execution",
 	"mcpServers.logs.status.success": "Succeeded",
 	"mcpServers.logs.status.error": "Error",
+	"mcpServers.logs.status.unfinished": "Unfinished",
 	"mcpServers.logs.viewExecution": "View execution",
 	"mcpServers.logs.filter.button": "Filters",
 	"mcpServers.logs.filter.tool": "Tool",

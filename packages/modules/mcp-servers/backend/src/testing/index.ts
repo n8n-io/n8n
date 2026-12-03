@@ -137,6 +137,11 @@ export async function createMcpServerToolCall(fixture: McpServerToolCallFixture)
 	return await Container.get(McpServerToolCallRepository).insertFixture(fixture);
 }
 
+/** The repository of the tool call log, for tests that make its writes fail. */
+export function mcpServerToolCallRepository(): McpServerToolCallRepository {
+	return Container.get(McpServerToolCallRepository);
+}
+
 /** Lists all tool call log rows of one server, or every row across all servers. */
 export async function findMcpServerToolCalls(serverId?: string) {
 	return await Container.get(McpServerToolCallRepository).findAll(serverId);

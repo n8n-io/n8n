@@ -133,10 +133,11 @@ describe('CreateMcpServerToolCallTable migration', () => {
 		await insertToolCall(serverId, { toolKind: 'node', targetId: null, status: 'error' });
 		await insertToolCall(serverId, { toolKind: 'agent', status: 'success' });
 		await insertToolCall(serverId, { toolKind: 'skill', status: 'error' });
+		await insertToolCall(serverId, { toolKind: 'workflow', status: 'unfinished' });
 
 		await expect(insertToolCall(serverId, { toolKind: 'webhook' })).rejects.toThrow();
 		await expect(insertToolCall(serverId, { status: 'running' })).rejects.toThrow();
-		expect(await count(tableName)).toBe(4);
+		expect(await count(tableName)).toBe(5);
 	});
 
 	it('deletes tool call rows when the server is deleted', async () => {

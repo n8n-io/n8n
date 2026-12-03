@@ -55,6 +55,7 @@ const statusOptions = computed(() => [
 	{ value: 'all', label: i18n.baseText('mcpServers.logs.filter.anyStatus') },
 	{ value: 'success', label: i18n.baseText('mcpServers.logs.status.success') },
 	{ value: 'error', label: i18n.baseText('mcpServers.logs.status.error') },
+	{ value: 'unfinished', label: i18n.baseText('mcpServers.logs.status.unfinished') },
 ]);
 
 function updateField<K extends keyof McpServerToolCallFilterState>(
