@@ -10,6 +10,7 @@ const isTimeNullOrInFuture = (value: number | null) => {
 export class CreateApiKeyRequestDto extends UpdateApiKeyRequestDto.extend({
 	expiresAt: z
 		.number()
+		.int()
 		.nullable()
 		.refine(isTimeNullOrInFuture, { message: 'Expiration date must be in the future or null' }),
 }) {}
