@@ -265,6 +265,7 @@ describe('PromotionsService', () => {
 			folderService,
 			mock(),
 			mock(),
+			credentialSelection,
 		);
 		service = new PromotionsService(
 			resolver,
