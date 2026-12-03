@@ -274,13 +274,13 @@ describe('AgentsModule', () => {
 			Container.set(AiService, mock<AiService>({ isProxyEnabled: () => false }));
 		}
 
-		it('publishes approval and human-review when the instance flag is on', async () => {
+		it('publishes human-review when the instance flag is on', async () => {
 			stubSettingsDependencies({ modules: [], humanReviewEnabled: false });
 			setHumanReviewFlagResolver(async () => true);
 
 			const settings = await module.settings();
 
-			expect(settings.modules).toEqual(['approval', 'human-review']);
+			expect(settings.modules).toEqual(['human-review']);
 		});
 
 		it('publishes no approval modules when the instance flag is off', async () => {
@@ -292,13 +292,13 @@ describe('AgentsModule', () => {
 			expect(settings.modules).toEqual([]);
 		});
 
-		it('publishes both tokens when the env var enables approval and the flag is off', async () => {
-			stubSettingsDependencies({ modules: ['approval'], humanReviewEnabled: true });
+		it('keeps human-review when the env var enables it and the flag is off', async () => {
+			stubSettingsDependencies({ modules: ['human-review'], humanReviewEnabled: true });
 			setHumanReviewFlagResolver(async () => false);
 
 			const settings = await module.settings();
 
-			expect(settings.modules).toEqual(['approval', 'human-review']);
+			expect(settings.modules).toEqual(['human-review']);
 		});
 
 		it('publishes no approval modules when the flag resolver rejects', async () => {
