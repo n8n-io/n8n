@@ -3,6 +3,7 @@ import { N8nIconButton } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 
 defineProps<{
+	canCopy: boolean;
 	copied: boolean;
 	sharing: boolean;
 	canShare: boolean;
@@ -16,6 +17,7 @@ const i18n = useI18n();
 <template>
 	<div :class="$style.actions" role="toolbar" data-test-id="agent-chat-block-actions">
 		<N8nIconButton
+			v-if="canCopy"
 			:icon="copied ? 'check' : 'copy'"
 			variant="ghost"
 			size="small"

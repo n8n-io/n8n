@@ -130,6 +130,18 @@ describe('AgentMarkdownChunk', () => {
 		expect(await readBlob(blob)).toBe(JSON.stringify({ name: 'Ada' }, null, 2));
 	});
 
+	it('has no copy button on an html page', async () => {
+		const wrapper = mount(AgentMarkdownChunk, {
+			props: { source: '```html\n<p>Hello</p>\n```' },
+			global: {
+				provide: { [AGENT_CHAT_RICH_REPLIES_KEY as symbol]: computed(() => true) },
+			},
+		});
+		await flushPromises();
+		expect(wrapper.find('[data-test-id="agent-chat-block-copy"]').exists()).toBe(false);
+		expect(wrapper.find('[data-test-id="agent-chat-block-save"]').exists()).toBe(true);
+	});
+
 	it('saves the html page as a standalone index.html without scripts', async () => {
 		const wrapper = mount(AgentMarkdownChunk, {
 			props: { source: '```html\n<p>Hello</p><script>alert(1)</script>\n```' },

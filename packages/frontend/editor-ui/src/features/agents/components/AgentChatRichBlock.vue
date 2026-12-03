@@ -116,6 +116,7 @@ async function share() {
 				<N8nHtmlPreview :html="html" auto-height />
 			</div>
 			<AgentChatRichBlockActions
+				:can-copy="block.kind === 'json'"
 				:copied="copied"
 				:sharing="sharing"
 				:can-share="shareBlock !== undefined"
