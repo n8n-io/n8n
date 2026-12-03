@@ -21,7 +21,7 @@ describe('ExecutionRuns', () => {
 			value: expect.stringMatching(/^e:42:run:[0-9a-f-]{36}$/),
 			singleUse: false,
 		});
-		expect(runs.scopeKeyOfTask('42', 'webhook', taskData)).toEqual(first);
+		expect(runs.scopeKeyOfTask('42', 'webhook', createRunExecutionData())).toEqual(first);
 	});
 
 	it('gives the tasks of an execution that started no run the same scope key', () => {
