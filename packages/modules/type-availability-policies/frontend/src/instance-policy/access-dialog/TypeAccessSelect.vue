@@ -52,9 +52,9 @@ function onChange(value: unknown) {
 </script>
 
 <template>
-	<!-- ElInput reads the prefix slot only on mount, so the select remounts when the icon appears. -->
+	<!-- ElInput reads the prefix slot only on mount, so the select remounts when the prefix appears. -->
 	<N8nSelect
-		:key="modelValue === undefined ? 'unset' : 'set'"
+		:key="loading || valueIcon ? 'prefixed' : 'plain'"
 		:model-value="modelValue"
 		:disabled="disabled || modelValue === undefined"
 		:teleported="false"

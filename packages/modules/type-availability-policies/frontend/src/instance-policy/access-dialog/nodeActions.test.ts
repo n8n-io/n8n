@@ -207,4 +207,26 @@ describe('getNodeActions', () => {
 	it('returns no actions for a node without an operation property', () => {
 		expect(getNodeActions(node([]))).toEqual([]);
 	});
+
+	it('skips an operation that the default version hides', () => {
+		const groups = getNodeActions(
+			node(
+				[
+					property({
+						name: 'operation',
+						displayOptions: { hide: { '@version': [2] } },
+						options: [{ name: 'Old', value: 'old' }],
+					}),
+					property({
+						name: 'operation',
+						displayOptions: { show: { '@version': [2] } },
+						options: [{ name: 'New', value: 'new' }],
+					}),
+				],
+				[1, 2],
+			),
+		);
+
+		expect(groups).toEqual([{ heading: undefined, actions: [{ key: 'new', label: 'New' }] }]);
+	});
 });

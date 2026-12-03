@@ -227,7 +227,7 @@ describe('NodeTypeAccessDialog', () => {
 
 		expect(getByRole('tab', { name: /^Actions\s*0$/ })).toBeInTheDocument();
 		expect(getByTestId('node-type-access-actions')).toHaveTextContent(
-			'Notion has no individual actions. The access above allows or restricts the node as a whole.',
+			'Notion has no individual actions. The access above applies to the node as a whole.',
 		);
 		expect(queryByTestId('node-type-access-related-node')).not.toBeInTheDocument();
 	});

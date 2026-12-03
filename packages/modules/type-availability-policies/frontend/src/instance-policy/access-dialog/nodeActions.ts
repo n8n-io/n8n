@@ -15,8 +15,9 @@ function defaultVersionOf(node: INodeTypeDescription): number {
 }
 
 function isForVersion(property: INodeProperties, version: number): boolean {
-	const conditions = property.displayOptions?.show?.['@version'];
-	return !conditions || checkConditions(conditions, [version]);
+	const { show, hide } = property.displayOptions ?? {};
+	if (show?.['@version'] && !checkConditions(show['@version'], [version])) return false;
+	return !hide?.['@version'] || !checkConditions(hide['@version'], [version]);
 }
 
 const isRealOption = (option: INodePropertyOptions) =>
