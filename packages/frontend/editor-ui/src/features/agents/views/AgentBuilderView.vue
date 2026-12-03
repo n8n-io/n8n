@@ -1205,6 +1205,10 @@ const isAiPanelFullWidth = computed(
 function setAiPanelFullWidth(value: boolean) {
 	aiPanelFullWidthRequested.value = value;
 }
+const hasFinishedFirstBuild = computed(() => isBuilt.value);
+watch(hasFinishedFirstBuild, (finished) => {
+	if (finished) setAiPanelFullWidth(false);
+});
 watch(isAiPanelFullWidth, (fullWidth) => {
 	if (!fullWidth) return;
 	if (isPreviewDockOpen.value) closePreviewDock();
@@ -3215,7 +3219,10 @@ async function initialize({ preserveState = false }: { preserveState?: boolean }
 		}
 		if (!preserveState) {
 			setAiPanelFullWidth(
-				canEditAgent.value && localConfig.value !== null && isAgentConfigBlank(localConfig.value),
+				canEditAgent.value &&
+					!hasFinishedFirstBuild.value &&
+					localConfig.value !== null &&
+					isAgentConfigBlank(localConfig.value),
 			);
 		}
 		// The tools picker and tool icons read the node types store, which stays

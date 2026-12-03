@@ -8611,6 +8611,46 @@ describe('AgentBuilderView — full-width AI panel', () => {
 		expect(panel().props('closable')).toBe(true);
 	});
 
+	async function emitAssistantAgentUpdate() {
+		vi.useFakeTimers();
+		try {
+			agentsEventBus.emit('agentUpdated', { agentId: 'a1', source: 'instance-ai' });
+			await vi.advanceTimersByTimeAsync(400);
+		} finally {
+			vi.useRealTimers();
+		}
+		await flushPromises();
+	}
+
+	it('when agent is initally building, ai panel should be full width', async () => {
+		history.replaceState({ instanceAiPendingAgentId: 'a1' }, '');
+		const wrapper = await renderView();
+		const dock = () => wrapper.get('[data-testid="agent-ai-dock"]');
+
+		await wrapper.get('[data-testid="ai-panel-emit-building"]').trigger('click');
+		getAgentMock.mockResolvedValue(makeAgentResponse({ isRunnable: false }));
+		await emitAssistantAgentUpdate();
+		expect(dock().attributes('data-full-width')).toBe('true');
+
+		getAgentMock.mockResolvedValue(makeAgentResponse({ isRunnable: true }));
+		await emitAssistantAgentUpdate();
+		expect(dock().attributes('data-full-width')).toBeUndefined();
+	});
+
+	it('when isRunnable is reset ai panel shouldnt be full width', async () => {
+		history.replaceState({ instanceAiPendingAgentId: 'a1' }, '');
+		const wrapper = await renderView();
+		const dock = () => wrapper.get('[data-testid="agent-ai-dock"]');
+
+		getAgentMock.mockResolvedValue(makeAgentResponse({ isRunnable: true }));
+		await emitAssistantAgentUpdate();
+		expect(dock().attributes('data-full-width')).toBeUndefined();
+
+		getAgentMock.mockResolvedValue(makeAgentResponse({ isRunnable: false }));
+		await emitAssistantAgentUpdate();
+		expect(dock().attributes('data-full-width')).toBeUndefined();
+	});
+
 	it('when ai panel is full width, other panels should be closed', async () => {
 		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
 		const wrapper = await renderView();
