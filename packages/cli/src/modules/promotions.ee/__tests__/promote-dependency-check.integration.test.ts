@@ -8,7 +8,7 @@ import {
 	testDb,
 } from '@n8n/backend-test-utils';
 import type { Person, Project, User } from '@n8n/db';
-import { WorkflowRepository } from '@n8n/db';
+import { SettingsRepository, WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { InstanceSettings } from 'n8n-core';
 import { jsonParse, type INode } from 'n8n-workflow';
@@ -16,6 +16,7 @@ import { mkdtempSync } from 'node:fs';
 import { cp, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { onTestFinished } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
@@ -35,10 +36,15 @@ import { PromotionEnvironmentRepository } from '../database/repositories/promoti
 import { PromotionProviderRepository } from '../database/repositories/promotion-provider.repository';
 import { PromotionRunRepository } from '../database/repositories/promotion-run.repository';
 import { PromotionChangeService } from '../promotion-change.service';
+import { PromotionSettingsService } from '../promotion-settings.service';
 import { PromotionWorkingDirectoryService } from '../promotion-working-directory.service';
 import { PromotionsService } from '../promotions.service';
 import { createFixtureGit } from './utils/git-remote-fixture';
-import { expectPushed, insertTokenProvider } from './utils/promotion-fixtures';
+import {
+	createProjectEnvironment,
+	expectPushed,
+	insertTokenProvider,
+} from './utils/promotion-fixtures';
 
 const instanceFolder = mkdtempSync(path.join(tmpdir(), 'promote-dependencies-'));
 const emptyRemoteSeed = path.join(instanceFolder, 'empty-remote.git');
@@ -556,6 +562,43 @@ describe('Missing dependencies of an instance Promote', () => {
 			},
 		]);
 		expect(afterDelete.body.revision).not.toBe(check.body.revision);
+	}, 60_000);
+
+	it('lists a sub-workflow of a project with its own Promote environment, because the Promote leaves that project out', async () => {
+		const { credential, subWorkflow } = await seedCrossProjectUse();
+		const { remoteUrl, environment } = await connectNewRemote('branch');
+		vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
+		onTestFinished(async () => {
+			vi.unstubAllEnvs();
+			await Container.get(SettingsRepository).delete({ key: 'promotions.projectEnvironments' });
+		});
+		await Container.get(PromotionSettingsService).update(owner, { projectEnvironments: true });
+		const ownEnvironment = await createProjectEnvironment({
+			providerId: environment.providerId,
+			remoteUrl,
+			direction: 'promote',
+		});
+		await Container.get(PromotionEnvironmentProjectRepository).linkProject(
+			beta.id,
+			ownEnvironment.id,
+			'promote',
+		);
+
+		const check = await server.publicApiAgentFor(owner).get(checkPath(environment.id)).expect(200);
+
+		expect(
+			check.body.missingDependencies.map(({ kind, id, blocking }: Record<string, unknown>) => ({
+				kind,
+				id,
+				blocking,
+			})),
+		).toEqual([
+			{ kind: 'credential', id: credential.id, blocking: false },
+			{ kind: 'workflow', id: subWorkflow.id, blocking: true },
+		]);
+		await expect(
+			Container.get(PromotionsService).promote(environment.id, owner, {}),
+		).rejects.toThrow('1 workflow dependency not included in the package. Export aborted.');
 	}, 60_000);
 
 	it('refuses an API key without the promotions:promote scope', async () => {

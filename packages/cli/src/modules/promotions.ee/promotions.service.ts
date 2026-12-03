@@ -277,10 +277,7 @@ export class PromotionsService {
 			target?.baseCommitSha,
 		);
 
-		const outside = await this.resolver.findProjectIdsOutsideInstanceEnvironment('promote');
-		const projectIds = (await this.projectRepository.findTeamProjectIds()).filter(
-			(id) => !outside.has(id),
-		);
+		const projectIds = await this.findInstancePromoteProjectIds();
 
 		this.logger.info('Exporting projects for a promotion', {
 			environmentId: input.environmentId,
@@ -367,8 +364,14 @@ export class PromotionsService {
 	async checkPromote(environmentId: string, actor: User): Promise<PromotionPromoteCheck> {
 		const input = await this.resolver.resolveForEnvironment(environmentId, 'promote');
 		this.assertInstanceScope(input, 'The Promote check');
-		const projectIds = await this.projectRepository.findTeamProjectIds();
+		const projectIds = await this.findInstancePromoteProjectIds();
 		return await this.promotePreviewService.buildInstanceCheck(actor, projectIds);
+	}
+
+	/** The team projects that an instance Promote exports. The check and the Promote must agree. */
+	private async findInstancePromoteProjectIds(): Promise<string[]> {
+		const outside = await this.resolver.findProjectIdsOutsideInstanceEnvironment('promote');
+		return (await this.projectRepository.findTeamProjectIds()).filter((id) => !outside.has(id));
 	}
 
 	/** Records the push, then opens a review for a promotion branch. This does not throw. */
