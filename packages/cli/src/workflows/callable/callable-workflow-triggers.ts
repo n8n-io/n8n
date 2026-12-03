@@ -21,7 +21,7 @@ import {
 	type INode,
 	type IPinData,
 } from 'n8n-workflow';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
 import {
@@ -102,6 +102,8 @@ const CHAT_INPUT_FIELDS: readonly CallableTriggerInputField[] = [
 
 const VALID_SCHEMA_KEY_REGEX = /^[a-zA-Z0-9_.-]{1,64}$/;
 const MAX_SCHEMA_KEY_LENGTH = 64;
+const SCHEMA_KEY_HASH_LENGTH = 8;
+const MAX_SCHEMA_KEY_HASH_LENGTH = 56;
 const RESERVED_SCHEMA_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 function isSupportedTriggerType(type: string): type is SupportedCustomMcpWorkflowTrigger {
@@ -246,54 +248,126 @@ function formFieldInputType(field: RawFormField): string {
 	}
 }
 
+function shortSchemaKeyHash(rawIdentifier: string, length = SCHEMA_KEY_HASH_LENGTH): string {
+	return createHash('sha256').update(rawIdentifier).digest('hex').slice(0, length);
+}
+
 /**
- * Produces a property key matching `^[a-zA-Z0-9_.-]{1,64}$` so MCP clients accept the schema,
- * avoids reserved object prototype keys, and deduplicates collisions across fields on the same form.
+ * Produces a deterministic, order-independent base key matching `^[a-zA-Z0-9_.-]{1,64}$`
+ * and avoiding reserved object prototype keys.
  */
-function sanitizeFormFieldKey(rawIdentifier: string, index: number, usedKeys: Set<string>): string {
-	let base: string;
+function baseFormFieldKey(rawIdentifier: string): string {
 	if (VALID_SCHEMA_KEY_REGEX.test(rawIdentifier) && !RESERVED_SCHEMA_KEYS.has(rawIdentifier)) {
-		base = rawIdentifier;
-	} else {
-		const cleaned = rawIdentifier
-			.normalize('NFKD')
-			.replace(/[\u0300-\u036f]/g, '')
-			.replace(/[^a-zA-Z0-9_.-]+/g, '_')
-			.replace(/^_+|_+$/g, '');
-		const safeCleaned = cleaned && !RESERVED_SCHEMA_KEYS.has(cleaned) ? cleaned : '';
-		base = (safeCleaned || `field_${index + 1}`).slice(0, MAX_SCHEMA_KEY_LENGTH);
+		return rawIdentifier;
 	}
 
-	if (!usedKeys.has(base)) return base;
+	const cleaned = rawIdentifier
+		.normalize('NFKD')
+		.replace(/[\u0300-\u036f]/g, '')
+		.replace(/[^a-zA-Z0-9_.-]+/g, '_')
+		.replace(/^_+|_+$/g, '');
 
-	let suffixNumber = 2;
+	if (cleaned && !RESERVED_SCHEMA_KEYS.has(cleaned)) {
+		return cleaned.slice(0, MAX_SCHEMA_KEY_LENGTH);
+	}
+
+	return `field_${shortSchemaKeyHash(rawIdentifier)}`;
+}
+
+function appendSchemaKeyHashSuffix(
+	base: string,
+	rawIdentifier: string,
+	hashLength: number,
+): string {
+	const suffix = `_${shortSchemaKeyHash(rawIdentifier, hashLength)}`;
+	const prefix = base.slice(0, MAX_SCHEMA_KEY_LENGTH - suffix.length);
+	return `${prefix}${suffix}`;
+}
+
+/**
+ * Assigns every distinct raw form identifier a schema key matching `^[a-zA-Z0-9_.-]{1,64}$`.
+ * Keys derive only from the raw identifiers (never from form position), so reordering or
+ * inserting fields cannot shift saved tool input settings onto another field.
+ */
+function computeFormFieldSchemaKeys(rawIdentifiers: readonly string[]): Map<string, string> {
+	const baseKeys = new Map<string, string>();
+	const keys = new Map<string, string>();
+
+	for (const raw of rawIdentifiers) {
+		const base = baseFormFieldKey(raw);
+		baseKeys.set(raw, base);
+		keys.set(raw, base);
+	}
+
+	let hashLength = SCHEMA_KEY_HASH_LENGTH;
 	while (true) {
-		const suffix = `_${suffixNumber}`;
-		const candidate = `${base.slice(0, MAX_SCHEMA_KEY_LENGTH - suffix.length)}${suffix}`;
-		if (!usedKeys.has(candidate)) return candidate;
-		suffixNumber++;
+		const groups = new Map<string, string[]>();
+		for (const [raw, key] of keys) {
+			const group = groups.get(key);
+			if (group) {
+				group.push(raw);
+			} else {
+				groups.set(key, [raw]);
+			}
+		}
+
+		const collisions = [...groups.values()].filter((group) => group.length > 1);
+		if (collisions.length === 0) break;
+
+		if (hashLength <= MAX_SCHEMA_KEY_HASH_LENGTH) {
+			for (const group of collisions) {
+				for (const raw of group) {
+					const base = baseKeys.get(raw) ?? 'field';
+					keys.set(raw, appendSchemaKeyHashSuffix(base, raw, hashLength));
+				}
+			}
+			hashLength += 4;
+		} else {
+			// Theoretical fallback if two distinct identifiers share a 224-bit SHA-256 prefix:
+			// sort by rawIdentifier so disambiguation remains independent of form order.
+			const usedKeys = new Set(keys.values());
+			for (const group of collisions) {
+				for (const raw of [...group].sort()) {
+					const base = baseKeys.get(raw) ?? 'field';
+					let n = 1;
+					let candidate: string;
+					do {
+						const suffix = `_${n}`;
+						candidate = `${base.slice(0, MAX_SCHEMA_KEY_LENGTH - suffix.length)}${suffix}`;
+						n++;
+					} while (usedKeys.has(candidate) || RESERVED_SCHEMA_KEYS.has(candidate));
+					usedKeys.add(candidate);
+					keys.set(raw, candidate);
+				}
+			}
+			break;
+		}
 	}
+
+	return keys;
 }
 
 function resolveFormTriggerFields(triggerNode: INode): ResolvedFormField[] {
 	const seenRaw = new Set<string>();
-	const usedKeys = new Set<string>();
-	const fields: ResolvedFormField[] = [];
+	const kept: Array<{ rawIdentifier: string; raw: RawFormField }> = [];
 	for (const raw of readRawFormFields(triggerNode)) {
 		if (raw.fieldType === 'html') continue;
 		const rawIdentifier = formFieldIdentifier(raw, triggerNode.typeVersion);
 		if (!rawIdentifier || seenRaw.has(rawIdentifier)) continue;
 		seenRaw.add(rawIdentifier);
-		const schemaKey = sanitizeFormFieldKey(rawIdentifier, fields.length, usedKeys);
-		usedKeys.add(schemaKey);
-		fields.push({
+		kept.push({ rawIdentifier, raw });
+	}
+
+	const schemaKeys = computeFormFieldSchemaKeys(kept.map((item) => item.rawIdentifier));
+	return kept.map(({ rawIdentifier, raw }) => {
+		const schemaKey = schemaKeys.get(rawIdentifier) ?? baseFormFieldKey(rawIdentifier);
+		return {
 			schemaKey,
 			rawIdentifier,
 			type: formFieldInputType(raw),
 			...(schemaKey !== rawIdentifier ? { description: rawIdentifier } : {}),
-		});
-	}
-	return fields;
+		};
+	});
 }
 
 function listFormTriggerInputFields(triggerNode: INode): CallableTriggerInputField[] {

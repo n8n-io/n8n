@@ -364,13 +364,113 @@ describe('callable-workflow-triggers', () => {
 				triggerType: 'formTrigger',
 			});
 			expect(legacyFields).toEqual([
-				{ name: 'Your_Name', type: 'string', description: 'Your Name' },
-				{ name: 'Your_Name_2', type: 'string', description: 'Your  Name' },
-				{ name: 'field_3', type: 'string', description: '名前' },
+				{
+					name: expect.stringMatching(/^Your_Name_[0-9a-f]{8}$/),
+					type: 'string',
+					description: 'Your Name',
+				},
+				{
+					name: expect.stringMatching(/^Your_Name_[0-9a-f]{8}$/),
+					type: 'string',
+					description: 'Your  Name',
+				},
+				{
+					name: expect.stringMatching(/^field_[0-9a-f]{8}$/),
+					type: 'string',
+					description: '名前',
+				},
 				{ name: 'a'.repeat(64), type: 'string', description: 'a'.repeat(80) },
 			]);
+			expect(new Set(legacyFields.map((field) => field.name)).size).toBe(legacyFields.length);
 			for (const field of legacyFields) {
 				expect(field.name).toMatch(/^[a-zA-Z0-9_.-]{1,64}$/);
+			}
+		});
+
+		it('derives fallback and collision Form Trigger keys from the raw label independent of field order', () => {
+			const fieldsFor = (values: Array<Record<string, unknown>>) =>
+				listCallableTriggerInputFields({
+					node: makeNode(FORM_TRIGGER_NODE_TYPE, 'Form', {
+						typeVersion: 2.3,
+						parameters: { formFields: { values } },
+					}),
+					triggerType: 'formTrigger',
+				});
+			const keyByDescription = (values: Array<Record<string, unknown>>) =>
+				new Map(fieldsFor(values).map((field) => [field.description ?? field.name, field.name]));
+
+			// Non-ASCII labels keep the same key when swapped or when another field is inserted above.
+			const originalNonAscii = keyByDescription([
+				{ fieldLabel: '名前', fieldType: 'text' },
+				{ fieldLabel: '住所', fieldType: 'text' },
+			]);
+			const swappedNonAscii = keyByDescription([
+				{ fieldLabel: '住所', fieldType: 'text' },
+				{ fieldLabel: '名前', fieldType: 'text' },
+			]);
+			const prependedNonAscii = keyByDescription([
+				{ fieldLabel: 'メール', fieldType: 'text' },
+				{ fieldLabel: '名前', fieldType: 'text' },
+				{ fieldLabel: '住所', fieldType: 'text' },
+			]);
+			expect(swappedNonAscii.get('名前')).toBe(originalNonAscii.get('名前'));
+			expect(swappedNonAscii.get('住所')).toBe(originalNonAscii.get('住所'));
+			expect(prependedNonAscii.get('名前')).toBe(originalNonAscii.get('名前'));
+			expect(prependedNonAscii.get('住所')).toBe(originalNonAscii.get('住所'));
+			expect(originalNonAscii.get('名前')).not.toBe(originalNonAscii.get('住所'));
+
+			// Colliding sanitized labels keep the same key when swapped or when a third colliding field is added.
+			const colliding = keyByDescription([
+				{ fieldLabel: 'Your Name', fieldType: 'text' },
+				{ fieldLabel: 'Your  Name', fieldType: 'text' },
+			]);
+			const swappedColliding = keyByDescription([
+				{ fieldLabel: 'Your  Name', fieldType: 'text' },
+				{ fieldLabel: 'Your Name', fieldType: 'text' },
+			]);
+			const extendedColliding = keyByDescription([
+				{ fieldLabel: 'Your   Name', fieldType: 'text' },
+				{ fieldLabel: 'Your  Name', fieldType: 'text' },
+				{ fieldLabel: 'Your Name', fieldType: 'text' },
+			]);
+			expect(swappedColliding.get('Your Name')).toBe(colliding.get('Your Name'));
+			expect(swappedColliding.get('Your  Name')).toBe(colliding.get('Your  Name'));
+			expect(extendedColliding.get('Your Name')).toBe(colliding.get('Your Name'));
+			expect(extendedColliding.get('Your  Name')).toBe(colliding.get('Your  Name'));
+
+			// Secondary collision: a literal field matching a hashed key still disambiguates order-independently.
+			const hashedYourName = colliding.get('Your Name')!;
+			const secondaryForward = keyByDescription([
+				{ fieldLabel: 'Your Name', fieldType: 'text' },
+				{ fieldLabel: 'Your  Name', fieldType: 'text' },
+				{ fieldLabel: hashedYourName, fieldType: 'text' },
+			]);
+			const secondaryReversed = keyByDescription([
+				{ fieldLabel: hashedYourName, fieldType: 'text' },
+				{ fieldLabel: 'Your  Name', fieldType: 'text' },
+				{ fieldLabel: 'Your Name', fieldType: 'text' },
+			]);
+			expect(new Set(secondaryForward.values()).size).toBe(3);
+			expect(secondaryReversed).toEqual(secondaryForward);
+			for (const key of secondaryForward.values()) {
+				expect(key).toMatch(/^[a-zA-Z0-9_.-]{1,64}$/);
+			}
+
+			// Long labels sharing the same 64-character prefix disambiguate within 64 chars regardless of order.
+			const longA = 'a'.repeat(80);
+			const longB = `${'a'.repeat(80)}b`;
+			const longForward = keyByDescription([
+				{ fieldLabel: longA, fieldType: 'text' },
+				{ fieldLabel: longB, fieldType: 'text' },
+			]);
+			const longReversed = keyByDescription([
+				{ fieldLabel: longB, fieldType: 'text' },
+				{ fieldLabel: longA, fieldType: 'text' },
+			]);
+			expect(longReversed).toEqual(longForward);
+			expect(longForward.get(longA)).not.toBe(longForward.get(longB));
+			for (const key of longForward.values()) {
+				expect(key).toMatch(/^[a-zA-Z0-9_.-]{1,64}$/);
 			}
 		});
 
@@ -389,30 +489,76 @@ describe('callable-workflow-triggers', () => {
 				},
 			});
 			const trigger = { node: reservedKeyForm, triggerType: 'formTrigger' as const };
-			expect(listCallableTriggerInputFields(trigger)).toEqual([
+			const fields = listCallableTriggerInputFields(trigger);
+			expect(fields).toEqual([
 				{ name: 'proto', type: 'string', description: '__proto__' },
-				{ name: 'field_2', type: 'string', description: 'constructor' },
-				{ name: 'field_3', type: 'string', description: 'prototype' },
-				{ name: 'field_4', type: 'string', description: 'constructor!' },
+				{
+					name: expect.stringMatching(/^field_[0-9a-f]{8}$/),
+					type: 'string',
+					description: 'constructor',
+				},
+				{
+					name: expect.stringMatching(/^field_[0-9a-f]{8}$/),
+					type: 'string',
+					description: 'prototype',
+				},
+				{
+					name: expect.stringMatching(/^field_[0-9a-f]{8}$/),
+					type: 'string',
+					description: 'constructor!',
+				},
+			]);
+
+			const [protoKey, constructorKey, prototypeKey, constructorBangKey] = fields.map(
+				(f) => f.name,
+			);
+			expect(new Set(fields.map((f) => f.name)).size).toBe(4);
+
+			// Reordering reserved-key fields preserves each field's schema key.
+			const reorderedReservedForm = makeNode(FORM_TRIGGER_NODE_TYPE, 'Reserved Form Reordered', {
+				typeVersion: 2.5,
+				parameters: {
+					formFields: {
+						values: [
+							{ fieldLabel: 'constructor!', fieldType: 'text' },
+							{ fieldLabel: 'prototype', fieldName: 'prototype', fieldType: 'text' },
+							{ fieldLabel: 'constructor', fieldName: 'constructor', fieldType: 'text' },
+							{ fieldLabel: '__proto__', fieldName: '__proto__', fieldType: 'text' },
+						],
+					},
+				},
+			});
+			expect(
+				listCallableTriggerInputFields({ node: reorderedReservedForm, triggerType: 'formTrigger' }),
+			).toEqual([
+				{ name: constructorBangKey, type: 'string', description: 'constructor!' },
+				{ name: prototypeKey, type: 'string', description: 'prototype' },
+				{ name: constructorKey, type: 'string', description: 'constructor' },
+				{ name: protoKey, type: 'string', description: '__proto__' },
 			]);
 
 			const jsonSchema = toCallableTriggerInputJsonSchema(trigger);
 			expect(Object.keys(jsonSchema.properties ?? {})).toEqual([
-				'proto',
-				'field_2',
-				'field_3',
-				'field_4',
+				protoKey,
+				constructorKey,
+				prototypeKey,
+				constructorBangKey,
 			]);
 			expect(
 				inferCallableTriggerInputSchema(trigger).safeParse({
-					proto: 'a',
-					field_2: 'b',
-					field_3: 'c',
-					field_4: 'd',
+					[protoKey]: 'a',
+					[constructorKey]: 'b',
+					[prototypeKey]: 'c',
+					[constructorBangKey]: 'd',
 				}),
 			).toEqual({
 				success: true,
-				data: { proto: 'a', field_2: 'b', field_3: 'c', field_4: 'd' },
+				data: {
+					[protoKey]: 'a',
+					[constructorKey]: 'b',
+					[prototypeKey]: 'c',
+					[constructorBangKey]: 'd',
+				},
 			});
 		});
 
@@ -616,6 +762,44 @@ describe('callable-workflow-triggers', () => {
 			expect(Object.getPrototypeOf(reservedJson)).toBe(Object.prototype);
 			expect(Object.prototype.hasOwnProperty.call(reservedJson, '__proto__')).toBe(true);
 			expect(Object.getOwnPropertyDescriptor(reservedJson, '__proto__')?.value).toBe('safe-value');
+
+			// Reordering non-ASCII form fields keeps saved keys mapped to their original labels in pinData.
+			const nonAsciiForm = makeNode(FORM_TRIGGER_NODE_TYPE, 'JP Form', {
+				typeVersion: 2.3,
+				parameters: {
+					formFields: {
+						values: [
+							{ fieldLabel: '名前', fieldType: 'text' },
+							{ fieldLabel: '住所', fieldType: 'text' },
+						],
+					},
+				},
+			});
+			const [nameField, addressField] = listCallableTriggerInputFields({
+				node: nonAsciiForm,
+				triggerType: 'formTrigger',
+			});
+			const reorderedNonAsciiForm = makeNode(FORM_TRIGGER_NODE_TYPE, 'JP Form', {
+				typeVersion: 2.3,
+				parameters: {
+					formFields: {
+						values: [
+							{ fieldLabel: 'メール', fieldType: 'text' },
+							{ fieldLabel: '住所', fieldType: 'text' },
+							{ fieldLabel: '名前', fieldType: 'text' },
+						],
+					},
+				},
+			});
+			const nonAsciiPinData = await buildCallableTriggerPinData(
+				{ node: reorderedNonAsciiForm, triggerType: 'formTrigger' },
+				{ [nameField.name]: 'Taro', [addressField.name]: 'Tokyo' },
+				{},
+			);
+			expect(nonAsciiPinData['JP Form'][0].json).toMatchObject({
+				名前: 'Taro',
+				住所: 'Tokyo',
+			});
 		});
 
 		it('builds chatTrigger pinData with action sendMessage and explicit or generated sessionId', async () => {
