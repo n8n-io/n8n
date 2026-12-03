@@ -5,6 +5,7 @@ import { useDebounceFn } from '@vueuse/core';
 import {
 	AGENT_REASONING_LEVELS,
 	getModelPromptCachingCapability,
+	isAzureFoundryAnthropicModel,
 	resolveAgentSandboxEgressEnabled,
 	type AgentReasoningLevel,
 } from '@n8n/api-types';
@@ -222,6 +223,23 @@ function onReasoningLevelChange(value: AgentReasoningLevel) {
 	emitReasoning();
 }
 
+const showResponsesApiToggle = computed(() => {
+	const model = modelToString(props.config?.model);
+	const parsed = parseModelString(model);
+	return parsed?.provider === 'azure-openai' && !isAzureFoundryAnthropicModel(model);
+});
+const responsesApiEnabled = computed(() => props.config?.config?.responsesApiEnabled === true);
+
+function onResponsesApiToggle(enabled: boolean) {
+	const rest = { ...(props.config?.config ?? {}) };
+	if (enabled) {
+		emit('update:config', { config: { ...rest, responsesApiEnabled: true } });
+		return;
+	}
+	delete rest.responsesApiEnabled;
+	emit('update:config', { config: rest });
+}
+
 function emitPromptCaching(enabled: boolean) {
 	const ttl = props.config?.config?.promptCaching?.anthropic?.ttl;
 	emit('update:config', {
@@ -338,6 +356,29 @@ function onSandboxEgressToggle(enabled: boolean) {
 							</N8nSelect>
 						</div>
 					</div>
+				</div>
+
+				<div
+					v-if="showResponsesApiToggle"
+					:class="shared.settingRow"
+					data-testid="agent-responses-api-row"
+				>
+					<div :class="shared.settingLabel">
+						<N8nText step="sm" bold :class="shared.dataEntryLabel">{{
+							i18n.baseText('agents.builder.advanced.responsesApi.label')
+						}}</N8nText>
+						<N8nText size="small" :class="shared.dataEntrySubLabel">
+							{{ i18n.baseText('agents.builder.advanced.responsesApi.hint') }}
+						</N8nText>
+					</div>
+					<N8nSwitch2
+						:model-value="responsesApiEnabled"
+						:disabled="props.disabled"
+						:class="[$style.switchControl, shared.settingControl]"
+						data-testid="agent-responses-api-toggle"
+						data-attr="agent-responses-api-toggle"
+						@update:model-value="(v) => onResponsesApiToggle(Boolean(v))"
+					/>
 				</div>
 
 				<div v-if="promptCachingCapability" :class="$style.settingGroup">
