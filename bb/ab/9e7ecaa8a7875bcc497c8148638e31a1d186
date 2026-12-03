@@ -1,0 +1,37 @@
+packages/cli/src/modules/agents/background/agent-wake.service.ts
+  s_dfe3f914c8bb46::t_45dba714a45c4b 81,95,184,206
+packages/@n8n/agents/src/runtime/model/message-list.ts
+  s_dfe3f914c8bb46::t_45dba714a45c4b 269-270,410
+packages/@n8n/agents/src/runtime/loop/agent-runtime.ts
+  s_dfe3f914c8bb46::t_45dba714a45c4b 472,475,1096,1138
+packages/@n8n/agents/src/types/runtime/message-list.ts
+  s_dfe3f914c8bb46::t_45dba714a45c4b 9
+packages/cli/src/modules/agents/background/agent-background-job.service.ts
+  s_dfe3f914c8bb46::t_45dba714a45c4b 980,1078,1085-1090
+  s_dfe3f914c8bb46::t_b6f8605bea75fe 1091-1092
+packages/@n8n/agents/src/runtime/memory/memory-orchestrator.ts
+  s_dfe3f914c8bb46::t_45dba714a45c4b 268,285
+  s_dfe3f914c8bb46::t_50f837825fb5df 28-31,643
+packages/@n8n/agents/src/runtime/__tests__/message-list.test.ts
+  s_dfe3f914c8bb46::t_482062514f27ec 659-662
+packages/@n8n/agents/src/runtime/memory/strip-orphaned-tool-messages.ts
+  s_dfe3f914c8bb46::t_8944591787d36c 5-21,65
+packages/cli/src/modules/agents/background/__tests__/agent-wake.service.test.ts
+  s_dfe3f914c8bb46::t_bc3105aec202b5 73,92,732-744
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bbab9e7ecaa8a7875bcc497c8148638e31a1d186",
+  "prompts": {},
+  "sessions": {
+    "s_dfe3f914c8bb46": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a177de-1655-75e1-b502-74f6cb945148",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

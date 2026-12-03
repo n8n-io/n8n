@@ -1,0 +1,21 @@
+packages/frontend/@n8n/design-system/AGENTS.md
+  s_dd995cdc6e104d::t_97e2773b00ce6e 16,109-110,125,283-284
+  s_dd995cdc6e104d::t_72224ad5e5f3e2 38-41,82
+  s_dd995cdc6e104d::t_056da132d54eb6 291,321
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bddc19b6f7f1c943e758faa8c971206e569d4d5f",
+  "prompts": {},
+  "sessions": {
+    "s_dd995cdc6e104d": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a22bf8-aa70-718c-a084-f024be844c99",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

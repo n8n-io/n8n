@@ -1,0 +1,32 @@
+packages/@n8n/workflow-sdk/src/prompts/sdk-reference/sdk-language.test.ts
+  s_c7a3079496c162::t_28395f323041dc 94-96
+packages/@n8n/workflow-sdk/src/prompts/sdk-reference/sdk-language.ts
+  s_c7a3079496c162::t_2dae6228ba5632 224
+  s_c7a3079496c162::t_8703e66d60c3df 226-230
+packages/@n8n/instance-ai/skills/workflow-builder/SKILL.md
+  s_1198f0e3cadb75::t_5ccb33908863dd 176-181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "30369d464aac4a052fc5baac1521d3494273520b",
+  "prompts": {},
+  "sessions": {
+    "s_1198f0e3cadb75": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a5cc699f-3c9b-4b11-8dbf-2083c630ad88",
+        "model": "unknown"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    },
+    "s_c7a3079496c162": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "983e5e9d-9085-4f25-b0e8-c0a5c353085c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}
