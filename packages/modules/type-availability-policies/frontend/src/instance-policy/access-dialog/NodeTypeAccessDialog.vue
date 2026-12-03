@@ -8,10 +8,13 @@ import {
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 
+import AnimatedHeight from './AnimatedHeight.vue';
+import NodeActionsSection from './NodeActionsSection.vue';
 import TypeAccessSection from './TypeAccessSection.vue';
 import { focusDialogContent } from './focusDialogContent';
+import { getNodeActions } from './nodeActions';
 import { useRelatedTypeIndex } from './useRelatedTypeIndex';
 import { useTypeAccessEdits } from './useTypeAccessEdits';
 import { ANY_CREDENTIAL_NODE_TYPES } from '../../related-types/relatedTypes.constants';
@@ -21,14 +24,24 @@ const { nodeType } = defineProps<{ nodeType: string }>();
 
 const open = defineModel<boolean>('open', { default: false });
 
+const ACTIONS_TAB = 'actions';
 const RELATED_TAB = 'related';
 
 const i18n = useI18n();
-const { typesLoaded, index, nodeTypeOf, nodeLabel, toSections } = useRelatedTypeIndex();
-const { canManage } = useTypeAccessEdits();
+const { typesLoaded, index, nodeTypeOf, catalogIconOf, nodeLabel, toSections } =
+	useRelatedTypeIndex();
+const { canManage, accessOf } = useTypeAccessEdits();
 
 const nodeName = computed(() => nodeLabel(nodeType));
 const sections = computed(() => toSections(getRelatedTypes(nodeType, index.value)));
+
+const actionGroups = computed(() => {
+	const node = nodeTypeOf(nodeType);
+	return node ? getNodeActions(node) : [];
+});
+const actionCount = computed(() =>
+	actionGroups.value.reduce((count, group) => count + group.actions.length, 0),
+);
 
 const relatedCount = computed(() =>
 	sections.value.reduce((count, section) => count + section.items.length, 0),
@@ -36,11 +49,18 @@ const relatedCount = computed(() =>
 
 const tabs = computed(() => [
 	{
+		value: ACTIONS_TAB,
+		label: i18n.baseText('typeAvailabilityPolicies.nodeDialog.actionsTab'),
+		tag: typesLoaded.value ? String(actionCount.value) : undefined,
+	},
+	{
 		value: RELATED_TAB,
 		label: i18n.baseText('typeAvailabilityPolicies.nodeDialog.relatedTab'),
 		tag: typesLoaded.value ? String(relatedCount.value) : undefined,
 	},
 ]);
+
+const activeTab = ref(ACTIONS_TAB);
 </script>
 
 <template>
@@ -59,60 +79,72 @@ const tabs = computed(() => [
 			<TypeAccessSection
 				kind="node"
 				:heading="i18n.baseText('typeAvailabilityPolicies.nodeDialog.node')"
-				:items="[{ name: nodeType, label: nodeName }]"
+				:items="[{ name: nodeType, label: nodeName, icon: catalogIconOf(nodeType) }]"
 				:node-type-of="nodeTypeOf"
 				:icon-size="24"
 				data-test-id="node-type-access-node"
 			/>
 
-			<N8nTabs :model-value="RELATED_TAB" :options="tabs" />
+			<N8nTabs v-model="activeTab" :class="$style.tabs" :options="tabs">
+				<template #content>
+					<AnimatedHeight>
+						<NodeActionsSection
+							v-if="typesLoaded && activeTab === ACTIONS_TAB"
+							:groups="actionGroups"
+							:node-name="nodeName"
+							:access="accessOf('node', nodeType)"
+							data-test-id="node-type-access-actions"
+						/>
 
-			<template v-if="typesLoaded">
-				<N8nText
-					tag="p"
-					size="small"
-					color="text-dark"
-					v-if="ANY_CREDENTIAL_NODE_TYPES.has(nodeType) && canManage('credential')"
-					data-test-id="node-type-access-any-credential"
-				>
-					{{
-						i18n.baseText('typeAvailabilityPolicies.nodeDialog.related.anyCredential', {
-							interpolate: { name: nodeName },
-						})
-					}}
-				</N8nText>
-				<N8nText
-					tag="p"
-					size="small"
-					color="text-dark"
-					v-else-if="sections.length === 0"
-					data-test-id="node-type-access-empty"
-				>
-					{{
-						i18n.baseText('typeAvailabilityPolicies.nodeDialog.related.empty', {
-							interpolate: { name: nodeName },
-						})
-					}}
-				</N8nText>
-				<template v-else>
-					<N8nText tag="p" size="small" color="text-dark">
-						{{
-							i18n.baseText('typeAvailabilityPolicies.accessDialog.related.description', {
-								interpolate: { name: nodeName },
-							})
-						}}
-					</N8nText>
-					<TypeAccessSection
-						v-for="section in sections"
-						:key="`${nodeType}:${section.kind}`"
-						:kind="section.kind"
-						:heading="section.heading"
-						:items="section.items"
-						:node-type-of="nodeTypeOf"
-						:data-test-id="`node-type-access-related-${section.kind}`"
-					/>
+						<template v-else-if="typesLoaded">
+							<N8nText
+								tag="p"
+								size="small"
+								color="text-dark"
+								v-if="ANY_CREDENTIAL_NODE_TYPES.has(nodeType) && canManage('credential')"
+								data-test-id="node-type-access-any-credential"
+							>
+								{{
+									i18n.baseText('typeAvailabilityPolicies.nodeDialog.related.anyCredential', {
+										interpolate: { name: nodeName },
+									})
+								}}
+							</N8nText>
+							<N8nText
+								tag="p"
+								size="small"
+								color="text-dark"
+								v-else-if="sections.length === 0"
+								data-test-id="node-type-access-empty"
+							>
+								{{
+									i18n.baseText('typeAvailabilityPolicies.nodeDialog.related.empty', {
+										interpolate: { name: nodeName },
+									})
+								}}
+							</N8nText>
+							<template v-else>
+								<N8nText tag="p" size="small" color="text-dark">
+									{{
+										i18n.baseText('typeAvailabilityPolicies.accessDialog.related.description', {
+											interpolate: { name: nodeName },
+										})
+									}}
+								</N8nText>
+								<TypeAccessSection
+									v-for="section in sections"
+									:key="`${nodeType}:${section.kind}`"
+									:kind="section.kind"
+									:heading="section.heading"
+									:items="section.items"
+									:node-type-of="nodeTypeOf"
+									:data-test-id="`node-type-access-related-${section.kind}`"
+								/>
+							</template>
+						</template>
+					</AnimatedHeight>
 				</template>
-			</template>
+			</N8nTabs>
 		</N8nDialogBody>
 		<N8nDialogFooter>
 			<N8nButton variant="solid" data-test-id="node-type-access-done" @click="open = false">
@@ -125,5 +157,24 @@ const tabs = computed(() => [
 <style lang="scss" module>
 .body {
 	gap: var(--spacing--sm);
+}
+
+// The panel and its parents must be able to shrink, so a long panel scrolls inside the dialog.
+.tabs {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--sm);
+	min-height: 0;
+}
+
+// N8nTabs renders the tab list first and the panel last, so the position selects the panel.
+.tabs > :last-child:not(:first-child) {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.tabs > :first-child {
+	--n8n-tabs--tab--padding: var(--spacing--4xs) var(--spacing--sm) var(--spacing--xs);
 }
 </style>

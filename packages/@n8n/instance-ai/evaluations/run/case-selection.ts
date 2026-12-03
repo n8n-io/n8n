@@ -8,6 +8,7 @@
 import type { CliArgs } from '../cli/args';
 import { unsupportedMcpBuildSetupFields } from '../cli/mcp-builder';
 import type { WorkflowTestCaseWithFile } from '../data/workflows';
+import { isDirectAgentRun } from '../harness/agent-run-schema';
 import { resolveEvalPromptVersion } from '../harness/prompt-version';
 import type { EvalLogger } from '../harness/logger';
 import {
@@ -53,16 +54,21 @@ export function selectCases(
 
 		// Skip selected cases the manifest has no build for, rather than silently
 		// orchestrator-building them (which would mix builders in one result set).
-		const { covered, skipped } = partitionByPrebuiltCoverage(testCasesWithFiles, prebuiltManifest);
+		// Direct Agent cases build nothing, so the manifest does not gate them.
+		const direct = testCasesWithFiles.filter(({ testCase }) => isDirectAgentRun(testCase));
+		const built = testCasesWithFiles.filter(({ testCase }) => !isDirectAgentRun(testCase));
+		const { covered, skipped } = partitionByPrebuiltCoverage(built, prebuiltManifest);
 		if (skipped.length > 0) {
 			logger.warn(
 				`Prebuilt: skipping ${String(skipped.length)} selected case(s) with no workflow in the manifest: ${skipped.map((tc) => tc.fileSlug).join(', ')}`,
 			);
 		}
-		if (covered.length === 0) {
+		if (covered.length === 0 && direct.length === 0) {
 			throw new Error('Prebuilt manifest covers none of the selected test cases — nothing to run.');
 		}
-		testCasesWithFiles = covered;
+		testCasesWithFiles = testCasesWithFiles.filter(
+			(entry) => direct.includes(entry) || covered.includes(entry),
+		);
 	}
 
 	// `claude -p` builds get only the flattened conversation — build-side setup

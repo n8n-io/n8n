@@ -16,21 +16,25 @@ export type ExecutionToAdmit = {
 
 /**
  * Enforces the `executionAdmission` policy for an engine v1 run that has no execution row yet.
- * A refusal throws, so the caller must call this before it creates the row.
+ * A refusal throws. The returned token is required to create the run's execution row.
  *
- * Returns `undefined` when no check is registered, so an absent feature costs no project lookup.
+ * Looks up the owner project only when a check is registered, so an absent feature costs no query.
  */
 export async function admitExecution(
 	policyEnforcementService: PolicyEnforcementService,
 	ownershipService: OwnershipService,
 	{ workflow, mode, source, projectId }: ExecutionToAdmit,
-): Promise<PolicyCleared<'executionAdmission'> | undefined> {
-	if (!policyEnforcementService.hasChecksFor('executionAdmission')) return undefined;
+): Promise<PolicyCleared<'executionAdmission'>> {
+	const resolvedProjectId =
+		projectId ||
+		(policyEnforcementService.hasChecksFor('executionAdmission')
+			? await findOwnerProjectId(ownershipService, workflow.id)
+			: null);
 
 	return await policyEnforcementService.enforceExecutionAdmission(
 		{
 			artifact: { kind: 'workflow', id: workflow.id, name: workflow.name },
-			projectId: projectId || (await findOwnerProjectId(ownershipService, workflow.id)),
+			projectId: resolvedProjectId,
 			mode,
 			source: source ?? null,
 			engine: 'v1',

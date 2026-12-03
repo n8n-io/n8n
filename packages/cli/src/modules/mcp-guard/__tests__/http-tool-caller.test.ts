@@ -392,6 +392,14 @@ describe('createGymSender', () => {
 		expect(JSON.stringify(seen.headers)).not.toContain('real-proxy');
 	});
 
+	it('closes the connection after each request to the gym', async () => {
+		const send = createGymSender({ gymUrl, bearer: () => 't' });
+
+		await send(req('GET', 'https://www.googleapis.com/gmail/v1/users/me/messages/x'));
+
+		expect(seen.headers.connection).toBe('close');
+	});
+
 	it('returns an error status of the gym as it is', async () => {
 		reply = { status: 404, body: '{"error":"gone"}' };
 		const send = createGymSender({ gymUrl, bearer: () => 't' });

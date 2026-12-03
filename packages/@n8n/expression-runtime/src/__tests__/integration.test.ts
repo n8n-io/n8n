@@ -443,6 +443,52 @@ describe(`Integration: ExpressionEvaluator (${engineName})`, () => {
 			expect((result as Date).getDate()).toBe(15);
 		});
 
+		it('should keep the holes of a sparse array', () => {
+			const data = { $json: {} };
+
+			const result = evaluator.evaluate(
+				'{{ (function(){ var a = new Array(3); a[0] = 1; a[2] = 3; return a; })() }}',
+				data,
+				caller,
+			) as unknown[];
+
+			expect(result).toHaveLength(3);
+			expect(1 in result).toBe(false);
+			expect(result[0]).toBe(1);
+			expect(result[2]).toBe(3);
+		});
+
+		it('should keep a hole apart from an undefined entry', () => {
+			const data = { $json: {} };
+
+			const result = evaluator.evaluate(
+				'{{ (function(){ var a = new Array(3); a[0] = undefined; return a; })() }}',
+				data,
+				caller,
+			) as unknown[];
+
+			expect(result).toHaveLength(3);
+			expect(0 in result).toBe(true);
+			expect(1 in result).toBe(false);
+			expect(2 in result).toBe(false);
+		});
+
+		it('should keep the holes of a sparse array that a Map holds twice', () => {
+			const data = { $json: {} };
+
+			const result = evaluator.evaluate(
+				'{{ (function(){ var a = new Array(2); a[1] = "x"; return new Map([["a", a], ["b", a]]); })() }}',
+				data,
+				caller,
+			) as Map<string, unknown[]>;
+
+			const first = result.get('a') as unknown[];
+			expect(first).toHaveLength(2);
+			expect(0 in first).toBe(false);
+			expect(first[1]).toBe('x');
+			expect(result.get('b')).toBe(first);
+		});
+
 		describe('Boxed primitives', () => {
 			it.each([
 				{ expr: 'new String("ab")', expected: 'ab' },
@@ -918,11 +964,7 @@ describe(`Integration: ExpressionEvaluator (${engineName})`, () => {
 			expect(second.toMillis()).toBe(first.toMillis());
 		});
 
-		// The QuickJS engine reads a result out of the sandbox with vm.dump(), which
-		// fills the holes of a sparse array. A plain sparse array with no luxon value
-		// in it loses its holes on that engine too, so the limit belongs to the
-		// engine and not to the transfer.
-		it.runIf(!isQuickJS)('should keep the holes of a sparse array that holds a luxon value', () => {
+		it('should keep the holes of a sparse array that holds a luxon value', () => {
 			const data = { $json: {} };
 
 			const result = evaluator.evaluate(
@@ -1384,7 +1426,7 @@ describe(`Integration: ExpressionEvaluator (${engineName})`, () => {
 	});
 
 	describe('returned Error fields', () => {
-		it.each(['detail', 'toJSON'])(
+		it.each(['detail', 'toJSON', 'cause'])(
 			'should return the original Error when a hidden %s getter throws',
 			async (key) => {
 				const bridge = createBridge();
@@ -1625,6 +1667,13 @@ describe(`Integration: ExpressionEvaluator (${engineName})`, () => {
 			__id: 0,
 			__value: 1,
 		});
+		expect(
+			evaluator.evaluate(
+				'{{ ({ __isSparseArray: true, __length: 2, __entries: [[0, 1]] }) }}',
+				data,
+				caller,
+			),
+		).toEqual({ __isSparseArray: true, __length: 2, __entries: [[0, 1]] });
 		expect(
 			evaluator.evaluate(
 				'{{ ({ __isBoxedPrimitive: "bigint", __value: "not-a-bigint" }) }}',

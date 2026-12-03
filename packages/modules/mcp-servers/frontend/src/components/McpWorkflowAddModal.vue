@@ -62,6 +62,7 @@ const open = defineModel<boolean>('open', { required: true });
 const emit = defineEmits<{
 	added: [tool: McpServerToolResponse];
 	'workflow-created': [candidate: McpServerToolCandidate];
+	edit: [workflowId: string];
 }>();
 
 const i18n = useI18n();
@@ -259,7 +260,9 @@ function trackAddStarted(method: 'setup' | 'create_workflow') {
 
 function onSelect(item: SlotToolConnectionItem) {
 	const candidate = candidateForItem(item);
-	if (!candidate || candidate.reason === 'already_added' || isBlockingReason(candidate.reason)) {
+	if (!candidate || isBlockingReason(candidate.reason)) return;
+	if (candidate.reason === 'already_added') {
+		emit('edit', candidate.workflowId);
 		return;
 	}
 	trackAddStarted('setup');

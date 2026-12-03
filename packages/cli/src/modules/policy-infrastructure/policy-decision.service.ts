@@ -18,7 +18,7 @@ import type {
 	PolicyEnforcementBackend,
 } from '@/policy/policy-enforcement-backend';
 
-import { PolicyCheckFailedError } from './policy-check-failed.error';
+import { PolicyCheckFailedError } from '@/policy/policy-check-failed.error';
 import type { DecisionAuditInput } from './policy-decision-audit';
 import { auditedActor, decisionAudit } from './policy-decision-audit';
 
