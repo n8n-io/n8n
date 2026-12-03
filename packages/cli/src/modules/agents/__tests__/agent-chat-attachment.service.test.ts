@@ -811,6 +811,14 @@ describe('AgentChatAttachmentService', () => {
 
 			const unknown = service.getFileStore({ agentId: 'agent-1', projectId: 'project-1' }, 'nope');
 			expect(unknown.isMediaTypeSupported?.('image/png')).toBe(false);
+
+			const resolved = service.getFileStore(
+				{ agentId: 'agent-1', projectId: 'project-1' },
+				{ image: true, pdf: false, audio: true },
+			);
+			expect(resolved.isMediaTypeSupported?.('image/png')).toBe(true);
+			expect(resolved.isMediaTypeSupported?.('application/pdf')).toBe(false);
+			expect(resolved.isMediaTypeSupported?.('audio/ogg')).toBe(true);
 		});
 	});
 

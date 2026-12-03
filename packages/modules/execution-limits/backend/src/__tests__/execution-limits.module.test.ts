@@ -16,7 +16,7 @@ import { ExecutionLimitUsage } from '../execution-limit-usage.entity';
 import { ExecutionLimitUsagePruningTask } from '../execution-limit-usage-pruning.task';
 import { ExecutionUsageCache } from '../execution-usage-cache';
 import { ExecutionLimitsModule } from '../execution-limits.module';
-import { ExecutionLimitsService } from '../execution-limits.service';
+import { ExecutionLimitAssignmentService } from '../execution-limit-assignment.service';
 import { ExecutionLimitsSnapshot } from '../execution-limits-snapshot';
 import { ProjectExecutionLimit } from '../project-execution-limit.entity';
 
@@ -83,24 +83,24 @@ describe('ExecutionLimitsModule', () => {
 	};
 
 	it.each([false, true])(
-		'registers both project hooks in one provider at boot when licensed is %s',
+		'registers the project hooks at boot when licensed is %s',
 		async (licensed) => {
 			licenseState.isExecutionLimitsLicensed.mockReturnValue(licensed);
 
 			await new ExecutionLimitsModule().init();
 
-			expect(Object.keys(registeredProvider()).sort()).toEqual([
-				'afterTeamProjectCreated',
+			expect(Object.keys(registeredProvider())).toEqual([
 				'beforeProjectDeleted',
+				'afterTeamProjectCreated',
 			]);
 		},
 	);
 
 	describe('project created hook', () => {
-		let service: ReturnType<typeof mockInstance<ExecutionLimitsService>>;
+		let service: ReturnType<typeof mockInstance<ExecutionLimitAssignmentService>>;
 
 		beforeEach(() => {
-			service = mockInstance(ExecutionLimitsService);
+			service = mockInstance(ExecutionLimitAssignmentService);
 		});
 
 		it('does not call the service when unlicensed at the call', async () => {
@@ -112,7 +112,7 @@ describe('ExecutionLimitsModule', () => {
 			expect(service.assignNewProjectsPolicyTo).not.toHaveBeenCalled();
 		});
 
-		it('assigns the policy of the new projects group when licensed at the call', async () => {
+		it('assigns the policy of the newProjects scope when licensed at the call', async () => {
 			licenseState.isExecutionLimitsLicensed.mockReturnValue(true);
 			await new ExecutionLimitsModule().init();
 
@@ -134,7 +134,7 @@ describe('ExecutionLimitsModule', () => {
 
 	it('records the policy of a deleted project also when unlicensed', async () => {
 		licenseState.isExecutionLimitsLicensed.mockReturnValue(false);
-		const service = mockInstance(ExecutionLimitsService);
+		const service = mockInstance(ExecutionLimitAssignmentService);
 		const announce = async () => {};
 		service.recordPolicyOfDeletedProject.mockResolvedValue(announce);
 		await new ExecutionLimitsModule().init();

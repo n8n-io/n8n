@@ -58,6 +58,10 @@ export class LeaseClaimer implements LeaseSessionListener {
 		this.schedulePoll();
 	}
 
+	onSessionLost(_sessionId: string): void {
+		for (const lease of this.heldLeasesByKey.values()) lease.abort('lost');
+	}
+
 	async stop(): Promise<void> {
 		this.stopped = true;
 		clearTimeout(this.pollTimer);

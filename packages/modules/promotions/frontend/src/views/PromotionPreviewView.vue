@@ -8,13 +8,13 @@ import {
 	N8nHeading,
 	N8nIcon,
 	N8nLink,
-	N8nLoading,
 	N8nResizeWrapper,
 	N8nTabs,
 	N8nText,
 	N8nTooltip,
 	useResizablePanel,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { useI18n } from '@n8n/i18n';

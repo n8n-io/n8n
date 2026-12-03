@@ -189,6 +189,7 @@ onMounted(() => {
 <template>
 	<N8nSettingsLayout
 		show-back
+		full-width
 		:back-label="back.label"
 		:class="$style.layout"
 		data-test-id="instance-policy-view"
@@ -242,14 +243,8 @@ onMounted(() => {
 <style lang="scss" module>
 @use '../settings-subpage';
 
-/* Doubled to win over the layout's own rules: the policy table needs the full page width, and the
-   design keeps the tabs close to the header. */
 .layout.layout {
-	--settings-content--max-width: none;
-
-	:global(header) + * {
-		margin-block-start: var(--spacing--lg);
-	}
+	@include settings-subpage.full-width;
 }
 
 .layout {

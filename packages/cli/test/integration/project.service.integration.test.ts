@@ -8,7 +8,11 @@ import {
 	testDb,
 	testModules,
 } from '@n8n/backend-test-utils';
-import { ExecutionLimitsService } from '@n8n/backend-module-execution-limits';
+import {
+	ExecutionLimitAssignmentService,
+	ExecutionLimitPolicyService,
+	ExecutionLimitsService,
+} from '@n8n/backend-module-execution-limits';
 import { EventService } from '@n8n/backend-services';
 import {
 	ProjectRelationRepository,
@@ -71,7 +75,8 @@ describe('ProjectService', () => {
 
 	describe('execution limit policies', () => {
 		const changes: unknown[] = [];
-		let executionLimitsService: ExecutionLimitsService;
+		let policyService: ExecutionLimitPolicyService;
+		let assignmentService: ExecutionLimitAssignmentService;
 		let owner: User;
 
 		const assignmentsOf = async (projectId: string) =>
@@ -82,7 +87,8 @@ describe('ProjectService', () => {
 			).map((row) => (row as { policyId: string }).policyId);
 
 		beforeAll(() => {
-			executionLimitsService = Container.get(ExecutionLimitsService);
+			policyService = Container.get(ExecutionLimitPolicyService);
+			assignmentService = Container.get(ExecutionLimitAssignmentService);
 			Container.get(EventService).on('execution-limit-updated', (event) => changes.push(event));
 		});
 
@@ -92,17 +98,19 @@ describe('ProjectService', () => {
 		});
 
 		it('gives a new team project the policy of the newProjects scope', async () => {
-			const policy = await executionLimitsService.createPolicy(
+			const policy = await policyService.createPolicy(
 				{ name: 'New projects', periodUnit: 'month', maxExecutions: 50 },
 				owner.id,
 			);
-			await executionLimitsService.assignPolicyToScope(policy.id, 'newProjects', owner.id);
+			await assignmentService.assignPolicyToScope(policy.id, 'newProjects', owner.id);
 			changes.length = 0;
 
 			const project = await projectService.createTeamProject(owner, { name: 'Team' });
 
 			expect(await assignmentsOf(project.id)).toEqual([policy.id]);
-			expect(executionLimitsService.getApplicableLimits(project.id)?.projectMaxExecutions).toBe(50);
+			expect(
+				Container.get(ExecutionLimitsService).getApplicableLimits(project.id)?.projectMaxExecutions,
+			).toBe(50);
 			expect(changes).toEqual([]);
 		});
 
@@ -113,20 +121,21 @@ describe('ProjectService', () => {
 			expect(changes).toEqual([]);
 		});
 
-		it('deletes the own limits of a project when the project is deleted', async () => {
-			const project = await createTeamProject('Own limits', owner);
-			const own = await executionLimitsService.setOwnProjectLimits(
+		it('deletes the project-specific limits of a project when the project is deleted', async () => {
+			const project = await createTeamProject('Project-specific limits', owner);
+			await assignmentService.setProjectSpecificLimits(
 				project.id,
 				{ periodUnit: 'week', maxExecutions: 10 },
 				owner.id,
 			);
+			const [own] = await assignmentsOf(project.id);
 
 			await projectService.deleteProject(owner, project.id);
 
 			expect(
 				await Container.get(DataSource)
 					.getRepository('ExecutionLimitPolicy')
-					.findOneBy({ id: own.id }),
+					.findOneBy({ id: own }),
 			).toBeNull();
 		});
 
@@ -136,11 +145,11 @@ describe('ProjectService', () => {
 
 			beforeEach(async () => {
 				project = await createTeamProject('Limited', owner);
-				({ id: policyId } = await executionLimitsService.createPolicy(
+				({ id: policyId } = await policyService.createPolicy(
 					{ name: 'Limited', periodUnit: 'month', maxExecutions: 10 },
 					owner.id,
 				));
-				await executionLimitsService.assignPolicyToProjects(policyId, [project.id], owner.id);
+				await assignmentService.assignPolicyToProjects(policyId, [project.id], owner.id);
 				changes.length = 0;
 			});
 
