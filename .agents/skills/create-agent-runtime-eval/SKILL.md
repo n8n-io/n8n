@@ -171,8 +171,6 @@ direct run uses the Agent as seeded, so you set nothing to keep its memory.
 - **To test without memory**, use an override:
   `"configOverrides": { "memory": { "enabled": false } }`. The results record
   it as memory off.
-- `agentRun.keepMemory` was removed. The harness ignores it and warns. Do not
-  write it.
 - **Variants** use `agentRun.configOverrides`, a deep merge onto the seeded
   config. It can't set credentials or models (see
   [building.md](building.md#5-agentrun)). A variant is a second case with the same seed and a different
@@ -311,7 +309,7 @@ this skill, in the same branch.
 - The rewrite passed the leak check and keeps the structure.
 - Data Table rows are synthetic. No row came from a trace.
 - Every scenario has 1 or more expectations, and each one grades the Agent.
-- No case sets `keepMemory`. Episodic cases use 2 `sessions`.
+- Episodic cases use 2 `sessions`.
 - `containsUserData` was cleared after the leak check passed.
 - It ran locally, then remotely on a pinned image. Each red is fixed or kept
   as a finding.
