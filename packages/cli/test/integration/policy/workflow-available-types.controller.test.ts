@@ -160,8 +160,11 @@ describe.each(ROUTES)('GET /workflows/:workflowId/$path', ({ kind, path, policyP
 		expect(response.statusCode).toBe(403);
 	});
 
-	test('answers 404 for a workflow that does not exist', async () => {
-		const response = await testServer.authAgentFor(projectEditor).get(route('does-not-exist'));
+	test.each([
+		['a project member', () => projectEditor],
+		['the owner', () => owner],
+	])('answers 404 to %s for a workflow that does not exist', async (_label, user) => {
+		const response = await testServer.authAgentFor(user()).get(route('does-not-exist'));
 
 		expect(response.statusCode).toBe(404);
 	});

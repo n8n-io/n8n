@@ -24,7 +24,7 @@ export function useTypeAvailability(
 	const store = useTypeAvailabilityPoliciesStore();
 
 	watch(
-		() => [toValue(projectId), toValue(workflowId)] as const,
+		[() => toValue(projectId), () => toValue(workflowId)],
 		([id, workflow], _previous, onCleanup) => {
 			if (!id) return;
 			if (!workflow) {

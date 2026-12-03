@@ -46,6 +46,18 @@ describe('useTypeAvailability', () => {
 			expect(fetchForProject).toHaveBeenLastCalledWith('project-b');
 		});
 
+		it('does not refetch when a getter reruns with the same project', async () => {
+			const store = useTypeAvailabilityPoliciesStore();
+			const fetchForProject = vi.spyOn(store, 'fetchForProject').mockResolvedValue(undefined);
+			const route = ref({ projectId: 'project-a', query: 'a' });
+
+			useTypeAvailability(() => route.value.projectId);
+			route.value = { projectId: 'project-a', query: 'b' };
+			await nextTick();
+
+			expect(fetchForProject).toHaveBeenCalledTimes(1);
+		});
+
 		it('passes the workflow id and refetches when only the workflow changes', async () => {
 			const store = useTypeAvailabilityPoliciesStore();
 			const fetchForProject = vi.spyOn(store, 'fetchForProject').mockResolvedValue(undefined);

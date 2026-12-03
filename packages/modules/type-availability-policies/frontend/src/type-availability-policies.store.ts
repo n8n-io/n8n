@@ -50,11 +50,9 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 		let latestRequest = 0;
 		let pendingLoad: Promise<void> | null = null;
 		/**
-		 * The workflow to read each project's policy through. A user the workflow is shared with may
-		 * have no role in its home project, so the project routes refuse them. Kept per project so
-		 * that a later load of the project, such as a restore after a credential modal, reads it the
-		 * same way. The surface that sets an entry removes it with `forgetWorkflow`, because the
-		 * workflow can be deleted or moved after it closes.
+		 * Kept per project so that a later load without a workflow, such as the restore after a
+		 * credential modal, uses the same route. Removed by `forgetWorkflow`, because the workflow
+		 * can be deleted or moved after its surface closes.
 		 */
 		const workflowByProject = new Map<string, string>();
 

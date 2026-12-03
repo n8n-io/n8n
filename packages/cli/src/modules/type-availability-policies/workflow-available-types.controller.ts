@@ -1,6 +1,8 @@
 import type { AvailableCredentialTypesResponse, AvailableTypesResponse } from '@n8n/api-types';
 import { LICENSE_FEATURES } from '@n8n/constants';
+import { isEntityNotFoundError, type Project } from '@n8n/db';
 import { Get, Licensed, Param, ProjectScope, RestController } from '@n8n/decorators';
+import { NotFoundError } from '@n8n/errors';
 import type { Request, Response } from 'express';
 
 import { CredentialTypes } from '@/credential-types';
@@ -36,7 +38,7 @@ export class WorkflowAvailableTypesController {
 		_res: Response,
 		@Param('workflowId') workflowId: string,
 	): Promise<AvailableTypesResponse> {
-		const project = await this.ownershipService.getWorkflowProjectCached(workflowId);
+		const project = await this.getHomeProject(workflowId);
 		const typeNames = Object.keys(this.nodeTypes.getKnownTypes());
 
 		const verdicts = await this.service.evaluateComposedTypes(
@@ -56,7 +58,7 @@ export class WorkflowAvailableTypesController {
 		_res: Response,
 		@Param('workflowId') workflowId: string,
 	): Promise<AvailableCredentialTypesResponse> {
-		const project = await this.ownershipService.getWorkflowProjectCached(workflowId);
+		const project = await this.getHomeProject(workflowId);
 		const typeNames = Object.keys(this.credentialTypes.getKnownTypes());
 
 		const verdicts = await this.service.evaluateComposedTypes(
@@ -66,5 +68,17 @@ export class WorkflowAvailableTypesController {
 		);
 
 		return verdicts.map(toAvailabilityEntry);
+	}
+
+	/** A user with a global scope passes the access check before the workflow lookup. */
+	private async getHomeProject(workflowId: string): Promise<Project> {
+		try {
+			return await this.ownershipService.getWorkflowProjectCached(workflowId);
+		} catch (error) {
+			if (isEntityNotFoundError(error)) {
+				throw new NotFoundError(`Workflow with ID "${workflowId}" not found.`);
+			}
+			throw error;
+		}
 	}
 }
