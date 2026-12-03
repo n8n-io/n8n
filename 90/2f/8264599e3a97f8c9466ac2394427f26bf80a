@@ -1,0 +1,13 @@
+packages/cli/src/__tests__/credential-types.test.ts
+  ai_agent 2,142-227
+packages/cli/src/credentials-helper.ts
+  ai_agent 398
+packages/cli/src/credential-types.ts
+  ai_agent 2-4,21-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "902f8264599e3a97f8c9466ac2394427f26bf80a",
+  "prompts": {}
+}

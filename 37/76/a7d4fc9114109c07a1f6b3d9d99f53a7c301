@@ -1,0 +1,46 @@
+packages/modules/promotions/frontend/src/promotionOperation.test.ts
+  s_4a494bfdece475::t_ad0c05d17b2403 49
+  s_4a494bfdece475::t_d149fc71c49b20 5,10,13-14,22,227-230,237-248,250-256,263-265,291-300,302-308,310-311
+packages/modules/promotions/frontend/src/composables/usePromotionPreviewLabels.ts
+  s_4a494bfdece475::t_728b4e1abccc92 112,119,123,125-126,141
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.test.ts
+  s_4a494bfdece475::t_d149fc71c49b20 2284-2285,2291,2293
+  s_4a494bfdece475::t_ad0c05d17b2403 157
+  s_4a494bfdece475::t_84584c5b1b840d 22-23,29,39,42-43,193-205,1619-1639,1641-1750,1767,1785-1787,1788,1790-1792,1793,1795-1797,1798-1804,2087-2088,2095-2096,2099,2106-2129,2212-2224,2226-2256,2258-2260,2263-2268,2270-2283,2286-2290,2292,2294-2308,2310-2315,2407-2416,2418,2420-2421,2446,2448-2450,2452-2455,2458
+  s_4a494bfdece475::t_69c7ccb95cedb1 2419,2422,2439-2445,2447,2451,2456,2459
+packages/modules/promotions/frontend/src/promotionOperation.ts
+  s_4a494bfdece475::t_321ff81f26c75d 200
+  s_4a494bfdece475::t_599a68e44a6316 4,50-52,54-61,127,135,162,183,268,270-272,274-280
+  s_4a494bfdece475::t_d3a172eca4eed2 281
+packages/modules/promotions/frontend/src/__tests__/missingDependencies.fixtures.ts
+  s_4a494bfdece475::t_ad0c05d17b2403 7,80-120,194-207
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_4a494bfdece475::t_72f269ca206c5c 12352,12356,12365,12373-12374,12378-12379,12412,12416,12421,12424,12427
+packages/modules/promotions/frontend/src/components/preview/PromotionResourceTree.vue
+  s_4a494bfdece475::t_3a5a2a071df325 36-39
+packages/modules/promotions/frontend/src/components/preview/PromotionBlockers.vue
+  s_4a494bfdece475::t_3a5a2a071df325 7,19,42-44,46,279-286,299,304-305,321,332,333,342-345,347-349,358-359,376-377,441-443,450-451,457-462
+  s_4a494bfdece475::t_72f269ca206c5c 130
+  s_4a494bfdece475::t_05ec0e03900784 366-368,370
+  s_4a494bfdece475::t_6e24f545e0a1ca 375
+packages/modules/promotions/frontend/src/__tests__/bindings.fixtures.ts
+  s_4a494bfdece475::t_ad0c05d17b2403 69
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.vue
+  s_4a494bfdece475::t_529d4dd3ffe559 44,121-122,388,392
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3776a7d4fc9114109c07a1f6b3d9d99f53a7c301",
+  "prompts": {},
+  "sessions": {
+    "s_4a494bfdece475": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "64240406-7a90-4cf7-9a1d-31fa1cac357e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}
