@@ -18,7 +18,8 @@ concurrency:
   group: >-
     pr-quality-${{ github.event_name == 'issue_comment' && github.run_id ||
       ((github.event.action == 'labeled' || github.event.action == 'unlabeled') &&
-        github.event.label.name != 'Do Not Merge') && github.run_id ||
+        github.event.label.name != 'Do Not Merge' &&
+        github.event.label.name != 'n8n-node-break-override') && github.run_id ||
       github.event.pull_request.number || github.event.merge_group.head_sha || github.ref }}
   cancel-in-progress: true
 
@@ -93,7 +94,8 @@ jobs:
       needs.pr-policy.outputs.skip-ci != 'true' &&
       ((github.event_name == 'pull_request' &&
         ((github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
-         github.event.label.name == 'Do Not Merge')) ||
+         github.event.label.name == 'Do Not Merge' ||
+         github.event.label.name == 'n8n-node-break-override')) ||
        github.event_name == 'merge_group')
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -101,6 +103,7 @@ jobs:
       contents: read
     outputs:
       janitor: ${{ fromJSON(steps.filter.outputs.results).janitor == true }}
+      n8n-node: ${{ fromJSON(steps.filter.outputs.results)['n8n-node'] == true }}
       changed-files: ${{ steps.filter.outputs.changed-files }}
       added-files: ${{ steps.filter.outputs.added-files }}
     steps:
@@ -115,6 +118,11 @@ jobs:
             janitor:
               packages/quality/testing/playwright/**
               packages/quality/testing/janitor/**
+            n8n-node:
+              packages/cli/src/public-api/v1/**
+              packages/nodes-base/nodes/N8n/**
+              packages/@n8n/n8n-node-codegen/**
+              .github/workflows/ci-pr-quality.yml
 
   check-static-analysis:
     name: Static Analysis
@@ -124,13 +132,14 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
         uses: ./.github/actions/setup-nodejs
         with:
-          build-command: pnpm turbo run build --filter=@n8n/code-health --filter=@n8n/playwright-janitor
+          build-command: pnpm turbo run build --filter=@n8n/code-health --filter=@n8n/playwright-janitor${{ github.event_name == 'pull_request' && needs.changes.outputs.n8n-node == 'true' && ' --filter=@n8n/n8n-node-codegen...' || '' }}
 
       # `github.base_ref` is empty on merge_group events.
       - name: Resolve base branch
@@ -155,6 +164,22 @@ jobs:
       - name: Run janitor
         if: ${{ !cancelled() && needs.changes.outputs.janitor == 'true' }}
         run: pnpm --filter=n8n-playwright janitor
+
+      - name: Check the n8n node against the base branch
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.n8n-node == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          OVERRIDE_LABEL: n8n-node-break-override
+          NODE_FILE: packages/nodes-base/nodes/N8n/v2/generated/properties.generated.ts
+        run: |
+          if gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json labels --jq '.labels[].name' | grep -qxF "$OVERRIDE_LABEL"; then
+            echo "::notice::The $OVERRIDE_LABEL label allows breaking changes in the n8n node."
+            exit 0
+          fi
+          git fetch --no-tags --depth=2 origin "$GITHUB_SHA"
+          git show "HEAD^1:$NODE_FILE" > "$RUNNER_TEMP/n8n-node-base.ts"
+          pnpm --filter @n8n/n8n-node-codegen generate --check --base "$RUNNER_TEMP/n8n-node-base.ts"
 
   check-knip:
     name: Unused Dependencies

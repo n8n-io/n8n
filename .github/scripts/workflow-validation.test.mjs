@@ -561,40 +561,6 @@ describe('release SBOM validation in PR CI', () => {
 	});
 });
 
-describe('n8n node check in PR CI', () => {
-	const workflow = workflowFile('ci-pull-requests.yml');
-	const patterns = parsePolicyConfig(
-		readFileSync(new URL('../ci-filters/pull-requests.yml', import.meta.url), 'utf8'),
-	).filters.get('n8n-node')?.paths;
-
-	it('runs when the public API, the n8n node, the generator, or the lockfile changes', () => {
-		assert.ok(patterns, 'PR CI has no n8n node path filter');
-		for (const file of [
-			'packages/cli/src/public-api/v1/openapi.decorator-routes.generated.yml',
-			'packages/cli/src/public-api/v1/openapi.yml',
-			'packages/nodes-base/nodes/N8n/v2/overrides.ts',
-			'packages/nodes-base/nodes/N8n/shared/WorkflowLocator.ts',
-			'packages/@n8n/n8n-node-codegen/src/cli.ts',
-			'pnpm-lock.yaml',
-			'.github/workflows/ci-pull-requests.yml',
-		]) {
-			assert.equal(evaluateFilter([file], patterns), true, file);
-		}
-		for (const file of [
-			'packages/cli/src/index.ts',
-			'packages/nodes-base/nodes/Slack/Slack.node.ts',
-			'packages/@n8n/api-types/src/index.ts',
-		]) {
-			assert.equal(evaluateFilter([file], patterns), false, file);
-		}
-	});
-
-	it('is a required check', () => {
-		assert.ok(workflow.jobs['required-checks'].needs.includes('n8n-node'));
-		assert.equal(workflow.jobs['n8n-node']['continue-on-error'] ?? false, false);
-	});
-});
-
 describe('release PR verification gate', () => {
 	const workflow = workflowFile('release-create-pr.yml');
 

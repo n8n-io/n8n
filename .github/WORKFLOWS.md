@@ -330,7 +330,7 @@ the comment does not send a new notification.
 Expensive PR quality checks skip unrelated label events, including `cla-signed`.
 The `Do Not Merge` guard and required validation still run on these events, and
 validation fails if a skipped check already failed on the head commit.
-A `Do Not Merge` label change runs the full quality gate. Relevant PR events share a
+A `Do Not Merge` or `n8n-node-break-override` label change runs the full quality gate. Relevant PR events share a
 concurrency group for the PR. A newer event cancels the active run. Unrelated
 labels and issue comments use separate groups, so they cannot cancel that run.
 Reviewer assignment also skips unrelated label events before it starts a runner.
@@ -340,6 +340,7 @@ Unrelated labels cannot replace a pending preview operation.
 | Label                            | Workflow                         | Effect                                                                       |
 |----------------------------------|----------------------------------|------------------------------------------------------------------------------|
 | `Do Not Merge`                   | `ci-pr-quality.yml`              | Re-runs the quality gate when the label is added or removed                  |
+| `n8n-node-break-override`        | `ci-pr-quality.yml`              | Re-runs the quality gate. Static Analysis then accepts n8n node changes that break saved workflows |
 | `Auto-assign reviewers`          | `ci-owners-assign-reviewers.yml` | Requests review from the teams that own the changed files                    |
 | `Auto-assign required reviewers` | `ci-owners-assign-reviewers.yml` | Requests review from the teams whose required or involved OWNERS rules match |
 | `codespace-preview`              | `util-codespace-preview.yml`     | Runs the PR in a Codespace, comments the URL                                 |
@@ -970,7 +971,6 @@ Scripts in `.github/scripts/`:
 | `quality/check-cubic-config.mjs` | Validate `cubic.yaml` against the vendored cubic schema; enforce its silent agent/character limits. `--refresh` re-pulls the schema | `test-workflow-scripts-reusable.yml`, `util-refresh-cubic-schema.yml` |
 | `quality/preserve-skipped-checks.mjs` | Fail required PR quality validation on unrelated label events if a skipped quality check already failed on the head commit | `ci-pr-quality.yml` |
 | `glob.mjs`              | Builtin-only glob matcher for changed-file paths (`**`, `*`, dot segments) | `quality/check-pr-size.mjs` |
-| `quality/check-n8n-node.mjs` | Report the n8n node check in a PR comment. Fail the `n8n node` job when the node is out of date, or on changes that break saved workflows unless a maintainer commented `/n8n-node-break-override` | `ci-pull-requests.yml` |
 | `probe-registry.mjs`    | Registry path throughput probe (temporary) | `util-probe-registry.yml` |
 | `cancel-destroyed-merge-group.mjs` | Cancel active `merge_group` runs when GitHub invalidates or dequeues a merge group | `util-cancel-destroyed-merge-group.yml` |
 

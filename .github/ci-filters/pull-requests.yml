@@ -204,16 +204,6 @@ filters:
       - .github/workflows/ci-pull-requests.yml
       - .github/workflows/sbom-validation-callable.yml
 
-  n8n-node:
-    on: [pull_request, merge_group]
-    forks: true
-    paths:
-      - packages/cli/src/public-api/**
-      - packages/nodes-base/nodes/N8n/**
-      - packages/@n8n/n8n-node-codegen/**
-      - pnpm-lock.yaml
-      - .github/workflows/ci-pull-requests.yml
-
   # --- PR-only checks (inherit on: [pull_request] from defaults) ---
 
   e2e:
