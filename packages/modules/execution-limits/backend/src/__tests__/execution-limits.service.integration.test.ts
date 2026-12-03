@@ -17,7 +17,12 @@ import { ExecutionLimitsService } from '../execution-limits.service';
 import { ExecutionLimitsSnapshot } from '../execution-limits-snapshot';
 import { periodRange, toUtcDay } from '../execution-usage-period';
 import { ExecutionUsageService } from '../execution-usage.service';
-import { assignPolicyToProject, assignPolicyToScope, insertPolicy } from './policy-rows';
+import {
+	assignPolicyToProject,
+	assignPolicyToScope,
+	insertPolicy,
+	scopePolicyIds,
+} from './policy-rows';
 
 const USER_ID = '0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e11';
 const UNKNOWN_POLICY_ID = '0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e12';
@@ -376,6 +381,23 @@ describe('ExecutionLimitsService', () => {
 
 				expect((await policyRows()).map(({ name }) => name)).toEqual(['Equal']);
 			});
+
+			it('compares the maximum with the instance limit only when the period fits in it', async () => {
+				await service.updateSettings({ instanceMaxExecutions: 100 }, USER_ID);
+				const create = async (name: string, periodUnit: 'day' | 'week') =>
+					await service.createPolicy({ name, periodUnit, maxExecutions: 101 }, USER_ID);
+
+				await expect(create('Daily', 'day')).rejects.toThrow(BadRequestError);
+				await expect(create('Weekly', 'week')).resolves.toMatchObject({ name: 'Weekly' });
+
+				await service.updateSettings({ periodUnit: 'day' }, USER_ID);
+				await expect(
+					service.createPolicy(
+						{ name: 'Monthly', periodUnit: 'month', maxExecutions: 1000 },
+						USER_ID,
+					),
+				).resolves.toMatchObject({ name: 'Monthly' });
+			});
 		});
 
 		describe('updatePolicy', () => {
@@ -426,6 +448,17 @@ describe('ExecutionLimitsService', () => {
 				).rejects.toThrow(BadRequestError);
 
 				expect((await repository().findPolicy(policyId, {}))?.maxExecutions).toBe(10);
+			});
+
+			it('rejects a period change that puts the maximum above the instance limit', async () => {
+				const policyId = await insertPolicy({ periodUnit: 'week', maxExecutions: 500 });
+				await service.updateSettings({ instanceMaxExecutions: 100 }, USER_ID);
+
+				await expect(
+					service.updatePolicy(policyId, { periodUnit: 'day' }, USER_ID),
+				).rejects.toThrow(BadRequestError);
+
+				expect((await repository().findPolicy(policyId, {}))?.periodUnit).toBe('week');
 			});
 
 			it('allows a rename when the maximum is already above a lowered instance limit', async () => {
@@ -562,7 +595,7 @@ describe('ExecutionLimitsService', () => {
 
 				expect(await policyRows()).toEqual([]);
 				expect(await repository().findProjectPolicies({})).toEqual([]);
-				expect(await repository().findScopePolicyId('newProjects', {})).toBeNull();
+				expect(await scopePolicyIds('newProjects')).toEqual([]);
 				expect(service.getApplicableLimits(project.id)?.projectMaxExecutions).toBeNull();
 			});
 
@@ -634,6 +667,20 @@ describe('ExecutionLimitsService', () => {
 
 			expect(await policyIdsOf(project.id)).toEqual([applied]);
 		});
+
+		it.skipIf(process.env.DB_TYPE !== 'postgresdb')(
+			'assigns and unassigns a policy given by an id in upper case on Postgres',
+			async () => {
+				const project = await createTeamProject();
+				const policyId = await insertPolicy();
+
+				await service.assignPolicyToProjects(policyId.toUpperCase(), [project.id], USER_ID);
+				expect(await policyIdsOf(project.id)).toEqual([policyId]);
+
+				await service.unassignPolicyFromProjects(policyId.toUpperCase(), [project.id], USER_ID);
+				expect(await policyIdsOf(project.id)).toEqual([]);
+			},
+		);
 
 		it('rejects an unknown project and assigns the policy to no project', async () => {
 			const project = await createTeamProject();
@@ -848,9 +895,9 @@ describe('ExecutionLimitsService', () => {
 			const projects = Container.get(ProjectRepository);
 			const personal = await projects.save(projects.create({ name: 'Personal', type: 'personal' }));
 
-			await expect(service.setOwnProjectLimits(team.id, limits, USER_ID)).rejects.toThrow(
-				BadRequestError,
-			);
+			await expect(
+				service.setOwnProjectLimits(team.id, { ...limits, periodUnit: 'month' }, USER_ID),
+			).rejects.toThrow(BadRequestError);
 			await expect(
 				service.setOwnProjectLimits(personal.id, { ...limits, maxExecutions: 5 }, USER_ID),
 			).rejects.toThrow(BadRequestError);
@@ -861,17 +908,19 @@ describe('ExecutionLimitsService', () => {
 			expect(await policyRows()).toEqual([]);
 		});
 
-		it('allows a period change when the own maximum is already above a lowered instance limit', async () => {
+		it('keeps own limits above a lowered instance limit and checks each change', async () => {
 			const project = await createTeamProject();
-			const own = await service.setOwnProjectLimits(project.id, limits, USER_ID);
+			const monthly = { periodUnit: 'month' as const, maxExecutions: 20 };
+			const own = await service.setOwnProjectLimits(project.id, monthly, USER_ID);
 			await service.updateSettings({ instanceMaxExecutions: 10 }, USER_ID);
 
+			await expect(service.setOwnProjectLimits(project.id, monthly, USER_ID)).resolves.toEqual(own);
 			await expect(
-				service.setOwnProjectLimits(project.id, { ...limits, periodUnit: 'day' }, USER_ID),
-			).resolves.toEqual({ ...own, periodUnit: 'day' });
-			await expect(
-				service.setOwnProjectLimits(project.id, { ...limits, maxExecutions: 21 }, USER_ID),
+				service.setOwnProjectLimits(project.id, { ...monthly, periodUnit: 'day' }, USER_ID),
 			).rejects.toThrow(BadRequestError);
+			await expect(
+				service.setOwnProjectLimits(project.id, { ...monthly, periodUnit: 'week' }, USER_ID),
+			).resolves.toEqual({ ...own, periodUnit: 'week' });
 		});
 
 		describe('a project with own limits and a named policy', () => {
@@ -928,17 +977,17 @@ describe('ExecutionLimitsService', () => {
 	});
 
 	describe('scope assignments', () => {
-		const scopePolicy = async () => await repository().findScopePolicyId('newProjects', {});
+		const scopePolicy = async () => await scopePolicyIds('newProjects');
 
 		it('assigns a policy, replaces it with another and removes it', async () => {
 			const [first, second] = [await insertPolicy(), await insertPolicy()];
 
 			await service.assignPolicyToScope(first, 'newProjects', USER_ID);
-			expect(await scopePolicy()).toBe(first);
+			expect(await scopePolicy()).toEqual([first]);
 			await service.assignPolicyToScope(second, 'newProjects', USER_ID);
-			expect(await scopePolicy()).toBe(second);
+			expect(await scopePolicy()).toEqual([second]);
 			await service.unassignPolicyFromScope('newProjects', USER_ID);
-			expect(await scopePolicy()).toBeNull();
+			expect(await scopePolicy()).toEqual([]);
 		});
 
 		it('rejects a policy that does not exist', async () => {

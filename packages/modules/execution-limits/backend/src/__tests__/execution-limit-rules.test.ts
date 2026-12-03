@@ -31,14 +31,25 @@ describe('isDefaultProjectLimitAboveInstanceLimit', () => {
 
 describe('isAboveInstanceLimit', () => {
 	it.each([
-		[101, 100, true],
-		[100, 100, false],
-		[null, 100, false],
-		[101, null, false],
-	])(
-		'with maximum %s and instance limit %s returns %s',
-		(maxExecutions, instanceLimit, expected) => {
-			expect(isAboveInstanceLimit(maxExecutions, instanceLimit)).toBe(expected);
+		[101, 'month', 100, 'month', true],
+		[100, 'month', 100, 'month', false],
+		[null, 'month', 100, 'month', false],
+		[101, 'month', null, 'month', false],
+		[101, 'day', 100, 'week', true],
+		[101, 'day', 100, 'month', true],
+		[101, 'week', 100, 'month', false],
+		[101, 'month', 100, 'day', false],
+		[101, 'week', 100, 'day', false],
+	] as const)(
+		'with %s each %s and an instance limit of %s each %s returns %s',
+		(maxExecutions, periodUnit, instanceMaxExecutions, instancePeriodUnit, expected) => {
+			const settings = {
+				periodUnit: instancePeriodUnit,
+				instanceMaxExecutions,
+				defaultProjectMaxExecutions: null,
+			};
+
+			expect(isAboveInstanceLimit({ periodUnit, maxExecutions }, settings)).toBe(expected);
 		},
 	);
 });

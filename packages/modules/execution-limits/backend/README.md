@@ -48,16 +48,17 @@ that policy. If a project has several policies, the lowest maximum applies. The 
 limit and its period are in the `features.executionLimits` settings row.
 
 Write policies and assignments through `ExecutionLimitsService` only. Each write locks the
-settings row and reloads the limits in memory. The audit table does not record policy
-writes yet, so these writes add no audit row and emit no event.
+settings row. Policy writes add no audit row and emit no event, on purpose: a follow-up
+change adds their audit. Each policy write still reloads the limits in memory.
 
 - A project and a scope have one policy. An assignment replaces the policy that is there.
 - Unassigning a named policy from a project leaves a different policy or own limits in place.
 - Own limits and a named policy replace each other. When a project loses its own limits,
   the service deletes that policy, so no policy with no name stays without its project.
 - Only a team project can get a policy. A personal project is rejected.
-- A `null` maximum is no limit. A maximum cannot be above the instance limit. A lower
-  instance limit is accepted later, and the policy stays as it is.
+- A `null` maximum is no limit. A new or changed limit cannot be above the instance limit
+  when its period fits in the instance period: the same period, or a day. A week does not
+  fit in a month. A lower instance limit is accepted later, and the policy stays as it is.
 - A new team project gets the policy of the `newProjects` scope. A change of that scope
   does not change existing projects.
 - The settings still store `defaultProjectMaxExecutions`, but a new project does not get it.

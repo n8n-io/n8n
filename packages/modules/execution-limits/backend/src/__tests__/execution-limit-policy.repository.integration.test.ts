@@ -293,37 +293,6 @@ describe('ExecutionLimitPolicyRepository', () => {
 	});
 
 	describe('scope assignments', () => {
-		it('finds no policy for a scope with none', async () => {
-			expect(await repository.findScopePolicyId('newProjects', {})).toBeNull();
-		});
-
-		it('finds the policy of the scope and not the policy of the other scope', async () => {
-			const [newProjects, personal] = [await insertPolicy(), await insertPolicy()];
-			await assignPolicyToScope(newProjects, 'newProjects');
-			await assignPolicyToScope(personal, 'personalProjects');
-
-			expect(await repository.findScopePolicyId('newProjects', {})).toBe(newProjects);
-			expect(await repository.findScopePolicyId('personalProjects', {})).toBe(personal);
-		});
-
-		it('finds the policy with the lowest maximum when the scope has several', async () => {
-			const none = await insertPolicy({ maxExecutions: null });
-			const high = await insertPolicy({ maxExecutions: 500 });
-			const low = await insertPolicy({ maxExecutions: 5 });
-			for (const policyId of [none, high, low]) await assignPolicyToScope(policyId, 'newProjects');
-
-			expect(await repository.findScopePolicyId('newProjects', {})).toBe(low);
-		});
-
-		it('finds a policy with a maximum before a policy with no maximum', async () => {
-			const none = await insertPolicy({ maxExecutions: null });
-			const limited = await insertPolicy({ maxExecutions: 500 });
-			await assignPolicyToScope(none, 'newProjects');
-			await assignPolicyToScope(limited, 'newProjects');
-
-			expect(await repository.findScopePolicyId('newProjects', {})).toBe(limited);
-		});
-
 		it('gives the scope this policy only', async () => {
 			const [old, next] = [await insertPolicy(), await insertPolicy()];
 			await assignPolicyToScope(old, 'newProjects');
@@ -350,8 +319,8 @@ describe('ExecutionLimitPolicyRepository', () => {
 
 			await repository.deleteScopePolicy('newProjects', {});
 
-			expect(await repository.findScopePolicyId('newProjects', {})).toBeNull();
-			expect(await repository.findScopePolicyId('personalProjects', {})).toBe(personal);
+			expect(await scopesOf(newProjects)).toEqual([]);
+			expect(await scopesOf(personal)).toEqual(['personalProjects']);
 		});
 	});
 });

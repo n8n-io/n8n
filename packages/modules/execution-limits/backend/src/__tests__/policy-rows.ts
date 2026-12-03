@@ -34,3 +34,10 @@ export async function assignPolicyToScope(
 		.getRepository(ExecutionLimitPolicyScopeAssignment)
 		.insert({ policyId, scope });
 }
+
+export async function scopePolicyIds(scope: ExecutionLimitPolicyScope): Promise<string[]> {
+	const rows = await Container.get(DataSource)
+		.getRepository(ExecutionLimitPolicyScopeAssignment)
+		.findBy({ scope });
+	return rows.map(({ policyId }) => policyId);
+}
