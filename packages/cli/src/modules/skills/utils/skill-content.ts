@@ -84,6 +84,7 @@ export type SkillMoveOptions = {
 	movingSourceId?: string;
 	/** The name the skill has after this request, when the same request renames it. */
 	nameAfterMove?: string;
+	contentAfterMove?: Partial<Pick<AgentSkill, 'instructions' | 'references'>>;
 	/** The scope `assertCanMove` checked. The move is refused if the skill left it since. */
 	checkedSource?: SkillTarget;
 	/**
@@ -169,6 +170,7 @@ const SYNCED_SOURCE_LABELS: Record<SkillSource, string | null> = {
 	assistant: null,
 	import: null,
 	github: 'GitHub',
+	api: null,
 };
 
 /** The name of the source of a synced skill. Undefined for a skill that n8n owns. */

@@ -82,6 +82,7 @@ export interface StoredLeaseDigest {
 }
 
 export interface LeaseRemovalResult {
+	deleted: string[];
 	marked: string[];
 	skipped: string[];
 }
@@ -161,7 +162,7 @@ export class LeaseRepository {
 		}));
 	}
 
-	/** Gives each lease to the session with its new token and attempt count, and delays its next attempt by its backoff. */
+	/** Gives each lease to the session with its new token and attempt count, and delays its next attempt by its backoff; the caller must hold the row locks from lockAndFetchClaimable in the same transaction. */
 	async assignToSession(
 		leaseKind: string,
 		leaseSessionId: string,
@@ -193,7 +194,10 @@ export class LeaseRepository {
 				});
 			// The caller holds the row locks from lockAndFetchClaimable, so the key alone selects the row.
 			this.whereKeyMatches(query, leaseKind, assignment.key);
-			await query.execute();
+			const result = await query.execute();
+			if (result.affected !== 1) {
+				throw new UnexpectedError(`Lease ${assignment.key} of kind ${leaseKind} was not assigned`);
+			}
 		}
 	}
 
@@ -413,17 +417,18 @@ export class LeaseRepository {
 		return updated;
 	}
 
-	/** Deletes the keys nobody locks and marks the held ones removed and revoked. Returns the marked keys and the keys locked in both passes. */
+	/** Deletes the keys nobody locks and marks the held ones removed and revoked. Returns the deleted keys, the marked keys and the keys locked in both passes. */
 	async removeOrMarkRemoved(
 		leaseKind: string,
 		keys: readonly string[],
 		ctx: OperationContext,
 	): Promise<LeaseRemovalResult> {
 		return await this.table.runInTransaction(ctx, async (manager) => {
-			const removal: LeaseRemovalResult = { marked: [], skipped: [] };
+			const removal: LeaseRemovalResult = { deleted: [], marked: [], skipped: [] };
 			for (let start = 0; start < keys.length; start += REMOVE_CHUNK_SIZE) {
 				const chunk = keys.slice(start, start + REMOVE_CHUNK_SIZE);
 				if (!this.isPostgres) {
+					removal.deleted.push(...(await this.selectKeys(manager, leaseKind, chunk)));
 					await manager
 						.createQueryBuilder()
 						.delete()
@@ -443,6 +448,7 @@ export class LeaseRepository {
 							keys: deletable,
 						})
 						.execute();
+					removal.deleted.push(...deletable);
 				}
 				const deleted = new Set(deletable);
 				const remaining = chunk.filter((key) => !deleted.has(key));

@@ -300,10 +300,10 @@ export class LeaseKindSync {
 			const retry: string[] = [];
 			let removed = 0;
 			if (gone.length > 0) {
-				const { marked, skipped } = await leases.removeOrMarkRemoved(kind, gone, ctx);
+				const { deleted, marked, skipped } = await leases.removeOrMarkRemoved(kind, gone, ctx);
 				retry.push(...marked, ...skipped);
 				revoked += marked.filter(revocable).length;
-				removed = gone.length - marked.length - skipped.length;
+				removed = deleted.length;
 			}
 			await kinds.releaseSyncLock(kind, roundId, ctx);
 			return { retry, rows: { inserted, revoked, removed } };

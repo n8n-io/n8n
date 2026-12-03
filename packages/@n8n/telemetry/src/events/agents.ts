@@ -1,3 +1,7 @@
+import {
+	INSTANCE_AI_AGENT_FEEDBACK_CATEGORIES,
+	INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES,
+} from '@n8n/api-types';
 import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
@@ -233,6 +237,18 @@ const n8nChatHint = z
 	.enum(['channel_chip', 'new_chat_sidebar'])
 	.describe('Which n8n Chat hint popover the event is about');
 
+const goalBasedFlagProperties = {
+	goal_based_enabled: z
+		.boolean()
+		.describe(
+			'Whether goal-based runs (plan tools) were enabled for this instance when the event fired',
+		),
+	// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+	'$feature/161_agents_goal_based_runs': z
+		.boolean()
+		.describe('PostHog feature flag state for 161_agents_goal_based_runs'),
+};
+
 const agentPublish = {
 	...agentActorIdentity,
 	...agentCapabilityProfile,
@@ -356,6 +372,30 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 					'Configured chat integrations; draft channels and n8n Chat excluded, because new agents get n8n Chat by default',
 				),
 			status: agentStatus,
+		}),
+	},
+	AGENT_SENT_FEEDBACK: {
+		name: 'Agent sent feedback',
+		description:
+			'An agent with trace collection on called send_feedback because it was not sure how to do something, a tool or n8n behaved wrong, or n8n could not do what the user needed. Not sent when the instance does not share data.',
+		properties: z.object({
+			agent_id: z.string(),
+			project_id: z.string(),
+			thread_id: z
+				.string()
+				.optional()
+				.describe('The agent session. Joins the feedback with the collected trace'),
+			run_id: z.string().optional(),
+			category: z.enum(INSTANCE_AI_AGENT_FEEDBACK_CATEGORIES),
+			severity: z
+				.enum(INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES)
+				.describe(
+					'blocked: the task could not finish. workaround: the agent continued another way',
+				),
+			summary: z
+				.string()
+				.describe('Written by the agent. Secrets and personal data are removed before sending'),
+			tool_name: z.string().optional().describe('The tool that the feedback is about'),
 		}),
 	},
 	AGENT_RAN_SKILL_WORKFLOW: {
@@ -1411,6 +1451,84 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			agent_id: z.string().optional().describe('The agent on screen; absent for new_chat_sidebar'),
 			variant: n8nChatVariant,
 			push_ref: pushRef,
+		}),
+	},
+	AGENT_SESSION_STARTED: {
+		name: 'Agent session started',
+		description:
+			'A new agent session started. Fires once per session across all channels. Excludes sub-agent sessions and the built-in n8n Assistant.',
+		properties: z.object({
+			agent_id: z.string(),
+			thread_id: z.string(),
+			user_id: z
+				.string()
+				.optional()
+				.describe(
+					'Present for sessions started by an n8n user; absent for chat integrations, workflows, and scheduled tasks without a user',
+				),
+			run_type: agentRunType,
+			source: agentRunSource,
+			...goalBasedFlagProperties,
+		}),
+	},
+	AGENT_CREATED_PLAN: {
+		name: 'Agent created plan',
+		description:
+			'An agent created a plan through create_plan. Fires once per plan. Filter is_first_plan = true (or count distinct thread_id) to count sessions that used a plan.',
+		properties: z.object({
+			agent_id: z.string(),
+			thread_id: z.string(),
+			plan_id: z.string(),
+			user_id: z
+				.string()
+				.optional()
+				.describe(
+					'Session owner when the thread belongs to an n8n user; absent for project-scoped integration threads',
+				),
+			source: agentRunSource,
+			is_first_plan: z
+				.boolean()
+				.describe(
+					'True when this is the first plan created in this session. Filter is_first_plan = true to count each goal-based session once',
+				),
+			task_count: z
+				.number()
+				.int()
+				.nonnegative()
+				.describe('Number of leaf tasks in the created plan'),
+			...goalBasedFlagProperties,
+		}),
+	},
+	USER_STOPPED_AGENT_RUN: {
+		name: 'User stopped agent run',
+		description:
+			'A user stopped a running or paused agent session, turn, or task group. Covers Stop all tasks, background task stop, foreground Stop, and Stop session.',
+		properties: z.object({
+			agent_id: z.string(),
+			thread_id: z.string(),
+			user_id: z.string(),
+			surface: z
+				.enum(['preview', 'n8n_chat', 'sessions'])
+				.describe('UI surface where the user triggered the stop'),
+			source: agentRunSource,
+			stop_kind: z
+				.enum(['stop_all_tasks', 'stop_background_tasks', 'foreground', 'session'])
+				.describe('Which stop action the user invoked'),
+			has_plan: z
+				.boolean()
+				.describe(
+					'True when this session has ever had a plan, matching the session-level goal-based run definition',
+				),
+			has_active_plan: z
+				.boolean()
+				.describe(
+					'True when this session had an open, unfinished plan when the user triggered the stop',
+				),
+			plan_id: z
+				.string()
+				.optional()
+				.describe('ID of the latest plan in this session, when has_plan is true'),
+			...goalBasedFlagProperties,
 		}),
 	},
 });

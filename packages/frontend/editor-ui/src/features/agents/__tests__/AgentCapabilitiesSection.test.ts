@@ -182,6 +182,7 @@ function makeAgent(overrides: Partial<AgentResource> = {}): AgentResource {
 		project: null,
 		resourceType: 'agent',
 		availableInMCP: false,
+		collectTraces: false,
 		isArchived: false,
 		createdAt: '2026-01-01T00:00:00.000Z',
 		updatedAt: '2026-01-01T00:00:00.000Z',
@@ -1597,6 +1598,46 @@ describe('AgentCapabilitiesSection', () => {
 			await wrapper.find('[data-testid="agent-capabilities-add-workflow"]').trigger('click');
 
 			expect(wrapper.emitted('add-tool')).toEqual([['tools'], ['workflows']]);
+		});
+	});
+
+	describe('suggested tools', () => {
+		it('shows the most used tool groups when no tool is connected', () => {
+			getNodeType.mockImplementation((name: string) => createNodeType(name, name));
+
+			const wrapper = mountSection([]);
+
+			const suggestions = wrapper.get('[data-testid="agent-capabilities-suggested-tools"]');
+			expect(suggestions.text()).toContain('n8n-nodes-base.gmail');
+			expect(suggestions.text()).toContain('n8n-nodes-base.googleSheets');
+			expect(suggestions.text()).toContain('n8n-nodes-base.notion');
+			expect(suggestions.text()).toContain('n8n-nodes-base.googleCalendar');
+		});
+
+		it('hides the suggestions when a tool is connected', () => {
+			getNodeType.mockImplementation((name: string) => createNodeType(name, name));
+
+			const wrapper = mountSection([
+				{
+					type: 'node',
+					name: 'search',
+					node: { nodeType: 'toolSearch', nodeTypeVersion: 1, nodeParameters: {} },
+				},
+			]);
+
+			expect(wrapper.find('[data-testid="agent-capabilities-suggested-tools"]').exists()).toBe(
+				false,
+			);
+		});
+
+		it('hides the suggestions until the node types load', () => {
+			getNodeType.mockReturnValue(null);
+
+			const wrapper = mountSection([]);
+
+			expect(wrapper.find('[data-testid="agent-capabilities-suggested-tools"]').exists()).toBe(
+				false,
+			);
 		});
 	});
 

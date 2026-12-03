@@ -152,6 +152,8 @@ describe('PoliciesLandingView', () => {
 		expect(await findByTestId('policies-landing-instance-counts')).toHaveTextContent(
 			'1 of 2 nodes restricted · 2 of 4 credentials restricted, 1 open to project opt-in',
 		);
+		// The counts need no catalog rows, so the request leaves them out.
+		expect(api.fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'node');
 	});
 
 	it('shows no counts when the access list fails to load', async () => {

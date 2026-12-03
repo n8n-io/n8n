@@ -163,7 +163,7 @@ export class LeaseKindRepository {
 			.execute();
 	}
 
-	/** Moves the fencing token counter up by `count`, and rejects a `count` below one. */
+	/** Moves the fencing token counter up by `count`. Call it after `lockAndFetchTokenCounter` in the same transaction, so token ranges never overlap. Rejects a `count` below one. */
 	async advanceTokenCounter(kind: string, count: number, ctx: OperationContext): Promise<void> {
 		if (!Number.isSafeInteger(count) || count < 1) {
 			throw new UnexpectedError('Token reservation must be a positive safe integer');

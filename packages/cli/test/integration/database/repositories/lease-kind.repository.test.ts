@@ -116,6 +116,22 @@ describe('LeaseKindRepository', () => {
 			expect(await readCounter()).toBe(10);
 		});
 
+		it.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1])(
+			'rejects a count of %s and leaves the counter unchanged',
+			async (count) => {
+				await repository.insertIfMissing('test-kind', {});
+				await setCounter(7);
+
+				await expect(
+					Container.get(TransactionRunner).run(
+						{},
+						async (ctx) => await repository.advanceTokenCounter('test-kind', count, ctx),
+					),
+				).rejects.toThrow(UnexpectedError);
+				expect(await readCounter()).toBe(7);
+			},
+		);
+
 		it('gives two concurrent transactions disjoint token ranges', async () => {
 			await repository.insertIfMissing('test-kind', {});
 

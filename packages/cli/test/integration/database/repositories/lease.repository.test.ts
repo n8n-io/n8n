@@ -484,6 +484,38 @@ describe('LeaseRepository', () => {
 
 			expect(await findRow('a')).toMatchObject({ leaseSessionId: null, fencingToken: 0 });
 		});
+
+		it('throws when a lease row does not exist', async () => {
+			const session = await insertSession();
+
+			await expect(
+				async () => await repository.assignToSession(kind, session, [assignment('missing')], {}),
+			).rejects.toThrow(UnexpectedError);
+		});
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'sets claim time and backoff from the statement start, not the transaction start',
+			async () => {
+				await insertLease('a');
+				const session = await insertSession();
+
+				const dbBefore = await readDbNow();
+				await Container.get(TransactionRunner).run({}, async (ctx) => {
+					await repository.lockAndFetchClaimable(filter(), 1, ctx);
+					await sleep(1500);
+					await repository.assignToSession(
+						kind,
+						session,
+						[assignment('a', { backoffSeconds: 30 })],
+						ctx,
+					);
+				});
+
+				const row = await findRow('a');
+				expect(row.claimedAt!.getTime()).toBeGreaterThanOrEqual(dbBefore + 1000);
+				expect(row.nextStartAttemptAt!.getTime()).toBeGreaterThanOrEqual(dbBefore + 1000 + 30_000);
+			},
+		);
 	});
 
 	describe('markReadyIfStillHeld', () => {
@@ -559,7 +591,7 @@ describe('LeaseRepository', () => {
 		});
 
 		it.runIf(process.env.DB_TYPE === 'postgresdb')(
-			'checks the session against the statement time, not the transaction start',
+			'checks the session against the time of evaluation, not the transaction start',
 			async () => {
 				const shortLived = await insertSession(1000);
 				await heldRow({ leaseSessionId: shortLived });
@@ -1080,7 +1112,7 @@ describe('LeaseRepository', () => {
 	});
 
 	describe('removeOrMarkRemoved', () => {
-		type RemoveResult = { marked: string[]; skipped: string[] };
+		type RemoveResult = { deleted: string[]; marked: string[]; skipped: string[] };
 
 		const lockInOtherTransaction = async <T>(
 			keys: string[],
@@ -1110,14 +1142,18 @@ describe('LeaseRepository', () => {
 			return await Promise.race([repository.removeOrMarkRemoved(kind, keys, {}), timeout]);
 		};
 
-		it('deletes unlocked rows, ignores keys without a row and reports nothing', async () => {
+		it('deletes unlocked rows, ignores keys without a row and reports the deleted keys', async () => {
 			await insertLease('a');
 			await insertLease('b', { leaseSessionId: ownSessionId, fencingToken: 7 });
 			await insertLease('c');
 
 			const result = await repository.removeOrMarkRemoved(kind, ['a', 'b', 'missing'], {});
 
-			expect(result).toEqual({ marked: [], skipped: [] });
+			expect({ ...result, deleted: [...result.deleted].sort() }).toEqual({
+				deleted: ['a', 'b'],
+				marked: [],
+				skipped: [],
+			});
 			const rows = await leases().findBy({ leaseKind: kind });
 			expect(rows.map((row) => row.key)).toEqual(['c']);
 		});
@@ -1143,7 +1179,8 @@ describe('LeaseRepository', () => {
 				const dbAfter = await readDbNow();
 
 				expect(result).not.toBe('timed out');
-				const { marked, skipped } = result as RemoveResult;
+				const { deleted, marked, skipped } = result as RemoveResult;
+				expect(deleted).toEqual(['c']);
 				expect([...marked].sort()).toEqual(['a', 'b']);
 				expect(skipped).toEqual([]);
 				expect(await leases().findOneBy({ leaseKind: kind, key: 'c' })).toBeNull();
@@ -1171,7 +1208,7 @@ describe('LeaseRepository', () => {
 					async () => await removeWithin2s(['a']),
 				);
 
-				expect(result).toEqual({ marked: [], skipped: ['a'] });
+				expect(result).toEqual({ deleted: [], marked: [], skipped: ['a'] });
 				expect(await findRow('a')).toEqual(before);
 			},
 		);

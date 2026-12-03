@@ -23,6 +23,7 @@ describe('DatabaseLeaseProvider', () => {
 	const config = mock<LeasesConfig>({
 		leaseSeconds: 20,
 		renewSeconds: 5,
+		renewJitterRatio: 0.1,
 		marginSeconds: 5,
 		claimPollMs: 2000,
 		claimPollJitterRatio: 0.2,
@@ -61,7 +62,7 @@ describe('DatabaseLeaseProvider', () => {
 
 	beforeEach(() => {
 		vi.useFakeTimers();
-		const clock: SessionClock = { monotonicMs: () => Date.now(), wallMs: () => 1_800_000_000_000 };
+		const clock: SessionClock = { monotonicMs: () => 0, wallMs: () => 1_800_000_000_000 };
 		kinds = mock<LeaseKindRepository>();
 		kinds.insertIfMissing.mockResolvedValue();
 		sessions = mock<LeaseSessionRepository>();
@@ -362,7 +363,7 @@ describe('DatabaseLeaseProvider', () => {
 		vi.spyOn(Math, 'random').mockReturnValue(0.5);
 
 		await provider.registerHolder('test-kind', options, hold);
-		await vi.advanceTimersByTimeAsync(5 * 1000 + 2000 * 1.2);
+		await vi.advanceTimersByTimeAsync(2000 * 1.2);
 
 		const [inserted] = insertedSessions();
 		expect(leases.hasClaimableWithoutLocking).toHaveBeenCalledWith(

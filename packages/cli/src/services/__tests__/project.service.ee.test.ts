@@ -45,6 +45,7 @@ import type { AgentExecutionService } from '@/modules/agents/agent-execution.ser
 import type { AgentTestChatService } from '@/modules/agents/agent-test-chat.service';
 import type { AgentKnowledgeService } from '@/modules/agents/agent-knowledge.service';
 import type { AgentRepository } from '@/modules/agents/repositories/agent.repository';
+import type { KnowledgeProjectDeletionService } from '@/modules/knowledge/collections/knowledge-project-deletion.service';
 import type { OwnershipTransferService } from '@/services/ownership-transfer/ownership-transfer.service';
 import type { UserManagementMailer } from '@/user-management/email';
 
@@ -1214,6 +1215,53 @@ describe('ProjectService', () => {
 			expect(
 				agentExecutionService.deleteMemoryThreadsForProject.mock.invocationCallOrder[0],
 			).toBeLessThan(projectRepository.removeProjectForDeletion.mock.invocationCallOrder[0]);
+		});
+
+		it('deletes the knowledge file content of the project in the delete transaction and after the commit', async () => {
+			const project = mock<Project>({ id: 'project-1', type: 'team' });
+			const knowledgeProjectDeletion = mock<KnowledgeProjectDeletionService>();
+			const filesStoredOutsideDatabase = [
+				{ storedAt: 's3' as const, storageKey: 'knowledge-collections/c1/files/f1/content' },
+			];
+
+			knowledgeProjectDeletion.completeProjectDeletion.mockResolvedValue(
+				filesStoredOutsideDatabase,
+			);
+
+			Object.defineProperty(projectService, 'knowledgeProjectDeletionService', {
+				configurable: true,
+				get: async () => knowledgeProjectDeletion,
+			});
+
+			projectRepository.findOneWithUserRoles.mockResolvedValueOnce(project);
+			projectRepository.removeProjectForDeletion.mockResolvedValueOnce(project);
+			sharedWorkflowRepository.find.mockResolvedValueOnce([]);
+			sharedCredentialsRepository.find.mockResolvedValueOnce([]);
+			moduleRegistry.isActive.mockImplementation((moduleName) => moduleName === 'knowledge');
+			projectRelationRepository.findBy.mockResolvedValueOnce([]);
+
+			await projectService.deleteProject(user, project.id);
+
+			expect(knowledgeProjectDeletion.beginProjectDeletion).toHaveBeenCalledWith(project.id);
+			expect(knowledgeProjectDeletion.completeProjectDeletion).toHaveBeenCalledWith(
+				project.id,
+				expect.anything(),
+			);
+
+			expect(knowledgeProjectDeletion.deleteStoredFiles).toHaveBeenCalledWith(
+				project.id,
+				filesStoredOutsideDatabase,
+			);
+
+			const beginOrder = knowledgeProjectDeletion.beginProjectDeletion.mock.invocationCallOrder[0];
+			const completeOrder =
+				knowledgeProjectDeletion.completeProjectDeletion.mock.invocationCallOrder[0];
+			const removeOrder = projectRepository.removeProjectForDeletion.mock.invocationCallOrder[0];
+			const contentOrder = knowledgeProjectDeletion.deleteStoredFiles.mock.invocationCallOrder[0];
+
+			expect(beginOrder).toBeLessThan(completeOrder);
+			expect(completeOrder).toBeLessThan(removeOrder);
+			expect(removeOrder).toBeLessThan(contentOrder);
 		});
 
 		describe('operation context on the cascaded deletes', () => {

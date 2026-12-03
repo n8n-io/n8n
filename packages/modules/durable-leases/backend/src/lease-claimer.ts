@@ -15,7 +15,6 @@ import { backoffSeconds } from './claim-backoff';
 import type { LeaseTransaction } from './durable-lease.service';
 import type { FenceBound } from './fence-bound';
 import { HeldLease } from './held-lease';
-import { BEAT_JITTER } from './lease-session-manager';
 import type { LeaseSessionListener, SessionClock } from './lease-session-manager';
 import { track } from './promises';
 
@@ -30,6 +29,7 @@ export interface LeaseClaimerDeps {
 		| 'backoffBaseSeconds'
 		| 'backoffMaxSeconds'
 		| 'renewSeconds'
+		| 'renewJitterRatio'
 		| 'handoverSeconds'
 		| 'marginSeconds'
 	>;
@@ -68,7 +68,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	private pollTimer: NodeJS.Timeout | undefined;
 
-	private claimNotBefore = 0;
+	private pollInFlight: Promise<void> | undefined;
 
 	private lastSuccessfulCheckStartMs = 0;
 
@@ -76,8 +76,6 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	onSessionStarted(_sessionId: string): void {
 		this.lastSuccessfulCheckStartMs = this.deps.clock.monotonicMs();
-		// A new session waits one renewal interval before it claims, because its view of the live sessions is new.
-		this.claimNotBefore = this.deps.clock.monotonicMs() + this.deps.config.renewSeconds * 1000;
 		if (this.stopped || this.polling) return;
 		this.polling = true;
 		this.schedulePoll();
@@ -109,7 +107,8 @@ export class LeaseClaimer implements LeaseSessionListener {
 		clearTimeout(this.pollTimer);
 		this.pollTimer = undefined;
 		for (const lease of this.heldLeasesByKey.values()) lease.abort('shutdown');
-		await Promise.all(this.holdersInFlight);
+		// The session manager stops after this, so no claim transaction may still be open.
+		await Promise.all([this.pollInFlight, ...this.holdersInFlight]);
 	}
 
 	private async checkHeldLeases(sessionId: string): Promise<void> {
@@ -142,8 +141,8 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	/** Time since the start of the last successful read after which a held lease can no longer be trusted. */
 	private failSafeMs(): number {
-		const { handoverSeconds, renewSeconds, marginSeconds } = this.deps.config;
-		return (handoverSeconds - (renewSeconds * (1 + BEAT_JITTER) + marginSeconds)) * 1000;
+		const { handoverSeconds, renewSeconds, renewJitterRatio, marginSeconds } = this.deps.config;
+		return (handoverSeconds - (renewSeconds * (1 + renewJitterRatio) + marginSeconds)) * 1000;
 	}
 
 	private abortAllLost(): void {
@@ -156,7 +155,10 @@ export class LeaseClaimer implements LeaseSessionListener {
 		const jitter = 1 + (Math.random() * 2 - 1) * this.deps.config.claimPollJitterRatio;
 		this.pollTimer = setTimeout(() => {
 			this.pollTimer = undefined;
-			void this.pollLoop().finally(() => this.schedulePoll());
+			this.pollInFlight = this.pollLoop().finally(() => {
+				this.pollInFlight = undefined;
+				this.schedulePoll();
+			});
 		}, this.deps.config.claimPollMs * jitter);
 	}
 
@@ -173,7 +175,6 @@ export class LeaseClaimer implements LeaseSessionListener {
 		const { kind, config, leases, kinds, sessions, txRunner, session, metrics } = this.deps;
 		const sessionId = session.currentSessionId;
 		if (sessionId === undefined) return false;
-		if (this.deps.clock.monotonicMs() < this.claimNotBefore) return false;
 
 		const filter = this.claimableFilter(sessionId);
 		if (!(await leases.hasClaimableWithoutLocking(filter, {}))) {
@@ -262,7 +263,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 		try {
 			await hold(lease);
 		} catch (error) {
-			logger.debug('Lease holder failed', { kind, key: lease.key, error });
+			logger.warn('Lease holder failed', { kind, key: lease.key, error });
 		}
 		try {
 			await leases.releaseIfStillHeld(lease.fence, {});

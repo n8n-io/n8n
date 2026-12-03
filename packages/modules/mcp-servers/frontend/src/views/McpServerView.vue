@@ -24,6 +24,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, ref, useId, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
+import McpServerConnectModal from '../components/McpServerConnectModal.vue';
 import McpServerConnectionsTab from '../components/McpServerConnectionsTab.vue';
 import McpServerContentsTab from '../components/McpServerContentsTab.vue';
 import RenameMcpServerDialog from '../components/RenameMcpServerDialog.vue';
@@ -91,6 +92,7 @@ const shareDisabledReasonId = useId();
 const loading = ref(true);
 const notFound = ref(false);
 const renameOpen = ref(false);
+const connectOpen = ref(false);
 const renaming = ref(false);
 const deleteOpen = ref(false);
 const deleting = ref(false);
@@ -177,6 +179,7 @@ async function load({ silent = false } = {}) {
 		shareableToolCount.value = null;
 		renameOpen.value = false;
 		deleteOpen.value = false;
+		connectOpen.value = false;
 	}
 	if (!silent) loading.value = true;
 	notFound.value = false;
@@ -417,6 +420,24 @@ defineExpose({ refresh });
 									<N8nButton
 										variant="outline"
 										size="small"
+										icon="plug"
+										:label="i18n.baseText('mcpServers.actions.connect')"
+										:disabled="!canShare"
+										focusable-when-disabled
+										:aria-describedby="!canShare ? shareDisabledReasonId : undefined"
+										data-test-id="mcp-server-connect-button"
+										data-attr="mcp-server-connect-button"
+										@click="connectOpen = true"
+									/>
+								</N8nTooltip>
+								<N8nTooltip
+									as-child
+									:disabled="canShare"
+									:content="i18n.baseText('mcpServers.actions.share.noTools')"
+								>
+									<N8nButton
+										variant="outline"
+										size="small"
 										icon="share"
 										:label="i18n.baseText('mcpServers.actions.share')"
 										:disabled="!canShare"
@@ -475,9 +496,11 @@ defineExpose({ refresh });
 						:load-failed="connections.loadFailed.value"
 						:can-share="canShare"
 						@changed="connections.load"
+						@connect="connectOpen = true"
 					/>
 				</div>
 
+				<McpServerConnectModal v-model:open="connectOpen" :server="server" />
 				<RenameMcpServerDialog
 					v-model:open="renameOpen"
 					:name="server.name"

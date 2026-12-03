@@ -58,7 +58,7 @@ describe('LeaseKindSync', () => {
 		leases.replaceDataAndRevokeHeld.mockImplementation(async (_kind, rows) =>
 			rows.map((row) => row.key),
 		);
-		leases.removeOrMarkRemoved.mockResolvedValue({ marked: [], skipped: [] });
+		leases.removeOrMarkRemoved.mockResolvedValue({ deleted: [], marked: [], skipped: [] });
 		source = mock<LeaseSource>();
 		source.listDesired.mockResolvedValue([]);
 		txRunner = mock<TransactionRunner>();
@@ -347,9 +347,11 @@ describe('LeaseKindSync', () => {
 				digest('gone-held', true),
 				digest('gone-free', false),
 				digest('gone-locked', false),
+				digest('already-deleted', false),
 			]);
 			leases.replaceDataAndRevokeHeld.mockResolvedValue(['held', 'again', 'free']);
 			leases.removeOrMarkRemoved.mockResolvedValue({
+				deleted: ['gone-free'],
 				marked: ['gone-held'],
 				skipped: ['gone-locked'],
 			});
@@ -363,6 +365,7 @@ describe('LeaseKindSync', () => {
 				'gone-held',
 				'gone-free',
 				'gone-locked',
+				'already-deleted',
 			]);
 
 			expect(metrics.recordSyncRound).toHaveBeenCalledTimes(1);
@@ -446,8 +449,9 @@ describe('LeaseKindSync', () => {
 			);
 			leases.removeOrMarkRemoved.mockImplementation(async (_kind, keys) => {
 				const marked = keys.filter((key) => stuck.has(key));
-				for (const key of keys) if (!stuck.has(key)) stored.delete(key);
-				return { marked, skipped: [] };
+				const deleted = keys.filter((key) => !stuck.has(key) && stored.has(key));
+				for (const key of deleted) stored.delete(key);
+				return { deleted, marked, skipped: [] };
 			});
 		});
 
@@ -500,7 +504,7 @@ describe('LeaseKindSync', () => {
 
 		it('resyncs skipped keys after 1 s', async () => {
 			stored = new Set(['x']);
-			leases.removeOrMarkRemoved.mockResolvedValueOnce({ marked: [], skipped: ['x'] });
+			leases.removeOrMarkRemoved.mockResolvedValueOnce({ deleted: [], marked: [], skipped: ['x'] });
 
 			await sync.syncKeys(['x']);
 

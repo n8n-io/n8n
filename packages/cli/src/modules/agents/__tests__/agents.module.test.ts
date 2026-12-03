@@ -17,6 +17,7 @@ import {
 import { SandboxSettingsService } from '@/services/sandbox-settings.service';
 import { ServiceAccountProjects } from '@/services/service-account-projects';
 import { AgentUsageProviderProxy } from '@/modules/workflow-index/agent-usage-provider-proxy.service';
+import { KnowledgeChangeListenerProxy } from '@/modules/knowledge/knowledge-change-listener-proxy';
 import { KnowledgeSandboxProviderProxy } from '@/modules/knowledge/knowledge-sandbox-provider-proxy';
 import { SkillUsageProxy } from '@/modules/skills';
 import { ServiceAccountUsageProxy } from '@/services/service-account-usage-proxy.service';
@@ -49,6 +50,7 @@ import { AgentCredentialDependencyRepository } from '../repositories/agent-crede
 import { AgentWorkflowDependencyRepository } from '../repositories/agent-workflow-dependency.repository';
 import { AgentSkillUsage } from '../agent-skill-usage';
 import { AgentServiceAccountUsage } from '../agent-service-account-usage';
+import { AgentKnowledgeChangeListener } from '../knowledge-change-listener.adapter';
 import { AgentKnowledgeSandboxProvider } from '../knowledge-sandbox-provider.adapter';
 import { AgentRepository } from '../repositories/agent.repository';
 import { AgentSecureRuntime } from '../runtime/agent-secure-runtime';
@@ -92,6 +94,10 @@ function setUpContainerForInit() {
 	const knowledgeSandboxProvider = mock<AgentKnowledgeSandboxProvider>();
 	Container.set(KnowledgeSandboxProviderProxy, knowledgeSandboxProviderProxy);
 	Container.set(AgentKnowledgeSandboxProvider, knowledgeSandboxProvider);
+	const knowledgeChangeListenerProxy = mock<KnowledgeChangeListenerProxy>();
+	const knowledgeChangeListener = mock<AgentKnowledgeChangeListener>();
+	Container.set(KnowledgeChangeListenerProxy, knowledgeChangeListenerProxy);
+	Container.set(AgentKnowledgeChangeListener, knowledgeChangeListener);
 	Container.set(FavoriteResourceResolverRegistry, mock<FavoriteResourceResolverRegistry>());
 	Container.set(AgentCredentialDependencyRepository, mock<AgentCredentialDependencyRepository>());
 	Container.set(AgentWorkflowDependencyRepository, mock<AgentWorkflowDependencyRepository>());
@@ -140,6 +146,8 @@ function setUpContainerForInit() {
 		n8nChatIntegration,
 		knowledgeSandboxProviderProxy,
 		knowledgeSandboxProvider,
+		knowledgeChangeListenerProxy,
+		knowledgeChangeListener,
 		serviceAccountUsageProxy,
 		serviceAccountUsage,
 	};
@@ -231,6 +239,50 @@ describe('AgentsModule', () => {
 				expect(settings.proxyEnabled).toBe(proxyEnabled);
 			},
 		);
+
+		it.each([true, false])('reports serviceAccountsEnabled=%s from the config', async (value) => {
+			Container.set(
+				AgentsConfig,
+				mock<AgentsConfig>({ modules: [], serviceAccountsEnabled: value }),
+			);
+			Container.set(
+				KnowledgeAvailabilityService,
+				makeKnowledgeAvailabilityService({ isSandboxEnabled: false, isKnowledgeActive: false }),
+			);
+			Container.set(
+				SandboxSettingsService,
+				mock<SandboxSettingsService>({ isAgentSandboxEnabled: () => false }),
+			);
+			Container.set(AiService, mock<AiService>({ isProxyEnabled: () => false }));
+
+			const settings = await module.settings();
+
+			expect(settings.serviceAccountsEnabled).toBe(value);
+		});
+
+		it.each([
+			{ allowReportingTraces: true, proxyEnabled: true, expected: true },
+			{ allowReportingTraces: true, proxyEnabled: false, expected: false },
+			{ allowReportingTraces: false, proxyEnabled: true, expected: false },
+		])(
+			'reports traceCollectionAllowed=$expected for allowReportingTraces=$allowReportingTraces and proxy=$proxyEnabled',
+			async ({ allowReportingTraces, proxyEnabled, expected }) => {
+				Container.set(AgentsConfig, mock<AgentsConfig>({ modules: [], allowReportingTraces }));
+				Container.set(
+					KnowledgeAvailabilityService,
+					makeKnowledgeAvailabilityService({ isSandboxEnabled: false, isKnowledgeActive: false }),
+				);
+				Container.set(
+					SandboxSettingsService,
+					mock<SandboxSettingsService>({ isAgentSandboxEnabled: () => false }),
+				);
+				Container.set(AiService, mock<AiService>({ isProxyEnabled: () => proxyEnabled }));
+
+				const settings = await module.settings();
+
+				expect(settings.traceCollectionAllowed).toBe(expected);
+			},
+		);
 	});
 
 	describe('init()', () => {
@@ -278,12 +330,18 @@ describe('AgentsModule', () => {
 			expect(serviceAccountProjects.register).toHaveBeenCalledWith(agentServiceAccountService);
 		});
 
-		it('registers the knowledge sandbox provider with the knowledge module', async () => {
-			const { knowledgeSandboxProviderProxy, knowledgeSandboxProvider } = setUpContainerForInit();
+		it('registers the knowledge sandbox provider and the change listener with the knowledge module', async () => {
+			const {
+				knowledgeSandboxProviderProxy,
+				knowledgeSandboxProvider,
+				knowledgeChangeListenerProxy,
+				knowledgeChangeListener,
+			} = setUpContainerForInit();
 
 			await module.init();
 
 			expect(knowledgeSandboxProviderProxy.register).toHaveBeenCalledWith(knowledgeSandboxProvider);
+			expect(knowledgeChangeListenerProxy.register).toHaveBeenCalledWith(knowledgeChangeListener);
 		});
 
 		it('tells core which agent acts as a service account', async () => {

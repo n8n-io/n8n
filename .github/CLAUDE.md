@@ -9,8 +9,8 @@ This folder contains n8n's GitHub Actions infrastructure.
 | File/Folder | Purpose |
 |-------------|---------|
 | `WORKFLOWS.md` | Complete CI/CD documentation |
-| `DEVELOPING_V3.md` | How to develop v3 features (master + 3.x branch model, opt-in flags) |
 | `workflows/` | GitHub Actions workflows |
+| `ci-filters/` | Declarative job-eligibility policies evaluated by `actions/ci-filter` |
 | `actions/` | Reusable composite actions |
 | `scripts/` | Release & Docker automation |
 | `scripts/owners/` | OWNERS validation and reviewer assignment; the OWNERS file is at the repo root. DevHub enforces `required` and `involved` entries (`ci-owners-required-reviews.yml`) |
@@ -37,7 +37,22 @@ default token and review flags it. Jobs needing more override at job level;
 a job calling a reusable workflow must grant at least what that workflow
 declares.
 
+**Gate a job in `ci-pull-requests.yml`:** Define its eligibility in
+`ci-filters/pull-requests.yml`, expose the boolean output on `install-and-build`,
+and gate the downstream job with a single `needs.install-and-build.outputs.<name> == 'true'`
+check. Do not scatter `github.event_name`, `head.repo.fork`, `pull_request.draft`,
+or `labels` expressions across job `if:` clauses. Defaults are fail-closed
+(`on: [pull_request]`, `forks: false`, `drafts: true`), so opt into `merge_group`
+or `forks: true` explicitly. Precedence:
+`on > repo > forks > force_label > drafts > any_of > paths`.
+
 **Add script:** Create `.mjs` in `scripts/`, document in `WORKFLOWS.md`
+
+**Workflow tests:** Do not add boilerplate YAML-mirroring tests to
+`scripts/workflow-validation.test.mjs` (assertions that just repeat workflow
+YAML keys or `if:` strings). `actionlint` and CI already validate workflow
+syntax and execution. Only add tests in `scripts/*.test.mjs` for non-trivial
+script logic or cross-workflow invariants that a linter cannot catch.
 
 ### Reference
 
