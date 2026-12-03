@@ -11,7 +11,6 @@ import type { PendingChange, PendingTypeAccess } from './usePendingTypeAccess';
 import type { RestrictedTypeKind } from '../type-availability-policies.constants';
 
 type TypeAccessChangeOptions = {
-	/** The picks of the kind, which the table and the access dialog both show. */
 	pending: PendingTypeAccess;
 	/** The counts that the review shows before a type in use is restricted. */
 	usage: ReviewUsageSource;

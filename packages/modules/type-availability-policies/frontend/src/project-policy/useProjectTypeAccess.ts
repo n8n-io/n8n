@@ -46,7 +46,6 @@ export function useProjectTypeAccess(kind: RestrictedTypeKind) {
 
 	const types = computed(() => Array.from(store.typeAccess[kind]?.types.values() ?? [], toRow));
 
-	// A dialog reads a few types, so it does not build the rows of the whole kind.
 	const rowOf = (name: string) => {
 		const type = store.typeAccess[kind]?.types.get(name);
 		return type && toRow(type);

@@ -1022,7 +1022,6 @@ describe('ProjectPolicyView', () => {
 			return renderWithDialog({ pinia });
 		}
 
-		/** The row of a type in the dialog, found by its display name. */
 		async function dialogItem(label: string) {
 			const dialog = await screen.findByRole('dialog');
 			const select = await within(dialog).findByRole('button', { name: label });

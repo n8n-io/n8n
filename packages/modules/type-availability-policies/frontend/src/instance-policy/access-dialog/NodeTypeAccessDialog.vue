@@ -24,7 +24,6 @@ import type { TypeAccessScope } from '../../policy-access/typeAccessScope';
 const { nodeType, scope, projectName } = defineProps<{
 	nodeType: string;
 	scope: TypeAccessScope;
-	/** The project whose policy the dialog changes. Without it, the dialog changes the instance policy. */
 	projectName?: string;
 }>();
 
