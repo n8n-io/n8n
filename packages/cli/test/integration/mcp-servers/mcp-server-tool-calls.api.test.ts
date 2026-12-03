@@ -396,6 +396,32 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/tool-calls', () => {
 			'unfinished',
 			'error',
 		]);
+
+		// A page that starts inside one status group and ends in the next.
+		const acrossGroups = await ownerAgent
+			.get(`${serverPath()}/tool-calls`)
+			.query({
+				startedAfter: bounds.after,
+				startedBefore: bounds.before,
+				sortBy: 'status',
+				sortDirection: 'asc',
+				limit: 2,
+				offset: 1,
+			})
+			.expect(200);
+		expect(acrossGroups.body.data.items.map((item: { status: string }) => item.status)).toEqual([
+			'unfinished',
+			'success',
+		]);
+
+		const oneStatus = await ownerAgent
+			.get(`${serverPath()}/tool-calls`)
+			.query({ status: 'success', sortBy: 'status', sortDirection: 'asc' })
+			.expect(200);
+		expect(oneStatus.body.data.items.map((item: { toolName: string }) => item.toolName)).toEqual([
+			'on_start',
+			'outside',
+		]);
 	});
 
 	it('answers an offset past the end with no items and the full total', async () => {

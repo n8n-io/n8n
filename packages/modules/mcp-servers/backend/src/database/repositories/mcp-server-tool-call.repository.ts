@@ -76,7 +76,9 @@ export interface McpServerToolCallFilterOptions {
 }
 
 /** Status order for the sort: errors, then unfinished runs, then successes. */
-const STATUS_RANK = "CASE call.status WHEN 'error' THEN 0 WHEN 'unfinished' THEN 1 ELSE 2 END";
+const STATUS_ORDER: McpServerToolCallStatus[] = ['error', 'unfinished', 'success'];
+
+type TableManager = ReturnType<McpServerToolCallTable['managerFor']>;
 
 const SORT_COLUMNS: Record<Exclude<McpServerToolCallSortBy, 'status'>, string> = {
 	startedAt: 'call.startedAt',
@@ -151,14 +153,72 @@ export class McpServerToolCallRepository {
 		const direction = query.sortDirection === 'asc' ? 'ASC' : 'DESC';
 		// A page stops at the same cap as the count, so paging never goes past `total`.
 		const pageSize = Math.min(query.limit, MCP_SERVER_TOOL_CALLS_MAX_ROWS - query.offset);
-		const items =
-			pageSize > 0
-				? await this.pageQuery(manager, serverId, query, direction)
-						.offset(query.offset)
-						.limit(pageSize)
-						.getMany()
-				: [];
+		let items: McpServerToolCall[] = [];
+		if (pageSize > 0) {
+			items =
+				query.sortBy === 'status'
+					? await this.pageByStatus(manager, serverId, query, direction, pageSize)
+					: await this.whereMatches(
+							manager.createQueryBuilder(McpServerToolCall, 'call'),
+							serverId,
+							query,
+						)
+							.orderBy(SORT_COLUMNS[query.sortBy], direction)
+							.addOrderBy('call.id', direction)
+							.offset(query.offset)
+							.limit(pageSize)
+							.getMany();
+		}
 
+		return { items, total: await this.cappedCount(manager, serverId, query) };
+	}
+
+	/**
+	 * The status order is not alphabetical. Each status group is read in turn through the
+	 * `(serverId, status, id)` index, so a page never sorts every row of the server.
+	 */
+	private async pageByStatus(
+		manager: TableManager,
+		serverId: string,
+		query: McpServerToolCallQuery,
+		direction: 'ASC' | 'DESC',
+		pageSize: number,
+	): Promise<McpServerToolCall[]> {
+		const order = direction === 'ASC' ? STATUS_ORDER : [...STATUS_ORDER].reverse();
+		const statuses = query.status ? order.filter((status) => status === query.status) : order;
+		const items: McpServerToolCall[] = [];
+		let skip = query.offset;
+		for (const status of statuses) {
+			const remaining = pageSize - items.length;
+			if (remaining <= 0) break;
+			const groupQuery = { ...query, status };
+			const groupSize = await this.cappedCount(manager, serverId, groupQuery);
+			if (skip >= groupSize) {
+				skip -= groupSize;
+				continue;
+			}
+			items.push(
+				...(await this.whereMatches(
+					manager.createQueryBuilder(McpServerToolCall, 'call'),
+					serverId,
+					groupQuery,
+				)
+					.orderBy('call.id', direction)
+					.offset(skip)
+					.limit(remaining)
+					.getMany()),
+			);
+			skip = 0;
+		}
+		return items;
+	}
+
+	/** The number of matching calls, counted up to `MCP_SERVER_TOOL_CALLS_MAX_ROWS`. */
+	private async cappedCount(
+		manager: TableManager,
+		serverId: string,
+		query: McpServerToolCallQuery,
+	): Promise<number> {
 		const counted = await manager
 			.createQueryBuilder()
 			.select('COUNT(*)', 'count')
@@ -172,27 +232,7 @@ export class McpServerToolCallRepository {
 				'capped',
 			)
 			.getRawOne<{ count: number | string }>();
-
-		return { items, total: Number(counted?.count ?? 0) };
-	}
-
-	private pageQuery(
-		manager: ReturnType<McpServerToolCallTable['managerFor']>,
-		serverId: string,
-		query: McpServerToolCallQuery,
-		direction: 'ASC' | 'DESC',
-	) {
-		const qb = this.whereMatches(
-			manager.createQueryBuilder(McpServerToolCall, 'call'),
-			serverId,
-			query,
-		);
-		if (query.sortBy === 'status') {
-			qb.addSelect(STATUS_RANK, 'status_rank').orderBy('status_rank', direction);
-		} else {
-			qb.orderBy(SORT_COLUMNS[query.sortBy], direction);
-		}
-		return qb.addOrderBy('call.id', direction);
+		return Number(counted?.count ?? 0);
 	}
 
 	private whereMatches<T extends SelectQueryBuilder<McpServerToolCall>>(
