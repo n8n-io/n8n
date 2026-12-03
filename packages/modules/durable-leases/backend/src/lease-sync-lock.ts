@@ -1,5 +1,6 @@
 import type { LeaseKindRepository } from '@n8n/db';
 import { OperationalError } from '@n8n/errors';
+import { sleep } from '@n8n/utils/sleep';
 import { randomUUID } from 'node:crypto';
 
 import type { SessionClock } from './lease-session-manager';
@@ -26,7 +27,7 @@ export class LeaseSyncLock {
 			if (clock.monotonicMs() >= deadline) {
 				throw new OperationalError(`Lease sync lock of kind "${kind}" is busy`);
 			}
-			await this.sleep(100 + Math.random() * 200, signal);
+			await sleep(100 + Math.random() * 200, signal).catch(() => {});
 		}
 	}
 
@@ -36,21 +37,6 @@ export class LeaseSyncLock {
 				`Lease sync lock of kind "${this.deps.kind}" was not taken: the sync stopped`,
 			);
 		}
-	}
-
-	/** Sleeps for the given time, or until the signal aborts and then throws. */
-	private async sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
-		this.throwIfAborted(signal);
-		await new Promise<void>((resolve) => {
-			const done = () => {
-				clearTimeout(timer);
-				signal?.removeEventListener('abort', done);
-				resolve();
-			};
-			const timer = setTimeout(done, ms);
-			signal?.addEventListener('abort', done, { once: true });
-		});
-		this.throwIfAborted(signal);
 	}
 
 	async release(roundId: string): Promise<void> {
