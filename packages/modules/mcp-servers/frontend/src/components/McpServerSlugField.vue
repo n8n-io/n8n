@@ -2,7 +2,7 @@
 import { MCP_SERVER_SLUG_MAX_LENGTH } from '@n8n/api-types';
 import { N8nInput, N8nInputLabel, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { useId } from 'vue';
+import { useId, useTemplateRef } from 'vue';
 
 import { useMcpServerUrl } from '../composables/useMcpServerUrl';
 
@@ -26,6 +26,11 @@ const emit = defineEmits<{
 const i18n = useI18n();
 const { serverUrl } = useMcpServerUrl();
 const helperId = useId();
+const slugInput = useTemplateRef<{ focus: () => void }>('slugInput');
+
+defineExpose({
+	focus: () => slugInput.value?.focus(),
+});
 </script>
 
 <template>
@@ -38,6 +43,7 @@ const helperId = useId();
 		>
 			<N8nInput
 				:id="inputId"
+				ref="slugInput"
 				:model-value="slug"
 				:placeholder="i18n.baseText('mcpServers.create.url.placeholder')"
 				:maxlength="MCP_SERVER_SLUG_MAX_LENGTH"

@@ -38,6 +38,7 @@ export function useMcpServerSlugField(options: UseMcpServerSlugFieldOptions) {
 	const slugEdited = ref(false);
 	const availability = ref<McpServerSlugAvailability | null>(null);
 	const slugCheckFailed = ref(false);
+	let pendingCheck: Promise<void> | null = null;
 
 	const finalSlug = computed(() => mcpServerSlugFromName(slug.value));
 
@@ -72,14 +73,22 @@ export function useMcpServerSlugField(options: UseMcpServerSlugFieldOptions) {
 		const serverId = toValue(options.serverId);
 		const current = toValue(options.currentSlug);
 		if (!value || !id || !toValue(options.enabled) || value === current) return;
+		const request = (async () => {
+			try {
+				const result = serverId
+					? await checkMcpServerSlug(rootStore.restApiContext, id, value, serverId)
+					: await checkMcpServerSlug(rootStore.restApiContext, id, value);
+				if (isLatest()) availability.value = result;
+			} catch {
+				// The save or create call checks the slug again, so the submit button stays available.
+				if (isLatest()) slugCheckFailed.value = true;
+			}
+		})();
+		pendingCheck = request;
 		try {
-			const result = serverId
-				? await checkMcpServerSlug(rootStore.restApiContext, id, value, serverId)
-				: await checkMcpServerSlug(rootStore.restApiContext, id, value);
-			if (isLatest()) availability.value = result;
-		} catch {
-			// The save or create call checks the slug again, so the submit button stays available.
-			if (isLatest()) slugCheckFailed.value = true;
+			await request;
+		} finally {
+			if (pendingCheck === request) pendingCheck = null;
 		}
 	}
 
@@ -87,6 +96,16 @@ export function useMcpServerSlugField(options: UseMcpServerSlugFieldOptions) {
 		debounceTime: DEBOUNCE_TIME.INPUT.VALIDATION,
 		trailing: true,
 	});
+
+	async function checkNow() {
+		checkSlugDebounced.cancel();
+		if (pendingCheck) {
+			await pendingCheck;
+			return;
+		}
+		if (availability.value !== null || slugCheckFailed.value) return;
+		await checkSlug();
+	}
 
 	watch(
 		[
@@ -98,6 +117,7 @@ export function useMcpServerSlugField(options: UseMcpServerSlugFieldOptions) {
 		],
 		async () => {
 			latestCheck.invalidate();
+			pendingCheck = null;
 			availability.value = null;
 			slugCheckFailed.value = false;
 			await checkSlugDebounced();
@@ -105,13 +125,17 @@ export function useMcpServerSlugField(options: UseMcpServerSlugFieldOptions) {
 	);
 
 	function setConflict(reason: 'taken' | 'reserved' = 'taken') {
+		checkSlugDebounced.cancel();
 		latestCheck.invalidate();
+		pendingCheck = null;
 		availability.value = { available: false, reason };
 		slugCheckFailed.value = false;
 	}
 
 	function reset(initialSlug = '') {
+		checkSlugDebounced.cancel();
 		latestCheck.invalidate();
+		pendingCheck = null;
 		slug.value = initialSlug;
 		slugEdited.value = false;
 		availability.value = null;
@@ -126,6 +150,7 @@ export function useMcpServerSlugField(options: UseMcpServerSlugFieldOptions) {
 		slugCheckFailed,
 		slugError,
 		onSlugInput,
+		checkNow,
 		setConflict,
 		reset,
 	};
