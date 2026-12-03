@@ -1131,6 +1131,7 @@ describe('ProjectPolicyView', () => {
 			});
 			capabilityRegistry.provide(capabilities.typeDescriptions, {
 				load: vi.fn(async () => {}),
+				toolNodeTypes: async () => [],
 				nodeTypes: () => [
 					nodeType(SLACK, 'Slack'),
 					nodeType(SLACK_TRIGGER, 'Slack Trigger'),
