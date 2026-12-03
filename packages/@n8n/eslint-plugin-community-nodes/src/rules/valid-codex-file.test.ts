@@ -356,3 +356,46 @@ ruleTester.run('valid-codex-file: all findings of one file', ValidCodexFileRule,
 		})(),
 	],
 });
+
+ruleTester.run('valid-codex-file: codexVersion', ValidCodexFileRule, {
+	valid: [
+		{
+			name: 'the current codex version',
+			filename: 'Example.node.json',
+			code: '{ "codexVersion": "1.0" }',
+		},
+		{
+			name: 'no codexVersion',
+			filename: 'Example.node.json',
+			code: '{ "categories": ["Development"] }',
+		},
+		{
+			name: 'a version in a file that is not a codex',
+			filename: 'package.json',
+			code: '{ "codexVersion": "2.0" }',
+		},
+	],
+	invalid: [
+		{
+			name: 'an outdated codex version',
+			filename: 'Example.node.json',
+			code: '{ "codexVersion": "2.0" }',
+			output: '{ "codexVersion": "1.0" }',
+			errors: [{ messageId: 'wrongCodexVersion', data: { actual: '2.0', expected: '1.0' } }],
+		},
+		{
+			name: 'a number instead of the string',
+			filename: 'Example.node.json',
+			code: '{ "codexVersion": 1 }',
+			output: '{ "codexVersion": "1.0" }',
+			errors: [{ messageId: 'wrongCodexVersion', data: { actual: '1', expected: '1.0' } }],
+		},
+		{
+			name: 'a value that is not a version',
+			filename: 'Example.node.json',
+			code: '{ "codexVersion": "latest" }',
+			output: '{ "codexVersion": "1.0" }',
+			errors: [{ messageId: 'wrongCodexVersion', data: { actual: 'latest', expected: '1.0' } }],
+		},
+	],
+});

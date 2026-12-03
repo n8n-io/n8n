@@ -17,6 +17,9 @@ import {
 	readPackageJsonN8n,
 } from '../utils/index.js';
 
+/** The only codex version the codex files documentation describes */
+const CODEX_VERSION = '1.0';
+
 /** The fields that the codex files documentation describes */
 const ALLOWED_CODEX_FIELDS = new Set([
 	'node',
@@ -28,6 +31,7 @@ const ALLOWED_CODEX_FIELDS = new Set([
 ]);
 
 type AllowedFieldsMessageId = 'unsupportedCodexField';
+type CodexVersionMessageId = 'wrongCodexVersion';
 type NodeNameMessageId = 'missingNode' | 'wrongNode';
 type NodeVersionMessageId = 'missingNodeVersion' | 'wrongNodeVersion';
 
@@ -42,6 +46,8 @@ export const ValidCodexFileRule = createRule({
 		messages: {
 			unsupportedCodexField:
 				'"{{ field }}" is not a supported field in a codex file. Remove it. Only "node", "nodeVersion", "codexVersion", "categories", "resources" and "alias" are supported.',
+			wrongCodexVersion:
+				'"codexVersion" is "{{ actual }}" but the current codex version is "{{ expected }}".',
 			missingNode:
 				'Add a "node" field set to "{{ expected }}", the package name and the node\'s "name" joined by a dot.',
 			wrongNode:
@@ -70,6 +76,7 @@ export const ValidCodexFileRule = createRule({
 				const { filename, sourceCode } = context;
 				for (const problem of [
 					...checkAllowedFields(root),
+					...checkCodexVersion(root, sourceCode),
 					...checkNodeName(root, filename, sourceCode),
 					...checkNodeVersion(root, filename, sourceCode),
 				]) {
@@ -102,6 +109,29 @@ function checkAllowedFields(
 		});
 	}
 	return problems;
+}
+
+/** Checks that "codexVersion", when set, is the current codex version */
+function checkCodexVersion(
+	root: TSESTree.ObjectExpression,
+	sourceCode: TSESLint.SourceCode,
+): Array<TSESLint.ReportDescriptor<CodexVersionMessageId>> {
+	const property = findJsonProperty(root, 'codexVersion');
+	if (!property || getStringLiteralValue(property.value) === CODEX_VERSION) {
+		return [];
+	}
+
+	return [
+		{
+			node: property.value,
+			messageId: 'wrongCodexVersion',
+			data: {
+				actual: getStringLiteralValue(property.value) ?? sourceCode.getText(property.value),
+				expected: CODEX_VERSION,
+			},
+			fix: (fixer) => fixer.replaceText(property.value, JSON.stringify(CODEX_VERSION)),
+		},
+	];
 }
 
 /** Checks that "nodeVersion" matches the version of the node the codex belongs to */
