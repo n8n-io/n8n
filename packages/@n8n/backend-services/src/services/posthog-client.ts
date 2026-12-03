@@ -1,5 +1,6 @@
 import {
 	AGENT_EVALS_FLAG,
+	AGENTS_APPROVALS_FLAG,
 	AGENT_SANDBOX_FILES_FLAG,
 	CUSTOM_MCP_SERVERS_FLAG,
 	INSTANCE_AI_NODE_USAGE_FLAG,
@@ -42,6 +43,7 @@ const EDITOR_INSTANCE_FLAGS = [
 	SELF_HEALING_FLAG,
 	WORKFLOWS_IN_SKILLS_FLAG,
 	CUSTOM_MCP_SERVERS_FLAG,
+	AGENTS_APPROVALS_FLAG,
 ];
 /**
  * Multivariate flags that roll out by instance. The editor gets the instance variant as it is,

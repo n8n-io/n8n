@@ -1,5 +1,11 @@
 import { Logger } from '@n8n/backend-common';
-import { AgentsConfig, GlobalConfig } from '@n8n/config';
+import {
+	AgentsConfig,
+	GlobalConfig,
+	isHumanReviewEnabled,
+	setHumanReviewFlagResolver,
+} from '@n8n/config';
+import { HUMAN_REVIEW_MODULE } from '@n8n/constants';
 import type { ModuleInterface, SystemTaskClass } from '@n8n/decorators';
 import { BackendModule } from '@n8n/decorators';
 import { Container } from '@n8n/di';
@@ -8,6 +14,10 @@ import { InstanceSettings } from 'n8n-core';
 @BackendModule({ name: 'agents' })
 export class AgentsModule implements ModuleInterface {
 	async init() {
+		const { AgentApprovalsFlagGate } = await import('./agent-approvals-flag-gate.js');
+		setHumanReviewFlagResolver(
+			async () => await Container.get(AgentApprovalsFlagGate).isFlagEnabled(),
+		);
 		const { registerApprovalRuntime } = await import('./approval/register-approval-runtime.js');
 		registerApprovalRuntime();
 		const { FolderContentService } = await import('@/services/folder-content.service.js');
@@ -282,9 +292,15 @@ export class AgentsModule implements ModuleInterface {
 		);
 		const aiService = Container.get(AiService);
 		const proxyEnabled = aiService.isProxyEnabled();
+		const approvalsEnabled = await isHumanReviewEnabled(config);
+		const modules: string[] = [...config.modules];
+		// The editor and the node catalog match the human-review token.
+		if (approvalsEnabled && !modules.includes(HUMAN_REVIEW_MODULE)) {
+			modules.push(HUMAN_REVIEW_MODULE);
+		}
 		return {
 			enabled: await Container.get(AgentsSettingsService).getEnabled(),
-			modules: [...config.modules],
+			modules,
 			knowledgeBaseEnabled: Container.get(KnowledgeAvailabilityService).isFileKnowledgeEnabled(),
 			sandboxEnabled: Container.get(SandboxSettingsService).isAgentSandboxEnabled(),
 			sandboxEgressPolicy: config.sandboxEgressPolicy,
