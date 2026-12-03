@@ -110,7 +110,7 @@ describe('Skill version transfer metadata migration', () => {
 		for (const table of tables) {
 			const actual = await rows(ctx, table);
 			if (table === 'skill_version' && hasMetadata) {
-				expect(actual.map(({ originVersionId, notes, ...content }) => content)).toEqual(
+				expect(actual.map(({ originVersionId, versionNote, ...content }) => content)).toEqual(
 					originalRows[table],
 				);
 			} else {
@@ -124,38 +124,44 @@ describe('Skill version transfer metadata migration', () => {
 		await runSingleMigration(migration);
 		await withContext(async (ctx) => {
 			expect(await rows(ctx, 'skill_version')).toEqual([
-				expect.objectContaining({ originVersionId: null, notes: null }),
+				expect.objectContaining({ originVersionId: null, versionNote: null }),
 			]);
 			const table = await ctx.queryRunner.getTable(`${ctx.tablePrefix}skill_version`);
-			for (const name of ['originVersionId', 'notes'])
+			for (const name of ['originVersionId', 'versionNote'])
 				expect(table?.findColumnByName(name)?.isNullable).toBe(true);
+			expect(table?.findColumnByName('versionNote')?.type).toBe(ctx.isPostgres ? 'json' : 'text');
 			const originVersionId = randomUUID();
-			const notes = {
-				type: 'import-kept-current',
-				previousVersion: 1,
-			};
-			await ctx.runQuery(
-				`UPDATE ${ctx.escape.tableName('skill_version')} SET ${ctx.escape.columnName('originVersionId')} = :originVersionId, ${ctx.escape.columnName('notes')} = :notes`,
-				{ originVersionId, notes: JSON.stringify(notes) },
-			);
-			const [stored] = await rows(ctx, 'skill_version');
-			expect(stored.originVersionId).toBe(originVersionId);
-			expect(typeof stored.notes === 'string' ? JSON.parse(stored.notes) : stored.notes).toEqual(
-				notes,
-			);
+			for (const versionNote of [
+				{ type: 'user', text: 'Updated the lookup rules.' },
+				{ type: 'user', text: '{"type":"imported"}' },
+				{ type: 'imported' },
+				{ type: 'import-kept-current', previousVersion: 1 },
+			]) {
+				await ctx.runQuery(
+					`UPDATE ${ctx.escape.tableName('skill_version')} SET ${ctx.escape.columnName('originVersionId')} = :originVersionId, ${ctx.escape.columnName('versionNote')} = :versionNote`,
+					{ originVersionId, versionNote: JSON.stringify(versionNote) },
+				);
+				const [stored] = await rows(ctx, 'skill_version');
+				expect(stored.originVersionId).toBe(originVersionId);
+				expect(
+					typeof stored.versionNote === 'string'
+						? JSON.parse(stored.versionNote)
+						: stored.versionNote,
+				).toEqual(versionNote);
+			}
 			await expectPreserved(ctx, true);
 		});
 		await undoLastSingleMigration();
 		await withContext(async (ctx) => {
 			const table = await ctx.queryRunner.getTable(`${ctx.tablePrefix}skill_version`);
-			for (const name of ['originVersionId', 'notes'])
+			for (const name of ['originVersionId', 'versionNote'])
 				expect(table?.findColumnByName(name)).toBeUndefined();
 			await expectPreserved(ctx, false);
 		});
 		await runSingleMigration(migration);
 		await withContext(async (ctx) => {
 			expect(await rows(ctx, 'skill_version')).toEqual([
-				expect.objectContaining({ originVersionId: null, notes: null }),
+				expect.objectContaining({ originVersionId: null, versionNote: null }),
 			]);
 			await expectPreserved(ctx, true);
 		});

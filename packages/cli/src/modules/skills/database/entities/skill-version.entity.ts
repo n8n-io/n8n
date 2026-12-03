@@ -7,7 +7,8 @@ import { Check, Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
  */
 export type SkillFrontmatter = Record<string, unknown>;
 
-export type SkillVersionNotes =
+export type SkillVersionNote =
+	| { type: 'user'; text: string }
 	| { type: 'imported' }
 	| { type: 'import-kept-current'; previousVersion: number };
 
@@ -60,7 +61,7 @@ export class SkillVersion extends WithTimestamps {
 	@Column({ type: 'uuid', nullable: true })
 	originVersionId: string | null;
 
-	/** Explanations are metadata, not part of the immutable content or its hash. */
+	/** One user note or automatic explanation, excluded from immutable content and its hash. */
 	@JsonColumn({ nullable: true })
-	notes: SkillVersionNotes | null;
+	versionNote: SkillVersionNote | null;
 }

@@ -117,12 +117,12 @@ erDiagram
   varchar id PK
   TEXT instructions
   varchar_128_ name
-  TEXT notes
   varchar originVersionId
   varchar_36_ skillId FK
   varchar_255_ sourceRevision
   datetime_3_ updatedAt
   INTEGER version
+  TEXT versionNote
 }
 "project" {
   datetime_3_ createdAt
