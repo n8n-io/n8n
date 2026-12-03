@@ -78,8 +78,9 @@ The four review lenses run in parallel; the Vue lens is added as a fifth **only
 when the diff touches frontend code** (`.vue`, `packages/frontend/**`, or
 `@n8n/design-system`). Reviewers tag findings `[BLOCKER]`/`[MAJOR]`/`[MINOR]`; loops converge until no
 `[BLOCKER]`/`[MAJOR]` remain (capped at 3 rounds, then escalate). The skill
-never merges and confirms before opening a PR. Security fixes get neutral
-branch/commit/test naming per AGENTS.md.
+opens the PR automatically once the review loop is clean, watches CI and review
+comments, and never merges. Security fixes get neutral branch/commit/test
+naming per AGENTS.md.
 
 ## Change stories
 
