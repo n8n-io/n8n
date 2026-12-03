@@ -1690,7 +1690,9 @@ describe('WorkflowTriggerActivator', () => {
 		) {
 			const registeredIds = new Set(registered);
 			return {
-				handles: vi.fn((nodeType: string) => handledTypes.includes(nodeType)),
+				handles: vi.fn(({ type }: Pick<INode, 'type' | 'typeVersion'>) =>
+					handledTypes.includes(type),
+				),
 				register: vi.fn(async (_workflowId: string, nodes: INode[]) => {
 					for (const registeredNode of nodes) registeredIds.add(registeredNode.id);
 				}),
