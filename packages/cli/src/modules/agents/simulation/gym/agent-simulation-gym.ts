@@ -40,8 +40,8 @@ export interface AgentSimulationGymTenant {
 
 	/**
 	 * Answers one request for a vendor in this tenant, signed with a token the tenant minted.
-	 * `undefined` when the Gym does not simulate the host. `signal` aborts when the test run stops,
-	 * so the Gym can drop the work.
+	 * `undefined` when the Gym does not simulate the host. `signal` aborts when the test run stops
+	 * or the call times out, so the Gym can drop the work.
 	 */
 	handle(
 		vendor: string,

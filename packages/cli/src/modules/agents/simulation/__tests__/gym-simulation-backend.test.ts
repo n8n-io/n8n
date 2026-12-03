@@ -8,7 +8,7 @@ import {
 	type GymRequest,
 	type GymResponse,
 } from '../gym/agent-simulation-gym';
-import { GymSimulationBackend } from '../gym/gym-simulation-backend';
+import { GYM_CALL_TIMEOUT_MS, GymSimulationBackend } from '../gym/gym-simulation-backend';
 import type { OutboundRequest, SimulatedAgent } from '../tool-simulation.contracts';
 
 const VENDORS_BY_NODE: Record<string, string> = { 'n8n-nodes-base.slackTool': 'slack' };
@@ -321,9 +321,8 @@ describe('GymSimulationBackend', () => {
 			controller.abort();
 
 			await expect(reply).rejects.toThrow('The test run was stopped.');
-			expect(handle).toHaveBeenCalledWith('slack', expect.anything(), {
-				signal: controller.signal,
-			});
+			const passed = handle.mock.calls[0][2]?.signal;
+			expect(passed?.aborted).toBe(true);
 		});
 
 		it('does not ask the Gym when the run already stopped', async () => {
@@ -354,6 +353,97 @@ describe('GymSimulationBackend', () => {
 				world.handleRequest(post('stopped mid-lookup'), { ...call, signal: controller.signal }),
 			).rejects.toThrow('The test run was stopped.');
 			expect(handle).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('when the Gym does not answer in time', () => {
+		const timedOut = {
+			outcome: 'unavailable',
+			detail: `The test world did not answer within ${GYM_CALL_TIMEOUT_MS / 1000} seconds.`,
+		};
+
+		beforeEach(() => {
+			vi.useFakeTimers();
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('reports the world as unavailable when the tenant never answers', async () => {
+			const { backend, tenants } = setup();
+			const world = await backend.openWorld(openInput);
+			const handle = vi.spyOn(tenants[0], 'handle').mockReturnValue(new Promise(() => {}));
+
+			const reply = world.handleRequest(post('never answered'), call);
+			await vi.advanceTimersByTimeAsync(GYM_CALL_TIMEOUT_MS);
+
+			await expect(reply).resolves.toEqual(timedOut);
+			// The tenant gets an aborted signal, so the Gym can drop the work.
+			expect(handle.mock.calls[0][2]?.signal?.aborted).toBe(true);
+		});
+
+		it('reports the world as unavailable when the vendor lookup never settles', async () => {
+			const { backend, gym, tenants } = setup();
+			const world = await backend.openWorld(openInput);
+			const handle = vi.spyOn(tenants[0], 'handle');
+			vi.mocked(gym.vendorForHost).mockReturnValue(new Promise(() => {}));
+
+			const reply = world.handleRequest(post('lookup hangs'), call);
+			await vi.advanceTimersByTimeAsync(GYM_CALL_TIMEOUT_MS);
+
+			await expect(reply).resolves.toEqual(timedOut);
+			expect(handle).not.toHaveBeenCalled();
+		});
+
+		it('waits for a slow reply that comes before the deadline', async () => {
+			const { backend, tenants } = setup();
+			const world = await backend.openWorld(openInput);
+			vi.spyOn(tenants[0], 'handle').mockImplementation(
+				async () =>
+					await new Promise((resolve) =>
+						setTimeout(
+							() => resolve({ statusCode: 200, headers: {}, body: { ok: true } }),
+							GYM_CALL_TIMEOUT_MS - 1,
+						),
+					),
+			);
+
+			const reply = world.handleRequest(post('slow'), call);
+			await vi.advanceTimersByTimeAsync(GYM_CALL_TIMEOUT_MS - 1);
+
+			await expect(reply).resolves.toMatchObject({ outcome: 'served' });
+			expect(vi.getTimerCount()).toBe(0);
+		});
+
+		it('still reports a stopped run when the run stops before the deadline', async () => {
+			const { backend, tenants } = setup();
+			const world = await backend.openWorld(openInput);
+			const handle = vi.spyOn(tenants[0], 'handle').mockReturnValue(new Promise(() => {}));
+			const controller = new AbortController();
+
+			const reply = world.handleRequest(post('stopped'), { ...call, signal: controller.signal });
+			const settled = expect(reply).rejects.toThrow('The test run was stopped.');
+			await vi.waitFor(() => expect(handle).toHaveBeenCalled());
+			controller.abort();
+
+			await settled;
+			expect(vi.getTimerCount()).toBe(0);
+		});
+
+		it('reports a closed world when the world closes before the deadline', async () => {
+			const { backend, tenants } = setup();
+			const world = await backend.openWorld(openInput);
+			vi.spyOn(tenants[0], 'handle').mockReturnValue(new Promise(() => {}));
+
+			const reply = world.handleRequest(post('closed while waiting'), call);
+			await backend.closeWorld(world.worldId);
+			await vi.advanceTimersByTimeAsync(GYM_CALL_TIMEOUT_MS);
+
+			await expect(reply).resolves.toEqual({
+				outcome: 'unavailable',
+				detail: 'The test world is closed.',
+			});
 		});
 	});
 

@@ -41,6 +41,9 @@ const HTTP_SCHEMES = new Set(['http:', 'https:']);
 /** The Gym answers these when a tenant or a request is over its fixed capacity. */
 const CAPACITY_STATUSES = new Set([413, 507]);
 
+/** A Gym call that does not settle in this time is reported as unavailable. */
+export const GYM_CALL_TIMEOUT_MS = 30_000;
+
 /**
  * Simulation backend on the in-process AI Gym. Each test chat world is one Gym tenant. A reply
  * comes from the tenant's state, so a later read sees an earlier write. A request the Gym cannot
@@ -147,14 +150,18 @@ export class GymSimulationBackend implements SimulationBackend {
 		const { host, pathname } = url;
 		let vendor: string | undefined;
 		let response: GymResponse | undefined;
+		// One deadline for the whole call, so a Gym that never settles cannot hold the tool call.
+		const deadline = new AbortController();
+		const timer = setTimeout(() => deadline.abort(), GYM_CALL_TIMEOUT_MS);
+		const gymSignal = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
 		try {
-			vendor = await untilStopped(gym.vendorForHost(host), signal);
+			vendor = await untilSettled(gym.vendorForHost(host), signal, deadline.signal);
 			if (signal?.aborted) throw stoppedError();
 			// closeWorld can run while the Gym looks up the vendor.
 			if (!this.isOpen(tenant)) return WORLD_CLOSED;
 			if (!vendor)
 				return { outcome: 'unsupported', detail: `The test world does not have ${host}.` };
-			response = await untilStopped(
+			response = await untilSettled(
 				tenant.handle(
 					vendor,
 					{
@@ -163,19 +170,29 @@ export class GymSimulationBackend implements SimulationBackend {
 						headers: request.headers,
 						body: request.body,
 					},
-					signal ? { signal } : undefined,
+					{ signal: gymSignal },
 				),
 				signal,
+				deadline.signal,
 			);
 		} catch (error) {
 			if (signal?.aborted) throw stoppedError();
 			// A world that closed during the request reports closed, not a failure.
 			if (!this.isOpen(tenant)) return WORLD_CLOSED;
+			if (deadline.signal.aborted) {
+				this.logger.warn('The test world did not answer a request in time', {
+					host,
+					timeoutMs: GYM_CALL_TIMEOUT_MS,
+				});
+				return TIMED_OUT;
+			}
 			this.logger.warn('The test world failed to answer a request', {
 				host,
 				error: error instanceof Error ? error.message : String(error),
 			});
 			return { outcome: 'unavailable', detail: 'The test world failed to answer.' };
+		} finally {
+			clearTimeout(timer);
 		}
 		// A reply from a world that closed during the request is never served.
 		if (!this.isOpen(tenant)) return WORLD_CLOSED;
@@ -211,6 +228,11 @@ const WORLD_CLOSED: SimulatedReply = {
 	detail: 'The test world is closed.',
 };
 
+const TIMED_OUT: SimulatedReply = {
+	outcome: 'unavailable',
+	detail: `The test world did not answer within ${GYM_CALL_TIMEOUT_MS / 1000} seconds.`,
+};
+
 const KIND_GAPS: Partial<Record<SimulatedTool['kind'], string>> = {
 	mcp: 'The test world does not have MCP servers yet.',
 	web_search: 'The test world does not have web search yet.',
@@ -230,14 +252,26 @@ function stoppedError() {
 	return new OperationalError('The test run was stopped.');
 }
 
-/** Stops waiting for the Gym when the run stops, even if the Gym ignores the signal. */
-async function untilStopped<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-	if (!signal) return await work;
+/**
+ * Stops waiting for the Gym when the run stops or the deadline passes, even if the Gym ignores
+ * the signal. A stopped run wins over a deadline that passes at the same time.
+ */
+async function untilSettled<T>(
+	work: Promise<T>,
+	run: AbortSignal | undefined,
+	deadline: AbortSignal,
+): Promise<T> {
 	return await new Promise<T>((resolve, reject) => {
-		const onAbort = () => reject(stoppedError());
-		signal.addEventListener('abort', onAbort, { once: true });
-		work.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+		const onStop = () => reject(stoppedError());
+		const onDeadline = () => reject(new OperationalError('The test world did not answer in time.'));
+		run?.addEventListener('abort', onStop, { once: true });
+		deadline.addEventListener('abort', onDeadline, { once: true });
+		work.then(resolve, reject).finally(() => {
+			run?.removeEventListener('abort', onStop);
+			deadline.removeEventListener('abort', onDeadline);
+		});
 		// The abort event does not fire again for a signal that is already aborted.
-		if (signal.aborted) onAbort();
+		if (run?.aborted) onStop();
+		else if (deadline.aborted) onDeadline();
 	});
 }
