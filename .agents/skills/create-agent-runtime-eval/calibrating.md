@@ -2,10 +2,9 @@
 
 The case lives in LangTracer ([building.md](building.md)). Run it locally
 first to catch case errors. The local smoke run from the scratch file works
-at any time, before review and before LangTracer stores seed rows. A run that
-reads the case from LangTracer (`--source langtracer`, and every remote run)
-needs the seed `rows` saved on the case, which needs LangTracer to store rows
-and `containsUserData` to be cleared
+at any time, before the leak check. A run that reads the case from LangTracer
+(`--source langtracer`, and every remote run) needs the seed `rows` saved on
+the case, which needs `containsUserData` to be cleared
 ([building.md](building.md#3-seed-tables-and-rows)). Rows left only in the
 scratch file are not seen by those runs. Calibrate remotely, where every
 provider and episodic memory work. Publish by adding the case to the suite. There is no push
@@ -55,9 +54,7 @@ with `--filter <case-name>` and no `--source`. This file is scratch:
 - Copy every fix back to LangTracer with `update_test_case`. LangTracer is the
   source of truth.
 
-**Pending LangTracer support.** The export does not carry `agentRun`, seed `rows`,
-`expectations`, `userTurns`, or `sessions` yet. Until it does, add them to the
-scratch file by hand. The first run is the strict loader's check of the case.
+The first run is the strict loader's check of the case.
 
 Check:
 
@@ -71,26 +68,17 @@ Check:
 ## Run remotely (calibration)
 
 Remote runs use the CI keys: Anthropic, OpenAI (also for embeddings), and
-OpenRouter (pending on CI).
+OpenRouter.
 
-**Pending LangTracer support.** Until LangTracer carries `agentRun` and the multi-turn
-fields, the exported case is not a direct case. If it carries `userTurns`,
-`sessions` or `expectations` without `agentRun`, the strict loader refuses it.
-Otherwise it runs as an assistant case, which is wrong. Do not calibrate
-remotely before then.
-
-1. Build an n8n image from the top of the stack:
+1. Pick the image. The nightly image runs direct cases. To test a branch,
+   build an image from the top of the stack:
    `gh workflow run docker-build-push.yml --ref <stack-head-branch> -f push_enabled=true`.
    Rebuild after each change to the stack.
-2. Start the run with `start_evaluation`. Set `configuration.image` to that
-   GHCR image. Select the case by id (`selection.kind: "cases"`). It does not
+2. Start the run with `start_evaluation`. Set `configuration.image` to the
+   GHCR image when you test a branch. Select the case by id (`selection.kind: "cases"`). It does not
    need to be in the suite yet. It must already hold its seed `rows`.
 3. Run each new case 3–5 times. A runtime case uses real models and a
    simulated user, so one green proves little.
-
-Pin the image for every run of this suite until direct Agent runs, multi-turn
-and memory support are in the nightly image. A direct case on an image
-without direct Agent runs fails.
 
 ## Read the result
 

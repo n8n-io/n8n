@@ -38,26 +38,11 @@ bare ids; a red is a finding; reproduce first. See
 
 ## What works today
 
-The n8n harness runs direct Agent cases end to end: `agentRun`, seed rows,
+Direct Agent cases run end to end, locally and in CI: `agentRun`, seed rows,
 expectations, each Agent on its own model, multi-turn chats and sessions, and
-memory. Some LangTracer support is still in progress. Check it before you
-start. Each step below says when it waits on one of these.
-
-| LangTracer support | What it adds |
-|---|---|
-| Scrub rewrites Agents | `scrub_test_case` rewrites `seed.agents` |
-| Stores direct-run fields | `agentRun` and seed `rows` on a case; the OpenRouter key on CI |
-| Stores multi-turn fields | `userTurns`, `sessions`, `expectations` on a case |
-
-Until each part lands:
-
-- **Until the scrub rewrites Agents:** rewrite the snapshot by hand. Follow
-  [building.md](building.md).
-- **Until LangTracer stores the direct-run and multi-turn fields:** LangTracer
-  cases cannot hold `agentRun`, `userTurns`, `sessions`, `expectations` or
-  seed `rows`. Build the rest in LangTracer. Add these fields by hand to the
-  scratch file for the local run, and copy them to the case once LangTracer
-  stores them.
+memory. LangTracer stores and exports `agentRun`, seed rows, `expectations`,
+`userTurns` and `sessions`. `scrub_test_case` rewrites `seed.agents`. The
+nightly n8n image runs direct cases.
 
 The pinned case contract is in
 [`harness/agent-run-schema.ts`](../../../packages/@n8n/instance-ai/evaluations/harness/agent-run-schema.ts).
@@ -89,8 +74,7 @@ run. Never commit it, and never push it with `eval:langtracer-push`.
 4. **Add memory** where the Agent had it. See below.
 5. **Clear `containsUserData`** once the leak check passes. See below.
 6. **Save the seed rows** with `update_test_case` (`seed`) right after
-   that, once LangTracer stores seed rows. Until then, the rows stay in the
-   scratch file and only the local smoke run is possible. See
+   that. LangTracer refuses rows while the case is marked `containsUserData`. See
    [building.md](building.md#3-seed-tables-and-rows).
 7. **Calibrate and publish**: locally, then remotely. See
    [calibrating.md](calibrating.md). Record model and Agent config lessons
