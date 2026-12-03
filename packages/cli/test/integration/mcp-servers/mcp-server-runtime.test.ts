@@ -34,7 +34,7 @@ import {
 	softDeleteMcpServer,
 	updateMcpServerConnectionLastUsedAt,
 } from '@n8n/backend-module-mcp-servers/testing';
-import type { Project, User } from '@n8n/db';
+import { User, type Project } from '@n8n/db';
 import { ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 import { Container } from '@n8n/di';
 import { LocalAuthorizationServer } from '@n8n/inbound-auth';
@@ -478,6 +478,118 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 				oauthClientId: CLIENT_ID,
 				status: 'success',
 				executionId: 'exec-mid-run',
+			}),
+		]);
+		await client.close();
+	});
+
+	it('preserves toolId and userId when the OAuth client is removed mid-run', async () => {
+		const [tool] = await findMcpServerTools(serverId);
+		const tempClientId = `temp-client-${uuidv7().slice(-8)}`;
+		const oauthClientRepo = Container.get(DataSource).getRepository(OAuthClient);
+		await oauthClientRepo.save({
+			id: tempClientId,
+			name: 'Temporary client',
+			redirectUris: ['https://example.com/callback'],
+			grantTypes: ['authorization_code'],
+			tokenEndpointAuthMethod: 'none',
+		});
+		vi.spyOn(Container.get(WorkflowToolPort), 'run').mockImplementation(async () => {
+			await oauthClientRepo.delete({ id: tempClientId });
+			return {
+				status: 'success',
+				executionId: 'exec-client-deleted',
+				finished: Promise.resolve(),
+				output: [{ ok: true }],
+			};
+		});
+		const client = await connect(await tokenFor(member, resourceUrl(serverSlug), tempClientId));
+
+		await client.callTool({ name: 'get_pipeline_summary', arguments: {} });
+
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				serverId,
+				toolId: tool.id,
+				toolName: 'get_pipeline_summary',
+				userId: member.id,
+				oauthClientId: null,
+				clientName: 'Unknown client',
+				status: 'success',
+				executionId: 'exec-client-deleted',
+			}),
+		]);
+		await client.close();
+	});
+
+	it('preserves userId when both the tool and OAuth client are removed mid-run', async () => {
+		const [tool] = await findMcpServerTools(serverId);
+		const tempClientId = `temp-client-${uuidv7().slice(-8)}`;
+		const oauthClientRepo = Container.get(DataSource).getRepository(OAuthClient);
+		await oauthClientRepo.save({
+			id: tempClientId,
+			name: 'Temporary client',
+			redirectUris: ['https://example.com/callback'],
+			grantTypes: ['authorization_code'],
+			tokenEndpointAuthMethod: 'none',
+		});
+		vi.spyOn(Container.get(WorkflowToolPort), 'run').mockImplementation(async () => {
+			await testServer
+				.authAgentFor(member)
+				.delete(`/projects/${project.id}/mcp-servers/${serverId}/tools/${tool.id}`)
+				.expect(200);
+			await oauthClientRepo.delete({ id: tempClientId });
+			return {
+				status: 'success',
+				executionId: 'exec-tool-and-client-deleted',
+				finished: Promise.resolve(),
+				output: [{ ok: true }],
+			};
+		});
+		const client = await connect(await tokenFor(member, resourceUrl(serverSlug), tempClientId));
+
+		await client.callTool({ name: 'get_pipeline_summary', arguments: {} });
+
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				serverId,
+				toolId: null,
+				toolName: 'get_pipeline_summary',
+				userId: member.id,
+				oauthClientId: null,
+				status: 'success',
+				executionId: 'exec-tool-and-client-deleted',
+			}),
+		]);
+		await client.close();
+	});
+
+	it('preserves toolId and oauthClientId when the user is removed mid-run', async () => {
+		const [tool] = await findMcpServerTools(serverId);
+		const tempUser = await createMember();
+		await linkUserToProject(tempUser, project, 'project:editor');
+		vi.spyOn(Container.get(WorkflowToolPort), 'run').mockImplementation(async () => {
+			await Container.get(DataSource).getRepository(User).delete({ id: tempUser.id });
+			return {
+				status: 'success',
+				executionId: 'exec-user-deleted',
+				finished: Promise.resolve(),
+				output: [{ ok: true }],
+			};
+		});
+		const client = await connect(await tokenFor(tempUser, resourceUrl(serverSlug)));
+
+		await client.callTool({ name: 'get_pipeline_summary', arguments: {} });
+
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				serverId,
+				toolId: tool.id,
+				toolName: 'get_pipeline_summary',
+				userId: null,
+				oauthClientId: CLIENT_ID,
+				status: 'success',
+				executionId: 'exec-user-deleted',
 			}),
 		]);
 		await client.close();

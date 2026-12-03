@@ -355,4 +355,17 @@ describe('McpServerLogsTab', () => {
 
 		await waitFor(() => expect(api.listMcpServerToolCalls).toHaveBeenCalledTimes(2));
 	});
+
+	it('shows the full tool name in a tooltip when hovering the tool cell', async () => {
+		const longToolName = 'get_customer_pipeline_summary_by_owner_and_region';
+		api.listMcpServerToolCalls.mockResolvedValue(
+			makeResponse([makeCall({ toolName: longToolName })]),
+		);
+
+		renderComponent({ props: { server } });
+		const toolCell = await screen.findByTestId('mcp-server-log-tool');
+		await userEvent.hover(toolCell);
+
+		expect(await screen.findByTestId('tooltip-content')).toHaveTextContent(longToolName);
+	});
 });

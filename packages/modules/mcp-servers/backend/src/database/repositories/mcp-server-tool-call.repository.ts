@@ -7,12 +7,14 @@ import {
 	BaseRepository,
 	isForeignKeyConstraintError,
 	TransactionRunner,
+	User,
 	type OperationContext,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
 import { McpServerToolCall } from '../entities/mcp-server-tool-call.entity';
+import { McpServerTool } from '../entities/mcp-server-tool.entity';
 
 class McpServerToolCallTable extends BaseRepository<McpServerToolCall> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -102,24 +104,32 @@ export class McpServerToolCallRepository {
 			) {
 				throw error;
 			}
-			// A tool, user, or OAuth client can be deleted while a call is in flight; keep the log row.
-			if (row.toolId !== null) {
+			// A tool, user, or OAuth client can be deleted while a call is in flight; keep the log row
+			// while preserving every foreign-key reference that still exists.
+			const [toolExists, userExists] = await Promise.all([
+				row.toolId !== null ? manager.existsBy(McpServerTool, { id: row.toolId }) : true,
+				row.userId !== null ? manager.existsBy(User, { id: row.userId }) : true,
+			]);
+			const next: NewMcpServerToolCall = {
+				...row,
+				toolId: toolExists ? row.toolId : null,
+				userId: userExists ? row.userId : null,
+			};
+			if (next.toolId !== row.toolId || next.userId !== row.userId) {
 				try {
-					await manager.insert(McpServerToolCall, { ...row, toolId: null });
+					await manager.insert(McpServerToolCall, next);
 					return;
 				} catch (retryError) {
-					if (
-						!isForeignKeyConstraintError(retryError) ||
-						(row.userId === null && row.oauthClientId === null)
-					) {
+					if (!isForeignKeyConstraintError(retryError) || next.oauthClientId === null) {
 						throw retryError;
 					}
 				}
 			}
+			if (next.oauthClientId === null) {
+				throw error;
+			}
 			await manager.insert(McpServerToolCall, {
-				...row,
-				toolId: null,
-				userId: null,
+				...next,
 				oauthClientId: null,
 			});
 		}

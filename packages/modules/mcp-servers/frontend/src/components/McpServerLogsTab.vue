@@ -99,7 +99,7 @@ const headers = computed<Array<TableHeader<McpServerToolCallResponse>>>(() => [
 		title: i18n.baseText('mcpServers.logs.column.person'),
 		key: 'caller',
 		disableSort: true,
-		width: 160,
+		width: 150,
 	},
 	{
 		title: i18n.baseText('mcpServers.logs.column.client'),
@@ -110,12 +110,12 @@ const headers = computed<Array<TableHeader<McpServerToolCallResponse>>>(() => [
 	{
 		title: i18n.baseText('mcpServers.logs.column.status'),
 		key: 'status',
-		width: 90,
+		width: 108,
 	},
 	{
 		title: i18n.baseText('mcpServers.logs.column.startedAt'),
 		key: 'startedAt',
-		width: 110,
+		width: 102,
 	},
 	{
 		title: i18n.baseText('mcpServers.logs.column.duration'),
@@ -271,9 +271,11 @@ defineExpose({ reload: () => logs.load() });
 			@update:options="onTableOptionsUpdate"
 		>
 			<template #[`item.toolName`]="{ item }">
-				<N8nText size="small" :class="$style.toolName" data-test-id="mcp-server-log-tool">
-					{{ item.toolName }}
-				</N8nText>
+				<N8nTooltip as-child :content="item.toolName">
+					<N8nText size="small" :class="$style.toolName" data-test-id="mcp-server-log-tool">
+						{{ item.toolName }}
+					</N8nText>
+				</N8nTooltip>
 			</template>
 			<template #[`item.caller`]="{ item }">
 				<div :class="$style.person" data-test-id="mcp-server-log-person">
