@@ -151,6 +151,23 @@ describe('ExecutionService', () => {
 			expect(result).not.toHaveProperty('agentRun');
 		});
 
+		it('should return no agent for a retry, which copies the run data of the agent tool run', async () => {
+			const execution = {
+				id: '123',
+				mode: 'retry',
+				data: { resultData: {}, parentAgentRun: { agentId: 'agent-1' } },
+			} as unknown as IExecutionResponse;
+			executionPersistence.findOneInWorkflows.mockResolvedValue(execution);
+			executionRedactionServiceProxy.processExecution.mockResolvedValue(execution);
+			agentRunAttribution.resolve.mockClear();
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
+
+			const result = await executionService.findOne(req, ['workflow-1']);
+
+			expect(agentRunAttribution.resolve).not.toHaveBeenCalled();
+			expect(result).not.toHaveProperty('agentRun');
+		});
+
 		it('should parse redactExecutionData from query string and pass to redaction proxy', async () => {
 			/**
 			 * Arrange
