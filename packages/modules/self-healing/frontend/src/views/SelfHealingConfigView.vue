@@ -24,6 +24,7 @@ import { useI18n } from '@n8n/i18n';
 import {
 	PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
 	PERSONAL_SELF_HEALING_VIEW,
+	SELF_HEALING_CONFIG_QUERY,
 } from '@n8n/frontend-constants/self-healing';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -239,6 +240,40 @@ const title = computed(() =>
 	i18n.baseText(isNew.value ? 'selfHealing.config.new' : 'selfHealing.config.edit'),
 );
 
+function parsePrefillQuery(): {
+	scope?: 'all' | 'selected';
+	workflowIds: string[];
+	includeSubWorkflows?: boolean;
+} {
+	const rawScope = route.query[SELF_HEALING_CONFIG_QUERY.SCOPE];
+	const scopeValue = Array.isArray(rawScope) ? rawScope[0] : rawScope;
+	const scope = scopeValue === 'all' || scopeValue === 'selected' ? scopeValue : undefined;
+
+	const rawWorkflowIds = route.query[SELF_HEALING_CONFIG_QUERY.WORKFLOW_IDS];
+	const rawEntries = Array.isArray(rawWorkflowIds) ? rawWorkflowIds : [rawWorkflowIds];
+	const validIds = new Set(choices.value?.workflows.map(({ id }) => id));
+	const workflowIds: string[] = [];
+	const seen = new Set<string>();
+	for (const entry of rawEntries) {
+		if (typeof entry !== 'string') continue;
+		for (const part of entry.split(',')) {
+			const id = part.trim();
+			if (!id || seen.has(id) || !validIds.has(id) || reservedWorkflows.value.has(id)) continue;
+			seen.add(id);
+			workflowIds.push(id);
+		}
+	}
+
+	const rawIncludeSubWorkflows = route.query[SELF_HEALING_CONFIG_QUERY.INCLUDE_SUB_WORKFLOWS];
+	const includeValue = Array.isArray(rawIncludeSubWorkflows)
+		? rawIncludeSubWorkflows[0]
+		: rawIncludeSubWorkflows;
+	const includeSubWorkflows =
+		includeValue === 'true' ? true : includeValue === 'false' ? false : undefined;
+
+	return { scope, workflowIds, includeSubWorkflows };
+}
+
 let pendingLoad: symbol | undefined;
 
 async function load() {
@@ -276,12 +311,22 @@ async function load() {
 			};
 		} else {
 			const currentUserId = users.currentUser?.id;
+			const prefill = parsePrefillQuery();
+			const defaultScope = hasAllWorkflowsConfiguration.value ? 'selected' : 'all';
+			let scope: 'all' | 'selected' = defaultScope;
+			if (prefill.scope === 'selected') {
+				scope = 'selected';
+			} else if (prefill.scope === 'all') {
+				scope = hasAllWorkflowsConfiguration.value ? 'selected' : 'all';
+			} else if (prefill.workflowIds.length > 0) {
+				scope = 'selected';
+			}
 			form.value = {
-				scope: hasAllWorkflowsConfiguration.value ? 'selected' : 'all',
-				workflowIds: [],
+				scope,
+				workflowIds: scope === 'selected' ? prefill.workflowIds : [],
 				reviewerIds: currentUserId && reviewersById.value.has(currentUserId) ? [currentUserId] : [],
 				includeAllProjectMembers: false,
-				includeSubWorkflows: true,
+				includeSubWorkflows: prefill.includeSubWorkflows ?? true,
 				enabled: true,
 			};
 		}
