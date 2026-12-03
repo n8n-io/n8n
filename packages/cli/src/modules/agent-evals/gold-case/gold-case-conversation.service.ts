@@ -66,8 +66,8 @@ export class GoldCaseConversationRunner {
 		// A gold case that cannot be replayed must not start a replay session that nothing uses.
 		assertGoldCaseSeed(goldCase);
 		const sessionId = randomUUID();
-		await options.beforeFirstTurn?.(sessionId);
 
+		// Built before the hook: a replay must not start for a session that never runs.
 		let user: AgentUserProxy;
 		try {
 			user = await createGoldCaseUser({ resolver: this.resolver, logger: this.logger }, ctx);
@@ -80,6 +80,7 @@ export class GoldCaseConversationRunner {
 			return { sessionId, turns: [], stopReason: 'user_error', error: message, session: null };
 		}
 
+		await options.beforeFirstTurn?.(sessionId);
 		const executeTurn = createPreviewTurnExecutor(
 			{ testRunService: this.testRunService, credentialsService: this.credentialsService },
 			{

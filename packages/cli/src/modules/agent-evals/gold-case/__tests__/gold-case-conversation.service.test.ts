@@ -151,7 +151,9 @@ describe('GoldCaseConversationRunner', () => {
 	it('returns user_error with the message and no turns when the simulated user cannot be built', async () => {
 		createGoldCaseUserMock.mockRejectedValue(new Error('no credential'));
 
-		const result = await runner().run(goldCase, ctx);
+		const beforeFirstTurn = vi.fn();
+
+		const result = await runner().run(goldCase, ctx, { beforeFirstTurn });
 
 		expect(result).toEqual({
 			sessionId: 'session-fixed',
@@ -160,6 +162,8 @@ describe('GoldCaseConversationRunner', () => {
 			error: 'no credential',
 			session: null,
 		});
+		// A replay must not start for a session that never runs.
+		expect(beforeFirstTurn).not.toHaveBeenCalled();
 		expect(executeTurn).not.toHaveBeenCalled();
 		expect(getThreadDetail).not.toHaveBeenCalled();
 	});

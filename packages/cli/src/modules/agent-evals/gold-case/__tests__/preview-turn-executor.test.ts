@@ -7,7 +7,10 @@ import type {
 	AgentTestRunService,
 } from '@/modules/agents/agent-test-run.service';
 
-import { createPreviewTurnExecutor } from '../preview-turn-executor';
+import type { AgentExecutionThread } from '@/modules/agents/entities/agent-execution-thread.entity';
+import { canContinueThreadInPreview } from '@/modules/agents/utils/agent-thread-access';
+
+import { GOLD_CASE_REPLAY_SOURCE, createPreviewTurnExecutor } from '../preview-turn-executor';
 
 const { createProviderMock } = vi.hoisted(() => ({ createProviderMock: vi.fn() }));
 vi.mock('@/modules/agents/utils/agent-credential-provider', () => ({
@@ -19,7 +22,12 @@ describe('createPreviewTurnExecutor', () => {
 	const credentialsService = mock<CredentialsService>();
 	const credentialProvider = { list: vi.fn() };
 	const executeDraftRun = vi.fn<(input: Record<string, unknown>) => Promise<AgentTestRunResult>>();
-	const testRunService = { executeDraftRun } as unknown as AgentTestRunService;
+	const executePreparedDraftRun =
+		vi.fn<(input: Record<string, unknown>) => Promise<AgentTestRunResult>>();
+	const testRunService = {
+		executeDraftRun,
+		executePreparedDraftRun,
+	} as unknown as AgentTestRunService;
 	const input = { agentId: 'agent-1', projectId: 'project-1', user, sessionId: 'session-1' };
 
 	const completed = (response: string, extra: Record<string, unknown> = {}): AgentTestRunResult =>
@@ -35,6 +43,7 @@ describe('createPreviewTurnExecutor', () => {
 		vi.clearAllMocks();
 		createProviderMock.mockReturnValue(credentialProvider);
 		executeDraftRun.mockResolvedValue(completed('Hello'));
+		executePreparedDraftRun.mockResolvedValue(completed('Hello'));
 	});
 
 	const executor = () => createPreviewTurnExecutor({ testRunService, credentialsService }, input);
@@ -58,14 +67,54 @@ describe('createPreviewTurnExecutor', () => {
 		expect(createProviderMock).toHaveBeenCalledWith(credentialsService, 'project-1', user);
 	});
 
-	it('runs later turns in the same session without newSession', async () => {
+	it('runs later turns on the prepared path of the same session, not through the thread gate', async () => {
 		const run = executor();
 		await run('Hi');
 		await run('Next');
 
-		const second = executeDraftRun.mock.calls[1][0];
-		expect(second).toMatchObject({ message: 'Next', sessionId: 'session-1', previewChat: true });
+		expect(executeDraftRun).toHaveBeenCalledTimes(1);
+		expect(executePreparedDraftRun).toHaveBeenCalledTimes(1);
+		const second = executePreparedDraftRun.mock.calls[0][0];
+		expect(second).toMatchObject({
+			message: 'Next',
+			sessionId: 'session-1',
+			sessionMode: 'existing',
+			previewChat: true,
+			source: GOLD_CASE_REPLAY_SOURCE,
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			user,
+		});
 		expect(second).not.toHaveProperty('newSession');
+		expect(second).not.toHaveProperty('credentialProvider');
+	});
+
+	// The thread gate of the preview chat refuses a thread whose first execution has another source.
+	// A later turn that went through `executeDraftRun` would end with `session_not_found`.
+	it('uses a source that the thread gate of the preview chat refuses, so later turns must skip it', () => {
+		const thread = {
+			accessScope: 'user',
+			ownerId: 'user-1',
+			parentThreadId: null,
+			taskId: null,
+		} as AgentExecutionThread;
+
+		expect(canContinueThreadInPreview(thread, 'user-1', 'chat', false)).toBe(true);
+		expect(canContinueThreadInPreview(thread, 'user-1', GOLD_CASE_REPLAY_SOURCE, false)).toBe(
+			false,
+		);
+	});
+
+	it('maps a later turn that needs approval, and a later turn that throws', async () => {
+		const run = executor();
+		await run('Hi');
+		executePreparedDraftRun.mockResolvedValueOnce(
+			completed('', { status: 'suspended', suspensions: [] }),
+		);
+		expect(await run('Next')).toEqual({ kind: 'needs_approval' });
+
+		executePreparedDraftRun.mockRejectedValueOnce(new Error('forbidden'));
+		expect(await run('Again')).toEqual({ kind: 'error', message: 'forbidden' });
 	});
 
 	it('passes the abort signal on', async () => {
