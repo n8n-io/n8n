@@ -29,9 +29,11 @@ git status -s
 
 The change set under review is the union of *committed-since-base*, *uncommitted* and *untracked* changes. If there are no changes, say so and stop.
 
+**Fork check.** Run `gh pr view --json isCrossRepository --jq .isCrossRepository 2>/dev/null`. When it prints `true`, the branch is a fork PR. Tell every reviewer that the change comes from a fork, and skip the run-it pass: it installs and builds the code of an outside author. Say so in the coverage note. Do this unless I say that the author is trusted. A branch without a PR is not a fork PR.
+
 ## Step 2 — Fan out reviewers (parallel)
 
-Dispatch **in a single message** so they run concurrently. Give each the diff, the changed-file list, and a one-line summary of intent (infer it from the diff/commits). Each returns findings tagged `[BLOCKER]` / `[MAJOR]` / `[MINOR]` with `file:line` and a concrete fix. Always run the first four; add the fifth only when the diff touches frontend code (`.vue`, `packages/frontend/**`, `editor-ui`, or `@n8n/design-system`):
+Dispatch **in a single message** so they run concurrently. Give each the diff, the changed-file list, and a one-line summary of intent (infer it from the diff/commits). Each returns findings tagged `[BLOCKER]` / `[MAJOR]` / `[MINOR]` with `file:line` and a concrete fix. Always run the first four; add the fifth only when the diff touches frontend code (`.vue`, `packages/frontend/**`, `editor-ui`, or `@n8n/design-system`). If an agent is missing from the Agent tool's list, do that lens inline in this session and say so in the coverage note.
 
 - **`n8n:autodev-architecture-reviewer`** — boundaries, coupling, abstractions, data flow, consistency with the n8n structure.
 - **`n8n:autodev-security-reviewer`** — input validation, authn/authz, injection, secrets, unsafe deserialization, SSRF, path traversal, dependency risk, data exposure.
@@ -55,6 +57,6 @@ Also run one **unbriefed run-it pass**. Start a fresh `general-purpose` agent. G
 
 **Routing.** Route a finding to "fix here" when the fix is small (tens of lines) and a human reviewer would raise it anyway; deferring it costs a review round. "Follow-up" is for work that needs its own design or crosses owners.
 
-**Probe the fix that you suggest.** A suggested fix is a claim. Before you list it, run it on the cases next to the case that showed the bug. Use a value below, at and above each limit that the fix adds. Let each side misbehave alone, then both together. If the fix ran on one example only, write "run on one case" next to it.
+**Probe the fix that you suggest.** A suggested fix is a claim. Before you list it, run it on the cases next to the case that showed the bug. Run it in the scratch clone of the run-it pass, never in the working tree. Use a value below, at and above each limit that the fix adds. Let each side misbehave alone, then both together. If the fix ran on one example only, write "run on one case" next to it. If there is no scratch clone or the fix cannot run, write "unverified" next to it.
 
 Deduplicate overlapping findings and resolve contradictions, flagging any unresolved. Output the synthesis as your final message. Modify code only if I explicitly ask afterward.

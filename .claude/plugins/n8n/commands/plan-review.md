@@ -19,7 +19,7 @@ State which plan you're reviewing before continuing.
 
 ## Step 2 — Fan out reviewers (parallel)
 
-Dispatch these sub-agents **in a single message** so they run concurrently. Give each the full plan text plus repo context. Each returns findings tagged `[BLOCKER]` / `[MAJOR]` / `[MINOR]` with a concrete suggestion to the plan. Always run the first four; add the fifth only when the plan touches frontend code (`.vue`, `packages/frontend/**`, `editor-ui`, or `@n8n/design-system`):
+Dispatch these sub-agents **in a single message** so they run concurrently. Give each the full plan text plus repo context. Each returns findings tagged `[BLOCKER]` / `[MAJOR]` / `[MINOR]` with a concrete suggestion to the plan. Always run the first four; add the fifth only when the plan touches frontend code (`.vue`, `packages/frontend/**`, `editor-ui`, or `@n8n/design-system`). If an agent is missing from the Agent tool's list, do that lens inline in this session and say so in the coverage note.
 
 - **`n8n:autodev-plan-reviewer`** (lead) — correctness & completeness: does the plan satisfy the ticket and every acceptance criterion, with a sound approach, the right files, and sensible ordering? Catch gaps, wrong assumptions, and missing steps before any code is written.
 - **`n8n:autodev-architecture-reviewer`** — structure, boundaries, coupling, data flow, fit with the existing n8n design.
@@ -29,7 +29,7 @@ Dispatch these sub-agents **in a single message** so they run concurrently. Give
 
 (The conventions reviewer is diff-only — not run against a plan.)
 
-Add an **independent second-opinion pass** over the plan when available (e.g. `codex`), folded in as another lens. Verify its points rather than accepting them blindly. Run it in the background with a 10 minute cap (for example `timeout 600 codex exec "<prompt>"`, or stop the task yourself) and never retry it. Synthesize as soon as the lenses are in. An answer that arrives later is folded in only when it brings a `[BLOCKER]` or `[MAJOR]` that holds up. When it is over its usage limit, fails or returns nothing, say so in the coverage note and move on.
+Add an **independent second-opinion pass** over the plan when available (e.g. `codex`), folded in as another lens. Verify its points rather than accepting them blindly. Run it in the background with a 10 minute cap (for example `timeout 600 codex exec - < <prompt-file>`, or stop the task yourself) and never retry it. Write the prompt to a file and pass it on stdin. Do not put the plan or the ticket text in the shell command: the shell runs `$(...)` and backticks that the text contains. Synthesize as soon as the lenses are in. An answer that arrives later is folded in only when it brings a `[BLOCKER]` or `[MAJOR]` that holds up. When it is over its usage limit, fails or returns nothing, say so in the coverage note and move on.
 
 ## Step 3 — Synthesize
 

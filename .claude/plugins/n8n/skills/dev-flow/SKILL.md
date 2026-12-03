@@ -241,8 +241,10 @@ Add an independent automated second-opinion pass on the diff, **once**, after th
 converged in Phase 5 and before Phase 6 (e.g. `codex review`, or a `cubic` / `/run-review` pass).
 Do not run it every round. Verify each finding rather than accepting it blindly. Give it a 10
 minute cap (for example `timeout 600 codex review`, or stop the task yourself) and never retry it.
+The flow waits for it, up to the cap: it is the last check before the PR opens.
 If none is available, or it hits the cap, fails, returns nothing or is over its usage limit, note
-that and continue.
+that, set `second_opinion_diff=skipped` in the state block and continue. On resume, `skipped` is
+final: do not run the pass again.
 
 Collect all findings, dedupe across lenses (any second-opinion pass included), and triage by severity. Findings the review contract marks as pre-existing do not enter the fix loop: list them as follow-ups for the PR body or the final report.
 
@@ -319,7 +321,7 @@ commits, open PR), and continue from there rather than restarting. Keep the bloc
 phase change and each loop round:
 
 ```
-state: phase=<n> round=<n> total_rounds=<n> pr=<number or none> second_opinion_diff=<done|todo>
+state: phase=<n> round=<n> total_rounds=<n> pr=<number or none> second_opinion_diff=<done|skipped|todo>
 ```
 
 The plan file is the durable context anchor.

@@ -28,6 +28,9 @@ one-liners. Padding a section to look thorough teaches readers to skim.
   do): `git fetch origin pull/<n>/head` first if needed
 - Branch name: diff vs merge-base with the default branch
 - Nothing: current branch vs merge-base with the default branch
+- Branch name or nothing: also look up the PR of that branch with
+  `gh pr view [<branch>] --json isCrossRepository`, so the fork rule in
+  step 4 applies on these paths too. A branch without a PR is not a fork PR
 
 Compute the diff with `git diff <merge-base>...<head>` plus
 `git log <merge-base>..<head> --format='%h %s%n%b'` for commit messages.
