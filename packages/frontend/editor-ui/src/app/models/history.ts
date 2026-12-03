@@ -358,6 +358,9 @@ export class ChangeNodeVersionCommand extends Command {
 
 	private after: NodeVersionSnapshot;
 
+	/** False when the last `revert()` was skipped: read-only canvas, or the node is on another version. */
+	reverted = true;
+
 	constructor(
 		readonly nodeId: string,
 		before: NodeVersionSnapshot,
@@ -398,6 +401,7 @@ export class ChangeNodeVersionCommand extends Command {
 	// The listener must call `onBeforeRevert` synchronously inside `emit`: `getReverseCommand()` runs right after `revert()` resolves.
 	async revert(): Promise<void> {
 		return await new Promise<void>((resolve) => {
+			this.reverted = false;
 			const payload: RevertChangeNodeVersionPayload = {
 				nodeId: this.nodeId,
 				restoreTo: this.before,
@@ -405,6 +409,7 @@ export class ChangeNodeVersionCommand extends Command {
 				connectionsToRestore: this.connectionsToRestore,
 				connectionsToRemove: this.connectionsToRemove,
 				onBeforeRevert: (live) => {
+					this.reverted = true;
 					this.after = snapshotNode(live);
 				},
 			};
