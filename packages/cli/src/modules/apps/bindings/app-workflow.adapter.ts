@@ -39,7 +39,7 @@ import { zodToJsonSchema } from 'zod-to-json-schema';
 
 import { ActiveExecutions } from '@/active-executions';
 import { SubworkflowPolicyDenialError } from '@/errors/subworkflow-policy-denial.error';
-import { toSaveSettings } from '@/execution-lifecycle/to-save-settings';
+import { toSaveSettings, type ExecutionSaveSettings } from '@/execution-lifecycle/to-save-settings';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 import { SubworkflowPolicyChecker } from '@/executions/pre-execution-checks';
 import { WorkflowRunner } from '@/workflow-runner';
@@ -71,12 +71,11 @@ const META_BINDING_KEY = 'appBindingKey';
 const META_VISITOR = 'appVisitor';
 const META_DISCARD = 'appDiscardAfterRead';
 
-type RunOutcome = 'success' | 'error';
+type RunOutcome = Extract<keyof ExecutionSaveSettings, 'success' | 'error'>;
 
 function unsavedOutcomes(settings: IWorkflowSettings | undefined): RunOutcome[] {
 	const save = toSaveSettings(settings);
-	// 'DEFAULT' resolves to the global 'all' | 'none' string, not a boolean.
-	const isSaved = (value: boolean | 'all' | 'none') => value === true || value === 'all';
+	const isSaved = (value: ExecutionSaveSettings[RunOutcome]) => value === true || value === 'all';
 	const outcomes: RunOutcome[] = [];
 	if (!isSaved(save.success)) outcomes.push('success');
 	if (!isSaved(save.error)) outcomes.push('error');
