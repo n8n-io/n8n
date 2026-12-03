@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { CodexNodeNameRule, findNodeName } from './codex-node-name.js';
+import { ValidCodexFileRule, findNodeName } from './valid-codex-file.js';
 
-const fixturesDir = mkdtempSync(join(tmpdir(), 'n8n-codex-node-name-'));
+const fixturesDir = mkdtempSync(join(tmpdir(), 'n8n-valid-codex-file-node-'));
 
 afterAll(() => {
 	rmSync(fixturesDir, { recursive: true, force: true });
@@ -50,7 +50,6 @@ export class ${className} implements INodeType {
 		displayName: '${className}',
 		name: ${nameExpression},
 		group: ['transform'],
-		version: 1,
 		inputs: [],
 		outputs: ['main'],
 		properties: [],
@@ -67,7 +66,6 @@ class ${className} {
         this.description = {
             displayName: '${className}',
             name: '${name}',
-            version: 1,
             properties: [],
         };
     }
@@ -120,7 +118,7 @@ function staleDistPackage(sourceCodex: string, distCodex: string) {
 
 const ruleTester = new RuleTester();
 
-ruleTester.run('codex-node-name', CodexNodeNameRule, {
+ruleTester.run('valid-codex-file: node', ValidCodexFileRule, {
 	valid: [
 		{
 			name: 'action node',
