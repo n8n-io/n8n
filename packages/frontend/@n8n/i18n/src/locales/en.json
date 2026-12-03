@@ -3439,7 +3439,7 @@
 	"typeAvailabilityPolicies.policyAccess.table.filter.project": "Set by this project",
 	"typeAvailabilityPolicies.policyAccess.table.filter.lockedByInstance": "Locked by instance",
 	"typeAvailabilityPolicies.policyAccess.table.lockedTooltip": "Restricted by the instance policy. Only an instance admin can change it.",
-		"typeAvailabilityPolicies.projectPolicy.menu": "Policy actions",
+	"typeAvailabilityPolicies.projectPolicy.menu": "Policy actions",
 	"typeAvailabilityPolicies.projectPolicy.loadError": "Could not load the policy",
 	"typeAvailabilityPolicies.projectPolicy.delete.action": "Delete policy",
 	"typeAvailabilityPolicies.projectPolicy.delete.noPolicy": "This project follows the instance policy. It has no policy to delete.",
