@@ -48,6 +48,15 @@ export function findCodexOwner(packageJsonPath: string, codexPath: string): Code
 	return { status: 'unregistered' };
 }
 
+/** Null when the file cannot be read or parsed */
+export function parseNodeFile(nodeFile: string): TSESTree.Program | null {
+	try {
+		return parse(readFileSync(nodeFile, 'utf8'), { jsx: false });
+	} catch {
+		return null;
+	}
+}
+
 /** An object with a `displayName`, and a `version`, `defaultVersion` or `properties` */
 function isNodeDescription(object: TSESTree.ObjectExpression): boolean {
 	return (
@@ -66,10 +75,8 @@ export function readFromNodeDescription<T>(
 	nodeFile: string,
 	read: (description: TSESTree.ObjectExpression) => T | null,
 ): T | null {
-	let program: TSESTree.Program;
-	try {
-		program = parse(readFileSync(nodeFile, 'utf8'), { jsx: false });
-	} catch {
+	const program = parseNodeFile(nodeFile);
+	if (!program) {
 		return null;
 	}
 

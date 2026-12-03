@@ -1,9 +1,7 @@
 import type { TSESTree } from '@typescript-eslint/typescript-estree';
-import { AST_NODE_TYPES, parse, simpleTraverse } from '@typescript-eslint/typescript-estree';
-import { readFileSync } from 'node:fs';
+import { AST_NODE_TYPES, simpleTraverse } from '@typescript-eslint/typescript-estree';
 import { basename } from 'node:path';
 
-import { readFromNodeDescription } from './valid-codex-file.js';
 import {
 	createRule,
 	findArrayLiteralProperty,
@@ -14,6 +12,8 @@ import {
 	getStringLiteralValue,
 	getTopLevelObjectInJson,
 	isAiOnlyNode,
+	parseNodeFile,
+	readFromNodeDescription,
 	readPackageJsonN8n,
 	readPackageJsonRegisteredFiles,
 } from '../utils/index.js';
@@ -23,11 +23,11 @@ const AI_NODE_SDK_PACKAGE = '@n8n/ai-node-sdk';
 /** Methods that only a trigger node implements */
 const TRIGGER_METHODS = new Set(['trigger', 'poll']);
 
-interface NodeFileSignals {
+type NodeFileSignals = {
 	usesAiNodeSdk: boolean;
 	/** The node implements `trigger()` or `poll()`, or has `webhookMethods` */
 	hasTriggerMembers: boolean;
-}
+};
 
 function isAiNodeSdkRequire(node: TSESTree.CallExpression): boolean {
 	return (
@@ -44,10 +44,8 @@ function isAiNodeSdkRequire(node: TSESTree.CallExpression): boolean {
  * null when the file cannot be read or parsed
  */
 function readNodeFileSignals(nodeFile: string): NodeFileSignals | null {
-	let program: TSESTree.Program;
-	try {
-		program = parse(readFileSync(nodeFile, 'utf8'), { jsx: false });
-	} catch {
+	const program = parseNodeFile(nodeFile);
+	if (!program) {
 		return null;
 	}
 
