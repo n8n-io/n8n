@@ -81,6 +81,17 @@ ruleTester.run('codex-matches-node-filename', CodexMatchesNodeFilenameRule, {
 			...createPackage({ nodes: ['dist/nodes/Foo/Foo.node.js'] }, []),
 		},
 		{
+			name: 'a misnamed codex that two nodes without a codex share is not blamed on either',
+			...createPackage(
+				{ nodes: ['dist/nodes/Shared/Foo.node.js', 'dist/nodes/Shared/Bar.node.js'] },
+				[
+					'dist/nodes/Shared/Foo.node.js',
+					'dist/nodes/Shared/Bar.node.js',
+					'dist/nodes/Shared/Other.node.json',
+				],
+			),
+		},
+		{
 			name: 'a file that is not a package.json',
 			filename: 'Example.node.json',
 			code: '{ "n8n": { "nodes": ["dist/nodes/Foo/Foo.node.js"] } }',
@@ -134,6 +145,44 @@ ruleTester.run('codex-matches-node-filename', CodexMatchesNodeFilenameRule, {
 						registeredPath: 'dist/nodes/Foo/Foo.node.js',
 						expected: 'Foo.node.json',
 						found: '"Foo.codex.node.json"',
+					},
+				},
+			],
+		},
+		{
+			name: 'a misnamed codex in a shared folder is blamed only on the node it is named after',
+			...createPackage(
+				{ nodes: ['dist/nodes/Shared/Foo.node.js', 'dist/nodes/Shared/Bar.node.js'] },
+				[
+					'dist/nodes/Shared/Foo.node.js',
+					'dist/nodes/Shared/Bar.node.js',
+					'dist/nodes/Shared/foo.node.json',
+				],
+			),
+			errors: [
+				{
+					messageId: 'codexNameMismatch',
+					data: {
+						registeredPath: 'dist/nodes/Shared/Foo.node.js',
+						expected: 'Foo.node.json',
+						found: '"foo.node.json"',
+					},
+				},
+			],
+		},
+		{
+			name: 'a misnamed codex of a node registered outside dist/',
+			...createPackage({ nodes: ['nodes/Foo/Foo.node.js'] }, [
+				'nodes/Foo/Foo.node.js',
+				'nodes/Foo/Bar.node.json',
+			]),
+			errors: [
+				{
+					messageId: 'codexNameMismatch',
+					data: {
+						registeredPath: 'nodes/Foo/Foo.node.js',
+						expected: 'Foo.node.json',
+						found: '"Bar.node.json"',
 					},
 				},
 			],

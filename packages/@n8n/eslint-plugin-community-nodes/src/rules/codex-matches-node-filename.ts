@@ -39,9 +39,29 @@ export const CodexMatchesNodeFilenameRule = createRule({
 					registeredPaths.flatMap((registeredPath) => codexLocations(packageDir, registeredPath)),
 				);
 
-				for (const registeredPath of registeredPaths) {
-					const mismatch = findCodexMismatch(packageDir, registeredPath, expectedCodexFiles);
-					if (!mismatch) {
+				const orphansByNode = new Map(
+					registeredPaths.map((registeredPath) => [
+						registeredPath,
+						findOrphanCodexFiles(packageDir, registeredPath, expectedCodexFiles),
+					]),
+				);
+				const claimCounts = new Map<string, number>();
+				for (const orphan of [...orphansByNode.values()].flat()) {
+					claimCounts.set(orphan, (claimCounts.get(orphan) ?? 0) + 1);
+				}
+
+				for (const [registeredPath, orphans] of orphansByNode) {
+					const expected = path.basename(`${registeredPath}on`);
+					// A file that several nodes could own is only blamed on the node it is
+					// named after, so a node without a codex is not reported for another's
+					const found = orphans
+						.filter(
+							(orphan) =>
+								claimCounts.get(orphan) === 1 ||
+								path.basename(orphan).toLowerCase() === expected.toLowerCase(),
+						)
+						.map((orphan) => path.basename(orphan));
+					if (found.length === 0) {
 						continue;
 					}
 
@@ -50,8 +70,8 @@ export const CodexMatchesNodeFilenameRule = createRule({
 						messageId: 'codexNameMismatch',
 						data: {
 							registeredPath,
-							expected: mismatch.expected,
-							found: mismatch.found.map((name) => `"${name}"`).join(', '),
+							expected,
+							found: [...new Set(found)].map((name) => `"${name}"`).join(', '),
 						},
 					});
 				}
@@ -73,16 +93,15 @@ function codexLocations(packageDir: string, registeredPath: string): string[] {
 }
 
 /**
- * Finds a node whose codex is misnamed: none of the places n8n would read it
- * from has it, but one of the folders holds a `.node.json` that no registered
- * node uses. A node without any codex is not reported, since the codex files
- * documentation does not require one
+ * The `.node.json` files that no registered node uses, in the folders of a node
+ * whose codex is missing from all the places n8n would read it from. Empty when
+ * the node has its codex
  */
-function findCodexMismatch(
+function findOrphanCodexFiles(
 	packageDir: string,
 	registeredPath: string,
 	expectedCodexFiles: ReadonlySet<string>,
-): { readonly expected: string; readonly found: readonly string[] } | null {
+): string[] {
 	const orphans: string[] = [];
 
 	for (const codexPath of codexLocations(packageDir, registeredPath)) {
@@ -96,21 +115,16 @@ function findCodexMismatch(
 		// Compare with the directory listing, since a case-insensitive file system
 		// would find `foo.node.json` for `Foo.node.json`, which n8n on Linux does not.
 		if (fileNames.includes(path.basename(codexPath))) {
-			return null;
+			return [];
 		}
 
 		orphans.push(
-			...fileNames.filter(
-				(fileName) =>
-					fileName.endsWith('.node.json') &&
-					!expectedCodexFiles.has(path.resolve(path.dirname(codexPath), fileName)),
-			),
+			...fileNames
+				.filter((fileName) => fileName.endsWith('.node.json'))
+				.map((fileName) => path.resolve(path.dirname(codexPath), fileName))
+				.filter((filePath) => !expectedCodexFiles.has(filePath)),
 		);
 	}
-
-	if (orphans.length === 0) {
-		return null;
-	}
-
-	return { expected: path.basename(`${registeredPath}on`), found: [...new Set(orphans)] };
+	// Both places are the same folder when the registered path is not under `dist/`
+	return [...new Set(orphans)];
 }
