@@ -86,12 +86,14 @@ describe('N8nAnimatedHeight', () => {
 
 		expect(wrapper.style.height).toBe('300px');
 		expect(wrapper.style.overflowY).toBe('hidden');
+		expect(wrapper.style.scrollbarGutter).toBe('stable');
 
 		vi.advanceTimersByTime(249);
 		expect(wrapper.style.overflowY).toBe('hidden');
 
 		vi.advanceTimersByTime(1);
 		expect(wrapper.style.overflowY).toBe('');
+		expect(wrapper.style.scrollbarGutter).toBe('');
 	});
 
 	it('does not hide the scrollbar when the transition is off', async () => {

@@ -23,7 +23,10 @@ const scrollbarDelay = ref(0);
 const { start: showScrollbar } = useTimeoutFn(
 	() => {
 		isAnimating = false;
-		if (wrapper.value) wrapper.value.style.overflowY = '';
+		if (wrapper.value) {
+			wrapper.value.style.overflowY = '';
+			wrapper.value.style.scrollbarGutter = '';
+		}
 		measureAgain();
 	},
 	scrollbarDelay,
@@ -57,6 +60,9 @@ useResizeObserver(content, () => {
 	const duration = parseFloat(getComputedStyle(el).transitionDuration) * 1000;
 	if (Math.abs(from - to) < 1 || !(duration > 0)) return;
 	el.style.overflowY = 'hidden';
+	// Without the gutter, the width of the content changes when the scrollbar returns, and text wraps
+	// again. This repeats the transition in a loop.
+	el.style.scrollbarGutter = 'stable';
 	isAnimating = true;
 	scrollbarDelay.value = duration + 50;
 	showScrollbar();
@@ -97,9 +103,6 @@ useResizeObserver(
 	flex: 0 1 auto;
 	min-height: 0;
 	overflow-y: auto;
-	// The scrollbar hides during the transition. Without a reserved gutter, the width of the content
-	// changes when it returns, and text wraps again.
-	scrollbar-gutter: stable;
 }
 
 // `flow-root` keeps the margins of the children inside the measured height.
