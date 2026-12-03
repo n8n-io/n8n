@@ -229,7 +229,7 @@ function moduleExportName(node: TSESTree.Identifier | TSESTree.StringLiteral): s
 }
 
 /** The string in "n8n.nodes" or "n8n.credentials" that registers the given path. */
-function findRegistrationElement(
+export function findRegistrationElement(
 	root: TSESTree.ObjectExpression,
 	registeredPath: string,
 ): TSESTree.Node | null {
