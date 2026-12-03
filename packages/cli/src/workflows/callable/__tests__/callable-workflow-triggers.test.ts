@@ -118,6 +118,18 @@ describe('callable-workflow-triggers', () => {
 			});
 		});
 
+		it('picks between other triggers by the order of the supported triggers, not by node order', () => {
+			for (const nodes of [
+				[scheduleTrigger, webhookTrigger],
+				[webhookTrigger, scheduleTrigger],
+			]) {
+				expect(findCallableTriggerNode({ nodes }, SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS)).toEqual({
+					node: webhookTrigger,
+					triggerType: 'webhook',
+				});
+			}
+		});
+
 		it('keeps disabled Execute Workflow Triggers in priority lookup while skipping other disabled triggers', () => {
 			const disabledExecute = { ...executeTrigger, disabled: true };
 			const disabledWebhook = { ...webhookTrigger, disabled: true };

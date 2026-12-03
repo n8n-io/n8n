@@ -110,10 +110,6 @@ const SCHEMA_KEY_HASH_LENGTH = 8;
 const MAX_SCHEMA_KEY_HASH_LENGTH = 56;
 const RESERVED_SCHEMA_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
-function isSupportedTriggerType(type: string): type is SupportedCustomMcpWorkflowTrigger {
-	return Object.prototype.hasOwnProperty.call(CALLABLE_TRIGGER_KINDS, type);
-}
-
 function isDataObject(value: unknown): value is IDataObject {
 	return isRecord(value);
 }
@@ -129,17 +125,17 @@ function getChatTriggerResponseMode(triggerNode: INode): string | undefined {
  * Finds the entry trigger node for a callable workflow.
  * When "When Executed by Another Workflow" is allowed and present, it takes priority over other
  * triggers — including when disabled, matching `detectTriggerNode` so existing tools do not
- * silently switch triggers or become unavailable. Other triggers skip disabled nodes.
+ * silently switch triggers or become unavailable. Other triggers skip disabled nodes. Between
+ * other triggers, the order of `supportedTriggers` decides.
  */
 export function findCallableTriggerNode(
 	workflow: Pick<WorkflowEntity, 'nodes'>,
 	supportedTriggers: readonly SupportedCustomMcpWorkflowTrigger[] = SUPPORTED_WORKFLOW_TOOL_TRIGGERS,
 ): DetectedCallableTrigger | null {
-	const allowed = new Set<string>(supportedTriggers);
 	const nodes = workflow.nodes ?? [];
 	const enabledNodes = nodes.filter((node) => !node.disabled);
 
-	if (allowed.has(EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE)) {
+	if (supportedTriggers.includes(EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE)) {
 		const subworkflowTrigger =
 			enabledNodes.find((node) => node.type === EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE) ??
 			nodes.find((node) => node.type === EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE);
@@ -148,10 +144,12 @@ export function findCallableTriggerNode(
 		}
 	}
 
-	for (const node of enabledNodes) {
-		if (allowed.has(node.type) && isSupportedTriggerType(node.type)) {
-			return { node, triggerType: CALLABLE_TRIGGER_KINDS[node.type] };
-		}
+	// The declared order of the supported triggers decides, not the order of the nodes, so that a
+	// delete and re-add or a paste does not switch the trigger.
+	for (const type of supportedTriggers) {
+		if (type === EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE) continue;
+		const node = enabledNodes.find((candidate) => candidate.type === type);
+		if (node) return { node, triggerType: CALLABLE_TRIGGER_KINDS[type] };
 	}
 
 	return null;
