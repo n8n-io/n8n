@@ -44,13 +44,14 @@ function emitTrackedEvent(eventName: string, properties: Record<string, unknown>
 vi.mock('@/app/stores/posthog.store', () => ({
 	usePostHog: vi.fn(() => ({
 		getVariant: (name: string) =>
-			name in posthogState.flags ? posthogState.flags[name] : posthogState.variant,
+			name in reactivePosthog.flags ? reactivePosthog.flags[name] : reactivePosthog.variant,
 		getFeatureFlagPayload: () => posthogState.payload,
 		waitForFeatureFlags: async () => ({}),
 	})),
 }));
 
 const reactiveUi = reactive(uiState);
+const reactivePosthog = reactive(posthogState);
 vi.mock('@/app/stores/ui.store', () => ({
 	useUIStore: vi.fn(() => ({
 		get isAnyModalOpen() {
@@ -579,6 +580,22 @@ describe('useMicroSurveysStore', () => {
 		);
 		expect(lastTracked().name).toBe('User clicked micro survey link');
 		expect(store.stage).toBe('thanks');
+	});
+
+	it('waits for the survey flag before an "n8n opened" survey, as it loads after sign-in', async () => {
+		reactivePosthog.variant = undefined;
+		reactivePosthog.payload = { surveys: [{ ...survey, trigger: 'n8n_opened' }] };
+		setActivePinia(createPinia());
+		useSettingsStore().settings.telemetry = { enabled: true };
+		store = useMicroSurveysStore();
+		vi.advanceTimersByTime(1000);
+		expect(store.activeSurvey).toBeNull();
+
+		reactivePosthog.variant = true;
+		await nextTick();
+		vi.advanceTimersByTime(1000);
+
+		expect(store.activeSurvey?.id).toBe('publish-ease-1');
 	});
 
 	it('shows an "n8n opened" survey once the signed-in user opens n8n', async () => {

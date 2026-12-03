@@ -408,14 +408,14 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		trigger(eventName, properties);
 	});
 
-	// "n8n opened" trigger: once per page load, after sign-in and once the flags are in.
+	// "n8n opened" trigger: once per page load, when the user is signed in and the
+	// survey flag has loaded. The server flags arrive after sign-in, so wait for them.
 	let openedTriggered = false;
 	watch(
-		() => usersStore.currentUserId,
-		async (userId) => {
-			if (!userId || openedTriggered) return;
+		() => Boolean(usersStore.currentUserId) && Boolean(posthog.getVariant(MICRO_SURVEYS_FLAG)),
+		(ready) => {
+			if (!ready || openedTriggered) return;
 			openedTriggered = true;
-			await posthog.waitForFeatureFlags();
 			trigger(N8N_OPENED_TRIGGER);
 		},
 		{ immediate: true },
