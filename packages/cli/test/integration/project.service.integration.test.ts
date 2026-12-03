@@ -148,10 +148,15 @@ describe('ProjectService', () => {
 				changes.length = 0;
 			});
 
-			it('removes the policy of the project', async () => {
+			it('removes the assignment of the project and keeps the shared policy', async () => {
 				await projectService.deleteProject(owner, project.id);
 
 				expect(await assignmentsOf(project.id)).toEqual([]);
+				expect(
+					await Container.get(DataSource)
+						.getRepository('ExecutionLimitPolicy')
+						.findOneBy({ id: policyId }),
+				).not.toBeNull();
 				expect(changes).toEqual([]);
 			});
 
