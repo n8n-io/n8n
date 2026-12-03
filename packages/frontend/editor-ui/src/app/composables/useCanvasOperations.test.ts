@@ -20,7 +20,11 @@ import {
 	mapConnectionsByDestination,
 } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
-import type { CanvasConnection, CanvasNode } from '@/features/workflows/canvas/canvas.types';
+import type {
+	CanvasConnection,
+	CanvasNode,
+	ViewportBoundaries,
+} from '@/features/workflows/canvas/canvas.types';
 import { CanvasConnectionMode } from '@/features/workflows/canvas/canvas.types';
 import type {
 	AddedNode,
@@ -935,7 +939,17 @@ describe('useCanvasOperations', () => {
 			function resolvePositionAfter(
 				sourceTypeDescription: INodeTypeDescription,
 				newNodeTypeDescription: INodeTypeDescription,
-				{ handle, typeVersion = 1 }: { handle?: string; typeVersion?: number } = {},
+				{
+					handle,
+					typeVersion = 1,
+					sourcePosition = [0, 0],
+					viewport,
+				}: {
+					handle?: string;
+					typeVersion?: number;
+					sourcePosition?: XYPosition;
+					viewport?: ViewportBoundaries;
+				} = {},
 			) {
 				const uiStore = mockedStore(useUIStore);
 				const nodeTypesStore = mockedStore(useNodeTypesStore);
@@ -944,7 +958,7 @@ describe('useCanvasOperations', () => {
 					name: 'Source',
 					type: sourceTypeDescription.name,
 					typeVersion,
-					position: [0, 0],
+					position: sourcePosition,
 				}) as INodeUi;
 
 				vi.mocked(workflowDocumentStoreInstance.getExpressionHandler).mockReturnValue(
@@ -967,6 +981,7 @@ describe('useCanvasOperations', () => {
 						position: undefined,
 					},
 					newNodeTypeDescription,
+					{ viewport },
 				);
 			}
 
@@ -996,6 +1011,33 @@ describe('useCanvasOperations', () => {
 
 				// The Merge node is 160 high, so its output handle is at 80. The Set handle is at 48.
 				expect(resolvePositionAfter(mergeType, setNodeType)).toEqual([224, 32]);
+			});
+
+			describe('near the edge of the viewport', () => {
+				const viewport: ViewportBoundaries = { xMin: 0, yMin: 0, xMax: 1000, yMax: 800 };
+
+				it('should keep the next-node slot when it is past the right edge of the viewport', () => {
+					// 800 + 96 (Set width) + NODE_X_SPACING (128). The canvas pans to the node.
+					expect(
+						resolvePositionAfter(setNodeType, setNodeType, {
+							sourcePosition: [800, 400],
+							viewport,
+						}),
+					).toEqual([1024, 400]);
+				});
+
+				it('should keep the next-node slot after a 4-input Merge node on the grid near the top edge of the viewport', () => {
+					const mergeType = mockNodeTypeDescription({
+						name: MERGE_NODE_TYPE,
+						inputs: Array.from({ length: 4 }, () => NodeConnectionTypes.Main),
+					});
+
+					expect(
+						resolvePositionAfter(mergeType, setNodeType, {
+							viewport: { ...viewport, yMin: 0.4 },
+						}),
+					).toEqual([224, 32]);
+				});
 			});
 
 			it('should line up the main handles of a new Sentiment Analysis node', () => {
@@ -1073,6 +1115,34 @@ describe('useCanvasOperations', () => {
 			const position = resolveNodePosition({ ...node, position: undefined }, nodeTypeDescription);
 
 			expect(position).toEqual([304, 304]); // Snapped to grid
+		});
+
+		describe('last click and the viewport', () => {
+			const viewport: ViewportBoundaries = { xMin: 0, yMin: 0, xMax: 1000, yMax: 800 };
+
+			function resolvePositionAfterClick(clickPosition: XYPosition) {
+				const node = createTestNode({ id: '0' });
+				const nodeTypeDescription = mockNodeTypeDescription();
+				workflowDocumentStoreInstance.workflowTriggerNodes = [
+					createTestNode({ id: 'trigger', position: [96, 96] }),
+				];
+
+				const { resolveNodePosition, lastClickPosition } = useCanvasOperations();
+				lastClickPosition.value = clickPosition;
+
+				return resolveNodePosition({ ...node, position: undefined }, nodeTypeDescription, {
+					viewport,
+				});
+			}
+
+			it('should place the node in the center of the viewport if the last click is outside it', () => {
+				// The 96 x 96 node is centered on [500, 400], then snapped to the grid
+				expect(resolvePositionAfterClick([2000, 2000])).toEqual([448, 352]);
+			});
+
+			it('should place the node at the last click if it is inside the viewport (guard)', () => {
+				expect(resolvePositionAfterClick([300, 300])).toEqual([304, 304]);
+			});
 		});
 
 		it('should place the trigger node at the root if it is the first trigger node', () => {

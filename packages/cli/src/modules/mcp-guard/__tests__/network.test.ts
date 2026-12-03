@@ -1,6 +1,8 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 
+import { HttpResponseSizeLimitError } from '@n8n/backend-network';
+
 import { sendToNetwork } from '../network';
 
 describe('sendToNetwork', () => {
@@ -14,6 +16,10 @@ describe('sendToNetwork', () => {
 		seen = { headers: {}, body: '' };
 		server = http.createServer((req, res) => {
 			hits++;
+			if (req.url === '/big') {
+				res.end('x'.repeat(1000));
+				return;
+			}
 			if (req.url === '/start') {
 				res.statusCode = 302;
 				res.setHeader('location', '/target');
@@ -50,6 +56,25 @@ describe('sendToNetwork', () => {
 		expect(seen.headers.authorization).toBe('Bearer t');
 		expect(seen.headers.host).not.toBe('www.googleapis.com');
 		expect(seen.headers['content-length']).toBe('3');
+	});
+
+	it('fails to read a body that is larger than the limit', async () => {
+		const res = await sendToNetwork(
+			{ method: 'GET', url: new URL(`${base}/big`), headers: {} },
+			{ maxResponseBytes: 100 },
+		);
+
+		await expect(res.text()).rejects.toBeInstanceOf(HttpResponseSizeLimitError);
+	});
+
+	it('reads a body that is inside the limit, and a body when there is no limit', async () => {
+		const req = { method: 'GET', url: new URL(`${base}/big`), headers: {} };
+
+		const inside = await sendToNetwork(req, { maxResponseBytes: 1000 });
+		const unlimited = await sendToNetwork(req);
+
+		expect((await inside.text()).length).toBe(1000);
+		expect((await unlimited.text()).length).toBe(1000);
 	});
 
 	it('does not send a body with a GET', async () => {

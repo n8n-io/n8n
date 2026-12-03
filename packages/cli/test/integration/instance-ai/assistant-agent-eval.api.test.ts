@@ -127,6 +127,7 @@ describe('Assistant agent eval routes', () => {
 		// The artifact restore has its own tests. Here it returns what a real restore returns.
 		const rollback = vi.fn(async () => {});
 		evalThreadRestore.restoreSeedArtifacts.mockResolvedValueOnce({
+			knowledgeFileCount: 0,
 			folderIds: [],
 			dataTableIds: [],
 			workflowIds: [workflow.id],
@@ -182,6 +183,7 @@ describe('Assistant agent eval routes', () => {
 		await memory.saveThread({ id: threadId, resourceId, metadata: { openTabs: ['wf-1'] } });
 		const rollback = vi.fn(async () => {});
 		evalThreadRestore.restoreSeedArtifacts.mockResolvedValueOnce({
+			knowledgeFileCount: 0,
 			folderIds: [],
 			dataTableIds: [],
 			workflowIds: [],
@@ -244,6 +246,7 @@ describe('Assistant agent eval routes', () => {
 		for (const threadId of threadIds) {
 			await ownerAgent.post('/assistant/eval/threads').send({ threadId, projectId }).expect(200);
 			evalThreadRestore.restoreSeedArtifacts.mockResolvedValueOnce({
+				knowledgeFileCount: 0,
 				folderIds: [],
 				dataTableIds: [],
 				workflowIds: [],

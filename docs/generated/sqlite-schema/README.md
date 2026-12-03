@@ -41,7 +41,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [agent_thread_grants](agent_thread_grants.md) | 4 |  | table |
 | [agent_version_skill_dependency](agent_version_skill_dependency.md) | 4 |  | table |
 | [agent_workflow_dependency](agent_workflow_dependency.md) | 3 |  | table |
-| [agents](agents.md) | 20 |  | table |
+| [agents](agents.md) | 21 |  | table |
 | [agents_memory_entries](agents_memory_entries.md) | 13 |  | table |
 | [agents_memory_entry_candidates](agents_memory_entry_candidates.md) | 14 |  | table |
 | [agents_memory_entry_locks](agents_memory_entry_locks.md) | 6 |  | table |
@@ -59,6 +59,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [app](app.md) | 8 |  | table |
 | [app_artifact](app_artifact.md) | 8 |  | table |
 | [app_version](app_version.md) | 13 |  | table |
+| [assistant_usage_event](assistant_usage_event.md) | 14 |  | table |
 | [auth_identity](auth_identity.md) | 5 |  | table |
 | [auth_provider_sync_history](auth_provider_sync_history.md) | 11 |  | table |
 | [binary_data](binary_data.md) | 9 |  | table |
@@ -87,6 +88,9 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [execution_ledger_parked](execution_ledger_parked.md) | 20 |  | table |
 | [execution_limit_audit](execution_limit_audit.md) | 8 |  | table |
 | [execution_limit_instance_usage](execution_limit_instance_usage.md) | 5 |  | table |
+| [execution_limit_policy](execution_limit_policy.md) | 6 |  | table |
+| [execution_limit_policy_assignment](execution_limit_policy_assignment.md) | 3 |  | table |
+| [execution_limit_policy_scope_assignment](execution_limit_policy_scope_assignment.md) | 3 |  | table |
 | [execution_limit_usage](execution_limit_usage.md) | 6 |  | table |
 | [execution_metadata](execution_metadata.md) | 4 |  | table |
 | [folder](folder.md) | 7 |  | table |
@@ -118,7 +122,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [knowledge_collection](knowledge_collection.md) | 11 |  | table |
 | [knowledge_file](knowledge_file.md) | 11 |  | table |
 | [knowledge_vector_store](knowledge_vector_store.md) | 12 |  | table |
-| [lease](lease.md) | 11 |  | table |
+| [lease](lease.md) | 15 |  | table |
 | [lease_kind](lease_kind.md) | 7 |  | table |
 | [lease_session](lease_session.md) | 7 |  | table |
 | [mcp_registry_server](mcp_registry_server.md) | 7 |  | table |
@@ -308,6 +312,8 @@ erDiagram
 "app_version" }o--o| "app_artifact" : "FOREIGN KEY (bundleArtifactId) REFERENCES app_artifact (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "app_version" }o--|| "app_artifact" : "FOREIGN KEY (sourceArtifactId) REFERENCES app_artifact (id) ON UPDATE NO ACTION ON DELETE RESTRICT MATCH NONE"
 "app_version" }o--|| "app" : "FOREIGN KEY (appId) REFERENCES app (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"assistant_usage_event" }o--o| "project" : "FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"assistant_usage_event" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "auth_identity" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE NO ACTION MATCH NONE"
 "chat_hub_agent_tools" |o--|| "chat_hub_tools" : "FOREIGN KEY (toolId) REFERENCES chat_hub_tools (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "chat_hub_agent_tools" |o--|| "chat_hub_agents" : "FOREIGN KEY (agentId) REFERENCES chat_hub_agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
@@ -345,6 +351,9 @@ erDiagram
 "execution_annotations" }o--|| "execution_entity" : "FOREIGN KEY (executionId) REFERENCES execution_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "execution_data" |o--|| "execution_entity" : "FOREIGN KEY (executionId) REFERENCES execution_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "execution_entity" }o--|| "workflow_entity" : "FOREIGN KEY (workflowId) REFERENCES workflow_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"execution_limit_policy_assignment" |o--|| "project" : "FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"execution_limit_policy_assignment" |o--|| "execution_limit_policy" : "FOREIGN KEY (policyId) REFERENCES execution_limit_policy (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"execution_limit_policy_scope_assignment" |o--|| "execution_limit_policy" : "FOREIGN KEY (policyId) REFERENCES execution_limit_policy (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "execution_metadata" }o--|| "execution_entity" : "FOREIGN KEY (executionId) REFERENCES execution_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "folder" }o--|| "project" : "FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "folder" }o--o| "folder" : "FOREIGN KEY (parentFolderId) REFERENCES folder (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
@@ -890,6 +899,7 @@ erDiagram
   varchar_36_ activeVersionId FK
   varchar_36_ approvalWorkflowId FK
   boolean availableInMCP
+  BOOLEAN collectTraces
   datetime_3_ createdAt
   varchar_36_ id PK
   varchar identityId FK
@@ -1083,6 +1093,22 @@ erDiagram
   varchar_255_ label
   INTEGER sourceArtifactId FK
   datetime_3_ updatedAt
+}
+"assistant_usage_event" {
+  INTEGER cacheReadTokens
+  INTEGER cacheWriteTokens
+  datetime_3_ createdAt
+  TEXT data
+  INTEGER id
+  INTEGER inputTokens
+  varchar_128_ model
+  INTEGER outputTokens
+  varchar_36_ projectId FK
+  varchar_64_ resourceId
+  varchar_32_ resourceType
+  varchar_128_ threadId
+  varchar_64_ type
+  varchar userId FK
 }
 "auth_identity" {
   timestamp createdAt
@@ -1382,6 +1408,24 @@ erDiagram
   varchar_16_ entityType PK
   INTEGER startedCount
   datetime_3_ updatedAt
+}
+"execution_limit_policy" {
+  datetime_3_ createdAt
+  varchar id PK
+  INTEGER maxExecutions
+  varchar_128_ name
+  varchar_16_ periodUnit
+  datetime_3_ updatedAt
+}
+"execution_limit_policy_assignment" {
+  datetime_3_ createdAt
+  varchar policyId PK
+  varchar_36_ projectId PK
+}
+"execution_limit_policy_scope_assignment" {
+  datetime_3_ createdAt
+  varchar policyId PK
+  varchar_32_ scope PK
 }
 "execution_limit_usage" {
   INTEGER blockedCount
@@ -1690,10 +1734,14 @@ erDiagram
   datetime_3_ createdAt
   TEXT data
   varchar_64_ dataHash
+  INTEGER failedStartAttempts
   bigint fencingToken
   varchar_255_ key PK
+  VARCHAR_2048_ lastError
+  datetime_3_ lastErrorAt
   varchar_24_ leaseKind PK
   varchar leaseSessionId
+  datetime_3_ nextStartAttemptAt
   datetime_3_ readyAt
   datetime_3_ revokedAt
   datetime_3_ updatedAt

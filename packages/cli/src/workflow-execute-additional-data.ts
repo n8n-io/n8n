@@ -17,6 +17,7 @@ import {
 import { ExecutionsConfig, GlobalConfig, SsrfProtectionConfig, WorkflowsConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import { ExecutionRepository, WorkflowRepository } from '@n8n/db';
+import type { PolicyCleared } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import type { JSONSchema7 } from 'json-schema';
 import {
@@ -203,14 +204,9 @@ async function fetchWorkflowData(
 	if (workflowInfo.id !== undefined) {
 		const workflowId = normalizeWorkflowId(workflowInfo.id, parentWorkflowId);
 
-		const baseRelations = ['activeVersion'];
-		const relations = Container.get(GlobalConfig).tags.disabled
-			? [...baseRelations]
-			: [...baseRelations, 'tags'];
-
 		const workflowFromDb = await Container.get(WorkflowRepository).get(
 			{ id: workflowId },
-			{ relations },
+			{ relations: ['activeVersion', 'tags'] },
 		);
 
 		if (workflowFromDb === undefined || workflowFromDb === null) {
@@ -436,19 +432,20 @@ export async function executeWorkflow(
 		workflowData.id,
 	);
 
+	let admission: PolicyCleared<'executionAdmission'>;
 	try {
-		await Container.get(WorkflowPreExecute).run(
+		({ admission } = await Container.get(WorkflowPreExecute).run(
 			workflowData,
 			runData.executionMode,
 			runData.source,
 			undefined,
 			projectId,
-		);
+		));
 	} catch (error) {
 		throw PreExecuteBlockedError.unwrap(error);
 	}
 
-	const executionId = await activeExecutions.add({ ...runData, projectId });
+	const executionId = await activeExecutions.addNewRun({ ...runData, projectId }, admission);
 
 	Container.get(EventService).emit('workflow-executed', {
 		user: additionalData.userId ? { id: additionalData.userId } : undefined,
@@ -868,8 +865,6 @@ async function startExecution(
 			additionalData.rootExecutionMode ?? options.executionMode;
 		// Propagate the eval run id so sub-workflows of an eval run expose `$evaluation.runId`
 		additionalDataIntegrated.evaluationRunId = additionalData.evaluationRunId;
-		// A simulated-services eval run sends its sub-workflows' requests to the sim server too
-		additionalDataIntegrated.evalEgressProxy = additionalData.evalEgressProxy;
 		if (additionalData.httpResponse) {
 			additionalDataIntegrated.httpResponse = additionalData.httpResponse;
 		}

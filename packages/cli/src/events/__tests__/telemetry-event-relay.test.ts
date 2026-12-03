@@ -1,4 +1,4 @@
-import type { LicenseState } from '@n8n/backend-common';
+import type { LicenseState, ModuleRegistry } from '@n8n/backend-common';
 import { EventService, type PostHogClient } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { EMPTY_CANVAS_GROUPS_FLAG } from '@n8n/api-types';
@@ -15,6 +15,7 @@ import {
 	type User,
 	type WorkflowEntity,
 	type WorkflowHistory,
+	type WorkflowHistoryRepository,
 	type WorkflowRepository,
 	GLOBAL_OWNER_ROLE,
 	In,
@@ -179,8 +180,8 @@ describe('TelemetryEventRelay', () => {
 		instanceSettingsLoader: getDefaultInstanceSettingsLoaderConfig(),
 	});
 	const binaryDataConfig = mock<BinaryDataConfig>({
-		mode: 'default',
-		availableModes: ['default', 'filesystem', 's3'],
+		mode: 'filesystem',
+		availableModes: ['filesystem', 's3'],
 	});
 	const instanceSettings = mockInstance(InstanceSettings, { isDocker: false, n8nFolder: '/test' });
 	const workflowRepository = mock<WorkflowRepository>();
@@ -194,6 +195,8 @@ describe('TelemetryEventRelay', () => {
 	// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
 	const postHogClient = mock<PostHogClient>();
 	const ownershipService = mock<OwnershipService>();
+	const moduleRegistry = mock<ModuleRegistry>();
+	const workflowHistoryRepository = mock<WorkflowHistoryRepository>();
 	const eventService = new EventService();
 
 	let telemetryEventRelay: TelemetryEventRelay;
@@ -217,6 +220,8 @@ describe('TelemetryEventRelay', () => {
 			loadNodesAndCredentials,
 			postHogClient,
 			ownershipService,
+			moduleRegistry,
+			workflowHistoryRepository,
 		);
 
 		await telemetryEventRelay.init();
@@ -256,6 +261,8 @@ describe('TelemetryEventRelay', () => {
 				loadNodesAndCredentials,
 				postHogClient,
 				ownershipService,
+				moduleRegistry,
+				workflowHistoryRepository,
 			);
 			const setupListenersSpy = vi.spyOn(telemetryEventRelay, 'setupListeners');
 
@@ -287,6 +294,8 @@ describe('TelemetryEventRelay', () => {
 				loadNodesAndCredentials,
 				postHogClient,
 				ownershipService,
+				moduleRegistry,
+				workflowHistoryRepository,
 			);
 			await telemetryEventRelay.init();
 			const user = {
@@ -345,6 +354,8 @@ describe('TelemetryEventRelay', () => {
 				loadNodesAndCredentials,
 				postHogClient,
 				ownershipService,
+				moduleRegistry,
+				workflowHistoryRepository,
 			);
 			const setupListenersSpy = vi.spyOn(telemetryEventRelay, 'setupListeners');
 
@@ -1965,20 +1976,6 @@ describe('TelemetryEventRelay', () => {
 				project_ids: ['project1', 'project2', 'project3'],
 			});
 		});
-
-		it('should track on `external-secrets-system-roles-toggled` event', () => {
-			const event: RelayEventMap['external-secrets-system-roles-toggled'] = {
-				userId: 'user123',
-				enabled: true,
-			};
-
-			eventService.emit('external-secrets-system-roles-toggled', event);
-
-			expect(telemetry.track).toHaveBeenCalledWith('User toggled external secrets system roles', {
-				user_id: 'user123',
-				enabled: true,
-			});
-		});
 	});
 
 	describe('custom role events', () => {
@@ -2044,13 +2041,27 @@ describe('TelemetryEventRelay', () => {
 
 			eventService.emit('public-api-invoked', event);
 
-			expect(telemetry.trackApiInvocation).toHaveBeenCalledWith({
+			expect(telemetry.trackPublicApiInvocation).toHaveBeenCalledWith({
 				user_id: 'user123',
 				route: 'GET /workflows',
 				result: '2xx',
 				api_version: 'v1',
 				client: 'editor_ui',
 				user_agent: 'n8n-cli',
+			});
+		});
+
+		it('should buffer on `internal-api-invoked` event', () => {
+			const event: RelayEventMap['internal-api-invoked'] = {
+				route: 'GET /rest/workflows/{workflowId}',
+				client: 'other',
+			};
+
+			eventService.emit('internal-api-invoked', event);
+
+			expect(telemetry.trackInternalApiInvocation).toHaveBeenCalledWith({
+				route: 'GET /rest/workflows/{workflowId}',
+				client: 'other',
 			});
 		});
 
@@ -3037,6 +3048,109 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
+		describe('engine of the published version', () => {
+			const httpRequestNode: INode = {
+				id: 'node-1',
+				name: 'HTTP Request',
+				type: 'n8n-nodes-base.httpRequest',
+				typeVersion: 4,
+				position: [0, 0],
+				parameters: {},
+			};
+
+			const publishEvent = (
+				engineType: 'v1' | 'v2',
+				previousActiveVersionId?: string,
+				nodes: INode[] = [],
+			): RelayEventMap['workflow-activated'] => ({
+				user: { id: 'user123', role: { slug: GLOBAL_OWNER_ROLE.slug } } as User,
+				workflowId: 'workflow123',
+				workflow: mock<IWorkflowDb>({
+					id: 'workflow123',
+					nodes,
+					connections: {},
+					settings: {},
+					activeVersion: mock<WorkflowHistory>({
+						versionId: 'version-new',
+						nodes,
+						nodeGroups: [],
+						connections: {},
+						settings: { engineType },
+					}),
+				}),
+				previousActiveVersionId,
+				publicApi: false,
+			});
+
+			beforeEach(() => {
+				moduleRegistry.isActive.mockImplementation((name) => name === 'engine-v2');
+			});
+
+			afterEach(() => {
+				moduleRegistry.isActive.mockReset();
+			});
+
+			it('reports only the engine on a first publish', async () => {
+				eventService.emit('workflow-activated', publishEvent('v2'));
+				await flushPromises();
+
+				const properties = telemetry.track.mock.calls[0][1];
+				expect(properties).toMatchObject({ engine_type: 'v2' });
+				expect(properties).not.toHaveProperty('previous_engine_type');
+				expect(properties).not.toHaveProperty('engine_v2_incompatibilities');
+				expect(workflowHistoryRepository.findVersionSettings).not.toHaveBeenCalled();
+			});
+
+			it('reports the previous engine on a change from v1 to v2', async () => {
+				workflowHistoryRepository.findVersionSettings.mockResolvedValue({ engineType: 'v1' });
+
+				eventService.emit('workflow-activated', publishEvent('v2', 'version-old'));
+				await flushPromises();
+
+				expect(workflowHistoryRepository.findVersionSettings).toHaveBeenCalledWith('version-old');
+				const properties = telemetry.track.mock.calls[0][1];
+				expect(properties).toMatchObject({ engine_type: 'v2', previous_engine_type: 'v1' });
+				expect(properties).not.toHaveProperty('engine_v2_incompatibilities');
+			});
+
+			it('reports the engine v2 findings without node details on a change from v2 to v1', async () => {
+				workflowHistoryRepository.findVersionSettings.mockResolvedValue({ engineType: 'v2' });
+				const unsupportedNode: INode = {
+					...httpRequestNode,
+					id: 'node-2',
+					name: 'Chat Trigger',
+					type: '@n8n/n8n-nodes-langchain.chatTrigger',
+					typeVersion: 1,
+				};
+
+				eventService.emit(
+					'workflow-activated',
+					publishEvent('v1', 'version-old', [unsupportedNode]),
+				);
+				await flushPromises();
+
+				const properties = telemetry.track.mock.calls[0][1];
+				expect(properties).toMatchObject({ engine_type: 'v1', previous_engine_type: 'v2' });
+				const findings = properties?.engine_v2_incompatibilities as Array<Record<string, unknown>>;
+				expect(findings.length).toBeGreaterThan(0);
+				for (const finding of findings) {
+					expect(Object.keys(finding).sort()).toEqual(['code', 'kind', 'severity']);
+				}
+			});
+
+			it('reports no engine when the engine v2 module is not active', async () => {
+				moduleRegistry.isActive.mockReturnValue(false);
+
+				eventService.emit('workflow-activated', publishEvent('v1', 'version-old'));
+				await flushPromises();
+
+				const properties = telemetry.track.mock.calls[0][1];
+				expect(properties).not.toHaveProperty('engine_type');
+				expect(properties).not.toHaveProperty('previous_engine_type');
+				expect(workflowHistoryRepository.findVersionSettings).not.toHaveBeenCalled();
+			});
+		});
+
 		// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
 		it('counts empty groups in the published workflow version', async () => {
 			const anchor: INode = {
@@ -3969,7 +4083,7 @@ describe('TelemetryEventRelay', () => {
 			});
 		});
 
-		it('should track on `n8n-package-exported` event with entity counts only, not ids', () => {
+		it.each([undefined, 5])('tracks n8n-package-exported with %s Skills', (skills) => {
 			const event: RelayEventMap['n8n-package-exported'] = {
 				user: { id: 'user123' },
 				agentIds: ['agent1', 'agent2'],
@@ -3977,6 +4091,7 @@ describe('TelemetryEventRelay', () => {
 				projectIds: ['proj1'],
 				counts: {
 					agents: 2,
+					skills,
 					workflows: 3,
 					folders: 1,
 					credentials: 2,
@@ -3984,7 +4099,7 @@ describe('TelemetryEventRelay', () => {
 					variables: 4,
 					tags: 2,
 				},
-				credentialExportPolicy: 'expression-values-only',
+				credentialExportPolicy: 'expressions-and-settings',
 				includeArchived: true,
 			};
 
@@ -3993,13 +4108,14 @@ describe('TelemetryEventRelay', () => {
 			expect(telemetry.track).toHaveBeenCalledWith('User exported n8n package', {
 				user_id: 'user123',
 				agent_count: 2,
+				skill_count: skills ?? 0,
 				workflow_count: 3,
 				folder_count: 1,
 				credential_count: 2,
 				data_table_count: 1,
 				variable_count: 4,
 				tag_count: 2,
-				credential_export_policy: 'expression-values-only',
+				credential_export_policy: 'expressions-and-settings',
 				include_archived_workflows: true,
 			});
 		});
@@ -4131,6 +4247,8 @@ describe('TelemetryEventRelay', () => {
 					loadNodesAndCredentials,
 					postHogClient,
 					ownershipService,
+					moduleRegistry,
+					workflowHistoryRepository,
 				).init();
 			});
 
@@ -4436,6 +4554,69 @@ describe('TelemetryEventRelay', () => {
 			});
 		});
 
+		it('should track on `user-logged-in` event', () => {
+			const event: RelayEventMap['user-logged-in'] = {
+				user: {
+					id: 'user123',
+					email: 'user@example.com',
+					firstName: 'John',
+					lastName: 'Doe',
+					role: { slug: GLOBAL_OWNER_ROLE.slug },
+				},
+				authenticationMethod: 'email',
+				usedMfa: true,
+			};
+
+			eventService.emit('user-logged-in', event);
+
+			expect(telemetry.track).toHaveBeenCalledWith(TELEMETRY_EVENT.AUTH.USER_LOGGED_IN, {
+				user_id: 'user123',
+				authentication_method: 'email',
+				used_mfa: true,
+			});
+		});
+
+		it('should report a single sign-on as a sign-in without MFA', () => {
+			eventService.emit('user-logged-in', {
+				user: { id: 'user123' },
+				authenticationMethod: 'saml',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(TELEMETRY_EVENT.AUTH.USER_LOGGED_IN, {
+				user_id: 'user123',
+				authentication_method: 'saml',
+				used_mfa: false,
+			});
+		});
+
+		it('should not report a token exchange session as a sign-in', () => {
+			eventService.emit('user-logged-in', {
+				user: { id: 'user123' },
+				authenticationMethod: 'token-exchange',
+			});
+			eventService.emit('user-login-failed', {
+				userEmail: 'nobody@example.com',
+				authenticationMethod: 'token-exchange',
+				reasonCode: 'other',
+			});
+
+			expect(telemetry.track).not.toHaveBeenCalled();
+		});
+
+		it('should track on `user-login-failed` event without the email that was tried', () => {
+			eventService.emit('user-login-failed', {
+				userEmail: 'nobody@example.com',
+				authenticationMethod: 'ldap',
+				reason: 'wrong credentials',
+				reasonCode: 'wrong_credentials',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(TELEMETRY_EVENT.AUTH.USER_LOGIN_FAILED, {
+				authentication_method: 'ldap',
+				reason: 'wrong_credentials',
+			});
+		});
+
 		it('should track on `user-submitted-personalization-survey` event', () => {
 			const event: RelayEventMap['user-submitted-personalization-survey'] = {
 				userId: 'user123',
@@ -4652,7 +4833,7 @@ describe('TelemetryEventRelay', () => {
 						metrics_category_workflow_info: false,
 						metrics_enabled: true,
 					},
-					n8n_binary_data_mode: 'default',
+					n8n_binary_data_mode: 'filesystem',
 					n8n_deployment_type: 'default',
 					n8n_deployment_artifact: 'helm-chart/1.14.0',
 					public_api_disabled: false,
@@ -5827,7 +6008,7 @@ describe('TelemetryEventRelay', () => {
 								id: '1',
 								typeVersion: 1,
 								name: 'OpenAI',
-								type: 'n8n-nodes-base.openAi',
+								type: '@n8n/n8n-nodes-langchain.openAi',
 								parameters: {},
 								position: [100, 200],
 							},
@@ -6277,6 +6458,7 @@ describe('TelemetryEventRelay', () => {
 				},
 				selectedWorkflowCount: 3,
 				openedReview: false,
+				confirmedMissingDependencyCount: 1,
 			});
 
 			const payload = {
@@ -6295,10 +6477,36 @@ describe('TelemetryEventRelay', () => {
 				tag_count: 5,
 				selected_workflow_count: 3,
 				opened_review: false,
+				confirmed_missing_dependency_count: 1,
 			};
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.PROMOTIONS.USER_PROMOTED_CHANGES,
 				payload,
+			);
+			expect(
+				TELEMETRY_EVENT.PROMOTIONS.USER_PROMOTED_CHANGES.getValidationError(payload),
+			).toBeNull();
+		});
+
+		it('should track a promotion that stopped on missing dependencies without counts', () => {
+			eventService.emit('promotion-promoted', {
+				user,
+				environmentId: 'env-1',
+				scope: 'instance',
+				outcome: 'missing_dependencies',
+				durationMs: 40,
+			});
+
+			const payload = {
+				user_id: 'user123',
+				environment_id: 'env-1',
+				scope: 'instance',
+				outcome: 'missing_dependencies',
+				duration_ms: 40,
+			};
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.PROMOTIONS.USER_PROMOTED_CHANGES,
+				expect.objectContaining({ ...payload, confirmed_missing_dependency_count: undefined }),
 			);
 			expect(
 				TELEMETRY_EVENT.PROMOTIONS.USER_PROMOTED_CHANGES.getValidationError(payload),
@@ -6335,6 +6543,7 @@ describe('TelemetryEventRelay', () => {
 				durationMs: 2000,
 				workflowsChanged: 6,
 				workflowsFailedToPublish: 1,
+				confirmedMissingDependencyCount: 2,
 			});
 
 			const payload = {
@@ -6347,6 +6556,7 @@ describe('TelemetryEventRelay', () => {
 				duration_ms: 2000,
 				workflows_changed: 6,
 				workflows_failed_to_publish: 1,
+				confirmed_missing_dependency_count: 2,
 			};
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.PROMOTIONS.USER_APPLIED_PROMOTION_CHANGES,
@@ -6938,6 +7148,8 @@ describe('TelemetryEventRelay', () => {
 				loadNodesAndCredentials,
 				postHogClient,
 				ownershipService,
+				moduleRegistry,
+				workflowHistoryRepository,
 			).init();
 		});
 
@@ -7090,6 +7302,8 @@ describe('TelemetryEventRelay', () => {
 				loadNodesAndCredentials,
 				postHogClient,
 				ownershipService,
+				moduleRegistry,
+				workflowHistoryRepository,
 			).init();
 		});
 
@@ -7262,6 +7476,70 @@ describe('TelemetryEventRelay', () => {
 					source: 'assistant',
 					thread_id: 'thread-1',
 				},
+			);
+		});
+	});
+
+	describe('token exchange events', () => {
+		const grantType = 'urn:ietf:params:oauth:grant-type:token-exchange';
+
+		it('should track on `token-exchange-succeeded` event with how the user was resolved', () => {
+			eventService.emit('token-exchange-succeeded', {
+				subject: 'ext-sub-1',
+				grantType,
+				issuer: 'https://idp.example.com',
+				clientIp: '127.0.0.1',
+				userId: 'user-1',
+				jitProvisioned: true,
+				identityLinked: false,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TOKEN_EXCHANGE.TOKEN_EXCHANGE_SUCCEEDED,
+				{ user_id: 'user-1', jit_provisioned: true, identity_linked: false },
+			);
+		});
+
+		it('should track on `token-exchange-failed` event with the reason only', () => {
+			eventService.emit('token-exchange-failed', {
+				subject: 'ext-sub-1',
+				failureReason: 'token_replay',
+				grantType,
+				clientIp: '127.0.0.1',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TOKEN_EXCHANGE.TOKEN_EXCHANGE_FAILED,
+				{ reason: 'token_replay' },
+			);
+		});
+
+		it('should track on `embed-login` event with how the user was resolved', () => {
+			eventService.emit('embed-login', {
+				subject: 'ext-sub-1',
+				issuer: 'https://idp.example.com',
+				kid: 'key-1',
+				clientIp: '127.0.0.1',
+				userId: 'user-1',
+				jitProvisioned: false,
+				identityLinked: true,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TOKEN_EXCHANGE.EMBED_LOGIN_SUCCEEDED,
+				{ user_id: 'user-1', jit_provisioned: false, identity_linked: true },
+			);
+		});
+
+		it('should track on `embed-login-failed` event with the reason only', () => {
+			eventService.emit('embed-login-failed', {
+				failureReason: 'unknown_key',
+				clientIp: '127.0.0.1',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TOKEN_EXCHANGE.EMBED_LOGIN_FAILED,
+				{ reason: 'unknown_key' },
 			);
 		});
 	});

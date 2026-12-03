@@ -11,8 +11,8 @@ and the [root AGENTS.md](../../../../../AGENTS.md) for repo-wide conventions.
 - The stateless MCP runtime endpoint (`/mcp-servers/:slug`) and its per-server concurrency cap.
 - The OAuth protected resource resolver for AI client sign-in (`McpServerProtectedResource`).
 
-The module does not own workflow execution, the n8n Assistant model, or OAuth client and refresh
-token storage. Those live in `packages/cli` behind ports.
+The module does not own workflow execution, agent runs, the n8n Assistant model, or OAuth client and
+refresh token storage. Those live in `packages/cli` behind ports.
 
 ## Layout
 
@@ -77,6 +77,7 @@ This package exposes three entrypoints in `package.json`:
 | `McpServerActor`, `McpServerEventMap`        | Typed telemetry event payloads                                      | `packages/cli` (`events/maps/relay.event-map.ts`)                       |
 | `McpServerAdapters`                          | Resolver token that cli sets before loading `./module`              | `packages/cli` (`modules/modules.manifest.ts`)                          |
 | `WorkflowToolPort` and workflow tool types   | Port for listing, checking, describing, and running workflow tools  | `packages/cli` (`WorkflowToolAdapter`, runtime integration tests)       |
+| `AgentToolPort` and agent tool types         | Port for listing, describing, and running published agents as tools | `packages/cli` (`AgentToolAdapter`, runtime integration tests)          |
 | `TextDraftPort`, `TextDraftResult`           | Port for generating tool name and description drafts via Assistant  | `packages/cli` (`TextDraftAdapter`)                                     |
 | `OAuthClientNamePort`                        | Port for reading registered OAuth client names                      | `packages/cli` (`OAuthClientNameAdapter`, runtime integration tests)    |
 | `RefreshTokenPort`                           | Port for revoking OAuth refresh tokens on block, restore, or delete | `packages/cli` (`RefreshTokenAdapter`, connections integration tests)   |
@@ -116,8 +117,8 @@ flowchart LR
 
 Ownership across the boundary:
 
-- **This package owns** the four port contracts (`WorkflowToolPort`, `TextDraftPort`, `OAuthClientNamePort`, `RefreshTokenPort`), `McpServerAdapters`, and all custom MCP server business rules.
-- **`packages/cli/src/modules/mcp-servers/` owns** the four concrete adapters (`WorkflowToolAdapter`, `TextDraftAdapter`, `OAuthClientNameAdapter`, `RefreshTokenAdapter`) that talk to CLI services.
+- **This package owns** the five port contracts (`WorkflowToolPort`, `AgentToolPort`, `TextDraftPort`, `OAuthClientNamePort`, `RefreshTokenPort`), `McpServerAdapters`, and all custom MCP server business rules.
+- **`packages/cli/src/modules/mcp-servers/` owns** the five concrete adapters (`WorkflowToolAdapter`, `AgentToolAdapter`, `TextDraftAdapter`, `OAuthClientNameAdapter`, `RefreshTokenAdapter`) that talk to CLI services.
 - **`packages/cli/src/modules/modules.manifest.ts` owns** the wiring. It registers a lazy `McpServerAdapters` resolver in `@n8n/di` before importing `@n8n/backend-module-mcp-servers/module`. `McpServersModule.init()` calls `resolve()` once the database is ready and binds each port in `Container`.
 
 Other layers inside this package do not use hexagonal indirection: controllers, services, and

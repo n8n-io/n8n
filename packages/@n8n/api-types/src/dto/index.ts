@@ -14,10 +14,17 @@ export { AddMcpServerToolsDto } from './mcp-server/add-mcp-server-tools.dto';
 export { UpdateMcpServerToolDto } from './mcp-server/update-mcp-server-tool.dto';
 export { DraftMcpServerToolDto } from './mcp-server/draft-mcp-server-tool.dto';
 export { DraftMcpServerWorkflowToolDto } from './mcp-server/draft-mcp-server-workflow-tool.dto';
+export { AddMcpServerAgentToolDto } from './mcp-server/add-mcp-server-agent-tool.dto';
+export { DraftMcpServerAgentToolDto } from './mcp-server/draft-mcp-server-agent-tool.dto';
 export { BlockMcpServerUserDto } from './mcp-server/block-mcp-server-user.dto';
 
-export { AiAskRequestDto } from './ai/ai-ask-request.dto';
 export { AiChatRequestDto } from './ai/ai-chat-request.dto';
+export type {
+	ImportedSkillSummary,
+	SkillImportCounts,
+	SkillImportIssue,
+} from './packages/skill-import.schema';
+
 export {
 	AiBuilderChatRequestDto,
 	QUICK_REPLY_TYPES,
@@ -188,13 +195,22 @@ export { UserPublicDto, UserListPublicDto, userPublicSchema } from './user/user-
 export { CreateUsersPublicDto, InvitedUsersPublicDto } from './user/create-users-public.dto';
 export { DeleteUserQueryPublicDto } from './user/delete-user-query-public.dto';
 
+export {
+	ExecutionUsageDto,
+	toExecutionUsage,
+	type ExecutionUsageSource,
+} from './execution-limits/execution-usage.dto';
+
 export { CommunityRegisteredRequestDto } from './license/community-registered-request.dto';
 
 export {
 	PullWorkFolderRequestDto,
 	AUTO_PUBLISH_MODE,
 } from './source-control/pull-work-folder-request.dto';
-export { PushWorkFolderRequestDto } from './source-control/push-work-folder-request.dto';
+export {
+	PushWorkFolderRequestDto,
+	SOURCE_CONTROL_PUSH_REMOTE_AHEAD_REASON,
+} from './source-control/push-work-folder-request.dto';
 export { type GitCommitInfo } from './source-control/push-work-folder-response.dto';
 export { SourceControlStatusQueryPublicDto } from './source-control/source-control-status-query-public.dto';
 export { SourceControlStatusPublicDto } from './source-control/source-control-status-public.dto';
@@ -279,7 +295,6 @@ export {
 	type FullManualExecutionFromUnknownTriggerPayload,
 	type PartialManualExecutionToDestinationPayload,
 } from './workflows/manual-run.dto';
-export { ImportWorkflowFromUrlDto } from './workflows/import-workflow-from-url.dto';
 export { TransferWorkflowBodyDto } from './workflows/transfer.dto';
 export { TransferWorkflowPublicDto } from './workflows/transfer-workflow-public.dto';
 export {
@@ -461,6 +476,8 @@ export {
 	PutProjectPolicyDto,
 } from './type-availability-policies/put-project-policy.dto';
 export { CreateProjectPolicyDto } from './type-availability-policies/create-project-policy.dto';
+export { DeleteProjectPolicyQueryDto } from './type-availability-policies/delete-project-policy-query.dto';
+export { TypeProjectAccessQueryDto } from './type-availability-policies/type-project-access-query.dto';
 export {
 	CreateCredentialTypePolicyDocumentDto,
 	CreatePolicyDocumentDto,
@@ -470,6 +487,7 @@ export {
 	UpdatePolicyDocumentDto,
 } from './type-availability-policies/update-policy-document.dto';
 export { ReplaceAttachmentsDto } from './type-availability-policies/replace-attachments.dto';
+export { GetInstanceNodeTypeAccessQueryDto } from './type-availability-policies/get-instance-node-type-access-query.dto';
 export {
 	SetInstanceTypeAccessDto,
 	SetProjectTypeAccessDto,
@@ -674,7 +692,6 @@ export {
 	workflowVersionPublicSchema,
 } from './workflow-history/workflow-version-public.dto';
 
-export { UpdateExternalSecretsSettingsDto } from './secrets-provider/update-external-secrets-settings.dto';
 export { CreateSecretsProviderConnectionDto } from './secrets-provider/create-secrets-provider-connection.dto';
 export { SetSecretsProviderConnectionIsEnabledDto } from './secrets-provider/set-secrets-provider-connection-is-enabled.dto';
 export { TestSecretsProviderConnectionDto } from './secrets-provider/test-secrets-provider-connection.dto';
@@ -893,14 +910,13 @@ export {
 	ContinueApplySelectionDto,
 	PromotePackageDto,
 	PromotePackageResultDto,
-	PromoteSelectionResultDto,
 	applyPackageCountsSchema,
 	applyPackageResultSchema,
 	promotePackageCountsSchema,
 	promotePackageResultSchema,
-	promoteSelectionResultSchema,
 	promotionGitResultSchema,
 	promotionPromoteWarningSchema,
+	type PromotedResult,
 	type PromotionPromoteWarning,
 } from './promotions/promotion-operations.dto';
 export {

@@ -2,6 +2,7 @@ import { Container } from '@n8n/di';
 import { Readable } from 'node:stream';
 
 import { HttpGuardService } from '../http-guard.service';
+import { HttpSimulator } from '../http-simulator';
 import type { HydrationModel } from '../hydration-llm';
 import { createNodeRequestGuard, toCapturedRequest } from '../node-request-guard';
 
@@ -126,6 +127,22 @@ describe('createNodeRequestGuard', () => {
 		});
 	});
 
+	it('refuses a call whose body holds a file, and does not read the file as JSON', async () => {
+		const file = { value: Buffer.from('bytes'), options: { filename: 'a.txt' } };
+
+		const answer = await createNodeRequestGuard(scope)(
+			{
+				url: 'https://api.telegram.org/bot123:abc/sendDocument',
+				method: 'POST',
+				body: { chat_id: '1', document: file },
+			},
+			{} as never,
+		);
+
+		expect(answer).toMatchObject({ statusCode: 400 });
+		expect(handle).not.toHaveBeenCalled();
+	});
+
 	it.each(['arraybuffer', 'blob'] as const)(
 		'returns the bytes of the answer unchanged for the encoding %s',
 		async (encoding) => {
@@ -178,6 +195,111 @@ describe('createNodeRequestGuard', () => {
 		});
 		expect(await guard({ url: 'https://a.test/x' }, {} as never)).toMatchObject({
 			body: '{broken',
+		});
+	});
+
+	describe('a call of the HTTP Request node', () => {
+		const respond = vi.fn();
+		const httpNode = { name: 'HTTP Request', type: 'n8n-nodes-base.httpRequestTool' } as never;
+		const simulated = { statusCode: 200, headers: {}, body: { simulated: true } };
+
+		beforeEach(() => {
+			respond.mockReset().mockResolvedValue(simulated);
+			Container.set(HttpSimulator, { respond } as unknown as HttpSimulator);
+		});
+
+		it('goes to the simulator when no vendor serves the host', async () => {
+			const options = { url: 'https://api.unknown.test/items', method: 'POST' as const };
+
+			const answer = await createNodeRequestGuard(scope)(options, httpNode);
+
+			expect(answer).toBe(simulated);
+			expect(respond).toHaveBeenCalledWith(options, httpNode, scope);
+			expect(handle).not.toHaveBeenCalled();
+		});
+
+		it('goes to the simulator when a vendor host has no vendor for the path', async () => {
+			const options = { url: 'https://www.googleapis.com/tasks/v1/users/@me/lists' };
+
+			const answer = await createNodeRequestGuard(scope)(options, httpNode);
+
+			expect(answer).toBe(simulated);
+			expect(handle).not.toHaveBeenCalled();
+		});
+
+		it('goes to the guard when a vendor serves the host', async () => {
+			handle.mockResolvedValue(Response.json({ messages: [] }));
+
+			await createNodeRequestGuard(scope)(
+				{ url: 'https://www.googleapis.com/gmail/v1/users/me/messages' },
+				httpNode,
+			);
+
+			expect(handle).toHaveBeenCalledTimes(1);
+			expect(respond).not.toHaveBeenCalled();
+		});
+
+		it('lets a token exchange of a vendor go to the guard', async () => {
+			handle.mockResolvedValue(undefined);
+
+			await createNodeRequestGuard(scope)(
+				{ url: 'https://oauth2.googleapis.com/token', method: 'POST' },
+				httpNode,
+			);
+
+			expect(handle).toHaveBeenCalledTimes(1);
+			expect(respond).not.toHaveBeenCalled();
+		});
+
+		it('goes to the guard and not to the simulator when Firecrawl serves the host', async () => {
+			handle.mockResolvedValue(Response.json({ success: true }));
+
+			await createNodeRequestGuard(scope)(
+				{ url: 'https://api.firecrawl.dev/v1/scrape', method: 'POST' },
+				httpNode,
+			);
+
+			expect(handle).toHaveBeenCalledTimes(1);
+			expect(respond).not.toHaveBeenCalled();
+		});
+
+		describe('the query of a node with a credential', () => {
+			const query = 'https://api.unknown.test/w?q=Berlin&appid=SECRET';
+			const send = async (parameters: Record<string, unknown>) => {
+				await createNodeRequestGuard(scope)({ url: query }, {
+					name: 'HTTP Request',
+					type: 'n8n-nodes-base.httpRequestTool',
+					parameters,
+				} as never);
+				return (respond.mock.calls[0][0] as { url: string }).url;
+			};
+
+			it('hides the query values of a credential type of a service', async () => {
+				const url = await send({ authentication: 'predefinedCredentialType' });
+
+				expect(url).not.toContain('SECRET');
+				expect(url).toContain('?q=');
+			});
+
+			it('hides the query values when an expression gives the authentication', async () => {
+				expect(await send({ authentication: '={{ $json.auth }}' })).not.toContain('SECRET');
+			});
+
+			it('keeps the query of a node with no credential, which the node config shows anyway', async () => {
+				expect(await send({ authentication: 'none' })).toBe(query);
+			});
+		});
+
+		it('keeps the refusal for a node that is not the HTTP Request node', async () => {
+			handle.mockResolvedValue(new Response('no', { status: 403 }));
+
+			const answer = await createNodeRequestGuard(scope)(
+				{ url: 'https://api.unknown.test/items' },
+				{ name: 'Gmail', type: 'n8n-nodes-base.gmail' } as never,
+			);
+
+			expect(answer).toMatchObject({ statusCode: 403 });
+			expect(respond).not.toHaveBeenCalled();
 		});
 	});
 

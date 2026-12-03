@@ -73,6 +73,8 @@ export class SlackIntegration extends AgentChatIntegration {
 
 	readonly displayIcon = 'slack';
 
+	readonly needsPublicWebhookUrl = true;
+
 	// Slack rejects `markdown_text` over 12,000 characters. The margin covers
 	// mentions that the adapter expands to user IDs.
 	readonly maxMessageLength = 11_000;
@@ -93,6 +95,14 @@ export class SlackIntegration extends AgentChatIntegration {
 		useNodeToolWhen: [
 			'Slack is only a backend API step in a broader task and the agent does not need Slack conversation context.',
 			'The Slack operation is performed by a non-Agent workflow, or the exact operation is not listed in the Agent integration capabilities.',
+		],
+		setupSteps: [
+			'Each Agent needs its own Slack app, so setup always creates a new one. A Slack app or credential made for a workflow, a Slack Trigger or another Agent does not work here, even when its name matches.',
+			'The user needs permission to install apps in the Slack workspace, or a Slack admin who approves the install.',
+			'Slack sends messages to this n8n instance, so the instance must be reachable from the internet over HTTPS. An instance on localhost or a private network gets no messages from Slack.',
+			'Recommended setup, when the card offers it: click Connect to Slack and sign in, choose the workspace, then click Install app. n8n creates the Slack app and installs it.',
+			'Manual setup: click Open Slack dashboard, which opens https://api.slack.com/apps, and sign in. Below the list of apps, under "Your App Configuration Tokens", click Generate Token, choose the workspace and click Generate. Copy the Access Token, which starts with xoxe.xoxp-, not the Refresh Token. Slack explains these tokens at https://docs.slack.dev/authentication/tokens/#config.',
+			'Then paste the token into the card and click Install app. In the Slack window that opens, click Allow. n8n creates the Slack app from the token and connects it to this Agent. The token expires 12 hours after Slack issues it: generate a new one if it is older.',
 		],
 	};
 
