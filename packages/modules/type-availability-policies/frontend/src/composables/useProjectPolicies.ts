@@ -5,10 +5,8 @@ import { shallowRef } from 'vue';
 import { fetchProjectPolicies } from '../type-availability-policies.api';
 
 /**
- * `projects` stays `null` until a read succeeds. `instance` is what a project without a policy can
- * use. `load` returns `false` when the latest read failed, so a caller that changed a policy can say
- * that the list is stale. A read that a newer one replaced never reports a failure: the newer read
- * decides.
+ * `projects` stays `null` until a read succeeds. `load` returns `false` when the latest read failed.
+ * A read that a newer one replaced never reports a failure: the newer read decides.
  */
 export function useProjectPolicies() {
 	const rootStore = useRootStore();

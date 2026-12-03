@@ -10,7 +10,7 @@ import {
 	N8nSettingsPageHeader,
 	N8nTooltip,
 } from '@n8n/design-system';
-import { useI18n } from '@n8n/i18n';
+import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, onMounted, ref, watch } from 'vue';
@@ -94,35 +94,23 @@ function askToDelete(list: ProjectPolicySummary[], bulk: boolean) {
 	pendingDelete.value = { projects: list, bulk };
 }
 
-const confirmTitle = computed(() => {
-	const pending = pendingDelete.value;
-	if (!pending) return '';
-	if (pending.bulk) {
-		return i18n.baseText('typeAvailabilityPolicies.projectsOverview.bulk.title', {
-			adjustToNumber: pending.projects.length,
-			interpolate: { count: pending.projects.length },
-		});
-	}
-	return i18n.baseText('typeAvailabilityPolicies.projectsOverview.delete.title', {
-		interpolate: { name: pending.projects[0].name },
-	});
-});
+// `count` picks the plural form of the text, and `values` fill its placeholders.
+const t = (key: BaseTextKey, count?: number, values: Record<string, string | number> = {}) =>
+	i18n.baseText(key, { adjustToNumber: count, interpolate: values });
 
-const confirmMessage = computed(() => {
+const confirmText = computed(() => {
 	const pending = pendingDelete.value;
-	if (!pending) return '';
-	return pending.bulk
-		? i18n.baseText('typeAvailabilityPolicies.projectsOverview.bulk.message')
-		: i18n.baseText('typeAvailabilityPolicies.projectsOverview.delete.message', {
-				interpolate: { name: pending.projects[0].name },
-			});
+	if (!pending) return { title: '', message: '', action: '' };
+	const count = pending.projects.length;
+	const name = pending.projects[0].name;
+	return {
+		title: pending.bulk
+			? t('typeAvailabilityPolicies.projectsOverview.bulk.title', count, { count })
+			: t('typeAvailabilityPolicies.projectsOverview.delete.title', 1, { name }),
+		message: t('typeAvailabilityPolicies.projectsOverview.confirm.message', count),
+		action: t('typeAvailabilityPolicies.projectsOverview.confirm.action', count),
+	};
 });
-
-const confirmAction = computed(() =>
-	pendingDelete.value?.bulk
-		? i18n.baseText('typeAvailabilityPolicies.projectsOverview.bulk.confirmAction')
-		: i18n.baseText('typeAvailabilityPolicies.projectsOverview.delete.action'),
-);
 
 function isStatus(error: unknown, status: number) {
 	return error instanceof ResponseError && error.httpStatusCode === status;
@@ -153,7 +141,6 @@ async function confirmDelete() {
 	});
 	const deletedCount = pending.projects.length - failed.length;
 
-	pendingDelete.value = null;
 	// Only the deleted rows leave the selection. A failed row stays selected, and so does a selected
 	// row that was not part of this delete.
 	const failedIds = new Set(failed.map(({ project }) => project.projectId));
@@ -161,59 +148,54 @@ async function confirmDelete() {
 		pending.projects.map(({ projectId }) => projectId).filter((id) => !failedIds.has(id)),
 	);
 	selection.value = selection.value.filter((id) => !deletedIds.has(id));
-	// `deleting` stays set until the list is fresh, so no second delete starts on stale versions.
 	const reloaded = await reload();
+	// The confirm stays open, with its loading state, until the list is fresh. The admin sees that
+	// work goes on, and no second delete can start in the meantime.
+	pendingDelete.value = null;
 	deleting.value = false;
 
 	if (deletedCount > 0) {
-		toast.showMessage(
-			pending.bulk
-				? {
-						type: 'success',
-						title: i18n.baseText('typeAvailabilityPolicies.projectsOverview.bulk.success', {
-							adjustToNumber: deletedCount,
-							interpolate: { count: deletedCount },
-						}),
-						message: i18n.baseText('typeAvailabilityPolicies.projectsOverview.bulk.successMessage'),
-					}
-				: {
-						type: 'success',
-						title: i18n.baseText('typeAvailabilityPolicies.projectsOverview.delete.success', {
-							interpolate: { name: pending.projects[0].name },
-						}),
-					},
-		);
-	}
-
-	if (deletedCount > 0 && !reloaded) {
-		// The table still shows the old list, so it must not look as if the policy is still there.
 		toast.showMessage({
-			type: 'warning',
-			title: i18n.baseText('typeAvailabilityPolicies.projectsOverview.reloadError'),
-			message: i18n.baseText('typeAvailabilityPolicies.projectsOverview.reloadErrorMessage'),
+			type: 'success',
+			title: pending.bulk
+				? t('typeAvailabilityPolicies.projectsOverview.bulk.success', deletedCount, {
+						count: deletedCount,
+					})
+				: t('typeAvailabilityPolicies.projectsOverview.delete.success', 1, {
+						name: pending.projects[0].name,
+					}),
+			message: pending.bulk
+				? t('typeAvailabilityPolicies.projectsOverview.bulk.successMessage')
+				: undefined,
 		});
+		// The table still shows the old list, so it must not look as if the policy is still there.
+		if (!reloaded) {
+			toast.showMessage({
+				type: 'warning',
+				title: t('typeAvailabilityPolicies.projectsOverview.reloadError'),
+				message: t('typeAvailabilityPolicies.projectsOverview.reloadErrorMessage'),
+			});
+		}
 	}
 
 	if (failed.length > 0) {
-		const stale = failed.some(({ reason }) => isStatus(reason, 409));
-		const firstReason = failed[0].reason;
+		const [{ reason }] = failed;
+		const names = failed.map(({ project }) => project.name).join(', ');
+		const stale = failed.some((result) => isStatus(result.reason, 409));
 		toast.showMessage({
 			type: 'error',
 			title: pending.bulk
-				? i18n.baseText('typeAvailabilityPolicies.projectsOverview.bulk.error', {
-						adjustToNumber: failed.length,
-						interpolate: { count: failed.length },
+				? t('typeAvailabilityPolicies.projectsOverview.bulk.error', failed.length, {
+						count: failed.length,
 					})
-				: i18n.baseText('typeAvailabilityPolicies.projectsOverview.delete.error'),
+				: t('typeAvailabilityPolicies.projectsOverview.delete.error'),
 			message: stale
-				? i18n.baseText('typeAvailabilityPolicies.projectsOverview.delete.stale')
+				? t('typeAvailabilityPolicies.projectsOverview.delete.stale')
 				: pending.bulk
-					? i18n.baseText('typeAvailabilityPolicies.projectsOverview.bulk.errorMessage', {
-							interpolate: { names: failed.map(({ project }) => project.name).join(', ') },
-						})
-					: firstReason instanceof Error
-						? firstReason.message
-						: String(firstReason),
+					? t('typeAvailabilityPolicies.projectsOverview.bulk.errorMessage', 1, { names })
+					: reason instanceof Error
+						? reason.message
+						: String(reason),
 		});
 	}
 }
@@ -310,14 +292,13 @@ onMounted(() => {
 		/>
 		<N8nAlertDialog
 			:open="pendingDelete !== null"
-			:title="confirmTitle"
-			:description="confirmMessage"
-			:action-label="confirmAction"
+			:title="confirmText.title"
+			:description="confirmText.message"
+			:action-label="confirmText.action"
 			:loading="deleting"
 			action-variant="destructive"
 			size="medium"
 			@action="confirmDelete"
-			@cancel="onConfirmOpenChange(false)"
 			@update:open="onConfirmOpenChange"
 		/>
 	</N8nSettingsLayout>
@@ -340,5 +321,11 @@ onMounted(() => {
 .headerText {
 	flex: 1;
 	min-width: 0;
+}
+
+/* The wrapper hides the <header> from the layout's `> header + *` rule, so the gap is set here. The
+   doubled class wins over the layout rule on specificity. */
+.layout .header + * {
+	margin-block-start: var(--spacing--2xl);
 }
 </style>

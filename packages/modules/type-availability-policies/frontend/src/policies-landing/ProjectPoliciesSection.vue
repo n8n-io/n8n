@@ -53,10 +53,6 @@ const withPolicy = computed(() =>
 const withoutPolicy = computed(() => projects.filter((project) => !project.hasPolicy));
 const canAdd = computed(() => withoutPolicy.value.length > 0);
 
-function openOverview() {
-	void router.push({ name: PROJECT_POLICIES_VIEW });
-}
-
 function openProjectPolicy(projectId: string) {
 	void router.push({ name: PROJECT_POLICY_VIEW, params: { teamProjectId: projectId } });
 }
@@ -159,7 +155,7 @@ function openProjectPolicy(projectId: string) {
 						})
 					"
 					data-test-id="policies-landing-all-projects-row"
-					@click="openOverview"
+					@click="router.push({ name: PROJECT_POLICIES_VIEW })"
 				>
 					<template #action>
 						<N8nSettingsRowConfigure

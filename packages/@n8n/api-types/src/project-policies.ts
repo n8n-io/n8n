@@ -19,10 +19,7 @@ export type ProjectPolicyEffectiveCounts = {
 
 export type ProjectPolicyKindSummary = ProjectPolicyRuleCounts & {
 	effective: ProjectPolicyEffectiveCounts;
-	/**
-	 * Version of the project policy of this kind. `0` when the project has none. `DELETE
-	 * /project-policies/:projectId` needs it as the expected version.
-	 */
+	/** Version of the project policy of this kind, `0` when there is none. The delete route needs it. */
 	version: number;
 };
 

@@ -180,13 +180,20 @@ describe('ProjectPoliciesOverviewView', () => {
 	it('shows the effective counts that the server returned, and the instance counts on its row', async () => {
 		const { container } = await renderLoaded();
 
-		expect(rowOf(container, 'Finance Automation')).toHaveTextContent('35 allowed · 51 restricted');
-		expect(rowOf(container, 'Global instance policy')).toHaveTextContent(
-			'40 allowed · 46 restricted',
-		);
-		expect(rowOf(container, 'Global instance policy')).toHaveTextContent(
+		const counts = (name: string) =>
+			within(rowOf(container, name))
+				.getAllByRole('img')
+				.map((cell) => cell.getAttribute('aria-label'))
+				.filter(Boolean);
+
+		expect(counts('Finance Automation')).toEqual([
+			'35 allowed · 51 restricted',
 			'20 allowed · 3 restricted',
-		);
+		]);
+		expect(counts('Global instance policy')).toEqual([
+			'40 allowed · 46 restricted',
+			'20 allowed · 3 restricted',
+		]);
 	});
 
 	it('narrows the rows with the search and says when no project matches', async () => {
@@ -214,6 +221,40 @@ describe('ProjectPoliciesOverviewView', () => {
 
 		await waitFor(() => expect(queryByText('People Ops')).not.toBeInTheDocument());
 		expect(getByText('Finance Automation')).toBeInTheDocument();
+	});
+
+	it('lists the projects with their own policy first, then by name, and reverses on the Set by header', async () => {
+		const { getAllByTestId, getByRole } = await renderLoaded();
+		const projectIds = () =>
+			getAllByTestId('project-policies-open-project').map((button) => button.dataset.projectId);
+
+		expect(projectIds()).toEqual([
+			'finance',
+			'it',
+			'legal',
+			'marketing',
+			'sales',
+			'support',
+			'data',
+			'growth',
+			'people-ops',
+		]);
+
+		await fireEvent.click(getByRole('button', { name: 'Set by' }));
+
+		await waitFor(() =>
+			expect(projectIds()).toEqual([
+				'data',
+				'growth',
+				'people-ops',
+				'finance',
+				'it',
+				'legal',
+				'marketing',
+				'sales',
+				'support',
+			]),
+		);
 	});
 
 	it('opens the project policy page on a row click and on Edit policy', async () => {
@@ -326,7 +367,7 @@ describe('ProjectPoliciesOverviewView', () => {
 	it('selects every project that has a policy with the checkbox in the header', async () => {
 		const { getByRole, getAllByText } = await renderLoaded();
 
-		await fireEvent.click(getByRole('checkbox', { name: 'Select all rows on this page' }));
+		await fireEvent.click(getByRole('checkbox', { name: 'Select all projects with a policy' }));
 
 		// The bar and its live region both say it.
 		expect(getAllByText('6 rows selected').length).toBeGreaterThan(0);
@@ -340,7 +381,7 @@ describe('ProjectPoliciesOverviewView', () => {
 			}
 			return { success: true };
 		});
-		const { getByRole } = await renderLoaded();
+		const { getByRole, findByRole } = await renderLoaded();
 
 		await fireEvent.click(getByRole('checkbox', { name: 'Select Finance Automation' }));
 		await fireEvent.click(getByRole('checkbox', { name: 'Select Marketing' }));
@@ -362,11 +403,12 @@ describe('ProjectPoliciesOverviewView', () => {
 		});
 		// The list loads again, after the first read.
 		expect(api.fetchProjectPolicies).toHaveBeenCalledTimes(2);
-		expect(getByRole('checkbox', { name: 'Select Marketing' })).toBeChecked();
+		// The page behind the confirm is hidden from the accessibility tree until the confirm closes.
+		expect(await findByRole('checkbox', { name: 'Select Marketing' })).toBeChecked();
 	});
 
 	it('keeps the selected rows that were not part of a delete from the row menu', async () => {
-		const { getByRole, container, findByText } = await renderLoaded();
+		const { getByRole, findByRole, container, findByText } = await renderLoaded();
 
 		await fireEvent.click(getByRole('checkbox', { name: 'Select Finance Automation' }));
 		await fireEvent.click(getByRole('checkbox', { name: 'Select Marketing' }));
@@ -383,13 +425,18 @@ describe('ProjectPoliciesOverviewView', () => {
 			),
 		);
 		await waitFor(() => expect(showMessage).toHaveBeenCalled());
-		expect(getByRole('checkbox', { name: 'Select Finance Automation' })).toBeChecked();
-		expect(getByRole('checkbox', { name: 'Select Marketing' })).toBeChecked();
+		expect(await findByRole('checkbox', { name: 'Select Finance Automation' })).toBeChecked();
+		expect(await findByRole('checkbox', { name: 'Select Marketing' })).toBeChecked();
 	});
 
-	it('does not start a second delete while the list reloads after the first', async () => {
+	it('keeps the confirm open until the list reloads after a delete', async () => {
 		const { container, findByText } = await renderLoaded();
-		api.fetchProjectPolicies.mockReturnValue(new Promise(() => {}));
+		let finishReload: (value: unknown) => void = () => {};
+		api.fetchProjectPolicies.mockReturnValue(
+			new Promise((resolve) => {
+				finishReload = resolve;
+			}),
+		);
 
 		await openMenu(rowOf(container, 'Sales'));
 		await fireEvent.click(await findByText('Delete policy'));
@@ -398,10 +445,49 @@ describe('ProjectPoliciesOverviewView', () => {
 		await waitFor(() => expect(api.deleteProjectPolicy).toHaveBeenCalledTimes(1));
 		await waitFor(() => expect(api.fetchProjectPolicies).toHaveBeenCalledTimes(2));
 
-		await openMenu(rowOf(container, 'Marketing'));
-		await fireEvent.click(await findByText('Delete policy'));
+		// The dialog is still there, so the admin sees that work goes on, and no second delete starts.
+		expect(await findConfirm()).toHaveTextContent('Delete Sales policy?');
+		expect(showMessage).not.toHaveBeenCalled();
 
-		expect(within(document.body).queryByRole('dialog')).not.toBeInTheDocument();
+		finishReload({ projects: PROJECTS, instance: INSTANCE });
+
+		await waitFor(() =>
+			expect(within(document.body).queryByRole('dialog')).not.toBeInTheDocument(),
+		);
+		expect(showMessage).toHaveBeenCalledWith(
+			expect.objectContaining({ type: 'success', title: 'Sales policy deleted' }),
+		);
+	});
+
+	it('counts a 404 from the delete as deleted', async () => {
+		api.deleteProjectPolicy.mockRejectedValue(
+			new ResponseError('No policy', { httpStatusCode: 404 }),
+		);
+		const { container, findByText } = await renderLoaded();
+
+		await openMenu(rowOf(container, 'Sales'));
+		await fireEvent.click(await findByText('Delete policy'));
+		const confirm = await findConfirm();
+		await fireEvent.click(within(confirm).getByRole('button', { name: 'Delete policy' }));
+
+		await waitFor(() =>
+			expect(showMessage).toHaveBeenCalledWith(
+				expect.objectContaining({ type: 'success', title: 'Sales policy deleted' }),
+			),
+		);
+		expect(showMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+	});
+
+	it('drops a selected row from the selection when the search hides it', async () => {
+		const { getByRole, getByTestId, queryByRole } = await renderLoaded();
+
+		await fireEvent.click(getByRole('checkbox', { name: 'Select Finance Automation' }));
+		expect(getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+
+		await fireEvent.update(getByTestId('project-policies-search'), 'Marketing');
+
+		await waitFor(() => expect(queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument());
+		expect(api.deleteProjectPolicy).not.toHaveBeenCalled();
 	});
 
 	it('warns that the list is stale when it does not reload after a delete', async () => {

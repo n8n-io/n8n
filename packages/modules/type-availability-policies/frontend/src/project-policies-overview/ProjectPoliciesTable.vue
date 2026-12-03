@@ -17,9 +17,9 @@ import {
 	type TableHeader,
 	type TableOptions,
 } from '@n8n/design-system';
-import { useI18n } from '@n8n/i18n';
+import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { computed, ref, useTemplateRef } from 'vue';
+import { computed, ref, useTemplateRef, watch } from 'vue';
 
 import PolicyCountsCell from './PolicyCountsCell.vue';
 import ProjectPolicyIcon from '../components/ProjectPolicyIcon.vue';
@@ -67,6 +67,13 @@ const filteredProjects = computed(() => {
 	return searchedProjects.value.filter((project) => project.hasPolicy === wantsPolicy);
 });
 
+// A bulk delete is hard to undo, so it never reaches a row that the admin cannot see.
+watch([search, setByFilter], () => {
+	const visible = new Set(filteredProjects.value.map((project) => project.projectId));
+	const kept = selection.value.filter((id) => visible.has(id));
+	if (kept.length !== selection.value.length) selection.value = kept;
+});
+
 const sortBy = ref<TableOptions['sortBy']>([{ id: 'setBy', desc: false }]);
 
 const collator = new Intl.Collator();
@@ -91,77 +98,55 @@ const rows = computed<OverviewRow[]>(() => [
 const noMatch = computed(() => props.projects.length > 0 && filteredProjects.value.length === 0);
 
 const filterOptions = computed(() => {
-	const option = (value: SetByFilter, label: string, count: number) => ({
+	const total = searchedProjects.value.length;
+	const withPolicy = searchedProjects.value.filter((project) => project.hasPolicy).length;
+	const options: Array<[SetByFilter, BaseTextKey, number]> = [
+		['all', 'typeAvailabilityPolicies.landing.projects.all', total],
+		['project', 'typeAvailabilityPolicies.projectsOverview.setBy.project', withPolicy],
+		['instance', 'typeAvailabilityPolicies.projectsOverview.setBy.instance', total - withPolicy],
+	];
+	return options.map(([value, labelKey, count]) => ({
 		value,
 		label: i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.filter.option', {
-			interpolate: { label, count },
+			interpolate: { label: i18n.baseText(labelKey), count },
 		}),
-	});
-	const withPolicy = searchedProjects.value.filter((project) => project.hasPolicy).length;
-	return [
-		option(
-			'all',
-			i18n.baseText('typeAvailabilityPolicies.landing.projects.all'),
-			searchedProjects.value.length,
-		),
-		option(
-			'project',
-			i18n.baseText('typeAvailabilityPolicies.projectsOverview.setBy.project'),
-			withPolicy,
-		),
-		option(
-			'instance',
-			i18n.baseText('typeAvailabilityPolicies.projectsOverview.setBy.instance'),
-			searchedProjects.value.length - withPolicy,
-		),
-	];
+	}));
 });
 
 function onFilterChange(value: unknown) {
 	if (value === 'all' || value === 'project' || value === 'instance') setByFilter.value = value;
 }
 
+type ColumnKey = 'project' | 'setBy' | 'nodes' | 'credentials' | 'updated';
+
 const headers = computed<Array<TableHeader<OverviewRow>>>(() => {
-	const column = (
-		key: string,
-		title: string,
-		{ width, sortable = false }: { width?: number; sortable?: boolean } = {},
-	) => ({
-		title,
+	const column = (key: ColumnKey, width?: number, sortable = false) => ({
+		title: i18n.baseText(`typeAvailabilityPolicies.projectsOverview.table.${key}` as const),
+		key,
+		// The rows are sorted in this component. A string value makes the first click on a column sort
+		// it ascending. Without a value, the table starts descending, so the first click on the column
+		// that is already ascending would clear the sort and change nothing on screen.
+		value: () => (sortable ? '' : undefined),
+		disableSort: !sortable,
+		width,
+	});
+	// The table's own select column has no accessible names, so a column of ours renders the checkboxes.
+	const blank = (key: string, width: number) => ({
+		title: '',
 		key,
 		value: () => undefined,
-		disableSort: !sortable,
-		...(width ? { width } : {}),
+		disableSort: true,
+		width,
+		resize: false,
 	});
 	return [
-		// The table's own select column has no accessible names, so this column renders the checkboxes.
-		{ ...column('select', '', { width: 40 }), resize: false },
-		{
-			...column(
-				'project',
-				i18n.baseText('typeAvailabilityPolicies.projectsOverview.table.project'),
-				{
-					sortable: true,
-				},
-			),
-			minWidth: 340,
-		},
-		column('setBy', i18n.baseText('typeAvailabilityPolicies.projectsOverview.table.setBy'), {
-			width: 150,
-			sortable: true,
-		}),
-		column('nodes', i18n.baseText('typeAvailabilityPolicies.projectsOverview.table.nodes'), {
-			width: 180,
-		}),
-		column(
-			'credentials',
-			i18n.baseText('typeAvailabilityPolicies.projectsOverview.table.credentials'),
-			{ width: 180 },
-		),
-		column('updated', i18n.baseText('typeAvailabilityPolicies.projectsOverview.table.updated'), {
-			width: 140,
-		}),
-		{ ...column('actions', '', { width: 56 }), resize: false },
+		blank('select', 40),
+		{ ...column('project', undefined, true), minWidth: 340 },
+		column('setBy', 150, true),
+		column('nodes', 180),
+		column('credentials', 180),
+		column('updated', 140),
+		blank('actions', 56),
 	];
 });
 
@@ -172,10 +157,12 @@ function countsFor(item: OverviewRow, kind: 'node' | 'credential') {
 
 const selectedIds = computed(() => new Set(selection.value));
 
-function setSelected(projectId: string, selected: boolean) {
+/** Adds the ids to the selection, or takes them out. The other selected ids stay. */
+function setSelected(ids: string[], selected: boolean) {
+	const changed = new Set(ids);
 	selection.value = selected
-		? [...selection.value, projectId]
-		: selection.value.filter((id) => id !== projectId);
+		? [...new Set([...selection.value, ...ids])]
+		: selection.value.filter((id) => !changed.has(id));
 }
 
 // Only a project with its own policy has a checkbox, so these are the rows the header can select.
@@ -189,13 +176,6 @@ const allSelected = computed(
 	() => selectableIds.value.length > 0 && selectedCount.value === selectableIds.value.length,
 );
 const someSelected = computed(() => selectedCount.value > 0 && !allSelected.value);
-
-function setAllSelected(selected: boolean) {
-	const visible = new Set(selectableIds.value);
-	selection.value = selected
-		? [...new Set([...selection.value, ...selectableIds.value])]
-		: selection.value.filter((id) => !visible.has(id));
-}
 
 const selectRowLabel = (project: ProjectPolicySummary) =>
 	i18n.baseText('typeAvailabilityPolicies.instancePolicy.bulk.selectRow', {
@@ -222,6 +202,16 @@ function menuItems(project: ProjectPolicySummary | null) {
 	if (!project) return instanceMenu;
 	return project.hasPolicy ? projectMenu : followsInstanceMenu;
 }
+
+const instanceDescription = i18n.baseText(
+	'typeAvailabilityPolicies.projectsOverview.table.instanceDescription',
+);
+
+const memberCount = ({ memberCount: count }: ProjectPolicySummary) =>
+	i18n.baseText('typeAvailabilityPolicies.landing.projects.members', {
+		adjustToNumber: count,
+		interpolate: { count },
+	});
 
 function onMenuSelect(project: ProjectPolicySummary | null, action: MenuAction) {
 	if (action === 'edit') emit('edit', project);
@@ -286,9 +276,8 @@ function clearSearchAndFilter() {
 					:model-value="allSelected"
 					:indeterminate="someSelected"
 					:disabled="selectableIds.length === 0"
-					:aria-label="i18n.baseText('typeAvailabilityPolicies.instancePolicy.bulk.selectPage')"
-					data-test-id="project-policies-select-all"
-					@update:model-value="setAllSelected"
+					:aria-label="i18n.baseText('typeAvailabilityPolicies.projectsOverview.selectAll')"
+					@update:model-value="(value: boolean) => setSelected(selectableIds, value)"
 				/>
 			</template>
 			<template #[`item.select`]="{ item }">
@@ -298,7 +287,7 @@ function clearSearchAndFilter() {
 					<N8nCheckbox
 						:model-value="selectedIds.has(item.id)"
 						:aria-label="selectRowLabel(item.project)"
-						@update:model-value="(value: boolean) => setSelected(item.id, value)"
+						@update:model-value="(value: boolean) => setSelected([item.id], value)"
 					/>
 				</div>
 			</template>
@@ -313,39 +302,20 @@ function clearSearchAndFilter() {
 					:data-project-id="item.id"
 					@click.stop="emit('edit', item.project)"
 				>
-					<template v-if="item.project">
-						<ProjectPolicyIcon :icon="item.project.icon" :class="$style.nameIcon" />
-						<span :class="$style.nameStack">
-							<N8nText color="text-dark" bold :class="$style.nameText">{{
-								item.project.name
-							}}</N8nText>
-							<N8nText size="small" color="text-light">
-								{{
-									i18n.baseText('typeAvailabilityPolicies.landing.projects.members', {
-										adjustToNumber: item.project.memberCount,
-										interpolate: { count: item.project.memberCount },
-									})
-								}}
-							</N8nText>
-						</span>
-					</template>
-					<template v-else>
-						<span :class="[$style.nameIcon, $style.instanceIcon]" aria-hidden="true">
-							<N8nIcon icon="globe" color="text-dark" />
-						</span>
-						<span :class="$style.nameStack">
-							<N8nText color="text-dark" bold :class="$style.nameText">
-								{{ i18n.baseText('typeAvailabilityPolicies.instancePolicy.title') }}
-							</N8nText>
-							<N8nText size="small" color="text-light">
-								{{
-									i18n.baseText(
-										'typeAvailabilityPolicies.projectsOverview.table.instanceDescription',
-									)
-								}}
-							</N8nText>
-						</span>
-					</template>
+					<ProjectPolicyIcon v-if="item.project" :icon="item.project.icon" />
+					<span v-else :class="$style.instanceIcon" aria-hidden="true">
+						<N8nIcon icon="globe" color="text-dark" />
+					</span>
+					<span :class="$style.nameStack">
+						<N8nText color="text-dark" bold :class="$style.nameText">
+							{{
+								item.project?.name ?? i18n.baseText('typeAvailabilityPolicies.instancePolicy.title')
+							}}
+						</N8nText>
+						<N8nText size="small" color="text-light">
+							{{ item.project ? memberCount(item.project) : instanceDescription }}
+						</N8nText>
+					</span>
 				</button>
 			</template>
 			<template #[`item.setBy`]="{ item }">
@@ -359,13 +329,10 @@ function clearSearchAndFilter() {
 				</div>
 			</template>
 			<template #[`item.nodes`]="{ item }">
-				<PolicyCountsCell v-bind="countsFor(item, 'node')" data-test-id="project-policies-nodes" />
+				<PolicyCountsCell v-bind="countsFor(item, 'node')" />
 			</template>
 			<template #[`item.credentials`]="{ item }">
-				<PolicyCountsCell
-					v-bind="countsFor(item, 'credential')"
-					data-test-id="project-policies-credentials"
-				/>
+				<PolicyCountsCell v-bind="countsFor(item, 'credential')" />
 			</template>
 			<template #[`item.updated`]="{ item }">
 				<N8nTimeAgo
@@ -382,7 +349,6 @@ function clearSearchAndFilter() {
 					<N8nDropdownMenu
 						:items="menuItems(item.project)"
 						placement="bottom-end"
-						data-test-id="project-policies-menu"
 						@select="(action: MenuAction) => onMenuSelect(item.project, action)"
 					>
 						<template #trigger>
@@ -489,10 +455,6 @@ function clearSearchAndFilter() {
 	}
 }
 
-.nameIcon {
-	flex-shrink: 0;
-}
-
 .nameStack {
 	display: flex;
 	flex-direction: column;
@@ -506,6 +468,7 @@ function clearSearchAndFilter() {
 }
 .instanceIcon {
 	display: inline-flex;
+	flex-shrink: 0;
 	align-items: center;
 	justify-content: center;
 	width: var(--height--xl);
