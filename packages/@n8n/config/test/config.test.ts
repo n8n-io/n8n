@@ -784,6 +784,7 @@ describe('GlobalConfig', () => {
 			tracingEnabled: true,
 			tracingRecordInputs: true,
 			tracingRecordOutputs: true,
+			allowReportingTraces: false,
 			modules: [],
 			humanReviewEnabled: false,
 			backgroundTasksEnabled: false,
@@ -849,6 +850,15 @@ describe('GlobalConfig', () => {
 		const config = Container.get(GlobalConfig);
 
 		expect(config.agents.tracingRecordOutputs).toBe(false);
+	});
+
+	it('should parse N8N_AGENTS_ALLOW_REPORTING_TRACES from env variables', () => {
+		process.env = {
+			N8N_AGENTS_ALLOW_REPORTING_TRACES: 'true',
+		};
+		const config = Container.get(GlobalConfig);
+
+		expect(config.agents.allowReportingTraces).toBe(true);
 	});
 
 	it('should parse N8N_AGENTS_AI_SANDBOX_SNAPSHOT from env variables', () => {

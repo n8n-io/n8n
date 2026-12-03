@@ -60,6 +60,7 @@ export class AgentsModule implements ModuleInterface {
 		await import('./agent-sandbox.controller.js');
 		await import('./agents-list.controller.js');
 		await import('./agent-mcp-access.controller.js');
+		await import('./agent-trace-collection.controller.js');
 		const { AgentsService } = await import('./agents.service.js');
 		Container.get(AgentsService);
 
@@ -288,6 +289,8 @@ export class AgentsModule implements ModuleInterface {
 			sandboxEnabled: Container.get(SandboxSettingsService).isAgentSandboxEnabled(),
 			sandboxEgressPolicy: config.sandboxEgressPolicy,
 			proxyEnabled,
+			// Collected traces go out through the proxy, so the setting is useless without it.
+			traceCollectionAllowed: config.allowReportingTraces && proxyEnabled,
 		};
 	}
 

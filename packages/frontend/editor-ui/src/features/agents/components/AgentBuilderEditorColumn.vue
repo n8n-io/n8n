@@ -35,6 +35,7 @@ import AgentKnowledgeCollectionsPanel from './AgentKnowledgeCollectionsPanel.vue
 import AgentMemoryEntriesPanel from './AgentMemoryEntriesPanel.vue';
 import AgentVectorStoresPanel from './AgentVectorStoresPanel.vue';
 import AgentMcpPanel from './AgentMcpPanel.vue';
+import AgentTraceCollectionPanel from './AgentTraceCollectionPanel.vue';
 import AgentMemoryPanel from './AgentMemoryPanel.vue';
 import AgentGuardrailsSection from './AgentGuardrailsSection.vue';
 import AgentSubAgentsPanel from './AgentSubAgentsPanel.vue';
@@ -109,6 +110,10 @@ const approvalDestinationsEnabled = useAgentApprovalDestinationsEnabled();
 const isMcpAvailable = computed(
 	() => settingsStore.isModuleActive('mcp') && !!settingsStore.moduleSettings.mcp?.mcpAccessEnabled,
 );
+// The setting is stored on the agent row, so it needs a saved agent.
+const isTraceCollectionAvailable = computed(
+	() => !!settingsStore.moduleSettings.agents?.traceCollectionAllowed && !props.agentUnsaved,
+);
 
 // The full memory list replaces the Knowledge cards, so leaving the tab must close it.
 watch(
@@ -142,6 +147,7 @@ const emit = defineEmits<{
 	'trigger-removed': [payload: { triggerType: string; triggers: string[] }];
 	'toggle-task': [payload: { id: string; enabled: boolean }];
 	'toggle-mcp-access': [enabled: boolean];
+	'update:collect-traces': [enabled: boolean];
 	'tasks-changed': [];
 	'preview-task': [instructions: string];
 	'agent-changed': [];
@@ -566,6 +572,19 @@ defineExpose({ onSetupTaskAction });
 								:disabled="childrenDisabled"
 								data-testid="agent-mcp-panel"
 								@toggle-mcp-access="emit('toggle-mcp-access', $event)"
+							/>
+						</N8nCard>
+						<N8nCard
+							v-if="isTraceCollectionAvailable"
+							:class="$style.settingsCard"
+							data-testid="agent-trace-collection-card"
+						>
+							<AgentTraceCollectionPanel
+								:project-id="projectId"
+								:agent-id="agentId"
+								:collect-traces="agent?.collectTraces ?? false"
+								:disabled="childrenDisabled"
+								@update:collect-traces="emit('update:collect-traces', $event)"
 							/>
 						</N8nCard>
 						<AgentAdvancedPanel

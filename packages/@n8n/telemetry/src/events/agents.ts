@@ -1,3 +1,7 @@
+import {
+	INSTANCE_AI_AGENT_FEEDBACK_CATEGORIES,
+	INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES,
+} from '@n8n/api-types';
 import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
@@ -356,6 +360,30 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 					'Configured chat integrations; draft channels and n8n Chat excluded, because new agents get n8n Chat by default',
 				),
 			status: agentStatus,
+		}),
+	},
+	AGENT_SENT_FEEDBACK: {
+		name: 'Agent sent feedback',
+		description:
+			'An agent with trace collection on called send_feedback because it was not sure how to do something, a tool or n8n behaved wrong, or n8n could not do what the user needed. Not sent when the instance does not share data.',
+		properties: z.object({
+			agent_id: z.string(),
+			project_id: z.string(),
+			thread_id: z
+				.string()
+				.optional()
+				.describe('The agent session. Joins the feedback with the collected trace'),
+			run_id: z.string().optional(),
+			category: z.enum(INSTANCE_AI_AGENT_FEEDBACK_CATEGORIES),
+			severity: z
+				.enum(INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES)
+				.describe(
+					'blocked: the task could not finish. workaround: the agent continued another way',
+				),
+			summary: z
+				.string()
+				.describe('Written by the agent. Secrets and personal data are removed before sending'),
+			tool_name: z.string().optional().describe('The tool that the feedback is about'),
 		}),
 	},
 	AGENT_RAN_SKILL_WORKFLOW: {

@@ -387,6 +387,21 @@ export const moveAgent = async (
 	});
 };
 
+/** Turns the collection of one agent's traces on or off. */
+export const setAgentTraceCollection = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	collectTraces: boolean,
+): Promise<void> => {
+	await makeRestApiRequest(
+		context,
+		'PATCH',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/trace-collection`,
+		{ collectTraces },
+	);
+};
+
 export const deleteAgent = async (
 	context: IRestApiContext,
 	projectId: string,
