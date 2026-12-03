@@ -36,8 +36,9 @@ export default [
 
 Keep required fields and standard controls at the top level of a node. Put
 optional settings in an **Additional Fields** or **Additional Options**
-collection. Keep the boolean **Simplify** control at the top level so users
-can choose the response format.
+collection. Keep standard selectors (`resource`, `operation`, `authentication`,
+`mode`, and trigger event selectors), pagination controls (`returnAll`,
+`limit`), and the **Simplify** toggle (`simplify` or `simple`) at the top level.
 
 See the [field placement guide and example](docs/rules/non-required-fields-in-collection.md#ux-guidelines).
 The `non-required-fields-in-collection` rule warns about this convention.

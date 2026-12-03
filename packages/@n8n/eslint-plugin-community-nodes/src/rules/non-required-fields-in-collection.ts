@@ -4,10 +4,12 @@ import type { NodePropertyTypes } from 'n8n-workflow';
 
 import {
 	isNodeTypeClass,
+	isTriggerNode,
 	findNodeDescriptionObject,
 	findArrayLiteralProperty,
 	findObjectProperty,
 	getBooleanLiteralValue,
+	getPropertyKeyName,
 	getStringLiteralValue,
 	isFileType,
 	createRule,
@@ -42,6 +44,26 @@ const NON_INPUT_TYPES = new Set<string>([
  */
 const SELECTOR_FIELD_NAMES = new Set(['resource', 'operation', 'authentication']);
 
+/**
+ * Standard top-level controls from the n8n node UI guidelines, paired with the
+ * property types they are valid for. Matching both name and type prevents the
+ * exemption from hiding unrelated optional fields that reuse the same name.
+ */
+const STANDARD_TOP_LEVEL_CONTROLS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+	['simplify', new Set<string>(['boolean'] satisfies NodePropertyTypes[])],
+	['simple', new Set<string>(['boolean'] satisfies NodePropertyTypes[])],
+	['returnAll', new Set<string>(['boolean'] satisfies NodePropertyTypes[])],
+	['limit', new Set<string>(['number'] satisfies NodePropertyTypes[])],
+	['mode', new Set<string>(['options'] satisfies NodePropertyTypes[])],
+]);
+
+/** Primary event selectors on trigger nodes, equivalent to `resource` and `operation`. */
+const TRIGGER_SELECTOR_NAMES = new Set(['event', 'events', 'triggerOn']);
+const TRIGGER_SELECTOR_TYPES = new Set<string>([
+	'options',
+	'multiOptions',
+] satisfies NodePropertyTypes[]);
+
 export const NonRequiredFieldsInCollectionRule = createRule({
 	name: 'non-required-fields-in-collection',
 	meta: {
@@ -73,7 +95,35 @@ export const NonRequiredFieldsInCollectionRule = createRule({
 			return getBooleanLiteralValue(requiredProperty.value) !== false;
 		};
 
-		const checkProperties = (propertiesArray: TSESTree.ArrayExpression): void => {
+		const isExemptField = (name: string, type: string | null, isTrigger: boolean): boolean => {
+			if (SELECTOR_FIELD_NAMES.has(name)) {
+				return true;
+			}
+
+			if (type && (CONTAINER_TYPES.has(type) || NON_INPUT_TYPES.has(type))) {
+				return true;
+			}
+
+			if (type && STANDARD_TOP_LEVEL_CONTROLS.get(name)?.has(type)) {
+				return true;
+			}
+
+			if (
+				isTrigger &&
+				type &&
+				TRIGGER_SELECTOR_NAMES.has(name) &&
+				TRIGGER_SELECTOR_TYPES.has(type)
+			) {
+				return true;
+			}
+
+			return false;
+		};
+
+		const checkProperties = (
+			propertiesArray: TSESTree.ArrayExpression,
+			isTrigger: boolean,
+		): void => {
 			for (const element of propertiesArray.elements) {
 				if (element?.type !== AST_NODE_TYPES.ObjectExpression) {
 					continue;
@@ -81,18 +131,13 @@ export const NonRequiredFieldsInCollectionRule = createRule({
 
 				const nameProperty = findObjectProperty(element, 'name');
 				const name = nameProperty ? getStringLiteralValue(nameProperty.value) : null;
-				if (!name || SELECTOR_FIELD_NAMES.has(name)) {
+				if (!name) {
 					continue;
 				}
 
 				const typeProperty = findObjectProperty(element, 'type');
 				const type = typeProperty ? getStringLiteralValue(typeProperty.value) : null;
-				if (type && (CONTAINER_TYPES.has(type) || NON_INPUT_TYPES.has(type))) {
-					continue;
-				}
-
-				// Keep the standard response-format control visible at the top level.
-				if (name === 'simplify' && type === 'boolean') {
+				if (isExemptField(name, type, isTrigger)) {
 					continue;
 				}
 
@@ -106,6 +151,30 @@ export const NonRequiredFieldsInCollectionRule = createRule({
 					data: { field: name },
 				});
 			}
+		};
+
+		const isTrigger = (
+			node: TSESTree.ClassDeclaration,
+			description: TSESTree.ObjectExpression,
+		): boolean => {
+			if (isTriggerNode(node, description)) {
+				return true;
+			}
+
+			// Versioned triggers often spread `...baseDescription` (which carries
+			// `group: ['trigger']`), so also check trigger-only signals on the class.
+			const pollingProperty = findObjectProperty(description, 'polling');
+			if (pollingProperty && getBooleanLiteralValue(pollingProperty.value) === true) {
+				return true;
+			}
+
+			return node.body.body.some((member) => {
+				if (member.type !== AST_NODE_TYPES.MethodDefinition) {
+					return false;
+				}
+				const methodName = getPropertyKeyName(member);
+				return methodName === 'poll' || methodName === 'trigger';
+			});
 		};
 
 		return {
@@ -124,7 +193,7 @@ export const NonRequiredFieldsInCollectionRule = createRule({
 					return;
 				}
 
-				checkProperties(propertiesArray);
+				checkProperties(propertiesArray, isTrigger(node, description));
 			},
 		};
 	},

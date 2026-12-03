@@ -11,10 +11,18 @@ optional settings in a `collection` named `Additional Fields` or `Additional
 Options`. This keeps the form short. Users open the collection to change an
 optional setting. See the [correct example](#-correct) below.
 
-Keep the Resource, Operation, and Authentication selectors visible. Keep the
-boolean `simplify` control at the top level too. It lets users choose a
-simplified response or the raw data. This follows the
-[Simplify responses guideline](https://docs.n8n.io/connect/create-nodes/plan-your-node/node-ui-design#simplify-responses).
+Keep these standard controls visible at the top level:
+
+- Selectors that control node behavior: `resource`, `operation`,
+  `authentication`, `mode` (`options`), and trigger event selectors (`event`,
+  `events`, `triggerOn` with `options` or `multiOptions` on trigger nodes).
+- Pagination controls for list operations: `returnAll` (`boolean`) and `limit`
+  (`number`).
+- The response-format toggle: `simplify` or `simple` (`boolean`). It lets users
+  choose a simplified response or the raw data. This follows the
+  [Simplify responses guideline](https://docs.n8n.io/connect/create-nodes/plan-your-node/node-ui-design#simplify-responses).
+
+Mark other required top-level inputs (such as `path`) with `required: true`.
 
 ## Rule Details
 
@@ -27,8 +35,16 @@ This rule reports each field in `description.properties` that is not marked
   because they hold no user input.
 - The `resource`, `operation`, and `authentication` selectors, because they
   decide which other fields n8n shows.
-- The boolean `simplify` control, because it selects the response format.
-  Other optional boolean fields still belong in a collection.
+- The `mode` selector (`type: 'options'`), because it selects how the node
+  operates.
+- Trigger event selectors (`event`, `events`, and `triggerOn` with
+  `type: 'options'` or `type: 'multiOptions'`) on trigger nodes, because they
+  act as the trigger equivalent of `resource` and `operation`.
+- The pagination controls `returnAll` (`type: 'boolean'`) and `limit`
+  (`type: 'number'`), because the node UI guidelines place them at the top
+  level.
+- The boolean `simplify` and `simple` controls, because they select the
+  response format. Other optional boolean fields still belong in a collection.
 
 The rule checks placement only. It does not check the name of a container: a
 collection named `additionalFields`, `options`, `updateFields` or `filters` is
@@ -78,10 +94,10 @@ export class MyNode implements INodeType {
       },
       {
         // Not required, but at the top level
-        displayName: 'Limit',
-        name: 'limit',
+        displayName: 'Timeout',
+        name: 'timeout',
         type: 'number',
-        default: 50,
+        default: 5000,
       },
     ],
   };
@@ -104,6 +120,18 @@ export class MyNode implements INodeType {
         default: '',
       },
       {
+        displayName: 'Return All',
+        name: 'returnAll',
+        type: 'boolean',
+        default: false,
+      },
+      {
+        displayName: 'Limit',
+        name: 'limit',
+        type: 'number',
+        default: 50,
+      },
+      {
         displayName: 'Simplify',
         name: 'simplify',
         type: 'boolean',
@@ -117,10 +145,10 @@ export class MyNode implements INodeType {
         default: {},
         options: [
           {
-            displayName: 'Limit',
-            name: 'limit',
+            displayName: 'Timeout',
+            name: 'timeout',
             type: 'number',
-            default: 50,
+            default: 5000,
           },
         ],
       },

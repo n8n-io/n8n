@@ -9,15 +9,18 @@ const RULE_NAME = 'non-required-fields-in-collection';
 const RULE_KEY = `@n8n/community-nodes/${RULE_NAME}`;
 const MESSAGE_ID = 'nonRequiredFieldAtTopLevel';
 
-function createNodeCode(properties: string): string {
+function createNodeCode(
+	properties: string,
+	{ className = 'TestNode', group = 'input' }: { className?: string; group?: string } = {},
+): string {
 	return `
 		import type { INodeType, INodeTypeDescription } from 'n8n-workflow';
 
-		export class TestNode implements INodeType {
+		export class ${className} implements INodeType {
 			description: INodeTypeDescription = {
 				displayName: 'Test Node',
 				name: 'testNode',
-				group: ['input'],
+				group: ['${group}'],
 				version: 1,
 				description: 'A test node',
 				defaults: { name: 'Test Node' },
@@ -67,7 +70,7 @@ ruleTester.run(RULE_NAME, NonRequiredFieldsInCollectionRule, {
 			code: `
 				export class NotANode {
 					description = {
-						properties: [{ displayName: 'Limit', name: 'limit', type: 'number', default: 50 }],
+						properties: [{ displayName: 'Timeout', name: 'timeout', type: 'number', default: 5000 }],
 					};
 				}
 			`,
@@ -76,7 +79,7 @@ ruleTester.run(RULE_NAME, NonRequiredFieldsInCollectionRule, {
 			name: 'non .node.ts file is ignored',
 			filename: '/tmp/helper.ts',
 			code: createNodeCode(`
-				{ displayName: 'Limit', name: 'limit', type: 'number', default: 50 },
+				{ displayName: 'Timeout', name: 'timeout', type: 'number', default: 5000 },
 			`),
 		},
 		{
@@ -112,10 +115,10 @@ ruleTester.run(RULE_NAME, NonRequiredFieldsInCollectionRule, {
 					default: {},
 					options: [
 						{
-							displayName: 'Limit',
-							name: 'limit',
+							displayName: 'Timeout',
+							name: 'timeout',
 							type: 'number',
-							default: 50,
+							default: 5000,
 						},
 					],
 				},
@@ -134,10 +137,10 @@ ruleTester.run(RULE_NAME, NonRequiredFieldsInCollectionRule, {
 					default: {},
 					options: [
 						{
-							displayName: 'Limit',
-							name: 'limit',
+							displayName: 'Timeout',
+							name: 'timeout',
 							type: 'number',
-							default: 50,
+							default: 5000,
 						},
 					],
 				},
@@ -198,6 +201,125 @@ ruleTester.run(RULE_NAME, NonRequiredFieldsInCollectionRule, {
 			`),
 		},
 		{
+			name: 'optional Simplify control named simple stays at the top level',
+			filename: '/tmp/TestNode.node.ts',
+			code: createNodeCode(`
+				{
+					displayName: 'Simplify',
+					name: 'simple',
+					type: 'boolean',
+					default: true,
+				},
+			`),
+		},
+		{
+			name: 'optional Return All and Limit controls stay at the top level',
+			filename: '/tmp/TestNode.node.ts',
+			code: createNodeCode(`
+				{
+					displayName: 'Return All',
+					name: 'returnAll',
+					type: 'boolean',
+					default: false,
+				},
+				{
+					displayName: 'Limit',
+					name: 'limit',
+					type: 'number',
+					default: 50,
+				},
+			`),
+		},
+		{
+			name: 'optional mode selector stays at the top level',
+			filename: '/tmp/TestNode.node.ts',
+			code: createNodeCode(`
+				{
+					displayName: 'Mode',
+					name: 'mode',
+					type: 'options',
+					options: [
+						{ name: 'Append', value: 'append' },
+						{ name: 'Combine', value: 'combine' },
+					],
+					default: 'append',
+				},
+			`),
+		},
+		{
+			name: 'trigger event selectors stay at the top level on trigger nodes',
+			filename: '/tmp/TestTrigger.node.ts',
+			code: createNodeCode(
+				`
+				{
+					displayName: 'Event',
+					name: 'event',
+					type: 'options',
+					options: [{ name: 'Created', value: 'created' }],
+					default: 'created',
+				},
+				{
+					displayName: 'Events',
+					name: 'events',
+					type: 'multiOptions',
+					options: [{ name: 'Updated', value: 'updated' }],
+					default: [],
+				},
+				{
+					displayName: 'Trigger On',
+					name: 'triggerOn',
+					type: 'options',
+					options: [{ name: 'Record Created', value: 'recordCreated' }],
+					default: 'recordCreated',
+				},
+			`,
+				{ className: 'TestTrigger', group: 'trigger' },
+			),
+		},
+		{
+			name: 'trigger event selector stays at the top level on versioned trigger node with trigger group',
+			filename: '/tmp/TestTriggerV1.node.ts',
+			code: createNodeCode(
+				`
+				{
+					displayName: 'Event',
+					name: 'event',
+					type: 'options',
+					options: [{ name: 'Created', value: 'created' }],
+					default: 'created',
+				},
+			`,
+				{ className: 'TestTriggerV1', group: 'trigger' },
+			),
+		},
+		{
+			name: 'trigger event selector stays at the top level on versioned polling trigger that spreads baseDescription',
+			filename: '/tmp/TestTriggerV2.node.ts',
+			code: `
+				import type { INodeType, INodeTypeBaseDescription, INodeTypeDescription } from 'n8n-workflow';
+
+				export class TestTriggerV2 implements INodeType {
+					description: INodeTypeDescription;
+
+					constructor(baseDescription: INodeTypeBaseDescription) {
+						this.description = {
+							...baseDescription,
+							polling: true,
+							properties: [
+								{
+									displayName: 'Event',
+									name: 'event',
+									type: 'options',
+									options: [{ name: 'Created', value: 'created' }],
+									default: 'created',
+								},
+							],
+						};
+					}
+				}
+			`,
+		},
+		{
 			name: 'container name is not checked',
 			filename: '/tmp/TestNode.node.ts',
 			code: createNodeCode(`
@@ -213,10 +335,10 @@ ruleTester.run(RULE_NAME, NonRequiredFieldsInCollectionRule, {
 							name: 'filter',
 							values: [
 								{
-									displayName: 'Limit',
-									name: 'limit',
+									displayName: 'Timeout',
+									name: 'timeout',
 									type: 'number',
-									default: 50,
+									default: 5000,
 								},
 							],
 						},
@@ -230,9 +352,9 @@ ruleTester.run(RULE_NAME, NonRequiredFieldsInCollectionRule, {
 			code: createNodeCode(`
 				${REQUIRED_FIELD}
 				{
-					displayName: 'Limit',
+					displayName: 'Timeout',
 					type: 'number',
-					default: 50,
+					default: 5000,
 				},
 			`),
 		},
@@ -260,11 +382,11 @@ ruleTester.run(RULE_NAME, NonRequiredFieldsInCollectionRule, {
 			filename: '/tmp/TestNode.node.ts',
 			code: createNodeCode(`
 				{
-					displayName: 'Limit',
-					name: 'limit',
+					displayName: 'Timeout',
+					name: 'timeout',
 					type: 'number',
-					required: isLimitRequired,
-					default: 50,
+					required: isTimeoutRequired,
+					default: 5000,
 				},
 			`),
 		},
@@ -281,13 +403,13 @@ ruleTester.run(RULE_NAME, NonRequiredFieldsInCollectionRule, {
 			code: createNodeCode(`
 				${REQUIRED_FIELD}
 				{
-					displayName: 'Limit',
-					name: 'limit',
+					displayName: 'Timeout',
+					name: 'timeout',
 					type: 'number',
-					default: 50,
+					default: 5000,
 				},
 			`),
-			errors: [{ messageId: MESSAGE_ID, data: { field: 'limit' } }],
+			errors: [{ messageId: MESSAGE_ID, data: { field: 'timeout' } }],
 		},
 		{
 			name: 'top-level field that sets required to false',
@@ -295,14 +417,14 @@ ruleTester.run(RULE_NAME, NonRequiredFieldsInCollectionRule, {
 			code: createNodeCode(`
 				${REQUIRED_FIELD}
 				{
-					displayName: 'Limit',
-					name: 'limit',
+					displayName: 'Timeout',
+					name: 'timeout',
 					type: 'number',
 					required: false,
-					default: 50,
+					default: 5000,
 				},
 			`),
-			errors: [{ messageId: MESSAGE_ID, data: { field: 'limit' } }],
+			errors: [{ messageId: MESSAGE_ID, data: { field: 'timeout' } }],
 		},
 		{
 			name: 'top-level field that omits type',
@@ -310,12 +432,12 @@ ruleTester.run(RULE_NAME, NonRequiredFieldsInCollectionRule, {
 			code: createNodeCode(`
 				${REQUIRED_FIELD}
 				{
-					displayName: 'Limit',
-					name: 'limit',
-					default: 50,
+					displayName: 'Timeout',
+					name: 'timeout',
+					default: 5000,
 				},
 			`),
-			errors: [{ messageId: MESSAGE_ID, data: { field: 'limit' } }],
+			errors: [{ messageId: MESSAGE_ID, data: { field: 'timeout' } }],
 		},
 		{
 			name: 'optional dropdown is not a collection',
@@ -346,15 +468,110 @@ ruleTester.run(RULE_NAME, NonRequiredFieldsInCollectionRule, {
 			errors: [{ messageId: MESSAGE_ID, data: { field: 'simplify' } }],
 		},
 		{
+			name: 'non-boolean field named simple is not exempt',
+			filename: '/tmp/TestNode.node.ts',
+			code: createNodeCode(`
+				{
+					displayName: 'Simple',
+					name: 'simple',
+					type: 'string',
+					default: '',
+				},
+			`),
+			errors: [{ messageId: MESSAGE_ID, data: { field: 'simple' } }],
+		},
+		{
+			name: 'non-boolean field named returnAll is not exempt',
+			filename: '/tmp/TestNode.node.ts',
+			code: createNodeCode(`
+				{
+					displayName: 'Return All',
+					name: 'returnAll',
+					type: 'string',
+					default: '',
+				},
+			`),
+			errors: [{ messageId: MESSAGE_ID, data: { field: 'returnAll' } }],
+		},
+		{
+			name: 'non-number field named limit is not exempt',
+			filename: '/tmp/TestNode.node.ts',
+			code: createNodeCode(`
+				{
+					displayName: 'Limit',
+					name: 'limit',
+					type: 'string',
+					default: '',
+				},
+			`),
+			errors: [{ messageId: MESSAGE_ID, data: { field: 'limit' } }],
+		},
+		{
+			name: 'non-options field named mode is not exempt',
+			filename: '/tmp/TestNode.node.ts',
+			code: createNodeCode(`
+				{
+					displayName: 'Mode',
+					name: 'mode',
+					type: 'string',
+					default: '',
+				},
+			`),
+			errors: [{ messageId: MESSAGE_ID, data: { field: 'mode' } }],
+		},
+		{
+			name: 'event selector on a non-trigger node is not exempt',
+			filename: '/tmp/TestNode.node.ts',
+			code: createNodeCode(`
+				{
+					displayName: 'Event',
+					name: 'event',
+					type: 'options',
+					options: [{ name: 'Approve', value: 'approve' }],
+					default: 'approve',
+				},
+			`),
+			errors: [{ messageId: MESSAGE_ID, data: { field: 'event' } }],
+		},
+		{
+			name: 'non-options event field on a trigger node is not exempt',
+			filename: '/tmp/TestTrigger.node.ts',
+			code: createNodeCode(
+				`
+				{
+					displayName: 'Event',
+					name: 'event',
+					type: 'string',
+					default: '',
+				},
+			`,
+				{ className: 'TestTrigger', group: 'trigger' },
+			),
+			errors: [{ messageId: MESSAGE_ID, data: { field: 'event' } }],
+		},
+		{
+			name: 'optional path field is not exempt',
+			filename: '/tmp/TestNode.node.ts',
+			code: createNodeCode(`
+				{
+					displayName: 'Path',
+					name: 'path',
+					type: 'string',
+					default: '',
+				},
+			`),
+			errors: [{ messageId: MESSAGE_ID, data: { field: 'path' } }],
+		},
+		{
 			name: 'each non-required top-level field is reported',
 			filename: '/tmp/TestNode.node.ts',
 			code: createNodeCode(`
 				${REQUIRED_FIELD}
 				{
-					displayName: 'Limit',
-					name: 'limit',
+					displayName: 'Timeout',
+					name: 'timeout',
 					type: 'number',
-					default: 50,
+					default: 5000,
 				},
 				{
 					displayName: 'Include Metadata',
@@ -364,7 +581,7 @@ ruleTester.run(RULE_NAME, NonRequiredFieldsInCollectionRule, {
 				},
 			`),
 			errors: [
-				{ messageId: MESSAGE_ID, data: { field: 'limit' } },
+				{ messageId: MESSAGE_ID, data: { field: 'timeout' } },
 				{ messageId: MESSAGE_ID, data: { field: 'includeMetadata' } },
 			],
 		},
