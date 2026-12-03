@@ -234,6 +234,8 @@ export interface ExecutionResult {
 	 */
 	redaction?: ExecutionRedaction;
 	error?: string;
+	/** Set when the run was cancelled. The error text does not always say so. */
+	cancelled?: boolean;
 	startedAt?: string;
 	finishedAt?: string;
 }
@@ -1929,11 +1931,15 @@ export interface InstanceAiStoredFileReader {
 
 // ── Context bundle ───────────────────────────────────────────────────────────
 
-/** An artifact that a tool created or changed. Tools pass the name when they know it. */
+/**
+ * An artifact that a tool created, changed or read. Tools pass the name when they
+ * know it. `change` tells what the tool did to the artifact, and the host counts
+ * it as Assistant usage. Leave it out when the tool only read the artifact.
+ */
 export type InstanceAiChangedArtifact = Pick<
 	InstanceAiThreadArtifact,
 	'type' | 'id' | 'name' | 'projectId'
->;
+> & { change?: 'created' | 'modified' };
 
 /** The workflow engine setup of the instance. */
 export interface InstanceAiEngineSetup {
@@ -2337,8 +2343,14 @@ export type VertexAnthropicModelConfig = {
 	googleCredentials?: string;
 };
 
+/** Direct Google Vertex model (Gemini, Claude, Mistral, xAI, and Vertex MaaS). */
+export type GoogleVertexModelConfig = { kind: 'google-vertex' } & Omit<
+	Extract<NativeModelConfig, { id: `google-vertex/${string}` }>,
+	'sdk'
+>;
+
 /** Model identifier: plain string for built-in providers, object for OpenAI-compatible endpoints,
- *  Vertex Claude, or a pre-built LanguageModel instance (e.g. from @ai-sdk/anthropic with a custom baseURL).
+ *  Google Vertex models, or a pre-built LanguageModel instance (e.g. from @ai-sdk/anthropic with a custom baseURL).
  *
  *  Object configs carry a `kind` tag, so code never infers the variant from its fields.
  *  The LanguageModel variant exists for proxy routes that need a provider-native transport. */
@@ -2346,6 +2358,7 @@ export type ModelConfig =
 	| string
 	| EndpointModelConfig
 	| VertexAnthropicModelConfig
+	| GoogleVertexModelConfig
 	| NativeLanguageModelConfig;
 
 /** Configuration for routing requests through an AI service proxy (LangSmith tracing, Brave Search, etc.). */

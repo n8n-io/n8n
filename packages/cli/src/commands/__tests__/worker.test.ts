@@ -44,6 +44,7 @@ import { WorkerServer } from '@/scaling/worker-server';
 import { WorkerStatusService } from '@/scaling/worker-status.service.ee';
 import { SystemTaskRunner } from '@/scheduling/system-tasks/system-task-runner';
 import { ShutdownService } from '@/shutdown/shutdown.service';
+import type { PolicyCleared } from '@n8n/decorators';
 import { TaskRunnerModule } from '@/task-runners/task-runner-module';
 
 import { Worker } from '../worker';
@@ -262,7 +263,7 @@ describe('Worker', () => {
 			// Execute Workflow are tracked in `ActiveExecutions`, not as Bull
 			// jobs; use a real instance with one in-flight execution.
 			const executionPersistence = mock<ExecutionPersistence>();
-			executionPersistence.create.mockResolvedValue('test');
+			executionPersistence.createForAdmittedRun.mockResolvedValue('test');
 			const realActiveExecutions = new ActiveExecutions(
 				mock<Logger>(),
 				mock<ExecutionRepository>(),
@@ -279,7 +280,10 @@ describe('Worker', () => {
 
 			Container.set(ActiveExecutions, realActiveExecutions);
 
-			const executionId = await realActiveExecutions.add(mock<IWorkflowExecutionDataProcess>());
+			const executionId = await realActiveExecutions.addNewRun(
+				mock<IWorkflowExecutionDataProcess>(),
+				mock<PolicyCleared<'executionAdmission'>>(),
+			);
 
 			const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
 

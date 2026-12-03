@@ -39,6 +39,7 @@ export function assertLeaseTimings(
 export interface ClaimSettings {
 	claimPollMs: number;
 	claimPollJitterRatio: number;
+	heldLeaseCheckTimeoutMs: number;
 	renewSeconds: number;
 	renewJitterRatio: number;
 	backoffBaseSeconds: number;
@@ -49,6 +50,7 @@ export function assertClaimSettings(settings: ClaimSettings): void {
 	const {
 		claimPollMs,
 		claimPollJitterRatio,
+		heldLeaseCheckTimeoutMs,
 		renewSeconds,
 		renewJitterRatio,
 		backoffBaseSeconds,
@@ -61,6 +63,12 @@ export function assertClaimSettings(settings: ClaimSettings): void {
 	if (claimPollMs > maxClaimPollMs) {
 		throw new UserError(
 			`N8N_LEASES_CLAIM_POLL_MS must be at most ${maxClaimPollMs} milliseconds, which is N8N_LEASES_RENEW_SECONDS (${renewSeconds}) times 1000 times one minus N8N_LEASES_RENEW_JITTER_RATIO (${renewJitterRatio}), divided by one plus N8N_LEASES_CLAIM_POLL_JITTER_RATIO (${claimPollJitterRatio}), got ${claimPollMs}`,
+		);
+	}
+	const maxHeldLeaseCheckTimeoutMs = Math.floor(renewSeconds * 1000 * (1 - renewJitterRatio));
+	if (heldLeaseCheckTimeoutMs < 1 || heldLeaseCheckTimeoutMs > maxHeldLeaseCheckTimeoutMs) {
+		throw new UserError(
+			`N8N_LEASES_HELD_CHECK_TIMEOUT_MS must be from 1 to ${maxHeldLeaseCheckTimeoutMs} milliseconds, which is N8N_LEASES_RENEW_SECONDS (${renewSeconds}) times 1000 times one minus N8N_LEASES_RENEW_JITTER_RATIO (${renewJitterRatio}), got ${heldLeaseCheckTimeoutMs}`,
 		);
 	}
 	if (backoffBaseSeconds > backoffMaxSeconds) {

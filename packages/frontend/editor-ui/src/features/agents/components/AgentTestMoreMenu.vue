@@ -139,6 +139,7 @@ const triggerLabel = computed(() => {
 	if (source === 'n8n_chat_production') return i18n.baseText('agentSessions.origin.n8nChat');
 	if (source === 'webhook') return i18n.baseText('agentSessions.origin.webhook');
 	if (source === 'public_api') return i18n.baseText('agentSessions.origin.publicApi');
+	if (source === 'mcp_server') return i18n.baseText('agentSessions.origin.mcpServer');
 	return source.charAt(0).toUpperCase() + source.slice(1);
 });
 
@@ -156,6 +157,8 @@ const triggerIcon = computed<IconName>(() => {
 		case 'webhook':
 		case 'public_api':
 			return 'plug';
+		case 'mcp_server':
+			return 'mcp';
 		case 'instance-ai':
 			return 'sparkles';
 		case 'n8n_chat_production':

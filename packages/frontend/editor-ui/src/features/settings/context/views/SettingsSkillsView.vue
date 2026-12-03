@@ -46,16 +46,16 @@ import {
 	N8nIcon,
 	N8nInput,
 	N8nInputLabel,
-	N8nOption,
 	N8nPopover,
-	N8nSelect,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
 	N8nSwitch,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
-import type { ActionDropdownItem, TableOptions } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import type { ActionDropdownItem } from '@n8n/design-system';
+import type { TableOptions } from '@n8n/design-system/legacy';
 
 import ResourceFiltersDropdown from '@/app/components/forms/ResourceFiltersDropdown.vue';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
@@ -460,6 +460,7 @@ async function loadCreators() {
 
 async function resetFilters() {
 	filters.value = { ...NO_FILTERS };
+	selectedAgent.value = null;
 	await resetPage();
 }
 

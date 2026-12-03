@@ -137,6 +137,7 @@ import {
 import { hasGlobalScope, type Scope } from '@n8n/permissions';
 import { LessThan } from '@n8n/typeorm';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { withTimeout } from '@n8n/utils/promise/with-timeout';
 import type { WorkflowJSON } from '@n8n/workflow-sdk';
 import { InstanceSettings } from 'n8n-core';
 import {
@@ -156,6 +157,7 @@ import {
 	type DataTableRows,
 	type WorkflowExecuteMode,
 	type ExecutionError,
+	type ExecutionStatus,
 	type IRunData,
 	type ITaskData,
 	NodeConnectionTypes,
@@ -212,8 +214,8 @@ import {
 } from '@/executions/pre-execution-checks';
 import { License } from '@/license';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import type { EngineV2RunOutcome } from '@/modules/engine-v2/engine-v2-run-awaiter.service';
 import { AgentsBuilderService } from '@/modules/agents/builder/agents-builder.service';
-
 import {
 	scopeCredentialProvider,
 	type AgentCredentialProvider,
@@ -248,6 +250,7 @@ import { AiGatewayService } from '@/services/ai-gateway.service';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 import { writeAssistantPreference } from '@/services/ai-preference-write';
 import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
+import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
 import { FolderService } from '@/services/folder.service';
 import {
 	getParameterOptionsCredentialReferences,
@@ -274,9 +277,10 @@ import { isAgentsAccessEnabled } from './agents-access';
 import { appNamespaceCandidates } from './app-namespace-candidates';
 import { extractResolvedNodeParameters } from './extract-resolved-node-parameters';
 import {
+	ENGINE_V2_CALL_TIMEOUT_MS,
+	type ExecutionWaitOutcome,
 	isEngineV2ExecutionUnsettled,
 	pollEngineV2Execution,
-	waitForEngineV2Execution,
 	waitForInstanceAiExecution,
 } from './instance-ai-execution-wait';
 import {
@@ -452,8 +456,6 @@ export interface InstanceAiFeatureFlags {
 	setupPanelVariant?: 'control' | 'variant';
 	/** Node-usage context surface: the `node-usage` action and the `nodeTypes` filter on `list`. */
 	nodeUsageEnabled: boolean;
-	/** Node attachments from the canvas and from Assistant mentions. */
-	nodeContextEnabled: boolean;
 	/** Folder attribution and folder scoping on the workflows list tool. */
 	folderExplorationEnabled: boolean;
 	credentialDescriptionsEnabled: boolean;
@@ -931,7 +933,6 @@ export class InstanceAiAdapterService {
 				? { setupPanelVariant }
 				: {}),
 			nodeUsageEnabled: flags[INSTANCE_AI_NODE_USAGE_FLAG] === true,
-			nodeContextEnabled: true,
 			folderExplorationEnabled: true,
 			approvalModesEnabled: flags[INSTANCE_AI_APPROVAL_MODES_FLAG] === true,
 			customMcpServersEnabled: await this.isCustomMcpServersEnabled(),
@@ -2454,35 +2455,78 @@ export class InstanceAiAdapterService {
 			return execution?.status;
 		};
 
-		/**
-		 * Waits for a run this adapter started, and stops it on a timeout or an
-		 * abort. An engine v2 run never registers in `ActiveExecutions`, so the
-		 * wait polls the data plane for it.
-		 */
-		const waitForRun = async (args: {
-			executionId: string;
-			workflowId: string;
-			timeoutMs: number;
-			abortSignal?: AbortSignal;
-		}) => {
-			const { executionId, workflowId, timeoutMs, abortSignal } = args;
-			if (!isExecutionIdV2(executionId)) {
-				return await waitForInstanceAiExecution({
+		const cancelEngineV2Run = async (executionId: ExecutionIdV2) => {
+			try {
+				await withTimeout(
+					Container.get(EngineDataPlaneProxyService).cancelExecution(executionId),
+					ENGINE_V2_CALL_TIMEOUT_MS,
+					() => new OperationalError('Cancelling the engine v2 run timed out'),
+				);
+			} catch {
+				// A failed or slow cancel must not hide the outcome of the wait.
+			}
+		};
+
+		const settleEngineV2Wait = async (
+			executionId: ExecutionIdV2,
+			workflowId: string,
+			outcome: EngineV2RunOutcome,
+			timeoutMs: number,
+		): Promise<ExecutionWaitOutcome> => {
+			switch (outcome.kind) {
+				case 'finished':
+				// As in v1, a paused run counts as settled.
+				case 'paused':
+					return { kind: 'completed' };
+				case 'aborted':
+					await cancelEngineV2Run(executionId);
+					return { kind: 'cancelled', reason: 'abort', message: 'Execution was cancelled' };
+				case 'timeout': {
+					// The end event can be lost, or the run waits in a way that is not a pause.
+					const status = await withTimeout(
+						readEngineV2Status(executionId, workflowId),
+						ENGINE_V2_CALL_TIMEOUT_MS,
+						() => new OperationalError('Reading the engine v2 run status timed out'),
+					).catch(() => undefined);
+					if (status !== undefined && !isEngineV2ExecutionUnsettled(status)) {
+						return { kind: 'completed' };
+					}
+					await cancelEngineV2Run(executionId);
+					return {
+						kind: 'cancelled',
+						reason: 'timeout',
+						message: `Execution timed out after ${timeoutMs}ms and was cancelled`,
+					};
+				}
+			}
+		};
+
+		const startAndWait = async (
+			runData: IWorkflowExecutionDataProcess,
+			args: { workflowId: string; timeoutMs: number; abortSignal?: AbortSignal },
+		): Promise<{ executionId: string; waitOutcome: ExecutionWaitOutcome }> => {
+			const { workflowId, timeoutMs, abortSignal } = args;
+			if (!Container.get(EngineV2Dispatcher).routesToEngineV2(runData)) {
+				const executionId = await workflowRunner.run(runData);
+				const waitOutcome = await waitForInstanceAiExecution({
 					activeExecutions,
 					executionId,
 					timeoutMs,
 					abortSignal,
 				});
+				return { executionId, waitOutcome };
 			}
 
-			return await waitForEngineV2Execution({
-				readStatus: async () => await readEngineV2Status(executionId, workflowId),
-				stop: async () => {
-					await Container.get(EngineDataPlaneProxyService).cancelExecution(executionId);
-				},
+			// Loaded here, because only an engine v2 run needs the module code.
+			const { EngineV2RunAwaiter } = await import(
+				'@/modules/engine-v2/engine-v2-run-awaiter.service.js'
+			);
+			const { executionId, outcome } = await Container.get(EngineV2RunAwaiter).runAndWait(runData, {
 				timeoutMs,
 				abortSignal,
 			});
+			const waitOutcome = await settleEngineV2Wait(executionId, workflowId, outcome, timeoutMs);
+			return { executionId, waitOutcome };
 		};
 
 		/**
@@ -2745,7 +2789,11 @@ export class InstanceAiAdapterService {
 				}
 
 				try {
-					const executionId = await workflowRunner.run(runData);
+					const { executionId, waitOutcome } = await startAndWait(runData, {
+						workflowId,
+						timeoutMs,
+						abortSignal: options?.abortSignal,
+					});
 					const pruneVerificationPins = async (executedNodeNames?: string[]) => {
 						try {
 							await pruneUnreachedVerificationPinData({
@@ -2762,19 +2810,12 @@ export class InstanceAiAdapterService {
 						}
 					};
 
-					// Wait for completion with timeout / abort protection
-					const waitOutcome = await waitForRun({
-						executionId,
-						workflowId,
-						timeoutMs,
-						abortSignal: options?.abortSignal,
-					});
-
 					if (waitOutcome.kind === 'cancelled') {
 						const result = {
 							executionId,
 							status: 'error',
 							error: waitOutcome.message,
+							cancelled: true,
 						} satisfies ExecutionResult;
 						await pruneVerificationPins();
 						trackBuilderExecutedWorkflow(result.status, result.error);
@@ -3123,10 +3164,7 @@ export class InstanceAiAdapterService {
 				}
 
 				try {
-					const executionId = await workflowRunner.run(runData);
-
-					const waitOutcome = await waitForRun({
-						executionId,
+					const { executionId, waitOutcome } = await startAndWait(runData, {
 						workflowId,
 						timeoutMs,
 						abortSignal: options?.abortSignal,
@@ -3138,6 +3176,7 @@ export class InstanceAiAdapterService {
 							executionId,
 							status: 'error',
 							error: waitOutcome.message,
+							cancelled: true,
 						});
 					}
 
@@ -5515,6 +5554,17 @@ function foldToolExecutorRun(
 	return folded;
 }
 
+const RESULT_STATUS: Record<ExecutionStatus, ExecutionResult['status']> = {
+	new: 'running',
+	running: 'running',
+	waiting: 'waiting',
+	success: 'success',
+	error: 'error',
+	crashed: 'error',
+	canceled: 'error',
+	unknown: 'unknown',
+};
+
 /**
  * The execution result the agent sees, plus the error string telemetry may use.
  * They differ when `N8N_AI_ALLOW_SENDING_PARAMETER_VALUES` is on: that setting
@@ -5538,14 +5588,7 @@ export async function extractExecutionOutcome(
 ): Promise<{ result: ExecutionResult; telemetryError?: string }> {
 	const executionId = execution.id;
 	const redaction = getExecutionRedaction(execution);
-	const status =
-		execution.status === 'error' || execution.status === 'crashed'
-			? 'error'
-			: execution.status === 'running' || execution.status === 'new'
-				? 'running'
-				: execution.status === 'waiting'
-					? 'waiting'
-					: 'success';
+	const status = RESULT_STATUS[execution.status];
 
 	// When N8N_AI_ALLOW_SENDING_PARAMETER_VALUES is disabled, only return
 	// status + error — no full node output data flows to the LLM provider
@@ -5604,11 +5647,14 @@ export async function extractExecutionOutcome(
 	// Extract error if present
 	const error = execution.data?.resultData?.error;
 	const redactedError = execution.data?.resultData?.redactedError;
+	// A cancel does not always record an error.
+	const cancelled = execution.status === 'canceled';
+	const cancelMessage = cancelled ? 'Execution was cancelled' : undefined;
 	const errorMessage = error
 		? formatExecutionError(error, includeOutputData)
 		: redactedError
 			? formatRedactedError(redactedError)
-			: undefined;
+			: cancelMessage;
 	const nodeErrors = extractNodeErrors(runData, includeOutputData, execution.workflowData?.nodes);
 
 	return {
@@ -5629,6 +5675,7 @@ export async function extractExecutionOutcome(
 			workflowVersionId: execution.workflowVersionId,
 			...(redaction ? { redaction } : {}),
 			error: errorMessage,
+			...(cancelled ? { cancelled } : {}),
 			startedAt: execution.startedAt?.toISOString(),
 			finishedAt: execution.stoppedAt?.toISOString(),
 		},
@@ -5636,7 +5683,7 @@ export async function extractExecutionOutcome(
 			? formatExecutionError(error, false)
 			: redactedError
 				? formatRedactedError(redactedError)
-				: undefined,
+				: cancelMessage,
 	};
 }
 

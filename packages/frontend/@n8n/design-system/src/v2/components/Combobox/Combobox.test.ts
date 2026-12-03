@@ -723,12 +723,51 @@ describe('v2/components/Combobox', () => {
 			expect(popover).toBeVisible();
 			expect(input).toHaveValue('Option 1');
 
-			await userEvent.click(wrapper.getByRole('button', { name: 'Clear selection' }));
+			const onKeyDown = vi.fn();
+			window.addEventListener('keydown', onKeyDown);
+			try {
+				await userEvent.click(wrapper.getByRole('button', { name: 'Clear selection' }));
 
-			await waitFor(() => {
-				expect(input).toHaveValue('');
-				expect(document.querySelector('[role="listbox"][data-state="open"]')).toBeNull();
+				await waitFor(() => {
+					expect(input).toHaveValue('');
+					expect(document.querySelector('[role="listbox"][data-state="open"]')).toBeNull();
+				});
+				expect(onKeyDown.mock.calls.some(([event]) => event.key === 'Escape')).toBe(false);
+			} finally {
+				window.removeEventListener('keydown', onKeyDown);
+			}
+		});
+
+		it('should clear a closed combobox without an Escape keydown', async () => {
+			const items = options('Option 1', 'Option 2');
+			const wrapper = render({
+				components: { Combobox },
+				setup() {
+					const value = ref('Option 1');
+					return { value, items };
+				},
+				template: `
+					<Combobox
+						v-model="value"
+						:items="items"
+						clearable
+					/>
+				`,
 			});
+
+			const onKeyDown = vi.fn();
+			window.addEventListener('keydown', onKeyDown);
+			try {
+				await userEvent.click(wrapper.getByRole('button', { name: 'Clear selection' }));
+
+				await waitFor(() => {
+					expect(getComboboxInput(wrapper)).toHaveValue('');
+					expect(document.querySelector('[role="listbox"][data-state="open"]')).toBeNull();
+				});
+				expect(onKeyDown.mock.calls.some(([event]) => event.key === 'Escape')).toBe(false);
+			} finally {
+				window.removeEventListener('keydown', onKeyDown);
+			}
 		});
 
 		it('should refocus the input after clearing with the keyboard', async () => {

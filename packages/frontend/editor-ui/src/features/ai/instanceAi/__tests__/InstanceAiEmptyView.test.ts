@@ -289,10 +289,6 @@ vi.mock('@/features/agents/n8nChatPage/components/N8nChatAgentSection.vue', () =
 	},
 }));
 
-vi.mock('@/features/ai/assistant-at-mentions/composables/useIsAssistantAtMentionsEnabled', () => ({
-	useIsAssistantAtMentionsEnabled: () => computed(() => true),
-}));
-
 vi.mock('uuid', async (importOriginal) => ({
 	// Experiment cleanup (162_onboarding_builds_prompt)
 	...(await importOriginal<typeof import('uuid')>()),

@@ -275,6 +275,8 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 			};
 		case 'mcp':
 			return { icon: 'flask-conical', label: i18n.baseText('agentSessions.origin.mcp') };
+		case 'mcp_server':
+			return { icon: 'mcp', label: i18n.baseText('agentSessions.origin.mcpServer') };
 		case 'workflow':
 			return { icon: 'workflow', label: i18n.baseText('agentSessions.origin.workflow') };
 		case 'n8n_chat_production':
