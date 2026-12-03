@@ -12,6 +12,8 @@
 | id | uuid |  | false | [public.agent_skill_dependency](public.agent_skill_dependency.md) [public.agent_version_skill_dependency](public.agent_version_skill_dependency.md) [public.skill_file](public.skill_file.md) |  |  |
 | instructions | text |  | false |  |  |  |
 | name | varchar(128) |  | false |  |  | Free-text skill name, as it was when this version was saved |
+| notes | json |  | true |  |  | Version metadata with separate system explanations and user text. Excluded from content identity |
+| originVersionId | uuid |  | true |  |  | Original snapshot UUID retained across imports. NULL for native versions and preservation copies. This ID can belong to another instance |
 | skillId | varchar(36) |  | false |  | [public.skill](public.skill.md) |  |
 | sourceRevision | varchar(255) |  | true |  |  | Source revision that this version came from, set by Skill Sync. NULL for a version made in n8n |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
@@ -63,6 +65,8 @@ erDiagram
   uuid id
   text instructions
   varchar_128_ name
+  json notes
+  uuid originVersionId
   varchar_36_ skillId FK
   varchar_255_ sourceRevision
   timestamp_3__with_time_zone updatedAt

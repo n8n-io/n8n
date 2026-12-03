@@ -7,6 +7,11 @@ import { Check, Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
  */
 export type SkillFrontmatter = Record<string, unknown>;
 
+export type SkillVersionNotes = {
+	user?: string;
+	system?: { type: 'imported' } | { type: 'import-kept-current'; previousVersion: number };
+};
+
 /**
  * One saved version of a skill. A Save that changes the content adds the next number;
  * a version never changes. Agents read the latest one unless a revert pinned an older one.
@@ -50,4 +55,12 @@ export class SkillVersion extends WithTimestamps {
 	/** Source revision that Skill Sync made this version from, such as a commit SHA. */
 	@Column({ type: 'varchar', length: 255, nullable: true })
 	sourceRevision: string | null;
+
+	/** Cross-instance snapshot identity. Native versions and preservation copies leave this null. */
+	@Column({ type: 'uuid', nullable: true })
+	originVersionId: string | null;
+
+	/** Explanations are metadata, not part of the immutable content or its hash. */
+	@JsonColumn({ nullable: true })
+	notes: SkillVersionNotes | null;
 }
