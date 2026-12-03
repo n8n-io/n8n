@@ -138,6 +138,7 @@ describe('buildAlwaysAllowKeys', () => {
 			'custom-mcp-servers:add-tools',
 		]);
 		expect(buildAlwaysAllowKeys('custom-mcp-servers', { action: 'remove-tool' })).toEqual([]);
+		expect(buildAlwaysAllowKeys('custom-mcp-servers', { action: 'add-node-tool' })).toEqual([]);
 	});
 
 	it.each(['unarchive', 'publish', 'restore-version', 'update-version'])(

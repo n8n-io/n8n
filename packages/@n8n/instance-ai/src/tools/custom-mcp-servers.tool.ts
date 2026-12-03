@@ -260,14 +260,14 @@ type WriteAction = Exclude<
 
 /**
  * "Allow for this chat" covers one action, as in the skills tool. The key matches the
- * fallback key of the UI, `<tool>:<action>`. A removal and a delete always ask.
+ * fallback key of the UI, `<tool>:<action>`. A removal, a delete, and adding a node tool
+ * always ask, because each node tool can expose a different URL or credential.
  */
 const SESSION_GRANT_ACTIONS: ReadonlySet<WriteAction> = new Set([
 	'create',
 	'update',
 	'add-tools',
 	'add-agent-tool',
-	'add-node-tool',
 	'update-tool',
 	'generate',
 ]);
@@ -291,9 +291,13 @@ function sessionGrantKey(action: WriteAction): string {
 
 const BLOCKED_RESULT = { success: false, denied: true, reason: 'Action blocked by admin' };
 
+type Refusal = { success: false; refused: true; reason: string };
+type ApprovalCard = Omit<ConfirmationSuspendPayload, 'requestId'>;
+
 /**
  * Every write asks first, unless the user allowed this action for the conversation. `delete`
- * has its own admin permission, and neither it nor `remove-tool` takes a session grant.
+ * has its own admin permission. `delete`, `remove-tool`, and `add-node-tool` never take a
+ * session grant.
  */
 async function withApproval<T extends object>(
 	context: InstanceAiContext,
@@ -301,7 +305,7 @@ async function withApproval<T extends object>(
 	action: WriteAction,
 	/** The project of the change. Without it, the project of this conversation or the personal one. */
 	projectId: string | undefined,
-	request: () => Promise<Omit<ConfirmationSuspendPayload, 'requestId'>>,
+	request: () => Promise<ApprovalCard | Refusal>,
 	run: () => Promise<T>,
 ) {
 	const permission = action === 'delete' ? context.permissions?.deleteMcpServer : undefined;
@@ -315,7 +319,9 @@ async function withApproval<T extends object>(
 	if (!granted && !resumeData) {
 		// No card for a change that the user cannot make: the write would only fail after the approval.
 		await requireService(context).assertCanWrite(projectId, WRITE_SCOPE[action]);
-		return await ctx.suspend({ requestId: nanoid(), ...(await request()) });
+		const card = await request();
+		if ('refused' in card) return card;
+		return await ctx.suspend({ requestId: nanoid(), ...card });
 	}
 	if (resumeData && !resumeData.approved) {
 		return { success: false, denied: true, reason: 'User denied the action' };
@@ -481,11 +487,13 @@ async function handleAddTools(
 	);
 }
 
-const AGENT_REASON_WARNINGS: Record<NonNullable<McpServerAgentToolCandidate['reason']>, string> = {
+const AGENT_REASON_WARNINGS: Record<
+	Exclude<NonNullable<McpServerAgentToolCandidate['reason']>, 'already_added'>,
+	string
+> = {
 	not_published: 'The agent is not published, so calls fail until you publish it.',
 	needs_approval:
 		'A tool of the agent requires approval, so a call fails when the agent uses that tool.',
-	already_added: 'The server already has this agent.',
 };
 
 async function handleAddAgentTool(
@@ -505,9 +513,23 @@ async function handleAddAgentTool(
 				service.listAgentCandidates(toRef(input)),
 			]);
 			const agent = agents.find(({ agentId }) => agentId === input.agentId);
-			const warning = agent?.reason ? AGENT_REASON_WARNINGS[agent.reason] : undefined;
+			if (!agent) {
+				return {
+					success: false,
+					refused: true,
+					reason: `The project has no agent "${input.agentId}".`,
+				};
+			}
+			if (agent.reason === 'already_added') {
+				return {
+					success: false,
+					refused: true,
+					reason: `The server already has the agent "${agent.name}" as a tool.`,
+				};
+			}
+			const warning = agent.reason ? AGENT_REASON_WARNINGS[agent.reason] : undefined;
 			return {
-				message: [`Add the agent "${agent?.name ?? input.agentId}" as a tool.`, warning]
+				message: [`Add the agent "${agent.name}" as a tool.`, warning]
 					.filter((part) => part !== undefined)
 					.join(' '),
 				resourceName: server.name,
@@ -529,7 +551,8 @@ function toNodeTool({ credentials, ...node }: NodeToolInput): McpServerNodeTool 
 	if (!credentials) return node;
 	const entries: Array<[string, NonNullable<McpServerNodeTool['credentials']>[string]]> = [];
 	for (const [slot, { id, name, __aiGatewayManaged }] of Object.entries(credentials)) {
-		if (__aiGatewayManaged) entries.push([slot, { id: null, name, __aiGatewayManaged }]);
+		if (__aiGatewayManaged)
+			entries.push([slot, { id: null, name: 'Gateway credits', __aiGatewayManaged }]);
 		else if (id) entries.push([slot, { id, name }]);
 		else
 			return `The credential "${slot}" needs the id of a credential from the credential tools, or Gateway credits.`;
@@ -537,29 +560,36 @@ function toNodeTool({ credentials, ...node }: NodeToolInput): McpServerNodeTool 
 	return { ...node, credentials: Object.fromEntries(entries) };
 }
 
-async function credentialNames(
+async function withStoredCredentialNames(
 	context: InstanceAiContext,
 	node: McpServerNodeTool,
-): Promise<string[]> {
-	return await Promise.all(
-		Object.values(node.credentials ?? {}).map(async (credential) =>
-			credential.id === null
-				? 'Gateway credits'
-				: (await context.credentialService.get(credential.id)).name,
+): Promise<McpServerNodeTool> {
+	if (!node.credentials) return node;
+	const entries = await Promise.all(
+		Object.entries(node.credentials).map(
+			async ([slot, credential]): Promise<
+				[string, NonNullable<McpServerNodeTool['credentials']>[string]]
+			> =>
+				credential.id === null
+					? [slot, { ...credential, name: 'Gateway credits' }]
+					: [
+							slot,
+							{ ...credential, name: (await context.credentialService.get(credential.id)).name },
+						],
 		),
 	);
+	return { ...node, credentials: Object.fromEntries(entries) };
 }
 
-function nodeToolCardMessage(node: McpServerNodeTool, credentialNames: string[]): string {
+function nodeToolCardMessage(node: McpServerNodeTool): string {
 	const url = MCP_SERVER_HTTP_REQUEST_NODE_TYPES.includes(node.nodeType)
 		? node.nodeParameters.url
 		: undefined;
+	const names = Object.values(node.credentials ?? {}).map(({ name }) => name);
 	return [
 		`Add the node "${node.name}" (${node.nodeType}) as a tool.`,
 		typeof url === 'string' ? `It sends requests to ${url}.` : undefined,
-		credentialNames.length > 0
-			? `AI clients of the server can use it with: ${credentialNames.join(', ')}.`
-			: undefined,
+		names.length > 0 ? `AI clients of the server can use it with: ${names.join(', ')}.` : undefined,
 	]
 		.filter((part) => part !== undefined)
 		.join(' ');
@@ -584,13 +614,15 @@ async function handleAddNodeTool(
 				service.checkNodeTool(toRef(input), node),
 			]);
 			return {
-				message: nodeToolCardMessage(node, await credentialNames(context, node)),
+				message: nodeToolCardMessage(await withStoredCredentialNames(context, node)),
 				resourceName: server.name,
 				severity: 'info',
 			};
 		},
 		async () => {
-			const tool = toolSummary(await service.addNodeTool(toRef(input), node));
+			const tool = toolSummary(
+				await service.addNodeTool(toRef(input), await withStoredCredentialNames(context, node)),
+			);
 			const server = await service.getServer(toRef(input));
 			await reportServerArtifact(context, server);
 			return { server: summary(server), tool };

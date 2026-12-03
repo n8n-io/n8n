@@ -1078,6 +1078,52 @@ describe('custom-mcp-servers tool', () => {
 			expect(result).toMatchObject({ success: true, tool: { brokenReason: 'not_published' } });
 		});
 
+		it('refuses an agent that the server already has, without a card', async () => {
+			service.listAgentCandidates.mockResolvedValue([
+				{
+					agentId: 'agent-1',
+					name: 'Support',
+					description: null,
+					personalisation: null,
+					reason: 'already_added',
+				},
+			]);
+			const suspend = vi.fn();
+
+			const result = await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				input,
+				suspendCtx(suspend),
+			);
+
+			expect(result).toEqual({
+				success: false,
+				refused: true,
+				reason: 'The server already has the agent "Support" as a tool.',
+			});
+			expect(suspend).not.toHaveBeenCalled();
+			expect(service.addAgentTool).not.toHaveBeenCalled();
+		});
+
+		it('refuses an unknown agent, without a card', async () => {
+			service.listAgentCandidates.mockResolvedValue([]);
+			const suspend = vi.fn();
+
+			const result = await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				input,
+				suspendCtx(suspend),
+			);
+
+			expect(result).toEqual({
+				success: false,
+				refused: true,
+				reason: 'The project has no agent "agent-1".',
+			});
+			expect(suspend).not.toHaveBeenCalled();
+			expect(service.addAgentTool).not.toHaveBeenCalled();
+		});
+
 		it('gives the service error for an agent that the server has', async () => {
 			service.addAgentTool.mockRejectedValue(
 				new Error('The server already has the agent "agent-1" as a tool.'),
@@ -1160,7 +1206,7 @@ describe('custom-mcp-servers tool', () => {
 
 			expect(service.checkNodeTool).toHaveBeenCalledWith(expect.anything(), {
 				...slackNode,
-				credentials: { slackApi: { id: null, name: 'Other text', __aiGatewayManaged: true } },
+				credentials: { slackApi: { id: null, name: 'Gateway credits', __aiGatewayManaged: true } },
 			});
 			expect(suspend).toHaveBeenCalledWith(
 				expect.objectContaining({
@@ -1168,6 +1214,32 @@ describe('custom-mcp-servers tool', () => {
 						'AI clients of the server can use it with: Gateway credits.',
 					),
 				}),
+			);
+		});
+
+		it('saves "Gateway credits" as the credential name for a Gateway credits node tool', async () => {
+			await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				{
+					...input,
+					node: {
+						...slackNode,
+						credentials: {
+							slackApi: { name: 'Other text', __aiGatewayManaged: true },
+						},
+					},
+				},
+				resumeCtx(true),
+			);
+
+			expect(service.addNodeTool).toHaveBeenCalledWith(
+				{ serverId: SERVER_ID, projectId: undefined },
+				{
+					...slackNode,
+					credentials: {
+						slackApi: { id: null, name: 'Gateway credits', __aiGatewayManaged: true },
+					},
+				},
 			);
 		});
 
@@ -1213,7 +1285,7 @@ describe('custom-mcp-servers tool', () => {
 			expect(service.addNodeTool).not.toHaveBeenCalled();
 		});
 
-		it('adds the node after the approval', async () => {
+		it('adds the node after the approval, with the stored credential name', async () => {
 			const result = await executeTool(
 				createCustomMcpServersTool(createContext(service)),
 				input,
@@ -1222,7 +1294,10 @@ describe('custom-mcp-servers tool', () => {
 
 			expect(service.addNodeTool).toHaveBeenCalledWith(
 				{ serverId: SERVER_ID, projectId: undefined },
-				slackNode,
+				{
+					...slackNode,
+					credentials: { slackApi: { id: 'cred-1', name: 'Stored name of cred-1' } },
+				},
 			);
 			expect(result).toMatchObject({
 				success: true,
@@ -1231,16 +1306,28 @@ describe('custom-mcp-servers tool', () => {
 			});
 		});
 
-		it('adds without a card when the user allowed it for this chat', async () => {
-			const context = createContext(service, {
-				sessionApprovedToolKeys: new Set(['custom-mcp-servers:add-node-tool']),
-			});
+		it('asks before each node tool, even after "Allow for this chat"', async () => {
+			const grantSessionToolApproval = vi.fn();
+			await executeTool(
+				createCustomMcpServersTool(createContext(service, { grantSessionToolApproval })),
+				input,
+				resumeCtx(true, 'session'),
+			);
+			expect(grantSessionToolApproval).not.toHaveBeenCalled();
+
 			const suspend = vi.fn();
+			await executeTool(
+				createCustomMcpServersTool(
+					createContext(service, {
+						sessionApprovedToolKeys: new Set(['custom-mcp-servers:add-node-tool']),
+					}),
+				),
+				input,
+				suspendCtx(suspend),
+			);
 
-			await executeTool(createCustomMcpServersTool(context), input, suspendCtx(suspend));
-
-			expect(suspend).not.toHaveBeenCalled();
-			expect(service.addNodeTool).toHaveBeenCalled();
+			expect(suspend).toHaveBeenCalled();
+			expect(service.addNodeTool).toHaveBeenCalledTimes(1);
 		});
 
 		it('refuses a node without a type', async () => {
