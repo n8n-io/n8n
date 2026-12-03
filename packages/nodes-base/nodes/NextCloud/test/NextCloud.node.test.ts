@@ -61,7 +61,7 @@ const webDavFolderListResponse = `<?xml version="1.0"?>
   </d:response>
 </d:multistatus>`;
 
-// What Nextcloud answers to the named props of version 1.1: the files also carry oc:fileid and nc:upload_time
+// What Nextcloud answers to the named props of version 1.2: the files also carry oc:fileid and nc:upload_time
 const webDavFolderListWithFileIdResponse = `<?xml version="1.0"?>
 <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">
   <d:response>
@@ -501,10 +501,23 @@ describe('NextCloud Node', () => {
 			]);
 		});
 
-		it('asks for every output prop plus the file ID on version 1.1, and keeps every field', async () => {
+		it('sends no PROPFIND body on version 1.1', async () => {
 			const { executeFunctions, requestWithAuthentication } = buildExecuteFunctions({
 				parameters: { resource: 'folder', operation: 'list', path: '/projects' },
 				typeVersion: 1.1,
+			});
+			requestWithAuthentication.mockResolvedValue(webDavFolderListResponse);
+
+			await executeNode(executeFunctions);
+
+			expect(requestOptions(requestWithAuthentication)).toMatchObject({ body: '' });
+			expect(requestOptions(requestWithAuthentication).headers).toEqual({});
+		});
+
+		it('asks for every output prop plus the file ID on version 1.2, and keeps every field', async () => {
+			const { executeFunctions, requestWithAuthentication } = buildExecuteFunctions({
+				parameters: { resource: 'folder', operation: 'list', path: '/projects' },
+				typeVersion: 1.2,
 			});
 			requestWithAuthentication.mockResolvedValue(webDavFolderListWithFileIdResponse);
 
