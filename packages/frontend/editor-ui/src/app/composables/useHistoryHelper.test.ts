@@ -1,12 +1,13 @@
-import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { MAIN_HEADER_TABS } from '@/app/constants';
-import { render } from '@testing-library/vue';
+import { render, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { useHistoryHelper } from './useHistoryHelper';
 import { defineComponent, ref, type PropType } from 'vue';
 import type { RouteLocationNormalizedLoaded } from 'vue-router';
 import { mock } from 'vitest-mock-extended';
-import { Command, BulkCommand } from '@/app/models/history';
+import { Command, BulkCommand, ChangeNodeVersionCommand, historyBus } from '@/app/models/history';
+import type { RevertChangeNodeVersionPayload } from '@/app/models/history';
 
 // Create mock functions
 const popUndoableToUndoMock = vi.fn();
@@ -214,6 +215,48 @@ describe('useHistoryHelper', () => {
 			expect(mockSubCommand.getReverseCommand).toHaveBeenCalled();
 			expect(pushBulkCommandToUndoMock).toHaveBeenCalledWith(expect.any(BulkCommand), false);
 			expect(telemetryTrackMock).toHaveBeenCalledWith('User hit redo', expect.any(Object));
+		});
+	});
+
+	describe('node version change', () => {
+		const payloads: RevertChangeNodeVersionPayload[] = [];
+		const editedNode = {
+			name: 'HTTP',
+			typeVersion: 2,
+			parameters: { url: 'https://edited.example' },
+			credentials: { httpBasicAuth: { id: 'c2', name: 'Other' } },
+		};
+		const onRevert = (payload: RevertChangeNodeVersionPayload) => {
+			payloads.push(payload);
+			payload.onBeforeRevert(editedNode);
+		};
+
+		beforeEach(() => {
+			payloads.length = 0;
+			historyBus.on('revertChangeNodeVersion', onRevert);
+		});
+
+		afterEach(() => {
+			historyBus.off('revertChangeNodeVersion', onRevert);
+		});
+
+		it('redoes to the node state that the undo replaced', async () => {
+			const before = { name: 'HTTP', typeVersion: 1, parameters: { url: 'https://n8n.io' } };
+			const after = { name: 'HTTP', typeVersion: 2, parameters: { url: 'https://n8n.io' } };
+			popUndoableToUndoMock.mockReturnValue(
+				new ChangeNodeVersionCommand('node-1', before, after, [], [], 1),
+			);
+			render(TestComponent, { props: { route: workflowRoute } });
+
+			await userEvent.keyboard('{Control>}z');
+			await waitFor(() => expect(pushUndoableToRedoMock).toHaveBeenCalledTimes(1));
+			popUndoableToRedoMock.mockReturnValue(pushUndoableToRedoMock.mock.calls[0][0]);
+			await userEvent.keyboard('{Control>}{Shift>}z');
+			await waitFor(() => expect(pushCommandToUndoMock).toHaveBeenCalledTimes(1));
+
+			expect(payloads).toHaveLength(2);
+			expect(payloads[0]).toMatchObject({ restoreTo: before, fromVersion: 2 });
+			expect(payloads[1]).toMatchObject({ restoreTo: editedNode, fromVersion: 1 });
 		});
 	});
 });

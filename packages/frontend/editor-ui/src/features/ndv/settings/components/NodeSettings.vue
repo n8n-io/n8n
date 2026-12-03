@@ -52,7 +52,7 @@ import { importCurlEventBus } from '@/app/event-bus';
 import { ndvEventBus } from '@/features/ndv/shared/ndv.eventBus';
 import NodeStorageLimitCallout from '@/features/core/dataTable/components/NodeStorageLimitCallout.vue';
 import { usePolicyViolationLabels } from '@/app/composables/usePolicyViolationLabels';
-import { RenameNodeCommand } from '@/app/models/history';
+import { ChangeNodeVersionCommand, RenameNodeCommand, snapshotNode } from '@/app/models/history';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useHistoryStore } from '@/app/stores/history.store';
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
@@ -263,9 +263,21 @@ const showVersionPicker = computed(
 
 const isVersionPickerDisabled = computed(() => isReadOnly.value || isRestricted.value);
 
-const versionChange = computed(() =>
-	node.value ? ndvStore.value.nodeVersionChanges[node.value.id] : undefined,
-);
+// The change outlives the panel, so it is shown only while the node is on the version it describes.
+const versionChange = computed(() => {
+	const change = node.value ? ndvStore.value.nodeVersionChanges[node.value.id] : undefined;
+	return change?.toVersion === node.value?.typeVersion ? change : undefined;
+});
+
+// Only the newest history entry can go back alone: a newer entry can depend on the update.
+const undoableVersionChange = computed(() => {
+	const command = historyStore.undoStack.at(-1);
+	return command instanceof ChangeNodeVersionCommand &&
+		command.nodeId === node.value?.id &&
+		command.toVersion === node.value.typeVersion
+		? command
+		: undefined;
+});
 
 const hasNewerVersion = computed(() => {
 	const { latest } = versionChoices.value;
@@ -715,6 +727,8 @@ const applyNodeVersion = (targetVersion: number) => {
 	);
 
 	const fromVersion = currentNode.typeVersion;
+	// The store writes into the node object, so copy it before the write.
+	const before = snapshotNode(currentNode);
 	workflowDocumentStore.value.setNodeTypeVersion(
 		currentNode.name,
 		targetVersion,
@@ -755,6 +769,16 @@ const applyNodeVersion = (targetVersion: number) => {
 		);
 		removedConnections.push(connection);
 	}
+	historyStore.pushCommandToUndo(
+		new ChangeNodeVersionCommand(
+			currentNode.id,
+			before,
+			updatedNode,
+			removedConnections,
+			[],
+			Date.now(),
+		),
+	);
 
 	if (ndvStore.value.activeNodeName === currentNode.name) {
 		ndvStore.value.setNodeVersionChange(currentNode.id, {
@@ -763,6 +787,7 @@ const applyNodeVersion = (targetVersion: number) => {
 			removedConnections,
 			droppedCredentials,
 			fromVersion,
+			toVersion: currentNode.typeVersion,
 		});
 	}
 
@@ -773,6 +798,27 @@ const applyNodeVersion = (targetVersion: number) => {
 	nodeHelpers.updateNodeCredentialIssuesByName(currentNode.name);
 	nodeHelpers.updateNodeInputIssuesByName(currentNode.name);
 	openPanel.value = 'params';
+};
+
+const undoNodeVersion = async () => {
+	const command = undoableVersionChange.value;
+	// `readOnly` covers a click that races the prop.
+	if (!command || props.readOnly) return;
+
+	historyStore.popUndoableToUndo();
+	// The banner hides itself once the node is off the version it describes, and comes back on Redo.
+	// `revert()` emits before it resolves, so the node is written in this call.
+	await command.revert();
+	if (!command.reverted) {
+		historyStore.pushCommandToUndo(command, false);
+		return;
+	}
+	// Redo brings the update back, as it does after Ctrl+Z.
+	historyStore.pushUndoableToRedo(command.getReverseCommand(Date.now()));
+
+	// The node object keeps its identity, so the node watcher does not run.
+	setNodeValues();
+	hiddenIssuesInputs.value = [];
 };
 
 const onStopExecution = () => {
@@ -973,7 +1019,9 @@ function handleSelectAction(params: INodeParameters) {
 					:node-type="nodeType"
 					:key="`${versionChange.fromVersion}-${node.typeVersion}`"
 					:change="versionChange"
+					:can-undo="!readOnly && !!undoableVersionChange"
 					:class="$style.versionChangeBanner"
+					@undo="undoNodeVersion"
 				/>
 				<NodeWebhooks :node="node" :node-type-description="nodeType" />
 

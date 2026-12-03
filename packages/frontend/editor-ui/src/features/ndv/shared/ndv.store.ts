@@ -244,7 +244,6 @@ function defineNDVStore(id: NDVStoreId) {
 		const unsetActiveNodeName = (): void => {
 			activeNodeName.value = null;
 			lastSetActiveNodeSource.value = undefined;
-			nodeVersionChanges.value = {};
 		};
 
 		const setActiveNodeName = (nodeName: string, source: TelemetryNdvSource): void => {
