@@ -26,7 +26,6 @@ import type { HydrationModel } from '../mcp-guard/hydration-llm';
 import { wrapToolForApproval } from '@n8n/agents/tool';
 import { isRecord } from '@n8n/utils/is-record';
 import { actionNeedsApproval } from './integrations/integration-tool-definitions';
-import { getProviderPrefix } from '@n8n/ai-utilities/agent-config';
 import type { LanguageModel } from 'ai';
 import {
 	AI_GATEWAY_MANAGED_TAG,
@@ -1554,12 +1553,13 @@ export class AgentRuntimeReconstructionService {
 				),
 			);
 		}
-		const provider = getProviderPrefix(config.model);
-		agent.fileStore(this.agentChatAttachmentService.getFileStore({ agentId, projectId }, provider));
+		agent.fileStore(
+			this.agentChatAttachmentService.getFileStore({ agentId, projectId }, config.model),
+		);
 		agent.tool(
 			createReadBinaryDataTool({
 				projectId,
-				provider,
+				provider: config.model,
 				attachmentService: this.agentChatAttachmentService,
 			}),
 		);

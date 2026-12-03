@@ -1,3 +1,4 @@
+import { EventService } from '@n8n/backend-services';
 import {
 	createTeamProject,
 	getPersonalProject,
@@ -19,7 +20,6 @@ import {
 	SharedKnowledgeCollection,
 } from '@/modules/knowledge/entities';
 import { KnowledgeFileStore } from '@/modules/knowledge/files/knowledge-file-store';
-import { KnowledgeChangeListenerProxy } from '@/modules/knowledge/knowledge-change-listener-proxy';
 import { KnowledgeConfig } from '@/modules/knowledge/knowledge.config';
 
 import { createAgent } from '../shared/db/agents';
@@ -502,7 +502,7 @@ describe('knowledge collection routes', () => {
 	});
 
 	describe('DELETE /projects/:projectId/knowledge/collections/:collectionId', () => {
-		let onCollectionDeleted: MockInstance<KnowledgeChangeListenerProxy['onCollectionDeleted']>;
+		let emit: MockInstance<EventService['emit']>;
 		let destroyKnowledgeSandbox: MockInstance<
 			AgentSandboxRuntimeService['destroyKnowledgeSandbox']
 		>;
@@ -510,10 +510,7 @@ describe('knowledge collection routes', () => {
 		beforeEach(() => {
 			// The test server starts the agents module, so its listener refreshes the agents for real,
 			// up to the remote sandbox delete.
-			onCollectionDeleted = vi.spyOn(
-				Container.get(KnowledgeChangeListenerProxy),
-				'onCollectionDeleted',
-			);
+			emit = vi.spyOn(Container.get(EventService), 'emit');
 			destroyKnowledgeSandbox = vi
 				.spyOn(Container.get(AgentSandboxRuntimeService), 'destroyKnowledgeSandbox')
 				.mockResolvedValue();
@@ -644,7 +641,7 @@ describe('knowledge collection routes', () => {
 				0,
 			);
 			// The agents that used the collection are read before the cascade removes their links.
-			expect(onCollectionDeleted).toHaveBeenCalledExactlyOnceWith([agent.id]);
+			expect(emit).toHaveBeenCalledWith('knowledge-collection-deleted', { agentIds: [agent.id] });
 			// The agent has no file left to mirror, so its knowledge sandbox goes too, after the response.
 			await vi.waitFor(() =>
 				expect(destroyKnowledgeSandbox).toHaveBeenCalledExactlyOnceWith(project.id, agent.id),
@@ -667,9 +664,7 @@ describe('knowledge collection routes', () => {
 					.existsBy({ id: elsewhere.id }),
 			).toBe(true);
 			// Nothing was deleted, so the agent of the other collection is not refreshed.
-			expect(onCollectionDeleted).toHaveBeenCalledTimes(2);
-			expect(onCollectionDeleted).toHaveBeenNthCalledWith(1, []);
-			expect(onCollectionDeleted).toHaveBeenNthCalledWith(2, []);
+			expect(emit).not.toHaveBeenCalledWith('knowledge-collection-deleted', expect.anything());
 			expect(destroyKnowledgeSandbox).not.toHaveBeenCalled();
 		});
 

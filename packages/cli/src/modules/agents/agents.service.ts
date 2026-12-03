@@ -1273,8 +1273,6 @@ function toChatListItem(agent: ProjectAgent): AgentChatListItem {
 		...(description ? { description } : {}),
 		availableInChat,
 		project: { id: agent.projectId, name: agent.project.name },
-		attachments: getProviderAttachmentCapabilities(
-			schema?.model ? splitModelId(schema.model).provider : undefined,
-		),
+		attachments: getProviderAttachmentCapabilities(schema?.model),
 	};
 }

@@ -4,7 +4,7 @@ import { ResponseError } from '@n8n/rest-api-client';
 import { shallowReactive } from 'vue';
 
 import type { PolicyRuleWarnings } from '../type-availability-policies.api';
-import type { RestrictedTypeKind } from '../type-availability-policies.constants';
+import { POLICY_KINDS, type RestrictedTypeKind } from '../type-availability-policies.constants';
 
 type PolicyLoadState = 'idle' | 'loading' | 'loaded' | 'failed';
 
@@ -92,6 +92,8 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 	// the admin made on the old policy.
 	const generations: Record<RestrictedTypeKind, number> = { node: 0, credential: 0 };
 	const loadRequests: Record<RestrictedTypeKind, number> = { node: 0, credential: 0 };
+	// A reset increments it, so an answer to a request of the old scope is not taken into the new one.
+	let epoch = 0;
 	// The installed types can change while the policy version stays, so only the order of the reads
 	// tells which answer is current.
 	const accessReads = { node: useLatestFetch(), credential: useLatestFetch() };
@@ -160,9 +162,11 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 		// Only the latest load of a kind sets its state and reports errors, so an older load that ends
 		// late does not mark a newer loaded policy as failed or show an outdated error.
 		const request = ++loadRequests[kind];
+		const requestEpoch = epoch;
 		loadStates[kind] = 'loading';
 		try {
 			const policy = await source.readPolicy(kind);
+			if (requestEpoch !== epoch) return { error: null, accessError: null };
 			accept(kind, policy);
 			const accessError = await loadTypeAccess(kind);
 			if (request !== loadRequests[kind]) return { error: null, accessError: null };
@@ -231,14 +235,18 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 			return { status: 'failed', error: new Error(`The ${kind} policy is not loaded`) };
 		}
 
+		const saveEpoch = epoch;
 		try {
 			const result = await source.writeAccess(kind, changes, current.version);
+			if (saveEpoch !== epoch) return { status: 'dropped' };
 			accept(kind, result);
 			return { status: 'saved', version: result.version, warnings: result.warnings };
 		} catch (error) {
+			// A write of the last project does not report to the page of the next one.
+			if (saveEpoch !== epoch) return { status: 'dropped' };
 			if (!isConflict(error)) return { status: 'failed', error };
 
-			return await resolveConflict(kind, current.version, error);
+			return await resolveConflict(kind, current.version, error, saveEpoch);
 		}
 	}
 
@@ -246,13 +254,15 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 		kind: RestrictedTypeKind,
 		sentVersion: number,
 		error: unknown,
+		saveEpoch: number,
 	): Promise<PolicySaveResult> {
 		let latest: P;
 		try {
 			latest = await source.readPolicy(kind);
 		} catch {
-			return { status: 'failed', error };
+			return saveEpoch === epoch ? { status: 'failed', error } : { status: 'dropped' };
 		}
+		if (saveEpoch !== epoch) return { status: 'dropped' };
 
 		// Only a new version means that the policy changed. A 409 at the same version is the server
 		// refusing the in-place edit, which a load does not fix.
@@ -266,6 +276,24 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 		return { status: 'changed' };
 	}
 
+	/** Forgets the policy and the access of the old scope, for a source that now serves another one. */
+	function reset(): void {
+		epoch++;
+		for (const kind of POLICY_KINDS) {
+			policies[kind] = null;
+			typeAccess[kind] = null;
+			loadStates[kind] = 'idle';
+			notEditable[kind] = false;
+			accessLoading[kind] = false;
+			accessReadFailed[kind] = false;
+			// A save that waits in the queue belongs to the old scope too.
+			generations[kind]++;
+			loadRequests[kind]++;
+			// Ends the latest read of the kind, so a late answer does not store anything.
+			accessReads[kind].next();
+		}
+	}
+
 	return {
 		policies,
 		loadStates,
@@ -275,5 +303,6 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 		load,
 		loadAccess,
 		setAccess,
+		reset,
 	};
 }
