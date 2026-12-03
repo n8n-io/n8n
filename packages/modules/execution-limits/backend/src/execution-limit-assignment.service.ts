@@ -128,8 +128,9 @@ export class ExecutionLimitAssignmentService {
 	}
 
 	/**
-	 * Deletes the assignments of a deleted project in the transaction of the delete. Call the
-	 * returned function after that transaction commits.
+	 * Deletes the project-specific limits of a deleted project in the transaction of the delete.
+	 * The database deletes its assignments with the project. Call the returned function after
+	 * that transaction commits.
 	 */
 	async removePolicyOfDeletedProject(
 		projectId: string,
@@ -144,7 +145,7 @@ export class ExecutionLimitAssignmentService {
 		if (rows.length === 0) return async () => {};
 
 		const { announce } = await this.writer.writeIn(ctx, updatedBy, loginId, async (ctx) => {
-			await this.assignmentRepository.deleteAssignmentsOfProjects([projectId], ctx);
+			await this.assignmentRepository.removeProjectSpecificLimits([projectId], ctx);
 
 			return unaudited(undefined);
 		});

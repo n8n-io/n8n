@@ -833,13 +833,14 @@ describe('ExecutionLimitsService', () => {
 			expect(await policyIdsOf(free.id)).toEqual([]);
 		});
 
-		it('removes the policy of a deleted project in the transaction of the delete', async () => {
+		it('lifts the limit of a deleted project after the delete commits', async () => {
 			const project = await createTeamProject();
 			const policyId = await insertPolicy({ maxExecutions: 10 });
 			await assignPolicyToProject(policyId, project.id);
 			await reloadSnapshot();
 
 			const announce = await deleteProjectLimits(project.id);
+			await Container.get(ProjectRepository).delete({ id: project.id });
 			expect(service.getApplicableLimits(project.id)?.projectMaxExecutions).toBe(10);
 			await announce();
 
