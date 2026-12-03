@@ -37,8 +37,8 @@ vi.mock('@n8n/i18n', async (importOriginal) => {
 
 // Element Plus' select is unusable in jsdom, so only the select/option pair is
 // swapped for click-driven stubs; every other design-system export stays real.
-vi.mock('@n8n/design-system', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('@n8n/design-system')>();
+vi.mock('@n8n/design-system/legacy', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@n8n/design-system/legacy')>();
 	const { defineComponent, inject, provide } = await import('vue');
 
 	return {

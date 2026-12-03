@@ -96,11 +96,15 @@ export type { JsonObject, JsonValue } from './common';
 export {
 	compareByConcatenationOrder,
 	deriveLoops,
+	findActionTargetPath,
+	GraphValidationError,
 	isBatchStepConfig,
 	validateExecutableGraph,
 } from './graph';
 export type {
+	ActionTargetPath,
 	BatchStepConfig,
+	GraphAttachment,
 	GraphEdge,
 	GraphNode,
 	StepConfig,
@@ -111,6 +115,11 @@ export type {
 } from './graph';
 
 export type {
+	ErrorWorkflowNone,
+	ErrorWorkflowResolution,
+	ErrorWorkflowResolver,
+	ErrorWorkflowSource,
+	ErrorWorkflowStart,
 	ExecutionFilesDeleter,
 	ExecutionLocation,
 	ExternalDependencies,

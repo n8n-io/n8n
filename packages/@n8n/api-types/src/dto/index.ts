@@ -21,6 +21,12 @@ export { UpdateMcpServerNodeToolDto } from './mcp-server/update-mcp-server-node-
 export { BlockMcpServerUserDto } from './mcp-server/block-mcp-server-user.dto';
 
 export { AiChatRequestDto } from './ai/ai-chat-request.dto';
+export type {
+	ImportedSkillSummary,
+	SkillImportCounts,
+	SkillImportIssue,
+} from './packages/skill-import.schema';
+
 export {
 	AiBuilderChatRequestDto,
 	QUICK_REPLY_TYPES,
@@ -473,6 +479,7 @@ export {
 } from './type-availability-policies/put-project-policy.dto';
 export { CreateProjectPolicyDto } from './type-availability-policies/create-project-policy.dto';
 export { DeleteProjectPolicyQueryDto } from './type-availability-policies/delete-project-policy-query.dto';
+export { TypeProjectAccessQueryDto } from './type-availability-policies/type-project-access-query.dto';
 export {
 	CreateCredentialTypePolicyDocumentDto,
 	CreatePolicyDocumentDto,
@@ -482,6 +489,7 @@ export {
 	UpdatePolicyDocumentDto,
 } from './type-availability-policies/update-policy-document.dto';
 export { ReplaceAttachmentsDto } from './type-availability-policies/replace-attachments.dto';
+export { GetInstanceNodeTypeAccessQueryDto } from './type-availability-policies/get-instance-node-type-access-query.dto';
 export {
 	SetInstanceTypeAccessDto,
 	SetProjectTypeAccessDto,

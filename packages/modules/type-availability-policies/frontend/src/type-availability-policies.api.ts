@@ -4,6 +4,7 @@ import type {
 	CredentialTransferPreview,
 	CredentialTypePolicyEffectivePublicDto,
 	CredentialTypeUsageResponse,
+	DeleteProjectPolicyQueryDto,
 	FolderTransferPreview,
 	InstanceTypeAccessResponse,
 	NodeTypeUsageResponse,
@@ -11,7 +12,9 @@ import type {
 	PolicyEffectiveWriteResultPublicDto,
 	ProjectPoliciesResponse,
 	ProjectPolicySummary,
+	ProjectTypeAccessResponse,
 	SetInstanceTypeAccessDto,
+	SetProjectTypeAccessDto,
 	SubWorkflowPolicyCheckResponse,
 	WorkflowTransferPreview,
 } from '@n8n/api-types';
@@ -71,8 +74,66 @@ export async function setInstanceTypeAccess<K extends RestrictedTypeKind>(
 export async function fetchInstanceAccess(
 	context: IRestApiContext,
 	kind: RestrictedTypeKind,
+	query?: { includeUninstalledCommunityTypes?: boolean },
 ): Promise<InstanceTypeAccessResponse> {
-	return await makeRestApiRequest(context, 'GET', `${INSTANCE_POLICY_ENDPOINT[kind]}/access`);
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`${INSTANCE_POLICY_ENDPOINT[kind]}/access`,
+		query,
+	);
+}
+
+const PROJECT_POLICY_ENDPOINT = {
+	node: 'node-type-policies',
+	credential: 'credential-type-policies',
+} as const satisfies Record<RestrictedTypeKind, string>;
+
+const projectPolicyEndpoint = (kind: RestrictedTypeKind, projectId: string) =>
+	`/projects/${projectId}/${PROJECT_POLICY_ENDPOINT[kind]}/project`;
+
+/** The usage of the types of one kind in one team project. It has the shape of the instance usage. */
+export async function fetchProjectTypeUsage(
+	context: IRestApiContext,
+	kind: RestrictedTypeKind,
+	projectId: string,
+): Promise<CredentialTypeUsageResponse | NodeTypeUsageResponse> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`/projects/${projectId}/${PROJECT_POLICY_ENDPOINT[kind]}/usage`,
+	);
+}
+
+export async function fetchProjectAccess(
+	context: IRestApiContext,
+	kind: RestrictedTypeKind,
+	projectId: string,
+): Promise<ProjectTypeAccessResponse> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`${projectPolicyEndpoint(kind, projectId)}/access`,
+	);
+}
+
+/**
+ * Gives each type in `body.changes` its access in the project, in one write. `inherit` removes the
+ * rule of the project. Fails with 409 when `body.version` is not the current version of the project
+ * policy.
+ */
+export async function setProjectTypeAccess<K extends RestrictedTypeKind>(
+	context: IRestApiContext,
+	kind: K,
+	projectId: string,
+	body: SetProjectTypeAccessDto,
+): Promise<InstancePolicyWriteResult<K>> {
+	return await makeRestApiRequest(
+		context,
+		'PATCH',
+		`${projectPolicyEndpoint(kind, projectId)}/access`,
+		body,
+	);
 }
 
 export async function fetchProjectPolicies(
@@ -87,6 +148,44 @@ export async function createProjectPolicy(
 	projectId: string,
 ): Promise<ProjectPolicySummary> {
 	return await makeRestApiRequest(context, 'POST', '/project-policies', { projectId });
+}
+
+/** The composed policy of one kind in a project. It has the shape of the instance policy. */
+export type ProjectPolicy<K extends RestrictedTypeKind> = InstancePolicyByKind[K];
+
+export type ProjectPolicyByKind = { [K in RestrictedTypeKind]: ProjectPolicy<K> };
+
+/** The policy of one team project. It has the shape of the instance policy of the same kind. */
+export async function fetchProjectPolicy<K extends RestrictedTypeKind>(
+	context: IRestApiContext,
+	projectId: string,
+	kind: K,
+): Promise<ProjectPolicy<K>> {
+	return await makeRestApiRequest(context, 'GET', projectPolicyEndpoint(kind, projectId));
+}
+
+/** A project policy always covers both kinds, so a page reads them together. */
+export async function fetchProjectPolicyByKind(
+	context: IRestApiContext,
+	projectId: string,
+): Promise<ProjectPolicyByKind> {
+	const [node, credential] = await Promise.all([
+		fetchProjectPolicy(context, projectId, 'node'),
+		fetchProjectPolicy(context, projectId, 'credential'),
+	]);
+	return { node, credential };
+}
+
+/**
+ * Fails with 409 when either kind changed since `versions` was read, and with 404 when the
+ * project has no policy.
+ */
+export async function deleteProjectPolicy(
+	context: IRestApiContext,
+	projectId: string,
+	versions: DeleteProjectPolicyQueryDto,
+): Promise<void> {
+	await makeRestApiRequest(context, 'DELETE', `/project-policies/${projectId}`, versions);
 }
 
 export async function fetchCredentialTypeUsage(

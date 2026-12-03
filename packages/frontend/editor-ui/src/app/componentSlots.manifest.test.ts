@@ -29,6 +29,8 @@ describe('registerComponentSlots', () => {
 		'agent-modal-multi-step',
 		'tools-connection-modal',
 		'node-tool-settings',
+		'parameter-input-list',
+		'save-button',
 	] as const)('registers the %s slot lazily', (slot) => {
 		registerComponentSlots();
 

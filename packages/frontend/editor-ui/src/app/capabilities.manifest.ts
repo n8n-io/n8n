@@ -11,6 +11,7 @@ import type { IWorkflowSettings, ModalKey } from '@/Interface';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useModalPrefetch } from '@/app/composables/usePrefetchModals';
+import { useWorkflowDocument } from '@/app/composables/useWorkflowDocument';
 import { useUIStore } from '@/app/stores/ui.store';
 import {
 	createWorkflowDocumentId,
@@ -226,6 +227,7 @@ export const registerShellCapabilities = () => {
 	capabilityRegistry.provide(capabilities.modalOpeners, modalOpeners);
 	capabilityRegistry.provide(capabilities.modalCloser, modalCloser);
 	capabilityRegistry.provide(capabilities.modalPrefetch, useModalPrefetch);
+	capabilityRegistry.provide(capabilities.workflowDocument, useWorkflowDocument);
 	capabilityRegistry.provide(capabilities.projectPermissions, projectPermissions);
 	capabilityRegistry.provide(capabilities.workflowMcpAccessSync, syncWorkflowMcpAccess);
 	capabilityRegistry.provide(capabilities.mcpExposeAllOffer, mcpExposeAllOffer);

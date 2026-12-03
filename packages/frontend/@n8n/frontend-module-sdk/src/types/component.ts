@@ -1,6 +1,13 @@
 import type { AgentPersonalisation, WorkflowReviewVersionSnapshot } from '@n8n/api-types';
 import type { DatatableColumn, DialogSize } from '@n8n/design-system';
-import type { INode, INodeTypeDescription, IWorkflowSettings } from 'n8n-workflow';
+import type {
+	INode,
+	INodeParameters,
+	INodeProperties,
+	INodeTypeDescription,
+	IWorkflowSettings,
+	NodeParameterValueType,
+} from 'n8n-workflow';
 
 /**
  * UI a module renders but does not own.
@@ -38,6 +45,12 @@ import type { INode, INodeTypeDescription, IWorkflowSettings } from 'n8n-workflo
  * `showConnectActions`, it emits `connect` and `open-detail` with the item, and `create` with the
  * active category. Its `row-footer` slot gets `{ item }` under each row. The contract test in
  * `ToolsConnectionModal.test.ts` keeps these names in sync.
+ * `parameter-input-list` is the parameter form of the node details view. It takes
+ * `SlotParameterInputListProps` and emits `valueChanged` with a `SlotParameterValueChange`. It
+ * reads and writes the node that the `workflowDocument` capability sets, so a module that
+ * renders it calls that capability with `{ provide: true }` in the same component.
+ * `save-button` is the save button of the shell's editors, with its saving and saved states. It
+ * takes `SlotSaveButtonProps` and emits `click`.
  */
 export type ModuleComponentSlot =
 	| 'project-filter'
@@ -52,7 +65,9 @@ export type ModuleComponentSlot =
 	| 'credential-type-icon'
 	| 'agent-modal-multi-step'
 	| 'tools-connection-modal'
-	| 'node-tool-settings';
+	| 'node-tool-settings'
+	| 'parameter-input-list'
+	| 'save-button';
 
 /**
  * The `v-model` value of the `project-filter` slot. `null` means "all projects".
@@ -107,6 +122,32 @@ export type SlotNodeTypeIconProps = {
 	nodeType: INodeTypeDescription | null;
 	size?: number;
 	circle?: boolean;
+};
+
+export type SlotParameterInputListProps = {
+	parameters: INodeProperties[];
+	nodeValues: INodeParameters;
+	path?: string;
+	hideDelete?: boolean;
+	isReadOnly?: boolean;
+};
+
+/** Structurally the shell's `IUpdateInformation`. The `parameter-input-list` slot emits it as `valueChanged`. */
+export type SlotParameterValueChange = {
+	name: string;
+	key?: string;
+	value: NodeParameterValueType;
+	node?: string;
+	oldValue?: string | number;
+	type?: 'optionsOrderChanged';
+};
+
+export type SlotSaveButtonProps = {
+	saved: boolean;
+	isSaving?: boolean;
+	disabled?: boolean;
+	/** Replaces the default "Saving" label while `isSaving` is true. */
+	savingLabel?: string;
 };
 
 export type SlotCredentialTypeIconProps = {
