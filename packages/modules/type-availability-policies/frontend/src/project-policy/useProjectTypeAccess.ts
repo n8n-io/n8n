@@ -32,11 +32,18 @@ export function useProjectTypeAccess(kind: RestrictedTypeKind) {
 
 	// The server warns about a rule only when it is the first match of at least one type, so a
 	// warned `name` rule is the rule of that type. Other selectors would need the evaluator here.
+	// Rules of two attached documents can share an id, and a warning does not say which one it
+	// means, so a shared id marks no row.
 	const blockedAllowTypeNames = computed(() => {
 		const ruleIds = new Set(store.blockedAllowRuleIds[kind]);
+		const rules = store.policies[kind]?.rules ?? [];
+		const idCounts = new Map<string, number>();
+		for (const { id } of rules) idCounts.set(id, (idCounts.get(id) ?? 0) + 1);
 		return new Set(
-			(store.policies[kind]?.rules ?? []).flatMap(({ id, action, selector }) =>
-				ruleIds.has(id) && action === 'allow' && selector.kind === 'name' ? [selector.value] : [],
+			rules.flatMap(({ id, action, selector }) =>
+				ruleIds.has(id) && idCounts.get(id) === 1 && action === 'allow' && selector.kind === 'name'
+					? [selector.value]
+					: [],
 			),
 		);
 	});

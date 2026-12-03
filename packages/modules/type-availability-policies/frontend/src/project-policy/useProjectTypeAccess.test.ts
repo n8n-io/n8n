@@ -188,6 +188,24 @@ describe('useProjectTypeAccess', () => {
 
 			expect(types.value.map((row) => row.blockedAllow)).toEqual([false, false]);
 		});
+
+		it('does not mark a row when two rules share the id of the warning', async () => {
+			// The warning can mean the package rule, so the name rule cannot claim it.
+			mocks.fetchProjectPolicy.mockResolvedValue(
+				policy(
+					1,
+					[
+						allow('shared', { kind: 'name', value: TELEGRAM }),
+						allow('shared', { kind: 'package', value: 'n8n-nodes-base' }),
+					],
+					[blockedByInstance('shared')],
+				),
+			);
+
+			const { types } = await setup();
+
+			expect(types.value.map((row) => row.blockedAllow)).toEqual([false, false]);
+		});
 	});
 
 	describe('changeAccess', () => {
