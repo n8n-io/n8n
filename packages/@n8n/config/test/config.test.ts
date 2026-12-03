@@ -725,7 +725,7 @@ describe('GlobalConfig', () => {
 		},
 		expressionEngine: {
 			engine: 'vm',
-			frontendEngine: 'legacy',
+			frontendEngine: 'quickjs',
 			poolSize: 1,
 			maxCodeCacheSize: 1024,
 			bridgeTimeout: 5000,
