@@ -101,6 +101,8 @@ erDiagram
   uuid id
   timestamp_3__with_time_zone lastUsedAt
   varchar_128_ name
+  timestamp_3__with_time_zone revokedAt
+  uuid revokedById FK
   varchar_32_ type
   timestamp_3__with_time_zone updatedAt
   text verifier

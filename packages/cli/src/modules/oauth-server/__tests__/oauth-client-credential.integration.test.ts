@@ -142,6 +142,21 @@ describe('server side: the client that the OAuth server of n8n verifies', () => 
 		]);
 	});
 
+	test('a revoked credential stays, with who revoked it and when', async () => {
+		const owner = await createOwner();
+		const account = await createServiceAccountWithProject();
+		await clients.save(clientOf('owned', account.id));
+		const credential = credentialOf('owned');
+		await credentials.save(credential);
+		const revokedAt = new Date('2026-12-03T10:00:00.000Z');
+
+		await credentials.update({ id: credential.id }, { revokedAt, revokedById: owner.id });
+
+		expect(await credentials.findOneByOrFail({ id: credential.id })).toEqual(
+			expect.objectContaining({ revokedAt, revokedById: owner.id }),
+		);
+	});
+
 	test('a credential stores the hash of the secret, not the secret', async () => {
 		const account = await createServiceAccountWithProject();
 		await clients.save(clientOf('owned', account.id));

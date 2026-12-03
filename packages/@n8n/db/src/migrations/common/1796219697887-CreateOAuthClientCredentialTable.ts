@@ -12,6 +12,11 @@ const tableName = 'oauth_client_credential';
  * its public key. `type` has no CHECK constraint on purpose: a new type must
  * fit without a change of the schema. The application validates the value.
  *
+ * An admin revokes a credential without deleting it, so that audit can still
+ * name it. Revocation is final: a revoked or expired credential cannot log in.
+ * The rows go only with their client, for example when its service account
+ * is deleted.
+ *
  * The secrets that n8n itself presents as a service account are in
  * `service_account_client_credential`.
  */
@@ -37,9 +42,21 @@ export class CreateOAuthClientCredentialTable1796219697887 implements Reversible
 				column('lastUsedAt')
 					.timestampTimezone()
 					.comment('Time of the last successful login with the credential. NULL if never used'),
+				column('revokedAt')
+					.timestampTimezone()
+					.comment('Time when the credential was revoked. NULL means it is not revoked'),
+				column('revokedById').uuid.comment(
+					'ID of the user who revoked the credential. NULL when it is not revoked, when n8n revoked it, or when the user was deleted',
+				),
 			)
 			.withIndexOn('clientId')
 			.withIndexOn('createdById')
+			.withIndexOn('revokedById')
+			// A revoker without a time of revocation is not a valid state.
+			.withCheck(
+				`CHK_${tablePrefix}oauth_client_credential_revoked`,
+				'"revokedById" IS NULL OR "revokedAt" IS NOT NULL',
+			)
 			.withForeignKey('clientId', {
 				tableName: 'oauth_clients',
 				columnName: 'id',
@@ -51,6 +68,12 @@ export class CreateOAuthClientCredentialTable1796219697887 implements Reversible
 				columnName: 'id',
 				onDelete: 'SET NULL',
 				name: `FK_${tablePrefix}oauth_client_credential_createdById`,
+			})
+			.withForeignKey('revokedById', {
+				tableName: 'user',
+				columnName: 'id',
+				onDelete: 'SET NULL',
+				name: `FK_${tablePrefix}oauth_client_credential_revokedById`,
 			}).withTimestamps;
 	}
 

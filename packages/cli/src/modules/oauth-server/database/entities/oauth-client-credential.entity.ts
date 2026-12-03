@@ -57,4 +57,20 @@ export class OAuthClientCredential extends WithTimestamps {
 
 	@DateTimeColumn({ nullable: true })
 	lastUsedAt: Date | null;
+
+	/**
+	 * When an admin revoked the credential. Null means it is not revoked. A
+	 * revoked credential cannot log in, but stays for audit. Revocation is final.
+	 */
+	@DateTimeColumn({ nullable: true })
+	revokedAt: Date | null;
+
+	/** Null when the credential is not revoked, when n8n revoked it, or when the user was deleted. */
+	@ManyToOne(() => User, { onDelete: 'SET NULL' })
+	@JoinColumn({ name: 'revokedById' })
+	revokedBy: User | null;
+
+	@Index()
+	@Column({ type: 'uuid', nullable: true })
+	revokedById: string | null;
 }

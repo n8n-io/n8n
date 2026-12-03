@@ -166,13 +166,15 @@ describe('CreateOAuthClientCredentialTable Migration', () => {
 			{ name: 'id', type: uuid, nullable: false },
 			{ name: 'lastUsedAt', type: timestamp, nullable: true },
 			{ name: 'name', type: 'varchar(128)', nullable: false },
+			{ name: 'revokedAt', type: timestamp, nullable: true },
+			{ name: 'revokedById', type: uuid, nullable: true },
 			{ name: 'type', type: 'varchar(32)', nullable: false },
 			{ name: 'updatedAt', type: timestamp, nullable: false },
 			{ name: 'verifier', type: 'text', nullable: false },
 		]);
 	});
 
-	it('declares exactly the foreign keys to the client and to the creator', async () => {
+	it('declares exactly the foreign keys to the client, the creator and the revoker', async () => {
 		const prefix = context.tablePrefix;
 
 		expect(await foreignKeys()).toEqual([
@@ -183,6 +185,7 @@ describe('CreateOAuthClientCredentialTable Migration', () => {
 				onDelete: 'CASCADE',
 			},
 			{ column: 'createdById', table: `${prefix}user`, references: 'id', onDelete: 'SET NULL' },
+			{ column: 'revokedById', table: `${prefix}user`, references: 'id', onDelete: 'SET NULL' },
 		]);
 	});
 
@@ -210,6 +213,37 @@ describe('CreateOAuthClientCredentialTable Migration', () => {
 		await context.runQuery(`DELETE FROM ${table('user')} WHERE id = :adminId`, { adminId });
 
 		expect(await selectCredentials()).toEqual([{ id, name: 'Secret', createdById: null }]);
+	});
+
+	it('keeps a revoked credential, and keeps its revocation when the revoker is deleted', async () => {
+		const id = uuidv7();
+		const revokedAt = new Date('2026-12-03T10:00:00.000Z');
+		await insertCredential({ id, name: 'Secret', createdById: adminId });
+		await context.runQuery(
+			`UPDATE ${table('oauth_client_credential')} SET ${column('revokedAt')} = :revokedAt, ${column('revokedById')} = :adminId WHERE id = :id`,
+			{ revokedAt, adminId, id },
+		);
+
+		await context.runQuery(`DELETE FROM ${table('user')} WHERE id = :adminId`, { adminId });
+
+		const [row] = await context.runQuery<Array<{ revokedAt: unknown; revokedById: unknown }>>(
+			`SELECT ${column('revokedAt')}, ${column('revokedById')} FROM ${table('oauth_client_credential')} WHERE id = :id`,
+			{ id },
+		);
+		expect(row.revokedAt).not.toBeNull();
+		expect(row.revokedById).toBeNull();
+	});
+
+	it('refuses a revoker without a time of revocation', async () => {
+		const id = uuidv7();
+		await insertCredential({ id, name: 'Secret' });
+
+		await expect(
+			context.runQuery(
+				`UPDATE ${table('oauth_client_credential')} SET ${column('revokedById')} = :adminId WHERE id = :id`,
+				{ adminId, id },
+			),
+		).rejects.toThrow();
 	});
 
 	it('leaves no client and no credential when the service account is deleted', async () => {

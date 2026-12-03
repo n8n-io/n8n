@@ -105,6 +105,8 @@ erDiagram
   varchar id PK
   datetime_3_ lastUsedAt
   varchar_128_ name
+  datetime_3_ revokedAt
+  varchar revokedById FK
   varchar_32_ type
   datetime_3_ updatedAt
   TEXT verifier
