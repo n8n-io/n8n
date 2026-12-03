@@ -46,7 +46,8 @@ type LimitWrite<T> = (
 
 const POLICY_NAME_MAX_LENGTH = 128;
 
-// The audit table cannot hold policy changes yet, so policy writes record no change.
+// Policy writes add no audit row on purpose. A follow-up change adds their audit, once the
+// audit table can hold policy changes.
 function unaudited<T>(result: T): { result: T; changes: ExecutionLimitChange[] } {
 	return { result, changes: [] };
 }
@@ -75,14 +76,18 @@ function toValidPolicyValues(values: PolicyValues): PolicyValues {
 	return { name, ...toValidLimits(values) };
 }
 
-/** A maximum equal to the instance limit is allowed. A policy with no maximum is never above it. */
+/** Checks changed limits only, so stored limits stay valid after the instance limit is lowered. */
 function rejectAboveInstanceLimit(
-	{ maxExecutions }: PolicyLimits,
-	{ instanceMaxExecutions }: ExecutionLimitSettings,
+	next: PolicyLimits,
+	settings: ExecutionLimitSettings,
+	current?: PolicyLimits,
 ): void {
-	if (isAboveInstanceLimit(maxExecutions, instanceMaxExecutions)) {
+	if (current?.periodUnit === next.periodUnit && current.maxExecutions === next.maxExecutions) {
+		return;
+	}
+	if (isAboveInstanceLimit(next, settings)) {
 		throw new BadRequestError(
-			`The maximum of the policy is above the instance limit of ${instanceMaxExecutions}`,
+			`The policy allows ${next.maxExecutions} executions each ${next.periodUnit}. This is above the instance limit of ${settings.instanceMaxExecutions} each ${settings.periodUnit}`,
 		);
 	}
 }
@@ -188,9 +193,7 @@ export class ExecutionLimitsService {
 			});
 
 			if (next.name !== current.name) await this.rejectUsedName(next.name, ctx);
-			if (next.maxExecutions !== current.maxExecutions) {
-				rejectAboveInstanceLimit(next, settings);
-			}
+			rejectAboveInstanceLimit(next, settings, current);
 
 			if (!isSamePolicy(current, next)) {
 				await this.policyRepository.updatePolicy(policyId, next, ctx);
@@ -275,8 +278,7 @@ export class ExecutionLimitsService {
 
 	/**
 	 * Sets the own limits of a team project, with no named policy. It replaces the named policy
-	 * that the project has. A new maximum cannot be above the instance limit. A period change
-	 * is accepted when the maximum is already above it.
+	 * that the project has. Changed limits cannot be above the instance limit.
 	 */
 	async setOwnProjectLimits(
 		projectId: string,
@@ -292,9 +294,7 @@ export class ExecutionLimitsService {
 				await this.commit(updatedBy, loginId, async (ctx, settings) => {
 					const before = await this.policyRepository.findProjectPolicies(ctx, [projectId]);
 					const own = before.find(({ name }) => name === null);
-					if (valid.maxExecutions !== own?.maxExecutions) {
-						rejectAboveInstanceLimit(valid, settings);
-					}
+					rejectAboveInstanceLimit(valid, settings, own);
 					const content = { name: null, ...valid };
 					const policy: Policy = { id: own?.policyId ?? uuidv7(), ...content };
 					if (own) {

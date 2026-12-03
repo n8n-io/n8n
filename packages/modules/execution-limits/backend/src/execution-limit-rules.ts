@@ -1,6 +1,11 @@
 import { executionLimitSettingsSchema, type ExecutionLimitSettings } from '@n8n/api-types';
 
-import type { ExecutionLimitChange, PolicyContent, ProjectPolicy } from './execution-limits.types';
+import type {
+	ExecutionLimitChange,
+	PolicyContent,
+	PolicyLimits,
+	ProjectPolicy,
+} from './execution-limits.types';
 
 /** A default limit for new projects equal to the instance limit is allowed. */
 export function isDefaultProjectLimitAboveInstanceLimit({
@@ -14,12 +19,19 @@ export function isDefaultProjectLimitAboveInstanceLimit({
 	);
 }
 
-/** A maximum equal to the instance limit is allowed. No maximum is never above it. */
+/**
+ * True when the maximum is above the instance limit and each policy period fits in one
+ * instance period: the same period, or a day. Other periods are not compared, so a weekly
+ * policy that a monthly instance limit makes unreachable is accepted.
+ */
 export function isAboveInstanceLimit(
-	maxExecutions: number | null,
-	instanceMaxExecutions: number | null,
+	{ periodUnit, maxExecutions }: PolicyLimits,
+	{ periodUnit: instancePeriodUnit, instanceMaxExecutions }: ExecutionLimitSettings,
 ): boolean {
+	const fitsInInstancePeriod = periodUnit === instancePeriodUnit || periodUnit === 'day';
+
 	return (
+		fitsInInstancePeriod &&
 		instanceMaxExecutions !== null &&
 		maxExecutions !== null &&
 		maxExecutions > instanceMaxExecutions
