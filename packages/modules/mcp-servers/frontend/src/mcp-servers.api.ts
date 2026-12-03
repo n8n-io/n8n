@@ -57,13 +57,12 @@ export async function checkMcpServerSlug(
 	context: IRestApiContext,
 	projectId: string,
 	slug: string,
+	serverId?: string,
 ): Promise<McpServerSlugAvailability> {
-	return await makeRestApiRequest(
-		context,
-		'GET',
-		`/projects/${projectId}/mcp-servers/slug-available`,
-		{ slug },
-	);
+	const endpoint = serverId
+		? `${serverPath(projectId, serverId)}/slug-available`
+		: `/projects/${projectId}/mcp-servers/slug-available`;
+	return await makeRestApiRequest(context, 'GET', endpoint, { slug });
 }
 
 export async function updateMcpServer(
