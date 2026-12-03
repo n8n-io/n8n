@@ -193,9 +193,16 @@ export class LeaseRepository {
 		if (!this.isPostgres) return await this.selectHeldKeysAndTokens(leaseKind, leaseSessionId, ctx);
 		assertNonNegativeSafeInteger(timeoutMs, 'timeoutMs');
 		return await this.transactionRunner.run(ctx, async (txCtx) => {
+			const manager = this.table.managerFor(txCtx);
+			const [{ previous }]: Array<{ previous: string }> = await manager.query(
+				"SELECT current_setting('statement_timeout') AS previous",
+			);
 			// Postgres cancels the read itself, so a stuck read frees its connection.
-			await this.table.managerFor(txCtx).query(`SET LOCAL statement_timeout = ${timeoutMs}`);
-			return await this.selectHeldKeysAndTokens(leaseKind, leaseSessionId, txCtx);
+			await manager.query(`SET LOCAL statement_timeout = ${timeoutMs}`);
+			const rows = await this.selectHeldKeysAndTokens(leaseKind, leaseSessionId, txCtx);
+			// SET LOCAL lasts until the transaction ends, which may be a caller's; a failed read aborts that transaction anyway.
+			await manager.query("SELECT set_config('statement_timeout', $1, true)", [previous]);
+			return rows;
 		});
 	}
 

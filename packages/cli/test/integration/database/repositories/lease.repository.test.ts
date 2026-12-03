@@ -22,7 +22,7 @@ import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { mock } from 'vitest-mock-extended';
 
-const { TypeOrmTransactionRunner } = createRequire(__filename)(
+const { TypeOrmTransactionRunner, entityManagerOf } = createRequire(__filename)(
 	'@n8n/db/dist/services/typeorm-transaction',
 ) as typeof import('@n8n/db/dist/services/typeorm-transaction');
 
@@ -590,6 +590,22 @@ describe('LeaseRepository', () => {
 					unlock();
 					await blocker;
 				}
+			},
+		);
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			"restores the statement timeout of the caller's transaction",
+			async () => {
+				const timeout = await Container.get(TransactionRunner).run({}, async (ctx) => {
+					const manager = entityManagerOf(ctx.trx!);
+					await manager.query("SET LOCAL statement_timeout = '7s'");
+					await repository.fetchHeldKeysAndTokens(kind, ownSessionId, 100, ctx);
+					const [row]: Array<{ statement_timeout: string }> =
+						await manager.query('SHOW statement_timeout');
+					return row.statement_timeout;
+				});
+
+				expect(timeout).toBe('7s');
 			},
 		);
 	});
