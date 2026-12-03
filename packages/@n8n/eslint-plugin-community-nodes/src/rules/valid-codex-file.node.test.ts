@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { ValidCodexFileRule } from './valid-codex-file.js';
-import { findNodeName } from '../utils/index.js';
+import { readNodeIdentity } from '../utils/index.js';
 
 const fixturesDir = mkdtempSync(join(tmpdir(), 'n8n-valid-codex-file-node-'));
 
@@ -360,12 +360,12 @@ ruleTester.run('valid-codex-file: node', ValidCodexFileRule, {
 	],
 });
 
-describe('findNodeName', () => {
+describe('readNodeIdentity', () => {
 	it('reads the description name, not the class name', () => {
 		const file = createPackage('n8n-nodes-luma', [], {
 			'LumaTrigger.node.ts': nodeSource('LumaTrigger', 'lumaTrigger'),
 		});
-		expect(findNodeName(file('LumaTrigger.node.ts'))).toBe('lumaTrigger');
+		expect(readNodeIdentity(file('LumaTrigger.node.ts')).name).toBe('lumaTrigger');
 	});
 
 	it('reads the name from a versioned node base description', () => {
@@ -379,7 +379,7 @@ describe('findNodeName', () => {
 				}
 			`,
 		});
-		expect(findNodeName(file('Luma.node.ts'))).toBe('luma');
+		expect(readNodeIdentity(file('Luma.node.ts')).name).toBe('luma');
 	});
 
 	it('ignores objects that are not a node description', () => {
@@ -389,6 +389,6 @@ describe('findNodeName', () => {
 				export class Luma { description = { displayName: 'Luma', name: 'luma', version: 1 }; }
 			`,
 		});
-		expect(findNodeName(file('Luma.node.ts'))).toBe('luma');
+		expect(readNodeIdentity(file('Luma.node.ts')).name).toBe('luma');
 	});
 });

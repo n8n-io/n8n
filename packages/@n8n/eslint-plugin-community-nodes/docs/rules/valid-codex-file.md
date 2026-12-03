@@ -10,16 +10,16 @@
 
 Checks the `.node.json` codex file of a node and reports every problem in the file. See [codex files](https://docs.n8n.io/connect/create-nodes/build-your-node/reference/codex-files).
 
-The rule follows how n8n pairs a node with its codex: it takes each file in `n8n.nodes` in `package.json`, reads the description of the node, and checks the codex next to it. A codex that no registered node uses is skipped.
+The supported fields and `codexVersion` are checked in every codex file. The `node` and `nodeVersion` checks follow how n8n pairs a node with its codex: they take each file in `n8n.nodes` in `package.json`, read the description of the node, and check the codex next to it. They are skipped for a codex that no registered node uses.
 
 It checks four things:
 
 - **Supported fields:** only `node`, `nodeVersion`, `codexVersion`, `categories`, `resources` and `alias` are described by the codex files documentation. Any other top-level field is reported.
 - **`codexVersion`:** when set, it must be `"1.0"`, the current version of the codex format. The rule can fix the value. A codex without `codexVersion` is not reported, since the documentation does not say it is required.
 - **`node`:** the package name and the node's `name` joined by a dot, the same format n8n's built-in nodes use (`n8n-nodes-base.github`, `n8n-nodes-base.githubTrigger`). Using only the package name gives a node and its trigger the same value. The rule can fix the value.
-- **`nodeVersion`:** the version of the node. That is `defaultVersion` when the description sets it, and otherwise the highest entry of `version`. The codex is written as a string with a decimal, so version `2` needs `"nodeVersion": "2.0"`, and `1.1` needs `"1.1"`. The rule can fix the value.
+- **`nodeVersion`:** the version of the node. That is `defaultVersion` when the description sets it, and otherwise the highest entry of `version`. Any value equal to that version passes, so `"2.0"`, `"2"` and `2` all pass for version 2. The rule can fix the value, and writes it as a string with a decimal, like `"2.0"` or `"1.1"`.
 
-The checks of `node` and `nodeVersion` are skipped when the node's file is missing. The `nodeVersion` check is also skipped when the version is not a number literal in the description.
+When the node's file is missing or its `name` cannot be read, the `node` check only requires the package name, a dot and a node name. The `nodeVersion` check is skipped when the node's file is missing or the version is not a number literal. Both read the description as it is written in the node file, so a description built from spread variables is not read.
 
 ## Examples
 

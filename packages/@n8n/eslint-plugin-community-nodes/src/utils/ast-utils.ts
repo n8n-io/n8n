@@ -264,13 +264,17 @@ export function findJsonProperty(
 	obj: TSESTree.ObjectExpression,
 	propertyName: string,
 ): TSESTree.Property | null {
-	const property = obj.properties.find(
-		(prop) =>
+	// JSON.parse keeps the last of duplicate keys, so that is the value n8n sees
+	for (const prop of [...obj.properties].reverse()) {
+		if (
 			prop.type === AST_NODE_TYPES.Property &&
 			prop.key.type === AST_NODE_TYPES.Literal &&
-			prop.key.value === propertyName,
-	);
-	return property?.type === AST_NODE_TYPES.Property ? property : null;
+			prop.key.value === propertyName
+		) {
+			return prop;
+		}
+	}
+	return null;
 }
 
 export function findArrayLiteralProperty(

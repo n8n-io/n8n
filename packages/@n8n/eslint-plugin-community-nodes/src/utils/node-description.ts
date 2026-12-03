@@ -91,49 +91,37 @@ export function readFromNodeDescription<T>(
 	return result;
 }
 
-export function findNodeName(nodeFile: string): string | null {
-	return readFromNodeDescription(nodeFile, (description) => {
-		const name = getStringLiteralValue(findObjectProperty(description, 'name')?.value ?? null);
-		return name === '' ? null : name;
-	});
-}
+export type NodeIdentity = { readonly name: string | null; readonly version: number | null };
 
 /**
- * The current version of a node: `defaultVersion` when the description sets
- * it, otherwise the highest entry of `version`. Null when the version is not a
- * number literal
+ * The `name` and current version of the node a file describes. The version is
+ * `defaultVersion` when the description sets it, otherwise the highest entry of
+ * `version`, and null when it is not a number literal
  */
-export function findNodeVersion(nodeFile: string): number | null {
-	return readFromNodeDescription(nodeFile, readNodeVersion)?.version ?? null;
+export function readNodeIdentity(nodeFile: string): NodeIdentity {
+	return (
+		readFromNodeDescription(nodeFile, (description) => {
+			const name = getStringLiteralValue(findObjectProperty(description, 'name')?.value ?? null);
+			return { name: name === '' ? null : name, version: readNodeVersion(description) };
+		}) ?? { name: null, version: null }
+	);
 }
 
-/** Wraps the version, so a description whose version cannot be read still ends the search */
-function readNodeVersion(
-	description: TSESTree.ObjectExpression,
-): { version: number | null } | null {
+function readNodeVersion(description: TSESTree.ObjectExpression): number | null {
 	const defaultVersion = findObjectProperty(description, 'defaultVersion');
 	if (defaultVersion) {
-		return { version: numberLiteral(defaultVersion.value) };
+		return numberLiteral(defaultVersion.value);
 	}
 
 	const version = findObjectProperty(description, 'version');
-	if (!version) {
-		return null;
+	if (version?.value.type !== AST_NODE_TYPES.ArrayExpression) {
+		return numberLiteral(version?.value ?? null);
 	}
 
-	if (version.value.type === AST_NODE_TYPES.ArrayExpression) {
-		const versions: number[] = [];
-		for (const element of version.value.elements) {
-			const entry = numberLiteral(element);
-			if (entry === null) {
-				return { version: null };
-			}
-			versions.push(entry);
-		}
-		return { version: versions.length > 0 ? Math.max(...versions) : null };
-	}
-
-	return { version: numberLiteral(version.value) };
+	const versions = version.value.elements.map(numberLiteral);
+	return versions.length > 0 && versions.every((entry) => entry !== null)
+		? Math.max(...versions)
+		: null;
 }
 
 function numberLiteral(node: TSESTree.Node | null): number | null {
