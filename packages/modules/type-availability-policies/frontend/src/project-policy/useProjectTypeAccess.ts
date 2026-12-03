@@ -21,7 +21,7 @@ export function useProjectTypeAccess(kind: RestrictedTypeKind) {
 	const store = useProjectPolicyStore();
 	const { loadAccess, setAccess } = usePolicyAccess(store, [kind]);
 	const changeOf = (type: ProjectTypeAccess, access: PolicyAction) =>
-		projectChangeOf(type, access, store.policies[kind]?.rules);
+		projectChangeOf(type, access, kind, store.policies[kind]?.rules);
 
 	const { pending } = store.pendingAccess[kind];
 	const { isChecking, changeAccess, changeAccessMany } = useTypeAccessChanges(kind, {
