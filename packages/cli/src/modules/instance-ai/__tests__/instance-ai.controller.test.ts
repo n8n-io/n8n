@@ -1482,7 +1482,7 @@ describe('InstanceAiController', () => {
 			expect(scopeOf('correctTask')).toEqual({ scope: 'instanceAi:message', globalOnly: true });
 		});
 
-		it('should send correction to the task', async () => {
+		it('should send correction to the task, and record it as a message of the user', async () => {
 			memoryService.checkThreadOwnership.mockResolvedValue('owned');
 			const payload = mock<InstanceAiCorrectTaskRequest>({ message: 'fix this' });
 
@@ -1494,6 +1494,7 @@ describe('InstanceAiController', () => {
 				'task-1',
 				'fix this',
 			);
+			expect(instanceAiService.recordMessage).toHaveBeenCalledWith(req.user.id, THREAD_ID);
 		});
 	});
 

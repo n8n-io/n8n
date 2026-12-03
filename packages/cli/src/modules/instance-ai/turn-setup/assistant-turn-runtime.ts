@@ -85,15 +85,9 @@ export interface AssistantTurnRuntime
 	temporaryWorkflowMarkers?: TemporaryWorkflowMarkers;
 	/** Detached background tasks of the thread that still run. */
 	getRunningBackgroundTasks?(): ManagedBackgroundTask[];
-	/**
-	 * Records the tokens of the helper and approval judge calls of the run as
-	 * Assistant usage. The current runtime does not record usage, so it leaves this out.
-	 */
+	/** Records the tokens of the helper and approval judge calls of the run as Assistant usage. */
 	recordModelUsage?: (usage: BuilderUsageItem[]) => void;
-	/**
-	 * Records an action that Auto mode approved, so the user saw no card, as
-	 * Assistant usage. The current runtime does not record usage, so it leaves this out.
-	 */
+	/** Records an action that Auto mode approved, so the user saw no card, as Assistant usage. */
 	recordAutoApproval?: (approval: {
 		toolName: string;
 		decidedBy: InstanceAiAutoApprovalDecider;

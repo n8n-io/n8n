@@ -41,42 +41,44 @@ export const promotionVariableScopeSchema = z.discriminatedUnion('kind', [
 ]);
 
 /**
- * The package reader keeps an expression for each leaf. It also keeps a plain value of a field
- * that decides which other fields show, such as a toggle or an auth type.
+ * The package reader keeps an expression for each leaf. It also keeps a setting of the credential
+ * type, such as a toggle, a dropdown or a number, and the allowed domains list.
  */
-export type PromotionCredentialExpressionValue =
+export type PromotionCredentialDataValue =
 	| string
+	| number
 	| boolean
-	| PromotionCredentialExpressionValue[]
-	| { [key: string]: PromotionCredentialExpressionValue };
+	| PromotionCredentialDataValue[]
+	| { [key: string]: PromotionCredentialDataValue };
 
-const expressionValueComponentName = 'PromotionCredentialExpressionValue';
-export const promotionCredentialExpressionValueRef = {
-	$ref: `#/components/schemas/${expressionValueComponentName}`,
+const dataValueComponentName = 'PromotionCredentialDataValue';
+export const promotionCredentialDataValueRef = {
+	$ref: `#/components/schemas/${dataValueComponentName}`,
 };
 
 // Describe recursive branches explicitly because the OpenAPI generator cannot inspect z.lazy.
-const promotionCredentialExpressionValueSchema: z.ZodType<PromotionCredentialExpressionValue> = z
+const promotionCredentialDataValueSchema: z.ZodType<PromotionCredentialDataValue> = z
 	.union([
 		z.string(),
+		z.number(),
 		z.boolean(),
-		z.array(z.lazy(() => promotionCredentialExpressionValueSchema)).openapi({
+		z.array(z.lazy(() => promotionCredentialDataValueSchema)).openapi({
 			type: 'array',
-			items: promotionCredentialExpressionValueRef,
+			items: promotionCredentialDataValueRef,
 		}),
-		z.record(z.lazy(() => promotionCredentialExpressionValueSchema)).openapi({
+		z.record(z.lazy(() => promotionCredentialDataValueSchema)).openapi({
 			type: 'object',
-			additionalProperties: promotionCredentialExpressionValueRef,
+			additionalProperties: promotionCredentialDataValueRef,
 		}),
 	])
-	.openapi(expressionValueComponentName, {
+	.openapi(dataValueComponentName, {
 		description:
-			'Values can be strings, booleans, arrays, or nested objects. A string leaf is an expression, ' +
-			'except the plain value of a field that decides which other fields show.',
+			'Values can be strings, numbers, booleans, arrays, or nested objects. A string leaf is an ' +
+			'expression, except a setting of the credential type or the allowed domains list.',
 	});
 
 export const promotionCredentialExpressionDataSchema = z
-	.record(promotionCredentialExpressionValueSchema)
+	.record(promotionCredentialDataValueSchema)
 	.openapi({
 		description: 'Credential expressions.',
 	});
