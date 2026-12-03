@@ -14,6 +14,12 @@ export type ExecutionLimits = {
 	maxExecutions: number | null;
 };
 
+/** The policy that sets a project limit. A `null` name means the own limits of the project. */
+export type LimitPolicyRef = { id: string; name: string | null };
+
+/** The limits of one project, with the policy that sets them. */
+export type ProjectLimits = ExecutionLimits & { policy: LimitPolicyRef };
+
 /** What an admin sets on a shared policy. */
 export type SharedPolicyInput = ExecutionLimits & { name: string };
 
@@ -30,7 +36,7 @@ export type AssignablePolicyScope = Extract<ExecutionLimitPolicyScope, 'newProje
  */
 export type ApplicableLimits = {
 	instance: ExecutionLimits | null;
-	project: ExecutionLimits | null;
+	project: ProjectLimits | null;
 };
 
 export type ExecutionLimitField =

@@ -8,7 +8,7 @@ import { latestWins } from '@n8n/utils/promise/latest-wins';
 import { ExecutionLimitAssignmentRepository } from './execution-limit-assignment.repository';
 import { instanceLimitsFrom, resolveProjectPolicies } from './execution-limit-rules';
 import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
-import type { ApplicableLimits, ExecutionLimits } from './execution-limits.types';
+import type { ApplicableLimits, ExecutionLimits, ProjectLimits } from './execution-limits.types';
 import type { UsageScope } from './execution-usage';
 
 export const REFRESH_INTERVAL_MS = 60 * Time.seconds.toMilliseconds;
@@ -25,7 +25,7 @@ export class LoadedLimits {
 
 	constructor(
 		private readonly instance: ExecutionLimits,
-		private readonly projects: ReadonlyMap<string, ExecutionLimits>,
+		private readonly projects: ReadonlyMap<string, ProjectLimits>,
 	) {
 		const scopes: Array<{ scope: UsageScope; limit: ExecutionLimits }> = [];
 		if (instance.maxExecutions !== null) {
@@ -41,7 +41,13 @@ export class LoadedLimits {
 
 	/** `null` when the scope has no maximum. */
 	limitOf(scope: UsageScope): ExecutionLimits | null {
-		const limit = scope.type === 'instance' ? this.instance : this.projects.get(scope.projectId);
+		if (scope.type === 'project') return this.projectLimitOf(scope.projectId);
+		return this.instance.maxExecutions === null ? null : this.instance;
+	}
+
+	/** `null` when the project has no maximum. */
+	projectLimitOf(projectId: string): ProjectLimits | null {
+		const limit = this.projects.get(projectId);
 		return limit?.maxExecutions === null ? null : (limit ?? null);
 	}
 }
@@ -92,7 +98,7 @@ export class ExecutionLimitsSnapshot {
 
 		return {
 			instance: this.loaded.limitOf({ type: 'instance' }),
-			project: projectId === null ? null : this.loaded.limitOf({ type: 'project', projectId }),
+			project: projectId === null ? null : this.loaded.projectLimitOf(projectId),
 		};
 	}
 
@@ -141,10 +147,12 @@ export class ExecutionLimitsSnapshot {
 		this.loaded = new LoadedLimits(
 			instanceLimitsFrom(settings),
 			new Map(
-				[...projectPolicies.values()].map(({ projectId, periodUnit, maxExecutions }) => [
-					projectId,
-					{ periodUnit, maxExecutions },
-				]),
+				[...projectPolicies.values()].map(
+					({ projectId, policyId, name, periodUnit, maxExecutions }) => [
+						projectId,
+						{ periodUnit, maxExecutions, policy: { id: policyId, name } },
+					],
+				),
 			),
 		);
 	});
