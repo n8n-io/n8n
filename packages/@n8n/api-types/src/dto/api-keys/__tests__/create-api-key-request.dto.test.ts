@@ -29,6 +29,12 @@ describe('CreateApiKeyRequestDto', () => {
 				expectedErrorPath: ['expiresAt'],
 			},
 			{
+				name: 'expiresAt set to 0 (Unix epoch)',
+				expiresAt: 0,
+				scopes: ['user:create'],
+				expectedErrorPath: ['expiresAt'],
+			},
+			{
 				name: 'expiresAt with string',
 				expiresAt: 'invalid',
 				scopes: ['user:create'],

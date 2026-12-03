@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { UpdateApiKeyRequestDto } from './update-api-key-request.dto';
 
 const isTimeNullOrInFuture = (value: number | null) => {
-	if (!value) return true;
+	if (value === null) return true;
 	return value > Date.now() / 1000;
 };
 
