@@ -454,6 +454,8 @@ export function toCallableTriggerInputJsonSchema(
 export function shouldCaptureCallableTriggerResponse(trigger: DetectedCallableTrigger): boolean {
 	return (
 		trigger.triggerType === 'webhook' ||
+		(trigger.triggerType === 'formTrigger' &&
+			trigger.node.parameters?.responseMode === 'responseNode') ||
 		(trigger.triggerType === 'chatTrigger' &&
 			getChatTriggerResponseMode(trigger.node) === 'responseNode')
 	);

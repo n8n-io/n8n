@@ -1120,6 +1120,51 @@ describe('CallableWorkflowRunner', () => {
 			});
 		});
 
+		it('returns the body that Respond to Webhook sends for a Form Trigger in responseNode mode', async () => {
+			const ctx = setup();
+			const formResponseNode: INode = {
+				...formTrigger,
+				parameters: { ...formTrigger.parameters, responseMode: 'responseNode' },
+			};
+			ctx.loader.loadWorkflow.mockResolvedValue(
+				makeWorkflow({
+					nodes: [formResponseNode, setNode],
+					connections: {
+						'On form submission': { main: [[{ node: 'Set', type: 'main', index: 0 }]] },
+					},
+				}),
+			);
+			const done = createDeferredPromise<IRun | undefined>();
+			ctx.workflowRunner.run.mockImplementationOnce(
+				async (_data, _loadStaticData, _realtime, _existing, responsePromise) => {
+					expect(responsePromise).toBeDefined();
+					(responsePromise as IDeferredPromise<IExecuteResponsePromiseData>).resolve({
+						body: { ticket: 'T-1' },
+						headers: {},
+						statusCode: 200,
+					});
+					return 'exec-form';
+				},
+			);
+			ctx.activeExecutions.has.mockImplementation((id) => id === 'exec-form');
+			ctx.activeExecutions.getPostExecutePromise.mockImplementation(async (id) =>
+				id === 'exec-form' ? await done.promise : undefined,
+			);
+
+			const pending = ctx.runner.run(
+				PROJECT_ID,
+				WORKFLOW_ID,
+				{ company: 'Acme Corp' },
+				{ ...WAIT, ...MCP_TRIGGERS },
+			);
+			done.resolve(completedRun());
+
+			await expect(pending).resolves.toMatchObject({
+				status: 'success',
+				output: [{ ticket: 'T-1' }],
+			});
+		});
+
 		it('applies Webhook responseData settings on completion', async () => {
 			const ctx = setup();
 			const firstEntryWebhook: INode = {

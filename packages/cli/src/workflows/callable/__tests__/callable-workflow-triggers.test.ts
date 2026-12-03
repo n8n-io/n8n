@@ -980,7 +980,7 @@ describe('callable-workflow-triggers', () => {
 	});
 
 	describe('response capture and output resolution', () => {
-		it('captures responses for Webhook and Chat Trigger in responseNode mode', () => {
+		it('captures responses for Webhook, and for Form and Chat Trigger in responseNode mode', () => {
 			expect(
 				shouldCaptureCallableTriggerResponse({ node: webhookTrigger, triggerType: 'webhook' }),
 			).toBe(true);
@@ -994,6 +994,17 @@ describe('callable-workflow-triggers', () => {
 			).toBe(true);
 			expect(
 				shouldCaptureCallableTriggerResponse({ node: chatTrigger, triggerType: 'chatTrigger' }),
+			).toBe(false);
+			expect(
+				shouldCaptureCallableTriggerResponse({
+					node: makeNode(FORM_TRIGGER_NODE_TYPE, 'Form', {
+						parameters: { responseMode: 'responseNode' },
+					}),
+					triggerType: 'formTrigger',
+				}),
+			).toBe(true);
+			expect(
+				shouldCaptureCallableTriggerResponse({ node: formTrigger, triggerType: 'formTrigger' }),
 			).toBe(false);
 			expect(
 				shouldCaptureCallableTriggerResponse({
