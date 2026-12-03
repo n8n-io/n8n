@@ -71,7 +71,12 @@ const items = computed<ComboboxItem[]>(() => {
 			if (matchesAllTerms(query, [option.displayName, option.name])) shown.push(option);
 		}
 		if (selected?.kind === kind && !shown.includes(selected)) shown.push(selected);
-		const groupItems = shown.map(({ value, displayName }) => ({ value, label: displayName }));
+		// The field draws `#item-leading` for the picked value only when its item has an icon.
+		const groupItems = shown.map(({ value, displayName }) => ({
+			value,
+			label: displayName,
+			icon: 'shield' as const,
+		}));
 		return groupItems.length > 0 ? [{ type: 'group', label, items: groupItems }] : [];
 	};
 	return [
@@ -127,7 +132,7 @@ onMounted(async () => {
 		:placeholder="i18n.baseText('typeAvailabilityPolicies.projectsOverview.typeAccess.placeholder')"
 		:aria-label="i18n.baseText('typeAvailabilityPolicies.projectsOverview.typeAccess.label')"
 		size="large"
-		icon="search"
+		icon="shield"
 		ignore-filter
 		clearable
 		data-test-id="project-policies-type-access"

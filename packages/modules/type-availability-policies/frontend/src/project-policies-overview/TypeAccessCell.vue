@@ -26,10 +26,12 @@ const SOURCE_LABEL_KEY: Record<TeamProjectTypeAccessSource, BaseTextKey> = {
 			{{ i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.noValue') }}
 		</N8nText>
 		<span v-else :class="$style.access">
-			<N8nIcon v-bind="ACCESS_ICON[access]" size="small" />
-			<N8nText color="text-dark">{{ i18n.baseText(ACCESS_LABEL_KEY[access]) }}</N8nText>
+			<N8nIcon v-bind="ACCESS_ICON[access]" size="medium" />
+			<N8nText size="small" color="text-dark">{{
+				i18n.baseText(ACCESS_LABEL_KEY[access])
+			}}</N8nText>
 		</span>
-		<N8nText v-if="access && source" size="small" color="text-light">
+		<N8nText v-if="access && source" size="xsmall" color="text-light">
 			{{ i18n.baseText(SOURCE_LABEL_KEY[source]) }}
 		</N8nText>
 	</span>

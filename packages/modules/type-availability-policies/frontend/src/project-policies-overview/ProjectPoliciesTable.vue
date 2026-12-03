@@ -149,7 +149,7 @@ const headers = computed<Array<TableHeader<OverviewRow>>>(() => {
 	const typeAccessColumn = selectedType.value
 		? [
 				{
-					...blank('typeAccess', 200),
+					...blank('typeAccess', 220),
 					title: i18n.baseText('typeAvailabilityPolicies.projectsOverview.typeAccess.column', {
 						interpolate: { name: selectedType.value.displayName },
 					}),
@@ -275,18 +275,20 @@ function clearSearchAndFilter() {
 					<N8nIcon icon="search" />
 				</template>
 			</N8nInput>
-			<TypeAccessPicker v-model="selectedType" :class="$style.picker" />
-			<N8nSelect2
-				:model-value="setByFilter"
-				:items="filterOptions"
-				size="large"
-				icon="funnel"
-				align="end"
-				:class="$style.filter"
-				:aria-label="i18n.baseText('typeAvailabilityPolicies.projectsOverview.filter.label')"
-				data-test-id="project-policies-filter"
-				@update:model-value="onFilterChange"
-			/>
+			<div :class="$style.end">
+				<TypeAccessPicker v-model="selectedType" :class="$style.picker" />
+				<N8nSelect2
+					:model-value="setByFilter"
+					:items="filterOptions"
+					size="large"
+					icon="funnel"
+					align="end"
+					:class="$style.filter"
+					:aria-label="i18n.baseText('typeAvailabilityPolicies.projectsOverview.filter.label')"
+					data-test-id="project-policies-filter"
+					@update:model-value="onFilterChange"
+				/>
+			</div>
 		</div>
 		<N8nDataTableServer
 			v-model:sort-by="sortBy"
@@ -453,17 +455,27 @@ function clearSearchAndFilter() {
 	gap: var(--spacing--xs);
 }
 
-.search,
-.picker {
+.search {
 	/* No width token fits; this matches the search box of the instance policy table. */
 	width: 292px;
 	flex-shrink: 0;
 }
 
+.end {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--xs);
+	margin-inline-start: auto;
+}
+
+.picker {
+	/* No width token fits; this matches the picker of the design. */
+	width: 320px;
+}
+
 .filter {
 	/* No width token fits; this matches the filter of the instance policy table. */
 	width: 232px;
-	margin-inline-start: auto;
 }
 
 .row {
