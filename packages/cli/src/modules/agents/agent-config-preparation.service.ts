@@ -127,6 +127,7 @@ export class AgentConfigPreparationService {
 		);
 		const previousReviewConfig = isNew ? null : previousSchema;
 		assertHumanReviewSettingsAllowed(replacement.nextSchema, previousReviewConfig);
+		assertToolGuardrailsAllowed(replacement.nextSchema, previousReviewConfig);
 		await this.assertReadableHitlWorkflows(
 			replacement.nextSchema,
 			previousReviewConfig,
@@ -179,6 +180,7 @@ export class AgentConfigPreparationService {
 		);
 		prepared.config = reconcileNativeWebSearch(result.config);
 		assertHumanReviewSettingsAllowed(prepared.config, previousConfig);
+		assertToolGuardrailsAllowed(prepared.config, previousConfig);
 		this.validateSubAgentRefs(prepared.config.subAgents?.agents ?? [], agentId);
 		const [missingBody] = findMissingAgentDefinitionBodies(prepared);
 		if (missingBody) {
@@ -267,7 +269,11 @@ export class AgentConfigPreparationService {
 		if (localIds.some((id) => !id))
 			throw new UserError('A workflow tool references a missing workflow.');
 		const ids = new Set(localIds.filter((id): id is string => id !== undefined));
-		for (const id of extractGuardrailCheckWorkflowIds(config)) ids.add(id);
+		// Tool guardrails ride the approvals module: while it is off, a stale
+		// check workflow in stored guardrails must not block the save.
+		if (Container.get(AgentsConfig).humanReviewEnabled) {
+			for (const id of extractGuardrailCheckWorkflowIds(config)) ids.add(id);
+		}
 		for (const interaction of config.hitlConfigurations ?? []) {
 			if (interaction.method === 'workflow') ids.add(interaction.workflowId);
 		}
@@ -651,6 +657,26 @@ export function assertHumanReviewSettingsAllowed(
 		Object.entries(after[group]).every(([key, value]) => isEqual(value, before[group][key])),
 	);
 	if (!unchanged) throw new UserError('Human review is not enabled on this instance');
+}
+
+/**
+ * With the approvals module off, a save must not add or change tool
+ * guardrails. Guardrails the stored config already holds do not block other
+ * edits, and a save can remove them.
+ */
+export function assertToolGuardrailsAllowed(
+	next: AgentJsonConfig,
+	previous: AgentJsonConfig | null,
+): void {
+	if (Container.get(AgentsConfig).humanReviewEnabled) return;
+	const before = new Map(
+		(previous?.config?.guardrails?.tools ?? []).map((guardrail) => [guardrail.id, guardrail]),
+	);
+	const unchanged = (next.config?.guardrails?.tools ?? []).every((guardrail) => {
+		const existing = before.get(guardrail.id);
+		return existing !== undefined && isEqual(guardrail, existing);
+	});
+	if (!unchanged) throw new UserError('Tool guardrails are not enabled on this instance');
 }
 
 const OPTIONAL_SCHEMA_FIELDS = [
