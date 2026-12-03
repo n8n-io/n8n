@@ -16,16 +16,14 @@ defineSlots<{
 const wrapper = ref<HTMLElement>();
 const content = ref<HTMLElement>();
 
-// A scrollbar would flash while the wrapper is still shorter than its content, so it hides while
-// the height changes. A timer ends this, because `transitionend` does not fire for a skipped
-// transition.
+// The scrollbar hides while the height changes, so it does not flash. A timer ends this, because
+// `transitionend` does not fire for a skipped transition.
 let isAnimating = false;
 const scrollbarDelay = ref(0);
 const { start: showScrollbar } = useTimeoutFn(
 	() => {
 		isAnimating = false;
 		if (wrapper.value) wrapper.value.style.overflowY = '';
-		// The space of the parent can change while the height animates, and that change waits.
 		measureAgain();
 	},
 	scrollbarDelay,
@@ -64,7 +62,6 @@ useResizeObserver(content, () => {
 	showScrollbar();
 });
 
-/** Sets the fixed height to the height that the layout gives to the wrapper now, without a transition. */
 function measureAgain() {
 	const el = wrapper.value;
 	if (!el) return;
