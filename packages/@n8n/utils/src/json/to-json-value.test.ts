@@ -129,6 +129,44 @@ describe('toJsonValue', () => {
 	});
 
 	describe('circular references', () => {
+		it('replaces a self-referencing array with "[Circular]"', () => {
+			const array: unknown[] = [1];
+			array.push(array);
+
+			expect(toJsonValue(array)).toEqual([1, '[Circular]']);
+		});
+
+		it('replaces mutually referencing arrays', () => {
+			const first: unknown[] = [];
+			const second: unknown[] = [first];
+			first.push(second);
+
+			expect(toJsonValue(first)).toEqual([['[Circular]']]);
+		});
+
+		it('replaces an array reference through an object', () => {
+			const array: unknown[] = [];
+			array.push({ parent: array });
+
+			expect(toJsonValue(array)).toEqual([{ parent: '[Circular]' }]);
+		});
+
+		it('does not flag shared arrays as circular references', () => {
+			const shared = [1, { value: 2 }];
+
+			expect(toJsonValue({ first: shared, second: shared })).toEqual({
+				first: [1, { value: 2 }],
+				second: [1, { value: 2 }],
+			});
+		});
+
+		it('converts a shared circular array on each path', () => {
+			const shared: unknown[] = [];
+			shared.push(shared);
+
+			expect(toJsonValue([shared, shared])).toEqual([['[Circular]'], ['[Circular]']]);
+		});
+
 		it('replaces a self-referencing object with "[Circular]"', () => {
 			const obj: Record<string, unknown> = { a: 1 };
 			obj.self = obj;
