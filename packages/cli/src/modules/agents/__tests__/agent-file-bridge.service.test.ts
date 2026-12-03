@@ -193,6 +193,20 @@ describe('AgentFileBridge', () => {
 			});
 		});
 
+		it('uses the stored size and not the size that the item gives', async () => {
+			binaryDataService.getMetadata.mockResolvedValue({
+				fileSize: MAX_GENERATED_FILE_BYTES + 1,
+			});
+
+			const result = await bridge.adoptFromItems(
+				[{ json: {}, binary: { data: { ...pngBinary, bytes: 1 } } }],
+				scope,
+			);
+
+			expect(binaryDataService.getAsBuffer).not.toHaveBeenCalled();
+			expect(result.skippedFiles).toEqual([{ fileName: 'cat.png', reason: 'larger than 50 MB' }]);
+		});
+
 		it('lists a too-large binary that many items and calls pass on one time', async () => {
 			binaryDataService.getMetadata.mockResolvedValue({
 				fileSize: MAX_GENERATED_FILE_BYTES + 1,
@@ -289,6 +303,27 @@ describe('AgentFileBridge', () => {
 			const { id, fileName } = await storedName({ fileName: `${'a'.repeat(296)}.png` });
 
 			expect(fileName).toBe(`${id}.png`);
+		});
+	});
+
+	describe('adoptBinary', () => {
+		it('stores one binary as a tool file', async () => {
+			await expect(bridge.adoptBinary(pngBinary, scope)).resolves.toEqual({
+				fileId: 'aid-1',
+				fileName: 'cat.png',
+				mimeType: 'image/png',
+				sizeBytes: PNG.byteLength,
+			});
+			expect(attachmentService.storeInbound).toHaveBeenCalledWith(
+				expect.objectContaining({ ...scope, source: 'tool', fileName: 'cat.png' }),
+			);
+		});
+
+		it('reports a binary over the limit as skipped and does not store it', async () => {
+			await expect(
+				bridge.adoptBinary({ ...pngBinary, bytes: MAX_GENERATED_FILE_BYTES + 1 }, scope),
+			).resolves.toEqual({ fileName: 'cat.png', reason: 'larger than 50 MB' });
+			expect(attachmentService.storeInbound).not.toHaveBeenCalled();
 		});
 	});
 
