@@ -307,6 +307,21 @@ file a template drops is deleted on the next run while starter-only files
 survive. The run is skipped when `latest` already matches the lockfile; a
 `workflow_dispatch` with `force: true` regenerates anyway.
 
+### Release volumes
+
+`release-publish.yml` stages the Assistant volume inputs from the npm release
+build. `release-build-volume-reusable.yml` builds and smoke tests the archive
+without waiting for GitHub release creation. `release-upload-volume-reusable.yml`
+waits for the versioned release, attests the tested archive, and attaches it.
+Retry a failed upload job to reuse the same archive. It never replaces an asset.
+
+Run `release-preview-assistant-volume.yml` manually to download a tested archive
+without changing a GitHub Release. It can build from the selected ref or a
+version tag that has the required Instance AI build inputs.
+
+See [release volume recipes](../packages/packaging/README.md) for local builds and
+tests.
+
 ### On Merge Queue Removal
 
 | Event                              | Workflow                               | Effect |

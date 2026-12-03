@@ -1,0 +1,66 @@
+# Release volume packaging
+
+This package builds read-only volume archives for GitHub Releases. It needs Node,
+GNU tar, and gzip.
+
+## Add a recipe
+
+Add a directory under `recipes/` for the recipe and its files. Its `index.mjs`
+must have a default export that provides:
+
+- `name(version)`: Return the volume name without `.tar.gz`.
+- `stage({ directory, inputDirectory, version, run })`: Populate the empty
+  directory. The optional input directory holds files from another build job.
+- `smokeTest({ directory, version, run })`: Check the extracted archive. Throw
+  an error if it cannot run as a volume.
+
+Use `run(command, args, options)` to call external tools. The recipe chooses the
+target platform and owns its dependencies and manifest. The packer rejects
+unsupported files and symlinks that leave the archive. It stores hard-linked
+and sparse files as regular tar entries. The total logical file size must not
+exceed 8 GiB, including holes and each copy of a hard-linked file. The packer
+makes the archive available only after the smoke test passes.
+
+Run `pnpm --filter @n8n/packaging test` to test the packer. On macOS, first run
+`brew install gnu-tar`. The packer detects both `tar` and `gtar`. Set
+`VOLUME_TAR` if GNU tar is not on `PATH`.
+
+## Build the Assistant volume locally
+
+Start with a built checkout. The recipe needs Docker Buildx. Its Dockerfile
+uses a Linux AMD64 Node 24 base image for installation and smoke testing.
+
+```sh
+pnpm --filter @n8n/packaging preview:assistant
+```
+
+The command runs the same staging script and packer as the preview workflow.
+It reads the version from the built checkout and prints the tarball path,
+SHA-256, and output directory. Each run keeps its tarball in a new directory
+under the Git-ignored `packages/packaging/.output/` by default. Use
+`--output <directory>` to choose a destination, or `--source <built-checkout>`
+to use the build outputs from a separate checkout. Nothing is uploaded.
+
+The smoke test links `node_modules` from a read-only mount and builds a sample
+workflow with networking disabled. It does not create a sandbox on stage.
+
+The packer produces the same digest for the same staged files. The Assistant
+recipe installs without a lockfile, so fresh installs can resolve different
+transitive versions. Reuse the retained CI archive when retrying an upload.
+
+## Preview an Assistant volume in GitHub Actions
+
+Once this workflow is on the default branch, run **Release: Preview Assistant
+volume**. Leave `release-tag` blank to use the selected branch, or enter a
+version tag such as `n8n@3.5.1` to build from that release's sources. The
+workflow uses the packaging code from the selected branch, so the release tag
+does not need to contain the packager. Older tags must still provide the
+Instance AI build inputs used by the recipe.
+
+```sh
+gh workflow run release-preview-assistant-volume.yml -f release-tag=n8n@3.5.1
+```
+
+Download `volume-assistant-<version>-<attempt>` from the run's **Artifacts**
+section. It contains the smoke-tested `.tar.gz`. This workflow does not modify
+the GitHub Release.

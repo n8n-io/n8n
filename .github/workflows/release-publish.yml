@@ -51,6 +51,8 @@ jobs:
     environment: npm
     permissions:
       id-token: write
+    outputs:
+      assistant-volume-input: ${{ steps.assistant-volume-input.outputs.artifact-id }}
     env:
       NPM_CONFIG_PROVENANCE: true
       RELEASE: ${{ needs.determine-version-info.outputs.version }} # Used by Vite build process
@@ -88,6 +90,22 @@ jobs:
           fi
           "$PNPM_HOME/pnpm" publish -r --publish-branch "$PUBLISH_BRANCH" --access public --tag "$PUBLISH_TAG" --no-git-checks
 
+      - name: Stage Assistant volume inputs
+        run: node packages/packaging/recipes/assistant/stage-input.mjs "$RUNNER_TEMP/assistant-volume-input"
+        continue-on-error: true
+        id: stage-assistant-volume
+
+      - name: Retain Assistant volume inputs
+        if: steps.stage-assistant-volume.outcome == 'success'
+        id: assistant-volume-input
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: assistant-volume-input-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/assistant-volume-input
+          include-hidden-files: true
+          if-no-files-found: error
+
   publish-to-docker-hub:
     name: Publish to DockerHub
     needs: [determine-version-info]
@@ -107,6 +125,17 @@ jobs:
       n8n_version: ${{ needs.determine-version-info.outputs.version }}
     secrets: inherit
 
+  build-assistant-volume:
+    name: Build Assistant volume
+    needs: [determine-version-info, publish-to-npm]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-build-volume-reusable.yml
+    with:
+      recipe: assistant
+      version: ${{ needs.determine-version-info.outputs.version }}
+      input-artifact: ${{ needs.publish-to-npm.outputs.assistant-volume-input }}
+
   create-github-release:
     name: Create GitHub Release
     needs: [determine-version-info, publish-to-npm, publish-to-docker-hub]
@@ -119,6 +148,18 @@ jobs:
       commit: ${{ github.event.pull_request.base.ref }}
       is_experimental: ${{ needs.determine-version-info.outputs.release_type == 'rc' }}
     secrets: inherit
+
+  upload-assistant-volume:
+    name: Attach Assistant volume to release
+    needs: [determine-version-info, create-github-release, build-assistant-volume]
+    permissions:
+      attestations: write
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/release-upload-volume-reusable.yml
+    with:
+      tag: n8n@${{ needs.determine-version-info.outputs.version }}
+      artifact: ${{ needs.build-assistant-volume.outputs.artifact }}
 
   move-track-tag:
     name: Move track tag
