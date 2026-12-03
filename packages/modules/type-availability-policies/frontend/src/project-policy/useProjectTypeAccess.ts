@@ -4,6 +4,7 @@ import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed, onMounted } from 'vue';
 
 import { useProjectPolicyStore } from './project-policy.store';
+import { PROJECT_ACCESS_OPTIONS } from '../policy-access/accessOptions';
 import type { TypeAccessRow } from '../policy-access/typeAccessTable.types';
 import { useTypeAccessChanges } from '../policy-access/useTypeAccessChanges';
 import { accessOptionsOf, isLockedByInstance, projectChangeOf, setByOf } from './typeAccessSetBy';
@@ -13,7 +14,7 @@ import type { RestrictedTypeKind, TypeAccessSetBy } from '../type-availability-p
 type ProjectTypeAccessRow = TypeAccessRow & { setBy: TypeAccessSetBy; blockedAllow: boolean };
 
 // Only the instance can leave a type to projects.
-const PROJECT_ACTIONS: readonly PolicyAction[] = ['allow', 'deny'];
+const PROJECT_ACTIONS = PROJECT_ACCESS_OPTIONS.map(({ access }) => access);
 
 const BULK_SAVED_KEY: Record<NonDelegatingPolicyAction, Record<RestrictedTypeKind, BaseTextKey>> = {
 	allow: {
