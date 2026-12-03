@@ -340,14 +340,17 @@ leaves out two kinds of type:
 `GET /projects/:projectId/node-type-policies/project/access` and
 `GET /projects/:projectId/credential-type-policies/project/access` return, for every listed type,
 the composed verdict (`allow` or `deny`), the scope that decides it, the matched rule,
-`optInAvailable` and `blockedAllow`. They also return `instanceVersion` and `projectVersion`. The
-project policy page uses them for its "Set by" column, and sends `projectVersion` back with a write.
+`optInAvailable`, `blockedAllow` and `instanceAccess`. They also return `instanceVersion` and
+`projectVersion`. The project policy page uses them for its "Set by" column, and sends
+`projectVersion` back with a write.
 
 - `blockedAllow` is `true` when the instance denies the type and the first project rule that
   matches it is an `allow`. That rule cannot apply to this type. The flag works for every
   selector, and it is set for each type, so a project `allow` rule that the instance cuts in part
   sets it for the denied types only. The `blockedByInstance` warning is for each rule, and only for
   a rule that the instance cuts in full.
+- `instanceAccess` is the verdict of the instance policy alone. It shows that a type is delegated
+  after the project allows it, when `optInAvailable` is already `false`.
 
 - The routes read both scopes through `getEffectivePolicy`, not the snapshot, for the reason given
   for the instance access route.

@@ -120,6 +120,7 @@ const type = (
 	matchedRuleId: scope === 'project' && access === 'deny' ? 'deny-slack' : null,
 	optInAvailable: false,
 	blockedAllow,
+	instanceAccess: access === 'deny' && scope === 'instance' ? 'deny' : 'allow',
 });
 
 const access = (projectVersion: number, types: ProjectTypeAccess[]): ProjectTypeAccessResponse => ({
@@ -302,7 +303,7 @@ describe('ProjectPolicyView', () => {
 		expect(await findByText('Security Engineering policy')).toBeInTheDocument();
 		expect(
 			await findByText(
-				'Starts from the instance policy. Restrict nodes and credentials for this project.',
+				'Starts from the instance policy. Restrict nodes and credentials for this project, or allow the ones left for projects to decide.',
 			),
 		).toBeInTheDocument();
 	});
@@ -1061,6 +1062,7 @@ describe('ProjectPolicyView', () => {
 					'All (3)',
 					'Allowed (2)',
 					'Restricted (1)',
+					'Restricted by default (0)',
 					'Set by this project (0)',
 					'Locked by instance (1)',
 				]),
@@ -1189,6 +1191,7 @@ describe('ProjectPolicyView', () => {
 					'All (2)',
 					'Allowed (1)',
 					'Restricted (1)',
+					'Restricted by default (0)',
 					'Set by this project (0)',
 					'Locked by instance (1)',
 				]),

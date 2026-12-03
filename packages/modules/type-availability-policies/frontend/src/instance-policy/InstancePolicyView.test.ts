@@ -176,7 +176,9 @@ describe('InstancePolicyView', () => {
 
 		expect(getByText('Global instance policy')).toBeInTheDocument();
 		expect(
-			getByText('Applies to every project. Projects can restrict it, not lift it.'),
+			getByText(
+				"Applies to every project. Projects can restrict more, but allow only what's set to Projects decide.",
+			),
 		).toBeInTheDocument();
 		expect(getByRole('radio', { checked: true })).toHaveTextContent('Nodes');
 	});

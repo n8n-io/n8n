@@ -6,13 +6,13 @@ import { computed, onMounted } from 'vue';
 import { useProjectPolicyStore } from './project-policy.store';
 import type { TypeAccessRow } from '../policy-access/typeAccessTable.types';
 import { useTypeAccessChanges } from '../policy-access/useTypeAccessChanges';
-import { isLockedByInstance, setByOf } from './typeAccessSetBy';
+import { accessOptionsOf, isLockedByInstance, projectChangeOf, setByOf } from './typeAccessSetBy';
 import { usePolicyAccess } from '../policy-access/usePolicyAccess';
 import type { RestrictedTypeKind, TypeAccessSetBy } from '../type-availability-policies.constants';
 
 type ProjectTypeAccessRow = TypeAccessRow & { setBy: TypeAccessSetBy; blockedAllow: boolean };
 
-// A project can only restrict more than the instance.
+// Only the instance can leave a type to projects.
 const PROJECT_ACTIONS: readonly PolicyAction[] = ['allow', 'deny'];
 
 const BULK_SAVED_KEY: Record<NonDelegatingPolicyAction, Record<RestrictedTypeKind, BaseTextKey>> = {
@@ -34,7 +34,9 @@ export function useProjectTypeAccess(kind: RestrictedTypeKind, projectName: () =
 	const i18n = useI18n();
 	const toast = useToast();
 	const store = useProjectPolicyStore();
-	const { loadAccess, setAccessMany } = usePolicyAccess(store, [kind]);
+	const { loadAccess, setAccess } = usePolicyAccess(store, [kind]);
+	const changeOf = (type: ProjectTypeAccess, access: PolicyAction) =>
+		projectChangeOf(type, access, store.policies[kind]?.rules);
 
 	function showBulkSaved(access: PolicyAction, count: number) {
 		if (access === 'delegate') return;
@@ -56,10 +58,17 @@ export function useProjectTypeAccess(kind: RestrictedTypeKind, projectName: () =
 		pending: store.pendingAccess[kind],
 		rowOf: (name) => rowOf(name),
 		actions: PROJECT_ACTIONS,
-		// Allowed removes the rule of the project: an `allow` rule would show the type as set by
-		// the project.
-		save: async (names, access) =>
-			await setAccessMany(kind, names, access === 'allow' ? 'inherit' : 'deny'),
+		// Each type gets its own change, so a bulk change of mixed types still saves in one write.
+		save: async (names, access) => {
+			const types = store.typeAccess[kind]?.types;
+			return await setAccess(
+				kind,
+				names.flatMap((name) => {
+					const type = types?.get(name);
+					return type ? [{ type: name, access: changeOf(type, access) }] : [];
+				}),
+			);
+		},
 		onBulkSaved: showBulkSaved,
 	});
 
@@ -70,8 +79,9 @@ export function useProjectTypeAccess(kind: RestrictedTypeKind, projectName: () =
 			access: pick?.access ?? type.access,
 			matchedRuleId: type.matchedRuleId,
 			editable: !isLockedByInstance(type),
+			options: accessOptionsOf(type),
 			checking: isChecking(type.name),
-			setBy: setByOf(type, pick?.access),
+			setBy: setByOf(type, pick && changeOf(type, pick.access)),
 			blockedAllow: type.blockedAllow,
 		};
 	};
