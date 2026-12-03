@@ -20,8 +20,6 @@ It checks three things:
 
 The checks of `node` and `nodeVersion` are skipped when the node's file is missing. The `nodeVersion` check is also skipped when the version is not a number literal in the description.
 
-This rule replaces `codex-node-name`, which is deprecated and stays available for configs that name it.
-
 ## Examples
 
 ### ❌ Incorrect
