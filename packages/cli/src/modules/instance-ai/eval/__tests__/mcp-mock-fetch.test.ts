@@ -14,19 +14,17 @@ vi.mock('@n8n/instance-ai', () => ({
 
 const logger = mock<Logger>();
 
-const toolsListJson = JSON.stringify({
-	tools: [
-		{
-			name: 'search_articles',
-			description: 'Search knowledge-base articles',
-			inputSchema: {
-				type: 'object',
-				properties: { query: { type: 'string' } },
-				required: ['query'],
-			},
-		},
-	],
-});
+const searchArticlesTool = {
+	name: 'search_articles',
+	description: 'Search knowledge-base articles',
+	inputSchema: {
+		type: 'object',
+		properties: { query: { type: 'string' } },
+		required: ['query'],
+	},
+};
+
+const toolsListJson = JSON.stringify({ tools: [searchArticlesTool] });
 
 function buildFetch(overrides: { onToolCall?: (call: McpMockToolCall) => void } = {}) {
 	return createMcpMockFetch({
@@ -247,8 +245,22 @@ describe('createMcpMockFetch', () => {
 	});
 
 	it('generates a repeated call again when another call ran in between', async () => {
+		const readWriteToolsJson = JSON.stringify({
+			tools: [
+				searchArticlesTool,
+				{
+					name: 'update_article',
+					description: 'Update a knowledge-base article',
+					inputSchema: {
+						type: 'object',
+						properties: { id: { type: 'string' }, body: { type: 'string' } },
+						required: ['id', 'body'],
+					},
+				},
+			],
+		});
 		extractText
-			.mockReturnValueOnce(toolsListJson)
+			.mockReturnValueOnce(readWriteToolsJson)
 			.mockReturnValue(JSON.stringify({ text: 'a result' }));
 		const fetchFn = buildFetch();
 		const url = 'https://mcp.acme-kb.example/mcp';
@@ -258,6 +270,9 @@ describe('createMcpMockFetch', () => {
 		await fetchFn(url, callRpc('search_articles', { query: 'export limit' }, 3));
 
 		expect(generate).toHaveBeenCalledTimes(4); // 1 list + 3 calls
+		const lastPrompt = generate.mock.calls.at(-1)?.[0] as string;
+		expect(lastPrompt).toContain('Simulate the MCP tool "search_articles"');
+		expect(lastPrompt).toContain('update_article');
 	});
 
 	it('keeps the latest calls in the context of the next call once the record is full', async () => {
