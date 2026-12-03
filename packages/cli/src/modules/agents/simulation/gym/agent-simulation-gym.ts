@@ -40,8 +40,16 @@ export interface AgentSimulationGymTenant {
 
 	/**
 	 * Answers one request for a vendor in this tenant, signed with a token the tenant minted.
-	 * `undefined` when the Gym does not simulate the host. `signal` aborts when the test run stops
-	 * or the call times out, so the Gym can drop the work.
+	 * `signal` aborts when the test run stops or the call times out, so the Gym can drop the work.
+	 *
+	 * The Gym signals each outcome that is not a served reply as follows:
+	 * - `undefined`: the Gym does not simulate the host.
+	 * - status 501: the Gym does not support the route yet.
+	 * - status 507: the tenant is full.
+	 * - status 413: the request is too large.
+	 *
+	 * Any other status is the simulated service's own reply. A rejected promise means the Gym
+	 * failed to answer.
 	 */
 	handle(
 		vendor: string,
