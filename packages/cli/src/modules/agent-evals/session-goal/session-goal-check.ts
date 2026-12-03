@@ -53,20 +53,21 @@ export async function checkSessionGoal(
 	session: AgentSessionDetail,
 	ctx: CheckerContext,
 ): Promise<SessionGoalResult> {
-	const transcript = buildSessionTranscript(session);
-	if (transcript === null) {
-		return {
-			status: 'completed',
-			goal: null,
-			verdict: 'inconclusive',
-			reason: NO_USER_INPUT_REASON,
-			usage: null,
-			latencyMs: 0,
-		};
-	}
-
 	const started = Date.now();
 	try {
+		// Inside the `try`: a session that cannot be read is an error result, not a throw.
+		const transcript = buildSessionTranscript(session);
+		if (transcript === null) {
+			return {
+				status: 'completed',
+				goal: null,
+				verdict: 'inconclusive',
+				reason: NO_USER_INPUT_REASON,
+				usage: null,
+				latencyMs: 0,
+			};
+		}
+
 		const model = await resolver.resolve(ctx);
 		// Lazy-loaded: `@n8n/agents` is heavy, and the check runs only when a caller asks for it.
 		const { Eval } = await import('@n8n/agents');

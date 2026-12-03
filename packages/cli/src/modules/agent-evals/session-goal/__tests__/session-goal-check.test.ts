@@ -11,13 +11,14 @@ import type { CheckerModelResolver } from '../checker-model-resolver';
 import { checkSessionGoal } from '../session-goal-check';
 
 // The check runs its prompt through an `Eval` judge handler. Stand in for `Eval`, so no model is called.
-const { llmMock } = vi.hoisted(() => ({ llmMock: vi.fn() }));
+const { llmMock, modelMock } = vi.hoisted(() => ({ llmMock: vi.fn(), modelMock: vi.fn() }));
 vi.mock('@n8n/agents', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@n8n/agents')>()),
 	Eval: class {
 		private handler?: (input: Record<string, unknown>) => Promise<unknown>;
 
-		model() {
+		model(config: unknown) {
+			modelMock(config);
 			return this;
 		}
 
@@ -89,6 +90,7 @@ describe('checkSessionGoal', () => {
 		});
 		expect(result.latencyMs).toBeGreaterThanOrEqual(0);
 		expect(resolver.resolve).toHaveBeenCalledWith(ctx);
+		expect(modelMock).toHaveBeenCalledWith('anthropic/claude-sonnet-4-5');
 	});
 
 	it('gives a null cost when the usage has none, and a null usage when the model gave none', async () => {
@@ -148,5 +150,14 @@ describe('checkSessionGoal', () => {
 		const prompt = String(llmMock.mock.calls[0][0]);
 		expect(prompt).toContain('User: Book a room for Friday');
 		expect(prompt).toContain('Assistant: Booked room 4.');
+	});
+
+	it('returns status error for a session that cannot be read, without throwing', async () => {
+		const malformed = turn({ userMessage: null, inputMessages: [{ content: undefined }] as never });
+
+		const result = await checkSessionGoal(deps, session([malformed]), ctx);
+
+		expect(result).toMatchObject({ status: 'error', verdict: null });
+		expect(logger.error).toHaveBeenCalled();
 	});
 });
