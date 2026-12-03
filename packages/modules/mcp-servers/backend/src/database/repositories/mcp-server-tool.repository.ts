@@ -1,4 +1,4 @@
-import type { McpServerToolDraftSource } from '@n8n/api-types';
+import type { McpServerToolDraftSource, McpServerToolInputSettings } from '@n8n/api-types';
 import {
 	BaseRepository,
 	isUniqueConstraintError,
@@ -6,10 +6,11 @@ import {
 	type OperationContext,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { ConflictError } from '@n8n/errors';
 import { DataSource } from '@n8n/typeorm';
+import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
 import { v7 as uuidv7 } from 'uuid';
 
+import { McpServerToolNameTakenError } from '../../errors/mcp-server-tool-name-taken.error';
 import { McpServerTool } from '../entities/mcp-server-tool.entity';
 
 class McpServerToolTable extends BaseRepository<McpServerTool> {
@@ -22,17 +23,29 @@ export type NewWorkflowTool = {
 	workflowId: string;
 	toolName: string;
 	description: string;
+	draftSource?: McpServerToolDraftSource;
+	toolData?: Record<string, unknown>;
 };
 
+export type McpServerToolFixtureRow = Partial<
+	Pick<
+		McpServerTool,
+		'id' | 'kind' | 'targetId' | 'description' | 'draftSource' | 'toolData' | 'position'
+	>
+> &
+	Pick<McpServerTool, 'serverId' | 'toolName'>;
+
 export type McpServerToolChanges = Partial<
-	Pick<McpServerTool, 'toolName' | 'description'> & { draftSource: McpServerToolDraftSource }
+	Pick<McpServerTool, 'toolName' | 'description'> & {
+		draftSource: McpServerToolDraftSource;
+		/** The settings of the trigger inputs of a workflow tool, by input name. */
+		toolData: { inputs: Record<string, McpServerToolInputSettings> };
+	}
 >;
 
 /** The unique index on the server and the tool name refused the write. */
 function toNameConflict(error: unknown): unknown {
-	return isUniqueConstraintError(error)
-		? new ConflictError('The server already has a tool with this name.')
-		: error;
+	return isUniqueConstraintError(error) ? new McpServerToolNameTakenError() : error;
 }
 
 @Service()
@@ -50,12 +63,37 @@ export class McpServerToolRepository {
 		});
 	}
 
+	/** The number of tools of each server. A server without tools is not in the map. */
+	async countByServers(
+		serverIds: string[],
+		ctx: OperationContext = {},
+	): Promise<Map<string, number>> {
+		if (serverIds.length === 0) return new Map();
+		const rows = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(McpServerTool, 'tool')
+			.select('tool.serverId', 'serverId')
+			.addSelect('COUNT(*)', 'count')
+			.where('tool.serverId IN (:...serverIds)', { serverIds })
+			.groupBy('tool.serverId')
+			.getRawMany<{ serverId: string; count: string | number }>();
+		return new Map(rows.map((row) => [row.serverId, Number(row.count)]));
+	}
+
 	async findInServer(
 		serverId: string,
 		toolId: string,
 		ctx: OperationContext = {},
 	): Promise<McpServerTool | null> {
 		return await this.table.managerFor(ctx).findOneBy(McpServerTool, { id: toolId, serverId });
+	}
+
+	async findByName(
+		serverId: string,
+		toolName: string,
+		ctx: OperationContext = {},
+	): Promise<McpServerTool | null> {
+		return await this.table.managerFor(ctx).findOneBy(McpServerTool, { serverId, toolName });
 	}
 
 	/** Appends the tools after the last position, with the default text. All or nothing. */
@@ -79,8 +117,8 @@ export class McpServerToolRepository {
 					targetId: tool.workflowId,
 					toolName: tool.toolName,
 					description: tool.description,
-					draftSource: 'defaults',
-					toolData: null,
+					draftSource: tool.draftSource ?? 'defaults',
+					toolData: tool.toolData ?? null,
 					position: start + index,
 				}),
 			);
@@ -109,6 +147,34 @@ export class McpServerToolRepository {
 		});
 	}
 
+	/**
+	 * Reads the tool again in the transaction of the write and writes the changes that `build`
+	 * returns for that row. Postgres locks the row, so a parallel edit cannot get lost.
+	 */
+	async updateInServerFromCurrent(
+		serverId: string,
+		toolId: string,
+		build: (current: McpServerTool) => McpServerToolChanges,
+		ctx: OperationContext = {},
+	): Promise<McpServerTool | null> {
+		return await this.table.runInTransaction(ctx, async (manager) => {
+			const current = await manager.findOne(McpServerTool, {
+				where: { id: toolId, serverId },
+				lock:
+					manager.connection.options.type === 'postgres'
+						? { mode: 'pessimistic_write' }
+						: undefined,
+			});
+			if (!current) return null;
+			try {
+				await manager.update(McpServerTool, { id: toolId, serverId }, build(current));
+			} catch (error) {
+				throw toNameConflict(error);
+			}
+			return await manager.findOneBy(McpServerTool, { id: toolId, serverId });
+		});
+	}
+
 	async deleteInServer(
 		serverId: string,
 		toolId: string,
@@ -116,5 +182,22 @@ export class McpServerToolRepository {
 	): Promise<boolean> {
 		const result = await this.table.managerFor(ctx).delete(McpServerTool, { id: toolId, serverId });
 		return (result.affected ?? 0) > 0;
+	}
+
+	/** Inserts a tool row with only the given columns, so database defaults apply. For test fixtures. */
+	async insertFixture(row: McpServerToolFixtureRow): Promise<McpServerTool> {
+		const id = row.id ?? uuidv7();
+		// `toolData` is a free-form JSON column, which QueryDeepPartialEntity cannot express.
+		await this.table.manager.insert(McpServerTool, {
+			kind: 'workflow',
+			...row,
+			id,
+		} as QueryDeepPartialEntity<McpServerTool>);
+		return await this.table.manager.findOneByOrFail(McpServerTool, { id });
+	}
+
+	/** Deletes every tool row. For test fixtures. */
+	async deleteAll(): Promise<void> {
+		await this.table.manager.delete(McpServerTool, {});
 	}
 }

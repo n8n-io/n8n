@@ -23,6 +23,9 @@ const props = withDefaults(
 defineSlots<{
 	default?: () => unknown;
 	extra?: () => unknown;
+	add?: () => unknown;
+	/** Renders after the add button, for empty-state suggestions. */
+	suggestions?: () => unknown;
 }>();
 
 const emit = defineEmits<{
@@ -42,7 +45,8 @@ const emit = defineEmits<{
 					<slot />
 				</div>
 
-				<template v-if="props.hideAdd" />
+				<slot v-if="$slots.add" name="add" />
+				<template v-else-if="props.hideAdd" />
 				<N8nTooltip
 					v-else-if="props.itemCount > 0"
 					as-child
@@ -79,6 +83,8 @@ const emit = defineEmits<{
 					</template>
 					{{ props.addLabel }}
 				</N8nButton>
+
+				<slot v-if="$slots.suggestions" name="suggestions" />
 			</div>
 
 			<div v-if="$slots.extra" :class="$style.extra" :inert="props.disabled || undefined">

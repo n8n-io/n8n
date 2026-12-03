@@ -87,6 +87,7 @@ const chips = computed<string[]>(() => {
 </template>
 
 <style module lang="scss">
+@use '@n8n/design-system/css/mixins/focus';
 @use '@n8n/design-system/css/mixins/motion';
 
 /* The hero sits in the middle of the free space. The starters stay by the composer. */
@@ -191,10 +192,7 @@ const chips = computed<string[]>(() => {
 		background: var(--background--active);
 	}
 
-	&:focus-visible {
-		outline: var(--focus--border-width) solid var(--focus--border-color);
-		outline-offset: var(--spacing--5xs);
-	}
+	@include focus.focus-visible-ring-offset;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -402,12 +402,12 @@ overrides:
   '@browserbasehq/stagehand': npm:empty-npm-package@1.0.0
   sharp: npm:empty-npm-package@1.0.0
   ast-types: 0.16.1
+  'lib0@<0.2.119': 0.2.120
   baseline-browser-mapping: ^2.11.0
   '@azure/identity': 4.13.0
   '@azure/msal-node@5.0.0-beta.0 - 7.0': 7.1.0
   '@lezer/common': ^1.2.0
   '@mistralai/mistralai': ^2.2.1
-  '@n8n/typeorm>@sentry/node': catalog:sentry
   'mssql@12.7.0>tedious': 20.0.5
   '@opentelemetry/api': 'catalog:'
   '@opentelemetry/core': 2.10.0

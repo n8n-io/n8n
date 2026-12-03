@@ -1,6 +1,6 @@
 import {
+	AgentTestRunCommitRequestDto,
 	AgentTestRunResetDto,
-	agentTestRunCommitRequestSchema,
 	type AgentTestRunCommitResponse,
 	type AgentTestRunResetResponse,
 	type AgentTestRunToolsResponse,
@@ -9,7 +9,6 @@ import { Logger } from '@n8n/backend-common';
 import { Publisher } from '@n8n/backend-services';
 import type { AuthenticatedRequest } from '@n8n/db';
 import { Body, Get, Param, Post, ProjectScope, RestController } from '@n8n/decorators';
-import { BadRequestError } from '@n8n/errors';
 import type { Response } from 'express';
 
 import { HeldActionCommitService } from './simulation/held-action-commit.service';
@@ -40,7 +39,10 @@ export class AgentTestRunController {
 		return { tools: await this.simulationSessions.describeTools(agentId, projectId) };
 	}
 
-	/** Replays held write actions from a test run once against the agent's real tools. */
+	/**
+	 * Replays held write actions from a test run once against the agent's real tools.
+	 * The controller registry validates the body against the DTO and answers 400 when it is invalid.
+	 */
 	@Post('/:agentId/test-run/commit')
 	@ProjectScope('agent:execute')
 	async commitHeldActions(
@@ -48,20 +50,16 @@ export class AgentTestRunController {
 		_res: Response,
 		@Param('projectId') projectId: string,
 		@Param('agentId') agentId: string,
-		@Body payload: unknown,
+		@Body payload: AgentTestRunCommitRequestDto,
 	): Promise<AgentTestRunCommitResponse> {
 		await this.flagGate.assertEnabled(req.user);
-		const parsed = agentTestRunCommitRequestSchema.safeParse(payload);
-		if (!parsed.success) {
-			throw new BadRequestError(
-				parsed.error.issues[0]?.message ?? 'Invalid commit held actions request.',
-			);
-		}
 		return await this.heldActionCommit.commitHeldActions({
 			agentId,
 			projectId,
 			user: req.user,
-			...parsed.data,
+			testChatId: payload.testChatId,
+			executionId: payload.executionId,
+			actionIds: payload.actionIds,
 		});
 	}
 

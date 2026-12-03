@@ -1,5 +1,7 @@
 export { appsFeedbackFormUrl } from './appsFeedbackFormUrl';
 export { createAppAssistantHandoff } from './createAppAssistantHandoff';
+export { createMcpServerAssistantHandoff } from './createMcpServerAssistantHandoff';
+export { createSampleSubworkflow } from './createSampleSubworkflow';
 export { createSelfHealingChatHandoff } from './createSelfHealingChatHandoff';
 export { customMcpServersEnabled } from './customMcpServersEnabled';
 export { environmentsSettings } from './environmentsSettings';
@@ -16,4 +18,5 @@ export { projectPermissions } from './projectPermissions';
 export { resourceEditors } from './resourceEditors';
 export { tagNames } from './tagNames';
 export { typeDescriptions } from './typeDescriptions';
+export { workflowDocument } from './workflowDocument';
 export { workflowMcpAccessSync } from './workflowMcpAccessSync';

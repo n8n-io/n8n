@@ -107,6 +107,7 @@ function toolArgs(tool: AiActivityToolItem<TTool>): Record<string, unknown> | un
 						:loading="tool.loading"
 						:error="tool.error"
 						:error-icon="tool.errorIcon"
+						:error-icon-color="tool.errorIconColor"
 						:hide-error-callout="tool.hideErrorCallout"
 						:has-content="tool.hasContent ?? hasToolBody(tool)"
 						data-test-id="ai-activity-tool"

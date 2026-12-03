@@ -367,8 +367,8 @@ defineExpose({ clearBudgetStops });
 				@new-session="emit('new-session')"
 				@first-user-message="emit('first-user-message', $event)"
 			>
-				<template v-if="$slots['empty-state']" #empty-state>
-					<slot name="empty-state" />
+				<template v-if="$slots['empty-state']" #empty-state="emptyStateProps">
+					<slot name="empty-state" v-bind="emptyStateProps" />
 				</template>
 				<template v-if="$slots['after-reply']" #after-reply="replyProps">
 					<slot name="after-reply" v-bind="replyProps" />

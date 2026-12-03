@@ -18,10 +18,13 @@ import type {
 import type { ToolOpenTarget, ToolPickerMode } from './AgentCapabilitiesSection.types';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useIsCollectionsEnabled } from '@/features/shared/knowledge/useIsCollectionsEnabled';
+import { useAgentApprovalDestinationsEnabled } from '@/features/agents/composables/useAgentApprovalDestinationsEnabled';
+import { hitlConfigurationUpdates } from '../utils/hitlConfiguration';
+import type { AgentHitlContext } from './agent-hitl.types';
 import { useTypeAvailability } from '@n8n/frontend-module-type-availability-policies';
 import AgentSessionsListView from '../views/AgentSessionsListView.vue';
 import AgentAdvancedPanel from './AgentAdvancedPanel.vue';
-import AgentBudgetPanel from './AgentBudgetPanel.vue';
+import AgentHitlPanel from './AgentHitlPanel.vue';
 import AgentCapabilitiesSection from './AgentCapabilitiesSection.vue';
 import AgentTriggersSection from './AgentTriggersSection.vue';
 import { provideAgentPersonalisation } from '../channels/agentPersonalisation';
@@ -33,6 +36,7 @@ import AgentMemoryEntriesPanel from './AgentMemoryEntriesPanel.vue';
 import AgentVectorStoresPanel from './AgentVectorStoresPanel.vue';
 import AgentMcpPanel from './AgentMcpPanel.vue';
 import AgentMemoryPanel from './AgentMemoryPanel.vue';
+import AgentGuardrailsSection from './AgentGuardrailsSection.vue';
 import AgentSubAgentsPanel from './AgentSubAgentsPanel.vue';
 import AgentBuilderTabPanel from './AgentBuilderTabPanel.vue';
 import AgentPanel from './AgentPanel.vue';
@@ -42,8 +46,8 @@ import AgentSetupTasks from './AgentSetupTasks/AgentSetupTasks.vue';
 import AgentSkillsSection from './AgentSkillsSection.vue';
 
 const props = defineProps<{
-	activeMainTab: AgentBuilderMainTab;
-	mainTabOptions: Array<{ label: string; value: AgentBuilderMainTab }>;
+	activeMainTab: AgentBuilderMainTab['value'];
+	mainTabOptions: AgentBuilderMainTab[];
 	localConfig: AgentJsonConfig | null;
 	agent: AgentResource | null;
 	projectId: string;
@@ -92,7 +96,16 @@ const showCollectionsPanel = computed(
 	() => isCollectionsEnabled.value && !props.agentUnsaved && !isMemoryViewAll.value,
 );
 
+watch(
+	() => !!props.localConfig?.vectorStores?.length,
+	(configured) => {
+		if (configured) isKnowledgeAdvancedExpanded.value = true;
+	},
+	{ immediate: true },
+);
+
 const settingsStore = useSettingsStore();
+const approvalDestinationsEnabled = useAgentApprovalDestinationsEnabled();
 const isMcpAvailable = computed(
 	() => settingsStore.isModuleActive('mcp') && !!settingsStore.moduleSettings.mcp?.mcpAccessEnabled,
 );
@@ -108,7 +121,7 @@ watch(
 useTypeAvailability(() => props.projectId);
 
 const emit = defineEmits<{
-	'update:activeMainTab': [tab: AgentBuilderMainTab];
+	'update:activeMainTab': [tab: AgentBuilderMainTab['value']];
 	'update:config': [updates: Partial<AgentJsonConfig>, meta?: { source: 'auto' }];
 	/** A budget settings modal saved — the view clears matching budget stops once the save persists. */
 	'update:budget-config': [updates: Partial<AgentJsonConfig>];
@@ -143,6 +156,29 @@ const i18n = useI18n();
 const agentTelemetry = useAgentTelemetry();
 const testButtonPrimaryColorExperiment = useTestButtonPrimaryColorExperiment();
 
+/**
+ * Write access to the agent's human-review configurations for the guardrail
+ * modal, so an empty approval picker can add a reviewer. Mirrors the context
+ * the Human-review panel builds for itself.
+ */
+const guardrailApprovalContext: AgentHitlContext = {
+	get agentId() {
+		return props.agentUnsaved ? undefined : props.agentId;
+	},
+	get isPublished() {
+		return Boolean(props.agent?.activeVersionId);
+	},
+	getConfig: () => props.localConfig,
+	getCustomToolName: (id) =>
+		props.agent?.tools && Object.hasOwn(props.agent.tools, id)
+			? props.agent.tools[id]?.descriptor.name
+			: undefined,
+	saveConfiguration: (configuration) => {
+		emit('update:config', hitlConfigurationUpdates(props.localConfig, configuration));
+	},
+	ensureAgentPersisted: () => props.ensureAgentPersisted?.() ?? Promise.resolve(),
+};
+
 // AGENT-1437 scopes the treatment to the standalone agent page. The same
 // component also renders inside the Assistant artifact builder, which must
 // keep the existing outlined button.
@@ -154,7 +190,7 @@ const isTriggerRedesignEnabled = useAgentTriggerRedesignFlag();
 const agentInfoPanel = ref<InstanceType<typeof AgentInfoPanel>>();
 const agentTriggersSection = ref<InstanceType<typeof AgentTriggersSection>>();
 
-function onMainTabSelect(tab: AgentBuilderMainTab) {
+function onMainTabSelect(tab: AgentBuilderMainTab['value']) {
 	if (tab !== 'evals') {
 		agentTelemetry.trackClickedAgentsTab({
 			agentId: props.agentId,
@@ -301,6 +337,7 @@ defineExpose({ onSetupTaskAction });
 							:connected-triggers="connectedTriggers"
 							:disabled="childrenDisabled"
 							:agent-id="agentId"
+							:agent-name="localConfig?.name"
 							:project-id="projectId"
 							:is-published="Boolean(agent?.activeVersionId)"
 							:is-runnable="props.agent?.isRunnable === true"
@@ -375,6 +412,39 @@ defineExpose({ onSetupTaskAction });
 							@update:config="emit('update:config', $event)"
 							@remove-tool="emit('remove-tool', $event)"
 						/>
+					</AgentPanel>
+
+					<AgentPanel
+						:header="i18n.baseText('agents.builder.guardrails.title')"
+						header-visibility="visually-hidden"
+						data-testid="agent-guardrails-panel"
+					>
+						<AgentGuardrailsSection
+							:config="localConfig"
+							:tools="localConfig?.tools ?? []"
+							:project-id="projectId"
+							:agent-id="agentId"
+							:disabled="childrenDisabled"
+							:validation-issues="configValidationIssues ?? []"
+							:approval-context="approvalDestinationsEnabled ? guardrailApprovalContext : undefined"
+							@update:config="emit('update:config', $event)"
+							@update:budget-config="emit('update:budget-config', $event)"
+						>
+							<template v-if="approvalDestinationsEnabled" #approval>
+								<AgentHitlPanel
+									:agent-id="agentId"
+									:agent-unsaved="agentUnsaved"
+									:is-published="Boolean(agent?.activeVersionId)"
+									:ensure-agent-persisted="ensureAgentPersisted"
+									:config="localConfig"
+									:custom-tools="agent?.tools"
+									:project-id="projectId"
+									:disabled="childrenDisabled"
+									@agent-changed="emit('agent-changed')"
+									@update:config="emit('update:config', $event)"
+								/>
+							</template>
+						</AgentGuardrailsSection>
 					</AgentPanel>
 
 					<AgentMemoryPanel
@@ -480,13 +550,6 @@ defineExpose({ onSetupTaskAction });
 					data-testid="agent-settings-tab-content"
 				>
 					<div :class="$style.settingsCards">
-						<AgentBudgetPanel
-							:config="localConfig"
-							:project-id="projectId"
-							:agent-id="agentId"
-							:disabled="childrenDisabled"
-							@update:config="emit('update:budget-config', $event)"
-						/>
 						<AgentSubAgentsPanel
 							:config="localConfig"
 							:disabled="childrenDisabled"
