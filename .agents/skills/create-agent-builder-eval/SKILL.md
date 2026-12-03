@@ -138,7 +138,12 @@ mode too, in the same message as the autonomy question.
 For Agent cases, recommend
 [Instance AI capabilities — agents](https://lang-tracer.n8n-maintenance.workers.dev/suites/10)
 (slug `agents`). Offer `baseline` as well: the Instance AI (INS) team monitors
-it and it runs nightly. Get the full list from `list_suites`. Use the suite the
+it and it runs nightly. Always list
+[Agents — runtime](https://lang-tracer.n8n-maintenance.workers.dev/suites/135)
+as an option too, and say that it is for runtime cases. If the driver picks
+it, stop and follow
+[create-agent-runtime-eval](../create-agent-runtime-eval/SKILL.md): this skill
+does not write runtime cases. Get the full list from `list_suites`. Use the suite the
 driver picks in every push command, in place of `agents` in the examples below.
 Keep the `agents` dataset and the `data/agents/` directory. They do not depend
 on the suite.
