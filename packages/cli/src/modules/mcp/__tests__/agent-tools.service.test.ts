@@ -58,6 +58,7 @@ import { AgentModelCatalogService } from '@/modules/agents/agent-model-catalog.s
 import { AgentModificationTelemetryService } from '@/modules/agents/agent-modification-telemetry.service';
 import { AgentPublishService } from '@/modules/agents/agent-publish.service';
 import { AgentSaveCompletionService } from '@/modules/agents/agent-save-completion.service';
+import type { AgentSkillVersionTelemetryService } from '@/modules/agents/agent-skill-version-telemetry.service';
 import { AgentRuntimeCacheService } from '@/modules/agents/agent-runtime-cache.service';
 import type { AgentSetupCompletionService } from '@/modules/agents/agent-setup-completion.service';
 import { AgentSkillsService } from '@/modules/agents/agent-skills.service';
@@ -271,10 +272,12 @@ describe('McpAgentToolsService', () => {
 		agentsService.findByIdForUser.mockResolvedValue(agent);
 
 		const agentUpdateBroadcaster = mock<AgentUpdateBroadcaster>();
+		const skillVersionTelemetry = mock<AgentSkillVersionTelemetryService>();
 		const saveCompletion = new AgentSaveCompletionService(
 			mock<EventService>(),
 			agentUpdateBroadcaster,
 			modificationTelemetry,
+			skillVersionTelemetry,
 		);
 		const transactionRunner = mock<TransactionRunner>();
 		transactionRunner.run.mockImplementation(async (ctx, fn) => await fn(ctx));
@@ -309,6 +312,7 @@ describe('McpAgentToolsService', () => {
 			agentSkillRefs,
 			mock<ChatIntegrationRegistry>(),
 			mock<AgentDefinitionService>(),
+			skillVersionTelemetry,
 		);
 		agentCustomToolsService.buildCustomTool.mockImplementation(
 			async (agentId, projectId, code, descriptor, context, options) =>
@@ -365,6 +369,15 @@ describe('McpAgentToolsService', () => {
 
 		it('matches AGENT_TOOLS in the scope map (drift guard)', () => {
 			expect(new Set(tools.keys())).toEqual(new Set(AGENT_TOOLS));
+		});
+
+		it('tells the client how to find and attach an existing skill', async () => {
+			const result = await callTool('get_agent_builder_reference', {});
+			const { guide } = result.structuredContent as { guide: string };
+
+			expect(guide).toContain('search_n8n_skills');
+			expect(TOOLS_BY_SCOPE['skill:read']).toContain('search_n8n_skills');
+			expect(guide).toContain('## Reuse existing skills');
 		});
 
 		const registerFiltered = (allowedToolNames?: Set<string>) => {

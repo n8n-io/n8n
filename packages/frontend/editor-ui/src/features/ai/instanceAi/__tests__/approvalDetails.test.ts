@@ -109,6 +109,27 @@ describe('approval details', () => {
 		});
 	});
 
+	describe('custom MCP servers', () => {
+		it('names the server when the Assistant asks to delete it', () => {
+			expect(
+				formatApprovalTitle({
+					toolName: 'custom-mcp-servers',
+					args: { action: 'delete', serverId: 'server-1' },
+					resourceName: 'Marketing Tools',
+				}),
+			).toBe('Assistant wants to delete the MCP server Marketing Tools');
+		});
+
+		it('asks to add tools when no server name is known', () => {
+			expect(
+				formatApprovalTitle({
+					toolName: 'custom-mcp-servers',
+					args: { action: 'add-tools', serverId: 'server-1' },
+				}),
+			).toBe('Allow n8n Assistant to add tools?');
+		});
+	});
+
 	describe('data table changes', () => {
 		const addEmail = { action: 'add-column', column: 'email', columnType: 'string' } as const;
 		const renameNote = { action: 'rename-column', column: 'note', newName: 'comment' } as const;
@@ -473,6 +494,14 @@ describe('approval details', () => {
 		[{ action: 'update-version', version: 'v1' }, 'Update version v1 — set metadata'],
 		[{ action: 'run-workflow' }, 'Run this workflow live'],
 		[{ action: 'run-workflow', summary: 'Send   alert' }, 'Send alert'],
+		[
+			{ action: 'run-workflow', files: ['a.png'] },
+			'Run this workflow live\n\nThe run gets these files: a.png',
+		],
+		[
+			{ action: 'run-workflow', files: ['a.png', 'b.pdf'], moreFiles: 3 },
+			'Run this workflow live\n\nThe run gets these files: a.png, b.pdf, 3 more files',
+		],
 		[{ action: 'edit-workflow', summary: 'Add   alert' }, 'Add alert'],
 		[
 			{ action: 'publish-workflow', selectedVersion: false, supportingCount: 0 },

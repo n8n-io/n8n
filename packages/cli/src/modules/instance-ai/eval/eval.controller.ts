@@ -275,6 +275,7 @@ export class InstanceAiEvalController {
 			dataTableIds: seed.dataTableIds,
 			agentIds: seed.agentIds,
 			folderIds: seed.folderIds,
+			knowledgeFileCount: seed.knowledgeFileCount,
 		};
 	}
 

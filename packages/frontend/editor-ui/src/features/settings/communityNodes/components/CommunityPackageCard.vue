@@ -20,10 +20,10 @@ import {
 	N8nBadge,
 	N8nButton,
 	N8nIcon,
-	N8nLoading,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 interface Props {
 	communityPackage?: PublicInstalledPackage | null;
 	loading?: boolean;

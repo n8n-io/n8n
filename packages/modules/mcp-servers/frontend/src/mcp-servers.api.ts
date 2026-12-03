@@ -1,13 +1,26 @@
 import type {
+	AddMcpServerAgentToolDto,
+	AddMcpServerNodeToolDto,
 	CreateMcpServerDto,
+	DraftMcpServerAgentToolDto,
+	McpServerBlockResponse,
+	McpServerConnectionsResponse,
 	McpServerDetailResponse,
+	McpServerListItem,
 	McpServerResponse,
+	McpServerShare,
+	McpServerSharePublic,
 	McpServerSlugAvailability,
+	McpServerAgentToolCandidate,
 	McpServerToolCandidate,
+	McpServerToolDetailResponse,
 	McpServerToolDraftField,
 	McpServerToolDraftResponse,
+	McpServerToolDraftSource,
 	McpServerToolResponse,
+	McpServerWorkflowToolDraftResponse,
 	UpdateMcpServerDto,
+	UpdateMcpServerNodeToolDto,
 	UpdateMcpServerToolDto,
 } from '@n8n/api-types';
 import { makeRestApiRequest, type IRestApiContext } from '@n8n/rest-api-client';
@@ -19,7 +32,7 @@ const serverPath = (projectId: string, serverId: string) =>
 export async function listMcpServers(
 	context: IRestApiContext,
 	projectId?: string,
-): Promise<McpServerResponse[]> {
+): Promise<McpServerListItem[]> {
 	const endpoint = projectId ? `/projects/${projectId}/mcp-servers` : '/mcp-servers';
 	return await makeRestApiRequest(context, 'GET', endpoint);
 }
@@ -92,10 +105,123 @@ export async function addWorkflowTools(
 	projectId: string,
 	serverId: string,
 	workflowIds: string[],
+	custom?: {
+		toolName?: string;
+		description?: string;
+		draftSource?: McpServerToolDraftSource;
+		inputDescriptions?: Record<string, string>;
+	},
 ): Promise<McpServerToolResponse[]> {
 	return await makeRestApiRequest(context, 'POST', `${serverPath(projectId, serverId)}/tools`, {
 		workflowIds,
+		...(custom?.toolName !== undefined ? { toolName: custom.toolName } : {}),
+		...(custom?.description !== undefined ? { description: custom.description } : {}),
+		...(custom?.draftSource !== undefined ? { draftSource: custom.draftSource } : {}),
+		...(custom?.inputDescriptions !== undefined
+			? { inputDescriptions: custom.inputDescriptions }
+			: {}),
 	});
+}
+
+/** Drafts the name, description, and input descriptions for a workflow in the add step. */
+export async function draftWorkflowTool(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	body: {
+		workflowId: string;
+		field?: Exclude<McpServerToolDraftField, 'inputDescription'>;
+		current?: { toolName: string; description: string };
+	},
+): Promise<McpServerWorkflowToolDraftResponse> {
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`${serverPath(projectId, serverId)}/tool-draft`,
+		body,
+	);
+}
+
+export async function listAgentToolCandidates(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+): Promise<McpServerAgentToolCandidate[]> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`${serverPath(projectId, serverId)}/agent-candidates`,
+	);
+}
+
+export async function addAgentTool(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	body: AddMcpServerAgentToolDto,
+): Promise<McpServerToolResponse> {
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`${serverPath(projectId, serverId)}/agent-tools`,
+		body,
+	);
+}
+
+export async function addNodeTool(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	body: AddMcpServerNodeToolDto,
+): Promise<McpServerToolResponse> {
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`${serverPath(projectId, serverId)}/node-tools`,
+		body,
+	);
+}
+
+export async function updateNodeTool(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	toolId: string,
+	body: UpdateMcpServerNodeToolDto,
+): Promise<McpServerToolResponse> {
+	return await makeRestApiRequest(
+		context,
+		'PUT',
+		`${serverPath(projectId, serverId)}/node-tools/${toolId}`,
+		body,
+	);
+}
+
+export async function draftAgentTool(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	body: DraftMcpServerAgentToolDto,
+): Promise<McpServerWorkflowToolDraftResponse> {
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`${serverPath(projectId, serverId)}/agent-tool-draft`,
+		body,
+	);
+}
+
+export async function getToolDetail(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	toolId: string,
+): Promise<McpServerToolDetailResponse> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`${serverPath(projectId, serverId)}/tools/${toolId}`,
+	);
 }
 
 export async function updateTool(
@@ -122,18 +248,94 @@ export async function removeTool(
 	await makeRestApiRequest(context, 'DELETE', `${serverPath(projectId, serverId)}/tools/${toolId}`);
 }
 
-/** One model call. Without `field`, the draft writes both fields, as after an add. */
+/**
+ * One model call. Without `field`, the draft writes the name, the description, and the input
+ * descriptions, as after an add. `field: 'inputDescription'` needs `options.inputName`.
+ */
 export async function draftTool(
 	context: IRestApiContext,
 	projectId: string,
 	serverId: string,
 	toolId: string,
 	field?: McpServerToolDraftField,
+	options?: { persist?: boolean; inputName?: string },
 ): Promise<McpServerToolDraftResponse> {
 	return await makeRestApiRequest(
 		context,
 		'POST',
 		`${serverPath(projectId, serverId)}/tools/${toolId}/draft`,
-		field ? { field } : {},
+		{
+			...(field ? { field } : {}),
+			...(options?.inputName !== undefined ? { inputName: options.inputName } : {}),
+			...(options?.persist === false ? { persist: false } : {}),
+		},
+	);
+}
+
+/** The share page for a signed-in person. The tools come only when the person can connect. */
+export async function getMcpServerShare(
+	context: IRestApiContext,
+	slug: string,
+): Promise<McpServerShare> {
+	return await makeRestApiRequest(context, 'GET', `/mcp-servers/share/${encodeURIComponent(slug)}`);
+}
+
+/** The share page with no sign-in. It never has the description or the tools. */
+export async function getMcpServerPublicShare(
+	context: IRestApiContext,
+	slug: string,
+): Promise<McpServerSharePublic> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`/mcp-servers/share/${encodeURIComponent(slug)}/public`,
+	);
+}
+
+/** Each person and client that connected, and the blocked people. */
+export async function listMcpServerConnections(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+): Promise<McpServerConnectionsResponse> {
+	return await makeRestApiRequest(context, 'GET', `${serverPath(projectId, serverId)}/connections`);
+}
+
+/** All clients of the person lose access at once. */
+export async function blockMcpServerUser(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	userId: string,
+): Promise<McpServerBlockResponse> {
+	return await makeRestApiRequest(context, 'POST', `${serverPath(projectId, serverId)}/blocks`, {
+		userId,
+	});
+}
+
+export async function restoreMcpServerUser(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	userId: string,
+): Promise<void> {
+	await makeRestApiRequest(
+		context,
+		'DELETE',
+		`${serverPath(projectId, serverId)}/blocks/${userId}`,
+	);
+}
+
+/** Only for a blocked person: deletes their connections and ends the block. */
+export async function removeMcpServerUser(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	userId: string,
+): Promise<void> {
+	await makeRestApiRequest(
+		context,
+		'DELETE',
+		`${serverPath(projectId, serverId)}/connections/${userId}`,
 	);
 }

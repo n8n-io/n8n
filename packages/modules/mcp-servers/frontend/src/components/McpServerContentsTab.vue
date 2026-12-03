@@ -1,37 +1,65 @@
 <script setup lang="ts">
 import type {
+	McpServerAgentToolCandidate,
 	McpServerDetailResponse,
+	McpServerResponse,
 	McpServerToolCandidate,
+	McpServerToolDetailResponse,
 	McpServerToolDraftField,
 	McpServerToolResponse,
 	UpdateMcpServerToolDto,
 } from '@n8n/api-types';
+import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nButton, N8nLoading, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nText } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
+import { AGENT_BUILDER_VIEW } from '@n8n/frontend-constants/agents';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { computed, h, onMounted, ref, useCssModule } from 'vue';
+import { generateNanoId } from '@n8n/utils/generate-nano-id';
+import { computed, h, onBeforeUnmount, onMounted, ref, useCssModule, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import {
-	addWorkflowTools,
 	draftTool,
 	getMcpServer,
+	getToolDetail,
+	listAgentToolCandidates,
 	listToolCandidates,
 	removeTool,
+	updateMcpServer,
 	updateTool,
 } from '../mcp-servers.api';
 import { getMcpServerPermissions } from '../mcp-servers.permissions';
-import McpServerToolRow from './McpServerToolRow.vue';
-import McpWorkflowPickerDialog from './McpWorkflowPickerDialog.vue';
+import { brokenReasonText } from '../utils/tool-broken-reason';
+import { CAPABILITY_ROW_ORDER, orderCapabilityRows, type CapabilityRowKind } from './capabilities';
+import McpAgentAddModal from './McpAgentAddModal.vue';
+import McpNodeToolModal from './McpNodeToolModal.vue';
+import McpServerChipRow from './McpServerChipRow.vue';
+import McpServerDescriptionPanel from './McpServerDescriptionPanel.vue';
+import McpServerPanel from './McpServerPanel.vue';
+import McpServerToolChip from './McpServerToolChip.vue';
+import McpServerToolDialog from './McpServerToolDialog.vue';
+import McpWorkflowAddModal from './McpWorkflowAddModal.vue';
 
-/** The drafts after an add run at most this many at a time, so a save does not wait behind them. */
-const DRAFT_CONCURRENCY = 4;
+const PENDING_AGENT_ID_STATE = 'instanceAiPendingAgentId';
 
 const props = defineProps<{
 	projectId: string;
 	serverId: string;
+	/** The instance has the n8n Assistant, so an empty server offers to build with it. */
+	assistantAvailable?: boolean;
+	/** A new value loads the server again, after the Assistant changed it. */
+	refreshKey?: number;
+}>();
+
+const emit = defineEmits<{
+	'build-with-assistant': [];
+	'server-updated': [server: McpServerResponse];
+	/** The number of shareable (non-broken) tools, after each load, add, edit, and remove. */
+	'tools-changed': [count: number];
 }>();
 
 const i18n = useI18n();
@@ -39,30 +67,228 @@ const toast = useToast();
 const route = useRoute();
 const router = useRouter();
 const rootStore = useRootStore();
+const settingsStore = useSettingsStore();
+/** The first load and each reload: only the newest response sets the server. */
+const latestFetch = useLatestFetch();
+/** Tool modal detail fetches: only the newest response populates the open modal. */
+const latestDetailFetch = useLatestFetch();
+/** Monotonic sequence for description PATCHes. */
+let descriptionSaveSeq = 0;
+/** Sequence of the newest description PATCH already applied to `server`. */
+let appliedDescriptionSeq = 0;
+/** Monotonic session counter for the open tool modal so canceled Generate drafts do not leak. */
+let modalSession = 0;
+/** Monotonic revision counter for non-persisted Generate drafts pushed into the modal. */
+let draftedRevision = 0;
 const style = useCssModule();
 
 const server = ref<McpServerDetailResponse | null>(null);
 const loading = ref(true);
+const descriptionRevision = ref(0);
+const savingDescription = ref(false);
 const pickerOpen = ref(false);
 const candidates = ref<McpServerToolCandidate[]>([]);
 const candidatesLoading = ref(false);
-/** Tools that wait for their first draft, after the add. */
-const draftingIds = ref(new Set<string>());
-/** The fields of each tool for which a "Generate" call runs. */
-const generating = ref(new Map<string, Set<McpServerToolDraftField>>());
+const nodePickerOpen = ref(false);
+const agentPickerOpen = ref(false);
+const agentCandidates = ref<McpServerAgentToolCandidate[]>([]);
+const agentCandidatesLoading = ref(false);
+const latestAgentCandidatesFetch = useLatestFetch();
+const selectedToolId = ref<string | null>(null);
+const pickerToReturnTo = ref<McpServerToolResponse['kind'] | null>(null);
+/** Tracks the last `?expand=` value already opened so closing the modal does not reopen it. */
+const handledExpand = ref('');
+/** The tools that the latest reload added. Their chips show a short highlight. */
+const highlightedIds = ref(new Set<string>());
+/** The fields of the open tool modal for which a "Generate" call runs in the current session. */
+const generatingFields = ref(new Set<Exclude<McpServerToolDraftField, 'inputDescription'>>());
+/** The tool whose save request is currently in flight. */
+const savingToolId = ref<string | null>(null);
+/** The tool whose remove request is currently in flight. */
+const removingToolId = ref<string | null>(null);
+/** Latest non-persisted "Generate" draft for the open tool modal, applied only on Save. */
+const draftedName = ref<{ value: string; revision: number } | null>(null);
+const draftedDescription = ref<{ value: string; revision: number } | null>(null);
+/** The inputs of the open tool modal for which a "Generate" call runs in the current session. */
+const generatingInputs = ref(new Set<string>());
+/** Latest non-persisted "Generate" draft of each input description, applied only on Save. */
+const draftedInputDescriptions = ref<Record<string, { value: string; revision: number }>>({});
+/** Loaded inputs, outputs, and source name for the open tool modal. */
+const selectedToolDetail = ref<McpServerToolDetailResponse | null>(null);
+const selectedToolDetailLoading = ref(false);
+const selectedToolDetailError = ref(false);
 
-const canUpdate = computed(() => getMcpServerPermissions(props.projectId).canUpdate);
+const permissions = computed(() => getMcpServerPermissions(props.projectId));
+const canUpdate = computed(() => permissions.value.canUpdate);
+const canCreateWorkflow = computed(() => permissions.value.canCreateWorkflow);
+const canCreateAgent = computed(() => permissions.value.canCreateAgent);
+const canAddAgents = computed(
+	() => permissions.value.canAddAgents && settingsStore.isAgentsEnabled,
+);
+const canBuildWithAssistant = computed(() => canUpdate.value && !!props.assistantAvailable);
 const canGenerate = computed(() => canUpdate.value && !!server.value?.toolDraftsAvailable);
 const workflowTools = computed(
 	() => server.value?.tools.filter((tool) => tool.kind === 'workflow') ?? [],
 );
-/** `?expand=<tool name>` opens that tool row, for a deep link. */
-const expandName = computed(() =>
-	typeof route?.query.expand === 'string' ? route.query.expand : '',
+const agentTools = computed(
+	() => server.value?.tools.filter((tool) => tool.kind === 'agent') ?? [],
+);
+const nodeTools = computed(() => server.value?.tools.filter((tool) => tool.kind === 'node') ?? []);
+const visibleTools = computed(() => [
+	...nodeTools.value,
+	...workflowTools.value,
+	...agentTools.value,
+]);
+const existingToolNames = computed(
+	() => new Set(server.value?.tools.map((tool) => tool.toolName) ?? []),
+);
+const orderedCapabilityRows = computed<CapabilityRowKind[]>(() =>
+	orderCapabilityRows(CAPABILITY_ROW_ORDER, {
+		tools: nodeTools.value.length,
+		workflows: workflowTools.value.length,
+		agents: agentTools.value.length,
+	}),
+);
+const selectedTool = computed(
+	() => visibleTools.value.find(({ id }) => id === selectedToolId.value) ?? null,
+);
+const selectedNodeTool = computed(() =>
+	selectedTool.value?.kind === 'node' ? selectedTool.value : null,
+);
+const openedNodeDetail = ref<McpServerToolDetailResponse | null>(null);
+watch(selectedToolDetail, (detail) => {
+	if (detail && detail.id === selectedNodeTool.value?.id) openedNodeDetail.value = detail;
+});
+watch(selectedNodeTool, (tool) => {
+	if (tool?.id !== openedNodeDetail.value?.id) openedNodeDetail.value = null;
+});
+const nodeEditOpen = computed({
+	get: () => openedNodeDetail.value !== null,
+	set: (isOpen) => {
+		if (!isOpen) selectedToolId.value = null;
+	},
+});
+function otherNodeNames(toolId?: string) {
+	return nodeTools.value.flatMap((tool) =>
+		tool.id !== toolId && tool.nodeName ? [tool.nodeName] : [],
+	);
+}
+/**
+ * `?tool=<name>`, `?skill=<name>`, or `?expand=<name>` opens that item in its modal, for a deep
+ * link. The first non-empty parameter wins. `?expand` keeps old links working.
+ */
+const expandName = computed(() => {
+	for (const param of [route?.query.tool, route?.query.skill, route?.query.expand]) {
+		if (typeof param === 'string' && param) return param;
+	}
+	return '';
+});
+
+async function loadToolDetail(toolId: string) {
+	const isLatest = latestDetailFetch.next();
+	selectedToolDetail.value = null;
+	selectedToolDetailLoading.value = true;
+	selectedToolDetailError.value = false;
+	try {
+		const detail = await getToolDetail(
+			rootStore.restApiContext,
+			props.projectId,
+			props.serverId,
+			toolId,
+		);
+		if (!isLatest()) return;
+		selectedToolDetail.value = detail;
+		const current = server.value?.tools.find(({ id }) => id === detail.id);
+		if (current && current.brokenReason !== detail.brokenReason) {
+			replaceTool({ ...current, brokenReason: detail.brokenReason });
+		}
+	} catch (error) {
+		if (!isLatest()) return;
+		selectedToolDetailError.value = true;
+		if (selectedNodeTool.value?.id === toolId && openedNodeDetail.value?.id !== toolId) {
+			toast.showError(error, i18n.baseText('mcpServers.tools.loadError'));
+			selectedToolId.value = null;
+		}
+	} finally {
+		if (isLatest()) selectedToolDetailLoading.value = false;
+	}
+}
+
+function resetModalDraftState() {
+	modalSession++;
+	draftedName.value = null;
+	draftedDescription.value = null;
+	generatingFields.value = new Set();
+	generatingInputs.value = new Set();
+	draftedInputDescriptions.value = {};
+}
+
+watch(selectedToolId, (toolId) => {
+	resetModalDraftState();
+	if (!toolId) {
+		pickerToReturnTo.value = null;
+		latestDetailFetch.next();
+		selectedToolDetailLoading.value = false;
+		selectedToolDetailError.value = false;
+		return;
+	}
+	void loadToolDetail(toolId);
+});
+
+watch(
+	[visibleTools, expandName],
+	([tools, target]) => {
+		if (!target) {
+			handledExpand.value = '';
+			return;
+		}
+		if (handledExpand.value === target) return;
+		const match = tools.find(({ toolName }) => toolName === target);
+		if (!match) return;
+		handledExpand.value = target;
+		selectedToolId.value = match.id;
+	},
+	{ immediate: true },
 );
 
-function workflowHref(workflowId: string) {
-	return router.resolve({ name: VIEWS.WORKFLOW, params: { workflowId } }).href;
+function workflowHref(workflowId: string, nodeId?: string) {
+	return router.resolve({
+		name: VIEWS.WORKFLOW,
+		params: nodeId ? { workflowId, nodeId } : { workflowId },
+	}).href;
+}
+
+function agentHref(agentId: string) {
+	if (!router.hasRoute(AGENT_BUILDER_VIEW)) return null;
+	return router.resolve({
+		name: AGENT_BUILDER_VIEW,
+		params: { projectId: props.projectId, agentId },
+	}).href;
+}
+
+function createAgent() {
+	const agentId = generateNanoId();
+	agentPickerOpen.value = false;
+	void router.push({
+		name: AGENT_BUILDER_VIEW,
+		params: { projectId: props.projectId, agentId },
+		state: { [PENDING_AGENT_ID_STATE]: agentId },
+	});
+}
+
+function sourceHref(tool: McpServerToolResponse | null) {
+	if (!tool?.targetId) return null;
+	return tool.kind === 'agent' ? agentHref(tool.targetId) : workflowHref(tool.targetId);
+}
+
+function toolWarningReasons(tool: McpServerToolResponse): string[] {
+	const reasons: string[] = [];
+	const broken = brokenReasonText(tool);
+	if (broken) reasons.push(broken);
+	if (tool.description.trim() === '') {
+		reasons.push(i18n.baseText('mcpServers.tools.row.missingDescription'));
+	}
+	return reasons;
 }
 
 function replaceTool(updated: McpServerToolResponse) {
@@ -70,26 +296,104 @@ function replaceTool(updated: McpServerToolResponse) {
 	server.value.tools = server.value.tools.map((tool) => (tool.id === updated.id ? updated : tool));
 }
 
-/** A "Generate" answer changes only its field, so a save that ran meanwhile keeps its text. */
-function mergeDraftedField(drafted: McpServerToolResponse, field: McpServerToolDraftField) {
-	const current = server.value?.tools.find(({ id }) => id === drafted.id);
-	if (!current) return;
-	replaceTool({
-		...current,
-		[field]: drafted[field],
-		draftSource: drafted.draftSource,
-		updatedAt: drafted.updatedAt,
-	});
-}
-
 async function load() {
+	const isLatest = latestFetch.next();
 	loading.value = true;
 	try {
-		server.value = await getMcpServer(rootStore.restApiContext, props.projectId, props.serverId);
+		const response = await getMcpServer(rootStore.restApiContext, props.projectId, props.serverId);
+		if (!isLatest()) return;
+		server.value = response;
 	} catch (error) {
+		if (!isLatest()) return;
 		toast.showError(error, i18n.baseText('mcpServers.tools.loadError'));
 	} finally {
-		loading.value = false;
+		if (isLatest()) loading.value = false;
+	}
+}
+
+/** Loads the server again with no loading state, so the panels stay in place. */
+async function reload() {
+	const isLatest = latestFetch.next();
+	try {
+		const next = await getMcpServer(rootStore.restApiContext, props.projectId, props.serverId);
+		if (!isLatest()) return;
+		// Without a list to compare with, as during the first load, no chip is new.
+		const known = server.value ? new Set(server.value.tools.map(({ id }) => id)) : undefined;
+		highlightedIds.value = new Set(
+			known ? next.tools.filter(({ id }) => !known.has(id)).map(({ id }) => id) : [],
+		);
+		// A tool that did not change keeps its object, so an open modal does not reset its fields.
+		const previous = new Map(server.value?.tools.map((tool) => [tool.id, tool]));
+		next.tools = next.tools.map((tool) => {
+			const old = previous.get(tool.id);
+			return old && old.updatedAt === tool.updatedAt && old.brokenReason === tool.brokenReason
+				? old
+				: tool;
+		});
+		server.value = next;
+		if (selectedToolId.value) {
+			if (selectedTool.value) {
+				void loadToolDetail(selectedToolId.value);
+			} else {
+				resetModalDraftState();
+				latestDetailFetch.next();
+				selectedToolId.value = null;
+				selectedToolDetail.value = null;
+				selectedToolDetailLoading.value = false;
+				selectedToolDetailError.value = false;
+			}
+		}
+	} catch (error) {
+		if (!isLatest()) return;
+		toast.showError(error, i18n.baseText('mcpServers.tools.loadError'));
+	} finally {
+		// A reload can replace the first load, which then leaves the loading state to it.
+		if (isLatest()) loading.value = false;
+	}
+}
+
+const shareableToolCount = computed(() =>
+	server.value ? server.value.tools.filter((tool) => tool.brokenReason === null).length : undefined,
+);
+
+watch(shareableToolCount, (count) => {
+	if (count !== undefined) emit('tools-changed', count);
+});
+
+watch(
+	() => props.refreshKey,
+	async () => await reload(),
+);
+
+async function onDescription(description: string) {
+	const current = server.value;
+	if (!current) return;
+	const seq = ++descriptionSaveSeq;
+	savingDescription.value = true;
+	try {
+		const updated = await updateMcpServer(
+			rootStore.restApiContext,
+			props.projectId,
+			props.serverId,
+			{ description },
+		);
+		// Keep the newest successful response even when a newer save is in flight and later fails.
+		if (seq <= appliedDescriptionSeq) return;
+		appliedDescriptionSeq = seq;
+		if (server.value && updated.id === server.value.id) {
+			server.value = {
+				...server.value,
+				description: updated.description,
+				updatedAt: updated.updatedAt,
+			};
+		}
+		emit('server-updated', updated);
+	} catch (error) {
+		if (seq !== descriptionSaveSeq) return;
+		descriptionRevision.value++;
+		toast.showError(error, i18n.baseText('mcpServers.server.description.error'));
+	} finally {
+		if (seq === descriptionSaveSeq) savingDescription.value = false;
 	}
 }
 
@@ -110,113 +414,166 @@ async function openPicker() {
 	}
 }
 
-async function onAdd(workflowIds: string[]) {
+async function loadAgentCandidates(onError: (error: unknown) => void) {
+	const isLatest = latestAgentCandidatesFetch.next();
 	try {
-		const added = await addWorkflowTools(
+		const candidates = await listAgentToolCandidates(
 			rootStore.restApiContext,
 			props.projectId,
 			props.serverId,
-			workflowIds,
 		);
-		if (server.value) server.value.tools = [...server.value.tools, ...added];
-		// The add returns at once. The new tools get their drafts in the background.
-		if (server.value?.toolDraftsAvailable) void draftNewTools(added);
+		if (isLatest()) agentCandidates.value = candidates;
 	} catch (error) {
-		toast.showError(error, i18n.baseText('mcpServers.tools.addError'));
+		if (isLatest()) onError(error);
+	} finally {
+		if (isLatest()) agentCandidatesLoading.value = false;
 	}
 }
 
-/** `not_available` gives the tool with its default text, so the row shows it in both cases. */
-async function requestDraft(tool: McpServerToolResponse, field?: McpServerToolDraftField) {
-	const { tool: drafted } = await draftTool(
-		rootStore.restApiContext,
-		props.projectId,
-		props.serverId,
-		tool.id,
-		field,
-	);
-	if (field) mergeDraftedField(drafted, field);
-	else replaceTool(drafted);
+async function openAgentPicker() {
+	agentPickerOpen.value = true;
+	agentCandidatesLoading.value = true;
+	await loadAgentCandidates((error) => {
+		agentPickerOpen.value = false;
+		toast.showError(error, i18n.baseText('mcpServers.picker.agentsLoadError'));
+	});
 }
 
-/**
- * Every new row shows the loading line at once. A small pool of workers takes the tools from a
- * queue. The failed drafts of one add give one toast.
- */
-async function draftNewTools(tools: McpServerToolResponse[]) {
-	draftingIds.value = new Set([...draftingIds.value, ...tools.map(({ id }) => id)]);
-	const queue = [...tools];
-	let failed = 0;
-	let lastError: unknown;
-	async function worker() {
-		for (let tool = queue.shift(); tool; tool = queue.shift()) {
-			try {
-				await requestDraft(tool);
-			} catch (error) {
-				failed++;
-				lastError = error;
+function onVisibilityChange() {
+	if (document.visibilityState === 'visible' && agentPickerOpen.value) {
+		void loadAgentCandidates(() => {});
+	}
+}
+
+function openAddedTool(kind: McpServerToolResponse['kind'], targetId: string) {
+	const existing = visibleTools.value.find(
+		(tool) => tool.kind === kind && tool.targetId === targetId,
+	);
+	if (!existing) return;
+	pickerOpen.value = false;
+	agentPickerOpen.value = false;
+	pickerToReturnTo.value = kind;
+	selectedToolId.value = existing.id;
+}
+
+function backToPicker() {
+	const kind = pickerToReturnTo.value;
+	selectedToolId.value = null;
+	void (kind === 'agent' ? openAgentPicker() : openPicker());
+}
+
+function onToolAdded(added: McpServerToolResponse) {
+	if (server.value) server.value.tools = [...server.value.tools, added];
+}
+
+function onWorkflowCreated(candidate: McpServerToolCandidate) {
+	if (candidates.value.some((existing) => existing.workflowId === candidate.workflowId)) return;
+	candidates.value = [candidate, ...candidates.value];
+}
+
+/** Preview-only draft for one modal field; the builder applies it on Save or discards it on Cancel. */
+async function onGenerate(
+	tool: McpServerToolResponse,
+	field: Exclude<McpServerToolDraftField, 'inputDescription'>,
+) {
+	if (generatingFields.value.has(field)) return;
+	const session = modalSession;
+	generatingFields.value = new Set(generatingFields.value).add(field);
+	try {
+		const { status, tool: drafted } = await draftTool(
+			rootStore.restApiContext,
+			props.projectId,
+			props.serverId,
+			tool.id,
+			field,
+			{ persist: false },
+		);
+		if (status === 'drafted' && session === modalSession && selectedToolId.value === tool.id) {
+			if (field === 'toolName') {
+				draftedName.value = { value: drafted.toolName, revision: ++draftedRevision };
+			} else {
+				draftedDescription.value = { value: drafted.description, revision: ++draftedRevision };
 			}
-			const next = new Set(draftingIds.value);
-			next.delete(tool.id);
-			draftingIds.value = next;
+		}
+	} catch (error) {
+		if (session === modalSession) {
+			toast.showError(error, i18n.baseText('mcpServers.tools.draftError'));
+		}
+	} finally {
+		if (session === modalSession) {
+			const after = new Set(generatingFields.value);
+			after.delete(field);
+			generatingFields.value = after;
 		}
 	}
-	await Promise.all(Array.from({ length: Math.min(DRAFT_CONCURRENCY, tools.length) }, worker));
-	if (failed === 0) return;
-	toast.showError(
-		lastError,
-		failed === 1
-			? i18n.baseText('mcpServers.tools.draftError')
-			: i18n.baseText('mcpServers.tools.draftErrors', {
-					adjustToNumber: failed,
-					interpolate: { count: failed },
-				}),
-	);
 }
 
-function generatingFields(toolId: string): McpServerToolDraftField[] {
-	return [...(generating.value.get(toolId) ?? [])];
-}
-
-function setGenerating(toolId: string, fields: Set<McpServerToolDraftField>) {
-	const next = new Map(generating.value);
-	if (fields.size > 0) next.set(toolId, fields);
-	else next.delete(toolId);
-	generating.value = next;
-}
-
-async function onGenerate(tool: McpServerToolResponse, field: McpServerToolDraftField) {
-	const running = generating.value.get(tool.id) ?? new Set();
-	if (running.has(field)) return;
-	setGenerating(tool.id, new Set(running).add(field));
+/** Preview-only draft of one input description; applied on Save, discarded on Cancel. */
+async function onGenerateInput(tool: McpServerToolResponse, inputName: string) {
+	if (generatingInputs.value.has(inputName)) return;
+	const session = modalSession;
+	generatingInputs.value = new Set(generatingInputs.value).add(inputName);
 	try {
-		await requestDraft(tool, field);
-	} catch (error) {
-		toast.showError(error, i18n.baseText('mcpServers.tools.draftError'));
-	}
-	const after = new Set(generating.value.get(tool.id));
-	after.delete(field);
-	setGenerating(tool.id, after);
-}
-
-async function onUpdate(tool: McpServerToolResponse, changes: UpdateMcpServerToolDto) {
-	try {
-		replaceTool(
-			await updateTool(rootStore.restApiContext, props.projectId, props.serverId, tool.id, changes),
+		const { status, inputDescriptions } = await draftTool(
+			rootStore.restApiContext,
+			props.projectId,
+			props.serverId,
+			tool.id,
+			'inputDescription',
+			{ persist: false, inputName },
 		);
+		const value = inputDescriptions?.[inputName];
+		if (
+			status === 'drafted' &&
+			value !== undefined &&
+			session === modalSession &&
+			selectedToolId.value === tool.id
+		) {
+			draftedInputDescriptions.value = {
+				...draftedInputDescriptions.value,
+				[inputName]: { value, revision: ++draftedRevision },
+			};
+		}
 	} catch (error) {
-		// A new object resets the field to the saved text. The current tool keeps the result of
-		// another save that ended while this one ran.
-		const current = server.value?.tools.find(({ id }) => id === tool.id) ?? tool;
-		replaceTool({ ...current });
+		if (session === modalSession) {
+			toast.showError(error, i18n.baseText('mcpServers.tools.draftError'));
+		}
+	} finally {
+		if (session === modalSession) {
+			const after = new Set(generatingInputs.value);
+			after.delete(inputName);
+			generatingInputs.value = after;
+		}
+	}
+}
+
+async function onSave(tool: McpServerToolResponse, changes: UpdateMcpServerToolDto) {
+	if (savingToolId.value === tool.id) return;
+	savingToolId.value = tool.id;
+	try {
+		const updated = await updateTool(
+			rootStore.restApiContext,
+			props.projectId,
+			props.serverId,
+			tool.id,
+			changes,
+		);
+		replaceTool(updated);
+		if (selectedToolId.value === tool.id) selectedToolId.value = null;
+	} catch (error) {
 		toast.showError(error, i18n.baseText('mcpServers.tools.saveError'));
+	} finally {
+		if (savingToolId.value === tool.id) savingToolId.value = null;
 	}
 }
 
 async function onRemove(tool: McpServerToolResponse) {
+	if (removingToolId.value === tool.id) return;
+	removingToolId.value = tool.id;
 	try {
 		await removeTool(rootStore.restApiContext, props.projectId, props.serverId, tool.id);
 		if (server.value) server.value.tools = server.value.tools.filter(({ id }) => id !== tool.id);
+		if (selectedToolId.value === tool.id) selectedToolId.value = null;
 		// The toast title capitalizes its first letter, so the exact tool name goes in the message.
 		toast.showMessage({
 			type: 'success',
@@ -225,83 +582,223 @@ async function onRemove(tool: McpServerToolResponse) {
 		});
 	} catch (error) {
 		toast.showError(error, i18n.baseText('mcpServers.tools.removeError'));
+	} finally {
+		if (removingToolId.value === tool.id) removingToolId.value = null;
 	}
 }
 
-onMounted(load);
+onMounted(() => {
+	void load();
+	document.addEventListener('visibilitychange', onVisibilityChange);
+});
+
+onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibilityChange));
 </script>
 
 <template>
 	<div :class="$style.contents" data-test-id="mcp-server-contents">
 		<N8nLoading v-if="loading" :rows="3" />
 		<template v-else-if="server">
-			<div
-				v-if="server.tools.length === 0"
-				:class="$style.emptyBox"
-				data-test-id="mcp-server-empty-contents"
+			<McpServerPanel
+				v-if="server.tools.length === 0 && canBuildWithAssistant"
+				:header="i18n.baseText('mcpServers.assistant.build.title')"
+				:description="i18n.baseText('mcpServers.assistant.build.description')"
+				data-test-id="mcp-server-build-with-assistant"
 			>
-				<N8nText color="text-light" align="center">
-					{{ i18n.baseText('mcpServers.tools.empty.description') }}
-				</N8nText>
-				<N8nButton
-					v-if="canUpdate"
-					variant="outline"
-					icon="plus"
-					:label="i18n.baseText('mcpServers.tools.addWorkflow')"
-					data-test-id="mcp-server-add-workflow"
-					data-attr="mcp-server-add-workflow"
-					@click="openPicker"
-				/>
-			</div>
-
-			<section v-else :class="$style.section" data-test-id="mcp-server-section-workflows">
-				<div :class="$style.header">
-					<div :class="$style.title">
-						<N8nText tag="h3" bold>{{
-							i18n.baseText('mcpServers.tools.section.workflows')
-						}}</N8nText>
-						<N8nText color="text-light" data-test-id="mcp-server-tools-count">
-							{{ workflowTools.length }}
-						</N8nText>
-					</div>
+				<template #header-actions>
 					<N8nButton
-						v-if="canUpdate"
-						variant="outline"
+						variant="brand"
 						size="small"
-						icon="plus"
-						:label="i18n.baseText('mcpServers.tools.addWorkflow')"
-						data-test-id="mcp-server-add-workflow"
-						data-attr="mcp-server-add-workflow"
-						@click="openPicker"
+						icon="n8n-assistant"
+						:label="i18n.baseText('mcpServers.assistant.build.button')"
+						data-test-id="mcp-server-build-with-assistant-button"
+						data-attr="mcp-server-build-with-assistant"
+						@click="emit('build-with-assistant')"
 					/>
-				</div>
-				<div v-if="workflowTools.length" :class="$style.list">
-					<McpServerToolRow
-						v-for="tool in workflowTools"
-						:key="tool.id"
-						:tool="tool"
-						:can-update="canUpdate"
-						:can-generate="canGenerate"
-						:drafting="draftingIds.has(tool.id)"
-						:generating="generatingFields(tool.id)"
-						:workflow-href="tool.targetId ? workflowHref(tool.targetId) : null"
-						:initially-expanded="!!expandName && tool.toolName === expandName"
-						@update="onUpdate(tool, $event)"
-						@remove="onRemove(tool)"
-						@generate="onGenerate(tool, $event)"
-					/>
-				</div>
-				<N8nText v-else size="small" color="text-light">
-					{{ i18n.baseText('mcpServers.tools.empty.workflows') }}
-				</N8nText>
-			</section>
+				</template>
+			</McpServerPanel>
 
-			<McpWorkflowPickerDialog
+			<McpServerDescriptionPanel
+				:model-value="server.description"
+				:can-update="canUpdate"
+				:revision="descriptionRevision"
+				:saving="savingDescription"
+				@update:model-value="onDescription"
+			/>
+
+			<McpServerPanel
+				:header="i18n.baseText('mcpServers.server.capabilities.title')"
+				:description="i18n.baseText('mcpServers.server.capabilities.hint')"
+				data-test-id="mcp-server-capabilities-panel"
+			>
+				<div :class="$style.rows" data-test-id="mcp-server-capabilities-rows">
+					<template v-for="row in orderedCapabilityRows" :key="row">
+						<template v-if="row === 'tools'">
+							<McpServerChipRow
+								v-if="nodeTools.length > 0 || canUpdate"
+								:label="i18n.baseText('mcpServers.tools.section.tools')"
+								:item-count="nodeTools.length"
+								:add-label="i18n.baseText('mcpServers.tools.addTool')"
+								add-button-test-id="mcp-server-add-tool"
+								add-button-attr="mcp-server-add-tool"
+								:hide-add="!canUpdate"
+								data-test-id="mcp-server-row-tools"
+								@add="nodePickerOpen = true"
+							>
+								<McpServerToolChip
+									v-for="tool in nodeTools"
+									:key="tool.id"
+									:tool="tool"
+									:highlighted="highlightedIds.has(tool.id)"
+									:warning-reasons="toolWarningReasons(tool)"
+									@click="selectedToolId = tool.id"
+								/>
+							</McpServerChipRow>
+							<N8nText v-else size="small" color="text-light" data-test-id="mcp-server-empty-tools">
+								{{ i18n.baseText('mcpServers.tools.empty.tools') }}
+							</N8nText>
+						</template>
+						<template v-else-if="row === 'workflows'">
+							<McpServerChipRow
+								v-if="workflowTools.length > 0 || canUpdate"
+								:label="i18n.baseText('mcpServers.tools.section.workflows')"
+								:item-count="workflowTools.length"
+								:add-label="i18n.baseText('mcpServers.tools.addWorkflow')"
+								add-button-test-id="mcp-server-add-workflow"
+								add-button-attr="mcp-server-add-workflow"
+								:hide-add="!canUpdate"
+								data-test-id="mcp-server-row-workflows"
+								@add="openPicker"
+							>
+								<McpServerToolChip
+									v-for="tool in workflowTools"
+									:key="tool.id"
+									:tool="tool"
+									:highlighted="highlightedIds.has(tool.id)"
+									:warning-reasons="toolWarningReasons(tool)"
+									@click="selectedToolId = tool.id"
+								/>
+							</McpServerChipRow>
+							<N8nText
+								v-else
+								size="small"
+								color="text-light"
+								data-test-id="mcp-server-empty-workflows"
+							>
+								{{ i18n.baseText('mcpServers.tools.empty.workflows') }}
+							</N8nText>
+						</template>
+						<template v-else-if="row === 'agents'">
+							<McpServerChipRow
+								v-if="agentTools.length > 0 || canAddAgents"
+								:label="i18n.baseText('mcpServers.tools.section.agents')"
+								:item-count="agentTools.length"
+								:add-label="i18n.baseText('mcpServers.tools.addAgent')"
+								add-button-test-id="mcp-server-add-agent"
+								add-button-attr="mcp-server-add-agent"
+								:hide-add="!canAddAgents"
+								data-test-id="mcp-server-row-agents"
+								@add="openAgentPicker"
+							>
+								<McpServerToolChip
+									v-for="tool in agentTools"
+									:key="tool.id"
+									:tool="tool"
+									:highlighted="highlightedIds.has(tool.id)"
+									:warning-reasons="toolWarningReasons(tool)"
+									@click="selectedToolId = tool.id"
+								/>
+							</McpServerChipRow>
+							<N8nText
+								v-else
+								size="small"
+								color="text-light"
+								data-test-id="mcp-server-empty-agents"
+							>
+								{{ i18n.baseText('mcpServers.tools.empty.agents') }}
+							</N8nText>
+						</template>
+					</template>
+				</div>
+			</McpServerPanel>
+
+			<McpServerToolDialog
+				:tool="selectedNodeTool ? null : selectedTool"
+				:detail="selectedToolDetail"
+				:detail-loading="selectedToolDetailLoading"
+				:detail-error="selectedToolDetailError"
+				:can-update="canUpdate"
+				:can-generate="canGenerate && (selectedTool?.kind !== 'agent' || canAddAgents)"
+				:saving="selectedTool ? savingToolId === selectedTool.id : false"
+				:removing="selectedTool ? removingToolId === selectedTool.id : false"
+				:generating="[...generatingFields]"
+				:drafted-name="draftedName"
+				:drafted-description="draftedDescription"
+				:generating-inputs="[...generatingInputs]"
+				:drafted-input-descriptions="draftedInputDescriptions"
+				:source-href="sourceHref(selectedTool)"
+				:show-back="pickerToReturnTo !== null"
+				@close="selectedToolId = null"
+				@back="backToPicker"
+				@save="selectedTool && onSave(selectedTool, $event)"
+				@remove="selectedTool && onRemove(selectedTool)"
+				@generate="selectedTool && onGenerate(selectedTool, $event)"
+				@generate-input="selectedTool && onGenerateInput(selectedTool, $event)"
+				@retry-detail="selectedTool && loadToolDetail(selectedTool.id)"
+			/>
+
+			<McpNodeToolModal
+				v-model:open="nodePickerOpen"
+				:project-id="projectId"
+				:server-id="serverId"
+				:tool="null"
+				:node="null"
+				:existing-node-names="otherNodeNames()"
+				:can-update="canUpdate"
+				@saved="onToolAdded"
+			/>
+
+			<McpNodeToolModal
+				v-model:open="nodeEditOpen"
+				:project-id="projectId"
+				:server-id="serverId"
+				:tool="selectedNodeTool"
+				:node="openedNodeDetail?.node ?? null"
+				:existing-node-names="otherNodeNames(selectedNodeTool?.id)"
+				:can-update="canUpdate"
+				:removing="selectedNodeTool ? removingToolId === selectedNodeTool.id : false"
+				@saved="replaceTool"
+				@remove="selectedNodeTool && onRemove(selectedNodeTool)"
+			/>
+
+			<McpWorkflowAddModal
 				v-model:open="pickerOpen"
+				:project-id="projectId"
+				:server-id="serverId"
 				:candidates="candidates"
 				:loading="candidatesLoading"
+				:can-create-workflow="canCreateWorkflow"
+				:can-generate="canGenerate"
+				:existing-tool-names="existingToolNames"
 				:workflow-href="workflowHref"
-				@confirm="onAdd"
+				@added="onToolAdded"
+				@workflow-created="onWorkflowCreated"
+				@edit="openAddedTool('workflow', $event)"
+			/>
+
+			<McpAgentAddModal
+				v-model:open="agentPickerOpen"
+				:project-id="projectId"
+				:server-id="serverId"
+				:candidates="agentCandidates"
+				:loading="agentCandidatesLoading"
+				:can-create-agent="canCreateAgent && router.hasRoute(AGENT_BUILDER_VIEW)"
+				:can-generate="canGenerate"
+				:existing-tool-names="existingToolNames"
+				:agent-href="agentHref"
+				@added="onToolAdded"
+				@edit="openAddedTool('agent', $event)"
+				@create-agent="createAgent"
 			/>
 		</template>
 	</div>
@@ -310,44 +807,18 @@ onMounted(load);
 <style lang="scss" module>
 .contents {
 	display: flex;
+	flex: 0 0 auto;
 	flex-direction: column;
-	gap: var(--spacing--xl);
-	padding-top: var(--spacing--xs);
+	gap: var(--spacing--lg);
+	width: 100%;
+	padding-bottom: var(--spacing--2xl);
 }
 
-.emptyBox {
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	gap: var(--spacing--md);
-	padding: var(--spacing--2xl) var(--spacing--lg);
-	border: calc(var(--border-width) * 2) dashed var(--border-color);
-	border-radius: var(--radius--lg);
-}
-
-.section {
+.rows {
 	display: flex;
 	flex-direction: column;
-	gap: var(--spacing--xs);
-}
-
-.header {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: var(--spacing--xs);
-}
-
-.title {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-}
-
-.list {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--2xs);
+	gap: var(--spacing--sm);
+	width: 100%;
 }
 
 .toastToolName {

@@ -22,7 +22,6 @@ import {
 import AgentAssistantTestRunCard from '@/features/agents/components/AgentAssistantTestRunCard.vue';
 import { isContextPreferencesEnabled } from '@/features/settings/context/context.utils';
 import type { AssistantTestRunCardView } from '../assistantTestRunCard.utils';
-import { formatArtifactMetadata } from '@/features/ai/instanceAi/artifactCardMetadata';
 import { INSTANCE_AI_EMBED_SUBJECT_KEY, isEmbedSubject } from '../embed/instanceAiEmbed.types';
 import { useThread } from '../instanceAi.store';
 import AgentSection from './AgentSection.vue';
@@ -291,7 +290,7 @@ function handleOpenTestChat(card: AssistantTestRunCardView, testChatId: string):
 						:resource-id="item.artifact.resourceId"
 						:project-id="item.artifact.projectId"
 						:archived="thread.producedArtifacts.get(item.artifact.resourceId)?.archived"
-						:metadata="formatArtifactMetadata(item.artifact.completedAt)"
+						:completed-at="item.artifact.completedAt"
 					/>
 					<TimelineTextSegment
 						v-else
