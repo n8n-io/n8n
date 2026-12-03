@@ -353,7 +353,7 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: List promotion environments')
 	@ApiDescription(
 		BETA_NOTE +
-			'Returns a cursor-paginated list of environments. Filter by `scope` and `direction` for the instance environments, or by `providerId` to see which environments a provider edit affects.',
+			'Returns a cursor-paginated list of environments. Filter by `scope` and `direction` for the instance environments, or by `providerId` to see which environments a provider edit affects. Each environment lists its linked team projects in `projects`.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionEnvironmentListPublicDto)

@@ -2691,6 +2691,50 @@ describe('Promotions in Public API', () => {
 			expect((await agent.delete(`/promotions/environments/${id}`)).status).toBe(204);
 		});
 
+		it('lists the linked projects of each environment', async () => {
+			const agent = testServer.publicApiAgentFor(owner);
+			const providerId = await createProvider(agent);
+			const instanceId = await createEnvironment(agent, { providerId });
+			const linkedId = await createEnvironment(agent, {
+				name: 'Linked',
+				scope: 'projects',
+				providerId,
+			});
+			const unlinkedId = await createEnvironment(agent, {
+				name: 'Unlinked',
+				scope: 'projects',
+				providerId,
+			});
+			const projects = await Promise.all([
+				createTeamProject('Billing', owner),
+				createTeamProject('Accounting', owner),
+			]);
+			for (const project of projects) {
+				await agent.post(`/promotions/environments/${linkedId}/projects/${project.id}`);
+			}
+			// The link list sorts by project ID in the database, whose collation can differ from JS.
+			const { projectIds } = (await agent.get(`/promotions/environments/${linkedId}/projects`))
+				.body;
+			const expected = (projectIds as string[]).map((id) => ({
+				id,
+				name: projects.find((project) => project.id === id)?.name,
+			}));
+			expect(expected).toHaveLength(2);
+
+			const list = await agent.get('/promotions/environments');
+			const projectsById = Object.fromEntries(
+				list.body.data.map((row: { id: string; projects: unknown }) => [row.id, row.projects]),
+			);
+			expect(projectsById).toEqual({
+				[instanceId]: [],
+				[linkedId]: expected,
+				[unlinkedId]: [],
+			});
+			expect((await agent.get(`/promotions/environments/${linkedId}`)).body.projects).toEqual(
+				expected,
+			);
+		});
+
 		describe('setting', () => {
 			const path = '/promotions/settings';
 			afterEach(async () => await setPromotionSettings());

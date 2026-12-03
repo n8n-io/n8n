@@ -1,7 +1,7 @@
 import type { PromotionDirection } from '@n8n/api-types';
 import { BaseRepository, TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource } from '@n8n/typeorm';
+import { DataSource, In } from '@n8n/typeorm';
 
 import { PromotionEnvironmentProject } from '../entities/promotion-environment-project.entity';
 import { PromotionConflictError } from '../promotion-conflict.error';
@@ -64,5 +64,16 @@ export class PromotionEnvironmentProjectRepository extends BaseRepository<Promot
 			order: { projectId: 'ASC' },
 		});
 		return rows.map((row) => row.projectId);
+	}
+
+	async findLinksByEnvironmentIds(
+		environmentIds: string[],
+	): Promise<Array<Pick<PromotionEnvironmentProject, 'environmentId' | 'projectId'>>> {
+		if (environmentIds.length === 0) return [];
+		return await this.find({
+			where: { environmentId: In(environmentIds) },
+			select: { environmentId: true, projectId: true },
+			order: { projectId: 'ASC' },
+		});
 	}
 }

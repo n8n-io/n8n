@@ -83,6 +83,7 @@ const applyEnvironment: PromotionEnvironment = {
 	},
 	settings: { schemaVersion: 1, branchName: 'main' },
 	checkout: { hasCheckout: true, matchesEnvironment: true },
+	projects: [],
 	...timestamps,
 };
 

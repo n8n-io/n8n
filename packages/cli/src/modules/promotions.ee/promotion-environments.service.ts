@@ -166,11 +166,14 @@ export class PromotionEnvironmentsService {
 			limit,
 			filter,
 		});
+		const projects = await this.linkedProjectsByEnvironment(data);
 		return {
 			count,
 			data: data.flatMap((environment) => {
 				const resolved = resolveStoredConfig(environment);
-				return resolved ? [this.toSummary(environment, resolved)] : [];
+				return resolved
+					? [this.toSummary(environment, resolved, projects.get(environment.id) ?? [])]
+					: [];
 			}),
 		};
 	}
@@ -360,15 +363,40 @@ export class PromotionEnvironmentsService {
 		if (!resolved) {
 			throw new BadRequestError('The stored promotion environment cannot be read');
 		}
+		const projects = await this.linkedProjectsByEnvironment([environment]);
 		return {
-			...this.toSummary(environment, resolved),
+			...this.toSummary(environment, resolved, projects.get(environment.id) ?? []),
 			checkout: await this.checkoutStateFor(environment, resolved),
 		};
+	}
+
+	/** Ordered by project ID. A link whose team project is not found is left out. */
+	private async linkedProjectsByEnvironment(
+		environments: PromotionEnvironment[],
+	): Promise<Map<string, PromotionEnvironmentSummary['projects']>> {
+		const byEnvironment = new Map<string, PromotionEnvironmentSummary['projects']>();
+		const ids = environments.filter((e) => e.scope === 'projects').map((e) => e.id);
+		if (ids.length === 0) return byEnvironment;
+
+		const links = await this.linkRepository.findLinksByEnvironmentIds(ids);
+		const projects = await this.projectRepository.findTeamProjectInfoByIds([
+			...new Set(links.map((link) => link.projectId)),
+		]);
+		const names = new Map(projects.map((project) => [project.id, project.name]));
+		for (const { environmentId, projectId } of links) {
+			const name = names.get(projectId);
+			if (name === undefined) continue;
+			const list = byEnvironment.get(environmentId) ?? [];
+			list.push({ id: projectId, name });
+			byEnvironment.set(environmentId, list);
+		}
+		return byEnvironment;
 	}
 
 	private toSummary(
 		environment: PromotionEnvironment,
 		resolved: ResolvedPromotionConfig,
+		projects: PromotionEnvironmentSummary['projects'],
 	): PromotionEnvironmentSummary {
 		return {
 			id: environment.id,
@@ -381,6 +409,7 @@ export class PromotionEnvironmentsService {
 				}),
 			},
 			provider: this.providersService.toSummary(environment.provider),
+			projects,
 			...resolved,
 			createdAt: environment.createdAt.toISOString(),
 			updatedAt: environment.updatedAt.toISOString(),
