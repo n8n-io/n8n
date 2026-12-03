@@ -1,7 +1,7 @@
 import { N8nDialog } from '@n8n/design-system';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
-import { screen, waitFor } from '@testing-library/vue';
+import { screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h } from 'vue';
@@ -360,6 +360,16 @@ describe('RestrictReviewDialog', () => {
 			expect(screen.getByText('3 uses across 2 workflows')).toBeInTheDocument();
 		});
 
+		it('uses the project consequence text for one type', async () => {
+			useRestrictReviewStore().request = notion;
+			renderProject();
+
+			expect(
+				await screen.findByText("Affected workflows can't be published or executed."),
+			).toBeInTheDocument();
+			expect(screen.queryByText(/Active workflows stay published/)).not.toBeInTheDocument();
+		});
+
 		it('says that the usage in this project is not known when the counts did not load', async () => {
 			useRestrictReviewStore().request = { ...notion, kind: 'credential', usage: null };
 			renderProject();
@@ -413,7 +423,12 @@ describe('RestrictReviewDialog', () => {
 				expect(
 					screen.getByText("Affected workflows can't be published or executed."),
 				).toBeInTheDocument();
-				expect(screen.queryByText(/^Notion:/)).not.toBeInTheDocument();
+				// One total, and no line for each type.
+				const lines = within(screen.getByTestId('restrict-review-usage')).getAllByRole('listitem');
+				expect(lines.map((line) => line.textContent?.trim())).toEqual([
+					'52 uses across 12 workflows',
+					'2 active workflows',
+				]);
 			});
 
 			it('says how many of the selected types are used when not all of them are', async () => {
@@ -428,21 +443,36 @@ describe('RestrictReviewDialog', () => {
 				expect(screen.getByText('1 active workflow')).toBeInTheDocument();
 			});
 
-			it('keeps a type whose counts did not load out of the sum, on its own line', async () => {
+			it('says that the usage could not be loaded when no counts loaded, with a line for each type', async () => {
+				// The usage of a kind loads as a whole, so a failed load leaves every type without counts.
 				openProjectBulk({
 					kind: 'node',
-					total: 3,
-					items: [...used.slice(0, 2), { ...used[2], usage: null }],
+					total: 2,
+					items: used.slice(0, 2).map((item) => ({ ...item, usage: null })),
 				});
 
 				expect(
 					await screen.findByText(
-						"Users in this project won't be able to add or use them. 2 of them are currently used in:",
+						"Users in this project won't be able to add or use them. Their usage in this project could not be loaded, so they may be in use.",
 					),
 				).toBeInTheDocument();
-				expect(screen.getByText('33 uses across 8 workflows')).toBeInTheDocument();
+				expect(screen.queryByText(/of them (is|are) currently used/)).not.toBeInTheDocument();
+				expect(screen.queryByText(/uses across/)).not.toBeInTheDocument();
 				expect(
-					screen.getByText('GitHub: the usage could not be loaded, so it may be in use'),
+					screen.getByText('Slack: the usage could not be loaded, so it may be in use'),
+				).toBeInTheDocument();
+				expect(
+					screen.getByText('Notion: the usage could not be loaded, so it may be in use'),
+				).toBeInTheDocument();
+			});
+
+			it('uses the singular text when the counts of one type did not load', async () => {
+				openProjectBulk({ kind: 'node', total: 1, items: [{ ...used[0], usage: null }] });
+
+				expect(
+					await screen.findByText(
+						"Users in this project won't be able to add or use it. Its usage in this project could not be loaded, so it may be in use.",
+					),
 				).toBeInTheDocument();
 			});
 

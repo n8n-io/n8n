@@ -3719,6 +3719,7 @@
 	"typeAvailabilityPolicies.restrictReview.project.bulk.title.credential": "Restrict {count} credential in {project}? | Restrict {count} credentials in {project}?",
 	"typeAvailabilityPolicies.restrictReview.project.bulk.description.all": "Users in this project won't be able to add or use it. It is currently used in: | Users in this project won't be able to add or use them. They are currently used in:",
 	"typeAvailabilityPolicies.restrictReview.project.bulk.description.some": "Users in this project won't be able to add or use them. {affected} of them is currently used in: | Users in this project won't be able to add or use them. {affected} of them are currently used in:",
+	"typeAvailabilityPolicies.restrictReview.project.bulk.description.unknown": "Users in this project won't be able to add or use it. Its usage in this project could not be loaded, so it may be in use. | Users in this project won't be able to add or use them. Their usage in this project could not be loaded, so they may be in use.",
 	"typeAvailabilityPolicies.restrictReview.project.consequence": "Affected workflows can't be published or executed.",
 	"typeAvailabilityPolicies.restrictReview.bulk.item": "{name}: {uses}, {active}",
 	"typeAvailabilityPolicies.restrictReview.bulk.itemUsageUnknown": "{name}: the usage could not be loaded, so it may be in use",
