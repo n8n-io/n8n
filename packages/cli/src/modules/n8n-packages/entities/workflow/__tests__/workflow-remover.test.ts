@@ -137,7 +137,7 @@ describe('WorkflowRemover.plan', () => {
 		expect(plan.failures).toEqual([{ workflowId: 'stale', name: 'Stale', projectId: 'proj-1' }]);
 	});
 
-	it('never removes an archived workflow, but counts its folder as occupied', async () => {
+	it('shelters an archived workflow in a target-only folder and counts its folder as occupied', async () => {
 		const { remover, workflowFinderService } = makeRemover([
 			{ id: 'gone', name: 'Gone', parentFolderId: 'F-target-only', isArchived: true },
 		]);
@@ -149,8 +149,8 @@ describe('WorkflowRemover.plan', () => {
 			deletionPolicy: 'hard-delete',
 		});
 
-		// Already archived means already removed — but the folder holding it is not empty, so
-		// folder reconciliation must not sweep it up and displace the archived workflow.
+		// Target-only folders stay sheltered on package import, so the archived workflow stays and
+		// folder reconciliation must treat its folder as occupied.
 		expect(plan.removals).toEqual([]);
 		expect(plan.occupiedFolderIds).toEqual(['F-target-only']);
 		expect(workflowFinderService.findWorkflowIdsWithScopeForUser).not.toHaveBeenCalled();
@@ -212,6 +212,27 @@ describe('WorkflowRemover.plan', () => {
 				user,
 				['workflow:delete'],
 			);
+		});
+
+		it('reports a failure and keeps the folder occupied when the caller may not delete an archived workflow', async () => {
+			const { remover } = makeRemover(
+				[{ id: 'archived', name: 'Archived', parentFolderId: 'F-target-only', isArchived: true }],
+				[],
+			);
+
+			const plan = await remover.plan(context, {
+				workflowItems: [],
+				packageFolderIds: [],
+				folderConflictPolicy: 'overwrite',
+				deletionPolicy: 'hard-delete',
+				importSource: 'git-pull',
+			});
+
+			expect(plan.removals).toEqual([]);
+			expect(plan.failures).toEqual([
+				{ workflowId: 'archived', name: 'Archived', projectId: 'proj-1' },
+			]);
+			expect(plan.occupiedFolderIds).toEqual(['F-target-only']);
 		});
 
 		it('keeps archived workflows untouched under archive and leaves their folders occupied', async () => {

@@ -547,8 +547,8 @@ describe('project shell import', () => {
 
 			const result = await reconcile('overwrite', 'hard-delete');
 
-			// Pre-archived work is out of reconciliation's reach, so the folder holding it must
-			// survive too — deleting it would displace the archived workflow to the project root.
+			// Target-only folders are out of package-import reconciliation's reach, so the archived
+			// workflow stays and the folder holding it must survive too.
 			expect(result.removedWorkflows).toEqual([]);
 			expect(result.removedFolders).toEqual([]);
 			expect(await findFolder(shelved.id)).not.toBeNull();
