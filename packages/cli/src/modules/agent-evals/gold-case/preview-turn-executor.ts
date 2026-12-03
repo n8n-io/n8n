@@ -5,12 +5,20 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import type {
 	AgentTestRunResult,
 	AgentTestRunService,
+	PreparedDraftRunResult,
 } from '@/modules/agents/agent-test-run.service';
 import { createAgentCredentialProvider } from '@/modules/agents/utils/agent-credential-provider';
 
 import type { ExecuteTurn, TurnOutcome } from './conversation';
 
-function toOutcome(result: AgentTestRunResult): TurnOutcome {
+/**
+ * The source that the executions of a replay record. The thread gate of the preview chat accepts only
+ * its own sources, so it refuses a later turn of a replay session. Later turns skip that gate: this
+ * executor made the session and owns it. The distinct source keeps replays out of the preview chat list.
+ */
+export const GOLD_CASE_REPLAY_SOURCE = 'gold-case-replay';
+
+function toOutcome(result: AgentTestRunResult | PreparedDraftRunResult): TurnOutcome {
 	if (result.status === 'session_not_found') {
 		return { kind: 'error', message: 'The replay session was not found.' };
 	}
@@ -30,7 +38,8 @@ function toOutcome(result: AgentTestRunResult): TurnOutcome {
 /**
  * Runs the turns of a replay on the preview path of the agent, as the preview chat does. Reads then
  * go through the guard and writes go to the gym. All turns share one session, so the agent sees the
- * whole conversation. The first turn makes the session with the id that the caller chose.
+ * whole conversation. The first turn makes the session with the id that the caller chose. Later turns
+ * run on the prepared path of that session, see `GOLD_CASE_REPLAY_SOURCE`.
  */
 export function createPreviewTurnExecutor(
 	deps: { testRunService: AgentTestRunService; credentialsService: CredentialsService },
@@ -48,18 +57,34 @@ export function createPreviewTurnExecutor(
 		const newSession = firstTurn;
 		firstTurn = false;
 		try {
-			const result = await deps.testRunService.executeDraftRun({
-				agentId,
-				projectId,
-				user,
-				message,
-				sessionId,
-				...(newSession ? { newSession: true } : {}),
-				previewChat: true,
-				source: 'gold-case-replay',
-				credentialProvider: createAgentCredentialProvider(deps.credentialsService, projectId, user),
-				...(abortSignal ? { abortSignal } : {}),
-			});
+			const result = newSession
+				? await deps.testRunService.executeDraftRun({
+						agentId,
+						projectId,
+						user,
+						message,
+						sessionId,
+						newSession: true,
+						previewChat: true,
+						source: GOLD_CASE_REPLAY_SOURCE,
+						credentialProvider: createAgentCredentialProvider(
+							deps.credentialsService,
+							projectId,
+							user,
+						),
+						...(abortSignal ? { abortSignal } : {}),
+					})
+				: await deps.testRunService.executePreparedDraftRun({
+						agentId,
+						projectId,
+						user,
+						message,
+						sessionId,
+						sessionMode: 'existing',
+						previewChat: true,
+						source: GOLD_CASE_REPLAY_SOURCE,
+						...(abortSignal ? { abortSignal } : {}),
+					});
 			return toOutcome(result);
 		} catch (error) {
 			return { kind: 'error', message: getErrorMessage(error) };
