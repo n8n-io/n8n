@@ -141,7 +141,11 @@ export const additionalActions: Record<string, readonly OsaOperation[]> = {
 		},
 	],
 	pageStatus: [
-		operation('Check Page Status', 'checkPageStatus', 'GET', requestPath`/page_status`, url),
+		operation('Check Page Status', 'checkPageStatus', 'GET', requestPath`/page_status`, {
+			...url,
+			description:
+				'Public HTTPS URL to check. Returns HTTP status and TLS certificate details, including whether the certificate is post-quantum.',
+		}),
 	],
 	readability: [
 		operation(

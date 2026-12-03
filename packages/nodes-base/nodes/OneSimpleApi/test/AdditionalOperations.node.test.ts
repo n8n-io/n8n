@@ -23,6 +23,29 @@ describe('One Simple API additional actions', () => {
 		return ctx;
 	}
 
+	it.each([true, false, null])(
+		'preserves the post-quantum certificate result %s',
+		async (result) => {
+			const url = 'https://example.com/';
+			const ctx = context('pageStatus', 'checkPageStatus', [{ url }]);
+			const certificate = {
+				server_status: 200,
+				certificate_post_quantum: result,
+				certificate_signature_post_quantum: result,
+				certificate_public_key_post_quantum: result,
+				certificate_signature_oid: result === null ? null : 'signature-oid',
+				certificate_public_key_oid: result === null ? null : 'public-key-oid',
+			};
+			ctx.helpers.httpRequest.mockResolvedValue(certificate);
+			expect(await node.execute.call(ctx)).toEqual([
+				[{ json: certificate, pairedItem: { item: 0 } }],
+			]);
+			expect(ctx.helpers.httpRequest).toHaveBeenCalledWith(
+				expect.objectContaining({ qs: { url, output: 'json' } }),
+			);
+		},
+	);
+
 	it.each([
 		['account', 'getAccount', 'GET', '/user', {}],
 		[
