@@ -1612,7 +1612,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	USER_RAN_HELD_AGENT_ACTIONS: {
 		name: 'User ran held agent actions',
 		description:
-			'The backend replayed held write actions of a test chat against the real apps, after the user confirmed "Run N actions". A request in which every action ran before does not fire it.',
+			'The backend replayed held write actions of a test chat against the real apps, after the user confirmed "Run N actions". A request that replays no action, for example one in which every action ran or failed before, does not fire it.',
 		properties: z.object({
 			...agentActorIdentity,
 			backend: safeTestingBackend,

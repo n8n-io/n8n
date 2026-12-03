@@ -177,15 +177,17 @@ describe('HeldActionCommitService', () => {
 			},
 		);
 
-		await service.commitHeldActions(input);
+		await captureHeldWrite(session, 'slack_post_message', 'tc-3', { text: 'Again' }, realSlack);
+		await service.commitHeldActions({ ...input, actionIds: ['tc-1', 'tc-3'] });
 		expect(telemetry.track).toHaveBeenLastCalledWith(
 			TELEMETRY_EVENT.AGENTS.USER_RAN_HELD_AGENT_ACTIONS,
-			expect.objectContaining({ done_count: 0, failed_count: 2, already_committed_count: 1 }),
+			expect.objectContaining({ done_count: 1, failed_count: 0, already_committed_count: 1 }),
 		);
 
-		// Nothing runs again for actions that all ran before, so no event fires.
+		// Nothing runs again for actions that ran or failed before, so no event fires.
 		telemetry.track.mockClear();
 		await service.commitHeldActions({ ...input, actionIds: ['tc-1'] });
+		await service.commitHeldActions(input);
 		expect(telemetry.track).not.toHaveBeenCalled();
 	});
 

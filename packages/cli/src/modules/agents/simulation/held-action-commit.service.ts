@@ -266,8 +266,9 @@ export class HeldActionCommitService {
 			{ done: 0, failed: 0, already_committed: 0 },
 			reported.map((result) => result.status),
 		);
-		// A double submit or a retry of actions that all ran before does nothing, so it has no event.
-		if (counts.done + counts.failed > 0) {
+		// A double submit or a retry of actions that all ran or failed before replays nothing, so it
+		// has no event. Only a newly claimed action counts as a replay.
+		if (pending.length > 0) {
 			safeTrack(this.telemetry, this.logger, TELEMETRY_EVENT.AGENTS.USER_RAN_HELD_AGENT_ACTIONS, {
 				agent_id: input.agentId,
 				project_id: input.projectId,
