@@ -3,14 +3,20 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import {
 	createProjectPolicy,
+	deleteProjectPolicy,
 	fetchCredentialTypeSummaries,
 	fetchCredentialTypeUsage,
 	fetchInstanceAccess,
 	fetchInstancePolicy,
 	fetchNodeTypeSummaries,
 	fetchNodeTypeUsage,
+	fetchProjectAccess,
 	fetchProjectPolicies,
+	fetchProjectPolicyByKind,
+	fetchProjectTypeUsage,
+	fetchProjectPolicy,
 	setInstanceTypeAccess,
+	setProjectTypeAccess,
 } from './type-availability-policies.api';
 
 const { makeRestApiRequest, get } = vi.hoisted(() => ({
@@ -77,6 +83,110 @@ describe('project policy requests', () => {
 			projectId: 'project-1',
 		});
 	});
+
+	it('reads both kinds of a project policy', async () => {
+		const node = { scopeId: 'n', rules: [], defaultAction: 'allow', version: 4 };
+		const credential = { scopeId: 'c', rules: [], defaultAction: 'allow', version: 0 };
+		makeRestApiRequest.mockResolvedValueOnce(node).mockResolvedValueOnce(credential);
+
+		await expect(fetchProjectPolicyByKind(context, 'project-1')).resolves.toEqual({
+			node,
+			credential,
+		});
+		expect(makeRestApiRequest).toHaveBeenNthCalledWith(
+			1,
+			context,
+			'GET',
+			'/projects/project-1/node-type-policies/project',
+		);
+		expect(makeRestApiRequest).toHaveBeenNthCalledWith(
+			2,
+			context,
+			'GET',
+			'/projects/project-1/credential-type-policies/project',
+		);
+	});
+
+	it('deletes a project policy with the versions it read', async () => {
+		await deleteProjectPolicy(context, 'project-1', {
+			nodeTypesVersion: 4,
+			credentialTypesVersion: 0,
+		});
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'DELETE',
+			'/project-policies/project-1',
+			{ nodeTypesVersion: 4, credentialTypesVersion: 0 },
+		);
+	});
+});
+
+describe('project access requests', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	it.each([
+		['node', 'node-type-policies'],
+		['credential', 'credential-type-policies'],
+	] as const)('reads the %s policy of one project', async (kind, route) => {
+		await fetchProjectPolicy(context, 'project-1', kind);
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'GET',
+			`/projects/project-1/${route}/project`,
+		);
+	});
+
+	it.each([
+		['node', 'node-type-policies'],
+		['credential', 'credential-type-policies'],
+	] as const)(
+		'reads the %s access list of one project from the access route',
+		async (kind, route) => {
+			await fetchProjectAccess(context, kind, 'project-1');
+
+			expect(makeRestApiRequest).toHaveBeenCalledWith(
+				context,
+				'GET',
+				`/projects/project-1/${route}/project/access`,
+			);
+		},
+	);
+
+	it.each([
+		['node', 'node-type-policies'],
+		['credential', 'credential-type-policies'],
+	] as const)('reads the %s usage of one project from the usage route', async (kind, route) => {
+		await fetchProjectTypeUsage(context, kind, 'project-1');
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'GET',
+			`/projects/project-1/${route}/usage`,
+		);
+	});
+
+	it.each([
+		['node', 'node-type-policies'],
+		['credential', 'credential-type-policies'],
+	] as const)(
+		'sends the changes of a %s type to the access route of the project',
+		async (kind, route) => {
+			const body = { changes: [{ type: 'slackApi', access: 'inherit' as const }], version: 3 };
+
+			await setProjectTypeAccess(context, kind, 'project-1', body);
+
+			expect(makeRestApiRequest).toHaveBeenCalledWith(
+				context,
+				'PATCH',
+				`/projects/project-1/${route}/project/access`,
+				body,
+			);
+		},
+	);
 });
 
 describe('instance access requests', () => {
@@ -91,6 +201,18 @@ describe('instance access requests', () => {
 			context,
 			'GET',
 			'/credential-type-policies/instance/access',
+			undefined,
+		);
+	});
+
+	it('asks for the community nodes that are not installed in the query', async () => {
+		await fetchInstanceAccess(context, 'node', { includeUninstalledCommunityTypes: true });
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'GET',
+			'/node-type-policies/instance/access',
+			{ includeUninstalledCommunityTypes: true },
 		);
 	});
 

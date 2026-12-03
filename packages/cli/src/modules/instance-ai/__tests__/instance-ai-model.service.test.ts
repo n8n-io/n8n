@@ -433,6 +433,16 @@ describe('InstanceAiModelService', () => {
 					id: 'google-vertex-anthropic/claude-opus-4-8' as const,
 				},
 			],
+			[
+				{
+					kind: 'google-vertex' as const,
+					id: 'google-vertex/gemini-4-neon' as const,
+					project: 'acme',
+					location: 'global',
+					clientEmail: 'svc@acme.iam.gserviceaccount.com',
+					privateKey: 'private-key',
+				},
+			],
 			[{ provider: 'anthropic.messages', modelId: 'claude-opus-5-5' }],
 		])('uses the main model when no utility model is set for %j', async (mainModel) => {
 			settingsService.getConfiguredUtilityModelName.mockReturnValue('');
@@ -440,6 +450,32 @@ describe('InstanceAiModelService', () => {
 			await expect(
 				service.resolveUtilityModelConfig(fakeUser, mainModel as never, {}),
 			).resolves.toBeUndefined();
+		});
+
+		it('runs configured utility and approval-judge overrides on google-vertex credentials', async () => {
+			settingsService.getConfiguredUtilityModelName.mockReturnValue(
+				'google-vertex/gemini-3.8-flash',
+			);
+			settingsService.getConfiguredApprovalJudgeModelName.mockReturnValue('gemini-3.8-flash');
+			const mainModel = {
+				kind: 'google-vertex' as const,
+				id: 'google-vertex/gemini-4-neon' as const,
+				project: 'acme',
+				location: 'global',
+				clientEmail: 'svc@acme.iam.gserviceaccount.com',
+				privateKey: 'private-key',
+			};
+
+			await expect(service.resolveUtilityModelConfig(fakeUser, mainModel, {})).resolves.toEqual({
+				...mainModel,
+				id: 'google-vertex/gemini-3.8-flash',
+			});
+			await expect(
+				service.resolveApprovalJudgeModelConfig(fakeUser, mainModel, {}),
+			).resolves.toEqual({
+				...mainModel,
+				id: 'google-vertex/gemini-3.8-flash',
+			});
 		});
 
 		it('runs a configured utility model on a provider without a default', async () => {

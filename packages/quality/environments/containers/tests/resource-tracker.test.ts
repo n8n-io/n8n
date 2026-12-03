@@ -92,6 +92,20 @@ describe('ResourceTracker', () => {
 		},
 	);
 
+	test('skips containers untracked before dispose', async () => {
+		const tracker = new ResourceTracker();
+		const stoppedEarly = container('replaced-main');
+		const active = container('replacement-main');
+		tracker.trackContainer(stoppedEarly as never);
+		tracker.trackContainer(active as never);
+
+		tracker.untrackContainer(stoppedEarly as never);
+
+		await expect(tracker.dispose()).resolves.toEqual({ failures: [], remaining: [] });
+		expect(stoppedEarly.stop).not.toHaveBeenCalled();
+		expect(active.stop).toHaveBeenCalledTimes(1);
+	});
+
 	test('removes tracked private-CA temp directories on dispose', async () => {
 		const tracker = new ResourceTracker();
 		const ca = createPrivateCa({ leaves: { postgres: ['postgres'] } });

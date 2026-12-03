@@ -187,6 +187,9 @@ export const defaultSettings: FrontendSettings = {
 	workerPools: {
 		enabled: false,
 	},
+	serviceAccounts: {
+		enabled: false,
+	},
 	collaboration: {
 		crdt: 'off',
 	},

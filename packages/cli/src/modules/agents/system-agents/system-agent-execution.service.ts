@@ -1,9 +1,10 @@
 import type { JSONObject, SerializableAgentState } from '@n8n/agents';
-import type {
-	AgentExecutionUsage,
-	AgentExecutionUsageEntry,
-	AgentSseEvent,
-	AgentThreadUsageResponse,
+import {
+	resolveModelCapabilities,
+	type AgentExecutionUsage,
+	type AgentExecutionUsageEntry,
+	type AgentSseEvent,
+	type AgentThreadUsageResponse,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { TransactionRunner, type OperationContext, type User } from '@n8n/db';
@@ -1136,10 +1137,12 @@ export class SystemAgentExecutionService {
 	 * and without the store a later turn cannot load the files of earlier turns.
 	 */
 	private attachFileStore(handle: SystemAgentTurnHandle, thread: AgentExecutionThread): void {
+		const { provider, name } = handle.agent.snapshot.model;
+		const modelId = provider && name ? `${provider}/${name}` : (provider ?? undefined);
 		handle.agent.fileStore(
 			this.attachmentService.getFileStore(
 				{ agentId: thread.agentId, projectId: thread.projectId },
-				handle.agent.snapshot.model.provider ?? '',
+				resolveModelCapabilities(modelId).attachments,
 			),
 		);
 	}

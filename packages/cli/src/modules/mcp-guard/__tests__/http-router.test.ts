@@ -1,7 +1,8 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
 import { HttpGuardRouter, type HttpGuardRouterDeps } from '../http-router';
-import { GMAIL_PROFILE } from '../http-profiles';
+import { GOOGLE_SHEETS_PROFILE } from '../google-sheets-profile';
+import { GMAIL_PROFILE, TELEGRAM_PROFILE } from '../http-profiles';
 import type { McpCaller } from '../mcp-upstream';
 import type { CapturedRequest } from '../network';
 import { currentRequestContext } from '../request-context';
@@ -416,6 +417,20 @@ describe('HttpGuardRouter ids that a write only echoes', () => {
 		expect(upstream.callTool).toHaveBeenCalledTimes(1);
 	});
 
+	it('does not take the id before a custom method of the path as an id of the gym', async () => {
+		const host = 'sheets.googleapis.com';
+		const { router, upstream, gym } = setup({ profile: GOOGLE_SHEETS_PROFILE });
+		gym.callTool.mockResolvedValue(result({ spreadsheetId: REAL }));
+		await router.handle(
+			request('POST', `/v4/spreadsheets/${REAL}:batchUpdate`, { requests: [] }, host),
+		);
+		upstream.callTool.mockClear();
+
+		await router.handle(request('GET', `/v4/spreadsheets/${REAL}`, undefined, host));
+
+		expect(upstream.callTool).toHaveBeenCalledTimes(1);
+	});
+
 	it('does not take an id that the body of the write names as an id of the gym', async () => {
 		const { router, upstream, gym } = setup({ profile: withRealIds });
 		gym.callTool.mockResolvedValue(result({ id: 'newDraft0123456789', threadId: REAL }));
@@ -550,5 +565,58 @@ describe('HttpGuardRouter ids with encoded characters', () => {
 		await router.handle(request('GET', '/gmail/v1/users/me/messages/1a1f32cf%ZZ'));
 
 		expect(upstream.callTool).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('HttpGuardRouter with an id map', () => {
+	const refs = async () => ({ 'person:8761991977': 'user:100000002' });
+	const tgRequest = (path: string, body: unknown) =>
+		request('POST', path, body, 'api.telegram.org');
+
+	it('sends the id of the gym and shows the real id again', async () => {
+		const gym = {
+			listTools: vi.fn(async () => []),
+			callTool: vi.fn(async (..._a: unknown[]) =>
+				result({ ok: true, result: { message_id: 3, chat: { id: 100000002 } } }),
+			),
+		};
+		const { router } = setup({
+			profile: TELEGRAM_PROFILE,
+			gym: gym as unknown as McpCaller,
+			refs,
+		});
+
+		const res = await router.handle(
+			tgRequest('/botabc/sendMessage', { chat_id: 8761991977, text: 'hi' }),
+		);
+
+		const sent = gym.callTool.mock.calls[0][1] as { body: { chat_id: number } };
+		expect(sent.body.chat_id).toBe(100000002);
+		expect(await res.json()).toEqual({
+			ok: true,
+			result: { message_id: 3, chat: { id: 8761991977 } },
+		});
+	});
+
+	it('calls the gym with the call as it is when the refs cannot be read', async () => {
+		const gym = {
+			listTools: vi.fn(async () => []),
+			callTool: vi.fn(async (..._a: unknown[]) => result({ ok: true, result: {} })),
+		};
+		const { router } = setup({
+			profile: TELEGRAM_PROFILE,
+			gym: gym as unknown as McpCaller,
+			refs: async () => {
+				throw new Error('down');
+			},
+		});
+
+		const res = await router.handle(
+			tgRequest('/botabc/sendMessage', { chat_id: 8761991977, text: 'hi' }),
+		);
+
+		expect(res.status).toBe(200);
+		const sent = gym.callTool.mock.calls[0][1] as { body: { chat_id: number } };
+		expect(sent.body.chat_id).toBe(8761991977);
 	});
 });

@@ -179,6 +179,9 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 
 	const isAiGatewayEnabled = computed(() => settings.value.aiGateway?.enabled ?? false);
 
+	// Gate every service accounts entry in the UI on this value.
+	const isServiceAccountsEnabled = computed(() => settings.value.serviceAccounts?.enabled ?? false);
+
 	const isAiGatewayCloudUbbEnabled = computed(
 		() => settings.value.aiGateway?.cloudUbbEnabled ?? false,
 	);
@@ -585,6 +588,7 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 		aiCreditsQuota,
 		isAiDataSharingEnabled,
 		isAiGatewayEnabled,
+		isServiceAccountsEnabled,
 		isAiGatewayCloudUbbEnabled,
 		isAiAssistantCloudUbbEnabled,
 		aiGatewayBudget,

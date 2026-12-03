@@ -707,6 +707,7 @@ describe('createBuildWorkflowTool', () => {
 				type: 'workflow',
 				id: 'wf-1',
 				name: 'Reported workflow',
+				change: 'created',
 			});
 		});
 
@@ -1985,77 +1986,6 @@ describe('createBuildWorkflowTool', () => {
 			openAiApi: { id: null, name: 'Gateway credits', __aiGatewayManaged: true },
 		};
 
-		/** Credential resolution attaches Gateway credits to the chat model, as its second pass does. */
-		function attachGatewayOnResolve() {
-			vi.mocked(resolveCredentials).mockImplementationOnce(async (json) => {
-				const model = json.nodes.find((n) => n.name === 'OpenAI Chat Model');
-				if (model) model.credentials = structuredClone(gatewayCredential);
-				return await Promise.resolve({
-					mockedNodeNames: ['OpenAI Chat Model'],
-					mockedCredentialTypes: [],
-					mockedCredentialsByNode: {},
-					heldForNewCredentialTypes: [],
-					resolvedCredentialsByNode: {
-						'OpenAI Chat Model': [
-							{ type: 'openAiApi', id: null, name: 'Gateway credits', __aiGatewayManaged: true },
-						],
-					},
-				});
-			});
-		}
-
-		function withCodeNode(workflow: WorkflowJSON, jsCode = 'return [];'): WorkflowJSON {
-			return {
-				...workflow,
-				nodes: [
-					...workflow.nodes,
-					{
-						id: 'code-1',
-						name: 'Compose',
-						type: 'n8n-nodes-base.code',
-						typeVersion: 2,
-						position: [200, 0],
-						parameters: { jsCode },
-					},
-				],
-			};
-		}
-
-		function savedChatModel(context: InstanceAiContext) {
-			const saved = vi.mocked(context.workflowService.updateFromWorkflowJSON).mock.calls[0]?.[1];
-			return saved?.nodes.find((n) => n.name === 'OpenAI Chat Model');
-		}
-
-		it('keeps the saved credential when credential resolution attaches Gateway credits to an untouched chat model', async () => {
-			attachGatewayOnResolve();
-			const saved = withCodeNode(chatModelWorkflow(chatModelNode('gpt-4o-mini')));
-			const built = withCodeNode(
-				chatModelWorkflow(chatModelNode('gpt-4o-mini')),
-				'return [{ json: { ok: true } }];',
-			);
-
-			const { context, result } = await build({ saved, built, unavailableModel: 'gpt-4o-mini' });
-
-			expect(result).toMatchObject({ success: true, workflowId: 'wf-bound' });
-			expect(savedChatModel(context)?.credentials).toEqual(storedCredential);
-		});
-
-		it('saves an edit to another node and leaves a custom chat model without Gateway credits', async () => {
-			attachGatewayOnResolve();
-			const customModel = chatModelNode('vllm/llm-001');
-			delete customModel.credentials;
-			const saved = withCodeNode(chatModelWorkflow(customModel));
-			const built = withCodeNode(
-				chatModelWorkflow(structuredClone(customModel)),
-				'return [{ json: { ok: true } }];',
-			);
-
-			const { context, result } = await build({ saved, built, unavailableModel: 'vllm/llm-001' });
-
-			expect(result).toMatchObject({ success: true, workflowId: 'wf-bound' });
-			expect(savedChatModel(context)).toEqual(customModel);
-		});
-
 		it('names the Gateway credential id for listing models when Gateway credits cannot reach the model', async () => {
 			const node = chatModelNode('vllm/llm-001');
 			node.credentials = structuredClone(gatewayCredential);
@@ -2185,6 +2115,208 @@ describe('createBuildWorkflowTool', () => {
 			});
 			expect(result.errors?.some((e) => e.includes('urlScanIoApi'))).toBe(true);
 			expect(context.workflowService.updateFromWorkflowJSON).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('credential findings on nodes the build did not change', () => {
+		const storeTokenNode: WorkflowJSON['nodes'][number] = {
+			id: 'set-1',
+			name: 'Store token',
+			type: 'n8n-nodes-base.set',
+			typeVersion: 3.4,
+			position: [0, 0],
+			parameters: {
+				assignments: {
+					assignments: [{ id: 'a1', name: 'access_token', value: 'abc123', type: 'string' }],
+				},
+			},
+		};
+		const plainAuthNode: WorkflowJSON['nodes'][number] = {
+			id: 'http-1',
+			name: 'Call API',
+			type: 'n8n-nodes-base.httpRequest',
+			typeVersion: 4.2,
+			position: [200, 0],
+			parameters: {
+				url: 'https://api.example.com/items',
+				authentication: 'genericCredentialType',
+				genericAuthType: 'httpHeaderAuth',
+			},
+		};
+
+		function savedWorkflow(jsCode = 'return [];'): WorkflowJSON {
+			return {
+				name: 'Target workflow',
+				nodes: [
+					structuredClone(storeTokenNode),
+					structuredClone(plainAuthNode),
+					{
+						id: 'code-1',
+						name: 'Compose',
+						type: 'n8n-nodes-base.code',
+						typeVersion: 2,
+						position: [400, 0],
+						parameters: { jsCode },
+					},
+				],
+				connections: {},
+			};
+		}
+
+		const findings: ValidationWarning[] = [
+			{
+				code: 'SET_CREDENTIAL_FIELD',
+				nodeName: 'Store token',
+				severity: 'warning',
+				message:
+					'Store token has a field named "access_token" which appears to be storing credentials.',
+			},
+			{
+				code: 'PLAIN_GENERIC_AUTH',
+				nodeName: 'Call API',
+				severity: 'warning',
+				parameterPath: 'genericAuthType',
+				message: "'Call API' creates a new httpHeaderAuth credential.",
+			},
+		];
+
+		async function buildAgainstSaved(built: WorkflowJSON) {
+			const actualWarnings = await vi.importActual<
+				typeof import('../workflow-validation-warnings')
+			>('../workflow-validation-warnings');
+			vi.mocked(partitionWarnings).mockImplementation(actualWarnings.partitionWarnings);
+			vi.mocked(compileWorkflowSource).mockResolvedValueOnce({
+				success: true,
+				workflow: built,
+				warnings: structuredClone(findings),
+				compiler: 'sandbox-tsx',
+			});
+			const { context, filePath } = makeContext({});
+			vi.mocked(context.workflowService.getAsWorkflowJSON).mockResolvedValue(savedWorkflow());
+			return await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), {
+				filePath,
+				workflowId: 'wf-bound',
+			});
+		}
+
+		it('saves an edit to another node', async () => {
+			const result = await buildAgainstSaved(savedWorkflow('return [{ json: { ok: true } }];'));
+
+			expect(result).toMatchObject({ success: true, workflowId: 'wf-bound' });
+			expect(result.warnings?.filter((w) => w.includes('pre-existing node'))).toHaveLength(2);
+		});
+
+		it('refuses the save when the build changes the flagged nodes', async () => {
+			const built = savedWorkflow();
+			built.nodes[0].parameters = {
+				assignments: {
+					assignments: [{ id: 'a1', name: 'access_token', value: 'new-secret', type: 'string' }],
+				},
+			};
+			built.nodes[1].parameters = {
+				...built.nodes[1].parameters,
+				url: 'https://api.example.com/v2',
+			};
+
+			const result = await buildAgainstSaved(built);
+
+			expect(result).toMatchObject({
+				success: false,
+				remediation: { reason: 'workflow_source_validation_failed' },
+			});
+			expect(result.errors?.some((e) => e.includes('[SET_CREDENTIAL_FIELD]'))).toBe(true);
+			expect(result.errors?.some((e) => e.includes('[PLAIN_GENERIC_AUTH]'))).toBe(true);
+		});
+	});
+
+	describe('agent prompt findings on nodes the build did not change', () => {
+		function agentWorkflow(input: { modelDisabled: boolean; agentName?: string }): WorkflowJSON {
+			const agentName = input.agentName ?? 'AI Agent';
+			return {
+				name: 'Target workflow',
+				nodes: [
+					{
+						id: `agent-${agentName}`,
+						name: agentName,
+						type: '@n8n/n8n-nodes-langchain.agent',
+						typeVersion: 2.2,
+						position: [0, 0],
+						parameters: { promptType: 'define', text: 'Summarize the news' },
+					},
+					{
+						id: 'model-1',
+						name: 'OpenAI Chat Model',
+						type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+						typeVersion: 1.3,
+						position: [0, 200],
+						parameters: {},
+						...(input.modelDisabled ? { disabled: true } : {}),
+					},
+				],
+				connections: {
+					'OpenAI Chat Model': {
+						ai_languageModel: [[{ node: agentName, type: 'ai_languageModel', index: 0 }]],
+					},
+				},
+			};
+		}
+
+		function agentFindings(agentName: string): ValidationWarning[] {
+			return [
+				{
+					code: 'AGENT_NO_SYSTEM_MESSAGE',
+					nodeName: agentName,
+					severity: 'warning',
+					message: `'${agentName}' has no system message.`,
+				},
+				{
+					code: 'AGENT_STATIC_PROMPT',
+					nodeName: agentName,
+					severity: 'warning',
+					message: `Is input data required for '${agentName}'?`,
+				},
+			];
+		}
+
+		async function buildAgainstSaved(built: WorkflowJSON, agentName = 'AI Agent') {
+			const actualWarnings = await vi.importActual<
+				typeof import('../workflow-validation-warnings')
+			>('../workflow-validation-warnings');
+			vi.mocked(partitionWarnings).mockImplementation(actualWarnings.partitionWarnings);
+			vi.mocked(compileWorkflowSource).mockResolvedValueOnce({
+				success: true,
+				workflow: built,
+				warnings: agentFindings(agentName),
+				compiler: 'sandbox-tsx',
+			});
+			const { context, filePath } = makeContext({});
+			vi.mocked(context.workflowService.getAsWorkflowJSON).mockResolvedValue(
+				agentWorkflow({ modelDisabled: true }),
+			);
+			return await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), {
+				filePath,
+				workflowId: 'wf-bound',
+			});
+		}
+
+		it('saves an edit to a sub-node while the untouched agent has no system message', async () => {
+			const result = await buildAgainstSaved(agentWorkflow({ modelDisabled: false }));
+
+			expect(result).toMatchObject({ success: true, workflowId: 'wf-bound' });
+			expect(result.warnings?.filter((w) => w.includes('pre-existing node'))).toHaveLength(2);
+		});
+
+		it('refuses the save for a new agent without a system message', async () => {
+			const result = await buildAgainstSaved(
+				agentWorkflow({ modelDisabled: false, agentName: 'Research Agent' }),
+				'Research Agent',
+			);
+
+			expect(result).toMatchObject({
+				success: false,
+				remediation: { reason: 'workflow_source_validation_failed' },
+			});
+			expect(result.errors?.some((e) => e.includes('[AGENT_NO_SYSTEM_MESSAGE]'))).toBe(true);
 		});
 	});
 
@@ -4073,6 +4205,28 @@ describe('createBuildWorkflowTool', () => {
 			expect.anything(),
 			expect.objectContaining({ gatewayRejectionsByNode }),
 		);
+	});
+
+	it('passes the managed-OAuth auth switches of the last build to the next build', async () => {
+		const { context, filePath } = makeContext({ source: 'workflow source' });
+		const priorSwitches = { Notion: {} };
+		await saveWorkflowSourceFileBinding(context, { filePath, managedAuthSwitches: priorSwitches });
+		const managedAuthSwitches = { Notion: { authentication: 'apiKey' } };
+		vi.mocked(resolveCredentials).mockResolvedValueOnce({
+			mockedNodeNames: [],
+			mockedCredentialTypes: [],
+			mockedCredentialsByNode: {},
+			heldForNewCredentialTypes: [],
+			resolvedCredentialsByNode: {},
+			managedAuthSwitches,
+		});
+
+		await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), { filePath });
+
+		expect(vi.mocked(resolveCredentials).mock.lastCall?.[7]).toEqual(priorSwitches);
+		await expect(getWorkflowSourceFileBinding(context, filePath)).resolves.toMatchObject({
+			managedAuthSwitches,
+		});
 	});
 
 	it('skips supplemental diagnostics on a sandbox failure', async () => {

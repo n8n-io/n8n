@@ -8,6 +8,7 @@ import { useTestButtonPrimaryColorExperiment } from '@/experiments/testButtonPri
 import type { AgentBuilderMainTab } from '../composables/useAgentBuilderMainTabs';
 import { useAgentTelemetry } from '../composables/useAgentTelemetry';
 import { useAgentTriggerRedesignFlag } from '../composables/useAgentTriggerRedesignFlag';
+import { useAgentCapabilitiesSubSectionsFlag } from '../composables/useAgentCapabilitiesSubSectionsFlag';
 import type { SetupTask, SetupTaskId } from './AgentSetupTasks/agentSetupTasks.registry';
 import type {
 	AgentJsonConfig,
@@ -35,6 +36,7 @@ import AgentKnowledgeCollectionsPanel from './AgentKnowledgeCollectionsPanel.vue
 import AgentMemoryEntriesPanel from './AgentMemoryEntriesPanel.vue';
 import AgentVectorStoresPanel from './AgentVectorStoresPanel.vue';
 import AgentMcpPanel from './AgentMcpPanel.vue';
+import AgentTraceCollectionPanel from './AgentTraceCollectionPanel.vue';
 import AgentMemoryPanel from './AgentMemoryPanel.vue';
 import AgentGuardrailsSection from './AgentGuardrailsSection.vue';
 import AgentSubAgentsPanel from './AgentSubAgentsPanel.vue';
@@ -109,6 +111,10 @@ const approvalDestinationsEnabled = useAgentApprovalDestinationsEnabled();
 const isMcpAvailable = computed(
 	() => settingsStore.isModuleActive('mcp') && !!settingsStore.moduleSettings.mcp?.mcpAccessEnabled,
 );
+// The setting is stored on the agent row, so it needs a saved agent.
+const isTraceCollectionAvailable = computed(
+	() => !!settingsStore.moduleSettings.agents?.traceCollectionAllowed && !props.agentUnsaved,
+);
 
 // The full memory list replaces the Knowledge cards, so leaving the tab must close it.
 watch(
@@ -142,6 +148,7 @@ const emit = defineEmits<{
 	'trigger-removed': [payload: { triggerType: string; triggers: string[] }];
 	'toggle-task': [payload: { id: string; enabled: boolean }];
 	'toggle-mcp-access': [enabled: boolean];
+	'update:collect-traces': [enabled: boolean];
 	'tasks-changed': [];
 	'preview-task': [instructions: string];
 	'agent-changed': [];
@@ -186,6 +193,7 @@ const showPrimaryColorTestButton = computed(
 	() => !props.artifactMode && testButtonPrimaryColorExperiment.isEnabled.value,
 );
 const isTriggerRedesignEnabled = useAgentTriggerRedesignFlag();
+const isCapabilitiesSubSectionsEnabled = useAgentCapabilitiesSubSectionsFlag();
 
 const agentInfoPanel = ref<InstanceType<typeof AgentInfoPanel>>();
 const agentTriggersSection = ref<InstanceType<typeof AgentTriggersSection>>();
@@ -253,6 +261,7 @@ defineExpose({ onSetupTaskAction });
 					<div :class="$style.identityActions" data-testid="agent-identity-actions">
 						<AgentSetupTasks
 							v-if="tasks && tasks.length > 0"
+							:agent-id="agentId"
 							:tasks="tasks"
 							@action="emit('setup-task-action', $event)"
 						/>
@@ -295,6 +304,7 @@ defineExpose({ onSetupTaskAction });
 						/>
 
 						<AgentPanel
+							v-if="!isCapabilitiesSubSectionsEnabled"
 							:header="i18n.baseText('agents.builder.skills.title')"
 							:description="i18n.baseText('agents.builder.skills.description')"
 							data-testid="agent-skills-panel"
@@ -306,6 +316,7 @@ defineExpose({ onSetupTaskAction });
 								:validation-issues="configValidationIssues ?? []"
 								:outdated-skill-ids="agent?.outdatedSkillIds ?? []"
 								:tools="localConfig?.tools ?? []"
+								row-variant="chipRow"
 								@open-skill="emit('open-skill', $event)"
 								@add-skill="emit('add-skill')"
 								@remove-skill="emit('remove-skill', $event)"
@@ -370,6 +381,7 @@ defineExpose({ onSetupTaskAction });
 						/>
 
 						<AgentPanel
+							v-if="!isCapabilitiesSubSectionsEnabled"
 							:header="i18n.baseText('agents.builder.skills.title')"
 							:description="i18n.baseText('agents.builder.skills.description')"
 							data-testid="agent-skills-panel"
@@ -381,6 +393,7 @@ defineExpose({ onSetupTaskAction });
 								:validation-issues="configValidationIssues ?? []"
 								:outdated-skill-ids="agent?.outdatedSkillIds ?? []"
 								:tools="localConfig?.tools ?? []"
+								row-variant="chipRow"
 								@open-skill="emit('open-skill', $event)"
 								@add-skill="emit('add-skill')"
 								@remove-skill="emit('remove-skill', $event)"
@@ -391,6 +404,7 @@ defineExpose({ onSetupTaskAction });
 					<AgentPanel
 						:header="i18n.baseText('agents.builder.capabilities.title')"
 						:description="i18n.baseText('agents.builder.capabilities.description')"
+						:header-visibility="isCapabilitiesSubSectionsEnabled ? 'visually-hidden' : 'visible'"
 						data-testid="agent-capabilities-panel"
 					>
 						<AgentCapabilitiesSection
@@ -399,15 +413,23 @@ defineExpose({ onSetupTaskAction });
 							:tools="localConfig?.tools ?? []"
 							:custom-tools="agent?.tools ?? {}"
 							:skills="appliedSkills"
+							:outdated-skill-ids="agent?.outdatedSkillIds ?? []"
 							:disabled="childrenDisabled"
 							:project-id="projectId"
 							:agent-id="agentId"
 							:is-published="Boolean(agent?.activeVersionId)"
 							:validation-issues="configValidationIssues ?? []"
 							:agent-unsaved="agentUnsaved"
-							:sections="['tools', 'subAgents', 'tasks']"
+							:sections="
+								isCapabilitiesSubSectionsEnabled
+									? ['tools', 'subAgents', 'skills', 'tasks']
+									: ['tools', 'subAgents', 'tasks']
+							"
+							:row-variant="isCapabilitiesSubSectionsEnabled ? 'subSection' : 'chipRow'"
 							@open-tool="emit('open-tool', $event)"
 							@open-skill="emit('open-skill', $event)"
+							@add-skill="emit('add-skill')"
+							@remove-skill="emit('remove-skill', $event)"
 							@add-tool="emit('add-tool', $event)"
 							@update:config="emit('update:config', $event)"
 							@remove-tool="emit('remove-tool', $event)"
@@ -568,6 +590,19 @@ defineExpose({ onSetupTaskAction });
 								:disabled="childrenDisabled"
 								data-testid="agent-mcp-panel"
 								@toggle-mcp-access="emit('toggle-mcp-access', $event)"
+							/>
+						</N8nCard>
+						<N8nCard
+							v-if="isTraceCollectionAvailable"
+							:class="$style.settingsCard"
+							data-testid="agent-trace-collection-card"
+						>
+							<AgentTraceCollectionPanel
+								:project-id="projectId"
+								:agent-id="agentId"
+								:collect-traces="agent?.collectTraces ?? false"
+								:disabled="childrenDisabled"
+								@update:collect-traces="emit('update:collect-traces', $event)"
 							/>
 						</N8nCard>
 						<AgentAdvancedPanel
