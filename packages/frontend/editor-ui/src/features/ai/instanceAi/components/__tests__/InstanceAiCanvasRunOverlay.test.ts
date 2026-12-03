@@ -31,6 +31,14 @@ describe('InstanceAiCanvasRunOverlay', () => {
 		);
 	});
 
+	it('asks for the setup while the run waits on a setup card', () => {
+		const { getByTestId } = renderComponent({ props: { state: 'setup' } });
+
+		expect(getByTestId('instance-ai-canvas-waiting-pill')).toHaveTextContent(
+			'Waiting for your setup in the chat',
+		);
+	});
+
 	it('asks the chat to focus the question when the user clicks the pill', async () => {
 		const { getByTestId, emitted } = renderComponent({ props: { state: 'answer' } });
 

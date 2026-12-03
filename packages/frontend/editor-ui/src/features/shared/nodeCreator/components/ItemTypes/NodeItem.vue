@@ -26,12 +26,14 @@ import { useActions } from '../../composables/useActions';
 import { useViewStacks } from '../../composables/useViewStacks';
 import {
 	getNodeItemRestriction,
+	keepsFullTriggerName,
 	isNodePreviewKey,
 	removePreviewToken,
 	shouldShowCommunityNodeDetails,
 } from '../../nodeCreator.utils';
 
-import { N8nIcon, N8nNodeCreatorNode, N8nTooltip } from '@n8n/design-system';
+import { N8nIcon, N8nTooltip, type NodeCreatorTag } from '@n8n/design-system';
+import { N8nNodeCreatorNode } from '@n8n/design-system/legacy';
 import { RestrictedNodePopover } from '@n8n/frontend-module-type-availability-policies';
 export interface Props {
 	nodeType: SimplifiedNodeType;
@@ -144,7 +146,10 @@ const displayName = computed<string>(() => {
 
 	return i18n.headerText({
 		key: `headers.${shortNodeType.value}.displayName`,
-		fallback: hasActions.value ? trimmedDisplayName.replace('Trigger', '') : trimmedDisplayName,
+		fallback:
+			hasActions.value && !keepsFullTriggerName(props.nodeType.name)
+				? trimmedDisplayName.replace('Trigger', '')
+				: trimmedDisplayName,
 	});
 });
 
@@ -164,7 +169,7 @@ const author = computed(() => {
 	return communityNodeType.value?.displayName ?? displayName.value;
 });
 
-const tag = computed(() => {
+const tag = computed<NodeCreatorTag | undefined>(() => {
 	if (isEngineIncompatible.value) {
 		return { text: i18n.baseText('nodeCreator.nodeItem.notCompatible'), type: 'info' };
 	}
@@ -274,6 +279,7 @@ function onCommunityNodeTooltipClick(event: MouseEvent) {
 		</template>
 		<template v-if="restriction" #trailing>
 			<RestrictedNodePopover
+				telemetry-source="node_creator"
 				:node-type-name="displayName"
 				:restriction="restriction"
 				:anchor="rowRef"

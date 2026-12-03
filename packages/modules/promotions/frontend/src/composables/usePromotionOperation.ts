@@ -1,5 +1,5 @@
 import type { PromotionDirection, PromotionPreview } from '@n8n/api-types';
-import { useMessage } from '@n8n/design-system';
+import { useMessage } from '@n8n/design-system/legacy';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
@@ -148,11 +148,15 @@ export function usePromotionOperation(
 		);
 	}
 
-	async function promote(id: string, { workflowIds, folderIds, commitMessage }: OperationRequest) {
+	async function promote(
+		id: string,
+		{ workflowIds, folderIds, credentialIds, commitMessage }: OperationRequest,
+	) {
 		// Promote what the page shows. A project or branch that changed since is reported, not pushed.
 		const result = await promoteProjectSelection(rootStore.publicApiContext, id, {
 			workflowIds,
 			folderIds,
+			credentialIds,
 			...(commitMessage && { commitMessage }),
 			expectedPreviewRevision: preview.value?.revision,
 		});

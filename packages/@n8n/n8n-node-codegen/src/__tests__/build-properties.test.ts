@@ -2,45 +2,10 @@ import type { INodeProperties, INodePropertyOptions } from 'n8n-workflow';
 
 import { buildProperties } from '../build-properties';
 import { N8N_NODE_CONFIG } from '../n8n-node.config';
-import type { ApiParameter, OperationRow, SpecOperation } from '../types';
+import type { OperationRow } from '../types';
+import { asDefault, getTag, getWorkflow, parameter, row, workflowId } from './fixtures';
 
 const PARSED_JSON = '={{ typeof $value === "string" ? $value.parseJson() : $value }}';
-
-const parameter = (name: string, overrides: Partial<ApiParameter> = {}): ApiParameter => ({
-	name,
-	location: 'query',
-	required: false,
-	deprecated: false,
-	schema: { type: 'string' },
-	...overrides,
-});
-
-const row = (
-	operationId: string,
-	overrides: Partial<SpecOperation> = {},
-	fields: OperationRow['fields'] = {},
-): OperationRow => ({
-	resource: { id: 'workflow', displayName: 'Workflow' },
-	isDefault: false,
-	fields,
-	operation: {
-		operationId,
-		summary: `Summary of ${operationId}`,
-		method: 'GET',
-		apiPath: '/workflows',
-		tag: {
-			name: 'Workflow',
-			displayName: 'Workflows',
-			group: { name: 'BuildAndRun', displayName: 'Build and run' },
-		},
-		deprecated: false,
-		paginated: false,
-		emptyResponse: false,
-		parameters: [],
-		blockers: [],
-		...overrides,
-	},
-});
 
 const build = (...rows: OperationRow[]) => buildProperties(rows, N8N_NODE_CONFIG.spec);
 
@@ -52,10 +17,7 @@ const choicesOf = (property: INodeProperties | undefined) =>
 
 describe('buildProperties', () => {
 	it('should give the node a resource selector and each resource an operation selector', () => {
-		const properties = build(row('getWorkflow'), row('archiveWorkflow'), {
-			...row('getTag'),
-			resource: { id: 'tag', displayName: 'Tag' },
-		});
+		const properties = build(row('getWorkflow'), row('archiveWorkflow'), getTag);
 
 		expect(
 			properties.map((property) => ({
@@ -82,7 +44,7 @@ describe('buildProperties', () => {
 			row('updateWorkflowTags', {
 				method: 'PUT',
 				apiPath: '/workflows/{workflowId}/tags',
-				parameters: [parameter('workflowId', { location: 'path', required: true })],
+				parameters: [workflowId],
 			}),
 		);
 
@@ -274,6 +236,7 @@ describe('buildProperties', () => {
 						},
 					}),
 					parameter('name', { schema: { type: 'string', format: 'uuid' } }),
+					parameter('since', { schema: { type: 'string', format: 'date-time' } }),
 					parameter('count', { schema: { type: 'integer', default: 5, maximum: 10 } }),
 					parameter('page', { schema: { type: 'integer', minimum: 1 } }),
 					parameter('active', { schema: { type: 'boolean' } }),
@@ -289,6 +252,7 @@ describe('buildProperties', () => {
 				name: property.name,
 				type: property.type,
 				default: property.default,
+				hint: property.hint,
 				typeOptions: property.typeOptions,
 				value: property.routing?.send?.value,
 				values: property.type === 'options' ? choicesOf(property).map((c) => c.value) : undefined,
@@ -296,7 +260,7 @@ describe('buildProperties', () => {
 
 		expect(fields).toEqual([
 			{ name: 'flag', type: 'boolean', default: true, value: '={{ String($value) }}' },
-			{ name: 'status', type: 'options', default: '', values: ['new', 'done'] },
+			{ name: 'status', type: 'options', default: '', values: ['done', 'new'] },
 			{
 				name: 'role',
 				type: 'options',
@@ -304,6 +268,13 @@ describe('buildProperties', () => {
 				values: ['project:admin', 'project:viewer'],
 			},
 			{ name: 'name', type: 'string', default: '' },
+			{
+				name: 'since',
+				type: 'dateTime',
+				default: '',
+				hint: 'Uses the workflow timezone',
+				value: '={{ $value ? DateTime.fromISO($value).toISO() : undefined }}',
+			},
 			{ name: 'count', type: 'number', default: 5, typeOptions: { maxValue: 10 } },
 			{ name: 'page', type: 'number', default: 1, typeOptions: { minValue: 1 } },
 			{ name: 'active', type: 'boolean', default: false },
@@ -333,11 +304,7 @@ describe('buildProperties', () => {
 
 	it('should select the default resource and the default operation of each resource', () => {
 		const properties = buildProperties(
-			[
-				row('archiveWorkflow'),
-				{ ...row('getWorkflows'), isDefault: true },
-				{ ...row('getTag'), resource: { id: 'tag', displayName: 'Tag' }, isDefault: true },
-			],
+			[row('archiveWorkflow'), asDefault(row('getWorkflows')), asDefault(getTag)],
 			N8N_NODE_CONFIG.spec,
 			'workflow',
 		);
@@ -364,26 +331,96 @@ describe('buildProperties', () => {
 		expect(versionId.displayName).toBe('Workflow Version ID');
 	});
 
+	it('should name each enum option from its value in title case, with ID in upper case and : / _ - as word breaks', () => {
+		const values = [
+			'createdAt:desc',
+			'global:chatUser',
+			'id',
+			'select_account',
+			'reference-only',
+			'http/protobuf',
+		];
+		const properties = build(
+			row('getWorkflows', {
+				parameters: [
+					parameter('value', { required: true, schema: { type: 'string', enum: values } }),
+				],
+			}),
+		);
+
+		expect(
+			Object.fromEntries(
+				choicesOf(named(properties, 'value')).map(({ value, name }) => [value, name]),
+			),
+		).toEqual({
+			'createdAt:desc': 'Created At Desc',
+			'global:chatUser': 'Global Chat User',
+			id: 'ID',
+			select_account: 'Select Account',
+			'reference-only': 'Reference Only',
+			'http/protobuf': 'Http Protobuf',
+		});
+	});
+
+	it('should sort the enum options by name and keep the spec values, the spec default, and an empty default without one', () => {
+		const sortBy = {
+			type: 'string',
+			enum: ['name:asc', 'name:desc', 'createdAt:asc', 'createdAt:desc', 'size:asc', 'size:desc'],
+		};
+		const properties = build(
+			row('listDataTables', {
+				parameters: [
+					parameter('sortBy', { required: true, schema: { ...sortBy, default: 'name:desc' } }),
+					parameter('orderBy', { required: true, schema: sortBy }),
+				],
+			}),
+		);
+
+		const sorted = [
+			{ name: 'Created At Asc', value: 'createdAt:asc' },
+			{ name: 'Created At Desc', value: 'createdAt:desc' },
+			{ name: 'Name Asc', value: 'name:asc' },
+			{ name: 'Name Desc', value: 'name:desc' },
+			{ name: 'Size Asc', value: 'size:asc' },
+			{ name: 'Size Desc', value: 'size:desc' },
+		];
+		expect(named(properties, 'sortBy')).toMatchObject({ default: 'name:desc', options: sorted });
+		expect(named(properties, 'orderBy')).toMatchObject({ default: '', options: sorted });
+	});
+
+	it('should keep the options of a field override in the given names and order', () => {
+		const options = [
+			{ name: 'HTTP/Protobuf', value: 'http/protobuf' },
+			{ name: 'gRPC', value: 'grpc' },
+		];
+		const properties = build(
+			row(
+				'updateOtelSettings',
+				{
+					parameters: [
+						parameter('protocol', {
+							required: true,
+							schema: { type: 'string', enum: ['grpc', 'http/protobuf'] },
+						}),
+					],
+				},
+				{ protocol: { options } },
+			),
+		);
+
+		expect(named(properties, 'protocol')?.options).toEqual(options);
+	});
+
 	it('should build no properties when the node has no operations', () => {
 		expect(build()).toEqual([]);
 	});
 
 	it('should put a field override over the generated field, in the required fields and in Options', () => {
 		const properties = build(
-			row(
-				'getWorkflow',
-				{
-					apiPath: '/workflows/{workflowId}',
-					parameters: [
-						parameter('workflowId', { location: 'path', required: true }),
-						parameter('excludePinnedData', { schema: { type: 'boolean' } }),
-					],
-				},
-				{
-					workflowId: { displayName: 'Workflow', description: 'Workflow to get' },
-					excludePinnedData: { displayName: 'Exclude Pinned Data', default: true },
-				},
-			),
+			getWorkflow([workflowId, parameter('excludePinnedData', { schema: { type: 'boolean' } })], {
+				workflowId: { displayName: 'Workflow', description: 'Workflow to get' },
+				excludePinnedData: { displayName: 'Exclude Pinned Data', default: true },
+			}),
 		);
 
 		expect(named(properties, 'workflowId')).toEqual({
@@ -413,7 +450,7 @@ describe('buildProperties', () => {
 				{
 					apiPath: '/workflows/{workflowId}/versions/{workflowVersionId}',
 					parameters: [
-						parameter('workflowId', { location: 'path', required: true }),
+						workflowId,
 						parameter('workflowVersionId', { location: 'path', required: true }),
 					],
 				},

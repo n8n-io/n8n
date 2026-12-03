@@ -8,6 +8,7 @@ import type {
 	WorkflowGraph,
 } from '@n8n/engine';
 
+import type { ItemLinks } from './item-links';
 import type { SubWorkflowCalls } from './sub-workflow-calls';
 import type { DurableWaitExecuteContext } from './v1-adapters';
 import type {
@@ -92,6 +93,11 @@ export interface SubWorkflowResolveResult {
 	graph: WorkflowGraph;
 	workflow: WorkflowDocument;
 	triggerOutputs: TriggerOutputs | null;
+	/**
+	 * Whether a failure of the sub-execution resolves an error workflow. The
+	 * host decides, because the engine does not read the workflow settings.
+	 */
+	resolveErrorWorkflowOnFailure: boolean;
 }
 
 /** The options of `executeWorkflow` that the shim reads. */
@@ -147,6 +153,8 @@ export interface CreateExecuteContextParams {
 	source: Array<ISourceData | null>;
 	additionalData: IWorkflowExecuteAdditionalData;
 	itemsByConnection: INodeExecutionData[][];
+	/** The links `itemLinks` made for `itemsByConnection`. */
+	itemLinks: ItemLinks;
 	stepContext: StepExecutionContext;
 	resumeToken?: string;
 	subWorkflowCalls: SubWorkflowCalls;

@@ -1235,7 +1235,6 @@ describe('placeholder API hosts', () => {
 	it.each([
 		'n8n-nodes-base.httpRequest',
 		'n8n-nodes-base.httpRequestTool',
-		'@n8n/n8n-nodes-langchain.toolHttpRequest',
 		'n8n-nodes-base.graphql',
 	])('applies the Placeholder API section to the generic HTTP client %s', async (type) => {
 		llmSubmits({ type: 'json', body: [] });
@@ -1693,5 +1692,161 @@ describe('substituteBinaryMimeParts (gmail raw attachments)', () => {
 
 		const decoded = Buffer.from((result.body as { raw: string }).raw, 'base64url').toString('utf8');
 		expect(decoded).toContain('Content-Transfer-Encoding: base64');
+	});
+});
+
+describe('createLlmMockHandler for a chat', () => {
+	const createTask = {
+		url: 'https://api.tasks.test/v1/tasks',
+		method: 'POST',
+		body: { title: 'Buy milk' },
+	} as IHttpRequestOptions;
+	const taskNode = { name: 'Tasks', type: 'n8n-nodes-base.httpRequest' } as INode;
+
+	const abortSignalOfCall = (index: number) =>
+		(mockGenerate.mock.calls[index] as unknown as [string, { abortSignal: AbortSignal }])[1]
+			.abortSignal;
+
+	it('gives a second identical write a new answer and a second ledger entry', async () => {
+		llmSubmits({ type: 'json', body: { id: 'task-1' } });
+		llmSubmits({ type: 'json', body: { id: 'task-2' } });
+		const handler = createLlmMockHandler({ chat: true });
+
+		const first = await callHandler(handler, createTask, taskNode);
+		const second = await callHandler(handler, createTask, taskNode);
+
+		expect(first.body).toEqual({ id: 'task-1' });
+		expect(second.body).toEqual({ id: 'task-2' });
+		expect(mockGenerate).toHaveBeenCalledTimes(2);
+	});
+
+	it('serves a second identical write from the cache outside a chat', async () => {
+		llmSubmits({ type: 'json', body: { id: 'task-1' } });
+		const handler = createLlmMockHandler();
+
+		await callHandler(handler, createTask, taskNode);
+		await callHandler(handler, createTask, taskNode);
+
+		expect(mockGenerate).toHaveBeenCalledTimes(1);
+	});
+
+	it('reads the node config again for each call, and does not serve an answer of the old config', async () => {
+		vi.mocked(extractNodeConfig).mockReturnValueOnce('{"operation":"old"}');
+		vi.mocked(extractNodeConfig).mockReturnValueOnce('{"operation":"new"}');
+		llmSubmits({ type: 'json', body: { ok: 'old' } });
+		llmSubmits({ type: 'json', body: { ok: 'new' } });
+		const handler = createLlmMockHandler({ chat: true });
+		const read = { url: 'https://api.tasks.test/v1/tasks', method: 'GET' } as IHttpRequestOptions;
+
+		await callHandler(handler, read, taskNode);
+		const second = await callHandler(handler, read, taskNode);
+
+		expect(extractNodeConfig).toHaveBeenCalledTimes(2);
+		expect(mockGenerate).toHaveBeenCalledTimes(2);
+		expect(mockGenerate.mock.calls[1][0]).toContain('"operation":"new"');
+		expect(second.body).toEqual({ ok: 'new' });
+	});
+
+	it('forgets the oldest cached answers when the cache is full', async () => {
+		const handler = createLlmMockHandler({ chat: true });
+		const read = (n: number) =>
+			({ url: `https://api.tasks.test/v1/tasks/${n}`, method: 'GET' }) as IHttpRequestOptions;
+		for (let n = 0; n < 301; n++) {
+			llmSubmits({ type: 'json', body: { n } });
+			await callHandler(handler, read(n), taskNode);
+		}
+		llmSubmits({ type: 'json', body: { n: 'again' } });
+
+		await callHandler(handler, read(0), taskNode);
+
+		expect(mockGenerate).toHaveBeenCalledTimes(302);
+	});
+
+	it('gives the signal of the caller to the model call', async () => {
+		llmSubmits({ type: 'json', body: { ok: true } });
+		const handler = createLlmMockHandler({ chat: true });
+		const abort = new AbortController();
+
+		await handler(createTask, taskNode, abort.signal);
+
+		expect(abortSignalOfCall(0).aborted).toBe(false);
+	});
+
+	describe('when two callers share one generation', () => {
+		function slowGeneration() {
+			const finishers: Array<() => void> = [];
+			generateOverride.fn = async () => {
+				await new Promise<void>((resolve) => {
+					finishers.push(resolve);
+				});
+				if (submitCapture.handler)
+					await submitCapture.handler({ type: 'json', body: { ok: true } });
+				return { messages: [], finishReason: 'tool-calls' };
+			};
+			return { finish: () => finishers.forEach((finish) => finish()) };
+		}
+
+		it('keeps the generation when only the first caller gives up', async () => {
+			const slow = slowGeneration();
+			const handler = createLlmMockHandler({ chat: true });
+			const first = new AbortController();
+			const read = { url: 'https://api.tasks.test/v1/tasks', method: 'GET' } as IHttpRequestOptions;
+
+			const firstCall = handler(read, taskNode, first.signal);
+			await vi.waitFor(() => expect(mockGenerate).toHaveBeenCalledTimes(1));
+			const secondCall = handler(read, taskNode, new AbortController().signal);
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			first.abort();
+			slow.finish();
+
+			expect((await firstCall)?.body).toEqual(
+				expect.objectContaining({ message: 'Mock generation was cancelled' }),
+			);
+			expect((await secondCall)?.body).toEqual({ ok: true });
+			expect(abortSignalOfCall(0).aborted).toBe(false);
+		});
+
+		it('starts a new generation for a request that comes after every caller gave up', async () => {
+			const slow = slowGeneration();
+			const handler = createLlmMockHandler({ chat: true });
+			const first = new AbortController();
+			const read = { url: 'https://api.tasks.test/v1/tasks', method: 'GET' } as IHttpRequestOptions;
+
+			const firstCall = handler(read, taskNode, first.signal);
+			await vi.waitFor(() => expect(mockGenerate).toHaveBeenCalledTimes(1));
+			first.abort();
+			const lateCall = handler(read, taskNode, new AbortController().signal);
+			await vi.waitFor(() => expect(mockGenerate).toHaveBeenCalledTimes(2));
+			slow.finish();
+
+			await firstCall;
+			expect((await lateCall)?.body).toEqual({ ok: true });
+			expect(abortSignalOfCall(1).aborted).toBe(false);
+		});
+
+		it('stops the generation when every caller gave up, and records no write', async () => {
+			const slow = slowGeneration();
+			const handler = createLlmMockHandler({ chat: true });
+			const first = new AbortController();
+			const second = new AbortController();
+
+			const firstCall = handler(createTask, taskNode, first.signal);
+			await vi.waitFor(() => expect(mockGenerate).toHaveBeenCalledTimes(1));
+			const secondCall = handler(createTask, taskNode, second.signal);
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			first.abort();
+			second.abort();
+			expect(abortSignalOfCall(0).aborted).toBe(true);
+			slow.finish();
+			await Promise.all([firstCall, secondCall]);
+
+			generateOverride.fn = undefined;
+			llmSubmits({ type: 'json', body: { values: [] } });
+			await handler(
+				{ url: 'https://api.tasks.test/v1/tasks', method: 'GET' } as IHttpRequestOptions,
+				taskNode,
+			);
+			expect(mockGenerate.mock.calls[1][0]).not.toContain('Buy milk');
+		});
 	});
 });

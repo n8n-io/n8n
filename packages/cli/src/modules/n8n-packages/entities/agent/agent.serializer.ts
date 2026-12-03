@@ -42,6 +42,8 @@ type AgentPackageKeyHandling = {
 	setupCompletedAt: 'exclude';
 	identityId: 'exclude';
 	identity: 'exclude';
+	// Consent to share traces belongs to the instance owner, so an import starts with the instance default.
+	collectTraces: 'exclude';
 };
 
 const serializePayload = definePackageSerializationPayload<
@@ -86,6 +88,9 @@ export class AgentSerializer {
 			? {
 					...definition.schema,
 					integrations: withoutChannelCredentials(integrations),
+					hitlConfigurations: definition.schema.hitlConfigurations?.map((interaction) =>
+						interaction.method === 'channel' ? { ...interaction, credentialId: '' } : interaction,
+					),
 					...(definition.schema.skills
 						? { skills: definition.schema.skills.map(({ type, id }) => ({ type, id })) }
 						: {}),
