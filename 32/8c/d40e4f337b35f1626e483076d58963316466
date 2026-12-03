@@ -1,0 +1,15 @@
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  ai_agent 40,874
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  ai_agent 4160-4204
+packages/cli/src/modules/promotions.ee/instance-package.ts
+  ai_agent 6,24-37,57,84
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  ai_agent 77-81,542
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "328cd40e4f337b35f1626e483076d58963316466",
+  "prompts": {}
+}
