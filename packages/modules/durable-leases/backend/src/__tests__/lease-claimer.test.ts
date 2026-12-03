@@ -17,6 +17,7 @@ describe('LeaseClaimer', () => {
 	const POLL_MS = 2000;
 	const JITTER_RATIO = 0.25;
 	const BATCH = 2;
+	const CHECK_TIMEOUT_MS = 1000;
 	const txCtx = { trx: 'transaction' } as unknown as OperationContext;
 
 	let leases: ReturnType<typeof mock<LeaseRepository>>;
@@ -51,6 +52,7 @@ describe('LeaseClaimer', () => {
 				claimPollMs: POLL_MS,
 				claimPollJitterRatio,
 				claimBatch: BATCH,
+				heldLeaseCheckTimeoutMs: CHECK_TIMEOUT_MS,
 				backoffBaseSeconds: 5,
 				backoffMaxSeconds: 300,
 			},
@@ -703,6 +705,27 @@ describe('LeaseClaimer', () => {
 				expect.objectContaining({ kind: 'test-kind', sessionId: 'session-1' }),
 			);
 			expect(leaseOf('a').signal.aborted).toBe(false);
+		});
+
+		it('gives up a read that outlasts the timeout and checks again on the next renewal', async () => {
+			await claimHeld(['a']);
+			nowMs = 100;
+			leases.fetchHeldKeysAndTokens.mockImplementationOnce(async () => await new Promise(() => {}));
+			leases.fetchHeldKeysAndTokens.mockResolvedValue([]);
+
+			await beat();
+			await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS);
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Held lease check timed out',
+				expect.objectContaining({ kind: 'test-kind', sessionId: 'session-1' }),
+			);
+			expect(leaseOf('a').signal.aborted).toBe(false);
+
+			await beat();
+
+			expect(leases.fetchHeldKeysAndTokens).toHaveBeenCalledTimes(2);
+			expect(leaseOf('a').signal.reason).toMatchObject({ reason: 'lost' });
 		});
 
 		it('starts no read for a renewal after the claimer stopped', async () => {

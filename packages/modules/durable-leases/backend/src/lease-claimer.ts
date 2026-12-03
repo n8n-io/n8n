@@ -25,6 +25,7 @@ export interface LeaseClaimerDeps {
 		| 'claimPollMs'
 		| 'claimPollJitterRatio'
 		| 'claimBatch'
+		| 'heldLeaseCheckTimeoutMs'
 		| 'backoffBaseSeconds'
 		| 'backoffMaxSeconds'
 	>;
@@ -93,14 +94,29 @@ export class LeaseClaimer implements LeaseSessionListener {
 	}
 
 	private async checkHeldLeases(sessionId: string): Promise<void> {
-		const { kind, clock, leases, logger } = this.deps;
+		const { kind, config, clock, leases, logger } = this.deps;
 		const readStartedMs = clock.monotonicMs();
-		let rows: HeldLeaseToken[];
+		let timer: NodeJS.Timeout | undefined;
+		// Renewal uses another connection, so a read hung on its own connection would otherwise block every later check.
+		const timedOut = new Promise<'timedOut'>((resolve) => {
+			timer = setTimeout(() => resolve('timedOut'), config.heldLeaseCheckTimeoutMs);
+		});
+		let rows: HeldLeaseToken[] | 'timedOut';
 		try {
-			rows = await leases.fetchHeldKeysAndTokens(kind, sessionId, {});
+			rows = await Promise.race([leases.fetchHeldKeysAndTokens(kind, sessionId, {}), timedOut]);
 		} catch (error) {
 			// A failed read aborts nothing; the next renewal checks again.
 			logger.warn('Failed to check held leases', { kind, sessionId, error });
+			return;
+		} finally {
+			clearTimeout(timer);
+		}
+		if (rows === 'timedOut') {
+			logger.warn('Held lease check timed out', {
+				kind,
+				sessionId,
+				timeoutMs: config.heldLeaseCheckTimeoutMs,
+			});
 			return;
 		}
 		const tokensByKey = new Map(rows.map((row) => [row.key, row.fencingToken]));
