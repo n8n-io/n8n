@@ -114,8 +114,8 @@ describe('McpServerShareView', () => {
 		it('shows no sign-in prompt for the tools', async () => {
 			await renderPage();
 
-			expect(screen.queryByText('Sign in to see the tools')).not.toBeInTheDocument();
-			expect(screen.queryByTestId('mcp-share-tools')).not.toBeInTheDocument();
+			expect(screen.queryByRole('link', { name: /sign in/i })).not.toBeInTheDocument();
+			expect(screen.queryByRole('button', { name: /sign in/i })).not.toBeInTheDocument();
 		});
 	});
 
