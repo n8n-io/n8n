@@ -43,12 +43,13 @@
 
 | Name | Definition |
 | ---- | ---------- |
+| IDX_110df42f5591dbb48d0bbda4ec | CREATE INDEX "IDX_110df42f5591dbb48d0bbda4ec" ON public.mcp_server_tool_call USING btree ("serverId", "startedAt", id) |
 | IDX_18ad188e9975d252128e109700 | CREATE INDEX "IDX_18ad188e9975d252128e109700" ON public.mcp_server_tool_call USING btree ("toolId") |
 | IDX_29fac15a0c61fd77fe2c0b5bf4 | CREATE INDEX "IDX_29fac15a0c61fd77fe2c0b5bf4" ON public.mcp_server_tool_call USING btree ("oauthClientId") |
-| IDX_309e69c4f14fcc4436050a41a8 | CREATE INDEX "IDX_309e69c4f14fcc4436050a41a8" ON public.mcp_server_tool_call USING btree ("serverId", "startedAt") |
 | IDX_44155d3ec8733193ec47d233ac | CREATE INDEX "IDX_44155d3ec8733193ec47d233ac" ON public.mcp_server_tool_call USING btree ("serverId", status, id) |
 | IDX_6c1ca8e2b27fda7624b2e0888d | CREATE INDEX "IDX_6c1ca8e2b27fda7624b2e0888d" ON public.mcp_server_tool_call USING btree ("userId") |
 | IDX_7f42993460a22186d3c6e6926b | CREATE INDEX "IDX_7f42993460a22186d3c6e6926b" ON public.mcp_server_tool_call USING btree ("serverId", "durationMs", id) |
+| IDX_8e6ac48653f0e81a3a1c2adb2e | CREATE INDEX "IDX_8e6ac48653f0e81a3a1c2adb2e" ON public.mcp_server_tool_call USING btree ("startedAt") |
 | IDX_d9f0af248f53a307dda2cb3001 | CREATE INDEX "IDX_d9f0af248f53a307dda2cb3001" ON public.mcp_server_tool_call USING btree ("serverId", "toolName", id) |
 | PK_b63c0a77d5906cc5e77436584f7 | CREATE UNIQUE INDEX "PK_b63c0a77d5906cc5e77436584f7" ON public.mcp_server_tool_call USING btree (id) |
 

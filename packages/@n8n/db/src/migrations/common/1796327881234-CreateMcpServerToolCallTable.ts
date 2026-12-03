@@ -51,7 +51,9 @@ export class CreateMcpServerToolCallTable1796327881234 implements ReversibleMigr
 					.notNull.default('NOW()')
 					.comment('When the tool call started'),
 			)
-			.withIndexOn(['serverId', 'startedAt'])
+			.withIndexOn(['serverId', 'startedAt', 'id'])
+			// For a retention job that deletes calls by age, across all servers.
+			.withIndexOn('startedAt')
 			// The Logs tab sorts by these columns. `id` breaks ties, as in the queries.
 			.withIndexOn(['serverId', 'durationMs', 'id'])
 			.withIndexOn(['serverId', 'toolName', 'id'])

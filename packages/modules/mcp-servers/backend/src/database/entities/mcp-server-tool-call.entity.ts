@@ -7,7 +7,8 @@ const DB_NOW = dbNowLiteral(dbType === 'postgresdb');
 
 /** One tool call made by an AI client through a custom MCP server. */
 @Entity({ name: 'mcp_server_tool_call' })
-@Index(['serverId', 'startedAt'])
+@Index(['serverId', 'startedAt', 'id'])
+@Index(['startedAt'])
 @Index(['serverId', 'durationMs', 'id'])
 @Index(['serverId', 'toolName', 'id'])
 @Index(['serverId', 'status', 'id'])
