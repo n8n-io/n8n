@@ -83,6 +83,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			sessions: this.deps.sessions,
 			clock: this.deps.clock,
 			logger: this.deps.logger,
+			metrics: this.deps.metrics,
 		});
 		const claimer = new LeaseClaimer({
 			kind,
