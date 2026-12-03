@@ -3358,7 +3358,8 @@ export interface InstanceAiEvalThreadMemoryResponse {
  * eval harness's `agentRun` case field.
  */
 export const instanceAiEvalAgentRunOptionsSchema = z.object({
-	/** Keep the Agent's memory config. Omitted or false: memory is stripped. */
+	/** Keep the Agent's memory config. Omitted or false: memory is stripped.
+	 *  The eval harness sets it on every direct Agent run; cases do not. */
 	keepMemory: z.boolean().optional(),
 	/** Deep-merged onto the Agent config (objects merge, arrays and scalars
 	 *  replace), then validated against the Agent JSON config schema. */

@@ -77,8 +77,12 @@ export class ExecutionLimitPolicyCheck implements RegisteredPolicyCheck {
 		const reached = [
 			projectId === null
 				? null
-				: this.reachedLimit({ type: 'project', projectId }, limits.projectMaxExecutions, context),
-			this.reachedLimit({ type: 'instance' }, limits.instanceMaxExecutions, context),
+				: this.reachedLimit(
+						{ type: 'project', projectId },
+						limits.project?.maxExecutions ?? null,
+						context,
+					),
+			this.reachedLimit({ type: 'instance' }, limits.instance?.maxExecutions ?? null, context),
 		];
 
 		return reached.filter((violation) => violation !== null);

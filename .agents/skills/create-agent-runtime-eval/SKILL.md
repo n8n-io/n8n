@@ -7,7 +7,10 @@ description: >-
   Covers sourcing an Agent snapshot, scrubbing it into seed.agents, writing
   scenarios and expectations that grade the Agent, memory cases, and publishing
   to the "Agents — runtime" suite. Use when the question is "does the Agent
-  itself behave right", not "did the builder build the right Agent".
+  itself behave right", not "did the builder build the right Agent". Use it
+  for requests to run, test, or grade a standalone Agent, or an "agent eval"
+  sourced from an Agent snapshot. If a request does not say whether it
+  grades building or running the Agent, ask before you start.
 ---
 
 # Create an agent runtime eval
@@ -23,6 +26,11 @@ Use another skill when the question is different:
 | Does the Agent behave right when a user talks to it? | this skill |
 | Does the builder build or change the right Agent? | [create-agent-builder-eval](../create-agent-builder-eval/SKILL.md) |
 | Does the assistant build a working workflow? | [create-instance-ai-eval](../create-instance-ai-eval/SKILL.md) |
+
+If the request does not say whether it grades building the Agent or running
+it (for example, "add an agent eval" or "write an eval for this Agent"), ask
+the user before you do anything else.
+Do not guess from the skill name.
 
 This skill adds the runtime parts. The general rules still apply: links, not
 bare ids; a red is a finding; reproduce first. See
@@ -61,8 +69,10 @@ The schema wins if this skill and the code disagree. Then fix this skill.
    [create-agent-builder-eval](../create-agent-builder-eval/SKILL.md#required-langtracer-preflight).
 2. Ask for the autonomy level, as in
    [create-instance-ai-eval](../create-instance-ai-eval/SKILL.md#set-the-autonomy-level-first).
-3. The target suite is **"Agents — runtime"**. State it in one line. Do not
-   file runtime cases in `agents` (suite 10). That suite grades the builder.
+3. The target suite is [Agents — runtime](https://lang-tracer.n8n-maintenance.workers.dev/suites/135). The Agents team owns
+   it. State it in one line, with the link. Do not file runtime cases in
+   [Instance AI capabilities — agents](https://lang-tracer.n8n-maintenance.workers.dev/suites/10).
+   That suite grades the builder.
 4. Start a timer. Record the time per case and each step you fixed by hand.
    See [Measure the skill](#measure-the-skill).
 
@@ -162,13 +172,15 @@ More expectations from the same case, to show the range:
 ## Memory cases
 
 Memory is Agent config (`memory.observationalMemory`,
-`memory.episodicMemory`). The seeded Agent decides which memory is on. The
-case only says whether to keep it.
+`memory.episodicMemory`). The seeded Agent decides which memory is on. A
+direct run uses the Agent as seeded, so you set nothing to keep its memory.
 
-- **`agentRun.keepMemory: true`** keeps the seeded memory config. Set it when
-  the snapshot had memory on. It works for every scenario shape: a
-  single-turn scenario runs as a one-turn thread with memory on. Omit it only
-  to test the Agent with memory stripped.
+- **Memory is on when the seeded config has it on.** It works for every
+  scenario shape: a single-turn scenario runs as a one-turn thread with
+  memory on.
+- **To test without memory**, use an override:
+  `"configOverrides": { "memory": { "enabled": false } }`. The results record
+  it as memory off.
 - **Variants** use `agentRun.configOverrides`, a deep merge onto the seeded
   config. It can't set credentials or models (see
   [building.md](building.md#5-agentrun)). A variant is a second case with the same seed and a different
@@ -198,7 +210,7 @@ case only says whether to keep it.
   Calibrate episodic cases remotely.
 - **Observational memory.** With the default config, the Observer starts at
   about 40k unobserved tokens, so a test conversation seldom reaches it.
-  Leave the default in a normal case. `keepMemory: true` is enough.
+  Leave the default in a normal case.
 - **Don't lower `observerThresholdTokens` in a normal case.** A fixed
   threshold is also the mid-run hard limit and the turn's request limit.
   When the request is over it, the runtime swaps the tool results of the
@@ -307,10 +319,10 @@ this skill, in the same branch.
 - The rewrite passed the leak check and keeps the structure.
 - Data Table rows are synthetic. No row came from a trace.
 - Every scenario has 1 or more expectations, and each one grades the Agent.
-- Memory cases set `keepMemory`. Episodic cases use 2 `sessions`.
+- Episodic cases use 2 `sessions`.
 - `containsUserData` was cleared after the leak check passed.
 - It ran locally, then remotely on a pinned image. Each red is fixed or kept
   as a finding.
-- It is in the "Agents — runtime" suite, and the report links to it.
+- It is in the [Agents — runtime](https://lang-tracer.n8n-maintenance.workers.dev/suites/135) suite, and the report links to it.
 - No scratch file is left in the worktree.
 - The time, manual fixes, and review result are recorded.
