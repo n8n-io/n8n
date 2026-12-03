@@ -6,7 +6,6 @@ import type { Scope } from '@n8n/permissions';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { RouterView, type RouteLocationNormalized, type RouteRecordRaw } from 'vue-router';
 
-import { isProjectEnvironmentsEnabled } from './promotionProjectEnvironments';
 import {
 	PROMOTION_INSTANCE_APPLY_VIEW,
 	PROMOTION_PREVIEW_VIEWS,
@@ -31,8 +30,11 @@ const isPromotionsEnabled = () =>
 // Module routes skip custom middleware, so the gate runs here.
 const requirePromotionsEnabled = () => isPromotionsEnabled() || { name: VIEWS.SOURCE_CONTROL };
 
-const requireProjectEnvironments = async () =>
-	(await isProjectEnvironmentsEnabled()) || { name: PROMOTIONS_SETTINGS_VIEW };
+// Lazy, so the module descriptor stays import-light: the helper pulls in stores and the API client.
+const requireProjectEnvironments = async () => {
+	const { isProjectEnvironmentsEnabled } = await import('./promotionProjectEnvironments');
+	return (await isProjectEnvironmentsEnabled()) || { name: PROMOTIONS_SETTINGS_VIEW };
+};
 
 // The scopes of the role in the project, which also hold the scopes of the instance role. The open
 // project loads its scopes again, as for the badges. The project list loads once per session.

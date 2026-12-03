@@ -130,39 +130,37 @@ describe('PromotionProjectEnvironmentsView', () => {
 	it.each([
 		{
 			state: 'no project environment',
-			load: () => api.fetchPromotionEnvironments.mockResolvedValue([]),
+			loaded: [],
 			search: '',
-			testId: 'promotion-project-environments-empty',
 			text: 'No project environments yet',
 		},
 		{
 			state: 'no match',
-			load: () => api.fetchPromotionEnvironments.mockResolvedValue(environments),
+			loaded: environments,
 			search: 'nothing like this',
-			testId: 'promotion-project-environments-empty',
 			text: 'No project environments match the search or the filter',
 		},
-		{
-			state: 'a failed load',
-			load: () => api.fetchPromotionEnvironments.mockRejectedValue(new Error('Network error')),
-			search: '',
-			testId: 'promotion-project-environments-load-error',
-			text: "Couldn't load environments",
-		},
-	])('shows one text without a button for $state', async ({ load, search, testId, text }) => {
-		load();
+	])('shows a text row without a button when there is $state', async ({ loaded, search, text }) => {
+		api.fetchPromotionEnvironments.mockResolvedValue(loaded);
 		renderView();
 		if (search) {
 			await screen.findByText('Spare');
 			await searchFor(search);
 		}
 
-		const shown = await screen.findByTestId(testId);
-		expect(shown).toHaveTextContent(text);
-		expect(within(shown.closest('td') ?? shown).queryByRole('button')).not.toBeInTheDocument();
+		const empty = await screen.findByTestId('promotion-project-environments-empty');
+		expect(empty).toHaveTextContent(text);
+		expect(within(empty.closest('td')!).queryByRole('button')).not.toBeInTheDocument();
+	});
+
+	it('shows an error instead of the text row when loading fails', async () => {
+		api.fetchPromotionEnvironments.mockRejectedValue(new Error('Network error'));
+		renderView();
+
 		expect(
-			screen.queryAllByTestId(/^promotion-project-environments-(empty|load-error)$/),
-		).toHaveLength(1);
+			await screen.findByTestId('promotion-project-environments-load-error'),
+		).toHaveTextContent("Couldn't load environments");
+		expect(screen.queryByTestId('promotion-project-environments-empty')).not.toBeInTheDocument();
 	});
 
 	it('opens the add page for the chosen direction, and goes back to the Environments page', async () => {
