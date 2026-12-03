@@ -71,6 +71,8 @@ function chipBox(members: NodeJSON[]): Box {
 	};
 }
 
+const chipKey = (box: Box) => `${box.x},${box.y}`;
+
 /** Member nodes of each group, resolved from the group's node ids. */
 function groupMembers(json: WorkflowJSON): NodeJSON[][] {
 	const byId = new Map(
@@ -314,15 +316,18 @@ function shiftUntilClear(
 }
 
 /**
- * Move added nodes clear of the nodes and group chips already on the canvas.
+ * Move added nodes, and groups of existing nodes whose chip is new on the canvas,
+ * clear of the nodes and group chips already there.
  * Added nodes move in blocks (wired to each other or sharing a group), so the
- * layout engine's rows stay intact. A block goes down first. If an existing
- * member pins its group chip, it goes up instead.
+ * layout engine's rows stay intact. A regrouped set of existing nodes moves as
+ * one block. A block goes down first. If an existing member pins its group chip,
+ * it goes up instead.
  * Members of a collapsed group hide behind its chip, so they only collide with
  * each other. Sticky notes are ignored on both sides, because they sit behind nodes.
  */
-function separateAddedNodes(
+function separateNewNodes(
 	added: NodeJSON[],
+	regrouped: NodeJSON[][],
 	json: WorkflowJSON,
 	nodePorts: ReadonlyMap<string, NodePorts> | undefined,
 ): void {
@@ -346,9 +351,10 @@ function separateAddedNodes(
 		...groups.filter((group) => group.some((node) => members.includes(node))).map(chipBox),
 	];
 
+	const moving = new Set([...added, ...regrouped.flat()]);
 	const occupied = [
-		...boxesOf(nodes.filter((node) => !addedSet.has(node))),
-		...groups.filter((group) => !group.some((node) => addedSet.has(node))).map(chipBox),
+		...boxesOf(nodes.filter((node) => !moving.has(node))),
+		...groups.filter((group) => !group.some((node) => moving.has(node))).map(chipBox),
 	];
 
 	// Added nodes wired to the node or in a group with it.
@@ -360,17 +366,34 @@ function separateAddedNodes(
 			...groups.filter((group) => group.includes(node)).flat(),
 		].filter((other) => addedSet.has(other));
 
+	const addedBlocks: NodeJSON[][] = [];
 	const placed = new Set<NodeJSON>();
 	for (const start of added) {
 		if (placed.has(start)) continue;
 		const block = [...reach([start], linkedTo)];
 		block.forEach((node) => placed.add(node));
+		addedBlocks.push(block);
+	}
 
+	// Chips that existing members pin go first, so the blocks placed after them
+	// move around those chips.
+	const pinned = (block: NodeJSON[]) =>
+		groups.some(
+			(group) =>
+				group.some((node) => block.includes(node)) && group.some((node) => !addedSet.has(node)),
+		);
+	const blocks = [
+		...regrouped,
+		...addedBlocks.filter(pinned),
+		...addedBlocks.filter((block) => !pinned(block)),
+	];
+
+	for (const block of blocks) {
 		const footprint = () => footprintOf(block);
 		const origin = block.map((node) => node.position);
 		for (const direction of ['down', 'up'] as const) {
 			if (shiftUntilClear(block, footprint, occupied, direction)) break;
-			// ponytail: a block that clears neither way keeps its translated position.
+			// ponytail: a block that clears neither way keeps its starting position.
 			block.forEach((node, i) => (node.position = origin[i]));
 		}
 		occupied.push(...footprint());
@@ -389,7 +412,8 @@ function separateAddedNodes(
  * Nodes the build added are translated into the saved canvas's frame, keeping the
  * layout engine's relative arrangement, then moved clear of anything they land on.
  * A node inserted between existing nodes takes the spot next to its parent, and
- * the existing nodes after it move right to make room.
+ * the existing nodes after it move right to make room. Existing nodes that the
+ * build put in a new group move as one when the group's chip lands on something.
  */
 export async function preserveExistingNodePositions(
 	json: WorkflowJSON,
@@ -470,7 +494,16 @@ export async function preserveExistingNodePositions(
 		node.position = saved;
 	}
 
-	if (added.length === 0) return;
+	// A group of existing nodes is only known to be clear when its chip sits where a
+	// saved chip did. Regrouping, or the shift that makes room for an insert, can move it.
+	const addedSet = new Set(added);
+	const savedChips = new Set(groupMembers(existing).map((members) => chipKey(chipBox(members))));
+	const regrouped = groupMembers(json).filter(
+		(members) =>
+			!members.some((node) => addedSet.has(node)) && !savedChips.has(chipKey(chipBox(members))),
+	);
+
+	if (added.length === 0 && regrouped.length === 0) return;
 	const nodeTypes = ctx.nodeTypesProvider;
-	separateAddedNodes(added, json, nodeTypes && (await resolveNodePorts(json, nodeTypes)));
+	separateNewNodes(added, regrouped, json, nodeTypes && (await resolveNodePorts(json, nodeTypes)));
 }

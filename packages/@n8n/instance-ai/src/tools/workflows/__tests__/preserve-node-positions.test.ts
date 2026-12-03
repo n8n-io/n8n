@@ -104,6 +104,45 @@ describe('preserveExistingNodePositions', () => {
 		});
 	});
 
+	describe('regrouped nodes', () => {
+		it('moves existing nodes put in a new group when its chip lands on a node', async () => {
+			// The chip hangs 136px above A and B, so it covers Gmail.
+			const saved = workflow([
+				node('Gmail', [400, 208]),
+				node('A', [400, 400]),
+				node('B', [624, 400]),
+			]);
+			const built = {
+				...workflow([node('Gmail', [400, 0]), node('A', [400, 192]), node('B', [624, 192])]),
+				nodeGroups: [{ id: 'g', name: 'Group', nodeIds: ['a', 'b'] }],
+			};
+
+			await preserveExistingNodePositions(built, 'wf-1', contextReturning(saved));
+
+			expect(positionsByName(built)).toEqual({
+				Gmail: [400, 208],
+				A: [400, 528],
+				B: [624, 528],
+			});
+		});
+
+		it('leaves a saved group in place even when its chip touches a node', async () => {
+			const group = { id: 'g', name: 'Group', nodeIds: ['a', 'b'] };
+			const saved = {
+				...workflow([node('Gmail', [400, 208]), node('A', [400, 400]), node('B', [624, 400])]),
+				nodeGroups: [group],
+			};
+			const built = {
+				...workflow([node('Gmail', [400, 0]), node('A', [400, 192]), node('B', [624, 192])]),
+				nodeGroups: [group],
+			};
+
+			await preserveExistingNodePositions(built, 'wf-1', contextReturning(saved));
+
+			expect(positionsByName(built)).toEqual(positionsByName(saved));
+		});
+	});
+
 	describe('added nodes', () => {
 		it('translates a node added by a full re-layout into the saved frame', async () => {
 			const saved = workflow([node('Schedule Trigger', [320, 480]), node('Settings', [528, 480])]);
@@ -267,6 +306,30 @@ describe('preserveExistingNodePositions', () => {
 				Trigger: [96, 400],
 				X: [432, 560],
 				N: [224, 336],
+			});
+		});
+
+		it('places a group that an existing member pins before the added nodes beside it', async () => {
+			// N joins existing node X in a new group. A lands on the chip that X pins.
+			const saved = workflow([node('Trigger', [0, 400]), node('X', [448, 560])]);
+			const built = {
+				...workflow([
+					node('Trigger', [0, 0]),
+					node('A', [448, 32]),
+					node('N', [672, 160]),
+					node('X', [448, 160]),
+				]),
+				nodeGroups: [{ id: 'g', name: 'Group', nodeIds: ['x', 'n'] }],
+			};
+
+			await preserveExistingNodePositions(built, 'wf-1', contextReturning(saved));
+
+			// N stays beside X, and A moves below the chip.
+			expect(positionsByName(built)).toEqual({
+				Trigger: [0, 400],
+				A: [448, 624],
+				N: [672, 560],
+				X: [448, 560],
 			});
 		});
 
