@@ -1,4 +1,8 @@
-import type { McpServerToolDraftSource, McpServerToolInputSettings } from '@n8n/api-types';
+import type {
+	McpServerToolDraftSource,
+	McpServerToolInputSettings,
+	McpServerToolKind,
+} from '@n8n/api-types';
 import {
 	BaseRepository,
 	isUniqueConstraintError,
@@ -21,6 +25,21 @@ class McpServerToolTable extends BaseRepository<McpServerTool> {
 
 export type NewWorkflowTool = {
 	workflowId: string;
+	toolName: string;
+	description: string;
+	draftSource?: McpServerToolDraftSource;
+	toolData?: Record<string, unknown>;
+};
+
+export type NewAgentTool = {
+	agentId: string;
+	toolName: string;
+	description: string;
+	draftSource?: McpServerToolDraftSource;
+};
+
+type NewToolRow = {
+	targetId: string;
 	toolName: string;
 	description: string;
 	draftSource?: McpServerToolDraftSource;
@@ -102,6 +121,34 @@ export class McpServerToolRepository {
 		tools: NewWorkflowTool[],
 		ctx: OperationContext = {},
 	): Promise<McpServerTool[]> {
+		return await this.appendTools(
+			serverId,
+			'workflow',
+			tools.map(({ workflowId, ...tool }) => ({ targetId: workflowId, ...tool })),
+			ctx,
+		);
+	}
+
+	async addAgentTool(
+		serverId: string,
+		{ agentId, ...tool }: NewAgentTool,
+		ctx: OperationContext = {},
+	): Promise<McpServerTool> {
+		const [saved] = await this.appendTools(
+			serverId,
+			'agent',
+			[{ targetId: agentId, ...tool }],
+			ctx,
+		);
+		return saved;
+	}
+
+	private async appendTools(
+		serverId: string,
+		kind: McpServerToolKind,
+		tools: NewToolRow[],
+		ctx: OperationContext,
+	): Promise<McpServerTool[]> {
 		return await this.table.runInTransaction(ctx, async (manager) => {
 			const last = await manager.findOne(McpServerTool, {
 				where: { serverId },
@@ -113,8 +160,8 @@ export class McpServerToolRepository {
 				manager.create(McpServerTool, {
 					id: uuidv7(),
 					serverId,
-					kind: 'workflow',
-					targetId: tool.workflowId,
+					kind,
+					targetId: tool.targetId,
 					toolName: tool.toolName,
 					description: tool.description,
 					draftSource: tool.draftSource ?? 'defaults',

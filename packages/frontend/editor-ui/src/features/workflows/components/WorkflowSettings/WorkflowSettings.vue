@@ -19,6 +19,7 @@ import { EXECUTION_LOGIC_V2_EXPERIMENT } from '@/app/constants/experiments';
 import {
 	N8nBadge,
 	N8nButton,
+	N8nCombobox2,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
@@ -29,12 +30,12 @@ import {
 	N8nInputNumber,
 	N8nLink,
 	N8nIconButton,
-	N8nOption,
-	N8nSelect,
 	N8nSwitch,
 	N8nText,
 	N8nTooltip,
+	type ComboboxOptionBase,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import type {
 	ICustomTelemetryTag,
 	WorkflowSettings,
@@ -150,7 +151,7 @@ const executionLogicAllOptions = ref<Array<{ key: string; value: string; descrip
 		description: i18n.baseText('workflowSettings.executionLogic.v2.description'),
 	},
 ]);
-const timezones = ref<Array<{ key: string; value: string }>>([]);
+const timezones = ref<ComboboxOptionBase[]>([]);
 const workflowSettings = ref<IWorkflowSettings>({} as IWorkflowSettings);
 const workflows = ref<IWorkflowShortResponse[]>([]);
 const credentialResolverSelectRef = ref<InstanceType<typeof N8nSelect> | null>(null);
@@ -700,21 +701,22 @@ const loadTimezones = async () => {
 
 	const timezonesData = await settingsStore.getTimezones();
 
-	let defaultTimezoneValue = timezonesData[defaultValues.value.timezone] as string | undefined;
-	if (defaultTimezoneValue === undefined) {
-		defaultTimezoneValue = i18n.baseText('workflowSettings.defaultTimezoneNotValid');
-	}
+	const rawDefaultTimezone = timezonesData[defaultValues.value.timezone];
+	const defaultTimezoneValue =
+		typeof rawDefaultTimezone === 'string'
+			? rawDefaultTimezone
+			: i18n.baseText('workflowSettings.defaultTimezoneNotValid');
 
 	timezones.value.push({
-		key: 'DEFAULT',
-		value: i18n.baseText('workflowSettings.defaultTimezone', {
+		value: 'DEFAULT',
+		label: i18n.baseText('workflowSettings.defaultTimezone', {
 			interpolate: { defaultTimezoneValue },
 		}),
 	});
-	for (const timezone of Object.keys(timezonesData)) {
+	for (const [timezone, label] of Object.entries(timezonesData)) {
 		timezones.value.push({
-			key: timezone,
-			value: timezonesData[timezone] as string,
+			value: timezone,
+			label: typeof label === 'string' ? label : timezone,
 		});
 	}
 };
@@ -1417,22 +1419,15 @@ onBeforeUnmount(() => {
 							</N8nTooltip>
 						</ElCol>
 						<ElCol :span="14" class="ignore-key-press-canvas">
-							<N8nSelect
+							<N8nCombobox2
 								v-model="workflowSettings.timezone"
+								:items="timezones"
 								:placeholder="i18n.baseText('workflowSettings.timezone.placeholder')"
-								filterable
+								:empty-text="i18n.baseText('workflowSettings.timezone.noMatch')"
+								size="medium"
 								:disabled="readOnlyEnv || !workflowPermissions.update"
-								:limit-popper-width="true"
 								data-test-id="workflow-settings-timezone"
-							>
-								<N8nOption
-									v-for="timezone of timezones"
-									:key="timezone.key"
-									:label="timezone.value"
-									:value="timezone.key"
-								>
-								</N8nOption>
-							</N8nSelect>
+							/>
 						</ElCol>
 					</ElRow>
 					<ElRow>
