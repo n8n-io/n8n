@@ -1255,6 +1255,40 @@ describe('McpServerContentsTab', () => {
 			expect(link.closest('a') ?? link).toHaveAttribute('target', '_blank');
 		});
 
+		it('shows the Form label next to an input name that differs from it', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			api.getToolDetail.mockResolvedValue(
+				toolDetail({
+					inputs: [
+						{
+							name: 'field_7ec26292',
+							label: '名前',
+							type: 'string',
+							mode: 'ai',
+							description: '',
+							required: false,
+						},
+						{ name: 'days', type: 'number', mode: 'ai', description: '', required: false },
+					],
+				}),
+			);
+			const { findByTestId } = await render();
+
+			await userEvent.click(await findByTestId('mcp-tool-chip'));
+			await openAdvancedTab();
+
+			const inputRows = await screen.findAllByTestId('mcp-tool-dialog-input-row');
+			expect(within(inputRows[0]).getByTestId('mcp-tool-dialog-input-name')).toHaveTextContent(
+				'field_7ec26292',
+			);
+			expect(within(inputRows[0]).getByTestId('mcp-tool-dialog-input-label')).toHaveTextContent(
+				'名前',
+			);
+			expect(
+				within(inputRows[1]).queryByTestId('mcp-tool-dialog-input-label'),
+			).not.toBeInTheDocument();
+		});
+
 		it('lists trigger inputs and last-execution output fields in open sections', async () => {
 			api.getMcpServer.mockResolvedValue(server([tool()]));
 			const { findByTestId } = await render();

@@ -534,17 +534,18 @@ describe('WorkflowToolAdapter', () => {
 							values: [
 								{ fieldLabel: 'Customer', fieldName: 'customer', fieldType: 'text' },
 								{ fieldLabel: 'Seats', fieldType: 'number' },
+								{ fieldLabel: '名前', fieldType: 'text' },
 							],
 						},
 					},
 				},
 			]);
-			await expect(deps.adapter.inspect(PROJECT_ID, WORKFLOW_ID, user)).resolves.toMatchObject({
-				inputs: [
-					{ name: 'customer', type: 'string' },
-					{ name: 'Seats', type: 'number' },
-				],
-			});
+			const formInspection = await deps.adapter.inspect(PROJECT_ID, WORKFLOW_ID, user);
+			expect(formInspection.inputs).toEqual([
+				{ name: 'customer', type: 'string', label: 'Customer' },
+				{ name: 'Seats', type: 'number' },
+				{ name: expect.stringMatching(/^field_[0-9a-f]{8}$/), type: 'string', label: '名前' },
+			]);
 
 			setupOwnedWorkflow(deps, 'Chat workflow', [
 				{

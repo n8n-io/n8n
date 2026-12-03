@@ -701,6 +701,7 @@ export class McpServerToolsService {
 				workflowName: described.name,
 				workflowDescription: described.description,
 				inputSchema: clientInputSchema,
+				...(described.inputLabels ? { inputLabels: described.inputLabels } : {}),
 				nodeNames: described.nodeNames,
 			},
 			request,

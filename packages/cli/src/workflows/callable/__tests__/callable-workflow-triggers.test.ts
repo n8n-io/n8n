@@ -336,7 +336,7 @@ describe('callable-workflow-triggers', () => {
 		it('extracts Form Trigger fields with version-aware names, sanitized schema keys, and type mapping', () => {
 			const trigger = { node: formTrigger, triggerType: 'formTrigger' as const };
 			expect(listCallableTriggerInputFields(trigger)).toEqual([
-				{ name: 'full_name', type: 'string' },
+				{ name: 'full_name', type: 'string', label: 'Full Name' },
 				{ name: 'Age', type: 'number' },
 				{ name: 'Topics', type: 'array' },
 				{ name: 'Tags', type: 'array' },
@@ -368,18 +368,26 @@ describe('callable-workflow-triggers', () => {
 					name: expect.stringMatching(/^Your_Name_[0-9a-f]{8}$/),
 					type: 'string',
 					description: 'Your Name',
+					label: 'Your Name',
 				},
 				{
 					name: expect.stringMatching(/^Your_Name_[0-9a-f]{8}$/),
 					type: 'string',
 					description: 'Your  Name',
+					label: 'Your  Name',
 				},
 				{
 					name: expect.stringMatching(/^field_[0-9a-f]{8}$/),
 					type: 'string',
 					description: '名前',
+					label: '名前',
 				},
-				{ name: 'a'.repeat(64), type: 'string', description: 'a'.repeat(80) },
+				{
+					name: 'a'.repeat(64),
+					type: 'string',
+					description: 'a'.repeat(80),
+					label: 'a'.repeat(80),
+				},
 			]);
 			expect(new Set(legacyFields.map((field) => field.name)).size).toBe(legacyFields.length);
 			for (const field of legacyFields) {
@@ -491,21 +499,24 @@ describe('callable-workflow-triggers', () => {
 			const trigger = { node: reservedKeyForm, triggerType: 'formTrigger' as const };
 			const fields = listCallableTriggerInputFields(trigger);
 			expect(fields).toEqual([
-				{ name: 'proto', type: 'string', description: '__proto__' },
+				{ name: 'proto', type: 'string', description: '__proto__', label: '__proto__' },
 				{
 					name: expect.stringMatching(/^field_[0-9a-f]{8}$/),
 					type: 'string',
 					description: 'constructor',
+					label: 'constructor',
 				},
 				{
 					name: expect.stringMatching(/^field_[0-9a-f]{8}$/),
 					type: 'string',
 					description: 'prototype',
+					label: 'prototype',
 				},
 				{
 					name: expect.stringMatching(/^field_[0-9a-f]{8}$/),
 					type: 'string',
 					description: 'constructor!',
+					label: 'constructor!',
 				},
 			]);
 
@@ -531,10 +542,15 @@ describe('callable-workflow-triggers', () => {
 			expect(
 				listCallableTriggerInputFields({ node: reorderedReservedForm, triggerType: 'formTrigger' }),
 			).toEqual([
-				{ name: constructorBangKey, type: 'string', description: 'constructor!' },
-				{ name: prototypeKey, type: 'string', description: 'prototype' },
-				{ name: constructorKey, type: 'string', description: 'constructor' },
-				{ name: protoKey, type: 'string', description: '__proto__' },
+				{
+					name: constructorBangKey,
+					type: 'string',
+					description: 'constructor!',
+					label: 'constructor!',
+				},
+				{ name: prototypeKey, type: 'string', description: 'prototype', label: 'prototype' },
+				{ name: constructorKey, type: 'string', description: 'constructor', label: 'constructor' },
+				{ name: protoKey, type: 'string', description: '__proto__', label: '__proto__' },
 			]);
 
 			const jsonSchema = toCallableTriggerInputJsonSchema(trigger);

@@ -46,6 +46,8 @@ export interface DetectedCallableTrigger {
 export interface CallableTriggerInputField extends WorkflowInputFieldDef {
 	description?: string;
 	required?: boolean;
+	/** The text of the field in the trigger, when the input name differs from it. */
+	label?: string;
 }
 
 /** A JSON schema of the tool input. It always describes an object. */
@@ -205,6 +207,8 @@ interface ResolvedFormField {
 	rawIdentifier: string;
 	type: string;
 	description?: string;
+	/** The label that the form shows, when the schema key differs from it. */
+	label?: string;
 }
 
 function readRawFormFields(triggerNode: INode): RawFormField[] {
@@ -361,20 +365,24 @@ function resolveFormTriggerFields(triggerNode: INode): ResolvedFormField[] {
 	const schemaKeys = computeFormFieldSchemaKeys(kept.map((item) => item.rawIdentifier));
 	return kept.map(({ rawIdentifier, raw }) => {
 		const schemaKey = schemaKeys.get(rawIdentifier) ?? baseFormFieldKey(rawIdentifier);
+		const fieldLabel = typeof raw.fieldLabel === 'string' ? raw.fieldLabel.trim() : '';
+		const label = fieldLabel || rawIdentifier;
 		return {
 			schemaKey,
 			rawIdentifier,
 			type: formFieldInputType(raw),
 			...(schemaKey !== rawIdentifier ? { description: rawIdentifier } : {}),
+			...(label !== schemaKey ? { label } : {}),
 		};
 	});
 }
 
 function listFormTriggerInputFields(triggerNode: INode): CallableTriggerInputField[] {
-	return resolveFormTriggerFields(triggerNode).map(({ schemaKey, type, description }) => ({
+	return resolveFormTriggerFields(triggerNode).map(({ schemaKey, type, description, label }) => ({
 		name: schemaKey,
 		type,
 		...(description ? { description } : {}),
+		...(label ? { label } : {}),
 	}));
 }
 
@@ -410,6 +418,16 @@ export function listCallableTriggerInputFields(
 		case 'scheduleTrigger':
 			return [];
 	}
+}
+
+/** The label of each input whose name differs from its text in the trigger, by input name. */
+export function listCallableTriggerInputLabels(
+	trigger: DetectedCallableTrigger,
+): Record<string, string> | undefined {
+	const entries = listCallableTriggerInputFields(trigger).flatMap((field) =>
+		field.label ? [[field.name, field.label] as const] : [],
+	);
+	return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
 function requiredFieldTypeToZod(type: string | undefined, label: string): z.ZodTypeAny {

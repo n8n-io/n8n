@@ -201,6 +201,7 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 		return listCallableTriggerInputFields(trigger).map((field) => ({
 			name: field.name,
 			type: normalizeInputFieldType(field.type),
+			...(field.label ? { label: field.label } : {}),
 		}));
 	}
 

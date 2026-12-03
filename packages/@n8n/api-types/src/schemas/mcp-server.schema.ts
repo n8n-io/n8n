@@ -386,6 +386,8 @@ export function isValidFixedInputValue(
 export const mcpServerToolFieldSchema = z.object({
 	name: z.string(),
 	type: mcpServerToolFieldTypeSchema,
+	/** The text of a trigger input in the workflow, when the name differs from it (a Form field label). */
+	label: z.string().optional(),
 });
 export type McpServerToolField = z.infer<typeof mcpServerToolFieldSchema>;
 

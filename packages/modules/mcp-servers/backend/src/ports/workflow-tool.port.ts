@@ -53,6 +53,8 @@ export type WorkflowToolDescription =
 			name: string;
 			description: string | null;
 			inputSchema: WorkflowToolInputSchema;
+			/** The text of each input in the trigger, by input name, when the name differs from it. */
+			inputLabels?: Record<string, string>;
 			nodeNames: string[];
 	  }
 	| { callable: false; reason: WorkflowToolRefusal };
