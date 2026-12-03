@@ -261,6 +261,7 @@ defineExpose({ onSetupTaskAction });
 					<div :class="$style.identityActions" data-testid="agent-identity-actions">
 						<AgentSetupTasks
 							v-if="tasks && tasks.length > 0"
+							:agent-id="agentId"
 							:tasks="tasks"
 							@action="emit('setup-task-action', $event)"
 						/>
@@ -447,6 +448,7 @@ defineExpose({ onSetupTaskAction });
 							:agent-id="agentId"
 							:disabled="childrenDisabled"
 							:validation-issues="configValidationIssues ?? []"
+							:tool-guardrails-enabled="approvalDestinationsEnabled"
 							:approval-context="approvalDestinationsEnabled ? guardrailApprovalContext : undefined"
 							@update:config="emit('update:config', $event)"
 							@update:budget-config="emit('update:budget-config', $event)"

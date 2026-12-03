@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import type { SerializableAgentState, Workspace } from '@n8n/agents';
-import type { AgentSseEvent } from '@n8n/api-types';
+import { resolveModelCapabilities, type AgentSseEvent } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { TransactionRunner, User } from '@n8n/db';
 import { ConflictError, NotFoundError, UserError } from '@n8n/errors';
@@ -127,7 +127,9 @@ function setup(
 		agent: {
 			name: 'runtime-agent',
 			fileStore: vi.fn(),
-			snapshot: { model: { provider: 'anthropic' } },
+			snapshot: {
+				model: { provider: 'anthropic', name: null },
+			},
 		} as unknown as SystemAgentTurnHandle['agent'],
 		input: 'model input',
 		hostMetadata: { turnOptions: { runId: 'host-run-1' } },
@@ -1099,9 +1101,25 @@ describe('SystemAgentExecutionService', () => {
 
 			expect(attachmentService.getFileStore).toHaveBeenCalledWith(
 				{ agentId: AGENT_ID, projectId: 'project-1' },
-				'anthropic',
+				resolveModelCapabilities('anthropic').attachments,
 			);
 			expect(handle.agent.fileStore).toHaveBeenCalledWith(store);
+		});
+
+		it('passes resolved model attachment capabilities to the attachment store for multi-vendor gateways', async () => {
+			const { service, handle, attachmentService } = setup([textChunk]);
+			Object.assign(handle.agent.snapshot, {
+				model: { provider: 'google-vertex', name: 'gemini-4-neon' },
+			});
+			const store = mock<ReturnType<AgentChatAttachmentService['getFileStore']>>();
+			attachmentService.getFileStore.mockReturnValue(store);
+
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+
+			expect(attachmentService.getFileStore).toHaveBeenCalledWith(
+				{ agentId: AGENT_ID, projectId: 'project-1' },
+				{ image: true, pdf: true, audio: true },
+			);
 		});
 
 		it('keeps the host persistence when the provider run options set one', async () => {

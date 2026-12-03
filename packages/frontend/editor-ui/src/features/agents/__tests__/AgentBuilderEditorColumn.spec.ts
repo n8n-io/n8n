@@ -199,6 +199,7 @@ vi.mock('../components/AgentGuardrailsSection.vue', () => ({
 			'disabled',
 			'validationIssues',
 			'approvalContext',
+			'toolGuardrailsEnabled',
 		],
 		emits: ['update:config', 'update:budget-config'],
 	},
@@ -349,6 +350,7 @@ describe('AgentBuilderEditorColumn', () => {
 		const wrapper = await mountColumn({ tasks: [task] });
 		const actions = wrapper.get('[data-testid="agent-identity-actions"]');
 		const setupTasks = actions.getComponent(AgentSetupTasks);
+		expect(setupTasks.props('agentId')).toBe('agent-1');
 		expect(setupTasks.props('tasks')).toEqual([task]);
 		expect(actions.find('[data-testid="agent-header-preview-btn"]').exists()).toBe(true);
 
@@ -1009,5 +1011,17 @@ describe('AgentBuilderEditorColumn', () => {
 			guardrailsPanel?.element.compareDocumentPosition(guardrails.element) &
 				Node.DOCUMENT_POSITION_CONTAINED_BY,
 		).toBeTruthy();
+	});
+
+	it('passes the approvals module gate to the guardrails section', async () => {
+		const disabled = await mountColumn();
+		expect(
+			disabled.getComponent({ name: 'AgentGuardrailsSection' }).props('toolGuardrailsEnabled'),
+		).toBe(false);
+
+		const enabled = await mountColumn({ humanReviewEnabled: true });
+		expect(
+			enabled.getComponent({ name: 'AgentGuardrailsSection' }).props('toolGuardrailsEnabled'),
+		).toBe(true);
 	});
 });
