@@ -10,7 +10,7 @@ import {
 	AGENT_CHAT_RICH_REPLIES_KEY,
 } from './agentChatInjectionKeys';
 import AgentChatRichBlock from './AgentChatRichBlock.vue';
-import { openFenceCode } from '../utils/agentRichBlock';
+import { isOpenFenceBlock, openFence } from '../utils/agentRichBlock';
 import { resolveAgentTestLink } from '../utils/agentTestUrl';
 
 const props = defineProps<{
@@ -51,7 +51,7 @@ const richReplies = inject(
 	AGENT_CHAT_RICH_REPLIES_KEY,
 	computed(() => false),
 );
-const streamingFence = computed(() => openFenceCode(props.source)?.trimEnd());
+const streamingFence = computed(() => openFence(props.source));
 const openWorkflowPreview = inject<((id: string) => boolean) | undefined>(
 	'openWorkflowPreview',
 	undefined,
@@ -125,7 +125,7 @@ function handleLinkClick(event: MouseEvent) {
 			<AgentChatRichBlock
 				:code="code"
 				:language="language"
-				:streaming="streamingFence !== undefined && code.trimEnd() === streamingFence"
+				:streaming="isOpenFenceBlock(streamingFence, code, language)"
 			/>
 		</template>
 	</ChatMarkdown>

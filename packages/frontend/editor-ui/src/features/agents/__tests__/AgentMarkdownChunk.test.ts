@@ -247,6 +247,28 @@ describe('AgentMarkdownChunk', () => {
 		expect(wrapper.find('[data-test-id="agent-chat-json-tree"]').exists()).toBe(true);
 	});
 
+	it('keeps the same placeholder element while a fence streams in', async () => {
+		const wrapper = mount(AgentMarkdownChunk, {
+			props: { source: 'Here:\n```json\n{"a' },
+			global: {
+				provide: { [AGENT_CHAT_RICH_REPLIES_KEY as symbol]: computed(() => true) },
+			},
+		});
+		await flushPromises();
+		const first = wrapper.get('[data-test-id="agent-chat-generating"]').element;
+
+		for (const source of [
+			'Here:\n```json\n{"a":1,',
+			'Here:\n```json\n{"a":1,"b":[2,3',
+			'Here:\n```json\n{"a":1,"b":[2,3],"c":',
+		]) {
+			await wrapper.setProps({ source });
+			await flushPromises();
+			// A new element would restart every CSS animation, so the placeholder would look frozen.
+			expect(wrapper.get('[data-test-id="agent-chat-generating"]').element).toBe(first);
+		}
+	});
+
 	it('keeps a json fence as code when rich replies are off', async () => {
 		const wrapper = mount(AgentMarkdownChunk, {
 			props: { source: '```json\n{"name":"Ada"}\n```' },

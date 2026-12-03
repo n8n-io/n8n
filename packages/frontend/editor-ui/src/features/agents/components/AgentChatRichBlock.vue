@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { N8nCodeBlock, N8nHtmlPreview, N8nIcon, N8nSpinner } from '@n8n/design-system';
+import { N8nCodeBlock, N8nHtmlPreview, N8nIcon } from '@n8n/design-system';
 import { useClipboard } from '@n8n/composables/useClipboard';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
@@ -100,7 +100,7 @@ async function share() {
 		data-test-id="agent-chat-generating"
 	>
 		<div :class="$style.generatingLabel">
-			<N8nSpinner size="large" />
+			<i :class="$style.ring" />
 			<span>{{ i18n.baseText('agents.chat.richBlock.generating') }}<i :class="$style.dots" /></span>
 		</div>
 		<span :class="$style.bar" />
@@ -322,6 +322,17 @@ async function share() {
 	font-weight: var(--font-weight--medium);
 }
 
+// A ring that spins. It keeps turning with reduced motion, because it shows that work is running.
+.ring {
+	flex: none;
+	width: var(--spacing--sm);
+	height: var(--spacing--sm);
+	border: 2px solid var(--color--foreground--shade-1);
+	border-top-color: var(--color--primary);
+	border-radius: 50%;
+	animation: spin 0.8s linear infinite;
+}
+
 // Three dots that fill in one by one.
 .dots::after {
 	content: '';
@@ -384,6 +395,12 @@ async function share() {
 
 	75% {
 		content: '...';
+	}
+}
+
+@keyframes spin {
+	to {
+		transform: rotate(360deg);
 	}
 }
 

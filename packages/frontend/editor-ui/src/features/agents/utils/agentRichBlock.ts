@@ -119,16 +119,39 @@ export function isRichLanguage(language: string): boolean {
 	return RICH_LANGUAGES.has(language.trim().toLowerCase());
 }
 
+/** A fence that has no closing line yet. */
+export interface OpenFence {
+	language: string;
+	code: string;
+}
+
 /**
- * The code of a fence that has no closing line yet, or undefined.
+ * The fence that has no closing line yet, or undefined.
  * While a reply streams, the last fence is open until the model closes it.
  * ponytail: a reply that ends with an open fence keeps its spinner. Pass a streaming flag from the message to fix that.
  */
-export function openFenceCode(source: string): string | undefined {
+export function openFence(source: string): OpenFence | undefined {
 	const lines = source.split('\n');
 	let open: number | undefined;
 	lines.forEach((line, index) => {
 		if (/^\s*```/.test(line)) open = open === undefined ? index : undefined;
 	});
-	return open === undefined ? undefined : lines.slice(open + 1).join('\n');
+	if (open === undefined) return undefined;
+	return {
+		language: lines[open].replace(/^\s*```/, '').trim(),
+		code: lines.slice(open + 1).join('\n'),
+	};
+}
+
+/**
+ * Whether a rendered block is the open fence of the source.
+ * The block code comes from the renderer, one render after the source. The two can differ by
+ * the newest characters, so match when one starts with the other. An exact match would flip
+ * the block between its placeholder and a code block on each streamed token.
+ */
+export function isOpenFenceBlock(fence: OpenFence | undefined, code: string, language: string) {
+	if (!fence || fence.language.toLowerCase() !== language.trim().toLowerCase()) return false;
+	const open = fence.code.trimEnd();
+	const block = code.trimEnd();
+	return open.startsWith(block) || block.startsWith(open);
 }
