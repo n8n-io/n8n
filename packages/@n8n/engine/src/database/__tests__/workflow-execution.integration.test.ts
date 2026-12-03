@@ -1068,6 +1068,28 @@ describe('workflow_execution table (integration)', () => {
 			waiting: before.waiting + 1,
 		});
 	});
+
+	it('TypeOrmExecutionViewStore.countLiveExecutions reports 0 for a live status without executions', async () => {
+		const rollback = new Error('roll back');
+
+		await expect(
+			// The transaction rolls back, so the rows of the other tests stay as they are.
+			dataSource.transaction(async (manager) => {
+				const executions = manager.getRepository(WorkflowExecution);
+				await executions.update(
+					{ status: 'waiting' },
+					{ status: 'completed', finishedAt: new Date() },
+				);
+				const viewStore = new TypeOrmExecutionViewStore(
+					executions,
+					manager.getRepository(WorkflowStepExecution),
+				);
+
+				expect((await viewStore.countLiveExecutions()).waiting).toBe(0);
+				throw rollback;
+			}),
+		).rejects.toBe(rollback);
+	});
 });
 
 function newRecord(id: string): NewExecutionRecord {

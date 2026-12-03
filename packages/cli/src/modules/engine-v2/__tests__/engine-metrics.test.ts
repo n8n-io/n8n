@@ -457,6 +457,16 @@ describe('createEngineMetrics', () => {
 			expect(executionViewStore.countLiveExecutions).toHaveBeenCalledTimes(2);
 		});
 
+		it('reads again on the next scrape after a read failed', async () => {
+			const { executionViewStore, live } = wrap();
+			executionViewStore.countLiveExecutions
+				.mockRejectedValueOnce(new Error('database is down'))
+				.mockResolvedValue({ running: 2, waiting: 0 });
+
+			expect(await live('running')).toBeUndefined();
+			expect(await live('running')).toBe(2);
+		});
+
 		it('leaves the other stores and the other execution store methods as they are', async () => {
 			const { executionStore, stores, wrapped, finished } = wrap();
 			executionStore.transitionStatus.mockImplementation(async function (this: unknown) {

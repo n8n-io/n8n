@@ -241,6 +241,16 @@ describe('EngineV2Module', () => {
 			expect(runtime.init).not.toHaveBeenCalled();
 		});
 
+		it('gives the control plane server the global metrics registry when N8N_METRICS is on', async () => {
+			mockInstance(PrometheusMetricsConfig, { enable: true });
+
+			await module.init();
+
+			expect(controlPlaneServer.start).toHaveBeenCalledWith({
+				metricsRegistry: promClient.register,
+			});
+		});
+
 		it('starts in queue mode', async () => {
 			executionsConfig.mode = 'queue';
 

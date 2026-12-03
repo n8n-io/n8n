@@ -60,10 +60,10 @@ describe('EngineControlPlaneServer', () => {
 		for (const mtls of openedMtls.splice(0)) mtls.close();
 	});
 
-	const createServer = (mtls = mtlsFrom(), config = engineConfig()) =>
+	const createServer = (mtls = mtlsFrom(), config = engineConfig(), prefix = 'n8n_') =>
 		new EngineControlPlaneServer(
 			config,
-			mock<PrometheusMetricsConfig>({ prefix: 'n8n_' }),
+			mock<PrometheusMetricsConfig>({ prefix }),
 			mtls,
 			credentialsController,
 			dataTablesController,
@@ -534,6 +534,37 @@ describe('EngineControlPlaneServer', () => {
 			await expect(failing.start({ metricsRegistry: other })).rejects.toThrow('EADDRINUSE');
 
 			expect(other.getSingleMetric(metricName)).toBeUndefined();
+		});
+
+		it('records the time to the answer in seconds', async () => {
+			vi.mocked(credentialsController.resolveCredential).mockImplementation(
+				async (_req: Request, res: Response) => {
+					await new Promise((resolve) => setTimeout(resolve, 50));
+					res.status(200).json({ data: {} });
+				},
+			);
+
+			await postResolve(body, mintActionToken(authSecret, 'credentials:read'));
+
+			const { values } = await registry.getSingleMetric(metricName)!.get();
+			const seconds = values.find(
+				(value) => (value as { metricName?: string }).metricName === `${metricName}_sum`,
+			)?.value;
+			expect(seconds).toBeGreaterThanOrEqual(0.04);
+			expect(seconds).toBeLessThan(1);
+		});
+
+		it('names the histogram with N8N_METRICS_PREFIX', async () => {
+			const other = new Registry();
+			const custom = createServer(mtlsFrom(), engineConfig(), 'custom_');
+			await custom.start({ metricsRegistry: other });
+			try {
+				expect(
+					other.getSingleMetric('custom_engine_control_plane_request_duration_seconds'),
+				).toBeDefined();
+			} finally {
+				await custom.stop();
+			}
 		});
 	});
 

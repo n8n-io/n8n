@@ -10,8 +10,6 @@ import { CachedMetricQueryFactory } from '../cached-metric-query';
 import { DatabaseMetricQueryService } from '../database-metric-query.service';
 import { PrometheusWorkflowEngineMetricsService } from '../workflow-engine-metrics.service';
 
-vi.mock('prom-client');
-
 describe('PrometheusWorkflowEngineMetricsService', () => {
 	const dbConnection = mock<DbConnection>({
 		connectionState: { connected: true, migrated: true },
@@ -30,6 +28,8 @@ describe('PrometheusWorkflowEngineMetricsService', () => {
 	let service: PrometheusWorkflowEngineMetricsService;
 
 	beforeEach(() => {
+		promClient.register.clear();
+		dbConnection.connectionState.connected = true;
 		Object.assign(config, { prefix: 'n8n_', activeWorkflowCountInterval: 30 });
 		moduleRegistry.isActive.mockImplementation((name) => name === 'engine-v2');
 		service = new PrometheusWorkflowEngineMetricsService(
@@ -64,61 +64,46 @@ describe('PrometheusWorkflowEngineMetricsService', () => {
 		});
 	});
 
-	describe('init', () => {
-		it('creates one gauge for all workflows and one for active workflows, each by engine', () => {
-			service.init();
-
-			expect(vi.mocked(promClient.Gauge).mock.calls.map(([options]) => options)).toEqual([
-				expect.objectContaining({ name: 'n8n_workflows_by_engine', labelNames: ['engine'] }),
-				expect.objectContaining({ name: 'n8n_active_workflows_by_engine', labelNames: ['engine'] }),
-			]);
-		});
-	});
-
-	describe('collect callback', () => {
-		/** Runs the collect callback of the gauge with the given name on a fake gauge. */
-		const collect = async (name: string) => {
-			service.init();
-			const options = vi
-				.mocked(promClient.Gauge)
-				.mock.calls.map(([gaugeOptions]) => gaugeOptions)
-				.find((gaugeOptions) => gaugeOptions.name === name)!;
-			const mockGauge = { set: vi.fn() };
-			await options.collect!.call(mockGauge as unknown as promClient.Gauge<string>);
-			return mockGauge.set.mock.calls;
+	describe('collect', () => {
+		const valuesByEngine = async (name: string) => {
+			const { values } = await promClient.register.getSingleMetric(name)!.get();
+			return Object.fromEntries(values.map(({ labels, value }) => [labels.engine, value]));
 		};
 
-		it('sets the count of all workflows per engine from the repository', async () => {
+		it('reports all and active workflows per engine from one query per scrape', async () => {
 			cacheService.get.mockResolvedValue(undefined);
 			workflowRepository.getCountByEngine.mockResolvedValue(counts);
+			service.init();
 
-			expect(await collect('n8n_workflows_by_engine')).toEqual([
-				[{ engine: 'v1' }, 7],
-				[{ engine: 'v2' }, 5],
-			]);
+			const output = await promClient.register.metrics();
+
+			expect(output).toContain('n8n_workflows_by_engine{engine="v1"} 7');
+			expect(output).toContain('n8n_workflows_by_engine{engine="v2"} 5');
+			expect(output).toContain('n8n_active_workflows_by_engine{engine="v1"} 2');
+			expect(output).toContain('n8n_active_workflows_by_engine{engine="v2"} 3');
 			expect(workflowRepository.getCountByEngine).toHaveBeenCalledTimes(1);
-			expect(cacheService.set.mock.calls[0]).toEqual([
+			expect(cacheService.set).toHaveBeenCalledWith(
 				'metrics:workflow-count-by-engine:v1',
 				counts,
 				30 * 1000,
-			]);
-		});
-
-		it('sets the count of active workflows per engine from the repository', async () => {
-			cacheService.get.mockResolvedValue(undefined);
-			workflowRepository.getCountByEngine.mockResolvedValue(counts);
-
-			expect(await collect('n8n_active_workflows_by_engine')).toEqual([
-				[{ engine: 'v1' }, 2],
-				[{ engine: 'v2' }, 3],
-			]);
+			);
 		});
 
 		it('uses the cached counts when the cache hits', async () => {
 			cacheService.get.mockResolvedValue(counts);
+			service.init();
 
-			expect(await collect('n8n_active_workflows_by_engine')).toContainEqual([{ engine: 'v2' }, 3]);
-			expect(cacheService.get.mock.calls[0]).toEqual(['metrics:workflow-count-by-engine:v1']);
+			expect(await valuesByEngine('n8n_active_workflows_by_engine')).toEqual({ v1: 2, v2: 3 });
+			expect(cacheService.get).toHaveBeenCalledWith('metrics:workflow-count-by-engine:v1');
+			expect(workflowRepository.getCountByEngine).not.toHaveBeenCalled();
+		});
+
+		it('reports NaN while the database is disconnected and the cache has no counts', async () => {
+			dbConnection.connectionState.connected = false;
+			cacheService.get.mockResolvedValue(undefined);
+			service.init();
+
+			expect(await valuesByEngine('n8n_workflows_by_engine')).toEqual({ v1: NaN, v2: NaN });
 			expect(workflowRepository.getCountByEngine).not.toHaveBeenCalled();
 		});
 	});
