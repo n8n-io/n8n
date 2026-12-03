@@ -11,6 +11,7 @@
 
 import type { InstanceAiEvalExecutionResult } from '@n8n/api-types';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
+import { isRecord } from '@n8n/utils/is-record';
 import { sleep } from '@n8n/utils/sleep';
 import path from 'node:path';
 
@@ -144,6 +145,20 @@ const SIM_NOT_COVERED = 'SIM NOT COVERED:';
 /** A polling trigger that found no record: the run stopped at the trigger, as an empty poll does in production. */
 export const TRIGGER_FOUND_NOTHING = 'TRIGGER FOUND NOTHING:';
 
+/** The user of the case with no records: the world of an account that the case says nothing about. */
+export function emptyAccountWorld(worlds: unknown[]): Record<string, unknown> | undefined {
+	const known = worlds.find((world) => isRecord(world) && isRecord(world.persona));
+	if (!isRecord(known)) return undefined;
+	return {
+		world_version: 1,
+		...(typeof known.timezone === 'string' ? { timezone: known.timezone } : {}),
+		persona: known.persona,
+	};
+}
+
+const emptyAccountNote = (slugs: string[]) =>
+	`The case names no data for ${slugs.join(', ')}. The user has an account there with no records, and the service checks each request. A request that needs a record there fails because the case has none, not because of the workflow.`;
+
 /** Runs one scenario against the simulated services, on the build instance. */
 export async function runScenarioInSim(input: {
 	options: SimOptions;
@@ -216,31 +231,48 @@ export async function runScenarioInSim(input: {
 		scenario,
 		logger,
 	);
-	// The services the AI Gym answers in this run: the ones the case has data for. The LLM
-	// mock answers every other request.
-	const services = candidates.filter((s) => data.services.includes(s.slug));
-	const uncovered = candidates.filter((s) => !services.includes(s));
-	if (uncovered.length > 0) {
-		logger.warn(
-			`    [${scenario.name}] sim: the case data has nothing for ${uncovered.map((s) => s.slug).join(', ')}; the LLM mock answers it`,
-		);
+	// The AI Gym answers every simulated service that the workflow calls. The case has data
+	// for some of them. On each other one the user gets an empty account, so the service
+	// checks the workflow's requests: the LLM mock accepts any request.
+	const withData = candidates.filter((s) => data.services.includes(s.slug));
+	const emptyAccounts = candidates.filter((s) => !withData.includes(s));
+	const pollService = pollTrigger ? coverage.get(pollTrigger) : undefined;
+	if (pollService?.kind === 'service' && !withData.includes(pollService.service)) {
+		return nothingSimulated(`the polling trigger "${pollTrigger}" has no seeded data to poll`);
 	}
+	const worlds = Object.fromEntries(withData.map((s) => [s.slug, data.worlds[s.slug]]));
+	const emptyWorld = emptyAccountWorld(Object.values(worlds));
+	const arrivals = data.arrivals.filter((a) => withData.some((s) => s.slug === a.service));
+	const seeded = await seed(
+		context.admin,
+		[...withData, ...emptyAccounts],
+		{
+			...worlds,
+			...(emptyWorld ? Object.fromEntries(emptyAccounts.map((s) => [s.slug, emptyWorld])) : {}),
+		},
+		data.ids,
+	);
+	// A service that takes no empty account stays with the LLM mock.
+	const refused = new Set(
+		seeded.errors.flatMap((e) =>
+			e.service && emptyAccounts.some((s) => s.slug === e.service) ? [e.service] : [],
+		),
+	);
+	const services = [...withData, ...emptyAccounts.filter((s) => !refused.has(s.slug))];
+	const emptySlugs = services.filter((s) => !withData.includes(s)).map((s) => s.slug);
 	const simulated = (name: string) => {
 		const c = coverage.get(name);
 		return c?.kind === 'service' && services.includes(c.service);
 	};
-	if (services.length === 0) {
-		return nothingSimulated('the case data holds no simulated service that this workflow calls');
-	}
-	if (pollTrigger && !simulated(pollTrigger)) {
-		return nothingSimulated(`the polling trigger "${pollTrigger}" has no seeded data to poll`);
-	}
-	const worlds = Object.fromEntries(services.map((s) => [s.slug, data.worlds[s.slug]]));
-	const arrivals = data.arrivals.filter((a) => services.some((s) => s.slug === a.service));
-	const seeded = await seed(context.admin, services, worlds, data.ids);
 	try {
-		if (seeded.errors.length > 0) {
-			throw new Error(`sim seeding failed: ${errorText(seeded.errors)}`);
+		const seedErrors = seeded.errors.filter((e) => !e.service || !refused.has(e.service));
+		if (seedErrors.length > 0) {
+			throw new Error(`sim seeding failed: ${errorText(seedErrors)}`);
+		}
+		if (refused.size > 0) {
+			logger.warn(
+				`    [${scenario.name}] sim: ${[...refused].join(', ')} took no empty account; the LLM mock answers it`,
+			);
 		}
 		const sendArrivals = async () => {
 			const errors = await applyArrivals(context.admin, services, seeded, arrivals);
@@ -311,7 +343,14 @@ export async function runScenarioInSim(input: {
 			.map((n) => n.name);
 		logger.verbose(`    [${scenario.name}] sim worlds: ${JSON.stringify(worlds)}`);
 		logger.info(
-			`    [${scenario.name}] sim: ${services.map((s) => s.slug).join(', ')}${llmMocked.length > 0 ? `; LLM mock: ${llmMocked.join(', ')}` : ''}${emptyFields.length > 0 ? `; setup fields left empty: ${emptyFields.join(', ')}` : ''}`,
+			`    [${scenario.name}] sim: ${[
+				withData.map((s) => s.slug).join(', '),
+				...(emptySlugs.length > 0 ? [`empty account: ${emptySlugs.join(', ')}`] : []),
+				...(llmMocked.length > 0 ? [`LLM mock: ${llmMocked.join(', ')}`] : []),
+				...(emptyFields.length > 0 ? [`setup fields left empty: ${emptyFields.join(', ')}`] : []),
+			]
+				.filter((part) => part !== '')
+				.join('; ')}`,
 		);
 		// An id the case names that its service did not keep: the same record has the service's id.
 		const substitutions = data.ids.flatMap((id) => {
@@ -416,6 +455,7 @@ export async function runScenarioInSim(input: {
 						// What the hints above cut off.
 						...(dataSetup.length > HINTS_LIMIT ? [`Data setup: ${dataSetup}`] : []),
 						JSON.stringify(worlds),
+						...(emptySlugs.length > 0 ? [emptyAccountNote(emptySlugs)] : []),
 					]
 						.join('\n\n')
 						.slice(0, 20_000),
@@ -463,6 +503,7 @@ export async function runScenarioInSim(input: {
 						...result.hints.warnings,
 						...emptyTrigger,
 						...flags.gaps.map((g) => `SIMULATION GAP: ${g}`),
+						...(emptySlugs.length > 0 ? [`EMPTY ACCOUNT: ${emptyAccountNote(emptySlugs)}`] : []),
 						...emptyFields.map(
 							(f) => `SETUP FIELD LEFT EMPTY: ${f} (the build left it for the user to fill)`,
 						),

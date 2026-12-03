@@ -103,9 +103,12 @@ change. Every build and every scenario run uses its own tenant.
    node cannot sign in to is left to the LLM mock for every node, because
    requests are routed by host.
 2. **Data.** The CLI reads the scenario's stored data: the case's accounts,
-   with the worlds this scenario replaces, its arrivals and its faults. A
-   simulated service that the workflow calls and the case has no data for
-   gets the LLM mock.
+   with the worlds this scenario replaces, its arrivals and its faults. On a
+   simulated service that the workflow calls and the case has no data for,
+   the user gets an empty account: the same person, no records. The service
+   then checks the requests, and the verifier gets a note that the case
+   names no data there. A service that takes no empty account gets the LLM
+   mock.
 3. **Seed and credentials.** The run gets one fresh tenant. Each service is
    seeded from its own world, and the AI Gym issues the credentials. A field
    that the build left for the user to fill (an empty resource locator, a
@@ -237,8 +240,12 @@ not the setup.
 - A node whose URL is computed at run time is not matched to a service before
   the run. When no other node calls a simulated service, the scenario runs in
   LLM mode.
-- Routing is by host. Two services on one host (Google Drive and Google
-  Calendar) both go to the AI Gym when one of them has data in the run.
+- Routing is by host. A vendor node of a service that is not in the run
+  goes to the LLM mock by its name. An HTTP Request node to a host that two
+  services share (Google Drive and Gmail) goes to the AI Gym when one of
+  them is in the run.
+- The build does not get the empty accounts: they exist only in the tenant
+  of a scenario.
 - A writing session that ends with no accepted answer stops the scenario.
 - The LLM mock does not see the AI Gym's data, except the starting data
   it gets as context. An answer of one layer can contradict the other.
