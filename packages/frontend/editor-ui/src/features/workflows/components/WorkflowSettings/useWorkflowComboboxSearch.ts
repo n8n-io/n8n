@@ -1,4 +1,4 @@
-import { ref } from 'vue';
+import { ref, shallowRef } from 'vue';
 import { useDebounce } from '@n8n/composables/useDebounce';
 import { DEBOUNCE_TIME } from '@n8n/frontend-constants/durations';
 
@@ -21,7 +21,8 @@ export type WorkflowComboboxSearchOptions<T> = {
  */
 export function useWorkflowComboboxSearch<T>(options: WorkflowComboboxSearchOptions<T>) {
 	const { search, toQuery, onError } = options;
-	const results = ref<T[]>([]);
+	// shallowRef keeps the element type as T. A deep ref unwraps a generic element.
+	const results = shallowRef<T[]>([]);
 	const loading = ref(false);
 	// The query the field last asked for. It matches `loadedQuery` only after that search applies.
 	const searchTerm = ref<string | undefined>(undefined);
