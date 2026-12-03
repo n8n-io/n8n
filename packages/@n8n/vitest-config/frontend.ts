@@ -11,10 +11,17 @@ import { retryConfig } from './retry.js';
 const svgStub = fileURLToPath(new URL('./svg-stub.js', import.meta.url));
 
 export const createVitestConfig = (options: InlineConfig = {}) => {
+	const fsModuleCachePath = process.env.VITEST_FS_MODULE_CACHE_PATH;
+	// Persist module transforms locally and on CI runners backed by a sticky disk;
+	// skip writes on ephemeral CI runners where the cache directory is discarded.
+	const fsModuleCache = process.env.CI !== 'true' || Boolean(fsModuleCachePath);
+
 	const vitestConfig = defineConfig({
 		test: {
 			...profilingConfig(),
 			...retryConfig(),
+			fsModuleCache,
+			...(fsModuleCachePath ? { fsModuleCachePath } : {}),
 			// Redirect the node-icon `.svg` imports (the ~80 files under
 			// `N8nIcon/nodes/`) to an inert component. `node-icons.ts` is imported
 			// lazily (on the first `node:*` icon render), so its bulk async

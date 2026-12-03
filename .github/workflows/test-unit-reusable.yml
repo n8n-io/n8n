@@ -373,10 +373,21 @@ jobs:
       COVERAGE_ENABLED: ${{ inputs.collectCoverage }}
       AFFECTED_PACKAGES: ${{ inputs.affectedPackages }}
       CHANGED_FILES: ${{ inputs.changedFiles }}
+      VITEST_FS_MODULE_CACHE_PATH: ${{ vars.RUNNER_PROVIDER == 'github' && '' || '/tmp/vitest-fs-module-cache' }}
     steps:
       - uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
         with:
           ref: ${{ inputs.ref }}
+
+      # Persist Vitest's transformed module cache across runs on Blacksmith runners.
+      # Master pushes refresh the snapshot; PR/queue runs read from it (or seed it once if missing).
+      - name: Mount Vitest module cache
+        if: vars.RUNNER_PROVIDER != 'github'
+        uses: useblacksmith/stickydisk@61dac6a8aa5927f7d3343d9dbdc8153787d08a1c # v1.8.0
+        with:
+          key: vitest-frontend-cache-v1
+          path: /tmp/vitest-fs-module-cache
+          commit: ${{ github.event.pull_request.head.repo.fork == true && 'false' || (github.ref == 'refs/heads/master' && github.event_name == 'push' && 'on-change' || 'if-missing') }}
 
       - name: Build
         uses: ./.github/actions/setup-nodejs
@@ -385,6 +396,10 @@ jobs:
 
       - name: Test
         run: node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test --scoped-task=test:changed --continue --filter='./packages/frontend/**' --filter='./packages/modules/*/frontend' --only --summarize -- --shard=${{ matrix.shard }}/4
+
+      - name: Prune stale Vitest module cache entries
+        if: ${{ !cancelled() && vars.RUNNER_PROVIDER != 'github' && github.ref == 'refs/heads/master' && github.event_name == 'push' }}
+        run: find /tmp/vitest-fs-module-cache -type f -mtime +7 -delete 2>/dev/null || true
 
       - name: Send Test Stats
         if: ${{ !cancelled() }}
