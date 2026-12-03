@@ -354,15 +354,27 @@ describe('NodeTypesTab', () => {
 	});
 
 	it('lets the admin change a node type that a rule leaves to projects', async () => {
-		mocks.fetchInstanceAccess.mockResolvedValue(
-			access(1, [{ name: SLACK, access: 'delegate', matchedRuleId: 'rule-1' }]),
+		mocks.setInstanceTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
+		const { findByText, getByTestId } = await setup(() =>
+			mocks.fetchInstanceAccess
+				.mockResolvedValueOnce(
+					access(1, [{ name: SLACK, access: 'delegate', matchedRuleId: 'rule-1' }]),
+				)
+				.mockResolvedValue(access(2, [{ name: SLACK, access: 'allow', matchedRuleId: null }])),
 		);
-		const { findByText, getByTestId } = await setup();
 		await findByText('Slack');
+		expect(accessCell(getByTestId)).toHaveTextContent('Projects decide');
 
-		const cell = accessCell(getByTestId);
-		expect(cell).toHaveTextContent('Projects decide');
-		expect(cell).toHaveAttribute('aria-haspopup', 'menu');
+		await userEvent.click(accessCell(getByTestId));
+		await userEvent.click(await findPopupItem(MENU_ITEM, 'Allowed'));
+
+		await waitFor(() =>
+			expect(mocks.setInstanceTypeAccess).toHaveBeenCalledWith(expect.anything(), 'node', {
+				changes: [{ type: SLACK, access: 'allow' }],
+				version: 1,
+			}),
+		);
+		await waitFor(() => expect(accessCell(getByTestId)).toHaveTextContent('Allowed'));
 	});
 
 	it('names each Access dropdown after its node type', async () => {
