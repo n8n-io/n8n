@@ -3466,7 +3466,7 @@
 	"typeAvailabilityPolicies.nodeDialog.title": "{name} node access",
 	"typeAvailabilityPolicies.nodeDialog.node": "Node",
 	"typeAvailabilityPolicies.nodeDialog.actionsTab": "Actions",
-	"typeAvailabilityPolicies.nodeDialog.actions.description": "Actions follow the access of the node. To restrict them, change the access of the node.",
+	"typeAvailabilityPolicies.nodeDialog.actions.description": "Actions have the same access as the node.",
 	"typeAvailabilityPolicies.nodeDialog.actions.empty": "{name} has no individual actions. The access above applies to the node as a whole.",
 	"typeAvailabilityPolicies.nodeDialog.relatedTab": "Related nodes and credentials",
 	"typeAvailabilityPolicies.nodeDialog.related.empty": "No other nodes or credentials are related to {name}.",
