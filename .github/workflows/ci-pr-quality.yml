@@ -144,7 +144,7 @@ jobs:
         run: pnpm --filter=@n8n/code-health check
 
       - name: Run janitor
-        if: ${{ !cancelled() && (github.event_name == 'merge_group' || needs.changes.outputs.janitor == 'true') }}
+        if: ${{ !cancelled() && needs.changes.outputs.janitor == 'true' }}
         run: pnpm --filter=n8n-playwright janitor
 
   check-knip:

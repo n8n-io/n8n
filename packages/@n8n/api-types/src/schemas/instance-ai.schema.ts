@@ -17,7 +17,7 @@ import { MAX_APP_BINDINGS } from './app-binding.schema';
 import { folderNameSchema } from './folder.schema';
 import type { McpRegistryServerIconResponse } from './mcp-registry.schema';
 import { TimeZoneSchema } from './timezone.schema';
-import { AgentJsonConfigSchema } from '../agents/agent-json-config.schema';
+import { AgentJsonConfigSchema, type AgentJsonConfig } from '../agents/agent-json-config.schema';
 import {
 	AGENT_BUILDER_TOOL_NAMES,
 	REMOVED_BUILDER_TOOL_NAMES,
@@ -2739,9 +2739,9 @@ export const DEFAULT_INSTANCE_AI_PERMISSIONS: InstanceAiPermissions = {
  * publish/unpublish, credential delete/update, and workflow update have no
  * hard backend lockout — only project-scope gates. branchReadOnly is a
  * UX-level nudge toward the source-control sync workflow, not a global write
- * block. Only data-table schema changes (create, rename or delete a table, and
- * column changes) have a hard backend lockout. Row writes stay allowed because
- * source control does not carry row data. Trimming this set would make the AI
+ * block. Skill writes and data-table schema changes have a hard backend lockout.
+ * Row writes stay allowed because source control does not carry row data.
+ * Trimming this set would make the AI
  * stricter than human users on the same instance.
  *
  * When changing this set, also update the read-only section in
@@ -2757,9 +2757,6 @@ const BRANCH_READ_ONLY_SAFE_PERMISSIONS: ReadonlySet<keyof InstanceAiPermissions
 	'deleteCredential',
 	'restoreWorkflowVersion',
 	'mutateDataTableRows',
-	'createSkill',
-	'updateSkill',
-	'deleteSkill',
 	// Source control does not carry custom MCP servers.
 	'deleteMcpServer',
 ]);
@@ -3185,9 +3182,6 @@ export const CONFIG_EVALUATIONS_FLAG = '088_config_evaluations';
 /** Enabled arm of `CONFIG_EVALUATIONS_FLAG` (matches the editor-ui experiment). */
 export const CONFIG_EVALUATIONS_ENABLED_VARIANT = 'variant';
 
-/** Enables workflow, node, and canvas group mentions in the n8n Assistant */
-export const AI_ASSISTANT_AT_MENTIONS_FLAG = '116_at_mentions_enabled';
-
 /** Enables the conversation-history tool and the past-conversations first-turn hint */
 export const INSTANCE_AI_CONVERSATION_HISTORY_FLAG = '109_instance_ai_conversation_history';
 
@@ -3357,6 +3351,84 @@ export interface InstanceAiEvalThreadMemoryResponse {
 	cursor: { lastObservedMessageId: string; lastObservedAt: string } | null;
 }
 
+/**
+ * How a direct Agent run treats the seeded config. Shared with the
+ * eval harness's `agentRun` case field.
+ */
+export const instanceAiEvalAgentRunOptionsSchema = z.object({
+	/** Keep the Agent's memory config. Omitted or false: memory is stripped. */
+	keepMemory: z.boolean().optional(),
+	/** Deep-merged onto the Agent config (objects merge, arrays and scalars
+	 *  replace), then validated against the Agent JSON config schema. */
+	configOverrides: z.record(z.string(), z.unknown()).optional(),
+});
+
+export type InstanceAiEvalAgentRunOptions = z.infer<typeof instanceAiEvalAgentRunOptionsSchema>;
+
+export const instanceAiEvalAgentThreadTurnSchema = z.object({
+	threadId: z.string().uuid(),
+	/** The simulated user. A plain id: integration-style ids turn episodic memory off. */
+	resourceId: z.string().min(1).max(255),
+	/** The user's message. Required to continue a thread. Omitted on a thread's
+	 *  first turn: the seed's generated opening message is sent. */
+	message: z.string().min(1).max(20_000).optional(),
+	/** The turn this request is, 1-based. 1 opens the thread. A later turn must
+	 *  follow the thread the server holds, or it is refused (unknown or expired
+	 *  thread, or a turn out of step), so history is never silently lost. */
+	expectedTurn: z.number().int().min(1).max(1000),
+	/** The scenario's last request for this resource id. After a successful turn
+	 *  the server drops the resource's world and threads. Without `message`, on a
+	 *  thread it holds: only that release, no turn runs. */
+	final: z.boolean().optional(),
+});
+
+export type InstanceAiEvalAgentThreadTurn = z.infer<typeof instanceAiEvalAgentThreadTurnSchema>;
+
+/** Where a multi-turn run's turn landed. */
+export interface InstanceAiEvalAgentThreadEcho {
+	threadId: string;
+	resourceId: string;
+	/** 1-based count of user messages in the thread, this one included. */
+	turn: number;
+	/** The message the Agent received this turn. */
+	userMessage: string;
+}
+
+/** A background memory task that ended during the turn. */
+export interface InstanceAiEvalAgentMemoryTask {
+	taskKind: 'observer' | 'reflector' | 'episodic';
+	outcome: 'completed' | 'skipped' | 'failed';
+	error?: string;
+}
+
+/** What an eval Agent's memory holds for the simulated user after a turn. */
+export interface InstanceAiEvalAgentMemoryState {
+	/** Active observations of every thread of the resource, oldest first. */
+	observations: Array<{ threadId: string; marker: string; text: string }>;
+	/** Active episodic memory entries of the resource, oldest first. */
+	episodicEntries: Array<{ content: string; createdAt: string }>;
+	/** Flagged memories not yet turned into entries. */
+	pendingCandidates: number;
+	/** Memory tasks that ended during this turn. */
+	tasks: InstanceAiEvalAgentMemoryTask[];
+	/** Set by the harness when the last memory turn could not read the store:
+	 *  this is the state after an earlier turn. */
+	stale?: boolean;
+	/** Set by the harness when no memory turn could read the store: the lists
+	 *  are empty because nothing was read. */
+	unavailable?: boolean;
+}
+
+/** One model call made beside the agent loop: title, observer, reflector, episodic. */
+export interface InstanceAiEvalAgentSideCallUsage {
+	task: 'title' | 'observer' | 'reflector' | 'episodic';
+	model: string;
+	inputTokens: number;
+	outputTokens: number;
+	/** USD, when the model has known pricing. */
+	cost?: number;
+}
+
 export interface InstanceAiEvalAgentExecutionResult {
 	runId: string;
 	/** The run completed without framework/model errors. Tool-level errors live on toolCalls[].error. */
@@ -3374,6 +3446,15 @@ export interface InstanceAiEvalAgentExecutionResult {
 	mockedCredentials: InstanceAiEvalMockedCredential[];
 	/** Model usage of the seed and the mocks for this run. The agent's own model call is in `usage`. */
 	llmUsage?: InstanceAiEvalLlmUsage[];
+	/** Set on a multi-turn request (`thread`). */
+	thread?: InstanceAiEvalAgentThreadEcho;
+	/** The memory config the run used, after `agentRun.keepMemory` and
+	 *  `configOverrides`. Absent: memory was off (stripped or never set). */
+	memoryConfig?: AgentJsonConfig['memory'];
+	/** Set on a thread turn with memory on: the stored memory after the turn. */
+	memory?: InstanceAiEvalAgentMemoryState;
+	/** Side-call model usage reported during the turn. Not in `usage`. */
+	sideCallUsage?: InstanceAiEvalAgentSideCallUsage[];
 }
 
 export class InstanceAiEvalAgentExecutionRequest extends Z.class({
@@ -3385,6 +3466,22 @@ export class InstanceAiEvalAgentExecutionRequest extends Z.class({
 	 * variant's ceiling — the old 900_000 cap truncated a `complex` case's budget.
 	 */
 	timeoutMs: z.number().int().min(30_000).max(3_600_000).optional(),
+	/**
+	 * Multi-turn runs. Omitted: one turn, as before. Set: the turn is
+	 * part of an eval thread the server keeps between requests. A new `threadId`
+	 * opens a thread; a known one continues it. Every thread of one `resourceId`
+	 * (the simulated user) shares one generated world (seed + tool mocks).
+	 */
+	thread: instanceAiEvalAgentThreadTurnSchema.optional(),
+	/** Memory and config variants of the run. Omitted: memory stripped. */
+	agentRun: instanceAiEvalAgentRunOptionsSchema.optional(),
+	/**
+	 * With memory on and `thread` set: before responding, wait for the turn's
+	 * background memory work (observer, reflector, episodic) to finish, and fail
+	 * the turn with "memory not settled" if flagged memories are still pending.
+	 * The harness sets it on the last turn of every session but the final one.
+	 */
+	awaitMemory: z.boolean().optional(),
 }) {}
 
 export class InstanceAiEvalCredentialAllowlistRequest extends Z.class({
@@ -3863,3 +3960,27 @@ export type InstanceAiAgentFeedbackCategory =
 export const INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES = ['blocked', 'workaround', 'minor'] as const;
 export type InstanceAiAgentFeedbackSeverity =
 	(typeof INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES)[number];
+
+/**
+ * Input of the `send_feedback` tool. The n8n Assistant and n8n Agents share it,
+ * so the model sees the same guidance on both.
+ */
+export const agentFeedbackToolInputSchema = z.object({
+	category: z
+		.enum(INSTANCE_AI_AGENT_FEEDBACK_CATEGORIES)
+		.describe(
+			'unsure = no source tells you how to do this. bug = a tool or n8n behaved wrong. missing_capability = n8n or a tool cannot do what the user needs. confusing_tool = a tool description or result misled you.',
+		),
+	severity: z
+		.enum(INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES)
+		.describe(
+			'blocked = you cannot complete the task. workaround = you continued another way. minor = small friction.',
+		),
+	summary: z
+		.string()
+		.min(1)
+		.describe(
+			'One to three sentences: the goal, what you tried, and where you got stuck. Do not include credentials, personal data, or data copied from the user.',
+		),
+	toolName: z.string().optional().describe('The tool that the report is about, if any'),
+});

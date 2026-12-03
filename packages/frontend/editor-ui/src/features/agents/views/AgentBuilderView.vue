@@ -169,6 +169,13 @@ import type { SetupTask } from '../components/AgentSetupTasks/agentSetupTasks.re
 import AgentTestHeader from '../components/AgentTestHeader.vue';
 import AgentTestChatPage from '../components/AgentTestChatPage.vue';
 import AgentTestDock from '../components/AgentTestDock.vue';
+import AgentHeldActionsTray from '../components/chatMode/AgentHeldActionsTray.vue';
+import AgentTestChatSubHeader from '../components/chatMode/AgentTestChatSubHeader.vue';
+import AgentRunHeldActionsModal from '../components/chatMode/AgentRunHeldActionsModal.vue';
+import AgentTestRunEmptyState from '../components/chatMode/AgentTestRunEmptyState.vue';
+import { extractHeldActions } from '../components/chatMode/heldActions';
+import { useAgentHeldActions } from '../components/chatMode/useAgentHeldActions';
+import { useAgentSafeTestingFlag } from '../composables/useAgentSafeTestingFlag';
 import AgentVersionHistoryPanel from '../components/VersionHistory/AgentVersionHistoryPanel.vue';
 import {
 	buildInstanceAiAgentPreviewHandoffContext,
@@ -1118,6 +1125,16 @@ function onSetupTaskPublishAgent() {
 const tasksReloadKey = ref(0);
 const versionHistoryPanel = useTemplateRef<{ refresh: () => Promise<void> }>('versionHistoryPanel');
 const previewChatPage = useTemplateRef<InstanceType<typeof AgentTestChatPage>>('previewChatPage');
+const isSafeTestingEnabled = useAgentSafeTestingFlag();
+const panelChatMode = computed<'test' | undefined>(() =>
+	isSafeTestingEnabled.value ? 'test' : undefined,
+);
+const heldActionsState = useAgentHeldActions({
+	projectId,
+	agentId,
+	sessionId: effectiveSessionId,
+});
+
 const previewDock = useTemplateRef<InstanceType<typeof AgentTestDock>>('previewDock');
 const executionsCount = computed(() => sessionsStore.threads.length);
 const { count: sessionErrorCount } = useAgentAttentionFlags(projectId, agentId);
@@ -1891,6 +1908,11 @@ const mcpAutosave = useAgentConfigAutosave<McpAvailabilitySnapshot>({
 		showError(error, locale.baseText('agents.toggleMCP.error.title'));
 	},
 });
+
+function onCollectTracesUpdated(collectTraces: boolean) {
+	if (!agent.value) return;
+	agent.value = { ...agent.value, collectTraces };
+}
 
 function onToggleMcpAccess(enabled: boolean) {
 	if (!agent.value) return;
@@ -2998,6 +3020,7 @@ function draftAgentResource(personalisation: AgentJsonConfig['personalisation'])
 		project: null,
 		isArchived: false,
 		availableInMCP: false,
+		collectTraces: false,
 		isRunnable: false,
 		hasPublishHistory: false,
 		hasVersionHistory: false,
@@ -3766,18 +3789,38 @@ useKeybindings({
 					:effective-session-id="effectiveSessionId"
 					:show-test-scenarios="showTestScenariosEmptyState"
 					:new-session="currentSessionIsEphemeral"
+					:initial-prompt="taskPreviewPrompt"
 					:can-send-to-assistant="isArtifactMode ? instanceAiAvailable : instanceAiReady"
 					:dismissed-fix-tool-call-ids="dismissedFixToolCallIds"
 					:before-send="beforePreviewSend"
 					:before-generate="beforeTestScenariosGenerate"
 					budget-cards
 					:increase-budget="effectiveCanEditAgent ? onPreviewIncreaseBudget : undefined"
+					:chat-mode="panelChatMode"
 					@continue-loaded="onContinueLoaded"
 					@session-created="markSessionCreated"
 					@new-session="startNewPreviewSession"
 					@open-build="returnToBuilderFromPreview"
 					@send-to-assistant="onSendPreviewToAssistant"
-				/>
+					@initial-consumed="taskPreviewPrompt = undefined"
+				>
+					<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt }">
+						<AgentTestRunEmptyState
+							:agent-config="localConfig"
+							:agent-name="localConfig?.name || agentName"
+							@select-prompt="sendPrompt"
+						/>
+					</template>
+					<template v-if="isSafeTestingEnabled" #after-reply="{ groupId, toolCalls, complete }">
+						<AgentHeldActionsTray
+							:actions="extractHeldActions(toolCalls)"
+							:committed="heldActionsState.committedByReply.value[groupId]"
+							:busy="heldActionsState.committingReplyId.value === groupId"
+							:run-disabled="!complete || !effectiveSessionId"
+							@run-actions="heldActionsState.openConfirmModal(groupId, $event)"
+						/>
+					</template>
+				</AgentTestChatPage>
 
 				<AgentBuilderEditorColumn
 					ref="editorColumn"
@@ -3839,6 +3882,7 @@ useKeybindings({
 					@trigger-removed="caps.onTriggerRemoved"
 					@toggle-task="caps.onToggleTask"
 					@toggle-mcp-access="onToggleMcpAccess"
+					@update:collect-traces="onCollectTracesUpdated"
 					@tasks-changed="() => onConfigUpdated()"
 					@preview-task="onPreviewTask"
 					@agent-changed="refreshAgentAfterIntegrationChange"
@@ -3928,6 +3972,7 @@ useKeybindings({
 							:before-generate="beforeTestScenariosGenerate"
 							budget-cards
 							:increase-budget="effectiveCanEditAgent ? onPreviewIncreaseBudget : undefined"
+							:chat-mode="panelChatMode"
 							@view-trace="viewPreviewTrace"
 							@new-session="startNewPreviewSession"
 							@delete-session="onDeletePreviewSession"
@@ -3939,6 +3984,25 @@ useKeybindings({
 							@open-build="!isArtifactMode && setChatMode('build')"
 							@initial-consumed="taskPreviewPrompt = undefined"
 						>
+							<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt }">
+								<AgentTestRunEmptyState
+									:agent-config="localConfig"
+									:agent-name="localConfig?.name || agentName"
+									@select-prompt="sendPrompt"
+								/>
+							</template>
+							<template v-if="isSafeTestingEnabled" #sub-header>
+								<AgentTestChatSubHeader :sent-count="heldActionsState.sentCount.value" />
+							</template>
+							<template v-if="isSafeTestingEnabled" #after-reply="{ groupId, toolCalls, complete }">
+								<AgentHeldActionsTray
+									:actions="extractHeldActions(toolCalls)"
+									:committed="heldActionsState.committedByReply.value[groupId]"
+									:busy="heldActionsState.committingReplyId.value === groupId"
+									:run-disabled="!complete || !effectiveSessionId"
+									@run-actions="heldActionsState.openConfirmModal(groupId, $event)"
+								/>
+							</template>
 							<template v-if="inlineTestChat" #composer-footer>
 								<AgentBuilderChatDisclaimer />
 							</template>
@@ -3958,6 +4022,15 @@ useKeybindings({
 				</Teleport>
 			</template>
 		</div>
+		<AgentRunHeldActionsModal
+			v-if="isSafeTestingEnabled"
+			v-model:open="heldActionsState.confirmModalOpen.value"
+			:actions="heldActionsState.pendingActions.value"
+			:busy="heldActionsState.committingReplyId.value !== null"
+			:error="heldActionsState.commitError.value"
+			@confirm="heldActionsState.confirmCommit"
+			@cancel="heldActionsState.cancelConfirmModal"
+		/>
 	</div>
 </template>
 

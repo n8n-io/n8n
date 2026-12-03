@@ -32,12 +32,11 @@ import {
 	N8nFormInput,
 	N8nIcon,
 	N8nIconButton,
-	N8nOption,
-	N8nSelect,
 	N8nSwitch,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import type { DropdownMenuItemProps, IconName, IconOrEmoji } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -103,8 +102,14 @@ export type AgentSkillModalScopeOption = {
 /** What a failed `onConfirm` returns. The modal stays open and shows `nameError` on the name. */
 export type AgentSkillConfirmFailure = { saved: false; nameError?: string };
 
+/** What a create can return to name the new skill. The modal closes. */
+export type AgentSkillConfirmSuccess = { saved: true; skillId: string };
+
 /** `undefined` closes the modal. A callback without a `return` gives it. */
-export type AgentSkillConfirmResult = AgentSkillConfirmFailure | undefined;
+export type AgentSkillConfirmResult =
+	| AgentSkillConfirmFailure
+	| AgentSkillConfirmSuccess
+	| undefined;
 
 export type AgentSkillModalData = {
 	/** Set when opened from an agent. Absent when opened from Settings > Context > Skills. */
@@ -335,6 +340,7 @@ async function refreshDefaultName() {
 }
 
 function onAddManually() {
+	recommendedSkillId.value = undefined;
 	createMethod.value = 'manual';
 	step.value = 'manual';
 	void refreshDefaultName();
@@ -1225,6 +1231,12 @@ async function onOpenVersion(version: number) {
 	await openVersion(version);
 }
 
+/** Done leaves version preview for the latest version, which the user can edit. */
+function leaveVersion() {
+	viewedVersion.value = null;
+	selectedPath.value = SKILL_FILE;
+}
+
 const versionOptions = computed(() =>
 	(versions.value ?? []).map(({ version }) => ({
 		value: version,
@@ -1292,6 +1304,7 @@ async function onCompare(a: number, b: number) {
 function leaveCompare() {
 	comparison.value = null;
 	viewedVersion.value = null;
+	selectedPath.value = SKILL_FILE;
 }
 
 /** Saves the content of an older version as the next version and keeps the editor open on it. */
@@ -1310,6 +1323,7 @@ async function restoreVersion(version: number) {
 }
 
 function onSkillUploaded(importedSkill: AgentSkill) {
+	recommendedSkillId.value = undefined;
 	createMethod.value = 'upload';
 	skill.value = normalizeSkill(importedSkill);
 	serverNameError.value = '';
@@ -1450,18 +1464,21 @@ async function onSave() {
 	});
 	if (saved) {
 		if (recommendedSkillId.value) {
-			trackRecommendedSkillAdded(recommendedSkillId.value, undefined, 'agent_skill_modal');
+			trackRecommendedSkillAdded(recommendedSkillId.value, saved.skillId, 'agent_skill_modal');
 		}
 		if (props.inline) showSavedSkill(payload);
 		else closeModal();
 	}
 }
 
-/** Hands the skill to the caller. A refused save keeps the modal open with the user's edits. */
+/**
+ * Hands the skill to the caller. A refused save keeps the modal open with the user's edits.
+ * A save gives the created skill ID when the caller returns it.
+ */
 async function submit(
 	payload: AgentSkill,
 	extras: Omit<Parameters<AgentSkillModalData['onConfirm']>[0], 'id' | 'skill'>,
-): Promise<boolean> {
+): Promise<{ skillId?: string } | false> {
 	isSaving.value = true;
 	let result: AgentSkillConfirmResult;
 	try {
@@ -1479,7 +1496,7 @@ async function submit(
 		}
 		return false;
 	}
-	return true;
+	return result?.saved ? { skillId: result.skillId } : {};
 }
 
 const nameField = useTemplateRef<HTMLElement>('nameField');
@@ -1995,11 +2012,7 @@ function onRemove() {
 				{{ i18n.baseText('agents.builder.skills.picker.add') }}
 			</N8nButton>
 			<template v-else-if="footerPrimaryAction === 'viewing' && viewedVersion">
-				<N8nButton
-					variant="outline"
-					data-testid="agent-skill-version-done"
-					@click="viewedVersion = null"
-				>
+				<N8nButton variant="outline" data-testid="agent-skill-version-done" @click="leaveVersion">
 					{{ i18n.baseText('agents.builder.skills.versions.done') }}
 				</N8nButton>
 				<N8nButton

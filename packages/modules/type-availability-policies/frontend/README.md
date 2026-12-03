@@ -52,6 +52,14 @@ reads the list again after each add, also when the admin closed the dialog befor
 list again. If the first list read fails, the page shows the Global section only. A later read that
 fails keeps the last list, and a read that ends after a newer one is ignored.
 
+The "All projects" row of the landing page opens the Project policies overview at
+`security/node-and-credential-policies/project-policies`. It lists the instance row and every team
+project from the same `GET /project-policies` response, with the effective counts of each. Each
+entry carries the version of its node and credential policies. A delete sends them to
+`DELETE /project-policies/:projectId`, so the server answers 409 when another admin changed the
+policy after the page loaded. A bulk delete sends one request for each project, because the server
+has no bulk route. The page reports the projects that failed and keeps them selected.
+
 The tables of the admin page let the admin select rows and act on them with
 `PolicySelectionBar`. The bar does not know the scope of the policy, so the project page can use it
 too. A selection stays in its tab and is kept across a page change, a search and a filter. The
@@ -62,6 +70,15 @@ filter show.
 `useInstanceTypeAccess(kind).changeAccessMany` leaves out the read-only types and the types that
 already have the access. A bulk restriction asks once, through the review store, for all the types
 that workflows use.
+
+The project policy page reads the version and the rules of each kind when it opens. "Delete
+policy" in the page menu says how many rules the delete removes, and sends the versions to
+`DELETE /project-policies/:projectId`. A 409 means another admin changed the policy: nothing is
+deleted, and the page reads the policy, the versions and the rules again. A 404 means another
+admin deleted it first: the page opens the landing page. If the admin left the page while the
+delete ran, the page still shows the result, but it does not navigate or read again. The action
+is off while the versions are not read, while a delete runs, and when the project has no policy.
+A policy without rules can still be deleted, so an admin can remove a policy added by mistake.
 
 ```bash
 pnpm turbo typecheck lint test --filter=@n8n/frontend-module-type-availability-policies

@@ -9,6 +9,8 @@ export const TYPE_AVAILABILITY_POLICIES_STORE_ID = 'typeAvailabilityPolicies';
 
 export const INSTANCE_POLICY_STORE_ID = 'typeAvailabilityInstancePolicy';
 
+export const PROJECT_POLICY_STORE_ID = 'typeAvailabilityProjectPolicy';
+
 export const RESTRICT_REVIEW_STORE_ID = 'typeAvailabilityRestrictReview';
 
 export const RESTRICTED_NODE_POPOVER_WIDTH = 254;
@@ -50,6 +52,7 @@ export const POLICY_MANAGE_SCOPE = {
 export const POLICIES_LANDING_VIEW = 'TypeAvailabilityPoliciesView';
 export const INSTANCE_POLICY_VIEW = 'TypeAvailabilityInstancePolicyView';
 export const PROJECT_POLICY_VIEW = 'TypeAvailabilityProjectPolicyView';
+export const PROJECT_POLICIES_VIEW = 'TypeAvailabilityProjectPoliciesView';
 
 export const INSTANCE_POLICY_DOCS_URL =
 	'https://docs.n8n.io/administer/manage-users-and-access/control-node-availability';
@@ -145,4 +148,13 @@ export const CONTACT_DIALOG_COPY: Record<
 			several: 'typeAvailabilityPolicies.contactProjectAdmin.several.description',
 		},
 	},
+};
+
+/** Who decides the access of a type in a project. `lockedByInstance` rows cannot change there. */
+export type TypeAccessSetBy = 'instance' | 'project' | 'lockedByInstance';
+
+export const SET_BY_LABEL_KEY: Record<TypeAccessSetBy, BaseTextKey> = {
+	instance: 'typeAvailabilityPolicies.policyAccess.table.setBy.instance',
+	project: 'typeAvailabilityPolicies.policyAccess.table.setBy.project',
+	lockedByInstance: 'typeAvailabilityPolicies.policyAccess.table.setBy.lockedByInstance',
 };

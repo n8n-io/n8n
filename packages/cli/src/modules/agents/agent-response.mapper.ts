@@ -75,6 +75,7 @@ export function mapAgentDto(agent: Agent, state: AgentRunnableState): AgentDto {
 		skillHashes: state.skillHashes,
 		outdatedSkillIds: state.outdatedSkillIds,
 		skillVersions: state.skillVersions,
+		collectTraces: agent.collectTraces ?? false,
 	};
 }
 

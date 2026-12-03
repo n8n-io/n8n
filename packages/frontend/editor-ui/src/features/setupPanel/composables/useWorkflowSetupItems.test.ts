@@ -172,6 +172,7 @@ describe('useWorkflowSetupItems', () => {
 		).toBe(false);
 		expect(credentialsStore.fetchUsableCredentials).toHaveBeenCalledWith({
 			workflowId: WORKFLOW_ID,
+			forAssistant: true,
 		});
 	});
 
@@ -361,6 +362,7 @@ describe('useWorkflowSetupItems', () => {
 		});
 		expect(credentialsStore.fetchUsableCredentials).toHaveBeenLastCalledWith({
 			workflowId: WORKFLOW_ID,
+			forAssistant: true,
 		});
 	});
 
@@ -430,6 +432,7 @@ describe('useWorkflowSetupItems', () => {
 
 		expect(credentialsStore.fetchUsableCredentials).toHaveBeenCalledWith({
 			workflowId: WORKFLOW_ID,
+			forAssistant: true,
 		});
 		expect(workflowsListStore.fetchWorkflow).not.toHaveBeenCalled();
 
@@ -437,6 +440,7 @@ describe('useWorkflowSetupItems', () => {
 		await vi.waitFor(() => {
 			expect(credentialsStore.fetchUsableCredentials).toHaveBeenCalledWith({
 				workflowId: WORKFLOW_ID,
+				forAssistant: true,
 			});
 			expect(workflowsListStore.fetchWorkflow).toHaveBeenCalledWith(WORKFLOW_ID);
 		});

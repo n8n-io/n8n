@@ -307,6 +307,7 @@ export class TelemetryEventRelay extends EventRelay {
 			'public-api-key-created': (event) => this.publicApiKeyCreated(event),
 			'public-api-key-deleted': (event) => this.publicApiKeyDeleted(event),
 			'public-api-key-rotated': (event) => this.publicApiKeyRotated(event),
+			'internal-api-invoked': (event) => this.internalApiInvoked(event),
 			'community-package-installed': (event) => this.communityPackageInstalled(event),
 			'community-package-updated': (event) => this.communityPackageUpdated(event),
 			'community-package-deleted': (event) => this.communityPackageDeleted(event),
@@ -375,6 +376,12 @@ export class TelemetryEventRelay extends EventRelay {
 			'user-mfa-enabled': (event) => this.userMfaEnabled(event),
 			'user-mfa-disabled': (event) => this.userMfaDisabled(event),
 			'user-logged-out': (event) => this.userLoggedOut(event),
+			'user-logged-in': (event) => this.userLoggedIn(event),
+			'user-login-failed': (event) => this.userLoginFailed(event),
+			'token-exchange-succeeded': (event) => this.tokenExchangeSucceeded(event),
+			'token-exchange-failed': (event) => this.tokenExchangeFailed(event),
+			'embed-login': (event) => this.embedLogin(event),
+			'embed-login-failed': (event) => this.embedLoginFailed(event),
 			'user-submitted-personalization-survey': (event) =>
 				this.userSubmittedPersonalizationSurvey(event),
 			'email-failed': (event) => this.emailFailed(event),
@@ -1259,7 +1266,7 @@ export class TelemetryEventRelay extends EventRelay {
 		userAgent,
 		client,
 	}: RelayEventMap['public-api-invoked']) {
-		this.telemetry.trackApiInvocation({
+		this.telemetry.trackPublicApiInvocation({
 			user_id: userId,
 			route,
 			result,
@@ -1295,6 +1302,14 @@ export class TelemetryEventRelay extends EventRelay {
 			user_id: user.id,
 			...toPublicApiProperties(publicApi),
 		});
+	}
+
+	// #endregion
+
+	// #region Internal API
+
+	private internalApiInvoked({ route, client }: RelayEventMap['internal-api-invoked']) {
+		this.telemetry.trackInternalApiInvocation({ route, client });
 	}
 
 	// #endregion
@@ -2034,6 +2049,7 @@ export class TelemetryEventRelay extends EventRelay {
 		this.telemetry.track('User exported n8n package', {
 			user_id: user.id,
 			agent_count: counts.agents,
+			skill_count: counts.skills ?? 0,
 			workflow_count: counts.workflows,
 			folder_count: counts.folders,
 			credential_count: counts.credentials,
@@ -2985,6 +3001,60 @@ export class TelemetryEventRelay extends EventRelay {
 
 	private userLoggedOut({ user }: RelayEventMap['user-logged-out']) {
 		this.telemetry.track(TELEMETRY_EVENT.AUTH.USER_LOGGED_OUT, { user_id: user.id });
+	}
+
+	private userLoggedIn({ user, authenticationMethod, usedMfa }: RelayEventMap['user-logged-in']) {
+		// The embedded editor signs in through token exchange and reports its own events.
+		if (authenticationMethod === 'token-exchange') return;
+		this.telemetry.track(TELEMETRY_EVENT.AUTH.USER_LOGGED_IN, {
+			user_id: user.id,
+			authentication_method: authenticationMethod,
+			used_mfa: usedMfa ?? false,
+		});
+	}
+
+	// The email that was tried is not reported: a failed attempt may name an account that does not exist.
+	private userLoginFailed({
+		authenticationMethod,
+		reasonCode,
+	}: RelayEventMap['user-login-failed']) {
+		if (authenticationMethod === 'token-exchange') return;
+		this.telemetry.track(TELEMETRY_EVENT.AUTH.USER_LOGIN_FAILED, {
+			authentication_method: authenticationMethod,
+			reason: reasonCode,
+		});
+	}
+
+	private tokenExchangeSucceeded({
+		userId,
+		jitProvisioned,
+		identityLinked,
+	}: RelayEventMap['token-exchange-succeeded']) {
+		this.telemetry.track(TELEMETRY_EVENT.TOKEN_EXCHANGE.TOKEN_EXCHANGE_SUCCEEDED, {
+			user_id: userId,
+			jit_provisioned: jitProvisioned,
+			identity_linked: identityLinked,
+		});
+	}
+
+	private tokenExchangeFailed({ failureReason }: RelayEventMap['token-exchange-failed']) {
+		this.telemetry.track(TELEMETRY_EVENT.TOKEN_EXCHANGE.TOKEN_EXCHANGE_FAILED, {
+			reason: failureReason,
+		});
+	}
+
+	private embedLogin({ userId, jitProvisioned, identityLinked }: RelayEventMap['embed-login']) {
+		this.telemetry.track(TELEMETRY_EVENT.TOKEN_EXCHANGE.EMBED_LOGIN_SUCCEEDED, {
+			user_id: userId,
+			jit_provisioned: jitProvisioned,
+			identity_linked: identityLinked,
+		});
+	}
+
+	private embedLoginFailed({ failureReason }: RelayEventMap['embed-login-failed']) {
+		this.telemetry.track(TELEMETRY_EVENT.TOKEN_EXCHANGE.EMBED_LOGIN_FAILED, {
+			reason: failureReason,
+		});
 	}
 
 	private userSubmittedPersonalizationSurvey({

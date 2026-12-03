@@ -769,7 +769,7 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 							};
 						}
 					})();
-					return undefined;
+					return { saved: true, skillId: result.id };
 				},
 			},
 		});
