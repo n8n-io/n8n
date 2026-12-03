@@ -988,7 +988,7 @@ export class InstanceAiService {
 		}
 		const [observations, cursor] = await Promise.all([
 			this.observationRepo.findActiveForThread(threadId),
-			this.observationCursorRepo.findForThread(threadId),
+			this.observationCursorRepo.findForThread(threadId, {}),
 		]);
 		return {
 			observations: observations.map(({ marker, text, tokenCount }) => ({
@@ -2586,6 +2586,9 @@ export class InstanceAiService {
 		);
 
 		const experimentGates = await this.adapterService.resolveExperimentGates(user);
+		// The post-run checks in `finally` read this flag, also when the run fails
+		// before the turn environment writes it.
+		this.runState.setSetupPanelEnabled(threadId, experimentGates.setupPanelEnabled);
 		const contextAttachments = this.resolveContextAttachments(
 			attachments,
 			experimentGates.nodeContextEnabled,

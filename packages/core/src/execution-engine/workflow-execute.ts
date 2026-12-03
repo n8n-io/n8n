@@ -50,6 +50,7 @@ import type {
 import {
 	LoggerProxy as Logger,
 	NodeHelpers,
+	WorkflowDataProxy,
 	NodeConnectionTypes,
 	ApplicationError,
 	isNodeClassInstance,
@@ -60,6 +61,7 @@ import {
 	deepCopy,
 	applyDynamicCredentialsUsage,
 	hasExecutionRunNodes,
+	isTriggerNodeType,
 	hasPolicyRefusalMarker,
 	isExecutionOutputRedacted,
 	redactErrorReport,
@@ -228,6 +230,7 @@ export class WorkflowExecute {
 		];
 
 		this.runExecutionData = createRunExecutionData({
+			binaryDataAccess: this.runExecutionData.binaryDataAccess,
 			startData: {
 				destinationNode,
 				runNodeFilter,
@@ -352,7 +355,9 @@ export class WorkflowExecute {
 
 		this.status = 'running';
 		this.runExecutionData = createRunExecutionData({
+			binaryDataAccess: this.runExecutionData.binaryDataAccess,
 			startData: {
+				triggerNodeType: isTriggerNodeType(trigger.type) ? trigger.type : null,
 				destinationNode,
 				originalDestinationNode: originalDestination,
 				runNodeFilter: Array.from(filteredNodes.values()).map((node) => node.name),
@@ -2223,9 +2228,12 @@ export class WorkflowExecute {
 	private ensureAlwaysOutputData(
 		nodeSuccessData: INodeExecutionData[][] | null | undefined,
 		executionData: IExecuteData,
+		workflow: Workflow,
 	): INodeExecutionData[][] | null | undefined {
-		if (nodeSuccessData?.[0]?.[0]) return nodeSuccessData;
 		if (executionData.node.alwaysOutputData !== true) return nodeSuccessData;
+		if (this.hasItemsOnDeclaredOutput(nodeSuccessData, executionData.node, workflow)) {
+			return nodeSuccessData;
+		}
 
 		// Get pairedItem from all input items
 		const pairedItem: IPairedItemData[] = [];
@@ -2241,6 +2249,27 @@ export class WorkflowExecute {
 		nodeSuccessData ??= [];
 		nodeSuccessData[0] = [{ json: {}, pairedItem }];
 		return nodeSuccessData;
+	}
+
+	/**
+	 * Whether a declared main output of the node has items. Only declared outputs
+	 * count, because some nodes return more slots than they declare. The Filter
+	 * node, for example, returns its discarded items in a second slot.
+	 */
+	private hasItemsOnDeclaredOutput(
+		nodeSuccessData: INodeExecutionData[][] | null | undefined,
+		node: INode,
+		workflow: Workflow,
+	): boolean {
+		if (!nodeSuccessData) return false;
+
+		const nodeType = workflow.nodeTypes.getByNameAndVersion(node.type, node.typeVersion);
+		const outputs = NodeHelpers.getNodeOutputs(workflow, node, nodeType.description);
+		const mainOutputCount = NodeHelpers.getConnectionTypes(outputs).filter(
+			(output) => output === NodeConnectionTypes.Main,
+		).length;
+
+		return nodeSuccessData.slice(0, mainOutputCount).some((outputData) => !!outputData?.length);
 	}
 
 	/** Build the task record for a finished node run. */
@@ -2672,7 +2701,11 @@ export class WorkflowExecute {
 								this.runExecutionData.resultData.lastNodeExecuted = executionData.node.name;
 							}
 
-							nodeSuccessData = this.ensureAlwaysOutputData(nodeSuccessData, executionData);
+							nodeSuccessData = this.ensureAlwaysOutputData(
+								nodeSuccessData,
+								executionData,
+								workflow,
+							);
 
 							if (nodeSuccessData === null && !this.runExecutionData.waitTill) {
 								// If null gets returned it means that the node did succeed
@@ -3107,24 +3140,20 @@ export class WorkflowExecute {
 		const mainOutputTypes = outputTypes.filter((output) => output === NodeConnectionTypes.Main);
 
 		const errorItems: INodeExecutionData[] = [];
-		const closeFunctions: CloseFunction[] = [];
-		// Create a WorkflowDataProxy instance that we can get the data of the
-		// item which did error
-		const executeFunctions = new ExecuteContext(
+		// Resolves the input item an errored output item traces back to. This uses
+		// the host-side paired-item resolver, not the expression API.
+		const dataProxy = new WorkflowDataProxy(
 			workflow,
-			executionData.node,
-			this.additionalData,
-			this.mode,
 			this.runExecutionData,
 			runIndex,
+			0,
+			executionData.node.name,
 			[],
-			executionData.data,
+			{},
+			this.mode,
+			{},
 			executionData,
-			closeFunctions,
-			this.abortController.signal,
 		);
-
-		const dataProxy = executeFunctions.getWorkflowDataProxy(0);
 
 		// Loop over all outputs except the error output as it would not contain data by default
 		for (let outputIndex = 0; outputIndex < mainOutputTypes.length - 1; outputIndex++) {
@@ -3165,7 +3194,7 @@ export class WorkflowExecute {
 
 						let pairedInputItem: INodeExecutionData | null = null;
 						try {
-							pairedInputItem = dataProxy.$getPairedItem(
+							pairedInputItem = dataProxy.resolvePairedItem(
 								sourceData!.previousNode,
 								sourceData,
 								pairedItemData,

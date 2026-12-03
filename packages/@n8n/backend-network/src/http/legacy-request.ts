@@ -20,6 +20,7 @@ import {
 	destroyRequestBody,
 	resolveLegacyRequestUrl,
 	throwIfDomainNotAllowed,
+	throwIfProxyNotAllowed,
 	validateProxySsrf,
 	validateUrlSsrf,
 } from './axios/utils';
@@ -104,7 +105,7 @@ async function sendLegacyRequest(
 		maxContentLength: -1,
 	};
 
-	const url = resolveLegacyRequestUrl(requestObject);
+	const url = ssrfBridge ? resolveLegacyRequestUrl(requestObject) : undefined;
 	await validateUrlSsrf(url, ssrfBridge);
 	await validateProxySsrf(requestObject.proxy, ssrfBridge);
 
@@ -113,6 +114,7 @@ async function sendLegacyRequest(
 		await buildAxiosConfigFromLegacyRequest(requestObject, ssrfBridge),
 	);
 	throwIfDomainNotAllowed(axiosConfig, requestObject.allowedDomains);
+	throwIfProxyNotAllowed(requestObject.proxy, requestObject.allowedDomains);
 
 	try {
 		const response = shouldFollowRedirectsManually(axiosConfig, requestObject.proxy, ssrfBridge)

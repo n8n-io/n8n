@@ -18,6 +18,7 @@ import type {
 	InstanceAiPermissions,
 	McpToolPermissions,
 	InstanceAiSandboxProvider,
+	InstanceAiSavedLoginsMode,
 	InstanceAiSetupState,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
@@ -27,6 +28,7 @@ import { DbLock, DbLockService, SettingsRepository } from '@n8n/db';
 import type { CredentialsEntity, ICredentialsDb, OperationContext, User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import {
+	hasCustomModelDefaults,
 	resolveCustomModelExperimentDefaultsFromEnv,
 	type ModelConfig,
 	type VertexAnthropicModelConfig,
@@ -37,6 +39,7 @@ import type { ICredentialDataDecryptedObject, IUserSettings } from 'n8n-workflow
 import { jsonParse } from 'n8n-workflow';
 
 import { CredentialsService } from '@/credentials/credentials.service';
+import { CREDENTIAL_TO_MODEL_PROVIDER } from '@/utils/credential-model-provider';
 import {
 	InstanceCredentialBroker,
 	type InstanceCredentialUse,
@@ -59,6 +62,10 @@ import {
 export { INSTANCE_AI_DAYTONA_CREDENTIAL_POLICY, INSTANCE_AI_N8N_SANDBOX_CREDENTIAL_POLICY };
 
 import { InstanceAiCloudBrowserService } from './browser/instance-ai-cloud-browser.service';
+import {
+	type SavedLoginPolicy,
+	toSavedLoginSite,
+} from './browser/cloud-browser-saved-login-policy';
 import { withModelName } from './model-config-name';
 import { InstanceAiThreadRepository } from './repositories/instance-ai-thread.repository';
 import {
@@ -89,18 +96,7 @@ export interface InstanceAiSandboxStatus {
 	unavailableReason: string | null;
 }
 
-/** Credential types we support and their model provider mapping. */
-export const CREDENTIAL_TO_MODEL_PROVIDER: Record<string, string> = {
-	openAiApi: 'openai',
-	anthropicApi: 'anthropic',
-	googlePalmApi: 'google',
-	groqApi: 'groq',
-	deepSeekApi: 'deepseek',
-	mistralCloudApi: 'mistral',
-	xAiApi: 'xai',
-	openRouterApi: 'openrouter',
-	cohereApi: 'cohere',
-} satisfies Record<(typeof INSTANCE_AI_MODEL_CREDENTIAL_TYPES)[number], string>;
+export { CREDENTIAL_TO_MODEL_PROVIDER };
 
 /** Fields that contain the base URL per credential type. */
 const URL_FIELD_MAP: Record<string, string> = {
@@ -252,6 +248,8 @@ interface PersistedAdminSettings {
 	n8nSandboxServiceUrl?: string | null;
 	browserUseEnabled?: boolean;
 	cloudBrowserEnabled?: boolean;
+	cloudBrowserSavedLoginsMode?: InstanceAiSavedLoginsMode;
+	cloudBrowserSavedLoginSites?: string[];
 }
 
 interface PreparedConnection {
@@ -302,6 +300,12 @@ export class InstanceAiSettingsService {
 	private adminModelName: string | null = null;
 
 	private searchDisabled = false;
+
+	/** Off until an admin turns saved logins on. */
+	private cloudBrowserSavedLoginsMode: InstanceAiSavedLoginsMode = 'off';
+
+	/** Registrable domains, for example "github.com". */
+	private cloudBrowserSavedLoginSites: string[] = [];
 
 	private adminN8nSandboxServiceUrl: string | null = null;
 
@@ -511,6 +515,8 @@ export class InstanceAiSettingsService {
 			},
 			browserUseEnabled: this.isBrowserUseEnabled(),
 			cloudBrowserEnabled: this.isCloudBrowserEnabled(),
+			cloudBrowserSavedLoginsMode: this.cloudBrowserSavedLoginsMode,
+			cloudBrowserSavedLoginSites: [...this.cloudBrowserSavedLoginSites],
 		};
 	}
 
@@ -562,6 +568,12 @@ export class InstanceAiSettingsService {
 		if (update.cloudBrowserEnabled === true && !(await this.cloudBrowserService.isAvailable())) {
 			throw new UnprocessableRequestError('The cloud browser is not available on this instance');
 		}
+		if (update.cloudBrowserSavedLoginSites) {
+			update.cloudBrowserSavedLoginSites = await toSavedLoginSites(
+				update.cloudBrowserSavedLoginSites,
+			);
+		}
+
 		const {
 			modelCredentialId: initialModelCredentialId,
 			daytonaCredentialId: initialDaytonaCredentialId,
@@ -736,6 +748,7 @@ export class InstanceAiSettingsService {
 				const previous = this.snapshotAdminSettings();
 				const next = this.mergeAdminSettings(current, settingsUpdate);
 				if (clearsSandboxConnection) delete next.sandboxProvider;
+				if (clearsSavedLoginSites(current, settingsUpdate)) next.cloudBrowserSavedLoginSites = [];
 
 				const nextModelCredentialId =
 					modelCredentialId === undefined ? currentModelCredentialId : modelCredentialId;
@@ -1262,6 +1275,21 @@ export class InstanceAiSettingsService {
 		return this.config.cloudBrowserEnabled;
 	}
 
+	/** Whether the admin lets users save cloud browser logins on at least one site. */
+	isCloudBrowserSavedLoginsEnabled(): boolean {
+		const mode = this.cloudBrowserSavedLoginsMode;
+		// "Listed sites only" with no sites allows no site.
+		return mode !== 'off' && !(mode === 'only' && this.cloudBrowserSavedLoginSites.length === 0);
+	}
+
+	/** The admin's current rules for saved cloud browser logins. */
+	getCloudBrowserSavedLoginPolicy(): SavedLoginPolicy {
+		return {
+			mode: this.cloudBrowserSavedLoginsMode,
+			sites: [...this.cloudBrowserSavedLoginSites],
+		};
+	}
+
 	/** Whether workflow building can use the required sandbox workspace. */
 	getSandboxStatus(): InstanceAiSandboxStatus {
 		const provider = this.sandboxSettingsService.getProvider();
@@ -1347,41 +1375,42 @@ export class InstanceAiSettingsService {
 	}
 
 	async resolveModelConfig(user: User): Promise<ModelConfig> {
+		return (await this.resolveCredentialModelConfig(user)) ?? this.envVarModelConfig();
+	}
+
+	/**
+	 * The model config from the admin credential, else from the user's credential.
+	 * Returns `null` when the environment connection applies or no credential
+	 * resolves. `modelName` replaces the saved model name. A self-hosted URL gets
+	 * its route from the model name, so a caller that runs another model on the
+	 * same credential builds it here instead of renaming a resolved config.
+	 */
+	async resolveCredentialModelConfig(user: User, modelName?: string): Promise<ModelConfig | null> {
+		if (this.isDirectSelfManaged() && this.hasEnvironmentModelConnection()) return null;
+
+		const adminModelConfig = await this.resolveAdminModelConfig(modelName);
+		if (adminModelConfig) return adminModelConfig;
+
 		const prefs = this.readUserPreferences(user);
-		const fallbackModelName = prefs.modelName ?? this.extractModelName(this.config.model);
-		if (this.isDirectSelfManaged() && this.hasEnvironmentModelConnection())
-			return this.envVarModelConfig();
-
-		const adminModelConfig = await this.resolveAdminModelConfig();
-		if (adminModelConfig) {
-			return adminModelConfig;
-		}
-
-		const credentialId = prefs.credentialId ?? null;
-
-		if (!credentialId) {
-			return this.envVarModelConfig();
-		}
-
+		if (!prefs.credentialId) return null;
 		const credential = await this.credentialsFinderService.findCredentialForUser(
-			credentialId,
+			prefs.credentialId,
 			user,
 			['credential:read'],
 		);
-
-		if (!credential) {
-			return this.envVarModelConfig();
-		}
-
-		return (
-			(await this.buildModelConfigFromCredential(credential, fallbackModelName)) ??
-			this.envVarModelConfig()
-		);
+		if (!credential) return null;
+		const credentialModelName =
+			modelName ?? prefs.modelName ?? this.extractModelName(this.config.model);
+		return await this.buildModelConfigFromCredential(credential, credentialModelName);
 	}
 
 	async resolveModelConfigForVerification(user: User, modelName?: string): Promise<ModelConfig> {
+		if (!modelName) return await this.resolveModelConfig(user);
+		// A saved credential is built again for the selected model, because the model
+		// name decides the route of a self-hosted URL (see `customProviderFor`).
+		const credentialConfig = await this.resolveCredentialModelConfig(user, modelName);
+		if (credentialConfig) return credentialConfig;
 		const config = await this.resolveModelConfig(user);
-		if (!modelName) return config;
 		return withModelName(config, modelName) ?? config;
 	}
 
@@ -1402,7 +1431,8 @@ export class InstanceAiSettingsService {
 		return config;
 	}
 
-	private async resolveAdminModelConfig(): Promise<ModelConfig | null> {
+	/** `modelName` replaces the saved admin model name. Without a saved name, no admin config applies. */
+	private async resolveAdminModelConfig(modelName?: string): Promise<ModelConfig | null> {
 		if (
 			this.isCloud ||
 			this.aiService.isProxyEnabled() ||
@@ -1411,8 +1441,7 @@ export class InstanceAiSettingsService {
 			return null;
 
 		return await this.withPersistedAdminSettings(async (ctx, persisted) => {
-			const modelName = persisted.modelName ?? null;
-			if (!modelName) return null;
+			if (!persisted.modelName) return null;
 
 			const resolved = await this.resolveServiceCredential(
 				INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
@@ -1421,7 +1450,11 @@ export class InstanceAiSettingsService {
 			);
 			if (!resolved) return null;
 
-			const config = this.buildModelConfig(resolved.type, resolved.data, modelName);
+			const config = this.buildModelConfig(
+				resolved.type,
+				resolved.data,
+				modelName ?? persisted.modelName,
+			);
 			if (!config) {
 				this.warnCredentialFallback(
 					'model',
@@ -1455,12 +1488,8 @@ export class InstanceAiSettingsService {
 		const urlField = URL_FIELD_MAP[credentialType];
 		const rawUrl = urlField ? data[urlField] : undefined;
 		const baseUrl = typeof rawUrl === 'string' ? rawUrl : '';
-		// The UI saves its self-hosted option as an OpenAI credential with a custom URL.
-		// These servers speak /chat/completions, so build them like an env `custom/` model.
 		const provider =
-			credentialType === 'openAiApi' && baseUrl && isOpenAiCustomEndpoint(baseUrl)
-				? 'custom'
-				: credentialProvider;
+			this.customProviderFor(credentialType, baseUrl, modelName) ?? credentialProvider;
 		const id: `${string}/${string}` = `${provider}/${modelName}`;
 		if (!baseUrl && !apiKey) return null;
 		const headers = modelCredentialHeaders(credentialType, data);
@@ -1475,6 +1504,23 @@ export class InstanceAiSettingsService {
 	}
 
 	// ── Private helpers ───────────────────────────────────────────────────
+
+	/**
+	 * The UI saves its self-hosted option as an OpenAI credential with a custom URL.
+	 * Most of these models stay on `openai/`: it tries /responses first, falls back
+	 * to /chat/completions, and sends full items instead of item references. Models
+	 * in the known custom-model map keep `custom/`, so they keep their tuned
+	 * reasoning and structured-output options on /chat/completions.
+	 */
+	private customProviderFor(
+		credentialType: string,
+		baseUrl: string,
+		modelName: string,
+	): 'custom' | undefined {
+		if (credentialType !== 'openAiApi' || !baseUrl || !isOpenAiCustomEndpoint(baseUrl))
+			return undefined;
+		return hasCustomModelDefaults(modelName) ? 'custom' : undefined;
+	}
 
 	/**
 	 * Admin fields sourced from environment variables only. Direct self-hosted
@@ -1746,6 +1792,10 @@ export class InstanceAiSettingsService {
 			c.browserUseEnabled = persisted.browserUseEnabled;
 		if (persisted.cloudBrowserEnabled !== undefined)
 			c.cloudBrowserEnabled = persisted.cloudBrowserEnabled;
+		if (persisted.cloudBrowserSavedLoginsMode !== undefined)
+			this.cloudBrowserSavedLoginsMode = persisted.cloudBrowserSavedLoginsMode;
+		if (persisted.cloudBrowserSavedLoginSites !== undefined)
+			this.cloudBrowserSavedLoginSites = persisted.cloudBrowserSavedLoginSites;
 	}
 
 	private readUserPreferences(user: User): UserInstanceAiPreferences {
@@ -1768,6 +1818,8 @@ export class InstanceAiSettingsService {
 			n8nSandboxServiceUrl: this.adminN8nSandboxServiceUrl,
 			browserUseEnabled: c.browserUseEnabled,
 			cloudBrowserEnabled: c.cloudBrowserEnabled,
+			cloudBrowserSavedLoginsMode: this.cloudBrowserSavedLoginsMode,
+			cloudBrowserSavedLoginSites: [...this.cloudBrowserSavedLoginSites],
 		};
 	}
 
@@ -1851,4 +1903,43 @@ export class InstanceAiSettingsService {
 				});
 		}
 	}
+}
+
+/**
+ * Whether the update changes the saved login mode without sending sites. The list belongs to its
+ * mode, so an allow list never becomes a block list, and a list does not come back after saved
+ * logins were off. Compared with the stored settings, so a main with old settings applies it too.
+ */
+function clearsSavedLoginSites(
+	current: PersistedAdminSettings,
+	update: Pick<
+		PersistedAdminSettings,
+		'cloudBrowserSavedLoginsMode' | 'cloudBrowserSavedLoginSites'
+	>,
+): boolean {
+	const newMode = update.cloudBrowserSavedLoginsMode;
+	if (newMode === undefined || newMode === current.cloudBrowserSavedLoginsMode) return false;
+	return update.cloudBrowserSavedLoginSites === undefined;
+}
+
+/**
+ * The registrable domains of the sites an admin entered, without duplicates. Rejects an entry
+ * without one, so the admin sees the mistake instead of a site that never matches.
+ */
+async function toSavedLoginSites(sites: string[]): Promise<string[]> {
+	const domains = new Set<string>();
+	const invalidSites: string[] = [];
+	for (const site of sites) {
+		const domain = await toSavedLoginSite(site);
+		if (domain) domains.add(domain);
+		else invalidSites.push(site);
+	}
+	// All of them at once, so the admin can fix every site before the next save. The settings
+	// page builds its own message from `invalidSites`.
+	if (invalidSites.length > 0) {
+		throw new UnprocessableRequestError('Some saved login sites are not valid', undefined, {
+			invalidSites,
+		});
+	}
+	return [...domains];
 }

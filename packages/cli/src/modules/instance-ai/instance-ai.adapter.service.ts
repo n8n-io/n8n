@@ -1,19 +1,17 @@
 import type { FetchFn } from '@n8n/agents';
 import { braveSearch, searxngSearch, type WebSearchResponse } from '@n8n/ai-utilities';
 import {
+	getDefaultNodeVersion,
+	selectDefaultNodeDescription,
+} from '@n8n/ai-utilities/node-catalog';
+import {
 	AI_GATEWAY_MANAGED_TAG,
 	CreateAppDto,
 	ListAppsQueryDto,
 	SetAppBindingsDto,
-	AI_ASSISTANT_AT_MENTIONS_FLAG,
-	CANVAS_NODE_CONTEXT_FLAG,
-	CREDENTIAL_DESCRIPTIONS_FLAG,
 	CONFIG_EVALUATIONS_FLAG,
 	CONFIG_EVALUATIONS_ENABLED_VARIANT,
-	INSTANCE_AI_FOLDER_EXPLORATION_ENABLED_VARIANT,
-	INSTANCE_AI_FOLDER_EXPLORATION_FLAG,
 	INSTANCE_AI_NODE_USAGE_FLAG,
-	INSTANCE_ACTIVITY_CONTEXT_FLAG,
 	TEMPLATED_CUSTOM_AUTH_CREDENTIAL_TYPE,
 	upsertEvaluationConfigSchema,
 	INSTANCE_AI_CONVERSATION_HISTORY_FLAG,
@@ -26,9 +24,8 @@ import {
 	INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG,
 	INSTANCE_AI_CONCISE_STYLE_FLAG,
 	INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT,
-	ASSISTANT_SKILLS_FLAG,
 } from '@n8n/api-types';
-import type { AiGatewayConfigDto } from '@n8n/api-types';
+import type { AiGatewayConfigDto, AppResponse } from '@n8n/api-types';
 import { LicenseState, Logger, ModuleRegistry } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
 import {
@@ -41,6 +38,7 @@ import {
 	NodeTypesProxy,
 	PostHogClient,
 	TelemetryProxy,
+	WorkflowPublishGuardProxy,
 	WorkflowVersionedSettingsService,
 } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
@@ -60,7 +58,9 @@ import {
 import { redactTelemetryText, TELEMETRY_EVENT } from '@n8n/telemetry';
 import { Container, Service } from '@n8n/di';
 import type {
+	InstanceAiApp,
 	InstanceAiAppService,
+	InstanceAiCustomMcpServerService,
 	InstanceAiContext,
 	InstanceAiConversationHistoryReader,
 	InstanceAiWorkflowService,
@@ -122,7 +122,9 @@ import type {
 } from '@n8n/instance-ai';
 import {
 	wrapUntrustedData,
+	buildCredentialHostIndex,
 	deriveCredentialHosts,
+	resolveCredentialByUrl,
 	AppNamespaceTakenError,
 	WorkflowSaveConflictError,
 	WorkflowNotFoundError,
@@ -135,6 +137,7 @@ import {
 import { hasGlobalScope, type Scope } from '@n8n/permissions';
 import { LessThan } from '@n8n/typeorm';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { withTimeout } from '@n8n/utils/promise/with-timeout';
 import type { WorkflowJSON } from '@n8n/workflow-sdk';
 import { InstanceSettings } from 'n8n-core';
 import {
@@ -142,6 +145,7 @@ import {
 	type IDataObject,
 	type INode,
 	type INodeParameters,
+	type ICredentialType,
 	type INodeProperties,
 	type INodeTypeDescription,
 	type IConnections,
@@ -188,6 +192,7 @@ import {
 	UserError,
 } from '@n8n/errors';
 import { CredentialNotFoundError } from '@/errors/credential-not-found.error';
+import { WorkflowPublishBlockedError } from '@/errors/response-errors/workflow-publish-blocked.error';
 import { EvaluationConfigService } from '@/evaluation.ee/evaluation-config.service';
 import { LlmJudgeProviderRegistry } from '@/evaluation.ee/llm-judge-provider-registry';
 import { EngineV2ExecutionReader } from '@/executions/engine-v2-execution-reader.service';
@@ -208,18 +213,19 @@ import {
 } from '@/executions/pre-execution-checks';
 import { License } from '@/license';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import type { EngineV2RunOutcome } from '@/modules/engine-v2/engine-v2-run-awaiter.service';
 import { AgentsBuilderService } from '@/modules/agents/builder/agents-builder.service';
-
 import {
 	scopeCredentialProvider,
 	type AgentCredentialProvider,
 } from './eval/scoped-credential-provider';
 import { InstanceAiBuilderDelegateAdapterService } from './instance-ai-builder-delegate.adapter';
+import { InstanceAiCustomMcpServersAdapterService } from './instance-ai-custom-mcp-servers.adapter';
 import { InstanceAiSkillsAdapterService } from './instance-ai-skills.adapter';
 import type { AssistantCredentialTestTarget } from './turn-setup/assistant-turn-overrides';
 import { DataTableRepository, DataTableService } from '@n8n/backend-module-data-table';
 
-import { SkillsGate, SkillSyncFlagGate } from '@/modules/skills';
+import { SkillsGate, SkillSyncFlagGate, WorkflowsInSkillsFlagGate } from '@/modules/skills';
 import {
 	MCP_REGISTRY_PACKAGE_NAME,
 	getMcpRegistryCredentialOptions,
@@ -243,6 +249,7 @@ import { AiGatewayService } from '@/services/ai-gateway.service';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 import { writeAssistantPreference } from '@/services/ai-preference-write';
 import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
+import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
 import { FolderService } from '@/services/folder.service';
 import {
 	getParameterOptionsCredentialReferences,
@@ -266,11 +273,13 @@ import { WorkflowService } from '@/workflows/workflow.service';
 import { EnterpriseWorkflowService } from '@/workflows/workflow.service.ee';
 
 import { isAgentsAccessEnabled } from './agents-access';
+import { appNamespaceCandidates } from './app-namespace-candidates';
 import { extractResolvedNodeParameters } from './extract-resolved-node-parameters';
 import {
+	ENGINE_V2_CALL_TIMEOUT_MS,
+	type ExecutionWaitOutcome,
 	isEngineV2ExecutionUnsettled,
 	pollEngineV2Execution,
-	waitForEngineV2Execution,
 	waitForInstanceAiExecution,
 } from './instance-ai-execution-wait';
 import {
@@ -446,20 +455,21 @@ export interface InstanceAiFeatureFlags {
 	setupPanelVariant?: 'control' | 'variant';
 	/** Node-usage context surface: the `node-usage` action and the `nodeTypes` filter on `list`. */
 	nodeUsageEnabled: boolean;
-	/** Node attachments from either the canvas or Assistant mentions rollout. */
+	/** Node attachments from the canvas and from Assistant mentions. */
 	nodeContextEnabled: boolean;
-	/** Per-user folder-exploration gate, passed into `createContext`. Fails
-	 *  closed with every other gate: `getFeatureFlags` never throws, it
-	 *  returns `{}` on a PostHog outage. */
+	/** Folder attribution and folder scoping on the workflows list tool. */
 	folderExplorationEnabled: boolean;
 	credentialDescriptionsEnabled: boolean;
 	/** Approval modes: the Manual and Auto selector, and Auto for users without a saved choice. */
 	approvalModesEnabled: boolean;
-	/** Shared activity recording and retrieval use the same instance gate. */
+	/** The activity reader: its tool, the context block, and the skill about both. Off with the activity log. */
 	instanceContextEnabled: boolean;
 	assistantSkillsEnabled: boolean;
 	skillSourcesEnabled?: boolean;
+	workflowsInSkillsEnabled?: boolean;
 	preferencesNoteVariant?: string;
+	/** Custom MCP servers: only the variant `test` of the flag turns them on. */
+	customMcpServersEnabled: boolean;
 }
 
 const AGENT_FEEDBACK_SUMMARY_MAX_LENGTH = 1000;
@@ -588,6 +598,9 @@ export class InstanceAiAdapterService {
 			/** Pre-bound agent for the build-existing-agent flow. When omitted, the
 			 *  assistant can create one via the agent_builder_build_agent tool. */
 			agentId?: string;
+			/** Per-user agent-builder gate for the thread's project. Falsy → no
+			 *  builder delegate, so no agent-builder tools or skills are wired. */
+			agentBuilderEnabled?: boolean;
 			/** Per-user config-evals gate (via `resolveExperimentGates`). Falsy →
 			 *  eval-config service/tool not wired. */
 			configEvalsEnabled?: boolean;
@@ -613,6 +626,9 @@ export class InstanceAiAdapterService {
 			credentialDescriptionsEnabled?: boolean;
 			assistantSkillsEnabled?: boolean;
 			skillSourcesEnabled?: boolean;
+			/** Falsy → the custom MCP servers service and tool are not wired. */
+			customMcpServersEnabled?: boolean;
+			workflowsInSkillsEnabled?: boolean;
 			/** Host-resolved main model for the run. */
 			modelId?: ModelConfig;
 			/** Host-resolved utility model. Absent → utility calls use `modelId`. */
@@ -632,6 +648,7 @@ export class InstanceAiAdapterService {
 			pushRef,
 			threadId,
 			projectId,
+			agentBuilderEnabled = true,
 			getCredentialIdAllowlist,
 			shouldBypassCredentialTest,
 			getCredentialTestTarget,
@@ -647,6 +664,8 @@ export class InstanceAiAdapterService {
 			credentialDescriptionsEnabled,
 			assistantSkillsEnabled,
 			skillSourcesEnabled,
+			customMcpServersEnabled,
+			workflowsInSkillsEnabled,
 			modelId,
 			utilityModelId,
 			onHelperUsage,
@@ -745,8 +764,12 @@ export class InstanceAiAdapterService {
 				user,
 				assistantSkillsEnabled === true,
 				skillSourcesEnabled,
+				workflowsInSkillsEnabled,
 			),
 			appService: this.createAppAdapter(user, projectId, threadId),
+			...(customMcpServersEnabled === true
+				? { customMcpServerService: this.createCustomMcpServerAdapter(user, projectId, threadId) }
+				: {}),
 			webResearchService: this.createWebResearchAdapter(user, searchProxyConfig),
 			workspaceService: this.createWorkspaceAdapter(user, projectId),
 			workflowTemplateService: this.createWorkflowTemplateAdapter(),
@@ -758,10 +781,10 @@ export class InstanceAiAdapterService {
 			// adapter tests construct the service with placeholder deps.
 			outputSchemaLookup: this.loadNodesAndCredentials.createOutputSchemaLookup?.(),
 			allowSendingParameterValues,
-			...(builderDelegateAdapter && agentId && projectId
+			...(builderDelegateAdapter && agentId && projectId && agentBuilderEnabled
 				? { agentBuilderTarget: { agentId, projectId } }
 				: {}),
-			...(builderDelegateAdapter && projectId
+			...(builderDelegateAdapter && projectId && agentBuilderEnabled
 				? {
 						builderDelegate: builderDelegateAdapter.createDelegate(
 							user,
@@ -807,6 +830,7 @@ export class InstanceAiAdapterService {
 		user: User,
 		assistantSkillsEnabled: boolean,
 		skillSourcesEnabled?: boolean,
+		workflowsInSkillsEnabled?: boolean,
 	): InstanceAiSkillService | undefined {
 		try {
 			if (!Container.get(SkillsGate).isEnabled) return undefined;
@@ -814,6 +838,7 @@ export class InstanceAiAdapterService {
 				user,
 				assistantSkillsEnabled,
 				skillSourcesEnabled,
+				workflowsInSkillsEnabled,
 			);
 		} catch (error) {
 			this.logger.warn('Failed to resolve the skills adapter; skill tools disabled', {
@@ -859,23 +884,33 @@ export class InstanceAiAdapterService {
 		}
 	}
 
+	/**
+	 * Reads the flag for the instance, as the server routes do. So the tool is in the chat only
+	 * when its calls can work.
+	 */
+	private async isCustomMcpServersEnabled(): Promise<boolean> {
+		try {
+			if (!Container.get(ModuleRegistry).isActive('mcp-servers')) return false;
+			const { CustomMcpServersFlagGate } = await import('@n8n/backend-module-mcp-servers');
+			return await Container.get(CustomMcpServersFlagGate).isEnabled();
+		} catch {
+			return false;
+		}
+	}
+
 	/** Resolves experiment assignments. */
 	async resolveExperimentGates(user: User): Promise<InstanceAiFeatureFlags> {
 		let flags: Awaited<ReturnType<PostHogClient['getFeatureFlags']>> = {};
-		let instanceContextEnabled = false;
-		let assistantSkillsEnabled = false;
 		let skillSourcesEnabled = false;
+		let workflowsInSkillsEnabled = false;
 		try {
-			const postHog = Container.get(PostHogClient);
-			const [userFlags, instanceFlag, assistantSkillsFlag] = await Promise.allSettled([
-				postHog.getFeatureFlags(user),
-				postHog.getFeatureFlagForInstance(INSTANCE_ACTIVITY_CONTEXT_FLAG),
-				postHog.getFeatureFlagForInstance(ASSISTANT_SKILLS_FLAG),
+			const [userFlags, workflowsInSkillsFlag] = await Promise.allSettled([
+				Container.get(PostHogClient).getFeatureFlags(user),
+				(async () => await Container.get(WorkflowsInSkillsFlagGate).isEnabled())(),
 			]);
 			if (userFlags.status === 'fulfilled') flags = userFlags.value;
-			instanceContextEnabled = instanceFlag.status === 'fulfilled' && instanceFlag.value === true;
-			assistantSkillsEnabled =
-				assistantSkillsFlag.status === 'fulfilled' && assistantSkillsFlag.value === true;
+			workflowsInSkillsEnabled =
+				workflowsInSkillsFlag.status === 'fulfilled' && workflowsInSkillsFlag.value;
 			// Reuse the assignments already fetched for this turn.
 			skillSourcesEnabled = Container.get(SkillSyncFlagGate).isEnabledForFlags(flags);
 		} catch {
@@ -884,7 +919,7 @@ export class InstanceAiAdapterService {
 		const setupPanelVariant = flags[INSTANCE_AI_SETUP_PANEL_FLAG];
 		const preferencesNoteVariant = flags[INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG];
 		return {
-			credentialDescriptionsEnabled: flags[CREDENTIAL_DESCRIPTIONS_FLAG] === true,
+			credentialDescriptionsEnabled: true,
 			configEvalsEnabled: flags[CONFIG_EVALUATIONS_FLAG] === CONFIG_EVALUATIONS_ENABLED_VARIANT,
 			conversationHistoryEnabled:
 				flags[INSTANCE_AI_CONVERSATION_HISTORY_FLAG] ===
@@ -899,15 +934,14 @@ export class InstanceAiAdapterService {
 				? { setupPanelVariant }
 				: {}),
 			nodeUsageEnabled: flags[INSTANCE_AI_NODE_USAGE_FLAG] === true,
-			nodeContextEnabled:
-				flags[CANVAS_NODE_CONTEXT_FLAG] === true || flags[AI_ASSISTANT_AT_MENTIONS_FLAG] === true,
-			folderExplorationEnabled:
-				flags[INSTANCE_AI_FOLDER_EXPLORATION_FLAG] ===
-				INSTANCE_AI_FOLDER_EXPLORATION_ENABLED_VARIANT,
+			nodeContextEnabled: true,
+			folderExplorationEnabled: true,
 			approvalModesEnabled: flags[INSTANCE_AI_APPROVAL_MODES_FLAG] === true,
-			instanceContextEnabled,
-			assistantSkillsEnabled,
+			customMcpServersEnabled: await this.isCustomMcpServersEnabled(),
+			instanceContextEnabled: this.globalConfig.activityLog.enabled,
+			assistantSkillsEnabled: true,
 			...(skillSourcesEnabled ? { skillSourcesEnabled } : {}),
+			...(workflowsInSkillsEnabled ? { workflowsInSkillsEnabled } : {}),
 			...(typeof preferencesNoteVariant === 'string' ? { preferencesNoteVariant } : {}),
 		};
 	}
@@ -1142,6 +1176,11 @@ export class InstanceAiAdapterService {
 		if (!this.teamProjectsLicensed()) {
 			hints.push(
 				'**Team projects** — this instance has no team-project license. `list_projects` returns only the user personal project and the project of this conversation, even when the instance holds more. Do not offer to create or move resources into another project. Team projects need a plan upgrade.',
+			);
+		}
+		if (this.licenseState?.isAPIDisabled()) {
+			hints.push(
+				'**n8n API**: the plan of this instance does not include the n8n API. Users cannot create API keys for this instance, so an n8n API credential (`n8nApi`) or the n8n node cannot connect to this instance. They can still connect to another n8n instance. Tell the user this before you give API key steps for this instance, before you build a workflow that calls its API, and before you open a setup card for it.',
 			);
 		}
 		return hints;
@@ -1810,6 +1849,29 @@ export class InstanceAiAdapterService {
 				return { activeVersionId: wf.activeVersionId };
 			},
 
+			async getPublishReviewBlock(workflowId: string, versionId?: string) {
+				const workflow = await workflowFinderService.findWorkflowForUser(workflowId, user, [
+					'workflow:publish',
+				]);
+				if (!workflow) throw new WorkflowNotFoundError(workflowId);
+				// The publish refuses archived workflows with its own error, and they cannot go to review.
+				if (workflow.isArchived) return undefined;
+
+				const targetVersionId = versionId ?? workflow.versionId;
+				// Same as the publish: the live version goes live again without the review rules.
+				if (targetVersionId === workflow.activeVersionId) return undefined;
+
+				try {
+					await Container.get(WorkflowPublishGuardProxy).assertCanPublish(workflowId, {
+						versionId: targetVersionId,
+					});
+					return undefined;
+				} catch (error) {
+					if (error instanceof WorkflowPublishBlockedError) return error.details.reason;
+					throw error;
+				}
+			},
+
 			async unpublish(workflowId: string) {
 				await assertWorkflowInBoundProject(workflowId);
 				await assertNotLockedByEditor(workflowId);
@@ -2395,35 +2457,78 @@ export class InstanceAiAdapterService {
 			return execution?.status;
 		};
 
-		/**
-		 * Waits for a run this adapter started, and stops it on a timeout or an
-		 * abort. An engine v2 run never registers in `ActiveExecutions`, so the
-		 * wait polls the data plane for it.
-		 */
-		const waitForRun = async (args: {
-			executionId: string;
-			workflowId: string;
-			timeoutMs: number;
-			abortSignal?: AbortSignal;
-		}) => {
-			const { executionId, workflowId, timeoutMs, abortSignal } = args;
-			if (!isExecutionIdV2(executionId)) {
-				return await waitForInstanceAiExecution({
+		const cancelEngineV2Run = async (executionId: ExecutionIdV2) => {
+			try {
+				await withTimeout(
+					Container.get(EngineDataPlaneProxyService).cancelExecution(executionId),
+					ENGINE_V2_CALL_TIMEOUT_MS,
+					() => new OperationalError('Cancelling the engine v2 run timed out'),
+				);
+			} catch {
+				// A failed or slow cancel must not hide the outcome of the wait.
+			}
+		};
+
+		const settleEngineV2Wait = async (
+			executionId: ExecutionIdV2,
+			workflowId: string,
+			outcome: EngineV2RunOutcome,
+			timeoutMs: number,
+		): Promise<ExecutionWaitOutcome> => {
+			switch (outcome.kind) {
+				case 'finished':
+				// As in v1, a paused run counts as settled.
+				case 'paused':
+					return { kind: 'completed' };
+				case 'aborted':
+					await cancelEngineV2Run(executionId);
+					return { kind: 'cancelled', reason: 'abort', message: 'Execution was cancelled' };
+				case 'timeout': {
+					// The end event can be lost, or the run waits in a way that is not a pause.
+					const status = await withTimeout(
+						readEngineV2Status(executionId, workflowId),
+						ENGINE_V2_CALL_TIMEOUT_MS,
+						() => new OperationalError('Reading the engine v2 run status timed out'),
+					).catch(() => undefined);
+					if (status !== undefined && !isEngineV2ExecutionUnsettled(status)) {
+						return { kind: 'completed' };
+					}
+					await cancelEngineV2Run(executionId);
+					return {
+						kind: 'cancelled',
+						reason: 'timeout',
+						message: `Execution timed out after ${timeoutMs}ms and was cancelled`,
+					};
+				}
+			}
+		};
+
+		const startAndWait = async (
+			runData: IWorkflowExecutionDataProcess,
+			args: { workflowId: string; timeoutMs: number; abortSignal?: AbortSignal },
+		): Promise<{ executionId: string; waitOutcome: ExecutionWaitOutcome }> => {
+			const { workflowId, timeoutMs, abortSignal } = args;
+			if (!Container.get(EngineV2Dispatcher).routesToEngineV2(runData)) {
+				const executionId = await workflowRunner.run(runData);
+				const waitOutcome = await waitForInstanceAiExecution({
 					activeExecutions,
 					executionId,
 					timeoutMs,
 					abortSignal,
 				});
+				return { executionId, waitOutcome };
 			}
 
-			return await waitForEngineV2Execution({
-				readStatus: async () => await readEngineV2Status(executionId, workflowId),
-				stop: async () => {
-					await Container.get(EngineDataPlaneProxyService).cancelExecution(executionId);
-				},
+			// Loaded here, because only an engine v2 run needs the module code.
+			const { EngineV2RunAwaiter } = await import(
+				'@/modules/engine-v2/engine-v2-run-awaiter.service.js'
+			);
+			const { executionId, outcome } = await Container.get(EngineV2RunAwaiter).runAndWait(runData, {
 				timeoutMs,
 				abortSignal,
 			});
+			const waitOutcome = await settleEngineV2Wait(executionId, workflowId, outcome, timeoutMs);
+			return { executionId, waitOutcome };
 		};
 
 		/**
@@ -2591,9 +2696,9 @@ export class InstanceAiAdapterService {
 				if (pinDataPlan.startNodeName) {
 					runData.startNodes = [{ name: pinDataPlan.startNodeName, sourceData: null }];
 				} else if (triggerNode) {
-					// No inputData but we have a trigger node (e.g. test-trigger from
-					// setup-workflow). Tell the execution engine which node to start from
-					// so it doesn't fail to auto-detect webhook-only triggers like ChatTrigger.
+					// No inputData but we have a trigger node. Tell the execution engine
+					// which node to start from so it doesn't fail to auto-detect
+					// webhook-only triggers like ChatTrigger.
 					runData.triggerToStartFrom = { name: triggerNode.name };
 				}
 				if (pinDataPlan.runPinData) {
@@ -2641,12 +2746,9 @@ export class InstanceAiAdapterService {
 				// serialization, so wrap them into `executionData` — mirroring
 				// `workflow-execution.service`. A trigger run already carries its stack in
 				// `executionData`, so only wrap when it's absent.
-				const offloadingManualExecutionsInQueueMode =
-					globalConfig.executions?.mode === 'queue' &&
-					process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS === 'true';
 				if (
 					runData.executionMode === 'manual' &&
-					offloadingManualExecutionsInQueueMode &&
+					globalConfig.executions?.mode === 'queue' &&
 					!runData.executionData
 				) {
 					runData.executionData = createRunExecutionData({
@@ -2667,13 +2769,16 @@ export class InstanceAiAdapterService {
 				) => {
 					if (!threadId) return;
 
-					telemetry.track('Builder executed workflow', {
+					telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW, {
 						user_id: user.id,
 						thread_id: threadId,
 						workflow_id: workflowId,
 						executed_by: 'ai',
 						pinned_node_count: Object.keys(runData.pinData ?? {}).length,
 						exec_type: runData.executionMode,
+						// The execution mode cannot tell a builder verification run from a
+						// run that the user asked for, so send the reason for the run.
+						run_kind: options?.isVerificationRun ? 'verification' : 'execution',
 						status,
 						...(error ? { error: redactTelemetryText(error) } : {}),
 					});
@@ -2686,7 +2791,11 @@ export class InstanceAiAdapterService {
 				}
 
 				try {
-					const executionId = await workflowRunner.run(runData);
+					const { executionId, waitOutcome } = await startAndWait(runData, {
+						workflowId,
+						timeoutMs,
+						abortSignal: options?.abortSignal,
+					});
 					const pruneVerificationPins = async (executedNodeNames?: string[]) => {
 						try {
 							await pruneUnreachedVerificationPinData({
@@ -2702,14 +2811,6 @@ export class InstanceAiAdapterService {
 							});
 						}
 					};
-
-					// Wait for completion with timeout / abort protection
-					const waitOutcome = await waitForRun({
-						executionId,
-						workflowId,
-						timeoutMs,
-						abortSignal: options?.abortSignal,
-					});
 
 					if (waitOutcome.kind === 'cancelled') {
 						const result = {
@@ -2973,10 +3074,7 @@ export class InstanceAiAdapterService {
 				// `workflow-execution.service` persists. `runData` stays `null` when the
 				// plan has none, so `createRunExecutionData` does not initialize it and
 				// turn a chain run into a partial one.
-				const offloadingManualExecutionsInQueueMode =
-					globalConfig.executions?.mode === 'queue' &&
-					process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS === 'true';
-				if (offloadingManualExecutionsInQueueMode) {
+				if (globalConfig.executions?.mode === 'queue') {
 					runData.executionData = createRunExecutionData({
 						startData: { destinationNode: runData.destinationNode },
 						resultData: { pinData: stepPinData, runData: plan.runData ?? null },
@@ -2996,13 +3094,14 @@ export class InstanceAiAdapterService {
 				const trackStepRun = (status: ExecutionResult['status'], error?: string) => {
 					if (!threadId) return;
 
-					telemetry.track('Builder executed workflow', {
+					telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW, {
 						user_id: user.id,
 						thread_id: threadId,
 						workflow_id: workflowId,
 						executed_by: 'ai',
 						pinned_node_count: Object.keys(stepPinData ?? {}).length,
 						exec_type: 'step',
+						run_kind: 'step',
 						input_mode: plan.inputMode,
 						status,
 						...(error ? { error: redactTelemetryText(error) } : {}),
@@ -3066,10 +3165,7 @@ export class InstanceAiAdapterService {
 				}
 
 				try {
-					const executionId = await workflowRunner.run(runData);
-
-					const waitOutcome = await waitForRun({
-						executionId,
+					const { executionId, waitOutcome } = await startAndWait(runData, {
 						workflowId,
 						timeoutMs,
 						abortSignal: options?.abortSignal,
@@ -3507,47 +3603,62 @@ export class InstanceAiAdapterService {
 			},
 
 			async searchCredentialTypes(query: string): Promise<CredentialTypeSearchResult[]> {
-				const q = query.toLowerCase().trim();
-				if (!q) return [];
+				// Match word by word: "xai grok" names xAI, but no type contains the whole phrase.
+				const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+				if (words.length === 0) return [];
 
-				const known = loadNodesAndCredentials.knownCredentials;
-				const results: CredentialTypeSearchResult[] = [];
-
-				for (const typeName of Object.keys(known)) {
-					// Match against the type key name
-					if (typeName.toLowerCase().includes(q)) {
-						try {
-							const credClass = loadNodesAndCredentials.getCredential(typeName);
-							const docsUrl = credentialDocsUrl(credClass.type.documentationUrl);
-							results.push({
-								type: typeName,
-								displayName: credClass.type.displayName,
-								...(docsUrl ? { documentationUrl: docsUrl } : {}),
-							});
-						} catch {
-							// Type not loadable — include with type name as display name
-							results.push({ type: typeName, displayName: typeName });
+				// A host or URL word finds the types that the build check maps that host to.
+				const typesByHostWord = new Map<string, string[]>();
+				const hostWords = words.filter((word) => word.includes('.'));
+				if (hostWords.length > 0) {
+					const index = buildCredentialHostIndex((await adapter.listHttpCredentialHosts?.()) ?? []);
+					for (const word of hostWords) {
+						const resolution = resolveCredentialByUrl(
+							word.includes('://') ? word : `https://${word}`,
+							index,
+						);
+						if (resolution.status === 'match') {
+							typesByHostWord.set(word, [resolution.credentialType]);
+						} else if (resolution.status === 'ambiguous') {
+							typesByHostWord.set(word, resolution.candidates);
 						}
-						continue;
-					}
-
-					// Match against display name (requires loading the credential class)
-					try {
-						const credClass = loadNodesAndCredentials.getCredential(typeName);
-						if (credClass.type.displayName.toLowerCase().includes(q)) {
-							const docsUrl = credentialDocsUrl(credClass.type.documentationUrl);
-							results.push({
-								type: typeName,
-								displayName: credClass.type.displayName,
-								...(docsUrl ? { documentationUrl: docsUrl } : {}),
-							});
-						}
-					} catch {
-						// Type not loadable — skip
 					}
 				}
 
-				return results;
+				const matches: Array<{ score: number; result: CredentialTypeSearchResult }> = [];
+
+				for (const typeName of Object.keys(loadNodesAndCredentials.knownCredentials)) {
+					let credType: ICredentialType | undefined;
+					try {
+						credType = loadNodesAndCredentials.getCredential(typeName).type;
+					} catch {
+						// Type not loadable — match on the type name only.
+					}
+
+					const name = typeName.toLowerCase();
+					const displayName = credType?.displayName.toLowerCase() ?? '';
+					const score = words.filter(
+						(word) =>
+							name.includes(word) ||
+							displayName.includes(word) ||
+							typesByHostWord.get(word)?.includes(typeName),
+					).length;
+					if (score === 0) continue;
+
+					const docsUrl = credentialDocsUrl(credType?.documentationUrl);
+					matches.push({
+						score,
+						result: {
+							type: typeName,
+							displayName: credType?.displayName ?? typeName,
+							...(docsUrl ? { documentationUrl: docsUrl } : {}),
+						},
+					});
+				}
+
+				// Keep only the best matches: a common word such as "api" alone matches hundreds of types.
+				const bestScore = Math.max(0, ...matches.map((match) => match.score));
+				return matches.filter((match) => match.score === bestScore).map((match) => match.result);
 			},
 
 			async listHttpCredentialHosts(): Promise<CredentialHostInfo[]> {
@@ -3824,33 +3935,47 @@ export class InstanceAiAdapterService {
 			};
 		};
 
+		const withUrl = (
+			apps: { appUrl(namespace: string): string | null },
+			app: AppResponse,
+		): InstanceAiApp => ({ ...app, url: apps.appUrl(app.namespace) });
+
 		return {
-			createApp: async ({ name, namespace, visibility, id }) => {
+			createApp: async ({ name, namespace, id }) => {
 				const { apps } = await services('app:create');
-				try {
-					return await apps.createApp(
-						projectId,
-						CreateAppDto.parse({ name, namespace, visibility }),
-						{ id, actor },
-					);
-				} catch (error) {
-					// The namespace is the only unique field that the user picks.
-					if (error instanceof ConflictError) throw new AppNamespaceTakenError(namespace);
-					throw error;
+				// The user doesn't see the namespace on the plan card, so a taken
+				// namespace moves on to the next numbered one instead of failing.
+				for (const candidate of appNamespaceCandidates(namespace, apps.maxNamespaceLength())) {
+					try {
+						const app = await apps.createApp(
+							projectId,
+							CreateAppDto.parse({ name, namespace: candidate }),
+							{ id, actor },
+						);
+						return withUrl(apps, app);
+					} catch (error) {
+						// The namespace is the only unique field that the Assistant picks.
+						if (!(error instanceof ConflictError)) throw error;
+					}
 				}
+				throw new AppNamespaceTakenError(namespace);
 			},
 			listApps: async ({ name }) => {
 				const { apps } = await services('app:list');
-				return await apps.listApps(projectId, ListAppsQueryDto.parse({ name, take: '50' }));
+				const { data, count } = await apps.listApps(
+					projectId,
+					ListAppsQueryDto.parse({ name, take: '50' }),
+				);
+				return { data: data.map((app) => withUrl(apps, app)), count };
 			},
 			getApp: async (appId) => {
 				const { apps } = await services('app:read');
-				return await apps.getApp(projectId, appId);
+				return withUrl(apps, await apps.getApp(projectId, appId));
 			},
 			findApp: async (appId) => {
 				const { apps } = await services('app:read');
 				try {
-					return await apps.getApp(projectId, appId);
+					return withUrl(apps, await apps.getApp(projectId, appId));
 				} catch (error) {
 					if (error instanceof NotFoundError) return undefined;
 					throw error;
@@ -3887,6 +4012,18 @@ export class InstanceAiAdapterService {
 				return await sources.exportSdk();
 			},
 		};
+	}
+
+	private createCustomMcpServerAdapter(
+		user: User,
+		projectId?: string,
+		threadId?: string,
+	): InstanceAiCustomMcpServerService | undefined {
+		const access = this.createProjectScopeHelpers(user, projectId);
+		return Container.get(InstanceAiCustomMcpServersAdapterService).createService(user, {
+			threadId,
+			access,
+		});
 	}
 
 	private createDataTableAdapter(user: User, boundProjectId?: string): InstanceAiDataTableService {
@@ -4381,7 +4518,7 @@ export class InstanceAiAdapterService {
 						displayName: n.displayName,
 						description: n.description ?? '',
 						group: n.group ?? [],
-						version: Array.isArray(n.version) ? n.version[n.version.length - 1] : n.version,
+						version: getDefaultNodeVersion(n),
 					};
 					const meta = buildMeta(gatewayConfig, n.name);
 					if (meta) summary.aiGateway = meta;
@@ -4409,6 +4546,7 @@ export class InstanceAiAdapterService {
 						displayName: n.displayName,
 						description: n.description ?? '',
 						version: n.version,
+						...(n.defaultVersion !== undefined ? { defaultVersion: n.defaultVersion } : {}),
 						inputs: toStringArray(n.inputs),
 						outputs: toStringArray(n.outputs),
 					};
@@ -4462,7 +4600,7 @@ export class InstanceAiAdapterService {
 					getAllNodes(),
 					options?.includeGatewayMetadata === false ? Promise.resolve(null) : getGatewayConfig(),
 				]);
-				let desc =
+				const exact =
 					version !== undefined
 						? nodes.find((n) => {
 								if (n.name !== nodeType) return false;
@@ -4470,10 +4608,9 @@ export class InstanceAiAdapterService {
 								return n.version === version;
 							})
 						: undefined;
-				// Fallback to any version if exact match not found
-				if (!desc) {
-					desc = nodes.find((n) => n.name === nodeType);
-				}
+				// Without an exact match, use the description a new node would get.
+				const desc =
+					exact ?? selectDefaultNodeDescription(nodes.filter((n) => n.name === nodeType));
 
 				if (!desc) {
 					throw new Error(`Node type ${nodeType} not found`);
@@ -4487,9 +4624,7 @@ export class InstanceAiAdapterService {
 					displayName: desc.displayName,
 					description: desc.description ?? '',
 					group: desc.group ?? [],
-					version: Array.isArray(desc.version)
-						? desc.version[desc.version.length - 1]
-						: desc.version,
+					version: exact && version !== undefined ? version : getDefaultNodeVersion(desc),
 					properties: desc.properties.map((p) => ({
 						displayName: p.displayName,
 						name: p.name,

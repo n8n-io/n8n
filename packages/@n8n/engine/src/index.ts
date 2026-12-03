@@ -1,5 +1,10 @@
 export { createEngineRuntime, ENGINE_ROLES } from './runtime';
-export type { EngineRole, EngineRuntime, EngineRuntimeOptions } from './runtime';
+export type {
+	EngineRole,
+	EngineRuntime,
+	EngineRuntimeInstrumentation,
+	EngineRuntimeOptions,
+} from './runtime';
 
 export type { EngineLogger } from './logging';
 
@@ -106,6 +111,11 @@ export type {
 } from './graph';
 
 export type {
+	ErrorWorkflowNone,
+	ErrorWorkflowResolution,
+	ErrorWorkflowResolver,
+	ErrorWorkflowSource,
+	ErrorWorkflowStart,
 	ExecutionFilesDeleter,
 	ExecutionLocation,
 	ExternalDependencies,
@@ -127,17 +137,23 @@ export type {
 } from './admittance';
 
 export type {
-	EngineWorkQueues,
 	ExecutionEnqueuedEvent,
 	OrchestrationMessage,
 	StepSettledEvent,
 	StepMessage,
 	StepReadyEvent,
-	WorkQueue,
-	RedisWorkQueues,
+	WorkQueueConsumer,
+	WorkQueueConsumerClient,
+	WorkQueueConsumerOptions,
+	WorkQueueFactory,
+	WorkQueuePublisher,
 	WorkQueuePublisherClient,
 } from './queue';
-export { createInMemoryWorkQueues, createRedisWorkQueues } from './queue';
+export {
+	createInMemoryWorkQueueFactory,
+	RedisWorkQueueConsumer,
+	RedisWorkQueuePublisher,
+} from './queue';
 
 export {
 	attachStepErrorDetails,
@@ -151,6 +167,7 @@ export type {
 	SubExecutionOutcome,
 	SubExecutionResult,
 	SubExecutionResumeCause,
+	CreateExecutionResult,
 	ExecutionMode,
 	ExecutionViewStore,
 	ExecutionRecord,
@@ -160,6 +177,7 @@ export type {
 	ExecutionView,
 	NewExecutionRecord,
 	NewStepRecord,
+	ErrorSourceLink,
 	ParentLink,
 	InvalidParentLinkReason,
 	StartExecutionRequest,
@@ -182,7 +200,13 @@ export type {
 	WorkflowDocument,
 } from './execution';
 
+export { retentionPolicyFromHours } from './retention';
 export type { ExecutionRetentionPolicy } from './retention';
 
-export { createDataSource, WorkflowExecution, WorkflowStepExecution } from './database';
+export {
+	createDataSource,
+	runMigrations,
+	WorkflowExecution,
+	WorkflowStepExecution,
+} from './database';
 export type { EngineStores } from './database';

@@ -25,12 +25,13 @@ const importSpecifiers = (code: string) => {
 };
 
 describe('package manifest', () => {
-	it.each(['dependencies', 'peerDependencies', 'optionalDependencies'])(
-		'declares no %s',
-		(field) => {
-			expect(Object.keys(manifest[field] ?? {})).toHaveLength(0);
-		},
-	);
+	it('declares only @n8n/errors as a dependency', () => {
+		expect(Object.keys(manifest.dependencies ?? {})).toEqual(['@n8n/errors']);
+	});
+
+	it.each(['peerDependencies', 'optionalDependencies'])('declares no %s', (field) => {
+		expect(Object.keys(manifest[field] ?? {})).toHaveLength(0);
+	});
 });
 
 describe('source imports', () => {
@@ -38,9 +39,10 @@ describe('source imports', () => {
 		expect(sourceFiles).toContain('index.ts');
 	});
 
-	it('imports only files inside src', () => {
+	it('imports only files inside src and @n8n/errors', () => {
 		const outside = sourceFiles.flatMap((file) =>
 			importSpecifiers(readFileSync(join(srcDir, file), 'utf8'))
+				.filter((specifier) => specifier !== '@n8n/errors')
 				.filter(
 					(specifier) =>
 						!specifier.startsWith('.') ||
