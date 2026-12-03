@@ -59,6 +59,10 @@ import { ExecutionListService } from '@/executions/execution-list.service';
 import { ExecutionService } from '@/executions/execution.service';
 import { DataTableProxyService } from '@n8n/backend-module-data-table';
 import { NodeCatalogService } from '@/node-catalog';
+import {
+	getMcpServiceResponseHandler,
+	registerMcpServiceResponseHandler,
+} from '@/scaling/mcp-service-response-handler';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 import { FolderService } from '@/services/folder.service';
@@ -282,6 +286,29 @@ describe('McpService', () => {
 				mcpService.createPendingResponse('exec-3');
 
 				expect(mcpService.pendingExecutionCount).toBe(3);
+			});
+
+			it('should register the worker response handler when creating a pending response', async () => {
+				try {
+					const deferred = mcpService.createPendingResponse('exec-scaled');
+
+					const registeredHandler = getMcpServiceResponseHandler();
+					expect(registeredHandler).toBeDefined();
+
+					const runData: IRun = {
+						status: 'success',
+						mode: 'trigger',
+						startedAt: new Date(),
+						finished: true,
+						storedAt: 'db',
+						data: createEmptyRunExecutionData(),
+					};
+
+					registeredHandler?.('exec-scaled', runData);
+					await expect(deferred.promise).resolves.toBe(runData);
+				} finally {
+					registerMcpServiceResponseHandler(undefined);
+				}
 			});
 		});
 

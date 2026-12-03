@@ -134,6 +134,7 @@ describe('CredentialImporter', () => {
 			credentialsFinder,
 			eventService,
 			credentialsOverwrites,
+			credentialTypes,
 		);
 	});
 

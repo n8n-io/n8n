@@ -1,13 +1,12 @@
 import {
 	diffLimitSettings,
-	findRemovedAssignments,
 	isAboveInstanceLimit,
 	isDefaultProjectLimitAboveInstanceLimit,
 	isLowerLimit,
 	isSamePolicy,
 	resolveProjectPolicies,
 } from '../execution-limit-rules';
-import type { ProjectPolicy } from '../execution-limits.types';
+import type { PolicyAssignmentRow } from '../execution-limit-assignment.repository';
 
 describe('isDefaultProjectLimitAboveInstanceLimit', () => {
 	it.each([
@@ -31,14 +30,25 @@ describe('isDefaultProjectLimitAboveInstanceLimit', () => {
 
 describe('isAboveInstanceLimit', () => {
 	it.each([
-		[101, 100, true],
-		[100, 100, false],
-		[null, 100, false],
-		[101, null, false],
-	])(
-		'with maximum %s and instance limit %s returns %s',
-		(maxExecutions, instanceLimit, expected) => {
-			expect(isAboveInstanceLimit(maxExecutions, instanceLimit)).toBe(expected);
+		[101, 'month', 100, 'month', true],
+		[100, 'month', 100, 'month', false],
+		[null, 'month', 100, 'month', false],
+		[101, 'month', null, 'month', false],
+		[101, 'day', 100, 'week', true],
+		[101, 'day', 100, 'month', true],
+		[101, 'week', 100, 'month', false],
+		[101, 'month', 100, 'day', false],
+		[101, 'week', 100, 'day', false],
+	] as const)(
+		'with %s each %s and an instance limit of %s each %s returns %s',
+		(maxExecutions, periodUnit, instanceMaxExecutions, instancePeriodUnit, expected) => {
+			const settings = {
+				periodUnit: instancePeriodUnit,
+				instanceMaxExecutions,
+				defaultProjectMaxExecutions: null,
+			};
+
+			expect(isAboveInstanceLimit({ periodUnit, maxExecutions }, settings)).toBe(expected);
 		},
 	);
 });
@@ -80,29 +90,12 @@ describe('isSamePolicy', () => {
 	});
 });
 
-describe('findRemovedAssignments', () => {
-	const row = (projectId: string, policyId: string, maxExecutions = 1): ProjectPolicy => ({
-		projectId,
-		policyId,
-		name: policyId,
-		periodUnit: 'month',
-		maxExecutions,
-	});
-
-	it('returns the assignments that are not in after, also when their values changed', () => {
-		const before = [row('a', 'own'), row('a', 'kept'), row('b', 'own')];
-		const after = [row('a', 'kept', 5), row('b', 'new')];
-
-		expect(findRemovedAssignments(before, after)).toEqual([row('a', 'own'), row('b', 'own')]);
-	});
-});
-
 describe('resolveProjectPolicies', () => {
 	const row = (
 		projectId: string,
 		policyId: string,
 		maxExecutions: number | null,
-	): ProjectPolicy => ({
+	): PolicyAssignmentRow => ({
 		projectId,
 		policyId,
 		name: policyId,
