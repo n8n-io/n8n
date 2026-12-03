@@ -7,6 +7,7 @@ import type { IExecutionUIData } from '../../composables/useExecutionHelpers';
 import { useExecutionHelpers } from '../../composables/useExecutionHelpers';
 import type { WorkflowVersion } from '@n8n/rest-api-client/api/workflowHistory';
 import { useI18n } from '@n8n/i18n';
+import { I18nT } from 'vue-i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { useMessage } from '@/app/composables/useMessage';
 import { EnterpriseEditionFeature, MODAL_CONFIRM, VIEWS } from '@/app/constants';
@@ -432,18 +433,21 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 						{{ locale.baseText('executionDetails.agentRun.deleted') }}
 					</N8nText>
 					<N8nText v-else color="text-base" size="small">
-						{{ locale.baseText('executionDetails.agentRun') }}
-						<RouterLink
-							v-if="agentRun.canOpen"
-							:class="$style.executionLink"
-							:to="{
-								name: AGENT_BUILDER_VIEW,
-								params: { projectId: agentRun.projectId, agentId: agentRun.agentId },
-							}"
-						>
-							{{ agentRun.name }}
-						</RouterLink>
-						<template v-else>{{ agentRun.name }}</template>
+						<I18nT keypath="executionDetails.agentRun" scope="global">
+							<template #agentName>
+								<RouterLink
+									v-if="agentRun.canOpen"
+									:class="$style.executionLink"
+									:to="{
+										name: AGENT_BUILDER_VIEW,
+										params: { projectId: agentRun.projectId, agentId: agentRun.agentId },
+									}"
+								>
+									{{ agentRun.name }}
+								</RouterLink>
+								<template v-else>{{ agentRun.name }}</template>
+							</template>
+						</I18nT>
 					</N8nText>
 				</div>
 				<div v-if="execution.mode === 'retry'" :class="$style.executionDetailsRetry">

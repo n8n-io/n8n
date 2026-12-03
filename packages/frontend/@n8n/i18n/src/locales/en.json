@@ -1969,7 +1969,7 @@
 	"executionDetails.executionWaiting": "Execution waiting",
 	"executionDetails.executionWasSuccessful": "Execution was successful",
 	"executionDetails.of": "of",
-	"executionDetails.agentRun": "Run by",
+	"executionDetails.agentRun": "Run by {agentName}",
 	"executionDetails.agentRun.deleted": "Deleted agent",
 	"executionDetails.at": "at",
 	"executionDetails.newMessage": "Execution waiting in the queue.",
