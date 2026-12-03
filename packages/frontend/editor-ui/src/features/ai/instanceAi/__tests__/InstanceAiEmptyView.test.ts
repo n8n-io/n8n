@@ -763,6 +763,23 @@ describe('InstanceAiEmptyView', () => {
 				expect(router.currentRoute.value.fullPath).toBe('/home/workflows');
 			});
 
+			it('preserves the new URL without showing an error when a draft expires after navigation', async () => {
+				const claim = createDeferredPromise<string>();
+				vi.mocked(claimOnboardingBuild).mockReturnValueOnce(claim.promise);
+				const view = renderDraft();
+				await flushPromises();
+				expect(claimOnboardingBuild).toHaveBeenCalledOnce();
+
+				const destination = '/assistant/another-thread#message-1';
+				await router.push(destination);
+				view.unmount();
+				claim.reject(new ResponseError('Handoff expired', { httpStatusCode: 404 }));
+				await flushPromises();
+
+				expect(showMessageMock).not.toHaveBeenCalled();
+				expect(router.currentRoute.value.fullPath).toBe(destination);
+			});
+
 			it('keeps the edits and reloadable draft link when the navigation is aborted', async () => {
 				router.beforeEach((to) => to.name !== INSTANCE_AI_THREAD_VIEW);
 				const view = await sendEditedDraft();
