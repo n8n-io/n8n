@@ -100,6 +100,9 @@ useResizeObserver(
 	flex: 0 1 auto;
 	min-height: 0;
 	overflow-y: auto;
+	// The scrollbar hides during the transition. Without a reserved gutter, the width of the content
+	// changes when it returns, and text wraps again.
+	scrollbar-gutter: stable;
 }
 
 // `flow-root` keeps the margins of the children inside the measured height.
