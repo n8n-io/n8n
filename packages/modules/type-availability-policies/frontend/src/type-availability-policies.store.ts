@@ -49,6 +49,7 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 		const isLoading = ref(false);
 		let latestRequest = 0;
 		let pendingLoad: Promise<void> | null = null;
+		let pendingWorkflowId: string | undefined;
 		/**
 		 * Kept per project so that a later load without a workflow, such as the restore after a
 		 * credential modal, uses the same route. Removed by `forgetWorkflow`, because the workflow
@@ -76,13 +77,16 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 		): Promise<void> {
 			if (!isEnabled.value) return;
 
-			// A pending load through another route may be refused, so it is not joined. A loaded
-			// answer is kept: both routes give the same answer for one project.
-			const routeChanged =
-				workflowId !== undefined && workflowByProject.get(projectId) !== workflowId;
 			if (workflowId !== undefined) workflowByProject.set(projectId, workflowId);
 
-			if (!routeChanged && pendingLoad && requestedProjectId.value === projectId) {
+			// A pending load through another route may be refused, or the workflow may have left the
+			// project, so it is not joined. A loaded answer is kept: both routes give the same answer
+			// for one project.
+			if (
+				pendingLoad &&
+				requestedProjectId.value === projectId &&
+				pendingWorkflowId === workflowByProject.get(projectId)
+			) {
 				return await pendingLoad;
 			}
 
@@ -116,17 +120,18 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 		 * neither is.
 		 */
 		async function load(projectId: string): Promise<void> {
-			const promise = runLoad(projectId).finally(() => {
+			const workflowId = workflowByProject.get(projectId);
+			const promise = runLoad(projectId, workflowId).finally(() => {
 				if (pendingLoad === promise) pendingLoad = null;
 			});
 			pendingLoad = promise;
+			pendingWorkflowId = workflowId;
 			await promise;
 		}
 
-		async function runLoad(projectId: string): Promise<void> {
+		async function runLoad(projectId: string, workflowId: string | undefined): Promise<void> {
 			const request = ++latestRequest;
 			const context = rootStore.restApiContext;
-			const workflowId = workflowByProject.get(projectId);
 			isLoading.value = true;
 			try {
 				const [nodeTypes, credentialTypes, project] = await Promise.all([

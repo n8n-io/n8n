@@ -663,6 +663,23 @@ describe('useTypeAvailabilityPoliciesStore', () => {
 			expect(mocks.fetchAvailableTypes).toHaveBeenCalledWith(expect.anything(), 'project-a');
 		});
 
+		it('does not join a load through a workflow that was forgotten', async () => {
+			mocks.fetchAvailableTypes.mockResolvedValue(PROJECT_B_RESPONSE);
+			mocks.fetchAvailableCredentialTypes.mockResolvedValue([]);
+			const deferredWorkflow = createDeferredPromise<AvailableTypesResponse>();
+			mocks.fetchWorkflowAvailableTypes.mockReturnValueOnce(deferredWorkflow.promise);
+			const store = useTypeAvailabilityPoliciesStore();
+
+			const workflowLoad = store.fetchForProject('project-a', { workflowId: 'workflow-1' });
+			store.forgetWorkflow('project-a', 'workflow-1');
+			const projectLoad = store.fetchForProject('project-a');
+			deferredWorkflow.resolve(PROJECT_A_RESPONSE);
+			await Promise.all([workflowLoad, projectLoad]);
+
+			expect(mocks.fetchAvailableTypes).toHaveBeenCalledWith(expect.anything(), 'project-a');
+			expect(store.isNodeTypeAvailable(RESTRICTED)).toBe(true);
+		});
+
 		it('keeps the workflow when asked to forget another one', async () => {
 			const store = useTypeAvailabilityPoliciesStore();
 
