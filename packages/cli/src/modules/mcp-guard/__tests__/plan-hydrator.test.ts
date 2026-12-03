@@ -119,6 +119,7 @@ function setup(
 	gymFirst?: ReadonlySet<string>,
 	seeded?: SeededEntities,
 	opaqueIds?: boolean,
+	partialRead?: PlanHydratorDeps['partialRead'],
 ) {
 	const prompts: string[] = [];
 	const seeds: unknown[] = [];
@@ -164,6 +165,7 @@ function setup(
 		gymFirst,
 		seeded,
 		opaqueIds,
+		partialRead,
 	});
 	return { hydrator, prompts, seeds, events, seedErrors, upstreamCalls, gymCalls: () => gymCalls };
 }
@@ -841,6 +843,39 @@ describe('PlanHydrator checks of the seed and the replay', () => {
 		const repaired = JSON.stringify(seeds[1]);
 		expect(repaired).not.toContain('team:t');
 		expect(repaired).toContain('extra:x');
+	});
+
+	describe('a partial read of one entity', () => {
+		const plan = JSON.stringify({
+			overlay: { native: { linear: { teams: [{ ref: 'team:t', id: 'team-1' }] } } },
+		});
+
+		it('seeds the entity again when a later read shows more', async () => {
+			const { hydrator, seeds } = setup(
+				[plan, plan],
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				(args) => args.partial === true,
+			);
+
+			await hydrator.hydrate('get_team', { partial: true }, text('{}'));
+			await hydrator.hydrate('get_team', { id: 'team-1' }, text('{}'));
+
+			expect(seeds).toHaveLength(2);
+		});
+
+		it('does not seed the entity again without the hint', async () => {
+			const { hydrator, seeds } = setup([plan, plan]);
+
+			await hydrator.hydrate('get_team', { partial: true }, text('{}'));
+			await hydrator.hydrate('get_team', { id: 'team-1' }, text('{}'));
+
+			expect(seeds).toHaveLength(1);
+		});
 	});
 
 	it('does not ask for the id of a filter in an empty list', async () => {

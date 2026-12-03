@@ -6,9 +6,11 @@ import {
 } from '@n8n/api-types';
 import { N8nButton, N8nIcon, N8nSwitch2, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
+import { computed } from 'vue';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useAgentsN8nChatVariantC } from '../composables/useAgentsN8nChatVariantC';
 import AgentChatChip from './AgentChatChip.vue';
+import AgentSuggestedIcons, { type AgentSuggestedIconItem } from './AgentSuggestedIcons.vue';
 import { useAgentTasks, type AgentTaskRow } from '../composables/useAgentTasks';
 import { describeSchedule, summarizeSchedule } from '../utils/scheduleBuilder';
 import type { AgentTriggerChannelItem } from './AgentTriggersList.types';
@@ -105,6 +107,23 @@ function channelTitle(channel: AgentTriggerChannelItem) {
 function isN8nChat(channel: AgentTriggerChannelItem) {
 	return channel.type === N8N_CHAT_INTEGRATION_TYPE;
 }
+
+/**
+ * Placeholder hints of the most used channels, until usage data replaces them.
+ */
+const suggestedChannels = computed<AgentSuggestedIconItem[]>(() => [
+	{ label: i18n.baseText('agents.builder.triggers.suggestions.slack'), icon: 'slack' },
+	{ label: i18n.baseText('agents.builder.triggers.suggestions.telegram'), icon: 'telegram' },
+	{ label: i18n.baseText('agents.builder.triggers.suggestions.discord'), icon: 'discord' },
+]);
+
+/**
+ * The channel list is empty when no channel besides n8n Chat is configured,
+ * so the hints name the channels users connect most often.
+ */
+const showChannelSuggestions = computed(() =>
+	props.channels.every((channel) => isN8nChat(channel)),
+);
 
 function channelSource(channel: AgentTriggerChannelItem) {
 	return i18n.baseText('agents.builder.triggers.channel.source', {
@@ -290,19 +309,26 @@ defineExpose({ reloadTasks });
 			</li>
 		</ul>
 
-		<N8nButton
-			:class="$style.addButton"
-			variant="ghost"
-			size="medium"
-			:disabled="props.disabled"
-			data-testid="agent-triggers-add-trigger"
-			@click="emit('add-channel')"
-		>
-			<template #icon>
-				<N8nIcon icon="plus" :size="16" />
-			</template>
-			{{ i18n.baseText('agents.builder.triggers.add') }}
-		</N8nButton>
+		<div :class="$style.addRow">
+			<N8nButton
+				:class="$style.addButton"
+				variant="ghost"
+				size="medium"
+				:disabled="props.disabled"
+				data-testid="agent-triggers-add-trigger"
+				@click="emit('add-channel')"
+			>
+				<template #icon>
+					<N8nIcon icon="plus" :size="16" />
+				</template>
+				{{ i18n.baseText('agents.builder.triggers.add') }}
+			</N8nButton>
+			<AgentSuggestedIcons
+				v-if="showChannelSuggestions"
+				:items="suggestedChannels"
+				test-id="agent-triggers-suggested-channels"
+			/>
+		</div>
 	</div>
 </template>
 
@@ -373,9 +399,15 @@ defineExpose({ reloadTasks });
 }
 
 /** Matches the labelled add button of AgentChipRow */
+.addRow {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--3xs);
+	margin-left: calc(-1 * var(--spacing--xs));
+}
+
 .addButton {
 	--button--color: var(--text-color--subtler);
-	margin-left: calc(-1 * var(--spacing--xs));
 
 	&:hover {
 		--button--color: var(--text-color);

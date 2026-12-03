@@ -45,6 +45,7 @@ import { useWhatsAppMetaStatus } from '../channels/whatsapp/useWhatsAppMetaStatu
 import AgentChipRow from './AgentChipRow.vue';
 import AgentItemContextMenu from './AgentItemContextMenu.vue';
 import AgentSchedulesRow from './AgentSchedulesRow.vue';
+import AgentSuggestedIcons, { type AgentSuggestedIconItem } from './AgentSuggestedIcons.vue';
 import AgentTriggersList from './AgentTriggersList.vue';
 import type { AgentTriggerChannelItem } from './AgentTriggersList.types';
 import N8nChatHintPopover from './N8nChatHintPopover.vue';
@@ -186,6 +187,15 @@ const { isEnabled: isN8nChatEnabled, withN8nChat } = useN8nChatChannel();
 const { isVariantC } = useAgentsN8nChatVariantC();
 const channelList = computed(() => withN8nChat(catalog.value ?? []));
 
+/**
+ * Placeholder hints of the most used channels, until usage data replaces them.
+ */
+const suggestedChannels = computed<AgentSuggestedIconItem[]>(() => [
+	{ label: i18n.baseText('agents.builder.triggers.suggestions.slack'), icon: 'slack' },
+	{ label: i18n.baseText('agents.builder.triggers.suggestions.telegram'), icon: 'telegram' },
+	{ label: i18n.baseText('agents.builder.triggers.suggestions.discord'), icon: 'discord' },
+]);
+
 const credentialNamesById = ref<Record<string, string>>({});
 const { getAccount, loadAccount } = useAgentIntegrationAccounts();
 
@@ -321,6 +331,13 @@ const channelRows = computed<AgentTriggerChannelItem[]>(() =>
 				props.connectedTriggers.includes(channel) || integrationStatus.isConfigured(channel),
 		};
 	}),
+);
+
+/**
+ * n8n Chat needs no setup, so the hints show until a real channel is connected.
+ */
+const showChannelSuggestions = computed(() =>
+	channelRows.value.every(({ type }) => type === N8N_CHAT_INTEGRATION_TYPE),
 );
 
 async function loadChannelDetails(options: { force?: boolean } = {}) {
@@ -547,6 +564,12 @@ function handleChannelDisconnected(channelType: string) {
 			:disabled="props.disabled"
 			@add="openChannelModal"
 		>
+			<template v-if="showChannelSuggestions" #suggestions>
+				<AgentSuggestedIcons
+					:items="suggestedChannels"
+					test-id="agent-triggers-suggested-channels"
+				/>
+			</template>
 			<AgentItemContextMenu
 				v-for="channel in channelRows"
 				:key="channel.type"
