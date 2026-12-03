@@ -2690,6 +2690,53 @@ describe('Promotions in Public API', () => {
 			expect(connect.body.message).toBe('Clone stopped for test');
 			expect((await agent.delete(`/promotions/environments/${id}`)).status).toBe(204);
 		});
+
+		describe('setting', () => {
+			const path = '/promotions/settings';
+			afterEach(async () => await setPromotionSettings());
+
+			it('refuses to turn project environments off while a project environment exists, and saves nothing of the request', async () => {
+				const agent = testServer.publicApiAgentFor(owner);
+				const providerId = await createProvider(agent);
+				const instanceId = await createEnvironment(agent, { providerId });
+				const projectId = await createEnvironment(agent, {
+					name: 'Team',
+					scope: 'projects',
+					providerId,
+				});
+				const before = (await agent.get(path)).body;
+
+				const refused = await agent
+					.patch(path)
+					.send({ projectEnvironments: false, whoCanPromote: 'projectAdmins' });
+
+				expect(refused.status).toBe(409);
+				expect((await agent.get(path)).body).toEqual(before);
+				expect((await agent.get(`/promotions/environments/${instanceId}`)).status).toBe(200);
+				expect((await agent.get(`/promotions/environments/${projectId}`)).status).toBe(200);
+
+				await agent.delete(`/promotions/environments/${projectId}`);
+				const off = await agent.patch(path).send({ projectEnvironments: false });
+				expect(off.status, JSON.stringify(off.body)).toBe(200);
+				expect(off.body.projectEnvironments).toBe(false);
+			});
+
+			it('saves other settings while project environments are already off and an old project environment exists', async () => {
+				const agent = testServer.publicApiAgentFor(owner);
+				await createEnvironment(agent, { scope: 'projects' });
+				await turnOff();
+
+				const response = await agent
+					.patch(path)
+					.send({ projectEnvironments: false, whoCanPromote: 'projectAdmins' });
+
+				expect(response.status, JSON.stringify(response.body)).toBe(200);
+				expect(response.body).toMatchObject({
+					projectEnvironments: false,
+					whoCanPromote: 'projectAdmins',
+				});
+			});
+		});
 	});
 
 	describe('change preview', () => {
