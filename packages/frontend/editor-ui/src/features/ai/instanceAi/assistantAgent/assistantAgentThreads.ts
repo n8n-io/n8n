@@ -152,20 +152,29 @@ export function markAssistantAgentLaunch(
 	launch: Pick<AssistantAgentThreadLaunch, 'projectId' | 'subject'>,
 ): void {
 	rememberAssistantAgentThread(threadId, launch.projectId);
-	localStorage.setItem(
-		launchKey(threadId),
-		JSON.stringify({
-			projectId: launch.projectId,
-			...(launch.subject ? { subject: launch.subject } : {}),
-		}),
-	);
+	try {
+		localStorage.setItem(
+			launchKey(threadId),
+			JSON.stringify({
+				projectId: launch.projectId,
+				...(launch.subject ? { subject: launch.subject } : {}),
+			}),
+		);
+	} catch {
+		// Storage can be full or blocked; the in-memory map still covers this tab.
+	}
 }
 
 /** The project and the subject of a new thread that the server does not know yet. */
 export function getAssistantAgentLaunch(
 	threadId: string,
 ): { projectId: string; subject?: InstanceAiThreadSubject } | undefined {
-	const raw = localStorage.getItem(launchKey(threadId));
+	let raw: string | null;
+	try {
+		raw = localStorage.getItem(launchKey(threadId));
+	} catch {
+		return undefined;
+	}
 	if (!raw) return undefined;
 	const parsed = launchMarkerSchema.safeParse(jsonParse(raw, { fallbackValue: null }));
 	return parsed.success ? parsed.data : undefined;
@@ -173,7 +182,11 @@ export function getAssistantAgentLaunch(
 
 /** Clear the marker once the server has the thread, or when the thread is dropped. */
 export function clearAssistantAgentLaunch(threadId: string): void {
-	localStorage.removeItem(launchKey(threadId));
+	try {
+		localStorage.removeItem(launchKey(threadId));
+	} catch {
+		// Storage can be blocked; ignore cleanup errors.
+	}
 }
 
 /** The runtime of a thread when it is known without a request, else `undefined`. */

@@ -2,11 +2,13 @@ import { EMPTY_ASSISTANT_MENTION_COUNTS } from '@/features/ai/assistant-at-menti
 
 import { USER_TYPED_MESSAGE } from '../../prefills';
 import {
+	clearAssistantAgentLaunch,
 	consumePendingAssistantAgentMessage,
 	discardPendingAssistantAgentMessage,
 	getAssistantAgentLaunch,
 	knownAssistantThreadRuntime,
 	lookUpAssistantThreadRuntime,
+	markAssistantAgentLaunch,
 	rememberAssistantAgentThread,
 	stashPendingAssistantAgentMessage,
 } from '../assistantAgentThreads';
@@ -45,6 +47,50 @@ describe('assistantAgentThreads', () => {
 
 			expect(getAssistantAgentLaunch('broken-thread')).toBeUndefined();
 			expect(knownAssistantThreadRuntime('broken-thread', options)).toBeUndefined();
+		});
+	});
+
+	describe('launch marker storage resilience', () => {
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		it('tolerates localStorage.setItem throwing QuotaExceededError and still remembers the thread in memory', () => {
+			vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+				throw new DOMException('Quota exceeded', 'QuotaExceededError');
+			});
+
+			expect(() =>
+				markAssistantAgentLaunch('quota-thread', { projectId: 'project-quota' }),
+			).not.toThrow();
+			expect(
+				knownAssistantThreadRuntime('quota-thread', {
+					assistantAgentEnabled: true,
+					isAssistantThread: () => false,
+				}),
+			).toEqual({ kind: 'assistant-agent', projectId: 'project-quota' });
+		});
+
+		it('returns undefined when localStorage.getItem throws SecurityError', () => {
+			vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+				throw new DOMException('Storage disabled', 'SecurityError');
+			});
+
+			expect(getAssistantAgentLaunch('blocked-read-thread')).toBeUndefined();
+			expect(
+				knownAssistantThreadRuntime('blocked-read-thread', {
+					assistantAgentEnabled: true,
+					isAssistantThread: () => false,
+				}),
+			).toBeUndefined();
+		});
+
+		it('tolerates localStorage.removeItem throwing SecurityError', () => {
+			vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+				throw new DOMException('Storage disabled', 'SecurityError');
+			});
+
+			expect(() => clearAssistantAgentLaunch('blocked-clear-thread')).not.toThrow();
 		});
 	});
 
