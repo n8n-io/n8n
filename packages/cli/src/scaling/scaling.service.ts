@@ -24,6 +24,7 @@ import { ExecutionPersistence } from '@/executions/execution-persistence';
 import { assertNever } from '@/utils';
 
 import { JOB_TYPE_NAME } from './constants';
+import { InProcessRunLeases } from './in-process-run-leases';
 import { JobOutcomeTracker } from './job-outcome-tracker';
 import { JobProcessor } from './job-processor';
 import { throwJobBackToQueue } from './job-return';
@@ -78,6 +79,7 @@ export class ScalingService {
 		private readonly webhookResponseRelay: WebhookResponseRelay,
 		private readonly executionCrashService: ExecutionCrashService,
 		private readonly jobOutcomeTracker: JobOutcomeTracker,
+		private readonly inProcessRunLeases: InProcessRunLeases,
 	) {
 		this.logger = this.logger.scoped('scaling');
 	}
@@ -906,7 +908,8 @@ export class ScalingService {
 
 	/**
 	 * Mark in-progress executions as `crashed` if stored in DB as `new` or `running`
-	 * but absent from the queue. Return time until next recovery cycle.
+	 * but absent from the queue and with no lease for a run in a main process.
+	 * Return time until next recovery cycle.
 	 */
 	async recoverFromQueue() {
 		const { waitMs, batchSize } = this.queueRecoveryContext;
@@ -921,7 +924,13 @@ export class ScalingService {
 		const runningJobs = await this.findJobsByStatus(['active', 'waiting']);
 		const queuedIds = new Set(runningJobs.map((job) => job.data.executionId));
 
-		const danglingIds = storedIds.filter((id) => !queuedIds.has(id));
+		const unqueuedIds = storedIds.filter((id) => !queuedIds.has(id));
+		const leasedIds =
+			unqueuedIds.length > 0
+				? await this.inProcessRunLeases.findLeased(unqueuedIds)
+				: new Set<string>();
+
+		const danglingIds = unqueuedIds.filter((id) => !leasedIds.has(id));
 		if (danglingIds.length === 0) {
 			this.logger.debug('Completed queue recovery check, no dangling executions');
 			return waitMs;
