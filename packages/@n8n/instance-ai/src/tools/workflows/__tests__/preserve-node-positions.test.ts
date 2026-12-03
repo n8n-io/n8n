@@ -201,6 +201,39 @@ describe('preserveExistingNodePositions', () => {
 			expect(positionsByName(built).B).toEqual([624, 528]);
 		});
 
+		it('leaves an added node wired to a node outside a regrouped group behind, also through another added node', async () => {
+			const saved = workflow(
+				[
+					node('Gmail', [400, 208]),
+					node('A', [400, 400]),
+					node('B', [624, 400]),
+					node('D', [1072, 208]),
+				],
+				wire('A', 'B'),
+			);
+			const built = {
+				...workflow(
+					[
+						node('Gmail', [400, 0]),
+						node('A', [400, 192]),
+						node('B', [624, 192]),
+						node('D', [1072, 0]),
+						node('N', [848, 192]),
+						node('C', [1072, 192]),
+					],
+					{ ...wire('A', 'B'), ...wire('B', 'N'), ...wire('N', 'C'), ...wire('D', 'C') },
+				),
+				nodeGroups: [{ id: 'g', name: 'Group', nodeIds: ['a', 'b'] }],
+			};
+
+			await preserveExistingNodePositions(built, 'wf-1', contextReturning(saved));
+
+			const { B, N, C } = positionsByName(built);
+			expect(B).toEqual([624, 528]);
+			expect(N).toEqual([848, 528]);
+			expect(C).toEqual([1072, 400]);
+		});
+
 		it('leaves a saved group in place even when its chip touches a node', async () => {
 			const group = { id: 'g', name: 'Group', nodeIds: ['a', 'b'] };
 			const saved = {
