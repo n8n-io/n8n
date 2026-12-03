@@ -146,4 +146,67 @@ describe('Discourse Node', () => {
 		await expect(new Discourse().execute.call(context)).rejects.toThrow(NodeApiError);
 		expect(context.helpers.requestWithAuthentication).not.toHaveBeenCalled();
 	});
+
+	describe('post:getAll', () => {
+		const createGetAllContext = (parameters: IDataObject) => {
+			const context = createContext(parameters);
+			context.helpers.returnJsonArray.mockImplementation((items) =>
+				Array.isArray(items) ? items.map((json) => ({ json })) : [{ json: items }],
+			);
+			context.helpers.constructExecutionMetaData.mockImplementation((items, { itemData }) =>
+				items.map((item) => ({ ...item, pairedItem: itemData })),
+			);
+			return context;
+		};
+
+		it('should return an empty array when latest_posts is empty with returnAll enabled', async () => {
+			const context = createGetAllContext({
+				resource: 'post',
+				operation: 'getAll',
+				returnAll: true,
+			});
+			context.helpers.requestWithAuthentication.mockResolvedValueOnce({ latest_posts: [] });
+
+			const result = await new Discourse().execute.call(context);
+
+			expect(result).toEqual([[]]);
+			expect(context.helpers.requestWithAuthentication).toHaveBeenCalledTimes(1);
+		});
+
+		it('should return an empty array when latest_posts is empty with returnAll disabled', async () => {
+			const context = createGetAllContext({
+				resource: 'post',
+				operation: 'getAll',
+				returnAll: false,
+				limit: 10,
+			});
+			context.helpers.requestWithAuthentication.mockResolvedValueOnce({ latest_posts: [] });
+
+			const result = await new Discourse().execute.call(context);
+
+			expect(result).toEqual([[]]);
+			expect(context.helpers.requestWithAuthentication).toHaveBeenCalledTimes(1);
+		});
+
+		it('should preserve posts when a paginated chunk returns empty latest_posts', async () => {
+			const context = createGetAllContext({
+				resource: 'post',
+				operation: 'getAll',
+				returnAll: true,
+			});
+			context.helpers.requestWithAuthentication
+				.mockResolvedValueOnce({ latest_posts: [{ id: 306 }, { id: 305 }] })
+				.mockResolvedValueOnce({ latest_posts: [] });
+
+			const result = await new Discourse().execute.call(context);
+
+			expect(result).toEqual([
+				[
+					{ json: { id: 306 }, pairedItem: { item: 0 } },
+					{ json: { id: 305 }, pairedItem: { item: 0 } },
+				],
+			]);
+			expect(context.helpers.requestWithAuthentication).toHaveBeenCalledTimes(2);
+		});
+	});
 });
