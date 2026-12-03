@@ -618,40 +618,34 @@ export class AgentPublishService {
 		const previousSkillRefs = await this.agentSkillRefs.refsForDraft(agent, {});
 		const previousSchema = agent.schema ? toAgentDocument(agent.schema, previousSkillRefs) : null;
 		const previousTools = agent.tools ?? {};
-		const { tasksChanged, nextSchema, nextSkillRefs } = await this.transactionRunner.run(
-			{},
-			async (ctx) => {
-				const definition = await this.definitionService.readVersion(version, ctx);
-				definition.schema = draftSchemaFromVersion(definition.schema);
-				agent.versionId = nextVersionId;
-				// Each skill ref is pinned to the version that the published version ran.
-				// No skill row is written, so this needs no skill permission.
-				const changed = await this.definitionService.replaceDraft(agent, definition, ctx, version);
-				await this.definitionService.captureVersion(agent, context.user, ctx, context.modifiedBy);
-				return {
-					tasksChanged: changed,
-					nextSchema: definition.schema,
-					nextSkillRefs: await this.agentSkillRefs.refsForDraft(agent, ctx),
-				};
-			},
-		);
+		const { tasksChanged, nextSkillRefs } = await this.transactionRunner.run({}, async (ctx) => {
+			const definition = await this.definitionService.readVersion(version, ctx);
+			definition.schema = draftSchemaFromVersion(definition.schema);
+			agent.versionId = nextVersionId;
+			// Each skill ref is pinned to the version that the published version ran.
+			// No skill row is written, so this needs no skill permission.
+			const changed = await this.definitionService.replaceDraft(agent, definition, ctx, version);
+			await this.definitionService.captureVersion(agent, context.user, ctx, context.modifiedBy);
+			return {
+				tasksChanged: changed,
+				nextSkillRefs: await this.agentSkillRefs.refsForDraft(agent, ctx),
+			};
+		});
 		const integrations = agent.integrations ?? [];
-		const draftSkillPinState =
-			await this.skillVersionTelemetry.collectDraftSkillPinState(nextSkillRefs);
+		const nextConfig = agent.schema ? toAgentDocument(agent.schema, nextSkillRefs) : null;
 		await this.saveCompletion.configurationSaved(
 			{
 				agent,
-				config: nextSchema,
+				config: nextConfig,
 				projectId: agent.projectId,
 				user: context.user,
 				by: context.modifiedBy,
-				changedParts: diffAgentConfigParts(previousSchema, nextSchema, integrations, integrations, {
+				changedParts: diffAgentConfigParts(previousSchema, nextConfig, integrations, integrations, {
 					tools: !isEqual(previousTools, agent.tools),
 					skills: !isEqual(previousSkillRefs, nextSkillRefs),
 					tasks: tasksChanged,
 				}),
-				changedSettings: diffAgentConfigSettings(previousSchema, nextSchema),
-				draftSkillPinState,
+				changedSettings: diffAgentConfigSettings(previousSchema, nextConfig),
 			},
 			context.pushRef,
 			null,

@@ -2068,6 +2068,67 @@ describe('AgentPublishService', () => {
 			);
 		});
 
+		it('omits draft pin counts on restore when the pin version lookup fails', async () => {
+			const {
+				service,
+				agentRepository,
+				agentHistoryRepository,
+				taskSnapshotRepository,
+				agentTaskRepository,
+				skillRefs,
+				skillRuntime,
+				telemetry,
+			} = makeService();
+			const targetVersion = makeHistory({
+				versionId: 'published-v1',
+				schema: {
+					...schema,
+					skills: [
+						{ type: 'skill', id: 'skill-1' },
+						{ type: 'skill', id: 'skill-2' },
+					],
+				},
+			});
+			const agent = makeAgent({
+				activeVersionId: 'published-v1',
+				activeVersion: targetVersion,
+				schema: {
+					...schema,
+					skills: [
+						{ type: 'skill', id: 'skill-1' },
+						{ type: 'skill', id: 'skill-2' },
+					],
+				},
+			});
+			skillRefs.draftRefs.set(agentId, [
+				{ type: 'skill', id: 'skill-1' },
+				{ type: 'skill', id: 'skill-2' },
+			]);
+			skillRefs.versionPins.set('published-v1', {
+				'skill-1': pinV1,
+				'skill-2': pinV2,
+			});
+			agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+			agentHistoryRepository.findByVersionAndAgentId.mockResolvedValue(targetVersion);
+			taskSnapshotRepository.findByVersionId.mockResolvedValue([]);
+			agentTaskRepository.replaceForAgent.mockResolvedValue(false);
+			skillRuntime.runtimeVersions.mockRejectedValue(new Error('runtime lookup failed'));
+
+			await service.revertToVersion(agentId, projectId, 'published-v1', person, 'user');
+
+			const modifiedCall = telemetry.track.mock.calls.find(
+				([entry]: [unknown, ...unknown[]]) => entry === TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT,
+			);
+			expect(modifiedCall).toBeDefined();
+			expect(modifiedCall?.[1]).not.toHaveProperty('draft_skill_count');
+			expect(modifiedCall?.[1]).not.toHaveProperty('draft_pinned_skill_count');
+			expect(modifiedCall?.[1]).not.toHaveProperty('draft_outdated_pinned_skill_count');
+			expect(telemetry.track).not.toHaveBeenCalledWith(
+				TELEMETRY_EVENT.AGENTS.AGENT_SKILL_VERSION_CHANGED,
+				expect.anything(),
+			);
+		});
+
 		it('emits no version-change telemetry when restoration fails', async () => {
 			const {
 				service,

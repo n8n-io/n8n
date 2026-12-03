@@ -32,7 +32,11 @@ import { ChatIntegrationRegistry } from './integrations/agent-chat-integration';
 import { syncAgentIntegrations } from './integrations/integrations-sync';
 import { assertSingleConnections } from './integrations/single-connection';
 import { composeJsonConfig, decomposeJsonConfig } from './json-config/agent-config-composition';
-import { fromAgentDocument, type AgentSkillRefs } from './json-config/agent-document';
+import {
+	fromAgentDocument,
+	toAgentDocument,
+	type AgentSkillRefs,
+} from './json-config/agent-document';
 import { AgentTaskRepository } from './repositories/agent-task.repository';
 import { AgentRepository } from './repositories/agent.repository';
 import { getAgentOrThrow } from './utils/get-agent-or-throw';
@@ -360,18 +364,18 @@ export class AgentConfigService {
 				savedSkillRefs: await this.agentSkillRefs.refsForDraft(entity, ctx),
 			};
 		});
-		const draftSkillPinState =
-			await this.skillVersionTelemetry.collectDraftSkillPinState(savedSkillRefs);
+		const savedConfig = saved.schema
+			? toAgentDocument(saved.schema, savedSkillRefs)
+			: replacement.nextSchema;
 		await this.saveCompletion.configurationSaved(
 			{
 				agent: saved,
-				config: replacement.nextSchema,
+				config: savedConfig,
 				projectId,
 				user,
 				by: options.modifiedBy,
 				changedParts,
 				changedSettings,
-				draftSkillPinState,
 			},
 			options.pushRef,
 			emitSetupCompleted,

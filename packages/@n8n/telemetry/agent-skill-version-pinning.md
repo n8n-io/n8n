@@ -63,7 +63,7 @@ Restrict adoption ratios to observed active users or persisted Agents that have 
 - **Snapshot aggregation rule**: Aggregate draft state fields are point-in-time totals for one Agent draft, not increments. Take the latest event per `agent_id` in the window and break timestamp ties by event `uuid`; do not sum counts across multiple events for the same Agent.
 - **Coverage limits**:
   - Covers observed active Agents only. Dormant drafts that are never created, modified, or published during the window emit no row.
-  - A failed pinned-Skill version lookup (or a failed draft Skill ref read on publish) omits all three optional `draft_*` count fields from that lifecycle event. Because queries require non-null counts, affected events are excluded rather than treated as `0`.
+  - A failed pinned-Skill version lookup (or a failed draft Skill ref read on publish) omits all three optional `draft_*` count fields from that lifecycle event. In latest-state snapshot queries, select the latest lifecycle event per Agent first and then exclude Agents whose latest event is missing any count, so stale earlier snapshots do not stand in for a newer incomplete event.
   - If a Skill receives a new version after an Agent draft was last modified or published, an existing pin to the prior version becomes older than latest without emitting a new Agent event until that Agent is next modified or published.
   - Excludes self-hosted instances with diagnostics disabled and PostHog internal/test accounts (`filterTestAccounts: true`).
   - Does not estimate historical pinning usage before rollout.
@@ -152,21 +152,17 @@ SELECT
 ### 4. Aggregate draft state (latest observed state per Agent)
 
 ```sql
-WITH latest_draft_state AS (
+WITH latest_events AS (
   SELECT
     properties.agent_id AS agent_id,
     argMax(
-      toInt64OrNull(toString(properties.draft_skill_count)),
+      tuple(
+        toInt64OrNull(toString(properties.draft_skill_count)),
+        toInt64OrNull(toString(properties.draft_pinned_skill_count)),
+        toInt64OrNull(toString(properties.draft_outdated_pinned_skill_count))
+      ),
       tuple(timestamp, toString(uuid))
-    ) AS draft_skill_count,
-    argMax(
-      toInt64OrNull(toString(properties.draft_pinned_skill_count)),
-      tuple(timestamp, toString(uuid))
-    ) AS draft_pinned_skill_count,
-    argMax(
-      toInt64OrNull(toString(properties.draft_outdated_pinned_skill_count)),
-      tuple(timestamp, toString(uuid))
-    ) AS draft_outdated_pinned_skill_count
+    ) AS latest_counts
   FROM events
   WHERE event IN (
     'User created agent',
@@ -179,12 +175,20 @@ WITH latest_draft_state AS (
     'Builder published agent',
     'MCP published agent'
   )
-    AND toInt64OrNull(toString(properties.draft_skill_count)) IS NOT NULL
-    AND toInt64OrNull(toString(properties.draft_pinned_skill_count)) IS NOT NULL
-    AND toInt64OrNull(toString(properties.draft_outdated_pinned_skill_count)) IS NOT NULL
     AND timestamp >= toDateTime('{start_utc}')
     AND timestamp < toDateTime('{end_utc}')
   GROUP BY agent_id
+),
+latest_draft_state AS (
+  SELECT
+    agent_id,
+    tupleElement(latest_counts, 1) AS draft_skill_count,
+    tupleElement(latest_counts, 2) AS draft_pinned_skill_count,
+    tupleElement(latest_counts, 3) AS draft_outdated_pinned_skill_count
+  FROM latest_events
+  WHERE tupleElement(latest_counts, 1) IS NOT NULL
+    AND tupleElement(latest_counts, 2) IS NOT NULL
+    AND tupleElement(latest_counts, 3) IS NOT NULL
 )
 SELECT
   count() AS observed_agents,
