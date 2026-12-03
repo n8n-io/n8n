@@ -13,6 +13,7 @@ import type {
 	SimulatedTool,
 	SimulationBackend,
 	SimulationWorld,
+	ToolCallContext,
 } from '../tool-simulation.contracts';
 import {
 	type AgentSimulationGym,
@@ -29,12 +30,6 @@ const HTTP_REQUEST_NODE_TYPES = new Set([
 
 /** Its nodes run in this process, and each request they send goes through the world. */
 const PER_REQUEST_KINDS = new Set<SimulatedTool['kind']>(['workflow']);
-
-/**
- * Same read set as the held-action classifier, so a request it holds is never shown as a read.
- * A POST read still counts as a write here: only the tool call's action mode can tell them apart.
- */
-const READ_METHODS = new Set(['GET', 'HEAD']);
 
 const HTTP_SCHEMES = new Set(['http:', 'https:']);
 
@@ -100,8 +95,7 @@ export class GymSimulationBackend implements SimulationBackend {
 		return {
 			worldId: tenant.id,
 			backend: this.id,
-			handleRequest: async (request, call) =>
-				await this.handleRequest(gym, tenant, request, call.signal),
+			handleRequest: async (request, call) => await this.handleRequest(gym, tenant, request, call),
 		};
 	}
 
@@ -119,7 +113,7 @@ export class GymSimulationBackend implements SimulationBackend {
 		gym: AgentSimulationGym,
 		tenant: AgentSimulationGymTenant,
 		request: OutboundRequest,
-		signal: AbortSignal | undefined,
+		{ signal, actionMode }: ToolCallContext,
 	): Promise<SimulatedReply> {
 		// A stopped run neither starts nor waits for a reply. The session then blocks the call.
 		if (signal?.aborted) throw stoppedError();
@@ -207,9 +201,9 @@ export class GymSimulationBackend implements SimulationBackend {
 			return { outcome: 'unavailable', detail: 'The request is too large for the test world.' };
 		}
 
-		const evidence: ToolCallEvidence = READ_METHODS.has(request.method.toUpperCase())
-			? 'world_read'
-			: 'world_write';
+		// The tool call's action mode decides, not the HTTP method: a search can use POST. So
+		// `world_write` shows only on a call that n8n holds as a send or change.
+		const evidence: ToolCallEvidence = actionMode === 'write_hold' ? 'world_write' : 'world_read';
 		return {
 			outcome: 'served',
 			source: 'world_state',

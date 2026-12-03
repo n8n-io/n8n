@@ -76,6 +76,8 @@ const agent: SimulatedAgent = {
 
 const openInput = { ownerId: 'user-1', testChatId: 'chat-1', agent, firstMessage: 'hi' };
 const call = { toolName: 'Send Slack' };
+const writeCall = { toolName: 'Send Slack', actionMode: 'write_hold' } as const;
+const readCall = { toolName: 'Read Slack', actionMode: 'read_through' } as const;
 
 const post = (text: string): OutboundRequest => ({
 	protocol: 'http',
@@ -127,8 +129,8 @@ describe('GymSimulationBackend', () => {
 		const { backend } = setup();
 		const world = await backend.openWorld(openInput);
 
-		const written = await world.handleRequest(post('Deploy done'), call);
-		const read = await world.handleRequest(get('/api/conversations.history'), call);
+		const written = await world.handleRequest(post('Deploy done'), writeCall);
+		const read = await world.handleRequest(get('/api/conversations.history'), readCall);
 
 		expect(written).toEqual({
 			outcome: 'served',
@@ -146,21 +148,24 @@ describe('GymSimulationBackend', () => {
 	});
 
 	it.each([
-		['GET', 'world_read'],
-		['head', 'world_read'],
-		['OPTIONS', 'world_write'],
-		['DELETE', 'world_write'],
-	])('marks a %s request as %s, like the held-action classifier', async (method, evidence) => {
-		const { backend } = setup();
-		const world = await backend.openWorld(openInput);
+		{ method: 'POST', toolCall: readCall, evidence: 'world_read' },
+		{ method: 'GET', toolCall: readCall, evidence: 'world_read' },
+		{ method: 'GET', toolCall: writeCall, evidence: 'world_write' },
+		{ method: 'DELETE', toolCall: writeCall, evidence: 'world_write' },
+	])(
+		'marks a $method request in a $toolCall.actionMode call as $evidence',
+		async ({ method, toolCall, evidence }) => {
+			const { backend } = setup();
+			const world = await backend.openWorld(openInput);
 
-		const reply = await world.handleRequest(
-			{ protocol: 'http', method, url: 'https://slack.com/api/conversations.history' },
-			call,
-		);
+			const reply = await world.handleRequest(
+				{ protocol: 'http', method, url: 'https://slack.com/api/conversations.history' },
+				toolCall,
+			);
 
-		expect(reply).toMatchObject({ outcome: 'served', evidence: [evidence] });
-	});
+			expect(reply).toMatchObject({ outcome: 'served', evidence: [evidence] });
+		},
+	);
 
 	it('keeps each set-cookie value apart instead of joining them into one cookie', async () => {
 		const { backend } = setup();
