@@ -355,7 +355,8 @@ export class WorkflowTriggerActivator {
 			async (span) => {
 				this.applyVersionToDbWorkflow(dbWorkflow, version);
 				const workflow = this.createWorkflow(dbWorkflow);
-				// Before both phases, since webhook registration can also write static data.
+				// Registered triggers share one static data object, kept by the trigger registry.
+				// Swap it in before both phases: webhook setup also writes to it (for example a webhook ID).
 				this.nonWebhookTriggerRegistrar.shareStaticData(workflow, nodeIds);
 
 				const additionalData = await WorkflowExecuteAdditionalData.getBase({
