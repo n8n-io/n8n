@@ -1,0 +1,16 @@
+packages/cli/src/modules/agents/__tests__/agent-test-run.service.test.ts
+  h_8a472ace01776f 908-935
+packages/cli/src/modules/agents/agent-test-run.service.ts
+  h_8a472ace01776f 67-68,548,692
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "22400d3d139e2ea1faba3b0de615ed1cb19be45b",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
