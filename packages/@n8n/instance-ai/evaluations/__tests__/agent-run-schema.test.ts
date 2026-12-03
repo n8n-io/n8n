@@ -592,20 +592,42 @@ describe('expectation keys stay unambiguous', () => {
 });
 
 describe('agentRunOptions', () => {
-	it('keeps the seeded memory on every direct run', () => {
-		expect(agentRunOptions({})).toEqual({ keepMemory: true });
+	const MEMORY_ON = { enabled: true, storage: 'n8n', episodicMemory: { enabled: true } };
+	const seeded = (memory: unknown, agentRun: Record<string, unknown> = {}) => ({
+		agentRun,
+		seed: { mode: 'inline', agents: [{ id: SEED_AGENT_ID, config: { name: 'Bot', memory } }] },
 	});
 
-	it('ignores the removed keepMemory: false', () => {
+	it('keeps the seeded memory when the Agent has it on', () => {
+		expect(agentRunOptions(seeded(MEMORY_ON))).toEqual({ keepMemory: true });
+	});
+
+	it('does not keep memory when the overrides turn it off, so the run is not a memory run', () => {
 		const configOverrides = { memory: { enabled: false } };
 
-		expect(agentRunOptions({ keepMemory: false, configOverrides })).toEqual({
-			keepMemory: true,
-			configOverrides,
-		});
+		expect(agentRunOptions(seeded(MEMORY_ON, { configOverrides }))).toEqual({ configOverrides });
+	});
+
+	it('does not keep memory for an Agent seeded without it, whatever the removed keepMemory says', () => {
+		expect(agentRunOptions(seeded(undefined, { keepMemory: true }))).toEqual({});
+	});
+
+	it('reads the Agent under test, not the first seeded one', () => {
+		const testCase = {
+			agentRun: { agent: 'second' },
+			seed: {
+				mode: 'inline',
+				agents: [
+					{ id: 'first', config: { memory: MEMORY_ON } },
+					{ id: 'second', config: {} },
+				],
+			},
+		};
+
+		expect(agentRunOptions(testCase)).toEqual({});
 	});
 
 	it('sends nothing for an assistant build', () => {
-		expect(agentRunOptions(undefined)).toBeUndefined();
+		expect(agentRunOptions({})).toBeUndefined();
 	});
 });
