@@ -42,6 +42,7 @@ export type PreviewSide = {
 	 * Lists the credentials that the project holds in its own folder, even when no workflow uses
 	 * them. The file decides a change, like any other resource. A package file holds no secret
 	 * value, so a secret that changes is not a change. An expression, the name and the type are.
+	 * On Apply, the import plan decides what changes.
 	 */
 	ownedCredentials?: boolean;
 	/**
@@ -319,18 +320,15 @@ function applyOperationRules(
 }
 
 /**
- * A workflow, or a project or folder that the operation adds or changes. On Promote also a
- * credential that the project owns and that the operation adds or changes. A credential outside the
- * folder of its owner project has no parent here, and only its owner project can select it.
+ * A workflow, or a project, folder or credential that the operation adds or changes. A credential
+ * is selectable on Promote and on Apply when its owner project holds it in its own folder. A
+ * credential outside that folder has no parent here, and only its owner project can select it.
  */
-function isSelectable(
-	{ type, change, parentKey }: PromotionResource,
-	direction: PromotionDirection,
-): boolean {
+function isSelectable({ type, change, parentKey }: PromotionResource): boolean {
 	if (type === 'workflow') return true;
 	const changed = change === 'added' || change === 'modified';
 	// `parentKey` is set only when the credential sits in the folder of a project or a folder in it.
-	if (type === 'credential') return direction === 'promote' && changed && parentKey !== null;
+	if (type === 'credential') return changed && parentKey !== null;
 	return (type === 'project' || type === 'folder') && changed;
 }
 
@@ -473,12 +471,7 @@ export function buildPreview({
 		const compared = compareResource(current, before, after);
 		const resource = operation ? applyOperationRules(compared, { ...operation, before }) : compared;
 		if (resource)
-			all.set(
-				key,
-				operation
-					? { ...resource, selectable: isSelectable(resource, operation.direction) }
-					: resource,
-			);
+			all.set(key, operation ? { ...resource, selectable: isSelectable(resource) } : resource);
 	}
 
 	const { links, missingWorkflows } = dependencyLinks(desired, desiredIndex, projectIds);
@@ -493,8 +486,14 @@ export function buildPreview({
 	for (const [key, resource] of all) {
 		if (resource.change !== 'unchanged') listed.add(key);
 	}
+	// A changed dependency travels with a workflow that uses it, so that workflow is listed too.
+	// A selectable credential travels by itself and needs no workflow.
 	for (const link of dependencies) {
-		if (listed.has(link.resourceKey) && link.included) listed.add(link.workflowKey);
+		const dependency = all.get(link.resourceKey);
+		const travelsAlone = dependency?.type === 'credential' && dependency.selectable;
+		if (listed.has(link.resourceKey) && link.included && !travelsAlone) {
+			listed.add(link.workflowKey);
+		}
 	}
 	// Promote selects whole containers, so it lists the workflows inside a changed one. Apply moves
 	// or renames a folder only together with a selected workflow inside it, so it lists those too.

@@ -16,7 +16,7 @@ import type { ResourceKey, SelectionGraph } from './promotionPreview.selection';
 export type OperationSelection = {
 	workflowIds: string[];
 	folderIds: string[];
-	/** Credentials that the project owns. Only Promote sends them. */
+	/** Credentials that the project owns. Promote and the Apply of a project send them. */
 	credentialIds: string[];
 };
 
