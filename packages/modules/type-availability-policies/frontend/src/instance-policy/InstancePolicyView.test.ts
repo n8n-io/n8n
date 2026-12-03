@@ -12,7 +12,7 @@ import { nextTick, reactive } from 'vue';
 import InstancePolicyView from './InstancePolicyView.vue';
 import { useInstancePolicyStore } from './instance-policy.store';
 import { accessFilter } from '../__tests__/table';
-import { useRestrictReviewStore } from './restrict-review/restrict-review.store';
+import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
 import { POLICIES_LANDING_VIEW } from '../type-availability-policies.constants';
 
 const { route, push, replace, track, fetchInstancePolicy, fetchInstanceAccess } = vi.hoisted(

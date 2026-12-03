@@ -364,6 +364,17 @@ describe('TypeAccessTable', () => {
 		expect(emitted('change')).toBeUndefined();
 	});
 
+	it('emits the current access of a row whose restriction waits for its review', async () => {
+		const { getByTestId, emitted } = setup([
+			{ ...row('airtableApi', 'Airtable API'), checking: true },
+		]);
+
+		await userEvent.click(accessTrigger(getByTestId, 'airtableApi'));
+		await userEvent.click(await findPopupItem(MENU_ITEM, 'Allowed'));
+
+		expect(emitted('change')).toEqual([['airtableApi', 'allow', 'Airtable API']]);
+	});
+
 	it('shows the usage of each row, and no value for an unknown usage', () => {
 		const { getByRole, getByTestId } = setup([
 			row('bitlyApi', 'Bitly API', 'allow', true, {
