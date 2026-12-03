@@ -736,6 +736,27 @@ describe('mcp.store', () => {
 			expect(store.gatewayCreditsAllowedRedirectUrisLoaded).toBe(true);
 		});
 
+		it('marks the allowlist as not loaded while it loads again', async () => {
+			let resolveFetch: (value: { uris: string[] }) => void = () => {};
+			vi.spyOn(mcpApi, 'getGatewayCreditsAllowedRedirectUris')
+				.mockResolvedValueOnce({ uris: ['https://old.example.com/cb'] })
+				.mockReturnValueOnce(
+					new Promise((resolve) => {
+						resolveFetch = resolve;
+					}),
+				);
+			const store = useMCPStore();
+			await store.fetchGatewayCreditsAllowedRedirectUris();
+
+			const fetching = store.fetchGatewayCreditsAllowedRedirectUris();
+			expect(store.gatewayCreditsAllowedRedirectUrisLoaded).toBe(false);
+			resolveFetch({ uris: ['https://new.example.com/cb'] });
+			await fetching;
+
+			expect(store.gatewayCreditsAllowedRedirectUrisLoaded).toBe(true);
+			expect(store.gatewayCreditsAllowedRedirectUris).toEqual(['https://new.example.com/cb']);
+		});
+
 		it('does not let an older allowlist load overwrite a newer save', async () => {
 			let resolveFetch: (value: { uris: string[] }) => void = () => {};
 			vi.spyOn(mcpApi, 'getGatewayCreditsAllowedRedirectUris').mockReturnValue(

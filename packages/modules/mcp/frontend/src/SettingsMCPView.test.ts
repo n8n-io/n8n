@@ -983,15 +983,32 @@ describe('SettingsMCPView', () => {
 		it('does not open the redirect URIs dialog before the saved list loads', async () => {
 			mcpStore.gatewayCreditsAllowedRedirectUrisLoaded = false;
 
-			const { getByTestId } = createComponent({ pinia });
+			const { getByTestId, queryByTestId } = createComponent({ pinia });
 			await waitAllPromises();
 			await userEvent.click(getByTestId('mcp-gateway-credits-redirect-uris-row'));
 			await waitAllPromises();
 
 			expect(getByTestId('mcp-gateway-credits-redirect-uris-row')).not.toHaveTextContent('None');
-			expect(
-				document.querySelector('[data-test-id="mcp-gateway-credits-redirect-uris-save"]'),
-			).toBeNull();
+			expect(queryByTestId('mcp-gateway-credits-redirect-uris-dialog-stub')).toBeNull();
+		});
+
+		it('loads the saved list again when the row is clicked after a failed load', async () => {
+			mcpStore.gatewayCreditsAllowedRedirectUrisLoaded = false;
+			mcpStore.fetchGatewayCreditsAllowedRedirectUris.mockRejectedValueOnce(new Error('offline'));
+
+			const { getByTestId, queryByTestId } = createComponent({ pinia });
+			await waitAllPromises();
+			expect(queryByTestId('mcp-gateway-credits-redirect-uris-dialog-stub')).toBeNull();
+
+			mcpStore.fetchGatewayCreditsAllowedRedirectUris.mockImplementationOnce(async () => {
+				mcpStore.gatewayCreditsAllowedRedirectUrisLoaded = true;
+				return [];
+			});
+			await userEvent.click(getByTestId('mcp-gateway-credits-redirect-uris-row'));
+			await waitAllPromises();
+
+			expect(mcpStore.fetchGatewayCreditsAllowedRedirectUris).toHaveBeenCalledTimes(2);
+			expect(getByTestId('mcp-gateway-credits-redirect-uris-dialog-stub')).toBeVisible();
 		});
 
 		it('is hidden from a user without mcp:gatewayCredits, and does not load the allowlist', async () => {

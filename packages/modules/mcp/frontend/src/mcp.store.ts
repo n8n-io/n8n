@@ -236,6 +236,8 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 
 	async function fetchGatewayCreditsAllowedRedirectUris(): Promise<string[]> {
 		const seq = ++allowlistRequestSeq;
+		// The list in memory can be older than the server's, so it is not editable until this fetch returns.
+		gatewayCreditsAllowedRedirectUrisLoaded.value = false;
 		const { uris } = await getGatewayCreditsAllowedRedirectUris(rootStore.restApiContext);
 		if (seq === allowlistRequestSeq) {
 			gatewayCreditsAllowedRedirectUris.value = uris;

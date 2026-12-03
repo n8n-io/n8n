@@ -195,16 +195,19 @@ const showGatewayCreditsSection = computed(
 );
 const gatewayCreditsSaving = ref(false);
 
+const loadGatewayCreditsAllowedRedirectUris = async () => {
+	try {
+		await mcpStore.fetchGatewayCreditsAllowedRedirectUris();
+	} catch (error) {
+		toast.showError(error, i18n.baseText('settings.mcp.allowedRedirectUris.error.loading'));
+	}
+};
+
 // The allowlist is not in the module settings, so load it when the section shows.
 watch(
 	() => showGatewayCreditsSection.value && mcpStore.mcpAccessEnabled,
 	async (show) => {
-		if (!show) return;
-		try {
-			await mcpStore.fetchGatewayCreditsAllowedRedirectUris();
-		} catch (error) {
-			toast.showError(error, i18n.baseText('settings.mcp.allowedRedirectUris.error.loading'));
-		}
+		if (show) await loadGatewayCreditsAllowedRedirectUris();
 	},
 	{ immediate: true },
 );
@@ -289,8 +292,12 @@ const gatewayCreditsRedirectUrisValue = computed(() => {
 });
 
 // Opens only after the saved list loaded: a save replaces the whole list on the server.
-const openGatewayCreditsRedirectUrisDialog = () => {
-	if (gatewayCreditsDisabled.value || !mcpStore.gatewayCreditsAllowedRedirectUrisLoaded) return;
+// When the load failed, a click loads it again.
+const openGatewayCreditsRedirectUrisDialog = async () => {
+	if (gatewayCreditsDisabled.value) return;
+	if (!mcpStore.gatewayCreditsAllowedRedirectUrisLoaded)
+		await loadGatewayCreditsAllowedRedirectUris();
+	if (!mcpStore.gatewayCreditsAllowedRedirectUrisLoaded) return;
 	showGatewayCreditsRedirectUrisDialog.value = true;
 };
 
@@ -735,7 +742,7 @@ onBeforeUnmount(() => {
 						:title="i18n.baseText('settings.mcp.gatewayCredits.redirectUris.title')"
 						:description="i18n.baseText('settings.mcp.gatewayCredits.redirectUris.description')"
 						:max-description-lines="3"
-						:clickable="!gatewayCreditsDisabled && mcpStore.gatewayCreditsAllowedRedirectUrisLoaded"
+						:clickable="!gatewayCreditsDisabled"
 						data-test-id="mcp-gateway-credits-redirect-uris-row"
 						data-attr="mcp-gateway-credits-redirect-uris-row"
 						@click="openGatewayCreditsRedirectUrisDialog"
