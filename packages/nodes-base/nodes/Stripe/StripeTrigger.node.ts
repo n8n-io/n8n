@@ -885,8 +885,12 @@ export class StripeTrigger implements INodeType {
 
 				// The stored id can belong to an endpoint of another instance, for example
 				// after importing the workflow elsewhere. Leave that endpoint alone and let
-				// create() register one for this URL.
-				if (existingEndpoint.url !== this.getNodeWebhookUrl('default')) {
+				// create() register one for this URL. Test webhooks use a different URL than
+				// the production endpoint, so only compare for production activations.
+				if (
+					this.getMode() !== 'manual' &&
+					existingEndpoint.url !== this.getNodeWebhookUrl('default')
+				) {
 					delete webhookData.webhookId;
 					delete webhookData.webhookEvents;
 					delete webhookData.webhookSecret;

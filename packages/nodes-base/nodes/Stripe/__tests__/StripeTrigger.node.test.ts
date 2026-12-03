@@ -151,6 +151,24 @@ describe('Stripe Trigger Node', () => {
 			);
 		});
 
+		it('should keep the production endpoint when a test webhook is registered', async () => {
+			const staticData = storedEndpoint();
+			(mockNodeFunctions.getWorkflowStaticData as Mock).mockReturnValue(staticData);
+			(mockNodeFunctions.getMode as Mock).mockReturnValue('manual');
+			(mockNodeFunctions.getNodeWebhookUrl as Mock).mockReturnValue(
+				'https://webhook.url/webhook-test/test',
+			);
+			mockedStripeApiRequest.mockResolvedValueOnce({
+				id: 'we_test123',
+				url: 'https://webhook.url/webhook/test',
+			});
+
+			const exists = await node.webhookMethods.default.checkExists.call(mockNodeFunctions);
+
+			expect(exists).toBe(true);
+			expect(staticData.webhookId).toBe('we_test123');
+		});
+
 		it('should return false when the stored endpoint no longer exists', async () => {
 			const staticData: Record<string, unknown> = storedEndpoint();
 			(mockNodeFunctions.getWorkflowStaticData as Mock).mockReturnValue(staticData);
