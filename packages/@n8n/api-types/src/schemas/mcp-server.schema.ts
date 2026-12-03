@@ -3,7 +3,10 @@ import { isRecord } from '@n8n/utils/is-record';
 import { jsonSizeExceeds } from '@n8n/utils/json/json-size-exceeds';
 import { z } from 'zod';
 
-import { AgentPersonalisationConfigSchema } from '../agents/agent-json-config.schema';
+import {
+	AgentPersonalisationConfigSchema,
+	NodeConfigSchema,
+} from '../agents/agent-json-config.schema';
 import { jsonValueSchema } from './json-value.schema';
 import { projectTypeSchema } from './project.schema';
 
@@ -249,6 +252,8 @@ export const mcpServerToolBrokenReasonSchema = z.enum([
 	'deleted',
 	'moved',
 	'invalid_fixed_value',
+	'node_unavailable',
+	'credential_unavailable',
 ]);
 export type McpServerToolBrokenReason = z.infer<typeof mcpServerToolBrokenReasonSchema>;
 
@@ -334,6 +339,8 @@ export const mcpServerToolSchema = z.object({
 	draftSource: mcpServerToolDraftSourceSchema,
 	position: z.number().int(),
 	brokenReason: mcpServerToolBrokenReasonSchema.nullable(),
+	nodeName: z.string().optional(),
+	nodeType: z.string().optional(),
 	createdAt: z.string().datetime(),
 	updatedAt: z.string().datetime(),
 });
@@ -409,10 +416,39 @@ export type McpServerToolInputField = z.infer<typeof mcpServerToolInputFieldSche
  * successful execution.
  * `outputs` is `null` when no readable successful execution exists.
  */
+/** The node of a node tool. `name` is the node name, which the tool name comes from. */
+export const mcpServerNodeToolSchema = NodeConfigSchema.extend({
+	name: z.string().trim().min(1).max(MCP_SERVER_NAME_MAX_LENGTH),
+}).strict();
+export type McpServerNodeTool = z.infer<typeof mcpServerNodeToolSchema>;
+
+export const MCP_SERVER_HTTP_REQUEST_NODE_TYPES: readonly string[] = [
+	'n8n-nodes-base.httpRequest',
+	'n8n-nodes-base.httpRequestTool',
+];
+
+export function isMcpServerNodeToolUrlExpression(nodeType: string, url: unknown): boolean {
+	return (
+		MCP_SERVER_HTTP_REQUEST_NODE_TYPES.includes(nodeType) &&
+		typeof url === 'string' &&
+		url.startsWith('=')
+	);
+}
+
+export function isMcpServerNodeToolVariableRoute(nodeType: string, options: unknown): boolean {
+	if (!MCP_SERVER_HTTP_REQUEST_NODE_TYPES.includes(nodeType) || !isRecord(options)) return false;
+	const pagination = isRecord(options.pagination) ? options.pagination.pagination : undefined;
+	return (
+		(typeof options.proxy === 'string' && options.proxy.startsWith('=')) ||
+		(isRecord(pagination) && pagination.paginationMode === 'responseContainsNextURL')
+	);
+}
+
 export const mcpServerToolDetailSchema = mcpServerToolSchema.extend({
 	sourceName: z.string().nullable(),
 	inputs: z.array(mcpServerToolInputFieldSchema),
 	outputs: z.array(mcpServerToolFieldSchema).nullable(),
+	node: mcpServerNodeToolSchema.nullable().optional(),
 });
 export type McpServerToolDetailResponse = z.infer<typeof mcpServerToolDetailSchema>;
 

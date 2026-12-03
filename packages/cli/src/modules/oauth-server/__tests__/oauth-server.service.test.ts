@@ -1817,6 +1817,36 @@ describe('OAuthServerService', () => {
 				email: '',
 			});
 		});
+
+		it('leaves out the secret and the owner columns of a client', async () => {
+			const manager = Object.assign(new Person(), { id: 'owner-1', role: GLOBAL_OWNER_ROLE });
+			userConsentRepository.findConnectedClients.mockResolvedValue({
+				rows: [
+					{
+						userId: 'owner-1',
+						clientId: 'client-123',
+						grantedAt: 1000,
+						scope: [],
+						client: {
+							id: 'client-123',
+							name: 'Test Client',
+							clientSecret: 'secret',
+							clientSecretExpiresAt: 123,
+							serviceAccountId: null,
+						},
+						user: manager,
+					} as unknown as UserConsent,
+				],
+				total: 1,
+			});
+			userConsentRepository.countConnectedConsents.mockResolvedValue(1);
+
+			const result = await service.getAllClients(manager, {});
+
+			expect(result.clients).toEqual([
+				{ id: 'client-123', name: 'Test Client', grantedAt: 1000, scopes: [] },
+			]);
+		});
 	});
 
 	describe('deleteClient', () => {

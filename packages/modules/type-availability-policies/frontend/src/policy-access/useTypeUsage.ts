@@ -17,7 +17,8 @@ export function useTypeUsage(fetchUsage: () => Promise<Record<string, TypeUsage>
 		try {
 			usage.value = await fetchUsage();
 		} catch {
-			// Callers show no value instead.
+			// Old counts can hide a type that is now in use, so callers treat the usage as unknown.
+			usage.value = null;
 		}
 	});
 
