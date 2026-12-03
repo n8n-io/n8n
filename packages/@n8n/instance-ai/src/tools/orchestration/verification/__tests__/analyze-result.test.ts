@@ -782,6 +782,7 @@ describe('analyzeVerificationResult — cancelled runs', () => {
 			category: 'blocked',
 			shouldEdit: false,
 			reason: 'execution_cancelled',
+			guidance: expect.stringContaining('cancelled'),
 		});
 	});
 
