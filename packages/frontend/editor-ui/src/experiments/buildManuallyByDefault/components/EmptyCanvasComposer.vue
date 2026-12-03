@@ -281,6 +281,7 @@ async function onConnectOptionClick(client: EmptyCanvasConnectOption) {
 					:class="[$style.form, { [$style.formMultiline]: isMultiline }]"
 					@submit.prevent="onSubmit"
 				>
+					<!-- A native textarea: resizeInput() measures and animates its height for the pill-to-box switch, which N8nInput's autosize does not support. -->
 					<textarea
 						ref="input"
 						v-model="prompt"
@@ -306,7 +307,7 @@ async function onConnectOptionClick(client: EmptyCanvasConnectOption) {
 				<div
 					v-if="store.showConnectRow"
 					:class="[$style.connectRow, { [$style.connectRowHidden]: isConnectRowHidden }]"
-					:aria-hidden="isConnectRowHidden"
+					:inert="isConnectRowHidden || undefined"
 					data-test-id="empty-canvas-composer-connect-row"
 				>
 					<span :class="$style.connectLabel">
@@ -363,6 +364,7 @@ async function onConnectOptionClick(client: EmptyCanvasConnectOption) {
 <style lang="scss" module>
 @use '@n8n/design-system/css/common/var';
 @use '@n8n/design-system/css/mixins/mixins';
+@use '@n8n/design-system/css/mixins/focus';
 
 // Timings and curves come from the design prototype. No duration token matches them.
 $ease-grow: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -433,9 +435,10 @@ $send-reserve: calc(#{$form-gap} + #{$send-button-size} + #{$form-padding-right}
 		max-width: calc(100cqw - #{$controls-reserve} - var(--spacing--sm));
 	}
 	padding-block: $form-padding-block;
-	padding-left: var(--spacing--sm);
-	padding-right: $form-padding-right;
+	padding-inline-start: var(--spacing--sm);
+	padding-inline-end: $form-padding-right;
 	background: var(--background--surface);
+	background-clip: padding-box;
 	border: var(--border-width, 1px) var(--border-style, solid) var(--border-color--subtle);
 	// Half the height of the one-line form (the send button, the paddings and the
 	// border), so it is a full pill. --radius--full would animate badly to the box.
@@ -447,6 +450,11 @@ $send-reserve: calc(#{$form-gap} + #{$send-button-size} + #{$form-padding-right}
 
 	@media (prefers-reduced-motion: reduce) {
 		transition: none;
+	}
+
+	// The input has no outline of its own, so the form shows the focus ring.
+	&:has(.textarea:focus-visible) {
+		@include focus.focus-ring-with-border;
 	}
 }
 
@@ -495,8 +503,8 @@ $send-reserve: calc(#{$form-gap} + #{$send-button-size} + #{$form-padding-right}
 	// and the scrollbar sits on the right border. The padding keeps the text clear of
 	// the send button, which sits on top of the input.
 	.formMultiline & {
-		margin-right: calc(#{$send-reserve} * -1);
-		padding-right: $send-reserve;
+		margin-inline-end: calc(#{$send-reserve} * -1);
+		padding-inline-end: $send-reserve;
 		overflow-y: auto;
 		@include mixins.scroll-bar;
 
@@ -616,6 +624,7 @@ $send-reserve: calc(#{$form-gap} + #{$send-button-size} + #{$form-padding-right}
 	margin: calc(var(--height--lg) / -2) 0 0 calc(var(--height--lg) / -2);
 	border-radius: var(--radius--full);
 	background: var(--background--surface);
+	background-clip: padding-box;
 	border: var(--border-width, 1px) var(--border-style, solid)
 		color-mix(in srgb, var(--background--brand) 60%, transparent);
 	box-shadow:

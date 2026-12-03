@@ -134,18 +134,18 @@ describe('EmptyCanvasComposer', () => {
 		const { getByTestId } = render({ props: { isCanvasEmpty: true } });
 		const row = getByTestId('empty-canvas-composer-connect-row');
 		const input = getByTestId('empty-canvas-composer-input');
-		expect(row).toHaveAttribute('aria-hidden', 'false');
+		expect(row).not.toHaveAttribute('inert');
 
 		await userEvent.click(input);
-		expect(row).toHaveAttribute('aria-hidden', 'true');
+		expect(row).toHaveAttribute('inert');
 
 		await userEvent.type(input, 'Hi');
 		await userEvent.click(document.body);
-		expect(row).toHaveAttribute('aria-hidden', 'true');
+		expect(row).toHaveAttribute('inert');
 
 		await userEvent.clear(input);
 		await userEvent.click(document.body);
-		expect(row).toHaveAttribute('aria-hidden', 'false');
+		expect(row).not.toHaveAttribute('inert');
 	});
 
 	it('sends with Enter and adds a line with Shift+Enter', async () => {
@@ -360,10 +360,7 @@ describe('EmptyCanvasComposer', () => {
 			const input = getByTestId('empty-canvas-composer-input');
 			await waitFor(() => expect(input).not.toHaveFocus());
 			expect(input.style.height).toBe('');
-			expect(getByTestId('empty-canvas-composer-connect-row')).toHaveAttribute(
-				'aria-hidden',
-				'false',
-			);
+			expect(getByTestId('empty-canvas-composer-connect-row')).not.toHaveAttribute('inert');
 		});
 
 		it('opens the empty composer to three lines when the placeholder wraps', async () => {
