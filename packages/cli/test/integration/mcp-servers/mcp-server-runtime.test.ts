@@ -32,7 +32,7 @@ import {
 	softDeleteMcpServer,
 	updateMcpServerConnectionLastUsedAt,
 } from '@n8n/backend-module-mcp-servers/testing';
-import type { Project, User } from '@n8n/db';
+import type { Person, Project, User } from '@n8n/db';
 import { ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 import { Container } from '@n8n/di';
 import { LocalAuthorizationServer } from '@n8n/inbound-auth';
@@ -82,9 +82,9 @@ const TRIGGER: INode = {
 	},
 };
 
-let member: User;
-let viewer: User;
-let outsider: User;
+let member: Person;
+let viewer: Person;
+let outsider: Person;
 let project: Project;
 let serverSlug: string;
 let serverId: string;

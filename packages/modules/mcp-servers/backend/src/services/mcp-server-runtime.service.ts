@@ -279,8 +279,8 @@ export class McpServerRuntimeService {
 		request: CallToolRequest,
 		caller: McpServerCaller,
 	): Promise<CallOutcome | { invalidInput: string }> {
-		const startedAt = Date.now();
 		const clientName = await this.resolveClientName(caller.clientId);
+		const startedAt = Date.now();
 		let outcome: CallOutcome | { invalidInput: string };
 		try {
 			outcome = await this.runTool(

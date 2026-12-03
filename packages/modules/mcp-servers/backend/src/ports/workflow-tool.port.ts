@@ -80,7 +80,7 @@ export interface WorkflowToolRunOptions {
 	/** How long the call waits for the run, in milliseconds. After that the run goes on, and the result has status `running`. */
 	waitMs: number;
 	/** The person and client that called the tool, exposed to the workflow as `$caller`. */
-	caller?: WorkflowToolCaller;
+	caller: WorkflowToolCaller;
 }
 
 /** A run that started. */

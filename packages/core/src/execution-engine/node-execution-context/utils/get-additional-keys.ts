@@ -17,11 +17,26 @@ function appendResumeToken(url: string, token: string): string {
 	return urlObj.toString();
 }
 
-/** Copies the caller so a node cannot mutate `runExecutionData.caller` for downstream nodes. */
+function toNullableString(value: unknown): string | null {
+	return typeof value === 'string' ? value : null;
+}
+
+/** Copies only the declared scalar fields so a node cannot mutate `runExecutionData.caller` or read unexpected properties. */
 function cloneExecutionCaller(caller: IExecutionCaller): IExecutionCaller {
 	return {
-		user: { ...caller.user },
-		...(caller.client && { client: { ...caller.client } }),
+		user: {
+			id: typeof caller.user.id === 'string' ? caller.user.id : '',
+			email: toNullableString(caller.user.email),
+			firstName: toNullableString(caller.user.firstName),
+			lastName: toNullableString(caller.user.lastName),
+		},
+		...(typeof caller.client === 'object' &&
+			caller.client !== null && {
+				client: {
+					id: toNullableString(caller.client.id),
+					name: toNullableString(caller.client.name),
+				},
+			}),
 	};
 }
 

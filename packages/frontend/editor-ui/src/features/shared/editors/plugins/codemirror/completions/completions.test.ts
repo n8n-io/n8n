@@ -898,7 +898,7 @@ describe('Resolution-based completions', () => {
 				user: { id: 'user-1', email: 'maya@example.com', firstName: 'Maya', lastName: 'Lind' },
 				client: { id: 'claude-code-client', name: 'Claude Code' },
 			};
-			vi.spyOn(workflowHelpers, 'resolveParameter').mockImplementation((expression) => {
+			vi.spyOn(workflowHelpers, 'resolveParameter').mockImplementation(async (expression) => {
 				if (expression === '={{ $caller }}') return caller;
 				if (expression === '={{ $caller.user }}') return caller.user;
 				if (expression === '={{ $caller.client }}') return caller.client;

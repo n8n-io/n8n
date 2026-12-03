@@ -232,4 +232,39 @@ describe('getAdditionalKeys', () => {
 
 		expect(result.$caller).toBeUndefined();
 	});
+
+	it('should expose only declared scalar fields from $caller', () => {
+		const dataWithExtraFields = mock<IRunExecutionData>({
+			resultData: { runData: {}, metadata: {} },
+			caller: {
+				user: {
+					id: 'user-1',
+					email: 'maya@example.com',
+					firstName: 'Maya',
+					lastName: null,
+					extra: 'secret',
+				},
+				client: {
+					id: 'claude-code-client',
+					name: 'Claude Code',
+					nested: { leak: true },
+				},
+			} as unknown as IRunExecutionData['caller'],
+		});
+
+		const result = getAdditionalKeys(additionalData, 'integrated', dataWithExtraFields);
+
+		expect(result.$caller).toEqual({
+			user: {
+				id: 'user-1',
+				email: 'maya@example.com',
+				firstName: 'Maya',
+				lastName: null,
+			},
+			client: {
+				id: 'claude-code-client',
+				name: 'Claude Code',
+			},
+		});
+	});
 });

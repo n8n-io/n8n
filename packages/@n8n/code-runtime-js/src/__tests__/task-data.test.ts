@@ -58,4 +58,29 @@ describe('createTaskData', () => {
 			client: { id: 'claude-code-client', name: 'Claude Code' },
 		});
 	});
+
+	it('exposes only declared scalar fields from $caller', async () => {
+		const data = newTaskData([{ json: { a: 1 } }]);
+		data.runExecutionData.caller = {
+			user: {
+				id: 'user-1',
+				email: 'maya@example.com',
+				firstName: 'Maya',
+				lastName: null,
+				extra: 'should-not-appear',
+			},
+			client: {
+				id: 'claude-code-client',
+				name: 'Claude Code',
+				extra: { leak: true },
+			},
+		} as unknown as typeof data.runExecutionData.caller;
+
+		const result = await run('return $caller', data);
+
+		expect(result).toEqual({
+			user: { id: 'user-1', email: 'maya@example.com', firstName: 'Maya', lastName: null },
+			client: { id: 'claude-code-client', name: 'Claude Code' },
+		});
+	});
 });
