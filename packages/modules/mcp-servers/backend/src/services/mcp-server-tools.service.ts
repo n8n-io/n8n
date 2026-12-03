@@ -290,14 +290,14 @@ export class McpServerToolsService {
 		};
 	}
 
-	/** The names of these skills, with no check of the server. Unknown IDs are left out. */
+	/** The names of the skills that the project can serve. Other IDs are left out. */
 	async skillNames(
 		projectId: string,
 		skillIds: string[],
 	): Promise<Array<{ skillId: string; name: string }>> {
 		const checks = await this.skills.check(projectId, skillIds);
 		return [...checks].flatMap(([skillId, check]) =>
-			check.available || check.reason === 'moved' ? [{ skillId, name: check.name }] : [],
+			check.available ? [{ skillId, name: check.name }] : [],
 		);
 	}
 

@@ -126,6 +126,14 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/skill-candidates', () =
 
 		const page = response.body.data as McpServerSkillCandidatesResponse;
 		expect(page.candidates.map(({ name }) => name)).toEqual(['Release notes']);
+
+		const byName = await testServer
+			.authAgentFor(editor)
+			.get(`${base()}/skill-candidates`)
+			.query({ search: 'brand' })
+			.expect(200);
+		const namePage = byName.body.data as McpServerSkillCandidatesResponse;
+		expect(namePage.candidates.map(({ name }) => name)).toEqual(['Brand voice']);
 	});
 
 	it('refuses a person who cannot change the server', async () => {
@@ -160,12 +168,11 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/skills', () => {
 			{ kind: 'skill', targetId: projectSkill.id },
 			{ kind: 'skill', targetId: instanceSkill.id },
 		]);
-		expect(emit).toHaveBeenCalledWith('mcp-server-tool-added', {
-			userId: editor.id,
-			source: 'ui',
-			serverId,
-			toolKind: 'skill',
-		});
+		const addedEvents = emit.mock.calls.filter(([name]) => name === 'mcp-server-tool-added');
+		expect(addedEvents).toEqual([
+			['mcp-server-tool-added', { userId: editor.id, source: 'ui', serverId, toolKind: 'skill' }],
+			['mcp-server-tool-added', { userId: editor.id, source: 'ui', serverId, toolKind: 'skill' }],
+		]);
 	});
 
 	it('refuses a skill that the server already has', async () => {

@@ -275,6 +275,7 @@ describe('custom-mcp-servers tool', () => {
 			[{ action: 'add-tools', serverId: SERVER_ID, workflowIds: ['workflow-1'] }, 'update'],
 			[{ action: 'update-tool', serverId: SERVER_ID, toolId: TOOL_ID, toolName: 'x_y' }, 'update'],
 			[{ action: 'generate', serverId: SERVER_ID, toolId: TOOL_ID }, 'update'],
+			[{ action: 'add-skills', serverId: SERVER_ID, skillIds: ['skill-1'] }, 'update'],
 		])('shows no card when the user cannot make the change: %j', async (input, change) => {
 			service.assertCanWrite.mockRejectedValue(
 				new Error('User does not have the required permissions in this project'),
@@ -618,6 +619,29 @@ describe('custom-mcp-servers tool', () => {
 					message: 'Remove the skill from Marketing Tools. AI clients do not get it after this.',
 				}),
 			);
+		});
+
+		it.each([
+			{ action: 'update-tool', serverId: SERVER_ID, toolId: skill.id, description: 'New' },
+			{ action: 'generate', serverId: SERVER_ID, toolId: skill.id },
+		])('refuses $action for a skill before the card', async (input) => {
+			service.getTool.mockResolvedValue({ server, tool: skill, toolDraftsAvailable: true });
+			const suspend = vi.fn();
+
+			const result = await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				input,
+				suspendCtx(suspend),
+			);
+
+			expect(result).toEqual({
+				success: false,
+				refused: true,
+				reason: 'A skill keeps its own name and description. Edit the skill instead.',
+			});
+			expect(suspend).not.toHaveBeenCalled();
+			expect(service.updateTool).not.toHaveBeenCalled();
+			expect(service.generateTool).not.toHaveBeenCalled();
 		});
 	});
 

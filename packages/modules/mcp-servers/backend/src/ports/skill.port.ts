@@ -32,8 +32,8 @@ export type SkillFileContents =
 
 /**
  * The skills of a server, through the codec of the instance MCP. A server serves the skills of
- * its project and the instance skills. Each read takes the skill ids of the server, so a skill
- * that is not on the server is never read.
+ * its project and the instance skills. Each runtime read (`list`, `get`, `readFile`) takes the
+ * skill ids of the server, so a client never reads a skill that is not on the server.
  */
 export abstract class SkillPort {
 	/** One entry for each given id. */

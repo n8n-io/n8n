@@ -84,6 +84,12 @@ const AgentModalMultiStepStub = defineComponent({
 			>Back</button>
 			<h2 data-test-id="agent-modal-title">{{ title }}</h2>
 			<slot name="headerActions" />
+			<button
+				type="button"
+				aria-label="Close"
+				data-test-id="agent-modal-close"
+				@click="!busy && $emit('update:open', false)"
+			>Close</button>
 		</header>
 		<div><slot /></div>
 		<footer v-if="showFooter">
@@ -2388,6 +2394,50 @@ describe('McpServerContentsTab', () => {
 				'This skill was deleted.',
 			);
 			expect(within(dialog).queryByTestId('mcp-skill-dialog-open')).not.toBeInTheDocument();
+		});
+
+		it('shows the reason when the skill was deleted after the list loaded', async () => {
+			api.getMcpServer.mockResolvedValue(server([brandVoice]));
+			api.getToolDetail.mockResolvedValue({
+				...brandVoice,
+				brokenReason: 'deleted',
+				sourceName: null,
+				inputs: [],
+				outputs: null,
+			});
+			const { findByTestId } = await render();
+
+			const row = await findByTestId('mcp-server-row-skills');
+			await userEvent.click(within(row).getByText('Brand voice'));
+
+			const dialog = await findByTestId('mcp-skill-dialog');
+			expect(await within(dialog).findByTestId('mcp-skill-dialog-broken')).toHaveTextContent(
+				'This skill was deleted.',
+			);
+			expect(within(dialog).queryByTestId('mcp-skill-dialog-open')).not.toBeInTheDocument();
+		});
+
+		it('marks a removed skill as new again when the picker opens again', async () => {
+			api.getMcpServer.mockResolvedValue(server([]));
+			api.listSkillCandidates.mockResolvedValue({
+				candidates: [{ ...skillCandidates[0], reason: null }],
+				more: false,
+			});
+			api.addSkills.mockResolvedValue([
+				tool({ ...brandVoice, id: 'added-skill', targetId: 'skill-3', toolName: 'skill-3' }),
+			]);
+			const { findByTestId } = await render();
+
+			await userEvent.click(await findByTestId('mcp-server-add-skill'));
+			const [row] = await screen.findAllByTestId('tools-connection-row');
+			await userEvent.click(within(row).getByTestId('tools-connection-row-connect'));
+			await waitFor(() => expect(row).toHaveTextContent('Already added'));
+			await userEvent.click(screen.getByTestId('agent-modal-close'));
+
+			await userEvent.click(await findByTestId('mcp-server-add-skill'));
+			await waitFor(() => expect(api.listSkillCandidates).toHaveBeenCalledTimes(2));
+			const [reopened] = await screen.findAllByTestId('tools-connection-row');
+			expect(reopened).not.toHaveTextContent('Already added');
 		});
 
 		it('removes a skill from the dialog', async () => {

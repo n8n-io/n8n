@@ -4,7 +4,7 @@ import { useToast } from '@n8n/composables/useToast';
 import type { SlotSkillConnectionItem, SlotToolConnectionItem } from '@n8n/frontend-module-sdk';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 import { addSkills } from '../mcp-servers.api';
 import McpServerAddModal from './McpServerAddModal.vue';
@@ -32,6 +32,12 @@ const rootStore = useRootStore();
 /** Skills that this modal added, so their rows say "Already added" before the next load. */
 const addedIds = ref(new Set<string>());
 const addingIds = ref(new Set<string>());
+
+// The parent reloads the candidates when the picker opens, and a skill can be removed between two
+// opens, so the local marks only hold while the picker stays open.
+watch(open, (isOpen) => {
+	if (isOpen) addedIds.value = new Set();
+});
 
 const items = computed<SlotSkillConnectionItem[]>(() =>
 	props.candidates.map((candidate) => {

@@ -293,6 +293,11 @@ async function loadSkillDetail(toolId: string) {
 		);
 		if (!isLatest()) return;
 		selectedSkillDetail.value = detail;
+		// The skill can be moved or deleted after the list loaded, so the row takes the new state.
+		const current = server.value?.tools.find(({ id }) => id === detail.id);
+		if (current && current.brokenReason !== detail.brokenReason) {
+			replaceTool({ ...current, brokenReason: detail.brokenReason });
+		}
 	} catch {
 		if (!isLatest()) return;
 		selectedSkillDetailError.value = true;

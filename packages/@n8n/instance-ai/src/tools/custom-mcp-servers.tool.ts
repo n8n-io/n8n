@@ -48,6 +48,7 @@ const descriptionField = z
 
 const queryField = z
 	.string()
+	.max(128)
 	.optional()
 	.describe(
 		'Only workflows (tool-candidates) or skills (skill-candidates) whose name or description contains this text, in any case',
@@ -480,6 +481,13 @@ async function handleAddSkills(
 	);
 }
 
+/** A skill keeps its own name and description, so the backend refuses both actions. */
+const SKILL_TEXT_REFUSAL = {
+	success: false,
+	refused: true,
+	reason: 'A skill keeps its own name and description. Edit the skill instead.',
+} as const;
+
 async function handleUpdateTool(
 	context: InstanceAiContext,
 	service: InstanceAiCustomMcpServerService,
@@ -495,6 +503,7 @@ async function handleUpdateTool(
 		};
 	}
 	const { server, tool } = await service.getTool(toRef(input), input.toolId);
+	if (tool.kind === 'skill') return SKILL_TEXT_REFUSAL;
 	return await withApproval(
 		context,
 		ctx,
@@ -527,6 +536,7 @@ async function handleGenerate(
 	ctx: ConfirmationToolContext,
 ) {
 	const { server, tool, toolDraftsAvailable } = await service.getTool(toRef(input), input.toolId);
+	if (tool.kind === 'skill') return SKILL_TEXT_REFUSAL;
 	if (!toolDraftsAvailable) {
 		return { success: false, refused: true, reason: DRAFTS_NOT_AVAILABLE };
 	}

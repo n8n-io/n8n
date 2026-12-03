@@ -228,6 +228,23 @@ describe('McpServerToolsService with skills', () => {
 		});
 	});
 
+	describe('skillNames', () => {
+		it('leaves out the skills of other projects and unknown skills', async () => {
+			const { service, skills } = setup();
+			skills.check.mockResolvedValue(
+				new Map<string, SkillCheck>([
+					['a', available('Alpha')],
+					['b', { available: false, reason: 'moved', name: 'Other project skill' }],
+					['c', { available: false, reason: 'deleted' }],
+				]),
+			);
+
+			expect(await service.skillNames(PROJECT_ID, ['a', 'b', 'c'])).toEqual([
+				{ skillId: 'a', name: 'Alpha' },
+			]);
+		});
+	});
+
 	describe('getToolDetail', () => {
 		it('returns the content of the skill for the read-only dialog', async () => {
 			const row = skillRow('a', { id: TOOL_ID });
