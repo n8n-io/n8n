@@ -52,6 +52,10 @@ export class CreateMcpServerToolCallTable1796303960885 implements ReversibleMigr
 					.comment('When the tool call started'),
 			)
 			.withIndexOn(['serverId', 'startedAt'])
+			// The Logs tab sorts by these columns. The `id` column breaks ties, as in the query.
+			.withIndexOn(['serverId', 'durationMs', 'id'])
+			.withIndexOn(['serverId', 'toolName', 'id'])
+			.withIndexOn(['serverId', 'status', 'id'])
 			.withIndexOn('toolId')
 			.withIndexOn('userId')
 			.withIndexOn('oauthClientId')

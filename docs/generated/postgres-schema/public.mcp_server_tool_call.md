@@ -12,7 +12,7 @@
 | oauthClientId | varchar |  | true |  | [public.oauth_clients](public.oauth_clients.md) | OAuth client that called the tool. NULL when unavailable or deleted |
 | serverId | uuid |  | false |  | [public.mcp_server](public.mcp_server.md) |  |
 | startedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  | When the tool call started |
-| status | varchar(16) |  | false |  |  | Outcome of the tool call: success or error |
+| status | varchar(16) |  | false |  |  | Outcome of the tool call: success, error, or unfinished (the run outlived the call) |
 | targetId | varchar(36) |  | true |  |  | ID of the target workflow, agent, or skill at call time. NULL for a node tool |
 | toolId | uuid |  | true |  | [public.mcp_server_tool](public.mcp_server_tool.md) | Tool row at call time. NULL when the tool was removed |
 | toolKind | varchar(16) |  | false |  |  | What the tool ran: a workflow, a node, an agent, or a skill |
@@ -23,7 +23,7 @@
 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
-| CHK_mcp_server_tool_call_status | CHECK | CHECK (((status)::text = ANY ((ARRAY['success'::character varying, 'error'::character varying])::text[]))) |
+| CHK_mcp_server_tool_call_status | CHECK | CHECK (((status)::text = ANY ((ARRAY['success'::character varying, 'error'::character varying, 'unfinished'::character varying])::text[]))) |
 | CHK_mcp_server_tool_call_toolKind | CHECK | CHECK ((("toolKind")::text = ANY ((ARRAY['workflow'::character varying, 'node'::character varying, 'agent'::character varying, 'skill'::character varying])::text[]))) |
 | FK_18ad188e9975d252128e1097007 | FOREIGN KEY | FOREIGN KEY ("toolId") REFERENCES mcp_server_tool(id) ON DELETE SET NULL |
 | FK_29fac15a0c61fd77fe2c0b5bf44 | FOREIGN KEY | FOREIGN KEY ("oauthClientId") REFERENCES oauth_clients(id) ON DELETE SET NULL |
@@ -46,7 +46,10 @@
 | IDX_18ad188e9975d252128e109700 | CREATE INDEX "IDX_18ad188e9975d252128e109700" ON public.mcp_server_tool_call USING btree ("toolId") |
 | IDX_29fac15a0c61fd77fe2c0b5bf4 | CREATE INDEX "IDX_29fac15a0c61fd77fe2c0b5bf4" ON public.mcp_server_tool_call USING btree ("oauthClientId") |
 | IDX_309e69c4f14fcc4436050a41a8 | CREATE INDEX "IDX_309e69c4f14fcc4436050a41a8" ON public.mcp_server_tool_call USING btree ("serverId", "startedAt") |
+| IDX_44155d3ec8733193ec47d233ac | CREATE INDEX "IDX_44155d3ec8733193ec47d233ac" ON public.mcp_server_tool_call USING btree ("serverId", status, id) |
 | IDX_6c1ca8e2b27fda7624b2e0888d | CREATE INDEX "IDX_6c1ca8e2b27fda7624b2e0888d" ON public.mcp_server_tool_call USING btree ("userId") |
+| IDX_7f42993460a22186d3c6e6926b | CREATE INDEX "IDX_7f42993460a22186d3c6e6926b" ON public.mcp_server_tool_call USING btree ("serverId", "durationMs", id) |
+| IDX_d9f0af248f53a307dda2cb3001 | CREATE INDEX "IDX_d9f0af248f53a307dda2cb3001" ON public.mcp_server_tool_call USING btree ("serverId", "toolName", id) |
 | PK_b63c0a77d5906cc5e77436584f7 | CREATE UNIQUE INDEX "PK_b63c0a77d5906cc5e77436584f7" ON public.mcp_server_tool_call USING btree (id) |
 
 ## Relations

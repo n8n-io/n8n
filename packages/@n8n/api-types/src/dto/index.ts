@@ -23,6 +23,7 @@ export {
 	ListMcpServerToolCallsDto,
 	MCP_SERVER_TOOL_CALLS_DEFAULT_LIMIT,
 	MCP_SERVER_TOOL_CALLS_MAX_LIMIT,
+	MCP_SERVER_TOOL_CALLS_MAX_ROWS,
 } from './mcp-server/list-mcp-server-tool-calls.dto';
 
 export { AiChatRequestDto } from './ai/ai-chat-request.dto';

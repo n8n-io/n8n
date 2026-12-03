@@ -2,9 +2,11 @@ import { ListMcpServerToolCallsDto } from '@n8n/api-types';
 import { Person, ServiceAccount, type UserRepository } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
+import type { McpServerConnection } from '../database/entities/mcp-server-connection.entity';
 import type { McpServerToolCall } from '../database/entities/mcp-server-tool-call.entity';
 import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
 import type { McpServer } from '../database/entities/mcp-server.entity';
+import type { McpServerConnectionRepository } from '../database/repositories/mcp-server-connection.repository';
 import type { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import type { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
 import type { McpServerRepository } from '../database/repositories/mcp-server.repository';
@@ -47,8 +49,9 @@ describe('McpServerToolCallsService', () => {
 	const servers = mock<McpServerRepository>();
 	const tools = mock<McpServerToolRepository>();
 	const toolCalls = mock<McpServerToolCallRepository>();
+	const connections = mock<McpServerConnectionRepository>();
 	const users = mock<UserRepository>();
-	const service = new McpServerToolCallsService(servers, tools, toolCalls, users);
+	const service = new McpServerToolCallsService(servers, tools, toolCalls, connections, users);
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -61,6 +64,7 @@ describe('McpServerToolCallsService', () => {
 			toolNames: ['get_pipeline', 'removed_tool'],
 			userIds: [USER_TOM, USER_MAYA],
 		});
+		connections.listByServer.mockResolvedValue([]);
 		users.findManyByIds.mockResolvedValue([
 			person(USER_MAYA, 'Maya', 'Fischer', 'maya@acme.com'),
 			person(USER_TOM, 'Tom', 'Becker', 'tom@acme.com'),
@@ -167,5 +171,18 @@ describe('McpServerToolCallsService', () => {
 				{ userId: USER_TOM, firstName: 'Tom', lastName: 'Becker', email: 'tom@acme.com' },
 			],
 		});
+	});
+
+	it('offers a person who connected but has no call in the recent window as a caller', async () => {
+		toolCalls.listByServer.mockResolvedValue({ items: [], total: 0 });
+		toolCalls.listFilterOptions.mockResolvedValue({ toolNames: [], userIds: [USER_MAYA] });
+		connections.listByServer.mockResolvedValue([
+			{ serverId: SERVER_ID, userId: USER_TOM, oauthClientId: 'cursor' } as McpServerConnection,
+		]);
+
+		const result = await service.list(PROJECT_ID, SERVER_ID, ListMcpServerToolCallsDto.parse({}));
+
+		expect(connections.listByServer).toHaveBeenCalledWith(SERVER_ID);
+		expect(result.filters.callers.map((caller) => caller.userId)).toEqual([USER_MAYA, USER_TOM]);
 	});
 });

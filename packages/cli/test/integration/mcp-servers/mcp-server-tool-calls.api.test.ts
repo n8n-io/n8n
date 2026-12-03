@@ -323,6 +323,82 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/tool-calls', () => {
 		]);
 	});
 
+	it('pages through calls with the same sort value without a repeat or a gap', async () => {
+		for (const toolName of ['tool_a', 'tool_b', 'tool_c']) {
+			await createMcpServerToolCall({
+				serverId: server.id,
+				toolName,
+				clientName: 'Claude Code',
+				status: 'success',
+				durationMs: 100,
+				startedAt: new Date('2026-11-24T10:00:00.000Z'),
+			});
+		}
+
+		const seen: string[] = [];
+		for (const offset of [0, 1, 2]) {
+			const page = await ownerAgent
+				.get(`${serverPath()}/tool-calls`)
+				.query({ sortBy: 'durationMs', sortDirection: 'asc', limit: 1, offset })
+				.expect(200);
+			expect(page.body.data.total).toBe(3);
+			seen.push(...page.body.data.items.map((item: { toolName: string }) => item.toolName));
+		}
+
+		expect(seen.toSorted()).toEqual(['tool_a', 'tool_b', 'tool_c']);
+	});
+
+	it('sorts by status, and keeps calls exactly on a date bound', async () => {
+		const bounds = { after: '2026-11-20T09:00:00.000Z', before: '2026-11-22T09:00:00.000Z' };
+		for (const [toolName, status, startedAt] of [
+			['on_start', 'success', bounds.after],
+			['inside', 'unfinished', '2026-11-21T09:00:00.000Z'],
+			['on_end', 'error', bounds.before],
+			['outside', 'success', '2026-11-22T09:00:00.001Z'],
+		] as const) {
+			await createMcpServerToolCall({
+				serverId: server.id,
+				toolName,
+				clientName: 'Claude Code',
+				status,
+				durationMs: 100,
+				startedAt: new Date(startedAt),
+			});
+		}
+
+		const response = await ownerAgent
+			.get(`${serverPath()}/tool-calls`)
+			.query({
+				startedAfter: bounds.after,
+				startedBefore: bounds.before,
+				sortBy: 'status',
+				sortDirection: 'asc',
+			})
+			.expect(200);
+
+		expect(response.body.data.total).toBe(3);
+		expect(
+			response.body.data.items.map((item: { toolName: string; status: string }) => item.status),
+		).toEqual(['error', 'success', 'unfinished']);
+	});
+
+	it('answers an offset past the end with no items and the full total', async () => {
+		await createMcpServerToolCall({
+			serverId: server.id,
+			toolName: 'get_pipeline',
+			clientName: 'Claude Code',
+			status: 'success',
+			durationMs: 100,
+		});
+
+		const response = await ownerAgent
+			.get(`${serverPath()}/tool-calls`)
+			.query({ offset: 50 })
+			.expect(200);
+
+		expect(response.body.data).toEqual(expect.objectContaining({ items: [], total: 1 }));
+	});
+
 	it('isolates tool calls to the requested server and project', async () => {
 		const other = await createServer('other-desk');
 		await createMcpServerToolCall({
@@ -377,6 +453,7 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/tool-calls', () => {
 	it('rejects invalid query parameters with 400', async () => {
 		await ownerAgent.get(`${serverPath()}/tool-calls`).query({ status: 'running' }).expect(400);
 		await ownerAgent.get(`${serverPath()}/tool-calls`).query({ limit: 500 }).expect(400);
+		await ownerAgent.get(`${serverPath()}/tool-calls`).query({ offset: 10_001 }).expect(400);
 		await ownerAgent.get(`${serverPath()}/tool-calls`).query({ userId: 'bad' }).expect(400);
 	});
 });

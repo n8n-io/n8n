@@ -1,7 +1,8 @@
-import type {
-	McpServerToolCallSortBy,
-	McpServerToolCallSortDirection,
-	McpServerToolCallStatus,
+import {
+	MCP_SERVER_TOOL_CALLS_MAX_ROWS,
+	type McpServerToolCallSortBy,
+	type McpServerToolCallSortDirection,
+	type McpServerToolCallStatus,
 } from '@n8n/api-types';
 import {
 	BaseRepository,
@@ -11,7 +12,7 @@ import {
 	type OperationContext,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource } from '@n8n/typeorm';
+import { DataSource, type SelectQueryBuilder } from '@n8n/typeorm';
 
 import { McpServerToolCall } from '../entities/mcp-server-tool-call.entity';
 import { McpServerTool } from '../entities/mcp-server-tool.entity';
@@ -135,16 +136,51 @@ export class McpServerToolCallRepository {
 		}
 	}
 
+	/**
+	 * One page of the server's calls, and the number of matching calls. The count stops at
+	 * `MCP_SERVER_TOOL_CALLS_MAX_ROWS`, so a long history does not make each page load slow.
+	 */
 	async listByServer(
 		serverId: string,
 		query: McpServerToolCallQuery,
 		ctx: OperationContext = {},
 	): Promise<{ items: McpServerToolCall[]; total: number }> {
-		const qb = this.table
-			.managerFor(ctx)
-			.createQueryBuilder(McpServerToolCall, 'call')
-			.where('call.serverId = :serverId', { serverId });
+		const manager = this.table.managerFor(ctx);
+		const direction = query.sortDirection === 'asc' ? 'ASC' : 'DESC';
+		const items = await this.whereMatches(
+			manager.createQueryBuilder(McpServerToolCall, 'call'),
+			serverId,
+			query,
+		)
+			.orderBy(SORT_COLUMNS[query.sortBy], direction)
+			.addOrderBy('call.id', direction)
+			.offset(query.offset)
+			.limit(query.limit)
+			.getMany();
 
+		const counted = await manager
+			.createQueryBuilder()
+			.select('COUNT(*)', 'count')
+			.from(
+				(sub) =>
+					this.whereMatches(
+						sub.select('call.id').from(McpServerToolCall, 'call'),
+						serverId,
+						query,
+					).limit(MCP_SERVER_TOOL_CALLS_MAX_ROWS),
+				'capped',
+			)
+			.getRawOne<{ count: number | string }>();
+
+		return { items, total: Number(counted?.count ?? 0) };
+	}
+
+	private whereMatches<T extends SelectQueryBuilder<McpServerToolCall>>(
+		qb: T,
+		serverId: string,
+		query: McpServerToolCallQuery,
+	): T {
+		qb.where('call.serverId = :serverId', { serverId });
 		if (query.toolName) {
 			qb.andWhere('call.toolName = :toolName', { toolName: query.toolName });
 		}
@@ -160,16 +196,7 @@ export class McpServerToolCallRepository {
 		if (query.startedBefore) {
 			qb.andWhere('call.startedAt <= :startedBefore', { startedBefore: query.startedBefore });
 		}
-
-		const direction = query.sortDirection === 'asc' ? 'ASC' : 'DESC';
-		const [items, total] = await qb
-			.orderBy(SORT_COLUMNS[query.sortBy], direction)
-			.addOrderBy('call.id', direction)
-			.skip(query.offset)
-			.take(query.limit)
-			.getManyAndCount();
-
-		return { items, total };
+		return qb;
 	}
 
 	/** Distinct tool names and non-null caller user IDs from the server's most recent calls. */

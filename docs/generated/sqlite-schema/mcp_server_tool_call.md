@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "mcp_server_tool_call" ("id" integer PRIMARY KEY NOT NULL, "serverId" varchar NOT NULL, "toolId" varchar, "toolName" varchar(64) NOT NULL, "toolKind" varchar(16) NOT NULL, "targetId" varchar(36), "userId" varchar, "oauthClientId" varchar, "clientName" varchar(255) NOT NULL, "status" varchar(16) NOT NULL, "durationMs" integer NOT NULL, "executionId" varchar(36), "errorMessage" text, "startedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_mcp_server_tool_call_toolKind" CHECK ("toolKind" IN ('workflow', 'node', 'agent', 'skill')), CONSTRAINT "CHK_mcp_server_tool_call_status" CHECK ("status" IN ('success', 'error')), CONSTRAINT "FK_44f4821858f73c1871d000f8e7a" FOREIGN KEY ("serverId") REFERENCES "mcp_server" ("id") ON DELETE CASCADE, CONSTRAINT "FK_18ad188e9975d252128e1097007" FOREIGN KEY ("toolId") REFERENCES "mcp_server_tool" ("id") ON DELETE SET NULL, CONSTRAINT "FK_6c1ca8e2b27fda7624b2e0888d7" FOREIGN KEY ("userId") REFERENCES "user" ("id") ON DELETE SET NULL, CONSTRAINT "FK_29fac15a0c61fd77fe2c0b5bf44" FOREIGN KEY ("oauthClientId") REFERENCES "oauth_clients" ("id") ON DELETE SET NULL)
+CREATE TABLE "mcp_server_tool_call" ("id" integer PRIMARY KEY NOT NULL, "serverId" varchar NOT NULL, "toolId" varchar, "toolName" varchar(64) NOT NULL, "toolKind" varchar(16) NOT NULL, "targetId" varchar(36), "userId" varchar, "oauthClientId" varchar, "clientName" varchar(255) NOT NULL, "status" varchar(16) NOT NULL, "durationMs" integer NOT NULL, "executionId" varchar(36), "errorMessage" text, "startedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_mcp_server_tool_call_toolKind" CHECK ("toolKind" IN ('workflow', 'node', 'agent', 'skill')), CONSTRAINT "CHK_mcp_server_tool_call_status" CHECK ("status" IN ('success', 'error', 'unfinished')), CONSTRAINT "FK_44f4821858f73c1871d000f8e7a" FOREIGN KEY ("serverId") REFERENCES "mcp_server" ("id") ON DELETE CASCADE, CONSTRAINT "FK_18ad188e9975d252128e1097007" FOREIGN KEY ("toolId") REFERENCES "mcp_server_tool" ("id") ON DELETE SET NULL, CONSTRAINT "FK_6c1ca8e2b27fda7624b2e0888d7" FOREIGN KEY ("userId") REFERENCES "user" ("id") ON DELETE SET NULL, CONSTRAINT "FK_29fac15a0c61fd77fe2c0b5bf44" FOREIGN KEY ("oauthClientId") REFERENCES "oauth_clients" ("id") ON DELETE SET NULL)
 ```
 
 </details>
@@ -35,7 +35,7 @@ CREATE TABLE "mcp_server_tool_call" ("id" integer PRIMARY KEY NOT NULL, "serverI
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
 | - | CHECK | CHECK ("toolKind" IN ('workflow', 'node', 'agent', 'skill')) |
-| - | CHECK | CHECK ("status" IN ('success', 'error')) |
+| - | CHECK | CHECK ("status" IN ('success', 'error', 'unfinished')) |
 | - (Foreign key ID: 0) | FOREIGN KEY | FOREIGN KEY (oauthClientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE |
 | - (Foreign key ID: 1) | FOREIGN KEY | FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE |
 | - (Foreign key ID: 2) | FOREIGN KEY | FOREIGN KEY (toolId) REFERENCES mcp_server_tool (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE |
@@ -49,7 +49,10 @@ CREATE TABLE "mcp_server_tool_call" ("id" integer PRIMARY KEY NOT NULL, "serverI
 | IDX_18ad188e9975d252128e109700 | CREATE INDEX "IDX_18ad188e9975d252128e109700" ON "mcp_server_tool_call" ("toolId")  |
 | IDX_29fac15a0c61fd77fe2c0b5bf4 | CREATE INDEX "IDX_29fac15a0c61fd77fe2c0b5bf4" ON "mcp_server_tool_call" ("oauthClientId")  |
 | IDX_309e69c4f14fcc4436050a41a8 | CREATE INDEX "IDX_309e69c4f14fcc4436050a41a8" ON "mcp_server_tool_call" ("serverId", "startedAt")  |
+| IDX_44155d3ec8733193ec47d233ac | CREATE INDEX "IDX_44155d3ec8733193ec47d233ac" ON "mcp_server_tool_call" ("serverId", "status", "id")  |
 | IDX_6c1ca8e2b27fda7624b2e0888d | CREATE INDEX "IDX_6c1ca8e2b27fda7624b2e0888d" ON "mcp_server_tool_call" ("userId")  |
+| IDX_7f42993460a22186d3c6e6926b | CREATE INDEX "IDX_7f42993460a22186d3c6e6926b" ON "mcp_server_tool_call" ("serverId", "durationMs", "id")  |
+| IDX_d9f0af248f53a307dda2cb3001 | CREATE INDEX "IDX_d9f0af248f53a307dda2cb3001" ON "mcp_server_tool_call" ("serverId", "toolName", "id")  |
 
 ## Relations
 

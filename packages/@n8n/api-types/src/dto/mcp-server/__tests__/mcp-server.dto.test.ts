@@ -396,5 +396,7 @@ describe('MCP server DTOs', () => {
 			ListMcpServerToolCallsDto.safeParse({ limit: MCP_SERVER_TOOL_CALLS_MAX_LIMIT + 1 }).success,
 		).toBe(false);
 		expect(ListMcpServerToolCallsDto.safeParse({ offset: -1 }).success).toBe(false);
+		expect(ListMcpServerToolCallsDto.safeParse({ offset: 10_000 }).success).toBe(true);
+		expect(ListMcpServerToolCallsDto.safeParse({ offset: 10_001 }).success).toBe(false);
 	});
 });

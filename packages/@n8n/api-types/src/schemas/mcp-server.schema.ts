@@ -573,6 +573,7 @@ export type McpServerToolCallResponse = z.infer<typeof mcpServerToolCallSchema>;
 
 export const mcpServerToolCallsResponseSchema = z.object({
 	items: z.array(mcpServerToolCallSchema),
+	/** Number of matching calls, at most `MCP_SERVER_TOOL_CALLS_MAX_ROWS`. */
 	total: z.number().int().nonnegative(),
 	/** Distinct tools and callers available to filter on for this server. */
 	filters: z.object({

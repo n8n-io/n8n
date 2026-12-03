@@ -10,6 +10,7 @@ import { isPerson, UserRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 
 import type { McpServerToolCall } from '../database/entities/mcp-server-tool-call.entity';
+import { McpServerConnectionRepository } from '../database/repositories/mcp-server-connection.repository';
 import { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
 import { McpServerRepository } from '../database/repositories/mcp-server.repository';
@@ -58,6 +59,7 @@ export class McpServerToolCallsService {
 		private readonly servers: McpServerRepository,
 		private readonly tools: McpServerToolRepository,
 		private readonly toolCalls: McpServerToolCallRepository,
+		private readonly connections: McpServerConnectionRepository,
 		private readonly users: UserRepository,
 	) {}
 
@@ -71,7 +73,7 @@ export class McpServerToolCallsService {
 			: null;
 		if (!server) throw new McpServerNotFoundError();
 
-		const [{ items, total }, filterOptions, currentTools] = await Promise.all([
+		const [{ items, total }, filterOptions, currentTools, connections] = await Promise.all([
 			this.toolCalls.listByServer(server.id, {
 				toolName: query.toolName,
 				userId: query.userId,
@@ -85,10 +87,19 @@ export class McpServerToolCallsService {
 			}),
 			this.toolCalls.listFilterOptions(server.id),
 			this.tools.listByServer(server.id),
+			this.connections.listByServer(server.id),
 		]);
 
+		// Connection rows name every person who connected, also when their calls are older than
+		// the window of recent calls that the filter options read.
 		const pageUserIds = items.map((item) => item.userId).filter((id): id is string => id !== null);
-		const allUserIds = [...new Set([...pageUserIds, ...filterOptions.userIds])];
+		const allUserIds = [
+			...new Set([
+				...pageUserIds,
+				...filterOptions.userIds,
+				...connections.map((connection) => connection.userId),
+			]),
+		];
 		const people = await this.people(allUserIds);
 
 		const toolNames = [
