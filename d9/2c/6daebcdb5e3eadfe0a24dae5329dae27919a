@@ -1,0 +1,30 @@
+.claude/plugins/n8n/agents/autodev-test-reviewer.md
+  s_3cf13652ff189b::t_7a53334e8dbfca 35-39,60
+.claude/plugins/n8n/skills/dev-flow/SKILL.md
+  s_2f7d745c1f33d3::t_de2badd161794c 235
+  s_3cf13652ff189b::t_bef4996323c9ee 236
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d92c6daebcdb5e3eadfe0a24dae5329dae27919a",
+  "prompts": {},
+  "sessions": {
+    "s_2f7d745c1f33d3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "383bb0e3-c6b8-41c7-b230-9a9301010b08",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    },
+    "s_3cf13652ff189b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "23e9b787-e217-4173-876e-e0c6561b3c97",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

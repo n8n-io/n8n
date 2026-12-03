@@ -1,0 +1,14 @@
+packages/frontend/editor-ui/src/features/ndv/runData/components/RunDataPinButton.vue
+  h_f8b427917eda26 82-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7535e3609a2295cabbfc2a372870dd16b56f435e",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
