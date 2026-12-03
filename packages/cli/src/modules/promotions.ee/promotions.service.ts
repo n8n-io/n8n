@@ -62,7 +62,6 @@ import { projectHolding } from './branch-placement';
 import { crossProjectMoves, describePromotedMoves } from './cross-project-moves';
 import { GIT_DEFAULT_COMMIT_EMAIL, GIT_DEFAULT_COMMIT_NAME, PACKAGE_SUBFOLDER } from './constants';
 import {
-	appendProjectsMovedToOwnEnvironment,
 	buildInstancePromotionCommitMessage,
 	buildSelectionPromotionCommitMessage,
 } from './promotion-commit-message';
@@ -271,19 +270,17 @@ export class PromotionsService {
 		const targetBranchName = target?.targetBranchName;
 		const { repositoryFolder } = this.workingDirectory.paths(input.environmentId);
 		const packageFolder = path.join(repositoryFolder, PACKAGE_SUBFOLDER);
-		const branch = await this.readBasePlacements(
+		await this.assertNoProjectMovesSinceBranch(
 			input,
 			branchName,
 			credentials,
 			target?.baseCommitSha,
 		);
-		await this.assertNoProjectMovesSinceBranch(branch);
 
 		const outside = await this.resolver.findProjectIdsOutsideInstanceEnvironment('promote');
 		const projectIds = (await this.projectRepository.findTeamProjectIds()).filter(
 			(id) => !outside.has(id),
 		);
-		const removedProjects = (branch?.projects ?? []).filter(({ id }) => outside.has(id));
 
 		this.logger.info('Exporting projects for a promotion', {
 			environmentId: input.environmentId,
@@ -322,14 +319,12 @@ export class PromotionsService {
 				await this.workingDirectory.invalidateDescriptor(input.environmentId);
 			}
 
-			const commitMessage = appendProjectsMovedToOwnEnvironment(
+			const commitMessage =
 				request.commitMessage ??
-					buildInstancePromotionCommitMessage({
-						projectCount: projectIds.length,
-						workflowCount: exportResult.counts.workflows,
-					}),
-				removedProjects,
-			);
+				buildInstancePromotionCommitMessage({
+					projectCount: projectIds.length,
+					workflowCount: exportResult.counts.workflows,
+				});
 			const { commitSha } = await this.gitService.commitAndPush({
 				remoteUrl: repositoryUrl(input),
 				credentials,
@@ -360,9 +355,7 @@ export class PromotionsService {
 				promotionBranchName: targetBranchName,
 				commitSha: pushed.commitSha,
 				commitMessage: pushed.commitMessage,
-				promotionRunContents: {
-					projectIds: [...projectIds, ...removedProjects.map(({ id }) => id)],
-				},
+				promotionRunContents: { projectIds },
 			})),
 		};
 	}
@@ -1576,8 +1569,15 @@ export class PromotionsService {
 	 *   refuses moves between projects, so the destination would be stuck until it moves back. Only
 	 *   an item whose branch project still exists here is refused, because only it can move back.
 	 */
-	private async assertNoProjectMovesSinceBranch(branch: BranchPlacements | null): Promise<void> {
-		if (branch === null) return;
+	private async assertNoProjectMovesSinceBranch(
+		input: PromotionOperationInput,
+		branchName: string,
+		credentials: PromotionGitCredentials,
+		baseCommitSha?: string,
+	): Promise<void> {
+		const manifest = await this.readRemoteManifest(input, branchName, credentials, baseCommitSha);
+		if (manifest === null) return;
+		const branch = readBranchPlacements(manifest, BRANCH_MANIFEST_PATH);
 		if (branch.workflows.length === 0 && branch.folders.length === 0) return;
 
 		const [owners, folders, existingProjects] = await Promise.all([
@@ -1612,17 +1612,6 @@ export class PromotionsService {
 		if (refused.workflows.length > 0 || refused.folders.length > 0) {
 			throw new BadRequestError(describePromotedMoves(refused));
 		}
-	}
-
-	/** `null` when the branch holds no package. */
-	private async readBasePlacements(
-		input: PromotionOperationInput,
-		branchName: string,
-		credentials: PromotionGitCredentials,
-		baseCommitSha?: string,
-	): Promise<BranchPlacements | null> {
-		const manifest = await this.readRemoteManifest(input, branchName, credentials, baseCommitSha);
-		return manifest === null ? null : readBranchPlacements(manifest, BRANCH_MANIFEST_PATH);
 	}
 
 	/**

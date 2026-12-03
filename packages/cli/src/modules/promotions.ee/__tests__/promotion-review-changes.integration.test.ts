@@ -668,13 +668,6 @@ it('lists the resources of a project that moved to its own Promote environment a
 		[`project:${orders.id}`, 'deleted'],
 		[`workflow:${order.id}`, 'deleted'],
 	]);
-	const mergeRequest = hostMergeRequests.get(review.iid);
-	expect(mergeRequest?.title).toBe('Release 42');
-	expect(mergeRequest?.description).toContain(
-		`Projects moved to their own Promote environment:\n- Orders (${orders.id})`,
-	);
-	const [run] = await Container.get(PromotionRunRepository).findByReviewIds([review.reviewId]);
-	expect(run.details).toMatchObject({ contents: { projectIds: [orders.id] } });
 }, 60_000);
 
 const writeUnreadableManifest = async (folder: string) => {

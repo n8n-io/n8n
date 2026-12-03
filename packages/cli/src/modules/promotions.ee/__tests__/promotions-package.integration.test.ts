@@ -5498,11 +5498,11 @@ describe('Promote with projects that have their own Promote environment', () => 
 	}
 
 	it('leaves out a project with its own Promote environment and removes it from the branch', async () => {
-		const { remote, orders, billing, ordersTarget } = await promoteWithOrdersDetached();
+		const { remote, billing, ordersTarget } = await promoteWithOrdersDetached();
 
 		const remoteGit = createFixtureGit(remote.bareDir);
 		expect((await remoteGit.raw(['log', '-1', '--format=%B', 'main'])).trim()).toBe(
-			`Promote instance: 1 project, 1 workflow\n\nProjects moved to their own Promote environment:\n- Orders (${orders.id})`,
+			'Promote instance: 1 project, 1 workflow',
 		);
 		const paths = (await remoteGit.raw(['ls-tree', '-r', '--name-only', 'main'])).split('\n');
 		expect(paths.filter((filePath) => filePath.startsWith(`n8n/${ordersTarget}/`))).toEqual([]);
