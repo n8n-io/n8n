@@ -6,10 +6,13 @@ import { OnPubSubEvent, OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { latestWins } from '@n8n/utils/promise/latest-wins';
 
-import { ExecutionLimitPolicyRepository } from './execution-limit-policy.repository';
+import {
+	ExecutionLimitAssignmentRepository,
+	type PolicyAssignmentRow,
+} from './execution-limit-assignment.repository';
 import { resolveProjectPolicies } from './execution-limit-rules';
 import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
-import type { ApplicableLimits, ProjectPolicy } from './execution-limits.types';
+import type { ApplicableLimits } from './execution-limits.types';
 
 export const REFRESH_INTERVAL_MS = 60 * Time.seconds.toMilliseconds;
 
@@ -35,7 +38,7 @@ export type LimitedScopes = {
 export class ExecutionLimitsSnapshot {
 	private loaded: {
 		settings: ExecutionLimitSettings;
-		projectPolicies: ReadonlyMap<string, ProjectPolicy>;
+		projectPolicies: ReadonlyMap<string, PolicyAssignmentRow>;
 		limitedScopes: LimitedScopes;
 	} | null = null;
 
@@ -45,7 +48,7 @@ export class ExecutionLimitsSnapshot {
 
 	constructor(
 		private readonly settingsStore: ExecutionLimitSettingsStore,
-		private readonly policyRepository: ExecutionLimitPolicyRepository,
+		private readonly assignmentRepository: ExecutionLimitAssignmentRepository,
 		private readonly publisher: Publisher,
 		private readonly licenseState: LicenseState,
 		private readonly logger: Logger,
@@ -77,8 +80,6 @@ export class ExecutionLimitsSnapshot {
 			periodUnit: this.loaded.settings.periodUnit,
 			instanceMaxExecutions: this.loaded.settings.instanceMaxExecutions,
 			projectMaxExecutions: policy?.maxExecutions ?? null,
-			projectPeriodUnit: policy?.periodUnit ?? null,
-			projectPolicy: policy ? { id: policy.policyId, name: policy.name } : null,
 		};
 	}
 
@@ -118,7 +119,7 @@ export class ExecutionLimitsSnapshot {
 
 		const [settings, rows] = await Promise.all([
 			this.settingsStore.read({}),
-			this.policyRepository.findProjectPolicies({}),
+			this.assignmentRepository.findAllAssignments({}),
 		]);
 		const { byProject, projectsWithSeveralPolicies } = resolveProjectPolicies(rows);
 		this.warnOfSeveralPolicies(projectsWithSeveralPolicies);

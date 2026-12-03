@@ -1,13 +1,25 @@
 import { executionLimitSettingsSchema, type ExecutionLimitSettings } from '@n8n/api-types';
 
-import type { ExecutionLimitChange, PolicyContent, ProjectPolicy } from './execution-limits.types';
+import type { PolicyAssignmentRow } from './execution-limit-assignment.repository';
+import type {
+	ExecutionLimitChange,
+	ExecutionLimits,
+	SharedPolicyInput,
+} from './execution-limits.types';
 
-/** A maximum equal to the instance limit is allowed. No maximum is never above it. */
+/**
+ * True when the maximum is above the instance limit and each policy period fits in one
+ * instance period: the same period, or a day. Other periods are not compared, so a weekly
+ * policy that a monthly instance limit makes unreachable is accepted.
+ */
 export function isAboveInstanceLimit(
-	maxExecutions: number | null,
-	instanceMaxExecutions: number | null,
+	{ periodUnit, maxExecutions }: ExecutionLimits,
+	{ periodUnit: instancePeriodUnit, instanceMaxExecutions }: ExecutionLimitSettings,
 ): boolean {
+	const fitsInInstancePeriod = periodUnit === instancePeriodUnit || periodUnit === 'day';
+
 	return (
+		fitsInInstancePeriod &&
 		instanceMaxExecutions !== null &&
 		maxExecutions !== null &&
 		maxExecutions > instanceMaxExecutions
@@ -30,39 +42,28 @@ export function diffLimitSettings(
 }
 
 /** True when the name, the period and the maximum stay the same. */
-export function isSamePolicy(a: PolicyContent, b: PolicyContent): boolean {
+export function isSamePolicy(a: SharedPolicyInput, b: SharedPolicyInput): boolean {
 	return a.name === b.name && a.periodUnit === b.periodUnit && a.maxExecutions === b.maxExecutions;
-}
-
-/** The assignments in `before` that are not in `after`. */
-export function findRemovedAssignments(
-	before: ProjectPolicy[],
-	after: ProjectPolicy[],
-): ProjectPolicy[] {
-	const key = ({ projectId, policyId }: ProjectPolicy) => `${projectId}:${policyId}`;
-	const kept = new Set(after.map(key));
-
-	return before.filter((row) => !kept.has(key(row)));
 }
 
 /**
  * The policy that applies to each project: the lowest maximum when a project has several.
  * The lowest policy id wins between two policies with the same maximum.
  */
-export function resolveProjectPolicies(rows: ProjectPolicy[]): {
-	byProject: Map<string, ProjectPolicy>;
+export function resolveProjectPolicies(rows: PolicyAssignmentRow[]): {
+	byProject: Map<string, PolicyAssignmentRow>;
 	projectsWithSeveralPolicies: string[];
 } {
-	const byProject = new Map<string, ProjectPolicy>();
-	const several = new Set<string>();
+	const byProject = new Map<string, PolicyAssignmentRow>();
+	const projectsWithSeveral = new Set<string>();
 
 	for (const row of rows) {
 		const current = byProject.get(row.projectId);
-		if (current) several.add(row.projectId);
+		if (current) projectsWithSeveral.add(row.projectId);
 		if (!current || isLowerLimit(row, current)) byProject.set(row.projectId, row);
 	}
 
-	return { byProject, projectsWithSeveralPolicies: [...several] };
+	return { byProject, projectsWithSeveralPolicies: [...projectsWithSeveral] };
 }
 
 /**

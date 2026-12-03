@@ -22,6 +22,7 @@ import {
 	createWorkflowDraftPublisher,
 	isSetupPanelEnabled,
 	orchestratorAgentId,
+	tokenUsageToBuilderUsageItems,
 	type InstanceAiContext,
 	type InstanceAiTraceContext,
 	type ModelConfig,
@@ -352,6 +353,7 @@ export class AssistantTurnEnvironmentFactory {
 		// them the orchestrator gets no builder tools, so it says it cannot build instead of
 		// failing per tool call and building the agent somewhere else.
 		const agentBuilderEnabled = await this.resolveAgentBuilderEnabled(user, boundProjectId);
+		const claimHelperUsage = this.creditService.helperUsageClaimer(user, threadId, runId);
 		const context = this.adapterService.createContext(user, {
 			searchProxyConfig,
 			pushRef,
@@ -379,7 +381,10 @@ export class AssistantTurnEnvironmentFactory {
 			workflowsInSkillsEnabled,
 			modelId,
 			utilityModelId,
-			onHelperUsage: this.creditService.helperUsageClaimer(user, threadId, runId),
+			onHelperUsage: async (report) => {
+				runtime.recordModelUsage?.(tokenUsageToBuilderUsageItems(report.model, report.usage));
+				await claimHelperUsage(report);
+			},
 			modelFetch: labeledModelFetch,
 			catalogFetch: baseModelFetch,
 			allowSendingParameterValues,
@@ -425,6 +430,8 @@ export class AssistantTurnEnvironmentFactory {
 				modelFetch: labeledModelFetch,
 				requestLabels: this.instanceAiConfig.modelRequestLabels,
 				getTracing: () => orchestrationContext.tracing,
+				recordModelUsage: runtime.recordModelUsage,
+				recordAutoApproval: runtime.recordAutoApproval,
 			});
 		}
 
