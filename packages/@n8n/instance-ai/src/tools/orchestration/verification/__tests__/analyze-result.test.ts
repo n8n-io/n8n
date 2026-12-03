@@ -765,9 +765,9 @@ describe('analyzeVerificationResult — skipped wait delays', () => {
 });
 
 describe('analyzeVerificationResult — cancelled runs', () => {
-	const analyze = (error: string) =>
+	const analyze = (result: Partial<ExecutionRunResult>) =>
 		analyzeVerificationResult({
-			result: { executionId: 'exec-1', status: 'error', error } as unknown as ExecutionRunResult,
+			result: { executionId: 'exec-1', status: 'error', ...result },
 			buildOutcome: makeBuildOutcome(),
 			simulatedNodes: [],
 			stateBefore: undefined,
@@ -776,10 +776,9 @@ describe('analyzeVerificationResult — cancelled runs', () => {
 
 	it.each([
 		'Execution was cancelled',
-		'The execution was cancelled manually',
-		'The execution was cancelled because the system is shutting down',
-	])('stops code edits for a run that ended with "%s"', (error) => {
-		expect(analyze(error).remediation).toMatchObject({
+		'The execution was stopped because the instance was running out of memory',
+	])('stops code edits for a cancelled run that ended with "%s"', (error) => {
+		expect(analyze({ cancelled: true, error }).remediation).toMatchObject({
 			category: 'blocked',
 			shouldEdit: false,
 			reason: 'execution_cancelled',
@@ -787,14 +786,15 @@ describe('analyzeVerificationResult — cancelled runs', () => {
 	});
 
 	it('keeps the timeout routing for a run that was cancelled because it timed out', () => {
-		expect(analyze('The execution was cancelled because it timed out').remediation).toMatchObject({
+		const error = 'The execution was cancelled because it timed out';
+		expect(analyze({ cancelled: true, error }).remediation).toMatchObject({
 			shouldEdit: false,
 			reason: 'external_service_or_timeout',
 		});
 	});
 
 	it('repairs a node failure whose message only mentions a cancel', () => {
-		expect(analyze('Order was cancelled by the shop').remediation).toMatchObject({
+		expect(analyze({ error: 'Order was cancelled by the shop' }).remediation).toMatchObject({
 			shouldEdit: true,
 			reason: 'runtime_failure',
 		});

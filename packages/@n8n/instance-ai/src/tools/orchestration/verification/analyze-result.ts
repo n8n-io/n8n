@@ -302,6 +302,7 @@ function creditsCoverFailingNode(
 function classifyVerificationFailure(
 	error: string | undefined,
 	status: string | undefined,
+	cancelled: boolean | undefined,
 	buildOutcome: WorkflowBuildOutcome,
 	nodeErrors: ExecutionNodeError[],
 	lastNodeExecuted: string | undefined,
@@ -372,7 +373,7 @@ function classifyVerificationFailure(
 	}
 
 	// A cancel says nothing about the workflow code.
-	if (normalized.includes('execution was cancelled')) {
+	if (cancelled) {
 		return createRemediation({
 			category: 'blocked',
 			shouldEdit: false,
@@ -669,6 +670,7 @@ export function analyzeVerificationResult(args: {
 				errorMessage,
 				// Only escalate a clean status; 'waiting' must keep its needs_setup routing.
 				nodeErrors.length > 0 && result.status === 'success' ? 'error' : result.status,
+				result.cancelled,
 				buildOutcome,
 				nodeErrors,
 				result.lastNodeExecuted,
