@@ -1,13 +1,12 @@
 import {
 	diffLimitSettings,
-	findRemovedAssignments,
 	isAboveInstanceLimit,
 	isDefaultProjectLimitAboveInstanceLimit,
 	isLowerLimit,
 	isSamePolicy,
 	resolveProjectPolicies,
 } from '../execution-limit-rules';
-import type { ProjectPolicy } from '../execution-limits.types';
+import type { PolicyAssignmentRow } from '../execution-limit-assignment.repository';
 
 describe('isDefaultProjectLimitAboveInstanceLimit', () => {
 	it.each([
@@ -91,29 +90,12 @@ describe('isSamePolicy', () => {
 	});
 });
 
-describe('findRemovedAssignments', () => {
-	const row = (projectId: string, policyId: string, maxExecutions = 1): ProjectPolicy => ({
-		projectId,
-		policyId,
-		name: policyId,
-		periodUnit: 'month',
-		maxExecutions,
-	});
-
-	it('returns the assignments that are not in after, also when their values changed', () => {
-		const before = [row('a', 'own'), row('a', 'kept'), row('b', 'own')];
-		const after = [row('a', 'kept', 5), row('b', 'new')];
-
-		expect(findRemovedAssignments(before, after)).toEqual([row('a', 'own'), row('b', 'own')]);
-	});
-});
-
 describe('resolveProjectPolicies', () => {
 	const row = (
 		projectId: string,
 		policyId: string,
 		maxExecutions: number | null,
-	): ProjectPolicy => ({
+	): PolicyAssignmentRow => ({
 		projectId,
 		policyId,
 		name: policyId,

@@ -170,6 +170,7 @@ import AgentTestHeader from '../components/AgentTestHeader.vue';
 import AgentTestChatPage from '../components/AgentTestChatPage.vue';
 import AgentTestDock from '../components/AgentTestDock.vue';
 import AgentHeldActionsTray from '../components/chatMode/AgentHeldActionsTray.vue';
+import AgentTestChatSubHeader from '../components/chatMode/AgentTestChatSubHeader.vue';
 import AgentRunHeldActionsModal from '../components/chatMode/AgentRunHeldActionsModal.vue';
 import AgentTestRunEmptyState from '../components/chatMode/AgentTestRunEmptyState.vue';
 import { extractHeldActions } from '../components/chatMode/heldActions';
@@ -1908,6 +1909,11 @@ const mcpAutosave = useAgentConfigAutosave<McpAvailabilitySnapshot>({
 	},
 });
 
+function onCollectTracesUpdated(collectTraces: boolean) {
+	if (!agent.value) return;
+	agent.value = { ...agent.value, collectTraces };
+}
+
 function onToggleMcpAccess(enabled: boolean) {
 	if (!agent.value) return;
 	// Acquire the write lock before persisting any change.
@@ -3014,6 +3020,7 @@ function draftAgentResource(personalisation: AgentJsonConfig['personalisation'])
 		project: null,
 		isArchived: false,
 		availableInMCP: false,
+		collectTraces: false,
 		isRunnable: false,
 		hasPublishHistory: false,
 		hasVersionHistory: false,
@@ -3875,6 +3882,7 @@ useKeybindings({
 					@trigger-removed="caps.onTriggerRemoved"
 					@toggle-task="caps.onToggleTask"
 					@toggle-mcp-access="onToggleMcpAccess"
+					@update:collect-traces="onCollectTracesUpdated"
 					@tasks-changed="() => onConfigUpdated()"
 					@preview-task="onPreviewTask"
 					@agent-changed="refreshAgentAfterIntegrationChange"
@@ -3982,6 +3990,9 @@ useKeybindings({
 									:agent-name="localConfig?.name || agentName"
 									@select-prompt="sendPrompt"
 								/>
+							</template>
+							<template v-if="isSafeTestingEnabled" #sub-header>
+								<AgentTestChatSubHeader :sent-count="heldActionsState.sentCount.value" />
 							</template>
 							<template v-if="isSafeTestingEnabled" #after-reply="{ groupId, toolCalls, complete }">
 								<AgentHeldActionsTray

@@ -8,27 +8,17 @@ export type ProjectLimit = {
 	maxExecutions: number;
 };
 
-/** The limits of a policy. A `null` maximum means no execution limit. */
-export type PolicyLimits = {
+/** The limits of a shared policy or of one project. A `null` maximum means no limit. */
+export type ExecutionLimits = {
 	periodUnit: ExecutionLimitPeriodUnit;
 	maxExecutions: number | null;
 };
 
-/** What an admin sets on a named policy. */
-export type PolicyValues = PolicyLimits & { name: string };
+/** What an admin sets on a shared policy. */
+export type SharedPolicyInput = ExecutionLimits & { name: string };
 
-/** A stored policy. A `null` name holds the limits of the one project it is assigned to. */
-export type Policy = PolicyLimits & { id: string; name: string | null };
-
-/** The values of a stored policy, with no id. */
-export type PolicyContent = Omit<Policy, 'id'>;
-
-/** One policy of one project, as stored. A project can have several rows. */
-export type ProjectPolicy = PolicyLimits & {
-	projectId: string;
-	policyId: string;
-	name: string | null;
-};
+/** A named policy that an admin can give to many projects. */
+export type SharedPolicy = SharedPolicyInput & { id: string };
 
 /** The scope that a write can assign a policy to. */
 export type AssignablePolicyScope = Extract<ExecutionLimitPolicyScope, 'newProjects'>;
@@ -45,8 +35,8 @@ export type ApplicableLimits = {
 	projectMaxExecutions: number | null;
 	/** The period of the project limit, or `null` when the project has no policy. */
 	projectPeriodUnit: ExecutionLimitPeriodUnit | null;
-	/** The policy that sets the project limit. A policy with no name is the project's own limits. */
-	projectPolicy: Pick<Policy, 'id' | 'name'> | null;
+	/** The policy that sets the project limit. No name means the project-specific limits. */
+	projectPolicy: { id: string; name: string | null } | null;
 };
 
 export type ExecutionLimitField = keyof Pick<

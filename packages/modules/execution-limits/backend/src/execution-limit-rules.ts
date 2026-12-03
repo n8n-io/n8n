@@ -1,10 +1,10 @@
 import { executionLimitSettingsSchema, type ExecutionLimitSettings } from '@n8n/api-types';
 
+import type { PolicyAssignmentRow } from './execution-limit-assignment.repository';
 import type {
 	ExecutionLimitChange,
-	PolicyContent,
-	PolicyLimits,
-	ProjectPolicy,
+	ExecutionLimits,
+	SharedPolicyInput,
 } from './execution-limits.types';
 
 /** A default limit for new projects equal to the instance limit is allowed. */
@@ -25,7 +25,7 @@ export function isDefaultProjectLimitAboveInstanceLimit({
  * policy that a monthly instance limit makes unreachable is accepted.
  */
 export function isAboveInstanceLimit(
-	{ periodUnit, maxExecutions }: PolicyLimits,
+	{ periodUnit, maxExecutions }: ExecutionLimits,
 	{ periodUnit: instancePeriodUnit, instanceMaxExecutions }: ExecutionLimitSettings,
 ): boolean {
 	const fitsInInstancePeriod = periodUnit === instancePeriodUnit || periodUnit === 'day';
@@ -54,30 +54,19 @@ export function diffLimitSettings(
 }
 
 /** True when the name, the period and the maximum stay the same. */
-export function isSamePolicy(a: PolicyContent, b: PolicyContent): boolean {
+export function isSamePolicy(a: SharedPolicyInput, b: SharedPolicyInput): boolean {
 	return a.name === b.name && a.periodUnit === b.periodUnit && a.maxExecutions === b.maxExecutions;
-}
-
-/** The assignments in `before` that are not in `after`. */
-export function findRemovedAssignments(
-	before: ProjectPolicy[],
-	after: ProjectPolicy[],
-): ProjectPolicy[] {
-	const assignmentKey = ({ projectId, policyId }: ProjectPolicy) => `${projectId}:${policyId}`;
-	const kept = new Set(after.map(assignmentKey));
-
-	return before.filter((row) => !kept.has(assignmentKey(row)));
 }
 
 /**
  * The policy that applies to each project: the lowest maximum when a project has several.
  * The lowest policy id wins between two policies with the same maximum.
  */
-export function resolveProjectPolicies(rows: ProjectPolicy[]): {
-	byProject: Map<string, ProjectPolicy>;
+export function resolveProjectPolicies(rows: PolicyAssignmentRow[]): {
+	byProject: Map<string, PolicyAssignmentRow>;
 	projectsWithSeveralPolicies: string[];
 } {
-	const byProject = new Map<string, ProjectPolicy>();
+	const byProject = new Map<string, PolicyAssignmentRow>();
 	const projectsWithSeveral = new Set<string>();
 
 	for (const row of rows) {

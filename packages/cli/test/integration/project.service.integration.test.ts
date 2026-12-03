@@ -8,7 +8,10 @@ import {
 	testDb,
 	testModules,
 } from '@n8n/backend-test-utils';
-import { ExecutionLimitsService } from '@n8n/backend-module-execution-limits';
+import {
+	ExecutionLimitAssignmentService,
+	ExecutionLimitPolicyService,
+} from '@n8n/backend-module-execution-limits';
 import { EventService } from '@n8n/backend-services';
 import {
 	ProjectRelationRepository,
@@ -71,7 +74,8 @@ describe('ProjectService', () => {
 
 	describe('execution limit policies', () => {
 		const changes: unknown[] = [];
-		let executionLimitsService: ExecutionLimitsService;
+		let policyService: ExecutionLimitPolicyService;
+		let assignmentService: ExecutionLimitAssignmentService;
 		let owner: User;
 
 		const assignmentsOf = async (projectId: string) =>
@@ -82,7 +86,8 @@ describe('ProjectService', () => {
 			).map((row) => (row as { policyId: string }).policyId);
 
 		beforeAll(() => {
-			executionLimitsService = Container.get(ExecutionLimitsService);
+			policyService = Container.get(ExecutionLimitPolicyService);
+			assignmentService = Container.get(ExecutionLimitAssignmentService);
 			Container.get(EventService).on('execution-limit-updated', (event) => changes.push(event));
 		});
 
@@ -91,20 +96,21 @@ describe('ProjectService', () => {
 			changes.length = 0;
 		});
 
-		it('deletes the own limits of a project when the project is deleted', async () => {
-			const project = await createTeamProject('Own limits', owner);
-			const own = await executionLimitsService.setOwnProjectLimits(
+		it('deletes the project-specific limits of a project when the project is deleted', async () => {
+			const project = await createTeamProject('Project-specific limits', owner);
+			await assignmentService.setProjectSpecificLimits(
 				project.id,
 				{ periodUnit: 'week', maxExecutions: 10 },
 				owner.id,
 			);
+			const [own] = await assignmentsOf(project.id);
 
 			await projectService.deleteProject(owner, project.id);
 
 			expect(
 				await Container.get(DataSource)
 					.getRepository('ExecutionLimitPolicy')
-					.findOneBy({ id: own.id }),
+					.findOneBy({ id: own }),
 			).toBeNull();
 		});
 
@@ -114,11 +120,11 @@ describe('ProjectService', () => {
 
 			beforeEach(async () => {
 				project = await createTeamProject('Limited', owner);
-				({ id: policyId } = await executionLimitsService.createPolicy(
+				({ id: policyId } = await policyService.createPolicy(
 					{ name: 'Limited', periodUnit: 'month', maxExecutions: 10 },
 					owner.id,
 				));
-				await executionLimitsService.assignPolicyToProjects(policyId, [project.id], owner.id);
+				await assignmentService.assignPolicyToProjects(policyId, [project.id], owner.id);
 				changes.length = 0;
 			});
 

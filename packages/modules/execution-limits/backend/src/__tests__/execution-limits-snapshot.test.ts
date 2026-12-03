@@ -6,7 +6,7 @@ import { PubSubMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
 
-import type { ExecutionLimitPolicyRepository } from '../execution-limit-policy.repository';
+import type { ExecutionLimitAssignmentRepository } from '../execution-limit-assignment.repository';
 import type { ExecutionLimitSettingsStore } from '../execution-limit-settings.store';
 import { ExecutionLimitsSnapshot, REFRESH_INTERVAL_MS } from '../execution-limits-snapshot';
 
@@ -41,7 +41,7 @@ const PROJECT_POLICIES = [{ ...row('limited', 'policy-1', 50), name: 'Free tier'
 
 describe('ExecutionLimitsSnapshot', () => {
 	const settingsStore = mock<ExecutionLimitSettingsStore>();
-	const policyRepository = mock<ExecutionLimitPolicyRepository>();
+	const assignmentRepository = mock<ExecutionLimitAssignmentRepository>();
 	const publisher = mock<Publisher>();
 	const licenseState = mock<LicenseState>();
 	let snapshot: ExecutionLimitsSnapshot;
@@ -49,12 +49,12 @@ describe('ExecutionLimitsSnapshot', () => {
 	beforeEach(() => {
 		vi.resetAllMocks();
 		settingsStore.read.mockResolvedValue(SETTINGS);
-		policyRepository.findProjectPolicies.mockResolvedValue(PROJECT_POLICIES);
+		assignmentRepository.findAllAssignments.mockResolvedValue(PROJECT_POLICIES);
 		publisher.publishCommand.mockResolvedValue();
 		licenseState.isExecutionLimitsLicensed.mockReturnValue(true);
 		snapshot = new ExecutionLimitsSnapshot(
 			settingsStore,
-			policyRepository,
+			assignmentRepository,
 			publisher,
 			licenseState,
 			mockLogger(),
@@ -94,19 +94,19 @@ describe('ExecutionLimitsSnapshot', () => {
 		await snapshot.start();
 		expect(snapshot.read('limited')).toEqual(LIMITED);
 
-		policyRepository.findProjectPolicies.mockResolvedValue([]);
+		assignmentRepository.findAllAssignments.mockResolvedValue([]);
 		await vi.advanceTimersByTimeAsync(REFRESH_INTERVAL_MS);
 		expect(snapshot.read('limited')).toEqual(UNLIMITED);
 
 		snapshot.stop();
-		policyRepository.findProjectPolicies.mockResolvedValue(PROJECT_POLICIES);
+		assignmentRepository.findAllAssignments.mockResolvedValue(PROJECT_POLICIES);
 		await vi.advanceTimersByTimeAsync(REFRESH_INTERVAL_MS);
 		expect(snapshot.read('limited')).toEqual(UNLIMITED);
 	});
 
 	it.each([
 		['settings', () => settingsStore.read],
-		['policy', () => policyRepository.findProjectPolicies],
+		['policy', () => assignmentRepository.findAllAssignments],
 	])('keeps the loaded limits when a %s read fails', async (_, read) => {
 		await snapshot.reload();
 		read().mockRejectedValueOnce(new Error('database is down'));
@@ -119,7 +119,7 @@ describe('ExecutionLimitsSnapshot', () => {
 	it('loads the changed limits on a reload request', async () => {
 		await snapshot.reload();
 		settingsStore.read.mockResolvedValue(DEFAULT_EXECUTION_LIMIT_SETTINGS);
-		policyRepository.findProjectPolicies.mockResolvedValue([]);
+		assignmentRepository.findAllAssignments.mockResolvedValue([]);
 
 		await snapshot.reload();
 
@@ -141,7 +141,7 @@ describe('ExecutionLimitsSnapshot', () => {
 	});
 
 	it('applies the lowest policy of a project that has several policies', async () => {
-		policyRepository.findProjectPolicies.mockResolvedValue([
+		assignmentRepository.findAllAssignments.mockResolvedValue([
 			row('limited', 'high', 500),
 			row('limited', 'low', 5),
 		]);
@@ -163,7 +163,7 @@ describe('ExecutionLimitsSnapshot', () => {
 			logger.scoped.mockReturnValue(logger);
 			snapshot = new ExecutionLimitsSnapshot(
 				settingsStore,
-				policyRepository,
+				assignmentRepository,
 				publisher,
 				licenseState,
 				logger,
@@ -171,7 +171,7 @@ describe('ExecutionLimitsSnapshot', () => {
 		});
 
 		it('logs one time for a list that does not change', async () => {
-			policyRepository.findProjectPolicies.mockResolvedValue(several);
+			assignmentRepository.findAllAssignments.mockResolvedValue(several);
 
 			await snapshot.reload();
 			await snapshot.reload();
@@ -185,10 +185,10 @@ describe('ExecutionLimitsSnapshot', () => {
 		});
 
 		it('logs again when the list changes', async () => {
-			policyRepository.findProjectPolicies.mockResolvedValue(several);
+			assignmentRepository.findAllAssignments.mockResolvedValue(several);
 			await snapshot.reload();
 
-			policyRepository.findProjectPolicies.mockResolvedValue([
+			assignmentRepository.findAllAssignments.mockResolvedValue([
 				...several,
 				row('b', 'low', 5),
 				row('b', 'high', 500),
@@ -203,7 +203,7 @@ describe('ExecutionLimitsSnapshot', () => {
 		});
 
 		it('does not log for a list with no project that has several policies', async () => {
-			policyRepository.findProjectPolicies.mockResolvedValue([row('a', 'low', 5)]);
+			assignmentRepository.findAllAssignments.mockResolvedValue([row('a', 'low', 5)]);
 
 			await snapshot.reload();
 
@@ -211,9 +211,9 @@ describe('ExecutionLimitsSnapshot', () => {
 		});
 
 		it('does not log when the list goes back to empty', async () => {
-			policyRepository.findProjectPolicies.mockResolvedValue(several);
+			assignmentRepository.findAllAssignments.mockResolvedValue(several);
 			await snapshot.reload();
-			policyRepository.findProjectPolicies.mockResolvedValue([]);
+			assignmentRepository.findAllAssignments.mockResolvedValue([]);
 			await snapshot.reload();
 
 			expect(logger.warn).toHaveBeenCalledTimes(1);
@@ -234,7 +234,7 @@ describe('ExecutionLimitsSnapshot', () => {
 			});
 
 			settingsStore.read.mockResolvedValue(DEFAULT_EXECUTION_LIMIT_SETTINGS);
-			policyRepository.findProjectPolicies.mockResolvedValue([]);
+			assignmentRepository.findAllAssignments.mockResolvedValue([]);
 			await snapshot.reload();
 
 			expect(snapshot.readLimitedScopes()).toEqual({
@@ -244,7 +244,7 @@ describe('ExecutionLimitsSnapshot', () => {
 		});
 
 		it('leaves out a project whose policy has no maximum, and still reads its policy', async () => {
-			policyRepository.findProjectPolicies.mockResolvedValue([row('open', 'policy-2', null)]);
+			assignmentRepository.findAllAssignments.mockResolvedValue([row('open', 'policy-2', null)]);
 
 			await snapshot.reload();
 
@@ -257,7 +257,7 @@ describe('ExecutionLimitsSnapshot', () => {
 		});
 
 		it('gives each project the period of its own policy', async () => {
-			policyRepository.findProjectPolicies.mockResolvedValue([
+			assignmentRepository.findAllAssignments.mockResolvedValue([
 				{ ...row('daily', 'p1', 5), periodUnit: 'day' },
 				{ ...row('monthly', 'p2', 5), periodUnit: 'month' },
 			]);
@@ -313,7 +313,7 @@ describe('ExecutionLimitsSnapshot', () => {
 		await snapshot.reload();
 
 		expect(settingsStore.read).not.toHaveBeenCalled();
-		expect(policyRepository.findProjectPolicies).not.toHaveBeenCalled();
+		expect(assignmentRepository.findAllAssignments).not.toHaveBeenCalled();
 		expect(snapshot.read('limited')).toBeNull();
 		expect(snapshot.readLimitedScopes()).toBeNull();
 	});

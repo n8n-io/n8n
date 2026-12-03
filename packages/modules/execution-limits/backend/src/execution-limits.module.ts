@@ -21,8 +21,10 @@ export class ExecutionLimitsModule implements ModuleInterface {
 		const hooks = Container.get(ProjectMutationHooksProxy);
 		hooks.registerProvider({
 			beforeProjectDeleted: async ({ projectId, userId, loginId }, ctx) => {
-				const { ExecutionLimitsService } = await import('./execution-limits.service.js');
-				return await Container.get(ExecutionLimitsService).recordPolicyOfDeletedProject(
+				const { ExecutionLimitAssignmentService } = await import(
+					'./execution-limit-assignment.service.js'
+				);
+				return await Container.get(ExecutionLimitAssignmentService).recordPolicyOfDeletedProject(
 					projectId,
 					userId,
 					loginId,

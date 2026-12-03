@@ -24,6 +24,7 @@ import {
 } from '@n8n/api-types';
 import { LicenseState, Logger } from '@n8n/backend-common';
 import { EventService, ProjectScopeService } from '@n8n/backend-services';
+import { AgentsConfig } from '@n8n/config';
 import {
 	In,
 	isUniqueConstraintError,
@@ -198,6 +199,7 @@ export class AgentsService {
 		private readonly folderService: FolderService,
 		private readonly licenseState: LicenseState,
 		private readonly agentServiceAccount: AgentServiceAccountService,
+		private readonly agentsConfig: AgentsConfig,
 	) {}
 
 	/**
@@ -287,6 +289,7 @@ export class AgentsService {
 				...(options.tools ? { tools: options.tools as Agent['tools'] } : {}),
 				versionId: uuid(),
 				availableInMCP: options.availableInMCP ?? false,
+				collectTraces: this.agentsConfig.allowReportingTraces,
 			}),
 			{ projectId },
 		);
@@ -508,6 +511,8 @@ export class AgentsService {
 				integrations,
 				tools: definition.tools,
 				availableInMCP: metadata?.availableInMCP ?? false,
+				// Only the package importer creates from a definition. The new owner opts in.
+				collectTraces: false,
 				versionId: uuid(),
 				activeVersionId: null,
 				setupCompletedAt: null,
@@ -1268,8 +1273,6 @@ function toChatListItem(agent: ProjectAgent): AgentChatListItem {
 		...(description ? { description } : {}),
 		availableInChat,
 		project: { id: agent.projectId, name: agent.project.name },
-		attachments: getProviderAttachmentCapabilities(
-			schema?.model ? splitModelId(schema.model).provider : undefined,
-		),
+		attachments: getProviderAttachmentCapabilities(schema?.model),
 	};
 }

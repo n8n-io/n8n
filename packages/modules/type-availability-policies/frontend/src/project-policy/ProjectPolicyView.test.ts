@@ -1,83 +1,142 @@
+import type { ProjectTypeAccess, ProjectTypeAccessResponse } from '@n8n/api-types';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
-import { fireEvent, waitFor } from '@testing-library/vue';
+import { fireEvent, waitFor, within } from '@testing-library/vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { reactive } from 'vue';
 
 import ProjectPolicyView from './ProjectPolicyView.vue';
 import { mockProjectPolicy } from '../__tests__/mocks';
-import { findPopupItem, MENU_ITEM } from '../__tests__/popups';
+import { findPopupItem, MENU_ITEM, popupLabels } from '../__tests__/popups';
+import { accessFilter, policyTableCells, rowCheckbox } from '../__tests__/table';
+import type {
+	CredentialTypeSummary,
+	InstancePolicy,
+	NodeTypeSummary,
+} from '../type-availability-policies.api';
 import {
 	INSTANCE_POLICY_VIEW,
 	POLICIES_LANDING_VIEW,
+	type RestrictedTypeKind,
 } from '../type-availability-policies.constants';
+import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
 
-const {
-	push,
-	replace,
-	fetchProjectPolicies,
-	fetchProjectPolicyByKind,
-	deleteProjectPolicy,
-	confirm,
-	showMessage,
-	showError,
-} = vi.hoisted(() => ({
+const mocks = vi.hoisted(() => ({
 	push: vi.fn(),
 	replace: vi.fn(),
 	fetchProjectPolicies: vi.fn(),
 	fetchProjectPolicyByKind: vi.fn(),
 	deleteProjectPolicy: vi.fn(),
 	confirm: vi.fn(),
-	showMessage: vi.fn(),
+	fetchProjectPolicy: vi.fn(),
+	fetchProjectAccess: vi.fn(),
+	fetchProjectTypeUsage: vi.fn(),
+	setProjectTypeAccess: vi.fn(),
+	fetchNodeTypeSummaries: vi.fn(),
+	fetchCredentialTypeSummaries: vi.fn(),
 	showError: vi.fn(),
+	showMessage: vi.fn(),
 }));
 
-const route = reactive({ params: { teamProjectId: 'security' } });
+const route = reactive({
+	params: { teamProjectId: 'security' },
+	query: {} as Record<string, string>,
+});
 
 vi.mock('vue-router', () => ({
 	useRoute: () => route,
-	useRouter: () => ({ push, replace }),
+	useRouter: () => ({ push: mocks.push, replace: mocks.replace }),
 }));
 
-vi.mock('../type-availability-policies.api', () => ({
-	fetchProjectPolicies,
-	fetchProjectPolicyByKind,
-	deleteProjectPolicy,
-}));
+vi.mock('../type-availability-policies.api', () => mocks);
 
-vi.mock('@n8n/design-system', async (importOriginal) => ({
+vi.mock('@n8n/design-system/legacy', async (importOriginal) => ({
 	...(await importOriginal()),
-	useMessage: () => ({ confirm }),
+	useMessage: () => ({ confirm: mocks.confirm }),
 }));
 
-vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showMessage, showError }) }));
+vi.mock('@n8n/composables/useToast', () => ({
+	useToast: () => ({ showError: mocks.showError, showMessage: mocks.showMessage }),
+}));
+
+const SLACK = 'n8n-nodes-base.slack';
+const SLACK_TRIGGER = 'n8n-nodes-base.slackTrigger';
+const TELEGRAM = 'n8n-nodes-base.telegram';
+const SLACK_API = 'slackApi';
+const NOTION_API = 'notionApi';
+
+const LOCKED_TOOLTIP = 'Restricted by the instance policy. Only an instance admin can change it.';
+
+const nodeSummary = (displayName: string): NodeTypeSummary => ({ displayName, hidden: false });
+
+const DENY_SLACK: InstancePolicy<'node'>['rules'][number] = {
+	id: 'deny-slack',
+	selector: { kind: 'name', value: SLACK },
+	action: 'deny',
+};
+
+const policy = (
+	version: number,
+	rules: InstancePolicy<'node'>['rules'] = [],
+): InstancePolicy<'node'> => ({ scopeId: 'scope-1', rules, defaultAction: 'allow', version });
+
+const type = (
+	name: string,
+	access: ProjectTypeAccess['access'],
+	scope: ProjectTypeAccess['scope'],
+): ProjectTypeAccess => ({
+	name,
+	access,
+	scope,
+	matchedRuleId: scope === 'project' && access === 'deny' ? 'deny-slack' : null,
+	optInAvailable: false,
+});
+
+const access = (projectVersion: number, types: ProjectTypeAccess[]): ProjectTypeAccessResponse => ({
+	instanceVersion: 1,
+	projectVersion,
+	types,
+});
+
+const NODE_TYPES = [
+	type(SLACK, 'allow', 'instance'),
+	type(SLACK_TRIGGER, 'allow', 'instance'),
+	type(TELEGRAM, 'deny', 'instance'),
+];
+
+const CREDENTIAL_TYPES = [
+	type(SLACK_API, 'allow', 'instance'),
+	type(NOTION_API, 'deny', 'instance'),
+];
 
 const renderView = createComponentRenderer(ProjectPolicyView);
 
 const VERSIONS = { nodeTypesVersion: 3, credentialTypesVersion: 0 };
 
-/** The node policy holds all the rules; the count is what the dialog reports. */
-function policiesWith(versions: typeof VERSIONS, ruleCount: number) {
+const rulesOf = (count: number) => Array.from({ length: count }, (_, i) => ({ id: `r${i}` }));
+
+/** The dialog reports the rules of both kinds together. */
+function policiesWith(versions: typeof VERSIONS, nodeRuleCount: number, credentialRuleCount = 0) {
 	return {
 		node: {
 			scopeId: 'node-scope',
 			defaultAction: 'allow',
 			version: versions.nodeTypesVersion,
-			rules: Array.from({ length: ruleCount }, (_, i) => ({ id: `r${i}` })),
+			rules: rulesOf(nodeRuleCount),
 		},
 		credential: {
-			scopeId: null,
+			scopeId: 'credential-scope',
 			defaultAction: 'allow',
 			version: versions.credentialTypesVersion,
-			rules: [],
+			rules: rulesOf(credentialRuleCount),
 		},
 	};
 }
-const POLICIES = policiesWith(VERSIONS, 7);
+const POLICIES = policiesWith(VERSIONS, 4, 3);
 
 function renderWithScopes(
 	scopes: Array<'nodeTypePolicy:manage' | 'credentialTypePolicy:manage'> = [
@@ -88,8 +147,11 @@ function renderWithScopes(
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
 	useRBACStore().setGlobalScopes(scopes);
+	vi.spyOn(useTypeAvailabilityPoliciesStore(), 'reload').mockResolvedValue();
 	return renderView({ pinia });
 }
+
+const renderPage = () => renderWithScopes(['nodeTypePolicy:manage', 'credentialTypePolicy:manage']);
 
 async function openDeleteItem(view: ReturnType<typeof renderWithScopes>) {
 	await userEvent.click(await view.findByRole('button', { name: 'Policy actions' }));
@@ -101,7 +163,7 @@ async function confirmDelete(
 	view: ReturnType<typeof renderWithScopes>,
 	answer: 'confirm' | 'cancel' = 'confirm',
 ) {
-	confirm.mockResolvedValue(answer);
+	mocks.confirm.mockResolvedValue(answer);
 	const item = await openDeleteItem(view);
 	await waitFor(() => expect(item).not.toHaveAttribute('data-disabled'));
 	await userEvent.click(item);
@@ -110,7 +172,7 @@ async function confirmDelete(
 /** Holds the delete request open until the test settles it. */
 function deferDelete() {
 	let settle!: { resolve: () => void; reject: (error: unknown) => void };
-	deleteProjectPolicy.mockReturnValue(
+	mocks.deleteProjectPolicy.mockReturnValue(
 		new Promise<void>((resolve, reject) => {
 			settle = { resolve, reject };
 		}),
@@ -118,31 +180,74 @@ function deferDelete() {
 	return settle;
 }
 
+const { accessCell, usageCells, setByCell, pickAccess } = policyTableCells(SLACK);
+
+const setByOf = (getByTestId: (id: string) => HTMLElement, name: string) =>
+	setByCell(getByTestId, name).textContent?.trim();
+
 describe('ProjectPolicyView', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		route.params.teamProjectId = 'security';
-		fetchProjectPolicies.mockResolvedValue({
+		route.params = { teamProjectId: 'security' };
+		route.query = {};
+		mocks.fetchProjectPolicies.mockResolvedValue({
 			projects: [
 				mockProjectPolicy({ projectId: 'security', name: 'Security Engineering', hasPolicy: true }),
+				// A project that the admin moves to, because a link to an unknown project leaves the page.
+				mockProjectPolicy({ projectId: 'other', name: 'Other', hasPolicy: true }),
 			],
 		});
-		fetchProjectPolicyByKind.mockResolvedValue(POLICIES);
-		deleteProjectPolicy.mockResolvedValue(undefined);
+		mocks.fetchProjectPolicy.mockResolvedValue(policy(1));
+		mocks.fetchProjectTypeUsage.mockResolvedValue({
+			[SLACK]: { uses: 3, workflows: 2, activeWorkflows: 1, projects: 1 },
+		});
+		mocks.fetchProjectPolicyByKind.mockResolvedValue(POLICIES);
+		mocks.deleteProjectPolicy.mockResolvedValue(undefined);
+		mocks.fetchProjectAccess.mockImplementation(
+			async (_context: unknown, kind: RestrictedTypeKind) =>
+				access(1, kind === 'node' ? NODE_TYPES : CREDENTIAL_TYPES),
+		);
+		mocks.fetchNodeTypeSummaries.mockResolvedValue(
+			new Map([
+				[SLACK, nodeSummary('Slack')],
+				[SLACK_TRIGGER, nodeSummary('Slack Trigger')],
+				[TELEGRAM, nodeSummary('Telegram')],
+			]),
+		);
+		mocks.fetchCredentialTypeSummaries.mockResolvedValue(
+			new Map<string, CredentialTypeSummary>([
+				[SLACK_API, { displayName: 'Slack API' }],
+				[NOTION_API, { displayName: 'Notion API' }],
+			]),
+		);
 	});
 
 	it('names the page after the project from a direct link', async () => {
-		const { findByText } = renderWithScopes();
+		const { findByText } = renderPage();
 
 		expect(await findByText('Security Engineering policy')).toBeInTheDocument();
+		expect(
+			await findByText(
+				'Starts from the instance policy. Restrict nodes and credentials for this project.',
+			),
+		).toBeInTheDocument();
 	});
 
 	it('goes back to the landing page', async () => {
-		const { getByText } = renderWithScopes();
+		const { getByText } = renderPage();
 
 		await fireEvent.click(getByText('Node and credential policies'));
 
-		expect(push).toHaveBeenCalledWith({ name: POLICIES_LANDING_VIEW });
+		expect(mocks.push).toHaveBeenCalledWith({ name: POLICIES_LANDING_VIEW });
+	});
+
+	it('goes back to the landing page for a project that the list does not have', async () => {
+		route.params = { teamProjectId: 'unknown' };
+
+		renderPage();
+
+		await waitFor(() => expect(mocks.push).toHaveBeenCalledWith({ name: POLICIES_LANDING_VIEW }));
+		route.params = { teamProjectId: 'security' };
 	});
 
 	it.each(['nodeTypePolicy:manage', 'credentialTypePolicy:manage'] as const)(
@@ -150,16 +255,16 @@ describe('ProjectPolicyView', () => {
 		(scope) => {
 			const { queryByRole } = renderWithScopes([scope]);
 
-			expect(replace).toHaveBeenCalledWith({ name: INSTANCE_POLICY_VIEW });
-			expect(fetchProjectPolicies).not.toHaveBeenCalled();
-			expect(fetchProjectPolicyByKind).not.toHaveBeenCalled();
+			expect(mocks.replace).toHaveBeenCalledWith({ name: INSTANCE_POLICY_VIEW });
+			expect(mocks.fetchProjectPolicies).not.toHaveBeenCalled();
+			expect(mocks.fetchProjectPolicyByKind).not.toHaveBeenCalled();
 			expect(queryByRole('button', { name: 'Policy actions' })).not.toBeInTheDocument();
 		},
 	);
 
 	describe('delete policy', () => {
 		it('turns the action off with a reason when the project has no policy', async () => {
-			fetchProjectPolicies.mockResolvedValue({
+			mocks.fetchProjectPolicies.mockResolvedValue({
 				projects: [
 					mockProjectPolicy({
 						projectId: 'security',
@@ -185,11 +290,11 @@ describe('ProjectPolicyView', () => {
 
 		it('keeps the action off and says why when the versions cannot be read', async () => {
 			const error = new Error('offline');
-			fetchProjectPolicyByKind.mockRejectedValue(error);
+			mocks.fetchProjectPolicyByKind.mockRejectedValue(error);
 			const view = renderWithScopes();
 
 			await waitFor(() =>
-				expect(showError).toHaveBeenCalledWith(error, 'Could not load the policy'),
+				expect(mocks.showError).toHaveBeenCalledWith(error, 'Could not load the policy'),
 			);
 			expect(await openDeleteItem(view)).toHaveAttribute('data-disabled');
 		});
@@ -198,14 +303,14 @@ describe('ProjectPolicyView', () => {
 			await confirmDelete(renderWithScopes(), 'cancel');
 
 			await waitFor(() =>
-				expect(confirm).toHaveBeenCalledWith(
+				expect(mocks.confirm).toHaveBeenCalledWith(
 					"Security Engineering follows the instance policy again: its 7 rules are removed. This can't be undone.",
 					'Delete the Security Engineering policy?',
 					expect.objectContaining({ confirmButtonText: 'Delete policy' }),
 				),
 			);
-			expect(deleteProjectPolicy).not.toHaveBeenCalled();
-			expect(push).not.toHaveBeenCalled();
+			expect(mocks.deleteProjectPolicy).not.toHaveBeenCalled();
+			expect(mocks.push).not.toHaveBeenCalled();
 		});
 
 		it.each([
@@ -215,21 +320,25 @@ describe('ProjectPolicyView', () => {
 				"Security Engineering follows the instance policy again: its 1 rule is removed. This can't be undone.",
 			],
 		])('says that the delete removes the %i rules of the policy', async (ruleCount, text) => {
-			fetchProjectPolicyByKind.mockResolvedValue(policiesWith(VERSIONS, ruleCount));
+			mocks.fetchProjectPolicyByKind.mockResolvedValue(policiesWith(VERSIONS, ruleCount));
 
 			await confirmDelete(renderWithScopes(), 'cancel');
 
 			await waitFor(() =>
-				expect(confirm).toHaveBeenCalledWith(text, expect.any(String), expect.any(Object)),
+				expect(mocks.confirm).toHaveBeenCalledWith(text, expect.any(String), expect.any(Object)),
 			);
 		});
 
 		it('sends the versions read on load, confirms and opens the landing page', async () => {
 			await confirmDelete(renderWithScopes());
 
-			await waitFor(() => expect(push).toHaveBeenCalledWith({ name: POLICIES_LANDING_VIEW }));
-			expect(deleteProjectPolicy).toHaveBeenCalledWith(expect.anything(), 'security', VERSIONS);
-			expect(showMessage).toHaveBeenCalledWith({
+			await waitFor(() => expect(mocks.push).toHaveBeenCalledWith({ name: POLICIES_LANDING_VIEW }));
+			expect(mocks.deleteProjectPolicy).toHaveBeenCalledWith(
+				expect.anything(),
+				'security',
+				VERSIONS,
+			);
+			expect(mocks.showMessage).toHaveBeenCalledWith({
 				type: 'success',
 				title: 'Security Engineering policy deleted',
 				message: 'The projects follow the instance policy again.',
@@ -240,29 +349,29 @@ describe('ProjectPolicyView', () => {
 			const request = deferDelete();
 			const view = renderWithScopes();
 			await confirmDelete(view);
-			await waitFor(() => expect(deleteProjectPolicy).toHaveBeenCalled());
+			await waitFor(() => expect(mocks.deleteProjectPolicy).toHaveBeenCalled());
 
 			expect(await openDeleteItem(view)).toHaveAttribute('data-disabled');
 
 			request.resolve();
-			await waitFor(() => expect(push).toHaveBeenCalled());
+			await waitFor(() => expect(mocks.push).toHaveBeenCalled());
 		});
 
 		it('stays on the page it opened when the admin left before the delete ended', async () => {
 			const request = deferDelete();
 			await confirmDelete(renderWithScopes());
-			await waitFor(() => expect(deleteProjectPolicy).toHaveBeenCalled());
+			await waitFor(() => expect(mocks.deleteProjectPolicy).toHaveBeenCalled());
 
 			route.params.teamProjectId = 'other';
 			request.resolve();
 
-			await waitFor(() => expect(showMessage).toHaveBeenCalled());
-			expect(push).not.toHaveBeenCalled();
+			await waitFor(() => expect(mocks.showMessage).toHaveBeenCalled());
+			expect(mocks.push).not.toHaveBeenCalled();
 		});
 
 		it('reads the policy of the new project when only the project in the URL changes', async () => {
 			const MARKETING_VERSIONS = { nodeTypesVersion: 8, credentialTypesVersion: 2 };
-			fetchProjectPolicies.mockResolvedValue({
+			mocks.fetchProjectPolicies.mockResolvedValue({
 				projects: [
 					mockProjectPolicy({
 						projectId: 'security',
@@ -273,7 +382,7 @@ describe('ProjectPolicyView', () => {
 				],
 			});
 			let settleSecurityRead!: (policies: typeof POLICIES) => void;
-			fetchProjectPolicyByKind.mockImplementation(async (_context, projectId: string) =>
+			mocks.fetchProjectPolicyByKind.mockImplementation(async (_context, projectId: string) =>
 				projectId === 'security'
 					? await new Promise((resolve) => {
 							settleSecurityRead = resolve;
@@ -281,20 +390,20 @@ describe('ProjectPolicyView', () => {
 					: policiesWith(MARKETING_VERSIONS, 1),
 			);
 			const view = renderWithScopes();
-			await waitFor(() => expect(fetchProjectPolicyByKind).toHaveBeenCalledTimes(1));
+			await waitFor(() => expect(mocks.fetchProjectPolicyByKind).toHaveBeenCalledTimes(1));
 
 			route.params.teamProjectId = 'marketing';
-			await waitFor(() => expect(fetchProjectPolicyByKind).toHaveBeenCalledTimes(2));
+			await waitFor(() => expect(mocks.fetchProjectPolicyByKind).toHaveBeenCalledTimes(2));
 			settleSecurityRead(POLICIES);
 			await confirmDelete(view);
 
-			expect(confirm).toHaveBeenCalledWith(
+			expect(mocks.confirm).toHaveBeenCalledWith(
 				"Marketing Ops follows the instance policy again: its 1 rule is removed. This can't be undone.",
 				'Delete the Marketing Ops policy?',
 				expect.any(Object),
 			);
 			await waitFor(() =>
-				expect(deleteProjectPolicy).toHaveBeenCalledWith(
+				expect(mocks.deleteProjectPolicy).toHaveBeenCalledWith(
 					expect.anything(),
 					'marketing',
 					MARKETING_VERSIONS,
@@ -304,28 +413,28 @@ describe('ProjectPolicyView', () => {
 
 		it('reads the policy again and sends the new versions when another admin changed it', async () => {
 			const newVersions = { nodeTypesVersion: 4, credentialTypesVersion: 0 };
-			fetchProjectPolicyByKind
+			mocks.fetchProjectPolicyByKind
 				.mockResolvedValueOnce(POLICIES)
 				.mockResolvedValue(policiesWith(newVersions, 7));
-			deleteProjectPolicy.mockRejectedValueOnce(
+			mocks.deleteProjectPolicy.mockRejectedValueOnce(
 				new ResponseError('The node types policy scope has changed', { httpStatusCode: 409 }),
 			);
 			const view = renderWithScopes();
 			await confirmDelete(view);
 
 			await waitFor(() =>
-				expect(showMessage).toHaveBeenCalledWith(
+				expect(mocks.showMessage).toHaveBeenCalledWith(
 					expect.objectContaining({ type: 'warning', title: 'The policy changed' }),
 				),
 			);
-			expect(fetchProjectPolicies).toHaveBeenCalledTimes(2);
-			expect(push).not.toHaveBeenCalled();
+			expect(mocks.fetchProjectPolicies).toHaveBeenCalledTimes(2);
+			expect(mocks.push).not.toHaveBeenCalled();
 
-			await waitFor(() => expect(fetchProjectPolicyByKind).toHaveBeenCalledTimes(2));
+			await waitFor(() => expect(mocks.fetchProjectPolicyByKind).toHaveBeenCalledTimes(2));
 			await confirmDelete(view);
 
 			await waitFor(() =>
-				expect(deleteProjectPolicy).toHaveBeenLastCalledWith(
+				expect(mocks.deleteProjectPolicy).toHaveBeenLastCalledWith(
 					expect.anything(),
 					'security',
 					newVersions,
@@ -334,17 +443,20 @@ describe('ProjectPolicyView', () => {
 		});
 
 		it('keeps the action off when the read after a change fails', async () => {
-			fetchProjectPolicyByKind
+			mocks.fetchProjectPolicyByKind
 				.mockResolvedValueOnce(POLICIES)
 				.mockRejectedValue(new Error('offline'));
-			deleteProjectPolicy.mockRejectedValue(
+			mocks.deleteProjectPolicy.mockRejectedValue(
 				new ResponseError('The node types policy scope has changed', { httpStatusCode: 409 }),
 			);
 			const view = renderWithScopes();
 			await confirmDelete(view);
 
 			await waitFor(() =>
-				expect(showError).toHaveBeenCalledWith(expect.any(Error), 'Could not load the policy'),
+				expect(mocks.showError).toHaveBeenCalledWith(
+					expect.any(Error),
+					'Could not load the policy',
+				),
 			);
 
 			expect(await openDeleteItem(view)).toHaveAttribute('data-disabled');
@@ -353,60 +465,397 @@ describe('ProjectPolicyView', () => {
 		it('says that nothing was deleted but does not reload a page that the admin left', async () => {
 			const request = deferDelete();
 			await confirmDelete(renderWithScopes());
-			await waitFor(() => expect(deleteProjectPolicy).toHaveBeenCalled());
+			await waitFor(() => expect(mocks.deleteProjectPolicy).toHaveBeenCalled());
 
 			route.params.teamProjectId = 'other';
 			request.reject(new ResponseError('changed', { httpStatusCode: 409 }));
 
 			await waitFor(() =>
-				expect(showMessage).toHaveBeenCalledWith({
+				expect(mocks.showMessage).toHaveBeenCalledWith({
 					type: 'warning',
 					title: 'The policy changed',
 					message: 'Another admin changed this policy, so nothing was deleted.',
 				}),
 			);
-			expect(fetchProjectPolicies).toHaveBeenCalledTimes(1);
-			expect(fetchProjectPolicyByKind.mock.calls.map(([, projectId]) => projectId)).toEqual([
+			expect(mocks.fetchProjectPolicies).toHaveBeenCalledTimes(1);
+			expect(mocks.fetchProjectPolicyByKind.mock.calls.map(([, projectId]) => projectId)).toEqual([
 				'security',
 				'other',
 			]);
 		});
 
 		it('opens the landing page when another admin already deleted the policy', async () => {
-			deleteProjectPolicy.mockRejectedValue(
+			mocks.deleteProjectPolicy.mockRejectedValue(
 				new ResponseError('Project has no policy: security', { httpStatusCode: 404 }),
 			);
 			await confirmDelete(renderWithScopes());
 
-			await waitFor(() => expect(push).toHaveBeenCalledWith({ name: POLICIES_LANDING_VIEW }));
-			expect(showMessage).toHaveBeenCalledWith(
+			await waitFor(() => expect(mocks.push).toHaveBeenCalledWith({ name: POLICIES_LANDING_VIEW }));
+			expect(mocks.showMessage).toHaveBeenCalledWith(
 				expect.objectContaining({ type: 'warning', title: 'The project has no policy' }),
 			);
-			expect(fetchProjectPolicies).toHaveBeenCalledTimes(1);
-			expect(fetchProjectPolicyByKind).toHaveBeenCalledTimes(1);
+			expect(mocks.fetchProjectPolicies).toHaveBeenCalledTimes(1);
+			expect(mocks.fetchProjectPolicyByKind).toHaveBeenCalledTimes(1);
 		});
 
 		it('stays where the admin went when the policy was already deleted', async () => {
 			const request = deferDelete();
 			await confirmDelete(renderWithScopes());
-			await waitFor(() => expect(deleteProjectPolicy).toHaveBeenCalled());
+			await waitFor(() => expect(mocks.deleteProjectPolicy).toHaveBeenCalled());
 
 			route.params.teamProjectId = 'other';
 			request.reject(new ResponseError('no policy', { httpStatusCode: 404 }));
 
-			await waitFor(() => expect(showMessage).toHaveBeenCalled());
-			expect(push).not.toHaveBeenCalled();
+			await waitFor(() => expect(mocks.showMessage).toHaveBeenCalled());
+			expect(mocks.push).not.toHaveBeenCalled();
 		});
 
 		it('shows any other failure and stays on the page', async () => {
 			const error = new ResponseError('Server error', { httpStatusCode: 500 });
-			deleteProjectPolicy.mockRejectedValue(error);
-			await confirmDelete(renderWithScopes());
+			mocks.deleteProjectPolicy.mockRejectedValue(error);
+			const view = renderWithScopes();
+			await confirmDelete(view);
 
 			await waitFor(() =>
-				expect(showError).toHaveBeenCalledWith(error, 'Could not delete the policy'),
+				expect(mocks.showError).toHaveBeenCalledWith(error, 'Could not delete the policy'),
 			);
-			expect(push).not.toHaveBeenCalled();
+			expect(mocks.push).not.toHaveBeenCalled();
+			expect(await openDeleteItem(view)).not.toHaveAttribute('data-disabled');
 		});
+	});
+
+	describe('Nodes tab', () => {
+		it('lists each node type with its access and who sets it', async () => {
+			const { findByText, getByTestId } = renderPage();
+			await findByText('Slack');
+
+			expect(accessCell(getByTestId, SLACK)).toHaveTextContent('Allowed');
+			expect(setByOf(getByTestId, SLACK)).toBe('Instance');
+			expect(accessCell(getByTestId, TELEGRAM)).toHaveTextContent('Restricted');
+			expect(setByOf(getByTestId, TELEGRAM)).toBe('Locked by instance');
+		});
+
+		it('shows the usage of each type in this project', async () => {
+			const { findByText, getByTestId, getByRole } = renderPage();
+			await findByText('Slack');
+
+			for (const name of ['Uses', 'Workflows', 'Active workflows']) {
+				expect(getByRole('columnheader', { name })).toBeInTheDocument();
+			}
+			// After the Set by cell: a type with no entry has no usage.
+			await waitFor(() =>
+				expect(usageCells(getByTestId, SLACK)).toEqual(['Instance', '3', '2', '1']),
+			);
+			expect(usageCells(getByTestId, TELEGRAM)).toEqual(['Locked by instance', '0', '0', '0']);
+			expect(mocks.fetchProjectTypeUsage).toHaveBeenCalledWith(
+				expect.anything(),
+				'node',
+				'security',
+			);
+		});
+
+		it('shows no usage value when the counts do not load', async () => {
+			mocks.fetchProjectTypeUsage.mockRejectedValue(new Error('offline'));
+			const { findByText, getByTestId } = renderPage();
+			await findByText('Slack');
+
+			await waitFor(() => expect(mocks.fetchProjectTypeUsage).toHaveBeenCalled());
+			expect(usageCells(getByTestId, SLACK)).toEqual(['Instance', '—', '—', '—']);
+		});
+
+		it('restricts a type, and shows it as set by this project', async () => {
+			// The read that follows the save returns the new state, and no read before it does.
+			let saved = false;
+			mocks.setProjectTypeAccess.mockImplementation(async () => {
+				saved = true;
+				return { ...policy(2, [DENY_SLACK]), warnings: [] };
+			});
+			mocks.fetchProjectAccess.mockImplementation(
+				async (_context: unknown, kind: RestrictedTypeKind) => {
+					if (kind === 'credential') return access(1, CREDENTIAL_TYPES);
+					return saved
+						? access(2, [
+								type(SLACK, 'deny', 'project'),
+								type(SLACK_TRIGGER, 'allow', 'instance'),
+								type(TELEGRAM, 'deny', 'instance'),
+							])
+						: access(1, NODE_TYPES);
+				},
+			);
+			const { findByText, getByTestId } = renderPage();
+			await findByText('Slack');
+
+			await pickAccess(getByTestId, 'Restricted', SLACK);
+
+			await waitFor(() =>
+				expect(mocks.setProjectTypeAccess).toHaveBeenCalledWith(
+					expect.anything(),
+					'node',
+					'security',
+					{ changes: [{ type: SLACK, access: 'deny' }], version: 1 },
+				),
+			);
+			await waitFor(() => expect(setByOf(getByTestId, SLACK)).toBe('This project'));
+			expect(accessCell(getByTestId, SLACK)).toHaveTextContent('Restricted');
+			// The trigger is another type, so the rule on Slack does not change it.
+			expect(setByOf(getByTestId, SLACK_TRIGGER)).toBe('Instance');
+		});
+
+		it('does not show a pick of the last project on the next one', async () => {
+			mocks.fetchProjectPolicies.mockResolvedValue({
+				projects: [
+					mockProjectPolicy({
+						projectId: 'security',
+						name: 'Security Engineering',
+						hasPolicy: true,
+					}),
+					mockProjectPolicy({ projectId: 'other', name: 'Other', hasPolicy: true }),
+				],
+			});
+			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2, [DENY_SLACK]), warnings: [] });
+			const { findByText, getByTestId } = renderPage();
+			await findByText('Slack');
+			// The access read stays at version 1, so the pick waits for the access of version 2.
+			await pickAccess(getByTestId, 'Restricted', SLACK);
+			// The save and the read that follows it end before the route changes, so the pick is kept
+			// and not dropped with a save that ends on the next project.
+			await waitFor(() => expect(mocks.setProjectTypeAccess).toHaveBeenCalledTimes(1));
+			await waitFor(() =>
+				expect(
+					mocks.fetchProjectAccess.mock.calls.filter(
+						([, kind, projectId]) => kind === 'node' && projectId === 'security',
+					),
+				).toHaveLength(2),
+			);
+			await waitFor(() => expect(accessCell(getByTestId, SLACK)).toHaveTextContent('Restricted'));
+
+			route.params.teamProjectId = 'other';
+
+			await waitFor(() =>
+				expect(mocks.fetchProjectAccess).toHaveBeenCalledWith(expect.anything(), 'node', 'other'),
+			);
+			await waitFor(() => expect(accessCell(getByTestId, SLACK)).toHaveTextContent('Allowed'));
+		});
+
+		it('allows a type again by removing the rule of the project', async () => {
+			mocks.fetchProjectAccess.mockImplementation(
+				async (_context: unknown, kind: RestrictedTypeKind) =>
+					access(
+						3,
+						kind === 'node'
+							? [type(SLACK, 'deny', 'project'), type(SLACK_TRIGGER, 'allow', 'instance')]
+							: CREDENTIAL_TYPES,
+					),
+			);
+			mocks.fetchProjectPolicy.mockResolvedValue(policy(3, [DENY_SLACK]));
+			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(4), warnings: [] });
+			const { findByText, getByTestId } = renderPage();
+			await findByText('Slack');
+			expect(setByOf(getByTestId, SLACK)).toBe('This project');
+
+			await pickAccess(getByTestId, 'Allowed', SLACK);
+
+			await waitFor(() =>
+				expect(mocks.setProjectTypeAccess).toHaveBeenCalledWith(
+					expect.anything(),
+					'node',
+					'security',
+					{ changes: [{ type: SLACK, access: 'inherit' }], version: 3 },
+				),
+			);
+		});
+
+		it('locks a type that the instance restricts, and tells why', async () => {
+			const { findByText, getByTestId } = renderPage();
+			await findByText('Telegram');
+
+			const cell = accessCell(getByTestId, TELEGRAM);
+			expect(within(cell).queryByRole('button')).not.toBeInTheDocument();
+
+			// The cell is the trigger of the tooltip, and a keyboard user can focus it.
+			expect(cell).toHaveAttribute('tabindex', '0');
+			cell.dispatchEvent(
+				new PointerEvent('pointermove', {
+					bubbles: true,
+					pointerType: 'mouse',
+					clientX: 1,
+					clientY: 1,
+				}),
+			);
+
+			// Reka also renders a hidden copy for screen readers, so more than one element has the text.
+			expect(await within(document.body).findAllByText(LOCKED_TOOLTIP)).not.toHaveLength(0);
+			expect(cell).toHaveAttribute('aria-describedby');
+		});
+
+		it('lets the admin select rows, except a locked one, and restrict them together', async () => {
+			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2, [DENY_SLACK]), warnings: [] });
+			const { findByText, getByRole, getByTestId, queryByTestId } = renderPage();
+			await findByText('Slack');
+
+			expect(getByTestId('instance-policy-select-all')).toHaveTextContent('Select all 2 rows');
+			expect(rowCheckbox(getByRole, 'Telegram')).toBeDisabled();
+
+			await userEvent.click(rowCheckbox(getByRole, 'Slack'));
+			await userEvent.click(rowCheckbox(getByRole, 'Slack Trigger'));
+			await userEvent.click(
+				within(getByTestId('selected-items-info')).getByRole('button', { name: 'Restrict' }),
+			);
+
+			await waitFor(() =>
+				expect(mocks.setProjectTypeAccess).toHaveBeenCalledWith(
+					expect.anything(),
+					'node',
+					'security',
+					{
+						changes: [
+							{ type: SLACK, access: 'deny' },
+							{ type: SLACK_TRIGGER, access: 'deny' },
+						],
+						version: 1,
+					},
+				),
+			);
+			// The saved rows leave the selection, so the bar goes.
+			await waitFor(() => expect(queryByTestId('selected-items-info')).not.toBeInTheDocument());
+		});
+
+		it('lists the filters by who sets the access', async () => {
+			const { findByText, getByRole, getByTestId } = renderPage();
+			await findByText('Slack');
+
+			await userEvent.click(accessFilter(getByRole));
+
+			await waitFor(() =>
+				expect(popupLabels(MENU_ITEM)).toEqual([
+					'All (3)',
+					'Allowed (2)',
+					'Restricted (1)',
+					'Set by this project (0)',
+					'Locked by instance (1)',
+				]),
+			);
+
+			await userEvent.click(await findPopupItem(MENU_ITEM, 'Locked by instance (1)'));
+
+			await waitFor(() =>
+				expect(getByTestId('instance-policy-table')).toHaveTextContent('Telegram'),
+			);
+			expect(getByTestId('instance-policy-table')).not.toHaveTextContent('Slack Trigger');
+		});
+
+		it('shows the badge until the first rule, and then hides it', async () => {
+			mocks.setProjectTypeAccess.mockResolvedValue({
+				...policy(2, [DENY_SLACK]),
+				warnings: [],
+			});
+			const { findByText, getByTestId, queryByTestId } = renderPage();
+			await findByText('Slack');
+			await waitFor(() =>
+				expect(queryByTestId('project-policy-follows-instance')).toHaveTextContent(
+					'Follows the instance policy',
+				),
+			);
+
+			await pickAccess(getByTestId, 'Restricted', SLACK);
+
+			await waitFor(() =>
+				expect(queryByTestId('project-policy-follows-instance')).not.toBeInTheDocument(),
+			);
+		});
+
+		it('does not show the badge when the project policy has a rule', async () => {
+			mocks.fetchProjectPolicy.mockResolvedValue(policy(3, [DENY_SLACK]));
+
+			const { findByText, queryByTestId } = renderPage();
+			await findByText('Slack');
+
+			expect(queryByTestId('project-policy-follows-instance')).not.toBeInTheDocument();
+		});
+
+		it('says that the policy changed, and loads it again, when another admin changed it', async () => {
+			mocks.setProjectTypeAccess.mockRejectedValue(
+				new ResponseError('stale', { httpStatusCode: 409 }),
+			);
+			mocks.fetchProjectPolicy.mockResolvedValueOnce(policy(1)).mockResolvedValue(policy(5));
+			mocks.fetchProjectAccess
+				.mockResolvedValueOnce(access(1, NODE_TYPES))
+				.mockResolvedValueOnce(access(1, CREDENTIAL_TYPES))
+				.mockResolvedValue(
+					access(5, [type(SLACK_TRIGGER, 'deny', 'project'), type(SLACK, 'allow', 'instance')]),
+				);
+			const { findByText, getByTestId } = renderPage();
+			await findByText('Slack');
+
+			await pickAccess(getByTestId, 'Restricted', SLACK);
+
+			await waitFor(() =>
+				expect(mocks.showMessage).toHaveBeenCalledWith(
+					expect.objectContaining({ title: 'The policy changed' }),
+				),
+			);
+			await waitFor(() =>
+				expect(accessCell(getByTestId, SLACK_TRIGGER)).toHaveTextContent('Restricted'),
+			);
+			// The change did not apply, so Slack keeps its access.
+			expect(accessCell(getByTestId, SLACK)).toHaveTextContent('Allowed');
+			expect(mocks.setProjectTypeAccess).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	describe('Credentials tab', () => {
+		beforeEach(() => {
+			route.query = { tab: 'credential' };
+		});
+
+		it('lists the credential types with the same columns and Set by values', async () => {
+			const { findByText, getByTestId, getByRole } = renderPage();
+			await findByText('Slack API');
+
+			expect(accessCell(getByTestId, SLACK_API)).toHaveTextContent('Allowed');
+			expect(setByOf(getByTestId, SLACK_API)).toBe('Instance');
+			expect(accessCell(getByTestId, NOTION_API)).toHaveTextContent('Restricted');
+			expect(setByOf(getByTestId, NOTION_API)).toBe('Locked by instance');
+
+			await userEvent.click(accessFilter(getByRole));
+			await waitFor(() =>
+				expect(popupLabels(MENU_ITEM)).toEqual([
+					'All (2)',
+					'Allowed (1)',
+					'Restricted (1)',
+					'Set by this project (0)',
+					'Locked by instance (1)',
+				]),
+			);
+		});
+
+		it('restricts a credential type in the project', async () => {
+			mocks.setProjectTypeAccess.mockResolvedValue({
+				...policy(2),
+				warnings: [],
+			});
+			const { findByText, getByTestId } = renderPage();
+			await findByText('Slack API');
+
+			await pickAccess(getByTestId, 'Restricted', SLACK_API);
+
+			await waitFor(() =>
+				expect(mocks.setProjectTypeAccess).toHaveBeenCalledWith(
+					expect.anything(),
+					'credential',
+					'security',
+					{ changes: [{ type: SLACK_API, access: 'deny' }], version: 1 },
+				),
+			);
+		});
+	});
+
+	it('opens the Credentials tab from the tabs', async () => {
+		const { findByText, getByRole } = renderPage();
+		await findByText('Slack');
+
+		await userEvent.click(getByRole('radio', { name: 'Credentials' }));
+
+		expect(mocks.replace).toHaveBeenCalledWith({ query: { tab: 'credential' } });
 	});
 });
