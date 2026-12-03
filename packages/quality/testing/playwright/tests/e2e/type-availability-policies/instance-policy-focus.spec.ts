@@ -78,7 +78,7 @@ test.describe(
 			await page.getDoneButton('node').click();
 			await expect(page.getDialog('node')).toBeHidden();
 			await expect(page.getAccessFilter()).toBeFocused();
-			releaseSave();
+			await releaseSave();
 
 			await expect(page.getRowButton(NO_OP.type)).toBeHidden();
 		});
