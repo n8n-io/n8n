@@ -1,3 +1,4 @@
+import type { ExecutionLimitPeriodUnit } from '@n8n/api-types';
 import type { LicenseState } from '@n8n/backend-common';
 import { mockLogger } from '@n8n/backend-test-utils';
 import type { EventService } from '@n8n/backend-services';
@@ -5,7 +6,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { ExecutionLimitUsageRepository } from '../execution-limit-usage.repository';
 import { ExecutionUsageCache, USAGE_REFRESH_INTERVAL_MS } from '../execution-usage-cache';
-import type { ExecutionLimitsSnapshot, LimitedScopes } from '../execution-limits-snapshot';
+import { LoadedLimits, type ExecutionLimitsSnapshot } from '../execution-limits-snapshot';
 import type { UsageScope, UsageTotals } from '../execution-usage';
 
 const NOW = new Date('2026-11-20T10:00:00.000Z');
@@ -13,14 +14,29 @@ const TODAY = '2026-11-20';
 const FIRST_DAY = '2026-11-01';
 const YESTERDAY = '2026-11-19';
 
-const LIMITS: LimitedScopes = {
-	instancePeriodUnit: 'month',
-	projectPeriodUnits: new Map([
+type Units = {
+	instance: ExecutionLimitPeriodUnit | null;
+	projects: Array<[string, ExecutionLimitPeriodUnit]>;
+};
+
+// Each call makes a new object, like a snapshot load.
+const loadedLimits = ({ instance, projects }: Units) =>
+	new LoadedLimits(
+		{ periodUnit: instance ?? 'month', maxExecutions: instance === null ? null : 1000 },
+		new Map(
+			projects.map(([projectId, periodUnit]) => [projectId, { periodUnit, maxExecutions: 10 }]),
+		),
+	);
+
+const UNITS: Units = {
+	instance: 'month',
+	projects: [
 		['p1', 'month'],
 		['p2', 'month'],
-	]),
+	],
 };
-const NO_LIMITS: LimitedScopes = { instancePeriodUnit: null, projectPeriodUnits: new Map() };
+const LIMITS = loadedLimits(UNITS);
+const NO_LIMITS = loadedLimits({ instance: null, projects: [] });
 
 const totals = (startedCount: number, blockedCount = 0, lastCountedAt: Date | null = null) =>
 	({ startedCount, blockedCount, lastCountedAt }) satisfies UsageTotals;
@@ -46,7 +62,7 @@ describe('ExecutionUsageCache', () => {
 		vi.setSystemTime(NOW);
 
 		licenseState.isExecutionLimitsLicensed.mockReturnValue(true);
-		snapshot.readLimitedScopes.mockReturnValue(LIMITS);
+		snapshot.readLoaded.mockReturnValue(LIMITS);
 		// Closed days end yesterday. Today is a range of one day that ends today.
 		repository.sumInstanceUsage.mockImplementation(async (_first, last) =>
 			last === TODAY ? totals(3, 1, new Date('2026-11-20T09:00:00.000Z')) : totals(100, 10),
@@ -102,7 +118,13 @@ describe('ExecutionUsageCache', () => {
 				{},
 				'month',
 			);
-			expect(repository.sumUsageOfLimitedProjects).toHaveBeenCalledWith(TODAY, TODAY, {});
+			// Today needs no unit filter: it is in the current period of every unit.
+			expect(repository.sumUsageOfLimitedProjects).toHaveBeenCalledWith(
+				TODAY,
+				TODAY,
+				{},
+				undefined,
+			);
 		});
 
 		it('reads no closed days on the first day of a period', async () => {
@@ -142,6 +164,7 @@ describe('ExecutionUsageCache', () => {
 				TODAY,
 				TODAY,
 				{},
+				undefined,
 			);
 		});
 
@@ -155,7 +178,7 @@ describe('ExecutionUsageCache', () => {
 		});
 
 		it('reads them again when the limits were loaded again', async () => {
-			snapshot.readLimitedScopes.mockReturnValue({ ...LIMITS });
+			snapshot.readLoaded.mockReturnValue(loadedLimits(UNITS));
 
 			await cache.refresh();
 
@@ -168,7 +191,7 @@ describe('ExecutionUsageCache', () => {
 			['no limit at all', NO_LIMITS],
 			['limits not loaded', null],
 		])('reads nothing and emits an unqueried refresh with %s', async (_name, limits) => {
-			snapshot.readLimitedScopes.mockReturnValue(limits);
+			snapshot.readLoaded.mockReturnValue(limits);
 
 			await cache.refresh();
 
@@ -183,7 +206,7 @@ describe('ExecutionUsageCache', () => {
 
 		it('drops the loaded usage when the last limit is removed', async () => {
 			await cache.refresh();
-			snapshot.readLimitedScopes.mockReturnValue(NO_LIMITS);
+			snapshot.readLoaded.mockReturnValue(NO_LIMITS);
 
 			await cache.refresh();
 
@@ -191,7 +214,7 @@ describe('ExecutionUsageCache', () => {
 		});
 
 		it('does not read project usage with only an instance limit', async () => {
-			snapshot.readLimitedScopes.mockReturnValue({ ...LIMITS, projectPeriodUnits: new Map() });
+			snapshot.readLoaded.mockReturnValue(loadedLimits({ ...UNITS, projects: [] }));
 
 			await cache.refresh();
 
@@ -200,7 +223,7 @@ describe('ExecutionUsageCache', () => {
 		});
 
 		it('does not read instance usage with only project limits', async () => {
-			snapshot.readLimitedScopes.mockReturnValue({ ...LIMITS, instancePeriodUnit: null });
+			snapshot.readLoaded.mockReturnValue(loadedLimits({ ...UNITS, instance: null }));
 
 			await cache.refresh();
 
@@ -266,13 +289,15 @@ describe('ExecutionUsageCache', () => {
 
 		it('returns null for a scope whose limit uses another period unit than the load', async () => {
 			await cache.refresh();
-			snapshot.readLimitedScopes.mockReturnValue({
-				instancePeriodUnit: 'week',
-				projectPeriodUnits: new Map([
-					['p1', 'day'],
-					['p2', 'month'],
-				]),
-			});
+			snapshot.readLoaded.mockReturnValue(
+				loadedLimits({
+					instance: 'week',
+					projects: [
+						['p1', 'day'],
+						['p2', 'month'],
+					],
+				}),
+			);
 
 			expect(cache.read(INSTANCE, NOW)).toBeNull();
 			expect(cache.read(PROJECT, NOW)).toBeNull();
@@ -297,33 +322,32 @@ describe('ExecutionUsageCache', () => {
 		});
 
 		it('returns null for a project that got its limit after the load', () => {
-			snapshot.readLimitedScopes.mockReturnValue({
-				...LIMITS,
-				projectPeriodUnits: new Map([...LIMITS.projectPeriodUnits, ['p3', 'month']]),
-			});
+			snapshot.readLoaded.mockReturnValue(
+				loadedLimits({ ...UNITS, projects: [...UNITS.projects, ['p3', 'month']] }),
+			);
 
 			expect(cache.read({ type: 'project', projectId: 'p3' }, NOW)).toBeNull();
 		});
 
 		it('still returns the usage of a limited project after the limits were loaded again', () => {
-			snapshot.readLimitedScopes.mockReturnValue({ ...LIMITS });
+			snapshot.readLoaded.mockReturnValue(loadedLimits(UNITS));
 
 			expect(cache.read(PROJECT, NOW)?.executions).toBe(17);
 		});
 	});
 
 	describe('a period for each scope', () => {
-		const MIXED: LimitedScopes = {
-			instancePeriodUnit: 'week',
-			projectPeriodUnits: new Map([
+		const MIXED = loadedLimits({
+			instance: 'week',
+			projects: [
 				['p1', 'day'],
 				['p2', 'week'],
 				['p3', 'month'],
-			]),
-		};
+			],
+		});
 
 		beforeEach(() => {
-			snapshot.readLimitedScopes.mockReturnValue(MIXED);
+			snapshot.readLoaded.mockReturnValue(MIXED);
 			repository.sumInstanceUsage.mockImplementation(async (first, last) =>
 				last === TODAY ? totals(3) : first === '2026-11-16' ? totals(40) : totals(100),
 			);

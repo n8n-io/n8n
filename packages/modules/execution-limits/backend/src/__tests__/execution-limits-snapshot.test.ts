@@ -8,7 +8,11 @@ import { mock } from 'vitest-mock-extended';
 
 import type { ExecutionLimitAssignmentRepository } from '../execution-limit-assignment.repository';
 import type { ExecutionLimitSettingsStore } from '../execution-limit-settings.store';
-import { ExecutionLimitsSnapshot, REFRESH_INTERVAL_MS } from '../execution-limits-snapshot';
+import {
+	ExecutionLimitsSnapshot,
+	REFRESH_INTERVAL_MS,
+	type LoadedLimits,
+} from '../execution-limits-snapshot';
 
 const SETTINGS: ExecutionLimitSettings = {
 	periodUnit: 'week',
@@ -17,13 +21,10 @@ const SETTINGS: ExecutionLimitSettings = {
 };
 
 const LIMITED = {
-	instanceMaxExecutions: 1000,
-	projectMaxExecutions: 50,
+	instance: { periodUnit: 'week', maxExecutions: 1000 },
+	project: { periodUnit: 'day', maxExecutions: 50 },
 };
-const UNLIMITED = {
-	...LIMITED,
-	projectMaxExecutions: null,
-};
+const UNLIMITED = { ...LIMITED, project: null };
 const row = (projectId: string, policyId: string, maxExecutions: number | null) => ({
 	projectId,
 	policyId,
@@ -117,10 +118,7 @@ describe('ExecutionLimitsSnapshot', () => {
 
 		await snapshot.reload();
 
-		expect(snapshot.read('limited')).toEqual({
-			instanceMaxExecutions: null,
-			projectMaxExecutions: null,
-		});
+		expect(snapshot.read('limited')).toEqual({ instance: null, project: null });
 	});
 
 	it('applies the lowest policy of a project that has several policies', async () => {
@@ -131,9 +129,7 @@ describe('ExecutionLimitsSnapshot', () => {
 
 		await snapshot.reload();
 
-		expect(snapshot.read('limited')).toMatchObject({
-			projectMaxExecutions: 5,
-		});
+		expect(snapshot.read('limited')?.project?.maxExecutions).toBe(5);
 	});
 
 	describe('warning for projects with several policies', () => {
@@ -213,27 +209,29 @@ describe('ExecutionLimitsSnapshot', () => {
 		});
 	});
 
-	describe('readLimitedScopes', () => {
+	describe('readLoaded', () => {
+		const scopesOf = (loaded: LoadedLimits | null) => loaded?.limitedScopes;
+
 		it('is null before a load', () => {
-			expect(snapshot.readLimitedScopes()).toBeNull();
+			expect(snapshot.readLoaded()).toBeNull();
 		});
 
-		it('gives the period of the instance limit and of each limited project', async () => {
+		it('gives the limit of the instance and of each limited project', async () => {
 			await snapshot.reload();
 
-			expect(snapshot.readLimitedScopes()).toEqual({
-				instancePeriodUnit: 'week',
-				projectPeriodUnits: new Map([['limited', 'day']]),
-			});
+			expect(scopesOf(snapshot.readLoaded())).toEqual([
+				{ scope: { type: 'instance' }, limit: { periodUnit: 'week', maxExecutions: 1000 } },
+				{
+					scope: { type: 'project', projectId: 'limited' },
+					limit: { periodUnit: 'day', maxExecutions: 50 },
+				},
+			]);
 
 			settingsStore.read.mockResolvedValue(DEFAULT_EXECUTION_LIMIT_SETTINGS);
 			assignmentRepository.findAllAssignments.mockResolvedValue([]);
 			await snapshot.reload();
 
-			expect(snapshot.readLimitedScopes()).toEqual({
-				instancePeriodUnit: null,
-				projectPeriodUnits: new Map(),
-			});
+			expect(scopesOf(snapshot.readLoaded())).toEqual([]);
 		});
 
 		it('leaves out a project whose policy has no maximum', async () => {
@@ -241,10 +239,10 @@ describe('ExecutionLimitsSnapshot', () => {
 
 			await snapshot.reload();
 
-			expect(snapshot.readLimitedScopes()?.projectPeriodUnits).toEqual(new Map());
-			expect(snapshot.read('open')).toMatchObject({
-				projectMaxExecutions: null,
-			});
+			const loaded = snapshot.readLoaded();
+			expect(loaded?.limitOf({ type: 'project', projectId: 'open' })).toBeNull();
+			expect(scopesOf(loaded)?.map(({ scope }) => scope.type)).toEqual(['instance']);
+			expect(snapshot.read('open')?.project).toBeNull();
 		});
 
 		it('gives each project the period of its own policy', async () => {
@@ -255,26 +253,23 @@ describe('ExecutionLimitsSnapshot', () => {
 
 			await snapshot.reload();
 
-			expect(snapshot.readLimitedScopes()?.projectPeriodUnits).toEqual(
-				new Map([
-					['daily', 'day'],
-					['monthly', 'month'],
-				]),
-			);
+			const loaded = snapshot.readLoaded();
+			expect(loaded?.limitOf({ type: 'project', projectId: 'daily' })?.periodUnit).toBe('day');
+			expect(loaded?.limitOf({ type: 'project', projectId: 'monthly' })?.periodUnit).toBe('month');
 		});
 
 		it('gives a new object at each successful load only', async () => {
 			await snapshot.reload();
-			const first = snapshot.readLimitedScopes();
-			expect(snapshot.readLimitedScopes()).toBe(first);
+			const first = snapshot.readLoaded();
+			expect(snapshot.readLoaded()).toBe(first);
 
 			settingsStore.read.mockRejectedValueOnce(new Error('database is down'));
 			await snapshot.reload();
-			expect(snapshot.readLimitedScopes()).toBe(first);
+			expect(snapshot.readLoaded()).toBe(first);
 
 			await snapshot.reload();
-			expect(snapshot.readLimitedScopes()).not.toBe(first);
-			expect(snapshot.readLimitedScopes()).toEqual(first);
+			expect(snapshot.readLoaded()).not.toBe(first);
+			expect(snapshot.readLoaded()).toEqual(first);
 		});
 	});
 
@@ -306,7 +301,7 @@ describe('ExecutionLimitsSnapshot', () => {
 		expect(settingsStore.read).not.toHaveBeenCalled();
 		expect(assignmentRepository.findAllAssignments).not.toHaveBeenCalled();
 		expect(snapshot.read('limited')).toBeNull();
-		expect(snapshot.readLimitedScopes()).toBeNull();
+		expect(snapshot.readLoaded()).toBeNull();
 	});
 
 	it('loads on the next tick once the license turns on after an unlicensed start', async () => {

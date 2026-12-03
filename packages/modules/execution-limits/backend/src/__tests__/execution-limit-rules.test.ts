@@ -193,8 +193,8 @@ describe('isStricterPolicy', () => {
 		['a lower daily rate across periods (1000/month vs 50/day)', 1000, 'month', 50, 'day', true],
 		['a higher daily rate across periods (50/day vs 1000/month)', 50, 'day', 1000, 'month', false],
 		['a longer period on equal maximums (100/month vs 100/day)', 100, 'month', 100, 'day', true],
-		['a longer period on equal daily rates (70/week vs 10/day)', 70, 'week', 10, 'day', true],
-		['a shorter period on equal daily rates (10/day vs 70/week)', 10, 'day', 70, 'week', false],
+		['a shorter period on equal daily rates (10/day vs 70/week)', 10, 'day', 70, 'week', true],
+		['a longer period on equal daily rates (70/week vs 10/day)', 70, 'week', 10, 'day', false],
 	] as const)('returns %s', (_, aMax, aUnit, bMax, bUnit, expected) => {
 		expect(isStricterPolicy(policy('a', aMax, aUnit), policy('b', bMax, bUnit))).toBe(expected);
 	});

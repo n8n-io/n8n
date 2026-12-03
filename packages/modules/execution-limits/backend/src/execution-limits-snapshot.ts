@@ -1,4 +1,3 @@
-import type { ExecutionLimitPeriodUnit } from '@n8n/api-types';
 import { LicenseState, Logger } from '@n8n/backend-common';
 import { Publisher } from '@n8n/backend-services';
 import { Time } from '@n8n/constants';
@@ -6,25 +5,46 @@ import { OnPubSubEvent, OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { latestWins } from '@n8n/utils/promise/latest-wins';
 
-import {
-	ExecutionLimitAssignmentRepository,
-	type PolicyAssignmentRow,
-} from './execution-limit-assignment.repository';
+import { ExecutionLimitAssignmentRepository } from './execution-limit-assignment.repository';
 import { instanceLimitsFrom, resolveProjectPolicies } from './execution-limit-rules';
 import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
 import type { ApplicableLimits, ExecutionLimits } from './execution-limits.types';
+import type { UsageScope } from './execution-usage';
 
 export const REFRESH_INTERVAL_MS = 60 * Time.seconds.toMilliseconds;
 
 const MAX_LOGGED_PROJECT_IDS = 20;
 
-/** Which scopes have a limit, and over which period, so a reader of usage loads only those. */
-export type LimitedScopes = {
-	/** `null` when the instance has no limit. */
-	instancePeriodUnit: ExecutionLimitPeriodUnit | null;
-	/** The period of each project whose policy has a maximum. */
-	projectPeriodUnits: ReadonlyMap<string, ExecutionLimitPeriodUnit>;
-};
+/**
+ * The limits of one load. A load makes a new object and never changes it, so a reader can
+ * keep the object it used and compare it by identity.
+ */
+export class LoadedLimits {
+	/** Each scope that has a maximum, with its limit. */
+	readonly limitedScopes: ReadonlyArray<{ scope: UsageScope; limit: ExecutionLimits }>;
+
+	constructor(
+		private readonly instance: ExecutionLimits,
+		private readonly projects: ReadonlyMap<string, ExecutionLimits>,
+	) {
+		const scopes: Array<{ scope: UsageScope; limit: ExecutionLimits }> = [];
+		if (instance.maxExecutions !== null) {
+			scopes.push({ scope: { type: 'instance' }, limit: instance });
+		}
+		for (const [projectId, limit] of projects) {
+			if (limit.maxExecutions !== null) {
+				scopes.push({ scope: { type: 'project', projectId }, limit });
+			}
+		}
+		this.limitedScopes = scopes;
+	}
+
+	/** `null` when the scope has no maximum. */
+	limitOf(scope: UsageScope): ExecutionLimits | null {
+		const limit = scope.type === 'instance' ? this.instance : this.projects.get(scope.projectId);
+		return limit?.maxExecutions === null ? null : (limit ?? null);
+	}
+}
 
 /**
  * Every execution limit, held in memory so a read at an execution start does no I/O.
@@ -36,11 +56,7 @@ export type LimitedScopes = {
  */
 @Service()
 export class ExecutionLimitsSnapshot {
-	private loaded: {
-		instance: ExecutionLimits;
-		projectPolicies: ReadonlyMap<string, PolicyAssignmentRow>;
-		limitedScopes: LimitedScopes;
-	} | null = null;
+	private loaded: LoadedLimits | null = null;
 
 	private refreshTimer: NodeJS.Timeout | undefined;
 
@@ -74,17 +90,15 @@ export class ExecutionLimitsSnapshot {
 	read(projectId: string | null): ApplicableLimits | null {
 		if (!this.loaded) return null;
 
-		const policy = projectId === null ? undefined : this.loaded.projectPolicies.get(projectId);
-
 		return {
-			instanceMaxExecutions: this.loaded.instance.maxExecutions,
-			projectMaxExecutions: policy?.maxExecutions ?? null,
+			instance: this.loaded.limitOf({ type: 'instance' }),
+			project: projectId === null ? null : this.loaded.limitOf({ type: 'project', projectId }),
 		};
 	}
 
 	/** `null` until the first load succeeds. Each load makes a new object. */
-	readLimitedScopes(): LimitedScopes | null {
-		return this.loaded?.limitedScopes ?? null;
+	readLoaded(): LoadedLimits | null {
+		return this.loaded;
 	}
 
 	/** A failed reload keeps the limits that are loaded, and the next reload tries again. */
@@ -122,21 +136,17 @@ export class ExecutionLimitsSnapshot {
 		]);
 		const { byProject: projectPolicies, projectsWithMultiplePolicies } =
 			resolveProjectPolicies(assignments);
-		const instance = instanceLimitsFrom(settings);
 		this.warnOfMultiplePolicies(projectsWithMultiplePolicies);
 
-		this.loaded = {
-			instance,
-			projectPolicies,
-			limitedScopes: {
-				instancePeriodUnit: instance.maxExecutions === null ? null : instance.periodUnit,
-				projectPeriodUnits: new Map(
-					[...projectPolicies.values()]
-						.filter(({ maxExecutions }) => maxExecutions !== null)
-						.map(({ projectId, periodUnit }) => [projectId, periodUnit]),
-				),
-			},
-		};
+		this.loaded = new LoadedLimits(
+			instanceLimitsFrom(settings),
+			new Map(
+				[...projectPolicies.values()].map(({ projectId, periodUnit, maxExecutions }) => [
+					projectId,
+					{ periodUnit, maxExecutions },
+				]),
+			),
+		);
 	});
 
 	// Logs when the list changes, not at each reload.

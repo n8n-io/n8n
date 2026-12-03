@@ -99,7 +99,7 @@ const PERIOD_DAYS: Record<ExecutionLimitPeriodUnit, number> = {
 
 /**
  * The policy that applies to each project: the lowest daily rate when a project has several.
- * Between two policies with the same rate, the longer period wins, then the lowest policy id.
+ * Between two policies with the same rate, the shorter period wins, then the lowest policy id.
  */
 export function resolveProjectPolicies(rows: PolicyAssignmentRow[]): {
 	byProject: Map<string, PolicyAssignmentRow>;
@@ -119,7 +119,7 @@ export function resolveProjectPolicies(rows: PolicyAssignmentRow[]): {
 
 /**
  * True when policy `a` sets a lower daily rate than `b` (with a month counted as 30 days).
- * A `null` maximum is no limit, so any number is lower. Between two equal rates, the longer
+ * A `null` maximum is no limit, so any number is lower. Between two equal rates, the shorter
  * period wins, then the lowest policy id.
  */
 export function isStricterPolicy(
@@ -134,6 +134,6 @@ export function isStricterPolicy(
 	const bScaled = b.maxExecutions * PERIOD_DAYS[a.periodUnit];
 	if (aScaled !== bScaled) return aScaled < bScaled;
 
-	if (a.periodUnit !== b.periodUnit) return PERIOD_DAYS[a.periodUnit] > PERIOD_DAYS[b.periodUnit];
+	if (a.periodUnit !== b.periodUnit) return PERIOD_DAYS[a.periodUnit] < PERIOD_DAYS[b.periodUnit];
 	return a.policyId < b.policyId;
 }
