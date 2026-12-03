@@ -7,6 +7,7 @@ import { mock } from 'vitest-mock-extended';
 import {
 	createSkillServices,
 	PROJECT,
+	TX_CTX,
 	expectError,
 	skillRow,
 	versionRow,
@@ -86,12 +87,16 @@ describe('SkillAccessService', () => {
 			projectScope.getProjectIds.mockResolvedValue([PROJECT]);
 			vi.mocked(hasGlobalScope).mockReturnValue(false);
 
-			const canUpdate = await access.accessCheck(user, 'update');
+			const canUpdate = await access.accessCheck(user, 'update', TX_CTX);
 
 			expect(canUpdate(skillRow('skill_a', { projectId: PROJECT }))).toBe(true);
 			expect(canUpdate(skillRow('skill_b', { projectId: 'other-project' }))).toBe(false);
 			expect(projectScope.getProjectIds).toHaveBeenCalledTimes(1);
-			expect(projectScope.getProjectIds).toHaveBeenCalledWith(user, ['projectSkill:update']);
+			expect(projectScope.getProjectIds).toHaveBeenCalledWith(
+				user,
+				['projectSkill:update'],
+				TX_CTX,
+			);
 			expect(projectScope.hasScopes).not.toHaveBeenCalled();
 		});
 
