@@ -29,12 +29,11 @@ import {
 	N8nInputNumber,
 	N8nLink,
 	N8nIconButton,
-	N8nOption,
-	N8nSelect,
 	N8nSwitch,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import type {
 	ICustomTelemetryTag,
 	WorkflowSettings,
@@ -401,35 +400,52 @@ const isWorkflowSettingsReadOnly = computed(
 );
 
 /**
- * Maps the two independent redaction toggles to/from the single `redactionPolicy` field.
+ * Projects a stored `redactionPolicy` onto its runtime-effective channels.
+ * Matches `RedactionContextHook`, which upgrades legacy `manual-only` policies
+ * to redact both production and manual executions.
+ */
+function effectivePolicyChannels(policy: WorkflowSettings.RedactionPolicy | undefined) {
+	const channels = policyToChannels(policy ?? 'none');
+	return {
+		production: channels.production || channels.manual,
+		manual: channels.manual,
+	};
+}
+
+/**
+ * Maps the two redaction toggles to/from the single `redactionPolicy` field.
  *
- * | Production | Manual | → redactionPolicy |
- * |-----------|--------|-------------------|
- * | default   | default| none              |
- * | redact    | redact | all               |
- * | redact    | default| non-manual        |
- * | default   | redact | manual-only       |
+ * | Production | Manual  | → redactionPolicy |
+ * |------------|---------|-------------------|
+ * | default    | default | none              |
+ * | redact     | redact  | all               |
+ * | redact     | default | non-manual        |
+ *
+ * A stored `manual-only` policy reads as `redact` on both channels to match
+ * runtime behavior. Turning production off always resets both channels to `none`.
  */
 const redactProductionData = computed({
 	get(): string {
 		if (workflowHasDynamicCredentials.value) return 'redact';
-		const policy = workflowSettings.value.redactionPolicy;
-		return policy === 'all' || policy === 'non-manual' ? 'redact' : 'default';
+		return effectivePolicyChannels(workflowSettings.value.redactionPolicy).production
+			? 'redact'
+			: 'default';
 	},
 	set(val: string) {
-		const manualRedacted = redactManualData.value === 'redact';
 		if (val === 'redact') {
+			const manualRedacted = redactManualData.value === 'redact';
 			workflowSettings.value.redactionPolicy = manualRedacted ? 'all' : 'non-manual';
 		} else {
-			workflowSettings.value.redactionPolicy = manualRedacted ? 'manual-only' : 'none';
+			workflowSettings.value.redactionPolicy = 'none';
 		}
 	},
 });
 
 const redactManualData = computed({
 	get(): string {
-		const policy = workflowSettings.value.redactionPolicy;
-		return policy === 'all' || policy === 'manual-only' ? 'redact' : 'default';
+		return effectivePolicyChannels(workflowSettings.value.redactionPolicy).manual
+			? 'redact'
+			: 'default';
 	},
 	set(val: string) {
 		const productionRedacted = redactProductionData.value === 'redact';
@@ -789,15 +805,16 @@ const saveCustomTelemetryTags = async (customTelemetryTags: ICustomTelemetryTag[
  * current selection for editable ones. (ENT-35)
  */
 function redactionPolicyToSave(): WorkflowSettings.RedactionPolicy | undefined {
-	const original = policyToChannels(originalRedactionPolicy.value ?? 'none');
+	const original = effectivePolicyChannels(originalRedactionPolicy.value);
 	const production = isProductionRedactionLockedByFloor.value
 		? original.production
 		: redactProductionData.value === 'redact';
 	const manual = isManualRedactionLockedByFloor.value
 		? original.manual
 		: redactManualData.value === 'redact';
-	// Preserve the original value verbatim (including `undefined`) when nothing the user could
-	// edit changed, so we never send a below-floor *change* the backend rejects under enforcement.
+	// Preserve the original value verbatim (including `undefined` and legacy `manual-only`)
+	// when nothing the user could edit changed, so we never send a below-floor *change*
+	// the backend rejects under enforcement or rewrite an untouched policy.
 	const unchanged = production === original.production && manual === original.manual;
 	return unchanged ? originalRedactionPolicy.value : channelsToPolicy({ production, manual });
 }
@@ -814,9 +831,10 @@ function settingsToSave(): IWorkflowSettings {
 const saveSettings = async (): Promise<boolean> => {
 	if (hasCustomTelemetryTagErrors.value) return false;
 
-	// Set that the active state should be changed
+	// Set that the active state should be changed. Use a copy of the form, so that a failed
+	// save keeps the form as it was, with the instance maximum for the next timeout check.
 	const data: WorkflowDataUpdate & { settings: IWorkflowSettings } = {
-		settings: workflowSettings.value,
+		settings: { ...workflowSettings.value },
 	};
 
 	// Convert hours, minutes, seconds into seconds for the workflow timeout
@@ -881,7 +899,7 @@ const saveSettings = async (): Promise<boolean> => {
 
 	// Get the settings without the defaults set for local workflow settings
 	const localWorkflowSettings = Object.fromEntries(
-		Object.entries(workflowSettings.value).filter(([, value]) => value !== 'DEFAULT'),
+		Object.entries(data.settings).filter(([, value]) => value !== 'DEFAULT'),
 	);
 
 	const oldSettings = workflowDocumentStore.value.getSettingsSnapshot() as IWorkflowSettings;

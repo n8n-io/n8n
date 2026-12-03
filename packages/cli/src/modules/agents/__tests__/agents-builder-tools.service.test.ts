@@ -80,7 +80,10 @@ function makeService() {
 	const agentConfigService = mock<Pick<AgentConfigService, 'updateConfig'>>();
 	const agentCustomToolsService = mock<Pick<AgentCustomToolsService, 'buildCustomTool'>>();
 	const agentIntegrationPersistenceService =
-		mock<Pick<AgentIntegrationPersistenceService, 'listBuilderChatIntegrations'>>();
+		mock<
+			Pick<AgentIntegrationPersistenceService, 'listBuilderChatIntegrations' | 'webhookUrlWarnings'>
+		>();
+	agentIntegrationPersistenceService.webhookUrlWarnings.mockReturnValue([]);
 	const agentSkillsService =
 		mock<
 			Pick<AgentSkillsService, 'createAndAttachSkills' | 'getSkill' | 'listSkills' | 'updateSkill'>
@@ -169,6 +172,7 @@ function makeService() {
 		agentTaskService,
 		agentPublishService,
 		agentTestRunService,
+		agentIntegrationPersistenceService,
 		nodeTypes,
 		outboundHttp,
 		telemetry,
@@ -3575,6 +3579,49 @@ describe('AgentsBuilderToolsService', () => {
 				5,
 			);
 			expect(result).toMatchObject({ ok: true, activeVersionId: 'v-draft' });
+			expect(result).not.toHaveProperty('webhookUrlWarnings');
+		});
+
+		it('warns after publish when a live channel cannot reach the webhook URL', async () => {
+			const { service, agentsService, agentPublishService, agentIntegrationPersistenceService } =
+				makeService();
+			vi.spyOn(checkAccess, 'userHasScopes').mockResolvedValue(true);
+			agentsService.findById.mockResolvedValue({
+				id: agentId,
+				versionId: 'v-draft',
+				activeVersionId: null,
+				revision: 5,
+			} as unknown as ProjectAgent);
+			agentPublishService.publishAgent.mockResolvedValue({
+				agent: {
+					activeVersionId: 'v-draft',
+					versionId: 'v-draft',
+					integrations: [{ type: 'slack', credentialId: 'cred-1' }],
+				} as ProjectAgent,
+			});
+			agentIntegrationPersistenceService.webhookUrlWarnings.mockReturnValue([
+				'Slack cannot reach this URL.',
+			]);
+
+			const result = await getPublishTool(service).handler!(
+				{},
+				{
+					...ctx,
+					resumeData: { approved: true },
+					continuation: {
+						confirmedVersionId: 'v-draft',
+						selectedVersion: false,
+						liveVersionId: null,
+						revision: 5,
+					},
+				},
+			);
+
+			expect(agentIntegrationPersistenceService.webhookUrlWarnings).toHaveBeenCalledWith(['slack']);
+			expect(result).toMatchObject({
+				ok: true,
+				webhookUrlWarnings: ['Slack cannot reach this URL.'],
+			});
 		});
 
 		it('reports an agent deleted while the card was open instead of publishing', async () => {

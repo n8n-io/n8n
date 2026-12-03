@@ -1,12 +1,14 @@
 import { isDeepStrictEqual } from 'node:util';
 
 import type {
+	InstanceTypeAccess,
 	InstanceTypeAccessResponse,
 	NodeTypeAvailabilityScope,
 	ProjectPolicyEffectiveCounts,
 	ProjectPolicyKindSummary,
 	ProjectTypeAccessResponse,
 	TypeAccessChange,
+	TypeProjectAccessResponse,
 } from '@n8n/api-types';
 import { EventService, loginIdOf, ProjectNotFoundError } from '@n8n/backend-services';
 import { ProjectRepository, TransactionRunner, type OperationContext } from '@n8n/db';
@@ -27,6 +29,7 @@ import { TypeAvailabilityPolicyScopeRepository } from './database/repositories/t
 import { TypeAvailabilityPolicyRepository } from './database/repositories/type-availability-policy.repository';
 import type { TypeAvailabilityPolicy } from './database/entities/type-availability-policy.entity';
 import type { TypeAvailabilityPolicyScope } from './database/entities/type-availability-policy-scope.entity';
+import { toTeamProjectTypeAccess } from './availability-entry';
 import { CREDENTIAL_TYPES_KIND, NODE_TYPES_KIND } from './constants';
 import {
 	toEffectivePolicy,
@@ -1092,25 +1095,63 @@ export class TypeAvailabilityPolicyService {
 		listTypes: ListTypes = (types) => types,
 	): Promise<InstanceTypeAccessResponse> {
 		const effective = await this.getEffectivePolicy(kind, null);
-		const resolvePackage = packageResolverFor(kind, this.loadNodesAndCredentials);
-		const policedType = policedTypeFor(kind, this.nodeTypes, this.loadNodesAndCredentials);
+		const readInstanceAccess = this.instanceAccessReader(kind);
 
 		return {
 			scopeId: effective.scopeId,
 			version: effective.version,
 			defaultAction: effective.defaultAction,
 			types: listTypes(
-				typeNames.map((name) => {
-					const { action, matchedRuleId } = evaluateRules(
-						effective.rules,
-						effective.defaultAction,
-						policedType(name),
-						resolvePackage,
-					);
-
-					return { name, access: action, matchedRuleId };
-				}),
+				typeNames.map((name) => readInstanceAccess(effective, name)),
 				effective.rules,
+			),
+		};
+	}
+
+	/** The instance policy alone, before any project composes with it: may be `delegate`. */
+	private instanceAccessReader(kind: string) {
+		const resolvePackage = packageResolverFor(kind, this.loadNodesAndCredentials);
+		const policedType = policedTypeFor(kind, this.nodeTypes, this.loadNodesAndCredentials);
+
+		return (instance: EffectivePolicy, name: string): InstanceTypeAccess => {
+			const { action, matchedRuleId } = evaluateRules(
+				instance.rules,
+				instance.defaultAction,
+				policedType(name),
+				resolvePackage,
+			);
+
+			return { name, access: action, matchedRuleId };
+		};
+	}
+
+	/**
+	 * The access of one type in every team project, plus the instance access. Reads what
+	 * enforcement reads (the snapshot once loaded), so the result matches what n8n enforces.
+	 * Team projects without a project scope get the result of an unconfigured project scope.
+	 * Throws `NotFoundError` when no loaded type of `kind` has this name.
+	 */
+	async getTypeProjectAccess(kind: string, name: string): Promise<TypeProjectAccessResponse> {
+		const isLoaded = loadedCheckFor(kind, this.nodeTypes, this.loadNodesAndCredentials);
+		if (!isLoaded({ kind: 'name', value: name })) {
+			throw new NotFoundError(`Unknown type "${name}"`);
+		}
+
+		const [{ instance, withoutProjectPolicy, byProject }, teamProjectIds] = await Promise.all([
+			this.composeForAllProjects(kind, [name]),
+			this.projectRepository.findTeamProjectIds(),
+		]);
+		// One type was composed, so each verdict list holds one verdict.
+		const [unconfigured] = withoutProjectPolicy;
+		const verdictOf = new Map(
+			byProject.map(({ projectId, verdicts: [verdict] }) => [projectId, verdict]),
+		);
+
+		// Iterating team project IDs drops a deleted project that the snapshot still holds.
+		return {
+			instance: this.instanceAccessReader(kind)(instance, name),
+			projects: teamProjectIds.map((projectId) =>
+				toTeamProjectTypeAccess(projectId, verdictOf.get(projectId) ?? unconfigured),
 			),
 		};
 	}
@@ -1226,6 +1267,14 @@ export class TypeAvailabilityPolicyService {
 		kind: string,
 		typeNames: readonly string[],
 	): Promise<AllProjectsEvaluation> {
+		return await this.composeForAllProjects(kind, typeNames);
+	}
+
+	/** `evaluateComposedTypesForAllProjects`, plus the instance scope it composed with. */
+	private async composeForAllProjects(
+		kind: string,
+		typeNames: readonly string[],
+	): Promise<AllProjectsEvaluation & { instance: EffectivePolicy }> {
 		const [instance, projects] = await Promise.all([
 			this.readEnforcedScope(kind, null),
 			this.snapshot.projectScopes(kind) ?? this.readProjectScopes(kind),
@@ -1233,6 +1282,7 @@ export class TypeAvailabilityPolicyService {
 		const composeVerdicts = this.verdictComposer(kind, typeNames);
 
 		return {
+			instance,
 			withoutProjectPolicy: composeVerdicts(instance, unconfiguredScope(kind, null)),
 			byProject: projects.map((project) => ({
 				projectId: project.projectId,

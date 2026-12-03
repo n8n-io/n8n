@@ -1,9 +1,11 @@
 import { createComponentRenderer } from '@/__tests__/render';
-import type {
-	TeamsAgentSetupState,
-	TeamsCatalogState,
-	TeamsManagedSetupState,
+import {
+	TEAMS_ADMIN_APPROVAL_REQUIRED_ERROR_CODE,
+	type TeamsAgentSetupState,
+	type TeamsCatalogState,
+	type TeamsManagedSetupState,
 } from '@n8n/api-types';
+import { ResponseError } from '@n8n/rest-api-client';
 import { createTestingPinia } from '@pinia/testing';
 import { configure, fireEvent, waitFor, within } from '@testing-library/vue';
 import { flushPromises } from '@vue/test-utils';
@@ -150,11 +152,6 @@ describe('AgentChannelTeamsManagedSetup', () => {
 		expect(queryByTestId('teams-manager-credential-select')).not.toBeInTheDocument();
 	});
 
-	/**
-	 * A sign-in cannot ask for Graph and Azure together — a code is redeemed for
-	 * one resource — so the single prompt covering both is the administrator
-	 * consent, offered here.
-	 */
 	it('copies one administrator prompt covering both Microsoft APIs', async () => {
 		const { getByTestId } = render();
 
@@ -431,6 +428,29 @@ describe('AgentChannelTeamsManagedSetup', () => {
 		expect(copySpy).toHaveBeenCalledWith(expect.stringContaining('adminconsent'));
 	});
 
+	it('forgets a sign-in that did not finish when another one is chosen', async () => {
+		const managerCredentials = [
+			{ ...connectedCredential, connected: false },
+			{ ...connectedCredential, id: 'cred-2', name: 'Other organization', connected: false },
+		];
+		const runtime = buildRuntime({ connectManagerCredential: vi.fn().mockResolvedValue(false) });
+		const { getByTestId, queryByTestId, rerender } = render({
+			modelValue: 'cred-1',
+			setup: setupState({ managerCredentials }),
+			runtime,
+		});
+
+		await fireEvent.click(getByTestId('teams-manager-connect'));
+		await waitFor(() => expect(getByTestId('teams-manager-error')).toBeVisible());
+
+		await rerender(
+			props({ modelValue: 'cred-2', setup: setupState({ managerCredentials }), runtime }),
+		);
+
+		await waitFor(() => expect(queryByTestId('teams-manager-error')).not.toBeInTheDocument());
+		expect(getByTestId('teams-admin-consent')).toBeVisible();
+	});
+
 	it('reports a sign-in that threw', async () => {
 		const { getByTestId } = render({
 			runtime: buildRuntime({
@@ -626,6 +646,40 @@ describe('AgentChannelTeamsManagedSetup', () => {
 			expect(runtime.loadSubscriptions).toHaveBeenCalledTimes(2);
 		});
 
+		/** A refusal kept from the previous account would also hide the new account's own answer. */
+		it('forgets the previous sign-in’s error when the account changes', async () => {
+			const otherCredential = { ...connectedCredential, id: 'cred-2', name: 'Other organization' };
+			const runtime = buildRuntime({
+				loadSubscriptions: vi
+					.fn()
+					.mockRejectedValueOnce(
+						new ResponseError("Your organization hasn't approved n8n for Azure yet.", {
+							errorCode: TEAMS_ADMIN_APPROVAL_REQUIRED_ERROR_CODE,
+							httpStatusCode: 400,
+						}),
+					)
+					.mockResolvedValue(true),
+			});
+			const { rerender, getByTestId, queryByTestId } = render({
+				modelValue: 'cred-1',
+				setup: setupState({ managerCredentials: [connectedCredential, otherCredential] }),
+				runtime,
+			});
+			await waitFor(() => expect(getByTestId('teams-managed-error-create-bot')).toBeVisible());
+
+			await rerender(
+				props({
+					modelValue: 'cred-2',
+					setup: setupState({ managerCredentials: [connectedCredential, otherCredential] }),
+					runtime,
+				}),
+			);
+
+			await waitFor(() => expect(runtime.loadSubscriptions).toHaveBeenCalledTimes(2));
+			expect(queryByTestId('teams-managed-error-create-bot')).not.toBeInTheDocument();
+			expect(queryByTestId('teams-step-admin-consent')).not.toBeInTheDocument();
+		});
+
 		/**
 		 * `refreshCatalogState` refuses to let an `unknown` read overwrite a known
 		 * state, so a verdict left over from the previous tenant does not merely
@@ -777,6 +831,38 @@ describe('AgentChannelTeamsManagedSetup', () => {
 				expect(getByTestId('teams-managed-error-create-bot')).toHaveTextContent('no longer valid'),
 			);
 			expect(queryByTestId('teams-bot-no-subscription')).not.toBeInTheDocument();
+		});
+
+		it('offers the admin approval link when Azure was never approved', async () => {
+			const loadSubscriptions = vi.fn().mockRejectedValue(
+				new ResponseError("Your organization hasn't approved n8n for Azure yet.", {
+					errorCode: TEAMS_ADMIN_APPROVAL_REQUIRED_ERROR_CODE,
+					httpStatusCode: 400,
+				}),
+			);
+			const { getByTestId } = render(
+				signedIn({
+					provisionedApp: ref({
+						credentialId: 'bot-cred-1',
+						appId: 'app-1',
+						appName: 'Support Bot (n8n)',
+						organizationName: 'Acme Corp',
+						entraAppUrl: 'https://entra.microsoft.com/app-1',
+						fileAccessConsentUrl: null,
+						secretExpiresAt: '2028-09-17T00:00:00Z',
+					}),
+					subscriptions: ref([]),
+					loadSubscriptions,
+				}),
+			);
+
+			await waitFor(() =>
+				expect(getByTestId('teams-managed-error-create-bot')).toHaveTextContent(
+					"hasn't approved n8n for Azure",
+				),
+			);
+			await fireEvent.click(getByTestId('teams-step-admin-consent'));
+			expect(copySpy).toHaveBeenCalledWith(expect.stringContaining('adminconsent'));
 		});
 
 		/**

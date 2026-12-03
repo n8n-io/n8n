@@ -5,9 +5,9 @@ import {
 	N8nDialogBody,
 	N8nDialogDescription,
 	N8nLink,
-	N8nLoading,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { staticRolesWithScope } from '@n8n/permissions';
 import type { IUserResponse, Project } from '@n8n/rest-api-client';
