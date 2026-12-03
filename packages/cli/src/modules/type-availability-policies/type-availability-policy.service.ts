@@ -46,7 +46,7 @@ import {
 	packageResolverFor,
 	policedTypeFor,
 } from './package-resolver';
-import { applyAccessChanges } from './policy-access-changes';
+import { applyAccessChanges, applyProjectAccessChanges } from './policy-access-changes';
 import {
 	evaluateComposedType,
 	evaluateRules,
@@ -1057,16 +1057,20 @@ export class TypeAvailabilityPolicyService {
 		const policedType = policedTypeFor(kind, this.nodeTypes, this.loadNodesAndCredentials);
 		assertNoNestedToolVariants(changes, policedType);
 
-		const rules = applyAccessChanges(effective.rules, changes, {
+		const resolvers = {
 			resolvePackage: packageResolverFor(kind, this.loadNodesAndCredentials),
 			policedType,
 			newRuleId: generateNanoId,
-		});
+		};
+		const instance = projectId === null ? null : await this.getEffectivePolicy(kind, null);
+		const rules =
+			instance === null
+				? applyAccessChanges(effective.rules, changes, resolvers)
+				: applyProjectAccessChanges(effective, instance, changes, resolvers);
 
 		// A write moves the version, which fails the next write of every admin who read the old one.
 		if (isDeepStrictEqual(rules, effective.rules)) {
 			this.assertRulesValid(kind, rules);
-			const instance = await this.readInstanceForLint(kind, projectId, rules);
 
 			return {
 				scopeId: effective.scopeId,
