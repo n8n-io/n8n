@@ -1,11 +1,7 @@
 import type { McpServerAgentToolCandidate, McpServerAgentUnavailableReason } from '@n8n/api-types';
 import type { User } from '@n8n/db';
 
-export type AgentToolRefusal =
-	| McpServerAgentUnavailableReason
-	| 'not_found'
-	| 'moved'
-	| 'agents_disabled';
+export type AgentToolRefusal = 'not_published' | 'not_found' | 'moved' | 'agents_disabled';
 
 export interface AgentToolListItem {
 	agentId: string;
@@ -16,7 +12,12 @@ export interface AgentToolListItem {
 }
 
 export type AgentToolDescription =
-	| { callable: true; published?: false; name: string; description: string | null }
+	| {
+			callable: true;
+			reason?: McpServerAgentUnavailableReason;
+			name: string;
+			description: string | null;
+	  }
 	| { callable: false; reason: AgentToolRefusal };
 
 export interface AgentToolInspection {
@@ -28,12 +29,17 @@ export interface AgentToolCaller {
 	userId: string;
 }
 
+export interface AgentToolRunInput {
+	message: string;
+	sessionId?: string;
+}
+
 export interface AgentToolRunOptions {
 	waitMs: number;
 	maxRunMs: number;
 }
 
-type AgentToolStartedRun = { finished: Promise<void> } & (
+type AgentToolStartedRun = { finished: Promise<void>; sessionId: string } & (
 	| { status: 'success'; text: string }
 	| { status: 'error'; message: string | null }
 	| { status: 'running' }
@@ -59,7 +65,7 @@ export abstract class AgentToolPort {
 	abstract run(
 		projectId: string,
 		agentId: string,
-		message: string,
+		input: AgentToolRunInput,
 		caller: AgentToolCaller,
 		options: AgentToolRunOptions,
 	): Promise<AgentToolRunResult>;

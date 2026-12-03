@@ -531,7 +531,7 @@ export class McpServerToolsService {
 			serverId: server.id,
 			toolKind: saved.kind,
 		});
-		return toToolResponse(saved, described.published === false ? 'not_published' : null);
+		return toToolResponse(saved, described.reason ?? null);
 	}
 
 	async addNodeTool(
@@ -1118,7 +1118,9 @@ export class McpServerToolsService {
 				return await this.workflowBrokenReason(projectId, tool, tool.targetId);
 			case 'agent': {
 				const described = await this.agents.describe(projectId, tool.targetId);
-				return described.callable ? null : toAgentBrokenReason(described.reason);
+				return described.callable
+					? (described.reason ?? null)
+					: toAgentBrokenReason(described.reason);
 			}
 			default:
 				return null;

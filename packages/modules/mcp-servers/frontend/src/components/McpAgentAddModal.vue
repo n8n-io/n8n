@@ -32,6 +32,7 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { computed, ref, useId, watch } from 'vue';
 
 import { addAgentTool, draftAgentTool } from '../mcp-servers.api';
+import { brokenReasonText } from '../utils/tool-broken-reason';
 import McpServerAddModal from './McpServerAddModal.vue';
 import McpServerToolDescriptionField from './McpServerToolDescriptionField.vue';
 import McpServerToolGenerateButton from './McpServerToolGenerateButton.vue';
@@ -47,7 +48,6 @@ const props = defineProps<{
 	canGenerate: boolean;
 	existingToolNames: ReadonlySet<string>;
 	agentHref: (agentId: string) => string | null;
-	agentsListHref: string | null;
 }>();
 
 const open = defineModel<boolean>('open', { required: true });
@@ -55,6 +55,7 @@ const open = defineModel<boolean>('open', { required: true });
 const emit = defineEmits<{
 	added: [tool: McpServerToolResponse];
 	edit: [agentId: string];
+	createAgent: [];
 }>();
 
 const i18n = useI18n();
@@ -88,9 +89,8 @@ watch(open, (isOpen) => {
 
 function candidateRank(reason: McpServerAgentToolCandidate['reason']): number {
 	if (reason === null) return 0;
-	if (reason === 'not_published') return 1;
 	if (reason === 'already_added') return 2;
-	return 3;
+	return 1;
 }
 
 const candidateById = computed(
@@ -128,6 +128,13 @@ const selectedAgentHref = computed(() =>
 	selectedCandidate.value ? props.agentHref(selectedCandidate.value.agentId) : null,
 );
 
+const setupWarning = computed(() => {
+	const reason = selectedCandidate.value?.reason;
+	return reason === 'not_published' || reason === 'needs_approval'
+		? brokenReasonText({ kind: 'agent', brokenReason: reason })
+		: null;
+});
+
 const step = computed<'select' | 'configure'>(() =>
 	selectedCandidate.value ? 'configure' : 'select',
 );
@@ -151,19 +158,14 @@ function reasonText(reason: McpServerAgentToolCandidate['reason']): string | und
 	return undefined;
 }
 
-function connectLabel(item: SlotToolConnectionItem): string {
-	return candidateForItem(item)?.reason === 'needs_approval'
-		? i18n.baseText('mcpServers.picker.openAgent')
-		: i18n.baseText('tools.connection.action.setup');
+function connectLabel(): string {
+	return i18n.baseText('tools.connection.action.setup');
 }
 
 function connectAriaLabel(item: SlotToolConnectionItem): string {
-	return i18n.baseText(
-		candidateForItem(item)?.reason === 'needs_approval'
-			? 'mcpServers.picker.openAgentAriaLabel'
-			: 'mcpServers.picker.setupAriaLabel',
-		{ interpolate: { name: item.title } },
-	);
+	return i18n.baseText('mcpServers.picker.setupAriaLabel', {
+		interpolate: { name: item.title },
+	});
 }
 
 function connectedLabel(): string {
@@ -225,11 +227,6 @@ async function openSetup(candidate: McpServerAgentToolCandidate) {
 function onSelect(item: SlotToolConnectionItem) {
 	const candidate = candidateForItem(item);
 	if (!candidate) return;
-	if (candidate.reason === 'needs_approval') {
-		const href = props.agentHref(candidate.agentId);
-		if (href) window.open(href, '_blank', 'noopener,noreferrer');
-		return;
-	}
 	if (candidate.reason === 'already_added') {
 		emit('edit', candidate.agentId);
 		return;
@@ -239,10 +236,6 @@ function onSelect(item: SlotToolConnectionItem) {
 		{ server_id: props.serverId, tool_kind: 'agent', method: 'setup' },
 	);
 	void openSetup(candidate);
-}
-
-function onCreateAgent() {
-	if (props.agentsListHref) window.open(props.agentsListHref, '_blank', 'noopener,noreferrer');
 }
 
 async function onGenerate(field: AgentDraftField) {
@@ -333,7 +326,7 @@ async function onAdd() {
 		:connected-label="connectedLabel"
 		data-test-id="mcp-agent-picker"
 		@select="onSelect"
-		@create="onCreateAgent"
+		@create="emit('createAgent')"
 		@back="resetSetup"
 	>
 		<template v-if="selectedAgentHref" #headerActions>
@@ -353,11 +346,11 @@ async function onAdd() {
 		<template #configure>
 			<div v-if="selectedCandidate" :class="$style.setupBody" data-test-id="mcp-agent-add-step">
 				<N8nCallout
-					v-if="selectedCandidate.reason === 'not_published'"
+					v-if="setupWarning"
 					theme="warning"
-					data-test-id="mcp-agent-add-unpublished-callout"
+					data-test-id="mcp-agent-add-warning-callout"
 				>
-					{{ i18n.baseText('mcpServers.tools.broken.callout.agent.not_published') }}
+					{{ setupWarning }}
 				</N8nCallout>
 
 				<div
