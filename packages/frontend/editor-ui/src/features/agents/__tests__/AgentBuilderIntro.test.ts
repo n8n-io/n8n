@@ -13,8 +13,8 @@ describe('AgentBuilderIntro', () => {
 		const i18n = useI18n();
 
 		expect(getByTestId('instance-ai-agent-intro')).toBeInTheDocument();
-		expect(getByText('What should your agent do?')).toBeInTheDocument();
-		expect(getByText("Tell me the job. I'll handle the setup.")).toBeInTheDocument();
+		expect(getByText('Create an agent')).toBeInTheDocument();
+		expect(getByText('Assign tasks and your agent does the work.')).toBeInTheDocument();
 
 		expect(getAllByRole('button')).toHaveLength(AGENT_TEMPLATES.length);
 		for (const template of AGENT_TEMPLATES) {

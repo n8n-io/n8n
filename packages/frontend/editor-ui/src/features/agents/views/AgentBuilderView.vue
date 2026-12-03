@@ -383,6 +383,7 @@ const previewDockWidth = computed({
 	},
 });
 const isPreviewDockResizing = ref(false);
+const isAiPanelResizing = ref(false);
 const builderHost = useTemplateRef<HTMLElement>('builderHost');
 const { width: builderHostWidth } = useElementSize(
 	computed(() => builderHost.value?.parentElement),
@@ -1194,7 +1195,7 @@ const testValidationIssues = computed(() =>
 		: [],
 );
 const { isEnabled: isFullWidthAiPanelEnabled } = useAgentBuilderFullWidthAiPanelExperiment();
-const aiPanelFullWidthRequested = ref(false);
+const aiPanelFullWidthRequested = ref(openedForPendingAgent.value);
 const isAiPanelFullWidth = computed(
 	() =>
 		isFullWidthAiPanelEnabled.value &&
@@ -1205,16 +1206,23 @@ const isAiPanelFullWidth = computed(
 function setAiPanelFullWidth(value: boolean) {
 	aiPanelFullWidthRequested.value = value;
 }
-const hasFinishedFirstBuild = computed(() => isBuilt.value);
+const hasCompletedBuildTurn = ref(false);
+watch(embeddedAiBuilding, (building, wasBuilding) => {
+	if (wasBuilding && !building) hasCompletedBuildTurn.value = true;
+});
+const hasFinishedFirstBuild = computed(() => isBuilt.value && hasCompletedBuildTurn.value);
 watch(hasFinishedFirstBuild, (finished) => {
 	if (finished) setAiPanelFullWidth(false);
 });
-watch(isAiPanelFullWidth, (fullWidth) => {
+watch([isAiPanelFullWidth, isPreviewDockOpen, isVersionHistoryOpen], ([fullWidth]) => {
 	if (!fullWidth) return;
 	if (isPreviewDockOpen.value) closePreviewDock();
 	isVersionHistoryOpen.value = false;
 });
-defineExpose({ setChatMode, setAiPanelFullWidth });
+const isAiDockAnimated = computed(
+	() => initialized.value && isFullWidthAiPanelEnabled.value && !isAiPanelResizing.value,
+);
+defineExpose({ setChatMode });
 watch(
 	[initialized, chatLayoutEnabled, () => builderExperiment.enrollment],
 	([loaded, enabled]) => {
@@ -2493,20 +2501,31 @@ async function settlePendingStarter() {
 	}
 }
 
+const isApplyingTemplate = ref(false);
+const keepIntroWhileApplyingTemplate = computed(
+	() => isFullWidthAiPanelEnabled.value && isApplyingTemplate.value,
+);
+
 async function onApplyTemplate(template: AgentTemplate) {
-	if (!(await applyTemplateConfig(template))) return;
-	const templateIndex = AGENT_TEMPLATES.findIndex((entry) => entry.id === template.id);
-	// Send the template prompt to the assistant right away so it starts
-	// building. The prompt format is "Build {name} agent to {description}".
-	// Catalog positions are one-based, matching the home-screen suggestion list.
-	aiPanelRef.value?.submitSuggestion({
-		prompt: templateStarterMessage(template).message,
-		suggestionId: template.id,
-		suggestionKind: 'prompt',
-		position: templateIndex >= 0 ? templateIndex + 1 : 0,
-		suggestionCatalogVersion: AGENT_TEMPLATE_SUGGESTIONS_VERSION,
-		prefillType: 'template_adjustment',
-	});
+	if (keepIntroWhileApplyingTemplate.value) return;
+	isApplyingTemplate.value = true;
+	try {
+		if (!(await applyTemplateConfig(template))) return;
+		const templateIndex = AGENT_TEMPLATES.findIndex((entry) => entry.id === template.id);
+		// Send the template prompt to the assistant right away so it starts
+		// building. The prompt format is "Build {name} agent to {description}".
+		// Catalog positions are one-based, matching the home-screen suggestion list.
+		aiPanelRef.value?.submitSuggestion({
+			prompt: templateStarterMessage(template).message,
+			suggestionId: template.id,
+			suggestionKind: 'prompt',
+			position: templateIndex >= 0 ? templateIndex + 1 : 0,
+			suggestionCatalogVersion: AGENT_TEMPLATE_SUGGESTIONS_VERSION,
+			prefillType: 'template_adjustment',
+		});
+	} finally {
+		isApplyingTemplate.value = false;
+	}
 }
 
 /** Reload the config after task creation. One retry, then stop. */
@@ -2787,7 +2806,7 @@ const headerActions = computed(() => {
 		id: 'version-history',
 		label: locale.baseText('menuActions.versionHistory'),
 		icon: 'history',
-		disabled: !agent.value || isUnsaved.value,
+		disabled: !agent.value || isUnsaved.value || isAiPanelFullWidth.value,
 		divided: true,
 	});
 
@@ -3148,6 +3167,7 @@ async function initialize({ preserveState = false }: { preserveState?: boolean }
 			activeChatSessionId.value = null;
 			localConfig.value = null;
 			connectedTriggers.value = [];
+			hasCompletedBuildTurn.value = false;
 			resetAgentKnowledge();
 			repointConfig(targetProjectId, targetAgentId);
 			repointConfigValidation(targetProjectId, targetAgentId);
@@ -3177,6 +3197,7 @@ async function initialize({ preserveState = false }: { preserveState?: boolean }
 		unboundExistingAgent.value = null;
 		isUnsaved.value = targetAgentPending && !probedAgent;
 		if (isUnsaved.value) {
+			if (!preserveState) setAiPanelFullWidth(canEditAgent.value);
 			const draftConfig: AgentJsonConfig = {
 				name: locale.baseText('agents.new.defaultName'),
 				model: '',
@@ -3207,6 +3228,11 @@ async function initialize({ preserveState = false }: { preserveState?: boolean }
 				refreshConfigValidation(targetProjectId, targetAgentId),
 			]);
 			if (!isCurrentInitialization()) return;
+			if (!preserveState) {
+				setAiPanelFullWidth(
+					canEditAgent.value && localConfig.value !== null && isAgentConfigBlank(localConfig.value),
+				);
+			}
 			persistMissingPersonalisationGradient();
 			// Hand the host the row the stale marker pointed at so it can retire the
 			// pending state.
@@ -3216,14 +3242,6 @@ async function initialize({ preserveState = false }: { preserveState?: boolean }
 		if (!isCurrentInitialization()) return;
 		if (!preserveState && canEditAgent.value && agent.value?.activeVersionId === null) {
 			aiPanelOpenForVisit.value = true;
-		}
-		if (!preserveState) {
-			setAiPanelFullWidth(
-				canEditAgent.value &&
-					!hasFinishedFirstBuild.value &&
-					localConfig.value !== null &&
-					isAgentConfigBlank(localConfig.value),
-			);
 		}
 		// The tools picker and tool icons read the node types store, which stays
 		// empty when this page is the first one loaded. Not awaited: the page does
@@ -3626,7 +3644,11 @@ useKeybindings({
 			:config-validation-status="configValidation?.status ?? null"
 			:config-validation-issues="configValidation?.issues ?? []"
 			:before-publish="refreshValidationBeforePublish"
-			:tasks="areSetupTasksVisible && !isSetupHeaderEnabled ? setupTasks : undefined"
+			:tasks="
+				areSetupTasksVisible && !isSetupHeaderEnabled && !isAiPanelFullWidth
+					? setupTasks
+					: undefined
+			"
 			@setup-task-action="onSetupTaskAction"
 			@header-action="onHeaderAction"
 			@open-publish-timeline="onOpenVersionHistory('timeline')"
@@ -3731,6 +3753,7 @@ useKeybindings({
 					$style.aiDock,
 					{
 						[$style.testModeActive]: inlineTestChat && isPreviewDockOpen,
+						[$style.aiDockAnimated]: isAiDockAnimated,
 						[$style.aiDockFullWidth]: isAiPanelFullWidth,
 					},
 				]"
@@ -3745,7 +3768,9 @@ useKeybindings({
 					:max-width="chatPanelLayout.maxWidth"
 					:default-width="chatPanelLayout.defaultWidth"
 					:supported-directions="['right']"
+					@resizestart="isAiPanelResizing = true"
 					@resize="onAiPanelResize"
+					@resizeend="isAiPanelResizing = false"
 				>
 					<InstanceAiChatPanel
 						ref="aiPanelRef"
@@ -3790,7 +3815,7 @@ useKeybindings({
 								@update:model-value="setChatMode"
 							/>
 						</template>
-						<template v-if="showAgentIntro" #empty>
+						<template v-if="showAgentIntro || keepIntroWhileApplyingTemplate" #empty>
 							<AgentBuilderIntro @select="onApplyTemplate" />
 						</template>
 					</InstanceAiChatPanel>
@@ -4243,6 +4268,9 @@ useKeybindings({
 	border-right: var(--border);
 	background: var(--background--surface);
 	z-index: 1;
+}
+
+.aiDockAnimated {
 	transition: width var(--duration--snappy) var(--easing--ease-out);
 
 	@include motion.reduced-motion;

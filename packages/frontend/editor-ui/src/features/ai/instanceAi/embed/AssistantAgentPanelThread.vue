@@ -376,8 +376,8 @@ defineExpose({
 </template>
 
 <style lang="scss" module>
-/* Matches the message list padding of `InstanceAiConversation`. */
+/* The slot content sets its own inline inset to line up with the composer. */
 .emptyState {
-	padding: var(--spacing--sm) var(--spacing--lg);
+	padding-block: var(--spacing--sm);
 }
 </style>

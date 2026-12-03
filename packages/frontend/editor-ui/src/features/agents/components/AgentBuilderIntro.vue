@@ -5,7 +5,7 @@
  * chatting about it) and offers one-click starter templates. The host owns
  * the apply; this component only emits the chosen template.
  */
-import { N8nHeading, N8nText } from '@n8n/design-system';
+import { N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import type { AgentTemplate } from '../agentTemplates';
 import AgentTemplateList from './AgentTemplateList.vue';
@@ -18,11 +18,11 @@ const i18n = useI18n();
 <template>
 	<div :class="$style.intro" data-test-id="instance-ai-agent-intro">
 		<div :class="$style.introHeader">
-			<N8nHeading tag="h2" bold>
-				{{ i18n.baseText('agents.builder.templates.title') }}
-			</N8nHeading>
+			<N8nText tag="h2" step="lg" bold>
+				{{ i18n.baseText('agents.builder.intro.title') }}
+			</N8nText>
 			<N8nText color="text-light">
-				{{ i18n.baseText('agents.builder.templates.subtitle') }}
+				{{ i18n.baseText('agents.builder.intro.subtitle') }}
 			</N8nText>
 		</div>
 		<AgentTemplateList @select="emit('select', $event)" />
@@ -36,6 +36,10 @@ const i18n = useI18n();
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--sm);
+	width: 100%;
+	max-width: var(--agent-chat-max-width, 800px);
+	margin: 0 auto;
+	padding-inline: calc(var(--spacing--sm) + var(--spacing--2xs) + var(--spacing--3xs));
 }
 
 .introHeader {

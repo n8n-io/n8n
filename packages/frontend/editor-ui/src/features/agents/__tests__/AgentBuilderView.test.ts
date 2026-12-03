@@ -4978,6 +4978,51 @@ describe('AgentBuilderView — three-column shell', () => {
 		);
 	});
 
+	it('keeps the intro in place until the template prompt is sent', async () => {
+		fullWidthAiPanelEnabled.value = true;
+		let releaseCreate!: (value: unknown) => void;
+		createAgentMock.mockImplementation(
+			() =>
+				new Promise((resolve) => {
+					releaseCreate = resolve;
+				}),
+		);
+		history.replaceState({ instanceAiPendingAgentId: 'a1' }, '');
+		intendedConfig = { name: 'New Agent', instructions: '' };
+		mockConfig.value = withDefaultLlm(intendedConfig);
+		const wrapper = await renderView();
+		const intro = () => wrapper.findComponent({ name: 'AgentBuilderIntro' });
+
+		intro().vm.$emit('select', AGENT_TEMPLATES[0]);
+		await vi.waitFor(() => expect(createAgentMock).toHaveBeenCalled());
+		await flushPromises();
+		expect(intro().exists()).toBe(true);
+		expect(submitSuggestionMock).not.toHaveBeenCalled();
+
+		intro().vm.$emit('select', AGENT_TEMPLATES[1]);
+		await flushPromises();
+		expect(createAgentMock).toHaveBeenCalledOnce();
+
+		releaseCreate(makeCreationResponse(createAgentMock.mock.calls[0]?.[3].config));
+		await vi.waitFor(() => expect(submitSuggestionMock).toHaveBeenCalledOnce());
+		await flushPromises();
+		expect(intro().exists()).toBe(false);
+	});
+
+	it('removes the intro as soon as a template applies for users outside the full-width variant', async () => {
+		createAgentMock.mockImplementation(() => new Promise(() => {}));
+		history.replaceState({ instanceAiPendingAgentId: 'a1' }, '');
+		intendedConfig = { name: 'New Agent', instructions: '' };
+		mockConfig.value = withDefaultLlm(intendedConfig);
+		const wrapper = await renderView();
+
+		wrapper.getComponent({ name: 'AgentBuilderIntro' }).vm.$emit('select', AGENT_TEMPLATES[0]);
+		await vi.waitFor(() => expect(createAgentMock).toHaveBeenCalled());
+		await flushPromises();
+
+		expect(wrapper.findComponent({ name: 'AgentBuilderIntro' }).exists()).toBe(false);
+	});
+
 	it('does not send the template prompt when the config refresh fails', async () => {
 		history.replaceState({ instanceAiPendingAgentId: 'a1' }, '');
 		intendedConfig = { name: 'New Agent', instructions: '' };
@@ -8531,7 +8576,7 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 });
 
 describe('AgentBuilderView — full-width AI panel', () => {
-	type FullWidthApi = { setAiPanelFullWidth: (value: boolean) => void };
+	type ViewWrapper = Awaited<ReturnType<typeof renderView>>;
 
 	beforeEach(() => {
 		resetViewMocks();
@@ -8539,77 +8584,10 @@ describe('AgentBuilderView — full-width AI panel', () => {
 		localStorage.setItem('N8N_AGENT_AI_PANEL_OPEN:p1:a1', 'true');
 	});
 
-	async function setFullWidth(wrapper: Awaited<ReturnType<typeof renderView>>, value: boolean) {
-		(wrapper.vm as unknown as FullWidthApi).setAiPanelFullWidth(value);
-		await flushPromises();
+	function useBlankSavedAgent() {
+		intendedConfig = { name: 'Agent One', instructions: '' };
+		mockConfig.value = withDefaultLlm(intendedConfig);
 	}
-
-	it('should expand full width when toggled', async () => {
-		localStorage.setItem('N8N_AGENT_AI_PANEL_WIDTH', '400');
-		const wrapper = await renderView();
-		const dock = () => wrapper.get('[data-testid="agent-ai-dock"]');
-		expect(dock().attributes('data-full-width')).toBeUndefined();
-
-		await setFullWidth(wrapper, true);
-		expect(dock().attributes('data-full-width')).toBe('true');
-		expect(localStorage.getItem('N8N_AGENT_AI_PANEL_WIDTH')).toBe('400');
-
-		await setFullWidth(wrapper, false);
-		expect(dock().attributes('data-full-width')).toBeUndefined();
-	});
-
-	it('should start full width when the agent is blank', async () => {
-		history.replaceState({ instanceAiPendingAgentId: 'a1' }, '');
-		const wrapper = await renderView();
-
-		expect(wrapper.get('[data-testid="agent-ai-dock"]').attributes('data-full-width')).toBe('true');
-	});
-
-	it('should not start full width when the agent has config', async () => {
-		const wrapper = await renderView();
-
-		expect(
-			wrapper.get('[data-testid="agent-ai-dock"]').attributes('data-full-width'),
-		).toBeUndefined();
-	});
-
-	it('should not expand full width for users outside the variant', async () => {
-		fullWidthAiPanelEnabled.value = false;
-		const wrapper = await renderView();
-
-		await setFullWidth(wrapper, true);
-
-		expect(
-			wrapper.get('[data-testid="agent-ai-dock"]').attributes('data-full-width'),
-		).toBeUndefined();
-		expect(
-			wrapper.getComponent({ name: 'AgentBuilderEditorColumn' }).attributes('inert'),
-		).toBeUndefined();
-	});
-
-	it('when ai panel is full width, editor column shouldnt be visible', async () => {
-		const wrapper = await renderView();
-		const editor = () => wrapper.getComponent({ name: 'AgentBuilderEditorColumn' });
-		expect(editor().attributes('inert')).toBeUndefined();
-
-		await setFullWidth(wrapper, true);
-		expect(editor().attributes('inert')).toBeDefined();
-
-		await setFullWidth(wrapper, false);
-		expect(editor().attributes('inert')).toBeUndefined();
-	});
-
-	it('when ai panel is full width, close button shouldnt be shown', async () => {
-		const wrapper = await renderView();
-		const panel = () => wrapper.getComponent({ name: 'InstanceAiChatPanel' });
-		expect(panel().props('closable')).toBe(true);
-
-		await setFullWidth(wrapper, true);
-		expect(panel().props('closable')).toBe(false);
-
-		await setFullWidth(wrapper, false);
-		expect(panel().props('closable')).toBe(true);
-	});
 
 	async function emitAssistantAgentUpdate() {
 		vi.useFakeTimers();
@@ -8621,6 +8599,82 @@ describe('AgentBuilderView — full-width AI panel', () => {
 		}
 		await flushPromises();
 	}
+
+	async function finishFirstBuild(wrapper: ViewWrapper) {
+		await wrapper.get('[data-testid="ai-panel-emit-building"]').trigger('click');
+		getAgentMock.mockResolvedValue(makeAgentResponse({ isRunnable: true }));
+		await emitAssistantAgentUpdate();
+		await wrapper.get('[data-testid="ai-panel-stop-building"]').trigger('click');
+		await flushPromises();
+	}
+
+	const dockOf = (wrapper: ViewWrapper) => wrapper.get('[data-testid="agent-ai-dock"]');
+	const versionHistoryActionOf = (wrapper: ViewWrapper) =>
+		wrapper
+			.getComponent({ name: 'AgentBuilderHeader' })
+			.props('headerActions')
+			.find((item: { id: string }) => item.id === 'version-history');
+
+	it('should start full width when the agent is new', async () => {
+		history.replaceState({ instanceAiPendingAgentId: 'a1' }, '');
+		const wrapper = await renderView();
+
+		expect(wrapper.get('[data-testid="agent-ai-dock"]').attributes('data-full-width')).toBe('true');
+	});
+
+	it('should be full width before a new agent finishes loading', async () => {
+		history.replaceState({ instanceAiPendingAgentId: 'a1' }, '');
+		const wrapper = await renderView({ waitForAsyncSetup: false });
+
+		expect(wrapper.find('[data-testid="agent-builder-editor-column"]').exists()).toBe(false);
+		expect(wrapper.get('[data-testid="agent-ai-dock"]').attributes('data-full-width')).toBe('true');
+	});
+
+	it('should not start full width when the agent has config', async () => {
+		const wrapper = await renderView();
+
+		expect(
+			wrapper.get('[data-testid="agent-ai-dock"]').attributes('data-full-width'),
+		).toBeUndefined();
+	});
+
+	it('should start full width when a saved agent is blank', async () => {
+		useBlankSavedAgent();
+		const wrapper = await renderView();
+
+		expect(dockOf(wrapper).attributes('data-full-width')).toBe('true');
+	});
+
+	it('should not start full width for users outside the variant', async () => {
+		fullWidthAiPanelEnabled.value = false;
+		history.replaceState({ instanceAiPendingAgentId: 'a1' }, '');
+		const wrapper = await renderView();
+
+		expect(dockOf(wrapper).attributes('data-full-width')).toBeUndefined();
+		expect(
+			wrapper.getComponent({ name: 'AgentBuilderEditorColumn' }).attributes('inert'),
+		).toBeUndefined();
+	});
+
+	it('should hide the editor column until the first build finishes', async () => {
+		useBlankSavedAgent();
+		const wrapper = await renderView();
+		const editor = () => wrapper.getComponent({ name: 'AgentBuilderEditorColumn' });
+		expect(editor().attributes('inert')).toBeDefined();
+
+		await finishFirstBuild(wrapper);
+		expect(editor().attributes('inert')).toBeUndefined();
+	});
+
+	it('should not let the user close the chat until the first build finishes', async () => {
+		useBlankSavedAgent();
+		const wrapper = await renderView();
+		const panel = () => wrapper.getComponent({ name: 'InstanceAiChatPanel' });
+		expect(panel().props('closable')).toBe(false);
+
+		await finishFirstBuild(wrapper);
+		expect(panel().props('closable')).toBe(true);
+	});
 
 	it('when agent is initally building, ai panel should be full width', async () => {
 		history.replaceState({ instanceAiPendingAgentId: 'a1' }, '');
@@ -8634,6 +8688,9 @@ describe('AgentBuilderView — full-width AI panel', () => {
 
 		getAgentMock.mockResolvedValue(makeAgentResponse({ isRunnable: true }));
 		await emitAssistantAgentUpdate();
+		expect(dock().attributes('data-full-width')).toBe('true');
+
+		await wrapper.get('[data-testid="ai-panel-stop-building"]').trigger('click');
 		expect(dock().attributes('data-full-width')).toBeUndefined();
 	});
 
@@ -8642,8 +8699,10 @@ describe('AgentBuilderView — full-width AI panel', () => {
 		const wrapper = await renderView();
 		const dock = () => wrapper.get('[data-testid="agent-ai-dock"]');
 
+		await wrapper.get('[data-testid="ai-panel-emit-building"]').trigger('click');
 		getAgentMock.mockResolvedValue(makeAgentResponse({ isRunnable: true }));
 		await emitAssistantAgentUpdate();
+		await wrapper.get('[data-testid="ai-panel-stop-building"]').trigger('click');
 		expect(dock().attributes('data-full-width')).toBeUndefined();
 
 		getAgentMock.mockResolvedValue(makeAgentResponse({ isRunnable: false }));
@@ -8651,19 +8710,106 @@ describe('AgentBuilderView — full-width AI panel', () => {
 		expect(dock().attributes('data-full-width')).toBeUndefined();
 	});
 
-	it('when ai panel is full width, other panels should be closed', async () => {
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+	it('should stay full width when a template makes the agent runnable before the assistant builds', async () => {
+		history.replaceState({ instanceAiPendingAgentId: 'a1' }, '');
+		intendedConfig = { name: 'New Agent', instructions: AGENT_TEMPLATES[0].config.instructions };
+		mockConfig.value = withDefaultLlm(intendedConfig);
 		const wrapper = await renderView();
-		wrapper
-			.getComponent({ name: 'AgentBuilderHeader' })
-			.vm.$emit('header-action', 'version-history');
-		await flushPromises();
-		expect(wrapper.getComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(true);
-		expect(wrapper.findComponent({ name: 'AgentVersionHistoryPanel' }).exists()).toBe(true);
 
-		await setFullWidth(wrapper, true);
+		wrapper.getComponent({ name: 'AgentBuilderIntro' }).vm.$emit('select', AGENT_TEMPLATES[0]);
+		await vi.waitFor(() => expect(createAgentMock).toHaveBeenCalled());
+		await flushPromises();
+
+		expect(wrapper.getComponent({ name: 'AgentBuilderEditorColumn' }).props('agent')).toEqual(
+			expect.objectContaining({ isRunnable: true }),
+		);
+		expect(wrapper.get('[data-testid="agent-ai-dock"]').attributes('data-full-width')).toBe('true');
+	});
+
+	it('should start full width when a new agent opens with a starter template', async () => {
+		const wrapper = await renderView();
+		const dock = () => wrapper.get('[data-testid="agent-ai-dock"]');
+		expect(dock().attributes('data-full-width')).toBeUndefined();
+
+		history.replaceState(
+			{
+				instanceAiPendingAgentId: 'a2',
+				instanceAiPendingAgentStarter: { kind: 'template', templateId: AGENT_TEMPLATES[0].id },
+			},
+			'',
+		);
+		intendedConfig = { name: 'New Agent', instructions: AGENT_TEMPLATES[0].config.instructions };
+		routeParams.agentId = 'a2';
+		await vi.waitFor(() => expect(createAgentMock).toHaveBeenCalled());
+		await flushPromises();
+
+		expect(dock().attributes('data-full-width')).toBe('true');
+	});
+
+	it('should close a saved preview when the chat opens full width', async () => {
+		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		useBlankSavedAgent();
+		const wrapper = await renderView();
 
 		expect(wrapper.getComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(false);
+	});
+
+	it('should keep the preview closed when the URL asks to open it', async () => {
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
+		useBlankSavedAgent();
+		const wrapper = await renderView();
+
+		expect(wrapper.getComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(false);
+	});
+
+	it('should keep version history closed while the chat is full width', async () => {
+		useBlankSavedAgent();
+		const wrapper = await renderView();
+		const header = wrapper.getComponent({ name: 'AgentBuilderHeader' });
+		expect(versionHistoryActionOf(wrapper).disabled).toBe(true);
+
+		header.vm.$emit('header-action', 'version-history');
+		header.vm.$emit('open-publish-timeline');
+		await flushPromises();
 		expect(wrapper.findComponent({ name: 'AgentVersionHistoryPanel' }).exists()).toBe(false);
+
+		await finishFirstBuild(wrapper);
+		expect(versionHistoryActionOf(wrapper).disabled).toBe(false);
+		header.vm.$emit('header-action', 'version-history');
+		await flushPromises();
+		expect(wrapper.findComponent({ name: 'AgentVersionHistoryPanel' }).exists()).toBe(true);
+	});
+
+	it('should hide header setup tasks while the chat is full width', async () => {
+		useBlankSavedAgent();
+		const wrapper = await renderView();
+		const header = wrapper.getComponent({ name: 'AgentBuilderHeader' });
+		expect(header.props('tasks')).toBeUndefined();
+
+		await finishFirstBuild(wrapper);
+		expect(header.props('tasks')).toBeDefined();
+	});
+
+	it('should animate the dock width only for users in the variant', async () => {
+		const variantWrapper = await renderView();
+		expect(dockOf(variantWrapper).classes()).toContain('aiDockAnimated');
+		variantWrapper.unmount();
+
+		fullWidthAiPanelEnabled.value = false;
+		const controlWrapper = await renderView();
+		expect(dockOf(controlWrapper).classes()).not.toContain('aiDockAnimated');
+	});
+
+	it('should not animate the dock width while the user resizes it', async () => {
+		const wrapper = await renderView();
+		const resizer = dockOf(wrapper).getComponent({ name: 'ResizeWrapper' });
+
+		resizer.vm.$emit('resizestart');
+		await nextTick();
+		expect(dockOf(wrapper).classes()).not.toContain('aiDockAnimated');
+
+		resizer.vm.$emit('resizeend');
+		await nextTick();
+		expect(dockOf(wrapper).classes()).toContain('aiDockAnimated');
 	});
 });
