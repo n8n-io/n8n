@@ -1612,6 +1612,8 @@ export type RelayEventMap = ModuleEventMap & {
 		/** The owner or admin who created the account. */
 		user: UserLike;
 		serviceAccountId: string;
+		/** The name at creation, so that audit names the account after a rename or a deletion. */
+		serviceAccountName: string;
 		/** Slug of the global role of the account. */
 		role: string;
 		/** ID of the client of the account at the OAuth server of n8n. */

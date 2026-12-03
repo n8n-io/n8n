@@ -180,6 +180,7 @@ describe('POST /service-accounts', () => {
 			expect.objectContaining({
 				user: expect.objectContaining({ id: owner.id }),
 				serviceAccountId: account.id,
+				serviceAccountName: 'Deploy bot',
 				role: 'global:member',
 				clientId: account.clientId,
 			}),

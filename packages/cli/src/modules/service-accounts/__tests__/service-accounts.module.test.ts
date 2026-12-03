@@ -76,20 +76,29 @@ describe('ServiceAccountsModule', () => {
 });
 
 describe('ServiceAccountsController route access scopes', () => {
-	it('gates every route with a global serviceAccount scope', async () => {
+	it('gates each route with its own global serviceAccount scope', async () => {
 		const { ServiceAccountsController } = await vi.importActual<
 			typeof import('../service-accounts.controller')
 		>('../service-accounts.controller');
 		const metadata = Container.get(ControllerRegistryMetadata).getControllerMetadata(
 			ServiceAccountsController as never,
 		);
-		const routes = Array.from(metadata.routes.entries());
 
-		expect(routes.map(([handlerName]) => handlerName).sort()).toEqual(['create', 'get', 'list']);
-		for (const [, route] of routes) {
-			expect(route.skipAuth).toBeFalsy();
-			expect(route.accessScope?.globalOnly).toBe(true);
-			expect(route.accessScope?.scope.startsWith('serviceAccount:')).toBe(true);
-		}
+		const gates = Object.fromEntries(
+			Array.from(metadata.routes.entries()).map(([handlerName, route]) => [
+				handlerName,
+				{
+					skipAuth: Boolean(route.skipAuth),
+					scope: route.accessScope?.scope,
+					globalOnly: route.accessScope?.globalOnly,
+				},
+			]),
+		);
+
+		expect(gates).toEqual({
+			create: { skipAuth: false, scope: 'serviceAccount:create', globalOnly: true },
+			list: { skipAuth: false, scope: 'serviceAccount:list', globalOnly: true },
+			get: { skipAuth: false, scope: 'serviceAccount:read', globalOnly: true },
+		});
 	});
 });
