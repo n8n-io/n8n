@@ -16,6 +16,9 @@ import { createNodeLabeler } from './workflow-graph-queries';
  *    that the trigger reaches, or no node could ever use it. An `attached`
  *    node that several nodes share, such as one chat model for two agents, is
  *    one node with several attachments.
+ * 6. Two nodes have at most one attachment between them of a kind that the
+ *    node it attaches to accepts as an action target, so an action that
+ *    targets one of them through the other names exactly one attachment.
  *
  * `reachableFromTrigger` holds the trigger and the nodes that its edges reach.
  */
@@ -64,6 +67,18 @@ export function validateAttachments(
 			);
 		}
 		seen.add(key);
+	}
+
+	const actionTargetLinks = new Set<string>();
+	for (const attachment of attachments) {
+		if (!nodesById.get(attachment.to)?.actionTargetKinds?.includes(attachment.kind)) continue;
+		const link = JSON.stringify([attachment.from, attachment.to]);
+		if (actionTargetLinks.has(link)) {
+			throw new GraphValidationError(
+				`Attached node ${name(attachment.from)} attaches to ${name(attachment.to)} more than once through a kind that ${name(attachment.to)} accepts as an action target`,
+			);
+		}
+		actionTargetLinks.add(link);
 	}
 
 	const attachedNodeIds = new Set(

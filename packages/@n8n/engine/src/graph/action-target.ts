@@ -22,8 +22,11 @@ export interface ActionTargetPath {
  *
  * Each link must be an attachment of a kind that the node it attaches to lists
  * in `actionTargetKinds`, and the target must be an `attached` node. Returns
- * `null` otherwise. This keeps node and shim bugs out of the graph; it does
- * not enforce an approval, because the engine cannot see whether one ran.
+ * `null` otherwise. `validateAttachments` allows at most one such attachment
+ * per link, so the path never depends on the order of the list.
+ *
+ * This keeps node and shim bugs out of the graph; it does not enforce an
+ * approval, because the engine cannot see whether one ran.
  */
 export function resolveActionTargetPath(
 	graph: WorkflowGraph,
@@ -41,7 +44,6 @@ export function resolveActionTargetPath(
 	const hops: GraphAttachment[] = [];
 	for (let i = 0; i < chain.length - 1; i++) {
 		const [to, from] = [chain[i], chain[i + 1]];
-		// With two allowed kinds between the same two nodes, the first one in the list wins.
 		const hop = attachments.find(
 			(attachment) =>
 				attachment.from === from &&
