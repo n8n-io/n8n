@@ -36,6 +36,7 @@ import { TagService } from '@/services/tag.service';
 import {
 	UrlService,
 	WorkflowPublishedDataService,
+	WorkflowVersionedSettingsService,
 	NodeTypesProxy,
 	TelemetryProxy,
 } from '@n8n/backend-services';
@@ -227,6 +228,9 @@ describe('update-workflow MCP tool', () => {
 			workflowFinderService,
 			workflowPublishedDataService,
 			subworkflowPolicyChecker,
+			mockInstance(WorkflowVersionedSettingsService, {
+				forPublishedRun: vi.fn((settings) => settings),
+			}),
 		);
 
 	const createTool = (ctx?: OperationContext) =>
@@ -2605,6 +2609,50 @@ describe('update-workflow MCP tool', () => {
 				expect(workflowService.update).not.toHaveBeenCalled();
 				// The policy check runs against the failing (parent) workflow id.
 				expect(policyCheckMock).toHaveBeenCalledWith(expect.anything(), 'wf-1', undefined, user.id);
+			});
+
+			describe('on a workflow that runs on engine v2', () => {
+				const v2Workflow = () =>
+					Object.assign(buildExistingWorkflow(), {
+						settings: { availableInMCP: true, engineType: 'v2' },
+					});
+
+				test('rejects an error workflow that runs on engine v1', async () => {
+					findWorkflowMock.mockImplementation(async (id: string) =>
+						id === 'err-wf' ? errorHandlerWorkflow() : v2Workflow(),
+					);
+
+					const result = await callHandler({
+						workflowId: 'wf-1',
+						operations: [{ type: 'setWorkflowSettings', settings: { errorWorkflow: 'err-wf' } }],
+					});
+
+					const response = parseResult(result);
+					expect(result.isError).toBe(true);
+					expect(response.error).toContain(
+						'runs on engine v1, and this workflow runs on engine v2',
+					);
+					expect(response.error).toContain('search_workflows');
+					expect(workflowService.update).not.toHaveBeenCalled();
+				});
+
+				test('accepts an error workflow that runs on engine v2', async () => {
+					findWorkflowMock.mockImplementation(async (id: string) =>
+						id === 'err-wf'
+							? Object.assign(errorHandlerWorkflow(), {
+									settings: { availableInMCP: true, engineType: 'v2' },
+								})
+							: v2Workflow(),
+					);
+
+					const result = await callHandler({
+						workflowId: 'wf-1',
+						operations: [{ type: 'setWorkflowSettings', settings: { errorWorkflow: 'err-wf' } }],
+					});
+
+					expect(result.isError).toBeUndefined();
+					expect(workflowService.update).toHaveBeenCalled();
+				});
 			});
 
 			test('clears the error workflow with "DEFAULT" without a validation lookup', async () => {
