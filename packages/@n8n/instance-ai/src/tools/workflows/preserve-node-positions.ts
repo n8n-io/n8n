@@ -360,13 +360,20 @@ function separateNewNodes(
 			...groups.filter((group) => group.includes(node)).flat(),
 		].filter((other) => addedSet.has(other));
 
-	// A regrouped group takes along the added nodes wired to its added members.
+	// A regrouped group takes along the added nodes wired to it. An added node that is
+	// also wired to an existing node outside the group stays with that node instead.
+	const byName = new Map(nodes.map((node) => [nameOf(node), node]));
 	const placed = new Set<NodeJSON>();
 	const regroupedBlocks: NodeJSON[][] = [];
 	for (const members of regrouped) {
-		const block = [...reach(members, (node) => (addedSet.has(node) ? linkedTo(node) : []))].filter(
-			(node) => !placed.has(node),
-		);
+		const anchoredOutside = (node: NodeJSON) =>
+			[...parentsOf(nameOf(node)), ...childrenOf(nameOf(node))].some((name) => {
+				const other = byName.get(name);
+				return other !== undefined && !addedSet.has(other) && !members.includes(other);
+			});
+		const next = (node: NodeJSON) =>
+			addedSet.has(node) ? linkedTo(node) : linkedTo(node).filter((n) => !anchoredOutside(n));
+		const block = [...reach(members, next)].filter((node) => !placed.has(node));
 		block.forEach((node) => placed.add(node));
 		regroupedBlocks.push(block);
 	}

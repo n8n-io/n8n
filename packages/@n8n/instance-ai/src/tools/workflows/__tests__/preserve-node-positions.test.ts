@@ -149,6 +149,58 @@ describe('preserveExistingNodePositions', () => {
 			expect(N).toEqual([624, 528]);
 		});
 
+		it('takes an added node wired after a regrouped group along with the group', async () => {
+			const saved = workflow(
+				[node('Gmail', [400, 208]), node('A', [400, 400]), node('B', [624, 400])],
+				wire('A', 'B'),
+			);
+			const built = {
+				...workflow(
+					[
+						node('Gmail', [400, 0]),
+						node('A', [400, 192]),
+						node('B', [624, 192]),
+						node('Slack', [848, 192]),
+					],
+					{ ...wire('A', 'B'), ...wire('B', 'Slack') },
+				),
+				nodeGroups: [{ id: 'g', name: 'Group', nodeIds: ['a', 'b'] }],
+			};
+
+			await preserveExistingNodePositions(built, 'wf-1', contextReturning(saved));
+
+			expect(positionsByName(built)).toEqual({
+				Gmail: [400, 208],
+				A: [400, 528],
+				B: [624, 528],
+				Slack: [848, 528],
+			});
+		});
+
+		it('leaves an added node wired to a node outside a regrouped group with that node', async () => {
+			const saved = workflow(
+				[node('Gmail', [400, 208]), node('A', [400, 400]), node('B', [624, 400])],
+				wire('A', 'B'),
+			);
+			const built = {
+				...workflow(
+					[
+						node('Gmail', [400, 0]),
+						node('A', [400, 192]),
+						node('B', [624, 192]),
+						node('Merge', [848, 96]),
+					],
+					{ ...wire('A', 'B'), ...wire('B', 'Merge'), ...wire('Gmail', 'Merge') },
+				),
+				nodeGroups: [{ id: 'g', name: 'Group', nodeIds: ['a', 'b'] }],
+			};
+
+			await preserveExistingNodePositions(built, 'wf-1', contextReturning(saved));
+
+			expect(positionsByName(built).Merge).toEqual([848, 304]);
+			expect(positionsByName(built).B).toEqual([624, 528]);
+		});
+
 		it('leaves a saved group in place even when its chip touches a node', async () => {
 			const group = { id: 'g', name: 'Group', nodeIds: ['a', 'b'] };
 			const saved = {
