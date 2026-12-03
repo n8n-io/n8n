@@ -485,13 +485,16 @@ describe('N8nClient.restoreThread — knowledge file seeding contract', () => {
 		);
 	});
 
-	it('passes when every requested file was attached', async () => {
-		stubFetch(restoreBody({ knowledgeFileCount: 1 }));
+	it('passes when every requested file was attached, and sends the files in the body', async () => {
+		const fetchMock = stubFetch(restoreBody({ knowledgeFileCount: 1 }));
 		const client = new N8nClient(BASE_URL);
 
 		await expect(
 			client.restoreThread('thread-1', [], [], [], [agentWithFiles]),
 		).resolves.toMatchObject({ knowledgeFileCount: 1 });
+
+		const [, init] = fetchMock.mock.calls[0] as [string, { body: string }];
+		expect(JSON.parse(init.body)).toMatchObject({ agents: [agentWithFiles] });
 	});
 });
 
