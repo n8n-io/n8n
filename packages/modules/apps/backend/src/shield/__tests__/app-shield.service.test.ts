@@ -1,0 +1,189 @@
+import type { AppShieldFinding } from '@n8n/api-types';
+import type { Logger } from '@n8n/backend-common';
+import type { PostHogClient } from '@n8n/backend-services';
+import { mock } from 'vitest-mock-extended';
+
+import type { AppVersionService } from '../../versions/app-version.service';
+import { AppShieldBlockedError } from '../app-shield-blocked.error';
+import type { AppShieldConfig } from '../app-shield.config';
+import { AppShieldProvider, type AppShieldScanInput } from '../app-shield-provider';
+import { AppShieldProviderRegistry } from '../app-shield-provider-registry';
+import { AppShieldService } from '../app-shield.service';
+
+const projectId = 'project-1';
+const appId = 'app-1';
+const versionId = 'version-1';
+
+class FakeProvider extends AppShieldProvider {
+	readonly scan =
+		vi.fn<(input: AppShieldScanInput, signal: AbortSignal) => Promise<AppShieldFinding[]>>();
+
+	constructor(readonly name: string) {
+		super();
+	}
+}
+
+function finding(overrides: Partial<AppShieldFinding> = {}): AppShieldFinding {
+	return { severity: 'high', title: 'Known advisory', description: 'Update it.', ...overrides };
+}
+
+function setup({
+	providers = ['osv'],
+	enabled = true,
+	timeoutMs = 1000,
+}: { providers?: string[]; enabled?: boolean; timeoutMs?: number } = {}) {
+	const config = mock<AppShieldConfig>({ providers, blockSeverity: 'high', timeoutMs });
+	const registry = new AppShieldProviderRegistry();
+	const osv = new FakeProvider('osv');
+	const webhook = new FakeProvider('webhook');
+	registry.register(osv);
+	registry.register(webhook);
+	osv.scan.mockResolvedValue([]);
+	webhook.scan.mockResolvedValue([]);
+	const versions = mock<AppVersionService>();
+	versions.readSource.mockResolvedValue(
+		new Map([
+			['src/App.vue', Buffer.from('<template />')],
+			[
+				'package-lock.json',
+				Buffer.from(
+					JSON.stringify({
+						packages: {
+							'': { dependencies: { lodash: '4.17.20' } },
+							'node_modules/lodash': { version: '4.17.20' },
+						},
+					}),
+				),
+			],
+		]),
+	);
+	const postHog = mock<PostHogClient>();
+	postHog.getFeatureFlagForInstance.mockResolvedValue(enabled);
+	const service = new AppShieldService(config, registry, versions, postHog, mock<Logger>());
+	return { service, osv, webhook, versions };
+}
+
+async function blockedReport(promise: Promise<unknown>) {
+	const error = await promise.then(
+		() => null,
+		(e: unknown) => e,
+	);
+	expect(error).toBeInstanceOf(AppShieldBlockedError);
+	return (error as AppShieldBlockedError).report;
+}
+
+describe('AppShieldService', () => {
+	it('does nothing when no provider is configured', async () => {
+		const { service, versions } = setup({ providers: [] });
+
+		await expect(service.assertVersionPasses(projectId, appId, versionId)).resolves.toBeUndefined();
+		expect(versions.readSource).not.toHaveBeenCalled();
+	});
+
+	it('does nothing when the feature flag is off', async () => {
+		const { service, versions } = setup({ enabled: false });
+
+		await expect(service.assertVersionPasses(projectId, appId, versionId)).resolves.toBeUndefined();
+		expect(versions.readSource).not.toHaveBeenCalled();
+	});
+
+	it('sends the source files and the locked dependencies to the provider', async () => {
+		const { service, osv } = setup();
+
+		await service.assertVersionPasses(projectId, appId, versionId);
+
+		const [input] = osv.scan.mock.calls[0];
+		expect([...input.files.keys()]).toEqual(['src/App.vue', 'package-lock.json']);
+		expect(input.dependencies).toEqual([
+			expect.objectContaining({ name: 'lodash', version: '4.17.20', direct: true }),
+		]);
+		expect(input).toMatchObject({ appId, versionId });
+	});
+
+	it('passes a version whose findings are below the threshold', async () => {
+		const { service, osv } = setup();
+		osv.scan.mockResolvedValue([finding({ severity: 'medium' })]);
+
+		await expect(service.assertVersionPasses(projectId, appId, versionId)).resolves.toBeUndefined();
+		expect(await service.check(projectId, appId, versionId)).toMatchObject({
+			findings: [{ severity: 'medium', blocking: false, provider: 'osv' }],
+		});
+	});
+
+	it('blocks a version with a finding at or above the threshold', async () => {
+		const { service, osv } = setup({ providers: ['osv', 'webhook'] });
+		osv.scan.mockResolvedValue([finding({ severity: 'high' }), finding({ severity: 'low' })]);
+
+		const report = await blockedReport(service.assertVersionPasses(projectId, appId, versionId));
+
+		expect(report).toEqual({
+			threshold: 'high',
+			findings: [
+				expect.objectContaining({ severity: 'high', blocking: true, provider: 'osv' }),
+				expect.objectContaining({ severity: 'low', blocking: false, provider: 'osv' }),
+			],
+			failures: [],
+		});
+	});
+
+	it('blocks and names the provider when a check fails', async () => {
+		const { service, webhook } = setup({ providers: ['osv', 'webhook'] });
+		webhook.scan.mockRejectedValue(new Error('Request failed with status 502'));
+
+		const report = await blockedReport(service.assertVersionPasses(projectId, appId, versionId));
+
+		expect(report.failures).toEqual([
+			{ provider: 'webhook', reason: 'Request failed with status 502' },
+		]);
+	});
+
+	it('blocks when a check does not answer before the timeout', async () => {
+		const { service, osv } = setup({ timeoutMs: 20 });
+		osv.scan.mockReturnValue(new Promise(() => {}));
+
+		const report = await blockedReport(service.assertVersionPasses(projectId, appId, versionId));
+
+		expect(report.failures).toEqual([{ provider: 'osv', reason: 'No response after 20 ms.' }]);
+	});
+
+	it('blocks when a configured provider does not exist', async () => {
+		const { service } = setup({ providers: ['unknown'] });
+
+		const report = await blockedReport(service.assertVersionPasses(projectId, appId, versionId));
+
+		expect(report.failures).toEqual([
+			{ provider: 'unknown', reason: expect.stringContaining('not available') },
+		]);
+	});
+
+	it('blocks when a provider returns a finding in an unknown format', async () => {
+		const { service, osv } = setup();
+		osv.scan.mockResolvedValue([{ severity: 'urgent', title: 'x' } as unknown as AppShieldFinding]);
+
+		const report = await blockedReport(service.assertVersionPasses(projectId, appId, versionId));
+
+		expect(report.failures).toEqual([
+			{ provider: 'osv', reason: expect.stringContaining('format') },
+		]);
+	});
+
+	it('keeps a successful report, so the same version is checked once', async () => {
+		const { service, osv } = setup();
+
+		await service.assertVersionPasses(projectId, appId, versionId);
+		await service.assertVersionPasses(projectId, appId, versionId);
+
+		expect(osv.scan).toHaveBeenCalledOnce();
+	});
+
+	it('checks again after a failed check', async () => {
+		const { service, osv } = setup();
+		osv.scan.mockRejectedValueOnce(new Error('Network error'));
+
+		await expect(service.assertVersionPasses(projectId, appId, versionId)).rejects.toThrow(
+			AppShieldBlockedError,
+		);
+		await expect(service.assertVersionPasses(projectId, appId, versionId)).resolves.toBeUndefined();
+		expect(osv.scan).toHaveBeenCalledTimes(2);
+	});
+});

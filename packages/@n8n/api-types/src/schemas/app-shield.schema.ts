@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+/** PostHog flag that turns n8n Shield on for an instance. */
+export const APPS_SHIELD_FLAG = '162_apps_shield';
+
 /** Ordered from lowest to highest. */
 export const APP_SHIELD_SEVERITIES = ['info', 'low', 'medium', 'high', 'critical'] as const;
 

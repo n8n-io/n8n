@@ -1,59 +1,166 @@
-import type { AppShieldReport } from '@n8n/api-types';
+import {
+	APPS_SHIELD_FLAG,
+	appShieldFindingSchema,
+	appShieldSeveritySchema,
+	isAppShieldSeverityAtLeast,
+	type AppShieldProviderFailure,
+	type AppShieldReport,
+	type AppShieldReportedFinding,
+	type AppShieldSeverity,
+} from '@n8n/api-types';
+import { Logger } from '@n8n/backend-common';
+import { PostHogClient } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
+import { OperationalError } from '@n8n/errors';
+import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
+import { raceAbort } from '@n8n/utils/race-abort';
+import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
+import { LRUCache } from 'lru-cache';
 
 import { AppShieldBlockedError } from './app-shield-blocked.error';
+import { AppShieldConfig } from './app-shield.config';
+import {
+	parseLockedDependencies,
+	type AppShieldProvider,
+	type AppShieldScanInput,
+} from './app-shield-provider';
+import { AppShieldProviderRegistry } from './app-shield-provider-registry';
+import { AppVersionService } from '../versions/app-version.service';
 
-// TEMPORARY: sample reports to preview the publish dialog before the providers exist.
-// Set N8N_APPS_SHIELD_SAMPLE to `findings` or `failure`. Remove this before the PR.
-const SAMPLE_REPORTS: Record<string, AppShieldReport> = {
-	findings: {
-		threshold: 'high',
-		findings: [
-			{
-				provider: 'osv',
-				blocking: true,
-				severity: 'high',
-				title: 'lodash 4.17.20 has a known advisory',
-				description: 'Update lodash to 4.17.21 or later.',
-				file: 'package-lock.json',
-				line: 1042,
-				ruleId: 'GHSA-35jh-r3h4-6jhm',
-				url: 'https://osv.dev/vulnerability/GHSA-35jh-r3h4-6jhm',
-			},
-			{
-				provider: 'webhook',
-				blocking: true,
-				severity: 'critical',
-				title: 'API key in source',
-				description: 'Move the key to a workflow credential and call the workflow from the app.',
-				file: 'src/api.js',
-				line: 3,
-				ruleId: 'acme.secrets.api-key',
-			},
-			{
-				provider: 'webhook',
-				blocking: false,
-				severity: 'medium',
-				title: 'External script without integrity hash',
-				description: 'Add an integrity attribute to the script tag.',
-				file: 'index.html',
-				line: 1,
-			},
-		],
-		failures: [],
-	},
-	failure: {
-		threshold: 'high',
-		findings: [],
-		failures: [{ provider: 'webhook', reason: 'No response after 30000 ms.' }],
-	},
-};
+const MAX_REASON_LENGTH = 500;
+
+type ProviderResult =
+	| { provider: string; findings: AppShieldReportedFinding[] }
+	| { provider: string; failure: string };
 
 /** Runs the configured security checks on an app version before it is published. */
 @Service()
 export class AppShieldService {
-	async assertVersionPasses(_projectId: string, _appId: string, _versionId: string) {
-		const sample = SAMPLE_REPORTS[process.env.N8N_APPS_SHIELD_SAMPLE ?? ''];
-		if (sample) throw new AppShieldBlockedError(sample);
+	/**
+	 * A version does not change after it is saved, so its report stays valid while the
+	 * settings stay the same. Reports with a failed check are not kept: the next publish retries.
+	 */
+	private readonly reports = new LRUCache<string, AppShieldReport>({
+		max: 500,
+		ttl: 10 * 60 * 1000,
+	});
+
+	constructor(
+		private readonly config: AppShieldConfig,
+		private readonly registry: AppShieldProviderRegistry,
+		private readonly versions: AppVersionService,
+		private readonly postHog: PostHogClient,
+		private readonly logger: Logger,
+	) {}
+
+	/** Throws `AppShieldBlockedError` when a check finds a blocking issue or does not finish. */
+	async assertVersionPasses(projectId: string, appId: string, versionId: string): Promise<void> {
+		const report = await this.check(projectId, appId, versionId);
+		if (!report) return;
+		const blocking = report.findings.filter((finding) => finding.blocking);
+		if (blocking.length === 0 && report.failures.length === 0) return;
+		this.logger.info('Security checks blocked an app publish.', {
+			appId,
+			versionId,
+			blockingFindings: blocking.length,
+			failedProviders: report.failures.map(({ provider }) => provider),
+		});
+		throw new AppShieldBlockedError(report);
 	}
+
+	/** The report of one version, or `null` when no checks are on. */
+	async check(
+		projectId: string,
+		appId: string,
+		versionId: string,
+	): Promise<AppShieldReport | null> {
+		const { providers } = this.config;
+		const blockSeverity = this.blockSeverity();
+		if (providers.length === 0 || !(await this.isEnabled())) return null;
+
+		const cacheKey = `${versionId.toLowerCase()}|${providers.join(',')}|${blockSeverity}`;
+		const cached = this.reports.get(cacheKey);
+		if (cached) return cached;
+
+		const files = await this.versions.readSource(projectId, appId, versionId);
+		const input: AppShieldScanInput = {
+			appId,
+			versionId,
+			files,
+			dependencies: parseLockedDependencies(files),
+		};
+		const results = await Promise.all(providers.map(async (name) => await this.run(name, input)));
+
+		const report: AppShieldReport = { threshold: blockSeverity, findings: [], failures: [] };
+		for (const result of results) {
+			if ('failure' in result) {
+				report.failures.push({ provider: result.provider, reason: result.failure });
+			} else {
+				report.findings.push(...result.findings);
+			}
+		}
+		if (report.failures.length === 0) this.reports.set(cacheKey, report);
+		return report;
+	}
+
+	/** The config schema already checks the value. */
+	private blockSeverity(): AppShieldSeverity {
+		return appShieldSeveritySchema.catch('high').parse(this.config.blockSeverity);
+	}
+
+	private async isEnabled(): Promise<boolean> {
+		return (await this.postHog.getFeatureFlagForInstance(APPS_SHIELD_FLAG)) === true;
+	}
+
+	private async run(name: string, input: AppShieldScanInput): Promise<ProviderResult> {
+		const provider = this.registry.get(name);
+		if (!provider) {
+			return {
+				provider: name,
+				failure:
+					'This security check is not available. Ask your admin to check the n8n Shield settings.',
+			};
+		}
+		try {
+			return { provider: name, findings: await this.scan(provider, input) };
+		} catch (error) {
+			this.logger.warn('An app security check did not finish.', {
+				provider: name,
+				appId: input.appId,
+				versionId: input.versionId,
+				error: getErrorMessage(error),
+			});
+			return { provider: name, failure: toReason(error) };
+		}
+	}
+
+	private async scan(
+		provider: AppShieldProvider,
+		input: AppShieldScanInput,
+	): Promise<AppShieldReportedFinding[]> {
+		const { timeoutMs } = this.config;
+		const blockSeverity = this.blockSeverity();
+		const signal = AbortSignal.timeout(timeoutMs);
+		const findings = await raceAbort(
+			provider.scan(input, signal),
+			signal,
+			() => new OperationalError(`No response after ${timeoutMs} ms.`),
+		);
+		return findings.map((finding) => {
+			const parsed = appShieldFindingSchema.safeParse(finding);
+			if (!parsed.success) {
+				throw new OperationalError('The security check returned a finding in an unknown format.');
+			}
+			return {
+				...parsed.data,
+				provider: provider.name,
+				blocking: isAppShieldSeverityAtLeast(parsed.data.severity, blockSeverity),
+			};
+		});
+	}
+}
+
+function toReason(error: unknown): AppShieldProviderFailure['reason'] {
+	const reason = scrubSecretsInText(getErrorMessage(error));
+	return reason.length > MAX_REASON_LENGTH ? `${reason.slice(0, MAX_REASON_LENGTH)}…` : reason;
 }

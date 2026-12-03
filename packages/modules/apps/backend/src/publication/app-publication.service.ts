@@ -40,8 +40,9 @@ export class AppPublicationService {
 		actor?: AppActor,
 	) {
 		this.assertValidIds(appId, versionId);
-		// The checks call external providers, so they run before the lock. A version does not change after it is saved.
-		if (versionId !== null) await this.shield.assertVersionPasses(projectId, appId, versionId);
+		// The security checks call outside services, so they run before the lock.
+		// A version does not change after it is saved, so the result stays valid in the lock.
+		if (versionId !== null) await this.assertCanPublish(projectId, appId, versionId);
 		const before = await this.locks.withLockContext(
 			DbLock.APPS_STORAGE,
 			async (ctx) => {
