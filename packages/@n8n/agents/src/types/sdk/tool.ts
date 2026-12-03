@@ -86,13 +86,8 @@ export interface ToolContext {
 	/** Aggregate execution counter for usage telemetry inherited from the current agent run. */
 	executionCounter?: ToolExecutionContext['executionCounter'];
 	approvalContext?: ToolExecutionContext['approvalContext'];
-<<<<<<< HEAD
-=======
 	/** The opaque host value of the current run. Absent when the host passed none. */
 	hostContext?: unknown;
-	/** Short explanation supplied by the model for this approval request. */
-	approvalDescription?: string;
->>>>>>> 2d8936a5 (feat(core): Pass a host context from an agent run to its tool handlers (#45923))
 	onGuardrailNotice?: (notice: GuardrailNotice) => void;
 }
 
@@ -146,13 +141,8 @@ export interface InterruptibleToolContext<S = unknown, R = unknown> {
 	/** Aggregate execution counter for usage telemetry inherited from the current agent run. */
 	executionCounter?: ToolExecutionContext['executionCounter'];
 	approvalContext?: ToolExecutionContext['approvalContext'];
-<<<<<<< HEAD
-=======
 	/** The opaque host value of the current run. Absent when the host passed none. */
 	hostContext?: unknown;
-	/** Short explanation supplied by the model for this approval request. */
-	approvalDescription?: string;
->>>>>>> 2d8936a5 (feat(core): Pass a host context from an agent run to its tool handlers (#45923))
 	/** The payload this tool passed to `suspend()` when it suspended, restored from the checkpoint. Only set when the tool is being resumed. */
 	suspendPayload?: S;
 	/** Private continuation this tool passed to `suspend()`, restored from the checkpoint. */
