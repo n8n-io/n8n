@@ -18,6 +18,9 @@ export interface HttpVendorProfile {
 	// True when the real ids are no UUIDs (Google ids). The hydration then keeps an id that the real
 	// data shows word for word, so the agent can use the real id in the gym.
 	opaqueIds?: boolean;
+	// True when the gym makes up its data (Firecrawl pages). No call reaches the real service, also no read,
+	// so a preview chat never uses the credits or the quota of the user.
+	gymOnly?: boolean;
 	// Facts about the tenant of the gym that a call needs (the ids that the gym made). `data` is the issued
 	// credential. `ask` reads a path from the gym.
 	gymFacts?: (
@@ -206,6 +209,19 @@ export const GMAIL_PROFILE: HttpVendorProfile = {
 	},
 };
 
+// The AI Gym has no Firecrawl fake yet. The credential and the seed below follow the generic API key
+// pattern of the other vendors. See "AI Gym gaps" in the pull request.
+export const FIRECRAWL_PROFILE: HttpVendorProfile = {
+	name: 'firecrawl',
+	gymOnly: true,
+	credentialKind: 'api_key',
+	credentialField: 'apiKey',
+	placeholderSeed: {
+		world_version: 1,
+		persona: { ref: 'person:me', name: 'Guard', email: 'guard@unknown.invalid' },
+	},
+};
+
 export const HTTP_PROFILES: readonly HttpVendorProfile[] = [
 	GMAIL_PROFILE,
 	GOOGLE_SHEETS_PROFILE,
@@ -215,4 +231,5 @@ export const HTTP_PROFILES: readonly HttpVendorProfile[] = [
 	YOUTUBE_PROFILE,
 	WHATSAPP_PROFILE,
 	FACEBOOKGRAPH_PROFILE,
+	FIRECRAWL_PROFILE,
 ];

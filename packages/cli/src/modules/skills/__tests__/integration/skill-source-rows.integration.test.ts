@@ -20,6 +20,7 @@ import { randomUUID } from 'node:crypto';
 
 import { AgentSkillRepository } from '@/modules/agents/repositories/agent-skill.repository';
 import { createSkill, deleteAllSkills } from '../../testing';
+import { Skill } from '../../database/entities/skill.entity';
 import { SkillSourceConnection } from '../../database/entities/skill-source-connection.entity';
 import { SkillSourceLink } from '../../database/entities/skill-source-link.entity';
 import { SkillSourceBackoff } from '../../services/skill-source-backoff';
@@ -328,6 +329,33 @@ describe('Sources in the skills table', () => {
 			expect(page.collapsedSources).toEqual([]);
 		});
 
+		it('orders the sources by their newest or oldest skill when it sorts by update', async () => {
+			const zeta = await connect('acme/zeta');
+			const alpha = await connect('acme/alpha');
+			const idOf = async (name: string) =>
+				(await list(editor, { groupBy: 'source', search: name })).data[0].id;
+			const touch = async (name: string, updatedAt: string) =>
+				await db().update(Skill, { id: await idOf(name) }, { updatedAt: new Date(updatedAt) });
+			await touch('a1', '2026-01-02T00:00:00.000Z');
+			await touch('a2', '2026-01-03T00:00:00.000Z');
+			await touch('z1', '2026-01-01T00:00:00.000Z');
+			await touch('z2', '2026-01-04T00:00:00.000Z');
+			await touch('z3', '2026-01-01T12:00:00.000Z');
+
+			const newest = await list(editor, { groupBy: 'source', sortBy: 'updatedAt:desc', take: 2 });
+			expect(namesOf(newest)).toEqual(['z2', 'z3']);
+			expect(newest.data.map(({ sourceId }) => sourceId)).toEqual([zeta, zeta]);
+			expect(newest.sourceRanges?.map(({ sourceId }) => sourceId)).toEqual([zeta]);
+
+			const oldest = await list(editor, { groupBy: 'source', sortBy: 'updatedAt:asc' });
+			expect(namesOf(oldest)).toEqual(['z1', 'z3', 'z2', 'a1', 'a2']);
+
+			await touch('a1', '2025-12-31T00:00:00.000Z');
+			const reordered = await list(editor, { groupBy: 'source', sortBy: 'updatedAt:asc' });
+			expect(namesOf(reordered)).toEqual(['a1', 'a2', 'z1', 'z3', 'z2']);
+			expect(reordered.data[0].sourceId).toBe(alpha);
+		});
+
 		it.each([false, true])(
 			'orders root, legacy, and folder sources before pagination (project filter: %s)',
 			async (filtered) => {
@@ -409,9 +437,10 @@ describe('Sources in the skills table', () => {
 			const zeta = await connect('acme/zeta');
 			const alpha = await connect('acme/alpha');
 			await db().delete(SkillSourceLink, { sourceId: alpha });
-			const first = await list(editor, { groupBy: 'source', take: 1 });
+			const query = { groupBy: 'source', sortBy: 'name:asc', take: 1 };
+			const first = await list(editor, query);
 			expect(first.collapsedSources).toEqual([{ sourceId: alpha, index: 0, skillCount: 0 }]);
-			const focused = await list(editor, { groupBy: 'source', take: 1, focusSourceId: zeta });
+			const focused = await list(editor, { ...query, focusSourceId: zeta });
 			expect(focused.page).toBe(0);
 			expect(focused.data.every(({ sourceId }) => sourceId === zeta)).toBe(true);
 			expect(focused.data).toHaveLength(1);

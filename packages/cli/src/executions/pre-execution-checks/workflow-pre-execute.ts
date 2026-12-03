@@ -16,6 +16,7 @@ import { ExternalHooks } from '@/external-hooks';
 import { NodeTypes } from '@/node-types';
 import { admitExecution } from '@/policy/admit-execution';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
+import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { OwnershipService } from '@/services/ownership.service';
 import { WorkflowHookContextService } from '@/workflow-hook-context.service';
 
@@ -37,12 +38,17 @@ export class WorkflowPreExecute {
 		projectId?: string,
 	): Promise<Workflow | undefined> {
 		// A refused run must not reach the hook, where n8n Cloud counts its quota.
-		await admitExecution(this.policyEnforcementService, this.ownershipService, {
-			workflow: workflowData,
-			mode,
-			source,
-			projectId,
-		});
+		try {
+			await admitExecution(this.policyEnforcementService, this.ownershipService, {
+				workflow: workflowData,
+				mode,
+				source,
+				projectId,
+			});
+		} catch (error) {
+			// A failed check is not a refusal, so it stays unwrapped.
+			throw error instanceof PolicyViolationError ? new PreExecuteBlockedError(error) : error;
+		}
 
 		if (!this.externalHooks.hasHook('workflow.preExecute')) {
 			return;
