@@ -131,7 +131,10 @@ export class HarnessStack {
 	}
 
 	private async execIn(pattern: RegExp, command: string[]): Promise<string> {
-		const { output } = await this.container(pattern).exec(command);
+		const { output, exitCode } = await this.container(pattern).exec(command);
+		if (exitCode !== 0) {
+			throw new Error(`${command.join(' ')} exited with ${exitCode}: ${output.trim()}`);
+		}
 		return output.trim();
 	}
 
