@@ -11,6 +11,7 @@ import { createRunExecutionData, type IExecuteFunctions, type Workflow } from 'n
 import { mock } from 'vitest-mock-extended';
 
 import { CodeSandboxBackend } from '../code-sandbox-backend';
+import { ExecutionRuns } from '../execution-runs';
 import type { ScopeClient } from '../scope-client';
 import { buildTaskInput } from '../task-builder';
 import { CodeSandboxUnavailableError } from '../task-error';
@@ -53,7 +54,7 @@ describe('CodeSandboxBackend', () => {
 		vi.mocked(buildTaskInput).mockReset().mockReturnValue(taskInput);
 		scopeClient = mock<ScopeClient>();
 		scopeClient.runTask.mockResolvedValue(done);
-		backend = new CodeSandboxBackend(scopeClient);
+		backend = new CodeSandboxBackend(scopeClient, new ExecutionRuns());
 	});
 
 	it('returns what the code returned', async () => {
@@ -69,10 +70,18 @@ describe('CodeSandboxBackend', () => {
 		await backend.runTask(newRequest(signal));
 
 		expect(scopeClient.runTask).toHaveBeenCalledExactlyOnceWith(
-			{ value: 'e:42', singleUse: false },
+			{ value: expect.stringMatching(/^e:42:run:[0-9a-f-]{36}$/), singleUse: false },
 			{ runtime: 'n8n-js', runtimeVersion: '2.42.0', maxConcurrency: 2, memoryMb: 512 },
 			{ taskId: expect.any(String), taskInput, signal },
 		);
+	});
+
+	it('runs two tasks of an execution in the same scope, also when their run data objects differ', async () => {
+		await backend.runTask(newRequest());
+		await backend.runTask(newRequest());
+
+		const [[first], [second]] = scopeClient.runTask.mock.calls;
+		expect(second).toEqual(first);
 	});
 
 	it('writes the console entries of the task to the node console', async () => {
