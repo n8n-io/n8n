@@ -48,15 +48,6 @@ export function findCodexOwner(packageJsonPath: string, codexPath: string): Code
 	return { status: 'unregistered' };
 }
 
-/** Null when the file cannot be read or parsed */
-export function parseNodeFile(nodeFile: string): TSESTree.Program | null {
-	try {
-		return parse(readFileSync(nodeFile, 'utf8'), { jsx: false });
-	} catch {
-		return null;
-	}
-}
-
 /** An object with a `displayName`, and a `version`, `defaultVersion` or `properties` */
 function isNodeDescription(object: TSESTree.ObjectExpression): boolean {
 	return (
@@ -67,19 +58,20 @@ function isNodeDescription(object: TSESTree.ObjectExpression): boolean {
 	);
 }
 
-/**
- * Reads a value from the first node description in a node file that `read`
- * returns a value for. Returns null when the file cannot be parsed
- */
-export function readFromNodeDescription<T>(
-	nodeFile: string,
-	read: (description: TSESTree.ObjectExpression) => T | null,
-): T | null {
-	const program = parseNodeFile(nodeFile);
-	if (!program) {
+/** Null when the file cannot be read or parsed */
+export function parseNodeFile(nodeFile: string): TSESTree.Program | null {
+	try {
+		return parse(readFileSync(nodeFile, 'utf8'), { jsx: false });
+	} catch {
 		return null;
 	}
+}
 
+/** Reads a value from the first node description that `read` returns a value for */
+function findInDescriptions<T>(
+	program: TSESTree.Program,
+	read: (description: TSESTree.ObjectExpression) => T | null,
+): T | null {
 	let result: T | null = null;
 	simpleTraverse(program, {
 		enter(node) {
@@ -91,37 +83,67 @@ export function readFromNodeDescription<T>(
 	return result;
 }
 
+/**
+ * Reads a value from the first node description in a node file that `read`
+ * returns a value for. Returns null when the file cannot be parsed
+ */
+export function readFromNodeDescription<T>(
+	nodeFile: string,
+	read: (description: TSESTree.ObjectExpression) => T | null,
+): T | null {
+	const program = parseNodeFile(nodeFile);
+	return program ? findInDescriptions(program, read) : null;
+}
+
 export type NodeIdentity = { readonly name: string | null; readonly version: number | null };
 
 /**
- * The `name` and current version of the node a file describes. The version is
- * `defaultVersion` when the description sets it, otherwise the highest entry of
- * `version`, and null when it is not a number literal
+ * The `name` and current version of the node a file describes, each from the
+ * first description that has it, so a helper object that looks like a
+ * description does not hide them. The version is `defaultVersion` when the
+ * description sets it, otherwise the highest entry of `version`, and null when
+ * it is not a number literal
  */
 export function readNodeIdentity(nodeFile: string): NodeIdentity {
-	return (
-		readFromNodeDescription(nodeFile, (description) => {
-			const name = getStringLiteralValue(findObjectProperty(description, 'name')?.value ?? null);
-			return { name: name === '' ? null : name, version: readNodeVersion(description) };
-		}) ?? { name: null, version: null }
-	);
+	const program = parseNodeFile(nodeFile);
+	if (!program) {
+		return { name: null, version: null };
+	}
+	return {
+		name: findInDescriptions(program, readNodeName),
+		version: findInDescriptions(program, readNodeVersion)?.version ?? null,
+	};
 }
 
-function readNodeVersion(description: TSESTree.ObjectExpression): number | null {
+function readNodeName(description: TSESTree.ObjectExpression): string | null {
+	const name = getStringLiteralValue(findObjectProperty(description, 'name')?.value ?? null);
+	return name === '' ? null : name;
+}
+
+/** Wraps the version, so a description whose version cannot be read still ends the search */
+function readNodeVersion(
+	description: TSESTree.ObjectExpression,
+): { readonly version: number | null } | null {
 	const defaultVersion = findObjectProperty(description, 'defaultVersion');
 	if (defaultVersion) {
-		return numberLiteral(defaultVersion.value);
+		return { version: numberLiteral(defaultVersion.value) };
 	}
 
 	const version = findObjectProperty(description, 'version');
-	if (version?.value.type !== AST_NODE_TYPES.ArrayExpression) {
-		return numberLiteral(version?.value ?? null);
+	if (!version) {
+		return null;
+	}
+	if (version.value.type !== AST_NODE_TYPES.ArrayExpression) {
+		return { version: numberLiteral(version.value) };
 	}
 
 	const versions = version.value.elements.map(numberLiteral);
-	return versions.length > 0 && versions.every((entry) => entry !== null)
-		? Math.max(...versions)
-		: null;
+	return {
+		version:
+			versions.length > 0 && versions.every((entry) => entry !== null)
+				? Math.max(...versions)
+				: null,
+	};
 }
 
 function numberLiteral(node: TSESTree.Node | null): number | null {
