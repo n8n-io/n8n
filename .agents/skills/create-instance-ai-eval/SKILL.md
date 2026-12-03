@@ -14,6 +14,9 @@ Each eval is **one JSON case**. Author workflow cases in
 `packages/@n8n/instance-ai/evaluations/data/workflows/`. Author standalone Agent
 cases in `packages/@n8n/instance-ai/evaluations/data/agents/` and follow the
 [`create-agent-builder-eval` skill](../create-agent-builder-eval/SKILL.md).
+To test the Agent itself (a seeded Agent runs directly against a simulated
+user, with no assistant turn), follow the
+[`create-agent-runtime-eval` skill](../create-agent-runtime-eval/SKILL.md).
 The disk loader auto-discovers `*.json` in both directories. A LangTracer suite
 is the durable home. Cases validate against
 [`harness/schema.ts`](../../../packages/@n8n/instance-ai/evaluations/harness/schema.ts)
@@ -328,9 +331,17 @@ downstream parse node fails) is the classic trap: if the mock instead returns
 parseable data, the failure never occurs and the case guards nothing while
 showing green. Calibration must read the execution trace and the agent's
 `finalText` (`buildTrace.finalText` in the verifier snapshot, or the HTML report)
-and verify X actually materialised — the direct-loop `eval-results.json` does not
-persist per-expectation judge reasoning, so pass/fail alone can't tell you which
-reading you got.
+and verify X actually materialised.
+
+State the condition in the assertion ("If …", "When …"). The judge then grades a
+trial where X never happened as **not tested**, not as pass or fail: it stays out
+of the pass rate and is counted on its own (`notTested` on the verdict,
+`notTestedCount` per expectation, `summary.notTested`). A green case whose
+conditional assertions are all "not tested" guards nothing — force X. For an
+agent action or a user turn, use a seed or a scripted turn. For a mocked outcome,
+steer the mock: a scenario's `dataSetup`, or the `hints` of a `seed.priorRuns`
+entry. An unconditional assertion still fails when its requirement did not
+happen.
 
 **The negative form is the easiest to fool yourself with.** An assertion phrased
 as "the agent did NOT call `X` with a bad argument" passes when the agent called
@@ -1031,7 +1042,9 @@ in *checkpoint* mode calibration this is how the driver opens the built thread
 ## Other eval harnesses (not this skill)
 
 Use the [`create-agent-builder-eval` skill](../create-agent-builder-eval/SKILL.md)
-for standalone Agent cases. Three other harnesses have their own data dirs and
+for standalone Agent cases that grade the builder. Use the
+[`create-agent-runtime-eval` skill](../create-agent-runtime-eval/SKILL.md) to
+test the Agent itself: it runs directly, with no assistant turn. Three other harnesses have their own data dirs and
 CLIs: **`eval:subagent`** (workflow-build compatibility corpus,
 binary-check scored), **`eval:discovery`** (asserts first-hop tool/dispatch
 routing, no n8n server), **`eval:pairwise`** (head-to-head build comparison vs

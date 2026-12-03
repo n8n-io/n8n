@@ -152,6 +152,7 @@ function createToolContext(
 		abortSignal: executionContext.abortSignal,
 		executionCounter: executionContext.executionCounter,
 		approvalContext: executionContext.approvalContext,
+		hostContext: executionContext.hostContext,
 		onGuardrailNotice: executionContext.onGuardrailNotice,
 	};
 }

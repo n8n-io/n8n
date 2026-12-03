@@ -4,7 +4,7 @@ import { EntityNotFoundError } from '@n8n/typeorm';
 import type { WorkflowExecutionSource } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
-import { PolicyCheckFailedError } from '@/modules/policy-infrastructure/policy-check-failed.error';
+import { PolicyCheckFailedError } from '@/policy/policy-check-failed.error';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import type { OwnershipService } from '@/services/ownership.service';
 
@@ -31,15 +31,24 @@ describe('admitExecution', () => {
 
 	const enforcedContext = () => policyEnforcementService.enforceExecutionAdmission.mock.calls[0][0];
 
-	it('skips the lookup and the check when nothing is registered for executionAdmission', async () => {
+	it('returns a token without a project lookup when nothing is registered for executionAdmission', async () => {
 		policyEnforcementService.hasChecksFor.mockReturnValue(false);
+		const token = mock<PolicyCleared<'executionAdmission'>>();
+		policyEnforcementService.enforceExecutionAdmission.mockResolvedValue(token);
 
-		const result = await admit();
+		await expect(admit()).resolves.toBe(token);
 
-		expect(result).toBeUndefined();
 		expect(policyEnforcementService.hasChecksFor).toHaveBeenCalledWith('executionAdmission');
 		expect(ownershipService.getWorkflowProjectCached).not.toHaveBeenCalled();
-		expect(policyEnforcementService.enforceExecutionAdmission).not.toHaveBeenCalled();
+		expect(enforcedContext().projectId).toBeNull();
+	});
+
+	it('keeps a supplied project id when nothing is registered for executionAdmission', async () => {
+		policyEnforcementService.hasChecksFor.mockReturnValue(false);
+
+		await admit({ projectId: 'supplied-project' });
+
+		expect(enforcedContext().projectId).toBe('supplied-project');
 	});
 
 	it('uses a supplied project id without a lookup', async () => {

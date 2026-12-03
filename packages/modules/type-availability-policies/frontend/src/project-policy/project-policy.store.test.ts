@@ -1,0 +1,318 @@
+import type { ProjectTypeAccess } from '@n8n/api-types';
+import { ResponseError } from '@n8n/rest-api-client';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+import { useProjectPolicyStore } from './project-policy.store';
+import type { InstancePolicy } from '../type-availability-policies.api';
+import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
+
+const mocks = vi.hoisted(() => ({
+	fetchProjectPolicy: vi.fn(),
+	fetchProjectAccess: vi.fn(),
+	fetchProjectTypeUsage: vi.fn(),
+	setProjectTypeAccess: vi.fn(),
+}));
+
+vi.mock('../type-availability-policies.api', () => mocks);
+
+vi.mock('@n8n/stores/useRootStore', () => ({
+	useRootStore: () => ({ restApiContext: { baseUrl: 'http://localhost', pushRef: 'test' } }),
+}));
+
+const SLACK = 'n8n-nodes-base.slack';
+
+const DENY_SLACK: InstancePolicy<'node'>['rules'][number] = {
+	id: 'deny-slack',
+	selector: { kind: 'name', value: SLACK },
+	action: 'deny',
+};
+
+const policy = (
+	version: number,
+	rules: Array<InstancePolicy<'node'>['rules'][number]> = [],
+): InstancePolicy<'node'> => ({ scopeId: 'scope-1', rules, defaultAction: 'allow', version });
+
+const slack = (
+	access: ProjectTypeAccess['access'],
+	scope: ProjectTypeAccess['scope'],
+): ProjectTypeAccess => ({
+	name: SLACK,
+	access,
+	scope,
+	matchedRuleId: null,
+	optInAvailable: false,
+});
+
+const accessResponse = (
+	projectVersion: number,
+	types: ProjectTypeAccess[] = [slack('allow', 'instance')],
+) => ({
+	instanceVersion: 1,
+	projectVersion,
+	types,
+});
+
+const conflict = () => new ResponseError('Policy scope has changed', { httpStatusCode: 409 });
+
+const DENY_SLACK_CHANGE = [{ type: SLACK, access: 'deny' as const }];
+
+describe('useProjectPolicyStore', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		mocks.fetchProjectPolicy.mockResolvedValue(policy(1));
+		mocks.fetchProjectAccess.mockResolvedValue(accessResponse(1));
+		vi.spyOn(useTypeAvailabilityPoliciesStore(), 'reload').mockResolvedValue();
+	});
+
+	const openStore = (projectId = 'project-1') => {
+		const store = useProjectPolicyStore();
+		store.open(projectId);
+		return store;
+	};
+
+	describe('load', () => {
+		it('reads the policy and the access of the open project, for each kind', async () => {
+			const store = openStore();
+
+			await store.load(['node', 'credential']);
+
+			expect(mocks.fetchProjectPolicy).toHaveBeenCalledWith(expect.anything(), 'project-1', 'node');
+			expect(mocks.fetchProjectPolicy).toHaveBeenCalledWith(
+				expect.anything(),
+				'project-1',
+				'credential',
+			);
+			expect(mocks.fetchProjectAccess).toHaveBeenCalledWith(expect.anything(), 'node', 'project-1');
+			// The access carries the version of the project policy.
+			expect(store.typeAccess.node?.version).toBe(1);
+			expect(store.typeAccess.node?.types.get(SLACK)?.scope).toBe('instance');
+		});
+
+		it('fails to read a policy when no project is open', async () => {
+			const store = useProjectPolicyStore();
+
+			const { errors } = await store.load(['node']);
+
+			expect(errors).toHaveLength(1);
+			expect(mocks.fetchProjectPolicy).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('usage', () => {
+		const SLACK_USAGE = { uses: 3, workflows: 2, activeWorkflows: 1, projects: 1 };
+
+		it('reads the usage of the open project for the kinds that it is given', async () => {
+			mocks.fetchProjectTypeUsage.mockResolvedValue({ [SLACK]: SLACK_USAGE });
+			const store = openStore();
+
+			expect(store.usageOf('node', SLACK)).toBeNull();
+			await store.loadUsage('node');
+
+			expect(mocks.fetchProjectTypeUsage).toHaveBeenCalledTimes(1);
+			expect(mocks.fetchProjectTypeUsage).toHaveBeenCalledWith(
+				expect.anything(),
+				'node',
+				'project-1',
+			);
+			expect(store.usageOf('node', SLACK)).toEqual(SLACK_USAGE);
+			expect(store.usageOf('credential', SLACK)).toBeNull();
+		});
+
+		it('drops the usage of the last project and ignores its late answer', async () => {
+			const lateRead = createDeferredPromise<Record<string, typeof SLACK_USAGE>>();
+			mocks.fetchProjectTypeUsage.mockReturnValueOnce(lateRead.promise);
+			const store = openStore();
+			const load = store.loadUsage('node');
+
+			store.open('project-2');
+			lateRead.resolve({ [SLACK]: SLACK_USAGE });
+			await load;
+
+			expect(store.usageOf('node', SLACK)).toBeNull();
+		});
+
+		it('reads nothing before a project is open', async () => {
+			const store = useProjectPolicyStore();
+
+			await store.loadUsage('node');
+
+			expect(mocks.fetchProjectTypeUsage).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('followsInstance', () => {
+		it('is false until both kinds are read', async () => {
+			const store = openStore();
+			expect(store.followsInstance).toBe(false);
+
+			await store.load(['node']);
+			expect(store.followsInstance).toBe(false);
+
+			await store.load(['credential']);
+			expect(store.followsInstance).toBe(true);
+		});
+
+		it('is false when one kind has a rule', async () => {
+			mocks.fetchProjectPolicy.mockImplementation(
+				async (_context: unknown, _projectId: string, kind: string) =>
+					kind === 'node' ? policy(2, [DENY_SLACK]) : policy(1),
+			);
+			const store = openStore();
+
+			await store.load(['node', 'credential']);
+
+			expect(store.followsInstance).toBe(false);
+		});
+
+		it('goes with the first rule that a save returns', async () => {
+			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2, [DENY_SLACK]), warnings: [] });
+			const store = openStore();
+			await store.load(['node', 'credential']);
+			expect(store.followsInstance).toBe(true);
+
+			await store.setAccess('node', DENY_SLACK_CHANGE);
+
+			expect(store.followsInstance).toBe(false);
+		});
+	});
+
+	describe('setAccess', () => {
+		it('sends the changes with the version of the project policy', async () => {
+			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2, [DENY_SLACK]), warnings: [] });
+			const store = openStore();
+			await store.load(['node']);
+
+			const result = await store.setAccess('node', DENY_SLACK_CHANGE);
+
+			expect(result.status).toBe('saved');
+			expect(mocks.setProjectTypeAccess).toHaveBeenCalledWith(
+				expect.anything(),
+				'node',
+				'project-1',
+				{ changes: DENY_SLACK_CHANGE, version: 1 },
+			);
+		});
+
+		it.each([
+			['reloads the availability of the project that it saved', 'project-1', 1],
+			['leaves the availability of another project alone', 'project-2', 0],
+		])('%s', async (_name, availabilityProject, reloads) => {
+			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2, [DENY_SLACK]), warnings: [] });
+			const availability = useTypeAvailabilityPoliciesStore();
+			availability.requestedProjectId = availabilityProject;
+			const store = openStore();
+			await store.load(['node']);
+
+			await store.setAccess('node', DENY_SLACK_CHANGE);
+
+			expect(availability.reload).toHaveBeenCalledTimes(reloads);
+		});
+
+		it('refuses a change that delegates a type', async () => {
+			const store = openStore();
+			await store.load(['node']);
+
+			const result = await store.setAccess('node', [{ type: SLACK, access: 'delegate' }]);
+
+			expect(result.status).toBe('failed');
+			expect(mocks.setProjectTypeAccess).not.toHaveBeenCalled();
+		});
+
+		it('reports a change and loads the policy again when the project policy changed', async () => {
+			mocks.setProjectTypeAccess.mockRejectedValue(conflict());
+			mocks.fetchProjectPolicy.mockResolvedValueOnce(policy(1)).mockResolvedValue(policy(5));
+			const store = openStore();
+			await store.load(['node']);
+
+			const result = await store.setAccess('node', DENY_SLACK_CHANGE);
+
+			expect(result.status).toBe('changed');
+			expect(store.policies.node?.version).toBe(5);
+		});
+
+		it('says that the page cannot edit the policy when a conflict keeps the same version', async () => {
+			mocks.setProjectTypeAccess.mockRejectedValue(conflict());
+			const store = openStore();
+			await store.load(['node']);
+
+			const result = await store.setAccess('node', DENY_SLACK_CHANGE);
+
+			expect(result).toEqual({ status: 'notEditable', sent: true });
+			expect(store.notEditable.node).toBe(true);
+		});
+	});
+
+	describe('open', () => {
+		it('keeps what it holds when the same project opens again', async () => {
+			const store = openStore();
+			await store.load(['node']);
+
+			store.open('project-1');
+
+			expect(store.policies.node?.version).toBe(1);
+			expect(store.typeAccess.node).not.toBeNull();
+		});
+
+		it('drops what it held of the last project when another one opens', async () => {
+			const store = openStore();
+			await store.load(['node', 'credential']);
+
+			store.open('project-2');
+
+			expect(store.policies.node).toBeNull();
+			expect(store.typeAccess.node).toBeNull();
+			expect(store.loadStates.node).toBe('idle');
+			expect(store.followsInstance).toBe(false);
+		});
+
+		it('does not take the answer of a read of the last project', async () => {
+			const lateRead = createDeferredPromise<InstancePolicy<'node'>>();
+			mocks.fetchProjectPolicy.mockReturnValueOnce(lateRead.promise);
+			const store = openStore();
+			const load = store.load(['node']);
+
+			store.open('project-2');
+			lateRead.resolve(policy(9));
+			await load;
+
+			expect(store.policies.node).toBeNull();
+			expect(store.typeAccess.node).toBeNull();
+			expect(mocks.fetchProjectAccess).not.toHaveBeenCalledWith(
+				expect.anything(),
+				'node',
+				'project-1',
+			);
+		});
+
+		it('does not apply a save of the last project to the new one', async () => {
+			const lateSave = createDeferredPromise<InstancePolicy<'node'> & { warnings: never[] }>();
+			mocks.setProjectTypeAccess.mockReturnValueOnce(lateSave.promise);
+			const store = openStore();
+			await store.load(['node']);
+			const save = store.setAccess('node', DENY_SLACK_CHANGE);
+			await vi.waitFor(() => expect(mocks.setProjectTypeAccess).toHaveBeenCalled());
+
+			store.open('project-2');
+			lateSave.resolve({ ...policy(2, [DENY_SLACK]), warnings: [] });
+			const result = await save;
+
+			expect(result.status).toBe('dropped');
+			expect(store.policies.node).toBeNull();
+		});
+
+		it('does not report a failed save of the last project to the new one', async () => {
+			const lateSave = createDeferredPromise<InstancePolicy<'node'> & { warnings: never[] }>();
+			mocks.setProjectTypeAccess.mockReturnValueOnce(lateSave.promise);
+			const store = openStore();
+			await store.load(['node']);
+			const save = store.setAccess('node', DENY_SLACK_CHANGE);
+			await vi.waitFor(() => expect(mocks.setProjectTypeAccess).toHaveBeenCalled());
+
+			store.open('project-2');
+			lateSave.reject(new Error('offline'));
+
+			expect((await save).status).toBe('dropped');
+		});
+	});
+});

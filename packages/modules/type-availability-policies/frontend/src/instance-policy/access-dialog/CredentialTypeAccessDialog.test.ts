@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import CredentialTypeAccessDialog from './CredentialTypeAccessDialog.vue';
 import { useInstancePolicyStore } from '../instance-policy.store';
-import { useRestrictReviewStore } from '../restrict-review/restrict-review.store';
+import { useRestrictReviewStore } from '../../policy-access/restrict-review/restrict-review.store';
 
 const mocks = vi.hoisted(() => ({
 	fetchInstancePolicy: vi.fn(),

@@ -47,6 +47,31 @@ function nodeType(overrides: Partial<INodeTypeDescription> = {}): INodeType {
 	return { description, supplyData: undefined } as INodeType;
 }
 
+function slackTypeWithAuthentication(): INodeType {
+	return nodeType({
+		credentials: [
+			{
+				name: 'slackApi',
+				displayName: 'Slack API',
+				required: true,
+				displayOptions: { show: { authentication: ['accessToken'] } },
+			},
+		],
+		properties: [
+			{
+				displayName: 'Authentication',
+				name: 'authentication',
+				type: 'options',
+				options: [
+					{ name: 'Access Token', value: 'accessToken' },
+					{ name: 'OAuth2', value: 'oAuth2' },
+				],
+				default: 'accessToken',
+			},
+		],
+	});
+}
+
 function slackNode(overrides: Partial<McpServerNodeTool> = {}): McpServerNodeTool {
 	return {
 		name: 'Post to team',
@@ -207,6 +232,33 @@ describe('NodeToolAdapter.check', () => {
 		await expect(adapter.unavailableReason(PROJECT_ID, slackNode())).resolves.toBe(
 			'credential_unavailable',
 		);
+		await expect(adapter.run(PROJECT_ID, slackNode(), {}, { waitMs: 0 })).resolves.toEqual({
+			status: 'refused',
+			reason: 'credential_unavailable',
+		});
+	});
+
+	it('saves an empty credential slot that the node needs as broken, and accepts one that it hides', async () => {
+		const { adapter } = setup(slackTypeWithAuthentication());
+		const emptySlotNode = slackNode({ credentials: {} });
+
+		await expect(adapter.check(USER, PROJECT_ID, emptySlotNode)).resolves.toMatchObject({
+			ok: true,
+		});
+		await expect(adapter.unavailableReason(PROJECT_ID, emptySlotNode)).resolves.toBe(
+			'credential_unavailable',
+		);
+		await expect(adapter.run(PROJECT_ID, emptySlotNode, {}, { waitMs: 0 })).resolves.toEqual({
+			status: 'refused',
+			reason: 'credential_unavailable',
+		});
+
+		const oauthNode = slackNode({
+			nodeParameters: { authentication: 'oAuth2', toolDescription: 'Posts to the team channel.' },
+			credentials: {},
+		});
+		await expect(adapter.check(USER, PROJECT_ID, oauthNode)).resolves.toMatchObject({ ok: true });
+		await expect(adapter.unavailableReason(PROJECT_ID, oauthNode)).resolves.toBeNull();
 	});
 
 	it('refuses a node type that the policy of the instance restricts', async () => {

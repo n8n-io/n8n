@@ -81,6 +81,7 @@ defineExpose<SlotNodeToolSettingsInstance>({
 			surface="tool"
 			:type-name="restrictedTypeName"
 			:restriction="restriction"
+			telemetry-source="mcp_server_tool_config"
 		/>
 		<AgentToolConfigNodeContent
 			ref="contentRef"

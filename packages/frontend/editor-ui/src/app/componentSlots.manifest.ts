@@ -95,4 +95,16 @@ export const registerComponentSlots = () => {
 			async () => await import('@/features/shared/toolConfig/NodeToolSettingsSlot.vue'),
 		),
 	);
+
+	componentRegistry.register(
+		'parameter-input-list',
+		defineAsyncComponent(
+			async () => await import('@/features/ndv/parameters/components/ParameterInputList.vue'),
+		),
+	);
+
+	componentRegistry.register(
+		'save-button',
+		defineAsyncComponent(async () => await import('@/app/components/SaveButton.vue')),
+	);
 };

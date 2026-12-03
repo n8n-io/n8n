@@ -1,19 +1,18 @@
 import { Container } from '@n8n/di';
 
-import { KnowledgeChangeListenerProxy } from '@/modules/knowledge/knowledge-change-listener-proxy';
 import { KnowledgeSandboxProviderProxy } from '@/modules/knowledge/knowledge-sandbox-provider-proxy';
 
-import { AgentKnowledgeChangeListener } from './knowledge-change-listener.adapter';
+import { AgentKnowledgeChangeListener } from './knowledge-change.listener';
 import { AgentKnowledgeSandboxProvider } from './knowledge-sandbox-provider.adapter';
 
 /**
- * Hands the knowledge module what it needs from this module, so that it never imports
- * it: the sandbox its mirror runs in, and what to do after a change to the knowledge
- * of an agent.
+ * Connects this module to the knowledge module, so that the knowledge module never
+ * imports it: hands it the sandbox its mirror runs in, and listens to the changes
+ * it reports.
  */
 export function registerKnowledgeAdapters(): void {
 	Container.get(KnowledgeSandboxProviderProxy).register(
 		Container.get(AgentKnowledgeSandboxProvider),
 	);
-	Container.get(KnowledgeChangeListenerProxy).register(Container.get(AgentKnowledgeChangeListener));
+	Container.get(AgentKnowledgeChangeListener).init();
 }

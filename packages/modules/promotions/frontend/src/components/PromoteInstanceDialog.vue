@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { PromotePackageResultDto, PromotionProviderType } from '@n8n/api-types';
+import type { PromotedResult, PromotionPromoteCheck, PromotionProviderType } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nButton,
@@ -8,17 +8,19 @@ import {
 	N8nDialogFooter,
 	N8nDialogHeader,
 	N8nDialogTitle,
+	N8nIcon,
 	N8nLink,
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { computed, nextTick, ref, useTemplateRef } from 'vue';
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 
 import { usePromotionRequireApproval } from '../composables/usePromotionRequireApproval';
 import { httpUrl, warningSegments } from '../promotionResult';
-import { promotePackage } from '../promotionsSettings.api';
+import { fetchPromoteCheck, promotePackage } from '../promotionsSettings.api';
 import PromotionCommitMessageField from './PromotionCommitMessageField.vue';
+import PromotionMissingDependencyList from './PromotionMissingDependencyList.vue';
 
 const props = defineProps<{
 	open: boolean;
@@ -40,8 +42,33 @@ const { isAlwaysRequired } = usePromotionRequireApproval();
 
 const commitMessage = ref('');
 const isSubmitting = ref(false);
-const result = ref<PromotePackageResultDto | null>(null);
+const result = ref<PromotedResult | null>(null);
 const messageField = useTemplateRef('messageField');
+
+// The instance Promote has no preview, so the dialog reads what the Promote leaves out.
+const check = ref<PromotionPromoteCheck | null>(null);
+// The check can take seconds on a large instance. It does not stop the user from promoting.
+const isChecking = ref(false);
+watch(
+	() => props.open,
+	async (open) => {
+		if (!open) return;
+		isChecking.value = true;
+		try {
+			check.value = await fetchPromoteCheck(rootStore.publicApiContext, props.environmentId);
+		} catch {
+			// The list only informs. Without it, the dialog shows as it does when nothing is missing.
+			check.value = null;
+		} finally {
+			isChecking.value = false;
+		}
+	},
+	{ immediate: true },
+);
+const leftOut = computed(() => [
+	...(check.value?.missingDependencies ?? []),
+	...(check.value?.warnings ?? []),
+]);
 
 const dialogTitle = computed(() =>
 	i18n.baseText(
@@ -112,11 +139,21 @@ async function submit() {
 	const message = commitMessage.value.trim();
 	isSubmitting.value = true;
 	try {
-		result.value = await promotePackage(
+		const answer = await promotePackage(
 			rootStore.publicApiContext,
 			props.environmentId,
 			message ? { commitMessage: message } : {},
 		);
+		if (answer.status === 'promoted') {
+			result.value = answer;
+			return;
+		}
+		// The server pushed nothing. This dialog cannot confirm the missing dependencies yet.
+		toast.showMessage({
+			title: i18n.baseText('settings.promotions.promote.toast.error'),
+			message: i18n.baseText('promotions.preview.error.explained'),
+			type: 'error',
+		});
 	} catch (error) {
 		toast.showError(error, i18n.baseText('settings.promotions.promote.toast.error'));
 	} finally {
@@ -144,6 +181,22 @@ async function submit() {
 			<N8nDialogBody>
 				<form id="promote-instance-form" :class="$style.body" @submit.prevent="submit">
 					<N8nText color="text-base">{{ bodyText }}</N8nText>
+
+					<!-- The region is in the page before the list, so a list that arrives later is announced. -->
+					<div v-if="isChecking || leftOut.length > 0" role="status">
+						<div v-if="isChecking" :class="$style.checking" data-test-id="promote-check-loading">
+							<N8nIcon icon="loader-circle" size="small" color="text-light" spin />
+							<N8nText size="small" color="text-light">
+								{{ i18n.baseText('settings.promotions.promote.dialog.missing.checking') }}
+							</N8nText>
+						</div>
+						<div v-else :class="$style.missing" data-test-id="promote-missing-dependencies">
+							<N8nText color="text-base">
+								{{ i18n.baseText('settings.promotions.promote.dialog.missing.description') }}
+							</N8nText>
+							<PromotionMissingDependencyList :dependencies="leftOut" show-status />
+						</div>
+					</div>
 
 					<PromotionCommitMessageField
 						ref="messageField"
@@ -220,5 +273,17 @@ async function submit() {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--md);
+}
+
+.checking {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--2xs);
+}
+
+.missing {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--xs);
 }
 </style>

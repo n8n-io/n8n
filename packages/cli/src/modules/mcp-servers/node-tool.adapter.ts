@@ -29,6 +29,7 @@ import {
 	type INodeCredentialsDetails,
 	type INodeParameters,
 	type INodeType,
+	validateNodeCredentials,
 } from 'n8n-workflow';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -77,6 +78,24 @@ function storedCredentials(node: McpServerNodeTool): Array<[slot: string, id: st
 		([slot, credential]): Array<[string, string]> =>
 			credential.id && !isGatewayManaged(credential) ? [[slot, credential.id]] : [],
 	);
+}
+
+function withDefaults(inode: INode, nodeType: INodeType): INodeParameters {
+	return (
+		NodeHelpers.getNodeParameters(
+			nodeType.description.properties,
+			inode.parameters,
+			true,
+			false,
+			inode,
+			nodeType.description,
+		) ?? inode.parameters
+	);
+}
+
+function lacksRequiredCredential(inode: INode, nodeType: INodeType): boolean {
+	const node = { ...inode, parameters: withDefaults(inode, nodeType) };
+	return validateNodeCredentials(node, nodeType).length > 0;
 }
 
 function declaredInput(schema: WorkflowToolInputSchema, input: IDataObject): CallInput {
@@ -209,7 +228,9 @@ export class NodeToolAdapter extends NodeToolPort {
 			this.missingProjectCredential(projectId, node),
 			this.policyViolation(projectId, inode),
 		]);
-		if (missingCredential) return 'credential_unavailable';
+		if (missingCredential || lacksRequiredCredential(inode, prepared.type)) {
+			return 'credential_unavailable';
+		}
 		return violation ? 'node_unavailable' : null;
 	}
 
@@ -242,6 +263,15 @@ export class NodeToolAdapter extends NodeToolPort {
 	): Promise<NodeToolRunResult> {
 		const prepared = await this.prepare(node);
 		if (!prepared.ok) return { status: 'refused', reason: 'node_unavailable' };
+		if (
+			lacksRequiredCredential(
+				this.toNode(node, prepared.name, prepared.parameters),
+				prepared.type,
+			) ||
+			(await this.missingProjectCredential(projectId, node))
+		) {
+			return { status: 'refused', reason: 'credential_unavailable' };
+		}
 		const callInput = await this.callInput(projectId, node, prepared, input);
 		if (!callInput.ok) return { status: 'invalid_input', message: callInput.message };
 
@@ -424,15 +454,7 @@ export class NodeToolAdapter extends NodeToolPort {
 		if (managed.length === 0) return null;
 		const availability = await this.aiGateway.isAvailable();
 		if (!availability.available) return 'Gateway credits are not available on this instance.';
-		const resolvedParameters =
-			NodeHelpers.getNodeParameters(
-				nodeType.description.properties,
-				inode.parameters,
-				true,
-				false,
-				inode,
-				nodeType.description,
-			) ?? inode.parameters;
+		const resolvedParameters = withDefaults(inode, nodeType);
 		for (const [credentialType] of managed) {
 			const eligibility = checkAiGatewayEligibility(
 				inode,

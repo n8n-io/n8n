@@ -138,8 +138,8 @@ describe('McpServerConnectionsTab', () => {
 		expect(emitted('changed')).toHaveLength(1);
 	});
 
-	it('shows the empty state with "Share" and no "Copy server URL" when no one connected', async () => {
-		render({ connections: [], blocks: [] });
+	it('shows the empty state with "Connect" and "Share" and no "Copy server URL" when no one connected', async () => {
+		const { emitted } = render({ connections: [], blocks: [] });
 
 		expect(screen.getByText('No one has connected yet')).toBeInTheDocument();
 		expect(screen.queryByText('Copy server URL')).not.toBeInTheDocument();
@@ -147,6 +147,11 @@ describe('McpServerConnectionsTab', () => {
 		expect(share).toHaveTextContent('Share');
 		await userEvent.click(share);
 		expect(copy).toHaveBeenCalledWith(expect.stringMatching(/\/mcp-share\/support-desk$/));
+
+		const connect = screen.getByTestId('mcp-server-connections-connect');
+		expect(connect).toHaveTextContent('Connect');
+		await userEvent.click(connect);
+		expect(emitted('connect')).toHaveLength(1);
 	});
 
 	it('turns off "Share" in the empty state while the server has no tool and explains why accessibly', async () => {
@@ -162,6 +167,16 @@ describe('McpServerConnectionsTab', () => {
 		expect(share).toHaveFocus();
 		await userEvent.click(share);
 		expect(copy).not.toHaveBeenCalled();
+	});
+
+	it('turns off "Connect" in the empty state while the server has no tool', async () => {
+		const { emitted } = render({ connections: [], blocks: [] }, false, false);
+
+		const connect = screen.getByTestId('mcp-server-connections-connect');
+		expect(connect).toHaveAttribute('aria-disabled', 'true');
+		expect(connect).toHaveAccessibleDescription('Add a tool first');
+		await userEvent.click(connect);
+		expect(emitted('connect')).toBeUndefined();
 	});
 
 	it('blocks a person after the confirmation', async () => {

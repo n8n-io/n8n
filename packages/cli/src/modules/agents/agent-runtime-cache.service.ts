@@ -1,7 +1,7 @@
 import type { Agent as RuntimeAgent } from '@n8n/agents';
 import { Logger } from '@n8n/backend-common';
 import { Time } from '@n8n/constants';
-import type { User } from '@n8n/db';
+import type { OperationContext, User } from '@n8n/db';
 import { OnPubSubEvent, type PubSubCommandMap } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { UserError } from '@n8n/errors';
@@ -48,12 +48,22 @@ export interface GetRuntimeParams {
 	allowBackgroundTasks?: boolean;
 	attributionUserId?: string;
 	/**
+	 * The `ctx` of the run that asks for the runtime. It builds the provider and
+	 * the MCP client of a new runtime. It is not part of the cache key, so a
+	 * cached runtime keeps the `ctx` of its first build. A run passes its own
+	 * `ctx` to the tools in the run options.
+	 */
+	ctx?: OperationContext;
+	/**
 	 * Build for the in-app preview chat, which gets an extra instruction saying
 	 * the agent cannot change its own setup. It makes the runtime unusable for
 	 * every other surface, so it is part of the cache key.
 	 */
 	previewChat?: boolean;
-	/** A test run. The runtime is cached for this session only. */
+	/**
+	 * A test run. The session is part of the cache key, so no other run reuses its runtime.
+	 * Nothing evicts the runtime when the session ends: it stays until the idle TTL expires.
+	 */
 	simulation?: SimulationSession;
 }
 
@@ -332,6 +342,7 @@ export class AgentRuntimeCacheService {
 			previewChat,
 			attributionUserId,
 			simulation,
+			ctx,
 		} = params;
 
 		const agentEntity = await getAgentOrThrow(
@@ -359,6 +370,7 @@ export class AgentRuntimeCacheService {
 			projectId,
 			user,
 			agentId,
+			ctx,
 		);
 		const reconstruction = this.agentRuntimeReconstructionService.reconstructFromAgentEntity(
 			runSource,
@@ -369,7 +381,7 @@ export class AgentRuntimeCacheService {
 			simulation?.instrumentation(),
 			usePublishedVersion ? 'integrated' : 'manual',
 			sandboxPrincipalHash,
-			{ previewChat, allowBackgroundTasks, attributionUserId, goalBasedFlags },
+			{ previewChat, allowBackgroundTasks, attributionUserId, goalBasedFlags, ctx },
 		);
 		const {
 			agent: agentInstance,

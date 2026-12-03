@@ -18,8 +18,8 @@ import CredentialTypesTab from './CredentialTypesTab.vue';
 import CredentialTypeAccessDialog from './access-dialog/CredentialTypeAccessDialog.vue';
 import NodeTypeAccessDialog from './access-dialog/NodeTypeAccessDialog.vue';
 import NodeTypesTab from './NodeTypesTab.vue';
-import RestrictReviewDialog from './restrict-review/RestrictReviewDialog.vue';
-import { useRestrictReviewStore } from './restrict-review/restrict-review.store';
+import RestrictReviewDialog from '../policy-access/restrict-review/RestrictReviewDialog.vue';
+import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
 import { useInstancePolicy } from './useInstancePolicy';
 import { usePolicyAdminAccess } from '../composables/usePolicyAdminAccess';
 import {
@@ -189,6 +189,7 @@ onMounted(() => {
 <template>
 	<N8nSettingsLayout
 		show-back
+		full-width
 		:back-label="back.label"
 		:class="$style.layout"
 		data-test-id="instance-policy-view"
@@ -235,21 +236,15 @@ onMounted(() => {
 			@update:open="closeDetails"
 			@close-auto-focus="onDialogCloseAutoFocus"
 		/>
-		<RestrictReviewDialog :stacked="!!details" />
+		<RestrictReviewDialog scope="instance" :stacked="!!details" />
 	</N8nSettingsLayout>
 </template>
 
 <style lang="scss" module>
 @use '../settings-subpage';
 
-/* Doubled to win over the layout's own rules: the policy table needs the full page width, and the
-   design keeps the tabs close to the header. */
 .layout.layout {
-	--settings-content--max-width: none;
-
-	:global(header) + * {
-		margin-block-start: var(--spacing--lg);
-	}
+	@include settings-subpage.full-width;
 }
 
 .layout {
