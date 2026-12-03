@@ -22,7 +22,7 @@ const serviceAccountComment =
  * incoming CASCADE FKs (codes, tokens, consents), and the DSL recreates the
  * table on SQLite. The column is nullable, so SQLite adds it in place.
  */
-export class AddServiceAccountOwnerToOAuthClients1796219697237 implements ReversibleMigration {
+export class AddServiceAccountOwnerToOAuthClients1796301655356 implements ReversibleMigration {
 	async up({
 		escape,
 		runQuery,

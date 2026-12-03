@@ -10,7 +10,7 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { v7 as uuidv7 } from 'uuid';
 
-const MIGRATION_NAME = 'AddServiceAccountOwnerToOAuthClients1796219697237';
+const MIGRATION_NAME = 'AddServiceAccountOwnerToOAuthClients1796301655356';
 
 type ClientRow = Record<string, unknown> & { id: string };
 

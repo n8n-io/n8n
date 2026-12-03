@@ -20,7 +20,7 @@ const tableName = 'oauth_client_credential';
  * The secrets that n8n itself presents as a service account are in
  * `service_account_client_credential`.
  */
-export class CreateOAuthClientCredentialTable1796219697887 implements ReversibleMigration {
+export class CreateOAuthClientCredentialTable1796301656006 implements ReversibleMigration {
 	async up({ schemaBuilder: { createTable, column }, tablePrefix }: MigrationContext) {
 		await createTable(tableName)
 			.withColumns(

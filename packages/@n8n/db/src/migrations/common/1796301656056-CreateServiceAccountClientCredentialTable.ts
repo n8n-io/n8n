@@ -15,7 +15,7 @@ const tableName = 'service_account_client_credential';
  * no CHECK constraint on purpose: a new type, for example a key-based one,
  * must fit without a change of the schema. The application validates it.
  */
-export class CreateServiceAccountClientCredentialTable1796219698000 implements ReversibleMigration {
+export class CreateServiceAccountClientCredentialTable1796301656056 implements ReversibleMigration {
 	async up({ schemaBuilder: { createTable, column }, tablePrefix }: MigrationContext) {
 		await createTable(tableName)
 			.withColumns(
