@@ -682,6 +682,7 @@ describe('toJsonReport', () => {
 			findings: [],
 			warnings: [],
 			skippedChecks: [],
+			source: null,
 		});
 		expect(
 			toJsonReport({
@@ -691,6 +692,10 @@ describe('toJsonReport', () => {
 				skippedChecks: ['provenance', 'source'],
 			}),
 		).toMatchObject({ status: 'passed', skippedChecks: ['provenance', 'source'] });
+		const source = { owner: 'acme', repo: 'n8n-nodes-foo', gitCommit: 'a'.repeat(40) };
+		expect(
+			toJsonReport({ packageName: 'n8n-nodes-foo', version: '1.0.0', passed: true, source }),
+		).toMatchObject({ status: 'passed', source });
 		expect(
 			toJsonReport({
 				packageName: 'n8n-nodes-foo',

@@ -32,6 +32,7 @@ export const packagedModules: PackagedModules = {
 		const { McpServerAdapters } = await import('@n8n/backend-module-mcp-servers');
 		const { WorkflowToolAdapter } = await import('./mcp-servers/workflow-tool.adapter.js');
 		const { AgentToolAdapter } = await import('./mcp-servers/agent-tool.adapter.js');
+		const { NodeToolAdapter } = await import('./mcp-servers/node-tool.adapter.js');
 		const { TextDraftAdapter } = await import('./mcp-servers/text-draft.adapter.js');
 		const { OAuthClientNameAdapter } = await import('./mcp-servers/oauth-client-name.adapter.js');
 		const { RefreshTokenAdapter } = await import('./mcp-servers/refresh-token.adapter.js');
@@ -39,6 +40,7 @@ export const packagedModules: PackagedModules = {
 			resolve: () => ({
 				workflows: Container.get(WorkflowToolAdapter),
 				agents: Container.get(AgentToolAdapter),
+				nodes: Container.get(NodeToolAdapter),
 				textDrafts: Container.get(TextDraftAdapter),
 				clients: Container.get(OAuthClientNameAdapter),
 				refreshTokens: Container.get(RefreshTokenAdapter),

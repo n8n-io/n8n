@@ -55,6 +55,7 @@ function setup(existing: McpServerTool[] = []) {
 		events,
 		mock<Logger>(),
 		agents,
+		mockMcpServerPorts().nodes,
 	);
 	return { service, tools, agents, textDrafts, events };
 }

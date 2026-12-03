@@ -1,100 +1,39 @@
+import type { InstanceAiRichMessagesResponse } from '@n8n/api-types';
 import { nanoid } from 'nanoid';
 import { randomUUID } from 'node:crypto';
-import type { InstanceAiRichMessagesResponse } from '@n8n/api-types';
 
 import { setContextModuleSettings } from '../../../config/intercepts';
 import { expect, test } from '../../../fixtures/base';
-import type { ApiHelpers } from '../../../services/api-helper';
+import {
+	AGENT_BUILDER_CHAT_MODES_STORAGE,
+	INSTANCE_AI_CHAT_MODES_SETTINGS,
+	createRunnableAgent,
+} from './agent-builder-chat-modes-helpers';
 
 test.use({
 	capability: {
-		env: { N8N_ENABLED_MODULES: 'agents,instance-ai', TEST_ISOLATION: 'agent-builder-chat-modes' },
+		env: {
+			N8N_ENABLED_MODULES: 'agents,instance-ai',
+			TEST_ISOLATION: 'agent-builder-chat-modes-interactions',
+		},
 	},
 });
 
 test.beforeEach(async ({ setupRequirements }) => {
 	await setupRequirements({
-		storage: {
-			N8N_EXPERIMENT_OVERRIDES: JSON.stringify({
-				'133_agent_builder_experiment_cohort': 'test-toggle',
-				'135_agent_builder_test_toggle': 'toggle-wide',
-			}),
-		},
+		storage: AGENT_BUILDER_CHAT_MODES_STORAGE,
 	});
 });
 
-async function createRunnableAgent(api: ApiHelpers) {
-	const project = await api.projects.getMyPersonalProject();
-	const name = `Chat modes ${nanoid(6)}`;
-	const credential = await api.credentials.createCredential({
-		name,
-		type: 'anthropicApi',
-		data: { apiKey: 'chat-modes-test-key' },
-	});
-	const agent = await api.agents.create(project.id, {
-		name,
-		model: 'anthropic/claude-sonnet-4-5',
-		credential: credential.id,
-		instructions: 'Help answer questions about the project.',
-	});
-	return { project, agent, name };
-}
-
 test.describe(
-	'Agent builder chat modes',
+	'Agent builder chat modes interactions',
 	{ annotation: [{ type: 'owner', description: 'Agent' }] },
 	() => {
-		for (const [cohort, width, toggle, wide, inline] of [
-			['outside', 'wide', 'toggle-wide', false, false],
-			['chat-width', 'control', 'toggle-wide', false, false],
-			['chat-width', 'wide', 'toggle-wide', true, false],
-			['test-toggle', 'wide', 'control', false, false],
-			['test-toggle', 'wide', 'toggle-current', false, true],
-			['test-toggle', 'wide', 'toggle-wide', true, true],
-		] as const) {
-			test(`applies ${cohort} / ${width} / ${toggle} in the Agents UI`, async ({ n8n, api }) => {
-				setContextModuleSettings(n8n.page.context(), {
-					'instance-ai': { enabled: true, setupCompleted: true, workflowBuilderAvailable: true },
-				});
-				const { project, agent, name } = await createRunnableAgent(api);
-				await n8n.page.setViewportSize({ width: 1920, height: 1080 });
-				await n8n.start.fromHome();
-				const builder = n8n.agentBuilder;
-				await builder.goto(project.id, agent.id);
-				await expect(builder.getComposer('build')).toBeVisible();
-				await builder.setExperiment(cohort, width, toggle);
-				await builder.openAssistantIfClosed();
-				await expect
-					.poll(async () => await builder.getConfigurationWidthRatio())
-					.toBeCloseTo(wide ? 0.35 : 0.7, 2);
-				await expect(builder.getModeButton('test')).toHaveCount(inline ? 1 : 0);
-				await (inline ? builder.getModeButton('test') : builder.getHeaderTestButton()).click();
-				await expect(builder.getComposer('test')).toBeVisible();
-				await expect(builder.getComposer('build')).toBeVisible({ visible: !inline });
-				await (inline ? builder.getModeButton('build') : builder.getHeaderTestButton()).click();
-
-				const threadId = randomUUID();
-				await api.instanceAi.createAgentArtifactThread({
-					threadId,
-					projectId: project.id,
-					agentId: agent.id,
-					name,
-				});
-				await n8n.instanceAi.gotoThread(threadId);
-				await expect(n8n.instanceAi.getComposer()).toBeVisible();
-				await expect(builder.getModeButton('test')).toHaveCount(0);
-				await builder.getHeaderTestButton().click();
-				await expect(builder.getComposer('test')).toBeVisible();
-				await expect(n8n.instanceAi.getComposer()).toBeVisible();
-			});
-		}
 		test('disables legacy Test buttons while the embedded Assistant is working', async ({
 			n8n,
 			api,
 		}) => {
-			setContextModuleSettings(n8n.page.context(), {
-				'instance-ai': { enabled: true, setupCompleted: true, workflowBuilderAvailable: true },
-			});
+			setContextModuleSettings(n8n.page.context(), INSTANCE_AI_CHAT_MODES_SETTINGS);
 			const { project, agent } = await createRunnableAgent(api);
 			await n8n.page.setViewportSize({ width: 1920, height: 1080 });
 			await n8n.start.fromHome();
@@ -146,13 +85,12 @@ test.describe(
 			await builder.getHeaderTestButton().click();
 			await expect(builder.getComposer('test')).toBeVisible();
 		});
+
 		test('switches to Test from Assistant preview links without page navigation', async ({
 			n8n,
 			api,
 		}) => {
-			setContextModuleSettings(n8n.page.context(), {
-				'instance-ai': { enabled: true, setupCompleted: true, workflowBuilderAvailable: true },
-			});
+			setContextModuleSettings(n8n.page.context(), INSTANCE_AI_CHAT_MODES_SETTINGS);
 			const { project, agent, name } = await createRunnableAgent(api);
 			const threadId = randomUUID();
 			await api.instanceAi.createAgentArtifactThread({
@@ -204,10 +142,9 @@ test.describe(
 				await expect(composer).toHaveValue('Keep my Build draft');
 			}
 		});
+
 		test('returns from Test links to Build without replacing a draft', async ({ n8n, api }) => {
-			setContextModuleSettings(n8n.page.context(), {
-				'instance-ai': { enabled: true, setupCompleted: true, workflowBuilderAvailable: true },
-			});
+			setContextModuleSettings(n8n.page.context(), INSTANCE_AI_CHAT_MODES_SETTINGS);
 			const { project, agent, name } = await createRunnableAgent(api);
 			const threadId = randomUUID();
 			await api.instanceAi.createAgentArtifactThread({
@@ -306,11 +243,10 @@ test.describe(
 			expect(documentRequests).toBe(0);
 			expect(assistantRequests).toBe(0);
 		});
+
 		test('preserves both drafts and fits desktop and mobile layouts', async ({ n8n, api }) => {
 			// This checks layout and draft routing. It does not send model requests.
-			setContextModuleSettings(n8n.page.context(), {
-				'instance-ai': { enabled: true, setupCompleted: true, workflowBuilderAvailable: true },
-			});
+			setContextModuleSettings(n8n.page.context(), INSTANCE_AI_CHAT_MODES_SETTINGS);
 			const { project, agent } = await createRunnableAgent(api);
 			await n8n.page.setViewportSize({ width: 1440, height: 900 });
 			await n8n.start.fromHome();
@@ -459,9 +395,7 @@ test.describe(
 			n8n,
 			api,
 		}) => {
-			setContextModuleSettings(n8n.page.context(), {
-				'instance-ai': { enabled: true, setupCompleted: true, workflowBuilderAvailable: true },
-			});
+			setContextModuleSettings(n8n.page.context(), INSTANCE_AI_CHAT_MODES_SETTINGS);
 			const project = await api.projects.getMyPersonalProject();
 			const name = `Agent setup ${nanoid(6)}`;
 			const agent = await api.agents.create(project.id, name);

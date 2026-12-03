@@ -78,11 +78,9 @@ export const useProjectPolicyStore = defineStore(PROJECT_POLICY_STORE_ID, () => 
 	});
 	const usage = shallowRef<ReturnType<typeof makeUsage> | null>(null);
 
-	/** Reads the usage counts of the open project for the given kinds. */
-	async function loadUsage(kinds: readonly RestrictedTypeKind[]): Promise<void> {
-		const held = usage.value;
-		if (!held) return;
-		await Promise.all(kinds.map(async (kind) => await held[kind].load()));
+	/** Reads the usage counts of the open project for one kind. */
+	async function loadUsage(kind: RestrictedTypeKind): Promise<void> {
+		await usage.value?.[kind].load();
 	}
 
 	/** `null` until the counts load, or when they do not load. */

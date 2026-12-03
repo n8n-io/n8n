@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { TypeUsage } from '@n8n/api-types';
+import type { NodeTypeAvailabilityScope, TypeUsage } from '@n8n/api-types';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { N8nAlertDialog, N8nText } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
@@ -10,7 +10,9 @@ import { useRestrictReviewStore } from './restrict-review.store';
 import type { RestrictedTypeKind } from '../../type-availability-policies.constants';
 import { TELEMETRY_POLICY_KIND } from '../../type-availability-policies.telemetry';
 
-const { stacked = false } = defineProps<{
+const { scope, stacked = false } = defineProps<{
+	/** Whose counts the review shows: of the instance, or of the open project only. */
+	scope: NodeTypeAvailabilityScope;
 	/** The review opens above an access dialog. */
 	stacked?: boolean;
 }>();
@@ -19,26 +21,41 @@ const i18n = useI18n();
 const telemetry = useTelemetry();
 const review = useRestrictReviewStore();
 
-const DESCRIPTION_KEY: Record<RestrictedTypeKind, { known: BaseTextKey; unknown: BaseTextKey }> = {
-	node: {
-		known: 'typeAvailabilityPolicies.restrictReview.description.node',
-		unknown: 'typeAvailabilityPolicies.restrictReview.descriptionUsageUnknown.node',
+type DescriptionKeys = { known: BaseTextKey; unknown: BaseTextKey; bulk: BaseTextKey };
+
+const DESCRIPTION_KEY: Record<
+	NodeTypeAvailabilityScope,
+	Record<RestrictedTypeKind, DescriptionKeys>
+> = {
+	instance: {
+		node: {
+			known: 'typeAvailabilityPolicies.restrictReview.description.node',
+			unknown: 'typeAvailabilityPolicies.restrictReview.descriptionUsageUnknown.node',
+			bulk: 'typeAvailabilityPolicies.restrictReview.bulk.description.node',
+		},
+		credential: {
+			known: 'typeAvailabilityPolicies.restrictReview.description.credential',
+			unknown: 'typeAvailabilityPolicies.restrictReview.descriptionUsageUnknown.credential',
+			bulk: 'typeAvailabilityPolicies.restrictReview.bulk.description.credential',
+		},
 	},
-	credential: {
-		known: 'typeAvailabilityPolicies.restrictReview.description.credential',
-		unknown: 'typeAvailabilityPolicies.restrictReview.descriptionUsageUnknown.credential',
+	project: {
+		node: {
+			known: 'typeAvailabilityPolicies.restrictReview.project.description.node',
+			unknown: 'typeAvailabilityPolicies.restrictReview.project.descriptionUsageUnknown.node',
+			bulk: 'typeAvailabilityPolicies.restrictReview.project.bulk.description.node',
+		},
+		credential: {
+			known: 'typeAvailabilityPolicies.restrictReview.project.description.credential',
+			unknown: 'typeAvailabilityPolicies.restrictReview.project.descriptionUsageUnknown.credential',
+			bulk: 'typeAvailabilityPolicies.restrictReview.project.bulk.description.credential',
+		},
 	},
 };
 
-const BULK_KEY: Record<RestrictedTypeKind, { title: BaseTextKey; description: BaseTextKey }> = {
-	node: {
-		title: 'typeAvailabilityPolicies.restrictReview.bulk.title.node',
-		description: 'typeAvailabilityPolicies.restrictReview.bulk.description.node',
-	},
-	credential: {
-		title: 'typeAvailabilityPolicies.restrictReview.bulk.title.credential',
-		description: 'typeAvailabilityPolicies.restrictReview.bulk.description.credential',
-	},
+const BULK_TITLE_KEY: Record<RestrictedTypeKind, BaseTextKey> = {
+	node: 'typeAvailabilityPolicies.restrictReview.bulk.title.node',
+	credential: 'typeAvailabilityPolicies.restrictReview.bulk.title.credential',
 };
 
 const usesText = (usage: TypeUsage) =>
@@ -69,11 +86,11 @@ const content = computed(() => {
 		const used = bulk.items.filter(({ usage }) => usage !== null).length;
 		return {
 			bulk: true,
-			title: i18n.baseText(BULK_KEY[bulk.kind].title, {
+			title: i18n.baseText(BULK_TITLE_KEY[bulk.kind], {
 				adjustToNumber: bulk.total,
 				interpolate: { count: String(bulk.total) },
 			}),
-			description: i18n.baseText(BULK_KEY[bulk.kind].description, {
+			description: i18n.baseText(DESCRIPTION_KEY[scope][bulk.kind].bulk, {
 				adjustToNumber: used,
 				interpolate: { affected: String(used), total: String(bulk.total) },
 			}),
@@ -100,7 +117,9 @@ const content = computed(() => {
 		title: i18n.baseText('typeAvailabilityPolicies.restrictReview.title', {
 			interpolate: { name: single.label },
 		}),
-		description: i18n.baseText(DESCRIPTION_KEY[single.kind][single.usage ? 'known' : 'unknown']),
+		description: i18n.baseText(
+			DESCRIPTION_KEY[scope][single.kind][single.usage ? 'known' : 'unknown'],
+		),
 		lines: single.usage ? [usesText(single.usage), activeText(single.usage)] : [],
 		actionLabel: i18n.baseText('typeAvailabilityPolicies.restrictReview.confirm'),
 	};
@@ -113,6 +132,7 @@ function answer(confirmed: boolean) {
 	if (request) {
 		telemetry.track(TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_REVIEWED_TYPE_RESTRICTION, {
 			kind: TELEMETRY_POLICY_KIND[request.kind],
+			scope,
 			type_name: request.name,
 			decision: confirmed ? 'confirm' : 'cancel',
 			use_count: request.usage?.uses ?? null,
