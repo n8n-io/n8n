@@ -17,7 +17,7 @@ export type PolicyLimits = {
 /** What an admin sets on a named policy. */
 export type PolicyValues = PolicyLimits & { name: string };
 
-/** A stored policy. A `null` name holds the own limits of the one project it is assigned to. */
+/** A stored policy. A `null` name holds the limits of the one project it is assigned to. */
 export type Policy = PolicyLimits & { id: string; name: string | null };
 
 /** The values of a stored policy, with no id. */
