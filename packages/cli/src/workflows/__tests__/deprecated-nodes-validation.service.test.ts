@@ -271,6 +271,16 @@ describe('DeprecatedNodesValidationService', () => {
 			);
 		});
 
+		it('treats duplicate incoming deprecated nodes sharing an existing id as added', () => {
+			const before = makeNode({ id: 'a', type: 'n8n-nodes-base.function', name: 'Func' });
+			const first = { ...before, position: [10, 10] as [number, number] };
+			const duplicate = { ...before, position: [200, 200] as [number, number] };
+			expectViolations(
+				() => validator.validateOnUpdate([first, duplicate], [before]),
+				[{ kind: 'added', nodeName: 'Func', nodeType: 'n8n-nodes-base.function' }],
+			);
+		});
+
 		it('logs a warning with the workflow id when it rejects a save', () => {
 			const before = makeNode({ id: 'a', type: 'n8n-nodes-base.function', name: 'Func' });
 			const after = { ...before, parameters: { functionCode: 'return [];' } };
