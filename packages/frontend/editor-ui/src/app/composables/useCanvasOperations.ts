@@ -554,9 +554,11 @@ export function useCanvasOperations() {
 			});
 		}
 
-		// The node may have been renamed since the snapshot was taken.
+		// The node may have been renamed since the update. An endpoint whose name no longer exists is the old name, in both undo and redo.
 		const withCurrentName = (endpoint: IConnection) =>
-			endpoint.node === restoreTo.name ? { ...endpoint, node: name } : endpoint;
+			workflowDocumentStore.value.getNodeByName(endpoint.node)
+				? endpoint
+				: { ...endpoint, node: name };
 		const remap = ([source, target]: [IConnection, IConnection]): [IConnection, IConnection] => [
 			withCurrentName(source),
 			withCurrentName(target),
