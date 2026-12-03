@@ -11,8 +11,7 @@ import N8nIconButton from '../N8nIconButton';
 
 import type { TabOptions } from '../N8nTabs';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
-import { useDebounceFn } from '@vueuse/core';
-import { getDebounceTime } from '@n8n/composables/useDebounce';
+import { useDebounce } from '@n8n/composables/useDebounce';
 import { partitionLast } from '@n8n/utils/sort/partition-last';
 import { isInteractiveElementInFocus } from '../../utils';
 
@@ -129,10 +128,11 @@ function applySearch(value: string) {
 	emit('update:searchQuery', value);
 }
 
-const setDebouncedSearch = useDebounceFn(
-	applySearch,
-	getDebounceTime(props.debounceSearchValue ?? 0),
-);
+const { debounce } = useDebounce();
+const setDebouncedSearch = debounce(applySearch, {
+	debounceTime: props.debounceSearchValue ?? 0,
+	trailing: true,
+});
 
 function updateSearch(value: string) {
 	if (props.debounceSearchValue === undefined) {
@@ -350,9 +350,9 @@ const tabsVisible = computed(() =>
 
 async function selectCategory(category: ToolCategoryKey) {
 	activeCategory.value = category;
+	navigatedIndex.value = undefined;
 	await nextTick();
-	listIndex.value = 0;
-	const firstRow = navigableRows.value[0];
+	const firstRow = activeListRow.value;
 	if (firstRow) {
 		scrollerRef.value?.scrollToKeyIfNeeded(firstRow.key);
 	}
@@ -405,7 +405,7 @@ watch(
 );
 
 watch(effectiveSearchQuery, function resetActiveSearchResult() {
-	listIndex.value = 0;
+	navigatedIndex.value = undefined;
 });
 
 const isDefaultView = computed(() => !props.detailItem);
@@ -447,7 +447,12 @@ function handleOpenChange(value: boolean) {
 	}
 }
 
-const listIndex = ref(0);
+const navigatedIndex = ref<number>();
+const listIndex = computed(
+	() =>
+		navigatedIndex.value ??
+		(hasActiveSearch.value ? navigableRows.value.findIndex((row) => 'item' in row) : 0),
+);
 const keyboardInstructionsId = useId();
 const activeListRow = computed(() => navigableRows.value[listIndex.value]);
 const activeToolAnnouncement = computed(() => {
@@ -468,7 +473,9 @@ const activeToolAnnouncement = computed(() => {
 });
 
 watch(navigableRows, (rows) => {
-	listIndex.value = Math.min(listIndex.value, Math.max(rows.length - 1, 0));
+	if (navigatedIndex.value !== undefined) {
+		navigatedIndex.value = Math.min(navigatedIndex.value, Math.max(rows.length - 1, 0));
+	}
 });
 
 function isListRowSelected(row: NavigableRow): boolean {
@@ -479,7 +486,7 @@ function handleNavigateListIndex(delta: number) {
 	const maxIndex = navigableRows.value.length - 1;
 	if (maxIndex < 0) return;
 
-	listIndex.value = Math.min(Math.max(listIndex.value + delta, 0), maxIndex);
+	navigatedIndex.value = Math.min(Math.max(listIndex.value + delta, 0), maxIndex);
 	scrollerRef.value?.scrollToKeyIfNeeded(navigableRows.value[listIndex.value].key);
 }
 
@@ -494,7 +501,7 @@ function activateActiveListRow() {
 	openDetail(activeListRow.value.item);
 }
 
-function onNavigationKeyPress(event: KeyboardEvent) {
+async function onNavigationKeyPress(event: KeyboardEvent) {
 	if (event.isComposing || event.keyCode === 229) return;
 
 	const target = event.target;
@@ -510,8 +517,12 @@ function onNavigationKeyPress(event: KeyboardEvent) {
 			focusSearchInput();
 			break;
 		case 'Enter':
-			if (!isDefaultView.value || !activeListRow.value || !isSearchInputFocused) break;
+			if (!isDefaultView.value || !isSearchInputFocused) break;
 			event.preventDefault();
+			if (searchQuery.value !== effectiveSearchQuery.value) {
+				void setDebouncedSearch.flush();
+				await nextTick();
+			}
 			activateActiveListRow();
 			break;
 		case 'ArrowDown':
@@ -545,7 +556,7 @@ function onPointerMoveListRow(event: PointerEvent, row: NavigableRow) {
 
 	trackPointerPosition(event);
 	if (pointerMoved) {
-		listIndex.value = navigableRows.value.findIndex((listRow) => listRow.key === row.key);
+		navigatedIndex.value = navigableRows.value.findIndex((listRow) => listRow.key === row.key);
 	}
 }
 </script>

@@ -109,6 +109,9 @@ const resolvedIcon = useToolItemNodeIcon(() => props.item);
 .container {
 	display: flex;
 	flex-direction: column;
+	flex: 1 1 auto;
+	height: 100%;
+	min-height: 0;
 }
 
 .backButton {

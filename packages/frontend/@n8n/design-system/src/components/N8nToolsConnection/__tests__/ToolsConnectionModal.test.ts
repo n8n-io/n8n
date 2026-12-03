@@ -105,6 +105,7 @@ function renderWith(
 		detailMode: 'detail' | 'settings';
 		showSuggestionFooter: boolean;
 		groupSearchResults: boolean;
+		debounceSearchValue: number;
 		hideEmptyCategories: boolean;
 		createAction: {
 			category?: ToolCategoryKey;
@@ -122,6 +123,7 @@ function renderWith(
 			detailMode: props.detailMode,
 			showSuggestionFooter: props.showSuggestionFooter,
 			groupSearchResults: props.groupSearchResults,
+			debounceSearchValue: props.debounceSearchValue,
 			hideEmptyCategories: props.hideEmptyCategories,
 			createAction: props.createAction,
 		},
@@ -820,6 +822,54 @@ describe('ToolsConnectionModal', () => {
 
 		expect(emitted()['open-detail']?.[0]).toEqual([items[1]]);
 		expect(emitted()['update:detailItem']?.[0]).toEqual([items[1]]);
+	});
+
+	it('opens the first search match unless the user selects Create', async () => {
+		const items = makeLargeMcpList(3);
+		const { emitted, getByRole } = renderWith({
+			items,
+			categories: ['mcp'],
+			createAction: { label: 'Create' },
+		});
+		const input = getByRole('textbox');
+
+		await fireEvent.update(input, '#3');
+		await fireEvent.keyDown(input, { key: 'Enter' });
+		expect(emitted()['open-detail']).toEqual([[items[2]]]);
+		expect(emitted().create).toBeUndefined();
+
+		await fireEvent.update(input, 'no match');
+		await fireEvent.keyDown(input, { key: 'Enter' });
+		expect(emitted().create).toBeUndefined();
+
+		await fireEvent.keyDown(input, { key: 'ArrowDown' });
+		await fireEvent.keyDown(input, { key: 'Enter' });
+		expect(emitted().create).toEqual([['mcp']]);
+	});
+
+	it('applies a pending search before Enter opens a row', async () => {
+		vi.useFakeTimers();
+		try {
+			const items = makeLargeMcpList(3);
+			const { emitted, getByRole } = renderWith({
+				items,
+				categories: ['mcp'],
+				debounceSearchValue: 300,
+			});
+			const input = getByRole('textbox');
+			vi.advanceTimersByTime(1); // Vue ignores events with the same timestamp as listener setup.
+
+			await fireEvent.keyDown(input, { key: 'ArrowDown' });
+			await fireEvent.update(input, '#3');
+			expect(emitted()['update:searchQuery']).toBeUndefined();
+			await fireEvent.keyDown(input, { key: 'Enter' });
+			expect(emitted()['open-detail']).toEqual([[items[2]]]);
+
+			vi.advanceTimersByTime(300);
+			expect(emitted()['update:searchQuery']).toEqual([['#3']]);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('ignores navigation keys while composing search text', async () => {

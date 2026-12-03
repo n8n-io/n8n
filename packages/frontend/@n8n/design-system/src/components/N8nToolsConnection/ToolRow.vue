@@ -510,7 +510,7 @@ function handleConnect() {
 	min-height: var(--height--4xl);
 	border-radius: var(--radius);
 
-	&:focus-within:not(:has(.action button:focus-visible, .action button:active)) {
+	&:has(:focus-visible):not(:has(.action button:focus-visible)) {
 		@include focus.focus-ring-inset;
 	}
 }
