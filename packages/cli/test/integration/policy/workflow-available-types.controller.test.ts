@@ -6,6 +6,7 @@ import {
 	shareWorkflowWithUsers,
 	testDb,
 } from '@n8n/backend-test-utils';
+import type { PolicyRule } from '@n8n/api-types';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type { IWorkflowDb, Project, User } from '@n8n/db';
 
@@ -13,7 +14,9 @@ import { CredentialTypes } from '@/credential-types';
 import { NodeTypes } from '@/node-types';
 import { createMember, createOwner } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
+import { denyRule } from './shared/credential-type-policy';
 import { reloadPolicySnapshot } from './shared/policy-snapshot';
+import { fakeResolveBaseName } from './shared/workflow-index';
 
 const nodeTypes = mockInstance(NodeTypes);
 const credentialTypes = mockInstance(CredentialTypes);
@@ -49,13 +52,7 @@ let outsider: User;
 let homeProject: Project;
 let workflowId: string;
 
-const denyRule = (id: string, value: string) => ({
-	id,
-	action: 'deny',
-	selector: { kind: 'name', value },
-});
-
-async function setProjectPolicy(policyPath: string, rules: Array<ReturnType<typeof denyRule>>) {
+async function setProjectPolicy(policyPath: string, rules: PolicyRule[]) {
 	const response = await testServer
 		.authAgentFor(projectAdmin)
 		.put(`/projects/${homeProject.id}/${policyPath}/project`)
@@ -63,7 +60,7 @@ async function setProjectPolicy(policyPath: string, rules: Array<ReturnType<type
 	expect(response.statusCode).toBe(200);
 }
 
-async function setInstancePolicy(policyPath: string, rules: Array<ReturnType<typeof denyRule>>) {
+async function setInstancePolicy(policyPath: string, rules: PolicyRule[]) {
 	const response = await testServer
 		.authAgentFor(owner)
 		.put(`/${policyPath}/instance`)
@@ -90,10 +87,7 @@ beforeEach(() => {
 	nodeTypes.getKnownTypes.mockReturnValue(
 		Object.fromEntries(KNOWN_NODE_TYPES.map((name) => [name, { className: name, sourcePath: '' }])),
 	);
-	nodeTypes.resolveBaseName.mockImplementation((name) => ({
-		baseName: name,
-		isSyntheticTool: false,
-	}));
+	nodeTypes.resolveBaseName.mockImplementation(fakeResolveBaseName());
 	credentialTypes.getKnownTypes.mockReturnValue(
 		Object.fromEntries(
 			KNOWN_CREDENTIAL_TYPES.map((name) => [name, { className: name, sourcePath: '' }]),

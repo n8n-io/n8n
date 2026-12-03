@@ -360,7 +360,7 @@ export async function fetchAvailableCredentialTypes(
 	);
 }
 
-/** The node types of the workflow's home project. The caller needs access to the workflow only. */
+/** The node types of the workflow's home project. */
 export async function fetchWorkflowAvailableTypes(
 	context: IRestApiContext,
 	workflowId: string,
@@ -368,7 +368,7 @@ export async function fetchWorkflowAvailableTypes(
 	return await makeRestApiRequest(context, 'GET', `/workflows/${workflowId}/available-types`);
 }
 
-/** The credential types of the workflow's home project. The caller needs access to the workflow only. */
+/** The credential types of the workflow's home project. */
 export async function fetchWorkflowAvailableCredentialTypes(
 	context: IRestApiContext,
 	workflowId: string,

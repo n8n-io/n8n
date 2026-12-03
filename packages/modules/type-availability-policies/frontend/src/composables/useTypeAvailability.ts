@@ -15,7 +15,6 @@ import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.
  *
  * Pass `workflowId` for a saved workflow whose home project is `projectId`: the policies are
  * then read through the workflow, which a user without a role in the project may still open.
- * The store forgets that workflow when it changes or the surface unmounts.
  */
 export function useTypeAvailability(
 	projectId: MaybeRefOrGetter<string | null | undefined>,

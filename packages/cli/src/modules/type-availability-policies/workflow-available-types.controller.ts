@@ -38,16 +38,7 @@ export class WorkflowAvailableTypesController {
 		_res: Response,
 		@Param('workflowId') workflowId: string,
 	): Promise<AvailableTypesResponse> {
-		const project = await this.getHomeProject(workflowId);
-		const typeNames = Object.keys(this.nodeTypes.getKnownTypes());
-
-		const verdicts = await this.service.evaluateComposedTypes(
-			NODE_TYPES_KIND,
-			project.id,
-			typeNames,
-		);
-
-		return verdicts.map(toAvailabilityEntry);
+		return await this.evaluate(NODE_TYPES_KIND, this.nodeTypes.getKnownTypes(), workflowId);
 	}
 
 	@Get('/:workflowId/available-credential-types')
@@ -58,15 +49,20 @@ export class WorkflowAvailableTypesController {
 		_res: Response,
 		@Param('workflowId') workflowId: string,
 	): Promise<AvailableCredentialTypesResponse> {
-		const project = await this.getHomeProject(workflowId);
-		const typeNames = Object.keys(this.credentialTypes.getKnownTypes());
-
-		const verdicts = await this.service.evaluateComposedTypes(
+		return await this.evaluate(
 			CREDENTIAL_TYPES_KIND,
-			project.id,
-			typeNames,
+			this.credentialTypes.getKnownTypes(),
+			workflowId,
 		);
+	}
 
+	private async evaluate(kind: string, knownTypes: object, workflowId: string) {
+		const project = await this.getHomeProject(workflowId);
+		const verdicts = await this.service.evaluateComposedTypes(
+			kind,
+			project.id,
+			Object.keys(knownTypes),
+		);
 		return verdicts.map(toAvailabilityEntry);
 	}
 
