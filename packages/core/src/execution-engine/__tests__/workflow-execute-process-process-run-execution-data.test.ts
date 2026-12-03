@@ -185,6 +185,17 @@ describe('processRunExecutionData', () => {
 			expect(main?.[1]).toEqual([]);
 		});
 
+		test('ignores a slot that the node returns but does not declare', async () => {
+			// Like the Filter node, which returns its discarded items in a second slot.
+			const nodeType = modifyNode(passThroughNode)
+				.return([[], [{ json: { discarded: true } }]])
+				.done();
+
+			const main = await runWorkflowWithNodeOutput(nodeType);
+
+			expect(main?.[0]).toMatchObject([{ json: {} }]);
+		});
+
 		test('adds an empty item when a single-output node returns no data', async () => {
 			const nodeType = modifyNode(passThroughNode).return([[]]).done();
 

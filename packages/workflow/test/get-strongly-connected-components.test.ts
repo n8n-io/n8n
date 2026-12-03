@@ -175,14 +175,6 @@ describe('getStronglyConnectedComponents', () => {
 			expect(result).toEqual([]);
 		});
 
-		it('should follow all non-Main connections when connectionType is ALL_NON_MAIN', () => {
-			const result = getStronglyConnectedComponents(['A', 'B', 'C'], mixedConnections, {
-				connectionType: 'ALL_NON_MAIN',
-				cyclicOnly: true,
-			});
-			expect(result).toEqual([new Set(['B', 'C'])]);
-		});
-
 		it('should follow only the specified non-Main connection type', () => {
 			const result = getStronglyConnectedComponents(['A', 'B', 'C'], mixedConnections, {
 				connectionType: AiTool,

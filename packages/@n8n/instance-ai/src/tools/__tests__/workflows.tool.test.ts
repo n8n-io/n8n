@@ -3348,7 +3348,8 @@ describe('workflows tool', () => {
 			expect(result).toMatchObject({
 				success: false,
 				denied: true,
-				reason: 'User did not approve credential use with https://api.example.com.',
+				reason:
+					'The user chose not to use this credential with https://api.example.com. The user answered this card. "Approve for me" (Auto mode) never answers it.',
 			});
 			expect(analyzeWorkflow).not.toHaveBeenCalled();
 		});

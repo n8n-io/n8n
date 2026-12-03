@@ -17,11 +17,10 @@ import {
 	N8nDialogHeader,
 	N8nDialogTitle,
 	N8nIcon,
-	N8nOption,
-	N8nSelect,
 	N8nSpinner,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { useInstanceAiCredentialHelp } from '@/features/ai/instanceAi/composables/useInstanceAiCredentialHelp';
 import {

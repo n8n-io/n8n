@@ -72,8 +72,14 @@ export async function setInstanceTypeAccess<K extends RestrictedTypeKind>(
 export async function fetchInstanceAccess(
 	context: IRestApiContext,
 	kind: RestrictedTypeKind,
+	query?: { includeUninstalledCommunityTypes?: boolean },
 ): Promise<InstanceTypeAccessResponse> {
-	return await makeRestApiRequest(context, 'GET', `${INSTANCE_POLICY_ENDPOINT[kind]}/access`);
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`${INSTANCE_POLICY_ENDPOINT[kind]}/access`,
+		query,
+	);
 }
 
 export async function fetchProjectPolicies(
@@ -124,8 +130,6 @@ export async function fetchProjectPolicyByKind(
 	return { node, credential };
 }
 
-export type ProjectPolicyVersions = DeleteProjectPolicyQueryDto;
-
 /**
  * Fails with 409 when either kind changed since `versions` was read, and with 404 when the
  * project has no policy.
@@ -133,7 +137,7 @@ export type ProjectPolicyVersions = DeleteProjectPolicyQueryDto;
 export async function deleteProjectPolicy(
 	context: IRestApiContext,
 	projectId: string,
-	versions: ProjectPolicyVersions,
+	versions: DeleteProjectPolicyQueryDto,
 ): Promise<void> {
 	await makeRestApiRequest(context, 'DELETE', `/project-policies/${projectId}`, versions);
 }

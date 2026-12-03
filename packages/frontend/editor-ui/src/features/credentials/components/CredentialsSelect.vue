@@ -17,7 +17,8 @@ import {
 	SCOPE_LABEL_KEY,
 } from '@n8n/frontend-module-type-availability-policies';
 
-import { N8nOption, N8nSelect, N8nText } from '@n8n/design-system';
+import { N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 type Props = {
 	activeCredentialType: string;
 	parameter: INodeProperties;

@@ -45,7 +45,7 @@ flowchart LR
         failed["PolicyCheckFailedError<br/>503 · meta.correlationIds"]
     end
 
-    repo["WorkflowRepository.updateContent<br/>assertClearedFor(token, point, subject)"]
+    repo["WorkflowRepository.updateContent<br/>ExecutionPersistence.createForAdmittedRun<br/>assertClearedFor(token, point, subject)"]
 
     save & publish & admission & start & other --> pes
     pes -. "setImplementation() at module init" .-> pds
@@ -118,11 +118,22 @@ evaluate those rows.
 calls it before the `workflow.preExecute` hook, so a refused run does not reach
 the hook. This covers `WorkflowRunner.run`, sub-workflows, and polls.
 
+The execution row of a new run is sealed. `WorkflowPreExecute.run` returns the
+admission token, and the caller passes it to the row write:
+`ActiveExecutions.addNewRun` or `PollCursorService.commitWithExecution`. Both
+reach `ExecutionPersistence.createForAdmittedRun`, which asserts the token for
+the workflow. With no check registered, the point still returns a token, but
+it does not look up the owner project.
+
 - **A retry is a new run.** It gets a new row, so the point evaluates it.
 - **A run that has a row is not evaluated again.** Wait resumes, poll claims,
   enqueued recovery, and worker jobs do not call `WorkflowPreExecute.run`.
+  They use `ActiveExecutions.addExistingRun`, which needs no token and inserts
+  no row.
 - **A sub-workflow of a queued run is evaluated on the worker.**
-- **A row that has no run is not evaluated.** These rows are:
+- **A row that has no run is not evaluated.** These rows use
+  `ExecutionPersistence.createRecordWithoutRun` (through
+  `ActiveExecutions.addFailedStart` for the first two), which needs no token:
   - a credential permission failure and a context hook failure, which
     `WorkflowRunner.run` records before the run can start
   - an error that a trigger or a poll reports
@@ -303,7 +314,8 @@ the log format or on `N8N_LOG_SCOPES`.
 A cleared write needs a `PolicyCleared` token minted by the enforcement point.
 `WorkflowRepository.updateContent` and its siblings call `assertClearedFor`, which
 checks that the token exists, was minted for this point, and binds to this
-subject. Only `PolicyEnforcementService` may import the minter; a lint rule
+subject. `ExecutionPersistence.createForAdmittedRun` does the same for the
+`executionAdmission` token of a new run. Only `PolicyEnforcementService` may import the minter; a lint rule
 enforces that.
 
 The workflow entity subscriber rejects inserts and node-bearing updates outside
