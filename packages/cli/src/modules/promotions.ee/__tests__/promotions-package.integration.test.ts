@@ -4157,6 +4157,51 @@ describe('Promote a project selection — branch effects', () => {
 		expect(await row()).toMatchObject({ key: `credential:${credential.id}`, change: 'modified' });
 	});
 
+	it('writes the settings of a promoted credential and lists a changed setting', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.promote.id, owner);
+		const { project } = await setupProjectWithWorkflows('Platform', []);
+		const credential = await saveCredential(
+			{
+				name: 'File server',
+				type: 'ftp',
+				data: { host: 'ftp.internal', username: 'deploy', password: 'secret', port: 2121 },
+			},
+			{ project, role: 'credential:owner' },
+		);
+		await service.promoteProjectSelection(project.id, owner, {
+			credentialIds: [credential.id],
+			commitMessage: 'Promote credential',
+		});
+
+		const { dir } = await inspectBranch(remote.bareDir);
+		const [onBranch] = await readBranchEntities(dir, PACKAGE_ENTITY_LAYOUT.credentials.fileName);
+		const content = await readFile(
+			path.join(dir, 'n8n', onBranch.target, 'credential.json'),
+			'utf-8',
+		);
+		expect(jsonParse<Record<string, unknown>>(content)).toMatchObject({
+			data: { port: 2121 },
+			omittedFields: ['host', 'password', 'username'],
+			dataIsComplete: false,
+		});
+		expect(content).not.toContain('secret');
+
+		const repository = Container.get(CredentialsRepository);
+		const row = await repository.findOneByOrFail({ id: credential.id });
+		Object.assign(row, {
+			data: { host: 'ftp.internal', username: 'deploy', password: 'secret', port: 21 },
+		});
+		await encryptCredentialData(row);
+		await repository.update({ id: credential.id }, { data: row.data });
+
+		const preview = await changeService().getPreview(owner, project.id, 'promote');
+		expect(preview.resources).toContainEqual(
+			expect.objectContaining({ key: `credential:${credential.id}`, change: 'modified' }),
+		);
+	});
+
 	it('promotes a credential that holds no values', async () => {
 		const remote = await createRemote();
 		const environments = await createInstanceEnvironments(remote.bareDir);
