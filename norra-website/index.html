@@ -1903,50 +1903,66 @@
   }
 
   /* =====================================================================
-     V2 · LLM BLOCK
+     V2 · LLM BLOCK: model picker above a .nst stage (same look as the channels stage and the integrations hub)
      ===================================================================== */
-  .llm { display: grid; gap: 40px; align-items: center; }
-  @media (min-width: 960px) { .llm { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 72px; } }
-  .llm-chips { margin-top: 28px; display: flex; flex-wrap: wrap; gap: 8px; }
-  .llm-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid hsl(var(--border)); background: hsl(var(--card)); cursor: pointer;
-    border-radius: 999px; padding: 7px 14px; font: 500 13px var(--font-sans); color: hsl(var(--muted-foreground)); transition: all .35s var(--ease-out); }
-  .llm-chip svg { width: 14px; height: 14px; }
-  .llm-chip:hover { color: hsl(var(--foreground)); }
-  .llm-chip.on { background: hsl(var(--foreground)); border-color: hsl(var(--foreground)); color: hsl(var(--background)); }
-  .llm-chip.own { border-style: dashed; border-color: hsl(var(--primary) / .5); color: hsl(var(--primary)); }
-  .llm-chip.own.on { border-style: solid; background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
-  .llm-what { margin-top: 16px; min-height: 3.2em; font-size: 14px; line-height: 1.6; color: hsl(var(--muted-foreground)); max-width: 34em; }
-  .llm-own { margin-top: 28px; display: flex; gap: 14px; padding: 20px; border-radius: 20px; background: hsl(var(--surface-sage)); }
-  .llm-own-ico { flex: none; width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; background: hsl(var(--card)); color: hsl(var(--primary)); }
-  .llm-own-ico svg { width: 18px; height: 18px; }
-  .llm-own h3 { font-family: var(--font-sans); font-size: 15px; font-weight: 600; }
-  .llm-own p { margin-top: 4px; font-size: 14px; line-height: 1.6; color: hsl(var(--muted-foreground)); }
-  .llm-own .llm-note { margin-top: 6px; font-size: 12px; font-weight: 500; color: hsl(var(--primary)); }
-  .llm-console { border-radius: 20px; overflow: hidden; background: hsl(158 30% 9%); color: hsl(150 20% 88%); box-shadow: var(--shadow-lg);
-    border: 1px solid hsl(158 20% 18%); font-family: var(--font-mono); }
-  .llm-cbar { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid hsl(158 20% 16%); font-size: 11px; color: hsl(150 10% 60%); }
-  .llm-cbar .lights { display: flex; gap: 6px; }
-  .llm-cbar .lights i { width: 9px; height: 9px; border-radius: 999px; background: hsl(150 10% 30%); }
-  .llm-cbody { padding: 22px 20px 24px; display: flex; flex-direction: column; gap: 12px; font-size: 13px; }
-  .llm-cbody p { display: flex; gap: 16px; min-width: 0; }
-  .llm-cbody .k { flex: none; width: 92px; color: hsl(150 10% 52%); }
-  .llm-cbody .v { min-width: 0; overflow-wrap: anywhere; }
-  .llm-cbody [data-llm-v="short"] { color: hsl(152 50% 70%); font-weight: 500; }
-  .llm-cbody [data-llm-v="short"]::after { content: ''; display: inline-block; width: 7px; height: 1.05em; margin-left: 3px; vertical-align: -2px; background: hsl(152 50% 70%); animation: scCaret 1.1s steps(1, end) infinite; }
-  .llm-conn { max-height: 0; opacity: 0; overflow: hidden; transition: max-height .5s var(--ease-out), opacity .5s; }
-  .llm-console.own .llm-conn { max-height: 3em; opacity: 1; }
-  .llm-ok { margin-top: 6px; padding-top: 14px; border-top: 1px dashed hsl(158 20% 20%); align-items: center; gap: 8px !important; color: hsl(152 44% 62%); }
-  .llm-console.swap .llm-cbody p:not(.llm-ok) .v:not([data-llm-v="short"]) { animation: nFold .5s var(--ease-out) both; }
-  @media (prefers-reduced-motion: reduce) { .llm-cbody [data-llm-v="short"]::after { animation: none; } }
-  /* Phone/tablet: the console sits right under the chips so the switch is visible. */
-  @media (max-width: 959px) {
-    .llm { gap: 0; }
-    .llm-copy { display: contents; }
-    .llm-copy > .sect-head { order: 1; }
-    .llm-chips { order: 2; }
-    .llm-console { order: 3; margin-top: 20px; }
-    .llm-what { order: 4; min-height: 4.8em; }
-    .llm-own { order: 5; margin-top: 12px; }
+  .nllm { margin-top: 40px; }
+  .nllm-pick { display: flex; justify-content: center; margin-bottom: 18px; }
+  .nllm-seg { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 4px; max-width: 100%; padding: 4px; border-radius: 22px; background: hsl(var(--muted)); }
+  .nllm-seg button { display: inline-flex; align-items: center; gap: 6px; border: 1px solid transparent; background: none; cursor: pointer; border-radius: 999px;
+    padding: 7px 14px; font: 500 13px var(--font-sans); color: hsl(var(--muted-foreground)); transition: background-color .25s, color .25s, box-shadow .25s, border-color .25s; }
+  .nllm-seg button:hover { color: hsl(var(--foreground)); }
+  .nllm-seg button[aria-pressed="true"] { background: hsl(var(--card)); color: hsl(var(--foreground)); box-shadow: var(--shadow-soft); }
+  .nllm-seg button.own { color: hsl(var(--primary)); border: 1px dashed hsl(var(--primary) / .45); }
+  .nllm-seg button.own[aria-pressed="true"] { background: hsl(var(--primary)); border-style: solid; border-color: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+  .nllm-seg button svg { width: 14px; height: 14px; }
+  .nllm-seg button:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+
+  .nllm-stage.nst { min-height: 460px; }
+  .nllm-wrap { position: relative; z-index: 1; width: 100%; max-width: 420px; }
+  .nllm-card { border-radius: 22px; border: 1px solid hsl(var(--border) / .45); background: hsl(var(--card)); color: hsl(var(--foreground)); text-align: left;
+    box-shadow: 0 2px 4px hsl(var(--shadow-color) / .05), 0 18px 40px hsl(var(--shadow-color) / .14); padding: 18px 20px 20px; }
+  .nllm-live { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 6px; font: 500 11px var(--font-mono); color: hsl(var(--success)); }
+  .nllm-model { padding: 16px 0 14px; border-bottom: 1px solid hsl(var(--border) / .7); }
+  .nllm-k { margin: 0; font: 500 11px var(--font-mono); letter-spacing: .06em; text-transform: uppercase; color: hsl(var(--muted-foreground)); }
+  .nllm-name { margin: 6px 0 0; min-height: 1.15em; font: 600 26px/1.15 var(--font-display); letter-spacing: -.02em; }
+  .nllm-name span::after { content: ''; display: inline-block; width: 3px; height: .9em; margin-left: 3px; vertical-align: -1px; border-radius: 2px;
+    background: hsl(var(--primary)); animation: scCaret 1.1s steps(1, end) infinite; }
+  .nllm-meta { margin: 10px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; color: hsl(var(--muted-foreground)); }
+  .nllm-prov { border-radius: 999px; padding: 3px 10px; font: 600 11px var(--font-mono); background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
+  .nllm-best b { font-weight: 600; color: hsl(var(--foreground)); }
+  .nllm-chat { display: flex; flex-direction: column; gap: 8px; padding-top: 14px; }
+  .nllm-card .nst-b { max-width: 92%; }
+  .nllm-card.swap .nllm-meta, .nllm-card.swap .nst-b.agent .tag { animation: nFold .5s var(--ease-out) both; }
+  .nllm-conn { display: none; }
+  .nllm-card.own .nllm-conn { display: flex; align-items: center; gap: 8px; margin: 14px 0 0; padding-top: 12px; border-top: 1px dashed hsl(var(--border));
+    font: 500 11px var(--font-mono); color: hsl(var(--muted-foreground)); }
+  .nllm-conn i { flex: 1; min-width: 12px; height: 2px; background: repeating-linear-gradient(90deg, hsl(var(--primary) / .55) 0 5px, transparent 5px 10px);
+    background-size: 20px 2px; animation: nllmFlow 1s linear infinite; }
+  @keyframes nllmFlow { to { background-position: 20px 0; } }
+  .nllm-what { margin: 18px auto 0; max-width: 38em; min-height: 3.2em; text-align: center; font-size: 14.5px; line-height: 1.6; color: hsl(var(--muted-foreground)); }
+
+  .nllm-own { margin: 22px auto 0; max-width: 880px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px 18px; align-items: start; padding: 22px;
+    border-radius: 24px; background: hsl(var(--card)); border: 1px solid hsl(var(--border) / .6); box-shadow: var(--shadow-soft); }
+  .nllm-own-ico { width: 40px; height: 40px; border-radius: 13px; display: grid; place-items: center; background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
+  .nllm-own-ico svg { width: 19px; height: 19px; }
+  .nllm-own h3 { margin: 0; font: 600 17px/1.3 var(--font-display); letter-spacing: -.01em; }
+  .nllm-own-copy p { margin: 6px 0 0; font-size: 14px; line-height: 1.6; color: hsl(var(--muted-foreground)); }
+  .nllm-own-copy .nllm-note { font-size: 12px; font-weight: 500; color: hsl(var(--primary)); }
+  .nllm-diag { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 16px 18px; border-radius: 18px; background: hsl(var(--surface-sage)); }
+  .nllm-node { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .nllm-node small { font-size: 11.5px; font-weight: 500; color: hsl(var(--muted-foreground)); }
+  .nllm-ni { width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; background: hsl(var(--card)); color: hsl(var(--primary)); box-shadow: var(--shadow-soft); }
+  .nllm-ni svg { width: 18px; height: 18px; }
+  .nllm-ni .nhub-mark { width: 18px; height: 18px; }
+  .nllm-line { flex: 1; min-width: 28px; height: 2px; margin-bottom: 20px; background: repeating-linear-gradient(90deg, hsl(var(--primary) / .55) 0 5px, transparent 5px 10px);
+    background-size: 20px 2px; animation: nllmFlow 1s linear infinite; }
+  @media (min-width: 760px) {
+    .nllm-own { grid-template-columns: auto minmax(0, 1fr) 230px; padding: 26px 28px; align-items: center; }
+    .nllm-diag { grid-column: auto; }
+  }
+  @media (max-width: 640px) { .nllm-stage.nst { min-height: 0; } .nllm-name { font-size: 23px; } }
+  @media (prefers-reduced-motion: reduce) {
+    .nllm-name span::after, .nllm-conn i, .nllm-line, .nllm-card.swap .nllm-meta, .nllm-card.swap .nst-b.agent .tag { animation: none; }
   }
 
   /* =====================================================================
@@ -4251,7 +4267,7 @@ a.br-card:hover .br-mini .nst-tile { scale: 1.06; }
     </div>
   </div>
 </footer>
-<script>window.NORRA_ENV = 'hosting'; window.NORRA_I18N_LAZY = true; window.NORRA_I18N_VER = '4ba89dbdc8';</script>
+<script>window.NORRA_ENV = 'hosting'; window.NORRA_I18N_LAZY = true; window.NORRA_I18N_VER = 'd4345a17d7';</script>
 <script>
 /* ===== src/core.js ===== */
 /* =========================================================================
@@ -7772,6 +7788,9 @@ NORRA.wireMatrix = function (root) {
 };
 
 /* ---------- NORRA.llmBlock: model choice + bring your own model ----------
+   Same stage look as the channels stage and the integrations hub: a model picker above an .nst stage whose white
+   card shows the chosen model, its provider and strength, and a short exchange answered with that model; below,
+   what the model is good at and the card for connecting your own model (with a small connection diagram).
    o: {filter:'all'|'voice'|'chat', eyebrow, title, lede, id, note, bare} */
 NORRA._llmReg = [];
 NORRA.llmBlock = function (o) {
@@ -7780,41 +7799,62 @@ NORRA.llmBlock = function (o) {
   var filter = o.filter || 'all';
   var opts = (L.options || []).filter(function (x) { return NORRA._applies(x.appliesTo, filter); });
   var own = L.customLlm;
-  var all = opts.map(function (x) { return { short: x.short || x.name, name: x.name, provider: x.provider, best: x.bestFor, what: x.what }; });
-  if (own) all.push({ short: own.short || 'Eigenes Modell', name: own.title, provider: 'Ihr Server', best: 'Eigene Daten und Modelle', own: true, what: own.explain });
-  var head = NORRA.sectHead({ left: true, eyebrow: o.eyebrow || 'KI-Modelle', title: o.title || 'Freie Modellwahl. Auch Ihr eigenes.',
+  var all = opts.map(function (x) { return { short: x.short || x.name, name: x.name, provider: x.provider, best: x.bestFor, what: x.what, a: x.appliesTo }; });
+  if (own) all.push({ short: own.short || 'Eigenes Modell', name: own.title, provider: 'Ihr Server', best: 'Eigene Daten und Modelle', own: true, what: own.how || own.explain, a: 'voice' });
+  var head = NORRA.sectHead({ eyebrow: o.eyebrow || 'KI-Modelle', title: o.title || 'Freie Modellwahl. Auch Ihr eigenes.',
     lede: o.lede || 'Wir wählen das passende Modell pro Aufgabe. Oder wir binden Ihr eigenes an.' });
-  var chips = '<div class="llm-chips">' + all.map(function (m, i) {
-    return '<button type="button" class="llm-chip' + (m.own ? ' own' : '') + (i === 0 ? ' on' : '') + '" data-i="' + i + '" aria-pressed="' + (i === 0) + '">' +
-      (m.own ? NORRA.ico('plug', 14) : '') + '<span>' + m.short + '</span></button>';
-  }).join('') + '</div>';
-  var ownBlock = own ? '<div class="llm-own"><span class="llm-own-ico">' + NORRA.ico('plug') + '</span><div><h3>Eigenes Modell anbinden</h3>' +
-    '<p>' + own.explain + '</p>' + (filter === 'chat' ? '<p class="llm-note">Verfügbar für den Voice Agent.</p>' : '') +
-    NORRA.fold('<p>' + own.how + '</p><p>' + own.limits + '</p>') + '</div></div>' : '';
   var first = all[0] || {};
-  var consoleHtml = '<div class="llm-console" aria-hidden="true"><div class="llm-cbar"><span class="lights"><i></i><i></i><i></i></span><span>agent · salon-mira</span></div>' +
-    '<div class="llm-cbody"><p><span class="k">modell</span><span class="v" data-llm-v="short">' + NORRA.esc(first.short || '') + '</span></p>' +
-    '<p><span class="k">anbieter</span><span class="v" data-llm-v="provider">' + NORRA.esc(first.provider || '') + '</span></p>' +
-    '<p><span class="k">stark bei</span><span class="v" data-llm-v="best">' + NORRA.esc(first.best || '') + '</span></p>' +
-    '<p class="llm-conn" data-llm-conn><span class="k">verbindung</span><span class="v">wss://ki.ihr-betrieb.example</span></p>' +
-    '<p class="llm-ok"><span class="dot-live"></span><span data-llm-v="status">Agent antwortet</span></p></div></div>';
+  var chat = filter === 'chat';
+  var picker = '<div class="nllm-pick"><div class="nllm-seg" role="group" aria-label="KI-Modell">' + all.map(function (m, i) {
+    return '<button type="button"' + (m.own ? ' class="own"' : '') + ' data-i="' + i + '" aria-pressed="' + (i === 0) + '">' +
+      (m.own ? NORRA.ico('plug', 14) : '') + '<span>' + m.short + '</span></button>';
+  }).join('') + '</div></div>';
+  var reply = 'Ja, um 10:30 oder 13:00 Uhr. Welche Zeit passt Ihnen?';
+  var card = '<div class="nllm-card">' +
+    '<div class="nst-head"><span class="nst-ico">' + NORRA.ico(chat ? 'msg' : 'phone') + '</span>' +
+      '<span class="nst-title">' + (chat ? 'Salon Mira · Website-Chat' : 'Salon Mira · Anruf') + '</span>' +
+      '<span class="nllm-live"><span class="dot-live"></span><span data-llm-v="status">Agent antwortet</span></span></div>' +
+    '<div class="nllm-model"><p class="nllm-k">KI-Modell</p>' +
+      '<p class="nllm-name"><span data-llm-v="short">' + NORRA.esc(first.short || '') + '</span></p>' +
+      '<p class="nllm-meta"><span class="nllm-prov" data-llm-v="provider">' + NORRA.esc(first.provider || '') + '</span>' +
+      '<span class="nllm-best"><b>Stark bei</b> <span data-llm-v="best">' + NORRA.esc(first.best || '') + '</span></span></p></div>' +
+    '<div class="nllm-chat" aria-hidden="true">' +
+      '<div class="nst-b user">Haben Sie am Samstag noch einen Termin frei?</div>' +
+      '<div class="nst-b agent" data-llm-reply><span class="tag">' + NORRA.ico('spark') + '<span data-llm-v="tag">' + NORRA.esc(first.short || '') + '</span></span>' +
+        '<p class="tx"><span class="ghost">' + reply + '</span><span class="live">' + reply + '</span><span class="think" aria-hidden="true"><i></i><i></i><i></i></span></p></div>' +
+    '</div>' +
+    '<p class="nllm-conn" aria-hidden="true"><span>Ihr Server</span><i></i><span data-nt>WebSocket</span><i></i><span>Norra</span></p>' +
+  '</div>';
+  var tiles = ['mic', 'msg', 'spark', 'plug'];
+  var stage = '<div class="nllm-stage nst reveal">' +
+    '<span class="nst-blob b1"></span><span class="nst-blob b2"></span><span class="nst-blob b3"></span>' +
+    tiles.map(function (t, i) { return '<span class="nst-tile t' + (i + 1) + '" data-llm-tile="' + t + '" aria-hidden="true">' + NORRA.ico(t) + '</span>'; }).join('') +
+    '<div class="nllm-wrap">' + card + '</div></div>';
+  var ownBlock = own ? '<div class="nllm-own reveal"><span class="nllm-own-ico">' + NORRA.ico('plug') + '</span>' +
+    '<div class="nllm-own-copy"><h3>Eigenes Modell anbinden</h3><p>' + own.explain + '</p>' +
+    (chat ? '<p class="nllm-note">Verfügbar für den Voice Agent.</p>' : '') +
+    NORRA.fold('<p>' + own.how + '</p><p>' + own.limits + '</p>') + '</div>' +
+    '<div class="nllm-diag" aria-hidden="true"><span class="nllm-node"><span class="nllm-ni">' + NORRA.ico('db') + '</span><small>Ihr Server</small></span>' +
+      '<span class="nllm-line"></span><span class="nllm-node"><span class="nllm-ni norra">' + NORRA.HUB_MARK + '</span><small>Norra</small></span></div>' +
+  '</div>' : '';
   var reg = NORRA._llmReg.push(all) - 1;
-  var body = '<div class="llm reveal" data-llm="' + reg + '">' + '<div class="llm-copy">' + head + chips +
-    '<p class="llm-what" data-llm-what>' + NORRA.esc(first.what || '') + '</p>' + ownBlock + '</div>' + consoleHtml + '</div>' +
+  var body = '<div class="nllm" data-llm="' + reg + '">' + picker + stage +
+    '<p class="nllm-what" data-llm-what>' + NORRA.esc(first.what || '') + '</p>' + ownBlock + '</div>' +
     (o.note ? '<p class="note">' + o.note + '</p>' : '');
-  if (o.bare) return body;
-  return '<section class="wrap sect llm-sect"' + (o.id ? ' id="' + o.id + '"' : '') + '>' + body + '</section>';
+  if (o.bare) return head + body;
+  return '<section class="wrap sect nllm-sect"' + (o.id ? ' id="' + o.id + '"' : '') + '>' + head + body + '</section>';
 };
 NORRA.wireLlm = function (root) {
   root.querySelectorAll('[data-llm]').forEach(function (b) {
     if (b.__w) return;
     b.__w = true;
-    var chips = [].slice.call(b.querySelectorAll('.llm-chip'));
+    var btns = [].slice.call(b.querySelectorAll('.nllm-seg button'));
     var all = NORRA._llmReg[parseInt(b.getAttribute('data-llm'), 10)] || [];
-    var cons = b.querySelector('.llm-console');
+    var card = b.querySelector('.nllm-card'), reply = b.querySelector('[data-llm-reply]'), stage = b.querySelector('.nllm-stage');
+    var tiles = [].slice.call(b.querySelectorAll('[data-llm-tile]'));
     var v = {}; b.querySelectorAll('[data-llm-v]').forEach(function (el) { v[el.getAttribute('data-llm-v')] = el; });
     var what = b.querySelector('[data-llm-what]');
-    var at = 0, taken = false, typer = null;
+    var at = 0, taken = false, typer = null, thinking = null;
     function type(el, text) {
       if (!el) return;
       if (NORRA.reduced) { el.textContent = text; return; }
@@ -7822,21 +7862,31 @@ NORRA.wireLlm = function (root) {
       el.textContent = '';
       (function step() { i += 1; el.textContent = text.slice(0, i); if (i < text.length) typer = setTimeout(step, 38); })();
     }
+    function tileFor(m) { return m.own ? 'plug' : m.a === 'voice' ? 'mic' : 'spark'; }
+    function lightTile(m) { var t = tileFor(m); tiles.forEach(function (x) { x.classList.toggle('on', x.getAttribute('data-llm-tile') === t); }); }
     function show(i) {
       at = i;
       var m = all[i];
       if (!m) return;
-      chips.forEach(function (c, k) { c.classList.toggle('on', k === i); c.setAttribute('aria-pressed', String(k === i)); });
+      btns.forEach(function (c, k) { c.setAttribute('aria-pressed', String(k === i)); });
       if (typer) clearTimeout(typer);
       type(v.short, NORRA.tr(m.short));
       if (v.provider) v.provider.textContent = NORRA.tr(m.provider || '');
       if (v.best) v.best.textContent = NORRA.tr(m.best || '');
+      if (v.tag) v.tag.textContent = NORRA.tr(m.short);
       if (v.status) v.status.textContent = NORRA.tr(m.own ? 'Eigenes Modell verbunden' : 'Agent antwortet');
-      if (cons) { cons.classList.toggle('own', !!m.own); cons.classList.remove('swap'); void cons.offsetWidth; cons.classList.add('swap'); }
       if (what) what.textContent = NORRA.tr(m.what || '');
+      lightTile(m);
+      if (card) { card.classList.toggle('own', !!m.own); card.classList.remove('swap'); void card.offsetWidth; card.classList.add('swap'); }
+      if (reply && !NORRA.reduced) {
+        reply.classList.add('think');
+        if (thinking) clearTimeout(thinking);
+        thinking = setTimeout(function () { reply.classList.remove('think'); }, 900);
+      }
     }
-    chips.forEach(function (c, i) { c.addEventListener('click', function () { taken = true; show(i); }); });
-    NORRA.ticker(b, 2200, function (t) { if (!taken && t > 0) show((at + 1) % chips.length); });
+    if (all[0]) lightTile(all[0]);
+    btns.forEach(function (c, i) { c.addEventListener('click', function () { taken = true; show(i); }); });
+    NORRA.ticker(stage || b, 2600, function (t) { if (!taken && t > 0) show((at + 1) % btns.length); });
   });
 };
 
