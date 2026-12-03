@@ -64,6 +64,8 @@ interface DraftRunState {
 	suspensions: AgentTestRunSuspension[];
 	maxIterations: boolean;
 	errorChunk?: Extract<StreamChunk, { type: 'error' }>;
+	/** The stream sent an error chunk. In forward mode the run still returns a result. */
+	errored?: true;
 	observerFailed: boolean;
 	observerError?: unknown;
 }
@@ -543,7 +545,7 @@ export class AgentTestRunService {
 				onChunk,
 				simulation,
 			});
-			status = result.status;
+			status = state.errored ? 'failed' : result.status;
 			return result;
 		} finally {
 			const session = simulation?.();
@@ -687,6 +689,7 @@ export class AgentTestRunService {
 		errorMode: DraftRunConsumptionOptions['errorMode'],
 		state: DraftRunState,
 	): void {
+		if (chunk.type === 'error') state.errored = true;
 		if (chunk.type === 'error' && errorMode === 'throw' && !state.observerFailed) {
 			state.errorChunk ??= chunk;
 			return;

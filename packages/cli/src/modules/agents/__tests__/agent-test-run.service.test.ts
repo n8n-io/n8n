@@ -905,6 +905,34 @@ describe('AgentTestRunService', () => {
 			);
 		});
 
+		it('tracks a turn that forwards a model error as failed', async () => {
+			const { service, agentExecutionOrchestratorService, simulationSessions, telemetry } =
+				makeService();
+			simulationSessions.openForDraftRun.mockResolvedValue(
+				countAdmittedTurns(mock<SimulationSession>({ backend: 'llm-mock' })),
+			);
+			agentExecutionOrchestratorService.executeForChat.mockImplementation(async function* (config) {
+				const session = await config.simulation?.(config.memory.threadId);
+				await session?.markTestChat();
+				yield { type: 'error', error: new Error('model failed') };
+				yield { type: 'finish', finishReason: 'error' };
+				config.onExecutionRecorded?.('execution-1');
+			});
+
+			// The chat panel forwards errors to the client, so the run itself resolves.
+			await expect(
+				service.executePreparedDraftRun({
+					...preparedDraftRunInput,
+					errorMode: 'forward',
+					onChunk: vi.fn(),
+				}),
+			).resolves.toMatchObject({ status: 'completed' });
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.AGENTS.AGENT_TEST_RUN_TURN_FINISHED,
+				expect.objectContaining({ status: 'failed', backend: 'llm-mock' }),
+			);
+		});
+
 		it('keeps the turn result and the original error when telemetry throws', async () => {
 			const { service, agentExecutionOrchestratorService, simulationSessions, telemetry, logger } =
 				makeService();
