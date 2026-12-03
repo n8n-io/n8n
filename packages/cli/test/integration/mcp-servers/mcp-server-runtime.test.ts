@@ -31,10 +31,13 @@ import {
 	findMcpServer,
 	findMcpServerConnection,
 	findMcpServerConnections,
+	findMcpServerToolCalls,
+	findMcpServerTools,
+	mcpServerToolCallRepository,
 	softDeleteMcpServer,
 	updateMcpServerConnectionLastUsedAt,
 } from '@n8n/backend-module-mcp-servers/testing';
-import type { Project, User } from '@n8n/db';
+import { User, type Project } from '@n8n/db';
 import { ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 import { Container } from '@n8n/di';
 import { LocalAuthorizationServer } from '@n8n/inbound-auth';
@@ -287,6 +290,19 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 				status: 'success',
 			}),
 		);
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				serverId,
+				toolName: 'get_pipeline_summary',
+				toolKind: 'workflow',
+				userId: member.id,
+				oauthClientId: CLIENT_ID,
+				clientName: 'Claude Code',
+				status: 'success',
+				executionId: '1',
+				errorMessage: null,
+			}),
+		]);
 		await client.close();
 	});
 
@@ -313,6 +329,17 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 				},
 			],
 		});
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				toolName: 'get_pipeline_summary',
+				userId: member.id,
+				status: 'error',
+				executionId: '1',
+				// Must store the safe generic error, never internal host/table details.
+				errorMessage:
+					'The workflow of this tool failed. A builder of the server can see the details in its executions.',
+			}),
+		]);
 		await client.close();
 	});
 
@@ -331,6 +358,14 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 			isError: true,
 			content: [{ type: 'text', text: 'The campaign ID is unknown' }],
 		});
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				toolName: 'get_pipeline_summary',
+				status: 'error',
+				executionId: '1',
+				errorMessage: 'The campaign ID is unknown',
+			}),
+		]);
 		await client.close();
 	});
 
@@ -347,6 +382,38 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 			'mcp-server-tool-called',
 			expect.objectContaining({ userId: member.id, status: 'error' }),
 		);
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				toolName: 'get_pipeline_summary',
+				status: 'error',
+				executionId: null,
+				errorMessage: 'The tool call failed. Check the server logs for details.',
+			}),
+		]);
+		await client.close();
+	});
+
+	it('answers the tool call and sends the event when the log write fails', async () => {
+		vi.spyOn(Container.get(WorkflowToolPort), 'run').mockResolvedValue({
+			status: 'success',
+			executionId: '1',
+			finished: Promise.resolve(),
+			output: [{ stage: 'Proposal', deals: 4 }],
+		});
+		vi.spyOn(mcpServerToolCallRepository(), 'insert').mockRejectedValue(new Error('db down'));
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
+		const client = await connect(await tokenFor(member, resourceUrl(serverSlug)));
+
+		const result = await client.callTool({ name: 'get_pipeline_summary', arguments: {} });
+
+		expect(result).toEqual({
+			content: [{ type: 'text', text: '[{"stage":"Proposal","deals":4}]' }],
+		});
+		expect(emit).toHaveBeenCalledWith(
+			'mcp-server-tool-called',
+			expect.objectContaining({ userId: member.id, status: 'success' }),
+		);
+		expect(await findMcpServerToolCalls(serverId)).toEqual([]);
 		await client.close();
 	});
 
@@ -359,6 +426,15 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 			isError: true,
 			content: [{ type: 'text', text: expect.stringContaining('no longer exists') }],
 		});
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				toolName: 'deleted_tool',
+				toolKind: 'workflow',
+				status: 'error',
+				executionId: null,
+				errorMessage: expect.stringContaining('no longer exists'),
+			}),
+		]);
 		await client.close();
 	});
 
@@ -412,7 +488,165 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 		expect(third.content).toEqual([
 			{ type: 'text', text: expect.stringContaining('still running') },
 		]);
+		// Newest first: the run that outlived the wait is unfinished, the refused one is an error.
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({ status: 'unfinished', executionId: '1' }),
+			expect.objectContaining({
+				status: 'error',
+				executionId: null,
+				errorMessage: 'The server is busy. Try again in a moment.',
+			}),
+			expect.objectContaining({
+				status: 'unfinished',
+				executionId: '1',
+				errorMessage: expect.stringContaining('still running'),
+			}),
+		]);
 		finish();
+		await client.close();
+	});
+
+	it('still logs the call with toolId cleared when the tool is removed mid-run', async () => {
+		const [tool] = await findMcpServerTools(serverId);
+		vi.spyOn(Container.get(WorkflowToolPort), 'run').mockImplementation(async () => {
+			await testServer
+				.authAgentFor(member)
+				.delete(`/projects/${project.id}/mcp-servers/${serverId}/tools/${tool.id}`)
+				.expect(200);
+			return {
+				status: 'success',
+				executionId: 'exec-mid-run',
+				finished: Promise.resolve(),
+				output: [{ ok: true }],
+			};
+		});
+		const client = await connect(await tokenFor(member, resourceUrl(serverSlug)));
+
+		await client.callTool({ name: 'get_pipeline_summary', arguments: {} });
+
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				serverId,
+				toolId: null,
+				toolName: 'get_pipeline_summary',
+				userId: member.id,
+				oauthClientId: CLIENT_ID,
+				status: 'success',
+				executionId: 'exec-mid-run',
+			}),
+		]);
+		await client.close();
+	});
+
+	it('preserves toolId and userId when the OAuth client is removed mid-run', async () => {
+		const [tool] = await findMcpServerTools(serverId);
+		const tempClientId = `temp-client-${uuidv7().slice(-8)}`;
+		const oauthClientRepo = Container.get(DataSource).getRepository(OAuthClient);
+		await oauthClientRepo.save({
+			id: tempClientId,
+			name: 'Temporary client',
+			redirectUris: ['https://example.com/callback'],
+			grantTypes: ['authorization_code'],
+			tokenEndpointAuthMethod: 'none',
+		});
+		vi.spyOn(Container.get(WorkflowToolPort), 'run').mockImplementation(async () => {
+			await oauthClientRepo.delete({ id: tempClientId });
+			return {
+				status: 'success',
+				executionId: 'exec-client-deleted',
+				finished: Promise.resolve(),
+				output: [{ ok: true }],
+			};
+		});
+		const client = await connect(await tokenFor(member, resourceUrl(serverSlug), tempClientId));
+
+		await client.callTool({ name: 'get_pipeline_summary', arguments: {} });
+
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				serverId,
+				toolId: tool.id,
+				toolName: 'get_pipeline_summary',
+				userId: member.id,
+				oauthClientId: null,
+				clientName: 'Unknown client',
+				status: 'success',
+				executionId: 'exec-client-deleted',
+			}),
+		]);
+		await client.close();
+	});
+
+	it('preserves userId when both the tool and OAuth client are removed mid-run', async () => {
+		const [tool] = await findMcpServerTools(serverId);
+		const tempClientId = `temp-client-${uuidv7().slice(-8)}`;
+		const oauthClientRepo = Container.get(DataSource).getRepository(OAuthClient);
+		await oauthClientRepo.save({
+			id: tempClientId,
+			name: 'Temporary client',
+			redirectUris: ['https://example.com/callback'],
+			grantTypes: ['authorization_code'],
+			tokenEndpointAuthMethod: 'none',
+		});
+		vi.spyOn(Container.get(WorkflowToolPort), 'run').mockImplementation(async () => {
+			await testServer
+				.authAgentFor(member)
+				.delete(`/projects/${project.id}/mcp-servers/${serverId}/tools/${tool.id}`)
+				.expect(200);
+			await oauthClientRepo.delete({ id: tempClientId });
+			return {
+				status: 'success',
+				executionId: 'exec-tool-and-client-deleted',
+				finished: Promise.resolve(),
+				output: [{ ok: true }],
+			};
+		});
+		const client = await connect(await tokenFor(member, resourceUrl(serverSlug), tempClientId));
+
+		await client.callTool({ name: 'get_pipeline_summary', arguments: {} });
+
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				serverId,
+				toolId: null,
+				toolName: 'get_pipeline_summary',
+				userId: member.id,
+				oauthClientId: null,
+				status: 'success',
+				executionId: 'exec-tool-and-client-deleted',
+			}),
+		]);
+		await client.close();
+	});
+
+	it('preserves toolId and oauthClientId when the user is removed mid-run', async () => {
+		const [tool] = await findMcpServerTools(serverId);
+		const tempUser = await createMember();
+		await linkUserToProject(tempUser, project, 'project:editor');
+		vi.spyOn(Container.get(WorkflowToolPort), 'run').mockImplementation(async () => {
+			await Container.get(DataSource).getRepository(User).delete({ id: tempUser.id });
+			return {
+				status: 'success',
+				executionId: 'exec-user-deleted',
+				finished: Promise.resolve(),
+				output: [{ ok: true }],
+			};
+		});
+		const client = await connect(await tokenFor(tempUser, resourceUrl(serverSlug)));
+
+		await client.callTool({ name: 'get_pipeline_summary', arguments: {} });
+
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				serverId,
+				toolId: tool.id,
+				toolName: 'get_pipeline_summary',
+				userId: null,
+				oauthClientId: CLIENT_ID,
+				status: 'success',
+				executionId: 'exec-user-deleted',
+			}),
+		]);
 		await client.close();
 	});
 
@@ -422,6 +656,7 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 		await expect(client.callTool({ name: 'no_such_tool', arguments: {} })).rejects.toThrow(
 			/Unknown tool: no_such_tool/,
 		);
+		expect(await findMcpServerToolCalls(serverId)).toEqual([]);
 		await client.close();
 	});
 });
@@ -499,6 +734,17 @@ describe('Custom MCP server runtime with an agent tool', () => {
 			'mcp-server-tool-called',
 			expect.objectContaining({ userId: viewer.id, toolKind: 'agent', status: 'success' }),
 		);
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				toolName: 'write_copy',
+				toolKind: 'agent',
+				targetId: AGENT_ID,
+				userId: viewer.id,
+				status: 'success',
+				executionId: null,
+				errorMessage: null,
+			}),
+		]);
 		await client.close();
 	});
 
@@ -563,6 +809,14 @@ describe('Custom MCP server runtime with an agent tool', () => {
 			/Send a "message"/,
 		);
 		expect(run).not.toHaveBeenCalled();
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				toolName: 'write_copy',
+				toolKind: 'agent',
+				status: 'error',
+				errorMessage: expect.stringContaining('Send a "message"'),
+			}),
+		]);
 		await client.close();
 	});
 
@@ -581,6 +835,14 @@ describe('Custom MCP server runtime with an agent tool', () => {
 			isError: true,
 			content: [{ type: 'text', text: expect.stringContaining(text) }],
 		});
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				toolKind: 'agent',
+				status: 'error',
+				executionId: null,
+				errorMessage: expect.stringContaining(text),
+			}),
+		]);
 		await client.close();
 	});
 
@@ -604,6 +866,16 @@ describe('Custom MCP server runtime with an agent tool', () => {
 				},
 			],
 		});
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				toolName: 'write_copy',
+				toolKind: 'agent',
+				status: 'error',
+				executionId: null,
+				errorMessage:
+					'The agent of this tool failed. A builder of the server can see the details in the sessions of the agent.',
+			}),
+		]);
 		await client.close();
 	});
 
@@ -637,6 +909,11 @@ describe('Custom MCP server runtime with an agent tool', () => {
 		]);
 		expect(third.content).toEqual([
 			{ type: 'text', text: expect.stringContaining('still working') },
+		]);
+		expect((await findMcpServerToolCalls(serverId)).map((call) => call.status)).toEqual([
+			'unfinished',
+			'error',
+			'unfinished',
 		]);
 		await client.close();
 	});
@@ -715,6 +992,14 @@ describe('Custom MCP server runtime with input settings', () => {
 				'mcp-server-tool-called',
 				expect.objectContaining({ userId: member.id, status: 'error' }),
 			);
+			expect(await findMcpServerToolCalls()).toEqual([
+				expect.objectContaining({
+					toolName: 'get_owner_pipeline',
+					status: 'error',
+					executionId: null,
+					errorMessage: 'The required input "owner_email" is missing. Send a value for it.',
+				}),
+			]);
 			await client.close();
 		},
 	);

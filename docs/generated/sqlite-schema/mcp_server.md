@@ -19,7 +19,7 @@ CREATE TABLE "mcp_server" ("id" varchar PRIMARY KEY NOT NULL, "projectId" varcha
 | createdById | varchar |  | true |  | [user](user.md) |  |
 | deletedAt | datetime(3) |  | true |  |  |  |
 | description | TEXT | '' | false |  |  |  |
-| id | varchar |  | false | [mcp_server_block](mcp_server_block.md) [mcp_server_connection](mcp_server_connection.md) [mcp_server_reserved_slug](mcp_server_reserved_slug.md) [mcp_server_tool](mcp_server_tool.md) |  |  |
+| id | varchar |  | false | [mcp_server_block](mcp_server_block.md) [mcp_server_connection](mcp_server_connection.md) [mcp_server_reserved_slug](mcp_server_reserved_slug.md) [mcp_server_tool](mcp_server_tool.md) [mcp_server_tool_call](mcp_server_tool_call.md) |  |  |
 | name | varchar(128) |  | false |  |  |  |
 | projectId | varchar(36) |  | false |  | [project](project.md) |  |
 | slug | varchar(128) |  | false |  |  |  |
@@ -53,6 +53,7 @@ erDiagram
 "mcp_server_connection" |o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "mcp_server_reserved_slug" }o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "mcp_server_tool" }o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"mcp_server_tool_call" }o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "mcp_server" }o--|| "project" : "FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 
 "mcp_server" {
@@ -115,6 +116,22 @@ erDiagram
   TEXT toolData
   varchar_64_ toolName
   datetime_3_ updatedAt
+}
+"mcp_server_tool_call" {
+  varchar_255_ clientName
+  INTEGER durationMs
+  TEXT errorMessage
+  varchar_36_ executionId
+  INTEGER id
+  varchar oauthClientId FK
+  varchar serverId FK
+  datetime_3_ startedAt
+  varchar_16_ status
+  varchar_36_ targetId
+  varchar toolId FK
+  varchar_16_ toolKind
+  varchar_64_ toolName
+  varchar userId FK
 }
 "project" {
   datetime_3_ createdAt

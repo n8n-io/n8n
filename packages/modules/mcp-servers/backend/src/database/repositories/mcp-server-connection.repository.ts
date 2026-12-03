@@ -108,6 +108,17 @@ export class McpServerConnectionRepository {
 		});
 	}
 
+	/** The IDs of the people who connected to the server, each one time. */
+	async listUserIdsByServer(serverId: string, ctx: OperationContext = {}): Promise<string[]> {
+		const rows = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(McpServerConnection, 'connection')
+			.select('DISTINCT connection.userId', 'userId')
+			.where('connection.serverId = :serverId', { serverId })
+			.getRawMany<{ userId: string }>();
+		return rows.map((row) => row.userId);
+	}
+
 	/** The number of people with at least one active (not blocked) client, for each server. */
 	async countActiveByServers(
 		serverIds: string[],

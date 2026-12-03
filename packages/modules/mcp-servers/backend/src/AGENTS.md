@@ -6,8 +6,8 @@ and the [root AGENTS.md](../../../../../AGENTS.md) for repo-wide conventions.
 
 ## What the module owns
 
-- The four tables: `mcp_server`, `mcp_server_tool`, `mcp_server_connection`, and `mcp_server_block`.
-- The REST routes for builders, overview listing, share pages, connections, and blocks.
+- The five tables: `mcp_server`, `mcp_server_tool`, `mcp_server_tool_call`, `mcp_server_connection`, and `mcp_server_block`.
+- The REST routes for builders, overview listing, share pages, connections, blocks, and tool call logs.
 - The stateless MCP runtime endpoint (`/mcp-servers/:slug`) and its per-server concurrency cap.
 - The OAuth protected resource resolver for AI client sign-in (`McpServerProtectedResource`).
 
@@ -91,7 +91,8 @@ This package exposes three entrypoints in `package.json`:
 | `createMcpServerTool`, `findMcpServerTools`                                                              | Create and read tool rows                                       | `packages/cli/test/integration/mcp-servers/`                 |
 | `createMcpServerConnection`, `findMcpServerConnection`, `findMcpServerConnections`, `updateMcpServerConnectionLastUsedAt` | Create, read, and update connection rows       | `packages/cli/test/integration/mcp-servers/`                 |
 | `createMcpServerBlock`, `findMcpServerBlocks`                                                            | Create and read block rows                                      | `packages/cli/test/integration/mcp-servers/`                 |
-| `clearMcpServerTables`                                                                                   | Delete all rows from the four module tables between test cases  | `packages/cli/test/integration/mcp-servers/`                 |
+| `createMcpServerToolCall`, `findMcpServerToolCalls`                                                      | Create and read tool call log rows                              | `packages/cli/test/integration/mcp-servers/`                 |
+| `clearMcpServerTables`                                                                                   | Delete all rows from the five module tables between test cases  | `packages/cli/test/integration/mcp-servers/`                 |
 
 Do not add symbols to `src/index.ts` or `src/testing/index.ts` unless a package outside this
 module imports them.
