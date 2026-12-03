@@ -4,7 +4,10 @@ import type { INodeTypeDescription } from 'n8n-workflow';
 import { mockedStore } from '@/__tests__/utils';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 
-import { resolveToolItemIcon } from '@/features/shared/toolsConnection/toolItemIcon';
+import {
+	resolveToolItemIcon,
+	resolveToolItemNodeIcon,
+} from '@/features/shared/toolsConnection/toolItemIcon';
 import type { NodeConnectionItem } from '@/features/shared/toolsConnection/types';
 
 const slackRow: NodeConnectionItem = {
@@ -42,5 +45,12 @@ describe('resolveToolItemIcon', () => {
 		expect(
 			resolveToolItemIcon({ ...slackRow, nodeTypeName: 'n8n-nodes-base.unknownTool' }),
 		).toBeNull();
+	});
+
+	it('gives the node panel the icon of the node type for a node row without an icon', () => {
+		expect(resolveToolItemNodeIcon(slackRow)).toMatchObject({
+			type: 'file',
+			src: expect.stringContaining('icons/slack.svg'),
+		});
 	});
 });

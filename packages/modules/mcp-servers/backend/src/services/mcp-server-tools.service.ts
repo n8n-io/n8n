@@ -31,6 +31,7 @@ import {
 } from '../database/repositories/mcp-server-tool.repository';
 import { McpServerRepository } from '../database/repositories/mcp-server.repository';
 import { McpServerAgentToolTakenError } from '../errors/mcp-server-agent-tool-taken.error';
+import { McpServerNodeToolTextFixedError } from '../errors/mcp-server-node-tool-text-fixed.error';
 import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
 import { McpServerToolDraftUnavailableError } from '../errors/mcp-server-tool-draft-unavailable.error';
 import { McpServerToolNameTakenError } from '../errors/mcp-server-tool-name-taken.error';
@@ -611,9 +612,7 @@ export class McpServerToolsService {
 	): Promise<McpServerToolResponse> {
 		const tool = await this.findTool(projectId, serverId, toolId);
 		if (tool.kind === 'node') {
-			throw new BadRequestError(
-				'n8n takes the name and the description of a node tool from its node.',
-			);
+			throw new McpServerNodeToolTextFixedError();
 		}
 		const { inputs, ...textChanges } = changes;
 		const textChanged = textChanges.toolName !== undefined || textChanges.description !== undefined;
@@ -688,9 +687,7 @@ export class McpServerToolsService {
 	): Promise<McpServerToolDraftResponse> {
 		const tool = await this.findTool(projectId, serverId, toolId);
 		if (tool.kind === 'node') {
-			throw new BadRequestError(
-				'n8n takes the name and the description of a node tool from its node.',
-			);
+			throw new McpServerNodeToolTextFixedError();
 		}
 		if (tool.kind === 'agent') await this.assertCanAddAgents(user, projectId);
 		const track = (status: McpServerToolDraftStatus) =>

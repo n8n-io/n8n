@@ -18,7 +18,7 @@ export function resolveToolItemIcon(item: ToolConnectionItem): ToolIconSource | 
  * degrades to its glyph instead.
  */
 export function resolveToolItemNodeIcon(item: ToolConnectionItem): NodeIconSource | null {
-	const source = item.iconSource;
+	const source = resolveToolItemIcon(item);
 	if (!source) return null;
 	if (source.type === 'avatar') return { type: 'icon', name: source.personalisation.icon };
 	return source;

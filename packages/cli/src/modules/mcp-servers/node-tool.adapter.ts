@@ -264,7 +264,11 @@ export class NodeToolAdapter extends NodeToolPort {
 		const prepared = await this.prepare(node);
 		if (!prepared.ok) return { status: 'refused', reason: 'node_unavailable' };
 		if (
-			lacksRequiredCredential(this.toNode(node, prepared.name, prepared.parameters), prepared.type)
+			lacksRequiredCredential(
+				this.toNode(node, prepared.name, prepared.parameters),
+				prepared.type,
+			) ||
+			(await this.missingProjectCredential(projectId, node))
 		) {
 			return { status: 'refused', reason: 'credential_unavailable' };
 		}

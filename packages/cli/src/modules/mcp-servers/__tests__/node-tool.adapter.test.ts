@@ -232,6 +232,10 @@ describe('NodeToolAdapter.check', () => {
 		await expect(adapter.unavailableReason(PROJECT_ID, slackNode())).resolves.toBe(
 			'credential_unavailable',
 		);
+		await expect(adapter.run(PROJECT_ID, slackNode(), {}, { waitMs: 0 })).resolves.toEqual({
+			status: 'refused',
+			reason: 'credential_unavailable',
+		});
 	});
 
 	it('saves an empty credential slot that the node needs as broken, and accepts one that it hides', async () => {
