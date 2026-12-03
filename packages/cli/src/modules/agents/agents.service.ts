@@ -100,7 +100,10 @@ import type {
 	AgentSkillWriter,
 	PlannedAgentDestinations,
 } from './utils/agent-definition';
-import { buildAgentMutationEvent } from './agent-modification-telemetry.service';
+import {
+	buildAgentMutationEvent,
+	type AgentCreationEvent,
+} from './agent-modification-telemetry.service';
 import { FolderService } from '@/services/folder.service';
 
 type CreateAgentOptions =
@@ -427,12 +430,15 @@ export class AgentsService {
 	): Promise<void> {
 		if (!user) return;
 		if (createdBy) {
-			await this.saveCompletion.configurationCreated(
-				{ agent, config, projectId: agent.projectId, user, by: createdBy },
-				pushRef,
-			);
+			const creationEvent: AgentCreationEvent = {
+				agent,
+				config,
+				projectId: agent.projectId,
+				user,
+				by: createdBy,
+			};
 			if (initialConfig !== undefined) {
-				await this.skillVersionTelemetry.recordVersionChanges({
+				creationEvent.draftSkillPinState = await this.skillVersionTelemetry.recordVersionChanges({
 					agentId: agent.id,
 					projectId: agent.projectId,
 					userId: user.id,
@@ -442,6 +448,7 @@ export class AgentsService {
 					nextSkillRefs: skillRefs,
 				});
 			}
+			await this.saveCompletion.configurationCreated(creationEvent, pushRef);
 		} else {
 			this.eventService.emit('agent-saved', { agentId: agent.id });
 		}

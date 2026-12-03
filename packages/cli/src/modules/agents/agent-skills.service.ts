@@ -356,12 +356,11 @@ export class AgentSkillsService {
 		);
 		const fresh = (await this.agentRepository.findByIdAndProjectId(entity.id, projectId)) ?? entity;
 		const nextSkillRefs = await this.agentSkillRefs.refsForDraft(fresh, {});
-		await this.saveCompletion.bodySaved(
-			buildAgentMutationEvent(fresh, nextSkillRefs, projectId, context, ['skills']),
-			context.pushRef,
-		);
+		const mutationEvent = buildAgentMutationEvent(fresh, nextSkillRefs, projectId, context, [
+			'skills',
+		]);
 		if (pinned) {
-			await this.skillVersionTelemetry.recordVersionChanges({
+			mutationEvent.draftSkillPinState = await this.skillVersionTelemetry.recordVersionChanges({
 				agentId,
 				projectId,
 				userId: context.user.id,
@@ -371,6 +370,7 @@ export class AgentSkillsService {
 				nextSkillRefs,
 			});
 		}
+		await this.saveCompletion.bodySaved(mutationEvent, context.pushRef);
 
 		if (saved.created) {
 			await this.skillService.trackUpdated(

@@ -671,6 +671,12 @@ describe('AgentSkillsService', () => {
 			const agent = givenAgent({
 				schema: { ...baseConfig, skills: [{ type: 'skill', id: 'skill_a', versionId: pinId }] },
 			});
+			const draftPinState = {
+				draft_skill_count: 1,
+				draft_pinned_skill_count: 0,
+				draft_outdated_pinned_skill_count: 0,
+			};
+			skillVersionTelemetry.recordVersionChanges.mockResolvedValueOnce(draftPinState);
 
 			await service.updateSkill(
 				agentId,
@@ -703,6 +709,10 @@ describe('AgentSkillsService', () => {
 				previousSkillRefs: [{ type: 'skill', id: 'skill_a', versionId: pinId }],
 				nextSkillRefs: [{ type: 'skill', id: 'skill_a' }],
 			});
+			expect(skillVersionTelemetry.collectDraftSkillPinState).not.toHaveBeenCalled();
+			expect(modificationTelemetry.record).toHaveBeenCalledWith(
+				expect.objectContaining({ draftSkillPinState: draftPinState }),
+			);
 		});
 
 		it('refuses to edit a pin to an older version', async () => {

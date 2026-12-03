@@ -37,9 +37,8 @@ import {
 import { AgentSaveCompletionService } from '../agent-save-completion.service';
 import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { AgentSetupCompletionService } from '../agent-setup-completion.service';
-import { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
+import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
 import type { AgentUpdateBroadcaster } from '../agent-update-broadcaster';
-import type { SkillRuntimeService } from '@/modules/skills';
 import type { AgentValidationService } from '../agent-validation.service';
 import type { Agent, ProjectAgent } from '../entities/agent.entity';
 import type {
@@ -153,12 +152,7 @@ function makeService() {
 		agentPolicyService,
 		credentialsFinderService,
 	);
-	const skillRuntime = mock<SkillRuntimeService>();
-	const skillVersionTelemetry = new AgentSkillVersionTelemetryService(
-		telemetry,
-		skillRuntime,
-		mockLogger(),
-	);
+	const skillVersionTelemetry = mock<AgentSkillVersionTelemetryService>();
 	const service = new AgentConfigService(
 		mockLogger(),
 		agentRepository,
@@ -192,7 +186,7 @@ function makeService() {
 		agentRepository,
 		agentTaskRepository,
 		skillRefs,
-		skillRuntime,
+		skillVersionTelemetry,
 		runtimeCacheService,
 		credentialsService,
 		workflowRepository,
@@ -2598,173 +2592,54 @@ describe('AgentConfigService', () => {
 	describe('skill version pinning telemetry', () => {
 		const pinV1 = '11111111-1111-4111-8111-111111111111';
 		const pinV2 = '22222222-2222-4222-8222-222222222222';
-		const pinV3 = '33333333-3333-4333-8333-333333333333';
 
-		function setupRuntime(
-			versions: Record<string, { version: number; pinned: boolean; latest: number }>,
-		) {
-			return (ref: { id: string; versionId?: string | null }) =>
-				versions[`${ref.id}:${ref.versionId ?? 'latest'}`];
-		}
-
-		it('emits explicit pin telemetry for current and older versions and updates aggregate draft counts', async () => {
-			const { service, agentRepository, skillRefs, skillRuntime, telemetry } = makeService();
-			const startConfig: AgentJsonConfig = {
-				...baseConfig,
-				skills: [
-					{ type: 'skill', id: 'skill-current' },
-					{ type: 'skill', id: 'skill-older' },
-				],
+		it('records explicit version changes once after commit, forwards draft pin state, and avoids extra draft ref reads', async () => {
+			const { service, agentRepository, skillRefs, skillVersionTelemetry, telemetry } =
+				makeService();
+			const startSkills: NonNullable<AgentJsonConfig['skills']> = [
+				{ type: 'skill', id: 'skill-1' },
+				{ type: 'skill', id: 'skill-2', versionId: pinV1 },
+			];
+			const nextSkills: NonNullable<AgentJsonConfig['skills']> = [
+				{ type: 'skill', id: 'skill-1', versionId: pinV2 },
+				{ type: 'skill', id: 'skill-2' },
+			];
+			const draftPinState = {
+				draft_skill_count: 2,
+				draft_pinned_skill_count: 1,
+				draft_outdated_pinned_skill_count: 1,
 			};
-			const agent = makeAgent({ schema: startConfig });
-			skillRefs.draftRefs.set(agentId, startConfig.skills!);
+			const agent = makeAgent({ schema: { ...baseConfig, skills: startSkills } });
+			skillRefs.draftRefs.set(agentId, startSkills);
 			agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
-			skillRuntime.runtimeVersions.mockResolvedValue(
-				setupRuntime({
-					'skill-current:latest': { version: 3, pinned: false, latest: 3 },
-					[`skill-current:${pinV3}`]: { version: 3, pinned: true, latest: 3 },
-					'skill-older:latest': { version: 3, pinned: false, latest: 3 },
-					[`skill-older:${pinV1}`]: { version: 1, pinned: true, latest: 3 },
-				}),
-			);
+			skillVersionTelemetry.recordVersionChanges.mockResolvedValueOnce(draftPinState);
 
-			await service.updateConfig(
+			await service.updateConfig(agentId, projectId, { ...baseConfig, skills: nextSkills }, user, {
+				...fencedOn(agent),
+				modifiedBy: 'mcp',
+			});
+
+			expect(skillVersionTelemetry.recordVersionChanges).toHaveBeenCalledTimes(1);
+			expect(skillVersionTelemetry.recordVersionChanges).toHaveBeenCalledWith({
 				agentId,
 				projectId,
-				{
-					...baseConfig,
-					skills: [
-						{ type: 'skill', id: 'skill-current', versionId: pinV3 },
-						{ type: 'skill', id: 'skill-older', versionId: pinV1 },
-					],
-				},
-				user,
-				fencedOn(agent),
-			);
-
-			const versionEvents = telemetry.track.mock.calls
-				.filter(
-					([entry]: [unknown, ...unknown[]]) =>
-						entry === TELEMETRY_EVENT.AGENTS.AGENT_SKILL_VERSION_CHANGED,
-				)
-				.map(([, payload]) => payload);
-			expect(versionEvents).toEqual([
-				{
-					agent_id: agentId,
-					project_id: projectId,
-					user_id: user.id,
-					skill_id: 'skill-current',
-					action: 'pin',
-					origin: 'explicit',
-					surface: 'user',
-					previous_selection: 'latest',
-					selection: 'pinned',
-					previous_version: 3,
-					selected_version: 3,
-					latest_version: 3,
-					is_older_than_latest: false,
-				},
-				{
-					agent_id: agentId,
-					project_id: projectId,
-					user_id: user.id,
-					skill_id: 'skill-older',
-					action: 'pin',
-					origin: 'explicit',
-					surface: 'user',
-					previous_selection: 'latest',
-					selection: 'pinned',
-					previous_version: 3,
-					selected_version: 1,
-					latest_version: 3,
-					is_older_than_latest: true,
-				},
-			]);
+				userId: user.id,
+				surface: 'mcp',
+				origin: 'explicit',
+				previousSkillRefs: startSkills,
+				nextSkillRefs: nextSkills,
+			});
+			expect(skillVersionTelemetry.collectDraftSkillPinState).not.toHaveBeenCalled();
+			expect(skillRefs.refsForDraft).toHaveBeenCalledTimes(2);
 			expect(telemetry.track).toHaveBeenCalledWith(
-				TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT,
-				expect.objectContaining({
-					skill_count: 2,
-					draft_skill_count: 2,
-					draft_pinned_skill_count: 2,
-					draft_outdated_pinned_skill_count: 1,
-				}),
-			);
-		});
-
-		it('emits change_pin and use_latest telemetry on subsequent persisted updates', async () => {
-			const { service, agentRepository, skillRefs, skillRuntime, telemetry } = makeService();
-			const pinnedV1Config: AgentJsonConfig = {
-				...baseConfig,
-				skills: [{ type: 'skill', id: 'skill-1', versionId: pinV1 }],
-			};
-			const agent = makeAgent({ schema: pinnedV1Config });
-			skillRefs.draftRefs.set(agentId, pinnedV1Config.skills!);
-			agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
-			skillRuntime.runtimeVersions.mockResolvedValue(
-				setupRuntime({
-					[`skill-1:${pinV1}`]: { version: 1, pinned: true, latest: 3 },
-					[`skill-1:${pinV2}`]: { version: 2, pinned: true, latest: 3 },
-					'skill-1:latest': { version: 3, pinned: false, latest: 3 },
-				}),
-			);
-
-			const changed = await service.updateConfig(
-				agentId,
-				projectId,
-				{ ...baseConfig, skills: [{ type: 'skill', id: 'skill-1', versionId: pinV2 }] },
-				user,
-				{ ...fencedOn(agent), modifiedBy: 'mcp' },
-			);
-			await service.updateConfig(
-				agentId,
-				projectId,
-				{ ...baseConfig, skills: [{ type: 'skill', id: 'skill-1' }] },
-				user,
-				{ baseConfigHash: changed.configHash, modifiedBy: 'builder' },
-			);
-
-			const versionEvents = telemetry.track.mock.calls
-				.filter(
-					([entry]: [unknown, ...unknown[]]) =>
-						entry === TELEMETRY_EVENT.AGENTS.AGENT_SKILL_VERSION_CHANGED,
-				)
-				.map(([, payload]) => payload);
-			expect(versionEvents).toEqual([
-				expect.objectContaining({
-					action: 'change_pin',
-					origin: 'explicit',
-					surface: 'mcp',
-					previous_selection: 'pinned',
-					selection: 'pinned',
-					previous_version: 1,
-					selected_version: 2,
-					latest_version: 3,
-					is_older_than_latest: true,
-				}),
-				expect.objectContaining({
-					action: 'use_latest',
-					origin: 'explicit',
-					surface: 'builder',
-					previous_selection: 'pinned',
-					selection: 'latest',
-					previous_version: 2,
-					selected_version: 3,
-					latest_version: 3,
-					is_older_than_latest: false,
-				}),
-			]);
-			expect(telemetry.track).toHaveBeenCalledWith(
-				TELEMETRY_EVENT.AGENTS.BUILDER_MODIFIED_AGENT,
-				expect.objectContaining({
-					draft_skill_count: 1,
-					draft_pinned_skill_count: 0,
-					draft_outdated_pinned_skill_count: 0,
-				}),
+				TELEMETRY_EVENT.AGENTS.MCP_MODIFIED_AGENT,
+				expect.objectContaining(draftPinState),
 			);
 		});
 
 		it('emits nothing for failed or unchanged pin requests', async () => {
-			const { service, agentRepository, skillRefs, telemetry } = makeService();
+			const { service, agentRepository, skillRefs, skillVersionTelemetry, telemetry } =
+				makeService();
 			const pinnedConfig: AgentJsonConfig = {
 				...baseConfig,
 				skills: [{ type: 'skill', id: 'skill-1', versionId: pinV1 }],
@@ -2775,6 +2650,7 @@ describe('AgentConfigService', () => {
 
 			// Unchanged request
 			await service.updateConfig(agentId, projectId, pinnedConfig, user, fencedOn(agent));
+			expect(skillVersionTelemetry.recordVersionChanges).not.toHaveBeenCalled();
 			expect(telemetry.track).not.toHaveBeenCalled();
 
 			// Failed request (persistence fails inside transaction)
@@ -2788,6 +2664,7 @@ describe('AgentConfigService', () => {
 					fencedOn(agent),
 				),
 			).rejects.toThrow('invalid pin');
+			expect(skillVersionTelemetry.recordVersionChanges).not.toHaveBeenCalled();
 			expect(telemetry.track).not.toHaveBeenCalled();
 		});
 	});

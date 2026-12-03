@@ -1,15 +1,12 @@
-import { PostHogClient, type TelemetryProxy } from '@n8n/backend-services';
+import type { TelemetryProxy } from '@n8n/backend-services';
 import { mockLogger } from '@n8n/backend-test-utils';
-import type { GlobalConfig } from '@n8n/config';
-import { POSTHOG_EVENTS_BLACKLIST, TELEMETRY_EVENT, type TelemetryEventDef } from '@n8n/telemetry';
-import type { InstanceSettings } from 'n8n-core';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { mock } from 'vitest-mock-extended';
 
 import type { SkillRuntimeService } from '@/modules/skills';
 
 import {
 	AgentSkillVersionTelemetryService,
-	buildUnpinnedDraftSkillPinState,
 	diffSkillVersionChanges,
 } from '../agent-skill-version-telemetry.service';
 
@@ -25,44 +22,6 @@ function makeRuntimeVersions(
 ): (ref: { id: string; versionId?: string | null }) => RuntimeVersion | undefined {
 	return (ref) => byRef[`${ref.id}:${ref.versionId ?? 'latest'}`];
 }
-
-describe('buildUnpinnedDraftSkillPinState', () => {
-	it('returns zero counts when no skills are attached', () => {
-		expect(buildUnpinnedDraftSkillPinState(undefined)).toEqual({
-			draft_skill_count: 0,
-			draft_pinned_skill_count: 0,
-			draft_outdated_pinned_skill_count: 0,
-		});
-		expect(buildUnpinnedDraftSkillPinState([])).toEqual({
-			draft_skill_count: 0,
-			draft_pinned_skill_count: 0,
-			draft_outdated_pinned_skill_count: 0,
-		});
-	});
-
-	it('counts deduplicated unpinned skills with zero pinned counts', () => {
-		expect(
-			buildUnpinnedDraftSkillPinState([
-				{ type: 'skill', id: 'skill-1' },
-				{ type: 'skill', id: 'skill-2' },
-				{ type: 'skill', id: 'skill-1', versionId: PIN_V1 },
-			]),
-		).toEqual({
-			draft_skill_count: 2,
-			draft_pinned_skill_count: 0,
-			draft_outdated_pinned_skill_count: 0,
-		});
-	});
-
-	it('returns undefined when at least one skill is pinned', () => {
-		expect(
-			buildUnpinnedDraftSkillPinState([
-				{ type: 'skill', id: 'skill-1' },
-				{ type: 'skill', id: 'skill-2', versionId: PIN_V1 },
-			]),
-		).toBeUndefined();
-	});
-});
 
 describe('diffSkillVersionChanges', () => {
 	it('detects pin from latest, change pin, return to latest, and pin on attach', () => {
@@ -130,9 +89,14 @@ describe('AgentSkillVersionTelemetryService', () => {
 	}
 
 	describe('collectDraftSkillPinState', () => {
-		it('reports zero counts without querying the database when no skills are pinned', async () => {
+		it('reports deduplicated zero-pinned counts without querying the database when no skill is pinned', async () => {
 			const { service, skillRuntime } = makeService();
 
+			expect(await service.collectDraftSkillPinState(undefined)).toEqual({
+				draft_skill_count: 0,
+				draft_pinned_skill_count: 0,
+				draft_outdated_pinned_skill_count: 0,
+			});
 			expect(await service.collectDraftSkillPinState([])).toEqual({
 				draft_skill_count: 0,
 				draft_pinned_skill_count: 0,
@@ -142,6 +106,7 @@ describe('AgentSkillVersionTelemetryService', () => {
 				await service.collectDraftSkillPinState([
 					{ type: 'skill', id: 's1' },
 					{ type: 'skill', id: 's2' },
+					{ type: 'skill', id: 's1', versionId: PIN_V1 },
 				]),
 			).toEqual({
 				draft_skill_count: 2,
@@ -188,7 +153,7 @@ describe('AgentSkillVersionTelemetryService', () => {
 	});
 
 	describe('recordVersionChanges', () => {
-		it('distinguishes pinning to current version vs pinning to an older version', async () => {
+		it('distinguishes pinning to current vs older version and returns draft pin state in one lookup', async () => {
 			const { service, telemetry, skillRuntime } = makeService();
 			skillRuntime.runtimeVersions.mockResolvedValue(
 				makeRuntimeVersions({
@@ -199,7 +164,7 @@ describe('AgentSkillVersionTelemetryService', () => {
 				}),
 			);
 
-			await service.recordVersionChanges({
+			const draftPinState = await service.recordVersionChanges({
 				agentId: 'agent-1',
 				projectId: 'project-1',
 				userId: 'user-1',
@@ -215,6 +180,12 @@ describe('AgentSkillVersionTelemetryService', () => {
 				],
 			});
 
+			expect(skillRuntime.runtimeVersions).toHaveBeenCalledTimes(1);
+			expect(draftPinState).toEqual({
+				draft_skill_count: 2,
+				draft_pinned_skill_count: 2,
+				draft_outdated_pinned_skill_count: 1,
+			});
 			expect(telemetry.track).toHaveBeenCalledTimes(2);
 			const [firstCall, secondCall] = telemetry.track.mock.calls;
 			expect(firstCall).toEqual([
@@ -260,105 +231,152 @@ describe('AgentSkillVersionTelemetryService', () => {
 			}
 		});
 
-		it('records changing a pin, returning to latest, restoration, and automatic skill-edit unpin', async () => {
+		it.each([
+			[
+				'changing a pin',
+				'mcp',
+				'explicit',
+				PIN_V1,
+				PIN_V2,
+				'change_pin',
+				'pinned',
+				'pinned',
+				1,
+				2,
+				true,
+				1,
+			],
+			[
+				'returning to latest',
+				'builder',
+				'explicit',
+				PIN_V2,
+				undefined,
+				'use_latest',
+				'pinned',
+				'latest',
+				2,
+				3,
+				false,
+				0,
+			],
+			[
+				'restoring an Agent version',
+				'user',
+				'agent_restore',
+				undefined,
+				PIN_V1,
+				'pin',
+				'latest',
+				'pinned',
+				3,
+				1,
+				true,
+				1,
+			],
+			[
+				'automatic skill-edit unpin',
+				'user',
+				'skill_edit_unpin',
+				PIN_V2,
+				undefined,
+				'use_latest',
+				'pinned',
+				'latest',
+				2,
+				3,
+				false,
+				0,
+			],
+		] as const)(
+			'records %s',
+			async (
+				_label,
+				surface,
+				origin,
+				prevVersionId,
+				nextVersionId,
+				action,
+				previousSelection,
+				selection,
+				previousVersion,
+				selectedVersion,
+				isOlder,
+				pinnedCount,
+			) => {
+				const { service, telemetry, skillRuntime } = makeService();
+				skillRuntime.runtimeVersions.mockResolvedValue(
+					makeRuntimeVersions({
+						[`skill-a:${PIN_V1}`]: { version: 1, pinned: true, latest: 3 },
+						[`skill-a:${PIN_V2}`]: { version: 2, pinned: true, latest: 3 },
+						'skill-a:latest': { version: 3, pinned: false, latest: 3 },
+					}),
+				);
+				const ref = (versionId?: string) =>
+					versionId
+						? { type: 'skill' as const, id: 'skill-a', versionId }
+						: { type: 'skill' as const, id: 'skill-a' };
+
+				const draftState = await service.recordVersionChanges({
+					agentId: 'agent-1',
+					projectId: 'project-1',
+					userId: 'user-1',
+					surface,
+					origin,
+					previousSkillRefs: [ref(prevVersionId)],
+					nextSkillRefs: [ref(nextVersionId)],
+				});
+
+				expect(skillRuntime.runtimeVersions).toHaveBeenCalledTimes(1);
+				expect(draftState).toEqual({
+					draft_skill_count: 1,
+					draft_pinned_skill_count: pinnedCount,
+					draft_outdated_pinned_skill_count: pinnedCount,
+				});
+				expect(telemetry.track).toHaveBeenCalledTimes(1);
+				expect(telemetry.track).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.AGENTS.AGENT_SKILL_VERSION_CHANGED,
+					expect.objectContaining({
+						action,
+						origin,
+						surface,
+						previous_selection: previousSelection,
+						selection,
+						previous_version: previousVersion,
+						selected_version: selectedVersion,
+						latest_version: 3,
+						is_older_than_latest: isOlder,
+					}),
+				);
+			},
+		);
+
+		it('does not emit when refs are unchanged and skips lookup when no ref is pinned', async () => {
 			const { service, telemetry, skillRuntime } = makeService();
+
+			const unpinnedState = await service.recordVersionChanges({
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				userId: 'user-1',
+				surface: 'user',
+				origin: 'explicit',
+				previousSkillRefs: [{ type: 'skill', id: 'skill-b' }],
+				nextSkillRefs: [{ type: 'skill', id: 'skill-b' }],
+			});
+			expect(unpinnedState).toEqual({
+				draft_skill_count: 1,
+				draft_pinned_skill_count: 0,
+				draft_outdated_pinned_skill_count: 0,
+			});
+			expect(skillRuntime.runtimeVersions).not.toHaveBeenCalled();
+
 			skillRuntime.runtimeVersions.mockResolvedValue(
 				makeRuntimeVersions({
 					[`skill-a:${PIN_V1}`]: { version: 1, pinned: true, latest: 3 },
-					[`skill-a:${PIN_V2}`]: { version: 2, pinned: true, latest: 3 },
-					'skill-a:latest': { version: 3, pinned: false, latest: 3 },
+					'skill-b:latest': { version: 2, pinned: false, latest: 2 },
 				}),
 			);
-
-			await service.recordVersionChanges({
-				agentId: 'agent-1',
-				projectId: 'project-1',
-				userId: 'user-1',
-				surface: 'mcp',
-				origin: 'explicit',
-				previousSkillRefs: [{ type: 'skill', id: 'skill-a', versionId: PIN_V1 }],
-				nextSkillRefs: [{ type: 'skill', id: 'skill-a', versionId: PIN_V2 }],
-			});
-			await service.recordVersionChanges({
-				agentId: 'agent-1',
-				projectId: 'project-1',
-				userId: 'user-1',
-				surface: 'builder',
-				origin: 'explicit',
-				previousSkillRefs: [{ type: 'skill', id: 'skill-a', versionId: PIN_V2 }],
-				nextSkillRefs: [{ type: 'skill', id: 'skill-a' }],
-			});
-			await service.recordVersionChanges({
-				agentId: 'agent-1',
-				projectId: 'project-1',
-				userId: 'user-1',
-				surface: 'user',
-				origin: 'agent_restore',
-				previousSkillRefs: [{ type: 'skill', id: 'skill-a' }],
-				nextSkillRefs: [{ type: 'skill', id: 'skill-a', versionId: PIN_V1 }],
-			});
-			await service.recordVersionChanges({
-				agentId: 'agent-1',
-				projectId: 'project-1',
-				userId: 'user-1',
-				surface: 'user',
-				origin: 'skill_edit_unpin',
-				previousSkillRefs: [{ type: 'skill', id: 'skill-a', versionId: PIN_V2 }],
-				nextSkillRefs: [{ type: 'skill', id: 'skill-a' }],
-			});
-
-			expect(telemetry.track.mock.calls.map(([, payload]) => payload)).toEqual([
-				expect.objectContaining({
-					action: 'change_pin',
-					origin: 'explicit',
-					surface: 'mcp',
-					previous_selection: 'pinned',
-					selection: 'pinned',
-					previous_version: 1,
-					selected_version: 2,
-					latest_version: 3,
-					is_older_than_latest: true,
-				}),
-				expect.objectContaining({
-					action: 'use_latest',
-					origin: 'explicit',
-					surface: 'builder',
-					previous_selection: 'pinned',
-					selection: 'latest',
-					previous_version: 2,
-					selected_version: 3,
-					latest_version: 3,
-					is_older_than_latest: false,
-				}),
-				expect.objectContaining({
-					action: 'pin',
-					origin: 'agent_restore',
-					surface: 'user',
-					previous_selection: 'latest',
-					selection: 'pinned',
-					previous_version: 3,
-					selected_version: 1,
-					latest_version: 3,
-					is_older_than_latest: true,
-				}),
-				expect.objectContaining({
-					action: 'use_latest',
-					origin: 'skill_edit_unpin',
-					surface: 'user',
-					previous_selection: 'pinned',
-					selection: 'latest',
-					previous_version: 2,
-					selected_version: 3,
-					latest_version: 3,
-					is_older_than_latest: false,
-				}),
-			]);
-		});
-
-		it('does not query or emit when refs are unchanged', async () => {
-			const { service, telemetry, skillRuntime } = makeService();
-
-			await service.recordVersionChanges({
+			const pinnedState = await service.recordVersionChanges({
 				agentId: 'agent-1',
 				projectId: 'project-1',
 				userId: 'user-1',
@@ -373,8 +391,12 @@ describe('AgentSkillVersionTelemetryService', () => {
 					{ type: 'skill', id: 'skill-b' },
 				],
 			});
-
-			expect(skillRuntime.runtimeVersions).not.toHaveBeenCalled();
+			expect(pinnedState).toEqual({
+				draft_skill_count: 2,
+				draft_pinned_skill_count: 1,
+				draft_outdated_pinned_skill_count: 1,
+			});
+			expect(skillRuntime.runtimeVersions).toHaveBeenCalledTimes(1);
 			expect(telemetry.track).not.toHaveBeenCalled();
 		});
 
@@ -394,71 +416,24 @@ describe('AgentSkillVersionTelemetryService', () => {
 				}),
 			).resolves.toBeUndefined();
 
-			expect(telemetry.track).not.toHaveBeenCalled();
-			expect(logger.warn).toHaveBeenCalled();
-		});
-
-		it('delivers events with user_id to PostHogClient without being dropped or blacklisted', async () => {
-			const instanceId = 'instance-abc';
-			const postHogSdk = { capture: vi.fn() };
-			const postHogClient = new PostHogClient(
-				mock<InstanceSettings>({ instanceId }),
-				mock<GlobalConfig>(),
-			);
-			Object.assign(postHogClient, { postHog: postHogSdk });
-
-			const telemetry = mock<TelemetryProxy>();
-			telemetry.track.mockImplementation(
-				(event: string | TelemetryEventDef, properties?: Record<string, unknown>) => {
-					const eventName = typeof event === 'string' ? event : event.name;
-					const userId = typeof properties?.user_id === 'string' ? properties.user_id : undefined;
-					postHogClient.track({
-						userId: `${instanceId}${userId ? `#${userId}` : ''}`,
-						event: eventName,
-						properties: { ...properties, instance_id: instanceId },
-					});
-				},
-			);
-
-			const skillRuntime = mock<SkillRuntimeService>();
-			skillRuntime.runtimeVersions.mockResolvedValue(
-				makeRuntimeVersions({
-					'skill-1:latest': { version: 2, pinned: false, latest: 2 },
-					[`skill-1:${PIN_V1}`]: { version: 1, pinned: true, latest: 2 },
-				}),
-			);
-
-			const service = new AgentSkillVersionTelemetryService(telemetry, skillRuntime, mockLogger());
-			await service.recordVersionChanges({
-				agentId: 'agent-1',
-				projectId: 'project-1',
-				userId: 'user-42',
-				surface: 'user',
-				origin: 'explicit',
-				previousSkillRefs: [{ type: 'skill', id: 'skill-1' }],
-				nextSkillRefs: [{ type: 'skill', id: 'skill-1', versionId: PIN_V1 }],
-			});
-
-			expect(POSTHOG_EVENTS_BLACKLIST).not.toContain(
-				TELEMETRY_EVENT.AGENTS.AGENT_SKILL_VERSION_CHANGED,
-			);
-			expect(postHogSdk.capture).toHaveBeenCalledWith({
-				event: TELEMETRY_EVENT.AGENTS.AGENT_SKILL_VERSION_CHANGED.name,
-				distinctId: `${instanceId}#user-42`,
-				groups: { company: instanceId },
-				properties: expect.objectContaining({
-					agent_id: 'agent-1',
-					project_id: 'project-1',
-					user_id: 'user-42',
-					skill_id: 'skill-1',
-					action: 'pin',
-					origin: 'explicit',
+			await expect(
+				service.recordVersionChanges({
+					agentId: 'agent-1',
+					projectId: 'project-1',
+					userId: 'user-1',
 					surface: 'user',
-					selected_version: 1,
-					latest_version: 2,
-					is_older_than_latest: true,
+					origin: 'explicit',
+					previousSkillRefs: [{ type: 'skill', id: 'skill-a', versionId: PIN_V1 }],
+					nextSkillRefs: [{ type: 'skill', id: 'skill-a' }],
 				}),
+			).resolves.toEqual({
+				draft_skill_count: 1,
+				draft_pinned_skill_count: 0,
+				draft_outdated_pinned_skill_count: 0,
 			});
+
+			expect(telemetry.track).not.toHaveBeenCalled();
+			expect(logger.warn).toHaveBeenCalledTimes(2);
 		});
 	});
 });

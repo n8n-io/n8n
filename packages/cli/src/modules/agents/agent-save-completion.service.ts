@@ -113,7 +113,7 @@ export class AgentSaveCompletionService {
 	private async withDraftSkillPinState<EventType extends AgentCreationEvent>(
 		event: EventType,
 	): Promise<EventType> {
-		if (event.draftSkillPinState !== undefined) return event;
+		if ('draftSkillPinState' in event) return event;
 		const draftSkillPinState = await this.skillVersionTelemetry.collectDraftSkillPinState(
 			event.config?.skills,
 		);

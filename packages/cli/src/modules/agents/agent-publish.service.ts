@@ -633,6 +633,15 @@ export class AgentPublishService {
 		});
 		const integrations = agent.integrations ?? [];
 		const nextConfig = agent.schema ? toAgentDocument(agent.schema, nextSkillRefs) : null;
+		const draftSkillPinState = await this.skillVersionTelemetry.recordVersionChanges({
+			agentId: agent.id,
+			projectId: agent.projectId,
+			userId: context.user.id,
+			surface: context.modifiedBy,
+			origin: 'agent_restore',
+			previousSkillRefs,
+			nextSkillRefs,
+		});
 		await this.saveCompletion.configurationSaved(
 			{
 				agent,
@@ -646,19 +655,11 @@ export class AgentPublishService {
 					tasks: tasksChanged,
 				}),
 				changedSettings: diffAgentConfigSettings(previousSchema, nextConfig),
+				draftSkillPinState,
 			},
 			context.pushRef,
 			null,
 		);
-		await this.skillVersionTelemetry.recordVersionChanges({
-			agentId: agent.id,
-			projectId: agent.projectId,
-			userId: context.user.id,
-			surface: context.modifiedBy,
-			origin: 'agent_restore',
-			previousSkillRefs,
-			nextSkillRefs,
-		});
 	}
 
 	/**

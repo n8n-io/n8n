@@ -67,21 +67,57 @@ function deduplicateSkillRefs(refs: AgentSkillRefs): Array<{ id: string; version
 	});
 }
 
-/**
- * Computes draft pin counts synchronously when no ref carries a pin. Returns
- * `undefined` when at least one ref is pinned so callers resolve outdated pins
- * asynchronously through `AgentSkillVersionTelemetryService`.
- */
-export function buildUnpinnedDraftSkillPinState(
-	skillRefs: AgentSkillRefs,
-): AgentDraftSkillPinState | undefined {
-	const refs = deduplicateSkillRefs(skillRefs);
-	if (refs.some((ref) => ref.versionId !== undefined)) return undefined;
+type RuntimeVersionResolver = Awaited<ReturnType<SkillRuntimeService['runtimeVersions']>>;
+
+function unpinnedDraftSkillPinState(skillCount: number): AgentDraftSkillPinState {
 	return {
-		draft_skill_count: refs.length,
+		draft_skill_count: skillCount,
 		draft_pinned_skill_count: 0,
 		draft_outdated_pinned_skill_count: 0,
 	};
+}
+
+function computeDraftSkillPinState(
+	refs: Array<{ id: string; versionId?: string }>,
+	versionOf: RuntimeVersionResolver,
+): AgentDraftSkillPinState {
+	let pinnedCount = 0;
+	let outdatedPinnedCount = 0;
+	for (const ref of refs) {
+		const runtime = versionOf(ref);
+		if (!runtime?.pinned) continue;
+		pinnedCount++;
+		if (runtime.version < runtime.latest) outdatedPinnedCount++;
+	}
+	return {
+		draft_skill_count: refs.length,
+		draft_pinned_skill_count: pinnedCount,
+		draft_outdated_pinned_skill_count: outdatedPinnedCount,
+	};
+}
+
+function collectRefsToResolve(
+	nextRefs: Array<{ id: string; versionId?: string }>,
+	transitions: RawSkillVersionTransition[],
+): Array<{ id: string; versionId?: string }> {
+	const seen = new Set<string>();
+	const refs: Array<{ id: string; versionId?: string }> = [];
+	const add = (id: string, versionId?: string) => {
+		const key = `${id}\0${versionId ?? ''}`;
+		if (seen.has(key)) return;
+		seen.add(key);
+		refs.push(versionId !== undefined ? { id, versionId } : { id });
+	};
+	for (const ref of nextRefs) {
+		add(ref.id, ref.versionId);
+	}
+	for (const transition of transitions) {
+		if (transition.previousSelection !== 'unattached') {
+			add(transition.skillId, transition.previousVersionId);
+		}
+		add(transition.skillId, transition.nextVersionId);
+	}
+	return refs;
 }
 
 /**
@@ -167,25 +203,14 @@ export class AgentSkillVersionTelemetryService {
 	async collectDraftSkillPinState(
 		skillRefs: AgentSkillRefs,
 	): Promise<AgentDraftSkillPinState | undefined> {
-		const unpinned = buildUnpinnedDraftSkillPinState(skillRefs);
-		if (unpinned !== undefined) return unpinned;
-
 		const refs = deduplicateSkillRefs(skillRefs);
+		if (!refs.some((ref) => ref.versionId !== undefined)) {
+			return unpinnedDraftSkillPinState(refs.length);
+		}
+
 		try {
 			const versionOf = await this.skillRuntime.runtimeVersions(refs, {});
-			let pinnedCount = 0;
-			let outdatedPinnedCount = 0;
-			for (const ref of refs) {
-				const runtime = versionOf(ref);
-				if (!runtime?.pinned) continue;
-				pinnedCount++;
-				if (runtime.version < runtime.latest) outdatedPinnedCount++;
-			}
-			return {
-				draft_skill_count: refs.length,
-				draft_pinned_skill_count: pinnedCount,
-				draft_outdated_pinned_skill_count: outdatedPinnedCount,
-			};
+			return computeDraftSkillPinState(refs, versionOf);
 		} catch (error) {
 			this.logger.warn('Could not resolve draft skill pin state for telemetry', {
 				error: ensureError(error).message,
@@ -194,17 +219,25 @@ export class AgentSkillVersionTelemetryService {
 		}
 	}
 
-	async recordVersionChanges(params: RecordAgentSkillVersionChangesParams): Promise<void> {
+	/**
+	 * Emits `Agent skill version changed` events for all version-selection
+	 * transitions and returns the aggregate draft pin state for `nextSkillRefs`
+	 * using a single `runtimeVersions` lookup.
+	 */
+	async recordVersionChanges(
+		params: RecordAgentSkillVersionChangesParams,
+	): Promise<AgentDraftSkillPinState | undefined> {
+		const nextRefs = deduplicateSkillRefs(params.nextSkillRefs);
+		const hasPinnedNext = nextRefs.some((ref) => ref.versionId !== undefined);
 		const transitions = diffSkillVersionChanges(params.previousSkillRefs, params.nextSkillRefs);
-		if (transitions.length === 0) return;
+
+		if (!hasPinnedNext && transitions.length === 0) {
+			return unpinnedDraftSkillPinState(nextRefs.length);
+		}
+
+		const refsToResolve = collectRefsToResolve(hasPinnedNext ? nextRefs : [], transitions);
 
 		try {
-			const refsToResolve = transitions.flatMap((transition) => [
-				...(transition.previousSelection === 'unattached'
-					? []
-					: [{ id: transition.skillId, versionId: transition.previousVersionId }]),
-				{ id: transition.skillId, versionId: transition.nextVersionId },
-			]);
 			const versionOf = await this.skillRuntime.runtimeVersions(refsToResolve, {});
 
 			for (const transition of transitions) {
@@ -237,11 +270,16 @@ export class AgentSkillVersionTelemetryService {
 						transition.selection === 'pinned' && nextRuntime.version < nextRuntime.latest,
 				});
 			}
+
+			return hasPinnedNext
+				? computeDraftSkillPinState(nextRefs, versionOf)
+				: unpinnedDraftSkillPinState(nextRefs.length);
 		} catch (error) {
 			this.logger.warn('Could not send agent skill version telemetry', {
 				agentId: params.agentId,
 				error: ensureError(error).message,
 			});
+			return hasPinnedNext ? undefined : unpinnedDraftSkillPinState(nextRefs.length);
 		}
 	}
 }

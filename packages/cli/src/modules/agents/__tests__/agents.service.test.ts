@@ -16,8 +16,7 @@ import { AgentConfigPreparationService } from '../agent-config-preparation.servi
 import { AgentModificationTelemetryService } from '../agent-modification-telemetry.service';
 import { AgentSaveCompletionService } from '../agent-save-completion.service';
 import type { AgentSetupCompletionService } from '../agent-setup-completion.service';
-import { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
-import type { SkillRuntimeService } from '@/modules/skills';
+import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
 import type { AgentUpdateBroadcaster } from '../agent-update-broadcaster';
 import type { NodeToolAiGatewayService } from '../json-config/node-tool-ai-gateway.service';
 import type {
@@ -124,12 +123,7 @@ function makeService() {
 	workflowRepository.findManyByAgentToolReferences.mockResolvedValue([]);
 	agentTaskRepository.findByAgentId.mockResolvedValue([]);
 	const telemetry = mock<TelemetryProxy>();
-	const skillRuntime = mock<SkillRuntimeService>();
-	const skillVersionTelemetry = new AgentSkillVersionTelemetryService(
-		telemetry,
-		skillRuntime,
-		mockLogger(),
-	);
+	const skillVersionTelemetry = mock<AgentSkillVersionTelemetryService>();
 	const broadcaster = mock<AgentUpdateBroadcaster>();
 	const saveCompletion = new AgentSaveCompletionService(
 		eventService,
@@ -247,7 +241,6 @@ function makeService() {
 		setupCompletion,
 		transactionRunner,
 		skillRefs,
-		skillRuntime,
 		skillVersionTelemetry,
 		agentPolicyService,
 		agentRepository,
@@ -658,17 +651,16 @@ describe('AgentsService', () => {
 		expect(emitSetupCompleted).toHaveBeenCalledOnce();
 	});
 
-	it('emits explicit skill version pin telemetry when creating an Agent with pinned skills in config', async () => {
+	it('records explicit skill version changes and forwards draft pin state when creating with config', async () => {
 		const pinV1 = '11111111-1111-4111-8111-111111111111';
-		const { service, agentRepository, skillRuntime, skillVersionTelemetry, telemetry } =
-			makeService();
-		const recordVersionChangesSpy = vi.spyOn(skillVersionTelemetry, 'recordVersionChanges');
+		const draftPinState = {
+			draft_skill_count: 2,
+			draft_pinned_skill_count: 1,
+			draft_outdated_pinned_skill_count: 1,
+		};
+		const { service, agentRepository, skillVersionTelemetry, telemetry } = makeService();
 		mockCreateReturning(agentRepository, makeAgent());
-		skillRuntime.runtimeVersions.mockResolvedValue((ref) =>
-			ref.id === 'skill-pinned' && ref.versionId === pinV1
-				? { version: 1, pinned: true, latest: 3 }
-				: { version: 3, pinned: false, latest: 3 },
-		);
+		skillVersionTelemetry.recordVersionChanges.mockResolvedValueOnce(draftPinState);
 
 		await service.createOrAdopt(projectId, 'Support Agent', {
 			actor,
@@ -684,7 +676,7 @@ describe('AgentsService', () => {
 			},
 		});
 
-		expect(recordVersionChangesSpy).toHaveBeenCalledWith({
+		expect(skillVersionTelemetry.recordVersionChanges).toHaveBeenCalledWith({
 			agentId,
 			projectId,
 			userId: user.id,
@@ -696,44 +688,17 @@ describe('AgentsService', () => {
 				{ type: 'skill', id: 'skill-latest' },
 			],
 		});
+		expect(skillVersionTelemetry.collectDraftSkillPinState).not.toHaveBeenCalled();
 		expect(telemetry.track).toHaveBeenCalledWith(
 			TELEMETRY_EVENT.AGENTS.MCP_CREATED_AGENT,
-			expect.objectContaining({
-				draft_skill_count: 2,
-				draft_pinned_skill_count: 1,
-				draft_outdated_pinned_skill_count: 1,
-			}),
-		);
-		expect(telemetry.track).toHaveBeenCalledWith(
-			TELEMETRY_EVENT.AGENTS.AGENT_SKILL_VERSION_CHANGED,
-			{
-				agent_id: agentId,
-				project_id: projectId,
-				user_id: user.id,
-				skill_id: 'skill-pinned',
-				action: 'pin',
-				origin: 'explicit',
-				surface: 'mcp',
-				previous_selection: 'unattached',
-				selection: 'pinned',
-				selected_version: 1,
-				latest_version: 3,
-				is_older_than_latest: true,
-			},
+			expect.objectContaining(draftPinState),
 		);
 	});
 
 	it('does not record explicit skill version changes when creating without an initial config', async () => {
 		const pinV1 = '11111111-1111-4111-8111-111111111111';
-		const { service, agentRepository, skillRuntime, skillVersionTelemetry, telemetry } =
-			makeService();
-		const recordVersionChangesSpy = vi.spyOn(skillVersionTelemetry, 'recordVersionChanges');
+		const { service, agentRepository, skillVersionTelemetry } = makeService();
 		mockCreateReturning(agentRepository, makeAgent());
-		skillRuntime.runtimeVersions.mockResolvedValue((ref) =>
-			ref.id === 'skill-pinned' && ref.versionId === pinV1
-				? { version: 1, pinned: true, latest: 2 }
-				: { version: 2, pinned: false, latest: 2 },
-		);
 
 		await service.createOrAdopt(projectId, 'Copied Agent', {
 			actor,
@@ -747,11 +712,10 @@ describe('AgentsService', () => {
 			},
 		});
 
-		expect(recordVersionChangesSpy).not.toHaveBeenCalled();
-		expect(telemetry.track).not.toHaveBeenCalledWith(
-			TELEMETRY_EVENT.AGENTS.AGENT_SKILL_VERSION_CHANGED,
-			expect.anything(),
-		);
+		expect(skillVersionTelemetry.recordVersionChanges).not.toHaveBeenCalled();
+		expect(skillVersionTelemetry.collectDraftSkillPinState).toHaveBeenCalledWith([
+			{ type: 'skill', id: 'skill-pinned', versionId: pinV1 },
+		]);
 	});
 
 	it('rejects invalid initial configuration before inserting an Agent', async () => {

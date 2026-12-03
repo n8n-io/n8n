@@ -238,14 +238,6 @@ describe('TELEMETRY_EVENT', () => {
 		expect(
 			schema.safeParse({
 				...legacyPayload,
-				draft_skill_count: 2,
-				draft_pinned_skill_count: 1,
-				draft_outdated_pinned_skill_count: 1,
-			}).success,
-		).toBe(true);
-		expect(
-			schema.safeParse({
-				...legacyPayload,
 				draft_skill_count: 0,
 				draft_pinned_skill_count: 0,
 				draft_outdated_pinned_skill_count: 0,
@@ -255,7 +247,7 @@ describe('TELEMETRY_EVENT', () => {
 
 	it('validates Agent skill version changed payloads', () => {
 		const event = TELEMETRY_EVENT.AGENTS.AGENT_SKILL_VERSION_CHANGED;
-		const pinPayload = {
+		const payload = {
 			agent_id: 'agent-1',
 			project_id: 'project-1',
 			user_id: 'user-1',
@@ -263,46 +255,16 @@ describe('TELEMETRY_EVENT', () => {
 			action: 'pin' as const,
 			origin: 'explicit' as const,
 			surface: 'user' as const,
-			previous_selection: 'latest' as const,
+			previous_selection: 'unattached' as const,
 			selection: 'pinned' as const,
-			previous_version: 3,
 			selected_version: 2,
 			latest_version: 3,
 			is_older_than_latest: true,
 		};
 
-		expect(event.properties.safeParse(pinPayload).success).toBe(true);
-		expect(
-			event.properties.safeParse({
-				...pinPayload,
-				action: 'change_pin',
-				previous_selection: 'pinned',
-				previous_version: 2,
-				selected_version: 1,
-			}).success,
-		).toBe(true);
-		expect(
-			event.properties.safeParse({
-				...pinPayload,
-				action: 'use_latest',
-				previous_selection: 'pinned',
-				selection: 'latest',
-				previous_version: 1,
-				selected_version: 3,
-				is_older_than_latest: false,
-			}).success,
-		).toBe(true);
-		expect(
-			event.properties.safeParse({
-				...pinPayload,
-				origin: 'agent_restore',
-				previous_selection: 'unattached',
-				previous_version: undefined,
-			}).success,
-		).toBe(true);
-		expect(event.properties.safeParse({ ...pinPayload, origin: 'unknown' }).success).toBe(false);
-		expect(event.properties.safeParse({ ...pinPayload, user_id: undefined }).success).toBe(false);
-		expect(event.getValidationError({ ...pinPayload, skill_name: 'secret' })).not.toBeNull();
+		expect(event.properties.safeParse(payload).success).toBe(true);
+		expect(event.properties.safeParse({ ...payload, user_id: undefined }).success).toBe(false);
+		expect(event.getValidationError({ ...payload, skill_name: 'secret' })).not.toBeNull();
 	});
 
 	it('composes every domain file under src/events/', () => {

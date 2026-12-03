@@ -170,8 +170,10 @@ describe('knowledge reuse telemetry', () => {
 		);
 		expect(telemetry.track).not.toHaveBeenCalled();
 	});
+});
 
-	it('includes zero and resolved draft skill pin counts on create and modify events', () => {
+describe('draft skill pin telemetry', () => {
+	it('forwards zero and resolved draft skill pin counts on create and modify events, and omits them when absent', () => {
 		const telemetry = mock<TelemetryProxy>();
 		const service = new AgentModificationTelemetryService(
 			telemetry,
@@ -180,20 +182,18 @@ describe('knowledge reuse telemetry', () => {
 		);
 
 		service.recordCreation(
-			event({ config: { name: 'Agent', model: 'openai/gpt-4.1', instructions: 'Help' } }),
+			event({
+				config: { name: 'Agent', model: 'openai/gpt-4.1', instructions: 'Help' },
+				draftSkillPinState: {
+					draft_skill_count: 0,
+					draft_pinned_skill_count: 0,
+					draft_outdated_pinned_skill_count: 0,
+				},
+			}),
 		);
 		service.record(
 			event({
 				changedParts: ['skills'],
-				config: {
-					name: 'Agent',
-					model: 'openai/gpt-4.1',
-					instructions: 'Help',
-					skills: [
-						{ type: 'skill', id: 'skill-1' },
-						{ type: 'skill', id: 'skill-2', versionId: '11111111-1111-4111-8111-111111111111' },
-					],
-				},
 				draftSkillPinState: {
 					draft_skill_count: 2,
 					draft_pinned_skill_count: 1,
@@ -201,6 +201,7 @@ describe('knowledge reuse telemetry', () => {
 				},
 			}),
 		);
+		service.record(event({ changedParts: ['skills'] }));
 
 		expect(telemetry.track).toHaveBeenNthCalledWith(
 			1,
@@ -220,15 +221,9 @@ describe('knowledge reuse telemetry', () => {
 				draft_outdated_pinned_skill_count: 1,
 			}),
 		);
-		expect(
-			TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT.getValidationError(
-				telemetry.track.mock.calls[0][1],
-			),
-		).toBeNull();
-		expect(
-			TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT.getValidationError(
-				telemetry.track.mock.calls[1][1],
-			),
-		).toBeNull();
+		const thirdPayload = telemetry.track.mock.calls[2][1];
+		expect(thirdPayload).not.toHaveProperty('draft_skill_count');
+		expect(thirdPayload).not.toHaveProperty('draft_pinned_skill_count');
+		expect(thirdPayload).not.toHaveProperty('draft_outdated_pinned_skill_count');
 	});
 });

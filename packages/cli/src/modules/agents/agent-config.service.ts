@@ -277,7 +277,7 @@ export class AgentConfigService {
 
 		// Create a new draft version and save it with its history snapshot.
 		markAgentDraftDirty(entity);
-		const saved = await this.saveConfig(
+		const { saved, savedSkillRefs } = await this.saveConfig(
 			entity,
 			previousSkillRefs,
 			next.skillRefs,
@@ -289,11 +289,18 @@ export class AgentConfigService {
 		);
 
 		// Sync integrations and return the saved config.
-		return await this.finishConfigUpdate(saved, validatedConfig, replacement, clearOmitted);
+		return await this.finishConfigUpdate(
+			saved,
+			savedSkillRefs,
+			validatedConfig,
+			replacement,
+			clearOmitted,
+		);
 	}
 
 	private async finishConfigUpdate(
 		saved: ProjectAgent,
+		savedSkillRefs: AgentSkillRefs,
 		validatedConfig: AgentJsonConfig,
 		replacement: ConfigReplacement,
 		clearOmitted: boolean,
@@ -307,9 +314,7 @@ export class AgentConfigService {
 			);
 		}
 
-		const savedConfig =
-			composeJsonConfig(saved, await this.agentSkillRefs.refsForDraft(saved, {})) ??
-			validatedConfig;
+		const savedConfig = composeJsonConfig(saved, savedSkillRefs) ?? validatedConfig;
 
 		return {
 			config: savedConfig,
@@ -367,6 +372,15 @@ export class AgentConfigService {
 		const savedConfig = saved.schema
 			? toAgentDocument(saved.schema, savedSkillRefs)
 			: replacement.nextSchema;
+		const draftSkillPinState = await this.skillVersionTelemetry.recordVersionChanges({
+			agentId,
+			projectId,
+			userId: user.id,
+			surface: options.modifiedBy,
+			origin: 'explicit',
+			previousSkillRefs,
+			nextSkillRefs: savedSkillRefs,
+		});
 		await this.saveCompletion.configurationSaved(
 			{
 				agent: saved,
@@ -376,21 +390,13 @@ export class AgentConfigService {
 				by: options.modifiedBy,
 				changedParts,
 				changedSettings,
+				draftSkillPinState,
 			},
 			options.pushRef,
 			emitSetupCompleted,
 		);
-		await this.skillVersionTelemetry.recordVersionChanges({
-			agentId,
-			projectId,
-			userId: user.id,
-			surface: options.modifiedBy,
-			origin: 'explicit',
-			previousSkillRefs,
-			nextSkillRefs: savedSkillRefs,
-		});
 		this.logger.debug('Updated agent JSON config', { agentId, projectId });
-		return saved;
+		return { saved, savedSkillRefs };
 	}
 
 	private removeUnreferencedResources(
