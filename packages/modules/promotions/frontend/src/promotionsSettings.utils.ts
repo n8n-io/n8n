@@ -38,6 +38,18 @@ export const promotionEnvironmentBranch = (environment: PromotionEnvironmentSumm
 		? environment.settings.branchName
 		: environment.settings.baseBranchName;
 
+/** The part of a remote that tells repositories apart. SCP-style remotes are not URLs. */
+export const promotionRepositoryLabel = (remote: PromotionEnvironmentSummary['remote']): string => {
+	if (remote.repositoryPath) return remote.repositoryPath;
+	let path: string;
+	try {
+		path = new URL(remote.remoteUrl).pathname;
+	} catch {
+		path = remote.remoteUrl.slice(remote.remoteUrl.indexOf(':') + 1);
+	}
+	return path.replace(/^\/+/, '').replace(/\.git$/, '') || remote.remoteUrl;
+};
+
 export const promotionEnvironmentDirectionFields = (
 	direction: PromotionDirection,
 	branch: string,

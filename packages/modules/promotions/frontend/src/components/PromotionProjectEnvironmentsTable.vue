@@ -5,7 +5,11 @@ import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 
 import type { PromotionEnvironmentSummary } from '../promotionsSettings.api';
-import { promotionDirectionIcon, promotionEnvironmentBranch } from '../promotionsSettings.utils';
+import {
+	promotionDirectionIcon,
+	promotionEnvironmentBranch,
+	promotionRepositoryLabel,
+} from '../promotionsSettings.utils';
 
 defineProps<{
 	environments: PromotionEnvironmentSummary[];
@@ -22,25 +26,44 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 
+// The widths are shares of the table width. They sum to less than the narrowest settings page,
+// so the menu column never scrolls out of view.
 const headers = computed<Array<TableHeader<PromotionEnvironmentSummary>>>(() => [
-	{ title: i18n.baseText('generic.name'), key: 'name', disableSort: true },
+	{
+		title: i18n.baseText('generic.name'),
+		key: 'name',
+		width: 144,
+		disableSort: true,
+		resize: false,
+	},
 	{
 		title: i18n.baseText('settings.promotions.projectEnvironments.direction'),
 		key: 'direction',
+		width: 96,
 		disableSort: true,
+		resize: false,
 	},
 	{
 		title: i18n.baseText('settings.promotions.projectEnvironments.table.repository'),
 		key: 'remote',
+		width: 144,
 		disableSort: true,
+		resize: false,
 	},
-	{ title: i18n.baseText('generic.project'), key: 'projects', disableSort: true },
+	{
+		title: i18n.baseText('generic.project'),
+		key: 'projects',
+		width: 144,
+		disableSort: true,
+		resize: false,
+	},
 	{
 		title: '',
 		key: 'actions',
 		align: 'end',
-		width: 64,
+		width: 56,
 		disableSort: true,
+		resize: false,
 		value: () => undefined,
 	},
 ]);
@@ -75,6 +98,9 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 				<slot name="empty" />
 			</div>
 		</template>
+		<template #[`item.name`]="{ item }">
+			<N8nText :title="item.name">{{ item.name }}</N8nText>
+		</template>
 		<template #[`item.direction`]="{ item }">
 			<div :class="$style.direction">
 				<N8nIcon :icon="promotionDirectionIcon[item.direction]" color="text-dark" size="small" />
@@ -86,7 +112,7 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 		<template #[`item.remote`]="{ item }">
 			<div :class="$style.repository">
 				<N8nText :class="$style.ellipsis" :title="item.remote.remoteUrl">
-					{{ item.remote.remoteUrl }}
+					{{ promotionRepositoryLabel(item.remote) }}
 				</N8nText>
 				<N8nText :class="$style.ellipsis" size="small" color="text-light">
 					{{ promotionEnvironmentBranch(item) }}
@@ -94,7 +120,7 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 			</div>
 		</template>
 		<template #[`item.projects`]="{ item }">
-			<N8nText v-if="item.projects.length > 0">
+			<N8nText v-if="item.projects.length > 0" :class="$style.wrap">
 				{{ item.projects.map((project) => project.name).join(', ') }}
 			</N8nText>
 			<N8nText v-else color="text-light">
@@ -141,6 +167,14 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 
 .ellipsis {
 	@include utils.utils-ellipsis;
+}
+
+/* The cells truncate by default. All linked project names must show. */
+.wrap {
+	display: block;
+	padding-block: var(--spacing--2xs);
+	white-space: normal;
+	overflow-wrap: anywhere;
 }
 
 /* The cover cell has no padding or height. Match the height and inset of a row. */

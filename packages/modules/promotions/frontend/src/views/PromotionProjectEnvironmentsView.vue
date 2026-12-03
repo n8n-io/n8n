@@ -50,7 +50,7 @@ const search = ref('');
 const direction = ref<PromotionDirection>();
 
 const directionItems = computed(() =>
-	(['promote', 'apply'] as const).map((value) => ({
+	promotionDirectionSchema.options.map((value) => ({
 		value,
 		label: i18n.baseText(`settings.promotions.projectEnvironments.direction.${value}`),
 	})),

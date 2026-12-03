@@ -100,8 +100,10 @@ describe('PromotionProjectEnvironmentsView', () => {
 	it('shows one row for each project environment with its linked projects', async () => {
 		renderView();
 
-		expect(await screen.findByRole('row', { name: /Billing production/ })).toHaveTextContent(
-			'Billing',
+		const billingRow = await screen.findByRole('row', { name: /Billing production/ });
+		expect(billingRow).toHaveTextContent('Billing');
+		expect(within(billingRow).getByTitle(billing.remote.remoteUrl)).toHaveTextContent(
+			'acme/billing',
 		);
 		expect(screen.getByRole('row', { name: /Shared staging/ })).toHaveTextContent(
 			'Finance, Marketing',
