@@ -1455,6 +1455,28 @@ describe('ActiveWorkflowTriggers', () => {
 			});
 		});
 
+		it('does not untrack a newer registration when a late close of an older one settles', async () => {
+			let finishClose = () => {};
+			const oldResponse: ITriggerResponse = {
+				closeFunction: async () => await new Promise<void>((resolve) => (finishClose = resolve)),
+			};
+			const newResponse: ITriggerResponse = { closeFunction: vi.fn() };
+			workflow.getTriggerNodes.mockReturnValue([triggerNodeA]);
+			workflow.getPollNodes.mockReturnValue([]);
+			triggersAndPollers.runTriggerFunction.mockResolvedValueOnce(oldResponse);
+			await addTriggers(['a']);
+
+			const removal = activeWorkflowTriggers.removeTriggers(workflowId, new Set(['a']));
+			// A newer registration replaces the old one while the old close is still pending.
+			const triggers = activeWorkflowTriggers.get(workflowId)!;
+			triggers.delete('a');
+			triggers.addTriggerResponse('a', newResponse);
+			finishClose();
+			await removal;
+
+			expect(activeWorkflowTriggers.get(workflowId)?.get('a')).toBe(newResponse);
+		});
+
 		it('gives a new response of a node its own token and close count', async () => {
 			let failClose = () => {};
 			const oldResponse: ITriggerResponse = {
