@@ -83,7 +83,6 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			sessions: this.deps.sessions,
 			clock: this.deps.clock,
 			logger: this.deps.logger,
-			metrics: this.deps.metrics,
 		});
 		const claimer = new LeaseClaimer({
 			kind,
@@ -97,7 +96,6 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			clock: this.deps.clock,
 			hold,
 			logger: this.deps.logger,
-			metrics: this.deps.metrics,
 		});
 		this.managers.set(kind, manager);
 		this.claimers.set(kind, claimer);
