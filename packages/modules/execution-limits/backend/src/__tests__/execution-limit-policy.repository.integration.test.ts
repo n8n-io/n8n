@@ -350,8 +350,8 @@ describe('ExecutionLimitPolicyRepository', () => {
 
 			await repository.deleteScopePolicy('newProjects', {});
 
-			expect(await repository.findScopePolicyId('newProjects', {})).toBeNull();
-			expect(await repository.findScopePolicyId('personalProjects', {})).toBe(personal);
+			expect(await scopesOf(newProjects)).toEqual([]);
+			expect(await scopesOf(personal)).toEqual(['personalProjects']);
 		});
 	});
 });

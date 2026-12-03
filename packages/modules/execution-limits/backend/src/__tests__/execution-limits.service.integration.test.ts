@@ -17,7 +17,12 @@ import { ExecutionLimitsService } from '../execution-limits.service';
 import { ExecutionLimitsSnapshot } from '../execution-limits-snapshot';
 import { periodRange, toUtcDay } from '../execution-usage-period';
 import { ExecutionUsageService } from '../execution-usage.service';
-import { assignPolicyToProject, assignPolicyToScope, insertPolicy } from './policy-rows';
+import {
+	assignPolicyToProject,
+	assignPolicyToScope,
+	insertPolicy,
+	scopePolicyIds,
+} from './policy-rows';
 
 const USER_ID = '0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e11';
 const UNKNOWN_POLICY_ID = '0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e12';
@@ -958,17 +963,17 @@ describe('ExecutionLimitsService', () => {
 	});
 
 	describe('scope assignments', () => {
-		const scopePolicy = async () => await repository().findScopePolicyId('newProjects', {});
+		const scopePolicy = async () => await scopePolicyIds('newProjects');
 
 		it('assigns a policy, replaces it with another and removes it', async () => {
 			const [first, second] = [await insertPolicy(), await insertPolicy()];
 
 			await service.assignPolicyToScope(first, 'newProjects', USER_ID);
-			expect(await scopePolicy()).toBe(first);
+			expect(await scopePolicy()).toEqual([first]);
 			await service.assignPolicyToScope(second, 'newProjects', USER_ID);
-			expect(await scopePolicy()).toBe(second);
+			expect(await scopePolicy()).toEqual([second]);
 			await service.unassignPolicyFromScope('newProjects', USER_ID);
-			expect(await scopePolicy()).toBeNull();
+			expect(await scopePolicy()).toEqual([]);
 		});
 
 		it('rejects a policy that does not exist', async () => {

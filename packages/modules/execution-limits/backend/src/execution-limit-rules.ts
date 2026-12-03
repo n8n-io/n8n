@@ -63,10 +63,10 @@ export function findRemovedAssignments(
 	before: ProjectPolicy[],
 	after: ProjectPolicy[],
 ): ProjectPolicy[] {
-	const key = ({ projectId, policyId }: ProjectPolicy) => `${projectId}:${policyId}`;
-	const kept = new Set(after.map(key));
+	const assignmentKey = ({ projectId, policyId }: ProjectPolicy) => `${projectId}:${policyId}`;
+	const kept = new Set(after.map(assignmentKey));
 
-	return before.filter((row) => !kept.has(key(row)));
+	return before.filter((row) => !kept.has(assignmentKey(row)));
 }
 
 /**
@@ -78,15 +78,15 @@ export function resolveProjectPolicies(rows: ProjectPolicy[]): {
 	projectsWithSeveralPolicies: string[];
 } {
 	const byProject = new Map<string, ProjectPolicy>();
-	const several = new Set<string>();
+	const projectsWithSeveral = new Set<string>();
 
 	for (const row of rows) {
 		const current = byProject.get(row.projectId);
-		if (current) several.add(row.projectId);
+		if (current) projectsWithSeveral.add(row.projectId);
 		if (!current || isLowerLimit(row, current)) byProject.set(row.projectId, row);
 	}
 
-	return { byProject, projectsWithSeveralPolicies: [...several] };
+	return { byProject, projectsWithSeveralPolicies: [...projectsWithSeveral] };
 }
 
 /**
