@@ -43,7 +43,7 @@ import type { MockInstance } from 'vitest';
 import { claimAllLedgerRows } from '@n8n/backend-module-execution-ledger/testing';
 import { ActiveExecutions } from '@/active-executions';
 import { ExternalHooks } from '@/external-hooks';
-import { PolicyCheckFailedError } from '@/modules/policy-infrastructure/policy-check-failed.error';
+import { PolicyCheckFailedError } from '@/policy/policy-check-failed.error';
 import { POLICY_REFUSAL_CODE } from '@/policy/policy-refusal-response.error';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { JobProcessor } from '@/scaling/job-processor';

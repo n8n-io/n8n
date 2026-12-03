@@ -83,9 +83,8 @@ import {
 } from '@/executions/execution-id';
 import type { EngineV2ResumeRequest } from '@/interfaces';
 import { parseBody } from '@/middlewares';
-import { PolicyCheckFailedError } from '@/modules/policy-infrastructure/policy-check-failed.error';
-import { PolicyRefusalResponseError } from '@/policy/policy-refusal-response.error';
-import { PolicyViolationError, setRetryAfterHeader } from '@/policy/policy-violation.error';
+import { PolicyCheckFailedError } from '@/policy/policy-check-failed.error';
+import { toPublicPolicyResponseError } from '@/policy/policy-refusal-response.error';
 import * as ResponseHelper from '@/response-helper';
 import { WebhookResponseRelay } from '@/scaling/webhook-response-relay';
 import { EngineV2PayloadFiles } from '@/services/engine-v2-payload-files.service';
@@ -282,21 +281,6 @@ export function handleHostedChatResponse(
 	// "response is done" signal — it is what settles their promise and
 	// releases the expression isolate in their `finally`.
 	responder.respondWithNoResponse();
-}
-
-export function mapWebhookPolicyError(error: Error): ResponseError | undefined {
-	if (error instanceof PolicyViolationError) {
-		return new PolicyRefusalResponseError(error.message, error.httpStatusCode);
-	}
-
-	if (error instanceof PolicyCheckFailedError) {
-		return new PolicyRefusalResponseError(
-			'Could not verify policy, so the action was blocked',
-			503,
-		);
-	}
-
-	return undefined;
 }
 
 /**
@@ -1709,7 +1693,7 @@ export async function executeWebhook(
 		pendingEngineV2Response?.release();
 
 		const error = ensureError(e);
-		const policyResponseError = mapWebhookPolicyError(error);
+		const policyResponseError = toPublicPolicyResponseError(error);
 		if (error instanceof PolicyCheckFailedError) {
 			Container.get(ErrorReporter).error(error, { executionId });
 		}
@@ -1723,7 +1707,7 @@ export async function executeWebhook(
 			if (responder.hasResponded) throw policyResponseError;
 			return;
 		}
-		if (policyResponseError) setRetryAfterHeader(res, error);
+		if (policyResponseError) ResponseHelper.setRetryAfterHeader(res, policyResponseError);
 
 		// The trigger already sent the stream headers, so no error response can
 		// follow. End the stream, or the caller waits for chunks that never come.

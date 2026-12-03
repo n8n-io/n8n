@@ -15,8 +15,21 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import picocolors from 'picocolors';
 
-import { isPolicyRefusal, setRetryAfterHeader } from './policy/policy-violation.error';
+import { isPolicyRefusal } from './policy/policy-violation.error';
 import { applySandboxCSP } from './webhooks/webhook-response-headers';
+
+type HasRetryAfter = { retryAfterSeconds(): number | undefined };
+
+function hasRetryAfter(error: Error): error is Error & HasRetryAfter {
+	return 'retryAfterSeconds' in error && typeof error.retryAfterSeconds === 'function';
+}
+
+export function setRetryAfterHeader(res: Response, error: Error): void {
+	if (res.headersSent || !hasRetryAfter(error)) return;
+
+	const seconds = error.retryAfterSeconds();
+	if (seconds !== undefined) res.setHeader('Retry-After', String(seconds));
+}
 
 /**
  * Sends `stream` as the body of `res` and destroys `stream` however the call ends.

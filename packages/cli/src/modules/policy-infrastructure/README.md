@@ -352,8 +352,8 @@ registry is read on every decision, so load order cannot hide a check.
 | `policy-decision.service.ts`                 | Runs the checks with deadlines, combines their results, and emits the audit line and event   |
 | `policy-decision-audit.ts`                   | The audit line's shape and how it reads a target off each context                            |
 | `policy-lifecycle-handler.ts`                | The `workflowStart` host, one hook for every way an execution starts                         |
-| `policy-check-failed.error.ts`               | The 503 for a check that did not answer                                                      |
 | `../../policy/policy-enforcement.service.ts` | The enforcement point the hosts call, always loaded                                          |
 | `../../policy/policy-violation.error.ts`     | The 403 that carries `meta.violations`                                                       |
+| `../../policy/policy-check-failed.error.ts`  | The 503 for a check that did not answer                                                      |
 | `../../policy/policy-enforcement-backend.ts` | The interface `PolicyDecisionService` implements and the module registers                    |
 | `@n8n/decorators/src/policy-check/`          | `@PolicyCheck()`, the registry, the contexts, the `PolicyCleared` token                      |

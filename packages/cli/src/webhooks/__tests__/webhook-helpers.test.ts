@@ -99,7 +99,7 @@ import type { EngineV2ResumeRequest } from '@/interfaces';
 import { rawBodyReader } from '@/middlewares';
 import type { NodeTypes } from '@/node-types';
 import { type ResponseError, OperationalError, UnexpectedError, UserError } from '@n8n/errors';
-import { PolicyCheckFailedError } from '@/modules/policy-infrastructure/policy-check-failed.error';
+import { PolicyCheckFailedError } from '@/policy/policy-check-failed.error';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { PoolConfigService } from '@/scaling/pool-config.service.ee';
 import { ScalingService } from '@/scaling/scaling.service';
