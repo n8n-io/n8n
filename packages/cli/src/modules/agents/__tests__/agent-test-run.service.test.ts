@@ -923,10 +923,14 @@ describe('AgentTestRunService', () => {
 			await expect(
 				service.executePreparedDraftRun({
 					...preparedDraftRunInput,
+					chatMode: 'test',
 					errorMode: 'forward',
 					onChunk: vi.fn(),
 				}),
 			).resolves.toMatchObject({ status: 'completed' });
+			expect(simulationSessions.openForDraftRun).toHaveBeenCalledWith(
+				expect.objectContaining({ testRunRequested: true }),
+			);
 			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
 				TELEMETRY_EVENT.AGENTS.AGENT_TEST_RUN_TURN_FINISHED,
 				expect.objectContaining({ status: 'failed', backend: 'llm-mock' }),
