@@ -63,13 +63,17 @@ function filterToolReferences(part: ToolResultPart, tools: ToolSet): ToolResultP
 	return { ...part, output: { ...part.output, value } };
 }
 
+const ANTHROPIC_TOOL_SEARCH_NAME = /^anthropic\.tool_search(?:$|_)/;
+
+function isSearchToolResult(part: ToolResultPart, searchToolName?: string): boolean {
+	return part.toolName === searchToolName || ANTHROPIC_TOOL_SEARCH_NAME.test(part.toolName);
+}
+
 function prepareMessages(
 	messages: ModelMessage[],
 	tools: ToolSet,
 	searchToolName?: string,
 ): ModelMessage[] {
-	if (!searchToolName) return messages;
-
 	return messages.flatMap<ModelMessage>((message) => {
 		if (message.role !== 'assistant' || typeof message.content === 'string') return [message];
 
@@ -77,7 +81,7 @@ function prepareMessages(
 		const failedSearchIds = new Set(
 			message.content.flatMap((part) =>
 				part.type === 'tool-result' &&
-				part.toolName === searchToolName &&
+				isSearchToolResult(part, searchToolName) &&
 				(part.output.type === 'error-json' || part.output.type === 'error-text')
 					? [part.toolCallId]
 					: [],
@@ -89,7 +93,7 @@ function prepareMessages(
 				return !failedSearchIds.has(part.toolCallId);
 			})
 			.map((part) =>
-				part.type === 'tool-result' && part.toolName === searchToolName
+				part.type === 'tool-result' && isSearchToolResult(part, searchToolName)
 					? filterToolReferences(part, tools)
 					: part,
 			);

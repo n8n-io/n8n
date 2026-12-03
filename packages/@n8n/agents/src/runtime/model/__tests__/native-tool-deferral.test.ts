@@ -187,6 +187,13 @@ describe('native tool catalog', () => {
 				nativeToolDeferral: { eagerToolNames: ['workspace_read_file', 'workflow_lookup'] },
 			},
 		],
+		[
+			'history',
+			'anthropic.tool_search',
+			{
+				nativeToolDeferral: { eagerToolNames: ['workspace_read_file', 'workflow_lookup'] },
+			},
+		],
 	])(
 		'prunes unavailable search references from %s with %s',
 		async (source, searchToolName, config) => {
@@ -314,6 +321,91 @@ describe('native tool catalog', () => {
 			},
 		]);
 		expect(list.serialize()).toEqual(before);
+	});
+
+	it('prunes stale tool references and failed searches when searchToolName is undefined without mutating unrelated tool results', () => {
+		const unrelatedResult = {
+			type: 'tool-result' as const,
+			toolCallId: 'web_1',
+			toolName: 'anthropic.web_search_20250305',
+			output: {
+				type: 'json' as const,
+				value: [{ type: 'tool_reference', toolName: 'removed_tool' }],
+			},
+		};
+		const messages: ModelMessage[] = [
+			{
+				role: 'assistant',
+				content: [
+					{
+						type: 'tool-call',
+						toolCallId: 'search_1',
+						toolName: 'anthropic.tool_search',
+						input: { query: 'removed' },
+						providerExecuted: true,
+					},
+					{
+						type: 'tool-result',
+						toolCallId: 'search_1',
+						toolName: 'anthropic.tool_search',
+						output: {
+							type: 'json',
+							value: [
+								{ type: 'tool_reference', toolName: 'removed_tool' },
+								{ type: 'tool_reference', toolName: 'remaining_tool' },
+							],
+						},
+					},
+					{
+						type: 'tool-call',
+						toolCallId: 'search_2',
+						toolName: 'anthropic.tool_search_2',
+						input: { query: 'failed' },
+						providerExecuted: true,
+					},
+					{
+						type: 'tool-result',
+						toolCallId: 'search_2',
+						toolName: 'anthropic.tool_search_2',
+						output: {
+							type: 'error-json',
+							value: { type: 'tool_search_tool_result_error', errorCode: 'unavailable' },
+						},
+					},
+					{
+						type: 'tool-call',
+						toolCallId: 'web_1',
+						toolName: 'anthropic.web_search_20250305',
+						input: { query: 'docs' },
+						providerExecuted: true,
+					},
+					unrelatedResult,
+				],
+			},
+		];
+
+		const activeTools = toAiSdkTools([makeTool('remaining_tool')]);
+		const prepared = anthropicToolDeferral.prepareMessages?.(messages, activeTools, undefined);
+
+		expect(prepared).toMatchObject([
+			{
+				role: 'assistant',
+				content: [
+					{ type: 'tool-call', toolCallId: 'search_1', toolName: 'anthropic.tool_search' },
+					{
+						type: 'tool-result',
+						toolCallId: 'search_1',
+						toolName: 'anthropic.tool_search',
+						output: {
+							type: 'json',
+							value: [{ type: 'tool_reference', toolName: 'remaining_tool' }],
+						},
+					},
+					{ type: 'tool-call', toolCallId: 'web_1', toolName: 'anthropic.web_search_20250305' },
+					unrelatedResult,
+				],
+			},
+		]);
 	});
 
 	it.each(['cacheControl', 'cache_control'])(
