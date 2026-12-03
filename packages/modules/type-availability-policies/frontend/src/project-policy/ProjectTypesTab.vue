@@ -9,13 +9,20 @@ import TypeAccessTable, { type TypeAccessTableRow } from '../policy-access/TypeA
 import { useTypeDecorations } from '../policy-access/useTypeDecorations';
 import type { RestrictedTypeKind } from '../type-availability-policies.constants';
 
-const props = defineProps<{ kind: RestrictedTypeKind }>();
+const props = defineProps<{
+	kind: RestrictedTypeKind;
+	/** Not set while the project list loads. */
+	projectName?: string;
+}>();
 
 const emit = defineEmits<{ open: [name: string] }>();
 
 const i18n = useI18n();
 const store = useProjectPolicyStore();
-const { types, loading, changeAccess, changeAccessMany } = useProjectTypeAccess(props.kind);
+const { types, loading, changeAccess, changeAccessMany } = useProjectTypeAccess(
+	props.kind,
+	() => props.projectName,
+);
 const { selection, bulkBusy, bulkChange } = useBulkSelection(changeAccessMany);
 const { ready, decorationOf, load: loadDecorations } = useTypeDecorations(props.kind);
 

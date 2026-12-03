@@ -68,15 +68,20 @@ const access = (projectVersion: number, types: ProjectTypeAccess[]) => ({
 	types,
 });
 
-const setup = async () => {
+const setup = async (
+	kind: 'node' | 'credential' = 'node',
+	projectName: () => string | undefined = () => 'Security Engineering',
+) => {
 	vi.spyOn(useTypeAvailabilityPoliciesStore(), 'reload').mockResolvedValue();
 	const store = useProjectPolicyStore();
 	store.open('project-1');
-	await store.load(['node']);
-	const access = useProjectTypeAccess('node');
+	await store.load([kind]);
+	const access = useProjectTypeAccess(kind, projectName);
 	// The tab adds the bulk selection, as here.
 	return { ...access, ...useBulkSelection(access.changeAccessMany) };
 };
+
+const SUCCESS_TOAST = expect.objectContaining({ type: 'success' });
 
 describe('useProjectTypeAccess', () => {
 	beforeEach(() => {
@@ -247,6 +252,7 @@ describe('useProjectTypeAccess', () => {
 
 			expect(selection.value).toEqual([SLACK]);
 			expect(bulkBusy.value).toBe(false);
+			expect(mocks.showMessage).not.toHaveBeenCalledWith(SUCCESS_TOAST);
 		});
 
 		it('sends nothing for an access that a project cannot set', async () => {
@@ -407,6 +413,7 @@ describe('useProjectTypeAccess', () => {
 
 			expect(mocks.setProjectTypeAccess).not.toHaveBeenCalled();
 			expect(selection.value).toEqual([SLACK]);
+			expect(mocks.showMessage).not.toHaveBeenCalledWith(SUCCESS_TOAST);
 		});
 
 		it('asks once for a bulk restriction, and lists only the types that this project uses', async () => {
@@ -450,6 +457,96 @@ describe('useProjectTypeAccess', () => {
 					version: 1,
 				},
 			);
+		});
+	});
+
+	describe('bulk success toast', () => {
+		beforeEach(() => {
+			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
+			mocks.fetchProjectAccess.mockResolvedValue(
+				access(1, [
+					type(SLACK, 'allow', 'instance'),
+					type(NOTION, 'allow', 'instance'),
+					type(TELEGRAM, 'allow', 'instance'),
+				]),
+			);
+		});
+
+		const allThree = [
+			{ name: SLACK, label: 'Slack' },
+			{ name: NOTION, label: 'Notion' },
+			{ name: TELEGRAM, label: 'Telegram' },
+		];
+
+		it('names the count and the project after a bulk restriction saves', async () => {
+			const { bulkChange } = await setup();
+
+			await bulkChange(allThree, 'deny');
+
+			expect(mocks.showMessage).toHaveBeenCalledWith({
+				type: 'success',
+				title: '3 nodes restricted in Security Engineering',
+			});
+		});
+
+		it('names the count and the project after a bulk allow saves', async () => {
+			const GITHUB_API = 'githubApi';
+			const SLACK_API = 'slackApi';
+			mocks.fetchProjectAccess.mockResolvedValue(
+				access(1, [type(GITHUB_API, 'deny', 'project'), type(SLACK_API, 'deny', 'project')]),
+			);
+			const { bulkChange } = await setup('credential');
+
+			await bulkChange(
+				[
+					{ name: GITHUB_API, label: 'GitHub API' },
+					{ name: SLACK_API, label: 'Slack API' },
+				],
+				'allow',
+			);
+
+			expect(mocks.showMessage).toHaveBeenCalledWith({
+				type: 'success',
+				title: '2 credentials allowed in Security Engineering',
+			});
+		});
+
+		it('counts only the types that the save changed', async () => {
+			mocks.fetchProjectAccess.mockResolvedValue(
+				access(1, [
+					type(SLACK, 'deny', 'project'),
+					type(NOTION, 'allow', 'instance'),
+					type(TELEGRAM, 'allow', 'instance'),
+				]),
+			);
+			const { bulkChange } = await setup();
+
+			await bulkChange(allThree, 'deny');
+
+			expect(mocks.showMessage).toHaveBeenCalledWith({
+				type: 'success',
+				title: '2 nodes restricted in Security Engineering',
+			});
+		});
+
+		it('says "this project" while the project name is not known', async () => {
+			const { bulkChange } = await setup('node', () => undefined);
+
+			await bulkChange(allThree, 'deny');
+
+			expect(mocks.showMessage).toHaveBeenCalledWith({
+				type: 'success',
+				title: '3 nodes restricted in this project',
+			});
+		});
+
+		it('shows no success toast for a change of one row', async () => {
+			const { changeAccess } = await setup();
+
+			await changeAccess(SLACK, 'deny', 'Slack');
+
+			expect(mocks.setProjectTypeAccess).toHaveBeenCalledTimes(1);
+			expect(mocks.showMessage).not.toHaveBeenCalledWith(SUCCESS_TOAST);
 		});
 	});
 });

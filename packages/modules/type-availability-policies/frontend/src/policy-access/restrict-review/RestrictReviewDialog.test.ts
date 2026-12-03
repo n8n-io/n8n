@@ -371,19 +371,103 @@ describe('RestrictReviewDialog', () => {
 			).toBeInTheDocument();
 		});
 
-		it('counts the types that this project uses in a bulk restriction', async () => {
-			useRestrictReviewStore().bulkRequest = {
-				kind: 'node',
-				total: 3,
-				items: [{ name: notion.name, label: 'Notion', usage: notion.usage }],
-			};
-			renderProject();
+		describe('bulk restriction', () => {
+			const used: BulkRestrictReviewRequest['items'] = [
+				{
+					name: 'n8n-nodes-base.slack',
+					label: 'Slack',
+					usage: { uses: 30, workflows: 6, activeWorkflows: 1, projects: 1 },
+				},
+				{ name: notion.name, label: 'Notion', usage: notion.usage },
+				{
+					name: 'n8n-nodes-base.github',
+					label: 'GitHub',
+					usage: { uses: 19, workflows: 4, activeWorkflows: 1, projects: 1 },
+				},
+			];
 
-			expect(
-				await screen.findByText(
-					"Users of this project won't be able to add or use these nodes. In this project, 1 of the 3 selected items is currently used:",
-				),
-			).toBeInTheDocument();
+			const openProjectBulk = (
+				request: BulkRestrictReviewRequest,
+				props: { projectName?: string } = { projectName: 'Security Engineering' },
+			) => {
+				const review = useRestrictReviewStore();
+				review.bulkRequest = request;
+				const resolve = vi.spyOn(review, 'resolve');
+				renderComponent({ props: { scope: 'project', ...props } });
+				return { resolve };
+			};
+
+			it('names the project and sums the usage of the selected types', async () => {
+				openProjectBulk({ kind: 'node', total: 3, items: used });
+
+				expect(
+					await screen.findByText('Restrict 3 nodes in Security Engineering?'),
+				).toBeInTheDocument();
+				expect(
+					screen.getByText(
+						"Users in this project won't be able to add or use them. They are currently used in:",
+					),
+				).toBeInTheDocument();
+				expect(screen.getByText('52 uses across 12 workflows')).toBeInTheDocument();
+				expect(screen.getByText('2 active workflows')).toBeInTheDocument();
+				expect(
+					screen.getByText("Affected workflows can't be published or executed."),
+				).toBeInTheDocument();
+				expect(screen.queryByText(/^Notion:/)).not.toBeInTheDocument();
+			});
+
+			it('says how many of the selected types are used when not all of them are', async () => {
+				openProjectBulk({ kind: 'node', total: 3, items: used.slice(0, 2) });
+
+				expect(
+					await screen.findByText(
+						"Users in this project won't be able to add or use them. 2 of them are currently used in:",
+					),
+				).toBeInTheDocument();
+				expect(screen.getByText('33 uses across 8 workflows')).toBeInTheDocument();
+				expect(screen.getByText('1 active workflow')).toBeInTheDocument();
+			});
+
+			it('keeps a type whose counts did not load out of the sum, on its own line', async () => {
+				openProjectBulk({
+					kind: 'node',
+					total: 3,
+					items: [...used.slice(0, 2), { ...used[2], usage: null }],
+				});
+
+				expect(
+					await screen.findByText(
+						"Users in this project won't be able to add or use them. 2 of them are currently used in:",
+					),
+				).toBeInTheDocument();
+				expect(screen.getByText('33 uses across 8 workflows')).toBeInTheDocument();
+				expect(
+					screen.getByText('GitHub: the usage could not be loaded, so it may be in use'),
+				).toBeInTheDocument();
+			});
+
+			it('uses the credential text', async () => {
+				openProjectBulk({ kind: 'credential', total: 2, items: used.slice(0, 2) });
+
+				expect(
+					await screen.findByText('Restrict 2 credentials in Security Engineering?'),
+				).toBeInTheDocument();
+			});
+
+			it('says "this project" while the project name is not known', async () => {
+				openProjectBulk({ kind: 'node', total: 3, items: used }, {});
+
+				expect(await screen.findByText('Restrict 3 nodes in this project?')).toBeInTheDocument();
+			});
+
+			it('confirms with Restrict, without the count', async () => {
+				const { resolve } = openProjectBulk({ kind: 'node', total: 3, items: used });
+
+				await userEvent.click(await screen.findByRole('button', { name: 'Restrict' }));
+
+				expect(resolve).toHaveBeenCalledWith(true);
+				expect(screen.queryByRole('button', { name: 'Restrict 3' })).not.toBeInTheDocument();
+			});
 		});
 
 		it('reports the project scope', async () => {

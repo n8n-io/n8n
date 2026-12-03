@@ -295,6 +295,7 @@ onMounted(() => {
 				:key="`${projectId}:${activeTab}`"
 				ref="tab"
 				:kind="activeTab"
+				:project-name="project?.name"
 				@open="openDetails"
 			>
 				<template #toolbar-start>
@@ -318,7 +319,7 @@ onMounted(() => {
 			@update:open="closeDetails"
 			@close-auto-focus="onDialogCloseAutoFocus"
 		/>
-		<RestrictReviewDialog scope="project" :stacked="!!details" />
+		<RestrictReviewDialog scope="project" :project-name="project?.name" :stacked="!!details" />
 	</N8nSettingsLayout>
 </template>
 

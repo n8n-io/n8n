@@ -6,13 +6,19 @@ import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { computed } from 'vue';
 
-import { useRestrictReviewStore } from './restrict-review.store';
+import { useRestrictReviewStore, type BulkRestrictReviewRequest } from './restrict-review.store';
 import type { RestrictedTypeKind } from '../../type-availability-policies.constants';
 import { TELEMETRY_POLICY_KIND } from '../../type-availability-policies.telemetry';
 
-const { scope, stacked = false } = defineProps<{
+const {
+	scope,
+	projectName,
+	stacked = false,
+} = defineProps<{
 	/** Whose counts the review shows: of the instance, or of the open project only. */
 	scope: NodeTypeAvailabilityScope;
+	/** The project that the review names in project scope. Not set while the project list loads. */
+	projectName?: string;
 	/** The review opens above an access dialog. */
 	stacked?: boolean;
 }>();
@@ -21,7 +27,7 @@ const i18n = useI18n();
 const telemetry = useTelemetry();
 const review = useRestrictReviewStore();
 
-type DescriptionKeys = { known: BaseTextKey; unknown: BaseTextKey; bulk: BaseTextKey };
+type DescriptionKeys = { known: BaseTextKey; unknown: BaseTextKey };
 
 const DESCRIPTION_KEY: Record<
 	NodeTypeAvailabilityScope,
@@ -31,24 +37,20 @@ const DESCRIPTION_KEY: Record<
 		node: {
 			known: 'typeAvailabilityPolicies.restrictReview.description.node',
 			unknown: 'typeAvailabilityPolicies.restrictReview.descriptionUsageUnknown.node',
-			bulk: 'typeAvailabilityPolicies.restrictReview.bulk.description.node',
 		},
 		credential: {
 			known: 'typeAvailabilityPolicies.restrictReview.description.credential',
 			unknown: 'typeAvailabilityPolicies.restrictReview.descriptionUsageUnknown.credential',
-			bulk: 'typeAvailabilityPolicies.restrictReview.bulk.description.credential',
 		},
 	},
 	project: {
 		node: {
 			known: 'typeAvailabilityPolicies.restrictReview.project.description.node',
 			unknown: 'typeAvailabilityPolicies.restrictReview.project.descriptionUsageUnknown.node',
-			bulk: 'typeAvailabilityPolicies.restrictReview.project.bulk.description.node',
 		},
 		credential: {
 			known: 'typeAvailabilityPolicies.restrictReview.project.description.credential',
 			unknown: 'typeAvailabilityPolicies.restrictReview.project.descriptionUsageUnknown.credential',
-			bulk: 'typeAvailabilityPolicies.restrictReview.project.bulk.description.credential',
 		},
 	},
 };
@@ -58,7 +60,32 @@ const BULK_TITLE_KEY: Record<RestrictedTypeKind, BaseTextKey> = {
 	credential: 'typeAvailabilityPolicies.restrictReview.bulk.title.credential',
 };
 
-const usesText = (usage: TypeUsage) =>
+const BULK_DESCRIPTION_KEY: Record<RestrictedTypeKind, BaseTextKey> = {
+	node: 'typeAvailabilityPolicies.restrictReview.bulk.description.node',
+	credential: 'typeAvailabilityPolicies.restrictReview.bulk.description.credential',
+};
+
+const PROJECT_BULK_TITLE_KEY: Record<RestrictedTypeKind, BaseTextKey> = {
+	node: 'typeAvailabilityPolicies.restrictReview.project.bulk.title.node',
+	credential: 'typeAvailabilityPolicies.restrictReview.project.bulk.title.credential',
+};
+
+/** The counts that the review lines show. */
+type WorkflowUsage = Pick<TypeUsage, 'uses' | 'workflows' | 'activeWorkflows'>;
+
+/** The counts of the types added together. */
+function sumTypeUsage(usages: readonly TypeUsage[]): WorkflowUsage {
+	return usages.reduce<WorkflowUsage>(
+		(sum, usage) => ({
+			uses: sum.uses + usage.uses,
+			workflows: sum.workflows + usage.workflows,
+			activeWorkflows: sum.activeWorkflows + usage.activeWorkflows,
+		}),
+		{ uses: 0, workflows: 0, activeWorkflows: 0 },
+	);
+}
+
+const usesText = (usage: WorkflowUsage) =>
 	i18n.baseText('typeAvailabilityPolicies.restrictReview.uses', {
 		interpolate: {
 			uses: i18n.baseText('typeAvailabilityPolicies.restrictReview.usesCount', {
@@ -72,43 +99,94 @@ const usesText = (usage: TypeUsage) =>
 		},
 	});
 
-const activeText = (usage: TypeUsage) =>
+const activeText = (usage: WorkflowUsage) =>
 	i18n.baseText('typeAvailabilityPolicies.restrictReview.activeWorkflows', {
 		adjustToNumber: usage.activeWorkflows,
 		interpolate: { count: String(usage.activeWorkflows) },
 	});
 
+const unknownUsageText = (label: string) =>
+	i18n.baseText('typeAvailabilityPolicies.restrictReview.bulk.itemUsageUnknown', {
+		interpolate: { name: label },
+	});
+
+type ReviewContent = {
+	bulk: boolean;
+	title: string;
+	description: string;
+	lines: string[];
+	consequence: string;
+	actionLabel: string;
+};
+
+/**
+ * The review of a bulk restriction on a project page. It adds the counts of the types together,
+ * as the design does. A type whose counts did not load stays out of the sum and gets its own line.
+ */
+function projectBulkContent(bulk: BulkRestrictReviewRequest): ReviewContent {
+	const known = bulk.items.flatMap(({ usage }) => (usage ? [usage] : []));
+	const unknown = bulk.items.filter(({ usage }) => usage === null);
+	const sum = sumTypeUsage(known);
+	return {
+		bulk: true,
+		title: i18n.baseText(PROJECT_BULK_TITLE_KEY[bulk.kind], {
+			adjustToNumber: bulk.total,
+			interpolate: {
+				count: String(bulk.total),
+				project: projectName ?? i18n.baseText('typeAvailabilityPolicies.projectPolicy.thisProject'),
+			},
+		}),
+		description:
+			known.length === bulk.total
+				? i18n.baseText('typeAvailabilityPolicies.restrictReview.project.bulk.description.all', {
+						adjustToNumber: bulk.total,
+					})
+				: i18n.baseText('typeAvailabilityPolicies.restrictReview.project.bulk.description.some', {
+						adjustToNumber: known.length,
+						interpolate: { affected: String(known.length) },
+					}),
+		lines: [
+			...(known.length ? [usesText(sum), activeText(sum)] : []),
+			...unknown.map(({ label }) => unknownUsageText(label)),
+		],
+		consequence: i18n.baseText('typeAvailabilityPolicies.restrictReview.project.consequence'),
+		actionLabel: i18n.baseText('typeAvailabilityPolicies.restrictReview.confirm'),
+	};
+}
+
+/** The review of a bulk restriction on the instance page. */
+function instanceBulkContent(bulk: BulkRestrictReviewRequest): ReviewContent {
+	// A type whose counts did not load gets its own line, but it does not count as in use.
+	const used = bulk.items.filter(({ usage }) => usage !== null).length;
+	return {
+		bulk: true,
+		title: i18n.baseText(BULK_TITLE_KEY[bulk.kind], {
+			adjustToNumber: bulk.total,
+			interpolate: { count: String(bulk.total) },
+		}),
+		description: i18n.baseText(BULK_DESCRIPTION_KEY[bulk.kind], {
+			adjustToNumber: used,
+			interpolate: { affected: String(used), total: String(bulk.total) },
+		}),
+		// Each type on its own line: a sum would count a workflow that uses several of them twice.
+		lines: bulk.items.map(({ label, usage }) =>
+			usage
+				? i18n.baseText('typeAvailabilityPolicies.restrictReview.bulk.item', {
+						interpolate: { name: label, uses: usesText(usage), active: activeText(usage) },
+					})
+				: unknownUsageText(label),
+		),
+		consequence: i18n.baseText('typeAvailabilityPolicies.restrictReview.consequence'),
+		actionLabel: i18n.baseText('typeAvailabilityPolicies.restrictReview.bulk.confirm', {
+			interpolate: { count: String(bulk.total) },
+		}),
+	};
+}
+
 /** What the open review shows, or `null` when no review is open. */
-const content = computed(() => {
+const content = computed((): ReviewContent | null => {
 	const bulk = review.bulkRequest;
-	if (bulk) {
-		// A type whose counts did not load gets its own line, but it does not count as in use.
-		const used = bulk.items.filter(({ usage }) => usage !== null).length;
-		return {
-			bulk: true,
-			title: i18n.baseText(BULK_TITLE_KEY[bulk.kind], {
-				adjustToNumber: bulk.total,
-				interpolate: { count: String(bulk.total) },
-			}),
-			description: i18n.baseText(DESCRIPTION_KEY[scope][bulk.kind].bulk, {
-				adjustToNumber: used,
-				interpolate: { affected: String(used), total: String(bulk.total) },
-			}),
-			// Each type on its own line: a sum would count a workflow that uses several of them twice.
-			lines: bulk.items.map(({ label, usage }) =>
-				usage
-					? i18n.baseText('typeAvailabilityPolicies.restrictReview.bulk.item', {
-							interpolate: { name: label, uses: usesText(usage), active: activeText(usage) },
-						})
-					: i18n.baseText('typeAvailabilityPolicies.restrictReview.bulk.itemUsageUnknown', {
-							interpolate: { name: label },
-						}),
-			),
-			actionLabel: i18n.baseText('typeAvailabilityPolicies.restrictReview.bulk.confirm', {
-				interpolate: { count: String(bulk.total) },
-			}),
-		};
-	}
+	if (bulk) return scope === 'project' ? projectBulkContent(bulk) : instanceBulkContent(bulk);
 
 	const single = review.request;
 	if (!single) return null;
@@ -121,6 +199,7 @@ const content = computed(() => {
 			DESCRIPTION_KEY[scope][single.kind][single.usage ? 'known' : 'unknown'],
 		),
 		lines: single.usage ? [usesText(single.usage), activeText(single.usage)] : [],
+		consequence: i18n.baseText('typeAvailabilityPolicies.restrictReview.consequence'),
 		actionLabel: i18n.baseText('typeAvailabilityPolicies.restrictReview.confirm'),
 	};
 });
@@ -173,7 +252,7 @@ function onOpenChange(open: boolean) {
 				</li>
 			</ul>
 			<N8nText tag="p" size="medium" color="text-dark">
-				{{ i18n.baseText('typeAvailabilityPolicies.restrictReview.consequence') }}
+				{{ content.consequence }}
 			</N8nText>
 		</div>
 	</N8nAlertDialog>
