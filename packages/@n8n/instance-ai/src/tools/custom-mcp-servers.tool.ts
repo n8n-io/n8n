@@ -637,7 +637,8 @@ async function nodeOperationLabel(
 				(!Array.isArray(shownFor) || (resource !== undefined && shownFor.includes(resource)))
 			);
 		});
-		const value = node.nodeParameters[name] ?? declaredBy[0]?.default;
+		const stored = node.nodeParameters[name];
+		const value = stored !== undefined ? stored : declaredBy[0]?.default;
 		if (typeof value !== 'string' || value.length === 0) return undefined;
 		const option = declaredBy
 			.flatMap((property) => property.options ?? [])

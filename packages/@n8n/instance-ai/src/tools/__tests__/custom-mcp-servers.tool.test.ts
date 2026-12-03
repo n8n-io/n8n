@@ -1220,6 +1220,31 @@ describe('custom-mcp-servers tool', () => {
 			);
 		});
 
+		it('names no default operation for an operation that is null, as n8n runs it with null', async () => {
+			const getDescription = vi.fn().mockResolvedValue({
+				properties: [
+					{
+						name: 'operation',
+						default: 'post',
+						options: [{ name: 'Send', value: 'post' }],
+					},
+				],
+			});
+			const suspend = vi.fn();
+
+			await executeTool(
+				createCustomMcpServersTool(
+					createContext(service, { nodeService: { getDescription } } as never),
+				),
+				{ ...input, node: { ...slackNode, nodeParameters: { operation: null } } },
+				suspendCtx(suspend),
+			);
+
+			expect(suspend).toHaveBeenCalledWith(
+				expect.objectContaining({ message: expect.not.stringContaining('Operation:') }),
+			);
+		});
+
 		it('names the URL of an HTTP Request tool on the card', async () => {
 			const suspend = vi.fn();
 
