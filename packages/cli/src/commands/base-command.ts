@@ -416,6 +416,12 @@ export abstract class BaseCommand<F = never> {
 				);
 				process.exit(1);
 			}
+			if (Container.get(ObjectStoreConfig).bucket.name === '') {
+				this.logger.error(
+					'S3 binary data storage requires `N8N_EXTERNAL_STORAGE_S3_BUCKET_NAME` to be set.',
+				);
+				process.exit(1);
+			}
 		}
 
 		if (isAzureWriteMode) {
@@ -607,6 +613,10 @@ export abstract class BaseCommand<F = never> {
 	/** One-off commands that run workflows init only the modules they need. */
 	async initExecutionLedger() {
 		await this.moduleRegistry.initModules(this.instanceSettings.instanceType, ['execution-ledger']);
+	}
+
+	async initExecutionLimits() {
+		await this.moduleRegistry.initModules(this.instanceSettings.instanceType, ['execution-limits']);
 	}
 
 	/** Starts one code execution backend. An instance never loads both. */

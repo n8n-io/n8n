@@ -2,6 +2,7 @@ import type { IconName } from '@n8n/design-system';
 import { i18n } from '@n8n/i18n';
 import { isRecord } from '@n8n/utils/is-record';
 
+import { TOOL_CALL_STATE } from '@/features/ai/shared/agentsChat/constants';
 import type { ToolCall } from '@/features/ai/shared/agentsChat/types';
 
 export interface AgentHeldAction {
@@ -88,9 +89,12 @@ function sentenceCase(value: string): string {
 	return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-const SEND_VERBS: ReadonlySet<string> = new Set(['send', 'post', 'reply', 'forward', 'notify']);
-// Verbs that change a thing that exists. The result is saved, also when the thing is a message.
-const CHANGE_VERBS: ReadonlySet<string> = new Set([
+const ACTION_VERBS: ReadonlySet<string> = new Set([
+	'send',
+	'post',
+	'reply',
+	'forward',
+	'notify',
 	'edit',
 	'update',
 	'modify',
@@ -98,10 +102,6 @@ const CHANGE_VERBS: ReadonlySet<string> = new Set([
 	'delete',
 	'remove',
 	'archive',
-]);
-const ACTION_VERBS: ReadonlySet<string> = new Set([
-	...SEND_VERBS,
-	...CHANGE_VERBS,
 	'create',
 	'add',
 	'append',
@@ -201,8 +201,10 @@ function extractTarget(input: unknown, fallbackSummary?: string): string | undef
 /**
  * A tool call is a held write when the simulation reported `world_write` evidence
  * (a send or change held in the simulated world rather than executed in real apps).
+ * A call that threw keeps its evidence, but the backend holds no action for it.
  */
 export function isHeldWriteToolCall(toolCall: ToolCall): boolean {
+	if (toolCall.state !== TOOL_CALL_STATE.DONE) return false;
 	const simulation = toolCall.simulation;
 	if (!simulation || simulation.route === 'blocked') return false;
 	return simulation.evidence?.includes('world_write') === true;
@@ -226,45 +228,15 @@ export function extractHeldActions(toolCalls: readonly ToolCall[]): AgentHeldAct
 	});
 }
 
-// Objects that an action sends. Any other object is saved.
-const SENT_OBJECTS: ReadonlySet<string> = new Set([
-	'email',
-	'mail',
-	'message',
-	'reply',
-	'notification',
-	'sms',
-	'dm',
-	'post',
-]);
-
 /**
- * What an action makes or sends, in lower case: `email` for `Send email`, `row` for `Append row`.
- * An action without an object is an `action`: a tool named after its app, or a verb alone
- * such as `Send`.
+ * One row per action, with its verb so a delete reads apart from a create: `Linear: Delete issue`.
  */
-export function actionObject(action: Pick<AgentHeldAction, 'actionLabel' | 'appName'>): string {
-	const words = action.actionLabel.toLowerCase().split(/\s+/).filter(Boolean);
-	if (words.length === 0 || action.actionLabel === action.appName) return objectFallback();
-	const last = words[words.length - 1];
-	// `Reply` and `Post` are also objects. `Send` is not.
-	if (words.length === 1 && ACTION_VERBS.has(last) && !SENT_OBJECTS.has(last))
-		return objectFallback();
-	return last;
-}
-
-function objectFallback(): string {
-	return i18n.baseText('agents.testRun.holdReplay.actionObjectFallback');
-}
-
-/** Whether a run action was sent (an email, a message) or saved (a row, a contact). */
-export function actionOutcome(
-	action: Pick<AgentHeldAction, 'actionLabel' | 'appName'>,
-): 'sent' | 'saved' {
-	const verb = action.actionLabel.toLowerCase().split(/\s+/)[0] ?? '';
-	if (SEND_VERBS.has(verb)) return 'sent';
-	if (CHANGE_VERBS.has(verb)) return 'saved';
-	return SENT_OBJECTS.has(actionObject(action)) ? 'sent' : 'saved';
+export function heldActionRowLabel(action: AgentHeldAction): string {
+	// A tool named after its app (`github`) or a verb alone (`edit_message`) has one name to show.
+	if (action.actionLabel.toLowerCase() === action.appName.toLowerCase()) return action.appName;
+	return i18n.baseText('agents.testRun.holdReplay.actionRow', {
+		interpolate: { app: action.appName, action: action.actionLabel },
+	});
 }
 
 export function formatPreviewEntries(input: unknown): Array<{ key: string; value: string }> {

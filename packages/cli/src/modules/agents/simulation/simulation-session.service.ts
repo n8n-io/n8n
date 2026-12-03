@@ -48,6 +48,12 @@ export interface OpenSimulationInput {
 	testRunRequested?: boolean;
 }
 
+/**
+ * The longest time held actions keep a session past its idle time, counted from when the session
+ * opened. After it, an idle session expires and its held actions are lost.
+ */
+export const HELD_ACTIONS_MAX_SESSION_LIFETIME_MS = 4 * Time.hours.toMilliseconds;
+
 /** Decides whether a draft run is a test run. A marked test chat stays one, also with the flag off. */
 @Service()
 export class SimulationSessionService {
@@ -60,7 +66,10 @@ export class SimulationSessionService {
 			void this.closeWorld(expired.session);
 		},
 		// The held actions exist only in the session, so it stays until they are committed.
-		(cached) => cached.session.hasPendingHeldActions(),
+		// The cap stops an abandoned chat from keeping its world open for ever.
+		(cached) =>
+			cached.session.hasPendingHeldActions() &&
+			Date.now() - cached.createdAt < HELD_ACTIONS_MAX_SESSION_LIFETIME_MS,
 	);
 
 	private readonly opening = new Map<string, Promise<SimulationSession | undefined>>();
@@ -329,6 +338,7 @@ export class SimulationSessionService {
 			// The binding stays in this process. The backend never receives it.
 			...(binding ? { bindingDigest: binding.digest } : {}),
 			marked,
+			createdAt: Date.now(),
 		};
 		this.sessions.set(sessionKey(input), entry);
 		return session;
@@ -479,8 +489,7 @@ export class SimulationSessionService {
 		const workflows = await findWorkflowToolWorkflows(this.workflowRepository, refs, projectId);
 		for (const ref of refs) {
 			const workflow = workflows.get(ref.workflowId ?? ref.workflow);
-			// Draft runs start workflow tools in manual mode.
-			const gap = workflow ? instrumentedRunGap(workflow, 'manual') : undefined;
+			const gap = workflow ? instrumentedRunGap(workflow) : undefined;
 			if (gap) gaps.set(sanitizeToolName(ref.name ?? ref.workflow), gap);
 		}
 		return gaps;
@@ -575,6 +584,8 @@ interface CachedSession {
 	bindingDigest?: string;
 	/** True after this session stored the test chat marker of its thread. */
 	marked: boolean;
+	/** When the session opened, in milliseconds since the epoch. */
+	createdAt: number;
 }
 
 interface DescribedAgent {

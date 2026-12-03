@@ -5,7 +5,7 @@ import { computed } from 'vue';
 
 import AgentModal from '../modals/AgentModal.vue';
 import AgentHeldActionIcon from './AgentHeldActionIcon.vue';
-import { actionObject, type AgentHeldAction } from './heldActions';
+import { heldActionRowLabel, type AgentHeldAction } from './heldActions';
 
 const props = withDefaults(
 	defineProps<{
@@ -69,11 +69,7 @@ function onConfirm() {
 				>
 					<AgentHeldActionIcon :action="action" :size="18" :class="$style.itemIcon" />
 					<span :class="$style.itemText">
-						<span :class="$style.itemLabel">{{
-							i18n.baseText('agents.testRun.holdReplay.actionRow', {
-								interpolate: { app: action.appName, object: actionObject(action) },
-							})
-						}}</span>
+						<span :class="$style.itemLabel">{{ heldActionRowLabel(action) }}</span>
 						<span v-if="action.target" :class="$style.itemMeta">{{ action.target }}</span>
 					</span>
 				</li>

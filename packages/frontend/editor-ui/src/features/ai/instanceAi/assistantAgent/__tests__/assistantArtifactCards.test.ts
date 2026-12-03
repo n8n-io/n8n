@@ -79,12 +79,18 @@ describe('findAssistantArtifactCards', () => {
 		});
 	});
 
-	it('shows an Agent card at the last change of a turn, after the turn ends', () => {
-		const toolCalls = [selectAgent('c1', 'a1'), patchConfig('c2', 'a1')];
+	it('shows an Agent card at the latest finished change of a turn, during the turn and after it', () => {
+		const running = { ...patchConfig('c2', 'a1'), result: undefined, isLoading: true };
+		const live = findAssistantArtifactCards(
+			[turn('t1', [selectAgent('c1', 'a1'), running], true)],
+			undefined,
+		);
+		expect([...live.keys()]).toEqual(['c1']);
 
-		expect(findAssistantArtifactCards([turn('t1', toolCalls, true)], undefined).size).toBe(0);
-
-		const cards = findAssistantArtifactCards([turn('t1', toolCalls)], undefined);
+		const cards = findAssistantArtifactCards(
+			[turn('t1', [selectAgent('c1', 'a1'), patchConfig('c2', 'a1')])],
+			undefined,
+		);
 		expect([...cards.keys()]).toEqual(['c2']);
 		// The config change has no project, so the card keeps the project of the selection.
 		expect(cards.get('c2')).toMatchObject({ type: 'agent', resourceId: 'a1', projectId: 'p1' });

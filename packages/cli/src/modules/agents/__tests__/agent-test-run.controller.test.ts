@@ -1,14 +1,23 @@
 import type { Agent as RuntimeAgent, BuiltTool } from '@n8n/agents';
 import { AgentTestRunResetDto } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
-import type { Publisher, TelemetryProxy } from '@n8n/backend-services';
+import type { EventService, Publisher, TelemetryProxy } from '@n8n/backend-services';
+import type { GlobalConfig } from '@n8n/config';
 import type { AuthenticatedRequest, User } from '@n8n/db';
-import { BadRequestError, NotFoundError } from '@n8n/errors';
-import type { Response } from 'express';
+import { ControllerRegistryMetadata, type Controller } from '@n8n/decorators';
+import { Container } from '@n8n/di';
+import { NotFoundError } from '@n8n/errors';
+import express, { json, type Response } from 'express';
 import type { INode, IWorkflowExecuteAdditionalData } from 'n8n-workflow';
+import request from 'supertest';
 import { mock } from 'vitest-mock-extended';
 
+import type { AuthService } from '@/auth/auth.service';
+import { ControllerRegistry } from '@/controller.registry';
+import type { License } from '@/license';
 import { userHasScopes } from '@/permissions.ee/check-access';
+import type { LastActiveAtService } from '@/services/last-active-at.service';
+import { RateLimitService } from '@/services/rate-limit.service';
 
 import type { AgentRuntime, AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { AgentTestRunController } from '../agent-test-run.controller';
@@ -90,23 +99,82 @@ describe('AgentTestRunController', () => {
 		expect(commitService.commitHeldActions).not.toHaveBeenCalled();
 	});
 
-	it('rejects an invalid commit payload with BadRequestError', async () => {
-		const commitService = mock<HeldActionCommitService>();
-		const controller = new AgentTestRunController(
-			mock<SafeTestingFlagGate>(),
-			mock<SimulationSessionService>(),
-			commitService,
-			mock<Publisher>(),
-			mock<Logger>(),
-		);
+	describe('POST /:agentId/test-run/commit through the controller registry', () => {
+		const commitPath = '/rest/projects/project-1/agents/v2/agent-1/test-run/commit';
+		let app: express.Express;
+		let commitService: ReturnType<typeof mock<HeldActionCommitService>>;
 
-		await expect(
-			controller.commitHeldActions(req, mock<Response>(), 'project-1', 'agent-1', {
+		beforeEach(() => {
+			commitService = mock<HeldActionCommitService>();
+			commitService.commitHeldActions.mockResolvedValue({
+				committedAt: '2026-11-30T00:00:00.000Z',
+				results: [{ actionId: 'tc-1', toolName: 'send_slack', status: 'done' }],
+			});
+			Container.set(
+				AgentTestRunController,
+				new AgentTestRunController(
+					mock<SafeTestingFlagGate>(),
+					mock<SimulationSessionService>(),
+					commitService,
+					mock<Publisher>(),
+					mock<Logger>(),
+				),
+			);
+
+			const authService = mock<AuthService>();
+			authService.createAuthMiddleware.mockReturnValue(async (authRequest, _response, next) => {
+				(authRequest as AuthenticatedRequest).user = user;
+				next();
+			});
+			const lastActiveAtService = mock<LastActiveAtService>();
+			lastActiveAtService.middleware.mockImplementation(async (_request, _response, next) => {
+				next();
+			});
+			// Activate only this controller, with the route metadata that its decorators registered.
+			const allMetadata = Container.get(ControllerRegistryMetadata);
+			const metadata = {
+				controllerClasses: [AgentTestRunController],
+				getControllerMetadata: (controllerClass: Controller) =>
+					allMetadata.getControllerMetadata(controllerClass),
+			} as unknown as ControllerRegistryMetadata;
+
+			app = express();
+			app.use(json());
+			new ControllerRegistry(
+				mock<License>(),
+				authService,
+				mock<GlobalConfig>({ endpoints: { rest: 'rest' } }),
+				metadata,
+				lastActiveAtService,
+				new RateLimitService(),
+				mock<EventService>(),
+			).activate(app);
+		});
+
+		it('passes the parsed body to the commit service', async () => {
+			const response = await request(app)
+				.post(commitPath)
+				.send({ testChatId: 'chat-1', executionId: 'exec-1', actionIds: ['tc-1'] })
+				.expect(200);
+
+			expect(response.body.data.results).toEqual([
+				{ actionId: 'tc-1', toolName: 'send_slack', status: 'done' },
+			]);
+			expect(commitService.commitHeldActions).toHaveBeenCalledWith({
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				user,
 				testChatId: 'chat-1',
-				actionIds: [],
-			}),
-		).rejects.toThrow(BadRequestError);
-		expect(commitService.commitHeldActions).not.toHaveBeenCalled();
+				executionId: 'exec-1',
+				actionIds: ['tc-1'],
+			});
+		});
+
+		it('answers 400 for an invalid body and replays nothing', async () => {
+			await request(app).post(commitPath).send({ testChatId: 'chat-1', actionIds: [] }).expect(400);
+
+			expect(commitService.commitHeldActions).not.toHaveBeenCalled();
+		});
 	});
 
 	it('replays held actions once through POST /:agentId/test-run/commit and returns already_committed on duplicate calls', async () => {
