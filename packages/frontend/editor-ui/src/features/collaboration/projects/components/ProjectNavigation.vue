@@ -30,8 +30,7 @@ import {
 	AGENT_N8N_CHAT_RECENT_THREADS_LIMIT,
 } from '@/features/agents/constants';
 import N8nChatHintPopover from '@/features/agents/components/N8nChatHintPopover.vue';
-import { useAgentsN8nChatFlag } from '@/features/agents/composables/useAgentsN8nChatFlag';
-import { useCanExecuteAnyAgent } from '@/features/agents/composables/useAgentPermissions';
+import { useAgentsN8nChatAvailable } from '@/features/agents/composables/useAgentsN8nChatAvailable';
 import { useAssistantAgentThreadsStore } from '@/features/ai/instanceAi/assistantAgent/assistantAgentThreads.store';
 import { useInstanceAiSettingsStore } from '@/features/ai/instanceAi/instanceAiSettings.store';
 import { useAgentTelemetry } from '@/features/agents/composables/useAgentTelemetry';
@@ -69,11 +68,7 @@ const usersStore = useUsersStore();
 const favoritesStore = useFavoritesStore();
 const instanceAiStore = useInstanceAiStore();
 const agentThreadsStore = useAgentN8nChatThreadsStore();
-const isAgentsN8nChatFlag = useAgentsN8nChatFlag();
-const canExecuteAnyAgent = useCanExecuteAnyAgent();
-const isAgentsN8nChatAvailable = computed(
-	() => isAgentsN8nChatFlag.value && canExecuteAnyAgent.value,
-);
+const isAgentsN8nChatAvailable = useAgentsN8nChatAvailable();
 const assistantAgentThreadsStore = useAssistantAgentThreadsStore();
 const instanceAiSettingsStore = useInstanceAiSettingsStore();
 const agentTelemetry = useAgentTelemetry();

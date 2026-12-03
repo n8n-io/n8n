@@ -16,7 +16,7 @@ import { useToast } from '@n8n/composables/useToast';
 import PageViewLayout from '@/app/components/layouts/PageViewLayout.vue';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { formatTimeAgo } from '@/app/utils/formatters/dateFormatter';
-import { useAgentsN8nChatFlag } from '@/features/agents/composables/useAgentsN8nChatFlag';
+import { useAgentsN8nChatAvailable } from '@/features/agents/composables/useAgentsN8nChatAvailable';
 import RecentChatIcon from '@/features/agents/n8nChatPage/components/RecentChatIcon.vue';
 import { useAgentN8nChatThreadsStore } from '@/features/agents/n8nChatPage/n8nChatThreads.store';
 import { useMergedChatHistory } from '@/features/agents/n8nChatPage/useMergedChatHistory';
@@ -38,7 +38,7 @@ const assistantAgentThreadsStore = useAssistantAgentThreadsStore();
 const i18n = useI18n();
 const router = useRouter();
 const toast = useToast();
-const isAgentsN8nChatFlag = useAgentsN8nChatFlag();
+const isAgentsN8nChatAvailable = useAgentsN8nChatAvailable();
 
 useDocumentTitle().set(i18n.baseText('instanceAi.sidebar.chatHistory'));
 
@@ -181,7 +181,7 @@ async function handleAgentThreadAction(
 							:title="itemTitle(item)"
 							@dblclick.prevent="isAssistantChatItem(item) && startRename(item)"
 						>
-							<template v-if="isAgentsN8nChatFlag">
+							<template v-if="isAgentsN8nChatAvailable">
 								<RecentChatIcon :class="$style.icon" :item="item" :size="20" />
 							</template>
 							<N8nIcon v-else :class="$style.icon" icon="message-circle" size="medium" />
