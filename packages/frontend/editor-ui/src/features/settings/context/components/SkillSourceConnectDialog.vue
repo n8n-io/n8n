@@ -6,6 +6,7 @@ import {
 	type SkillSourceConnectResponse,
 	type SkillSourceCredentialOption,
 	type SkillSourceDiscovery,
+	type SkillSourceListItem,
 	type SkillSourceRepositoryOption,
 	type SkillTelemetryContext,
 } from '@n8n/api-types';
@@ -74,6 +75,7 @@ const emit = defineEmits<{
 	'update:open': [open: boolean];
 	connected: [result: SkillSourceConnected];
 	openSource: [sourceId: string];
+	reviewSource: [source: SkillSourceListItem];
 }>();
 
 /** A loose check only: the server reads the link and answers with the exact reason. */
@@ -591,6 +593,29 @@ const duplicateSourceId = computed(() =>
 	duplicate.value.kind === 'blocked' ? duplicate.value.sourceId : null,
 );
 
+const catalogDuplicate = computed(() => {
+	const dup = duplicate.value;
+	if (!props.preset || dup.kind !== 'blocked') return;
+	const source = skillsStore.sources.find(({ id }) => id === dup.sourceId);
+	// A connected subfolder can block the import without containing the catalog skill.
+	if (dup.sourceId && (!source || source.path.startsWith(`${props.preset.location}/`))) return;
+
+	const reviewSource = source?.canReview && source.canImport ? source : undefined;
+	const scopeLabel =
+		dup.where === 'global'
+			? i18n.baseText('settings.context.skills.scope.instance')
+			: (selectedScope.value?.label ?? '');
+	return {
+		reviewSource,
+		message: i18n.baseText(
+			reviewSource
+				? 'settings.context.skills.connect.catalog.connected'
+				: 'settings.context.skills.connect.catalog.connectedAsk',
+			{ interpolate: { scope: scopeLabel } },
+		),
+	};
+});
+
 /** A repository that is already connected in Global or in the scope is an error of the field. */
 const duplicateError = computed(() => {
 	const dup = duplicate.value;
@@ -881,7 +906,10 @@ function onInteractOutside(event: Event) {
 					{{ i18n.baseText('settings.context.skills.connect.credential.oauth2Warning') }}
 				</N8nCallout>
 			</div>
-			<div v-if="!preset || duplicateError" :class="$style.field">
+			<N8nCallout v-if="catalogDuplicate" theme="info" role="status">
+				{{ catalogDuplicate.message }}
+			</N8nCallout>
+			<div v-else-if="!preset || duplicateError" :class="$style.field">
 				<N8nInputLabel
 					v-if="!preset"
 					:label="i18n.baseText('settings.context.skills.connect.repository.label')"
@@ -985,7 +1013,12 @@ function onInteractOutside(event: Event) {
 				@click="onOpenChange(false)"
 			/>
 			<N8nButton
-				v-if="step === 'repository'"
+				v-if="catalogDuplicate?.reviewSource"
+				:label="i18n.baseText('settings.context.skills.sources.reviewSkills')"
+				@click="emit('reviewSource', catalogDuplicate.reviewSource)"
+			/>
+			<N8nButton
+				v-else-if="step === 'repository' && !catalogDuplicate"
 				:label="
 					i18n.baseText(
 						discovering
@@ -1001,7 +1034,7 @@ function onInteractOutside(event: Event) {
 				@click="onNext"
 			/>
 			<N8nButton
-				v-else
+				v-else-if="step === 'review'"
 				:label="importLabel"
 				:disabled="!canImport"
 				:loading="connecting"

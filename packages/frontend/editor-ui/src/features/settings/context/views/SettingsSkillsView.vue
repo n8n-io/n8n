@@ -1100,6 +1100,11 @@ const collapsedSourceIds = useLocalStorage<string[]>(
 const checkingSourceIds = ref<string[]>([]);
 const reviewSource = ref<SkillSourceListItem | null>(null);
 
+function onReviewConnectedSource(source: SkillSourceListItem) {
+	connectOpen.value = false;
+	reviewSource.value = source;
+}
+
 async function onSourceUpdatesChanged() {
 	await Promise.all([load(), loadSources()]);
 }
@@ -1647,6 +1652,7 @@ onMounted(async () => {
 			:telemetry-context="connectTelemetry"
 			@connected="onSourceConnected"
 			@open-source="onOpenSource"
+			@review-source="onReviewConnectedSource"
 		/>
 		<SkillSourceDeleteDialog
 			v-if="skillSyncEnabled && sourceToDelete"

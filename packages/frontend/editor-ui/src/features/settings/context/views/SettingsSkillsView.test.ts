@@ -8,6 +8,7 @@ import {
 	SKILL_SYNC_FLAG,
 	type SkillDetail,
 	type SkillListItem,
+	type SkillNewUpdate,
 	type SkillSourceCheckResponse,
 	type SkillSourceListItem,
 	type SkillUserDto,
@@ -2163,6 +2164,56 @@ describe('SettingsSkillsView', () => {
 				await waitFor(() => expect(view.getByTestId('skill-group-title')).toBeInTheDocument());
 				return view;
 			}
+
+			it('opens the connected repository review for a skill from Discover', async () => {
+				enableSkillSync();
+				mockedStore(usePostHog).isVariantEnabled.mockReturnValue(true);
+				const entry = SKILL_CATALOG[0];
+				routeQuery.catalogSkill = entry.id;
+				const existing = { ...source, label: entry.repository };
+				skillsStore.sources = [existing];
+				skillsStore.fetchSources.mockResolvedValue([existing]);
+				const pending: SkillNewUpdate = {
+					key: entry.location,
+					location: entry.location,
+					name: entry.name,
+					description: null,
+					nameTaken: false,
+					skipped: false,
+					skippedFiles: [],
+					previewFiles: [],
+					previewTruncated: false,
+					webUrl: entry.url,
+					check: { verdict: 'pass', findings: [] },
+					error: null,
+					revision: entry.reviewedRevision,
+					contentHash: 'hash',
+				};
+				skillsStore.discoverSource.mockResolvedValue({
+					source: existing,
+					duplicate: { kind: 'blocked', where: 'global', sourceId: existing.id },
+					skills: [pending],
+					truncated: false,
+				});
+				skillsStore.fetchSourceUpdates.mockResolvedValue({
+					updates: [],
+					newSkills: [pending],
+					commit: null,
+				});
+				const view = renderView();
+				await userEvent.click(await view.findByRole('button', { name: 'Add skill' }));
+				await userEvent.click(await view.findByRole('button', { name: 'Review skill' }));
+				expect(await view.findByText(/already connected in Global.*add this skill/)).toBeVisible();
+				await userEvent.click(view.getByRole('button', { name: 'Review skills' }));
+
+				expect(skillsStore.fetchSourceUpdates).toHaveBeenCalledWith(existing.id);
+				const checkbox = await view.findByRole('checkbox', { name: entry.name });
+				expect(checkbox).not.toBeChecked();
+				await userEvent.click(checkbox);
+				expect(view.getByRole('button', { name: 'Import 1 skill' })).toBeEnabled();
+				expect(view.queryByRole('button', { name: 'Review skills' })).not.toBeInTheDocument();
+				expect(skillsStore.connectSource).not.toHaveBeenCalled();
+			});
 
 			async function clickCheck(view: Awaited<ReturnType<typeof renderWithSource>>) {
 				skillsStore.fetchSkills.mockClear();

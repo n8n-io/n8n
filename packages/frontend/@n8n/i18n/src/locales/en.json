@@ -4629,6 +4629,8 @@
 	"settings.context.skills.connect.catalog.scope": "Save to",
 	"settings.context.skills.connect.catalog.credential": "GitHub credential (optional)",
 	"settings.context.skills.connect.catalog.review": "Review skill",
+	"settings.context.skills.connect.catalog.connected": "This repository is already connected in {scope}. You can add this skill from the existing source.",
+	"settings.context.skills.connect.catalog.connectedAsk": "This repository is already connected in {scope}. Ask someone who manages that source to add this skill.",
 	"settings.context.skills.connect.scope.label": "Who can use these skills",
 	"settings.context.skills.connect.scope.hint.instance": "Every project can use the skills. Only admins manage Global. All skills from this source get this scope.",
 	"settings.context.skills.connect.scope.hint.personal": "Only you can use the skills. All skills from this source get this scope.",
