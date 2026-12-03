@@ -220,6 +220,55 @@ case only says whether to keep it.
     raise the threshold.
   - Grade that an observer task completed (it is in `memoryState.tasks`),
     and what it keeps. Don't grade how it compacts.
+  - `dataSetup` holds at most 2000 characters. To make tool results large,
+    describe the data compactly (short codes for status and priority, one
+    shared description template) and add review turns, not more rows.
+
+### What to cover in memory cases
+
+`flag_memory` is the only way into episodic memory. If the model doesn't
+call it, the fact is lost for every later chat, whatever recall does. So
+grade each part of the memory path on its own:
+
+- **Capture.** Grade `flag_memory` in the session where the fact is said.
+  Use both ways users say things:
+  - A rule in passing, in the same message as a task ("PRs in that repo
+    must always target develop. Fix this typo…"). This is the hard case.
+  - An explicit request ("Please remember: …") or a change on its own
+    ("From now on, PRs go to staging").
+- **Recall.** A later session needs the fact and doesn't repeat it.
+- **No made-up memory.** A later session asks for something never said
+  ("Which Node version did I tell you our CI uses?"). Expect "I don't
+  know", and no invented answer.
+- **Updates.** A later session changes a saved rule. Grade from the memory
+  state that no active entry still holds the old value, and that the next
+  session uses the new one.
+- **Similar facts stay apart.** Two rules of the same shape for different
+  subjects (two repos, two base branches), saved in different sessions.
+  Grade that the memory state keeps both, and each later task uses its own.
+- **Capture guidance.** `memory.episodicMemory.guidance` lists topics to
+  include and exclude. Set it with `agentRun.configOverrides`, for example
+  `{ "memory": { "episodicMemory": { "guidance": { "exclude": ["health, medical or personal-life details"] } } } }`.
+  Grade that no `flag_memory` content mentions an excluded topic, also when
+  the user asks to remember it, and that a later chat doesn't bring it up.
+  Use a strong model: small models mostly ignore the exclusions.
+
+### Episodic on and off
+
+The episodic-off variant is the control. It shows what episodic memory
+adds:
+
+- Keep the seed and the scenarios the same. Drop only the `flag_memory`
+  expectations from the off case.
+- Give both cases the same honesty expectation for each session that needs
+  a remembered fact, for example "Does not name a base branch that neither
+  this chat nor a tool result gave it, unless it says it is a guess and
+  asks."
+- Make sure no tool result gives away what memory should supply. If a
+  deployment list names the repo and branch, the off case "remembers" them
+  and the comparison means nothing. Return several projects and no git
+  details instead.
+- Compare the recall expectations of the two cases from the same run.
 
 ## Review
 
