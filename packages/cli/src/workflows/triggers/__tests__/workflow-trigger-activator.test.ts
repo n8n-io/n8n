@@ -1815,6 +1815,28 @@ describe('WorkflowTriggerActivator', () => {
 			expect(registrar.registeredNodeIds).toHaveBeenCalledWith('wf-1');
 		});
 
+		test('judges a handled node whose type has webhook methods only by the registrar', async () => {
+			const nodeTypes = createNodeTypes();
+			const base = createNodeTypes();
+			nodeTypes.getByNameAndVersion.mockImplementation((type: string, version?: number) =>
+				base.getByNameAndVersion(type === 'leased-webhook' ? 'webhook' : type, version),
+			);
+			const webhookTriggerRegistrar = createWebhookRegistrar();
+			webhookTriggerRegistrar.getNodesWithUnregisteredWebhooks.mockImplementation(
+				async (_workflow, _additionalData, nodeIds) => new Set(nodeIds),
+			);
+			const registrar = createAsyncTriggerRegistrar(['leased-webhook'], ['lw']);
+			const activator = buildActivator({ nodeTypes, webhookTriggerRegistrar });
+			activator.setAsyncTriggerRegistrar(registrar);
+
+			const result = await activator.getNodesWithUnregisteredWebhooks(dbWorkflow(), {
+				nodes: [node('lw', 'leased-webhook'), node('w', 'webhook')],
+				connections: {},
+			});
+
+			expect(result).toEqual(new Set(['w']));
+		});
+
 		test('passes the requested handled nodes to the registrar instead of registering them in memory', async () => {
 			const nonWebhookTriggerRegistrar = createInMemoryRegistrar();
 			const registrar = createAsyncTriggerRegistrar();
@@ -1923,6 +1945,37 @@ describe('WorkflowTriggerActivator', () => {
 					abort,
 				),
 			).rejects.toThrow('lease store down');
+		});
+
+		test('abandons handled nodes whose registrar deregistration fails with a UserError', async () => {
+			const registrar = createAsyncTriggerRegistrar(['leased'], ['a']);
+			registrar.deregister.mockRejectedValue(
+				new WorkflowDeactivationError('Failed to deactivate trigger of workflow ID "wf-1"', {
+					cause: new UserError('teardown broken'),
+				}),
+			);
+			const activator = buildActivator({
+				nodeTypes: createLeasedNodeTypes(),
+				nonWebhookTriggerRegistrar: createInMemoryRegistrar(),
+				webhookTriggerRegistrar: createWebhookRegistrar(),
+			});
+			activator.setAsyncTriggerRegistrar(registrar);
+
+			await activator.deactivate(
+				dbWorkflow(),
+				{ nodes: [node('a', 'leased')], connections: {} },
+				new Set(['a']),
+				abort,
+			);
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Abandoned trigger whose deregistration can never succeed',
+				{
+					workflowId: 'wf-1',
+					nodeId: 'a',
+					error: 'Failed to deactivate trigger of workflow ID "wf-1"',
+				},
+			);
 		});
 
 		test('passes unresolvable handled nodes to the registrar by type without loading the type', async () => {
