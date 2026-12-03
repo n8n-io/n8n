@@ -258,7 +258,9 @@ the rule is the first match, the project policy cannot re-allow them. The write 
 `blockedByInstance` warning for that rule. The warning applies to project scope only, because
 the instance has no higher scope. A rule that the instance cuts in part gets no warning. An
 instance `delegate` gets no warning either. The check uses the same type resolution as the
-evaluator, including tool variants. The warning has no instance rule id, because a project admin
+evaluator, including tool variants. It also checks each type that an instance rule names, so a
+project `allow` of a base node gets no warning when the instance delegates or allows its tool
+variant by name. The warning has no instance rule id, because a project admin
 cannot read the instance policy. It shows what `GET .../project/access` already shows: whether
 the instance denies a type. Nothing is stored. Every request computes the warning from the
 current instance policy. A policy document write has no project, so it never returns
@@ -533,9 +535,12 @@ through a sealed repository method, and the lint rule that guards that has no al
 - **A project read with an `allow` rule costs one more read.** It reads the instance policy
   without a cache and checks every known type against the project's rules. A project with no
   `allow` rule skips both.
-- **Two cases of `blockedByInstance` are imprecise.** A package `allow` that the instance cuts in
-  part gets no warning. A package `allow` that also covers a tool variant, which an
-  instance `name ...Tool` rule allows, can still get the warning.
+- **`blockedByInstance` does not show a partial block.** A package `allow` that the instance cuts
+  in part gets no warning.
+- **A read of a scope with several attached documents can return a warning that points at
+  itself.** A rule id is unique in one document only. When two attached documents use the same
+  id, a `shadowed` warning can name that id as the rule and as the rule that shadows it. A `PUT`
+  cannot cause this, because it edits a scope that has one document.
 - **A policy change reaches other processes after the pubsub command, or within 30
   seconds.** The command normally takes effect about 300 ms after the last write. If a process
   misses it, the fingerprint poll finds the change on its next run.

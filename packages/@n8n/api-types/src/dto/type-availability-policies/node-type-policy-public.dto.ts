@@ -20,8 +20,8 @@ import { publicApiPaginationSchema } from '../pagination/pagination.dto';
  * has not loaded, so nothing here uses it yet. `NODES_EXCLUDE` and `NODES_INCLUDE` count too.
  * `blockedByInstance` when a project `allow` rule is denied by the instance policy for every
  * type it is the first match for, so it changes nothing. The instance policy is not readable
- * by a project admin, so the warning carries no instance rule id. Only a project policy save
- * returns it. A policy document write never does, but this schema is shared with it.
+ * by a project admin, so the warning carries no instance rule id. Only project-scope responses
+ * return it. A policy document write never does, but this schema is shared with it.
  */
 const ruleWarningSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('shadowed'), ruleId: z.string(), shadowedByRuleId: z.string() }),

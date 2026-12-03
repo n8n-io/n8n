@@ -411,6 +411,9 @@ export class TypeAvailabilityPolicyService {
 							evaluateRules(instance.rules, instance.defaultAction, type, resolvePackage).action ===
 							'deny',
 						typeNames: knownTypeNamesFor(kind, this.loadNodesAndCredentials),
+						instanceTypeNames: instance.rules.flatMap(({ selector }) =>
+							selector.kind === 'name' ? [selector.value] : [],
+						),
 					}
 				: undefined,
 		});

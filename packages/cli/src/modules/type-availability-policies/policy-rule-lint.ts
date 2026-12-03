@@ -46,6 +46,11 @@ export function lintRulesForMissingTypes(
  *
  * The candidate types are the known type names plus every `name` value in `rules`: a synthetic
  * tool variant is not a known type, but a rule can name it.
+ *
+ * `instanceTypeNames` are the `name` values of the instance rules. The instance can treat a
+ * tool variant apart from its base node only by its name, so these names complete the check.
+ * A type that only the instance names can clear a warning, but it cannot create one: one such
+ * type does not show that the instance denies the rest of its package.
  */
 export function lintRulesForInstanceBlock(
 	rules: readonly PolicyRule[],
@@ -54,6 +59,7 @@ export function lintRulesForInstanceBlock(
 		resolvePackage: PackageResolver;
 		policedType: (name: string) => PolicedType;
 		typeNames: readonly string[];
+		instanceTypeNames?: readonly string[];
 	},
 ): BlockedByInstanceWarning[] {
 	if (!rules.some((rule) => rule.action === 'allow')) return [];
@@ -62,18 +68,24 @@ export function lintRulesForInstanceBlock(
 	for (const { selector } of rules) {
 		if (selector.kind === 'name') candidates.add(selector.value);
 	}
+	const instanceOnly = new Set(
+		(context.instanceTypeNames ?? []).filter((name) => !candidates.has(name)),
+	);
 
 	// Count by position, not by id: rules from different attached documents can share an id.
 	const total = new Map<number, number>();
 	const blocked = new Map<number, number>();
 
-	for (const name of candidates) {
+	for (const name of [...candidates, ...instanceOnly]) {
 		const type = context.policedType(name);
 		const index = firstMatchIndex(rules, type, context.resolvePackage);
 		if (rules[index]?.action !== 'allow') continue;
 
+		const denied = isDeniedByInstance(type);
+		if (denied && instanceOnly.has(name)) continue;
+
 		total.set(index, (total.get(index) ?? 0) + 1);
-		if (isDeniedByInstance(type)) blocked.set(index, (blocked.get(index) ?? 0) + 1);
+		if (denied) blocked.set(index, (blocked.get(index) ?? 0) + 1);
 	}
 
 	return rules.flatMap((rule, index) =>
@@ -94,7 +106,11 @@ export function lintPolicyRules(
 		resolvePackage: PackageResolver;
 		policedType: (name: string) => PolicedType;
 		isLoaded: (selector: PolicySelector) => boolean;
-		instance?: { isDenied: (type: PolicedType) => boolean; typeNames: readonly string[] };
+		instance?: {
+			isDenied: (type: PolicedType) => boolean;
+			typeNames: readonly string[];
+			instanceTypeNames?: readonly string[];
+		};
 	},
 ): PolicyRuleWarning[] {
 	const position = new Map(rules.map((rule, index) => [rule.id, index]));
@@ -106,6 +122,7 @@ export function lintPolicyRules(
 					resolvePackage: resolvers.resolvePackage,
 					policedType: resolvers.policedType,
 					typeNames: resolvers.instance.typeNames,
+					instanceTypeNames: resolvers.instance.instanceTypeNames,
 				})
 			: []),
 	];

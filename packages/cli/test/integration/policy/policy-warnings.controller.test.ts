@@ -147,6 +147,63 @@ describe.each(KINDS)('policy warnings for $label', ({ route, registry, typeName 
 		]);
 	});
 
+	test('a second PUT of the same rules returns the warnings of the GET', async () => {
+		await putInstance([denyType]);
+		const first = await putProject();
+
+		const second = await putProject(first.body.data.version);
+		const read = await getProject();
+
+		expect(second.statusCode).toBe(200);
+		expect(read.body.data.warnings).toHaveLength(3);
+		expect(second.body.data.warnings).toEqual(read.body.data.warnings);
+	});
+
+	test('a PATCH access that leaves the rules as they are returns the warnings of the GET', async () => {
+		await putInstance([denyType]);
+		const saved = await putProject();
+		const patchAccess = async (version: number) =>
+			await testServer
+				.authAgentFor(projectAdmin)
+				.patch(`${projectPath()}/access`)
+				.send({ changes: [{ type: typeName, access: 'allow' }], version });
+		// The first PATCH removes the second rule for the type, so only the repeat is a no-op.
+		const first = await patchAccess(saved.body.data.version);
+
+		const repeat = await patchAccess(first.body.data.version);
+		const read = await getProject();
+
+		expect(repeat.statusCode).toBe(200);
+		expect(repeat.body.data.version).toBe(first.body.data.version);
+		expect(read.body.data.warnings).toEqual([
+			{ kind: 'blockedByInstance', ruleId: 'r-allow' },
+			{ kind: 'notLoaded', ruleId: 'r-missing' },
+		]);
+		expect(repeat.body.data.warnings).toEqual(read.body.data.warnings);
+	});
+
+	test('a PATCH access that edits the rules returns the warnings of the GET', async () => {
+		await putInstance([denyType]);
+		const saved = await putProject();
+
+		const patched = await testServer
+			.authAgentFor(projectAdmin)
+			.patch(`${projectPath()}/access`)
+			.send({
+				changes: [{ type: 'other.type', access: 'allow' }],
+				version: saved.body.data.version,
+			});
+		const read = await getProject();
+
+		expect(patched.statusCode).toBe(200);
+		expect(patched.body.data.version).not.toBe(saved.body.data.version);
+		expect(read.body.data.warnings).toContainEqual({
+			kind: 'blockedByInstance',
+			ruleId: 'r-allow',
+		});
+		expect(patched.body.data.warnings).toEqual(read.body.data.warnings);
+	});
+
 	test('a project GET has no blocked warning when the instance allows the type', async () => {
 		await putInstance([]);
 		await putProject();

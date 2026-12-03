@@ -209,6 +209,53 @@ describe('lintRulesForInstanceBlock', () => {
 		]);
 	});
 
+	describe('types that only the instance names', () => {
+		const lintWithInstanceNames = (rules: PolicyRule[], instance: PolicyRule[]) =>
+			lintRulesForInstanceBlock(rules, instanceDenying(instance), {
+				resolvePackage: packageOf,
+				policedType: byName,
+				typeNames,
+				instanceTypeNames: instance.flatMap(({ selector }) =>
+					selector.kind === 'name' ? [selector.value] : [],
+				),
+			});
+
+		it('does not warn for an allow of a base node when the instance delegates its tool variant', () => {
+			const rules = [rule({ id: 'p', selector: { kind: 'name', value: 'pkg.gmail' } })];
+			const instance = [
+				rule({
+					id: 'i-tool',
+					action: 'delegate',
+					selector: { kind: 'name', value: 'pkg.gmailTool' },
+				}),
+				rule({ id: 'i-base', action: 'deny', selector: { kind: 'name', value: 'pkg.gmail' } }),
+			];
+
+			expect(lintWithInstanceNames(rules, instance)).toEqual([]);
+		});
+
+		it('warns for an allow of a base node when the instance denies its tool variant too', () => {
+			const rules = [rule({ id: 'p', selector: { kind: 'name', value: 'pkg.gmail' } })];
+			const instance = [
+				rule({ id: 'i-tool', action: 'deny', selector: { kind: 'name', value: 'pkg.gmailTool' } }),
+				rule({ id: 'i-base', action: 'deny', selector: { kind: 'name', value: 'pkg.gmail' } }),
+			];
+
+			expect(lintWithInstanceNames(rules, instance)).toEqual([
+				{ kind: 'blockedByInstance', ruleId: 'p' },
+			]);
+		});
+
+		it('does not warn for a package allow on the evidence of one denied type that is not loaded', () => {
+			const rules = [rule({ id: 'p', selector: { kind: 'package', value: 'gone' } })];
+			const instance = [
+				rule({ id: 'i', action: 'deny', selector: { kind: 'name', value: 'gone.thing' } }),
+			];
+
+			expect(lintWithInstanceNames(rules, instance)).toEqual([]);
+		});
+	});
+
 	it('does not warn for a project deny rule', () => {
 		const rules = [
 			rule({ id: 'p', action: 'deny', selector: { kind: 'name', value: 'pkg.code' } }),

@@ -1841,6 +1841,38 @@ describe('TypeAvailabilityPolicyService', () => {
 			expect(read.warnings).toContainEqual({ kind: 'blockedByInstance', ruleId: 'r-tool' });
 		});
 
+		it('does not warn about a project allow of a base node when the instance delegates its tool variant', async () => {
+			nodeTypes.resolveBaseName.mockImplementation((name) => ({
+				baseName: name.replace(/Tool$/, ''),
+				isSyntheticTool: name.endsWith('Tool'),
+			}));
+			const delegateSlackTool: PolicyRule = {
+				id: 'r-delegate-tool',
+				action: 'delegate',
+				selector: { kind: 'name', value: 'n8n-nodes-base.slackTool' },
+			};
+			const denySlack: PolicyRule = {
+				id: 'r-deny-slack',
+				action: 'deny',
+				selector: { kind: 'name', value: 'n8n-nodes-base.slack' },
+			};
+			scopeRepository.findScopeByKindAndProject.mockImplementation(async (_kind, projectId) =>
+				projectId === null ? makeScope({ defaultAction: 'allow' }) : projectScope,
+			);
+			attachmentRepository.listAttachmentsForScope.mockImplementation(async (scopeId) => [
+				{
+					policyId: 'p',
+					rules: scopeId === projectScope.id ? [allowSlack] : [delegateSlackTool, denySlack],
+					priority: 0,
+					isFloor: false,
+				},
+			]);
+
+			const read = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+			expect(read.warnings).toEqual([]);
+		});
+
 		describe('getEffectivePolicyWithWarnings', () => {
 			it('returns the same warnings as the project save', async () => {
 				arrange(null);
