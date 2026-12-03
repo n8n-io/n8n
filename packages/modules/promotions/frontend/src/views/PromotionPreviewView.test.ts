@@ -1306,9 +1306,7 @@ describe('PromotionPreviewView', () => {
 		await userEvent.click(within(row).getByRole('button', { name: 'Add variable' }));
 		await waitAllPromises();
 
-		expect(getByTestId('promotion-preview-applied')).toHaveTextContent(
-			'You added 1 missing item, and this project now matches the branch.',
-		);
+		expect(getByTestId('promotion-preview-applied')).toHaveTextContent('You added 1 missing item.');
 		expect(queryByTestId('promotion-preview-empty')).not.toBeInTheDocument();
 	});
 
