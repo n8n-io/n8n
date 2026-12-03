@@ -63,11 +63,21 @@ describe('useAgentTestScenariosExperiment', () => {
 	});
 
 	it('shows when 140_agent_safe_testing is assigned to the control variant', () => {
-		enrol(AGENT_SAFE_TESTING_EXPERIMENT.control);
+		const posthog = enrol(AGENT_SAFE_TESTING_EXPERIMENT.control);
 
 		const { isEnabled, shouldShow } = useAgentTestScenariosExperiment();
 
 		expect(isEnabled.value).toBe(true);
 		expect(shouldShow.value).toBe(true);
+		// Only the test variant turns safe testing on, so a control user keeps test scenarios.
+		expect(posthog.isVariantEnabled).toHaveBeenCalledWith(
+			AGENT_SAFE_TESTING_EXPERIMENT.name,
+			AGENT_SAFE_TESTING_EXPERIMENT.test,
+		);
+		expect(posthog.isVariantEnabled).not.toHaveBeenCalledWith(
+			AGENT_SAFE_TESTING_EXPERIMENT.name,
+			AGENT_SAFE_TESTING_EXPERIMENT.control,
+		);
+		expect(posthog.isFeatureEnabled).not.toHaveBeenCalledWith(AGENT_SAFE_TESTING_EXPERIMENT.name);
 	});
 });
