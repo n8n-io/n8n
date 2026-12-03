@@ -52,6 +52,7 @@ import { SkillSourceClientRegistry } from '../sources/skill-source-client-regist
 import { skillSourceRepositoryKey } from '../sources/skill-source-client';
 import {
 	isSameSkillTarget,
+	rowContent,
 	skillScopeOf,
 	syncedSourceLabel,
 	toAgentSkill,
@@ -72,6 +73,11 @@ import {
 import { compareSkillFilePaths, skillContentHash } from '../utils/skill-content-hash';
 import { skillGroupPage, type SkillSourceGroup } from '../utils/skill-group-page';
 import { getSkillHash } from '../utils/skill-hash';
+import type {
+	SkillSnapshotImport,
+	SkillSnapshotImportResult,
+	SkillSnapshotMapping,
+} from '../utils/skill-snapshot-import';
 import { withUnsentSkillFiles } from '../utils/skill-model-update';
 import { withSkillWorkflowMentionHint } from '../utils/skill-workflow-mention-hint';
 import {
@@ -734,6 +740,178 @@ export class SkillService {
 	): Promise<Map<string, LatestSkill>> {
 		const rows = await this.skillRepository.findLatestSaved(skillIds, ctx);
 		return new Map([...rows].map(([id, row]) => [id, toLatestSkill(row)]));
+	}
+
+	/** The caller checks read access. Missing identities stay absent; they never use latest. */
+	async findImportSnapshots(
+		skillId: string,
+		originVersionIds: string[],
+		target: SkillTarget,
+		ctx: OperationContext = {},
+	): Promise<Map<string, SkillSnapshotMapping>> {
+		const [skill] = await this.skillRepository.findByIds([skillId], ctx);
+		if (!skill) throw new NotFoundError('Skill not found');
+		if (!isSameSkillTarget(skill, target)) {
+			throw new ConflictError('The skill scope changed. Reload the skill and try again.');
+		}
+		const versions = await this.skillRepository.findImportSnapshots(skillId, originVersionIds, ctx);
+		const mappings = new Map<string, SkillSnapshotMapping>();
+		for (const version of versions) {
+			const identity = version.originVersionId ?? version.id;
+			if (mappings.has(identity))
+				throw new ConflictError('The Skill snapshot mapping is ambiguous.');
+			mappings.set(identity, {
+				versionId: version.id,
+				version: version.version,
+				contentHash: version.contentHash,
+			});
+		}
+		return mappings;
+	}
+
+	/**
+	 * Import one Skill batch after conflict resolution. Recheck the plan under the edit lock.
+	 * With an outer transaction, the caller refreshes following Agents after commit.
+	 */
+	async importSnapshots(
+		user: User,
+		input: SkillSnapshotImport,
+		ctx: OperationContext = {},
+	): Promise<SkillSnapshotImportResult> {
+		this.assertWritable();
+		const { skillId, target, expectedVersionId } = input;
+		const snapshots = new Map(
+			input.snapshots.map((snapshot) => [
+				snapshot.originVersionId,
+				toSkillContent(snapshot.skill, snapshot.frontmatter),
+			]),
+		);
+		if (snapshots.size !== input.snapshots.length) {
+			throw new UserError('Each Skill snapshot identity must occur once in the batch.');
+		}
+		const selectedId = input.current === 'keep' ? undefined : input.current.originVersionId;
+		if (selectedId !== undefined && !snapshots.has(selectedId)) {
+			throw new UserError('The chosen current Skill snapshot is missing.');
+		}
+		if (input.current === 'keep' && expectedVersionId === null) {
+			throw new UserError('A new Skill needs a current snapshot.');
+		}
+		for (const snapshot of input.snapshots) {
+			assertHasInstructions(snapshot.skill);
+			trimmedName(snapshot.skill.name);
+			await this.assertNoWorkflowsInInstanceSkill(target, snapshot.skill);
+		}
+		const result = await this.txRunner.run(ctx, async (txCtx) => {
+			await this.skillRepository.lockForEdit([skillId], txCtx);
+			if (expectedVersionId === null) await this.skillRepository.lockNames(txCtx);
+			const latest = (await this.skillRepository.findLatestSaved([skillId], txCtx)).get(skillId);
+			if (expectedVersionId === null) {
+				const canCreate = await this.skillAccess.accessCheck(user, 'create', txCtx);
+				if (!canCreate(target))
+					throw new ForbiddenError('You are not allowed to create skills in this scope.');
+				if ((await this.skillRepository.findByIds([skillId], txCtx)).length) {
+					throw new ConflictError(STALE_SKILL_MESSAGE);
+				}
+			} else {
+				const canRead = await this.skillAccess.accessCheck(user, 'read', txCtx);
+				if (!latest || !canRead(latest.skill)) throw new NotFoundError('Skill not found');
+				assertUnchangedSince(latest, expectedVersionId, target);
+				const canUpdate = await this.skillAccess.accessCheck(user, 'update', txCtx);
+				if (!canUpdate(latest.skill)) {
+					throw new ForbiddenError('You can use but not edit this skill.');
+				}
+			}
+			const chosen =
+				selectedId === undefined ? latest && rowContent(latest) : snapshots.get(selectedId);
+			if (!chosen) throw new UserError('The chosen current Skill snapshot is missing.');
+			const chosenHash = skillContentHash(chosen);
+			const mappings = latest
+				? await this.findImportSnapshots(skillId, [...snapshots.keys()], target, txCtx)
+				: new Map<string, SkillSnapshotMapping>();
+			for (const [identity, content] of snapshots) {
+				const mapped = mappings.get(identity);
+				// Rewritten workflow bindings must still match the first immutable import.
+				if (mapped && mapped.contentHash !== skillContentHash(content)) {
+					throw new ConflictError('The imported Skill snapshot differs from its saved mapping.');
+				}
+			}
+			const missing = [...snapshots].filter(([identity]) => !mappings.has(identity));
+			// A new selected snapshot goes last, so it needs no preservation copy.
+			missing.sort(([a], [b]) => Number(a === selectedId) - Number(b === selectedId));
+			const writes = missing.length > 0 || chosenHash !== latest?.version.contentHash;
+			if (writes && latest && (await this.sourceRepository.isLinked(skillId, txCtx))) {
+				throw new SkillSyncedError(latest.version.name, sourceLabelOf(latest.skill.source));
+			}
+			if (!latest) await this.assertNameFree(chosen.name, target, undefined, txCtx);
+			else if (skillNameKey(chosen.name) !== skillNameKey(latest.version.name)) {
+				await this.skillRepository.lockNames(txCtx);
+				await this.assertCanRename(skillId, target, latest.version.name, chosen.name, txCtx);
+			}
+			let current = latest && {
+				versionId: latest.version.id,
+				version: latest.version.version,
+				contentHash: latest.version.contentHash,
+			};
+			const addedVersionIds: string[] = [];
+			for (const [identity, content] of missing) {
+				const metadata: Pick<SkillVersion, 'originVersionId' | 'versionNote'> = {
+					originVersionId: identity,
+					versionNote: { type: 'imported' },
+				};
+				const versionId = current
+					? await this.skillRepository.insertSavedVersion(
+							skillId,
+							current.version + 1,
+							content,
+							user.id,
+							txCtx,
+							null,
+							metadata,
+						)
+					: await this.skillRepository.createSkill(
+							{ id: skillId, target, source: 'import', createdById: user.id },
+							content,
+							txCtx,
+							metadata,
+						);
+				current = {
+					versionId,
+					version: (current?.version ?? 0) + 1,
+					contentHash: skillContentHash(content),
+				};
+				mappings.set(identity, current);
+				addedVersionIds.push(versionId);
+			}
+			if (!current) throw new UserError('A new Skill needs a current snapshot.');
+			let preservationVersionId: string | null = null;
+			if (current.contentHash !== chosenHash) {
+				const previousVersion =
+					selectedId === undefined ? latest?.version.version : mappings.get(selectedId)?.version;
+				if (previousVersion === undefined)
+					throw new UserError('The chosen current Skill snapshot is missing.');
+				preservationVersionId = await this.skillRepository.insertSavedVersion(
+					skillId,
+					current.version + 1,
+					chosen,
+					user.id,
+					txCtx,
+					null,
+					{ originVersionId: null, versionNote: { type: 'import-kept-current', previousVersion } },
+				);
+				addedVersionIds.push(preservationVersionId);
+			}
+			return {
+				mappings,
+				addedVersionIds,
+				preservationVersionId,
+				currentVersionId: preservationVersionId ?? current.versionId,
+				followingAgentIds: writes
+					? await this.skillUsage.findFollowingAgentIds(skillId, txCtx)
+					: [],
+			};
+		});
+		if (!ctx.trx) await this.refreshFollowingAgents(result.followingAgentIds);
+		return result;
 	}
 
 	async delete(user: User, skillId: string, source: SkillTelemetrySource = 'ui'): Promise<void> {
