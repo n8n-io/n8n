@@ -106,6 +106,9 @@ function createContext(
 	return {
 		userId: 'user-1',
 		customMcpServerService: service,
+		credentialService: {
+			get: vi.fn(async (id: string) => ({ id, name: `Stored name of ${id}`, type: 'slackApi' })),
+		},
 		permissions: {},
 		...overrides,
 	} as unknown as InstanceAiContext;
@@ -1046,6 +1049,39 @@ describe('custom-mcp-servers tool', () => {
 			expect(service.addAgentTool).toHaveBeenCalled();
 		});
 
+		it('adds an agent that is not published after the approval, as the UI does', async () => {
+			service.listAgentCandidates.mockResolvedValue([
+				{
+					agentId: 'agent-1',
+					name: 'Support',
+					description: null,
+					personalisation: null,
+					reason: 'not_published',
+				},
+			]);
+			service.addAgentTool.mockResolvedValue({ ...agentTool, brokenReason: 'not_published' });
+			const suspend = vi.fn();
+			const customMcpServersTool = createCustomMcpServersTool(createContext(service));
+
+			await executeTool(customMcpServersTool, input, suspendCtx(suspend));
+			const result = await executeTool(customMcpServersTool, input, resumeCtx(true));
+
+			expect(suspend).toHaveBeenCalledWith(
+				expect.objectContaining({ message: 'Add the agent "Support" as a tool.' }),
+			);
+			expect(result).toMatchObject({ success: true, tool: { brokenReason: 'not_published' } });
+		});
+
+		it('gives the service error for an agent that the server has', async () => {
+			service.addAgentTool.mockRejectedValue(
+				new Error('The server already has the agent "agent-1" as a tool.'),
+			);
+
+			await expect(
+				executeTool(createCustomMcpServersTool(createContext(service)), input, resumeCtx(true)),
+			).rejects.toThrow('The server already has the agent "agent-1" as a tool.');
+		});
+
 		it('gives the service error when n8n refuses the agent', async () => {
 			service.addAgentTool.mockRejectedValue(new Error('The agent "agent-1" was not found.'));
 
@@ -1058,7 +1094,7 @@ describe('custom-mcp-servers tool', () => {
 	describe('add-node-tool', () => {
 		const input = { action: 'add-node-tool', serverId: SERVER_ID, node: slackNode };
 
-		it('checks the node, and names the node and the credential on the card', async () => {
+		it('checks the node, and names the node and the stored credential name on the card', async () => {
 			const suspend = vi.fn();
 
 			await executeTool(
@@ -1075,7 +1111,7 @@ describe('custom-mcp-servers tool', () => {
 				expect.objectContaining({
 					resourceName: 'Marketing Tools',
 					message:
-						'Add the node "Send Slack message" (n8n-nodes-base.slackTool) as a tool. AI clients of the server can use it with: Slack account.',
+						'Add the node "Send Slack message" (n8n-nodes-base.slackTool) as a tool. AI clients of the server can use it with: Stored name of cred-1.',
 					severity: 'info',
 				}),
 			);
@@ -1117,7 +1153,7 @@ describe('custom-mcp-servers tool', () => {
 					node: {
 						...slackNode,
 						credentials: {
-							slackApi: { id: null, name: 'Gateway credits', __aiGatewayManaged: true },
+							slackApi: { id: null, name: 'Other text', __aiGatewayManaged: true },
 						},
 					},
 				},

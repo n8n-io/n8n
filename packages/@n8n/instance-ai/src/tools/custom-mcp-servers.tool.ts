@@ -139,7 +139,7 @@ const agentCandidatesAction = z.object({
 	action: z
 		.literal('agent-candidates')
 		.describe(
-			'List the agents of the project of the server. An agent with a reason can still be a tool, but the tool is broken until the reason goes away. "already_added": the server has it',
+			'List the agents of the project of the server. Reason "already_added": the server has the agent. Reason "not_published" or "needs_approval": you can add the agent, but tell the user the reason first. Calls fail until the user publishes the agent. A call fails when the agent uses a tool that requires approval, until the user turns off "Require approval" for that tool',
 		),
 	...serverRefShape,
 });
@@ -151,7 +151,10 @@ const addAgentToolAction = z.object({
 			'Add an agent as a tool. The tool gets the agent name and description. Then improve the text with generate or update-tool',
 		),
 	...serverRefShape,
-	agentId: z.string().min(1).describe('An agent ID from agent-candidates'),
+	agentId: z
+		.string()
+		.min(1)
+		.describe('An agent ID from agent-candidates whose reason is not "already_added"'),
 });
 
 const addNodeToolAction = z.object({
@@ -494,8 +497,20 @@ async function handleAddAgentTool(
 	);
 }
 
-function nodeToolCardMessage(node: McpServerNodeTool): string {
-	const credentialNames = Object.values(node.credentials ?? {}).map(({ name }) => name);
+async function credentialNames(
+	context: InstanceAiContext,
+	node: McpServerNodeTool,
+): Promise<string[]> {
+	return await Promise.all(
+		Object.values(node.credentials ?? {}).map(async (credential) =>
+			credential.id === null
+				? 'Gateway credits'
+				: (await context.credentialService.get(credential.id)).name,
+		),
+	);
+}
+
+function nodeToolCardMessage(node: McpServerNodeTool, credentialNames: string[]): string {
 	const url = MCP_SERVER_HTTP_REQUEST_NODE_TYPES.includes(node.nodeType)
 		? node.nodeParameters.url
 		: undefined;
@@ -527,7 +542,7 @@ async function handleAddNodeTool(
 				service.checkNodeTool(toRef(input), input.node),
 			]);
 			return {
-				message: nodeToolCardMessage(input.node),
+				message: nodeToolCardMessage(input.node, await credentialNames(context, input.node)),
 				resourceName: server.name,
 				severity: 'info',
 			};
