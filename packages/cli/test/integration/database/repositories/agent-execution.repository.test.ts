@@ -251,11 +251,7 @@ describe('AgentExecutionRepository', () => {
 				mockLogger(),
 			),
 			mock<AgentExecutionMetrics>(),
-<<<<<<< HEAD
-=======
-			mock<AgentGoalBasedTelemetryService>(),
 			mock<AgentTraceCollectionService>(),
->>>>>>> 829d1e31 (feat(core, editor): Add per-agent trace collection for internal instances (no-changelog) (#46033))
 		);
 		const queueUpdates = mock<AgentExecutionUpdateBroadcaster>();
 		const settingsService = new AgentsSettingsService(

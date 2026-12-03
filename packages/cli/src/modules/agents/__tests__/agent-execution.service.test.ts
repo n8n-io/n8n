@@ -176,11 +176,7 @@ describe('AgentExecutionService', () => {
 			attentionFlags,
 			integrationMessageContext,
 			executionMetrics,
-<<<<<<< HEAD
-=======
-			goalBasedTelemetry,
 			traceCollection,
->>>>>>> 829d1e31 (feat(core, editor): Add per-agent trace collection for internal instances (no-changelog) (#46033))
 		);
 	});
 
@@ -1075,11 +1071,7 @@ describe('AgentExecutionService', () => {
 				attentionFlags,
 				integrationMessageContext,
 				executionMetrics,
-<<<<<<< HEAD
-=======
-				mock<AgentGoalBasedTelemetryService>(),
 				traceCollection,
->>>>>>> 829d1e31 (feat(core, editor): Add per-agent trace collection for internal instances (no-changelog) (#46033))
 			);
 
 			const record = makeMessageRecord({
@@ -1190,11 +1182,7 @@ describe('AgentExecutionService', () => {
 					attentionFlags,
 					integrationMessageContext,
 					executionMetrics,
-<<<<<<< HEAD
-=======
-					mock<AgentGoalBasedTelemetryService>(),
 					traceCollection,
->>>>>>> 829d1e31 (feat(core, editor): Add per-agent trace collection for internal instances (no-changelog) (#46033))
 				);
 
 				const record = makeMessageRecord({
@@ -2050,11 +2038,7 @@ describe('AgentExecutionService', () => {
 				attentionFlags,
 				integrationMessageContext,
 				executionMetrics,
-<<<<<<< HEAD
-=======
-				mock<AgentGoalBasedTelemetryService>(),
 				traceCollection,
->>>>>>> 829d1e31 (feat(core, editor): Add per-agent trace collection for internal instances (no-changelog) (#46033))
 			);
 			const partial = [{ type: 'text', content: 'Partial', timestamp: 1, endTime: 2 }] as const;
 			agentExecutionRepository.updateIfRunning.mockResolvedValue(true);

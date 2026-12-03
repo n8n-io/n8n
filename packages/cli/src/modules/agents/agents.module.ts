@@ -289,12 +289,8 @@ export class AgentsModule implements ModuleInterface {
 			sandboxEnabled: Container.get(SandboxSettingsService).isAgentSandboxEnabled(),
 			sandboxEgressPolicy: config.sandboxEgressPolicy,
 			proxyEnabled,
-<<<<<<< HEAD
-=======
-			serviceAccountsEnabled: config.serviceAccountsEnabled,
 			// Collected traces go out through the proxy, so the setting is useless without it.
 			traceCollectionAllowed: config.allowReportingTraces && proxyEnabled,
->>>>>>> 829d1e31 (feat(core, editor): Add per-agent trace collection for internal instances (no-changelog) (#46033))
 		};
 	}
 

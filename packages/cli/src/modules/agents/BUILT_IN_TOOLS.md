@@ -39,12 +39,7 @@ These local tools stay eager when they are attached:
 - `update_plan`
 - `close_plan`
 - `background_jobs`
-<<<<<<< HEAD
-=======
 - `send_feedback`
-- `import_files`
-- `find_file`, `search_text` and `read_file`
->>>>>>> 829d1e31 (feat(core, editor): Add per-agent trace collection for internal instances (no-changelog) (#46033))
 
 Planning and Continue must not depend on tool discovery. Their schemas stay
 in model context when the tools are attached. The existing feature flags and

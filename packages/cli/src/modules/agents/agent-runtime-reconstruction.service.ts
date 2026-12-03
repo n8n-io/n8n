@@ -292,12 +292,8 @@ interface RuntimeDependencies
 	workflowToolExecutionMode: WorkflowToolExecutionMode;
 	parentAgentIdForDelegation: string;
 	backgroundTasksEnabled: boolean;
-<<<<<<< HEAD
-=======
-	planToolsEnabled: boolean;
 	/** The agent shares its traces with the n8n team, so the run gets `send_feedback`. */
 	feedbackToolEnabled?: boolean;
->>>>>>> 829d1e31 (feat(core, editor): Add per-agent trace collection for internal instances (no-changelog) (#46033))
 }
 
 interface ToolRunIdentity {
@@ -880,19 +876,11 @@ export class AgentRuntimeReconstructionService {
 		const backgroundTasksEnabled =
 			options.runtimeProfile === 'top-level' &&
 			(options.allowBackgroundTasks ?? true) &&
-<<<<<<< HEAD
 			Container.get(AgentsConfig).backgroundTasksEnabled;
-=======
-			goalBasedFlags.backgroundTasksEnabled;
-		const planToolsEnabled =
-			options.runtimeProfile === 'top-level' &&
-			options.allowPlanTools !== false &&
-			goalBasedFlags.planToolsEnabled;
 		const feedbackToolEnabled = await raceWithAbort(
 			async () => await this.isFeedbackToolEnabled(options),
 			options.abortSignal,
 		);
->>>>>>> 829d1e31 (feat(core, editor): Add per-agent trace collection for internal instances (no-changelog) (#46033))
 		const runtime = await this.buildCancellableRuntime(
 			options,
 			backgroundTasksEnabled,
@@ -916,11 +904,7 @@ export class AgentRuntimeReconstructionService {
 						parentAgentIdForDelegation:
 							options.parentAgentIdForDelegation ?? options.memoryOwnerAgentId,
 						backgroundTasksEnabled,
-<<<<<<< HEAD
-=======
-						planToolsEnabled,
 						feedbackToolEnabled,
->>>>>>> 829d1e31 (feat(core, editor): Add per-agent trace collection for internal instances (no-changelog) (#46033))
 					}),
 				options.abortSignal,
 			);
