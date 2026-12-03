@@ -1,8 +1,9 @@
 import type { TypeAccessChange } from '@n8n/api-types';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { ResponseError } from '@n8n/rest-api-client';
-import { shallowReactive } from 'vue';
+import { markRaw, shallowReactive } from 'vue';
 
+import { usePendingTypeAccess } from './usePendingTypeAccess';
 import type { PolicyRuleWarnings } from '../type-availability-policies.api';
 import { POLICY_KINDS, type RestrictedTypeKind } from '../type-availability-policies.constants';
 
@@ -108,6 +109,16 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 		node: false,
 		credential: false,
 	});
+	/** `false` when a failed read left the access older than the policy. */
+	const isCurrent = (kind: RestrictedTypeKind) =>
+		typeAccess[kind]?.version === policies[kind]?.version;
+
+	// The table and the access dialog share the picks of each kind, so both show a change that saves.
+	const pendingAccess = markRaw({
+		node: usePendingTypeAccess(() => typeAccess.node?.version),
+		credential: usePendingTypeAccess(() => typeAccess.credential?.version),
+	});
+
 	// A failed read can leave a snapshot of the current version that misses the types installed since.
 	const accessReadFailed: Record<RestrictedTypeKind, boolean> = { node: false, credential: false };
 
@@ -291,6 +302,7 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 			notEditable[kind] = false;
 			accessLoading[kind] = false;
 			accessReadFailed[kind] = false;
+			pendingAccess[kind].clear();
 			// A save that waits in the queue belongs to the old scope too.
 			generations[kind]++;
 			loadRequests[kind]++;
@@ -305,6 +317,8 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 		notEditable,
 		typeAccess,
 		accessLoading,
+		pendingAccess,
+		isCurrent,
 		load,
 		loadAccess,
 		setAccess,

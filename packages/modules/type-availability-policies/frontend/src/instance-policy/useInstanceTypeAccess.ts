@@ -52,5 +52,16 @@ export function useInstanceTypeAccess(kind: RestrictedTypeKind) {
 		void loadAccess();
 	});
 
-	return { types, rowOf, loading, changeAccess, changeAccessMany };
+	const isCurrent = () => instancePolicy.isCurrent(kind);
+	const isPicked = (name: string) => pending.has(name);
+
+	return {
+		types,
+		rowOf,
+		isCurrent,
+		isPicked,
+		loading,
+		changeAccess,
+		changeAccessMany,
+	};
 }
