@@ -533,7 +533,7 @@ function onChatInputKeydown(event: KeyboardEvent) {
 	) {
 		return;
 	}
-	const item = queuedMessages.value.at(-1);
+	const item = queueRows.value.at(-1);
 	if (!item || isQueueItemBusy(item)) return;
 	event.preventDefault();
 	event.stopPropagation();
