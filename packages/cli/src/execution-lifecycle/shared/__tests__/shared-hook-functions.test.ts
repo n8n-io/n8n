@@ -136,6 +136,52 @@ describe('saveExecutionOutcome', () => {
 				{ finished: true, status: 'success' },
 				{ requireNotCanceled: true },
 			);
+			expect(executionPersistence.isEndedWith).toHaveBeenCalledTimes(2);
+		});
+
+		describe('when an attempt loses its connection after the commit', () => {
+			const stoppedAt = new Date('2026-01-01T00:00:00.123Z');
+			const executionData = { finished: true, status: 'success' as const, stoppedAt };
+
+			beforeEach(() => {
+				executionPersistence.saveExecutionOutcome
+					.mockRejectedValueOnce(
+						new QueryFailedError('COMMIT', [], new Error('Connection terminated unexpectedly')),
+					)
+					.mockResolvedValueOnce({ updated: true, ended: false });
+			});
+
+			it('should report ended when the row holds the outcome of the earlier attempt', async () => {
+				executionPersistence.isEndedWith.mockResolvedValueOnce(true);
+
+				const result = saveExecutionOutcome({
+					executionId: 'exec-6',
+					workflowId: 'wf-1',
+					executionData,
+					conditions: { requireNotCanceled: true },
+				});
+				await vi.advanceTimersByTimeAsync(1000);
+
+				await expect(result).resolves.toEqual({ updated: true, ended: true });
+				expect(executionPersistence.isEndedWith).toHaveBeenCalledWith('exec-6', executionData);
+				const [checkOrder] = executionPersistence.isEndedWith.mock.invocationCallOrder;
+				const retryOrder = executionPersistence.saveExecutionOutcome.mock.invocationCallOrder[1];
+				expect(checkOrder).toBeLessThan(retryOrder);
+			});
+
+			it('should not report ended when another writer ended the run', async () => {
+				executionPersistence.isEndedWith.mockResolvedValueOnce(false);
+
+				const result = saveExecutionOutcome({
+					executionId: 'exec-7',
+					workflowId: 'wf-1',
+					executionData,
+					conditions: { requireNotCanceled: true },
+				});
+				await vi.advanceTimersByTimeAsync(1000);
+
+				await expect(result).resolves.toEqual({ updated: true, ended: false });
+			});
 		});
 
 		it('should link the retried execution only after the save lands', async () => {
@@ -169,6 +215,21 @@ describe('retryWhileDatabaseUnreachable', () => {
 
 		await expect(retryWhileDatabaseUnreachable('exec-1', write)).resolves.toBe('saved');
 		expect(write).toHaveBeenCalledTimes(1);
+		expect(write).toHaveBeenCalledWith(false);
+	});
+
+	it('should tell each attempt whether it repeats an earlier one', async () => {
+		const write = vi
+			.fn()
+			.mockRejectedValueOnce(connectionRefused())
+			.mockRejectedValueOnce(connectionRefused())
+			.mockResolvedValue('saved');
+
+		const result = retryWhileDatabaseUnreachable('exec-1', write);
+		await vi.advanceTimersByTimeAsync(3000);
+		await result;
+
+		expect(write.mock.calls).toEqual([[false], [true], [true]]);
 	});
 
 	it('should retry a lost connection until the write succeeds', async () => {
