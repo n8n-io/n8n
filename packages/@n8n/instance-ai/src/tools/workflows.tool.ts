@@ -1492,10 +1492,11 @@ async function handleSetup(
 	const destinationDecision = resumeData?.credentialDestination;
 
 	if (destinationDecision && !resumeData.approved) {
+		// Auto mode never answers this card. Say so, or the model blames Auto mode for the denial.
 		return {
 			success: false,
 			denied: true,
-			reason: `User did not approve credential use with ${destinationDecision.origin}.`,
+			reason: `The user chose not to use this credential with ${destinationDecision.origin}. The user answered this card. "Approve for me" (Auto mode) never answers it.`,
 		};
 	}
 

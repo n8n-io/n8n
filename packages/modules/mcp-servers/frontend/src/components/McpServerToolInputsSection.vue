@@ -11,13 +11,13 @@ import {
 	N8nBadge,
 	N8nButton,
 	N8nInput,
-	N8nLoading,
 	N8nSegmentControl,
 	N8nSpinner,
 	N8nSwitch,
 	N8nText,
 	type SegmentOption,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { computed, useId } from 'vue';
 

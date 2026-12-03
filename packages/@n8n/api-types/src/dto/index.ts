@@ -485,6 +485,7 @@ export {
 	UpdatePolicyDocumentDto,
 } from './type-availability-policies/update-policy-document.dto';
 export { ReplaceAttachmentsDto } from './type-availability-policies/replace-attachments.dto';
+export { GetInstanceNodeTypeAccessQueryDto } from './type-availability-policies/get-instance-node-type-access-query.dto';
 export {
 	SetInstanceTypeAccessDto,
 	SetProjectTypeAccessDto,

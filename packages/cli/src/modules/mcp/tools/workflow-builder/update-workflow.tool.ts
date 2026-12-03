@@ -419,12 +419,14 @@ type UpdateWorkflowOutput = z.infer<z.ZodObject<typeof outputSchema>>;
 async function assertErrorWorkflowIsUsable({
 	errorWorkflowId,
 	parentWorkflowId,
+	parentEngineType,
 	user,
 	workflowFinderService,
 	errorWorkflowValidationService,
 }: {
 	errorWorkflowId: string | undefined;
 	parentWorkflowId: string;
+	parentEngineType: IWorkflowSettings['engineType'];
 	user: User;
 	workflowFinderService: WorkflowFinderService;
 	errorWorkflowValidationService: ErrorWorkflowValidationService;
@@ -449,6 +451,7 @@ async function assertErrorWorkflowIsUsable({
 	const problem = await errorWorkflowValidationService.findProblem({
 		errorWorkflowId: staticId,
 		parentWorkflowId,
+		parentEngineType,
 		user,
 	});
 
@@ -470,6 +473,10 @@ async function assertErrorWorkflowIsUsable({
 		case 'caller-policy':
 			throw new Error(
 				`Error workflow '${problem.name}' (${staticId}) cannot be called by this workflow because of its caller policy, so n8n would block it at runtime. Update that workflow's settings ("This workflow can be called by …") to allow this one — set it to any workflow, or add this workflow to its allowlist — or pick a different error workflow.`,
+			);
+		case 'engine-mismatch':
+			throw new Error(
+				`Error workflow '${problem.name}' (${staticId}) runs on engine v1, and this workflow runs on engine v2, so n8n would not run it when this workflow fails. Pick an error workflow that runs on engine v2 (find one with search_workflows).`,
 			);
 	}
 }
@@ -549,6 +556,7 @@ async function assertWorkflowSettingsValid(
 		await assertErrorWorkflowIsUsable({
 			errorWorkflowId: settings?.errorWorkflow,
 			parentWorkflowId: workflowId,
+			parentEngineType: settings?.engineType,
 			user,
 			workflowFinderService,
 			errorWorkflowValidationService,

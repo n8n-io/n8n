@@ -1,12 +1,8 @@
 <script setup lang="ts">
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import { useToast } from '@n8n/composables/useToast';
-import {
-	N8nActionToggle,
-	N8nSettingsLayout,
-	N8nSettingsPageHeader,
-	useMessage,
-} from '@n8n/design-system';
+import { N8nActionToggle, N8nSettingsLayout, N8nSettingsPageHeader } from '@n8n/design-system';
+import { useMessage } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';

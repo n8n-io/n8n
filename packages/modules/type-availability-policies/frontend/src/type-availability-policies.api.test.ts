@@ -130,6 +130,18 @@ describe('instance access requests', () => {
 			context,
 			'GET',
 			'/credential-type-policies/instance/access',
+			undefined,
+		);
+	});
+
+	it('asks for the community nodes that are not installed in the query', async () => {
+		await fetchInstanceAccess(context, 'node', { includeUninstalledCommunityTypes: true });
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'GET',
+			'/node-type-policies/instance/access',
+			{ includeUninstalledCommunityTypes: true },
 		);
 	});
 
