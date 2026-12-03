@@ -10,6 +10,7 @@ import { computed, defineComponent } from 'vue';
 
 import {
 	MCP_SERVER_CONNECTIONS_VIEW,
+	MCP_SERVER_LOGS_VIEW,
 	MCP_SERVER_VIEW,
 	MCP_SERVERS_LIST_VIEW,
 } from '../mcp-servers.constants';
@@ -20,6 +21,7 @@ const api = vi.hoisted(() => ({
 	updateMcpServer: vi.fn(),
 	deleteMcpServer: vi.fn(),
 	listMcpServerConnections: vi.fn(),
+	listMcpServerToolCalls: vi.fn(),
 	checkMcpServerSlug: vi.fn(),
 }));
 vi.mock('../mcp-servers.api', () => api);
@@ -148,6 +150,11 @@ describe('McpServerView', () => {
 		}));
 		api.deleteMcpServer.mockResolvedValue(undefined);
 		api.listMcpServerConnections.mockResolvedValue({ connections: [], blocks: [] });
+		api.listMcpServerToolCalls.mockResolvedValue({
+			items: [],
+			total: 0,
+			filters: { tools: [], callers: [] },
+		});
 		api.checkMcpServerSlug.mockResolvedValue({ available: true, reason: null });
 	});
 
@@ -304,7 +311,7 @@ describe('McpServerView', () => {
 			expect(screen.queryByTestId('stub-build')).not.toBeInTheDocument();
 		});
 
-		it('switches between Build and Access locally without changing the route', async () => {
+		it('switches between Build, Access, and Logs locally without changing the route', async () => {
 			provideAssistant();
 			await renderArtifact();
 
@@ -313,6 +320,10 @@ describe('McpServerView', () => {
 
 			expect(screen.getByTestId('mcp-server-connections')).toBeInTheDocument();
 			expect(screen.queryByTestId('mcp-server-contents')).not.toBeInTheDocument();
+			expect(push).not.toHaveBeenCalled();
+
+			await userEvent.click(screen.getByText('Logs'));
+			expect(screen.getByTestId('mcp-server-logs')).toBeInTheDocument();
 			expect(push).not.toHaveBeenCalled();
 
 			await userEvent.click(screen.getByText('Build'));
@@ -403,13 +414,23 @@ describe('McpServerView', () => {
 	});
 
 	describe('tabs', () => {
-		it('shows the tabs "Build" and "Access", with "Build" open', async () => {
+		it('shows the tabs "Build", "Access", and "Logs", with "Build" open', async () => {
 			await renderPage();
 
 			expect(screen.getByText('Build')).toBeInTheDocument();
 			expect(await screen.findByText('Access 0')).toBeInTheDocument();
+			expect(screen.getByText('Logs')).toBeInTheDocument();
 			expect(screen.getByTestId('mcp-server-contents')).toBeInTheDocument();
 			expect(screen.queryByTestId('mcp-server-connections')).not.toBeInTheDocument();
+			expect(screen.queryByTestId('mcp-server-logs')).not.toBeInTheDocument();
+		});
+
+		it('opens the logs on their own route', async () => {
+			route.name = MCP_SERVER_LOGS_VIEW;
+			await renderPage();
+
+			expect(screen.getByTestId('mcp-server-logs')).toBeInTheDocument();
+			expect(screen.queryByTestId('mcp-server-contents')).not.toBeInTheDocument();
 		});
 
 		it('opens the Connect modal from the empty Access tab', async () => {
