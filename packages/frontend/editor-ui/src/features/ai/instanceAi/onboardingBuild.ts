@@ -1,6 +1,7 @@
 // Experiment cleanup (162_onboarding_builds_prompt)
 import { EXTENDED_PROMPT_MAX_LENGTH } from '@n8n/api-types';
-import { post } from '@n8n/rest-api-client';
+import type { IRestApiContext } from '@n8n/rest-api-client';
+import { claimOnboardingPrompt } from '@n8n/rest-api-client/api/cloudPlans';
 import { v4 as uuidv4, validate as isUuid } from 'uuid';
 
 const SESSION_KEY = 'n8n.cloud.onboardingBuild';
@@ -28,12 +29,8 @@ function claimFor(id: string): Claim {
 	return inMemoryClaim;
 }
 
-export async function claimOnboardingBuild(baseUrl: string, id: string): Promise<string> {
-	const { claimId } = claimFor(id);
-	const result: unknown = await post(baseUrl, '/cloud/proxy/onboarding-prompt/claim', {
-		id,
-		claimId,
-	});
+export async function claimOnboardingBuild(context: IRestApiContext, id: string): Promise<string> {
+	const result = await claimOnboardingPrompt(context, claimFor(id));
 	if (
 		!result ||
 		typeof result !== 'object' ||

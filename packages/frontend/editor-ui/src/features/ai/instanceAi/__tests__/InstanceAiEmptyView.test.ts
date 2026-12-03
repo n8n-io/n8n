@@ -267,7 +267,7 @@ vi.mock('@n8n/stores/useRootStore', () => ({
 		pushRef: 'test-push-ref',
 		// Experiment cleanup (162_onboarding_builds_prompt)
 		instanceId: 'test-instance',
-		restApiContext: { baseUrl: '/rest' },
+		restApiContext: { baseUrl: '/rest', pushRef: 'test-push-ref' },
 		// EOF Experiment cleanup
 	}),
 }));
@@ -681,8 +681,8 @@ describe('InstanceAiEmptyView', () => {
 			await flushPromises();
 			expect(reopened.getByRole('textbox')).toHaveValue(prompt);
 			expect(vi.mocked(claimOnboardingBuild).mock.calls).toEqual([
-				['/rest', id],
-				['/rest', id],
+				[{ baseUrl: '/rest', pushRef: 'test-push-ref' }, id],
+				[{ baseUrl: '/rest', pushRef: 'test-push-ref' }, id],
 			]);
 			expect(thread.sendMessage).not.toHaveBeenCalled();
 		});
@@ -916,12 +916,31 @@ describe('InstanceAiEmptyView', () => {
 			},
 		);
 
-		it.each(['self-hosted', 'member', 'different-recipient', 'arbitrary-prompt'])(
+		it('opens the onboarding draft when the link includes UTM parameters', async () => {
+			routeQuery.utm_source = 'cloud';
+			routeQuery.utm_campaign = 'onboarding';
+			const view = renderDraft();
+			await flushPromises();
+			expect(view.getByRole('textbox')).toHaveValue(prompt);
+		});
+
+		it.each([
+			['projectId', 'team-project'],
+			['pendingAppId', 'a-different-app'],
+			['source', 'onboarding'],
+		])('skips the draft when the link includes %s alongside UTM parameters', async (key, value) => {
+			routeQuery.utm_source = 'cloud';
+			routeQuery[key] = value;
+			renderView();
+			await flushPromises();
+			expect(claimOnboardingBuild).not.toHaveBeenCalled();
+		});
+
+		it.each(['self-hosted', 'member', 'arbitrary-prompt'])(
 			'ignores an ineligible link: %s',
 			async (context) => {
 				if (context === 'self-hosted') appSettingsStoreMock.isCloudDeployment = false;
 				if (context === 'member') mockedStore(useUsersStore).isInstanceOwner = false;
-				if (context === 'different-recipient') routeQuery.pendingAppId = 'a-different-app';
 				if (context === 'arbitrary-prompt') buildRoute.hash = '#onboardingBuild=Build%20this';
 				renderView();
 				await flushPromises();

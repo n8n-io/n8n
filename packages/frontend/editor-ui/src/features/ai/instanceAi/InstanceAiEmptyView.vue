@@ -684,7 +684,7 @@ async function prefillOnboardingDraft() {
 		selectedProject.value === projectId &&
 		route.name === INSTANCE_AI_VIEW &&
 		getOnboardingBuildId(route.hash) === id &&
-		Object.keys(route.query).length === 0;
+		Object.keys(route.query).every((key) => key.startsWith('utm_'));
 	if (!ownerId || !isCurrent()) return;
 
 	// A late flag evaluation can remount the composer and discard the owner's edits.
@@ -705,7 +705,7 @@ async function prefillOnboardingDraft() {
 			projectId = personalProjectId;
 			selectedProject.value = personalProjectId;
 		}
-		const prompt = await claimOnboardingBuild(rootStore.restApiContext.baseUrl, id);
+		const prompt = await claimOnboardingBuild(rootStore.restApiContext, id);
 		const input = chatInputRef.value;
 		if (isCurrent() && input && !input.isDirty() && !isStartingThread.value) {
 			input.setPrefill({ text: prompt, prefillType: 'cloud_onboarding_build' });
