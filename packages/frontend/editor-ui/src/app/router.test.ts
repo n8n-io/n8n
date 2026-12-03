@@ -451,9 +451,8 @@ describe('router', () => {
 				freshSettingsStore.settings.deployment = { type: 'cloud' };
 				Object.assign(freshSettingsStore.settings, { n8nMetadata: { userId: 'cloud-user-1' } });
 				useCloudPlanStore().setIsInstanceOwner(() => true);
-				useUsersStore().addUsers([
-					{ id: 'user-1', isPending: false, createdAt: new Date().toISOString() },
-				]);
+				useUsersStore().addUsers([{ id: 'user-1', isPending: false }]);
+				useUsersStore().usersById['user-1'].createdAt = new Date().toISOString();
 				useUsersStore().currentUserId = 'user-1';
 			});
 

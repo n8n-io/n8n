@@ -346,7 +346,10 @@ describe('buildManuallyByDefault store', () => {
 		const DAY_MS = 24 * 60 * 60 * 1000;
 
 		function setCurrentUser(createdAt?: string) {
-			useUsersStore().addUsers([{ id: 'user-1', isPending: false, createdAt }]);
+			const usersStore = useUsersStore();
+			usersStore.addUsers([{ id: 'user-1', isPending: false }]);
+			// The users API type has no creation date. The signed-in user carries one.
+			usersStore.usersById['user-1'].createdAt = createdAt;
 		}
 
 		it('is true for a user with an arm who has not landed yet', () => {
