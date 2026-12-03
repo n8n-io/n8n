@@ -32,9 +32,20 @@ import { fileUrlToGitPath, Git } from '../Git.node';
 
 // Fixtures run git with the host's global and system config out of the way, so hooks,
 // trace2 listeners and commit signing configured on a developer machine cannot reach them.
+// Disable auto-maintenance so a detached `git maintenance run --auto` process cannot
+// create or remove `.git/objects/maintenance.lock` while a test mutates or cleans `.git`.
 const runGit = (args: string[]) =>
 	execFileSync('git', args, {
-		env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' },
+		env: {
+			...process.env,
+			GIT_CONFIG_GLOBAL: '/dev/null',
+			GIT_CONFIG_SYSTEM: '/dev/null',
+			GIT_CONFIG_COUNT: '2',
+			GIT_CONFIG_KEY_0: 'maintenance.auto',
+			GIT_CONFIG_VALUE_0: 'false',
+			GIT_CONFIG_KEY_1: 'gc.auto',
+			GIT_CONFIG_VALUE_1: '0',
+		},
 	});
 
 const gitConfig = (repo: string, key: string, value: string) =>
@@ -369,10 +380,8 @@ describe('Git Node command-config handling', () => {
 	it('rejects a branch remote outside the allowed paths before fetching', async () => {
 		const outsideDir = await realpath(await mkdtemp(join(tmpdir(), 'n8n-git-outside-')));
 		additionalDirs.push(outsideDir);
-		execFileSync('git', ['init', '-q', '-b', 'main', outsideDir]);
-		gitConfig(outsideDir, 'user.email', 'test@example.com');
-		gitConfig(outsideDir, 'user.name', 'Test');
-		execFileSync('git', ['-C', outsideDir, 'commit', '-q', '--allow-empty', '-m', 'outside']);
+		initRepository(outsideDir);
+		runGit(['-C', outsideDir, 'commit', '-q', '--allow-empty', '-m', 'outside']);
 
 		git('commit', '-q', '--allow-empty', '-m', 'init');
 		gitConfig(repoDir, 'branch.main.remote', outsideDir);
@@ -389,10 +398,8 @@ describe('Git Node command-config handling', () => {
 
 	it('still fetches from a branch remote inside the allowed paths', async () => {
 		const innerDir = join(repoDir, 'inner-remote');
-		execFileSync('git', ['init', '-q', '-b', 'main', innerDir]);
-		gitConfig(innerDir, 'user.email', 'test@example.com');
-		gitConfig(innerDir, 'user.name', 'Test');
-		execFileSync('git', ['-C', innerDir, 'commit', '-q', '--allow-empty', '-m', 'inner']);
+		initRepository(innerDir);
+		runGit(['-C', innerDir, 'commit', '-q', '--allow-empty', '-m', 'inner']);
 
 		git('commit', '-q', '--allow-empty', '-m', 'init');
 		gitConfig(repoDir, 'branch.main.remote', innerDir);
@@ -407,10 +414,8 @@ describe('Git Node command-config handling', () => {
 
 	it('still fetches from a remote whose name has a path separator', async () => {
 		const innerDir = join(repoDir, 'inner-remote');
-		execFileSync('git', ['init', '-q', '-b', 'main', innerDir]);
-		gitConfig(innerDir, 'user.email', 'test@example.com');
-		gitConfig(innerDir, 'user.name', 'Test');
-		execFileSync('git', ['-C', innerDir, 'commit', '-q', '--allow-empty', '-m', 'inner']);
+		initRepository(innerDir);
+		runGit(['-C', innerDir, 'commit', '-q', '--allow-empty', '-m', 'inner']);
 
 		git('commit', '-q', '--allow-empty', '-m', 'init');
 		gitConfig(repoDir, 'remote.gh/upstream.url', innerDir);
