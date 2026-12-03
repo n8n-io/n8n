@@ -156,6 +156,89 @@ describe('WorkflowRemover.plan', () => {
 		expect(workflowFinderService.findWorkflowIdsWithScopeForUser).not.toHaveBeenCalled();
 	});
 
+	describe('archived workflows (LIGO-1105)', () => {
+		it('plans removal of archived workflows omitted from the package under hard-delete', async () => {
+			const { remover, workflowFinderService } = makeRemover([
+				{ id: 'archived-kept', name: 'Archived Kept', parentFolderId: null, isArchived: true },
+				{ id: 'archived-root', name: 'Archived Root', parentFolderId: null, isArchived: true },
+				{
+					id: 'archived-in-folder',
+					name: 'Archived In Folder',
+					parentFolderId: 'F1',
+					isArchived: true,
+				},
+			]);
+
+			const plan = await remover.plan(context, {
+				workflowItems: [updated('archived-kept')],
+				packageFolderIds: ['F1'],
+				folderConflictPolicy: 'overwrite',
+				deletionPolicy: 'hard-delete',
+			});
+
+			expect(plan.failures).toEqual([]);
+			expect(plan.removals).toEqual([
+				{ id: 'archived-root', name: 'Archived Root', parentFolderId: null },
+				{ id: 'archived-in-folder', name: 'Archived In Folder', parentFolderId: 'F1' },
+			]);
+			expect(plan.occupiedFolderIds).toEqual([]);
+			expect(workflowFinderService.findWorkflowIdsWithScopeForUser).toHaveBeenCalledExactlyOnceWith(
+				['archived-root', 'archived-in-folder'],
+				user,
+				['workflow:delete'],
+			);
+		});
+
+		it('frees a target-only folder when git-pull hard-deletes its archived workflow', async () => {
+			const { remover, workflowFinderService } = makeRemover([
+				{ id: 'archived', name: 'Archived', parentFolderId: 'F-target-only', isArchived: true },
+			]);
+
+			const plan = await remover.plan(context, {
+				workflowItems: [],
+				packageFolderIds: [],
+				folderConflictPolicy: 'overwrite',
+				deletionPolicy: 'hard-delete',
+				importSource: 'git-pull',
+			});
+
+			expect(plan.failures).toEqual([]);
+			expect(plan.removals).toEqual([
+				{ id: 'archived', name: 'Archived', parentFolderId: 'F-target-only' },
+			]);
+			expect(plan.occupiedFolderIds).toEqual([]);
+			expect(workflowFinderService.findWorkflowIdsWithScopeForUser).toHaveBeenCalledExactlyOnceWith(
+				['archived'],
+				user,
+				['workflow:delete'],
+			);
+		});
+
+		it('keeps archived workflows untouched under archive and leaves their folders occupied', async () => {
+			const { remover, workflowFinderService } = makeRemover([
+				{ id: 'archived-root', name: 'Archived Root', parentFolderId: null, isArchived: true },
+				{
+					id: 'archived-in-folder',
+					name: 'Archived In Folder',
+					parentFolderId: 'F-target-only',
+					isArchived: true,
+				},
+			]);
+
+			const plan = await remover.plan(context, {
+				workflowItems: [],
+				packageFolderIds: [],
+				folderConflictPolicy: 'overwrite',
+				deletionPolicy: 'archive',
+				importSource: 'git-pull',
+			});
+
+			expect(plan.removals).toEqual([]);
+			expect(plan.occupiedFolderIds).toEqual(['F-target-only']);
+			expect(workflowFinderService.findWorkflowIdsWithScopeForUser).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('with planned moves', () => {
 		const movedTo = (existingId: string, moveToFolderId: string | null) =>
 			({
