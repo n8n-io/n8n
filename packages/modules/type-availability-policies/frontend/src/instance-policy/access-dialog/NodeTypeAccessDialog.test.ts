@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import NodeTypeAccessDialog from './NodeTypeAccessDialog.vue';
 import { useInstancePolicyStore } from '../instance-policy.store';
 import { useRestrictReviewStore } from '../../policy-access/restrict-review/restrict-review.store';
+import { useInstanceTypeAccessScope } from '../useInstanceTypeAccessScope';
 
 const mocks = vi.hoisted(() => ({
 	fetchInstancePolicy: vi.fn(),
@@ -131,7 +132,10 @@ async function setup(
 	await useInstancePolicyStore().load(
 		scopes.includes('credentialTypePolicy:manage') ? ['node', 'credential'] : ['node'],
 	);
-	const rendered = renderDialog({ pinia, props: { nodeType: name, open: true } });
+	const rendered = renderDialog({
+		pinia,
+		props: { nodeType: name, scope: useInstanceTypeAccessScope(), open: true },
+	});
 	// Lets the dialog finish loading the node and credential types.
 	await new Promise((resolve) => setTimeout(resolve));
 	if (tab === 'related') {
