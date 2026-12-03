@@ -60,24 +60,26 @@ const renderView = createComponentRenderer(ProjectPolicyView);
 
 const VERSIONS = { nodeTypesVersion: 3, credentialTypesVersion: 0 };
 
-/** The node policy holds all the rules; the count is what the dialog reports. */
-function policiesWith(versions: typeof VERSIONS, ruleCount: number) {
+const rulesOf = (count: number) => Array.from({ length: count }, (_, i) => ({ id: `r${i}` }));
+
+/** The dialog reports the rules of both kinds together. */
+function policiesWith(versions: typeof VERSIONS, nodeRuleCount: number, credentialRuleCount = 0) {
 	return {
 		node: {
 			scopeId: 'node-scope',
 			defaultAction: 'allow',
 			version: versions.nodeTypesVersion,
-			rules: Array.from({ length: ruleCount }, (_, i) => ({ id: `r${i}` })),
+			rules: rulesOf(nodeRuleCount),
 		},
 		credential: {
-			scopeId: null,
+			scopeId: 'credential-scope',
 			defaultAction: 'allow',
 			version: versions.credentialTypesVersion,
-			rules: [],
+			rules: rulesOf(credentialRuleCount),
 		},
 	};
 }
-const POLICIES = policiesWith(VERSIONS, 7);
+const POLICIES = policiesWith(VERSIONS, 4, 3);
 
 function renderWithScopes(
 	scopes: Array<'nodeTypePolicy:manage' | 'credentialTypePolicy:manage'> = [
@@ -401,12 +403,14 @@ describe('ProjectPolicyView', () => {
 		it('shows any other failure and stays on the page', async () => {
 			const error = new ResponseError('Server error', { httpStatusCode: 500 });
 			deleteProjectPolicy.mockRejectedValue(error);
-			await confirmDelete(renderWithScopes());
+			const view = renderWithScopes();
+			await confirmDelete(view);
 
 			await waitFor(() =>
 				expect(showError).toHaveBeenCalledWith(error, 'Could not delete the policy'),
 			);
 			expect(push).not.toHaveBeenCalled();
+			expect(await openDeleteItem(view)).not.toHaveAttribute('data-disabled');
 		});
 	});
 });
