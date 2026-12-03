@@ -108,6 +108,17 @@ To add the scenario to `pnpm scenarios`, give it an entry in `scenarios.json`. T
 
 When a spec hooks a method for the first time, add it to `src/hooks/catalogue.ts`, with `since` if older releases do not have it. A unit test fails when a spec hooks a method the catalogue does not list.
 
+## Chaos runs
+
+`pnpm chaos` starts a stack with one main and two workers, sends a steady webhook workload, and applies a random schedule of faults chosen from a seed. A fault can kill or stop a process, freeze it, delay or cut its link to Postgres or Redis, or arm a hook for a while that makes a worker skip its lock renewal or fail a job. Two faults on one container never overlap in time. After the schedule, the run checks that every execution finished, no accepted request was lost, no run wrote its row twice, every successful run wrote its row, and the queue drained.
+
+```bash
+TEST_IMAGE_N8N=n8nio/n8n:2.42.2 pnpm chaos                       # random seed
+TEST_IMAGE_N8N=n8nio/n8n:2.42.2 pnpm chaos --seed 1234 --shrink  # replay a seed and shrink it
+```
+
+The run prints its seed and the schedule first, so you can replay a failing schedule with `--seed`. The command exits with a non-zero code when an invariant fails or a fault could not be applied. The run also lists each hook fault that no call hit while it was armed. Such a fault does not fail the run, but the run did not test it. With `--shrink`, a failing run removes faults one at a time while the schedule still fails. It stops when no single removal keeps the schedule failing, or when the budget runs out. The result is locally minimal, not always the smallest failing schedule, and it can be the empty schedule. A candidate fails only when it breaks an invariant that the first run broke. A seed fixes the schedule but not the outcome, because Docker timing still varies. So the shrinker runs each candidate up to `--repeats` times, stops early when the outcome is certain, and keeps the candidate only when it fails at least `--min-failures` times. The first run writes its logs and a `record.json` to `fault-harness-chaos/` under your system temporary directory, or to `--out`. The shrink runs write no logs and no record. Run `pnpm chaos --help` for the other options.
+
 ## How it works
 
 The harness builds on the `n8n-containers` stacks. It loads a preload script into every n8n process through `NODE_OPTIONS`. The preload wraps the methods named in the hook specs as their files load. The test arms and releases hooks by writing files inside the container. It reads hits from `[fault-harness]` lines in the container log. Signals, freezes and restarts use `docker kill`, `docker pause` and `docker start`. Network faults run `tc netem` in a short-lived sidecar that shares the network of the sender container. The harness builds the `n8n-fault-harness/netem` image on first use.
@@ -154,7 +165,7 @@ A test with shortened timeouts shows the mechanism of a bug, not its timing in p
 
 ## Clean up
 
-The tests call `stopAllStacks` after each test. If a process dies before that, remove what is left:
+The tests call `stopAllStacks` after each test, and `pnpm chaos` calls it on Ctrl-C. If a process dies before that, remove what is left:
 
 ```bash
 docker ps -aq --filter 'name=^harness-' | xargs docker rm -f
@@ -168,4 +179,4 @@ pnpm test                                  # unit tests, no Docker
 pnpm --filter @n8n/fault-harness test:docker    # contract tests against real stacks
 ```
 
-The Docker tests start real stacks one at a time. The smoke test runs on `n8nio/n8n:2.42.2`, or on the image in `TEST_IMAGE_N8N`. The network test checks that a delay, a cut and a restore change the link from a main to Postgres.
+The Docker tests start real stacks one at a time. The smoke test runs on `n8nio/n8n:2.42.2`, or on the image in `TEST_IMAGE_N8N`. The network test checks that a delay, a cut and a restore change the link from a main to Postgres. The workload test checks that a healthy stack records one effect for each accepted request.

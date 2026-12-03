@@ -37,6 +37,15 @@ export function parseHookLine(line: string): HookLogLine | undefined {
 	return { at: Date.parse(iso), event, point, detail };
 }
 
+export const hitBetween = (log: string, point: string, fromMs: number, toMs: number) =>
+	log
+		.split('\n')
+		.map(parseHookLine)
+		.some(
+			(line) =>
+				line?.event === 'hit' && line.point === point && line.at >= fromMs && line.at <= toMs,
+		);
+
 export interface HookHit {
 	container: Container;
 	detail: Record<string, unknown>;
@@ -47,6 +56,11 @@ async function writeInContainer(container: Container, file: string, content: str
 	const script = `require('fs').mkdirSync(${JSON.stringify(HOOK_DIR)},{recursive:true});require('fs').writeFileSync(${JSON.stringify(file)},${JSON.stringify(content)})`;
 	const result = await container.exec(['node', '-e', script]);
 	return result.exitCode === 0;
+}
+
+async function removeInContainer(container: Container, file: string) {
+	const script = `require('fs').rmSync(${JSON.stringify(file)},{force:true})`;
+	return (await container.exec(['node', '-e', script])).exitCode === 0;
 }
 
 /**
@@ -61,6 +75,14 @@ export function hook(containers: Container[], point: string) {
 				(only ?? containers).map(async (c) => {
 					if (!(await writeInContainer(c, path('arm'), '1')))
 						throw new Error(`hook ${point}: arm failed in ${c.getName()}`);
+				}),
+			);
+		},
+		async disarm() {
+			await Promise.all(
+				containers.map(async (c) => {
+					if (!(await removeInContainer(c, path('arm'))))
+						throw new Error(`hook ${point}: disarm failed in ${c.getName()}`);
 				}),
 			);
 		},

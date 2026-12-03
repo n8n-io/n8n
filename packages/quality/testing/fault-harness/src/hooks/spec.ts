@@ -3,6 +3,7 @@ import { z } from 'zod';
 /** Compiled files the hooks patch, as path suffixes inside the n8n image. */
 export const FILES = {
 	jobProcessor: 'n8n/dist/scaling/job-processor.js',
+	bullScripts: 'bull/lib/scripts.js',
 } as const;
 
 const ROLES = ['main', 'worker'] as const;
