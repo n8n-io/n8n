@@ -74,6 +74,7 @@ describe('access dialog focus', () => {
 		capabilityRegistry.provide(capabilities.typeDescriptions, {
 			load: vi.fn(async () => {}),
 			nodeTypes: () => NODE_TYPES,
+			toolNodeTypes: async () => [],
 			credentialTypeDisplayName: () => 'Airtable API',
 		});
 	});
