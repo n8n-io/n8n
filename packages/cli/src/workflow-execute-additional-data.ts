@@ -39,6 +39,7 @@ import type {
 	ExecutionStatus,
 	IDataObject,
 	IExecuteData,
+	IExecutionCaller,
 	IWorkflowExecutionTelemetryMetadata,
 	IExecuteWorkflowInfo,
 	INode,
@@ -101,6 +102,7 @@ export function getRunData(
 	inputData?: INodeExecutionData[],
 	parentExecution?: RelatedExecution,
 	binaryDataAccess?: string[],
+	caller?: IExecutionCaller,
 ): IWorkflowExecutionDataProcess {
 	const mode = 'integrated';
 
@@ -133,6 +135,7 @@ export function getRunData(
 			nodeExecutionStack,
 		},
 		parentExecution,
+		caller,
 	});
 
 	return {
@@ -415,7 +418,13 @@ export async function executeWorkflow(
 
 	const runData =
 		options.loadedRunData ??
-		getRunData(workflowData, options.inputData, options.parentExecution, options.binaryDataAccess);
+		getRunData(
+			workflowData,
+			options.inputData,
+			options.parentExecution,
+			options.binaryDataAccess,
+			options.caller,
+		);
 
 	if (runData.executionData) {
 		runData.executionData.subWorkflowOutput ??= getSubWorkflowOutputPolicy(
@@ -424,6 +433,9 @@ export async function executeWorkflow(
 		);
 		runData.executionData.rootExecutionMode ??=
 			additionalData.rootExecutionMode ?? options.executionMode;
+		if (options.caller) {
+			runData.executionData.caller ??= options.caller;
+		}
 	}
 
 	const { OwnershipService } = await import('@/services/ownership.service.js');

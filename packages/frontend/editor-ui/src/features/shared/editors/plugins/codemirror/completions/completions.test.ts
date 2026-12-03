@@ -891,4 +891,40 @@ describe('Resolution-based completions', () => {
 			);
 		});
 	});
+
+	describe('$caller completions', () => {
+		test('should return user and client completions when $caller is resolved', async () => {
+			const caller = {
+				user: { id: 'user-1', email: 'maya@example.com', firstName: 'Maya', lastName: 'Lind' },
+				client: { id: 'claude-code-client', name: 'Claude Code' },
+			};
+			vi.spyOn(workflowHelpers, 'resolveParameter').mockImplementation((expression) => {
+				if (expression === '={{ $caller }}') return caller;
+				if (expression === '={{ $caller.user }}') return caller.user;
+				if (expression === '={{ $caller.client }}') return caller.client;
+				return {};
+			});
+
+			expect(await completions('{{ $caller.| }}')).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({ label: 'user' }),
+					expect.objectContaining({ label: 'client' }),
+				]),
+			);
+			expect(await completions('{{ $caller.user.| }}')).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({ label: 'id' }),
+					expect.objectContaining({ label: 'email' }),
+					expect.objectContaining({ label: 'firstName' }),
+					expect.objectContaining({ label: 'lastName' }),
+				]),
+			);
+			expect(await completions('{{ $caller.client.| }}')).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({ label: 'id' }),
+					expect.objectContaining({ label: 'name' }),
+				]),
+			);
+		});
+	});
 });

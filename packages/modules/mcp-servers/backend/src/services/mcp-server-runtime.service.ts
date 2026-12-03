@@ -19,6 +19,7 @@ import { AgentToolPort, type AgentToolRefusal } from '../ports/agent-tool.port';
 import { OAuthClientNamePort } from '../ports/oauth-client-name.port';
 import {
 	WorkflowToolPort,
+	type WorkflowToolCaller,
 	type WorkflowToolInputSchema,
 	type WorkflowToolRefusal,
 } from '../ports/workflow-tool.port';
@@ -106,7 +107,13 @@ const RUN_STATUS_MESSAGES = {
 	unknown: 'The workflow run ended without a result.',
 } as const;
 
-export type McpServerCaller = { userId: string; clientId?: string };
+export type McpServerCaller = {
+	userId: string;
+	email?: string;
+	firstName?: string;
+	lastName?: string;
+	clientId?: string;
+};
 
 type CallOutcome = { result: CallToolResult; status: 'success' | 'error' };
 
@@ -187,7 +194,13 @@ export class McpServerRuntimeService {
 	}
 
 	callerOf(context: SecurityContext): McpServerCaller {
-		return { userId: context.subject.id, clientId: context.clientId };
+		return {
+			userId: context.subject.id,
+			email: context.subject.email,
+			firstName: context.subject.firstName,
+			lastName: context.subject.lastName,
+			clientId: context.clientId,
+		};
 	}
 
 	/** A new MCP server object for one request, as the instance MCP does. */
@@ -267,15 +280,22 @@ export class McpServerRuntimeService {
 		caller: McpServerCaller,
 	): Promise<CallOutcome | { invalidInput: string }> {
 		const startedAt = Date.now();
+		const clientName = await this.resolveClientName(caller.clientId);
 		let outcome: CallOutcome | { invalidInput: string };
 		try {
-			outcome = await this.runTool(server, tool, request.params.arguments ?? {}, caller);
+			outcome = await this.runTool(
+				server,
+				tool,
+				request.params.arguments ?? {},
+				caller,
+				clientName,
+			);
 		} catch (error) {
-			await this.trackCall(server, tool, caller, 'error', Date.now() - startedAt);
+			this.trackCall(server, tool, caller, clientName, 'error', Date.now() - startedAt);
 			throw error;
 		}
 		const status = 'invalidInput' in outcome ? 'error' : outcome.status;
-		await this.trackCall(server, tool, caller, status, Date.now() - startedAt);
+		this.trackCall(server, tool, caller, clientName, status, Date.now() - startedAt);
 		return outcome;
 	}
 
@@ -284,13 +304,14 @@ export class McpServerRuntimeService {
 		tool: McpServerTool,
 		input: unknown,
 		caller: McpServerCaller,
+		clientName: string | undefined,
 	): Promise<CallOutcome | { invalidInput: string }> {
 		if (!tool.targetId) {
 			return { status: 'error', result: errorResult(REFUSAL_MESSAGES.not_found) };
 		}
 		switch (tool.kind) {
 			case 'workflow':
-				return await this.runWorkflowTool(server, tool, tool.targetId, input);
+				return await this.runWorkflowTool(server, tool, tool.targetId, input, caller, clientName);
 			case 'agent':
 				return await this.runAgentTool(server, tool.targetId, input, caller);
 			default:
@@ -351,17 +372,33 @@ export class McpServerRuntimeService {
 		tool: McpServerTool,
 		workflowId: string,
 		input: unknown,
+		caller: McpServerCaller,
+		clientName: string | undefined,
 	): Promise<CallOutcome | { invalidInput: string }> {
 		const prepared = await this.prepareInputs(server, tool, workflowId, input);
 		if (!prepared.ok) {
 			return { status: 'error', result: errorResult(prepared.error) };
 		}
 
+		const workflowCaller: WorkflowToolCaller = {
+			user: {
+				id: caller.userId,
+				email: caller.email ?? null,
+				firstName: caller.firstName ?? null,
+				lastName: caller.lastName ?? null,
+			},
+			client: {
+				id: caller.clientId ?? null,
+				name: clientName ?? null,
+			},
+		};
+
 		const run = await this.inRunSlot(
 			server.id,
 			async () =>
 				await this.workflows.run(server.projectId, workflowId, prepared.input, {
 					waitMs: RUN_WAIT_MS,
+					caller: workflowCaller,
 				}),
 		);
 		if (!run) return { status: 'error', result: errorResult(SERVER_BUSY_MESSAGE) };
@@ -441,17 +478,20 @@ export class McpServerRuntimeService {
 		return { ok: true, input: applyFixedInputs(input, settings, declaredNames) };
 	}
 
-	private async trackCall(
+	/** A failed client name lookup must not fail the tool call. */
+	private async resolveClientName(clientId: string | undefined): Promise<string | undefined> {
+		if (!clientId) return undefined;
+		return await this.clients.getName(clientId).catch(() => undefined);
+	}
+
+	private trackCall(
 		server: McpServer,
 		tool: McpServerTool,
 		caller: McpServerCaller,
+		clientName: string | undefined,
 		status: 'success' | 'error',
 		durationMs: number,
-	): Promise<void> {
-		// The client name only labels the event. A failed lookup must not fail the call.
-		const clientName = caller.clientId
-			? await this.clients.getName(caller.clientId).catch(() => undefined)
-			: undefined;
+	): void {
 		this.events.emit('mcp-server-tool-called', {
 			serverId: server.id,
 			userId: caller.userId,

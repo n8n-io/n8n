@@ -244,6 +244,7 @@ export class WorkflowExecute {
 				pinData,
 			},
 			resumeToken: this.runExecutionData.resumeToken,
+			caller: this.runExecutionData.caller,
 		});
 
 		return this.processRunExecutionData(workflow);
@@ -374,6 +375,7 @@ export class WorkflowExecute {
 				waitingExecutionSource,
 			},
 			resumeToken: this.runExecutionData.resumeToken,
+			caller: this.runExecutionData.caller,
 		});
 
 		// Still passing the original workflow here, because the WorkflowDataProxy

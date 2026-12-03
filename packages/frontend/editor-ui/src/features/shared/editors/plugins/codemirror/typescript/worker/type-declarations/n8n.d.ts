@@ -66,6 +66,23 @@ declare global {
 		setAll(values: Record<string, string>): void;
 	}
 
+	interface N8nCallerUser {
+		id: string;
+		email: string | null;
+		firstName: string | null;
+		lastName: string | null;
+	}
+
+	interface N8nCallerClient {
+		id: string | null;
+		name: string | null;
+	}
+
+	interface N8nCaller {
+		user: N8nCallerUser;
+		client?: N8nCallerClient;
+	}
+
 	type N8nExecutionMode = 'test' | 'production';
 	interface N8nExecution {
 		id: string;
@@ -89,6 +106,7 @@ declare global {
 
 	const $input: N8nInput;
 	const $execution: N8nExecution;
+	const $caller: N8nCaller | undefined;
 	const $workflow: N8nWorkflow;
 	const $prevNode: N8nPrevNode;
 	const $runIndex: number;

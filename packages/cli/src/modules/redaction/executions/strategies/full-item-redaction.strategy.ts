@@ -56,6 +56,7 @@ export class FullItemRedactionStrategy implements IExecutionRedactionStrategy {
 		// Highlighted data (`$execution.customData`) holds node payload, e.g. chat input and output.
 		delete resultData.metadata;
 		if (execution.customData) execution.customData = {};
+		delete execution.data.caller;
 
 		const executionData = execution.data.executionData;
 

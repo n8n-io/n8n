@@ -736,6 +736,18 @@ describe('FullItemRedactionStrategy', () => {
 
 			expect(execution).not.toHaveProperty('customData');
 		});
+
+		it('clears caller metadata during full redaction', async () => {
+			const execution = makeExecution({});
+			execution.data.caller = {
+				user: { id: 'user-1', email: 'maya@example.com', firstName: 'Maya', lastName: 'Lind' },
+				client: { id: 'claude-code-client', name: 'Claude Code' },
+			};
+
+			await strategy.apply(execution, makeContext());
+
+			expect(execution.data.caller).toBeUndefined();
+		});
 	});
 
 	describe('redactionInfo', () => {

@@ -3,6 +3,7 @@ import type {
 	IDestinationNode,
 	IExecuteContextData,
 	IExecuteData,
+	IExecutionCaller,
 	IExecutionContext,
 	IPinData,
 	IRedactedErrorInfo,
@@ -118,6 +119,9 @@ export interface IRunExecutionDataV1 {
 
 	/** Metadata about whether and how this execution's data was redacted. */
 	redactionInfo?: RedactionInfo;
+
+	/** The authenticated person and client that started this execution, exposed as `$caller`. */
+	caller?: IExecutionCaller;
 }
 
 export function runExecutionDataV0ToV1(data: IRunExecutionDataV0): IRunExecutionDataV1 {

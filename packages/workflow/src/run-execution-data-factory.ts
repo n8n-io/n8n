@@ -5,6 +5,7 @@ import type {
 	IPinData,
 	IExecuteContextData,
 	IExecuteData,
+	IExecutionCaller,
 	ITaskMetadata,
 	IWaitingForExecution,
 	IWaitingForExecutionSource,
@@ -56,6 +57,7 @@ export interface CreateFullRunExecutionDataOptions {
 	manualData?: IRunExecutionData['manualData'];
 	pushRef?: IRunExecutionData['pushRef'];
 	redactionInfo?: RedactionInfo;
+	caller?: IExecutionCaller;
 }
 
 function buildResultData(
@@ -108,6 +110,8 @@ export function createRunExecutionData(
 		manualData: options.manualData,
 		pushRef: options.pushRef,
 		redactionInfo: options.redactionInfo,
+		...(typeof options.caller === 'object' &&
+			options.caller !== null && { caller: options.caller }),
 	} satisfies IRunExecutionDataV1 as unknown as IRunExecutionData; // NOTE: we cast to unknown to avoid manual construction of branded type.
 }
 

@@ -37,6 +37,7 @@ import { ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 import { Container } from '@n8n/di';
 import { LocalAuthorizationServer } from '@n8n/inbound-auth';
 import { DataSource } from '@n8n/typeorm';
+import { ExecuteWorkflowTrigger } from 'n8n-nodes-base/nodes/ExecuteWorkflow/ExecuteWorkflowTrigger/ExecuteWorkflowTrigger.node';
 import type { INode } from 'n8n-workflow';
 import type { AddressInfo } from 'node:net';
 import { v7 as uuidv7 } from 'uuid';
@@ -49,7 +50,12 @@ import { OAuthClient } from '@/modules/oauth-server/database/entities/oauth-clie
 import { RefreshToken } from '@/modules/oauth-server/database/entities/oauth-refresh-token.entity';
 import { OAuthTokenService } from '@/modules/oauth-server/oauth-token.service';
 import { createMember } from '@test-integration/db/users';
-import { setupTestServer } from '@test-integration/utils';
+import {
+	buildDefaultNodes,
+	initBinaryDataService,
+	initNodeTypes,
+	setupTestServer,
+} from '@test-integration/utils';
 
 /**
  * A real MCP client (the official SDK, streamable HTTP) connects to the runtime endpoint of a
@@ -158,6 +164,14 @@ const post = (slug: string, token?: string) => {
 };
 
 beforeAll(async () => {
+	await initNodeTypes({
+		...buildDefaultNodes(),
+		'n8n-nodes-base.executeWorkflowTrigger': {
+			type: new ExecuteWorkflowTrigger(),
+			sourcePath: '',
+		},
+	});
+	await initBinaryDataService();
 	await Container.get(CacheService).init();
 	member = await createMember();
 	viewer = await createMember();
@@ -269,7 +283,21 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 			project.id,
 			expect.any(String),
 			{ owner_email: 'maya@example.com' },
-			expect.objectContaining({ waitMs: expect.any(Number) }),
+			expect.objectContaining({
+				waitMs: expect.any(Number),
+				caller: {
+					user: {
+						id: member.id,
+						email: member.email ?? null,
+						firstName: member.firstName ?? null,
+						lastName: member.lastName ?? null,
+					},
+					client: {
+						id: CLIENT_ID,
+						name: 'Claude Code',
+					},
+				},
+			}),
 		);
 		expect(emit).toHaveBeenCalledWith(
 			'mcp-server-tool-called',
@@ -414,6 +442,140 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 
 		await expect(client.callTool({ name: 'no_such_tool', arguments: {} })).rejects.toThrow(
 			/Unknown tool: no_such_tool/,
+		);
+		await client.close();
+	});
+
+	it('exposes the calling person and client to the running tool workflow via $caller', async () => {
+		const whoNode: INode = {
+			id: 'who',
+			name: 'Who',
+			type: 'n8n-nodes-base.set',
+			typeVersion: 3.4,
+			position: [200, 0],
+			parameters: {
+				mode: 'manual',
+				assignments: {
+					assignments: [
+						{ id: '1', name: 'userId', value: '={{ $caller.user.id }}', type: 'string' },
+						{ id: '2', name: 'email', value: '={{ $caller.user.email }}', type: 'string' },
+						{
+							id: '3',
+							name: 'firstName',
+							value: '={{ $caller.user.firstName }}',
+							type: 'string',
+						},
+						{
+							id: '4',
+							name: 'lastName',
+							value: '={{ $caller.user.lastName }}',
+							type: 'string',
+						},
+						{
+							id: '5',
+							name: 'clientId',
+							value: '={{ $caller.client.id }}',
+							type: 'string',
+						},
+						{
+							id: '6',
+							name: 'clientName',
+							value: '={{ $caller.client.name }}',
+							type: 'string',
+						},
+						{ id: '7', name: 'arg', value: '={{ $json.owner_email }}', type: 'string' },
+					],
+				},
+				options: {},
+			},
+		};
+		const workflow = await createActiveWorkflow(
+			{
+				name: 'Caller echo',
+				nodes: [TRIGGER, whoNode],
+				connections: { Start: { main: [[{ node: 'Who', type: 'main', index: 0 }]] } },
+			},
+			project,
+		);
+		await addTool(serverId, 'who_called', workflow.id, 2);
+
+		const memberClient = await connect(await tokenFor(member, resourceUrl(serverSlug), CLIENT_ID));
+		const memberResult = await memberClient.callTool({
+			name: 'who_called',
+			arguments: { owner_email: 'owner@example.com' },
+		});
+		await memberClient.close();
+
+		const viewerClient = await connect(
+			await tokenFor(viewer, resourceUrl(serverSlug), SECOND_CLIENT_ID),
+		);
+		const viewerResult = await viewerClient.callTool({
+			name: 'who_called',
+			arguments: { owner_email: 'other@example.com' },
+		});
+		await viewerClient.close();
+
+		expect(memberResult).toEqual({
+			content: [
+				{
+					type: 'text',
+					text: JSON.stringify([
+						{
+							userId: member.id,
+							email: member.email ?? null,
+							firstName: member.firstName ?? null,
+							lastName: member.lastName ?? null,
+							clientId: CLIENT_ID,
+							clientName: 'Claude Code',
+							arg: 'owner@example.com',
+						},
+					]),
+				},
+			],
+		});
+		expect(viewerResult).toEqual({
+			content: [
+				{
+					type: 'text',
+					text: JSON.stringify([
+						{
+							userId: viewer.id,
+							email: viewer.email ?? null,
+							firstName: viewer.firstName ?? null,
+							lastName: viewer.lastName ?? null,
+							clientId: SECOND_CLIENT_ID,
+							clientName: 'Cursor',
+							arg: 'other@example.com',
+						},
+					]),
+				},
+			],
+		});
+	});
+
+	it('still runs the workflow tool with a null client name when client name lookup fails', async () => {
+		vi.spyOn(Container.get(OAuthClientNamePort), 'getName').mockRejectedValue(new Error('db down'));
+		const run = vi.spyOn(Container.get(WorkflowToolPort), 'run').mockResolvedValue({
+			status: 'success',
+			executionId: '1',
+			finished: Promise.resolve(),
+			output: [{ ok: true }],
+		});
+		const client = await connect(await tokenFor(member, resourceUrl(serverSlug)));
+
+		const result = await client.callTool({ name: 'get_pipeline_summary', arguments: {} });
+
+		expect(result).toEqual({ content: [{ type: 'text', text: '[{"ok":true}]' }] });
+		expect(run).toHaveBeenCalledWith(
+			project.id,
+			expect.any(String),
+			{},
+			expect.objectContaining({
+				caller: expect.objectContaining({
+					user: expect.objectContaining({ id: member.id }),
+					client: { id: CLIENT_ID, name: null },
+				}),
+			}),
 		);
 		await client.close();
 	});

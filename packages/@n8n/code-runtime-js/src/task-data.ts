@@ -2,6 +2,7 @@ import type { CodeTaskInput } from '@n8n/code-task-contract';
 import {
 	Workflow,
 	WorkflowDataProxy,
+	type IExecutionCaller,
 	type INodeExecutionData,
 	type INodeType,
 	type INodeTypes,
@@ -31,6 +32,13 @@ function withResumeToken(url: string, token: string) {
 	return urlObject.toString();
 }
 
+function cloneExecutionCaller(caller: IExecutionCaller): IExecutionCaller {
+	return {
+		user: { ...caller.user },
+		...(caller.client && { client: { ...caller.client } }),
+	};
+}
+
 function getAdditionalKeys({
 	additionalData,
 	mode,
@@ -55,6 +63,10 @@ function getAdditionalKeys({
 		$evaluation: additionalData.evaluationRunId
 			? { runId: additionalData.evaluationRunId }
 			: undefined,
+		$caller:
+			typeof runExecutionData.caller === 'object' && runExecutionData.caller !== null
+				? cloneExecutionCaller(runExecutionData.caller)
+				: undefined,
 		$vars: additionalData.variables,
 		$secrets: undefined,
 		// Keep these aliases for backward compatibility with existing Code nodes.

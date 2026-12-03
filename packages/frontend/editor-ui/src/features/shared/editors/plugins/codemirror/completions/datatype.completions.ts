@@ -431,6 +431,12 @@ const customObjectOptions = async (
 		return executionOptions();
 	} else if (base === '$execution.customData') {
 		return customDataOptions();
+	} else if (base === '$caller') {
+		return callerOptions();
+	} else if (base === '$caller.user') {
+		return callerUserOptions();
+	} else if (base === '$caller.client') {
+		return callerClientOptions();
 	} else if (base === '$workflow') {
 		return workflowOptions();
 	} else if (base === '$input') {
@@ -893,6 +899,61 @@ export const executionOptions = () => {
 			returnType: 'CustomData',
 			docURL: 'https://docs.n8n.io/workflows/executions/custom-executions-data/',
 			description: i18n.baseText('codeNodeEditor.completer.$execution.customData'),
+		},
+	].map((doc) => createCompletionOption({ name: doc.name, doc }));
+};
+
+export const callerOptions = () => {
+	return [
+		{
+			name: 'user',
+			returnType: 'Object',
+			description: i18n.baseText('codeNodeEditor.completer.$caller.user'),
+		},
+		{
+			name: 'client',
+			returnType: 'Object',
+			description: i18n.baseText('codeNodeEditor.completer.$caller.client'),
+		},
+	].map((doc) => createCompletionOption({ name: doc.name, doc }));
+};
+
+export const callerUserOptions = () => {
+	return [
+		{
+			name: 'id',
+			returnType: 'string',
+			description: i18n.baseText('codeNodeEditor.completer.$caller.user.id'),
+		},
+		{
+			name: 'email',
+			returnType: 'string | null',
+			description: i18n.baseText('codeNodeEditor.completer.$caller.user.email'),
+		},
+		{
+			name: 'firstName',
+			returnType: 'string | null',
+			description: i18n.baseText('codeNodeEditor.completer.$caller.user.firstName'),
+		},
+		{
+			name: 'lastName',
+			returnType: 'string | null',
+			description: i18n.baseText('codeNodeEditor.completer.$caller.user.lastName'),
+		},
+	].map((doc) => createCompletionOption({ name: doc.name, doc }));
+};
+
+export const callerClientOptions = () => {
+	return [
+		{
+			name: 'id',
+			returnType: 'string | null',
+			description: i18n.baseText('codeNodeEditor.completer.$caller.client.id'),
+		},
+		{
+			name: 'name',
+			returnType: 'string | null',
+			description: i18n.baseText('codeNodeEditor.completer.$caller.client.name'),
 		},
 	].map((doc) => createCompletionOption({ name: doc.name, doc }));
 };

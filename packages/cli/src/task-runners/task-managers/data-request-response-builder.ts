@@ -84,6 +84,7 @@ export class DataRequestResponseBuilder {
 					}
 				: undefined,
 			resumeToken: runExecutionData.resumeToken,
+			caller: runExecutionData.caller,
 		});
 	}
 }

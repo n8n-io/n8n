@@ -1,4 +1,5 @@
 import type {
+	IExecutionCaller,
 	IRunExecutionData,
 	IWorkflowDataProxyAdditionalKeys,
 	IWorkflowExecuteAdditionalData,
@@ -14,6 +15,25 @@ function appendResumeToken(url: string, token: string): string {
 	const urlObj = new URL(url);
 	urlObj.searchParams.set(WAITING_TOKEN_QUERY_PARAM, token);
 	return urlObj.toString();
+}
+
+/** Copies the caller so a node cannot mutate `runExecutionData.caller` for downstream nodes. */
+function cloneExecutionCaller(caller: IExecutionCaller): IExecutionCaller {
+	return {
+		user: { ...caller.user },
+		...(caller.client && { client: { ...caller.client } }),
+	};
+}
+
+function hasExecutionCaller(
+	runExecutionData: IRunExecutionData | null,
+): runExecutionData is IRunExecutionData & { caller: IExecutionCaller } {
+	return (
+		typeof runExecutionData?.caller === 'object' &&
+		runExecutionData.caller !== null &&
+		typeof runExecutionData.caller.user === 'object' &&
+		runExecutionData.caller.user !== null
+	);
 }
 
 /** Returns the additional keys for Expressions and Function-Nodes */
@@ -45,6 +65,9 @@ export function getAdditionalKeys(
 		// execute as 'integrated' but inherit evaluationRunId, so they must expose it too.
 		$evaluation: additionalData.evaluationRunId
 			? { runId: additionalData.evaluationRunId }
+			: undefined,
+		$caller: hasExecutionCaller(runExecutionData)
+			? cloneExecutionCaller(runExecutionData.caller)
 			: undefined,
 		$vars: additionalData.variables,
 		$secrets: options.isCredential ? getSecretsProxy(additionalData) : undefined,

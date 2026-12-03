@@ -8,6 +8,7 @@ import type { DistributiveOmit } from '@n8n/utils/types';
 import {
 	createRunExecutionData,
 	type IDataObject,
+	type IExecutionCaller,
 	type INode,
 	type IPinData,
 	type IRun,
@@ -80,6 +81,8 @@ export interface CallableWorkflowDescribeOptions {
 export interface CallableWorkflowRunOptions {
 	/** How long the call waits for the run, in milliseconds. After that the run goes on, and the result has status `running`. */
 	waitMs: number;
+	/** The authenticated person and client that started the run, exposed as `$caller`. */
+	caller?: IExecutionCaller;
 }
 
 export type CallableWorkflowRunStatus = 'running' | 'waiting' | 'canceled' | 'unknown';
@@ -198,7 +201,7 @@ export class CallableWorkflowRunner {
 		let executionId: string;
 		try {
 			executionId = await this.workflowRunner.run(
-				toRunData(workflow, projectId, trigger.node, parsed.data),
+				toRunData(workflow, projectId, trigger.node, parsed.data, options.caller),
 			);
 		} catch (error) {
 			release();
@@ -344,6 +347,7 @@ function toRunData(
 	projectId: string,
 	triggerNode: INode,
 	input: IDataObject,
+	caller?: IExecutionCaller,
 ): IWorkflowExecutionDataProcess {
 	const pinData: IPinData = { [triggerNode.name]: [{ json: input }] };
 	return {
@@ -367,6 +371,7 @@ function toRunData(
 				waitingExecution: {},
 				waitingExecutionSource: {},
 			},
+			caller,
 		}),
 	};
 }

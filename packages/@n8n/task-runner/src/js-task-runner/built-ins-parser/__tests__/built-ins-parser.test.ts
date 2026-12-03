@@ -285,6 +285,7 @@ describe('BuiltInsParser', () => {
 				'Duration',
 				'$execution',
 				'$evaluation',
+				'$caller',
 				'$vars',
 				'$secrets',
 				'$executionId',

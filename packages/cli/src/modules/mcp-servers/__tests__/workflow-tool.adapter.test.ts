@@ -221,18 +221,22 @@ describe('WorkflowToolAdapter', () => {
 		expect(runner.describe).toHaveBeenCalledWith(PROJECT_ID, WORKFLOW_ID, { allowDraft: true });
 	});
 
-	it('runs the workflow through the shared runner, with the wait of the caller', async () => {
+	it('runs the workflow through the shared runner, with the wait and caller options', async () => {
 		const { runner, adapter } = setup();
 		runner.run.mockResolvedValue({ status: 'busy' });
+		const caller = {
+			user: { id: 'user-1', email: 'maya@example.com', firstName: 'Maya', lastName: 'Lind' },
+			client: { id: 'claude-code-client', name: 'Claude Code' },
+		};
 
 		await expect(
-			adapter.run(PROJECT_ID, WORKFLOW_ID, { email: 'a@b.c' }, { waitMs: 5_000 }),
+			adapter.run(PROJECT_ID, WORKFLOW_ID, { email: 'a@b.c' }, { waitMs: 5_000, caller }),
 		).resolves.toEqual({ status: 'busy' });
 		expect(runner.run).toHaveBeenCalledWith(
 			PROJECT_ID,
 			WORKFLOW_ID,
 			{ email: 'a@b.c' },
-			{ waitMs: 5_000 },
+			{ waitMs: 5_000, caller },
 		);
 	});
 

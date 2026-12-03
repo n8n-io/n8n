@@ -3470,6 +3470,24 @@ export interface IWorkflowDataProxyData {
 	constructor: any;
 }
 
+export interface IExecutionCallerUser {
+	id: string;
+	email: string | null;
+	firstName: string | null;
+	lastName: string | null;
+}
+
+export interface IExecutionCallerClient {
+	id: string | null;
+	name: string | null;
+}
+
+/** The authenticated person and client that started a workflow execution. */
+export interface IExecutionCaller {
+	user: IExecutionCallerUser;
+	client?: IExecutionCallerClient;
+}
+
 export type IWorkflowExecutionCustomData = {
 	set(key: string, value: string): void;
 	setAll(obj: Record<string, string>): void;
@@ -3486,6 +3504,7 @@ export type IWorkflowDataProxyAdditionalKeys = IDataObject & {
 		customData?: IWorkflowExecutionCustomData;
 	};
 	$evaluation?: { runId: string };
+	$caller?: IExecutionCaller;
 	$vars?: IDataObject;
 	$secrets?: IDataObject;
 	$pageCount?: number;
@@ -4108,6 +4127,8 @@ export interface ExecuteWorkflowOptions {
 	returnLastRunOnly?: boolean; // Forces the caller to receive only the items from the terminal node's final run.
 	/** Aborts when the calling execution is cancelled, so an awaited sub-workflow stops with it. */
 	abortSignal?: AbortSignal;
+	/** The authenticated person and client that started the root execution, exposed as `$caller`. */
+	caller?: IExecutionCaller;
 }
 
 export type AiEvent =
