@@ -139,6 +139,9 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 		} catch (error) {
 			if (!isLatest()) return null;
 			accessReadFailed[kind] = true;
+			// No read confirms a pick that an older version saved, so it can show a value that is gone.
+			const policyVersion = policies[kind]?.version;
+			if (policyVersion !== undefined) pendingAccess[kind].dropSavedBefore(policyVersion);
 			return error;
 		} finally {
 			if (isLatest()) accessLoading[kind] = false;

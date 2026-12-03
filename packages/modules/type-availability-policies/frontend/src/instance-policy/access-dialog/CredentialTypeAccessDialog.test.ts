@@ -414,6 +414,27 @@ describe('CredentialTypeAccessDialog', () => {
 		expect(credentialSelect()).toHaveAttribute('data-value', 'deny');
 	});
 
+	it('stops showing a saved access when a later policy version comes and its access fails to load', async () => {
+		const { getByTestId } = await setup('airtableApi');
+		mocks.fetchInstanceAccess.mockRejectedValue(new Error('offline'));
+		const credentialSelect = () =>
+			within(getByTestId('credential-type-access-credential')).getByTestId('type-access-select');
+		await fireEvent.click(credentialSelect());
+		await waitFor(() => expect(toast.showError).toHaveBeenCalled());
+		expect(credentialSelect()).toHaveAttribute('data-value', 'deny');
+
+		// Another admin changed the policy since the save.
+		mocks.fetchInstancePolicy.mockResolvedValue({
+			scopeId: null,
+			rules: [],
+			defaultAction: 'allow',
+			version: 3,
+		});
+		await useInstancePolicyStore().load(['credential']);
+
+		await waitFor(() => expect(credentialSelect()).not.toHaveAttribute('data-value'));
+	});
+
 	it('keeps showing a later choice when the save of an earlier choice ends', async () => {
 		const firstSave = createDeferredPromise<unknown>();
 		const secondSave = createDeferredPromise<unknown>();
