@@ -14,8 +14,13 @@ import {
 	sanitizeAgentSkillBodies,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+<<<<<<< HEAD
 import { AiConfig, AgentsConfig } from '@n8n/config';
 import { HUMAN_REVIEW_MODULE } from '@n8n/constants';
+=======
+import { AiConfig, AgentsConfig, isHumanReviewEnabled } from '@n8n/config';
+import { AGENT_APPROVAL_MODULE } from '@n8n/constants';
+>>>>>>> 7a3d3972 (feat(core): Enable agent approvals from the instance flag (#46311))
 import { Service } from '@n8n/di';
 import { context } from '@opentelemetry/api';
 import type { JSONSchema7 } from 'json-schema';
@@ -732,7 +737,7 @@ export class AgentWorkflowExecutionService {
 		if (
 			workflowContext?.supportsSuspension &&
 			!workflowContext.continuation &&
-			!this.agentsConfig.humanReviewEnabled
+			!(await isHumanReviewEnabled(this.agentsConfig))
 		)
 			throw new UserError(
 				'Message an Agent version 4 requires human review to be enabled. ' +

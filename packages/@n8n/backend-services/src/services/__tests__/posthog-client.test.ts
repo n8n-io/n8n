@@ -1,4 +1,5 @@
 import {
+	AGENTS_APPROVALS_FLAG,
 	AGENT_SANDBOX_FILES_FLAG,
 	ASSISTANT_SKILLS_FLAG,
 	CREDENTIAL_DESCRIPTIONS_FLAG,
@@ -275,6 +276,12 @@ describe('PostHog', () => {
 						INSTANCE_AI_CLOUD_BROWSER_FLAG,
 						KNOWLEDGE_COLLECTIONS_FLAG,
 						SELF_HEALING_FLAG,
+<<<<<<< HEAD
+=======
+						WORKFLOWS_IN_SKILLS_FLAG,
+						CUSTOM_MCP_SERVERS_FLAG,
+						AGENTS_APPROVALS_FLAG,
+>>>>>>> 7a3d3972 (feat(core): Enable agent approvals from the instance flag (#46311))
 					],
 				});
 			},
@@ -339,6 +346,12 @@ describe('PostHog', () => {
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
+<<<<<<< HEAD
+=======
+					[WORKFLOWS_IN_SKILLS_FLAG]: false,
+					[CUSTOM_MCP_SERVERS_FLAG]: false,
+					[AGENTS_APPROVALS_FLAG]: false,
+>>>>>>> 7a3d3972 (feat(core): Enable agent approvals from the instance flag (#46311))
 				},
 				featureFlagPayloads: payloads,
 			};
@@ -352,6 +365,30 @@ describe('PostHog', () => {
 			expect(PostHog.prototype.evaluateFlags).toHaveBeenCalledTimes(2);
 		});
 
+<<<<<<< HEAD
+=======
+		it('passes the variant of a multivariate instance flag to the editor', async () => {
+			(PostHog.prototype.evaluateFlags as Mock).mockResolvedValue(
+				mockEvaluatedFlags({ [WORKFLOWS_IN_SKILLS_FLAG]: 'variant', [SELF_HEALING_FLAG]: true }),
+			);
+
+			const ph = new PostHogClient(instanceSettings, globalConfig);
+			await ph.init();
+
+			const { featureFlags } = await ph.getFeatureFlagsAndPayloads({ id: userId, createdAt });
+
+			expect(featureFlags).toEqual({
+				[AGENT_SANDBOX_FILES_FLAG]: false,
+				[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
+				[KNOWLEDGE_COLLECTIONS_FLAG]: false,
+				[SELF_HEALING_FLAG]: true,
+				[WORKFLOWS_IN_SKILLS_FLAG]: 'variant',
+				[CUSTOM_MCP_SERVERS_FLAG]: false,
+				[AGENTS_APPROVALS_FLAG]: false,
+			});
+		});
+
+>>>>>>> 7a3d3972 (feat(core): Enable agent approvals from the instance flag (#46311))
 		it('returns cached flags on second call', async () => {
 			const flags = { 'test-flag': true };
 			(PostHog.prototype.evaluateFlags as Mock).mockResolvedValue(mockEvaluatedFlags(flags));
@@ -370,6 +407,12 @@ describe('PostHog', () => {
 				[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
 				[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 				[SELF_HEALING_FLAG]: false,
+<<<<<<< HEAD
+=======
+				[WORKFLOWS_IN_SKILLS_FLAG]: false,
+				[CUSTOM_MCP_SERVERS_FLAG]: false,
+				[AGENTS_APPROVALS_FLAG]: false,
+>>>>>>> 7a3d3972 (feat(core): Enable agent approvals from the instance flag (#46311))
 			});
 			expect(second).toEqual({
 				...flags,
@@ -379,6 +422,12 @@ describe('PostHog', () => {
 				[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
 				[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 				[SELF_HEALING_FLAG]: false,
+<<<<<<< HEAD
+=======
+				[WORKFLOWS_IN_SKILLS_FLAG]: false,
+				[CUSTOM_MCP_SERVERS_FLAG]: false,
+				[AGENTS_APPROVALS_FLAG]: false,
+>>>>>>> 7a3d3972 (feat(core): Enable agent approvals from the instance flag (#46311))
 			});
 			expect(PostHog.prototype.evaluateFlags).toHaveBeenCalledTimes(2);
 		});
@@ -540,6 +589,12 @@ describe('PostHog', () => {
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
+<<<<<<< HEAD
+=======
+					[WORKFLOWS_IN_SKILLS_FLAG]: false,
+					[CUSTOM_MCP_SERVERS_FLAG]: false,
+					[AGENTS_APPROVALS_FLAG]: false,
+>>>>>>> 7a3d3972 (feat(core): Enable agent approvals from the instance flag (#46311))
 					'some-other-flag': true,
 					'multivariate-flag': 'variant',
 					'boolean-flag': true,
@@ -564,6 +619,12 @@ describe('PostHog', () => {
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
+<<<<<<< HEAD
+=======
+					[WORKFLOWS_IN_SKILLS_FLAG]: false,
+					[CUSTOM_MCP_SERVERS_FLAG]: false,
+					[AGENTS_APPROVALS_FLAG]: false,
+>>>>>>> 7a3d3972 (feat(core): Enable agent approvals from the instance flag (#46311))
 					'contested-flag': 'variant',
 				});
 			});
@@ -604,6 +665,12 @@ describe('PostHog', () => {
 						[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
 						[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 						[SELF_HEALING_FLAG]: false,
+<<<<<<< HEAD
+=======
+						[WORKFLOWS_IN_SKILLS_FLAG]: false,
+						[CUSTOM_MCP_SERVERS_FLAG]: false,
+						[AGENTS_APPROVALS_FLAG]: false,
+>>>>>>> 7a3d3972 (feat(core): Enable agent approvals from the instance flag (#46311))
 						'value-only-flag': 'variant',
 						'payload-flag': 'variant',
 						'untouched-flag': true,
@@ -635,6 +702,12 @@ describe('PostHog', () => {
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
+<<<<<<< HEAD
+=======
+					[WORKFLOWS_IN_SKILLS_FLAG]: false,
+					[CUSTOM_MCP_SERVERS_FLAG]: false,
+					[AGENTS_APPROVALS_FLAG]: false,
+>>>>>>> 7a3d3972 (feat(core): Enable agent approvals from the instance flag (#46311))
 					'live-flag': false,
 				});
 			});
@@ -671,6 +744,12 @@ describe('PostHog', () => {
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
+<<<<<<< HEAD
+=======
+					[WORKFLOWS_IN_SKILLS_FLAG]: false,
+					[CUSTOM_MCP_SERVERS_FLAG]: false,
+					[AGENTS_APPROVALS_FLAG]: false,
+>>>>>>> 7a3d3972 (feat(core): Enable agent approvals from the instance flag (#46311))
 					'some-other-flag': true,
 				});
 			});
@@ -691,6 +770,12 @@ describe('PostHog', () => {
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
+<<<<<<< HEAD
+=======
+					[WORKFLOWS_IN_SKILLS_FLAG]: false,
+					[CUSTOM_MCP_SERVERS_FLAG]: false,
+					[AGENTS_APPROVALS_FLAG]: false,
+>>>>>>> 7a3d3972 (feat(core): Enable agent approvals from the instance flag (#46311))
 					'084_eval_collections': true,
 				});
 			});
@@ -723,6 +808,12 @@ describe('PostHog', () => {
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
+<<<<<<< HEAD
+=======
+					[WORKFLOWS_IN_SKILLS_FLAG]: false,
+					[CUSTOM_MCP_SERVERS_FLAG]: false,
+					[AGENTS_APPROVALS_FLAG]: false,
+>>>>>>> 7a3d3972 (feat(core): Enable agent approvals from the instance flag (#46311))
 					'101_agent_evals': true,
 				});
 			});
@@ -783,6 +874,12 @@ describe('PostHog', () => {
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
+<<<<<<< HEAD
+=======
+					[WORKFLOWS_IN_SKILLS_FLAG]: false,
+					[CUSTOM_MCP_SERVERS_FLAG]: false,
+					[AGENTS_APPROVALS_FLAG]: false,
+>>>>>>> 7a3d3972 (feat(core): Enable agent approvals from the instance flag (#46311))
 					'084_eval_collections': true,
 					'088_config_evaluations': 'variant',
 					'101_agent_evals': true,
