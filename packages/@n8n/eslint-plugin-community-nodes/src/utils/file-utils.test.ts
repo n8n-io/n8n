@@ -40,25 +40,26 @@ describe('readPackageJsonN8n', () => {
 		expect(readPackageJsonN8n(filename)).toEqual({ nodes: [], credentials: [] });
 	});
 
-	it.each([
-		['a string', 'dist/nodes/Foo/Foo.node.js', []],
-		['an object', { foo: 'dist/nodes/Foo/Foo.node.js' }, []],
-		[
-			'a list with other values',
-			[1, null, 'dist/nodes/Foo/Foo.node.js'],
-			['dist/nodes/Foo/Foo.node.js'],
-		],
-	])('keeps only the strings when "nodes" is %s', (_, nodes, expected) => {
-		const filename = writePackageJson({ n8n: { nodes } });
+	describe.each(['nodes', 'credentials'] as const)('"%s"', (field) => {
+		it.each([
+			['a string', 'dist/Foo.js', []],
+			['an object', { foo: 'dist/Foo.js' }, []],
+			['a list with other values', [1, null, 'dist/Foo.js'], ['dist/Foo.js']],
+		])('keeps only the strings when it is %s', (_, value, expected) => {
+			const filename = writePackageJson({ n8n: { [field]: value } });
 
-		expect(readPackageJsonN8n(filename).nodes).toEqual(expected);
+			expect(readPackageJsonN8n(filename)[field]).toEqual(expected);
+		});
 	});
 });
 
 describe('readPackageJsonRegisteredFiles', () => {
-	it('does not throw on a node entry that is not a string', () => {
-		const filename = writePackageJson({ n8n: { nodes: [1] } });
+	it.each(['nodes', 'credentials'])(
+		'does not throw on a "%s" entry that is not a string',
+		(field) => {
+			const filename = writePackageJson({ n8n: { [field]: [1] } });
 
-		expect(readPackageJsonRegisteredFiles(filename)).toEqual([]);
-	});
+			expect(readPackageJsonRegisteredFiles(filename)).toEqual([]);
+		},
+	);
 });
