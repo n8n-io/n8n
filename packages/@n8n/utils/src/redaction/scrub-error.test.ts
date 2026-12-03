@@ -50,6 +50,31 @@ describe('scrubErrorCopy', () => {
 		expect(copy.cause).not.toContain('hunter2hunter2');
 	});
 
+	it.each([
+		['a number', 42, '42'],
+		['a boolean', true, 'true'],
+		['a bigint', BigInt(7), '7'],
+		['a symbol', Symbol('x'), 'symbol'],
+		['a function', () => 'x', 'function'],
+		['an object whose toJSON returns undefined', { toJSON: () => undefined }, 'object'],
+	])('turns %s cause into text', (_, cause, expected) => {
+		expect(scrubErrorCopy(new Error('outer', { cause })).cause).toBe(expected);
+	});
+
+	it('keeps only the type of an object cause that cannot be serialized', () => {
+		const cause: Record<string, unknown> = { password: 'hunter2hunter2' };
+		cause.self = cause;
+
+		expect(scrubErrorCopy(new Error('outer', { cause })).cause).toBe('object');
+	});
+
+	it('keeps a missing stack missing', () => {
+		const error = new Error('bad');
+		error.stack = undefined;
+
+		expect(scrubErrorCopy(error).stack).toBeUndefined();
+	});
+
 	it('drops properties other than name, message, stack and cause', () => {
 		const error = Object.assign(new Error('bad'), {
 			extra: { apiKey: 'sk-secret' },

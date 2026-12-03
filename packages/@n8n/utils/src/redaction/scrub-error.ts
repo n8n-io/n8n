@@ -12,7 +12,8 @@ function causeToText(cause: unknown): string {
 	if (typeof cause !== 'object' || cause === null) return typeof cause;
 
 	try {
-		return JSON.stringify(cause);
+		// `JSON.stringify` returns undefined when `toJSON()` does.
+		return JSON.stringify(cause) ?? 'object';
 	} catch {
 		// Cyclic or BigInt values cannot be serialized, so keep only the type.
 		return 'object';

@@ -170,6 +170,15 @@ describe('sendPublicApiErrorResponse', () => {
 			expect(loggedStack).not.toContain('token=abc');
 		});
 
+		it('logs an error without a stack', () => {
+			const error = new Error('bad');
+			error.stack = undefined;
+			sendPublicApiErrorResponse(createMockRes(), error);
+
+			const [, loggedMeta] = logger.error.mock.calls[0];
+			expect(loggedMeta).toHaveProperty('stack', undefined);
+		});
+
 		it('truncates a long message and keeps the stack frames within the limit', () => {
 			const error = new Error('x'.repeat(5000));
 			error.stack = `Error: ${'x'.repeat(5000)}\n    at fetchData (file.js:1:1)${'a'.repeat(5000)}`;
