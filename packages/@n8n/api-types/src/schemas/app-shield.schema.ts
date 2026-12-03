@@ -26,6 +26,8 @@ export const appShieldFindingSchema = z.object({
 	line: z.number().int().positive().optional(),
 	ruleId: z.string().max(500).optional(),
 	url: z.string().url().max(2000).optional(),
+	/** The tool that found the issue, for example `Semgrep`. One webhook can run several tools. */
+	tool: z.string().trim().min(1).max(100).optional(),
 });
 export type AppShieldFinding = z.infer<typeof appShieldFindingSchema>;
 

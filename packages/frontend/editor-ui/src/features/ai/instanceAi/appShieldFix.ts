@@ -26,6 +26,8 @@ export function buildAppShieldFixPrompt(report: AppShieldReport): string {
 				interpolate: { severity, title, location, description },
 			});
 		})
+		// A finding without a description leaves an empty second line.
+		.map((issue) => issue.trimEnd())
 		.join('\n');
 
 	return i18n.baseText('instanceAi.appShieldFix.prompt', { interpolate: { issues } }).trim();

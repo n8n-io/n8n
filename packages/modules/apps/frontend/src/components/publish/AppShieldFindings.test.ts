@@ -25,7 +25,7 @@ describe('AppShieldFindings', () => {
 	it('names the threshold in the summary', () => {
 		renderComponent({ props: { report: report({ findings: [finding()] }) } });
 
-		expect(screen.getByTestId('app-shield-summary')).toHaveTextContent('at or above High severity');
+		expect(screen.getByTestId('app-shield-summary')).toHaveTextContent('rated High or above');
 	});
 
 	it('lists blocking findings first, from the highest severity', () => {
@@ -83,6 +83,14 @@ describe('AppShieldFindings', () => {
 		);
 	});
 
+	it('names the tool that found the issue when the provider sends it', () => {
+		renderComponent({
+			props: { report: report({ findings: [finding({ tool: 'Semgrep' })] }) },
+		});
+
+		expect(screen.getByTestId('app-shield-finding-source')).toHaveTextContent('Semgrep');
+	});
+
 	it('shows the name of an unknown provider as it is', () => {
 		renderComponent({
 			props: { report: report({ findings: [finding({ provider: 'acme-scanner' })] }) },
@@ -101,7 +109,7 @@ describe('AppShieldFindings', () => {
 		});
 
 		expect(screen.getByTestId('app-shield-summary')).toHaveTextContent(
-			'a security check did not finish',
+			"couldn't finish your organization's security checks",
 		);
 		expect(screen.getByTestId('app-shield-failure-webhook')).toHaveTextContent(
 			'Your security scanner',

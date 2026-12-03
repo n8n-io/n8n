@@ -18,11 +18,12 @@ import {
 	N8nInput,
 	N8nInputLabel,
 	N8nText,
+	N8nTooltip,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { computed, inject, nextTick, ref, useTemplateRef, watch } from 'vue';
+import { computed, inject, nextTick, ref, useId, useTemplateRef, watch } from 'vue';
 
 import { getAppPublishPreview, publishApp } from '../../apps.api';
 import AppLinkField from './AppLinkField.vue';
@@ -54,11 +55,14 @@ const publishError = ref<string | null>(null);
 const shieldReport = ref<AppShieldReport | null>(null);
 const shieldFindings = useTemplateRef<HTMLElement>('shieldFindings');
 const fixWithAssistant = inject(APP_SHIELD_FIX_KEY, null);
-// A failed check has nothing for the Assistant to fix, so only findings offer the button.
-const canFixWithAssistant = computed(
-	() =>
-		!!fixWithAssistant?.value && !!shieldReport.value?.findings.some(({ blocking }) => blocking),
+const shieldSummaryId = useId();
+// Versions are immutable, so this version fails the same check again until it is fixed.
+// A failed check can pass on a retry, so it keeps publishing available.
+const blockedByFindings = computed(
+	() => !!shieldReport.value?.findings.some(({ blocking }) => blocking),
 );
+// A failed check has nothing for the Assistant to fix, so only findings offer the button.
+const canFixWithAssistant = computed(() => !!fixWithAssistant?.value && blockedByFindings.value);
 
 const pendingResources = computed(() =>
 	resources.value.filter(({ published, hasChanges }) => !published || hasChanges),
@@ -156,18 +160,8 @@ watch(open, (isOpen) => isOpen && reset(), { immediate: true });
 		data-test-id="app-publish-dialog"
 	>
 		<N8nDialogBody :class="$style.body">
-			<div v-if="shieldReport" ref="shieldFindings" :class="$style.shield">
-				<AppShieldFindings :report="shieldReport" />
-				<N8nButton
-					v-if="canFixWithAssistant"
-					:class="$style.fixButton"
-					variant="outline"
-					icon="wand-sparkles"
-					:label="i18n.baseText('apps.shield.fixWithAssistant')"
-					data-test-id="app-shield-fix-with-assistant"
-					data-attr="app-shield-fix-with-assistant"
-					@click="fixShieldFindings"
-				/>
+			<div v-if="shieldReport" ref="shieldFindings">
+				<AppShieldFindings :report="shieldReport" :summary-id="shieldSummaryId" />
 			</div>
 			<N8nInputLabel
 				:label="i18n.baseText('apps.publish.dialog.name')"
@@ -239,13 +233,30 @@ watch(open, (isOpen) => isOpen && reset(), { immediate: true });
 				:disabled="busy"
 				@click="open = false"
 			/>
+			<N8nTooltip
+				:disabled="!blockedByFindings"
+				:content="i18n.baseText('apps.shield.publishBlocked')"
+				as-child
+			>
+				<N8nButton
+					:variant="canFixWithAssistant ? 'outline' : 'solid'"
+					:label="i18n.baseText('apps.publish.publish')"
+					:loading="busy"
+					:disabled="!canPublish || blockedByFindings"
+					:focusable-when-disabled="blockedByFindings"
+					:aria-describedby="blockedByFindings ? shieldSummaryId : undefined"
+					data-test-id="app-publish-dialog-confirm"
+					@click="publish"
+				/>
+			</N8nTooltip>
 			<N8nButton
+				v-if="canFixWithAssistant"
 				variant="solid"
-				:label="i18n.baseText('apps.publish.publish')"
-				:loading="busy"
-				:disabled="!canPublish"
-				data-test-id="app-publish-dialog-confirm"
-				@click="publish"
+				icon="sparkles"
+				:label="i18n.baseText('apps.shield.fixWithAssistant')"
+				data-test-id="app-shield-fix-with-assistant"
+				data-attr="app-shield-fix-with-assistant"
+				@click="fixShieldFindings"
 			/>
 		</N8nDialogFooter>
 	</N8nDialog>
@@ -256,16 +267,6 @@ watch(open, (isOpen) => isOpen && reset(), { immediate: true });
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--sm);
-}
-
-.shield {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--xs);
-}
-
-.fixButton {
-	align-self: flex-start;
 }
 
 .counter {

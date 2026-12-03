@@ -9,7 +9,11 @@ import { N8nBadge, N8nCallout, N8nLink, N8nText, type BadgeVariant } from '@n8n/
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed } from 'vue';
 
-const props = defineProps<{ report: AppShieldReport }>();
+const props = defineProps<{
+	report: AppShieldReport;
+	/** Lets a control name the summary as the reason that it is unavailable. */
+	summaryId?: string;
+}>();
 
 const i18n = useI18n();
 
@@ -53,7 +57,7 @@ function location(finding: AppShieldReportedFinding) {
 
 <template>
 	<div :class="$style.root" data-test-id="app-shield-findings">
-		<N8nCallout theme="danger" data-test-id="app-shield-summary">
+		<N8nCallout :id="summaryId" theme="danger" data-test-id="app-shield-summary">
 			{{
 				i18n.baseText(hasFailures ? 'apps.shield.summary.failed' : 'apps.shield.summary.blocked', {
 					interpolate: {
@@ -116,8 +120,8 @@ function location(finding: AppShieldReportedFinding) {
 							<N8nText v-if="location(finding)" size="small" color="text-light" aria-hidden="true">
 								·
 							</N8nText>
-							<N8nText size="small" color="text-light">
-								{{ providerName(finding.provider) }}
+							<N8nText size="small" color="text-light" data-test-id="app-shield-finding-source">
+								{{ finding.tool ?? providerName(finding.provider) }}
 							</N8nText>
 							<N8nText
 								v-if="finding.url || finding.ruleId"

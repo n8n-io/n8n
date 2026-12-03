@@ -73,6 +73,7 @@ describe('AppShieldWebhookProvider', () => {
 					file: 'src/App.vue',
 					line: 1,
 					ruleId: 'acme.vue.v-html',
+					tool: 'Semgrep',
 				},
 			],
 		});
@@ -87,6 +88,7 @@ describe('AppShieldWebhookProvider', () => {
 				file: 'src/App.vue',
 				line: 1,
 				ruleId: 'acme.vue.v-html',
+				tool: 'Semgrep',
 			},
 		]);
 		const request = client.request.mock.calls[0][0];

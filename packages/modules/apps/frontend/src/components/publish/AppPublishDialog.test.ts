@@ -173,6 +173,52 @@ describe('AppPublishDialog', () => {
 			expect(emitted('update:open')).toEqual([[false]]);
 		});
 
+		it('makes the fix the main action while findings block the version', async () => {
+			blockWith(blockedReport);
+			renderComponent(inAssistant(vi.fn()));
+
+			await userEvent.click(await screen.findByTestId('app-publish-dialog-confirm'));
+
+			const fixButton = await screen.findByTestId('app-shield-fix-with-assistant');
+			const publishButton = screen.getByTestId('app-publish-dialog-confirm');
+			// The main action comes last in the footer.
+			expect(
+				publishButton.compareDocumentPosition(fixButton) & Node.DOCUMENT_POSITION_FOLLOWING,
+			).toBeTruthy();
+		});
+
+		it('turns off publishing while findings block the version, and says why', async () => {
+			blockWith(blockedReport);
+			const { emitted } = renderComponent();
+
+			await userEvent.click(await screen.findByTestId('app-publish-dialog-confirm'));
+			await screen.findByTestId('app-shield-findings');
+			const publishButton = screen.getByTestId('app-publish-dialog-confirm');
+			await userEvent.click(publishButton);
+
+			expect(publishButton).toHaveAttribute('aria-disabled', 'true');
+			expect(publishApp).toHaveBeenCalledOnce();
+			expect(
+				document.getElementById(publishButton.getAttribute('aria-describedby') ?? ''),
+			).toHaveTextContent("n8n Shield ran your organization's security checks");
+			expect(emitted('update:open')).toBeUndefined();
+		});
+
+		it('keeps publishing available when only a check failed, so the user can try again', async () => {
+			blockWith({
+				threshold: 'high',
+				findings: [],
+				failures: [{ provider: 'webhook', reason: 'The webhook returned status 500.' }],
+			});
+			renderComponent();
+
+			await userEvent.click(await screen.findByTestId('app-publish-dialog-confirm'));
+			await screen.findByTestId('app-shield-findings');
+			await userEvent.click(screen.getByTestId('app-publish-dialog-confirm'));
+
+			expect(publishApp).toHaveBeenCalledTimes(2);
+		});
+
 		it('shows no fix button outside the Assistant', async () => {
 			blockWith(blockedReport);
 			renderComponent();
