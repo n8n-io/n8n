@@ -18,7 +18,9 @@ import {
 	type InstanceAiResourceAttachment,
 	type InstanceAiThreadSubject,
 	type InstanceAiWorkflowAttachment,
-	isAttachmentMediaTypeSupported,
+	type ProviderAttachmentCapabilities,
+	isMediaTypeSupportedByCapabilities,
+	resolveModelCapabilities,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { GlobalConfig, type AiConfig } from '@n8n/config';
@@ -407,13 +409,13 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		const { sandboxFiles } = turn;
 		// Set when the agent is built, before any tool runs. The tools are built
 		// with the agent, so `canView` must exist before then.
-		const model: { provider?: string } = {};
+		const model: { attachments?: ProviderAttachmentCapabilities } = {};
 		environment.context.storedFiles = {
 			read: async (fileId) => await turn.readFile(fileId),
 			// The files list of the chat has the same flag.
 			...(sandboxFiles ? { list: async () => await sandboxFiles.listFiles() } : {}),
 			// The same check as the file store, which loads only these types for the model.
-			canView: (mimeType) => isAttachmentMediaTypeSupported(model.provider, mimeType),
+			canView: (mimeType) => isMediaTypeSupportedByCapabilities(model.attachments, mimeType),
 		};
 		if (sandboxFiles) {
 			const { context } = environment;
@@ -474,7 +476,9 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			generateTitle: true,
 			...(trace ? { tracing: trace.context } : {}),
 		});
-		model.provider = agent.snapshot.model.provider ?? undefined;
+		const { provider, name } = agent.snapshot.model;
+		const modelId = provider && name ? `${provider}/${name}` : (provider ?? undefined);
+		model.attachments = resolveModelCapabilities(modelId).attachments;
 		if (turn.type === 'start') await this.snapshotAttachedAgents(environment, contextAttachments);
 
 		// The setup card that this resume answers, when it answers one.

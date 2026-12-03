@@ -93,7 +93,9 @@ function setup() {
 	turnInput.onInputAccepted.mockResolvedValue(undefined);
 	const agent = {
 		name: 'assistant',
-		snapshot: { model: { provider: 'anthropic', name: 'claude-sonnet' } },
+		snapshot: {
+			model: { provider: 'anthropic', name: 'claude-sonnet' },
+		},
 	};
 	const agentFactory = mock<AssistantAgentFactory>();
 	agentFactory.createAgent.mockResolvedValue(
@@ -761,20 +763,29 @@ describe('AssistantAgentProvider', () => {
 		});
 
 		it.each([
-			['anthropic', 'image/png', true],
-			['anthropic', 'application/pdf', true],
-			['anthropic', 'image/svg+xml', false],
-			['xai', 'image/png', false],
-			['xai', 'application/pdf', false],
-		])('with a %s model, lets the model view %s: %s', async (modelProvider, mimeType, viewable) => {
-			const { provider, environment, agent } = setup();
-			// The provider of the built agent decides, as for the file store of the runtime.
-			agent.snapshot.model.provider = modelProvider;
+			['anthropic', 'claude-sonnet', 'image/png', true],
+			['anthropic', 'claude-sonnet', 'application/pdf', true],
+			['anthropic', 'claude-sonnet', 'image/svg+xml', false],
+			['google-vertex', 'gemini-4-neon', 'image/png', true],
+			['google-vertex', 'gemini-4-neon', 'application/pdf', true],
+			['google-vertex', 'claude-opus-5-5', 'image/png', true],
+			['google-vertex', 'claude-opus-5-5', 'application/pdf', true],
+			['google-vertex', 'unknown-model', 'image/png', false],
+			['xai', 'grok-4', 'image/png', false],
+			['xai', 'grok-4', 'application/pdf', false],
+		])(
+			'with a %s/%s model, lets the model view %s: %s',
+			async (modelProvider, modelName, mimeType, viewable) => {
+				const { provider, environment, agent } = setup();
+				// The model capabilities of the built agent decide, as for the file store of the runtime.
+				agent.snapshot.model.provider = modelProvider;
+				agent.snapshot.model.name = modelName;
 
-			await provider.prepareTurn(startTurn());
+				await provider.prepareTurn(startTurn());
 
-			expect(environment.context.storedFiles?.canView?.(mimeType)).toBe(viewable);
-		});
+				expect(environment.context.storedFiles?.canView?.(mimeType)).toBe(viewable);
+			},
+		);
 
 		describe('storing a file of outputs/', () => {
 			async function prepareWithSandbox(workspace?: Workspace) {
