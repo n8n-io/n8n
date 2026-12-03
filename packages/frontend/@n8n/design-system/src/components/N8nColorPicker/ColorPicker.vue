@@ -53,7 +53,7 @@ function syncPickerAttrs() {
 	if (!picker) return;
 	picker.classList.add(styles.picker);
 	for (const key of fieldAttrKeys) {
-		if (key === 'id') continue;
+		if (key === 'id' || key === 'aria-required') continue;
 		const value = props.showInput ? undefined : attrs[key];
 		if (typeof value === 'string' || typeof value === 'boolean') {
 			picker.setAttribute(key, String(value));

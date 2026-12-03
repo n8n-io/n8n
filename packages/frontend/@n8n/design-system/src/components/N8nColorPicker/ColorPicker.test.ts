@@ -26,7 +26,11 @@ describe('components', () => {
 				const root = container.firstElementChild;
 				const control = getByRole(showInput ? 'textbox' : 'button');
 				for (const [key, value] of Object.entries(fieldAttrs)) {
-					expect(control).toHaveAttribute(key, String(value));
+					if (key === 'aria-required' && !showInput) {
+						expect(control).not.toHaveAttribute(key);
+					} else {
+						expect(control).toHaveAttribute(key, String(value));
+					}
 					expect(root).not.toHaveAttribute(key);
 				}
 				expect(root).toHaveAttribute('data-test-id', 'color-picker');
