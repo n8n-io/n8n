@@ -1,7 +1,10 @@
+import { isRecord } from '@n8n/utils/is-record';
+
 import { UnexpectedError, UnimplementedError, type JsonValue } from '../common';
 import type {
 	ExternalDependencies,
 	IStepExecutor,
+	RecordedRun,
 	SubExecutionDeclaration,
 	StepExecutionResult,
 	StepInputSources,
@@ -75,6 +78,10 @@ type Dispatch =
  * (`running -> waiting`): the step still owes the execution a settlement, so
  * nothing is announced and no successor is planned until it resumes.
  *
+ * The sub-node calls that ran inside the step are written as recorded steps
+ * before the status change, so they stay whatever status the step ends in.
+ * Nothing announces them.
+ *
  * A step that cannot run — no executor, an input shape we don't support yet —
  * makes the handler throw, leaving the step `running` for reconciliation
  * (CAT-2938) or internal consistency checks (CAT-3930) to resolve.
@@ -142,6 +149,7 @@ export class StepReadyHandler {
 			| { kind: 'wait'; wait: ExecutorWaitDeclaration }
 			| { kind: 'subExecution'; subExecution: SubExecutionDeclaration }
 			| { kind: 'error'; error: StepError };
+		let recordedRuns: RecordedRun[] = [];
 		try {
 			if (dispatch.kind === 'batch') {
 				run = { kind: 'outputs', ...(await this.runBatchNode(step, execution, node)) };
@@ -157,9 +165,19 @@ export class StepReadyHandler {
 				} else {
 					run = { kind: 'outputs', outputs: result.outputs, outputSources: null };
 				}
+				recordedRuns = result.recordedRuns ?? [];
 			}
 		} catch (error) {
 			run = { kind: 'error', error: toStepError(error) };
+		}
+
+		// Before the status change: the calls ran and used tokens even if this
+		// worker has lost the step. Known limit: a step resumed from a wait runs
+		// again in round 0, so its keys repeat, the insert fails and the step
+		// stays `running` for reconciliation.
+		if (recordedRuns.length > 0) {
+			const written = await this.stepStore.recordRuns(step, { round: 0, runs: recordedRuns });
+			if (!written) return;
 		}
 
 		if (run.kind === 'subExecution') {
@@ -365,6 +383,7 @@ export class StepReadyHandler {
 		});
 
 		if (result.wait) validateWaitDeclaration(step.id, result.wait);
+		if (result.recordedRuns !== undefined) validateRecordedRuns(step.id, result.recordedRuns);
 
 		return result;
 	}
@@ -588,6 +607,29 @@ function recordedOutputs(step: StepRecord, cause: ReplayCause): StepSlots {
 		);
 	}
 	return outputs;
+}
+
+/**
+ * Rejects recorded runs the store cannot write. The executor is outside the
+ * type system, and a store error after the run would leave the step `running`.
+ * Throwing here records the step as failed instead.
+ */
+function validateRecordedRuns(stepId: string, runs: unknown): void {
+	if (!Array.isArray(runs)) {
+		throw new UnexpectedError(`step ${stepId} reports sub-node runs that are not a list`);
+	}
+	runs.forEach((run: unknown, index) => {
+		if (
+			!isRecord(run) ||
+			typeof run.nodeId !== 'string' ||
+			run.nodeId === '' ||
+			!Array.isArray(run.outputs)
+		) {
+			throw new UnexpectedError(
+				`step ${stepId} reports a sub-node run at index ${index} without a node id and a list of output slots`,
+			);
+		}
+	});
 }
 
 /**

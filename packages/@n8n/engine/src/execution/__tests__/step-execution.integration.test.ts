@@ -13,7 +13,7 @@ import {
 	WorkflowStepExecution,
 } from '../../database';
 import { generateId } from '../../database/generate-id';
-import type { IStepExecutor, StepExecutionRequest } from '../../dependencies';
+import type { IStepExecutor, RecordedRun, StepExecutionRequest } from '../../dependencies';
 import type { WorkflowGraph } from '../../graph';
 import {
 	LifecycleEventPublisherFactory,
@@ -153,8 +153,8 @@ describe('step execution (integration)', () => {
 					return recorded;
 				});
 				const suspendStep = stepStore.suspendStep.bind(stepStore);
-				vi.spyOn(stepStore, 'suspendStep').mockImplementation(async (id, attempt, wait) => {
-					const recorded = await suspendStep(id, attempt, wait);
+				vi.spyOn(stepStore, 'suspendStep').mockImplementation(async (...args) => {
+					const recorded = await suspendStep(...args);
 					if (resolveOn === 'suspend') done();
 					return recorded;
 				});
@@ -1173,5 +1173,299 @@ describe('step execution (integration)', () => {
 			.getRepository(WorkflowStepExecution)
 			.findOneOrFail({ where: { id: stepId } });
 		expect(step.status).toBe('completed');
+	});
+
+	describe('recorded sub-node runs', () => {
+		/** trigger -> agent -> after. The sub-nodes are not graph nodes the engine plans. */
+		const agentGraph: WorkflowGraph = {
+			nodes: [
+				{ id: 'trigger', name: 'Webhook', type: 'trigger' },
+				{ id: 'agent', name: 'Agent', type: 'v1-node' },
+				{ id: 'after', name: 'After', type: 'v1-node' },
+			],
+			edges: [
+				{ from: 'trigger', to: 'agent', outputIndex: 0, inputIndex: 0 },
+				{ from: 'agent', to: 'after', outputIndex: 0, inputIndex: 0 },
+			],
+		};
+
+		const subWorkflowGraph: WorkflowGraph = {
+			nodes: [
+				{ id: 'sub-trigger', name: 'When Executed by Another Workflow', type: 'trigger' },
+				{ id: 'x', name: 'X', type: 'v1-node' },
+			],
+			edges: [{ from: 'sub-trigger', to: 'x', outputIndex: 0, inputIndex: 0 }],
+		};
+
+		const recordedRuns: RecordedRun[] = [
+			{
+				nodeId: 'model',
+				outputs: [
+					[{ json: { response: 'hello', tokenUsage: { promptTokens: 12, completionTokens: 3 } } }],
+				],
+			},
+			{ nodeId: 'memory', outputs: [[{ json: { history: [] } }]] },
+		];
+
+		const agentOutputs = [[{ json: { answer: 'hello' } }]];
+
+		/** The recorded rows of the execution, by position. */
+		function recordedRows(steps: WorkflowStepExecution[]) {
+			return steps
+				.filter(({ kind }) => kind === 'recorded')
+				.sort((x, y) => (x.position ?? 0) - (y.position ?? 0))
+				.map((row) => ({
+					kind: row.kind,
+					nodeId: row.nodeId,
+					iteration: row.iteration,
+					status: row.status,
+					declaringStepId: row.declaringStepId,
+					attempt: row.attempt,
+					round: row.round,
+					position: row.position,
+					outputs: row.outputs,
+					staleAfter: row.staleAfter,
+				}));
+		}
+
+		/** One `completed` row for each run, keyed by the declaring step, attempt 1, round 0 and the run's index. */
+		function expectedRecordedRows(declaringStepId: string | undefined) {
+			return recordedRuns.map(({ nodeId, outputs }, position) => ({
+				kind: 'recorded',
+				nodeId,
+				iteration: 0,
+				status: 'completed',
+				declaringStepId,
+				attempt: 1,
+				round: 0,
+				position,
+				outputs,
+				staleAfter: null,
+			}));
+		}
+
+		const eventsOfSubNodes = (events: LifecycleEvent[]) =>
+			events.filter((event) => 'nodeId' in event && ['model', 'memory'].includes(event.nodeId));
+
+		it('writes one recorded step for each run of a step that completes, and completes the execution once its graph steps settle', async () => {
+			const requests: StepExecutionRequest[] = [];
+			const executor: IStepExecutor = {
+				execute: async (request) => {
+					requests.push(request);
+					await Promise.resolve();
+					if (request.node.id === 'agent') return { outputs: agentOutputs, recordedRuns };
+					return { outputs: [[{ json: { ran: request.node.id } }]] };
+				},
+			};
+
+			const { executionId, execution, steps, events } = await runWorkflow(executor, [{}], {
+				workflowId: 'wf-recorded-complete',
+				graph: agentGraph,
+			});
+
+			const agent = steps.find(({ nodeId, kind }) => nodeId === 'agent' && kind === 'graph');
+			expect(agent?.status).toBe('completed');
+			expect(agent?.outputs).toEqual(agentOutputs);
+			expect(recordedRows(steps)).toEqual(expectedRecordedRows(agent?.id));
+
+			// Planning and completion see the graph steps only.
+			expect(execution.status).toBe('completed');
+			expect(requests.find(({ node }) => node.id === 'after')?.inputs).toEqual(agentOutputs);
+			const { stepStore } = createStores(dataSource);
+			expect(await stepStore.countSettledGraphSteps(executionId)).toBe(3);
+			expect(await stepStore.hasFailedGraphSteps(executionId)).toBe(false);
+
+			// Nothing runs or announces a recorded step.
+			expect(requests.map(({ node }) => node.id)).toEqual(['agent', 'after']);
+			expect(eventsOfSubNodes(events)).toEqual([]);
+			expect(events.map(({ type }) => type)).toEqual([
+				'execution:started',
+				'step:started',
+				'step:completed',
+				'step:started',
+				'step:completed',
+				'execution:completed',
+			]);
+		});
+
+		it('writes one recorded step for each run of a step that waits', async () => {
+			// far future, so no sweep in a later case can fire this leftover row
+			const wait = {
+				resumeAt: '2099-01-01T00:00:00.000Z',
+				outputsAtDeadline: [[{ json: { passed: 'through' } }]],
+			};
+			const executor: IStepExecutor = {
+				execute: async () => {
+					await Promise.resolve();
+					return { wait, recordedRuns };
+				},
+			};
+
+			const { execution, steps, events } = await runWorkflow(executor, [{}], {
+				workflowId: 'wf-recorded-wait',
+				graph: agentGraph,
+				resolveOn: 'suspend',
+			});
+
+			const agent = steps.find(({ nodeId, kind }) => nodeId === 'agent' && kind === 'graph');
+			expect(agent?.status).toBe('waiting');
+			expect(agent?.waitDeclaration).toEqual(wait);
+			expect(recordedRows(steps)).toEqual(expectedRecordedRows(agent?.id));
+
+			// A recorded step is no running step, so the execution waits.
+			expect(execution.status).toBe('waiting');
+			expect(eventsOfSubNodes(events)).toEqual([]);
+		});
+
+		it('fails the execution on a failed graph step, and reports it, whatever the recorded steps are', async () => {
+			const executor: IStepExecutor = {
+				execute: async (request) => {
+					await Promise.resolve();
+					if (request.node.id === 'agent') return { outputs: agentOutputs, recordedRuns };
+					throw new TypeError('after blew up');
+				},
+			};
+
+			const { executionId, execution, steps } = await runWorkflow(executor, [{}], {
+				workflowId: 'wf-recorded-fail',
+				graph: agentGraph,
+			});
+
+			const agent = steps.find(({ nodeId, kind }) => nodeId === 'agent' && kind === 'graph');
+			expect(recordedRows(steps)).toEqual(expectedRecordedRows(agent?.id));
+			expect(execution.status).toBe('failed');
+			const { stepStore } = createStores(dataSource);
+			const failed = await stepStore.loadFailedGraphSteps(executionId);
+			expect(failed.map(({ nodeId }) => nodeId)).toEqual(['after']);
+			expect(await stepStore.countSettledGraphSteps(executionId)).toBe(3);
+		});
+
+		it('writes the recorded steps of a run that awaits a sub-execution with its suspension', async () => {
+			const subExecutionId = generateId();
+			const executor: IStepExecutor = {
+				execute: async (request) => {
+					await Promise.resolve();
+					if (request.node.id === 'agent' && !request.resume) {
+						return {
+							subExecution: {
+								executionId: subExecutionId,
+								workflowId: 'wf-sub',
+								graph: subWorkflowGraph,
+								workflow: { id: 'wf-sub' },
+								triggerOutputs: [[{ json: { in: 1 } }]],
+								awaited: true,
+							},
+							recordedRuns,
+						};
+					}
+					if (request.node.id === 'agent') return { outputs: agentOutputs };
+					return { outputs: [[{ json: { ran: request.node.id } }]] };
+				},
+			};
+
+			const { execution, steps, events } = await runWorkflow(executor, [{}], {
+				workflowId: 'wf-recorded-awaited',
+				graph: agentGraph,
+				finishCount: 2,
+			});
+
+			const agent = steps.find(({ nodeId, kind }) => nodeId === 'agent' && kind === 'graph');
+			expect(agent?.status).toBe('completed');
+			expect(agent?.resumeCause).toMatchObject({ kind: 'subExecution', status: 'completed' });
+			expect(recordedRows(steps)).toEqual(expectedRecordedRows(agent?.id));
+			expect(execution.status).toBe('completed');
+			expect(eventsOfSubNodes(events)).toEqual([]);
+		});
+
+		it('writes the recorded steps of a run that starts a detached sub-execution with its completion', async () => {
+			const subExecutionId = generateId();
+			const executor: IStepExecutor = {
+				execute: async (request) => {
+					await Promise.resolve();
+					if (request.node.id === 'agent') {
+						return {
+							subExecution: {
+								executionId: subExecutionId,
+								workflowId: 'wf-sub',
+								graph: subWorkflowGraph,
+								workflow: { id: 'wf-sub' },
+								triggerOutputs: [[{ json: { in: 1 } }]],
+								awaited: false,
+								outputs: agentOutputs,
+							},
+							recordedRuns,
+						};
+					}
+					return { outputs: [[{ json: { ran: request.node.id } }]] };
+				},
+			};
+
+			const { execution, steps } = await runWorkflow(executor, [{}], {
+				workflowId: 'wf-recorded-detached',
+				graph: agentGraph,
+				finishCount: 2,
+			});
+
+			const agent = steps.find(({ nodeId, kind }) => nodeId === 'agent' && kind === 'graph');
+			expect(agent?.status).toBe('completed');
+			expect(agent?.outputs).toEqual(agentOutputs);
+			expect(recordedRows(steps)).toEqual(expectedRecordedRows(agent?.id));
+			expect(execution.status).toBe('completed');
+		});
+
+		it('keeps the recorded steps when the detached sub-execution cannot start and the step fails', async () => {
+			const executor: IStepExecutor = {
+				execute: async () => {
+					await Promise.resolve();
+					return {
+						subExecution: {
+							executionId: generateId(),
+							workflowId: 'wf-sub',
+							// No trigger, so the start refuses the graph.
+							graph: { nodes: [{ id: 'x', name: 'X', type: 'v1-node' }], edges: [] },
+							workflow: { id: 'wf-sub' },
+							awaited: false,
+							outputs: agentOutputs,
+						},
+						recordedRuns,
+					};
+				},
+			};
+
+			const { execution, steps } = await runWorkflow(executor, [{}], {
+				workflowId: 'wf-recorded-detached-fails',
+				graph: agentGraph,
+			});
+
+			const agent = steps.find(({ nodeId, kind }) => nodeId === 'agent' && kind === 'graph');
+			expect(agent?.status).toBe('failed');
+			expect(recordedRows(steps)).toEqual(expectedRecordedRows(agent?.id));
+			expect(execution.status).toBe('failed');
+		});
+
+		it('fails the step and writes no recorded step when the executor reports a malformed run', async () => {
+			const executor: IStepExecutor = {
+				execute: async () => {
+					await Promise.resolve();
+					return {
+						outputs: agentOutputs,
+						recordedRuns: [recordedRuns[0], { nodeId: 'memory' } as unknown as RecordedRun],
+					};
+				},
+			};
+
+			const { execution, steps } = await runWorkflow(executor, [{}], {
+				workflowId: 'wf-recorded-malformed',
+				graph: agentGraph,
+			});
+
+			const agent = steps.find(({ nodeId, kind }) => nodeId === 'agent' && kind === 'graph');
+			expect(agent?.status).toBe('failed');
+			expect(agent?.error).toMatchObject({
+				message: expect.stringContaining('sub-node run at index 1') as string,
+			});
+			expect(recordedRows(steps)).toEqual([]);
+			expect(execution.status).toBe('failed');
+		});
 	});
 });

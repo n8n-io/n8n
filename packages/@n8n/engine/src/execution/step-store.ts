@@ -1,3 +1,4 @@
+import type { RecordedRun } from '../dependencies';
 import type {
 	StepError,
 	StepKey,
@@ -42,6 +43,18 @@ export type StepKindFields =
 			/** Where the step is in its round, among the steps of its kind. */
 			position: number;
 	  };
+
+/**
+ * The sub-node calls that ran inside one run of a step, as `recordRuns` writes
+ * them. Each run becomes a `recorded` step row, keyed by the declaring step,
+ * its attempt, `round` and the run's index in `runs`.
+ */
+export interface RecordedRuns {
+	/** The number of earlier rounds of the declaring step. */
+	round: number;
+	/** In the order they ran. */
+	runs: RecordedRun[];
+}
 
 /**
  * Type of what running and settling a step needs of its row
@@ -182,6 +195,19 @@ export interface StepStore {
 	 * lifecycle doesn't allow.
 	 */
 	claimStep(id: string): Promise<StepRecord | null>;
+
+	/**
+	 * Write the sub-node calls of one run of `step` as `recorded` steps,
+	 * `completed`, at the step's iteration and attempt. The caller writes them
+	 * before the status change of the run, so the calls stay recorded whatever
+	 * status the step ends in. One statement, so all rows land or none: a key
+	 * that exists already fails the write. Returns `false` when the step no
+	 * longer exists. Nothing queues, claims or announces a recorded step.
+	 */
+	recordRuns(
+		step: Pick<StepRecord, 'id' | 'executionId' | 'iteration' | 'attempt'>,
+		recordedRuns: RecordedRuns,
+	): Promise<boolean>;
 
 	/**
 	 * Record a successful run: persist `outputs` and mark the step completed.

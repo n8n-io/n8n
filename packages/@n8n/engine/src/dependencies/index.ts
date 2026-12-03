@@ -9,6 +9,7 @@ export type {
 	ExecutionLocation,
 	ExternalDependencies,
 	IStepExecutor,
+	RecordedRun,
 	SubExecutionDeclaration,
 	SubExecutionMode,
 	StepExecutionContext,

@@ -140,6 +140,7 @@ function makeStepStore(
 		}),
 		loadStep: vi.fn().mockResolvedValue(record),
 		claimStep: vi.fn(),
+		recordRuns: vi.fn(),
 		completeStep: vi.fn(),
 		suspendStep: vi.fn(),
 		resumeStep: vi.fn().mockResolvedValue(true),

@@ -163,6 +163,7 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 		createGraphSteps: vi.fn(),
 		loadStep: vi.fn().mockResolvedValue(record),
 		claimStep: vi.fn().mockResolvedValue(record),
+		recordRuns: vi.fn().mockResolvedValue(true),
 		completeStep: vi.fn().mockResolvedValue(true),
 		failStep: vi.fn().mockResolvedValue(true),
 		cancelPendingSteps: vi.fn(),
@@ -1826,6 +1827,207 @@ describe('StepReadyHandler sub-executions', () => {
 	});
 });
 
+describe('StepReadyHandler recorded runs', () => {
+	const recordedRuns = [
+		{ nodeId: 'model', outputs: [[{ json: { response: 'hi', tokenUsage: { total: 7 } } }]] },
+		{ nodeId: 'memory', outputs: [[{ json: { history: [] } }]] },
+	];
+	const outputs = [[{ json: { ok: true } }]];
+	const subExecution = {
+		executionId: 'exec-sub',
+		workflowId: 'wf-sub',
+		graph,
+		workflow: { id: 'wf-sub' },
+		triggerOutputs: [[{ json: { in: 1 } }]],
+	};
+
+	function handlerFor(
+		result: unknown,
+		stepStore: StepStore,
+		{
+			queue = makeQueue(),
+			publisher = makeLifecycleEventPublisher(),
+			subExecutionStarter = makeSubExecutionStarter(),
+		}: {
+			queue?: WorkQueuePublisher<OrchestrationMessage>;
+			publisher?: LifecycleEventPublisher;
+			subExecutionStarter?: SubExecutionStarter;
+		} = {},
+	) {
+		return makeHandler(
+			makeExecutionStore(),
+			stepStore,
+			queue,
+			{ v1StepExecutor: makeExecutor(result) },
+			publisher,
+			undefined,
+			undefined,
+			subExecutionStarter,
+		);
+	}
+
+	const declaringStep = { id: 'step-a', executionId: 'exec-1', iteration: 0, attempt: 1 };
+	const recorded = { round: 0, runs: recordedRuns };
+
+	/** The store calls in order, by method name. */
+	function storeWrites(stepStore: StepStore) {
+		const order = (method: keyof StepStore) =>
+			vi.mocked(stepStore[method]).mock.invocationCallOrder.map((at) => ({ method, at }));
+		return [
+			...order('recordRuns'),
+			...order('completeStep'),
+			...order('suspendStep'),
+			...order('failStep'),
+		]
+			.sort((x, y) => x.at - y.at)
+			.map(({ method }) => method);
+	}
+
+	it.each([
+		{ case: 'outputs', result: { outputs }, then: 'completeStep' },
+		{ case: 'a wait', result: { wait: { resumeBinding: 'execution' } }, then: 'suspendStep' },
+		{
+			case: 'an awaited sub-execution',
+			result: { subExecution: { ...subExecution, awaited: true } },
+			then: 'suspendStep',
+		},
+		{
+			case: 'a detached sub-execution',
+			result: { subExecution: { ...subExecution, awaited: false, outputs } },
+			then: 'completeStep',
+		},
+	])(
+		'records the runs of a step that returns $case in round 0, before its status change',
+		async ({ result, then }) => {
+			const stepStore = makeStepStore();
+
+			await handlerFor({ ...result, recordedRuns }, stepStore).handle(event);
+
+			expect(stepStore.recordRuns).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining(declaringStep),
+				recorded,
+			);
+			expect(storeWrites(stepStore)).toEqual(['recordRuns', then]);
+		},
+	);
+
+	it('keeps the recorded runs when a detached sub-execution cannot start and the step fails', async () => {
+		const stepStore = makeStepStore();
+		const subExecutionStarter: SubExecutionStarter = {
+			start: vi.fn().mockRejectedValue(new Error('admittance rejected')),
+		};
+
+		await handlerFor(
+			{ subExecution: { ...subExecution, awaited: false, outputs }, recordedRuns },
+			stepStore,
+			{ subExecutionStarter },
+		).handle(event);
+
+		expect(stepStore.completeStep).not.toHaveBeenCalled();
+		expect(storeWrites(stepStore)).toEqual(['recordRuns', 'failStep']);
+		expect(vi.mocked(stepStore.failStep).mock.calls).toEqual([
+			['step-a', 1, expect.objectContaining({ message: 'admittance rejected' })],
+		]);
+	});
+
+	it('keeps the recorded runs when an awaited sub-execution cannot start and the step fails', async () => {
+		const stepStore = makeStepStore();
+		const subExecutionStarter: SubExecutionStarter = {
+			start: vi.fn().mockRejectedValue(new Error('admittance rejected')),
+		};
+
+		await handlerFor(
+			{ subExecution: { ...subExecution, awaited: true }, recordedRuns },
+			stepStore,
+			{ subExecutionStarter },
+		).handle(event);
+
+		expect(storeWrites(stepStore)).toEqual(['recordRuns', 'suspendStep']);
+		expect(vi.mocked(stepStore.failWaitingStep).mock.calls).toEqual([
+			['step-a', expect.objectContaining({ message: 'admittance rejected' })],
+		]);
+	});
+
+	it.each([
+		{ case: 'no recorded runs', result: { outputs } },
+		{ case: 'an empty list of recorded runs', result: { outputs, recordedRuns: [] } },
+	])('records nothing for $case', async ({ result }) => {
+		const stepStore = makeStepStore();
+
+		await handlerFor(result, stepStore).handle(event);
+
+		expect(stepStore.recordRuns).not.toHaveBeenCalled();
+		expect(vi.mocked(stepStore.completeStep).mock.calls).toEqual([['step-a', 1, outputs, null]]);
+	});
+
+	it('keeps the recorded runs and announces nothing when the store refuses the completion', async () => {
+		const stepStore = makeStepStore({}, { completeStep: vi.fn().mockResolvedValue(false) });
+		const queue = makeQueue();
+		const publisher = makeLifecycleEventPublisher();
+
+		await handlerFor({ outputs, recordedRuns }, stepStore, { queue, publisher }).handle(event);
+
+		expect(storeWrites(stepStore)).toEqual(['recordRuns', 'completeStep']);
+		expect(queue.publish).not.toHaveBeenCalled();
+		expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ type: 'step:started' }),
+		);
+	});
+
+	it('stops without a status change when the execution was deleted before the runs were recorded', async () => {
+		const stepStore = makeStepStore({}, { recordRuns: vi.fn().mockResolvedValue(false) });
+		const queue = makeQueue();
+
+		await handlerFor({ outputs, recordedRuns }, stepStore, { queue }).handle(event);
+
+		expect(storeWrites(stepStore)).toEqual(['recordRuns']);
+		expect(queue.publish).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		{
+			case: 'recorded runs that are no list',
+			recorded: { nodeId: 'model', outputs },
+			message: 'not a list',
+		},
+		{ case: 'a run that is no object', recorded: [null], message: 'at index 0' },
+		{ case: 'a run without a node id', recorded: [{ outputs }], message: 'at index 0' },
+		{
+			case: 'a run with an empty node id',
+			recorded: [{ nodeId: '', outputs }],
+			message: 'at index 0',
+		},
+		{
+			case: 'a run without a list of output slots',
+			recorded: [recordedRuns[0], { nodeId: 'memory', outputs: { not: 'a list' } }],
+			message: 'at index 1',
+		},
+	])('fails the step and records no run for $case', async ({ recorded, message }) => {
+		const stepStore = makeStepStore();
+		const queue = makeQueue();
+
+		await handlerFor({ outputs, recordedRuns: recorded }, stepStore, { queue }).handle(event);
+
+		expect(stepStore.recordRuns).not.toHaveBeenCalled();
+		expect(stepStore.completeStep).not.toHaveBeenCalled();
+		expect(vi.mocked(stepStore.failStep).mock.calls).toEqual([
+			[
+				'step-a',
+				1,
+				expect.objectContaining({
+					name: 'UnexpectedError',
+					message: expect.stringContaining(message) as string,
+				}),
+			],
+		]);
+		expect(queue.publish).toHaveBeenCalledWith({
+			type: 'step:settled',
+			executionId: 'exec-1',
+			stepId: 'step-a',
+		});
+	});
+});
+
 describe('StepReadyHandler lifecycle events', () => {
 	const stepFields = {
 		executionId: 'exec-1',
@@ -2177,6 +2379,40 @@ describe('StepReadyHandler over loop iterations', () => {
 		expect(executor.execute).toHaveBeenCalledWith(
 			expect.objectContaining({ inputs: [[{ json: { i: 2 } }]] }),
 		);
+	});
+
+	it('completes a batch pass with no recorded runs', async () => {
+		const batchGraph: WorkflowGraph = {
+			...loopGraph,
+			nodes: loopGraph.nodes.map((node) =>
+				node.id === 'B' ? { ...node, config: { batchSize: 1 } } : node,
+			),
+		};
+		const stepStore = makeStepStore(
+			{ id: 'step-B-0', nodeId: 'B', iteration: 0 },
+			{
+				loadGraphStepsByKeys: vi.fn().mockResolvedValue({
+					[stepKeyId({ nodeId: 'trigger', iteration: 0 })]: rowAt('trigger', 0, [
+						[{ json: { i: 0 } }, { json: { i: 1 } }],
+					]),
+				}),
+			},
+		);
+		const handler = makeHandler(makeExecutionStore({ graph: batchGraph }), stepStore, makeQueue(), {
+			v1StepExecutor: makeExecutor(),
+		});
+
+		await handler.handle({ ...event, stepId: 'step-B-0' });
+
+		expect(stepStore.recordRuns).not.toHaveBeenCalled();
+		expect(vi.mocked(stepStore.completeStep).mock.calls).toEqual([
+			[
+				'step-B-0',
+				1,
+				[null, [{ json: { i: 0 } }]],
+				[null, [{ nodeId: 'trigger', outputIndex: 0, iteration: 0, offset: 0, itemCount: 1 }]],
+			],
+		]);
 	});
 
 	it('reads the batch node from the entry edge at iteration 0 and the return edge after it', () => {

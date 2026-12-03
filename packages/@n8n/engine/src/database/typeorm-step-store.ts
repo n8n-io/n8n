@@ -3,9 +3,11 @@ import {
 	IsNull,
 	LessThanOrEqual,
 	Not,
+	QueryFailedError,
 	type EntityManager,
 	type Repository,
 } from '@n8n/typeorm';
+import { isRecord } from '@n8n/utils/is-record';
 
 import { WorkflowStepExecution } from './entities';
 import { generateId } from './generate-id';
@@ -37,6 +39,7 @@ import {
 	StepNotFoundError,
 	type DueStep,
 	type NewStepRecord,
+	type RecordedRuns,
 	type StaleQueuedStep,
 	type StaleRunningStep,
 	type StaleSettledStep,
@@ -295,6 +298,48 @@ export class TypeOrmStepStore implements StepStore {
 				attempt: row.attempt,
 			});
 		});
+	}
+
+	async recordRuns(
+		step: Pick<StepRecord, 'id' | 'executionId' | 'iteration' | 'attempt'>,
+		{ round, runs }: RecordedRuns,
+	): Promise<boolean> {
+		if (!Number.isInteger(round) || round < 0) {
+			throw new UnexpectedError(
+				`step ${step.id} records sub-node runs in round ${round}; rounds are non-negative integers`,
+			);
+		}
+		if (runs.length === 0) return true;
+
+		// A recorded step never waits for a message, so it has no `stale_after`
+		// time and reconciliation never finds it.
+		const rows = runs.map(({ nodeId, outputs }, position) => ({
+			id: generateId(),
+			executionId: step.executionId,
+			nodeId,
+			iteration: step.iteration,
+			kind: 'recorded' as const,
+			declaringStepId: step.id,
+			attempt: step.attempt,
+			round,
+			position,
+			status: 'completed' as const,
+			outputs,
+			staleAfter: null,
+		}));
+		try {
+			await this.repo.manager
+				.createQueryBuilder()
+				.insert()
+				.into(WorkflowStepExecution)
+				.values(rows)
+				.execute();
+		} catch (error) {
+			// The execution was deleted after the claim, and its steps with it.
+			if (isForeignKeyViolation(error)) return false;
+			throw error;
+		}
+		return true;
 	}
 
 	async completeStep(
@@ -682,6 +727,12 @@ export class TypeOrmStepStore implements StepStore {
 		});
 		return rows.map((row) => toStepRecord(row));
 	}
+}
+
+function isForeignKeyViolation(error: unknown): boolean {
+	if (!(error instanceof QueryFailedError)) return false;
+	const driverError: unknown = error.driverError;
+	return isRecord(driverError) && driverError.code === '23503';
 }
 
 const CREATION_STATUSES: readonly StepStatus[] = ['queued', 'completed', 'skipped'];

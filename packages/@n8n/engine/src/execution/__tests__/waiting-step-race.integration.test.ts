@@ -39,9 +39,9 @@ const wait = { resumeBinding: 'step' as const };
 
 function resolveAfterSuspend(stepStore: StepStore, suspended: { resolve: () => void }) {
 	const suspendStep = stepStore.suspendStep.bind(stepStore);
-	vi.spyOn(stepStore, 'suspendStep').mockImplementation(async (id, attempt, declaration) => {
+	vi.spyOn(stepStore, 'suspendStep').mockImplementation(async (...args) => {
 		try {
-			return await suspendStep(id, attempt, declaration);
+			return await suspendStep(...args);
 		} finally {
 			suspended.resolve();
 		}
@@ -187,6 +187,45 @@ describe('a step that starts to wait after its execution ended (integration)', (
 		const { executionStatus, statusOf } = await loadState(executionId);
 		expect(executionStatus).toBe('cancelled');
 		expect(statusOf(nodeA.id)).toBe('cancelled');
+	});
+
+	it('keeps the recorded step of a step that starts to wait after the execution was cancelled', async () => {
+		const started = deferred();
+		const cancelled = deferred();
+		const suspended = deferred();
+		const executor: IStepExecutor = {
+			execute: async () => {
+				started.resolve();
+				await cancelled.promise;
+				return { wait, recordedRuns: [{ nodeId: 'model', outputs: [[{ json: { n: 1 } }]] }] };
+			},
+		};
+
+		const { runtime } = createRuntime({
+			executor,
+			spyOn: (stepStore) => resolveAfterSuspend(stepStore, suspended),
+		});
+		const executionId = await runThenStop(runtime, cancelled, async () => {
+			const id = await startExecution(runtime, {
+				nodes: [trigger, nodeA],
+				edges: [edgeFromTrigger(nodeA.id)],
+			});
+			await started.promise;
+			await request(runtime.app)
+				.post(`/api/workflow-executions/${id}/cancel`)
+				.set(authHeader())
+				.expect(200);
+			cancelled.resolve();
+			await suspended.promise;
+			return id;
+		});
+
+		const { statusOf } = await loadState(executionId);
+		expect(statusOf(nodeA.id)).toBe('cancelled');
+		const recorded = await dataSource
+			.getRepository(WorkflowStepExecution)
+			.count({ where: { executionId, kind: 'recorded' } });
+		expect(recorded).toBe(1);
 	});
 
 	it('cancels a step that starts to wait after a sibling branch failed the execution', async () => {

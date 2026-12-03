@@ -60,6 +60,7 @@ export { validateStepContext } from './validate-step-context';
 export type {
 	DueStep,
 	NewStepRecord,
+	RecordedRuns,
 	StaleQueuedStep,
 	StaleRunningStep,
 	StaleSettledStep,
