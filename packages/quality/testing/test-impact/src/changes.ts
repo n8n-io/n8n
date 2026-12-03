@@ -92,6 +92,7 @@ const FORCES_BROAD: Array<(f: string) => boolean> = [
 	(f) => f.startsWith('packages/quality/environments/containers/'),
 	(f) => f.startsWith('packages/nodes-base/credentials/'),
 	(f) => /^packages\/@n8n\/backend-common\/src\/modules\/[^/]+\.ts$/.test(f),
+	(f) => RUNTIME_BUILD_SCRIPTS.some((re) => re.test(f)),
 ];
 
 /** True if a changed file defines the E2E runtime → the whole suite must run. */

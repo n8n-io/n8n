@@ -89,6 +89,10 @@ describe('isNonImpactful', () => {
 			expect(isNonImpactful(sample), `${sample} must be impactful to match pull-requests.yml`).toBe(
 				false,
 			);
+			expect(
+				forcesBroad(sample),
+				`${sample} must force broad because scripts/* has no V8 coverage map entries`,
+			).toBe(true);
 		}
 	});
 });
