@@ -328,6 +328,10 @@ describe('htmlToText', () => {
 	it('keeps a number that is no code point as it is', () => {
 		expect(htmlToText('a &#0; b &#99999999; c')).toBe('a &#0; b &#99999999; c');
 	});
+
+	it('keeps an entity with the name of an object property as it is', () => {
+		expect(htmlToText('a &constructor; b &toString; c')).toBe('a &constructor; b &toString; c');
+	});
 });
 
 describe('enrichOutlook', () => {

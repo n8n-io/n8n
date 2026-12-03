@@ -622,6 +622,11 @@ describe('Outlook mirror read', () => {
 		const args = { method: 'GET', path: '/v1.0/me/mailFolders/AAMkAGYMFOLDER0000000001/messages' };
 
 		expect(await mirrorRead(args, async () => ({ displayName: 'Receipts' }))).toBeUndefined();
+		const atRoot = async (path: string) =>
+			path.endsWith('/msgfolderroot')
+				? { id: 'ROOTID' }
+				: { displayName: 'constructor', parentFolderId: 'ROOTID' };
+		expect(await mirrorRead(args, atRoot)).toBeUndefined();
 		expect(
 			await mirrorRead(args, async () => {
 				throw new Error('down');

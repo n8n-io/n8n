@@ -247,7 +247,10 @@ export function htmlToText(html: string): string {
 		.replace(/<[^>]*>/g, '')
 		.replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi, (whole, dec, hex, name) => {
 			const code = dec ? Number(dec) : hex ? parseInt(hex, 16) : undefined;
-			if (code === undefined) return NAMED_ENTITIES[String(name).toLowerCase()] ?? whole;
+			if (code === undefined) {
+				const key = String(name).toLowerCase();
+				return Object.hasOwn(NAMED_ENTITIES, key) ? NAMED_ENTITIES[key] : whole;
+			}
 			return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
 		})
 		.replace(/[ \t]+\n/g, '\n')
@@ -392,8 +395,9 @@ async function mirrorOutlookRead(
 	if (!folder) return undefined;
 	const named = await ask(`${folder[1]}/mailFolders/${folder[2]}`).catch(() => undefined);
 	const name = isRecord(named) && typeof named.displayName === 'string' ? named.displayName : '';
-	const wellKnown = WELL_KNOWN_FOLDER_NAMES[name.toLowerCase()];
-	if (wellKnown === undefined || !isRecord(named)) return undefined;
+	const key = name.toLowerCase();
+	if (!Object.hasOwn(WELL_KNOWN_FOLDER_NAMES, key) || !isRecord(named)) return undefined;
+	const wellKnown = WELL_KNOWN_FOLDER_NAMES[key];
 	// A system folder sits at the root. A folder of the user below another folder can have its name.
 	const root = await ask(`${folder[1]}/mailFolders/msgfolderroot`).catch(() => undefined);
 	const rootId = isRecord(root) && typeof root.id === 'string' ? root.id : undefined;

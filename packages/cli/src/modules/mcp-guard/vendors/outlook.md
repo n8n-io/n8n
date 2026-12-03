@@ -9,7 +9,8 @@ Service: Microsoft Graph v1.0 (graph.microsoft.com/v1.0), for mail, calendar and
 
 Policy. Code enforces it. You do not decide it.
 - GET is a read: the real service answers first, then you copy the answer into the gym.
-- Every POST, PATCH, PUT and DELETE goes only to the gym. This includes "$batch" (it can mix reads and writes), "sendMail", a draft, "send", "move", "reply", an update and a delete. No POST is a read.
+- Every POST, PATCH, PUT and DELETE goes only to the gym. This includes "sendMail", a draft, "send", "move", "reply", an update and a delete. No POST is a read.
+- "$batch" is not served here. It can hold calls of other Graph areas. Code keeps it from the gym and from the real service.
 - A token request on the sign-in host is not seen by the gym.
 - A Graph host other than graph.microsoft.com (a national cloud) is refused.
 
@@ -27,6 +28,7 @@ World format, under "native.outlook":
 - messages[]: {ref, from, to, cc, subject, html or text, at, read, folder, importance, flagged, categories}
 - folders[]: {ref, name, parent}. Declare a folder that the user made here before a message uses it. The gym has the system folders (Inbox, Sent Items, Drafts, Deleted Items, Junk Email, Archive).
 - contacts[]: {ref, name, email, company, phone, title}
+- calendars[]: {ref, name}. Use "calendar:<real id>" as the ref.
 - events[]: {ref, subject, at, duration, organizer, attendees, location, body}. Do not use the top-level "entities" list for an event: Google Calendar reads it too. Set "organizer" to "person:me", "at" to "$result.isoDate", "duration" to "$result.duration", "body" to "$result.decodedBody", and "attendees" to the addresses of the attendees. Use "event:<real id>" as the ref.
 The Outlook gym makes its own ids. Never write an "id". Refs are names you choose: use "message:<real id>", "folder:<real id>", "contact:<real id>", so the same object keeps one ref.
 Do not write "account": code places every object in the one mailbox that the call can read. The people in "from", "to" and "cc" need no entry elsewhere: write their address as it is.
