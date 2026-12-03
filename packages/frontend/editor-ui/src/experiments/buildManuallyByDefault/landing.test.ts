@@ -1,3 +1,4 @@
+import { useUsersStore } from '@n8n/stores/users.store';
 import { createPinia, setActivePinia } from 'pinia';
 
 import { resolveFirstLanding } from './landing';
@@ -23,6 +24,7 @@ describe('resolveFirstLanding', () => {
 		setActivePinia(createPinia());
 		vi.clearAllMocks();
 		mayHaveFirstLanding.mockReturnValue(true);
+		useUsersStore().currentUserId = 'user-1';
 	});
 
 	afterEach(() => vi.useRealTimers());
@@ -87,6 +89,26 @@ describe('resolveFirstLanding', () => {
 		await vi.advanceTimersByTimeAsync(0);
 
 		expect(recordFirstLanding).toHaveBeenCalledWith('root', 'assistant');
+	});
+
+	it('records no late landing when another user signed in before the arm arrived', async () => {
+		vi.useFakeTimers();
+		let resolveAssignment = () => {};
+		loadAssignment.mockReturnValueOnce(
+			new Promise<void>((resolve) => {
+				resolveAssignment = resolve;
+			}),
+		);
+
+		const landing = resolveFirstLanding('root');
+		await vi.advanceTimersByTimeAsync(2000);
+		await landing;
+
+		useUsersStore().currentUserId = 'user-2';
+		resolveAssignment();
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(recordFirstLanding).not.toHaveBeenCalled();
 	});
 
 	it('clears the timeout when the Cloud assignment loads in time', async () => {
