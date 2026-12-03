@@ -1140,7 +1140,7 @@ describe('EvalThreadRestoreService', () => {
 		});
 
 		it('sums the stored counts across agents', async () => {
-			agentDrafts.attachKnowledgeFiles.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+			agentDrafts.attachKnowledgeFiles.mockResolvedValueOnce(1).mockResolvedValueOnce(2);
 			const files = [{ name: 'a.md', content: 'a' }];
 
 			const count = await service.attachKnowledgeFiles(
@@ -1152,7 +1152,15 @@ describe('EvalThreadRestoreService', () => {
 				evalUser,
 			);
 
-			expect(count).toBe(1);
+			expect(count).toBe(3);
+			expect(agentDrafts.attachKnowledgeFiles).toHaveBeenCalledTimes(2);
+			expect(agentDrafts.attachKnowledgeFiles).toHaveBeenNthCalledWith(
+				2,
+				evalUser,
+				'project-1',
+				'agent-2',
+				[{ fileName: 'a.md', content: 'a' }],
+			);
 		});
 
 		it('attaches nothing for agents without files', async () => {
