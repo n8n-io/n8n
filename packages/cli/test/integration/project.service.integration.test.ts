@@ -75,16 +75,20 @@ describe('ProjectService', () => {
 
 	describe('createTeamProject', () => {
 		it('gives the new project the default execution limit', async () => {
-			const executionLimitsService = Container.get(ExecutionLimitsService);
-			await executionLimitsService.updateSettings({ defaultProjectMaxExecutions: 50 }, null);
+			await Container.get(ExecutionLimitsService).updateSettings(
+				{ defaultProjectMaxExecutions: 50 },
+				null,
+			);
 
 			const project = await projectService.createTeamProject(await createOwner(), {
 				name: 'Team',
 			});
 
-			expect(await executionLimitsService.getProjectLimits([project.id])).toEqual([
-				{ projectId: project.id, maxExecutions: 50 },
-			]);
+			expect(
+				await Container.get(DataSource)
+					.getRepository('ProjectExecutionLimit')
+					.find({ select: ['projectId', 'maxExecutions'], where: { projectId: project.id } }),
+			).toEqual([{ projectId: project.id, maxExecutions: 50 }]);
 		});
 	});
 

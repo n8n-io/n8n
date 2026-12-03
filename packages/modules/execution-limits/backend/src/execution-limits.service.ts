@@ -1,41 +1,25 @@
-import {
-	executionLimitMaxExecutionsSchema,
-	executionLimitSettingsSchema,
-	type ExecutionLimitSettings,
-} from '@n8n/api-types';
-import { ProjectRepository, isForeignKeyConstraintError } from '@n8n/db';
+import { executionLimitSettingsSchema, type ExecutionLimitSettings } from '@n8n/api-types';
 import { Service } from '@n8n/di';
-import { BadRequestError, NotFoundError } from '@n8n/errors';
+import { BadRequestError } from '@n8n/errors';
 
 import {
-	findDuplicateProjectIds,
 	diffProjectLimits,
-	findProjectLimitsAboveInstanceLimit,
 	diffLimitSettings,
 	isDefaultProjectLimitAboveInstanceLimit,
 } from './execution-limit-rules';
 import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
-import { ExecutionLimitWriter, type LimitWrite } from './execution-limit.writer';
+import { ExecutionLimitWriter } from './execution-limit.writer';
 import { ExecutionLimitsSnapshot } from './execution-limits-snapshot';
 import type { ExecutionUsage } from './execution-usage';
 import { ExecutionUsageService } from './execution-usage.service';
-import type { ApplicableLimits, ProjectLimit } from './execution-limits.types';
+import type { ApplicableLimits } from './execution-limits.types';
 import { ProjectExecutionLimitRepository } from './project-execution-limit.repository';
-
-function rejectIfAny(
-	projectIds: string[],
-	message: string,
-	ErrorClass: typeof BadRequestError | typeof NotFoundError = BadRequestError,
-): void {
-	if (projectIds.length > 0) throw new ErrorClass(`${message}: ${projectIds.join(', ')}`);
-}
 
 @Service()
 export class ExecutionLimitsService {
 	constructor(
 		private readonly settingsStore: ExecutionLimitSettingsStore,
 		private readonly projectLimitRepository: ProjectExecutionLimitRepository,
-		private readonly projectRepository: ProjectRepository,
 		private readonly snapshot: ExecutionLimitsSnapshot,
 		private readonly writer: ExecutionLimitWriter,
 		private readonly usageService: ExecutionUsageService,
@@ -96,63 +80,6 @@ export class ExecutionLimitsService {
 		});
 	}
 
-	/** The limits of the given projects, or of all projects. A project with no limit is left out. */
-	async getProjectLimits(projectIds?: string[]): Promise<ProjectLimit[]> {
-		return projectIds
-			? await this.projectLimitRepository.findByProjectIds(projectIds, {})
-			: await this.projectLimitRepository.findAll({});
-	}
-
-	/** Sets the limit of one or many projects. One limit that is not valid rejects all of them. */
-	async setProjectLimits(
-		limits: ProjectLimit[],
-		updatedBy: string | null,
-		loginId?: string,
-	): Promise<void> {
-		const projectIds = limits.map(({ projectId }) => projectId);
-		rejectIfAny(findDuplicateProjectIds(limits), 'A project can have only one execution limit');
-		rejectIfAny(
-			limits
-				.filter(
-					({ maxExecutions }) =>
-						!executionLimitMaxExecutionsSchema.safeParse(maxExecutions).success,
-				)
-				.map(({ projectId }) => projectId),
-			'The execution limit of these projects is out of range',
-		);
-		const existing = new Set(
-			(await this.projectRepository.findTypesByIds(projectIds)).map(({ id }) => id),
-		);
-		rejectIfAny(
-			projectIds.filter((id) => !existing.has(id)),
-			'These projects do not exist',
-			NotFoundError,
-		);
-
-		try {
-			await this.writer.commit(updatedBy, loginId, async (ctx, { instanceMaxExecutions }) => {
-				rejectIfAny(
-					findProjectLimitsAboveInstanceLimit(limits, instanceMaxExecutions),
-					`The execution limit of these projects is above the instance limit of ${instanceMaxExecutions}`,
-				);
-
-				const before = await this.projectLimitRepository.findByProjectIds(projectIds, ctx);
-				await this.projectLimitRepository.upsertMany(limits, ctx);
-
-				return {
-					result: undefined,
-					changes: diffProjectLimits(before, limits),
-				};
-			});
-		} catch (error) {
-			// A project that was deleted after the check above.
-			if (isForeignKeyConstraintError(error)) {
-				throw new NotFoundError('A project to limit does not exist');
-			}
-			throw error;
-		}
-	}
-
 	async applyDefaultLimitToNewProject(projectId: string): Promise<void> {
 		if ((await this.settingsStore.read({})).defaultProjectMaxExecutions === null) return;
 
@@ -165,23 +92,5 @@ export class ExecutionLimitsService {
 
 			return { result: undefined, changes: diffProjectLimits(before, limits) };
 		});
-	}
-
-	/** Removes the limit of the given projects. A project with no limit is ignored. */
-	async removeProjectLimits(
-		projectIds: string[],
-		updatedBy: string | null,
-		loginId?: string,
-	): Promise<void> {
-		await this.writer.commit(updatedBy, loginId, this.deleteLimitsOf(projectIds));
-	}
-
-	private deleteLimitsOf(projectIds: string[]): LimitWrite<undefined> {
-		return async (ctx) => {
-			const before = await this.projectLimitRepository.findByProjectIds(projectIds, ctx);
-			await this.projectLimitRepository.deleteByProjectIds(projectIds, ctx);
-
-			return { result: undefined, changes: diffProjectLimits(before, []) };
-		};
 	}
 }
