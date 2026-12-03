@@ -19,6 +19,7 @@ import {
 	dropTenant,
 	errorText,
 	type RefsByService,
+	sameAccountServices,
 	seed,
 	substituteStrings,
 } from './seeding';
@@ -151,20 +152,29 @@ export async function openBuildSpace(
 	const seededSlugs = data.services.filter((slug) => !data.unseeded.includes(slug));
 	const services = context.services.filter((s) => seededSlugs.includes(s.slug));
 	if (services.length === 0) return undefined;
-	const seeded = await seed(context.admin, services, data.worlds, data.ids);
+	// The other services of the same accounts, with no records: a lookup of one service can
+	// go through another one of its account.
+	const seeded = await seed(
+		context.admin,
+		services,
+		data.worlds,
+		data.ids,
+		sameAccountServices(context.services, services),
+	);
 	if (seeded.errors.length > 0) {
 		await dropTenant(context.admin, seeded);
 		throw new Error(`sim build accounts did not seed: ${errorText(seeded.errors)}`);
 	}
+	const accounts = [...seededSlugs, ...seeded.emptyAccounts];
 	const issued = new Map<string, Record<string, unknown>>();
 	return {
 		tenant: seeded.tenant,
-		services: seededSlugs,
+		services: accounts,
 		refs: seeded.refsByService,
 		accountNotes: accountNotes(data.worlds, seeded.refsByService),
 		async credentialData(type) {
 			const source = context.catalog.credentialSource(type);
-			if (!source || !seededSlugs.includes(source.service.slug)) return undefined;
+			if (!source || !accounts.includes(source.service.slug)) return undefined;
 			let credential = issued.get(type);
 			if (!credential) {
 				credential = (await context.admin.issueCredential(seeded.tenant, source.request)).data;

@@ -1,6 +1,6 @@
 import { mock } from 'vitest-mock-extended';
 
-import { fillDates, seed } from '../seeding';
+import { emptyAccountWorld, fillDates, sameAccountServices, seed } from '../seeding';
 import type { SimAdminClient, SimService } from '../sim-admin-client';
 
 describe('seed', () => {
@@ -67,6 +67,53 @@ describe('seed', () => {
 	});
 });
 
+describe('accounts with no records', () => {
+	const service = (slug: string, hosts: string[], modelProvider = false) =>
+		({ slug, hosts, modelProvider }) as unknown as SimService;
+	const sheets = service('google-sheets', ['sheets.googleapis.com', 'www.googleapis.com']);
+	const drive = service('google-drive', ['www.googleapis.com']);
+	const slack = service('slack', ['slack.com']);
+	const gemini = service(
+		'gemini',
+		['generativelanguage.googleapis.com', 'www.googleapis.com'],
+		true,
+	);
+	const persona = { ref: 'person:me', name: 'Mia Ops', email: 'mia@acme.test' };
+
+	it('finds the other services of an account by a shared host, and no model provider', () => {
+		expect(sameAccountServices([sheets, drive, slack, gemini], [sheets])).toEqual([drive]);
+		expect(sameAccountServices([sheets, drive, slack, gemini], [slack])).toEqual([]);
+	});
+
+	it('gives the user of the case an account with no records on each service that takes it', async () => {
+		const admin = mock<SimAdminClient>();
+		admin.refsByService.mockResolvedValue({ 'google-sheets': { 'table:leads': 'sheet-1' } });
+		admin.seedWorld.mockImplementation(async (_tenant, slug) => {
+			if (slug === 'slack') throw new Error('slack takes no world without a team');
+			return {};
+		});
+		const worlds = {
+			'google-sheets': { world_version: 1, timezone: 'Europe/Berlin', persona, entities: [] },
+		};
+
+		const seeded = await seed(admin, [sheets], worlds, [], [drive, slack]);
+
+		expect(admin.createTenant).toHaveBeenCalledWith(seeded.tenant, [
+			'google-sheets',
+			'google-drive',
+			'slack',
+		]);
+		expect(admin.seedWorld.mock.calls[1].slice(1)).toEqual([
+			'google-drive',
+			{ world_version: 1, timezone: 'Europe/Berlin', persona },
+		]);
+		// A service that refuses the empty account is no error of the seed, and the refs are still read.
+		expect(seeded.emptyAccounts).toEqual(['google-drive']);
+		expect(seeded.errors).toEqual([]);
+		expect(seeded.refsByService).toEqual({ 'google-sheets': { 'table:leads': 'sheet-1' } });
+	});
+});
+
 describe('fillDates', () => {
 	const now = Date.parse('2026-12-02T10:00:00.000Z');
 
@@ -77,5 +124,28 @@ describe('fillDates', () => {
 		expect(fillDates('{{datetime:-3h}}', now)).toBe('2026-12-02T07:00:00.000Z');
 		expect(fillDates('2026-07-10 {{D2}}', now)).toBe('2026-07-10 {{D2}}');
 		expect(fillDates('{{date:+2d|DD/MM}} {{datetime:+1h|HH:mm}}', now)).toBe('04/12 11:00');
+	});
+});
+
+describe('emptyAccountWorld', () => {
+	it('keeps the user and the time zone of the case, and no record', () => {
+		const world = {
+			world_version: 1,
+			timezone: 'Europe/Berlin',
+			persona: { ref: 'person:me', name: 'Mia Ops', email: 'mia@acme.test' },
+			people: [{ ref: 'person:jo', name: 'Jo Park' }],
+			entities: [{ ref: 'channel:general', kind: 'channel', name: 'general' }],
+		};
+
+		expect(emptyAccountWorld([undefined, world])).toEqual({
+			world_version: 1,
+			timezone: 'Europe/Berlin',
+			persona: world.persona,
+		});
+	});
+
+	it('gives nothing when the case has no user, so the seed uses its default one', () => {
+		expect(emptyAccountWorld([])).toBeUndefined();
+		expect(emptyAccountWorld([{ world_version: 1 }])).toBeUndefined();
 	});
 });

@@ -38,12 +38,37 @@ export interface SeededTenant {
 	refs: Record<string, string>;
 	refsByService: RefsByService;
 	errors: SeedError[];
+	/** Services on which the user has an account with no records. */
+	emptyAccounts: string[];
 }
 
 const PERSONA_WORLD = {
 	world_version: 1,
 	persona: { ref: 'person:me', name: 'Eval Owner', email: 'owner@acme.test' },
 };
+
+/** The user of the case with no records: the world of an account that the case says nothing about. */
+export function emptyAccountWorld(worlds: unknown[]): Record<string, unknown> | undefined {
+	const known = worlds.find((world) => isRecord(world) && isRecord(world.persona));
+	if (!isRecord(known)) return undefined;
+	return {
+		world_version: 1,
+		...(typeof known.timezone === 'string' ? { timezone: known.timezone } : {}),
+		persona: known.persona,
+	};
+}
+
+/**
+ * The other services of the same account: each one shares a host with a chosen service, as
+ * Google Sheets lists its spreadsheets through the Google Drive API. A model provider is
+ * never one, because the eval answers AI model calls.
+ */
+export function sameAccountServices(all: SimService[], chosen: SimService[]): SimService[] {
+	const hosts = new Set(chosen.flatMap((s) => s.hosts));
+	return all.filter(
+		(s) => !chosen.includes(s) && !s.modelProvider && s.hosts.some((host) => hosts.has(host)),
+	);
+}
 
 export const replaceWholeId = (text: string, from: string, to: string) =>
 	text.replace(wholeId(from, 'g'), to);
@@ -99,17 +124,20 @@ export async function seed(
 	services: SimService[],
 	worlds: Record<string, unknown>,
 	ids: CaseId[] = [],
+	/** The user gets an account with no records on each one that takes it. */
+	empty: SimService[] = [],
 ): Promise<SeededTenant> {
 	const seeded: SeededTenant = {
 		tenant: `ev-${newToken().slice(0, 12)}`,
 		refs: {},
 		refsByService: {},
 		errors: [],
+		emptyAccounts: [],
 	};
 	try {
 		await admin.createTenant(
 			seeded.tenant,
-			services.map((s) => s.slug),
+			[...services, ...empty].map((s) => s.slug),
 		);
 	} catch (error) {
 		seeded.errors.push({ message: getErrorMessage(error) });
@@ -145,6 +173,15 @@ export async function seed(
 		for (const id of owned) {
 			const native = id.owner === service.slug ? seeded.refs[id.ref] : undefined;
 			if (native !== undefined && bareId(native) !== id.text) known.set(id.text, bareId(native));
+		}
+	}
+	const emptyWorld = emptyAccountWorld(services.map((s) => worlds[s.slug])) ?? PERSONA_WORLD;
+	for (const service of empty) {
+		try {
+			await admin.seedWorld(seeded.tenant, service.slug, structuredClone(emptyWorld));
+			seeded.emptyAccounts.push(service.slug);
+		} catch {
+			// The service takes no empty account: the caller leaves its requests to the LLM mock.
 		}
 	}
 	if (seeded.errors.length === 0) {
