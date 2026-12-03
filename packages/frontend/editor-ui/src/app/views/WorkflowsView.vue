@@ -907,8 +907,13 @@ const fetchWorkflows = async () => {
 	const homeProjectFilter = filters.value.homeProject || undefined;
 	const parentFolder = (route.params?.folderId as string) || undefined;
 
+	// Unknown tag ids (e.g. from a stale query string before the tag store
+	// loads) must not become `null` in the serialized filter: the API rejects
+	// a tags array containing null with a 500.
 	const tags = filters.value.tags.length
-		? filters.value.tags.map((tagId) => tagsStore.tagsById[tagId]?.name)
+		? filters.value.tags
+				.map((tagId) => tagsStore.tagsById[tagId]?.name)
+				.filter((tagName): tagName is string => !!tagName)
 		: [];
 
 	const activeFilter =
@@ -1063,6 +1068,7 @@ const setPaginationAndSort = async (payload: SortingAndPaginationUpdates) => {
 };
 
 const onClickTag = async (tagId: string) => {
+	if (!tagId) return;
 	if (!filters.value.tags.includes(tagId)) {
 		filters.value.tags.push(tagId);
 		currentPage.value = 1;
