@@ -5,9 +5,10 @@ import { waitFor } from '@testing-library/vue';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { useProjectPolicyStore } from './project-policy.store';
+import { blockedByInstance } from '../__tests__/mocks';
 import { useProjectTypeAccess } from './useProjectTypeAccess';
 import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
-import type { InstancePolicy } from '../type-availability-policies.api';
+import type { InstancePolicy, ProjectPolicy } from '../type-availability-policies.api';
 import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
 
 const mocks = vi.hoisted(() => ({
@@ -34,11 +35,16 @@ const TELEGRAM = 'n8n-nodes-base.telegram';
 const NOTION = 'n8n-nodes-base.notion';
 const IN_USE = { uses: 3, workflows: 2, activeWorkflows: 1, projects: 1 };
 
-const policy = (version: number): InstancePolicy<'node'> => ({
+const policy = (
+	version: number,
+	rules: InstancePolicy<'node'>['rules'] = [],
+	warnings: ProjectPolicy<'node'>['warnings'] = [],
+): ProjectPolicy<'node'> => ({
 	scopeId: 'scope-1',
-	rules: [],
+	rules,
 	defaultAction: 'allow',
 	version,
+	warnings,
 });
 
 const type = (
@@ -119,6 +125,68 @@ describe('useProjectTypeAccess', () => {
 			const { types } = await setup();
 
 			expect(types.value[0]).toEqual(expect.objectContaining({ setBy: 'project', editable: true }));
+		});
+	});
+
+	describe('blockedAllow', () => {
+		const allow = (
+			id: string,
+			selector: InstancePolicy<'node'>['rules'][number]['selector'],
+		): InstancePolicy<'node'>['rules'][number] => ({ id, selector, action: 'allow' });
+
+		it('marks a locked row whose name rule cannot apply', async () => {
+			mocks.fetchProjectPolicy.mockResolvedValue(
+				policy(
+					1,
+					[allow('allow-telegram', { kind: 'name', value: TELEGRAM })],
+					[blockedByInstance('allow-telegram')],
+				),
+			);
+
+			const { types } = await setup();
+
+			expect(types.value).toEqual([
+				expect.objectContaining({ name: SLACK, blockedAllow: false }),
+				expect.objectContaining({ name: TELEGRAM, editable: false, blockedAllow: true }),
+			]);
+		});
+
+		it('does not mark a row that the instance does not lock', async () => {
+			mocks.fetchProjectPolicy.mockResolvedValue(
+				policy(
+					1,
+					[allow('allow-slack', { kind: 'name', value: SLACK })],
+					[blockedByInstance('allow-slack')],
+				),
+			);
+
+			const { types } = await setup();
+
+			expect(types.value[0]).toEqual(expect.objectContaining({ name: SLACK, blockedAllow: false }));
+		});
+
+		it('does not mark a locked row for a rule with no warning', async () => {
+			mocks.fetchProjectPolicy.mockResolvedValue(
+				policy(1, [allow('allow-telegram', { kind: 'name', value: TELEGRAM })]),
+			);
+
+			const { types } = await setup();
+
+			expect(types.value[1]).toEqual(expect.objectContaining({ blockedAllow: false }));
+		});
+
+		it('does not mark a row for a blocked package rule, because only the server resolves it', async () => {
+			mocks.fetchProjectPolicy.mockResolvedValue(
+				policy(
+					1,
+					[allow('allow-base', { kind: 'package', value: 'n8n-nodes-base' })],
+					[blockedByInstance('allow-base')],
+				),
+			);
+
+			const { types } = await setup();
+
+			expect(types.value.map((row) => row.blockedAllow)).toEqual([false, false]);
 		});
 	});
 

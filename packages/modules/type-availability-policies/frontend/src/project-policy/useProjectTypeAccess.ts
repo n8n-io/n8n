@@ -8,7 +8,7 @@ import { isLockedByInstance, setByOf } from './typeAccessSetBy';
 import { usePolicyAccess } from '../policy-access/usePolicyAccess';
 import type { RestrictedTypeKind, TypeAccessSetBy } from '../type-availability-policies.constants';
 
-type ProjectTypeAccessRow = TypeAccessRow & { setBy: TypeAccessSetBy };
+type ProjectTypeAccessRow = TypeAccessRow & { setBy: TypeAccessSetBy; blockedAllow: boolean };
 
 // A project can only restrict more than the instance.
 const PROJECT_ACTIONS: readonly PolicyAction[] = ['allow', 'deny'];
@@ -30,16 +30,29 @@ export function useProjectTypeAccess(kind: RestrictedTypeKind) {
 				await setAccessMany(kind, names, access === 'allow' ? 'inherit' : 'deny'),
 		});
 
+	// The server warns about a rule only when it is the first match of at least one type, so a
+	// warned `name` rule is the rule of that type. Other selectors would need the evaluator here.
+	const blockedAllowTypeNames = computed(() => {
+		const ruleIds = new Set(store.blockedAllowRuleIds[kind]);
+		return new Set(
+			(store.policies[kind]?.rules ?? []).flatMap(({ id, action, selector }) =>
+				ruleIds.has(id) && action === 'allow' && selector.kind === 'name' ? [selector.value] : [],
+			),
+		);
+	});
+
 	const types = computed<ProjectTypeAccessRow[]>(() =>
 		Array.from(store.typeAccess[kind]?.types.values() ?? [], (type) => {
 			const pick = pending.get(type.name);
+			const locked = isLockedByInstance(type);
 			return {
 				name: type.name,
 				access: pick?.access ?? type.access,
 				matchedRuleId: type.matchedRuleId,
-				editable: !isLockedByInstance(type),
+				editable: !locked,
 				checking: isChecking(type.name),
 				setBy: setByOf(type, pick?.access),
+				blockedAllow: locked && blockedAllowTypeNames.value.has(type.name),
 			};
 		}),
 	);
