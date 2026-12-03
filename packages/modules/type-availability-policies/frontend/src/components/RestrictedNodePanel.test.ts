@@ -78,7 +78,7 @@ describe('RestrictedNodePanel', () => {
 		expect(track).toHaveBeenCalledTimes(1);
 		expect(track).toHaveBeenCalledWith(
 			TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_CLICKED_REPLACE_RESTRICTED_NODE,
-			{ scope: 'project' },
+			{ scope: 'project', source: 'ndv' },
 		);
 	});
 

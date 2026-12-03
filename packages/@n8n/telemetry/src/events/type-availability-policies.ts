@@ -253,9 +253,13 @@ export const TYPE_AVAILABILITY_POLICIES_TELEMETRY = defineTelemetryEvents({
 	USER_CLICKED_REPLACE_RESTRICTED_NODE: {
 		name: 'User clicked replace restricted node',
 		description:
-			'The user chose to replace a restricted node from its node details view, instead of asking an admin for access.',
+			'The user chose to replace a restricted node instead of asking an admin for access.',
 		properties: z.object({
 			scope: restrictionScope,
+			source: z
+				.enum(RESTRICTED_TYPE_SURFACES)
+				.extract(['ndv', 'setup_panel'])
+				.describe('Where the user clicked "Replace node"'),
 		}),
 	},
 	USER_CHANGED_WILL_NOT_EXECUTE_FILTER: {
@@ -265,7 +269,9 @@ export const TYPE_AVAILABILITY_POLICIES_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			selected_causes: z
 				.array(z.enum(WORKFLOW_EXECUTION_BLOCK_CAUSES))
-				.describe('The causes the filter selects after the change. Empty when the user cleared it'),
+				.describe(
+					'The causes the filter selects after the change. Empty when the user cleared it, from the filter or from the callout above the list',
+				),
 		}),
 	},
 });

@@ -37,6 +37,7 @@ const description = computed(() =>
 function replaceNode() {
 	telemetry.track(TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_CLICKED_REPLACE_RESTRICTED_NODE, {
 		scope: restriction?.scope ?? null,
+		source: 'ndv',
 	});
 	emit('replaceNode');
 }
