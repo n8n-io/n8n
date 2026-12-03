@@ -134,6 +134,10 @@ import {
 import { assistantAnsweredQuestionsExtension } from './assistantAnsweredQuestions';
 import { assistantAutoApprovalExtension } from './assistantAutoApproval';
 import { assistantConfirmationExtension } from './assistantConfirmation';
+import {
+	ASSISTANT_AGENT_HOST_SEND,
+	assistantAgentSuggestionExtension,
+} from './assistantAgentSuggestion';
 import { assistantHostEventExtensions } from './assistantHostEvents';
 import { assistantCodeToolResultExtension } from './assistantCodeToolResults';
 import {
@@ -581,7 +585,17 @@ useBuiltWorkflowViewedTelemetry({
 	runtime: 'agents',
 });
 
+// A card that answers for the user, such as "handle it here", sends through the chat like a host send.
+provide(ASSISTANT_AGENT_HOST_SEND, (prefill) => {
+	messageTelemetry.expectHostSend({
+		text: prefill.text,
+		authorship: resolveAuthorship(prefill.text, prefill),
+	});
+	panel.value?.sendMessageFromOutside(prefill.text);
+});
+
 const interactionExtensions = [
+	assistantAgentSuggestionExtension,
 	assistantConfirmationExtension,
 	assistantAnsweredQuestionsExtension,
 	assistantAutoApprovalExtension,

@@ -795,6 +795,14 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			preview_thread_id: z.string(),
 		}),
 	},
+	ASSISTANT_SUGGESTED_AGENT_HANDOVER: {
+		name: 'Assistant suggested agent handover',
+		description:
+			'The n8n Assistant showed the card that suggests sending the message to one of the agents of the user. Once per card in a browser session.',
+		properties: z.object({
+			agent_id: z.string(),
+		}),
+	},
 	USER_RESPONDED_TO_ASSISTANT_AGENT_SUGGESTION: {
 		name: 'User responded to Assistant agent suggestion',
 		description:

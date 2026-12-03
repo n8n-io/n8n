@@ -910,6 +910,7 @@ describe('AssistantAgentThreadView', () => {
 			channel: 'system',
 		});
 		expect(panelProps.current['interaction-extensions']).toEqual([
+			expect.objectContaining({ key: 'assistant_agent_suggestion' }),
 			expect.objectContaining({ key: 'assistant_confirmation' }),
 			expect.objectContaining({ key: 'assistant_answered_questions' }),
 			expect.objectContaining({ key: 'assistant_auto_approval' }),

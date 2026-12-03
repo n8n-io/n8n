@@ -233,7 +233,16 @@ describe('AgentContextService', () => {
 		const { service, agentsService } = makeService();
 		agentsService.findByProjectId.mockResolvedValue([
 			agent,
-			{ ...agent, id: 'agent-2', name: 'Research Agent', activeVersionId: null },
+			{
+				...agent,
+				id: 'agent-2',
+				name: 'Research Agent',
+				activeVersionId: null,
+				schema: {
+					...agent.schema,
+					description: 'Finds sources for a topic',
+				} as typeof agent.schema,
+			},
 			{ ...agent, id: 'agent-3', name: 'Archived Agent', isArchived: true },
 		]);
 
@@ -251,6 +260,7 @@ describe('AgentContextService', () => {
 				{
 					agentId: 'agent-2',
 					name: 'Research Agent',
+					description: 'Finds sources for a topic',
 					published: false,
 					updatedAt: '2026-09-17T10:00:00.000Z',
 				},

@@ -66,6 +66,7 @@ import { MODAL_CONFIRM } from '@/app/constants';
 import { AGENT_EXTERNAL_UPDATE_NOTICE_DURATION, TIME } from '@/app/constants/durations';
 import { copyAgentConfig } from '../utils/agentSectionEditor.utils';
 import { buildAgentTestHref } from '../utils/agentTestUrl';
+import { consumeAgentPreviewHandoff } from '../utils/agentPreviewHandoff';
 import {
 	getAgent,
 	createAgent,
@@ -3235,6 +3236,12 @@ async function initialize({ preserveState = false }: { preserveState?: boolean }
 				persistedPreviewOpen.value = true;
 			}
 			if (isPreviewActive.value) bindPreviewSession();
+		}
+
+		// A message the n8n Assistant handed to this agent: it goes out in the preview chat.
+		if (!isArtifactMode.value) {
+			const handedOver = consumeAgentPreviewHandoff(projectId.value, agentId.value);
+			if (handedOver) taskPreviewPrompt.value = handedOver;
 		}
 
 		if (!isArtifactMode.value && (route.query.prompt || route.query.expandBuildChat)) {

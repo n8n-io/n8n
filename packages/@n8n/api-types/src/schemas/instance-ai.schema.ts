@@ -2178,6 +2178,8 @@ export type InstanceAiThreadSourcePersisted =
  *   mid-thread rather than as a first message
  * - `handoff_agent_change_request` — agent builder hand-off: a fix request or a
  *   change request, dropped into the composer
+ * - `handoff_agent_suggestion_declined` — the user answered the Assistant's
+ *   "send this to your Agent?" suggestion with "handle it here"; sent mid-thread
  * - `handoff_migration_report`: fix one migration report finding, from the
  *   finding row or after an automated migration left work behind
  * - `template_adjustment` — "start from this template and help me adapt it",
@@ -2202,6 +2204,7 @@ export const INSTANCE_AI_PREFILL_TYPES = [
 	'handoff_fix_with_ai',
 	'handoff_setup_panel_execute',
 	'handoff_agent_change_request',
+	'handoff_agent_suggestion_declined',
 	'handoff_migration_report',
 	'template_adjustment',
 	'template_example',

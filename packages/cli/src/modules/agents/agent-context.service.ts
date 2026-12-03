@@ -219,6 +219,10 @@ export class AgentContextService {
 					.map((agent) => ({
 						agentId: agent.id,
 						name: agent.name,
+						// What the Agent is for, so the caller can match a message to it.
+						...(agent.schema?.description
+							? { description: agent.schema.description.slice(0, 300) }
+							: {}),
 						published: agent.activeVersionId !== null,
 						updatedAt: agent.updatedAt.toISOString(),
 					})),

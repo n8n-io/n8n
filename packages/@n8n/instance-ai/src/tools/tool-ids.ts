@@ -67,6 +67,7 @@ export const DOMAIN_TOOL_IDS = {
 	SHARE_FILES: 'share-files',
 	VIEW_FILE: 'view-file',
 	AGENT_CONTEXT: 'agent-context',
+	SUGGEST_AGENT_HANDOFF: 'suggest-agent-handoff',
 	ARCHIVE_AGENT: 'archive_agent',
 	MCP_SERVERS: 'mcp-servers',
 	// Builds the custom MCP servers of a project. `mcp-servers` connects third-party servers.
@@ -148,6 +149,9 @@ export const ALWAYS_LOADED_TOOL_NAMES = new Set<string>([
 	DOMAIN_TOOL_IDS.N8N_DOCS,
 	// Agent research, session diagnosis, and every Agent build read through this tool.
 	DOMAIN_TOOL_IDS.AGENT_CONTEXT,
+	// The editor shows a card for this call, and it matches the tool by its own name, so it
+	// stays out of the `call_tool` catalog.
+	DOMAIN_TOOL_IDS.SUGGEST_AGENT_HANDOFF,
 	// Deferring this one defeats its purpose: it exists for the case where
 	// nothing is connected, which is exactly when `find_tools` has no MCP tool
 	// to surface and the agent concludes the integration is unavailable.

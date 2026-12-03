@@ -91,6 +91,9 @@ const loadArchiveAgentTool = lazyMod(
 const loadAgentContextTool = lazyMod(
 	() => require('./agent-context.tool') as typeof import('./agent-context.tool'),
 );
+const loadSuggestAgentHandoffTool = lazyMod(
+	() => require('./suggest-agent-handoff.tool') as typeof import('./suggest-agent-handoff.tool'),
+);
 const loadSelectAgentTool = lazyMod(
 	() =>
 		require('./orchestration/select-agent.tool') as typeof import('./orchestration/select-agent.tool'),
@@ -271,6 +274,18 @@ function getOrchestratorDomainToolFactories(
 					reader: context.agentContextService!,
 					resolveDefaultAgentId: async () => (await resolveAgentBuilderTarget(context))?.agentId,
 					logger: context.logger,
+				}),
+		]);
+	}
+
+	// Orchestrator only. It reads the Agents through the same reader as `agent-context`, so it
+	// is there on the same condition, and not for a read-only branch, which does no work for the user.
+	if (context.agentContextService && !context.branchReadOnly) {
+		tools.push([
+			DOMAIN_TOOL_IDS.SUGGEST_AGENT_HANDOFF,
+			() =>
+				loadSuggestAgentHandoffTool().createSuggestAgentHandoffTool({
+					reader: context.agentContextService!,
 				}),
 		]);
 	}

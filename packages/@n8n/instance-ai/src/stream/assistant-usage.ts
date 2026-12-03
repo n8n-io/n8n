@@ -98,6 +98,8 @@ const TOOL_TIERS: Readonly<Record<BuiltInToolName, AssistantUsageTier | ActionTi
 	// Context, attached files and the sandbox
 	'conversation-history': 'none',
 	'agent-context': 'none',
+	// Only offers the card: the message runs on the Agent, not here.
+	'suggest-agent-handoff': 'none',
 	'mcp-servers': 'none',
 	'parse-file': 'none',
 	'list-files': 'none',
