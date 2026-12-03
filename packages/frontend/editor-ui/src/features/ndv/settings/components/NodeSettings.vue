@@ -280,6 +280,10 @@ const newParameterPaths = computed(() => {
 	if (!isVersionPickerEnabled.value || !versionChange.value || !node.value || !nodeType.value) {
 		return new Set<string>();
 	}
+	// Assumes an upgrade: `fromVersion` is always passed as the older description. This holds
+	// because NodeVersionPicker disables every version below the current one. If that rule is
+	// loosened, order the two versions here, or a downgrade tags the parameters that only the
+	// older version has.
 	const { fromVersion } = versionChange.value;
 	const oldType = nodeTypesStore.getNodeType(node.value.type, fromVersion);
 	if (!oldType) return new Set<string>();
