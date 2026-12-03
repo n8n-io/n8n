@@ -477,7 +477,9 @@ export class McpService {
 	 * is neither listed nor callable.
 	 *
 	 * `featureFlags` is the caller's per-request resolution (see
-	 * `resolveFeatureFlags`); this method trusts it and never queries PostHog.
+	 * `resolveFeatureFlags`). This method trusts it for per-user flags and
+	 * reads the instance-level custom MCP servers PostHog flag directly through
+	 * `areCustomMcpServerToolsAvailable`.
 	 *
 	 * The rest of `auth` labels tool-call events: how the request authenticated
 	 * and, for OAuth, which registered client it authenticated as, so usage can
