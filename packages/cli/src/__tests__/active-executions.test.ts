@@ -238,6 +238,43 @@ describe('ActiveExecutions', () => {
 		expect(executionPersistence.create.mock.calls[0][2]?.projectId).toBe(expected);
 	});
 
+	test('Should store the user who starts a manual execution', async () => {
+		await activeExecutions.add(executionData);
+
+		expect(executionPersistence.create.mock.calls[0][0]).toMatchObject({
+			startedByAgentId: null,
+			startedByUserId: executionData.userId,
+		});
+	});
+
+	test('Should store no user for an execution that is not manual', async () => {
+		await activeExecutions.add({ ...executionData, executionMode: 'trigger' });
+
+		expect(executionPersistence.create.mock.calls[0][0].startedByUserId).toBeNull();
+	});
+
+	test('Should store the agent whose workflow tool starts an execution', async () => {
+		const runData = createEmptyRunExecutionData();
+		runData.parentAgentRun = {
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			threadId: 'thread-1',
+			runId: 'run-1',
+			toolCallId: 'tool-call-1',
+		};
+
+		await activeExecutions.add({
+			...executionData,
+			executionMode: 'integrated',
+			executionData: runData,
+		});
+
+		expect(executionPersistence.create.mock.calls[0][0]).toMatchObject({
+			startedByAgentId: 'agent-1',
+			startedByUserId: null,
+		});
+	});
+
 	test('Should record the starter of a new execution', async () => {
 		await activeExecutions.add(executionData);
 

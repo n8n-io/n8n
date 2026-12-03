@@ -1,6 +1,11 @@
+import type { ExecutionRunBy } from '@n8n/api-types';
 import type { ExecutionSummaries, User } from '@n8n/db';
+import { PersonRepository } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import type { Scope } from '@n8n/permissions';
+import type { ExecutionSummary } from 'n8n-workflow';
+
+import { AgentRunAttributionService } from '@/modules/agents/agent-run-attribution.service';
 
 import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
 import { RoleService, WorkflowSharingService } from '@n8n/backend-services';
@@ -30,6 +35,8 @@ export class ExecutionListService {
 		private readonly dataPlane: EngineDataPlaneProxyService,
 		private readonly workflowSharingService: WorkflowSharingService,
 		private readonly roleService: RoleService,
+		private readonly agentRunAttribution: AgentRunAttributionService,
+		private readonly personRepository: PersonRepository,
 	) {}
 
 	/** Lists executions for the executions page. */
@@ -86,6 +93,42 @@ export class ExecutionListService {
 
 		for (const s of summaries) {
 			s.scopes = scopes[s.workflowId] ?? [];
+		}
+	}
+
+	/**
+	 * Assigns who started each listed execution, in place, and removes the raw IDs.
+	 * An agent wins over a user. Resolves each page with one query for each kind.
+	 */
+	async addRunBy(user: User, summaries: Array<ExecutionSummary & { runBy?: ExecutionRunBy }>) {
+		const agentIds = summaries.flatMap((s) => (s.startedByAgentId ? [s.startedByAgentId] : []));
+		const userIds = summaries.flatMap((s) =>
+			!s.startedByAgentId && s.startedByUserId ? [s.startedByUserId] : [],
+		);
+
+		const [agents, people] = await Promise.all([
+			agentIds.length > 0
+				? this.agentRunAttribution.resolveMany(user, agentIds)
+				: new Map<string, never>(),
+			this.personRepository.getNamesByIds([...new Set(userIds)]),
+		]);
+		const peopleById = new Map(people.map((person) => [person.id, person]));
+
+		for (const s of summaries) {
+			const agent = s.startedByAgentId ? agents.get(s.startedByAgentId) : undefined;
+			const person = s.startedByUserId ? peopleById.get(s.startedByUserId) : undefined;
+			if (agent) {
+				s.runBy = { kind: 'agent', agent };
+			} else if (person) {
+				s.runBy = {
+					kind: 'user',
+					userId: person.id,
+					firstName: person.firstName ?? null,
+					lastName: person.lastName ?? null,
+				};
+			}
+			delete s.startedByAgentId;
+			delete s.startedByUserId;
 		}
 	}
 

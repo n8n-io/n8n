@@ -8,7 +8,7 @@ import type {
 } from 'n8n-workflow';
 import type { IWorkflowDb } from '@/Interface';
 import type { Scope } from '@n8n/permissions';
-import type { ExecutionAgentRun, ExecutionListPagination } from '@n8n/api-types';
+import type { ExecutionAgentRun, ExecutionListPagination, ExecutionRunBy } from '@n8n/api-types';
 
 export type ExecutionFilterMetadata = {
 	key: string;
@@ -90,7 +90,11 @@ export interface IExecutionResponse extends IExecutionBase {
 	dataTooLargeToDisplay?: boolean;
 }
 
-export type ExecutionSummaryWithScopes = ExecutionSummary & { scopes: Scope[] };
+export type ExecutionSummaryWithScopes = ExecutionSummary & {
+	scopes: Scope[];
+	/** Who started the execution. Absent when n8n does not know. */
+	runBy?: ExecutionRunBy;
+};
 
 export interface IExecutionsListResponse extends ExecutionListPagination {
 	count: number;

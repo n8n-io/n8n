@@ -109,6 +109,9 @@ export class ActiveExecutions {
 					retryOf: executionData.retryOf ?? undefined,
 					tracingContext: executionData.tracingContext ?? null,
 					deduplicationKey: executionData.deduplicationKey,
+					startedByAgentId: executionData.executionData?.parentAgentRun?.agentId ?? null,
+					// Only a manual run acts as the user who started it.
+					startedByUserId: mode === 'manual' ? (executionData.userId ?? null) : null,
 				};
 
 				const workflowId = executionData.workflowData.id;

@@ -1,7 +1,10 @@
-import type { ExecutionSummaries, User } from '@n8n/db';
+import type { ExecutionRunBy } from '@n8n/api-types';
+import type { ExecutionSummaries, PersonRepository, User } from '@n8n/db';
 import { Container } from '@n8n/di';
+import type { ExecutionSummary } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
+import type { AgentRunAttributionService } from '@/modules/agents/agent-run-attribution.service';
 import type { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
 import type { RoleService, WorkflowSharingService } from '@n8n/backend-services';
 
@@ -16,11 +19,15 @@ describe('ExecutionListService', () => {
 	const dataPlane = mock<EngineDataPlaneProxyService>();
 	const workflowSharingService = mock<WorkflowSharingService>();
 	const roleService = mock<RoleService>();
+	const agentRunAttribution = mock<AgentRunAttributionService>();
+	const personRepository = mock<PersonRepository>();
 	const service = new ExecutionListService(
 		v1Service,
 		dataPlane,
 		workflowSharingService,
 		roleService,
+		agentRunAttribution,
+		personRepository,
 	);
 
 	const query = (
@@ -213,6 +220,58 @@ describe('ExecutionListService', () => {
 				['workflow:read', 'workflow:execute'],
 				[],
 			]);
+		});
+	});
+
+	describe('addRunBy', () => {
+		const user = mock<User>({ id: 'viewer' });
+		const summary = (
+			fields: Pick<ExecutionSummary, 'startedByAgentId' | 'startedByUserId'>,
+		): ExecutionSummary & { runBy?: ExecutionRunBy } => ({
+			id: '1',
+			mode: 'manual',
+			createdAt: new Date(),
+			startedAt: null,
+			workflowId: 'wf-1',
+			status: 'success',
+			...fields,
+		});
+
+		it('names the agent, or the user when no agent started the execution', async () => {
+			agentRunAttribution.resolveMany.mockResolvedValue(
+				new Map([['agent-1', { status: 'deleted' as const }]]),
+			);
+			personRepository.getNamesByIds.mockResolvedValue([
+				{ id: 'user-1', firstName: 'Ada', lastName: 'Lovelace' },
+			]);
+			const byAgent = summary({ startedByAgentId: 'agent-1', startedByUserId: 'user-1' });
+			const byUser = summary({ startedByAgentId: null, startedByUserId: 'user-1' });
+			const byNoOne = summary({ startedByAgentId: null, startedByUserId: null });
+
+			await service.addRunBy(user, [byAgent, byUser, byNoOne]);
+
+			expect(agentRunAttribution.resolveMany).toHaveBeenCalledWith(user, ['agent-1']);
+			expect(personRepository.getNamesByIds).toHaveBeenCalledWith(['user-1']);
+			expect(byAgent.runBy).toEqual({ kind: 'agent', agent: { status: 'deleted' } });
+			expect(byUser.runBy).toEqual({
+				kind: 'user',
+				userId: 'user-1',
+				firstName: 'Ada',
+				lastName: 'Lovelace',
+			});
+			expect(byNoOne.runBy).toBeUndefined();
+		});
+
+		it('removes the raw IDs from the response', async () => {
+			personRepository.getNamesByIds.mockResolvedValue([]);
+			const deletedUser = summary({ startedByAgentId: null, startedByUserId: 'gone' });
+
+			await service.addRunBy(user, [deletedUser]);
+
+			expect(agentRunAttribution.resolveMany).not.toHaveBeenCalled();
+			expect(deletedUser.runBy).toBeUndefined();
+			expect(deletedUser).not.toHaveProperty('startedByAgentId');
+			expect(deletedUser).not.toHaveProperty('startedByUserId');
 		});
 	});
 });

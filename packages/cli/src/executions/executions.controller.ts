@@ -48,10 +48,13 @@ export class ExecutionsController {
 			this.executionListService.listExecutionsForUI(query, cursor),
 			this.executionService.getConcurrentExecutionsCount(),
 		]);
-		await this.executionListService.addScopes(
-			req.user,
-			executions.results as ExecutionSummaries.ExecutionSummaryWithScopes[],
-		);
+		await Promise.all([
+			this.executionListService.addScopes(
+				req.user,
+				executions.results as ExecutionSummaries.ExecutionSummaryWithScopes[],
+			),
+			this.executionListService.addRunBy(req.user, executions.results),
+		]);
 		return {
 			...executions,
 			concurrentExecutionsCount,

@@ -1215,4 +1215,4 @@ export type {
 	AgentTestRunCommitResponse,
 } from './schemas/agent-safe-testing.schema';
 
-export type { ExecutionAgentRun } from './execution-agent-run';
+export type { ExecutionAgentRun, ExecutionRunBy } from './execution-agent-run';

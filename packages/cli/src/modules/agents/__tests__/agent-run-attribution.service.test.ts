@@ -53,4 +53,43 @@ describe('AgentRunAttributionService', () => {
 		});
 		expect(projectScopeService.hasScopes).not.toHaveBeenCalled();
 	});
+
+	describe('resolveMany', () => {
+		it('resolves each agent once and checks each project once', async () => {
+			agentRepository.findNamesAndProjectsByIds.mockResolvedValue([
+				{ id: 'agent-1', name: 'Support Agent', projectId: 'project-1' },
+				{ id: 'agent-2', name: 'Sales Agent', projectId: 'project-1' },
+			]);
+			projectScopeService.hasScopes.mockResolvedValue(true);
+
+			const result = await service.resolveMany(user, ['agent-1', 'agent-2', 'agent-1', 'gone']);
+
+			expect(agentRepository.findNamesAndProjectsByIds).toHaveBeenCalledWith([
+				'agent-1',
+				'agent-2',
+				'gone',
+			]);
+			expect(projectScopeService.hasScopes).toHaveBeenCalledTimes(1);
+			expect(result.get('agent-1')).toEqual({
+				status: 'found',
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				name: 'Support Agent',
+				canOpen: true,
+			});
+			expect(result.get('agent-2')).toMatchObject({ name: 'Sales Agent', canOpen: true });
+			expect(result.get('gone')).toEqual({ status: 'deleted' });
+		});
+
+		it('returns no open access for a project without agent:read', async () => {
+			agentRepository.findNamesAndProjectsByIds.mockResolvedValue([
+				{ id: 'agent-1', name: 'Support Agent', projectId: 'project-1' },
+			]);
+			projectScopeService.hasScopes.mockResolvedValue(false);
+
+			const result = await service.resolveMany(user, ['agent-1']);
+
+			expect(result.get('agent-1')).toMatchObject({ status: 'found', canOpen: false });
+		});
+	});
 });
