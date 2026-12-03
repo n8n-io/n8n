@@ -157,6 +157,7 @@ export class LogStreamingEventRelay extends EventRelay {
 			'credentials-deleted': (event) => this.credentialsDeleted(event),
 			'credentials-data-read': (event) => this.credentialsDataRead(event),
 			'credentials-list-data-read': (event) => this.credentialsListDataRead(event),
+			'credentials-exported': (event) => this.credentialsExported(event),
 			'credentials-user-disconnected': (event) => this.credentialsUserDisconnected(event),
 			'credentials-shared': (event) => this.credentialsShared(event),
 			'credentials-updated': (event) => this.credentialsUpdated(event),
@@ -1034,6 +1035,28 @@ export class LogStreamingEventRelay extends EventRelay {
 				chunk,
 				chunkCount,
 				publicApi: publicApi !== false,
+			},
+		});
+	}
+
+	@Redactable()
+	private credentialsExported({
+		user,
+		credentialType,
+		credentialId,
+		credentialName,
+		publicApi,
+		loginId,
+	}: RelayEventMap['credentials-exported']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.user.credentials.exported',
+			payload: {
+				...user,
+				credentialType,
+				credentialId,
+				credentialName,
+				publicApi: publicApi !== false,
+				...(loginId ? { loginId } : {}),
 			},
 		});
 	}

@@ -230,6 +230,10 @@ export {
 	CredentialTestPublicDto,
 	CredentialSchemaPublicDto,
 	credentialPublicSchema,
+	ecP256PublicJwkSchema,
+	ExportCredentialsPublicDto,
+	ExportCredentialsResponsePublicDto,
+	MAX_CREDENTIALS_PER_EXPORT,
 } from './credentials/credential-public.dto';
 export { ListCredentialsQueryDto } from './credentials/list-credentials-query.dto';
 export {

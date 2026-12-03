@@ -44,6 +44,7 @@ export const GLOBAL_OWNER_SCOPES: Scope[] = [
 	'credential:createEndUser',
 	'credential:manageInstance',
 	'credential:use',
+	'credential:export',
 	'credentialTypePolicy:manage',
 	'community:register',
 	'communityPackage:install',

@@ -54,6 +54,7 @@ describe('CredentialsPublicController', () => {
 			mock(), // enterpriseCredentialsService
 			mock(), // credentialsOverwrites
 			mock(), // workflowDependencyQueryService
+			mock(), // credentialsExportService
 		);
 	});
 

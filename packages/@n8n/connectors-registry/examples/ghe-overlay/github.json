@@ -1,0 +1,34 @@
+{
+	"slug": "github",
+	"version": "0.1.0",
+	"mode": "patch",
+	"title": "GitHub (Acme Enterprise)",
+	"baseUrl": "https://ghe.acme.internal/api/v3",
+	"allowedHosts": ["ghe.acme.internal"],
+	"mcp": null,
+	"removeActions": ["create_issue"],
+	"addActions": [
+		{
+			"name": "list_team_repos",
+			"group": "team",
+			"title": "List team repositories",
+			"description": "List the repositories that a team in the organization can access.",
+			"annotations": { "readOnlyHint": true },
+			"input": {
+				"type": "object",
+				"required": ["org", "team_slug"],
+				"properties": {
+					"org": { "type": "string", "description": "Organization name" },
+					"team_slug": { "type": "string", "description": "Team slug, for example platform-team" }
+				}
+			},
+			"request": {
+				"method": "GET",
+				"path": "/orgs/{{input.org}}/teams/{{input.team_slug}}/repos"
+			},
+			"output": {
+				"pick": ["name", "full_name", "private", "html_url"]
+			}
+		}
+	]
+}

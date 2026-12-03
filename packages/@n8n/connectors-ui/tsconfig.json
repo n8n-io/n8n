@@ -1,0 +1,19 @@
+{
+	"extends": "@n8n/typescript-config/tsconfig.frontend.json",
+	"compilerOptions": {
+		"noEmit": true,
+		"moduleResolution": "bundler",
+		"rootDirs": [".", "../../frontend/@n8n/design-system/src"],
+		"types": [
+			"vite/client",
+			"unplugin-icons/types/vue",
+			"../../frontend/@n8n/design-system/src/shims-modules.d.ts"
+		],
+		"paths": {
+			"@/*": ["./src/*"],
+			"@n8n/design-system": ["../../frontend/@n8n/design-system/src/index.ts"],
+			"@n8n/design-system/*": ["../../frontend/@n8n/design-system/src/*"]
+		}
+	},
+	"include": ["src/**/*.ts", "src/**/*.vue"]
+}

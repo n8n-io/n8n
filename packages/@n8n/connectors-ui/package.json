@@ -1,0 +1,45 @@
+{
+  "name": "@n8n/connectors-ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Frontend of n8n Connectors",
+  "files": [
+    "dist/**/*"
+  ],
+  "scripts": {
+    "clean": "rimraf dist .turbo",
+    "dev": "vite",
+    "build": "vite build",
+    "build:unchecked": "vite build",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc --noEmit",
+    "lint": "oxlint src --quiet && vize lint -c vize-lint.config.mjs \"src/**/*.vue\"",
+    "lint:fix": "oxlint src --fix && vize lint -c vize-lint.config.mjs \"src/**/*.vue\"",
+    "lint:styles": "stylelint \"src/**/*.{css,vue}\"",
+    "lint:styles:fix": "stylelint \"src/**/*.{css,vue}\" --fix",
+    "format": "biome format --write src && prettier --write src/ --ignore-path ../../../.prettierignore",
+    "format:check": "biome ci src && prettier --check src/ --ignore-path ../../../.prettierignore"
+  },
+  "dependencies": {
+    "@n8n/design-system": "workspace:*",
+    "vue": "catalog:frontend",
+    "vue-router": "catalog:frontend"
+  },
+  "devDependencies": {
+    "@n8n/connectors-manifest": "workspace:*",
+    "@n8n/oxlint-config": "workspace:*",
+    "@n8n/stylelint-config": "workspace:*",
+    "@n8n/typescript-config": "workspace:*",
+    "@vitejs/plugin-vue": "catalog:frontend",
+    "oxlint": "catalog:",
+    "oxlint-tsgolint": "catalog:",
+    "stylelint": "catalog:",
+    "typescript": "catalog:",
+    "unplugin-icons": "catalog:frontend",
+    "vite": "catalog:",
+    "vize": "catalog:",
+    "vue-tsc": "catalog:frontend"
+  },
+  "license": "LicenseRef-n8n-sustainable-use"
+}

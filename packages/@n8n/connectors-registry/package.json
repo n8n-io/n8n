@@ -1,0 +1,22 @@
+{
+  "name": "@n8n/connectors-registry",
+  "version": "0.1.0",
+  "description": "The default n8n Connectors registry, built as static files",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "dist/**/*"
+  ],
+  "scripts": {
+    "clean": "rimraf dist .turbo",
+    "build": "node scripts/build.mjs",
+    "build:unchecked": "node scripts/build.mjs",
+    "serve:overlay": "node scripts/serve.mjs dist/ghe-overlay 5690"
+  },
+  "dependencies": {
+    "@n8n/connectors-manifest": "workspace:*"
+  },
+  "license": "LicenseRef-n8n-sustainable-use"
+}

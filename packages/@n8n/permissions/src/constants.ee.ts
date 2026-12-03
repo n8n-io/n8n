@@ -38,6 +38,7 @@ export const RESOURCES = {
 		'createEndUser',
 		'manageInstance',
 		'use',
+		'export',
 		...DEFAULT_OPERATIONS,
 	] as const,
 	credentialTypePolicy: ['manage'] as const,
@@ -169,7 +170,7 @@ export const API_KEY_RESOURCES = {
 	execution: ['delete', 'read', 'retry', 'list', 'stop'] as const,
 	executionLimit: ['read', 'update'] as const,
 	testRun: ['read', 'list', 'create', 'cancel'] as const,
-	credential: ['create', 'read', 'update', 'move', 'delete', 'list'] as const,
+	credential: ['create', 'read', 'update', 'move', 'delete', 'list', 'export'] as const,
 	eventBusDestination: ['test', 'create', 'read', 'update', 'delete', 'list'] as const,
 	sourceControl: ['pull', 'push', 'read'] as const,
 	promotions: [

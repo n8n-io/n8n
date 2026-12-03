@@ -161,3 +161,58 @@ export class CredentialSchemaPublicDto extends Z.class(
 	},
 	{ strict: true },
 ) {}
+
+export const MAX_CREDENTIALS_PER_EXPORT = 100;
+
+export const ecP256PublicJwkSchema = z
+	.object({
+		kty: z.literal('EC'),
+		crv: z.literal('P-256'),
+		x: z.string().min(1),
+		y: z.string().min(1),
+		kid: z.string().optional(),
+		alg: z.string().optional(),
+		use: z.string().optional(),
+		ext: z.boolean().optional(),
+		key_ops: z.array(z.string()).optional(),
+	})
+	.strict()
+	.openapi({
+		description:
+			'An EC P-256 public key in JWK format. Private key members such as "d" are not accepted.',
+		example: {
+			kty: 'EC',
+			crv: 'P-256',
+			x: 'f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU',
+			y: 'x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0',
+		},
+	});
+
+export class ExportCredentialsPublicDto extends Z.class(
+	{
+		ids: z
+			.array(z.string().min(1))
+			.min(1)
+			.max(MAX_CREDENTIALS_PER_EXPORT)
+			.openapi({
+				description: `IDs of the credentials to export, from 1 to ${MAX_CREDENTIALS_PER_EXPORT}.`,
+				example: ['R2DjclaysHbqn778'],
+			}),
+		recipientPublicKey: ecP256PublicJwkSchema,
+	},
+	{ strict: true },
+) {}
+
+export class ExportCredentialsResponsePublicDto extends Z.class({
+	data: z.array(
+		z.object({
+			id: z.string(),
+			name: z.string(),
+			type: z.string(),
+			jwe: z.string().openapi({
+				description:
+					'The credential data as JSON, encrypted to the recipient key. A JWE in compact serialization with alg ECDH-ES+A256KW and enc A256GCM.',
+			}),
+		}),
+	),
+}) {}

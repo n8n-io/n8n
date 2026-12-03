@@ -103,6 +103,7 @@ export const OWNER_API_KEY_SCOPES: ApiKeyScope[] = [
 	'credential:move',
 	'credential:delete',
 	'credential:list',
+	'credential:export',
 	'dataTable:create',
 	'dataTable:read',
 	'dataTable:update',

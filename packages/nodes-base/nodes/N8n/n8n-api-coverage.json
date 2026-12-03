@@ -139,6 +139,9 @@
 		"GET /credentials/{credentialId}/dependencies": {
 			"status": "gap"
 		},
+		"POST /credentials/export": {
+			"status": "gap"
+		},
 		"GET /community-packages": {
 			"status": "gap"
 		},

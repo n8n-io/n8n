@@ -1,0 +1,17 @@
+html,
+body,
+#app {
+	height: 100%;
+}
+
+body {
+	margin: 0;
+	font-family: var(--font-family);
+	color: var(--text-color);
+	background-color: var(--background--subtle);
+}
+
+code {
+	font-family: var(--font-family--monospace);
+	font-size: var(--font-size--xs);
+}

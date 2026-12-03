@@ -208,6 +208,11 @@ export const scopeInformation: Partial<Record<Scope, ScopeInformation>> = {
 		description:
 			"Allows creating, deleting, and changing the type of end-user credentials, which resolve to each user's own connection.",
 	},
+	'credential:export': {
+		displayName: 'Export Credential Data',
+		description:
+			'Allows exporting the decrypted data of credentials, encrypted to a public key that the caller provides.',
+	},
 	'credential:use': {
 		displayName: 'Use Credential',
 		description:

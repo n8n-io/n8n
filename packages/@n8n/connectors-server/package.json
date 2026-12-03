@@ -1,0 +1,52 @@
+{
+  "name": "@n8n/connectors-server",
+  "version": "0.1.0",
+  "description": "n8n Connectors server: registries, connections, toolsets and the MCP endpoint",
+  "bin": {
+    "n8n-connectors": "bin/n8n-connectors.js"
+  },
+  "scripts": {
+    "clean": "rimraf dist .turbo",
+    "dev": "tsc -p tsconfig.build.json --watch",
+    "start": "node bin/n8n-connectors.js",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json",
+    "build:unchecked": "tsc -p tsconfig.build.json --noCheck",
+    "format": "biome format --write .",
+    "format:check": "biome ci .",
+    "lint": "oxlint --quiet",
+    "lint:fix": "oxlint --fix",
+    "test": "vitest run",
+    "test:unit": "vitest run",
+    "test:dev": "vitest --silent=false"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "bin/**/*",
+    "dist/**/*"
+  ],
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "catalog:",
+    "@n8n/connectors-manifest": "workspace:*",
+    "@n8n/connectors-registry": "workspace:*",
+    "@n8n/utils": "workspace:*",
+    "cookie-parser": "catalog:",
+    "express": "catalog:",
+    "jose": "^6.2.9",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@n8n/oxlint-config": "workspace:*",
+    "@n8n/typescript-config": "workspace:*",
+    "@n8n/vitest-config": "workspace:*",
+    "@types/cookie-parser": "catalog:",
+    "@types/express": "catalog:",
+    "@types/node": "catalog:",
+    "oxlint": "catalog:",
+    "oxlint-tsgolint": "catalog:",
+    "typescript": "catalog:typescript",
+    "vitest": "catalog:"
+  },
+  "license": "LicenseRef-n8n-sustainable-use"
+}

@@ -1,0 +1,299 @@
+{
+	"slug": "github",
+	"version": "0.1.0",
+	"title": "GitHub",
+	"description": "Read and manage issues, pull requests and code on GitHub.",
+	"icon": "github.svg",
+	"baseUrl": "https://api.github.com",
+	"headers": {
+		"Accept": "application/vnd.github+json",
+		"X-GitHub-Api-Version": "2022-11-28"
+	},
+	"allowedHosts": ["api.github.com", "api.githubcopilot.com"],
+	"auth": [
+		{
+			"id": "pat",
+			"type": "apiKey",
+			"title": "Personal access token",
+			"description": "Create a token in GitHub under Settings > Developer settings > Personal access tokens.",
+			"fields": [
+				{
+					"name": "token",
+					"title": "Access token",
+					"secret": true,
+					"required": true
+				},
+				{
+					"name": "baseUrl",
+					"title": "API URL",
+					"description": "Change this only for GitHub Enterprise Server, for example https://github.example.com/api/v3.",
+					"default": "https://api.github.com",
+					"overrides": "baseUrl"
+				}
+			],
+			"inject": {
+				"headers": {
+					"Authorization": "Bearer {{auth.token}}"
+				}
+			},
+			"test": { "method": "GET", "path": "/user" }
+		}
+	],
+	"actions": [
+		{
+			"name": "list_issues",
+			"group": "issue",
+			"title": "List issues",
+			"description": "List issues in a repository, newest first. Use it to answer questions about open bugs, tasks or feature requests. GitHub also returns pull requests here: an item with a pull_request field is a pull request.",
+			"annotations": { "readOnlyHint": true },
+			"input": {
+				"type": "object",
+				"required": ["owner", "repo"],
+				"properties": {
+					"owner": {
+						"type": "string",
+						"description": "Repository owner: a user or an organization, for example n8n-io"
+					},
+					"repo": { "type": "string", "description": "Repository name, for example n8n" },
+					"state": {
+						"type": "string",
+						"enum": ["open", "closed", "all"],
+						"default": "open",
+						"description": "Issue state to return"
+					},
+					"labels": {
+						"type": "string",
+						"description": "Comma-separated label names. Only issues with all of these labels are returned, for example bug,ui"
+					},
+					"per_page": {
+						"type": "integer",
+						"default": 30,
+						"description": "Number of issues to return, from 1 to 100"
+					}
+				}
+			},
+			"request": {
+				"method": "GET",
+				"path": "/repos/{{input.owner}}/{{input.repo}}/issues",
+				"query": {
+					"state": "{{input.state}}",
+					"labels": "{{input.labels}}",
+					"per_page": "{{input.per_page}}"
+				}
+			},
+			"output": {
+				"pick": [
+					"number",
+					"title",
+					"state",
+					"user.login",
+					"labels.name",
+					"comments",
+					"created_at",
+					"html_url",
+					"pull_request.html_url"
+				]
+			}
+		},
+		{
+			"name": "get_issue",
+			"group": "issue",
+			"title": "Get issue",
+			"description": "Get one issue with its full description. Use it when you need the details of an issue that you know the number of.",
+			"annotations": { "readOnlyHint": true },
+			"input": {
+				"type": "object",
+				"required": ["owner", "repo", "issue_number"],
+				"properties": {
+					"owner": {
+						"type": "string",
+						"description": "Repository owner: a user or an organization"
+					},
+					"repo": { "type": "string", "description": "Repository name" },
+					"issue_number": { "type": "integer", "description": "Issue number" }
+				}
+			},
+			"request": {
+				"method": "GET",
+				"path": "/repos/{{input.owner}}/{{input.repo}}/issues/{{input.issue_number}}"
+			},
+			"output": {
+				"pick": [
+					"number",
+					"title",
+					"state",
+					"body",
+					"user.login",
+					"labels.name",
+					"assignees.login",
+					"comments",
+					"created_at",
+					"updated_at",
+					"html_url"
+				]
+			}
+		},
+		{
+			"name": "create_issue",
+			"group": "issue",
+			"title": "Create issue",
+			"description": "Create a new issue in a repository. Use it only when the user asks to file or open an issue.",
+			"annotations": { "readOnlyHint": false, "destructiveHint": false },
+			"input": {
+				"type": "object",
+				"required": ["owner", "repo", "title"],
+				"properties": {
+					"owner": {
+						"type": "string",
+						"description": "Repository owner: a user or an organization"
+					},
+					"repo": { "type": "string", "description": "Repository name" },
+					"title": { "type": "string", "description": "Issue title" },
+					"body": { "type": "string", "description": "Issue description in Markdown" }
+				}
+			},
+			"request": {
+				"method": "POST",
+				"path": "/repos/{{input.owner}}/{{input.repo}}/issues",
+				"body": {
+					"title": "{{input.title}}",
+					"body": "{{input.body}}"
+				}
+			},
+			"output": {
+				"pick": ["number", "title", "state", "html_url"]
+			}
+		},
+		{
+			"name": "add_issue_comment",
+			"group": "issue",
+			"title": "Add issue comment",
+			"description": "Add a comment to an issue or a pull request.",
+			"annotations": { "readOnlyHint": false, "destructiveHint": false },
+			"input": {
+				"type": "object",
+				"required": ["owner", "repo", "issue_number", "body"],
+				"properties": {
+					"owner": {
+						"type": "string",
+						"description": "Repository owner: a user or an organization"
+					},
+					"repo": { "type": "string", "description": "Repository name" },
+					"issue_number": { "type": "integer", "description": "Issue or pull request number" },
+					"body": { "type": "string", "description": "Comment text in Markdown" }
+				}
+			},
+			"request": {
+				"method": "POST",
+				"path": "/repos/{{input.owner}}/{{input.repo}}/issues/{{input.issue_number}}/comments",
+				"body": {
+					"body": "{{input.body}}"
+				}
+			},
+			"output": {
+				"pick": ["id", "html_url", "created_at"]
+			}
+		},
+		{
+			"name": "list_pull_requests",
+			"group": "pull_request",
+			"title": "List pull requests",
+			"description": "List pull requests in a repository, newest first. Use it to answer questions about open or recent pull requests.",
+			"annotations": { "readOnlyHint": true },
+			"input": {
+				"type": "object",
+				"required": ["owner", "repo"],
+				"properties": {
+					"owner": {
+						"type": "string",
+						"description": "Repository owner: a user or an organization"
+					},
+					"repo": { "type": "string", "description": "Repository name" },
+					"state": {
+						"type": "string",
+						"enum": ["open", "closed", "all"],
+						"default": "open",
+						"description": "Pull request state to return"
+					},
+					"per_page": {
+						"type": "integer",
+						"default": 30,
+						"description": "Number of pull requests to return, from 1 to 100"
+					}
+				}
+			},
+			"request": {
+				"method": "GET",
+				"path": "/repos/{{input.owner}}/{{input.repo}}/pulls",
+				"query": {
+					"state": "{{input.state}}",
+					"per_page": "{{input.per_page}}"
+				}
+			},
+			"output": {
+				"pick": [
+					"number",
+					"title",
+					"state",
+					"draft",
+					"user.login",
+					"head.ref",
+					"base.ref",
+					"created_at",
+					"html_url"
+				]
+			}
+		},
+		{
+			"name": "get_pull_request",
+			"group": "pull_request",
+			"title": "Get pull request",
+			"description": "Get one pull request with its description and merge status.",
+			"annotations": { "readOnlyHint": true },
+			"input": {
+				"type": "object",
+				"required": ["owner", "repo", "pull_number"],
+				"properties": {
+					"owner": {
+						"type": "string",
+						"description": "Repository owner: a user or an organization"
+					},
+					"repo": { "type": "string", "description": "Repository name" },
+					"pull_number": { "type": "integer", "description": "Pull request number" }
+				}
+			},
+			"request": {
+				"method": "GET",
+				"path": "/repos/{{input.owner}}/{{input.repo}}/pulls/{{input.pull_number}}"
+			},
+			"output": {
+				"pick": [
+					"number",
+					"title",
+					"state",
+					"body",
+					"draft",
+					"merged",
+					"mergeable_state",
+					"user.login",
+					"head.ref",
+					"base.ref",
+					"additions",
+					"deletions",
+					"changed_files",
+					"html_url"
+				]
+			}
+		}
+	],
+	"mcp": {
+		"url": "https://api.githubcopilot.com/mcp/",
+		"transport": "streamable-http",
+		"auth": ["pat"],
+		"include": ["search_code", "get_file_contents"]
+	},
+	"proxy": {
+		"enabled": true,
+		"description": "Call any GitHub REST API endpoint that no other GitHub tool covers. The path is relative to the GitHub API URL, for example /repos/n8n-io/n8n/releases/latest."
+	}
+}

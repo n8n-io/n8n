@@ -8,6 +8,8 @@ import {
 	CredentialTestPublicDto,
 	DeleteCredentialPublicDto,
 	DependencyListPublicDto,
+	ExportCredentialsPublicDto,
+	ExportCredentialsResponsePublicDto,
 	ListCredentialsQueryDto,
 	ListDependenciesQueryDto,
 	UpdateCredentialPublicDto,
@@ -26,6 +28,7 @@ import {
 	Body,
 	Delete,
 	Get,
+	GlobalScope,
 	Param,
 	Patch,
 	Post,
@@ -41,6 +44,7 @@ import type { ICredentialDataDecryptedObject } from 'n8n-workflow';
 import { getExternalSecretExpressionPaths } from '@/credentials/external-secrets.utils';
 import { CredentialsOverwrites } from '@/credentials-overwrites';
 import { CredentialTypes } from '@/credential-types';
+import { CredentialsExportService } from '@/credentials/credentials-export.service';
 import { CredentialsService } from '@/credentials/credentials.service';
 import { EnterpriseCredentialsService } from '@/credentials/credentials.service.ee';
 import { CredentialsHelper } from '@/credentials-helper';
@@ -129,6 +133,7 @@ export class CredentialsPublicController {
 		private readonly enterpriseCredentialsService: EnterpriseCredentialsService,
 		private readonly credentialsOverwrites: CredentialsOverwrites,
 		private readonly workflowDependencyQueryService: WorkflowDependencyQueryService,
+		private readonly credentialsExportService: CredentialsExportService,
 	) {}
 
 	@Get('/')
@@ -165,6 +170,33 @@ export class CredentialsPublicController {
 				numberOfTotalRecords: count,
 			}),
 		};
+	}
+
+	@Post('/export')
+	@ApiKeyScope('credential:export')
+	@GlobalScope('credential:export')
+	@ApiSummary('Export credential data')
+	@ApiDescription(
+		'Exports the decrypted data of the given credentials. Each credential is encrypted to the ' +
+			'given EC P-256 public key as a compact JWE (ECDH-ES+A256KW, A256GCM). If a credential ' +
+			'does not exist or you cannot edit it, nothing is exported. Only available for the ' +
+			'instance owner and admin.',
+	)
+	@ApiTags(['Credential'])
+	@ApiResponse(200, ExportCredentialsResponsePublicDto)
+	@ApiErrorResponse(404)
+	async exportCredentials(
+		req: PublicApiRequest,
+		_res: Response,
+		@Body body: ExportCredentialsPublicDto,
+	): Promise<ExportCredentialsResponsePublicDto> {
+		const data = await this.credentialsExportService.export(
+			req.user,
+			body.ids,
+			body.recipientPublicKey,
+			{ publicApi: req.publicApiClient, loginId: loginIdOf(req.ctx) },
+		);
+		return { data };
 	}
 
 	@Get('/:credentialId')

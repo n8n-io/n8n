@@ -50,6 +50,7 @@ export const LOG_SCOPES = [
 	'encryption-key-manager',
 	'oauth-jwe',
 	'mcp-registry',
+	'connectors-registry',
 	'workflow-publication',
 	'poll-trigger',
 	'metrics',

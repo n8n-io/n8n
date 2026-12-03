@@ -730,6 +730,20 @@ export type RelayEventMap = ModuleEventMap & {
 		publicApi: PublicApiCaller;
 	};
 
+	/**
+	 * A user exported the decrypted data of a credential through the public API. The data
+	 * was encrypted to a public key that the caller provided. One event per credential.
+	 */
+	'credentials-exported': {
+		user: UserLike;
+		credentialType: string;
+		credentialId: string;
+		credentialName: string;
+		publicApi: PublicApiCaller;
+		/** Login of the service account that acted. Absent for people and outside a request. */
+		loginId?: string;
+	};
+
 	'credentials-user-disconnected': {
 		user: UserLike;
 		credentialType: string;
