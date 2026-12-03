@@ -103,6 +103,7 @@ export const AGENT_SESSION_ORIGINS = [
 	'teams',
 	'webhook',
 	'public_api',
+	'mcp_server',
 ] as const;
 
 export type AgentSessionStatus = (typeof AGENT_SESSION_STATUSES)[number];

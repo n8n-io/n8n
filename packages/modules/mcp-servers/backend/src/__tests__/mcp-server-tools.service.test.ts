@@ -12,6 +12,7 @@ import type { McpServerRepository } from '../database/repositories/mcp-server.re
 import { McpServerToolNameTakenError } from '../errors/mcp-server-tool-name-taken.error';
 import { McpServerToolNotFoundError } from '../errors/mcp-server-tool-not-found.error';
 import type { WorkflowToolListItem } from '../ports/workflow-tool.port';
+import type { AgentToolPort } from '../ports/agent-tool.port';
 import { mockMcpServerPorts } from './test-utils/ports';
 
 const PROJECT_ID = 'project-1';
@@ -42,6 +43,7 @@ function setup(workflows: WorkflowToolListItem[], unusable: string[] = [], added
 		textDrafts,
 		mock<EventService>(),
 		mock<Logger>(),
+		mock<AgentToolPort>(),
 	);
 	return { service, ports };
 }
@@ -183,6 +185,7 @@ describe('McpServerToolsService.listTools', () => {
 			textDrafts,
 			mock<EventService>(),
 			mock<Logger>(),
+			mock<AgentToolPort>(),
 		);
 
 		const result = await service.listTools(PROJECT_ID, SERVER_ID);
@@ -232,6 +235,7 @@ describe('McpServerToolsService.listTools', () => {
 				textDrafts,
 				mock<EventService>(),
 				mock<Logger>(),
+				mock<AgentToolPort>(),
 			);
 			return { service, workflows };
 		}
@@ -302,6 +306,7 @@ describe('McpServerToolsService.updateTool', () => {
 			textDrafts,
 			mock<EventService>(),
 			mock<Logger>(),
+			mock<AgentToolPort>(),
 		);
 		return { service, tools, workflows };
 	}
@@ -425,6 +430,7 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 			textDrafts,
 			events,
 			mock<Logger>(),
+			mock<AgentToolPort>(),
 		);
 		const draft = async () =>
 			await service.draftTool(mock<User>(), PROJECT_ID, SERVER_ID, TOOL_ID, ACTOR);
@@ -774,6 +780,7 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 			textDrafts,
 			mock<EventService>(),
 			mock<Logger>(),
+			mock<AgentToolPort>(),
 		);
 
 		const result = await service.draftTool(
@@ -840,6 +847,7 @@ describe('McpServerToolsService.getToolDetail', () => {
 			textDrafts,
 			mock<EventService>(),
 			mock<Logger>(),
+			mock<AgentToolPort>(),
 		);
 
 		const detail = await service.getToolDetail(user, PROJECT_ID, SERVER_ID, TOOL_ID);
@@ -922,6 +930,7 @@ describe('McpServerToolsService.getToolDetail', () => {
 			textDrafts,
 			mock<EventService>(),
 			mock<Logger>(),
+			mock<AgentToolPort>(),
 		);
 
 		const detail = await service.getToolDetail(mock<User>(), PROJECT_ID, SERVER_ID, TOOL_ID);
@@ -959,6 +968,7 @@ describe('McpServerToolsService.getToolDetail', () => {
 			textDrafts,
 			mock<EventService>(),
 			mock<Logger>(),
+			mock<AgentToolPort>(),
 		);
 
 		const detail = await service.getToolDetail(mock<User>(), PROJECT_ID, SERVER_ID, TOOL_ID);
@@ -1008,6 +1018,7 @@ describe('McpServerToolsService.addWorkflowTools with unpublished workflows and 
 			textDrafts,
 			mock<EventService>(),
 			mock<Logger>(),
+			mock<AgentToolPort>(),
 		);
 		return { service, tools, workflows };
 	}
@@ -1163,6 +1174,7 @@ describe('McpServerToolsService.draftWorkflowTool', () => {
 			textDrafts,
 			events,
 			mock<Logger>(),
+			mock<AgentToolPort>(),
 		);
 
 		const result = await service.draftWorkflowTool(
@@ -1223,6 +1235,7 @@ describe('McpServerToolsService.draftWorkflowTool', () => {
 			textDrafts,
 			mock<EventService>(),
 			mock<Logger>(),
+			mock<AgentToolPort>(),
 		);
 
 		const first = await service.draftWorkflowTool(
@@ -1311,6 +1324,7 @@ describe('McpServerToolsService.updateTool fixed inputs', () => {
 			textDrafts,
 			mock<EventService>(),
 			mock<Logger>(),
+			mock<AgentToolPort>(),
 		);
 		return { service, tools };
 	}
