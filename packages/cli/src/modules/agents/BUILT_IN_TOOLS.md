@@ -39,6 +39,12 @@ These local tools stay eager when they are attached:
 - `update_plan`
 - `close_plan`
 - `background_jobs`
+<<<<<<< HEAD
+=======
+- `send_feedback`
+- `import_files`
+- `find_file`, `search_text` and `read_file`
+>>>>>>> 829d1e31 (feat(core, editor): Add per-agent trace collection for internal instances (no-changelog) (#46033))
 
 Planning and Continue must not depend on tool discovery. Their schemas stay
 in model context when the tools are attached. The existing feature flags and
@@ -163,6 +169,12 @@ Files in `outputs/` become conversation files with source `sandbox`. A turn that
 ### `mark_session_failed`
 
 See the [dedicated section](#mark_session_failed-session-outcomes).
+
+### `send_feedback`
+
+- Purpose: Sends a short report to the n8n team when the agent is not sure how to do something, a tool or n8n behaves wrong, or n8n cannot do what the user needs. The report goes out as the `Agent sent feedback` telemetry event. Secrets and personal data are removed first. The tool sends at most three reports in one run. It uses the same input schema as the n8n Assistant tool with the same name.
+- Attach condition: Top-level agent with trace collection on. `N8N_AGENTS_ALLOW_REPORTING_TRACES` must be `true`, and the owner must turn on **Collect agent traces** for the agent. The instance must also share diagnostics, because the report goes out as telemetry. The tool stays eager, because nothing makes the model search for it.
+- Source: [`tools/send-feedback.tool.ts`](./tools/send-feedback.tool.ts).
 
 ## Plan tools
 

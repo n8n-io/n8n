@@ -476,6 +476,19 @@ export type FrontendModuleSettings = {
 		sandboxEgressPolicy?: AgentSandboxEgressPolicy;
 		/** Whether the AI Assistant proxy is available to the agents module. */
 		proxyEnabled: boolean;
+<<<<<<< HEAD
+=======
+		/**
+		 * Whether agents act as their own service account (`N8N_AGENTS_SERVICE_ACCOUNTS_ENABLED`).
+		 * The editor hides the agent identity UI when this is off.
+		 */
+		serviceAccountsEnabled?: boolean;
+		/**
+		 * Whether users can share agent traces with the n8n team
+		 * (`N8N_AGENTS_ALLOW_REPORTING_TRACES` and the AI Assistant proxy).
+		 */
+		traceCollectionAllowed?: boolean;
+>>>>>>> 829d1e31 (feat(core, editor): Add per-agent trace collection for internal instances (no-changelog) (#46033))
 	};
 
 	/**

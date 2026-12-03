@@ -231,6 +231,53 @@ describe('AgentsModule', () => {
 				expect(settings.proxyEnabled).toBe(proxyEnabled);
 			},
 		);
+<<<<<<< HEAD
+=======
+
+		it.each([true, false])('reports serviceAccountsEnabled=%s from the config', async (value) => {
+			Container.set(
+				AgentsConfig,
+				mock<AgentsConfig>({ modules: [], serviceAccountsEnabled: value }),
+			);
+			Container.set(
+				KnowledgeAvailabilityService,
+				makeKnowledgeAvailabilityService({ isSandboxEnabled: false, isKnowledgeActive: false }),
+			);
+			Container.set(
+				SandboxSettingsService,
+				mock<SandboxSettingsService>({ isAgentSandboxEnabled: () => false }),
+			);
+			Container.set(AiService, mock<AiService>({ isProxyEnabled: () => false }));
+
+			const settings = await module.settings();
+
+			expect(settings.serviceAccountsEnabled).toBe(value);
+		});
+
+		it.each([
+			{ allowReportingTraces: true, proxyEnabled: true, expected: true },
+			{ allowReportingTraces: true, proxyEnabled: false, expected: false },
+			{ allowReportingTraces: false, proxyEnabled: true, expected: false },
+		])(
+			'reports traceCollectionAllowed=$expected for allowReportingTraces=$allowReportingTraces and proxy=$proxyEnabled',
+			async ({ allowReportingTraces, proxyEnabled, expected }) => {
+				Container.set(AgentsConfig, mock<AgentsConfig>({ modules: [], allowReportingTraces }));
+				Container.set(
+					KnowledgeAvailabilityService,
+					makeKnowledgeAvailabilityService({ isSandboxEnabled: false, isKnowledgeActive: false }),
+				);
+				Container.set(
+					SandboxSettingsService,
+					mock<SandboxSettingsService>({ isAgentSandboxEnabled: () => false }),
+				);
+				Container.set(AiService, mock<AiService>({ isProxyEnabled: () => proxyEnabled }));
+
+				const settings = await module.settings();
+
+				expect(settings.traceCollectionAllowed).toBe(expected);
+			},
+		);
+>>>>>>> 829d1e31 (feat(core, editor): Add per-agent trace collection for internal instances (no-changelog) (#46033))
 	});
 
 	describe('init()', () => {

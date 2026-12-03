@@ -76,9 +76,24 @@ export class AgentsConfig {
 	tracingRecordOutputs: boolean = true;
 
 	/**
+<<<<<<< HEAD
 	 * Comma-separated list of optional Agent features to enable. Set `human-review`
 	 * to route tool approvals through workflows or connected channels. An empty list
 	 * keeps these features off, and n8n rejects unknown feature names at startup.
+=======
+	 * Whether users can share agent traces with the n8n team. When enabled, each
+	 * agent shows a setting to collect its traces. New agents start with collection
+	 * on, and existing agents start with it off. Only works when Gateway credits are
+	 * available on the instance.
+	 */
+	@Env('N8N_AGENTS_ALLOW_REPORTING_TRACES')
+	allowReportingTraces: boolean = false;
+
+	/**
+	 * Comma-separated list of optional Agent features to enable. Set `approval` to route
+	 * tool approvals through workflows or connected channels. Existing configurations
+	 * can still use `human-review` for this feature.
+>>>>>>> 829d1e31 (feat(core, editor): Add per-agent trace collection for internal instances (no-changelog) (#46033))
 	 */
 	@Env('N8N_AGENTS_MODULES')
 	modules: AgentsModuleArray = [];

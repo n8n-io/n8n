@@ -34,6 +34,11 @@ import {
 	type AgentMetricsSubject,
 	type FinishedAgentExecutionStatus,
 } from './agent-execution-metrics';
+<<<<<<< HEAD
+=======
+import { AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS } from './agent-execution-liveness';
+import { AgentTraceCollectionService } from './agent-trace-collection.service';
+>>>>>>> 829d1e31 (feat(core, editor): Add per-agent trace collection for internal instances (no-changelog) (#46033))
 import { AgentExecutionUpdateBroadcaster } from './agent-execution-update-broadcaster';
 import { AgentTurnAlreadyRunningError } from './agent-turn-already-running.error';
 import { SESSION_STOPPED_REASON } from './agent-session-stop-reason';
@@ -230,6 +235,11 @@ export class AgentExecutionService {
 		private readonly attentionFlags: AgentAttentionFlagRepository,
 		private readonly integrationMessageContext: IntegrationMessageContextService,
 		private readonly metrics: AgentExecutionMetrics,
+<<<<<<< HEAD
+=======
+		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
+		private readonly traceCollection: AgentTraceCollectionService,
+>>>>>>> 829d1e31 (feat(core, editor): Add per-agent trace collection for internal instances (no-changelog) (#46033))
 	) {}
 
 	async startExecutionRecording(
@@ -505,6 +515,13 @@ export class AgentExecutionService {
 			// Save the terminal row first. A rejected finalization must not replace a stored blob.
 			await this.moveFinalTimelineToBlob(executionId, settled, storedAt);
 			await this.completeRecordedExecution(settled, executionId, status);
+			void this.traceCollection.collectTurn({
+				projectId: params.projectId,
+				agentId: params.agentId,
+				threadId: params.threadId,
+				executionId,
+				userId: params.telemetry?.userId,
+			});
 
 			this.executionUpdateBroadcaster.notify({
 				projectId: params.projectId,
