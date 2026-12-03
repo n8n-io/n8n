@@ -26,6 +26,7 @@ const nodePolicy = (version: number): InstancePolicy<'node'> => ({
 	rules: [],
 	defaultAction: 'allow',
 	version,
+	warnings: [],
 });
 
 const nodeAccess = (version: number): InstanceTypeAccessResponse => ({

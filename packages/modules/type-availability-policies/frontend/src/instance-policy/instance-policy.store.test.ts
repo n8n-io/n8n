@@ -35,13 +35,20 @@ const DENY_SLACK: InstancePolicy<'node'>['rules'][number] = {
 const nodePolicy = (
 	version: number,
 	rules: Array<InstancePolicy<'node'>['rules'][number]> = [],
-): InstancePolicy<'node'> => ({ scopeId: 'scope-node', rules, defaultAction: 'allow', version });
+): InstancePolicy<'node'> => ({
+	scopeId: 'scope-node',
+	rules,
+	defaultAction: 'allow',
+	version,
+	warnings: [],
+});
 
 const credentialPolicy = (version: number): InstancePolicy<'credential'> => ({
 	scopeId: 'scope-credential',
 	rules: [],
 	defaultAction: 'allow',
 	version,
+	warnings: [],
 });
 
 const accessResponse = (version: number, slack: 'allow' | 'deny' = 'allow') => ({

@@ -38,7 +38,13 @@ vi.mock('@n8n/composables/useToast', () => ({
 const policy = (
 	version: number,
 	rules: InstancePolicy<'credential'>['rules'] = [],
-): InstancePolicy<'credential'> => ({ scopeId: 'scope-1', rules, defaultAction: 'allow', version });
+): InstancePolicy<'credential'> => ({
+	scopeId: 'scope-1',
+	rules,
+	defaultAction: 'allow',
+	version,
+	warnings: [],
+});
 
 const access = (
 	version: number,
