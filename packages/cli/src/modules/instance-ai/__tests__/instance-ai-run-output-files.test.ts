@@ -12,6 +12,7 @@ import type {
 	WorkflowSettingsBinaryMode,
 } from 'n8n-workflow';
 
+import { extractNodeOutput } from '../instance-ai.adapter.service';
 import {
 	MAX_RUN_OUTPUT_FILES,
 	MAX_RUN_SKIPPED_FILES,
@@ -54,6 +55,7 @@ function executionOf(
 ): IExecutionResponse {
 	const nodeNames = Object.keys(runData);
 	return {
+		id: 'exec-1',
 		status: options.status ?? 'success',
 		workflowId: 'wf-1',
 		workflowData: {
@@ -334,5 +336,74 @@ describe('storeRunOutputFiles', () => {
 
 		await expect(storeRunOutputFiles(execution, storeOutputFile, options)).resolves.toEqual({});
 		expect(storeOutputFile).not.toHaveBeenCalled();
+	});
+});
+
+describe('extractNodeOutput with files', () => {
+	const execution = executionOf(
+		runOf({
+			Resize: [
+				{ json: { n: 0 }, binary: { data: binary('a') } },
+				{ json: { n: 1 } },
+				{ json: { n: 2 }, binary: { data: binary('b'), thumb: binary('c') } },
+			],
+		}),
+	);
+
+	it('counts the files of the returned items and stores nothing without storeFile', async () => {
+		const result = await extractNodeOutput(execution, 'Resize', { startIndex: 1 });
+
+		expect(result.binaryFileCount).toBe(2);
+		expect(result).not.toHaveProperty('files');
+	});
+
+	it('stores only the files of the returned page', async () => {
+		const storeFile = vi.fn(async (b: IBinaryData) => storedFile(b));
+
+		const result = await extractNodeOutput(execution, 'Resize', { maxItems: 2, storeFile });
+
+		expect(storeFile.mock.calls).toEqual([[binary('a'), { workflowId: 'wf-1' }]]);
+		expect(result.files).toEqual([storedFile(binary('a'))]);
+		expect(result.binaryFileCount).toBe(1);
+	});
+
+	it('counts and stores the files in the item JSON in combined binary mode', async () => {
+		const storeFile = vi.fn(async (b: IBinaryData) => storedFile(b));
+		const combined = executionOf(
+			runOf({ Convert: [{ json: { _files: { data: binary('a') } } }] }),
+			{ binaryMode: 'combined' },
+		);
+
+		const result = await extractNodeOutput(combined, 'Convert', { storeFile });
+
+		expect(result.binaryFileCount).toBe(1);
+		expect(result.files).toEqual([storedFile(binary('a'))]);
+	});
+
+	it('counts a binary that several items carry one time', async () => {
+		const passedOn = executionOf(
+			runOf({
+				Resize: [
+					{ json: {}, binary: { data: binary('a') } },
+					{ json: {}, binary: { data: binary('a'), thumb: binary('b') } },
+				],
+			}),
+		);
+
+		const result = await extractNodeOutput(passedOn, 'Resize');
+
+		expect(result.binaryFileCount).toBe(2);
+	});
+
+	it('stores nothing from a redacted execution', async () => {
+		const storeFile = vi.fn();
+		const redacted = executionOf(runOf({ Resize: [{ json: {}, binary: { data: binary('a') } }] }), {
+			redacted: true,
+		});
+
+		const result = await extractNodeOutput(redacted, 'Resize', { storeFile });
+
+		expect(storeFile).not.toHaveBeenCalled();
+		expect(result).not.toHaveProperty('files');
 	});
 });
