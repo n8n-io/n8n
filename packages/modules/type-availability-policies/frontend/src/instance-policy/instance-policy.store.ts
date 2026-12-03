@@ -3,9 +3,9 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { isCommunityPackageName } from 'n8n-workflow';
 import { defineStore } from 'pinia';
 
-import { useTypeUsage } from './useTypeUsage';
 import type { CommunityNodeInfo } from '../policy-access/communityNode';
 import { usePolicyAccessState, type TypeAccessSnapshot } from '../policy-access/policyAccessState';
+import { useTypeUsage } from '../policy-access/useTypeUsage';
 import {
 	fetchCredentialTypeUsage,
 	fetchInstancePolicy,

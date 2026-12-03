@@ -1,10 +1,11 @@
 import type { PolicyAction } from '@n8n/api-types';
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted } from 'vue';
 
 import { useRestrictReviewStore } from './restrict-review/restrict-review.store';
 import { isTypeAccessEditable } from './typeAccessRule';
 import { useInstancePolicy } from './useInstancePolicy';
 import type { TypeAccessRow } from '../policy-access/typeAccessTable.types';
+import { useBulkSelection } from '../policy-access/useBulkSelection';
 import { usePendingTypeAccess, type PendingChange } from '../policy-access/usePendingTypeAccess';
 import type { RestrictedTypeKind } from '../type-availability-policies.constants';
 
@@ -93,26 +94,7 @@ export function useInstanceTypeAccess(kind: RestrictedTypeKind) {
 		return result.status === 'saved';
 	}
 
-	// One selection for each use of the composable, so a selection stays in its tab.
-	const selection = ref<string[]>([]);
-	const bulkBusy = ref(false);
-
-	/** Runs a bulk change of the selected rows and takes the saved ones out of the selection. */
-	async function bulkChange(
-		selected: ReadonlyArray<{ name: string; label: string }>,
-		access: PolicyAction,
-	): Promise<void> {
-		bulkBusy.value = true;
-		try {
-			// When nothing saved, the selection stays so the admin can try again.
-			if (!(await changeAccessMany(selected, access))) return;
-			// Rows that the admin picked while the save ran stay selected.
-			const saved = new Set(selected.map(({ name }) => name));
-			selection.value = selection.value.filter((name) => !saved.has(name));
-		} finally {
-			bulkBusy.value = false;
-		}
-	}
+	const { selection, bulkBusy, bulkChange } = useBulkSelection(changeAccessMany);
 
 	return { types, loading, changeAccess, changeAccessMany, selection, bulkBusy, bulkChange };
 }
