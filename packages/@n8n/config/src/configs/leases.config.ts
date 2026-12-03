@@ -49,6 +49,12 @@ export class LeasesConfig {
 	claimBatch: number = 25;
 
 	/**
+	 * How long an instance waits for the database when it checks which leases it still holds, in milliseconds, as a whole number from 1 to 2147483647. If the check takes longer, the instance gives up on it and checks again at the next renewal.
+	 */
+	@Env('N8N_LEASES_HELD_CHECK_TIMEOUT_MS', positiveIntSchema.max(2_147_483_647))
+	heldLeaseCheckTimeoutMs: number = 5000;
+
+	/**
 	 * How long an instance waits before it retries a lease that failed to start, in seconds, as a whole number from 1 to 2147483. The wait doubles after each later failure, up to `N8N_LEASES_BACKOFF_MAX_SECONDS`. If you enable the `durable-leases` module (`N8N_ENABLED_MODULES=durable-leases`), n8n doesn't start when this value is greater than `N8N_LEASES_BACKOFF_MAX_SECONDS`.
 	 */
 	@Env('N8N_LEASES_BACKOFF_BASE_SECONDS', leaseSecondsSchema)
