@@ -32,6 +32,27 @@ const nodeTypes = indexNodeTypes([
 		],
 		properties: [{ name: 'authentication', default: 'oAuth2' }],
 	},
+	{
+		name: 'n8n-nodes-base.googleDocs',
+		version: [1, 2],
+		group: ['input'],
+		credentials: [
+			{ name: 'googleApi', displayOptions: { show: { authentication: ['serviceAccount'] } } },
+			{ name: 'googleDocsOAuth2Api', displayOptions: { show: { authentication: ['oAuth2'] } } },
+		],
+		properties: [
+			{
+				name: 'authentication',
+				default: 'serviceAccount',
+				displayOptions: { show: { '@version': [1] } },
+			},
+			{
+				name: 'authentication',
+				default: 'oAuth2',
+				displayOptions: { show: { '@version': [{ _cnd: { gte: 2 } }] } },
+			},
+		],
+	},
 ]);
 
 const catalog = buildCatalog([
@@ -52,6 +73,12 @@ describe('indexNodeTypes', () => {
 			isPolling: false,
 		});
 		expect(nodeTypes.get('n8n-nodes-base.gmailTrigger')?.isPolling).toBe(true);
+	});
+
+	it('takes the default of a property from the type version that shows it', () => {
+		const versions = nodeTypes.get('n8n-nodes-base.googleDocs')?.versions;
+		expect(versions?.get(1)?.defaults.authentication).toBe('serviceAccount');
+		expect(versions?.get(2)?.defaults.authentication).toBe('oAuth2');
 	});
 });
 

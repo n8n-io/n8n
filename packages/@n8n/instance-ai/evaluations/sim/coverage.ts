@@ -47,12 +47,7 @@ export function indexNodeTypes(descriptions: unknown): NodeTypeIndex {
 		const group = Array.isArray(description.group) ? description.group : [];
 		info.isTrigger ||= group.includes('trigger');
 		info.isPolling ||= description.polling === true;
-		const entry: NodeVersionInfo = { credentials: [], defaults: {} };
-		for (const property of Array.isArray(description.properties) ? description.properties : []) {
-			if (isRecord(property) && typeof property.name === 'string') {
-				entry.defaults[property.name] ??= property.default;
-			}
-		}
+		const credentials: NodeCredentialOption[] = [];
 		for (const credential of Array.isArray(description.credentials)
 			? description.credentials
 			: []) {
@@ -61,19 +56,55 @@ export function indexNodeTypes(descriptions: unknown): NodeTypeIndex {
 				isRecord(credential.displayOptions) && isRecord(credential.displayOptions.show)
 					? credential.displayOptions.show
 					: {};
-			entry.credentials.push({
+			credentials.push({
 				type: credential.name,
 				show: Object.fromEntries(
 					Object.entries(show).map(([key, values]) => [key, [values].flat()]),
 				),
 			});
 		}
+		const properties = Array.isArray(description.properties) ? description.properties : [];
 		for (const version of [description.version ?? 1].flat()) {
-			if (typeof version === 'number') info.versions.set(version, entry);
+			if (typeof version !== 'number') continue;
+			// One description can hold a property once for each version, with another default.
+			const defaults: Record<string, unknown> = {};
+			for (const property of properties) {
+				if (isRecord(property) && typeof property.name === 'string' && shownIn(property, version)) {
+					defaults[property.name] ??= property.default;
+				}
+			}
+			info.versions.set(version, { credentials, defaults });
 		}
 		index.set(description.name, info);
 	}
 	return index;
+}
+
+/** Whether one `@version` condition of a display rule holds: a number, or `{ _cnd: { gte: 2 } }`. */
+function versionMatches(condition: unknown, version: number): boolean {
+	if (!isRecord(condition) || !isRecord(condition._cnd)) return condition === version;
+	const [[operator, target] = []] = Object.entries(condition._cnd);
+	if (typeof target !== 'number') return true;
+	const tests: Record<string, boolean> = {
+		eq: version === target,
+		not: version !== target,
+		gte: version >= target,
+		lte: version <= target,
+		gt: version > target,
+		lt: version < target,
+	};
+	return tests[operator ?? ''] ?? true;
+}
+
+/** Whether a property exists in a type version, by the `@version` condition of its display options. */
+function shownIn(property: Record<string, unknown>, version: number): boolean {
+	const options = isRecord(property.displayOptions) ? property.displayOptions : {};
+	const conditions = (rule: unknown): unknown[] | undefined =>
+		isRecord(rule) && rule['@version'] !== undefined ? [rule['@version']].flat() : undefined;
+	const show = conditions(options.show);
+	const hide = conditions(options.hide);
+	if (show && !show.some((condition) => versionMatches(condition, version))) return false;
+	return !hide?.some((condition) => versionMatches(condition, version));
 }
 
 /** The description of a node's type version; the newest one when n8n no longer has that version. */

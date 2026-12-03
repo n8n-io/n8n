@@ -11,6 +11,7 @@
 
 import type { InstanceAiEvalExecutionResult } from '@n8n/api-types';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
+import { sleep } from '@n8n/utils/sleep';
 import path from 'node:path';
 
 import { openBuildSpace, repoint, type SimBuildSpace } from './build-space';
@@ -349,6 +350,9 @@ export async function runScenarioInSim(input: {
 				simTenant: seeded.tenant,
 			});
 			if (firstPoll.error) throw new Error(`sim first poll failed: ${firstPoll.error}`);
+			// A service stamps an arriving record with a whole second, and the next poll asks for
+			// records from the time of this poll. So the records arrive in the second after it.
+			await sleep(1050 - (Date.now() % 1000));
 			await sendArrivals();
 			await applyFaults();
 			trigger = { startNode: pollTrigger, items: [] };
