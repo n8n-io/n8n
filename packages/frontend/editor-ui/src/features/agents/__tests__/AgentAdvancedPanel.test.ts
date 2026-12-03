@@ -846,4 +846,75 @@ describe('AgentAdvancedPanel', () => {
 			);
 		});
 	});
+
+	describe('responses API', () => {
+		it('hides the switch for an Anthropic model', () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: { config: makeConfig(), projectId: 'project-1' },
+				global: { stubs: globalStubs },
+			});
+
+			expect(wrapper.find('[data-testid="agent-responses-api-row"]').exists()).toBe(false);
+		});
+
+		it('shows the switch for a Foundry OpenAI deployment', () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({ model: 'azure-openai/gpt-6-luna' }),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			expect(wrapper.find('[data-testid="agent-responses-api-row"]').exists()).toBe(true);
+		});
+
+		it('hides the switch for a Claude deployment on Foundry', () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({ model: 'azure-openai/anthropic/my-claude' }),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			expect(wrapper.find('[data-testid="agent-responses-api-row"]').exists()).toBe(false);
+		});
+
+		it('stores responsesApiEnabled when the switch turns on', async () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({
+						model: 'azure-openai/gpt-6-luna',
+						config: { maxIterations: 25 },
+					}),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			await wrapper.find('[data-testid="agent-responses-api-toggle"]').trigger('click');
+
+			expect(wrapper.emitted('update:config')).toEqual([
+				[{ config: { maxIterations: 25, responsesApiEnabled: true } }],
+			]);
+		});
+
+		it('removes responsesApiEnabled when the switch turns off', async () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({
+						model: 'azure-openai/gpt-6-luna',
+						config: { maxIterations: 25, responsesApiEnabled: true },
+					}),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			await wrapper.find('[data-testid="agent-responses-api-toggle"]').trigger('click');
+
+			expect(wrapper.emitted('update:config')).toEqual([[{ config: { maxIterations: 25 } }]]);
+		});
+	});
 });
