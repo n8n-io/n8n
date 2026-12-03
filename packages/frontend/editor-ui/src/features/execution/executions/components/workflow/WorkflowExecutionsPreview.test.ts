@@ -799,7 +799,10 @@ describe('WorkflowExecutionsPreview.vue', () => {
 
 			const row = getByTestId('execution-preview-agent-run');
 			expect(row).toHaveTextContent('Run by Support Agent');
-			expect(within(row).getByRole('link', { name: 'Support Agent' })).toBeInTheDocument();
+			expect(within(row).getByRole('link', { name: 'Support Agent' })).toHaveAttribute(
+				'href',
+				'/projects/project-1/agents/agent-1',
+			);
 		});
 
 		it('shows the agent name without a link when the viewer cannot open it', () => {
@@ -818,12 +821,14 @@ describe('WorkflowExecutionsPreview.vue', () => {
 			expect(within(row).queryByRole('link')).not.toBeInTheDocument();
 		});
 
-		it('shows "Deleted agent" when the agent no longer exists', () => {
+		it('shows "Run by a deleted agent" when the agent no longer exists', () => {
 			seedAgentRun({ status: 'deleted' });
 
 			const { getByTestId } = renderComponent({ props: { execution: executionData } });
 
-			expect(getByTestId('execution-preview-agent-run')).toHaveTextContent('Deleted agent');
+			const row = getByTestId('execution-preview-agent-run');
+			expect(row).toHaveTextContent('Run by a deleted agent');
+			expect(within(row).queryByRole('link')).not.toBeInTheDocument();
 		});
 
 		it('shows nothing when no agent started the execution', () => {

@@ -1970,7 +1970,7 @@
 	"executionDetails.executionWasSuccessful": "Execution was successful",
 	"executionDetails.of": "of",
 	"executionDetails.agentRun": "Run by {agentName}",
-	"executionDetails.agentRun.deleted": "Deleted agent",
+	"executionDetails.agentRun.deleted": "Run by a deleted agent",
 	"executionDetails.at": "at",
 	"executionDetails.newMessage": "Execution waiting in the queue.",
 	"executionDetails.openWorkflow": "Open Workflow",
