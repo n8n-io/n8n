@@ -406,8 +406,11 @@ export class OAuthController {
 			authorization_servers: authorizationServers,
 		};
 
-		if (resource.scopes.length > 0) {
-			metadata.scopes_supported = resource.scopes;
+		const advertisedScopes = resource.getAdvertisedScopes
+			? await resource.getAdvertisedScopes()
+			: resource.scopes;
+		if (advertisedScopes.length > 0) {
+			metadata.scopes_supported = advertisedScopes;
 		}
 
 		return metadata;

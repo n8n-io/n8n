@@ -73,6 +73,13 @@ export interface ProtectedResource {
 	scopes: string[];
 
 	/**
+	 * Async override of {@link scopes} when advertised scopes depend on an async
+	 * check (such as an instance feature flag). Discovery and authorization
+	 * callers prefer this over {@link scopes} when implemented.
+	 */
+	getAdvertisedScopes?(): Promise<string[]>;
+
+	/**
 	 * Scopes *this user* may actually grant, narrowing {@link scopes}. Omit when
 	 * every authenticated user can grant everything the resource supports.
 	 */

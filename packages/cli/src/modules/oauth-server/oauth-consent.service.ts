@@ -188,7 +188,8 @@ export class OAuthConsentService {
 		user: User,
 	): Promise<string[]> {
 		if (!resource) return [];
-		return resource.getGrantableScopes ? await resource.getGrantableScopes(user) : resource.scopes;
+		if (resource.getGrantableScopes) return await resource.getGrantableScopes(user);
+		return resource.getAdvertisedScopes ? await resource.getAdvertisedScopes() : resource.scopes;
 	}
 
 	private grantableScopes(supportedScopes: string[], requestedScopes?: string[]): string[] {

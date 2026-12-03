@@ -378,4 +378,32 @@ describe('n8n MCP tools for custom MCP servers', () => {
 			});
 		});
 	});
+
+	it('includes custom MCP server scopes in OAuth discovery metadata only when the flag is on', async () => {
+		setFlag(true);
+		const prWhenOn = await testServer.restlessAgent.get(
+			'/.well-known/oauth-protected-resource/mcp-server/http',
+		);
+		const asWhenOn = await testServer.restlessAgent.get('/.well-known/oauth-authorization-server');
+		expect(prWhenOn.statusCode).toBe(200);
+		expect(asWhenOn.statusCode).toBe(200);
+		expect(prWhenOn.body.scopes_supported).toEqual(
+			expect.arrayContaining(['mcpServer:read', 'mcpServer:write']),
+		);
+		expect(asWhenOn.body.scopes_supported).toEqual(
+			expect.arrayContaining(['mcpServer:read', 'mcpServer:write']),
+		);
+
+		setFlag(false);
+		const prWhenOff = await testServer.restlessAgent.get(
+			'/.well-known/oauth-protected-resource/mcp-server/http',
+		);
+		const asWhenOff = await testServer.restlessAgent.get('/.well-known/oauth-authorization-server');
+		expect(prWhenOff.statusCode).toBe(200);
+		expect(asWhenOff.statusCode).toBe(200);
+		expect(prWhenOff.body.scopes_supported).not.toContain('mcpServer:read');
+		expect(prWhenOff.body.scopes_supported).not.toContain('mcpServer:write');
+		expect(asWhenOff.body.scopes_supported).not.toContain('mcpServer:read');
+		expect(asWhenOff.body.scopes_supported).not.toContain('mcpServer:write');
+	});
 });

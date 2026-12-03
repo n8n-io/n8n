@@ -100,18 +100,25 @@ export class McpProtectedResource implements ProtectedResource {
 	}
 
 	/**
+	 * Resolves the advertised scopes for this resource, excluding flag-gated custom
+	 * MCP server scopes when the instance flag is off. Shared by OAuth discovery
+	 * metadata, consent scope filtering, and scope-to-tool mapping.
+	 */
+	async getAdvertisedScopes(): Promise<string[]> {
+		const customMcpServersAvailable = await areCustomMcpServerToolsAvailable(this.moduleRegistry);
+		return this.scopes.filter(
+			(scope) => customMcpServersAvailable || !CUSTOM_MCP_SERVER_SCOPES.has(scope),
+		);
+	}
+
+	/**
 	 * Filtered to the tools this instance actually exposes, so the consent
 	 * screen never advertises tools a grant cannot deliver.
 	 */
 	async getScopeTools(): Promise<Record<string, string[]>> {
 		const builderEnabled = this.globalConfig.endpoints.mcpBuilderEnabled;
 		const foldersLicensed = this.licenseState.isFoldersLicensed();
-		const customMcpServersAvailable = await areCustomMcpServerToolsAvailable(this.moduleRegistry);
-		const supportedScopes = new Set(
-			this.scopes.filter(
-				(scope) => customMcpServersAvailable || !CUSTOM_MCP_SERVER_SCOPES.has(scope),
-			),
-		);
+		const supportedScopes = new Set(await this.getAdvertisedScopes());
 		const instanceContextAvailable =
 			this.moduleRegistry.isActive('instance-ai') && this.globalConfig.activityLog.enabled;
 
@@ -202,13 +209,12 @@ export class McpProtectedResource implements ProtectedResource {
 			user,
 		);
 		const migrationReportReadable = canReadMigrationReport(this.moduleRegistry, user);
-		const customMcpServersAvailable = await areCustomMcpServerToolsAvailable(this.moduleRegistry);
+		const advertisedScopes = await this.getAdvertisedScopes();
 
-		return this.scopes.filter(
+		return advertisedScopes.filter(
 			(scope) =>
 				(installAvailable || scope !== 'communityPackage:install') &&
-				(migrationReportReadable || !MIGRATION_REPORT_SCOPES.has(scope)) &&
-				(customMcpServersAvailable || !CUSTOM_MCP_SERVER_SCOPES.has(scope)),
+				(migrationReportReadable || !MIGRATION_REPORT_SCOPES.has(scope)),
 		);
 	}
 

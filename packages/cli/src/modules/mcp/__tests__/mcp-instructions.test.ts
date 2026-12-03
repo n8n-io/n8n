@@ -210,14 +210,28 @@ describe('migration report', () => {
 });
 
 describe('custom MCP servers', () => {
-	it('includes custom MCP server build guidance when enabled', () => {
+	it('includes all custom MCP server tools and draft guidance when enabled', () => {
 		const instructions = getMcpInstructions({
 			isBuilderEnabled: true,
 			isCustomMcpServersEnabled: true,
 		});
 
-		expect(instructions).toContain('create_custom_mcp_server');
-		expect(instructions).toContain('add_custom_mcp_server_workflow_tools');
+		for (const toolName of [
+			'list_custom_mcp_servers',
+			'get_custom_mcp_server',
+			'create_custom_mcp_server',
+			'update_custom_mcp_server',
+			'delete_custom_mcp_server',
+			'list_custom_mcp_server_tool_candidates',
+			'add_custom_mcp_server_workflow_tools',
+			'add_custom_mcp_server_agent_tool',
+			'add_custom_mcp_server_node_tool',
+			'update_custom_mcp_server_tool',
+			'remove_custom_mcp_server_tool',
+		]) {
+			expect(instructions).toContain(toolName);
+		}
+		expect(instructions).toContain('allowDraft=true');
 		expect(instructions).toContain('When Executed by Another Workflow');
 	});
 
@@ -227,7 +241,7 @@ describe('custom MCP servers', () => {
 		expect(instructions).not.toContain('create_custom_mcp_server');
 	});
 
-	it('keeps early hints within the 2048-character budget when custom MCP servers are enabled', () => {
+	it('keeps custom MCP server guidance and earlier hints within the 2048-character budget', () => {
 		const instructions = getMcpInstructions({
 			isBuilderEnabled: true,
 			isAgentsEnabled: true,
@@ -237,9 +251,18 @@ describe('custom MCP servers', () => {
 			isCustomMcpServersEnabled: true,
 		});
 
-		const start = instructions.indexOf('When the user asks about upgrading');
-		expect(start).toBeGreaterThan(-1);
-		const end = instructions.indexOf('\n\n', start);
-		expect(end).toBeLessThan(2048);
+		const migrationStart = instructions.indexOf('When the user asks about upgrading');
+		expect(migrationStart).toBeGreaterThan(-1);
+		const migrationEnd = instructions.indexOf('\n\n', migrationStart);
+		expect(migrationEnd).toBeLessThan(2048);
+
+		const customStart = instructions.indexOf('Custom MCP servers:');
+		expect(customStart).toBeGreaterThan(migrationEnd);
+		const customEnd = instructions.indexOf('\n\n', customStart);
+		expect(customEnd).toBeGreaterThan(customStart);
+		expect(customEnd).toBeLessThan(2048);
+		expect(customEnd).toBeLessThan(
+			instructions.indexOf('Choose the artifact before choosing build tools'),
+		);
 	});
 });

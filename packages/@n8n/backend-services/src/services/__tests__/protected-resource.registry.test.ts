@@ -149,6 +149,21 @@ describe('ProtectedResourceRegistry', () => {
 				'workflow:execute',
 			]);
 		});
+
+		it('should prefer getAdvertisedScopes when resolving async advertised scopes', async () => {
+			const asyncRegistry = new ProtectedResourceRegistry(mock<Logger>());
+			asyncRegistry.register({
+				...resourceA,
+				scopes: ['tool:listWorkflows', 'flag:hidden'],
+				getAdvertisedScopes: async () => ['tool:listWorkflows'],
+			});
+			asyncRegistry.register(resourceB);
+
+			await expect(asyncRegistry.getAllAdvertisedScopes()).resolves.toEqual([
+				'tool:listWorkflows',
+				'workflow:execute',
+			]);
+		});
 	});
 
 	describe('resolvers', () => {

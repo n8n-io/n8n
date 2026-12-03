@@ -335,10 +335,20 @@ describe('McpProtectedResource', () => {
 				mock<CustomMcpServersFlagGate>({ isEnabled: vi.fn().mockResolvedValue(false) }),
 			);
 
+			const advertisedScopes = await resource.getAdvertisedScopes();
 			const scopeTools = await resource.getScopeTools();
 
+			expect(advertisedScopes).not.toContain('mcpServer:read');
+			expect(advertisedScopes).not.toContain('mcpServer:write');
 			expect(scopeTools).not.toHaveProperty('mcpServer:read');
 			expect(scopeTools).not.toHaveProperty('mcpServer:write');
+		});
+
+		it('advertises custom MCP server scopes when the module is active and flag is on', async () => {
+			const advertisedScopes = await resource.getAdvertisedScopes();
+
+			expect(advertisedScopes).toContain('mcpServer:read');
+			expect(advertisedScopes).toContain('mcpServer:write');
 		});
 
 		it('drops custom MCP server scopes when the mcp-servers module is inactive', async () => {
@@ -346,6 +356,8 @@ describe('McpProtectedResource', () => {
 
 			expect(resource.scopes).not.toContain('mcpServer:read');
 			expect(resource.scopes).not.toContain('mcpServer:write');
+			expect(await resource.getAdvertisedScopes()).not.toContain('mcpServer:read');
+			expect(await resource.getAdvertisedScopes()).not.toContain('mcpServer:write');
 			expect(await resource.getScopeTools()).not.toHaveProperty('mcpServer:read');
 			expect(await resource.getScopeTools()).not.toHaveProperty('mcpServer:write');
 		});

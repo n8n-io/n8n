@@ -233,6 +233,22 @@ describe('OAuthController', () => {
 			expect(body).not.toHaveProperty('scopes_supported');
 		});
 
+		test('prefers getAdvertisedScopes over static scopes when implemented', async () => {
+			registry.getByResourcePath.mockResolvedValue({
+				...resource(['workflow:read', 'mcpServer:read']),
+				getAdvertisedScopes: async () => ['workflow:read'],
+			});
+			const res = makeRes();
+
+			await controller.protectedResourceMetadata(makeReq(['mcp-server', 'http']), res);
+
+			expect(res.json).toHaveBeenCalledWith(
+				expect.objectContaining({
+					scopes_supported: ['workflow:read'],
+				}),
+			);
+		});
+
 		test('responds 404 for an unknown resource', async () => {
 			registry.getByResourcePath.mockResolvedValue(undefined);
 			const res = makeRes();

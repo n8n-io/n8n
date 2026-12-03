@@ -191,7 +191,7 @@ export class OAuthServerService implements OAuthServerProvider {
 				// Some clients echo back the `scope` they saw on registration and
 				// reject responses that include `scope: ''`. Omit the field
 				// entirely when no scopes are advertised.
-				const supportedScopes = this.resourceRegistry.getAllScopes();
+				const supportedScopes = await this.resourceRegistry.getAllAdvertisedScopes();
 
 				return {
 					client_id: client.id,
@@ -521,7 +521,9 @@ export class OAuthServerService implements OAuthServerProvider {
 
 			// Unknown requested scopes (e.g. `openid`) are dropped rather than
 			// rejected — the user picks the effective scopes on the consent screen.
-			const supportedScopes = targetResource?.scopes ?? [];
+			const supportedScopes = targetResource?.getAdvertisedScopes
+				? await targetResource.getAdvertisedScopes()
+				: (targetResource?.scopes ?? []);
 			const requestedScopes = params.scopes?.filter((scope) => supportedScopes.includes(scope));
 
 			const sessionPayload: OAuthSessionPayload = {

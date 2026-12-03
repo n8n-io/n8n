@@ -187,4 +187,22 @@ export class ProtectedResourceRegistry {
 		}
 		return [...scopes];
 	}
+
+	/**
+	 * Async union of advertised scopes across all registered resources and resolvers,
+	 * preferring each resource's {@link ProtectedResource.getAdvertisedScopes} when present.
+	 */
+	async getAllAdvertisedScopes(): Promise<string[]> {
+		const scopes = new Set<string>();
+		for (const resource of this.resources.values()) {
+			const advertised = resource.getAdvertisedScopes
+				? await resource.getAdvertisedScopes()
+				: resource.scopes;
+			for (const scope of advertised) scopes.add(scope);
+		}
+		for (const resolver of this.resolvers) {
+			for (const scope of resolver.scopes) scopes.add(scope);
+		}
+		return [...scopes];
+	}
 }
