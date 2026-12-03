@@ -668,6 +668,20 @@ describe('ExecutionLimitsService', () => {
 			expect(await policyIdsOf(project.id)).toEqual([applied]);
 		});
 
+		it.skipIf(process.env.DB_TYPE !== 'postgresdb')(
+			'assigns and unassigns a policy given by an id in upper case on Postgres',
+			async () => {
+				const project = await createTeamProject();
+				const policyId = await insertPolicy();
+
+				await service.assignPolicyToProjects(policyId.toUpperCase(), [project.id], USER_ID);
+				expect(await policyIdsOf(project.id)).toEqual([policyId]);
+
+				await service.unassignPolicyFromProjects(policyId.toUpperCase(), [project.id], USER_ID);
+				expect(await policyIdsOf(project.id)).toEqual([]);
+			},
+		);
+
 		it('rejects an unknown project and assigns the policy to no project', async () => {
 			const project = await createTeamProject();
 			const policyId = await insertPolicy();

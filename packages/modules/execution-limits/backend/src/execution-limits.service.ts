@@ -244,18 +244,13 @@ export class ExecutionLimitsService {
 		await this.notFoundIfProjectWasDeleted(
 			async () =>
 				await this.commit(updatedBy, loginId, async (ctx) => {
-					const { name, periodUnit, maxExecutions } = await this.getNamedPolicyOrFail(
-						policyId,
-						ctx,
-					);
+					const { id: storedId, ...policyValues } = await this.getNamedPolicyOrFail(policyId, ctx);
 					const before = await this.policyRepository.findProjectPolicies(ctx, projectIds);
-					await this.policyRepository.replacePoliciesOfProjects(policyId, projectIds, ctx);
+					await this.policyRepository.replacePoliciesOfProjects(storedId, projectIds, ctx);
 					const after = projectIds.map((projectId) => ({
 						projectId,
-						policyId,
-						name,
-						periodUnit,
-						maxExecutions,
+						policyId: storedId,
+						...policyValues,
 					}));
 
 					return await this.finishProjectPolicyChange(before, after, ctx);
@@ -273,15 +268,15 @@ export class ExecutionLimitsService {
 		if (projectIds.length === 0) return;
 
 		await this.commit(updatedBy, loginId, async (ctx) => {
-			await this.getNamedPolicyOrFail(policyId, ctx);
+			const { id: storedId } = await this.getNamedPolicyOrFail(policyId, ctx);
 			const before = await this.policyRepository.findProjectPolicies(ctx, projectIds);
-			const after = before.filter((assignment) => assignment.policyId !== policyId);
+			const after = before.filter((assignment) => assignment.policyId !== storedId);
 			if (after.length === before.length) return unaudited(undefined);
 
 			const projectsWithPolicy = before
-				.filter((assignment) => assignment.policyId === policyId)
+				.filter((assignment) => assignment.policyId === storedId)
 				.map((assignment) => assignment.projectId);
-			await this.policyRepository.deletePolicyFromProjects(policyId, projectsWithPolicy, ctx);
+			await this.policyRepository.deletePolicyFromProjects(storedId, projectsWithPolicy, ctx);
 
 			return await this.finishProjectPolicyChange(before, after, ctx);
 		});
@@ -451,7 +446,10 @@ export class ExecutionLimitsService {
 		return policy;
 	}
 
-	/** Own limits are not a named policy, so they cannot be changed or assigned here. */
+	/**
+	 * Own limits are not a named policy, so they cannot be changed or assigned here. Use the
+	 * returned id: Postgres accepts a uuid in any letter case and returns it in lower case.
+	 */
 	private async getNamedPolicyOrFail(
 		policyId: string,
 		ctx: OperationContext,
