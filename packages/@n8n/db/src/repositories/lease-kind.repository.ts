@@ -90,7 +90,7 @@ export class LeaseKindRepository {
 		return result.affected === 1;
 	}
 
-	/** Extends the lock for the round that still holds it; returns false when the lock expired or another round took it. */
+	/** Extends the lock for the round that still holds it; returns false when the lock expired or another round took it. On Postgres, call it inside the sync transaction: its row lock keeps another round's take out until commit. */
 	async confirmAndExtendSyncLock(
 		kind: string,
 		roundId: string,
