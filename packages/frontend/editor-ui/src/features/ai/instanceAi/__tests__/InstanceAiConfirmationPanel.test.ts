@@ -24,13 +24,13 @@ vi.mock('@n8n/i18n', async (importOriginal) => ({
 	useI18n: () => ({
 		baseText: (key: string, opts?: { interpolate?: Record<string, string> }) => {
 			const translations: Record<string, string> = {
-				'instanceAi.confirmation.credentialDestination.title': 'Send credential data to {origin}?',
+				'instanceAi.confirmation.credentialDestination.title': 'Use your credential with {origin}?',
 				'instanceAi.confirmation.credentialDestination.description':
-					"The '{nodeName}' node will send credentials here for tests and executions.",
+					"The '{nodeName}' node sends it here in tests and executions. Allow this if it's the service you want to connect.",
 				'instanceAi.confirmation.credentialDestination.descriptionMultiple':
-					'These nodes will send credentials here for tests and executions: {nodeNames}.',
-				'instanceAi.confirmation.credentialDestination.approve': 'Use destination',
-				'instanceAi.confirmation.credentialDestination.deny': "Don't use destination",
+					"These nodes send it here in tests and executions: {nodeNames}. Allow this if it's the service you want to connect.",
+				'instanceAi.confirmation.credentialDestination.approve': 'Allow',
+				'instanceAi.confirmation.credentialDestination.deny': "Don't allow",
 				'instanceAi.confirmation.allowPrompt': 'Allow n8n Assistant to {action}?',
 				'instanceAi.confirmation.details': 'Approval details',
 				'instanceAi.approval.deleteTable': 'Eliminar la tabla y todas sus filas',
@@ -527,12 +527,14 @@ describe('InstanceAiConfirmationPanel telemetry', () => {
 				props: { kind: 'floating' },
 			});
 
-			expect(getByText('Send credential data to https://api.example.com?')).toBeVisible();
+			expect(getByText('Use your credential with https://api.example.com?')).toBeVisible();
 			expect(
-				getByText("The 'Fetch account' node will send credentials here for tests and executions."),
+				getByText(
+					"The 'Fetch account' node sends it here in tests and executions. Allow this if it's the service you want to connect.",
+				),
 			).toBeVisible();
-			expect(getByText('Use destination')).toBeVisible();
-			expect(getByText("Don't use destination")).toBeVisible();
+			expect(getByText('Allow')).toBeVisible();
+			expect(getByText("Don't allow")).toBeVisible();
 			expect(queryByTestId('approval-card-always-allow')).toBeNull();
 
 			await userEvent.click(getByTestId('approval-card-allow-once'));

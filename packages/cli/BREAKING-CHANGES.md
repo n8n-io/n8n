@@ -4,6 +4,16 @@ This list shows all the versions which include breaking changes and how to upgra
 
 # Unreleased
 
+## Design system package
+
+`@n8n/design-system` no longer exports components and composables that use Element Plus from its root entry.
+Import them from `@n8n/design-system/legacy`.
+This change applies to `N8nSelect`, `N8nOption`, `N8nLoading`, `N8nColorPicker`, `N8nDataTableServer`, `N8nNodeCreatorNode`, `useMessage`, and the `TableHeader`, `TableOptions`, and `MessageBoxConfirmResult` types.
+The root entry declarations no longer load Element Plus types.
+
+`@n8n/design-system` no longer exports `N8nNavigationDropdown`.
+Use `N8nDropdownMenu` instead. It supports nested items with `children`.
+
 ## SAML
 
 n8n now checks that each SAML response is for this instance.

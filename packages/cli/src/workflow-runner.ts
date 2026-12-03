@@ -65,6 +65,7 @@ import { FailedRunFactory } from '@/executions/failed-run-factory';
 import {
 	CredentialsPermissionChecker,
 	WorkflowPreExecute,
+	type PreExecuteResult,
 } from '@/executions/pre-execution-checks';
 import { ExternalHooks } from '@/external-hooks';
 import type { ResumableExecution } from '@/interfaces';
@@ -399,6 +400,28 @@ export class WorkflowRunner {
 		await hooks?.runHook('workflowExecuteAfter', [fullRunData]);
 	}
 
+	/** Records a run that failed before it started. A new run gets a row that needs no admission. */
+	private async recordFailedStart(
+		data: IWorkflowExecutionDataProcess,
+		error: ExecutionError & { node?: INode },
+		blockedReason: ExecutionBlockedReason,
+		responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
+		existingExecution?: ResumableExecution,
+	): Promise<string> {
+		const executionId = existingExecution
+			? await this.activeExecutions.addExistingRun(data, existingExecution)
+			: await this.activeExecutions.addFailedStart(data);
+		await this.failExecution(
+			data,
+			executionId,
+			error,
+			blockedReason,
+			responsePromise,
+			existingExecution,
+		);
+		return executionId;
+	}
+
 	/**
 	 * Persist a failed execution record for an already-registered execution and
 	 * finalize it, so a pre-flight failure surfaces as a normal failed run.
@@ -435,7 +458,7 @@ export class WorkflowRunner {
 		data: IWorkflowExecutionDataProcess,
 	): Promise<(ExecutionError & { node?: INode }) | undefined> {
 		// Establish the execution context before persisting to the DB.
-		// activeExecutions.add() -> executionPersistence.create() writes
+		// activeExecutions.add*() -> executionPersistence.create*() writes
 		// data.executionData to the DB; any header masking or runtimeData
 		// population must happen before that write so the persisted record
 		// does not contain raw trigger-item data (e.g. Authorization headers).
@@ -474,7 +497,7 @@ export class WorkflowRunner {
 			} catch (error) {
 				// Masking may have failed partway through, so the trigger-item
 				// stack can still contain raw header data. Drop it before
-				// activeExecutions.add() persists the execution row.
+				// activeExecutions.add*() persists the execution row.
 				data.executionData.executionData.nodeExecutionStack = [];
 				establishContextError = error as ExecutionError & { node?: INode };
 			}
@@ -521,41 +544,39 @@ export class WorkflowRunner {
 				// set, so a reused `data` object cannot keep the count of an earlier run.
 				data.telemetryMetadata = { ...data.telemetryMetadata, personalCredentialsCount };
 			} catch (error) {
-				const executionId = await this.activeExecutions.add(data, existingExecution);
-				await this.failExecution(
+				return await this.recordFailedStart(
 					data,
-					executionId,
 					error,
 					'credentialAccess',
 					responsePromise,
 					existingExecution,
 				);
-				return executionId;
 			}
 		}
-
-		let executionWorkflow: Workflow | undefined;
-		if (!existingExecution && !establishContextError) {
-			try {
-				executionWorkflow = await this.prepareNewExecution(data, loadStaticData);
-			} catch (error) {
-				throw PreExecuteBlockedError.unwrap(error);
-			}
-		}
-
-		// Register a new execution
-		const executionId = await this.activeExecutions.add(data, existingExecution);
 
 		if (establishContextError) {
-			await this.failExecution(
+			return await this.recordFailedStart(
 				data,
-				executionId,
 				establishContextError,
 				'contextHook',
 				responsePromise,
 				existingExecution,
 			);
-			return executionId;
+		}
+
+		let executionWorkflow: Workflow | undefined;
+		let executionId: string;
+		if (existingExecution) {
+			executionId = await this.activeExecutions.addExistingRun(data, existingExecution);
+		} else {
+			let prepared: PreExecuteResult;
+			try {
+				prepared = await this.prepareNewExecution(data, loadStaticData);
+			} catch (error) {
+				throw PreExecuteBlockedError.unwrap(error);
+			}
+			executionWorkflow = prepared.workflow;
+			executionId = await this.activeExecutions.addNewRun(data, prepared.admission);
 		}
 
 		const { id: workflowId } = data.workflowData;
@@ -567,7 +588,7 @@ export class WorkflowRunner {
 		// queue/local decision because a worker cannot write to it.
 		const heartbeat = this.setupV1StreamingHeartbeat(data);
 
-		// add() can wait for a concurrency slot, and the execution before this one
+		// Registering the run can wait for a concurrency slot, and the execution before this one
 		// can save static data during that wait. Read it again, also for new executions.
 		const shouldReloadStaticData = loadStaticData === true;
 
@@ -650,7 +671,7 @@ export class WorkflowRunner {
 	async prepareNewExecution(
 		data: IWorkflowExecutionDataProcess,
 		loadStaticData?: boolean,
-	): Promise<Workflow | undefined> {
+	): Promise<PreExecuteResult> {
 		if (loadStaticData === true && data.workflowData.id) {
 			data.workflowData.staticData = await this.workflowStaticDataService.getStaticDataById(
 				data.workflowData.id,

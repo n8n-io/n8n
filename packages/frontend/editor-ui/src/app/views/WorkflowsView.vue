@@ -121,11 +121,9 @@ import {
 	N8nInlineTextEdit,
 	N8nInputLabel,
 	N8nLink,
-	N8nLoading,
-	N8nOption,
-	N8nSelect,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nLoading, N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 const SEARCH_DEBOUNCE_TIME = getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH);
 const FILTERS_DEBOUNCE_TIME = 100;

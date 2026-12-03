@@ -27,6 +27,7 @@ import { NoRestrictedSleepImportRule } from './no-restricted-sleep-import.js';
 import { NoRepositoryInPublicApiHandlerRule } from './no-repository-in-public-api-handler.js';
 import { NoUnsealedWorkflowEntityWriteRule } from './no-unsealed-workflow-entity-write.js';
 import { NoUnsealedCredentialsEntityWriteRule } from './no-unsealed-credentials-entity-write.js';
+import { NoUnsealedExecutionEntityWriteRule } from './no-unsealed-execution-entity-write.js';
 import { RequireEscapedQueryValuesRule } from './require-escaped-query-values.js';
 import { RequireEncodedPathSegmentsRule } from './require-encoded-path-segments.js';
 import { RequireDisableReasonRule } from './require-disable-reason.js';
@@ -66,6 +67,7 @@ export const rules = {
 	'no-repository-in-public-api-handler': NoRepositoryInPublicApiHandlerRule,
 	'no-unsealed-workflow-entity-write': NoUnsealedWorkflowEntityWriteRule,
 	'no-unsealed-credentials-entity-write': NoUnsealedCredentialsEntityWriteRule,
+	'no-unsealed-execution-entity-write': NoUnsealedExecutionEntityWriteRule,
 	'require-escaped-query-values': RequireEscapedQueryValuesRule,
 	'require-encoded-path-segments': RequireEncodedPathSegmentsRule,
 	'require-disable-reason': RequireDisableReasonRule,
