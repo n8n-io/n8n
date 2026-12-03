@@ -2,7 +2,7 @@ import { MAIN_HEADER_TABS } from '@/app/constants';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 import type { WorkflowDocumentId } from '@/app/stores/workflowDocument.store';
 import type { Undoable } from '@/app/models/history';
-import { BulkCommand, ChangeNodeVersionCommand, Command } from '@/app/models/history';
+import { BulkCommand, Command } from '@/app/models/history';
 import { useHistoryStore } from '@/app/stores/history.store';
 import { useUIStore } from '@/app/stores/ui.store';
 
@@ -51,11 +51,6 @@ export function useHistoryHelper(
 		}
 		if (command instanceof Command) {
 			await command.revert();
-			if (command instanceof ChangeNodeVersionCommand && !command.reverted) {
-				// Nothing changed, so keep the entry where it was.
-				historyStore.pushCommandToUndo(command, false);
-				return;
-			}
 			historyStore.pushUndoableToRedo(command.getReverseCommand(timestamp));
 			uiStore.markStateDirty();
 		}
@@ -84,10 +79,6 @@ export function useHistoryHelper(
 		}
 		if (command instanceof Command) {
 			await command.revert();
-			if (command instanceof ChangeNodeVersionCommand && !command.reverted) {
-				historyStore.pushUndoableToRedo(command);
-				return;
-			}
 			historyStore.pushCommandToUndo(command.getReverseCommand(timestamp), false);
 			uiStore.markStateDirty();
 		}

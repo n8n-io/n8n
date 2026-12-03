@@ -60,7 +60,6 @@ import {
 	ReplaceNodeParametersCommand,
 	UpdateNodeGroupCommand,
 } from '@/app/models/history';
-import type { RevertChangeNodeVersionPayload } from '@/app/models/history';
 import * as workflowsApi from '@/app/api/workflows';
 import { useCanvasStore } from '@/app/stores/canvas.store';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
@@ -521,54 +520,6 @@ export function useCanvasOperations() {
 		newParameters: INodeParameters,
 	) {
 		replaceNodeParameters(nodeId, newParameters, currentParameters);
-	}
-
-	// Must stay synchronous: the command reads what `onBeforeRevert` captured right after `emit`. The caller enforces read-only.
-	function revertChangeNodeVersion({
-		nodeId,
-		restoreTo,
-		fromVersion,
-		connectionsToRestore,
-		connectionsToRemove,
-		onBeforeRevert,
-	}: RevertChangeNodeVersionPayload) {
-		const liveNode = workflowDocumentStore.value.getNodeById(nodeId);
-		// Only revert a node that is on the version the command expects to leave.
-		if (!liveNode || liveNode.typeVersion !== fromVersion) return;
-
-		onBeforeRevert(liveNode);
-
-		const { name } = liveNode;
-		const hasCredentials =
-			restoreTo.credentials !== undefined || liveNode.credentials !== undefined;
-		// The node write comes first: a connection is checked against the ports of the node's version.
-		workflowDocumentStore.value.setNodeTypeVersion(
-			name,
-			restoreTo.typeVersion,
-			deepCopy(restoreTo.parameters),
-		);
-		if (hasCredentials) {
-			workflowDocumentStore.value.updateNodeProperties({
-				name,
-				properties: { credentials: deepCopy(restoreTo.credentials) },
-			});
-		}
-
-		// The node may have been renamed since the update. An endpoint whose name no longer exists is the old name, in both undo and redo.
-		const withCurrentName = (endpoint: IConnection) =>
-			workflowDocumentStore.value.getNodeByName(endpoint.node)
-				? endpoint
-				: { ...endpoint, node: name };
-		const remap = ([source, target]: [IConnection, IConnection]): [IConnection, IConnection] => [
-			withCurrentName(source),
-			withCurrentName(target),
-		];
-		connectionsToRemove.map(remap).forEach(revertCreateConnection);
-		connectionsToRestore.map(remap).forEach(revertDeleteConnection);
-
-		nodeHelpers.updateNodeParameterIssuesByName(name);
-		nodeHelpers.updateNodeCredentialIssuesByName(name);
-		nodeHelpers.updateNodeInputIssuesByName(name);
 	}
 
 	/**
@@ -4324,7 +4275,6 @@ export function useCanvasOperations() {
 		revertRenameNode,
 		replaceNodeParameters,
 		revertReplaceNodeParameters,
-		revertChangeNodeVersion,
 		deleteNode,
 		deleteNodes,
 		copyNodes,
