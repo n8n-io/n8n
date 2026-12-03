@@ -125,6 +125,7 @@ packages/cli/src/workflows/publication/                 @n8n-io/core-application
 packages/modules/durable-leases/                        @n8n-io/core-application required
 
 packages/cli/src/scaling/                               @n8n-io/core-execution
+packages/cli/test/integration/scaling/                  @n8n-io/core-execution
 packages/cli/src/concurrency/                           @n8n-io/core-execution
 packages/cli/src/execution-lifecycle/                   @n8n-io/core-execution
 packages/cli/src/executions/                            @n8n-io/core-execution
