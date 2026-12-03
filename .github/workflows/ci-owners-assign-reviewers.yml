@@ -45,7 +45,7 @@ jobs:
 
       # The action reads OWNERS from master through the API, so no checkout is needed.
       - name: Assign reviewers
-        uses: n8n-io/github-actions/ownership-checks/actions/assign-reviewers@fadc4a207f16748d6e74e6c906b4dac427d37670 # ownership-checks (unreleased, github-actions#27)
+        uses: n8n-io/github-actions/ownership-checks/actions/assign-reviewers@d16e738a4b0ed56436af155996a8e857d873257f # ownership-checks (unreleased, github-actions#27)
         with:
           token: ${{ steps.app-token.outputs.token }}
           owners: labels

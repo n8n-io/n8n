@@ -41,4 +41,4 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: n8n-io/github-actions/ownership-checks/actions/validate-owners@fadc4a207f16748d6e74e6c906b4dac427d37670 # ownership-checks (unreleased, github-actions#27)
+      - uses: n8n-io/github-actions/ownership-checks/actions/validate-owners@d16e738a4b0ed56436af155996a8e857d873257f # ownership-checks (unreleased, github-actions#27)
