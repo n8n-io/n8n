@@ -284,7 +284,7 @@ describe('sendPublicApiErrorResponse', () => {
 	});
 
 	describe('Sentry reporting', () => {
-		it('reports a scrubbed copy of a server error with the public API tag', () => {
+		it('reports a scrubbed copy of a server error in an isolated scope with the public API tag', () => {
 			const error = new Error('call failed with Bearer abcdefghijklmnop', {
 				cause: new Error('password=hunter2hunter2'),
 			});
@@ -296,7 +296,11 @@ describe('sendPublicApiErrorResponse', () => {
 			expect(reported).not.toBe(error);
 			expect((reported as Error).message).not.toContain('abcdefghijklmnop');
 			expect(((reported as Error).cause as Error).message).not.toContain('hunter2hunter2');
-			expect(options).toEqual({ shouldBeLogged: false, tags: { source: 'public-api' } });
+			expect(options).toEqual({
+				shouldBeLogged: false,
+				shouldIsolate: true,
+				tags: { source: 'public-api' },
+			});
 		});
 
 		it('does not report client errors', () => {
