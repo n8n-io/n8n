@@ -1,11 +1,14 @@
 import { Tool } from '@n8n/agents';
 import {
 	MCP_SERVER_DESCRIPTION_MAX_LENGTH,
+	MCP_SERVER_HTTP_REQUEST_NODE_TYPES,
 	MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH,
 	mcpServerNameSchema,
+	mcpServerNodeToolSchema,
 	mcpServerSlugFromName,
 	mcpServerSlugSchema,
 	mcpServerToolNameSchema,
+	type McpServerNodeTool,
 	type McpServerResponse,
 	type McpServerToolResponse,
 } from '@n8n/api-types';
@@ -53,7 +56,9 @@ const listAction = z.object({
 });
 
 const getAction = z.object({
-	action: z.literal('get').describe('Read one server with its tools'),
+	action: z
+		.literal('get')
+		.describe('Read one server with its tools. Each tool has its kind and its broken reason'),
 	...serverRefShape,
 });
 
@@ -130,6 +135,42 @@ const addToolsAction = z.object({
 		.describe('Workflow IDs from tool-candidates whose reason is null'),
 });
 
+const agentCandidatesAction = z.object({
+	action: z
+		.literal('agent-candidates')
+		.describe(
+			'List the agents of the project of the server. An agent with a reason can still be a tool, but the tool is broken until the reason goes away. "already_added": the server has it',
+		),
+	...serverRefShape,
+});
+
+const addAgentToolAction = z.object({
+	action: z
+		.literal('add-agent-tool')
+		.describe(
+			'Add an agent as a tool. The tool gets the agent name and description. Then improve the text with generate or update-tool',
+		),
+	...serverRefShape,
+	agentId: z.string().min(1).describe('An agent ID from agent-candidates'),
+});
+
+const addNodeToolAction = z.object({
+	action: z
+		.literal('add-node-tool')
+		.describe(
+			'Add one n8n node as a tool, as a node tool of an n8n agent. The tool name and description come from the node',
+		),
+	...serverRefShape,
+	node: mcpServerNodeToolSchema.describe(
+		'The node. Find nodeType and nodeTypeVersion with search_nodes (scope "agent_tool"), and read the parameters with get_node_types. ' +
+			'name: the node name. The tool name comes from it. ' +
+			"nodeParameters: fixed values, and `={{ $fromAI('key', 'what the AI client gives', 'string') }}` for each value that the AI client gives in the call. " +
+			'The URL of an HTTP Request tool must be a fixed URL that the user gave. If the user gave no URL, ask for it. ' +
+			'credentials: one entry for each credential slot of the node, with { id, name } of a credential from the credential tools, or { id: null, name: "Gateway credits", __aiGatewayManaged: true } when the node can run on Gateway credits. ' +
+			'Do not add a node without a credential that it needs. Ask the user first',
+	),
+});
+
 const updateToolAction = z.object({
 	action: z
 		.literal('update-tool')
@@ -146,7 +187,7 @@ const generateAction = z.object({
 	action: z
 		.literal('generate')
 		.describe(
-			'Write the tool name and description again with AI, from the workflow, as the "Generate" button does. Use it after add-tools',
+			'Write the tool name and description of a workflow or agent tool again with AI, as the "Generate" button does. Use it after add-tools or add-agent-tool',
 		),
 	...serverRefShape,
 	toolId: toolIdField,
@@ -159,7 +200,7 @@ const generateAction = z.object({
 const removeToolAction = z.object({
 	action: z
 		.literal('remove-tool')
-		.describe('Remove a tool from a server. The workflow stays as it is'),
+		.describe('Remove a tool from a server. The workflow or the agent stays as it is'),
 	...serverRefShape,
 	toolId: toolIdField,
 });
@@ -172,6 +213,9 @@ const inputSchema = z.discriminatedUnion('action', [
 	deleteAction,
 	toolCandidatesAction,
 	addToolsAction,
+	agentCandidatesAction,
+	addAgentToolAction,
+	addNodeToolAction,
 	updateToolAction,
 	generateAction,
 	removeToolAction,
@@ -182,12 +226,18 @@ export type CustomMcpServersToolAction = Input['action'];
 type ActionInput<A extends Input['action']> = Extract<Input, { action: A }>;
 
 const DESCRIPTION =
-	'Build the custom MCP servers of a project: a builder puts workflows on a server, and the people of the project connect AI clients, such as Claude or Cursor, to it. ' +
+	'Build the custom MCP servers of a project: a builder puts workflows, agents, and n8n nodes on a server as tools, and the people of the project connect AI clients, such as Claude or Cursor, to it. ' +
 	'Not `mcp-servers`, which connects third-party MCP servers to this conversation. ' +
 	'To build a server: create it, read tool-candidates, add the workflows that fit with add-tools, then improve the tool text with generate. ' +
-	'A workflow that is not published, or has no "When Executed by Another Workflow" trigger, cannot be a tool. Fix it with the workflow tools first.';
+	'For agents, use agent-candidates and add-agent-tool. For a node, use add-node-tool. ' +
+	'A workflow that is not published, or has no "When Executed by Another Workflow" trigger, cannot be a tool. Fix it with the workflow tools first. ' +
+	'n8n checks each node tool. When n8n refuses a node, tell the user the error. Do not try again with values that you guess. ' +
+	'When a tool has a broken reason, tell it to the user.';
 
-type WriteAction = Exclude<Input['action'], 'list' | 'get' | 'tool-candidates'>;
+type WriteAction = Exclude<
+	Input['action'],
+	'list' | 'get' | 'tool-candidates' | 'agent-candidates'
+>;
 
 /**
  * "Allow for this chat" covers one action, as in the skills tool. The key matches the
@@ -197,6 +247,8 @@ const SESSION_GRANT_ACTIONS: ReadonlySet<WriteAction> = new Set([
 	'create',
 	'update',
 	'add-tools',
+	'add-agent-tool',
+	'add-node-tool',
 	'update-tool',
 	'generate',
 ]);
@@ -207,6 +259,8 @@ const WRITE_SCOPE: Record<WriteAction, 'create' | 'update' | 'delete'> = {
 	update: 'update',
 	delete: 'delete',
 	'add-tools': 'update',
+	'add-agent-tool': 'update',
+	'add-node-tool': 'update',
 	'update-tool': 'update',
 	generate: 'update',
 	'remove-tool': 'update',
@@ -277,7 +331,10 @@ function summary(server: McpServerResponse) {
 function toolSummary(tool: McpServerToolResponse) {
 	return {
 		id: tool.id,
-		workflowId: tool.targetId,
+		kind: tool.kind,
+		...(tool.kind === 'workflow' && { workflowId: tool.targetId }),
+		...(tool.kind === 'agent' && { agentId: tool.targetId }),
+		...(tool.kind === 'node' && { nodeName: tool.nodeName, nodeType: tool.nodeType }),
 		toolName: tool.toolName,
 		description: tool.description,
 		brokenReason: tool.brokenReason,
@@ -405,6 +462,88 @@ async function handleAddTools(
 	);
 }
 
+async function handleAddAgentTool(
+	context: InstanceAiContext,
+	service: InstanceAiCustomMcpServerService,
+	input: ActionInput<'add-agent-tool'>,
+	ctx: ConfirmationToolContext,
+) {
+	return await withApproval(
+		context,
+		ctx,
+		'add-agent-tool',
+		input.projectId,
+		async () => {
+			const [server, agents] = await Promise.all([
+				service.getServer(toRef(input)),
+				service.listAgentCandidates(toRef(input)),
+			]);
+			const agentName = agents.find(({ agentId }) => agentId === input.agentId)?.name;
+			return {
+				message: `Add the agent "${agentName ?? input.agentId}" as a tool.`,
+				resourceName: server.name,
+				severity: 'info',
+			};
+		},
+		async () => {
+			const tool = toolSummary(await service.addAgentTool(toRef(input), input.agentId));
+			const server = await service.getServer(toRef(input));
+			await reportServerArtifact(context, server);
+			return { server: summary(server), tool };
+		},
+	);
+}
+
+function nodeToolCardMessage(node: McpServerNodeTool): string {
+	const credentialNames = Object.values(node.credentials ?? {}).map(({ name }) => name);
+	const url = MCP_SERVER_HTTP_REQUEST_NODE_TYPES.includes(node.nodeType)
+		? node.nodeParameters.url
+		: undefined;
+	return [
+		`Add the node "${node.name}" (${node.nodeType}) as a tool.`,
+		typeof url === 'string' ? `It sends requests to ${url}.` : undefined,
+		credentialNames.length > 0
+			? `AI clients of the server can use it with: ${credentialNames.join(', ')}.`
+			: undefined,
+	]
+		.filter((part) => part !== undefined)
+		.join(' ');
+}
+
+async function handleAddNodeTool(
+	context: InstanceAiContext,
+	service: InstanceAiCustomMcpServerService,
+	input: ActionInput<'add-node-tool'>,
+	ctx: ConfirmationToolContext,
+) {
+	return await withApproval(
+		context,
+		ctx,
+		'add-node-tool',
+		input.projectId,
+		async () => {
+			const [server] = await Promise.all([
+				service.getServer(toRef(input)),
+				service.checkNodeTool(toRef(input), input.node),
+			]);
+			return {
+				message: nodeToolCardMessage(input.node),
+				resourceName: server.name,
+				severity: 'info',
+			};
+		},
+		async () => {
+			const tool = toolSummary(await service.addNodeTool(toRef(input), input.node));
+			const server = await service.getServer(toRef(input));
+			await reportServerArtifact(context, server);
+			return { server: summary(server), tool };
+		},
+	);
+}
+
+const NODE_TOOL_TEXT =
+	'n8n takes the name and the description of a node tool from its node. To change them, the builder edits the node tool in the UI, or you remove the tool and add the node again.';
+
 async function handleUpdateTool(
 	context: InstanceAiContext,
 	service: InstanceAiCustomMcpServerService,
@@ -420,6 +559,7 @@ async function handleUpdateTool(
 		};
 	}
 	const { server, tool } = await service.getTool(toRef(input), input.toolId);
+	if (tool.kind === 'node') return { success: false, refused: true, reason: NODE_TOOL_TEXT };
 	return await withApproval(
 		context,
 		ctx,
@@ -452,6 +592,7 @@ async function handleGenerate(
 	ctx: ConfirmationToolContext,
 ) {
 	const { server, tool, toolDraftsAvailable } = await service.getTool(toRef(input), input.toolId);
+	if (tool.kind === 'node') return { success: false, refused: true, reason: NODE_TOOL_TEXT };
 	if (!toolDraftsAvailable) {
 		return { success: false, refused: true, reason: DRAFTS_NOT_AVAILABLE };
 	}
@@ -466,7 +607,7 @@ async function handleGenerate(
 		'generate',
 		input.projectId,
 		async () => ({
-			message: `Write ${target} again with AI, from the workflow.`,
+			message: `Write ${target} again with AI.`,
 			resourceName: tool.toolName,
 			severity: 'info',
 		}),
@@ -602,6 +743,12 @@ export function createCustomMcpServersTool(context: InstanceAiContext) {
 						return await handleToolCandidates(service, input);
 					case 'add-tools':
 						return await handleAddTools(context, service, input, ctx);
+					case 'agent-candidates':
+						return { candidates: await service.listAgentCandidates(toRef(input)) };
+					case 'add-agent-tool':
+						return await handleAddAgentTool(context, service, input, ctx);
+					case 'add-node-tool':
+						return await handleAddNodeTool(context, service, input, ctx);
 					case 'update-tool':
 						return await handleUpdateTool(context, service, input, ctx);
 					case 'generate':

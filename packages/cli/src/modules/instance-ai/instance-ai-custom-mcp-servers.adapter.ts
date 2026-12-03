@@ -1,4 +1,6 @@
 import {
+	AddMcpServerAgentToolDto,
+	AddMcpServerNodeToolDto,
 	AddMcpServerToolsDto,
 	CreateMcpServerDto,
 	MCP_SERVER_ACTION_SCOPES,
@@ -152,6 +154,45 @@ export class InstanceAiCustomMcpServersAdapterService {
 					await writeProject(MCP_SERVER_ACTION_SCOPES.addTools, projectId),
 					serverId,
 					dto.workflowIds,
+					actor,
+				);
+			},
+			listAgentCandidates: async ({ serverId, projectId }) => {
+				const { tools } = await services();
+				return await tools.listAgentCandidates(
+					user,
+					await readProject(MCP_SERVER_ACTION_SCOPES.toolCandidates, projectId),
+					serverId,
+				);
+			},
+			addAgentTool: async ({ serverId, projectId }, agentId) => {
+				const dto = AddMcpServerAgentToolDto.parse({ agentId });
+				const { tools } = await services();
+				return await tools.addAgentTool(
+					user,
+					await writeProject(MCP_SERVER_ACTION_SCOPES.addTools, projectId),
+					serverId,
+					dto.agentId,
+					actor,
+				);
+			},
+			checkNodeTool: async ({ projectId }, node) => {
+				const dto = AddMcpServerNodeToolDto.parse({ node });
+				const { tools } = await services();
+				await tools.checkNodeTool(
+					user,
+					await writeProject(MCP_SERVER_ACTION_SCOPES.addTools, projectId),
+					dto.node,
+				);
+			},
+			addNodeTool: async ({ serverId, projectId }, node) => {
+				const dto = AddMcpServerNodeToolDto.parse({ node });
+				const { tools } = await services();
+				return await tools.addNodeTool(
+					user,
+					await writeProject(MCP_SERVER_ACTION_SCOPES.addTools, projectId),
+					serverId,
+					dto.node,
 					actor,
 				);
 			},
