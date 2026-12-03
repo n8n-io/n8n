@@ -639,5 +639,19 @@ describe('components', () => {
 			expect(wrapper.container.querySelector('input')).toBeNull();
 			expect(wrapper.container.textContent).toContain('<input type="checkbox"');
 		});
+
+		// KNO-380: with the default typographer option, markdown-it 13 replaces each
+		// in-word apostrophe by copying the full text token, so the render time
+		// grows quadratically with the content length.
+		it('renders long text with many apostrophes in linear time', () => {
+			const content = "a'".repeat(100_000);
+
+			const start = performance.now();
+			const wrapper = render(N8nMarkdown, { props: { content } });
+			const elapsed = performance.now() - start;
+
+			expect(wrapper.container.textContent).toContain('a’a’a’');
+			expect(elapsed).toBeLessThan(2_000);
+		}, 60_000);
 	});
 });
