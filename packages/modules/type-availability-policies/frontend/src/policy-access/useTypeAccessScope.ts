@@ -1,5 +1,4 @@
 import type { PolicyAction } from '@n8n/api-types';
-import { computed, type Ref } from 'vue';
 
 import type { TypeAccessScope } from './typeAccessScope';
 import type { TypeAccessRow } from './typeAccessTable.types';
@@ -8,7 +7,7 @@ import type { RestrictedTypeKind } from '../type-availability-policies.constants
 
 /** The rows and the change flow of one kind, as a tab of a policy page uses them. */
 type KindAccess = {
-	types: Readonly<Ref<readonly TypeAccessRow[]>>;
+	rowOf: (name: string) => TypeAccessRow | undefined;
 	changeAccess: (name: string, access: PolicyAction, label: string) => Promise<void>;
 };
 
@@ -22,13 +21,7 @@ export function useTypeAccessScope(
 	source: Pick<TypeAccessScope, 'usageOf' | 'catalogNodeOf' | 'reload'>,
 ): TypeAccessScope {
 	const { manageableKinds } = usePolicyAdminAccess();
-	const rowsByKind = {
-		node: computed(() => new Map(accessByKind.node.types.value.map((row) => [row.name, row]))),
-		credential: computed(
-			() => new Map(accessByKind.credential.types.value.map((row) => [row.name, row])),
-		),
-	};
-	const rowOf = (kind: RestrictedTypeKind, name: string) => rowsByKind[kind].value.get(name);
+	const rowOf = (kind: RestrictedTypeKind, name: string) => accessByKind[kind].rowOf(name);
 
 	return {
 		accessOf: (kind, name) => rowOf(kind, name)?.access,

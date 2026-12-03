@@ -14,10 +14,8 @@ export function useInstancePolicy() {
 
 	return {
 		policies: store.policies,
-		loadStates: store.loadStates,
 		notEditable: store.notEditable,
 		typeAccess: store.typeAccess,
-		accessLoading: store.accessLoading,
 		load,
 		loadAccess,
 		loadUsage: store.loadUsage,

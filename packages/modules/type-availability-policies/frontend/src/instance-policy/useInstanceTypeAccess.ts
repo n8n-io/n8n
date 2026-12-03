@@ -1,6 +1,6 @@
 import { computed, onMounted } from 'vue';
 
-import { useInstancePolicyStore } from './instance-policy.store';
+import { useInstancePolicyStore, type InstanceTypeAccessEntry } from './instance-policy.store';
 import { isTypeAccessEditable } from './typeAccessRule';
 import type { TypeAccessRow } from '../policy-access/typeAccessTable.types';
 import { usePolicyAccess } from '../policy-access/usePolicyAccess';
@@ -17,22 +17,29 @@ export function useInstanceTypeAccess(kind: RestrictedTypeKind) {
 	const { pending, isChecking, changeAccess, changeAccessMany, selection, bulkBusy, bulkChange } =
 		useTypeAccessChanges(kind, {
 			usage: instancePolicy,
-			accessVersion: () => instancePolicy.typeAccess[kind]?.version,
 			pending: instancePolicy.pendingAccess[kind],
 			rows: () => types.value,
 			save: async (names, access) => await setAccessMany(kind, names, access),
 		});
 
-	const types = computed<InstanceTypeAccessRow[]>(() =>
-		Array.from(instancePolicy.typeAccess[kind]?.types.values() ?? [], (type) => ({
-			name: type.name,
-			access: pending.get(type.name)?.access ?? type.access,
-			matchedRuleId: type.matchedRuleId,
-			editable: isTypeAccessEditable(type),
-			checking: isChecking(type.name),
-			community: type.community,
-		})),
+	const toRow = (type: InstanceTypeAccessEntry): InstanceTypeAccessRow => ({
+		name: type.name,
+		access: pending.get(type.name)?.access ?? type.access,
+		matchedRuleId: type.matchedRuleId,
+		editable: isTypeAccessEditable(type),
+		checking: isChecking(type.name),
+		community: type.community,
+	});
+
+	const types = computed(() =>
+		Array.from(instancePolicy.typeAccess[kind]?.types.values() ?? [], toRow),
 	);
+
+	// A dialog reads a few types, so it does not build the rows of the whole kind.
+	const rowOf = (name: string) => {
+		const type = instancePolicy.typeAccess[kind]?.types.get(name);
+		return type && toRow(type);
+	};
 
 	const loading = computed(
 		() => instancePolicy.accessLoading[kind] || instancePolicy.loadStates[kind] === 'loading',
@@ -43,5 +50,5 @@ export function useInstanceTypeAccess(kind: RestrictedTypeKind) {
 		if (!loading.value) void loadAccess();
 	});
 
-	return { types, loading, changeAccess, changeAccessMany, selection, bulkBusy, bulkChange };
+	return { types, rowOf, loading, changeAccess, changeAccessMany, selection, bulkBusy, bulkChange };
 }

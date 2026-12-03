@@ -14,13 +14,18 @@ import {
 } from './usePendingTypeAccess';
 import type { RestrictedTypeKind } from '../type-availability-policies.constants';
 
-type TypeAccessChangeOptions = {
+type TypeAccessChangeOptions = (
+	| {
+			/** The version of the access that the page shows, or `undefined` before the first read. */
+			accessVersion: () => number | undefined;
+	  }
+	| {
+			/** Picks that another view of the same types also shows. */
+			pending: PendingTypeAccess;
+	  }
+) & {
 	/** The counts that the review shows before a type in use is restricted. */
 	usage: ReviewUsageSource;
-	/** The version of the access that the page shows, or `undefined` before the first read. */
-	accessVersion: () => number | undefined;
-	/** Picks that another view of the same types also shows. New ones when not set. */
-	pending?: PendingTypeAccess;
 	/** The rows that the page shows, with the pending picks applied. */
 	rows: () => readonly TypeAccessRow[];
 	/** The access values that this page can set. All of them when not set. */
@@ -32,7 +37,7 @@ type TypeAccessChangeOptions = {
 export function useTypeAccessChanges(kind: RestrictedTypeKind, options: TypeAccessChangeOptions) {
 	const restrictReview = useRestrictReviewStore();
 	const { pending, start, settle, isUnsaved } =
-		options.pending ?? usePendingTypeAccess(options.accessVersion);
+		'pending' in options ? options.pending : usePendingTypeAccess(options.accessVersion);
 
 	/**
 	 * Gives the types the same access in one save. Types that cannot change here, or that already

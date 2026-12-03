@@ -13,7 +13,7 @@ export function useInstanceTypeAccessScope(): TypeAccessScope {
 	const scope = useTypeAccessScope(
 		{ node: useInstanceTypeAccess('node'), credential: useInstanceTypeAccess('credential') },
 		{
-			usageOf: (kind, name) => instancePolicy.usageOf(kind, name),
+			usageOf: store.usageOf,
 			catalogNodeOf: (name) => catalogNodeOf(store.typeAccess.node?.types.get(name)),
 			reload: () => {
 				// A failed earlier read leaves the dropdowns disabled, so each open tries again.

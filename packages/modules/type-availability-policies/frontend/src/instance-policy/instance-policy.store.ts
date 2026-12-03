@@ -22,11 +22,13 @@ import {
 } from '../type-availability-policies.constants';
 import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
 
-type TypeAccessEntry = InstanceTypeAccess & { community?: CommunityNodeInfo };
+export type InstanceTypeAccessEntry = InstanceTypeAccess & { community?: CommunityNodeInfo };
 
 // One map for installed and uninstalled types, so that the table and the details dialog find both.
-function toTypeAccess(response: InstanceTypeAccessResponse): TypeAccessSnapshot<TypeAccessEntry> {
-	const types = new Map<string, TypeAccessEntry>();
+function toTypeAccess(
+	response: InstanceTypeAccessResponse,
+): TypeAccessSnapshot<InstanceTypeAccessEntry> {
+	const types = new Map<string, InstanceTypeAccessEntry>();
 
 	for (const type of response.types) {
 		// A generated tool variant has the name of its package too.
