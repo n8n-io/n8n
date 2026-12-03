@@ -55,7 +55,7 @@ export function usePendingTypeAccess(
 		return change !== undefined && change.savedVersion === undefined;
 	}
 
-	return { pending, start, settle, isUnsaved };
+	return { pending, start, settle, isUnsaved, clear: () => pending.clear() };
 }
 
 export type PendingTypeAccess = ReturnType<typeof usePendingTypeAccess>;

@@ -1,10 +1,11 @@
 import type { ProjectTypeAccess, SetProjectTypeAccessDto, TypeAccessChange } from '@n8n/api-types';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { defineStore } from 'pinia';
-import { computed, ref, shallowRef } from 'vue';
+import { computed, markRaw, ref, shallowRef } from 'vue';
 
 import { toTypeAccessSnapshot, usePolicyAccessState } from '../policy-access/policyAccessState';
-import { useTypeUsage } from '../policy-access/useTypeUsage';
+import { usePendingTypeAccess } from '../policy-access/usePendingTypeAccess';
+import { loadMissingUsage as loadMissing, useTypeUsage } from '../policy-access/useTypeUsage';
 import {
 	fetchProjectAccess,
 	fetchProjectPolicy,
@@ -66,6 +67,12 @@ export const useProjectPolicyStore = defineStore(PROJECT_POLICY_STORE_ID, () => 
 			}),
 	});
 
+	// The table and the access dialog share the picks of each kind, so both show a change that saves.
+	const pendingAccess = markRaw({
+		node: usePendingTypeAccess(() => state.typeAccess.node?.version),
+		credential: usePendingTypeAccess(() => state.typeAccess.credential?.version),
+	});
+
 	// The usage of one project. Another project gets new holders, so a late answer for the last
 	// project lands in a holder that nothing reads any more.
 	const makeUsage = (id: string) => ({
@@ -83,6 +90,10 @@ export const useProjectPolicyStore = defineStore(PROJECT_POLICY_STORE_ID, () => 
 		await usage.value?.[kind].load();
 	}
 
+	async function loadMissingUsage(kinds: readonly RestrictedTypeKind[]): Promise<void> {
+		if (usage.value) await loadMissing(usage.value, kinds);
+	}
+
 	/** `null` until the counts load, or when they do not load. */
 	const usageOf = (kind: RestrictedTypeKind, typeName: string) =>
 		usage.value?.[kind].usageOf(typeName) ?? null;
@@ -92,6 +103,8 @@ export const useProjectPolicyStore = defineStore(PROJECT_POLICY_STORE_ID, () => 
 		if (projectId.value === id) return;
 		projectId.value = id;
 		usage.value = makeUsage(id);
+		pendingAccess.node.clear();
+		pendingAccess.credential.clear();
 		state.reset();
 	}
 
@@ -123,7 +136,9 @@ export const useProjectPolicyStore = defineStore(PROJECT_POLICY_STORE_ID, () => 
 		loadAccess: state.loadAccess,
 		setAccess: state.setAccess,
 		loadUsage,
+		loadMissingUsage,
 		usageOf,
+		pendingAccess,
 		open,
 		followsInstance,
 		blockedAllowRuleIds,

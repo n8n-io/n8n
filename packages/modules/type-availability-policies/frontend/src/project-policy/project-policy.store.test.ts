@@ -148,6 +148,34 @@ describe('useProjectPolicyStore', () => {
 
 			expect(mocks.fetchProjectTypeUsage).not.toHaveBeenCalled();
 		});
+
+		it('reads again only the kinds whose usage did not load', async () => {
+			mocks.fetchProjectTypeUsage
+				.mockRejectedValueOnce(new Error('offline'))
+				.mockResolvedValue({ [SLACK]: SLACK_USAGE });
+			const store = openStore();
+			await store.loadUsage('node');
+			await store.loadUsage('credential');
+			mocks.fetchProjectTypeUsage.mockClear();
+
+			await store.loadMissingUsage(['node', 'credential']);
+
+			expect(mocks.fetchProjectTypeUsage).toHaveBeenCalledTimes(1);
+			expect(mocks.fetchProjectTypeUsage).toHaveBeenCalledWith(
+				expect.anything(),
+				'node',
+				'project-1',
+			);
+			expect(store.usageOf('node', SLACK)).toEqual(SLACK_USAGE);
+		});
+
+		it('reads no missing usage before a project is open', async () => {
+			const store = useProjectPolicyStore();
+
+			await store.loadMissingUsage(['node', 'credential']);
+
+			expect(mocks.fetchProjectTypeUsage).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('followsInstance', () => {
