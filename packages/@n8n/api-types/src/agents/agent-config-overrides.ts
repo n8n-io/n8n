@@ -91,7 +91,7 @@ function restoreBoundOverridePaths(override: unknown, prefix = ''): string[] {
 function restoreBoundOverrideError(overrides: AgentConfigOverrides): string | undefined {
 	const paths = restoreBoundOverridePaths(overrides);
 	if (paths.length === 0) return undefined;
-	return `Overrides cannot set credentials or models (${paths.join(', ')}): set them on the seeded Agent config and keep its memory with keepMemory`;
+	return `Overrides cannot set credentials or models (${paths.join(', ')}): set them on the seeded Agent config`;
 }
 
 function mergeAndValidate(
