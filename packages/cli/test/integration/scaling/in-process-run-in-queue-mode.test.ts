@@ -11,12 +11,14 @@ import type {
 	IWorkflowExecutionDataProcess,
 	WorkflowExecuteMode,
 } from 'n8n-workflow';
-import { createRunExecutionData } from 'n8n-workflow';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
+import { createRunExecutionData, ManualExecutionCancelledError } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
 import { mock } from 'vitest-mock-extended';
 
 import { ActiveExecutions } from '@/active-executions';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
+import { ExecutionStopService } from '@/scaling/execution-stop.service';
 import { ScalingService } from '@/scaling/scaling.service';
 import { WorkflowRunner } from '@/workflow-runner';
 
@@ -150,4 +152,34 @@ describe('A run with in-process hooks in queue mode', () => {
 			expect(activeExecutions.has(executionId)).toBe(false);
 		},
 	);
+
+	it('stops the run when a stop request arrives from another main', async () => {
+		const reached = createDeferredPromise();
+		const release = createDeferredPromise();
+		const executionId = await workflowRunner.run(
+			runData('manual', (additionalData) => {
+				additionalData.evalNodeMockHandler = async (context: IExecuteFunctions) => {
+					if (context.getNode().name !== HTTP) return undefined;
+					reached.resolve();
+					await release.promise;
+					return [[{ json: { mocked: true } }]];
+				};
+			}),
+		);
+		const finished = activeExecutions.getPostExecutePromise(executionId);
+		await reached.promise;
+
+		// The `stop-execution` broadcast that another main sends after its own stop request.
+		Container.get(ExecutionStopService).handleStopExecutionOnMain({ executionId });
+		release.resolve();
+
+		await expect(finished).rejects.toBeInstanceOf(ManualExecutionCancelledError);
+		expect(queue.addJob).not.toHaveBeenCalled();
+
+		// The run saves its outcome after the promise rejects.
+		await vi.waitFor(async () => {
+			const stored = await Container.get(ExecutionPersistence).findSingleExecution(executionId);
+			expect(stored?.status).toBe('canceled');
+		});
+	});
 });
