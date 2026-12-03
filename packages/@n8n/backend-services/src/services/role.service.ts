@@ -18,6 +18,7 @@ import {
 	Scope as DBScope,
 	ScopeRepository,
 	GLOBAL_ADMIN_ROLE,
+	GLOBAL_CHAT_USER_ROLE,
 	isUniqueConstraintError,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -488,6 +489,7 @@ export class RoleService {
 			case PROJECT_VIEWER_ROLE_SLUG:
 				return this.license.isProjectRoleViewerLicensed();
 			case GLOBAL_ADMIN_ROLE.slug:
+			case GLOBAL_CHAT_USER_ROLE.slug:
 				return this.license.isAdvancedPermissionsLicensed();
 			default:
 				// TODO: handle custom roles licensing
