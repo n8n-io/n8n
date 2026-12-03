@@ -37,7 +37,7 @@ import path from 'node:path';
 import { jsonParse } from 'n8n-workflow';
 import { z } from 'zod';
 
-import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
 
 import {
 	PackageDirectoryInventoryReader,
@@ -1033,9 +1033,10 @@ export class PromotionsService {
 
 	/** `movedWorkflowIds` comes from findCrossProjectMoves, so a moved workflow is never planned as a deletion. */
 	private async classifyApplySelection(
+		actor: User,
 		inventory: PackageDirectoryInventory,
 		projectId: string,
-		{ workflowIds, folderIds }: ApplySelection,
+		{ workflowIds, folderIds, credentialIds }: ApplySelection,
 		movedWorkflowIds: ReadonlySet<string>,
 	): Promise<ImportSelection> {
 		const branchFolderIds = new Set(
@@ -1048,6 +1049,29 @@ export class PromotionsService {
 			throw new BadRequestError(
 				`The following folders are not in this project's branch: ${invalidFolderIds.join(', ')}`,
 			);
+		}
+
+		const branchCredentialIds = new Set(
+			inventory.credentials
+				.filter((credential) => credential.projectId === projectId)
+				.map(({ credential }) => credential.id),
+		);
+		const invalidCredentialIds = credentialIds.filter((id) => !branchCredentialIds.has(id));
+		if (invalidCredentialIds.length > 0) {
+			throw new BadRequestError(
+				`The following credentials are not selectable in this project: ${invalidCredentialIds.join(', ')}`,
+			);
+		}
+
+		if (credentialIds.length > 0) {
+			const unreadable = await this.credentialSelection.findUnreadableOwnedIds(
+				actor,
+				projectId,
+				credentialIds,
+			);
+			if (credentialIds.some((id) => unreadable.has(id))) {
+				throw new ForbiddenError('You cannot read one of the selected credentials');
+			}
 		}
 
 		const branchWorkflowIds = new Set(
@@ -1084,6 +1108,7 @@ export class PromotionsService {
 			selectedWorkflowIds,
 			deletedWorkflowIds,
 			selectedFolderIds: folderIds,
+			selectedCredentialIds: credentialIds,
 		};
 	}
 
@@ -1192,6 +1217,7 @@ export class PromotionsService {
 		const inventory = await this.inventoryReader.read(reader);
 		const moves = await this.applyPreviewService.findCrossProjectMoves(inventory, projectId);
 		const selection = await this.classifyApplySelection(
+			actor,
 			inventory,
 			projectId,
 			requested,
@@ -1236,6 +1262,7 @@ export class PromotionsService {
 			...identity,
 			projectId,
 			selectedCount: selection.selectedWorkflowIds.length,
+			selectedCredentialCount: selection.selectedCredentialIds?.length ?? 0,
 			deletedCount: selection.deletedWorkflowIds?.length ?? 0,
 			confirmDestructiveChanges: confirmations.destructiveChanges,
 			confirmMissingDependencies: confirmations.missingDependencies,
@@ -2031,7 +2058,7 @@ async function pathExists(target: string): Promise<boolean> {
 }
 
 /** What a project Apply selects. The project details always come along. */
-type ApplySelection = { workflowIds: string[]; folderIds: string[] };
+type ApplySelection = { workflowIds: string[]; folderIds: string[]; credentialIds: string[] };
 
 /** The confirmations of a Continue. An Apply sends none. */
 type InstanceApplyConfirmations = Pick<
@@ -2040,7 +2067,11 @@ type InstanceApplyConfirmations = Pick<
 >;
 
 function toApplySelection(request: ApplySelectionDto | ContinueApplySelectionDto): ApplySelection {
-	return { workflowIds: request.workflowIds ?? [], folderIds: request.folderIds ?? [] };
+	return {
+		workflowIds: request.workflowIds ?? [],
+		folderIds: request.folderIds ?? [],
+		credentialIds: request.credentialIds ?? [],
+	};
 }
 
 function promotedOutcome(
