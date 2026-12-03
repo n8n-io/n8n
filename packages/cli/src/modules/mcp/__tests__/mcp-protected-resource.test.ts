@@ -34,6 +34,7 @@ import { Container } from '@n8n/di';
 
 import { CommunityPackagesConfig } from '@/modules/community-packages/community-packages.config';
 import { SkillsGate, SkillSyncFlagGate } from '@/modules/skills';
+import { AiGatewayService } from '@/services/ai-gateway.service';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 
 import { ACTIVITY_LOG_TOOLS, INSTANCE_CONTEXT_TOOLS } from '../mcp-scopes';
@@ -77,6 +78,10 @@ describe('McpProtectedResource', () => {
 		vi.clearAllMocks();
 		report.target = null;
 		mcpConfig.baseUrl = '';
+		mcpConfig.gatewayCreditsAllowedRedirectUris = [];
+		mcpSettingsService.canUseGatewayCredits.mockResolvedValue(true);
+		mcpSettingsService.getGatewayCreditsDailyLimitUsd.mockResolvedValue(5);
+		mcpSettingsService.getGatewayCreditsAllowedRedirectUris.mockResolvedValue([]);
 		moduleRegistry.isActive.mockReturnValue(true);
 		mockModuleSettings({});
 		licenseState.isFoldersLicensed.mockReturnValue(true);
@@ -85,11 +90,81 @@ describe('McpProtectedResource', () => {
 			mock<CommunityPackagesConfig>({ enabled: true, verifiedEnabled: true }),
 		);
 		Container.set(SkillsGate, mock<SkillsGate>({ isEnabled: true }));
+		Container.set(AiGatewayService, mock<AiGatewayService>({ isEnabled: () => true }));
 		Container.set(SkillSyncFlagGate, mock<SkillSyncFlagGate>({ isAvailable: true }));
 		Container.set(
 			AiPreferenceSettingsService,
 			mock<AiPreferenceSettingsService>({ isEnabled: true }),
 		);
+	});
+
+	describe('aiGateway:token', () => {
+		it('is a request-only scope, so no default grant includes it', () => {
+			expect(resource.requestOnlyScopes).toEqual(['aiGateway:token']);
+		});
+
+		it('is supported while Gateway credits are enabled, and unlocks no tool', async () => {
+			expect(resource.scopes).toContain('aiGateway:token');
+			expect((await resource.getScopeTools())['aiGateway:token']).toEqual([]);
+		});
+
+		it('is kept for a client whose redirect URIs are on the user computer or allowlisted', async () => {
+			mcpConfig.gatewayCreditsAllowedRedirectUris = ['https://nod.example.com/cb'];
+
+			await expect(
+				resource.narrowScopesForClient(
+					['workflow:read', 'aiGateway:token'],
+					['http://127.0.0.1:4000/cb', 'https://nod.example.com/cb'],
+				),
+			).resolves.toEqual(['workflow:read', 'aiGateway:token']);
+		});
+
+		it('is kept for a client whose redirect URI an admin allowlisted in the settings', async () => {
+			mcpSettingsService.getGatewayCreditsAllowedRedirectUris.mockResolvedValue([
+				'https://nod.acme.example/api/apps/callback',
+			]);
+
+			await expect(
+				resource.narrowScopesForClient(
+					['workflow:read', 'aiGateway:token'],
+					['https://nod.acme.example/api/apps/callback'],
+				),
+			).resolves.toEqual(['workflow:read', 'aiGateway:token']);
+		});
+
+		it.each([
+			['another URI', ['https://client.example.org/cb']],
+			['another path on an allowlisted origin', ['https://nod.example.com/other']],
+			[
+				'one URI that is not allowed among allowed ones',
+				['http://127.0.0.1:4000/cb', 'https://client.example.org/cb'],
+			],
+			['no URI', []],
+		])('is removed for a client with %s, leaving the other scopes', async (_, uris) => {
+			mcpConfig.gatewayCreditsAllowedRedirectUris = ['https://nod.example.com/cb'];
+
+			await expect(
+				resource.narrowScopesForClient(['workflow:read', 'aiGateway:token'], uris),
+			).resolves.toEqual(['workflow:read']);
+		});
+
+		it('is not grantable by a user that the Gateway credits setting does not allow', async () => {
+			const user = mock<User>();
+			expect(await resource.getGrantableScopes(user)).toContain('aiGateway:token');
+
+			mcpSettingsService.canUseGatewayCredits.mockResolvedValue(false);
+
+			const scopes = await resource.getGrantableScopes(user);
+			expect(scopes).not.toContain('aiGateway:token');
+			expect(scopes).toContain('workflow:read');
+		});
+
+		it('is withheld while Gateway credits are disabled', async () => {
+			Container.set(AiGatewayService, mock<AiGatewayService>({ isEnabled: () => false }));
+
+			expect(resource.scopes).not.toContain('aiGateway:token');
+			expect(await resource.getScopeTools()).not.toHaveProperty('aiGateway:token');
+		});
 	});
 
 	describe('getScopeTools', () => {

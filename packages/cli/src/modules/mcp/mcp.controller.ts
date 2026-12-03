@@ -1,13 +1,19 @@
 import { Logger } from '@n8n/backend-common';
-import { TelemetryProxy } from '@n8n/backend-services';
+import { EventService, TelemetryProxy } from '@n8n/backend-services';
 import { AuthenticatedRequest } from '@n8n/db';
 import { createIpRateLimit, Get, Head, Post, RootLevelController } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { SYSTEM_TRUSTED_SOURCE_ID } from '@n8n/inbound-auth';
 import { lazyImport } from '@n8n/utils/lazy-import';
 import type { Request, Response } from 'express';
 import { ErrorReporter } from 'n8n-core';
 
+import { OAuthClientRepository } from '@/modules/oauth-server/database/repositories/oauth-client.repository';
+import { AiGatewayService } from '@/services/ai-gateway.service';
+
 import { McpProtectedResource } from './mcp-protected-resource';
+import { canClientHoldGatewayToken } from './mcp-gateway-token';
+import { canIssueGatewayToken } from './mcp-scopes';
 import { McpServerMiddlewareService } from './mcp-server-middleware.service';
 import { McpConfig } from './mcp.config';
 import {
@@ -19,6 +25,7 @@ import {
 	MCP_EMPTY_PREFERENCES_NOTE_FLAG,
 } from './mcp.constants';
 import { McpService, type McpFeatureFlags } from './mcp.service';
+import { McpSettingsService } from './mcp.settings.service';
 import { isJSONRPCRequest } from './mcp.typeguards';
 import type {
 	McpAuthContext,
@@ -42,6 +49,10 @@ export class McpController {
 		private readonly telemetry: TelemetryProxy,
 		private readonly logger: Logger,
 		private readonly mcpProtectedResource: McpProtectedResource,
+		private readonly aiGatewayService: AiGatewayService,
+		private readonly oauthClientRepository: OAuthClientRepository,
+		private readonly mcpSettingsService: McpSettingsService,
+		private readonly eventService: EventService,
 	) {}
 
 	// Add CORS headers helper
@@ -208,6 +219,92 @@ export class McpController {
 					id: null,
 				});
 			}
+		}
+	}
+
+	/**
+	 * Gives the server of an MCP client, such as Nod, a short-lived token to call the AI
+	 * Gateway directly, billed to the signed-in user's Gateway credits.
+	 *
+	 * This is a plain endpoint and not an MCP tool on purpose: a tool result goes into a
+	 * model's context, and a model can be told to leak it. An OAuth grant needs the
+	 * `aiGateway:token` scope, which the consent screen offers only when the client asks for it.
+	 * An MCP API key is refused. The client's redirect URIs must all be on the user's own computer or
+	 * on an allowlisted origin. The route sends no CORS headers, so a web page cannot read the token.
+	 */
+	@Post('/gateway-token', {
+		ipRateLimit: createIpRateLimit(mcpConfig.rateLimitServer),
+		middlewares: [getEnabledMiddleware(), getAuthMiddleware()],
+		skipAuth: true,
+		usesTemplates: true,
+	})
+	async issueGatewayToken(req: AuthenticatedRequest, res: Response) {
+		res.header('Cache-Control', 'no-store');
+		const { mcpScopes, mcpCaller } = req as McpAuthenticatedRequest;
+
+		// First, so a client learns that Gateway credits are off instead of a missing scope.
+		if (!this.aiGatewayService.isEnabled()) {
+			res.json({ available: false });
+			return;
+		}
+
+		// Checked on every call, so an admin who changes the setting stops existing grants. Checked
+		// before the scope: a user who may not use Gateway credits is never offered the scope, and
+		// must learn why.
+		if (!(await this.mcpSettingsService.canUseGatewayCredits(req.user))) {
+			res.status(403).json({
+				message:
+					'Your n8n admin does not allow you to use Gateway credits in apps outside n8n. Ask an owner or admin to allow it in Settings, Instance-level MCP.',
+			});
+			return;
+		}
+
+		if (!canIssueGatewayToken(mcpScopes)) {
+			res.header('WWW-Authenticate', 'Bearer error="insufficient_scope", scope="aiGateway:token"');
+			res
+				.status(403)
+				.json({ message: 'An OAuth connection that grants the aiGateway:token scope is required' });
+			return;
+		}
+
+		// Only a grant that n8n issued passed its consent screen and redirect URI checks. A token
+		// from another trusted issuer can carry a client ID that matches a local client.
+		const issuedByN8n = req.ctx?.security?.subjectClaim?.sourceId === SYSTEM_TRUSTED_SOURCE_ID;
+		// Checked on every call, not only at consent, so removing a URI stops existing grants.
+		const client =
+			issuedByN8n && mcpCaller?.clientId
+				? await this.oauthClientRepository.findById(mcpCaller.clientId, {})
+				: null;
+		if (
+			!client ||
+			!canClientHoldGatewayToken(
+				client.redirectUris,
+				await this.mcpProtectedResource.gatewayCreditsRedirectAllowlist(),
+			)
+		) {
+			res.status(403).json({ message: 'This app is not allowed to use Gateway credits' });
+			return;
+		}
+
+		try {
+			const access = await this.aiGatewayService.issueExternalClientToken(req.user.id, {
+				dailySpendLimitUsd: await this.mcpSettingsService.getGatewayCreditsDailyLimitUsd(),
+			});
+			this.logger.info('Issued a Gateway credits token to an external client', {
+				userId: req.user.id,
+				authType: mcpCaller?.authType,
+				clientId: client.id,
+			});
+			this.eventService.emit('mcp-gateway-token-issued', {
+				userId: req.user.id,
+				clientId: client.id,
+				clientName: client.name,
+				dailySpendLimitUsd: access.dailySpendLimitUsd,
+			});
+			res.json({ available: true, ...access });
+		} catch (error) {
+			this.errorReporter.error(error);
+			res.status(502).json({ message: 'Could not get a token from Gateway credits' });
 		}
 	}
 

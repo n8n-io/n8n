@@ -32,16 +32,26 @@ export class McpModule implements ModuleInterface {
 	 * Settings exposed to the frontend under `/rest/module-settings`.
 	 *
 	 * The response shape will be
-	 * `{ mcp: { mcpAccessEnabled: boolean, mcpManagedByEnv: boolean, serverUrl: string, autoExposeNewWorkflows: boolean, preferencesEnabled: boolean } }`.
+	 * `{ mcp: { mcpAccessEnabled, mcpManagedByEnv, serverUrl, autoExposeNewWorkflows, preferencesEnabled, gatewayCreditsAvailable, gatewayCreditsAccess, gatewayCreditsDailyLimitUsd } }`.
+	 * Every signed-in user can read them, so the Gateway credits allowlist is not here.
 	 */
 	async settings() {
 		const { McpSettingsService } = await import('./mcp.settings.service.js');
 		const { McpProtectedResource } = await import('./mcp-protected-resource.js');
 		const mcpSettingsService = Container.get(McpSettingsService);
-		const [mcpAccessEnabled, autoExposeNewWorkflows, preferencesEnabled] = await Promise.all([
+		const { AiGatewayService } = await import('@/services/ai-gateway.service.js');
+		const [
+			mcpAccessEnabled,
+			autoExposeNewWorkflows,
+			preferencesEnabled,
+			gatewayCreditsAccess,
+			gatewayCreditsDailyLimitUsd,
+		] = await Promise.all([
 			mcpSettingsService.getEnabled(),
 			mcpSettingsService.getAutoExposeNewWorkflows(),
 			mcpSettingsService.getPreferencesEnabled(),
+			mcpSettingsService.getGatewayCreditsAccess(),
+			mcpSettingsService.getGatewayCreditsDailyLimitUsd(),
 		]);
 		const { mcpManagedByEnv } = Container.get(InstanceSettingsLoaderConfig);
 		// Canonical resource URL, so the UI shows the URL clients must actually
@@ -53,6 +63,9 @@ export class McpModule implements ModuleInterface {
 			serverUrl,
 			autoExposeNewWorkflows,
 			preferencesEnabled,
+			gatewayCreditsAvailable: Container.get(AiGatewayService).isEnabled(),
+			gatewayCreditsAccess,
+			gatewayCreditsDailyLimitUsd,
 		};
 	}
 

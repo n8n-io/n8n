@@ -217,8 +217,10 @@ export const eventNamesAudit = [
 // shape differs, but named under `n8n.audit.` so they group with audit events in the UI.
 export const eventNamesMcp = [
 	'n8n.audit.mcp.oauth.completed',
+	'n8n.audit.mcp.gateway.token.issued',
 	'n8n.audit.mcp.tool.called',
 	'n8n.audit.mcp.access.updated',
+	'n8n.audit.mcp.gateway.settings.updated',
 ] as const;
 
 export type EventNamesMcpType = (typeof eventNamesMcp)[number];

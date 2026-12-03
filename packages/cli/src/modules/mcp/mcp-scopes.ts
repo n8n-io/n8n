@@ -11,6 +11,7 @@ import {
 	MCP_UNDO_USER_PREFERENCE_TOOL_NAME,
 	MCP_UPDATE_USER_PREFERENCE_TOOL_NAME,
 } from './mcp.constants';
+import { GATEWAY_TOKEN_SCOPE } from './mcp-gateway-token';
 
 /**
  * Maps each grantable OAuth scope to the MCP tools it unlocks. A tool is
@@ -158,6 +159,9 @@ export const TOOLS_BY_SCOPE: Record<McpScope, readonly string[]> = {
 		MCP_MIGRATE_WORKFLOW_TOOL_NAME,
 		MCP_SET_MIGRATION_FINDING_STATUS_TOOL_NAME,
 	],
+	// Unlocks no tool. It lets a client's server fetch a Gateway credits token from
+	// `POST /mcp-server/gateway-token`, so the token never reaches a model. OAuth only.
+	'aiGateway:token': [],
 };
 
 /**
@@ -246,6 +250,16 @@ export const SKILL_TOOLS: ReadonlySet<string> = new Set([
 	...TOOLS_BY_SCOPE['skill:read'],
 	...TOOLS_BY_SCOPE['skill:write'],
 ]);
+
+/**
+ * Whether a caller may fetch a Gateway credits token from `POST /mcp-server/gateway-token`.
+ * Only an OAuth grant that includes `aiGateway:token`. A credential that is not
+ * scope-bearing, such as an MCP API key, is refused: the user never consented to spending
+ * credits from outside n8n, and API keys live long and are often stored in client config files.
+ */
+export function canIssueGatewayToken(grantedScopes: string[] | undefined): boolean {
+	return grantedScopes?.includes(GATEWAY_TOKEN_SCOPE) ?? false;
+}
 
 /** Registered only while Skill Sync is on. */
 export const SKILL_SOURCE_TOOLS: ReadonlySet<string> = new Set([

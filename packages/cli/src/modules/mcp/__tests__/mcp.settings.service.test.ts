@@ -1,7 +1,7 @@
 import type { Logger } from '@n8n/backend-common';
 import type { GlobalConfig } from '@n8n/config';
 import type { Settings, SettingsRepository, User, WorkflowRepository } from '@n8n/db';
-import { WorkflowEntity } from '@n8n/db';
+import { GLOBAL_ADMIN_ROLE, GLOBAL_MEMBER_ROLE, GLOBAL_OWNER_ROLE, WorkflowEntity } from '@n8n/db';
 import type { EntityManager, FindOperator } from '@n8n/typeorm';
 import { calculateWorkflowChecksum } from 'n8n-workflow';
 import type { Mock } from 'vitest';
@@ -91,6 +91,75 @@ describe('McpSettingsService', () => {
 			await service.setPreferencesEnabled(false);
 
 			expect(upsertByKey).toHaveBeenCalledWith(key, 'false', true, {});
+		});
+	});
+
+	describe('Gateway credits in apps outside n8n', () => {
+		const owner = { role: GLOBAL_OWNER_ROLE };
+		const admin = { role: GLOBAL_ADMIN_ROLE };
+		const member = { role: GLOBAL_MEMBER_ROLE };
+		const saved = (values: Record<string, string>) =>
+			findByKey.mockImplementation(async (key) =>
+				key in values ? mock<Settings>({ key, value: values[key] }) : null,
+			);
+
+		test('lets only the owner and admins use them when nothing is saved', async () => {
+			saved({});
+
+			await expect(service.getGatewayCreditsAccess()).resolves.toBe('admins');
+			await expect(service.canUseGatewayCredits(owner)).resolves.toBe(true);
+			await expect(service.canUseGatewayCredits(admin)).resolves.toBe(true);
+			await expect(service.canUseGatewayCredits(member)).resolves.toBe(false);
+		});
+
+		test.each([
+			{ access: 'everyone', allowed: [true, true, true] },
+			{ access: 'off', allowed: [false, false, false] },
+			{ access: 'not-a-value', allowed: [true, true, false] },
+		])('applies the saved access "$access"', async ({ access, allowed }) => {
+			saved({ 'mcp.gatewayCredits.access': access });
+
+			const result = await Promise.all(
+				[owner, admin, member].map(async (user) => await service.canUseGatewayCredits(user)),
+			);
+			expect(result).toEqual(allowed);
+		});
+
+		test.each([
+			{ value: undefined, expected: 5 },
+			{ value: '12.5', expected: 12.5 },
+			{ value: '0', expected: 5 },
+			{ value: 'abc', expected: 5 },
+		])('reads the daily limit "$value" as $expected', async ({ value, expected }) => {
+			saved(value === undefined ? {} : { 'mcp.gatewayCredits.dailyLimitUsd': value });
+
+			await expect(service.getGatewayCreditsDailyLimitUsd()).resolves.toBe(expected);
+		});
+
+		test('reads and saves the allowlisted redirect URIs', async () => {
+			saved({ 'mcp.gatewayCredits.allowedRedirectUris': '["https://nod.acme.example/cb"]' });
+			await expect(service.getGatewayCreditsAllowedRedirectUris()).resolves.toEqual([
+				'https://nod.acme.example/cb',
+			]);
+
+			saved({});
+			await expect(service.getGatewayCreditsAllowedRedirectUris()).resolves.toEqual([]);
+
+			await service.setGatewayCreditsAllowedRedirectUris(['https://nod.acme.example/cb']);
+			expect(upsertByKey).toHaveBeenCalledWith(
+				'mcp.gatewayCredits.allowedRedirectUris',
+				'["https://nod.acme.example/cb"]',
+				true,
+				{},
+			);
+		});
+
+		test('saves both values', async () => {
+			await service.setGatewayCreditsAccess('everyone');
+			await service.setGatewayCreditsDailyLimitUsd(20);
+
+			expect(upsertByKey).toHaveBeenCalledWith('mcp.gatewayCredits.access', 'everyone', true, {});
+			expect(upsertByKey).toHaveBeenCalledWith('mcp.gatewayCredits.dailyLimitUsd', '20', true, {});
 		});
 	});
 
