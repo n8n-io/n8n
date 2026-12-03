@@ -480,6 +480,15 @@ describe('PromotionEnvironmentView', () => {
 			await waitFor(() => expect(router.currentRoute.value.name).toBe(PROMOTIONS_SETTINGS_VIEW));
 		});
 
+		it('leads to the project environments page when the project edit page gets an instance environment', async () => {
+			api.fetchPromotionEnvironment.mockResolvedValue(applyEnvironment());
+			const router = await renderAt('/project-environments/edit/environment-apply');
+
+			await waitFor(() =>
+				expect(router.currentRoute.value.name).toBe(PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW),
+			);
+		});
+
 		it('tells the admin when the connection test fails after a save', async () => {
 			allowConnect();
 			api.fetchPromotionEnvironment.mockResolvedValue(projectEnvironment());

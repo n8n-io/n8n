@@ -197,17 +197,21 @@ describe('PromotionsModule project environments routes', () => {
 		},
 	);
 
-	it('opens the add page for a project environment of the chosen direction', async () => {
+	it.each([
+		['add', '/settings/promotions/project-environments/add/promote', { direction: 'promote' }],
+		['edit', '/settings/promotions/project-environments/edit/e1', { environmentId: 'e1' }],
+	])('opens the %s page for a project environment', async (_, path, expected) => {
 		setupAvailable();
 		const router = createTestRouter();
 
-		await router.push('/settings/promotions/project-environments/add/promote');
+		await router.push(path);
 
 		const route = router.currentRoute.value;
 		const props = route.matched.at(-1)?.props.default;
-		expect(typeof props === 'function' ? props(route) : props).toEqual(
-			expect.objectContaining({ direction: 'promote', scope: 'projects' }),
-		);
+		expect(typeof props === 'function' ? props(route) : props).toEqual({
+			...expected,
+			scope: 'projects',
+		});
 	});
 });
 

@@ -1,5 +1,6 @@
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { createTestingPinia } from '@pinia/testing';
+import { flushPromises } from '@vue/test-utils';
 import { screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 
@@ -80,8 +81,7 @@ const shownNames = () =>
 	environments.map(({ name }) => name).filter((name) => screen.queryByText(name));
 
 const searchFor = async (text: string) => {
-	const field = screen.getByTestId('promotion-project-environments-search');
-	const input = within(field).queryByRole('textbox') ?? field;
+	const input = screen.getByRole('textbox', { name: 'Search by name or project' });
 	await userEvent.clear(input);
 	if (text) await userEvent.type(input, text);
 };
@@ -127,29 +127,42 @@ describe('PromotionProjectEnvironmentsView', () => {
 		await waitFor(() => expect(shownNames()).toEqual(['Billing production', 'Spare']));
 	});
 
-	it('shows a text row when there is no project environment or no match, and an error when loading fails', async () => {
-		api.fetchPromotionEnvironments.mockResolvedValueOnce([]);
-		const { unmount } = renderView();
-
-		const empty = await screen.findByTestId('promotion-project-environments-empty');
-		expect(empty).toHaveTextContent('No project environments yet');
-		expect(within(empty.closest('td')!).queryByRole('button')).not.toBeInTheDocument();
-		unmount();
-
-		const second = renderView();
-		await screen.findByText('Spare');
-		await searchFor('nothing like this');
-		expect(screen.getByTestId('promotion-project-environments-empty')).toHaveTextContent(
-			'No project environments match the search or the filter',
-		);
-		second.unmount();
-
-		api.fetchPromotionEnvironments.mockRejectedValueOnce(new Error('Network error'));
+	it.each([
+		{
+			state: 'no project environment',
+			load: () => api.fetchPromotionEnvironments.mockResolvedValue([]),
+			search: '',
+			testId: 'promotion-project-environments-empty',
+			text: 'No project environments yet',
+		},
+		{
+			state: 'no match',
+			load: () => api.fetchPromotionEnvironments.mockResolvedValue(environments),
+			search: 'nothing like this',
+			testId: 'promotion-project-environments-empty',
+			text: 'No project environments match the search or the filter',
+		},
+		{
+			state: 'a failed load',
+			load: () => api.fetchPromotionEnvironments.mockRejectedValue(new Error('Network error')),
+			search: '',
+			testId: 'promotion-project-environments-load-error',
+			text: "Couldn't load environments",
+		},
+	])('shows one text without a button for $state', async ({ load, search, testId, text }) => {
+		load();
 		renderView();
+		if (search) {
+			await screen.findByText('Spare');
+			await searchFor(search);
+		}
+
+		const shown = await screen.findByTestId(testId);
+		expect(shown).toHaveTextContent(text);
+		expect(within(shown.closest('td') ?? shown).queryByRole('button')).not.toBeInTheDocument();
 		expect(
-			await screen.findByTestId('promotion-project-environments-load-error'),
-		).toHaveTextContent("Couldn't load environments");
-		expect(screen.queryByTestId('promotion-project-environments-empty')).not.toBeInTheDocument();
+			screen.queryAllByTestId(/^promotion-project-environments-(empty|load-error)$/),
+		).toHaveLength(1);
 	});
 
 	it('opens the add page for the chosen direction, and goes back to the Environments page', async () => {
@@ -201,6 +214,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 					'environment-spare',
 				);
 			} else {
+				await flushPromises();
 				expect(api.deletePromotionEnvironment).not.toHaveBeenCalled();
 				expect(screen.getByText('Spare')).toBeInTheDocument();
 			}
