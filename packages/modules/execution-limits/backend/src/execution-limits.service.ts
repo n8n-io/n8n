@@ -3,7 +3,7 @@ import {
 	executionLimitSettingsSchema,
 	type ExecutionLimitSettings,
 } from '@n8n/api-types';
-import { ProjectRepository, isForeignKeyConstraintError, type OperationContext } from '@n8n/db';
+import { ProjectRepository, isForeignKeyConstraintError } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 
@@ -174,22 +174,6 @@ export class ExecutionLimitsService {
 		loginId?: string,
 	): Promise<void> {
 		await this.writer.commit(updatedBy, loginId, this.deleteLimitsOf(projectIds));
-	}
-
-	async removeLimitOfDeletedProject(
-		projectId: string,
-		updatedBy: string | null,
-		loginId: string | undefined,
-		ctx: OperationContext,
-	): Promise<() => Promise<void>> {
-		const { announce } = await this.writer.writeIn(
-			ctx,
-			updatedBy,
-			loginId,
-			this.deleteLimitsOf([projectId]),
-		);
-
-		return announce;
 	}
 
 	private deleteLimitsOf(projectIds: string[]): LimitWrite<undefined> {

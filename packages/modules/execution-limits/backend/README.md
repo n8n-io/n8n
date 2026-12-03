@@ -61,6 +61,9 @@ audit. Each policy write still reloads the limits in memory.
   when its period fits in the instance period: the same period, or a day. A week does not
   fit in a month. A lower instance limit is accepted later, and the policy stays as it is.
 - A deleted policy removes its assignments.
+- A project delete takes no lock when the project has no policy. Project-specific limits
+  that are set on the project at the same moment can stay as a policy with no project. It
+  has no effect.
 
 ## Limit check
 
