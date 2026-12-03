@@ -3,12 +3,10 @@ import {
 	diffProjectLimits,
 	findProjectLimitsAboveInstanceLimit,
 	diffLimitSettings,
-	findRemovedAssignments,
 	isAboveInstanceLimit,
 	isDefaultProjectLimitAboveInstanceLimit,
 	isSamePolicy,
 } from '../execution-limit-rules';
-import type { PolicyAssignmentRow } from '../execution-limit-policy.repository';
 
 describe('findDuplicateProjectIds', () => {
 	it('returns each project that occurs more than one time, one time', () => {
@@ -148,22 +146,5 @@ describe('isSamePolicy', () => {
 		['no maximum', { ...free, maxExecutions: null }],
 	])('returns false for %s', (_, other) => {
 		expect(isSamePolicy(free, other)).toBe(false);
-	});
-});
-
-describe('findRemovedAssignments', () => {
-	const row = (projectId: string, policyId: string, maxExecutions = 1): PolicyAssignmentRow => ({
-		projectId,
-		policyId,
-		name: policyId,
-		periodUnit: 'month',
-		maxExecutions,
-	});
-
-	it('returns the assignments that are not in after, also when their values changed', () => {
-		const before = [row('a', 'own'), row('a', 'kept'), row('b', 'own')];
-		const after = [row('a', 'kept', 5), row('b', 'new')];
-
-		expect(findRemovedAssignments(before, after)).toEqual([row('a', 'own'), row('b', 'own')]);
 	});
 });
