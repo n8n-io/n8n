@@ -10,8 +10,7 @@ x-required-scope: execution:retry
 parameters:
   - $ref: ../../../../shared/spec/parameters/idempotencyKey.yml
   - schema:
-      type: integer
-      minimum: 1
+      type: string
     required: true
     description: The ID of the execution
     name: executionId

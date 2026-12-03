@@ -5,7 +5,7 @@
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
-| id | varchar(16) |  | false | [public.execution_annotation_tags](public.execution_annotation_tags.md) |  |  |
+| id | varchar(16) |  | false | [public.execution_annotation_tags](public.execution_annotation_tags.md) [public.execution_annotation_tags_v2](public.execution_annotation_tags_v2.md) |  |  |
 | name | varchar(24) |  | false |  |  |  |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 
@@ -32,6 +32,7 @@
 erDiagram
 
 "public.execution_annotation_tags" }o--|| "public.annotation_tag_entity" : "FOREIGN KEY (#quot;tagId#quot;) REFERENCES annotation_tag_entity(id) ON DELETE CASCADE"
+"public.execution_annotation_tags_v2" }o--|| "public.annotation_tag_entity" : "FOREIGN KEY (#quot;tagId#quot;) REFERENCES annotation_tag_entity(id) ON DELETE CASCADE"
 
 "public.annotation_tag_entity" {
   timestamp_3__with_time_zone createdAt
@@ -41,6 +42,10 @@ erDiagram
 }
 "public.execution_annotation_tags" {
   integer annotationId FK
+  varchar_24_ tagId FK
+}
+"public.execution_annotation_tags_v2" {
+  varchar_36_ executionId FK
   varchar_24_ tagId FK
 }
 ```

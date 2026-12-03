@@ -80,7 +80,9 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [evaluation_config](evaluation_config.md) | 12 |  | table |
 | [event_destinations](event_destinations.md) | 4 |  | table |
 | [execution_annotation_tags](execution_annotation_tags.md) | 2 |  | table |
+| [execution_annotation_tags_v2](execution_annotation_tags_v2.md) | 2 |  | table |
 | [execution_annotations](execution_annotations.md) | 6 |  | table |
+| [execution_annotations_v2](execution_annotations_v2.md) | 6 |  | table |
 | [execution_data](execution_data.md) | 4 |  | table |
 | [execution_entity](execution_entity.md) | 20 |  | table |
 | [execution_ledger](execution_ledger.md) | 16 |  | table |
@@ -345,7 +347,10 @@ erDiagram
 "evaluation_config" }o--|| "workflow_entity" : "FOREIGN KEY (workflowId) REFERENCES workflow_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "execution_annotation_tags" |o--|| "annotation_tag_entity" : "FOREIGN KEY (tagId) REFERENCES annotation_tag_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "execution_annotation_tags" |o--|| "execution_annotations" : "FOREIGN KEY (annotationId) REFERENCES execution_annotations (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"execution_annotation_tags_v2" |o--|| "annotation_tag_entity" : "FOREIGN KEY (tagId) REFERENCES annotation_tag_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"execution_annotation_tags_v2" |o--|| "execution_annotations_v2" : "FOREIGN KEY (executionId) REFERENCES execution_annotations_v2 (executionId) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "execution_annotations" }o--|| "execution_entity" : "FOREIGN KEY (executionId) REFERENCES execution_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"execution_annotations_v2" }o--|| "workflow_entity" : "FOREIGN KEY (workflowId) REFERENCES workflow_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "execution_data" |o--|| "execution_entity" : "FOREIGN KEY (executionId) REFERENCES execution_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "execution_entity" }o--|| "workflow_entity" : "FOREIGN KEY (workflowId) REFERENCES workflow_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "execution_limit_policy_assignment" |o--|| "project" : "FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
@@ -1296,6 +1301,10 @@ erDiagram
   INTEGER annotationId PK
   varchar_24_ tagId PK
 }
+"execution_annotation_tags_v2" {
+  varchar_36_ executionId PK
+  varchar_24_ tagId PK
+}
 "execution_annotations" {
   datetime_3_ createdAt
   INTEGER executionId FK
@@ -1303,6 +1312,14 @@ erDiagram
   TEXT note
   datetime_3_ updatedAt
   varchar_6_ vote
+}
+"execution_annotations_v2" {
+  datetime_3_ createdAt
+  varchar_36_ executionId PK
+  TEXT note
+  datetime_3_ updatedAt
+  varchar_6_ vote
+  varchar_36_ workflowId FK
 }
 "execution_data" {
   TEXT data

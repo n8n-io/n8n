@@ -1,5 +1,6 @@
 import type { DatabaseConfig } from '@n8n/config';
 import type {
+	ExecutionAnnotationV2Repository,
 	ExecutionListRepository,
 	ExecutionRepository,
 	ExecutionSummaries,
@@ -19,12 +20,20 @@ import { ExecutionListV2Service } from '../execution-list-v2.service';
 describe('ExecutionListV2Service', () => {
 	const executions = mock<ExecutionRepository>();
 	const workflows = mock<ExecutionListRepository>();
+	const annotationsV2 = mock<ExecutionAnnotationV2Repository>();
 	const dataPlane = mock<EngineDataPlaneProxyService>();
 	const databaseConfig = mock<DatabaseConfig>();
 	const reader = new EngineV2ExecutionReader(dataPlane);
 	// The real v1 service, so the control-plane queries it builds are asserted too.
 	const v1Service = new ExecutionListV1Service(databaseConfig, executions);
-	const service = new ExecutionListV2Service(v1Service, executions, workflows, reader, dataPlane);
+	const service = new ExecutionListV2Service(
+		v1Service,
+		executions,
+		workflows,
+		annotationsV2,
+		reader,
+		dataPlane,
+	);
 
 	const member = mock<User>({ id: 'member', role: { slug: 'global:member', scopes: [] } });
 	const owner = mock<User>({
@@ -86,6 +95,8 @@ describe('ExecutionListV2Service', () => {
 		dataPlane.searchExecutions.mockResolvedValue({ items: [], nextCursor: null, total: 0 });
 		workflows.findWorkflowIdsForExecutionList.mockResolvedValue(['wf-a']);
 		workflows.findNamesForExecutionList.mockResolvedValue([{ id: 'wf-a', name: 'Workflow A' }]);
+		annotationsV2.findByExecutionIds.mockResolvedValue(new Map());
+		annotationsV2.findExecutionIdsByFilter.mockResolvedValue([]);
 		executions.findManyByRangeQuery.mockResolvedValue([]);
 		executions.fetchCount.mockResolvedValue(0);
 	});
@@ -130,8 +141,6 @@ describe('ExecutionListV2Service', () => {
 	describe('control-plane-only filters', () => {
 		const cpOnly: Array<Partial<ExecutionSummaries.RangeQuery>> = [
 			{ metadata: [{ key: 'k', value: 'v', exactMatch: true }] },
-			{ annotationTags: ['tag'] },
-			{ vote: 'up' },
 			{ workflowVersionId: 'version' },
 		];
 
@@ -149,6 +158,51 @@ describe('ExecutionListV2Service', () => {
 
 			expect(result.results.map((r) => r.id)).toEqual(['10']);
 			expect(result.count).toBe(4);
+		});
+	});
+
+	describe('annotation filters', () => {
+		it('short-circuits DP search when no v2 annotations match', async () => {
+			annotationsV2.findExecutionIdsByFilter.mockResolvedValue([]);
+
+			await service.findPageWithCount(query({ annotationTags: ['tag-1'], vote: 'up' }));
+
+			expect(annotationsV2.findExecutionIdsByFilter).toHaveBeenCalledWith(
+				expect.objectContaining({
+					workflowIds: ['wf-a'],
+					annotationTags: ['tag-1'],
+					vote: 'up',
+				}),
+			);
+			expect(dataPlane.searchExecutions).not.toHaveBeenCalled();
+		});
+
+		it('passes matching v2 executionIds to DP search and hydrates annotations', async () => {
+			annotationsV2.findExecutionIdsByFilter.mockResolvedValue([uuid]);
+			annotationsV2.findByExecutionIds.mockResolvedValue(
+				new Map([[uuid, { vote: 'up', tags: [{ id: 'tag-1', name: 'reviewed' }] }]]),
+			);
+			dataPlane.searchExecutions.mockResolvedValue({
+				items: [v2Item(uuid)],
+				nextCursor: null,
+				total: 1,
+			});
+
+			const result = await service.findPageWithCount(
+				query({ annotationTags: ['tag-1'], vote: 'up' }),
+			);
+
+			expect(dataPlane.searchExecutions).toHaveBeenCalledWith(
+				expect.objectContaining({
+					workflowIds: ['wf-a'],
+					executionIds: [uuid],
+				}),
+			);
+			expect(result.results).toHaveLength(1);
+			expect(result.results[0].annotation).toEqual({
+				vote: 'up',
+				tags: [{ id: 'tag-1', name: 'reviewed' }],
+			});
 		});
 	});
 

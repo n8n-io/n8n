@@ -93,6 +93,13 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 				qb.andWhere(`${alias}.workflow_id = ANY(:workflowIds)`, { workflowIds: query.workflowIds });
 			}
 		}
+		if (query.executionIds) {
+			if (query.executionIds.length === 1) {
+				qb.andWhere(`${alias}.id = :executionId`, { executionId: query.executionIds[0] });
+			} else {
+				qb.andWhere(`${alias}.id = ANY(:executionIds)`, { executionIds: query.executionIds });
+			}
+		}
 		if (query.status) qb.andWhere(`${alias}.status = ANY(:statuses)`, { statuses: query.status });
 		if (query.hostMode) {
 			qb.andWhere(`${hostMode(alias)} = :hostMode`, { hostMode: query.hostMode });
@@ -147,6 +154,11 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 			qb.where(`execution.id = ${newest.getQuery()}`),
 		).getRawOne();
 		return row;
+	}
+
+	async setExecutionRetention(id: string, retained: boolean): Promise<void> {
+		const result = await this.executions.update({ id }, { retained });
+		if (!result.affected) throw new ExecutionNotFoundError(id);
 	}
 
 	private selectExecution(id: string): SelectQueryBuilder<WorkflowExecution> {

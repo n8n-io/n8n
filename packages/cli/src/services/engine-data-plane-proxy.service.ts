@@ -87,6 +87,9 @@ export interface EngineDataPlaneProvider {
 	/** `undefined` when the data plane holds no execution under that id. */
 	cancelExecution(id: ExecutionIdV2): Promise<CancelExecutionOutcome | undefined>;
 
+	/** Marks or unmarks an execution as protected from automatic pruning. Returns `false` if absent. */
+	setExecutionRetention(id: ExecutionIdV2, retained: boolean): Promise<boolean>;
+
 	/**
 	 * Phase one of a resume request: the execution's snapshot with its steps,
 	 * and the one step that accepts the request, or `null` when none does. The
@@ -162,6 +165,13 @@ export class EngineDataPlaneProxyService implements EngineDataPlaneProvider {
 		if (!this.provider) return undefined;
 
 		return await this.provider.cancelExecution(id);
+	}
+
+	/** As `getExecution`: no provider, no v2 execution to retain. */
+	async setExecutionRetention(id: ExecutionIdV2, retained: boolean): Promise<boolean> {
+		if (!this.provider) return false;
+
+		return await this.provider.setExecutionRetention(id, retained);
 	}
 
 	/** As `getExecution`: no provider, no v2 execution that could wait. */

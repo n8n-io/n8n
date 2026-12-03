@@ -4,7 +4,7 @@ import { Body, Get, Patch, Post, RestController } from '@n8n/decorators';
 import type { Scope } from '@n8n/permissions';
 import type { Response } from 'express';
 
-import { BadRequestError, NotFoundError, NotImplementedError } from '@n8n/errors';
+import { BadRequestError, NotFoundError } from '@n8n/errors';
 import { License } from '@/license';
 import { isPositiveInteger } from '@/utils';
 import { WorkflowSharingService } from '@n8n/backend-services';
@@ -150,11 +150,6 @@ export class ExecutionsController {
 
 		// Fail fast if no workflows are accessible
 		if (workflowIds.length === 0) throw new NotFoundError('Execution not found');
-
-		// The data plane stores no annotations.
-		if (isExecutionIdV2(req.params.id)) {
-			throw new NotImplementedError('Annotating engine v2 executions is not supported yet');
-		}
 
 		const { body: payload } = req;
 		const validatedPayload = validateExecutionUpdatePayload(payload);

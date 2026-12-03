@@ -20,6 +20,7 @@ import type {
 import {
 	AnnotationTagMappingRepository,
 	ExecutionAnnotationRepository,
+	ExecutionAnnotationV2Repository,
 	ExecutionRepository,
 	isForeignKeyConstraintError,
 	WorkflowHistoryRepository,
@@ -131,6 +132,7 @@ export class ExecutionService {
 		private readonly logger: Logger,
 		private readonly activeExecutions: ActiveExecutions,
 		private readonly executionAnnotationRepository: ExecutionAnnotationRepository,
+		private readonly executionAnnotationV2Repository: ExecutionAnnotationV2Repository,
 		private readonly annotationTagMappingRepository: AnnotationTagMappingRepository,
 		private readonly executionRepository: ExecutionRepository,
 		private readonly executionPersistence: ExecutionPersistence,
@@ -539,6 +541,11 @@ export class ExecutionService {
 			deleteConditions: { deleteBefore, ids },
 		});
 
+		const v2IdsToDelete = (ids ?? []).filter((id) => isExecutionIdV2(id));
+		if (v2IdsToDelete.length > 0) {
+			await this.executionAnnotationV2Repository.deleteByExecutionIds(v2IdsToDelete);
+		}
+
 		this.eventService.emit('execution-deleted', {
 			user: toUserLike(user),
 			executionIds: ids ?? [],
@@ -881,6 +888,39 @@ export class ExecutionService {
 		updateData: ExecutionRequest.ExecutionUpdatePayload,
 		sharedWorkflowIds: string[],
 	) {
+		if (isExecutionIdV2(executionId)) {
+			const execution = await this.engineV2ExecutionReader.findOne(executionId, sharedWorkflowIds, {
+				includeData: false,
+			});
+
+			if (!execution) {
+				this.logger.info('Attempt to read execution was blocked due to insufficient permissions', {
+					executionId,
+				});
+
+				throw new NotFoundError('Execution not found');
+			}
+
+			try {
+				await this.executionAnnotationV2Repository.upsertWithTags(
+					executionId,
+					execution.workflowId,
+					{
+						vote: updateData.vote,
+						tags: updateData.tags,
+					},
+				);
+			} catch (error) {
+				if (isForeignKeyConstraintError(error)) {
+					throw new NotFoundError('Some tags not found');
+				}
+				throw error;
+			}
+
+			await this.engineDataPlane.setExecutionRetention(executionId, true);
+			return;
+		}
+
 		// Check if user can access the execution
 		const execution = await this.executionRepository.findIfAccessible(
 			executionId,
@@ -917,7 +957,7 @@ export class ExecutionService {
 	/**
 	 * Load an execution from engine v1 or v2, based on the shape of the id.
 	 * Returns `undefined` if the execution does not belong to one of `workflowIds`.
-	 * A v2 execution has no annotations, retries or `waitTill`.
+	 * A v2 execution has no retries or `waitTill`; its annotation is hydrated from CP.
 	 */
 	async findOneAcrossEngines(
 		executionId: string,
@@ -929,9 +969,24 @@ export class ExecutionService {
 		} = {},
 	): Promise<IExecutionResponse | IExecutionBase | undefined> {
 		if (isExecutionIdV2(executionId)) {
-			// The data plane stores no annotation and caps no data size, so it
-			// reads only `includeData` off the options.
-			return await this.engineV2ExecutionReader.findOne(executionId, workflowIds, options);
+			const execution = await this.engineV2ExecutionReader.findOne(
+				executionId,
+				workflowIds,
+				options,
+			);
+			if (!execution) return undefined;
+
+			if ('data' in execution && options.includeAnnotation !== false) {
+				const annotation = await this.executionAnnotationV2Repository.findWithTags(executionId);
+				if (annotation) {
+					execution.annotation = {
+						vote: annotation.vote ?? null,
+						tags: (annotation.tags ?? []).map(({ id, name }) => ({ id, name })),
+					};
+				}
+			}
+
+			return execution;
 		}
 
 		return await this.executionPersistence.findOneInWorkflows(executionId, workflowIds, options);
@@ -1033,6 +1088,25 @@ export class ExecutionService {
 	}
 
 	async getExecutionTags(executionId: string, sharedWorkflowIds: string[]) {
+		if (isExecutionIdV2(executionId)) {
+			const execution = await this.engineV2ExecutionReader.findOne(executionId, sharedWorkflowIds, {
+				includeData: false,
+			});
+
+			if (!execution) {
+				throw new NotFoundError('Not Found');
+			}
+
+			const annotation = await this.executionAnnotationV2Repository.findWithTags(executionId);
+
+			return (annotation?.tags ?? []).map(({ id, name, createdAt, updatedAt }) => ({
+				id,
+				name,
+				createdAt,
+				updatedAt,
+			}));
+		}
+
 		const execution = await this.findOneInWorkflows(executionId, sharedWorkflowIds, {
 			includeData: false,
 			includeAnnotation: false,
@@ -1056,6 +1130,41 @@ export class ExecutionService {
 	}
 
 	async updateExecutionTags(executionId: string, tagIds: string[], sharedWorkflowIds: string[]) {
+		if (isExecutionIdV2(executionId)) {
+			const execution = await this.engineV2ExecutionReader.findOne(executionId, sharedWorkflowIds, {
+				includeData: false,
+			});
+
+			if (!execution) {
+				throw new NotFoundError('Not Found');
+			}
+
+			try {
+				await this.executionAnnotationV2Repository.upsertWithTags(
+					executionId,
+					execution.workflowId,
+					{ tags: tagIds },
+				);
+			} catch (error) {
+				if (isForeignKeyConstraintError(error)) {
+					throw new NotFoundError('Some tags not found');
+				}
+				throw error;
+			}
+
+			await this.engineDataPlane.setExecutionRetention(executionId, true);
+
+			const updatedAnnotation =
+				await this.executionAnnotationV2Repository.findWithTags(executionId);
+
+			return (updatedAnnotation?.tags ?? []).map(({ id, name, createdAt, updatedAt }) => ({
+				id,
+				name,
+				createdAt,
+				updatedAt,
+			}));
+		}
+
 		const execution = await this.findOneInWorkflows(executionId, sharedWorkflowIds, {
 			includeData: false,
 			includeAnnotation: false,

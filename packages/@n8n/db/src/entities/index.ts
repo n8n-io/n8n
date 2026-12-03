@@ -15,6 +15,7 @@ import { AiBuilderTemporaryWorkflow } from './ai-builder-temporary-workflow';
 import { AiPreference } from './ai-preference';
 import { AnnotationTagEntity } from './annotation-tag-entity.ee';
 import { AnnotationTagMapping } from './annotation-tag-mapping.ee';
+import { AnnotationTagMappingV2 } from './annotation-tag-mapping-v2.ee';
 import { ApiKey } from './api-key';
 import { AuthIdentity } from './auth-identity';
 import { AuthProviderSyncHistory } from './auth-provider-sync-history';
@@ -33,6 +34,7 @@ import {
 import { EvaluationCollection } from './evaluation-collection.ee';
 import { EvaluationConfig } from './evaluation-config.ee';
 import { ExecutionAnnotation } from './execution-annotation.ee';
+import { ExecutionAnnotationV2 } from './execution-annotation-v2.ee';
 import { ExecutionData } from './execution-data';
 import { ExecutionEntity } from './execution-entity';
 import type { ExecutionDataStorageLocation } from './execution-entity';
@@ -231,7 +233,9 @@ export {
 	ExecutionMetadata,
 	AnnotationTagEntity,
 	ExecutionAnnotation,
+	ExecutionAnnotationV2,
 	AnnotationTagMapping,
+	AnnotationTagMappingV2,
 	TestRun,
 	TestCaseExecution,
 	ExecutionEntity,
@@ -305,7 +309,9 @@ export const entities = {
 	ExecutionMetadata,
 	AnnotationTagEntity,
 	ExecutionAnnotation,
+	ExecutionAnnotationV2,
 	AnnotationTagMapping,
+	AnnotationTagMappingV2,
 	TestRun,
 	TestCaseExecution,
 	ExecutionEntity,

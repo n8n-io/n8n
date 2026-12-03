@@ -114,6 +114,10 @@ export class WorkflowExecution {
 	@Column({ name: 'stale_after', type: 'timestamptz', precision: 3, nullable: true })
 	staleAfter!: Date | null;
 
+	/** Whether automatic pruning must skip this execution (e.g. annotated or pinned by host). */
+	@Column('boolean', { name: 'retained', default: false })
+	retained!: boolean;
+
 	@CreateDateColumn({ name: 'created_at', type: 'timestamptz', precision: 3 })
 	createdAt!: Date;
 

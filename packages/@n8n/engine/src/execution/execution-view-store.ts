@@ -35,6 +35,8 @@ export interface ExecutionListItemView {
 /** The filter half of a list query: which executions, with no say in how many or from where. */
 export interface ExecutionListFilter {
 	workflowIds: readonly string[] | 'all';
+	/** Optional subset of execution IDs to restrict results to (e.g. CP-side annotation/metadata pre-filter). */
+	executionIds?: readonly string[];
 	status?: ExecutionStatus[];
 	hostMode?: string;
 	/** Only the sub-executions of this execution. */
@@ -152,4 +154,7 @@ export interface ExecutionViewStore {
 	loadLatestExecutionWithStepsView(
 		filter: ExecutionListFilter,
 	): Promise<ExecutionWithStepsView | undefined>;
+
+	/** Marks or unmarks an execution as protected from automatic pruning. Throws `ExecutionNotFoundError` if absent. */
+	setExecutionRetention(id: string, retained: boolean): Promise<void>;
 }

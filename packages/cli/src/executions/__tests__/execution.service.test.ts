@@ -10,6 +10,7 @@ import { GlobalConfig } from '@n8n/config';
 import type {
 	AnnotationTagMappingRepository,
 	ExecutionAnnotationRepository,
+	ExecutionAnnotationV2Repository,
 	IExecutionBase,
 	IExecutionDb,
 	IExecutionResponse,
@@ -57,6 +58,7 @@ describe('ExecutionService', () => {
 	const scalingService = mockInstance(ScalingService);
 	const activeExecutions = mock<ActiveExecutions>();
 	const executionAnnotationRepository = mock<ExecutionAnnotationRepository>();
+	const executionAnnotationV2Repository = mock<ExecutionAnnotationV2Repository>();
 	const annotationTagMappingRepository = mock<AnnotationTagMappingRepository>();
 	const executionRepository = mock<ExecutionRepository>();
 	const executionPersistence = mock<ExecutionPersistence>();
@@ -80,6 +82,7 @@ describe('ExecutionService', () => {
 		mock(),
 		activeExecutions,
 		executionAnnotationRepository,
+		executionAnnotationV2Repository,
 		annotationTagMappingRepository,
 		executionRepository,
 		executionPersistence,
@@ -318,6 +321,7 @@ describe('ExecutionService', () => {
 				activeExecutions,
 				mock(),
 				mock(),
+				mock(),
 				executionRepository,
 				executionPersistence,
 				mock(),
@@ -401,6 +405,7 @@ describe('ExecutionService', () => {
 				globalConfig,
 				mock(),
 				activeExecutions,
+				mock(),
 				mock(),
 				mock(),
 				executionRepository,
@@ -2040,6 +2045,52 @@ describe('ExecutionService', () => {
 			await expect(executionService.updateExecutionTags('1', ['tag-1'], ['wf-1'])).rejects.toThrow(
 				dbError,
 			);
+		});
+
+		it('should annotate a v2 execution, pin retention in DP, and return hydrated tags', async () => {
+			engineV2ExecutionReader.findOne.mockResolvedValue(
+				mock<IExecutionBase>({ id: V2_EXECUTION_ID, workflowId: 'wf-1' }),
+			);
+			executionAnnotationV2Repository.upsertWithTags.mockResolvedValue(undefined);
+			engineDataPlane.setExecutionRetention.mockResolvedValue(true);
+
+			await executionService.annotate(V2_EXECUTION_ID, { vote: 'up', tags: ['tag-1'] }, ['wf-1']);
+
+			expect(executionAnnotationV2Repository.upsertWithTags).toHaveBeenCalledWith(
+				V2_EXECUTION_ID,
+				'wf-1',
+				{ vote: 'up', tags: ['tag-1'] },
+			);
+			expect(engineDataPlane.setExecutionRetention).toHaveBeenCalledWith(V2_EXECUTION_ID, true);
+		});
+
+		it('should get and update tags for a v2 execution', async () => {
+			const tagDate = new Date('2026-01-01');
+			engineV2ExecutionReader.findOne.mockResolvedValue(
+				mock<IExecutionBase>({ id: V2_EXECUTION_ID, workflowId: 'wf-1' }),
+			);
+			executionAnnotationV2Repository.upsertWithTags.mockResolvedValue(undefined);
+			engineDataPlane.setExecutionRetention.mockResolvedValue(true);
+			executionAnnotationV2Repository.findWithTags.mockResolvedValue({
+				executionId: V2_EXECUTION_ID,
+				workflowId: 'wf-1',
+				vote: null,
+				note: null,
+				tags: [{ id: 'tag-1', name: 'v2-tag', createdAt: tagDate, updatedAt: tagDate }],
+			} as never);
+
+			const updated = await executionService.updateExecutionTags(
+				V2_EXECUTION_ID,
+				['tag-1'],
+				['wf-1'],
+			);
+			expect(updated).toEqual([
+				{ id: 'tag-1', name: 'v2-tag', createdAt: tagDate, updatedAt: tagDate },
+			]);
+			expect(engineDataPlane.setExecutionRetention).toHaveBeenCalledWith(V2_EXECUTION_ID, true);
+
+			const fetched = await executionService.getExecutionTags(V2_EXECUTION_ID, ['wf-1']);
+			expect(fetched).toEqual(updated);
 		});
 	});
 });

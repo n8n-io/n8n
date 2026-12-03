@@ -32,6 +32,8 @@ export type {
 	CancelExecutionResponse,
 	EngineErrorResponse,
 	ExecutionSnapshot,
+	SetExecutionRetentionRequest,
+	SetExecutionRetentionResponse,
 	StepDetail,
 	SubExecutionDetail,
 } from './server';

@@ -3,6 +3,8 @@ export type { EngineServerDeps } from './create-engine-server';
 export type {
 	CancelExecutionResponse,
 	ExecutionSnapshot,
+	SetExecutionRetentionRequest,
+	SetExecutionRetentionResponse,
 	StepDetail,
 	SubExecutionDetail,
 } from './api.types';

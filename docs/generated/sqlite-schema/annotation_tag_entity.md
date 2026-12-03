@@ -16,7 +16,7 @@ CREATE TABLE "annotation_tag_entity" ("id" varchar(16) PRIMARY KEY NOT NULL, "na
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | createdAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
-| id | varchar(16) |  | false | [execution_annotation_tags](execution_annotation_tags.md) |  |  |
+| id | varchar(16) |  | false | [execution_annotation_tags](execution_annotation_tags.md) [execution_annotation_tags_v2](execution_annotation_tags_v2.md) |  |  |
 | name | varchar(24) |  | false |  |  |  |
 | updatedAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
 
@@ -40,6 +40,7 @@ CREATE TABLE "annotation_tag_entity" ("id" varchar(16) PRIMARY KEY NOT NULL, "na
 erDiagram
 
 "execution_annotation_tags" |o--|| "annotation_tag_entity" : "FOREIGN KEY (tagId) REFERENCES annotation_tag_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"execution_annotation_tags_v2" |o--|| "annotation_tag_entity" : "FOREIGN KEY (tagId) REFERENCES annotation_tag_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 
 "annotation_tag_entity" {
   datetime_3_ createdAt
@@ -49,6 +50,10 @@ erDiagram
 }
 "execution_annotation_tags" {
   INTEGER annotationId PK
+  varchar_24_ tagId PK
+}
+"execution_annotation_tags_v2" {
+  varchar_36_ executionId PK
   varchar_24_ tagId PK
 }
 ```

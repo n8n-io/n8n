@@ -37,6 +37,8 @@ type WorkflowAccess = string[] | ((workflowId: string) => Promise<boolean>);
 export interface EngineV2SearchQuery {
 	/** A v1 status filter; resolved internally to the v2 statuses that map onto it. */
 	status?: ExecutionStatusV1[];
+	/** Optional subset of v2 execution IDs (e.g. from CP annotation pre-filtering). */
+	executionIds?: readonly string[];
 	mode?: WorkflowExecuteMode;
 	startedAfter?: string;
 	startedBefore?: string;
@@ -153,12 +155,13 @@ export class EngineV2ExecutionReader {
 	}
 
 	private buildFilter(
-		query: EngineV2LatestQuery,
+		query: EngineV2LatestQuery & Pick<EngineV2SearchQuery, 'executionIds'>,
 		scope: V2Scope,
 		status: ExecutionStatus[] | undefined,
 	): FindLatestExecutionRequest {
 		return {
 			workflowIds: scope,
+			...(query.executionIds ? { executionIds: query.executionIds } : {}),
 			status,
 			...toModeFilter(query.mode),
 			createdAfter: query.startedAfter ? new Date(query.startedAfter).toISOString() : undefined,

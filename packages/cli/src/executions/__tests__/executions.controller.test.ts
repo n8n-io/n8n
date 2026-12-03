@@ -53,12 +53,21 @@ describe('ExecutionsController', () => {
 			await expect(executionsController.update(req)).rejects.toThrow(BadRequestError);
 		});
 
-		it('should 501 for an engine v2 id, which has no annotation store', async () => {
+		it('should annotate an engine v2 id and return the updated execution', async () => {
 			workflowSharingService.getSharedWorkflowIds.mockResolvedValue(['wf-1']);
-			const req = mock<ExecutionRequest.Update>({ params: { id: V2_EXECUTION_ID } });
+			const req = mock<ExecutionRequest.Update>({
+				params: { id: V2_EXECUTION_ID },
+				body: { vote: 'up', tags: ['tag-1'] },
+			});
 
-			await expect(executionsController.update(req)).rejects.toThrow(NotImplementedError);
-			expect(executionService.annotate).not.toHaveBeenCalled();
+			await executionsController.update(req);
+
+			expect(executionService.annotate).toHaveBeenCalledWith(
+				V2_EXECUTION_ID,
+				{ vote: 'up', tags: ['tag-1'] },
+				['wf-1'],
+			);
+			expect(executionService.findOne).toHaveBeenCalledWith(req, ['wf-1']);
 		});
 
 		it('should 404 for an engine v2 id when no workflows are accessible', async () => {

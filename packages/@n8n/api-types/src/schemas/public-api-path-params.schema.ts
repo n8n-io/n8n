@@ -18,7 +18,14 @@ const stringIdParamSchema = (description: string) => z.string().openapi({ param:
 
 const NANOID_REGEX = /^[A-Za-z0-9]{16}$/;
 
-export const executionIdParamSchema = numericIdParamSchema('The ID of the execution');
+const UUID_V7_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export const executionIdParamSchema = z
+	.string()
+	.refine((value) => /^(?!0+$)\d+$/.test(value) || UUID_V7_REGEX.test(value), {
+		message: 'must be a positive integer or a UUIDv7 execution ID',
+	})
+	.openapi({ type: 'string', param: { description: 'The ID of the execution' } });
 
 export const workflowIdParamSchema = stringIdParamSchema('The ID of the workflow');
 export const agentIdParamSchema = stringIdParamSchema('The ID of the agent.');
