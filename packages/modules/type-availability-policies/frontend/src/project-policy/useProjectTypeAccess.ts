@@ -36,7 +36,7 @@ export function useProjectTypeAccess(kind: RestrictedTypeKind, projectName: () =
 	const store = useProjectPolicyStore();
 	const { loadAccess, setAccess } = usePolicyAccess(store, [kind]);
 	const changeOf = (type: ProjectTypeAccess, access: PolicyAction) =>
-		projectChangeOf(type, access, store.policies[kind]?.rules);
+		projectChangeOf(type, access, kind, store.policies[kind]?.rules);
 
 	function showBulkSaved(access: PolicyAction, count: number) {
 		if (access === 'delegate') return;

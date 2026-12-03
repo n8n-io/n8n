@@ -1,11 +1,17 @@
-import type { PolicyAction, PolicyRule, ProjectTypeAccess, TypeAccessChange } from '@n8n/api-types';
+import type {
+	PolicyAction,
+	PolicyRule,
+	PolicySelector,
+	ProjectTypeAccess,
+	TypeAccessChange,
+} from '@n8n/api-types';
 
 import {
 	OPT_IN_ACCESS_OPTIONS,
 	PROJECT_ACCESS_OPTIONS,
 	type AccessOption,
 } from '../policy-access/accessOptions';
-import type { TypeAccessSetBy } from '../type-availability-policies.constants';
+import type { RestrictedTypeKind, TypeAccessSetBy } from '../type-availability-policies.constants';
 
 /** What a project write sends for one type: a rule of the project, or no rule. */
 export type ProjectAccessChange = Exclude<TypeAccessChange['access'], 'delegate'>;
@@ -28,6 +34,22 @@ export function accessOptionsOf(type: ProjectTypeAccess): readonly AccessOption[
 }
 
 /**
+ * True when the selector can match the type on the server. The page cannot resolve the package
+ * of a credential type or what it extends, so those selectors count as a match.
+ */
+function canMatch(selector: PolicySelector, kind: RestrictedTypeKind, typeName: string): boolean {
+	switch (selector.kind) {
+		case 'name':
+			// The server also matches a tool variant by the name of its base node.
+			return selector.value === typeName || `${selector.value}Tool` === typeName;
+		case 'package':
+			return kind === 'credential' || typeName.split('.')[0] === selector.value;
+		case 'extends':
+			return true;
+	}
+}
+
+/**
  * The change that gives the type the picked access in the project. Allowed removes the rule of
  * the project, unless the instance leaves the type to projects: then only an `allow` rule lifts it.
  * `rules` are the rules of the project.
@@ -35,6 +57,7 @@ export function accessOptionsOf(type: ProjectTypeAccess): readonly AccessOption[
 export function projectChangeOf(
 	type: ProjectTypeAccess,
 	picked: PolicyAction,
+	kind: RestrictedTypeKind,
 	rules: readonly PolicyRule[] | undefined,
 ): ProjectAccessChange {
 	if (!isOptIn(type)) return picked === 'allow' ? 'inherit' : 'deny';
@@ -42,15 +65,12 @@ export function projectChangeOf(
 	if (type.access === 'deny') return 'inherit';
 
 	// `inherit` removes only the rules that name the type, so it restricts the type only when no
-	// other allow rule of the project can match it. The server also matches a tool variant by the
-	// name of its base node, so a rule that names `<type>` without `Tool` counts as a match.
+	// other allow rule of the project can match it.
 	const deciding = rules?.find(({ id }) => id === type.matchedRuleId);
 	const namesType = deciding?.selector.kind === 'name' && deciding.selector.value === type.name;
 	const otherAllowMatches = (rules ?? []).some(
 		({ id, action, selector }) =>
-			id !== deciding?.id &&
-			action === 'allow' &&
-			(selector.kind !== 'name' || type.name === `${selector.value}Tool`),
+			id !== deciding?.id && action === 'allow' && canMatch(selector, kind, type.name),
 	);
 	return namesType && !otherAllowMatches ? 'inherit' : 'deny';
 }

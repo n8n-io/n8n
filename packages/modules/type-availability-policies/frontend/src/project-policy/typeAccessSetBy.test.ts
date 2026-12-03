@@ -79,25 +79,32 @@ describe('projectChangeOf', () => {
 		['allow', 'inherit'],
 		['deny', 'deny'],
 	] as const)('removes or adds a rule for a type the instance allows: %s', (picked, change) => {
-		expect(projectChangeOf(type('allow', 'instance'), picked, [])).toBe(change);
+		expect(projectChangeOf(type('allow', 'instance'), picked, 'credential', [])).toBe(change);
 	});
 
 	it('adds an allow rule to lift a type restricted by default', () => {
-		expect(projectChangeOf(restrictedByDefault, 'allow', [])).toBe('allow');
+		expect(projectChangeOf(restrictedByDefault, 'allow', 'credential', [])).toBe('allow');
 	});
 
 	it('removes the allow rule that names the type to restrict it by default again', () => {
-		expect(projectChangeOf(allowedByProject('allow-slack'), 'deny', [nameRule])).toBe('inherit');
+		expect(projectChangeOf(allowedByProject('allow-slack'), 'deny', 'credential', [nameRule])).toBe(
+			'inherit',
+		);
 	});
 
 	it('restricts by name a type that a broader project rule allows', () => {
-		expect(projectChangeOf(allowedByProject('allow-base'), 'deny', [packageRule])).toBe('deny');
+		expect(
+			projectChangeOf(allowedByProject('allow-base'), 'deny', 'credential', [packageRule]),
+		).toBe('deny');
 	});
 
 	it('restricts by name a type that the project also allows through a broader rule', () => {
-		expect(projectChangeOf(allowedByProject('allow-slack'), 'deny', [nameRule, packageRule])).toBe(
-			'deny',
-		);
+		expect(
+			projectChangeOf(allowedByProject('allow-slack'), 'deny', 'credential', [
+				nameRule,
+				packageRule,
+			]),
+		).toBe('deny');
 	});
 
 	it('restricts by name a tool that the project also allows through its base node', () => {
@@ -115,7 +122,7 @@ describe('projectChangeOf', () => {
 			},
 		];
 
-		expect(projectChangeOf(tool, 'deny', rules)).toBe('deny');
+		expect(projectChangeOf(tool, 'deny', 'node', rules)).toBe('deny');
 	});
 
 	it('removes the allow rule that names the type when the other rules cannot match it', () => {
@@ -125,18 +132,53 @@ describe('projectChangeOf', () => {
 			{ ...packageRule, id: 'deny-base', action: 'deny' },
 		];
 
-		expect(projectChangeOf(allowedByProject('allow-slack'), 'deny', otherRules)).toBe('inherit');
+		expect(projectChangeOf(allowedByProject('allow-slack'), 'deny', 'credential', otherRules)).toBe(
+			'inherit',
+		);
+	});
+
+	it.each([
+		['restricts by name', 'n8n-nodes-base', 'deny'],
+		['removes the rule that names it', '@n8n/n8n-nodes-langchain', 'inherit'],
+	] as const)(
+		'%s for a node type when a package rule of the project allows %s',
+		(_label, pkg, change) => {
+			const slack = { ...allowedByProject('allow-slack-node'), name: 'n8n-nodes-base.slack' };
+			const rules: PolicyRule[] = [
+				{
+					id: 'allow-slack-node',
+					action: 'allow',
+					selector: { kind: 'name', value: 'n8n-nodes-base.slack' },
+				},
+				{ ...packageRule, selector: { kind: 'package', value: pkg } },
+			];
+
+			expect(projectChangeOf(slack, 'deny', 'node', rules)).toBe(change);
+		},
+	);
+
+	it('restricts by name a credential type when the project allows what it extends', () => {
+		const rules: PolicyRule[] = [
+			nameRule,
+			{ id: 'allow-oauth', action: 'allow', selector: { kind: 'extends', value: 'oAuth2Api' } },
+		];
+
+		expect(projectChangeOf(allowedByProject('allow-slack'), 'deny', 'credential', rules)).toBe(
+			'deny',
+		);
 	});
 
 	it.each([
 		['the rules did not load', undefined],
 		['the rule that allows it is gone', []],
 	])('restricts by name a type allowed by a project rule when %s', (_label, rules) => {
-		expect(projectChangeOf(allowedByProject('allow-slack'), 'deny', rules)).toBe('deny');
+		expect(projectChangeOf(allowedByProject('allow-slack'), 'deny', 'credential', rules)).toBe(
+			'deny',
+		);
 	});
 
 	it('removes the restriction of the project for a delegated type it restricts', () => {
-		expect(projectChangeOf(restrictedByProject, 'deny', [])).toBe('inherit');
+		expect(projectChangeOf(restrictedByProject, 'deny', 'credential', [])).toBe('inherit');
 	});
 });
 

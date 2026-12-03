@@ -392,20 +392,24 @@ describe('useProjectTypeAccess', () => {
 		});
 
 		it('shows the server values again when the policy changed before the project allows a type', async () => {
-			mocks.fetchProjectAccess.mockResolvedValue(access(1, [restrictedByDefault(NOTION)]));
+			mocks.fetchProjectAccess
+				.mockResolvedValueOnce(access(1, [restrictedByDefault(NOTION)]))
+				.mockResolvedValue(access(2, [type(NOTION, 'allow', 'instance')]));
 			mocks.setProjectTypeAccess.mockRejectedValue(
 				new ResponseError('Conflict', { httpStatusCode: 409 }),
 			);
 			const { types, changeAccess } = await setup();
+			mocks.fetchProjectPolicy.mockResolvedValue(policy(2));
 
 			await changeAccess(NOTION, 'allow', 'Notion');
 
+			expect(mocks.showMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' }));
+			expect(mocks.fetchProjectPolicy).toHaveBeenCalledTimes(2);
 			await waitFor(() =>
 				expect(types.value[0]).toEqual(
-					expect.objectContaining({ access: 'deny', setBy: 'instance' }),
+					expect.objectContaining({ access: 'allow', setBy: 'instance', editable: true }),
 				),
 			);
-			expect(mocks.fetchProjectPolicy).toHaveBeenCalledTimes(2);
 		});
 
 		it('shows the server values again when the save fails', async () => {
