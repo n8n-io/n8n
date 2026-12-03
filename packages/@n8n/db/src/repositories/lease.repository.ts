@@ -65,7 +65,7 @@ export class LeaseRepository {
 
 	constructor(
 		dataSource: DataSource,
-		transactionRunner: TransactionRunner,
+		private readonly transactionRunner: TransactionRunner,
 		config: DatabaseConfig,
 	) {
 		this.table = new LeaseTable(dataSource, transactionRunner);
@@ -183,8 +183,23 @@ export class LeaseRepository {
 		return result.affected === 1;
 	}
 
-	/** Returns the key and token of each lease of the kind that the session holds. */
+	/** Returns the key and token of each lease of the kind that the session holds; on Postgres the database cancels the read after `timeoutMs`. */
 	async fetchHeldKeysAndTokens(
+		leaseKind: string,
+		leaseSessionId: string,
+		timeoutMs: number,
+		ctx: OperationContext,
+	): Promise<HeldLeaseToken[]> {
+		if (!this.isPostgres) return await this.selectHeldKeysAndTokens(leaseKind, leaseSessionId, ctx);
+		assertNonNegativeSafeInteger(timeoutMs, 'timeoutMs');
+		return await this.transactionRunner.run(ctx, async (txCtx) => {
+			// Postgres cancels the read itself, so a stuck read frees its connection.
+			await this.table.managerFor(txCtx).query(`SET LOCAL statement_timeout = ${timeoutMs}`);
+			return await this.selectHeldKeysAndTokens(leaseKind, leaseSessionId, txCtx);
+		});
+	}
+
+	private async selectHeldKeysAndTokens(
 		leaseKind: string,
 		leaseSessionId: string,
 		ctx: OperationContext,

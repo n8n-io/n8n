@@ -572,7 +572,12 @@ describe('LeaseClaimer', () => {
 
 			await beat();
 
-			expect(leases.fetchHeldKeysAndTokens).toHaveBeenCalledWith('test-kind', 'session-1', {});
+			expect(leases.fetchHeldKeysAndTokens).toHaveBeenCalledWith(
+				'test-kind',
+				'session-1',
+				CHECK_TIMEOUT_MS,
+				{},
+			);
 			expect(leaseOf('a').signal.aborted).toBe(false);
 			expect(leaseOf('b').signal.aborted).toBe(false);
 		});
@@ -707,11 +712,10 @@ describe('LeaseClaimer', () => {
 			expect(leaseOf('a').signal.aborted).toBe(false);
 		});
 
-		it('gives up a read that outlasts the timeout and checks again on the next renewal', async () => {
+		it('gives up a read that outlasts the timeout and aborts nothing', async () => {
 			await claimHeld(['a']);
 			nowMs = 100;
 			leases.fetchHeldKeysAndTokens.mockImplementationOnce(async () => await new Promise(() => {}));
-			leases.fetchHeldKeysAndTokens.mockResolvedValue([]);
 
 			await beat();
 			await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS);
@@ -721,7 +725,29 @@ describe('LeaseClaimer', () => {
 				expect.objectContaining({ kind: 'test-kind', sessionId: 'session-1' }),
 			);
 			expect(leaseOf('a').signal.aborted).toBe(false);
+		});
 
+		it('starts no read while an abandoned read is pending and reads again once it settles', async () => {
+			await claimHeld(['a']);
+			nowMs = 100;
+			let finishAbandoned!: (rows: Array<{ key: string; fencingToken: number }>) => void;
+			leases.fetchHeldKeysAndTokens.mockImplementationOnce(
+				async () => await new Promise((resolve) => (finishAbandoned = resolve)),
+			);
+			leases.fetchHeldKeysAndTokens.mockResolvedValue([]);
+			await beat();
+			await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS);
+
+			await beat();
+
+			expect(leases.fetchHeldKeysAndTokens).toHaveBeenCalledTimes(1);
+			expect(logger.debug).toHaveBeenCalledWith(
+				'Skipped held lease check while an abandoned read is pending',
+				expect.objectContaining({ kind: 'test-kind', sessionId: 'session-1' }),
+			);
+
+			finishAbandoned([{ key: 'a', fencingToken: 11 }]);
+			await vi.advanceTimersByTimeAsync(0);
 			await beat();
 
 			expect(leases.fetchHeldKeysAndTokens).toHaveBeenCalledTimes(2);

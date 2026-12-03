@@ -499,7 +499,7 @@ describe('LeaseRepository', () => {
 				const before = await findRow('a');
 
 				const result = await Container.get(TransactionRunner).run({}, async (ctx) => {
-					await repository.fetchHeldKeysAndTokens(kind, shortLived, ctx);
+					await repository.fetchHeldKeysAndTokens(kind, shortLived, 5000, ctx);
 					await sleep(1500);
 					return await repository.markReadyIfStillHeld(fence('a', shortLived, 7), ctx);
 				});
@@ -560,13 +560,38 @@ describe('LeaseRepository', () => {
 			await insertLease('c', { leaseSessionId: other, fencingToken: 5 });
 			await insertLease('d');
 
-			const rows = await repository.fetchHeldKeysAndTokens(kind, ownSessionId, {});
+			const rows = await repository.fetchHeldKeysAndTokens(kind, ownSessionId, 5000, {});
 
 			expect([...rows].sort((x, y) => x.key.localeCompare(y.key))).toEqual([
 				{ key: 'a', fencingToken: 3 },
 				{ key: 'b', fencingToken: 4 },
 			]);
 		});
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'gives up a read that waits longer than the timeout',
+			async () => {
+				let unlock!: () => void;
+				const unlocked = new Promise<void>((resolve) => (unlock = resolve));
+				let markLocked!: () => void;
+				const locked = new Promise<void>((resolve) => (markLocked = resolve));
+				const blocker = secondaryDataSource!.transaction(async (manager) => {
+					await manager.query(`LOCK TABLE ${leases().metadata.tablePath} IN ACCESS EXCLUSIVE MODE`);
+					markLocked();
+					await unlocked;
+				});
+				await locked;
+
+				try {
+					await expect(
+						repository.fetchHeldKeysAndTokens(kind, ownSessionId, 100, {}),
+					).rejects.toThrow('statement timeout');
+				} finally {
+					unlock();
+					await blocker;
+				}
+			},
+		);
 	});
 
 	describe('boundary checks', () => {

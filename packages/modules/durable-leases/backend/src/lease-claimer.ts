@@ -50,6 +50,8 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	private queuedCheckSessionId: string | undefined;
 
+	private abandonedReadPending = false;
+
 	private stopped = false;
 
 	private pollTimer: NodeJS.Timeout | undefined;
@@ -95,15 +97,24 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	private async checkHeldLeases(sessionId: string): Promise<void> {
 		const { kind, config, clock, leases, logger } = this.deps;
+		// An abandoned read can still hold a pooled connection, so at most one may be pending.
+		if (this.abandonedReadPending) {
+			logger.debug('Skipped held lease check while an abandoned read is pending', {
+				kind,
+				sessionId,
+			});
+			return;
+		}
 		const readStartedMs = clock.monotonicMs();
+		const read = leases.fetchHeldKeysAndTokens(kind, sessionId, config.heldLeaseCheckTimeoutMs, {});
 		let timer: NodeJS.Timeout | undefined;
-		// Renewal uses another connection, so a read hung on its own connection would otherwise block every later check.
+		// The database timeout cannot end a read on a dead connection, so the check also gives up on its own.
 		const timedOut = new Promise<'timedOut'>((resolve) => {
 			timer = setTimeout(() => resolve('timedOut'), config.heldLeaseCheckTimeoutMs);
 		});
 		let rows: HeldLeaseToken[] | 'timedOut';
 		try {
-			rows = await Promise.race([leases.fetchHeldKeysAndTokens(kind, sessionId, {}), timedOut]);
+			rows = await Promise.race([read, timedOut]);
 		} catch (error) {
 			// A failed read aborts nothing; the next renewal checks again.
 			logger.warn('Failed to check held leases', { kind, sessionId, error });
@@ -112,6 +123,11 @@ export class LeaseClaimer implements LeaseSessionListener {
 			clearTimeout(timer);
 		}
 		if (rows === 'timedOut') {
+			this.abandonedReadPending = true;
+			const settle = () => {
+				this.abandonedReadPending = false;
+			};
+			void read.then(settle, settle);
 			logger.warn('Held lease check timed out', {
 				kind,
 				sessionId,
