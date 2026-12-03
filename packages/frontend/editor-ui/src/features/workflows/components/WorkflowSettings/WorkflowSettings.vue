@@ -29,12 +29,11 @@ import {
 	N8nInputNumber,
 	N8nLink,
 	N8nIconButton,
-	N8nOption,
-	N8nSelect,
 	N8nSwitch,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import type {
 	ICustomTelemetryTag,
 	WorkflowSettings,

@@ -10,14 +10,12 @@ import {
 	N8nAvatar,
 	N8nBadge,
 	N8nButton,
-	N8nDataTableServer,
 	N8nEmptyState,
-	N8nLoading,
 	N8nText,
 	N8nTimeAgo,
 	N8nTooltip,
-	type TableHeader,
 } from '@n8n/design-system';
+import { N8nDataTableServer, N8nLoading, type TableHeader } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, ref, useId } from 'vue';
