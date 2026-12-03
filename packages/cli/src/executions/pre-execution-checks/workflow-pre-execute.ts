@@ -36,6 +36,7 @@ export class WorkflowPreExecute {
 		source?: WorkflowExecutionSource,
 		pinData?: IPinData,
 		projectId?: string,
+		parentWorkflowId?: string,
 	): Promise<Workflow | undefined> {
 		// A refused run must not reach the hook, where n8n Cloud counts its quota.
 		try {
@@ -72,6 +73,7 @@ export class WorkflowPreExecute {
 				mode,
 				this.workflowContext,
 				source,
+				parentWorkflowId ? { id: parentWorkflowId } : undefined,
 			]);
 		} catch (error) {
 			throw new PreExecuteBlockedError(ensureError(error));
