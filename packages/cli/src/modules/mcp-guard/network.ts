@@ -1,4 +1,5 @@
-import type { CustomFetch } from '@n8n/backend-network';
+import { HttpResponseSizeLimitError, type CustomFetch } from '@n8n/backend-network';
+import { limitResponseBody } from '@n8n/backend-network/transport';
 
 export interface CapturedRequest {
 	method: string;
@@ -22,6 +23,8 @@ export interface NetworkSendOptions {
 	fetch?: CustomFetch;
 	// A real service that does not answer in this time fails the request.
 	timeoutMs?: number;
+	// Reading a body that is larger than this fails with `HttpResponseSizeLimitError`. The body is not cut.
+	maxResponseBytes?: number;
 }
 
 /** Sends a captured request to the real network. Use it for the real read of a decision. */
@@ -33,7 +36,7 @@ export async function sendToNetwork(
 		Object.entries(req.headers).filter(([name]) => !SET_BY_CLIENT.has(name.toLowerCase())),
 	);
 	const send = options.fetch ?? fetch;
-	return await send(req.url, {
+	const response = await send(req.url, {
 		signal: options.timeoutMs === undefined ? undefined : AbortSignal.timeout(options.timeoutMs),
 		method: req.method,
 		headers,
@@ -43,5 +46,10 @@ export async function sendToNetwork(
 			req.body && req.method !== 'GET' && req.method !== 'HEAD'
 				? new Uint8Array(req.body)
 				: undefined,
+	});
+	if (options.maxResponseBytes === undefined) return response;
+	return limitResponseBody(response, {
+		maxBytes: options.maxResponseBytes,
+		createError: (maxBytes) => new HttpResponseSizeLimitError(maxBytes),
 	});
 }

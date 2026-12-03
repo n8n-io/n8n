@@ -20,8 +20,8 @@ type PublicationStats = Partial<
 	Record<WorkflowPublicationOutboxStatus, { count: number; oldestMs: number }>
 >;
 
-/** The ledger backlog, as JSON so the cache can hold it. */
-export type LedgerBacklogState = { rows: number; oldestMs: number | null };
+/** The ledger backlog, as JSON so the cache can hold it. `takenAtMs` is when the query ran. */
+export type LedgerBacklogState = { rows: number; oldestMs: number | null; takenAtMs: number };
 
 /** The stored schedule of one durable system task, as JSON so the cache can hold it. */
 export type DurableJobState = {
@@ -87,11 +87,12 @@ export class DatabaseMetricQueryService {
 	/** Call only while `ExecutionLedger.isEnabled`, that is once the module bound its writer. */
 	executionLedgerBacklog(ttlMs: number) {
 		return this.cachedQueries.create<LedgerBacklogState>({
-			cacheKey: 'metrics:execution-ledger:backlog:v1',
+			cacheKey: 'metrics:execution-ledger:backlog:v2',
 			ttlMs,
 			query: async () => {
+				const takenAtMs = Date.now();
 				const { rows, oldestOccurredAt } = await this.executionLedger.getBacklogStats();
-				return { rows, oldestMs: oldestOccurredAt?.getTime() ?? null };
+				return { rows, oldestMs: oldestOccurredAt?.getTime() ?? null, takenAtMs };
 			},
 		});
 	}

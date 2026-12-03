@@ -251,6 +251,18 @@ describe('createNodeRequestGuard', () => {
 			expect(respond).not.toHaveBeenCalled();
 		});
 
+		it('goes to the guard and not to the simulator when Firecrawl serves the host', async () => {
+			handle.mockResolvedValue(Response.json({ success: true }));
+
+			await createNodeRequestGuard(scope)(
+				{ url: 'https://api.firecrawl.dev/v1/scrape', method: 'POST' },
+				httpNode,
+			);
+
+			expect(handle).toHaveBeenCalledTimes(1);
+			expect(respond).not.toHaveBeenCalled();
+		});
+
 		describe('the query of a node with a credential', () => {
 			const query = 'https://api.unknown.test/w?q=Berlin&appid=SECRET';
 			const send = async (parameters: Record<string, unknown>) => {

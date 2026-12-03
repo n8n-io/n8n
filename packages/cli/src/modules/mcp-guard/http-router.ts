@@ -109,12 +109,9 @@ export class HttpGuardRouter {
 		if (secret !== undefined) context.pathSecret = secret;
 		if (Object.keys(query.secrets).length > 0) context.querySecrets = query.secrets;
 		return await runWithRequestContext(context, async () => {
-			const readShaped = isReadShaped(
-				req,
-				vendor.readPaths,
-				vendor.graphqlPaths,
-				vendor.strictReads,
-			);
+			const readShaped =
+				!this.deps.profile.gymOnly &&
+				isReadShaped(req, vendor.readPaths, vendor.graphqlPaths, vendor.strictReads);
 			const { name, args } = toToolCall(req, readShaped);
 			return readShaped ? await this.read(name, args) : await this.write(name, args);
 		});
