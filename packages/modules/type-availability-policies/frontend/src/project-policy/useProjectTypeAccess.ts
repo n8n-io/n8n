@@ -2,6 +2,7 @@ import type { PolicyAction, ProjectTypeAccess } from '@n8n/api-types';
 import { computed, onMounted } from 'vue';
 
 import { useProjectPolicyStore } from './project-policy.store';
+import { PROJECT_ACCESS_OPTIONS } from '../policy-access/accessOptions';
 import type { TypeAccessRow } from '../policy-access/typeAccessTable.types';
 import { useTypeAccessChanges } from '../policy-access/useTypeAccessChanges';
 import { accessOptionsOf, isLockedByInstance, projectChangeOf, setByOf } from './typeAccessSetBy';
@@ -11,7 +12,7 @@ import type { RestrictedTypeKind, TypeAccessSetBy } from '../type-availability-p
 type ProjectTypeAccessRow = TypeAccessRow & { setBy: TypeAccessSetBy };
 
 // Only the instance can leave a type to projects.
-const PROJECT_ACTIONS: readonly PolicyAction[] = ['allow', 'deny'];
+const PROJECT_ACTIONS = PROJECT_ACCESS_OPTIONS.map(({ access }) => access);
 
 /**
  * The access of every type of one kind in the open project, for a tab of the project page. A tab

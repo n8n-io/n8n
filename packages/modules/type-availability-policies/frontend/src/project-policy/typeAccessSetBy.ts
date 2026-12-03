@@ -16,7 +16,7 @@ import type { RestrictedTypeKind, TypeAccessSetBy } from '../type-availability-p
 /** What a project write sends for one type: a rule of the project, or no rule. */
 export type ProjectAccessChange = Exclude<TypeAccessChange['access'], 'delegate'>;
 
-/** The instance leaves the type to projects: it is restricted until the project allows it. */
+/** The instance leaves the type to projects. */
 const isOptIn = ({ instanceAccess }: ProjectTypeAccess) => instanceAccess === 'delegate';
 
 /** A project can only restrict more, so it cannot lift what the instance restricts. */
