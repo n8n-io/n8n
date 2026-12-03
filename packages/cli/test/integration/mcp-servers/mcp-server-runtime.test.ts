@@ -1292,7 +1292,15 @@ describe('Custom MCP server runtime with other workflow triggers', () => {
 			}),
 		]);
 
-		await client.callTool({ name: 'run_webhook', arguments: { body: { id: 1 } } });
+		const expectedResult = {
+			content: [{ type: 'text', text: '[{"ok":true}]' }],
+		};
+
+		const webhookResult = await client.callTool({
+			name: 'run_webhook',
+			arguments: { body: { id: 1 } },
+		});
+		expect(webhookResult).toEqual(expectedResult);
 		expect(run).toHaveBeenCalledWith(
 			project.id,
 			webhookWf.id,
@@ -1300,7 +1308,32 @@ describe('Custom MCP server runtime with other workflow triggers', () => {
 			expect.objectContaining({ waitMs: expect.any(Number) }),
 		);
 
-		await client.callTool({ name: 'run_schedule', arguments: {} });
+		const formResult = await client.callTool({
+			name: 'submit_form',
+			arguments: { topic: 'Release notes' },
+		});
+		expect(formResult).toEqual(expectedResult);
+		expect(run).toHaveBeenCalledWith(
+			project.id,
+			formWf.id,
+			{ topic: 'Release notes' },
+			expect.objectContaining({ waitMs: expect.any(Number) }),
+		);
+
+		const chatResult = await client.callTool({
+			name: 'ask_chat',
+			arguments: { chatInput: 'Summarize Q4', sessionId: 'sess-1' },
+		});
+		expect(chatResult).toEqual(expectedResult);
+		expect(run).toHaveBeenCalledWith(
+			project.id,
+			chatWf.id,
+			{ chatInput: 'Summarize Q4', sessionId: 'sess-1' },
+			expect.objectContaining({ waitMs: expect.any(Number) }),
+		);
+
+		const scheduleResult = await client.callTool({ name: 'run_schedule', arguments: {} });
+		expect(scheduleResult).toEqual(expectedResult);
 		expect(run).toHaveBeenCalledWith(
 			project.id,
 			scheduleWf.id,
