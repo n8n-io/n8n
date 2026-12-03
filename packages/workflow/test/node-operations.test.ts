@@ -61,6 +61,25 @@ describe('getNodeOperations', () => {
 		expect(result).toEqual({ usesResources: true, groups: [] });
 	});
 
+	it('skips a resource that no operation property belongs to', () => {
+		const page = operation(['get'], { show: { resource: ['page'] } });
+
+		const result = getNodeOperations(node([resource('page', 'block'), page]));
+
+		expect(result.groups.map((g) => [g.resource?.value, g.operation])).toEqual([['page', page]]);
+	});
+
+	it('skips a resource whose operation property has no options', () => {
+		const withoutOptions = {
+			...operation([], { show: { resource: ['page'] } }),
+			options: undefined,
+		};
+
+		const result = getNodeOperations(node([resource('page'), withoutOptions]));
+
+		expect(result).toEqual({ usesResources: true, groups: [] });
+	});
+
 	it('ignores the custom API call resource', () => {
 		const result = getNodeOperations(
 			node([resource('user', '__CUSTOM_API_CALL__'), operation(['get'])]),
