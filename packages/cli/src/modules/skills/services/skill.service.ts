@@ -32,7 +32,13 @@ import {
 	type User,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { ConflictError, ForbiddenError, NotFoundError, UserError } from '@n8n/errors';
+import {
+	ConflictError,
+	ForbiddenError,
+	NotFoundError,
+	UnexpectedError,
+	UserError,
+} from '@n8n/errors';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 
@@ -52,7 +58,6 @@ import { SkillSourceClientRegistry } from '../sources/skill-source-client-regist
 import { skillSourceRepositoryKey } from '../sources/skill-source-client';
 import {
 	isSameSkillTarget,
-	rowContent,
 	skillScopeOf,
 	syncedSourceLabel,
 	toAgentSkill,
@@ -73,10 +78,13 @@ import {
 import { compareSkillFilePaths, skillContentHash } from '../utils/skill-content-hash';
 import { skillGroupPage, type SkillSourceGroup } from '../utils/skill-group-page';
 import { getSkillHash } from '../utils/skill-hash';
-import type {
-	SkillSnapshotImport,
-	SkillSnapshotImportResult,
-	SkillSnapshotMapping,
+import {
+	normalizeSkillSnapshotId,
+	planSkillSnapshotWrites,
+	prepareSkillSnapshotImport,
+	type SkillSnapshotImportInput,
+	type SkillSnapshotImportResult,
+	type SkillSnapshotMapping,
 } from '../utils/skill-snapshot-import';
 import { withUnsentSkillFiles } from '../utils/skill-model-update';
 import { withSkillWorkflowMentionHint } from '../utils/skill-workflow-mention-hint';
@@ -749,15 +757,24 @@ export class SkillService {
 		target: SkillTarget,
 		ctx: OperationContext = {},
 	): Promise<Map<string, SkillSnapshotMapping>> {
+		const identities = [...new Set(originVersionIds.map(normalizeSkillSnapshotId))];
 		const [skill] = await this.skillRepository.findByIds([skillId], ctx);
 		if (!skill) throw new NotFoundError('Skill not found');
 		if (!isSameSkillTarget(skill, target)) {
 			throw new ConflictError('The skill scope changed. Reload the skill and try again.');
 		}
-		const versions = await this.skillRepository.findImportSnapshots(skillId, originVersionIds, ctx);
+		return await this.findSnapshotMappings(skillId, identities, ctx);
+	}
+
+	private async findSnapshotMappings(
+		skillId: string,
+		identities: string[],
+		ctx: OperationContext,
+	): Promise<Map<string, SkillSnapshotMapping>> {
+		const versions = await this.skillRepository.findImportSnapshots(skillId, identities, ctx);
 		const mappings = new Map<string, SkillSnapshotMapping>();
 		for (const version of versions) {
-			const identity = version.originVersionId ?? version.id;
+			const identity = (version.originVersionId ?? version.id).toLowerCase();
 			if (mappings.has(identity))
 				throw new ConflictError('The Skill snapshot mapping is ambiguous.');
 			mappings.set(identity, {
@@ -775,71 +792,51 @@ export class SkillService {
 	 */
 	async importSnapshots(
 		user: User,
-		input: SkillSnapshotImport,
+		input: SkillSnapshotImportInput,
 		ctx: OperationContext = {},
 	): Promise<SkillSnapshotImportResult> {
 		this.assertWritable();
-		const { skillId, target, expectedVersionId } = input;
-		const snapshots = new Map(
-			input.snapshots.map((snapshot) => [
-				snapshot.originVersionId,
-				toSkillContent(snapshot.skill, snapshot.frontmatter),
-			]),
-		);
-		if (snapshots.size !== input.snapshots.length) {
-			throw new UserError('Each Skill snapshot identity must occur once in the batch.');
-		}
-		const selectedId = input.current === 'keep' ? undefined : input.current.originVersionId;
-		if (selectedId !== undefined && !snapshots.has(selectedId)) {
-			throw new UserError('The chosen current Skill snapshot is missing.');
-		}
-		if (input.current === 'keep' && expectedVersionId === null) {
-			throw new UserError('A new Skill needs a current snapshot.');
-		}
+		const { skillId, target } = input;
+		const prepared = prepareSkillSnapshotImport(input);
+		const { expectedVersionId, snapshots } = prepared;
 		for (const snapshot of input.snapshots) {
-			assertHasInstructions(snapshot.skill);
-			trimmedName(snapshot.skill.name);
 			await this.assertNoWorkflowsInInstanceSkill(target, snapshot.skill);
 		}
 		const result = await this.txRunner.run(ctx, async (txCtx) => {
-			await this.skillRepository.lockForEdit([skillId], txCtx);
-			if (expectedVersionId === null) await this.skillRepository.lockNames(txCtx);
-			const latest = (await this.skillRepository.findLatestSaved([skillId], txCtx)).get(skillId);
+			let latest: ResolvedSkillRow | undefined;
 			if (expectedVersionId === null) {
 				const canCreate = await this.skillAccess.accessCheck(user, 'create', txCtx);
 				if (!canCreate(target))
 					throw new ForbiddenError('You are not allowed to create skills in this scope.');
+				if (
+					target.projectId !== null &&
+					!(await this.skillRepository.findProjects([target.projectId], txCtx)).has(
+						target.projectId,
+					)
+				) {
+					throw new NotFoundError('Project not found');
+				}
+				await this.skillRepository.lockNames(txCtx);
 				if ((await this.skillRepository.findByIds([skillId], txCtx)).length) {
 					throw new ConflictError(STALE_SKILL_MESSAGE);
 				}
 			} else {
+				await this.skillRepository.lockForEdit([skillId], txCtx);
+				latest = (await this.skillRepository.findLatestSaved([skillId], txCtx)).get(skillId);
+				if (!latest) throw new NotFoundError('Skill not found');
 				const canRead = await this.skillAccess.accessCheck(user, 'read', txCtx);
-				if (!latest || !canRead(latest.skill)) throw new NotFoundError('Skill not found');
-				assertUnchangedSince(latest, expectedVersionId, target);
+				if (!canRead(latest.skill)) throw new NotFoundError('Skill not found');
 				const canUpdate = await this.skillAccess.accessCheck(user, 'update', txCtx);
 				if (!canUpdate(latest.skill)) {
 					throw new ForbiddenError('You can use but not edit this skill.');
 				}
+				assertUnchangedSince(latest, expectedVersionId, target);
 			}
-			const chosen =
-				selectedId === undefined ? latest && rowContent(latest) : snapshots.get(selectedId);
-			if (!chosen) throw new UserError('The chosen current Skill snapshot is missing.');
-			const chosenHash = skillContentHash(chosen);
 			const mappings = latest
-				? await this.findImportSnapshots(skillId, [...snapshots.keys()], target, txCtx)
+				? await this.findSnapshotMappings(skillId, [...snapshots.keys()], txCtx)
 				: new Map<string, SkillSnapshotMapping>();
-			for (const [identity, content] of snapshots) {
-				const mapped = mappings.get(identity);
-				// Rewritten workflow bindings must still match the first immutable import.
-				if (mapped && mapped.contentHash !== skillContentHash(content)) {
-					throw new ConflictError('The imported Skill snapshot differs from its saved mapping.');
-				}
-			}
-			const missing = [...snapshots].filter(([identity]) => !mappings.has(identity));
-			// A new selected snapshot goes last, so it needs no preservation copy.
-			missing.sort(([a], [b]) => Number(a === selectedId) - Number(b === selectedId));
-			const writes = missing.length > 0 || chosenHash !== latest?.version.contentHash;
-			if (writes && latest && (await this.sourceRepository.isLinked(skillId, txCtx))) {
+			const { chosen, writes } = planSkillSnapshotWrites(prepared, latest, mappings);
+			if (writes.length && latest && (await this.sourceRepository.isLinked(skillId, txCtx))) {
 				throw new SkillSyncedError(latest.version.name, sourceLabelOf(latest.skill.source));
 			}
 			if (!latest) await this.assertNameFree(chosen.name, target, undefined, txCtx);
@@ -847,65 +844,43 @@ export class SkillService {
 				await this.skillRepository.lockNames(txCtx);
 				await this.assertCanRename(skillId, target, latest.version.name, chosen.name, txCtx);
 			}
-			let current = latest && {
-				versionId: latest.version.id,
-				version: latest.version.version,
-				contentHash: latest.version.contentHash,
-			};
-			const addedVersionIds: string[] = [];
-			for (const [identity, content] of missing) {
-				const metadata: Pick<SkillVersion, 'originVersionId' | 'versionNote'> = {
-					originVersionId: identity,
-					versionNote: { type: 'imported' },
-				};
-				const versionId = current
-					? await this.skillRepository.insertSavedVersion(
-							skillId,
-							current.version + 1,
-							content,
-							user.id,
-							txCtx,
-							null,
-							metadata,
-						)
-					: await this.skillRepository.createSkill(
-							{ id: skillId, target, source: 'import', createdById: user.id },
-							content,
-							txCtx,
-							metadata,
-						);
-				current = {
-					versionId,
-					version: (current?.version ?? 0) + 1,
-					contentHash: skillContentHash(content),
-				};
-				mappings.set(identity, current);
-				addedVersionIds.push(versionId);
-			}
-			if (!current) throw new UserError('A new Skill needs a current snapshot.');
+			let currentVersionId = latest?.version.id;
 			let preservationVersionId: string | null = null;
-			if (current.contentHash !== chosenHash) {
-				const previousVersion =
-					selectedId === undefined ? latest?.version.version : mappings.get(selectedId)?.version;
-				if (previousVersion === undefined)
-					throw new UserError('The chosen current Skill snapshot is missing.');
-				preservationVersionId = await this.skillRepository.insertSavedVersion(
-					skillId,
-					current.version + 1,
-					chosen,
-					user.id,
-					txCtx,
-					null,
-					{ originVersionId: null, versionNote: { type: 'import-kept-current', previousVersion } },
-				);
-				addedVersionIds.push(preservationVersionId);
+			const addedVersionIds: string[] = [];
+			for (const { content, version, ...metadata } of writes) {
+				currentVersionId =
+					version === 1
+						? await this.skillRepository.createSkill(
+								{ id: skillId, target, source: 'import', createdById: user.id },
+								content,
+								txCtx,
+								metadata,
+							)
+						: await this.skillRepository.insertSavedVersion(
+								skillId,
+								version,
+								content,
+								user.id,
+								txCtx,
+								null,
+								metadata,
+							);
+				if (metadata.originVersionId !== null) {
+					mappings.set(metadata.originVersionId, {
+						versionId: currentVersionId,
+						version,
+						contentHash: skillContentHash(content),
+					});
+				} else preservationVersionId = currentVersionId;
+				addedVersionIds.push(currentVersionId);
 			}
+			if (!currentVersionId) throw new UnexpectedError('The import has no current Skill version');
 			return {
 				mappings,
 				addedVersionIds,
 				preservationVersionId,
-				currentVersionId: preservationVersionId ?? current.versionId,
-				followingAgentIds: writes
+				currentVersionId,
+				followingAgentIds: writes.length
 					? await this.skillUsage.findFollowingAgentIds(skillId, txCtx)
 					: [],
 			};

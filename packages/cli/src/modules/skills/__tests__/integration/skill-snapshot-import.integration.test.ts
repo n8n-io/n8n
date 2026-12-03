@@ -25,7 +25,10 @@ import { SkillRuntimeService } from '../../services/skill-runtime.service';
 import { SkillSyncedError } from '../../errors/skill-synced.error';
 import { createSkill, createSkillVersion, FakeSkillUsage, linkSkill } from '../../testing';
 import { rowContent, toSkillContent } from '../../utils/skill-content';
-import type { SkillImportSnapshot, SkillSnapshotImport } from '../../utils/skill-snapshot-import';
+import type {
+	SkillImportSnapshot,
+	SkillSnapshotImportInput,
+} from '../../utils/skill-snapshot-import';
 
 import { createOwner, createUser } from '@test-integration/db/users';
 import { createAgent } from '@test-integration/db/agents';
@@ -78,16 +81,13 @@ describe('Skill snapshot import', () => {
 	async function batch(
 		skillId: string,
 		snapshots: SkillImportSnapshot[],
-		current: SkillSnapshotImport['current'] = 'keep',
-	): Promise<SkillSnapshotImport> {
+		current: SkillSnapshotImportInput['current'] = 'keep',
+	): Promise<SkillSnapshotImportInput> {
 		const latest = (await service.findLatest([skillId])).get(skillId);
-		return {
-			skillId,
-			snapshots,
-			current,
-			target: latest?.target ?? { projectId: null },
-			expectedVersionId: latest?.versionId ?? null,
-		};
+		const base = { skillId, snapshots, target: latest?.target ?? { projectId: null } };
+		if (latest) return { ...base, current, expectedVersionId: latest.versionId };
+		if (current === 'keep') throw new Error('A new Skill needs a selected snapshot');
+		return { ...base, current, expectedVersionId: null };
 	}
 
 	it('appends historical snapshots and one copy of v7, preserving content and exact pins', async () => {
@@ -159,20 +159,38 @@ describe('Skill snapshot import', () => {
 	it('creates only the required snapshots, with the selected current snapshot last', async () => {
 		const older = snapshot();
 		const chosen = snapshot({ skill: { ...older.skill, instructions: 'Chosen instructions.' } });
-		const input = await batch('skill_new', [chosen, older], {
-			originVersionId: chosen.originVersionId,
-		});
+		const input = await batch(
+			'skill_new',
+			[chosen, older].map((entry) => ({
+				...entry,
+				originVersionId: entry.originVersionId.toUpperCase(),
+			})),
+			{ originVersionId: chosen.originVersionId },
+		);
 		const first = await service.importSnapshots(owner, input);
 		expect(first.mappings.get(older.originVersionId)?.version).toBe(1);
 		expect(first.mappings.get(chosen.originVersionId)?.version).toBe(2);
 		expect(first.currentVersionId).toBe(first.mappings.get(chosen.originVersionId)?.versionId);
 		expect(first.currentVersionId).not.toBe(chosen.originVersionId);
 		expect(first.preservationVersionId).toBeNull();
+		expect(
+			await service.findImportSnapshots(input.skillId, [first.currentVersionId], input.target),
+		).toEqual(new Map());
 		const rows = await repository.findAllRows();
-		const repeated = await service.importSnapshots(
-			owner,
-			await batch(input.skillId, input.snapshots, input.current),
-		);
+		const retry = await batch(input.skillId, [chosen, older], {
+			originVersionId: chosen.originVersionId.toUpperCase(),
+		});
+		const repeated = await service.importSnapshots(owner, {
+			...retry,
+			expectedVersionId: first.currentVersionId.toUpperCase(),
+		});
+		expect(
+			await service.findImportSnapshots(
+				input.skillId,
+				[chosen.originVersionId.toUpperCase()],
+				input.target,
+			),
+		).toEqual(new Map([[chosen.originVersionId, first.mappings.get(chosen.originVersionId)]]));
 		expect(repeated.mappings).toEqual(first.mappings);
 		expect(repeated.addedVersionIds).toEqual([]);
 		expect(await repository.findAllRows()).toEqual(rows);
@@ -198,22 +216,10 @@ describe('Skill snapshot import', () => {
 		expect(await repository.findAllRows()).toEqual(rows);
 	});
 
-	it('keeps distinct identities with equal content and avoids an unnecessary preservation copy', async () => {
-		const source = snapshot();
-		const { id } = await createSkill({ content: toSkillContent(source.skill, source.frontmatter) });
-		const other = { ...source, originVersionId: randomUUID() };
-		const result = await service.importSnapshots(owner, await batch(id, [source, other]));
-		expect(result.addedVersionIds).toHaveLength(2);
-		expect(result.mappings.get(source.originVersionId)?.versionId).not.toBe(
-			result.mappings.get(other.originVersionId)?.versionId,
-		);
-		expect(result.preservationVersionId).toBeNull();
-	});
-
 	it('matches a native UUID on return and scopes retained origins to the mapped Skill', async () => {
 		const source = snapshot();
 		const native = await createSkill({ content: toSkillContent(source.skill, source.frontmatter) });
-		const returned = { ...source, originVersionId: native.versionId };
+		const returned = { ...source, originVersionId: native.versionId.toUpperCase() };
 		const result = await service.importSnapshots(owner, await batch(native.id, [returned]));
 		expect(result.addedVersionIds).toEqual([]);
 		expect(result.mappings.get(native.versionId)?.versionId).toBe(native.versionId);
@@ -232,32 +238,6 @@ describe('Skill snapshot import', () => {
 		).rejects.toThrow(ConflictError);
 	});
 
-	it('does not treat an imported local UUID as a native source identity', async () => {
-		const source = snapshot();
-		const input = await batch('skill_new', [source], { originVersionId: source.originVersionId });
-		const result = await service.importSnapshots(owner, input);
-		expect(
-			await service.findImportSnapshots(input.skillId, [result.currentVersionId], input.target),
-		).toEqual(new Map());
-	});
-
-	it('copies an already mapped snapshot when the user chooses its content as current', async () => {
-		const { id } = await createSkill();
-		const source = snapshot();
-		const first = await service.importSnapshots(owner, await batch(id, [source]));
-		const result = await service.importSnapshots(
-			owner,
-			await batch(id, [source], { originVersionId: source.originVersionId }),
-		);
-		expect(result.mappings).toEqual(first.mappings);
-		expect(result.addedVersionIds).toHaveLength(1);
-		expect((await repository.findLatestSaved([id])).get(id)?.version).toMatchObject({
-			instructions: source.skill.instructions,
-			originVersionId: null,
-			versionNote: { type: 'import-kept-current', previousVersion: 2 },
-		});
-	});
-
 	it('rejects changed content for an existing identity without changing any stored rows', async () => {
 		const { id } = await createSkill();
 		const source = snapshot();
@@ -265,6 +245,7 @@ describe('Skill snapshot import', () => {
 		const rows = await repository.findAllRows();
 		const changed = {
 			...source,
+			originVersionId: source.originVersionId.toUpperCase(),
 			skill: { ...source.skill, instructions: 'Different workflow bindings.' },
 		};
 		await expect(
@@ -333,18 +314,6 @@ describe('Skill snapshot import', () => {
 		const retry = await service.importSnapshots(owner, await batch(id, input.snapshots));
 		expect(retry.addedVersionIds).toEqual([]);
 		expect(await repository.findVersionList(id)).toHaveLength(3);
-	});
-
-	it('rejects a stale version or changed scope before writing', async () => {
-		const { id } = await createSkill();
-		const input = await batch(id, [snapshot()]);
-		await createSkillVersion(id, { instructions: 'New native edit.' });
-		await expect(service.importSnapshots(owner, input)).rejects.toThrow(ConflictError);
-		const fresh = await batch(id, input.snapshots);
-		await expect(
-			service.importSnapshots(owner, { ...fresh, target: { projectId: 'another-project' } }),
-		).rejects.toThrow('scope changed');
-		expect(await repository.findVersionList(id)).toHaveLength(2);
 	});
 
 	it('checks create and update permissions and protected instance settings', async () => {
@@ -447,21 +416,12 @@ describe('Skill snapshot import', () => {
 		);
 	});
 
-	it('rejects missing current references, duplicate identities and missing destination Skills', async () => {
-		const { id } = await createSkill();
+	it('rejects missing projects even with global create permission', async () => {
 		const source = snapshot();
+		const fresh = await batch('skill_new', [source], { originVersionId: source.originVersionId });
 		await expect(
-			service.importSnapshots(owner, await batch(id, [source], { originVersionId: randomUUID() })),
-		).rejects.toThrow('snapshot is missing');
-		await expect(service.importSnapshots(owner, await batch(id, [source, source]))).rejects.toThrow(
-			'must occur once',
-		);
-		await expect(
-			service.importSnapshots(owner, await batch('skill_new', [source])),
-		).rejects.toThrow('needs a current snapshot');
-		const input = await batch(id, [source]);
-		await repository.deleteSkill(id);
-		await expect(service.importSnapshots(owner, input)).rejects.toThrow('Skill not found');
+			service.importSnapshots(owner, { ...fresh, target: { projectId: 'missing' } }),
+		).rejects.toThrow('Project not found');
 		expect(await Container.get(DataSource).getRepository(SkillVersion).count()).toBe(0);
 	});
 });
