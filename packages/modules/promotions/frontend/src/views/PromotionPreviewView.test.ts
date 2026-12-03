@@ -1759,7 +1759,7 @@ describe('PromotionPreviewView', () => {
 					status: 'missing-dependencies',
 					environmentId: 'environment-1',
 					missingDependencies: [outsideAccessWorkflow],
-					warnings: [],
+					dependencyWarnings: [],
 				})
 				.mockResolvedValue(promoted({ missingDependencies: [outsideAccessWorkflow] }));
 

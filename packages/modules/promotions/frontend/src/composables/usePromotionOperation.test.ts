@@ -104,7 +104,7 @@ describe('a Promote that pushes nothing', () => {
 				status: 'missing-dependencies' as const,
 				environmentId: 'env-1',
 				missingDependencies: [outsideAccessWorkflow],
-				warnings: [],
+				dependencyWarnings: [],
 			},
 			notice: 'missingDependencies',
 		},

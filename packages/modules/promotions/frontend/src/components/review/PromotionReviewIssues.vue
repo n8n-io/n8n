@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { PromotionMissingDependency } from '@n8n/api-types';
-import { N8nEmptyState, N8nLoading } from '@n8n/design-system';
+import { N8nEmptyState } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import type { SlotPromotionIssuesProps } from '@n8n/frontend-module-sdk';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';

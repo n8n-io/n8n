@@ -5,7 +5,6 @@ import type {
 	PromotePackageDto,
 	PromotePackageResultDto,
 	PromoteSelectionRequestDto,
-	PromoteSelectionResultDto,
 	PromotionEnvironmentListPublicDto,
 	PromotionEnvironmentPublicDto,
 	PromotionEnvironmentScope,
@@ -90,7 +89,7 @@ export class PromotionsApiHelper {
 	async promoteProjectSelection(
 		projectId: string,
 		input: PromoteSelectionRequestDto,
-	): Promise<PromoteSelectionResultDto> {
+	): Promise<PromotePackageResultDto> {
 		return await this.send('POST', `/projects/${projectId}/promote`, input);
 	}
 

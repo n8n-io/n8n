@@ -208,7 +208,7 @@ async function submit() {
 		listChanged.value = true;
 		await loadCheck(
 			answer.status === 'missing-dependencies'
-				? { missingDependencies: answer.missingDependencies, warnings: answer.warnings }
+				? { missingDependencies: answer.missingDependencies, warnings: answer.dependencyWarnings }
 				: null,
 		);
 	} catch (error) {

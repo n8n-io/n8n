@@ -276,7 +276,7 @@ describe('PromoteInstanceDialog', () => {
 			{
 				status: 'missing-dependencies' as const,
 				missingDependencies: [otherProjectCredential, outsideAccessWorkflow],
-				warnings: [],
+				dependencyWarnings: [],
 			},
 			{ status: 'preview-changed' as const },
 		])('stays open and shows the new list when the Promote answers $status', async (fields) => {
@@ -342,7 +342,7 @@ describe('PromoteInstanceDialog', () => {
 				status: 'missing-dependencies' as const,
 				environmentId: 'environment-1',
 				missingDependencies: [otherProjectCredential],
-				warnings: [deletedWorkflowWarning],
+				dependencyWarnings: [deletedWorkflowWarning],
 			};
 
 			/** Opens the dialog, promotes without a list, and waits for the list of the answer. */
