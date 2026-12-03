@@ -285,6 +285,9 @@ export class WorkflowTriggerActivator {
 			workflowSettings: dbWorkflow.settings,
 		});
 
+		const asyncNodes = enabledNodes.filter((node) => this.isHandledByAsyncRegistrar(node));
+		for (const node of asyncNodes) desiredNodes.delete(node.id);
+
 		const unregistered = new Set(
 			await this.webhookTriggerRegistrar.getNodesWithUnregisteredWebhooks(
 				workflow,
@@ -293,7 +296,6 @@ export class WorkflowTriggerActivator {
 			),
 		);
 
-		const asyncNodes = enabledNodes.filter((node) => this.isHandledByAsyncRegistrar(node));
 		if (this.asyncTriggerRegistrar && asyncNodes.length > 0) {
 			const registered = await this.asyncTriggerRegistrar.registeredNodeIds(workflow.id);
 			for (const node of asyncNodes) {
@@ -1009,7 +1011,18 @@ export class WorkflowTriggerActivator {
 	) {
 		if (!this.asyncTriggerRegistrar || nodeIds.length === 0) return;
 
-		await raceAbort(this.asyncTriggerRegistrar.deregister(workflowId, nodeIds), abort);
+		try {
+			await raceAbort(this.asyncTriggerRegistrar.deregister(workflowId, nodeIds), abort);
+		} catch (error) {
+			if (!this.shouldAbandonFailedTeardown(ensureError(error))) throw error;
+			for (const nodeId of nodeIds) {
+				this.logger.warn('Abandoned trigger whose deregistration can never succeed', {
+					workflowId,
+					nodeId,
+					error: ensureError(error).message,
+				});
+			}
+		}
 	}
 
 	/** Resolves a node's name from its id, falling back to the id when unknown. */
