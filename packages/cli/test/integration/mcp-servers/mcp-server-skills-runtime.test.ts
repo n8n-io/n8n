@@ -143,7 +143,12 @@ async function modernRequest(
 		}),
 	});
 	return (await response.json()) as {
-		result?: { tools?: Array<{ name: string }>; content?: unknown };
+		result?: {
+			tools?: Array<{ name: string }>;
+			content?: unknown;
+			capabilities?: Record<string, unknown>;
+			skills?: Array<{ uri: string }>;
+		};
 		error?: { code: number };
 	};
 }
@@ -240,6 +245,25 @@ describe('Skills of a custom MCP server with a real MCP client', () => {
 			extensions: { [SKILLS_EXTENSION_ID]: {} },
 		});
 		await withSkill.close();
+	});
+
+	// Claude Code opens with server/discover and sends skills/list only when that answer declares
+	// the extension. It does not declare the extension itself.
+	it('declares the skills extension to a 2026 client and lists the skills', async () => {
+		const skill = await createSkill({ projectId: project.id, content: { name: 'Brand voice' } });
+		await addSkillRow(skill.id, 0);
+
+		const discovered = await modernRequest(member, 'server/discover', {}, {});
+		const listed = await modernRequest(member, 'skills/list', {}, {});
+
+		expect(discovered.error).toBeUndefined();
+		expect(discovered.result?.capabilities).toMatchObject({
+			resources: {},
+			extensions: { [SKILLS_EXTENSION_ID]: {} },
+		});
+		expect(listed.result?.skills?.map(({ uri }) => uri)).toEqual([
+			`skill://${skill.id}/brand-voice/SKILL.md`,
+		]);
 	});
 
 	it('lists the working skills of the server, private and with a time to live', async () => {
