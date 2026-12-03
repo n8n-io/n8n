@@ -51,12 +51,11 @@ import {
 	N8nLink,
 	N8nNewBadge,
 	N8nNotice,
-	N8nOption,
 	N8nScrollArea,
-	N8nSelect,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 defineOptions({ inheritAttrs: false });
 type SourceControlledFileType = SourceControlledFile['type'];

@@ -23,7 +23,7 @@ import { classifyRestError, serializeInternalRestError } from '@n8n/backend-serv
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 
-import { PolicyCheckFailedError } from '../policy-check-failed.error';
+import { PolicyCheckFailedError } from '@/policy/policy-check-failed.error';
 import { PolicyDecisionService, withDeadline } from '../policy-decision.service';
 
 const slackBlocked = {

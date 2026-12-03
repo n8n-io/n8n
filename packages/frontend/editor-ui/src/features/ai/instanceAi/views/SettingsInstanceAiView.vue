@@ -7,9 +7,6 @@ import {
 	N8nEmptyState,
 	N8nEnterpriseReadinessBadge,
 	N8nExternalLink,
-	N8nLoading,
-	N8nOption,
-	N8nSelect,
 	N8nSettingsEnableRow,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
@@ -21,6 +18,7 @@ import {
 	N8nText,
 	type EmptyStateIconCards,
 } from '@n8n/design-system';
+import { N8nLoading, N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import {
 	DEFAULT_INSTANCE_AI_PERMISSIONS,
 	type InstanceAiPermissions,

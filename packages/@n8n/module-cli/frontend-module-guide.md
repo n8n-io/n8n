@@ -743,6 +743,30 @@ points at packages that nobody published.
 
 Keep `"license": "LicenseRef-n8n-sustainable-use"`. Do not add `private`.
 
+### Enterprise (`.ee`) modules
+
+`LICENSE.md` puts a file under the n8n Enterprise License when its directory name contains `.ee`
+or its file name contains `.ee.`. Put an enterprise module in `packages/modules/<id>.ee/`, so that
+every file of the module has the marker.
+
+The CLI refuses `.ee` in a module name. Do these steps instead:
+
+1. Scaffold the module with its id: `pnpm n8n-module-sdk create <id> --stack=frontend`.
+2. Move the directory: `git mv packages/modules/<id> packages/modules/<id>.ee`.
+3. In `@n8n/frontend-vite-config/index.ts`, change the `dir` of the module to
+   `modules/<id>.ee/frontend`.
+4. In `editor-ui/tsconfig.json`, change the two `paths` entries of the module to
+   `../../modules/<id>.ee/frontend/src/...`.
+5. Run `pnpm install`, and commit the `pnpm-lock.yaml` change. The lockfile keys each package by
+   its path.
+
+Keep the package name, the descriptor `id` and the `license` field. Only the directory name
+changes. Because the directory name and the module id are now different, the CLI does not find
+the module again: `pnpm n8n-module-sdk create <id> --stack=backend` writes
+`packages/modules/<id>/backend`. Put a backend half under `packages/modules/<id>.ee/` by hand.
+`packages/modules/log-streaming.ee` is an example of a `.ee` module directory. It has only a
+frontend half.
+
 ## Future work
 
 1. **Five descriptor surfaces do not work yet.** `commands` goes into `commandRegistry`, but no

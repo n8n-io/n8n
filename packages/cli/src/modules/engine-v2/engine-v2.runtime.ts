@@ -39,6 +39,7 @@ import { NodeTypesProxy } from '@n8n/backend-services';
 import { EngineAdditionalDataBuilder } from './engine-additional-data';
 import { EngineControlPlaneTransport } from './control-plane/engine-control-plane-transport';
 import { EngineCredentialsClient } from './credentials/engine-credentials-client';
+import { createErrorWorkflowResolver } from './workflow-resolve/engine-error-workflow-resolver';
 import { EngineWorkflowResolveClient } from './workflow-resolve/engine-workflow-resolve-client';
 import type { EngineMetrics } from './engine-metrics';
 import { EngineMtls } from './engine-mtls';
@@ -208,6 +209,11 @@ export class EngineV2Runtime {
 					await this.binaryDataService.deleteMany([
 						FileLocation.ofExecution(workflowId, executionId),
 					]),
+				resolveErrorWorkflow: createErrorWorkflowResolver(
+					this.workflowResolveClient,
+					this.logger,
+					stopping.signal,
+				),
 				v1StepExecutor: this.withMetrics(
 					new V1StepExecutor({
 						nodeTypes: this.nodeTypes,

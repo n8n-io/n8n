@@ -87,6 +87,18 @@ describe('toRouterPath and routerPathHref', () => {
 		},
 	);
 
+	it.each([
+		'//example.com/workflow/wf-1',
+		'/\\example.com/workflow/wf-1',
+		'/\t/example.com',
+		'mailto:admin@example.com',
+		'workflow/wf-1',
+	])('gives # for %j, which is not an app path on this origin', (fullPath) => {
+		const { routerPathHref } = setup('/');
+
+		expect(routerPathHref(fullPath)).toBe('#');
+	});
+
 	it('removes only a whole-segment base', () => {
 		const { toRouterPath } = setup('/n8n/');
 
