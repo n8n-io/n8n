@@ -6,7 +6,7 @@ import type {
 } from '@n8n/api-types/dist/dto/packages/import-package-request.dto';
 import type { ImportResultDto } from '@n8n/api-types/dist/dto/packages/import-result.dto';
 import type {
-	PromotionBindingWarning,
+	PromotionApplyWarning,
 	PromotionDependencyWarning,
 	PromotionMissingDependency,
 	PromotionMissingProject,
@@ -138,7 +138,7 @@ export type PromotePackageResult =
 			status: 'missing-dependencies';
 			environmentId: string;
 			missingDependencies: PromotionMissingDependency[];
-			warnings: PromotionDependencyWarning[];
+			dependencyWarnings: PromotionDependencyWarning[];
 	  };
 
 /** Outcome of promoting a selection of a project. It has the statuses of an instance Promote. */
@@ -191,7 +191,7 @@ export type ApplyPackageResult =
 	| (ApplyPackageIdentity & {
 			status: 'applied';
 			counts: ImportPackageCounts;
-			warnings: PromotionBindingWarning[];
+			warnings: PromotionApplyWarning[];
 			/**
 			 * The confirmed missing dependencies. They are still missing after the Apply. A server
 			 * that does not know the list does not send it.
@@ -203,7 +203,7 @@ export type ApplyPackageResult =
 	| (ApplyPackageIdentity & { status: 'preview-changed' });
 
 export type {
-	PromotionBindingWarning,
+	PromotionApplyWarning,
 	PromotionDependencyWarning,
 	PromotionInstanceApplyPreview,
 	PromotionMissingDependency,

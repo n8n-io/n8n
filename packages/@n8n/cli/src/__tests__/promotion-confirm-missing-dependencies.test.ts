@@ -99,7 +99,7 @@ const PROMOTE_REFUSED = {
 	status: 'missing-dependencies',
 	environmentId: 'env-1',
 	missingDependencies: [OTHER_PROJECT, OUTSIDE_ACCESS_WORKFLOW],
-	warnings: [MISSING_ON_SOURCE],
+	dependencyWarnings: [MISSING_ON_SOURCE],
 };
 
 const IDENTITY = { environmentId: 'env-1', git: { commitSha: SHA, branchName: 'release' } };

@@ -68,7 +68,7 @@ function refusedMessage(result: RefusedResult, confirmCommand: string): string {
 	return [
 		'Promote needs a confirmation. Nothing was pushed.',
 		'',
-		...promoteDependencyLines(result.missingDependencies, result.warnings),
+		...promoteDependencyLines(result.missingDependencies, result.dependencyWarnings),
 		'',
 		'To promote without the missing dependencies, run:',
 		`  ${confirmCommand}`,

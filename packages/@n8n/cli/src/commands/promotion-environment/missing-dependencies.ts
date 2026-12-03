@@ -1,7 +1,7 @@
 import { Flags } from '@oclif/core';
 
 import type {
-	PromotionBindingWarning,
+	PromotionApplyWarning,
 	PromotionDependencyWarning,
 	PromotionMissingDependency,
 } from '../../client';
@@ -138,7 +138,7 @@ export function promoteDependencyLines(
  */
 export function applyDependencyLines(
 	missingDependencies: PromotionMissingDependency[] = [],
-	warnings: PromotionBindingWarning[] = [],
+	warnings: PromotionApplyWarning[] = [],
 	options: ListOptions = {},
 ): string[] {
 	const groups: Section[] = [
