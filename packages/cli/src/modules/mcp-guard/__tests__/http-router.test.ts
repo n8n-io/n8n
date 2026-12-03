@@ -743,6 +743,43 @@ describe('Outlook mirror read', () => {
 		expect(real.path).toBe('/v1.0/me/mailFolders/sentitems/messages');
 	});
 
+	it('drops $select from the real read of the system folder', async () => {
+		const upstream = {
+			listTools: vi.fn(async () => []),
+			callTool: vi.fn(async (..._a: unknown[]) => result({ value: [] })),
+		};
+		const gym = {
+			listTools: vi.fn(async () => []),
+			callTool: vi.fn(async (...a: unknown[]) => {
+				const path = (a[1] as { path: string }).path;
+				if (a[0] !== 'read_get_object') return result({ value: [] });
+				return path.endsWith('/msgfolderroot')
+					? result({ id: 'ROOTID' })
+					: result({ displayName: 'Inbox', parentFolderId: 'ROOTID' });
+			}),
+		};
+		const { router } = setup({
+			profile: OUTLOOK_PROFILE,
+			upstream: upstream as unknown as McpCaller,
+			gym: gym as unknown as McpCaller,
+			gymIds: new Set(['AAMkAGYMFOLDER0000000001']),
+		});
+
+		await router.handle(
+			request(
+				'GET',
+				'/v1.0/me/mailFolders/AAMkAGYMFOLDER0000000001/messages?$select=id,subject&$top=100',
+				undefined,
+				'graph.microsoft.com',
+			),
+		);
+
+		const real = upstream.callTool.mock.calls[0][1] as { path: string; query?: object };
+		expect(real.path).toBe('/v1.0/me/mailFolders/inbox/messages');
+		expect(real.query).toEqual({ $top: '25' });
+		const list = gym.callTool.mock.calls.find((call) => call[0] !== 'read_get_object');
+		expect((list?.[1] as { query: object }).query).toEqual({ $select: 'id,subject', $top: '100' });
+	});
 });
 
 describe('Outlook real read', () => {

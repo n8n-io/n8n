@@ -186,7 +186,7 @@ export class HttpGuardRouter {
 				{ method: 'GET', url: new URL(twin.path, 'https://x'), body: undefined },
 				true,
 			).name,
-			args: twin,
+			args: profile.realRead?.(twin) ?? twin,
 		};
 	}
 
