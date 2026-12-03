@@ -116,7 +116,7 @@ const { isListMode, getUpdatedModePayload, selectedMode, supportedModes, getMode
 		getAgentName,
 	);
 
-const { hideDropdown, isDropdownVisible, showDropdown, toggleDropdown } =
+const { hideDropdown, isDropdownVisible, showDropdown, toggleDropdown, openFromKeyboard } =
 	useResourceLocatorDropdown(isListMode, inputRef);
 
 const valueToDisplay = computed<INodeParameterResourceLocator['value']>(() => {
@@ -217,7 +217,10 @@ function onModeSwitched(mode: ResourceLocatorModes) {
 function onKeyDown(e: KeyboardEvent) {
 	if (isDropdownVisible.value) {
 		props.eventBus.emit('keyDown', e);
+		return;
 	}
+
+	openFromKeyboard(e, props.isReadOnly, setWidth);
 }
 
 // Heal a stale `cachedResultName` (e.g. the agent was renamed in the builder) by

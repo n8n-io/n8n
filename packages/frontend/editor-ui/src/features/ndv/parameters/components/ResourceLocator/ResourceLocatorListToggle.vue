@@ -20,6 +20,7 @@ const i18n = useI18n();
 		:disabled="disabled"
 		:aria-label="i18n.baseText('resourceLocator.mode.list.showOptions')"
 		:aria-expanded="expanded"
+		@mousedown.prevent
 	>
 		<template #icon>
 			<N8nIcon

@@ -40,10 +40,25 @@ export function useResourceLocatorDropdown(
 		showDropdown();
 	}
 
+	/**
+	 * Opens the list on Enter, Space or ArrowDown in the input. Keys from the toggle button are
+	 * ignored: its click already opens the list, and handling them here would close it again.
+	 */
+	function openFromKeyboard(e: KeyboardEvent, isReadOnly: boolean, beforeOpen: () => void) {
+		if (!isListMode.value || isDropdownVisible.value || isReadOnly) return;
+		if (!(e.target instanceof HTMLInputElement)) return;
+		if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'ArrowDown') return;
+
+		e.preventDefault();
+		beforeOpen();
+		showDropdown();
+	}
+
 	return {
 		isDropdownVisible,
 		showDropdown,
 		hideDropdown,
 		toggleDropdown,
+		openFromKeyboard,
 	};
 }

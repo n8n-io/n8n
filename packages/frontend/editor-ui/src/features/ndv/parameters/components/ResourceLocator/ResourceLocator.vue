@@ -1068,7 +1068,7 @@ function onListItemSelected(value: INodeParameterResourceLocator['value']) {
 	hideResourceDropdown();
 }
 
-function onDropdownTriggerClick() {
+function onDropdownTriggerClick(event: MouseEvent) {
 	if (resourceDropdownVisible.value) {
 		hideResourceDropdown();
 		return;
@@ -1077,6 +1077,11 @@ function onDropdownTriggerClick() {
 	setWidth();
 	void loadInitialResources();
 	showResourceDropdown();
+	const isMouseClick = event.detail > 0;
+	// A mouse click leaves nothing focused, so focus the input to send keys to the list.
+	if (isMouseClick && !isSearchable.value) {
+		inputRef.value?.focus();
+	}
 }
 
 function onInputBlur(event: FocusEvent) {

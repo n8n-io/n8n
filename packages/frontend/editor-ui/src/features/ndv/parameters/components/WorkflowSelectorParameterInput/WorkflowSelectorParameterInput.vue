@@ -108,7 +108,7 @@ const { isListMode, getUpdatedModePayload, selectedMode, supportedModes, getMode
 		getWorkflowName,
 	);
 
-const { hideDropdown, isDropdownVisible, showDropdown, toggleDropdown } =
+const { hideDropdown, isDropdownVisible, showDropdown, toggleDropdown, openFromKeyboard } =
 	useResourceLocatorDropdown(isListMode, inputRef);
 
 const { onDocumentVisible } = useDocumentVisibility();
@@ -214,7 +214,10 @@ function onModeSwitched(mode: ResourceLocatorModes) {
 function onKeyDown(e: KeyboardEvent) {
 	if (isDropdownVisible.value) {
 		props.eventBus.emit('keyDown', e);
+		return;
 	}
+
+	openFromKeyboard(e, props.isReadOnly, setWidth);
 }
 
 function openWorkflow() {
