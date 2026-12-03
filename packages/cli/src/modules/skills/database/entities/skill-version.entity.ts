@@ -7,10 +7,10 @@ import { Check, Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
  */
 export type SkillFrontmatter = Record<string, unknown>;
 
-export type SkillVersionNote =
-	| { type: 'user'; text: string }
-	| { type: 'imported' }
-	| { type: 'import-kept-current'; previousVersion: number };
+export type SkillVersionNote = {
+	user?: string;
+	system?: { type: 'imported' } | { type: 'import-kept-current'; previousVersion: number };
+};
 
 /**
  * One saved version of a skill. A Save that changes the content adds the next number;
@@ -18,7 +18,8 @@ export type SkillVersionNote =
  */
 @Entity({ name: 'skill_version' })
 @Index(['skillId', 'version'], { unique: true })
-@Index(['skillId', 'originVersionId'], { unique: true, where: '"originVersionId" IS NOT NULL' })
+// The migration owns this expression index because TypeORM cannot synchronize it.
+@Index('IDX_skill_version_snapshot_identity', { synchronize: false })
 @Check('"version" > 0')
 export class SkillVersion extends WithTimestamps {
 	@PrimaryColumn({ type: 'uuid' })
@@ -61,7 +62,7 @@ export class SkillVersion extends WithTimestamps {
 	@Column({ type: 'uuid', nullable: true })
 	originVersionId: string | null;
 
-	/** One user note or automatic explanation, excluded from immutable content and its hash. */
+	/** User text and an automatic explanation, excluded from immutable content and its hash. */
 	@JsonColumn({ nullable: true })
 	versionNote: SkillVersionNote | null;
 }

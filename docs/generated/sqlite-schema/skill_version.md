@@ -45,7 +45,7 @@ CREATE TABLE "skill_version" ("id" varchar PRIMARY KEY NOT NULL, "skillId" varch
 
 | Name | Definition |
 | ---- | ---------- |
-| IDX_skill_version_skillId_originVersionId | CREATE UNIQUE INDEX "IDX_skill_version_skillId_originVersionId" ON "skill_version" ("skillId", "originVersionId") WHERE "originVersionId" IS NOT NULL |
+| IDX_skill_version_snapshot_identity | CREATE UNIQUE INDEX "IDX_skill_version_snapshot_identity" ON "skill_version" ("skillId", COALESCE("originVersionId", "id")) |
 | sqlite_autoindex_skill_version_1 | PRIMARY KEY (id) |
 | sqlite_autoindex_skill_version_2 | UNIQUE (skillId, version) |
 
