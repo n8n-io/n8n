@@ -239,9 +239,11 @@ skip it rather than dispatch a no-op reviewer:
 
 Add an independent automated second-opinion pass on the diff, **once**, after the lenses have
 converged in Phase 5 and before Phase 6 (e.g. `codex review`, or a `cubic` / `/run-review` pass).
-Do not run it every round. Verify each finding rather than accepting it blindly. Give it a 10
-minute cap (for example `timeout 600 codex review`, or stop the task yourself) and never retry it.
-The flow waits for it, up to the cap: it is the last check before the PR opens.
+Do not run it every round. Verify each finding rather than accepting it blindly. Run it in the
+background with a 10 minute cap (for example `timeout 600 codex review`, or stop the task yourself)
+and never retry it. Do not wait for it: carry on with work that does not depend on the answer. An
+answer that arrives after you moved on is folded in only when it brings a `[BLOCKER]` or `[MAJOR]`
+that holds up against the code.
 If none is available, or it hits the cap, fails, returns nothing or is over its usage limit, note
 that, set `second_opinion_diff=skipped` in the state block and continue. On resume, `skipped` is
 final: do not run the pass again.
