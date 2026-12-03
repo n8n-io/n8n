@@ -110,6 +110,8 @@ const credentials = createRemoteSource('credentials', 3);
 const agents = createRemoteSource('agents', 2);
 const nodeEntries = ref<CommandBarItem[]>(items('node', 25));
 const assistantCommands = ref<CommandBarItem[]>([]);
+const isAssistantAvailable = ref(false);
+const assistantThreads = items('thread', 2);
 const recentInitialize = vi.fn().mockResolvedValue(undefined);
 const workflowNavigationInitialize = vi.fn().mockResolvedValue(undefined);
 
@@ -173,7 +175,17 @@ vi.mock('./useChatHubCommands', () => ({
 	useChatHubCommands: () => group([]),
 }));
 vi.mock('./useInstanceAiCommands', () => ({
-	useInstanceAiCommands: () => ({ commands: computed(() => assistantCommands.value) }),
+	useInstanceAiCommands: () =>
+		group([], {
+			commands: computed(() => assistantCommands.value),
+			source: {
+				id: 'assistant',
+				title: 'assistant',
+				isRemote: false,
+				isAvailable: () => isAssistantAvailable.value,
+				search: () => ({ items: assistantThreads, hasMore: false }),
+			},
+		}),
 }));
 vi.mock('./useAgentNavigationCommands', () => ({
 	useAgentNavigationCommands: () => group([], { source: agents.source }),
@@ -213,6 +225,7 @@ describe('useCommandBar', () => {
 		currentRoute.value = { name: VIEWS.WORKFLOWS, params: {} };
 		nodeEntries.value = items('node', 25);
 		assistantCommands.value = [];
+		isAssistantAvailable.value = false;
 		renderCommandBar();
 	});
 
@@ -244,6 +257,25 @@ describe('useCommandBar', () => {
 			'credentials',
 			ACTIONS_TAB,
 		]);
+	});
+
+	it('shows the Assistant tab after Workflows only while the Assistant is available', async () => {
+		isAssistantAvailable.value = true;
+		await open();
+		expect(commandBar.tabs.value.map(({ id }) => id)).toEqual([
+			ALL_TAB,
+			'workflows',
+			'assistant',
+			'agents',
+			'credentials',
+			ACTIONS_TAB,
+		]);
+
+		commandBar.activeTab.value = 'assistant';
+		isAssistantAvailable.value = false;
+		await nextTick();
+		expect(commandBar.tabs.value.map(({ id }) => id)).not.toContain('assistant');
+		expect(commandBar.activeTab.value).toBe(ALL_TAB);
 	});
 
 	it('puts the source of the current view first', async () => {
@@ -457,8 +489,23 @@ describe('useCommandBar', () => {
 			command_id: 'settings',
 			command_section: 'General',
 			view: VIEWS.WORKFLOWS,
+			tab: ALL_TAB,
 			parent_command_id: undefined,
 		});
+	});
+
+	it('tracks the tab a command was selected in', async () => {
+		isAssistantAvailable.value = true;
+		await open();
+		commandBar.activeTab.value = 'assistant';
+		await flushPromises();
+
+		commandBar.select(assistantThreads[0], { newTab: false });
+
+		expect(track).toHaveBeenCalledWith(
+			'User executed command bar command',
+			expect.objectContaining({ command_id: 'thread-0', tab: 'assistant' }),
+		);
 	});
 
 	it('tracks the parent of a child command', async () => {

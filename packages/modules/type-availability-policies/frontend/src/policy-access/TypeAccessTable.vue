@@ -513,7 +513,8 @@ function onRowClick(_event: MouseEvent, { item }: { item: TypeAccessTableRow }) 
 }
 
 async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
-	if (access === row.access) return;
+	// A restriction that waits for its review still shows the old access, and this pick replaces it.
+	if (access === row.access && !row.checking) return;
 	emit('change', row.name, access, row.displayName);
 	await nextTick();
 	// The menu returns the focus to its trigger, which a row that left the filter took with it.

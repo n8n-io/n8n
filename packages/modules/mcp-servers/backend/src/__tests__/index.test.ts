@@ -17,6 +17,7 @@ describe('public API', () => {
 			'McpServerToolsService',
 			'McpServersConfig',
 			'McpServersService',
+			'NodeToolPort',
 			'OAuthClientNamePort',
 			'RefreshTokenPort',
 			'SkillPort',

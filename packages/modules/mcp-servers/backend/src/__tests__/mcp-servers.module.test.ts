@@ -6,6 +6,7 @@ import { ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 
 import { McpServersModule } from '../mcp-servers.module';
 import { McpServerAdapters } from '../ports/mcp-server-adapters';
+import { NodeToolPort } from '../ports/node-tool.port';
 import { OAuthClientNamePort } from '../ports/oauth-client-name.port';
 import { RefreshTokenPort } from '../ports/refresh-token.port';
 import { SkillPort } from '../ports/skill.port';
@@ -35,6 +36,7 @@ describe('McpServersModule', () => {
 		await new McpServersModule().init();
 
 		expect(Container.get(WorkflowToolPort)).toBe(ports.workflows);
+		expect(Container.get(NodeToolPort)).toBe(ports.nodes);
 		expect(Container.get(TextDraftPort)).toBe(ports.textDrafts);
 		expect(Container.get(OAuthClientNamePort)).toBe(ports.clients);
 		expect(Container.get(RefreshTokenPort)).toBe(ports.refreshTokens);

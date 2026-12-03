@@ -69,6 +69,7 @@ function setup(rows: McpServerTool[] = []) {
 		events,
 		mock<Logger>(),
 		ports.agents,
+		ports.nodes,
 		ports.skills,
 	);
 	return { service, tools, events, skills: ports.skills };

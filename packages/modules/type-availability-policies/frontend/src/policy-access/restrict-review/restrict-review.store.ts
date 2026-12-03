@@ -1,4 +1,4 @@
-import type { PolicyAction, TypeUsage } from '@n8n/api-types';
+import type { TypeUsage } from '@n8n/api-types';
 import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { runSerially } from '@n8n/utils/run-serially';
 import { defineStore } from 'pinia';
@@ -8,7 +8,13 @@ import {
 	RESTRICT_REVIEW_STORE_ID,
 	type RestrictedTypeKind,
 } from '../../type-availability-policies.constants';
-import { useInstancePolicyStore } from '../instance-policy.store';
+import type { SelectedType } from '../useBulkSelection';
+
+/** The usage counts that a review reads: of the instance, or of one project. */
+export type ReviewUsageSource = {
+	loadUsage: (kind: RestrictedTypeKind) => Promise<void>;
+	usageOf: (kind: RestrictedTypeKind, typeName: string) => TypeUsage | null;
+};
 
 export type RestrictReviewRequest = {
 	kind: RestrictedTypeKind;
@@ -31,8 +37,6 @@ export type BulkRestrictReviewRequest = {
  * calls `cancelAll` when it closes.
  */
 export const useRestrictReviewStore = defineStore(RESTRICT_REVIEW_STORE_ID, () => {
-	const instancePolicy = useInstancePolicyStore();
-
 	const request = shallowRef<RestrictReviewRequest | null>(null);
 	const bulkRequest = shallowRef<BulkRestrictReviewRequest | null>(null);
 	let answer: IDeferredPromise<boolean> | undefined;
@@ -59,20 +63,18 @@ export const useRestrictReviewStore = defineStore(RESTRICT_REVIEW_STORE_ID, () =
 	}
 
 	/**
-	 * Starts a change of the access of a type. Returns `true` at once when the change does not
-	 * restrict. Otherwise reads the usage again and returns a promise that resolves `true` when no
-	 * workflow uses the type or the admin confirms the review. A later change of the same type, for
-	 * example to Allowed while the counts load, makes this review resolve `false`.
+	 * Starts a restriction of a type. Reads the usage again and resolves `true` when no workflow uses
+	 * the type or the admin confirms the review. A later change of the same type, for example to
+	 * Allowed while the counts load (see `supersede`), makes this review resolve `false`.
 	 */
-	function reviewChange(
+	async function reviewChange(
+		source: ReviewUsageSource,
 		kind: RestrictedTypeKind,
 		name: string,
-		access: PolicyAction,
 		label: string,
-	): true | Promise<boolean> {
-		const id = startChange(kind, name, access === 'deny');
-		if (access !== 'deny') return true;
-		return confirmRestrict(kind, [{ name, label, id }], ([type]) => {
+	): Promise<boolean> {
+		const id = startChange(kind, name, true);
+		return await confirmRestrict(source, kind, [{ name, label, id }], ([type]) => {
 			request.value = { kind, ...type };
 		});
 	}
@@ -83,11 +85,12 @@ export const useRestrictReviewStore = defineStore(RESTRICT_REVIEW_STORE_ID, () =
 	 * it resolve `false`.
 	 */
 	async function reviewBulkRestrict(
+		source: ReviewUsageSource,
 		kind: RestrictedTypeKind,
-		types: ReadonlyArray<{ name: string; label: string }>,
+		types: readonly SelectedType[],
 	): Promise<boolean> {
 		const changes = types.map((type) => ({ ...type, id: startChange(kind, type.name, true) }));
-		return await confirmRestrict(kind, changes, (items) => {
+		return await confirmRestrict(source, kind, changes, (items) => {
 			bulkRequest.value = { kind, items, total: types.length };
 		});
 	}
@@ -106,9 +109,10 @@ export const useRestrictReviewStore = defineStore(RESTRICT_REVIEW_STORE_ID, () =
 	}
 
 	async function confirmRestrict(
+		source: ReviewUsageSource,
 		kind: RestrictedTypeKind,
-		changes: Array<{ name: string; label: string; id: symbol }>,
-		open: (inUse: Array<{ name: string; label: string; usage: TypeUsage | null }>) => void,
+		changes: Array<SelectedType & { id: symbol }>,
+		open: (inUse: Array<SelectedType & { usage: TypeUsage | null }>) => void,
 	): Promise<boolean> {
 		const isLatestChange = ({ name, id }: { name: string; id: symbol }) =>
 			latestChange.get(`${kind}:${name}`)?.id === id;
@@ -122,10 +126,10 @@ export const useRestrictReviewStore = defineStore(RESTRICT_REVIEW_STORE_ID, () =
 		};
 
 		// The counts loaded with the page can be old: another tab can add the type to a workflow.
-		await instancePolicy.loadUsage(kind);
+		await source.loadUsage(kind);
 		// A type whose counts did not load may be in use.
 		const inUse = changes
-			.map(({ name, label }) => ({ name, label, usage: instancePolicy.usageOf(kind, name) }))
+			.map(({ name, label }) => ({ name, label, usage: source.usageOf(kind, name) }))
 			.filter(({ usage }) => usage === null || usage.uses > 0);
 		if (!isLatest() || inUse.length === 0) {
 			stopChecking();

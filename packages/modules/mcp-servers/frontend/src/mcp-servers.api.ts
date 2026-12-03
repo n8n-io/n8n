@@ -1,5 +1,6 @@
 import type {
 	AddMcpServerAgentToolDto,
+	AddMcpServerNodeToolDto,
 	CreateMcpServerDto,
 	DraftMcpServerAgentToolDto,
 	McpServerBlockResponse,
@@ -20,6 +21,7 @@ import type {
 	McpServerToolResponse,
 	McpServerWorkflowToolDraftResponse,
 	UpdateMcpServerDto,
+	UpdateMcpServerNodeToolDto,
 	UpdateMcpServerToolDto,
 } from '@n8n/api-types';
 import { makeRestApiRequest, type IRestApiContext } from '@n8n/rest-api-client';
@@ -163,6 +165,35 @@ export async function addAgentTool(
 		context,
 		'POST',
 		`${serverPath(projectId, serverId)}/agent-tools`,
+		body,
+	);
+}
+
+export async function addNodeTool(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	body: AddMcpServerNodeToolDto,
+): Promise<McpServerToolResponse> {
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`${serverPath(projectId, serverId)}/node-tools`,
+		body,
+	);
+}
+
+export async function updateNodeTool(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	toolId: string,
+	body: UpdateMcpServerNodeToolDto,
+): Promise<McpServerToolResponse> {
+	return await makeRestApiRequest(
+		context,
+		'PUT',
+		`${serverPath(projectId, serverId)}/node-tools/${toolId}`,
 		body,
 	);
 }
