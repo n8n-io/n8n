@@ -1,4 +1,5 @@
 import {
+	type CustomMcpWorkflowTriggerKind,
 	isValidFixedInputValue,
 	MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH,
 	mcpServerSchema,
@@ -426,6 +427,7 @@ export class McpServerToolsService {
 
 		const newTools: NewWorkflowTool[] = [];
 		const brokenByWorkflowId = new Map<string, McpServerToolBrokenReason | null>();
+		const triggerByWorkflowId = new Map<string, CustomMcpWorkflowTriggerKind>();
 		for (const workflowId of uniqueWorkflowIds) {
 			if (added.has(workflowId)) {
 				throw new McpServerWorkflowToolTakenError(workflowId);
@@ -452,6 +454,7 @@ export class McpServerToolsService {
 			}
 			taken.add(toolName);
 			brokenByWorkflowId.set(workflowId, described.published === false ? 'not_published' : null);
+			if (described.trigger) triggerByWorkflowId.set(workflowId, described.trigger);
 			const rawDescription = options?.description ?? described.description ?? '';
 			const toolData = options?.inputDescriptions
 				? addedInputSettings(options.inputDescriptions, inputNamesOf(described.inputSchema))
@@ -467,10 +470,12 @@ export class McpServerToolsService {
 
 		const saved = await this.tools.addWorkflowTools(server.id, newTools);
 		for (const tool of saved) {
+			const workflowTrigger = triggerByWorkflowId.get(tool.targetId ?? '');
 			this.events.emit('mcp-server-tool-added', {
 				...actor,
 				serverId: server.id,
 				toolKind: tool.kind,
+				...(workflowTrigger && { workflowTrigger }),
 			});
 		}
 		return saved.map((tool) =>
@@ -785,6 +790,7 @@ export class McpServerToolsService {
 				workflowName: described.name,
 				workflowDescription: described.description,
 				inputSchema: clientInputSchema,
+				...(described.inputLabels ? { inputLabels: described.inputLabels } : {}),
 				nodeNames: described.nodeNames,
 			},
 			request,
