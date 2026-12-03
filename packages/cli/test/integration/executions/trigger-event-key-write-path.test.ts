@@ -301,5 +301,21 @@ describe('trigger event key write path', () => {
 			expect((await executionRow(ownerId))?.status).toBe('new');
 			expect((await keyRow('key-1'))?.status ?? null).toBeNull();
 		});
+
+		it('leaves an unkeyed run unaffected', async () => {
+			const created = await executionPersistence.create({
+				data: createEmptyRunExecutionData(),
+				workflowData: workflow,
+				mode: 'trigger',
+				finished: false,
+				status: 'new',
+				workflowId: workflow.id,
+			});
+
+			const result = await executionPersistence.saveExecutionOutcome(created, outcome());
+
+			expect(result).toEqual({ updated: true, ended: true });
+			expect(await dataSource().getRepository(TriggerEventKey).count()).toBe(0);
+		});
 	});
 });
