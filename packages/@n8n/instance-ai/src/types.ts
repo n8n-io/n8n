@@ -1929,11 +1929,15 @@ export interface InstanceAiStoredFileReader {
 
 // ── Context bundle ───────────────────────────────────────────────────────────
 
-/** An artifact that a tool created or changed. Tools pass the name when they know it. */
+/**
+ * An artifact that a tool created, changed or read. Tools pass the name when they
+ * know it. `change` tells what the tool did to the artifact, and the host counts
+ * it as Assistant usage. Leave it out when the tool only read the artifact.
+ */
 export type InstanceAiChangedArtifact = Pick<
 	InstanceAiThreadArtifact,
 	'type' | 'id' | 'name' | 'projectId'
->;
+> & { change?: 'created' | 'modified' };
 
 /** The workflow engine setup of the instance. */
 export interface InstanceAiEngineSetup {
