@@ -14,9 +14,9 @@ export class ServiceAccountsModule implements ModuleInterface {
 		// With the flag off, the routes are not registered: the API does not exist for any caller.
 		if (!isServiceAccountsFeatureEnabled()) return;
 
-		// Each account gets a client at the OAuth server, registered at the system trusted source.
+		// Each account gets a client at the OAuth server of n8n.
 		const registry = Container.get(ModuleRegistry);
-		const required: ModuleName[] = ['oauth-server', 'inbound-auth-core'];
+		const required: ModuleName[] = ['oauth-server'];
 		const missing = required.filter((name) => !registry.isActive(name));
 		if (missing.length > 0) {
 			Container.get(Logger).warn(

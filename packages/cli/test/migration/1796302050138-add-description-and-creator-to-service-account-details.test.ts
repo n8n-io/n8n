@@ -10,7 +10,7 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { v7 as uuidv7 } from 'uuid';
 
-const MIGRATION_NAME = 'AddDescriptionAndCreatorToServiceAccountDetails1796224188545';
+const MIGRATION_NAME = 'AddDescriptionAndCreatorToServiceAccountDetails1796302050138';
 
 type DetailsRow = Record<string, unknown> & { userId: string };
 
@@ -20,7 +20,6 @@ describe('AddDescriptionAndCreatorToServiceAccountDetails Migration', () => {
 
 	const adminId = uuidv7();
 	const agentAccountId = uuidv7();
-	const sourceId = 'system-source';
 	const clientId = 'agent-client';
 
 	beforeAll(async () => {
@@ -44,14 +43,9 @@ describe('AddDescriptionAndCreatorToServiceAccountDetails Migration', () => {
 			{ agentAccountId },
 		);
 		await context.runQuery(
-			`INSERT INTO ${table('trusted_source')} (id, name, type, issuer, ${column('managedBy')}, status, ${column('configVersion')}, config)
-			 VALUES (:sourceId, 'n8n', 'oauth2', 'https://n8n.example.com', 'system', 'healthy', 1, '{}')`,
-			{ sourceId },
-		);
-		await context.runQuery(
-			`INSERT INTO ${table('oauth_clients')} (id, name, ${column('redirectUris')}, ${column('grantTypes')}, ${column('serviceAccountId')}, ${column('trustedSourceId')})
-			 VALUES (:clientId, 'Agent', '[]', '["client_credentials"]', :agentAccountId, :sourceId)`,
-			{ clientId, agentAccountId, sourceId },
+			`INSERT INTO ${table('oauth_clients')} (id, name, ${column('redirectUris')}, ${column('grantTypes')}, ${column('serviceAccountId')})
+			 VALUES (:clientId, 'Agent', '[]', '["client_credentials"]', :agentAccountId)`,
+			{ clientId, agentAccountId },
 		);
 	});
 
