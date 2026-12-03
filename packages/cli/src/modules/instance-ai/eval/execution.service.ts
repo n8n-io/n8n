@@ -118,6 +118,8 @@ interface SimRun {
 	workflowEntity: IWorkflowBase;
 	/** Host patterns of the simulated services that answer in this run. */
 	hosts: readonly string[];
+	/** Nodes whose requests the LLM mock answers, also to one of `hosts`. */
+	mockNodes: ReadonlySet<string>;
 	/** Answers a request to a simulated service; refuses a host that none of them serves. */
 	guard: NodeRequestGuard;
 	/** Hosts that reached the guard and that no simulated service serves. */
@@ -127,7 +129,7 @@ interface SimRun {
 /** What the caller gives for a simulated-services run or poll. */
 type SimRunFields = Pick<
 	InstanceAiEvalSimPollRequest,
-	'nodeParameters' | 'credentials' | 'simHosts' | 'simTenant' | 'faults'
+	'nodeParameters' | 'credentials' | 'simHosts' | 'mockNodes' | 'simTenant' | 'faults'
 >;
 
 /** Node parameters arrive as JSON; any object is a valid parameter set. */
@@ -433,7 +435,13 @@ export class EvalExecutionService {
 				refusedHosts,
 				faults: options.faults,
 			});
-			return await run({ workflowEntity, hosts: options.simHosts, guard, refusedHosts });
+			return await run({
+				workflowEntity,
+				hosts: options.simHosts,
+				mockNodes: new Set(options.mockNodes),
+				guard,
+				refusedHosts,
+			});
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			return failed(
@@ -1009,7 +1017,7 @@ export class EvalExecutionService {
 					// run's tenant.
 					additionalData.evalLlmMockHandler = sim
 						? async (requestOptions, node) =>
-								isSimRequest(requestOptions, sim.hosts)
+								isSimRequest(requestOptions, sim.hosts) && !sim.mockNodes.has(node.name)
 									? undefined
 									: await answerWithMock(requestOptions, node)
 						: answerWithMock;

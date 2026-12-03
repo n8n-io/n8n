@@ -3350,6 +3350,12 @@ const simRunFields = {
 	 * `*.myshopify.com`). The LLM mock answers a request to any other host, as in mock mode.
 	 */
 	simHosts: z.array(z.string().min(1).max(256)).max(10_000),
+	/**
+	 * Nodes whose requests the LLM mock answers, also to one of `simHosts`: a node of a service
+	 * that the run has no data for, when a service of the run shares its host (Gmail and Google
+	 * Drive both use `www.googleapis.com`).
+	 */
+	mockNodes: z.array(z.string().min(1).max(256)).max(1000).optional(),
 	/** The AI Gym tenant that holds this run's data. */
 	simTenant: z.string().min(1).max(64),
 	/**

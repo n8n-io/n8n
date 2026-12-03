@@ -2918,6 +2918,25 @@ describe('EvalExecutionService', () => {
 			);
 		});
 
+		it('gives the LLM mock a node of a service with no data, also on a simulated host', async () => {
+			const mocked = { statusCode: 200, headers: {}, body: { ok: true } };
+			const llmMock = vi.fn().mockResolvedValue(mocked);
+			createLlmMockHandlerMock.mockReturnValue(llmMock);
+			let handler: EvalLlmMockHandler | undefined;
+			workflowRunner.run.mockImplementation(async (data) => {
+				const ad = makeMockedAdditionalData() as { evalLlmMockHandler?: EvalLlmMockHandler };
+				await data.configureAdditionalData?.(ad as never);
+				handler = ad.evalLlmMockHandler;
+				return DB_EXECUTION_ID;
+			});
+
+			await service.executeWithLlmMock('wf-1', makeUser(), simRequest({ mockNodes: ['Webhook'] }));
+			const request = { url: 'https://slack.com/api/chat.postMessage' };
+
+			expect(await handler?.(request, { name: 'Webhook' } as INode)).toBe(mocked);
+			expect(await handler?.(request, { name: 'HTTP Request' } as INode)).toBeUndefined();
+		});
+
 		it('reports a host no simulated service serves when the run then fails', async () => {
 			workflowRunner.run.mockImplementation(async (data) => {
 				const ad = makeMockedAdditionalData() as { nodeRequestGuard?: NodeRequestGuard };
