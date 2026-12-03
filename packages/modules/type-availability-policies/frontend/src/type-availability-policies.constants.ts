@@ -50,6 +50,7 @@ export const POLICY_MANAGE_SCOPE = {
 export const POLICIES_LANDING_VIEW = 'TypeAvailabilityPoliciesView';
 export const INSTANCE_POLICY_VIEW = 'TypeAvailabilityInstancePolicyView';
 export const PROJECT_POLICY_VIEW = 'TypeAvailabilityProjectPolicyView';
+export const PROJECT_POLICIES_VIEW = 'TypeAvailabilityProjectPoliciesView';
 
 export const INSTANCE_POLICY_DOCS_URL =
 	'https://docs.n8n.io/administer/manage-users-and-access/control-node-availability';
