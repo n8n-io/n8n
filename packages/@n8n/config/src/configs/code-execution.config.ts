@@ -42,7 +42,8 @@ export class CodeSandboxConfig {
 	/**
 	 * Experimental and not ready for production use. How long, in seconds, a
 	 * Code node task can run in the code sandbox before the sandbox stops it.
-	 * Must be greater than 0.
+	 * Must be greater than 0. The sandbox service lowers a value above its own
+	 * maximum.
 	 */
 	@Env('N8N_CODE_SANDBOX_TASK_TIMEOUT_SECONDS', positiveIntSchema)
 	taskTimeoutSeconds: number = 1 * Time.minutes.toSeconds;
