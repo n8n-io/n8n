@@ -6,6 +6,9 @@ import type { Lease, LeaseEndReason } from '@n8n/leases';
 import type { LeaseTransaction } from './durable-lease.service';
 import type { FenceBound } from './fence-bound';
 
+// Below this, the round trips before the fence query can outlast the timeouts and end the connection.
+const MIN_SESSION_REMAINING_MS = 1000;
+
 interface HeldLeaseArgs {
 	kind: string;
 	key: string;
@@ -112,8 +115,7 @@ export class HeldLease implements Lease<LeaseTransaction> {
 			await this.leases.limitFencedTransaction({ transactionTimeoutMs: bound.timeoutMs }, ctx);
 		} else if (bound.type === 'session-remaining') {
 			const remaining = this.remainingMs();
-			if (remaining === undefined || remaining <= 0) return false;
-			// Rounded up because a timeout of 0 turns the Postgres timeout off.
+			if (remaining === undefined || remaining < MIN_SESSION_REMAINING_MS) return false;
 			const timeoutMs = Math.ceil(remaining);
 			await this.leases.limitFencedTransaction(
 				{ statementTimeoutMs: timeoutMs, idleInTransactionTimeoutMs: timeoutMs },

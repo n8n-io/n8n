@@ -136,7 +136,7 @@ describe('HeldLease', () => {
 			expect(leases.lockAndCheckStillHeld).not.toHaveBeenCalled();
 		});
 
-		it.each([0, undefined])(
+		it.each([0, 999.9, undefined])(
 			'returns false when the session time left is %s and calls no repository method',
 			async (remaining) => {
 				lease = build({ type: 'session-remaining' }, () => remaining);
