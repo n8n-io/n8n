@@ -271,6 +271,19 @@ export function writeGithubOutput(obj, env = process.env) {
 }
 
 /**
+ * Append Markdown to GITHUB_STEP_SUMMARY if available.
+ *
+ * @param {string} markdown
+ * @param {NodeJS.ProcessEnv} [env] Environment to read GITHUB_STEP_SUMMARY from.
+ */
+export function appendStepSummary(markdown, env = process.env) {
+	const path = env.GITHUB_STEP_SUMMARY;
+	if (!path) return;
+
+	fs.appendFileSync(path, markdown + '\n', 'utf8');
+}
+
+/**
  * Resolve a ref (tag/branch/SHA) to the underlying commit SHA.
  * Uses ^{} so annotated tags are peeled to the commit.
  * Returns null if ref doesn't exist.

@@ -1,0 +1,317 @@
+/**
+ * Compares the design-system screenshots of a PR with its base, for the
+ * `Visual tests` job.
+ *
+ * 1. With no stored baseline, it renders the base commit in a Git worktree,
+ *    with the base's own dependencies, into REFERENCE_DIR.
+ * 2. It renders the head against REFERENCE_DIR.
+ * 3. It sorts each screenshot into changed, new or error, and copies the
+ *    images of each one to DIFF_ARTIFACT_DIR.
+ *
+ * The base render never fails the job: a screenshot that the base cannot
+ * render has no reference, so it shows as new. Only the head causes errors.
+ *
+ * Env: BASE_REF, REFERENCE_DIR, DIFF_ARTIFACT_DIR, RUNNER_TEMP, and
+ * BASELINE_RUN_ID when REFERENCE_DIR holds a stored baseline.
+ * Outputs: `changed`, `new` and `errors`, as counts.
+ */
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import path from 'node:path';
+
+import { appendStepSummary, ensureEnvVar, sh, writeGithubOutput } from '../github-helpers.mjs';
+
+const STORYBOOK_DIR = 'packages/frontend/@n8n/storybook';
+/** `vitest.visual.config.ts` writes actual, diff and new images here. */
+const DIFF_DIR = `${STORYBOOK_DIR}/.vitest/visual`;
+/** A change to these files can change every result, so the summary warns about it. */
+export const TOOLING_FILES = [
+	`${STORYBOOK_DIR}/vitest.visual.config.ts`,
+	`${STORYBOOK_DIR}/.storybook/visual-setup.ts`,
+	`${STORYBOOK_DIR}/scripts/run-visual-tests.ts`,
+];
+/** The base render's JSON report, beside its references. `test-visual-baseline.yml` writes it too. */
+export const BASE_REPORT = 'base-report.json';
+export const ARTIFACT_NAME = 'visual-test-diffs';
+
+const MISMATCH = 'Screenshot does not match the stored reference';
+const MISSING = 'No existing reference screenshot found';
+/** `<name>-<kind>-<browser>-<platform>.png`, the names Vitest gives in the diff directory. */
+const DIFF_FILE = /^(.+)-(actual|diff|reference)(-[^-]+-[^-]+\.png)$/;
+const DIFF_KIND_FIELD = { actual: 'actual', diff: 'diff', reference: 'head' };
+
+/**
+ * @typedef {{ dir: string, name: string, referenceName: string, actual?: string, diff?: string, head?: string }} Shot
+ *   `dir` is `<story dir>/<story file>`. The image fields are paths in the diff directory.
+ * @typedef {{ status: string, fullName: string, failureMessages: string[] }} AssertionResult
+ * @typedef {{ numFailedTests: number, testResults: Array<{ name: string, status: string, message?: string,
+ *             assertionResults: AssertionResult[] }> }} VitestReport
+ * @typedef {{ changed: Shot[], new: Shot[], errors: string[] }} Classification
+ */
+
+/** @param {string} message */
+const firstLine = (message) => message.trim().split('\n')[0];
+
+/**
+ * @param {VitestReport | null} report
+ * @param {number} exitCode
+ */
+function reportErrors(report, exitCode) {
+	if (!report) return ['The head render wrote no report. Read the job log.'];
+	const errors = [];
+	for (const file of report.testResults) {
+		if (file.status === 'failed' && file.message)
+			errors.push(`${file.name}: ${firstLine(file.message)}`);
+		for (const test of file.assertionResults) {
+			if (test.status !== 'failed') continue;
+			const other = test.failureMessages.filter(
+				(message) => !message.includes(MISMATCH) && !message.includes(MISSING),
+			);
+			if (other.length > 0 || test.failureMessages.length === 0) {
+				errors.push(`${test.fullName}: ${firstLine(other[0] ?? 'failed with no message')}`);
+			}
+		}
+	}
+	if (errors.length === 0 && exitCode !== 0 && report.numFailedTests === 0) {
+		errors.push(`The head render exited with ${exitCode}, but no test failed. Read the job log.`);
+	}
+	return errors;
+}
+
+/**
+ * Sorts the head render's results. Images come from the diff directory, and
+ * errors are failures that are not a changed or a missing screenshot.
+ *
+ * @param {{ headReport: VitestReport | null, headExitCode: number, diffFiles: string[] }} input
+ *   `diffFiles` are paths relative to the diff directory.
+ * @returns {Classification}
+ */
+export function classify({ headReport, headExitCode, diffFiles }) {
+	/** @type {Map<string, Shot>} */
+	const shots = new Map();
+	for (const file of diffFiles) {
+		const match = DIFF_FILE.exec(path.basename(file));
+		if (!match) continue;
+		const [, name, kind, suffix] = match;
+		const dir = path.dirname(file);
+		const key = path.join(dir, name);
+		const shot = shots.get(key) ?? { dir, name, referenceName: `${name}${suffix}` };
+		shot[DIFF_KIND_FIELD[/** @type {keyof typeof DIFF_KIND_FIELD} */ (kind)]] = file;
+		shots.set(key, shot);
+	}
+	const sorted = [...shots.entries()]
+		.sort(([a], [b]) => a.localeCompare(b))
+		.map(([, shot]) => shot);
+	return {
+		changed: sorted.filter((shot) => shot.actual),
+		new: sorted.filter((shot) => !shot.actual && shot.head),
+		errors: reportErrors(headReport, headExitCode),
+	};
+}
+
+/**
+ * @param {{ result: Classification, baseline: { runId: string, url: string } | null, baseRef: string,
+ *           baseReportFound: boolean, toolingChanges: string[] }} input
+ */
+export function renderSummary({ result, baseline, baseRef, baseReportFound, toolingChanges }) {
+	const lines = ['## Visual tests', ''];
+	lines.push(
+		baseline
+			? `Baseline: \`master\` run [${baseline.runId}](${baseline.url}).`
+			: `Baseline: rendered in this run from \`${baseRef}\`.`,
+		'',
+	);
+	if (toolingChanges.length > 0) {
+		lines.push(
+			'> [!WARNING]',
+			`> This PR changes the visual test tooling: ${toolingChanges.map((file) => `\`${file}\``).join(', ')}. Review these changes before you approve.`,
+			'',
+		);
+	}
+	if (!baseReportFound) {
+		lines.push(
+			'> [!WARNING]',
+			'> Base render failed: rerun before you approve. Every screenshot shows as new.',
+			'',
+		);
+	}
+	lines.push(
+		'| Changed | New | Errors |',
+		'| --- | --- | --- |',
+		`| ${result.changed.length} | ${result.new.length} | ${result.errors.length} |`,
+		'',
+	);
+	/** @param {string} title @param {string[]} items */
+	const section = (title, items) => {
+		if (items.length > 0) lines.push(`### ${title}`, '', ...items.map((item) => `- ${item}`), '');
+	};
+	/** @param {Shot} shot */
+	const shotName = (shot) => `\`${path.join(shot.dir, shot.name)}\``;
+	section('Changed', result.changed.map(shotName));
+	section('New', result.new.map(shotName));
+	section(
+		'Errors',
+		result.errors.map((error) => `\`${error}\``),
+	);
+	if (result.changed.length + result.new.length > 0) {
+		lines.push(
+			`Download the \`${ARTIFACT_NAME}\` artifact of this run. Each screenshot has a folder with \`base.png\`, \`head.png\` and \`diff.png\`. A new screenshot has only \`head.png\`.`,
+		);
+	}
+	if (result.errors.length > 0) {
+		lines.push('Errors fail the job. The `visual:approved` label does not approve them.');
+	}
+	return lines.join('\n');
+}
+
+/**
+ * Copies the images of each changed and new screenshot to
+ * `<artifactDir>/<story dir>/<story file>/<name>/`.
+ *
+ * @param {{ result: Classification, diffDir: string, referenceDir: string, artifactDir: string }} input
+ */
+export function buildDiffArtifact({ result, diffDir, referenceDir, artifactDir }) {
+	/** @param {Shot} shot @param {Record<string, string | undefined>} images */
+	const copy = (shot, images) => {
+		const out = path.join(artifactDir, shot.dir, shot.name);
+		mkdirSync(out, { recursive: true });
+		for (const [target, source] of Object.entries(images)) {
+			if (source) copyFileSync(source, path.join(out, target));
+		}
+	};
+	for (const shot of result.changed) {
+		copy(shot, {
+			'base.png': path.join(referenceDir, shot.dir, shot.referenceName),
+			'head.png': path.join(diffDir, /** @type {string} */ (shot.actual)),
+			'diff.png': shot.diff && path.join(diffDir, shot.diff),
+		});
+	}
+	for (const shot of result.new) {
+		copy(shot, { 'head.png': path.join(diffDir, /** @type {string} */ (shot.head)) });
+	}
+}
+
+/**
+ * Runs `test:visual` in a checkout. Returns its exit code.
+ *
+ * @param {string} cwd
+ * @param {string} referenceDir
+ * @param {string} reportFile
+ * @param {string[]} [extraArgs]
+ */
+function runVisualTests(cwd, referenceDir, reportFile, extraArgs = []) {
+	const result = spawnSync(
+		'pnpm',
+		[
+			'--filter',
+			'@n8n/storybook',
+			'test:visual',
+			'--reporter=default',
+			'--reporter=json',
+			`--outputFile.json=${reportFile}`,
+			...extraArgs,
+		],
+		{
+			cwd,
+			stdio: 'inherit',
+			env: { ...process.env, CI: 'true', N8N_VISUAL_REFERENCE_DIR: referenceDir },
+		},
+	);
+	if (result.error) throw result.error;
+	return result.status ?? 1;
+}
+
+/**
+ * Renders the base commit with its own tooling and dependencies.
+ *
+ * @param {string} baseRef
+ * @param {string} referenceDir
+ * @param {string} tempDir
+ */
+function renderBase(baseRef, referenceDir, tempDir) {
+	const worktree = path.join(tempDir, 'visual-base');
+	sh('git', ['worktree', 'add', '--detach', worktree, baseRef]);
+	mkdirSync(referenceDir, { recursive: true });
+	const install = spawnSync('pnpm', ['install', '--frozen-lockfile'], {
+		cwd: worktree,
+		stdio: 'inherit',
+	});
+	if (install.error) throw install.error;
+	if (install.status !== 0) {
+		console.log(
+			`::warning::The base install exited with ${install.status}. Every screenshot shows as new.`,
+		);
+		return;
+	}
+	// `-u` goes last, because it reads the next word as its value.
+	const code = runVisualTests(worktree, referenceDir, path.join(referenceDir, BASE_REPORT), ['-u']);
+	console.log(`The base render exited with ${code}. That does not fail this job.`);
+}
+
+/** @param {string} file */
+function readJson(file) {
+	return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
+}
+
+/** @param {string} dir */
+function listFiles(dir) {
+	if (!existsSync(dir)) return [];
+	return readdirSync(dir, { recursive: true, withFileTypes: true })
+		.filter((entry) => entry.isFile())
+		.map((entry) => path.relative(dir, path.join(entry.parentPath, entry.name)));
+}
+
+export function main() {
+	const baseRef = ensureEnvVar('BASE_REF');
+	const referenceDir = ensureEnvVar('REFERENCE_DIR');
+	const artifactDir = ensureEnvVar('DIFF_ARTIFACT_DIR');
+	const tempDir = ensureEnvVar('RUNNER_TEMP');
+	const baselineRunId = process.env.BASELINE_RUN_ID ?? '';
+
+	if (!baselineRunId) renderBase(baseRef, referenceDir, tempDir);
+
+	const headReportFile = path.join(tempDir, 'visual-head-report.json');
+	rmSync(DIFF_DIR, { recursive: true, force: true });
+	const headExitCode = runVisualTests(process.cwd(), referenceDir, headReportFile);
+
+	const result = classify({
+		headReport: readJson(headReportFile),
+		headExitCode,
+		diffFiles: listFiles(DIFF_DIR),
+	});
+	const toolingChanges = sh('git', ['diff', '--name-only', baseRef, 'HEAD', '--', ...TOOLING_FILES])
+		.split('\n')
+		.filter(Boolean);
+
+	if (result.changed.length + result.new.length + result.errors.length > 0) {
+		buildDiffArtifact({ result, diffDir: DIFF_DIR, referenceDir, artifactDir });
+		mkdirSync(artifactDir, { recursive: true });
+		if (existsSync(headReportFile))
+			copyFileSync(headReportFile, path.join(artifactDir, 'head-report.json'));
+	}
+
+	const { GITHUB_SERVER_URL, GITHUB_REPOSITORY } = process.env;
+	appendStepSummary(
+		renderSummary({
+			result,
+			baseline: baselineRunId
+				? {
+						runId: baselineRunId,
+						url: `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${baselineRunId}`,
+					}
+				: null,
+			baseRef,
+			baseReportFound: existsSync(path.join(referenceDir, BASE_REPORT)),
+			toolingChanges,
+		}),
+	);
+	writeGithubOutput({
+		changed: String(result.changed.length),
+		new: String(result.new.length),
+		errors: String(result.errors.length),
+	});
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+	main();
+}

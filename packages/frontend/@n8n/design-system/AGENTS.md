@@ -373,6 +373,7 @@ const rootProps = useForwardProps(reactivePick(props, 'disabled', 'orientation',
   - `Areas/<Product area>`: patterns and components for a specific product area, for example `Areas/Settings` or `Areas/Assistant`
   - `Experimental`: beta components that require caution
 - The last `title` segment is the component name and MUST be PascalCase (`Core/EmptyState`, not `Core/empty-state`). Category prefixes are unrestricted.
+- Add `tags: ['visual']` to the meta of a new stories file. Add the open and hover states the component has. `README.md`, section "Visual tests", tells how.
 
 ## References
 
