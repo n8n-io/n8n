@@ -10,6 +10,7 @@ import {
 	WEBHOOK_NODE_TYPE,
 	type IConnections,
 	type INode,
+	type INodeParameters,
 } from 'n8n-workflow';
 
 import {
@@ -396,7 +397,7 @@ describe('callable-workflow-triggers', () => {
 		});
 
 		it('derives fallback and collision Form Trigger keys from the raw label independent of field order', () => {
-			const fieldsFor = (values: Array<Record<string, unknown>>) =>
+			const fieldsFor = (values: INodeParameters[]) =>
 				listCallableTriggerInputFields({
 					node: makeNode(FORM_TRIGGER_NODE_TYPE, 'Form', {
 						typeVersion: 2.3,
@@ -404,7 +405,7 @@ describe('callable-workflow-triggers', () => {
 					}),
 					triggerType: 'formTrigger',
 				});
-			const keyByDescription = (values: Array<Record<string, unknown>>) =>
+			const keyByDescription = (values: INodeParameters[]) =>
 				new Map(fieldsFor(values).map((field) => [field.description ?? field.name, field.name]));
 
 			// Non-ASCII labels keep the same key when swapped or when another field is inserted above.
