@@ -252,8 +252,12 @@ const isTaxonomyExperimentAssigned = computed(
 			INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT.variant,
 );
 // EOF Experiment cleanup
+// Experiment cleanup (162_onboarding_builds_prompt): keep the live layout flags when removing this override.
+const onboardingProactiveStarter = ref<boolean>();
 const showProactiveStarter = computed(
-	() => isProactiveAgentExperimentEnabled.value && !forcesDefaultEmptyLayout.value,
+	() =>
+		onboardingProactiveStarter.value ??
+		(isProactiveAgentExperimentEnabled.value && !forcesDefaultEmptyLayout.value),
 );
 const shouldTrackPersonalizedPromptSuggestionsExposure = computed(
 	() =>
@@ -678,6 +682,16 @@ async function prefillOnboardingDraft() {
 		getOnboardingBuildId(route.hash) === id &&
 		Object.keys(route.query).length === 0;
 	if (!ownerId || !isCurrent()) return;
+
+	// A late flag evaluation can remount the composer and discard the owner's edits.
+	onboardingProactiveStarter.value = showProactiveStarter.value;
+	watch(
+		isCurrent,
+		() => {
+			onboardingProactiveStarter.value = undefined;
+		},
+		{ once: true, flush: 'sync' },
+	);
 
 	try {
 		const prompt = await claimOnboardingBuild(rootStore.restApiContext.baseUrl, id);

@@ -36,6 +36,7 @@ const buildRoute = { hash: '', name: INSTANCE_AI_VIEW as string };
 // EOF Experiment cleanup
 
 const PERSONAL_PROJECT_ID = 'personal-project-id';
+const proactiveAgentEnabled = ref(false);
 
 // Reactive so the component's `watch(() => route.query[...])` fires on mutation,
 // matching vue-router's real reactive `route.query` behavior.
@@ -58,7 +59,6 @@ const {
 	telemetryTrack,
 } = vi.hoisted(() => ({
 	experimentMocks: {
-		proactiveAgentEnabled: { value: false },
 		promptSuggestionsV2Enabled: { value: false },
 		// Experiment cleanup (124_workflow_previews_above_assistant)
 		workflowPreviewsAboveAssistantEnabled: { value: false },
@@ -137,7 +137,7 @@ const {
 
 vi.mock('@/experiments/instanceAiProactiveAgent', () => ({
 	useInstanceAiProactiveAgentExperiment: () => ({
-		isFeatureEnabled: experimentMocks.proactiveAgentEnabled,
+		isFeatureEnabled: proactiveAgentEnabled,
 	}),
 	InstanceAiProactiveStarterMessage: {
 		name: 'InstanceAiProactiveStarterMessageStub',
@@ -617,7 +617,7 @@ describe('InstanceAiEmptyView', () => {
 		store.deleteThread.mockResolvedValue(true);
 		creditsStore.creditsQuota = 100;
 		creditsStore.isLowCredits = false;
-		experimentMocks.proactiveAgentEnabled.value = false;
+		proactiveAgentEnabled.value = false;
 		experimentMocks.promptSuggestionsV2Enabled.value = false;
 		// Experiment cleanup (124_workflow_previews_above_assistant)
 		experimentMocks.workflowPreviewsAboveAssistantEnabled.value = false;
@@ -689,6 +689,24 @@ describe('InstanceAiEmptyView', () => {
 				);
 			},
 		);
+
+		it('keeps the edited draft when the proactive flag arrives after the composer loads', async () => {
+			const view = renderDraft();
+			await flushPromises();
+			expect(view.getByRole('textbox')).toHaveValue(prompt);
+			const edited = 'Email me a summary instead.';
+			await fireEvent.update(view.getByRole('textbox'), edited);
+
+			proactiveAgentEnabled.value = true;
+			await nextTick();
+
+			expect(view.getByRole('textbox')).toHaveValue(edited);
+			expect(thread.sendMessage).not.toHaveBeenCalled();
+
+			routeQuery.projectId = 'next-project';
+			await nextTick();
+			expect(view.getByTestId('instance-ai-proactive-starter')).toBeVisible();
+		});
 
 		it('keeps text typed while the Cloud draft is loading', async () => {
 			const claim = createDeferredPromise<string>();
@@ -877,7 +895,7 @@ describe('InstanceAiEmptyView', () => {
 	});
 
 	it.each([
-		['proactive starter', () => (experimentMocks.proactiveAgentEnabled.value = true)],
+		['proactive starter', () => (proactiveAgentEnabled.value = true)],
 		['n8n Chat variant A', () => (agentsN8nChatVariant.value = 'variant-a')],
 	])('does not report the empty state view when the %s replaces the layout', (_, arrange) => {
 		experimentMocks.workflowPreviewsAboveAssistantVariant.value = 'control';
@@ -1226,7 +1244,7 @@ describe('InstanceAiEmptyView', () => {
 	});
 
 	it('renders the proactive starter and moves suggestions out of the composer when enabled', () => {
-		experimentMocks.proactiveAgentEnabled.value = true;
+		proactiveAgentEnabled.value = true;
 		experimentMocks.promptSuggestionsV2Enabled.value = true;
 
 		const { getByTestId, queryByTestId } = renderView();
@@ -1348,7 +1366,7 @@ describe('InstanceAiEmptyView', () => {
 
 	it('does not track personalized prompt suggestions exposure when the proactive starter is active', () => {
 		experimentMocks.personalizedPromptVariant.value = 'control';
-		experimentMocks.proactiveAgentEnabled.value = true;
+		proactiveAgentEnabled.value = true;
 
 		renderView();
 
@@ -1417,7 +1435,7 @@ describe('InstanceAiEmptyView', () => {
 		{
 			name: 'the proactive starter',
 			setup: () => {
-				experimentMocks.proactiveAgentEnabled.value = true;
+				proactiveAgentEnabled.value = true;
 			},
 		},
 	])(
@@ -1942,7 +1960,7 @@ describe('InstanceAiEmptyView', () => {
 
 		it('forces the default layout, even with the proactive starter experiment on', () => {
 			agentsN8nChatVariant.value = 'variant-a';
-			experimentMocks.proactiveAgentEnabled.value = true;
+			proactiveAgentEnabled.value = true;
 
 			const { getByTestId, queryByTestId } = renderView();
 
