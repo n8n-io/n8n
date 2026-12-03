@@ -412,7 +412,7 @@ function compareWithBranch({
 	manifest,
 	visibleCredentialIds,
 }: Pick<Parameters<typeof buildPreview>[0], 'operation' | 'projectIds'> & {
-	/** Unused credentials of the project folder to list. Omitted, it lists none. */
+	/** Owned credentials of the project folder to list. Omitted, it lists none. */
 	visibleCredentialIds?: ReadonlySet<string>;
 	instance: InstancePackage;
 	files: ReadonlyMap<string, Buffer>;

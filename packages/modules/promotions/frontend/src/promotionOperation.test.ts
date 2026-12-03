@@ -206,7 +206,7 @@ describe('promotion operation', () => {
 		expect([...checkNotRun.blocked]).toEqual(listed);
 	});
 
-	it('should block the row of a selected credential that no workflow uses', () => {
+	it('should block the row of a listed credential that no workflow uses', () => {
 		const preview = billingPreview();
 		const owned = resource({
 			key: 'credential:c9',
@@ -223,7 +223,7 @@ describe('promotion operation', () => {
 		const unlisted = { ...credential, sourceId: 'c99', consumers: [] };
 
 		const scoped = scopeCheck(check({ missingBindings: [own, unlisted] }), graph);
-		const index = indexBlockers(listBlockers(scoped, [], new Set()));
+		const index = indexBlockers(listBlockers(scoped, []));
 
 		expect(scoped.missingBindings).toEqual([own]);
 		expect([...index.blocked]).toEqual(['credential:c9']);

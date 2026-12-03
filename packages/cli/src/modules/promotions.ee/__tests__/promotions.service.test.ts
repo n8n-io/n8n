@@ -3803,7 +3803,7 @@ describe('PromotionsService', () => {
 						user: actor,
 						projectId: 'p1',
 						files: new Map([['manifest.json', Buffer.from(JSON.stringify(emptyManifest))]]),
-						instance: { manifest: emptyManifest, files: [] },
+						instance: { manifest: emptyManifest, files: [], contents: new Map() },
 					}),
 				).rejects.toThrow('planned');
 				expect(n8nPackagesService.planPackageSelection).toHaveBeenCalledWith(

@@ -189,7 +189,7 @@ export function scopeCheck(check: ApplyCheckResult, graph: SelectionGraph): Appl
 	const listed = (id: string) => graph.resources.has(workflowKey(id));
 	const scope = <Entry extends UsedByWorkflows>(entries: Entry[]) =>
 		scopeConsumers(entries, listed);
-	// A selected credential that no workflow uses blocks its own row.
+	// A listed credential that no workflow uses blocks its own row, as a blocked workflow does.
 	const scopeOrOwnRow = <Entry extends UsedByWorkflows & { kind: string }>(
 		entries: Entry[],
 		credentialId: (entry: Entry) => string,

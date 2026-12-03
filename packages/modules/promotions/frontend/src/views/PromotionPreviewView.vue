@@ -398,11 +398,20 @@ const promoteDialogOpen = ref(false);
 const promoteCommitMessage = ref('');
 // A created binding can be the last change of an Apply, so the empty preview says it is done.
 const createdBindings = ref(0);
+const scope = computed(() => (isInstance.value ? 'instance' : 'project'));
+// The count holds only for the branch commit it was made on.
+const bindingsCommitSha = ref<string | null>(null);
 const isAppliedByBindings = computed(
-	() => props.direction === 'apply' && createdBindings.value > 0,
+	() =>
+		props.direction === 'apply' &&
+		createdBindings.value > 0 &&
+		(preview.value?.commitSha ?? null) === bindingsCommitSha.value,
 );
 
 async function onBindingCreated() {
+	const commitSha = preview.value?.commitSha ?? null;
+	if (commitSha !== bindingsCommitSha.value) createdBindings.value = 0;
+	bindingsCommitSha.value = commitSha;
 	createdBindings.value++;
 	await refresh();
 }
@@ -593,7 +602,7 @@ const treeResizer = useResizablePanel({
 			"
 			:description="
 				isAppliedByBindings
-					? i18n.baseText('promotions.preview.state.applied.description', {
+					? i18n.baseText(`promotions.preview.state.applied.description.${scope}`, {
 							adjustToNumber: createdBindings,
 							interpolate: { count: String(createdBindings) },
 						})

@@ -114,6 +114,17 @@ describe('credentials in the Promote preview', () => {
 			expect(credentialRow(resources)).toBeUndefined();
 		});
 
+		it('keeps a required credential that the user cannot see as a dependency that is not selectable', () => {
+			const visible = new Set<string>();
+			const { resources } = preview(
+				{ ...side([]), visibleCredentialIds: visible },
+				{ ...side([{ target: OWNED_TARGET, usedBy: 'wf' }]), visibleCredentialIds: visible },
+				'apply',
+			);
+
+			expect(credentialRow(resources)).toMatchObject({ selectable: false, parentKey: null });
+		});
+
 		it('lists a credential that the Apply plan renames as selectable', () => {
 			const { resources } = buildPreview({
 				operation: {

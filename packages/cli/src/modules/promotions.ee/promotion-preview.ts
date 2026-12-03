@@ -139,6 +139,7 @@ export function indexSide(side: PreviewSide, projectId: string): Map<string, Sid
 		collection: keyof typeof RESOURCE_TYPES,
 		entry: ManifestEntry | WorkflowManifestEntry,
 		key: string,
+		inContainer = true,
 	) => {
 		const path = packagePath(collection, entry.target);
 		index.set(key, {
@@ -147,7 +148,9 @@ export function indexSide(side: PreviewSide, projectId: string): Map<string, Sid
 			id: entry.id,
 			name: entry.name,
 			target: entry.target,
-			parentKey: containerKeys.get(containerTarget(collection, entry.target)) ?? null,
+			parentKey: inContainer
+				? (containerKeys.get(containerTarget(collection, entry.target)) ?? null)
+				: null,
 			path,
 			blobSha: side.blobByPath.get(path) ?? null,
 			isArchived: 'isArchived' in entry && entry.isArchived,
@@ -173,7 +176,13 @@ export function indexSide(side: PreviewSide, projectId: string): Map<string, Sid
 		const entries = new Map(manifest[collection]?.map((entry) => [entry.id, entry]));
 		for (const { id } of requirements?.[collection] ?? []) {
 			const entry = entries.get(id);
-			if (entry) add(collection, entry, resourceKey(RESOURCE_TYPES[collection], id));
+			// A required credential that the user cannot see stays a dependency: no parent, so the
+			// user cannot select it.
+			const hidden =
+				collection === 'credentials' &&
+				side.visibleCredentialIds !== undefined &&
+				!side.visibleCredentialIds.has(id);
+			if (entry) add(collection, entry, resourceKey(RESOURCE_TYPES[collection], id), !hidden);
 		}
 	}
 
