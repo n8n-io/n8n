@@ -50,23 +50,6 @@ describe('PackageDirectoryInventoryReader', () => {
 		credentialTypes.recognizes.mockReset().mockReturnValue(false);
 	});
 
-	it('names the fields that this version does not know when a file fails validation', async () => {
-		await expect(
-			reader.read(
-				sourceOf({
-					'credentials/pg-c1/credential.json': {
-						id: 'c1',
-						name: 'c1',
-						type: 'postgres',
-						futureKey: true,
-					},
-				}),
-			),
-		).rejects.toThrow(
-			'failed schema validation. This n8n version does not know the fields futureKey.',
-		);
-	});
-
 	it('drops the credential values that may not travel, as the package parser does', async () => {
 		credentialTypes.recognizes.mockReturnValue(true);
 		credentialTypes.getProperties.mockReturnValue(postgresLikeCredentialType.properties);

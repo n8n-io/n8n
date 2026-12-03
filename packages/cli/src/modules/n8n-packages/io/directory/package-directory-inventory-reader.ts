@@ -19,7 +19,6 @@ import { ZodError } from 'zod';
 
 import { CredentialTypes } from '@/credential-types';
 
-import { unknownFieldsHint } from '../../engine/newer-source-version';
 import { dropUnshareableCredentialData } from '../../entities/credential/credential-shareable-values';
 import {
 	WorkflowSerializer,
@@ -302,10 +301,9 @@ export class PackageDirectoryInventoryReader {
 			return schema.parse(wire);
 		} catch (cause) {
 			if (cause instanceof ZodError) {
-				throw new UserError(
-					`Package ${label} file at ${file.path} failed schema validation.${unknownFieldsHint(cause)}`,
-					{ cause },
-				);
+				throw new UserError(`Package ${label} file at ${file.path} failed schema validation.`, {
+					cause,
+				});
 			}
 			throw cause;
 		}

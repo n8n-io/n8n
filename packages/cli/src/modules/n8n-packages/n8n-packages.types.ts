@@ -128,7 +128,7 @@ export const ExportVersionPolicy = {
 } as const;
 
 export const CredentialExportPolicy = {
-	/** Bundles expression-valued fields from credential data. A literal travels only when it decides whether a field with a bundled expression shows. Older readers accept the file. */
+	/** Bundles expression-valued fields from credential data. A literal travels only when it decides whether a field with a bundled expression shows.*/
 	ExpressionValuesOnly: 'expression-values-only',
 	/** Bundles expressions and settings (toggles, dropdowns, numbers) and names the fields that stay behind. */
 	ExpressionsAndSettings: 'expressions-and-settings',

@@ -28,7 +28,6 @@ import * as WorkflowHelpers from '@/workflow-helpers';
 
 import { deriveParentFolderId, foldersInScope, workflowsInScope } from './package-layout';
 import { toImportBlockedError } from './import-blocked.error';
-import { newerSourceVersionHint } from './newer-source-version';
 import { agentBodyIssues } from '../entities/agent/agent-body-issues';
 import { dropUnshareableCredentialData } from '../entities/credential/credential-shareable-values';
 import type { PreparedAgent } from '../entities/agent/agent-import.types';
@@ -240,12 +239,7 @@ export class N8nPackageParser {
 			if (sourceIds && !sourceIds.has(entry.id)) continue;
 			credentials.set(
 				entry.id,
-				await this.readCredential(
-					reader,
-					entry,
-					requiredTypes.get(entry.id),
-					manifest.sourceN8nVersion,
-				),
+				await this.readCredential(reader, entry, requiredTypes.get(entry.id)),
 			);
 		}
 
@@ -526,7 +520,6 @@ export class N8nPackageParser {
 		reader: PackageReader,
 		entry: ManifestEntry,
 		requiredType: string | undefined,
-		sourceN8nVersion: string,
 	): Promise<SerializedCredential> {
 		const path = entityFilePath('credentials', entry.target);
 		const wire = await this.readJson(reader, path, 'credential');
@@ -536,10 +529,9 @@ export class N8nPackageParser {
 			credential = serializedCredentialSchema.parse(wire);
 		} catch (cause) {
 			if (cause instanceof ZodError) {
-				throw new UserError(
-					`Package credential file at ${path} failed schema validation.${newerSourceVersionHint(sourceN8nVersion)}`,
-					{ cause },
-				);
+				throw new UserError(`Package credential file at ${path} failed schema validation.`, {
+					cause,
+				});
 			}
 			throw cause;
 		}
