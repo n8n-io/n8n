@@ -116,6 +116,7 @@ const VENDOR_NAMES = [
 	'whatsapp',
 	'facebookgraph',
 	'outlook',
+	'firecrawl',
 ] as const;
 
 export function vendorForRequest(host: string, pathname: string): VendorKnowledge | undefined {

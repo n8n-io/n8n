@@ -97,7 +97,7 @@ RUN uv pip install . && rm -rf /app/task-runner-python/src
 # ==============================================================================
 FROM ${ALPINE_IMAGE} AS launcher-downloader
 ARG TARGETPLATFORM
-ARG LAUNCHER_VERSION=1.6.0
+ARG LAUNCHER_VERSION=1.6.1
 
 RUN set -e; \
     case "$TARGETPLATFORM" in \
