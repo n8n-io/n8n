@@ -8,12 +8,8 @@ import type {
 	SideCallUsageReport,
 	StreamChunk,
 } from '@n8n/agents';
-<<<<<<< HEAD
 import type { AgentBackgroundJobSignal } from '@n8n/api-types';
-=======
-import type { AgentBackgroundJobSignal, ToolCallSimulation } from '@n8n/api-types';
 import type { OperationContext } from '@n8n/db';
->>>>>>> b53fed27 (refactor(core): Pass the operation context through the agent runtime (#45924))
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';

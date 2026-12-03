@@ -85,11 +85,7 @@ import {
 	settlementStatusForExecution,
 } from '../background/agent-background-job.service';
 import { sanitizeToolName } from '../json-config/agent-config-composition';
-<<<<<<< HEAD
-=======
-import { readWorkflowCaller } from '../approval/workflow-caller';
 import { getRunOperationContext } from '../utils/run-operation-context';
->>>>>>> b53fed27 (refactor(core): Pass the operation context through the agent runtime (#45924))
 
 // ---------------------------------------------------------------------------
 // Constants

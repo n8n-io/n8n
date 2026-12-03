@@ -1007,10 +1007,6 @@ export class AgentRuntimeReconstructionService {
 		aiMcpFetch: ReturnType<typeof createAiMcpFetch>,
 		mcpServerAttributions: Map<string, string>,
 	) {
-<<<<<<< HEAD
-		const { credentialProvider, projectId, memoryOwnerAgentId, instrumentation, runtimeProfile } =
-			options;
-=======
 		const {
 			credentialProvider,
 			ctx,
@@ -1019,12 +1015,6 @@ export class AgentRuntimeReconstructionService {
 			instrumentation,
 			runtimeProfile,
 		} = options;
-		const guardActive = isMcpGuardActive(
-			options.runType,
-			instrumentation?.mcpFetch !== undefined,
-			options.previewChat,
-		);
->>>>>>> b53fed27 (refactor(core): Pass the operation context through the agent runtime (#45924))
 		return async (server: AgentJsonMcpServerConfig) =>
 			await buildMcpClientForServer(server, {
 				credentialProvider,

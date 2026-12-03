@@ -169,23 +169,6 @@ describe('AgentMessageQueueConsumer', () => {
 		expect(queue.recordFailure).not.toHaveBeenCalled();
 	});
 
-<<<<<<< HEAD
-=======
-	it('passes the chat mode of a preview message to the draft run', async () => {
-		const item = claim('session');
-		item.payload = { kind: 'preview', message: 'hi', resourceId: 'draft-chat:user', mode: 'test' };
-		repository.findThreadIds.mockResolvedValue(['session']);
-		queue.claimNext.mockResolvedValueOnce(item).mockResolvedValue(null);
-		consumer.start();
-		await vi.waitFor(() =>
-			expect(queue.settle).toHaveBeenCalledWith('session', item.admission.executionId),
-		);
-
-		expect(testRuns.executePreparedDraftRun).toHaveBeenCalledWith(
-			expect.objectContaining({ chatMode: 'test' }),
-		);
-	});
-
 	it('gives the credential provider and the draft run the ctx that the consumer created', async () => {
 		const item = claim('session');
 		repository.findThreadIds.mockResolvedValue(['session']);
@@ -221,7 +204,6 @@ describe('AgentMessageQueueConsumer', () => {
 		expect(ctx?.security).toBeUndefined();
 	});
 
->>>>>>> b53fed27 (refactor(core): Pass the operation context through the agent runtime (#45924))
 	it('runs a hidden stop report and disables tools through the report mode', async () => {
 		const item = claim('session');
 		item.payload = {

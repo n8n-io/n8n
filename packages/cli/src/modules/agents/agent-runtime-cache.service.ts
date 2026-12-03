@@ -334,11 +334,7 @@ export class AgentRuntimeCacheService {
 			allowBackgroundTasks,
 			previewChat,
 			attributionUserId,
-<<<<<<< HEAD
-=======
-			simulation,
 			ctx,
->>>>>>> b53fed27 (refactor(core): Pass the operation context through the agent runtime (#45924))
 		} = params;
 
 		const agentEntity = await getAgentOrThrow(

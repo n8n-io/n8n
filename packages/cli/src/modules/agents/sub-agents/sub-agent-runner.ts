@@ -406,54 +406,14 @@ export class SubAgentRunner {
 									{ ...notice, agentId: notice.agentId ?? runtimeSource.source.sourceId },
 						)
 				: undefined;
-<<<<<<< HEAD
 			const executionOptions = withBudgetGuardrail(
-=======
-			const budgetInput = {
-				useRootSessionCap: true,
-				budget: childConfig.config?.guardrails?.budget,
-				sessionId: context.rootSessionId,
-				agentId: runtimeSource.source.sourceId,
-				rootSessionCapUsd: context.rootSessionCapUsd,
-				...(reconstructed.modelCredentialGatewayManaged
-					? { modelCredentialGatewayManaged: true }
-					: {}),
-				...(forwardBudgetNotice !== undefined ? { onNotice: forwardBudgetNotice } : {}),
-			};
-			const executionOptions = withToolGuardrails(
-				withBudgetGuardrail(
-					{
-						approvalContext: await this.toolApprovalService.createContext(
-							recording,
-							reconstructed.toolRegistry,
-						),
-						...(context.abortSignal !== undefined ? { abortSignal: context.abortSignal } : {}),
-						...(context.ctx !== undefined ? { hostContext: context.ctx } : {}),
-						...(telemetry !== undefined ? { telemetry } : {}),
-						...modelStreamStallOptions(this.aiConfig),
-						executionCounter: context.executionCounter,
-						shouldPause: context.shouldPause,
-						...(executionLinks !== undefined
-							? {
-									onSideCallUsage: (report: SideCallUsageReport) =>
-										this.usageRelay.reportDelegatedSideCall({
-											...report,
-											executionId,
-											threadId,
-											parentExecutionId: executionLinks.parentExecutionId,
-										}),
-								}
-							: {}),
-					},
-					budgetInput,
-				),
->>>>>>> b53fed27 (refactor(core): Pass the operation context through the agent runtime (#45924))
 				{
 					approvalContext: await this.toolApprovalService.createContext(
 						recording,
 						reconstructed.toolRegistry,
 					),
 					...(context.abortSignal !== undefined ? { abortSignal: context.abortSignal } : {}),
+					...(context.ctx !== undefined ? { hostContext: context.ctx } : {}),
 					...(telemetry !== undefined ? { telemetry } : {}),
 					...modelStreamStallOptions(this.aiConfig),
 					executionCounter: context.executionCounter,
