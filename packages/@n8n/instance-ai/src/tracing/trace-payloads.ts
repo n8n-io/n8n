@@ -201,6 +201,13 @@ export function toTelemetryMetadata(
 	return metadata;
 }
 
+const DATE_PART_KEY = /^(?:year|month|day|yyyy|mm|dd|y|m|d)$/i;
+
+/** An object that holds the parts of a date, such as `{ year, month, day }`. */
+function isDateShapedRecord(value: unknown): boolean {
+	return isRecord(value) && Object.keys(value).some((key) => DATE_PART_KEY.test(key));
+}
+
 function redactTelemetryJsonValue(
 	value: unknown,
 	keyHint?: string,
@@ -215,11 +222,12 @@ function redactTelemetryJsonValue(
 		return SENSITIVE_KEY_PLACEHOLDER;
 	}
 
-	// Only plain values: an object under such a key, such as a node named
-	// "Check Birthdays" in `connections`, is still walked key by key.
+	// Only plain values and date-shaped objects: another object under such a
+	// key, such as a node named "Check Birthdays" in `connections`, is still
+	// walked key by key.
 	if (
 		keyHint &&
-		(typeof value === 'string' || typeof value === 'number') &&
+		(typeof value === 'string' || typeof value === 'number' || isDateShapedRecord(value)) &&
 		isBirthDateKey(keyHint)
 	) {
 		return BIRTH_DATE_KEY_PLACEHOLDER;

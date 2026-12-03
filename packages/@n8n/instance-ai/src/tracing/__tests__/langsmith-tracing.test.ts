@@ -1024,7 +1024,7 @@ describe('createInstanceAiTraceContext', () => {
 		expect(serialized).toContain('Mein Geburtsdatum ist [REDACTED:date]');
 	});
 
-	it('redacts plain birth-date values whatever they look like, and walks objects', () => {
+	it('redacts birth-date values whatever they look like, and walks other objects', () => {
 		const span = {
 			attributes: {
 				'ai.operationId': 'ai.streamText.doStream',
@@ -1034,6 +1034,7 @@ describe('createInstanceAiTraceContext', () => {
 						name: 'Jane',
 						syntymäaika: '12. huhtikuuta 1990',
 						dateOfBirth: 19900412,
+						birth: { year: 1990, month: 4, day: 12 },
 						adobe_id: 'kept',
 					},
 					connections: {
@@ -1053,6 +1054,7 @@ describe('createInstanceAiTraceContext', () => {
 				name: 'Jane',
 				syntymäaika: '[REDACTED:date]',
 				dateOfBirth: '[REDACTED:date]',
+				birth: '[REDACTED:date]',
 				adobe_id: 'kept',
 			},
 			connections: {
