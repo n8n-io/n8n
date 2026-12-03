@@ -215,18 +215,9 @@ export class ExecutionUsageCache {
 			return await this.repository.sumUsageOfLimitedProjects(firstDay, lastDay, {});
 		}
 
-		const projectIds: string[] = [];
-		for (const [projectId, projectUnit] of limits.projectPeriodUnits) {
-			if (projectUnit === unit) projectIds.push(projectId);
-		}
-		if (projectIds.length === 0) return NO_TOTALS.projects;
+		const usesUnit = [...limits.projectPeriodUnits.values()].includes(unit);
+		if (!usesUnit) return NO_TOTALS.projects;
 
-		const queried = await this.repository.sumUsageOfLimitedProjects(firstDay, lastDay, {}, unit);
-		const projects = new Map<string, UsageTotals>();
-		for (const projectId of projectIds) {
-			const totals = queried.get(projectId);
-			if (totals) projects.set(projectId, totals);
-		}
-		return projects;
+		return await this.repository.sumUsageOfLimitedProjects(firstDay, lastDay, {}, unit);
 	}
 }
