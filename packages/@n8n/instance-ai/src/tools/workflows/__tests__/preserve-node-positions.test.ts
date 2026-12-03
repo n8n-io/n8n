@@ -126,6 +126,29 @@ describe('preserveExistingNodePositions', () => {
 			});
 		});
 
+		it('keeps an added member beside the existing member it joins in a new group', async () => {
+			// N joins X in a new group. The chip hangs off X onto Gmail, and the column
+			// above Gmail leaves no room to lift the chip by moving N up.
+			const column = [1, 2, 3].map((i) => node(`Above ${i}`, [400, 208 - i * 192]));
+			const saved = workflow([...column, node('Gmail', [400, 208]), node('X', [400, 400])]);
+			const built = {
+				...workflow([
+					...column.map((above) => node(above.name ?? '', [400, above.position[1] - 208])),
+					node('Gmail', [400, 0]),
+					node('X', [400, 192]),
+					node('N', [624, 192]),
+				]),
+				nodeGroups: [{ id: 'g', name: 'Group', nodeIds: ['x', 'n'] }],
+			};
+
+			await preserveExistingNodePositions(built, 'wf-1', contextReturning(saved));
+
+			const { Gmail, X, N } = positionsByName(built);
+			expect(Gmail).toEqual([400, 208]);
+			expect(X).toEqual([400, 528]);
+			expect(N).toEqual([624, 528]);
+		});
+
 		it('leaves a saved group in place even when its chip touches a node', async () => {
 			const group = { id: 'g', name: 'Group', nodeIds: ['a', 'b'] };
 			const saved = {
@@ -288,9 +311,9 @@ describe('preserveExistingNodePositions', () => {
 			expect(positionsByName(built).C).toEqual([448, 464]);
 		});
 
-		it('moves a new group up when an existing member pins its header onto a node', async () => {
-			// N joins existing node X in a new group. The header hangs off X, so pushing
-			// N down never clears the header from the trigger.
+		it('moves a new group with all its members when an existing member pins its header onto a node', async () => {
+			// N joins existing node X in a new group. The header hangs off X, so moving
+			// N alone never clears the header from the trigger.
 			const saved = workflow([node('Trigger', [96, 400]), node('X', [432, 560])]);
 			const built = {
 				...workflow([node('Trigger', [96, 0]), node('N', [224, 160]), node('X', [432, 160])], {
@@ -304,8 +327,8 @@ describe('preserveExistingNodePositions', () => {
 
 			expect(positionsByName(built)).toEqual({
 				Trigger: [96, 400],
-				X: [432, 560],
-				N: [224, 336],
+				X: [432, 720],
+				N: [224, 720],
 			});
 		});
 
