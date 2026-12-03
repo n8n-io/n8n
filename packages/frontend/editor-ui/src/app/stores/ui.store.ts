@@ -128,7 +128,7 @@ export const useUIStore = defineStore(STORES.UI, () => {
 	const modalStack = ref<string[]>([]);
 	const sidebarMenuCollapsed = useLocalStorage<boolean | null>('sidebar.collapsed', null, {
 		serializer: {
-			read: (v) => (v === 'null' ? null : v === 'true'),
+			read: (v) => (v === 'true' ? true : v === 'false' ? false : null),
 			write: (v) => String(v),
 		},
 	});

@@ -526,4 +526,42 @@ describe('UI Store', () => {
 			expect(warn).not.toHaveBeenCalled();
 		});
 	});
+
+	describe('sidebarMenuCollapsed', () => {
+		afterEach(() => {
+			localStorage.removeItem('sidebar.collapsed');
+		});
+
+		it('should deserialize "true" as true', () => {
+			localStorage.setItem('sidebar.collapsed', 'true');
+			const uiStore = useUIStore();
+
+			expect(uiStore.sidebarMenuCollapsed).toBe(true);
+		});
+
+		it('should deserialize "false" as false', () => {
+			localStorage.setItem('sidebar.collapsed', 'false');
+			const uiStore = useUIStore();
+
+			expect(uiStore.sidebarMenuCollapsed).toBe(false);
+		});
+
+		it.each([
+			['null string', 'null'],
+			['empty string', ''],
+			['corrupt value', 'invalid'],
+		])('should deserialize %s as null', (_label, storedValue) => {
+			localStorage.setItem('sidebar.collapsed', storedValue);
+			const uiStore = useUIStore();
+
+			expect(uiStore.sidebarMenuCollapsed).toBeNull();
+		});
+
+		it('should default to null when key is absent', () => {
+			localStorage.removeItem('sidebar.collapsed');
+			const uiStore = useUIStore();
+
+			expect(uiStore.sidebarMenuCollapsed).toBeNull();
+		});
+	});
 });
