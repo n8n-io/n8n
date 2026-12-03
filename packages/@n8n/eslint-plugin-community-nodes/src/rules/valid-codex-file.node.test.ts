@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { ValidCodexFileRule, findNodeName } from './valid-codex-file.js';
+import { ValidCodexFileRule } from './valid-codex-file.js';
+import { findNodeName } from '../utils/index.js';
 
 const fixturesDir = mkdtempSync(join(tmpdir(), 'n8n-valid-codex-file-node-'));
 
