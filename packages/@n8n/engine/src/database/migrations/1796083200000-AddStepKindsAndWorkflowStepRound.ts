@@ -77,11 +77,21 @@ async function replaceFailedIndex(queryRunner: QueryRunner, where: string): Prom
  * - `recorded`: a call of a sub-node inside a step. The engine stores it
  *   already settled and never runs it.
  *
- * A new table, `workflow_step_round`, holds what a step declared in each
- * round. Every row that exists before the migration is a graph step, and no
- * code writes the other kinds or the rounds yet, so no behaviour changes.
+ * Spawned and recorded steps share the step table with graph steps, so the
+ * claim, status changes, waits, cancellation, reads, live events and deletion
+ * of steps stay on one table. The cost is that a query that must see graph
+ * steps only has to filter on `kind`. Each such query is a named store method.
  *
- * The decisions are in
+ * A new table, `workflow_step_round`, holds what a step declared in each
+ * round. A round also holds data that belongs to no action, such as the text
+ * of the assistant, and the existing columns of the step row cannot hold it:
+ * `outputs` means that the step settled, and the engine overwrites the wait
+ * columns in each round.
+ *
+ * Every row that exists before the migration is a graph step, and no code
+ * writes the other kinds or the rounds yet, so no behaviour changes.
+ *
+ * The decision records are under review in n8n-io/n8n#43254:
  * ADR-20261123-store-rounds-in-their-own-table-and-spawned-steps-with-the-graph-steps
  * and ADR-20261123-record-sub-node-runs-as-settled-steps.
  */
