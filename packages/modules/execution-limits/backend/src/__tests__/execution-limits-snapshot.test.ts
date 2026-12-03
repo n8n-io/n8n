@@ -115,9 +115,8 @@ describe('ExecutionLimitsSnapshot', () => {
 			await snapshot.reload();
 
 			expect(snapshot.readLimitedScopes()).toEqual({
-				periodUnit: 'week',
-				hasInstanceLimit: true,
-				limitedProjectIds: new Set(['limited']),
+				instancePeriodUnit: 'week',
+				projectPeriodUnits: new Map([['limited', 'week']]),
 			});
 
 			settingsStore.read.mockResolvedValue(DEFAULT_EXECUTION_LIMIT_SETTINGS);
@@ -125,9 +124,8 @@ describe('ExecutionLimitsSnapshot', () => {
 			await snapshot.reload();
 
 			expect(snapshot.readLimitedScopes()).toEqual({
-				periodUnit: 'month',
-				hasInstanceLimit: false,
-				limitedProjectIds: new Set(),
+				instancePeriodUnit: null,
+				projectPeriodUnits: new Map(),
 			});
 		});
 

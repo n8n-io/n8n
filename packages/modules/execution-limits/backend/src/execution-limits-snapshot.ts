@@ -12,11 +12,12 @@ import { ProjectExecutionLimitRepository } from './project-execution-limit.repos
 
 export const REFRESH_INTERVAL_MS = 60 * Time.seconds.toMilliseconds;
 
-/** Which scopes have a limit, so a reader of usage loads only those. */
+/** Which scopes have a limit, and over which period, so a reader of usage loads only those. */
 export type LimitedScopes = {
-	periodUnit: ExecutionLimitPeriodUnit;
-	hasInstanceLimit: boolean;
-	limitedProjectIds: ReadonlySet<string>;
+	/** `null` when the instance has no limit. */
+	instancePeriodUnit: ExecutionLimitPeriodUnit | null;
+	/** The period of each project that has a limit. */
+	projectPeriodUnits: ReadonlyMap<string, ExecutionLimitPeriodUnit>;
 };
 
 /**
@@ -118,9 +119,11 @@ export class ExecutionLimitsSnapshot {
 				projectLimits.map(({ projectId, maxExecutions }) => [projectId, maxExecutions]),
 			),
 			limitedScopes: {
-				periodUnit: settings.periodUnit,
-				hasInstanceLimit: settings.instanceMaxExecutions !== null,
-				limitedProjectIds: new Set(projectLimits.map(({ projectId }) => projectId)),
+				instancePeriodUnit: settings.instanceMaxExecutions === null ? null : settings.periodUnit,
+				// A project limit counts over the instance period.
+				projectPeriodUnits: new Map(
+					projectLimits.map(({ projectId }) => [projectId, settings.periodUnit]),
+				),
 			},
 		};
 	});
