@@ -95,7 +95,8 @@ declare module 'n8n-workflow' {
 		/**
 		 * Invoked by `WorkflowRunner` once `additionalData` is fully built, just
 		 * before the workflow runs. Function fields don't survive queue
-		 * serialization, so callers using this hook must stay on the main process.
+		 * serialization, so in queue mode `WorkflowRunner` runs a run with this
+		 * hook in the calling process instead of on a worker.
 		 *
 		 * @internal
 		 */
