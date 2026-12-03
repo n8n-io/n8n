@@ -28,15 +28,44 @@ Read usage through `ExecutionUsageService` only, so each reader sees the same co
   the usage is not known, for example for a scope that has no limit.
 - `getUsage({ scope, period, at })` reads the database. Use it for a report.
 
+The usage API reads through `ExecutionLimitsService.getInstanceUsage()`. That method is
+the one place that selects the period unit and the limit for the instance usage.
+
 A period is a sum of UTC days. A week starts on Monday. Main and webhook processes hold
 the usage in memory, and a timer reloads it every 5 seconds. The count can be up to
 about 10 seconds old. If a reload fails, the last count stays in use until a reload
 succeeds or the period ends, so it can be older.
 
+## Limit policies
+
+A policy is stored in `execution_limit_policy` and has a period and a maximum. A named policy
+is assigned to projects in `execution_limit_policy_assignment`, and to a scope such as
+`newProjects` in `execution_limit_policy_scope_assignment`. A policy with no name holds the
+project-specific limits of the one project that it is assigned to. The limit of a project
+still comes from `project_execution_limit`: the limit check does not read the policies.
+
+Write shared policies through `ExecutionLimitPolicyService`, and assignments and
+project-specific limits through `ExecutionLimitAssignmentService`. Each has its own
+repository. Every write runs through `ExecutionLimitWriter`, which locks the settings row.
+Policy writes add no audit row and emit no event, on purpose: a follow-up change adds their
+audit. Each policy write still reloads the limits in memory.
+
+- A project and a scope have one policy. An assignment replaces the policy that is there.
+- Unassigning a named policy from a project leaves a different policy or project-specific
+  limits in place.
+- Project-specific limits and a named policy replace each other. When a project loses its
+  project-specific limits, the assignment repository deletes that policy, so no policy with no name stays
+  without its project.
+- Only a team project can get a policy. A personal project is rejected.
+- A `null` maximum is no limit. A new or changed limit cannot be above the instance limit
+  when its period fits in the instance period: the same period, or a day. A week does not
+  fit in a month. A lower instance limit is accepted later, and the policy stays as it is.
+- A deleted policy removes its assignments.
+
 ## Limit check
 
 `ExecutionLimitPolicyCheck` runs at the `executionAdmission` policy point. `init` registers
-it only when the licence feature is on.
+it at boot, and it checks the licence on each call.
 
 - A run that does not count toward the limit is allowed before any read. The counting
   rule is `countsTowardExecutionLimit` in `@n8n/backend-services`.

@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import type { SerializableAgentState, Workspace } from '@n8n/agents';
-import type { AgentSseEvent } from '@n8n/api-types';
+import { resolveModelCapabilities, type AgentSseEvent } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { TransactionRunner, User } from '@n8n/db';
 import { ConflictError, NotFoundError, UserError } from '@n8n/errors';
@@ -127,7 +127,9 @@ function setup(
 		agent: {
 			name: 'runtime-agent',
 			fileStore: vi.fn(),
-			snapshot: { model: { provider: 'anthropic' } },
+			snapshot: {
+				model: { provider: 'anthropic', name: null },
+			},
 		} as unknown as SystemAgentTurnHandle['agent'],
 		input: 'model input',
 		hostMetadata: { turnOptions: { runId: 'host-run-1' } },
@@ -137,6 +139,7 @@ function setup(
 	const provider = {
 		agentId: AGENT_ID,
 		name: 'Test Assistant',
+		authorizeUser: vi.fn(async (_user: User) => true),
 		authorize: vi.fn(async (_user: User, _projectId: string) => true),
 		prepareTurn: vi.fn(async (_turn: SystemAgentTurn<TestLease>) => handle),
 		formatSetupError: vi.fn(
@@ -1098,9 +1101,25 @@ describe('SystemAgentExecutionService', () => {
 
 			expect(attachmentService.getFileStore).toHaveBeenCalledWith(
 				{ agentId: AGENT_ID, projectId: 'project-1' },
-				'anthropic',
+				resolveModelCapabilities('anthropic').attachments,
 			);
 			expect(handle.agent.fileStore).toHaveBeenCalledWith(store);
+		});
+
+		it('passes resolved model attachment capabilities to the attachment store for multi-vendor gateways', async () => {
+			const { service, handle, attachmentService } = setup([textChunk]);
+			Object.assign(handle.agent.snapshot, {
+				model: { provider: 'google-vertex', name: 'gemini-4-neon' },
+			});
+			const store = mock<ReturnType<AgentChatAttachmentService['getFileStore']>>();
+			attachmentService.getFileStore.mockReturnValue(store);
+
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+
+			expect(attachmentService.getFileStore).toHaveBeenCalledWith(
+				{ agentId: AGENT_ID, projectId: 'project-1' },
+				{ image: true, pdf: true, audio: true },
+			);
 		});
 
 		it('keeps the host persistence when the provider run options set one', async () => {
@@ -1916,7 +1935,26 @@ describe('SystemAgentExecutionService', () => {
 			expect(userHasScopes).toHaveBeenCalledWith(user, ['project:read'], false, {
 				projectId: 'project-1',
 			});
+			expect(provider.authorizeUser).toHaveBeenCalledWith(user);
 			expect(provider.authorize).toHaveBeenCalledWith(user, 'project-1');
+		});
+
+		it('refuses a user the provider does not let use the agent, before the project checks', async () => {
+			const { service, provider } = setup();
+			provider.authorizeUser.mockResolvedValue(false);
+
+			await expect(service.getUsableThread(AGENT_ID, user, 'thread-1')).rejects.toThrow(
+				NotFoundError,
+			);
+			expect(provider.authorize).not.toHaveBeenCalled();
+		});
+
+		it('lets the owner load a thread to stop or delete it without the provider checks', async () => {
+			const { service, provider } = setup();
+			provider.authorizeUser.mockResolvedValue(false);
+
+			expect(await service.getThread(AGENT_ID, user, 'thread-1')).toEqual(thread);
+			expect(provider.authorizeUser).not.toHaveBeenCalled();
 		});
 
 		it('refuses a thread the user does not own', async () => {
@@ -1948,7 +1986,7 @@ describe('SystemAgentExecutionService', () => {
 
 	describe('listThreads', () => {
 		it("reads a page of the user's sessions with the agent", async () => {
-			const { service, threadRepository } = setup();
+			const { service, threadRepository, provider } = setup();
 			const page = { threads: [thread], hasMore: true };
 			threadRepository.findOwnedHistoryPage.mockResolvedValue(page);
 			const before = { updatedAt: new Date('2026-10-19T10:00:00.000Z'), id: 'thread-0' };
@@ -1963,6 +2001,29 @@ describe('SystemAgentExecutionService', () => {
 				'digest',
 				before,
 			);
+			expect(provider.authorizeUser).toHaveBeenCalledWith(user);
+			// The list spans projects, so it skips the project checks.
+			expect(userHasScopes).not.toHaveBeenCalled();
+			expect(provider.authorize).not.toHaveBeenCalled();
+		});
+
+		it('refuses a user the provider does not let use the agent', async () => {
+			const { service, threadRepository, provider } = setup();
+			provider.authorizeUser.mockResolvedValue(false);
+
+			await expect(service.listThreads(AGENT_ID, user, { limit: 5 })).rejects.toThrow(
+				NotFoundError,
+			);
+			expect(threadRepository.findOwnedHistoryPage).not.toHaveBeenCalled();
+		});
+
+		it('refuses an agent that is not registered', async () => {
+			const { service, threadRepository } = setup();
+
+			await expect(service.listThreads('unknown', user, { limit: 5 })).rejects.toThrow(
+				NotFoundError,
+			);
+			expect(threadRepository.findOwnedHistoryPage).not.toHaveBeenCalled();
 		});
 	});
 
@@ -2501,6 +2562,17 @@ describe('SystemAgentExecutionService', () => {
 
 	describe('user stops', () => {
 		const stopScope = { agentId: AGENT_ID, threadId: 'thread-1', userId: 'user-1' };
+
+		it('reads no suspended run when the thread state cannot be read, so the stop goes on', async () => {
+			const { service } = setup();
+			vi.spyOn(AgentConversationStateService.prototype, 'inspect').mockRejectedValueOnce(
+				new Error('Database is down'),
+			);
+
+			await expect(
+				service.findSuspendedHostMetadata(AGENT_ID, 'thread-1'),
+			).resolves.toBeUndefined();
+		});
 
 		it('reports a stop to the provider', async () => {
 			const { service, provider } = setup();

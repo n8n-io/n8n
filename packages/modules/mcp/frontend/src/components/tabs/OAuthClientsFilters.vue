@@ -8,11 +8,10 @@ import {
 	N8nButton,
 	N8nInputLabel,
 	N8nLink,
-	N8nOption,
 	N8nPopover,
-	N8nSelect,
 	N8nUserSelect,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 import type { McpClientConnectedPeriod, McpClientTypeFilter } from '@n8n/api-types';
 import { MCP_CLIENT_CONNECTED_PERIODS, MCP_CLIENT_TYPE_FILTERS } from '@n8n/api-types';

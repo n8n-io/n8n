@@ -8,19 +8,20 @@ import {
 	N8nHeading,
 	N8nIcon,
 	N8nLink,
-	N8nLoading,
 	N8nResizeWrapper,
 	N8nTabs,
 	N8nText,
+	N8nTooltip,
 	useResizablePanel,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { useI18n } from '@n8n/i18n';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { computed, nextTick, ref, toRef, watch } from 'vue';
+import { computed, nextTick, ref, shallowRef, toRef, useId, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import PromotionBlockers from '../components/preview/PromotionBlockers.vue';
@@ -36,18 +37,25 @@ import { getPromotionEnvironmentDetails, getPromotionResourceDetails } from '../
 import { PROMOTIONS_SETTINGS_SCOPES, PROMOTIONS_SETTINGS_VIEW } from '../promotions.constants';
 import {
 	indexBlockers,
+	indexByWorkflow,
 	isBlocking,
+	isWarningDependency,
 	listBlockers,
+	listOnlyDependencies,
 	crossProjectMoveBlockers,
 	toOperationRequest,
 	scopeCheck,
+	scopeNonBlockingToSelection,
+	scopeToSelection,
 	touchesDestructiveChange,
 } from '../promotionOperation';
 import {
+	availableKeys,
 	includedChangeCount,
 	resolveInclusion,
 	selectableKeys,
 	totalChangeCount,
+	type DisabledKeys,
 	type ResourceKey,
 } from '../promotionPreview.selection';
 import { defaultActiveWorkflow, hasWorkflowDiff } from '../promotionPreview.workflow';
@@ -80,16 +88,54 @@ const scopedCheck = computed(() => {
 });
 // A project-wide conflict blocks all of them, so it also stops a selection without workflows.
 const selectableResourceKeys = computed(() => (graph.value ? selectableKeys(graph.value) : []));
+// A missing dependency with a condition depends on the selection, and the selection depends on
+// the blocked workflows. So the blockers read this copy of the selected keys, which exists before
+// the selection and follows it.
+const selectedKeys = shallowRef<ReadonlySet<ResourceKey>>(new Set());
 const blockerList = computed(() => [
-	...(scopedCheck.value ? listBlockers(scopedCheck.value, selectableResourceKeys.value) : []),
+	...(scopedCheck.value
+		? listBlockers(scopedCheck.value, selectableResourceKeys.value, selectedKeys.value)
+		: []),
 	...(props.direction === 'promote' && graph.value ? crossProjectMoveBlockers(graph.value) : []),
 ]);
 const blockers = computed(() => indexBlockers(blockerList.value));
 const operation = usePromotionOperation(projectId, direction, { preview, check, refresh });
 const selection = usePromotionSelection(graph, {
-	disabled: computed(() => blockers.value.blocked),
+	// Each change of the selection makes a new set of blocked workflows. The selection must react
+	// only when the keys of the set change. If not, the two never settle.
+	disabled: computed<DisabledKeys>((previous) => {
+		const { blocked } = blockers.value;
+		const unchanged =
+			previous?.size === blocked.size && [...blocked].every((key) => previous.has(key));
+		return unchanged ? previous : blocked;
+	}),
 	locked: operation.isBusy,
 });
+watch(
+	selection.selected,
+	(keys) => {
+		selectedKeys.value = keys;
+	},
+	{ immediate: true, flush: 'sync' },
+);
+// The missing dependencies that the Issues tab lists as rows of their own. Promote: what the
+// selected workflows use, and the branch does not hold after the Promote. Nothing there stops the
+// Promote. Apply: the dependencies that the other lists of the check do not detail, and that hold
+// for the selection. A whole-instance Apply has no selection.
+const missingDependencies = computed(() => {
+	if (props.direction === 'promote') {
+		return scopeToSelection(preview.value?.missingDependencies ?? [], selection.selected.value);
+	}
+	const listed = listOnlyDependencies(
+		scopedCheck.value?.missingDependencies ?? [],
+		selectedKeys.value,
+	);
+	return isInstance.value ? listed : scopeNonBlockingToSelection(listed, selectedKeys.value);
+});
+const dependencyWarnings = computed(() =>
+	scopeToSelection(preview.value?.warnings ?? [], selection.selected.value),
+);
+const missingDependenciesByWorkflow = computed(() => indexByWorkflow(missingDependencies.value));
 const activeWorkflowKey = ref<ResourceKey>();
 const details = usePromotionResourceDetails(
 	async (keys) => {
@@ -267,6 +313,36 @@ const actionableChanges = computed(() => {
 	);
 	return includedChangeCount(graph.value, resolveInclusion(graph.value, actionable));
 });
+const availableChanges = computed(() => {
+	if (!graph.value || scopedCheck.value?.movedFolders.length) return 0;
+	if (isInstance.value) return totalChanges.value;
+	const available = new Set(availableKeys(graph.value, blockers.value.blocked));
+	return includedChangeCount(graph.value, resolveInclusion(graph.value, available));
+});
+// The tooltip repeats the reason in short form. The callout below keeps the full text visible.
+const submitBlockedReasonId = useId();
+// Omit aria-describedby when no callout shows so N8nTooltip's as-child trigger keeps its own link.
+const submitDescribedByAttrs = computed(() =>
+	submitBlockedReason.value && !operation.error.value
+		? { 'aria-describedby': submitBlockedReasonId }
+		: {},
+);
+const submitTooltip = computed(() => {
+	if (!submitBlockedReason.value) {
+		// A ready preview with no actionable changes has no callout, so the tooltip is the only hint.
+		if (state.value !== 'ready' || actionableChanges.value !== 0) return undefined;
+		if (isInstance.value || totalChanges.value === 0) {
+			return i18n.baseText(`promotions.preview.badge.empty.${props.direction}`);
+		}
+		if (availableChanges.value === 0) {
+			return i18n.baseText(`promotions.preview.submit.blockedTooltip.${props.direction}`);
+		}
+		return i18n.baseText(`promotions.preview.submit.selectTooltip.${props.direction}`);
+	}
+	return props.direction === 'apply' && !scopedCheck.value?.movedFolders.length
+		? i18n.baseText('promotions.preview.submit.blockedTooltip.apply')
+		: submitBlockedReason.value;
+});
 const canSubmit = computed(
 	() =>
 		state.value === 'ready' &&
@@ -309,10 +385,22 @@ async function onPromoteConfirm(commitMessage: string | undefined) {
 
 type PreviewTab = 'changes' | 'blockers';
 const activeTab = ref<PreviewTab>('changes');
-const blockerCount = computed(() => blockerList.value.filter(isBlocking).length);
-const showBlockersTab = computed(
-	() => props.direction === 'apply' && !!scopedCheck.value && state.value === 'ready',
+// Warnings do not count in either direction. On Apply, a dependency that stops its workflows is
+// already one of the blockers, and a dependency that only warns is in the section "Warnings".
+const blockerCount = computed(() =>
+	props.direction === 'apply'
+		? blockerList.value.filter(isBlocking).length +
+			missingDependencies.value.filter((entry) => !entry.blocking && !isWarningDependency(entry))
+				.length
+		: missingDependencies.value.length,
 );
+// Apply always has the tab. Promote has it only when the selection has issues.
+const showBlockersTab = computed(() => {
+	if (state.value !== 'ready') return false;
+	return props.direction === 'apply'
+		? !!scopedCheck.value
+		: missingDependencies.value.length + dependencyWarnings.value.length > 0;
+});
 watch(showBlockersTab, (show) => {
 	if (!show) activeTab.value = 'changes';
 });
@@ -333,7 +421,7 @@ const tabs = computed(() => [
 		: []),
 ]);
 
-// Promote has no Blockers tab, so the tree's blocker icon only opens it on Apply.
+// The tree only opens the tab when the page has it.
 function showBlockers() {
 	if (showBlockersTab.value) activeTab.value = 'blockers';
 }
@@ -384,16 +472,22 @@ const treeResizer = useResizablePanel({
 					>
 						{{ i18n.baseText('promotions.preview.refresh') }}
 					</N8nButton>
-					<N8nButton
-						:variant="isDestructive ? 'destructive' : 'brand'"
-						size="small"
-						:disabled="!canSubmit"
-						:loading="operation.isRunning.value"
-						data-test-id="promotion-preview-submit"
-						@click="onSubmit"
-					>
-						{{ submitLabel }}
-					</N8nButton>
+					<N8nTooltip :disabled="!submitTooltip" placement="bottom" as-child>
+						<!-- Plain text in the slot: reka-ui reads slot text for its aria-describedby target, and folder names are not HTML. -->
+						<template #content>{{ submitTooltip }}</template>
+						<N8nButton
+							v-bind="submitDescribedByAttrs"
+							:variant="isDestructive ? 'destructive' : 'brand'"
+							size="small"
+							:disabled="!canSubmit"
+							:focusable-when-disabled="!!submitTooltip"
+							:loading="operation.isRunning.value"
+							data-test-id="promotion-preview-submit"
+							@click="onSubmit"
+						>
+							{{ submitLabel }}
+						</N8nButton>
+					</N8nTooltip>
 				</div>
 			</div>
 			<div :class="$style.tabRow">
@@ -482,6 +576,7 @@ const treeResizer = useResizablePanel({
 						:locked="operation.isBusy.value"
 						:direction="direction"
 						:blockers="blockers"
+						:missing-dependencies="missingDependenciesByWorkflow"
 						:selectable="!isInstance"
 						@show-blockers="showBlockers"
 						@toggle="selection.toggle"
@@ -496,12 +591,14 @@ const treeResizer = useResizablePanel({
 					<!-- A disabled button cannot explain itself to keyboard users, so the reason shows here. -->
 					<N8nCallout
 						v-if="submitBlockedReason && !operation.error.value"
+						:id="submitBlockedReasonId"
 						theme="warning"
 						slim
 						data-test-id="promotion-preview-submit-blocked"
 					>
 						{{ submitBlockedReason }}
-						<template v-if="showBlockersTab" #trailingContent>
+						<!-- The Issues tab of Promote does not list what disables Promote. -->
+						<template v-if="showBlockersTab && direction === 'apply'" #trailingContent>
 							<N8nButton variant="outline" size="small" @click="activeTab = 'blockers'">
 								{{ i18n.baseText('promotions.preview.card.viewBlockers') }}
 							</N8nButton>
@@ -541,10 +638,13 @@ const treeResizer = useResizablePanel({
 				</section>
 			</div>
 			<PromotionBlockers
-				v-if="showBlockersTab && scopedCheck"
+				v-if="showBlockersTab"
 				v-show="activeTab === 'blockers'"
+				:key="direction"
 				:class="$style.blockers"
 				:check="scopedCheck"
+				:missing-dependencies="missingDependencies"
+				:dependency-warnings="dependencyWarnings"
 				:busy="operation.isBusy.value"
 				@refresh="refresh"
 				@inspect="inspectFromBlockers"

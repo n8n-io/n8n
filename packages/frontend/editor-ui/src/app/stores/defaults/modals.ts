@@ -12,7 +12,6 @@ import {
 	EXTERNAL_SECRETS_PROVIDER_MODAL_KEY,
 	FROM_AI_PARAMETERS_MODAL_KEY,
 	IMPORT_CURL_MODAL_KEY,
-	IMPORT_WORKFLOW_URL_MODAL_KEY,
 	MIGRATE_WORKFLOW_MODAL_KEY,
 	NEW_ASSISTANT_SESSION_MODAL,
 	NPS_SURVEY_MODAL_KEY,
@@ -38,6 +37,7 @@ import {
 } from '@/app/constants';
 import { PROJECT_MOVE_RESOURCE_MODAL } from '@/features/collaboration/projects/projects.constants';
 import {
+	CREATE_FOLDER_MODAL_KEY,
 	DELETE_FOLDER_MODAL_KEY,
 	MOVE_FOLDER_MODAL_KEY,
 } from '@/features/core/folders/folders.constants';
@@ -109,6 +109,12 @@ export const SHELL_MODAL_INITIAL_STATE: Readonly<Record<string, ModalState>> = O
 	[CREDENTIAL_RESOLVER_EDIT_MODAL_KEY]: { open: false },
 	[CREDENTIAL_SELECT_MODAL_KEY]: { open: false },
 	[DEBUG_PAYWALL_MODAL_KEY]: { open: false },
+	[CREATE_FOLDER_MODAL_KEY]: {
+		open: false,
+		data: {
+			parentName: '',
+		},
+	},
 	[DELETE_FOLDER_MODAL_KEY]: {
 		open: false,
 		activeId: null,
@@ -144,12 +150,6 @@ export const SHELL_MODAL_INITIAL_STATE: Readonly<Record<string, ModalState>> = O
 		open: false,
 		data: {
 			curlCommands: {},
-		},
-	},
-	[IMPORT_WORKFLOW_URL_MODAL_KEY]: {
-		open: false,
-		data: {
-			url: '',
 		},
 	},
 	[INVITE_USER_MODAL_KEY]: { open: false },

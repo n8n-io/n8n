@@ -17,6 +17,7 @@ import {
 	type PromotionMissingProjectListPublicDto,
 	type PromotionPreviewCheck,
 	type PromotionPreview,
+	type PromotionPromoteCheck,
 	type PromotionRunContents,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
@@ -48,7 +49,6 @@ import { manifestEntrySchema } from '@/modules/n8n-packages/spec/manifest.schema
 import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 import {
 	ExportDependencyPolicy,
-	ExportVersionPolicy,
 	type ImportResult,
 	type ImportSelection,
 } from '@/modules/n8n-packages/n8n-packages.types';
@@ -74,7 +74,11 @@ import { PromotionCredentialSelectionService } from './promotion-credential-sele
 import { PromotePreviewService } from './promote-preview.service';
 import { previewEnvironment, previewSource } from './promotion-preview';
 import { GitCommitPackageReader } from './git-commit-package-reader';
-import { exportInstancePackage, instancePromotionExportRequest } from './instance-package';
+import {
+	exportInstancePackage,
+	instancePromotionExportRequest,
+	PROMOTION_EXPORT_DEFAULTS,
+} from './instance-package';
 import { PromotionCheckoutCleanupService } from './promotion-checkout-cleanup.service';
 import {
 	PromotionEnvironmentLockService,
@@ -288,7 +292,14 @@ export class PromotionsService {
 		let pushed: PushedPromotion;
 		try {
 			const exportResult = await this.n8nPackagesService.exportPackageToDirectory(
-				instancePromotionExportRequest({ user: actor, projectIds }),
+				instancePromotionExportRequest({
+					user: actor,
+					projectIds,
+					credentialIds: await this.credentialSelection.findSelectableIdsInProjects(
+						actor,
+						projectIds,
+					),
+				}),
 				{ targetDir: stagingFolder },
 			);
 
@@ -346,6 +357,17 @@ export class PromotionsService {
 				promotionRunContents: { projectIds },
 			})),
 		};
+	}
+
+	/**
+	 * What an instance Promote leaves out, read before the Promote. It reads this instance only,
+	 * so it needs no checkout and no lock.
+	 */
+	async checkPromote(environmentId: string, actor: User): Promise<PromotionPromoteCheck> {
+		const input = await this.resolver.resolveForEnvironment(environmentId, 'promote');
+		this.assertInstanceScope(input, 'The Promote check');
+		const projectIds = await this.projectRepository.findTeamProjectIds();
+		return await this.promotePreviewService.buildInstanceCheck(actor, projectIds);
 	}
 
 	/** Records the push, then opens a review for a promotion branch. This does not throw. */
@@ -517,14 +539,10 @@ export class PromotionsService {
 					projectWorkflowIds: selection.workflowIds,
 					projectFolderIds: selection.folderIds,
 					projectCredentialIds: selection.credentialIds,
-					includeAgents: false,
-					includeVariableValues: true,
-					includeTags: true,
-					includeArchived: true,
+					...PROMOTION_EXPORT_DEFAULTS,
 					// A sub-workflow nobody selected stays a reference. Failing here would
 					// block a promote whose sub-workflow the branch already holds.
 					dependencyPolicy: ExportDependencyPolicy.ReferenceOnly,
-					versionPolicy: ExportVersionPolicy.Latest,
 				},
 				{ targetDir: stagingFolder },
 			);
@@ -1097,7 +1115,7 @@ export class PromotionsService {
 		// every selection, so the user moves it back first.
 		const requestedWorkflowIds = new Set(requested.workflowIds);
 		const check = blockingCheck(
-			this.applyPreviewService.check(plan, inventory, selection, {
+			await this.applyPreviewService.check(plan, inventory, selection, {
 				...moves,
 				workflows: moves.workflows.filter(({ id }) => requestedWorkflowIds.has(id)),
 			}),
@@ -1185,7 +1203,7 @@ export class PromotionsService {
 			'enforce',
 		);
 		const check = blockingCheck(
-			this.applyPreviewService.check(plan, inventory, undefined, moves),
+			await this.applyPreviewService.check(plan, inventory, undefined, moves),
 			await this.applyPreviewService.projectDeletions(inventory),
 		);
 		if (this.isBlocked(check, confirmDestructiveChanges, identity)) {
@@ -1336,10 +1354,12 @@ export class PromotionsService {
 		const blockingConflicts = confirmDestructiveChanges
 			? check.conflicts.filter(({ code }) => !isConfirmableConflict(code))
 			: check.conflicts;
+		// A dependency outside the access of the user is only in `missingDependencies`.
 		const blocked =
 			check.missingBindings.length > 0 ||
 			check.accessRequirements.length > 0 ||
-			blockingConflicts.length > 0;
+			blockingConflicts.length > 0 ||
+			check.missingDependencies.some(({ blocking }) => blocking);
 		if (blocked) {
 			this.logger.info('Apply blocked', {
 				status: 'blocked',
@@ -1349,6 +1369,7 @@ export class PromotionsService {
 					accessRequirements: check.accessRequirements.length,
 					conflicts: check.conflicts.length,
 					warnings: check.warnings.length,
+					missingDependencies: check.missingDependencies.length,
 				},
 			});
 		}

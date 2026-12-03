@@ -2,15 +2,15 @@ import type { McpServerToolResponse } from '@n8n/api-types';
 import {
 	createActiveWorkflow,
 	createTeamProject,
+	createWorkflow,
 	linkUserToProject,
 	testDb,
 } from '@n8n/backend-test-utils';
+import { clearMcpServerTables, createMcpServer } from '@n8n/backend-module-mcp-servers/testing';
 import { EventService, PostHogClient } from '@n8n/backend-services';
-import { McpServer } from '@n8n/backend-module-mcp-servers';
 import type { Project, User } from '@n8n/db';
 import { WorkflowPublishedVersionRepository, WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { DataSource } from '@n8n/typeorm';
 import type { INode } from 'n8n-workflow';
 import { v7 as uuidv7 } from 'uuid';
 import type { MockInstance } from 'vitest';
@@ -66,15 +66,13 @@ function answer(value: object) {
 /** A server with one tool from the workflow "Campaign numbers", with the default text. */
 async function setup() {
 	const serverId = uuidv7();
-	await Container.get(DataSource)
-		.getRepository(McpServer)
-		.insert({
-			id: serverId,
-			projectId: project.id,
-			name: 'Marketing tools',
-			slug: `marketing-tools-${serverId.slice(-8)}`,
-			description: '',
-		});
+	await createMcpServer({
+		id: serverId,
+		projectId: project.id,
+		name: 'Marketing tools',
+		slug: `marketing-tools-${serverId.slice(-8)}`,
+		description: '',
+	});
 	const workflow = await createActiveWorkflow(
 		{
 			name: 'Campaign numbers',
@@ -104,7 +102,8 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-	await testDb.truncate(['McpServerTool', 'McpServer', 'WorkflowEntity', 'SharedWorkflow']);
+	await clearMcpServerTables();
+	await testDb.truncate(['WorkflowEntity', 'SharedWorkflow']);
 	project = await createTeamProject('Marketing');
 	await linkUserToProject(editor, project, 'project:editor');
 	await linkUserToProject(viewer, project, 'project:viewer');
@@ -225,6 +224,31 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/tools/:toolId/draft', 
 		]);
 	});
 
+	it('returns a drafted field without saving when persist is false', async () => {
+		const { serverId, tool, draftUrl } = await setup();
+		answer({ toolName: 'get_campaign_kpis' });
+
+		const response = await testServer
+			.authAgentFor(editor)
+			.post(draftUrl)
+			.send({ field: 'toolName', persist: false })
+			.expect(200);
+
+		expect(response.body.data).toMatchObject({
+			status: 'drafted',
+			tool: {
+				toolName: 'get_campaign_kpis',
+				description: tool.description,
+			},
+		});
+		const server = await testServer.authAgentFor(editor).get(base(serverId)).expect(200);
+		expect(server.body.data.tools[0]).toMatchObject({
+			toolName: tool.toolName,
+			description: tool.description,
+			draftSource: 'defaults',
+		});
+	});
+
 	it('keeps the default text without the Assistant, and makes no model call', async () => {
 		const { tool, draftUrl } = await setup();
 		isAvailable.mockResolvedValue(false);
@@ -301,6 +325,7 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/tools/:toolId/draft', 
 			userId: editor.id,
 			source: 'ui',
 			field: eventField,
+			stage: 'tool',
 			status,
 		});
 	});
@@ -325,6 +350,81 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/tools/:toolId/draft', 
 		});
 	});
 
+	it('saves the drafted input descriptions of the first draft, and GET of the tool returns them', async () => {
+		const { tool, serverId, draftUrl } = await setup();
+		answer({
+			toolName: 'get_campaign_numbers',
+			description: 'Returns the numbers.',
+			inputDescriptions: { campaign_id: 'The ID of the campaign.', days: '' },
+		});
+
+		const response = await testServer.authAgentFor(editor).post(draftUrl).send({}).expect(200);
+
+		// A broken input description does not fail the draft.
+		expect(response.body.data).toMatchObject({
+			status: 'drafted',
+			tool: { toolName: 'get_campaign_numbers' },
+			inputDescriptions: { campaign_id: 'The ID of the campaign.' },
+		});
+		const [, prompt] = draft.mock.calls[0];
+		expect(prompt).toContain('"inputDescriptions"');
+		const detail = await testServer
+			.authAgentFor(editor)
+			.get(`${base(serverId)}/tools/${tool.id}`)
+			.expect(200);
+		expect(detail.body.data.inputs).toEqual([
+			{
+				name: 'campaign_id',
+				type: 'string',
+				mode: 'ai',
+				description: 'The ID of the campaign.',
+				required: false,
+			},
+			{ name: 'days', type: 'number', mode: 'ai', description: '', required: false },
+		]);
+	});
+
+	it('returns the draft of one input description without saving it', async () => {
+		const { tool, serverId, draftUrl } = await setup();
+		answer({ inputDescription: 'The number of days, from 1 to 90.' });
+
+		const response = await testServer
+			.authAgentFor(editor)
+			.post(draftUrl)
+			.send({ field: 'inputDescription', inputName: 'days', persist: false })
+			.expect(200);
+
+		expect(response.body.data).toMatchObject({
+			status: 'drafted',
+			tool: { toolName: tool.toolName, description: tool.description },
+			inputDescriptions: { days: 'The number of days, from 1 to 90.' },
+		});
+		const detail = await testServer
+			.authAgentFor(editor)
+			.get(`${base(serverId)}/tools/${tool.id}`)
+			.expect(200);
+		expect(detail.body.data.inputs).toContainEqual({
+			name: 'days',
+			type: 'number',
+			mode: 'ai',
+			description: '',
+			required: false,
+		});
+	});
+
+	it.each([
+		['without an input name', { field: 'inputDescription' }],
+		[
+			'for an input that the trigger does not declare',
+			{ field: 'inputDescription', inputName: 'nope' },
+		],
+	])('refuses the draft of an input description %s', async (_case, body) => {
+		const { draftUrl } = await setup();
+
+		await testServer.authAgentFor(editor).post(draftUrl).send(body).expect(400);
+		expect(draft).not.toHaveBeenCalled();
+	});
+
 	it('refuses an unknown field', async () => {
 		const { draftUrl } = await setup();
 
@@ -336,6 +436,136 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/tools/:toolId/draft', 
 		const { draftUrl } = await setup();
 
 		await testServer.authAgentFor(viewer).post(draftUrl).send({}).expect(403);
+		expect(draft).not.toHaveBeenCalled();
+	});
+});
+
+describe('POST /projects/:projectId/mcp-servers/:serverId/tool-draft', () => {
+	it('drafts both fields for an unpublished workflow with the trigger without saving a tool', async () => {
+		const { serverId } = await setup();
+		const draftWorkflow = await createWorkflow(
+			{
+				name: 'Draft campaign tool',
+				description: 'Reads draft metrics',
+				nodes: [TRIGGER, SET],
+				connections: { Start: { main: [[{ node: 'Shape the numbers', type: 'main', index: 0 }]] } },
+			},
+			project,
+		);
+		answer({ toolName: 'get_draft_metrics', description: 'Returns draft metrics.' });
+
+		const response = await testServer
+			.authAgentFor(editor)
+			.post(`${base(serverId)}/tool-draft`)
+			.send({ workflowId: draftWorkflow.id })
+			.expect(200);
+
+		expect(response.body.data).toEqual({
+			status: 'drafted',
+			toolName: 'get_draft_metrics',
+			description: 'Returns draft metrics.',
+			// The model wrote no input descriptions.
+			inputDescriptions: {},
+		});
+		const server = await testServer.authAgentFor(editor).get(base(serverId)).expect(200);
+		expect(server.body.data.tools).toHaveLength(1);
+	});
+
+	it('avoids colliding with an existing tool name on the server', async () => {
+		const { serverId, tool } = await setup();
+		const other = await createActiveWorkflow(
+			{ name: 'Another campaign workflow', nodes: [TRIGGER], connections: {} },
+			project,
+		);
+		answer({ toolName: tool.toolName, description: 'Returns metrics.' });
+
+		const response = await testServer
+			.authAgentFor(editor)
+			.post(`${base(serverId)}/tool-draft`)
+			.send({ workflowId: other.id })
+			.expect(200);
+
+		expect(response.body.data).toEqual({
+			status: 'drafted',
+			toolName: `${tool.toolName}_2`,
+			description: 'Returns metrics.',
+			// The model wrote no input descriptions.
+			inputDescriptions: {},
+		});
+	});
+
+	it('drafts one field using the current text of the add step', async () => {
+		const { serverId } = await setup();
+		const other = await createActiveWorkflow(
+			{ name: 'Another campaign workflow', nodes: [TRIGGER], connections: {} },
+			project,
+		);
+		answer({ description: 'Returns metrics for one campaign.' });
+
+		const response = await testServer
+			.authAgentFor(editor)
+			.post(`${base(serverId)}/tool-draft`)
+			.send({
+				workflowId: other.id,
+				field: 'description',
+				current: { toolName: 'custom_name', description: 'Old description' },
+			})
+			.expect(200);
+
+		expect(response.body.data).toEqual({
+			status: 'drafted',
+			description: 'Returns metrics for one campaign.',
+		});
+		expect(draft.mock.calls[0][1]).toContain('custom_name');
+	});
+
+	it('returns not_available without the Assistant', async () => {
+		const { serverId, workflowId } = await setup();
+		isAvailable.mockResolvedValue(false);
+
+		const response = await testServer
+			.authAgentFor(editor)
+			.post(`${base(serverId)}/tool-draft`)
+			.send({ workflowId })
+			.expect(200);
+
+		expect(response.body.data).toEqual({ status: 'not_available' });
+		expect(draft).not.toHaveBeenCalled();
+	});
+
+	it('refuses a workflow without the trigger', async () => {
+		const { serverId } = await setup();
+		const noTrigger = await createWorkflow({ name: 'No trigger', nodes: [SET] }, project);
+
+		await testServer
+			.authAgentFor(editor)
+			.post(`${base(serverId)}/tool-draft`)
+			.send({ workflowId: noTrigger.id })
+			.expect(400);
+		expect(draft).not.toHaveBeenCalled();
+	});
+
+	it('refuses an unpublished workflow of another project, and makes no model call', async () => {
+		const { serverId } = await setup();
+		const other = await createTeamProject('Other');
+		const elsewhere = await createWorkflow({ name: 'Elsewhere', nodes: [TRIGGER] }, other);
+
+		await testServer
+			.authAgentFor(editor)
+			.post(`${base(serverId)}/tool-draft`)
+			.send({ workflowId: elsewhere.id })
+			.expect(400);
+		expect(draft).not.toHaveBeenCalled();
+	});
+
+	it('refuses a project viewer', async () => {
+		const { serverId, workflowId } = await setup();
+
+		await testServer
+			.authAgentFor(viewer)
+			.post(`${base(serverId)}/tool-draft`)
+			.send({ workflowId })
+			.expect(403);
 		expect(draft).not.toHaveBeenCalled();
 	});
 });

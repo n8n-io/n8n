@@ -2,8 +2,6 @@ import {
 	AGENTS_N8N_CHAT_FLAG,
 	CUSTOM_MCP_SERVERS_FLAG,
 	CUSTOM_MCP_SERVERS_FLAG_VARIANT,
-	AI_ASSISTANT_AT_MENTIONS_FLAG,
-	CREDENTIAL_DESCRIPTIONS_FLAG,
 	INSTANCE_AI_CLOUD_BROWSER_FLAG,
 	INSTANCE_AI_CONCISE_STYLE_FLAG,
 	INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_FLAG,
@@ -156,9 +154,7 @@ export const INSTANCE_AI_CONCISE_STYLE_EXPERIMENT = createExperiment(
 );
 
 export const INSTANCE_AI_SETUP_PANEL_EXPERIMENT = createExperiment(INSTANCE_AI_SETUP_PANEL_FLAG);
-export const AI_ASSISTANT_AT_MENTIONS_EXPERIMENT = createExperiment(AI_ASSISTANT_AT_MENTIONS_FLAG);
 
-export const CREDENTIAL_DESCRIPTIONS_EXPERIMENT = createExperiment(CREDENTIAL_DESCRIPTIONS_FLAG);
 export const WORKFLOWS_IN_SKILLS_EXPERIMENT = createExperiment(WORKFLOWS_IN_SKILLS_FLAG);
 
 /** Boolean flag. New threads of the user run on the Assistant agent, if the instance runs it. */
@@ -262,6 +258,10 @@ export const AGENT_BUILDER_TEST_TOGGLE_EXPERIMENT = createExperiment(
 export const AGENT_SETUP_HEADER_EXPERIMENT = createExperiment('136_agent_setup_header');
 /** A/B test. The `variant` arm shows agent triggers first and restyles the trigger section. */
 export const AGENT_TRIGGER_REDESIGN_EXPERIMENT = createExperiment('143_agent_trigger_redesign');
+/** A/B test. The `variant` arm groups tools, sub-agents, and skills as sub-sections of Capabilities. */
+export const AGENT_CAPABILITIES_SUBSECTIONS_EXPERIMENT = createExperiment(
+	'157_agent_capabilities_subsections',
+);
 
 /** Per-instance rollout of custom MCP servers. Only `test` turns the feature on. */
 export const CUSTOM_MCP_SERVERS_EXPERIMENT = createExperiment(CUSTOM_MCP_SERVERS_FLAG, {
@@ -272,6 +272,7 @@ export const CUSTOM_MCP_SERVERS_EXPERIMENT = createExperiment(CUSTOM_MCP_SERVERS
 export const EXPERIMENTS_TO_TRACK = [
 	AGENT_SETUP_HEADER_EXPERIMENT.name,
 	AGENT_TRIGGER_REDESIGN_EXPERIMENT.name,
+	AGENT_CAPABILITIES_SUBSECTIONS_EXPERIMENT.name,
 	CUSTOM_MCP_SERVERS_EXPERIMENT.name,
 	AGENT_BUILDER_CHAT_WIDTH_EXPERIMENT.name,
 	AGENT_BUILDER_TEST_TOGGLE_EXPERIMENT.name,
@@ -279,7 +280,6 @@ export const EXPERIMENTS_TO_TRACK = [
 	MCP_DISCOVERY_EXPERIMENT.name,
 	// EOF Experiment cleanup
 	INSTANCE_AI_SETUP_PANEL_EXPERIMENT.name,
-	AI_ASSISTANT_AT_MENTIONS_EXPERIMENT.name,
 	INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_EXPERIMENT.name,
 	INSTANCE_AI_CONCISE_STYLE_EXPERIMENT.name,
 	EXTRA_TEMPLATE_LINKS_EXPERIMENT.name,
@@ -319,7 +319,6 @@ export const EXPERIMENTS_TO_TRACK = [
 	// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
 	INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT.name,
 	// EOF Experiment cleanup
-	CREDENTIAL_DESCRIPTIONS_EXPERIMENT.name,
 	WORKFLOWS_IN_SKILLS_EXPERIMENT.name,
 	INSTANCE_AI_ASSISTANT_AGENT_EXPERIMENT.name,
 	INSTANCE_AI_CLOUD_BROWSER_EXPERIMENT.name,

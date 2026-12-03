@@ -1,32 +1,24 @@
 import type { PolicyAction } from '@n8n/api-types';
-import { computed, onMounted, ref, shallowReactive, watch } from 'vue';
+import { computed, onMounted } from 'vue';
 
 import { useRestrictReviewStore } from './restrict-review/restrict-review.store';
 import { isTypeAccessEditable } from './typeAccessRule';
-import type { InstancePolicySaveResult } from './instance-policy.store';
 import { useInstancePolicy } from './useInstancePolicy';
+import type { TypeAccessRow } from '../policy-access/typeAccessTable.types';
+import { useBulkSelection } from '../policy-access/useBulkSelection';
+import { usePendingTypeAccess, type PendingChange } from '../policy-access/usePendingTypeAccess';
 import type { RestrictedTypeKind } from '../type-availability-policies.constants';
 
-export type InstanceTypeAccessRow = {
-	name: string;
-	access: PolicyAction;
-	/** The rule that decides the access, or `null` when the default action decides it. */
-	matchedRuleId: string | null;
-	/** See `isTypeAccessEditable`. */
-	editable: boolean;
-	/** A restriction of the type waits for its usage counts before it applies or asks. */
-	checking: boolean;
-};
-
-type PendingChange = { access: PolicyAction; savedVersion?: number };
+export type InstanceTypeAccessRow = TypeAccessRow;
 
 /** The access of every type of one kind under the instance policy, for a tab of the admin page. */
 export function useInstanceTypeAccess(kind: RestrictedTypeKind) {
 	const instancePolicy = useInstancePolicy();
 	const restrictReview = useRestrictReviewStore();
 
-	// A save that does not apply drops its entry, so the row goes back to the server value.
-	const pending = shallowReactive(new Map<string, PendingChange>());
+	const { pending, start, settle } = usePendingTypeAccess(
+		() => instancePolicy.typeAccess[kind]?.version,
+	);
 
 	const types = computed<InstanceTypeAccessRow[]>(() =>
 		Array.from(instancePolicy.typeAccess[kind]?.types.values() ?? [], (type) => ({
@@ -35,24 +27,12 @@ export function useInstanceTypeAccess(kind: RestrictedTypeKind) {
 			matchedRuleId: type.matchedRuleId,
 			editable: isTypeAccessEditable(type),
 			checking: restrictReview.isChecking(kind, type.name),
+			community: type.community,
 		})),
 	);
 
 	const loading = computed(
 		() => instancePolicy.accessLoading[kind] || instancePolicy.loadStates[kind] === 'loading',
-	);
-
-	// A saved change shows until the access of the version that it saved arrives.
-	watch(
-		() => instancePolicy.typeAccess[kind]?.version,
-		(version) => {
-			if (version === undefined) return;
-			for (const [name, change] of pending) {
-				if (change.savedVersion !== undefined && version >= change.savedVersion) {
-					pending.delete(name);
-				}
-			}
-		},
 	);
 
 	// A read that failed before the tab opened gets another try.
@@ -66,10 +46,9 @@ export function useInstanceTypeAccess(kind: RestrictedTypeKind) {
 		const approved = restrictReview.reviewChange(kind, typeName, access, label);
 		if (approved !== true && !(await approved)) return;
 
-		const change: PendingChange = { access };
-		pending.set(typeName, change);
+		const change = start(typeName, access);
 		const result = await instancePolicy.setAccess(kind, typeName, access);
-		settle([[typeName, change]], result);
+		settle([[typeName, change]], result.status === 'saved' ? result.version : undefined);
 	}
 
 	/**
@@ -109,50 +88,13 @@ export function useInstanceTypeAccess(kind: RestrictedTypeKind) {
 			return false;
 		}
 
-		const changes = names.map((name): [string, PendingChange] => {
-			const change: PendingChange = { access };
-			pending.set(name, change);
-			return [name, change];
-		});
+		const changes = names.map((name): [string, PendingChange] => [name, start(name, access)]);
 		const result = await instancePolicy.setAccessMany(kind, names, access);
-		settle(changes, result);
+		settle(changes, result.status === 'saved' ? result.version : undefined);
 		return result.status === 'saved';
 	}
 
-	/** Keeps a saved change until its version arrives, or drops it so the row shows the server value. */
-	function settle(changes: Array<[string, PendingChange]>, result: InstancePolicySaveResult) {
-		const savedVersion = instancePolicy.policies[kind]?.version;
-		const accessVersion = instancePolicy.typeAccess[kind]?.version ?? -1;
-		const keep =
-			result.status === 'saved' && savedVersion !== undefined && accessVersion < savedVersion;
-		for (const [name, change] of changes) {
-			// A later pick on the same row owns the entry now.
-			if (pending.get(name) !== change) continue;
-			if (keep) change.savedVersion = savedVersion;
-			else pending.delete(name);
-		}
-	}
-
-	// One selection for each use of the composable, so a selection stays in its tab.
-	const selection = ref<string[]>([]);
-	const bulkBusy = ref(false);
-
-	/** Runs a bulk change of the selected rows and takes the saved ones out of the selection. */
-	async function bulkChange(
-		selected: ReadonlyArray<{ name: string; label: string }>,
-		access: PolicyAction,
-	): Promise<void> {
-		bulkBusy.value = true;
-		try {
-			// When nothing saved, the selection stays so the admin can try again.
-			if (!(await changeAccessMany(selected, access))) return;
-			// Rows that the admin picked while the save ran stay selected.
-			const saved = new Set(selected.map(({ name }) => name));
-			selection.value = selection.value.filter((name) => !saved.has(name));
-		} finally {
-			bulkBusy.value = false;
-		}
-	}
+	const { selection, bulkBusy, bulkChange } = useBulkSelection(changeAccessMany);
 
 	return { types, loading, changeAccess, changeAccessMany, selection, bulkBusy, bulkChange };
 }

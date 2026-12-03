@@ -4,6 +4,7 @@ import type {
 	McpServerConfig,
 	McpConnectionFailedEvent,
 } from '@n8n/agents';
+import type { OperationContext } from '@n8n/db';
 import { AI_GATEWAY_MANAGED_TAG, type AgentJsonMcpServerConfig } from '@n8n/api-types';
 import { compileMcpToolPermissions } from '@n8n/ai-utilities/agent-config';
 import type { CustomFetch } from '@n8n/backend-network';
@@ -100,8 +101,12 @@ export interface BuildMcpClientDeps {
 	 * `server.authentication` is a supported OAuth2 credential type.
 	 */
 	oauthService: OauthService;
+	/** The `ctx` of the run that builds the client. Credential checks use it in a later change. */
+	ctx?: OperationContext;
 	projectId: string;
 	proxyFetch: CustomFetch;
+	/** Maximum time to wait for a tool call of this server. The MCP SDK default (60s) applies when omitted. */
+	callTimeoutMs?: number;
 	/**
 	 * Set in a test run or an eval. This fetch answers every request of the server, so the client
 	 * resolves no credential, sends no auth header and never refreshes a token: a made-up 401
@@ -269,12 +274,16 @@ function toSdkServerConfig(
 	server: AgentJsonMcpServerConfig,
 	deps: Pick<
 		BuildMcpClientDeps,
-		'onConnectionFailed' | 'onToolCallSettled' | 'nonInterrupting' | 'wrapApproval'
+		| 'onConnectionFailed'
+		| 'onToolCallSettled'
+		| 'nonInterrupting'
+		| 'wrapApproval'
+		| 'callTimeoutMs'
 	>,
 	connection: Pick<McpServerConfig, 'url' | 'transport' | 'fetch'>,
 ): McpServerConfig {
 	const { toolPermissions } = server;
-	const { onConnectionFailed, onToolCallSettled, nonInterrupting } = deps;
+	const { onConnectionFailed, onToolCallSettled, nonInterrupting, callTimeoutMs } = deps;
 	return {
 		name: server.name,
 		...connection,
@@ -284,6 +293,7 @@ function toSdkServerConfig(
 		}),
 		...(nonInterrupting && { configureToolsNonInterrupting: true }),
 		...(onToolCallSettled !== undefined && { onToolCallSettled }),
+		...(callTimeoutMs !== undefined && { callTimeoutMs }),
 		...(server.connectionTimeoutMs !== undefined && {
 			connectionTimeoutMs: server.connectionTimeoutMs,
 		}),
