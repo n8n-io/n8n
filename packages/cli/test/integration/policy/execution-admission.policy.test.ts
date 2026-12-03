@@ -20,6 +20,7 @@ import {
 	ProjectRepository,
 	WebhookRepository,
 	WorkflowPublishedVersionRepository,
+	WorkflowRepository,
 	type IWorkflowDb,
 	type User,
 } from '@n8n/db';
@@ -30,8 +31,11 @@ import type {
 } from '@n8n/decorators';
 import { PolicyCheck, PolicyCheckMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { createDispatchReporter } from '@n8n/scheduler';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import {
 	createRunExecutionData,
+	type IExecuteResponsePromiseData,
 	type INode,
 	type IWorkflowBase,
 	type WorkflowExecuteMode,
@@ -48,14 +52,17 @@ import { POLICY_REFUSAL_CODE } from '@/policy/policy-refusal-response.error';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { JobProcessor } from '@/scaling/job-processor';
 import type { Job } from '@/scaling/scaling.types';
-import { PollCursorService } from '@/workflows/triggers/poll-cursor.service';
+import { SCHEDULE_TRIGGER_TASK_TYPE } from '@/scheduling/schedule-trigger-node/schedule-trigger-task';
+import { ScheduleTriggerTaskHandler } from '@/scheduling/schedule-trigger-node/schedule-trigger-task-handler';
 import { getBase } from '@/workflow-execute-additional-data';
 import { WebhookServer } from '@/webhooks/webhook-server';
 import { WorkflowRunner } from '@/workflow-runner';
+import { TriggerExecutionContextFactory } from '@/workflows/triggers/trigger-execution-context.factory';
 import { WorkflowExecutionService } from '@/workflows/workflow-execution.service';
 
 import { createdExecutionWithStatus, createWaitingExecution } from '../shared/db/executions';
 import { createOwnerWithApiKey } from '../shared/db/users';
+import { admissionFor } from '@test/admission';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
 import { loadNodesFromDist } from '../shared/utils/node-types-data';
@@ -324,25 +331,121 @@ describe('schedule', () => {
 
 		await expectNoRun(workflow.id);
 	});
+
+	test('skips the occurrence of a durable schedule without an error', async () => {
+		const workflow = await createDeniedWorkflow('Durable schedule');
+		vi.spyOn(Container.get(WorkflowRepository), 'isActive').mockResolvedValue(true);
+		vi.spyOn(
+			Container.get(TriggerExecutionContextFactory),
+			'findPublishedWorkflowData',
+		).mockResolvedValue(workflow);
+		const onDispatch = vi.fn();
+		const scheduledFor = new Date();
+
+		await Container.get(ScheduleTriggerTaskHandler).execute(
+			{
+				id: 'task-1',
+				jobId: 1,
+				taskType: SCHEDULE_TRIGGER_TASK_TYPE,
+				payload: { workflowId: workflow.id, nodeId: triggerNode(workflow).id },
+				scheduledFor,
+				runAt: scheduledFor,
+				status: 'running',
+				attempts: 0,
+				maxAttempts: 5,
+				timeoutSeconds: 300,
+				leaseEpoch: 1,
+			},
+			createDispatchReporter(onDispatch),
+		);
+
+		expect(onDispatch).not.toHaveBeenCalled();
+		await expectNoRun(workflow.id);
+	});
 });
 
 describe('poll', () => {
-	test('refuses the run before the cursor and the row are committed', async () => {
+	const STORED_CURSOR = { lastSeen: 1 };
+	const POLLED_CURSOR = { lastSeen: 2 };
+
+	const runPoll = async (workflow: IWorkflowBase, pollIsBounded: boolean) => {
+		const node = triggerNode(workflow);
+		await Container.get(PollerStateRepository).getOrCreateCursor(
+			workflow.id,
+			node.id,
+			STORED_CURSOR,
+			{},
+		);
+		const responsePromise = createDeferredPromise<IExecuteResponsePromiseData>();
+		const response = responsePromise.promise.catch((error: unknown) => error);
+
+		const executionId = await workflowExecutionService.runPolledWorkflow(
+			workflow,
+			node,
+			[[{ json: {} }]],
+			await getBase({ workflowId: workflow.id }),
+			'trigger',
+			POLLED_CURSOR,
+			responsePromise,
+			undefined,
+			'response',
+			pollIsBounded,
+		);
+
+		return {
+			executionId,
+			response,
+			cursor: await Container.get(PollerStateRepository).findCursor(workflow.id, node.id),
+		};
+	};
+
+	test('drops the refused items and advances the cursor', async () => {
 		const workflow = await createDeniedWorkflow('Poll');
-		const commit = vi.spyOn(Container.get(PollCursorService), 'commitWithExecution');
+
+		const { executionId, response, cursor } = await runPoll(workflow, false);
+
+		expect(executionId).toBeUndefined();
+		expect(cursor).toEqual(POLLED_CURSOR);
+		expect(await response).toEqual(refusal(workflow.id));
+		await expectNoRun(workflow.id);
+	});
+
+	test('keeps the cursor of a refused poll that fetches in bounded batches', async () => {
+		const workflow = await createDeniedWorkflow('Bounded poll');
+
+		const { executionId, response, cursor } = await runPoll(workflow, true);
+
+		expect(executionId).toBeUndefined();
+		expect(cursor).toEqual(STORED_CURSOR);
+		expect(await response).toEqual(refusal(workflow.id));
+		await expectNoRun(workflow.id);
+	});
+
+	test('keeps the cursor when the check fails', async () => {
+		checkThrows = true;
+		const workflow = await createOwnedWorkflow('Poll with broken check');
+		const node = triggerNode(workflow);
+		await Container.get(PollerStateRepository).getOrCreateCursor(
+			workflow.id,
+			node.id,
+			STORED_CURSOR,
+			{},
+		);
 
 		await expect(
 			workflowExecutionService.runPolledWorkflow(
 				workflow,
-				triggerNode(workflow),
+				node,
 				[[{ json: {} }]],
 				await getBase({ workflowId: workflow.id }),
 				'trigger',
-				{ lastSeen: 1 },
+				POLLED_CURSOR,
 			),
-		).rejects.toBeInstanceOf(PolicyViolationError);
+		).rejects.toBeInstanceOf(PolicyCheckFailedError);
 
-		expect(commit).not.toHaveBeenCalled();
+		expect(await Container.get(PollerStateRepository).findCursor(workflow.id, node.id)).toEqual(
+			STORED_CURSOR,
+		);
 		await expectNoRun(workflow.id);
 	});
 
@@ -669,11 +772,14 @@ describe('a run that already has an execution row', () => {
 
 	test('does not evaluate a job on a worker', async () => {
 		const workflow = await createOwnedWorkflow('Worker');
-		const executionId = await Container.get(ActiveExecutions).add({
-			workflowData: workflow,
-			executionMode: 'trigger',
-			executionData: createRunExecutionData({}),
-		});
+		const executionId = await Container.get(ActiveExecutions).addNewRun(
+			{
+				workflowData: workflow,
+				executionMode: 'trigger',
+				executionData: createRunExecutionData({}),
+			},
+			await admissionFor(workflow.id),
+		);
 		deniedWorkflowIds.add(workflow.id);
 
 		// A literal, because an auto-mock returns a function for every unset job property.

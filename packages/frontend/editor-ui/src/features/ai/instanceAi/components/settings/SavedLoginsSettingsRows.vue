@@ -2,14 +2,8 @@
 import { computed, ref, watch } from 'vue';
 import { onBeforeRouteLeave } from 'vue-router';
 import { instanceAiSavedLoginsModeSchema, type InstanceAiSavedLoginsMode } from '@n8n/api-types';
-import {
-	N8nButton,
-	N8nInput,
-	N8nOption,
-	N8nSelect,
-	N8nSettingsRow,
-	N8nText,
-} from '@n8n/design-system';
+import { N8nButton, N8nInput, N8nSettingsRow, N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { MODAL_CANCEL, MODAL_CONFIRM } from '@/app/constants';

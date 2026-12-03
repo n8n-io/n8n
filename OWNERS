@@ -184,6 +184,7 @@ packages/cli/src/modules/instance-ai/                   @n8n-io/ai-assistant
 packages/modules/self-healing/                         @n8n-io/ai-assistant
 packages/modules/inbox/                                @n8n-io/ligo
 packages/modules/promotions/                           @n8n-io/ligo
+packages/modules/log-streaming.ee/frontend/             @n8n-io/ligo
 packages/modules/api-keys/                             @n8n-io/frontend
 
 # CLI controllers
@@ -491,6 +492,7 @@ packages/cli/src/modules/instance-ai/eval/               @n8n-io/ai-trust
 packages/quality/testing/playwright/tests/evals/instance-ai/ @n8n-io/ai-trust
 .agents/skills/create-instance-ai-eval/                  @n8n-io/ai-trust
 .agents/skills/create-agent-builder-eval/                 @n8n-io/ai-trust
+.agents/skills/create-agent-runtime-eval/                 @n8n-io/ai-trust
 packages/cli/src/modules/agent-evals/                    @n8n-io/ai-trust
 packages/@n8n/agents/src/evals/                          @n8n-io/ai-trust
 packages/frontend/editor-ui/src/features/ai/evaluation.ee/ @n8n-io/ai-trust

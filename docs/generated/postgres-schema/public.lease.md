@@ -8,10 +8,14 @@
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | data | json |  | false |  |  | The data that the holder needs, as canonical JSON |
 | dataHash | varchar(64) |  | false |  |  | The SHA-256 of data, which sync compares to find changed leases |
+| failedStartAttempts | integer | 0 | false |  |  | Consecutive failed attempts to start the lease; reset on a successful start |
 | fencingToken | bigint | 0 | false |  |  | The fencing token of the current or last holder |
 | key | varchar(255) |  | false |  |  | The key of the lease in its kind |
+| lastError | varchar(2048) |  | true |  |  | Message of the last failed start attempt, truncated to 2048 characters |
+| lastErrorAt | timestamp(3) with time zone |  | true |  |  | Time of the last failed start attempt |
 | leaseKind | varchar(24) |  | false |  | [public.lease_kind](public.lease_kind.md) |  |
 | leaseSessionId | uuid |  | true |  |  | The holder session, or null when the lease is free, with no foreign key or unique index so that updates stay no-key updates |
+| nextStartAttemptAt | timestamp(3) with time zone |  | true |  |  | Earliest time the lease may be claimed again after a failed start |
 | readyAt | timestamp(3) with time zone |  | true |  |  | The time at which the holder reported the lease as ready |
 | revokedAt | timestamp(3) with time zone |  | true |  |  | The time at which sync revoked the lease because it changed or went, or null when not revoked; the hand-over deadline counts from it |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
@@ -26,6 +30,7 @@
 | lease_createdAt_not_null | n | NOT NULL "createdAt" |
 | lease_dataHash_not_null | n | NOT NULL "dataHash" |
 | lease_data_not_null | n | NOT NULL data |
+| lease_failedStartAttempts_not_null | n | NOT NULL "failedStartAttempts" |
 | lease_fencingToken_not_null | n | NOT NULL "fencingToken" |
 | lease_key_not_null | n | NOT NULL key |
 | lease_leaseKind_not_null | n | NOT NULL "leaseKind" |
@@ -50,10 +55,14 @@ erDiagram
   timestamp_3__with_time_zone createdAt
   json data
   varchar_64_ dataHash
+  integer failedStartAttempts
   bigint fencingToken
   varchar_255_ key
+  varchar_2048_ lastError
+  timestamp_3__with_time_zone lastErrorAt
   varchar_24_ leaseKind FK
   uuid leaseSessionId
+  timestamp_3__with_time_zone nextStartAttemptAt
   timestamp_3__with_time_zone readyAt
   timestamp_3__with_time_zone revokedAt
   timestamp_3__with_time_zone updatedAt

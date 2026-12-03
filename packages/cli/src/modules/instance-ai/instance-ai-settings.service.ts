@@ -1,3 +1,4 @@
+import { parseGoogleVertexServiceAccount } from '@n8n/ai-utilities/agent-config';
 import { isOpenAiCustomEndpoint } from '@n8n/ai-utilities/model-discovery';
 import { EventService, CredentialsFinderService } from '@n8n/backend-services';
 import { isDeepStrictEqual } from 'node:util';
@@ -28,7 +29,9 @@ import { DbLock, DbLockService, SettingsRepository } from '@n8n/db';
 import type { CredentialsEntity, ICredentialsDb, OperationContext, User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import {
+	hasCustomModelDefaults,
 	resolveCustomModelExperimentDefaultsFromEnv,
+	type GoogleVertexModelConfig,
 	type ModelConfig,
 	type VertexAnthropicModelConfig,
 } from '@n8n/instance-ai';
@@ -38,6 +41,7 @@ import type { ICredentialDataDecryptedObject, IUserSettings } from 'n8n-workflow
 import { jsonParse } from 'n8n-workflow';
 
 import { CredentialsService } from '@/credentials/credentials.service';
+import { CREDENTIAL_TO_MODEL_PROVIDER } from '@/utils/credential-model-provider';
 import {
 	InstanceCredentialBroker,
 	type InstanceCredentialUse,
@@ -94,18 +98,7 @@ export interface InstanceAiSandboxStatus {
 	unavailableReason: string | null;
 }
 
-/** Credential types we support and their model provider mapping. */
-export const CREDENTIAL_TO_MODEL_PROVIDER: Record<string, string> = {
-	openAiApi: 'openai',
-	anthropicApi: 'anthropic',
-	googlePalmApi: 'google',
-	groqApi: 'groq',
-	deepSeekApi: 'deepseek',
-	mistralCloudApi: 'mistral',
-	xAiApi: 'xai',
-	openRouterApi: 'openrouter',
-	cohereApi: 'cohere',
-} satisfies Record<(typeof INSTANCE_AI_MODEL_CREDENTIAL_TYPES)[number], string>;
+export { CREDENTIAL_TO_MODEL_PROVIDER };
 
 /** Fields that contain the base URL per credential type. */
 const URL_FIELD_MAP: Record<string, string> = {
@@ -185,17 +178,8 @@ function isVertexAnthropicModelId(
 	return id.startsWith('google-vertex-anthropic/');
 }
 
-/** `project_id` from a GCP service-account JSON blob, if present and parseable. */
-function projectIdFromServiceAccountJson(json: string | undefined): string {
-	if (!json?.trim()) return '';
-	try {
-		const parsed: unknown = JSON.parse(json);
-		if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return '';
-		const projectId = (parsed as Record<string, unknown>).project_id;
-		return typeof projectId === 'string' ? projectId.trim() : '';
-	} catch {
-		return '';
-	}
+function isGoogleVertexModelId(id: `${string}/${string}`): id is `google-vertex/${string}` {
+	return id.startsWith('google-vertex/');
 }
 
 function validateSearchCredential({
@@ -319,6 +303,8 @@ export class InstanceAiSettingsService {
 	private adminN8nSandboxServiceUrl: string | null = null;
 
 	private readonly environmentN8nSandboxServiceUrl: string;
+
+	private warnedInvalidVertexServiceAccount = false;
 
 	constructor(
 		globalConfig: GlobalConfig,
@@ -455,14 +441,7 @@ export class InstanceAiSettingsService {
 		const providerModelApiKeyConfigured = Boolean(
 			modelProviderApiKeyEnv && process.env[modelProviderApiKeyEnv]?.trim(),
 		);
-		const vertexModelEnvConfigured =
-			modelProvider === 'google-vertex-anthropic' && Boolean(this.resolveVertexProjectId());
-		const modelConnectionEnvConfigured = Boolean(
-			c.modelApiKey.trim() ||
-				c.modelUrl.trim() ||
-				providerModelApiKeyConfigured ||
-				vertexModelEnvConfigured,
-		);
+		const modelConnectionEnvConfigured = this.hasEnvironmentModelConnection();
 		const sandboxEnvConfigured = this.hasEnvironmentSandboxConnection();
 		const searchEnvConfigured = this.hasEnvironmentSearchConnection();
 		const directEnvironmentConfig = !isManaged;
@@ -1384,41 +1363,42 @@ export class InstanceAiSettingsService {
 	}
 
 	async resolveModelConfig(user: User): Promise<ModelConfig> {
+		return (await this.resolveCredentialModelConfig(user)) ?? this.envVarModelConfig();
+	}
+
+	/**
+	 * The model config from the admin credential, else from the user's credential.
+	 * Returns `null` when the environment connection applies or no credential
+	 * resolves. `modelName` replaces the saved model name. A self-hosted URL gets
+	 * its route from the model name, so a caller that runs another model on the
+	 * same credential builds it here instead of renaming a resolved config.
+	 */
+	async resolveCredentialModelConfig(user: User, modelName?: string): Promise<ModelConfig | null> {
+		if (this.isDirectSelfManaged() && this.hasEnvironmentModelConnection()) return null;
+
+		const adminModelConfig = await this.resolveAdminModelConfig(modelName);
+		if (adminModelConfig) return adminModelConfig;
+
 		const prefs = this.readUserPreferences(user);
-		const fallbackModelName = prefs.modelName ?? this.extractModelName(this.config.model);
-		if (this.isDirectSelfManaged() && this.hasEnvironmentModelConnection())
-			return this.envVarModelConfig();
-
-		const adminModelConfig = await this.resolveAdminModelConfig();
-		if (adminModelConfig) {
-			return adminModelConfig;
-		}
-
-		const credentialId = prefs.credentialId ?? null;
-
-		if (!credentialId) {
-			return this.envVarModelConfig();
-		}
-
+		if (!prefs.credentialId) return null;
 		const credential = await this.credentialsFinderService.findCredentialForUser(
-			credentialId,
+			prefs.credentialId,
 			user,
 			['credential:read'],
 		);
-
-		if (!credential) {
-			return this.envVarModelConfig();
-		}
-
-		return (
-			(await this.buildModelConfigFromCredential(credential, fallbackModelName)) ??
-			this.envVarModelConfig()
-		);
+		if (!credential) return null;
+		const credentialModelName =
+			modelName ?? prefs.modelName ?? this.extractModelName(this.config.model);
+		return await this.buildModelConfigFromCredential(credential, credentialModelName);
 	}
 
 	async resolveModelConfigForVerification(user: User, modelName?: string): Promise<ModelConfig> {
+		if (!modelName) return await this.resolveModelConfig(user);
+		// A saved credential is built again for the selected model, because the model
+		// name decides the route of a self-hosted URL (see `customProviderFor`).
+		const credentialConfig = await this.resolveCredentialModelConfig(user, modelName);
+		if (credentialConfig) return credentialConfig;
 		const config = await this.resolveModelConfig(user);
-		if (!modelName) return config;
 		return withModelName(config, modelName) ?? config;
 	}
 
@@ -1439,7 +1419,8 @@ export class InstanceAiSettingsService {
 		return config;
 	}
 
-	private async resolveAdminModelConfig(): Promise<ModelConfig | null> {
+	/** `modelName` replaces the saved admin model name. Without a saved name, no admin config applies. */
+	private async resolveAdminModelConfig(modelName?: string): Promise<ModelConfig | null> {
 		if (
 			this.isCloud ||
 			this.aiService.isProxyEnabled() ||
@@ -1448,8 +1429,7 @@ export class InstanceAiSettingsService {
 			return null;
 
 		return await this.withPersistedAdminSettings(async (ctx, persisted) => {
-			const modelName = persisted.modelName ?? null;
-			if (!modelName) return null;
+			if (!persisted.modelName) return null;
 
 			const resolved = await this.resolveServiceCredential(
 				INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
@@ -1458,7 +1438,11 @@ export class InstanceAiSettingsService {
 			);
 			if (!resolved) return null;
 
-			const config = this.buildModelConfig(resolved.type, resolved.data, modelName);
+			const config = this.buildModelConfig(
+				resolved.type,
+				resolved.data,
+				modelName ?? persisted.modelName,
+			);
 			if (!config) {
 				this.warnCredentialFallback(
 					'model',
@@ -1492,12 +1476,8 @@ export class InstanceAiSettingsService {
 		const urlField = URL_FIELD_MAP[credentialType];
 		const rawUrl = urlField ? data[urlField] : undefined;
 		const baseUrl = typeof rawUrl === 'string' ? rawUrl : '';
-		// The UI saves its self-hosted option as an OpenAI credential with a custom URL.
-		// These servers speak /chat/completions, so build them like an env `custom/` model.
 		const provider =
-			credentialType === 'openAiApi' && baseUrl && isOpenAiCustomEndpoint(baseUrl)
-				? 'custom'
-				: credentialProvider;
+			this.customProviderFor(credentialType, baseUrl, modelName) ?? credentialProvider;
 		const id: `${string}/${string}` = `${provider}/${modelName}`;
 		if (!baseUrl && !apiKey) return null;
 		const headers = modelCredentialHeaders(credentialType, data);
@@ -1512,6 +1492,23 @@ export class InstanceAiSettingsService {
 	}
 
 	// ── Private helpers ───────────────────────────────────────────────────
+
+	/**
+	 * The UI saves its self-hosted option as an OpenAI credential with a custom URL.
+	 * Most of these models stay on `openai/`: it tries /responses first, falls back
+	 * to /chat/completions, and sends full items instead of item references. Models
+	 * in the known custom-model map keep `custom/`, so they keep their tuned
+	 * reasoning and structured-output options on /chat/completions.
+	 */
+	private customProviderFor(
+		credentialType: string,
+		baseUrl: string,
+		modelName: string,
+	): 'custom' | undefined {
+		if (credentialType !== 'openAiApi' || !baseUrl || !isOpenAiCustomEndpoint(baseUrl))
+			return undefined;
+		return hasCustomModelDefaults(modelName) ? 'custom' : undefined;
+	}
 
 	/**
 	 * Admin fields sourced from environment variables only. Direct self-hosted
@@ -1640,8 +1637,8 @@ export class InstanceAiSettingsService {
 
 	private hasEnvironmentModelConnection(): boolean {
 		const provider = this.config.model.split('/', 1)[0] ?? '';
-		if (provider === 'google-vertex-anthropic') {
-			return Boolean(this.resolveVertexProjectId());
+		if (provider === 'google-vertex' || provider === 'google-vertex-anthropic') {
+			return this.hasVertexEnvironmentConnection(provider);
 		}
 		const providerApiKeyEnv = MODEL_PROVIDER_API_KEY_ENV.get(provider);
 		return Boolean(
@@ -1678,7 +1675,7 @@ export class InstanceAiSettingsService {
 			: `custom/${model}`;
 		const customOptions = this.customModelOptionsFor(id);
 
-		const vertexConfig = this.vertexAnthropicModelConfig(id);
+		const vertexConfig = this.vertexModelConfig(id);
 		if (vertexConfig) return vertexConfig;
 
 		if (modelUrl) {
@@ -1704,11 +1701,51 @@ export class InstanceAiSettingsService {
 		return model;
 	}
 
-	private resolveVertexProjectId(): string {
+	private hasVertexEnvironmentConnection(provider: string): boolean {
+		const rawJson = this.config.vertexServiceAccountJson;
+		const serviceAccount = parseGoogleVertexServiceAccount(rawJson);
+		if (provider === 'google-vertex-anthropic') {
+			if (rawJson?.trim() && !serviceAccount) {
+				this.warnInvalidVertexServiceAccount(
+					'N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON is set but could not be parsed as a JSON object; ignoring it',
+				);
+			}
+			// Supports ADC, so a project ID is enough without service-account JSON.
+			return Boolean(this.resolveVertexProjectId(serviceAccount?.projectId));
+		}
+		if (provider === 'google-vertex') {
+			// Requires explicit service-account credentials; @n8n/agents does not use ADC here.
+			if (rawJson?.trim()) {
+				if (!serviceAccount) {
+					this.warnInvalidVertexServiceAccount(
+						'N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON is set for a google-vertex/* model but could not be parsed as a JSON object; falling back to saved settings',
+					);
+				} else if (!serviceAccount.clientEmail || !serviceAccount.privateKey) {
+					this.warnInvalidVertexServiceAccount(
+						'N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON is set for a google-vertex/* model but is missing client_email or private_key; falling back to saved settings',
+					);
+				}
+			}
+			return Boolean(
+				this.resolveVertexProjectId(serviceAccount?.projectId) &&
+					serviceAccount?.clientEmail &&
+					serviceAccount?.privateKey,
+			);
+		}
+		return false;
+	}
+
+	private warnInvalidVertexServiceAccount(message: string): void {
+		if (this.warnedInvalidVertexServiceAccount) return;
+		this.warnedInvalidVertexServiceAccount = true;
+		Container.get(Logger).scoped('instance-ai').warn(message);
+	}
+
+	private resolveVertexProjectId(fallbackProjectId?: string): string {
 		return (
 			this.config.vertexProjectId?.trim() ||
 			process.env.GOOGLE_VERTEX_PROJECT?.trim() ||
-			projectIdFromServiceAccountJson(this.config.vertexServiceAccountJson) ||
+			fallbackProjectId?.trim() ||
 			''
 		);
 	}
@@ -1720,21 +1757,37 @@ export class InstanceAiSettingsService {
 	}
 
 	/**
-	 * Build a typed Vertex Anthropic model config from Instance AI env vars.
-	 * Returns null when the model id is not `google-vertex-anthropic/*`.
+	 * Build a typed Vertex model config from Instance AI env vars.
+	 * Returns null when the model id is not `google-vertex/*` or `google-vertex-anthropic/*`.
 	 */
-	private vertexAnthropicModelConfig(id: `${string}/${string}`): VertexAnthropicModelConfig | null {
-		if (!isVertexAnthropicModelId(id)) return null;
+	private vertexModelConfig(
+		id: `${string}/${string}`,
+	): VertexAnthropicModelConfig | GoogleVertexModelConfig | null {
+		if (isVertexAnthropicModelId(id)) {
+			const googleCredentials = this.config.vertexServiceAccountJson?.trim() || undefined;
+			const serviceAccount = parseGoogleVertexServiceAccount(googleCredentials);
+			return {
+				kind: 'vertex-anthropic',
+				id,
+				project: this.resolveVertexProjectId(serviceAccount?.projectId),
+				location: this.resolveVertexLocation(),
+				...(googleCredentials ? { googleCredentials } : {}),
+			};
+		}
 
-		const googleCredentials = this.config.vertexServiceAccountJson?.trim() || undefined;
+		if (isGoogleVertexModelId(id)) {
+			const serviceAccount = parseGoogleVertexServiceAccount(this.config.vertexServiceAccountJson);
+			return {
+				kind: 'google-vertex',
+				id,
+				project: this.resolveVertexProjectId(serviceAccount?.projectId),
+				location: this.resolveVertexLocation(),
+				clientEmail: serviceAccount?.clientEmail ?? '',
+				privateKey: serviceAccount?.privateKey ?? '',
+			};
+		}
 
-		return {
-			kind: 'vertex-anthropic',
-			id,
-			project: this.resolveVertexProjectId(),
-			location: this.resolveVertexLocation(),
-			...(googleCredentials ? { googleCredentials } : {}),
-		};
+		return null;
 	}
 
 	/** Optional custom/* knobs from env override → known-model map → omit. */

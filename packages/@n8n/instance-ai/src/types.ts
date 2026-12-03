@@ -1106,10 +1106,15 @@ export interface InstanceAiNodeService {
 		polling?: boolean;
 		triggerPanel?: unknown;
 	} | null>;
-	/** List available resource/operation discriminators for a node. Null for flat nodes. */
+	/**
+	 * List the resource/operation discriminators of a node, or the operations of a node
+	 * without resources. Null for flat nodes and mode-split nodes.
+	 */
 	listDiscriminators?(
 		nodeType: string,
-	): Promise<{ resources: Array<{ name: string; operations: string[] }> } | null>;
+	): Promise<
+		{ resources: Array<{ name: string; operations: string[] }> } | { operations: string[] } | null
+	>;
 	/** Query real resources via a node's listSearch or loadOptions methods (e.g. list spreadsheets, models). */
 	exploreResources?(params: ExploreResourcesParams): Promise<ExploreResourcesResult>;
 	resolveParameterOptions?(
@@ -1160,6 +1165,8 @@ export interface SearchableNodeDescription {
 	displayName: string;
 	description: string;
 	version: number | number[];
+	/** Version a new node gets, when it is not the latest one. */
+	defaultVersion?: number;
 	inputs: string[] | string;
 	outputs: string[] | string;
 	codex?: { alias?: string[] };
@@ -1922,11 +1929,15 @@ export interface InstanceAiStoredFileReader {
 
 // ── Context bundle ───────────────────────────────────────────────────────────
 
-/** An artifact that a tool created or changed. Tools pass the name when they know it. */
+/**
+ * An artifact that a tool created, changed or read. Tools pass the name when they
+ * know it. `change` tells what the tool did to the artifact, and the host counts
+ * it as Assistant usage. Leave it out when the tool only read the artifact.
+ */
 export type InstanceAiChangedArtifact = Pick<
 	InstanceAiThreadArtifact,
 	'type' | 'id' | 'name' | 'projectId'
->;
+> & { change?: 'created' | 'modified' };
 
 /** The workflow engine setup of the instance. */
 export interface InstanceAiEngineSetup {
@@ -2330,8 +2341,14 @@ export type VertexAnthropicModelConfig = {
 	googleCredentials?: string;
 };
 
+/** Direct Google Vertex model (Gemini, Claude, Mistral, xAI, and Vertex MaaS). */
+export type GoogleVertexModelConfig = { kind: 'google-vertex' } & Omit<
+	Extract<NativeModelConfig, { id: `google-vertex/${string}` }>,
+	'sdk'
+>;
+
 /** Model identifier: plain string for built-in providers, object for OpenAI-compatible endpoints,
- *  Vertex Claude, or a pre-built LanguageModel instance (e.g. from @ai-sdk/anthropic with a custom baseURL).
+ *  Google Vertex models, or a pre-built LanguageModel instance (e.g. from @ai-sdk/anthropic with a custom baseURL).
  *
  *  Object configs carry a `kind` tag, so code never infers the variant from its fields.
  *  The LanguageModel variant exists for proxy routes that need a provider-native transport. */
@@ -2339,6 +2356,7 @@ export type ModelConfig =
 	| string
 	| EndpointModelConfig
 	| VertexAnthropicModelConfig
+	| GoogleVertexModelConfig
 	| NativeLanguageModelConfig;
 
 /** Configuration for routing requests through an AI service proxy (LangSmith tracing, Brave Search, etc.). */
