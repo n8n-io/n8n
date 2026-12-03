@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { reactive } from 'vue';
 
 import ProjectPolicyView from './ProjectPolicyView.vue';
-import { mockProjectPolicy } from '../__tests__/mocks';
+import { mockProjectPolicy, typeAccessSelectStub } from '../__tests__/mocks';
 import { findPopupItem, MENU_ITEM, popupLabels } from '../__tests__/popups';
 import { accessFilter, policyTableCells, rowCheckbox } from '../__tests__/table';
 import type {
@@ -986,13 +986,6 @@ describe('ProjectPolicyView', () => {
 	});
 
 	describe('type access dialog', () => {
-		// Element Plus selects do not open in jsdom, so the stub shows the value and picks the other one.
-		const typeAccessSelectStub = {
-			props: ['modelValue', 'label', 'loading', 'disabled'],
-			emits: ['update:modelValue'],
-			template:
-				'<button data-test-id="type-access-select" :data-value="modelValue" :disabled="disabled" @click="$emit(\'update:modelValue\', modelValue === \'deny\' ? \'allow\' : \'deny\')">{{ label }}</button>',
-		};
 		const renderWithDialog = createComponentRenderer(ProjectPolicyView, {
 			global: { stubs: { TypeAccessSelect: typeAccessSelectStub } },
 		});

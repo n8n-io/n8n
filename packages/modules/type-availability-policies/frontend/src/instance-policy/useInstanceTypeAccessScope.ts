@@ -18,5 +18,6 @@ export function useInstanceTypeAccessScope(): TypeAccessScope {
 				void instancePolicy.loadMissingUsage();
 			},
 		},
+		store,
 	);
 }

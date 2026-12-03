@@ -19,5 +19,6 @@ export function useProjectTypeAccessScope(): TypeAccessScope {
 				void store.loadMissingUsage(manageableKinds.value);
 			},
 		},
+		store,
 	);
 }

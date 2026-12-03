@@ -46,7 +46,7 @@ const { title, projectNote } = useTypeAccessDialogText(
 
 // A project cannot lift what the instance restricts, so its actions stay restricted too.
 const actionsNotice = computed(() =>
-	scope.setByOf?.('node', nodeType) === 'lockedByInstance'
+	projectName !== undefined && scope.isLocked('node', nodeType)
 		? i18n.baseText('typeAvailabilityPolicies.projectPolicy.nodeDialog.actions.lockedByInstance', {
 				interpolate: { name: nodeName.value },
 			})

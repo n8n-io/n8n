@@ -17,10 +17,11 @@ export function useInstanceTypeAccess(kind: RestrictedTypeKind) {
 	const instancePolicy = useInstancePolicyStore();
 	const { loadAccess, setAccessMany } = usePolicyAccess(instancePolicy, [kind]);
 
-	const { pending, isChecking, changeAccess, changeAccessMany } = useTypeAccessChanges(kind, {
+	const { pending } = instancePolicy.pendingAccess[kind];
+	const { isChecking, changeAccess, changeAccessMany } = useTypeAccessChanges(kind, {
 		usage: instancePolicy,
 		pending: instancePolicy.pendingAccess[kind],
-		rows: () => types.value,
+		rowOf: (name) => rowOf(name),
 		save: async (names, access) => await setAccessMany(kind, names, access),
 	});
 
@@ -51,14 +52,9 @@ export function useInstanceTypeAccess(kind: RestrictedTypeKind) {
 		void loadAccess();
 	});
 
-	const isCurrent = () => instancePolicy.isCurrent(kind);
-	const isPicked = (name: string) => pending.has(name);
-
 	return {
 		types,
 		rowOf,
-		isCurrent,
-		isPicked,
 		loading,
 		changeAccess,
 		changeAccessMany,

@@ -21,10 +21,11 @@ export function useProjectTypeAccess(kind: RestrictedTypeKind) {
 	const store = useProjectPolicyStore();
 	const { loadAccess, setAccessMany } = usePolicyAccess(store, [kind]);
 
-	const { pending, isChecking, changeAccess, changeAccessMany } = useTypeAccessChanges(kind, {
+	const { pending } = store.pendingAccess[kind];
+	const { isChecking, changeAccess, changeAccessMany } = useTypeAccessChanges(kind, {
 		usage: store,
 		pending: store.pendingAccess[kind],
-		rows: () => types.value,
+		rowOf: (name) => rowOf(name),
 		actions: PROJECT_ACTIONS,
 		// Allowed removes the rule of the project: an `allow` rule would show the type as set by
 		// the project.
@@ -58,14 +59,9 @@ export function useProjectTypeAccess(kind: RestrictedTypeKind) {
 		void loadAccess();
 	});
 
-	const isCurrent = () => store.isCurrent(kind);
-	const isPicked = (name: string) => pending.has(name);
-
 	return {
 		types,
 		rowOf,
-		isCurrent,
-		isPicked,
 		loading,
 		changeAccess,
 		changeAccessMany,

@@ -501,12 +501,8 @@ const accessMenuItems = computed<Record<PolicyAction, Array<DropdownMenuItemProp
 	() => ({ allow: menuItems('allow'), deny: menuItems('deny'), delegate: menuItems('delegate') }),
 );
 
-function openType(name: string) {
-	emit('open', name);
-}
-
 function onRowClick(_event: MouseEvent, { item }: { item: TypeAccessTableRow }) {
-	openType(item.name);
+	emit('open', item.name);
 }
 
 async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
@@ -638,7 +634,7 @@ async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
 					:class="$style.name"
 					:data-test-id="`instance-policy-open-${item.name}`"
 					:data-type-name="item.name"
-					@click.stop="openType(item.name)"
+					@click.stop="emit('open', item.name)"
 				>
 					<N8nNodeIcon v-bind="item.icon" :size="20" :class="$style.nameIcon" />
 					<span :class="$style.nameLabel">
