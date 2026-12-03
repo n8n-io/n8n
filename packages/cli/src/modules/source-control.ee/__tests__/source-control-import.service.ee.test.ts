@@ -4879,7 +4879,7 @@ describe('SourceControlImportService', () => {
 				expect(result).toEqual([]);
 			});
 
-			it('should filter out null values from invalid JSON', async () => {
+			it('keeps an unreadable data table file so a pull does not treat it as deleted', async () => {
 				// Arrange
 				const mockDataTable = {
 					id: 'dt1',
@@ -4902,7 +4902,13 @@ describe('SourceControlImportService', () => {
 				const result = await service.getRemoteDataTablesFromFiles(globalAdminContext);
 
 				// Assert
-				expect(result).toEqual([mockDataTable]);
+				expect(result).toEqual([
+					mockDataTable,
+					expect.objectContaining({ id: 'invalid', unreadable: true }),
+				]);
+				expect(mockLogger.warn).toHaveBeenCalledWith(
+					expect.stringContaining('datatables/invalid.json'),
+				);
 			});
 
 			it('should return only data tables from authorized projects', async () => {

@@ -2668,6 +2668,49 @@ describe('getStatus', () => {
 				});
 			});
 
+			it('does not delete a data table whose file cannot be parsed, and still deletes one that is gone', async () => {
+				const user = globalAdminUserWithId;
+				const kept = {
+					id: 'dt-kept',
+					name: 'dt-kept',
+					columns: [],
+					createdAt: '',
+					updatedAt: '',
+					ownedBy: null,
+					unreadable: true,
+				};
+				const removed = {
+					id: 'dt-removed',
+					name: 'Removed',
+					ownedBy: { type: 'team' as const, projectId: 'projB', projectName: 'ProjectB' },
+					filename: 'dt-removed.json',
+					columns: [],
+					createdAt: '2024-01-01T00:00:00.000Z',
+					updatedAt: '2024-01-01T00:00:00.000Z',
+				};
+
+				sourceControlImportService.getRemoteDataTablesFromFiles.mockResolvedValue([kept]);
+				sourceControlImportService.getLocalDataTablesFromDb.mockResolvedValue([
+					{
+						...kept,
+						filename: 'dt-kept.json',
+						name: 'Kept',
+					},
+					removed,
+				]);
+
+				const result = await sourceControlStatusService.getStatus(user, {
+					direction: 'pull',
+					verbose: false,
+					preferLocalVersion: false,
+				});
+
+				if (!Array.isArray(result)) expect.fail('Expected result to be an array.');
+				expect(result.filter((file) => file.type === 'datatable')).toEqual([
+					expect.objectContaining({ id: 'dt-removed', status: 'deleted' }),
+				]);
+			});
+
 			it('should mark remote-only data table as deleted during push', async () => {
 				// ARRANGE
 				const user = globalAdminUserWithId;

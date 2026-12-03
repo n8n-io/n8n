@@ -681,12 +681,17 @@ export class SourceControlStatusService {
 		const dataTablesLocal =
 			(await this.sourceControlImportService.getLocalDataTablesFromDb(context)) ?? [];
 
+		// Files that failed to parse are still present. They must not be offered as
+		// created or deleted: pull deletes every table this comparison calls missing,
+		// which drops the table and its rows.
+		const readableDataTablesRemote = dataTablesRemote.filter((dt) => dt.unreadable !== true);
+
 		const localById = new Map(dataTablesLocal.map((dt) => [dt.id, dt]));
 		const remoteById = new Map(dataTablesRemote.map((dt) => [dt.id, dt]));
 		// Same-named tables may exist in several projects, so group by name and
 		// pick the candidate per project below.
 		const remotesByName = new Map<string, ExportableDataTable[]>();
-		for (const dt of dataTablesRemote) {
+		for (const dt of readableDataTablesRemote) {
 			const sameName = remotesByName.get(dt.name);
 			if (sameName) {
 				sameName.push(dt);
@@ -725,7 +730,7 @@ export class SourceControlStatusService {
 			[...nameCollisionByLocalId.values()].map((remote) => remote.id),
 		);
 
-		for (const remote of dataTablesRemote) {
+		for (const remote of readableDataTablesRemote) {
 			if (!localById.has(remote.id)) {
 				// On pull, an id claimed by a name collision is covered by that
 				// collision's single "modified" entry.
@@ -752,6 +757,11 @@ export class SourceControlStatusService {
 
 		for (const local of dataTablesLocal) {
 			const remote = remoteById.get(local.id);
+
+			// The file is in git but could not be parsed. Leave the local table in place.
+			if (remote?.unreadable === true) {
+				continue;
+			}
 
 			if (!remote) {
 				const nameCollision = nameCollisionByLocalId.get(local.id);

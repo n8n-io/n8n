@@ -29,6 +29,12 @@ export interface ExportableDataTable {
 	 * Ownership is mirrored at target instance based on project sync.
 	 */
 	ownedBy: DataTableResourceOwner | null;
+
+	/**
+	 * The git file exists but is not valid JSON. Status keeps the id so a pull
+	 * does not treat the table as missing and delete it.
+	 */
+	unreadable?: boolean;
 }
 
 export type StatusExportableDataTable = Omit<ExportableDataTable, 'ownedBy'> & {

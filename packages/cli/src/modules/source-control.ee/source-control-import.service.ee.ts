@@ -160,6 +160,20 @@ const credentialImportPolicyContext = (
 	transport: 'source-control',
 });
 
+/** A data table file that is in git but is not valid JSON. The id is the filename. */
+function unreadableDataTable(file: string): ExportableDataTable {
+	const id = path.basename(file, '.json');
+	return {
+		id,
+		name: id,
+		columns: [],
+		createdAt: '',
+		updatedAt: '',
+		ownedBy: null,
+		unreadable: true,
+	};
+}
+
 /**
  * How long a pull waits for one workflow's unpublish to settle before it gives
  * up on deleting it. The outbox consumer normally drains within a second.
@@ -567,17 +581,25 @@ export class SourceControlImportService {
 				const fileContent = await fsReadFile(file, { encoding: 'utf8' });
 				try {
 					return jsonParse<ExportableDataTable>(fileContent);
-				} catch (error) {
+				} catch {
+					// Do not log the parser error: its message can include fragments of the file.
+					// Keep the id from the filename. Dropping the file makes status treat the
+					// table as deleted, and pull then drops the local table and its rows.
 					this.logger.warn(`Failed to parse data table from file ${file}: invalid JSON format`);
-					return undefined;
+					return unreadableDataTable(file);
 				}
 			},
 		);
 
 		return remoteTables.filter((table): table is ExportableDataTable => {
-			// Filter out null/undefined values from failed parses
 			if (!table) {
 				return false;
+			}
+
+			// An unreadable file has no owner to authorize. Keep it so a pull does
+			// not delete the local table.
+			if (table.unreadable === true) {
+				return true;
 			}
 
 			// Unless data is corrupted, there should always be an owner.
