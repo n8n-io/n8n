@@ -641,7 +641,7 @@ it('reads a merged review from the target branch after the host deleted its head
 	]);
 }, 60_000);
 
-it('lists the resources of a project that moved to its own Promote environment as deleted', async () => {
+it('lists a project that moved to its own Promote environment as deleted, and records only the exported projects in the run', async () => {
 	const orders = await createTeamProject('Orders', owner);
 	const order = await createWorkflow({ name: 'Process order', nodes: [], connections: {} }, orders);
 	const baseline = await promote('Baseline');
@@ -668,6 +668,8 @@ it('lists the resources of a project that moved to its own Promote environment a
 		[`project:${orders.id}`, 'deleted'],
 		[`workflow:${order.id}`, 'deleted'],
 	]);
+	const [run] = await Container.get(PromotionRunRepository).findByReviewIds([review.reviewId]);
+	expect(run.details).toMatchObject({ contents: { projectIds: [] } });
 }, 60_000);
 
 const writeUnreadableManifest = async (folder: string) => {

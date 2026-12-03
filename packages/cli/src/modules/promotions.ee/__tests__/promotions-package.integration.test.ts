@@ -5476,20 +5476,17 @@ describe('Promote with projects that have their own Promote environment', () => 
 			vi.unstubAllEnvs();
 		});
 		await Container.get(PromotionSettingsService).update(owner, { projectEnvironments: true });
-		const { project: fresh } = await setupProjectWithWorkflows('Fresh', []);
 		const ownEnvironment = await createProjectEnvironment({
 			providerId: environments.promote.providerId,
 			remoteUrl: remote.bareDir,
 			direction: 'promote',
 		});
 		const headBeforeDetach = await head(remote.bareDir);
-		for (const projectId of [orders.id, fresh.id]) {
-			await Container.get(PromotionEnvironmentsService).addProject({
-				user: owner,
-				environmentId: ownEnvironment.id,
-				projectId,
-			});
-		}
+		await Container.get(PromotionEnvironmentsService).addProject({
+			user: owner,
+			environmentId: ownEnvironment.id,
+			projectId: orders.id,
+		});
 		expect(await head(remote.bareDir)).toBe(headBeforeDetach);
 
 		await service.promote(environments.promote.id, owner, {});
