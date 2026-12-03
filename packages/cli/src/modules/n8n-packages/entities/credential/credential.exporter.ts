@@ -9,7 +9,6 @@ import isEqual from 'lodash/isEqual';
 import { CredentialsFinderService } from '@n8n/backend-services';
 
 import { CredentialTypes } from '@/credential-types';
-import { CredentialDescriptionsService } from '@/credentials/credential-descriptions.service';
 
 import {
 	findDisplayControllers,
@@ -43,6 +42,11 @@ export interface CredentialExportRequest {
 	 * manifest entry but no requirement row. An id that a requirement already covers is skipped.
 	 */
 	additionalCredentialIds?: string[];
+	/**
+	 * Writes a required credential only when a project of `projectTargetsById` owns it. Another
+	 * required credential keeps its requirement row and gets no file.
+	 */
+	omitCredentialsOutsideExportedProjects?: boolean;
 }
 
 export interface CredentialExportResult {
@@ -56,13 +60,11 @@ export class CredentialExporter {
 		private readonly credentialsFinder: CredentialsFinderService,
 		private readonly credentialSerializer: CredentialSerializer,
 		private readonly credentialTypes: CredentialTypes,
-		private readonly credentialDescriptions: CredentialDescriptionsService,
 	) {}
 
 	async export(request: CredentialExportRequest): Promise<CredentialExportResult> {
 		const entries: ManifestEntry[] = [];
 		const requirements: PackageCredentialRequirement[] = [];
-		const includeDescription = await this.credentialDescriptions.isEnabled();
 
 		for (const [credentialId, { fallback, usedBy }] of this.groupByCredentialId(
 			request.requirements,
@@ -80,8 +82,8 @@ export class CredentialExporter {
 				type: fallback.credentialType,
 			};
 
-			if (credential) {
-				entries.push(await this.writeCredential(credential, request, includeDescription));
+			if (credential && this.isWritten(credential, request)) {
+				entries.push(await this.writeCredential(credential, request));
 			}
 
 			requirements.push({
@@ -105,7 +107,7 @@ export class CredentialExporter {
 			if (!credential) {
 				throw new ForbiddenError(`You cannot read the credential "${credentialId}"`);
 			}
-			entries.push(await this.writeCredential(credential, request, includeDescription));
+			entries.push(await this.writeCredential(credential, request));
 		}
 
 		return { entries, requirements };
@@ -114,7 +116,6 @@ export class CredentialExporter {
 	private async writeCredential(
 		credential: CredentialsEntity,
 		request: CredentialExportRequest,
-		includeDescription: boolean,
 	): Promise<ManifestEntry> {
 		let decryptedData: ICredentialDataDecryptedObject | undefined;
 		const expressionData = await selectCredentialDataForExport(
@@ -140,7 +141,6 @@ export class CredentialExporter {
 			{ id: credential.id, name: credential.name },
 			this.credentialSerializer.serialize(credential, {
 				data,
-				includeDescription,
 				...(data !== undefined ? { dataIsComplete: isEqual(data, decryptedData) } : {}),
 			}),
 		);
@@ -168,6 +168,13 @@ export class CredentialExporter {
 			exported[name] = value;
 		}
 		return exported;
+	}
+
+	/** A promotion carries a credential only inside the project that owns it. */
+	private isWritten(credential: CredentialsEntity, request: CredentialExportRequest): boolean {
+		if (!request.omitCredentialsOutsideExportedProjects) return true;
+		const ownerProjectId = this.ownerProjectId(credential);
+		return ownerProjectId !== undefined && !!request.projectTargetsById?.has(ownerProjectId);
 	}
 
 	/** A credential has no owner column: its owner is the project on the `credential:owner` sharing. */

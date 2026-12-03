@@ -11,6 +11,7 @@ import type {
 	ProjectScopeService,
 	Publisher,
 	TelemetryProxy,
+	UrlService,
 } from '@n8n/backend-services';
 import type { AgentMessageSteeringService } from '../agent-message-steering.service';
 import type { Mocked } from 'vitest';
@@ -63,6 +64,7 @@ import type { AgentKnowledgeService } from '../agent-knowledge.service';
 import { AgentPublishService } from '../agent-publish.service';
 import type { AgentSetupCompletionService } from '../agent-setup-completion.service';
 import type { AgentRunTracingService } from '../agent-run-tracing.service';
+import type { AgentGoalBasedFlagGate } from '../agent-goal-based-flag-gate';
 import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { AgentTurnExecutionService } from '../agent-turn-execution.service';
 import type { AgentToolApprovalService } from '../agent-tool-approval.service';
@@ -270,6 +272,11 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 		});
 
 		const skillRefs = createAgentSkillRefsService();
+		const goalBasedFlags = mock<AgentGoalBasedFlagGate>();
+		goalBasedFlags.resolveFlags.mockResolvedValue({
+			planToolsEnabled: false,
+			backgroundTasksEnabled: false,
+		});
 		runtimeCacheService = new AgentRuntimeCacheService(
 			logger,
 			agentRepository,
@@ -278,6 +285,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			credentialsService,
 			agentSandboxRuntimeService,
 			skillRefs,
+			goalBasedFlags,
 		);
 		Container.set(AgentRuntimeCacheService, runtimeCacheService);
 		const modificationTelemetry = mock<AgentModificationTelemetryService>();
@@ -363,6 +371,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			mock<N8nChatFlagService>(),
 			mock<AgentDefinitionService>(),
 			transactionRunner,
+			mock<UrlService>(),
 		);
 		agentValidationService = new AgentValidationService(
 			agentRepository,
@@ -425,7 +434,6 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			mock<N8nChatFlagService>(),
 			mock<AgentDefinitionService>(),
 			mock(),
-			mock<GlobalConfig>({ tags: { disabled: false } }),
 			mock<TagService>(),
 			mock<FolderService>(),
 			mock(),

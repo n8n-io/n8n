@@ -220,6 +220,7 @@ const workflowListEventBus = createEventBus<WorkflowListEventMap>();
 type BreadcrumbAction = UserAction<IUser> & {
 	children?: BreadcrumbAction[];
 	tooltip?: string;
+	suppressCloseAutoFocus?: boolean;
 };
 
 type McpAccessScope = {
@@ -251,7 +252,7 @@ const showCardsBadge = ref(false);
  * 'onlyAvailableOn' is used to specify where the action should be available, if not specified it will be available on both
  */
 const folderActions = computed<
-	Array<UserAction<IUser> & { onlyAvailableOn?: 'mainBreadcrumbs' | 'card' }>
+	Array<BreadcrumbAction & { onlyAvailableOn?: 'mainBreadcrumbs' | 'card' }>
 >(() => [
 	{
 		label: i18n.baseText('generic.open'),
@@ -282,6 +283,8 @@ const folderActions = computed<
 		label: i18n.baseText('generic.rename'),
 		value: FOLDER_LIST_ITEM_ACTIONS.RENAME,
 		disabled: readOnlyEnv.value || !hasPermissionToUpdateFolders.value,
+		// Focus moves to the name input; returning it to the trigger blurs and ends the edit.
+		suppressCloseAutoFocus: true,
 	},
 	{
 		label: i18n.baseText('folders.actions.moveToFolder'),
@@ -302,11 +305,10 @@ const folderCardActions = computed(
 		),
 );
 
-const mainBreadcrumbsActions = computed(
-	(): Array<UserAction<IUser>> =>
-		folderActions.value.filter(
-			(action) => !action.onlyAvailableOn || action.onlyAvailableOn === 'mainBreadcrumbs',
-		),
+const mainBreadcrumbsActions = computed((): BreadcrumbAction[] =>
+	folderActions.value.filter(
+		(action) => !action.onlyAvailableOn || action.onlyAvailableOn === 'mainBreadcrumbs',
+	),
 );
 
 const isShareable = computed(
@@ -2221,11 +2223,7 @@ const onCreateWorkflowClick = () => {
 
 const renameInput = useTemplateRef('renameInput');
 function onNameToggle() {
-	setTimeout(() => {
-		if (renameInput.value?.forceFocus) {
-			renameInput.value.forceFocus();
-		}
-	}, 0);
+	renameInput.value?.forceFocus();
 }
 
 const onNameSubmit = async (name: string) => {
@@ -2513,7 +2511,6 @@ const onNameSubmit = async (name: string) => {
 					:data-resourcename="(data as WorkflowResource).name"
 					:show-ownership-badge="showCardsBadge"
 					:are-folders-enabled="settingsStore.isFoldersFeatureEnabled"
-					:are-tags-enabled="settingsStore.areTagsEnabled"
 					:is-mcp-enabled="mcpEnabled"
 					:is-mcp-module-active="mcpModuleActive"
 					:can-manage-instance-mcp="canManageInstanceMcp"
@@ -2552,7 +2549,7 @@ const onNameSubmit = async (name: string) => {
 			</div>
 		</template>
 		<template #filters="{ setKeyValue }">
-			<div v-if="settingsStore.areTagsEnabled" class="mb-s">
+			<div class="mb-s">
 				<N8nInputLabel
 					:label="i18n.baseText('workflows.filters.tags')"
 					:bold="false"

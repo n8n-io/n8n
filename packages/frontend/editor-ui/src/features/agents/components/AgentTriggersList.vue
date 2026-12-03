@@ -1,8 +1,14 @@
 <script setup lang="ts">
-import type { AgentConfigValidationIssue, AgentJsonTaskConfig } from '@n8n/api-types';
+import {
+	N8N_CHAT_INTEGRATION_TYPE,
+	type AgentConfigValidationIssue,
+	type AgentJsonTaskConfig,
+} from '@n8n/api-types';
 import { N8nButton, N8nIcon, N8nSwitch2, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
+import { computed } from 'vue';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import AgentSuggestedIcons, { type AgentSuggestedIconItem } from './AgentSuggestedIcons.vue';
 import { useAgentTasks, type AgentTaskRow } from '../composables/useAgentTasks';
 import { describeSchedule, summarizeSchedule } from '../utils/scheduleBuilder';
 import type { AgentTriggerChannelItem } from './AgentTriggersList.types';
@@ -12,6 +18,7 @@ const props = withDefaults(
 		channels: AgentTriggerChannelItem[];
 		projectId: string;
 		agentId: string;
+		agentName?: string;
 		disabled?: boolean;
 		removingChannel?: boolean;
 		taskRefs?: AgentJsonTaskConfig[];
@@ -37,6 +44,7 @@ const props = withDefaults(
 const emit = defineEmits<{
 	'open-channel': [payload: { type: string; connected: boolean }];
 	'add-channel': [];
+	'toggle-channel': [payload: { type: string; enabled: boolean }];
 	'toggle-task': [payload: { id: string; enabled: boolean }];
 	'tasks-changed': [];
 	'preview-task': [instructions: string];
@@ -68,11 +76,43 @@ const { taskRows, taskErrorMessage, removingTaskId, toggleTask, reloadTasks } = 
  * credential name says which account the channel uses.
  */
 function channelTitle(channel: AgentTriggerChannelItem) {
-	return channel.mentionLabel ?? channel.credentialName ?? channel.label;
+	if (isN8nChat(channel)) {
+		const agentName = props.agentName?.trim();
+		return agentName
+			? i18n.baseText('agents.builder.triggers.channel.newChatWith', {
+					interpolate: { agent: agentName },
+				})
+			: i18n.baseText('agents.builder.triggers.channel.newChatThread');
+	}
+	return (
+		channel.mentionLabel ??
+		channel.credentialName ??
+		i18n.baseText('agents.builder.triggers.channel.newSession')
+	);
 }
 
+function isN8nChat(channel: AgentTriggerChannelItem) {
+	return channel.type === N8N_CHAT_INTEGRATION_TYPE;
+}
+
+/**
+ * Placeholder hints of the most used channels, until usage data replaces them.
+ */
+const suggestedChannels = computed<AgentSuggestedIconItem[]>(() => [
+	{ label: i18n.baseText('agents.builder.triggers.suggestions.slack'), icon: 'slack' },
+	{ label: i18n.baseText('agents.builder.triggers.suggestions.telegram'), icon: 'telegram' },
+	{ label: i18n.baseText('agents.builder.triggers.suggestions.discord'), icon: 'discord' },
+]);
+
+/**
+ * The channel list is empty when no channel besides n8n Chat is configured,
+ * so the hints name the channels users connect most often.
+ */
+const showChannelSuggestions = computed(() =>
+	props.channels.every((channel) => isN8nChat(channel)),
+);
+
 function channelSource(channel: AgentTriggerChannelItem) {
-	if (!channel.mentionLabel && !channel.credentialName) return undefined;
 	return i18n.baseText('agents.builder.triggers.channel.source', {
 		interpolate: { channel: channel.label },
 	});
@@ -108,19 +148,7 @@ defineExpose({ reloadTasks });
 <template>
 	<div :class="$style.container">
 		<ul :class="$style.list" data-testid="agent-triggers-list">
-			<li :class="$style.item" data-testid="agent-triggers-preview">
-				<N8nIcon icon="flask-conical" :size="16" :class="$style.icon" />
-				<span :class="$style.text">
-					<N8nText :class="$style.title" size="medium" bold color="text-dark">
-						{{ i18n.baseText('agents.builder.triggers.preview.label') }}
-					</N8nText>
-					<N8nText :class="$style.source" size="medium" bold color="text-light">
-						{{ i18n.baseText('agents.builder.triggers.preview.source') }}
-					</N8nText>
-				</span>
-			</li>
-
-			<li v-for="channel in props.channels" :key="channel.type">
+			<li v-for="channel in props.channels" :key="channel.type" :class="$style.row">
 				<button
 					type="button"
 					:class="[
@@ -172,6 +200,21 @@ defineExpose({ reloadTasks });
 						</template>
 					</N8nTooltip>
 				</button>
+				<div v-if="isN8nChat(channel)" :class="$style.actions">
+					<N8nSwitch2
+						:model-value="channel.connected"
+						:disabled="props.disabled || props.removingChannel"
+						:aria-label="
+							i18n.baseText(
+								channel.connected
+									? 'agents.channels.n8nChat.makeUnavailable'
+									: 'agents.channels.n8nChat.makeAvailable',
+							)
+						"
+						data-testid="agent-triggers-channel-toggle"
+						@update:model-value="emit('toggle-channel', { type: channel.type, enabled: $event })"
+					/>
+				</div>
 			</li>
 
 			<li v-for="task in taskRows" :key="task.id" :class="$style.row">
@@ -224,19 +267,26 @@ defineExpose({ reloadTasks });
 			</li>
 		</ul>
 
-		<N8nButton
-			:class="$style.addButton"
-			variant="ghost"
-			size="medium"
-			:disabled="props.disabled"
-			data-testid="agent-triggers-add-trigger"
-			@click="emit('add-channel')"
-		>
-			<template #icon>
-				<N8nIcon icon="plus" :size="16" />
-			</template>
-			{{ i18n.baseText('agents.builder.triggers.add') }}
-		</N8nButton>
+		<div :class="$style.addRow">
+			<N8nButton
+				:class="$style.addButton"
+				variant="ghost"
+				size="medium"
+				:disabled="props.disabled"
+				data-testid="agent-triggers-add-trigger"
+				@click="emit('add-channel')"
+			>
+				<template #icon>
+					<N8nIcon icon="plus" :size="16" />
+				</template>
+				{{ i18n.baseText('agents.builder.triggers.add') }}
+			</N8nButton>
+			<AgentSuggestedIcons
+				v-if="showChannelSuggestions"
+				:items="suggestedChannels"
+				test-id="agent-triggers-suggested-channels"
+			/>
+		</div>
 	</div>
 </template>
 
@@ -307,9 +357,15 @@ defineExpose({ reloadTasks });
 }
 
 /** Matches the labelled add button of AgentChipRow */
+.addRow {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--3xs);
+	margin-left: calc(-1 * var(--spacing--xs));
+}
+
 .addButton {
 	--button--color: var(--text-color--subtler);
-	margin-left: calc(-1 * var(--spacing--xs));
 
 	&:hover {
 		--button--color: var(--text-color);

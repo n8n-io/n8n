@@ -53,6 +53,7 @@ import AgentChipButton from './AgentChipButton.vue';
 import AgentChipRow from './AgentChipRow.vue';
 import AgentItemContextMenu from './AgentItemContextMenu.vue';
 import AgentSkillsSection from './AgentSkillsSection.vue';
+import AgentSuggestedIcons, { type AgentSuggestedIconItem } from './AgentSuggestedIcons.vue';
 import AgentWebSearchSection from './AgentWebSearchSection.vue';
 
 export type AgentCapabilitySection = 'tools' | 'tasks' | 'skills' | 'subAgents';
@@ -415,6 +416,23 @@ const toolRows = computed<ToolRow[]>(() =>
 	),
 );
 
+/**
+ * Hints of the most used tool groups.
+ */
+const SUGGESTED_TOOL_NODE_TYPES = [
+	'n8n-nodes-base.gmail',
+	'n8n-nodes-base.googleSheets',
+	'n8n-nodes-base.notion',
+	'n8n-nodes-base.googleCalendar',
+] as const;
+
+const suggestedTools = computed<AgentSuggestedIconItem[]>(() =>
+	SUGGESTED_TOOL_NODE_TYPES.flatMap((name) => {
+		const nodeType = nodeTypesStore.getNodeType(name);
+		return nodeType ? [{ label: nodeType.displayName, nodeType }] : [];
+	}),
+);
+
 const workflowRows = computed<SingleToolRow[]>(() =>
 	buildCapabilityToolRows(
 		capabilityTools.value.filter(
@@ -662,6 +680,13 @@ function openExistingSubAgentModal(subAgent: {
 					:disabled="props.disabled"
 					@add="emit('add-tool', 'tools')"
 				>
+					<template v-if="toolRows.length === 0 && suggestedTools.length > 0" #suggestions>
+						<span :class="$style.suggestionsDivider" aria-hidden="true" />
+						<AgentSuggestedIcons
+							:items="suggestedTools"
+							test-id="agent-capabilities-suggested-tools"
+						/>
+					</template>
 					<div v-for="tool in toolRows" :key="`tool-${tool.index}`" :class="$style.chipGroup">
 						<N8nDropdownMenu
 							v-if="tool.isGrouped"
@@ -1022,5 +1047,13 @@ function openExistingSubAgentModal(subAgent: {
 	height: 1px;
 	background-color: var(--border-color--subtle);
 	margin-inline: calc(var(--spacing--sm) * -1);
+}
+
+.suggestionsDivider {
+	flex-shrink: 0;
+	align-self: center;
+	width: 1px;
+	height: var(--spacing--md);
+	background-color: var(--border-color--subtle);
 }
 </style>

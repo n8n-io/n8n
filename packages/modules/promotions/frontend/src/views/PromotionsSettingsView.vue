@@ -29,12 +29,13 @@ import { ResponseError } from '@n8n/rest-api-client';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { nextTick, onMounted, reactive, ref, type ComponentPublicInstance } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref, type ComponentPublicInstance } from 'vue';
 import { I18nT } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import PromotionEnvironmentCard from '../components/PromotionEnvironmentCard.vue';
+import PromotionProjectEnvironmentsRow from '../components/PromotionProjectEnvironmentsRow.vue';
 import PromotionSettingsRows from '../components/PromotionSettingsRows.vue';
 import { useInstanceProtection } from '../composables/useInstanceProtection';
 import { usePromotionCheckout } from '../composables/usePromotionCheckout';
@@ -60,9 +61,15 @@ const message = useMessage();
 const router = useRouter();
 const rootStore = useRootStore();
 const settingsStore = useSettingsStore();
+const rbacStore = useRBACStore();
 const showProjectAccess =
 	PROJECT_ACCESS_SETTINGS_ON_ENVIRONMENTS_PAGE.length > 0 &&
-	useRBACStore().hasScope('securitySettings:manage');
+	rbacStore.hasScope('promotions:manageEnvironments');
+const showProjectEnvironments = computed(
+	() =>
+		settingsStore.moduleSettings.promotions?.projectEnvironmentsAvailable === true &&
+		rbacStore.hasScope('promotions:manageEnvironments'),
+);
 const documentTitle = useDocumentTitle({ releaseChannel: settingsStore.settings.releaseChannel });
 const { next: nextLoad } = useLatestFetch();
 const { connectErrors, canConnect, connect } = usePromotionCheckout();
@@ -282,6 +289,7 @@ async function remove(environment: PromotionEnvironment) {
 						/>
 					</template>
 				</N8nSettingsRow>
+				<PromotionProjectEnvironmentsRow v-if="showProjectEnvironments" />
 			</N8nSettingsRowGroup>
 		</N8nSettingsSection>
 		<N8nSettingsSection

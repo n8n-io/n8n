@@ -76,7 +76,7 @@ import {
 } from './instanceAi.reducer';
 import { createArtifactPreviewMemory } from './artifactPreviewMemory';
 import { toArtifactTurns } from './agentTreeArtifactTurns';
-import { getLatestBuildResult } from './canvasPreview.utils';
+import { useBuiltWorkflowViewedTelemetry } from './useBuiltWorkflowViewedTelemetry';
 import { useResourceRegistry } from './useResourceRegistry';
 import {
 	buildThreadArtifactsContext,
@@ -741,34 +741,11 @@ export function createThreadRuntime(
 		return undefined;
 	});
 
-	// --- Telemetry: 'User viewed new builder workflow' ---
-	// FE counterpart of the backend 'Builder created workflow' event, which carries
-	// no session id and so can't filter PostHog session recordings — this FE-sent
-	// event does. It fires the moment the builder produces a workflow, i.e. when the
-	// canvas preview opens: `latestBuildResult.toolCallId` changes only on a live
-	// build, so re-hydrating past messages or rebuilding the same workflow won't
-	// re-fire. Emitted once per workflow id for this runtime.
-	const latestBuildResult = computed(() => getLatestBuildResult(artifactTurns.value) ?? null);
-	const reportedBuiltWorkflowIds = new Set<string>();
-
-	watch(
-		() => latestBuildResult.value?.toolCallId,
-		(toolCallId) => {
-			// `flush: 'sync'` mirrors useCanvasPreview: hydration assigns messages and
-			// flips hydrationStatus to 'ready' within the same tick, so only a
-			// synchronous callback still sees the hydrating flag and skips past builds.
-			if (!toolCallId || isHydratingThread.value) return;
-			const workflowId = latestBuildResult.value?.workflowId;
-			if (!workflowId || reportedBuiltWorkflowIds.has(workflowId)) return;
-			reportedBuiltWorkflowIds.add(workflowId);
-			telemetry.track('User viewed new builder workflow', {
-				thread_id: threadId,
-				instance_id: rootStore.instanceId,
-				workflow_id: workflowId,
-			});
-		},
-		{ flush: 'sync' },
-	);
+	useBuiltWorkflowViewedTelemetry({
+		threadId,
+		artifactTurns: () => artifactTurns.value,
+		isHydratingThread: () => isHydratingThread.value,
+	});
 
 	function responseKindForEvent(event: InstanceAiEvent): ResponseKind | null | undefined {
 		if (event.type === 'confirmation-request') {

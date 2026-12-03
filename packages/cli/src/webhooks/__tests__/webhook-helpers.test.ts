@@ -3082,10 +3082,10 @@ describe('executeWebhook manual chat history', () => {
 				mock(),
 			);
 			vi.spyOn(runner, 'establishContextForPersistence').mockResolvedValueOnce(undefined);
-			vi.spyOn(runner, 'prepareNewExecution').mockResolvedValueOnce(undefined);
+			vi.spyOn(runner, 'prepareNewExecution').mockResolvedValueOnce({ admission: mock() });
 			workflowRunner.run.mockImplementationOnce(runner.run.bind(runner));
 
-			activeExecutions.add.mockResolvedValueOnce(EXECUTION_ID);
+			activeExecutions.addNewRun.mockResolvedValueOnce(EXECUTION_ID);
 			activeExecutions.finalizeExecution.mockImplementationOnce((_, run) =>
 				postExecute.resolve(run),
 			);

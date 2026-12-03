@@ -16,6 +16,7 @@ import {
 	WorkflowPublishHistoryRepository,
 	WorkflowRepository,
 } from '@n8n/db';
+import type { PolicyCleared } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { ExecutionLifecycleHooks, ExternalSecretsProxy, WorkflowExecute } from 'n8n-core';
 import type {
@@ -169,6 +170,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 	const credentialsPermissionChecker = mockInstance(CredentialsPermissionChecker);
 	mockInstance(SubworkflowPolicyChecker);
 	const workflowPreExecute = mockInstance(WorkflowPreExecute);
+	const admission = mock<PolicyCleared<'executionAdmission'>>();
 	mockInstance(WorkflowStatisticsService);
 	mockInstance(WorkflowPublishHistoryRepository);
 	mockInstance(DataTableProxyService);
@@ -192,6 +194,9 @@ describe('WorkflowExecuteAdditionalData', () => {
 	afterEach(() => {
 		// Keep the default (flag off) for every test; flag-on tests opt in.
 		workflowsConfig.useWorkflowPublicationService = false;
+	});
+	beforeEach(() => {
+		workflowPreExecute.run.mockResolvedValue({ admission });
 	});
 
 	const urlService = mockInstance(UrlService);
@@ -241,13 +246,23 @@ describe('WorkflowExecuteAdditionalData', () => {
 					staticData: {},
 				}),
 			);
-			activeExecutions.add.mockResolvedValue(EXECUTION_ID);
+			activeExecutions.addNewRun.mockResolvedValue(EXECUTION_ID);
 			credentialsPermissionChecker.check.mockResolvedValue({ personalCredentialsCount: 0 });
-			workflowPreExecute.run.mockResolvedValue(undefined);
+			workflowPreExecute.run.mockResolvedValue({ admission });
 			processRunExecutionData.mockReturnValue(getCancelablePromise(runWithData));
 			ownershipService.getWorkflowProjectCached.mockResolvedValue(
 				mock<Project>({ id: 'project-id-1', name: 'Mock Project' }),
 			);
+		});
+
+		it('creates the row with the admission token from preExecute', async () => {
+			await executeWorkflow(
+				mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
+				mock<IWorkflowExecuteAdditionalData>(),
+				mockExecuteOptions({ loadedWorkflowData: undefined, doNotWaitToFinish: true }),
+			);
+
+			expect(activeExecutions.addNewRun).toHaveBeenCalledWith(expect.anything(), admission);
 		});
 
 		it('does not persist when preExecute blocks the run', async () => {
@@ -261,7 +276,21 @@ describe('WorkflowExecuteAdditionalData', () => {
 				),
 			).rejects.toThrow('blocked');
 
-			expect(activeExecutions.add).not.toHaveBeenCalled();
+			expect(activeExecutions.addNewRun).not.toHaveBeenCalled();
+		});
+
+		it('passes the owner project of the sub-workflow to preExecute', async () => {
+			workflowPreExecute.run.mockRejectedValue(new Error('blocked'));
+
+			await expect(
+				executeWorkflow(
+					mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
+					mock<IWorkflowExecuteAdditionalData>(),
+					mockExecuteOptions({ loadedWorkflowData: undefined, doNotWaitToFinish: false }),
+				),
+			).rejects.toThrow('blocked');
+
+			expect(workflowPreExecute.run.mock.calls[0][4]).toBe('project-id-1');
 		});
 
 		it.each([false, true])(
@@ -280,7 +309,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 					],
 					connections: {},
 				});
-				activeExecutions.add.mockImplementationOnce(async (runData) => {
+				activeExecutions.addNewRun.mockImplementationOnce(async (runData) => {
 					expect(runData.executionData?.subWorkflowOutput).toEqual({
 						lastRunOnly: returnLastRunOnly,
 					});
@@ -302,7 +331,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 		);
 
 		it('passes the owner project of the sub-workflow to the active execution', async () => {
-			activeExecutions.add.mockImplementationOnce(async () => {
+			activeExecutions.addNewRun.mockImplementationOnce(async () => {
 				throw new Error('Stop after persistence check');
 			});
 
@@ -330,14 +359,15 @@ describe('WorkflowExecuteAdditionalData', () => {
 				),
 			).rejects.toThrow('Stop after persistence check');
 
-			expect(activeExecutions.add).toHaveBeenCalledWith(
+			expect(activeExecutions.addNewRun).toHaveBeenCalledWith(
 				expect.objectContaining({ projectId: 'project-id-1' }),
+				admission,
 			);
 		});
 
 		it('keeps the saved output policy when supplied run data is reused', async () => {
 			const executionData = createRunExecutionData({ subWorkflowOutput: { lastRunOnly: true } });
-			activeExecutions.add.mockImplementationOnce(async (runData) => {
+			activeExecutions.addNewRun.mockImplementationOnce(async (runData) => {
 				expect(runData.executionData?.subWorkflowOutput).toEqual({ lastRunOnly: true });
 				throw new Error('Stop after persistence check');
 			});
@@ -369,7 +399,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 				],
 				connections: {},
 			});
-			activeExecutions.add.mockImplementationOnce(async (runData) => {
+			activeExecutions.addNewRun.mockImplementationOnce(async (runData) => {
 				expect(runData.executionData?.binaryDataAccess).toEqual(['parent-binary-id']);
 				throw new Error('Stop after persistence check');
 			});
@@ -417,7 +447,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 					],
 					connections: {},
 				});
-				activeExecutions.add.mockImplementationOnce(async (runData) => {
+				activeExecutions.addNewRun.mockImplementationOnce(async (runData) => {
 					expect(runData.executionData?.rootExecutionMode).toBe('manual');
 					throw new Error('Stop after persistence check');
 				});
@@ -690,6 +720,36 @@ describe('WorkflowExecuteAdditionalData', () => {
 				);
 			});
 
+			it('reports how a sub-workflow started to telemetry', async () => {
+				credentialsPermissionChecker.check.mockResolvedValue({ personalCredentialsCount: 0 });
+
+				await executeWorkflow(
+					mock<IExecuteWorkflowInfo>({ id: 'db-id', code: undefined }),
+					mock<IWorkflowExecuteAdditionalData>({ userId: 'user-1' }),
+					mockExecuteOptions({
+						loadedWorkflowData: subWorkflowData(),
+						loadedRunData: undefined,
+						parentExecution: { executionId: 'parent-execution-id', workflowId: 'parent-1' },
+						doNotWaitToFinish: false,
+					}),
+				);
+
+				const [additionalDataIntegrated] = vi.mocked(WorkflowExecute).mock.calls[0];
+				eventService.emit.mockClear();
+				// A fresh run: other tests change the status of the shared one.
+				const run = getMockRun({ lastNodeOutput: [[{ json: { test: 1 } }]] });
+				await additionalDataIntegrated.hooks?.runHook('workflowExecuteAfter', [run, {}]);
+
+				expect(eventService.emit).toHaveBeenCalledWith(
+					'workflow-post-execute',
+					expect.objectContaining({
+						telemetryMetadata: expect.objectContaining({
+							origin: { caller: 'workflow' },
+						}),
+					}),
+				);
+			});
+
 			it('falls back to the project check for an inline sub-workflow without a triggering user', async () => {
 				const workflowData = subWorkflowData();
 				await executeWorkflow(
@@ -704,10 +764,11 @@ describe('WorkflowExecuteAdditionalData', () => {
 					undefined,
 				);
 				expect(credentialsPermissionChecker.checkForUser).not.toHaveBeenCalled();
-				expect(activeExecutions.add).toHaveBeenCalledWith(
+				expect(activeExecutions.addNewRun).toHaveBeenCalledWith(
 					expect.objectContaining({
 						workflowData: expect.objectContaining({ id: 'parent-1' }),
 					}),
+					admission,
 				);
 				const [integratedAdditionalData] = vi.mocked(WorkflowExecute).mock.calls[0];
 				expect(integratedAdditionalData.workflowId).toBe('parent-1');
@@ -890,6 +951,17 @@ describe('WorkflowExecuteAdditionalData', () => {
 
 				const [, fullRunData] = executeErrorWorkflow.mock.calls[0];
 				expect(fullRunData.data.resultData.failedBeforeStart).toBe('credentialAccess');
+			});
+
+			it('keeps the recorded trigger when the credential check fails', async () => {
+				failCredentialCheck();
+
+				await expect(runSubWorkflow(false)).rejects.toThrow('does not have access');
+
+				const [, fullRunData] = executeErrorWorkflow.mock.calls[0];
+				expect(fullRunData.data.startData?.triggerNodeType).toBe(
+					'n8n-nodes-base.executeWorkflowTrigger',
+				);
 			});
 
 			it('marks the run as blocked by policy when the sub-workflow refuses its caller', async () => {
@@ -1667,7 +1739,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 			const PUBLISHED_VERSION = 'published-version-id';
 
 			beforeEach(() => {
-				activeExecutions.add.mockClear();
+				activeExecutions.addNewRun.mockClear();
 				workflowRepository.get.mockResolvedValue(
 					mock<WorkflowEntity>({
 						id: 'workflow-123',
@@ -1687,7 +1759,8 @@ describe('WorkflowExecuteAdditionalData', () => {
 				);
 			});
 
-			const loadedVersionId = () => activeExecutions.add.mock.lastCall?.[0].workflowData.versionId;
+			const loadedVersionId = () =>
+				activeExecutions.addNewRun.mock.lastCall?.[0].workflowData.versionId;
 
 			it.each<[WorkflowExecuteMode | undefined, string]>([
 				['manual', DRAFT_VERSION],
@@ -1739,7 +1812,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 			'throws a UserError naming the missing sub-workflow ID in $executionMode mode (publicationService=$usePublicationService) without starting a sub-execution',
 			async ({ executionMode, usePublicationService }) => {
 				workflowsConfig.useWorkflowPublicationService = usePublicationService;
-				activeExecutions.add.mockClear();
+				activeExecutions.addNewRun.mockClear();
 				if (usePublicationService) {
 					workflowPublishedDataService.getPublishedWorkflowData.mockResolvedValueOnce(null);
 					workflowRepository.existsBy.mockResolvedValueOnce(false);
@@ -1763,7 +1836,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 					shouldReport: false,
 					message: expect.stringContaining('deleted-workflow-id'),
 				});
-				expect(activeExecutions.add).not.toHaveBeenCalled();
+				expect(activeExecutions.addNewRun).not.toHaveBeenCalled();
 			},
 		);
 
@@ -2085,7 +2158,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 						pinData: undefined,
 						runData: {},
 					},
-					startData: {},
+					startData: { triggerNodeType: 'n8n-nodes-base.executeWorkflowTrigger' },
 				}),
 				executionMode: 'integrated',
 				workflowData: workflow,
@@ -2121,7 +2194,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 						workflowId: '567',
 					},
 					resultData: { runData: {} },
-					startData: {},
+					startData: { triggerNodeType: 'n8n-nodes-base.executeWorkflowTrigger' },
 				}),
 				executionMode: 'integrated',
 				workflowData: workflow,
@@ -2249,34 +2322,6 @@ describe('WorkflowExecuteAdditionalData', () => {
 			// not reach the error reporter as an unexpected error.
 			await expect(promise).rejects.toBeInstanceOf(OperationalError);
 			await expect(promise).rejects.toThrow('Workflow is not active and cannot be executed.');
-		});
-
-		it('should load activeVersion relation when tags are disabled', async () => {
-			const globalConfig = Container.get(GlobalConfig);
-			globalConfig.tags.disabled = true;
-
-			workflowRepository.get.mockResolvedValue(
-				mock<WorkflowEntity>({
-					id: 'workflow-123',
-					active: true,
-					activeVersionId: 'active-version-id',
-					nodes: [],
-					connections: {},
-					activeVersion: {
-						nodes: [],
-						connections: {},
-					},
-				}),
-			);
-
-			await getPublishedWorkflowData({ id: 'workflow-123' }, 'parent-workflow-id');
-
-			expect(workflowRepository.get).toHaveBeenCalledWith(
-				{ id: 'workflow-123' },
-				{ relations: ['activeVersion'] },
-			);
-
-			globalConfig.tags.disabled = false;
 		});
 
 		// Regression test for CET-178: a missing sub-workflow is a user error, so it
