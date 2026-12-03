@@ -5,7 +5,11 @@ import {
 	type FrontendModuleSettings,
 	type WorkflowReviewsPolicy,
 } from '@n8n/api-types';
-import { EMBEDDED_SETTINGS_GLOBAL } from '@n8n/constants';
+import {
+	AGENT_APPROVAL_MODULE,
+	EMBEDDED_SETTINGS_GLOBAL,
+	LEGACY_AGENT_APPROVAL_MODULE,
+} from '@n8n/constants';
 import { i18n } from '@n8n/i18n';
 import { makeRestApiRequest } from '@n8n/rest-api-client';
 import * as aiUsageApi from '@n8n/rest-api-client/api/ai-usage';
@@ -154,7 +158,13 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 	 * Known tokens: see `AGENTS_MODULE_NAMES` in `agents.config.ts`.
 	 */
 	const isAgentModuleActive = (name: string): boolean => {
-		return isAgentsEnabled.value && moduleSettings.value.agents?.modules?.includes(name) === true;
+		const modules = moduleSettings.value.agents?.modules;
+		return (
+			isAgentsEnabled.value &&
+			(modules?.includes(name) === true ||
+				(name === AGENT_APPROVAL_MODULE &&
+					modules?.includes(LEGACY_AGENT_APPROVAL_MODULE) === true))
+		);
 	};
 
 	const isAiCreditsEnabled = computed(
@@ -168,6 +178,9 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 	);
 
 	const isAiGatewayEnabled = computed(() => settings.value.aiGateway?.enabled ?? false);
+
+	// Gate every service accounts entry in the UI on this value.
+	const isServiceAccountsEnabled = computed(() => settings.value.serviceAccounts?.enabled ?? false);
 
 	const isAiGatewayCloudUbbEnabled = computed(
 		() => settings.value.aiGateway?.cloudUbbEnabled ?? false,
@@ -575,6 +588,7 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 		aiCreditsQuota,
 		isAiDataSharingEnabled,
 		isAiGatewayEnabled,
+		isServiceAccountsEnabled,
 		isAiGatewayCloudUbbEnabled,
 		isAiAssistantCloudUbbEnabled,
 		aiGatewayBudget,

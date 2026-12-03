@@ -15,8 +15,11 @@ import {
 	ExecutionNotFoundError,
 	ParentExecutionEndedError,
 	type CreateExecutionResult,
+	type DueErrorWorkflow,
+	type ErrorWorkflowState,
 	type ExecutionRecord,
 	type ExecutionStore,
+	type ExecutionWaitSummary,
 	type NewExecutionRecord,
 	type PrunableExecution,
 	type PrunableExecutionQuery,
@@ -233,9 +236,66 @@ export class TypeOrmExecutionStore implements ExecutionStore {
 		const finishedAt = new Date();
 		const result = await this.repo.update(
 			{ id, status: In(['queued', ...LIVE_EXECUTION_STATUSES] satisfies ExecutionStatus[]) },
-			{ status: 'cancelled', finishedAt, staleAfter: null },
+			{
+				status: 'cancelled',
+				finishedAt,
+				staleAfter: null,
+			},
 		);
 		return result.affected === 1 ? { finishedAt } : null;
+	}
+
+	async loadErrorWorkflowState(id: string): Promise<ErrorWorkflowState> {
+		const row = await this.repo
+			.createQueryBuilder('execution')
+			.select('execution.error_workflow_due_at', 'dueAt')
+			.addSelect('execution.workflow', 'workflow')
+			// Served by the unique index on the source.
+			.addSelect(
+				`EXISTS (
+					SELECT 1 FROM workflow_execution error_execution
+					WHERE error_execution.error_source_execution_id = execution.id
+				)`,
+				'hasErrorExecution',
+			)
+			.where('execution.id = :id', { id })
+			.getRawOne<ErrorWorkflowState>();
+		if (!row) throw new ExecutionNotFoundError(id);
+		return row;
+	}
+
+	async findDueErrorWorkflows(at: Date, limit: number): Promise<DueErrorWorkflow[]> {
+		// Served by the partial index on `error_workflow_due_at`.
+		const rows = await this.repo.find({
+			select: { id: true, errorWorkflowDueAt: true },
+			where: { errorWorkflowDueAt: LessThanOrEqual(at) },
+			order: { errorWorkflowDueAt: 'ASC' },
+			take: limit,
+		});
+		return rows.flatMap(({ id, errorWorkflowDueAt }) =>
+			errorWorkflowDueAt ? [{ id, dueAt: errorWorkflowDueAt }] : [],
+		);
+	}
+
+	async deferErrorWorkflow(id: string, dueAt: Date): Promise<boolean> {
+		const result = await this.repo.update(
+			{ id, errorWorkflowDueAt: dueAt },
+			{
+				errorWorkflowDueAt: new Date(Date.now() + errorWorkflowPendingMs(this.staleness)),
+				...KEEP_UPDATED_AT, // marker write keeps the execution's `updated_at`
+			},
+		);
+		return result.affected === 1;
+	}
+
+	async clearErrorWorkflowDue(id: string): Promise<void> {
+		await this.repo.update(
+			{ id, errorWorkflowDueAt: Not(IsNull()) },
+			{
+				errorWorkflowDueAt: null,
+				...KEEP_UPDATED_AT, // marker write keeps the execution's `updated_at`
+			},
+		);
 	}
 
 	async findStaleQueuedExecutions(at: Date, limit: number): Promise<StaleQueuedExecution[]> {
@@ -270,10 +330,12 @@ export class TypeOrmExecutionStore implements ExecutionStore {
 		return rows.map(({ id }) => id);
 	}
 
-	async refreshLiveStatus(id: string): Promise<void> {
+	async refreshLiveStatus(id: string): Promise<ExecutionWaitSummary | undefined> {
 		// The probes read the steps before the UPDATE takes the row's lock, so a
 		// step can change in between.
-		await this.repo.query(
+		const [row] = await this.repo.manager.query<
+			Array<ExecutionWaitSummary & { status: ExecutionStatus }>
+		>(
 			// MATERIALIZED, because `live.runnable` is read three times below.
 			`WITH live AS MATERIALIZED (
 				SELECT
@@ -285,20 +347,42 @@ export class TypeOrmExecutionStore implements ExecutionStore {
 						SELECT 1 FROM workflow_step_execution
 						WHERE execution_id = $1 AND status = 'waiting'
 					) AS waiting
+			),
+			updated AS (
+				UPDATE workflow_execution e
+				SET status = CASE WHEN live.runnable THEN 'running' ELSE 'waiting' END,
+					-- A raw query bypasses the UpdateDateColumn hook, so set the time here.
+					updated_at = now()
+				FROM live
+				WHERE e.id = $1
+					-- Re-checked against the row it locks, so losing to finishExecution writes nothing.
+					AND e.status IN ('running', 'waiting')
+					AND (live.runnable OR live.waiting)
+					-- Skip a write that changes nothing, so the row is not locked for it.
+					AND e.status IS DISTINCT FROM CASE WHEN live.runnable THEN 'running' ELSE 'waiting' END
+				RETURNING e.status, e.updated_at
 			)
-			UPDATE workflow_execution e
-			SET status = CASE WHEN live.runnable THEN 'running' ELSE 'waiting' END,
-				-- A raw query bypasses the UpdateDateColumn hook, so set the time here.
-				updated_at = now()
-			FROM live
-			WHERE e.id = $1
-				-- Re-checked against the row it locks, so losing to finishExecution writes nothing.
-				AND e.status IN ('running', 'waiting')
-				AND (live.runnable OR live.waiting)
-				-- Skip a write that changes nothing, so the row is not locked for it.
-				AND e.status IS DISTINCT FROM CASE WHEN live.runnable THEN 'running' ELSE 'waiting' END`,
+			SELECT
+				updated.status,
+				updated.updated_at AS "at",
+				summary.awaits_request AS "awaitsRequest",
+				summary.last_deadline AS "lastDeadline"
+			FROM updated
+			-- Reads the declarations, which can be large, only when this call wrote 'waiting'.
+			CROSS JOIN LATERAL (
+				SELECT
+					bool_or(wait_declaration->>'resumeBinding' IS NOT NULL) AS awaits_request,
+					-- A wait without a deadline has no wait_till, so max() skips it.
+					max(wait_till) FILTER (WHERE wait_declaration->>'resumeBinding' IS NULL) AS last_deadline
+				FROM workflow_step_execution
+				WHERE execution_id = $1 AND status = 'waiting' AND updated.status = 'waiting'
+			) summary`,
 			[id],
 		);
+		if (row?.status !== 'waiting') return undefined;
+
+		const { status: _status, ...wait } = row;
+		return wait;
 	}
 
 	async findPrunableExecutions({
@@ -345,7 +429,9 @@ export class TypeOrmExecutionStore implements ExecutionStore {
 						AND parent_step.execution_id = execution.parent_execution_id
 						AND parent_step.status = 'waiting'
 				)`,
-			);
+			)
+			// The error execution has not started yet, and its start reads this row.
+			.andWhere('execution.error_workflow_due_at IS NULL');
 		if (after) {
 			qb.andWhere('(execution.finished_at, execution.id) > (:afterFinishedAt, :afterId)', {
 				afterFinishedAt: after.finishedAt,

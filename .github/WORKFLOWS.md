@@ -211,6 +211,10 @@ the base branch, as before.
 
 ### Draft PRs and stacked PRs
 
+Per-job eligibility for `ci-pull-requests.yml` (events, forks, draft E2E gating,
+force labels, and path groups) is defined in `.github/ci-filters/pull-requests.yml`
+and evaluated by `.github/actions/ci-filter`; whole-workflow skipping for
+upper-stack drafts lives on the `pr-policy` job `if:` in `ci-pull-requests.yml`.
 `ci-pull-requests.yml` scopes work on draft PRs to keep fast feedback without
 flooding runners on WIP stacks:
 
@@ -323,11 +327,24 @@ the comment does not send a new notification.
 
 ### Label Triggers
 
-| Label                 | Workflow                     | Effect                                             |
-|-----------------------|------------------------------|----------------------------------------------------|
-| `codespace-preview`   | `util-codespace-preview.yml` | Runs the PR in a Codespace, comments the URL        |
-| `preview:enterprise`  | `util-codespace-preview.yml` | Re-serves the instance with an enterprise licence   |
-| `preview:debug`       | `util-codespace-preview.yml` | Re-serves the instance with `N8N_LOG_LEVEL=debug`   |
+Expensive PR quality checks skip unrelated label events, including `cla-signed`.
+The `Do Not Merge` guard and required validation still run on these events, and
+validation fails if a skipped check already failed on the head commit.
+A `Do Not Merge` label change runs the full quality gate. Relevant PR events share a
+concurrency group for the PR. A newer event cancels the active run. Unrelated
+labels and issue comments use separate groups, so they cannot cancel that run.
+Reviewer assignment also skips unrelated label events before it starts a runner.
+The Codespace preview job applies its concurrency group after its event condition.
+Unrelated labels cannot replace a pending preview operation.
+
+| Label                            | Workflow                         | Effect                                                                       |
+|----------------------------------|----------------------------------|------------------------------------------------------------------------------|
+| `Do Not Merge`                   | `ci-pr-quality.yml`              | Re-runs the quality gate when the label is added or removed                  |
+| `Auto-assign reviewers`          | `ci-owners-assign-reviewers.yml` | Requests review from the teams that own the changed files                    |
+| `Auto-assign required reviewers` | `ci-owners-assign-reviewers.yml` | Requests review from the teams whose required or involved OWNERS rules match |
+| `codespace-preview`              | `util-codespace-preview.yml`     | Runs the PR in a Codespace, comments the URL                                 |
+| `preview:enterprise`             | `util-codespace-preview.yml`     | Re-serves the instance with an enterprise licence                            |
+| `preview:debug`                  | `util-codespace-preview.yml`     | Re-serves the instance with `N8N_LOG_LEVEL=debug`                            |
 
 **Why:** A reviewer gets a running instance of the PR without a Docker build or a
 cloud deploy. The workflow calls `scripts/codespace-preview/preview.mjs`, which keeps one codespace
@@ -523,8 +540,7 @@ ci-pr-quality.yml
 
 ci-master.yml
     ├──────────────────────────▶  test-unit-reusable.yml
-    ├──────────────────────────▶  test-linting-reusable.yml
-    └──────────────────────────▶  test-single-instance-npm.yml
+    └──────────────────────────▶  test-linting-reusable.yml
 
 release-publish.yml
     ├──────────────────────────▶  docker-build-push.yml
@@ -726,11 +742,9 @@ Runs on push to `master`:
 ```
 Push to master
 ├─ build-and-format (Blacksmith: build, then format check; populate master cache)
-├─ unit-test (matrix: Node 24.22.2, and `NODE_VERSION` of `docker/docker-bake.hcl`)
-│   └─ Coverage only on 24.22.2
+├─ unit-test (`NODE_VERSION` of `docker/docker-bake.hcl`, with coverage and PR backend cache warming)
 ├─ lint
 ├─ performance (CodSpeed benchmarks)
-├─ verify-single-instance-npm (advisory; packages changed by this push)
 └─ notify-on-failure (Slack #alerts-build)
 ```
 
@@ -751,11 +765,12 @@ Push to master
 | Daily 01:30, 02:30, 03:30 | `test-benchmark-nightly.yml`      | Performance benchmarks   |
 | Daily 02:00               | `test-get-n8n.yml`                | get.n8n.io installer health |
 | Daily 02:00               | `test-e2e-pc-nightly.yml`         | E2E on the `-pc` image   |
-| Monday–Friday 02:00       | `sec-base-image-refresh.yml`      | Find base image digests that remove fixable OS findings, open the pin PRs, build `n8nio/base` again when a package that it installs has a fix, alert `#updates-security`, and publish the Trivy report of the released images |
 | Daily 03:00               | `test-e2e-helm.yml`               | n8n build on the public Helm chart |
 | Daily 04:00               | `test-sbom-nightly.yml`           | Release and image SBOM license validation |
 | Daily 04:30               | `test-image-efficiency.yml`       | Image size and layer waste with Dive |
 | Daily 05:00               | `test-benchmark-destroy-nightly.yml`| Cleanup benchmark env  |
+| Monday–Friday 06:00       | `sec-base-image-refresh.yml`      | Find base image digests that remove fixable OS findings, open the pin PRs, build `n8nio/base` again when a package that it installs has a fix, alert `#updates-security`, and publish the Trivy report of the released images |
+| Weekdays 09:00            | `util-close-stale-draft-prs.yml`  | Close stale internal draft PRs |
 | Monday 00:00              | `util-update-node-popularity.yml` | Node usage stats         |
 | Monday 02:00              | `test-e2e-coverage-weekly.yml`    | Weekly E2E coverage      |
 | Monday 06:00              | `test-link-check-weekly.yml`      | Broken links in `packages/` |
@@ -926,7 +941,7 @@ Scripts in `.github/scripts/`:
 | `docker/should-smoke-build.mjs`| Narrow the `pnpm-workspace.yaml` smoke trigger to native dependency pins | `docker-build-smoke.yml`|
 | `docker/base-debian-smoke-check.mjs`| Verify the Debian base image contract (tools, no package manager, fonts, global npm modules) on amd64 and arm64 | `build-base-image.yml`|
 | `docker/bake-inputs-changed.mjs`| Decide whether an image must build: compare its resolved bake inputs and Dockerfile between two commits | `build-base-image.yml`, `build-node-pc-image.yml`|
-| `docker/base-image-candidates.mjs`| Find the newest digest of each upstream base image pin and keep it when a Trivy scan shows that it removes fixable OS findings of any severity. A candidate is ready when its publisher is verified and it is at least 24 hours old. A manual run skips the age check. When the newest digest is less than 24 hours old, the newest earlier digest of the same tag that passed the publisher check and the gate takes its place. For a normal pin, that digest must also remove a fixable finding. For a Node patch, the publisher check and the gate are sufficient. The candidates files of the last 5 runs on master list the earlier digests, and the script verifies the publisher of each one again. When the tag has no fix, the moving tag of its line shows whether a newer patch removes findings, and a person updates the version. A newer patch of the Node minor on nodejs.org becomes a Node patch when every Node pin (`DHI_REF`, `DEBIAN_DHI_REF`, `BUILDER_IMAGE`, `DEBIAN_BUILDER_IMAGE`) publishes it: each pin passes the publisher check and the 24-hour gate, or the whole patch waits | `sec-base-image-refresh.yml`|
+| `docker/base-image-candidates.mjs`| Find the newest digest of each upstream base image pin and keep it when a Trivy scan shows that it removes fixable OS findings of any severity. A candidate is ready when its publisher is verified and it is at least 24 hours old. A manual run skips the age check. When the newest digest is less than 24 hours old, fails the publisher check, or has no publish time, the newest earlier digest of the same tag that passed the publisher check and the gate takes its place. For a normal pin, that digest must also remove a fixable finding. For a Node patch, the publisher check and the gate are sufficient. The candidates files of the last 5 runs on master list the earlier digests, and the script verifies the publisher of each one again. When a DHI signature has no Rekor entry, the script verifies it with the DHI key only and reads the publish time from the public [DHI log](https://github.com/docker-hardened-images/log). DHI controls that log, so such a pin goes to the review PR without auto-merge. When the tag has no fix, the moving tag of its line shows whether a newer patch removes findings, and a person updates the version. A newer patch of the Node minor on nodejs.org becomes a Node patch when every Node pin (`DHI_REF`, `DEBIAN_DHI_REF`, `BUILDER_IMAGE`, `DEBIAN_BUILDER_IMAGE`) publishes it: each pin passes the publisher check and the 24-hour gate, or the whole patch waits | `sec-base-image-refresh.yml`|
 | `docker/base-image-publisher.mjs`| Verify the publisher of a base image digest (cosign for DHI and distroless, SLSA provenance for Docker Official Images) and read its publication time | `sec-base-image-refresh.yml`|
 | `docker/base-image-pin-pr.mjs`| Update the pins of the ready candidates in `docker/docker-bake.hcl` and write the PR body: one daily PR, one review PR without auto-merge for digests that add a package or skipped the 24-hour gate, and one Node PR without auto-merge that updates `NODE_VERSION` and all Node pins, so the Alpine and the Debian images stay aligned. A preview run shows the PRs in the job summary and opens none | `sec-base-image-refresh.yml`|
 | `docker/base-image-alerts.mjs`| Plan the Slack alerts of a refresh run: a failed publisher check, a publish time missing for 2 runs, a version update, a finding of any severity fixable for 7 days without a new digest, a manual run that skipped the 24-hour gate, a refresh PR with failed checks, a daily, review or Node PR open for 48 hours, a Node patch check that fails for 2 runs (nodejs.org or a registry), a Node pin on another version than `NODE_VERSION` for 48 hours, and a chain that stops for 48 hours after master published its images. An artifact keeps the state from run to run, and an alert repeats every 7 days | `sec-base-image-refresh.yml`|
@@ -948,11 +963,12 @@ Scripts in `.github/scripts/`:
 | `link-check/check-report.mjs` | Decide which lychee failures are broken links | `test-link-check-weekly.yml` |
 | `send-build-stats.mjs`  | Build telemetry   | `setup-nodejs` action     |
 | `resolve-pnpm-version.mjs` | Publish the pinned pnpm version and its executable cache key | `setup-nodejs` action |
-| `resolve-node-version.mjs` | Publish the Node version of a job: the requested one, or `NODE_VERSION` of `docker/docker-bake.hcl`. Its test fails when a workflow or action pins a full version of the same Node major | `setup-nodejs` action, `util-probe-npm-oidc-exchange.yml` |
+| `resolve-node-version.mjs` | Publish the Node version of a job: the requested one, or `NODE_VERSION` of `docker/docker-bake.hcl`. Its test fails when a workflow or action pins a full version of the same Node major | `setup-nodejs` action, `release-standalone-package.yml`, `util-probe-npm-oidc-exchange.yml` |
 | `nightly-sbom-context.mjs` | Resolve the source SHA and image tag for nightly SBOM validation | `test-sbom-nightly.yml` |
 | `db-test-matrix.mjs`    | DB test matrix from `postgres-versions.json` | `ci-pull-requests.yml` |
 | `find-last-green-commit.mjs` | Newest PR commit that passed the current workflow, for incremental PR runs | `ci-pull-requests.yml` |
 | `quality/check-cubic-config.mjs` | Validate `cubic.yaml` against the vendored cubic schema; enforce its silent agent/character limits. `--refresh` re-pulls the schema | `test-workflow-scripts-reusable.yml`, `util-refresh-cubic-schema.yml` |
+| `quality/preserve-skipped-checks.mjs` | Fail required PR quality validation on unrelated label events if a skipped quality check already failed on the head commit | `ci-pr-quality.yml` |
 | `glob.mjs`              | Builtin-only glob matcher for changed-file paths (`**`, `*`, dot segments) | `quality/check-pr-size.mjs` |
 | `probe-registry.mjs`    | Registry path throughput probe (temporary) | `util-probe-registry.yml` |
 | `cancel-destroyed-merge-group.mjs` | Cancel active `merge_group` runs when GitHub invalidates or dequeues a merge group | `util-cancel-destroyed-merge-group.yml` |

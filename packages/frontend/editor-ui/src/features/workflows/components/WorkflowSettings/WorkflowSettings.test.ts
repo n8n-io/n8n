@@ -2053,6 +2053,124 @@ describe('WorkflowSettingsVue', () => {
 				).getByRole('combobox');
 				expect(manualCombobox).toBeDisabled();
 			});
+
+			// IAM-1852: RedactionContextHook upgrades stored manual-only policies to redact both channels.
+			it('shows production as redacted and keeps manual editable for a stored manual-only policy', async () => {
+				setUpManualRequiresProduction({ redactionPolicy: 'manual-only' });
+
+				const { getByTestId } = createComponent({ pinia });
+				await flushPromises();
+
+				const productionSelect = getByTestId('workflow-settings-redact-production-select');
+				const manualSelect = getByTestId('workflow-settings-redact-manual-select');
+
+				expect(productionSelect.querySelector('input')?.value).toBe('Redact');
+				expect(manualSelect.querySelector('input')?.value).toBe('Redact');
+				expect(within(productionSelect).getByRole('combobox')).not.toBeDisabled();
+				expect(within(manualSelect).getByRole('combobox')).not.toBeDisabled();
+			});
+
+			// IAM-1852: Authorized users must be able to clear a stored manual-only policy to none in one save.
+			it('clears a stored manual-only policy to none in one save when production is set to default', async () => {
+				setUpManualRequiresProduction({ redactionPolicy: 'manual-only' });
+
+				const { getByTestId, getByRole } = createComponent({ pinia });
+				await flushPromises();
+
+				const manualInput = getByTestId('workflow-settings-redact-manual-select').querySelector(
+					'input',
+				) as HTMLInputElement;
+
+				const productionItems = await getDropdownItems(
+					getByTestId('workflow-settings-redact-production-select'),
+				);
+				expect(productionItems[0]).toHaveTextContent('Default - Do not redact');
+				await userEvent.click(productionItems[0]);
+				await flushPromises();
+
+				// Query the manual select before Save, because Save closes the modal.
+				expect(manualInput.value).toBe('Default - Do not redact');
+
+				toast.showError.mockClear();
+				await userEvent.click(getByRole('button', { name: 'Save' }));
+				expect(toast.showError).not.toHaveBeenCalled();
+
+				expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
+					expect.any(String),
+					expect.objectContaining({
+						settings: expect.objectContaining({ redactionPolicy: 'none' }),
+					}),
+				);
+			});
+
+			it('preserves a stored manual-only policy when saved without redaction changes', async () => {
+				setUpManualRequiresProduction({ redactionPolicy: 'manual-only' });
+
+				const { getByRole } = createComponent({ pinia });
+				await flushPromises();
+
+				toast.showError.mockClear();
+				await userEvent.click(getByRole('button', { name: 'Save' }));
+				expect(toast.showError).not.toHaveBeenCalled();
+
+				expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
+					expect.any(String),
+					expect.objectContaining({
+						settings: expect.objectContaining({ redactionPolicy: 'manual-only' }),
+					}),
+				);
+			});
+
+			it('saves non-manual when only manual is set to default for a stored manual-only policy', async () => {
+				setUpManualRequiresProduction({ redactionPolicy: 'manual-only' });
+
+				const { getByTestId, getByRole } = createComponent({ pinia });
+				await flushPromises();
+
+				const manualItems = await getDropdownItems(
+					getByTestId('workflow-settings-redact-manual-select'),
+				);
+				expect(manualItems[0]).toHaveTextContent('Default - Do not redact');
+				await userEvent.click(manualItems[0]);
+				await flushPromises();
+
+				toast.showError.mockClear();
+				await userEvent.click(getByRole('button', { name: 'Save' }));
+				expect(toast.showError).not.toHaveBeenCalled();
+
+				expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
+					expect.any(String),
+					expect.objectContaining({
+						settings: expect.objectContaining({ redactionPolicy: 'non-manual' }),
+					}),
+				);
+			});
+
+			it('disables both selects for a stored manual-only policy when user lacks disableRedaction scope', async () => {
+				setUpManualRequiresProduction({ redactionPolicy: 'manual-only' });
+				projectsStore.personalProject = mock<Project>({ scopes: ['workflow:enableRedaction'] });
+
+				const { getByTestId, getByRole } = createComponent({ pinia });
+				await flushPromises();
+
+				expect(
+					within(getByTestId('workflow-settings-redact-production-select')).getByRole('combobox'),
+				).toBeDisabled();
+				expect(
+					within(getByTestId('workflow-settings-redact-manual-select')).getByRole('combobox'),
+				).toBeDisabled();
+
+				toast.showError.mockClear();
+				await userEvent.click(getByRole('button', { name: 'Save' }));
+				expect(toast.showError).not.toHaveBeenCalled();
+
+				expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
+					expect.any(String),
+					expect.objectContaining({
+						settings: expect.objectContaining({ redactionPolicy: 'manual-only' }),
+					}),
+				);
+			});
 		});
 
 		describe('redact caller executions', () => {
@@ -2432,6 +2550,85 @@ describe('WorkflowSettingsVue', () => {
 
 				// No floor-lock indicator under floor "off" (the lock comes from missing permission).
 				expect(queryByTestId('workflow-settings-redaction-floor-lock')).not.toBeInTheDocument();
+			});
+
+			it('preserves a stored manual-only policy and locks production under floor "production"', async () => {
+				setUpFloor({ floor: 'production', redactionPolicy: 'manual-only' });
+
+				const { getByTestId, getAllByTestId, getByRole } = createComponent({ pinia });
+				await flushPromises();
+
+				const productionSelect = getByTestId('workflow-settings-redact-production-select');
+				const manualSelect = getByTestId('workflow-settings-redact-manual-select');
+
+				expect(productionSelect.querySelector('input')?.value).toBe('Redact');
+				expect(manualSelect.querySelector('input')?.value).toBe('Redact');
+				expect(within(productionSelect).getByRole('combobox')).toBeDisabled();
+				expect(within(manualSelect).getByRole('combobox')).not.toBeDisabled();
+				expect(getAllByTestId('workflow-settings-redaction-floor-lock')).toHaveLength(1);
+
+				toast.showError.mockClear();
+				await userEvent.click(getByRole('button', { name: 'Save' }));
+				expect(toast.showError).not.toHaveBeenCalled();
+
+				expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
+					expect.any(String),
+					expect.objectContaining({
+						settings: expect.objectContaining({ redactionPolicy: 'manual-only' }),
+					}),
+				);
+			});
+
+			it('persists "non-manual" when manual is set to default for a stored manual-only policy under floor "production"', async () => {
+				setUpFloor({ floor: 'production', redactionPolicy: 'manual-only' });
+
+				const { getByTestId, getByRole } = createComponent({ pinia });
+				await flushPromises();
+
+				const manualItems = await getDropdownItems(
+					getByTestId('workflow-settings-redact-manual-select'),
+				);
+				expect(manualItems[0]).toHaveTextContent('Default - Do not redact');
+				await userEvent.click(manualItems[0]);
+				await flushPromises();
+
+				toast.showError.mockClear();
+				await userEvent.click(getByRole('button', { name: 'Save' }));
+				expect(toast.showError).not.toHaveBeenCalled();
+
+				expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
+					expect.any(String),
+					expect.objectContaining({
+						settings: expect.objectContaining({ redactionPolicy: 'non-manual' }),
+					}),
+				);
+			});
+
+			it('preserves a stored manual-only policy and locks both selects under floor "all"', async () => {
+				setUpFloor({ floor: 'all', redactionPolicy: 'manual-only' });
+
+				const { getByTestId, getAllByTestId, getByRole } = createComponent({ pinia });
+				await flushPromises();
+
+				const productionSelect = getByTestId('workflow-settings-redact-production-select');
+				const manualSelect = getByTestId('workflow-settings-redact-manual-select');
+
+				expect(productionSelect.querySelector('input')?.value).toBe('Redact');
+				expect(manualSelect.querySelector('input')?.value).toBe('Redact');
+				expect(within(productionSelect).getByRole('combobox')).toBeDisabled();
+				expect(within(manualSelect).getByRole('combobox')).toBeDisabled();
+				expect(getAllByTestId('workflow-settings-redaction-floor-lock')).toHaveLength(2);
+
+				toast.showError.mockClear();
+				await userEvent.click(getByRole('button', { name: 'Save' }));
+				expect(toast.showError).not.toHaveBeenCalled();
+
+				expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
+					expect.any(String),
+					expect.objectContaining({
+						settings: expect.objectContaining({ redactionPolicy: 'manual-only' }),
+					}),
+				);
 			});
 		});
 	});

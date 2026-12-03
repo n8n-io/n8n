@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -14,6 +14,9 @@ export const DEFAULT_CHART_REPO = 'https://github.com/n8n-io/n8n-hosting.git';
 // A tag, not a branch, so that a chart change cannot break this stack unseen.
 export const DEFAULT_CHART_REF = 'v2.0.0-rc.2';
 export const DEFAULT_EXAMPLE = 'standalone';
+export const DEFAULT_HELM_RELEASE_NAME = 'n8n';
+// Pinned to a specific released tag (not mutable `stable`) so the upgrade baseline stays reproducible; bump deliberately.
+export const DEFAULT_UPGRADE_FROM_IMAGE = 'ghcr.io/n8n-io/n8n:3.4.1';
 export const DEFAULT_STARTUP_TIMEOUT_MS = 300_000;
 export const EXTENDED_STARTUP_TIMEOUT_MS = 420_000;
 
@@ -36,83 +39,115 @@ export const LICENSE_SECRET_NAME = 'n8n-license';
 export const S3_SECRET_NAME = 'n8n-s3-secret';
 
 const READY_SERVICE_STATES = new Set(['available', 'running']);
-const HELM_VALUES_DIR = resolve(__dirname, 'helm-values');
 
-export type HelmProfileName = 'standalone' | 'minimal' | 'multi-main' | 'webhook-processor' | 's3';
+export type HelmProfileName =
+	| 'standalone'
+	| 'minimal'
+	| 'multi-main'
+	| 'webhook-processor'
+	| 's3'
+	| 'upgrade';
 
 export interface HelmProfileDefinition {
 	readonly name: HelmProfileName;
 	readonly example: string;
-	readonly valuesFiles: readonly string[];
-	readonly localstackS3: boolean;
-	readonly exposeMainPods: boolean;
-	readonly expectedMainReplicas: number;
-	readonly exposeWebhookProcessor: boolean;
-	readonly requiresLicense: boolean;
-	readonly usesChartLicenseSecret: boolean;
+	readonly defaultValues?: Readonly<Record<string, unknown>>;
+	readonly localstackS3?: boolean;
+	readonly exposeMainPods?: boolean;
+	readonly expectedMainReplicas?: number;
+	readonly exposeWebhookProcessor?: boolean;
+	readonly requiresLicense?: boolean;
+	readonly usesChartLicenseSecret?: boolean;
+	readonly defaultInitialImage?: string;
+	readonly defaultUpgradeTargetImage?: boolean;
 }
 
 export const HELM_PROFILES: Readonly<Record<HelmProfileName, HelmProfileDefinition>> = {
 	standalone: {
 		name: 'standalone',
 		example: 'standalone',
-		valuesFiles: [],
-		localstackS3: false,
-		exposeMainPods: false,
-		expectedMainReplicas: 1,
-		exposeWebhookProcessor: false,
-		requiresLicense: false,
-		usesChartLicenseSecret: false,
 	},
 	minimal: {
 		name: 'minimal',
 		example: 'minimal',
-		valuesFiles: [],
-		localstackS3: false,
-		exposeMainPods: false,
-		expectedMainReplicas: 1,
-		exposeWebhookProcessor: false,
-		requiresLicense: false,
-		usesChartLicenseSecret: false,
 	},
 	'multi-main': {
 		name: 'multi-main',
 		example: 'multi-main-queue',
-		valuesFiles: [resolve(HELM_VALUES_DIR, 'multi-main.yaml')],
-		localstackS3: false,
 		exposeMainPods: true,
 		expectedMainReplicas: 2,
-		exposeWebhookProcessor: false,
 		requiresLicense: true,
 		usesChartLicenseSecret: true,
+		// Keep production webhooks on main pods, allow NodePort ingress, and keep console logs for HLM-03.
+		defaultValues: {
+			webhookProcessor: {
+				enabled: false,
+				disableProductionWebhooksOnMainProcess: false,
+			},
+			hpa: {
+				webhookProcessor: {
+					enabled: false,
+				},
+			},
+			networkPolicy: {
+				ingress: [],
+			},
+			env: {
+				shared: {
+					N8N_LOG_OUTPUT: 'console',
+				},
+			},
+		},
 	},
 	'webhook-processor': {
 		name: 'webhook-processor',
 		example: 'mcp-server',
-		valuesFiles: [resolve(HELM_VALUES_DIR, 'webhook-processor.yaml')],
-		localstackS3: false,
-		exposeMainPods: false,
-		expectedMainReplicas: 1,
 		exposeWebhookProcessor: true,
-		requiresLicense: false,
-		usesChartLicenseSecret: false,
+		// Debug logs record webhook receipt alongside queue enqueue events for HLM-04 / HLV-06.
+		defaultValues: {
+			env: {
+				shared: {
+					N8N_LOG_LEVEL: 'debug',
+				},
+			},
+		},
 	},
 	s3: {
 		name: 's3',
 		example: 'production-s3',
-		valuesFiles: [],
 		localstackS3: true,
-		exposeMainPods: false,
 		expectedMainReplicas: 2,
 		exposeWebhookProcessor: true,
 		requiresLicense: true,
 		usesChartLicenseSecret: true,
+	},
+	upgrade: {
+		name: 'upgrade',
+		example: 'standalone',
+		defaultInitialImage: DEFAULT_UPGRADE_FROM_IMAGE,
+		defaultUpgradeTargetImage: true,
 	},
 };
 
 export interface HelmMainPodEndpoint {
 	name: string;
 	url: string;
+}
+
+export interface HelmPodStatus {
+	name: string;
+	uid: string;
+	phase: string;
+	ready: boolean;
+	terminating: boolean;
+	containers: Record<string, string>;
+}
+
+export interface HelmPodReplacementState {
+	oldPodPresent: boolean;
+	oldPodTerminating: boolean;
+	replacementPod?: HelmPodStatus;
+	readyReplacementPod?: HelmPodStatus;
 }
 
 export interface HelmS3Config {
@@ -131,13 +166,19 @@ export interface HelmStackInfo {
 	mainPods: HelmMainPodEndpoint[];
 	webhookUrl?: string;
 	s3?: HelmS3Config;
+	n8nImage?: string;
+	upgradeTargetImage?: string;
+	helmChartRepo?: string;
+	helmChartRef?: string;
 }
 
 export interface HelmStackConfig {
 	/** Named opt-in Helm profile preset. Explicit options override profile defaults. */
 	profile?: HelmProfileName;
-	/** n8n Docker image to deploy (default: TEST_CONTAINER_IMAGES.n8n) */
+	/** n8n Docker image to deploy (default: TEST_CONTAINER_IMAGES.n8n, or DEFAULT_UPGRADE_FROM_IMAGE for `upgrade`) */
 	n8nImage?: string;
+	/** Candidate n8n Docker image to preload alongside its runners image for `helm upgrade` */
+	upgradeTargetImage?: string;
 	/** K3s image (default: rancher/k3s:v1.32.2-k3s1) */
 	k3sImage?: string;
 	/** Git ref for the n8n-hosting repo (default: the pinned tag) */
@@ -148,7 +189,7 @@ export interface HelmStackConfig {
 	startupTimeoutMs?: number;
 	/** Chart example to install: a file name in `charts/n8n/examples`, without `.yaml` (default: standalone) */
 	example?: string;
-	/** Additional custom Helm values files layered after the chart example and CI overlay */
+	/** Additional custom Helm values files layered after the chart example, CI overlay, and profile defaults */
 	valuesFiles?: string[];
 	/** Run `charts/n8n/ci/install/<example>.pre.sh` when present (default: true unless `localstackS3` is enabled) */
 	runPreHook?: boolean;
@@ -190,11 +231,13 @@ export interface ResolvedHelmStackOptions {
 	stackLabel: string;
 	example: string;
 	n8nImage: string;
+	upgradeTargetImage?: string;
 	k3sImage: string;
 	helmChartRef: string;
 	helmChartRepo: string;
 	startupTimeoutMs: number;
 	extraValuesFiles: string[];
+	profileDefaultValues?: Readonly<Record<string, unknown>>;
 	runPreHook: boolean;
 	localstackS3: boolean;
 	s3Bucket?: string;
@@ -205,6 +248,13 @@ export interface ResolvedHelmStackOptions {
 	usesChartLicenseSecret: boolean;
 	license: ResolvedLicenseEnv;
 	envOverrides?: Record<string, string>;
+}
+
+export interface BuildHelmUpgradeArgsOptions {
+	releaseName?: string;
+	chartPath: string;
+	targetImage: string;
+	timeout?: string;
 }
 
 export interface ResolvedChartFiles {
@@ -283,6 +333,14 @@ export function resolveLicenseEnv(
 	return { activationKey, cert, tenantId };
 }
 
+function assertValidMainReplicaCount(count: number): void {
+	if (!Number.isSafeInteger(count) || count < 2 || count > MAX_MAIN_REPLICA_COUNT) {
+		throw new Error(
+			`mainReplicaCount must be an integer between 2 and ${MAX_MAIN_REPLICA_COUNT}, got ${String(count)}`,
+		);
+	}
+}
+
 export function resolveHelmStackOptions(
 	config: HelmStackConfig = {},
 	hostEnv: NodeJS.ProcessEnv = process.env,
@@ -320,15 +378,8 @@ export function resolveHelmStackOptions(
 	const usesChartLicenseSecret =
 		config.usesChartLicenseSecret ?? matchedExampleProfile?.usesChartLicenseSecret ?? false;
 
-	if (
-		exposeMainPods &&
-		(!Number.isSafeInteger(mainReplicaCount) ||
-			mainReplicaCount < 2 ||
-			mainReplicaCount > MAX_MAIN_REPLICA_COUNT)
-	) {
-		throw new Error(
-			`mainReplicaCount must be an integer between 2 and ${MAX_MAIN_REPLICA_COUNT}, got ${String(mainReplicaCount)}`,
-		);
+	if (exposeMainPods) {
+		assertValidMainReplicaCount(mainReplicaCount);
 	}
 
 	const license = resolveLicenseEnv(hostEnv, config.env);
@@ -369,25 +420,52 @@ export function resolveHelmStackOptions(
 		}
 	}
 
-	const extraValuesFiles = [
-		...(profileDef?.valuesFiles ?? []),
-		...(config.valuesFiles ?? []).map((file) => resolve(file)),
-	];
+	const extraValuesFiles = (config.valuesFiles ?? []).map((file) => resolve(file));
+
+	const n8nImage =
+		nonEmptyString(config.n8nImage) ??
+		(profileDef?.defaultInitialImage
+			? (nonEmptyString(hostEnv.N8N_HELM_UPGRADE_FROM_IMAGE) ?? profileDef.defaultInitialImage)
+			: TEST_CONTAINER_IMAGES.n8n);
+
+	let upgradeTargetImage: string | undefined;
+	if (config.upgradeTargetImage !== undefined) {
+		upgradeTargetImage = nonEmptyString(config.upgradeTargetImage);
+		if (!upgradeTargetImage) {
+			throw new Error('upgradeTargetImage cannot be empty');
+		}
+	} else if (profileDef?.defaultUpgradeTargetImage) {
+		upgradeTargetImage = TEST_CONTAINER_IMAGES.n8n;
+	}
+
+	if (upgradeTargetImage !== undefined) {
+		const initialRef = parseImageName(n8nImage);
+		const targetRef = parseImageName(upgradeTargetImage);
+		if (initialRef.repository === targetRef.repository && initialRef.tag === targetRef.tag) {
+			throw new Error(
+				`upgradeTargetImage ("${upgradeTargetImage}") must differ from initial n8nImage ("${n8nImage}")`,
+			);
+		}
+	}
 
 	const startupTimeoutMs =
 		config.startupTimeoutMs ??
-		(localstackS3 || exposeMainPods ? EXTENDED_STARTUP_TIMEOUT_MS : DEFAULT_STARTUP_TIMEOUT_MS);
+		(localstackS3 || exposeMainPods || Boolean(upgradeTargetImage)
+			? EXTENDED_STARTUP_TIMEOUT_MS
+			: DEFAULT_STARTUP_TIMEOUT_MS);
 
 	return {
 		profile: profileDef?.name,
 		stackLabel: profileDef?.name ?? example,
 		example,
-		n8nImage: nonEmptyString(config.n8nImage) ?? TEST_CONTAINER_IMAGES.n8n,
+		n8nImage,
+		upgradeTargetImage,
 		k3sImage: nonEmptyString(config.k3sImage) ?? DEFAULT_K3S_IMAGE,
 		helmChartRef: nonEmptyString(config.helmChartRef) ?? DEFAULT_CHART_REF,
 		helmChartRepo: nonEmptyString(config.helmChartRepo) ?? DEFAULT_CHART_REPO,
 		startupTimeoutMs,
 		extraValuesFiles,
+		profileDefaultValues: profileDef?.defaultValues,
 		runPreHook,
 		localstackS3,
 		s3Bucket,
@@ -415,15 +493,7 @@ export function getExposedNodePorts(
 		ports.push(LOCALSTACK_NODE_PORT);
 	}
 	if (options.exposeMainPods) {
-		if (
-			!Number.isSafeInteger(options.mainReplicaCount) ||
-			options.mainReplicaCount < 2 ||
-			options.mainReplicaCount > MAX_MAIN_REPLICA_COUNT
-		) {
-			throw new Error(
-				`mainReplicaCount must be an integer between 2 and ${MAX_MAIN_REPLICA_COUNT}, got ${String(options.mainReplicaCount)}`,
-			);
-		}
+		assertValidMainReplicaCount(options.mainReplicaCount);
 		for (let i = 0; i < options.mainReplicaCount; i++) {
 			ports.push(MAIN_POD_NODE_PORT_BASE + i);
 		}
@@ -458,11 +528,23 @@ export function deriveRunnersImage(n8nImage: string): {
 	};
 }
 
-/** Resolve the chart example, CI overlay, optional pre-install hook, and any custom values files. */
+/** Write profile default values as a JSON-formatted Helm values file so custom `--values` files override them. */
+export function writeProfileValuesFile(
+	dir: string,
+	profile: HelmProfileName,
+	values: Readonly<Record<string, unknown>>,
+): string {
+	const filePath = join(dir, `n8n-profile-${profile}.values.json`);
+	writeFileSync(filePath, `${JSON.stringify(values, null, 2)}\n`, 'utf-8');
+	return filePath;
+}
+
+/** Resolve the chart example, CI overlay, optional profile defaults file, pre-install hook, and any custom values files. */
 export function resolveChartFiles(
 	chartDir: string,
 	example: string,
 	extraValuesFiles: string[] = [],
+	profileValuesFile?: string,
 ): ResolvedChartFiles {
 	const chartPath = join(chartDir, 'charts', 'n8n');
 	const exampleFiles = [
@@ -474,6 +556,10 @@ export function resolveChartFiles(
 		throw new Error(`Unknown chart example "${example}": ${missingExample} not found`);
 	}
 
+	if (profileValuesFile && !existsSync(profileValuesFile)) {
+		throw new Error(`Profile Helm values file not found: ${profileValuesFile}`);
+	}
+
 	for (const customFile of extraValuesFiles) {
 		if (!existsSync(customFile)) {
 			throw new Error(`Custom Helm values file not found: ${customFile}`);
@@ -482,35 +568,76 @@ export function resolveChartFiles(
 
 	const preHookCandidate = join(chartPath, 'ci', 'install', `${example}.pre.sh`);
 	return {
-		valuesFiles: [...exampleFiles, ...extraValuesFiles],
+		valuesFiles: [
+			...exampleFiles,
+			...(profileValuesFile ? [profileValuesFile] : []),
+			...extraValuesFiles,
+		],
 		preHookPath: existsSync(preHookCandidate) ? preHookCandidate : undefined,
 	};
 }
 
-/** Extract sorted names of Running, Ready, non-terminating pods from `kubectl get pods -o json`. */
-export function extractReadyPodNames(podsJson: string): string[] {
+/** Parse pods from `kubectl get pods -o json` with readiness, termination state, and container images. */
+export function parsePodStatuses(podsJson: string): HelmPodStatus[] {
 	const parsed: unknown = JSON.parse(podsJson);
 	if (!isRecord(parsed) || !Array.isArray(parsed.items)) {
 		return [];
 	}
 
-	const names: string[] = [];
+	const pods: HelmPodStatus[] = [];
 	for (const item of parsed.items) {
 		if (!isRecord(item) || !isRecord(item.metadata) || !isRecord(item.status)) continue;
 		const name = typeof item.metadata.name === 'string' ? item.metadata.name : '';
-		if (!name || item.metadata.deletionTimestamp) continue;
-		if (item.status.phase !== 'Running') continue;
+		const uid = typeof item.metadata.uid === 'string' ? item.metadata.uid : '';
+		if (!name || !uid) continue;
+
+		const terminating = Boolean(item.metadata.deletionTimestamp);
+		const phase = typeof item.status.phase === 'string' ? item.status.phase : '';
 		const conditions = Array.isArray(item.status.conditions) ? item.status.conditions : [];
-		const isReady = conditions.some(
+		const hasReadyCondition = conditions.some(
 			(condition) =>
 				isRecord(condition) && condition.type === 'Ready' && condition.status === 'True',
 		);
-		if (isReady) {
-			names.push(name);
+		const ready = !terminating && phase === 'Running' && hasReadyCondition;
+
+		const containers: Record<string, string> = {};
+		const specContainers =
+			isRecord(item.spec) && Array.isArray(item.spec.containers) ? item.spec.containers : [];
+		for (const container of specContainers) {
+			if (
+				isRecord(container) &&
+				typeof container.name === 'string' &&
+				typeof container.image === 'string'
+			) {
+				containers[container.name] = container.image;
+			}
 		}
+
+		pods.push({ name, uid, phase, ready, terminating, containers });
 	}
 
-	return names.sort();
+	return pods.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Evaluate pod replacement progress against the deleted pod UID and all pre-delete pod UIDs. */
+export function evaluatePodReplacement(
+	pods: readonly HelmPodStatus[],
+	deletedPodUid: string,
+	initialPodUids: ReadonlySet<string>,
+): HelmPodReplacementState {
+	const oldPod = pods.find((pod) => pod.uid === deletedPodUid);
+	const replacementPods = pods.filter(
+		(pod) => !pod.terminating && pod.uid !== deletedPodUid && !initialPodUids.has(pod.uid),
+	);
+	const readyReplacementPod = replacementPods.find((pod) => pod.ready);
+	const replacementPod = readyReplacementPod ?? replacementPods[0];
+
+	return {
+		oldPodPresent: oldPod !== undefined,
+		oldPodTerminating: oldPod?.terminating ?? false,
+		replacementPod,
+		readyReplacementPod,
+	};
 }
 
 /** Escape characters interpreted by Helm's `--set` / `--set-string` parser (`\`, `,`, `{`, `}`). */
@@ -618,6 +745,47 @@ export function buildHelmSetFlags(options: BuildHelmSetFlagsOptions): string[] {
 	return flags;
 }
 
+/**
+ * Compute a Helm `--timeout` duration (in whole seconds) shorter than `remainingMs` so Helm
+ * finishes cleanly and reports its own wait diagnostics before the outer process deadline kills it.
+ */
+export function resolveHelmWaitTimeout(remainingMs: number, marginMs = 30_000): string {
+	const effectiveMarginMs = remainingMs > marginMs ? marginMs : Math.floor(remainingMs / 2);
+	const seconds = Math.max(1, Math.floor((remainingMs - effectiveMarginMs) / 1_000));
+	return `${seconds}s`;
+}
+
+/** Build `helm upgrade` CLI arguments to update the n8n and task-runner images while preserving release values. */
+export function buildHelmUpgradeArgs(options: BuildHelmUpgradeArgsOptions): string[] {
+	const releaseName = nonEmptyString(options.releaseName) ?? DEFAULT_HELM_RELEASE_NAME;
+	const chartPath = nonEmptyString(options.chartPath);
+	if (!chartPath) {
+		throw new Error('Helm upgrade chartPath cannot be empty');
+	}
+	const targetImage = nonEmptyString(options.targetImage);
+	if (!targetImage) {
+		throw new Error('Helm upgrade targetImage cannot be empty');
+	}
+	const timeout = nonEmptyString(options.timeout) ?? '5m';
+	const { repository, tag, runnersRepository } = deriveRunnersImage(targetImage);
+
+	return [
+		'upgrade',
+		releaseName,
+		chartPath,
+		'--reuse-values',
+		'--set-string',
+		`image.repository=${escapeHelmSetValue(repository)}`,
+		'--set-string',
+		`image.tag=${escapeHelmSetValue(tag)}`,
+		'--set-string',
+		`taskRunners.image.repository=${escapeHelmSetValue(runnersRepository)}`,
+		'--wait',
+		'--timeout',
+		timeout,
+	];
+}
+
 /** Check whether LocalStack S3 is ready from a `/_localstack/health` response body. */
 export function isLocalStackS3Healthy(body: string): boolean {
 	try {
@@ -722,6 +890,41 @@ export function buildMainPodServiceManifest(options: { index: number; nodePort: 
 	].join('\n');
 }
 
+/**
+ * Build a dedicated NodePort Service manifest for an n8n chart component so K3s NodePorts
+ * route traffic without mutating Helm-managed Services (which conflicts with Helm v4 server-side apply).
+ */
+export function buildComponentNodePortServiceManifest(options: {
+	name: string;
+	component: 'main' | 'webhook-processor';
+	nodePort: number;
+	releaseName?: string;
+}): string {
+	const name = nonEmptyString(options.name);
+	if (!name) {
+		throw new Error('NodePort Service name cannot be empty');
+	}
+	const releaseName = nonEmptyString(options.releaseName) ?? DEFAULT_HELM_RELEASE_NAME;
+	return [
+		'apiVersion: v1',
+		'kind: Service',
+		'metadata:',
+		`  name: ${name}`,
+		'spec:',
+		'  type: NodePort',
+		'  selector:',
+		'    app.kubernetes.io/name: n8n',
+		`    app.kubernetes.io/instance: ${JSON.stringify(releaseName)}`,
+		`    app.kubernetes.io/component: ${options.component}`,
+		'  ports:',
+		'    - name: http',
+		'      port: 5678',
+		'      targetPort: 5678',
+		`      nodePort: ${options.nodePort}`,
+		'',
+	].join('\n');
+}
+
 /** Parse CLI arguments for `helm-start-stack.ts`. */
 export function parseHelmCliArgs(argv: string[]): ParsedHelmCliArgs {
 	const { values } = parseArgs({
@@ -740,6 +943,7 @@ export function parseHelmCliArgs(argv: string[]): ParsedHelmCliArgs {
 			'chart-license-secret': { type: 'boolean' },
 			'no-chart-license-secret': { type: 'boolean' },
 			image: { type: 'string' },
+			'upgrade-target-image': { type: 'string' },
 			'chart-ref': { type: 'string' },
 			'chart-repo': { type: 'string' },
 			'k3s-image': { type: 'string' },
@@ -782,19 +986,15 @@ export function parseHelmCliArgs(argv: string[]): ParsedHelmCliArgs {
 			);
 		}
 		mainReplicaCount = Number.parseInt(raw, 10);
-		if (
-			!Number.isSafeInteger(mainReplicaCount) ||
-			mainReplicaCount < 2 ||
-			mainReplicaCount > MAX_MAIN_REPLICA_COUNT
-		) {
-			throw new Error(
-				`Invalid --main-replica-count "${values['main-replica-count']}" (expected integer between 2 and ${MAX_MAIN_REPLICA_COUNT})`,
-			);
-		}
+		assertValidMainReplicaCount(mainReplicaCount);
 	}
 
 	if (values.values?.some((file) => file.trim().length === 0)) {
 		throw new Error('Invalid --values argument: path cannot be empty');
+	}
+
+	if (values['upgrade-target-image'] !== undefined && !values['upgrade-target-image'].trim()) {
+		throw new Error('Invalid --upgrade-target-image argument: image cannot be empty');
 	}
 
 	const envOverrides: Record<string, string> = {};
@@ -820,6 +1020,7 @@ export function parseHelmCliArgs(argv: string[]): ParsedHelmCliArgs {
 			exposeWebhookProcessor: values['expose-webhook-processor'] ? true : undefined,
 			usesChartLicenseSecret,
 			n8nImage: values.image,
+			upgradeTargetImage: values['upgrade-target-image']?.trim(),
 			helmChartRef: values['chart-ref'],
 			helmChartRepo: values['chart-repo'],
 			k3sImage: values['k3s-image'],

@@ -282,7 +282,10 @@ export { RESOURCE_EXPLORATION_UNAVAILABLE } from './constants/resource-explorati
 export { parseModelHeadersJson } from './utils/parse-model-headers';
 export { modelConfigId } from './utils/model-config-id';
 export { isEndpointModelConfig } from './utils/modal-session';
-export { resolveCustomModelExperimentDefaultsFromEnv } from './utils/custom-model-defaults';
+export {
+	hasCustomModelDefaults,
+	resolveCustomModelExperimentDefaultsFromEnv,
+} from './utils/custom-model-defaults';
 export {
 	AppNamespaceTakenError,
 	WorkflowSaveConflictError,
@@ -757,8 +760,6 @@ export const downgradeUnchangedNodeBlockers: typeof WorkflowNodeDiffMod.downgrad
 	lazyFunction(() => loadWorkflowNodeDiff().downgradeUnchangedNodeBlockers);
 export const computeChangedNodeNames: typeof WorkflowNodeDiffMod.computeChangedNodeNames =
 	lazyFunction(() => loadWorkflowNodeDiff().computeChangedNodeNames);
-export const restoreAutoAttachedCredentials: typeof WorkflowNodeDiffMod.restoreAutoAttachedCredentials =
-	lazyFunction(() => loadWorkflowNodeDiff().restoreAutoAttachedCredentials);
 export const computeChatModelValidationIssues: typeof ChatModelValidationMod.computeChatModelValidationIssues =
 	lazyFunction(() => loadChatModelValidation().computeChatModelValidationIssues);
 export const computeChatModelValidationWarnings: typeof ChatModelValidationMod.computeChatModelValidationWarnings =

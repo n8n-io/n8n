@@ -3,14 +3,13 @@ import { computed, onMounted, ref } from 'vue';
 import {
 	N8nEmptyState,
 	N8nButton,
-	N8nDataTableServer,
 	N8nHeading,
-	N8nLoading,
 	N8nText,
 	N8nTooltip,
 	N8nBadge,
 } from '@n8n/design-system';
-import type { TableHeader } from '@n8n/design-system';
+import { N8nDataTableServer, N8nLoading } from '@n8n/design-system/legacy';
+import type { TableHeader } from '@n8n/design-system/legacy';
 import type { AiGatewayUsageEntry } from '@n8n/api-types';
 import { useI18n } from '@n8n/i18n';
 import { useRouter } from 'vue-router';

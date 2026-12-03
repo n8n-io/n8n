@@ -1,5 +1,5 @@
 import type { PromotionDirection, PromotionPreview } from '@n8n/api-types';
-import { useMessage } from '@n8n/design-system';
+import { useMessage } from '@n8n/design-system/legacy';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';

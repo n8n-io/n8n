@@ -41,8 +41,8 @@ vi.mock('../promotions.api', () => ({ getPromotionSettings }));
 const mockShowMessage = vi.fn();
 const mockConfirm = vi.fn();
 
-vi.mock('@n8n/design-system', async () => ({
-	...(await vi.importActual<object>('@n8n/design-system')),
+vi.mock('@n8n/design-system/legacy', async () => ({
+	...(await vi.importActual<object>('@n8n/design-system/legacy')),
 	useMessage: () => ({ confirm: mockConfirm }),
 }));
 
@@ -136,6 +136,7 @@ describe('PromotionEnvironmentView', () => {
 			whoCanApprove: 'instanceAdmins',
 			whoCanApply: 'instanceAdmins',
 			requireApproval: 'whenConfigured',
+			projectEnvironments: false,
 		});
 	});
 
@@ -361,6 +362,7 @@ describe('PromotionEnvironmentView', () => {
 			whoCanApprove: 'instanceAdmins',
 			whoCanApply: 'instanceAdmins',
 			requireApproval: 'alwaysRequired',
+			projectEnvironments: false,
 		});
 		api.fetchPromotionEnvironment.mockResolvedValue(
 			applyEnvironment({
