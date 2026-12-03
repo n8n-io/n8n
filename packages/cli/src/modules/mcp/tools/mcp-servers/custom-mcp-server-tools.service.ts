@@ -527,7 +527,7 @@ export class McpCustomServerToolsService {
 			name: MCP_LIST_CUSTOM_MCP_SERVER_TOOL_CANDIDATES_TOOL_NAME,
 			config: {
 				description:
-					'List workflows or agents in a custom MCP server project that can be added as tools. Workflows must be published, start with a "When Executed by Another Workflow" trigger, and allow calls from other workflows. Set includeUnusable=true to see why other items cannot be added.',
+					'List workflows or agents in a custom MCP server project that can be added as tools. Workflows must be published, start with a supported trigger (When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger), and allow calls from other workflows. Set includeUnusable=true to see why other items cannot be added.',
 				inputSchema: listCandidatesInput,
 				annotations: {
 					title: 'List Custom MCP Server Tool Candidates',
@@ -608,7 +608,7 @@ export class McpCustomServerToolsService {
 			name: MCP_ADD_CUSTOM_MCP_SERVER_WORKFLOW_TOOLS_TOOL_NAME,
 			config: {
 				description:
-					'Add one or more project workflows as tools on a custom MCP server. Each workflow must belong to the server project, start with a "When Executed by Another Workflow" trigger, allow calls from other workflows, and be published (unless allowDraft=true). When adding a single workflow, you can set toolName, description, and inputDescriptions directly.',
+					'Add one or more project workflows as tools on a custom MCP server. Each workflow must belong to the server project, start with a supported trigger (When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger), allow calls from other workflows, and be published (unless allowDraft=true). When adding a single workflow, you can set toolName, description, and inputDescriptions directly.',
 				inputSchema: addWorkflowToolsInput,
 				annotations: {
 					title: 'Add Custom MCP Server Workflow Tools',

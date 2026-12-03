@@ -232,7 +232,9 @@ describe('custom MCP servers', () => {
 			expect(instructions).toContain(toolName);
 		}
 		expect(instructions).toContain('allowDraft=true');
-		expect(instructions).toContain('When Executed by Another Workflow');
+		expect(instructions).toContain(
+			'supported trigger (When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger)',
+		);
 	});
 
 	it('omits custom MCP server guidance when disabled', () => {
