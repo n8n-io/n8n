@@ -110,13 +110,14 @@ export function useTypeAccessDetails({
 			return { kind, name, entry: readThisVisit(kind)?.types.get(name) };
 		},
 		(opened) => {
-			const key = opened && `${opened.kind}:${opened.name}`;
-			if (key === trackedDetails) return;
 			if (!opened) {
 				trackedDetails = undefined;
+				// A dialog can close before the read lists its type, and the next opening can be a link.
+				detailsOpenedFromTable = undefined;
 				return;
 			}
-			if (!opened.entry) return;
+			const key = `${opened.kind}:${opened.name}`;
+			if (key === trackedDetails || !opened.entry) return;
 			trackedDetails = key;
 			onOpened?.({
 				kind: opened.kind,
