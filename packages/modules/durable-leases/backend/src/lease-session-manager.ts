@@ -75,6 +75,8 @@ export class LeaseSessionManager {
 
 	private inFlightCount: Promise<void> | undefined;
 
+	private queuedCountId: string | undefined;
+
 	private readonly pendingDeletes = new Set<Promise<void>>();
 
 	private readonly abandonedInserts = new Set<Promise<void>>();
@@ -289,10 +291,18 @@ export class LeaseSessionManager {
 	}
 
 	private countLiveSessions(id: string): void {
-		// One count at a time, so counts never land out of order.
-		if (this.inFlightCount !== undefined) return;
+		// One count at a time, so counts never land out of order; a renewal during a count queues one more.
+		if (this.inFlightCount !== undefined) {
+			this.queuedCountId = id;
+			return;
+		}
 		this.inFlightCount = this.reportLiveSessions(id).finally(() => {
 			this.inFlightCount = undefined;
+			const queued = this.queuedCountId;
+			this.queuedCountId = undefined;
+			if (queued !== undefined && !this.stopped && this.currentId === queued) {
+				this.countLiveSessions(queued);
+			}
 		});
 	}
 

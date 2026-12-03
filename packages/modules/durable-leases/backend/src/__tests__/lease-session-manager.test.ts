@@ -1005,6 +1005,30 @@ describe('LeaseSessionManager', () => {
 			expect(metrics.setLiveSessions).not.toHaveBeenCalled();
 		});
 
+		it('counts once more after a pending count when renewals succeed during it', async () => {
+			let finishCount!: (count: number) => void;
+			sessions.countUnexpired
+				.mockImplementationOnce(
+					async () => await new Promise<number>((resolve) => (finishCount = resolve)),
+				)
+				.mockResolvedValueOnce(5);
+			await session.start();
+
+			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000 * 3);
+
+			expect(sessions.renewLive).toHaveBeenCalledTimes(3);
+			expect(sessions.countUnexpired).toHaveBeenCalledTimes(1);
+
+			finishCount(3);
+			await vi.advanceTimersByTimeAsync(0);
+
+			expect(sessions.countUnexpired).toHaveBeenCalledTimes(2);
+			expect(metrics.setLiveSessions.mock.calls).toEqual([
+				['test-kind', 3],
+				['test-kind', 5],
+			]);
+		});
+
 		it('sets no gauge when the session is lost during the count', async () => {
 			let finishCount!: (count: number) => void;
 			sessions.countUnexpired.mockImplementationOnce(
