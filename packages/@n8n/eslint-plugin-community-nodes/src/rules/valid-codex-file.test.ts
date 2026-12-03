@@ -19,11 +19,12 @@ function writeFile(filePath: string, content: string) {
 	writeFileSync(filePath, content);
 }
 
-/** A node source whose description sets the given version properties */
-const nodeSource = (versionProperties: string) => `
+/** A node source whose description sets the given version properties, with optional code before the class */
+const nodeSource = (versionProperties: string, before = '') => `
 import type { INodeType, INodeTypeDescription } from 'n8n-workflow';
 
 const VERSION = 1;
+${before}
 
 export class Foo implements INodeType {
 	description: INodeTypeDescription = {
@@ -49,13 +50,13 @@ const codex = (nodeVersion?: string | number) =>
  * Writes a package with one registered node to disk, since the rule reads
  * "n8n.nodes" and the node file from there. The codex is the file under test
  */
-function nodePackage(versionProperties: string, codexContent: string) {
+function nodePackage(versionProperties: string, codexContent: string, before = '') {
 	const packageDir = join(fixturesDir, `package-${++packageCount}`);
 	writeFile(
 		join(packageDir, 'package.json'),
 		JSON.stringify({ name: 'n8n-nodes-example', n8n: { nodes: ['dist/nodes/Foo/Foo.node.js'] } }),
 	);
-	writeFile(join(packageDir, 'nodes/Foo/Foo.node.ts'), nodeSource(versionProperties));
+	writeFile(join(packageDir, 'nodes/Foo/Foo.node.ts'), nodeSource(versionProperties, before));
 	writeFile(join(packageDir, 'nodes/Foo/Foo.node.json'), codexContent);
 	return { filename: join(packageDir, 'nodes/Foo/Foo.node.json'), code: codexContent };
 }
@@ -168,6 +169,25 @@ exports.Foo = Foo;
 		},
 	],
 	invalid: [
+		(() => {
+			const { filename, code } = nodePackage(
+				'version: 2,',
+				codex('1.0'),
+				"const options = { displayName: 'Options', properties: [] };",
+			);
+			return {
+				name: 'a helper object that looks like a description does not hide the node',
+				filename,
+				code,
+				output: codex('2.0'),
+				errors: [
+					{
+						messageId: 'wrongNodeVersion',
+						data: { actual: '1.0', version: '2', expected: '2.0' },
+					},
+				],
+			};
+		})(),
 		(() => {
 			const { filename, code } = nodePackage('version: 2,', codex('1.0'));
 			return {
