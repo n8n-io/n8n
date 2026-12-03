@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AppPreviewElement } from '@n8n/api-types';
+import type { AppPreviewElement, AppShieldReport } from '@n8n/api-types';
 import { loadAppView } from '@n8n/frontend-module-apps';
 import { defineAsyncComponent, useTemplateRef, watch } from 'vue';
 
@@ -12,7 +12,10 @@ const props = defineProps<{
 	assistantWorking?: boolean;
 }>();
 
-const emit = defineEmits<{ deleted: [appId: string] }>();
+const emit = defineEmits<{
+	deleted: [appId: string];
+	'fix-shield-findings': [report: AppShieldReport];
+}>();
 
 const store = useInstanceAiStore();
 const AppView = defineAsyncComponent(loadAppView);
@@ -38,8 +41,10 @@ function addElementToChat(element: AppPreviewElement) {
 		inspectable
 		:element-selected="store.hasComposerElementFor(appId)"
 		:assistant-working="assistantWorking"
+		fix-shield-with-assistant
 		data-test-id="instance-ai-app-preview"
 		@deleted="emit('deleted', $event)"
 		@element-selected="addElementToChat"
+		@fix-shield-findings="emit('fix-shield-findings', $event)"
 	/>
 </template>

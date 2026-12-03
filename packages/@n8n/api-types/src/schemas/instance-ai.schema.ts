@@ -2200,6 +2200,7 @@ export const INSTANCE_AI_PREFILL_TYPES = [
 	'handoff_execution_error',
 	'handoff_credential_setup',
 	'handoff_fix_with_ai',
+	'handoff_app_shield_fix',
 	'handoff_setup_panel_execute',
 	'handoff_agent_change_request',
 	'handoff_migration_report',

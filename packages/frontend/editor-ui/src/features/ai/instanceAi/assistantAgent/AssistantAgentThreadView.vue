@@ -3,6 +3,7 @@ import {
 	EXTENDED_PROMPT_MAX_LENGTH,
 	type AgentJsonConfig,
 	type AgentSseEvent,
+	type AppShieldReport,
 	type AssistantAgentTargetsState,
 	type InstanceAiAttachment,
 	type InstanceAiHandoffContext,
@@ -103,6 +104,7 @@ import {
 	INSTANCE_AI_THREAD_SESSION_VIEW,
 	INSTANCE_AI_VIEW,
 } from '../constants';
+import { buildAppShieldFixPrompt } from '../appShieldFix';
 import { buildFixWithAiPrompt } from '../fixWithAi';
 import { formatAgentPreviewContextLabel } from '../instanceAi.handoffContext';
 import { useInstanceAiStore } from '../instanceAi.store';
@@ -738,6 +740,16 @@ function handleWorkflowSucceeded(workflowId: string): void {
 function dismissFixWithAiOffer(): void {
 	const offer = activeFixWithAiOffer.value;
 	if (offer) dismissedExecutionId.value = offer.executionId;
+}
+
+async function handleFixAppShieldFindings(report: AppShieldReport): Promise<void> {
+	if (!panel.value) return;
+	const text = buildAppShieldFixPrompt(report);
+	messageTelemetry.expectHostSend({
+		text,
+		authorship: { kind: 'prefill', prefillType: 'handoff_app_shield_fix' },
+	});
+	await panel.value.sendHostMessage(text);
 }
 
 async function handleFixWithAiFromOffer(): Promise<void> {
@@ -1383,6 +1395,7 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 								:refresh-key="preview.appRefreshKey.value"
 								:assistant-working="preview.isActiveAppInLiveTurn.value"
 								@deleted="preview.closeTab"
+								@fix-shield-findings="handleFixAppShieldFindings"
 							/>
 							<InstanceAiMcpServerPreview
 								v-if="preview.isPreviewVisible.value && preview.activeMcpServer.value"

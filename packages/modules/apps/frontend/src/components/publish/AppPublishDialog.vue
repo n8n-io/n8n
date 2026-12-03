@@ -22,12 +22,13 @@ import {
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
+import { computed, inject, nextTick, ref, useTemplateRef, watch } from 'vue';
 
 import { getAppPublishPreview, publishApp } from '../../apps.api';
 import AppLinkField from './AppLinkField.vue';
 import AppPublishResources from './AppPublishResources.vue';
 import AppShieldFindings from './AppShieldFindings.vue';
+import { APP_SHIELD_FIX_KEY } from './appShieldFix';
 import AppProjectAccessNote from './AppProjectAccessNote.vue';
 
 const NAME_MAX_LENGTH = appVersionNameSchema.maxLength ?? 128;
@@ -52,6 +53,12 @@ const resourcesLoadFailed = ref(false);
 const publishError = ref<string | null>(null);
 const shieldReport = ref<AppShieldReport | null>(null);
 const shieldFindings = useTemplateRef<HTMLElement>('shieldFindings');
+const fixWithAssistant = inject(APP_SHIELD_FIX_KEY, null);
+// A failed check has nothing for the Assistant to fix, so only findings offer the button.
+const canFixWithAssistant = computed(
+	() =>
+		!!fixWithAssistant?.value && !!shieldReport.value?.findings.some(({ blocking }) => blocking),
+);
 
 const pendingResources = computed(() =>
 	resources.value.filter(({ published, hasChanges }) => !published || hasChanges),
@@ -131,6 +138,13 @@ async function publish() {
 	}
 }
 
+function fixShieldFindings() {
+	const fix = fixWithAssistant?.value;
+	if (!fix || !shieldReport.value) return;
+	fix(shieldReport.value);
+	open.value = false;
+}
+
 watch(open, (isOpen) => isOpen && reset(), { immediate: true });
 </script>
 
@@ -142,8 +156,18 @@ watch(open, (isOpen) => isOpen && reset(), { immediate: true });
 		data-test-id="app-publish-dialog"
 	>
 		<N8nDialogBody :class="$style.body">
-			<div v-if="shieldReport" ref="shieldFindings">
+			<div v-if="shieldReport" ref="shieldFindings" :class="$style.shield">
 				<AppShieldFindings :report="shieldReport" />
+				<N8nButton
+					v-if="canFixWithAssistant"
+					:class="$style.fixButton"
+					variant="outline"
+					icon="wand-sparkles"
+					:label="i18n.baseText('apps.shield.fixWithAssistant')"
+					data-test-id="app-shield-fix-with-assistant"
+					data-attr="app-shield-fix-with-assistant"
+					@click="fixShieldFindings"
+				/>
 			</div>
 			<N8nInputLabel
 				:label="i18n.baseText('apps.publish.dialog.name')"
@@ -232,6 +256,16 @@ watch(open, (isOpen) => isOpen && reset(), { immediate: true });
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--sm);
+}
+
+.shield {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--xs);
+}
+
+.fixButton {
+	align-self: flex-start;
 }
 
 .counter {

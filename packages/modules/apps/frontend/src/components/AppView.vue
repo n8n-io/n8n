@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AppPreviewElement, AppResponse } from '@n8n/api-types';
+import type { AppPreviewElement, AppResponse, AppShieldReport } from '@n8n/api-types';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
@@ -8,7 +8,7 @@ import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
-import { computed, ref, watch } from 'vue';
+import { computed, provide, ref, watch } from 'vue';
 
 import { getApp } from '../apps.api';
 import type { AppViewTab } from '../apps.constants';
@@ -16,6 +16,7 @@ import { useAppVersions } from '../composables/useAppVersions';
 import AppHeader from './AppHeader.vue';
 import AppPreview from './AppPreview.vue';
 import AppConfigure from './configure/AppConfigure.vue';
+import { APP_SHIELD_FIX_KEY } from './publish/appShieldFix';
 import AppVersionsPanel from './versions/AppVersionsPanel.vue';
 
 const props = defineProps<{
@@ -24,12 +25,24 @@ const props = defineProps<{
 	inspectable?: boolean;
 	elementSelected?: boolean;
 	assistantWorking?: boolean;
+	/** Shows a fix button for n8n Shield findings. Set only where the Assistant can take them. */
+	fixShieldWithAssistant?: boolean;
 }>();
 
 const emit = defineEmits<{
 	deleted: [appId: string];
 	'element-selected': [element: AppPreviewElement];
+	'fix-shield-findings': [report: AppShieldReport];
 }>();
+
+provide(
+	APP_SHIELD_FIX_KEY,
+	computed(() =>
+		props.fixShieldWithAssistant
+			? (report: AppShieldReport) => emit('fix-shield-findings', report)
+			: null,
+	),
+);
 
 const i18n = useI18n();
 const toast = useToast();

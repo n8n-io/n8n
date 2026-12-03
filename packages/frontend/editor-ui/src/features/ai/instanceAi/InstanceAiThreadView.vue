@@ -11,7 +11,11 @@ import {
 } from '@n8n/design-system';
 import { useDebounceFn, useElementSize, useWindowSize } from '@vueuse/core';
 import { useI18n } from '@n8n/i18n';
-import type { InstanceAiAgentAttachment, InstanceAiConfirmationInputType } from '@n8n/api-types';
+import type {
+	AppShieldReport,
+	InstanceAiAgentAttachment,
+	InstanceAiConfirmationInputType,
+} from '@n8n/api-types';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { DEBOUNCE_TIME } from '@/app/constants';
@@ -67,6 +71,7 @@ import OpenWorkflowInAssistantNotification from '@/experiments/openWorkflowInAss
 import InstanceAiWorkflowPreview, {
 	type WorkflowFailuresReport,
 } from './components/InstanceAiWorkflowPreview.vue';
+import { buildAppShieldFixPrompt } from './appShieldFix';
 import { buildFixWithAiPrompt } from './fixWithAi';
 import { isAgentWorthTesting, testAgentOfferKey } from './testAgentOffer';
 import InstanceAiDataTablePreview from './components/InstanceAiDataTablePreview.vue';
@@ -665,6 +670,14 @@ onUnmounted(() => {
 const workflowPreviewRef =
 	useTemplateRef<InstanceType<typeof InstanceAiWorkflowPreview>>('workflowPreview');
 
+function handleFixAppShieldFindings(report: AppShieldReport) {
+	conversationRef.value?.resetScroll();
+	void thread.sendMessage(buildAppShieldFixPrompt(report), {
+		authorship: { kind: 'prefill', prefillType: 'handoff_app_shield_fix' },
+		pushRef: rootStore.pushRef,
+	});
+}
+
 function handleFixWithAiFromOffer() {
 	const offer = activeFixWithAiOffer.value;
 	if (!offer) return;
@@ -1162,6 +1175,7 @@ function handleNewThreadClick() {
 								:refresh-key="preview.appRefreshKey.value"
 								:assistant-working="preview.isActiveAppInLiveTurn.value"
 								@deleted="preview.closeTab"
+								@fix-shield-findings="handleFixAppShieldFindings"
 							/>
 							<InstanceAiMcpServerPreview
 								v-if="preview.isPreviewVisible.value && preview.activeMcpServer.value"

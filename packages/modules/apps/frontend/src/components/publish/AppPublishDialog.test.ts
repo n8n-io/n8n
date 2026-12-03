@@ -6,7 +6,11 @@ import { flushPromises } from '@vue/test-utils';
 
 import { PUBLISHED_URL, testApp, testVersion } from '../../__tests__/fixtures';
 import { getAppPublishPreview, publishApp } from '../../apps.api';
+import type { AppShieldReport } from '@n8n/api-types';
+import { computed } from 'vue';
+
 import AppPublishDialog from './AppPublishDialog.vue';
+import { APP_SHIELD_FIX_KEY } from './appShieldFix';
 
 vi.mock('../../apps.api');
 
@@ -128,6 +132,70 @@ describe('AppPublishDialog', () => {
 				.compareDocumentPosition(screen.getByTestId('app-publish-name')) &
 				Node.DOCUMENT_POSITION_FOLLOWING,
 		).toBeTruthy();
+	});
+
+	describe('fix with the Assistant', () => {
+		const blockedReport: AppShieldReport = {
+			threshold: 'high',
+			findings: [
+				{
+					provider: 'webhook',
+					blocking: true,
+					severity: 'high',
+					title: 'This template shows content as raw HTML with v-html.',
+					description: 'Show user content as text.',
+					file: 'src/NoteCard.vue',
+					line: 18,
+				},
+			],
+			failures: [],
+		};
+
+		function blockWith(report: AppShieldReport) {
+			vi.mocked(publishApp).mockRejectedValue(
+				new ResponseError('Blocked', { httpStatusCode: 422, meta: { shield: report } }),
+			);
+		}
+
+		function inAssistant(fix: (report: AppShieldReport) => void) {
+			return { global: { provide: { [APP_SHIELD_FIX_KEY]: computed(() => fix) } } };
+		}
+
+		it('sends the findings to the Assistant and closes', async () => {
+			blockWith(blockedReport);
+			const fix = vi.fn();
+			const { emitted } = renderComponent(inAssistant(fix));
+
+			await userEvent.click(await screen.findByTestId('app-publish-dialog-confirm'));
+			await userEvent.click(await screen.findByTestId('app-shield-fix-with-assistant'));
+
+			expect(fix).toHaveBeenCalledWith(blockedReport);
+			expect(emitted('update:open')).toEqual([[false]]);
+		});
+
+		it('shows no fix button outside the Assistant', async () => {
+			blockWith(blockedReport);
+			renderComponent();
+
+			await userEvent.click(await screen.findByTestId('app-publish-dialog-confirm'));
+
+			await screen.findByTestId('app-shield-findings');
+			expect(screen.queryByTestId('app-shield-fix-with-assistant')).not.toBeInTheDocument();
+		});
+
+		it('shows no fix button when only a check failed', async () => {
+			blockWith({
+				threshold: 'high',
+				findings: [],
+				failures: [{ provider: 'webhook', reason: 'The webhook returned status 500.' }],
+			});
+			renderComponent(inAssistant(vi.fn()));
+
+			await userEvent.click(await screen.findByTestId('app-publish-dialog-confirm'));
+
+			await screen.findByTestId('app-shield-findings');
+			expect(screen.queryByTestId('app-shield-fix-with-assistant')).not.toBeInTheDocument();
+		});
 	});
 
 	it('shows the plain error when the error meta is not a security report', async () => {
