@@ -9,6 +9,8 @@ import { createMockEnterpriseSettings, mockNodeTypeDescription } from '@/__tests
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
 import { waitFor, within } from '@testing-library/vue';
+import { useRouter } from 'vue-router';
+import { onTestFinished } from 'vitest';
 import WorkflowHeaderDraftPublishActions from '@/app/components/MainHeader/WorkflowHeaderDraftPublishActions.vue';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useUIStore } from '@/app/stores/ui.store';
@@ -16,7 +18,7 @@ import { useCollaborationStore } from '@/features/collaboration/collaboration/co
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useWorkflowHistoryStore } from '@/features/workflows/workflowHistory/workflowHistory.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { WORKFLOW_PUBLISH_MODAL_KEY, EnterpriseEditionFeature } from '@/app/constants';
+import { WORKFLOW_PUBLISH_MODAL_KEY, EnterpriseEditionFeature, VIEWS } from '@/app/constants';
 import { MANUAL_TRIGGER_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { STORES } from '@n8n/stores';
 import type { INodeUi } from '@/Interface';
@@ -31,6 +33,7 @@ import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { mockRestrictedNodeTypes } from '@n8n/frontend-module-type-availability-policies/__tests__/mocks';
 import {
 	describeEngineV2Block,
+	useEngineV2FindingsDialog,
 	type EngineCompatibilityReason,
 } from '@n8n/frontend-module-engine-v2';
 import { mockEngineV2Compatibility } from '@n8n/frontend-module-engine-v2/__tests__/mocks';
@@ -74,6 +77,7 @@ vi.mock('vue-router', async (importOriginal) => ({
 			value: {
 				params: { workflowId: 'test' },
 				query: {},
+				meta: {},
 			},
 		},
 	}),
@@ -417,6 +421,289 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 
 			expect(getByTestId('workflow-active-version-indicator')).toBeInTheDocument();
 			expect(getByTestId('workflow-active-version-info')).toBeInTheDocument();
+		});
+
+		// Regression tests for IAM-1890: users without workflow:publish must see the
+		// real publish state indicator (green, yellow, or red), not a hard-coded green dot.
+		describe('indicator state without workflow:publish permission', () => {
+			const noPublishPermissionProps = {
+				...defaultWorkflowProps,
+				workflowPermissions: {
+					...defaultWorkflowProps.workflowPermissions,
+					update: true,
+					publish: false,
+				},
+			};
+
+			const nodeWithBlockingIssues: INodeUi = {
+				id: 'http-1',
+				name: 'HTTP Request',
+				type: 'n8n-nodes-base.httpRequest',
+				typeVersion: 4.2,
+				position: [200, 0],
+				parameters: {},
+				disabled: false,
+				issues: { parameters: { url: ['Parameter "URL" is required.'] } },
+			};
+
+			beforeEach(() => {
+				workflowDocumentStore.setNodes([triggerNode]);
+				workflowDocumentStore.setConnections({});
+				projectsStore.currentProject = createTestProject({
+					id: 'team-project-id',
+					type: ProjectTypes.Team,
+				});
+				uiStore.markStateClean();
+			});
+
+			afterEach(() => {
+				workflowDocumentStore.setNodes([]);
+				workflowDocumentStore.setConnections({});
+				projectsStore.currentProject = null;
+			});
+
+			it('should show published (green) indicator when current version matches published version', () => {
+				workflowDocumentStore.setVersionData({
+					versionId: 'v1',
+					name: null,
+					description: null,
+				});
+				workflowDocumentStore.setActiveState({
+					activeVersionId: 'v1',
+					activeVersion: createMockActiveVersion('v1'),
+				});
+
+				const { getByTestId, getByText } = renderComponent({
+					props: noPublishPermissionProps,
+				});
+
+				expect(getByTestId('workflow-open-publish-modal-button')).toHaveAttribute(
+					'aria-disabled',
+					'true',
+				);
+				expect(getByText("You don't have permission to publish this workflow")).toBeInTheDocument();
+
+				const indicator = getByTestId('workflow-active-version-indicator');
+				expect(indicator.className).toMatch(/indicatorPublished/);
+				expect(indicator.className).not.toMatch(/indicatorChanges|indicatorIssues/);
+			});
+
+			it('should show changes (yellow) indicator when current version differs from published version', () => {
+				workflowDocumentStore.setVersionData({
+					versionId: 'v2',
+					name: null,
+					description: null,
+				});
+				workflowDocumentStore.setActiveState({
+					activeVersionId: 'v1',
+					activeVersion: createMockActiveVersion('v1'),
+				});
+
+				const { getByTestId, getByText } = renderComponent({
+					props: noPublishPermissionProps,
+				});
+
+				expect(getByTestId('workflow-open-publish-modal-button')).toHaveAttribute(
+					'aria-disabled',
+					'true',
+				);
+				expect(getByText("You don't have permission to publish this workflow")).toBeInTheDocument();
+
+				const indicator = getByTestId('workflow-active-version-indicator');
+				expect(indicator.className).toMatch(/indicatorChanges/);
+				expect(indicator.className).not.toMatch(/indicatorPublished/);
+			});
+
+			it('should show changes (yellow) indicator when published workflow has unsaved changes', () => {
+				workflowDocumentStore.setVersionData({
+					versionId: 'v1',
+					name: null,
+					description: null,
+				});
+				workflowDocumentStore.setActiveState({
+					activeVersionId: 'v1',
+					activeVersion: createMockActiveVersion('v1'),
+				});
+				uiStore.markStateDirty();
+
+				const { getByTestId, getByText } = renderComponent({
+					props: noPublishPermissionProps,
+				});
+
+				expect(getByTestId('workflow-open-publish-modal-button')).toHaveAttribute(
+					'aria-disabled',
+					'true',
+				);
+				expect(getByText("You don't have permission to publish this workflow")).toBeInTheDocument();
+
+				const indicator = getByTestId('workflow-active-version-indicator');
+				expect(indicator.className).toMatch(/indicatorChanges/);
+				expect(indicator.className).not.toMatch(/indicatorPublished/);
+			});
+
+			it('should show issues (red) indicator when published workflow has publish-blocking node issues', () => {
+				workflowDocumentStore.setNodes([triggerNode, nodeWithBlockingIssues]);
+				workflowDocumentStore.setConnections({
+					[triggerNode.name]: {
+						main: [[{ node: nodeWithBlockingIssues.name, type: 'main', index: 0 }]],
+					},
+				});
+				workflowDocumentStore.setVersionData({
+					versionId: 'v1',
+					name: null,
+					description: null,
+				});
+				workflowDocumentStore.setActiveState({
+					activeVersionId: 'v1',
+					activeVersion: createMockActiveVersion('v1'),
+				});
+
+				expect(workflowDocumentStore.hasPublishBlockingIssues).toBe(true);
+
+				const { getByTestId, getByText } = renderComponent({
+					props: noPublishPermissionProps,
+				});
+
+				expect(getByTestId('workflow-open-publish-modal-button')).toHaveAttribute(
+					'aria-disabled',
+					'true',
+				);
+				expect(getByText("You don't have permission to publish this workflow")).toBeInTheDocument();
+
+				const indicator = getByTestId('workflow-active-version-indicator');
+				expect(indicator.className).toMatch(/indicatorIssues/);
+				expect(indicator.className).not.toMatch(/indicatorPublished/);
+			});
+
+			it('should show changes (yellow) indicator when published workflow has no activatable trigger', () => {
+				workflowDocumentStore.setNodes([]);
+				workflowDocumentStore.setVersionData({
+					versionId: 'v1',
+					name: null,
+					description: null,
+				});
+				workflowDocumentStore.setActiveState({
+					activeVersionId: 'v1',
+					activeVersion: createMockActiveVersion('v1'),
+				});
+
+				const { getByTestId, getByText } = renderComponent({
+					props: noPublishPermissionProps,
+				});
+
+				expect(getByTestId('workflow-open-publish-modal-button')).toHaveAttribute(
+					'aria-disabled',
+					'true',
+				);
+				expect(getByText("You don't have permission to publish this workflow")).toBeInTheDocument();
+
+				const indicator = getByTestId('workflow-active-version-indicator');
+				expect(indicator.className).toMatch(/indicatorChanges/);
+				expect(indicator.className).not.toMatch(/indicatorPublished/);
+			});
+
+			it('should preserve personal space restriction tooltip alongside indicator state', () => {
+				projectsStore.currentProject = createTestProject({
+					id: 'personal-project-id',
+					type: ProjectTypes.Personal,
+				});
+				workflowDocumentStore.setVersionData({
+					versionId: 'v2',
+					name: null,
+					description: null,
+				});
+				workflowDocumentStore.setActiveState({
+					activeVersionId: 'v1',
+					activeVersion: createMockActiveVersion('v1'),
+				});
+
+				const { getByTestId, getByText } = renderComponent({
+					props: noPublishPermissionProps,
+				});
+
+				expect(getByTestId('workflow-open-publish-modal-button')).toHaveAttribute(
+					'aria-disabled',
+					'true',
+				);
+				expect(
+					getByText(
+						'Workflow publishing is disabled in personal spaces. Move the workflow to a team space to activate',
+					),
+				).toBeInTheDocument();
+
+				const indicator = getByTestId('workflow-active-version-indicator');
+				expect(indicator.className).toMatch(/indicatorChanges/);
+				expect(indicator.className).not.toMatch(/indicatorPublished/);
+			});
+
+			it.each([
+				{ status: 'partial' as const, expectedClass: /indicatorPartial/ },
+				{ status: 'failed' as const, expectedClass: /indicatorIssues/ },
+			])(
+				'should show $status publication indicator while keeping publish disabled',
+				({ status, expectedClass }) => {
+					settingsStore.$patch((state) => {
+						state.settings = {
+							...state.settings,
+							useWorkflowPublicationService: true,
+						};
+					});
+					workflowDocumentStore.setVersionData({
+						versionId: 'v1',
+						name: null,
+						description: null,
+					});
+					workflowDocumentStore.setActiveState({
+						activeVersionId: 'v1',
+						activeVersion: createMockActiveVersion('v1'),
+					});
+					workflowDocumentStore.setPublicationStatus({ status });
+
+					const { getByTestId, getByText } = renderComponent({
+						props: noPublishPermissionProps,
+					});
+
+					expect(getByTestId('workflow-open-publish-modal-button')).toHaveAttribute(
+						'aria-disabled',
+						'true',
+					);
+					expect(
+						getByText("You don't have permission to publish this workflow"),
+					).toBeInTheDocument();
+
+					const indicator = getByTestId('workflow-active-version-indicator');
+					expect(indicator.className).toMatch(expectedClass);
+					expect(indicator.className).not.toMatch(/indicatorPublished/);
+				},
+			);
+
+			it('should show publishing spinner while keeping publish disabled when status is publishing', () => {
+				settingsStore.$patch((state) => {
+					state.settings = {
+						...state.settings,
+						useWorkflowPublicationService: true,
+					};
+				});
+				workflowDocumentStore.setVersionData({
+					versionId: 'v1',
+					name: null,
+					description: null,
+				});
+				workflowDocumentStore.setActiveState({
+					activeVersionId: 'v1',
+					activeVersion: createMockActiveVersion('v1'),
+				});
+				workflowDocumentStore.setPublicationStatus({ status: 'publishing' });
+
+				const { getByTestId, queryByTestId, getByText } = renderComponent({
+					props: noPublishPermissionProps,
+				});
+
+				expect(getByTestId('workflow-open-publish-modal-button')).toBeDisabled();
+				expect(getByText('Publishing…')).toBeInTheDocument();
+				expect(getByTestId('publishing-spinner')).toBeInTheDocument();
+				expect(queryByTestId('workflow-active-version-indicator')).not.toBeInTheDocument();
+			});
 		});
 	});
 
@@ -1646,6 +1933,54 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 				'true',
 			);
 			expect(getByText(describeEngineV2Block())).toBeInTheDocument();
+		});
+
+		it('should link the publish tooltip to the findings, on the editor tab', async () => {
+			setEngineV2Gate();
+			mockEngineV2Compatibility({ reasons: [blockingReason] });
+
+			// The move reaches the editor tab of this workflow.
+			const { currentRoute } = useRouter();
+			const before = currentRoute.value;
+			mockRouterPush.mockImplementationOnce(async () => {
+				currentRoute.value = { ...before, meta: { nodeView: true }, params: { workflowId: '1' } };
+			});
+			onTestFinished(() => {
+				currentRoute.value = before;
+			});
+
+			const { getByTestId } = renderComponent();
+			const link = getByTestId('engine-v2-publish-blocked-link');
+			expect(link).toHaveTextContent('Show issues');
+
+			await userEvent.click(link);
+
+			// The mocked route is not the canvas, so the link goes to the editor tab first.
+			expect(mockRouterPush).toHaveBeenCalledWith({
+				name: VIEWS.WORKFLOW,
+				params: { workflowId: '1' },
+			});
+			await waitFor(() => expect(useEngineV2FindingsDialog().isOpen.value).toBe(true));
+			useEngineV2FindingsDialog().close();
+		});
+
+		it('should not link to the findings when another reason blocks publish', () => {
+			setEngineV2Gate();
+			mockEngineV2Compatibility({ reasons: [blockingReason] });
+			workflowDocumentStore.setNodes([]);
+
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId('engine-v2-publish-blocked-link')).not.toBeInTheDocument();
+		});
+
+		it('should not link to the findings for a warning only', () => {
+			setEngineV2Gate();
+			mockEngineV2Compatibility({ reasons: [warningReason] });
+
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId('engine-v2-publish-blocked-link')).not.toBeInTheDocument();
 		});
 
 		// The NDV, the command bar and the shortcut publish through the event bus,

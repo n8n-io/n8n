@@ -1,7 +1,9 @@
 import type { AgentMessage, JSONObject, SideCallUsageReport, TokenUsage } from '@n8n/agents';
 import {
+	ASSISTANT_RUN_EVENT,
 	ASSISTANT_WORKFLOWS_ARCHIVED_EVENT,
 	InstanceAiConfirmRequestDto,
+	type AiPreferencesAppliedPayload,
 	type InstanceAiAgentAttachment,
 	type InstanceAiApprovalMode,
 	type InstanceAiAttachment,
@@ -44,10 +46,12 @@ import type {
 	SystemAgentTurnOutcome,
 	SystemAgentUserStopScope,
 } from '@/modules/agents/system-agents/system-agent.types';
+import { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
 import { TelemetryProxy } from '@n8n/backend-services';
-import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { redactTelemetryText, TELEMETRY_EVENT } from '@n8n/telemetry';
 import { modelStreamStallOptions } from '@/utils/model-stream-stall-options';
 
+import { buildPreferencesAppliedTelemetry } from '../ai-preferences-telemetry';
 import {
 	readAssistantConfirmationPayload,
 	trackBuilderAskedForInput,
@@ -102,7 +106,10 @@ import {
 	serializeAssistantTurnOptions,
 	type AssistantTurnOptions,
 } from './assistant-turn-options';
-import { AssistantWorkflowSetupRoute } from './assistant-workflow-setup-route';
+import {
+	AssistantWorkflowSetupRoute,
+	workflowIdOfSetupSuspension,
+} from './assistant-workflow-setup-route';
 import {
 	AssistantSandboxWorkspaceSource,
 	type AssistantSandboxLease,
@@ -112,14 +119,16 @@ import {
 export const FILES_ONLY_MESSAGE =
 	'The user attached file(s) without a message. Inspect the first file and give a short summary. Use parse-file for a file that you cannot read directly.';
 
+/** The turns that the chat loads first. The setup panel reads its checklists from them. */
+const EARLIER_SETUP_ITEMS_TURN_LIMIT = 20;
+
 type FormattedTurnError = NonNullable<
 	Awaited<ReturnType<NonNullable<SystemAgentTurnHandle['formatError']>>>
 >;
 
-/** The resource attachments that reach the agent. Node attachments need their gate. */
+/** The resource attachments that reach the agent. */
 function contextAttachmentsOf(
 	attachments: InstanceAiAttachment[] | undefined,
-	nodeContextEnabled: boolean,
 ): InstanceAiResourceAttachment[] {
 	return (attachments ?? []).filter(
 		(
@@ -132,7 +141,7 @@ function contextAttachmentsOf(
 			attachment.type === 'workflow' ||
 			attachment.type === 'agent' ||
 			attachment.type === 'element' ||
-			(attachment.type === 'nodes' && nodeContextEnabled),
+			attachment.type === 'nodes',
 	);
 }
 
@@ -182,14 +191,23 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		private readonly turnOverrides: AssistantTurnOverrides,
 		private readonly telemetry: TelemetryProxy,
 		private readonly runDebug: AssistantRunDebugService,
+		private readonly turnEvents: SystemAgentTurnEventsService,
 	) {
 		this.logger = logger.scoped('instance-ai');
 		this.aiConfig = globalConfig.ai;
 	}
 
-	/** The runtime already requires `project:read` on the working project. */
-	async authorize(user: User): Promise<boolean> {
+	/**
+	 * The checks do not depend on a project, so the thread list runs them too.
+	 * The runtime adds `project:read` on the working project for the other routes.
+	 */
+	async authorizeUser(user: User): Promise<boolean> {
 		return hasGlobalScope(user, 'instanceAi:message') && this.settingsService.isAgentEnabled();
+	}
+
+	/** The Assistant adds no project checks to the floor. */
+	async authorize(): Promise<boolean> {
+		return true;
 	}
 
 	async chatTurnOptions(
@@ -246,12 +264,20 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 	}
 
 	/** The runtime calls this only for a stop that took effect. */
-	onUserStoppedTurn({ threadId, userId }: SystemAgentUserStopScope): void {
+	onUserStoppedTurn({ threadId, userId, suspendedHostMetadata }: SystemAgentUserStopScope): void {
 		this.telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.USER_STOPPED_RUN, {
 			user_id: userId,
 			thread_id: threadId,
 			runtime: 'agents',
 		});
+		// No turn runs while a card waits, so the stop is the end of the run.
+		if (suspendedHostMetadata) {
+			const { runId } = readAssistantTurnOptions(
+				suspendedHostMetadata[ASSISTANT_TURN_METADATA_KEY],
+				this.logger,
+			);
+			this.trackRunEnd({ threadId, userId, runId }, 'cancelled');
+		}
 	}
 
 	/** A setup failure, such as the credit check before the run, gets the turn's error text. */
@@ -274,10 +300,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		try {
 			const experimentGates = await this.adapterService.resolveExperimentGates(user);
 			const turnFiles = turn.type === 'start' ? turn.attachments : [];
-			const contextAttachments = contextAttachmentsOf(
-				request.attachments,
-				experimentGates.nodeContextEnabled,
-			);
+			const contextAttachments = contextAttachmentsOf(request.attachments);
 			// One token manager backs the run and its trace.
 			const proxyRunConfig = await this.turnEnvironment.createProxyRunConfig(user);
 			trace = await this.tracer.startForTurn(turn, {
@@ -302,6 +325,12 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			if (!aborted) {
 				this.reportTurnError(error, 'instance-ai-run', turn, options, trace);
 			}
+			// No turn settles, so the run ends here.
+			this.trackRunEnd(
+				{ threadId: turn.thread.id, userId: turn.user.id, runId: options.runId },
+				aborted ? 'cancelled' : 'errored',
+				{ error, errorSource: 'exception' },
+			);
 			this.errorReporter.endRun(options.runId, errorReporting);
 			await trace?.finish({ status: aborted ? 'cancelled' : 'errored', error });
 			throw error;
@@ -322,9 +351,16 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		const { user, thread } = turn;
 		const { runId, request } = options;
 		const { trace, errorReporting, experimentGates, contextAttachments, proxyRunConfig } = setup;
-		const setupRoute = new AssistantWorkflowSetupRoute(turn.memory, thread.id, this.logger, {
-			setupPanelEnabled: experimentGates.setupPanelEnabled,
-		});
+		// The editor events of the turn carry the run id of the backend events.
+		turn.emitTransientHostEvent(ASSISTANT_RUN_EVENT, { runId });
+		const startedAt = Date.now();
+		const setupRoute = new AssistantWorkflowSetupRoute(
+			turn.memory,
+			thread.id,
+			this.logger,
+			{ setupPanelEnabled: experimentGates.setupPanelEnabled },
+			this.telemetry,
+		);
 		const runtime = this.createTurnRuntime(turn, options, trace, setupRoute);
 		const environment = await this.turnEnvironment.create(
 			{
@@ -337,14 +373,6 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				proxyRunConfig,
 				experimentGates,
 				...(trace ? { tracing: trace.context } : {}),
-				// Whether the turn can build or edit an agent. Auto approval is not part of the Agent
-				// Builder, so such a turn keeps every approval card. The subject is bound after this,
-				// so the first turn of an agent thread counts it here. An attached or mentioned agent
-				// does not bind the thread, but this turn can still edit it, so the turn stays manual.
-				// Later turns that do not attach it use the approval mode of the user.
-				attachesAgent:
-					request.subject?.type === 'agent' ||
-					request.attachments?.some((attachment) => attachment.type === 'agent'),
 			},
 			runtime,
 		);
@@ -431,8 +459,18 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		model.provider = agent.snapshot.model.provider ?? undefined;
 		if (turn.type === 'start') await this.snapshotAttachedAgents(environment, contextAttachments);
 
+		// The setup card that this resume answers, when it answers one.
+		const answered =
+			turn.type === 'resume'
+				? turn.openSuspensions.find(({ toolCallId }) => toolCallId === turn.toolCallId)
+				: undefined;
+		const answeredSetupWorkflowId = workflowIdOfSetupSuspension(
+			answered?.toolName,
+			answered?.suspendPayload,
+		);
 		let usage: { model: string; usage: TokenUsage } | undefined;
 		let inputAccepted: Promise<void> | undefined;
+		let replyText = '';
 		// A resume sends the still-open cards again, so only the cards that are new count as asks.
 		const askedRequestIds = openRequestIdsOf(turn);
 		// The model stream reports these errors. Other errors of the turn were thrown.
@@ -486,6 +524,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				trace?.observeChunk(chunk);
 				contextTurn.observeChunk(chunk);
 				if (chunk.type === 'error') streamErrors.add(chunk.error);
+				if (chunk.type === 'text-delta') replyText += chunk.delta;
 				if (chunk.type === 'tool-call-suspended') {
 					setupRoute.observeSuspension(chunk.toolName, chunk.suspendPayload);
 					this.trackAskedForInput(
@@ -518,12 +557,24 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				try {
 					// Finish before the host events close and the next queued turn reads the cursor.
 					await inputAccepted;
+					this.trackSettledTurn(turn, runId, outcome, {
+						modelId: environment.modelId,
+						promptVersion: environment.orchestrationContext.promptConfiguration?.version,
+						replyText,
+						latencyMs: Date.now() - startedAt,
+						preferences: turnInput?.aiPreferencesTurn?.payload,
+						promptTokens: usage?.usage.promptTokens,
+						errorSource: streamErrors.has(outcome.error) ? 'stream' : 'exception',
+					});
 					await this.claimTurnUsage(user, thread.id, runId, outcome, usage);
 					await this.settleContextTurn(turn, runId, outcome, contextTurn, usage?.usage);
 					// Before the card resumes, so that the resumed turn does not route setup again.
 					await setupRoute.markSuspendedSetupsRouted();
 					// A suspended turn can still be building the workflows it marked.
 					if (outcome.status !== 'suspended') {
+						if (answeredSetupWorkflowId) {
+							await setupRoute.reportSetupCompleted(answeredSetupWorkflowId, runId);
+						}
 						const archived = await this.archiveTemporaryWorkflows(
 							environment.context.workflowService,
 							runtime.temporaryWorkflowMarkers,
@@ -611,6 +662,94 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		}
 	}
 
+	/**
+	 * Sends the events of a settled turn segment, as the current runtime does.
+	 * A suspended segment reports only the text before its card. Only a start
+	 * turn has preferences, so a resume does not report them again.
+	 */
+	private trackSettledTurn(
+		turn: SystemAgentTurn<AssistantSandboxLease>,
+		runId: string,
+		{ status, error }: SystemAgentTurnOutcome,
+		segment: {
+			errorSource: 'stream' | 'exception';
+			modelId: ModelConfig;
+			promptVersion?: string;
+			replyText: string;
+			latencyMs: number;
+			preferences?: AiPreferencesAppliedPayload;
+			promptTokens?: number;
+		},
+	): void {
+		const threadId = turn.thread.id;
+		const userId = turn.user.id;
+		const preferencesApplied =
+			segment.preferences &&
+			buildPreferencesAppliedTelemetry(segment.preferences, {
+				userId,
+				threadId,
+				runId,
+				latencyMs: segment.latencyMs,
+				promptTokens: segment.promptTokens,
+			});
+		if (preferencesApplied) {
+			this.telemetry.track(TELEMETRY_EVENT.CONTEXT.PREFERENCES_APPLIED_TO_TURN, {
+				...preferencesApplied,
+				runtime: 'agents',
+			});
+		}
+		const scope = {
+			thread_id: threadId,
+			...(segment.promptVersion ? { prompt_version: segment.promptVersion } : {}),
+			runtime: 'agents',
+		};
+		if (status === 'completed' || (status === 'suspended' && segment.replyText)) {
+			this.telemetry.track('Builder sent message', {
+				...scope,
+				message: redactTelemetryText(segment.replyText),
+				...(status === 'suspended' ? { is_intermediate: true } : {}),
+			});
+		}
+		if (status === 'completed') this.telemetry.track('Builder satisfied user intent', scope);
+		if (status !== 'suspended') {
+			this.trackRunEnd({ threadId, userId, runId }, status, { ...segment, error });
+		}
+	}
+
+	/** Sends the end of a run. A run can end without a settled turn. */
+	private trackRunEnd(
+		run: { threadId: string; userId: string; runId: string },
+		status: 'completed' | 'cancelled' | 'errored',
+		details: {
+			promptVersion?: string;
+			modelId?: ModelConfig;
+			error?: unknown;
+			errorSource?: 'stream' | 'exception';
+		} = {},
+	): void {
+		const modelId = modelConfigId(details.modelId);
+		const props = {
+			thread_id: run.threadId,
+			run_id: run.runId,
+			...(details.promptVersion ? { prompt_version: details.promptVersion } : {}),
+			...(modelId ? { model_id: modelId } : {}),
+			runtime: 'agents',
+			user_id: run.userId,
+		};
+		this.telemetry.track('instance_ai_run_finished', {
+			...props,
+			status: status === 'errored' ? 'error' : status,
+		});
+		if (status !== 'errored') return;
+		this.telemetry.track('Builder generation errored', {
+			...props,
+			error_message: redactTelemetryText(
+				details.error === undefined ? 'unknown' : getErrorMessage(details.error),
+			),
+			error_source: details.errorSource,
+		});
+	}
+
 	/** Sends "Builder asked for input" once for each new Assistant card. */
 	private trackAskedForInput(
 		userId: string,
@@ -645,16 +784,18 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		setupRoute: AssistantWorkflowSetupRoute,
 	): AssistantTurnRuntime {
 		const lease = turn.workspace;
+		const eventBus = new AssistantEventSink(
+			turn,
+			this.logger,
+			trace ? (event) => trace.observeEvent(event) : undefined,
+		);
+		let earlierSetupItems: Promise<unknown[]> | undefined;
 		return {
 			memory: turn.memory,
 			resourceId: turn.resourceId,
 			temporaryWorkflowMarkers: createThreadTemporaryWorkflowMarkers(turn.memory, turn.thread.id),
 			getProjectId: async () => turn.thread.projectId,
-			eventBus: new AssistantEventSink(
-				turn,
-				this.logger,
-				trace ? (event) => trace.observeEvent(event) : undefined,
-			),
+			eventBus,
 			// Keeps the trace open until the observer and reflector of the turn finish.
 			...(trace?.context.onMemoryTaskEvent
 				? { onMemoryTaskEvent: trace.context.onMemoryTaskEvent }
@@ -679,10 +820,28 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				runId: options.runId,
 				threadId: turn.thread.id,
 			}),
-			readSetupItemsSnapshots: async () => [],
+			// A merge builds on the checklists of earlier turns, and an unchanged one is not sent again.
+			readSetupItemsSnapshots: async () => {
+				earlierSetupItems ??= this.turnEvents
+					.readRecentHostEvents(
+						ASSISTANT_AGENT_ID,
+						turn.user,
+						turn.thread.id,
+						'setup-items',
+						EARLIER_SETUP_ITEMS_TURN_LIMIT,
+					)
+					.catch((error: unknown) => {
+						this.logger.warn('Failed to read the setup checklists of earlier turns', {
+							threadId: turn.thread.id,
+							error: getErrorMessage(error),
+						});
+						return [];
+					});
+				return eventBus.setupItemsSnapshots(await earlierSetupItems);
+			},
 			// The setup panel announces the checklist without suspending the turn.
 			markWorkflowSetupHandled: async (workflowId) =>
-				await setupRoute.markWorkflowSetupHandled(workflowId),
+				await setupRoute.markWorkflowSetupHandled(workflowId, options.runId),
 			sandbox: {
 				resolveConfig: async () =>
 					lease?.config ?? {

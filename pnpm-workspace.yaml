@@ -253,7 +253,7 @@ catalog:
   mermaid: ^11.17.0
   mime-types: 3.0.2
   mocha: ^11.8.0
-  moment-timezone: 0.5.48
+  moment-timezone: 0.6.5
   mqtt-packet: 9.0.0
   ms: 2.1.3
   mysql2: 3.23.1
@@ -402,12 +402,14 @@ overrides:
   '@browserbasehq/stagehand': npm:empty-npm-package@1.0.0
   sharp: npm:empty-npm-package@1.0.0
   ast-types: 0.16.1
+  'lib0@<0.2.119': 0.2.120
+  cross-spawn@6: 6.0.7
+  cross-spawn@7: 7.1.0
   baseline-browser-mapping: ^2.11.0
   '@azure/identity': 4.13.0
   '@azure/msal-node@5.0.0-beta.0 - 7.0': 7.1.0
   '@lezer/common': ^1.2.0
   '@mistralai/mistralai': ^2.2.1
-  '@n8n/typeorm>@sentry/node': catalog:sentry
   'mssql@12.7.0>tedious': 20.0.5
   '@opentelemetry/api': 'catalog:'
   '@opentelemetry/core': 2.10.0
@@ -566,6 +568,8 @@ patchedDependencies:
   '@langchain/google-common@2.1.24': patches/@langchain__google-common@2.1.24.patch
   '@confluentinc/kafka-javascript@1.9.1': patches/@confluentinc__kafka-javascript@1.9.1.patch
   imapflow@1.7.1: patches/imapflow@1.7.1.patch
+  # Preserve literal asterisks and code without bumping the whole Chat SDK.
+  '@chat-adapter/slack@4.39.0': patches/@chat-adapter__slack@4.39.0.patch
   '@chat-adapter/teams@4.39.0': patches/@chat-adapter__teams@4.39.0.patch
   '@chat-adapter/whatsapp@4.39.0': patches/@chat-adapter__whatsapp@4.39.0.patch
   pdf-parse@2.4.5: patches/pdf-parse@2.4.5.patch

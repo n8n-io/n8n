@@ -12,17 +12,12 @@ import { z } from 'zod';
 import type { AiPreferenceDto, AiPreferenceScope } from './ai-preference.schema';
 import { aiPreferenceScopeSchema } from './ai-preference.schema';
 import { assistantArtifactTypeSchema } from './assistant-thread-tabs.schema';
-import {
-	appNameSchema,
-	appNamespaceSchema,
-	appPreviewElementSchema,
-	appVisibilitySchema,
-} from './app.schema';
+import { appNameSchema, appNamespaceSchema, appPreviewElementSchema } from './app.schema';
 import { MAX_APP_BINDINGS } from './app-binding.schema';
 import { folderNameSchema } from './folder.schema';
 import type { McpRegistryServerIconResponse } from './mcp-registry.schema';
 import { TimeZoneSchema } from './timezone.schema';
-import { AgentJsonConfigSchema } from '../agents/agent-json-config.schema';
+import { AgentJsonConfigSchema, type AgentJsonConfig } from '../agents/agent-json-config.schema';
 import {
 	AGENT_BUILDER_TOOL_NAMES,
 	REMOVED_BUILDER_TOOL_NAMES,
@@ -451,6 +446,11 @@ export const instanceContextAbsenceReasonSchema = z.enum(['disabled', 'empty', '
 
 export type InstanceContextAbsenceReason = z.infer<typeof instanceContextAbsenceReasonSchema>;
 
+/** How much a turn used the Assistant, from the tools that returned a result. */
+export const assistantUsageTierSchema = z.enum(['none', 'broad', 'strict']);
+
+export type AssistantUsageTier = z.infer<typeof assistantUsageTierSchema>;
+
 export const instanceContextInjectionSchema = z.discriminatedUnion('state', [
 	z.object({
 		state: z.literal('injected'),
@@ -824,17 +824,33 @@ export const instanceGatewayResourceDecisionSchema = z.enum([
 	'denyOnce',
 	'allowOnce',
 	'allowForSession',
+	/** Open the site with the user's saved login for it. Only for `host-with-saved-login`. */
+	'allowWithSavedLogin',
+	/** Open the site with a new, blank login profile. Only for `host-with-saved-login`. */
+	'allowWithoutSavedLogin',
 ]);
 export type InstanceGatewayResourceDecision = z.infer<typeof instanceGatewayResourceDecisionSchema>;
 
 export const gatewayConfirmationRequiredWirePayloadSchema = z.object({
 	toolGroup: z.string(),
-	/** What resource the approval is for: a site to open (`host`) or a credential to save (`credential-write`). */
-	kind: z.enum(['host', 'credential-write']).optional(),
+	/**
+	 * What the approval is for: a site to open (`host`), a site to open where the user has a saved
+	 * login (`host-with-saved-login`), or a credential to save (`credential-write`).
+	 */
+	kind: z.enum(['host', 'host-with-saved-login', 'credential-write']).optional(),
 	resource: z.string(),
 	description: z.string(),
 	/** Available decision options. */
 	options: z.array(z.string()),
+	/** The user's saved login for the site. Only for `host-with-saved-login`. */
+	savedLogin: z
+		.object({
+			/** The site of the saved login, for example "google.com" for "mail.google.com". */
+			domain: z.string(),
+			/** ISO date. */
+			savedAt: z.string(),
+		})
+		.optional(),
 });
 
 export type GatewayConfirmationRequiredWirePayload = z.infer<
@@ -914,7 +930,6 @@ const appBlueprintBindingSchema = z.discriminatedUnion('status', [
 export const appBlueprintSchema = z.object({
 	name: appNameSchema,
 	namespace: appNamespaceSchema,
-	visibility: appVisibilitySchema,
 	description: z.string().trim().min(1).max(500),
 	theme: z.enum(['light', 'dark', 'both']),
 	bindings: z.array(appBlueprintBindingSchema).max(MAX_APP_BINDINGS).optional(),
@@ -1232,7 +1247,9 @@ export interface InstanceAiBrowserCreateLinkResponse {
  * - `live`: a session is open. The link lets anyone who has it control the browser, so the
  *   client keeps it in memory only. `windowId` names the window the link shows, so the client
  *   can tell a new window from a new link to the same one. `userHasTakenOver` is set after the
- *   user clicked "Take over", until they give control back.
+ *   user clicked "Take over", until they give control back. `loginProfile` is where the session
+ *   keeps its sign-ins: `domain` is its site, and `savedAt`, an ISO date, is set once it is saved.
+ *   `willBeSavedOnSessionEnd` is set once the user chose to save it.
  * - `starting`: a session is opening.
  * - `no-session`: the task runs, but the agent has not opened a session yet.
  * - `disconnected`: the session closed while the task runs. The agent can open a new one.
@@ -1240,7 +1257,13 @@ export interface InstanceAiBrowserCreateLinkResponse {
  *   task runs on another main, or it is not the user's.
  */
 export type InstanceAiCloudBrowserLiveViewResponse =
-	| { status: 'live'; liveViewUrl: string; windowId: string; userHasTakenOver?: boolean }
+	| {
+			status: 'live';
+			liveViewUrl: string;
+			windowId: string;
+			userHasTakenOver?: boolean;
+			loginProfile?: { domain: string; savedAt?: string; willBeSavedOnSessionEnd?: boolean };
+	  }
 	| { status: 'starting' }
 	| { status: 'no-session' }
 	| { status: 'disconnected'; reason: 'connectionLost' | 'idleTimeout' | 'userControlTimeout' }
@@ -1258,6 +1281,12 @@ export const tasksUpdatePayloadSchema = z.object({
 
 /** Host event of an Assistant agent turn with the temporary workflows that the turn end archived. */
 export const ASSISTANT_WORKFLOWS_ARCHIVED_EVENT = 'workflows-archived';
+
+/**
+ * Transient host event of an Assistant agent turn: the id of the run that the
+ * turn belongs to. The turns that resume a card keep the id of their run.
+ */
+export const ASSISTANT_RUN_EVENT = 'assistant-run';
 
 export const workflowsArchivedPayloadSchema = z.object({
 	workflowIds: z.array(z.string()),
@@ -1758,8 +1787,26 @@ export type InstanceAiAppSubject = z.infer<typeof instanceAiAppSubjectSchema>;
 export const instanceAiAgentSubjectSchema = instanceAiAgentAttachmentSchema;
 export type InstanceAiAgentSubject = z.infer<typeof instanceAiAgentSubjectSchema>;
 
+export const INSTANCE_AI_MCP_SERVER_TARGET_METADATA_KEY = 'instanceAiMcpServerTarget';
+
+export const instanceAiMcpServerTargetSchema = z.object({
+	serverId: z.string().uuid(),
+	projectId: z.string().min(1),
+	name: z.string().max(255).optional(),
+});
+export type InstanceAiMcpServerTarget = z.infer<typeof instanceAiMcpServerTargetSchema>;
+
+/** A custom MCP server that its page hands off to a thread. A thread works on one server. */
+export const instanceAiMcpServerSubjectSchema = z.object({
+	type: z.literal('mcpServer'),
+	id: z.string().uuid(),
+	projectId: z.string().min(1).max(64),
+	name: z.string().max(255).optional(),
+});
+export type InstanceAiMcpServerSubject = z.infer<typeof instanceAiMcpServerSubjectSchema>;
+
 /**
- * The resource of the page that opened a thread: an agent or an app. The
+ * The resource of the page that opened a thread: an agent, an app, or a custom MCP server. The
  * Assistant agent binds it in the thread metadata, so its tools work on that
  * resource and the page finds the thread again. Only the subject binds a thread:
  * an attached or mentioned resource is a reference for one turn. Add a
@@ -1768,6 +1815,7 @@ export type InstanceAiAgentSubject = z.infer<typeof instanceAiAgentSubjectSchema
 export const instanceAiThreadSubjectSchema = z.discriminatedUnion('type', [
 	instanceAiAgentSubjectSchema,
 	instanceAiAppSubjectSchema,
+	instanceAiMcpServerSubjectSchema,
 ]);
 export type InstanceAiThreadSubject = z.infer<typeof instanceAiThreadSubjectSchema>;
 
@@ -1855,11 +1903,23 @@ export type InstanceAiCredentialHandoffContext = z.infer<
 	typeof instanceAiCredentialHandoffContextSchema
 >;
 
+/** Most sessions that one agent-preview hand-off can carry. */
+export const AGENT_PREVIEW_HANDOFF_MAX_SESSIONS = 50;
+
 export const instanceAiAgentPreviewHandoffContextSchema = z.object({
 	source: z.literal('agent-preview'),
 	agentId: z.string().min(1).max(128),
 	threadId: z.string().min(1).max(128),
 	executionId: z.string().min(1).max(64).optional(),
+	/**
+	 * More sessions of the same agent for the Assistant to read with `agent-context`.
+	 * Includes `threadId` when set. Used to diagnose several flagged sessions in one turn.
+	 */
+	threadIds: z
+		.array(z.string().min(1).max(128))
+		.min(1)
+		.max(AGENT_PREVIEW_HANDOFF_MAX_SESSIONS)
+		.optional(),
 	/** Display-only — the target agent's name, surfaced in the context chip. */
 	agentName: z.string().max(128).optional(),
 	/** Display-only — the target agent's personalisation icon, surfaced in the context chip. */
@@ -1995,10 +2055,47 @@ export class InstanceAiCorrectTaskRequest extends Z.class({
 	message: z.string().min(1),
 }) {}
 
-/** The user hands a cloud browser back to its agent, with what they changed. */
+/**
+ * The user hands a cloud browser back to its agent, with what they changed. `shouldSaveLogin`
+ * determines whether the login should be saved, after asking the user.
+ */
 export class InstanceAiCloudBrowserReturnControlRequest extends Z.class({
 	note: z.string().trim().max(2000).optional(),
+	shouldSaveLogin: z.boolean().optional(),
 }) {}
+
+/**
+ * The browser is back with its agent. `loginWillBeSaved` is false when the user did not ask to
+ * save the login, or when the server could not tell where they signed in.
+ */
+export interface InstanceAiCloudBrowserReturnControlResponse {
+	ok: true;
+	loginWillBeSaved: boolean;
+}
+
+/** A login the user saved in the cloud browser, for one site. Dates are ISO strings. */
+export interface InstanceAiSavedLogin {
+	id: string;
+	/** The registrable domain the login is for, for example "linkedin.com". */
+	domain: string;
+	savedAt: string;
+	lastUsedAt: string;
+}
+
+export interface InstanceAiSavedLoginsResponse {
+	savedLogins: InstanceAiSavedLogin[];
+}
+
+/**
+ * The login the user can save now, before they give control back. `domain` is the site of the
+ * login. It is not set when the user cannot save a login, for example when the current page is on
+ * another site.
+ */
+export interface InstanceAiCloudBrowserLoginToSaveResponse {
+	domain?: string;
+	/** ISO date of the user's saved login for the site, which a save replaces. */
+	replacesSavedLoginFrom?: string;
+}
 
 /**
  * Entry-point taxonomy for Instance AI thread creation. Every new entry point
@@ -2015,6 +2112,7 @@ export class InstanceAiCloudBrowserReturnControlRequest extends Z.class({
  * - `credentials_list` — credential setup help from the credentials list
  * - `agent_builder_page` — Instance AI hand-off from the agent builder
  * - `app_builder_page` — Instance AI hand-off from the app builder
+ * - `mcp_server_page` — the Assistant panel or hand-off of a custom MCP server page
  * - `agent_preview` — send a preview chat session to Instance AI
  * - `self_healing_result` — continue from a saved Assistant report in the Inbox
  * - `migration_report`: fix one finding of the major-version migration report
@@ -2038,6 +2136,7 @@ export const INSTANCE_AI_THREAD_SOURCES = [
 	'credentials_list',
 	'agent_builder_page',
 	'app_builder_page',
+	'mcp_server_page',
 	'agent_preview',
 	'self_healing_result',
 	'migration_report',
@@ -2111,6 +2210,8 @@ export const INSTANCE_AI_PREFILL_TYPES = [
 	'workflow_attachment_opener',
 	'contextual_followup',
 	'preferences_suggestion', // Experiment cleanup (127_preferences_empty_state)
+	'mcp_server_build_prompt',
+	'mcp_server_suggestion',
 ] as const;
 export type InstanceAiPrefillType = (typeof INSTANCE_AI_PREFILL_TYPES)[number];
 
@@ -2589,6 +2690,7 @@ const instanceAiPermissionsSchema = z.object({
 	createSkill: instanceAiPermissionModeSchema,
 	updateSkill: instanceAiPermissionModeSchema,
 	deleteSkill: instanceAiPermissionModeSchema,
+	deleteMcpServer: instanceAiPermissionModeSchema,
 });
 
 export type InstanceAiPermissions = z.infer<typeof instanceAiPermissionsSchema>;
@@ -2623,6 +2725,7 @@ export const DEFAULT_INSTANCE_AI_PERMISSIONS: InstanceAiPermissions = {
 	createSkill: 'require_approval',
 	updateSkill: 'require_approval',
 	deleteSkill: 'require_approval',
+	deleteMcpServer: 'require_approval',
 };
 
 /**
@@ -2636,9 +2739,9 @@ export const DEFAULT_INSTANCE_AI_PERMISSIONS: InstanceAiPermissions = {
  * publish/unpublish, credential delete/update, and workflow update have no
  * hard backend lockout — only project-scope gates. branchReadOnly is a
  * UX-level nudge toward the source-control sync workflow, not a global write
- * block. Only data-table schema changes (create, rename or delete a table, and
- * column changes) have a hard backend lockout. Row writes stay allowed because
- * source control does not carry row data. Trimming this set would make the AI
+ * block. Skill writes and data-table schema changes have a hard backend lockout.
+ * Row writes stay allowed because source control does not carry row data.
+ * Trimming this set would make the AI
  * stricter than human users on the same instance.
  *
  * When changing this set, also update the read-only section in
@@ -2654,9 +2757,8 @@ const BRANCH_READ_ONLY_SAFE_PERMISSIONS: ReadonlySet<keyof InstanceAiPermissions
 	'deleteCredential',
 	'restoreWorkflowVersion',
 	'mutateDataTableRows',
-	'createSkill',
-	'updateSkill',
-	'deleteSkill',
+	// Source control does not carry custom MCP servers.
+	'deleteMcpServer',
 ]);
 
 /** Returns a copy of permissions with all write operations set to 'blocked',
@@ -2741,6 +2843,13 @@ export interface InstanceAiEnvManagedFields {
 	};
 }
 
+/**
+ * Where users can save cloud browser logins for n8n Assistant to reuse: nowhere, on every site,
+ * only on the listed sites, or on every site except the listed ones.
+ */
+export const instanceAiSavedLoginsModeSchema = z.enum(['off', 'all', 'only', 'except']);
+export type InstanceAiSavedLoginsMode = z.infer<typeof instanceAiSavedLoginsModeSchema>;
+
 export interface InstanceAiAdminSettingsResponse {
 	enabled: boolean;
 	permissions: InstanceAiPermissions;
@@ -2760,6 +2869,9 @@ export interface InstanceAiAdminSettingsResponse {
 	envManaged: InstanceAiEnvManagedFields;
 	browserUseEnabled: boolean;
 	cloudBrowserEnabled: boolean;
+	cloudBrowserSavedLoginsMode: InstanceAiSavedLoginsMode;
+	/** The registrable domains for `cloudBrowserSavedLoginsMode`, for example "github.com". */
+	cloudBrowserSavedLoginSites: string[];
 }
 
 export type InstanceAiComponentSource = 'ui' | 'env' | 'none';
@@ -2872,6 +2984,9 @@ export class InstanceAiAdminSettingsUpdateRequest extends Z.class({
 	n8nSandboxServiceUrl: z.string().url().nullable().optional(),
 	browserUseEnabled: z.boolean().optional(),
 	cloudBrowserEnabled: z.boolean().optional(),
+	cloudBrowserSavedLoginsMode: instanceAiSavedLoginsModeSchema.optional(),
+	/** Sites or URLs. The server stores the registrable domain of each. */
+	cloudBrowserSavedLoginSites: z.array(z.string().trim().min(1).max(2048)).max(500).optional(),
 }) {}
 
 export const instanceAiVerificationFailureSchema = z.enum([
@@ -3067,9 +3182,6 @@ export const CONFIG_EVALUATIONS_FLAG = '088_config_evaluations';
 /** Enabled arm of `CONFIG_EVALUATIONS_FLAG` (matches the editor-ui experiment). */
 export const CONFIG_EVALUATIONS_ENABLED_VARIANT = 'variant';
 
-/** Enables workflow, node, and canvas group mentions in the n8n Assistant */
-export const AI_ASSISTANT_AT_MENTIONS_FLAG = '116_at_mentions_enabled';
-
 /** Enables the conversation-history tool and the past-conversations first-turn hint */
 export const INSTANCE_AI_CONVERSATION_HISTORY_FLAG = '109_instance_ai_conversation_history';
 
@@ -3239,6 +3351,84 @@ export interface InstanceAiEvalThreadMemoryResponse {
 	cursor: { lastObservedMessageId: string; lastObservedAt: string } | null;
 }
 
+/**
+ * How a direct Agent run treats the seeded config. Shared with the
+ * eval harness's `agentRun` case field.
+ */
+export const instanceAiEvalAgentRunOptionsSchema = z.object({
+	/** Keep the Agent's memory config. Omitted or false: memory is stripped. */
+	keepMemory: z.boolean().optional(),
+	/** Deep-merged onto the Agent config (objects merge, arrays and scalars
+	 *  replace), then validated against the Agent JSON config schema. */
+	configOverrides: z.record(z.string(), z.unknown()).optional(),
+});
+
+export type InstanceAiEvalAgentRunOptions = z.infer<typeof instanceAiEvalAgentRunOptionsSchema>;
+
+export const instanceAiEvalAgentThreadTurnSchema = z.object({
+	threadId: z.string().uuid(),
+	/** The simulated user. A plain id: integration-style ids turn episodic memory off. */
+	resourceId: z.string().min(1).max(255),
+	/** The user's message. Required to continue a thread. Omitted on a thread's
+	 *  first turn: the seed's generated opening message is sent. */
+	message: z.string().min(1).max(20_000).optional(),
+	/** The turn this request is, 1-based. 1 opens the thread. A later turn must
+	 *  follow the thread the server holds, or it is refused (unknown or expired
+	 *  thread, or a turn out of step), so history is never silently lost. */
+	expectedTurn: z.number().int().min(1).max(1000),
+	/** The scenario's last request for this resource id. After a successful turn
+	 *  the server drops the resource's world and threads. Without `message`, on a
+	 *  thread it holds: only that release, no turn runs. */
+	final: z.boolean().optional(),
+});
+
+export type InstanceAiEvalAgentThreadTurn = z.infer<typeof instanceAiEvalAgentThreadTurnSchema>;
+
+/** Where a multi-turn run's turn landed. */
+export interface InstanceAiEvalAgentThreadEcho {
+	threadId: string;
+	resourceId: string;
+	/** 1-based count of user messages in the thread, this one included. */
+	turn: number;
+	/** The message the Agent received this turn. */
+	userMessage: string;
+}
+
+/** A background memory task that ended during the turn. */
+export interface InstanceAiEvalAgentMemoryTask {
+	taskKind: 'observer' | 'reflector' | 'episodic';
+	outcome: 'completed' | 'skipped' | 'failed';
+	error?: string;
+}
+
+/** What an eval Agent's memory holds for the simulated user after a turn. */
+export interface InstanceAiEvalAgentMemoryState {
+	/** Active observations of every thread of the resource, oldest first. */
+	observations: Array<{ threadId: string; marker: string; text: string }>;
+	/** Active episodic memory entries of the resource, oldest first. */
+	episodicEntries: Array<{ content: string; createdAt: string }>;
+	/** Flagged memories not yet turned into entries. */
+	pendingCandidates: number;
+	/** Memory tasks that ended during this turn. */
+	tasks: InstanceAiEvalAgentMemoryTask[];
+	/** Set by the harness when the last memory turn could not read the store:
+	 *  this is the state after an earlier turn. */
+	stale?: boolean;
+	/** Set by the harness when no memory turn could read the store: the lists
+	 *  are empty because nothing was read. */
+	unavailable?: boolean;
+}
+
+/** One model call made beside the agent loop: title, observer, reflector, episodic. */
+export interface InstanceAiEvalAgentSideCallUsage {
+	task: 'title' | 'observer' | 'reflector' | 'episodic';
+	model: string;
+	inputTokens: number;
+	outputTokens: number;
+	/** USD, when the model has known pricing. */
+	cost?: number;
+}
+
 export interface InstanceAiEvalAgentExecutionResult {
 	runId: string;
 	/** The run completed without framework/model errors. Tool-level errors live on toolCalls[].error. */
@@ -3256,6 +3446,15 @@ export interface InstanceAiEvalAgentExecutionResult {
 	mockedCredentials: InstanceAiEvalMockedCredential[];
 	/** Model usage of the seed and the mocks for this run. The agent's own model call is in `usage`. */
 	llmUsage?: InstanceAiEvalLlmUsage[];
+	/** Set on a multi-turn request (`thread`). */
+	thread?: InstanceAiEvalAgentThreadEcho;
+	/** The memory config the run used, after `agentRun.keepMemory` and
+	 *  `configOverrides`. Absent: memory was off (stripped or never set). */
+	memoryConfig?: AgentJsonConfig['memory'];
+	/** Set on a thread turn with memory on: the stored memory after the turn. */
+	memory?: InstanceAiEvalAgentMemoryState;
+	/** Side-call model usage reported during the turn. Not in `usage`. */
+	sideCallUsage?: InstanceAiEvalAgentSideCallUsage[];
 }
 
 export class InstanceAiEvalAgentExecutionRequest extends Z.class({
@@ -3267,6 +3466,22 @@ export class InstanceAiEvalAgentExecutionRequest extends Z.class({
 	 * variant's ceiling — the old 900_000 cap truncated a `complex` case's budget.
 	 */
 	timeoutMs: z.number().int().min(30_000).max(3_600_000).optional(),
+	/**
+	 * Multi-turn runs. Omitted: one turn, as before. Set: the turn is
+	 * part of an eval thread the server keeps between requests. A new `threadId`
+	 * opens a thread; a known one continues it. Every thread of one `resourceId`
+	 * (the simulated user) shares one generated world (seed + tool mocks).
+	 */
+	thread: instanceAiEvalAgentThreadTurnSchema.optional(),
+	/** Memory and config variants of the run. Omitted: memory stripped. */
+	agentRun: instanceAiEvalAgentRunOptionsSchema.optional(),
+	/**
+	 * With memory on and `thread` set: before responding, wait for the turn's
+	 * background memory work (observer, reflector, episodic) to finish, and fail
+	 * the turn with "memory not settled" if flagged memories are still pending.
+	 * The harness sets it on the last turn of every session but the final one.
+	 */
+	awaitMemory: z.boolean().optional(),
 }) {}
 
 export class InstanceAiEvalCredentialAllowlistRequest extends Z.class({
@@ -3745,3 +3960,27 @@ export type InstanceAiAgentFeedbackCategory =
 export const INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES = ['blocked', 'workaround', 'minor'] as const;
 export type InstanceAiAgentFeedbackSeverity =
 	(typeof INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES)[number];
+
+/**
+ * Input of the `send_feedback` tool. The n8n Assistant and n8n Agents share it,
+ * so the model sees the same guidance on both.
+ */
+export const agentFeedbackToolInputSchema = z.object({
+	category: z
+		.enum(INSTANCE_AI_AGENT_FEEDBACK_CATEGORIES)
+		.describe(
+			'unsure = no source tells you how to do this. bug = a tool or n8n behaved wrong. missing_capability = n8n or a tool cannot do what the user needs. confusing_tool = a tool description or result misled you.',
+		),
+	severity: z
+		.enum(INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES)
+		.describe(
+			'blocked = you cannot complete the task. workaround = you continued another way. minor = small friction.',
+		),
+	summary: z
+		.string()
+		.min(1)
+		.describe(
+			'One to three sentences: the goal, what you tried, and where you got stuck. Do not include credentials, personal data, or data copied from the user.',
+		),
+	toolName: z.string().optional().describe('The tool that the report is about, if any'),
+});

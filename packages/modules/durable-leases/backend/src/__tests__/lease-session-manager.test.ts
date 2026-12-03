@@ -1,5 +1,6 @@
 import type { Logger } from '@n8n/backend-common';
 import type { LeaseKindRepository, LeaseSessionRepository, NewLeaseSession } from '@n8n/db';
+import { OperationalError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import type { SessionClock } from '../lease-session-manager';
@@ -61,6 +62,7 @@ describe('LeaseSessionManager', () => {
 			kind: 'test-kind',
 			leaseSeconds: LEASE_SECONDS,
 			renewSeconds: RENEW_SECONDS,
+			renewJitterRatio: 0.1,
 			marginSeconds: MARGIN_SECONDS,
 			hostId: 'host-1',
 			bootId: 'boot-1',
@@ -72,7 +74,9 @@ describe('LeaseSessionManager', () => {
 	});
 
 	afterEach(async () => {
-		await session.stop();
+		const stopping = session.stop().catch(() => {});
+		await vi.advanceTimersByTimeAsync(LEASE_SECONDS * 1000);
+		await stopping;
 		vi.restoreAllMocks();
 		vi.clearAllTimers();
 		vi.useRealTimers();
@@ -344,6 +348,164 @@ describe('LeaseSessionManager', () => {
 		expect(sessions.deleteSession).not.toHaveBeenCalled();
 	});
 
+	it('stops after the lease length when an insert never finishes', async () => {
+		sessions.insertSession.mockImplementationOnce(async () => await new Promise<void>(() => {}));
+		void session.start().catch(() => {});
+		await vi.advanceTimersByTimeAsync(0);
+		let stopped = false;
+		void session.stop().then(() => {
+			stopped = true;
+		});
+
+		await vi.advanceTimersByTimeAsync(LEASE_SECONDS * 1000 - 1);
+		expect(stopped).toBe(false);
+		await vi.advanceTimersByTimeAsync(1);
+
+		expect(stopped).toBe(true);
+	});
+
+	it('deletes the row of an insert that finishes after stop stopped waiting', async () => {
+		let finishInsert: () => void = () => {};
+		sessions.insertSession.mockImplementationOnce(
+			async () =>
+				await new Promise<void>((resolve) => {
+					finishInsert = resolve;
+				}),
+		);
+		const starting = session.start();
+		await vi.advanceTimersByTimeAsync(0);
+		const stopping = session.stop();
+		await vi.advanceTimersByTimeAsync(LEASE_SECONDS * 1000);
+		await stopping;
+
+		finishInsert();
+		await starting;
+		await vi.advanceTimersByTimeAsync(0);
+
+		const [first] = insertedSessions();
+		expect(sessions.deleteSession).toHaveBeenCalledWith(first.id, expect.anything());
+	});
+
+	it('inserts a new session on a later beat when an insert never finishes', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		sessions.insertSession.mockImplementationOnce(async () => await new Promise<void>(() => {}));
+		void session.start().catch(() => {});
+		await vi.advanceTimersByTimeAsync(0);
+
+		now.mono += LEASE_SECONDS * 1000;
+		await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+
+		const [first, second] = insertedSessions();
+		expect(second.id).not.toBe(first.id);
+		await expectHeld(second.id);
+	});
+
+	it('keeps the insert of a beat one millisecond before the lease length passes', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		sessions.insertSession.mockImplementationOnce(async () => await new Promise<void>(() => {}));
+		void session.start().catch(() => {});
+		await vi.advanceTimersByTimeAsync(0);
+
+		now.mono += LEASE_SECONDS * 1000 - 1;
+		await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+
+		expect(sessions.insertSession).toHaveBeenCalledTimes(1);
+		expect(logger.warn).not.toHaveBeenCalledWith(
+			'Abandoned a lease session insert that did not finish',
+			expect.anything(),
+		);
+	});
+
+	it('logs no failed start once a newer session holds after beats waited on a hung insert', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		sessions.insertSession.mockImplementationOnce(async () => await new Promise<void>(() => {}));
+		void session.start().catch(() => {});
+		for (let beat = 0; beat < LEASE_SECONDS / RENEW_SECONDS; beat++) {
+			now.mono += RENEW_SECONDS * 1000;
+			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+		}
+		const [, second] = insertedSessions();
+		logger.warn.mockClear();
+
+		await vi.advanceTimersByTimeAsync(LEASE_SECONDS * 1000);
+
+		expect(logger.warn).not.toHaveBeenCalledWith(
+			'Failed to start lease session',
+			expect.anything(),
+		);
+		await expectHeld(second.id);
+	});
+
+	it('logs no failed start and leaves no timers after stop while beats wait on a hung insert', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		sessions.insertSession.mockImplementationOnce(async () => await new Promise<void>(() => {}));
+		void session.start().catch(() => {});
+		await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000 * 2);
+
+		const stopping = session.stop();
+		await vi.advanceTimersByTimeAsync(LEASE_SECONDS * 1000);
+		await stopping;
+
+		expect(vi.getTimerCount()).toBe(0);
+		await vi.advanceTimersByTimeAsync(LEASE_SECONDS * 1000);
+		expect(logger.warn).not.toHaveBeenCalledWith(
+			'Failed to start lease session',
+			expect.anything(),
+		);
+	});
+
+	it('deletes the row of an abandoned insert that finishes later', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		let finishInsert: () => void = () => {};
+		sessions.insertSession.mockImplementationOnce(
+			async () =>
+				await new Promise<void>((resolve) => {
+					finishInsert = resolve;
+				}),
+		);
+		void session.start().catch(() => {});
+		await vi.advanceTimersByTimeAsync(0);
+		now.mono += LEASE_SECONDS * 1000;
+		await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+		const [first, second] = insertedSessions();
+
+		finishInsert();
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(sessions.deleteSession).toHaveBeenCalledWith(first.id, expect.anything());
+		await expectHeld(second.id);
+	});
+
+	it('deletes the current row before stop waits for an abandoned insert, then deletes its row', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		let finishInsert: () => void = () => {};
+		sessions.insertSession.mockImplementationOnce(
+			async () =>
+				await new Promise<void>((resolve) => {
+					finishInsert = resolve;
+				}),
+		);
+		void session.start().catch(() => {});
+		await vi.advanceTimersByTimeAsync(0);
+		now.mono += LEASE_SECONDS * 1000;
+		await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+		const [first, second] = insertedSessions();
+		let stopped = false;
+
+		const stopping = session.stop().then(() => {
+			stopped = true;
+		});
+		await vi.advanceTimersByTimeAsync(0);
+		expect(stopped).toBe(false);
+		expect(sessions.deleteSession).toHaveBeenCalledWith(second.id, expect.anything());
+		expect(sessions.deleteSession).not.toHaveBeenCalledWith(first.id, expect.anything());
+
+		finishInsert();
+		await stopping;
+
+		expect(sessions.deleteSession).toHaveBeenCalledWith(first.id, expect.anything());
+	});
+
 	it('resolves a second stop only after the first has deleted the row', async () => {
 		await session.start();
 		let finishDelete: () => void = () => {};
@@ -557,5 +719,123 @@ describe('LeaseSessionManager', () => {
 		const [, second] = insertedSessions();
 		expect(sessions.insertSession).toHaveBeenCalledTimes(2);
 		await expectHeld(second.id);
+	});
+
+	it('rejects start when the insert does not finish within the lease length and inserts again after abandoning it', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		sessions.insertSession.mockImplementationOnce(async () => await new Promise<void>(() => {}));
+		const starting = expect(session.start()).rejects.toThrow(OperationalError);
+
+		await vi.advanceTimersByTimeAsync(LEASE_SECONDS * 1000);
+		await starting;
+		expect(sessions.insertSession).toHaveBeenCalledTimes(1);
+
+		now.mono += LEASE_SECONDS * 1000;
+		await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+
+		const [first, second] = insertedSessions();
+		expect(sessions.insertSession).toHaveBeenCalledTimes(2);
+		expect(second.id).not.toBe(first.id);
+	});
+
+	it('tells the listener the new session id after the insert, with the id already current', async () => {
+		const seen: Array<{ id: string; current: string | undefined }> = [];
+		session.setListener({
+			onSessionStarted: (id) => seen.push({ id, current: session.currentSessionId }),
+			onSessionLost: vi.fn(),
+		});
+
+		await session.start();
+
+		const [first] = insertedSessions();
+		expect(seen).toEqual([{ id: first.id, current: first.id }]);
+	});
+
+	it('tells the listener again for the session that replaces a lost one', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		const onSessionStarted = vi.fn();
+		session.setListener({ onSessionStarted, onSessionLost: vi.fn() });
+		sessions.renewLive.mockResolvedValueOnce(false);
+		await session.start();
+
+		await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000 * 2);
+
+		const [first, second] = insertedSessions();
+		expect(onSessionStarted.mock.calls).toEqual([[first.id], [second.id]]);
+	});
+
+	it('keeps the session and logs a warning when the listener throws', async () => {
+		session.setListener({
+			onSessionStarted: () => {
+				throw new Error('listener failed');
+			},
+			onSessionLost: vi.fn(),
+		});
+
+		await expect(session.start()).resolves.toBeUndefined();
+
+		const [first] = insertedSessions();
+		expect(session.currentSessionId).toBe(first.id);
+		expect(logger.warn).toHaveBeenCalled();
+		await expectHeld(first.id);
+	});
+
+	it('tells the listener the lost session id on a deadline loss, with the id already cleared', async () => {
+		const seen: Array<{ id: string; current: string | undefined }> = [];
+		session.setListener({
+			onSessionStarted: vi.fn(),
+			onSessionLost: (id: string) => seen.push({ id, current: session.currentSessionId }),
+		});
+		await session.start();
+		const [first] = insertedSessions();
+
+		now.mono += DEADLINE_MS + 1;
+		await vi.advanceTimersByTimeAsync(100);
+
+		expect(seen).toEqual([{ id: first.id, current: undefined }]);
+	});
+
+	it('tells the listener the lost session id when a renewal finds the session expired', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		const onSessionLost = vi.fn();
+		session.setListener({ onSessionStarted: vi.fn(), onSessionLost });
+		sessions.renewLive.mockResolvedValueOnce(false);
+		await session.start();
+
+		await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+
+		const [first] = insertedSessions();
+		expect(onSessionLost.mock.calls).toEqual([[first.id]]);
+	});
+
+	it('does not tell the listener about a lost session on stop', async () => {
+		const onSessionLost = vi.fn();
+		session.setListener({ onSessionStarted: vi.fn(), onSessionLost });
+		await session.start();
+
+		await session.stop();
+
+		expect(onSessionLost).not.toHaveBeenCalled();
+	});
+
+	it('replaces the session and logs a warning when the listener throws on a loss', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		session.setListener({
+			onSessionStarted: vi.fn(),
+			onSessionLost: () => {
+				throw new Error('listener failed');
+			},
+		});
+		sessions.renewLive.mockResolvedValueOnce(false);
+		await session.start();
+
+		await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000 * 2);
+
+		const [first, second] = insertedSessions();
+		expect(logger.warn).toHaveBeenCalledWith(
+			'Lease session listener failed',
+			expect.objectContaining({ sessionId: first.id }),
+		);
+		expect(session.currentSessionId).toBe(second.id);
 	});
 });

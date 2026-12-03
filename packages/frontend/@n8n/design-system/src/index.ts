@@ -9,8 +9,6 @@ export * from './directives';
 export { isIconOrEmoji, type IconOrEmoji } from './components/N8nIconPicker/types';
 export { IconBodyLoaderKey, useInjectIconBodyLoader } from './composables/useIconBodyLoader';
 export type { IconBodyLoader } from './composables/useIconBodyLoader';
-export { useMessage } from './composables/useMessage';
-export type { MessageBoxConfirmResult } from './composables/useMessage';
 export { useResizablePanel } from './composables/useResizablePanel';
 export type {
 	UseResizablePanelOptions,
