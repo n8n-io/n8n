@@ -161,4 +161,23 @@ describe('E2E coverage warning', () => {
 		);
 		expect(stdout).toHaveBeenCalledWith(output);
 	});
+
+	it('skips playwright --list and janitor distribute when impact matches 0 specs', async () => {
+		const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+		process.argv = [
+			'node',
+			'distribute-tests.mjs',
+			'--matrix',
+			'4',
+			'--orchestrate',
+			'--impact',
+			'--files=packages/cli/src/server.ts',
+		];
+		await distribute({ mode: 'scoped', specs: [], uncovered: [] });
+
+		expect(execFileSync).toHaveBeenCalledTimes(1);
+		expect(log).toHaveBeenCalledWith(
+			JSON.stringify([{ shard: 1, specs: '', images: '', skip: true }]),
+		);
+	});
 });

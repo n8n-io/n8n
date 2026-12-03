@@ -35,12 +35,12 @@ import { fileURLToPath } from 'url';
 
 import { buildDistributionGroups, filterDistributionSpecs } from './distribution-groups.mjs';
 import { getRequiredImages } from './distribution-images.mjs';
+import { buildArgs, resolveMapPath } from './select-affected-e2e.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLAYWRIGHT_DIR = path.resolve(__dirname, '..');
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..', '..', '..');
 const JANITOR_CLI = path.resolve(__dirname, '..', '..', 'janitor', 'dist', 'cli.js');
-const SELECT_AFFECTED_E2E = path.resolve(__dirname, 'select-affected-e2e.mjs');
 const DISTRIBUTION_REPORTER = path.resolve(__dirname, 'distribution-counter-reporter.ts');
 const PLAYWRIGHT_CLI = createRequire(import.meta.url).resolve('@playwright/test/cli');
 const PLAYWRIGHT_PREFIX = path.relative(REPO_ROOT, PLAYWRIGHT_DIR) + path.sep;
@@ -104,12 +104,15 @@ function selectV8Specs(externalFiles, base) {
 	if (externalFiles.length === 0)
 		return { broad: false, specs: new Set(), reason: 'no app-source changes' };
 	try {
-		const out = execFileSync('node', [SELECT_AFFECTED_E2E, ...externalFiles], {
+		const cliArgs = buildArgs({
+			changedFiles: externalFiles.join(','),
+			mapPath: resolveMapPath(),
+			allSpecs: process.env.ALL_SPECS_FILE,
+			base: base ?? '',
+		});
+		const out = execFileSync('node', [JANITOR_CLI, ...cliArgs], {
 			encoding: 'utf-8',
 			stdio: ['pipe', 'pipe', 'inherit'],
-			// Pass the merge-base so `select` can read changed package.json
-			// before/after and drop a devDependency-only lockfile change.
-			env: { ...process.env, BASE_REF: base ?? '' },
 		});
 		const parsed = JSON.parse(out);
 		if (parsed.mode === 'broad') {
@@ -298,16 +301,22 @@ if (!shards || shards < 1) {
 }
 
 let includeSpecsFile;
+let impactEmpty = false;
 let cleanupPaths = [];
 if (impactMode && filesArg) {
 	includeSpecsFile = resolveImpactAllowlist(filesArg, baseArg);
-	if (includeSpecsFile) cleanupPaths.push(path.dirname(includeSpecsFile));
+	if (includeSpecsFile) {
+		cleanupPaths.push(path.dirname(includeSpecsFile));
+		impactEmpty = readFileSync(includeSpecsFile, 'utf8').trim() === '';
+	}
 } else if (impactMode) {
 	console.error('Impact: no --files provided — running full suite');
 }
 
+const skipEmptyOrchestration = matrixMode && orchestrateMode && impactEmpty;
+
 let groupsFile;
-if (orchestrateMode || !matrixMode) {
+if (!skipEmptyOrchestration && (orchestrateMode || !matrixMode)) {
 	const generated = generateDistributionGroups(project, grepInvert);
 	groupsFile = generated.groupsPath;
 	const candidates = includeSpecsFile
@@ -336,6 +345,9 @@ if (matrixMode) {
 			images: '',
 		}));
 		console.log(JSON.stringify(matrix));
+	} else if (skipEmptyOrchestration) {
+		console.error('\n⏭️  No specs to run — impact selection matched 0 specs. Skipping.\n');
+		console.log(JSON.stringify([{ shard: 1, specs: '', images: '', skip: true }]));
 	} else {
 		const result = getOrchestration(shards, { includeSpecsFile, groupsFile });
 
