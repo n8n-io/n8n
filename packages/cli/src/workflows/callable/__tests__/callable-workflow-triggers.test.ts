@@ -1,6 +1,7 @@
 import { SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS } from '@n8n/api-types';
 import {
 	CHAT_NODE_TYPE,
+	CHAT_TOOL_NODE_TYPE,
 	CHAT_TRIGGER_NODE_TYPE,
 	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
 	FORM_TRIGGER_NODE_TYPE,
@@ -244,6 +245,37 @@ describe('callable-workflow-triggers', () => {
 			expect(
 				checkCallableWorkflowCompatibility(
 					{ nodes: [chatWithResponseNodes, { ...respondToChat, disabled: true }], connections },
+					SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS,
+				),
+			).toBeNull();
+		});
+
+		it('refuses a Chat Trigger workflow whose AI Agent has a Chat tool attached', () => {
+			const chatWithResponseNodes = makeNode(CHAT_TRIGGER_NODE_TYPE, 'When chat message received', {
+				typeVersion: 1.4,
+				parameters: { options: { responseMode: 'responseNodes' } },
+			});
+			const agent = makeNode('@n8n/n8n-nodes-langchain.agent', 'AI Agent');
+			const chatTool = makeNode(CHAT_TOOL_NODE_TYPE, 'Ask the user');
+			const connections: IConnections = {
+				'When chat message received': {
+					main: [[{ node: 'AI Agent', type: 'main', index: 0 }]],
+				},
+				'Ask the user': {
+					ai_tool: [[{ node: 'AI Agent', type: 'ai_tool', index: 0 }]],
+				},
+			};
+
+			expect(
+				checkCallableWorkflowCompatibility(
+					{ nodes: [chatWithResponseNodes, agent, chatTool], connections },
+					SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS,
+				),
+			).toBe('incompatible_nodes');
+
+			expect(
+				checkCallableWorkflowCompatibility(
+					{ nodes: [chatWithResponseNodes, agent, { ...chatTool, disabled: true }], connections },
 					SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS,
 				),
 			).toBeNull();

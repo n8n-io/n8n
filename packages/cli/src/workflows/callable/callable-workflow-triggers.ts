@@ -9,10 +9,12 @@ import { isRecord } from '@n8n/utils/is-record';
 import get from 'lodash/get';
 import {
 	CHAT_NODE_TYPE,
+	CHAT_TOOL_NODE_TYPE,
 	CHAT_TRIGGER_NODE_TYPE,
 	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
 	FORM_TRIGGER_NODE_TYPE,
-	getChildNodes,
+	getExecutableNodeNames,
+	mapConnectionsByDestination,
 	RESPOND_TO_WEBHOOK_NODE_TYPE,
 	SCHEDULE_TRIGGER_NODE_TYPE,
 	WEBHOOK_NODE_TYPE,
@@ -166,18 +168,20 @@ export function checkCallableWorkflowCompatibility(
 	const nodes = workflow.nodes ?? [];
 	const trigger = findCallableTriggerNode(workflow, supportedTriggers);
 
+	// The main closure of the trigger plus the sub-nodes (tools, models) attached to it.
 	const reachableNames =
 		trigger && workflow.connections
-			? new Set([
+			? getExecutableNodeNames(
+					workflow.connections,
+					mapConnectionsByDestination(workflow.connections),
 					trigger.node.name,
-					...getChildNodes(workflow.connections, trigger.node.name, 'ALL'),
-				])
+				)
 			: new Set(nodes.map((node) => node.name));
 
 	const incompatibleTypes: string[] = [...INCOMPATIBLE_WORKFLOW_TOOL_BODY_NODE_TYPES];
 	if (trigger?.triggerType === 'chatTrigger') {
-		// Respond to Chat suspends the execution into waiting with no MCP resume path.
-		incompatibleTypes.push(CHAT_NODE_TYPE);
+		// Respond to Chat and its tool form suspend the execution into waiting with no MCP resume path.
+		incompatibleTypes.push(CHAT_NODE_TYPE, CHAT_TOOL_NODE_TYPE);
 		if (getChatTriggerResponseMode(trigger.node) === 'responseNodes') {
 			incompatibleTypes.push(RESPOND_TO_WEBHOOK_NODE_TYPE);
 		}
