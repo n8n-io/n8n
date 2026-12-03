@@ -117,6 +117,7 @@ function createContext(
 		credentialService: {
 			get: vi.fn(async (id: string) => ({ id, name: `Stored name of ${id}`, type: 'slackApi' })),
 		},
+		nodeService: { getDescription: vi.fn().mockRejectedValue(new Error('Unknown node type')) },
 		permissions: {},
 		...overrides,
 	} as unknown as InstanceAiContext;
@@ -1170,6 +1171,53 @@ describe('custom-mcp-servers tool', () => {
 				}),
 			);
 			expect(service.addNodeTool).not.toHaveBeenCalled();
+		});
+
+		it('names the resource and the operation of the node on the card', async () => {
+			const getDescription = vi.fn().mockResolvedValue({
+				properties: [
+					{ name: 'resource', options: [{ name: 'Message', value: 'message' }] },
+					{
+						name: 'operation',
+						default: 'post',
+						displayOptions: { show: { resource: ['channel'] } },
+						options: [{ name: 'Archive', value: 'delete' }],
+					},
+					{
+						name: 'operation',
+						default: 'post',
+						displayOptions: { show: { resource: ['message'] } },
+						options: [
+							{ name: 'Delete', value: 'delete' },
+							{ name: 'Send', value: 'post' },
+						],
+					},
+				],
+			});
+			const suspend = vi.fn();
+
+			await executeTool(
+				createCustomMcpServersTool(
+					createContext(service, { nodeService: { getDescription } } as never),
+				),
+				{
+					...input,
+					node: {
+						...slackNode,
+						name: 'Read messages',
+						nodeParameters: { resource: 'message', operation: 'delete' },
+					},
+				},
+				suspendCtx(suspend),
+			);
+
+			expect(getDescription).toHaveBeenCalledWith('n8n-nodes-base.slackTool', 2.3);
+			expect(suspend).toHaveBeenCalledWith(
+				expect.objectContaining({
+					message:
+						'Add the node "Read messages" (n8n-nodes-base.slackTool) as a tool. Operation: Message > Delete. AI clients of the server can use it with: Stored name of cred-1.',
+				}),
+			);
 		});
 
 		it('names the URL of an HTTP Request tool on the card', async () => {

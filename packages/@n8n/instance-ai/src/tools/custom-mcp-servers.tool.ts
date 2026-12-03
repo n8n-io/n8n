@@ -21,6 +21,7 @@ import type {
 	CustomMcpServerRef,
 	InstanceAiContext,
 	InstanceAiCustomMcpServerService,
+	NodeDescription,
 } from '../types';
 import {
 	confirmationResumeSchema,
@@ -620,13 +621,51 @@ function toNodeToolInput({ credentials, ...node }: McpServerNodeTool): NodeToolI
 	};
 }
 
-function nodeToolCardMessage(change: string, node: McpServerNodeTool): string {
+async function nodeOperationLabel(
+	context: InstanceAiContext,
+	node: McpServerNodeTool,
+): Promise<string | undefined> {
+	const description = await context.nodeService
+		.getDescription(node.nodeType, node.nodeTypeVersion)
+		.catch(() => undefined);
+	const properties: NodeDescription['properties'] = description?.properties ?? [];
+	const resolveParameter = (name: string, resource?: string) => {
+		const declaredBy = properties.filter((property) => {
+			const shownFor = property.displayOptions?.show?.resource;
+			return (
+				property.name === name &&
+				(!Array.isArray(shownFor) || (resource !== undefined && shownFor.includes(resource)))
+			);
+		});
+		const value = node.nodeParameters[name] ?? declaredBy[0]?.default;
+		if (typeof value !== 'string' || value.length === 0) return undefined;
+		const option = declaredBy
+			.flatMap((property) => property.options ?? [])
+			.find((candidate) => candidate.value === value);
+		return { value, label: option?.name ?? value };
+	};
+	const resource = resolveParameter('resource');
+	const operation = resolveParameter('operation', resource?.value);
+	const label = [resource?.label, operation?.label].filter(Boolean).join(' > ');
+	return label || undefined;
+}
+
+async function nodeToolCardMessage(
+	context: InstanceAiContext,
+	change: string,
+	node: McpServerNodeTool,
+): Promise<string> {
 	const url = MCP_SERVER_HTTP_REQUEST_NODE_TYPES.includes(node.nodeType)
 		? node.nodeParameters.url
 		: undefined;
-	const names = Object.values(node.credentials ?? {}).map(({ name }) => name);
+	const [operation, named] = await Promise.all([
+		nodeOperationLabel(context, node),
+		withStoredCredentialNames(context, node),
+	]);
+	const names = Object.values(named.credentials ?? {}).map(({ name }) => name);
 	return [
 		change,
+		operation ? `Operation: ${operation}.` : undefined,
 		typeof url === 'string' ? `It sends requests to ${url}.` : undefined,
 		names.length > 0 ? `AI clients of the server can use it with: ${names.join(', ')}.` : undefined,
 	]
@@ -653,9 +692,10 @@ async function handleAddNodeTool(
 				service.checkNodeTool(toRef(input), node),
 			]);
 			return {
-				message: nodeToolCardMessage(
+				message: await nodeToolCardMessage(
+					context,
 					`Add the node "${node.name}" (${node.nodeType}) as a tool.`,
-					await withStoredCredentialNames(context, node),
+					node,
 				),
 				resourceName: server.name,
 				severity: 'info',
@@ -709,9 +749,10 @@ async function handleUpdateNodeTool(
 		async () => {
 			await service.checkNodeTool(toRef(input), node);
 			return {
-				message: `${nodeToolCardMessage(
+				message: `${await nodeToolCardMessage(
+					context,
 					`Change the tool to the node "${node.name}" (${node.nodeType}).`,
-					await withStoredCredentialNames(context, node),
+					node,
 				)} AI clients see the change at once.`,
 				resourceName: tool.toolName,
 				severity: 'info',
