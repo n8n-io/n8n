@@ -43,12 +43,14 @@ import { Container } from '@n8n/di';
 import { LocalAuthorizationServer } from '@n8n/inbound-auth';
 import { DataSource } from '@n8n/typeorm';
 import { ExecuteWorkflowTrigger } from 'n8n-nodes-base/nodes/ExecuteWorkflow/ExecuteWorkflowTrigger/ExecuteWorkflowTrigger.node';
-import type { INode } from 'n8n-workflow';
+import type { INode, IRun } from 'n8n-workflow';
 import type { AddressInfo } from 'node:net';
 import { v7 as uuidv7 } from 'uuid';
 import { mock } from 'vitest-mock-extended';
 
+import { ActiveExecutions } from '@/active-executions';
 import { TrustedSourceDiscoveryService } from '@/modules/inbound-auth-core/trusted-source-discovery.service';
+import { WorkflowRunner } from '@/workflow-runner';
 import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
 import { McpProtectedResource } from '@/modules/mcp/mcp-protected-resource';
 import { AccessToken } from '@/modules/oauth-server/database/entities/oauth-access-token.entity';
@@ -272,6 +274,7 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 			status: 'success',
 			executionId: '1',
 			finished: Promise.resolve(),
+			trigger: 'executeWorkflow',
 			output: [{ stage: 'Proposal', deals: 4 }],
 		});
 		const emit = vi.spyOn(Container.get(EventService), 'emit');
@@ -311,6 +314,7 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 				userId: member.id,
 				clientName: 'Claude Code',
 				toolKind: 'workflow',
+				workflowTrigger: 'executeWorkflow',
 				status: 'success',
 			}),
 		);
@@ -1601,6 +1605,277 @@ describe('Custom MCP server block', () => {
 			projectName: 'Sales',
 		});
 		expect(await resource.authorize(member)).toBe(true);
+	});
+});
+
+describe('Custom MCP server runtime with other workflow triggers', () => {
+	it('lists input schemas and calls tools backed by Webhook, Form Trigger, Chat Trigger, and Schedule Trigger', async () => {
+		const slug = `other-triggers-${uuidv7().slice(-8)}`;
+		const server = await createServer(slug, 'Multi-trigger tools.');
+
+		const webhookWf = await createActiveWorkflow(
+			{
+				name: 'Webhook workflow',
+				nodes: [
+					{
+						id: 'wh',
+						name: 'Webhook',
+						type: 'n8n-nodes-base.webhook',
+						typeVersion: 2,
+						position: [0, 0],
+						parameters: {},
+					},
+				],
+				connections: {},
+			},
+			project,
+		);
+		const formWf = await createActiveWorkflow(
+			{
+				name: 'Form workflow',
+				nodes: [
+					{
+						id: 'form',
+						name: 'On form submission',
+						type: 'n8n-nodes-base.formTrigger',
+						typeVersion: 2.5,
+						position: [0, 0],
+						parameters: {
+							formFields: {
+								values: [{ fieldLabel: 'Topic', fieldName: 'topic', fieldType: 'text' }],
+							},
+						},
+					},
+				],
+				connections: {},
+			},
+			project,
+		);
+		const chatWf = await createActiveWorkflow(
+			{
+				name: 'Chat workflow',
+				nodes: [
+					{
+						id: 'chat',
+						name: 'Chat Trigger',
+						type: '@n8n/n8n-nodes-langchain.chatTrigger',
+						typeVersion: 1.4,
+						position: [0, 0],
+						parameters: {},
+					},
+				],
+				connections: {},
+			},
+			project,
+		);
+		const scheduleWf = await createActiveWorkflow(
+			{
+				name: 'Schedule workflow',
+				nodes: [
+					{
+						id: 'sched',
+						name: 'Schedule Trigger',
+						type: 'n8n-nodes-base.scheduleTrigger',
+						typeVersion: 1.3,
+						position: [0, 0],
+						parameters: {},
+					},
+				],
+				connections: {},
+			},
+			project,
+		);
+
+		await createMcpServerTool({
+			id: uuidv7(),
+			serverId: server.id,
+			kind: 'workflow',
+			targetId: webhookWf.id,
+			toolName: 'run_webhook',
+			description: 'Runs webhook workflow.',
+			draftSource: 'defaults',
+			toolData: { inputs: { headers: { mode: 'fixed', value: { 'x-source': 'mcp' } } } },
+			position: 0,
+		});
+		await addTool(server.id, 'submit_form', formWf.id, 1);
+		await addTool(server.id, 'ask_chat', chatWf.id, 2);
+		await addTool(server.id, 'run_schedule', scheduleWf.id, 3);
+
+		const run = vi.spyOn(Container.get(WorkflowToolPort), 'run').mockResolvedValue({
+			status: 'success',
+			executionId: 'exec-1',
+			finished: Promise.resolve(),
+			output: [{ ok: true }],
+		});
+
+		const client = await connect(await tokenFor(member, resourceUrl(slug)), slug);
+		const { tools } = await client.listTools();
+
+		expect(tools).toEqual([
+			expect.objectContaining({
+				name: 'run_webhook',
+				inputSchema: expect.objectContaining({
+					type: 'object',
+					// `headers` is fixed so omitted from client schema.
+					properties: {
+						body: expect.objectContaining({ description: 'Request body data' }),
+						query: expect.objectContaining({ description: 'Query string parameters' }),
+					},
+				}),
+			}),
+			expect.objectContaining({
+				name: 'submit_form',
+				inputSchema: expect.objectContaining({
+					type: 'object',
+					properties: { topic: expect.objectContaining({ type: ['string', 'null'] }) },
+				}),
+			}),
+			expect.objectContaining({
+				name: 'ask_chat',
+				inputSchema: expect.objectContaining({
+					type: 'object',
+					properties: {
+						chatInput: expect.objectContaining({ type: 'string' }),
+						sessionId: expect.objectContaining({ type: ['string', 'null'] }),
+					},
+					required: ['chatInput'],
+				}),
+			}),
+			expect.objectContaining({
+				name: 'run_schedule',
+				inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+			}),
+		]);
+
+		const expectedResult = {
+			content: [{ type: 'text', text: '[{"ok":true}]' }],
+		};
+
+		const webhookResult = await client.callTool({
+			name: 'run_webhook',
+			arguments: { body: { id: 1 } },
+		});
+		expect(webhookResult).toEqual(expectedResult);
+		expect(run).toHaveBeenCalledWith(
+			project.id,
+			webhookWf.id,
+			{ body: { id: 1 }, headers: { 'x-source': 'mcp' } },
+			expect.objectContaining({ waitMs: expect.any(Number) }),
+		);
+
+		const formResult = await client.callTool({
+			name: 'submit_form',
+			arguments: { topic: 'Release notes' },
+		});
+		expect(formResult).toEqual(expectedResult);
+		expect(run).toHaveBeenCalledWith(
+			project.id,
+			formWf.id,
+			{ topic: 'Release notes' },
+			expect.objectContaining({ waitMs: expect.any(Number) }),
+		);
+
+		const chatResult = await client.callTool({
+			name: 'ask_chat',
+			arguments: { chatInput: 'Summarize Q4', sessionId: 'sess-1' },
+		});
+		expect(chatResult).toEqual(expectedResult);
+		expect(run).toHaveBeenCalledWith(
+			project.id,
+			chatWf.id,
+			{ chatInput: 'Summarize Q4', sessionId: 'sess-1' },
+			expect.objectContaining({ waitMs: expect.any(Number) }),
+		);
+
+		const scheduleResult = await client.callTool({ name: 'run_schedule', arguments: {} });
+		expect(scheduleResult).toEqual(expectedResult);
+		expect(run).toHaveBeenCalledWith(
+			project.id,
+			scheduleWf.id,
+			{},
+			expect.objectContaining({ waitMs: expect.any(Number) }),
+		);
+
+		await client.close();
+	});
+
+	it('runs a Webhook workflow through CallableWorkflowRunner and returns the Respond to Webhook body', async () => {
+		const slug = `webhook-respond-${uuidv7().slice(-8)}`;
+		const server = await createServer(slug, 'Webhook response test.');
+
+		const respondWf = await createActiveWorkflow(
+			{
+				name: 'Custom webhook response',
+				nodes: [
+					{
+						id: 'wh',
+						name: 'Webhook',
+						type: 'n8n-nodes-base.webhook',
+						typeVersion: 2,
+						position: [0, 0],
+						parameters: { responseMode: 'responseNode' },
+					},
+					{
+						id: 'respond',
+						name: 'Respond to Webhook',
+						type: 'n8n-nodes-base.respondToWebhook',
+						typeVersion: 1.5,
+						position: [200, 0],
+						parameters: {
+							respondWith: 'json',
+							responseBody: '{"status":"ok"}',
+						},
+					},
+				],
+				connections: {
+					Webhook: { main: [[{ node: 'Respond to Webhook', type: 'main', index: 0 }]] },
+				},
+			},
+			project,
+		);
+		await addTool(server.id, 'echo_webhook', respondWf.id, 0);
+
+		const activeExecutions = Container.get(ActiveExecutions);
+		vi.spyOn(activeExecutions, 'has').mockImplementation((id) => id === 'exec-webhook-1');
+		vi.spyOn(activeExecutions, 'getPostExecutePromise').mockResolvedValue(
+			mock<IRun>({
+				status: 'success',
+				data: {
+					resultData: {
+						runData: {
+							'Respond to Webhook': [{ data: { main: [[{ json: { raw: 'ignored' } }]] } }],
+						},
+						lastNodeExecuted: 'Respond to Webhook',
+					},
+				},
+			}),
+		);
+		const workflowRun = vi
+			.spyOn(Container.get(WorkflowRunner), 'run')
+			.mockImplementationOnce(
+				async (data, _loadStaticData, _realtime, _existing, responsePromise) => {
+					const body = data.pinData?.Webhook?.[0]?.json?.body;
+					responsePromise?.resolve({
+						body: { echoed: body, status: 'ok' },
+						headers: {},
+						statusCode: 200,
+					});
+					return 'exec-webhook-1';
+				},
+			);
+
+		const client = await connect(await tokenFor(member, resourceUrl(slug)), slug);
+		const result = await client.callTool({
+			name: 'echo_webhook',
+			arguments: { body: [{ item: 'a' }] },
+		});
+
+		expect(workflowRun).toHaveBeenCalledTimes(1);
+		expect(result).toEqual({
+			content: [{ type: 'text', text: '[{"echoed":[{"item":"a"}],"status":"ok"}]' }],
+		});
+
+		await client.close();
 	});
 });
 

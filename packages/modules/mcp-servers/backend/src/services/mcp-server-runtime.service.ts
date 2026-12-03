@@ -1,4 +1,4 @@
-import type { McpServerToolCallStatus } from '@n8n/api-types';
+import type { CustomMcpWorkflowTriggerKind, McpServerToolCallStatus } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
@@ -72,7 +72,7 @@ const REFUSAL_MESSAGES: Record<WorkflowToolRefusal, string> = {
 		'The workflow of this tool moved to another project. Ask a builder of the server to fix it.',
 	not_published: 'The workflow of this tool is not published. Publish it to use this tool.',
 	no_supported_trigger:
-		'The workflow of this tool has no trigger "When Executed by Another Workflow". Add the trigger to use this tool.',
+		'The workflow of this tool has no supported trigger (When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger). Add one to use this tool.',
 	incompatible_nodes:
 		'The workflow of this tool has a node that cannot run as a tool. Remove the node to use this tool.',
 	not_callable:
@@ -140,6 +140,8 @@ type CallOutcome = {
 	status: McpServerToolCallStatus;
 	executionId?: string;
 	errorMessage?: string;
+	/** The trigger of the workflow run, for telemetry. */
+	workflowTrigger?: CustomMcpWorkflowTriggerKind;
 };
 
 function truncateCodePoints(value: string, maxLength: number): string {
@@ -355,6 +357,7 @@ export class McpServerRuntimeService {
 						durationMs: Math.max(0, Date.now() - startedAtMs),
 						executionId: outcome.executionId ?? null,
 						errorMessage: outcome.errorMessage ?? null,
+						workflowTrigger: outcome.workflowTrigger,
 					};
 		await this.recordAndTrackCall(server, tool, caller, clientName, details);
 		return outcome;
@@ -550,6 +553,10 @@ export class McpServerRuntimeService {
 			};
 		}
 
+		// Only a started run has a trigger.
+		const trigger = 'trigger' in run ? run.trigger : undefined;
+		const workflowTrigger = trigger ? { workflowTrigger: trigger } : {};
+
 		switch (run.status) {
 			case 'refused': {
 				const message = REFUSAL_MESSAGES[run.reason];
@@ -567,6 +574,7 @@ export class McpServerRuntimeService {
 				return {
 					status: 'success',
 					executionId: run.executionId,
+					...workflowTrigger,
 					result: { content: [{ type: 'text', text: JSON.stringify(run.output) }] },
 				};
 			case 'error': {
@@ -578,6 +586,7 @@ export class McpServerRuntimeService {
 				return {
 					status: 'error',
 					executionId: run.executionId,
+					...workflowTrigger,
 					errorMessage: message,
 					result: errorResult(message),
 				};
@@ -588,6 +597,7 @@ export class McpServerRuntimeService {
 					// A running or waiting execution can still succeed: "View execution" shows the end.
 					status: run.status === 'running' || run.status === 'waiting' ? 'unfinished' : 'error',
 					executionId: run.executionId,
+					...workflowTrigger,
 					errorMessage: message,
 					result: errorResult(message),
 				};
@@ -660,6 +670,7 @@ export class McpServerRuntimeService {
 			durationMs: number;
 			executionId: string | null;
 			errorMessage: string | null;
+			workflowTrigger?: CustomMcpWorkflowTriggerKind;
 		},
 	): Promise<void> {
 		// Recording the log entry only informs builders. A failed write must not fail the tool call.
@@ -693,6 +704,7 @@ export class McpServerRuntimeService {
 			clientName: clientName ?? 'unknown',
 			toolKind: tool.kind,
 			// The event keeps two values: a call that returned without a result did not succeed.
+			...(details.workflowTrigger && { workflowTrigger: details.workflowTrigger }),
 			status: details.status === 'success' ? 'success' : 'error',
 			durationMs: details.durationMs,
 		});

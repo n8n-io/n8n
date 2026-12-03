@@ -1,4 +1,5 @@
 import {
+	CUSTOM_MCP_WORKFLOW_TRIGGER_KINDS,
 	mcpServerActionSourceSchema,
 	mcpServerToolDraftFieldSchema,
 	mcpServerToolKindSchema,
@@ -18,6 +19,13 @@ const toolKind = z.enum(mcpServerToolKindSchema.options);
 const clientName = z
 	.string()
 	.describe('Name of the AI client from its OAuth registration, e.g. "Claude Code"');
+
+const workflowTrigger = z
+	.enum(CUSTOM_MCP_WORKFLOW_TRIGGER_KINDS)
+	.optional()
+	.describe(
+		'The trigger that a workflow tool starts with. Absent for an agent tool, and for a call that did not start a run',
+	);
 
 /** Builder actions come from the editor or the n8n Assistant. */
 const builderSource = {
@@ -46,6 +54,7 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 			server_id: serverId,
 			user_id: userId,
 			tool_kind: toolKind,
+			workflow_trigger: workflowTrigger,
 			...builderSource,
 		}),
 	},
@@ -107,6 +116,7 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 			user_id: userId,
 			client_name: clientName,
 			tool_kind: toolKind,
+			workflow_trigger: workflowTrigger,
 			status: z
 				.enum(['success', 'error'])
 				.describe('error for a failed run, a broken tool, or a busy server'),
