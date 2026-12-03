@@ -5,7 +5,11 @@ import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource, type Repository } from '@n8n/typeorm';
 
-import { createOwner, createMember } from '@test-integration/db/users';
+import {
+	createOwner,
+	createMember,
+	createServiceAccountWithProject,
+} from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
 import { OAuthClient } from '../database/entities/oauth-client.entity';
@@ -923,6 +927,26 @@ describe('PATCH /rest/mcp/oauth-clients/:clientId', () => {
 		const response = await testServer
 			.authAgentFor(owner)
 			.patch(`/mcp/oauth-clients/${encodeURIComponent(client.id)}`)
+			.send({ displayName: 'Renamed' });
+
+		expect(response.statusCode).toBe(404);
+		expect((await oauthClientRepository.findOneBy({ id: client.id }))?.displayName).toBeNull();
+	});
+
+	test('should return 404 for a client of a service account', async () => {
+		const account = await createServiceAccountWithProject();
+		const client = await oauthClientRepository.save({
+			id: 'patch-service-account-client',
+			name: 'Deploy bot',
+			redirectUris: [],
+			grantTypes: ['client_credentials'],
+			tokenEndpointAuthMethod: 'client_secret_basic',
+			serviceAccountId: account.id,
+		});
+
+		const response = await testServer
+			.authAgentFor(owner)
+			.patch(`/mcp/oauth-clients/${client.id}`)
 			.send({ displayName: 'Renamed' });
 
 		expect(response.statusCode).toBe(404);

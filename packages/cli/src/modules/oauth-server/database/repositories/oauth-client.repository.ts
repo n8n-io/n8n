@@ -99,18 +99,22 @@ export class OAuthClientRepository {
 		await this.table.managerFor(ctx).upsert(OAuthClient, client, ['id']);
 	}
 
-	/** Updates the user-editable details of a registered (non first-party) client. */
+	/**
+	 * Updates the user-editable details of a registered client. First-party
+	 * clients and clients of a service account are not changed.
+	 */
 	async updateDetails(
 		id: string,
 		details: Partial<Pick<OAuthClient, 'displayName' | 'description'>>,
 		ctx: OperationContext,
 	): Promise<OAuthClient | null> {
+		const where = { id, isFirstParty: false, serviceAccountId: IsNull() };
 		// One transaction, so a concurrent delete can't remove the row between the update and the read.
 		return await this.table.runInTransaction(ctx, async (manager) => {
 			if (Object.keys(details).length > 0) {
-				await manager.update(OAuthClient, { id, isFirstParty: false }, details);
+				await manager.update(OAuthClient, where, details);
 			}
-			return await manager.findOneBy(OAuthClient, { id, isFirstParty: false });
+			return await manager.findOneBy(OAuthClient, where);
 		});
 	}
 
