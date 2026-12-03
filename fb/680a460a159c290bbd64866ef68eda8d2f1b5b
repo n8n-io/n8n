@@ -1,0 +1,33 @@
+packages/cli/src/modules/n8n-packages/entities/credential/credential-shareable-values.ts
+  s_1103d5499e4586::t_550470edf97168 24-26
+packages/cli/src/modules/n8n-packages/entities/credential/credential-file-shape.ts
+  s_1103d5499e4586::t_1979e62f2680c8 1-5,10-119
+  s_1103d5499e4586::t_7a6516769aa5eb 6-9
+packages/cli/src/modules/n8n-packages/entities/credential/credential.exporter.ts
+  s_1103d5499e4586::t_23bdba44b25599 3,5,11,13,18
+  s_1103d5499e4586::t_1979e62f2680c8 127-132,142
+packages/cli/src/modules/n8n-packages/entities/credential/credential-export-policy.ts
+  s_1103d5499e4586::t_23bdba44b25599 68-74,81-83
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_1103d5499e4586::t_6b69f738722a3f 77-81,542
+packages/cli/src/modules/promotions.ee/instance-package.ts
+  s_1103d5499e4586::t_6b69f738722a3f 24-37,57,84
+packages/cli/src/modules/n8n-packages/entities/credential/credential-display-controllers.ts
+  s_1103d5499e4586::t_550470edf97168 12,67-69,77-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "fb680a460a159c290bbd64866ef68eda8d2f1b5b",
+  "prompts": {},
+  "sessions": {
+    "s_1103d5499e4586": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f01f0faf-c5f1-4305-8112-b06320b89001",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}
