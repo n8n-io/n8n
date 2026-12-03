@@ -48,9 +48,7 @@ export class AgentKnowledgeChangeListener {
 		void this.destroySandboxesWithoutFiles(agentIds);
 	}
 
-	/**
-	 * Never throws: the collection is already deleted, so an error is only logged.
-	 * */
+	/** Never throws: the collection is already deleted, so an error is only logged. */
 	private async destroySandboxesWithoutFiles(agentIds: string[]): Promise<void> {
 		const agents = await this.agentRepository
 			.findProjectIdsByIds(agentIds)
