@@ -64,7 +64,7 @@ const REFUSAL_MESSAGES: Record<WorkflowToolRefusal, string> = {
 		'The workflow of this tool moved to another project. Ask a builder of the server to fix it.',
 	not_published: 'The workflow of this tool is not published. Publish it to use this tool.',
 	no_supported_trigger:
-		'The workflow of this tool has no trigger "When Executed by Another Workflow". Add the trigger to use this tool.',
+		'The workflow of this tool has no supported trigger (When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger). Add one to use this tool.',
 	incompatible_nodes:
 		'The workflow of this tool has a node that cannot run as a tool. Remove the node to use this tool.',
 	not_callable:

@@ -1,13 +1,10 @@
-import { zodSchemaToJsonSchema } from '@n8n/ai-utilities/json-schema';
-import { getWorkflowToolIncompatibilityReason } from '@n8n/api-types';
+import type { SupportedCustomMcpWorkflowTrigger } from '@n8n/api-types';
 import { WorkflowsConfig } from '@n8n/config';
 import type { WorkflowEntity } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { isRecord } from '@n8n/utils/is-record';
 import type { DistributiveOmit } from '@n8n/utils/types';
 import {
 	createRunExecutionData,
-	type IDataObject,
 	type INode,
 	type IPinData,
 	type IRun,
@@ -21,20 +18,26 @@ import { ExecutionPersistence } from '@/executions/execution-persistence';
 import { SubworkflowPolicyChecker } from '@/executions/pre-execution-checks';
 import { WorkflowRunner } from '@/workflow-runner';
 
-import {
-	detectTriggerNode,
-	inferInputSchema,
-	listWorkflowInputFields,
-} from './callable-workflow-input';
 import { CallableWorkflowLoader } from './callable-workflow-loader.service';
 import { collectResultData, normaliseExecutionStatus } from './callable-workflow-result';
+import {
+	buildCallableTriggerPinData,
+	checkCallableWorkflowCompatibility,
+	findCallableTriggerNode,
+	inferCallableTriggerInputSchema,
+	toCallableTriggerInputJsonSchema,
+	type CallableWorkflowInputSchema,
+	type DetectedCallableTrigger,
+} from './callable-workflow-triggers';
 import { CallableWorkflowUnavailableError } from './callable-workflow-unavailable.error';
+
+export type { CallableWorkflowInputSchema };
 
 /**
  * Why a workflow cannot run as a tool of a project:
  * - `not_found`: the project does not own the workflow, or it is archived.
  * - `not_published`: the workflow has no published version.
- * - `no_supported_trigger`: it has no trigger "When Executed by Another Workflow".
+ * - `no_supported_trigger`: it has no supported trigger node.
  * - `incompatible_nodes`: the trigger reaches a node that cannot run as a tool.
  * - `not_callable`: its sub-workflow policy does not allow calls from the project.
  */
@@ -45,18 +48,16 @@ export type CallableWorkflowRefusal =
 	| 'incompatible_nodes'
 	| 'not_callable';
 
-type CallableTrigger = ReturnType<typeof detectTriggerNode>;
-
 export type CallableWorkflowCheck =
 	| { callable: true }
 	| { callable: false; reason: CallableWorkflowRefusal };
 
-/** A JSON schema of the tool input. It always describes an object. */
-export interface CallableWorkflowInputSchema {
-	type: 'object';
-	properties?: Record<string, unknown>;
-	required?: string[];
-	additionalProperties: boolean | Record<string, unknown>;
+export interface CallableWorkflowTriggerOptions {
+	/**
+	 * Trigger node types that can start the workflow. Defaults to
+	 * `SUPPORTED_WORKFLOW_TOOL_TRIGGERS` ("When Executed by Another Workflow").
+	 */
+	supportedTriggers?: readonly SupportedCustomMcpWorkflowTrigger[];
 }
 
 export type CallableWorkflowDescription =
@@ -72,12 +73,12 @@ export type CallableWorkflowDescription =
 	  }
 	| { callable: false; reason: CallableWorkflowRefusal };
 
-export interface CallableWorkflowDescribeOptions {
+export interface CallableWorkflowDescribeOptions extends CallableWorkflowTriggerOptions {
 	/** Fall back to the saved draft when the workflow has no published version. */
 	allowDraft?: boolean;
 }
 
-export interface CallableWorkflowRunOptions {
+export interface CallableWorkflowRunOptions extends CallableWorkflowTriggerOptions {
 	/** How long the call waits for the run, in milliseconds. After that the run goes on, and the result has status `running`. */
 	waitMs: number;
 }
@@ -110,12 +111,6 @@ export type CallableWorkflowRunResult =
 	| { status: 'busy' }
 	| CallableWorkflowStartedRun;
 
-/** A workflow without declared inputs takes any object. */
-const OPEN_INPUT_SCHEMA: CallableWorkflowInputSchema = {
-	type: 'object',
-	additionalProperties: true,
-};
-
 /**
  * Loads, checks, describes, and runs the published version of a project
  * workflow that another feature calls as a tool, such as a custom MCP server.
@@ -143,8 +138,15 @@ export class CallableWorkflowRunner {
 		private readonly workflowsConfig: WorkflowsConfig,
 	) {}
 
-	async check(projectId: string, workflowId: string): Promise<CallableWorkflowCheck> {
-		const checked = await this.load(projectId, workflowId, { preview: true });
+	async check(
+		projectId: string,
+		workflowId: string,
+		options?: CallableWorkflowTriggerOptions,
+	): Promise<CallableWorkflowCheck> {
+		const checked = await this.load(projectId, workflowId, {
+			preview: true,
+			supportedTriggers: options?.supportedTriggers,
+		});
 		// The entity stays in the runner, so a caller cannot hand it to its module.
 		return 'reason' in checked ? { callable: false, reason: checked.reason } : { callable: true };
 	}
@@ -158,6 +160,7 @@ export class CallableWorkflowRunner {
 		const checked = await this.load(projectId, workflowId, {
 			preview: true,
 			allowDraft: options?.allowDraft,
+			supportedTriggers: options?.supportedTriggers,
 		});
 		if ('reason' in checked) return { callable: false, reason: checked.reason };
 		const { workflow, trigger, published } = checked;
@@ -166,7 +169,7 @@ export class CallableWorkflowRunner {
 			...(published ? {} : { published: false as const }),
 			name: workflow.name,
 			description: workflow.description ?? null,
-			inputSchema: toInputJsonSchema(trigger),
+			inputSchema: toCallableTriggerInputJsonSchema(trigger),
 			nodeNames: workflow.nodes.map((node) => node.name),
 		};
 	}
@@ -181,11 +184,14 @@ export class CallableWorkflowRunner {
 		input: unknown,
 		options: CallableWorkflowRunOptions,
 	): Promise<CallableWorkflowRunResult> {
-		const checked = await this.load(projectId, workflowId, { preview: false });
+		const checked = await this.load(projectId, workflowId, {
+			preview: false,
+			supportedTriggers: options.supportedTriggers,
+		});
 		if ('reason' in checked) return { status: 'refused', reason: checked.reason };
 		const { workflow, trigger } = checked;
 
-		const parsed = inferInputSchema(trigger.node, trigger.triggerType).safeParse(input);
+		const parsed = inferCallableTriggerInputSchema(trigger).safeParse(input);
 		if (!parsed.success) {
 			const message = parsed.error.issues
 				.map((issue) => `${issue.path.join('.') || 'input'}: ${issue.message}`)
@@ -193,12 +199,14 @@ export class CallableWorkflowRunner {
 			return { status: 'invalid_input', message };
 		}
 
+		const pinData = await buildCallableTriggerPinData(trigger, parsed.data, workflow);
+
 		const release = this.claimRunSlot();
 		if (!release) return { status: 'busy' };
 		let executionId: string;
 		try {
 			executionId = await this.workflowRunner.run(
-				toRunData(workflow, projectId, trigger.node, parsed.data),
+				toRunData(workflow, projectId, trigger.node, pinData),
 			);
 		} catch (error) {
 			release();
@@ -266,15 +274,23 @@ export class CallableWorkflowRunner {
 	/**
 	 * Loads the published version and runs every check that does not need the input. A preview
 	 * (`check`, `describe`) does not log a policy denial, because nothing runs. When a workflow
-	 * is not published, a preview also checks the draft so a draft without the trigger reports
-	 * `no_supported_trigger` rather than `not_published`.
+	 * is not published, a preview also checks the draft so a draft without a supported trigger
+	 * reports `no_supported_trigger` rather than `not_published`.
 	 */
 	private async load(
 		projectId: string,
 		workflowId: string,
-		{ preview, allowDraft = false }: { preview: boolean; allowDraft?: boolean },
+		{
+			preview,
+			allowDraft = false,
+			supportedTriggers,
+		}: {
+			preview: boolean;
+			allowDraft?: boolean;
+			supportedTriggers?: readonly SupportedCustomMcpWorkflowTrigger[];
+		},
 	): Promise<
-		| { workflow: WorkflowEntity; trigger: CallableTrigger; published: boolean }
+		| { workflow: WorkflowEntity; trigger: DetectedCallableTrigger; published: boolean }
 		| { reason: CallableWorkflowRefusal }
 	> {
 		let workflow: WorkflowEntity | null;
@@ -300,8 +316,8 @@ export class CallableWorkflowRunner {
 		}
 		if (!workflow || !isOwnedBy(workflow, projectId)) return { reason: 'not_found' };
 
-		const incompatibility = getWorkflowToolIncompatibilityReason(workflow);
-		if (incompatibility) return { reason: incompatibility.reason };
+		const incompatibility = checkCallableWorkflowCompatibility(workflow, supportedTriggers);
+		if (incompatibility) return { reason: incompatibility };
 
 		if (preview) {
 			if (!(await this.subworkflowPolicyChecker.isCallableByProject(workflow, projectId))) {
@@ -317,35 +333,18 @@ export class CallableWorkflowRunner {
 			}
 		}
 
-		return { workflow, trigger: detectTriggerNode(workflow), published };
+		const trigger = findCallableTriggerNode(workflow, supportedTriggers);
+		if (!trigger) return { reason: 'no_supported_trigger' };
+		return { workflow, trigger, published };
 	}
-}
-
-function toInputJsonSchema(trigger: CallableTrigger): CallableWorkflowInputSchema {
-	if (listWorkflowInputFields(trigger.node).length === 0) return OPEN_INPUT_SCHEMA;
-	const generated: unknown = zodSchemaToJsonSchema(
-		inferInputSchema(trigger.node, trigger.triggerType),
-	);
-	if (!isRecord(generated) || !isRecord(generated.properties)) return OPEN_INPUT_SCHEMA;
-	const { properties, required, additionalProperties } = generated;
-	return {
-		type: 'object',
-		properties,
-		...(Array.isArray(required) && required.length > 0 ? { required: required.map(String) } : {}),
-		additionalProperties:
-			typeof additionalProperties === 'boolean' || isRecord(additionalProperties)
-				? additionalProperties
-				: true,
-	};
 }
 
 function toRunData(
 	workflow: WorkflowEntity,
 	projectId: string,
 	triggerNode: INode,
-	input: IDataObject,
+	pinData: IPinData,
 ): IWorkflowExecutionDataProcess {
-	const pinData: IPinData = { [triggerNode.name]: [{ json: input }] };
 	return {
 		executionMode: 'integrated',
 		// Queue mode sends the job to the worker pool of the project, and lifecycle events name it.

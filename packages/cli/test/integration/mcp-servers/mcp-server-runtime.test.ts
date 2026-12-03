@@ -1153,3 +1153,161 @@ describe('Custom MCP server block', () => {
 		expect(await resource.authorize(member)).toBe(true);
 	});
 });
+
+describe('Custom MCP server runtime with other workflow triggers', () => {
+	it('lists input schemas and calls tools backed by Webhook, Form Trigger, Chat Trigger, and Schedule Trigger', async () => {
+		const slug = `other-triggers-${uuidv7().slice(-8)}`;
+		const server = await createServer(slug, 'Multi-trigger tools.');
+
+		const webhookWf = await createActiveWorkflow(
+			{
+				name: 'Webhook workflow',
+				nodes: [
+					{
+						id: 'wh',
+						name: 'Webhook',
+						type: 'n8n-nodes-base.webhook',
+						typeVersion: 2,
+						position: [0, 0],
+						parameters: {},
+					},
+				],
+				connections: {},
+			},
+			project,
+		);
+		const formWf = await createActiveWorkflow(
+			{
+				name: 'Form workflow',
+				nodes: [
+					{
+						id: 'form',
+						name: 'On form submission',
+						type: 'n8n-nodes-base.formTrigger',
+						typeVersion: 2.5,
+						position: [0, 0],
+						parameters: {
+							formFields: {
+								values: [{ fieldLabel: 'Topic', fieldName: 'topic', fieldType: 'text' }],
+							},
+						},
+					},
+				],
+				connections: {},
+			},
+			project,
+		);
+		const chatWf = await createActiveWorkflow(
+			{
+				name: 'Chat workflow',
+				nodes: [
+					{
+						id: 'chat',
+						name: 'Chat Trigger',
+						type: '@n8n/n8n-nodes-langchain.chatTrigger',
+						typeVersion: 1.4,
+						position: [0, 0],
+						parameters: {},
+					},
+				],
+				connections: {},
+			},
+			project,
+		);
+		const scheduleWf = await createActiveWorkflow(
+			{
+				name: 'Schedule workflow',
+				nodes: [
+					{
+						id: 'sched',
+						name: 'Schedule Trigger',
+						type: 'n8n-nodes-base.scheduleTrigger',
+						typeVersion: 1.3,
+						position: [0, 0],
+						parameters: {},
+					},
+				],
+				connections: {},
+			},
+			project,
+		);
+
+		await createMcpServerTool({
+			id: uuidv7(),
+			serverId: server.id,
+			kind: 'workflow',
+			targetId: webhookWf.id,
+			toolName: 'run_webhook',
+			description: 'Runs webhook workflow.',
+			draftSource: 'defaults',
+			toolData: { inputs: { headers: { mode: 'fixed', value: { 'x-source': 'mcp' } } } },
+			position: 0,
+		});
+		await addTool(server.id, 'submit_form', formWf.id, 1);
+		await addTool(server.id, 'ask_chat', chatWf.id, 2);
+		await addTool(server.id, 'run_schedule', scheduleWf.id, 3);
+
+		const run = vi.spyOn(Container.get(WorkflowToolPort), 'run').mockResolvedValue({
+			status: 'success',
+			executionId: 'exec-1',
+			finished: Promise.resolve(),
+			output: [{ ok: true }],
+		});
+
+		const client = await connect(await tokenFor(member, resourceUrl(slug)), slug);
+		const { tools } = await client.listTools();
+
+		expect(tools).toEqual([
+			expect.objectContaining({
+				name: 'run_webhook',
+				inputSchema: expect.objectContaining({
+					type: 'object',
+					// `headers` is fixed so omitted from client schema.
+					properties: {
+						body: expect.objectContaining({ description: 'Request body data' }),
+						query: expect.objectContaining({ description: 'Query string parameters' }),
+					},
+				}),
+			}),
+			expect.objectContaining({
+				name: 'submit_form',
+				inputSchema: expect.objectContaining({
+					type: 'object',
+					properties: { topic: expect.objectContaining({ type: ['string', 'null'] }) },
+				}),
+			}),
+			expect.objectContaining({
+				name: 'ask_chat',
+				inputSchema: expect.objectContaining({
+					type: 'object',
+					properties: {
+						chatInput: expect.objectContaining({ type: ['string', 'null'] }),
+						sessionId: expect.objectContaining({ type: ['string', 'null'] }),
+					},
+				}),
+			}),
+			expect.objectContaining({
+				name: 'run_schedule',
+				inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+			}),
+		]);
+
+		await client.callTool({ name: 'run_webhook', arguments: { body: { id: 1 } } });
+		expect(run).toHaveBeenCalledWith(
+			project.id,
+			webhookWf.id,
+			{ body: { id: 1 }, headers: { 'x-source': 'mcp' } },
+			expect.objectContaining({ waitMs: expect.any(Number) }),
+		);
+
+		await client.callTool({ name: 'run_schedule', arguments: {} });
+		expect(run).toHaveBeenCalledWith(
+			project.id,
+			scheduleWf.id,
+			{},
+			expect.objectContaining({ waitMs: expect.any(Number) }),
+		);
+
+		await client.close();
+	});
+});

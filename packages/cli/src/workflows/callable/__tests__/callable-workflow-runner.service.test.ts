@@ -1,3 +1,4 @@
+import { SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS } from '@n8n/api-types';
 import type { WorkflowsConfig } from '@n8n/config';
 import {
 	type IExecutionResponse,
@@ -743,6 +744,198 @@ describe('CallableWorkflowRunner', () => {
 			firstDone.resolve(completedRun());
 			secondDone.resolve(completedRun());
 			await Promise.all([first, second]);
+		});
+	});
+
+	describe('other supported triggers', () => {
+		const webhookTrigger: INode = {
+			id: 'webhook',
+			name: 'Webhook',
+			type: 'n8n-nodes-base.webhook',
+			typeVersion: 2,
+			position: [0, 0],
+			parameters: {},
+		};
+		const formTrigger: INode = {
+			id: 'form-trigger',
+			name: 'On form submission',
+			type: 'n8n-nodes-base.formTrigger',
+			typeVersion: 2.5,
+			position: [0, 0],
+			parameters: {
+				formFields: {
+					values: [
+						{ fieldLabel: 'Company', fieldName: 'company', fieldType: 'text' },
+						{ fieldLabel: 'Seats', fieldType: 'number' },
+					],
+				},
+			},
+		};
+		const chatTrigger: INode = {
+			id: 'chat-trigger',
+			name: 'Chat Trigger',
+			type: '@n8n/n8n-nodes-langchain.chatTrigger',
+			typeVersion: 1.4,
+			position: [0, 0],
+			parameters: {},
+		};
+		const scheduleTrigger: INode = {
+			id: 'schedule-trigger',
+			name: 'Schedule Trigger',
+			type: 'n8n-nodes-base.scheduleTrigger',
+			typeVersion: 1.3,
+			position: [0, 0],
+			parameters: {},
+		};
+
+		const MCP_TRIGGERS = { supportedTriggers: SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS };
+
+		it('checks, describes, and runs a Webhook workflow with webhook pinData', async () => {
+			const ctx = setup();
+			const workflow = makeWorkflow({
+				nodes: [webhookTrigger, setNode],
+				connections: { Webhook: { main: [[{ node: 'Set', type: 'main', index: 0 }]] } },
+			});
+			ctx.loader.loadWorkflow.mockResolvedValue(workflow);
+
+			await expect(ctx.runner.check(PROJECT_ID, WORKFLOW_ID, MCP_TRIGGERS)).resolves.toEqual({
+				callable: true,
+			});
+			await expect(
+				ctx.runner.describe(PROJECT_ID, WORKFLOW_ID, MCP_TRIGGERS),
+			).resolves.toMatchObject({
+				callable: true,
+				inputSchema: {
+					type: 'object',
+					properties: {
+						body: { description: 'Request body data' },
+						query: { description: 'Query string parameters' },
+						headers: { description: 'HTTP headers' },
+					},
+				},
+			});
+
+			const done = startExecution(ctx);
+			const pending = ctx.runner.run(
+				PROJECT_ID,
+				WORKFLOW_ID,
+				{ body: { lead: 'Acme' }, query: { dryRun: 'true' } },
+				{ ...WAIT, ...MCP_TRIGGERS },
+			);
+			done.resolve(completedRun());
+			await expect(pending).resolves.toMatchObject({ status: 'success' });
+
+			const [runData] = ctx.workflowRunner.run.mock.calls[0] as [IWorkflowExecutionDataProcess];
+			expect(runData.startNodes).toEqual([{ name: 'Webhook', sourceData: null }]);
+			expect(runData.pinData).toEqual({
+				Webhook: [
+					{
+						json: {
+							headers: {},
+							params: {},
+							query: { dryRun: 'true' },
+							body: { lead: 'Acme' },
+						},
+					},
+				],
+			});
+		});
+
+		it('runs a Form Trigger workflow with flat form fields and metadata', async () => {
+			const ctx = setup();
+			const workflow = makeWorkflow({
+				nodes: [formTrigger, setNode],
+				connections: {
+					'On form submission': { main: [[{ node: 'Set', type: 'main', index: 0 }]] },
+				},
+			});
+			ctx.loader.loadWorkflow.mockResolvedValue(workflow);
+			const done = startExecution(ctx);
+
+			const pending = ctx.runner.run(
+				PROJECT_ID,
+				WORKFLOW_ID,
+				{ company: 'Acme', Seats: 10 },
+				{ ...WAIT, ...MCP_TRIGGERS },
+			);
+			done.resolve(completedRun());
+			await expect(pending).resolves.toMatchObject({ status: 'success' });
+
+			const [runData] = ctx.workflowRunner.run.mock.calls[0] as [IWorkflowExecutionDataProcess];
+			expect(runData.startNodes).toEqual([{ name: 'On form submission', sourceData: null }]);
+			expect(runData.pinData).toEqual({
+				'On form submission': [
+					{
+						json: {
+							submittedAt: expect.any(String),
+							formMode: 'mcp',
+							company: 'Acme',
+							Seats: 10,
+						},
+					},
+				],
+			});
+		});
+
+		it('runs a Chat Trigger workflow with sendMessage payload', async () => {
+			const ctx = setup();
+			const workflow = makeWorkflow({
+				nodes: [chatTrigger, setNode],
+				connections: { 'Chat Trigger': { main: [[{ node: 'Set', type: 'main', index: 0 }]] } },
+			});
+			ctx.loader.loadWorkflow.mockResolvedValue(workflow);
+			const done = startExecution(ctx);
+
+			const pending = ctx.runner.run(
+				PROJECT_ID,
+				WORKFLOW_ID,
+				{ chatInput: 'Summarize Q4', sessionId: 'sess-1' },
+				{ ...WAIT, ...MCP_TRIGGERS },
+			);
+			done.resolve(completedRun());
+			await expect(pending).resolves.toMatchObject({ status: 'success' });
+
+			const [runData] = ctx.workflowRunner.run.mock.calls[0] as [IWorkflowExecutionDataProcess];
+			expect(runData.startNodes).toEqual([{ name: 'Chat Trigger', sourceData: null }]);
+			expect(runData.pinData).toEqual({
+				'Chat Trigger': [
+					{
+						json: {
+							sessionId: 'sess-1',
+							action: 'sendMessage',
+							chatInput: 'Summarize Q4',
+						},
+					},
+				],
+			});
+		});
+
+		it('describes and runs a Schedule Trigger workflow with empty input schema and timestamp pinData', async () => {
+			const ctx = setup();
+			const workflow = makeWorkflow({
+				nodes: [scheduleTrigger, setNode],
+				connections: { 'Schedule Trigger': { main: [[{ node: 'Set', type: 'main', index: 0 }]] } },
+			});
+			ctx.loader.loadWorkflow.mockResolvedValue(workflow);
+
+			await expect(
+				ctx.runner.describe(PROJECT_ID, WORKFLOW_ID, MCP_TRIGGERS),
+			).resolves.toMatchObject({
+				callable: true,
+				inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+			});
+
+			const done = startExecution(ctx);
+			const pending = ctx.runner.run(PROJECT_ID, WORKFLOW_ID, {}, { ...WAIT, ...MCP_TRIGGERS });
+			done.resolve(completedRun());
+			await expect(pending).resolves.toMatchObject({ status: 'success' });
+
+			const [runData] = ctx.workflowRunner.run.mock.calls[0] as [IWorkflowExecutionDataProcess];
+			expect(runData.startNodes).toEqual([{ name: 'Schedule Trigger', sourceData: null }]);
+			expect(runData.pinData?.['Schedule Trigger']?.[0]?.json).toMatchObject({
+				timestamp: expect.any(String),
+				Timezone: expect.any(String),
+			});
 		});
 	});
 });

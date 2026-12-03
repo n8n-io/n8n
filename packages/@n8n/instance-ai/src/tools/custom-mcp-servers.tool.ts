@@ -185,7 +185,7 @@ const DESCRIPTION =
 	'Build the custom MCP servers of a project: a builder puts workflows on a server, and the people of the project connect AI clients, such as Claude or Cursor, to it. ' +
 	'Not `mcp-servers`, which connects third-party MCP servers to this conversation. ' +
 	'To build a server: create it, read tool-candidates, add the workflows that fit with add-tools, then improve the tool text with generate. ' +
-	'A workflow that is not published, or has no "When Executed by Another Workflow" trigger, cannot be a tool. Fix it with the workflow tools first.';
+	'A workflow that is not published, or has no supported trigger (When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger), cannot be a tool. Fix it with the workflow tools first.';
 
 type WriteAction = Exclude<Input['action'], 'list' | 'get' | 'tool-candidates'>;
 

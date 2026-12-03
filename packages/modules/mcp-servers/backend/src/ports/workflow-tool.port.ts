@@ -18,7 +18,7 @@ export type { WorkflowToolInputSchema };
  * - `not_found`: the project does not own the workflow, or it is archived.
  * - `moved`: the workflow exists and is not archived, but another project owns it now.
  * - `not_published`: the workflow has no published version.
- * - `no_supported_trigger`: it has no trigger "When Executed by Another Workflow".
+ * - `no_supported_trigger`: it has no supported trigger node.
  * - `incompatible_nodes`: the trigger reaches a node that cannot run as a tool.
  * - `not_callable`: its sub-workflow policy does not allow calls from the project.
  */
@@ -128,9 +128,9 @@ export abstract class WorkflowToolPort {
 	): Promise<WorkflowToolInspection>;
 
 	/**
-	 * The inputs that the trigger "When Executed by Another Workflow" declares: of the published
-	 * version, or of the current version when the workflow is not published. Empty when the
-	 * project does not own the workflow or the workflow has no such trigger.
+	 * The inputs that the workflow's supported trigger declares: of the published version, or of
+	 * the current version when the workflow is not published. Empty when the project does not own
+	 * the workflow or the workflow has no supported trigger.
 	 */
 	abstract listInputs(projectId: string, workflowId: string): Promise<McpServerToolField[]>;
 
