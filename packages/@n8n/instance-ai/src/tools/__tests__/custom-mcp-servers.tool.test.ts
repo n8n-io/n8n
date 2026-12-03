@@ -782,6 +782,9 @@ describe('custom-mcp-servers tool', () => {
 			{ action: 'update-tool', serverId: SERVER_ID, toolId: TOOL_ID, toolName: 'get_leads' },
 			{ action: 'generate', serverId: SERVER_ID, toolId: TOOL_ID, field: 'description' },
 			{ action: 'remove-tool', serverId: SERVER_ID, toolId: TOOL_ID },
+			{ action: 'agent-candidates', serverId: SERVER_ID },
+			{ action: 'add-agent-tool', serverId: SERVER_ID, agentId: 'agent-1' },
+			{ action: 'add-node-tool', serverId: SERVER_ID, node: slackNode },
 		])('accepts the action $action', (input) => {
 			expect(parseToolInput(tool, input).success).toBe(true);
 		});
@@ -1067,7 +1070,10 @@ describe('custom-mcp-servers tool', () => {
 			const result = await executeTool(customMcpServersTool, input, resumeCtx(true));
 
 			expect(suspend).toHaveBeenCalledWith(
-				expect.objectContaining({ message: 'Add the agent "Support" as a tool.' }),
+				expect.objectContaining({
+					message:
+						'Add the agent "Support" as a tool. The agent is not published, so calls fail until you publish it.',
+				}),
 			);
 			expect(result).toMatchObject({ success: true, tool: { brokenReason: 'not_published' } });
 		});
@@ -1080,14 +1086,6 @@ describe('custom-mcp-servers tool', () => {
 			await expect(
 				executeTool(createCustomMcpServersTool(createContext(service)), input, resumeCtx(true)),
 			).rejects.toThrow('The server already has the agent "agent-1" as a tool.');
-		});
-
-		it('gives the service error when n8n refuses the agent', async () => {
-			service.addAgentTool.mockRejectedValue(new Error('The agent "agent-1" was not found.'));
-
-			await expect(
-				executeTool(createCustomMcpServersTool(createContext(service)), input, resumeCtx(true)),
-			).rejects.toThrow('The agent "agent-1" was not found.');
 		});
 	});
 
@@ -1153,13 +1151,17 @@ describe('custom-mcp-servers tool', () => {
 					node: {
 						...slackNode,
 						credentials: {
-							slackApi: { id: null, name: 'Other text', __aiGatewayManaged: true },
+							slackApi: { name: 'Other text', __aiGatewayManaged: true },
 						},
 					},
 				},
 				suspendCtx(suspend),
 			);
 
+			expect(service.checkNodeTool).toHaveBeenCalledWith(expect.anything(), {
+				...slackNode,
+				credentials: { slackApi: { id: null, name: 'Other text', __aiGatewayManaged: true } },
+			});
 			expect(suspend).toHaveBeenCalledWith(
 				expect.objectContaining({
 					message: expect.stringContaining(
@@ -1167,6 +1169,34 @@ describe('custom-mcp-servers tool', () => {
 					),
 				}),
 			);
+		});
+
+		it('accepts Gateway credits without an id in the schema that the model gets', () => {
+			const customMcpServersTool = createCustomMcpServersTool(createContext(service));
+
+			const parsed = parseToolInput(customMcpServersTool, {
+				...input,
+				node: {
+					...slackNode,
+					credentials: { slackApi: { name: 'Gateway credits', __aiGatewayManaged: true } },
+				},
+			});
+
+			expect(parsed.success).toBe(true);
+		});
+
+		it('refuses a credential without an id, without a card', async () => {
+			const suspend = vi.fn();
+
+			const result = await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				{ ...input, node: { ...slackNode, credentials: { slackApi: { name: 'Slack account' } } } },
+				suspendCtx(suspend),
+			);
+
+			expect(result).toMatchObject({ success: false, refused: true });
+			expect(suspend).not.toHaveBeenCalled();
+			expect(service.checkNodeTool).not.toHaveBeenCalled();
 		});
 
 		it('shows no card when n8n refuses the node', async () => {

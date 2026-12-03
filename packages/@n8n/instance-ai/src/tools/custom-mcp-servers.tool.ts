@@ -8,6 +8,7 @@ import {
 	mcpServerSlugFromName,
 	mcpServerSlugSchema,
 	mcpServerToolNameSchema,
+	type McpServerAgentToolCandidate,
 	type McpServerNodeTool,
 	type McpServerResponse,
 	type McpServerToolResponse,
@@ -157,6 +158,18 @@ const addAgentToolAction = z.object({
 		.describe('An agent ID from agent-candidates whose reason is not "already_added"'),
 });
 
+const nodeToolInputSchema = mcpServerNodeToolSchema.extend({
+	credentials: z
+		.record(
+			z.object({
+				id: z.string().optional(),
+				name: z.string(),
+				__aiGatewayManaged: z.literal(true).optional(),
+			}),
+		)
+		.optional(),
+});
+
 const addNodeToolAction = z.object({
 	action: z
 		.literal('add-node-tool')
@@ -164,12 +177,12 @@ const addNodeToolAction = z.object({
 			'Add one n8n node as a tool, as a node tool of an n8n agent. The tool name and description come from the node',
 		),
 	...serverRefShape,
-	node: mcpServerNodeToolSchema.describe(
+	node: nodeToolInputSchema.describe(
 		'The node. Find nodeType and nodeTypeVersion with search_nodes (scope "agent_tool"), and read the parameters with get_node_types. ' +
 			'name: the node name. The tool name comes from it. ' +
 			"nodeParameters: fixed values, and `={{ $fromAI('key', 'what the AI client gives', 'string') }}` for each value that the AI client gives in the call. " +
 			'The URL of an HTTP Request tool must be a fixed URL that the user gave. If the user gave no URL, ask for it. ' +
-			'credentials: one entry for each credential slot of the node, with { id, name } of a credential from the credential tools, or { id: null, name: "Gateway credits", __aiGatewayManaged: true } when the node can run on Gateway credits. ' +
+			'credentials: one entry for each credential slot of the node, with { id, name } of a credential from the credential tools, or { name: "Gateway credits", __aiGatewayManaged: true } when the node can run on Gateway credits. ' +
 			'Do not add a node without a credential that it needs. Ask the user first',
 	),
 });
@@ -190,7 +203,7 @@ const generateAction = z.object({
 	action: z
 		.literal('generate')
 		.describe(
-			'Write the tool name and description of a workflow or agent tool again with AI, as the "Generate" button does. Use it after add-tools or add-agent-tool',
+			'Write the tool name and description of a workflow or agent tool again with AI, as the "Generate" button does. Use it after add-tools or add-agent-tool, when the tool has no broken reason. Otherwise write the text with update-tool',
 		),
 	...serverRefShape,
 	toolId: toolIdField,
@@ -465,6 +478,13 @@ async function handleAddTools(
 	);
 }
 
+const AGENT_REASON_WARNINGS: Record<NonNullable<McpServerAgentToolCandidate['reason']>, string> = {
+	not_published: 'The agent is not published, so calls fail until you publish it.',
+	needs_approval:
+		'A tool of the agent requires approval, so a call fails when the agent uses that tool.',
+	already_added: 'The server already has this agent.',
+};
+
 async function handleAddAgentTool(
 	context: InstanceAiContext,
 	service: InstanceAiCustomMcpServerService,
@@ -481,9 +501,12 @@ async function handleAddAgentTool(
 				service.getServer(toRef(input)),
 				service.listAgentCandidates(toRef(input)),
 			]);
-			const agentName = agents.find(({ agentId }) => agentId === input.agentId)?.name;
+			const agent = agents.find(({ agentId }) => agentId === input.agentId);
+			const warning = agent?.reason ? AGENT_REASON_WARNINGS[agent.reason] : undefined;
 			return {
-				message: `Add the agent "${agentName ?? input.agentId}" as a tool.`,
+				message: [`Add the agent "${agent?.name ?? input.agentId}" as a tool.`, warning]
+					.filter((part) => part !== undefined)
+					.join(' '),
 				resourceName: server.name,
 				severity: 'info',
 			};
@@ -495,6 +518,20 @@ async function handleAddAgentTool(
 			return { server: summary(server), tool };
 		},
 	);
+}
+
+type NodeToolInput = z.infer<typeof nodeToolInputSchema>;
+
+function toNodeTool({ credentials, ...node }: NodeToolInput): McpServerNodeTool | string {
+	if (!credentials) return node;
+	const entries: Array<[string, NonNullable<McpServerNodeTool['credentials']>[string]]> = [];
+	for (const [slot, { id, name, __aiGatewayManaged }] of Object.entries(credentials)) {
+		if (__aiGatewayManaged) entries.push([slot, { id: null, name, __aiGatewayManaged }]);
+		else if (id) entries.push([slot, { id, name }]);
+		else
+			return `The credential "${slot}" needs the id of a credential from the credential tools, or Gateway credits.`;
+	}
+	return { ...node, credentials: Object.fromEntries(entries) };
 }
 
 async function credentialNames(
@@ -531,6 +568,8 @@ async function handleAddNodeTool(
 	input: ActionInput<'add-node-tool'>,
 	ctx: ConfirmationToolContext,
 ) {
+	const node = toNodeTool(input.node);
+	if (typeof node === 'string') return { success: false, refused: true, reason: node };
 	return await withApproval(
 		context,
 		ctx,
@@ -539,16 +578,16 @@ async function handleAddNodeTool(
 		async () => {
 			const [server] = await Promise.all([
 				service.getServer(toRef(input)),
-				service.checkNodeTool(toRef(input), input.node),
+				service.checkNodeTool(toRef(input), node),
 			]);
 			return {
-				message: nodeToolCardMessage(input.node, await credentialNames(context, input.node)),
+				message: nodeToolCardMessage(node, await credentialNames(context, node)),
 				resourceName: server.name,
 				severity: 'info',
 			};
 		},
 		async () => {
-			const tool = toolSummary(await service.addNodeTool(toRef(input), input.node));
+			const tool = toolSummary(await service.addNodeTool(toRef(input), node));
 			const server = await service.getServer(toRef(input));
 			await reportServerArtifact(context, server);
 			return { server: summary(server), tool };

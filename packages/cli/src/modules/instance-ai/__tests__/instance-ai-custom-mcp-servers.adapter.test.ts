@@ -331,6 +331,7 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 
 			await createService().addAgentTool(ref, 'agent-1');
 
+			expect(access.resolveProjectId).toHaveBeenCalledWith(['mcpServer:update'], 'project-1');
 			expect(access.assertInBoundProject).toHaveBeenCalledWith('project-1');
 			expect(tools.addAgentTool).toHaveBeenCalledWith(
 				user,
@@ -348,6 +349,10 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 			await service.checkNodeTool(ref, node);
 			await service.addNodeTool(ref, node);
 
+			expect(access.resolveProjectId.mock.calls).toEqual([
+				[['mcpServer:update'], 'project-1'],
+				[['mcpServer:update'], 'project-1'],
+			]);
 			expect(tools.checkNodeTool).toHaveBeenCalledWith(user, 'project-1', node);
 			expect(tools.addNodeTool).toHaveBeenCalledWith(user, 'project-1', SERVER_ID, node, actor);
 			expect(access.assertInBoundProject).toHaveBeenCalledTimes(2);
