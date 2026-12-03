@@ -16,6 +16,7 @@ export class PrometheusLeaseMetricsService implements PrometheusMetricsCollector
 	private sessionsLive!: promClient.Gauge<'kind'>;
 	private claims!: promClient.Counter<'kind'>;
 	private sessionsLost!: promClient.Counter<'kind'>;
+	private fenceChecks!: promClient.Counter<'kind' | 'result'>;
 
 	constructor(
 		private readonly config: PrometheusMetricsConfig,
@@ -68,6 +69,12 @@ export class PrometheusLeaseMetricsService implements PrometheusMetricsCollector
 			labelNames: ['kind'],
 		});
 
+		this.fenceChecks = new promClient.Counter({
+			name: `${prefix}lease_fence_checks_total`,
+			help: 'Total number of fence checks of a lease kind by result: held when the lease was still held, refused otherwise.',
+			labelNames: ['kind', 'result'],
+		});
+
 		this.initialized = true;
 	}
 
@@ -94,5 +101,10 @@ export class PrometheusLeaseMetricsService implements PrometheusMetricsCollector
 	recordSessionLost(kind: string): void {
 		if (!this.initialized) return;
 		this.sessionsLost.inc({ kind });
+	}
+
+	recordFenceCheck(kind: string, result: 'held' | 'refused'): void {
+		if (!this.initialized) return;
+		this.fenceChecks.inc({ kind, result });
 	}
 }

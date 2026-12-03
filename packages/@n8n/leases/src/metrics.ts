@@ -7,4 +7,5 @@ export interface LeaseMetrics {
 	setLiveSessions(kind: string, count: number): void;
 	recordClaims(kind: string, count: number): void;
 	recordSessionLost(kind: string): void;
+	recordFenceCheck(kind: string, result: 'held' | 'refused'): void;
 }

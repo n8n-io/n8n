@@ -4,6 +4,7 @@ import { LeaseEndedError } from '@n8n/leases';
 import type { Lease, LeaseEndReason } from '@n8n/leases';
 
 import type { LeaseTransaction } from './durable-lease.service';
+import type { FenceBound } from './fence-bound';
 
 interface HeldLeaseArgs {
 	kind: string;
@@ -15,6 +16,9 @@ interface HeldLeaseArgs {
 	leases: LeaseRepository;
 	onEnded: () => void;
 	onReady: () => void;
+	onFenceChecked: (held: boolean) => void;
+	remainingMs: () => number | undefined;
+	fenceBound: FenceBound;
 }
 
 export class HeldLease implements Lease<LeaseTransaction> {
@@ -38,6 +42,12 @@ export class HeldLease implements Lease<LeaseTransaction> {
 
 	private readonly onReady: () => void;
 
+	private readonly onFenceChecked: (held: boolean) => void;
+
+	private readonly remainingMs: () => number | undefined;
+
+	private readonly fenceBound: FenceBound;
+
 	private readonly controller = new AbortController();
 
 	private endReason: LeaseEndReason | undefined;
@@ -56,6 +66,9 @@ export class HeldLease implements Lease<LeaseTransaction> {
 		this.leases = args.leases;
 		this.onEnded = args.onEnded;
 		this.onReady = args.onReady;
+		this.onFenceChecked = args.onFenceChecked;
+		this.remainingMs = args.remainingMs;
+		this.fenceBound = args.fenceBound;
 	}
 
 	get signal(): AbortSignal {
@@ -104,9 +117,43 @@ export class HeldLease implements Lease<LeaseTransaction> {
 		if (!this.ended) this.onReady();
 	}
 
-	async isHeld(_transaction: LeaseTransaction): Promise<boolean> {
-		throw new UnexpectedError(
-			`Lease fencing is not available for kind "${this.kind}" and key "${this.key}"`,
-		);
+	/**
+	 * On Postgres before 17, a transaction that stays busy with many short statements is not bounded.
+	 * On Postgres 17 and later, a non-zero `transaction_timeout` that the operator sets applies instead of the fence bound when it is longer.
+	 * On Postgres before 17, the fence timeouts replace lower operator timeouts until the transaction ends.
+	 */
+	async isHeld(ctx: LeaseTransaction): Promise<boolean> {
+		if (ctx.trx === undefined) {
+			throw new UnexpectedError(
+				`Lease fencing for kind "${this.kind}" and key "${this.key}" needs a transaction`,
+			);
+		}
+		let held = false;
+		try {
+			held = await this.checkFence(ctx);
+			return held;
+		} finally {
+			this.onFenceChecked(held);
+		}
+	}
+
+	private async checkFence(ctx: LeaseTransaction): Promise<boolean> {
+		if (this.signal.aborted) return false;
+
+		const bound = this.fenceBound;
+		if (bound.type === 'transaction') {
+			await this.leases.limitFencedTransaction({ transactionTimeoutMs: bound.timeoutMs }, ctx);
+		} else if (bound.type === 'session-remaining') {
+			const remaining = this.remainingMs();
+			if (remaining === undefined || remaining <= 0) return false;
+			// Rounded up because a timeout of 0 turns the Postgres timeout off.
+			const timeoutMs = Math.ceil(remaining);
+			await this.leases.limitFencedTransaction(
+				{ statementTimeoutMs: timeoutMs, idleInTransactionTimeoutMs: timeoutMs },
+				ctx,
+			);
+		}
+
+		return await this.leases.lockAndCheckStillHeld(this.fence, ctx);
 	}
 }

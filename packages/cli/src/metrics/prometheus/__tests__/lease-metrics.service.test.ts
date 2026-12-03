@@ -23,6 +23,7 @@ describe('PrometheusLeaseMetricsService', () => {
 		'n8n_lease_sessions_live',
 		'n8n_lease_claims_total',
 		'n8n_lease_sessions_lost_total',
+		'n8n_lease_fence_checks_total',
 	];
 
 	const value = async (name: string, kind: string) => {
@@ -76,6 +77,7 @@ describe('PrometheusLeaseMetricsService', () => {
 				service.setLiveSessions('test-kind', 1);
 				service.recordClaims('test-kind', 1);
 				service.recordSessionLost('test-kind');
+				service.recordFenceCheck('test-kind', 'held');
 			}).not.toThrow();
 
 			expect(promClient.register.getMetricsAsArray()).toEqual([]);
@@ -89,7 +91,7 @@ describe('PrometheusLeaseMetricsService', () => {
 			expect(service.recording).toBe(true);
 		});
 
-		it('registers exactly the five metrics with the configured prefix', () => {
+		it('registers exactly the six metrics with the configured prefix', () => {
 			Object.assign(config, { prefix: 'custom_' });
 
 			service.init();
@@ -100,18 +102,24 @@ describe('PrometheusLeaseMetricsService', () => {
 			);
 		});
 
-		it('labels each metric with the kind only', async () => {
+		it('labels each metric with the kind, and the fence checks also with the result', async () => {
 			service.init();
 			service.setLeasesHeld('test-kind', 1);
 			service.setLeasesReady('test-kind', 1);
 			service.setLiveSessions('test-kind', 1);
 			service.recordClaims('test-kind', 1);
 			service.recordSessionLost('test-kind');
+			service.recordFenceCheck('test-kind', 'held');
 
 			const metrics = await promClient.register.getMetricsAsJSON();
-			expect(metrics.map(({ values }) => values.map(({ labels }) => labels))).toEqual(
-				names.map(() => [{ kind: 'test-kind' }]),
-			);
+			expect(
+				Object.fromEntries(
+					metrics.map(({ name, values }) => [name, values.map(({ labels }) => labels)]),
+				),
+			).toEqual({
+				...Object.fromEntries(names.map((name) => [name, [{ kind: 'test-kind' }]])),
+				n8n_lease_fence_checks_total: [{ kind: 'test-kind', result: 'held' }],
+			});
 		});
 	});
 
@@ -159,6 +167,25 @@ describe('PrometheusLeaseMetricsService', () => {
 			service.recordSessionLost('kind-a');
 
 			expect(await value('n8n_lease_sessions_lost_total', 'kind-a')).toBe(2);
+		});
+
+		it('counts the fence checks of a kind by result', async () => {
+			service.recordFenceCheck('kind-a', 'held');
+			service.recordFenceCheck('kind-a', 'held');
+			service.recordFenceCheck('kind-a', 'refused');
+			service.recordFenceCheck('kind-b', 'refused');
+
+			const metric = await promClient.register
+				.getSingleMetric('n8n_lease_fence_checks_total')
+				?.get();
+			expect(metric?.values.map(({ labels, value }) => ({ labels, value }))).toEqual(
+				expect.arrayContaining([
+					{ labels: { kind: 'kind-a', result: 'held' }, value: 2 },
+					{ labels: { kind: 'kind-a', result: 'refused' }, value: 1 },
+					{ labels: { kind: 'kind-b', result: 'refused' }, value: 1 },
+				]),
+			);
+			expect(metric?.values).toHaveLength(3);
 		});
 	});
 });

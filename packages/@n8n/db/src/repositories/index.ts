@@ -71,6 +71,7 @@ export {
 	LeaseRepository,
 	type ClaimableFilter,
 	type ClaimableLease,
+	type FencedTransactionLimits,
 	type HeldLeaseToken,
 	type LeaseAssignment,
 	type LeaseHolderFence,

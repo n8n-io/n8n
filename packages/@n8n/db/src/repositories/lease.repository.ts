@@ -46,6 +46,10 @@ export interface LeaseHolderFence {
 	fencingToken: number;
 }
 
+export type FencedTransactionLimits =
+	| { transactionTimeoutMs: number }
+	| { statementTimeoutMs: number; idleInTransactionTimeoutMs: number };
+
 export interface HeldLeaseToken {
 	key: string;
 	fencingToken: number;
@@ -197,6 +201,71 @@ export class LeaseRepository {
 			.andWhere('l.leaseSessionId = :leaseSessionId', { leaseSessionId })
 			.getMany();
 		return rows.map((row) => ({ key: row.key, fencingToken: row.fencingToken }));
+	}
+
+	/** Returns true when the fence matches a live, unrevoked lease whose session has not expired. */
+	async lockAndCheckStillHeld(fence: LeaseHolderFence, ctx: OperationContext): Promise<boolean> {
+		assertNonNegativeSafeInteger(fence.fencingToken, 'fencingToken');
+		const manager = this.table.managerFor(ctx);
+		const query = manager
+			.createQueryBuilder(Lease, 'l')
+			.select('1', 'found')
+			.where('l.leaseKind = :leaseKind', { leaseKind: fence.leaseKind })
+			.andWhere('l.key = :key', { key: fence.key })
+			.andWhere('l.leaseSessionId = :leaseSessionId', { leaseSessionId: fence.leaseSessionId })
+			.andWhere('l.fencingToken = :fencingToken', { fencingToken: fence.fencingToken })
+			.andWhere('l.revokedAt IS NULL');
+		if (!this.isPostgres) {
+			const row = await query
+				.innerJoin(LeaseSession, 's', 's.id = l.leaseSessionId')
+				.andWhere(`s.expiresAt > ${dbClockNowLiteral(this.isPostgres)}`)
+				.limit(1)
+				.getRawOne();
+			return row !== undefined;
+		}
+		// FOR KEY SHARE makes a claim's FOR UPDATE SKIP LOCKED skip the row, while the holder's own non-key updates do not wait.
+		const locked = await query.setLock('for_key_share').getRawOne();
+		if (locked === undefined) return false;
+		// A separate statement, so the clock is read after any lock wait.
+		const alive = await manager
+			.createQueryBuilder(LeaseSession, 's')
+			.select('1', 'found')
+			.where('s.id = :sessionId', { sessionId: fence.leaseSessionId })
+			.andWhere(`s.expiresAt > ${dbClockNowLiteral(this.isPostgres)}`)
+			.getRawOne();
+		return alive !== undefined;
+	}
+
+	/** Sets transaction-local timeouts that bound the current transaction. */
+	async limitFencedTransaction(
+		limits: FencedTransactionLimits,
+		ctx: OperationContext,
+	): Promise<void> {
+		const manager = this.table.managerFor(ctx);
+		if ('transactionTimeoutMs' in limits) {
+			await manager.query(`SET LOCAL transaction_timeout = ${Number(limits.transactionTimeoutMs)}`);
+			return;
+		}
+		await manager.query(`SET LOCAL statement_timeout = ${Number(limits.statementTimeoutMs)}`);
+		await manager.query(
+			`SET LOCAL idle_in_transaction_session_timeout = ${Number(limits.idleInTransactionTimeoutMs)}`,
+		);
+	}
+
+	/** Returns `server_version_num` on Postgres and undefined on other databases. */
+	async readPostgresServerVersion(ctx: OperationContext): Promise<number | undefined> {
+		if (!this.isPostgres) return undefined;
+		const rows: unknown = await this.table
+			.managerFor(ctx)
+			.query("SELECT current_setting('server_version_num')::int AS version");
+		const version: unknown =
+			Array.isArray(rows) && typeof rows[0] === 'object' && rows[0] !== null && 'version' in rows[0]
+				? rows[0].version
+				: undefined;
+		if (typeof version !== 'number' || !Number.isSafeInteger(version)) {
+			throw new UnexpectedError('server_version_num must be a safe integer');
+		}
+		return version;
 	}
 
 	private whereKeyMatches(query: UpdateQueryBuilder<Lease>, leaseKind: string, key: string) {
