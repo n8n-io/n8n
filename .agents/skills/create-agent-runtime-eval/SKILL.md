@@ -68,8 +68,8 @@ The schema wins if this skill and the code disagree. Then fix this skill.
    [create-agent-builder-eval](../create-agent-builder-eval/SKILL.md#required-langtracer-preflight).
 2. Ask for the autonomy level, as in
    [create-instance-ai-eval](../create-instance-ai-eval/SKILL.md#set-the-autonomy-level-first).
-3. The target suite is [Agents — runtime](https://lang-tracer.n8n-maintenance.workers.dev/suites/135). State it in one line, with the
-   link. Do not file runtime cases in
+3. The target suite is [Agents — runtime](https://lang-tracer.n8n-maintenance.workers.dev/suites/135). The Agents team monitors
+   it. State it in one line, with the link. Do not file runtime cases in
    [Instance AI capabilities — agents](https://lang-tracer.n8n-maintenance.workers.dev/suites/10).
    That suite grades the builder.
 4. Start a timer. Record the time per case and each step you fixed by hand.
