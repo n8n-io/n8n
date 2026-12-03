@@ -40,8 +40,11 @@ export function accessOptionsOf(type: ProjectTypeAccess): readonly AccessOption[
 function canMatch(selector: PolicySelector, kind: RestrictedTypeKind, typeName: string): boolean {
 	switch (selector.kind) {
 		case 'name':
-			// The server also matches a tool variant by the name of its base node.
-			return selector.value === typeName || `${selector.value}Tool` === typeName;
+			// The server also matches a tool variant by its base node, as `stripToolSuffix` in the CLI.
+			return (
+				selector.value === typeName ||
+				selector.value === typeName.replace(/HitlTool$/, '').replace(/Tool$/, '')
+			);
 		case 'package':
 			return kind === 'credential' || typeName.split('.')[0] === selector.value;
 		case 'extends':
