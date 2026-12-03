@@ -1,13 +1,14 @@
 import type { McpServerSkillContent, McpServerSkillScope } from '@n8n/api-types';
+import type { User } from '@n8n/db';
 
 /**
  * Whether a server of the project can serve a skill. `moved`: another project owns the skill
- * now. `deleted`: the skill no longer exists.
+ * now, so the server keeps the name that it stored. `deleted`: the skill no longer exists.
  */
 export type SkillCheck =
 	| { available: true; name: string; description: string; scope: McpServerSkillScope }
 	| { available: false; reason: 'deleted' }
-	| { available: false; reason: 'moved'; name: string };
+	| { available: false; reason: 'moved' };
 
 /** A skill of the project or an instance skill, for the skill picker. */
 export type SkillListItem = {
@@ -36,17 +37,32 @@ export type SkillFileContents =
  * skill ids of the server, so a client never reads a skill that is not on the server.
  */
 export abstract class SkillPort {
-	/** One entry for each given id. */
-	abstract check(projectId: string, skillIds: string[]): Promise<Map<string, SkillCheck>>;
+	/**
+	 * One entry for each given id. With `reader`, a skill that this user cannot read is
+	 * `deleted`, so a builder adds only the skills that they can read.
+	 */
+	abstract check(
+		projectId: string,
+		skillIds: string[],
+		reader?: User,
+	): Promise<Map<string, SkillCheck>>;
 
-	/** The skills of the project and the instance skills in name order, at most `limit`. */
+	/**
+	 * The skills of the project and the instance skills in name order, at most `limit`. Only the
+	 * skills that `user` can read.
+	 */
 	abstract search(
+		user: User,
 		projectId: string,
 		options: { query?: string; limit: number },
 	): Promise<{ skills: SkillListItem[]; more: boolean }>;
 
-	/** The latest saved version of one skill, as the builder sees it. */
-	abstract content(projectId: string, skillId: string): Promise<McpServerSkillContent | null>;
+	/** The latest saved version of one skill, as the builder sees it. `null` when `user` cannot read it. */
+	abstract content(
+		user: User,
+		projectId: string,
+		skillId: string,
+	): Promise<McpServerSkillContent | null>;
 
 	/** One `skills/list` page. A skill that the server cannot serve is left out. */
 	abstract list(

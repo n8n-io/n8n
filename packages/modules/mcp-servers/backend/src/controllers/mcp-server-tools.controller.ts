@@ -55,9 +55,12 @@ export class McpServerToolsController {
 		@Query query: McpServerSkillCandidatesQueryDto,
 	) {
 		await this.flagGate.assertEnabled();
-		return await this.toolsService.findSkillCandidates(req.params.projectId, req.params.serverId, {
-			query: query.search,
-		});
+		return await this.toolsService.findSkillCandidates(
+			req.user,
+			req.params.projectId,
+			req.params.serverId,
+			{ query: query.search },
+		);
 	}
 
 	@Post('/skills')
@@ -65,6 +68,7 @@ export class McpServerToolsController {
 	async addSkills(req: ToolsRequest, _res: unknown, @Body dto: AddMcpServerSkillsDto) {
 		await this.flagGate.assertEnabled();
 		return await this.toolsService.addSkills(
+			req.user,
 			req.params.projectId,
 			req.params.serverId,
 			dto.skillIds,

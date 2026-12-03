@@ -169,7 +169,8 @@ function toSkillResponse(
 	if (!check || !check.available) {
 		return {
 			...response,
-			toolName: check?.reason === 'moved' ? check.name : storedSkillName(tool.toolData, skillId),
+			// A moved skill can get a new name in its new project, which this project must not see.
+			toolName: storedSkillName(tool.toolData, skillId),
 			brokenReason: check?.reason ?? 'deleted',
 		};
 	}
@@ -271,13 +272,14 @@ export class McpServerToolsService {
 	 * A skill that the server has says so.
 	 */
 	async findSkillCandidates(
+		user: User,
 		projectId: string,
 		serverId: string,
 		{ query }: { query?: string },
 	): Promise<McpServerSkillCandidatesResponse> {
 		const server = await this.findServer(projectId, serverId);
 		const [found, rows] = await Promise.all([
-			this.skills.search(projectId, { query, limit: SKILL_CANDIDATES_LIMIT }),
+			this.skills.search(user, projectId, { query, limit: SKILL_CANDIDATES_LIMIT }),
 			this.tools.listByServerAndKind(server.id, 'skill'),
 		]);
 		const added = new Set(rows.map((row) => row.targetId));
@@ -290,12 +292,13 @@ export class McpServerToolsService {
 		};
 	}
 
-	/** The names of the skills that the project can serve. Other IDs are left out. */
+	/** The names of the skills that the project can serve and `user` can read. Other IDs are left out. */
 	async skillNames(
+		user: User,
 		projectId: string,
 		skillIds: string[],
 	): Promise<Array<{ skillId: string; name: string }>> {
-		const checks = await this.skills.check(projectId, skillIds);
+		const checks = await this.skills.check(projectId, skillIds, user);
 		return [...checks].flatMap(([skillId, check]) =>
 			check.available ? [{ skillId, name: check.name }] : [],
 		);
@@ -306,6 +309,7 @@ export class McpServerToolsService {
 	 * add has no text and no draft. If one skill cannot be added, nothing is saved.
 	 */
 	async addSkills(
+		user: User,
 		projectId: string,
 		serverId: string,
 		skillIds: string[],
@@ -322,7 +326,7 @@ export class McpServerToolsService {
 			throw new BadRequestError(`A server can hold at most ${MCP_SERVER_SKILLS_MAX_COUNT} skills.`);
 		}
 
-		const checks = await this.skills.check(projectId, uniqueSkillIds);
+		const checks = await this.skills.check(projectId, uniqueSkillIds, user);
 		const items = uniqueSkillIds.map((skillId) => {
 			const check = checks.get(skillId);
 			if (!check?.available) {
@@ -395,7 +399,7 @@ export class McpServerToolsService {
 			const response = await this.toResponse(projectId, tool);
 			const skill =
 				response.brokenReason === null && tool.targetId
-					? await this.skills.content(projectId, tool.targetId)
+					? await this.skills.content(user, projectId, tool.targetId)
 					: null;
 			return {
 				...response,
@@ -772,6 +776,9 @@ export class McpServerToolsService {
 		options?: { persist?: boolean; inputName?: string },
 	): Promise<McpServerToolDraftResponse> {
 		const tool = await this.findTool(projectId, serverId, toolId);
+		if (tool.kind === 'skill') {
+			throw new BadRequestError('A skill keeps its own name and description, so it gets no draft.');
+		}
 		if (tool.kind === 'agent') await this.assertCanAddAgents(user, projectId);
 		const track = (status: McpServerToolDraftStatus) =>
 			this.events.emit('mcp-server-tool-drafted', {

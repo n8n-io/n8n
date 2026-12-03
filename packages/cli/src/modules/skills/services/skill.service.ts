@@ -522,26 +522,31 @@ export class SkillService {
 	/**
 	 * Whether each skill can be a skill of a custom MCP server in this project. A server can
 	 * serve a skill of the project or an instance skill. The server gives its skills to every
-	 * person who connects, because its tools run as the project. The user and `availableToMCP`
-	 * do not apply.
+	 * person who connects, because its tools run as the project. `availableToMCP` does not apply.
+	 * With `reader`, a skill that this user cannot read answers like a deleted one: a builder
+	 * adds only the skills that they can read.
 	 */
 	async checkForMcpServer(
 		projectId: string,
 		skillIds: string[],
+		reader?: User,
 	): Promise<Map<string, McpServerSkillCheck>> {
 		const ids = [...new Set(skillIds)];
-		const [skills, summaries] = await Promise.all([
+		const [skills, summaries, canRead] = await Promise.all([
 			this.skillRepository.findByIds(ids),
 			this.skillRepository.findLatestSummaries(ids),
+			reader ? this.skillAccess.accessCheck(reader, 'read') : () => true,
 		]);
 		const byId = new Map(skills.map((skill) => [skill.id, skill]));
 		return new Map(
 			ids.map((skillId): [string, McpServerSkillCheck] => {
 				const skill = byId.get(skillId);
 				const summary = summaries.get(skillId);
-				if (!skill || !summary) return [skillId, { available: false, reason: 'deleted' }];
+				if (!skill || !summary || !canRead(skill)) {
+					return [skillId, { available: false, reason: 'deleted' }];
+				}
 				if (!isServableBy(skill, projectId)) {
-					return [skillId, { available: false, reason: 'moved', name: summary.name }];
+					return [skillId, { available: false, reason: 'moved' }];
 				}
 				return [
 					skillId,
@@ -556,12 +561,18 @@ export class SkillService {
 		);
 	}
 
-	/** The skills of the project and the instance skills, by name, for the skill picker of a server. */
+	/**
+	 * The skills of the project and the instance skills, by name, for the skill picker of a server.
+	 * The skills of the project are left out when `user` cannot read them.
+	 */
 	async searchForMcpServer(
+		user: User,
 		projectId: string,
 		{ search, take }: { search?: string; take: number },
 	): Promise<{ count: number; skills: McpServerSkillOption[] }> {
-		const page = await this.skillRepository.findVisiblePage(visibilityOf([projectId]), {
+		const canReadProject = await this.skillAccess.canAccess(user, { projectId }, 'read');
+		const visibility = visibilityOf(canReadProject ? [projectId] : []);
+		const page = await this.skillRepository.findVisiblePage(visibility, {
 			attachableToProjectId: projectId,
 			search: search?.trim() || undefined,
 			sort: { by: 'name', order: 'ASC' },
@@ -616,13 +627,18 @@ export class SkillService {
 		);
 	}
 
-	/** The latest saved version of one skill of a custom MCP server, as the builder sees it. */
+	/**
+	 * The latest saved version of one skill of a custom MCP server, as the builder sees it.
+	 * `null` when `user` cannot read the skill.
+	 */
 	async readForMcpServerBuilder(
+		user: User,
 		projectId: string,
 		skillId: string,
 	): Promise<McpSkillContent | null> {
 		const row = (await this.skillRepository.findLatestSaved([skillId])).get(skillId);
 		if (!row || !isServableBy(row.skill, projectId)) return null;
+		if (!(await this.skillAccess.canAccess(user, row.skill, 'read'))) return null;
 		return toMcpSkillContent(row);
 	}
 

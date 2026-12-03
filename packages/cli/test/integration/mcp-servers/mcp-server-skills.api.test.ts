@@ -22,6 +22,7 @@ import {
 	deleteSkill,
 	moveSkill,
 } from '@/modules/skills/testing';
+import { SkillsGate } from '@/modules/skills';
 
 import { createMember } from '../shared/db/users';
 import * as utils from '../shared/utils/';
@@ -51,6 +52,8 @@ beforeEach(async () => {
 	otherProject = await createTeamProject('Finance');
 	await linkUserToProject(editor, project, 'project:editor');
 	await linkUserToProject(viewer, project, 'project:viewer');
+	// Skills are on while agents, the Assistant or instance MCP access is on.
+	vi.spyOn(Container.get(SkillsGate), 'isEnabled', 'get').mockReturnValue(true);
 	vi.mocked(Container.get(PostHogClient).getFeatureFlagForInstance).mockImplementation(
 		async (flag) => (flag === '155_custom_mcp_servers' ? 'test' : undefined),
 	);

@@ -322,10 +322,10 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 				[['mcpServer:update'], 'project-1'],
 				[['mcpServer:update'], 'project-1'],
 			]);
-			expect(tools.findSkillCandidates).toHaveBeenCalledWith('project-1', SERVER_ID, {
+			expect(tools.findSkillCandidates).toHaveBeenCalledWith(user, 'project-1', SERVER_ID, {
 				query: 'brand',
 			});
-			expect(tools.skillNames).toHaveBeenCalledWith('project-1', ['skill-1']);
+			expect(tools.skillNames).toHaveBeenCalledWith(user, 'project-1', ['skill-1']);
 			expect(names).toEqual([{ skillId: 'skill-1', name: 'Brand voice' }]);
 			expect(access.assertInBoundProject).not.toHaveBeenCalled();
 		});
@@ -345,6 +345,7 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 			expect(access.resolveProjectId).toHaveBeenCalledWith(['mcpServer:update'], 'project-1');
 			expect(access.assertInBoundProject).toHaveBeenCalledWith('project-1');
 			expect(tools.addSkills).toHaveBeenCalledWith(
+				user,
 				'project-1',
 				SERVER_ID,
 				['skill-1', 'skill-2'],

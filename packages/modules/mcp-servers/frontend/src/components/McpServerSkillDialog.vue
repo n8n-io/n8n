@@ -9,10 +9,10 @@ import {
 	N8nDialogHeader,
 	N8nDialogTitle,
 	N8nIcon,
+	N8nLoading2,
 	N8nMarkdown,
 	N8nText,
 } from '@n8n/design-system';
-import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 
@@ -39,10 +39,6 @@ const i18n = useI18n();
 const content = computed(() =>
 	props.detail && props.detail.id === props.skill?.id ? (props.detail.skill ?? null) : null,
 );
-
-function openSkill() {
-	if (props.skillHref) window.open(props.skillHref, '_blank', 'noopener,noreferrer');
-}
 
 function onOpenChange(open: boolean) {
 	if (!open && !props.removing) emit('close');
@@ -77,7 +73,7 @@ function onOpenChange(open: boolean) {
 						)
 					}}
 				</N8nCallout>
-				<N8nLoading v-else-if="detailLoading" :rows="4" />
+				<N8nLoading2 v-else-if="detailLoading" :rows="4" />
 				<div v-else-if="detailError" :class="$style.error">
 					<N8nText color="text-light">{{
 						i18n.baseText('mcpServers.skills.dialog.loadError')
@@ -140,6 +136,7 @@ function onOpenChange(open: boolean) {
 						<N8nButton
 							variant="outline"
 							:label="i18n.baseText('generic.close')"
+							:disabled="removing"
 							data-test-id="mcp-skill-dialog-close"
 							@click="emit('close')"
 						/>
@@ -148,8 +145,9 @@ function onOpenChange(open: boolean) {
 							variant="solid"
 							icon="external-link"
 							:label="i18n.baseText('mcpServers.skills.dialog.open')"
+							:href="skillHref"
+							target="_blank"
 							data-test-id="mcp-skill-dialog-open"
-							@click="openSkill"
 						/>
 					</div>
 				</div>

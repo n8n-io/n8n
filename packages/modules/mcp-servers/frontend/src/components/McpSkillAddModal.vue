@@ -58,7 +58,8 @@ const items = computed<SlotSkillConnectionItem[]>(() =>
 );
 
 async function onSelect(item: SlotToolConnectionItem) {
-	if (item.kind !== 'skill' || addingIds.value.has(item.skillId)) return;
+	// A row that the server has already is not added again.
+	if (item.kind !== 'skill' || item.attached || addingIds.value.has(item.skillId)) return;
 	const { skillId } = item;
 	addingIds.value = new Set(addingIds.value).add(skillId);
 	try {

@@ -30,6 +30,7 @@ import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source
 import { OAuthClient } from '@/modules/oauth-server/database/entities/oauth-client.entity';
 import { OAuthTokenService } from '@/modules/oauth-server/oauth-token.service';
 import { createSkill, deleteAllSkills, deleteSkill } from '@/modules/skills/testing';
+import { SkillsGate } from '@/modules/skills';
 import { createMember } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
@@ -211,6 +212,8 @@ beforeEach(async () => {
 	project = await createTeamProject('Sales');
 	otherProject = await createTeamProject('Finance');
 	await linkUserToProject(member, project, 'project:viewer');
+	// Skills are on while agents, the Assistant or instance MCP access is on.
+	vi.spyOn(Container.get(SkillsGate), 'isEnabled', 'get').mockReturnValue(true);
 	const postHog = Container.get(PostHogClient);
 	vi.mocked(postHog.getFeatureFlagForInstance).mockResolvedValue('test');
 	vi.mocked(postHog.getFeatureFlags).mockResolvedValue({
@@ -245,6 +248,19 @@ describe('Skills of a custom MCP server with a real MCP client', () => {
 			extensions: { [SKILLS_EXTENSION_ID]: {} },
 		});
 		await withSkill.close();
+	});
+
+	it('serves no skill and no skill tool while skills are off', async () => {
+		const skill = await createSkill({ projectId: project.id });
+		await addSkillRow(skill.id, 0);
+		vi.spyOn(Container.get(SkillsGate), 'isEnabled', 'get').mockReturnValue(false);
+
+		const client = await connect(member);
+		const { tools } = await client.listTools();
+
+		expect(client.getServerCapabilities()).not.toHaveProperty('extensions');
+		expect(tools.map(({ name }) => name)).not.toContain('list_skills');
+		await client.close();
 	});
 
 	// Claude Code opens with server/discover and sends skills/list only when that answer declares
@@ -402,6 +418,51 @@ describe('Skills of a custom MCP server with a real MCP client', () => {
 		]);
 		expect(reference.content).toEqual([{ type: 'text', text: '# Tone' }]);
 		expect(refused.isError).toBe(true);
+		await client.close();
+	});
+
+	it('tracks one read_skill of a SKILL.md, refuses a call without a uri, and names a binary file', async () => {
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
+		const brand = await createSkill({
+			projectId: project.id,
+			content: {
+				name: 'Brand voice',
+				files: [
+					{ path: 'references/tone.md', content: '# Tone' },
+					{ path: 'assets/logo.png', content: 'iVBORw0KGgo=', isBinary: true },
+				],
+			},
+		});
+		await addSkillRow(brand.id, 0);
+		const client = await connect(member);
+		const base = `skill://${brand.id}/brand-voice`;
+
+		await client.callTool({ name: 'read_skill', arguments: { uri: `${base}/SKILL.md` } });
+		await client.callTool({ name: 'read_skill', arguments: { uri: `${base}/references/tone.md` } });
+		const noUri = await client.callTool({ name: 'read_skill', arguments: {} });
+		const binary = await client.callTool({
+			name: 'read_skill',
+			arguments: { uri: `${base}/assets/logo.png` },
+		});
+
+		const reads = emit.mock.calls.filter(([event]) => event === 'mcp-server-skill-read');
+		expect(reads).toEqual([
+			[
+				'mcp-server-skill-read',
+				{ serverId, userId: member.id, clientName: 'Claude Code', skillId: brand.id },
+			],
+		]);
+		expect(noUri.isError).toBe(true);
+		expect(noUri.content).toEqual([
+			{ type: 'text', text: expect.stringContaining('Send the "uri" of a skill file') },
+		]);
+		expect(binary.isError).toBeFalsy();
+		expect(binary.content).toEqual([
+			{
+				type: 'text',
+				text: expect.stringContaining(`The file ${base}/assets/logo.png is binary`),
+			},
+		]);
 		await client.close();
 	});
 

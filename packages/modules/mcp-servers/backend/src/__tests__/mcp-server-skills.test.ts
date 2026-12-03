@@ -1,5 +1,6 @@
 import type { Logger } from '@n8n/backend-common';
 import type { EventService } from '@n8n/backend-services';
+import type { User } from '@n8n/db';
 import { BadRequestError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
@@ -17,6 +18,7 @@ const PROJECT_ID = 'project-1';
 const SERVER_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a01';
 const TOOL_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a02';
 const actor = { userId: 'user-1', source: 'ui' as const };
+const user = mock<User>({ id: 'user-1' });
 
 function skillRow(skillId: string, overrides: Partial<McpServerTool> = {}): McpServerTool {
 	return {
@@ -112,7 +114,8 @@ describe('McpServerToolsService with skills', () => {
 
 		it.each([
 			[{ available: false, reason: 'deleted' } as const, 'Stored a', 'deleted'],
-			[{ available: false, reason: 'moved', name: 'Moved name' } as const, 'Moved name', 'moved'],
+			// The new project can rename the skill, and this project must not see the new name.
+			[{ available: false, reason: 'moved' } as const, 'Stored a', 'moved'],
 		])(
 			'keeps a skill that the server cannot serve, with the reason: %j',
 			async (check, name, reason) => {
@@ -131,8 +134,9 @@ describe('McpServerToolsService with skills', () => {
 			const { service, tools, events, skills } = setup();
 			skills.check.mockResolvedValue(new Map([['a', available('Brand voice')]]));
 
-			const added = await service.addSkills(PROJECT_ID, SERVER_ID, ['a', 'a'], actor);
+			const added = await service.addSkills(user, PROJECT_ID, SERVER_ID, ['a', 'a'], actor);
 
+			expect(skills.check).toHaveBeenCalledWith(PROJECT_ID, ['a'], user);
 			expect(tools.addSkills).toHaveBeenCalledWith(SERVER_ID, [
 				{
 					skillId: 'a',
@@ -153,7 +157,7 @@ describe('McpServerToolsService with skills', () => {
 			const { service, skills } = setup([skillRow('a')]);
 			skills.check.mockResolvedValue(new Map([['a', available('Brand voice')]]));
 
-			await expect(service.addSkills(PROJECT_ID, SERVER_ID, ['a'], actor)).rejects.toThrow(
+			await expect(service.addSkills(user, PROJECT_ID, SERVER_ID, ['a'], actor)).rejects.toThrow(
 				McpServerSkillTakenError,
 			);
 		});
@@ -163,19 +167,19 @@ describe('McpServerToolsService with skills', () => {
 			skills.check.mockResolvedValue(new Map([['a', available('Brand voice')]]));
 			tools.addSkills.mockRejectedValue(new McpServerToolNameTakenError());
 
-			await expect(service.addSkills(PROJECT_ID, SERVER_ID, ['a'], actor)).rejects.toThrow(
+			await expect(service.addSkills(user, PROJECT_ID, SERVER_ID, ['a'], actor)).rejects.toThrow(
 				McpServerSkillTakenError,
 			);
 		});
 
 		it.each([
 			{ available: false, reason: 'deleted' } as const,
-			{ available: false, reason: 'moved', name: 'Other' } as const,
+			{ available: false, reason: 'moved' } as const,
 		])('refuses a skill that the server cannot serve: %j', async (check) => {
 			const { service, tools, skills } = setup();
 			skills.check.mockResolvedValue(new Map([['a', check]]));
 
-			await expect(service.addSkills(PROJECT_ID, SERVER_ID, ['a'], actor)).rejects.toThrow(
+			await expect(service.addSkills(user, PROJECT_ID, SERVER_ID, ['a'], actor)).rejects.toThrow(
 				BadRequestError,
 			);
 			expect(tools.addSkills).not.toHaveBeenCalled();
@@ -191,9 +195,9 @@ describe('McpServerToolsService with skills', () => {
 				]),
 			);
 
-			await expect(service.addSkills(PROJECT_ID, SERVER_ID, ['x', 'y'], actor)).rejects.toThrow(
-				'A server can hold at most 100 skills.',
-			);
+			await expect(
+				service.addSkills(user, PROJECT_ID, SERVER_ID, ['x', 'y'], actor),
+			).rejects.toThrow('A server can hold at most 100 skills.');
 			expect(tools.addSkills).not.toHaveBeenCalled();
 		});
 	});
@@ -209,9 +213,9 @@ describe('McpServerToolsService with skills', () => {
 				more: false,
 			});
 
-			const page = await service.findSkillCandidates(PROJECT_ID, SERVER_ID, { query: 'a' });
+			const page = await service.findSkillCandidates(user, PROJECT_ID, SERVER_ID, { query: 'a' });
 
-			expect(skills.search).toHaveBeenCalledWith(PROJECT_ID, { query: 'a', limit: 100 });
+			expect(skills.search).toHaveBeenCalledWith(user, PROJECT_ID, { query: 'a', limit: 100 });
 			expect(page).toEqual({
 				candidates: [
 					{
@@ -234,12 +238,12 @@ describe('McpServerToolsService with skills', () => {
 			skills.check.mockResolvedValue(
 				new Map<string, SkillCheck>([
 					['a', available('Alpha')],
-					['b', { available: false, reason: 'moved', name: 'Other project skill' }],
+					['b', { available: false, reason: 'moved' }],
 					['c', { available: false, reason: 'deleted' }],
 				]),
 			);
 
-			expect(await service.skillNames(PROJECT_ID, ['a', 'b', 'c'])).toEqual([
+			expect(await service.skillNames(user, PROJECT_ID, ['a', 'b', 'c'])).toEqual([
 				{ skillId: 'a', name: 'Alpha' },
 			]);
 		});
@@ -261,7 +265,9 @@ describe('McpServerToolsService with skills', () => {
 			};
 			skills.content.mockResolvedValue(content);
 
-			const detail = await service.getToolDetail(mock(), PROJECT_ID, SERVER_ID, TOOL_ID);
+			const detail = await service.getToolDetail(user, PROJECT_ID, SERVER_ID, TOOL_ID);
+
+			expect(skills.content).toHaveBeenCalledWith(user, PROJECT_ID, 'a');
 
 			expect(detail).toMatchObject({
 				kind: 'skill',
@@ -272,6 +278,33 @@ describe('McpServerToolsService with skills', () => {
 				outputs: null,
 				skill: content,
 			});
+		});
+	});
+
+	describe('getToolDetail without read access', () => {
+		it('hides the content and the source name when the user cannot read the skill', async () => {
+			const row = skillRow('a', { id: TOOL_ID });
+			const { service, tools, skills } = setup([row]);
+			tools.findInServer.mockResolvedValue(row);
+			skills.check.mockResolvedValue(new Map([['a', available('Brand voice')]]));
+			skills.content.mockResolvedValue(null);
+
+			const detail = await service.getToolDetail(user, PROJECT_ID, SERVER_ID, TOOL_ID);
+
+			expect(detail.sourceName).toBeNull();
+			expect(detail).not.toHaveProperty('skill');
+		});
+	});
+
+	describe('draftTool', () => {
+		it('refuses a skill before it checks the Assistant', async () => {
+			const row = skillRow('a', { id: TOOL_ID });
+			const { service, tools } = setup([row]);
+			tools.findInServer.mockResolvedValue(row);
+
+			await expect(service.draftTool(user, PROJECT_ID, SERVER_ID, TOOL_ID, actor)).rejects.toThrow(
+				BadRequestError,
+			);
 		});
 	});
 

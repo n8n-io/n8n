@@ -7,6 +7,7 @@ import {
 	type SkillFileContents,
 	type SkillListItem,
 } from '@n8n/backend-module-mcp-servers';
+import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 
 import {
@@ -16,7 +17,7 @@ import {
 	SKILL_MD_PATH,
 	toFileContents,
 } from '@/modules/mcp/tools/skills/skill-codec';
-import { SkillService } from '@/modules/skills';
+import { SkillService, SkillsGate } from '@/modules/skills';
 
 /**
  * The skills of custom MCP servers, through the codec of the instance MCP. A server serves the
@@ -30,28 +31,37 @@ export class SkillAdapter extends SkillPort {
 		private readonly skillService: SkillService,
 		private readonly codec: McpSkillCodec,
 		private readonly moduleRegistry: ModuleRegistry,
+		private readonly skillsGate: SkillsGate,
 	) {
 		super();
 	}
 
-	/** Without the skills module, the skill tables have no entities, and no skill exists. */
+	/**
+	 * Without the skills module, the skill tables have no entities, and no skill exists. While
+	 * `SkillsGate` is off, a server serves no skill, as every other entry point of skills.
+	 */
 	private get skillsActive(): boolean {
-		return this.moduleRegistry.isActive('skills');
+		return this.moduleRegistry.isActive('skills') && this.skillsGate.isEnabled;
 	}
 
-	async check(projectId: string, skillIds: string[]): Promise<Map<string, SkillCheck>> {
+	async check(
+		projectId: string,
+		skillIds: string[],
+		reader?: User,
+	): Promise<Map<string, SkillCheck>> {
 		if (!this.skillsActive) {
 			return new Map(skillIds.map((id) => [id, { available: false, reason: 'deleted' }]));
 		}
-		return await this.skillService.checkForMcpServer(projectId, skillIds);
+		return await this.skillService.checkForMcpServer(projectId, skillIds, reader);
 	}
 
 	async search(
+		user: User,
 		projectId: string,
 		{ query, limit }: { query?: string; limit: number },
 	): Promise<{ skills: SkillListItem[]; more: boolean }> {
 		if (!this.skillsActive) return { skills: [], more: false };
-		const page = await this.skillService.searchForMcpServer(projectId, {
+		const page = await this.skillService.searchForMcpServer(user, projectId, {
 			search: query,
 			take: limit,
 		});
@@ -66,9 +76,13 @@ export class SkillAdapter extends SkillPort {
 		};
 	}
 
-	async content(projectId: string, skillId: string): Promise<McpServerSkillContent | null> {
+	async content(
+		user: User,
+		projectId: string,
+		skillId: string,
+	): Promise<McpServerSkillContent | null> {
 		if (!this.skillsActive) return null;
-		const found = await this.skillService.readForMcpServerBuilder(projectId, skillId);
+		const found = await this.skillService.readForMcpServerBuilder(user, projectId, skillId);
 		if (!found) return null;
 		return {
 			skillId: found.id,

@@ -51,7 +51,7 @@ vi.mock('../mcp-servers.permissions', () => ({
 	getMcpServerPermissions: () => ({ canList: true, canRead: true, ...permissions }),
 }));
 
-const settings = vi.hoisted(() => ({ isAgentsEnabled: true }));
+const settings = vi.hoisted(() => ({ isAgentsEnabled: true, isSkillsEnabled: true }));
 vi.mock('@n8n/stores/settings.store', () => ({ useSettingsStore: () => settings }));
 
 const toast = vi.hoisted(() => ({ showError: vi.fn(), showMessage: vi.fn() }));
@@ -358,6 +358,7 @@ beforeEach(() => {
 	permissions.canCreateAgent = true;
 	permissions.canAddAgents = true;
 	settings.isAgentsEnabled = true;
+	settings.isSkillsEnabled = true;
 	componentRegistry.register('agent-modal-multi-step', AgentModalMultiStepStub);
 	componentRegistry.register('tools-connection-modal', ToolsConnectionModalStub);
 	capabilityRegistry.provide(capabilities.createSampleSubworkflow, createSampleSubworkflow);
@@ -1025,6 +1026,29 @@ describe('McpServerContentsTab', () => {
 
 			await waitFor(() => expect(toast.showError).toHaveBeenCalledTimes(1));
 			expect(await findAllByTestId('mcp-tool-chip')).toHaveLength(1);
+		});
+
+		it('accepts a tool name that is the name of a skill on the server', async () => {
+			const skill = tool({
+				id: '0190a8d6-4a2e-7000-8000-0000000000c1',
+				kind: 'skill',
+				targetId: 'skill-1',
+				toolName: 'escalate_to_on_call',
+			});
+			const { findAllByTestId, findByTestId } = await openPicker({
+				serverTools: [tool(), skill],
+				toolDraftsAvailable: false,
+			});
+
+			const rows = await findAllByTestId('tools-connection-row');
+			const escalateRow = rows.find((row) => row.textContent?.includes('Escalate to on-call'))!;
+			await userEvent.click(within(escalateRow).getByTestId('tools-connection-row-connect'));
+			const nameInput = await findByTestId('mcp-workflow-add-name-input');
+			await userEvent.clear(nameInput);
+			await userEvent.type(nameInput, 'escalate_to_on_call');
+
+			expect(nameInput).not.toHaveAttribute('aria-invalid');
+			expect(screen.queryByTestId('mcp-workflow-add-name-error')).not.toBeInTheDocument();
 		});
 
 		it('validates invalid and duplicate tool names on Add and focuses the name input', async () => {
@@ -2350,7 +2374,6 @@ describe('McpServerContentsTab', () => {
 		it('opens the read-only dialog of a skill with its text, files, and a link to the skill', async () => {
 			api.getMcpServer.mockResolvedValue(server([brandVoice]));
 			api.getToolDetail.mockResolvedValue(skillDetail());
-			const open = vi.spyOn(window, 'open').mockReturnValue(null);
 			const { findByTestId } = await render();
 
 			const row = await findByTestId('mcp-server-row-skills');
@@ -2373,13 +2396,88 @@ describe('McpServerContentsTab', () => {
 				brandVoice.id,
 			);
 
-			await userEvent.click(within(dialog).getByTestId('mcp-skill-dialog-open'));
-			expect(open).toHaveBeenCalledWith(
-				'/settings/skills?skillId=skill-1',
-				'_blank',
-				'noopener,noreferrer',
+			const link = within(dialog).getByTestId('mcp-skill-dialog-open');
+			expect(link.tagName).toBe('A');
+			expect(link).toHaveAttribute('href', '/settings/skills?skillId=skill-1');
+			expect(link).toHaveAttribute('target', '_blank');
+		});
+
+		it('hides the Skills panel while skills are off', async () => {
+			settings.isSkillsEnabled = false;
+			api.getMcpServer.mockResolvedValue(server([tool(), brandVoice]));
+			const { findByTestId, queryByTestId } = await render();
+
+			await findByTestId('mcp-server-capabilities-panel');
+			expect(queryByTestId('mcp-server-skills-panel')).not.toBeInTheDocument();
+		});
+
+		it('does not add a skill again when the user clicks a row that the server has', async () => {
+			api.getMcpServer.mockResolvedValue(server([brandVoice]));
+			api.listSkillCandidates.mockResolvedValue({ candidates: skillCandidates, more: false });
+			const { findByTestId } = await render();
+
+			await userEvent.click(await findByTestId('mcp-server-add-skill'));
+			const rows = await screen.findAllByTestId('tools-connection-row');
+			await userEvent.click(within(rows[1]).getByTestId('tools-connection-row-main'));
+			await flushPromisesAndTicks();
+
+			expect(api.addSkills).not.toHaveBeenCalled();
+			expect(toast.showError).not.toHaveBeenCalled();
+		});
+
+		it('shows the new name and description of a skill after a reload', async () => {
+			const renamed = { ...brandVoice, toolName: 'Brand tone', description: 'Write in our tone' };
+			api.getMcpServer
+				.mockResolvedValueOnce(server([brandVoice]))
+				.mockResolvedValue(server([renamed]));
+			const { findByTestId, rerender } = await render({ props: { refreshKey: 0 } });
+			const row = await findByTestId('mcp-server-row-skills');
+			expect(row).toHaveTextContent('Brand voice');
+
+			// A skill edit does not change `updatedAt` of the server row.
+			await rerender({ refreshKey: 1 });
+
+			await waitFor(() => expect(row).toHaveTextContent('Brand tone'));
+		});
+
+		it('keeps a reopened picker open when the request of the first open fails last', async () => {
+			api.getMcpServer.mockResolvedValue(server([brandVoice]));
+			let failFirst: (error: Error) => void = () => {};
+			api.listSkillCandidates
+				.mockImplementationOnce(
+					async () =>
+						await new Promise((_resolve, reject) => {
+							failFirst = reject;
+						}),
+				)
+				.mockResolvedValue({ candidates: skillCandidates, more: false });
+			const { findByTestId } = await render();
+
+			await userEvent.click(await findByTestId('mcp-server-add-skill'));
+			await userEvent.click(screen.getByTestId('agent-modal-close'));
+			await userEvent.click(await findByTestId('mcp-server-add-skill'));
+			await screen.findAllByTestId('tools-connection-row');
+			failFirst(new Error('stale'));
+			await flushPromisesAndTicks();
+
+			expect(screen.getAllByTestId('tools-connection-row')).toHaveLength(2);
+			expect(toast.showError).not.toHaveBeenCalled();
+		});
+
+		it('turns off Close in the skill dialog while the skill is removed', async () => {
+			api.getMcpServer.mockResolvedValue(server([brandVoice]));
+			api.getToolDetail.mockResolvedValue(skillDetail());
+			api.removeTool.mockReturnValue(new Promise(() => {}));
+			const { findByTestId } = await render();
+
+			const row = await findByTestId('mcp-server-row-skills');
+			await userEvent.click(within(row).getByText('Brand voice'));
+			const dialog = await findByTestId('mcp-skill-dialog');
+			await userEvent.click(within(dialog).getByTestId('mcp-skill-dialog-remove'));
+
+			await waitFor(() =>
+				expect(within(dialog).getByTestId('mcp-skill-dialog-close')).toBeDisabled(),
 			);
-			open.mockRestore();
 		});
 
 		it('shows the reason for a deleted skill and no link to it', async () => {
@@ -2841,6 +2939,26 @@ describe('McpServerContentsTab', () => {
 			expect(
 				within(rowFor('Writer')).getByTestId('tools-connection-row-connected'),
 			).toHaveTextContent('Already added');
+		});
+
+		it('names the reserved skill tool names with their own error', async () => {
+			api.draftAgentTool.mockResolvedValue({
+				status: 'drafted',
+				toolName: 'draft_post',
+				description: 'Drafts a post.',
+			});
+			const { findAllByTestId, findByTestId } = await openAgentPicker();
+
+			const rows = await findAllByTestId('tools-connection-row');
+			const draftRow = rows.find((row) => row.textContent?.includes('Draft agent'))!;
+			await userEvent.click(within(draftRow).getByTestId('tools-connection-row-connect'));
+			const nameInput = await findByTestId('mcp-agent-add-name-input');
+			await userEvent.clear(nameInput);
+			await userEvent.type(nameInput, 'list_skills');
+
+			expect(screen.getByTestId('mcp-agent-add-name-error')).toHaveTextContent(
+				'The server uses this name to give its skills to AI clients. Use another name.',
+			);
 		});
 
 		it('sets up an unpublished agent with the warning, drafts the text, and adds the tool', async () => {

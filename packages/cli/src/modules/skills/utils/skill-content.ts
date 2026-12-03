@@ -141,7 +141,7 @@ export type McpSkillContent = {
 export type McpServerSkillCheck =
 	| { available: true; name: string; description: string; scope: 'project' | 'instance' }
 	| { available: false; reason: 'deleted' }
-	| { available: false; reason: 'moved'; name: string };
+	| { available: false; reason: 'moved' };
 
 /** A skill that the builder can add to a custom MCP server. */
 export type McpServerSkillOption = {

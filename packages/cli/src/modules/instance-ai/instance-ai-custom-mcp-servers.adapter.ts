@@ -192,6 +192,7 @@ export class InstanceAiCustomMcpServersAdapterService {
 				const query = McpServerSkillCandidatesQueryDto.parse({ search: options.query });
 				const { tools } = await services();
 				return await tools.findSkillCandidates(
+					user,
 					await readProject(MCP_SERVER_ACTION_SCOPES.skillCandidates, projectId),
 					serverId,
 					{ query: query.search },
@@ -200,6 +201,7 @@ export class InstanceAiCustomMcpServersAdapterService {
 			skillNames: async ({ projectId }, skillIds) => {
 				const { tools } = await services();
 				return await tools.skillNames(
+					user,
 					await readProject(MCP_SERVER_ACTION_SCOPES.skillCandidates, projectId),
 					skillIds,
 				);
@@ -208,6 +210,7 @@ export class InstanceAiCustomMcpServersAdapterService {
 				const dto = AddMcpServerSkillsDto.parse({ skillIds });
 				const { tools } = await services();
 				return await tools.addSkills(
+					user,
 					await writeProject(MCP_SERVER_ACTION_SCOPES.addSkills, projectId),
 					serverId,
 					dto.skillIds,

@@ -130,8 +130,8 @@ const skillCandidates = ref<McpServerSkillCandidate[]>([]);
 const skillCandidatesLoading = ref(false);
 /** The first page of skill candidates is not complete, so each search asks the backend. */
 const skillCandidatesPaged = ref(false);
-/** Only the newest candidate request may write the list. */
-let skillCandidatesRequest = 0;
+/** Skill picker fetches: only the newest response fills or closes the picker. */
+const latestSkillCandidatesFetch = useLatestFetch();
 const selectedSkillId = ref<string | null>(null);
 const selectedSkillDetail = ref<McpServerToolDetailResponse | null>(null);
 const selectedSkillDetailLoading = ref(false);
@@ -161,9 +161,10 @@ const skillTools = computed(
 const selectedSkill = computed(
 	() => skillTools.value.find(({ id }) => id === selectedSkillId.value) ?? null,
 );
-const existingToolNames = computed(
-	() => new Set(server.value?.tools.map((tool) => tool.toolName) ?? []),
-);
+/** A skill row stores `skill:<id>` as its tool name, so a skill name never blocks a tool name. */
+const existingToolNames = computed(() => new Set(visibleTools.value.map((tool) => tool.toolName)));
+/** The backend serves no skill while skills are off, so the panel is hidden. */
+const skillsEnabled = computed(() => settingsStore.isSkillsEnabled);
 const orderedCapabilityRows = computed<CapabilityRowKind[]>(() =>
 	orderCapabilityRows(VISIBLE_CAPABILITY_ROWS, {
 		workflows: workflowTools.value.length,
@@ -323,30 +324,25 @@ function skillWarningReasons(skill: McpServerToolResponse): string[] {
 	];
 }
 
-async function fetchSkillCandidates(search?: string) {
-	const request = ++skillCandidatesRequest;
-	const page = await listSkillCandidates(
-		rootStore.restApiContext,
-		props.projectId,
-		props.serverId,
-		search,
-	);
-	return request === skillCandidatesRequest ? page : null;
-}
-
 async function openSkillPicker() {
+	const isLatest = latestSkillCandidatesFetch.next();
 	skillPickerOpen.value = true;
 	skillCandidatesLoading.value = true;
 	try {
-		const page = await fetchSkillCandidates();
-		if (!page) return;
+		const page = await listSkillCandidates(
+			rootStore.restApiContext,
+			props.projectId,
+			props.serverId,
+		);
+		if (!isLatest()) return;
 		skillCandidates.value = page.candidates;
 		skillCandidatesPaged.value = page.more;
 	} catch (error) {
+		if (!isLatest()) return;
 		skillPickerOpen.value = false;
 		toast.showError(error, i18n.baseText('mcpServers.skills.picker.loadError'));
 	} finally {
-		skillCandidatesLoading.value = false;
+		if (isLatest()) skillCandidatesLoading.value = false;
 	}
 }
 
@@ -357,11 +353,17 @@ async function openSkillPicker() {
  */
 async function onSkillSearch(query: string) {
 	if (!skillCandidatesPaged.value) return;
+	const isLatest = latestSkillCandidatesFetch.next();
 	try {
-		const page = await fetchSkillCandidates(query.trim() || undefined);
-		if (page) skillCandidates.value = page.candidates;
+		const page = await listSkillCandidates(
+			rootStore.restApiContext,
+			props.projectId,
+			props.serverId,
+			query.trim() || undefined,
+		);
+		if (isLatest()) skillCandidates.value = page.candidates;
 	} catch (error) {
-		toast.showError(error, i18n.baseText('mcpServers.skills.picker.loadError'));
+		if (isLatest()) toast.showError(error, i18n.baseText('mcpServers.skills.picker.loadError'));
 	}
 }
 
@@ -437,10 +439,16 @@ async function reload() {
 			known ? next.tools.filter(({ id }) => !known.has(id)).map(({ id }) => id) : [],
 		);
 		// A tool that did not change keeps its object, so an open modal does not reset its fields.
+		// A skill takes its name and description from the skill, so an edit of the skill does not
+		// change `updatedAt` of the row.
 		const previous = new Map(server.value?.tools.map((tool) => [tool.id, tool]));
 		next.tools = next.tools.map((tool) => {
 			const old = previous.get(tool.id);
-			return old && old.updatedAt === tool.updatedAt && old.brokenReason === tool.brokenReason
+			return old &&
+				old.updatedAt === tool.updatedAt &&
+				old.brokenReason === tool.brokenReason &&
+				old.toolName === tool.toolName &&
+				old.description === tool.description
 				? old
 				: tool;
 		});
@@ -816,6 +824,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 			</McpServerPanel>
 
 			<McpServerPanel
+				v-if="skillsEnabled"
 				:header="i18n.baseText('mcpServers.skills.title')"
 				:description="i18n.baseText('mcpServers.skills.hint')"
 				data-test-id="mcp-server-skills-panel"
