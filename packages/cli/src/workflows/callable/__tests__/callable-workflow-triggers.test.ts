@@ -428,7 +428,7 @@ describe('callable-workflow-triggers', () => {
 					label: '名前',
 				},
 				{
-					name: 'a'.repeat(64),
+					name: expect.stringMatching(/^a{55}_[0-9a-f]{8}$/),
 					type: 'string',
 					description: 'a'.repeat(80),
 					label: 'a'.repeat(80),
@@ -438,6 +438,26 @@ describe('callable-workflow-triggers', () => {
 			for (const field of legacyFields) {
 				expect(field.name).toMatch(/^[a-zA-Z0-9_.-]{1,64}$/);
 			}
+		});
+
+		it('keeps the key of a Form field when a field with a similar label is added', () => {
+			const keysOf = (values: INodeParameters[]) =>
+				listCallableTriggerInputFields({
+					node: makeNode(FORM_TRIGGER_NODE_TYPE, 'Form', {
+						typeVersion: 2.3,
+						parameters: { formFields: { values } },
+					}),
+					triggerType: 'formTrigger',
+				}).map((field) => field.name);
+
+			const [before] = keysOf([{ fieldLabel: 'Your Name', fieldType: 'text' }]);
+			const [after, added] = keysOf([
+				{ fieldLabel: 'Your Name', fieldType: 'text' },
+				{ fieldLabel: 'Your  Name', fieldType: 'text' },
+			]);
+
+			expect(after).toBe(before);
+			expect(added).not.toBe(before);
 		});
 
 		it('derives fallback and collision Form Trigger keys from the raw label independent of field order', () => {
@@ -544,7 +564,12 @@ describe('callable-workflow-triggers', () => {
 			const trigger = { node: reservedKeyForm, triggerType: 'formTrigger' as const };
 			const fields = listCallableTriggerInputFields(trigger);
 			expect(fields).toEqual([
-				{ name: 'proto', type: 'string', description: '__proto__', label: '__proto__' },
+				{
+					name: expect.stringMatching(/^proto_[0-9a-f]{8}$/),
+					type: 'string',
+					description: '__proto__',
+					label: '__proto__',
+				},
 				{
 					name: expect.stringMatching(/^field_[0-9a-f]{8}$/),
 					type: 'string',
@@ -790,9 +815,14 @@ describe('callable-workflow-triggers', () => {
 					},
 				},
 			});
+			const labelTrigger = { node: labelForm, triggerType: 'formTrigger' as const };
+			const [firstNameKey, leadSourceKey] = listCallableTriggerInputFields(labelTrigger).map(
+				(field) => field.name,
+			);
+			expect(firstNameKey).toMatch(/^First_Name_[0-9a-f]{8}$/);
 			const mapped = await buildCallableTriggerPinData(
-				{ node: labelForm, triggerType: 'formTrigger' },
-				{ First_Name: 'Ada', Lead_Source: 'override-src' },
+				labelTrigger,
+				{ [firstNameKey]: 'Ada', [leadSourceKey]: 'override-src' },
 				{},
 			);
 			expect(mapped['Legacy Form']).toEqual([
@@ -814,9 +844,13 @@ describe('callable-workflow-triggers', () => {
 					},
 				},
 			});
+			const reservedTrigger = { node: reservedForm, triggerType: 'formTrigger' as const };
+			const [reservedKey] = listCallableTriggerInputFields(reservedTrigger).map(
+				(field) => field.name,
+			);
 			const reservedMapped = await buildCallableTriggerPinData(
-				{ node: reservedForm, triggerType: 'formTrigger' },
-				{ proto: 'safe-value' },
+				reservedTrigger,
+				{ [reservedKey]: 'safe-value' },
 				{},
 			);
 			const reservedJson = reservedMapped['Reserved Form'][0].json;

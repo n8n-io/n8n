@@ -107,7 +107,6 @@ const CHAT_INPUT_FIELDS: readonly CallableTriggerInputField[] = [
 const VALID_SCHEMA_KEY_REGEX = /^[a-zA-Z0-9_.-]{1,64}$/;
 const MAX_SCHEMA_KEY_LENGTH = 64;
 const SCHEMA_KEY_HASH_LENGTH = 8;
-const MAX_SCHEMA_KEY_HASH_LENGTH = 56;
 const RESERVED_SCHEMA_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 function isDataObject(value: unknown): value is IDataObject {
@@ -254,15 +253,16 @@ function formFieldInputType(field: RawFormField): string {
 	}
 }
 
-function shortSchemaKeyHash(rawIdentifier: string, length = SCHEMA_KEY_HASH_LENGTH): string {
-	return createHash('sha256').update(rawIdentifier).digest('hex').slice(0, length);
+function shortSchemaKeyHash(rawIdentifier: string): string {
+	return createHash('sha256').update(rawIdentifier).digest('hex').slice(0, SCHEMA_KEY_HASH_LENGTH);
 }
 
 /**
- * Produces a deterministic, order-independent base key matching `^[a-zA-Z0-9_.-]{1,64}$`
- * and avoiding reserved object prototype keys.
+ * The schema key of one raw form identifier, from that identifier only. A valid identifier is
+ * its own key. Any other identifier always gets a hash suffix, so that a sibling field can never
+ * change its key. The key matches `^[a-zA-Z0-9_.-]{1,64}$` and avoids prototype keys.
  */
-function baseFormFieldKey(rawIdentifier: string): string {
+function ownFormFieldKey(rawIdentifier: string): string {
 	if (VALID_SCHEMA_KEY_REGEX.test(rawIdentifier) && !RESERVED_SCHEMA_KEYS.has(rawIdentifier)) {
 		return rawIdentifier;
 	}
@@ -272,84 +272,32 @@ function baseFormFieldKey(rawIdentifier: string): string {
 		.replace(/[\u0300-\u036f]/g, '')
 		.replace(/[^a-zA-Z0-9_.-]+/g, '_')
 		.replace(/^_+|_+$/g, '');
-
-	if (cleaned && !RESERVED_SCHEMA_KEYS.has(cleaned)) {
-		return cleaned.slice(0, MAX_SCHEMA_KEY_LENGTH);
-	}
-
-	return `field_${shortSchemaKeyHash(rawIdentifier)}`;
-}
-
-function appendSchemaKeyHashSuffix(
-	base: string,
-	rawIdentifier: string,
-	hashLength: number,
-): string {
-	const suffix = `_${shortSchemaKeyHash(rawIdentifier, hashLength)}`;
-	const prefix = base.slice(0, MAX_SCHEMA_KEY_LENGTH - suffix.length);
-	return `${prefix}${suffix}`;
+	const base = cleaned && !RESERVED_SCHEMA_KEYS.has(cleaned) ? cleaned : 'field';
+	const suffix = `_${shortSchemaKeyHash(rawIdentifier)}`;
+	return `${base.slice(0, MAX_SCHEMA_KEY_LENGTH - suffix.length)}${suffix}`;
 }
 
 /**
- * Assigns every distinct raw form identifier a schema key matching `^[a-zA-Z0-9_.-]{1,64}$`.
- * Keys derive only from the raw identifiers (never from form position), so reordering or
- * inserting fields cannot shift saved tool input settings onto another field.
+ * Assigns every distinct raw form identifier its own schema key. Keys never depend on form
+ * position or on other fields, so saved tool input settings stay on their field.
  */
 function computeFormFieldSchemaKeys(rawIdentifiers: readonly string[]): Map<string, string> {
-	const baseKeys = new Map<string, string>();
-	const keys = new Map<string, string>();
+	const keys = new Map(rawIdentifiers.map((raw) => [raw, ownFormFieldKey(raw)]));
+	if (new Set(keys.values()).size === keys.size) return keys;
 
-	for (const raw of rawIdentifiers) {
-		const base = baseFormFieldKey(raw);
-		baseKeys.set(raw, base);
-		keys.set(raw, base);
-	}
-
-	let hashLength = SCHEMA_KEY_HASH_LENGTH;
-	while (true) {
-		const groups = new Map<string, string[]>();
-		for (const [raw, key] of keys) {
-			const group = groups.get(key);
-			if (group) {
-				group.push(raw);
-			} else {
-				groups.set(key, [raw]);
-			}
+	// Theoretical fallback: a raw identifier that equals the hashed key of another, or two
+	// identifiers that share a hash prefix. Sort by raw identifier so form order does not matter.
+	const used = new Set<string>();
+	for (const raw of [...rawIdentifiers].sort()) {
+		const own = ownFormFieldKey(raw);
+		let candidate = own;
+		for (let n = 1; used.has(candidate); n++) {
+			const suffix = `_${n}`;
+			candidate = `${own.slice(0, MAX_SCHEMA_KEY_LENGTH - suffix.length)}${suffix}`;
 		}
-
-		const collisions = [...groups.values()].filter((group) => group.length > 1);
-		if (collisions.length === 0) break;
-
-		if (hashLength <= MAX_SCHEMA_KEY_HASH_LENGTH) {
-			for (const group of collisions) {
-				for (const raw of group) {
-					const base = baseKeys.get(raw) ?? 'field';
-					keys.set(raw, appendSchemaKeyHashSuffix(base, raw, hashLength));
-				}
-			}
-			hashLength += 4;
-		} else {
-			// Theoretical fallback if two distinct identifiers share a 224-bit SHA-256 prefix:
-			// sort by rawIdentifier so disambiguation remains independent of form order.
-			const usedKeys = new Set(keys.values());
-			for (const group of collisions) {
-				for (const raw of [...group].sort()) {
-					const base = baseKeys.get(raw) ?? 'field';
-					let n = 1;
-					let candidate: string;
-					do {
-						const suffix = `_${n}`;
-						candidate = `${base.slice(0, MAX_SCHEMA_KEY_LENGTH - suffix.length)}${suffix}`;
-						n++;
-					} while (usedKeys.has(candidate) || RESERVED_SCHEMA_KEYS.has(candidate));
-					usedKeys.add(candidate);
-					keys.set(raw, candidate);
-				}
-			}
-			break;
-		}
+		used.add(candidate);
+		keys.set(raw, candidate);
 	}
-
 	return keys;
 }
 
@@ -366,7 +314,7 @@ function resolveFormTriggerFields(triggerNode: INode): ResolvedFormField[] {
 
 	const schemaKeys = computeFormFieldSchemaKeys(kept.map((item) => item.rawIdentifier));
 	return kept.map(({ rawIdentifier, raw }) => {
-		const schemaKey = schemaKeys.get(rawIdentifier) ?? baseFormFieldKey(rawIdentifier);
+		const schemaKey = schemaKeys.get(rawIdentifier) ?? ownFormFieldKey(rawIdentifier);
 		const fieldLabel = typeof raw.fieldLabel === 'string' ? raw.fieldLabel.trim() : '';
 		const label = fieldLabel || rawIdentifier;
 		return {
