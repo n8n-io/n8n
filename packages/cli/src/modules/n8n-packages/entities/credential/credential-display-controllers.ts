@@ -1,15 +1,13 @@
-import type { SerializedCredential, SerializedCredentialData } from '@n8n/api-types';
+import type { SerializedCredentialData } from '@n8n/api-types';
 import isEqual from 'lodash/isEqual';
 import type { INodeProperties } from 'n8n-workflow';
-
-import type { CredentialTypes } from '@/credential-types';
 
 import {
 	isExpressionOnly,
 	NEVER_EXPORTED_KEYS,
 	omitNeverExportedKeys,
 } from './credential-export-policy';
-import { isSettingValue, resolveCredentialProperties } from './credential-shareable-values';
+import { isSettingValue } from './credential-shareable-values';
 
 // A secret can never have one of these types, so a value of such a field may travel in a package.
 const CONTROLLER_FIELD_TYPES = new Set<INodeProperties['type']>([
@@ -118,26 +116,4 @@ export function keepConfirmedCredentialData(
 	}
 
 	return { data: Object.keys(kept).length > 0 ? kept : undefined, dropped };
-}
-
-/**
- * Applies the package reader rule to a credential file: keep expressions and the values of fields
- * that control which expression fields show, and drop everything else. `dropped` names the fields,
- * never a value.
- */
-export function dropUnconfirmedCredentialData(
-	credential: SerializedCredential,
-	credentialTypes: CredentialTypes,
-): { credential: SerializedCredential; dropped: string[] } {
-	if (credential.data === undefined) return { credential, dropped: [] };
-
-	const properties = resolveCredentialProperties(credentialTypes, credential.type);
-	const { data, dropped } = keepConfirmedCredentialData(credential.data, properties);
-	if (dropped.length === 0) return { credential, dropped };
-
-	const { data: _discarded, ...rest } = credential;
-	return {
-		credential: { ...rest, ...(data !== undefined ? { data } : {}), dataIsComplete: false },
-		dropped,
-	};
 }
