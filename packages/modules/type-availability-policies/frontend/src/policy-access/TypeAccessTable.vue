@@ -10,25 +10,30 @@ import {
 	N8nNodeIcon,
 	N8nPagination,
 	N8nText,
+	N8nTooltip,
 	type DropdownMenuItemProps,
-	type IconName,
-	type TextColor,
 } from '@n8n/design-system';
 import { N8nDataTableServer, type TableHeader, type TableOptions } from '@n8n/design-system/legacy';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 
+import { ACCESS_ICON, ACCESS_LABEL_KEY } from './accessDisplay';
 import type { TypeAccessRow, TypeIcon } from './typeAccessTable.types';
 import PolicySelectionBar from '../components/PolicySelectionBar.vue';
+import { SET_BY_LABEL_KEY, type TypeAccessSetBy } from '../type-availability-policies.constants';
 
 export type TypeAccessTableRow = TypeAccessRow & {
 	displayName: string;
 	icon: TypeIcon;
 	/** Null when the counts are not known, so the usage cells show no value. */
 	usage?: TypeUsage | null;
+	/** Who decides the access. Rows that show the Set by column carry it. */
+	setBy?: TypeAccessSetBy;
 };
 
-type AccessFilter = 'all' | PolicyAction;
+/** The filters by who sets the access. A row that the instance sets and allows has none. */
+type SetByFilter = Exclude<TypeAccessSetBy, 'instance'>;
+type AccessFilter = 'all' | PolicyAction | SetByFilter;
 
 type SourceFilter = 'all' | 'builtIn' | 'community';
 
@@ -46,10 +51,18 @@ const props = withDefaults(
 		openable?: boolean;
 		/** Adds the Source section to the filter, for the rows that carry `community`. */
 		showSource?: boolean;
-		/** Shows the usage columns. */
-		showUsage?: boolean;
+		/** The usage columns to show, in table order. An empty list shows none. */
+		usageColumns?: Array<keyof TypeUsage>;
+		/** Shows the Set by column, and the filters by who sets the access. */
+		showSetBy?: boolean;
 	}>(),
-	{ bulkBusy: false, selectable: true, openable: true, showUsage: true },
+	{
+		bulkBusy: false,
+		selectable: true,
+		openable: true,
+		usageColumns: () => ['projects', 'uses', 'workflows', 'activeWorkflows'],
+		showSetBy: false,
+	},
 );
 
 const emit = defineEmits<{
@@ -67,18 +80,6 @@ const selection = defineModel<string[]>('selection', { default: () => [] });
 
 const i18n = useI18n();
 
-const ACCESS_LABEL_KEY: Record<PolicyAction, BaseTextKey> = {
-	allow: 'typeAvailabilityPolicies.instancePolicy.table.access.allow',
-	deny: 'typeAvailabilityPolicies.instancePolicy.table.access.deny',
-	delegate: 'typeAvailabilityPolicies.instancePolicy.table.access.delegate',
-};
-
-const ACCESS_ICON: Record<PolicyAction, { icon: IconName; color: TextColor }> = {
-	allow: { icon: 'check', color: 'success' },
-	deny: { icon: 'lock', color: 'danger' },
-	delegate: { icon: 'lock-unlocked', color: 'secondary' },
-};
-
 const USAGE_COLUMNS: Array<{ key: keyof TypeUsage; title: BaseTextKey }> = [
 	{ key: 'projects', title: 'typeAvailabilityPolicies.instancePolicy.table.projects' },
 	{ key: 'uses', title: 'typeAvailabilityPolicies.instancePolicy.table.uses' },
@@ -90,6 +91,14 @@ const USAGE_COLUMNS: Array<{ key: keyof TypeUsage; title: BaseTextKey }> = [
 ];
 
 const ACCESS_ORDER: PolicyAction[] = ['allow', 'delegate', 'deny'];
+
+const SET_BY_ORDER: TypeAccessSetBy[] = ['instance', 'project', 'lockedByInstance'];
+const SET_BY_FILTERS = SET_BY_ORDER.filter((setBy): setBy is SetByFilter => setBy !== 'instance');
+
+const SET_BY_FILTER_LABEL_KEY: Record<SetByFilter, BaseTextKey> = {
+	project: 'typeAvailabilityPolicies.policyAccess.table.filter.project',
+	lockedByInstance: 'typeAvailabilityPolicies.policyAccess.table.filter.lockedByInstance',
+};
 
 const search = ref('');
 const accessFilter = ref<AccessFilter>('all');
@@ -113,6 +122,10 @@ const selectHeader: TableHeader<TypeAccessTableRow> = {
 // The name column is pinned, and the select column too when it shows.
 const pinnedColumns = computed(() => (props.selectable ? 2 : 1));
 
+const shownUsageColumns = computed(() =>
+	USAGE_COLUMNS.filter((column) => props.usageColumns.includes(column.key)),
+);
+
 const headers = computed<Array<TableHeader<TypeAccessTableRow>>>(() => [
 	...(props.selectable ? [selectHeader] : []),
 	{
@@ -125,18 +138,27 @@ const headers = computed<Array<TableHeader<TypeAccessTableRow>>>(() => [
 		key: 'access',
 		width: 136,
 	},
-	...(props.showUsage
-		? USAGE_COLUMNS.map((column) => ({
-				title: i18n.baseText(column.title),
-				key: column.key,
-				// A string value makes the first click sort low to high. With a number, the table starts high
-				// to low, but only when the first visible row has a count.
-				value: (row: TypeAccessTableRow) =>
-					row.usage?.[column.key].toString() ??
-					i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.noValue'),
-				width: 92,
-			}))
+	...(props.showSetBy
+		? [
+				{
+					title: i18n.baseText('typeAvailabilityPolicies.policyAccess.table.setBy'),
+					key: 'setBy',
+					value: (row: TypeAccessTableRow) =>
+						row.setBy ? i18n.baseText(SET_BY_LABEL_KEY[row.setBy]) : undefined,
+					width: 160,
+				},
+			]
 		: []),
+	...shownUsageColumns.value.map((column) => ({
+		title: i18n.baseText(column.title),
+		key: column.key,
+		// A string value makes the first click sort low to high. With a number, the table starts high
+		// to low, but only when the first visible row has a count.
+		value: (row: TypeAccessTableRow) =>
+			row.usage?.[column.key].toString() ??
+			i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.noValue'),
+		width: 92,
+	})),
 ]);
 
 function isUsageKey(id: string | undefined): id is keyof TypeUsage {
@@ -153,6 +175,10 @@ function compareRows(id: string | undefined, direction: number): CompareRows {
 	if (id === 'access') {
 		return (a, b) =>
 			direction * (ACCESS_ORDER.indexOf(a.access) - ACCESS_ORDER.indexOf(b.access)) || byName(a, b);
+	}
+	if (id === 'setBy') {
+		const rank = (row: TypeAccessTableRow) => (row.setBy ? SET_BY_ORDER.indexOf(row.setBy) : -1);
+		return (a, b) => direction * (rank(a) - rank(b)) || byName(a, b);
 	}
 	if (isUsageKey(id)) {
 		return (a, b) => {
@@ -192,8 +218,6 @@ const listedRows = computed(() =>
 		: searchedRows.value.filter((row) => row.community?.installed !== false),
 );
 
-const ACCESS_OPTIONS: AccessFilter[] = ['all', ...ACCESS_ORDER];
-
 const SOURCE_ORDER: SourceFilter[] = ['all', 'builtIn', 'community'];
 
 const SOURCE_LABEL_KEY: Record<Exclude<SourceFilter, 'all'>, BaseTextKey> = {
@@ -201,8 +225,26 @@ const SOURCE_LABEL_KEY: Record<Exclude<SourceFilter, 'all'>, BaseTextKey> = {
 	community: 'typeAvailabilityPolicies.instancePolicy.table.filter.source.community',
 };
 
-const matchesAccess = (row: TypeAccessTableRow, access: AccessFilter) =>
-	access === 'all' || row.access === access;
+// The Set by options show also with no row, so the admin sees that nothing is set by the project or locked.
+const filterOptions = computed<AccessFilter[]>(() => [
+	'all',
+	...ACCESS_ORDER,
+	...(props.showSetBy ? SET_BY_FILTERS : []),
+]);
+
+const allLabel = () => i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.filter.all');
+
+function filterLabel(filter: AccessFilter): string {
+	if (filter === 'all') return allLabel();
+	if (filter === 'project' || filter === 'lockedByInstance') {
+		return i18n.baseText(SET_BY_FILTER_LABEL_KEY[filter]);
+	}
+	return i18n.baseText(ACCESS_LABEL_KEY[filter]);
+}
+
+// The access values and the Set by values do not overlap, so one filter value covers both.
+const matchesAccess = (row: TypeAccessTableRow, filter: AccessFilter) =>
+	filter === 'all' || row.access === filter || row.setBy === filter;
 
 const matchesSource = (row: TypeAccessTableRow, source: SourceFilter) =>
 	source === 'all' || (source === 'community') === (row.community !== undefined);
@@ -223,20 +265,15 @@ function optionLabel(label: string, count: number) {
 	});
 }
 
-const allLabel = () => i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.filter.all');
-
 const filterItems = computed<Array<DropdownMenuItemProps<string>>>(() => {
 	const accessItems: Array<DropdownMenuItemProps<string>> = [];
-	for (const access of ACCESS_OPTIONS) {
+	for (const access of filterOptions.value) {
 		const count = countRows(access, sourceFilter.value);
 		// Open to project opt-in is rare, so it shows only when a row has it or it is the filter.
 		if (access === 'delegate' && count === 0 && accessFilter.value !== 'delegate') continue;
 		accessItems.push({
 			id: `access:${access}`,
-			label: optionLabel(
-				access === 'all' ? allLabel() : i18n.baseText(ACCESS_LABEL_KEY[access]),
-				count,
-			),
+			label: optionLabel(filterLabel(access), count),
 			checked: accessFilter.value === access,
 		});
 	}
@@ -268,7 +305,7 @@ const filterItems = computed<Array<DropdownMenuItemProps<string>>>(() => {
 
 const filterSummary = computed(() => {
 	const choices = [
-		accessFilter.value === 'all' ? undefined : i18n.baseText(ACCESS_LABEL_KEY[accessFilter.value]),
+		accessFilter.value === 'all' ? undefined : filterLabel(accessFilter.value),
 		sourceFilter.value === 'all' ? undefined : i18n.baseText(SOURCE_LABEL_KEY[sourceFilter.value]),
 	].filter((choice) => choice !== undefined);
 	return optionLabel(
@@ -278,7 +315,7 @@ const filterSummary = computed(() => {
 });
 
 function isAccessFilter(value: string): value is AccessFilter {
-	return ACCESS_OPTIONS.some((access) => access === value);
+	return filterOptions.value.some((option) => option === value);
 }
 
 function isSourceFilter(value: string): value is SourceFilter {
@@ -668,10 +705,25 @@ async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
 						<N8nIcon v-bind="ACCESS_ICON[menuItem.id]" :class="ui.class" />
 					</template>
 				</N8nDropdownMenu>
-				<div v-else :class="$style.readOnly" :data-test-id="`instance-policy-access-${item.name}`">
-					<N8nIcon v-bind="ACCESS_ICON[item.access]" size="small" />
-					<N8nText>{{ i18n.baseText(ACCESS_LABEL_KEY[item.access]) }}</N8nText>
-				</div>
+				<!-- Focusable, so that a keyboard user can read why the row is locked. -->
+				<N8nTooltip v-else as-child :disabled="item.setBy !== 'lockedByInstance'">
+					<template #content>
+						{{ i18n.baseText('typeAvailabilityPolicies.policyAccess.table.lockedTooltip') }}
+					</template>
+					<div
+						:class="$style.readOnly"
+						:tabindex="item.setBy === 'lockedByInstance' ? 0 : undefined"
+						:data-test-id="`instance-policy-access-${item.name}`"
+					>
+						<N8nIcon v-bind="ACCESS_ICON[item.access]" size="small" />
+						<N8nText>{{ i18n.baseText(ACCESS_LABEL_KEY[item.access]) }}</N8nText>
+					</div>
+				</N8nTooltip>
+			</template>
+			<template #[`item.setBy`]="{ item }">
+				<N8nText v-if="item.setBy" color="text-base">
+					{{ i18n.baseText(SET_BY_LABEL_KEY[item.setBy]) }}
+				</N8nText>
 			</template>
 		</N8nDataTableServer>
 		<div v-if="filteredRows.length > PAGE_SIZES[0]" :class="$style.footer">
@@ -793,6 +845,11 @@ async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
 	gap: var(--spacing--2xs);
 }
 
+.readOnly {
+	/* The padding of the Access button, so that a read-only access lines up with an editable one. */
+	padding-inline: var(--spacing--xs);
+}
+
 .name {
 	/* The cell clips a wider button, and the focus ring with it, so a long name truncates instead. */
 	max-width: 100%;
@@ -812,7 +869,6 @@ async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
 }
 
 .nameStatic {
-	display: inline-block;
 	cursor: inherit;
 }
 

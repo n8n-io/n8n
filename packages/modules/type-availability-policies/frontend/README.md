@@ -52,6 +52,21 @@ reads the list again after each add, also when the admin closed the dialog befor
 list again. If the first list read fails, the page shows the Global section only. A later read that
 fails keeps the last list, and a read that ends after a newer one is ignored.
 
+The "All projects" row of the landing page opens the Project policies overview at
+`security/node-and-credential-policies/project-policies`. It lists the instance row and every team
+project from the same `GET /project-policies` response, with the effective counts of each. Each
+entry carries the version of its node and credential policies. A delete sends them to
+`DELETE /project-policies/:projectId`, so the server answers 409 when another admin changed the
+policy after the page loaded. A bulk delete sends one request for each project, because the server
+has no bulk route. The page reports the projects that failed and keeps them selected.
+
+"Check access to a node or credential" on the overview offers the types that
+`GET /{node,credential}-type-policies/instance/access` lists, so it skips the generated tool
+variants and the hidden types that no rule names, as the instance policy page does. A pick reads
+`GET /{node,credential}-type-policies/project-access?name=` and adds an access column after Set by.
+The search and the filter of the projects keep the column. Each reload of the list reads the
+access again, and a read that ends after a newer one is ignored.
+
 The tables of the admin page let the admin select rows and act on them with
 `PolicySelectionBar`. The bar does not know the scope of the policy, so the project page can use it
 too. A selection stays in its tab and is kept across a page change, a search and a filter. The

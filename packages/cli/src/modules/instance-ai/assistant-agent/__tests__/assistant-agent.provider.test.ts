@@ -24,7 +24,7 @@ import type { TelemetryProxy } from '@n8n/backend-services';
 import type { InstanceAiCreditService } from '../../instance-ai-credit.service';
 import { InstanceAiErrorReporterService } from '../../instance-ai-error-reporter.service';
 import { buildThreadArtifactsBlock, buildThreadContextBlock } from '../../internal-messages';
-import type { InstanceAiSettingsService } from '../../instance-ai-settings.service';
+import { InstanceAiSettingsService } from '../../instance-ai-settings.service';
 import type { InstanceAiAdapterService } from '../../instance-ai.adapter.service';
 import type { AssistantAgentFactory } from '../../turn-setup/assistant-agent.factory';
 import type {
@@ -65,6 +65,11 @@ function setup() {
 	const workspace = mock<AssistantSandboxWorkspaceSource>();
 	const settingsService = mock<InstanceAiSettingsService>();
 	settingsService.isAgentEnabled.mockReturnValue(true);
+	// A Cloud instance below the Enterprise plan, which sends reply and error text.
+	settingsService.canSendContentInTelemetry.mockReturnValue(true);
+	settingsService.telemetryContent.mockImplementation(
+		InstanceAiSettingsService.prototype.telemetryContent,
+	);
 	settingsService.getSandboxStatus.mockReturnValue({
 		provider: 'n8n-sandbox',
 	} as ReturnType<InstanceAiSettingsService['getSandboxStatus']>);
@@ -93,7 +98,9 @@ function setup() {
 	turnInput.onInputAccepted.mockResolvedValue(undefined);
 	const agent = {
 		name: 'assistant',
-		snapshot: { model: { provider: 'anthropic', name: 'claude-sonnet' } },
+		snapshot: {
+			model: { provider: 'anthropic', name: 'claude-sonnet' },
+		},
 	};
 	const agentFactory = mock<AssistantAgentFactory>();
 	agentFactory.createAgent.mockResolvedValue(
@@ -194,6 +201,8 @@ function startTurn(
 		sessionGrants: mock<SystemAgentStartTurn['sessionGrants']>(),
 		readAttachment: vi.fn(async () => undefined),
 		readFile: vi.fn(async () => undefined),
+		readFileBinary: vi.fn(async () => undefined),
+		storeWorkflowFile: vi.fn(async () => undefined),
 		executionId: 'exec-1',
 		message: 'Build a digest',
 		attachments: [],
@@ -761,19 +770,47 @@ describe('AssistantAgentProvider', () => {
 		});
 
 		it.each([
-			['anthropic', 'image/png', true],
-			['anthropic', 'application/pdf', true],
-			['anthropic', 'image/svg+xml', false],
-			['xai', 'image/png', false],
-			['xai', 'application/pdf', false],
-		])('with a %s model, lets the model view %s: %s', async (modelProvider, mimeType, viewable) => {
-			const { provider, environment, agent } = setup();
-			// The provider of the built agent decides, as for the file store of the runtime.
-			agent.snapshot.model.provider = modelProvider;
+			['anthropic', 'claude-sonnet', 'image/png', true],
+			['anthropic', 'claude-sonnet', 'application/pdf', true],
+			['anthropic', 'claude-sonnet', 'image/svg+xml', false],
+			['google-vertex', 'gemini-4-neon', 'image/png', true],
+			['google-vertex', 'gemini-4-neon', 'application/pdf', true],
+			['google-vertex', 'claude-opus-5-5', 'image/png', true],
+			['google-vertex', 'claude-opus-5-5', 'application/pdf', true],
+			['google-vertex', 'unknown-model', 'image/png', false],
+			['xai', 'grok-4', 'image/png', false],
+			['xai', 'grok-4', 'application/pdf', false],
+		])(
+			'with a %s/%s model, lets the model view %s: %s',
+			async (modelProvider, modelName, mimeType, viewable) => {
+				const { provider, environment, agent } = setup();
+				// The model capabilities of the built agent decide, as for the file store of the runtime.
+				agent.snapshot.model.provider = modelProvider;
+				agent.snapshot.model.name = modelName;
 
-			await provider.prepareTurn(startTurn());
+				await provider.prepareTurn(startTurn());
 
-			expect(environment.context.storedFiles?.canView?.(mimeType)).toBe(viewable);
+				expect(environment.context.storedFiles?.canView?.(mimeType)).toBe(viewable);
+			},
+		);
+
+		it('lets workflow runs take and return the files of the thread through the turn', async () => {
+			const { provider, environment } = setup();
+			const binary = { id: 'filesystem-v2:a', data: 'filesystem-v2', mimeType: 'image/png' };
+			const stored = { fileId: 'out-1', fileName: 'a.png', mimeType: 'image/png', sizeBytes: 3 };
+			const turn = startTurn({
+				readFileBinary: vi.fn(async () => binary),
+				storeWorkflowFile: vi.fn(async () => stored),
+			});
+
+			await provider.prepareTurn(turn);
+
+			const { storedFiles } = environment.context;
+			await expect(storedFiles?.readBinary?.('att-1')).resolves.toBe(binary);
+			const source = { workflowId: 'wf-1' };
+			await expect(storedFiles?.storeWorkflowFile?.(binary, source)).resolves.toBe(stored);
+			expect(turn.readFileBinary).toHaveBeenCalledWith('att-1');
+			expect(turn.storeWorkflowFile).toHaveBeenCalledWith(binary, source);
 		});
 
 		describe('storing a file of outputs/', () => {
@@ -851,6 +888,8 @@ describe('AssistantAgentProvider', () => {
 				checkpointStore: start.checkpointStore,
 				sessionGrants: start.sessionGrants,
 				readFile: vi.fn(async () => stored),
+				readFileBinary: vi.fn(async () => undefined),
+				storeWorkflowFile: vi.fn(async () => undefined),
 				runId: 'agent-run-1',
 				toolCallId: 'tool-call-1',
 				checkpointHostMetadata: { assistantTurn: { runId: 'run-1', messageGroupId: 'mg-1' } },
@@ -1250,6 +1289,42 @@ describe('AssistantAgentProvider', () => {
 				]);
 			});
 
+			it('sends the reply and the error without their text when the instance must not send content', async () => {
+				const setupWithoutContent = () => {
+					const context = setup();
+					context.settingsService.canSendContentInTelemetry.mockReturnValue(false);
+					return context;
+				};
+				const run = {
+					...scope,
+					run_id: 'run-1',
+					model_id: 'anthropic/claude-sonnet',
+					user_id: user.id,
+				};
+
+				const completed = setupWithoutContent();
+				const reply = await completed.provider.prepareTurn(startTurn());
+				reply.onChunk?.(text('Your digest is ready.'));
+				await reply.onSettled?.({ executionId: 'exec-1', status: 'completed' });
+
+				const errored = setupWithoutContent();
+				const failure = await errored.provider.prepareTurn(startTurn());
+				await failure.onSettled?.({
+					executionId: 'exec-1',
+					status: 'errored',
+					error: new Error('Model overloaded'),
+				});
+
+				expect(completed.telemetry.track.mock.calls[0]).toStrictEqual([
+					'Builder sent message',
+					scope,
+				]);
+				expect(errored.telemetry.track.mock.calls[1]).toStrictEqual([
+					'Builder generation errored',
+					{ ...run, error_source: 'exception' },
+				]);
+			});
+
 			it('sends the preferences that the turn put into the conversation', async () => {
 				const { provider, telemetry, input } = setup();
 				input.aiPreferencesTurn = {
@@ -1342,6 +1417,8 @@ describe('AssistantAgentProvider', () => {
 					checkpointStore,
 					sessionGrants: start.sessionGrants,
 					readFile: vi.fn(async () => undefined),
+					readFileBinary: vi.fn(async () => undefined),
+					storeWorkflowFile: vi.fn(async () => undefined),
 					runId: 'agent-run-1',
 					toolCallId: 'tc-1',
 					checkpointHostMetadata: { assistantTurn: { runId: 'run-1', messageGroupId: 'mg-1' } },
@@ -1521,6 +1598,8 @@ describe('AssistantAgentProvider', () => {
 					checkpointStore: start.checkpointStore,
 					sessionGrants: start.sessionGrants,
 					readFile: vi.fn(async () => undefined),
+					readFileBinary: vi.fn(async () => undefined),
+					storeWorkflowFile: vi.fn(async () => undefined),
 					runId: 'agent-run-1',
 					toolCallId: 'tc-1',
 					checkpointHostMetadata: { assistantTurn: { runId: 'run-1', messageGroupId: 'mg-1' } },
@@ -1892,6 +1971,8 @@ describe('AssistantAgentProvider', () => {
 				checkpointStore: start.checkpointStore,
 				sessionGrants: start.sessionGrants,
 				readFile: start.readFile,
+				readFileBinary: start.readFileBinary,
+				storeWorkflowFile: start.storeWorkflowFile,
 				runId: 'agent-run-1',
 				toolCallId: 'tool-call-1',
 				checkpointHostMetadata: { assistantTurn: { runId: 'run-1', messageGroupId: 'mg-1' } },
@@ -2041,6 +2122,8 @@ describe('AssistantAgentProvider', () => {
 					checkpointStore: start.checkpointStore,
 					sessionGrants: start.sessionGrants,
 					readFile: start.readFile,
+					readFileBinary: start.readFileBinary,
+					storeWorkflowFile: start.storeWorkflowFile,
 					runId: 'agent-run-1',
 					toolCallId: 'tool-call-1',
 					checkpointHostMetadata: { assistantTurn: { runId: 'run-1', messageGroupId: 'mg-1' } },
@@ -2155,6 +2238,8 @@ describe('AssistantAgentProvider', () => {
 						checkpointStore: start.checkpointStore,
 						sessionGrants: start.sessionGrants,
 						readFile: start.readFile,
+						readFileBinary: start.readFileBinary,
+						storeWorkflowFile: start.storeWorkflowFile,
 						runId: 'agent-run-1',
 						toolCallId: 'tool-call-1',
 						checkpointHostMetadata: {

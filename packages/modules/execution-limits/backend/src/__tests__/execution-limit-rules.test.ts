@@ -3,7 +3,9 @@ import {
 	diffProjectLimits,
 	findProjectLimitsAboveInstanceLimit,
 	diffLimitSettings,
+	isAboveInstanceLimit,
 	isDefaultProjectLimitAboveInstanceLimit,
+	isSamePolicy,
 } from '../execution-limit-rules';
 
 describe('findDuplicateProjectIds', () => {
@@ -64,6 +66,31 @@ describe('isDefaultProjectLimitAboveInstanceLimit', () => {
 	);
 });
 
+describe('isAboveInstanceLimit', () => {
+	it.each([
+		[101, 'month', 100, 'month', true],
+		[100, 'month', 100, 'month', false],
+		[null, 'month', 100, 'month', false],
+		[101, 'month', null, 'month', false],
+		[101, 'day', 100, 'week', true],
+		[101, 'day', 100, 'month', true],
+		[101, 'week', 100, 'month', false],
+		[101, 'month', 100, 'day', false],
+		[101, 'week', 100, 'day', false],
+	] as const)(
+		'with %s each %s and an instance limit of %s each %s returns %s',
+		(maxExecutions, periodUnit, instanceMaxExecutions, instancePeriodUnit, expected) => {
+			const settings = {
+				periodUnit: instancePeriodUnit,
+				instanceMaxExecutions,
+				defaultProjectMaxExecutions: null,
+			};
+
+			expect(isAboveInstanceLimit({ periodUnit, maxExecutions }, settings)).toBe(expected);
+		},
+	);
+});
+
 describe('diffLimitSettings', () => {
 	const before = {
 		periodUnit: 'month' as const,
@@ -103,5 +130,21 @@ describe('diffProjectLimits', () => {
 			{ projectId: 'changed', field: 'projectMaxExecutions', oldValue: 10, newValue: 20 },
 			{ projectId: 'removed', field: 'projectMaxExecutions', oldValue: 10, newValue: null },
 		]);
+	});
+});
+
+describe('isSamePolicy', () => {
+	const free = { name: 'Free', periodUnit: 'month' as const, maxExecutions: 10 as number | null };
+
+	it('returns true when the name, the period and the maximum stay the same', () => {
+		expect(isSamePolicy(free, { ...free })).toBe(true);
+	});
+
+	it.each([
+		['a new name', { ...free, name: 'Paid' }],
+		['a new period', { ...free, periodUnit: 'week' as const }],
+		['no maximum', { ...free, maxExecutions: null }],
+	])('returns false for %s', (_, other) => {
+		expect(isSamePolicy(free, other)).toBe(false);
 	});
 });

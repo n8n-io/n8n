@@ -20,7 +20,6 @@ import {
 	AI_CATEGORY_ROOT_NODES,
 	AI_CATEGORY_VECTOR_STORES,
 	AI_SUBCATEGORY,
-	BETA_NODES,
 	CORE_NODES_CATEGORY,
 	DEFAULT_SUBCATEGORY,
 	DISCORD_NODE_TYPE,
@@ -561,11 +560,6 @@ function applyNodeTags(element: INodeCreateElement): INodeCreateElement {
 		element.properties.tag = {
 			type: 'info',
 			text: i18n.baseText('generic.recommended'),
-		};
-	} else if (BETA_NODES.includes(element.properties.name)) {
-		element.properties.tag = {
-			type: 'info',
-			text: i18n.baseText('generic.betaProper'),
 		};
 	} else if (isAiGatewayEligibleNode(element.properties.name)) {
 		const creditsLabelKey = useAiGatewayStore().creditsLabelKey;

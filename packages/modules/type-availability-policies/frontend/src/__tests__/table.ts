@@ -1,4 +1,7 @@
+import userEvent from '@testing-library/user-event';
 import { within } from '@testing-library/vue';
+
+import { findPopupItem, MENU_ITEM } from './popups';
 
 type GetByTestId = (id: string) => HTMLElement;
 export type GetByRole = (role: string, options?: object) => HTMLElement;
@@ -26,5 +29,15 @@ export function policyTableCells(defaultName: string) {
 			.slice(3)
 			.map((cell) => cell.textContent?.trim());
 
-	return { accessCell, usageCells };
+	/** The Set by cell. The cells before it are the select checkbox, Name and Access. */
+	const setByCell = (getByTestId: GetByTestId, name = defaultName) =>
+		within(accessCell(getByTestId, name).closest('tr') as HTMLElement).getAllByRole('cell')[3];
+
+	/** Opens the access menu of a row and picks the item with this label. */
+	const pickAccess = async (getByTestId: GetByTestId, label: string, name = defaultName) => {
+		await userEvent.click(accessCell(getByTestId, name));
+		await userEvent.click(await findPopupItem(MENU_ITEM, label));
+	};
+
+	return { accessCell, usageCells, setByCell, pickAccess };
 }
