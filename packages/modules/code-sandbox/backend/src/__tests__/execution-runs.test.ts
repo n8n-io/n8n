@@ -26,7 +26,7 @@ describe('ExecutionRuns', () => {
 
 	it('gives the tasks of an execution that started no run the same scope key', () => {
 		expect(runs.scopeKeyOfTask('42', 'webhook', taskData)).toEqual(
-			runs.scopeKeyOfTask('42', 'webhook', taskData),
+			runs.scopeKeyOfTask('42', 'webhook', createRunExecutionData()),
 		);
 	});
 
