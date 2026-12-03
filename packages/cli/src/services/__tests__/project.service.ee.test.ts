@@ -37,6 +37,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { OwnershipService } from '../ownership.service';
 import { ProjectService } from '../project.service.ee';
+import type { ServiceAccountProjects } from '../service-account-projects';
 
 import type { ICredentialConnectionStatusProvider } from '@/credentials/credential-connection-status-provider.interface';
 import { BadRequestError, ForbiddenError } from '@n8n/errors';
@@ -78,6 +79,8 @@ describe('ProjectService', () => {
 	projectMutationHooks.beforeProjectDeleted.mockResolvedValue(async () => {});
 	const transactions = mock<TransactionRunner>();
 	const serviceAccountRepository = mock<ServiceAccountRepository>();
+	const agentsConfig = mock<AgentsConfig>({ serviceAccountsEnabled: false });
+	const serviceAccountProjects = mock<ServiceAccountProjects>();
 	transactions.run.mockImplementation(async (ctx, fn) => await fn(ctx));
 	const workflowFinderService = mock<WorkflowFinderService>();
 	const credentialsFinderService = mock<CredentialsFinderService>();
@@ -97,8 +100,8 @@ describe('ProjectService', () => {
 		userRepository,
 		roleRepository,
 		transactions,
-		mock<AgentsConfig>({ serviceAccountsEnabled: false }),
-		mock(), // serviceAccountProjects
+		agentsConfig,
+		serviceAccountProjects,
 		projectMutationHooks,
 		workflowFinderService,
 		credentialsFinderService,
@@ -154,6 +157,91 @@ describe('ProjectService', () => {
 				undefined,
 				ctx,
 			);
+		});
+	});
+
+	describe('getShareableProjectsAndCount', () => {
+		const admin = { id: 'admin-user', role: { scopes: [{ slug: 'project:read' }] } } as any;
+		const member = { id: 'member-user', role: { scopes: [] } } as any;
+		const options = { skip: 0, take: 10 };
+
+		beforeEach(() => {
+			projectRepository.findAllProjectsAndCount.mockResolvedValue([[], 0]);
+			projectRepository.getShareableProjectsAndCount.mockResolvedValue([[], 0]);
+			projectRelationRepository.findAllByUser.mockResolvedValue([
+				mock<ProjectRelationEntity>({ projectId: 'team-1' }),
+			]);
+			serviceAccountRepository.findNonAgentAccountIds.mockResolvedValue(['admin-made']);
+			serviceAccountRepository.findAgentAccountIds.mockResolvedValue(['agent-any']);
+			serviceAccountProjects.findAccountIdsInProjects.mockResolvedValue(['agent-in-team']);
+		});
+
+		afterEach(() => {
+			vi.unstubAllEnvs();
+			agentsConfig.serviceAccountsEnabled = false;
+		});
+
+		/** The list options that reached the repository, for an admin or for a member. */
+		const listed = () =>
+			projectRepository.findAllProjectsAndCount.mock.calls[0]?.[0] ??
+			projectRepository.getShareableProjectsAndCount.mock.calls[0]?.[1];
+
+		it('offers no service account with both switches off', async () => {
+			await projectService.getShareableProjectsAndCount(member, {
+				...options,
+				includeServiceAccounts: true,
+			});
+
+			expect(listed()).toEqual({ ...options, serviceAccountIds: [] });
+		});
+
+		it('offers the accounts that admins create, like people, without being asked', async () => {
+			vi.stubEnv('N8N_ENV_FEAT_SERVICE_ACCOUNTS', 'true');
+
+			await projectService.getShareableProjectsAndCount(member, options);
+
+			expect(listed()).toEqual({ ...options, serviceAccountIds: ['admin-made'] });
+		});
+
+		it('offers a member the agents of their own projects next to the admin-made accounts', async () => {
+			vi.stubEnv('N8N_ENV_FEAT_SERVICE_ACCOUNTS', 'true');
+			agentsConfig.serviceAccountsEnabled = true;
+
+			await projectService.getShareableProjectsAndCount(member, {
+				...options,
+				includeServiceAccounts: true,
+			});
+
+			expect(listed()).toEqual({
+				...options,
+				serviceAccountIds: ['agent-in-team', 'admin-made'],
+			});
+		});
+
+		it('offers an admin every account without loading any ID when both kinds are shareable', async () => {
+			vi.stubEnv('N8N_ENV_FEAT_SERVICE_ACCOUNTS', 'true');
+			agentsConfig.serviceAccountsEnabled = true;
+
+			await projectService.getShareableProjectsAndCount(admin, {
+				...options,
+				includeServiceAccounts: true,
+			});
+
+			expect(listed()).toEqual({ ...options, serviceAccountIds: undefined });
+			expect(serviceAccountRepository.findNonAgentAccountIds).not.toHaveBeenCalled();
+			expect(serviceAccountRepository.findAgentAccountIds).not.toHaveBeenCalled();
+		});
+
+		it('offers an admin only the agent accounts with the service accounts flag off', async () => {
+			agentsConfig.serviceAccountsEnabled = true;
+
+			await projectService.getShareableProjectsAndCount(admin, {
+				...options,
+				includeServiceAccounts: true,
+			});
+
+			expect(listed()).toEqual({ ...options, serviceAccountIds: ['agent-any'] });
+			expect(serviceAccountRepository.findNonAgentAccountIds).not.toHaveBeenCalled();
 		});
 	});
 

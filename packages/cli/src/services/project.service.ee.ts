@@ -566,15 +566,15 @@ export class ProjectService {
 		includeAgentAccounts: boolean,
 	): Promise<string[] | undefined> {
 		const nonAgentsEnabled = isServiceAccountsFeatureEnabled();
+		const agentsShareable = includeAgentAccounts && this.agentsConfig.serviceAccountsEnabled;
+		// An admin who can pick both kinds can pick every account: no ID list needed.
+		if (isAdmin && agentsShareable && nonAgentsEnabled) return undefined;
+
 		const nonAgentIds = nonAgentsEnabled
 			? await this.serviceAccountRepository.findNonAgentAccountIds()
 			: [];
-		if (!includeAgentAccounts || !this.agentsConfig.serviceAccountsEnabled) return nonAgentIds;
-
-		if (isAdmin) {
-			if (nonAgentsEnabled) return undefined;
-			return await this.serviceAccountRepository.findAgentAccountIds();
-		}
+		if (!agentsShareable) return nonAgentIds;
+		if (isAdmin) return await this.serviceAccountRepository.findAgentAccountIds();
 
 		const relations = await this.projectRelationRepository.findAllByUser(user.id);
 		const agentIds = await this.serviceAccountProjects.findAccountIdsInProjects(
