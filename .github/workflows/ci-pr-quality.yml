@@ -67,7 +67,8 @@ jobs:
       actions: write
       issues: read
     steps:
-      # The script reads nothing outside `.github/` and runs no PR code.
+      # The job runs the PR's `.github/` scripts, like this workflow file itself.
+      # It runs no package or story code.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github

@@ -19,6 +19,7 @@ export const VISUAL_INPUTS = [
 	'packages/frontend/@n8n/storybook',
 	'packages/@n8n/utils/src',
 	'packages/frontend/@n8n/composables/src',
+	'packages/frontend/@n8n/frontend-utils/src',
 	'packages/frontend/@n8n/i18n/src',
 	'packages/frontend/@n8n/stores/src',
 	'packages/frontend/@n8n/chat/src',

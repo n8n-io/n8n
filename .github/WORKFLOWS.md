@@ -501,13 +501,15 @@ The label approves the head commit when all of these are true:
 `handle-visual-approval-label` in `ci-pr-quality.yml` runs on the label events
 (`handle-visual-approval-label.mjs`). When a valid person adds the label, it
 re-runs `Visual tests`. When someone else adds it, it removes the label and
-fails with the reason. When someone removes it, it re-runs `Visual tests`. A
-new push removes the label.
+fails with the reason. When someone removes it, it re-runs `Visual tests`. On
+a same-repo PR, a new push removes the label.
 
 **Fork PRs:** on `pull_request` events, a fork PR's token is read-only. The
 handler cannot re-run the job or remove the label, so it only writes its job
 summary. A maintainer re-runs the failed `Visual tests` job from the Checks tab
-after a valid person adds the label.
+after a valid person adds the label. A push does not remove the label either.
+The check rejects a label added before the last push, so after a push, a valid
+person removes the label and adds it again.
 
 **Merge queue:** `Visual tests` does not run on `merge_group`. `Required Checks`
 counts a skipped job as a pass. The PR's own `Required Checks` already passed,

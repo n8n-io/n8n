@@ -25,11 +25,10 @@ jobs:
     runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
     timeout-minutes: 30
     # This job runs PR code, so its token only reads. `issues: read` gives the
-    # label events, and `actions: read` the stored baseline.
+    # label events, and `actions: read` the stored baseline and the push time.
     permissions:
       contents: read
       pull-requests: read
-      checks: read
       actions: read
       issues: read
     steps:

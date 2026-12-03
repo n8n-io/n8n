@@ -36,7 +36,13 @@ function fakeOctokit({ labeledBy = 'reviewer', checkRuns = [visualCheckRun()] } 
 				created_at: '2026-12-03T11:00:00Z',
 			},
 		],
-		listSuitesForRef: [{ created_at: '2026-12-03T10:00:00Z' }],
+		listWorkflowRuns: [
+			{
+				created_at: '2026-12-03T10:00:00Z',
+				head_branch: 'feature',
+				head_repository: { full_name: `${OWNER}/${REPO}` },
+			},
+		],
 		listForRef: [{ id: 3, name: 'Unit tests', status: 'completed' }, ...checkRuns],
 	};
 	return {
@@ -44,12 +50,15 @@ function fakeOctokit({ labeledBy = 'reviewer', checkRuns = [visualCheckRun()] } 
 		rest: {
 			pulls: {
 				get: async () => ({
-					data: { labels: [{ name: 'visual:approved' }], user: { login: 'author' } },
+					data: {
+						labels: [{ name: 'visual:approved' }],
+						user: { login: 'author' },
+						head: { ref: 'feature', repo: { full_name: `${OWNER}/${REPO}` } },
+					},
 				}),
 			},
 			issues: { listEvents: 'listEvents' },
 			checks: {
-				listSuitesForRef: 'listSuitesForRef',
 				listForRef: 'listForRef',
 				rerequestRun: mock.fn(async () => {}),
 			},
@@ -58,7 +67,10 @@ function fakeOctokit({ labeledBy = 'reviewer', checkRuns = [visualCheckRun()] } 
 					data: { permission: username === 'reviewer' ? 'write' : 'read' },
 				}),
 			},
-			actions: { reRunJobForWorkflowRun: mock.fn(async () => {}) },
+			actions: {
+				listWorkflowRuns: 'listWorkflowRuns',
+				reRunJobForWorkflowRun: mock.fn(async () => {}),
+			},
 		},
 	};
 }

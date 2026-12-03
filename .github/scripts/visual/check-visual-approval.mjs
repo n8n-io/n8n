@@ -15,6 +15,8 @@ import {
 } from '../github-helpers.mjs';
 
 export const APPROVAL_LABEL = 'visual:approved';
+/** Its runs on a PR branch give the time a commit was pushed there. */
+const PR_WORKFLOW = 'ci-pull-requests.yml';
 /** The `permission` field reports `maintain` as `write` and `triage` as `read`. */
 const APPROVER_PERMISSIONS = ['admin', 'write'];
 
@@ -88,19 +90,29 @@ export async function checkVisualApproval({ octokit, owner, repo, prNumber, head
 		issue_number: prNumber,
 		per_page: 100,
 	});
-	// The first check suite of a commit is created when the commit is pushed.
-	const suites = await octokit.paginate(octokit.rest.checks.listSuitesForRef, {
+	// The first CI run of this commit on this PR branch starts when the commit is
+	// pushed there. A run of the same commit on another branch does not count.
+	const runs = await octokit.paginate(octokit.rest.actions.listWorkflowRuns, {
 		owner,
 		repo,
-		ref: headSha,
+		workflow_id: PR_WORKFLOW,
+		head_sha: headSha,
+		event: 'pull_request',
 		per_page: 100,
 	});
-	const headPushedAt = suites
-		.map((suite) => suite.created_at)
-		.filter(Boolean)
+	const headPushedAt = runs
+		.filter(
+			(run) =>
+				run.head_branch === pr.head.ref &&
+				run.head_repository?.full_name === pr.head.repo?.full_name,
+		)
+		.map((run) => run.created_at)
 		.sort()[0];
-	if (!headPushedAt)
-		throw new Error(`Cannot find when ${headSha} was pushed: it has no check suite.`);
+	if (!headPushedAt) {
+		throw new Error(
+			`Cannot find when ${headSha} was pushed to ${pr.head.ref}: it has no ${PR_WORKFLOW} run.`,
+		);
+	}
 
 	return await evaluateVisualApproval({
 		labels: pr.labels.map((label) => label.name),

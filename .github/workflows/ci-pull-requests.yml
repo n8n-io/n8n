@@ -256,13 +256,14 @@ jobs:
               docs/generated/**
               .tbls.sqlite.yml
               .tbls.postgres.yml
-            # The first nine paths are VISUAL_INPUTS in
+            # The first ten paths are VISUAL_INPUTS in
             # .github/scripts/visual/visual-inputs-hash.mjs. Keep them equal.
             visual:
               packages/frontend/@n8n/design-system/**
               packages/frontend/@n8n/storybook/**
               packages/@n8n/utils/src/**
               packages/frontend/@n8n/composables/src/**
+              packages/frontend/@n8n/frontend-utils/src/**
               packages/frontend/@n8n/i18n/src/**
               packages/frontend/@n8n/stores/src/**
               packages/frontend/@n8n/chat/src/**
@@ -701,7 +702,6 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-      checks: read
       actions: read
       issues: read
     uses: ./.github/workflows/test-visual-reusable.yml
