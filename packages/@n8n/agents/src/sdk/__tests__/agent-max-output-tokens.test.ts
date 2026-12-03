@@ -2,6 +2,12 @@ import { OutputLimitReachedError } from '../../runtime/model/output-limit-reache
 import { Agent } from '../agent';
 
 describe('Agent output token limit', () => {
+	it.each([0, -1, 1.5, Number.NaN])('rejects a limit of %s', (limit) => {
+		expect(() => new Agent('limited').maxOutputTokens(limit)).toThrow(
+			'maxOutputTokens must be a positive integer',
+		);
+	});
+
 	it('sends the limit in the request and reports it when the model reaches it', async () => {
 		const requests: Array<Record<string, unknown>> = [];
 		const modelFetch = vi.fn(async (url: string, init: { body: string }) => {

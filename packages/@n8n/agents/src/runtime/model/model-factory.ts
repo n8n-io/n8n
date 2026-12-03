@@ -366,10 +366,11 @@ export function usesOfficialAnthropicApi(model: ModelConfig): boolean {
 }
 
 /**
- * Whether the Anthropic SDK applies its own output limit of 4096 tokens to a
- * model. It does so for an id that it does not know, for example a gateway
- * alias, unless the runtime has a default for the model. The SDK knows a model
- * by `claude-` in its id, and matches the case.
+ * Whether a model on the `anthropic` provider has a name that is not a Claude
+ * model id, for example a gateway alias, and no default limit in the runtime.
+ * The Anthropic SDK gives such a name an output limit of 4096 tokens. It reads
+ * a name with `claude-` in it (case-sensitive) as a Claude model, and uses the
+ * limit of that model family.
  */
 export function usesAnthropicSdkOutputLimit(model: ModelConfig): boolean {
 	const modelId = getModelIdString(model);

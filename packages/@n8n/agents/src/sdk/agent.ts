@@ -673,6 +673,9 @@ export class Agent implements BuiltAgent, AgentBuilder {
 	 * model, so it does not inherit the limit.
 	 */
 	maxOutputTokens(limit: number): this {
+		if (!Number.isInteger(limit) || limit < 1) {
+			throw new Error('maxOutputTokens must be a positive integer');
+		}
 		this.maxOutputTokensLimit = limit;
 		return this;
 	}
