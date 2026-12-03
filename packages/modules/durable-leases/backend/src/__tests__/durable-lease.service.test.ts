@@ -2,12 +2,18 @@ import { mockInstance } from '@n8n/backend-test-utils';
 import { Logger } from '@n8n/backend-common';
 import { LeasesConfig } from '@n8n/config';
 import type { NewLeaseSession } from '@n8n/db';
-import { LeaseKindRepository, LeaseSessionRepository } from '@n8n/db';
+import {
+	LeaseKindRepository,
+	LeaseRepository,
+	LeaseSessionRepository,
+	TransactionRunner,
+} from '@n8n/db';
 import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 import type { LeaseKind } from '@n8n/leases';
 import { UnknownLeaseKindError } from '@n8n/leases';
 import { InstanceSettings } from 'n8n-core';
+import { mock } from 'vitest-mock-extended';
 
 import type { LeaseTransaction } from '../durable-lease.service';
 import { DurableLeaseService } from '../durable-lease.service';
@@ -21,6 +27,7 @@ describe('DurableLeaseService', () => {
 		claimPollMs: 2000,
 		claimPollJitterRatio: 0.2,
 		claimBatch: 25,
+		heldLeaseCheckTimeoutMs: 4000,
 		backoffBaseSeconds: 5,
 		backoffMaxSeconds: 300,
 	};
@@ -33,6 +40,7 @@ describe('DurableLeaseService', () => {
 	});
 
 	let sessions: ReturnType<typeof mockInstance<LeaseSessionRepository>>;
+	let leases: ReturnType<typeof mockInstance<LeaseRepository>>;
 
 	const build = (timings: Partial<typeof validTimings> = {}) => {
 		mockInstance(LeasesConfig, { ...validTimings, ...timings });
@@ -49,6 +57,10 @@ describe('DurableLeaseService', () => {
 		mockInstance(InstanceSettings, { hostId: 'host-1' });
 		const kinds = mockInstance(LeaseKindRepository);
 		kinds.insertIfMissing.mockResolvedValue();
+		leases = mockInstance(LeaseRepository);
+		leases.hasClaimableWithoutLocking.mockResolvedValue(false);
+		leases.fetchHeldKeysAndTokens.mockResolvedValue([]);
+		Container.set(TransactionRunner, mock<TransactionRunner>());
 		sessions = mockInstance(LeaseSessionRepository);
 		sessions.insertSession.mockResolvedValue();
 		sessions.renewLive.mockResolvedValue(true);
@@ -126,6 +138,16 @@ describe('DurableLeaseService', () => {
 			'N8N_LEASES_CLAIM_POLL_MS',
 		],
 		[
+			'a held lease check timeout above the shortest renewal wait',
+			{ heldLeaseCheckTimeoutMs: 4501 },
+			'N8N_LEASES_HELD_CHECK_TIMEOUT_MS',
+		],
+		[
+			'a held lease check timeout of 0',
+			{ heldLeaseCheckTimeoutMs: 0 },
+			'N8N_LEASES_HELD_CHECK_TIMEOUT_MS',
+		],
+		[
 			'a backoff base above the backoff maximum',
 			{ backoffBaseSeconds: 301, backoffMaxSeconds: 300 },
 			'N8N_LEASES_BACKOFF_BASE_SECONDS',
@@ -142,10 +164,29 @@ describe('DurableLeaseService', () => {
 			{ claimPollMs: 5000, claimPollJitterRatio: 0, renewJitterRatio: 0 },
 		],
 		[
+			'a held lease check timeout equal to the shortest renewal wait',
+			{ heldLeaseCheckTimeoutMs: 4500 },
+		],
+		[
 			'a backoff base equal to the backoff maximum',
 			{ backoffBaseSeconds: 300, backoffMaxSeconds: 300 },
 		],
 	])('builds with %s', (_name, timings) => {
 		expect(() => build(timings)).not.toThrow();
+	});
+
+	it('claims with the injected lease repository for the session of a registered kind', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		const service = build();
+
+		await service.registerKind(kindNamed('kind-a'));
+		await vi.advanceTimersByTimeAsync(validTimings.claimPollMs * 1.2);
+		await service.stop();
+
+		const [inserted] = insertedSessions();
+		expect(leases.hasClaimableWithoutLocking).toHaveBeenCalledWith(
+			expect.objectContaining({ leaseKind: 'kind-a', claimingSessionId: inserted.id }),
+			{},
+		);
 	});
 });

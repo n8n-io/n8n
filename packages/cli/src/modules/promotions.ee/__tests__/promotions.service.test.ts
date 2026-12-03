@@ -41,6 +41,7 @@ import type { PackageImportConfig } from '@/modules/n8n-packages/n8n-packages.co
 import type { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
 import {
 	ExportDependencyPolicy,
+	CredentialExportPolicy,
 	ExportVersionPolicy,
 } from '@/modules/n8n-packages/n8n-packages.types';
 import { packageManifestSchema } from '@/modules/n8n-packages/spec/manifest.schema';
@@ -920,6 +921,7 @@ describe('PromotionsService', () => {
 					includeArchived: true,
 					dependencyPolicy: ExportDependencyPolicy.ReferenceOnly,
 					versionPolicy: ExportVersionPolicy.Latest,
+					credentialExportPolicy: CredentialExportPolicy.ExpressionsAndSettings,
 					omitCredentialsOutsideExportedProjects: true,
 				},
 				{ targetDir: stagingFolder },

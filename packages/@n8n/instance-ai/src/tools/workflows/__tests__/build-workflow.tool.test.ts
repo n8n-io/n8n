@@ -707,6 +707,7 @@ describe('createBuildWorkflowTool', () => {
 				type: 'workflow',
 				id: 'wf-1',
 				name: 'Reported workflow',
+				change: 'created',
 			});
 		});
 
@@ -4204,6 +4205,28 @@ describe('createBuildWorkflowTool', () => {
 			expect.anything(),
 			expect.objectContaining({ gatewayRejectionsByNode }),
 		);
+	});
+
+	it('passes the managed-OAuth auth switches of the last build to the next build', async () => {
+		const { context, filePath } = makeContext({ source: 'workflow source' });
+		const priorSwitches = { Notion: {} };
+		await saveWorkflowSourceFileBinding(context, { filePath, managedAuthSwitches: priorSwitches });
+		const managedAuthSwitches = { Notion: { authentication: 'apiKey' } };
+		vi.mocked(resolveCredentials).mockResolvedValueOnce({
+			mockedNodeNames: [],
+			mockedCredentialTypes: [],
+			mockedCredentialsByNode: {},
+			heldForNewCredentialTypes: [],
+			resolvedCredentialsByNode: {},
+			managedAuthSwitches,
+		});
+
+		await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), { filePath });
+
+		expect(vi.mocked(resolveCredentials).mock.lastCall?.[7]).toEqual(priorSwitches);
+		await expect(getWorkflowSourceFileBinding(context, filePath)).resolves.toMatchObject({
+			managedAuthSwitches,
+		});
 	});
 
 	it('skips supplemental diagnostics on a sandbox failure', async () => {

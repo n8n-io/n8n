@@ -1,12 +1,20 @@
 import type { Logger } from '@n8n/backend-common';
 import type { LeasesConfig } from '@n8n/config';
-import type { LeaseKindRepository, LeaseSessionRepository, NewLeaseSession } from '@n8n/db';
+import type {
+	LeaseKindRepository,
+	LeaseRepository,
+	LeaseSessionRepository,
+	NewLeaseSession,
+	TransactionRunner,
+} from '@n8n/db';
 import { UnexpectedError } from '@n8n/errors';
 import { InvalidLeaseKindOptionsError } from '@n8n/leases';
 import type { LeaseKindOptions } from '@n8n/leases';
 import { mock } from 'vitest-mock-extended';
 
 import { DatabaseLeaseProvider } from '../database-lease-provider';
+import { LeaseClaimer } from '../lease-claimer';
+import { LeaseSessionManager } from '../lease-session-manager';
 import type { SessionClock } from '../lease-session-manager';
 
 describe('DatabaseLeaseProvider', () => {
@@ -16,12 +24,19 @@ describe('DatabaseLeaseProvider', () => {
 		renewSeconds: 5,
 		renewJitterRatio: 0.1,
 		marginSeconds: 5,
+		claimPollMs: 2000,
+		claimPollJitterRatio: 0.2,
+		claimBatch: 25,
+		heldLeaseCheckTimeoutMs: 4000,
+		backoffBaseSeconds: 5,
+		backoffMaxSeconds: 300,
 	});
 	const options: LeaseKindOptions = { startTimeoutSeconds: 60, maxFailedStarts: 5 };
 	const hold = async () => {};
 
 	let kinds: ReturnType<typeof mock<LeaseKindRepository>>;
 	let sessions: ReturnType<typeof mock<LeaseSessionRepository>>;
+	let leases: ReturnType<typeof mock<LeaseRepository>>;
 	let provider: DatabaseLeaseProvider;
 
 	const insertedSessions = () =>
@@ -36,10 +51,15 @@ describe('DatabaseLeaseProvider', () => {
 		sessions.insertSession.mockResolvedValue();
 		sessions.renewLive.mockResolvedValue(true);
 		sessions.deleteSession.mockResolvedValue();
+		leases = mock<LeaseRepository>();
+		leases.hasClaimableWithoutLocking.mockResolvedValue(false);
+		leases.fetchHeldKeysAndTokens.mockResolvedValue([]);
 		provider = new DatabaseLeaseProvider({
 			config,
 			kinds,
 			sessions,
+			leases,
+			txRunner: mock<TransactionRunner>(),
 			hostId: 'host-1',
 			bootId: 'boot-1',
 			clock,
@@ -183,5 +203,58 @@ describe('DatabaseLeaseProvider', () => {
 			leaseDurationSeconds: 20,
 		});
 		expect(second.id).not.toBe(first.id);
+	});
+
+	it('lets the claimer poll for the first session of the kind', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+
+		await provider.registerHolder('test-kind', options, hold);
+		await vi.advanceTimersByTimeAsync(2000 * 1.2);
+
+		const [inserted] = insertedSessions();
+		expect(leases.hasClaimableWithoutLocking).toHaveBeenCalledWith(
+			expect.objectContaining({ leaseKind: 'test-kind', claimingSessionId: inserted.id }),
+			{},
+		);
+	});
+
+	it('stops the claimer and keeps no claimer for a kind whose first session fails to insert', async () => {
+		const stopClaimer = vi.spyOn(LeaseClaimer.prototype, 'stop');
+		sessions.insertSession.mockRejectedValueOnce(new Error('database unavailable'));
+
+		await expect(provider.registerHolder('test-kind', options, hold)).rejects.toThrow(
+			'database unavailable',
+		);
+		await vi.advanceTimersByTimeAsync(10_000);
+		await provider.stop();
+
+		expect(stopClaimer).toHaveBeenCalledTimes(1);
+		expect(leases.hasClaimableWithoutLocking).not.toHaveBeenCalled();
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it('waits for every claimer to stop before it stops the session managers', async () => {
+		const claimerStops: Array<() => void> = [];
+		const stopClaimer = vi
+			.spyOn(LeaseClaimer.prototype, 'stop')
+			.mockImplementation(
+				async () => await new Promise<void>((resolve) => claimerStops.push(resolve)),
+			);
+		const stopManager = vi.spyOn(LeaseSessionManager.prototype, 'stop');
+		await provider.registerHolder('kind-a', options, hold);
+		await provider.registerHolder('kind-b', options, hold);
+
+		const stopping = provider.stop();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(stopClaimer).toHaveBeenCalledTimes(2);
+		expect(stopManager).not.toHaveBeenCalled();
+
+		claimerStops[0]();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(stopManager).not.toHaveBeenCalled();
+
+		claimerStops[1]();
+		await stopping;
+		expect(stopManager).toHaveBeenCalledTimes(2);
 	});
 });

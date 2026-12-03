@@ -52,7 +52,6 @@ import { manifestEntrySchema } from '@/modules/n8n-packages/spec/manifest.schema
 import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 import {
 	ExportDependencyPolicy,
-	ExportVersionPolicy,
 	type ImportResult,
 	type ImportSelection,
 } from '@/modules/n8n-packages/n8n-packages.types';
@@ -82,7 +81,11 @@ import { PromotionCredentialSelectionService } from './promotion-credential-sele
 import { PromotePreviewService } from './promote-preview.service';
 import { previewEnvironment, previewSource } from './promotion-preview';
 import { GitCommitPackageReader } from './git-commit-package-reader';
-import { exportInstancePackage, instancePromotionExportRequest } from './instance-package';
+import {
+	exportInstancePackage,
+	instancePromotionExportRequest,
+	PROMOTION_EXPORT_DEFAULTS,
+} from './instance-package';
 import { PromotionCheckoutCleanupService } from './promotion-checkout-cleanup.service';
 import {
 	PromotionEnvironmentLockService,
@@ -602,14 +605,10 @@ export class PromotionsService {
 					projectWorkflowIds: selection.workflowIds,
 					projectFolderIds: selection.folderIds,
 					projectCredentialIds: selection.credentialIds,
-					includeAgents: false,
-					includeVariableValues: true,
-					includeTags: true,
-					includeArchived: true,
+					...PROMOTION_EXPORT_DEFAULTS,
 					// A sub-workflow nobody selected stays a reference. Failing here would
 					// block a promote whose sub-workflow the branch already holds.
 					dependencyPolicy: ExportDependencyPolicy.ReferenceOnly,
-					versionPolicy: ExportVersionPolicy.Latest,
 					// A Promote does not add a credential of another project to the branch.
 					omitCredentialsOutsideExportedProjects: true,
 				},
