@@ -1,4 +1,5 @@
 import {
+	AGENTS_APPROVALS_FLAG,
 	AGENT_SANDBOX_FILES_FLAG,
 	CUSTOM_MCP_SERVERS_FLAG,
 	INSTANCE_AI_CLOUD_BROWSER_FLAG,
@@ -286,6 +287,7 @@ describe('PostHog', () => {
 						SELF_HEALING_FLAG,
 						WORKFLOWS_IN_SKILLS_FLAG,
 						CUSTOM_MCP_SERVERS_FLAG,
+						AGENTS_APPROVALS_FLAG,
 					],
 				});
 			},
@@ -373,6 +375,7 @@ describe('PostHog', () => {
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
 					[CUSTOM_MCP_SERVERS_FLAG]: false,
+					[AGENTS_APPROVALS_FLAG]: false,
 				},
 				featureFlagPayloads: payloads,
 			};
@@ -403,6 +406,7 @@ describe('PostHog', () => {
 				[SELF_HEALING_FLAG]: true,
 				[WORKFLOWS_IN_SKILLS_FLAG]: 'variant',
 				[CUSTOM_MCP_SERVERS_FLAG]: false,
+				[AGENTS_APPROVALS_FLAG]: false,
 			});
 		});
 
@@ -424,6 +428,7 @@ describe('PostHog', () => {
 				[SELF_HEALING_FLAG]: false,
 				[WORKFLOWS_IN_SKILLS_FLAG]: false,
 				[CUSTOM_MCP_SERVERS_FLAG]: false,
+				[AGENTS_APPROVALS_FLAG]: false,
 			});
 			expect(second).toEqual({
 				...flags,
@@ -433,6 +438,7 @@ describe('PostHog', () => {
 				[SELF_HEALING_FLAG]: false,
 				[WORKFLOWS_IN_SKILLS_FLAG]: false,
 				[CUSTOM_MCP_SERVERS_FLAG]: false,
+				[AGENTS_APPROVALS_FLAG]: false,
 			});
 			expect(PostHog.prototype.evaluateFlags).toHaveBeenCalledTimes(2);
 		});
@@ -570,6 +576,7 @@ describe('PostHog', () => {
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
 					[CUSTOM_MCP_SERVERS_FLAG]: false,
+					[AGENTS_APPROVALS_FLAG]: false,
 					'some-other-flag': true,
 					'multivariate-flag': 'variant',
 					'boolean-flag': true,
@@ -594,6 +601,7 @@ describe('PostHog', () => {
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
 					[CUSTOM_MCP_SERVERS_FLAG]: false,
+					[AGENTS_APPROVALS_FLAG]: false,
 					'contested-flag': 'variant',
 				});
 			});
@@ -634,6 +642,7 @@ describe('PostHog', () => {
 						[SELF_HEALING_FLAG]: false,
 						[WORKFLOWS_IN_SKILLS_FLAG]: false,
 						[CUSTOM_MCP_SERVERS_FLAG]: false,
+						[AGENTS_APPROVALS_FLAG]: false,
 						'value-only-flag': 'variant',
 						'payload-flag': 'variant',
 						'untouched-flag': true,
@@ -665,6 +674,7 @@ describe('PostHog', () => {
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
 					[CUSTOM_MCP_SERVERS_FLAG]: false,
+					[AGENTS_APPROVALS_FLAG]: false,
 					'live-flag': false,
 				});
 			});
@@ -701,6 +711,7 @@ describe('PostHog', () => {
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
 					[CUSTOM_MCP_SERVERS_FLAG]: false,
+					[AGENTS_APPROVALS_FLAG]: false,
 					'some-other-flag': true,
 				});
 			});
@@ -721,6 +732,7 @@ describe('PostHog', () => {
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
 					[CUSTOM_MCP_SERVERS_FLAG]: false,
+					[AGENTS_APPROVALS_FLAG]: false,
 					'084_eval_collections': true,
 				});
 			});
@@ -753,6 +765,7 @@ describe('PostHog', () => {
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
 					[CUSTOM_MCP_SERVERS_FLAG]: false,
+					[AGENTS_APPROVALS_FLAG]: false,
 					'101_agent_evals': true,
 				});
 			});
@@ -776,6 +789,7 @@ describe('PostHog', () => {
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
 					[CUSTOM_MCP_SERVERS_FLAG]: false,
+					[AGENTS_APPROVALS_FLAG]: false,
 					'084_eval_collections': true,
 					'088_config_evaluations': 'variant',
 					'101_agent_evals': true,

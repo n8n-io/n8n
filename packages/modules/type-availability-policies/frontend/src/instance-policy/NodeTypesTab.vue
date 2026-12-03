@@ -6,6 +6,7 @@ import { useInstancePolicy } from './useInstancePolicy';
 import { useInstanceTypeAccess } from './useInstanceTypeAccess';
 import { useAppliedTheme } from '../composables/useAppliedTheme';
 import { catalogNodeIcon, catalogNodeOf } from '../policy-access/communityNode';
+import { useBulkSelection } from '../policy-access/useBulkSelection';
 import TypeAccessTable, { type TypeAccessTableRow } from '../policy-access/TypeAccessTable.vue';
 import { useTypeDecorations } from '../policy-access/useTypeDecorations';
 
@@ -14,8 +15,8 @@ const emit = defineEmits<{ open: [name: string] }>();
 const i18n = useI18n();
 const instancePolicy = useInstancePolicy();
 const theme = useAppliedTheme();
-const { types, loading, changeAccess, selection, bulkBusy, bulkChange } =
-	useInstanceTypeAccess('node');
+const { types, loading, changeAccess, changeAccessMany } = useInstanceTypeAccess('node');
+const { selection, bulkBusy, bulkChange } = useBulkSelection(changeAccessMany);
 const { ready, decorationOf, load: loadDecorations } = useTypeDecorations('node');
 
 // Changes only with a new read of the access, not with each change of access.

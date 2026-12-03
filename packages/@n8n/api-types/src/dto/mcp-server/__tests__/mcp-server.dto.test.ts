@@ -3,6 +3,7 @@ import {
 	MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH,
 } from '../../../schemas/mcp-server.schema';
 import { AddMcpServerAgentToolDto } from '../add-mcp-server-agent-tool.dto';
+import { AddMcpServerNodeToolDto } from '../add-mcp-server-node-tool.dto';
 import { AddMcpServerToolsDto } from '../add-mcp-server-tools.dto';
 import { BlockMcpServerUserDto } from '../block-mcp-server-user.dto';
 import { CreateMcpServerDto } from '../create-mcp-server.dto';
@@ -34,9 +35,16 @@ describe('MCP server DTOs', () => {
 		expect(CreateMcpServerDto.safeParse({ name: 'Sales tools', slug }).success).toBe(false);
 	});
 
-	it('does not accept a slug in an update, because a slug never changes', () => {
+	it('accepts a valid slug and expectedSlug in an update and rejects invalid ones', () => {
 		expect(UpdateMcpServerDto.safeParse({ name: 'New name' }).success).toBe(true);
-		expect(UpdateMcpServerDto.safeParse({ slug: 'new-slug' }).success).toBe(false);
+		expect(UpdateMcpServerDto.safeParse({ slug: 'new-slug' }).success).toBe(true);
+		expect(
+			UpdateMcpServerDto.safeParse({ slug: 'new-slug', expectedSlug: 'old-slug' }).success,
+		).toBe(true);
+		expect(UpdateMcpServerDto.safeParse({ slug: 'New Slug' }).success).toBe(false);
+		expect(
+			UpdateMcpServerDto.safeParse({ slug: 'new-slug', expectedSlug: 'Old Slug' }).success,
+		).toBe(false);
 	});
 
 	it.each(['get_pipeline_summary', 'tool2', 'a'.repeat(64)])(
@@ -315,6 +323,30 @@ describe('MCP server DTOs', () => {
 		expect(
 			DraftMcpServerWorkflowToolDto.safeParse({ workflowId: 'wf-1', field: 'inputDescription' })
 				.success,
+		).toBe(false);
+	});
+
+	it('takes a node with its credentials, also a Gateway credits slot, and nothing else', () => {
+		const node = {
+			name: ' Post to team ',
+			nodeType: 'n8n-nodes-base.slackTool',
+			nodeTypeVersion: 2.3,
+			credentials: {
+				slackApi: { id: 'cred-1', name: 'Slack' },
+				openAiApi: { id: null, name: '', __aiGatewayManaged: true },
+			},
+		};
+		expect(AddMcpServerNodeToolDto.parse({ node })).toEqual({
+			node: { ...node, name: 'Post to team', nodeParameters: {} },
+		});
+		expect(AddMcpServerNodeToolDto.safeParse({ node: { ...node, name: ' ' } }).success).toBe(false);
+		expect(AddMcpServerNodeToolDto.safeParse({ node: { ...node, position: [0, 0] } }).success).toBe(
+			false,
+		);
+		expect(
+			AddMcpServerNodeToolDto.safeParse({
+				node: { ...node, credentials: { slackApi: { id: null, name: 'Slack' } } },
+			}).success,
 		).toBe(false);
 	});
 

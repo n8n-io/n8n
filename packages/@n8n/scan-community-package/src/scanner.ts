@@ -28,7 +28,8 @@ type Attestation = {
 	readonly bundle?: { readonly dsseEnvelope?: { readonly payload?: string } };
 };
 
-type SourceRepo = {
+/** The GitHub repository and commit that the npm provenance attestation says a package was built from. */
+export type SourceRepo = {
 	readonly owner: string;
 	readonly repo: string;
 	readonly gitCommit: string;
@@ -92,6 +93,8 @@ export type PackageScan = AnalysisResult & {
 	readonly version: string | null;
 	/** Checks that did not run, so a pass does not cover them. */
 	readonly skippedChecks?: readonly Check[];
+	/** The attested source that was linted. Only set once the scan has fetched it. */
+	readonly source?: SourceRepo;
 };
 
 /**
@@ -107,6 +110,7 @@ export type JsonReport = {
 	readonly findings: readonly Finding[];
 	readonly warnings: readonly Finding[];
 	readonly skippedChecks: readonly Check[];
+	readonly source: SourceRepo | null;
 };
 
 export const errorMessage = (error: unknown) =>
@@ -143,6 +147,7 @@ export const toJsonReport = (scan: PackageScan): JsonReport => ({
 	findings: scan.findings ?? [],
 	warnings: scan.warnings ?? [],
 	skippedChecks: scan.skippedChecks ?? [],
+	source: scan.source ?? null,
 });
 
 /**
@@ -689,6 +694,7 @@ export const analyzePackageByName = async (
 	packageName: string,
 	version: string | null,
 ): Promise<PackageScan> => {
+	let sourceInfo: SourceRepo | null = null;
 	try {
 		const { data: packageMetadata } = await axios.get<PackageMetadata>(
 			`${registry}/${packageName}`,
@@ -724,7 +730,6 @@ export const analyzePackageByName = async (
 		// spot.
 		stdout.write(`Fetching source for "${label}"...`);
 		let sourceDir: string | null = null;
-		let sourceInfo: SourceRepo | null = null;
 		let sourceError: unknown = null;
 		try {
 			sourceInfo = await fetchSourceInfo(packageName, exactVersion);
@@ -795,6 +800,7 @@ export const analyzePackageByName = async (
 			packageName,
 			version: exactVersion,
 			...analysisResult,
+			source: sourceInfo,
 		};
 	} catch (error: unknown) {
 		console.error(`Failed to analyze "${formatPackageSpec(packageName, version)}":`, error);
@@ -804,6 +810,7 @@ export const analyzePackageByName = async (
 			passed: false,
 			message: `Analysis failed: ${errorMessage(error)}`,
 			incomplete: true,
+			...(sourceInfo ? { source: sourceInfo } : {}),
 		};
 	}
 };

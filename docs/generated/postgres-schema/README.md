@@ -130,13 +130,15 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.mcp_server](public.mcp_server.md) | 9 |  | BASE TABLE |
 | [public.mcp_server_block](public.mcp_server_block.md) | 4 |  | BASE TABLE |
 | [public.mcp_server_connection](public.mcp_server_connection.md) | 6 |  | BASE TABLE |
+| [public.mcp_server_reserved_slug](public.mcp_server_reserved_slug.md) | 3 |  | BASE TABLE |
 | [public.mcp_server_tool](public.mcp_server_tool.md) | 11 |  | BASE TABLE |
 | [public.migration_finding](public.migration_finding.md) | 10 |  | BASE TABLE |
 | [public.migration_finding_sync](public.migration_finding_sync.md) | 3 |  | BASE TABLE |
 | [public.migration_workflow_owner](public.migration_workflow_owner.md) | 7 |  | BASE TABLE |
-| [public.oauth_access_tokens](public.oauth_access_tokens.md) | 3 |  | BASE TABLE |
+| [public.oauth_access_tokens](public.oauth_access_tokens.md) | 4 |  | BASE TABLE |
 | [public.oauth_authorization_codes](public.oauth_authorization_codes.md) | 13 |  | BASE TABLE |
-| [public.oauth_clients](public.oauth_clients.md) | 10 |  | BASE TABLE |
+| [public.oauth_client_credential](public.oauth_client_credential.md) | 12 |  | BASE TABLE |
+| [public.oauth_clients](public.oauth_clients.md) | 11 |  | BASE TABLE |
 | [public.oauth_refresh_tokens](public.oauth_refresh_tokens.md) | 8 |  | BASE TABLE |
 | [public.oauth_user_consents](public.oauth_user_consents.md) | 5 |  | BASE TABLE |
 | [public.poller_state](public.poller_state.md) | 7 |  | BASE TABLE |
@@ -165,6 +167,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.self_healing_configuration_workflow](public.self_healing_configuration_workflow.md) | 3 |  | BASE TABLE |
 | [public.self_healing_investigation](public.self_healing_investigation.md) | 13 |  | BASE TABLE |
 | [public.self_healing_result](public.self_healing_result.md) | 14 |  | BASE TABLE |
+| [public.service_account_client_credential](public.service_account_client_credential.md) | 7 |  | BASE TABLE |
 | [public.service_account_details](public.service_account_details.md) | 4 |  | BASE TABLE |
 | [public.settings](public.settings.md) | 3 |  | BASE TABLE |
 | [public.shared_credentials](public.shared_credentials.md) | 5 |  | BASE TABLE |
@@ -424,6 +427,7 @@ erDiagram
 "public.mcp_server_connection" }o--|| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE CASCADE"
 "public.mcp_server_connection" }o--|| "public.oauth_clients" : "FOREIGN KEY (#quot;oauthClientId#quot;) REFERENCES oauth_clients(id) ON DELETE CASCADE"
 "public.mcp_server_connection" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;serverId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
+"public.mcp_server_reserved_slug" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;serverId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
 "public.mcp_server_tool" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;serverId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
 "public.migration_finding" }o--|| "public.workflow_entity" : "FOREIGN KEY (#quot;workflowId#quot;) REFERENCES workflow_entity(id) ON DELETE CASCADE"
 "public.migration_workflow_owner" }o--o| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
@@ -433,6 +437,10 @@ erDiagram
 "public.oauth_access_tokens" }o--|| "public.oauth_clients" : "FOREIGN KEY (#quot;clientId#quot;) REFERENCES oauth_clients(id) ON DELETE CASCADE"
 "public.oauth_authorization_codes" }o--|| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE CASCADE"
 "public.oauth_authorization_codes" }o--|| "public.oauth_clients" : "FOREIGN KEY (#quot;clientId#quot;) REFERENCES oauth_clients(id) ON DELETE CASCADE"
+"public.oauth_client_credential" }o--o| "public.user" : "FOREIGN KEY (#quot;createdById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
+"public.oauth_client_credential" }o--o| "public.user" : "FOREIGN KEY (#quot;revokedById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
+"public.oauth_client_credential" }o--|| "public.oauth_clients" : "FOREIGN KEY (#quot;clientId#quot;) REFERENCES oauth_clients(id) ON DELETE CASCADE"
+"public.oauth_clients" }o--o| "public.service_account_details" : "FOREIGN KEY (#quot;serviceAccountId#quot;) REFERENCES service_account_details(#quot;userId#quot;) ON DELETE CASCADE"
 "public.oauth_refresh_tokens" }o--|| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE CASCADE"
 "public.oauth_refresh_tokens" }o--|| "public.oauth_clients" : "FOREIGN KEY (#quot;clientId#quot;) REFERENCES oauth_clients(id) ON DELETE CASCADE"
 "public.oauth_user_consents" }o--|| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE CASCADE"
@@ -479,6 +487,8 @@ erDiagram
 "public.self_healing_result" }o--|| "public.workflow_entity" : "FOREIGN KEY (#quot;workflowId#quot;) REFERENCES workflow_entity(id) ON DELETE CASCADE"
 "public.self_healing_result" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 "public.self_healing_result" }o--|| "public.self_healing_configuration" : "FOREIGN KEY (#quot;configurationId#quot;) REFERENCES self_healing_configuration(id) ON DELETE CASCADE"
+"public.service_account_client_credential" }o--|| "public.trusted_source" : "FOREIGN KEY (#quot;trustedSourceId#quot;) REFERENCES trusted_source(id) ON DELETE CASCADE"
+"public.service_account_client_credential" }o--|| "public.service_account_details" : "FOREIGN KEY (#quot;serviceAccountId#quot;) REFERENCES service_account_details(#quot;userId#quot;) ON DELETE CASCADE"
 "public.service_account_details" |o--|| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE CASCADE"
 "public.shared_credentials" }o--|| "public.credentials_entity" : "FOREIGN KEY (#quot;credentialsId#quot;) REFERENCES credentials_entity(id) ON DELETE CASCADE"
 "public.shared_credentials" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
@@ -1817,6 +1827,11 @@ erDiagram
   uuid serverId FK
   uuid userId FK
 }
+"public.mcp_server_reserved_slug" {
+  timestamp_3__with_time_zone reservedAt
+  uuid serverId FK
+  varchar_128_ slug
+}
 "public.mcp_server_tool" {
   timestamp_3__with_time_zone createdAt
   text description
@@ -1858,6 +1873,7 @@ erDiagram
 }
 "public.oauth_access_tokens" {
   varchar clientId FK
+  varchar resource
   varchar token
   uuid userId FK
 }
@@ -1876,6 +1892,20 @@ erDiagram
   boolean used
   uuid userId FK
 }
+"public.oauth_client_credential" {
+  varchar clientId FK
+  timestamp_3__with_time_zone createdAt
+  uuid createdById FK
+  timestamp_3__with_time_zone expiresAt
+  uuid id
+  timestamp_3__with_time_zone lastUsedAt
+  varchar_128_ name
+  timestamp_3__with_time_zone revokedAt
+  uuid revokedById FK
+  varchar_32_ type
+  timestamp_3__with_time_zone updatedAt
+  text verifier
+}
 "public.oauth_clients" {
   varchar_255_ clientSecret
   bigint clientSecretExpiresAt
@@ -1885,6 +1915,7 @@ erDiagram
   boolean isFirstParty
   varchar_255_ name
   json redirectUris
+  uuid serviceAccountId FK
   varchar_255_ tokenEndpointAuthMethod
   timestamp_3__with_time_zone updatedAt
 }
@@ -2154,6 +2185,15 @@ erDiagram
   timestamp_3__with_time_zone updatedAt
   json usage
   varchar_36_ workflowId FK
+}
+"public.service_account_client_credential" {
+  varchar clientId
+  timestamp_3__with_time_zone createdAt
+  text secret
+  uuid serviceAccountId FK
+  varchar_36_ trustedSourceId FK
+  varchar_32_ type
+  timestamp_3__with_time_zone updatedAt
 }
 "public.service_account_details" {
   timestamp_3__with_time_zone createdAt

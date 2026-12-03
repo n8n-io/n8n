@@ -19,6 +19,7 @@ import {
 	AgentToolPort,
 	McpServersConfig,
 	OAuthClientNamePort,
+	RefreshTokenPort,
 	WorkflowToolPort,
 	type WorkflowToolRunResult,
 } from '@n8n/backend-module-mcp-servers';
@@ -27,6 +28,7 @@ import {
 	createMcpServer,
 	createMcpServerBlock,
 	createMcpServerTool,
+	findMcpServer,
 	findMcpServerConnection,
 	findMcpServerConnections,
 	softDeleteMcpServer,
@@ -47,6 +49,7 @@ import { TrustedSourceDiscoveryService } from '@/modules/inbound-auth-core/trust
 import { WorkflowRunner } from '@/workflow-runner';
 import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
 import { McpProtectedResource } from '@/modules/mcp/mcp-protected-resource';
+import { AccessToken } from '@/modules/oauth-server/database/entities/oauth-access-token.entity';
 import { OAuthClient } from '@/modules/oauth-server/database/entities/oauth-client.entity';
 import { RefreshToken } from '@/modules/oauth-server/database/entities/oauth-refresh-token.entity';
 import { OAuthTokenService } from '@/modules/oauth-server/oauth-token.service';
@@ -1427,4 +1430,212 @@ describe('Custom MCP server runtime with other workflow triggers', () => {
 
 		await client.close();
 	});
+});
+
+describe('Custom MCP server URL change', () => {
+	it('answers 404 on the old URL, refuses the old token on the new URL, revokes refresh tokens, and keeps blocks', async () => {
+		const oldSlug = serverSlug;
+		const newSlug = `renamed-${uuidv7().slice(-8)}`;
+		const oldToken = await tokenFor(member, resourceUrl(oldSlug));
+		await post(oldSlug, oldToken).expect(200);
+		// Block the viewer before the URL change.
+		await testServer
+			.authAgentFor(member)
+			.post(`/projects/${project.id}/mcp-servers/${serverId}/blocks`)
+			.send({ userId: viewer.id })
+			.expect(200);
+
+		const ds = Container.get(DataSource);
+		expect(await ds.getRepository(RefreshToken).countBy({ resource: resourceUrl(oldSlug) })).toBe(
+			1,
+		);
+		expect(await findMcpServerConnections(serverId)).toHaveLength(1);
+
+		await testServer
+			.authAgentFor(member)
+			.patch(`/projects/${project.id}/mcp-servers/${serverId}`)
+			.send({ slug: newSlug })
+			.expect(200);
+
+		// Old URL answers 404 on runtime and discovery endpoints.
+		expect((await post(oldSlug, oldToken)).statusCode).toBe(404);
+		await testServer.restlessAgent.get(`/mcp-servers/${oldSlug}`).expect(404);
+		await testServer.restlessAgent
+			.get(`/.well-known/oauth-protected-resource/mcp-servers/${oldSlug}`)
+			.expect(404);
+
+		// Access token for the old URL is refused on the new URL.
+		expect((await post(newSlug, oldToken)).statusCode).toBe(401);
+
+		// Refresh tokens, access tokens, and connection rows for the old URL are gone.
+		expect(await ds.getRepository(RefreshToken).countBy({ resource: resourceUrl(oldSlug) })).toBe(
+			0,
+		);
+		expect(await ds.getRepository(AccessToken).countBy({ resource: resourceUrl(oldSlug) })).toBe(0);
+		expect(await findMcpServerConnections(serverId)).toHaveLength(0);
+
+		// A fresh token for the new URL works for an unblocked member.
+		const newToken = await tokenFor(member, resourceUrl(newSlug));
+		const client = await connect(newToken, newSlug);
+		await expect(client.listTools()).resolves.toBeDefined();
+		await client.close();
+
+		// A blocked person stays blocked on the new URL.
+		const viewerNewToken = await tokenFor(viewer, resourceUrl(newSlug));
+		expect((await post(newSlug, viewerNewToken)).statusCode).toBe(403);
+	});
+
+	it('does not revive an old access token when a server takes back an earlier URL', async () => {
+		const originalSlug = serverSlug;
+		const temporarySlug = `renamed-${uuidv7().slice(-8)}`;
+		const otherSlug = `other-${uuidv7().slice(-8)}`;
+		await createServer(otherSlug, '');
+
+		const oldToken = await tokenFor(member, resourceUrl(originalSlug));
+		const otherToken = await tokenFor(member, resourceUrl(otherSlug));
+		await post(originalSlug, oldToken).expect(200);
+		await post(otherSlug, otherToken).expect(200);
+
+		// Move away from the original URL, then immediately take it back.
+		await testServer
+			.authAgentFor(member)
+			.patch(`/projects/${project.id}/mcp-servers/${serverId}`)
+			.send({ slug: temporarySlug, expectedSlug: originalSlug })
+			.expect(200);
+		await testServer
+			.authAgentFor(member)
+			.patch(`/projects/${project.id}/mcp-servers/${serverId}`)
+			.send({ slug: originalSlug, expectedSlug: temporarySlug })
+			.expect(200);
+
+		// The pre-change access token stays revoked even though the URL and server ID match again.
+		const refused = await post(originalSlug, oldToken);
+		expect(refused.statusCode).toBe(401);
+		expect(refused.headers['www-authenticate']).toMatch(
+			/error="invalid_token", error_description="revoked"/,
+		);
+
+		// Another server's access token is unaffected.
+		await post(otherSlug, otherToken).expect(200);
+
+		// A fresh token minted after the take-back works immediately.
+		const freshToken = await tokenFor(member, resourceUrl(originalSlug));
+		await post(originalSlug, freshToken).expect(200);
+	});
+
+	it('does not recreate a connection row when an already-admitted request records use after a URL change', async () => {
+		const oldSlug = serverSlug;
+		const newSlug = `renamed-${uuidv7().slice(-8)}`;
+		const oldToken = await tokenFor(member, resourceUrl(oldSlug));
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
+
+		let lookupStarted!: () => void;
+		const waitingForLookup = new Promise<void>((resolve) => (lookupStarted = resolve));
+		let finishLookup!: (name: string) => void;
+		vi.spyOn(Container.get(OAuthClientNamePort), 'getName').mockImplementation(async () => {
+			lookupStarted();
+			return await new Promise<string>((resolve) => (finishLookup = resolve));
+		});
+
+		// Calling `.then()` starts the supertest request immediately so it runs concurrently.
+		const inFlight = post(oldSlug, oldToken).then((response) => response);
+		await waitingForLookup;
+
+		await testServer
+			.authAgentFor(member)
+			.patch(`/projects/${project.id}/mcp-servers/${serverId}`)
+			.send({ slug: newSlug })
+			.expect(200);
+
+		finishLookup('Claude Code');
+		expect((await inFlight).statusCode).toBe(200);
+
+		expect(await findMcpServerConnections(serverId)).toEqual([]);
+		expect(emit).not.toHaveBeenCalledWith('mcp-server-connected', expect.anything());
+	});
+
+	it.each([
+		['old URL', 1],
+		['new URL', 2],
+	] as const)(
+		'rolls back the URL change when revoking %s tokens fails, and succeeds cleanly on retry',
+		async (_label, failingCall) => {
+			const oldSlug = serverSlug;
+			const newSlug = `renamed-${uuidv7().slice(-8)}`;
+			await tokenFor(member, resourceUrl(oldSlug));
+			await tokenFor(member, resourceUrl(newSlug));
+			const ds = Container.get(DataSource);
+			const emit = vi.spyOn(Container.get(EventService), 'emit');
+			const refreshTokens = Container.get(RefreshTokenPort);
+			const realDelete = refreshTokens.deleteForResource.bind(refreshTokens);
+			let calls = 0;
+			const spy = vi
+				.spyOn(refreshTokens, 'deleteForResource')
+				.mockImplementation(async (resource, ctx) => {
+					calls += 1;
+					if (calls === failingCall) {
+						throw new Error('transient token store failure');
+					}
+					return await realDelete(resource, ctx);
+				});
+
+			await testServer
+				.authAgentFor(member)
+				.patch(`/projects/${project.id}/mcp-servers/${serverId}`)
+				.send({ slug: newSlug })
+				.expect(500);
+
+			// Both the slug update and token revocations rolled back; no event went out.
+			expect((await findMcpServer(serverId))?.slug).toBe(oldSlug);
+			expect(await ds.getRepository(RefreshToken).countBy({ resource: resourceUrl(oldSlug) })).toBe(
+				1,
+			);
+			expect(await ds.getRepository(RefreshToken).countBy({ resource: resourceUrl(newSlug) })).toBe(
+				1,
+			);
+			expect(await ds.getRepository(AccessToken).countBy({ resource: resourceUrl(oldSlug) })).toBe(
+				1,
+			);
+			expect(await ds.getRepository(AccessToken).countBy({ resource: resourceUrl(newSlug) })).toBe(
+				1,
+			);
+			expect(emit).not.toHaveBeenCalledWith('mcp-server-url-changed', expect.anything());
+
+			spy.mockRestore();
+
+			// Retrying the URL change commits atomically and revokes both old and new URL tokens.
+			await testServer
+				.authAgentFor(member)
+				.patch(`/projects/${project.id}/mcp-servers/${serverId}`)
+				.send({ slug: newSlug })
+				.expect(200);
+			expect((await findMcpServer(serverId))?.slug).toBe(newSlug);
+			expect(await ds.getRepository(RefreshToken).countBy({ resource: resourceUrl(oldSlug) })).toBe(
+				0,
+			);
+			expect(await ds.getRepository(RefreshToken).countBy({ resource: resourceUrl(newSlug) })).toBe(
+				0,
+			);
+			expect(await ds.getRepository(AccessToken).countBy({ resource: resourceUrl(oldSlug) })).toBe(
+				0,
+			);
+			expect(await ds.getRepository(AccessToken).countBy({ resource: resourceUrl(newSlug) })).toBe(
+				0,
+			);
+
+			// A later name-only update passing the current slug keeps live tokens on the current URL.
+			await tokenFor(member, resourceUrl(newSlug));
+			await testServer
+				.authAgentFor(member)
+				.patch(`/projects/${project.id}/mcp-servers/${serverId}`)
+				.send({ name: 'Renamed Again', slug: newSlug })
+				.expect(200);
+			expect(await ds.getRepository(RefreshToken).countBy({ resource: resourceUrl(newSlug) })).toBe(
+				1,
+			);
+			expect(await ds.getRepository(AccessToken).countBy({ resource: resourceUrl(newSlug) })).toBe(
+				1,
+			);
+		},
+	);
 });

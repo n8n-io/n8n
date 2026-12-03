@@ -4,6 +4,7 @@ import {
 	MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH,
 	mcpServerSchema,
 	type McpServerAgentToolCandidate,
+	type McpServerNodeTool,
 	type McpServerToolBrokenReason,
 	type McpServerToolCandidate,
 	type McpServerToolDetailResponse,
@@ -31,12 +32,14 @@ import {
 } from '../database/repositories/mcp-server-tool.repository';
 import { McpServerRepository } from '../database/repositories/mcp-server.repository';
 import { McpServerAgentToolTakenError } from '../errors/mcp-server-agent-tool-taken.error';
+import { McpServerNodeToolTextFixedError } from '../errors/mcp-server-node-tool-text-fixed.error';
 import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
 import { McpServerToolDraftUnavailableError } from '../errors/mcp-server-tool-draft-unavailable.error';
 import { McpServerToolNameTakenError } from '../errors/mcp-server-tool-name-taken.error';
 import { McpServerToolNotFoundError } from '../errors/mcp-server-tool-not-found.error';
 import { McpServerWorkflowToolTakenError } from '../errors/mcp-server-workflow-tool-taken.error';
 import { AgentToolPort, type AgentToolRefusal } from '../ports/agent-tool.port';
+import { NodeToolPort } from '../ports/node-tool.port';
 import { TextDraftPort, type TextDraftResult } from '../ports/text-draft.port';
 import {
 	WorkflowToolPort,
@@ -60,6 +63,7 @@ import {
 	type ToolDraft,
 	type ToolDraftRequest,
 } from '../utils/mcp-server-tool-draft';
+import { readNodeTool } from '../utils/mcp-server-node-tool';
 import { toToolName, uniqueToolName } from '../utils/mcp-server-tool-name';
 
 /** A page of tool candidates, for a caller that cannot take every workflow of the project. */
@@ -136,6 +140,7 @@ function toToolResponse(
 	tool: McpServerTool,
 	brokenReason: McpServerToolBrokenReason | null,
 ): McpServerToolResponse {
+	const node = tool.kind === 'node' ? readNodeTool(tool.toolData) : null;
 	return {
 		id: tool.id,
 		serverId: tool.serverId,
@@ -146,6 +151,7 @@ function toToolResponse(
 		draftSource: tool.draftSource,
 		position: tool.position,
 		brokenReason,
+		...(node && { nodeName: node.name, nodeType: node.nodeType }),
 		createdAt: tool.createdAt.toISOString(),
 		updatedAt: tool.updatedAt.toISOString(),
 	};
@@ -199,6 +205,7 @@ export class McpServerToolsService {
 		private readonly events: EventService,
 		private readonly logger: Logger,
 		private readonly agents: AgentToolPort,
+		private readonly nodes: NodeToolPort,
 	) {}
 
 	/** Whether the n8n Assistant can write tool drafts for the user. */
@@ -270,6 +277,14 @@ export class McpServerToolsService {
 					outputs: null,
 				};
 			}
+			case 'node':
+				return {
+					...toToolResponse(tool, await this.brokenReason(projectId, tool)),
+					sourceName: null,
+					inputs: [],
+					outputs: null,
+					node: readNodeTool(tool.toolData),
+				};
 		}
 		return {
 			...toToolResponse(tool, null),
@@ -525,6 +540,69 @@ export class McpServerToolsService {
 		return toToolResponse(saved, described.reason ?? null);
 	}
 
+	async addNodeTool(
+		user: User,
+		projectId: string,
+		serverId: string,
+		node: McpServerNodeTool,
+		actor: McpServerActor,
+	): Promise<McpServerToolResponse> {
+		const server = await this.findServer(projectId, serverId);
+		const description = await this.checkNode(user, projectId, node);
+		const saved = await this.tools.addNodeTool(server.id, {
+			toolName: await this.nodeToolName(server.id, node.name),
+			description,
+			node,
+		});
+		this.events.emit('mcp-server-tool-added', {
+			...actor,
+			serverId: server.id,
+			toolKind: saved.kind,
+		});
+		return toToolResponse(saved, null);
+	}
+
+	async updateNodeTool(
+		user: User,
+		projectId: string,
+		serverId: string,
+		toolId: string,
+		node: McpServerNodeTool,
+	): Promise<McpServerToolResponse> {
+		const tool = await this.findTool(projectId, serverId, toolId);
+		if (tool.kind !== 'node') throw new BadRequestError('Only a node tool has a node.');
+		const description = await this.checkNode(user, projectId, node);
+		const toolName =
+			readNodeTool(tool.toolData)?.name === node.name
+				? tool.toolName
+				: await this.nodeToolName(tool.serverId, node.name, tool.id);
+		const updated = await this.tools.updateInServer(tool.serverId, tool.id, {
+			toolName,
+			description,
+			toolData: { node },
+		});
+		if (!updated) throw new McpServerToolNotFoundError();
+		return toToolResponse(updated, null);
+	}
+
+	private async nodeToolName(
+		serverId: string,
+		nodeName: string,
+		exceptToolId?: string,
+	): Promise<string> {
+		const others = await this.tools.listByServer(serverId);
+		const taken = new Set(
+			others.filter((other) => other.id !== exceptToolId).map((other) => other.toolName),
+		);
+		return uniqueToolName(toToolName(nodeName), taken);
+	}
+
+	private async checkNode(user: User, projectId: string, node: McpServerNodeTool): Promise<string> {
+		const check = await this.nodes.check(user, projectId, node);
+		if (!check.ok) throw new BadRequestError(check.message);
+		return check.description.slice(0, MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH);
+	}
+
 	/**
 	 * `draftSource` says who wrote the new text, so the analysis of AI drafts sees it: `edited`
 	 * for the builder in the UI, `ai` for the n8n Assistant after the approval of the builder.
@@ -538,6 +616,9 @@ export class McpServerToolsService {
 		draftSource: Extract<McpServerToolDraftSource, 'ai' | 'edited'> = 'edited',
 	): Promise<McpServerToolResponse> {
 		const tool = await this.findTool(projectId, serverId, toolId);
+		if (tool.kind === 'node') {
+			throw new McpServerNodeToolTextFixedError();
+		}
 		const { inputs, ...textChanges } = changes;
 		const textChanged = textChanges.toolName !== undefined || textChanges.description !== undefined;
 		const toolData =
@@ -610,6 +691,9 @@ export class McpServerToolsService {
 		options?: { persist?: boolean; inputName?: string },
 	): Promise<McpServerToolDraftResponse> {
 		const tool = await this.findTool(projectId, serverId, toolId);
+		if (tool.kind === 'node') {
+			throw new McpServerNodeToolTextFixedError();
+		}
 		if (tool.kind === 'agent') await this.assertCanAddAgents(user, projectId);
 		const track = (status: McpServerToolDraftStatus) =>
 			this.events.emit('mcp-server-tool-drafted', {
@@ -1027,6 +1111,10 @@ export class McpServerToolsService {
 		projectId: string,
 		tool: McpServerTool,
 	): Promise<McpServerToolBrokenReason | null> {
+		if (tool.kind === 'node') {
+			const node = readNodeTool(tool.toolData);
+			return node ? await this.nodes.unavailableReason(projectId, node) : 'node_unavailable';
+		}
 		if (!tool.targetId) return null;
 		switch (tool.kind) {
 			case 'workflow':

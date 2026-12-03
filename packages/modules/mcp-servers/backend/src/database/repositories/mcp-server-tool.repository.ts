@@ -1,4 +1,5 @@
 import type {
+	McpServerNodeTool,
 	McpServerToolDraftSource,
 	McpServerToolInputSettings,
 	McpServerToolKind,
@@ -38,8 +39,14 @@ export type NewAgentTool = {
 	draftSource?: McpServerToolDraftSource;
 };
 
+export type NewNodeTool = {
+	toolName: string;
+	description: string;
+	node: McpServerNodeTool;
+};
+
 type NewToolRow = {
-	targetId: string;
+	targetId: string | null;
 	toolName: string;
 	description: string;
 	draftSource?: McpServerToolDraftSource;
@@ -58,7 +65,7 @@ export type McpServerToolChanges = Partial<
 	Pick<McpServerTool, 'toolName' | 'description'> & {
 		draftSource: McpServerToolDraftSource;
 		/** The settings of the trigger inputs of a workflow tool, by input name. */
-		toolData: { inputs: Record<string, McpServerToolInputSettings> };
+		toolData: { inputs: Record<string, McpServerToolInputSettings> } | { node: McpServerNodeTool };
 	}
 >;
 
@@ -138,6 +145,20 @@ export class McpServerToolRepository {
 			serverId,
 			'agent',
 			[{ targetId: agentId, ...tool }],
+			ctx,
+		);
+		return saved;
+	}
+
+	async addNodeTool(
+		serverId: string,
+		{ node, ...tool }: NewNodeTool,
+		ctx: OperationContext = {},
+	): Promise<McpServerTool> {
+		const [saved] = await this.appendTools(
+			serverId,
+			'node',
+			[{ targetId: null, ...tool, toolData: { node } }],
 			ctx,
 		);
 		return saved;

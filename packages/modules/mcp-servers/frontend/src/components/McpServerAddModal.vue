@@ -29,6 +29,9 @@ const props = withDefaults(
 		connectLabel?: (item: SlotToolConnectionItem) => string;
 		connectAriaLabel?: (item: SlotToolConnectionItem) => string;
 		connectedLabel?: (item: SlotToolConnectionItem) => string;
+		editableTitle?: boolean;
+		trapFocus?: boolean;
+		stableHeight?: boolean;
 	}>(),
 	{
 		searchPlaceholder: undefined,
@@ -44,6 +47,9 @@ const props = withDefaults(
 		connectLabel: undefined,
 		connectAriaLabel: undefined,
 		connectedLabel: undefined,
+		editableTitle: false,
+		trapFocus: true,
+		stableHeight: true,
 	},
 );
 
@@ -53,6 +59,7 @@ const emit = defineEmits<{
 	select: [item: SlotToolConnectionItem];
 	create: [category: SlotToolCategoryKey];
 	back: [];
+	'update:title': [title: string];
 }>();
 
 const AgentModalMultiStep = computed(() => componentRegistry.get('agent-modal-multi-step'));
@@ -106,11 +113,18 @@ function onActivate(item: SlotToolConnectionItem) {
 		:show-back="showBack"
 		:show-footer="showFooter"
 		:busy="busy"
-		stable-height
+		:editable-title="editableTitle"
+		:trap-focus="trapFocus"
+		:disable-outside-pointer-events="trapFocus"
+		:stable-height="stableHeight"
 		data-test-id="mcp-add-modal"
 		@update:open="open = $event"
+		@update:title="emit('update:title', $event)"
 		@back="emit('back')"
 	>
+		<template v-if="$slots.titlePrefix" #titlePrefix>
+			<slot name="titlePrefix" />
+		</template>
 		<template v-if="$slots.headerActions" #headerActions>
 			<slot name="headerActions" />
 		</template>

@@ -412,6 +412,9 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		const model: { attachments?: ProviderAttachmentCapabilities } = {};
 		environment.context.storedFiles = {
 			read: async (fileId) => await turn.readFile(fileId),
+			// Workflow runs take conversation files and return their files, as the workflow tools of project agents do.
+			readBinary: async (fileId) => await turn.readFileBinary(fileId),
+			storeWorkflowFile: async (binary, source) => await turn.storeWorkflowFile(binary, source),
 			// The files list of the chat has the same flag.
 			...(sandboxFiles ? { list: async () => await sandboxFiles.listFiles() } : {}),
 			// The same check as the file store, which loads only these types for the model.

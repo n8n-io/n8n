@@ -46,5 +46,16 @@ export function usePendingTypeAccess(
 		}
 	}
 
-	return { pending, start, settle };
+	/**
+	 * A save that still runs can fail, so its access does not count as the current access. A change
+	 * to the shown access still saves while this is `true`.
+	 */
+	function isUnsaved(typeName: string): boolean {
+		const change = pending.get(typeName);
+		return change !== undefined && change.savedVersion === undefined;
+	}
+
+	return { pending, start, settle, isUnsaved };
 }
+
+export type PendingTypeAccess = ReturnType<typeof usePendingTypeAccess>;

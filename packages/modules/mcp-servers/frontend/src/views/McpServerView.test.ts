@@ -20,6 +20,7 @@ const api = vi.hoisted(() => ({
 	updateMcpServer: vi.fn(),
 	deleteMcpServer: vi.fn(),
 	listMcpServerConnections: vi.fn(),
+	checkMcpServerSlug: vi.fn(),
 }));
 vi.mock('../mcp-servers.api', () => api);
 
@@ -147,6 +148,7 @@ describe('McpServerView', () => {
 		}));
 		api.deleteMcpServer.mockResolvedValue(undefined);
 		api.listMcpServerConnections.mockResolvedValue({ connections: [], blocks: [] });
+		api.checkMcpServerSlug.mockResolvedValue({ available: true, reason: null });
 	});
 
 	afterEach(() => {
@@ -619,6 +621,497 @@ describe('McpServerView', () => {
 			expect(await screen.findByTestId('rename-mcp-server-dialog')).toBeInTheDocument();
 		});
 
+		it('changes the URL from the rename dialog, updates the page URL, and reloads connections', async () => {
+			await renderPage();
+
+			await openMenuItem('Rename');
+			await screen.findByTestId('rename-mcp-server-dialog');
+			expect(screen.queryByTestId('rename-mcp-server-slug')).not.toBeInTheDocument();
+
+			await userEvent.click(screen.getByTestId('rename-mcp-server-change-url'));
+			const slugInput = await screen.findByTestId('rename-mcp-server-slug');
+			expect(slugInput).toHaveValue('sales-tools');
+			expect(screen.queryByTestId('rename-mcp-server-connections-warning')).not.toBeInTheDocument();
+
+			await userEvent.clear(slugInput);
+			await userEvent.type(slugInput, 'Revenue Tools!');
+			expect(slugInput).toHaveValue('revenue-tools-');
+			expect(screen.getByTestId('rename-mcp-server-url')).toHaveTextContent(
+				'/mcp-servers/revenue-tools',
+			);
+			await waitFor(() =>
+				expect(api.checkMcpServerSlug).toHaveBeenLastCalledWith(
+					expect.anything(),
+					'project-1',
+					'revenue-tools',
+					server.id,
+				),
+			);
+			await waitFor(() => expect(screen.getByTestId('rename-mcp-server-submit')).toBeEnabled());
+
+			await userEvent.click(screen.getByTestId('rename-mcp-server-submit'));
+
+			expect(api.updateMcpServer).toHaveBeenCalledWith(expect.anything(), 'project-1', server.id, {
+				slug: 'revenue-tools',
+				expectedSlug: 'sales-tools',
+			});
+			await waitFor(() =>
+				expect(screen.getByTestId('mcp-server-url')).toHaveTextContent(
+					'/mcp-servers/revenue-tools',
+				),
+			);
+			// Mount load + dialog open refresh + post-change reload.
+			expect(api.listMcpServerConnections).toHaveBeenCalledTimes(3);
+		});
+
+		it('does not let an earlier slow refresh overwrite a newly saved URL', async () => {
+			provideAssistant();
+			capabilityRegistry.provide(capabilities.projectPermissions, {
+				scopesFor: () => BUILDER,
+				isReadOnly: () => false,
+			});
+			const Host = defineComponent({
+				components: { McpServerView },
+				template: `<div>
+					<McpServerView
+						ref="view"
+						artifact-mode
+						artifact-project-id="project-1"
+						artifact-server-id="${server.id}"
+					/>
+					<button data-test-id="trigger-refresh" type="button" @click="$refs.view.refresh()" />
+				</div>`,
+			});
+			const renderHost = createComponentRenderer(Host, {
+				global: { stubs: { McpServerContentsTab: McpServerContentsTabStub } },
+			});
+			renderHost();
+			await screen.findByTestId('mcp-server-name');
+
+			let resolveSlowLoad!: (value: McpServerDetailResponse) => void;
+			api.getMcpServer.mockImplementationOnce(
+				async () =>
+					await new Promise<McpServerDetailResponse>((resolve) => {
+						resolveSlowLoad = resolve;
+					}),
+			);
+			await userEvent.click(screen.getByTestId('trigger-refresh'));
+
+			await openMenuItem('Rename');
+			await userEvent.click(await screen.findByTestId('rename-mcp-server-change-url'));
+			const slugInput = await screen.findByTestId('rename-mcp-server-slug');
+			await userEvent.clear(slugInput);
+			await userEvent.type(slugInput, 'revenue-tools');
+			await waitFor(() => expect(screen.getByTestId('rename-mcp-server-submit')).toBeEnabled());
+			await userEvent.click(screen.getByTestId('rename-mcp-server-submit'));
+
+			await waitFor(() =>
+				expect(screen.getByTestId('mcp-server-url')).toHaveTextContent(
+					'/mcp-servers/revenue-tools',
+				),
+			);
+
+			// The GET started before the save resolves later with the old slug.
+			resolveSlowLoad({ ...server, slug: 'sales-tools' });
+			// Wait for refresh() to finish its post-load connections call and flush Vue updates.
+			await waitFor(() => expect(api.listMcpServerConnections).toHaveBeenCalledTimes(4));
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(screen.getByTestId('mcp-server-url')).toHaveTextContent('/mcp-servers/revenue-tools');
+		});
+
+		it('keeps the dialog-open slug as a consistent baseline if the page reloads while open', async () => {
+			provideAssistant();
+			capabilityRegistry.provide(capabilities.projectPermissions, {
+				scopesFor: () => BUILDER,
+				isReadOnly: () => false,
+			});
+			const Host = defineComponent({
+				components: { McpServerView },
+				template: `<div>
+					<McpServerView
+						ref="view"
+						artifact-mode
+						artifact-project-id="project-1"
+						artifact-server-id="${server.id}"
+					/>
+					<button data-test-id="trigger-refresh" type="button" @click="$refs.view.refresh()" />
+				</div>`,
+			});
+			const renderHost = createComponentRenderer(Host, {
+				global: { stubs: { McpServerContentsTab: McpServerContentsTabStub } },
+			});
+			renderHost();
+			await screen.findByTestId('mcp-server-name');
+
+			await openMenuItem('Rename');
+			await userEvent.click(await screen.findByTestId('rename-mcp-server-change-url'));
+			const nameInput = screen.getByTestId('rename-mcp-server-name');
+
+			// The page reloads in the background with a newer slug while the dialog is open.
+			api.getMcpServer.mockResolvedValueOnce({ ...server, slug: 'marketing-tools' });
+			await fireEvent.click(screen.getByTestId('trigger-refresh'));
+			await waitFor(() =>
+				expect(screen.getByTestId('mcp-server-url')).toHaveTextContent(
+					'/mcp-servers/marketing-tools',
+				),
+			);
+
+			// Keeping the slug untouched and renaming only the name must not submit a URL change.
+			const slugInput = screen.getByTestId('rename-mcp-server-slug');
+			await userEvent.clear(nameInput);
+			await userEvent.type(nameInput, 'Revenue tools');
+			await userEvent.clear(slugInput);
+			await userEvent.type(slugInput, 'sales-tools');
+			await userEvent.click(screen.getByTestId('rename-mcp-server-submit'));
+
+			expect(api.updateMcpServer).toHaveBeenCalledWith(expect.anything(), 'project-1', server.id, {
+				name: 'Revenue tools',
+			});
+		});
+
+		it('validates a newly typed unavailable slug on immediate submit before debounce fires', async () => {
+			api.checkMcpServerSlug.mockResolvedValue({ available: false, reason: 'taken' });
+			await renderPage();
+
+			await openMenuItem('Rename');
+			await userEvent.click(await screen.findByTestId('rename-mcp-server-change-url'));
+			const slugInput = await screen.findByTestId('rename-mcp-server-slug');
+			await userEvent.clear(slugInput);
+			await userEvent.type(slugInput, 'taken-slug');
+			await userEvent.click(screen.getByTestId('rename-mcp-server-submit'));
+
+			expect(await screen.findByTestId('rename-mcp-server-slug-error')).toHaveTextContent(
+				'This URL is already taken.',
+			);
+			expect(api.updateMcpServer).not.toHaveBeenCalled();
+			expect(slugInput).toHaveFocus();
+		});
+
+		it('validates an empty name on submit and focuses the name field', async () => {
+			await renderPage();
+
+			await openMenuItem('Rename');
+			const nameInput = await screen.findByTestId('rename-mcp-server-name');
+			await userEvent.clear(nameInput);
+
+			const submit = screen.getByTestId('rename-mcp-server-submit');
+			expect(submit).toBeEnabled();
+			await userEvent.click(submit);
+
+			const errorText = await screen.findByTestId('rename-mcp-server-name-error');
+			expect(errorText).toHaveTextContent('Enter a name for the MCP server.');
+			expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+			expect(nameInput).toHaveAttribute('aria-describedby', errorText.id);
+			expect(nameInput).toHaveFocus();
+			expect(api.updateMcpServer).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			['taken', 'This URL is already taken.'],
+			['reserved', 'A server used this URL before. It stays reserved, so pick another one.'],
+		] as const)('blocks saving a URL that is %s in the rename dialog', async (reason, message) => {
+			api.checkMcpServerSlug.mockResolvedValue({ available: false, reason });
+			await renderPage();
+
+			await openMenuItem('Rename');
+			await userEvent.click(await screen.findByTestId('rename-mcp-server-change-url'));
+			const slugInput = await screen.findByTestId('rename-mcp-server-slug');
+			await userEvent.clear(slugInput);
+			await userEvent.type(slugInput, 'old-tools');
+
+			await waitFor(() =>
+				expect(screen.getByTestId('rename-mcp-server-slug-error')).toHaveTextContent(message),
+			);
+			const errorText = screen.getByTestId('rename-mcp-server-slug-error');
+			expect(slugInput).toHaveAttribute('aria-invalid', 'true');
+			expect(slugInput).toHaveAttribute('aria-describedby', errorText.id);
+			const submit = screen.getByTestId('rename-mcp-server-submit');
+			expect(submit).toBeEnabled();
+
+			await userEvent.click(submit);
+
+			expect(api.updateMcpServer).not.toHaveBeenCalled();
+			expect(slugInput).toHaveFocus();
+		});
+
+		it('shows the empty-URL error when the URL field has no Latin letter or digit', async () => {
+			await renderPage();
+
+			await openMenuItem('Rename');
+			await userEvent.click(await screen.findByTestId('rename-mcp-server-change-url'));
+			const slugInput = await screen.findByTestId('rename-mcp-server-slug');
+			await userEvent.clear(slugInput);
+
+			expect(screen.getByTestId('rename-mcp-server-slug-error')).toHaveTextContent(
+				'The URL needs at least one Latin letter or digit.',
+			);
+			const submit = screen.getByTestId('rename-mcp-server-submit');
+			expect(submit).toBeEnabled();
+
+			await userEvent.click(submit);
+
+			expect(api.updateMcpServer).not.toHaveBeenCalled();
+			expect(slugInput).toHaveFocus();
+		});
+
+		it.each([
+			[
+				1,
+				[
+					{ userId: 'user-1', oauthClientId: 'cursor', clientName: 'Cursor' },
+					{ userId: 'user-1', oauthClientId: 'claude-code', clientName: 'Claude Code' },
+					{ userId: 'user-3', oauthClientId: 'cursor', clientName: 'Cursor' },
+				],
+				'1 person is connected. Their AI clients stop working. They must add the new URL and sign in again.',
+			],
+			[
+				2,
+				[
+					{ userId: 'user-1', oauthClientId: 'cursor', clientName: 'Cursor' },
+					{ userId: 'user-1', oauthClientId: 'claude-code', clientName: 'Claude Code' },
+					{ userId: 'user-2', oauthClientId: 'cursor', clientName: 'Cursor' },
+					{ userId: 'user-3', oauthClientId: 'cursor', clientName: 'Cursor' },
+				],
+				'2 people are connected. Their AI clients stop working. Each person must add the new URL and sign in again.',
+			],
+		] as const)(
+			'shows the active-connections warning for %i unblocked person(s) only when the slug changes',
+			async (_count, activeConnections, expectedWarning) => {
+				const usedAt = '2026-11-24T10:00:00.000Z';
+				const base = {
+					firstName: 'Tom',
+					lastName: 'Becker',
+					email: 'tom@acme.com',
+					firstUsedAt: usedAt,
+					lastUsedAt: usedAt,
+				};
+				api.listMcpServerConnections.mockResolvedValue({
+					connections: activeConnections.map((connection) => ({ ...base, ...connection })),
+					// user-3 is blocked and excluded from the active count.
+					blocks: [{ ...base, userId: 'user-3', blockedById: null, blockedAt: usedAt }],
+				});
+				await renderPage();
+
+				await openMenuItem('Rename');
+				await userEvent.click(await screen.findByTestId('rename-mcp-server-change-url'));
+				const slugInput = await screen.findByTestId('rename-mcp-server-slug');
+
+				// URL editing is enabled, but the slug still matches the current one: no warning.
+				expect(
+					screen.queryByTestId('rename-mcp-server-connections-warning'),
+				).not.toBeInTheDocument();
+
+				// Editing the slug away from the current one shows the warning.
+				await userEvent.clear(slugInput);
+				await userEvent.type(slugInput, 'revenue-tools');
+				expect(
+					await screen.findByTestId('rename-mcp-server-connections-warning'),
+				).toHaveTextContent(expectedWarning);
+
+				// Restoring the original slug hides the warning even when the name changed.
+				await userEvent.clear(slugInput);
+				await userEvent.type(slugInput, 'sales-tools');
+				const nameInput = screen.getByTestId('rename-mcp-server-name');
+				await userEvent.clear(nameInput);
+				await userEvent.type(nameInput, 'Revenue tools');
+				expect(
+					screen.queryByTestId('rename-mcp-server-connections-warning'),
+				).not.toBeInTheDocument();
+				expect(screen.getByTestId('rename-mcp-server-submit')).toBeEnabled();
+			},
+		);
+
+		it('waits for pending connection loads before allowing a URL change', async () => {
+			let resolveConnections!: (value: { connections: []; blocks: [] }) => void;
+			api.listMcpServerConnections.mockImplementation(
+				async () =>
+					await new Promise<{ connections: []; blocks: [] }>((resolve) => {
+						resolveConnections = resolve;
+					}),
+			);
+			await renderPage();
+
+			await openMenuItem('Rename');
+			await userEvent.click(await screen.findByTestId('rename-mcp-server-change-url'));
+			const slugInput = await screen.findByTestId('rename-mcp-server-slug');
+			await userEvent.clear(slugInput);
+			await userEvent.type(slugInput, 'revenue-tools');
+			await waitFor(() =>
+				expect(api.checkMcpServerSlug).toHaveBeenLastCalledWith(
+					expect.anything(),
+					'project-1',
+					'revenue-tools',
+					server.id,
+				),
+			);
+
+			expect(screen.getByTestId('rename-mcp-server-connections-loading')).toHaveTextContent(
+				'Checking active connections...',
+			);
+			const submit = screen.getByTestId('rename-mcp-server-submit');
+			expect(submit).toBeEnabled();
+
+			await userEvent.click(submit);
+
+			expect(api.updateMcpServer).not.toHaveBeenCalled();
+			expect(screen.getByTestId('rename-mcp-server-connections-loading-error')).toHaveTextContent(
+				'Active connections are still loading. Wait a moment and save again.',
+			);
+			expect(slugInput).toHaveFocus();
+
+			resolveConnections({ connections: [], blocks: [] });
+			await waitFor(() =>
+				expect(
+					screen.queryByTestId('rename-mcp-server-connections-loading-error'),
+				).not.toBeInTheDocument(),
+			);
+
+			await userEvent.click(submit);
+			expect(api.updateMcpServer).toHaveBeenCalledWith(expect.anything(), 'project-1', server.id, {
+				slug: 'revenue-tools',
+				expectedSlug: 'sales-tools',
+			});
+		});
+
+		it('requires explicit confirmation for a URL change when connections fail to load', async () => {
+			api.listMcpServerConnections.mockRejectedValue(
+				new ResponseError('Server error', { httpStatusCode: 500 }),
+			);
+			await renderPage();
+
+			await openMenuItem('Rename');
+			await userEvent.click(await screen.findByTestId('rename-mcp-server-change-url'));
+			const slugInput = await screen.findByTestId('rename-mcp-server-slug');
+			await userEvent.clear(slugInput);
+			await userEvent.type(slugInput, 'revenue-tools');
+			await waitFor(() =>
+				expect(api.checkMcpServerSlug).toHaveBeenLastCalledWith(
+					expect.anything(),
+					'project-1',
+					'revenue-tools',
+					server.id,
+				),
+			);
+
+			expect(
+				await screen.findByTestId('rename-mcp-server-connections-unknown-warning'),
+			).toHaveTextContent(
+				'Could not load active connections. Any connected AI clients stop working. Each person must add the new URL and sign in again.',
+			);
+			const submit = screen.getByTestId('rename-mcp-server-submit');
+			expect(submit).toBeEnabled();
+
+			await userEvent.click(submit);
+
+			expect(api.updateMcpServer).not.toHaveBeenCalled();
+			const confirmCheckbox = screen.getByTestId('rename-mcp-server-confirm-unknown-connections');
+			const confirmError = await screen.findByTestId('rename-mcp-server-confirm-unknown-error');
+			expect(confirmError).toHaveTextContent(
+				'Confirm that you want to change the URL without checking active connections.',
+			);
+			expect(confirmCheckbox).toHaveAttribute('aria-invalid', 'true');
+			expect(confirmCheckbox).toHaveAttribute('aria-describedby', confirmError.id);
+			expect(confirmCheckbox).toHaveFocus();
+
+			await userEvent.click(confirmCheckbox);
+			expect(
+				screen.queryByTestId('rename-mcp-server-confirm-unknown-error'),
+			).not.toBeInTheDocument();
+
+			await userEvent.click(submit);
+			expect(api.updateMcpServer).toHaveBeenCalledWith(expect.anything(), 'project-1', server.id, {
+				slug: 'revenue-tools',
+				expectedSlug: 'sales-tools',
+			});
+		});
+
+		it('keeps the rename dialog open, locks edits during the 409 check, and shows the conflict error', async () => {
+			api.updateMcpServer.mockRejectedValue(new ResponseError('Conflict', { httpStatusCode: 409 }));
+			await renderPage();
+
+			await openMenuItem('Rename');
+			await userEvent.click(await screen.findByTestId('rename-mcp-server-change-url'));
+			const slugInput = await screen.findByTestId('rename-mcp-server-slug');
+			await userEvent.clear(slugInput);
+			await userEvent.type(slugInput, 'taken-now');
+			await waitFor(() =>
+				expect(api.checkMcpServerSlug).toHaveBeenLastCalledWith(
+					expect.anything(),
+					'project-1',
+					'taken-now',
+					server.id,
+				),
+			);
+
+			let finishCheck!: (value: { available: false; reason: 'reserved' }) => void;
+			api.checkMcpServerSlug.mockImplementationOnce(
+				async () =>
+					await new Promise<{ available: false; reason: 'reserved' }>((resolve) => {
+						finishCheck = resolve;
+					}),
+			);
+			await userEvent.click(screen.getByTestId('rename-mcp-server-submit'));
+
+			await waitFor(() => expect(slugInput).toBeDisabled());
+			expect(screen.getByTestId('rename-mcp-server-name')).toBeDisabled();
+
+			finishCheck({ available: false, reason: 'reserved' });
+
+			await waitFor(() =>
+				expect(screen.getByTestId('rename-mcp-server-slug-error')).toHaveTextContent(
+					'A server used this URL before. It stays reserved, so pick another one.',
+				),
+			);
+			expect(slugInput).toBeEnabled();
+			expect(slugInput).toHaveFocus();
+			expect(screen.getByTestId('rename-mcp-server-dialog')).toBeInTheDocument();
+
+			await userEvent.click(screen.getByTestId('rename-mcp-server-submit'));
+			expect(api.updateMcpServer).toHaveBeenCalledTimes(1);
+			expect(slugInput).toHaveFocus();
+		});
+
+		it.each([
+			['the slug is still available', async () => ({ available: true, reason: null })],
+			['the slug check fails', async () => await Promise.reject(new Error('network error'))],
+		] as const)(
+			'shows the save error toast instead of a slug conflict on 409 when %s',
+			async (_label, checkResult) => {
+				const conflictError = new ResponseError('The URL changed concurrently', {
+					httpStatusCode: 409,
+				});
+				api.updateMcpServer.mockRejectedValue(conflictError);
+				await renderPage();
+
+				await openMenuItem('Rename');
+				await userEvent.click(await screen.findByTestId('rename-mcp-server-change-url'));
+				const slugInput = await screen.findByTestId('rename-mcp-server-slug');
+				await userEvent.clear(slugInput);
+				await userEvent.type(slugInput, 'revenue-tools');
+				await waitFor(() => expect(screen.getByTestId('rename-mcp-server-submit')).toBeEnabled());
+
+				api.checkMcpServerSlug.mockImplementationOnce(checkResult);
+				await userEvent.click(screen.getByTestId('rename-mcp-server-submit'));
+
+				await waitFor(() =>
+					expect(toast.showError).toHaveBeenCalledWith(
+						conflictError,
+						'Could not rename the MCP server',
+					),
+				);
+				expect(screen.queryByTestId('rename-mcp-server-slug-error')).not.toBeInTheDocument();
+				expect(screen.getByTestId('rename-mcp-server-submit')).toBeEnabled();
+			},
+		);
+
+		it('shows the tooltip "Copy URL" on the URL copy button', async () => {
+			await renderPage();
+
+			await userEvent.hover(screen.getByTestId('mcp-server-copy-url'));
+
+			expect(await screen.findByTestId('tooltip-content')).toHaveTextContent(/^Copy URL$/);
+		});
 		it('deletes the server after the confirmation and goes back to the list', async () => {
 			await renderPage();
 
