@@ -40,7 +40,6 @@ describe('FrontendService', () => {
 		diagnostics: { enabled: false },
 		templates: { enabled: false, host: '' },
 		nodes: {},
-		tags: { disabled: false },
 		collaboration: { crdt: 'off' },
 		logging: { level: 'info' },
 		expressionEngine: { frontendEngine: 'legacy' },
@@ -122,8 +121,8 @@ describe('FrontendService', () => {
 	});
 
 	const binaryDataConfig = mock<BinaryDataConfig>({
-		mode: 'default',
-		availableModes: ['default'],
+		mode: 'filesystem',
+		availableModes: ['filesystem'],
 	});
 
 	const credentialTypes = mock<CredentialTypes>({
@@ -156,7 +155,6 @@ describe('FrontendService', () => {
 		getTeamProjectLimit: vi.fn().mockReturnValue(0),
 		isBinaryDataS3Licensed: vi.fn().mockReturnValue(false),
 		isAiAssistantEnabled: vi.fn().mockReturnValue(false),
-		isAskAiEnabled: vi.fn().mockReturnValue(false),
 		isAiCreditsEnabled: vi.fn().mockReturnValue(false),
 		getAiCredits: vi.fn().mockReturnValue(0),
 		isFoldersEnabled: vi.fn().mockReturnValue(false),
@@ -626,6 +624,17 @@ describe('FrontendService', () => {
 			expect(settings.evaluationConcurrencyLimit).toBe(4);
 		});
 
+		it('surfaces the license plan group', async () => {
+			(license.getValue as Mock).mockImplementation((feature: string) =>
+				feature === 'planGroup' ? 'trial' : undefined,
+			);
+
+			const { service } = createMockService();
+			const settings = await service.getSettings();
+
+			expect(settings.license.planGroup).toBe('trial');
+		});
+
 		it('surfaces the forceAgentWorthTesting operator override', async () => {
 			globalConfig.evaluation = {
 				...globalConfig.evaluation,
@@ -921,6 +930,49 @@ describe('FrontendService', () => {
 					N8N_ENV_FEAT_NEW_FLAG: 'true',
 				});
 			});
+		});
+	});
+
+	describe('serviceAccounts setting', () => {
+		it('should be off when the flag is not set', async () => {
+			delete process.env.N8N_ENV_FEAT_SERVICE_ACCOUNTS;
+
+			const { service } = createMockService();
+			const settings = await service.getSettings();
+
+			expect(settings.serviceAccounts.enabled).toBe(false);
+		});
+
+		it('should be on when the flag is true', async () => {
+			process.env.N8N_ENV_FEAT_SERVICE_ACCOUNTS = 'true';
+
+			const { service } = createMockService();
+			const settings = await service.getSettings();
+
+			expect(settings.serviceAccounts.enabled).toBe(true);
+		});
+
+		// The UI reads this boolean, so it must use the same strict check as the API.
+		it.each(['1', 'TRUE', 'yes', 'false', ''])(
+			'should be off when the flag is %j',
+			async (value) => {
+				process.env.N8N_ENV_FEAT_SERVICE_ACCOUNTS = value;
+
+				const { service } = createMockService();
+				const settings = await service.getSettings();
+
+				expect(settings.serviceAccounts.enabled).toBe(false);
+			},
+		);
+
+		it('should refresh the value when getSettings is called', async () => {
+			delete process.env.N8N_ENV_FEAT_SERVICE_ACCOUNTS;
+			const { service } = createMockService();
+			expect((await service.getSettings()).serviceAccounts.enabled).toBe(false);
+
+			process.env.N8N_ENV_FEAT_SERVICE_ACCOUNTS = 'true';
+
+			expect((await service.getSettings()).serviceAccounts.enabled).toBe(true);
 		});
 	});
 

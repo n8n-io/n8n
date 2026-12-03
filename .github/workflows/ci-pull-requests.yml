@@ -2,6 +2,7 @@ name: 'CI: Pull Requests (Build, Test, Lint)'
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
 
 concurrency:
@@ -9,18 +10,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Skip all CI on upper-stack draft PRs (draft targeting a non-trunk/non-release branch)
+  # unless opted in with `run-ci`. Runs automatically when promoted to master or marked ready.
   pr-policy:
+    if: >-
+      !(github.event_name == 'pull_request' &&
+        github.event.pull_request.draft == true &&
+        !contains(github.event.pull_request.labels.*.name, 'run-ci') &&
+        github.event.pull_request.base.ref != 'master' &&
+        github.event.pull_request.base.ref != '3.x' &&
+        github.event.pull_request.base.ref != '1.x' &&
+        github.event.pull_request.base.ref != '2.x' &&
+        !startsWith(github.event.pull_request.base.ref, 'release/') &&
+        !startsWith(github.event.pull_request.base.ref, 'release-candidate/') &&
+        !startsWith(github.event.pull_request.base.ref, 'bundle/'))
     uses: ./.github/workflows/ci-pr-policy-reusable.yml
 
   install-and-build:
     name: Install & Build
     needs: pr-policy
-    if: needs.pr-policy.outputs.skip-ci != 'true'
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-8vcpu-ubuntu-2204' }}
-    # find-last-green-commit.mjs reads the workflow runs and the PR commits.
+    if: needs.pr-policy.result == 'success' && needs.pr-policy.outputs.skip-ci != 'true'
+    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-8vcpu-bmi-n8n' }}
+    # find-last-green-commit.mjs reads the workflow runs, PR commits, and ready_for_review events.
     permissions:
       contents: read
       actions: read
+      issues: read
       pull-requests: read
     env:
       NODE_OPTIONS: '--max-old-space-size=7168'
@@ -30,9 +45,9 @@ jobs:
       QA_METRICS_WEBHOOK_PASSWORD: ${{ secrets.QA_METRICS_WEBHOOK_PASSWORD }}
     outputs:
       ci: ${{ fromJSON(steps.ci-filter.outputs.results).ci == true }}
-      runtime: ${{ fromJSON(steps.ci-filter.outputs.results).runtime == true }}
       unit: ${{ fromJSON(steps.ci-filter.outputs.results).unit == true }}
       e2e: ${{ fromJSON(steps.ci-filter.outputs.results).e2e == true }}
+      prepare_docker: ${{ fromJSON(steps.ci-filter.outputs.results)['prepare-docker'] == true }}
       dev_server_smoke: ${{ fromJSON(steps.ci-filter.outputs.results)['dev-server-smoke'] == true }}
       frontend_declarations: ${{ fromJSON(steps.ci-filter.outputs.results)['frontend-declarations'] == true }}
       workflows: ${{ fromJSON(steps.ci-filter.outputs.results).workflows == true }}
@@ -42,12 +57,6 @@ jobs:
       db_migrations: ${{ fromJSON(steps.ci-filter.outputs.results)['db-migrations'] == true }}
       e2e_performance: ${{ fromJSON(steps.ci-filter.outputs.results)['e2e-performance'] == true }}
       engine_e2e: ${{ fromJSON(steps.ci-filter.outputs.results)['engine-e2e'] == true }}
-      # The main E2E suite runs. Read by e2e-matrix and e2e.
-      run_e2e: >-
-        ${{ github.repository == 'n8n-io/n8n' && github.event_name != 'merge_group' &&
-        (fromJSON(steps.ci-filter.outputs.results).runtime == true
-          || fromJSON(steps.ci-filter.outputs.results).e2e == true
-          || contains(github.event.pull_request.labels.*.name, 'force-e2e')) }}
       instance_ai_workflow_eval: ${{ fromJSON(steps.ci-filter.outputs.results)['instance-ai-workflow-eval'] == true }}
       commit_sha: ${{ steps.commit-sha.outputs.sha }}
       affected_base: ${{ steps.affected-base.outputs.sha }}
@@ -87,191 +96,8 @@ jobs:
         id: ci-filter
         with:
           mode: filter
+          config: .github/ci-filters/pull-requests.yml
           incremental-base: ${{ steps.last-green.outputs.result }}
-          filters: |
-            ci:
-              **
-              !packages/@n8n/task-runner-python/**
-              !.github/**
-              !**/*.md
-              !**/LICENSE
-              !**/CHANGELOG.md
-              .github/workflows/test-linting-reusable.yml
-            runtime:
-              **
-              !packages/@n8n/task-runner-python/**
-              !.github/**
-              !**/*.md
-              !**/LICENSE
-              !**/CHANGELOG.md
-              !**/*.test.ts
-              !**/*.spec.ts
-              !packages/quality/testing/playwright/**
-              !packages/quality/efficiency/**
-              !packages/frontend/@n8n/storybook/**
-              !.devcontainer/**
-              !scripts/agent-setup.mjs
-              !scripts/backend-module/**
-              !scripts/cloud-session.mjs
-              !scripts/codespace-preview/**
-              !scripts/licenses/**
-              !scripts/mutation-health/**
-              !scripts/sync-agent-skill-links.mjs
-            unit:
-              **
-              !packages/@n8n/task-runner-python/**
-              !packages/quality/testing/playwright/**
-              !.github/**
-              .github/workflows/test-unit-reusable.yml
-              !**/*.md
-              !**/LICENSE
-              !**/CHANGELOG.md
-              !.devcontainer/**
-              !scripts/agent-setup.mjs
-              !scripts/backend-module/**
-              !scripts/cloud-session.mjs
-              !scripts/codespace-preview/**
-              !scripts/licenses/**
-              !scripts/mutation-health/**
-              !scripts/sync-agent-skill-links.mjs
-            e2e:
-              .github/workflows/test-e2e-*.yml
-              .github/workflows/prepare-docker-reusable.yml
-              .github/actions/build-n8n-docker/**
-              .github/actions/load-n8n-docker/**
-              packages/quality/testing/playwright/**
-              packages/quality/environments/containers/**
-            dev-server-smoke:
-              packages/frontend/editor-ui/vite.config.mts
-              # If this job becomes too slow, use a smaller glob. Do not delete the assertion.
-              packages/frontend/editor-ui/src/**
-              pnpm-workspace.yaml
-              packages/@n8n/*/package.json
-              packages/frontend/@n8n/frontend-vite-config/**
-              packages/quality/testing/playwright/tests/dev-server-smoke/**
-              packages/quality/testing/playwright/playwright.config.ts
-              packages/quality/testing/playwright/playwright-projects.ts
-              packages/quality/testing/playwright/package.json
-              .github/workflows/test-dev-server-smoke-reusable.yml
-            frontend-declarations:
-              packages/frontend/@n8n/design-system/**
-              packages/frontend/@n8n/chat/**
-              packages/frontend/@n8n/frontend-vite-config/**
-              turbo.json
-              .github/workflows/test-frontend-declarations-reusable.yml
-              .github/actions/setup-nodejs/**
-            workflows: .github/**
-            workflow-scripts:
-              .github/scripts/**
-              .github/workflows/ci-pull-requests.yml
-              .github/workflows/ci-pr-policy-reusable.yml
-              .github/workflows/sbom-validation-callable.yml
-              .devcontainer/codespaces/*.mjs
-              OWNERS
-              scripts/*.test.mjs
-              scripts/cloud-session*.mjs
-              scripts/codespace-env.mjs
-              scripts/codespace-preview/**
-              scripts/format.mjs
-              scripts/licenses/**
-              scripts/mutation-health/**
-              scripts/telemetry/**
-              cubic.yaml
-              .agents/review-rules/**
-            sbom:
-              package.json
-              pnpm-lock.yaml
-              pnpm-workspace.yaml
-              .github/scripts/package.json
-              .github/scripts/pnpm-lock.yaml
-              scripts/licenses/**
-              scripts/build-n8n.mjs
-              .github/actions/setup-nodejs/**
-              .github/workflows/ci-pull-requests.yml
-              .github/workflows/sbom-validation-callable.yml
-            e2e-performance:
-              packages/quality/efficiency/memory/idle/**
-              packages/quality/efficiency/playwright.config.ts
-              packages/quality/efficiency/package.json
-              packages/quality/testing/playwright/package.json
-              packages/quality/testing/playwright/quality-*.ts
-              packages/quality/testing/playwright/fixtures/**
-              packages/quality/testing/playwright/tests/performance/**
-              packages/quality/testing/playwright/utils/performance-helper.ts
-              packages/quality/environments/containers/**
-              .github/workflows/test-e2e-performance-reusable.yml
-              .github/workflows/test-e2e-reusable.yml
-            # Whole directories, not the `engine-*` files alone. Engine v2
-            # routing lives in ordinary control plane code: `workflow-runner.ts`
-            # and the webhook and trigger paths decide whether a run reaches the
-            # data plane, and the executions code merges v1 and v2 rows. A path
-            # this list misses skips `e2e-engine`, and `required-checks` counts
-            # a skipped job as a pass, so the gap would be silent.
-            # Use force-engine-e2e when changing the engine job in this workflow.
-            engine-e2e:
-              packages/@n8n/engine/**
-              packages/@n8n/node-engine-compatibility/**
-              packages/@n8n/config/src/configs/engine.config.ts
-              packages/cli/src/modules/engine-v2/**
-              packages/cli/src/commands/engine.ts
-              packages/cli/src/commands/base-command.ts
-              packages/cli/src/services/engine-*
-              packages/cli/src/executions/**
-              packages/cli/src/webhooks/**
-              packages/cli/src/workflows/triggers/**
-              packages/cli/src/workflow-runner.ts
-              packages/quality/environments/containers/**
-              packages/quality/testing/playwright/**
-            instance-ai-workflow-eval:
-              packages/@n8n/instance-ai/src/**
-              packages/@n8n/instance-ai/evaluations/**
-              packages/cli/src/modules/instance-ai/**
-              packages/core/src/execution-engine/eval-mock-helpers.ts
-              .github/workflows/test-evals-discovery.yml
-            db:
-              packages/modules/*/backend/**
-              packages/cli/src/databases/**
-              packages/cli/src/modules/*/database/**
-              packages/cli/src/modules/**/*.entity.ts
-              packages/cli/src/modules/**/*.repository.ts
-              packages/cli/test/integration/**
-              packages/cli/test/migration/**
-              packages/cli/test/shared/db/**
-              packages/cli/test/setup-testcontainers.ts
-              packages/@n8n/db/**
-              packages/@n8n/backend-test-utils/**
-              packages/@n8n/scheduler/src/**
-              packages/cli/src/scheduling/**
-              packages/cli/src/**/*.integration.test.ts
-              packages/cli/src/modules/instance-registry/**
-              packages/cli/vitest.*
-              packages/quality/environments/containers/services/postgres.ts
-              packages/quality/environments/containers/services/redis.ts
-              packages/quality/environments/containers/test-db-global-setup.ts
-              packages/quality/environments/containers/postgres-versions.json
-              packages/quality/environments/containers/test-containers.ts
-              .github/workflows/test-db-reusable.yml
-              .github/scripts/db-test-matrix.mjs
-              docs/generated/**
-              .tbls.sqlite.yml
-              .tbls.postgres.yml
-            # Sub-filter of db. Lists the paths that can change a migration
-            # test result. Gates the migration step inside each DB matrix leg.
-            db-migrations:
-              packages/@n8n/db/**
-              packages/@n8n/backend-test-utils/**
-              packages/cli/test/migration/**
-              packages/cli/test/shared/db/**
-              packages/cli/test/setup-testcontainers.ts
-              packages/cli/vitest.config.base.ts
-              packages/cli/vitest.config.migration.ts
-              packages/cli/vitest.config.migration.testcontainers.ts
-              packages/quality/environments/containers/services/postgres.ts
-              packages/quality/environments/containers/services/redis.ts
-              packages/quality/environments/containers/postgres-versions.json
-              packages/quality/environments/containers/test-containers.ts
-              .github/workflows/test-db-reusable.yml
-              .github/scripts/db-test-matrix.mjs
 
       # Lint and typecheck compare these two commits. On a PR, the base is the first
       # parent of the merge commit. A merge group can hold more than one PR, so it
@@ -345,8 +171,8 @@ jobs:
   format-check:
     name: Format check
     needs: pr-policy
-    if: needs.pr-policy.outputs.skip-ci != 'true'
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-2vcpu-ubuntu-2204' }}
+    if: needs.pr-policy.result == 'success' && needs.pr-policy.outputs.skip-ci != 'true'
+    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-2vcpu-bmi-n8n' }}
     permissions:
       contents: read
     steps:
@@ -389,11 +215,11 @@ jobs:
   typecheck:
     name: Typecheck
     if: needs.install-and-build.outputs.ci == 'true'
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-ubuntu-2204' }}
+    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
     needs: [install-and-build, format-check]
     env:
-      # Inherited by every worker turbo spawns, so the real budget is
-      # concurrency x cap: 2 x 6 GB fits the runner's 15.2 GB.
+      # Inherited by every worker turbo spawns (editor-ui overrides to 8 GB);
+      # concurrency=1 keeps peak memory within a 4vcpu BMI runner's 15.2 GB.
       NODE_OPTIONS: --max-old-space-size=6144
       # Read by `turbo --affected`. If the base is missing, turbo checks every package.
       TURBO_SCM_BASE: ${{ needs.install-and-build.outputs.affected_base }}
@@ -418,7 +244,7 @@ jobs:
         with:
           # turbo directly, not the root `typecheck` script, to keep the
           # concurrency bound CI-only.
-          build-command: pnpm turbo typecheck --concurrency=2${{ needs.install-and-build.outputs.affected_base != '' && ' --affected' || '' }}
+          build-command: pnpm turbo typecheck --concurrency=1${{ needs.install-and-build.outputs.affected_base != '' && ' --affected' || '' }}
 
   lint:
     name: Lint
@@ -433,7 +259,7 @@ jobs:
   check-packaging:
     name: Check packaging
     if: needs.install-and-build.outputs.ci == 'true'
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-ubuntu-2204' }}
+    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
     needs: [install-and-build, format-check]
     steps:
       - uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
@@ -454,16 +280,7 @@ jobs:
   prepare-docker:
     name: Prepare E2E
     needs: [install-and-build, format-check]
-    if: >-
-      github.repository == 'n8n-io/n8n' &&
-      github.event_name != 'merge_group' &&
-      (needs.install-and-build.outputs.runtime == 'true'
-        || needs.install-and-build.outputs.e2e == 'true'
-        || needs.install-and-build.outputs.e2e_performance == 'true'
-        || needs.install-and-build.outputs.engine_e2e == 'true'
-        || contains(github.event.pull_request.labels.*.name, 'force-e2e')
-        || contains(github.event.pull_request.labels.*.name, 'run-perf-tests')
-        || contains(github.event.pull_request.labels.*.name, 'force-engine-e2e'))
+    if: needs.install-and-build.outputs.prepare_docker == 'true'
     uses: ./.github/workflows/prepare-docker-reusable.yml
     with:
       branch: ${{ needs.install-and-build.outputs.commit_sha }}
@@ -474,8 +291,8 @@ jobs:
   e2e-matrix:
     name: Prepare E2E / Shard matrix
     needs: install-and-build
-    if: needs.install-and-build.outputs.run_e2e == 'true'
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-2vcpu-ubuntu-2204' }}
+    if: needs.install-and-build.outputs.e2e == 'true'
+    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-2vcpu-bmi-n8n' }}
     outputs:
       matrix: ${{ steps.generate-matrix.outputs.matrix }}
       skip_tests: ${{ steps.generate-matrix.outputs.skip-tests }}
@@ -530,7 +347,7 @@ jobs:
     if: >-
       needs.prepare-docker.result == 'success' &&
       needs.e2e-matrix.result == 'success' &&
-      needs.install-and-build.outputs.run_e2e == 'true' &&
+      needs.install-and-build.outputs.e2e == 'true' &&
       needs.e2e-matrix.outputs.skip_tests != 'true'
     permissions:
       contents: read
@@ -547,19 +364,17 @@ jobs:
     secrets: inherit
 
   # Engine v2 parity: runs the `@engine:*` specs against a main that routes
-  # every workflow to the new engine. Runs, and blocks, when engine code changes
-  # or when the PR carries the `force-engine-e2e` label; skipped otherwise. One
-  # shard is enough while the tagged set is small. Internal PRs only: this
-  # project has no fork variant yet.
+  # every workflow to the new engine, which runs as one container per role.
+  # Runs, and blocks, when engine code changes or when the PR carries the
+  # `force-engine-e2e` label; skipped otherwise. One shard is enough while the
+  # tagged set is small. Internal PRs only: this project has no fork variant
+  # yet.
   e2e-engine:
     name: E2E on engine v2
     needs: [install-and-build, prepare-docker]
     if: >-
       needs.prepare-docker.result == 'success' &&
-      (needs.install-and-build.outputs.engine_e2e == 'true'
-        || contains(github.event.pull_request.labels.*.name, 'force-engine-e2e')) &&
-      github.event.pull_request.head.repo.fork != true &&
-      github.event_name != 'merge_group'
+      needs.install-and-build.outputs.engine_e2e == 'true'
     permissions:
       contents: read
       id-token: write
@@ -579,7 +394,7 @@ jobs:
   dev-server-smoke:
     name: Dev-server boot smoke
     needs: [install-and-build, format-check]
-    if: needs.install-and-build.outputs.dev_server_smoke == 'true' && github.event_name != 'merge_group'
+    if: needs.install-and-build.outputs.dev_server_smoke == 'true'
     uses: ./.github/workflows/test-dev-server-smoke-reusable.yml
     with:
       ref: ${{ needs.install-and-build.outputs.commit_sha }}
@@ -612,15 +427,10 @@ jobs:
   e2e-performance:
     name: E2E Performance
     needs: [install-and-build, prepare-docker]
-    # Performance is internal-only (license secrets required, not available on forks).
-    # Runs when path filter trips OR when the PR carries the `run-perf-tests` label
-    # (opt-in coverage for shared-utility / Vue Flow changes that the path filter
-    # would otherwise miss).
+    # Eligibility (paths, forks, drafts, run-perf-tests) lives in .github/ci-filters/pull-requests.yml.
     if: >-
       needs.prepare-docker.result == 'success' &&
-      (needs.install-and-build.outputs.e2e_performance == 'true' ||
-       contains(github.event.pull_request.labels.*.name, 'run-perf-tests')) &&
-      github.event.pull_request.head.repo.fork != true
+      needs.install-and-build.outputs.e2e_performance == 'true'
     permissions:
       contents: read
       id-token: write
@@ -665,10 +475,7 @@ jobs:
       !cancelled() &&
       needs.install-and-build.result == 'success' &&
       needs.format-check.result == 'success' &&
-      needs.install-and-build.outputs.instance_ai_workflow_eval == 'true' &&
-      github.repository == 'n8n-io/n8n' &&
-      github.event_name != 'merge_group' &&
-      (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)
+      needs.install-and-build.outputs.instance_ai_workflow_eval == 'true'
     uses: ./.github/workflows/test-evals-discovery.yml
     with:
       branch: ${{ needs.install-and-build.outputs.commit_sha }}
@@ -697,7 +504,7 @@ jobs:
         workflow-scripts,
         validate-sbom,
       ]
-    if: always()
+    if: always() && needs.pr-policy.result != 'skipped'
     runs-on: ubuntu-slim
     steps:
       - name: Checkout CI filter
@@ -725,7 +532,7 @@ jobs:
     if: >-
       always() &&
       needs.required-checks.result == 'failure' &&
-      (github.head_ref == 'bundle/2.x' || github.head_ref == 'bundle/1.x')
+      (github.head_ref == 'bundle/3.x' || github.head_ref == 'bundle/2.x' || github.head_ref == 'bundle/1.x')
     runs-on: ubuntu-slim
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -760,7 +567,7 @@ jobs:
       needs.prepare-docker.result == 'success' &&
       needs.required-checks.result == 'success' &&
       (needs.e2e-performance.result == 'success' || needs.e2e-performance.result == 'skipped')
-    runs-on: blacksmith-2vcpu-ubuntu-2204
+    runs-on: blacksmith-2vcpu-bmi-n8n
     steps:
       # Not `gh api --method DELETE`: written on Blacksmith runners, where
       # actions/cache is transparently intercepted, so GitHub's cache has no

@@ -143,6 +143,7 @@ condition.
 | Subpath                           | Contents                                                                                     |
 | --------------------------------- | -------------------------------------------------------------------------------------------- |
 | `@n8n/design-system`              | The barrel: components, composables, exported types, and the `locale` singleton.             |
+| `@n8n/design-system/legacy`       | Components and composables built on Element Plus, for example `N8nSelect` and `useMessage`. |
 | `@n8n/design-system/plugin`       | `N8nPlugin`. It registers the `v-n8n-truncate` and `v-n8n-html` directives.                  |
 | `@n8n/design-system/icons/lucide` | `loadLucideIconBody` and `IconBodyLoaderKey`, for icons outside the bundled set.             |
 | `@n8n/design-system/style.css`    | The component styles.                                                                        |

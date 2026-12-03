@@ -6,6 +6,8 @@ import type { NavigationGuard } from 'vue-router';
 
 import {
 	MCP_SERVER_CONNECTIONS_VIEW,
+	MCP_SERVER_SHARE_PATH,
+	MCP_SERVER_SHARE_VIEW,
 	MCP_SERVER_VIEW,
 	MCP_SERVERS_LIST_VIEW,
 	PROJECT_MCP_SERVERS,
@@ -14,6 +16,7 @@ import { getMcpServerPermissions, isCustomMcpServersEnabled } from './mcp-server
 
 const McpServersListView = async () => await import('./views/McpServersListView.vue');
 const McpServerView = async () => await import('./views/McpServerView.vue');
+const McpServerShareView = async () => await import('./views/McpServerShareView.vue');
 
 const guardOverviewRoute: NavigationGuard = () =>
 	isCustomMcpServersEnabled() || { name: VIEWS.WORKFLOWS };
@@ -58,10 +61,29 @@ export const McpServersModule = defineFrontendModule({
 		},
 		{
 			name: MCP_SERVER_CONNECTIONS_VIEW,
-			path: 'mcp-servers/:serverId/connections',
+			path: 'mcp-servers/:serverId/access',
 			component: McpServerView,
 			meta: { projectRoute: true, middleware: ['authenticated', 'custom'] },
 			beforeEnter: guardProjectRoute('canRead'),
+		},
+		{
+			// Old links from before the tab rename go to `/access`.
+			path: 'mcp-servers/:serverId/connections',
+			meta: { projectRoute: true },
+			redirect: (to) => ({
+				name: MCP_SERVER_CONNECTIONS_VIEW,
+				params: to.params,
+				query: to.query,
+				hash: to.hash,
+			}),
+		},
+		{
+			// No middleware: anyone with the link opens the page. The backend answers 404 when the
+			// flag is off, so the page shows "not found" without a flag check here.
+			name: MCP_SERVER_SHARE_VIEW,
+			path: `${MCP_SERVER_SHARE_PATH}/:slug`,
+			component: McpServerShareView,
+			meta: { layout: 'auth' },
 		},
 	],
 	projectTabs: {
