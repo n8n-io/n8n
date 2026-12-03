@@ -84,6 +84,7 @@ import type {
 } from '../types';
 import { useAgentBuilderTelemetry } from '../composables/useAgentBuilderTelemetry';
 import { useAgentsN8nChatFlag } from '../composables/useAgentsN8nChatFlag';
+import { useAgentsN8nChatVariantC } from '../composables/useAgentsN8nChatVariantC';
 import { useAgentTelemetry } from '../composables/useAgentTelemetry';
 import { useAgentArchive } from '../composables/useAgentArchive';
 import { useAgentConfirmationModal } from '../composables/useAgentConfirmationModal';
@@ -254,7 +255,10 @@ const rootStore = useRootStore();
 const pushConnectionStore = usePushConnectionStore();
 const projectsStore = useProjectsStore();
 const telemetry = useTelemetry();
-const isAgentsN8nChatFlag = useAgentsN8nChatFlag();
+// Variant C does not add Chat to new agents: the builder suggests it ("Chat · Suggested") instead.
+const { isVariantC: isAgentsN8nChatVariantC } = useAgentsN8nChatVariantC();
+const isN8nChatFlagOn = useAgentsN8nChatFlag();
+const isAgentsN8nChatFlag = computed(() => isN8nChatFlagOn.value && !isAgentsN8nChatVariantC.value);
 const { trackClickedTraceDetailsFromTestPanel } = useAgentTelemetry();
 const instanceAiAvailable = useInstanceAiAvailable();
 const instanceAiReady = useInstanceAiReady();
@@ -3742,6 +3746,7 @@ useKeybindings({
 					:hide-preview-button="inlineTestChat"
 					:prevent-scroll="isPreviewDockResizing"
 					:config-validation-issues="configValidation?.issues ?? []"
+					:publish-ready="isPublishReady"
 					:preview-disabled-reason="previewDisabledReason"
 					@update:config="onConfigFieldUpdate"
 					@update:budget-config="onBudgetSettingsSave"

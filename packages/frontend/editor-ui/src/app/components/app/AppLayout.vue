@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { defineAsyncComponent, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { useStandaloneAgentChat } from '@/features/agents/composables/useStandaloneAgentChat';
 
 const DefaultLayout = defineAsyncComponent(
 	async () => await import('@/app/layouts/DefaultLayout.vue'),
@@ -17,9 +18,13 @@ const ChatLayout = defineAsyncComponent(async () => await import('@/app/layouts/
 const InstanceAiLayout = defineAsyncComponent(
 	async () => await import('@/app/layouts/InstanceAiLayout.vue'),
 );
+const AgentChatLayout = defineAsyncComponent(
+	async () => await import('@/app/layouts/AgentChatLayout.vue'),
+);
 
 const route = useRoute();
 const router = useRouter();
+const { isStandaloneAgentChatRoute } = useStandaloneAgentChat();
 
 const emit = defineEmits<{
 	mounted: [element: Element];
@@ -40,7 +45,10 @@ function onMounted(element: Element) {
 <template>
 	<div v-if="!initialized" />
 	<Suspense v-else>
-		<SettingsLayout v-if="route.meta.layout === 'settings'" @mounted="onMounted" />
+		<!-- The agent chat page is a layout of its own (n8n Chat variant C), chosen by route and
+		variant rather than by `meta.layout`, so A and control keep the layout the route declares. -->
+		<AgentChatLayout v-if="isStandaloneAgentChatRoute(route.name)" @mounted="onMounted" />
+		<SettingsLayout v-else-if="route.meta.layout === 'settings'" @mounted="onMounted" />
 		<WorkflowLayout v-else-if="route.meta.layout === 'workflow'" @mounted="onMounted" />
 		<AuthLayout v-else-if="route.meta.layout === 'auth'" @mounted="onMounted" />
 		<DemoLayout v-else-if="route.meta.layout === 'demo'" @mounted="onMounted" />

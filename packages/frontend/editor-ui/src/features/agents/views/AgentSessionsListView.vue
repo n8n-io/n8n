@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { n8nChatOriginLabelKey } from '../composables/useAgentsN8nChatVariantC';
 import { useAgentConfirmationModal } from '../composables/useAgentConfirmationModal';
 import { useToast } from '@n8n/composables/useToast';
 import { MODAL_CONFIRM } from '@/app/constants';
@@ -171,7 +172,7 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 		case 'workflow':
 			return { icon: 'workflow', label: i18n.baseText('agentSessions.origin.workflow') };
 		case 'n8n_chat_production':
-			return { icon: 'message-square', label: i18n.baseText('agentSessions.origin.n8nChat') };
+			return { icon: 'message-square', label: i18n.baseText(n8nChatOriginLabelKey()) };
 		case 'webhook':
 			return { icon: 'plug', label: i18n.baseText('agentSessions.origin.webhook') };
 		case 'slack':

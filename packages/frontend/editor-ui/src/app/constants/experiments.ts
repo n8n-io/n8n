@@ -196,6 +196,7 @@ export const AGENTS_N8N_CHAT_EXPERIMENT = createExperiment(AGENTS_N8N_CHAT_FLAG,
 	control: 'control',
 	variantA: 'variant-a',
 	variantB: 'variant-b',
+	variantC: 'variant-c',
 });
 
 /**

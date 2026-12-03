@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createComponentRenderer } from '@/__tests__/render';
 import { createRouter, createWebHistory, type RouteMeta } from 'vue-router';
-import type { ComponentOptions } from 'vue';
+import { ref, type ComponentOptions } from 'vue';
 import { flushPromises } from '@vue/test-utils';
 import AppLayout from './AppLayout.vue';
 
@@ -36,7 +36,21 @@ const mockLayouts = {
 			this.$emit('mounted', this.$el);
 		},
 	} as ComponentOptions,
+	AgentChatLayout: {
+		template: '<div data-test-id="agent-chat-layout"><slot /></div>',
+		mounted() {
+			this.$emit('mounted', this.$el);
+		},
+	} as ComponentOptions,
 };
+
+const isStandaloneAgentChat = ref(false);
+vi.mock('@/features/agents/composables/useStandaloneAgentChat', () => ({
+	useStandaloneAgentChat: () => ({
+		isStandaloneAgentChat,
+		isStandaloneAgentChatRoute: () => isStandaloneAgentChat.value,
+	}),
+}));
 
 const component = { template: '<div>Page Content</div>' };
 
@@ -94,6 +108,7 @@ const renderComponent = (router = createTestRouter()) => {
 				WorkflowLayout: mockLayouts.WorkflowLayout,
 				AuthLayout: mockLayouts.AuthLayout,
 				DemoLayout: mockLayouts.DemoLayout,
+				AgentChatLayout: mockLayouts.AgentChatLayout,
 				Suspense: {
 					template: '<div><slot /></div>',
 				},
@@ -105,6 +120,18 @@ const renderComponent = (router = createTestRouter()) => {
 describe('AppLayout', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		isStandaloneAgentChat.value = false;
+	});
+
+	it('renders the standalone agent chat layout instead of the app shell (n8n Chat variant C)', async () => {
+		isStandaloneAgentChat.value = true;
+		const router = createTestRouter();
+		const { getByTestId, queryByTestId } = renderComponent(router)();
+		await router.push('/');
+		await flushPromises();
+
+		expect(getByTestId('agent-chat-layout')).toBeInTheDocument();
+		expect(queryByTestId('default-layout')).not.toBeInTheDocument();
 	});
 
 	it('should render the component without throwing', () => {

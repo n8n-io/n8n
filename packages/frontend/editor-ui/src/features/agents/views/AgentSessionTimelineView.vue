@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { n8nChatOriginLabelKey } from '../composables/useAgentsN8nChatVariantC';
 import { truncate } from '@n8n/utils/string/truncate';
 import { useClipboard } from '@n8n/composables/useClipboard';
 import { useAgentPermissions } from '../composables/useAgentPermissions';
@@ -161,7 +162,7 @@ const triggerLabel = computed((): string => {
 		return i18n.baseText('agentSessions.origin.instanceAi');
 	}
 	if (source === 'n8n_chat_production') {
-		return i18n.baseText('agentSessions.origin.n8nChat');
+		return i18n.baseText(n8nChatOriginLabelKey());
 	}
 	if (source === 'webhook') {
 		return i18n.baseText('agentSessions.origin.webhook');

@@ -56,3 +56,16 @@ export function unpublishedWorkflowTools(
 		})
 		.filter((workflow) => workflow.name !== '');
 }
+
+/** The required fields an agent config lacks, shaped like the server's issues (for a missing result). */
+export function missingRequiredFieldIssues(
+	config: Pick<AgentJsonConfig, 'instructions' | 'model'>,
+): AgentConfigValidationIssue[] {
+	return (['instructions', 'model'] as const)
+		.filter((path) => !config[path]?.trim())
+		.map((path) => ({
+			code: 'missing_required' as const,
+			path,
+			capability: { kind: 'agent' as const },
+		}));
+}
