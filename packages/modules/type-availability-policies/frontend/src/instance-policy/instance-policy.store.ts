@@ -57,6 +57,16 @@ export const useInstancePolicyStore = defineStore(INSTANCE_POLICY_STORE_ID, () =
 	const rootStore = useRootStore();
 	const typeAvailabilityStore = useTypeAvailabilityPoliciesStore();
 
+	// Held here, because the Projects dialog of a tab reads the project names.
+	const projectPolicies = {
+		node: useTypeProjectPolicies(
+			async () => await fetchTypeProjectPolicies(rootStore.restApiContext, 'node'),
+		),
+		credential: useTypeProjectPolicies(
+			async () => await fetchTypeProjectPolicies(rootStore.restApiContext, 'credential'),
+		),
+	};
+
 	// The instance source: the three `/instance` calls. The state itself does not know the scope.
 	const state = usePolicyAccessState({
 		readPolicy: async (kind): Promise<InstancePolicy<RestrictedTypeKind>> =>
@@ -71,8 +81,10 @@ export const useInstancePolicyStore = defineStore(INSTANCE_POLICY_STORE_ID, () =
 				),
 			),
 		// The availability store holds the instance answer too, so a new instance policy refreshes it.
-		onPolicyChanged: () => {
+		// The project lists depend on it too: a project opts in only to a type that projects decide.
+		onPolicyChanged: (kind) => {
 			void typeAvailabilityStore.reload();
+			void projectPolicies[kind].reload();
 		},
 		writeAccess: async (kind, changes, version) =>
 			await setInstanceTypeAccess(rootStore.restApiContext, kind, {
@@ -93,16 +105,6 @@ export const useInstancePolicyStore = defineStore(INSTANCE_POLICY_STORE_ID, () =
 		await loadMissing(usage, kinds);
 
 	const usageOf = (kind: RestrictedTypeKind, typeName: string) => usage[kind].usageOf(typeName);
-
-	// Held here too, because the Projects dialog of a tab reads the project names.
-	const projectPolicies = {
-		node: useTypeProjectPolicies(
-			async () => await fetchTypeProjectPolicies(rootStore.restApiContext, 'node'),
-		),
-		credential: useTypeProjectPolicies(
-			async () => await fetchTypeProjectPolicies(rootStore.restApiContext, 'credential'),
-		),
-	};
 
 	const loadProjectPolicies = async (kind: RestrictedTypeKind) =>
 		await projectPolicies[kind].load();

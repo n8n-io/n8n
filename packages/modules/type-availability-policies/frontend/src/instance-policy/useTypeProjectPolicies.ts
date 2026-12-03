@@ -11,16 +11,36 @@ const NO_PROJECTS: PolicyProject[] = [];
  */
 export function useTypeProjectPolicies(fetchLists: () => Promise<TypeProjectPoliciesResponse>) {
 	const lists = shallowRef<TypeProjectPoliciesResponse | null>(null);
+	let requested = false;
+	let latestRead = 0;
 
-	// Overlapping calls share one request, so two answers cannot race.
-	const load = singleFlight(async () => {
+	// The answer to the latest request wins, so an answer from before a save cannot replace one from
+	// after it.
+	async function read(): Promise<void> {
+		const id = ++latestRead;
 		try {
-			lists.value = await fetchLists();
+			const response = await fetchLists();
+			if (id === latestRead) lists.value = response;
 		} catch {
 			// Callers show no value instead of the lists of an earlier load, which can be out of date.
-			lists.value = null;
+			if (id === latestRead) lists.value = null;
 		}
+	}
+
+	// Overlapping loads share one request.
+	const load = singleFlight(async () => {
+		requested = true;
+		await read();
 	});
+
+	/**
+	 * Reads the lists again after the instance policy changes. The server lists the projects that opt
+	 * in to a type only while the instance lets projects decide it. Without an earlier load, it reads
+	 * nothing, because the page may not have the scopes to read the lists.
+	 */
+	async function reload(): Promise<void> {
+		if (requested) await read();
+	}
 
 	function projectOf(projectId: string): PolicyProject | undefined {
 		const projects = lists.value?.projects;
@@ -65,5 +85,5 @@ export function useTypeProjectPolicies(fetchLists: () => Promise<TypeProjectPoli
 	/** Every team project, restricting or not. */
 	const projectCount = computed(() => resolved.value?.all.length ?? 0);
 
-	return { load, restrictedByOf, projectOf, projectCount };
+	return { load, reload, restrictedByOf, projectOf, projectCount };
 }

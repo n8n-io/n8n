@@ -114,6 +114,32 @@ describe('useTypeProjectPolicies', () => {
 		expect(projectCount.value).toBe(0);
 	});
 
+	it('reads nothing on reload before a first load', async () => {
+		const fetchLists = vi.fn().mockResolvedValue(LISTS);
+		const { reload, restrictedByOf } = useTypeProjectPolicies(fetchLists);
+
+		await reload();
+
+		expect(fetchLists).not.toHaveBeenCalled();
+		expect(restrictedByOf(ANTHROPIC, 'allow')).toBeNull();
+	});
+
+	it('keeps the answer of a reload when the answer of an earlier load arrives later', async () => {
+		const first = createDeferredPromise<TypeProjectPoliciesResponse>();
+		const fetchLists = vi
+			.fn()
+			.mockReturnValueOnce(first.promise)
+			.mockResolvedValueOnce({ projects: LISTS.projects, types: {} });
+		const { load, reload, restrictedByOf } = useTypeProjectPolicies(fetchLists);
+
+		const loading = load();
+		await reload();
+		first.resolve(LISTS);
+		await loading;
+
+		expect(restrictedByOf(ANTHROPIC, 'allow')).toEqual([]);
+	});
+
 	it('sends one request for loads that overlap', async () => {
 		const response = createDeferredPromise<TypeProjectPoliciesResponse>();
 		const fetchLists = vi.fn().mockReturnValue(response.promise);
