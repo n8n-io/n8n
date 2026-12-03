@@ -1,6 +1,7 @@
 import type { Logger } from '@n8n/backend-common';
 import type { LeaseKindRepository, LeaseSessionRepository } from '@n8n/db';
 import { OperationalError } from '@n8n/errors';
+import type { LeaseMetrics } from '@n8n/leases';
 import { randomUUID } from 'node:crypto';
 
 import { settled, track } from './promises';
@@ -27,6 +28,7 @@ export interface LeaseSessionManagerDeps {
 	sessions: LeaseSessionRepository;
 	clock: SessionClock;
 	logger: Logger;
+	metrics: LeaseMetrics;
 }
 
 export interface LeaseSessionListener {
@@ -70,6 +72,10 @@ export class LeaseSessionManager {
 
 	private inFlightInsert: InsertInFlight | undefined;
 
+	private inFlightCount: Promise<void> | undefined;
+
+	private queuedCountId: string | undefined;
+
 	private readonly pendingDeletes = new Set<Promise<void>>();
 
 	private readonly abandonedInserts = new Set<Promise<void>>();
@@ -80,6 +86,12 @@ export class LeaseSessionManager {
 
 	get currentSessionId(): string | undefined {
 		return this.currentId;
+	}
+
+	get remainingMs(): number | undefined {
+		if (this.currentId === undefined) return undefined;
+		const now = this.readClock();
+		return Math.min(this.deadline.mono - now.mono, this.deadline.wall - now.wall);
 	}
 
 	setListener(listener: LeaseSessionListener): void {
@@ -156,6 +168,7 @@ export class LeaseSessionManager {
 
 		await this.waitForInserts();
 		await Promise.all(this.pendingDeletes);
+		await this.inFlightCount;
 	}
 
 	private async waitForInserts(): Promise<void> {
@@ -266,6 +279,7 @@ export class LeaseSessionManager {
 			if (this.currentId === id) {
 				this.moveDeadlines(sent);
 				this.notifySessionRenewed(id);
+				if (this.deps.metrics.recording) this.countLiveSessions(id);
 			} else {
 				this.deleteRow(id);
 			}
@@ -273,6 +287,33 @@ export class LeaseSessionManager {
 		}
 
 		if (this.currentId === id) this.lose('renewal found the lease session expired');
+	}
+
+	private countLiveSessions(id: string): void {
+		// One count at a time, so counts never land out of order; a renewal during a count queues one more.
+		if (this.inFlightCount !== undefined) {
+			this.queuedCountId = id;
+			return;
+		}
+		this.inFlightCount = this.reportLiveSessions(id).finally(() => {
+			this.inFlightCount = undefined;
+			const queued = this.queuedCountId;
+			this.queuedCountId = undefined;
+			if (queued !== undefined && !this.stopped && this.currentId === queued) {
+				this.countLiveSessions(queued);
+			}
+		});
+	}
+
+	private async reportLiveSessions(id: string): Promise<void> {
+		const { kind, sessions, metrics, logger } = this.deps;
+		try {
+			const count = await sessions.countUnexpired(kind, {});
+			if (this.stopped || this.currentId !== id) return;
+			metrics.setLiveSessions(kind, count);
+		} catch (error) {
+			logger.debug('Failed to count live lease sessions', { kind, sessionId: id, error });
+		}
 	}
 
 	private abandonStaleInsert(): void {
@@ -308,6 +349,7 @@ export class LeaseSessionManager {
 		if (id === undefined) return;
 		this.currentId = undefined;
 		this.warn('Lost lease session', { sessionId: id, reason });
+		this.deps.metrics.recordSessionLost(this.deps.kind);
 		this.deleteRow(id);
 		this.notifySessionLost(id);
 	}

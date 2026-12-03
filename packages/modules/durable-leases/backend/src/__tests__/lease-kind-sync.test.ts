@@ -7,7 +7,7 @@ import type {
 	TransactionRunner,
 } from '@n8n/db';
 import { OperationalError } from '@n8n/errors';
-import type { LeaseSource, LeaseSpec } from '@n8n/leases';
+import type { LeaseMetrics, LeaseSource, LeaseSpec } from '@n8n/leases';
 import { mock } from 'vitest-mock-extended';
 
 import { leaseDataHash } from '../lease-data-hash';
@@ -24,6 +24,7 @@ describe('LeaseKindSync', () => {
 	let source: ReturnType<typeof mock<LeaseSource>>;
 	let txRunner: ReturnType<typeof mock<TransactionRunner>>;
 	let logger: ReturnType<typeof mock<Logger>>;
+	let metrics: ReturnType<typeof mock<LeaseMetrics>>;
 	let inTransaction: boolean;
 	let sync: LeaseKindSync;
 
@@ -70,6 +71,7 @@ describe('LeaseKindSync', () => {
 			}
 		});
 		logger = mock<Logger>();
+		metrics = mock<LeaseMetrics>();
 		sync = new LeaseKindSync({
 			kind: KIND,
 			source,
@@ -79,6 +81,7 @@ describe('LeaseKindSync', () => {
 			txRunner,
 			clock,
 			logger,
+			metrics,
 		});
 	});
 
@@ -111,7 +114,9 @@ describe('LeaseKindSync', () => {
 
 	it('writes only keys in scope and ignores other specs from the source', async () => {
 		source.listDesired.mockResolvedValue([spec('a'), spec('outside')]);
-		leases.fetchStoredDigests.mockResolvedValue([{ key: 'b', dataHash: 'stale', removed: false }]);
+		leases.fetchStoredDigests.mockResolvedValue([
+			{ key: 'b', dataHash: 'stale', removed: false, held: false, revoked: false },
+		]);
 
 		await sync.syncKeys(['a', 'b']);
 
@@ -126,8 +131,20 @@ describe('LeaseKindSync', () => {
 			spec('missing'),
 		]);
 		leases.fetchStoredDigests.mockResolvedValue([
-			{ key: 'same', dataHash: leaseDataHash({ name: 'same' }), removed: false },
-			{ key: 'changed', dataHash: leaseDataHash({ name: 'old' }), removed: false },
+			{
+				key: 'same',
+				dataHash: leaseDataHash({ name: 'same' }),
+				removed: false,
+				held: false,
+				revoked: false,
+			},
+			{
+				key: 'changed',
+				dataHash: leaseDataHash({ name: 'old' }),
+				removed: false,
+				held: false,
+				revoked: false,
+			},
 		]);
 
 		await sync.syncKeys(['same', 'changed', 'missing']);
@@ -246,8 +263,14 @@ describe('LeaseKindSync', () => {
 	it('removes the stored keys in scope that the source no longer has', async () => {
 		source.listDesired.mockResolvedValue([spec('a')]);
 		leases.fetchStoredDigests.mockResolvedValue([
-			{ key: 'a', dataHash: leaseDataHash({ name: 'a' }), removed: false },
-			{ key: 'b', dataHash: 'stale', removed: false },
+			{
+				key: 'a',
+				dataHash: leaseDataHash({ name: 'a' }),
+				removed: false,
+				held: false,
+				revoked: false,
+			},
+			{ key: 'b', dataHash: 'stale', removed: false, held: false, revoked: false },
 		]);
 
 		await sync.syncKeys(['a', 'b', 'c']);
@@ -261,7 +284,13 @@ describe('LeaseKindSync', () => {
 	it('replaces a removed row that the source has again', async () => {
 		source.listDesired.mockResolvedValue([spec('a')]);
 		leases.fetchStoredDigests.mockResolvedValue([
-			{ key: 'a', dataHash: leaseDataHash({ name: 'a' }), removed: true },
+			{
+				key: 'a',
+				dataHash: leaseDataHash({ name: 'a' }),
+				removed: true,
+				held: false,
+				revoked: false,
+			},
 		]);
 
 		await sync.syncKeys(['a']);
@@ -273,8 +302,14 @@ describe('LeaseKindSync', () => {
 	it('inserts a replaced key again when its row was deleted before the update', async () => {
 		source.listDesired.mockResolvedValue([spec('a'), spec('b')]);
 		leases.fetchStoredDigests.mockResolvedValue([
-			{ key: 'a', dataHash: leaseDataHash({ name: 'a' }), removed: true },
-			{ key: 'b', dataHash: 'stale', removed: false },
+			{
+				key: 'a',
+				dataHash: leaseDataHash({ name: 'a' }),
+				removed: true,
+				held: false,
+				revoked: false,
+			},
+			{ key: 'b', dataHash: 'stale', removed: false, held: false, revoked: false },
 		]);
 		leases.replaceDataAndRevokeHeld.mockResolvedValue(['b']);
 
@@ -285,6 +320,116 @@ describe('LeaseKindSync', () => {
 			leases.replaceDataAndRevokeHeld.mock.invocationCallOrder[0],
 		);
 		expect(writtenKeys(leases.insertMissing.mock.calls)).toEqual(['a']);
+	});
+
+	describe('metrics', () => {
+		const digest = (key: string, held: boolean, revoked = false) => ({
+			key,
+			dataHash: 'stale',
+			removed: false,
+			held,
+			revoked,
+		});
+
+		it('counts a committed round as ok and its inserted, revoked and removed rows', async () => {
+			source.listDesired.mockResolvedValue([
+				spec('new'),
+				spec('held'),
+				spec('again'),
+				spec('free'),
+				spec('deleted'),
+			]);
+			leases.fetchStoredDigests.mockResolvedValue([
+				digest('held', true),
+				digest('again', true, true),
+				digest('free', false),
+				digest('deleted', true),
+				digest('gone-held', true),
+				digest('gone-free', false),
+				digest('gone-locked', false),
+				digest('already-deleted', false),
+			]);
+			leases.replaceDataAndRevokeHeld.mockResolvedValue(['held', 'again', 'free']);
+			leases.removeOrMarkRemoved.mockResolvedValue({
+				deleted: ['gone-free'],
+				marked: ['gone-held'],
+				skipped: ['gone-locked'],
+			});
+
+			await sync.syncKeys([
+				'new',
+				'held',
+				'again',
+				'free',
+				'deleted',
+				'gone-held',
+				'gone-free',
+				'gone-locked',
+				'already-deleted',
+			]);
+
+			expect(metrics.recordSyncRound).toHaveBeenCalledTimes(1);
+			expect(metrics.recordSyncRound).toHaveBeenCalledWith(KIND, 'ok');
+			expect(metrics.recordSyncRows).toHaveBeenCalledTimes(1);
+			expect(metrics.recordSyncRows).toHaveBeenCalledWith(KIND, {
+				inserted: 2,
+				revoked: 2,
+				removed: 1,
+			});
+		});
+
+		it('counts a round whose lock is lost as failed and records no rows', async () => {
+			source.listDesired.mockResolvedValue([spec('a')]);
+			kinds.confirmAndExtendSyncLock.mockResolvedValue(false);
+
+			await expect(sync.syncKeys(['a'])).rejects.toThrow(OperationalError);
+
+			expect(metrics.recordSyncRound).toHaveBeenCalledTimes(1);
+			expect(metrics.recordSyncRound).toHaveBeenCalledWith(KIND, 'failed');
+			expect(metrics.recordSyncRows).not.toHaveBeenCalled();
+		});
+
+		it('counts a round whose source fails as failed', async () => {
+			source.listDesired.mockRejectedValue(new Error('source failed'));
+
+			await expect(sync.syncKeys(['a'])).rejects.toThrow('source failed');
+
+			expect(metrics.recordSyncRound).toHaveBeenCalledTimes(1);
+			expect(metrics.recordSyncRound).toHaveBeenCalledWith(KIND, 'failed');
+		});
+
+		it('records no rows when the transaction fails after the writes', async () => {
+			source.listDesired.mockResolvedValue([spec('a')]);
+			kinds.releaseSyncLock.mockRejectedValue(new Error('commit failed'));
+
+			await expect(sync.syncKeys(['a'])).rejects.toThrow('commit failed');
+
+			expect(metrics.recordSyncRows).not.toHaveBeenCalled();
+			expect(metrics.recordSyncRound).toHaveBeenCalledWith(KIND, 'failed');
+		});
+
+		it('a round ended by stop counts nothing', async () => {
+			kinds.takeSyncLock.mockResolvedValue(false);
+			const round = sync.syncKeys(['a']).catch((error: unknown) => error);
+			await vi.advanceTimersByTimeAsync(1000);
+
+			await sync.stop();
+
+			expect(await round).toBeInstanceOf(OperationalError);
+			expect(metrics.recordSyncRound).not.toHaveBeenCalled();
+		});
+
+		it('counts a round that finds the lock busy for the lock length as lock-busy', async () => {
+			kinds.takeSyncLock.mockResolvedValue(false);
+			const round = sync.syncKeys(['a']).catch((error: unknown) => error);
+
+			await vi.advanceTimersByTimeAsync(LOCK_SECONDS * 1000 + 1000);
+
+			expect(await round).toBeInstanceOf(OperationalError);
+			expect(metrics.recordSyncRound).toHaveBeenCalledTimes(1);
+			expect(metrics.recordSyncRound).toHaveBeenCalledWith(KIND, 'lock-busy');
+			expect(source.listDesired).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('retry list', () => {
@@ -300,7 +445,7 @@ describe('LeaseKindSync', () => {
 			leases.fetchStoredDigests.mockImplementation(async (_kind, keys) =>
 				keys
 					.filter((key) => stored.has(key))
-					.map((key) => ({ key, dataHash: 'stale', removed: false })),
+					.map((key) => ({ key, dataHash: 'stale', removed: false, held: false, revoked: false })),
 			);
 			leases.removeOrMarkRemoved.mockImplementation(async (_kind, keys) => {
 				const marked = keys.filter((key) => stuck.has(key));
@@ -502,13 +647,30 @@ describe('LeaseKindSync', () => {
 			leases.fetchKeysAfter.mockResolvedValue([]);
 		});
 
+		it('counts each page round and each stored-key round as one sync round', async () => {
+			source.pageDesired
+				.mockResolvedValueOnce({ specs: [spec('a')], nextCursor: 'c1' })
+				.mockResolvedValueOnce({ specs: [], nextCursor: undefined });
+			leases.fetchKeysAfter.mockResolvedValueOnce(['a']);
+
+			await runSyncAll();
+
+			expect(metrics.recordSyncRound.mock.calls).toEqual([
+				[KIND, 'ok'],
+				[KIND, 'ok'],
+				[KIND, 'ok'],
+			]);
+		});
+
 		it('writes every page of the source until it has no next cursor without asking listDesired', async () => {
 			source.pageDesired
 				.mockResolvedValueOnce({ specs: [spec('a')], nextCursor: 'c1' })
 				.mockResolvedValueOnce({ specs: [spec('b', { n: 2 }), spec('c')], nextCursor: 'c2' })
 				.mockResolvedValueOnce({ specs: [], nextCursor: undefined });
 			leases.fetchStoredDigests.mockImplementation(async (_kind, keys) =>
-				keys.includes('b') ? [{ key: 'b', dataHash: 'stale', removed: false }] : [],
+				keys.includes('b')
+					? [{ key: 'b', dataHash: 'stale', removed: false, held: false, revoked: false }]
+					: [],
 			);
 
 			await runSyncAll();
@@ -543,7 +705,13 @@ describe('LeaseKindSync', () => {
 			leases.fetchStoredDigests.mockImplementation(async (_kind, keys) =>
 				keys
 					.filter((key) => key === 'a' || key === 'gone')
-					.map((key) => ({ key, dataHash: leaseDataHash({ name: key }), removed: false })),
+					.map((key) => ({
+						key,
+						dataHash: leaseDataHash({ name: key }),
+						removed: false,
+						held: false,
+						revoked: false,
+					})),
 			);
 
 			await runSyncAll();

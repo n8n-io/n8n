@@ -5,6 +5,8 @@ import { randomUUID } from 'node:crypto';
 import type { SessionClock } from './lease-session-manager';
 import { sleepUnlessAborted } from './promises';
 
+export class LeaseSyncLockBusyError extends OperationalError {}
+
 export interface LeaseSyncLockDeps {
 	kind: string;
 	lockSeconds: number;
@@ -25,7 +27,7 @@ export class LeaseSyncLock {
 			this.throwIfAborted(signal);
 			if (await kinds.takeSyncLock(kind, roundId, lockSeconds, {})) return roundId;
 			if (clock.monotonicMs() >= deadline) {
-				throw new OperationalError(`Lease sync lock of kind "${kind}" is busy`);
+				throw new LeaseSyncLockBusyError(`Lease sync lock of kind "${kind}" is busy`);
 			}
 			await this.sleep(100 + Math.random() * 200, signal);
 		}

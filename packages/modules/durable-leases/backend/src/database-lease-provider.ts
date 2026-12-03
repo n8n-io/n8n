@@ -8,9 +8,17 @@ import type {
 } from '@n8n/db';
 import { UnexpectedError } from '@n8n/errors';
 import { InvalidLeaseKindOptionsError } from '@n8n/leases';
-import type { Lease, LeaseKindOptions, LeaseProvider, LeaseSource, LeaseStatus } from '@n8n/leases';
+import type {
+	Lease,
+	LeaseKindOptions,
+	LeaseMetrics,
+	LeaseProvider,
+	LeaseSource,
+	LeaseStatus,
+} from '@n8n/leases';
 
 import type { LeaseTransaction } from './durable-lease.service';
+import { chooseFenceBound } from './fence-bound';
 import { LeaseClaimer } from './lease-claimer';
 import { LeaseKindSync } from './lease-kind-sync';
 import {
@@ -32,6 +40,7 @@ export interface DatabaseLeaseProviderDeps {
 	bootId: string;
 	clock: SessionClock;
 	logger: Logger;
+	metrics: LeaseMetrics;
 }
 
 type Holder = (lease: Lease<LeaseTransaction>) => Promise<void>;
@@ -67,6 +76,8 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 
 	private stopping: Promise<void> | undefined;
 
+	private serverVersion: Promise<number | undefined> | undefined;
+
 	constructor(private readonly deps: DatabaseLeaseProviderDeps) {}
 
 	async registerHolder(kind: string, options: LeaseKindOptions, hold: Holder): Promise<void> {
@@ -87,6 +98,19 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			throw new InvalidLeaseKindOptionsError(kind, 'leaseSeconds', leaseSeconds, { cause: error });
 		}
 
+		const serverVersion = await this.readServerVersion();
+		// Stop can run while the version read is pending.
+		if (this.stopped) {
+			this.deps.logger.debug('Skipped lease kind registration: the lease provider has stopped', {
+				kind,
+			});
+			return;
+		}
+		const fenceBound = chooseFenceBound(serverVersion, {
+			leaseSeconds,
+			marginSeconds: config.marginSeconds,
+		});
+
 		const manager = new LeaseSessionManager({
 			kind,
 			leaseSeconds,
@@ -99,6 +123,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			sessions: this.deps.sessions,
 			clock: this.deps.clock,
 			logger: this.deps.logger,
+			metrics: this.deps.metrics,
 		});
 		const claimer = new LeaseClaimer({
 			kind,
@@ -109,9 +134,11 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			sessions: this.deps.sessions,
 			txRunner: this.deps.txRunner,
 			session: manager,
+			fenceBound,
 			clock: this.deps.clock,
 			hold,
 			logger: this.deps.logger,
+			metrics: this.deps.metrics,
 		});
 		const source = this.sources.get(kind);
 		const sync =
@@ -125,6 +152,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 				txRunner: this.deps.txRunner,
 				clock: this.deps.clock,
 				logger: this.deps.logger,
+				metrics: this.deps.metrics,
 			});
 		this.managers.set(kind, manager);
 		this.claimers.set(kind, claimer);
@@ -146,6 +174,16 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		}
 		this.registeredKinds.add(kind);
 		if (this.periodicTimer === undefined && !this.stopped) this.armPeriodicTimer();
+	}
+
+	private async readServerVersion(): Promise<number | undefined> {
+		this.serverVersion ??= this.deps.leases.readPostgresServerVersion({});
+		try {
+			return await this.serverVersion;
+		} catch (error) {
+			this.serverVersion = undefined;
+			throw error;
+		}
 	}
 
 	registerSource(kind: string, source: LeaseSource): void {

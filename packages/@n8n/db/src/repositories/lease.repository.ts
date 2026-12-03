@@ -16,6 +16,7 @@ import {
 	dbNowLiteral,
 	dbStatementStartLiteral,
 	dbStatementStartPlusMsLiteral,
+	parseDbTime,
 } from '../utils/dialect-time';
 import { BaseRepository } from './base-repository';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
@@ -38,6 +39,8 @@ export interface ClaimableLease {
 	key: string;
 	data: Record<string, unknown>;
 	failedStartAttempts: number;
+	revokedAt: Date | null;
+	lockedAt: Date;
 }
 
 export interface LeaseAssignment {
@@ -53,6 +56,10 @@ export interface LeaseHolderFence {
 	leaseSessionId: string;
 	fencingToken: number;
 }
+
+export type FencedTransactionLimits =
+	| { transactionTimeoutMs: number }
+	| { statementTimeoutMs: number; idleInTransactionTimeoutMs: number };
 
 export interface HeldLeaseToken {
 	key: string;
@@ -70,6 +77,8 @@ export interface StoredLeaseDigest {
 	key: string;
 	dataHash: string;
 	removed: boolean;
+	held: boolean;
+	revoked: boolean;
 }
 
 export interface LeaseRemovalResult {
@@ -121,7 +130,7 @@ export class LeaseRepository {
 		return row !== undefined;
 	}
 
-	/** Locks and returns up to `limit` claimable leases, never-attempted first, then by next attempt time and key. */
+	/** Locks and returns up to `limit` claimable leases, never-attempted first, then by next attempt time and key, each with the database time of this statement. */
 	async lockAndFetchClaimable(
 		filter: ClaimableFilter,
 		limit: number,
@@ -140,11 +149,16 @@ export class LeaseRepository {
 		if (this.isPostgres) {
 			query.setLock('pessimistic_write').setOnLocked('skip_locked');
 		}
-		const rows = await query.getMany();
-		return rows.map((row) => ({
+		query.addSelect(dbStatementStartLiteral(this.isPostgres), 'lockedAt');
+		const { entities, raw } = await query.getRawAndEntities<{ lockedAt: Date | string }>();
+		if (raw.length === 0) return [];
+		const lockedAt = parseDbTime(raw[0].lockedAt);
+		return entities.map((row) => ({
 			key: row.key,
 			data: row.data,
 			failedStartAttempts: row.failedStartAttempts,
+			revokedAt: row.revokedAt,
+			lockedAt,
 		}));
 	}
 
@@ -286,7 +300,7 @@ export class LeaseRepository {
 		return rows.map((row) => row.key);
 	}
 
-	/** Returns the stored data hash and removal mark of each key that has a lease row. */
+	/** Returns the stored data hash, removal mark, holder presence and revoke mark of each key that has a lease row. */
 	async fetchStoredDigests(
 		leaseKind: string,
 		keys: readonly string[],
@@ -297,12 +311,18 @@ export class LeaseRepository {
 		for (let start = 0; start < keys.length; start += DIGEST_CHUNK_SIZE) {
 			const rows = await manager
 				.createQueryBuilder(Lease, 'l')
-				.select(['l.key', 'l.dataHash', 'l.removedAt'])
+				.select(['l.key', 'l.dataHash', 'l.removedAt', 'l.leaseSessionId', 'l.revokedAt'])
 				.where('l.leaseKind = :leaseKind', { leaseKind })
 				.andWhere('l.key IN (:...keys)', { keys: keys.slice(start, start + DIGEST_CHUNK_SIZE) })
 				.getMany();
 			for (const row of rows) {
-				digests.push({ key: row.key, dataHash: row.dataHash, removed: row.removedAt !== null });
+				digests.push({
+					key: row.key,
+					dataHash: row.dataHash,
+					removed: row.removedAt !== null,
+					held: row.leaseSessionId !== null,
+					revoked: row.revokedAt !== null,
+				});
 			}
 		}
 		return digests;
@@ -477,6 +497,71 @@ export class LeaseRepository {
 		}
 		const rows = await query.getMany();
 		return rows.map((row) => row.key);
+	}
+
+	/** Returns true when the fence matches a live, unrevoked lease whose session has not expired. */
+	async lockAndCheckStillHeld(fence: LeaseHolderFence, ctx: OperationContext): Promise<boolean> {
+		assertNonNegativeSafeInteger(fence.fencingToken, 'fencingToken');
+		const manager = this.table.managerFor(ctx);
+		const query = manager
+			.createQueryBuilder(Lease, 'l')
+			.select('1', 'found')
+			.where('l.leaseKind = :leaseKind', { leaseKind: fence.leaseKind })
+			.andWhere('l.key = :key', { key: fence.key })
+			.andWhere('l.leaseSessionId = :leaseSessionId', { leaseSessionId: fence.leaseSessionId })
+			.andWhere('l.fencingToken = :fencingToken', { fencingToken: fence.fencingToken })
+			.andWhere('l.revokedAt IS NULL');
+		if (!this.isPostgres) {
+			const row = await query
+				.innerJoin(LeaseSession, 's', 's.id = l.leaseSessionId')
+				.andWhere(`s.expiresAt > ${dbClockNowLiteral(this.isPostgres)}`)
+				.limit(1)
+				.getRawOne();
+			return row !== undefined;
+		}
+		// FOR KEY SHARE makes a claim's FOR UPDATE SKIP LOCKED skip the row, while the holder's own non-key updates do not wait.
+		const locked = await query.setLock('for_key_share').getRawOne();
+		if (locked === undefined) return false;
+		// A separate statement, so the clock is read after any lock wait.
+		const alive = await manager
+			.createQueryBuilder(LeaseSession, 's')
+			.select('1', 'found')
+			.where('s.id = :sessionId', { sessionId: fence.leaseSessionId })
+			.andWhere(`s.expiresAt > ${dbClockNowLiteral(this.isPostgres)}`)
+			.getRawOne();
+		return alive !== undefined;
+	}
+
+	/** Sets transaction-local timeouts that bound the current transaction. */
+	async limitFencedTransaction(
+		limits: FencedTransactionLimits,
+		ctx: OperationContext,
+	): Promise<void> {
+		const manager = this.table.managerFor(ctx);
+		if ('transactionTimeoutMs' in limits) {
+			await manager.query(`SET LOCAL transaction_timeout = ${Number(limits.transactionTimeoutMs)}`);
+			return;
+		}
+		await manager.query(`SET LOCAL statement_timeout = ${Number(limits.statementTimeoutMs)}`);
+		await manager.query(
+			`SET LOCAL idle_in_transaction_session_timeout = ${Number(limits.idleInTransactionTimeoutMs)}`,
+		);
+	}
+
+	/** Returns `server_version_num` on Postgres and undefined on other databases. */
+	async readPostgresServerVersion(ctx: OperationContext): Promise<number | undefined> {
+		if (!this.isPostgres) return undefined;
+		const rows: unknown = await this.table
+			.managerFor(ctx)
+			.query("SELECT current_setting('server_version_num')::int AS version");
+		const version: unknown =
+			Array.isArray(rows) && typeof rows[0] === 'object' && rows[0] !== null && 'version' in rows[0]
+				? rows[0].version
+				: undefined;
+		if (typeof version !== 'number' || !Number.isSafeInteger(version)) {
+			throw new UnexpectedError('server_version_num must be a safe integer');
+		}
+		return version;
 	}
 
 	private whereKeyMatches(query: UpdateQueryBuilder<Lease>, leaseKind: string, key: string) {

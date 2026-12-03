@@ -7,11 +7,11 @@ import type {
 	TransactionRunner,
 } from '@n8n/db';
 import { OperationalError } from '@n8n/errors';
-import type { LeaseSource, LeaseSpec } from '@n8n/leases';
+import type { LeaseMetrics, LeaseSource, LeaseSpec } from '@n8n/leases';
 
 import { leaseDataHash } from './lease-data-hash';
 import type { SessionClock } from './lease-session-manager';
-import { LeaseSyncLock } from './lease-sync-lock';
+import { LeaseSyncLock, LeaseSyncLockBusyError } from './lease-sync-lock';
 import { settled, sleepUnlessAborted, track } from './promises';
 
 const RETRY_MIN_DELAY_MS = 1000;
@@ -33,6 +33,7 @@ export interface LeaseKindSyncDeps {
 	txRunner: TransactionRunner;
 	clock: SessionClock;
 	logger: Logger;
+	metrics: LeaseMetrics;
 }
 
 export class LeaseKindSync {
@@ -170,10 +171,24 @@ export class LeaseKindSync {
 	}
 
 	private async lockedRound<T>(work: (roundId: string) => Promise<T>): Promise<T> {
-		const roundId = await this.lock.take(this.abort.signal);
+		const { kind, metrics } = this.deps;
+		let roundId: string;
 		try {
-			return await work(roundId);
+			roundId = await this.lock.take(this.abort.signal);
 		} catch (error) {
+			if (this.abort.signal.aborted) throw error;
+			metrics.recordSyncRound(
+				kind,
+				error instanceof LeaseSyncLockBusyError ? 'lock-busy' : 'failed',
+			);
+			throw error;
+		}
+		try {
+			const result = await work(roundId);
+			metrics.recordSyncRound(kind, 'ok');
+			return result;
+		} catch (error) {
+			metrics.recordSyncRound(kind, 'failed');
 			await this.lock.release(roundId).catch((releaseError: unknown) => {
 				this.deps.logger.warn('Failed to release lease sync lock', {
 					kind: this.deps.kind,
@@ -249,8 +264,8 @@ export class LeaseKindSync {
 	}
 
 	private async write(roundId: string, keys: string[], desired: DesiredLease[]): Promise<string[]> {
-		const { kind, config, kinds, leases, txRunner } = this.deps;
-		return await txRunner.run({}, async (ctx) => {
+		const { kind, config, kinds, leases, txRunner, metrics } = this.deps;
+		const { retry, rows } = await txRunner.run({}, async (ctx) => {
 			// First statement of the transaction: its kind-row lock serialises the write with claims.
 			if (!(await kinds.confirmAndExtendSyncLock(kind, roundId, config.syncLockSeconds, ctx))) {
 				throw new OperationalError(`Lease sync lock of kind "${kind}" was lost`);
@@ -265,22 +280,35 @@ export class LeaseKindSync {
 				if (digest === undefined) missing.push(lease);
 				else if (digest.removed || digest.dataHash !== lease.dataHash) changed.push(lease);
 			}
+			const revocable = (key: string) => {
+				const digest = stored.get(key);
+				return digest !== undefined && digest.held && !digest.revoked;
+			};
+			let inserted = missing.length;
+			let revoked = 0;
 			if (missing.length > 0) await leases.insertMissing(kind, missing, ctx);
 			if (changed.length > 0) {
 				// A release can delete a removed-marked row after the digest read.
 				const updated = new Set(await leases.replaceDataAndRevokeHeld(kind, changed, ctx));
 				const deleted = changed.filter((lease) => !updated.has(lease.key));
 				if (deleted.length > 0) await leases.insertMissing(kind, deleted, ctx);
+				inserted += deleted.length;
+				revoked += [...updated].filter(revocable).length;
 			}
 			const desiredKeys = new Set(desired.map((lease) => lease.key));
 			const gone = [...stored.keys()].filter((key) => !desiredKeys.has(key));
 			const retry: string[] = [];
+			let removed = 0;
 			if (gone.length > 0) {
-				const { marked, skipped } = await leases.removeOrMarkRemoved(kind, gone, ctx);
+				const { deleted, marked, skipped } = await leases.removeOrMarkRemoved(kind, gone, ctx);
 				retry.push(...marked, ...skipped);
+				revoked += marked.filter(revocable).length;
+				removed = deleted.length;
 			}
 			await kinds.releaseSyncLock(kind, roundId, ctx);
-			return retry;
+			return { retry, rows: { inserted, revoked, removed } };
 		});
+		metrics.recordSyncRows(kind, rows);
+		return retry;
 	}
 }
