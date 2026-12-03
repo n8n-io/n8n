@@ -31,6 +31,7 @@ function fakeTenant(id: string): AgentSimulationGymTenant & { closed: boolean } 
 				return { statusCode: 200, headers: {}, body: { messages } };
 			}
 			if (path === '/api/full') return { statusCode: 507, headers: {}, body: {} };
+			if (path === '/api/too-large') return { statusCode: 413, headers: {}, body: {} };
 			if (path === '/api/broken') throw new Error('engine crashed');
 			return { statusCode: 501, headers: {}, body: {} };
 		},
@@ -221,6 +222,22 @@ describe('GymSimulationBackend', () => {
 			expect(reply.outcome).toBe(outcome);
 		},
 	);
+
+	it.each([
+		['a full tenant (507)', '/api/full', 'The test world is full.'],
+		[
+			'a request that is too large (413)',
+			'/api/too-large',
+			'The request is too large for the test world.',
+		],
+	])('reports %s as unavailable with its own reason', async (_name, path, detail) => {
+		const { backend } = setup();
+		const world = await backend.openWorld(openInput);
+
+		const reply = await world.handleRequest(get(path), call);
+
+		expect(reply).toEqual({ outcome: 'unavailable', detail });
+	});
 
 	it('closes the tenant of a world once', async () => {
 		const { backend, tenants } = setup();

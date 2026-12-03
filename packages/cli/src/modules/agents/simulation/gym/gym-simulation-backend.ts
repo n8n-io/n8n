@@ -38,9 +38,6 @@ const READ_METHODS = new Set(['GET', 'HEAD']);
 
 const HTTP_SCHEMES = new Set(['http:', 'https:']);
 
-/** The Gym answers these when a tenant or a request is over its fixed capacity. */
-const CAPACITY_STATUSES = new Set([413, 507]);
-
 /** A Gym call that does not settle in this time is reported as unavailable. */
 export const GYM_CALL_TIMEOUT_MS = 30_000;
 
@@ -203,8 +200,11 @@ export class GymSimulationBackend implements SimulationBackend {
 				detail: `The test world does not support ${request.method} ${host}${pathname} yet.`,
 			};
 		}
-		if (CAPACITY_STATUSES.has(response.statusCode)) {
+		if (response.statusCode === 507) {
 			return { outcome: 'unavailable', detail: 'The test world is full.' };
+		}
+		if (response.statusCode === 413) {
+			return { outcome: 'unavailable', detail: 'The request is too large for the test world.' };
 		}
 
 		const evidence: ToolCallEvidence = READ_METHODS.has(request.method.toUpperCase())
