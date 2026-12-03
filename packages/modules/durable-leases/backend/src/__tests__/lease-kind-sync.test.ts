@@ -10,7 +10,7 @@ import { OperationalError } from '@n8n/errors';
 import type { LeaseSource, LeaseSpec } from '@n8n/leases';
 import { mock } from 'vitest-mock-extended';
 
-import { leaseDataHash } from '../lease-data-hash';
+import { hashLeaseData } from '../lease-data-hash';
 import { LeaseKindSync } from '../lease-kind-sync';
 import type { SessionClock } from '../lease-session-manager';
 
@@ -35,7 +35,7 @@ describe('LeaseKindSync', () => {
 	const desired = (key: string, data: Record<string, unknown> = { name: key }): DesiredLease => ({
 		key,
 		data,
-		dataHash: leaseDataHash(data),
+		dataHash: hashLeaseData(data),
 	});
 
 	const writtenKeys = (calls: Array<[string, readonly DesiredLease[], OperationContext]>) =>
@@ -123,8 +123,8 @@ describe('LeaseKindSync', () => {
 			spec('missing'),
 		]);
 		leases.fetchStoredDigests.mockResolvedValue([
-			{ key: 'same', dataHash: leaseDataHash({ name: 'same' }) },
-			{ key: 'changed', dataHash: leaseDataHash({ name: 'old' }) },
+			{ key: 'same', dataHash: hashLeaseData({ name: 'same' }) },
+			{ key: 'changed', dataHash: hashLeaseData({ name: 'old' }) },
 		]);
 
 		await sync.syncKeys(['same', 'changed', 'missing']);

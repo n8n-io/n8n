@@ -9,7 +9,7 @@ import type {
 import { OperationalError } from '@n8n/errors';
 import type { LeaseSource } from '@n8n/leases';
 
-import { leaseDataHash } from './lease-data-hash';
+import { hashLeaseData } from './lease-data-hash';
 import type { SessionClock } from './lease-session-manager';
 import { LeaseSyncLock } from './lease-sync-lock';
 import { settled, track } from './promises';
@@ -81,7 +81,7 @@ export class LeaseKindSync {
 		const specs = await this.deps.source.listDesired(keys);
 		const desired = new Map<string, DesiredLease>();
 		for (const { key, data } of specs) {
-			if (scope.has(key)) desired.set(key, { key, data, dataHash: leaseDataHash(data) });
+			if (scope.has(key)) desired.set(key, { key, data, dataHash: hashLeaseData(data) });
 		}
 		return [...desired.values()];
 	}
