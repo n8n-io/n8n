@@ -1,7 +1,13 @@
 {
 	"globalEnv": ["CI", "BUILD_WITH_COVERAGE"],
-	// VITEST_RETRY is not hashed, so a merge queue run can still use cached master test results.
-	"globalPassThroughEnv": ["CODECOV_TOKEN", "COVERAGE_ENABLED", "SENTRY_AUTH_TOKEN", "VITEST_RETRY"],
+	// VITEST_RETRY and VITEST_FS_MODULE_CACHE_PATH are not hashed, so cached test results stay valid.
+	"globalPassThroughEnv": [
+		"CODECOV_TOKEN",
+		"COVERAGE_ENABLED",
+		"SENTRY_AUTH_TOKEN",
+		"VITEST_RETRY",
+		"VITEST_FS_MODULE_CACHE_PATH"
+	],
 	"boundaries": {
 		// `~icons/*` is a vite virtual module injected by unplugin-icons (design-system
 		// icon barrel), not a real package — declare it so boundaries doesn't flag it.

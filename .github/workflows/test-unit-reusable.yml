@@ -395,7 +395,9 @@ jobs:
           node-version: ${{ inputs.nodeVersion }}
 
       - name: Test
-        run: node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test --scoped-task=test:changed --continue --filter='./packages/frontend/**' --filter='./packages/modules/*/frontend' --only --summarize -- --shard=${{ matrix.shard }}/4
+        run: |
+          node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test --scoped-task=test:changed --continue --filter='./packages/frontend/**' --filter='./packages/modules/*/frontend' --only --summarize -- --shard=${{ matrix.shard }}/4
+          du -sh /tmp/vitest-fs-module-cache 2>/dev/null || true
 
       - name: Prune stale Vitest module cache entries
         if: ${{ !cancelled() && vars.RUNNER_PROVIDER != 'github' && github.ref == 'refs/heads/master' && github.event_name == 'push' }}
