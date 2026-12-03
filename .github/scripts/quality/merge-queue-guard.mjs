@@ -4,14 +4,14 @@
  * Modes (selected via `MERGE_QUEUE_GUARD_MODE`):
  *   - `notify`   (util-notify-merge-queue-removal.yml, pull_request: [dequeued]):
  *                Classifies CI_FAILURE as head-of-chain vs collateral, updates one sticky
- *                PR comment with failing job links and strike count, re-runs CI: PR Quality
- *                Checks at strike >= 2, and optionally notifies an internal webhook.
+ *                PR comment with failing job links and strike count, re-requests Merge Queue
+ *                Guard at strike >= 2, and optionally notifies an internal webhook.
  *   - `check`    (ci-pr-quality.yml, Merge Queue Guard):
  *                Fails when the PR's current head SHA has >= 2 head-of-chain merge-queue
  *                strikes and no newer `/merge-queue-override <reason>` from a maintainer.
  *   - `override` (ci-pr-quality.yml, Handle /merge-queue-override):
- *                Validates maintainer write access + non-empty reason, re-runs failed
- *                CI: PR Quality Checks jobs on the PR head SHA, and reacts +1.
+ *                Validates maintainer write access + non-empty reason, re-requests the
+ *                Merge Queue Guard check run on the PR head SHA, and reacts +1.
  */
 
 import { initGithub, getEventFromGithubEventPath } from '../github-helpers.mjs';
@@ -20,12 +20,12 @@ export const MARKER_PREFIX = '<!-- merge-queue-removal';
 export const STRIKE_LIMIT = 2;
 export const OVERRIDE_COMMAND = '/merge-queue-override';
 export const CHECK_NAME = 'Merge Queue Guard';
-export const QUALITY_WORKFLOW_FILE = 'ci-pr-quality.yml';
 
 const WRITE_PERMISSIONS = new Set(['admin', 'write', 'maintain']);
 const ROLLUP_JOB_RE = /^(?:Required Checks|Required PR Quality Checks|Unit tests \/ Unit tests)$/i;
 const MQ_BRANCH_RE = /^gh-readonly-queue\/.+\/pr-(\d+)-([0-9a-f]{40})$/;
-const MARKER_RE = /<!--\s*merge-queue-removal(?:\s+sha=([0-9a-f]{40})\s+strikes=(\d+))?\s*-->/;
+const MARKER_RE =
+	/<!--\s*merge-queue-removal(?:\s+sha=([0-9a-f]{40})\s+strikes=(\d+)(?:\s+strike_at=([^\s]+))?)?\s*-->/;
 
 /**
  * Parse a GitHub merge-queue branch name (`gh-readonly-queue/<base>/pr-<N>-<base_sha>`).
@@ -45,7 +45,7 @@ export function parseMergeQueueBranch(branch) {
  * Compatible with legacy `<!-- merge-queue-removal -->` markers.
  *
  * @param {string | null | undefined} body
- * @returns {{ sha: string | null, strikes: number } | null}
+ * @returns {{ sha: string | null, strikes: number, strikeAt: string | null } | null}
  */
 export function parseRemovalMarker(body) {
 	if (!body) return null;
@@ -54,17 +54,19 @@ export function parseRemovalMarker(body) {
 	return {
 		sha: match[1] ?? null,
 		strikes: match[2] ? Number(match[2]) : 0,
+		strikeAt: match[3] ?? null,
 	};
 }
 
 /**
- * Format the sticky comment marker carrying current head SHA and strike count.
+ * Format the sticky comment marker carrying current head SHA, strike count, and last strike time.
  *
- * @param {{ sha: string, strikes: number }} state
+ * @param {{ sha: string, strikes: number, strikeAt?: string | null }} state
  * @returns {string}
  */
-export function formatRemovalMarker({ sha, strikes }) {
-	return `<!-- merge-queue-removal sha=${sha} strikes=${strikes} -->`;
+export function formatRemovalMarker({ sha, strikes, strikeAt = null }) {
+	const strikeAtPart = strikeAt ? ` strike_at=${strikeAt}` : '';
+	return `<!-- merge-queue-removal sha=${sha} strikes=${strikes}${strikeAtPart} -->`;
 }
 
 /**
@@ -153,18 +155,27 @@ export function extractFailingJobs(jobs) {
 }
 
 /**
- * Compute updated strike count for the PR's current head SHA.
- * Only head-of-chain CI_FAILURE evictions increment strikes; new SHAs reset to 1 (or 0).
+ * Compute updated strike state for the PR's current head SHA.
+ * Only head-of-chain CI_FAILURE evictions increment strikes and advance `strikeAt`;
+ * collateral, unknown, and non-CI removals preserve the same-SHA strike state and
+ * keep `strikeAt` unchanged so an accepted override stays valid.
  *
  * @param {string | null | undefined} existingBody
  * @param {string} headSha
  * @param {'head' | 'collateral' | 'unknown'} kind
- * @returns {number}
+ * @param {string} [timestamp]
+ * @returns {{ strikes: number, strikeAt: string | null }}
  */
-export function nextStrikeCount(existingBody, headSha, kind) {
+export function nextStrikeState(existingBody, headSha, kind, timestamp = new Date().toISOString()) {
 	const existing = parseRemovalMarker(existingBody);
-	const prevStrikes = existing && existing.sha === headSha ? existing.strikes : 0;
-	return kind === 'head' ? prevStrikes + 1 : prevStrikes;
+	const sameSha = existing?.sha === headSha;
+	const prevStrikes = sameSha ? existing.strikes : 0;
+	const prevStrikeAt = sameSha ? existing.strikeAt : null;
+
+	if (kind === 'head') {
+		return { strikes: prevStrikes + 1, strikeAt: timestamp };
+	}
+	return { strikes: prevStrikes, strikeAt: prevStrikeAt };
 }
 
 /**
@@ -197,6 +208,7 @@ export async function findValidOverride(comments, { since, getPermission }) {
  *   reason: string,
  *   headSha: string,
  *   strikes: number,
+ *   strikeAt?: string | null,
  *   diagnosis: ReturnType<typeof classifyMergeQueueFailure>,
  *   failingJobs: ReturnType<typeof extractFailingJobs>,
  *   timestamp?: string,
@@ -206,11 +218,12 @@ export function formatRemovalComment({
 	reason,
 	headSha,
 	strikes,
+	strikeAt = null,
 	diagnosis,
 	failingJobs,
 	timestamp = new Date().toISOString(),
 }) {
-	const marker = formatRemovalMarker({ sha: headSha, strikes });
+	const marker = formatRemovalMarker({ sha: headSha, strikes, strikeAt });
 	const shortSha = headSha.slice(0, 7);
 
 	if (reason !== 'CI_FAILURE') {
@@ -281,31 +294,41 @@ async function getCollaboratorPermission(octokit, owner, repo, username) {
 	}
 }
 
-async function rerunQualityChecks(octokit, owner, repo, headSha) {
+/**
+ * Re-request the latest completed `Merge Queue Guard` check run for `headSha`
+ * (mirroring `handle-size-override.mjs` — avoids re-running unrelated quality
+ * jobs and avoids failing if another job in the workflow is still in progress).
+ */
+async function rerequestGuardCheck(octokit, owner, repo, headSha, { requireFound = false } = {}) {
 	const {
-		data: { workflow_runs },
-	} = await octokit.rest.actions.listWorkflowRuns({
+		data: { check_runs },
+	} = await octokit.rest.checks.listForRef({
 		owner,
 		repo,
-		workflow_id: QUALITY_WORKFLOW_FILE,
-		event: 'pull_request',
-		head_sha: headSha,
-		per_page: 1,
+		ref: headSha,
+		check_name: CHECK_NAME,
+		filter: 'all',
+		per_page: 20,
 	});
 
-	const latest = workflow_runs[0];
-	if (!latest) {
-		console.log(`No ${QUALITY_WORKFLOW_FILE} run found for ${headSha}`);
-		return;
+	const completed = check_runs
+		.filter((r) => r.status === 'completed')
+		.sort((a, b) => Date.parse(b.completed_at || 0) - Date.parse(a.completed_at || 0));
+
+	if (completed.length === 0) {
+		const msg = `No completed '${CHECK_NAME}' check run found for ${headSha}.`;
+		if (requireFound) throw new Error(`${msg} Wait for it to finish or push a new commit.`);
+		console.warn(msg);
+		return false;
 	}
 
-	if (latest.conclusion === 'failure') {
-		await octokit.rest.actions.reRunWorkflowFailedJobs({ owner, repo, run_id: latest.id });
-		console.log(`Re-ran failed jobs for ${QUALITY_WORKFLOW_FILE} run ${latest.id}`);
-	} else {
-		await octokit.rest.actions.reRunWorkflow({ owner, repo, run_id: latest.id });
-		console.log(`Re-ran ${QUALITY_WORKFLOW_FILE} run ${latest.id}`);
-	}
+	await octokit.rest.checks.rerequestRun({
+		owner,
+		repo,
+		check_run_id: completed[0].id,
+	});
+	console.log(`Re-requested '${CHECK_NAME}' check run (${completed[0].id}) for ${headSha}`);
+	return true;
 }
 
 async function sendStrikeWebhook(payload, { url, token }) {
@@ -329,7 +352,16 @@ async function sendStrikeWebhook(payload, { url, token }) {
 	}
 }
 
-export async function runNotify({ octokit, owner, repo, pr, reason, webhookUrl, webhookToken }) {
+export async function runNotify({
+	octokit,
+	owner,
+	repo,
+	pr,
+	reason,
+	webhookUrl,
+	webhookToken,
+	now = new Date().toISOString(),
+}) {
 	const headSha = pr.head.sha;
 	let diagnosis = { kind: 'unknown' };
 	let failingJobs = [];
@@ -341,7 +373,8 @@ export async function runNotify({ octokit, owner, repo, pr, reason, webhookUrl, 
 			owner,
 			repo,
 			event: 'merge_group',
-			per_page: 30,
+			status: 'failure',
+			per_page: 100,
 		});
 		diagnosis = classifyMergeQueueFailure(pr.number, workflow_runs);
 		if (diagnosis.kind === 'head') {
@@ -367,9 +400,17 @@ export async function runNotify({ octokit, owner, repo, pr, reason, webhookUrl, 
 		(c) => c.user?.login === 'github-actions[bot]' && c.body?.includes(MARKER_PREFIX),
 	);
 
-	const strikes =
-		reason === 'CI_FAILURE' ? nextStrikeCount(existing?.body, headSha, diagnosis.kind) : 0;
-	const body = formatRemovalComment({ reason, headSha, strikes, diagnosis, failingJobs });
+	const effectiveKind = reason === 'CI_FAILURE' ? diagnosis.kind : 'unknown';
+	const { strikes, strikeAt } = nextStrikeState(existing?.body, headSha, effectiveKind, now);
+	const body = formatRemovalComment({
+		reason,
+		headSha,
+		strikes,
+		strikeAt,
+		diagnosis,
+		failingJobs,
+		timestamp: now,
+	});
 
 	if (existing) {
 		await octokit.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
@@ -380,7 +421,11 @@ export async function runNotify({ octokit, owner, repo, pr, reason, webhookUrl, 
 	console.log(`PR #${pr.number}: reason=${reason} kind=${diagnosis.kind} strikes=${strikes}`);
 
 	if (reason === 'CI_FAILURE' && diagnosis.kind === 'head' && strikes >= STRIKE_LIMIT) {
-		await rerunQualityChecks(octokit, owner, repo, headSha);
+		try {
+			await rerequestGuardCheck(octokit, owner, repo, headSha);
+		} catch (error) {
+			console.warn(`Failed to re-request '${CHECK_NAME}' check run (non-fatal): ${error.message}`);
+		}
 		await sendStrikeWebhook(
 			{
 				pr_number: pr.number,
@@ -417,7 +462,7 @@ export async function runCheck({ octokit, owner, repo, prNumber, headSha }) {
 	}
 
 	const override = await findValidOverride(comments, {
-		since: sticky.updated_at || sticky.created_at,
+		since: marker.strikeAt || sticky.updated_at || sticky.created_at,
 		getPermission: (username) => getCollaboratorPermission(octokit, owner, repo, username),
 	});
 
@@ -460,7 +505,7 @@ export async function runOverride({
 	}
 
 	const { data: pr } = await octokit.rest.pulls.get({ owner, repo, pull_number: prNumber });
-	await rerunQualityChecks(octokit, owner, repo, pr.head.sha);
+	await rerequestGuardCheck(octokit, owner, repo, pr.head.sha, { requireFound: true });
 
 	await octokit.rest.reactions.createForIssueComment({
 		owner,
@@ -468,9 +513,7 @@ export async function runOverride({
 		comment_id: commentId,
 		content: '+1',
 	});
-	console.log(
-		`Override accepted from @${commenter} (${reason}); re-triggered ${QUALITY_WORKFLOW_FILE}`,
-	);
+	console.log(`Override accepted from @${commenter} (${reason}); re-requested '${CHECK_NAME}'`);
 }
 
 export async function main() {

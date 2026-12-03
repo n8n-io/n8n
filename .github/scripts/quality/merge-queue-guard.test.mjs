@@ -7,10 +7,11 @@ import {
 	findValidOverride,
 	formatRemovalComment,
 	formatRemovalMarker,
-	nextStrikeCount,
+	nextStrikeState,
 	parseMergeQueueBranch,
 	parseRemovalMarker,
 	runCheck,
+	runNotify,
 	runOverride,
 } from './merge-queue-guard.mjs';
 
@@ -18,6 +19,9 @@ const SHA_A = 'a'.repeat(40);
 const SHA_B = 'b'.repeat(40);
 const SHA_C = 'c'.repeat(40);
 const SHA_MASTER = '0'.repeat(40);
+const T1 = '2026-12-03T10:00:00.000Z';
+const T2 = '2026-12-03T10:10:00.000Z';
+const T3 = '2026-12-03T10:20:00.000Z';
 
 describe('parseMergeQueueBranch & removal marker', () => {
 	it('parses gh-readonly-queue branch names', () => {
@@ -28,12 +32,17 @@ describe('parseMergeQueueBranch & removal marker', () => {
 		assert.equal(parseMergeQueueBranch('feature/foo'), null);
 	});
 
-	it('round-trips strike marker and accepts legacy marker', () => {
-		const marker = formatRemovalMarker({ sha: SHA_A, strikes: 2 });
-		assert.deepEqual(parseRemovalMarker(`${marker}\nsome body`), { sha: SHA_A, strikes: 2 });
+	it('round-trips strike marker with strike_at and accepts legacy marker', () => {
+		const marker = formatRemovalMarker({ sha: SHA_A, strikes: 2, strikeAt: T2 });
+		assert.deepEqual(parseRemovalMarker(`${marker}\nsome body`), {
+			sha: SHA_A,
+			strikes: 2,
+			strikeAt: T2,
+		});
 		assert.deepEqual(parseRemovalMarker('<!-- merge-queue-removal -->\nold text'), {
 			sha: null,
 			strikes: 0,
+			strikeAt: null,
 		});
 		assert.equal(parseRemovalMarker('plain comment'), null);
 	});
@@ -91,13 +100,14 @@ describe('classifyMergeQueueFailure', () => {
 });
 
 describe('extractFailingJobs & strike tracking', () => {
-	it('filters rollup jobs and extracts failed step names', () => {
+	it('filters all three rollup jobs and extracts failed step names', () => {
 		const jobs = [
 			{
 				name: 'Required Checks',
 				conclusion: 'failure',
 				steps: [{ name: 'Validate', conclusion: 'failure' }],
 			},
+			{ name: 'Required PR Quality Checks', conclusion: 'failure', steps: [] },
 			{ name: 'Unit tests / Unit tests', conclusion: 'failure', steps: [] },
 			{
 				name: 'Unit tests / Frontend (4/4)',
@@ -118,13 +128,25 @@ describe('extractFailingJobs & strike tracking', () => {
 		]);
 	});
 
-	it('increments strikes only on head-of-chain failures for the same SHA and resets on new SHA', () => {
-		const strike1Body = formatRemovalMarker({ sha: SHA_A, strikes: 1 });
-		assert.equal(nextStrikeCount(null, SHA_A, 'head'), 1);
-		assert.equal(nextStrikeCount(strike1Body, SHA_A, 'head'), 2);
-		assert.equal(nextStrikeCount(strike1Body, SHA_A, 'collateral'), 1);
-		assert.equal(nextStrikeCount(strike1Body, SHA_B, 'head'), 1);
-		assert.equal(nextStrikeCount(strike1Body, SHA_B, 'collateral'), 0);
+	it('increments strikes only on head failures, preserves strike_at on collateral/non-CI, and resets on new SHA', () => {
+		const strike1Body = formatRemovalMarker({ sha: SHA_A, strikes: 1, strikeAt: T1 });
+		assert.deepEqual(nextStrikeState(null, SHA_A, 'head', T1), { strikes: 1, strikeAt: T1 });
+		assert.deepEqual(nextStrikeState(strike1Body, SHA_A, 'head', T2), { strikes: 2, strikeAt: T2 });
+		// Collateral or unknown preserves both strikes and strikeAt so accepted overrides survive
+		assert.deepEqual(nextStrikeState(strike1Body, SHA_A, 'collateral', T3), {
+			strikes: 1,
+			strikeAt: T1,
+		});
+		assert.deepEqual(nextStrikeState(strike1Body, SHA_A, 'unknown', T3), {
+			strikes: 1,
+			strikeAt: T1,
+		});
+		// New SHA resets
+		assert.deepEqual(nextStrikeState(strike1Body, SHA_B, 'head', T3), { strikes: 1, strikeAt: T3 });
+		assert.deepEqual(nextStrikeState(strike1Body, SHA_B, 'collateral', T3), {
+			strikes: 0,
+			strikeAt: null,
+		});
 	});
 
 	it('formats distinct comments for collateral, strike 1, and strike 2', () => {
@@ -134,7 +156,7 @@ describe('extractFailingJobs & strike tracking', () => {
 			strikes: 0,
 			diagnosis: { kind: 'collateral', rootPrNumber: 44247, rootRun: {}, failedRun: {} },
 			failingJobs: [],
-			timestamp: '2026-12-03T00:00:00Z',
+			timestamp: T1,
 		});
 		assert.match(collateral, /collateral behind failing PR #44247/);
 
@@ -142,7 +164,11 @@ describe('extractFailingJobs & strike tracking', () => {
 			reason: 'CI_FAILURE',
 			headSha: SHA_A,
 			strikes: 2,
-			diagnosis: { kind: 'head', failedRun: { name: 'CI', html_url: 'https://example.com/run/1' } },
+			strikeAt: T2,
+			diagnosis: {
+				kind: 'head',
+				failedRun: { name: 'CI', html_url: 'https://example.com/run/1' },
+			},
 			failingJobs: [
 				{
 					name: 'Unit tests / Frontend',
@@ -150,14 +176,14 @@ describe('extractFailingJobs & strike tracking', () => {
 					failedSteps: ['Test'],
 				},
 			],
-			timestamp: '2026-12-03T00:00:00Z',
+			timestamp: T2,
 		});
 		assert.match(strike2, /Merge queue blocked on `aaaaaaa` \(2 head-of-chain CI failures\)/);
 		assert.match(strike2, /\/merge-queue-override <reason>/);
 	});
 });
 
-describe('override parsing & check/override enforcement', () => {
+describe('override parsing & check/notify/override end-to-end', () => {
 	it('requires a non-empty reason after /merge-queue-override', () => {
 		assert.equal(extractOverrideReason('/merge-queue-override'), null);
 		assert.equal(extractOverrideReason('/merge-queue-override   '), null);
@@ -168,11 +194,10 @@ describe('override parsing & check/override enforcement', () => {
 		);
 	});
 
-	it('accepts override only after the sticky comment timestamp and from a write user', async () => {
+	it('accepts override only after strike_at and from a write user', async () => {
 		const perms = { outsider: 'read', maintainer: 'write' };
 		const getPermission = async (u) => perms[u] ?? 'none';
 
-		// Stale override before strike 2 and read-only user override are both rejected
 		const rejected = await findValidOverride(
 			[
 				{
@@ -206,11 +231,12 @@ describe('override parsing & check/override enforcement', () => {
 		});
 	});
 
-	it('runCheck blocks at 2 strikes on same SHA and passes on new SHA or valid override', async () => {
+	it('runCheck blocks at 2 strikes, clears on new SHA, and keeps override valid after later collateral comment updates', async () => {
 		const sticky = {
 			user: { login: 'github-actions[bot]' },
-			body: `${formatRemovalMarker({ sha: SHA_A, strikes: 2 })}\nblocked`,
-			updated_at: '2026-12-03T10:00:00Z',
+			body: `${formatRemovalMarker({ sha: SHA_A, strikes: 2, strikeAt: T1 })}\ncollateral later`,
+			// Comment was updated at T3 by a collateral removal, AFTER the T2 override
+			updated_at: T3,
 		};
 		const makeOctokit = (comments, permission = 'write') => ({
 			paginate: async () => comments,
@@ -241,14 +267,14 @@ describe('override parsing & check/override enforcement', () => {
 			headSha: SHA_B,
 		});
 
-		// Valid override after sticky updated_at clears
+		// Override posted at T2 (after strikeAt=T1, even though before collateral updated_at=T3) stays valid
 		await runCheck({
 			octokit: makeOctokit([
 				sticky,
 				{
 					user: { login: 'maintainer' },
 					body: '/merge-queue-override infra outage',
-					created_at: '2026-12-03T10:01:00Z',
+					created_at: T2,
 				},
 			]),
 			owner: 'n8n-io',
@@ -258,12 +284,147 @@ describe('override parsing & check/override enforcement', () => {
 		});
 	});
 
-	it('runOverride rejects non-write users and missing reasons', async () => {
+	it('runNotify at strike 2 re-requests Merge Queue Guard, sends webhook when configured, and preserves strikes on non-CI removals', async () => {
+		const rerequested = [];
+		const updatedComments = [];
+		const fetchCalls = [];
+		const origFetch = globalThis.fetch;
+		globalThis.fetch = async (url, init) => {
+			fetchCalls.push({ url, body: JSON.parse(init.body), headers: init.headers });
+			return { ok: true, status: 200 };
+		};
+
+		try {
+			const existingSticky = {
+				id: 99,
+				user: { login: 'github-actions[bot]' },
+				body: `${formatRemovalMarker({ sha: SHA_A, strikes: 1, strikeAt: T1 })}\nstrike 1`,
+			};
+			const makeOctokit = (checkRuns) => ({
+				paginate: async () => [existingSticky],
+				rest: {
+					actions: {
+						listWorkflowRunsForRepo: async () => ({
+							data: {
+								workflow_runs: [
+									{
+										id: 500,
+										name: 'CI: Pull Requests',
+										html_url: 'https://example.com/run/500',
+										head_branch: `gh-readonly-queue/master/pr-42-${SHA_MASTER}`,
+										head_sha: SHA_B,
+										conclusion: 'failure',
+										created_at: T2,
+									},
+								],
+							},
+						}),
+						listJobsForWorkflowRun: async () => ({
+							data: {
+								jobs: [
+									{
+										name: 'Unit tests / Frontend (4/4)',
+										conclusion: 'failure',
+										html_url: 'https://example.com/job/1',
+										steps: [{ name: 'Test', conclusion: 'failure' }],
+									},
+								],
+							},
+						}),
+					},
+					issues: {
+						listComments: {},
+						updateComment: async (args) => updatedComments.push(args),
+					},
+					checks: {
+						listForRef: async () => ({ data: { check_runs: checkRuns } }),
+						rerequestRun: async (args) => rerequested.push(args),
+					},
+				},
+			});
+
+			const pr = {
+				number: 42,
+				html_url: 'https://github.com/n8n-io/n8n/pull/42',
+				title: 'feat: test',
+				user: { login: 'alice' },
+				head: { sha: SHA_A },
+			};
+
+			// Non-CI removal preserves existing strike 1
+			await runNotify({
+				octokit: makeOctokit([]),
+				owner: 'n8n-io',
+				repo: 'n8n',
+				pr,
+				reason: 'CI_TIMEOUT',
+				webhookUrl: 'https://hooks.example.com/strike',
+				webhookToken: 'tok',
+				now: T2,
+			});
+			assert.match(
+				updatedComments.at(-1).body,
+				new RegExp(`sha=${SHA_A} strikes=1 strike_at=${T1}`),
+			);
+			assert.equal(fetchCalls.length, 0);
+
+			// Strike 2 re-requests completed check run and fires webhook (even if webhook unset case skips)
+			await runNotify({
+				octokit: makeOctokit([
+					{ id: 701, status: 'in_progress', completed_at: null },
+					{ id: 700, status: 'completed', completed_at: T1 },
+				]),
+				owner: 'n8n-io',
+				repo: 'n8n',
+				pr,
+				reason: 'CI_FAILURE',
+				webhookUrl: 'https://hooks.example.com/strike',
+				webhookToken: 'tok',
+				now: T2,
+			});
+			assert.deepEqual(rerequested, [{ owner: 'n8n-io', repo: 'n8n', check_run_id: 700 }]);
+			assert.equal(fetchCalls.length, 1);
+			assert.equal(fetchCalls[0].body.strikes, 2);
+			assert.equal(fetchCalls[0].headers['x-api-token'], 'tok');
+
+			// Unset webhook URL does not call fetch
+			await runNotify({
+				octokit: makeOctokit([{ id: 700, status: 'completed', completed_at: T1 }]),
+				owner: 'n8n-io',
+				repo: 'n8n',
+				pr,
+				reason: 'CI_FAILURE',
+				webhookUrl: '',
+				webhookToken: '',
+				now: T2,
+			});
+			assert.equal(fetchCalls.length, 1);
+		} finally {
+			globalThis.fetch = origFetch;
+		}
+	});
+
+	it('runOverride rejects non-write users/missing reasons and re-requests guard + reacts +1 on valid override', async () => {
 		const createdComments = [];
+		const rerequested = [];
+		const reactions = [];
 		const makeOctokit = (permission) => ({
 			rest: {
 				repos: { getCollaboratorPermissionLevel: async () => ({ data: { permission } }) },
 				issues: { createComment: async (args) => createdComments.push(args) },
+				pulls: { get: async () => ({ data: { head: { sha: SHA_A } } }) },
+				checks: {
+					listForRef: async () => ({
+						data: {
+							check_runs: [
+								{ id: 801, status: 'in_progress', completed_at: null },
+								{ id: 800, status: 'completed', completed_at: T1 },
+							],
+						},
+					}),
+					rerequestRun: async (args) => rerequested.push(args),
+				},
+				reactions: { createForIssueComment: async (args) => reactions.push(args) },
 			},
 		});
 
@@ -295,5 +456,17 @@ describe('override parsing & check/override enforcement', () => {
 			/requires a non-empty reason/,
 		);
 		assert.equal(createdComments.length, 1);
+
+		await runOverride({
+			octokit: makeOctokit('write'),
+			owner: 'n8n-io',
+			repo: 'n8n',
+			prNumber: 1,
+			commenter: 'maintainer',
+			commentId: 12,
+			commentBody: '/merge-queue-override master broken on Nov 30',
+		});
+		assert.deepEqual(rerequested, [{ owner: 'n8n-io', repo: 'n8n', check_run_id: 800 }]);
+		assert.deepEqual(reactions, [{ owner: 'n8n-io', repo: 'n8n', comment_id: 12, content: '+1' }]);
 	});
 });

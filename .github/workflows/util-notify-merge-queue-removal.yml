@@ -18,7 +18,8 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      actions: write
+      actions: read
+      checks: write
       issues: write
       pull-requests: write
     # MERGE/ALREADY_MERGED are successful exits, MANUAL is the author's own doing.
