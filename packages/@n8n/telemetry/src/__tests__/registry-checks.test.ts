@@ -263,6 +263,7 @@ describe('TELEMETRY_EVENT', () => {
 		};
 
 		expect(event.properties.safeParse(payload).success).toBe(true);
+		expect(event.properties.safeParse({ ...payload, previous_version: 1 }).success).toBe(true);
 		expect(event.properties.safeParse({ ...payload, user_id: undefined }).success).toBe(false);
 		expect(event.getValidationError({ ...payload, skill_name: 'secret' })).not.toBeNull();
 	});

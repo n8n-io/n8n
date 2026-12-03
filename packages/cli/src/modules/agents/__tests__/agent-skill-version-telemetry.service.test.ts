@@ -348,6 +348,11 @@ describe('AgentSkillVersionTelemetryService', () => {
 						is_older_than_latest: isOlder,
 					}),
 				);
+				expect(
+					TELEMETRY_EVENT.AGENTS.AGENT_SKILL_VERSION_CHANGED.getValidationError(
+						telemetry.track.mock.calls[0][1],
+					),
+				).toBeNull();
 			},
 		);
 
