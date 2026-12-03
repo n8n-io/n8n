@@ -110,7 +110,7 @@ it.each([
 		service.importSnapshots(user, {
 			...input,
 			expectedVersionId: state === 'changed scope' ? latest.version.id : randomUUID(),
-			target: { projectId: 'another-project' },
+			target: state === 'changed scope' ? { projectId: 'another-project' } : input.target,
 		}),
 	).rejects.toThrow(error);
 	expect(projectScope.getProjectIds).toHaveBeenCalledTimes(state === 'missing' ? 0 : 2);
