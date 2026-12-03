@@ -15,18 +15,22 @@ import type { SecurityContext } from '@n8n/permissions';
 import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
 import type { McpServer } from '../database/entities/mcp-server.entity';
 import { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
+import { AgentToolPort, type AgentToolRefusal } from '../ports/agent-tool.port';
+import { NodeToolPort, type NodeToolRefusal } from '../ports/node-tool.port';
 import { OAuthClientNamePort } from '../ports/oauth-client-name.port';
 import {
 	WorkflowToolPort,
 	type WorkflowToolInputSchema,
 	type WorkflowToolRefusal,
-	type WorkflowToolRunResult,
 } from '../ports/workflow-tool.port';
 import {
+	applyFixedInputs,
 	applyInputSettings,
+	invalidFixedInputs,
 	missingRequiredInputs,
 	readInputSettings,
 } from '../utils/mcp-server-tool-data';
+import { readNodeTool } from '../utils/mcp-server-node-tool';
 import { inputNamesOf } from '../utils/mcp-server-tool-draft';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
 import { McpServerRunCap } from './mcp-server-run-cap.service';
@@ -69,6 +73,43 @@ const REFUSAL_MESSAGES: Record<WorkflowToolRefusal, string> = {
 		'The workflow of this tool does not allow calls from other workflows of its project. Change its settings to use this tool.',
 };
 
+const AGENT_MAX_RUN_MS = 5 * 60_000;
+
+const AGENT_INPUT: ToolInputSchema = {
+	type: 'object',
+	properties: {
+		message: { type: 'string', description: 'The message to the agent.' },
+		sessionId: {
+			type: 'string',
+			description:
+				'The sessionId from an earlier result of this tool. Send it to continue that conversation without having to repeat previous messages. Omit it to start a new conversation.',
+		},
+	},
+	required: ['message'],
+};
+
+const AGENT_REFUSAL_MESSAGES: Record<AgentToolRefusal, string> = {
+	not_found: 'The agent of this tool no longer exists. Ask a builder of the server to fix it.',
+	moved: 'The agent of this tool moved to another project. Ask a builder of the server to fix it.',
+	not_published: 'The agent of this tool is not published. Publish it to use this tool.',
+	agents_disabled: 'Agents are turned off on this n8n instance, so this tool cannot run.',
+};
+
+const AGENT_FAILURE_MESSAGE =
+	'The agent of this tool failed. A builder of the server can see the details in the sessions of the agent.';
+const AGENT_NEW_SESSION_NOTE =
+	'The sessionId you sent was not found, so this call started a new conversation. To continue this conversation, send the sessionId from this result.';
+const AGENT_MISSING_MESSAGE = 'Send a "message" with the text for the agent.';
+
+const NODE_REFUSAL_MESSAGES: Record<NodeToolRefusal, string> = {
+	node_unavailable:
+		'The node of this tool cannot run as a tool. Ask a builder of the server to fix it.',
+	credential_unavailable:
+		'The credential of this tool is not available. Ask a builder of the server to fix it.',
+};
+
+const NODE_RUNNING_MESSAGE = 'The node is still running. Its result is not available to this call.';
+
 const RUN_STATUS_MESSAGES = {
 	running: 'The workflow is still running. Its result is not available to this call.',
 	waiting: 'The workflow waits for input. Its result is not available to this call.',
@@ -103,6 +144,17 @@ function missingInputsMessage(names: string[]): string {
 		: `The required inputs ${list} are missing. Send a value for each.`;
 }
 
+function invalidFixedInputsMessage(names: string[]): string {
+	const list = names.map((name) => `"${name}"`).join(', ');
+	return names.length === 1
+		? `The fixed value for input ${list} no longer matches the workflow trigger. Ask a builder of the server to update the tool.`
+		: `The fixed values for inputs ${list} no longer match the workflow trigger. Ask a builder of the server to update the tool.`;
+}
+
+function agentRunningMessage(sessionId: string): string {
+	return `The agent is still working. Its answer is not available to this call. To continue this conversation after the agent finishes, send the sessionId "${sessionId}".`;
+}
+
 function errorResult(text: string): CallToolResult {
 	return { isError: true, content: [{ type: 'text', text }] };
 }
@@ -118,6 +170,8 @@ export class McpServerRuntimeService {
 		private readonly clients: OAuthClientNamePort,
 		private readonly runCap: McpServerRunCap,
 		private readonly events: EventService,
+		private readonly agents: AgentToolPort,
+		private readonly nodes: NodeToolPort,
 	) {}
 
 	/** Checks the token and the connect scope of the person, for this server only. */
@@ -194,8 +248,30 @@ export class McpServerRuntimeService {
 	}
 
 	private async inputSchema(server: McpServer, tool: McpServerTool): Promise<ToolInputSchema> {
-		if (tool.kind !== 'workflow' || !tool.targetId) return toToolInputSchema(ANY_INPUT);
-		const described = await this.workflows.describe(server.projectId, tool.targetId);
+		switch (tool.kind) {
+			case 'workflow':
+				return tool.targetId
+					? await this.workflowInputSchema(server, tool, tool.targetId)
+					: toToolInputSchema(ANY_INPUT);
+			case 'agent':
+				return AGENT_INPUT;
+			case 'node': {
+				const node = readNodeTool(tool.toolData);
+				return toToolInputSchema(
+					node ? await this.nodes.inputSchema(server.projectId, node) : ANY_INPUT,
+				);
+			}
+			default:
+				return toToolInputSchema(ANY_INPUT);
+		}
+	}
+
+	private async workflowInputSchema(
+		server: McpServer,
+		tool: McpServerTool,
+		workflowId: string,
+	): Promise<ToolInputSchema> {
+		const described = await this.workflows.describe(server.projectId, workflowId);
 		if (!described.callable) return toToolInputSchema(ANY_INPUT);
 		return toToolInputSchema(
 			applyInputSettings(described.inputSchema, readInputSettings(tool.toolData)),
@@ -211,7 +287,7 @@ export class McpServerRuntimeService {
 		const startedAt = Date.now();
 		let outcome: CallOutcome | { invalidInput: string };
 		try {
-			outcome = await this.runTool(server, tool, request.params.arguments ?? {});
+			outcome = await this.runTool(server, tool, request.params.arguments ?? {}, caller);
 		} catch (error) {
 			await this.trackCall(server, tool, caller, 'error', Date.now() - startedAt);
 			throw error;
@@ -225,32 +301,124 @@ export class McpServerRuntimeService {
 		server: McpServer,
 		tool: McpServerTool,
 		input: unknown,
+		caller: McpServerCaller,
 	): Promise<CallOutcome | { invalidInput: string }> {
-		if (tool.kind !== 'workflow' || !tool.targetId) {
+		if (tool.kind === 'node') return await this.runNodeTool(server, tool, input);
+		if (!tool.targetId) {
 			return { status: 'error', result: errorResult(REFUSAL_MESSAGES.not_found) };
 		}
+		switch (tool.kind) {
+			case 'workflow':
+				return await this.runWorkflowTool(server, tool, tool.targetId, input);
+			case 'agent':
+				return await this.runAgentTool(server, tool.targetId, input, caller);
+			default:
+				return { status: 'error', result: errorResult(REFUSAL_MESSAGES.not_found) };
+		}
+	}
 
-		const missing = await this.missingRequiredInputs(server, tool, tool.targetId, input);
-		if (missing.length > 0) {
-			return { status: 'error', result: errorResult(missingInputsMessage(missing)) };
+	private async runNodeTool(
+		server: McpServer,
+		tool: McpServerTool,
+		input: unknown,
+	): Promise<CallOutcome | { invalidInput: string }> {
+		const node = readNodeTool(tool.toolData);
+		if (!node) {
+			return { status: 'error', result: errorResult(NODE_REFUSAL_MESSAGES.node_unavailable) };
+		}
+		const run = await this.inRunSlot(
+			server.id,
+			async () =>
+				await this.nodes.run(server.projectId, node, isRecord(input) ? input : {}, {
+					waitMs: RUN_WAIT_MS,
+				}),
+		);
+		if (!run) return { status: 'error', result: errorResult(SERVER_BUSY_MESSAGE) };
+
+		switch (run.status) {
+			case 'refused':
+				return { status: 'error', result: errorResult(NODE_REFUSAL_MESSAGES[run.reason]) };
+			case 'invalid_input':
+				return { invalidInput: run.message };
+			case 'success':
+				return {
+					status: 'success',
+					result: { content: [{ type: 'text', text: JSON.stringify(run.output) }] },
+				};
+			case 'error':
+				return { status: 'error', result: errorResult(run.message) };
+			case 'running':
+				return { status: 'error', result: errorResult(NODE_RUNNING_MESSAGE) };
+		}
+	}
+
+	private async runAgentTool(
+		server: McpServer,
+		agentId: string,
+		input: unknown,
+		caller: McpServerCaller,
+	): Promise<CallOutcome | { invalidInput: string }> {
+		const { message, sessionId } = isRecord(input) ? input : {};
+		if (typeof message !== 'string' || message.trim() === '') {
+			return { invalidInput: AGENT_MISSING_MESSAGE };
+		}
+		const requestedSessionId =
+			typeof sessionId === 'string' && sessionId.trim() !== '' ? sessionId.trim() : undefined;
+
+		const run = await this.inRunSlot(
+			server.id,
+			async () =>
+				await this.agents.run(
+					server.projectId,
+					agentId,
+					{ message, sessionId: requestedSessionId },
+					{ serverId: server.id, userId: caller.userId },
+					{ waitMs: RUN_WAIT_MS, maxRunMs: AGENT_MAX_RUN_MS },
+				),
+		);
+		if (!run) return { status: 'error', result: errorResult(SERVER_BUSY_MESSAGE) };
+
+		switch (run.status) {
+			case 'refused':
+				return { status: 'error', result: errorResult(AGENT_REFUSAL_MESSAGES[run.reason]) };
+			case 'success': {
+				const answer = {
+					response: run.text,
+					sessionId: run.sessionId,
+					...(requestedSessionId &&
+						requestedSessionId !== run.sessionId && { sessionNote: AGENT_NEW_SESSION_NOTE }),
+				};
+				return {
+					status: 'success',
+					result: { content: [{ type: 'text', text: JSON.stringify(answer) }] },
+				};
+			}
+			case 'error':
+				return { status: 'error', result: errorResult(run.message ?? AGENT_FAILURE_MESSAGE) };
+			case 'running':
+				return { status: 'error', result: errorResult(agentRunningMessage(run.sessionId)) };
+		}
+	}
+
+	private async runWorkflowTool(
+		server: McpServer,
+		tool: McpServerTool,
+		workflowId: string,
+		input: unknown,
+	): Promise<CallOutcome | { invalidInput: string }> {
+		const prepared = await this.prepareInputs(server, tool, workflowId, input);
+		if (!prepared.ok) {
+			return { status: 'error', result: errorResult(prepared.error) };
 		}
 
-		const release = this.runCap.tryAcquire(server.id);
-		if (!release) return { status: 'error', result: errorResult(SERVER_BUSY_MESSAGE) };
-
-		let run: WorkflowToolRunResult;
-		try {
-			run = await this.workflows.run(server.projectId, tool.targetId, input, {
-				waitMs: RUN_WAIT_MS,
-			});
-		} catch (error) {
-			release();
-			throw error;
-		}
-
-		// A started run holds its slot until the execution finishes, also after the wait.
-		if ('finished' in run) run.finished.then(release, release);
-		else release();
+		const run = await this.inRunSlot(
+			server.id,
+			async () =>
+				await this.workflows.run(server.projectId, workflowId, prepared.input, {
+					waitMs: RUN_WAIT_MS,
+				}),
+		);
+		if (!run) return { status: 'error', result: errorResult(SERVER_BUSY_MESSAGE) };
 
 		switch (run.status) {
 			case 'refused':
@@ -279,22 +447,52 @@ export class McpServerRuntimeService {
 		}
 	}
 
+	private async inRunSlot<T extends object>(
+		serverId: string,
+		start: () => Promise<T>,
+	): Promise<T | null> {
+		const release = this.runCap.tryAcquire(serverId);
+		if (!release) return null;
+		let run: T;
+		try {
+			run = await start();
+		} catch (error) {
+			release();
+			throw error;
+		}
+		// A started run holds its slot until the execution finishes, also after the wait.
+		if ('finished' in run && run.finished instanceof Promise) run.finished.then(release, release);
+		else release();
+		return run;
+	}
+
 	/**
-	 * The required inputs that the call did not send. Only inputs that the published trigger still
-	 * declares count. Without a required input, the published version is not loaded.
+	 * Validates fixed values against the published trigger, checks required AI inputs, and merges
+	 * fixed values into the call arguments. Only inputs that the published trigger still declares
+	 * count. Without a required or fixed input, the published version is not loaded.
 	 */
-	private async missingRequiredInputs(
+	private async prepareInputs(
 		server: McpServer,
 		tool: McpServerTool,
 		workflowId: string,
 		input: unknown,
-	): Promise<string[]> {
+	): Promise<{ ok: true; input: unknown } | { ok: false; error: string }> {
 		const settings = readInputSettings(tool.toolData);
-		if (![...settings.values()].some(({ required }) => required)) return [];
+		const needsDescribe = [...settings.values()].some(
+			(setting) => setting.mode === 'fixed' || setting.required,
+		);
+		if (!needsDescribe) return { ok: true, input };
 		const described = await this.workflows.describe(server.projectId, workflowId);
 		// A broken tool goes on to the run, which returns the reason.
-		if (!described.callable) return [];
-		return missingRequiredInputs(input, settings, inputNamesOf(described.inputSchema));
+		if (!described.callable) return { ok: true, input };
+		const invalidFixed = invalidFixedInputs(described.inputSchema, settings);
+		if (invalidFixed.length > 0) {
+			return { ok: false, error: invalidFixedInputsMessage(invalidFixed) };
+		}
+		const declaredNames = inputNamesOf(described.inputSchema);
+		const missing = missingRequiredInputs(input, settings, declaredNames);
+		if (missing.length > 0) return { ok: false, error: missingInputsMessage(missing) };
+		return { ok: true, input: applyFixedInputs(input, settings, declaredNames) };
 	}
 
 	private async trackCall(

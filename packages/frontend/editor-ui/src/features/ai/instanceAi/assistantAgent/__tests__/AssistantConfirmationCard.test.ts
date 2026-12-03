@@ -188,7 +188,6 @@ describe('AssistantConfirmationCard', () => {
 		const appBlueprint = {
 			name: 'Planner',
 			namespace: 'planner',
-			visibility: 'project' as const,
 			description: 'Plan weekly tasks.',
 			theme: 'both' as const,
 		};
@@ -327,7 +326,7 @@ describe('AssistantConfirmationCard', () => {
 			},
 		});
 
-		await fireEvent.click(getByText('Use destination'));
+		await fireEvent.click(getByText('Allow'));
 
 		expect(sent(emitted().submit)).toEqual([
 			[{ kind: 'credentialDestination', approved: true, origin: 'https://api.example.com' }],

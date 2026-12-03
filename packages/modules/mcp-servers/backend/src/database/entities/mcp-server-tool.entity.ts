@@ -28,9 +28,10 @@ export class McpServerTool extends WithTimestamps {
 	draftSource: McpServerToolDraftSource;
 
 	/**
-	 * Settings of the tool. For a workflow tool: `{ inputs: { [inputName]: { description, required } } }`,
-	 * the settings of its trigger inputs. `null` when the builder set nothing. Code reads it with
-	 * `readInputSettings`, because the column can hold any JSON.
+	 * Settings of the tool. For a workflow tool: `{ inputs: { [inputName]: { mode?: 'ai', description, required } | { mode: 'fixed', value } } }`,
+	 * the settings of its trigger inputs (`mode` defaults to `'ai'` for older rows). `null` when
+	 * the builder set nothing. Code reads it with `readInputSettings`, because the column can hold
+	 * any JSON.
 	 */
 	@JsonColumn({ nullable: true })
 	toolData: Record<string, unknown> | null;

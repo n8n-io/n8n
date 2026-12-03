@@ -1,4 +1,9 @@
-import type { McpServerToolDraftSource, McpServerToolInputSettings } from '@n8n/api-types';
+import type {
+	McpServerNodeTool,
+	McpServerToolDraftSource,
+	McpServerToolInputSettings,
+	McpServerToolKind,
+} from '@n8n/api-types';
 import {
 	BaseRepository,
 	isUniqueConstraintError,
@@ -27,6 +32,27 @@ export type NewWorkflowTool = {
 	toolData?: Record<string, unknown>;
 };
 
+export type NewAgentTool = {
+	agentId: string;
+	toolName: string;
+	description: string;
+	draftSource?: McpServerToolDraftSource;
+};
+
+export type NewNodeTool = {
+	toolName: string;
+	description: string;
+	node: McpServerNodeTool;
+};
+
+type NewToolRow = {
+	targetId: string | null;
+	toolName: string;
+	description: string;
+	draftSource?: McpServerToolDraftSource;
+	toolData?: Record<string, unknown>;
+};
+
 export type McpServerToolFixtureRow = Partial<
 	Pick<
 		McpServerTool,
@@ -39,7 +65,7 @@ export type McpServerToolChanges = Partial<
 	Pick<McpServerTool, 'toolName' | 'description'> & {
 		draftSource: McpServerToolDraftSource;
 		/** The settings of the trigger inputs of a workflow tool, by input name. */
-		toolData: { inputs: Record<string, McpServerToolInputSettings> };
+		toolData: { inputs: Record<string, McpServerToolInputSettings> } | { node: McpServerNodeTool };
 	}
 >;
 
@@ -102,6 +128,48 @@ export class McpServerToolRepository {
 		tools: NewWorkflowTool[],
 		ctx: OperationContext = {},
 	): Promise<McpServerTool[]> {
+		return await this.appendTools(
+			serverId,
+			'workflow',
+			tools.map(({ workflowId, ...tool }) => ({ targetId: workflowId, ...tool })),
+			ctx,
+		);
+	}
+
+	async addAgentTool(
+		serverId: string,
+		{ agentId, ...tool }: NewAgentTool,
+		ctx: OperationContext = {},
+	): Promise<McpServerTool> {
+		const [saved] = await this.appendTools(
+			serverId,
+			'agent',
+			[{ targetId: agentId, ...tool }],
+			ctx,
+		);
+		return saved;
+	}
+
+	async addNodeTool(
+		serverId: string,
+		{ node, ...tool }: NewNodeTool,
+		ctx: OperationContext = {},
+	): Promise<McpServerTool> {
+		const [saved] = await this.appendTools(
+			serverId,
+			'node',
+			[{ targetId: null, ...tool, toolData: { node } }],
+			ctx,
+		);
+		return saved;
+	}
+
+	private async appendTools(
+		serverId: string,
+		kind: McpServerToolKind,
+		tools: NewToolRow[],
+		ctx: OperationContext,
+	): Promise<McpServerTool[]> {
 		return await this.table.runInTransaction(ctx, async (manager) => {
 			const last = await manager.findOne(McpServerTool, {
 				where: { serverId },
@@ -113,8 +181,8 @@ export class McpServerToolRepository {
 				manager.create(McpServerTool, {
 					id: uuidv7(),
 					serverId,
-					kind: 'workflow',
-					targetId: tool.workflowId,
+					kind,
+					targetId: tool.targetId,
 					toolName: tool.toolName,
 					description: tool.description,
 					draftSource: tool.draftSource ?? 'defaults',
@@ -140,6 +208,34 @@ export class McpServerToolRepository {
 		return await this.table.runInTransaction(ctx, async (manager) => {
 			try {
 				await manager.update(McpServerTool, { id: toolId, serverId }, changes);
+			} catch (error) {
+				throw toNameConflict(error);
+			}
+			return await manager.findOneBy(McpServerTool, { id: toolId, serverId });
+		});
+	}
+
+	/**
+	 * Reads the tool again in the transaction of the write and writes the changes that `build`
+	 * returns for that row. Postgres locks the row, so a parallel edit cannot get lost.
+	 */
+	async updateInServerFromCurrent(
+		serverId: string,
+		toolId: string,
+		build: (current: McpServerTool) => McpServerToolChanges,
+		ctx: OperationContext = {},
+	): Promise<McpServerTool | null> {
+		return await this.table.runInTransaction(ctx, async (manager) => {
+			const current = await manager.findOne(McpServerTool, {
+				where: { id: toolId, serverId },
+				lock:
+					manager.connection.options.type === 'postgres'
+						? { mode: 'pessimistic_write' }
+						: undefined,
+			});
+			if (!current) return null;
+			try {
+				await manager.update(McpServerTool, { id: toolId, serverId }, build(current));
 			} catch (error) {
 				throw toNameConflict(error);
 			}

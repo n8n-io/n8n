@@ -15,14 +15,19 @@ export class InstancePolicyPage extends BasePage {
 		await this.fillByTestId('instance-policy-search', text);
 	}
 
+	/** The Nodes tab names it "Filter by access and source", so a test id finds it on both tabs. */
 	getAccessFilter(): Locator {
-		return this.page.getByRole('combobox', { name: 'Filter by access' });
+		return this.page.getByTestId('instance-policy-access-filter');
 	}
 
-	/** `name` is the start of the option label, which ends with a count, as in `Restricted (1)`. */
+	/** `name` is the start of the item label, which ends with a count, as in `Restricted (1)`. */
 	async filterByAccess(name: AccessLabel) {
 		await this.getAccessFilter().click();
-		await this.page.getByRole('option', { name: new RegExp(`^${name} \\(`) }).click();
+		const label = new RegExp(`^${name} \\(`);
+		await this.page
+			.getByRole('menuitemcheckbox', { name: label })
+			.or(this.page.getByRole('menuitem', { name: label }))
+			.click();
 	}
 
 	/** The name button of a row, which opens the access dialog of the type. */

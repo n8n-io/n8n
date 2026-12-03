@@ -18,7 +18,8 @@ import type { ExternalSecretsProxy } from './external-secrets-proxy';
 /** Standardized mock HTTP response returned by the eval mock handler. */
 export interface EvalMockHttpResponse {
 	body: unknown;
-	headers: Record<string, string>;
+	/** A list keeps each value apart, like `set-cookie` in a real response. */
+	headers: Record<string, string | string[]>;
 	statusCode: number;
 }
 
@@ -59,15 +60,15 @@ declare module 'n8n-workflow' {
 		 * Only set by the eval execution service — never present in normal executions.
 		 */
 		evalLlmMockHandler?: EvalLlmMockHandler;
+		/**
+		 * Guard for the requests of the node tools of an agent test chat.
+		 * The request helpers ask it just before they send a request, after the credential has signed it.
+		 * Return a response to answer the request, or `undefined` to send the request as usual.
+		 * It is set for one node execution only, so it never touches other executions.
+		 */
+		nodeRequestGuard?: EvalLlmMockHandler;
 		/** Eval only: answers for non-HTTP nodes at run time. Never present in normal executions. */
 		evalNodeMockHandler?: EvalNodeMockHandler;
-		/**
-		 * Eval only: the proxy (`http://host:port`) that every outbound HTTP request of a
-		 * simulated-services eval run goes through, so its vendor calls reach the sim
-		 * server. Applied after credential auth and signing, so the request is the one
-		 * production sends. Never present in normal executions.
-		 */
-		evalEgressProxy?: string;
 		'data-table'?: { dataTableProxyProvider: DataTableProxyProvider };
 		'dynamic-credentials'?: { credentialCheckProxy: DynamicCredentialCheckProxyProvider };
 		'oauth-jwe'?: { oauthJweProxyProvider: OauthJweProxyProvider };

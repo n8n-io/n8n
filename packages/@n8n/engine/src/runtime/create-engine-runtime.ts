@@ -11,6 +11,7 @@ import type { ExternalDependencies } from '../dependencies';
 import {
 	assertValidStalenessThresholds,
 	CancelExecutionService,
+	ErrorWorkflowStarter,
 	ExecutionFileCleanup,
 	ExecutionQueryService,
 	ExecutionStartHandler,
@@ -30,10 +31,18 @@ import {
 } from '../lifecycle-events';
 import type { LifecycleEventPublisher } from '../lifecycle-events';
 import { createConsoleLogger, type EngineLogger } from '../logging';
-import type { EngineWorkQueues } from '../queue';
+import {
+	orchestrationMessageSchema,
+	stepMessageSchema,
+	type WorkQueueFactory,
+	type OrchestrationMessage,
+	type StepMessage,
+} from '../queue';
 import {
 	DEFAULT_RECONCILIATION_BATCH_SIZE,
 	DEFAULT_RECONCILIATION_INTERVAL_MS,
+	PendingErrorWorkflowDetector,
+	PendingErrorWorkflowRepair,
 	QueuedExecutionDetector,
 	QueuedExecutionRepair,
 	QueuedStepDetector,
@@ -52,6 +61,15 @@ import { createEngineServer, type EngineServerDeps } from '../server';
 /** The parts of the engine that a process can run. */
 export const ENGINE_ROLES = ['api', 'orchestrator', 'step-worker'] as const;
 export type EngineRole = (typeof ENGINE_ROLES)[number];
+
+/** Lets the host observe the engine. The runtime calls each member once. */
+export interface EngineRuntimeInstrumentation {
+	/**
+	 * Wraps the stores that the runtime builds. The runtime and the external
+	 * dependencies use only the result.
+	 */
+	wrapStores(stores: EngineStores): EngineStores;
+}
 
 export interface EngineRuntimeOptions {
 	/**
@@ -102,17 +120,20 @@ export interface EngineRuntimeOptions {
 	/** How often the engine searches for stuck rows. Defaults to a minute. */
 	reconciliationIntervalMs?: number;
 	/**
-	 * The queues to run on, with their concurrency already set. The runtime
-	 * starts and stops the queues its roles consume. The host closes their
-	 * connections.
+	 * Builds the work queues. The runtime asks for an orchestration queue and a
+	 * step queue, and starts and stops the consumers of its roles.
 	 */
-	queues: EngineWorkQueues;
+	workQueueFactory: WorkQueueFactory;
+	/** The maximum number of handlers that each queue runs at once. Defaults to 1 each. */
+	concurrency?: { orchestration?: number; step?: number };
 	/**
 	 * Which ended executions the engine deletes, with their files. No default:
 	 * absent, the engine deletes nothing, so no host deletes data by omission.
 	 * The orchestrator role runs the sweeper. Needs `deleteExecutionFiles`.
 	 */
 	retention?: ExecutionRetentionPolicy;
+	/** Absent, the runtime uses the stores as it builds them. */
+	instrumentation?: EngineRuntimeInstrumentation;
 }
 
 /** A built engine, ready for a host to serve. */
@@ -146,10 +167,12 @@ export function createEngineRuntime({
 	externalDependencies,
 	resumeSecret: givenResumeSecret,
 	waitSweepIntervalMs,
-	queues,
+	workQueueFactory,
+	concurrency = {},
 	staleness,
 	reconciliationIntervalMs = DEFAULT_RECONCILIATION_INTERVAL_MS,
 	retention,
+	instrumentation,
 }: EngineRuntimeOptions): EngineRuntime {
 	// An empty value is how an unset environment variable usually arrives.
 	const resumeSecret = givenResumeSecret || undefined;
@@ -178,8 +201,12 @@ export function createEngineRuntime({
 	// otherwise fail every write of a row that becomes `queued` or `running`.
 	if (staleness !== undefined) assertValidStalenessThresholds(staleness);
 
-	const { orchestration: orchestrationQueue, step: stepQueue } = queues;
-	const { executionStore, stepStore, executionViewStore } = createStores(dataSource, staleness);
+	const orchestrationPublisher =
+		workQueueFactory.createPublisher<OrchestrationMessage>('orchestration');
+	const stepPublisher = workQueueFactory.createPublisher<StepMessage>('step');
+	const builtStores = createStores(dataSource, staleness);
+	const { executionStore, stepStore, executionViewStore } =
+		instrumentation?.wrapStores(builtStores) ?? builtStores;
 	// Built once, not per handler: the factory must not run twice.
 	const dependencies =
 		externalDependencies?.({ executionStore, stepStore, executionViewStore }) ?? {};
@@ -190,34 +217,32 @@ export function createEngineRuntime({
 		lifecycleEventPublisher,
 	);
 
+	// One start path for every execution: the API, a step's sub-execution and an
+	// error execution all admit and validate here, and only the engine's own
+	// callers can set a parent link or an error source.
+	const startExecution = new StartExecutionService(
+		admittance,
+		executionStore,
+		stepStore,
+		orchestrationPublisher,
+	);
+	// One error start for a failed execution and for the repair.
+	const errorWorkflowStarter = new ErrorWorkflowStarter(
+		executionStore,
+		stepStore,
+		startExecution,
+		logger,
+		dependencies.resolveErrorWorkflow,
+	);
 	// One cancel path for the API and for an execution that ends with sub-executions.
 	const cancelExecution = new CancelExecutionService(
 		executionStore,
 		stepStore,
 		lifecycleEventPublisherFactory,
 		responseSender,
-		stepQueue,
+		stepPublisher,
 	);
-	const orchestrationWorker = new OrchestrationWorker(
-		orchestrationQueue,
-		new ExecutionStartHandler(
-			executionStore,
-			stepStore,
-			orchestrationQueue,
-			lifecycleEventPublisherFactory,
-		),
-		new StepSettledHandler(
-			executionStore,
-			stepStore,
-			stepQueue,
-			orchestrationQueue,
-			lifecycleEventPublisherFactory,
-			responseSender,
-			cancelExecution,
-			logger,
-		),
-	);
-	const waitSweeper = new WaitSweeper(stepStore, stepQueue, logger, waitSweepIntervalMs);
+	const waitSweeper = new WaitSweeper(stepStore, stepPublisher, logger, waitSweepIntervalMs);
 	const reconciliationSweeper = new ReconciliationSweeper(
 		[
 			new QueuedExecutionDetector(
@@ -240,17 +265,30 @@ export function createEngineRuntime({
 				reconciliationIntervalMs,
 				DEFAULT_RECONCILIATION_BATCH_SIZE,
 			),
+			new PendingErrorWorkflowDetector(
+				executionStore,
+				reconciliationIntervalMs,
+				DEFAULT_RECONCILIATION_BATCH_SIZE,
+			),
 		],
 		{
-			'execution-queued-no-message': new QueuedExecutionRepair(executionStore, orchestrationQueue),
-			'step-queued-no-message': new QueuedStepRepair(stepStore, stepQueue),
+			'execution-queued-no-message': new QueuedExecutionRepair(
+				executionStore,
+				orchestrationPublisher,
+			),
+			'step-queued-no-message': new QueuedStepRepair(stepStore, stepPublisher),
 			'step-running-no-worker': new RunningStepRepair(
 				executionStore,
 				stepStore,
-				orchestrationQueue,
+				stepPublisher,
+				orchestrationPublisher,
 				lifecycleEventPublisherFactory,
 			),
-			'step-settled-no-message': new SettledStepRepair(stepStore, orchestrationQueue),
+			'step-settled-no-message': new SettledStepRepair(stepStore, orchestrationPublisher),
+			'execution-error-workflow-pending': new PendingErrorWorkflowRepair(
+				executionStore,
+				errorWorkflowStarter,
+			),
 		},
 		logger,
 	);
@@ -267,29 +305,6 @@ export function createEngineRuntime({
 			logger,
 		);
 	}
-	// One start path for every execution: the API and a step's sub-execution both admit
-	// and validate here, and only this path can set a parent link.
-	const startExecution = new StartExecutionService(
-		admittance,
-		executionStore,
-		stepStore,
-		orchestrationQueue,
-	);
-	const stepWorker = new StepWorker(
-		stepQueue,
-		new StepReadyHandler(
-			executionStore,
-			stepStore,
-			orchestrationQueue,
-			dependencies,
-			lifecycleEventPublisherFactory,
-			responseSender,
-			startExecution,
-			// A deadline set after the sweeper armed would otherwise wait for its next pass.
-			() => waitSweeper.noteSuspended(),
-		),
-	);
-
 	let apiDeps: EngineServerDeps | undefined;
 	if (runs.has('api') && identityVerifier) {
 		apiDeps = {
@@ -299,7 +314,7 @@ export function createEngineRuntime({
 			resumeRequests:
 				resumeSecret === undefined
 					? undefined
-					: new ResumeRequestService(executionStore, stepStore, stepQueue, resumeSecret),
+					: new ResumeRequestService(executionStore, stepStore, stepPublisher, resumeSecret),
 			identityVerifier,
 			logger,
 		};
@@ -308,8 +323,34 @@ export function createEngineRuntime({
 
 	const workers: Array<OrchestrationWorker | StepWorker> = [];
 	const sweepers: Array<ReconciliationSweeper | WaitSweeper | RetentionSweeper> = [];
+	// Only for the roles of this process: a consumer can hold a connection.
 	if (runs.has('orchestrator')) {
-		workers.push(orchestrationWorker);
+		workers.push(
+			new OrchestrationWorker(
+				workQueueFactory.createConsumer('orchestration', {
+					concurrency: concurrency.orchestration ?? 1,
+					parse: (value) => orchestrationMessageSchema.parse(value),
+					logger,
+				}),
+				new ExecutionStartHandler(
+					executionStore,
+					stepStore,
+					orchestrationPublisher,
+					lifecycleEventPublisherFactory,
+				),
+				new StepSettledHandler(
+					executionStore,
+					stepStore,
+					stepPublisher,
+					orchestrationPublisher,
+					lifecycleEventPublisherFactory,
+					responseSender,
+					cancelExecution,
+					logger,
+					errorWorkflowStarter,
+				),
+			),
+		);
 		// Not with the step worker: it repairs what a crashed step worker leaves behind.
 		sweepers.push(reconciliationSweeper);
 		// Only here: the role with the fewest replicas, so fewer processes race to delete the same rows.
@@ -318,7 +359,26 @@ export function createEngineRuntime({
 		else logger.info('Execution retention is off');
 	}
 	if (runs.has('step-worker')) {
-		workers.push(stepWorker);
+		workers.push(
+			new StepWorker(
+				workQueueFactory.createConsumer('step', {
+					concurrency: concurrency.step ?? 1,
+					parse: (value) => stepMessageSchema.parse(value),
+					logger,
+				}),
+				new StepReadyHandler(
+					executionStore,
+					stepStore,
+					orchestrationPublisher,
+					dependencies,
+					lifecycleEventPublisherFactory,
+					responseSender,
+					startExecution,
+					// A deadline set after the sweeper armed would otherwise wait for its next pass.
+					() => waitSweeper.noteSuspended(),
+				),
+			),
+		);
 		// The step worker re-arms it when a step suspends, which keeps a short wait on time.
 		sweepers.push(waitSweeper);
 	}

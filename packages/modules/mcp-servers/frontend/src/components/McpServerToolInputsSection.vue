@@ -1,27 +1,56 @@
 <script setup lang="ts">
 import {
 	MCP_SERVER_TOOL_INPUT_DESCRIPTION_MAX_LENGTH,
+	type McpServerToolAiInputSettings,
+	type McpServerToolFieldType,
 	type McpServerToolInputField,
+	type McpServerToolInputMode,
 	type McpServerToolInputSettings,
 } from '@n8n/api-types';
 import {
 	N8nBadge,
 	N8nButton,
 	N8nInput,
-	N8nLoading,
+	N8nSegmentControl,
 	N8nSpinner,
 	N8nSwitch,
 	N8nText,
+	type SegmentOption,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
-import { useId } from 'vue';
+import { computed, useId } from 'vue';
 
+import {
+	DEFAULT_AI_INPUT_SETTINGS,
+	formatFixedInputValue,
+	formatReadonlyFixedValue,
+} from '../utils/tool-input-settings';
 import McpServerToolGenerateButton from './McpServerToolGenerateButton.vue';
 
-// The trigger inputs of a workflow tool. Each input has a description that AI clients read, and a
-// "Required" setting. A builder edits both. A viewer sees them as text.
+function fixedPlaceholderKey(type: Exclude<McpServerToolFieldType, 'boolean'>) {
+	switch (type) {
+		case 'string':
+			return 'mcpServers.tools.modal.inputs.fixedPlaceholder.string' as const;
+		case 'number':
+			return 'mcpServers.tools.modal.inputs.fixedPlaceholder.number' as const;
+		case 'array':
+			return 'mcpServers.tools.modal.inputs.fixedPlaceholder.array' as const;
+		case 'object':
+			return 'mcpServers.tools.modal.inputs.fixedPlaceholder.object' as const;
+		case 'any':
+			return 'mcpServers.tools.modal.inputs.fixedPlaceholder.any' as const;
+	}
+}
+
+// The trigger inputs of a workflow tool. Each input is either filled by the AI (with an optional
+// description for the model and a Required setting) or pinned to a fixed value. A viewer sees the
+// configured settings as text.
 const props = defineProps<{
 	inputs: McpServerToolInputField[];
+	settings: Record<string, McpServerToolInputSettings>;
+	fixedRawValues: Record<string, string>;
+	inputErrors: Record<string, string>;
 	loading: boolean;
 	error: boolean;
 	canUpdate: boolean;
@@ -33,12 +62,11 @@ const props = defineProps<{
 	busy?: boolean;
 }>();
 
-/** The edited settings, by input name. */
-const settings = defineModel<Record<string, McpServerToolInputSettings>>('settings', {
-	required: true,
-});
-
 const emit = defineEmits<{
+	'change-mode': [field: McpServerToolInputField, mode: McpServerToolInputMode];
+	'update-ai': [name: string, change: Partial<Omit<McpServerToolAiInputSettings, 'mode'>>];
+	'update-fixed-raw': [field: McpServerToolInputField, raw: string];
+	'update-fixed-boolean': [name: string, value: boolean];
 	generate: [name: string];
 	'retry-detail': [];
 }>();
@@ -46,12 +74,48 @@ const emit = defineEmits<{
 const i18n = useI18n();
 const idPrefix = useId();
 
+const modeOptions = computed<Array<SegmentOption<McpServerToolInputMode>>>(() => [
+	{ value: 'ai', label: i18n.baseText('mcpServers.tools.modal.inputs.mode.ai') },
+	{ value: 'fixed', label: i18n.baseText('mcpServers.tools.modal.inputs.mode.fixed') },
+]);
+
 function setting(name: string): McpServerToolInputSettings {
-	return settings.value[name] ?? { description: '', required: false };
+	return props.settings[name] ?? DEFAULT_AI_INPUT_SETTINGS;
 }
 
-function update(name: string, change: Partial<McpServerToolInputSettings>) {
-	settings.value = { ...settings.value, [name]: { ...setting(name), ...change } };
+function aiSetting(name: string): McpServerToolAiInputSettings {
+	const current = setting(name);
+	return current.mode === 'ai' ? current : DEFAULT_AI_INPUT_SETTINGS;
+}
+
+function fixedDisplayValue(field: McpServerToolInputField): string {
+	if (Object.prototype.hasOwnProperty.call(props.fixedRawValues, field.name)) {
+		return props.fixedRawValues[field.name];
+	}
+	const current = setting(field.name);
+	return current.mode === 'fixed' ? formatFixedInputValue(current.value, field.type) : '';
+}
+
+function fixedBooleanValue(name: string): boolean {
+	const current = setting(name);
+	return current.mode === 'fixed' && current.value === true;
+}
+
+function fixedBooleanLabel(field: McpServerToolInputField): string {
+	const current = setting(field.name);
+	if (current.mode !== 'fixed') return 'false';
+	if (typeof current.value === 'boolean') return current.value ? 'true' : 'false';
+	return formatReadonlyFixedValue(current.value, field.type) ?? 'null';
+}
+
+function readonlyFixedText(field: McpServerToolInputField): string | null {
+	const current = setting(field.name);
+	if (current.mode !== 'fixed') return null;
+	return formatReadonlyFixedValue(current.value, field.type);
+}
+
+function isJsonType(type: McpServerToolFieldType): type is 'array' | 'object' | 'any' {
+	return type === 'array' || type === 'object' || type === 'any';
 }
 
 function isGenerating(name: string) {
@@ -65,6 +129,14 @@ function descriptionId(index: number) {
 
 function requiredId(index: number) {
 	return `${idPrefix}-input-${index}-required`;
+}
+
+function fixedValueId(index: number) {
+	return `${idPrefix}-input-${index}-fixed`;
+}
+
+function fixedErrorId(index: number) {
+	return `${idPrefix}-input-${index}-fixed-error`;
 }
 </script>
 
@@ -119,85 +191,196 @@ function requiredId(index: number) {
 					<N8nBadge theme="tertiary" size="small" data-test-id="mcp-tool-dialog-input-type">
 						{{ field.type }}
 					</N8nBadge>
-					<div v-if="canUpdate" :class="$style.required">
-						<label :for="requiredId(index)" :class="$style.requiredLabel">
-							<N8nText size="small">
-								{{ i18n.baseText('mcpServers.tools.modal.inputs.required') }}
-							</N8nText>
-						</label>
-						<N8nSwitch
-							:id="requiredId(index)"
-							:model-value="setting(field.name).required"
+
+					<div v-if="canUpdate" :class="$style.headerControls">
+						<div v-if="setting(field.name).mode === 'ai'" :class="$style.required">
+							<label :for="requiredId(index)" :class="$style.requiredLabel">
+								<N8nText size="small">
+									{{ i18n.baseText('mcpServers.tools.modal.inputs.required') }}
+								</N8nText>
+							</label>
+							<N8nSwitch
+								:id="requiredId(index)"
+								:model-value="aiSetting(field.name).required"
+								size="small"
+								:disabled="drafting || busy"
+								:aria-label="
+									i18n.baseText('mcpServers.tools.modal.inputs.requiredAriaLabel', {
+										interpolate: { name: field.name },
+									})
+								"
+								data-test-id="mcp-tool-dialog-input-required"
+								@update:model-value="emit('update-ai', field.name, { required: $event })"
+							/>
+						</div>
+						<N8nSegmentControl
+							:model-value="setting(field.name).mode"
+							:options="modeOptions"
 							size="small"
-							:disabled="drafting || busy"
+							:disabled="drafting || busy || isGenerating(field.name)"
 							:aria-label="
-								i18n.baseText('mcpServers.tools.modal.inputs.requiredAriaLabel', {
+								i18n.baseText('mcpServers.tools.modal.inputs.modeAriaLabel', {
 									interpolate: { name: field.name },
 								})
 							"
-							data-test-id="mcp-tool-dialog-input-required"
-							@update:model-value="update(field.name, { required: $event })"
+							data-test-id="mcp-tool-dialog-input-mode"
+							@update:model-value="emit('change-mode', field, $event)"
 						/>
 					</div>
+
+					<N8nText
+						v-else-if="setting(field.name).mode === 'fixed'"
+						size="small"
+						color="text-light"
+						:class="$style.headerControls"
+						data-test-id="mcp-tool-dialog-input-mode-readonly"
+					>
+						{{ i18n.baseText('mcpServers.tools.modal.inputs.mode.fixed') }}
+					</N8nText>
 					<N8nText
 						v-else
 						size="small"
 						color="text-light"
-						:class="$style.required"
+						:class="$style.headerControls"
 						data-test-id="mcp-tool-dialog-input-required-readonly"
 					>
 						{{
-							setting(field.name).required
+							aiSetting(field.name).required
 								? i18n.baseText('mcpServers.tools.modal.inputs.required')
 								: i18n.baseText('mcpServers.tools.modal.inputs.optional')
 						}}
 					</N8nText>
 				</div>
 
-				<template v-if="canUpdate">
-					<label :for="descriptionId(index)" :class="$style.subLabel">
-						{{ i18n.baseText('mcpServers.tools.row.description') }}
-					</label>
-					<N8nInput
-						:id="descriptionId(index)"
-						:model-value="setting(field.name).description"
-						type="textarea"
-						:rows="2"
-						:maxlength="MCP_SERVER_TOOL_INPUT_DESCRIPTION_MAX_LENGTH"
-						:placeholder="i18n.baseText('mcpServers.tools.modal.inputs.descriptionPlaceholder')"
-						:disabled="drafting || isGenerating(field.name) || busy"
-						:class="$style.resizable"
-						data-test-id="mcp-tool-dialog-input-description"
-						@update:model-value="update(field.name, { description: String($event) })"
-					>
-						<template v-if="isGenerating(field.name)" #suffix>
-							<N8nSpinner
-								size="small"
-								:class="$style.textareaSpinner"
-								data-test-id="mcp-tool-dialog-input-generating"
+				<template v-if="setting(field.name).mode === 'ai'">
+					<template v-if="canUpdate">
+						<label :for="descriptionId(index)" :class="$style.subLabel">
+							{{ i18n.baseText('mcpServers.tools.modal.inputs.descriptionLabel') }}
+						</label>
+						<N8nInput
+							:id="descriptionId(index)"
+							:model-value="aiSetting(field.name).description"
+							type="textarea"
+							:rows="2"
+							:maxlength="MCP_SERVER_TOOL_INPUT_DESCRIPTION_MAX_LENGTH"
+							:placeholder="i18n.baseText('mcpServers.tools.modal.inputs.descriptionPlaceholder')"
+							:disabled="drafting || isGenerating(field.name) || busy"
+							:class="$style.resizable"
+							data-test-id="mcp-tool-dialog-input-description"
+							@update:model-value="emit('update-ai', field.name, { description: String($event) })"
+						>
+							<template v-if="isGenerating(field.name)" #suffix>
+								<N8nSpinner
+									size="small"
+									:class="$style.textareaSpinner"
+									data-test-id="mcp-tool-dialog-input-generating"
+								/>
+							</template>
+						</N8nInput>
+						<div v-if="showGenerate" :class="$style.inputFooter">
+							<McpServerToolGenerateButton
+								:disabled="isGenerating(field.name) || busy"
+								test-id="mcp-tool-dialog-input-generate"
+								@click="emit('generate', field.name)"
 							/>
-						</template>
-					</N8nInput>
-					<div v-if="showGenerate" :class="$style.inputFooter">
-						<McpServerToolGenerateButton
-							:disabled="isGenerating(field.name) || busy"
-							test-id="mcp-tool-dialog-input-generate"
-							@click="emit('generate', field.name)"
-						/>
-					</div>
+						</div>
+					</template>
+					<N8nText
+						v-else
+						tag="p"
+						size="small"
+						:color="aiSetting(field.name).description ? 'text-dark' : 'text-light'"
+						:class="$style.readonlyValue"
+						data-test-id="mcp-tool-dialog-input-description-readonly"
+					>
+						{{
+							aiSetting(field.name).description ||
+							i18n.baseText('mcpServers.tools.row.noDescription')
+						}}
+					</N8nText>
 				</template>
-				<N8nText
-					v-else
-					tag="p"
-					size="small"
-					:color="setting(field.name).description ? 'text-dark' : 'text-light'"
-					:class="$style.readonlyDescription"
-					data-test-id="mcp-tool-dialog-input-description-readonly"
-				>
-					{{
-						setting(field.name).description || i18n.baseText('mcpServers.tools.row.noDescription')
-					}}
-				</N8nText>
+
+				<template v-else>
+					<template v-if="canUpdate">
+						<label :for="fixedValueId(index)" :class="$style.subLabel">
+							{{ i18n.baseText('mcpServers.tools.modal.inputs.fixedValueLabel') }}
+						</label>
+						<div v-if="field.type === 'boolean'" :class="$style.booleanRow">
+							<N8nSwitch
+								:id="fixedValueId(index)"
+								:model-value="fixedBooleanValue(field.name)"
+								size="small"
+								:disabled="drafting || busy"
+								:aria-invalid="inputErrors[field.name] ? 'true' : undefined"
+								:aria-describedby="inputErrors[field.name] ? fixedErrorId(index) : undefined"
+								:aria-label="
+									i18n.baseText('mcpServers.tools.modal.inputs.fixedValueAriaLabel', {
+										interpolate: { name: field.name },
+									})
+								"
+								data-test-id="mcp-tool-dialog-input-fixed-boolean"
+								@update:model-value="emit('update-fixed-boolean', field.name, $event)"
+							/>
+							<N8nText
+								size="small"
+								:class="$style.monoValue"
+								data-test-id="mcp-tool-dialog-input-fixed-boolean-value"
+							>
+								{{ fixedBooleanLabel(field) }}
+							</N8nText>
+						</div>
+						<N8nInput
+							v-else-if="isJsonType(field.type)"
+							:id="fixedValueId(index)"
+							:model-value="fixedDisplayValue(field)"
+							type="textarea"
+							:rows="2"
+							:placeholder="i18n.baseText(fixedPlaceholderKey(field.type))"
+							:disabled="drafting || busy"
+							:aria-invalid="inputErrors[field.name] ? 'true' : undefined"
+							:aria-describedby="inputErrors[field.name] ? fixedErrorId(index) : undefined"
+							:class="[$style.resizable, $style.monoInput]"
+							data-test-id="mcp-tool-dialog-input-fixed-value"
+							@update:model-value="emit('update-fixed-raw', field, String($event))"
+						/>
+						<N8nInput
+							v-else
+							:id="fixedValueId(index)"
+							:model-value="fixedDisplayValue(field)"
+							type="text"
+							:inputmode="field.type === 'number' ? 'decimal' : undefined"
+							:placeholder="i18n.baseText(fixedPlaceholderKey(field.type))"
+							:disabled="drafting || busy"
+							:aria-invalid="inputErrors[field.name] ? 'true' : undefined"
+							:aria-describedby="inputErrors[field.name] ? fixedErrorId(index) : undefined"
+							data-test-id="mcp-tool-dialog-input-fixed-value"
+							@update:model-value="emit('update-fixed-raw', field, String($event))"
+						/>
+						<N8nText
+							v-if="inputErrors[field.name]"
+							:id="fixedErrorId(index)"
+							tag="p"
+							size="small"
+							color="danger"
+							data-test-id="mcp-tool-dialog-input-fixed-error"
+						>
+							{{ inputErrors[field.name] }}
+						</N8nText>
+					</template>
+					<N8nText
+						v-else
+						tag="p"
+						size="small"
+						:color="readonlyFixedText(field) !== null ? 'text-dark' : 'text-light'"
+						:class="[$style.readonlyValue, readonlyFixedText(field) !== null && $style.monoValue]"
+						data-test-id="mcp-tool-dialog-input-fixed-readonly"
+					>
+						{{
+							readonlyFixedText(field) ??
+							i18n.baseText('mcpServers.tools.modal.inputs.fixedValueEmpty')
+						}}
+					</N8nText>
+				</template>
 			</div>
 		</div>
 	</section>
@@ -255,12 +438,18 @@ function requiredId(index: number) {
 	@include utils.utils-ellipsis;
 }
 
+.headerControls {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--xs);
+	flex: none;
+	margin-inline-start: auto;
+}
+
 .required {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
-	flex: none;
-	margin-inline-start: auto;
 }
 
 .requiredLabel {
@@ -274,6 +463,20 @@ function requiredId(index: number) {
 	color: var(--text-color--subtle);
 }
 
+.booleanRow {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--2xs);
+}
+
+.monoValue {
+	font-family: var(--font-family--monospace);
+}
+
+.monoInput {
+	font-family: var(--font-family--monospace);
+}
+
 .textareaSpinner {
 	margin-block-start: var(--spacing--xs);
 	margin-inline-end: var(--spacing--xs);
@@ -283,7 +486,7 @@ function requiredId(index: number) {
 	resize: vertical;
 }
 
-.readonlyDescription {
+.readonlyValue {
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }

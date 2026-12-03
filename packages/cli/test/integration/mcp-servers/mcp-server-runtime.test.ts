@@ -16,6 +16,7 @@ import {
 	testDb,
 } from '@n8n/backend-test-utils';
 import {
+	AgentToolPort,
 	McpServersConfig,
 	OAuthClientNamePort,
 	RefreshTokenPort,
@@ -420,6 +421,222 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 	});
 });
 
+describe('Custom MCP server runtime with an agent tool', () => {
+	const AGENT_ID = 'agent-copywriter';
+
+	beforeEach(async () => {
+		await createMcpServerTool({
+			id: uuidv7(),
+			serverId,
+			kind: 'agent',
+			targetId: AGENT_ID,
+			toolName: 'write_copy',
+			description: 'Writes on-brand copy.',
+			draftSource: 'defaults',
+			toolData: null,
+			position: 2,
+		});
+	});
+
+	it('lists the agent tool with a required message and an optional sessionId', async () => {
+		const client = await connect(await tokenFor(viewer, resourceUrl(serverSlug)));
+
+		const { tools } = await client.listTools();
+
+		expect(tools).toContainEqual(
+			expect.objectContaining({
+				name: 'write_copy',
+				description: 'Writes on-brand copy.',
+				inputSchema: {
+					type: 'object',
+					properties: {
+						message: { type: 'string', description: 'The message to the agent.' },
+						sessionId: { type: 'string', description: expect.stringContaining('Omit it') },
+					},
+					required: ['message'],
+				},
+			}),
+		);
+		await client.close();
+	});
+
+	it('sends the message to the agent and returns its answer with the sessionId', async () => {
+		const run = vi.spyOn(Container.get(AgentToolPort), 'run').mockResolvedValue({
+			status: 'success',
+			text: 'Here is your post.',
+			sessionId: 'session-1',
+			finished: Promise.resolve(),
+		});
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
+		const client = await connect(await tokenFor(viewer, resourceUrl(serverSlug)));
+
+		const result = await client.callTool({
+			name: 'write_copy',
+			arguments: { message: 'Write a launch post.' },
+		});
+
+		expect(result).toEqual({
+			content: [
+				{
+					type: 'text',
+					text: JSON.stringify({ response: 'Here is your post.', sessionId: 'session-1' }),
+				},
+			],
+		});
+		expect(run).toHaveBeenCalledWith(
+			project.id,
+			AGENT_ID,
+			{ message: 'Write a launch post.', sessionId: undefined },
+			{ serverId, userId: viewer.id },
+			expect.objectContaining({ waitMs: expect.any(Number), maxRunMs: 300_000 }),
+		);
+		expect(emit).toHaveBeenCalledWith(
+			'mcp-server-tool-called',
+			expect.objectContaining({ userId: viewer.id, toolKind: 'agent', status: 'success' }),
+		);
+		await client.close();
+	});
+
+	it('continues the session that the client sends', async () => {
+		const run = vi.spyOn(Container.get(AgentToolPort), 'run').mockResolvedValue({
+			status: 'success',
+			text: 'Shorter now.',
+			sessionId: 'session-1',
+			finished: Promise.resolve(),
+		});
+		const client = await connect(await tokenFor(viewer, resourceUrl(serverSlug)));
+
+		const result = await client.callTool({
+			name: 'write_copy',
+			arguments: { message: 'Make it shorter.', sessionId: ' session-1 ' },
+		});
+
+		expect(run).toHaveBeenCalledWith(
+			project.id,
+			AGENT_ID,
+			{ message: 'Make it shorter.', sessionId: 'session-1' },
+			expect.anything(),
+			expect.anything(),
+		);
+		expect(result.content).toEqual([
+			{
+				type: 'text',
+				text: JSON.stringify({ response: 'Shorter now.', sessionId: 'session-1' }),
+			},
+		]);
+		await client.close();
+	});
+
+	it('tells the client when its sessionId was not found and a new session started', async () => {
+		vi.spyOn(Container.get(AgentToolPort), 'run').mockResolvedValue({
+			status: 'success',
+			text: 'Hello.',
+			sessionId: 'session-2',
+			finished: Promise.resolve(),
+		});
+		const client = await connect(await tokenFor(viewer, resourceUrl(serverSlug)));
+
+		const result = await client.callTool({
+			name: 'write_copy',
+			arguments: { message: 'Hi', sessionId: 'unknown' },
+		});
+
+		const [content] = result.content as { text: string }[];
+		expect(JSON.parse(content.text)).toEqual({
+			response: 'Hello.',
+			sessionId: 'session-2',
+			sessionNote: expect.stringContaining('started a new conversation'),
+		});
+		await client.close();
+	});
+
+	it('refuses a call without a message and does not run the agent', async () => {
+		const run = vi.spyOn(Container.get(AgentToolPort), 'run');
+		const client = await connect(await tokenFor(member, resourceUrl(serverSlug)));
+
+		await expect(client.callTool({ name: 'write_copy', arguments: {} })).rejects.toThrow(
+			/Send a "message"/,
+		);
+		expect(run).not.toHaveBeenCalled();
+		await client.close();
+	});
+
+	it.each([
+		['not_published', 'is not published'],
+		['not_found', 'no longer exists'],
+		['moved', 'moved to another project'],
+		['agents_disabled', 'Agents are turned off'],
+	] as const)('returns the reason %s as an error result', async (reason, text) => {
+		vi.spyOn(Container.get(AgentToolPort), 'run').mockResolvedValue({ status: 'refused', reason });
+		const client = await connect(await tokenFor(member, resourceUrl(serverSlug)));
+
+		const result = await client.callTool({ name: 'write_copy', arguments: { message: 'Hi' } });
+
+		expect(result).toEqual({
+			isError: true,
+			content: [{ type: 'text', text: expect.stringContaining(text) }],
+		});
+		await client.close();
+	});
+
+	it('returns a general error result for a failed run without a safe message', async () => {
+		vi.spyOn(Container.get(AgentToolPort), 'run').mockResolvedValue({
+			status: 'error',
+			message: null,
+			sessionId: 'session-1',
+			finished: Promise.resolve(),
+		});
+		const client = await connect(await tokenFor(member, resourceUrl(serverSlug)));
+
+		const result = await client.callTool({ name: 'write_copy', arguments: { message: 'Hi' } });
+
+		expect(result).toEqual({
+			isError: true,
+			content: [
+				{
+					type: 'text',
+					text: 'The agent of this tool failed. A builder of the server can see the details in the sessions of the agent.',
+				},
+			],
+		});
+		await client.close();
+	});
+
+	it('keeps the run cap slot of a long run until it finishes', async () => {
+		const config = Container.get(McpServersConfig);
+		const cap = config.maxConcurrentRuns;
+		config.maxConcurrentRuns = 1;
+		onTestFinished(() => {
+			config.maxConcurrentRuns = cap;
+		});
+		let finish = () => {};
+		const finished = new Promise<void>((resolve) => (finish = resolve));
+		vi.spyOn(Container.get(AgentToolPort), 'run').mockResolvedValue({
+			status: 'running',
+			sessionId: 'session-1',
+			finished,
+		});
+		const client = await connect(await tokenFor(member, resourceUrl(serverSlug)));
+
+		const first = await client.callTool({ name: 'write_copy', arguments: { message: 'Hi' } });
+		const second = await client.callTool({ name: 'write_copy', arguments: { message: 'Hi' } });
+		finish();
+		await finished;
+		const third = await client.callTool({ name: 'write_copy', arguments: { message: 'Hi' } });
+
+		expect(first.content).toEqual([
+			{ type: 'text', text: expect.stringMatching(/still working.*"session-1"/) },
+		]);
+		expect(second.content).toEqual([
+			{ type: 'text', text: 'The server is busy. Try again in a moment.' },
+		]);
+		expect(third.content).toEqual([
+			{ type: 'text', text: expect.stringContaining('still working') },
+		]);
+		await client.close();
+	});
+});
+
 describe('Custom MCP server runtime with input settings', () => {
 	/** A server whose tool has a description for `owner_email`, and needs it in each call. */
 	async function createServerWithInputSettings() {
@@ -514,6 +731,193 @@ describe('Custom MCP server runtime with input settings', () => {
 
 		expect(result).toEqual({ content: [{ type: 'text', text: '[{"deals":2}]' }] });
 		expect(run).toHaveBeenCalledTimes(1);
+		await client.close();
+	});
+
+	async function createServerWithFixedInputs({ ownerEmailRequired = true } = {}) {
+		const slug = `fixed-tools-${uuidv7().slice(-8)}`;
+		const server = await createServer(slug, '');
+		const multiInputTrigger: INode = {
+			...TRIGGER,
+			parameters: {
+				inputSource: 'workflowInputs',
+				workflowInputs: {
+					values: [
+						{ name: 'owner_email', type: 'string' },
+						{ name: 'region', type: 'string' },
+						{ name: 'days', type: 'number' },
+					],
+				},
+			},
+		};
+		const workflow = await createActiveWorkflow(
+			{ name: 'Regional pipeline', nodes: [multiInputTrigger], connections: {} },
+			project,
+		);
+		await createMcpServerTool({
+			id: uuidv7(),
+			serverId: server.id,
+			kind: 'workflow',
+			targetId: workflow.id,
+			toolName: 'get_regional_pipeline',
+			description: 'The pipeline of one deal owner.',
+			draftSource: 'edited',
+			toolData: {
+				inputs: {
+					owner_email: {
+						mode: 'ai',
+						description: 'The email of the deal owner.',
+						required: ownerEmailRequired,
+					},
+					region: { mode: 'fixed', value: 'eu' },
+					days: { mode: 'fixed', value: 30 },
+				},
+			},
+			position: 0,
+		});
+		return { slug, workflowId: workflow.id };
+	}
+
+	it('omits fixed inputs from tools/list inputSchema while keeping AI inputs', async () => {
+		const { slug } = await createServerWithFixedInputs();
+		const client = await connect(await tokenFor(member, resourceUrl(slug)), slug);
+
+		const { tools } = await client.listTools();
+
+		expect(tools).toEqual([
+			expect.objectContaining({
+				name: 'get_regional_pipeline',
+				inputSchema: expect.objectContaining({
+					type: 'object',
+					properties: {
+						owner_email: { description: 'The email of the deal owner.', type: 'string' },
+					},
+					required: ['owner_email'],
+				}),
+			}),
+		]);
+		await client.close();
+	});
+
+	it('injects fixed inputs at call time and overrides client-supplied values for fixed inputs', async () => {
+		const run = vi.spyOn(Container.get(WorkflowToolPort), 'run').mockResolvedValue({
+			status: 'success',
+			executionId: '1',
+			finished: Promise.resolve(),
+			output: [{ deals: 5 }],
+		});
+		const { slug, workflowId } = await createServerWithFixedInputs();
+		const client = await connect(await tokenFor(member, resourceUrl(slug)), slug);
+
+		// Client omits `days` and tries to override `region`.
+		const result = await client.callTool({
+			name: 'get_regional_pipeline',
+			arguments: { owner_email: 'maya@example.com', region: 'us' },
+		});
+
+		expect(result).toEqual({ content: [{ type: 'text', text: '[{"deals":5}]' }] });
+		expect(run).toHaveBeenCalledWith(
+			project.id,
+			workflowId,
+			{ owner_email: 'maya@example.com', region: 'eu', days: 30 },
+			expect.objectContaining({ waitMs: expect.any(Number) }),
+		);
+		await client.close();
+	});
+
+	it.each([
+		{ args: {}, expected: { region: 'eu', days: 30 } },
+		{
+			args: { owner_email: 'maya@example.com' },
+			expected: { owner_email: 'maya@example.com', region: 'eu', days: 30 },
+		},
+		{ args: { region: 'us' }, expected: { region: 'eu', days: 30 } },
+	])(
+		'injects fixed inputs when no AI input is required, for the arguments $args',
+		async ({ args, expected }) => {
+			const run = vi.spyOn(Container.get(WorkflowToolPort), 'run').mockResolvedValue({
+				status: 'success',
+				executionId: '1',
+				finished: Promise.resolve(),
+				output: [{ deals: 5 }],
+			});
+			const { slug, workflowId } = await createServerWithFixedInputs({
+				ownerEmailRequired: false,
+			});
+			const client = await connect(await tokenFor(member, resourceUrl(slug)), slug);
+
+			const result = await client.callTool({ name: 'get_regional_pipeline', arguments: args });
+
+			expect(result).toEqual({ content: [{ type: 'text', text: '[{"deals":5}]' }] });
+			expect(run).toHaveBeenCalledWith(
+				project.id,
+				workflowId,
+				expected,
+				expect.objectContaining({ waitMs: expect.any(Number) }),
+			);
+			await client.close();
+		},
+	);
+
+	it('returns an error and skips execution when a fixed value no longer matches the trigger type', async () => {
+		const run = vi.spyOn(Container.get(WorkflowToolPort), 'run');
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
+		const slug = `stale-fixed-${uuidv7().slice(-8)}`;
+		const server = await createServer(slug, '');
+		const republishedTrigger: INode = {
+			...TRIGGER,
+			parameters: {
+				inputSource: 'workflowInputs',
+				workflowInputs: {
+					values: [
+						{ name: 'owner_email', type: 'string' },
+						// Trigger input type changed from `number` to `string` after saving a fixed number.
+						{ name: 'days', type: 'string' },
+					],
+				},
+			},
+		};
+		const workflow = await createActiveWorkflow(
+			{ name: 'Republished pipeline', nodes: [republishedTrigger], connections: {} },
+			project,
+		);
+		await createMcpServerTool({
+			id: uuidv7(),
+			serverId: server.id,
+			kind: 'workflow',
+			targetId: workflow.id,
+			toolName: 'get_republished_pipeline',
+			description: 'Pipeline after trigger input type change.',
+			draftSource: 'edited',
+			toolData: {
+				inputs: {
+					owner_email: { mode: 'ai', description: 'Owner email.', required: true },
+					days: { mode: 'fixed', value: 30 },
+				},
+			},
+			position: 0,
+		});
+		const client = await connect(await tokenFor(member, resourceUrl(slug)), slug);
+
+		const result = await client.callTool({
+			name: 'get_republished_pipeline',
+			arguments: { owner_email: 'maya@example.com' },
+		});
+
+		expect(result).toEqual({
+			isError: true,
+			content: [
+				{
+					type: 'text',
+					text: 'The fixed value for input "days" no longer matches the workflow trigger. Ask a builder of the server to update the tool.',
+				},
+			],
+		});
+		expect(run).not.toHaveBeenCalled();
+		expect(emit).toHaveBeenCalledWith(
+			'mcp-server-tool-called',
+			expect.objectContaining({ userId: member.id, status: 'error' }),
+		);
 		await client.close();
 	});
 });

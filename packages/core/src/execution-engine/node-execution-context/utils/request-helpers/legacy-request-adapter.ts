@@ -10,7 +10,7 @@ import type {
 	Workflow,
 } from 'n8n-workflow';
 
-import { getEvalEgressProxy } from '@/execution-engine/eval-mock-helpers';
+import { answerWithRequestGuard } from './request-guard';
 import { addTraceHeaders } from './trace-headers';
 
 /**
@@ -25,11 +25,15 @@ export async function proxyRequestToAxios(
 ): Promise<any> {
 	const configObject: IRequestOptions =
 		typeof uriOrObject === 'string' ? { uri: uriOrObject, ...options } : (uriOrObject ?? {});
-	// Eval simulated-services runs: every request of the run reaches the sim server.
-	const evalEgressProxy = getEvalEgressProxy(additionalData);
-	if (evalEgressProxy) configObject.proxy = evalEgressProxy;
 
 	if (additionalData && node) addTraceHeaders(configObject, additionalData, node);
+
+	// The guard of an agent test chat answers the request, or leaves it to the network.
+	const guarded = await answerWithRequestGuard(additionalData, node, {
+		library: 'legacy',
+		options: configObject,
+	});
+	if (guarded !== undefined) return guarded;
 
 	const client = Container.get(OutboundHttp).requests();
 

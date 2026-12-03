@@ -1,5 +1,6 @@
 import { ConflictError, NotFoundError, ServiceUnavailableError } from '@n8n/errors';
 
+import { McpServerAgentToolTakenError } from '../errors/mcp-server-agent-tool-taken.error';
 import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
 import { McpServerToolDraftUnavailableError } from '../errors/mcp-server-tool-draft-unavailable.error';
 import { McpServerToolNameTakenError } from '../errors/mcp-server-tool-name-taken.error';
@@ -46,6 +47,12 @@ describe('named errors of the MCP servers module', () => {
 			base: ConflictError,
 			status: 409,
 			message: 'The server already has the workflow "workflow-1" as a tool.',
+		},
+		{
+			error: new McpServerAgentToolTakenError('agent-1'),
+			base: ConflictError,
+			status: 409,
+			message: 'The server already has the agent "agent-1" as a tool.',
 		},
 		{
 			error: new McpServerToolDraftUnavailableError(),

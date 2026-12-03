@@ -1,20 +1,16 @@
 <script setup lang="ts">
 import type {
+	McpServerToolAiInputSettings,
 	McpServerToolDetailResponse,
+	McpServerToolInputField,
+	McpServerToolInputMode,
 	McpServerToolInputSettings,
 	McpServerToolResponse,
 } from '@n8n/api-types';
-import {
-	N8nBadge,
-	N8nCallout,
-	N8nIcon,
-	N8nLink,
-	N8nLoading,
-	N8nSpinner,
-	N8nText,
-} from '@n8n/design-system';
+import { N8nBadge, N8nCallout, N8nIcon, N8nLink, N8nSpinner, N8nText } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 
 import McpServerToolDescriptionField from './McpServerToolDescriptionField.vue';
 import McpServerToolInputsSection from './McpServerToolInputsSection.vue';
@@ -28,6 +24,9 @@ const props = defineProps<{
 	detail: McpServerToolDetailResponse | null;
 	detailLoading: boolean;
 	detailError: boolean;
+	inputSettings: Record<string, McpServerToolInputSettings>;
+	fixedRawValues: Record<string, string>;
+	inputErrors: Record<string, string>;
 	canUpdate: boolean;
 	showGenerate: boolean;
 	drafting: boolean;
@@ -39,13 +38,14 @@ const props = defineProps<{
 }>();
 
 const description = defineModel<string>('description', { required: true });
-const inputSettings = defineModel<Record<string, McpServerToolInputSettings>>('inputSettings', {
-	required: true,
-});
 
 const emit = defineEmits<{
 	'generate-description': [];
 	'generate-input': [name: string];
+	'change-input-mode': [field: McpServerToolInputField, mode: McpServerToolInputMode];
+	'update-ai-input': [name: string, change: Partial<Omit<McpServerToolAiInputSettings, 'mode'>>];
+	'update-fixed-raw': [field: McpServerToolInputField, raw: string];
+	'update-fixed-boolean': [name: string, value: boolean];
 	'retry-detail': [];
 }>();
 
@@ -66,10 +66,17 @@ const sourceText = computed(() =>
 );
 const inputs = computed(() => props.detail?.inputs ?? []);
 const outputs = computed(() => props.detail?.outputs ?? null);
+const containerRef = ref<HTMLElement | null>(null);
+
+function focusFirstInvalidInput() {
+	containerRef.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+}
+
+defineExpose({ focusFirstInvalidInput });
 </script>
 
 <template>
-	<div :class="$style.container">
+	<div ref="containerRef" :class="$style.container">
 		<template v-if="tab === 'general'">
 			<N8nCallout
 				v-if="tool.brokenReason"
@@ -134,8 +141,10 @@ const outputs = computed(() => props.detail?.outputs ?? null);
 
 		<template v-else>
 			<McpServerToolInputsSection
-				v-model:settings="inputSettings"
 				:inputs="inputs"
+				:settings="inputSettings"
+				:fixed-raw-values="fixedRawValues"
+				:input-errors="inputErrors"
 				:loading="detailLoading"
 				:error="detailError"
 				:can-update="canUpdate"
@@ -143,6 +152,10 @@ const outputs = computed(() => props.detail?.outputs ?? null);
 				:generating="generatingInputs"
 				:drafting="drafting"
 				:busy="busy"
+				@change-mode="(field, mode) => emit('change-input-mode', field, mode)"
+				@update-ai="(name, change) => emit('update-ai-input', name, change)"
+				@update-fixed-raw="(field, raw) => emit('update-fixed-raw', field, raw)"
+				@update-fixed-boolean="(name, value) => emit('update-fixed-boolean', name, value)"
 				@generate="emit('generate-input', $event)"
 				@retry-detail="emit('retry-detail')"
 			/>

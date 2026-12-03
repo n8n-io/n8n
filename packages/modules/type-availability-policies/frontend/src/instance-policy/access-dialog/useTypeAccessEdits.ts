@@ -4,19 +4,20 @@ import { shallowReactive } from 'vue';
 import { usePolicyAdminAccess } from '../../composables/usePolicyAdminAccess';
 import type { RestrictedTypeKind } from '../../type-availability-policies.constants';
 import { isTypeAccessEditable } from '../typeAccessRule';
-import { useRestrictReviewStore } from '../restrict-review/restrict-review.store';
+import { useRestrictReviewStore } from '../../policy-access/restrict-review/restrict-review.store';
 import { useInstancePolicy } from '../useInstancePolicy';
+
+// Shows the chosen access while its save runs. The store holds the access that the server read.
+// Each change owns its entry, so an earlier save that ends does not clear a later choice.
+// It is shared, so every row of a dialog that shows the same type changes at once.
+const pending = shallowReactive(new Map<string, { action: PolicyAction }>());
+const keyOf = (kind: RestrictedTypeKind, name: string) => `${kind}:${name}`;
 
 /** Reads and changes the access of single types for the access dialogs. */
 export function useTypeAccessEdits() {
 	const { manageableKinds } = usePolicyAdminAccess();
 	const instancePolicy = useInstancePolicy();
 	const restrictReview = useRestrictReviewStore();
-
-	// Shows the chosen access while its save runs. The store holds the access that the server read.
-	// Each change owns its entry, so an earlier save that ends does not clear a later choice.
-	const pending = shallowReactive(new Map<string, { action: PolicyAction }>());
-	const keyOf = (kind: RestrictedTypeKind, name: string) => `${kind}:${name}`;
 
 	// See `typeAccess` in the instance policy store: only access of the current version is shown.
 	function currentTypeAccess(kind: RestrictedTypeKind) {
@@ -47,8 +48,11 @@ export function useTypeAccessEdits() {
 		action: PolicyAction,
 		label: string,
 	) {
-		const approved = restrictReview.reviewChange(kind, name, action, label);
-		if (approved !== true && !(await approved)) return;
+		if (action !== 'deny') {
+			restrictReview.supersede(kind, [name]);
+		} else if (!(await restrictReview.reviewChange(instancePolicy, kind, name, label))) {
+			return;
+		}
 
 		const key = keyOf(kind, name);
 		const change = { action };

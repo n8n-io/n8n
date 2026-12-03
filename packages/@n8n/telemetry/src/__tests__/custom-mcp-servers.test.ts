@@ -103,14 +103,18 @@ describe('custom MCP server events', () => {
 		).toBeNull();
 	});
 
-	it('refuses a client click with an unknown method', () => {
-		expect(
-			getEventValidationError(events.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE, {
-				server_id: 'server-1',
-				client: 'cursor',
-				method: 'open',
-			}),
-		).not.toBeNull();
+	it('accepts a click from the Connect modal, and refuses an unknown method or surface', () => {
+		const click = {
+			server_id: 'server-1',
+			client: 'cursor',
+			method: 'deep_link',
+			surface: 'connect_modal',
+		};
+		const event = events.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE;
+
+		expect(getEventValidationError(event, click)).toBeNull();
+		expect(getEventValidationError(event, { ...click, method: 'open' })).not.toBeNull();
+		expect(getEventValidationError(event, { ...click, surface: 'menu' })).not.toBeNull();
 	});
 
 	it('accepts a draft for one field, and refuses an unknown status', () => {

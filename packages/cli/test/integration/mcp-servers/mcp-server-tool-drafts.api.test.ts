@@ -376,10 +376,11 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/tools/:toolId/draft', 
 			{
 				name: 'campaign_id',
 				type: 'string',
+				mode: 'ai',
 				description: 'The ID of the campaign.',
 				required: false,
 			},
-			{ name: 'days', type: 'number', description: '', required: false },
+			{ name: 'days', type: 'number', mode: 'ai', description: '', required: false },
 		]);
 	});
 
@@ -405,6 +406,7 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/tools/:toolId/draft', 
 		expect(detail.body.data.inputs).toContainEqual({
 			name: 'days',
 			type: 'number',
+			mode: 'ai',
 			description: '',
 			required: false,
 		});

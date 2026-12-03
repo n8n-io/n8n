@@ -24,11 +24,10 @@ import {
 	N8nCheckbox,
 	N8nIcon,
 	N8nInput,
-	N8nOption,
 	N8nPopover,
-	N8nSelect,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 export type ExecutionFilterProps = {
 	initialFilters?: ExecutionFilterType;

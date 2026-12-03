@@ -1,6 +1,13 @@
 import type { Scope } from '@n8n/permissions';
+import { isRecord } from '@n8n/utils/is-record';
+import { jsonSizeExceeds } from '@n8n/utils/json/json-size-exceeds';
 import { z } from 'zod';
 
+import {
+	AgentPersonalisationConfigSchema,
+	NodeConfigSchema,
+} from '../agents/agent-json-config.schema';
+import { jsonValueSchema } from './json-value.schema';
 import { projectTypeSchema } from './project.schema';
 
 /**
@@ -16,6 +23,10 @@ export const MCP_SERVER_DESCRIPTION_MAX_LENGTH = 2000;
 export const MCP_SERVER_TOOL_NAME_MAX_LENGTH = 64;
 export const MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH = 2000;
 export const MCP_SERVER_TOOL_INPUT_DESCRIPTION_MAX_LENGTH = 1000;
+/** The largest fixed input value, in bytes of JSON. n8n parses it on every list and call. */
+export const MCP_SERVER_TOOL_FIXED_VALUE_MAX_BYTES = 16_384;
+/** The deepest nesting of arrays and objects in a fixed input value. */
+export const MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH = 32;
 /** The most input settings that one tool update can carry. */
 export const MCP_SERVER_TOOL_INPUTS_MAX_COUNT = 200;
 
@@ -101,12 +112,87 @@ export const mcpServerToolInputDescriptionSchema = z
 	.trim()
 	.max(MCP_SERVER_TOOL_INPUT_DESCRIPTION_MAX_LENGTH);
 
+/** How one trigger input of a workflow tool gets its value: filled by the AI, or fixed by the builder. */
+export const mcpServerToolInputModeSchema = z.enum(['ai', 'fixed']);
+export type McpServerToolInputMode = z.infer<typeof mcpServerToolInputModeSchema>;
+
+/** Settings of a trigger input filled by the AI client. `mode` defaults to `'ai'` for older rows. */
+export const mcpServerToolAiInputSettingsSchema = z
+	.object({
+		mode: z.literal('ai').default('ai'),
+		description: mcpServerToolInputDescriptionSchema,
+		required: z.boolean(),
+	})
+	.strict();
+export type McpServerToolAiInputSettings = z.infer<typeof mcpServerToolAiInputSettingsSchema>;
+
+/** Whether arrays and objects nest deeper than `maxDepth`. It does not recurse, so any depth is safe. */
+function jsonDepthExceeds(value: unknown, maxDepth: number): boolean {
+	const stack: Array<[unknown, number]> = [[value, 0]];
+	while (stack.length > 0) {
+		const [current, depth] = stack.pop()!;
+		const children = Array.isArray(current)
+			? current
+			: isRecord(current)
+				? Object.values(current)
+				: null;
+		if (!children) continue;
+		if (depth + 1 > maxDepth) return true;
+		for (const child of children) stack.push([child, depth + 1]);
+	}
+	return false;
+}
+
+/**
+ * A fixed input value. The size and depth checks run first, so the recursive JSON schema never
+ * gets a value that is deep enough to overflow the stack.
+ */
+const mcpServerToolFixedValueSchema = z
+	.unknown()
+	.superRefine((value, ctx) => {
+		if (jsonDepthExceeds(value, MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH)) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: `A fixed value can nest at most ${MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH} levels deep.`,
+				fatal: true,
+			});
+			return;
+		}
+		if (jsonSizeExceeds(value, MCP_SERVER_TOOL_FIXED_VALUE_MAX_BYTES)) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: `A fixed value can be at most ${MCP_SERVER_TOOL_FIXED_VALUE_MAX_BYTES} bytes as JSON.`,
+				fatal: true,
+			});
+		}
+	})
+	.pipe(jsonValueSchema);
+
+/** Settings of a trigger input pinned to a fixed value. AI clients do not see this input. */
+export const mcpServerToolFixedInputSettingsSchema = z
+	.object({
+		mode: z.literal('fixed'),
+		value: mcpServerToolFixedValueSchema,
+	})
+	.strict();
+export type McpServerToolFixedInputSettings = z.infer<typeof mcpServerToolFixedInputSettingsSchema>;
+export type McpServerToolFixedInputValue = McpServerToolFixedInputSettings['value'];
+
 /** The settings of one trigger input of a workflow tool. */
-export const mcpServerToolInputSettingsSchema = z.object({
-	description: mcpServerToolInputDescriptionSchema,
-	required: z.boolean(),
-});
+export const mcpServerToolInputSettingsSchema = z.union([
+	mcpServerToolAiInputSettingsSchema,
+	mcpServerToolFixedInputSettingsSchema,
+]);
 export type McpServerToolInputSettings = z.infer<typeof mcpServerToolInputSettingsSchema>;
+
+/**
+ * Reads a stored entry of `toolData`. Unlike the strict request schema, it drops keys that this
+ * build does not know, so a row that a later build wrote keeps its fixed value after a rollback.
+ */
+export const mcpServerToolStoredInputSettingsSchema = z.union([
+	mcpServerToolAiInputSettingsSchema.strip(),
+	mcpServerToolFixedInputSettingsSchema.strip(),
+]);
 
 export const mcpServerToolKindSchema = z.enum(['workflow', 'node', 'agent', 'skill']);
 export type McpServerToolKind = z.infer<typeof mcpServerToolKindSchema>;
@@ -146,14 +232,28 @@ export const mcpServerToolCandidateReasonSchema = z.enum([
 ]);
 export type McpServerToolCandidateReason = z.infer<typeof mcpServerToolCandidateReasonSchema>;
 
+export const mcpServerAgentUnavailableReasonSchema = z.enum(['not_published', 'needs_approval']);
+export type McpServerAgentUnavailableReason = z.infer<typeof mcpServerAgentUnavailableReasonSchema>;
+
+export const mcpServerAgentToolCandidateReasonSchema = z.enum([
+	...mcpServerAgentUnavailableReasonSchema.options,
+	'already_added',
+]);
+
 /**
  * Why a tool is broken. A broken tool stays in the list, and a call returns the reason.
  * `moved`: the workflow still exists, but another project owns it now.
+ * `invalid_fixed_value`: a fixed input value no longer matches the type of the trigger input.
  */
 export const mcpServerToolBrokenReasonSchema = z.enum([
 	...mcpServerWorkflowUnavailableReasonSchema.options,
+	'needs_approval',
+	'agents_disabled',
 	'deleted',
 	'moved',
+	'invalid_fixed_value',
+	'node_unavailable',
+	'credential_unavailable',
 ]);
 export type McpServerToolBrokenReason = z.infer<typeof mcpServerToolBrokenReasonSchema>;
 
@@ -239,6 +339,8 @@ export const mcpServerToolSchema = z.object({
 	draftSource: mcpServerToolDraftSourceSchema,
 	position: z.number().int(),
 	brokenReason: mcpServerToolBrokenReasonSchema.nullable(),
+	nodeName: z.string().optional(),
+	nodeType: z.string().optional(),
 	createdAt: z.string().datetime(),
 	updatedAt: z.string().datetime(),
 });
@@ -254,16 +356,58 @@ export const mcpServerToolFieldTypeSchema = z.enum([
 ]);
 export type McpServerToolFieldType = z.infer<typeof mcpServerToolFieldTypeSchema>;
 
+function hasOnlyFiniteJsonValues(value: unknown): boolean {
+	if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
+	if (typeof value === 'number') return Number.isFinite(value);
+	if (Array.isArray(value)) return value.every(hasOnlyFiniteJsonValues);
+	if (isRecord(value)) return Object.values(value).every(hasOnlyFiniteJsonValues);
+	return false;
+}
+
+/**
+ * Whether a fixed value matches the declared trigger input type. `null` is allowed for any type.
+ * Numbers must be finite at every depth, because JSON has no `Infinity` and `NaN`. The editor
+ * and the API both use this check.
+ */
+export function isValidFixedInputValue(
+	value: unknown,
+	type: McpServerToolFieldType,
+): value is McpServerToolFixedInputValue {
+	if (value === null) return true;
+	switch (type) {
+		case 'string':
+			return typeof value === 'string';
+		case 'number':
+			return typeof value === 'number' && Number.isFinite(value);
+		case 'boolean':
+			return typeof value === 'boolean';
+		case 'array':
+			return Array.isArray(value) && value.every(hasOnlyFiniteJsonValues);
+		case 'object':
+			return isRecord(value) && Object.values(value).every(hasOnlyFiniteJsonValues);
+		case 'any':
+			return hasOnlyFiniteJsonValues(value);
+	}
+}
+
 export const mcpServerToolFieldSchema = z.object({
 	name: z.string(),
 	type: mcpServerToolFieldTypeSchema,
 });
 export type McpServerToolField = z.infer<typeof mcpServerToolFieldSchema>;
 
-/** One trigger input of a workflow tool, with its settings. Without settings, both are empty. */
-export const mcpServerToolInputFieldSchema = mcpServerToolFieldSchema.extend(
-	mcpServerToolInputSettingsSchema.shape,
-);
+/** One trigger input of a workflow tool, with its settings. Without settings, it defaults to optional AI mode. */
+export const mcpServerToolInputFieldSchema = z.discriminatedUnion('mode', [
+	mcpServerToolFieldSchema.extend({
+		mode: z.literal('ai'),
+		description: mcpServerToolInputDescriptionSchema,
+		required: z.boolean(),
+	}),
+	mcpServerToolFieldSchema.extend({
+		mode: z.literal('fixed'),
+		value: jsonValueSchema,
+	}),
+]);
 export type McpServerToolInputField = z.infer<typeof mcpServerToolInputFieldSchema>;
 
 /**
@@ -272,10 +416,39 @@ export type McpServerToolInputField = z.infer<typeof mcpServerToolInputFieldSche
  * successful execution.
  * `outputs` is `null` when no readable successful execution exists.
  */
+/** The node of a node tool. `name` is the node name, which the tool name comes from. */
+export const mcpServerNodeToolSchema = NodeConfigSchema.extend({
+	name: z.string().trim().min(1).max(MCP_SERVER_NAME_MAX_LENGTH),
+}).strict();
+export type McpServerNodeTool = z.infer<typeof mcpServerNodeToolSchema>;
+
+export const MCP_SERVER_HTTP_REQUEST_NODE_TYPES: readonly string[] = [
+	'n8n-nodes-base.httpRequest',
+	'n8n-nodes-base.httpRequestTool',
+];
+
+export function isMcpServerNodeToolUrlExpression(nodeType: string, url: unknown): boolean {
+	return (
+		MCP_SERVER_HTTP_REQUEST_NODE_TYPES.includes(nodeType) &&
+		typeof url === 'string' &&
+		url.startsWith('=')
+	);
+}
+
+export function isMcpServerNodeToolVariableRoute(nodeType: string, options: unknown): boolean {
+	if (!MCP_SERVER_HTTP_REQUEST_NODE_TYPES.includes(nodeType) || !isRecord(options)) return false;
+	const pagination = isRecord(options.pagination) ? options.pagination.pagination : undefined;
+	return (
+		(typeof options.proxy === 'string' && options.proxy.startsWith('=')) ||
+		(isRecord(pagination) && pagination.paginationMode === 'responseContainsNextURL')
+	);
+}
+
 export const mcpServerToolDetailSchema = mcpServerToolSchema.extend({
 	sourceName: z.string().nullable(),
 	inputs: z.array(mcpServerToolInputFieldSchema),
 	outputs: z.array(mcpServerToolFieldSchema).nullable(),
+	node: mcpServerNodeToolSchema.nullable().optional(),
 });
 export type McpServerToolDetailResponse = z.infer<typeof mcpServerToolDetailSchema>;
 
@@ -324,6 +497,15 @@ export const mcpServerToolCandidateSchema = z.object({
 	reason: mcpServerToolCandidateReasonSchema.nullable(),
 });
 export type McpServerToolCandidate = z.infer<typeof mcpServerToolCandidateSchema>;
+
+export const mcpServerAgentToolCandidateSchema = z.object({
+	agentId: z.string(),
+	name: z.string(),
+	description: z.string().nullable(),
+	personalisation: AgentPersonalisationConfigSchema.nullable(),
+	reason: mcpServerAgentToolCandidateReasonSchema.nullable(),
+});
+export type McpServerAgentToolCandidate = z.infer<typeof mcpServerAgentToolCandidateSchema>;
 
 /** A person in the Connections tab. A service account never connects, so every row is a person. */
 export const mcpServerPersonSchema = z.object({

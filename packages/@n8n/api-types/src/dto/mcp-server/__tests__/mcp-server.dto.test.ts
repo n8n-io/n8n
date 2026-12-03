@@ -1,6 +1,13 @@
+import {
+	MCP_SERVER_TOOL_FIXED_VALUE_MAX_BYTES,
+	MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH,
+} from '../../../schemas/mcp-server.schema';
+import { AddMcpServerAgentToolDto } from '../add-mcp-server-agent-tool.dto';
+import { AddMcpServerNodeToolDto } from '../add-mcp-server-node-tool.dto';
 import { AddMcpServerToolsDto } from '../add-mcp-server-tools.dto';
 import { BlockMcpServerUserDto } from '../block-mcp-server-user.dto';
 import { CreateMcpServerDto } from '../create-mcp-server.dto';
+import { DraftMcpServerAgentToolDto } from '../draft-mcp-server-agent-tool.dto';
 import { DraftMcpServerToolDto } from '../draft-mcp-server-tool.dto';
 import { DraftMcpServerWorkflowToolDto } from '../draft-mcp-server-workflow-tool.dto';
 import { UpdateMcpServerToolDto } from '../update-mcp-server-tool.dto';
@@ -47,6 +54,43 @@ describe('MCP server DTOs', () => {
 			expect(UpdateMcpServerToolDto.safeParse({ toolName }).success).toBe(false);
 		},
 	);
+
+	it('adds one agent tool, with optional text of the add step', () => {
+		expect(AddMcpServerAgentToolDto.safeParse({ agentId: 'agent-1' }).success).toBe(true);
+		expect(
+			AddMcpServerAgentToolDto.safeParse({
+				agentId: 'agent-1',
+				toolName: 'write_post',
+				description: 'Writes a post.',
+				draftSource: 'ai',
+			}).success,
+		).toBe(true);
+		expect(AddMcpServerAgentToolDto.safeParse({}).success).toBe(false);
+		expect(AddMcpServerAgentToolDto.safeParse({ agentId: 'a', workflowIds: ['w'] }).success).toBe(
+			false,
+		);
+		expect(AddMcpServerAgentToolDto.safeParse({ agentId: 'a', toolName: 'Bad' }).success).toBe(
+			false,
+		);
+	});
+
+	it('drafts an agent tool for the name or the description, not for an input', () => {
+		expect(DraftMcpServerAgentToolDto.safeParse({ agentId: 'agent-1' }).success).toBe(true);
+		expect(
+			DraftMcpServerAgentToolDto.safeParse({ agentId: 'agent-1', field: 'toolName' }).success,
+		).toBe(true);
+		expect(
+			DraftMcpServerAgentToolDto.safeParse({
+				agentId: 'agent-1',
+				field: 'description',
+				current: { toolName: 'write_post', description: 'Writes a post.' },
+			}).success,
+		).toBe(true);
+		expect(
+			DraftMcpServerAgentToolDto.safeParse({ agentId: 'agent-1', field: 'inputDescription' })
+				.success,
+		).toBe(false);
+	});
 
 	it('adds tools from at least one workflow', () => {
 		expect(AddMcpServerToolsDto.safeParse({ workflowIds: ['wf-1', 'wf-2'] }).success).toBe(true);
@@ -128,16 +172,80 @@ describe('MCP server DTOs', () => {
 		expect(DraftMcpServerToolDto.safeParse({ extra: true }).success).toBe(false);
 	});
 
-	it('sets the description and the "Required" setting of trigger inputs', () => {
+	describe('fixed value limits', () => {
+		const fixed = (value: unknown) =>
+			UpdateMcpServerToolDto.safeParse({ inputs: { filters: { mode: 'fixed', value } } });
+		const nested = (depth: number) => {
+			let value: unknown = 1;
+			for (let i = 0; i < depth; i++) value = [value];
+			return value;
+		};
+
+		it('rejects a value that nests 2000 levels deep, without a stack overflow', () => {
+			expect(fixed(JSON.parse(`${'['.repeat(2000)}${']'.repeat(2000)}`)).success).toBe(false);
+		});
+
+		it(`accepts ${MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH} levels and rejects one more`, () => {
+			expect(fixed(nested(MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH)).success).toBe(true);
+			expect(fixed(nested(MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH + 1)).success).toBe(false);
+		});
+
+		it(`accepts ${MCP_SERVER_TOOL_FIXED_VALUE_MAX_BYTES} bytes of JSON and rejects one more`, () => {
+			// Two bytes go to the quotes of the string.
+			const atLimit = 'a'.repeat(MCP_SERVER_TOOL_FIXED_VALUE_MAX_BYTES - 2);
+			expect(fixed(atLimit).success).toBe(true);
+			expect(fixed(`${atLimit}a`).success).toBe(false);
+		});
+	});
+
+	it('sets AI and fixed settings of trigger inputs', () => {
 		expect(
 			UpdateMcpServerToolDto.parse({
 				inputs: { campaign_id: { description: '  The ID of the campaign. ', required: true } },
 			}),
 		).toEqual({
-			inputs: { campaign_id: { description: 'The ID of the campaign.', required: true } },
+			inputs: {
+				campaign_id: { mode: 'ai', description: 'The ID of the campaign.', required: true },
+			},
+		});
+		expect(
+			UpdateMcpServerToolDto.parse({
+				inputs: {
+					campaign_id: { mode: 'ai', description: 'The ID.', required: false },
+					days: { mode: 'fixed', value: 30 },
+					active: { mode: 'fixed', value: true },
+					region: { mode: 'fixed', value: 'eu' },
+					tags: { mode: 'fixed', value: ['a', 'b'] },
+					filters: { mode: 'fixed', value: { tier: 1 } },
+					empty: { mode: 'fixed', value: null },
+				},
+			}),
+		).toEqual({
+			inputs: {
+				campaign_id: { mode: 'ai', description: 'The ID.', required: false },
+				days: { mode: 'fixed', value: 30 },
+				active: { mode: 'fixed', value: true },
+				region: { mode: 'fixed', value: 'eu' },
+				tags: { mode: 'fixed', value: ['a', 'b'] },
+				filters: { mode: 'fixed', value: { tier: 1 } },
+				empty: { mode: 'fixed', value: null },
+			},
 		});
 		expect(
 			UpdateMcpServerToolDto.safeParse({ inputs: { campaign_id: { description: 'x' } } }).success,
+		).toBe(false);
+		expect(
+			UpdateMcpServerToolDto.safeParse({ inputs: { campaign_id: { mode: 'fixed' } } }).success,
+		).toBe(false);
+		expect(
+			UpdateMcpServerToolDto.safeParse({
+				inputs: { campaign_id: { mode: 'fixed', value: 'c1', required: true } },
+			}).success,
+		).toBe(false);
+		expect(
+			UpdateMcpServerToolDto.safeParse({
+				inputs: { campaign_id: { mode: 'expression', value: '={{ $json.id }}' } },
+			}).success,
 		).toBe(false);
 		expect(
 			UpdateMcpServerToolDto.safeParse({
@@ -209,6 +317,30 @@ describe('MCP server DTOs', () => {
 		expect(
 			DraftMcpServerWorkflowToolDto.safeParse({ workflowId: 'wf-1', field: 'inputDescription' })
 				.success,
+		).toBe(false);
+	});
+
+	it('takes a node with its credentials, also a Gateway credits slot, and nothing else', () => {
+		const node = {
+			name: ' Post to team ',
+			nodeType: 'n8n-nodes-base.slackTool',
+			nodeTypeVersion: 2.3,
+			credentials: {
+				slackApi: { id: 'cred-1', name: 'Slack' },
+				openAiApi: { id: null, name: '', __aiGatewayManaged: true },
+			},
+		};
+		expect(AddMcpServerNodeToolDto.parse({ node })).toEqual({
+			node: { ...node, name: 'Post to team', nodeParameters: {} },
+		});
+		expect(AddMcpServerNodeToolDto.safeParse({ node: { ...node, name: ' ' } }).success).toBe(false);
+		expect(AddMcpServerNodeToolDto.safeParse({ node: { ...node, position: [0, 0] } }).success).toBe(
+			false,
+		);
+		expect(
+			AddMcpServerNodeToolDto.safeParse({
+				node: { ...node, credentials: { slackApi: { id: null, name: 'Slack' } } },
+			}).success,
 		).toBe(false);
 	});
 

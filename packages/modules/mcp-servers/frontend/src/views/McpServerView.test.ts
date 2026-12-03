@@ -3,6 +3,7 @@ import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import type { Scope } from '@n8n/permissions';
 import { ResponseError } from '@n8n/rest-api-client';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import { computed, defineComponent } from 'vue';
@@ -28,6 +29,9 @@ vi.mock('@n8n/composables/useToast', () => ({ useToast: () => toast }));
 
 const copy = vi.hoisted(() => vi.fn());
 vi.mock('@n8n/composables/useClipboard', () => ({ useClipboard: () => ({ copy }) }));
+
+const track = vi.hoisted(() => vi.fn());
+vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track }) }));
 
 const route = vi.hoisted(() => ({
 	name: 'McpServerView',
@@ -408,6 +412,15 @@ describe('McpServerView', () => {
 			expect(screen.queryByTestId('mcp-server-connections')).not.toBeInTheDocument();
 		});
 
+		it('opens the Connect modal from the empty Access tab', async () => {
+			route.name = MCP_SERVER_CONNECTIONS_VIEW;
+			await renderPage();
+
+			await userEvent.click(await screen.findByTestId('mcp-server-connections-connect'));
+
+			expect(await screen.findByTestId('mcp-server-connect-modal')).toBeInTheDocument();
+		});
+
 		it('counts a row for each person and client, and for a blocked person with no client', async () => {
 			const person = { firstName: 'Tom', lastName: 'Becker', email: 'tom@acme.com' };
 			const usedAt = '2026-11-24T10:00:00.000Z';
@@ -463,6 +476,7 @@ describe('McpServerView', () => {
 			expect(screen.getByTestId('mcp-server-url')).toHaveTextContent('/mcp-servers/sales-tools');
 			expect(screen.getByTestId('mcp-server-copy-url')).toHaveTextContent('Copy URL');
 			expect(screen.getByTestId('mcp-server-share-button')).toHaveTextContent('Share');
+			expect(screen.getByTestId('mcp-server-connect-button')).toHaveTextContent('Connect');
 			expect(screen.getByTestId('mcp-server-header')).not.toHaveTextContent('Pipeline numbers');
 			expect(screen.getByTestId('mcp-server-header')).not.toHaveTextContent('Marketing');
 		});
@@ -486,6 +500,60 @@ describe('McpServerView', () => {
 				title: 'Share link copied',
 				message: 'Only members of the Marketing project can connect.',
 			});
+		});
+
+		it('opens the Connect modal with the access note and the client setup', async () => {
+			await renderPage();
+
+			await userEvent.click(screen.getByTestId('mcp-server-connect-button'));
+
+			const modal = await screen.findByTestId('mcp-server-connect-modal');
+			expect(modal).toHaveTextContent('Connect Sales tools');
+			expect(within(modal).getByTestId('mcp-server-connect-who')).toHaveTextContent(
+				'Only members of the Marketing project can connect.',
+			);
+			expect(within(modal).getByTestId('mcp-client-setup')).toBeInTheDocument();
+		});
+
+		it('records a copy of the server URL from the Connect modal', async () => {
+			const user = userEvent.setup();
+			await renderPage();
+
+			await user.click(screen.getByTestId('mcp-server-connect-button'));
+			const steps = within(await screen.findByTestId('mcp-server-connect-modal')).getByTestId(
+				'mcp-client-setup-steps',
+			);
+			await user.click(within(steps).getByTestId('mcp-server-copy-field-button'));
+
+			expect(track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE,
+				{ server_id: server.id, client: 'claude-ai', method: 'copy_url', surface: 'connect_modal' },
+			);
+		});
+
+		it('names no project in the Connect modal of a personal project', async () => {
+			api.getMcpServer.mockResolvedValue({
+				...server,
+				project: { ...server.project, name: 'Maya Lind', type: 'personal' },
+			});
+			await renderPage();
+
+			await userEvent.click(screen.getByTestId('mcp-server-connect-button'));
+
+			expect(await screen.findByTestId('mcp-server-connect-who')).toHaveTextContent(
+				'Only the owner of this personal project can connect.',
+			);
+		});
+
+		it('turns off "Connect" until the server has a working tool', async () => {
+			api.getMcpServer.mockResolvedValue({ ...server, tools: [] });
+			await renderPage();
+
+			const connect = screen.getByTestId('mcp-server-connect-button');
+			expect(connect).toHaveAttribute('aria-disabled', 'true');
+			expect(connect).toHaveAccessibleDescription('Add a tool first');
+			await userEvent.click(connect);
+			expect(screen.queryByTestId('mcp-server-connect-modal')).not.toBeInTheDocument();
 		});
 
 		it('turns off "Share" and "Copy share link" until the server has a working tool', async () => {
@@ -923,6 +991,24 @@ describe('McpServerView', () => {
 			await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 			expect(screen.queryByTestId('mcp-server-name')).not.toBeInTheDocument();
 			expect(api.deleteMcpServer).not.toHaveBeenCalled();
+		});
+
+		it('keeps the Connect modal closed when the route moves to another server', async () => {
+			await renderPage();
+			await userEvent.click(screen.getByTestId('mcp-server-connect-button'));
+			await screen.findByTestId('mcp-server-connect-modal');
+
+			api.getMcpServer.mockResolvedValue({
+				...server,
+				id: '0190a8d6-4a2e-7000-8000-000000000002',
+				name: 'Support tools',
+			});
+			liveRoute.current!.params.serverId = '0190a8d6-4a2e-7000-8000-000000000002';
+
+			await waitFor(() =>
+				expect(screen.getByTestId('mcp-server-name')).toHaveTextContent('Support tools'),
+			);
+			expect(screen.queryByTestId('mcp-server-connect-modal')).not.toBeInTheDocument();
 		});
 
 		it('shows "not found" for a server that does not exist', async () => {

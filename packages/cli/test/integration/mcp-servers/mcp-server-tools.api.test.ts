@@ -553,8 +553,92 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId/tools/:toolId', () =>
 		expect(patched.body.data).toMatchObject({ draftSource: 'defaults' });
 		const detail = await agent.get(`${base(serverId)}/tools/${tool.id}`).expect(200);
 		expect(detail.body.data.inputs).toEqual([
-			{ name: 'email', type: 'string', description: 'The email of the contact.', required: true },
+			{
+				name: 'email',
+				type: 'string',
+				mode: 'ai',
+				description: 'The email of the contact.',
+				required: true,
+			},
 		]);
+	});
+
+	it('stores fixed input values and switches an input between AI and Fixed mode', async () => {
+		const serverId = await createServer();
+		const workflow = await createToolWorkflow('Get campaign numbers', {
+			nodes: [
+				{
+					...TRIGGER,
+					parameters: {
+						inputSource: 'workflowInputs',
+						workflowInputs: {
+							values: [
+								{ name: 'email', type: 'string' },
+								{ name: 'days', type: 'number' },
+								{ name: 'active', type: 'boolean' },
+							],
+						},
+					},
+				},
+			],
+		});
+		const agent = testServer.authAgentFor(editor);
+		const added = await agent
+			.post(`${base(serverId)}/tools`)
+			.send({ workflowIds: [workflow.id] })
+			.expect(200);
+		const toolId: string = added.body.data[0].id;
+
+		await agent
+			.patch(`${base(serverId)}/tools/${toolId}`)
+			.send({
+				inputs: {
+					email: { mode: 'ai', description: 'Contact email.', required: true },
+					days: { mode: 'fixed', value: 30 },
+					active: { mode: 'fixed', value: true },
+				},
+			})
+			.expect(200);
+
+		const fixedDetail = await agent.get(`${base(serverId)}/tools/${toolId}`).expect(200);
+		expect(fixedDetail.body.data.inputs).toEqual([
+			{ name: 'email', type: 'string', mode: 'ai', description: 'Contact email.', required: true },
+			{ name: 'days', type: 'number', mode: 'fixed', value: 30 },
+			{ name: 'active', type: 'boolean', mode: 'fixed', value: true },
+		]);
+
+		// Switch `days` back to AI mode.
+		await agent
+			.patch(`${base(serverId)}/tools/${toolId}`)
+			.send({
+				inputs: {
+					days: { mode: 'ai', description: 'Number of days.', required: false },
+				},
+			})
+			.expect(200);
+
+		const aiDetail = await agent.get(`${base(serverId)}/tools/${toolId}`).expect(200);
+		expect(aiDetail.body.data.inputs).toEqual([
+			{ name: 'email', type: 'string', mode: 'ai', description: 'Contact email.', required: true },
+			{ name: 'days', type: 'number', mode: 'ai', description: 'Number of days.', required: false },
+			{ name: 'active', type: 'boolean', mode: 'fixed', value: true },
+		]);
+	});
+
+	it('refuses a fixed value that does not match the trigger input type, or Expression mode', async () => {
+		const serverId = await createServer();
+		const tool = await addTool(serverId);
+		const agent = testServer.authAgentFor(editor);
+
+		await agent
+			.patch(`${base(serverId)}/tools/${tool.id}`)
+			.send({ inputs: { email: { mode: 'fixed', value: 123 } } })
+			.expect(400);
+
+		await agent
+			.patch(`${base(serverId)}/tools/${tool.id}`)
+			.send({ inputs: { email: { mode: 'expression', value: '={{ $json.email }}' } } })
+			.expect(400);
 	});
 
 	it('ignores the settings of inputs that the trigger does not declare', async () => {
@@ -571,7 +655,7 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId/tools/:toolId', () =>
 		expect(stored.toolData).toBeNull();
 		const detail = await agent.get(`${base(serverId)}/tools/${tool.id}`).expect(200);
 		expect(detail.body.data.inputs).toEqual([
-			{ name: 'email', type: 'string', description: '', required: false },
+			{ name: 'email', type: 'string', mode: 'ai', description: '', required: false },
 		]);
 	});
 
