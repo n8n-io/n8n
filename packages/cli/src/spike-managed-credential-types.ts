@@ -41,5 +41,20 @@ function withManagedCredential(
 	// HTTP Request picks its credential type in its own parameter, which lists the loaded types.
 	if (HTTP_REQUEST_NODE_TYPES.has(nodeTypeName)) return description;
 
-	return { ...description, credentials: [{ name: managedType, required: true }] };
+	// Keep each credential's displayOptions, so the managed type is required only where the
+	// original one was, e.g. not on a Webhook with inbound authentication off.
+	const conditional = description.credentials.filter((c) => c.displayOptions);
+	if (conditional.length < description.credentials.length) {
+		const required = description.credentials.some((c) => !c.displayOptions && c.required);
+		return { ...description, credentials: [{ name: managedType, required }] };
+	}
+
+	return {
+		...description,
+		credentials: conditional.map(({ required, displayOptions }) => ({
+			name: managedType,
+			required,
+			displayOptions,
+		})),
+	};
 }

@@ -101,9 +101,32 @@ describe('spike managed credential types', () => {
 				expect(t.credentials.map((c) => c.name)).toEqual(['slackApi', 'platformManagedApi']);
 			});
 
-			it('lets nodes ask only for the managed type', () => {
+			it('lets nodes ask only for the managed type, under the same conditions as before', () => {
 				const sheetsOut = t.nodes.find((n) => n.name === sheets.name)!;
-				expect(sheetsOut.credentials).toEqual([{ name: 'platformManagedApi', required: true }]);
+				expect(sheetsOut.credentials).toEqual([
+					{
+						name: 'platformManagedApi',
+						required: true,
+						displayOptions: { show: { authentication: ['serviceAccount'] } },
+					},
+					{
+						name: 'platformManagedApi',
+						required: true,
+						displayOptions: { show: { authentication: ['oAuth2'] } },
+					},
+				]);
+			});
+
+			it('lists the managed type once when the node asked for credentials without conditions', () => {
+				const slack = description({
+					name: 'n8n-nodes-base.slack',
+					credentials: [
+						{ name: 'slackApi', required: true },
+						{ name: 'slackOAuth2Api', required: true },
+					],
+				});
+				const out = applyManagedCredentialToDescription(slack);
+				expect(out.credentials).toEqual([{ name: 'platformManagedApi', required: true }]);
 			});
 
 			it('leaves HTTP Request unchanged, because it picks its credential type in a parameter', () => {

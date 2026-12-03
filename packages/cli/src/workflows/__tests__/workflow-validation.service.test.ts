@@ -676,6 +676,71 @@ describe('WorkflowValidationService', () => {
 			expect(result.isValid).toBe(false);
 			expect(result.error).toContain('Missing required credential: Basic Auth');
 		});
+
+		describe('in managed mode', () => {
+			beforeEach(() => {
+				process.env.N8N_MANAGED_CREDENTIAL_TYPE = 'platformManagedApi';
+			});
+
+			afterEach(() => {
+				delete process.env.N8N_MANAGED_CREDENTIAL_TYPE;
+			});
+
+			const webhookType = () => {
+				const nodeType = createMockNodeType([], [], true);
+				nodeType.description.credentials = [
+					{
+						name: 'httpBasicAuth',
+						required: true,
+						displayOptions: { show: { authentication: ['basicAuth'] } },
+					},
+				];
+				return nodeType;
+			};
+
+			const mockTypes = () =>
+				mockNodeTypes.getByNameAndVersion.mockImplementation(((type: string) =>
+					type === 'n8n-nodes-base.webhook'
+						? webhookType()
+						: createMockNodeType([
+								{ name: 'slackApi', displayName: 'Slack API', required: true },
+							])) as any);
+
+			it('should accept a node that uses the managed credential', async () => {
+				const nodes = {
+					Webhook: createNode('Webhook', 'n8n-nodes-base.webhook'),
+					Slack: createNode('Slack', 'n8n-nodes-base.slack', {
+						credentials: { platformManagedApi: { id: 'managed-1' } },
+					}),
+				};
+				mockTypes();
+
+				const result = await service.validateForActivation(
+					nodes,
+					createConnections([['Webhook', 'Slack']]),
+					mockNodeTypes,
+				);
+
+				expect(result).toEqual({ isValid: true });
+			});
+
+			it('should reject a node with no managed credential', async () => {
+				const nodes = {
+					Webhook: createNode('Webhook', 'n8n-nodes-base.webhook'),
+					Slack: createNode('Slack', 'n8n-nodes-base.slack'),
+				};
+				mockTypes();
+
+				const result = await service.validateForActivation(
+					nodes,
+					createConnections([['Webhook', 'Slack']]),
+					mockNodeTypes,
+				);
+
+				expect(result.isValid).toBe(false);
+				expect(result.error).toContain('Missing required credential: platformManagedApi');
+			});
+		});
 	});
 
 	describe('validateDynamicCredentials', () => {
