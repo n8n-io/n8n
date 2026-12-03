@@ -1022,5 +1022,33 @@ describe('AgentTestRunService', () => {
 				simulation: { toolCalls: [expect.objectContaining({ route: 'blocked' })] },
 			});
 		});
+
+		it('tracks a resumed turn after a tool approval', async () => {
+			const { service, agentExecutionOrchestratorService, simulationSessions, telemetry } =
+				makeService();
+			simulationSessions.openForDraftRun.mockResolvedValue(
+				countAdmittedTurns(mock<SimulationSession>({ backend: 'llm-mock' })),
+			);
+			agentExecutionOrchestratorService.resumeForChat.mockImplementation(async function* (config) {
+				const session = await config.simulation?.('session-1');
+				await session?.markTestChat();
+				yield { type: 'finish', finishReason: 'stop' };
+				config.onExecutionRecorded?.('execution-2');
+			});
+
+			await service.resumePreparedDraftRun({
+				agentId,
+				projectId,
+				runId: 'run-1',
+				toolCallId: 'tc-2',
+				resumeData: { approved: true },
+				user,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.AGENTS.AGENT_TEST_RUN_TURN_FINISHED,
+				expect.objectContaining({ status: 'completed' }),
+			);
+		});
 	});
 });
