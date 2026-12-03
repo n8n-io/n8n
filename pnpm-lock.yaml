@@ -3190,9 +3190,6 @@ importers:
       saxes:
         specifier: ^6.0.0
         version: 6.0.0
-      semver:
-        specifier: 7.7.3
-        version: 7.7.3
     devDependencies:
       '@n8n/typescript-config':
         specifier: workspace:*
@@ -3209,9 +3206,6 @@ importers:
       '@types/pluralize':
         specifier: 'catalog:'
         version: 0.0.33
-      '@types/semver':
-        specifier: 'catalog:'
-        version: 7.7.0
       '@typescript-eslint/rule-tester':
         specifier: 'catalog:'
         version: 8.70.0(@typescript/typescript6@6.0.2)(eslint@9.29.0(jiti@2.6.1)(supports-color@8.1.1))(supports-color@8.1.1)
