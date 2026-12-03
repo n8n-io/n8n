@@ -329,26 +329,44 @@ async function share() {
 }
 
 .bar {
+	position: relative;
 	display: block;
 	width: 100%;
 	height: var(--spacing--xs);
+	overflow: hidden;
 	border-radius: var(--radius);
-	background: linear-gradient(
-		90deg,
-		var(--color--foreground) 0%,
-		var(--color--foreground--tint-1) 50%,
-		var(--color--foreground) 100%
-	);
-	background-size: 200% 100%;
-	animation: shimmer 1.6s ease-in-out infinite;
+	background: var(--color--foreground);
+
+	// A light sweep that moves over the bar. It uses the text color, so it shows in light and dark mode.
+	&::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		transform: translateX(-100%);
+		background: linear-gradient(
+			90deg,
+			transparent,
+			color-mix(in srgb, var(--color--text--shade-1) 14%, transparent),
+			transparent
+		);
+		animation: sweep 1.5s ease-in-out infinite;
+	}
 }
 
 .barMedium {
 	width: 72%;
+
+	&::after {
+		animation-delay: 0.2s;
+	}
 }
 
 .barShort {
 	width: 44%;
+
+	&::after {
+		animation-delay: 0.4s;
+	}
 }
 
 @keyframes dots {
@@ -369,20 +387,27 @@ async function share() {
 	}
 }
 
-@keyframes shimmer {
-	0% {
-		background-position: 100% 0;
-	}
-
-	100% {
-		background-position: -100% 0;
+@keyframes sweep {
+	to {
+		transform: translateX(100%);
 	}
 }
 
+@keyframes pulse {
+	50% {
+		opacity: 0.5;
+	}
+}
+
+// Reduced motion: no moving sweep, a slow fade instead.
 @media (prefers-reduced-motion: reduce) {
-	.dots::after,
-	.bar {
+	.bar::after {
 		animation: none;
+		opacity: 0;
+	}
+
+	.bar {
+		animation: pulse 2s ease-in-out infinite;
 	}
 }
 </style>
