@@ -623,6 +623,10 @@ export class WorkflowTriggerActivator {
 		);
 	}
 
+	/**
+	 * Registers an activation error for a failed async trigger node and runs the error workflow.
+	 * Does nothing unless the workflow is published and the node is in its published version.
+	 */
 	async reportAsyncTriggerFailure(workflowId: string, nodeId: string, error: Error): Promise<void> {
 		const workflowData =
 			await this.triggerExecutionContextFactory.findPublishedWorkflowData(workflowId);
@@ -641,6 +645,7 @@ export class WorkflowTriggerActivator {
 		await this.reportActivationError(workflowId, error, activationError, workflowData, mode);
 	}
 
+	/** Clears the workflow's activation error. Does nothing unless the workflow is published. */
 	async reportAsyncTriggerRecovered(workflowId: string): Promise<void> {
 		const workflowData =
 			await this.triggerExecutionContextFactory.findPublishedWorkflowData(workflowId);
