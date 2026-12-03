@@ -34,9 +34,7 @@ export const CodexMatchesNodeFilenameRule = createRule({
 				}
 
 				const packageDir = path.dirname(context.filename);
-				const registeredPaths = (readPackageJsonN8n(context.filename).nodes ?? []).filter(
-					(registeredPath) => typeof registeredPath === 'string',
-				);
+				const registeredPaths = readPackageJsonN8n(context.filename).nodes ?? [];
 				const expectedCodexFiles = new Set(
 					registeredPaths.flatMap((registeredPath) => codexLocations(packageDir, registeredPath)),
 				);
@@ -65,8 +63,8 @@ export const CodexMatchesNodeFilenameRule = createRule({
 /**
  * Where the codex of a registered node can live: n8n reads it at
  * `${registeredPath}on` (`dist/nodes/Foo/Foo.node.js` → `Foo.node.json`), and a
- * source checkout keeps it next to the source, one `dist/` less. Mirrors
- * `DirectoryLoader` in `@n8n/core`, which takes the name from the node file.
+ * source checkout keeps it next to the source, one `dist/` less. n8n takes the
+ * name from the node file.
  */
 function codexLocations(packageDir: string, registeredPath: string): string[] {
 	return [registeredPath, registeredPath.replace(/^dist\//, '')]
@@ -83,8 +81,8 @@ function codexLocations(packageDir: string, registeredPath: string): string[] {
 function findCodexMismatch(
 	packageDir: string,
 	registeredPath: string,
-	expectedCodexFiles: Set<string>,
-): { expected: string; found: string[] } | null {
+	expectedCodexFiles: ReadonlySet<string>,
+): { readonly expected: string; readonly found: readonly string[] } | null {
 	const orphans: string[] = [];
 
 	for (const codexPath of codexLocations(packageDir, registeredPath)) {
