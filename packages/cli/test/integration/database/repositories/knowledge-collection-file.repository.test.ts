@@ -1,11 +1,12 @@
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
-import { isUniqueConstraintError } from '@n8n/db';
+import { isUniqueConstraintError, ProjectRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { NotFoundError } from '@n8n/errors';
 import { DataSource, type Repository } from '@n8n/typeorm';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { createAgent } from '@test-integration/db/agents';
 
+import type { ProjectAgent } from '@/modules/agents/entities/agent.entity';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import {
 	AgentKnowledgeDependency,
@@ -65,14 +66,19 @@ describe('Knowledge collection repositories', () => {
 		return id;
 	}
 
-	async function createPrivateCollection(agentId: string): Promise<string> {
+	/** The private collection of the agent, in the personal project of its service account. */
+	async function createPrivateCollection(agent: ProjectAgent): Promise<string> {
+		const personalProject = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
+			agent.identityId,
+		);
 		const id = generateNanoId();
 		await collectionTable.insert({
 			id,
 			name: `Private ${id}`,
 			slug: `agent_${id}`.slice(0, 24),
 			kind: 'agent',
-			agentId,
+			agentId: agent.id,
+			projectId: personalProject.id,
 		});
 
 		return id;
@@ -167,7 +173,7 @@ describe('Knowledge collection repositories', () => {
 			it('leaves out the private collection of the agent and the collections of other agents', async () => {
 				const agent = await createAgent({ projectId });
 				const otherAgent = await createAgent({ projectId });
-				const privateId = await createPrivateCollection(agent.id);
+				const privateId = await createPrivateCollection(agent);
 				const otherAgentCollectionId = await createCollection();
 				await dependencyTable.insert([
 					{ agentId: agent.id, knowledgeCollectionId: privateId },
