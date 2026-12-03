@@ -47,7 +47,7 @@ describe('buildToolDraftPrompt', () => {
 		const prompt = buildToolDraftPrompt(source);
 		expect(prompt).toContain('field_7ec26292 (string, label "名前")');
 		expect(prompt).toContain('lead_email (string)');
-		expect(prompt).toContain('Describe the input from its label');
+		expect(prompt).toContain('describe the input from its label');
 
 		const generate = buildToolDraftPrompt(source, {
 			field: 'inputDescription',
@@ -55,7 +55,7 @@ describe('buildToolDraftPrompt', () => {
 			input: { name: 'field_7ec26292', description: 'The lead email address.' },
 		});
 		expect(generate).toContain('The label of the input "field_7ec26292": 名前');
-		expect(generate).toContain('Describe the input from its label');
+		expect(generate).toContain('describe the input from its label');
 	});
 
 	it('gives the model only the agent name and description for an agent tool', () => {

@@ -18,6 +18,7 @@ import {
 } from 'n8n-workflow';
 
 import { ActiveExecutions } from '@/active-executions';
+import { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
 import { SubworkflowPolicyDenialError } from '@/errors/subworkflow-policy-denial.error';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 import { SubworkflowPolicyChecker } from '@/executions/pre-execution-checks';
@@ -157,6 +158,7 @@ export class CallableWorkflowRunner {
 		private readonly globalConfig: GlobalConfig,
 		private readonly webhookResponseRelay: WebhookResponseRelay,
 		private readonly binaryDataService: BinaryDataService,
+		private readonly binaryDataAccessService: BinaryDataAccessService,
 	) {}
 
 	async check(
@@ -265,9 +267,22 @@ export class CallableWorkflowRunner {
 		}
 		const finished = this.whenFinished(executionId).finally(release);
 		const started = { executionId, finished, trigger: trigger.triggerType };
+		const relayContext = { workflowId: workflow.id, executionId };
+		// A call that returns without the response deletes an offloaded body, also one that arrives later.
+		const discardCapturedResponse = () => {
+			void capturedResponseSettled?.then(async () => {
+				if (capturedResponse === undefined) return;
+				await this.webhookResponseRelay
+					.deleteOffloadedBody(capturedResponse, relayContext)
+					.catch(() => {});
+			});
+		};
 
 		const run = await this.waitForRun(executionId, options.waitMs);
-		if (run === 'running' || run === 'canceled') return { status: run, ...started };
+		if (run === 'running' || run === 'canceled') {
+			discardCapturedResponse();
+			return { status: run, ...started };
+		}
 
 		if (capturedResponseSettled && capturedResponse === undefined) {
 			// Flush an already-resolved response microtask without blocking when no response was sent.
@@ -280,15 +295,19 @@ export class CallableWorkflowRunner {
 				includeData: true,
 				unflattenData: true,
 			}));
-		if (!execution) return { status: 'unknown', ...started };
+		if (!execution) {
+			discardCapturedResponse();
+			return { status: 'unknown', ...started };
+		}
 
 		let response: IExecuteResponsePromiseData | undefined;
 		if (capturedResponse !== undefined) {
 			try {
-				response = await this.readCapturedResponse(capturedResponse, {
-					workflowId: workflow.id,
-					executionId,
-				});
+				response = await this.readCapturedResponse(
+					capturedResponse,
+					relayContext,
+					execution.data?.binaryDataAccess,
+				);
 			} catch (error) {
 				const message = error instanceof Error ? error.message : String(error);
 				return { status: 'error', error: { message }, ...started };
@@ -308,6 +327,7 @@ export class CallableWorkflowRunner {
 	private async readCapturedResponse(
 		captured: IExecuteResponsePromiseData,
 		context: { workflowId: string; executionId: string },
+		grantedBinaryDataIds: string[] | undefined,
 	): Promise<IExecuteResponsePromiseData> {
 		// This call is the only reader of the response, so it deletes the stored body.
 		const response = await this.webhookResponseRelay.restoreOffloadedBody(captured, {
@@ -316,6 +336,12 @@ export class CallableWorkflowRunner {
 		});
 		const binaryData = storedBinaryData(response.body);
 		if (!binaryData) return response;
+		// The same check as a real webhook response: the file must belong to this workflow or run.
+		await this.binaryDataAccessService.assertIsAllowed(
+			binaryData.id,
+			context.workflowId,
+			grantedBinaryDataIds,
+		);
 		const headers = isRecord(response.headers) ? response.headers : {};
 		return {
 			...response,
@@ -483,7 +509,7 @@ function isRunStatus(status: string): status is CallableWorkflowRunStatus {
 type RunOutcome = DistributiveOmit<CallableWorkflowStartedRun, 'executionId' | 'finished'>;
 
 /** The binary file of a Respond to Webhook body in external storage, sent as `{ binaryData }`. */
-function storedBinaryData(body: unknown): IBinaryData | null {
+function storedBinaryData(body: unknown): (IBinaryData & { id: string }) | null {
 	if (!isRecord(body) || !isRecord(body.binaryData)) return null;
 	const { id, mimeType, data, fileName } = body.binaryData;
 	if (typeof id !== 'string' || id.length === 0 || typeof mimeType !== 'string') return null;

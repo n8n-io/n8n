@@ -17,6 +17,7 @@ import type { BinaryDataService } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
 import type { ActiveExecutions } from '@/active-executions';
+import type { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
 import { SubworkflowPolicyDenialError } from '@/errors/subworkflow-policy-denial.error';
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
 import type { SubworkflowPolicyChecker } from '@/executions/pre-execution-checks';
@@ -133,7 +134,10 @@ function setup({ maxRuns = 20, timezone = 'America/New_York' } = {}) {
 	const executionPersistence = mock<ExecutionPersistence>();
 	const webhookResponseRelay = mock<WebhookResponseRelay>();
 	webhookResponseRelay.restoreOffloadedBody.mockImplementation(async (response) => response);
+	webhookResponseRelay.deleteOffloadedBody.mockResolvedValue(undefined);
 	const binaryDataService = mock<BinaryDataService>();
+	const binaryDataAccessService = mock<BinaryDataAccessService>();
+	binaryDataAccessService.assertIsAllowed.mockResolvedValue(undefined);
 	const runner = new CallableWorkflowRunner(
 		loader,
 		policyChecker,
@@ -144,6 +148,7 @@ function setup({ maxRuns = 20, timezone = 'America/New_York' } = {}) {
 		mock<GlobalConfig>({ generic: { timezone } }),
 		webhookResponseRelay,
 		binaryDataService,
+		binaryDataAccessService,
 	);
 	return {
 		runner,
@@ -154,6 +159,7 @@ function setup({ maxRuns = 20, timezone = 'America/New_York' } = {}) {
 		executionPersistence,
 		webhookResponseRelay,
 		binaryDataService,
+		binaryDataAccessService,
 	};
 }
 
@@ -1082,10 +1088,31 @@ describe('CallableWorkflowRunner', () => {
 					headers: {},
 				});
 
+				const [checkedId, checkedWorkflowId] =
+					ctx.binaryDataAccessService.assertIsAllowed.mock.calls[0];
+				expect(checkedId).toBe('filesystem-v2:abc');
+				expect(checkedWorkflowId).toEqual(expect.any(String));
 				expect(ctx.binaryDataService.getAsBuffer).toHaveBeenCalledWith(
 					expect.objectContaining({ id: 'filesystem-v2:abc', mimeType: 'text/csv' }),
 				);
 				expect(result).toMatchObject({ status: 'success', output: ['a,b\n1,2'] });
+			});
+
+			it('does not read a stored binary file that the workflow may not access', async () => {
+				const ctx = setup();
+				ctx.binaryDataAccessService.assertIsAllowed.mockRejectedValue(
+					new Error('This binary data is not available to the current workflow.'),
+				);
+				const result = await runWithResponse(ctx, {
+					body: { binaryData: { id: 'filesystem-v2:other', mimeType: 'text/csv', data: '' } },
+					headers: {},
+				});
+
+				expect(ctx.binaryDataService.getAsBuffer).not.toHaveBeenCalled();
+				expect(result).toMatchObject({
+					status: 'error',
+					error: { message: 'This binary data is not available to the current workflow.' },
+				});
 			});
 
 			it('restores an offloaded body and reclaims its storage', async () => {
@@ -1105,6 +1132,45 @@ describe('CallableWorkflowRunner', () => {
 					context: { workflowId: expect.any(String), executionId: 'exec-binary' },
 				});
 				expect(result).toMatchObject({ status: 'success', output: [{ big: 'payload' }] });
+			});
+
+			it('deletes an offloaded body that the call does not read because the run still runs', async () => {
+				const ctx = setup();
+				ctx.loader.loadWorkflow.mockResolvedValue(
+					makeWorkflow({
+						nodes: [respondWebhookTrigger, setNode],
+						connections: { Webhook: { main: [[{ node: 'Set', type: 'main', index: 0 }]] } },
+					}),
+				);
+				const offloaded: IExecuteResponsePromiseData = { body: { offloaded: true }, headers: {} };
+				const never = createDeferredPromise<IRun | undefined>();
+				ctx.workflowRunner.run.mockImplementationOnce(
+					async (_data, _loadStaticData, _realtime, _existing, responsePromise) => {
+						(responsePromise as IDeferredPromise<IExecuteResponsePromiseData>).resolve(offloaded);
+						return 'exec-slow';
+					},
+				);
+				ctx.activeExecutions.has.mockImplementation((id) => id === 'exec-slow');
+				ctx.activeExecutions.getPostExecutePromise.mockImplementation(async (id) =>
+					id === 'exec-slow' ? await never.promise : undefined,
+				);
+
+				const result = await ctx.runner.run(
+					PROJECT_ID,
+					WORKFLOW_ID,
+					{},
+					{ waitMs: 10, ...MCP_TRIGGERS },
+				);
+
+				expect(result).toMatchObject({ status: 'running' });
+				await vi.waitFor(() =>
+					expect(ctx.webhookResponseRelay.deleteOffloadedBody).toHaveBeenCalledWith(offloaded, {
+						workflowId: expect.any(String),
+						executionId: 'exec-slow',
+					}),
+				);
+				expect(ctx.webhookResponseRelay.restoreOffloadedBody).not.toHaveBeenCalled();
+				never.resolve(undefined);
 			});
 
 			it('reports an error when the offloaded body cannot be read', async () => {

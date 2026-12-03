@@ -148,7 +148,7 @@ export function buildToolDraftPrompt(
 		);
 	if (hasLabels && (inputNames.length > 0 || request?.field === 'inputDescription')) {
 		lines.push(
-			'- An input label is the text of the field in the workflow. It says what value the input holds, also when the label is in another language. Describe the input from its label, not from its name.',
+			'- An input label is the text of the field in the workflow. It says what value the input holds, also when the label is in another language. For an input with a label, describe the input from its label, not from its name.',
 		);
 	}
 	if (request) {
