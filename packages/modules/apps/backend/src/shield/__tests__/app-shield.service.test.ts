@@ -9,6 +9,7 @@ import type { AppShieldConfig } from '../app-shield.config';
 import { AppShieldProvider, type AppShieldScanInput } from '../app-shield-provider';
 import { AppShieldProviderRegistry } from '../app-shield-provider-registry';
 import { AppShieldService } from '../app-shield.service';
+import type { AppShieldWebhookProvider } from '../providers/app-shield-webhook.provider';
 
 const projectId = 'project-1';
 const appId = 'app-1';
@@ -33,7 +34,7 @@ function setup({
 	timeoutMs = 1000,
 }: { providers?: string[]; enabled?: boolean; timeoutMs?: number } = {}) {
 	const config = mock<AppShieldConfig>({ providers, blockSeverity: 'high', timeoutMs });
-	const registry = new AppShieldProviderRegistry();
+	const registry = new AppShieldProviderRegistry(mock<AppShieldWebhookProvider>());
 	const osv = new FakeProvider('osv');
 	const webhook = new FakeProvider('webhook');
 	registry.register(osv);

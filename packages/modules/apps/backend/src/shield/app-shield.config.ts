@@ -17,6 +17,8 @@ const timeoutMs = z.coerce
 	.positive()
 	.max(5 * 60 * 1000);
 
+const maxBytes = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+
 @Config
 export class AppShieldConfig {
 	/** Comma-separated list of security checks that run before an app version is published, for example `osv,webhook`. One of `osv` or `webhook` for each entry. When unset, n8n publishes apps without security checks. */
@@ -31,4 +33,16 @@ export class AppShieldConfig {
 	/** Maximum time each security check can take, in milliseconds. If a check takes longer, n8n blocks the publish and shows which check didn't finish. */
 	@Env('N8N_APPS_SHIELD_TIMEOUT_MS', timeoutMs)
 	timeoutMs: number = 30_000;
+
+	/** URL that the `webhook` security check sends each app version to, for example the production URL of an n8n Webhook node or of your own scanner. Use an `https` URL outside local development. When unset and the `webhook` check is on, n8n blocks publishing. */
+	@Env('N8N_APPS_SHIELD_WEBHOOK_URL')
+	webhookUrl: string = '';
+
+	/** Secret that n8n sends to the `webhook` security check in the header `Authorization: Bearer <secret>`. Set the same value in your scanner, for example in the Header Auth credential of an n8n Webhook node. When unset, n8n sends no `Authorization` header. */
+	@Env('N8N_APPS_SHIELD_WEBHOOK_TOKEN')
+	webhookToken: string = '';
+
+	/** Maximum size of the request that the `webhook` security check sends, in bytes. If an app version is larger, n8n blocks publishing and shows the limit. */
+	@Env('N8N_APPS_SHIELD_WEBHOOK_MAX_REQUEST_BYTES', maxBytes)
+	webhookMaxRequestBytes: number = 5 * 1024 * 1024;
 }
