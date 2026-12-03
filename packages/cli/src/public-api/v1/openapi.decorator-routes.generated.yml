@@ -182,6 +182,9 @@ paths:
       $ref: ./handlers/execution-limits/spec/paths/getInstanceExecutionLimit.generated.yml
     put:
       $ref: ./handlers/execution-limits/spec/paths/putInstanceExecutionLimit.generated.yml
+  /execution-limits/instance/usage:
+    get:
+      $ref: ./handlers/execution-limits/spec/paths/getInstanceExecutionUsage.generated.yml
   /executions:
     get:
       $ref: ./handlers/executions/spec/paths/getExecutions.generated.yml

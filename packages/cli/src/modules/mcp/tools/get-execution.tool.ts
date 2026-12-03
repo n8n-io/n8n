@@ -1,6 +1,7 @@
 import { type User } from '@n8n/db';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
-import type { IPinData, IRunData, IRunExecutionData, ITaskDataConnections } from 'n8n-workflow';
+import { mapRecord } from '@n8n/utils/object/map-record';
+import type { IPinData, IRunData, IRunExecutionData } from 'n8n-workflow';
 import { jsonStringify, replaceCircularReferences } from 'n8n-workflow';
 import z from 'zod';
 
@@ -155,21 +156,15 @@ export const createGetExecutionTool = (
 				waitTill: execution.waitTill?.toISOString() ?? null,
 			};
 
-			let filteredData: IRunExecutionData | null | undefined;
-			if (executionData) {
-				filteredData = executionData;
-				if (nodeNames !== undefined || truncateData) {
-					filteredData = filterExecutionData(filteredData, nodeNames, truncateData);
-				}
-			} else if (executionData === null) {
-				filteredData = null;
-			}
+			const data = executionData
+				? toExecutionResultData(executionData, nodeNames, truncateData)
+				: executionData;
 
 			const output =
-				filteredData !== undefined
+				data !== undefined
 					? {
 							execution: executionMeta,
-							data: filteredData,
+							data,
 							...(dataTooLargeToDisplay && { dataTooLargeToDisplay }),
 						}
 					: { execution: executionMeta };
@@ -184,8 +179,8 @@ export const createGetExecutionTool = (
 			telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
 
 			// `structuredContent` is JSON-serialized by the MCP SDK transport, so
-			// cycles in `output` (e.g. the HTTP socket loop in
-			// `executionData.contextData`) hang the call unless replaced here.
+			// cycles in `output` (node output items can contain them) hang the
+			// call unless replaced here.
 			const safeOutput = replaceCircularReferences(output);
 
 			return {
@@ -231,54 +226,73 @@ export const createGetExecutionTool = (
 	},
 });
 
-function filterExecutionData(
-	data: IRunExecutionData,
+type ExecutionResultData = Pick<IRunExecutionData, 'redactionInfo'> & {
+	resultData: Pick<
+		IRunExecutionData['resultData'],
+		| 'runData'
+		| 'pinData'
+		| 'error'
+		| 'redactedError'
+		| 'lastNodeExecuted'
+		| 'failedBeforeStart'
+		| 'metadata'
+	>;
+};
+
+/**
+ * Builds the `data` of the response from an allow-list of result fields. The
+ * other fields of an execution are engine state, which can hold items of other
+ * nodes. A new field of `IRunExecutionData` stays out of the response until it
+ * is added here.
+ */
+function toExecutionResultData(
+	{ resultData, redactionInfo }: IRunExecutionData,
 	nodeNames?: string[],
 	truncateData?: number,
-): IRunExecutionData {
-	// Shallow clone is sufficient — the result is serialized immediately and never mutated
-	const filtered = { ...data, resultData: { ...data.resultData } };
+): ExecutionResultData {
+	const runData = pickNodes(resultData.runData ?? {}, nodeNames);
+	const pinData = resultData.pinData && pickNodes(resultData.pinData, nodeNames);
 
-	let runData = filtered.resultData.runData ?? {};
+	return {
+		resultData: {
+			runData: truncateData ? truncateRunData(runData, truncateData) : runData,
+			pinData: pinData && truncateData ? truncatePinData(pinData, truncateData) : pinData,
+			error: resultData.error,
+			redactedError: resultData.redactedError,
+			lastNodeExecuted: resultData.lastNodeExecuted,
+			failedBeforeStart: resultData.failedBeforeStart,
+			// Nodes write this custom data without a node name, so `nodeNames` cannot filter it.
+			metadata: nodeNames === undefined ? resultData.metadata : undefined,
+		},
+		redactionInfo,
+	};
+}
 
-	if (nodeNames !== undefined) {
-		const filteredRunData: IRunData = {};
-		for (const name of nodeNames) {
-			if (name in runData) {
-				filteredRunData[name] = runData[name];
-			}
-		}
-		runData = filteredRunData;
+/** Keeps the entries of the requested nodes, or all entries when `nodeNames` is not set. */
+function pickNodes<T>(byNodeName: Record<string, T>, nodeNames?: string[]): Record<string, T> {
+	if (nodeNames === undefined) return byNodeName;
+	return Object.fromEntries(
+		nodeNames
+			.filter((name) => Object.hasOwn(byNodeName, name))
+			.map((name) => [name, byNodeName[name]]),
+	);
+}
 
-		if (filtered.resultData.pinData) {
-			const filteredPinData: IPinData = {};
-			for (const name of nodeNames) {
-				if (name in filtered.resultData.pinData) {
-					filteredPinData[name] = filtered.resultData.pinData[name];
-				}
-			}
-			filtered.resultData.pinData = filteredPinData;
-		}
-	}
+function truncateRunData(runData: IRunData, truncateData: number): IRunData {
+	return mapRecord(runData, (runs) =>
+		runs.map((taskData) =>
+			taskData.data
+				? {
+						...taskData,
+						data: mapRecord(taskData.data, (outputs) =>
+							outputs.map((items) => (items ? items.slice(0, truncateData) : items)),
+						),
+					}
+				: taskData,
+		),
+	);
+}
 
-	if (truncateData) {
-		const truncated: IRunData = {};
-		for (const [nodeName, taskDataArray] of Object.entries(runData)) {
-			truncated[nodeName] = taskDataArray.map((taskData) => {
-				if (!taskData.data) return taskData;
-				const truncatedConnections: ITaskDataConnections = {};
-				for (const [connType, outputs] of Object.entries(taskData.data)) {
-					truncatedConnections[connType] = outputs.map((items) =>
-						items ? items.slice(0, truncateData) : items,
-					);
-				}
-				return { ...taskData, data: truncatedConnections };
-			});
-		}
-		runData = truncated;
-	}
-
-	filtered.resultData.runData = runData;
-
-	return filtered;
+function truncatePinData(pinData: IPinData, truncateData: number): IPinData {
+	return mapRecord(pinData, (items) => items.slice(0, truncateData));
 }

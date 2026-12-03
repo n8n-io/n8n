@@ -23,6 +23,8 @@ import {
 } from './execution-limit-rules';
 import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
 import { ExecutionLimitsSnapshot } from './execution-limits-snapshot';
+import type { ExecutionUsage } from './execution-usage';
+import { ExecutionUsageService } from './execution-usage.service';
 import type {
 	ApplicableLimits,
 	ExecutionLimitChange,
@@ -54,6 +56,7 @@ export class ExecutionLimitsService {
 		private readonly snapshot: ExecutionLimitsSnapshot,
 		private readonly auditRepository: ExecutionLimitAuditRepository,
 		private readonly eventService: EventService,
+		private readonly usageService: ExecutionUsageService,
 	) {}
 
 	/**
@@ -68,6 +71,20 @@ export class ExecutionLimitsService {
 	/** The period, the instance limit and the default limit for new projects. */
 	async getSettings(): Promise<ExecutionLimitSettings> {
 		return await this.settingsStore.read({});
+	}
+
+	/**
+	 * The usage of the current period against the instance limit. Reads the database, so not
+	 * for an execution start. The period unit comes from here only.
+	 */
+	async getInstanceUsage(): Promise<{ usage: ExecutionUsage; maxExecutions: number | null }> {
+		const { periodUnit, instanceMaxExecutions } = await this.getSettings();
+		const usage = await this.usageService.getUsage({
+			scope: { type: 'instance' },
+			period: periodUnit,
+		});
+
+		return { usage, maxExecutions: instanceMaxExecutions };
 	}
 
 	/**
