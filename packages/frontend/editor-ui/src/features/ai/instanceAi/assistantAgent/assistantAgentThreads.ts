@@ -119,6 +119,17 @@ export function selfHealingLaunchTelemetry(launch: {
 
 const launchKey = (threadId: string) => `n8n-assistant-agent-launch:${threadId}`;
 
+type AssistantAgentLaunchMarker = {
+	projectId: string;
+	subject?: InstanceAiThreadSubject;
+};
+
+/**
+ * In-memory copy of launch markers created in this tab. Keeps the full launch
+ * metadata (including `subject`) available when localStorage writes or reads fail.
+ */
+const launchMarkers = new Map<string, { marker: AssistantAgentLaunchMarker; persisted: boolean }>();
+
 /**
  * Marks a new thread as an Assistant agent thread, and tracks its launch. The
  * server knows the thread only after its first message, so the marker is in
@@ -152,36 +163,42 @@ export function markAssistantAgentLaunch(
 	launch: Pick<AssistantAgentThreadLaunch, 'projectId' | 'subject'>,
 ): void {
 	rememberAssistantAgentThread(threadId, launch.projectId);
+	const marker: AssistantAgentLaunchMarker = {
+		projectId: launch.projectId,
+		...(launch.subject ? { subject: launch.subject } : {}),
+	};
+	let persisted = false;
 	try {
-		localStorage.setItem(
-			launchKey(threadId),
-			JSON.stringify({
-				projectId: launch.projectId,
-				...(launch.subject ? { subject: launch.subject } : {}),
-			}),
-		);
+		localStorage.setItem(launchKey(threadId), JSON.stringify(marker));
+		persisted = true;
 	} catch {
 		// Storage can be full or blocked; the in-memory map still covers this tab.
 	}
+	launchMarkers.set(threadId, { marker, persisted });
 }
 
 /** The project and the subject of a new thread that the server does not know yet. */
-export function getAssistantAgentLaunch(
-	threadId: string,
-): { projectId: string; subject?: InstanceAiThreadSubject } | undefined {
+export function getAssistantAgentLaunch(threadId: string): AssistantAgentLaunchMarker | undefined {
+	const fallback = launchMarkers.get(threadId);
+	if (fallback && !fallback.persisted) return fallback.marker;
+
 	let raw: string | null;
 	try {
 		raw = localStorage.getItem(launchKey(threadId));
 	} catch {
+		return fallback?.marker;
+	}
+	if (!raw) {
+		if (fallback) launchMarkers.delete(threadId);
 		return undefined;
 	}
-	if (!raw) return undefined;
 	const parsed = launchMarkerSchema.safeParse(jsonParse(raw, { fallbackValue: null }));
 	return parsed.success ? parsed.data : undefined;
 }
 
 /** Clear the marker once the server has the thread, or when the thread is dropped. */
 export function clearAssistantAgentLaunch(threadId: string): void {
+	launchMarkers.delete(threadId);
 	try {
 		localStorage.removeItem(launchKey(threadId));
 	} catch {
