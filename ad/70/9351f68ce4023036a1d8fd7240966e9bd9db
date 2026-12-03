@@ -1,0 +1,33 @@
+packages/cli/src/executions/pre-execution-checks/credentials-permission-checker.ts
+  s_2832b2a6f3e91c::t_a07a2f52174997 381
+  s_2832b2a6f3e91c::t_bf466b4768a57c 303,372
+  s_2832b2a6f3e91c::t_21ad07521fcb03 494-510
+  s_2832b2a6f3e91c::t_898ba061dca1f0 418,425
+  s_2832b2a6f3e91c::t_471e798645c5b0 2-8,13,89,312
+packages/@n8n/db/src/repositories/shared-credentials.repository.ts
+  s_2832b2a6f3e91c::t_80e0f8c7daee04 106,109
+packages/@n8n/db/src/repositories/shared-workflow.repository.ts
+  s_2832b2a6f3e91c::t_772ae7090b8968 267-271
+packages/cli/src/active-workflow-manager.ts
+  s_2832b2a6f3e91c::t_d4ceb2eb4f94d3 5,817,821,836-841
+packages/cli/src/executions/pre-execution-checks/__tests__/credentials-permission-checker.test.ts
+  s_2832b2a6f3e91c::t_eb1d4b5fa52816 7,43
+packages/cli/src/services/project.service.ee.ts
+  s_2832b2a6f3e91c::t_61e43a4d64542b 362-363
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ad709351f68ce4023036a1d8fd7240966e9bd9db",
+  "prompts": {},
+  "sessions": {
+    "s_2832b2a6f3e91c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9003072b-9168-4b2e-8656-0ed25fa526a5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

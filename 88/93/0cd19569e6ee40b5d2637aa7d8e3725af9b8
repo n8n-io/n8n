@@ -1,0 +1,60 @@
+packages/modules/log-streaming.ee/frontend/src/components/EventDestinationSettingsModalAdapter.vue
+  s_47fabe3275beb4::t_84096d3f6ba411 10-11,23
+packages/modules/log-streaming.ee/frontend/src/logStreaming.constants.ts
+  s_47fabe3275beb4::t_0ab6e0479df3cd 1,10-11
+  s_47fabe3275beb4::t_f31773a1e8097a 12
+packages/modules/log-streaming.ee/frontend/src/components/EventDestinationSettingsModal.test.ts
+  s_47fabe3275beb4::t_e233a76a71587e 25-31,299-301,320-322
+  s_47fabe3275beb4::t_506fb8c8ae3380 3-7,16-24,32-48,51-63,65,67,81,96-99,158,182,196,203,264-298,302-319,323-339
+packages/frontend/editor-ui/src/app/modules.manifest.ts
+  s_47fabe3275beb4::t_6db65fa562496e 13,51
+packages/modules/log-streaming.ee/frontend/src/log-streaming.module.ts
+  s_47fabe3275beb4::t_84096d3f6ba411 4,21,36
+packages/modules/log-streaming.ee/frontend/src/logStreaming.utils.ts
+  s_47fabe3275beb4::t_84096d3f6ba411 2,16
+  s_47fabe3275beb4::t_50b9911361c97a 29
+packages/modules/log-streaming.ee/frontend/src/components/EventDestinationSettingsModalAdapter.test.ts
+  s_47fabe3275beb4::t_52e3ccd725d47c 56
+  s_47fabe3275beb4::t_feb0bef4a13568 6,14,30,37,44
+packages/modules/log-streaming.ee/frontend/src/logStreaming.store.ts
+  s_47fabe3275beb4::t_7c41bf8fde6f90 113
+packages/modules/log-streaming.ee/frontend/package.json
+  s_47fabe3275beb4::t_3584b6f8a58403 7-8,26,28,34-37,40,53,56,58
+packages/modules/log-streaming.ee/frontend/src/views/LogStreamingPlaceholderView.vue
+  s_47fabe3275beb4::t_84096d3f6ba411 5-7
+  s_47fabe3275beb4::t_e233a76a71587e 10-12
+packages/modules/log-streaming.ee/frontend/src/components/EventDestinationCard.vue
+  s_47fabe3275beb4::t_84096d3f6ba411 12-19
+  s_47fabe3275beb4::t_0ab6e0479df3cd 20
+packages/modules/log-streaming.ee/frontend/src/views/SettingsLogStreamingView.vue
+  s_47fabe3275beb4::t_6058ad92d50d14 4,6,12,14,30-33,50,54,68,105-106,139,152,159
+packages/modules/log-streaming.ee/frontend/src/components/LogStreamingPaywall.vue
+  s_47fabe3275beb4::t_84096d3f6ba411 4,7
+packages/modules/log-streaming.ee/frontend/src/components/EventSelection.spec.ts
+  s_47fabe3275beb4::t_feb0bef4a13568 2
+  s_47fabe3275beb4::t_e233a76a71587e 79
+packages/modules/log-streaming.ee/frontend/src/log-streaming.module.test.ts
+  s_47fabe3275beb4::t_feb0bef4a13568 6
+packages/modules/log-streaming.ee/frontend/src/index.ts
+  s_47fabe3275beb4::t_50b9911361c97a 5
+packages/modules/log-streaming.ee/frontend/src/components/EventDestinationSettingsModal.vue
+  s_47fabe3275beb4::t_6fb84c10f1feb5 26-31,36,45,53,67,74-75,92,94-101,177,199-200,205,207,238,273,303,333-334,341,347,349,352,356,382,477-479,541-543,553-555,565-567
+pnpm-lock.yaml
+  s_47fabe3275beb4::t_629458a9cee913 8943-8945,8949-8951,8967-8978,8985-8987,9019-9021,9028-9030,9034-9036
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "88930cd19569e6ee40b5d2637aa7d8e3725af9b8",
+  "prompts": {},
+  "sessions": {
+    "s_47fabe3275beb4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d17ddcbc-e92b-4d7f-9946-89b7aa8d08e7",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}
