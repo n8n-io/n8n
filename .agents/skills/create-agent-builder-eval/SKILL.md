@@ -7,9 +7,9 @@ description: >-
   model or credential selection, tools, MCP servers, integrations, skills,
   tasks, testing, or user-facing build responses. Grades the build only. Not
   for runtime evals that run an existing Agent against a simulated user: use
-  create-agent-runtime-eval for those. If a request says only "agent eval",
-  ask which one before you start. Requires LangTracer access before authoring
-  so each finished case can be published.
+  create-agent-runtime-eval for those. If a request does not say whether
+  it grades building or running the Agent, ask before you start. Requires
+  LangTracer access before authoring so each finished case can be published.
 ---
 
 # Create an Agent Builder eval
@@ -27,8 +27,9 @@ the question the case answers:
 | Does the builder build or change the right Agent? | [create-agent-builder-eval](../create-agent-builder-eval/SKILL.md) |
 | Does the assistant build a working workflow? | [create-instance-ai-eval](../create-instance-ai-eval/SKILL.md) |
 
-If the request says only "agent eval" and does not say whether it grades
-building the Agent or running it, ask the user before you do anything else.
+If the request does not say whether it grades building the Agent or running
+it (for example, "add an agent eval" or "write an eval for this Agent"), ask
+the user before you do anything else.
 Do not guess from the skill name.
 
 ## Required LangTracer preflight

@@ -7,8 +7,8 @@ description: >-
   (mid-conversation) cases — with intent-driven expectations. Use when adding
   or changing an Instance AI eval, or debugging why one is flaky. For
   standalone Agent evals, use create-agent-builder-eval (grades the build) or
-  create-agent-runtime-eval (runs the Agent). If a request says only "agent
-  eval", ask which one before you start.
+  create-agent-runtime-eval (runs the Agent). If a request does not say
+  which one, ask before you start.
 ---
 
 # Create an Instance AI eval
@@ -20,8 +20,8 @@ cases in `packages/@n8n/instance-ai/evaluations/data/agents/` and follow the
 To test the Agent itself (a seeded Agent runs directly against a simulated
 user, with no assistant turn), follow the
 [`create-agent-runtime-eval` skill](../create-agent-runtime-eval/SKILL.md).
-If a request says only "agent eval" and does not say whether it grades
-building the Agent or running it, ask the user before you do anything else.
+If an Agent eval request does not say whether it grades building the Agent or
+running it, ask the user before you do anything else.
 The disk loader auto-discovers `*.json` in both directories. A LangTracer suite
 is the durable home. Cases validate against
 [`harness/schema.ts`](../../../packages/@n8n/instance-ai/evaluations/harness/schema.ts)

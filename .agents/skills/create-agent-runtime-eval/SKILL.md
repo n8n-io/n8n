@@ -9,8 +9,8 @@ description: >-
   to the "Agents — runtime" suite. Use when the question is "does the Agent
   itself behave right", not "did the builder build the right Agent". Use it
   for requests to run, test, or grade a standalone Agent, or an "agent eval"
-  sourced from an Agent snapshot. If a request says only "agent eval", ask
-  whether it grades building or running the Agent before you start.
+  sourced from an Agent snapshot. If a request does not say whether it
+  grades building or running the Agent, ask before you start.
 ---
 
 # Create an agent runtime eval
@@ -27,8 +27,9 @@ Use another skill when the question is different:
 | Does the builder build or change the right Agent? | [create-agent-builder-eval](../create-agent-builder-eval/SKILL.md) |
 | Does the assistant build a working workflow? | [create-instance-ai-eval](../create-instance-ai-eval/SKILL.md) |
 
-If the request says only "agent eval" and does not say whether it grades
-building the Agent or running it, ask the user before you do anything else.
+If the request does not say whether it grades building the Agent or running
+it (for example, "add an agent eval" or "write an eval for this Agent"), ask
+the user before you do anything else.
 Do not guess from the skill name.
 
 This skill adds the runtime parts. The general rules still apply: links, not
