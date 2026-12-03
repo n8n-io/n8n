@@ -19,6 +19,7 @@ import {
 	getAgentModelProviderCredentialTypes,
 	getProviderPrefix,
 	isAgentModelProvider,
+	mergeAgentConfigOverrides,
 	splitModelId,
 	unsetMemoryWorkerSlots,
 	type AgentJsonConfig,
@@ -41,7 +42,7 @@ import {
 } from './model-tiers';
 import { hasRealCredentialKey } from './seeder';
 import { z } from 'zod';
-import { isDirectAgentRun } from '../harness/agent-run-schema';
+import { agentUnderTestIndex, isDirectAgentRun } from '../harness/agent-run-schema';
 import type { TestCaseCredential, WorkflowTestCase } from '../types';
 
 /** Ordered from most to least faithful to the user's own model. */
@@ -381,8 +382,21 @@ export function resolveCaseAgentModels<T extends ResolvableCase>(
 		agent,
 		...resolveAgentConfigModels(agent.config, available, options),
 	}));
-	const embeds = isDirectAgentRun(testCase) && !overridesTurnOffEpisodicMemory(testCase.agentRun);
-	const resolutions = resolved.map((r) => withEmbeddingSkip(r.resolution, embeds));
+	const direct = isDirectAgentRun(testCase);
+	const underTest = agentUnderTestIndex(testCase.agentRun, seed.agents);
+	const overrides = testCase.agentRun?.configOverrides;
+	const resolutions = resolved.map((r, index) => {
+		// The overrides apply to the Agent under test only, so its memory is the merged one.
+		const resolution =
+			index === underTest && overrides
+				? withEffectiveEmbeddings(
+						r.resolution,
+						mergeAgentConfigOverrides(r.config, overrides),
+						available,
+					)
+				: r.resolution;
+		return withEmbeddingSkip(resolution, direct);
+	});
 	const agents = resolved.map(({ agent, config }) => ({ ...agent, config }));
 	return {
 		testCase: {
@@ -411,24 +425,42 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** The case's overrides turn memory, or its episodic part, off. */
-function overridesTurnOffEpisodicMemory(
-	agentRun: { configOverrides?: unknown } | undefined,
-): boolean {
-	const memory = isRecord(agentRun?.configOverrides) ? agentRun.configOverrides.memory : undefined;
-	if (!isRecord(memory)) return false;
-	const episodic = memory.episodicMemory;
-	return memory.enabled === false || (isRecord(episodic) && episodic.enabled === false);
+/** Whether a config, as the run applies it, has episodic memory on. */
+function hasEpisodicMemory(config: unknown): boolean {
+	const memory = isRecord(config) ? config.memory : undefined;
+	if (!isRecord(memory) || memory.enabled !== true) return false;
+	return isRecord(memory.episodicMemory) && memory.episodicMemory.enabled === true;
 }
 
-/** A direct run uses the seeded memory, and episodic memory needs OpenAI for
- *  its embeddings; without the key it is skipped, not failed. A run with
- *  memory turned off, or an assistant build, needs none. */
+/** The embeddings of the config the run uses: the resolved one with the case's
+ *  overrides merged in. An override that turns episodic memory on needs the
+ *  OpenAI credential declared, like a seeded one. */
+function withEffectiveEmbeddings(
+	resolution: AgentModelResolution,
+	effective: unknown,
+	available: ReadonlySet<string>,
+): AgentModelResolution {
+	const embeddings: EmbeddingResolution = !hasEpisodicMemory(effective)
+		? 'none'
+		: available.has('openAiApi')
+			? 'openai'
+			: 'no-embedding-key';
+	if (embeddings === resolution.embeddings) return resolution;
+	const needsOpenAi = embeddings === 'openai' && !resolution.credentialTypes.includes('openAiApi');
+	const credentialTypes = needsOpenAi
+		? [...resolution.credentialTypes, 'openAiApi']
+		: resolution.credentialTypes;
+	return { ...resolution, embeddings, credentialTypes };
+}
+
+/** A direct run uses the seeded memory (with its overrides), and episodic
+ *  memory needs OpenAI for its embeddings; without the key it is skipped, not
+ *  failed. An assistant build strips memory, so it needs none. */
 function withEmbeddingSkip(
 	resolution: AgentModelResolution,
-	embeds: boolean,
+	direct: boolean,
 ): AgentModelResolution {
-	if (!embeds || resolution.skip || resolution.embeddings !== 'no-embedding-key') {
+	if (!direct || resolution.skip || resolution.embeddings !== 'no-embedding-key') {
 		return resolution;
 	}
 	const reason = 'no embedding key: episodic memory embeds with OpenAI, and no OpenAI key is set';

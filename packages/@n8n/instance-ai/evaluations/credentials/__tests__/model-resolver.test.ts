@@ -591,6 +591,34 @@ describe('resolveDirectRunAgentModels with episodic memory', () => {
 		expect(resolutions[0].skip).toBeUndefined();
 	});
 
+	it('skips a run whose overrides turn episodic memory on when no OpenAI key is set', () => {
+		const { resolutions } = resolveDirectRunAgentModels(
+			{
+				...seededCase([baseConfig({ memory: { enabled: true, storage: 'n8n' } })]),
+				agentRun: { configOverrides: { memory: { episodicMemory: { enabled: true } } } },
+			},
+			keys('anthropicApi'),
+		);
+
+		expect(resolutions[0].skip).toMatchObject({ kind: 'no-embedding-key' });
+	});
+
+	it('declares the OpenAI credential for a run whose overrides turn episodic memory on', () => {
+		const { testCase, resolutions } = resolveDirectRunAgentModels(
+			{
+				...seededCase(
+					[baseConfig({ memory: { enabled: true, storage: 'n8n' } })],
+					[{ type: 'openAiApi' }],
+				),
+				agentRun: { configOverrides: { memory: { episodicMemory: { enabled: true } } } },
+			},
+			keys('anthropicApi', 'openAiApi'),
+		);
+
+		expect(resolutions[0].embeddings).toBe('openai');
+		expect(testCase.credentials?.map((c) => c.type)).toContain('openAiApi');
+	});
+
 	it('runs it when the case turns episodic memory off', () => {
 		const { resolutions } = resolveDirectRunAgentModels(
 			directCase({ configOverrides: { memory: { episodicMemory: { enabled: false } } } }),
