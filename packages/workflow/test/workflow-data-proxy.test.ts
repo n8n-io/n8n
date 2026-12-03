@@ -52,6 +52,7 @@ const getProxyFromFixture = (
 		throwOnEvaluateExpression?: boolean;
 		connectionType?: NodeConnectionType;
 		runIndex?: number;
+		itemIndex?: number;
 		additionalKeys?: IWorkflowDataProxyAdditionalKeys;
 	},
 ) => {
@@ -94,7 +95,7 @@ const getProxyFromFixture = (
 		}),
 		run?.data ?? null,
 		opts?.runIndex ?? 0,
-		0,
+		opts?.itemIndex ?? 0,
 		activeNode,
 		lastNodeConnectionInputData ?? [],
 		{},
@@ -381,6 +382,13 @@ describe('WorkflowDataProxy', () => {
 
 			test('$item should return json data', () => {
 				expect(proxyAtProcessData.$item).toEqual({ id: 1, name: 'Item 1' });
+			});
+
+			test('$input.item should return undefined when itemIndex is out of bounds in combined mode', () => {
+				const outOfBoundsProxy = getProxyFromFixture(workflow, run, 'ProcessData', 'internal', {
+					itemIndex: 5,
+				});
+				expect(outOfBoundsProxy.$input.item).toBeUndefined();
 			});
 		});
 
@@ -745,8 +753,32 @@ describe('WorkflowDataProxy', () => {
 			expect(proxy.$('PinnedSet').itemMatching(2)).toBeUndefined();
 		});
 
+		test('$(PinnedSet).itemMatching(2) returns undefined in combined binary mode', () => {
+			const combinedWorkflow: IWorkflowBase = {
+				...fixture.workflow,
+				settings: {
+					...fixture.workflow.settings,
+					binaryMode: BINARY_MODE_COMBINED,
+				},
+			};
+			const combinedProxy = getProxyFromFixture(combinedWorkflow, null, 'NotPinnedSet1', 'manual');
+			expect(combinedProxy.$('PinnedSet').itemMatching(2)).toBeUndefined();
+		});
+
 		test('$node[PinnedSet].json.firstName', () => {
 			expect(proxy.$node.PinnedSet.json.firstName).toBe('Joe');
+		});
+
+		test('$node[PinnedSet].json and .binary throw ExpressionError for negative itemIndex', () => {
+			const negativeIndexProxy = getProxyFromFixture(
+				fixture.workflow,
+				null,
+				'NotPinnedSet1',
+				'manual',
+				{ itemIndex: -1 },
+			);
+			expect(() => negativeIndexProxy.$node.PinnedSet.json).toThrow(ExpressionError);
+			expect(() => negativeIndexProxy.$node.PinnedSet.binary).toThrow(ExpressionError);
 		});
 	});
 
@@ -1097,6 +1129,62 @@ describe('WorkflowDataProxy', () => {
 			const proxy = dataProxy.getDataProxy();
 
 			expect(() => proxy.$fromAI('some_key')).toThrow(ExpressionError);
+		});
+
+		test('throws ExpressionError and lets $tool fall back when inputOverride ai_tool item is missing at itemIndex', () => {
+			const workflow = new Workflow({
+				id: '123',
+				name: 'test workflow',
+				nodes: [
+					{
+						id: 'aiNode',
+						name: 'AI Node',
+						type: 'n8n-nodes-base.aiAgent',
+						typeVersion: 1,
+						position: [0, 0],
+						parameters: {},
+					},
+				],
+				connections: {},
+				active: false,
+				nodeTypes: Helpers.NodeTypes(),
+			});
+
+			const runExecutionData = createRunExecutionData({
+				resultData: {
+					runData: {
+						'AI Node': [
+							{
+								startTime: 0,
+								executionIndex: 0,
+								executionTime: 0,
+								source: [],
+								inputOverride: {
+									[NodeConnectionTypes.AiTool]: [[{ json: { query: { key: 'val' } } }]],
+								},
+							},
+						],
+					},
+				},
+			});
+
+			const dataProxy = new WorkflowDataProxy(
+				workflow,
+				runExecutionData,
+				0,
+				2, // out-of-bounds itemIndex
+				'AI Node',
+				[],
+				{},
+				'manual',
+				{ $tool: { name: 'fallbackTool', parameters: '{}' } },
+				undefined,
+			);
+
+			const proxy = dataProxy.getDataProxy();
+
+			expect(() => proxy.$fromAI('key')).toThrow(ExpressionError);
+			expect(proxy.$tool).toEqual({ name: 'fallbackTool', parameters: '{}' });
 		});
 
 		describe('key resolution is limited to own placeholder keys', () => {
