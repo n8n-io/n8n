@@ -49,12 +49,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 	constructor(private readonly deps: DatabaseLeaseProviderDeps) {}
 
 	async registerHolder(kind: string, options: LeaseKindOptions, hold: Holder): Promise<void> {
-		if (this.stopped) {
-			this.deps.logger.debug('Skipped lease kind registration: the lease provider has stopped', {
-				kind,
-			});
-			return;
-		}
+		if (this.skipIfStopped(kind)) return;
 		const { config } = this.deps;
 		const leaseSeconds = options.leaseSeconds ?? config.leaseSeconds;
 		try {
@@ -68,12 +63,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 
 		const serverVersion = await this.readServerVersion();
 		// Stop can run while the version read is pending.
-		if (this.stopped) {
-			this.deps.logger.debug('Skipped lease kind registration: the lease provider has stopped', {
-				kind,
-			});
-			return;
-		}
+		if (this.skipIfStopped(kind)) return;
 		const fenceBound = chooseFenceBound(serverVersion, {
 			leaseSeconds,
 			marginSeconds: config.marginSeconds,
@@ -120,6 +110,14 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			track(this.stoppingManagers, manager.stop());
 			throw error;
 		}
+	}
+
+	private skipIfStopped(kind: string): boolean {
+		if (!this.stopped) return false;
+		this.deps.logger.debug('Skipped lease kind registration: the lease provider has stopped', {
+			kind,
+		});
+		return true;
 	}
 
 	private async readServerVersion(): Promise<number | undefined> {
