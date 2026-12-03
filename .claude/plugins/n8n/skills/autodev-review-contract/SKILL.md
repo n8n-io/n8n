@@ -12,6 +12,8 @@ user-invocable: false
 
 **Searching.** Search with `grep` or `rg` first. When a check needs every call site or consumer, run a full grep and report the count. Do not use a sample as proof of completeness.
 
+**Scope of a diff review.** Read every function the diff touches in full, not only the changed lines. A bug in an unchanged line of a touched function is in scope: report it as pre-existing. Tests the diff adds or changes are claims too: check that what each one asserts is the right behavior, not only what the code does today. A test that asserts a broken result locks the bug in.
+
 **Format.** Findings only, highest severity first, at most ~10, merged where they share a cause. No preamble, no recap.
 - Tag each `[BLOCKER]` (breaks something or misses the requirement), `[MAJOR]` (real gap or risk), `[MINOR]` (polish).
 - Give file/line (or the part of the plan) and the smallest concrete fix.
