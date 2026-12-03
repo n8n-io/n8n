@@ -1,0 +1,18 @@
+packages/cli/BREAKING-CHANGES.md
+  h_f8b427917eda26 11,14-16
+packages/frontend/@n8n/eslint-plugin-design-system/src/rules/no-direct-component-imports.test.ts
+  h_f8b427917eda26 143-144
+packages/frontend/@n8n/eslint-plugin-design-system/src/rules/wrapped-component-bans.ts
+  h_f8b427917eda26 171-172
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d7a116089539887416f3f0faa04566d5e2ab69c3",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

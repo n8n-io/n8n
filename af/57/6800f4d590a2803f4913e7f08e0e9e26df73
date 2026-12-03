@@ -1,0 +1,19 @@
+packages/cli/test/integration/public-api/promotions.test.ts
+  s_fb64e17933869e::t_b8933eeaf25e36 94-95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "af576800f4d590a2803f4913e7f08e0e9e26df73",
+  "prompts": {},
+  "sessions": {
+    "s_fb64e17933869e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7f547052-625e-4e1e-b03e-9dfc578e15cd",
+        "model": "claude-fable-5"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}
