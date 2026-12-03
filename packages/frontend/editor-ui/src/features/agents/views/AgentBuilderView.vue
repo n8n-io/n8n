@@ -3,6 +3,7 @@ import { hasAgentUnpublishedChanges } from '../utils/agentPublication';
 import AgentFolderDialog, { type AgentFolderAction } from '../components/AgentFolderDialog.vue';
 import { useAgentPromptInspiration } from '../composables/useAgentPromptInspiration';
 import { useAgentSetupHeaderExperiment } from '@/experiments/agentSetupHeader/useAgentSetupHeaderExperiment';
+import { useAgentBuilderFullWidthAiPanelExperiment } from '@/experiments/agentBuilderFullWidthAiPanel/useAgentBuilderFullWidthAiPanelExperiment';
 import { useAgentBuilderExperimentStore } from '@/experiments/agentBuilder/stores/agentBuilder.store';
 import { useAgentsInvocationStepExperiment } from '@/experiments/agentsInvocationStep/useAgentsInvocationStepExperiment';
 import {
@@ -1192,7 +1193,24 @@ const testValidationIssues = computed(() =>
 		? (configValidation.value?.issues ?? [])
 		: [],
 );
-defineExpose({ setChatMode });
+const { isEnabled: isFullWidthAiPanelEnabled } = useAgentBuilderFullWidthAiPanelExperiment();
+const aiPanelFullWidthRequested = ref(false);
+const isAiPanelFullWidth = computed(
+	() =>
+		isFullWidthAiPanelEnabled.value &&
+		aiPanelFullWidthRequested.value &&
+		showAiPanel.value &&
+		!compactChatLayout.value,
+);
+function setAiPanelFullWidth(value: boolean) {
+	aiPanelFullWidthRequested.value = value;
+}
+watch(isAiPanelFullWidth, (fullWidth) => {
+	if (!fullWidth) return;
+	if (isPreviewDockOpen.value) closePreviewDock();
+	isVersionHistoryOpen.value = false;
+});
+defineExpose({ setChatMode, setAiPanelFullWidth });
 watch(
 	[initialized, chatLayoutEnabled, () => builderExperiment.enrollment],
 	([loaded, enabled]) => {
@@ -3195,6 +3213,11 @@ async function initialize({ preserveState = false }: { preserveState?: boolean }
 		if (!preserveState && canEditAgent.value && agent.value?.activeVersionId === null) {
 			aiPanelOpenForVisit.value = true;
 		}
+		if (!preserveState) {
+			setAiPanelFullWidth(
+				canEditAgent.value && localConfig.value !== null && isAgentConfigBlank(localConfig.value),
+			);
+		}
 		// The tools picker and tool icons read the node types store, which stays
 		// empty when this page is the first one loaded. Not awaited: the page does
 		// not need it to render.
@@ -3697,12 +3720,19 @@ useKeybindings({
 			<aside
 				v-if="showAiPanel"
 				v-show="!(compactChatLayout && showConfiguration)"
-				:class="[$style.aiDock, { [$style.testModeActive]: inlineTestChat && isPreviewDockOpen }]"
+				:class="[
+					$style.aiDock,
+					{
+						[$style.testModeActive]: inlineTestChat && isPreviewDockOpen,
+						[$style.aiDockFullWidth]: isAiPanelFullWidth,
+					},
+				]"
+				:data-full-width="isAiPanelFullWidth || undefined"
 				data-testid="agent-ai-dock"
 			>
 				<N8nResizeWrapper
 					:width="renderedSidePanelWidths.ai"
-					:is-resizing-enabled="!compactChatLayout"
+					:is-resizing-enabled="!compactChatLayout && !isAiPanelFullWidth"
 					:grid-size="wideChat ? 1 : 20"
 					:min-width="AGENT_MIN_PANEL_WIDTH"
 					:max-width="chatPanelLayout.maxWidth"
@@ -3716,7 +3746,7 @@ useKeybindings({
 						:visible="
 							(!inlineTestChat || !isPreviewDockOpen) && !(compactChatLayout && showConfiguration)
 						"
-						:closable="compactChatLayout || (!inlineTestChat && !wideChat)"
+						:closable="!isAiPanelFullWidth && (compactChatLayout || (!inlineTestChat && !wideChat))"
 						:show-open-full-assistant="false"
 						:composer-height="inlineTestChat ? 'var(--agent-builder-composer-height)' : undefined"
 						:placeholder="
@@ -3760,7 +3790,7 @@ useKeybindings({
 				</N8nResizeWrapper>
 			</aside>
 			<div
-				v-if="embeddedAiBuilding"
+				v-if="embeddedAiBuilding && !isAiPanelFullWidth"
 				:class="$style.activityArea"
 				:style="{
 					left: showAiPanel ? `${renderedSidePanelWidths.ai}px` : undefined,
@@ -3827,7 +3857,8 @@ useKeybindings({
 					v-else
 					v-show="!compactChatLayout || showConfiguration"
 					v-model:active-main-tab="activeMainTab"
-					:class="$style.editorColumn"
+					:class="[$style.editorColumn, { [$style.editorColumnCovered]: isAiPanelFullWidth }]"
+					:inert="isAiPanelFullWidth || undefined"
 					:chat-first="wideChat"
 					:embedded-ai-building="embeddedAiBuilding"
 					:local-config="localConfig"
@@ -4180,6 +4211,13 @@ useKeybindings({
 .editorColumn {
 	flex: 1 1 auto;
 	min-width: 0;
+	transition: opacity var(--duration--snappy) var(--easing--ease-out);
+
+	@include motion.reduced-motion;
+}
+
+.editorColumnCovered {
+	opacity: 0;
 }
 
 .activityArea {
@@ -4198,6 +4236,14 @@ useKeybindings({
 	border-right: var(--border);
 	background: var(--background--surface);
 	z-index: 1;
+	transition: width var(--duration--snappy) var(--easing--ease-out);
+
+	@include motion.reduced-motion;
+}
+
+.aiDockFullWidth {
+	width: 100%;
+	border-right-color: transparent;
 }
 
 .testModeActive {
