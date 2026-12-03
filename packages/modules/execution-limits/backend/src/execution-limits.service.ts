@@ -3,17 +3,10 @@ import {
 	executionLimitSettingsSchema,
 	type ExecutionLimitSettings,
 } from '@n8n/api-types';
-import { EventService } from '@n8n/backend-services';
-import {
-	isForeignKeyConstraintError,
-	ProjectRepository,
-	TransactionRunner,
-	type OperationContext,
-} from '@n8n/db';
+import { ProjectRepository, isForeignKeyConstraintError, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 
-import { ExecutionLimitAuditRepository } from './execution-limit-audit.repository';
 import {
 	findDuplicateProjectIds,
 	diffProjectLimits,
@@ -22,21 +15,12 @@ import {
 	isDefaultProjectLimitAboveInstanceLimit,
 } from './execution-limit-rules';
 import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
+import { ExecutionLimitWriter, type LimitWrite } from './execution-limit.writer';
 import { ExecutionLimitsSnapshot } from './execution-limits-snapshot';
 import type { ExecutionUsage } from './execution-usage';
 import { ExecutionUsageService } from './execution-usage.service';
-import type {
-	ApplicableLimits,
-	ExecutionLimitChange,
-	ProjectLimit,
-	RecordedExecutionLimitChange,
-} from './execution-limits.types';
+import type { ApplicableLimits, ProjectLimit } from './execution-limits.types';
 import { ProjectExecutionLimitRepository } from './project-execution-limit.repository';
-
-type LimitWrite<T> = (
-	ctx: OperationContext,
-	settings: ExecutionLimitSettings,
-) => Promise<{ result: T; changes: ExecutionLimitChange[] }>;
 
 function rejectIfAny(
 	projectIds: string[],
@@ -52,10 +36,8 @@ export class ExecutionLimitsService {
 		private readonly settingsStore: ExecutionLimitSettingsStore,
 		private readonly projectLimitRepository: ProjectExecutionLimitRepository,
 		private readonly projectRepository: ProjectRepository,
-		private readonly transactionRunner: TransactionRunner,
 		private readonly snapshot: ExecutionLimitsSnapshot,
-		private readonly auditRepository: ExecutionLimitAuditRepository,
-		private readonly eventService: EventService,
+		private readonly writer: ExecutionLimitWriter,
 		private readonly usageService: ExecutionUsageService,
 	) {}
 
@@ -97,7 +79,7 @@ export class ExecutionLimitsService {
 		updatedBy: string | null,
 		loginId?: string,
 	): Promise<ExecutionLimitSettings> {
-		return await this.commit(updatedBy, loginId, async (ctx, current) => {
+		return await this.writer.commit(updatedBy, loginId, async (ctx, current) => {
 			const merged = executionLimitSettingsSchema.safeParse({ ...current, ...changes });
 			if (!merged.success) {
 				throw BadRequestError.wrap('The execution limit settings are not valid', merged.error);
@@ -148,7 +130,7 @@ export class ExecutionLimitsService {
 		);
 
 		try {
-			await this.commit(updatedBy, loginId, async (ctx, { instanceMaxExecutions }) => {
+			await this.writer.commit(updatedBy, loginId, async (ctx, { instanceMaxExecutions }) => {
 				rejectIfAny(
 					findProjectLimitsAboveInstanceLimit(limits, instanceMaxExecutions),
 					`The execution limit of these projects is above the instance limit of ${instanceMaxExecutions}`,
@@ -174,7 +156,7 @@ export class ExecutionLimitsService {
 	async applyDefaultLimitToNewProject(projectId: string): Promise<void> {
 		if ((await this.settingsStore.read({})).defaultProjectMaxExecutions === null) return;
 
-		await this.commit(null, undefined, async (ctx, { defaultProjectMaxExecutions }) => {
+		await this.writer.commit(null, undefined, async (ctx, { defaultProjectMaxExecutions }) => {
 			if (defaultProjectMaxExecutions === null) return { result: undefined, changes: [] };
 
 			const limits = [{ projectId, maxExecutions: defaultProjectMaxExecutions }];
@@ -191,7 +173,7 @@ export class ExecutionLimitsService {
 		updatedBy: string | null,
 		loginId?: string,
 	): Promise<void> {
-		await this.commit(updatedBy, loginId, this.deleteLimitsOf(projectIds));
+		await this.writer.commit(updatedBy, loginId, this.deleteLimitsOf(projectIds));
 	}
 
 	async removeLimitOfDeletedProject(
@@ -200,14 +182,14 @@ export class ExecutionLimitsService {
 		loginId: string | undefined,
 		ctx: OperationContext,
 	): Promise<() => Promise<void>> {
-		const { recorded } = await this.recordIn(
+		const { announce } = await this.writer.writeIn(
 			ctx,
 			updatedBy,
 			loginId,
 			this.deleteLimitsOf([projectId]),
 		);
 
-		return async () => await this.announce(recorded);
+		return announce;
 	}
 
 	private deleteLimitsOf(projectIds: string[]): LimitWrite<undefined> {
@@ -217,47 +199,5 @@ export class ExecutionLimitsService {
 
 			return { result: undefined, changes: diffProjectLimits(before, []) };
 		};
-	}
-
-	private async commit<T>(
-		updatedBy: string | null,
-		loginId: string | undefined,
-		write: LimitWrite<T>,
-	): Promise<T> {
-		const { result, recorded } = await this.transactionRunner.run(
-			{},
-			async (ctx) => await this.recordIn(ctx, updatedBy, loginId, write),
-		);
-		await this.announce(recorded);
-
-		return result;
-	}
-
-	private async recordIn<T>(
-		ctx: OperationContext,
-		updatedBy: string | null,
-		loginId: string | undefined,
-		write: LimitWrite<T>,
-	): Promise<{ result: T; recorded: RecordedExecutionLimitChange[] }> {
-		const settings = await this.settingsStore.lockAndRead(ctx);
-		const { result, changes } = await write(ctx, settings);
-		const recorded: RecordedExecutionLimitChange[] = changes.map((change) => ({
-			...change,
-			updatedBy,
-			loginId,
-		}));
-		await this.auditRepository.append(recorded, ctx);
-
-		return { result, recorded };
-	}
-
-	/** Every write ends here after its transaction commits, so the limits in memory reload. */
-	private async announce(recorded: RecordedExecutionLimitChange[]): Promise<void> {
-		if (recorded.length === 0) return;
-
-		for (const change of recorded) {
-			this.eventService.emit('execution-limit-updated', change);
-		}
-		await this.snapshot.refreshAfterWrite();
 	}
 }
