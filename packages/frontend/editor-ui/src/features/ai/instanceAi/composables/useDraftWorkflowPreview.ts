@@ -73,9 +73,13 @@ export function useDraftWorkflowPreview(options: {
 	/** The run state over any workflow canvas: a saved workflow, a draft or the staging canvas. */
 	function useCanvasRunState(canvas: WorkflowCanvasView) {
 		return computed((): CanvasRunState | undefined => {
-			if (!enabled.value || !canvas.isPreviewVisible.value) return undefined;
+			if (!canvas.isPreviewVisible.value) return undefined;
 			if (canvas.activeWorkflowId.value === null && !canvas.activeWorkflowDraft.value) {
 				return undefined;
+			}
+			// The saved canvas is read-only while the agent works. The wave shows why in both arms.
+			if (!enabled.value) {
+				return options.isRunning() && !options.isAwaitingUser() ? 'building' : undefined;
 			}
 			// After a reload, the chat can show the question before the run state comes back.
 			if (options.isAwaitingUser()) return options.awaitedInput();

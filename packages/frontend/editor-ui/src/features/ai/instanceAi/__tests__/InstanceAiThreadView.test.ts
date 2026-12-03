@@ -3159,7 +3159,21 @@ describe('InstanceAiThreadView', () => {
 			);
 		});
 
-		it('shows no wave and no pill in the control arm', async () => {
+		it('shows the building wave over a saved workflow in the control arm', async () => {
+			mockedStore(usePostHog).getVariant.mockImplementation((name) =>
+				name === INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_EXPERIMENT.name ? 'control' : undefined,
+			);
+			seedWorkflowArtifact();
+			const { findByTestId, queryByTestId } = renderView({ props: { threadId: 'thread-1' } });
+			await findByTestId('instance-ai-workflow-preview-stub');
+
+			thread.isStreaming = true;
+
+			await findByTestId('instance-ai-draft-building-wave');
+			expect(queryByTestId('instance-ai-canvas-waiting-pill')).toBeNull();
+		});
+
+		it('shows no wave and no pill in the control arm while the run waits on the user', async () => {
 			mockedStore(usePostHog).getVariant.mockImplementation((name) =>
 				name === INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_EXPERIMENT.name ? 'control' : undefined,
 			);
