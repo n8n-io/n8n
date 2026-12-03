@@ -18,31 +18,39 @@ import { N8nDataTableServer, type TableHeader, type TableOptions } from '@n8n/de
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 
-import type { TypeIcon } from './instancePolicyTable.types';
+import type { TypeAccessRow, TypeIcon } from './typeAccessTable.types';
 import PolicySelectionBar from '../components/PolicySelectionBar.vue';
-import type { InstanceTypeAccessRow } from './useInstanceTypeAccess';
 
-export type InstancePolicyTableRow = InstanceTypeAccessRow & {
+export type TypeAccessTableRow = TypeAccessRow & {
 	displayName: string;
 	icon: TypeIcon;
 	/** Null when the counts are not known, so the usage cells show no value. */
-	usage: TypeUsage | null;
+	usage?: TypeUsage | null;
 };
 
 type AccessFilter = 'all' | PolicyAction;
 
 type SourceFilter = 'all' | 'builtIn' | 'community';
 
-const props = defineProps<{
-	rows: InstancePolicyTableRow[];
-	loading: boolean;
-	searchPlaceholder: string;
-	noMatchText: string;
-	/** Adds the Source section to the filter, for the rows that carry `community`. */
-	showSource?: boolean;
-	/** A bulk change of the selection is in progress. */
-	bulkBusy?: boolean;
-}>();
+const props = withDefaults(
+	defineProps<{
+		rows: TypeAccessTableRow[];
+		loading: boolean;
+		searchPlaceholder: string;
+		noMatchText: string;
+		/** A bulk change of the selection is in progress. */
+		bulkBusy?: boolean;
+		/** Shows the checkboxes and the bulk bar. */
+		selectable?: boolean;
+		/** Lets the admin open a type from its name or its row. */
+		openable?: boolean;
+		/** Adds the Source section to the filter, for the rows that carry `community`. */
+		showSource?: boolean;
+		/** Shows the usage columns. */
+		showUsage?: boolean;
+	}>(),
+	{ bulkBusy: false, selectable: true, openable: true, showUsage: true },
+);
 
 const emit = defineEmits<{
 	change: [name: string, access: PolicyAction, label: string];
@@ -91,17 +99,22 @@ const page = ref(0);
 const PAGE_SIZES = [10, 25, 50, 100];
 const itemsPerPage = ref(25);
 
-const headers = computed<Array<TableHeader<InstancePolicyTableRow>>>(() => [
-	{
-		// The table's own select column has no accessible names, and its header checkbox counts the
-		// rows of every page, so this column renders the checkboxes.
-		title: '',
-		key: 'select',
-		value: () => undefined,
-		width: 40,
-		disableSort: true,
-		resize: false,
-	},
+const selectHeader: TableHeader<TypeAccessTableRow> = {
+	// The table's own select column has no accessible names, and its header checkbox counts the
+	// rows of every page, so this column renders the checkboxes.
+	title: '',
+	key: 'select',
+	value: () => undefined,
+	width: 40,
+	disableSort: true,
+	resize: false,
+};
+
+// The name column is pinned, and the select column too when it shows.
+const pinnedColumns = computed(() => (props.selectable ? 2 : 1));
+
+const headers = computed<Array<TableHeader<TypeAccessTableRow>>>(() => [
+	...(props.selectable ? [selectHeader] : []),
 	{
 		title: i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.name'),
 		key: 'displayName',
@@ -112,23 +125,25 @@ const headers = computed<Array<TableHeader<InstancePolicyTableRow>>>(() => [
 		key: 'access',
 		width: 136,
 	},
-	...USAGE_COLUMNS.map((column) => ({
-		title: i18n.baseText(column.title),
-		key: column.key,
-		// A string value makes the first click sort low to high. With a number, the table starts high
-		// to low, but only when the first visible row has a count.
-		value: (row: InstancePolicyTableRow) =>
-			row.usage?.[column.key].toString() ??
-			i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.noValue'),
-		width: 92,
-	})),
+	...(props.showUsage
+		? USAGE_COLUMNS.map((column) => ({
+				title: i18n.baseText(column.title),
+				key: column.key,
+				// A string value makes the first click sort low to high. With a number, the table starts high
+				// to low, but only when the first visible row has a count.
+				value: (row: TypeAccessTableRow) =>
+					row.usage?.[column.key].toString() ??
+					i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.noValue'),
+				width: 92,
+			}))
+		: []),
 ]);
 
 function isUsageKey(id: string | undefined): id is keyof TypeUsage {
 	return USAGE_COLUMNS.some((column) => column.key === id);
 }
 
-type CompareRows = (a: InstancePolicyTableRow, b: InstancePolicyTableRow) => number;
+type CompareRows = (a: TypeAccessTableRow, b: TypeAccessTableRow) => number;
 
 const collator = new Intl.Collator();
 const byName: CompareRows = (a, b) => collator.compare(a.displayName, b.displayName);
@@ -186,10 +201,10 @@ const SOURCE_LABEL_KEY: Record<Exclude<SourceFilter, 'all'>, BaseTextKey> = {
 	community: 'typeAvailabilityPolicies.instancePolicy.table.filter.source.community',
 };
 
-const matchesAccess = (row: InstancePolicyTableRow, access: AccessFilter) =>
+const matchesAccess = (row: TypeAccessTableRow, access: AccessFilter) =>
 	access === 'all' || row.access === access;
 
-const matchesSource = (row: InstancePolicyTableRow, source: SourceFilter) =>
+const matchesSource = (row: TypeAccessTableRow, source: SourceFilter) =>
 	source === 'all' || (source === 'community') === (row.community !== undefined);
 
 // Each option counts the rows that it shows together with the choice in the other section.
@@ -402,7 +417,7 @@ function selectAll() {
 const canRestrict = computed(() => selectedRows.value.some((row) => row.access !== 'deny'));
 const canAllow = computed(() => selectedRows.value.some((row) => row.access !== 'allow'));
 
-const selectRowLabel = (row: InstancePolicyTableRow) =>
+const selectRowLabel = (row: TypeAccessTableRow) =>
 	i18n.baseText('typeAvailabilityPolicies.instancePolicy.bulk.selectRow', {
 		interpolate: { name: row.displayName },
 	});
@@ -452,11 +467,15 @@ const accessMenuItems = computed<Record<PolicyAction, Array<DropdownMenuItemProp
 	() => ({ allow: menuItems('allow'), deny: menuItems('deny'), delegate: menuItems('delegate') }),
 );
 
-function onRowClick(_event: MouseEvent, { item }: { item: InstancePolicyTableRow }) {
-	emit('open', item.name);
+function openType(name: string) {
+	if (props.openable) emit('open', name);
 }
 
-async function onAccessChange(row: InstancePolicyTableRow, access: PolicyAction) {
+function onRowClick(_event: MouseEvent, { item }: { item: TypeAccessTableRow }) {
+	openType(item.name);
+}
+
+async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
 	if (access === row.access) return;
 	emit('change', row.name, access, row.displayName);
 	await nextTick();
@@ -515,7 +534,7 @@ async function onAccessChange(row: InstancePolicyTableRow, access: PolicyAction)
 		</div>
 		<!-- Focusable when disabled: a click that selects everything must not lose the focus. -->
 		<N8nButton
-			v-if="selectableRows.length > 0"
+			v-if="selectable && selectableRows.length > 0"
 			:class="$style.selectAllButton"
 			variant="ghost"
 			size="small"
@@ -539,10 +558,10 @@ async function onAccessChange(row: InstancePolicyTableRow, access: PolicyAction)
 			:items-length="filteredRows.length"
 			:loading="loading && !noMatch"
 			item-value="name"
-			:pin-columns="2"
+			:pin-columns="pinnedColumns"
 			:pagination="false"
 			data-test-id="instance-policy-table"
-			:row-props="{ class: $style.row }"
+			:row-props="{ class: openable ? `${$style.row} ${$style.openableRow}` : $style.row }"
 			@click:row="onRowClick"
 		>
 			<template v-if="noMatch" #cover>
@@ -578,13 +597,15 @@ async function onAccessChange(row: InstancePolicyTableRow, access: PolicyAction)
 				</div>
 			</template>
 			<template #[`item.displayName`]="{ item }">
-				<!-- A row is not focusable, so the name is the button that keyboard users reach. -->
-				<button
-					type="button"
-					:class="$style.name"
-					:data-test-id="`instance-policy-open-${item.name}`"
+				<!-- A row is not focusable, so the name is the button that keyboard users reach. Without `openable` it is plain text that only code can focus, so the focus can return to it. -->
+				<component
+					:is="openable ? 'button' : 'div'"
+					:type="openable ? 'button' : undefined"
+					:tabindex="openable ? undefined : -1"
+					:class="[$style.name, { [$style.nameStatic]: !openable }]"
+					:data-test-id="openable ? `instance-policy-open-${item.name}` : undefined"
 					:data-type-name="item.name"
-					@click.stop="emit('open', item.name)"
+					@click.stop="openType(item.name)"
 				>
 					<N8nNodeIcon v-bind="item.icon" :size="20" :class="$style.nameIcon" />
 					<span :class="$style.nameLabel">
@@ -607,7 +628,7 @@ async function onAccessChange(row: InstancePolicyTableRow, access: PolicyAction)
 							}}
 						</N8nText>
 					</span>
-				</button>
+				</component>
 			</template>
 			<template #[`item.access`]="{ item }">
 				<N8nDropdownMenu
@@ -664,6 +685,7 @@ async function onAccessChange(row: InstancePolicyTableRow, access: PolicyAction)
 			/>
 		</div>
 		<PolicySelectionBar
+			v-if="selectable"
 			:count="selectedRows.length"
 			:can-restrict="canRestrict"
 			:can-allow="canAllow"
@@ -750,6 +772,11 @@ async function onAccessChange(row: InstancePolicyTableRow, access: PolicyAction)
 }
 
 .row {
+	/* Rows do not open, unless the table is openable. */
+	cursor: default;
+}
+
+.openableRow {
 	cursor: pointer;
 }
 
@@ -782,6 +809,11 @@ async function onAccessChange(row: InstancePolicyTableRow, access: PolicyAction)
 		/* The table cell clips what lies outside the button, so the ring sits inside the padding. */
 		outline-offset: calc(-1 * var(--focus--border-width));
 	}
+}
+
+.nameStatic {
+	display: inline-block;
+	cursor: inherit;
 }
 
 .nameIcon {

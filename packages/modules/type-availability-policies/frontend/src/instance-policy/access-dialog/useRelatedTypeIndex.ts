@@ -12,8 +12,8 @@ import {
 } from '../../related-types/relatedTypes';
 import type { RestrictedTypeKind } from '../../type-availability-policies.constants';
 import { useAppliedTheme } from '../../composables/useAppliedTheme';
-import { catalogNodeIcon, catalogNodeOf } from '../communityNode';
-import type { TypeIcon } from '../instancePolicyTable.types';
+import { catalogNodeIcon, catalogNodeOf } from '../../policy-access/communityNode';
+import type { TypeIcon } from '../../policy-access/typeAccessTable.types';
 import { useInstancePolicy } from '../useInstancePolicy';
 
 /** `icon` replaces the icon of the shell, which knows only the installed node types. */

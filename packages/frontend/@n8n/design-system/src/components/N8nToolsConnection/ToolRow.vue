@@ -356,6 +356,7 @@ function handleConnect() {
 			<component
 				:is="restrictionRenderer"
 				v-if="restriction"
+				telemetry-source="tools_connection"
 				:node-type-name="item.title"
 				:restriction="restriction"
 				:anchor="rowRef"
