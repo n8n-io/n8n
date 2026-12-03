@@ -3,34 +3,64 @@
   "source": "currents",
   "projectId": "nHHLA5",
   "specs": {
-    "tests/e2e/workflows/editor/canvas/node-groups.spec.ts": {
-      "avgDuration": 227399,
-      "testCount": 28,
+    "tests/e2e/workflows/editor/canvas/node-groups-core.spec.ts": {
+      "avgDuration": 113700,
+      "testCount": 14,
       "flakyRate": 0
     },
-    "tests/e2e/workflows/editor/canvas/actions.spec.ts": {
-      "avgDuration": 211484,
-      "testCount": 20,
+    "tests/e2e/workflows/editor/canvas/node-groups-stickies-and-collapse.spec.ts": {
+      "avgDuration": 113699,
+      "testCount": 14,
+      "flakyRate": 0
+    },
+    "tests/e2e/workflows/editor/canvas/actions-nodes.spec.ts": {
+      "avgDuration": 116316,
+      "testCount": 11,
       "flakyRate": 0.0073
     },
-    "tests/e2e/agents/agent-builder-chat-modes.spec.ts": {
-      "avgDuration": 190461,
-      "testCount": 11,
+    "tests/e2e/workflows/editor/canvas/actions-selection-and-positioning.spec.ts": {
+      "avgDuration": 95168,
+      "testCount": 9,
+      "flakyRate": 0.0073
+    },
+    "tests/e2e/agents/agent-builder-chat-modes-matrix.spec.ts": {
+      "avgDuration": 103888,
+      "testCount": 6,
       "flakyRate": 0.0137
     },
-    "tests/e2e/projects/projects.spec.ts": {
-      "avgDuration": 169237,
-      "testCount": 7,
+    "tests/e2e/agents/agent-builder-chat-modes-interactions.spec.ts": {
+      "avgDuration": 86573,
+      "testCount": 5,
+      "flakyRate": 0.0137
+    },
+    "tests/e2e/projects/projects-access-and-workflows.spec.ts": {
+      "avgDuration": 96707,
+      "testCount": 4,
       "flakyRate": 0.0024
     },
-    "tests/e2e/workflows/list/workflows.spec.ts": {
-      "avgDuration": 169190,
-      "testCount": 10,
+    "tests/e2e/projects/projects-credentials.spec.ts": {
+      "avgDuration": 72530,
+      "testCount": 3,
+      "flakyRate": 0.0024
+    },
+    "tests/e2e/workflows/list/workflows-search-and-filter.spec.ts": {
+      "avgDuration": 101514,
+      "testCount": 6,
       "flakyRate": 0.1446
     },
-    "tests/e2e/instance-ai/instance-ai-workflow-execution.spec.ts": {
-      "avgDuration": 165864,
-      "testCount": 5,
+    "tests/e2e/workflows/list/workflows-lifecycle.spec.ts": {
+      "avgDuration": 67676,
+      "testCount": 4,
+      "flakyRate": 0.1446
+    },
+    "tests/e2e/instance-ai/instance-ai-workflow-execution-runs.spec.ts": {
+      "avgDuration": 99518,
+      "testCount": 3,
+      "flakyRate": 0.0229
+    },
+    "tests/e2e/instance-ai/instance-ai-workflow-execution-results.spec.ts": {
+      "avgDuration": 66346,
+      "testCount": 2,
       "flakyRate": 0.0229
     },
     "tests/e2e/data-tables/details.spec.ts": {

@@ -23,7 +23,9 @@ vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ restApiContext: { baseUrl: 'http://localhost', pushRef: 'test' } }),
 }));
 
-const renderComponent = createComponentRenderer(RestrictReviewDialog);
+const renderComponent = createComponentRenderer(RestrictReviewDialog, {
+	props: { scope: 'instance' },
+});
 
 async function clickReviewOverlay() {
 	const review = (await screen.findByTestId('restrict-review-dialog')).closest('[role="dialog"]');
@@ -42,7 +44,7 @@ const renderStacked = createComponentRenderer(
 				{ open: true, header: 'Notion', 'onUpdate:open': onAccessDialogOpenChange },
 				() => h('p', { 'data-test-id': 'access-dialog-body' }, 'Access'),
 			),
-			h(RestrictReviewDialog, { stacked: true }),
+			h(RestrictReviewDialog, { scope: 'instance', stacked: true }),
 		],
 	}),
 );
@@ -163,6 +165,7 @@ describe('RestrictReviewDialog', () => {
 			expect(track).toHaveBeenCalledTimes(1);
 			expect(track).toHaveBeenCalledWith(reviewedEvent, {
 				kind: 'node-types',
+				scope: 'instance',
 				type_name: 'n8n-nodes-base.notion',
 				decision: 'confirm',
 				use_count: 3,
@@ -180,6 +183,7 @@ describe('RestrictReviewDialog', () => {
 			await waitFor(() =>
 				expect(track).toHaveBeenCalledWith(reviewedEvent, {
 					kind: 'credential-types',
+					scope: 'instance',
 					type_name: 'notionApi',
 					decision: 'cancel',
 					use_count: null,
@@ -206,6 +210,7 @@ describe('RestrictReviewDialog', () => {
 			await waitFor(() =>
 				expect(track).toHaveBeenCalledWith(reviewedEvent, {
 					kind: 'node-types',
+					scope: 'instance',
 					type_name: 'n8n-nodes-base.notion',
 					decision: 'cancel',
 					use_count: 3,
@@ -338,6 +343,60 @@ describe('RestrictReviewDialog', () => {
 
 			await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
 			expect(resolve).toHaveBeenCalledWith(false);
+		});
+	});
+	describe('on a project page', () => {
+		const renderProject = () => renderComponent({ props: { scope: 'project' } });
+
+		it('counts the usage of this project only', async () => {
+			useRestrictReviewStore().request = notion;
+			renderProject();
+
+			expect(
+				await screen.findByText(
+					"Users of this project won't be able to add or use this node. In this project it's currently used in:",
+				),
+			).toBeInTheDocument();
+			expect(screen.getByText('3 uses across 2 workflows')).toBeInTheDocument();
+		});
+
+		it('says that the usage in this project is not known when the counts did not load', async () => {
+			useRestrictReviewStore().request = { ...notion, kind: 'credential', usage: null };
+			renderProject();
+
+			expect(
+				await screen.findByText(
+					"Users of this project won't be able to add or use this credential type. The usage of this item in this project could not be loaded, so it may be in use.",
+				),
+			).toBeInTheDocument();
+		});
+
+		it('counts the types that this project uses in a bulk restriction', async () => {
+			useRestrictReviewStore().bulkRequest = {
+				kind: 'node',
+				total: 3,
+				items: [{ name: notion.name, label: 'Notion', usage: notion.usage }],
+			};
+			renderProject();
+
+			expect(
+				await screen.findByText(
+					"Users of this project won't be able to add or use these nodes. In this project, 1 of the 3 selected items is currently used:",
+				),
+			).toBeInTheDocument();
+		});
+
+		it('reports the project scope', async () => {
+			const review = useRestrictReviewStore();
+			review.request = notion;
+			renderProject();
+
+			await userEvent.click(await screen.findByRole('button', { name: 'Restrict' }));
+
+			expect(track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_REVIEWED_TYPE_RESTRICTION,
+				expect.objectContaining({ scope: 'project', decision: 'confirm' }),
+			);
 		});
 	});
 });

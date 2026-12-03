@@ -168,6 +168,32 @@ describe('AgentResponseMapper', () => {
 		expect(mapAgentListItem(agentFixture(null)).hasConfig).toBe(false);
 	});
 
+	describe('publishedIncludesN8nChat', () => {
+		it('is true when the published version includes n8n Chat', () => {
+			const item = mapAgentListItem(agentFixture({ name: 'Support' } as never));
+
+			expect(item.publishedIncludesN8nChat).toBe(true);
+		});
+
+		it('is false when the published version has no n8n Chat, even if the draft does', () => {
+			const agent = agentFixture({ name: 'Support' } as never);
+			// The draft carries n8n Chat; the published snapshot does not.
+			Object.assign(agent, { integrations: [{ type: 'n8n_chat', credentialId: '' }] });
+			Object.assign(agent.activeVersion!, {
+				schema: { name: 'Support', integrations: [{ type: 'slack', credentialId: 'c' }] },
+			});
+
+			expect(mapAgentListItem(agent).publishedIncludesN8nChat).toBe(false);
+		});
+
+		it('is false for an unpublished agent', () => {
+			const agent = agentFixture({ name: 'Support' } as never);
+			Object.assign(agent, { activeVersionId: null, activeVersion: null });
+
+			expect(mapAgentListItem(agent).publishedIncludesN8nChat).toBe(false);
+		});
+	});
+
 	it('copies list-attached skill versions onto a list item', () => {
 		const schema = { name: 'Support' };
 		const skillVersions = { triage: { draft: 2, published: 1, latest: 2, pinned: false } };

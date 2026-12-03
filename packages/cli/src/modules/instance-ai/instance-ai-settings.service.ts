@@ -36,6 +36,7 @@ import {
 	type VertexAnthropicModelConfig,
 } from '@n8n/instance-ai';
 import { hasGlobalScope } from '@n8n/permissions';
+import { redactTelemetryText } from '@n8n/telemetry';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import type { ICredentialDataDecryptedObject, IUserSettings } from 'n8n-workflow';
 import { jsonParse } from 'n8n-workflow';
@@ -329,6 +330,31 @@ export class InstanceAiSettingsService {
 	/** Whether this instance is running on the cloud platform. */
 	private get isCloud(): boolean {
 		return this.deploymentConfig.type === 'cloud';
+	}
+
+	/**
+	 * Reply text and error text can contain the content of the instance owner.
+	 * Only a Cloud instance with a loaded plan below Enterprise sends this text as telemetry.
+	 */
+	canSendContentInTelemetry(): boolean {
+		// Resolved on every read because the license plan can change at runtime.
+		// A license with no valid certificate reports the Community plan, so the plan name must exist.
+		return (
+			this.isCloud &&
+			this.license.getValue('planName') !== undefined &&
+			!this.license.isEnterprisePlan()
+		);
+	}
+
+	/**
+	 * Returns one redacted text property for a telemetry event. Returns no
+	 * property when the instance must not send content, so the event keeps its
+	 * ids, counts and status.
+	 */
+	telemetryContent<K extends string>(key: K, text: string): { [P in K]?: string } {
+		const content: { [P in K]?: string } = {};
+		if (this.canSendContentInTelemetry()) content[key] = redactTelemetryText(text);
+		return content;
 	}
 
 	/** Whether the AI service proxy is active (model, search, sandbox managed externally). */

@@ -193,9 +193,12 @@ export const TYPE_AVAILABILITY_POLICIES_TELEMETRY = defineTelemetryEvents({
 	USER_REVIEWED_TYPE_RESTRICTION: {
 		name: 'User reviewed type restriction',
 		description:
-			'An admin answered the review that opens before a type that workflows use becomes restricted. A cancel does not reach the backend, so only this event reports it. A type that no workflow uses skips the review and does not fire it.',
+			'An admin answered the review that opens before a type that workflows use becomes restricted. A cancel does not reach the backend, so only this event reports it. A type that no workflow uses skips the review and does not fire it. At project scope the counts are of the workflows of that project only.',
 		properties: z.object({
 			kind,
+			scope: scope.describe(
+				'Whose workflow counts the review showed: of the instance, or of the open project only',
+			),
 			type_name: z.string().describe('The node or credential type name, not user data'),
 			decision: z
 				.enum(['confirm', 'cancel'])
