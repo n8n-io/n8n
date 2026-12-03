@@ -248,10 +248,19 @@ export class WhatsAppTrigger implements INodeType {
 				return true;
 			},
 			async delete(this: IHookFunctions): Promise<boolean> {
+				const webhookUrl = this.getNodeWebhookUrl('default');
 				const credentials = await this.getCredentials('whatsAppTriggerApi');
 				const appId = credentials.clientId as string;
 
-				await appWebhookSubscriptionDelete.call(this, appId, 'whatsapp_business_account');
+				const webhooks = await appWebhookSubscriptionList.call(this, appId);
+				const ownsSubscription = webhooks.some(
+					(webhook) =>
+						webhook.object === 'whatsapp_business_account' && webhook.callback_url === webhookUrl,
+				);
+
+				if (ownsSubscription) {
+					await appWebhookSubscriptionDelete.call(this, appId, 'whatsapp_business_account');
+				}
 
 				return true;
 			},
