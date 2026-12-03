@@ -21,5 +21,10 @@ export function getMcpServerPermissions(projectId: string) {
 		canDelete: writable && Boolean(mcpServer?.delete),
 		canCreateWorkflow: writable && Boolean(resources.workflow?.create),
 		canCreateAgent: writable && Boolean(resources.agent?.create),
+		canAddAgents:
+			writable &&
+			Boolean(mcpServer?.update) &&
+			Boolean(resources.agent?.list) &&
+			Boolean(resources.agent?.execute),
 	};
 }

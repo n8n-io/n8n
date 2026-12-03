@@ -7,7 +7,7 @@ import N8nText from '../N8nText';
 import { useI18n } from '@n8n/i18n';
 import DefaultDetailBody from './DefaultDetailBody.vue';
 import ToolCredentialPicker from './ToolCredentialPicker.vue';
-import { resolveToolItemNodeIcon } from './toolItemIcon';
+import { useToolItemNodeIcon } from './toolItemIcon';
 import type { ToolConnectionItem } from './types';
 
 const props = defineProps<{
@@ -43,7 +43,7 @@ const placeholderIcon = computed(() => {
 	}
 });
 
-const resolvedIcon = computed(() => resolveToolItemNodeIcon(props.item));
+const resolvedIcon = useToolItemNodeIcon(() => props.item);
 </script>
 
 <template>

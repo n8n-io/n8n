@@ -17,7 +17,7 @@ import '@/app/dev/i18nHmr';
 import App from '@/app/App.vue';
 import router from '@/app/router';
 
-import { IconBodyLoaderKey } from '@n8n/design-system';
+import { IconBodyLoaderKey, TOOL_NODE_ICON_RESOLVER_KEY } from '@n8n/design-system';
 import { loadLucideIconBody } from '@n8n/design-system/icons/lucide';
 import { i18nInstance } from '@n8n/i18n';
 
@@ -35,6 +35,7 @@ import { registerComponentSlots } from '@/app/componentSlots.manifest';
 import { registerShellCapabilities } from '@/app/capabilities.manifest';
 import { registerUpgradeRedirectGuard } from '@/app/upgradeRedirectGuard.manifest';
 import { installRenderTracker } from '@/app/dev/render-tracker';
+import { getNodeIconSourceByName } from '@/app/utils/nodeIcon';
 
 import type { VueScanOptions } from 'z-vue-scan';
 
@@ -45,6 +46,7 @@ const pinia = createPinia();
 const app = createApp(App);
 
 app.provide(IconBodyLoaderKey, loadLucideIconBody);
+app.provide(TOOL_NODE_ICON_RESOLVER_KEY, getNodeIconSourceByName);
 
 app.use(SentryPlugin);
 

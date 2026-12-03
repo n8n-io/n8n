@@ -17,7 +17,7 @@ import {
 	TOOL_RESTRICTION_RENDERER_KEY,
 	type ToolConnectionItem,
 } from './types';
-import { resolveToolItemIcon } from './toolItemIcon';
+import { useToolItemIcon } from './toolItemIcon';
 
 const props = defineProps<{
 	item: ToolConnectionItem;
@@ -95,7 +95,7 @@ const placeholderIcon = computed(() => {
 	}
 });
 
-const resolvedIcon = computed(() => resolveToolItemIcon(props.item));
+const resolvedIcon = useToolItemIcon(() => props.item);
 
 const serviceActionLabel = computed(() =>
 	i18n.baseText(

@@ -1,17 +1,26 @@
-import type { NodeIconSource, ToolConnectionItem, ToolIconSource } from './types';
+import { computed, inject } from 'vue';
 
-export function resolveToolItemIcon(item: ToolConnectionItem): ToolIconSource | null {
-	return item.iconSource ?? null;
+import {
+	TOOL_NODE_ICON_RESOLVER_KEY,
+	type NodeIconSource,
+	type ToolConnectionItem,
+	type ToolIconSource,
+} from './types';
+
+export function useToolItemIcon(getItem: () => ToolConnectionItem) {
+	const resolveNodeIcon = inject(TOOL_NODE_ICON_RESOLVER_KEY, null);
+	return computed<ToolIconSource | null>(() => {
+		const item = getItem();
+		if (item.iconSource) return item.iconSource;
+		return item.kind === 'node' ? (resolveNodeIcon?.(item.nodeTypeName) ?? null) : null;
+	});
 }
 
-/**
- * Variant of `resolveToolItemIcon` for consumers that render through
- * `N8nNodeIcon`, which cannot draw an avatar tile — an avatar source
- * degrades to its glyph instead.
- */
-export function resolveToolItemNodeIcon(item: ToolConnectionItem): NodeIconSource | null {
-	const source = item.iconSource;
-	if (!source) return null;
-	if (source.type === 'avatar') return { type: 'icon', name: source.personalisation.icon };
-	return source;
+/** N8nNodeIcon shows the avatar glyph because it cannot render an avatar tile. */
+export function useToolItemNodeIcon(getItem: () => ToolConnectionItem) {
+	const icon = useToolItemIcon(getItem);
+	return computed<NodeIconSource | null>(() => {
+		const source = icon.value;
+		return source?.type === 'avatar' ? { type: 'icon', name: source.personalisation.icon } : source;
+	});
 }

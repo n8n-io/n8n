@@ -58,7 +58,7 @@ export function usePolicyAccess(
 	async function setAccessMany(
 		kind: RestrictedTypeKind,
 		typeNames: readonly string[],
-		action: PolicyAction,
+		action: TypeAccessChange['access'],
 	): Promise<PolicySaveResult> {
 		const result = await store.setAccess(
 			kind,

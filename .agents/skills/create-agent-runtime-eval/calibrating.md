@@ -5,7 +5,7 @@ first to catch case errors. The local smoke run from the scratch file works
 at any time, before review and before LangTracer stores seed rows. A run that
 reads the case from LangTracer (`--source langtracer`, and every remote run)
 needs the seed `rows` saved on the case, which needs LangTracer to store rows
-and the review to be done
+and `containsUserData` to be cleared
 ([building.md](building.md#3-seed-tables-and-rows)). Rows left only in the
 scratch file are not seen by those runs. Calibrate remotely, where every
 provider and episodic memory work. Publish by adding the case to the suite. There is no push
@@ -181,8 +181,8 @@ the MCP server's Agent-building guidance can pick them up.
 
 ## Publish
 
-Publish only after calibration. The review and the seed `rows` came before it
-(see [SKILL.md](SKILL.md#review)), so publishing only files the finished case.
+Publish only after calibration. Clearing `containsUserData` and the seed `rows`
+came before it (see [SKILL.md](SKILL.md#clear-containsuserdata)), so publishing only files the finished case.
 
 1. Get the id of "Agents — runtime" from `list_suites`.
 2. File the case: `move_cases_to_suite` from the drafts suite, or
