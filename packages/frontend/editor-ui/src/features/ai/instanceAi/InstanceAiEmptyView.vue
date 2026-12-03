@@ -715,9 +715,11 @@ async function prefillOnboardingDraft() {
 		const expired = error instanceof ResponseError && error.httpStatusCode === 404;
 		toast.showMessage({
 			type: 'error',
-			title: i18n.baseText('instanceAi.onboardingBuild.loadFailed'),
+			title: i18n.baseText('experiments.onboardingBuildsPrompt.loadFailed'),
 			message: i18n.baseText(
-				expired ? 'instanceAi.onboardingBuild.expired' : 'instanceAi.onboardingBuild.retry',
+				expired
+					? 'experiments.onboardingBuildsPrompt.expired'
+					: 'experiments.onboardingBuildsPrompt.retry',
 			),
 		});
 		if (expired) await router.replace({ hash: '' });
@@ -959,6 +961,13 @@ async function startAssistantAgentThread(
 		const failure = await router.push({
 			name: INSTANCE_AI_THREAD_VIEW,
 			params: { threadId: pendingMessage.threadId },
+			// Experiment cleanup (162_onboarding_builds_prompt)
+			// Back should skip the Cloud draft once the thread opens.
+			replace:
+				authorship.kind === 'prefill' &&
+				authorship.prefillType === 'cloud_onboarding_build' &&
+				getOnboardingBuildId(route.hash) !== undefined,
+			// EOF Experiment cleanup
 		});
 		if (!failure) return;
 	} catch (error) {

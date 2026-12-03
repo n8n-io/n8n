@@ -27,6 +27,7 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import type { Project } from '@/features/collaboration/projects/projects.types';
 import { defaultModuleSettings } from './createThreadComponentRenderer';
 // Experiment cleanup (162_onboarding_builds_prompt)
+import { createMemoryHistory, createRouter, type Router } from 'vue-router';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { claimOnboardingBuild } from '@/features/ai/instanceAi/onboardingBuild';
@@ -308,9 +309,6 @@ vi.mock('vue-router', async (importOriginal) => ({
 		get hash() {
 			return buildRoute.hash;
 		},
-		get fullPath() {
-			return `/assistant${buildRoute.hash}`;
-		},
 		// EOF Experiment cleanup
 	}),
 	useRouter: () => ({ push: pushMock, replace: replaceMock }),
@@ -570,6 +568,15 @@ const renderView = createComponentRenderer(InstanceAiEmptyView, {
 	},
 });
 
+function enableAssistantAgentThreads() {
+	useSettingsStore().moduleSettings = {
+		'instance-ai': { ...defaultModuleSettings, assistantAgentEnabled: true },
+	};
+	vi.mocked(usePostHog().isFeatureEnabled).mockImplementation(
+		(flag) => flag === INSTANCE_AI_ASSISTANT_AGENT_EXPERIMENT.name,
+	);
+}
+
 describe('InstanceAiEmptyView', () => {
 	let store: ReturnType<typeof mockedStore<typeof useInstanceAiStore>>;
 	let creditsStore: ReturnType<typeof mockedStore<typeof useAssistantCreditsStore>>;
@@ -664,18 +671,29 @@ describe('InstanceAiEmptyView', () => {
 			vi.mocked(claimOnboardingBuild).mockResolvedValue(prompt);
 		});
 
+		it('reopens the same unsent draft on reload', async () => {
+			const first = renderDraft();
+			await flushPromises();
+			expect(first.getByRole('textbox')).toHaveValue(prompt);
+			first.unmount();
+
+			const reopened = renderDraft();
+			await flushPromises();
+			expect(reopened.getByRole('textbox')).toHaveValue(prompt);
+			expect(vi.mocked(claimOnboardingBuild).mock.calls).toEqual([
+				['/rest', id],
+				['/rest', id],
+			]);
+			expect(thread.sendMessage).not.toHaveBeenCalled();
+		});
+
 		it.each([false, true])(
 			'sends the draft only when the owner clicks Send (edited: %s)',
 			async (edited) => {
-				const first = renderDraft();
-				await flushPromises();
-				expect(first.getByRole('textbox')).toHaveValue(prompt);
-				first.unmount();
 				const view = renderDraft();
 				await flushPromises();
 				const input = view.getByRole('textbox');
 				expect(input).toHaveValue(prompt);
-				expect(claimOnboardingBuild).toHaveBeenCalledWith('/rest', id);
 				expect(mockedStore(useProjectsStore).getPersonalProject).not.toHaveBeenCalled();
 				expect(store.syncThread).not.toHaveBeenCalled();
 				expect(thread.sendMessage).not.toHaveBeenCalled();
@@ -696,6 +714,67 @@ describe('InstanceAiEmptyView', () => {
 				);
 			},
 		);
+
+		describe('Assistant agent history', () => {
+			let router: Router;
+			const edited = `${prompt} Only include qualified leads.`;
+
+			async function sendEditedDraft() {
+				const view = renderDraft();
+				const draft = await view.findByText(prompt);
+				draft.textContent = edited;
+				await fireEvent.input(draft);
+				await fireEvent.click(view.getByTestId('instance-ai-send-button'));
+				await flushPromises();
+				return view;
+			}
+
+			beforeEach(async () => {
+				enableAssistantAgentThreads();
+				// The rich composer measures the caret when it restores focus.
+				vi.mocked(Range.prototype.getBoundingClientRect).mockReturnValue(new DOMRect());
+				router = createRouter({
+					history: createMemoryHistory(),
+					routes: [
+						{ path: '/home/workflows', component: {} },
+						{ path: '/assistant', name: INSTANCE_AI_VIEW, component: {} },
+						{ path: '/assistant/:threadId', name: INSTANCE_AI_THREAD_VIEW, component: {} },
+					],
+				});
+				await router.push('/home/workflows');
+				await router.push(`/assistant${buildRoute.hash}`);
+				pushMock.mockImplementation(router.push);
+				replaceMock.mockImplementation(router.replace);
+			});
+
+			afterEach(() => {
+				pushMock.mockReset();
+				replaceMock.mockReset();
+				vi.mocked(Range.prototype.getBoundingClientRect).mockReset();
+			});
+
+			it('skips the sent draft when the owner goes back from the thread', async () => {
+				await sendEditedDraft();
+				expect(router.currentRoute.value.name).toBe(INSTANCE_AI_THREAD_VIEW);
+				expect(consumePendingAssistantAgentMessage('thread-placeholder')?.text).toBe(edited);
+
+				router.back();
+				await flushPromises();
+				expect(router.currentRoute.value.fullPath).toBe('/home/workflows');
+			});
+
+			it('keeps the edits and reloadable draft link when the navigation is aborted', async () => {
+				router.beforeEach((to) => to.name !== INSTANCE_AI_THREAD_VIEW);
+				const view = await sendEditedDraft();
+				expect(consumePendingAssistantAgentMessage('thread-placeholder')).toBeUndefined();
+				expect(await view.findByText(edited)).toBeVisible();
+				expect(router.currentRoute.value.fullPath).toBe(`/assistant#onboardingBuild=${id}`);
+
+				view.unmount();
+				const reopened = renderDraft();
+				expect(await reopened.findByText(prompt)).toBeVisible();
+			});
+		});
 
 		it('waits for the personal project before claiming a draft and sends in that project', async () => {
 			const project = deferPersonalProject();
@@ -1550,14 +1629,7 @@ describe('InstanceAiEmptyView', () => {
 	});
 
 	describe('Assistant agent threads', () => {
-		beforeEach(() => {
-			useSettingsStore().moduleSettings = {
-				'instance-ai': { ...defaultModuleSettings, assistantAgentEnabled: true },
-			};
-			vi.mocked(usePostHog().isFeatureEnabled).mockImplementation(
-				(flag) => flag === INSTANCE_AI_ASSISTANT_AGENT_EXPERIMENT.name,
-			);
-		});
+		beforeEach(enableAssistantAgentThreads);
 
 		it('starts a current Assistant thread for a user outside the rollout', async () => {
 			vi.mocked(usePostHog().isFeatureEnabled).mockReturnValue(false);
@@ -1590,6 +1662,7 @@ describe('InstanceAiEmptyView', () => {
 			expect(pushMock).toHaveBeenCalledWith({
 				name: INSTANCE_AI_THREAD_VIEW,
 				params: { threadId: 'thread-placeholder' },
+				replace: false, // Experiment cleanup (162_onboarding_builds_prompt)
 			});
 			expect(store.syncThread).not.toHaveBeenCalled();
 			expect(thread.sendMessage).not.toHaveBeenCalled();
@@ -1636,6 +1709,7 @@ describe('InstanceAiEmptyView', () => {
 			expect(pushMock).toHaveBeenCalledWith({
 				name: INSTANCE_AI_THREAD_VIEW,
 				params: { threadId: 'thread-placeholder' },
+				replace: false, // Experiment cleanup (162_onboarding_builds_prompt)
 			});
 			expect(localStorage.setItem).toHaveBeenCalledWith(
 				'n8n-assistant-agent-launch:thread-placeholder',
