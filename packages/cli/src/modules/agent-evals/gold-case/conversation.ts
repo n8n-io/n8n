@@ -81,6 +81,15 @@ async function askUser(user: AgentUserProxy, context: AgentUserContext): Promise
 	}
 }
 
+/** Returns the first user message of a gold case. A gold case without one cannot be replayed. */
+export function assertGoldCaseSeed(goldCase: GoldCaseSeed): string {
+	const [first] = goldCase.userMessages;
+	if (first === undefined || first.trim() === '') {
+		throw new UnexpectedError('a gold case needs a first user message');
+	}
+	return first;
+}
+
 /**
  * Replays a gold case: the original first message opens the conversation, then a simulated user
  * answers the agent until it is done, the agent is stuck, or the turn limit is hit. The simulated
@@ -95,10 +104,7 @@ export async function runSimulatedConversation(input: {
 }): Promise<ConversationResult> {
 	const { user, executeTurn, goldCase } = input;
 	const { maxTurns, maxRepeats } = { ...DEFAULT_CONVERSATION_LIMITS, ...input.limits };
-	const [first] = goldCase.userMessages;
-	if (first === undefined || first.trim() === '') {
-		throw new UnexpectedError('a gold case needs a first user message');
-	}
+	const first = assertGoldCaseSeed(goldCase);
 
 	const turns: ConversationTurn[] = [];
 	let message = first;
