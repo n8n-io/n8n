@@ -55,4 +55,31 @@ describe('useProjectPolicies', () => {
 
 		expect(projects.value).toEqual([FINANCE, LEGAL]);
 	});
+
+	it('reports whether the latest read worked', async () => {
+		fetchProjectPolicies.mockResolvedValueOnce({ projects: [FINANCE] });
+		fetchProjectPolicies.mockRejectedValueOnce(new Error('Request failed'));
+		const { load } = useProjectPolicies();
+
+		expect(await load()).toBe(true);
+		expect(await load()).toBe(false);
+	});
+
+	it('does not report a failure for a read that a newer read replaced', async () => {
+		let rejectFirst: (reason: unknown) => void = () => {};
+		fetchProjectPolicies.mockReturnValueOnce(
+			new Promise((_resolve, reject) => {
+				rejectFirst = reject;
+			}),
+		);
+		fetchProjectPolicies.mockResolvedValueOnce({ projects: [FINANCE] });
+		const { projects, load } = useProjectPolicies();
+
+		const first = load();
+		expect(await load()).toBe(true);
+		rejectFirst(new Error('Request failed'));
+
+		expect(await first).toBe(true);
+		expect(projects.value).toEqual([FINANCE]);
+	});
 });

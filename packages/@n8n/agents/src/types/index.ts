@@ -52,6 +52,7 @@ export type {
 	AgentExecutionCounter,
 	SideCallTask,
 	SideCallUsageReport,
+	ThreadTitleUpdate,
 	PersistedExecutionOptions,
 	ResumeOptions,
 	GenerateResult,
@@ -242,5 +243,8 @@ export type {
 	GuardrailModelCallContext,
 	GuardrailToolCallContext,
 	GuardrailDecision,
+	GuardrailModelCallDecision,
+	GuardrailNotice,
 	GuardrailStop,
+	GuardrailToolCallOutcome,
 } from './sdk/guardrail';

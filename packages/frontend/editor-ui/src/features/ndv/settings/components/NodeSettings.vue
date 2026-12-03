@@ -19,6 +19,8 @@ import { BASE_NODE_SURVEY_URL, VIEWS } from '@/app/constants';
 import NDVSubConnections from '@/features/ndv/panel/components/NDVSubConnections.vue';
 import NodeCredentials from '@/features/credentials/components/NodeCredentials.vue';
 import NodeSettingsHeader from './NodeSettingsHeader.vue';
+import NodeVersionChangeBanner from './NodeVersionChangeBanner.vue';
+import NodeVersionPicker from './NodeVersionPicker.vue';
 import NodeWebhooks from './NodeWebhooks.vue';
 import ParameterInputList from '@/features/ndv/parameters/components/ParameterInputList.vue';
 import AgentNdvInlineControls from '@/features/ndv/agents/components/AgentNdvInlineControls.vue';
@@ -41,6 +43,8 @@ import {
 	useNodeTypeRestriction,
 } from '@n8n/frontend-module-type-availability-policies';
 import { useNodeSettingsParameters } from '@/features/ndv/settings/composables/useNodeSettingsParameters';
+import { useNodeVersionPickerFlag } from '@/features/ndv/settings/composables/useNodeVersionPickerFlag';
+import { getNodeVersionChoices } from '@/features/ndv/settings/nodeVersionPicker.utils';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { importCurlEventBus } from '@/app/event-bus';
 import { ndvEventBus } from '@/features/ndv/shared/ndv.eventBus';
@@ -72,7 +76,9 @@ import GatewayCreditsPromotion from '@/features/credentials/gatewayCreditsPromot
 import { useQuickConnect } from '@/features/credentials/quickConnect/composables/useQuickConnect';
 
 import { N8nBlockUi, N8nCallout, N8nIcon, N8nNotice, N8nText } from '@n8n/design-system';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
+import { useUIStore } from '@/app/stores/ui.store';
+import { useWorkflowSaving } from '@/app/composables/useWorkflowSaving';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
@@ -147,6 +153,7 @@ const externalHooks = useExternalHooks();
 const i18n = useI18n();
 const route = useRoute();
 const nodeSettingsParameters = useNodeSettingsParameters();
+const isVersionPickerEnabled = useNodeVersionPickerFlag();
 
 const nodeParameterWrapper = useTemplateRef('nodeParameterWrapper');
 const shouldShowStaticScrollbar = ref(false);
@@ -232,6 +239,45 @@ const isExecutable = computed(() =>
 const nodeTypeVersions = computed(() => {
 	if (!node.value) return [];
 	return nodeTypesStore.getNodeVersions(node.value.type);
+});
+
+const versionChoices = computed(() => {
+	const { type, typeVersion } = node.value ?? {};
+	if (type === undefined || typeVersion === undefined) return { latest: undefined, listed: [] };
+
+	return getNodeVersionChoices(
+		nodeTypeVersions.value,
+		(version) => nodeTypesStore.getNodeType(type, version)?.hidden === true,
+		typeVersion,
+		nodeType.value?.defaultVersion,
+	);
+});
+
+const showVersionPicker = computed(
+	() =>
+		isVersionPickerEnabled.value &&
+		!props.isEmbeddedInCanvas &&
+		versionChoices.value.listed.length > 1,
+);
+
+const isSavingVersion = ref(false);
+const isVersionPickerDisabled = computed(
+	() => isReadOnly.value || isRestricted.value || isSavingVersion.value,
+);
+
+const versionChange = computed(() =>
+	node.value ? ndvStore.value.nodeVersionChanges[node.value.id] : undefined,
+);
+
+const hasNewerVersion = computed(() => {
+	const { latest } = versionChoices.value;
+	return (
+		showVersionPicker.value &&
+		!isVersionPickerDisabled.value &&
+		latest !== undefined &&
+		!!node.value &&
+		node.value.typeVersion < latest
+	);
 });
 
 const latestVersion = computed(() => Math.max(...nodeTypeVersions.value));
@@ -632,6 +678,87 @@ const setNodeValues = () => {
 	nodeValuesInitialized.value = true;
 };
 
+const uiStore = useUIStore();
+const workflowSaving = useWorkflowSaving({ router: useRouter() });
+
+/** Returns whether the node changed version. */
+const setNodeVersion = (targetVersion: number): boolean => {
+	const currentNode = node.value;
+	const currentType = nodeType.value;
+	if (!currentNode || !currentType) return false;
+
+	const targetType = nodeTypesStore.getNodeType(currentNode.type, targetVersion);
+	if (!targetType) return false;
+
+	// The store keeps default values, but the helper reads each value as set by the user.
+	const savedParameters = NodeHelpers.getNodeParameters(
+		currentType.properties,
+		currentNode.parameters,
+		false,
+		false,
+		currentNode,
+		currentType,
+	);
+	const {
+		parameters: carriedParameters,
+		setAside,
+		changedDefaults,
+	} = NodeHelpers.carryOverNodeParameters(
+		{ ...currentNode, parameters: savedParameters ?? {} },
+		currentType,
+		targetType,
+		targetVersion,
+	);
+	// Add the default values of the target version, as each parameter edit does.
+	const targetParameters = NodeHelpers.getNodeParameters(
+		targetType.properties,
+		carriedParameters,
+		true,
+		false,
+		{ ...currentNode, typeVersion: targetVersion },
+		targetType,
+	);
+
+	if (ndvStore.value.activeNodeName === currentNode.name) {
+		ndvStore.value.setNodeVersionChange(currentNode.id, {
+			setAside,
+			changedDefaults,
+			fromVersion: currentNode.typeVersion,
+		});
+	}
+	workflowDocumentStore.value.setNodeTypeVersion(
+		currentNode.name,
+		targetVersion,
+		targetParameters ?? carriedParameters,
+	);
+
+	// The node object keeps its identity, so the node watcher does not run.
+	setNodeValues();
+	hiddenIssuesInputs.value = [];
+	nodeHelpers.updateNodeParameterIssuesByName(currentNode.name);
+	nodeHelpers.updateNodeCredentialIssuesByName(currentNode.name);
+	nodeHelpers.updateNodeInputIssuesByName(currentNode.name);
+	openPanel.value = 'params';
+	return true;
+};
+
+const applyNodeVersion = async (targetVersion: number) => {
+	const nodeId = node.value?.id;
+	if (!nodeId || isVersionPickerDisabled.value) return;
+
+	isSavingVersion.value = true;
+	try {
+		// Save pending edits first, so the version history holds the state from before the change.
+		if (uiStore.stateIsDirty && !(await workflowSaving.saveCurrentWorkflow())) return;
+		// The user may have opened another node while the save ran.
+		if (node.value?.id !== nodeId || !setNodeVersion(targetVersion)) return;
+		// Save again, so the version change is its own history entry.
+		await workflowSaving.saveCurrentWorkflow();
+	} finally {
+		isSavingVersion.value = false;
+	}
+};
+
 const onStopExecution = () => {
 	emit('stopExecution');
 };
@@ -749,9 +876,9 @@ function handleSelectAction(params: INodeParameters) {
 			:hide-tabs="!nodeValid"
 			:hide-docs="props.hideDocs"
 			:push-ref="pushRef"
+			:has-newer-version="hasNewerVersion"
 			@execute="onNodeExecute"
 			@stop-execution="onStopExecution"
-			@value-changed="valueChanged"
 			@tab-changed="onTabSelect"
 		/>
 
@@ -824,6 +951,14 @@ function handleSelectAction(params: INodeParameters) {
 				@blur="onParameterBlur"
 			/>
 			<div v-show="openPanel === 'params'">
+				<NodeVersionChangeBanner
+					v-if="isVersionPickerEnabled && node && nodeType && versionChange"
+					:node="node"
+					:node-type="nodeType"
+					:key="`${versionChange.fromVersion}-${node.typeVersion}`"
+					:change="versionChange"
+					:class="$style.versionChangeBanner"
+				/>
 				<NodeWebhooks :node="node" :node-type-description="nodeType" />
 
 				<ParameterInputList
@@ -919,7 +1054,16 @@ function handleSelectAction(params: INodeParameters) {
 					@value-changed="valueChanged"
 					@parameter-blur="onParameterBlur"
 				/>
-				<div class="node-version" data-test-id="node-version">
+				<NodeVersionPicker
+					v-if="showVersionPicker"
+					:node-name="nodeType?.displayName ?? ''"
+					:current-version="node.typeVersion"
+					:latest="versionChoices.latest"
+					:versions="versionChoices.listed"
+					:disabled="isVersionPickerDisabled"
+					@update="applyNodeVersion"
+				/>
+				<div v-else class="node-version" data-test-id="node-version">
 					{{
 						i18n.baseText('nodeSettings.nodeVersion', {
 							interpolate: {
@@ -982,6 +1126,10 @@ function handleSelectAction(params: INodeParameters) {
 
 .gatewayCreditsPromotion {
 	margin-top: var(--spacing--sm);
+}
+
+.versionChangeBanner {
+	margin: var(--spacing--xs) 0 var(--spacing--sm);
 }
 
 .uiBlocker {

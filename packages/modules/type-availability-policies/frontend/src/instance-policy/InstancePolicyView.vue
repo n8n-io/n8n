@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
 import {
 	N8nPreviewBadge,
 	N8nSegmentControl,
@@ -8,6 +9,7 @@ import {
 } from '@n8n/design-system';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { createReusableTemplate } from '@vueuse/core';
 import { computed, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -16,8 +18,8 @@ import CredentialTypesTab from './CredentialTypesTab.vue';
 import CredentialTypeAccessDialog from './access-dialog/CredentialTypeAccessDialog.vue';
 import NodeTypeAccessDialog from './access-dialog/NodeTypeAccessDialog.vue';
 import NodeTypesTab from './NodeTypesTab.vue';
-import RestrictReviewDialog from './restrict-review/RestrictReviewDialog.vue';
-import { useRestrictReviewStore } from './restrict-review/restrict-review.store';
+import RestrictReviewDialog from '../policy-access/restrict-review/RestrictReviewDialog.vue';
+import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
 import { useInstancePolicy } from './useInstancePolicy';
 import { usePolicyAdminAccess } from '../composables/usePolicyAdminAccess';
 import {
@@ -26,11 +28,13 @@ import {
 	POLICY_TAB_LABEL_KEY,
 	type RestrictedTypeKind,
 } from '../type-availability-policies.constants';
+import { TELEMETRY_POLICY_KIND } from '../type-availability-policies.telemetry';
 
 const i18n = useI18n();
 const route = useRoute();
 const router = useRouter();
 const documentTitle = useDocumentTitle();
+const telemetry = useTelemetry();
 const { manageableKinds, entryRouteName } = usePolicyAdminAccess();
 const instancePolicy = useInstancePolicy();
 const restrictReview = useRestrictReviewStore();
@@ -70,6 +74,7 @@ const details = computed(() => {
 const tab = useTemplateRef<InstanceType<typeof NodeTypesTab | typeof CredentialTypesTab>>('tab');
 
 function openDetails(name: string) {
+	detailsOpenedFromTable = name;
 	void router.replace({ query: { ...route.query, tab: activeTab.value, details: name } });
 }
 
@@ -105,6 +110,38 @@ const detailsTypeUnknown = computed(() => {
 		!access.types.has(details.value.name)
 	);
 });
+
+// A name from the table or from a link reports only once a read of this visit lists the type.
+let detailsOpenedFromTable: string | undefined;
+let trackedDetails: string | undefined;
+
+watch(
+	() => {
+		if (!details.value) return undefined;
+		const { kind, name } = details.value;
+		const access = instancePolicy.typeAccess[kind];
+		const entry = access !== accessBeforeVisit[kind] ? access?.types.get(name) : undefined;
+		return { kind, name, entry };
+	},
+	(opened) => {
+		const key = opened && `${opened.kind}:${opened.name}`;
+		if (key === trackedDetails) return;
+		if (!opened) {
+			trackedDetails = undefined;
+			return;
+		}
+		if (!opened.entry) return;
+		trackedDetails = key;
+		telemetry.track(TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_TYPE_ACCESS_DIALOG, {
+			kind: TELEMETRY_POLICY_KIND[opened.kind],
+			type_name: opened.name,
+			source: detailsOpenedFromTable === opened.name ? 'table' : 'link',
+			current_access: opened.entry.access,
+		});
+		detailsOpenedFromTable = undefined;
+	},
+	{ immediate: true },
+);
 
 watch(
 	detailsTypeUnknown,
@@ -152,6 +189,7 @@ onMounted(() => {
 <template>
 	<N8nSettingsLayout
 		show-back
+		full-width
 		:back-label="back.label"
 		:class="$style.layout"
 		data-test-id="instance-policy-view"
@@ -198,21 +236,15 @@ onMounted(() => {
 			@update:open="closeDetails"
 			@close-auto-focus="onDialogCloseAutoFocus"
 		/>
-		<RestrictReviewDialog :stacked="!!details" />
+		<RestrictReviewDialog scope="instance" :stacked="!!details" />
 	</N8nSettingsLayout>
 </template>
 
 <style lang="scss" module>
 @use '../settings-subpage';
 
-/* Doubled to win over the layout's own rules: the policy table needs the full page width, and the
-   design keeps the tabs close to the header. */
 .layout.layout {
-	--settings-content--max-width: none;
-
-	:global(header) + * {
-		margin-block-start: var(--spacing--lg);
-	}
+	@include settings-subpage.full-width;
 }
 
 .layout {

@@ -22,6 +22,8 @@ import { Container } from '@n8n/di';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { mock } from 'vitest-mock-extended';
 
+import type * as ProxyTransport from '@/utils/ai-proxy-fetch';
+import type { WorkflowsInSkillsFlagGate } from '@/modules/skills';
 import type { ActiveExecutions } from '@/active-executions';
 import type { CredentialsFinderService } from '@n8n/backend-services';
 import type { EphemeralNodeExecutor } from '@/node-execution';
@@ -35,6 +37,7 @@ import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/
 
 import type { AgentChatAttachmentService } from '../agent-chat-attachment.service';
 import type { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
+import { AgentGoalBasedFlagGate } from '../agent-goal-based-flag-gate';
 import { AgentPlanService } from '../agent-plan.service';
 import { AgentWakeService } from '../background/agent-wake.service';
 import { AgentBackgroundJobService } from '../background/agent-background-job.service';
@@ -68,6 +71,14 @@ import type { AgentSandboxFilesService } from '../agent-sandbox-files.service';
 
 const { getCachedCatalog } = vi.hoisted(() => ({ getCachedCatalog: vi.fn() }));
 vi.mock('@n8n/agents/catalog', () => ({ getCachedCatalog }));
+
+// A module mock, so the MCP transport can be replaced without changing an ESM namespace.
+const { createAiMcpFetchMock } = vi.hoisted(() => ({ createAiMcpFetchMock: vi.fn() }));
+vi.mock('@/utils/ai-proxy-fetch', async () => {
+	const actual = await vi.importActual<typeof ProxyTransport>('@/utils/ai-proxy-fetch');
+	createAiMcpFetchMock.mockImplementation(actual.createAiMcpFetch);
+	return { ...actual, createAiMcpFetch: createAiMcpFetchMock };
+});
 
 // Mock buildFromJson so reconstruction doesn't try to actually build an agent.
 const builtAgent = mock<agents.Agent>();
@@ -113,6 +124,7 @@ function makeReconstructionService(
 		agentWorkspaceService?: AgentWorkspaceService;
 		knowledgeRetriever?: KnowledgeRetrievalService;
 		knowledgeAvailabilityService?: KnowledgeAvailabilityService;
+		agentSandboxFilesService?: AgentSandboxFilesService;
 	} = {},
 ): AgentRuntimeReconstructionService {
 	const secureRuntime = mock<AgentSecureRuntime>();
@@ -149,8 +161,15 @@ function makeReconstructionService(
 		mock<CredentialsService>(),
 		mock<AgentKnowledgeUsageTracker>(),
 		overrides.knowledgeAvailabilityService ?? makeKnowledgeAvailabilityService(),
-		mock<AgentSandboxFilesService>(),
+		overrides.agentSandboxFilesService ?? mock<AgentSandboxFilesService>(),
+		mock<WorkflowsInSkillsFlagGate>(),
 	);
+}
+
+/** The eager list that the runtime ends with: the builder keeps only the last one it was given. */
+function getFinalEagerToolNames(): readonly string[] {
+	const calls = builtAgent.nativeToolDeferral.mock.calls;
+	return calls[calls.length - 1][0].eagerToolNames;
 }
 
 function makeAgentEntity(
@@ -273,6 +292,62 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — MCP w
 			expect(deps.nonInterrupting).toBe(nonInterrupting);
 		},
 	);
+
+	it.each([
+		['the default fetch without instrumentation', 'none'],
+		['the default fetch for instrumentation without an MCP override', 'no-override'],
+		['the override of the instrumentation', 'override'],
+	] as const)('selects %s as the MCP fetch during reconstruction', async (_label, mode) => {
+		const { service, credentialProvider } = setup();
+		const liveFetch = vi.fn();
+		const evalFetch = vi.fn();
+		const mcpFetch = vi.fn(() => evalFetch);
+		const instrumentation = {
+			none: undefined,
+			// An evaluation run that only observes MCP tool calls keeps the default fetch.
+			'no-override': { onMcpToolCallSettled: vi.fn() },
+			override: { mcpFetch },
+		};
+		const realFactory = createAiMcpFetchMock.getMockImplementation();
+		createAiMcpFetchMock.mockReturnValue(liveFetch);
+		try {
+			const entity = makeAgentEntity(undefined, {
+				mcpServers: [
+					{
+						name: 'fixture',
+						url: 'https://fixture.invalid/mcp',
+						transport: 'streamableHttp',
+						authentication: 'none',
+					},
+				],
+			});
+			await service.reconstructFromAgentEntity(
+				storedRunSource(entity),
+				credentialProvider,
+				'production',
+				undefined,
+				undefined,
+				instrumentation[mode],
+			);
+			// The default transport stays the proxy fetch. An override replaces it as the simulated
+			// fetch, which answers every request, so no credential is read for that server.
+			expect(buildMcpClientForServerMock).toHaveBeenCalledWith(
+				expect.objectContaining({ name: 'fixture' }),
+				expect.objectContaining({
+					proxyFetch: liveFetch,
+					simulatedFetch: mode === 'override' ? evalFetch : undefined,
+				}),
+			);
+			if (mode === 'override') expect(mcpFetch).toHaveBeenCalledWith('fixture');
+			else expect(mcpFetch).not.toHaveBeenCalled();
+			// Auth-pending servers are attached only when the override keeps them off the network.
+			expect(buildFromJsonMock.mock.lastCall?.at(-1)).toMatchObject({
+				attachAuthPendingMcpServers: mode === 'override',
+			});
+		} finally {
+			createAiMcpFetchMock.mockImplementation(realFactory!);
+		}
+	});
 
 	it.each([
 		['hands the tool call interceptor of the instrumentation to the agent', true],
@@ -398,6 +473,46 @@ describe('AgentRuntimeReconstructionService — workspace attachment', () => {
 		expect(getInjectedToolNames()).not.toContain('find_file');
 	});
 
+	it.each([true, false])(
+		'forwards config.sandboxEgress=%s to getAgentWorkspace',
+		async (sandboxEgress) => {
+			const knowledgeRetriever = mock<KnowledgeRetrievalService>();
+			const agentSandboxRuntimeService = mock<AgentSandboxRuntimeService>({
+				isEnabled: () => true,
+			});
+			const agentWorkspaceService = mock<AgentWorkspaceService>();
+			knowledgeRetriever.hasFiles.mockResolvedValue(false);
+			agentWorkspaceService.getAgentWorkspace.mockResolvedValue({
+				workspace: new Workspace({}),
+				handle: mock<AgentSandboxRuntime>(),
+			});
+			const service = makeReconstructionService({
+				agentSandboxRuntimeService,
+				knowledgeRetriever,
+				agentWorkspaceService,
+			});
+			const agent = makeAgentEntity({ sandboxEgress });
+
+			await service.reconstructFromAgentEntity(
+				storedRunSource(agent),
+				mock<CredentialProvider>(),
+				'production',
+				undefined,
+				undefined,
+				undefined,
+				'manual',
+				principalHash,
+			);
+
+			expect(agentWorkspaceService.getAgentWorkspace).toHaveBeenCalledWith(
+				'project-1',
+				'agent-1',
+				principalHash,
+				{ sandboxEgress },
+			);
+		},
+	);
+
 	it('keeps knowledge tools gated by uploaded files', async () => {
 		const knowledgeRetriever = mock<KnowledgeRetrievalService>();
 		const agentSandboxRuntimeService = mock<AgentSandboxRuntimeService>({
@@ -427,6 +542,110 @@ describe('AgentRuntimeReconstructionService — workspace attachment', () => {
 			expect.arrayContaining(['find_file', 'search_text', 'read_file']),
 		);
 	});
+
+	describe('eager list', () => {
+		const knowledgeToolNames = ['find_file', 'search_text', 'read_file'];
+
+		function makeServiceWithKnowledge({
+			hasFiles,
+			sandboxFilesEnabled = false,
+		}: {
+			hasFiles: boolean;
+			sandboxFilesEnabled?: boolean;
+		}) {
+			const knowledgeRetriever = mock<KnowledgeRetrievalService>();
+			knowledgeRetriever.hasFiles.mockResolvedValue(hasFiles);
+			const agentWorkspaceService = mock<AgentWorkspaceService>();
+			agentWorkspaceService.getAgentWorkspace.mockResolvedValue({
+				workspace: new Workspace({}),
+				handle: mock<AgentSandboxRuntime>(),
+			});
+			return makeReconstructionService({
+				agentSandboxRuntimeService: mock<AgentSandboxRuntimeService>({ isEnabled: () => true }),
+				knowledgeRetriever,
+				agentWorkspaceService,
+				agentSandboxFilesService: mock<AgentSandboxFilesService>({
+					isEnabled: vi.fn().mockResolvedValue(sandboxFilesEnabled),
+				}),
+			});
+		}
+
+		it('keeps the knowledge tools eager next to the harness tools when it attaches them', async () => {
+			await reconstructWithWorkspace(makeServiceWithKnowledge({ hasFiles: true }));
+
+			expect(getFinalEagerToolNames()).toEqual(
+				expect.arrayContaining([
+					'workspace_read_file',
+					'load_skill',
+					'mark_session_failed',
+					...knowledgeToolNames,
+				]),
+			);
+			expect(getFinalEagerToolNames()).not.toContain('import_files');
+		});
+
+		it('keeps import_files eager next to the knowledge tools', async () => {
+			await reconstructWithWorkspace(
+				makeServiceWithKnowledge({ hasFiles: true, sandboxFilesEnabled: true }),
+			);
+
+			expect(getInjectedToolNames()).toEqual(
+				expect.arrayContaining(['import_files', ...knowledgeToolNames]),
+			);
+			// The builder replaces the list on each call, so the last call must carry both.
+			expect(getFinalEagerToolNames()).toEqual(
+				expect.arrayContaining(['import_files', ...knowledgeToolNames]),
+			);
+		});
+
+		it('names no knowledge tool in the eager list of an agent without knowledge, so a user tool with that name stays deferred', async () => {
+			await reconstructWithWorkspace(
+				makeServiceWithKnowledge({ hasFiles: false, sandboxFilesEnabled: true }),
+			);
+
+			expect(getFinalEagerToolNames()).toEqual(
+				expect.arrayContaining(['workspace_read_file', 'import_files']),
+			);
+			for (const call of builtAgent.nativeToolDeferral.mock.calls) {
+				for (const toolName of knowledgeToolNames) {
+					expect(call[0].eagerToolNames).not.toContain(toolName);
+				}
+			}
+		});
+	});
+
+	it.each([
+		{ collectionsFlag: true, expectHint: true },
+		{ collectionsFlag: false, expectHint: false },
+	])(
+		'tells the knowledge tools about collections only while collections are on (flag: $collectionsFlag)',
+		async ({ collectionsFlag, expectHint }) => {
+			const knowledgeRetriever = mock<KnowledgeRetrievalService>();
+			const agentSandboxRuntimeService = mock<AgentSandboxRuntimeService>({
+				isEnabled: () => true,
+			});
+			const agentWorkspaceService = mock<AgentWorkspaceService>();
+			knowledgeRetriever.hasFiles.mockResolvedValue(true);
+			agentWorkspaceService.getAgentWorkspace.mockResolvedValue({
+				workspace: new Workspace({}),
+				handle: mock<AgentSandboxRuntime>(),
+			});
+			const service = makeReconstructionService({
+				agentSandboxRuntimeService,
+				knowledgeRetriever,
+				agentWorkspaceService,
+				knowledgeAvailabilityService: makeKnowledgeAvailabilityService({ collectionsFlag }),
+			});
+
+			await reconstructWithWorkspace(service);
+
+			const findFileTool = builtAgent.tool.mock.calls
+				.flatMap(([tools]) => (Array.isArray(tools) ? tools : [tools]))
+				.map((tool) => (tool as { build?: () => { name: string; description?: string } }).build?.())
+				.find((tool) => tool?.name === 'find_file');
+			expect(findFileTool?.description?.includes('knowledge collection')).toBe(expectHint);
+		},
+	);
 
 	it('keeps the workspace but skips knowledge tools when the knowledge module is inactive', async () => {
 		const knowledgeRetriever = mock<KnowledgeRetrievalService>();
@@ -1157,6 +1376,38 @@ describe('AgentRuntimeReconstructionService — plan tools gating', () => {
 		for (const name of planToolNames) expect(getInjectedToolNames()).not.toContain(name);
 		expect(builtAgent.contextCueProvider).not.toHaveBeenCalled();
 		expect(builtAgent.volatileInstructionsProvider).not.toHaveBeenCalled();
+	});
+
+	it('attaches plan tools and background jobs when the PostHog instance flag is true', async () => {
+		const { PostHogClient } = await import('@n8n/backend-services');
+		const { AGENTS_GOAL_BASED_RUNS_FLAG } = await import('@n8n/api-types');
+		const postHogClient = mock<InstanceType<typeof PostHogClient>>();
+		postHogClient.getFeatureFlagForInstance.mockResolvedValue(true);
+		const previousFlagService = Container.get(AgentGoalBasedFlagGate);
+		Container.set(
+			AgentGoalBasedFlagGate,
+			new AgentGoalBasedFlagGate(Container.get(AgentsConfig), postHogClient),
+		);
+
+		try {
+			Container.get(AgentsConfig).planToolsEnabled = false;
+			Container.get(AgentsConfig).backgroundTasksEnabled = false;
+
+			await makeReconstructionService().reconstructFromAgentEntity(
+				storedRunSource(makeAgentEntity()),
+				mock<CredentialProvider>(),
+				'production',
+			);
+
+			expect(postHogClient.getFeatureFlagForInstance).toHaveBeenCalledWith(
+				AGENTS_GOAL_BASED_RUNS_FLAG,
+			);
+			expect(getInjectedToolNames()).toEqual(expect.arrayContaining(planToolNames));
+			expect(getInjectedToolNames()).toContain('background_jobs');
+			expect(getInjectedToolNames()).not.toContain(WRITE_TODOS_TOOL_NAME);
+		} finally {
+			Container.set(AgentGoalBasedFlagGate, previousFlagService);
+		}
 	});
 
 	it.each([false, true])(

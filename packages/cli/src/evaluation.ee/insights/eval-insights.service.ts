@@ -115,7 +115,11 @@ export class EvalInsightsService {
 			throw new NotFoundError('Collection not found');
 		}
 
-		const detail = await this.collectionRepo.getDetailByIdAndWorkflowId(collectionId, workflowId);
+		const detail = await this.collectionRepo.getDetailByIdAndWorkflowId(
+			collectionId,
+			workflowId,
+			{},
+		);
 		if (!detail) {
 			throw new NotFoundError('Collection not found');
 		}
@@ -136,6 +140,7 @@ export class EvalInsightsService {
 		const config = await this.evalConfigRepo.findByIdAndWorkflowId(
 			detail.collection.evaluationConfigId,
 			workflowId,
+			{},
 		);
 		// Default scales from the current config (name-based heuristic when gone).
 		// Each run overrides these with its own frozen snapshot below, so a later
@@ -194,7 +199,7 @@ export class EvalInsightsService {
 		// Cache only successful envelopes; a fallback stays uncached so the next
 		// view re-attempts the LLM (see the cache short-circuit above).
 		if (response.status === 'ok') {
-			await this.collectionRepo.updateInsightsCache(collectionId, response);
+			await this.collectionRepo.updateInsightsCache(collectionId, response, {});
 		}
 
 		this.telemetry.track('Eval collection insights generated', {

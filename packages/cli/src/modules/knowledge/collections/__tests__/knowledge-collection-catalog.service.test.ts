@@ -1,6 +1,12 @@
 import type { UpdateKnowledgeCollectionDto } from '@n8n/api-types';
-import type { ProjectScopeService } from '@n8n/backend-services';
-import type { ProjectRepository, User } from '@n8n/db';
+import type { EventService, ProjectScopeService } from '@n8n/backend-services';
+import type {
+	OperationContext,
+	ProjectRepository,
+	Transaction,
+	TransactionRunner,
+	User,
+} from '@n8n/db';
 import { ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import type { Scope } from '@n8n/permissions';
 import { QueryFailedError } from '@n8n/typeorm';
@@ -10,6 +16,9 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 
 import { makeKnowledgeAvailabilityService } from '../../__tests__/test-utils/knowledge-availability.service';
 import type { KnowledgeCollection } from '../../entities';
+import type { KnowledgeFileCleanupService } from '../../files/knowledge-file-cleanup.service';
+import type { KnowledgeWriteRunner } from '../../files/knowledge-file.service';
+import type { KnowledgeCollectionFileRepository } from '../../repositories/knowledge-collection-file.repository';
 import type {
 	KnowledgeCollectionRepository,
 	KnowledgeCollectionSummary,
@@ -44,6 +53,7 @@ const summary: KnowledgeCollectionSummary = {
 
 const ref = { projectId, collectionId: 'collection-1' };
 const collection = mock<KnowledgeCollection>({ id: 'collection-1', projectId });
+const transactionCtx: OperationContext = { trx: mock<Transaction>() };
 
 function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } = {}) {
 	const collectionRepository = mock<KnowledgeCollectionRepository>();
@@ -56,6 +66,9 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 	collectionRepository.findByIdAndProjectId.mockResolvedValue(collection);
 	collectionRepository.findSharedSummaries.mockResolvedValue([summary]);
 	collectionRepository.isNameTakenInProject.mockResolvedValue(false);
+	collectionRepository.findFileTotals.mockResolvedValue(new Map());
+	collectionRepository.lockSharedInProject.mockResolvedValue(true);
+	collectionRepository.findAgentIds.mockResolvedValue([]);
 
 	const projectRepository = mock<ProjectRepository>();
 	projectRepository.existsBy.mockResolvedValue(true);
@@ -63,16 +76,32 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 	const projectScopeService = mock<ProjectScopeService>();
 	projectScopeService.getProjectIds.mockResolvedValue(['project-1', 'personal-1']);
 
+	const fileCleanupService = mock<KnowledgeFileCleanupService>();
+	const eventService = mock<EventService>();
+
+	const fileRepository = mock<KnowledgeCollectionFileRepository>();
+	fileRepository.findStorageReferencesByCollectionId.mockResolvedValue([]);
+
+	const transactions = mock<TransactionRunner>();
+	transactions.run.mockImplementation(async (_ctx, run) => await run(transactionCtx));
+
 	return {
 		service: new KnowledgeCollectionCatalogService(
 			collectionRepository,
 			makeKnowledgeAvailabilityService({ collectionsFlag }),
 			projectRepository,
 			projectScopeService,
+			fileCleanupService,
+			eventService,
+			fileRepository,
+			transactions,
 		),
 		collectionRepository,
 		projectRepository,
 		projectScopeService,
+		fileCleanupService,
+		eventService,
+		fileRepository,
 	};
 }
 
@@ -560,41 +589,152 @@ describe('KnowledgeCollectionCatalogService', () => {
 	});
 
 	describe('delete', () => {
-		it('deletes the collection of the project', async () => {
-			const { service, collectionRepository } = makeService();
+		it('deletes the rows and the database content in one transaction, then the other content', async () => {
+			const { service, collectionRepository, fileRepository, fileCleanupService } = makeService();
+			const s3File = {
+				storedAt: 's3' as const,
+				storageKey: 'knowledge-collections/collection-1/files/f2/content',
+			};
+			fileRepository.findStorageReferencesByCollectionId.mockResolvedValue([
+				{ storedAt: 'db', storageKey: 'uuid-1' },
+				s3File,
+			]);
 
 			await expect(service.delete(user, projectId, 'collection-1')).resolves.toEqual({
 				success: true,
 			});
+			expect(fileRepository.deleteDatabaseContent).toHaveBeenCalledWith(['uuid-1'], transactionCtx);
 			expect(collectionRepository.deleteSharedInProject).toHaveBeenCalledWith(
 				'collection-1',
 				projectId,
-				{},
+				transactionCtx,
+			);
+			expect(fileCleanupService.deleteStoredFiles).toHaveBeenCalledExactlyOnceWith([s3File], {
+				collectionId: 'collection-1',
+			});
+			const callOrder = [
+				collectionRepository.lockSharedInProject,
+				fileRepository.findStorageReferencesByCollectionId,
+				fileRepository.deleteDatabaseContent,
+				collectionRepository.deleteSharedInProject,
+				fileCleanupService.deleteStoredFiles,
+			].map((step) => step.mock.invocationCallOrder[0]);
+			expect(callOrder).toEqual([...callOrder].sort((a, b) => a - b));
+		});
+
+		it('emits the agents that used the collection, after the delete', async () => {
+			const { service, collectionRepository, eventService } = makeService();
+			collectionRepository.findAgentIds.mockResolvedValue(['agent-1', 'agent-2']);
+
+			await service.delete(user, projectId, 'collection-1');
+
+			expect(eventService.emit).toHaveBeenCalledExactlyOnceWith('knowledge-collection-deleted', {
+				agentIds: ['agent-1', 'agent-2'],
+			});
+			expect(collectionRepository.deleteSharedInProject.mock.invocationCallOrder[0]).toBeLessThan(
+				eventService.emit.mock.invocationCallOrder[0],
 			);
 		});
 
-		it('does not look the collection up, so a missing one also answers success', async () => {
-			const { service, collectionRepository } = makeService();
+		it('answers success and deletes nothing for a missing collection', async () => {
+			const { service, collectionRepository, fileRepository, eventService } = makeService();
+			collectionRepository.lockSharedInProject.mockResolvedValue(false);
 
 			await expect(service.delete(user, projectId, 'missing')).resolves.toEqual({
 				success: true,
 			});
-			expect(collectionRepository.findByIdAndProjectId).not.toHaveBeenCalled();
+			expect(fileRepository.deleteDatabaseContent).not.toHaveBeenCalled();
+			expect(collectionRepository.deleteSharedInProject).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalled();
 		});
 
 		it('returns forbidden for a user who cannot update agents in the project', async () => {
 			grantScopes('agent:read');
-			const { service, collectionRepository } = makeService();
+			const { service, collectionRepository, fileCleanupService, eventService } = makeService();
 
 			await expect(service.delete(user, projectId, 'collection-1')).rejects.toThrow(ForbiddenError);
 			expect(collectionRepository.deleteSharedInProject).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalled();
+			expect(fileCleanupService.deleteStoredFiles).not.toHaveBeenCalled();
 		});
 
 		it('returns not found when collections are off', async () => {
-			const { service, collectionRepository } = makeService({ collectionsFlag: false });
+			const { service, collectionRepository, eventService } = makeService({
+				collectionsFlag: false,
+			});
 
 			await expect(service.delete(user, projectId, 'collection-1')).rejects.toThrow(NotFoundError);
 			expect(collectionRepository.deleteSharedInProject).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('listForAgent', () => {
+		it('lists the collections of the project by name, with the collections of the agent marked', async () => {
+			const { service, collectionRepository } = makeService();
+			collectionRepository.findSharedByProjectId.mockResolvedValue([
+				mock<KnowledgeCollection>({ id: 'c-2', name: 'Returns', description: 'Refunds' }),
+				mock<KnowledgeCollection>({ id: 'c-1', name: 'Pricing', description: null }),
+			]);
+			collectionRepository.findAgentCollectionIds.mockResolvedValue(['c-2']);
+			collectionRepository.findFileTotals.mockResolvedValue(
+				new Map([['c-2', { fileCount: 3, totalFileSizeBytes: 300 }]]),
+			);
+
+			await expect(service.listForAgent(user, projectId, 'agent-1')).resolves.toEqual([
+				{ id: 'c-1', name: 'Pricing', description: '', fileCount: 0, usedByAgent: false },
+				{ id: 'c-2', name: 'Returns', description: 'Refunds', fileCount: 3, usedByAgent: true },
+			]);
+			expect(collectionRepository.findFileTotals).toHaveBeenCalledOnce();
+			expect(collectionRepository.findFileTotals).toHaveBeenCalledWith(['c-2', 'c-1'], {});
+			expect(collectionRepository.findSharedByProjectId).toHaveBeenCalledWith(projectId, {});
+			expect(collectionRepository.findAgentCollectionIds).toHaveBeenCalledWith('agent-1', {});
+		});
+
+		it('answers not found and reads nothing when collections are off', async () => {
+			const { service, collectionRepository } = makeService({ collectionsFlag: false });
+
+			await expect(service.listForAgent(user, projectId, 'agent-1')).rejects.toThrow(NotFoundError);
+			expect(collectionRepository.findSharedByProjectId).not.toHaveBeenCalled();
+		});
+
+		it('refuses a user who cannot read agents in the project', async () => {
+			grantScopes();
+			const { service, collectionRepository } = makeService();
+
+			await expect(service.listForAgent(user, projectId, 'agent-1')).rejects.toThrow(
+				ForbiddenError,
+			);
+			expect(collectionRepository.findSharedByProjectId).not.toHaveBeenCalled();
+		});
+	});
+
+	describe.each(['addAgent', 'removeAgent'] as const)('%s', (method) => {
+		const ctx = { trx: undefined };
+		const writeFence = vi.fn(async (write) => await write(ctx)) as KnowledgeWriteRunner;
+
+		beforeEach(() => {
+			vi.mocked(writeFence).mockClear();
+		});
+
+		it('writes the dependency row inside the fence', async () => {
+			const { service, collectionRepository } = makeService();
+
+			await service[method](user, ref, 'agent-1', writeFence);
+
+			expect(writeFence).toHaveBeenCalledOnce();
+			expect(collectionRepository[method]).toHaveBeenCalledWith('collection-1', 'agent-1', ctx);
+		});
+
+		it('answers not found and writes nothing when the collection is not in the project', async () => {
+			const { service, collectionRepository } = makeService();
+			collectionRepository.findByIdAndProjectId.mockResolvedValue(null);
+
+			await expect(service[method](user, ref, 'agent-1', writeFence)).rejects.toThrow(
+				NotFoundError,
+			);
+			expect(writeFence).not.toHaveBeenCalled();
+			expect(collectionRepository[method]).not.toHaveBeenCalled();
 		});
 	});
 });

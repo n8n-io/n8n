@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { TestRunRecord } from '../../evaluation.api';
 import { computed, watchEffect } from 'vue';
-import { Line } from 'vue-chartjs';
+import { Line } from '@n8n/design-system/charts';
 import { useMetricsChart } from '../../composables/useMetricsChart';
 import { useI18n } from '@n8n/i18n';
 
-import { N8nOption, N8nSelect } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 const emit = defineEmits<{
 	'update:selectedMetric': [value: string];
 }>();

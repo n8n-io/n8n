@@ -221,7 +221,7 @@ export class FailedExecutionPortabilityService {
 
 		let executionId: string | undefined;
 		try {
-			executionId = await this.executionPersistence.create(
+			executionId = await this.executionPersistence.createRecordWithoutRun(
 				{
 					data,
 					workflowData,
