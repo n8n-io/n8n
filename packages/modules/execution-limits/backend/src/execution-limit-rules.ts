@@ -1,5 +1,6 @@
 import { executionLimitSettingsSchema, type ExecutionLimitSettings } from '@n8n/api-types';
 
+import type { PolicyAssignmentRow } from './execution-limit-assignment.repository';
 import type {
 	ExecutionLimitChange,
 	ExecutionLimits,
@@ -107,4 +108,38 @@ export function diffProjectLimits(
 /** True when the name, the period and the maximum stay the same. */
 export function isSamePolicy(a: SharedPolicyInput, b: SharedPolicyInput): boolean {
 	return a.name === b.name && a.periodUnit === b.periodUnit && a.maxExecutions === b.maxExecutions;
+}
+
+/**
+ * The policy that applies to each project: the lowest maximum when a project has several.
+ * The lowest policy id wins between two policies with the same maximum.
+ */
+export function resolveProjectPolicies(rows: PolicyAssignmentRow[]): {
+	byProject: Map<string, PolicyAssignmentRow>;
+	projectsWithSeveralPolicies: string[];
+} {
+	const byProject = new Map<string, PolicyAssignmentRow>();
+	const projectsWithSeveral = new Set<string>();
+
+	for (const row of rows) {
+		const current = byProject.get(row.projectId);
+		if (current) projectsWithSeveral.add(row.projectId);
+		if (!current || isLowerLimit(row, current)) byProject.set(row.projectId, row);
+	}
+
+	return { byProject, projectsWithSeveralPolicies: [...projectsWithSeveral] };
+}
+
+/**
+ * True when policy `a` sets a lower limit than `b`. A `null` maximum is no limit, so any
+ * number is lower. The lowest policy id wins between two equal maximums.
+ */
+export function isLowerLimit(
+	a: { policyId: string; maxExecutions: number | null },
+	b: { policyId: string; maxExecutions: number | null },
+): boolean {
+	if (a.maxExecutions === b.maxExecutions) return a.policyId < b.policyId;
+	if (a.maxExecutions === null) return false;
+	if (b.maxExecutions === null) return true;
+	return a.maxExecutions < b.maxExecutions;
 }
