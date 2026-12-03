@@ -276,6 +276,18 @@ exports.Bar = Bar;
 			errors: [{ messageId: 'multipleRegularNodes', data: { count: '2' } }],
 		},
 		{
+			name: 'a poll() of a helper class does not make the node a trigger',
+			...createPackage({
+				[node('Foo')]: regular('Foo'),
+				[node('Bar')]: nodeSource(
+					'Bar',
+					"group: ['transform'], inputs: ['main'], outputs: ['main'],",
+					'class PollingClient { async poll() { return null; } }',
+				),
+			}),
+			errors: [{ messageId: 'multipleRegularNodes', data: { count: '2' } }],
+		},
+		{
 			name: 'three regular nodes next to a trigger',
 			...createPackage({
 				[node('Foo')]: regular('Foo'),

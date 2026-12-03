@@ -20,8 +20,8 @@ import {
 
 const AI_NODE_SDK_PACKAGE = '@n8n/ai-node-sdk';
 
-/** Methods that only a trigger node implements */
-const TRIGGER_METHODS = new Set(['trigger', 'poll']);
+/** Members that only a trigger node has */
+const TRIGGER_MEMBERS = ['trigger', 'poll', 'webhookMethods'];
 
 type NodeFileSignals = {
 	usesAiNodeSdk: boolean;
@@ -37,10 +37,54 @@ function isAiNodeSdkRequire(node: TSESTree.CallExpression): boolean {
 	);
 }
 
+/** The field a constructor statement like `this.description = {}` assigns, which is how a class field compiles */
+function thisAssignmentName(statement: TSESTree.Statement): string | null {
+	if (
+		statement.type !== AST_NODE_TYPES.ExpressionStatement ||
+		statement.expression.type !== AST_NODE_TYPES.AssignmentExpression
+	) {
+		return null;
+	}
+	const { left } = statement.expression;
+	return left.type === AST_NODE_TYPES.MemberExpression &&
+		left.object.type === AST_NODE_TYPES.ThisExpression &&
+		!left.computed &&
+		left.property.type === AST_NODE_TYPES.Identifier
+		? left.property.name
+		: null;
+}
+
+/** The members of a class, including the fields its constructor assigns */
+function classMemberNames(body: TSESTree.ClassBody): Set<string> {
+	const names = new Set<string>();
+	for (const member of body.body) {
+		if (
+			member.type !== AST_NODE_TYPES.MethodDefinition &&
+			member.type !== AST_NODE_TYPES.PropertyDefinition
+		) {
+			continue;
+		}
+		const name = getPropertyKeyName(member);
+		if (name !== null) {
+			names.add(name);
+		}
+		if (member.type === AST_NODE_TYPES.MethodDefinition && member.kind === 'constructor') {
+			for (const statement of member.value.body?.body ?? []) {
+				const assigned = thisAssignmentName(statement);
+				if (assigned !== null) {
+					names.add(assigned);
+				}
+			}
+		}
+	}
+	return names;
+}
+
 /**
  * Whether a node file imports `@n8n/ai-node-sdk`, in TypeScript or compiled to
- * `require()`, and whether it has the members of a trigger node. These come
- * from the code, so a mention in a comment or a string does not count. Returns
+ * `require()`, and whether its node class, the one with a `description`, has
+ * the members of a trigger node. These come from the code, so a mention in a
+ * comment or a string, or a `poll()` of a helper class, does not count. Returns
  * null when the file cannot be read or parsed
  */
 function readNodeFileSignals(nodeFile: string): NodeFileSignals | null {
@@ -64,21 +108,12 @@ function readNodeFileSignals(nodeFile: string): NodeFileSignals | null {
 				case AST_NODE_TYPES.CallExpression:
 					signals.usesAiNodeSdk ||= isAiNodeSdkRequire(node);
 					break;
-				case AST_NODE_TYPES.MethodDefinition:
-					signals.hasTriggerMembers ||= TRIGGER_METHODS.has(getPropertyKeyName(node) ?? '');
-					break;
-				case AST_NODE_TYPES.PropertyDefinition:
-					signals.hasTriggerMembers ||= getPropertyKeyName(node) === 'webhookMethods';
-					break;
-				case AST_NODE_TYPES.AssignmentExpression:
-					// `this.webhookMethods = {}`, which is how a class field compiles
+				case AST_NODE_TYPES.ClassBody: {
+					const members = classMemberNames(node);
 					signals.hasTriggerMembers ||=
-						node.left.type === AST_NODE_TYPES.MemberExpression &&
-						node.left.object.type === AST_NODE_TYPES.ThisExpression &&
-						!node.left.computed &&
-						node.left.property.type === AST_NODE_TYPES.Identifier &&
-						node.left.property.name === 'webhookMethods';
+						members.has('description') && TRIGGER_MEMBERS.some((name) => members.has(name));
 					break;
+				}
 			}
 		},
 	});
