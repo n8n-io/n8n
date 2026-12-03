@@ -223,17 +223,23 @@ export class LeaseRepository {
 				.getRawOne();
 			return row !== undefined;
 		}
+		// Rolling back to the savepoint releases the row lock when the fence does not hold.
+		await manager.query('SAVEPOINT lease_fence');
 		// FOR KEY SHARE makes a claim's FOR UPDATE SKIP LOCKED skip the row, while the holder's own non-key updates do not wait.
 		const locked = await query.setLock('for_key_share').getRawOne();
-		if (locked === undefined) return false;
 		// A separate statement, so the clock is read after any lock wait.
-		const alive = await manager
-			.createQueryBuilder(LeaseSession, 's')
-			.select('1', 'found')
-			.where('s.id = :sessionId', { sessionId: fence.leaseSessionId })
-			.andWhere(`s.expiresAt > ${dbClockNowLiteral(this.isPostgres)}`)
-			.getRawOne();
-		return alive !== undefined;
+		const alive =
+			locked !== undefined &&
+			(await manager
+				.createQueryBuilder(LeaseSession, 's')
+				.select('1', 'found')
+				.where('s.id = :sessionId', { sessionId: fence.leaseSessionId })
+				.andWhere(`s.expiresAt > ${dbClockNowLiteral(this.isPostgres)}`)
+				.getRawOne()) !== undefined;
+		await manager.query(
+			alive ? 'RELEASE SAVEPOINT lease_fence' : 'ROLLBACK TO SAVEPOINT lease_fence',
+		);
+		return alive;
 	}
 
 	/** Sets transaction-local timeouts that bound the current transaction. */
