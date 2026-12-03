@@ -119,6 +119,7 @@ import type {
 	McpRegistryServerSummary,
 	ModelConfig,
 	FolderResolutionFailure,
+	InstanceAiStoreWorkflowFile,
 } from '@n8n/instance-ai';
 import {
 	wrapUntrustedData,
@@ -139,7 +140,7 @@ import { LessThan } from '@n8n/typeorm';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { withTimeout } from '@n8n/utils/promise/with-timeout';
 import type { WorkflowJSON } from '@n8n/workflow-sdk';
-import { InstanceSettings } from 'n8n-core';
+import { collectBinaryDataIds, InstanceSettings } from 'n8n-core';
 import {
 	type ICredentialsDecrypted,
 	type IDataObject,
@@ -296,6 +297,14 @@ import {
 	pruneUnreachedVerificationPinData,
 	sdkPinDataToRuntime,
 } from './instance-ai-run-pin-data';
+import {
+	executionFilesContext,
+	type ItemWithFiles,
+	MAX_RUN_OUTPUT_FILES,
+	countItemFiles,
+	storeItemFiles,
+	storeRunOutputFiles,
+} from './instance-ai-run-output-files';
 import { InstanceAiSettingsService } from './instance-ai-settings.service';
 import { skipTimeBasedWaits } from './skip-time-based-waits';
 import type { TemporaryWorkflowMarkers } from './temporary-workflow-markers';
@@ -2430,17 +2439,26 @@ export class InstanceAiAdapterService {
 		};
 
 		/** The outcome of a run, read back for the agent. Missing data reads as `unknown`. */
-		const readOutcome = async (executionId: string, subNodeTarget?: string) => {
+		const readOutcome = async (
+			executionId: string,
+			subNodeTarget?: string,
+		): Promise<{
+			result: ExecutionResult;
+			telemetryError?: string;
+			execution?: IExecutionResponse;
+		}> => {
 			const execution = await loadExecutionForViewer(executionId, user);
 			if (!execution) {
 				return { result: { executionId, status: 'unknown' } satisfies ExecutionResult };
 			}
-			return await extractExecutionOutcome(
+			const outcome = await extractExecutionOutcome(
 				execution,
 				allowSendingParameterValues,
 				nodeTypes,
 				subNodeTarget,
 			);
+			// A caller can read more from the execution without a second load.
+			return { ...outcome, execution };
 		};
 
 		/**
@@ -2631,6 +2649,12 @@ export class InstanceAiAdapterService {
 					options?.triggerNodeName !== undefined
 						? resolveRequestedTriggerNode(nodes, options.triggerNodeName)
 						: findTriggerNode(nodes);
+				// The files go to the trigger item. Without a trigger, the run would silently drop them.
+				if (options?.binary && !triggerNode) {
+					throw new UserError(
+						'This workflow has no trigger node, so a run cannot take files. Add a trigger to give it files.',
+					);
+				}
 
 				const timeoutMs = Math.min(options?.timeout ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS);
 
@@ -2690,6 +2714,8 @@ export class InstanceAiAdapterService {
 					workflowPinData: workflow.pinData ?? {},
 					verificationPinData: options?.verificationPinData,
 					inputData,
+					binary: options?.binary,
+					binaryMode: workflow.settings?.binaryMode,
 					triggerNode,
 				});
 				if (pinDataPlan.startNodeName) {
@@ -2762,6 +2788,18 @@ export class InstanceAiAdapterService {
 					});
 				}
 
+				// A node reads a stored binary only when its workflow owns it or the run grants it.
+				// Grant exactly the conversation files that the host resolved for `binary`. A binary
+				// id in `inputData` or in pin data gets no grant, so the core access check applies.
+				const binaryDataAccess = options?.binary
+					? collectBinaryDataIds([{ json: {}, binary: options.binary }])
+					: [];
+				if (binaryDataAccess.length > 0) {
+					runData.binaryDataAccess = binaryDataAccess;
+					// A run that starts from execution data, or runs on a worker, reads the grant there.
+					if (runData.executionData) runData.executionData.binaryDataAccess = binaryDataAccess;
+				}
+
 				const trackBuilderExecutedWorkflow = (
 					status: ExecutionResult['status'],
 					error?: string,
@@ -2823,11 +2861,22 @@ export class InstanceAiAdapterService {
 						return result;
 					}
 
-					const { result, telemetryError } = withCredentialRefusal(
-						await readOutcome(executionId),
-						credentialRefusal,
-					);
+					const outcome = await readOutcome(executionId);
+					const { result, telemetryError } = withCredentialRefusal(outcome, credentialRefusal);
 					await pruneVerificationPins(result.executedNodeNames);
+					// The privacy setting hides the output items, so it keeps their files out of the chat too.
+					const storeOutputFile = allowSendingParameterValues
+						? options?.storeOutputFile
+						: undefined;
+					if (storeOutputFile && outcome.execution) {
+						Object.assign(
+							result,
+							await storeRunOutputFiles(outcome.execution, storeOutputFile, {
+								nodeTypes,
+								grantedBinaryIds: binaryDataAccess,
+							}),
+						);
+					}
 					trackBuilderExecutedWorkflow(result.status, telemetryError);
 					// Saved workflow pins fed this run (they ride every instance-ai run) —
 					// report them so callers don't mistake pin-fed nodes for live ones.
@@ -5935,7 +5984,7 @@ function resolveOutputNames(workflow: Workflow | undefined, nodeName: string): s
 export async function extractNodeOutput(
 	execution: IExecutionResponse,
 	nodeName: string,
-	options?: { startIndex?: number; maxItems?: number },
+	options?: { startIndex?: number; maxItems?: number; storeFile?: InstanceAiStoreWorkflowFile },
 	nodeTypes?: INodeTypes,
 ): Promise<NodeOutputResult> {
 	const executionId = execution.id;
@@ -6000,6 +6049,9 @@ export async function extractNodeOutput(
 	let index = 0;
 	let returnedCount = 0;
 	const outputs: NodeOutputBranch[] = [];
+	// The model sees only the JSON of an item, so the result counts the files apart.
+	const filesContext = executionFilesContext(execution);
+	const returnedItemsWithFiles: ItemWithFiles[] = [];
 	for (let outputIndex = 0; outputIndex < outputCount; outputIndex++) {
 		const collected: unknown[] = [];
 		let itemsOnOutput = 0;
@@ -6015,6 +6067,7 @@ export async function extractNodeOutput(
 							`node:${nodeName}${call}[${outputIndex}][${itemsOnOutput}]`,
 						),
 					);
+					if (item.binary || filesContext.combinedBinaryMode) returnedItemsWithFiles.push(item);
 					returnedCount++;
 				}
 				index++;
@@ -6030,12 +6083,25 @@ export async function extractNodeOutput(
 		});
 	}
 
+	const binaryFileCount = countItemFiles(returnedItemsWithFiles, filesContext.combinedBinaryMode);
+	const storedFiles =
+		options?.storeFile && binaryFileCount > 0
+			? await storeItemFiles(
+					returnedItemsWithFiles,
+					options.storeFile,
+					`one call stores at most ${MAX_RUN_OUTPUT_FILES} files; ask for fewer items with startIndex and maxItems to store the files of later items`,
+					filesContext,
+				)
+			: {};
+
 	return {
 		nodeName,
 		outputs,
 		totalItems: index,
 		returned: { from: startIndex, to: startIndex + returnedCount },
 		...(nodeRuns.length > 1 ? { totalRuns: nodeRuns.length } : {}),
+		...(binaryFileCount > 0 ? { binaryFileCount } : {}),
+		...storedFiles,
 	};
 }
 

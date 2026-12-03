@@ -67,7 +67,12 @@ The file has this shape:
       "origin": "package"
     }
   ],
-  "skippedChecks": []
+  "skippedChecks": [],
+  "source": {
+    "owner": "acme",
+    "repo": "n8n-nodes-example",
+    "gitCommit": "0123456789abcdef0123456789abcdef01234567"
+  }
 }
 ```
 
@@ -77,6 +82,7 @@ The file has this shape:
 - `findings` lists the ESLint errors. `origin` tells if the file is in the attested source repository (`source`) or in the npm tarball (`package`). `file` is relative to that location.
 - `warnings` lists the ESLint warnings, in the same shape as `findings`. Warnings never fail a scan and do not change `status` or the exit code. They are listed on a `passed` scan too, so check them before you submit.
 - `skippedChecks` lists the checks that did not run, so a `passed` status does not cover them. A local scan skips `provenance` and `source`. A scan of a published package skips nothing.
+- `source` is the GitHub repository and commit that the npm provenance attestation says the package was built from, which is the source that the scan lints. It is `null` when the scan has not fetched the source, for example for a local scan or when the provenance check fails.
 
 ### What it checks
 

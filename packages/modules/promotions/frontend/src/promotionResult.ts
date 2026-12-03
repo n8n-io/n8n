@@ -1,10 +1,10 @@
-import type { PromotePackageResultDto } from '@n8n/api-types';
+import type { PromotedResult } from '@n8n/api-types';
 import type { I18nClass } from '@n8n/i18n';
 import { h, type VNode } from 'vue';
 
 import type { AppliedResult } from './promotions.types';
 
-type PromoteOutcome = Pick<PromotePackageResultDto, 'git' | 'review' | 'warnings'>;
+type PromoteOutcome = Pick<PromotedResult, 'git' | 'review' | 'warnings'>;
 type PromoteWarning = NonNullable<PromoteOutcome['warnings']>[number];
 
 export type WarningSegment = { kind: 'text'; text: string } | { kind: 'link'; url: string };

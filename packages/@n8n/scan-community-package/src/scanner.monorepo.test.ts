@@ -119,12 +119,22 @@ describe('analyzePackageByName monorepo policy', () => {
 			});
 
 			const result = await analyzePackageByName(packageName, null);
+			const expectedSource = { owner: 'example', repo: 'packages', gitCommit: commit };
 
-			expect(result).toMatchObject({ packageName, version: '1.0.0', passed });
+			expect(result).toMatchObject({
+				packageName,
+				version: '1.0.0',
+				passed,
+				source: expectedSource,
+			});
 			expect(getExitCode(result)).toBe(passed ? EXIT_CODES.SCAN_SUCCEEDED : EXIT_CODES.SCAN_FAILED);
 			if (!passed) {
 				expect(result.message).toMatch(/single-package repository|monorepo/i);
-				expect(toJsonReport(result)).toMatchObject({ status: 'failed', check: 'source' });
+				expect(toJsonReport(result)).toMatchObject({
+					status: 'failed',
+					check: 'source',
+					source: expectedSource,
+				});
 			}
 		},
 	);

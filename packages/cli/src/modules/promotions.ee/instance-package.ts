@@ -55,9 +55,10 @@ export function instancePromotionExportRequest({
 		projectIds,
 		projectCredentialIds: credentialIds,
 		...PROMOTION_EXPORT_DEFAULTS,
-		// personal projects are excluded, so a team workflow calling a personal
-		// sub-workflow blocks the whole promotion; intended for now, see LIGO-1089
-		dependencyPolicy: ExportDependencyPolicy.Fail,
+		// Personal projects stay out, so a sub-workflow of a personal project stays a reference.
+		// Promote lists it as a missing dependency, and the caller confirms it.
+		dependencyPolicy: ExportDependencyPolicy.ReferenceOnly,
+		omitCredentialsOutsideExportedProjects: true,
 	};
 }
 
@@ -83,6 +84,8 @@ export async function exportInstancePackage(
 			projectCredentialIds: credentialIds,
 			...PROMOTION_EXPORT_DEFAULTS,
 			dependencyPolicy: ExportDependencyPolicy.ReferenceOnly,
+			// As a Promote writes it, so a preview does not list a credential of another project.
+			omitCredentialsOutsideExportedProjects: true,
 		},
 		{
 			writeDirectory: (path) => writer.writeDirectory(path),
