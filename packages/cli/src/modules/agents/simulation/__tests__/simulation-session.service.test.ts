@@ -1,6 +1,9 @@
 import type { AgentJsonConfig } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
+import type { CredentialsFinderService } from '@n8n/backend-services';
 import type { User, WorkflowEntity, WorkflowRepository } from '@n8n/db';
+import { PubSubMetadata } from '@n8n/decorators';
+import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
 
 import type { AgentSkillRefsService } from '../../agent-skill-refs.service';
@@ -116,6 +119,7 @@ function setup({
 		executionRepository,
 		workflowRepository,
 		chatIntegrations,
+		mock<CredentialsFinderService>(),
 	);
 	return { service, threadRepository, executionRepository, flagGate, workflowRepository };
 }
@@ -201,7 +205,17 @@ describe('SimulationSessionService', () => {
 
 		const session = await service.openForDraftRun(openInput);
 
+		// A missing session means a live run, which this path must never produce.
+		expect(session).toBeDefined();
 		expect(session?.worldId).toBeUndefined();
+		const tools = await service.describeTools('agent-1', 'project-1');
+		expect(tools).toContainEqual(
+			expect.objectContaining({
+				toolName: 'Send_Slack',
+				testability: 'blocked',
+				reason: 'simulator_unavailable',
+			}),
+		);
 	});
 
 	it('blocks every call when the world fails to open, without falling back', async () => {
@@ -213,6 +227,36 @@ describe('SimulationSessionService', () => {
 
 		expect(session).toBeDefined();
 		expect(session?.worldId).toBeUndefined();
+	});
+
+	it('opens the world again on the next turn after it failed to open', async () => {
+		const backend = llmBackend();
+		vi.mocked(backend.openWorld).mockRejectedValueOnce(new Error('mock model not configured'));
+		const { service } = setup({ backend });
+
+		const failed = await service.openForDraftRun(openInput);
+		const retried = await service.openForDraftRun({ ...openInput, message: 'again' });
+		const reused = await service.openForDraftRun({ ...openInput, message: 'and again' });
+
+		expect(failed?.worldId).toBeUndefined();
+		expect(retried).not.toBe(failed);
+		expect(retried?.worldId).toBe('world-1');
+		expect(reused).toBe(retried);
+		expect(backend.openWorld).toHaveBeenCalledTimes(2);
+	});
+
+	it('keeps the same session while the world still fails to open', async () => {
+		const backend = llmBackend();
+		vi.mocked(backend.openWorld).mockRejectedValue(new Error('mock model not configured'));
+		const { service } = setup({ backend });
+
+		const first = await service.openForDraftRun(openInput);
+		const second = await service.openForDraftRun({ ...openInput, message: 'again' });
+
+		// The same session keeps the same runtime cache key, so no runtime is built again.
+		expect(second).toBe(first);
+		expect(second?.runtimeCacheKey).toBe(first?.runtimeCacheKey);
+		expect(backend.openWorld).toHaveBeenCalledTimes(2);
 	});
 
 	it('lists which tools can be tested, with n8n blocks before the backend sees them', async () => {
@@ -522,6 +566,77 @@ describe('SimulationSessionService', () => {
 
 		expect(results[0]).toEqual({ status: 'fulfilled', value: undefined });
 		expect(results[1]).toMatchObject({ status: 'rejected' });
+	});
+
+	const resetInput = {
+		userId: 'user-1',
+		projectId: 'project-1',
+		agentId: 'agent-1',
+		testChatId: 'chat-1',
+	};
+
+	it('drops the session of a reset chat, closes its world and opens a new one on the next turn', async () => {
+		const closeWorld = vi.fn(async () => {});
+		const backend = { ...llmBackend(), closeWorld };
+		const { service } = setup({ backend });
+		const first = await service.openForDraftRun(openInput);
+		const otherChat = await service.openForDraftRun({ ...openInput, testChatId: 'chat-2' });
+
+		service.resetForTestChat(resetInput);
+
+		await expect(service.getSession(openInput)).resolves.toBeUndefined();
+		await expect(service.getSession({ ...openInput, testChatId: 'chat-2' })).resolves.toBe(
+			otherChat,
+		);
+		await vi.waitFor(() => expect(closeWorld).toHaveBeenCalledWith('world-1'));
+		expect(closeWorld).toHaveBeenCalledTimes(1);
+		const second = await service.openForDraftRun(openInput);
+		expect(second).not.toBe(first);
+		expect(backend.openWorld).toHaveBeenCalledTimes(3);
+	});
+
+	it('resets the chat when another main relays a reset', () => {
+		const handlers = Container.get(PubSubMetadata)
+			.getHandlers()
+			.filter(
+				({ eventName, eventHandlerClass }) =>
+					eventName === 'reset-agent-test-run' &&
+					eventHandlerClass.name === 'SimulationSessionService',
+			);
+
+		expect(handlers).toEqual([
+			expect.objectContaining({
+				methodName: 'resetForTestChat',
+				filter: { instanceType: 'main' },
+			}),
+		]);
+	});
+
+	it('does nothing when the reset chat has no session', () => {
+		const closeWorld = vi.fn(async () => {});
+		const { service } = setup({ backend: { ...llmBackend(), closeWorld } });
+
+		expect(() => service.resetForTestChat(resetInput)).not.toThrow();
+		expect(closeWorld).not.toHaveBeenCalled();
+	});
+
+	it('drops a world that was still opening when the chat was reset', async () => {
+		const closeWorld = vi.fn(async () => {});
+		let finishOpen: (opened: SimulationWorld) => void = () => {};
+		const openWorld = vi.fn(
+			async () => await new Promise<SimulationWorld>((resolve) => (finishOpen = resolve)),
+		);
+		const backend = { ...llmBackend(), openWorld, closeWorld };
+		const { service } = setup({ backend });
+
+		const pending = service.openForDraftRun(openInput);
+		await vi.waitFor(() => expect(openWorld).toHaveBeenCalledTimes(1));
+		service.resetForTestChat(resetInput);
+		finishOpen(world);
+		await pending;
+
+		await vi.waitFor(() => expect(closeWorld).toHaveBeenCalledWith('world-1'));
+		await expect(service.getSession(openInput)).resolves.toBeUndefined();
 	});
 
 	it('keeps the sessions of two agents apart when they share a chat ID', async () => {

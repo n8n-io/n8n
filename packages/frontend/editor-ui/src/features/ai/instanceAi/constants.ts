@@ -5,7 +5,7 @@ export const INSTANCE_AI_THREAD_VIEW = 'InstanceAiThread';
 /** The session timeline of an Assistant agent thread. */
 export const INSTANCE_AI_THREAD_SESSION_VIEW = 'InstanceAiThreadSession';
 export const INSTANCE_AI_THREADS_VIEW = 'InstanceAiThreads';
-export const INSTANCE_AI_SETTINGS_VIEW = 'InstanceAiSettings';
+export { INSTANCE_AI_SETTINGS_VIEW } from '@n8n/frontend-constants/instance-ai';
 export const INSTANCE_AI_PROJECT_ID_QUERY = 'projectId';
 export const INSTANCE_AI_APP_ID_QUERY = 'appId';
 export const INSTANCE_AI_PENDING_APP_ID_QUERY = 'pendingAppId';
@@ -39,6 +39,7 @@ export const NEW_CONVERSATION_TITLE = 'New conversation';
 export {
 	AI_GATEWAY_MANAGED_TAG,
 	INSTANCE_AI_APP_TARGETS_METADATA_KEY,
+	INSTANCE_AI_MCP_SERVER_TARGET_METADATA_KEY,
 	INSTANCE_AI_PENDING_APP_TARGET_METADATA_KEY,
 } from '@n8n/api-types';
 export const BROWSER_USE_CONNECTION_TYPE = 'browser-use';
@@ -77,3 +78,6 @@ export function isNodeChipRemovalKey(key: string): boolean {
 
 export const INSTANCE_AI_BROWSER_USE_SETUP_MODAL_KEY = 'instanceAiBrowserUseSetup';
 export const INSTANCE_AI_TOOLS_CONNECTION_MODAL_KEY = 'instanceAiToolsConnection';
+
+/** The personal settings query parameter that opens the list of saved browser logins. */
+export const SAVED_LOGINS_QUERY = 'savedLogins';

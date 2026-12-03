@@ -15,12 +15,12 @@ import {
 	N8nEmptyState,
 	N8nIconButton,
 	N8nHeading,
-	N8nLoading,
 	N8nSpinner,
 	N8nText,
 	N8nTooltip,
 	type IconName,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';

@@ -9,6 +9,7 @@ import {
 	findToolGuardrailRefIssues,
 	findVectorStoreToolNameCollisions,
 	getAgentModelProviderCredentialTypes,
+	getGuardrailCheckWorkflowIncompatibilityReason,
 	getWorkflowToolIncompatibilityReason,
 	isDraftAgentConfig,
 	integrationNeedsCredential,
@@ -28,7 +29,8 @@ import {
 } from '@n8n/api-types';
 import { WorkflowRepository, type User, type WorkflowEntity } from '@n8n/db';
 import type { PolicyViolation } from '@n8n/decorators';
-import { Service } from '@n8n/di';
+import { Container, Service } from '@n8n/di';
+import { AgentsConfig, isHumanReviewEnabled } from '@n8n/config';
 import {
 	isMcpOAuth2Authentication,
 	NodeHelpers,
@@ -62,7 +64,10 @@ import type { AgentSkillRefs } from './json-config/agent-document';
 import { ChatIntegrationRegistry } from './integrations/agent-chat-integration';
 import { isValidCronExpression } from './integrations/cron-validation';
 import { AgentRepository } from './repositories/agent.repository';
-import { findWorkflowToolWorkflows } from './tools/workflow-tool-workflow-resolver';
+import {
+	findReadableUnarchivedWorkflowIds,
+	findWorkflowToolWorkflows,
+} from './tools/workflow-tool-workflow-resolver';
 import {
 	extractAgentWorkflowRefs,
 	extractGuardrailCheckWorkflowIds,
@@ -395,9 +400,12 @@ export class AgentValidationService {
 
 		this.collectCoreIssues(config, issues);
 		this.collectVectorStoreIssues(config, issues);
+		// Tool guardrails ride the approvals module: with it off, stale guardrails
+		// stay inert at run time and must not block publish or run with issues.
+		const toolGuardrailsEnabled = await isHumanReviewEnabled(Container.get(AgentsConfig));
 		// Runs in both scopes: a dangling guardrail ref blocks publish and run,
 		// but never the draft save (which does not reach this service).
-		this.collectToolGuardrailRefIssues(config, issues);
+		if (toolGuardrailsEnabled) this.collectToolGuardrailRefIssues(config, issues);
 		await this.collectMainCredentialIssues(
 			config,
 			findCredential,
@@ -427,7 +435,9 @@ export class AgentValidationService {
 		}
 		await this.collectToolIssues(ctx, findCredential, workflowsByReference, issues, scope);
 		await this.collectSkillWorkflowIssues(ctx, skillWorkflowTools, workflowsByReference, issues);
-		this.collectGuardrailWorkflowIssues(config, guardrailWorkflowsById, issues, scope);
+		if (toolGuardrailsEnabled) {
+			this.collectGuardrailWorkflowIssues(config, guardrailWorkflowsById, issues, scope);
+		}
 		await this.collectMcpServerIssues(config, findCredential, issues);
 		await this.collectHumanReviewIssues(ctx, findCredential, issues, scope);
 
@@ -462,8 +472,8 @@ export class AgentValidationService {
 				.filter((workflowId) => !workflowsByReference.has(workflowId)),
 			user,
 		);
-		for (const { skillId, tool } of unattached) {
-			const path = `skills.${skillId}.workflows.${tool.workflowId}`;
+		for (const { skillIds, tool } of unattached) {
+			const path = `skills.${skillIds[0]}.workflows.${tool.workflowId}`;
 			const workflow = workflowsByReference.get(tool.workflowId);
 			const isAvailable = workflow !== undefined && !workflow.isArchived;
 			const capability: AgentConfigValidationIssue['capability'] = {
@@ -490,17 +500,13 @@ export class AgentValidationService {
 		workflowIds: string[],
 		user: User | undefined,
 	): Promise<Set<string>> {
-		if (!user || workflowIds.length === 0) return new Set();
-		const readableIds = await this.workflowFinderService.findWorkflowIdsWithScopeForUser(
+		if (!user) return new Set();
+		return await findReadableUnarchivedWorkflowIds(
+			this.workflowFinderService,
+			this.workflowRepository,
 			workflowIds,
 			user,
-			['workflow:read'],
 		);
-		if (readableIds.size === 0) return new Set();
-		const workflows = await this.workflowRepository.findByIds([...readableIds], {
-			fields: ['isArchived'],
-		});
-		return new Set(workflows.filter(({ isArchived }) => !isArchived).map(({ id }) => id));
 	}
 
 	private async prefetchReferenceLookups(
@@ -792,7 +798,8 @@ export class AgentValidationService {
 				continue;
 			}
 
-			const incompatibility = getWorkflowToolIncompatibilityReason(workflow);
+			// A check may also start with the decision trigger, unlike a tool.
+			const incompatibility = getGuardrailCheckWorkflowIncompatibilityReason(workflow);
 			if (incompatibility) {
 				issues.push(issue('incompatible_reference', path, capability, incompatibility.reason));
 				continue;

@@ -10,12 +10,23 @@ export type AgentSessionMode = 'new' | 'existing';
 
 export const PREVIEW_THREAD_SOURCES = ['', 'chat', 'n8n_chat'] as const;
 export const N8N_CHAT_PRODUCTION_SOURCE = 'n8n_chat_production' as const;
+/** Transcript source of a Public API run of the published version. */
+export const PUBLIC_API_SOURCE = 'public_api' as const;
 /** Transcript source of a system-agent turn. It is not a Preview source. */
 export const SYSTEM_CHAT_SOURCE = 'system_chat' as const;
 /** File source of the files of `outputs/` that the sandbox files feature stores. */
 export const SANDBOX_FILE_SOURCE = 'sandbox' as const;
-/** File sources of a system chat: the uploads of the user, and the files from the sandbox. */
-const SYSTEM_CHAT_FILE_SOURCES: readonly string[] = [SYSTEM_CHAT_SOURCE, SANDBOX_FILE_SOURCE];
+/** File source of the files that a workflow run of an agent tool returned. */
+export const TOOL_FILE_SOURCE = 'tool' as const;
+/**
+ * File sources of a system chat: the uploads of the user, the files from the
+ * sandbox, and the files that workflow runs returned.
+ */
+const SYSTEM_CHAT_FILE_SOURCES: readonly string[] = [
+	SYSTEM_CHAT_SOURCE,
+	SANDBOX_FILE_SOURCE,
+	TOOL_FILE_SOURCE,
+];
 
 /**
  * The files of one user's system chat with one agent. Reads, downloads and
@@ -104,6 +115,16 @@ export function canContinueThreadInN8nChat(
 	return (
 		!isSystemAgent && isOpenChatThread(thread, userId) && source === N8N_CHAT_PRODUCTION_SOURCE
 	);
+}
+
+/** A Public API run continues only its own session, never a Preview or n8n Chat thread. */
+export function canContinuePublicApiThread(
+	thread: AgentExecutionThread,
+	userId: string,
+	source: string | null | undefined,
+	isSystemAgent: boolean,
+): boolean {
+	return !isSystemAgent && isOpenChatThread(thread, userId) && source === PUBLIC_API_SOURCE;
 }
 
 /** A system thread does not check the execution source, so it works before the first turn. */

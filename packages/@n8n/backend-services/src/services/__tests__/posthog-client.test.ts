@@ -1,6 +1,6 @@
 import {
+	AGENTS_APPROVALS_FLAG,
 	AGENT_SANDBOX_FILES_FLAG,
-	CREDENTIAL_DESCRIPTIONS_FLAG,
 	CUSTOM_MCP_SERVERS_FLAG,
 	INSTANCE_AI_CLOUD_BROWSER_FLAG,
 	KNOWLEDGE_COLLECTIONS_FLAG,
@@ -257,7 +257,6 @@ describe('PostHog', () => {
 			async (firstReader) => {
 				(PostHog.prototype.evaluateFlags as Mock).mockImplementation(async (distinctId: string) =>
 					mockEvaluatedFlags({
-						[CREDENTIAL_DESCRIPTIONS_FLAG]: distinctId === `company_${instanceId}`,
 						[AGENT_SANDBOX_FILES_FLAG]: distinctId === `company_${instanceId}`,
 						[INSTANCE_AI_CLOUD_BROWSER_FLAG]: distinctId === `company_${instanceId}`,
 						[KNOWLEDGE_COLLECTIONS_FLAG]: distinctId === `company_${instanceId}`,
@@ -271,12 +270,10 @@ describe('PostHog', () => {
 				}
 				for (const id of ['user-1', 'user-2']) {
 					const flags = await ph.getFeatureFlags({ id, createdAt });
-					expect(flags[CREDENTIAL_DESCRIPTIONS_FLAG]).toBe(true);
 					expect(flags[AGENT_SANDBOX_FILES_FLAG]).toBe(true);
 					expect(flags[INSTANCE_AI_CLOUD_BROWSER_FLAG]).toBe(true);
 					expect(flags[KNOWLEDGE_COLLECTIONS_FLAG]).toBe(true);
 				}
-				expect(await ph.getFeatureFlagForInstance(CREDENTIAL_DESCRIPTIONS_FLAG)).toBe(true);
 				expect(await ph.getFeatureFlagForInstance(AGENT_SANDBOX_FILES_FLAG)).toBe(true);
 				expect(await ph.getFeatureFlagForInstance(INSTANCE_AI_CLOUD_BROWSER_FLAG)).toBe(true);
 				expect(await ph.getFeatureFlagForInstance(KNOWLEDGE_COLLECTIONS_FLAG)).toBe(true);
@@ -284,13 +281,13 @@ describe('PostHog', () => {
 				expect(PostHog.prototype.evaluateFlags).toHaveBeenCalledWith(`company_${instanceId}`, {
 					groups: { company: instanceId },
 					flagKeys: [
-						CREDENTIAL_DESCRIPTIONS_FLAG,
 						AGENT_SANDBOX_FILES_FLAG,
 						INSTANCE_AI_CLOUD_BROWSER_FLAG,
 						KNOWLEDGE_COLLECTIONS_FLAG,
 						SELF_HEALING_FLAG,
 						WORKFLOWS_IN_SKILLS_FLAG,
 						CUSTOM_MCP_SERVERS_FLAG,
+						AGENTS_APPROVALS_FLAG,
 					],
 				});
 			},
@@ -330,17 +327,15 @@ describe('PostHog', () => {
 							? instanceResult === undefined
 								? {}
 								: {
-										[CREDENTIAL_DESCRIPTIONS_FLAG]: instanceResult,
 										[AGENT_SANDBOX_FILES_FLAG]: instanceResult,
 									}
-							: { [CREDENTIAL_DESCRIPTIONS_FLAG]: true, [AGENT_SANDBOX_FILES_FLAG]: true },
+							: { [AGENT_SANDBOX_FILES_FLAG]: true },
 					),
 				);
 				const ph = new PostHogClient(instanceSettings, globalConfig);
 				await ph.init();
 
 				const flags = await ph.getFeatureFlags({ id: userId, createdAt });
-				expect(flags[CREDENTIAL_DESCRIPTIONS_FLAG]).toBe(false);
 				expect(flags[AGENT_SANDBOX_FILES_FLAG]).toBe(false);
 			},
 		);
@@ -374,13 +369,13 @@ describe('PostHog', () => {
 			const expected = {
 				featureFlags: {
 					...flags,
-					[CREDENTIAL_DESCRIPTIONS_FLAG]: false,
 					[AGENT_SANDBOX_FILES_FLAG]: false,
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
 					[CUSTOM_MCP_SERVERS_FLAG]: false,
+					[AGENTS_APPROVALS_FLAG]: false,
 				},
 				featureFlagPayloads: payloads,
 			};
@@ -405,13 +400,13 @@ describe('PostHog', () => {
 			const { featureFlags } = await ph.getFeatureFlagsAndPayloads({ id: userId, createdAt });
 
 			expect(featureFlags).toEqual({
-				[CREDENTIAL_DESCRIPTIONS_FLAG]: false,
 				[AGENT_SANDBOX_FILES_FLAG]: false,
 				[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
 				[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 				[SELF_HEALING_FLAG]: true,
 				[WORKFLOWS_IN_SKILLS_FLAG]: 'variant',
 				[CUSTOM_MCP_SERVERS_FLAG]: false,
+				[AGENTS_APPROVALS_FLAG]: false,
 			});
 		});
 
@@ -427,23 +422,23 @@ describe('PostHog', () => {
 
 			expect(first).toEqual({
 				...flags,
-				[CREDENTIAL_DESCRIPTIONS_FLAG]: false,
 				[AGENT_SANDBOX_FILES_FLAG]: false,
 				[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
 				[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 				[SELF_HEALING_FLAG]: false,
 				[WORKFLOWS_IN_SKILLS_FLAG]: false,
 				[CUSTOM_MCP_SERVERS_FLAG]: false,
+				[AGENTS_APPROVALS_FLAG]: false,
 			});
 			expect(second).toEqual({
 				...flags,
-				[CREDENTIAL_DESCRIPTIONS_FLAG]: false,
 				[AGENT_SANDBOX_FILES_FLAG]: false,
 				[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
 				[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 				[SELF_HEALING_FLAG]: false,
 				[WORKFLOWS_IN_SKILLS_FLAG]: false,
 				[CUSTOM_MCP_SERVERS_FLAG]: false,
+				[AGENTS_APPROVALS_FLAG]: false,
 			});
 			expect(PostHog.prototype.evaluateFlags).toHaveBeenCalledTimes(2);
 		});
@@ -575,13 +570,13 @@ describe('PostHog', () => {
 				const flags = await ph.getFeatureFlags({ id: userId, createdAt });
 
 				expect(flags).toEqual({
-					[CREDENTIAL_DESCRIPTIONS_FLAG]: false,
 					[AGENT_SANDBOX_FILES_FLAG]: false,
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
 					[CUSTOM_MCP_SERVERS_FLAG]: false,
+					[AGENTS_APPROVALS_FLAG]: false,
 					'some-other-flag': true,
 					'multivariate-flag': 'variant',
 					'boolean-flag': true,
@@ -600,13 +595,13 @@ describe('PostHog', () => {
 				const flags = await ph.getFeatureFlags({ id: userId, createdAt });
 
 				expect(flags).toEqual({
-					[CREDENTIAL_DESCRIPTIONS_FLAG]: false,
 					[AGENT_SANDBOX_FILES_FLAG]: false,
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
 					[CUSTOM_MCP_SERVERS_FLAG]: false,
+					[AGENTS_APPROVALS_FLAG]: false,
 					'contested-flag': 'variant',
 				});
 			});
@@ -641,13 +636,13 @@ describe('PostHog', () => {
 
 				expect(data).toEqual({
 					featureFlags: {
-						[CREDENTIAL_DESCRIPTIONS_FLAG]: false,
 						[AGENT_SANDBOX_FILES_FLAG]: false,
 						[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
 						[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 						[SELF_HEALING_FLAG]: false,
 						[WORKFLOWS_IN_SKILLS_FLAG]: false,
 						[CUSTOM_MCP_SERVERS_FLAG]: false,
+						[AGENTS_APPROVALS_FLAG]: false,
 						'value-only-flag': 'variant',
 						'payload-flag': 'variant',
 						'untouched-flag': true,
@@ -673,13 +668,13 @@ describe('PostHog', () => {
 				const flags = await ph.getFeatureFlags({ id: userId, createdAt });
 
 				expect(flags).toEqual({
-					[CREDENTIAL_DESCRIPTIONS_FLAG]: false,
 					[AGENT_SANDBOX_FILES_FLAG]: false,
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
 					[CUSTOM_MCP_SERVERS_FLAG]: false,
+					[AGENTS_APPROVALS_FLAG]: false,
 					'live-flag': false,
 				});
 			});
@@ -710,13 +705,13 @@ describe('PostHog', () => {
 				const flags = await ph.getFeatureFlags({ id: userId, createdAt });
 
 				expect(flags).toEqual({
-					[CREDENTIAL_DESCRIPTIONS_FLAG]: false,
 					[AGENT_SANDBOX_FILES_FLAG]: false,
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
 					[CUSTOM_MCP_SERVERS_FLAG]: false,
+					[AGENTS_APPROVALS_FLAG]: false,
 					'some-other-flag': true,
 				});
 			});
@@ -731,13 +726,13 @@ describe('PostHog', () => {
 				const flags = await ph.getFeatureFlags({ id: userId, createdAt });
 
 				expect(flags).toEqual({
-					[CREDENTIAL_DESCRIPTIONS_FLAG]: false,
 					[AGENT_SANDBOX_FILES_FLAG]: false,
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
 					[CUSTOM_MCP_SERVERS_FLAG]: false,
+					[AGENTS_APPROVALS_FLAG]: false,
 					'084_eval_collections': true,
 				});
 			});
@@ -764,13 +759,13 @@ describe('PostHog', () => {
 				const flags = await ph.getFeatureFlags({ id: userId, createdAt });
 
 				expect(flags).toEqual({
-					[CREDENTIAL_DESCRIPTIONS_FLAG]: false,
 					[AGENT_SANDBOX_FILES_FLAG]: false,
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
 					[CUSTOM_MCP_SERVERS_FLAG]: false,
+					[AGENTS_APPROVALS_FLAG]: false,
 					'101_agent_evals': true,
 				});
 			});
@@ -788,13 +783,13 @@ describe('PostHog', () => {
 				const flags = await ph.getFeatureFlags({ id: userId, createdAt });
 
 				expect(flags).toEqual({
-					[CREDENTIAL_DESCRIPTIONS_FLAG]: false,
 					[AGENT_SANDBOX_FILES_FLAG]: false,
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
 					[CUSTOM_MCP_SERVERS_FLAG]: false,
+					[AGENTS_APPROVALS_FLAG]: false,
 					'084_eval_collections': true,
 					'088_config_evaluations': 'variant',
 					'101_agent_evals': true,

@@ -1,5 +1,5 @@
 import { deriveLoops, type WorkflowGraph } from '../graph';
-import type { StepMessage, WorkQueue } from '../queue';
+import type { StepMessage, WorkQueuePublisher } from '../queue';
 import type { ExecutionRecord, ExecutionStore } from './execution-store';
 import type { SubExecutionOutcome, SubExecutionResult } from './execution.types';
 import type { StepRecord, StepStore } from './step-store';
@@ -7,7 +7,7 @@ import type { StepRecord, StepStore } from './step-store';
 export interface SubExecutionResumeDeps {
 	executionStore: ExecutionStore;
 	stepStore: StepStore;
-	stepQueue: WorkQueue<StepMessage>;
+	stepQueue: WorkQueuePublisher<StepMessage>;
 }
 
 /** Resume the parent step with the sub-execution outcome, and announce the step on the work queue. */
@@ -42,7 +42,8 @@ export async function resumeAwaitingParent(
 /**
  * The nodes whose outputs are a sub-execution's result, in graph order: the
  * nodes nothing follows. A loop's entry node counts when no edge leaves the
- * loop, since its edges into the loop body are the loop's own.
+ * loop, since its edges into the loop body are the loop's own. An attached node
+ * has no edges, but it is not part of the data flow, so it never counts.
  */
 export function terminalNodeIds(graph: WorkflowGraph): string[] {
 	const closedLoopEntries = new Set(
@@ -52,6 +53,7 @@ export function terminalNodeIds(graph: WorkflowGraph): string[] {
 	);
 	const sources = new Set(graph.edges.map((edge) => edge.from));
 	return graph.nodes
+		.filter((node) => node.type !== 'attached')
 		.filter((node) => closedLoopEntries.has(node.id) || !sources.has(node.id))
 		.map((node) => node.id);
 }

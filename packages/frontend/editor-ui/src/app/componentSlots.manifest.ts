@@ -74,4 +74,37 @@ export const registerComponentSlots = () => {
 			async () => await import('@/features/credentials/components/CredentialIcon.vue'),
 		),
 	);
+
+	componentRegistry.register(
+		'agent-modal-multi-step',
+		defineAsyncComponent(
+			async () => await import('@/features/agents/components/modals/AgentModalMultiStep.vue'),
+		),
+	);
+
+	componentRegistry.register(
+		'tools-connection-modal',
+		defineAsyncComponent(
+			async () => await import('@/features/shared/toolsConnection/ToolsConnectionModal.vue'),
+		),
+	);
+
+	componentRegistry.register(
+		'node-tool-settings',
+		defineAsyncComponent(
+			async () => await import('@/features/shared/toolConfig/NodeToolSettingsSlot.vue'),
+		),
+	);
+
+	componentRegistry.register(
+		'parameter-input-list',
+		defineAsyncComponent(
+			async () => await import('@/features/ndv/parameters/components/ParameterInputList.vue'),
+		),
+	);
+
+	componentRegistry.register(
+		'save-button',
+		defineAsyncComponent(async () => await import('@/app/components/SaveButton.vue')),
+	);
 };
