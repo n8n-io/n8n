@@ -10,7 +10,6 @@ import {
 	findDisplayControllers,
 	isConfirmedControllerValue,
 	keepConfirmedCredentialData,
-	resolveCredentialProperties,
 } from '../credential-display-controllers';
 import { postgresLikeCredentialType } from './postgres-like-credential-type';
 
@@ -218,131 +217,6 @@ describe('isConfirmedControllerValue', () => {
 	});
 });
 
-describe('resolveCredentialProperties', () => {
-	function typesFrom(
-		definitions: Record<string, { extends?: string[]; properties: INodeProperties[] }>,
-	) {
-		const credentialTypes = mock<CredentialTypes>();
-		credentialTypes.recognizes.mockImplementation((name) => name in definitions);
-		credentialTypes.getByName.mockImplementation((name) => ({
-			name,
-			displayName: name,
-			...definitions[name],
-		}));
-		return credentialTypes;
-	}
-
-	const field = (name: string, label: string): INodeProperties => ({
-		displayName: label,
-		name,
-		type: 'string',
-		default: '',
-	});
-
-	it('returns undefined for a type that this instance does not know', () => {
-		expect(resolveCredentialProperties(typesFrom({}), 'unknown')).toBeUndefined();
-	});
-
-	it('lets a field of the type replace a parent field of the same name', () => {
-		const properties = resolveCredentialProperties(
-			typesFrom({
-				parent: { properties: [field('shared', 'Parent'), field('onlyParent', 'Parent')] },
-				child: { extends: ['parent'], properties: [field('shared', 'Child')] },
-			}),
-			'child',
-		);
-
-		expect(properties?.map(({ name, displayName }) => `${name}:${displayName}`).sort()).toEqual([
-			'onlyParent:Parent',
-			'shared:Child',
-		]);
-	});
-
-	it('merges several parents in the order of `extends`, like the credential runtime', () => {
-		const properties = resolveCredentialProperties(
-			typesFrom({
-				grandparent: { properties: [field('shared', 'Grandparent')] },
-				first: { extends: ['grandparent'], properties: [] },
-				second: { properties: [field('shared', 'Second')] },
-				child: { extends: ['first', 'second'], properties: [] },
-			}),
-			'child',
-		);
-
-		expect(properties?.find(({ name }) => name === 'shared')?.displayName).toBe('Second');
-	});
-
-	it('keeps the own fields of a root type, even when they are marked doNotInherit', () => {
-		const properties = resolveCredentialProperties(
-			typesFrom({
-				root: {
-					properties: [
-						{ ...field('jweEnabled', 'Own'), doNotInherit: true },
-						field('plain', 'Own'),
-					],
-				},
-			}),
-			'root',
-		);
-
-		expect(properties?.map(({ name }) => name).sort()).toEqual(['jweEnabled', 'plain']);
-	});
-
-	it('skips a doNotInherit field of a parent, like the credential runtime', () => {
-		const properties = resolveCredentialProperties(
-			typesFrom({
-				parent: {
-					properties: [
-						{ ...field('jweEnabled', 'Parent'), doNotInherit: true },
-						field('plain', 'P'),
-					],
-				},
-				child: { extends: ['parent'], properties: [] },
-			}),
-			'child',
-		);
-
-		expect(properties?.map(({ name }) => name)).toEqual(['plain']);
-	});
-
-	it.each([
-		[
-			'throws',
-			() => {
-				throw new Error('load failed');
-			},
-		],
-		['returns nothing', () => undefined],
-	])('treats a type as unknown when loading it %s', (_label, load) => {
-		const credentialTypes = mock<CredentialTypes>();
-		credentialTypes.recognizes.mockReturnValue(true);
-		credentialTypes.getByName.mockImplementation(load as () => never);
-
-		expect(resolveCredentialProperties(credentialTypes, 'broken')).toBeUndefined();
-	});
-
-	it('skips a parent that this instance does not know', () => {
-		const properties = resolveCredentialProperties(
-			typesFrom({ child: { extends: ['missing'], properties: [field('own', 'Own')] } }),
-			'child',
-		);
-
-		expect(properties?.map(({ name }) => name)).toEqual(['own']);
-	});
-
-	it('terminates on a cycle in `extends`', () => {
-		const properties = resolveCredentialProperties(
-			typesFrom({
-				a: { extends: ['b'], properties: [field('a', 'A')] },
-				b: { extends: ['a'], properties: [field('b', 'B')] },
-			}),
-			'a',
-		);
-
-		expect(properties?.map(({ name }) => name).sort()).toEqual(['a', 'b']);
-	});
-});
-
 describe('keepConfirmedCredentialData', () => {
 	const EXPRESSION = '={{ $secrets.ca }}';
 
@@ -393,7 +267,7 @@ describe('dropUnconfirmedCredentialData', () => {
 	function knownPostgres() {
 		const credentialTypes = mock<CredentialTypes>();
 		credentialTypes.recognizes.mockReturnValue(true);
-		credentialTypes.getByName.mockReturnValue(postgresLikeCredentialType);
+		credentialTypes.getProperties.mockReturnValue(postgresLikeCredentialType.properties);
 		return credentialTypes;
 	}
 

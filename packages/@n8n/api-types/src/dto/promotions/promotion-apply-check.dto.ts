@@ -41,11 +41,12 @@ export const promotionVariableScopeSchema = z.discriminatedUnion('kind', [
 ]);
 
 /**
- * The package reader keeps an expression for each leaf. It also keeps a plain value of a field
- * that decides which other fields show, such as a toggle or an auth type.
+ * The package reader keeps an expression for each leaf. It also keeps a setting of the credential
+ * type, such as a toggle, a dropdown or a number, and the allowed domains list.
  */
 export type PromotionCredentialExpressionValue =
 	| string
+	| number
 	| boolean
 	| PromotionCredentialExpressionValue[]
 	| { [key: string]: PromotionCredentialExpressionValue };
@@ -59,6 +60,7 @@ export const promotionCredentialExpressionValueRef = {
 const promotionCredentialExpressionValueSchema: z.ZodType<PromotionCredentialExpressionValue> = z
 	.union([
 		z.string(),
+		z.number(),
 		z.boolean(),
 		z.array(z.lazy(() => promotionCredentialExpressionValueSchema)).openapi({
 			type: 'array',
@@ -71,8 +73,8 @@ const promotionCredentialExpressionValueSchema: z.ZodType<PromotionCredentialExp
 	])
 	.openapi(expressionValueComponentName, {
 		description:
-			'Values can be strings, booleans, arrays, or nested objects. A string leaf is an expression, ' +
-			'except the plain value of a field that decides which other fields show.',
+			'Values can be strings, numbers, booleans, arrays, or nested objects. A string leaf is an ' +
+			'expression, except a setting of the credential type or the allowed domains list.',
 	});
 
 export const promotionCredentialExpressionDataSchema = z
