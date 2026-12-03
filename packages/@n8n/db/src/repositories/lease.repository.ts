@@ -236,9 +236,8 @@ export class LeaseRepository {
 				.where('s.id = :sessionId', { sessionId: fence.leaseSessionId })
 				.andWhere(`s.expiresAt > ${dbClockNowLiteral(this.isPostgres)}`)
 				.getRawOne()) !== undefined;
-		await manager.query(
-			alive ? 'RELEASE SAVEPOINT lease_fence' : 'ROLLBACK TO SAVEPOINT lease_fence',
-		);
+		if (!alive) await manager.query('ROLLBACK TO SAVEPOINT lease_fence');
+		await manager.query('RELEASE SAVEPOINT lease_fence');
 		return alive;
 	}
 
