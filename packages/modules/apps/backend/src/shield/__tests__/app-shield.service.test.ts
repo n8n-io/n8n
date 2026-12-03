@@ -29,17 +29,17 @@ function finding(overrides: Partial<AppShieldFinding> = {}): AppShieldFinding {
 }
 
 function setup({
-	providers = ['osv'],
+	providers = ['scanner'],
 	enabled = true,
 	timeoutMs = 1000,
 }: { providers?: string[]; enabled?: boolean; timeoutMs?: number } = {}) {
 	const config = mock<AppShieldConfig>({ providers, blockSeverity: 'high', timeoutMs });
 	const registry = new AppShieldProviderRegistry(mock<AppShieldWebhookProvider>());
-	const osv = new FakeProvider('osv');
+	const scanner = new FakeProvider('scanner');
 	const webhook = new FakeProvider('webhook');
-	registry.register(osv);
+	registry.register(scanner);
 	registry.register(webhook);
-	osv.scan.mockResolvedValue([]);
+	scanner.scan.mockResolvedValue([]);
 	webhook.scan.mockResolvedValue([]);
 	const versions = mock<AppVersionService>();
 	versions.readSource.mockResolvedValue(
@@ -61,7 +61,7 @@ function setup({
 	const postHog = mock<PostHogClient>();
 	postHog.getFeatureFlagForInstance.mockResolvedValue(enabled);
 	const service = new AppShieldService(config, registry, versions, postHog, mock<Logger>());
-	return { service, osv, webhook, versions };
+	return { service, scanner, webhook, versions };
 }
 
 async function blockedReport(promise: Promise<unknown>) {
@@ -89,11 +89,11 @@ describe('AppShieldService', () => {
 	});
 
 	it('sends the source files and the locked dependencies to the provider', async () => {
-		const { service, osv } = setup();
+		const { service, scanner } = setup();
 
 		await service.assertVersionPasses(projectId, appId, versionId);
 
-		const [input] = osv.scan.mock.calls[0];
+		const [input] = scanner.scan.mock.calls[0];
 		expect([...input.files.keys()]).toEqual(['src/App.vue', 'package-lock.json']);
 		expect(input.dependencies).toEqual([
 			expect.objectContaining({ name: 'lodash', version: '4.17.20', direct: true }),
@@ -102,33 +102,33 @@ describe('AppShieldService', () => {
 	});
 
 	it('passes a version whose findings are below the threshold', async () => {
-		const { service, osv } = setup();
-		osv.scan.mockResolvedValue([finding({ severity: 'medium' })]);
+		const { service, scanner } = setup();
+		scanner.scan.mockResolvedValue([finding({ severity: 'medium' })]);
 
 		await expect(service.assertVersionPasses(projectId, appId, versionId)).resolves.toBeUndefined();
 		expect(await service.check(projectId, appId, versionId)).toMatchObject({
-			findings: [{ severity: 'medium', blocking: false, provider: 'osv' }],
+			findings: [{ severity: 'medium', blocking: false, provider: 'scanner' }],
 		});
 	});
 
 	it('blocks a version with a finding at or above the threshold', async () => {
-		const { service, osv } = setup({ providers: ['osv', 'webhook'] });
-		osv.scan.mockResolvedValue([finding({ severity: 'high' }), finding({ severity: 'low' })]);
+		const { service, scanner } = setup({ providers: ['scanner', 'webhook'] });
+		scanner.scan.mockResolvedValue([finding({ severity: 'high' }), finding({ severity: 'low' })]);
 
 		const report = await blockedReport(service.assertVersionPasses(projectId, appId, versionId));
 
 		expect(report).toEqual({
 			threshold: 'high',
 			findings: [
-				expect.objectContaining({ severity: 'high', blocking: true, provider: 'osv' }),
-				expect.objectContaining({ severity: 'low', blocking: false, provider: 'osv' }),
+				expect.objectContaining({ severity: 'high', blocking: true, provider: 'scanner' }),
+				expect.objectContaining({ severity: 'low', blocking: false, provider: 'scanner' }),
 			],
 			failures: [],
 		});
 	});
 
 	it('blocks and names the provider when a check fails', async () => {
-		const { service, webhook } = setup({ providers: ['osv', 'webhook'] });
+		const { service, webhook } = setup({ providers: ['scanner', 'webhook'] });
 		webhook.scan.mockRejectedValue(new Error('Request failed with status 502'));
 
 		const report = await blockedReport(service.assertVersionPasses(projectId, appId, versionId));
@@ -139,12 +139,12 @@ describe('AppShieldService', () => {
 	});
 
 	it('blocks when a check does not answer before the timeout', async () => {
-		const { service, osv } = setup({ timeoutMs: 20 });
-		osv.scan.mockReturnValue(new Promise(() => {}));
+		const { service, scanner } = setup({ timeoutMs: 20 });
+		scanner.scan.mockReturnValue(new Promise(() => {}));
 
 		const report = await blockedReport(service.assertVersionPasses(projectId, appId, versionId));
 
-		expect(report.failures).toEqual([{ provider: 'osv', reason: 'No response after 20 ms.' }]);
+		expect(report.failures).toEqual([{ provider: 'scanner', reason: 'No response after 20 ms.' }]);
 	});
 
 	it('blocks when a configured provider does not exist', async () => {
@@ -158,33 +158,35 @@ describe('AppShieldService', () => {
 	});
 
 	it('blocks when a provider returns a finding in an unknown format', async () => {
-		const { service, osv } = setup();
-		osv.scan.mockResolvedValue([{ severity: 'urgent', title: 'x' } as unknown as AppShieldFinding]);
+		const { service, scanner } = setup();
+		scanner.scan.mockResolvedValue([
+			{ severity: 'urgent', title: 'x' } as unknown as AppShieldFinding,
+		]);
 
 		const report = await blockedReport(service.assertVersionPasses(projectId, appId, versionId));
 
 		expect(report.failures).toEqual([
-			{ provider: 'osv', reason: expect.stringContaining('format') },
+			{ provider: 'scanner', reason: expect.stringContaining('format') },
 		]);
 	});
 
 	it('keeps a successful report, so the same version is checked once', async () => {
-		const { service, osv } = setup();
+		const { service, scanner } = setup();
 
 		await service.assertVersionPasses(projectId, appId, versionId);
 		await service.assertVersionPasses(projectId, appId, versionId);
 
-		expect(osv.scan).toHaveBeenCalledOnce();
+		expect(scanner.scan).toHaveBeenCalledOnce();
 	});
 
 	it('checks again after a failed check', async () => {
-		const { service, osv } = setup();
-		osv.scan.mockRejectedValueOnce(new Error('Network error'));
+		const { service, scanner } = setup();
+		scanner.scan.mockRejectedValueOnce(new Error('Network error'));
 
 		await expect(service.assertVersionPasses(projectId, appId, versionId)).rejects.toThrow(
 			AppShieldBlockedError,
 		);
 		await expect(service.assertVersionPasses(projectId, appId, versionId)).resolves.toBeUndefined();
-		expect(osv.scan).toHaveBeenCalledTimes(2);
+		expect(scanner.scan).toHaveBeenCalledTimes(2);
 	});
 });

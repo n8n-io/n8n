@@ -16,21 +16,21 @@ it('turns the checks off by default', () => {
 });
 
 it('reads a comma-separated provider list', () => {
-	vi.stubEnv('N8N_APPS_SHIELD_PROVIDERS', ' OSV, webhook ,,');
+	vi.stubEnv('N8N_APPS_SHIELD_PROVIDERS', ' Webhook , ,,');
 	vi.stubEnv('N8N_APPS_SHIELD_BLOCK_SEVERITY', 'medium');
 	vi.stubEnv('N8N_APPS_SHIELD_TIMEOUT_MS', '5000');
 
 	expect(Container.get(AppShieldConfig)).toMatchObject({
-		providers: ['osv', 'webhook'],
+		providers: ['webhook'],
 		blockSeverity: 'medium',
 		timeoutMs: 5000,
 	});
 });
 
 it('keeps an unknown provider name, so publishing blocks instead of skipping the check', () => {
-	vi.stubEnv('N8N_APPS_SHIELD_PROVIDERS', 'osv,unknown');
+	vi.stubEnv('N8N_APPS_SHIELD_PROVIDERS', 'webhook,unknown');
 
-	expect(Container.get(AppShieldConfig).providers).toEqual(['osv', 'unknown']);
+	expect(Container.get(AppShieldConfig).providers).toEqual(['webhook', 'unknown']);
 });
 
 it('reads the webhook settings', () => {

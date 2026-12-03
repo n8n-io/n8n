@@ -100,7 +100,7 @@ describe('AppPublishDialog', () => {
 						threshold: 'high',
 						findings: [
 							{
-								provider: 'osv',
+								provider: 'webhook',
 								blocking: true,
 								severity: 'high',
 								title: 'lodash 4.17.20 has a known advisory',

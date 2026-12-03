@@ -22,7 +22,6 @@ const SEVERITY_BADGE: Record<AppShieldSeverity, BadgeVariant> = {
 };
 
 const KNOWN_PROVIDERS: Record<string, BaseTextKey> = {
-	osv: 'apps.shield.provider.osv',
 	webhook: 'apps.shield.provider.webhook',
 };
 

@@ -6,7 +6,7 @@ import AppShieldFindings from './AppShieldFindings.vue';
 
 function finding(overrides: Partial<AppShieldReportedFinding> = {}): AppShieldReportedFinding {
 	return {
-		provider: 'osv',
+		provider: 'webhook',
 		blocking: true,
 		severity: 'high',
 		title: 'lodash 4.17.20 has a known advisory',
@@ -66,7 +66,7 @@ describe('AppShieldFindings', () => {
 							file: 'package-lock.json',
 							line: 42,
 							ruleId: 'GHSA-xxxx',
-							url: 'https://osv.dev/vulnerability/GHSA-xxxx',
+							url: 'https://scanner.example.com/advisories/GHSA-xxxx',
 						}),
 					],
 				}),
@@ -76,10 +76,10 @@ describe('AppShieldFindings', () => {
 		expect(screen.getByTestId('app-shield-finding-location')).toHaveTextContent(
 			'package-lock.json:42',
 		);
-		expect(screen.getByTestId('app-shield-finding')).toHaveTextContent('OSV.dev');
+		expect(screen.getByTestId('app-shield-finding')).toHaveTextContent('Your security scanner');
 		expect(screen.getByTestId('app-shield-finding-link')).toHaveTextContent('GHSA-xxxx');
 		expect(screen.getByTestId('app-shield-finding')).toHaveTextContent(
-			'package-lock.json:42 · OSV.dev · GHSA-xxxx',
+			'package-lock.json:42 · Your security scanner · GHSA-xxxx',
 		);
 	});
 

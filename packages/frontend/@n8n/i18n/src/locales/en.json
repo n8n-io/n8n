@@ -466,7 +466,6 @@
 	"apps.shield.section.blocking": "Blocking issues ({count})",
 	"apps.shield.section.other": "Other issues ({count})",
 	"apps.shield.finding.details": "Details",
-	"apps.shield.provider.osv": "OSV.dev",
 	"apps.shield.provider.webhook": "Your security scanner",
 	"apps.shield.severity.critical": "Critical",
 	"apps.shield.severity.high": "High",

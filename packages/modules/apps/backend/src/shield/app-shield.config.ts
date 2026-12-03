@@ -21,7 +21,7 @@ const maxBytes = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER)
 
 @Config
 export class AppShieldConfig {
-	/** Comma-separated list of security checks that run before an app version is published, for example `osv,webhook`. One of `osv` or `webhook` for each entry. When unset, n8n publishes apps without security checks. */
+	/** Comma-separated list of security checks that run before an app version is published. Set to `webhook` to send each app version to your own security tool. When unset, n8n publishes apps without security checks. */
 	@Env('N8N_APPS_SHIELD_PROVIDERS', providerList)
 	providers: string[] = [];
 
