@@ -25,6 +25,18 @@ function deepMerge(base: unknown, override: unknown): unknown {
 	return merged;
 }
 
+/**
+ * Deep-merge `overrides` onto an Agent config the way a run applies them,
+ * without validating: for showing the config a run used (the run itself
+ * validates with `applyAgentConfigOverrides`).
+ */
+export function mergeAgentConfigOverrides(
+	config: unknown,
+	overrides: AgentConfigOverrides,
+): unknown {
+	return deepMerge(config, overrides);
+}
+
 /** Paths (`a.b`, `tools[0].c`) of override keys the parsed config dropped: not
  *  Agent config fields. An override array replaces the config's, so its items
  *  line up with the parsed ones by index. */

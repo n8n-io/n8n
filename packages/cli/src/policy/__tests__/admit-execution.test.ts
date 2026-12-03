@@ -4,7 +4,7 @@ import { EntityNotFoundError } from '@n8n/typeorm';
 import type { WorkflowExecutionSource } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
-import { PolicyCheckFailedError } from '@/modules/policy-infrastructure/policy-check-failed.error';
+import { PolicyCheckFailedError } from '@/policy/policy-check-failed.error';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import type { OwnershipService } from '@/services/ownership.service';
 

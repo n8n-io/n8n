@@ -321,7 +321,7 @@ describe('LogStreamingEventRelay', () => {
 					tags: 1,
 				},
 				// Telemetry-only; must not appear in the audit payload below.
-				credentialExportPolicy: 'expression-values-only',
+				credentialExportPolicy: 'expressions-and-settings',
 				includeArchived: false,
 			};
 
@@ -5367,7 +5367,7 @@ describe('LogStreamingEventRelay', () => {
 							variables: 0,
 							tags: 0,
 						},
-						credentialExportPolicy: 'expression-values-only',
+						credentialExportPolicy: 'expressions-and-settings',
 						includeArchived: false,
 					},
 				},
