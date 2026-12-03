@@ -7,9 +7,9 @@ import type { RestrictedTypeKind, TypeAccessSetBy } from '../type-availability-p
 
 /** The rows and the change flow of one kind, as a tab of a policy page uses them. */
 type KindAccess = {
+	// A dialog reads a few types, so it does not build the rows of the whole kind.
 	rowOf: (name: string) => (TypeAccessRow & { setBy?: TypeAccessSetBy }) | undefined;
 	changeAccess: (name: string, access: PolicyAction, label: string) => Promise<void>;
-	/** `false` when the access is older than the policy. */
 	isCurrent: () => boolean;
 	/** `true` while a pick of the type waits for the access of its version. */
 	isPicked: (name: string) => boolean;
