@@ -8,7 +8,19 @@ import {
 	type ExecutionLimitPolicyScope,
 } from './execution-limit-policy-scope-assignment.entity';
 import { ExecutionLimitPolicy } from './execution-limit-policy.entity';
-import type { Policy, PolicyContent, ProjectPolicy } from './execution-limits.types';
+import type { ExecutionLimits } from './execution-limits.types';
+
+/** A stored policy. A `null` name holds the project-specific limits of one project. */
+export type PolicyRow = ExecutionLimits & { id: string; name: string | null };
+
+export type PolicyRowValues = Omit<PolicyRow, 'id'>;
+
+/** One assignment of a policy to a project, with the values of the policy. */
+export type PolicyAssignmentRow = ExecutionLimits & {
+	projectId: string;
+	policyId: string;
+	name: string | null;
+};
 
 class PolicyTable extends BaseRepository<ExecutionLimitPolicy> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -16,7 +28,7 @@ class PolicyTable extends BaseRepository<ExecutionLimitPolicy> {
 	}
 }
 
-function toPolicy({ id, name, periodUnit, maxExecutions }: ExecutionLimitPolicy): Policy {
+function toPolicyRow({ id, name, periodUnit, maxExecutions }: ExecutionLimitPolicy): PolicyRow {
 	return { id, name, periodUnit, maxExecutions };
 }
 
@@ -29,37 +41,37 @@ export class ExecutionLimitPolicyRepository {
 		this.table = new PolicyTable(dataSource, transactionRunner);
 	}
 
-	/** Each policy of each project, or of the given projects. One row for each assignment. */
-	async findProjectPolicies(
-		ctx: OperationContext,
-		projectIds?: string[],
-	): Promise<ProjectPolicy[]> {
-		if (!projectIds) return await this.queryProjectPolicies(ctx);
+	async findAllAssignments(ctx: OperationContext): Promise<PolicyAssignmentRow[]> {
+		return await this.queryAssignments(ctx);
+	}
 
-		const rows: ProjectPolicy[] = [];
+	/** One row for each assignment of the given projects. */
+	async findAssignmentsOfProjects(
+		projectIds: string[],
+		ctx: OperationContext,
+	): Promise<PolicyAssignmentRow[]> {
+		const rows: PolicyAssignmentRow[] = [];
 		for (const batch of chunkIds(projectIds)) {
-			rows.push(...(await this.queryProjectPolicies(ctx, batch)));
+			rows.push(...(await this.queryAssignments(ctx, batch)));
 		}
 		return rows;
 	}
 
-	async findPolicy(id: string, ctx: OperationContext): Promise<Policy | null> {
+	async findPolicy(id: string, ctx: OperationContext): Promise<PolicyRow | null> {
 		const row = await this.table.managerFor(ctx).findOneBy(ExecutionLimitPolicy, { id });
 
-		return row ? toPolicy(row) : null;
+		return row ? toPolicyRow(row) : null;
 	}
 
-	async findPolicyByName(name: string, ctx: OperationContext): Promise<Policy | null> {
-		const row = await this.table.managerFor(ctx).findOneBy(ExecutionLimitPolicy, { name });
-
-		return row ? toPolicy(row) : null;
+	async isPolicyNameUsed(name: string, ctx: OperationContext): Promise<boolean> {
+		return await this.table.managerFor(ctx).existsBy(ExecutionLimitPolicy, { name });
 	}
 
-	async insertPolicy(policy: Policy, ctx: OperationContext): Promise<void> {
+	async insertPolicy(policy: PolicyRow, ctx: OperationContext): Promise<void> {
 		await this.table.managerFor(ctx).insert(ExecutionLimitPolicy, { ...policy });
 	}
 
-	async updatePolicy(id: string, values: PolicyContent, ctx: OperationContext): Promise<void> {
+	async updatePolicy(id: string, values: PolicyRowValues, ctx: OperationContext): Promise<void> {
 		await this.table.managerFor(ctx).update(ExecutionLimitPolicy, { id }, { ...values });
 	}
 
@@ -73,12 +85,12 @@ export class ExecutionLimitPolicyRepository {
 	}
 
 	/** Gives each project this policy only. */
-	async replacePoliciesOfProjects(
+	async replaceAssignmentsOfProjects(
 		policyId: string,
 		projectIds: string[],
 		ctx: OperationContext,
 	): Promise<void> {
-		await this.deletePoliciesOfProjects(projectIds, ctx);
+		await this.deleteAssignmentsOfProjects(projectIds, ctx);
 
 		const manager = this.table.managerFor(ctx);
 		for (const batch of chunkIds(projectIds)) {
@@ -89,7 +101,7 @@ export class ExecutionLimitPolicyRepository {
 		}
 	}
 
-	async deletePoliciesOfProjects(projectIds: string[], ctx: OperationContext): Promise<void> {
+	async deleteAssignmentsOfProjects(projectIds: string[], ctx: OperationContext): Promise<void> {
 		const manager = this.table.managerFor(ctx);
 
 		for (const batch of chunkIds(projectIds)) {
@@ -97,7 +109,7 @@ export class ExecutionLimitPolicyRepository {
 		}
 	}
 
-	async deletePolicyFromProjects(
+	async deleteAssignmentsOfPolicy(
 		policyId: string,
 		projectIds: string[],
 		ctx: OperationContext,
@@ -110,25 +122,28 @@ export class ExecutionLimitPolicyRepository {
 	}
 
 	/** Gives the scope this policy only. */
-	async replaceScopePolicy(
+	async replaceScopeAssignment(
 		policyId: string,
 		scope: ExecutionLimitPolicyScope,
 		ctx: OperationContext,
 	): Promise<void> {
-		await this.deleteScopePolicy(scope, ctx);
+		await this.deleteScopeAssignment(scope, ctx);
 		await this.table
 			.managerFor(ctx)
 			.insert(ExecutionLimitPolicyScopeAssignment, { policyId, scope });
 	}
 
-	async deleteScopePolicy(scope: ExecutionLimitPolicyScope, ctx: OperationContext): Promise<void> {
+	async deleteScopeAssignment(
+		scope: ExecutionLimitPolicyScope,
+		ctx: OperationContext,
+	): Promise<void> {
 		await this.table.managerFor(ctx).delete(ExecutionLimitPolicyScopeAssignment, { scope });
 	}
 
-	private async queryProjectPolicies(
+	private async queryAssignments(
 		ctx: OperationContext,
 		projectIds?: string[],
-	): Promise<ProjectPolicy[]> {
+	): Promise<PolicyAssignmentRow[]> {
 		const query = this.table
 			.managerFor(ctx)
 			.createQueryBuilder(ExecutionLimitPolicyAssignment, 'assignment')
@@ -142,6 +157,6 @@ export class ExecutionLimitPolicyRepository {
 			.addOrderBy('policy.id', 'ASC');
 		if (projectIds) query.where('assignment.projectId IN (:...projectIds)', { projectIds });
 
-		return await query.getRawMany<ProjectPolicy>();
+		return await query.getRawMany<PolicyAssignmentRow>();
 	}
 }

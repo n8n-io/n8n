@@ -41,7 +41,7 @@ succeeds or the period ends, so it can be older.
 A policy is stored in `execution_limit_policy` and has a period and a maximum. A named policy
 is assigned to projects in `execution_limit_policy_assignment`, and to a scope such as
 `newProjects` in `execution_limit_policy_scope_assignment`. A policy with no name holds the
-own limits of the one project that it is assigned to. The limit of a project still comes
+project-specific limits of the one project that it is assigned to. The limit of a project still comes
 from `project_execution_limit`: the limit check does not read the policies.
 
 Write policies and assignments through `ExecutionLimitsService` only. Each write locks the
@@ -49,9 +49,11 @@ settings row. Policy writes add no audit row and emit no event, on purpose: a fo
 change adds their audit. Each policy write still reloads the limits in memory.
 
 - A project and a scope have one policy. An assignment replaces the policy that is there.
-- Unassigning a named policy from a project leaves a different policy or own limits in place.
-- Own limits and a named policy replace each other. When a project loses its own limits,
-  the service deletes that policy, so no policy with no name stays without its project.
+- Unassigning a named policy from a project leaves a different policy or project-specific
+  limits in place.
+- Project-specific limits and a named policy replace each other. When a project loses its
+  project-specific limits, the service deletes that policy, so no policy with no name stays
+  without its project.
 - Only a team project can get a policy. A personal project is rejected.
 - A `null` maximum is no limit. A new or changed limit cannot be above the instance limit
   when its period fits in the instance period: the same period, or a day. A week does not

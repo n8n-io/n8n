@@ -8,7 +8,7 @@ import {
 	isDefaultProjectLimitAboveInstanceLimit,
 	isSamePolicy,
 } from '../execution-limit-rules';
-import type { ProjectPolicy } from '../execution-limits.types';
+import type { PolicyAssignmentRow } from '../execution-limit-policy.repository';
 
 describe('findDuplicateProjectIds', () => {
 	it('returns each project that occurs more than one time, one time', () => {
@@ -152,7 +152,7 @@ describe('isSamePolicy', () => {
 });
 
 describe('findRemovedAssignments', () => {
-	const row = (projectId: string, policyId: string, maxExecutions = 1): ProjectPolicy => ({
+	const row = (projectId: string, policyId: string, maxExecutions = 1): PolicyAssignmentRow => ({
 		projectId,
 		policyId,
 		name: policyId,
