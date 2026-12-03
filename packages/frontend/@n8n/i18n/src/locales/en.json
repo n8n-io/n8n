@@ -2823,7 +2823,7 @@
 	"mcpServers.picker.reason.caller_policy": "Its settings do not allow calls from other workflows",
 	"mcpServers.picker.reason.already_added": "Already added",
 	"mcpServers.skills.title": "Skills",
-	"mcpServers.skills.hint": "AI clients read skills as resources. Skills reach clients that support MCP skills, such as Claude and VS Code.",
+	"mcpServers.skills.hint": "AI clients read skills as resources.",
 	"mcpServers.skills.empty": "This server has no skills.",
 	"mcpServers.skills.add": "Add skill",
 	"mcpServers.skills.addError": "Could not add the skill",

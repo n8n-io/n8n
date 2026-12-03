@@ -362,9 +362,7 @@ describe('McpServerContentsTab', () => {
 			const skillsPanel = await findByTestId('mcp-server-skills-panel');
 			expect(skillsPanel).toHaveTextContent('Skills');
 			expect(skillsPanel).toHaveTextContent('AI clients read skills as resources.');
-			expect(skillsPanel).toHaveTextContent(
-				'Skills reach clients that support MCP skills, such as Claude and VS Code.',
-			);
+			expect(skillsPanel).not.toHaveTextContent('Skills reach clients');
 		});
 	});
 
