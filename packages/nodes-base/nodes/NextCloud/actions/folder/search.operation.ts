@@ -55,7 +55,7 @@ const properties: INodeProperties[] = [
 				default: '',
 				placeholder: 'e.g. application/pdf',
 				description:
-					'Return only files of this type. End with "/*" to match a group, like "image/*".',
+					'Return only files of this type. Give only the group, like "image" or "image/*", to match all its types.',
 			},
 			{
 				displayName: 'Modified After',
@@ -165,7 +165,9 @@ function whereClause(
 	filter: Filter,
 	i: number,
 ) {
-	const mimeType = String(filter.mimeType ?? '').trim();
+	const mimeType = String(filter.mimeType ?? '')
+		.split(';')[0]
+		.trim();
 	const invalid = (
 		[
 			['Search Query', query],
@@ -188,8 +190,13 @@ function whereClause(
 	if (filter.whatToSearch === 'files') conditions.push('<d:not><d:is-collection/></d:not>');
 
 	// Nextcloud takes a MIME pattern only as "type/%"
-	if (mimeType.endsWith('/*')) {
-		conditions.push(compare('like', 'd:getcontenttype', `${mimeType.slice(0, -1)}%`));
+	const mimeGroup = mimeType.endsWith('/*')
+		? mimeType.slice(0, -2)
+		: mimeType.includes('/')
+			? ''
+			: mimeType;
+	if (mimeGroup) {
+		conditions.push(compare('like', 'd:getcontenttype', `${mimeGroup}/%`));
 	} else if (mimeType) {
 		conditions.push(compare('eq', 'd:getcontenttype', mimeType));
 	}

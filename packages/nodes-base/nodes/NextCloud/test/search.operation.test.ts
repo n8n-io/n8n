@@ -141,6 +141,18 @@ describe('NextCloud Node: folder search', () => {
 			'<d:where><d:like><d:prop><d:displayname/></d:prop><d:literal>%invoice%</d:literal></d:like></d:where>',
 		);
 		expect(searchBody()).toContain('<d:nresults>51</d:nresults>');
+		const select = /<d:select>([\s\S]*?)<\/d:select>/.exec(searchBody())?.[1] ?? '';
+		expect(
+			[
+				'oc:fileid',
+				'd:getetag',
+				'd:getlastmodified',
+				'd:getcontentlength',
+				'd:getcontenttype',
+				'd:resourcetype',
+				'nc:upload_time',
+			].filter((prop) => !select.includes(`<${prop}/>`)),
+		).toEqual([]);
 		expect(output).toEqual([
 			[
 				{
@@ -201,6 +213,21 @@ describe('NextCloud Node: folder search', () => {
 			'filters on a MIME type group',
 			{ filter: { mimeType: 'image/*' } },
 			'<d:like><d:prop><d:getcontenttype/></d:prop><d:literal>image/%</d:literal></d:like>',
+		],
+		[
+			'reads a MIME type with no "/" as a group',
+			{ filter: { mimeType: 'image' } },
+			'<d:like><d:prop><d:getcontenttype/></d:prop><d:literal>image/%</d:literal></d:like>',
+		],
+		[
+			'drops the parameters of a MIME type',
+			{ filter: { mimeType: 'application/pdf; charset=binary' } },
+			'<d:eq><d:prop><d:getcontenttype/></d:prop><d:literal>application/pdf</d:literal></d:eq>',
+		],
+		[
+			'sends "/*" as an exact type',
+			{ filter: { mimeType: '/*' } },
+			'<d:eq><d:prop><d:getcontenttype/></d:prop><d:literal>/*</d:literal></d:eq>',
 		],
 		[
 			'sends Modified After as unix seconds in the workflow time zone',
@@ -288,6 +315,7 @@ describe('NextCloud Node: folder search', () => {
 			run(buildExecuteFunctions({ query: 'a', path: '/Finance/x.pdf' }, request)),
 		).rejects.toThrow('"/Finance/x.pdf" is a file, not a folder');
 		expect(request.mock.calls.map(([, options]) => options.method)).toEqual(['PROPFIND']);
+		expect(String(request.mock.calls[0][1].body)).toContain('<d:resourcetype/>');
 	});
 
 	it('fails with a clear message for a date that is not valid', async () => {
@@ -319,7 +347,7 @@ describe('NextCloud Node: folder search', () => {
 	it.each<[string, IDataObject, string]>([
 		['Search Query', { query: 2024 }, '<d:literal>%2024%</d:literal>'],
 		['Folder', { query: 'a', path: 2024 }, '<d:href>/files/alice/2024</d:href>'],
-		['MIME Type', { query: 'a', filter: { mimeType: 2024 } }, '<d:literal>2024</d:literal>'],
+		['MIME Type', { query: 'a', filter: { mimeType: 2024 } }, '<d:literal>2024/%</d:literal>'],
 	])('reads a number from an expression in "%s" as text', async (_, parameters, expected) => {
 		const { request, searchBody } = fakeNextcloud();
 
@@ -442,10 +470,10 @@ describe('NextCloud Node: folder search', () => {
 			buildExecuteFunctions({ query: 'f', path: '/', returnAll: true }, request, addExecutionHints),
 		);
 
-		expect(searchBody()).toContain(`<d:nresults>${RETURN_ALL_LIMIT + 1}</d:nresults>`);
+		expect(searchBody()).toContain('<d:nresults>10001</d:nresults>');
 		expect(output[0]).toHaveLength(RETURN_ALL_LIMIT);
 		expect(addExecutionHints).toHaveBeenCalledWith({
-			message: `The search stopped at ${RETURN_ALL_LIMIT} results. Narrow the search to get the rest.`,
+			message: 'The search stopped at 10000 results. Narrow the search to get the rest.',
 			location: 'outputPane',
 		});
 	});

@@ -147,6 +147,7 @@ describe('NextCloud Node: file createFromText', () => {
 			headers: { Depth: '0' },
 			body: expect.stringContaining('<oc:fileid/>'),
 		});
+		expect(String(request.mock.calls[1][1].body)).toContain('<d:resourcetype/>');
 		expect(result).toEqual([
 			[
 				{
