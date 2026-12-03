@@ -34,7 +34,12 @@ import type {
 	ITaskDataConnections,
 	WorkflowExecuteMode,
 } from 'n8n-workflow';
-import { createRunExecutionData, Workflow, WorkflowExecuteModeList } from 'n8n-workflow';
+import {
+	createRunExecutionData,
+	isNodeConnectionType,
+	Workflow,
+	WorkflowExecuteModeList,
+} from 'n8n-workflow';
 import { UnexpectedError } from '@n8n/errors';
 
 import { linkInputItems } from './item-links';
@@ -114,6 +119,24 @@ function toV1Connections(graph: WorkflowGraph): IConnections {
 			type: MAIN_CONNECTION_TYPE,
 			index: edge.inputIndex ?? 0,
 		});
+	}
+
+	// A root node reads its sub-nodes through v1 connections of the attachment's kind.
+	for (const attachment of graph.attachments ?? []) {
+		const fromName = namesById.get(attachment.from);
+		const toName = namesById.get(attachment.to);
+		if (fromName === undefined || toName === undefined) continue;
+
+		const { kind } = attachment;
+		if (!isNodeConnectionType(kind)) {
+			throw new UnexpectedError('The graph has an attachment of an unknown kind', {
+				extra: { kind, from: fromName, to: toName },
+			});
+		}
+
+		const outputs = ((connections[fromName] ??= {})[kind] ??= []);
+		if (outputs.length === 0) outputs.push([]);
+		outputs[0]!.push({ node: toName, type: kind, index: attachment.inputIndex });
 	}
 
 	return connections;

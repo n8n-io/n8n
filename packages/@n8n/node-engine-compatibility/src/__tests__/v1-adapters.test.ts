@@ -278,6 +278,219 @@ describe('toV1Execution', () => {
 		expect(execution.nodes.map((node) => node.name)).toEqual(['OK']);
 	});
 
+	// Dashed arrows are attachments, labelled with their kind.
+	describe('attachments', () => {
+		const config = (nodeType: string) => ({
+			nodeType,
+			typeVersion: 1,
+			parameters: {},
+			continueOnFail: false,
+		});
+		const trigger = { id: 't', name: 'Trigger', type: 'trigger' as const };
+		const root = (id: string, name: string) => ({
+			id,
+			name,
+			type: 'v1-node' as const,
+			config: config('@n8n/n8n-nodes-langchain.agent'),
+		});
+		const attached = (id: string, name: string, nodeType = 'test.subNode') => ({
+			id,
+			name,
+			type: 'attached' as const,
+			config: config(nodeType),
+		});
+		const fromTrigger = { from: 't', to: 'agent', outputIndex: 0, inputIndex: 0 };
+
+		it('turns each attachment of a root node into a v1 connection of its kind', () => {
+			//                     ┌────────┐
+			// Trigger ───────────►│AI Agent│
+			//                     └▲─▲─▲─▲─┘
+			//  Chat Model ┄┄┄┄┄┄┄┄┄┘ ┆ ┆ ┆ ai_languageModel
+			//  Memory ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┘ ┆ ┆ ai_memory
+			//  Calculator ┄┄┄┄┄┄┄┄┄┄┄┄┄┘ ┆ ai_tool
+			//  Parser ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┘ ai_outputParser
+			const withSubNodes: WorkflowGraph = {
+				nodes: [
+					trigger,
+					root('agent', 'AI Agent'),
+					attached('model', 'Chat Model'),
+					attached('memory', 'Memory'),
+					attached('calculator', 'Calculator'),
+					attached('parser', 'Parser'),
+				],
+				edges: [fromTrigger],
+				attachments: [
+					{ from: 'model', to: 'agent', kind: 'ai_languageModel', inputIndex: 0 },
+					{ from: 'memory', to: 'agent', kind: 'ai_memory', inputIndex: 0 },
+					{ from: 'calculator', to: 'agent', kind: 'ai_tool', inputIndex: 0 },
+					{ from: 'parser', to: 'agent', kind: 'ai_outputParser', inputIndex: 0 },
+				],
+			};
+
+			const execution = toV1Execution(withSubNodes, {}, 'agent', 0);
+
+			expect(execution.connections).toEqual({
+				Trigger: { main: [[{ node: 'AI Agent', type: 'main', index: 0 }]] },
+				'Chat Model': {
+					ai_languageModel: [[{ node: 'AI Agent', type: 'ai_languageModel', index: 0 }]],
+				},
+				Memory: { ai_memory: [[{ node: 'AI Agent', type: 'ai_memory', index: 0 }]] },
+				Calculator: { ai_tool: [[{ node: 'AI Agent', type: 'ai_tool', index: 0 }]] },
+				Parser: {
+					ai_outputParser: [[{ node: 'AI Agent', type: 'ai_outputParser', index: 0 }]],
+				},
+			});
+			expect(execution.nodes.map((node) => node.name)).toEqual([
+				'Trigger',
+				'AI Agent',
+				'Chat Model',
+				'Memory',
+				'Calculator',
+				'Parser',
+			]);
+		});
+
+		it('keeps the input index of an attachment', () => {
+			// Chat Model ┄┄ ai_languageModel, input 0 ┄┄► AI Agent
+			// Fallback ┄┄┄┄ ai_languageModel, input 1 ┄┄► AI Agent
+			const withFallback: WorkflowGraph = {
+				nodes: [
+					trigger,
+					root('agent', 'AI Agent'),
+					attached('model', 'Chat Model'),
+					attached('fallback', 'Fallback'),
+				],
+				edges: [fromTrigger],
+				attachments: [
+					{ from: 'model', to: 'agent', kind: 'ai_languageModel', inputIndex: 0 },
+					{ from: 'fallback', to: 'agent', kind: 'ai_languageModel', inputIndex: 1 },
+				],
+			};
+
+			const { connections } = toV1Execution(withFallback, {}, 'agent', 0);
+
+			expect(connections.Fallback).toEqual({
+				ai_languageModel: [[{ node: 'AI Agent', type: 'ai_languageModel', index: 1 }]],
+			});
+		});
+
+		it('turns the attachments of a nested agent into connections to it, and a shared model into one output to both agents', () => {
+			//                     ┌────────┐
+			// Trigger ───────────►│AI Agent│
+			//                     └▲─▲─────┘
+			//  Chat Model ┄┄┄┄┄┄┄┄┄┘ ┆ ai_languageModel
+			//  Researcher ┄┄┄┄┄┄┄┄┄┄┄┘ ai_tool (a nested agent)
+			//    ▲ ▲
+			//    ┆ └┄┄ Chat Model    ai_languageModel (the same model)
+			//    └┄┄┄┄ Search        ai_tool
+			const nested: WorkflowGraph = {
+				nodes: [
+					trigger,
+					root('agent', 'AI Agent'),
+					attached('model', 'Chat Model'),
+					attached('researcher', 'Researcher', '@n8n/n8n-nodes-langchain.agentTool'),
+					attached('search', 'Search'),
+				],
+				edges: [fromTrigger],
+				attachments: [
+					{ from: 'model', to: 'agent', kind: 'ai_languageModel', inputIndex: 0 },
+					{ from: 'model', to: 'researcher', kind: 'ai_languageModel', inputIndex: 0 },
+					{ from: 'researcher', to: 'agent', kind: 'ai_tool', inputIndex: 0 },
+					{ from: 'search', to: 'researcher', kind: 'ai_tool', inputIndex: 0 },
+				],
+			};
+
+			const { connections } = toV1Execution(nested, {}, 'agent', 0);
+
+			expect(connections['Chat Model']).toEqual({
+				ai_languageModel: [
+					[
+						{ node: 'AI Agent', type: 'ai_languageModel', index: 0 },
+						{ node: 'Researcher', type: 'ai_languageModel', index: 0 },
+					],
+				],
+			});
+			expect(connections.Researcher).toEqual({
+				ai_tool: [[{ node: 'AI Agent', type: 'ai_tool', index: 0 }]],
+			});
+			expect(connections.Search).toEqual({
+				ai_tool: [[{ node: 'Researcher', type: 'ai_tool', index: 0 }]],
+			});
+		});
+
+		it('connects a tool to the approval node in front of it', () => {
+			// Search ┄┄ ai_tool ┄┄► Approval ┄┄ ai_tool ┄┄► AI Agent
+			const behindApproval: WorkflowGraph = {
+				nodes: [
+					trigger,
+					root('agent', 'AI Agent'),
+					attached('approval', 'Approval', 'n8n-nodes-base.slackHitlTool'),
+					attached('search', 'Search'),
+				],
+				edges: [fromTrigger],
+				attachments: [
+					{ from: 'search', to: 'approval', kind: 'ai_tool', inputIndex: 0 },
+					{ from: 'approval', to: 'agent', kind: 'ai_tool', inputIndex: 0 },
+				],
+			};
+
+			const { connections } = toV1Execution(behindApproval, {}, 'agent', 0);
+
+			expect(connections.Search).toEqual({
+				ai_tool: [[{ node: 'Approval', type: 'ai_tool', index: 0 }]],
+			});
+			expect(connections.Approval).toEqual({
+				ai_tool: [[{ node: 'AI Agent', type: 'ai_tool', index: 0 }]],
+			});
+		});
+
+		it('keeps the credential references of a sub-node that the converter attached', () => {
+			const credentials = { openAiApi: { id: 'cred-1', name: 'OpenAI account' } };
+			const converted = converter.convert(
+				v1Workflow(
+					[
+						{ id: 't', name: 'Trigger', type: 'n8n-nodes-base.manualTrigger' },
+						{ id: 'agent', name: 'AI Agent', type: '@n8n/n8n-nodes-langchain.agent' },
+						{
+							id: 'model',
+							name: 'Chat Model',
+							type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+							credentials,
+						},
+					],
+					{
+						Trigger: { main: [[{ node: 'AI Agent', type: 'main', index: 0 }]] },
+						'Chat Model': {
+							ai_languageModel: [[{ node: 'AI Agent', type: 'ai_languageModel', index: 0 }]],
+						},
+					},
+				),
+			);
+
+			const execution = toV1Execution(converted, {}, 'agent', 0);
+
+			expect(execution.nodes.find((node) => node.name === 'Chat Model')).toMatchObject({
+				type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+				credentials,
+			});
+			expect(execution.connections['Chat Model']).toEqual({
+				ai_languageModel: [[{ node: 'AI Agent', type: 'ai_languageModel', index: 0 }]],
+			});
+		});
+
+		it('throws on an attachment of a kind that v1 does not know', () => {
+			const unknownKind: WorkflowGraph = {
+				nodes: [trigger, root('agent', 'AI Agent'), attached('model', 'Chat Model')],
+				edges: [fromTrigger],
+				attachments: [{ from: 'model', to: 'agent', kind: 'ai_unknown', inputIndex: 0 }],
+			};
+
+			expect(() => toV1Execution(unknownKind, {}, 'agent', 0)).toThrow(
+				'The graph has an attachment of an unknown kind',
+			);
+		});
+	});
+
 	describe('run data across loop iterations', () => {
 		// Body and Loop are members; Trigger, A and B are not
 		const outputs = {
