@@ -44,6 +44,28 @@ describe('ScopeGroupSelector', () => {
 		expect(queryByTestId('scope-option-mcpServer-manage')).not.toBeInTheDocument();
 	});
 
+	it('treats "Manage all settings" as checked without mcpServer:manage and omits it on toggle when MCP servers are hidden', async () => {
+		useSettingsStore().settings.activeModules = ['apps'];
+		customMcpServersEnabled.mockReturnValue(false);
+		const visibleSettingsScopes = INSTANCE_SCOPE_GROUPS.settings.Manage.filter(
+			(scope) => scope !== 'mcpServer:manage',
+		);
+
+		const { getByTestId, emitted, rerender } = renderComponent(ScopeGroupSelector, {
+			props: { modelValue: visibleSettingsScopes },
+		});
+
+		expect(getByTestId('scope-option-settings-manage').getAttribute('aria-checked')).toBe('true');
+
+		await rerender({ modelValue: [] });
+		await userEvent.click(getByTestId('scope-option-settings-manage'));
+
+		await waitFor(() => expect(emitted()['update:modelValue']).toBeTruthy());
+		const [scopes] = emitted()['update:modelValue'][0] as [string[]];
+		expect(scopes).not.toContain('mcpServer:manage');
+		expect(scopes).toEqual(expect.arrayContaining(visibleSettingsScopes));
+	});
+
 	it('shows MCP server options when the module is active and the flag is on', () => {
 		const { getByTestId } = renderComponent(ScopeGroupSelector, { props: { modelValue: [] } });
 

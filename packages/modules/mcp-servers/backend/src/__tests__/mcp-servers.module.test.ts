@@ -1,9 +1,10 @@
+import { LicenseState } from '@n8n/backend-common';
+import { ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 import { ModuleMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
 
-import { ProtectedResourceRegistry } from '@n8n/backend-services/auth';
-
+import { McpServersSettingsController } from '../controllers/mcp-servers-settings.controller';
 import { McpServersModule } from '../mcp-servers.module';
 import { McpServerAdapters } from '../ports/mcp-server-adapters';
 import { NodeToolPort } from '../ports/node-tool.port';
@@ -18,7 +19,6 @@ import { mockMcpServerPorts } from './test-utils/ports';
 // The REST routes have their integration tests in the CLI. Their imports only slow this test.
 vi.mock('../controllers/mcp-servers.controller', () => ({}));
 vi.mock('../controllers/mcp-servers-list.controller', () => ({}));
-vi.mock('../controllers/mcp-servers-settings.controller', () => ({}));
 vi.mock('../controllers/mcp-server-tools.controller', () => ({}));
 vi.mock('../controllers/mcp-server-share.controller', () => ({}));
 vi.mock('../controllers/mcp-server-runtime.controller', () => ({}));
@@ -29,13 +29,20 @@ describe('McpServersModule', () => {
 		expect(Container.get(ModuleMetadata).get('mcp-servers')?.class).toBe(McpServersModule);
 	});
 
-	it('takes the adapters from the CLI and initializes settings at init', async () => {
+	it('takes the adapters from the CLI, initializes settings, and refreshes on license cert change', async () => {
 		const ports = mockMcpServerPorts();
 		Container.set(McpServerAdapters, { resolve: () => ports });
 		Container.set(McpServerProtectedResource, mock<McpServerProtectedResource>());
 		const settingsService = mock<McpServersSettingsService>();
 		settingsService.isEnabled.mockReturnValue(true);
 		Container.set(McpServersSettingsService, settingsService);
+		const settingsController = mock<McpServersSettingsController>();
+		settingsController.refreshModuleSettings.mockResolvedValue(undefined);
+		Container.set(McpServersSettingsController, settingsController);
+		const unsubscribe = vi.fn();
+		const licenseState = mock<LicenseState>();
+		licenseState.onCertRefresh.mockReturnValue(unsubscribe);
+		Container.set(LicenseState, licenseState);
 		const registry = mock<ProtectedResourceRegistry>();
 		Container.set(ProtectedResourceRegistry, registry);
 
@@ -52,5 +59,12 @@ describe('McpServersModule', () => {
 			Container.get(McpServerProtectedResource),
 		);
 		expect(await module.settings()).toEqual({ enabled: true });
+
+		const [onCertRefresh] = licenseState.onCertRefresh.mock.calls[0];
+		onCertRefresh('cert');
+		expect(settingsController.refreshModuleSettings).toHaveBeenCalledTimes(1);
+
+		await module.shutdown();
+		expect(unsubscribe).toHaveBeenCalledTimes(1);
 	});
 });

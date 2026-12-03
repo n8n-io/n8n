@@ -1,5 +1,5 @@
 import type { ModuleInterface } from '@n8n/decorators';
-import { BackendModule } from '@n8n/decorators';
+import { BackendModule, OnShutdown } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 
 /**
@@ -9,6 +9,8 @@ import { Container } from '@n8n/di';
  */
 @BackendModule({ name: 'mcp-servers', instanceTypes: ['main'] })
 export class McpServersModule implements ModuleInterface {
+	private unsubscribeLicenseRefresh?: () => void;
+
 	async init() {
 		const { McpServerAdapters } = await import('./ports/mcp-server-adapters.js');
 		const { WorkflowToolPort } = await import('./ports/workflow-tool.port.js');
@@ -26,7 +28,9 @@ export class McpServersModule implements ModuleInterface {
 		Container.set(RefreshTokenPort, adapters.refreshTokens);
 		await import('./controllers/mcp-servers.controller.js');
 		await import('./controllers/mcp-servers-list.controller.js');
-		await import('./controllers/mcp-servers-settings.controller.js');
+		const { McpServersSettingsController } = await import(
+			'./controllers/mcp-servers-settings.controller.js'
+		);
 		await import('./controllers/mcp-server-tools.controller.js');
 		await import('./controllers/mcp-server-share.controller.js');
 		await import('./controllers/mcp-server-access.controller.js');
@@ -35,6 +39,11 @@ export class McpServersModule implements ModuleInterface {
 			'./services/mcp-servers-settings.service.js'
 		);
 		await Container.get(McpServersSettingsService).init();
+		const { LicenseState } = await import('@n8n/backend-common');
+		this.unsubscribeLicenseRefresh?.();
+		this.unsubscribeLicenseRefresh = Container.get(LicenseState).onCertRefresh(() => {
+			void Container.get(McpServersSettingsController).refreshModuleSettings();
+		});
 		const { ProtectedResourceRegistry } = await import('@n8n/backend-services/auth');
 		const { McpServerProtectedResource } = await import(
 			'./services/mcp-server-protected-resource.service.js'
@@ -42,6 +51,12 @@ export class McpServersModule implements ModuleInterface {
 		Container.get(ProtectedResourceRegistry).registerResolver(
 			Container.get(McpServerProtectedResource),
 		);
+	}
+
+	@OnShutdown()
+	async shutdown() {
+		this.unsubscribeLicenseRefresh?.();
+		this.unsubscribeLicenseRefresh = undefined;
 	}
 
 	/**

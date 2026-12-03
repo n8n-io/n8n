@@ -93,4 +93,16 @@ describe('McpServersSettingsController', () => {
 		expect(settings.load).toHaveBeenCalledTimes(1);
 		expect(moduleRegistry.refreshModuleSettings).toHaveBeenCalledWith('mcp-servers');
 	});
+
+	it('logs a warning and still refreshes module settings when loading fails during reload', async () => {
+		const error = new Error('db boom');
+		settings.load.mockRejectedValueOnce(error);
+
+		await expect(controller.reloadSettings()).resolves.toBeUndefined();
+
+		expect(logger.warn).toHaveBeenCalledWith('Failed to load the custom MCP servers setting', {
+			error,
+		});
+		expect(moduleRegistry.refreshModuleSettings).toHaveBeenCalledWith('mcp-servers');
+	});
 });

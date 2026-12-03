@@ -586,13 +586,19 @@ describe('system roles', () => {
 		expect(countGrantedInstancePermissions(GLOBAL_ADMIN_SCOPES)).toBe(TOTAL_INSTANCE_PERMISSIONS);
 	});
 
-	it('leaves the options of hidden resources out of both counts', () => {
+	it('leaves the options of hidden resources out of both counts and ignores hidden scopes inside remaining options', () => {
 		const hidden = new Set(['mcpServer']);
 		const mcpServerOptions = Object.keys(INSTANCE_SCOPE_GROUPS.mcpServer).length;
+		const adminWithoutHidden = GLOBAL_ADMIN_SCOPES.filter(
+			(scope) => !scope.startsWith('mcpServer:'),
+		);
 
 		expect(countInstancePermissions()).toBe(TOTAL_INSTANCE_PERMISSIONS);
 		expect(countInstancePermissions(hidden)).toBe(TOTAL_INSTANCE_PERMISSIONS - mcpServerOptions);
 		expect(countGrantedInstancePermissions(GLOBAL_ADMIN_SCOPES, hidden)).toBe(
+			TOTAL_INSTANCE_PERMISSIONS - mcpServerOptions,
+		);
+		expect(countGrantedInstancePermissions(adminWithoutHidden, hidden)).toBe(
 			TOTAL_INSTANCE_PERMISSIONS - mcpServerOptions,
 		);
 	});

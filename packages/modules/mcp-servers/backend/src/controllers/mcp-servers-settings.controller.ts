@@ -48,11 +48,15 @@ export class McpServersSettingsController {
 	@OnPubSubEvent('reload-mcp-servers-settings', { instanceType: 'main' })
 	@OnPubSubEvent('pubsub-reconnected', { instanceType: 'main' })
 	async reloadSettings(): Promise<void> {
-		await this.settings.load();
+		try {
+			await this.settings.load();
+		} catch (error) {
+			this.logger.warn('Failed to load the custom MCP servers setting', { error });
+		}
 		await this.refreshModuleSettings();
 	}
 
-	private async refreshModuleSettings(): Promise<void> {
+	async refreshModuleSettings(): Promise<void> {
 		try {
 			await this.moduleRegistry.refreshModuleSettings('mcp-servers');
 		} catch (error) {

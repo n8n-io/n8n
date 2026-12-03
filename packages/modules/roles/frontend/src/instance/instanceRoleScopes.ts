@@ -502,12 +502,27 @@ export const TOTAL_INSTANCE_PERMISSIONS = INSTANCE_SCOPE_GROUP_LIST.reduce(
 	0,
 );
 
+/**
+ * Resource groups and their options with hidden resources removed: whole groups whose
+ * resource is hidden are omitted, and options in remaining groups (such as "Manage all
+ * settings") drop scopes belonging to hidden resources.
+ */
+export function visibleInstanceScopeGroups(
+	hidden: ReadonlySet<string> = new Set(),
+): InstanceScopeGroup[] {
+	if (hidden.size === 0) return INSTANCE_SCOPE_GROUP_LIST;
+	return INSTANCE_SCOPE_GROUP_LIST.filter((group) => !hidden.has(group.resource)).map((group) => ({
+		...group,
+		options: group.options.map((option) => ({
+			...option,
+			scopes: option.scopes.filter((scope) => !hidden.has(scope.split(':')[0])),
+		})),
+	}));
+}
+
 /** Number of permission options the editor shows when the `hidden` resources are hidden. */
 export function countInstancePermissions(hidden: ReadonlySet<string> = new Set()): number {
-	return INSTANCE_SCOPE_GROUP_LIST.filter((group) => !hidden.has(group.resource)).reduce(
-		(sum, group) => sum + group.options.length,
-		0,
-	);
+	return visibleInstanceScopeGroups(hidden).reduce((sum, group) => sum + group.options.length, 0);
 }
 
 /**
@@ -519,8 +534,7 @@ export function countGrantedInstancePermissions(
 	hidden: ReadonlySet<string> = new Set(),
 ): number {
 	let count = 0;
-	for (const group of INSTANCE_SCOPE_GROUP_LIST) {
-		if (hidden.has(group.resource)) continue;
+	for (const group of visibleInstanceScopeGroups(hidden)) {
 		for (const option of group.options) {
 			if (resolveOptionState(option, group.options, scopes) === 'checked') count++;
 		}
