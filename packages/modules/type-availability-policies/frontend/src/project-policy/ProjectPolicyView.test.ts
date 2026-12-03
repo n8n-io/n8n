@@ -11,9 +11,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { reactive } from 'vue';
 
 import ProjectPolicyView from './ProjectPolicyView.vue';
-import { mockProjectPolicy } from '../__tests__/mocks';
+import { blockedByInstance, mockProjectPolicy } from '../__tests__/mocks';
 import { findPopupItem, MENU_ITEM, popupLabels } from '../__tests__/popups';
-import { accessFilter, policyTableCells, rowCheckbox } from '../__tests__/table';
+import {
+	accessFilter,
+	hoverTooltipTrigger,
+	policyTableCells,
+	rowCheckbox,
+} from '../__tests__/table';
 import type {
 	CredentialTypeSummary,
 	InstancePolicy,
@@ -811,14 +816,7 @@ describe('ProjectPolicyView', () => {
 
 			// The cell is the trigger of the tooltip, and a keyboard user can focus it.
 			expect(cell).toHaveAttribute('tabindex', '0');
-			cell.dispatchEvent(
-				new PointerEvent('pointermove', {
-					bubbles: true,
-					pointerType: 'mouse',
-					clientX: 1,
-					clientY: 1,
-				}),
-			);
+			hoverTooltipTrigger(cell);
 
 			// Reka also renders a hidden copy for screen readers, so more than one element has the text.
 			expect(await within(document.body).findAllByText(LOCKED_TOOLTIP)).not.toHaveLength(0);
@@ -837,7 +835,6 @@ describe('ProjectPolicyView', () => {
 				selector: { kind: 'name', value: NOTION_API },
 				action: 'allow',
 			};
-			const blocked = (ruleId: string) => ({ kind: 'blockedByInstance' as const, ruleId });
 
 			const projectPolicies = (node: ProjectPolicy<'node'>, credential = policy(1)) =>
 				mocks.fetchProjectPolicy.mockImplementation(
@@ -846,7 +843,7 @@ describe('ProjectPolicyView', () => {
 				);
 
 			it('says how many cannot apply, and adds why to the tooltip of the locked row', async () => {
-				projectPolicies(policy(2, [ALLOW_TELEGRAM], [blocked('allow-telegram')]));
+				projectPolicies(policy(2, [ALLOW_TELEGRAM], [blockedByInstance('allow-telegram')]));
 				const { findByTestId, findByText, getByTestId } = renderPage();
 				await findByText('Telegram');
 
@@ -854,22 +851,14 @@ describe('ProjectPolicyView', () => {
 					"1 allow rule in this policy can't apply because the instance restricts what they allow. Only an instance admin can change that.",
 				);
 
-				const cell = accessCell(getByTestId, TELEGRAM);
-				cell.dispatchEvent(
-					new PointerEvent('pointermove', {
-						bubbles: true,
-						pointerType: 'mouse',
-						clientX: 1,
-						clientY: 1,
-					}),
-				);
+				hoverTooltipTrigger(accessCell(getByTestId, TELEGRAM));
 				expect(await within(document.body).findAllByText(BLOCKED_TOOLTIP)).not.toHaveLength(0);
 			});
 
 			it('counts the rules of both kinds', async () => {
 				projectPolicies(
-					policy(2, [ALLOW_TELEGRAM], [blocked('allow-telegram')]),
-					policy(3, [ALLOW_NOTION], [blocked('allow-notion')]),
+					policy(2, [ALLOW_TELEGRAM], [blockedByInstance('allow-telegram')]),
+					policy(3, [ALLOW_NOTION], [blockedByInstance('allow-notion')]),
 				);
 				const { getByTestId } = renderPage();
 
@@ -881,7 +870,7 @@ describe('ProjectPolicyView', () => {
 			});
 
 			it('hides the callout when a save returns no blocked rule', async () => {
-				projectPolicies(policy(2, [ALLOW_TELEGRAM], [blocked('allow-telegram')]));
+				projectPolicies(policy(2, [ALLOW_TELEGRAM], [blockedByInstance('allow-telegram')]));
 				mocks.setProjectTypeAccess.mockResolvedValue(policy(3, [DENY_SLACK]));
 				const { findByTestId, findByText, getByTestId, queryByTestId } = renderPage();
 				await findByText('Slack');

@@ -4,6 +4,7 @@ import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { useProjectPolicyStore } from './project-policy.store';
+import { blockedByInstance } from '../__tests__/mocks';
 import type { InstancePolicy, ProjectPolicy } from '../type-availability-policies.api';
 import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
 
@@ -190,13 +191,16 @@ describe('useProjectPolicyStore', () => {
 			selector: { kind: 'name', value: SLACK },
 			action: 'allow',
 		};
-		const blocked = (ruleId: string) => ({ kind: 'blockedByInstance' as const, ruleId });
 
 		it('lists the blocked allow rules of each kind, and no other warning', async () => {
 			mocks.fetchProjectPolicy.mockImplementation(
 				async (_context: unknown, _projectId: string, kind: string) =>
 					kind === 'node'
-						? policy(2, [ALLOW_SLACK], [blocked('allow-slack'), { kind: 'notLoaded', ruleId: 'x' }])
+						? policy(
+								2,
+								[ALLOW_SLACK],
+								[blockedByInstance('allow-slack'), { kind: 'notLoaded', ruleId: 'x' }],
+							)
 						: policy(1, [], [{ kind: 'shadowed', ruleId: 'y', shadowedByRuleId: 'z' }]),
 			);
 			const store = openStore();
@@ -208,7 +212,11 @@ describe('useProjectPolicyStore', () => {
 
 		it('keeps one entry for each rule when two rules share an id', async () => {
 			mocks.fetchProjectPolicy.mockResolvedValue(
-				policy(2, [ALLOW_SLACK, ALLOW_SLACK], [blocked('allow-slack'), blocked('allow-slack')]),
+				policy(
+					2,
+					[ALLOW_SLACK, ALLOW_SLACK],
+					[blockedByInstance('allow-slack'), blockedByInstance('allow-slack')],
+				),
 			);
 			const store = openStore();
 
@@ -219,7 +227,7 @@ describe('useProjectPolicyStore', () => {
 
 		it('follows the warnings that a save returns', async () => {
 			mocks.fetchProjectPolicy.mockResolvedValue(
-				policy(1, [ALLOW_SLACK], [blocked('allow-slack')]),
+				policy(1, [ALLOW_SLACK], [blockedByInstance('allow-slack')]),
 			);
 			mocks.setProjectTypeAccess.mockResolvedValue(policy(2, [DENY_SLACK]));
 			const store = openStore();
@@ -235,7 +243,7 @@ describe('useProjectPolicyStore', () => {
 			mocks.setProjectTypeAccess.mockRejectedValue(conflict());
 			mocks.fetchProjectPolicy
 				.mockResolvedValueOnce(policy(1))
-				.mockResolvedValue(policy(5, [ALLOW_SLACK], [blocked('allow-slack')]));
+				.mockResolvedValue(policy(5, [ALLOW_SLACK], [blockedByInstance('allow-slack')]));
 			const store = openStore();
 			await store.load(['node']);
 
