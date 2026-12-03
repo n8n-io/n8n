@@ -20,14 +20,13 @@ const row = (
 	access: TypeAccessTableRow['access'] = 'allow',
 	editable = true,
 	usage: TypeAccessTableRow['usage'] = null,
-	options: TypeAccessTableRow['options'] = INSTANCE_ACCESS_OPTIONS,
 ): TypeAccessTableRow => ({
 	name,
 	displayName,
 	access,
 	matchedRuleId: null,
 	editable,
-	options,
+	options: INSTANCE_ACCESS_OPTIONS,
 	checking: false,
 	icon: { type: 'icon', name: 'key-round' },
 	usage,
@@ -1151,15 +1150,18 @@ describe('TypeAccessTable', () => {
 		describe('a type that the instance leaves to projects', () => {
 			const OPT_IN_ROWS = [
 				{
-					...row('airtableApi', 'Airtable API', 'allow', true, null, PROJECT_ACCESS_OPTIONS),
+					...row('airtableApi', 'Airtable API', 'allow'),
+					options: PROJECT_ACCESS_OPTIONS,
 					setBy: 'instance' as const,
 				},
 				{
-					...row('notionApi', 'Notion API', 'deny', true, null, OPT_IN_ACCESS_OPTIONS),
+					...row('notionApi', 'Notion API', 'deny'),
+					options: OPT_IN_ACCESS_OPTIONS,
 					setBy: 'instance' as const,
 				},
 				{
-					...row('slackApi', 'Slack API', 'allow', true, null, OPT_IN_ACCESS_OPTIONS),
+					...row('slackApi', 'Slack API', 'allow'),
+					options: OPT_IN_ACCESS_OPTIONS,
 					setBy: 'project' as const,
 				},
 			];
