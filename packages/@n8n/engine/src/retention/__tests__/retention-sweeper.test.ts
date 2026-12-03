@@ -30,6 +30,7 @@ function makeExecutionStore(): ExecutionStore {
 		findPrunableExecutions: vi.fn().mockResolvedValue([]),
 		findRetentionCountCutoff: vi.fn().mockResolvedValue(undefined),
 		deleteEndedExecutions: vi.fn(async (ids: string[]) => ids.length),
+		setExecutionRetention: vi.fn(),
 		loadErrorWorkflowState: vi.fn(),
 		findDueErrorWorkflows: vi.fn(),
 		deferErrorWorkflow: vi.fn(),

@@ -8,7 +8,7 @@
 | executionId | uuid |  | false | [public.execution_annotation_tags_v2](public.execution_annotation_tags_v2.md) |  |  |
 | note | text |  | true |  |  |  |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
-| vote | varchar(6) |  | true |  |  |  |
+| vote | varchar(6) |  | true |  |  | User vote on the execution: "up" (thumbs up) or "down" (thumbs down) |
 | workflowId | varchar(36) |  | false |  | [public.workflow_entity](public.workflow_entity.md) |  |
 
 ## Constraints
