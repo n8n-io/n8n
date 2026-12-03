@@ -29,7 +29,6 @@ import type {
 	ITaskDataConnections,
 	ITaskDataConnectionsSource,
 	ITaskMetadata,
-	NodeOperationError,
 	Workflow,
 	IRunExecutionData,
 	IWorkflowExecuteAdditionalData,
@@ -55,6 +54,7 @@ import {
 	ApplicationError,
 	isNodeClassInstance,
 	NodeApiError,
+	NodeOperationError,
 	TimeoutExecutionCancelledError,
 	ManualExecutionCancelledError,
 	createRunExecutionData,
@@ -99,6 +99,8 @@ import { handleRequest, isEngineRequest, makeEngineResponse } from './requests-r
 import { RoutingNode } from './routing-node';
 import { TriggersAndPollers } from './triggers-and-pollers';
 import { convertBinaryData } from '../utils/convert-binary-data';
+
+const STOP_AND_ERROR_NODE_TYPE = 'n8n-nodes-base.stopAndError';
 
 interface RunWorkflowOptions {
 	workflow: Workflow;
@@ -2153,7 +2155,16 @@ export class WorkflowExecute {
 	 * error Sentry's `beforeSend` would drop is dropped here. A wrapped cause runs
 	 * through the same checks, so a cause that would be skipped raw is skipped redacted.
 	 */
-	private buildErrorReport(error: unknown, workflow: Workflow): Error | undefined {
+	private buildErrorReport(
+		error: unknown,
+		executionNode: INode,
+		workflow: Workflow,
+	): Error | undefined {
+		if (executionNode.type === STOP_AND_ERROR_NODE_TYPE && error instanceof NodeOperationError) {
+			// Stop and Error throws user-defined errors, so do not report them.
+			return undefined;
+		}
+
 		const redacted = isExecutionOutputRedacted(this.runExecutionData, workflow.settings, this.mode);
 		return this.selectErrorReport(error, redacted);
 	}
@@ -2194,7 +2205,7 @@ export class WorkflowExecute {
 	): ExecutionBaseError {
 		this.runExecutionData.resultData.lastNodeExecuted = executionNode.name;
 
-		const toReport = this.buildErrorReport(error, workflow);
+		const toReport = this.buildErrorReport(error, executionNode, workflow);
 		if (toReport) {
 			const { executionId, instanceBaseUrl } = this.additionalData;
 			Container.get(ErrorReporter).error(toReport, {

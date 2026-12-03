@@ -12,6 +12,8 @@ import {
 	agentModelSlots,
 	AgentModelSlotsViewSchema,
 	getAgentModelProviderCredentialTypes,
+	mergeAgentConfigOverrides,
+	type AgentConfigOverrides,
 	type InstanceAiEvalAgentExecutionResult,
 	type InstanceAiEvalAgentMemoryState,
 	type InstanceAiEvalAgentRunOptions,
@@ -235,6 +237,22 @@ export function findAgentArtifactRef(
 export interface AgentScenarioContext {
 	rendered: string;
 	artifact?: AgentArtifact;
+}
+
+/**
+ * The Agent context with a case's `agentRun.configOverrides` merged in, so the
+ * judge grades against the config the run used, not the seeded one.
+ */
+export function agentContextWithConfigOverrides(
+	context: AgentScenarioContext | undefined,
+	overrides: AgentConfigOverrides | undefined,
+): AgentScenarioContext | undefined {
+	if (!context?.artifact || !overrides) return context;
+	const artifact: AgentArtifact = {
+		...context.artifact,
+		config: mergeAgentConfigOverrides(context.artifact.config, overrides),
+	};
+	return { rendered: agentHandler.renderArtifact(artifact), artifact };
 }
 
 export async function fetchAgentScenarioContext(
