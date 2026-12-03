@@ -616,6 +616,23 @@ it('lists what a full promotion removes: a credential and a project that this in
 	]);
 }, 60_000);
 
+it('lists a deleted project credential with no workflow references', async () => {
+	const support = await createTeamProject('Support', owner);
+	const credential = await saveCredential(
+		{ name: 'Helpdesk API', type: 'httpHeaderAuth', data: {} },
+		{ project: support, role: 'credential:owner' },
+	);
+	const first = await promote('Baseline');
+	await mergeOnHost(first.iid, first.commitSha);
+
+	await Container.get(CredentialsRepository).delete(credential.id);
+	const review = await promote('Cleanup');
+
+	const changes = await changesOf(review.reviewId);
+
+	expect(changed(changes.resources)).toContainEqual([`credential:${credential.id}`, 'deleted']);
+}, 60_000);
+
 it('lists a workflow that moves to another project without other changes', async () => {
 	const sales = await createTeamProject('Sales', owner);
 	const support = await createTeamProject('Support', owner);
