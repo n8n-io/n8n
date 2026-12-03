@@ -30,9 +30,20 @@ export function useResourceLocatorDropdown(
 		});
 	}
 
+	function toggleDropdown(beforeOpen: () => void) {
+		if (isDropdownVisible.value) {
+			hideDropdown();
+			return;
+		}
+
+		beforeOpen();
+		showDropdown();
+	}
+
 	return {
 		isDropdownVisible,
 		showDropdown,
 		hideDropdown,
+		toggleDropdown,
 	};
 }

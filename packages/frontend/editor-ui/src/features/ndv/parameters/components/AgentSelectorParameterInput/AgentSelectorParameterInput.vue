@@ -16,6 +16,7 @@ import { useRouter } from 'vue-router';
 import DraggableTarget from '@/app/components/DraggableTarget.vue';
 import ExpressionParameterInput from '../ExpressionParameterInput.vue';
 import ResourceLocatorDropdown from '../ResourceLocator/ResourceLocatorDropdown.vue';
+import ResourceLocatorListToggle from '../ResourceLocator/ResourceLocatorListToggle.vue';
 import ParameterIssues from '../ParameterIssues.vue';
 import { useResourceLocatorDropdown } from '../../composables/useResourceLocatorDropdown';
 import { useResourceLocatorModes } from '../../composables/useResourceLocatorModes';
@@ -74,6 +75,7 @@ const { onDocumentVisible } = useDocumentVisibility();
 const { debounce } = useDebounce();
 
 const container = ref<HTMLDivElement>();
+const dropdownTriggerRef = ref<InstanceType<typeof ResourceLocatorListToggle>>();
 const dropdown = ref<ComponentPublicInstance<typeof ResourceLocatorDropdown>>();
 const inputRef = ref<HTMLInputElement | undefined>();
 const width = ref(0);
@@ -114,10 +116,8 @@ const { isListMode, getUpdatedModePayload, selectedMode, supportedModes, getMode
 		getAgentName,
 	);
 
-const { hideDropdown, isDropdownVisible, showDropdown } = useResourceLocatorDropdown(
-	isListMode,
-	inputRef,
-);
+const { hideDropdown, isDropdownVisible, showDropdown, toggleDropdown } =
+	useResourceLocatorDropdown(isListMode, inputRef);
 
 const valueToDisplay = computed<INodeParameterResourceLocator['value']>(() => {
 	const value = typeof props.modelValue === 'object' ? props.modelValue?.value : props.modelValue;
@@ -286,12 +286,16 @@ watch(
 	},
 );
 
-onClickOutside(dropdown, (event) => {
-	if (event.target instanceof HTMLElement && dropdown.value?.isWithinDropdown(event.target)) {
-		return;
-	}
-	isDropdownVisible.value = false;
-});
+onClickOutside(
+	dropdown,
+	(event) => {
+		if (event.target instanceof HTMLElement && dropdown.value?.isWithinDropdown(event.target)) {
+			return;
+		}
+		isDropdownVisible.value = false;
+	},
+	{ ignore: [dropdownTriggerRef] },
+);
 
 defineExpose({ showDropdown });
 </script>
@@ -409,12 +413,11 @@ defineExpose({ showDropdown });
 									@blur="onInputBlur"
 								>
 									<template v-if="isListMode" #suffix>
-										<N8nIcon
-											icon="chevron-down"
-											:class="{
-												[$style.selectIcon]: true,
-												[$style.isReverse]: isDropdownVisible,
-											}"
+										<ResourceLocatorListToggle
+											ref="dropdownTriggerRef"
+											:expanded="isDropdownVisible"
+											:disabled="isReadOnly"
+											@click.stop="toggleDropdown(setWidth)"
 										/>
 									</template>
 								</N8nInput>

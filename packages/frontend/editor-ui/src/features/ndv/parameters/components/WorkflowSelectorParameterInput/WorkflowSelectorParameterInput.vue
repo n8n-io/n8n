@@ -16,6 +16,7 @@ import { useI18n } from '@n8n/i18n';
 import DraggableTarget from '@/app/components/DraggableTarget.vue';
 import ExpressionParameterInput from '../ExpressionParameterInput.vue';
 import ResourceLocatorDropdown from '../ResourceLocator/ResourceLocatorDropdown.vue';
+import ResourceLocatorListToggle from '../ResourceLocator/ResourceLocatorListToggle.vue';
 import ParameterIssues from '../ParameterIssues.vue';
 import { onClickOutside } from '@vueuse/core';
 import { useRouter } from 'vue-router';
@@ -78,6 +79,7 @@ const projectStore = useProjectsStore();
 const router = useRouter();
 const i18n = useI18n();
 const container = ref<HTMLDivElement>();
+const dropdownTriggerRef = ref<InstanceType<typeof ResourceLocatorListToggle>>();
 const dropdown = ref<ComponentPublicInstance<typeof ResourceLocatorDropdown>>();
 const telemetry = useTelemetry();
 const toast = useToast();
@@ -106,10 +108,8 @@ const { isListMode, getUpdatedModePayload, selectedMode, supportedModes, getMode
 		getWorkflowName,
 	);
 
-const { hideDropdown, isDropdownVisible, showDropdown } = useResourceLocatorDropdown(
-	isListMode,
-	inputRef,
-);
+const { hideDropdown, isDropdownVisible, showDropdown, toggleDropdown } =
+	useResourceLocatorDropdown(isListMode, inputRef);
 
 const { onDocumentVisible } = useDocumentVisibility();
 
@@ -276,12 +276,16 @@ watch(
 	},
 );
 
-onClickOutside(dropdown, (event) => {
-	if (event.target instanceof HTMLElement && dropdown.value?.isWithinDropdown(event.target)) {
-		return;
-	}
-	isDropdownVisible.value = false;
-});
+onClickOutside(
+	dropdown,
+	(event) => {
+		if (event.target instanceof HTMLElement && dropdown.value?.isWithinDropdown(event.target)) {
+			return;
+		}
+		isDropdownVisible.value = false;
+	},
+	{ ignore: [dropdownTriggerRef] },
+);
 
 const onAddResourceClicked = async () => {
 	try {
@@ -447,12 +451,11 @@ const onAddResourceClicked = async () => {
 									@blur="onInputBlur"
 								>
 									<template v-if="isListMode" #suffix>
-										<N8nIcon
-											icon="chevron-down"
-											:class="{
-												[$style.selectIcon]: true,
-												[$style.isReverse]: isDropdownVisible,
-											}"
+										<ResourceLocatorListToggle
+											ref="dropdownTriggerRef"
+											:expanded="isDropdownVisible"
+											:disabled="isReadOnly"
+											@click.stop="toggleDropdown(setWidth)"
 										/>
 									</template>
 								</N8nInput>

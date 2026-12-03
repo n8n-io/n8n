@@ -124,6 +124,69 @@ describe('AgentSelectorParameterInput', () => {
 		expect(await view.findByText('Agent option')).toBeVisible();
 	});
 
+	it('toggles the list from the chevron and leaves outside dismissal available', async () => {
+		listAgentsPage.mockResolvedValue({
+			count: 1,
+			data: [{ id: 'agent-chevron', name: 'Chevron agent', projectId: 'proj-1' }],
+		});
+
+		const view = renderComponent({ props: makeProps() });
+		await flushPromises();
+
+		const trigger = view.getByRole('button', { name: 'Show options' });
+		const icon = trigger.querySelector('svg');
+		if (!icon) throw new Error('Chevron icon was not rendered');
+
+		// Click the nested SVG to exercise the click-outside exclusion.
+		await userEvent.click(icon);
+
+		expect(trigger).toHaveAttribute('aria-expanded', 'true');
+		expect(await view.findByText('Chevron agent')).toBeVisible();
+
+		// A second chevron click closes the list.
+		const expandedIcon = trigger.querySelector('svg');
+		if (!expandedIcon) throw new Error('Chevron icon was not rendered');
+		await userEvent.click(expandedIcon);
+
+		await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+
+		// Reopen before checking dismissal from outside the control.
+		const closedIcon = trigger.querySelector('svg');
+		if (!closedIcon) throw new Error('Chevron icon was not rendered');
+		await userEvent.click(closedIcon);
+
+		expect(trigger).toHaveAttribute('aria-expanded', 'true');
+		expect(await view.findByText('Chevron agent')).toBeVisible();
+
+		await userEvent.click(document.body);
+
+		await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+	});
+
+	it.each(['{Enter}', ' '])('opens from the chevron with keyboard input %s', async (key) => {
+		const view = renderComponent({ props: makeProps() });
+		await flushPromises();
+
+		const trigger = view.getByRole('button', { name: 'Show options' });
+
+		trigger.focus();
+		await userEvent.keyboard(key);
+
+		expect(trigger).toHaveAttribute('aria-expanded', 'true');
+
+		// Searchable lists move focus to the search field when they open.
+		trigger.focus();
+		await userEvent.keyboard(' ');
+
+		await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+	});
+
+	it('disables the chevron on read-only selectors', async () => {
+		const view = renderComponent({ props: makeProps({ isReadOnly: true }) });
+		await flushPromises();
+		expect(view.getByRole('button', { name: 'Show options' })).toBeDisabled();
+	});
+
 	it('fetches the first project-scoped page on mount', async () => {
 		renderComponent({ props: makeProps() });
 		await flushPromises();
