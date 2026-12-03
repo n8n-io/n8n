@@ -108,8 +108,9 @@ export class OAuthConsentService {
 				if (!(await resource.authorize(user))) return await this.forbidden(resource, user);
 
 				const scopes = this.grantableScopes(
-					await this.supportedScopesFor(resource, user),
+					await this.supportedScopesFor(resource, user, client.id, client),
 					sessionPayload.requestedScopes,
+					resource.requestOnlyScopes,
 				);
 
 				return {
@@ -134,8 +135,9 @@ export class OAuthConsentService {
 			}
 
 			const scopes = this.grantableScopes(
-				await this.supportedScopesFor(defaultResource, user),
+				await this.supportedScopesFor(defaultResource, user, client.id, client),
 				sessionPayload.requestedScopes,
+				defaultResource?.requestOnlyScopes,
 			);
 
 			return {
@@ -176,23 +178,39 @@ export class OAuthConsentService {
 	}
 
 	/**
-	 * The client's requested scopes are a ceiling: the user may narrow a grant
-	 * but never widen it beyond what the client asked for.
-	 */
-	/**
-	 * Scopes the resource supports, narrowed to what this user may grant. A
-	 * resource without a per-user rule falls back to its full advertised set.
+	 * Scopes the resource supports, narrowed to what this user may grant and to
+	 * what the resource allows for the client's registered redirect URIs. A
+	 * resource without these rules falls back to its full advertised set.
 	 */
 	private async supportedScopesFor(
 		resource: ProtectedResource | undefined,
 		user: User,
+		clientId: string,
+		loadedClient?: { redirectUris: readonly string[] },
 	): Promise<string[]> {
 		if (!resource) return [];
-		return resource.getGrantableScopes ? await resource.getGrantableScopes(user) : resource.scopes;
+		const scopes = resource.getGrantableScopes
+			? await resource.getGrantableScopes(user)
+			: resource.scopes;
+		if (!resource.narrowScopesForClient) return scopes;
+		// Pass the client when the caller has loaded it, to save a query.
+		const client = loadedClient ?? (await this.oauthClientRepository.findById(clientId, {}));
+		return await resource.narrowScopesForClient(scopes, client?.redirectUris ?? []);
 	}
 
-	private grantableScopes(supportedScopes: string[], requestedScopes?: string[]): string[] {
-		if (!requestedScopes || requestedScopes.length === 0) return supportedScopes;
+	/**
+	 * The client's requested scopes are a ceiling: the user may narrow a grant
+	 * but never widen it beyond what the client asked for.
+	 */
+	private grantableScopes(
+		supportedScopes: string[],
+		requestedScopes?: string[],
+		requestOnlyScopes: readonly string[] = [],
+	): string[] {
+		// A client that names no scopes is offered everything except the scopes it must ask for.
+		if (!requestedScopes || requestedScopes.length === 0) {
+			return supportedScopes.filter((scope) => !requestOnlyScopes.includes(scope));
+		}
 		return supportedScopes.filter((scope) => requestedScopes.includes(scope));
 	}
 
@@ -357,7 +375,7 @@ export class OAuthConsentService {
 
 		// Narrowed per user, not just for display: this is the check that stops a
 		// hand-crafted approve request granting a scope the caller's role cannot use.
-		const supportedScopes = await this.supportedScopesFor(resource, user);
+		const supportedScopes = await this.supportedScopesFor(resource, user, sessionPayload.clientId);
 		if (supportedScopes.length === 0) {
 			return [];
 		}
@@ -366,7 +384,11 @@ export class OAuthConsentService {
 			throw new UserError('At least one scope must be granted');
 		}
 
-		const grantable = this.grantableScopes(supportedScopes, sessionPayload.requestedScopes);
+		const grantable = this.grantableScopes(
+			supportedScopes,
+			sessionPayload.requestedScopes,
+			resource?.requestOnlyScopes,
+		);
 		const ungrantable = scopes.filter((scope) => !grantable.includes(scope));
 		if (ungrantable.length > 0) {
 			throw new UserError(`Scopes cannot be granted: ${ungrantable.join(', ')}`);
@@ -394,8 +416,9 @@ export class OAuthConsentService {
 		if (resource.skipConsent && this.isOwnClient(resource, sessionPayload)) {
 			if (!(await resource.authorize(user))) return null;
 			const scopes = this.grantableScopes(
-				await this.supportedScopesFor(resource, user),
+				await this.supportedScopesFor(resource, user, sessionPayload.clientId),
 				sessionPayload.requestedScopes,
+				resource.requestOnlyScopes,
 			);
 			return await this.issueGrant(user, sessionPayload, scopes);
 		}
@@ -411,8 +434,9 @@ export class OAuthConsentService {
 		}
 
 		const grantable = this.grantableScopes(
-			await this.supportedScopesFor(resource, user),
+			await this.supportedScopesFor(resource, user, sessionPayload.clientId),
 			sessionPayload.requestedScopes,
+			resource.requestOnlyScopes,
 		);
 
 		const requestedScopes = sessionPayload.requestedScopes ?? [];
