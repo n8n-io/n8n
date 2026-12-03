@@ -557,12 +557,15 @@ export function resolveCallableTriggerOutput(
 	const rawOptions: unknown = params.options;
 	const options = isRecord(rawOptions) ? rawOptions : undefined;
 	const responseMode = typeof params.responseMode === 'string' ? params.responseMode : 'onReceived';
+	// The editor does not save a default value, and the Webhook node defaults to the first item.
 	const responseData =
 		typeof params.responseData === 'string' && params.responseData.length > 0
 			? params.responseData
 			: options?.noResponseBody === true
 				? 'noData'
-				: undefined;
+				: responseMode === 'lastNode'
+					? 'firstEntryJson'
+					: undefined;
 
 	if (responseData === 'noData') return [];
 

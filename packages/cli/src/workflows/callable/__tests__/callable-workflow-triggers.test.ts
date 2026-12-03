@@ -1022,6 +1022,34 @@ describe('callable-workflow-triggers', () => {
 			};
 			expect(resolveCallableTriggerOutput(firstEntryProperty, items)).toEqual(['first']);
 
+			// The editor does not save the default Response Data, which is the first item.
+			const lastNodeDefault = {
+				node: makeNode(WEBHOOK_NODE_TYPE, 'Webhook', {
+					parameters: { responseMode: 'lastNode' },
+				}),
+				triggerType: 'webhook' as const,
+			};
+			expect(resolveCallableTriggerOutput(lastNodeDefault, items)).toEqual([items[0]]);
+
+			const lastNodeDefaultProperty = {
+				node: makeNode(WEBHOOK_NODE_TYPE, 'Webhook', {
+					parameters: {
+						responseMode: 'lastNode',
+						options: { responsePropertyName: 'nested.label' },
+					},
+				}),
+				triggerType: 'webhook' as const,
+			};
+			expect(resolveCallableTriggerOutput(lastNodeDefaultProperty, items)).toEqual(['first']);
+
+			const allEntries = {
+				node: makeNode(WEBHOOK_NODE_TYPE, 'Webhook', {
+					parameters: { responseMode: 'lastNode', responseData: 'allEntries' },
+				}),
+				triggerType: 'webhook' as const,
+			};
+			expect(resolveCallableTriggerOutput(allEntries, items)).toEqual(items);
+
 			const noData = {
 				node: makeNode(WEBHOOK_NODE_TYPE, 'Webhook', {
 					parameters: { responseMode: 'lastNode', responseData: 'noData' },
