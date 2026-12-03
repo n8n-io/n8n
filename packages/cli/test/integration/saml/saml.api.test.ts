@@ -52,6 +52,9 @@ import { sampleConfig, sampleMetadata } from './sample-metadata';
 import { createOwner, createUser, createUserShell } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { changeEmailEndpoints } from '@test-integration/endpoint-groups/change-email';
+import { meEndpoints } from '@test-integration/endpoint-groups/me';
+import { samlEndpoints } from '@test-integration/endpoint-groups/saml';
 
 let somePerson: Person;
 let owner: Person;
@@ -69,7 +72,7 @@ async function attachSamlIdentity(user: User, providerId: string) {
 }
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['me', 'saml', 'changeEmail'],
+	endpointGroups: [meEndpoints, samlEndpoints, changeEmailEndpoints],
 	enabledFeatures: ['feat:saml'],
 });
 

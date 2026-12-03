@@ -22,6 +22,7 @@ import { CacheService, UrlService, JwtService } from '@n8n/backend-services';
 import { OAuthClient } from '../database/entities/oauth-client.entity';
 import type { OAuthSessionPayload } from '../oauth-session.service';
 import { sessionCookieFor, TEST_FLOW_ID } from './oauth-flow-test-utils';
+import { oauthServerEndpoints } from '@test-integration/endpoint-groups/oauth-server';
 
 /**
  * Authorization for OAuth-protected MCP Server Triggers. A workflow whose MCP
@@ -33,7 +34,7 @@ import { sessionCookieFor, TEST_FLOW_ID } from './oauth-flow-test-utils';
 // The OAuth server registers the workflow trigger resolver. The instance MCP
 // module loads tools and controllers that these tests do not use.
 const testServer = setupTestServer({
-	endpointGroups: ['oauth-server'],
+	endpointGroups: [oauthServerEndpoints],
 	modules: ['oauth-server'],
 });
 

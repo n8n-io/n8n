@@ -17,6 +17,7 @@ import { MockProviders, createDummyProvider } from '../../shared/external-secret
 import { createAdmin, createMember, createOwner } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils';
+import { externalSecretsEndpoints } from '@test-integration/endpoint-groups/external-secrets';
 
 const mockProvidersInstance = new MockProviders();
 // Register mock providers for types used in tests
@@ -74,7 +75,7 @@ mockInstance(ExternalSecretsConfig, {
 
 describe('Secret Providers Connections API', () => {
 	const testServer = utils.setupTestServer({
-		endpointGroups: ['externalSecrets'],
+		endpointGroups: [externalSecretsEndpoints],
 		enabledFeatures: ['feat:externalSecrets'],
 		modules: ['external-secrets'],
 	});

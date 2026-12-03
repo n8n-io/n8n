@@ -13,6 +13,8 @@ import { cleanupRolesAndScopes } from '../shared/db/roles';
 import { createOwnerWithApiKey } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 /**
  * Pins the `workflowSave` host wiring on the real request path: a registered check that denies
@@ -48,7 +50,7 @@ class TestWorkflowSaveCheck implements RegisteredPolicyCheck {
 }
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['workflows', 'publicApi'],
+	endpointGroups: [workflowsEndpoints, publicApiEndpoints],
 	modules: ['policy-infrastructure'],
 });
 

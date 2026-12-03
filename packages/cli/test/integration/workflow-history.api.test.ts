@@ -15,6 +15,7 @@ import {
 
 import type { SuperAgentTest } from './shared/types';
 import * as utils from './shared/utils/';
+import { workflowHistoryEndpoints } from '@test-integration/endpoint-groups/workflow-history';
 
 let owner: User;
 let authOwnerAgent: SuperAgentTest;
@@ -22,7 +23,7 @@ let member: User;
 let authMemberAgent: SuperAgentTest;
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['workflowHistory'],
+	endpointGroups: [workflowHistoryEndpoints],
 });
 
 beforeAll(async () => {

@@ -35,13 +35,14 @@ import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createMember, createOwner } from '@test-integration/db/users';
 import type { SuperAgentTest } from '@test-integration/types';
 import { setupTestServer } from '@test-integration/utils';
+import { aiEndpoints } from '@test-integration/endpoint-groups/ai';
 
 beforeAll(async () => {
 	await testModules.loadModules(['skills', 'agents']);
 });
 
 describe('Delete a skill source', () => {
-	const server = setupTestServer({ endpointGroups: ['ai'] });
+	const server = setupTestServer({ endpointGroups: [aiEndpoints] });
 	const postHog = mockInstance(PostHogClient);
 	const telemetry = mockInstance(TelemetryProxy);
 	let ownerUser: User;

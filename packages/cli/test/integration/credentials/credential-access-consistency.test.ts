@@ -18,6 +18,8 @@ import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createAdmin, createMember, createOwner, createUser } from '@test-integration/db/users';
 
 import * as utils from '../shared/utils/';
+import { credentialsEndpoints } from '@test-integration/endpoint-groups/credentials';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 /**
  * Several places ask whether a user may use a credential in a workflow: saving a
@@ -53,7 +55,7 @@ interface Scenario {
 type Users = Record<Actor | 'otherMember', User>;
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['workflows', 'credentials'],
+	endpointGroups: [workflowsEndpoints, credentialsEndpoints],
 	enabledFeatures: ['feat:sharing', 'feat:advancedPermissions'],
 });
 

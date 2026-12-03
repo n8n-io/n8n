@@ -21,10 +21,11 @@ import { createFolder } from '../shared/db/folders';
 import { cleanupRolesAndScopes, createCustomRoleWithScopeSlugs } from '../shared/db/roles';
 import { createMemberWithApiKey, createOwnerWithApiKey } from '../shared/db/users';
 import { setupTestServer } from '../shared/utils/';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 beforeAll(async () => await testModules.loadModules(['skills', 'agents']));
 
-const testServer = setupTestServer({ endpointGroups: ['publicApi'] });
+const testServer = setupTestServer({ endpointGroups: [publicApiEndpoints] });
 
 /** Builder-only state of the internal `AgentDto` stays off the public responses. */
 const builderOnlyFields = [

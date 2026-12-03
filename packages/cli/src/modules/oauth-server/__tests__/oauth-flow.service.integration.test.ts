@@ -41,13 +41,14 @@ import { OAuthAuthorizationCodeService } from '../oauth-authorization-code.servi
 import { encodeRefreshGrant, OAuth2FlowService } from '../oauth-flow.service';
 import { OAuthServerService } from '../oauth-server.service';
 import { OAuthTokenService } from '../oauth-token.service';
+import { oauthServerEndpoints } from '@test-integration/endpoint-groups/oauth-server';
 
 // The integration runner reuses the migrated SQLite template in CI.
 // Initialize only the modules that the flow service needs.
 // inbound-auth-core binds the contracts that oauth-server injects, so it goes first.
 setupTestServer({
 	modules: ['inbound-auth-core', 'oauth-server'],
-	endpointGroups: ['oauth-server'],
+	endpointGroups: [oauthServerEndpoints],
 });
 
 const IDP_ISSUER = 'https://idp.example';

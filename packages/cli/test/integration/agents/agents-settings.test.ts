@@ -12,6 +12,7 @@ import { FrontendService } from '@/services/frontend.service';
 import { createAdmin, createMember, createOwner } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import { setupTestServer } from '../shared/utils';
+import { moduleSettingsEndpoints } from '@test-integration/endpoint-groups/module-settings';
 
 beforeAll(async () => {
 	await testModules.loadModules(['agents']);
@@ -21,7 +22,7 @@ describe('Agents instance settings', () => {
 	const registry = Container.get(ModuleRegistry);
 	mockInstance(FrontendService);
 	const publisher = mockInstance(Publisher);
-	const server = setupTestServer({ endpointGroups: ['module-settings'] });
+	const server = setupTestServer({ endpointGroups: [moduleSettingsEndpoints] });
 	let owner: SuperAgentTest;
 	let admin: SuperAgentTest;
 	let member: SuperAgentTest;

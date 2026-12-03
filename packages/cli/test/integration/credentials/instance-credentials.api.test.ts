@@ -22,9 +22,10 @@ import {
 import { createMember, createOwner } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import { initCredentialsTypes, setupTestServer } from '../shared/utils';
+import { credentialsEndpoints } from '@test-integration/endpoint-groups/credentials';
 
 const externalHooks = mockInstance(ExternalHooks);
-const testServer = setupTestServer({ endpointGroups: ['credentials'] });
+const testServer = setupTestServer({ endpointGroups: [credentialsEndpoints] });
 const TEST_CREDENTIAL_USE = {
 	id: 'test:instance-credential',
 	credentialTypes: ['httpHeaderAuth'],

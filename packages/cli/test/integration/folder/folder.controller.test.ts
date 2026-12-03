@@ -36,6 +36,7 @@ import { createCustomRoleWithScopeSlugs } from '../shared/db/roles';
 import { createOwner, createMember, createUser, createAdmin } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { folderEndpoints } from '@test-integration/endpoint-groups/folder';
 
 let owner: User;
 let member: User;
@@ -46,7 +47,7 @@ let memberProject: Project;
 let admin: User;
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['folder'],
+	endpointGroups: [folderEndpoints],
 });
 
 let projectRepository: ProjectRepository;

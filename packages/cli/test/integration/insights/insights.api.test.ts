@@ -17,13 +17,16 @@ import { createCustomRoleWithScopeSlugs } from '../shared/db/roles';
 import { createUser } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils';
+import { authEndpoints } from '@test-integration/endpoint-groups/auth';
+import { insightsEndpoints } from '@test-integration/endpoint-groups/insights';
+import { licenseEndpoints } from '@test-integration/endpoint-groups/license';
 
 mockInstance(Telemetry);
 
 const agents: Record<string, SuperAgentTest> = {};
 type CompactedInsightsEvent = Awaited<ReturnType<typeof createCompactedInsightsEvent>>;
 const testServer = utils.setupTestServer({
-	endpointGroups: ['insights', 'license', 'auth'],
+	endpointGroups: [insightsEndpoints, licenseEndpoints, authEndpoints],
 	enabledFeatures: ['feat:insights:viewSummary', 'feat:insights:viewDashboard'],
 	quotas: { 'quota:insights:maxHistoryDays': 365 },
 	modules: ['insights'],

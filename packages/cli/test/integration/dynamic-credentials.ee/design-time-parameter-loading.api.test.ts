@@ -46,6 +46,8 @@ import { decryptCredentialData, saveCredential } from '../shared/db/credentials'
 import { createMember } from '../shared/db/users';
 import { initNodeTypes, setupTestServer } from '../shared/utils';
 import { loadNodesFromDist } from '../shared/utils/node-types-data';
+import { credentialsEndpoints } from '@test-integration/endpoint-groups/credentials';
+import { dynamicNodeParametersEndpoints } from '@test-integration/endpoint-groups/dynamic-node-parameters';
 
 mockInstance(Telemetry);
 
@@ -58,7 +60,7 @@ mockInstance(DynamicCredentialsConfig, {
 });
 
 const testServer = setupTestServer({
-	endpointGroups: ['dynamic-node-parameters', 'credentials'],
+	endpointGroups: [dynamicNodeParametersEndpoints, credentialsEndpoints],
 	enabledFeatures: ['feat:sharing', 'feat:dynamicCredentials'],
 	modules: ['dynamic-credentials'],
 });

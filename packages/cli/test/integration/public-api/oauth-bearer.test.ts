@@ -11,6 +11,7 @@ import { mock } from 'vitest-mock-extended';
 
 import { createMember, createOwnerWithApiKey } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 const CHALLENGE =
 	'Bearer resource_metadata="https://n8n.test/.well-known/oauth-protected-resource/api/v1"';
@@ -22,7 +23,7 @@ const pipeline = mock<AuthenticationPipeline>();
 const authenticationService = mock<AuthenticationService>();
 
 describe('Public API with OAuth2 bearer tokens', () => {
-	const testServer = setupTestServer({ endpointGroups: ['publicApi'] });
+	const testServer = setupTestServer({ endpointGroups: [publicApiEndpoints] });
 
 	beforeAll(async () => {
 		await testDb.init();

@@ -3,11 +3,12 @@ import { Container } from '@n8n/di';
 import { setupTestServer } from '@test-integration/utils';
 
 import { McpSettingsService } from '../mcp.settings.service';
+import { mcpEndpoints } from '@test-integration/endpoint-groups/mcp';
 
 const testServer = setupTestServer({
 	// Production order: the MCP middleware and metadata need the inbound-auth contracts.
 	modules: ['inbound-auth-core', 'oauth-server', 'mcp'],
-	endpointGroups: ['mcp'],
+	endpointGroups: [mcpEndpoints],
 });
 
 let mcpSettingsService: McpSettingsService;

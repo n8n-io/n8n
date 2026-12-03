@@ -33,10 +33,11 @@ import { getAllExecutions } from './shared/db/executions';
 import { createOwner } from './shared/db/users';
 import type { SuperAgentTest } from './shared/types';
 import { initNodeTypes, setupTestServer } from './shared/utils';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 mockInstance(Telemetry);
 
-const testServer = setupTestServer({ endpointGroups: ['workflows'] });
+const testServer = setupTestServer({ endpointGroups: [workflowsEndpoints] });
 
 const TRIGGER_NAME = 'Webhook';
 

@@ -7,6 +7,7 @@ import { WorkflowReviewPolicyService } from '@/services/workflow-review-policy.s
 import { createOwner } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import { setupTestServer } from '../shared/utils';
+import { securitySettingsEndpoints } from '@test-integration/endpoint-groups/security-settings';
 
 describe('SecuritySettingsController', () => {
 	const securitySettingsService = mockInstance(SecuritySettingsService);
@@ -15,7 +16,7 @@ describe('SecuritySettingsController', () => {
 		securityPolicyManagedByEnv: false,
 	});
 
-	const testServer = setupTestServer({ endpointGroups: ['security-settings'] });
+	const testServer = setupTestServer({ endpointGroups: [securitySettingsEndpoints] });
 	let ownerAgent: SuperAgentTest;
 
 	const readResult = {

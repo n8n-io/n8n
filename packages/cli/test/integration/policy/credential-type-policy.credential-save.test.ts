@@ -20,6 +20,8 @@ import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
 import { denyRule, putCredentialTypePolicy } from './shared/credential-type-policy';
 import { reloadPolicySnapshot } from './shared/policy-snapshot';
+import { credentialsEndpoints } from '@test-integration/endpoint-groups/credentials';
+import { typeAvailabilityPoliciesEndpoints } from '@test-integration/endpoint-groups/type-availability-policies';
 
 const CHECK_ID = 'credential-type-availability';
 
@@ -27,7 +29,7 @@ const BLOCKED = 'githubApi';
 const ALLOWED = 'httpBasicAuth';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['credentials', 'type-availability-policies'],
+	endpointGroups: [credentialsEndpoints, typeAvailabilityPoliciesEndpoints],
 	modules: ['policy-infrastructure', 'type-availability-policies'],
 	enabledFeatures: [
 		LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES,

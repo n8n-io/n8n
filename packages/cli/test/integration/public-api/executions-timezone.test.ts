@@ -9,6 +9,7 @@ import { CommunityPackagesService } from '@/modules/community-packages/community
 import { createExecution } from '../shared/db/executions';
 import { createOwnerWithApiKey } from '../shared/db/users';
 import { setupTestServer } from '../shared/utils';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 mockInstance(CommunityPackagesService);
 
@@ -18,7 +19,7 @@ const originalPoolSize = databaseConfig.postgresdb.poolSize;
 // Keep SET TIME ZONE and application queries on the same connection.
 databaseConfig.postgresdb.poolSize = 1;
 
-const testServer = setupTestServer({ endpointGroups: ['publicApi'] });
+const testServer = setupTestServer({ endpointGroups: [publicApiEndpoints] });
 const timezones = isPostgres
 	? ['UTC', 'Europe/Moscow', 'America/New_York', 'Asia/Kathmandu']
 	: ['UTC'];

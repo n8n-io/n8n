@@ -18,6 +18,9 @@ import { saveCredential } from '../shared/db/credentials';
 import { cleanupRolesAndScopes, createCustomRoleWithScopeSlugs } from '../shared/db/roles';
 import { createOwner } from '../shared/db/users';
 import { initCredentialsTypes, setupTestServer } from '../shared/utils';
+import { credentialsEndpoints } from '@test-integration/endpoint-groups/credentials';
+import { roleEndpoints } from '@test-integration/endpoint-groups/role';
+import { securitySettingsEndpoints } from '@test-integration/endpoint-groups/security-settings';
 
 /**
  * Authorization safety net for *instance* (global) custom roles.
@@ -37,7 +40,7 @@ describe('Instance (global) custom role authorization', () => {
 	mockInstance(InstanceSettingsLoaderConfig, { securityPolicyManagedByEnv: false });
 
 	const testServer = setupTestServer({
-		endpointGroups: ['credentials', 'role', 'security-settings'],
+		endpointGroups: [credentialsEndpoints, roleEndpoints, securitySettingsEndpoints],
 		enabledFeatures: ['feat:sharing', 'feat:customRoles', 'feat:personalSpacePolicy'],
 	});
 

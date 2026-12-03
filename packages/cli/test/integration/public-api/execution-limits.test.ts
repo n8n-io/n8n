@@ -12,9 +12,10 @@ import {
 	createOwnerWithApiKey,
 } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['publicApi'],
+	endpointGroups: [publicApiEndpoints],
 	modules: ['execution-limits'],
 	enabledFeatures: [LICENSE_FEATURES.EXECUTION_LIMITS, LICENSE_FEATURES.PROJECT_ROLE_ADMIN],
 	quotas: { 'quota:maxTeamProjects': -1 },

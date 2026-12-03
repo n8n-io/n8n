@@ -17,6 +17,7 @@ import {
 } from '@/modules/sso-saml/service-provider.ee';
 
 import * as utils from '../shared/utils/';
+import { samlEndpoints } from '@test-integration/endpoint-groups/saml';
 
 const IDP_ENTITY_ID = 'https://idp.example.com/metadata';
 const OTHER_SP_ENTITY_ID = 'https://other-sp.example.com/metadata';
@@ -36,7 +37,7 @@ type LoginResponseFields = {
 type Signing = { assertion: boolean; response: boolean };
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['saml'],
+	endpointGroups: [samlEndpoints],
 	enabledFeatures: ['feat:saml'],
 });
 

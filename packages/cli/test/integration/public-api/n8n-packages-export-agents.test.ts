@@ -42,9 +42,10 @@ import { setupTestServer } from '@test-integration/utils';
 import { storedAgentConfig } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
 import { AgentSkillRepository } from '@/modules/agents/repositories/agent-skill.repository';
 import { createSkill, deleteAllSkills, toSkillContent } from '@/modules/skills/testing';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 beforeAll(async () => await testModules.loadModules(['n8n-packages', 'skills', 'agents']));
-const server = setupTestServer({ endpointGroups: ['publicApi'] });
+const server = setupTestServer({ endpointGroups: [publicApiEndpoints] });
 let owner: User;
 let project: Project;
 let otherProject: Project;

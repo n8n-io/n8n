@@ -18,6 +18,7 @@ import { JwtService } from '@n8n/backend-services';
 
 import { createUser } from '../shared/db/users';
 import * as utils from '../shared/utils';
+import { authEndpoints } from '@test-integration/endpoint-groups/auth';
 
 // Must be set before module init reads the env var.
 process.env.N8N_ENV_FEAT_TOKEN_EXCHANGE = 'true';
@@ -68,7 +69,7 @@ function makeExternalJwt(
 }
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['auth'],
+	endpointGroups: [authEndpoints],
 	enabledFeatures: ['feat:tokenExchange'],
 	modules: ['token-exchange'],
 });

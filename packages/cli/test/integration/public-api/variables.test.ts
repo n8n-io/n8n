@@ -13,11 +13,12 @@ import {
 	getVariableByKey,
 } from '@test-integration/db/variables';
 import { setupTestServer } from '@test-integration/utils';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 describe('Variables in Public API', () => {
 	let owner: User;
 	let project: Project;
-	const testServer = setupTestServer({ endpointGroups: ['publicApi'] });
+	const testServer = setupTestServer({ endpointGroups: [publicApiEndpoints] });
 	const licenseErrorMessage = new FeatureNotLicensedError('feat:variables').message;
 
 	beforeAll(async () => {

@@ -13,8 +13,12 @@ import { setupTestServer } from '@test-integration/utils';
 
 import { McpServerApiKeyService } from '../mcp-api-key.service';
 import { McpSettingsService } from '../mcp.settings.service';
+import { mcpEndpoints } from '@test-integration/endpoint-groups/mcp';
 
-const testServer = setupTestServer({ modules: ['oauth-server', 'mcp'], endpointGroups: ['mcp'] });
+const testServer = setupTestServer({
+	modules: ['oauth-server', 'mcp'],
+	endpointGroups: [mcpEndpoints],
+});
 
 mockInstance(AiGatewayService, {
 	isAvailable: vi.fn().mockResolvedValue({ available: false }),

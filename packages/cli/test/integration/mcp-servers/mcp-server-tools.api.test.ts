@@ -34,9 +34,10 @@ import { v7 as uuidv7 } from 'uuid';
 import { createExecution } from '../shared/db/executions';
 import { createMember, createOwner } from '../shared/db/users';
 import * as utils from '../shared/utils/';
+import { mcpServersEndpoints } from '@test-integration/endpoint-groups/mcp-servers';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['mcp-servers'],
+	endpointGroups: [mcpServersEndpoints],
 	modules: ['mcp-servers'],
 });
 

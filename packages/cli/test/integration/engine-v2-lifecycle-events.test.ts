@@ -32,10 +32,11 @@ import { WorkflowRunner } from '@/workflow-runner';
 
 import { createOwner } from './shared/db/users';
 import { initNodeTypes, setupTestServer } from './shared/utils';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 mockInstance(Telemetry);
 
-setupTestServer({ endpointGroups: ['workflows'] });
+setupTestServer({ endpointGroups: [workflowsEndpoints] });
 
 const TRIGGER_NAME = 'When clicking Execute';
 const SET_NAME = 'Edit Fields';

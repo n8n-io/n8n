@@ -4,6 +4,7 @@ import { createOwner } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
 
 import { McpServerApiKeyService } from '../mcp-api-key.service';
+import { mcpEndpoints } from '@test-integration/endpoint-groups/mcp';
 
 // Regression guard for IAM-574: ApiKeyAuthStrategy must be registered regardless
 // of whether the public API is enabled, otherwise MCP API keys stop working on
@@ -13,7 +14,7 @@ import { McpServerApiKeyService } from '../mcp-api-key.service';
 // strategy-registration wiring.
 // Loading the MCP module plus DB init can exceed the default 30s hook timeout
 // on the Postgres CI shard under load; give the shared setup extra headroom.
-utils.setupTestServer({ modules: ['mcp'], endpointGroups: ['mcp'], setupTimeout: 60_000 });
+utils.setupTestServer({ modules: ['mcp'], endpointGroups: [mcpEndpoints], setupTimeout: 60_000 });
 
 describe('McpServerApiKeyService.verifyApiKey with public API disabled', () => {
 	it('still authenticates valid MCP API keys', async () => {

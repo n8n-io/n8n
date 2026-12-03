@@ -8,8 +8,9 @@ import { v4 as uuid } from 'uuid';
 import { createOwner, createMember } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
-const testServer = utils.setupTestServer({ endpointGroups: ['workflows'] });
+const testServer = utils.setupTestServer({ endpointGroups: [workflowsEndpoints] });
 
 // The endpoint is gated behind the publication service flag; enable it for the suite.
 let originalUseWorkflowPublicationService: boolean;

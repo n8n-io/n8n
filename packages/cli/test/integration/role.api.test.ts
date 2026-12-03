@@ -13,9 +13,10 @@ import { SecuritySettingsService } from '@/services/security-settings.service';
 import { createMember } from './shared/db/users';
 import type { SuperAgentTest } from './shared/types';
 import * as utils from './shared/utils/';
+import { roleEndpoints } from '@test-integration/endpoint-groups/role';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['role'],
+	endpointGroups: [roleEndpoints],
 });
 
 let memberAgent: SuperAgentTest;

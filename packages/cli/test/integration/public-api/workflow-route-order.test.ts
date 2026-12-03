@@ -12,6 +12,7 @@ import { createOwnerWithApiKey } from '../shared/db/users';
 import { createWorkflowHistoryItem } from '../shared/db/workflow-history';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 /**
  * `GET /workflows/:workflowId/:workflowVersionId` matches every two-segment GET path under
@@ -26,7 +27,7 @@ mockInstance(Telemetry);
 let owner: User;
 let authOwnerAgent: SuperAgentTest;
 
-const testServer = utils.setupTestServer({ endpointGroups: ['publicApi'] });
+const testServer = utils.setupTestServer({ endpointGroups: [publicApiEndpoints] });
 
 beforeAll(async () => {
 	owner = await createOwnerWithApiKey();

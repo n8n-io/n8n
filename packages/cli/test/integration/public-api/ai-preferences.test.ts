@@ -23,8 +23,9 @@ import {
 	createOwnerWithApiKey,
 } from '../shared/db/users';
 import { setupTestServer } from '../shared/utils/';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
-const testServer = setupTestServer({ endpointGroups: ['publicApi'] });
+const testServer = setupTestServer({ endpointGroups: [publicApiEndpoints] });
 
 let owner: User;
 let admin: User;

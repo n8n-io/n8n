@@ -25,12 +25,14 @@ import {
 	stubWorkflowValidation,
 	versionUpdatePayload,
 } from './support/workflow-review-test-data';
+import { workflowReviewsEndpoints } from '@test-integration/endpoint-groups/workflow-reviews';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 mockInstance(ActiveWorkflowManager);
 const workflowValidationService = mockInstance(WorkflowValidationService);
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['workflow-reviews', 'workflows'],
+	endpointGroups: [workflowReviewsEndpoints, workflowsEndpoints],
 	enabledFeatures: ['feat:workflowReviews'],
 	modules: ['workflow-reviews', 'inbox'],
 });

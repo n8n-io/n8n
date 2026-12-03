@@ -47,12 +47,13 @@ import { setSamlLoginEnabled } from '@/modules/sso-saml/saml-helpers';
 import { OwnershipService } from '@/services/ownership.service';
 import { CHANGE_ROLE_ERROR_MESSAGES } from '@/services/user.service';
 import { Telemetry } from '@/telemetry';
+import { usersEndpoints } from '@test-integration/endpoint-groups/users';
 
 mockInstance(Telemetry);
 mockInstance(ExecutionService);
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['users'],
+	endpointGroups: [usersEndpoints],
 	enabledFeatures: ['feat:advancedPermissions'],
 });
 

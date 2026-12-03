@@ -38,6 +38,7 @@ import { linkSkill } from '../test-utils/skill-source-fixtures';
 import { createAdmin, createMember, createOwner } from '@test-integration/db/users';
 import type { SuperAgentTest } from '@test-integration/types';
 import { setupTestServer } from '@test-integration/utils';
+import { aiEndpoints } from '@test-integration/endpoint-groups/ai';
 
 const REPO = 'https://github.com/acme/skills';
 
@@ -64,7 +65,7 @@ afterAll(() => {
 });
 
 describe('SkillSourceController', () => {
-	const server = setupTestServer({ endpointGroups: ['ai'] });
+	const server = setupTestServer({ endpointGroups: [aiEndpoints] });
 	const postHog = mockInstance(PostHogClient);
 	const github = new FakeGitHub();
 	let ownerUser: User;

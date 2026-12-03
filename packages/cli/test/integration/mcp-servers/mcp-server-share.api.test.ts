@@ -20,13 +20,14 @@ import type { MockInstance } from 'vitest';
 
 import { createAdmin, createMember, createUser } from '../shared/db/users';
 import * as utils from '../shared/utils/';
+import { mcpServersEndpoints } from '@test-integration/endpoint-groups/mcp-servers';
 
 /**
  * The share page of a server reads one of two endpoints. The signed-in one gives the
  * description and the tools to a person who can connect. The public one never does.
  */
 const testServer = utils.setupTestServer({
-	endpointGroups: ['mcp-servers'],
+	endpointGroups: [mcpServersEndpoints],
 	modules: ['mcp-servers'],
 });
 

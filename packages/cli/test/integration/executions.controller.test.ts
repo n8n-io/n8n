@@ -30,6 +30,7 @@ import {
 import { createCustomRoleWithScopeSlugs } from './shared/db/roles';
 import { createMember, createOwner } from './shared/db/users';
 import { setupTestServer } from './shared/utils';
+import { executionsEndpoints } from '@test-integration/endpoint-groups/executions';
 
 mockInstance(WaitTracker);
 mockInstance(ConcurrencyControlService, {
@@ -37,7 +38,7 @@ mockInstance(ConcurrencyControlService, {
 	isEnabled: false,
 });
 
-const testServer = setupTestServer({ endpointGroups: ['executions'] });
+const testServer = setupTestServer({ endpointGroups: [executionsEndpoints] });
 
 let owner: User;
 let member: User;

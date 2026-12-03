@@ -46,9 +46,10 @@ import {
 } from '../shared/db/users';
 import type { SaveCredentialFunction, SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils';
+import { credentialsEndpoints } from '@test-integration/endpoint-groups/credentials';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['credentials'],
+	endpointGroups: [credentialsEndpoints],
 	enabledFeatures: ['feat:sharing'],
 	quotas: {
 		'quota:maxTeamProjects': -1,

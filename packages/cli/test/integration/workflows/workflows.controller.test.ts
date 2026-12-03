@@ -74,6 +74,7 @@ import { createWorkflowPublishHistoryItem } from '../shared/db/workflow-publish-
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
 import { makeWorkflow, MOCK_PINDATA } from '../shared/utils/';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 let owner: Person;
 let member: Person;
@@ -82,7 +83,7 @@ let anotherMember: Person;
 let authOwnerAgent: SuperAgentTest;
 let authMemberAgent: SuperAgentTest;
 const testServer = utils.setupTestServer({
-	endpointGroups: ['workflows'],
+	endpointGroups: [workflowsEndpoints],
 	enabledFeatures: ['feat:sharing'],
 	quotas: {
 		'quota:maxTeamProjects': -1,

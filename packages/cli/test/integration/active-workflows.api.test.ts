@@ -14,6 +14,7 @@ import { Container } from '@n8n/di';
 import { createMember, createOwner } from './shared/db/users';
 import type { SuperAgentTest } from './shared/types';
 import * as utils from './shared/utils/';
+import { activeWorkflowsEndpoints } from '@test-integration/endpoint-groups/active-workflows';
 
 let owner: User;
 let member: User;
@@ -21,7 +22,7 @@ let anotherMember: User;
 let authOwnerAgent: SuperAgentTest;
 let authMemberAgent: SuperAgentTest;
 
-const testServer = utils.setupTestServer({ endpointGroups: ['activeWorkflows'] });
+const testServer = utils.setupTestServer({ endpointGroups: [activeWorkflowsEndpoints] });
 
 beforeEach(async () => {
 	await testDb.truncate([

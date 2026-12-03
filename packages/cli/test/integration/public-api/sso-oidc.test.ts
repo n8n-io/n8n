@@ -16,6 +16,8 @@ import { createOwnerWithApiKey } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
 import { sampleConfig as sampleSamlConfig } from '../saml/sample-metadata';
+import { oidcEndpoints } from '@test-integration/endpoint-groups/oidc';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 // OIDC config writes validate the provider by running discovery against the discovery
 // endpoint. Stub it so the tests exercise our handler without hitting the network.
@@ -42,7 +44,7 @@ const validConfig = {
 describe('OIDC SSO configuration in Public API', () => {
 	let owner: User;
 	const testServer = setupTestServer({
-		endpointGroups: ['publicApi', 'oidc'],
+		endpointGroups: [publicApiEndpoints, oidcEndpoints],
 	});
 	const licenseErrorMessage = new FeatureNotLicensedError('feat:oidc').message;
 

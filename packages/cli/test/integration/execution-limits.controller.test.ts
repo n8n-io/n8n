@@ -8,9 +8,11 @@ import { DataSource } from '@n8n/typeorm';
 import { cleanupRolesAndScopes, createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createAdmin, createMember, createOwner, createUser } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
+import { executionLimitsEndpoints } from '@test-integration/endpoint-groups/execution-limits';
+import { projectEndpoints } from '@test-integration/endpoint-groups/project';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['execution-limits', 'project'],
+	endpointGroups: [executionLimitsEndpoints, projectEndpoints],
 	modules: ['execution-limits'],
 	enabledFeatures: [LICENSE_FEATURES.EXECUTION_LIMITS, LICENSE_FEATURES.PROJECT_ROLE_ADMIN],
 	quotas: { 'quota:maxTeamProjects': -1 },

@@ -12,13 +12,14 @@ import { Telemetry } from '@/telemetry';
 
 import { createUser } from '../shared/db/users';
 import * as utils from '../shared/utils/';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 mockInstance(Telemetry);
 
 let member: User;
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['workflows'],
+	endpointGroups: [workflowsEndpoints],
 	enabledFeatures: ['feat:sharing', 'feat:advancedPermissions'],
 });
 

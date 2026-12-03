@@ -32,6 +32,7 @@ import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createMember, createOwner } from '@test-integration/db/users';
 import type { SuperAgentTest } from '@test-integration/types';
 import { setupTestServer } from '@test-integration/utils';
+import { aiEndpoints } from '@test-integration/endpoint-groups/ai';
 
 const skillMd = (name: string, body = `Follow ${name}.`, description = `${name} description`) =>
 	`---\nname: ${name}\ndescription: ${description}\n---\n\n${body}\n`;
@@ -53,7 +54,7 @@ afterAll(() => {
 });
 
 describe('Sources in the skills table', () => {
-	const server = setupTestServer({ endpointGroups: ['ai'] });
+	const server = setupTestServer({ endpointGroups: [aiEndpoints] });
 	const postHog = mockInstance(PostHogClient);
 	const github = new FakeGitHub();
 	let memberUser: User;

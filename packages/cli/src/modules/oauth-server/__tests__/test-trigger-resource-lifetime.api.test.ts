@@ -16,6 +16,7 @@ import { OAuthTokenService } from '@/modules/oauth-server/oauth-token.service';
 import { CacheService, UrlService } from '@n8n/backend-services';
 import { ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 import { TestWebhookRegistrationsService } from '@/webhooks/test-webhook-registrations.service';
+import { mcpEndpoints } from '@test-integration/endpoint-groups/mcp';
 
 /**
  * A run re-verifies its token on every dynamic-credential access, and outlives the
@@ -24,7 +25,7 @@ import { TestWebhookRegistrationsService } from '@/webhooks/test-webhook-registr
  */
 setupTestServer({
 	modules: ['oauth-server', 'mcp'],
-	endpointGroups: ['mcp'],
+	endpointGroups: [mcpEndpoints],
 	setupTimeout: 30_000,
 });
 

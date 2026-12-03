@@ -25,6 +25,7 @@ import { COMMUNITY_PACKAGE_VERSION } from '../shared/constants';
 import { addApiKey, createOwner } from '../shared/db/users';
 import { setupTestServer } from '../shared/utils';
 import { mockNode, mockPackage, mockPackageName } from '../shared/utils/community-nodes';
+import { publicApiEndpoints } from '@test-integration/endpoint-groups/public-api';
 
 const COMMUNITY_PACKAGE_API_SCOPES: ApiKeyScope[] = [
 	'communityPackage:install',
@@ -46,7 +47,7 @@ const mockedVettedPackage = mock<CommunityNodeType>({
 });
 
 const testServer = setupTestServer({
-	endpointGroups: ['publicApi'],
+	endpointGroups: [publicApiEndpoints],
 	modules: ['community-packages'],
 });
 

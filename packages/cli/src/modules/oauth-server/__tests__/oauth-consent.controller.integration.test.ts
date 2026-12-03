@@ -12,10 +12,14 @@ import { setupTestServer } from '@test-integration/utils';
 import { OAuthClient } from '../database/entities/oauth-client.entity';
 import type { OAuthSessionPayload } from '../oauth-session.service';
 import { sessionCookieFor, TEST_FLOW_ID } from './oauth-flow-test-utils';
+import { mcpEndpoints } from '@test-integration/endpoint-groups/mcp';
 
 // This suite starts backend modules and a database. The integration runner reuses
 // the migrated SQLite template in CI.
-const testServer = setupTestServer({ endpointGroups: ['mcp'], modules: ['oauth-server', 'mcp'] });
+const testServer = setupTestServer({
+	endpointGroups: [mcpEndpoints],
+	modules: ['oauth-server', 'mcp'],
+});
 
 let owner: User;
 let member: User;

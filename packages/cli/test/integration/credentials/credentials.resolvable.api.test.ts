@@ -30,6 +30,7 @@ import {
 import { createAdmin, createMember, createOwner } from '../shared/db/users';
 import * as utils from '../shared/utils';
 import { setupTestServer } from '../shared/utils';
+import { credentialsEndpoints } from '@test-integration/endpoint-groups/credentials';
 
 mockInstance(Telemetry);
 
@@ -42,7 +43,7 @@ mockInstance(DynamicCredentialsConfig, {
 });
 
 const testServer = setupTestServer({
-	endpointGroups: ['credentials'],
+	endpointGroups: [credentialsEndpoints],
 	enabledFeatures: ['feat:sharing', 'feat:dynamicCredentials'],
 	modules: ['dynamic-credentials'],
 });

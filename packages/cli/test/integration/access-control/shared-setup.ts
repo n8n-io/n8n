@@ -14,6 +14,8 @@ import { createAdmin, createOwner, createMember, createUser } from '../shared/db
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
 
+import { credentialsEndpoints } from '@test-integration/endpoint-groups/credentials';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 /**
  * Shared test setup and utilities for access control tests
  * Provides common infrastructure for user management, project setup, and role creation
@@ -60,7 +62,7 @@ export interface TestContext {
  */
 export function createTestServer() {
 	return utils.setupTestServer({
-		endpointGroups: ['workflows', 'credentials'],
+		endpointGroups: [workflowsEndpoints, credentialsEndpoints],
 		enabledFeatures: ['feat:sharing', 'feat:customRoles'],
 		quotas: {
 			'quota:maxTeamProjects': -1,

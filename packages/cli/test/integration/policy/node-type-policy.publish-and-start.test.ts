@@ -28,6 +28,9 @@ import { createOwner } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
 import { reloadPolicySnapshot } from './shared/policy-snapshot';
+import { activeWorkflowsEndpoints } from '@test-integration/endpoint-groups/active-workflows';
+import { typeAvailabilityPoliciesEndpoints } from '@test-integration/endpoint-groups/type-availability-policies';
+import { workflowsEndpoints } from '@test-integration/endpoint-groups/workflows';
 
 const CHECK_ID = 'node-type-availability';
 
@@ -36,7 +39,7 @@ const SCHEDULE_TRIGGER = 'n8n-nodes-base.scheduleTrigger';
 const SET = 'n8n-nodes-base.set';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['workflows', 'activeWorkflows', 'type-availability-policies'],
+	endpointGroups: [workflowsEndpoints, activeWorkflowsEndpoints, typeAvailabilityPoliciesEndpoints],
 	modules: ['policy-infrastructure', 'type-availability-policies'],
 	enabledFeatures: [LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES],
 });

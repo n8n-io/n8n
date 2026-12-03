@@ -48,6 +48,7 @@ import { SKILL_PREVIEW_MAX_LENGTH } from '../../utils/skill-preview';
 import { createMember, createOwner } from '@test-integration/db/users';
 import type { SuperAgentTest } from '@test-integration/types';
 import { setupTestServer } from '@test-integration/utils';
+import { aiEndpoints } from '@test-integration/endpoint-groups/ai';
 
 const REPO = 'https://github.com/acme/skills';
 const FOLDER = `${REPO}/tree/main/skills`;
@@ -72,7 +73,7 @@ afterAll(() => {
 });
 
 describe('Skill source checks', () => {
-	const server = setupTestServer({ endpointGroups: ['ai'] });
+	const server = setupTestServer({ endpointGroups: [aiEndpoints] });
 	const postHog = mockInstance(PostHogClient);
 	const github = new FakeGitHub();
 	let ownerUser: User;

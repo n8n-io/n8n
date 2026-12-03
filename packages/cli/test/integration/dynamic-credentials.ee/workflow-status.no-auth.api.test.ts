@@ -22,6 +22,7 @@ import { Telemetry } from '@/telemetry';
 import { createCredentials } from '../shared/db/credentials';
 import { createUser } from '../shared/db/users';
 import * as utils from '../shared/utils';
+import { credentialsEndpoints } from '@test-integration/endpoint-groups/credentials';
 
 mockInstance(Telemetry);
 
@@ -38,7 +39,7 @@ mockInstance(DynamicCredentialsConfig, {
 });
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['credentials'],
+	endpointGroups: [credentialsEndpoints],
 	enabledFeatures: ['feat:externalSecrets'],
 	modules: ['dynamic-credentials'],
 });

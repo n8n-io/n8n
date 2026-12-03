@@ -22,9 +22,10 @@ import { createMember, createOwner } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
 
 import { indexVersion } from './shared/workflow-index';
+import { typeAvailabilityPoliciesEndpoints } from '@test-integration/endpoint-groups/type-availability-policies';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['type-availability-policies'],
+	endpointGroups: [typeAvailabilityPoliciesEndpoints],
 	modules: ['type-availability-policies'],
 	enabledFeatures: [LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES],
 });

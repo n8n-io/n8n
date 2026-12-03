@@ -20,6 +20,7 @@ import { InstanceAiSettingsService } from '@/modules/instance-ai/instance-ai-set
 import { createMember, createOwner } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import { setupTestServer } from '../shared/utils';
+import { moduleSettingsEndpoints } from '@test-integration/endpoint-groups/module-settings';
 
 // A stand-in for the Assistant agent: these routes only need a registered provider.
 const provider: SystemAgentProvider = {
@@ -40,7 +41,7 @@ describe('Assistant agent eval routes', () => {
 	mockInstance(InstanceAiSettingsService).isInstanceAiEnabled.mockReturnValue(true);
 	const evalThreadRestore = mockInstance(EvalThreadRestoreService);
 	mockInstance(FailedExecutionPortabilityService);
-	const server = setupTestServer({ endpointGroups: ['module-settings'] });
+	const server = setupTestServer({ endpointGroups: [moduleSettingsEndpoints] });
 
 	let owner: User;
 	let ownerAgent: SuperAgentTest;
