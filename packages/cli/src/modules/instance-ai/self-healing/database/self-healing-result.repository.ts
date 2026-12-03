@@ -1,4 +1,9 @@
-import type { InboxCounts, InboxState, SelfHealingReviewState } from '@n8n/api-types';
+import type {
+	ExecutionSelfHealingStatus,
+	InboxCounts,
+	InboxState,
+	SelfHealingReviewState,
+} from '@n8n/api-types';
 import {
 	BaseRepository,
 	SharedWorkflow,
@@ -211,6 +216,84 @@ export class SelfHealingResultRepository extends BaseRepository<SelfHealingResul
 			open: Number(counts.find((row) => row.state === 'open')?.count ?? 0),
 			closed: Number(counts.find((row) => row.state === 'closed')?.count ?? 0),
 		};
+	}
+
+	/**
+	 * Counts reviewer-visible open results per workflow. Like `openResultsForWorkflowQuery`, a
+	 * result counts for its triggering workflow and for each workflow that a pending suggestion changes.
+	 */
+	async countOpenByWorkflowIds(
+		access: SelfHealingInboxAccess,
+		workflowIds: string[],
+	): Promise<Map<string, number>> {
+		if (workflowIds.length === 0) return new Map();
+
+		const rows = await this.inboxQuery(access)
+			.leftJoin(
+				WorkflowSuggestion,
+				'suggestion',
+				"suggestion.selfHealingResultId = result.id AND suggestion.state = 'pending'",
+			)
+			.select('result.id', 'resultId')
+			.addSelect('result.workflowId', 'triggerId')
+			.addSelect('suggestion.workflowId', 'targetId')
+			.andWhere("result.reviewState = 'open'")
+			.andWhere(
+				'(result.workflowId IN (:...workflowIds) OR suggestion.workflowId IN (:...workflowIds))',
+				{
+					workflowIds,
+				},
+			)
+			.getRawMany<{ resultId: string; triggerId: string; targetId: string | null }>();
+
+		const requested = new Set(workflowIds);
+		const resultIdsByWorkflowId = new Map<string, Set<string>>();
+		const add = (workflowId: string | null, resultId: string) => {
+			if (workflowId === null || !requested.has(workflowId)) return;
+			const resultIds = resultIdsByWorkflowId.get(workflowId) ?? new Set<string>();
+			resultIdsByWorkflowId.set(workflowId, resultIds.add(resultId));
+		};
+		for (const row of rows) {
+			add(row.triggerId, row.resultId);
+			add(row.targetId, row.resultId);
+		}
+		return new Map(
+			[...resultIdsByWorkflowId].map(([workflowId, resultIds]) => [workflowId, resultIds.size]),
+		);
+	}
+
+	async findOpenByExecutionIds(
+		access: SelfHealingInboxAccess,
+		executionIds: string[],
+	): Promise<Map<string, ExecutionSelfHealingStatus>> {
+		if (executionIds.length === 0) return new Map();
+
+		const rows = await this.inboxQuery(access)
+			.select([
+				'result.id',
+				'result.executionId',
+				'result.projectId',
+				'result.workflowId',
+				'result.outcome',
+			])
+			.andWhere('result.executionId IN (:...executionIds)', { executionIds })
+			.andWhere("result.reviewState = 'open'")
+			.orderBy('result.updatedAt', 'DESC')
+			.addOrderBy('result.id', 'ASC')
+			.getMany();
+
+		const byExecutionId = new Map<string, ExecutionSelfHealingStatus>();
+		for (const row of rows) {
+			if (!byExecutionId.has(row.executionId)) {
+				byExecutionId.set(row.executionId, {
+					resultId: row.id,
+					projectId: row.projectId,
+					workflowId: row.workflowId,
+					outcome: row.outcome,
+				});
+			}
+		}
+		return byExecutionId;
 	}
 
 	async getResult(

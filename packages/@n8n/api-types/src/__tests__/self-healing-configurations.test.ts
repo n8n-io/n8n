@@ -1,4 +1,7 @@
 import {
+	GetExecutionSelfHealingStatusDto,
+	GetWorkflowSelfHealingStatusDto,
+	SELF_HEALING_STATUS_BATCH_LIMIT,
 	SaveSelfHealingConfigurationDto,
 	UpdateSelfHealingConfigurationDto,
 } from '../self-healing-configurations';
@@ -57,3 +60,27 @@ it.each([SaveSelfHealingConfigurationDto, UpdateSelfHealingConfigurationDto])(
 		expect(dto.safeParse({ ...input, includeSubWorkflows: 'yes' }).success).toBe(false);
 	},
 );
+
+describe('batch status DTOs', () => {
+	const cases = [
+		{ dto: GetWorkflowSelfHealingStatusDto, field: 'workflowIds' },
+		{ dto: GetExecutionSelfHealingStatusDto, field: 'executionIds' },
+	] as const;
+
+	it.each(cases)('accepts one ID and the batch limit of $field', ({ dto, field }) => {
+		expect(dto.parse({ [field]: ['id-0'] })).toEqual({ [field]: ['id-0'] });
+		const ids = Array.from({ length: SELF_HEALING_STATUS_BATCH_LIMIT }, (_, i) => `id-${i}`);
+		expect(dto.parse({ [field]: ids })).toEqual({ [field]: ids });
+	});
+
+	it.each(cases)('rejects empty, oversized, or invalid $field lists', ({ dto, field }) => {
+		const tooMany = Array.from(
+			{ length: SELF_HEALING_STATUS_BATCH_LIMIT + 1 },
+			(_, i) => `id-${i}`,
+		);
+		expect(dto.safeParse({ [field]: [] }).success).toBe(false);
+		expect(dto.safeParse({ [field]: tooMany }).success).toBe(false);
+		expect(dto.safeParse({ [field]: [''] }).success).toBe(false);
+		expect(dto.safeParse({ [field]: ['a'.repeat(37)] }).success).toBe(false);
+	});
+});

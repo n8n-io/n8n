@@ -232,12 +232,32 @@ export class SelfHealingConfigurationRepository extends BaseRepository<SelfHeali
 		return await whereCoversWorkflow(query, 'configuration', ':workflowId').getOne();
 	}
 
-	async hasConfiguration(projectId: string) {
-		return await this.existsBy({ projectId });
+	/** Covering configuration per non-archived workflow (at most one per workflow). */
+	async findCoveringByWorkflowIds(
+		workflowIds: string[],
+	): Promise<
+		Array<{ workflowId: string; projectId: string; configurationId: number; enabled: boolean }>
+	> {
+		if (workflowIds.length === 0) return [];
+
+		const rows = await this.coveredWorkflowsQuery()
+			.select('workflow.id', 'workflowId')
+			.addSelect('owner.projectId', 'projectId')
+			.addSelect('configuration.id', 'configurationId')
+			.addSelect('configuration.enabled', 'enabled')
+			.andWhere('workflow.id IN (:...workflowIds)', { workflowIds })
+			.getRawMany<{
+				workflowId: string;
+				projectId: string;
+				configurationId: number;
+				enabled: boolean | number;
+			}>();
+
+		return rows.map((row) => ({ ...row, enabled: Boolean(row.enabled) }));
 	}
 
-	/** Count the workflows that an enabled configuration covers. */
-	private async countWatchedWorkflows() {
+	/** Non-archived workflows joined to the configuration of their owner project that covers them. */
+	private coveredWorkflowsQuery() {
 		const query = this.manager
 			.createQueryBuilder(WorkflowEntity, 'workflow')
 			.innerJoin(SharedWorkflow, 'owner', 'owner.workflowId = workflow.id AND owner.role = :role', {
@@ -248,10 +268,20 @@ export class SelfHealingConfigurationRepository extends BaseRepository<SelfHeali
 				'configuration',
 				'configuration.projectId = owner.projectId',
 			)
-			.where('workflow.isArchived = :archived', { archived: false })
-			.andWhere('configuration.enabled = :enabled', { enabled: true });
+			.where('workflow.isArchived = :archived', { archived: false });
+		return whereCoversWorkflow(query, 'configuration', 'workflow.id');
+	}
+
+	async hasConfiguration(projectId: string) {
+		return await this.existsBy({ projectId });
+	}
+
+	/** Count the workflows that an enabled configuration covers. */
+	private async countWatchedWorkflows() {
 		// One configuration covers a workflow, so no workflow is counted twice.
-		return await whereCoversWorkflow(query, 'configuration', 'workflow.id').getCount();
+		return await this.coveredWorkflowsQuery()
+			.andWhere('configuration.enabled = :enabled', { enabled: true })
+			.getCount();
 	}
 
 	/** Current adoption counts for the daily telemetry snapshot. */

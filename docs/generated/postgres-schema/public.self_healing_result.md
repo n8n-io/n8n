@@ -53,6 +53,7 @@
 | IDX_8366669b58b0f63a07cf2bbffc | CREATE INDEX "IDX_8366669b58b0f63a07cf2bbffc" ON public.self_healing_result USING btree ("backgroundUserId") |
 | IDX_9a3fe8a8f872917949d8de1bb4 | CREATE INDEX "IDX_9a3fe8a8f872917949d8de1bb4" ON public.self_healing_result USING btree ("workflowId") |
 | IDX_self_healing_result_configurationId | CREATE INDEX "IDX_self_healing_result_configurationId" ON public.self_healing_result USING btree ("configurationId") |
+| IDX_self_healing_result_executionId | CREATE INDEX "IDX_self_healing_result_executionId" ON public.self_healing_result USING btree ("executionId") |
 | PK_0a772d117fddff1eaf6a759e1b6 | CREATE UNIQUE INDEX "PK_0a772d117fddff1eaf6a759e1b6" ON public.self_healing_result USING btree (id) |
 
 ## Relations
