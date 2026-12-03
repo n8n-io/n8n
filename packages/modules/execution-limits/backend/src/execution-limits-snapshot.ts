@@ -1,4 +1,4 @@
-import type { ExecutionLimitPeriodUnit, ExecutionLimitSettings } from '@n8n/api-types';
+import type { ExecutionLimitPeriodUnit } from '@n8n/api-types';
 import { LicenseState, Logger } from '@n8n/backend-common';
 import { Publisher } from '@n8n/backend-services';
 import { Time } from '@n8n/constants';
@@ -10,9 +10,9 @@ import {
 	ExecutionLimitAssignmentRepository,
 	type PolicyAssignmentRow,
 } from './execution-limit-assignment.repository';
-import { resolveProjectPolicies } from './execution-limit-rules';
+import { instanceLimitsFrom, resolveProjectPolicies } from './execution-limit-rules';
 import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
-import type { ApplicableLimits } from './execution-limits.types';
+import type { ApplicableLimits, ExecutionLimits } from './execution-limits.types';
 
 export const REFRESH_INTERVAL_MS = 60 * Time.seconds.toMilliseconds;
 
@@ -37,7 +37,7 @@ export type LimitedScopes = {
 @Service()
 export class ExecutionLimitsSnapshot {
 	private loaded: {
-		settings: ExecutionLimitSettings;
+		instance: ExecutionLimits;
 		projectPolicies: ReadonlyMap<string, PolicyAssignmentRow>;
 		limitedScopes: LimitedScopes;
 	} | null = null;
@@ -77,7 +77,7 @@ export class ExecutionLimitsSnapshot {
 		const policy = projectId === null ? undefined : this.loaded.projectPolicies.get(projectId);
 
 		return {
-			instanceMaxExecutions: this.loaded.settings.instanceMaxExecutions,
+			instanceMaxExecutions: this.loaded.instance.maxExecutions,
 			projectMaxExecutions: policy?.maxExecutions ?? null,
 		};
 	}
@@ -122,13 +122,14 @@ export class ExecutionLimitsSnapshot {
 		]);
 		const { byProject: projectPolicies, projectsWithMultiplePolicies } =
 			resolveProjectPolicies(assignments);
+		const instance = instanceLimitsFrom(settings);
 		this.warnOfMultiplePolicies(projectsWithMultiplePolicies);
 
 		this.loaded = {
-			settings,
+			instance,
 			projectPolicies,
 			limitedScopes: {
-				instancePeriodUnit: settings.instanceMaxExecutions === null ? null : settings.periodUnit,
+				instancePeriodUnit: instance.maxExecutions === null ? null : instance.periodUnit,
 				projectPeriodUnits: new Map(
 					[...projectPolicies.values()]
 						.filter(({ maxExecutions }) => maxExecutions !== null)

@@ -24,6 +24,11 @@ export function isDefaultProjectLimitAboveInstanceLimit({
 	);
 }
 
+/** The instance limit will move out of the settings, so read it from the settings only here. */
+export function instanceLimitsFrom(settings: ExecutionLimitSettings): ExecutionLimits {
+	return { periodUnit: settings.periodUnit, maxExecutions: settings.instanceMaxExecutions };
+}
+
 /**
  * True when the maximum is above the instance limit and each policy period fits in one
  * instance period: the same period, or a day. Other periods are not compared, so a weekly
@@ -31,15 +36,15 @@ export function isDefaultProjectLimitAboveInstanceLimit({
  */
 export function isAboveInstanceLimit(
 	{ periodUnit, maxExecutions }: ExecutionLimits,
-	{ periodUnit: instancePeriodUnit, instanceMaxExecutions }: ExecutionLimitSettings,
+	instance: ExecutionLimits,
 ): boolean {
-	const fitsInInstancePeriod = periodUnit === instancePeriodUnit || periodUnit === 'day';
+	const fitsInInstancePeriod = periodUnit === instance.periodUnit || periodUnit === 'day';
 
 	return (
 		fitsInInstancePeriod &&
-		instanceMaxExecutions !== null &&
+		instance.maxExecutions !== null &&
 		maxExecutions !== null &&
-		maxExecutions > instanceMaxExecutions
+		maxExecutions > instance.maxExecutions
 	);
 }
 

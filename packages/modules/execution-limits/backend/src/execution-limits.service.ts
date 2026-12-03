@@ -5,6 +5,7 @@ import { BadRequestError } from '@n8n/errors';
 import {
 	diffProjectLimits,
 	diffLimitSettings,
+	instanceLimitsFrom,
 	isDefaultProjectLimitAboveInstanceLimit,
 } from './execution-limit-rules';
 import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
@@ -44,13 +45,13 @@ export class ExecutionLimitsService {
 	 * for an execution start. The period unit comes from here only.
 	 */
 	async getInstanceUsage(): Promise<{ usage: ExecutionUsage; maxExecutions: number | null }> {
-		const { periodUnit, instanceMaxExecutions } = await this.getSettings();
+		const { periodUnit, maxExecutions } = instanceLimitsFrom(await this.getSettings());
 		const usage = await this.usageService.getUsage({
 			scope: { type: 'instance' },
 			period: periodUnit,
 		});
 
-		return { usage, maxExecutions: instanceMaxExecutions };
+		return { usage, maxExecutions };
 	}
 
 	/**

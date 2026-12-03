@@ -3,6 +3,7 @@ import type { ExecutionLimitPeriodUnit } from '@n8n/api-types';
 import {
 	diffLimitSettings,
 	diffProjectLimits,
+	instanceLimitsFrom,
 	isAboveInstanceLimit,
 	isDefaultProjectLimitAboveInstanceLimit,
 	isSamePolicy,
@@ -31,6 +32,18 @@ describe('isDefaultProjectLimitAboveInstanceLimit', () => {
 	);
 });
 
+describe('instanceLimitsFrom', () => {
+	it('reads the period and the maximum of the instance from the settings', () => {
+		expect(
+			instanceLimitsFrom({
+				periodUnit: 'week',
+				instanceMaxExecutions: 100,
+				defaultProjectMaxExecutions: 50,
+			}),
+		).toEqual({ periodUnit: 'week', maxExecutions: 100 });
+	});
+});
+
 describe('isAboveInstanceLimit', () => {
 	it.each([
 		[101, 'month', 100, 'month', true],
@@ -45,13 +58,9 @@ describe('isAboveInstanceLimit', () => {
 	] as const)(
 		'with %s each %s and an instance limit of %s each %s returns %s',
 		(maxExecutions, periodUnit, instanceMaxExecutions, instancePeriodUnit, expected) => {
-			const settings = {
-				periodUnit: instancePeriodUnit,
-				instanceMaxExecutions,
-				defaultProjectMaxExecutions: null,
-			};
+			const instance = { periodUnit: instancePeriodUnit, maxExecutions: instanceMaxExecutions };
 
-			expect(isAboveInstanceLimit({ periodUnit, maxExecutions }, settings)).toBe(expected);
+			expect(isAboveInstanceLimit({ periodUnit, maxExecutions }, instance)).toBe(expected);
 		},
 	);
 });
