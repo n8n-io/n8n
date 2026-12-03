@@ -14,10 +14,13 @@ const FIRST_DAY = '2026-11-01';
 const YESTERDAY = '2026-11-19';
 
 const LIMITS: LimitedScopes = {
-	periodUnit: 'month',
-	hasInstanceLimit: true,
-	limitedProjectIds: new Set(['p1', 'p2']),
+	instancePeriodUnit: 'month',
+	projectPeriodUnits: new Map([
+		['p1', 'month'],
+		['p2', 'month'],
+	]),
 };
+const NO_LIMITS: LimitedScopes = { instancePeriodUnit: null, projectPeriodUnits: new Map() };
 
 const totals = (startedCount: number, blockedCount = 0, lastCountedAt: Date | null = null) =>
 	({ startedCount, blockedCount, lastCountedAt }) satisfies UsageTotals;
@@ -97,13 +100,17 @@ describe('ExecutionUsageCache', () => {
 			expect(repository.sumUsageOfLimitedProjects).toHaveBeenCalledWith(TODAY, TODAY, {});
 		});
 
-		it('passes an empty closed range on the first day of a period', async () => {
+		it('reads no closed days on the first day of a period', async () => {
 			vi.setSystemTime(new Date('2026-11-01T10:00:00.000Z'));
 
 			await cache.refresh();
 
-			expect(repository.sumInstanceUsage).toHaveBeenCalledWith('2026-11-01', '2026-10-31', {});
-			expect(repository.sumInstanceUsage).toHaveBeenCalledWith('2026-11-01', '2026-11-01', {});
+			expect(repository.sumInstanceUsage).toHaveBeenCalledExactlyOnceWith(
+				'2026-11-01',
+				'2026-11-01',
+				{},
+			);
+			expect(cache.read(INSTANCE, new Date('2026-11-01T10:00:00.000Z'))).not.toBeNull();
 		});
 
 		it('emits a refreshed event with the duration', async () => {
@@ -153,10 +160,7 @@ describe('ExecutionUsageCache', () => {
 
 	describe('scopes without a limit', () => {
 		it.each([
-			[
-				'no limit at all',
-				{ ...LIMITS, hasInstanceLimit: false, limitedProjectIds: new Set<string>() },
-			],
+			['no limit at all', NO_LIMITS],
 			['limits not loaded', null],
 		])('reads nothing and emits an unqueried refresh with %s', async (_name, limits) => {
 			snapshot.readLimitedScopes.mockReturnValue(limits);
@@ -174,11 +178,7 @@ describe('ExecutionUsageCache', () => {
 
 		it('drops the loaded usage when the last limit is removed', async () => {
 			await cache.refresh();
-			snapshot.readLimitedScopes.mockReturnValue({
-				...LIMITS,
-				hasInstanceLimit: false,
-				limitedProjectIds: new Set<string>(),
-			});
+			snapshot.readLimitedScopes.mockReturnValue(NO_LIMITS);
 
 			await cache.refresh();
 
@@ -186,10 +186,7 @@ describe('ExecutionUsageCache', () => {
 		});
 
 		it('does not read project usage with only an instance limit', async () => {
-			snapshot.readLimitedScopes.mockReturnValue({
-				...LIMITS,
-				limitedProjectIds: new Set<string>(),
-			});
+			snapshot.readLimitedScopes.mockReturnValue({ ...LIMITS, projectPeriodUnits: new Map() });
 
 			await cache.refresh();
 
@@ -198,7 +195,7 @@ describe('ExecutionUsageCache', () => {
 		});
 
 		it('does not read instance usage with only project limits', async () => {
-			snapshot.readLimitedScopes.mockReturnValue({ ...LIMITS, hasInstanceLimit: false });
+			snapshot.readLimitedScopes.mockReturnValue({ ...LIMITS, instancePeriodUnit: null });
 
 			await cache.refresh();
 
@@ -262,11 +259,19 @@ describe('ExecutionUsageCache', () => {
 			expect(cache.read(INSTANCE, resetsAt)).toBeNull();
 		});
 
-		it('returns null when the limits use another period unit than the load', async () => {
+		it('returns null for a scope whose limit uses another period unit than the load', async () => {
 			await cache.refresh();
-			snapshot.readLimitedScopes.mockReturnValue({ ...LIMITS, periodUnit: 'week' });
+			snapshot.readLimitedScopes.mockReturnValue({
+				instancePeriodUnit: 'week',
+				projectPeriodUnits: new Map([
+					['p1', 'day'],
+					['p2', 'month'],
+				]),
+			});
 
 			expect(cache.read(INSTANCE, NOW)).toBeNull();
+			expect(cache.read(PROJECT, NOW)).toBeNull();
+			expect(cache.read({ type: 'project', projectId: 'p2' }, NOW)).not.toBeNull();
 		});
 	});
 
@@ -289,7 +294,7 @@ describe('ExecutionUsageCache', () => {
 		it('returns null for a project that got its limit after the load', () => {
 			snapshot.readLimitedScopes.mockReturnValue({
 				...LIMITS,
-				limitedProjectIds: new Set(['p1', 'p2', 'p3']),
+				projectPeriodUnits: new Map([...LIMITS.projectPeriodUnits, ['p3', 'month']]),
 			});
 
 			expect(cache.read({ type: 'project', projectId: 'p3' }, NOW)).toBeNull();
@@ -299,6 +304,90 @@ describe('ExecutionUsageCache', () => {
 			snapshot.readLimitedScopes.mockReturnValue({ ...LIMITS });
 
 			expect(cache.read(PROJECT, NOW)?.executions).toBe(17);
+		});
+	});
+
+	describe('a period for each scope', () => {
+		const MIXED: LimitedScopes = {
+			instancePeriodUnit: 'week',
+			projectPeriodUnits: new Map([
+				['p1', 'day'],
+				['p2', 'week'],
+				['p3', 'month'],
+			]),
+		};
+
+		beforeEach(() => {
+			snapshot.readLimitedScopes.mockReturnValue(MIXED);
+			repository.sumInstanceUsage.mockImplementation(async (first, last) =>
+				last === TODAY ? totals(3) : first === '2026-11-16' ? totals(40) : totals(100),
+			);
+			repository.sumUsageOfLimitedProjects.mockImplementation(async (first, last) => {
+				if (last === TODAY) {
+					return new Map([
+						['p1', totals(2)],
+						['p2', totals(4)],
+						['p3', totals(6)],
+					]);
+				}
+				if (first === '2026-11-16') {
+					return new Map([
+						['p2', totals(10)],
+						['p3', totals(999)],
+					]);
+				}
+				if (first === FIRST_DAY) {
+					return new Map([
+						['p2', totals(888)],
+						['p3', totals(30)],
+					]);
+				}
+				return new Map();
+			});
+		});
+
+		it('reads the closed days of each period unit that a limit uses', async () => {
+			await cache.refresh();
+
+			// The week of 2026-11-20 starts on Monday 2026-11-16. A day has no closed days.
+			expect(repository.sumInstanceUsage).toHaveBeenCalledWith('2026-11-16', YESTERDAY, {});
+			expect(repository.sumUsageOfLimitedProjects).toHaveBeenCalledWith(
+				'2026-11-16',
+				YESTERDAY,
+				{},
+			);
+			expect(repository.sumUsageOfLimitedProjects).toHaveBeenCalledWith(FIRST_DAY, YESTERDAY, {});
+			expect(repository.sumUsageOfLimitedProjects).not.toHaveBeenCalledWith(TODAY, YESTERDAY, {});
+		});
+
+		it('gives each scope the usage and the period of its own unit', async () => {
+			await cache.refresh();
+
+			expect(cache.read(PROJECT, NOW)).toMatchObject({
+				executions: 2,
+				period: { unit: 'day' },
+			});
+			expect(cache.read({ type: 'project', projectId: 'p2' }, NOW)).toMatchObject({
+				executions: 14,
+				period: { unit: 'week' },
+			});
+			expect(cache.read({ type: 'project', projectId: 'p3' }, NOW)).toMatchObject({
+				executions: 36,
+				period: { unit: 'month' },
+			});
+			expect(cache.read(INSTANCE, NOW)).toMatchObject({
+				executions: 43,
+				period: { unit: 'week' },
+			});
+		});
+
+		it('returns null for a daily scope at the end of the day, and keeps the weekly and monthly scopes', async () => {
+			await cache.refresh();
+			const tomorrow = new Date('2026-11-21T00:00:00.000Z');
+
+			expect(cache.read(PROJECT, tomorrow)).toBeNull();
+			expect(cache.read({ type: 'project', projectId: 'p2' }, tomorrow)).not.toBeNull();
+			expect(cache.read({ type: 'project', projectId: 'p3' }, tomorrow)).not.toBeNull();
 		});
 	});
 

@@ -1,3 +1,4 @@
+import type { ExecutionLimitPeriodUnit } from '@n8n/api-types';
 import { LicenseState, Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { Time } from '@n8n/constants';
@@ -26,15 +27,30 @@ type ScopeTotals = {
 	projects: ReadonlyMap<string, UsageTotals>;
 };
 
-type Loaded = {
+type PeriodTotals = {
 	period: UsagePeriod;
+	/** The days of the period before today. They change rarely, so a refresh reuses them. */
+	closedDays: ScopeTotals;
+};
+
+type Loaded = {
 	today: string;
 	/** The limits that this load read usage for. */
 	limits: LimitedScopes;
-	/** The days of the period before today. They change rarely, so a refresh reuses them. */
-	closed: ScopeTotals;
-	current: ScopeTotals;
+	/** One entry for each period unit that a limit uses. */
+	periods: ReadonlyMap<ExecutionLimitPeriodUnit, PeriodTotals>;
+	/** Today belongs to the current period of every unit. */
+	todayTotals: ScopeTotals;
 };
+
+const NO_TOTALS: ScopeTotals = { instance: NO_USAGE, projects: new Map() };
+
+function periodUnitOf(limits: LimitedScopes | null, scope: UsageScope) {
+	if (!limits) return null;
+	return scope.type === 'instance'
+		? limits.instancePeriodUnit
+		: (limits.projectPeriodUnits.get(scope.projectId) ?? null);
+}
 
 /**
  * The usage of the current period for each scope that has a limit, held in memory so a
@@ -76,26 +92,31 @@ export class ExecutionUsageCache {
 
 	/**
 	 * `null` means the usage is not known: nothing is loaded, the scope had no limit at
-	 * the load, or the loaded period is over or has another unit than the limits.
+	 * the load, or its loaded period is over or has another unit than its limit now.
 	 */
 	read(scope: UsageScope, now: Date): ExecutionUsage | null {
 		const { loaded } = this;
-		if (!loaded || now >= loaded.period.resetsAt) return null;
-		if (this.snapshot.readLimitedScopes()?.periodUnit !== loaded.period.unit) return null;
+		if (!loaded) return null;
 
-		const { period, limits, closed, current } = loaded;
+		const unit = periodUnitOf(loaded.limits, scope);
+		if (unit === null || periodUnitOf(this.snapshot.readLimitedScopes(), scope) !== unit) {
+			return null;
+		}
+		const periodTotals = loaded.periods.get(unit);
+		if (!periodTotals || now >= periodTotals.period.resetsAt) return null;
+
+		const { period, closedDays } = periodTotals;
+		const { todayTotals } = loaded;
 		if (scope.type === 'instance') {
-			if (!limits.hasInstanceLimit) return null;
-			return toUsage(scope, period, closed.instance, current.instance);
+			return toUsage(scope, period, closedDays.instance, todayTotals.instance);
 		}
 
 		const { projectId } = scope;
-		if (!limits.limitedProjectIds.has(projectId)) return null;
 		return toUsage(
 			scope,
 			period,
-			closed.projects.get(projectId) ?? NO_USAGE,
-			current.projects.get(projectId) ?? NO_USAGE,
+			closedDays.projects.get(projectId) ?? NO_USAGE,
+			todayTotals.projects.get(projectId) ?? NO_USAGE,
 		);
 	}
 
@@ -126,40 +147,86 @@ export class ExecutionUsageCache {
 		}
 
 		const limits = this.snapshot.readLimitedScopes();
-		if (!limits || (!limits.hasInstanceLimit && limits.limitedProjectIds.size === 0)) {
+		if (!limits || (limits.instancePeriodUnit === null && limits.projectPeriodUnits.size === 0)) {
 			this.loaded = null;
 			return false;
 		}
 
-		const period = periodRange(limits.periodUnit, now);
 		const today = toUtcDay(now);
+		const yesterday = addUtcDays(today, -1);
 		const previous = this.loaded;
 		// The snapshot loads the limits about each minute and makes a new object each time,
 		// so the closed days are read again then. That picks up a new limit and late rows.
-		const closed =
-			previous?.limits === limits && previous.today === today
-				? previous.closed
-				: await this.loadTotals(limits, period.firstDay, addUtcDays(today, -1));
-		const current = await this.loadTotals(limits, today, today);
+		const canReuseClosedDays = previous?.limits === limits && previous.today === today;
 
-		this.loaded = { period, today, limits, closed, current };
+		const periods = new Map<ExecutionLimitPeriodUnit, PeriodTotals>();
+		for (const unit of this.activePeriodUnits(limits)) {
+			const period = periodRange(unit, now);
+			const closedDays =
+				(canReuseClosedDays ? previous.periods.get(unit)?.closedDays : undefined) ??
+				(await this.loadTotals(limits, period.firstDay, yesterday, unit));
+			periods.set(unit, { period, closedDays });
+		}
+		const todayTotals = await this.loadTotals(limits, today, today);
+
+		this.loaded = { today, limits, periods, todayTotals };
 		return true;
 	}
 
-	// One query after the other, so a refresh holds one pool connection at a time.
+	private activePeriodUnits(limits: LimitedScopes): Set<ExecutionLimitPeriodUnit> {
+		const units = new Set(limits.projectPeriodUnits.values());
+		if (limits.instancePeriodUnit !== null) units.add(limits.instancePeriodUnit);
+		return units;
+	}
+
+	/**
+	 * The totals of the scopes that count over `unit`, or of every limited scope with no unit.
+	 * One query after the other, so a refresh holds one pool connection at a time.
+	 */
 	private async loadTotals(
 		limits: LimitedScopes,
 		firstDay: string,
 		lastDay: string,
+		unit?: ExecutionLimitPeriodUnit,
 	): Promise<ScopeTotals> {
-		const projects =
-			limits.limitedProjectIds.size > 0
-				? await this.repository.sumUsageOfLimitedProjects(firstDay, lastDay, {})
-				: new Map<string, UsageTotals>();
-		const instance = limits.hasInstanceLimit
+		// The first day of a period has no closed days.
+		if (firstDay > lastDay) return NO_TOTALS;
+
+		const projects = await this.loadProjectTotals(limits, firstDay, lastDay, unit);
+		const includeInstance =
+			limits.instancePeriodUnit !== null &&
+			(unit === undefined || limits.instancePeriodUnit === unit);
+		const instance = includeInstance
 			? await this.repository.sumInstanceUsage(firstDay, lastDay, {})
 			: NO_USAGE;
 
 		return { instance, projects };
+	}
+
+	private async loadProjectTotals(
+		limits: LimitedScopes,
+		firstDay: string,
+		lastDay: string,
+		unit?: ExecutionLimitPeriodUnit,
+	): Promise<ReadonlyMap<string, UsageTotals>> {
+		if (limits.projectPeriodUnits.size === 0) return NO_TOTALS.projects;
+
+		if (unit === undefined) {
+			return await this.repository.sumUsageOfLimitedProjects(firstDay, lastDay, {});
+		}
+
+		const projectIds: string[] = [];
+		for (const [projectId, projectUnit] of limits.projectPeriodUnits) {
+			if (projectUnit === unit) projectIds.push(projectId);
+		}
+		if (projectIds.length === 0) return NO_TOTALS.projects;
+
+		const queried = await this.repository.sumUsageOfLimitedProjects(firstDay, lastDay, {});
+		const projects = new Map<string, UsageTotals>();
+		for (const projectId of projectIds) {
+			const totals = queried.get(projectId);
+			if (totals) projects.set(projectId, totals);
+		}
+		return projects;
 	}
 }
