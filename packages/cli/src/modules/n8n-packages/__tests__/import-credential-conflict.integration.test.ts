@@ -690,6 +690,7 @@ describe('credentialConflictPolicy', () => {
 describe('credentialConflictPolicy=overwrite writes', () => {
 	afterEach(() => {
 		credentialTypes.getByName.mockReset();
+		credentialTypes.getProperties.mockReset();
 	});
 
 	it('writes the package name and values, and keeps everything else', async () => {
@@ -741,27 +742,28 @@ describe('credentialConflictPolicy=overwrite writes', () => {
 
 	it('applies conditional display values next to the expression', async () => {
 		// `user` shows only when `authentication` is on. A package carries the toggle with the expression.
-		credentialTypes.getByName.mockReturnValue({
-			name: 'githubApi',
-			displayName: 'GitHub',
-			properties: [
-				{
-					displayName: 'Access Token',
-					name: 'accessToken',
-					type: 'string',
-					typeOptions: { password: true },
-					default: '',
-				},
-				{ displayName: 'Authentication', name: 'authentication', type: 'boolean', default: false },
-				{
-					displayName: 'User',
-					name: 'user',
-					type: 'string',
-					displayOptions: { show: { authentication: [true] } },
-					default: '',
-				},
-			],
-		});
+		credentialTypes.getProperties.mockReturnValue([
+			{
+				displayName: 'Access Token',
+				name: 'accessToken',
+				type: 'string',
+				typeOptions: { password: true },
+				default: '',
+			},
+			{
+				displayName: 'Authentication',
+				name: 'authentication',
+				type: 'boolean',
+				default: false,
+			},
+			{
+				displayName: 'User',
+				name: 'user',
+				type: 'string',
+				displayOptions: { show: { authentication: [true] } },
+				default: '',
+			},
+		]);
 		const credential = await saveOwnedCredential(
 			githubCredentialPayload({
 				name: 'GitHub',

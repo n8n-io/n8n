@@ -19,7 +19,8 @@ import { ZodError } from 'zod';
 
 import { CredentialTypes } from '@/credential-types';
 
-import { dropUnconfirmedCredentialData } from '../../entities/credential/credential-display-controllers';
+import { unknownFieldsHint } from '../../engine/newer-source-version';
+import { dropUnshareableCredentialData } from '../../entities/credential/credential-shareable-values';
 import {
 	WorkflowSerializer,
 	type WorkflowPackageContent,
@@ -227,7 +228,7 @@ export class PackageDirectoryInventoryReader {
 		for (const file of files.filter((f) => f.kind === 'credentials')) {
 			if (!isCollectionLocation(file.segments, 'credentials')) throw unsupportedLocation(file);
 			// The Apply preview shows this data in the editor, so it follows the same rule as the import.
-			const { credential } = dropUnconfirmedCredentialData(
+			const { credential } = dropUnshareableCredentialData(
 				await this.readEntity(source, file, serializedCredentialSchema),
 				this.credentialTypes,
 			);
@@ -301,9 +302,10 @@ export class PackageDirectoryInventoryReader {
 			return schema.parse(wire);
 		} catch (cause) {
 			if (cause instanceof ZodError) {
-				throw new UserError(`Package ${label} file at ${file.path} failed schema validation.`, {
-					cause,
-				});
+				throw new UserError(
+					`Package ${label} file at ${file.path} failed schema validation.${unknownFieldsHint(cause)}`,
+					{ cause },
+				);
 			}
 			throw cause;
 		}
