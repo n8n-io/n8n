@@ -373,8 +373,7 @@ export class V1WorkflowConverter {
 	/**
 	 * Turns the connections out of each sub-node into attachments. An
 	 * attachment into a node that is not in the graph is dropped. The order is
-	 * the v1 order: source node, then output slot, then connection. It decides
-	 * which path `findActionTargetPath` takes when there are several.
+	 * the v1 order: source node, then output slot, then connection.
 	 */
 	private toAttachments(
 		workflow: IWorkflowBase,
@@ -385,6 +384,7 @@ export class V1WorkflowConverter {
 		const subNodeIdsByName = new Map(subNodes.map((node) => [node.name, node.id]));
 		const graphNodeIds = new Set(graphNodes.map((node) => node.id));
 		const byKey = new Map<string, GraphAttachment>();
+		const toolPairs = new Set<string>();
 
 		for (const [sourceName, connectionsByType] of Object.entries(workflow.connections)) {
 			const from = subNodeIdsByName.get(sourceName);
@@ -402,7 +402,20 @@ export class V1WorkflowConverter {
 
 						const attachment = { from, to, kind: connection.type, inputIndex: connection.index };
 						const key = JSON.stringify([from, to, attachment.kind, attachment.inputIndex]);
-						if (!byKey.has(key)) byKey.set(key, attachment);
+						if (byKey.has(key)) continue;
+
+						// The engine allows one action-target attachment between two nodes.
+						if (attachment.kind === AI_TOOL_CONNECTION_TYPE) {
+							const pair = JSON.stringify([from, to]);
+							if (toolPairs.has(pair)) {
+								throw new UnsupportedWorkflowError(
+									`Node "${sourceName}" attaches to "${connection.node}" as a tool more than once. A tool can attach to a node only once.`,
+								);
+							}
+							toolPairs.add(pair);
+						}
+
+						byKey.set(key, attachment);
 					}
 				}
 			}

@@ -1803,6 +1803,27 @@ describe('V1WorkflowConverter', () => {
 				}
 			});
 
+			it('rejects a tool that attaches to the same node more than once', () => {
+				const twice = workflow({
+					nodes: [
+						trigger,
+						agent('agent-uuid', 'AI Agent', 200, 0),
+						subNode('calculator-uuid', 'Calculator', CALCULATOR, 200, 200),
+					],
+					connections: {
+						[trigger.name]: { main: [[main('AI Agent')]] },
+						Calculator: {
+							ai_tool: [[sub('AI Agent', 'ai_tool', 0), sub('AI Agent', 'ai_tool', 1)]],
+						},
+					},
+				});
+
+				expect(() => converter.convert(twice)).toThrow(UnsupportedWorkflowError);
+				expect(() => converter.convert(twice)).toThrow(
+					'Node "Calculator" attaches to "AI Agent" as a tool more than once. A tool can attach to a node only once.',
+				);
+			});
+
 			describe('a sub-node connection whose key and type disagree', () => {
 				// Stored v1 connections can carry a type that differs from their key.
 				// v1 reads a sub-node connection by its type but runs a main connection
