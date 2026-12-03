@@ -590,7 +590,24 @@ describe('NextCloud GenericFunctions', () => {
 			],
 			['an empty folder', [], []],
 		])('parses the folder list for %s', async (_, children, expected) => {
-			expect(await parseFolderList(multistatus(children))).toEqual(expected);
+			expect(await parseFolderList(multistatus(children), 1.2)).toEqual(expected);
+		});
+
+		it('keeps the version 1.1 paths, with no leading slash and a trailing slash on folders', async () => {
+			const children = [
+				response('/remote.php/webdav/projects/file1.txt', fileProps),
+				response('/remote.php/webdav/projects/archive/', folderProps),
+				response('/remote.php/webdav/My%20Folder/a%20b%23c%3F%25d%C3%A9.txt', fileProps),
+			];
+
+			const items = await parseFolderList(multistatus(children), 1.1);
+
+			expect(items.map(({ path }) => path)).toEqual([
+				'projects/file1.txt',
+				'projects/archive/',
+				'My Folder/a b#c?%dé.txt',
+			]);
+			expect(items[0]).toEqual({ path: 'projects/file1.txt', ...file });
 		});
 
 		it.each([
@@ -605,7 +622,7 @@ describe('NextCloud GenericFunctions', () => {
 			const href = `${new URL(url).pathname.replace(/\/*$/, '')}/a.txt`;
 
 			expect(nextCloudRootUrl(url)).toBe(root);
-			expect(await parseFolderList(multistatus([response(href, fileProps)]))).toEqual([
+			expect(await parseFolderList(multistatus([response(href, fileProps)]), 1.2)).toEqual([
 				{ path: '/a.txt', ...file },
 			]);
 		});
