@@ -82,15 +82,24 @@ describe('RequireProjectOnKnowledgeCollection migration', () => {
 		return Number(rows[0].count);
 	};
 
-	const insertProject = async (context: TestMigrationContext, type: 'team' | 'personal') => {
+	const insertProject = async (
+		context: TestMigrationContext,
+		type: 'team' | 'personal',
+		creatorId: string | null = null,
+	) => {
 		const id = randomUUID();
-		await insertRow(context, 'project', { id, name: `${type} project`, type });
+		await insertRow(context, 'project', { id, name: `${type} project`, type, creatorId });
 		return id;
 	};
 
+	/**
+	 * An agent with its service account. The account gets a personal project, as
+	 * `ServiceAccountService.create` makes one, unless the test needs none.
+	 */
 	const insertAgent = async (
 		context: TestMigrationContext,
 		projectId: string,
+		{ withPersonalProject = true } = {},
 	): Promise<AgentRows> => {
 		const agentId = randomUUID();
 		const identityId = randomUUID();
@@ -102,7 +111,10 @@ describe('RequireProjectOnKnowledgeCollection migration', () => {
 			projectId,
 			identityId,
 		});
-		return { agentId, personalProjectId: await insertProject(context, 'personal') };
+		const personalProjectId = withPersonalProject
+			? await insertProject(context, 'personal', identityId)
+			: '';
+		return { agentId, personalProjectId };
 	};
 
 	const insertCollection = async (context: TestMigrationContext, values: Row) => {
@@ -128,18 +140,24 @@ describe('RequireProjectOnKnowledgeCollection migration', () => {
 		values: Row = {},
 	) => await insertCollection(context, { kind: 'agent', agentId, ...values });
 
-	/** The rows that the cascade of a collection removes: one in each dependent table. */
+	/**
+	 * The rows that the cascade of a collection removes: one in each dependent
+	 * table. A private collection of the old shape has no owner row.
+	 */
 	const insertDependentRows = async (
 		context: TestMigrationContext,
 		collectionId: string,
 		projectId: string,
 		agentId: string,
+		{ withOwnerRow = true } = {},
 	): Promise<CollectionRows> => {
-		await insertRow(context, 'shared_knowledge_collection', {
-			knowledgeCollectionId: collectionId,
-			projectId,
-			role: 'knowledgeCollection:owner',
-		});
+		if (withOwnerRow) {
+			await insertRow(context, 'shared_knowledge_collection', {
+				knowledgeCollectionId: collectionId,
+				projectId,
+				role: 'knowledgeCollection:owner',
+			});
+		}
 		const fileId = generateNanoId();
 		await insertRow(context, 'knowledge_file', {
 			id: fileId,
@@ -166,30 +184,50 @@ describe('RequireProjectOnKnowledgeCollection migration', () => {
 		return { collectionId, fileId, storeId };
 	};
 
+	/** How many rows of the collection each table holds. */
+	const readRowCounts = async (context: TestMigrationContext, rows: CollectionRows) => ({
+		collection: await countRows(context, 'knowledge_collection', 'id', rows.collectionId),
+		share: await countRows(
+			context,
+			'shared_knowledge_collection',
+			'knowledgeCollectionId',
+			rows.collectionId,
+		),
+		file: await countRows(context, 'knowledge_file', 'id', rows.fileId),
+		store: await countRows(context, 'knowledge_vector_store', 'id', rows.storeId),
+		dependency: await countRows(
+			context,
+			'agent_knowledge_dependency',
+			'knowledgeCollectionId',
+			rows.collectionId,
+		),
+	});
+
+	const allRows = { collection: 1, share: 1, file: 1, store: 1, dependency: 1 };
+	const noRows = { collection: 0, share: 0, file: 0, store: 0, dependency: 0 };
+
 	const expectCollectionRows = async (
 		context: TestMigrationContext,
 		rows: CollectionRows,
 		count: 0 | 1,
 	) => {
-		expect(await countRows(context, 'knowledge_collection', 'id', rows.collectionId)).toBe(count);
-		expect(
-			await countRows(
-				context,
-				'shared_knowledge_collection',
-				'knowledgeCollectionId',
-				rows.collectionId,
-			),
-		).toBe(count);
-		expect(await countRows(context, 'knowledge_file', 'id', rows.fileId)).toBe(count);
-		expect(await countRows(context, 'knowledge_vector_store', 'id', rows.storeId)).toBe(count);
-		expect(
-			await countRows(
-				context,
-				'agent_knowledge_dependency',
-				'knowledgeCollectionId',
-				rows.collectionId,
-			),
-		).toBe(count);
+		expect(await readRowCounts(context, rows)).toEqual(count === 1 ? allRows : noRows);
+	};
+
+	/** The project and the owner row of the collection. */
+	const readOwner = async (context: TestMigrationContext, collectionId: string) => {
+		const [{ value: projectId }] = await context.runQuery<Array<{ value: string | null }>>(
+			`SELECT ${context.escape.columnName('projectId')} AS ${context.escape.columnName('value')}
+			 FROM ${context.escape.tableName('knowledge_collection')} WHERE ${context.escape.columnName('id')} = :id`,
+			{ id: collectionId },
+		);
+		const ownerRows = await context.runQuery<Array<{ projectId: string }>>(
+			`SELECT ${context.escape.columnName('projectId')} AS ${context.escape.columnName('projectId')}
+			 FROM ${context.escape.tableName('shared_knowledge_collection')}
+			 WHERE ${context.escape.columnName('knowledgeCollectionId')} = :id AND ${context.escape.columnName('role')} = :role`,
+			{ id: collectionId, role: 'knowledgeCollection:owner' },
+		);
+		return { projectId, ownerRows };
 	};
 
 	const expectNoDanglingForeignKey = async (context: TestMigrationContext) => {
@@ -229,8 +267,34 @@ describe('RequireProjectOnKnowledgeCollection migration', () => {
 			});
 		});
 
-		it('deletes a private collection without a project, with its rows', async () => {
-			const { agent, shared, privateRows } = await withContext(async (context) => {
+		it('gives a private collection without a project the personal project of its agent and an owner row', async () => {
+			const { agent, privateRows } = await withContext(async (context) => {
+				const graph = await insertGraph(context);
+				const privateCollectionId = await insertPrivateCollection(context, graph.agent.agentId);
+				const privateRows = await insertDependentRows(
+					context,
+					privateCollectionId,
+					graph.agent.personalProjectId,
+					graph.agent.agentId,
+					{ withOwnerRow: false },
+				);
+				return { ...graph, privateRows };
+			});
+
+			await runSingleMigration(migration);
+
+			await withContext(async (context) => {
+				expect(await readOwner(context, privateRows.collectionId)).toEqual({
+					projectId: agent.personalProjectId,
+					ownerRows: [{ projectId: agent.personalProjectId }],
+				});
+				await expectCollectionRows(context, privateRows, 1);
+				await expectNoDanglingForeignKey(context);
+			});
+		});
+
+		it('keeps the one owner row of a private collection that has one', async () => {
+			const { agent, privateRows } = await withContext(async (context) => {
 				const graph = await insertGraph(context);
 				const privateCollectionId = await insertPrivateCollection(context, graph.agent.agentId);
 				const privateRows = await insertDependentRows(
@@ -245,9 +309,36 @@ describe('RequireProjectOnKnowledgeCollection migration', () => {
 			await runSingleMigration(migration);
 
 			await withContext(async (context) => {
+				expect(await readOwner(context, privateRows.collectionId)).toEqual({
+					projectId: agent.personalProjectId,
+					ownerRows: [{ projectId: agent.personalProjectId }],
+				});
+			});
+		});
+
+		it('deletes a private collection whose agent has no personal project, with its rows', async () => {
+			const { orphanAgent, shared, privateRows } = await withContext(async (context) => {
+				const graph = await insertGraph(context);
+				const orphanAgent = await insertAgent(context, graph.teamProjectId, {
+					withPersonalProject: false,
+				});
+				const privateCollectionId = await insertPrivateCollection(context, orphanAgent.agentId);
+				const privateRows = await insertDependentRows(
+					context,
+					privateCollectionId,
+					graph.teamProjectId,
+					orphanAgent.agentId,
+					{ withOwnerRow: false },
+				);
+				return { ...graph, orphanAgent, privateRows };
+			});
+
+			await runSingleMigration(migration);
+
+			await withContext(async (context) => {
 				await expectCollectionRows(context, privateRows, 0);
 				await expectCollectionRows(context, shared, 1);
-				expect(await countRows(context, 'agents', 'id', agent.agentId)).toBe(1);
+				expect(await countRows(context, 'agents', 'id', orphanAgent.agentId)).toBe(1);
 				await expectNoDanglingForeignKey(context);
 			});
 		});
@@ -381,26 +472,34 @@ describe('RequireProjectOnKnowledgeCollection migration', () => {
 	});
 
 	describe('down', () => {
-		it('deletes the private collections, keeps the shared ones and restores the old owner rule', async () => {
+		/** With the new schema: a private collection with its project, its owner row and its other rows. */
+		const insertPrivateCollectionWithRows = async (context: TestMigrationContext) => {
+			const { agent } = await insertGraph(context);
+			const collectionId = await insertPrivateCollection(context, agent.agentId, {
+				projectId: agent.personalProjectId,
+			});
+			const rows = await insertDependentRows(
+				context,
+				collectionId,
+				agent.personalProjectId,
+				agent.agentId,
+			);
+			return { agent, rows };
+		};
+
+		it('returns a private collection to the shape before the migration and restores the old owner rule', async () => {
 			const { shared } = await withContext(insertGraph);
 			await runSingleMigration(migration);
-			const privateRows = await withContext(async (context) => {
-				const { agent } = await insertGraph(context);
-				const collectionId = await insertPrivateCollection(context, agent.agentId, {
-					projectId: agent.personalProjectId,
-				});
-				return await insertDependentRows(
-					context,
-					collectionId,
-					agent.personalProjectId,
-					agent.agentId,
-				);
-			});
+			const { rows: privateRows } = await withContext(insertPrivateCollectionWithRows);
 
 			await undoLastSingleMigration();
 
 			await withContext(async (context) => {
-				await expectCollectionRows(context, privateRows, 0);
+				expect(await readOwner(context, privateRows.collectionId)).toEqual({
+					projectId: null,
+					ownerRows: [],
+				});
+				expect(await readRowCounts(context, privateRows)).toEqual({ ...allRows, share: 0 });
 				await expectCollectionRows(context, shared, 1);
 				await expectNoDanglingForeignKey(context);
 
@@ -420,20 +519,21 @@ describe('RequireProjectOnKnowledgeCollection migration', () => {
 			});
 		});
 
-		it('runs up again after down', async () => {
+		it('gives a private collection its project and owner row back when up runs again', async () => {
 			const { shared } = await withContext(insertGraph);
 			await runSingleMigration(migration);
+			const { agent, rows: privateRows } = await withContext(insertPrivateCollectionWithRows);
 			await undoLastSingleMigration();
-			const privateCollectionId = await withContext(async (context) => {
-				const { agent } = await insertGraph(context);
-				return await insertPrivateCollection(context, agent.agentId);
-			});
 
 			await runSingleMigration(migration);
 
 			await withContext(async (context) => {
+				expect(await readOwner(context, privateRows.collectionId)).toEqual({
+					projectId: agent.personalProjectId,
+					ownerRows: [{ projectId: agent.personalProjectId }],
+				});
+				await expectCollectionRows(context, privateRows, 1);
 				await expectCollectionRows(context, shared, 1);
-				expect(await countRows(context, 'knowledge_collection', 'id', privateCollectionId)).toBe(0);
 				expect((await readProjectIdColumn(context))?.isNullable).toBe(false);
 				await expectNoDanglingForeignKey(context);
 			});

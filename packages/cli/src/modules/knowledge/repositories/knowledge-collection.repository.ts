@@ -39,15 +39,17 @@ export class KnowledgeCollectionRepository {
 		this.table = new KnowledgeCollectionTable(dataSource, transactionRunner);
 	}
 
-	/** Whether the project owns a shared collection with this name. */
+	/**
+	 * Whether a collection of any kind with this name has the project. The check
+	 * mirrors the unique index on the project and the name, which covers both
+	 * kinds, so a create gets the clear error before the index rejects the row.
+	 */
 	async existsByProjectIdAndName(
 		projectId: string,
 		name: string,
 		ctx: OperationContext,
 	): Promise<boolean> {
-		return await this.table
-			.managerFor(ctx)
-			.existsBy(KnowledgeCollection, { projectId, name, kind: 'shared' });
+		return await this.table.managerFor(ctx).existsBy(KnowledgeCollection, { projectId, name });
 	}
 
 	/**
