@@ -172,6 +172,29 @@ describe('MigrationFindingNotificationService', () => {
 			expect(result.skipped).toHaveLength(5);
 		});
 
+		it('deduplicates workflow ids before querying findings and recording no_finding skips', async () => {
+			findingRepository.listTriageableForRule.mockResolvedValue([finding(1, 'wf-1')]);
+			ownerRepository.findByWorkflowIds.mockResolvedValue([ownerRow('wf-1', 'alice')]);
+			userRepository.findManyByIds.mockResolvedValue([user('alice')]);
+
+			const result = await service.notifyOwners(
+				RULE_ID,
+				['wf-1', 'wf-1', 'wf-missing', 'wf-missing'],
+				notifier,
+			);
+
+			expect(findingRepository.listTriageableForRule).toHaveBeenCalledWith(
+				'v3',
+				RULE_ID,
+				['wf-1', 'wf-missing'],
+				expect.anything(),
+			);
+			expect(result).toEqual({
+				notifiedWorkflowIds: ['wf-1'],
+				skipped: [{ workflowId: 'wf-missing', reason: 'no_finding' }],
+			});
+		});
+
 		it('leaves the findings of an owner untouched when their email fails', async () => {
 			findingRepository.listTriageableForRule.mockResolvedValue([
 				finding(1, 'wf-1'),
