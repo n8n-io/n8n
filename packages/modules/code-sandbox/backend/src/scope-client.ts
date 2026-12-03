@@ -1,3 +1,4 @@
+import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 import { OperationalError } from '@n8n/errors';
 import { SandboxServiceError, type CreateCodeSandboxOptions } from '@n8n/sandbox-client';
@@ -39,6 +40,7 @@ export class ScopeClient {
 	constructor(
 		private readonly client: CodeSandboxClient,
 		private readonly instanceSettings: InstanceSettings,
+		private readonly logger: Logger,
 	) {}
 
 	async runTask(
@@ -86,15 +88,29 @@ export class ScopeClient {
 		}
 	}
 
-	/** Deletes the sandboxes of the scope. A failed delete is ignored, because the sandbox service expires idle sandboxes. */
+	/** Deletes the sandboxes of the scope. A failed delete is only logged, because the sandbox service expires idle sandboxes. */
 	private async releaseScope(scopeKey: ScopeKey, options: SandboxOptions) {
 		// All shard names get a delete, also the unused ones. To track the used shards needs
 		// more state, and a missed name leaves a sandbox behind.
 		const names = Array.from({ length: MAX_SANDBOXES_PER_SCOPE }, (_, shard) =>
 			this.sandboxName(scopeKey, options, shard),
 		);
-		await Promise.allSettled(names.map(async (name) => await this.deleteSandboxes(name)));
+		const deletes = await Promise.allSettled(
+			names.map(async (name) => await this.deleteSandboxes(name)),
+		);
 		this.lastShards.delete(scopeKey.value);
+		this.warnAboutFailedDeletes(scopeKey, deletes);
+	}
+
+	private warnAboutFailedDeletes(scopeKey: ScopeKey, deletes: Array<PromiseSettledResult<void>>) {
+		const failures = deletes.filter((result) => result.status === 'rejected');
+		if (failures.length > 0) {
+			this.logger.warn('Failed to delete code sandboxes of a single-use scope', {
+				scope: scopeKey.value,
+				failedDeletes: failures.length,
+				error: failures[0].reason as unknown,
+			});
+		}
 	}
 
 	private async deleteSandboxes(name: string) {

@@ -1,3 +1,4 @@
+import { mockLogger } from '@n8n/backend-test-utils';
 import { SandboxServiceError, type CodeTaskDoneEvent } from '@n8n/sandbox-client';
 import type { InstanceSettings } from 'n8n-core';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -29,6 +30,7 @@ describe('ScopeClient', () => {
 
 	let client: ReturnType<typeof mock<CodeSandboxClient>>;
 	let scopeClient: ScopeClient;
+	let logger: ReturnType<typeof mockLogger>;
 
 	beforeEach(() => {
 		client = mock<CodeSandboxClient>();
@@ -38,7 +40,12 @@ describe('ScopeClient', () => {
 			created: true,
 			state: 'ready',
 		}));
-		scopeClient = new ScopeClient(client, mock<InstanceSettings>({ instanceId: 'instance-1' }));
+		logger = mockLogger();
+		scopeClient = new ScopeClient(
+			client,
+			mock<InstanceSettings>({ instanceId: 'instance-1' }),
+			logger,
+		);
 	});
 
 	afterEach(() => {
@@ -87,6 +94,30 @@ describe('ScopeClient', () => {
 		).resolves.toBe(done);
 	});
 
+	it('logs one warning when deletes of a single-use scope fail', async () => {
+		const badGateway = new SandboxServiceError('bad gateway', 502);
+		client.runTask.mockResolvedValue(done);
+		client.deleteSandboxesByName.mockRejectedValue(badGateway);
+
+		await scopeClient.runTask({ value: 'r:1', singleUse: true }, options, task);
+
+		await vi.waitFor(() => expect(logger.warn).toHaveBeenCalledTimes(1));
+		expect(logger.warn).toHaveBeenCalledWith(
+			'Failed to delete code sandboxes of a single-use scope',
+			{ scope: 'r:1', failedDeletes: 4, error: badGateway },
+		);
+	});
+
+	it('logs no warning when the deletes of a single-use scope succeed', async () => {
+		client.runTask.mockResolvedValue(done);
+
+		await scopeClient.runTask({ value: 'r:1', singleUse: true }, options, task);
+
+		await vi.waitFor(() => expect(client.deleteSandboxesByName).toHaveBeenCalledTimes(4));
+		await Promise.resolve();
+		expect(logger.warn).not.toHaveBeenCalled();
+	});
+
 	it('passes on the task outcome while a delete of a single-use scope gets no response', async () => {
 		client.runTask.mockResolvedValue(done);
 		client.deleteSandboxesByName.mockReturnValue(new Promise(() => {}));
@@ -129,6 +160,7 @@ describe('ScopeClient', () => {
 		await new ScopeClient(
 			otherProcess,
 			mock<InstanceSettings>({ instanceId: 'instance-1' }),
+			logger,
 		).runTask(scopeKey, options, task);
 
 		expect(otherProcess.getOrCreateSandbox.mock.calls[0][0].name).toBe(
