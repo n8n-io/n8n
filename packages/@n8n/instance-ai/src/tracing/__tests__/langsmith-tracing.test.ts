@@ -1024,17 +1024,20 @@ describe('createInstanceAiTraceContext', () => {
 		expect(serialized).toContain('Mein Geburtsdatum ist [REDACTED:date]');
 	});
 
-	it('redacts birth-date fields whatever their value looks like', () => {
+	it('redacts plain birth-date values whatever they look like, and walks objects', () => {
 		const span = {
 			attributes: {
 				'ai.operationId': 'ai.streamText.doStream',
+				dateOfBirth: '12. huhtikuuta 1990',
 				'ai.toolCall.result': JSON.stringify({
 					row: {
 						name: 'Jane',
 						syntymäaika: '12. huhtikuuta 1990',
 						dateOfBirth: 19900412,
-						birth: { day: 12, month: 4, year: 1990 },
 						adobe_id: 'kept',
+					},
+					connections: {
+						'Check Birthdays': { main: [[{ node: 'Send Card', type: 'main', index: 0 }]] },
 					},
 				}),
 			},
@@ -1044,13 +1047,16 @@ describe('createInstanceAiTraceContext', () => {
 			attributes: Record<string, string>;
 		};
 
+		expect(redacted.attributes.dateOfBirth).toBe('[REDACTED:date]');
 		expect(JSON.parse(redacted.attributes['ai.toolCall.result'])).toEqual({
 			row: {
 				name: 'Jane',
 				syntymäaika: '[REDACTED:date]',
 				dateOfBirth: '[REDACTED:date]',
-				birth: '[REDACTED:date]',
 				adobe_id: 'kept',
+			},
+			connections: {
+				'Check Birthdays': { main: [[{ node: 'Send Card', type: 'main', index: 0 }]] },
 			},
 		});
 	});

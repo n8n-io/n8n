@@ -50,9 +50,6 @@ describe('redactText', () => {
 			['Geburtsdatum: 12. 4. 1990', 'Geburtsdatum: [REDACTED:date]'],
 			['DOB 4/12/1990', 'DOB [REDACTED:date]'],
 			['DOB 12-31-1990', 'DOB [REDACTED:date]'],
-			['DOB 12.04.90', 'DOB [REDACTED:date]'],
-			['DOB 4/12/90', 'DOB [REDACTED:date]'],
-			['DOB 12-04-90', 'DOB [REDACTED:date]'],
 			['born on 12th of April 1990', 'born on [REDACTED:date]'],
 			['born on April 12, 1990', 'born on [REDACTED:date]'],
 			['born Apr. 12th', 'born [REDACTED:date]'],
@@ -68,6 +65,9 @@ describe('redactText', () => {
 
 		it.each([
 			'model claude-sonnet-4-5-20250929',
+			'model gpt-4o-mini-2024-07-18',
+			'n8n 2.10.15',
+			'DOB 12.04.90',
 			'version 1.12.3 and 10.4.123',
 			'12.04.199 is too short a year',
 			'id 3f2b1990-12a4-4c1d-9e2f-0a1b2c3d4e5f',
@@ -115,6 +115,12 @@ describe('redactText', () => {
 				'see https://api.example.com/hooks/[REDACTED:url]/v1?token=[REDACTED:url]&user=[REDACTED:url]',
 			);
 			expect(redactText(once, options).text).toBe(once);
+		});
+
+		it('reads a hyphenated category placeholder as part of the URL', () => {
+			expect(
+				redactText('see https://x.com/cards/[REDACTED:credit-card]/pay?ref=abc123', options).text,
+			).toBe('see https://x.com/cards/[REDACTED:credit-card]/pay?ref=[REDACTED:url]');
 		});
 
 		it('is idempotent', () => {

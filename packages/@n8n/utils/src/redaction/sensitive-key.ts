@@ -15,5 +15,9 @@ const BIRTH_DATE_KEY_PATTERN =
 
 /** True for a field that holds a date of birth, whatever the value looks like. */
 export function isBirthDateKey(key: string): boolean {
-	return BIRTH_DATE_KEY_PATTERN.test(key.replace(/([a-z0-9])([A-Z])/g, '$1_$2'));
+	// Split camelCase (`userDob`) and an acronym before a word (`DOBDate`).
+	const words = key
+		.replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+		.replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2');
+	return BIRTH_DATE_KEY_PATTERN.test(words);
 }

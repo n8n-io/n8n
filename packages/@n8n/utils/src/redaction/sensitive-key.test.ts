@@ -7,6 +7,8 @@ describe('isBirthDateKey', () => {
 		'birth_date',
 		'dob',
 		'dobDate',
+		'DOBDate',
+		'userDOB',
 		'patient.dob',
 		'bday',
 		'Geburtsdatum',

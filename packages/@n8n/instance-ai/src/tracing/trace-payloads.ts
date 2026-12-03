@@ -215,7 +215,13 @@ function redactTelemetryJsonValue(
 		return SENSITIVE_KEY_PLACEHOLDER;
 	}
 
-	if (keyHint && isBirthDateKey(keyHint)) {
+	// Only plain values: an object under such a key, such as a node named
+	// "Check Birthdays" in `connections`, is still walked key by key.
+	if (
+		keyHint &&
+		(typeof value === 'string' || typeof value === 'number') &&
+		isBirthDateKey(keyHint)
+	) {
 		return BIRTH_DATE_KEY_PLACEHOLDER;
 	}
 
@@ -283,11 +289,15 @@ function redactTelemetryAttribute(key: string, value: unknown, completionDepth?:
 			const parsed: unknown = JSON.parse(trimmed);
 			return JSON.stringify(redactTelemetryJsonValue(parsed, key, 0, maxDepth));
 		} catch {
-			return scrubTelemetryText(value);
+			return redactTelemetryAttributeText(key, value);
 		}
 	}
 
-	return scrubTelemetryText(value);
+	return redactTelemetryAttributeText(key, value);
+}
+
+function redactTelemetryAttributeText(key: string, value: string): string {
+	return isBirthDateKey(key) ? BIRTH_DATE_KEY_PLACEHOLDER : scrubTelemetryText(value);
 }
 
 function parseTelemetryJson(value: unknown): unknown {

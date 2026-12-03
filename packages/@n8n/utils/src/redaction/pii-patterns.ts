@@ -160,17 +160,20 @@ const TIME_OF_DAY =
 
 /**
  * Anything that looks like a calendar date: `1990-04-12` (with an optional
- * time), `12.04.1990`, `4/12/1990`, `12.04.90`, `12 April 1990`, `April 12, 1990`,
+ * time), `12.04.1990`, `4/12/1990`, `12 April 1990`, `April 12, 1990`,
  * `12 Apr`, `April 1990`. Month names are English. `may` without a year
  * needs a capital, so prose such as "it may 2x the cost" stays readable.
- * Compact forms (`19900412`) are not matched, because model ids end in them.
+ * Not matched, because machine-read values have the same shape: two-digit
+ * years (`2.10.15` is a version), compact forms (`19900412`) and dates joined
+ * to a word with `-` (`gpt-4o-mini-2024-07-18` is a model id).
  */
 const DATE_REGEX = new RegExp(
-	// Not inside a word, and not the tail of a longer digit chain (`1.2.12.2024`).
-	'(?<!\\w)(?<!\\d[-/.])(?:' +
+	// Not inside a word or joined to one with `-`, and not the tail of a longer
+	// digit chain (`1.2.12.2024`).
+	'(?<!\\w)(?<!\\w-)(?<!\\d[-/.])(?:' +
 		[
 			`${YEAR}(-|/|\\.)\\d{1,2}\\1\\d{1,2}${TIME_OF_DAY}`,
-			`\\d{1,2}(-|/|\\.\\s?)\\d{1,2}\\2(?:${YEAR}|\\d{2})${TIME_OF_DAY}`,
+			`\\d{1,2}(-|/|\\.\\s?)\\d{1,2}\\2${YEAR}${TIME_OF_DAY}`,
 			`${ORDINAL_DAY}\\.?(?:\\s+of)?\\s+${MONTH_NAME_BEFORE_YEAR},?\\s+${YEAR}${TIME_OF_DAY}`,
 			`${ORDINAL_DAY}\\.?(?:\\s+of)?\\s+${MONTH_NAME}`,
 			`${MONTH_NAME_BEFORE_YEAR}\\s+${ORDINAL_DAY},?\\s+${YEAR}`,
@@ -281,7 +284,7 @@ export function createPiiPatterns(
 			category: 'url',
 			// Whole http(s) URL. Stops at whitespace and common trailing delimiters,
 			// but reads a redaction placeholder inside it as part of the URL.
-			regex: /\bhttps?:\/\/(?:\[REDACTED(?::[a-z_]+)?\]|[^\s<>"')\]}])+/g,
+			regex: /\bhttps?:\/\/(?:\[REDACTED(?::[a-z_-]+)?\]|[^\s<>"')\]}])+/g,
 		},
 		// Broad on purpose: a date of birth has no shape of its own, so every date
 		// goes. Opt-in only, see OPT_IN_PII_CATEGORIES.
