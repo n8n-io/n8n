@@ -45,9 +45,9 @@ export function useInstanceTypeAccess(kind: RestrictedTypeKind) {
 		() => instancePolicy.accessLoading[kind] || instancePolicy.loadStates[kind] === 'loading',
 	);
 
-	// A read that failed before the tab opened gets another try. A read that still runs does not.
+	// A read that failed before the tab or a dialog opened gets another try.
 	onMounted(() => {
-		if (!loading.value) void loadAccess();
+		void loadAccess();
 	});
 
 	return { types, rowOf, loading, changeAccess, changeAccessMany, selection, bulkBusy, bulkChange };

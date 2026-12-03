@@ -46,9 +46,9 @@ export function useProjectTypeAccess(kind: RestrictedTypeKind) {
 
 	const loading = computed(() => store.accessLoading[kind] || store.loadStates[kind] === 'loading');
 
-	// A read that failed before the tab opened gets another try. A read that still runs does not.
+	// A read that failed before the tab or a dialog opened gets another try.
 	onMounted(() => {
-		if (!loading.value) void loadAccess();
+		void loadAccess();
 	});
 
 	return { types, loading, changeAccess, changeAccessMany, selection, bulkBusy, bulkChange };

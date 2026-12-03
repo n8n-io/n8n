@@ -11,6 +11,7 @@ import type { INodeTypeDescription } from 'n8n-workflow';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import CredentialTypeAccessDialog from './CredentialTypeAccessDialog.vue';
+import TypeAccessDialog from './TypeAccessDialog.vue';
 import { useInstancePolicyStore } from '../instance-policy.store';
 import { useRestrictReviewStore } from '../../policy-access/restrict-review/restrict-review.store';
 import { useInstanceTypeAccessScope } from '../useInstanceTypeAccessScope';
@@ -113,6 +114,11 @@ const CREDENTIAL_ACCESS = {
 } as const;
 
 const renderDialog = createComponentRenderer(CredentialTypeAccessDialog, {
+	global: { stubs: { TypeAccessSelect: typeAccessSelectStub } },
+});
+
+// The access dialog of a policy page makes the scope when it opens, so a test of that opening renders it.
+const renderPageDialog = createComponentRenderer(TypeAccessDialog, {
 	global: { stubs: { TypeAccessSelect: typeAccessSelectStub } },
 });
 
@@ -522,8 +528,16 @@ describe('CredentialTypeAccessDialog', () => {
 	});
 
 	it('reads the access again when it opens after an earlier read failed', async () => {
+		const pinia = createTestingPinia({ stubActions: false });
+		useSettingsStore().isModuleActive = vi.fn(() => true);
+		useRBACStore().setGlobalScopes(['credentialTypePolicy:manage']);
 		mocks.fetchInstanceAccess.mockRejectedValueOnce(new Error('offline'));
-		const { getByTestId } = await setup('airtableApi', ['credentialTypePolicy:manage']);
+		await useInstancePolicyStore().load(['credential']);
+
+		const { getByTestId } = renderPageDialog({
+			pinia,
+			props: { kind: 'credential', name: 'airtableApi', open: true },
+		});
 
 		await waitFor(() =>
 			expect(

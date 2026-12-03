@@ -11,6 +11,7 @@ import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import NodeTypeAccessDialog from './NodeTypeAccessDialog.vue';
+import TypeAccessDialog from './TypeAccessDialog.vue';
 import { useInstancePolicyStore } from '../instance-policy.store';
 import { useRestrictReviewStore } from '../../policy-access/restrict-review/restrict-review.store';
 import { useInstanceTypeAccessScope } from '../useInstanceTypeAccessScope';
@@ -117,6 +118,11 @@ const access = (kind: string, byName: Record<string, PolicyAction>, version = 1)
 });
 
 const renderDialog = createComponentRenderer(NodeTypeAccessDialog, {
+	global: { stubs: { TypeAccessSelect: typeAccessSelectStub } },
+});
+
+// The access dialog of a policy page makes the scope when it opens, so a test of that opening renders it.
+const renderPageDialog = createComponentRenderer(TypeAccessDialog, {
 	global: { stubs: { TypeAccessSelect: typeAccessSelectStub } },
 });
 
@@ -445,8 +451,16 @@ describe('NodeTypeAccessDialog', () => {
 	});
 
 	it('reads the access again on open when an earlier read failed', async () => {
+		const pinia = createTestingPinia({ stubActions: false });
+		useSettingsStore().isModuleActive = vi.fn(() => true);
+		useRBACStore().setGlobalScopes(['nodeTypePolicy:manage']);
 		mocks.fetchInstanceAccess.mockRejectedValueOnce(new Error('offline'));
-		const { getByTestId } = await setup('n8n-nodes-base.notion', ['nodeTypePolicy:manage']);
+		await useInstancePolicyStore().load(['node']);
+
+		const { getByTestId } = renderPageDialog({
+			pinia,
+			props: { kind: 'node', name: 'n8n-nodes-base.notion', open: true },
+		});
 
 		await waitFor(() =>
 			expect(

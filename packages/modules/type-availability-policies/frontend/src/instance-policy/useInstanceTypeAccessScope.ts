@@ -16,8 +16,6 @@ export function useInstanceTypeAccessScope(): TypeAccessScope {
 			usageOf: store.usageOf,
 			catalogNodeOf: (name) => catalogNodeOf(store.typeAccess.node?.types.get(name)),
 			reload: () => {
-				// A failed earlier read leaves the dropdowns disabled, so each open tries again.
-				void instancePolicy.loadAccess();
 				void instancePolicy.loadMissingUsage();
 			},
 		},
