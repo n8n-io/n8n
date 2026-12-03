@@ -231,4 +231,49 @@ describe('createMcpMockFetch', () => {
 		const body = (await res.json()) as { error: { code: number } };
 		expect(body.error.code).toBe(-32601);
 	});
+
+	function callRpc(name: string, args: Record<string, unknown>, id: number) {
+		return { ...rpc('tools/call', { name, arguments: args }, id) };
+	}
+
+	it('logs the tool catalog it exposes at info level', async () => {
+		extractText.mockReturnValue(toolsListJson);
+		const fetchFn = buildFetch();
+
+		await fetchFn('https://mcp.acme-kb.example/mcp', { ...rpc('tools/list') });
+
+		expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('acme_kb exposes'));
+		expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('search_articles'));
+	});
+
+	it('generates a repeated call again when another call ran in between', async () => {
+		extractText
+			.mockReturnValueOnce(toolsListJson)
+			.mockReturnValue(JSON.stringify({ text: 'a result' }));
+		const fetchFn = buildFetch();
+		const url = 'https://mcp.acme-kb.example/mcp';
+
+		await fetchFn(url, callRpc('search_articles', { query: 'export limit' }, 1));
+		await fetchFn(url, callRpc('update_article', { id: 'KB-42', body: 'new limit' }, 2));
+		await fetchFn(url, callRpc('search_articles', { query: 'export limit' }, 3));
+
+		expect(generate).toHaveBeenCalledTimes(4); // 1 list + 3 calls
+	});
+
+	it('keeps the latest calls in the context of the next call once the record is full', async () => {
+		extractText
+			.mockReturnValueOnce(toolsListJson)
+			.mockImplementation(() => JSON.stringify({ text: `result ${'x'.repeat(400)}` }));
+		const fetchFn = buildFetch();
+		const url = 'https://mcp.acme-kb.example/mcp';
+
+		for (let index = 1; index <= 10; index++) {
+			await fetchFn(url, callRpc('search_articles', { query: `query-${index}` }, index));
+		}
+		await fetchFn(url, callRpc('search_articles', { query: 'final' }, 11));
+
+		const lastPrompt = generate.mock.calls.at(-1)?.[0] as string;
+		expect(lastPrompt).toContain('query-10');
+		expect(lastPrompt).not.toContain('query-1"');
+	});
 });
