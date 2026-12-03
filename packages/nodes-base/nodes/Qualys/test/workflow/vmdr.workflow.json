@@ -1,0 +1,163 @@
+{
+	"name": "Qualys VMDR",
+	"nodes": [
+		{
+			"parameters": {},
+			"type": "n8n-nodes-base.manualTrigger",
+			"typeVersion": 1,
+			"position": [
+				0,
+				0
+			],
+			"id": "8a1f0c52-6f1e-4c55-9d64-2b3f6d1e0a01",
+			"name": "When clicking ‘Execute workflow’"
+		},
+		{
+			"parameters": {
+				"authentication": "apiClient",
+				"resource": "vmdr",
+				"operation": "listHosts",
+				"returnAll": true
+			},
+			"type": "n8n-nodes-base.qualys",
+			"typeVersion": 1,
+			"position": [
+				300,
+				0
+			],
+			"id": "8a1f0c52-6f1e-4c55-9d64-2b3f6d1e0a02",
+			"name": "List Hosts",
+			"credentials": {
+				"qualysApiClientApi": {
+					"id": "1",
+					"name": "Qualys API client"
+				}
+			}
+		},
+		{
+			"parameters": {
+				"authentication": "basicAuth",
+				"pod": "us1",
+				"resource": "vmdr",
+				"operation": "listDetections",
+				"limit": 10
+			},
+			"type": "n8n-nodes-base.qualys",
+			"typeVersion": 1,
+			"position": [
+				300,
+				200
+			],
+			"id": "8a1f0c52-6f1e-4c55-9d64-2b3f6d1e0a03",
+			"name": "List Detections",
+			"credentials": {
+				"qualysApi": {
+					"id": "2",
+					"name": "Qualys username and password"
+				}
+			}
+		},
+		{
+			"parameters": {
+				"authentication": "basicAuth",
+				"pod": "us1",
+				"resource": "vmdr",
+				"operation": "listScans",
+				"limit": 5
+			},
+			"type": "n8n-nodes-base.qualys",
+			"typeVersion": 1,
+			"position": [
+				300,
+				400
+			],
+			"id": "8a1f0c52-6f1e-4c55-9d64-2b3f6d1e0a04",
+			"name": "List Scans",
+			"credentials": {
+				"qualysApi": {
+					"id": "2",
+					"name": "Qualys username and password"
+				}
+			}
+		}
+	],
+	"pinData": {
+		"List Hosts": [
+			{
+				"json": {
+					"ID": 101,
+					"IP": "10.0.0.1",
+					"TRACKING_METHOD": "IP"
+				}
+			},
+			{
+				"json": {
+					"ID": 102,
+					"IP": "10.0.0.2",
+					"TRACKING_METHOD": "IP"
+				}
+			}
+		],
+		"List Detections": [
+			{
+				"json": {
+					"ID": 101,
+					"IP": "10.0.0.1",
+					"QID": 38170,
+					"TYPE": "Confirmed",
+					"SEVERITY": 3,
+					"STATUS": "Active"
+				}
+			},
+			{
+				"json": {
+					"ID": 101,
+					"IP": "10.0.0.1",
+					"QID": 11827,
+					"TYPE": "Potential",
+					"SEVERITY": 4,
+					"STATUS": "New"
+				}
+			}
+		],
+		"List Scans": [
+			{
+				"json": {
+					"REF": "scan/1796000000.12345",
+					"TYPE": "Scheduled",
+					"TITLE": "Weekly internal",
+					"STATUS": {
+						"STATE": "Finished"
+					}
+				}
+			}
+		]
+	},
+	"connections": {
+		"When clicking ‘Execute workflow’": {
+			"main": [
+				[
+					{
+						"node": "List Hosts",
+						"type": "main",
+						"index": 0
+					},
+					{
+						"node": "List Detections",
+						"type": "main",
+						"index": 0
+					},
+					{
+						"node": "List Scans",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		}
+	},
+	"active": false,
+	"settings": {
+		"executionOrder": "v1"
+	}
+}
