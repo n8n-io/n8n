@@ -336,5 +336,6 @@ const headlineKey = computed(() => {
 	border-radius: var(--radius);
 	font-family: var(--font-family--monospace);
 	font-size: var(--font-size--2xs);
+	overflow-wrap: anywhere;
 }
 </style>

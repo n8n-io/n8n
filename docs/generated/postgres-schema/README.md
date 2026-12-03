@@ -42,7 +42,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.agent_thread_grants](public.agent_thread_grants.md) | 4 |  | BASE TABLE |
 | [public.agent_version_skill_dependency](public.agent_version_skill_dependency.md) | 4 |  | BASE TABLE |
 | [public.agent_workflow_dependency](public.agent_workflow_dependency.md) | 3 |  | BASE TABLE |
-| [public.agents](public.agents.md) | 20 |  | BASE TABLE |
+| [public.agents](public.agents.md) | 21 |  | BASE TABLE |
 | [public.agents_memory_entries](public.agents_memory_entries.md) | 13 |  | BASE TABLE |
 | [public.agents_memory_entry_candidates](public.agents_memory_entry_candidates.md) | 14 |  | BASE TABLE |
 | [public.agents_memory_entry_locks](public.agents_memory_entry_locks.md) | 6 |  | BASE TABLE |
@@ -60,6 +60,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.app](public.app.md) | 8 |  | BASE TABLE |
 | [public.app_artifact](public.app_artifact.md) | 8 |  | BASE TABLE |
 | [public.app_version](public.app_version.md) | 13 |  | BASE TABLE |
+| [public.assistant_usage_event](public.assistant_usage_event.md) | 14 |  | BASE TABLE |
 | [public.auth_identity](public.auth_identity.md) | 5 |  | BASE TABLE |
 | [public.auth_provider_sync_history](public.auth_provider_sync_history.md) | 11 |  | BASE TABLE |
 | [public.binary_data](public.binary_data.md) | 9 |  | BASE TABLE |
@@ -88,6 +89,9 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.execution_ledger_parked](public.execution_ledger_parked.md) | 20 |  | BASE TABLE |
 | [public.execution_limit_audit](public.execution_limit_audit.md) | 8 |  | BASE TABLE |
 | [public.execution_limit_instance_usage](public.execution_limit_instance_usage.md) | 5 |  | BASE TABLE |
+| [public.execution_limit_policy](public.execution_limit_policy.md) | 6 |  | BASE TABLE |
+| [public.execution_limit_policy_assignment](public.execution_limit_policy_assignment.md) | 3 |  | BASE TABLE |
+| [public.execution_limit_policy_scope_assignment](public.execution_limit_policy_scope_assignment.md) | 3 |  | BASE TABLE |
 | [public.execution_limit_usage](public.execution_limit_usage.md) | 6 |  | BASE TABLE |
 | [public.execution_metadata](public.execution_metadata.md) | 4 |  | BASE TABLE |
 | [public.folder](public.folder.md) | 7 |  | BASE TABLE |
@@ -119,7 +123,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.knowledge_collection](public.knowledge_collection.md) | 11 |  | BASE TABLE |
 | [public.knowledge_file](public.knowledge_file.md) | 11 |  | BASE TABLE |
 | [public.knowledge_vector_store](public.knowledge_vector_store.md) | 12 |  | BASE TABLE |
-| [public.lease](public.lease.md) | 11 |  | BASE TABLE |
+| [public.lease](public.lease.md) | 15 |  | BASE TABLE |
 | [public.lease_kind](public.lease_kind.md) | 7 |  | BASE TABLE |
 | [public.lease_session](public.lease_session.md) | 7 |  | BASE TABLE |
 | [public.mcp_registry_server](public.mcp_registry_server.md) | 7 |  | BASE TABLE |
@@ -327,6 +331,8 @@ erDiagram
 "public.app_version" }o--|| "public.app" : "FOREIGN KEY (#quot;appId#quot;) REFERENCES app(id) ON DELETE CASCADE"
 "public.app_version" }o--o| "public.app_artifact" : "FOREIGN KEY (#quot;bundleArtifactId#quot;) REFERENCES app_artifact(id) ON DELETE SET NULL"
 "public.app_version" }o--|| "public.app_artifact" : "FOREIGN KEY (#quot;sourceArtifactId#quot;) REFERENCES app_artifact(id) ON DELETE RESTRICT"
+"public.assistant_usage_event" }o--o| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
+"public.assistant_usage_event" }o--o| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE SET NULL"
 "public.auth_identity" }o--o| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id)"
 "public.chat_hub_agent_tools" }o--|| "public.chat_hub_agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES chat_hub_agents(id) ON DELETE CASCADE"
 "public.chat_hub_agent_tools" }o--|| "public.chat_hub_tools" : "FOREIGN KEY (#quot;toolId#quot;) REFERENCES chat_hub_tools(id) ON DELETE CASCADE"
@@ -364,6 +370,9 @@ erDiagram
 "public.execution_annotations" }o--|| "public.execution_entity" : "FOREIGN KEY (#quot;executionId#quot;) REFERENCES execution_entity(id) ON DELETE CASCADE"
 "public.execution_data" |o--|| "public.execution_entity" : "FOREIGN KEY (#quot;executionId#quot;) REFERENCES execution_entity(id) ON DELETE CASCADE"
 "public.execution_entity" }o--|| "public.workflow_entity" : "FOREIGN KEY (#quot;workflowId#quot;) REFERENCES workflow_entity(id) ON DELETE CASCADE"
+"public.execution_limit_policy_assignment" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
+"public.execution_limit_policy_assignment" }o--|| "public.execution_limit_policy" : "FOREIGN KEY (#quot;policyId#quot;) REFERENCES execution_limit_policy(id) ON DELETE CASCADE"
+"public.execution_limit_policy_scope_assignment" }o--|| "public.execution_limit_policy" : "FOREIGN KEY (#quot;policyId#quot;) REFERENCES execution_limit_policy(id) ON DELETE CASCADE"
 "public.execution_metadata" }o--|| "public.execution_entity" : "FOREIGN KEY (#quot;executionId#quot;) REFERENCES execution_entity(id) ON DELETE CASCADE"
 "public.folder" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 "public.folder" }o--o| "public.folder" : "FOREIGN KEY (#quot;parentFolderId#quot;) REFERENCES folder(id) ON DELETE CASCADE"
@@ -909,6 +918,7 @@ erDiagram
   varchar_36_ activeVersionId FK
   varchar_36_ approvalWorkflowId FK
   boolean availableInMCP
+  boolean collectTraces
   timestamp_3__with_time_zone createdAt
   varchar_36_ id
   uuid identityId FK
@@ -1102,6 +1112,22 @@ erDiagram
   varchar_255_ label
   integer sourceArtifactId FK
   timestamp_3__with_time_zone updatedAt
+}
+"public.assistant_usage_event" {
+  integer cacheReadTokens
+  integer cacheWriteTokens
+  timestamp_3__with_time_zone createdAt
+  json data
+  integer id
+  integer inputTokens
+  varchar_128_ model
+  integer outputTokens
+  varchar_36_ projectId FK
+  varchar_64_ resourceId
+  varchar_32_ resourceType
+  varchar_128_ threadId
+  varchar_64_ type
+  uuid userId FK
 }
 "public.auth_identity" {
   timestamp_3__with_time_zone createdAt
@@ -1401,6 +1427,24 @@ erDiagram
   varchar_16_ entityType
   integer startedCount
   timestamp_3__with_time_zone updatedAt
+}
+"public.execution_limit_policy" {
+  timestamp_3__with_time_zone createdAt
+  uuid id
+  integer maxExecutions
+  varchar_128_ name
+  varchar_16_ periodUnit
+  timestamp_3__with_time_zone updatedAt
+}
+"public.execution_limit_policy_assignment" {
+  timestamp_3__with_time_zone createdAt
+  uuid policyId FK
+  varchar_36_ projectId FK
+}
+"public.execution_limit_policy_scope_assignment" {
+  timestamp_3__with_time_zone createdAt
+  uuid policyId FK
+  varchar_32_ scope
 }
 "public.execution_limit_usage" {
   integer blockedCount
@@ -1709,10 +1753,14 @@ erDiagram
   timestamp_3__with_time_zone createdAt
   json data
   varchar_64_ dataHash
+  integer failedStartAttempts
   bigint fencingToken
   varchar_255_ key
+  varchar_2048_ lastError
+  timestamp_3__with_time_zone lastErrorAt
   varchar_24_ leaseKind FK
   uuid leaseSessionId
+  timestamp_3__with_time_zone nextStartAttemptAt
   timestamp_3__with_time_zone readyAt
   timestamp_3__with_time_zone revokedAt
   timestamp_3__with_time_zone updatedAt

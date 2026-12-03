@@ -395,7 +395,7 @@ describe('DELETE /projects/:projectId/mcp-servers/:serverId/connections/:userId'
 
 		expect(await blockRows()).toEqual([]);
 		expect(await connectionRows()).toEqual([expect.objectContaining({ userId: maya.id })]);
-		expect(emit).not.toHaveBeenCalled();
+		expect(emit.mock.calls.filter(([name]) => name !== 'internal-api-invoked')).toEqual([]);
 	});
 
 	it('deletes a refresh token that a refresh wrote during the block, so the person signs in again', async () => {

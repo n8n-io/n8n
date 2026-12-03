@@ -137,4 +137,27 @@ describe('LeaseSessionRepository', () => {
 
 		expect(await findRow(session.id)).toBeNull();
 	});
+
+	describe('existsUnexpired', () => {
+		it('is true for an unexpired session', async () => {
+			const session = newSession(20);
+			await repository.insertSession(session, {});
+
+			await expect(repository.existsUnexpired(session.id, {})).resolves.toBe(true);
+		});
+
+		it('is false for an expired session', async () => {
+			const session = newSession(20);
+			await repository.insertSession(session, {});
+			await Container.get(DataSource)
+				.getRepository(LeaseSession)
+				.update({ id: session.id }, { expiresAt: new Date(Date.now() - 60_000) });
+
+			await expect(repository.existsUnexpired(session.id, {})).resolves.toBe(false);
+		});
+
+		it('is false for a missing session', async () => {
+			await expect(repository.existsUnexpired(randomUUID(), {})).resolves.toBe(false);
+		});
+	});
 });

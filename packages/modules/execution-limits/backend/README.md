@@ -28,6 +28,9 @@ Read usage through `ExecutionUsageService` only, so each reader sees the same co
   the usage is not known, for example for a scope that has no limit.
 - `getUsage({ scope, period, at })` reads the database. Use it for a report.
 
+The usage API reads through `ExecutionLimitsService.getInstanceUsage()`. That method is
+the one place that selects the period unit and the limit for the instance usage.
+
 A period is a sum of UTC days. A week starts on Monday. Main and webhook processes hold
 the usage in memory, and a timer reloads it every 5 seconds. The count can be up to
 about 10 seconds old. If a reload fails, the last count stays in use until a reload

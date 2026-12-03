@@ -7,6 +7,7 @@ import {
 	type CreateSkillDto,
 	type ListSkillAgentsQueryDto,
 	type ListSkillsQueryDto,
+	type SkillCreateMethod,
 	type SkillAgentOption,
 	type SkillDetail,
 	type SkillListCollapsedSource,
@@ -22,7 +23,7 @@ import {
 	type SkillVersionSummary,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { ProjectScopeService } from '@n8n/backend-services';
+import { InstanceWriteAccessService, ProjectScopeService } from '@n8n/backend-services';
 import {
 	accountSummary,
 	TransactionRunner,
@@ -31,7 +32,7 @@ import {
 	type User,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { ConflictError, NotFoundError, UserError } from '@n8n/errors';
+import { ConflictError, ForbiddenError, NotFoundError, UserError } from '@n8n/errors';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 
@@ -40,6 +41,7 @@ import type { Skill, SkillSource } from '../database/entities/skill.entity';
 import { SkillSourceRepository } from '../database/repositories/skill-source.repository';
 import {
 	SkillRepository,
+	type SkillGroupSize,
 	type SkillListSort,
 	type SkillMatchFilter,
 	type SkillVisibility,
@@ -107,6 +109,23 @@ const LIST_SORTS: Record<SkillSortOption, SkillListSort> = {
 	'updatedAt:desc': { by: 'updatedAt', order: 'DESC' },
 };
 
+/**
+ * Orders source groups for an update sort: by the newest skill when descending, by the
+ * oldest when ascending. A source without matching skills goes after the others. A name
+ * sort leaves the groups in repository order.
+ */
+function compareByUpdate(
+	a: SkillGroupSize | undefined,
+	b: SkillGroupSize | undefined,
+	sort: SkillListSort | undefined,
+): number {
+	if (sort?.by === 'name') return 0;
+	if (!a || !b) return Number(!a) - Number(!b);
+	return sort?.order === 'ASC'
+		? a.firstUpdatedAt - b.firstUpdatedAt
+		: b.lastUpdatedAt - a.lastUpdatedAt;
+}
+
 function toMcpSkillContent(row: ResolvedSkillRow): McpSkillContent {
 	return {
 		id: row.skill.id,
@@ -129,6 +148,15 @@ function assertUnchangedSince(
 			'The skill was changed somewhere else. Reload to get the latest version.',
 		);
 	}
+}
+
+function createMethodOf(
+	source: SkillTelemetrySource,
+	method: SkillCreateMethod | undefined,
+): SkillTelemetryMethod {
+	if (source === 'ui') return method ?? 'manual';
+	if (source === 'api') return 'api';
+	return 'ai';
 }
 
 function assertHasInstructions(skill: AgentSkill): void {
@@ -176,7 +204,52 @@ export class SkillService {
 		private readonly skillSyncFlagGate: SkillSyncFlagGate,
 		private readonly sourceClients: SkillSourceClientRegistry,
 		private readonly workflowsInSkillsFlagGate: WorkflowsInSkillsFlagGate,
+		private readonly instanceWriteAccess: InstanceWriteAccessService,
 	) {}
+
+	assertWritable(): void {
+		if (this.instanceWriteAccess.isReadOnly()) {
+			throw new ForbiddenError('Cannot modify Skills on a protected instance.');
+		}
+	}
+
+	/** Callers must check access to each returned Skill before reading its content. */
+	async findIdsInProjects(projectIds: string[]): Promise<string[]> {
+		return await this.skillRepository.findIdsInProjects(projectIds);
+	}
+
+	async isSourceManaged(skillId: string, ctx: OperationContext = {}): Promise<boolean> {
+		return await this.sourceRepository.isLinked(skillId, ctx);
+	}
+
+	async countFollowingAgents(skillId: string): Promise<number> {
+		return (await this.skillUsage.findFollowingAgentIds(skillId, {})).length;
+	}
+
+	/** The caller checks delete access before opening its transaction. */
+	async assertCanDelete(skillId: string, ctx: OperationContext = {}): Promise<void> {
+		this.assertWritable();
+		if ((await this.skillUsage.findUsingAgentIds(skillId, ctx)).length > 0) {
+			throw new ConflictError('A consumer still uses this Skill. Remove its references first.');
+		}
+	}
+
+	/** Recheck a reviewed deletion under the same lock used by Skill edits. */
+	async deleteChecked(checked: LatestSkill, ctx: OperationContext): Promise<void> {
+		await this.txRunner.run(ctx, async (txCtx) => {
+			await this.skillRepository.lockForEdit([checked.id], txCtx);
+			const latest = (await this.skillRepository.findLatestSaved([checked.id], txCtx)).get(
+				checked.id,
+			);
+			if (!latest) throw new ConflictError('The Skill was removed after planning.');
+			assertUnchangedSince(latest, checked.versionId, checked.target);
+			await this.assertCanDelete(checked.id, txCtx);
+			if (await this.isSourceManaged(checked.id, txCtx)) {
+				throw new ConflictError('The destination Skill is managed by a source.');
+			}
+			await this.deleteSkill(checked.id, 'all', txCtx);
+		});
+	}
 
 	// ---------------------------------------------------------------- user actions
 
@@ -269,16 +342,16 @@ export class SkillService {
 					.map((source) => source.id)
 			: undefined;
 		const groupedMatch = { ...match, searchSourceIds };
-		const counts = new Map(
+		const sizes = new Map(
 			(await this.skillRepository.findSourceGroupSizes(visibility, groupedMatch)).map((group) => [
 				group.sourceId,
-				group.count,
+				group,
 			]),
 		);
 		const groups: SkillSourceGroup[] = sources
 			.filter(
 				(source) =>
-					counts.has(source.id) ||
+					sizes.has(source.id) ||
 					(includeEmptySources && (!search || searchSourceIds?.includes(source.id))),
 			)
 			.map((source) => {
@@ -291,12 +364,13 @@ export class SkillService {
 			})
 			.sort(
 				(a, b) =>
+					compareByUpdate(sizes.get(a.id), sizes.get(b.id), match.sort) ||
 					a.repository.localeCompare(b.repository) ||
 					a.path.localeCompare(b.path) ||
 					a.id.localeCompare(b.id),
 			)
-			.map(({ id }) => ({ sourceId: id, count: counts.get(id) ?? 0 }));
-		const localCount = counts.get(null);
+			.map(({ id }) => ({ sourceId: id, count: sizes.get(id)?.count ?? 0 }));
+		const localCount = sizes.get(null)?.count;
 		if (localCount) groups.push({ sourceId: null, count: localCount });
 		const page = skillGroupPage(groups, pageIndex, take, focusSourceId);
 		const openGroups = page.groups.filter(
@@ -476,6 +550,7 @@ export class SkillService {
 		payload: CreateSkillDto,
 		source: SkillTelemetrySource = 'ui',
 	): Promise<SkillDetail> {
+		this.assertWritable();
 		const target = await this.skillAccess.resolveCreateTarget(user, payload);
 		await this.skillAccess.assertCanReadMentionedWorkflows(user, payload.skill);
 		const input = {
@@ -502,10 +577,14 @@ export class SkillService {
 			user.id,
 			[{ id, ...target }],
 			source,
-			source === 'ui' ? (payload.method ?? 'manual') : 'ai',
+			createMethodOf(source, payload.method),
 		);
-		// No second access check: a custom role can create skills it cannot read later.
-		const [skill] = await this.skillRepository.findByIds([id]);
+		return await this.getAfterWrite(user, id);
+	}
+
+	/** No second access check: a custom role can create or move skills it cannot read later. */
+	async getAfterWrite(user: User, skillId: string): Promise<SkillDetail> {
+		const [skill] = await this.skillRepository.findByIds([skillId]);
 		if (!skill) throw new NotFoundError('Skill not found');
 		return await this.toDetail(user, skill);
 	}
@@ -524,6 +603,7 @@ export class SkillService {
 			keepUnnamedBinaryFiles?: boolean;
 		} = {},
 	): Promise<SkillSaveResponse> {
+		this.assertWritable();
 		const skill = await this.skillAccess.requireAccess(user, skillId, 'update');
 		const { scope, projectId, availableToAssistant, availableToMCP, ...update } = payload;
 		if (options.keepUnnamedBinaryFiles && update.references) {
@@ -657,6 +737,7 @@ export class SkillService {
 	}
 
 	async delete(user: User, skillId: string, source: SkillTelemetrySource = 'ui'): Promise<void> {
+		this.assertWritable();
 		const skill = await this.skillAccess.requireAccess(user, skillId, 'delete');
 		// The conflict message names only the agents the user may read, as the detail does.
 		const agentProjectIds = await this.projectScopeService.getProjectIds(user, ['agent:read']);
@@ -685,6 +766,7 @@ export class SkillService {
 		},
 		ctx: OperationContext = {},
 	): Promise<string> {
+		this.assertWritable();
 		return await this.txRunner.run(ctx, async (txCtx) => {
 			const skill = withTrimmedName(input.skill);
 			assertHasInstructions(skill);
@@ -738,6 +820,7 @@ export class SkillService {
 			sourceRevision?: string;
 		} = {},
 	): Promise<SkillSaveResult> {
+		this.assertWritable();
 		const { saved, following } = await this.txRunner.run(ctx, async (txCtx) => {
 			await this.skillRepository.lockForEdit([skillId], txCtx);
 			const latest = (await this.skillRepository.findLatestSaved([skillId], txCtx)).get(skillId);
@@ -827,6 +910,7 @@ export class SkillService {
 			movingSourceId,
 		}: SkillMoveOptions = {},
 	): Promise<void> {
+		this.assertWritable();
 		await this.txRunner.run(ctx, async (txCtx) => {
 			await this.skillRepository.lockForEdit([skillId], txCtx);
 			// `assertCanMove` ran before the lock. If another move changed the scope since,
@@ -874,6 +958,7 @@ export class SkillService {
 		checkedTarget: SkillTarget,
 		ctx: OperationContext = {},
 	): Promise<void> {
+		this.assertWritable();
 		await this.txRunner.run(ctx, async (txCtx) => {
 			await this.lockInCheckedTarget(skillId, checkedTarget, txCtx);
 			await this.skillRepository.setAssistantAvailability(skillId, available, txCtx);
@@ -886,6 +971,7 @@ export class SkillService {
 		checkedTarget: SkillTarget,
 		ctx: OperationContext = {},
 	): Promise<void> {
+		this.assertWritable();
 		await this.txRunner.run(ctx, async (txCtx) => {
 			await this.lockInCheckedTarget(skillId, checkedTarget, txCtx);
 			await this.skillRepository.updateAvailableToMCP(skillId, available, txCtx);
@@ -973,8 +1059,9 @@ export class SkillService {
 		target: SkillTarget,
 		exceptSkillId: string | undefined,
 		ctx: OperationContext,
+		plannedNames?: ReadonlyMap<string, string>,
 	): Promise<void> {
-		if (await this.isNameTaken(name, target, exceptSkillId, ctx)) {
+		if (await this.isNameTaken(name, target, exceptSkillId, ctx, plannedNames)) {
 			throw new SkillNameTakenError(name);
 		}
 	}
@@ -990,12 +1077,13 @@ export class SkillService {
 		oldName: string,
 		newName: string,
 		ctx: OperationContext = {},
+		plannedNames?: ReadonlyMap<string, string>,
 	): Promise<void> {
 		// A rename that only changes case or separators keeps the name key, so it can
 		// clash with nothing new. The legacy rule skipped it too.
 		if (skillNameKey(newName) === skillNameKey(oldName)) return;
-		await this.assertNameFree(newName, target, skillId, ctx);
-		await this.skillUsage.assertRenameKeepsNamesApart(skillId, oldName, newName, ctx);
+		await this.assertNameFree(newName, target, skillId, ctx, plannedNames);
+		await this.skillUsage.assertRenameKeepsNamesApart(skillId, oldName, newName, ctx, plannedNames);
 	}
 
 	/**
@@ -1007,13 +1095,18 @@ export class SkillService {
 		target: SkillTarget,
 		exceptSkillId: string | undefined,
 		ctx: OperationContext = {},
+		plannedNames?: ReadonlyMap<string, string>,
 	): Promise<boolean> {
 		// Callers may pass a whole skill, so only its target goes to the query.
 		const names = await this.skillRepository.findLatestNamesInTarget(
 			{ projectId: target.projectId },
 			ctx,
 		);
-		return isNameTaken(name, names, exceptSkillId);
+		return isNameTaken(
+			name,
+			names.map((entry) => ({ ...entry, name: plannedNames?.get(entry.skillId) ?? entry.name })),
+			exceptSkillId,
+		);
 	}
 
 	private async assertNoWorkflowsInInstanceSkill(
@@ -1109,7 +1202,10 @@ export class SkillService {
 			skill: content,
 			skillHash: getSkillHash(content),
 			usedBy,
-			syncedFrom,
+			syncedFrom: syncedFrom && {
+				...syncedFrom,
+				canStopSyncing: item.canStopSyncing && syncedFrom.canStopSyncing,
+			},
 		};
 	}
 
@@ -1141,6 +1237,7 @@ export class SkillService {
 	}
 
 	private async toListItems(user: User, skills: Skill[]): Promise<SkillListItem[]> {
+		const writable = !this.instanceWriteAccess.isReadOnly();
 		const ids = skills.map((skill) => skill.id);
 		const [latest, usage, projects, creators, canEdit, canDelete, synced, skillSyncOn] =
 			await Promise.all([
@@ -1174,11 +1271,11 @@ export class SkillService {
 				availableToAssistant: skill.availableToAssistant,
 				availableToMCP: skill.availableToMCP,
 				// The source holds the content of a synced skill, so n8n cannot edit it.
-				canEdit: canEdit(skill) && !synced.has(skill.id),
-				canDelete: canDelete(skill),
+				canEdit: writable && canEdit(skill) && !synced.has(skill.id),
+				canDelete: writable && canDelete(skill),
 				// Stop syncing needs the update permission of the scope that the skill shares with its source.
 				// The route answers 404 while the Skill Sync flag is off for the user.
-				canStopSyncing: skillSyncOn && synced.has(skill.id) && canEdit(skill),
+				canStopSyncing: writable && skillSyncOn && synced.has(skill.id) && canEdit(skill),
 				syncState: synced.get(skill.id)?.state ?? null,
 				sourceId: synced.get(skill.id)?.sourceId ?? null,
 				createdAt: skill.createdAt.toISOString(),
