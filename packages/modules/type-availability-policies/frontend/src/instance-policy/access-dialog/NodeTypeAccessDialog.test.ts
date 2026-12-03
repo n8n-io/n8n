@@ -452,7 +452,12 @@ describe('NodeTypeAccessDialog', () => {
 
 		const { getByTestId } = renderPageDialog({
 			pinia,
-			props: { kind: 'node', name: 'n8n-nodes-base.notion', open: true },
+			props: {
+				kind: 'node',
+				name: 'n8n-nodes-base.notion',
+				useScope: useInstanceTypeAccessScope,
+				open: true,
+			},
 		});
 
 		await waitFor(() =>

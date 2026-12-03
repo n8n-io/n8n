@@ -16,6 +16,7 @@ import { useRouter } from 'vue-router';
 
 import CredentialTypesTab from './CredentialTypesTab.vue';
 import TypeAccessDialog from './access-dialog/TypeAccessDialog.vue';
+import { useInstanceTypeAccessScope } from './useInstanceTypeAccessScope';
 import NodeTypesTab from './NodeTypesTab.vue';
 import RestrictReviewDialog from '../policy-access/restrict-review/RestrictReviewDialog.vue';
 import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
@@ -132,6 +133,7 @@ onMounted(() => {
 			open
 			:kind="details.kind"
 			:name="details.name"
+			:use-scope="useInstanceTypeAccessScope"
 			@update:open="closeDetails"
 			@close-auto-focus="onDialogCloseAutoFocus"
 		/>
