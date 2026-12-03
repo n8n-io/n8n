@@ -6,15 +6,26 @@ import {
 	type ReviewUsageSource,
 } from './restrict-review/restrict-review.store';
 import type { TypeAccessRow } from './typeAccessTable.types';
-import { useBulkSelection, type SelectedType } from './useBulkSelection';
-import { usePendingTypeAccess, type PendingChange } from './usePendingTypeAccess';
+import type { SelectedType } from './useBulkSelection';
+import {
+	usePendingTypeAccess,
+	type PendingChange,
+	type PendingTypeAccess,
+} from './usePendingTypeAccess';
 import type { RestrictedTypeKind } from '../type-availability-policies.constants';
 
-type TypeAccessChangeOptions = {
+type TypeAccessChangeOptions = (
+	| {
+			/** The version of the access that the page shows, or `undefined` before the first read. */
+			accessVersion: () => number | undefined;
+	  }
+	| {
+			/** Picks that another view of the same types also shows. */
+			pending: PendingTypeAccess;
+	  }
+) & {
 	/** The counts that the review shows before a type in use is restricted. */
 	usage: ReviewUsageSource;
-	/** The version of the access that the page shows, or `undefined` before the first read. */
-	accessVersion: () => number | undefined;
 	/** The rows that the page shows, with the pending picks applied. */
 	rows: () => readonly TypeAccessRow[];
 	/** The access values that this page can set. All of them when not set. */
@@ -25,7 +36,8 @@ type TypeAccessChangeOptions = {
 /** Changes the access of the types of one kind, for one row or for the selected rows. */
 export function useTypeAccessChanges(kind: RestrictedTypeKind, options: TypeAccessChangeOptions) {
 	const restrictReview = useRestrictReviewStore();
-	const { pending, start, settle, isUnsaved } = usePendingTypeAccess(options.accessVersion);
+	const { pending, start, settle, isUnsaved } =
+		'pending' in options ? options.pending : usePendingTypeAccess(options.accessVersion);
 
 	/**
 	 * Gives the types the same access in one save. Types that cannot change here, or that already
@@ -94,6 +106,5 @@ export function useTypeAccessChanges(kind: RestrictedTypeKind, options: TypeAcce
 		isChecking,
 		changeAccess,
 		changeAccessMany,
-		...useBulkSelection(changeAccessMany),
 	};
 }

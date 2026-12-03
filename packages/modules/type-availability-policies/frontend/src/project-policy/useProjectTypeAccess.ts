@@ -13,22 +13,24 @@ type ProjectTypeAccessRow = TypeAccessRow & { setBy: TypeAccessSetBy };
 // A project can only restrict more than the instance.
 const PROJECT_ACTIONS: readonly PolicyAction[] = ['allow', 'deny'];
 
-/** The access of every type of one kind in the open project, for a tab of the project page. */
+/**
+ * The access of every type of one kind in the open project, for a tab of the project page. A tab
+ * adds its own bulk selection.
+ */
 export function useProjectTypeAccess(kind: RestrictedTypeKind) {
 	const store = useProjectPolicyStore();
 	const { loadAccess, setAccessMany } = usePolicyAccess(store, [kind]);
 
-	const { pending, isChecking, changeAccess, changeAccessMany, selection, bulkBusy, bulkChange } =
-		useTypeAccessChanges(kind, {
-			usage: store,
-			accessVersion: () => store.typeAccess[kind]?.version,
-			rows: () => types.value,
-			actions: PROJECT_ACTIONS,
-			// Allowed removes the rule of the project: an `allow` rule would show the type as set by
-			// the project.
-			save: async (names, access) =>
-				await setAccessMany(kind, names, access === 'allow' ? 'inherit' : 'deny'),
-		});
+	const { pending, isChecking, changeAccess, changeAccessMany } = useTypeAccessChanges(kind, {
+		usage: store,
+		accessVersion: () => store.typeAccess[kind]?.version,
+		rows: () => types.value,
+		actions: PROJECT_ACTIONS,
+		// Allowed removes the rule of the project: an `allow` rule would show the type as set by
+		// the project.
+		save: async (names, access) =>
+			await setAccessMany(kind, names, access === 'allow' ? 'inherit' : 'deny'),
+	});
 
 	const types = computed<ProjectTypeAccessRow[]>(() =>
 		Array.from(store.typeAccess[kind]?.types.values() ?? [], (type) => {
@@ -46,10 +48,10 @@ export function useProjectTypeAccess(kind: RestrictedTypeKind) {
 
 	const loading = computed(() => store.accessLoading[kind] || store.loadStates[kind] === 'loading');
 
-	// A read that failed before the tab opened gets another try. A read that still runs does not.
+	// A read that failed before the tab or a dialog opened gets another try.
 	onMounted(() => {
-		if (!loading.value) void loadAccess();
+		void loadAccess();
 	});
 
-	return { types, loading, changeAccess, changeAccessMany, selection, bulkBusy, bulkChange };
+	return { types, loading, changeAccess, changeAccessMany };
 }
