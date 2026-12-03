@@ -83,8 +83,8 @@ vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
 vi.mock('../composables/usePromotionBindingCreation', () => ({
 	usePromotionBindingCreation: () => ({ createBinding, updateCheck: vi.fn() }),
 }));
-vi.mock('@n8n/design-system', async () => ({
-	...(await vi.importActual<object>('@n8n/design-system')),
+vi.mock('@n8n/design-system/legacy', async () => ({
+	...(await vi.importActual<object>('@n8n/design-system/legacy')),
 	useMessage: () => ({ confirm }),
 }));
 vi.mock('@n8n/composables/useToast', () => ({

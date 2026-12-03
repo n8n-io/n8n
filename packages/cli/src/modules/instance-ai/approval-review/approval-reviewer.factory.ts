@@ -13,6 +13,7 @@ import {
 	type ApprovalJudgeMessage,
 	type ApprovalJudgeResult,
 	type ApprovalReviewOutcome,
+	type BuilderUsageItem,
 	type InstanceAiApprovalReviewer,
 	type InstanceAiEventBus,
 	type InstanceAiTraceContext,
@@ -27,7 +28,10 @@ import { TelemetryProxy } from '@n8n/backend-services';
 
 import { InstanceAiCreditService } from '../instance-ai-credit.service';
 import { cleanStoredUserMessage } from '../internal-messages';
-import type { AssistantTurnMemory } from '../turn-setup/assistant-turn-runtime';
+import type {
+	AssistantTurnMemory,
+	AssistantTurnRuntime,
+} from '../turn-setup/assistant-turn-runtime';
 
 /**
  * How far back the judge reads. The judge sees the user's messages of the older part,
@@ -60,6 +64,10 @@ export interface ApprovalReviewerParams {
 	getTracing?: () => InstanceAiTraceContext | undefined;
 	/** Defaults to `APPROVAL_REVIEW_TIMEOUT_MS`. */
 	reviewTimeoutMs?: number;
+	/** Records the tokens of each judge call as Assistant usage. */
+	recordModelUsage?: (usage: BuilderUsageItem[]) => void;
+	/** Records each action that Auto mode approves as Assistant usage. */
+	recordAutoApproval?: AssistantTurnRuntime['recordAutoApproval'];
 }
 
 /** What telemetry reports about one review that went to the judge. */
@@ -157,6 +165,12 @@ export class InstanceAiApprovalReviewerFactory {
 			},
 
 			onReviewed: async (approval, outcome) => {
+				if (outcome.decision === 'approve') {
+					params.recordAutoApproval?.({
+						toolName: approval.toolName,
+						decidedBy: outcome.decidedBy,
+					});
+				}
 				if (outcome.decision === 'approve' && approval.toolCallId) {
 					params.eventBus.publish(params.threadId, {
 						type: 'auto-approval',
@@ -187,6 +201,7 @@ export class InstanceAiApprovalReviewerFactory {
 		if (!usage) return;
 		const items = tokenUsageToBuilderUsageItems(model, usage);
 		if (items.length === 0) return;
+		params.recordModelUsage?.(items);
 		const dedupeId = `${params.runId}:approval-judge:${approval.toolCallId ?? approval.toolName}`;
 		// Billing must not delay the action that the judge approved.
 		void this.creditService

@@ -489,6 +489,11 @@ export type FrontendModuleSettings = {
 		 * The editor hides the agent identity UI when this is off.
 		 */
 		serviceAccountsEnabled?: boolean;
+		/**
+		 * Whether users can share agent traces with the n8n team
+		 * (`N8N_AGENTS_ALLOW_REPORTING_TRACES` and the AI Assistant proxy).
+		 */
+		traceCollectionAllowed?: boolean;
 	};
 
 	/**
