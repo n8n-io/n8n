@@ -96,7 +96,12 @@ describe('ExecutionUsageCache', () => {
 
 			expect(repository.sumInstanceUsage).toHaveBeenCalledWith(FIRST_DAY, YESTERDAY, {});
 			expect(repository.sumInstanceUsage).toHaveBeenCalledWith(TODAY, TODAY, {});
-			expect(repository.sumUsageOfLimitedProjects).toHaveBeenCalledWith(FIRST_DAY, YESTERDAY, {});
+			expect(repository.sumUsageOfLimitedProjects).toHaveBeenCalledWith(
+				FIRST_DAY,
+				YESTERDAY,
+				{},
+				'month',
+			);
 			expect(repository.sumUsageOfLimitedProjects).toHaveBeenCalledWith(TODAY, TODAY, {});
 		});
 
@@ -322,7 +327,7 @@ describe('ExecutionUsageCache', () => {
 			repository.sumInstanceUsage.mockImplementation(async (first, last) =>
 				last === TODAY ? totals(3) : first === '2026-11-16' ? totals(40) : totals(100),
 			);
-			repository.sumUsageOfLimitedProjects.mockImplementation(async (first, last) => {
+			repository.sumUsageOfLimitedProjects.mockImplementation(async (_first, last, _ctx, unit) => {
 				if (last === TODAY) {
 					return new Map([
 						['p1', totals(2)],
@@ -330,13 +335,13 @@ describe('ExecutionUsageCache', () => {
 						['p3', totals(6)],
 					]);
 				}
-				if (first === '2026-11-16') {
+				if (unit === 'week') {
 					return new Map([
 						['p2', totals(10)],
 						['p3', totals(999)],
 					]);
 				}
-				if (first === FIRST_DAY) {
+				if (unit === 'month') {
 					return new Map([
 						['p2', totals(888)],
 						['p3', totals(30)],
@@ -355,9 +360,20 @@ describe('ExecutionUsageCache', () => {
 				'2026-11-16',
 				YESTERDAY,
 				{},
+				'week',
 			);
-			expect(repository.sumUsageOfLimitedProjects).toHaveBeenCalledWith(FIRST_DAY, YESTERDAY, {});
-			expect(repository.sumUsageOfLimitedProjects).not.toHaveBeenCalledWith(TODAY, YESTERDAY, {});
+			expect(repository.sumUsageOfLimitedProjects).toHaveBeenCalledWith(
+				FIRST_DAY,
+				YESTERDAY,
+				{},
+				'month',
+			);
+			expect(repository.sumUsageOfLimitedProjects).not.toHaveBeenCalledWith(
+				TODAY,
+				YESTERDAY,
+				{},
+				'day',
+			);
 		});
 
 		it('gives each scope the usage and the period of its own unit', async () => {

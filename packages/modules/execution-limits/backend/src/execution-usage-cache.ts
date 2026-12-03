@@ -221,7 +221,7 @@ export class ExecutionUsageCache {
 		}
 		if (projectIds.length === 0) return NO_TOTALS.projects;
 
-		const queried = await this.repository.sumUsageOfLimitedProjects(firstDay, lastDay, {});
+		const queried = await this.repository.sumUsageOfLimitedProjects(firstDay, lastDay, {}, unit);
 		const projects = new Map<string, UsageTotals>();
 		for (const projectId of projectIds) {
 			const totals = queried.get(projectId);

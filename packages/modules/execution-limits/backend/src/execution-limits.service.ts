@@ -71,7 +71,7 @@ export class ExecutionLimitsService {
 
 	/**
 	 * Changes the given settings and keeps the others. A `null` maximum removes that limit.
-	 * An instance limit below a project limit is accepted. The project limit stays as it is.
+	 * An instance limit below the maximum of a policy is accepted. The policy stays as it is.
 	 * The default limit for new projects cannot be above the instance limit.
 	 */
 	async updateSettings(

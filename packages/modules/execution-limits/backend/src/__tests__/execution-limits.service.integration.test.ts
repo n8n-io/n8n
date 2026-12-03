@@ -77,6 +77,7 @@ describe('ExecutionLimitsService', () => {
 	const policyRows = async () =>
 		await Container.get(DataSource).getRepository(ExecutionLimitPolicy).find();
 	const assignments = () => Container.get(ExecutionLimitAssignmentRepository);
+	const reloadSnapshot = async () => await Container.get(ExecutionLimitsSnapshot).reload();
 	const policyIdsOf = async (projectId: string) =>
 		(await assignments().findAssignmentsOfProjects([projectId], {})).map(
 			({ policyId }) => policyId,
@@ -180,21 +181,51 @@ describe('ExecutionLimitsService', () => {
 	});
 
 	describe('getApplicableLimits', () => {
-		it('returns the saved limits of a project from memory after each write', async () => {
+		it('returns the saved instance limit from memory after each write', async () => {
 			const project = await createTeamProject();
 
 			await service.updateSettings({ periodUnit: 'day', instanceMaxExecutions: 1000 }, USER_ID);
 			expect(service.getApplicableLimits(project.id)).toEqual({
-				periodUnit: 'day',
 				instanceMaxExecutions: 1000,
 				projectMaxExecutions: null,
 			});
 
-			await service.setProjectLimits([{ projectId: project.id, maxExecutions: 50 }], USER_ID);
-			expect(service.getApplicableLimits(project.id)?.projectMaxExecutions).toBe(50);
+			await service.updateSettings({ instanceMaxExecutions: null }, USER_ID);
+			expect(service.getApplicableLimits(project.id)?.instanceMaxExecutions).toBeNull();
+		});
 
-			await service.removeProjectLimits([project.id], USER_ID);
-			expect(service.getApplicableLimits(project.id)?.projectMaxExecutions).toBeNull();
+		it('returns the limit of the policy of a project after a snapshot reload', async () => {
+			const [limited, free] = [await createTeamProject(), await createTeamProject()];
+			await assignPolicyToProject(await insertPolicy({ maxExecutions: 25 }), limited.id);
+
+			await reloadSnapshot();
+
+			expect(service.getApplicableLimits(limited.id)?.projectMaxExecutions).toBe(25);
+			expect(service.getApplicableLimits(free.id)?.projectMaxExecutions).toBeNull();
+		});
+
+		it('applies the lowest policy of a project with two rows', async () => {
+			const project = await createTeamProject();
+			const high = await insertPolicy({ name: 'High', maxExecutions: 500 });
+			const low = await insertPolicy({ name: 'Low', maxExecutions: 20 });
+			await assignPolicyToProject(high, project.id);
+			await assignPolicyToProject(low, project.id);
+
+			await reloadSnapshot();
+
+			expect(service.getApplicableLimits(project.id)?.projectMaxExecutions).toBe(20);
+		});
+
+		it('accepts an instance limit below the policy of a project and keeps the policy', async () => {
+			const project = await createTeamProject();
+			await assignPolicyToProject(await insertPolicy({ maxExecutions: 500 }), project.id);
+
+			await service.updateSettings({ instanceMaxExecutions: 100 }, USER_ID);
+
+			expect(service.getApplicableLimits(project.id)).toMatchObject({
+				instanceMaxExecutions: 100,
+				projectMaxExecutions: 500,
+			});
 		});
 	});
 
@@ -572,17 +603,17 @@ describe('ExecutionLimitsService', () => {
 		});
 
 		describe('updatePolicy', () => {
-			it('gives a new maximum to every project of the policy', async () => {
+			it('gives a new maximum to every project of the policy after one snapshot reload', async () => {
 				const [first, second] = [await createTeamProject(), await createTeamProject()];
 				const policyId = await insertPolicy({ name: 'Free tier', maxExecutions: 10 });
 				await assignPolicyToProject(policyId, first.id);
 				await assignPolicyToProject(policyId, second.id);
+				await reloadSnapshot();
 
 				await policyService.updatePolicy(policyId, { maxExecutions: 30 }, USER_ID);
 
-				expect(
-					(await assignments().findAllAssignments({})).map(({ maxExecutions }) => maxExecutions),
-				).toEqual([30, 30]);
+				expect(service.getApplicableLimits(first.id)?.projectMaxExecutions).toBe(30);
+				expect(service.getApplicableLimits(second.id)?.projectMaxExecutions).toBe(30);
 			});
 
 			it('renames a policy and keeps its maximum', async () => {
@@ -776,17 +807,19 @@ describe('ExecutionLimitsService', () => {
 		});
 
 		describe('deletePolicy', () => {
-			it('deletes the policy and its assignments', async () => {
+			it('deletes the policy and its assignments, and lifts the limit', async () => {
 				const project = await createTeamProject();
 				const policyId = await insertPolicy({ name: 'Free tier', maxExecutions: 10 });
 				await assignPolicyToProject(policyId, project.id);
 				await assignPolicyToScope(policyId, 'newProjects');
+				await reloadSnapshot();
 
 				await policyService.deletePolicy(policyId, USER_ID);
 
 				expect(await policyRows()).toEqual([]);
 				expect(await assignments().findAllAssignments({})).toEqual([]);
 				expect(await scopePolicyIds('newProjects')).toEqual([]);
+				expect(service.getApplicableLimits(project.id)?.projectMaxExecutions).toBeNull();
 			});
 
 			it('rejects a policy that does not exist', async () => {
@@ -825,6 +858,8 @@ describe('ExecutionLimitsService', () => {
 
 			expect(await policyIdsOf(first.id)).toEqual([policyId]);
 			expect(await policyIdsOf(second.id)).toEqual([policyId]);
+			expect(service.getApplicableLimits(first.id)?.projectMaxExecutions).toBe(15);
+			expect(service.getApplicableLimits(second.id)?.projectMaxExecutions).toBe(15);
 		});
 
 		it('replaces both policies of a project that has two', async () => {
@@ -944,11 +979,14 @@ describe('ExecutionLimitsService', () => {
 			const project = await createTeamProject();
 			const policyId = await insertPolicy({ maxExecutions: 10 });
 			await assignPolicyToProject(policyId, project.id);
+			await reloadSnapshot();
 
 			const announce = await deleteProjectLimits(project.id);
+			expect(service.getApplicableLimits(project.id)?.projectMaxExecutions).toBe(10);
 			await announce();
 
 			expect(await policyIdsOf(project.id)).toEqual([]);
+			expect(service.getApplicableLimits(project.id)?.projectMaxExecutions).toBeNull();
 			expect(events).toEqual([]);
 			expect(await readAuditRows()).toEqual([]);
 		});

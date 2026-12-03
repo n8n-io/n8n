@@ -29,7 +29,6 @@ export type AssignablePolicyScope = Extract<ExecutionLimitPolicyScope, 'newProje
  * above the instance limit is returned as it is.
  */
 export type ApplicableLimits = {
-	periodUnit: ExecutionLimitPeriodUnit;
 	instanceMaxExecutions: number | null;
 	projectMaxExecutions: number | null;
 };
