@@ -119,7 +119,18 @@ export class PromotionReviewChangesService {
 			base: { ...base.side, visibleCredentialIds },
 			desired: { ...head.side, visibleCredentialIds },
 		});
-		return { ...commitShas, resources, dependencies, warnings };
+		const hiddenKeys = await unreadableCredentialKeys(
+			user,
+			resources.map(({ key }) => key),
+			indexProjects(head.side, projectIds),
+			indexProjects(base.side, projectIds),
+		);
+		return {
+			...commitShas,
+			resources: resources.filter(({ key }) => !hiddenKeys.has(key)),
+			dependencies: dependencies.filter(({ resourceKey }) => !hiddenKeys.has(resourceKey)),
+			warnings,
+		};
 	}
 
 	/** Reads both sides at the commits of the summary, without the host. */

@@ -1,11 +1,5 @@
 import type { PromotionResource } from '@n8n/api-types';
-import {
-	createTeamProject,
-	createWorkflow,
-	linkUserToProject,
-	mockInstance,
-	testDb,
-} from '@n8n/backend-test-utils';
+import { createTeamProject, createWorkflow, mockInstance, testDb } from '@n8n/backend-test-utils';
 import type { Person } from '@n8n/db';
 import {
 	CredentialsRepository,
@@ -21,14 +15,13 @@ import { mkdtempSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { onTestFinished } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { buildWorkflowReferencingCredential } from '@/modules/n8n-packages/__tests__/utils/test-builders';
 import { SourceControlPreferencesService } from '@/modules/source-control.ee/source-control-preferences.service.ee';
 import { saveCredential } from '@test-integration/db/credentials';
-import { createMember, createOwner, createUserShell } from '@test-integration/db/users';
+import { createOwner, createUserShell } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
@@ -38,12 +31,11 @@ import { PromotionRunRepository } from '../database/repositories/promotion-run.r
 import { GitLabMergeRequestClient } from '../git-hosts/gitlab-merge-request.client';
 import type { GitLabMergeRequest } from '../git-hosts/gitlab-merge-request.types';
 import { PromotionReviewHostResolver } from '../promotion-review-host.resolver';
-import { PromotionSettingsService } from '../promotion-settings.service';
 import { PromotionWorkingDirectoryService } from '../promotion-working-directory.service';
 import { PromotionsService } from '../promotions.service';
 
 import { createFixtureGit, createGitRemoteSeed, type TestRemote } from './utils/git-remote-fixture';
-import { insertTokenProvider } from './utils/promotion-fixtures';
+import { createPromotingProjectAdmin, insertTokenProvider } from './utils/promotion-fixtures';
 
 const instanceFolder = mkdtempSync(path.join(tmpdir(), 'promotion-review-changes-'));
 const remoteSeedRoot = path.join(instanceFolder, 'remote-seed');
@@ -295,13 +287,7 @@ it('lists the workflows and dependencies that an open review changes in several 
 	// A review of one project shows only that project, also in a repository that projects share.
 	// A project admin reads it: "Who can promote" gives them the reviews of their project.
 	await Container.get(PromotionReviewRepository).update(second.reviewId, { projectId: sales.id });
-	const settings = Container.get(PromotionSettingsService);
-	onTestFinished(async () => {
-		await settings.update(owner, { whoCanPromote: 'instanceAdmins' });
-	});
-	await settings.update(owner, { whoCanPromote: 'projectAdmins' });
-	const salesAdmin = await createMember();
-	await linkUserToProject(salesAdmin, sales, 'project:admin');
+	const salesAdmin = await createPromotingProjectAdmin(owner, sales);
 	const salesChanges = await changesOf(second.reviewId, salesAdmin);
 	expect(changed(salesChanges.resources)).toEqual([[`workflow:${quote.id}`, 'modified']]);
 	expect(salesChanges.resources).not.toContainEqual(
@@ -320,6 +306,41 @@ it('lists the workflows and dependencies that an open review changes in several 
 	expect(salesDetails.data.details).toEqual([
 		expect.objectContaining({ key: `workflow:${quote.id}` }),
 	]);
+}, 60_000);
+
+it('lists workflow credentials that the review viewer can read', async () => {
+	const sales = await createTeamProject('Sales', owner);
+	const support = await createTeamProject('Support', owner);
+	const credential = await saveCredential(
+		{ name: 'Helpdesk API', type: 'httpHeaderAuth', data: {} },
+		{ project: support, role: 'credential:owner' },
+	);
+	const workflow = await buildWorkflowReferencingCredential({
+		name: 'Open ticket',
+		project: sales,
+		credential,
+	});
+	const review = await promote('Changes');
+	await Container.get(PromotionReviewRepository).update(review.reviewId, { projectId: sales.id });
+	const salesAdmin = await createPromotingProjectAdmin(owner, sales);
+
+	const ownerChanges = await changesOf(review.reviewId);
+	expect(ownerChanges.resources).toContainEqual(
+		expect.objectContaining({ key: `credential:${credential.id}` }),
+	);
+	expect(ownerChanges.dependencies).toContainEqual({
+		workflowKey: `workflow:${workflow.id}`,
+		resourceKey: `credential:${credential.id}`,
+		included: true,
+	});
+
+	const changes = await changesOf(review.reviewId, salesAdmin);
+
+	expect(changes.resources.map(({ key }) => key)).toEqual([
+		`project:${sales.id}`,
+		`workflow:${workflow.id}`,
+	]);
+	expect(changes.dependencies).toEqual([]);
 }, 60_000);
 
 it('shows only the changes of the review after a rebase on the host', async () => {

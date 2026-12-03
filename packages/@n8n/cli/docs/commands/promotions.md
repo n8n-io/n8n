@@ -37,7 +37,9 @@ Requires the Promotions feature to be licensed. The API key scopes are:
   add it to a key. The key reads the reviews that the Inbox of its owner shows:
   instance owners and admins see every review, other users see the reviews of
   the projects where their project role can read reviews. Only instance owners
-  and admins see a review of a whole-instance promotion
+  and admins see a review of a whole-instance promotion. Reviews without a
+  recorded project, including legacy reviews and reviews of deleted projects,
+  are visible only to instance owners and admins
 
 A scope lets the key start the operation. The role of the key owner still
 decides what the operation can read and write. For example, the change details
