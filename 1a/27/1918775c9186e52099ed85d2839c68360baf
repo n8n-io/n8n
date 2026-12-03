@@ -1,0 +1,25 @@
+.claude/plugins/n8n/commands/changes-review.md
+  s_fdf4dbd3040bae::t_041a50dabd2476 32-33,36,60
+.claude/plugins/n8n/skills/change-story/SKILL.md
+  s_fdf4dbd3040bae::t_041a50dabd2476 31-33
+.claude/plugins/n8n/commands/plan-review.md
+  s_fdf4dbd3040bae::t_041a50dabd2476 22,32
+.claude/plugins/n8n/skills/dev-flow/SKILL.md
+  s_fdf4dbd3040bae::t_041a50dabd2476 244,246-247,324
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1a271918775c9186e52099ed85d2839c68360baf",
+  "prompts": {},
+  "sessions": {
+    "s_fdf4dbd3040bae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d52564ce-9cab-4d1c-9230-e0bf5c7e5b56",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}
