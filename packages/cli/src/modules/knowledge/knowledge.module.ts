@@ -46,7 +46,11 @@ export class KnowledgeModule implements ModuleInterface {
 			knowledgeFileStore: Container.get(KnowledgeFileStore),
 		});
 
+		const { registerUserDeletionHandler } = await import('./register-user-deletion-handler.js');
+		registerUserDeletionHandler();
+
 		await import('./collections/knowledge-collections.controller.js');
+		await import('./collections/knowledge-collection-files.controller.js');
 		await import('./collections/knowledge-collection-list.controller.js');
 	}
 

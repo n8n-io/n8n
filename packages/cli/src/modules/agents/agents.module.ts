@@ -1,5 +1,6 @@
 import { Logger } from '@n8n/backend-common';
 import { AgentsConfig, GlobalConfig } from '@n8n/config';
+import { LEGACY_AGENT_APPROVAL_MODULE } from '@n8n/constants';
 import type { ModuleInterface, SystemTaskClass } from '@n8n/decorators';
 import { BackendModule } from '@n8n/decorators';
 import { Container } from '@n8n/di';
@@ -8,6 +9,8 @@ import { InstanceSettings } from 'n8n-core';
 @BackendModule({ name: 'agents' })
 export class AgentsModule implements ModuleInterface {
 	async init() {
+		const { registerApprovalRuntime } = await import('./approval/register-approval-runtime.js');
+		registerApprovalRuntime();
 		const { FolderContentService } = await import('@/services/folder-content.service.js');
 		const { AgentFolderService } = await import('./agent-folder.service.js');
 		Container.get(FolderContentService).register('agent', Container.get(AgentFolderService));
@@ -23,11 +26,10 @@ export class AgentsModule implements ModuleInterface {
 		const { registerServiceAccountUsage } = await import('./register-service-account-usage.js');
 		registerServiceAccountUsage();
 
-		// The knowledge module starts before this module. Hand it the sandbox its file mirror runs in.
-		const { registerKnowledgeSandboxProvider } = await import(
-			'./register-knowledge-sandbox-provider.js'
-		);
-		registerKnowledgeSandboxProvider();
+		// The knowledge module starts before this module. Register what it needs from this one:
+		// the sandbox for its files, and the listener it calls after a collection delete.
+		const { registerKnowledgeAdapters } = await import('./register-knowledge-adapters.js');
+		registerKnowledgeAdapters();
 
 		// Imported for its `@OnLifecycleEvent` registration, which happens at
 		// class-decoration time — nothing else references this service.
@@ -35,16 +37,20 @@ export class AgentsModule implements ModuleInterface {
 
 		await import('./agents-catalog.controller.js');
 		await import('./agent-threads.controller.js');
+		await import('./agent-attention-flags.controller.js');
 		await import('./agents.controller.js');
 		await import('./agents-settings.controller.js');
 		await import('./agents-config.controller.js');
 		await import('./agents-skills.controller.js');
 		await import('./agent-knowledge.controller.js');
+		await import('./knowledge-collection-agents.controller.js');
 		await import('./agent-memory.controller.js');
 		await import('./agent-publish.controller.js');
 		await import('./agent-chat.controller.js');
+		await import('./agent-test-run.controller.js');
 		await import('./system-agents/system-agent-chat.controller.js');
 		await import('./agent-integrations.controller.js');
+		await import('./approval/agent-hitl-channels.controller.js');
 		await import('./integrations/platforms/webhook/webhook-channel.controller.js');
 		await import('./agent-slack-integrations.controller.js');
 		await import('./agent-teams-integrations.controller.js');
@@ -54,6 +60,7 @@ export class AgentsModule implements ModuleInterface {
 		await import('./agent-sandbox.controller.js');
 		await import('./agents-list.controller.js');
 		await import('./agent-mcp-access.controller.js');
+		await import('./agent-trace-collection.controller.js');
 		const { AgentsService } = await import('./agents.service.js');
 		Container.get(AgentsService);
 
@@ -269,6 +276,7 @@ export class AgentsModule implements ModuleInterface {
 		const config = Container.get(AgentsConfig);
 		const { AgentsSettingsService } = await import('./agents-settings.service.js');
 		const { AiService } = await import('@/services/ai.service.js');
+		const { SandboxSettingsService } = await import('@/services/sandbox-settings.service.js');
 		const { KnowledgeAvailabilityService } = await import(
 			'@/modules/knowledge/knowledge-availability.service.js'
 		);
@@ -276,9 +284,17 @@ export class AgentsModule implements ModuleInterface {
 		const proxyEnabled = aiService.isProxyEnabled();
 		return {
 			enabled: await Container.get(AgentsSettingsService).getEnabled(),
-			modules: [...config.modules],
+			modules: [
+				...config.modules,
+				...(config.humanReviewEnabled ? [LEGACY_AGENT_APPROVAL_MODULE] : []),
+			],
 			knowledgeBaseEnabled: Container.get(KnowledgeAvailabilityService).isFileKnowledgeEnabled(),
+			sandboxEnabled: Container.get(SandboxSettingsService).isAgentSandboxEnabled(),
+			sandboxEgressPolicy: config.sandboxEgressPolicy,
 			proxyEnabled,
+			serviceAccountsEnabled: config.serviceAccountsEnabled,
+			// Collected traces go out through the proxy, so the setting is useless without it.
+			traceCollectionAllowed: config.allowReportingTraces && proxyEnabled,
 		};
 	}
 
@@ -296,6 +312,7 @@ export class AgentsModule implements ModuleInterface {
 			'./entities/agent-execution-message-link.entity.js'
 		);
 		const { AgentExecutionThread } = await import('./entities/agent-execution-thread.entity.js');
+		const { AgentAttentionFlagEntity } = await import('./entities/agent-attention-flag.entity.js');
 		const { AgentThreadGrant } = await import('./entities/agent-thread-grant.entity.js');
 		const { AgentExecution } = await import('./entities/agent-execution.entity.js');
 		const { AgentMessageQueue } = await import('./entities/agent-message-queue.entity.js');
@@ -351,6 +368,7 @@ export class AgentsModule implements ModuleInterface {
 			AgentMessageEntity,
 			AgentExecutionMessageLink,
 			AgentExecutionThread,
+			AgentAttentionFlagEntity,
 			AgentThreadGrant,
 			AgentExecution,
 			AgentMessageQueue,

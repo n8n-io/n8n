@@ -45,6 +45,7 @@ import type { AgentExecutionService } from '@/modules/agents/agent-execution.ser
 import type { AgentTestChatService } from '@/modules/agents/agent-test-chat.service';
 import type { AgentKnowledgeService } from '@/modules/agents/agent-knowledge.service';
 import type { AgentRepository } from '@/modules/agents/repositories/agent.repository';
+import type { KnowledgeProjectDeletionService } from '@/modules/knowledge/collections/knowledge-project-deletion.service';
 import type { OwnershipTransferService } from '@/services/ownership-transfer/ownership-transfer.service';
 import type { UserManagementMailer } from '@/user-management/email';
 
@@ -58,6 +59,7 @@ describe('ProjectService', () => {
 	const folderRepository = mock<FolderRepository>();
 	const moduleRegistry = mock<ModuleRegistry>({ entities: [] });
 	const agentRepository = mock<AgentRepository>();
+	const agentServiceAccount = mock<AgentServiceAccountService>();
 	const agentKnowledgeService = mock<AgentKnowledgeService>();
 	const agentExecutionService = mock<AgentExecutionService>();
 	const agentTestChatService = mock<AgentTestChatService>();
@@ -70,6 +72,7 @@ describe('ProjectService', () => {
 	const roleRepository = mock<RoleRepository>();
 	const user = mock<User>({ id: 'actor-user', role: mock({ slug: 'global:owner' }) });
 	const projectMutationHooks = mock<ProjectMutationHooksProxy>();
+	projectMutationHooks.beforeProjectDeleted.mockResolvedValue(async () => {});
 	const transactions = mock<TransactionRunner>();
 	transactions.run.mockImplementation(async (ctx, fn) => await fn(ctx));
 	const projectService = new ProjectService(
@@ -95,6 +98,9 @@ describe('ProjectService', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+		agentServiceAccount.deleteForAgent.mockImplementation(
+			async (_agent, _actor, _transferId, _ctx, cleanUp) => await cleanUp(),
+		);
 		projectRelationRepository.find.mockResolvedValue([]);
 		userRepository.findManyByIds.mockResolvedValue([]);
 	});
@@ -1135,7 +1141,6 @@ describe('ProjectService', () => {
 
 		it('cleans agent knowledge files before project deletion cascades agent files', async () => {
 			const project = mock<Project>({ id: 'project-1', type: 'team' });
-			const agentServiceAccount = mock<AgentServiceAccountService>();
 			Object.defineProperty(projectService, 'agentProjectCleanupService', {
 				configurable: true,
 				get: async () =>
@@ -1150,6 +1155,7 @@ describe('ProjectService', () => {
 						mock<AgentSessionStopService>(),
 						mock<AgentExecutionRepository>(),
 						agentServiceAccount,
+						mock(),
 					),
 			});
 			projectRepository.findOneWithUserRoles.mockResolvedValueOnce(project);
@@ -1211,6 +1217,53 @@ describe('ProjectService', () => {
 			).toBeLessThan(projectRepository.removeProjectForDeletion.mock.invocationCallOrder[0]);
 		});
 
+		it('deletes the knowledge file content of the project in the delete transaction and after the commit', async () => {
+			const project = mock<Project>({ id: 'project-1', type: 'team' });
+			const knowledgeProjectDeletion = mock<KnowledgeProjectDeletionService>();
+			const filesStoredOutsideDatabase = [
+				{ storedAt: 's3' as const, storageKey: 'knowledge-collections/c1/files/f1/content' },
+			];
+
+			knowledgeProjectDeletion.completeProjectDeletion.mockResolvedValue(
+				filesStoredOutsideDatabase,
+			);
+
+			Object.defineProperty(projectService, 'knowledgeProjectDeletionService', {
+				configurable: true,
+				get: async () => knowledgeProjectDeletion,
+			});
+
+			projectRepository.findOneWithUserRoles.mockResolvedValueOnce(project);
+			projectRepository.removeProjectForDeletion.mockResolvedValueOnce(project);
+			sharedWorkflowRepository.find.mockResolvedValueOnce([]);
+			sharedCredentialsRepository.find.mockResolvedValueOnce([]);
+			moduleRegistry.isActive.mockImplementation((moduleName) => moduleName === 'knowledge');
+			projectRelationRepository.findBy.mockResolvedValueOnce([]);
+
+			await projectService.deleteProject(user, project.id);
+
+			expect(knowledgeProjectDeletion.beginProjectDeletion).toHaveBeenCalledWith(project.id);
+			expect(knowledgeProjectDeletion.completeProjectDeletion).toHaveBeenCalledWith(
+				project.id,
+				expect.anything(),
+			);
+
+			expect(knowledgeProjectDeletion.deleteStoredFiles).toHaveBeenCalledWith(
+				project.id,
+				filesStoredOutsideDatabase,
+			);
+
+			const beginOrder = knowledgeProjectDeletion.beginProjectDeletion.mock.invocationCallOrder[0];
+			const completeOrder =
+				knowledgeProjectDeletion.completeProjectDeletion.mock.invocationCallOrder[0];
+			const removeOrder = projectRepository.removeProjectForDeletion.mock.invocationCallOrder[0];
+			const contentOrder = knowledgeProjectDeletion.deleteStoredFiles.mock.invocationCallOrder[0];
+
+			expect(beginOrder).toBeLessThan(completeOrder);
+			expect(completeOrder).toBeLessThan(removeOrder);
+			expect(removeOrder).toBeLessThan(contentOrder);
+		});
+
 		describe('operation context on the cascaded deletes', () => {
 			const workflowDelete = vi.fn();
 			const credentialDelete = vi.fn();
@@ -1257,6 +1310,22 @@ describe('ProjectService', () => {
 					ctx,
 				);
 				expect(credentialDelete).toHaveBeenCalledWith(user, 'credential-1', {}, ctx);
+			});
+
+			it('runs the deletion hooks as the caller, then their callback', async () => {
+				const afterProjectDeleted = vi.fn();
+				projectMutationHooks.beforeProjectDeleted.mockResolvedValueOnce(afterProjectDeleted);
+				const ctx: OperationContext = {
+					security: mock<SecurityContext>({ subIdentityId: 'login-1' }),
+				};
+
+				await projectService.deleteProject(user, 'project-1', {}, ctx);
+
+				expect(projectMutationHooks.beforeProjectDeleted).toHaveBeenCalledExactlyOnceWith(
+					{ projectId: 'project-1', userId: user.id, loginId: 'login-1' },
+					expect.anything(),
+				);
+				expect(afterProjectDeleted).toHaveBeenCalledOnce();
 			});
 
 			it('passes an empty operation context when none is given', async () => {
@@ -1456,7 +1525,8 @@ describe('ProjectService', () => {
 						mock<AgentProjectDeletionRepository>(),
 						mock<AgentSessionStopService>(),
 						mock<AgentExecutionRepository>(),
-						mock<AgentServiceAccountService>(),
+						agentServiceAccount,
+						mock(),
 					),
 			});
 			projectRepository.findOneWithUserRoles.mockResolvedValueOnce(project);

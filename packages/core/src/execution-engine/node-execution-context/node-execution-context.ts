@@ -31,6 +31,8 @@ import {
 	CHAT_TRIGGER_NODE_TYPE,
 	deepCopy,
 	ExpressionError,
+	isFromAIOnlyExpressionWithBlankNumberDefault,
+	isINodeProperties,
 	NodeHelpers,
 	NodeOperationError,
 } from 'n8n-workflow';
@@ -54,6 +56,7 @@ import {
 	getManagedCredentialType,
 	resolveManagedCredentialType,
 } from './utils/managed-credential';
+import { omitHiddenFilterRightValues } from './utils/omit-hidden-filter-right-values';
 import { validateValueAgainstSchema } from './utils/validate-value-against-schema';
 
 export abstract class NodeExecutionContext implements Omit<FunctionsBase, 'getCredentials'> {
@@ -579,11 +582,17 @@ export abstract class NodeExecutionContext implements Omit<FunctionsBase, 'getCr
 		const { additionalKeys } = this;
 
 		let returnData;
+		const valueToResolve = omitHiddenFilterRightValues(
+			// eslint-disable-next-line @typescript-eslint/no-unsafe-argument
+			value,
+			parameterName,
+			node,
+			nodeType,
+		);
 
 		try {
 			returnData = workflow.expression.getParameterValue(
-				// eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-				value,
+				valueToResolve,
 				runExecutionData,
 				runIndex,
 				itemIndex,
@@ -616,6 +625,19 @@ export abstract class NodeExecutionContext implements Omit<FunctionsBase, 'getCr
 				});
 				throw e;
 			}
+		}
+
+		// Use the node default if the omitted tool argument is the whole parameter.
+		if (returnData === undefined && isFromAIOnlyExpressionWithBlankNumberDefault(value)) {
+			const property = NodeHelpers.findDisplayedProperty(
+				parameterName,
+				nodeType.description.properties,
+				node.parameters,
+				node,
+				nodeType.description,
+			);
+			const nodeDefault = property && isINodeProperties(property) ? property.default : undefined;
+			if (typeof nodeDefault === 'number') returnData = nodeDefault;
 		}
 
 		// This is outside the try/catch because it throws errors with proper messages

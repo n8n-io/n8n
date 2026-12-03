@@ -4,7 +4,7 @@ import { screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { defineComponent, h } from 'vue';
-import { N8nDataTableServer } from '@n8n/design-system';
+import { N8nDataTableServer } from '@n8n/design-system/legacy';
 import type { EventBus } from '@n8n/utils/event-bus';
 import { createComponentRenderer } from '@/__tests__/render';
 import { getTooltip, hoverTooltipTrigger, mockedStore } from '@/__tests__/utils';
@@ -1597,7 +1597,7 @@ describe('MigrationRuleDetail', () => {
 			renderComponent({ props: { migrationRuleId: 'rule-1' } });
 			await waitFor(() => expect(sortInput()).toHaveValue('Sort by most runs'));
 
-			await userEvent.click(screen.getByRole('columnheader', { name: /Owner/ }));
+			await userEvent.click(screen.getByRole('button', { name: 'Owner' }));
 
 			await waitFor(() => expect(sortInput()).toHaveValue(''));
 		});

@@ -11,7 +11,7 @@ import { generateId } from '../../database/generate-id';
 import type { IStepExecutor } from '../../dependencies';
 import type { WorkflowGraph } from '../../graph';
 import type { LifecycleEvent } from '../../lifecycle-events';
-import { createInMemoryWorkQueues } from '../../queue';
+import { createInMemoryWorkQueueFactory } from '../../queue';
 import { noopExecutionResponseSender } from '../../response-channel';
 import { createEngineRuntime, type EngineRuntime } from '../../runtime';
 import type { StartExecutionResult } from '../start-execution.service';
@@ -39,9 +39,9 @@ const wait = { resumeBinding: 'step' as const };
 
 function resolveAfterSuspend(stepStore: StepStore, suspended: { resolve: () => void }) {
 	const suspendStep = stepStore.suspendStep.bind(stepStore);
-	vi.spyOn(stepStore, 'suspendStep').mockImplementation(async (id, declaration) => {
+	vi.spyOn(stepStore, 'suspendStep').mockImplementation(async (id, attempt, declaration) => {
 		try {
-			return await suspendStep(id, declaration);
+			return await suspendStep(id, attempt, declaration);
 		} finally {
 			suspended.resolve();
 		}
@@ -79,7 +79,8 @@ describe('a step that starts to wait after its execution ended (integration)', (
 			admittance: new AllowAllAdmittance(),
 			identityVerifier: new SharedSecretIdentityVerifier(secret),
 			responseSender: noopExecutionResponseSender,
-			queues: createInMemoryWorkQueues({ concurrency: { step: stepConcurrency } }),
+			workQueueFactory: createInMemoryWorkQueueFactory(),
+			concurrency: { step: stepConcurrency },
 			externalDependencies: ({ stepStore }) => {
 				spyOn(stepStore);
 				return {

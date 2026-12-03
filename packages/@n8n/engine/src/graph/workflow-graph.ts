@@ -4,7 +4,13 @@
  * start, immutable for the execution's lifetime.
  */
 
-export type StepType = 'trigger' | 'v1-node' | 'wait' | 'subworkflow' | 'batch';
+/**
+ * `attached` is a sub-node (for example a chat model or a tool) that links to
+ * the node that uses it through an attachment, not an edge. The engine never
+ * plans it from edges, never uses it as a trigger and never creates a step for
+ * it when the execution starts.
+ */
+export type StepType = 'trigger' | 'v1-node' | 'wait' | 'subworkflow' | 'batch' | 'attached';
 
 /**
  * Per-step configuration. The engine persists it with the graph without
@@ -38,6 +44,34 @@ export interface GraphNode {
 	type: StepType;
 	/** Step-type-specific configuration; some step types (e.g. trigger) carry none. */
 	config?: StepConfig;
+	/**
+	 * True when a second run of the node has the same effect as one run. The
+	 * caller that builds the graph sets it. The engine reads it only to decide
+	 * if it can run a step again after the worker of the step stopped. Absent
+	 * means false.
+	 */
+	idempotent?: boolean;
+	/**
+	 * The attachment kinds that this node accepts as action targets. A node
+	 * that has them can also declare actions. The engine reads them only in
+	 * `findActionTargetPath`. Absent means none.
+	 */
+	actionTargetKinds?: string[];
+}
+
+/**
+ * Links a sub-node to the node that uses it. It is not an edge: no data flows
+ * through it, and no algorithm that follows the edges reads it.
+ */
+export interface GraphAttachment {
+	/** The `attached` node. */
+	from: string;
+	/** The node that `from` attaches to. */
+	to: string;
+	/** The v1 connection type, for example `ai_tool`. The engine does not interpret it. */
+	kind: string;
+	/** Which input of `to` of this kind the attachment feeds. */
+	inputIndex: number;
 }
 
 export interface GraphEdge {
@@ -54,8 +88,17 @@ export interface GraphEdge {
 }
 
 export interface WorkflowGraph {
+	/**
+	 * The order decides how the items of several edges into one input slot
+	 * concatenate: see `compareByConcatenationOrder`.
+	 */
 	nodes: GraphNode[];
 	edges: GraphEdge[];
+	/**
+	 * The order decides which path `findActionTargetPath` takes when there are
+	 * several. Absent means none, so graphs stored before attachments stay valid.
+	 */
+	attachments?: GraphAttachment[];
 }
 
 /**

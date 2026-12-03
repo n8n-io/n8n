@@ -42,7 +42,6 @@ import type { ScheduleTriggerCollectionSession } from '@/scheduling/schedule-tri
 import { ScheduleTriggerJobRegistrar } from '@/scheduling/schedule-trigger-node/schedule-trigger-job-registrar';
 import { OwnershipService } from '@/services/ownership.service';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
-import type { EngineV2ActiveTriggerEmit } from '@/workflows/triggers/engine-v2-active-triggers';
 import { EngineV2ActiveTriggers } from '@/workflows/triggers/engine-v2-active-triggers';
 import { PollCursorService } from '@/workflows/triggers/poll-cursor.service';
 import { getWorkflowProjectDetailsSafe } from '@/workflows/utils';
@@ -130,25 +129,6 @@ export class TriggerExecutionContextFactory {
 	}
 
 	/**
-	 * Refuses an emit the engine v2 path cannot carry, settling the response
-	 * promise on the way out. `runWorkflow` never receives that promise when the
-	 * emit is refused, and an unsettled deferred promise leaves the node waiting.
-	 * The done promise needs no help here: {@link settleDonePromise} rejects it
-	 * from the returned promise chain.
-	 */
-	private assertEngineV2Supported(
-		data: INodeExecutionData[][],
-		emit: EngineV2ActiveTriggerEmit,
-	): void {
-		try {
-			this.engineV2ActiveTriggers.assertSupported(emit, data);
-		} catch (error) {
-			emit.responsePromise?.reject(ensureError(error));
-			throw error;
-		}
-	}
-
-	/**
 	 * Terminates the emit promise chains. Without it a failed triggered execution
 	 * surfaces as an unhandled rejection instead of a logged error.
 	 */
@@ -225,7 +205,7 @@ export class TriggerExecutionContextFactory {
 						// Checked against the fresh data, so this agrees with the dispatcher,
 						// which decides on the same copy.
 						if (this.engineV2ActiveTriggers.handles(freshWorkflowData, mode)) {
-							this.assertEngineV2Supported(data, { responsePromise, donePromise });
+							this.engineV2ActiveTriggers.assertSupported({ responsePromise, donePromise }, data);
 						}
 
 						return await this.workflowExecutionService.runWorkflow(
@@ -251,6 +231,8 @@ export class TriggerExecutionContextFactory {
 							this.errorReporter.warn(error, { extra: context, shouldBeLogged: false });
 							return undefined;
 						}
+						// A run that did not start cannot settle the promise.
+						responsePromise?.reject(ensureError(error));
 						throw error;
 					});
 
@@ -347,7 +329,8 @@ export class TriggerExecutionContextFactory {
 			// node gets no snapshot: it reads and writes the real static-data bucket
 			// directly.
 			const stagedCursorStore = new AsyncLocalStorage<
-				{ migrated: true; snapshot: PollCursor; seed: PollCursor } | { migrated: false }
+				| { migrated: true; snapshot: PollCursor; seed: PollCursor; bounded: boolean }
+				| { migrated: false }
 			>();
 
 			const __runPoll = async <T>(poll: () => Promise<T>): Promise<T> => {
@@ -358,7 +341,12 @@ export class TriggerExecutionContextFactory {
 					prefetchedCursor,
 				);
 				const store = resolved.migrated
-					? { migrated: true as const, snapshot: cloneDeep(resolved.cursor), seed: resolved.cursor }
+					? {
+							migrated: true as const,
+							snapshot: cloneDeep(resolved.cursor),
+							seed: resolved.cursor,
+							bounded: false,
+						}
 					: { migrated: false as const };
 				return await stagedCursorStore.run(store, poll);
 			};
@@ -386,6 +374,8 @@ export class TriggerExecutionContextFactory {
 				this.logger.debug(`Received event to trigger execution for workflow "${workflow.name}"`);
 
 				const cursor = takeStagedCursor();
+				const staged = stagedCursorStore.getStore();
+				const pollIsBounded = staged?.migrated === true && staged.bounded;
 
 				// A migrated node's cursor lives in `poller_state`, not static data, so
 				// saving here can't race the cursor commit; this persists global static
@@ -438,14 +428,17 @@ export class TriggerExecutionContextFactory {
 								responsePromise,
 								fence,
 								awaitedByTrigger(responsePromise, donePromise),
+								pollIsBounded,
 							);
 				});
 
 				if (donePromise) this.settleDonePromise(executePromise, donePromise);
 
-				void executePromise.catch((error: unknown) =>
-					this.logTriggerExecutionFailure(error, workflowData, node),
-				);
+				void executePromise.catch((error: unknown) => {
+					// A run that did not start cannot settle the promise.
+					responsePromise?.reject(ensureError(error));
+					this.logTriggerExecutionFailure(error, workflowData, node);
+				});
 			};
 
 			const __emitError = (error: ExecutionError) => {
@@ -485,6 +478,11 @@ export class TriggerExecutionContextFactory {
 				return staged.migrated ? staged.snapshot : workflow.getStaticData('node', node);
 			};
 
+			const declareBoundedPoll = () => {
+				const staged = stagedCursorStore.getStore();
+				if (staged?.migrated) staged.bounded = true;
+			};
+
 			return new PollContext(
 				workflow,
 				node,
@@ -499,6 +497,7 @@ export class TriggerExecutionContextFactory {
 				// Only a leased (durable) poll is bounded by the timeout; a
 				// legacy in-memory poll keeps PollContext's generous default.
 				fence ? pollBudgetMs : undefined,
+				declareBoundedPoll,
 			);
 		};
 	}

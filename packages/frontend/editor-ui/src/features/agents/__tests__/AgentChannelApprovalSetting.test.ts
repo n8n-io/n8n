@@ -11,6 +11,26 @@ vi.mock('@n8n/i18n', () => {
 });
 
 vi.mock('@n8n/design-system', async () => {
+	const { defineComponent } = await import('vue');
+
+	return {
+		N8nText: { template: '<span><slot /></span>' },
+		N8nSwitch2: defineComponent({
+			props: { modelValue: { type: Boolean, default: false } },
+			emits: ['update:modelValue'],
+			template: `
+				<button
+					type="button"
+					:data-testid="$attrs['data-test-id']"
+					:data-checked="String(modelValue)"
+					@click="$emit('update:modelValue', !modelValue)"
+				/>
+			`,
+		}),
+	};
+});
+
+vi.mock('@n8n/design-system/legacy', async () => {
 	const { defineComponent, inject, provide } = await import('vue');
 
 	const N8nSelect = defineComponent({
@@ -34,19 +54,6 @@ vi.mock('@n8n/design-system', async () => {
 	});
 
 	return {
-		N8nText: { template: '<span><slot /></span>' },
-		N8nSwitch2: defineComponent({
-			props: { modelValue: { type: Boolean, default: false } },
-			emits: ['update:modelValue'],
-			template: `
-				<button
-					type="button"
-					:data-testid="$attrs['data-test-id']"
-					:data-checked="String(modelValue)"
-					@click="$emit('update:modelValue', !modelValue)"
-				/>
-			`,
-		}),
 		N8nSelect,
 		N8nOption: defineComponent({
 			props: {

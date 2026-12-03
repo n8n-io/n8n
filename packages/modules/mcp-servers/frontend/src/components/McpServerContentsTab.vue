@@ -1,0 +1,602 @@
+<script setup lang="ts">
+import type {
+	McpServerDetailResponse,
+	McpServerResponse,
+	McpServerToolCandidate,
+	McpServerToolDetailResponse,
+	McpServerToolDraftField,
+	McpServerToolResponse,
+	UpdateMcpServerToolDto,
+} from '@n8n/api-types';
+import { useLatestFetch } from '@n8n/composables/useLatestFetch';
+import { useToast } from '@n8n/composables/useToast';
+import { N8nButton, N8nText } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
+import { VIEWS } from '@n8n/frontend-constants/views';
+import { useI18n } from '@n8n/i18n';
+import { useRootStore } from '@n8n/stores/useRootStore';
+import { computed, h, onMounted, ref, useCssModule, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+
+import {
+	draftTool,
+	getMcpServer,
+	getToolDetail,
+	listToolCandidates,
+	removeTool,
+	updateMcpServer,
+	updateTool,
+} from '../mcp-servers.api';
+import { getMcpServerPermissions } from '../mcp-servers.permissions';
+import {
+	orderCapabilityRows,
+	VISIBLE_CAPABILITY_ROWS,
+	type CapabilityRowKind,
+} from './capabilities';
+import McpServerChipRow from './McpServerChipRow.vue';
+import McpServerDescriptionPanel from './McpServerDescriptionPanel.vue';
+import McpServerPanel from './McpServerPanel.vue';
+import McpServerToolChip from './McpServerToolChip.vue';
+import McpServerToolDialog from './McpServerToolDialog.vue';
+import McpWorkflowAddModal from './McpWorkflowAddModal.vue';
+
+const props = defineProps<{
+	projectId: string;
+	serverId: string;
+	/** The instance has the n8n Assistant, so an empty server offers to build with it. */
+	assistantAvailable?: boolean;
+	/** A new value loads the server again, after the Assistant changed it. */
+	refreshKey?: number;
+}>();
+
+const emit = defineEmits<{
+	'build-with-assistant': [];
+	'server-updated': [server: McpServerResponse];
+	/** The number of shareable (non-broken) tools, after each load, add, edit, and remove. */
+	'tools-changed': [count: number];
+}>();
+
+const i18n = useI18n();
+const toast = useToast();
+const route = useRoute();
+const router = useRouter();
+const rootStore = useRootStore();
+/** The first load and each reload: only the newest response sets the server. */
+const latestFetch = useLatestFetch();
+/** Tool modal detail fetches: only the newest response populates the open modal. */
+const latestDetailFetch = useLatestFetch();
+/** Monotonic sequence for description PATCHes. */
+let descriptionSaveSeq = 0;
+/** Sequence of the newest description PATCH already applied to `server`. */
+let appliedDescriptionSeq = 0;
+/** Monotonic session counter for the open tool modal so canceled Generate drafts do not leak. */
+let modalSession = 0;
+/** Monotonic revision counter for non-persisted Generate drafts pushed into the modal. */
+let draftedRevision = 0;
+const style = useCssModule();
+
+const server = ref<McpServerDetailResponse | null>(null);
+const loading = ref(true);
+const descriptionRevision = ref(0);
+const savingDescription = ref(false);
+const pickerOpen = ref(false);
+const candidates = ref<McpServerToolCandidate[]>([]);
+const candidatesLoading = ref(false);
+const selectedToolId = ref<string | null>(null);
+/** Tracks the last `?expand=` value already opened so closing the modal does not reopen it. */
+const handledExpand = ref('');
+/** The tools that the latest reload added. Their chips show a short highlight. */
+const highlightedIds = ref(new Set<string>());
+/** The fields of the open tool modal for which a "Generate" call runs in the current session. */
+const generatingFields = ref(new Set<Exclude<McpServerToolDraftField, 'inputDescription'>>());
+/** The tool whose save request is currently in flight. */
+const savingToolId = ref<string | null>(null);
+/** The tool whose remove request is currently in flight. */
+const removingToolId = ref<string | null>(null);
+/** Latest non-persisted "Generate" draft for the open tool modal, applied only on Save. */
+const draftedName = ref<{ value: string; revision: number } | null>(null);
+const draftedDescription = ref<{ value: string; revision: number } | null>(null);
+/** The inputs of the open tool modal for which a "Generate" call runs in the current session. */
+const generatingInputs = ref(new Set<string>());
+/** Latest non-persisted "Generate" draft of each input description, applied only on Save. */
+const draftedInputDescriptions = ref<Record<string, { value: string; revision: number }>>({});
+/** Loaded inputs, outputs, and source name for the open tool modal. */
+const selectedToolDetail = ref<McpServerToolDetailResponse | null>(null);
+const selectedToolDetailLoading = ref(false);
+const selectedToolDetailError = ref(false);
+
+const permissions = computed(() => getMcpServerPermissions(props.projectId));
+const canUpdate = computed(() => permissions.value.canUpdate);
+const canCreateWorkflow = computed(() => permissions.value.canCreateWorkflow);
+const canBuildWithAssistant = computed(() => canUpdate.value && !!props.assistantAvailable);
+const canGenerate = computed(() => canUpdate.value && !!server.value?.toolDraftsAvailable);
+const workflowTools = computed(
+	() => server.value?.tools.filter((tool) => tool.kind === 'workflow') ?? [],
+);
+const existingToolNames = computed(
+	() => new Set(server.value?.tools.map((tool) => tool.toolName) ?? []),
+);
+const orderedCapabilityRows = computed<CapabilityRowKind[]>(() =>
+	orderCapabilityRows(VISIBLE_CAPABILITY_ROWS, {
+		workflows: workflowTools.value.length,
+	}),
+);
+const selectedTool = computed(
+	() => workflowTools.value.find(({ id }) => id === selectedToolId.value) ?? null,
+);
+/**
+ * `?tool=<name>`, `?skill=<name>`, or `?expand=<name>` opens that item in its modal, for a deep
+ * link. The first non-empty parameter wins. `?expand` keeps old links working.
+ */
+const expandName = computed(() => {
+	for (const param of [route?.query.tool, route?.query.skill, route?.query.expand]) {
+		if (typeof param === 'string' && param) return param;
+	}
+	return '';
+});
+
+async function loadToolDetail(toolId: string) {
+	const isLatest = latestDetailFetch.next();
+	selectedToolDetail.value = null;
+	selectedToolDetailLoading.value = true;
+	selectedToolDetailError.value = false;
+	try {
+		const detail = await getToolDetail(
+			rootStore.restApiContext,
+			props.projectId,
+			props.serverId,
+			toolId,
+		);
+		if (!isLatest()) return;
+		selectedToolDetail.value = detail;
+		const current = server.value?.tools.find(({ id }) => id === detail.id);
+		if (current && current.brokenReason !== detail.brokenReason) {
+			replaceTool({ ...current, brokenReason: detail.brokenReason });
+		}
+	} catch {
+		if (!isLatest()) return;
+		selectedToolDetailError.value = true;
+	} finally {
+		if (isLatest()) selectedToolDetailLoading.value = false;
+	}
+}
+
+function resetModalDraftState() {
+	modalSession++;
+	draftedName.value = null;
+	draftedDescription.value = null;
+	generatingFields.value = new Set();
+	generatingInputs.value = new Set();
+	draftedInputDescriptions.value = {};
+}
+
+watch(selectedToolId, (toolId) => {
+	resetModalDraftState();
+	if (!toolId) {
+		latestDetailFetch.next();
+		selectedToolDetailLoading.value = false;
+		selectedToolDetailError.value = false;
+		return;
+	}
+	void loadToolDetail(toolId);
+});
+
+watch(
+	[workflowTools, expandName],
+	([tools, target]) => {
+		if (!target) {
+			handledExpand.value = '';
+			return;
+		}
+		if (handledExpand.value === target) return;
+		const match = tools.find(({ toolName }) => toolName === target);
+		if (!match) return;
+		handledExpand.value = target;
+		selectedToolId.value = match.id;
+	},
+	{ immediate: true },
+);
+
+function workflowHref(workflowId: string, nodeId?: string) {
+	return router.resolve({
+		name: VIEWS.WORKFLOW,
+		params: nodeId ? { workflowId, nodeId } : { workflowId },
+	}).href;
+}
+
+function toolWarningReasons(tool: McpServerToolResponse): string[] {
+	const reasons: string[] = [];
+	if (tool.brokenReason) {
+		reasons.push(i18n.baseText(`mcpServers.tools.broken.callout.${tool.brokenReason}`));
+	}
+	if (tool.description.trim() === '') {
+		reasons.push(i18n.baseText('mcpServers.tools.row.missingDescription'));
+	}
+	return reasons;
+}
+
+function replaceTool(updated: McpServerToolResponse) {
+	if (!server.value) return;
+	server.value.tools = server.value.tools.map((tool) => (tool.id === updated.id ? updated : tool));
+}
+
+async function load() {
+	const isLatest = latestFetch.next();
+	loading.value = true;
+	try {
+		const response = await getMcpServer(rootStore.restApiContext, props.projectId, props.serverId);
+		if (!isLatest()) return;
+		server.value = response;
+	} catch (error) {
+		if (!isLatest()) return;
+		toast.showError(error, i18n.baseText('mcpServers.tools.loadError'));
+	} finally {
+		if (isLatest()) loading.value = false;
+	}
+}
+
+/** Loads the server again with no loading state, so the panels stay in place. */
+async function reload() {
+	const isLatest = latestFetch.next();
+	try {
+		const next = await getMcpServer(rootStore.restApiContext, props.projectId, props.serverId);
+		if (!isLatest()) return;
+		// Without a list to compare with, as during the first load, no chip is new.
+		const known = server.value ? new Set(server.value.tools.map(({ id }) => id)) : undefined;
+		highlightedIds.value = new Set(
+			known ? next.tools.filter(({ id }) => !known.has(id)).map(({ id }) => id) : [],
+		);
+		// A tool that did not change keeps its object, so an open modal does not reset its fields.
+		const previous = new Map(server.value?.tools.map((tool) => [tool.id, tool]));
+		next.tools = next.tools.map((tool) => {
+			const old = previous.get(tool.id);
+			return old && old.updatedAt === tool.updatedAt && old.brokenReason === tool.brokenReason
+				? old
+				: tool;
+		});
+		server.value = next;
+		if (selectedToolId.value) {
+			if (selectedTool.value) {
+				void loadToolDetail(selectedToolId.value);
+			} else {
+				resetModalDraftState();
+				latestDetailFetch.next();
+				selectedToolId.value = null;
+				selectedToolDetail.value = null;
+				selectedToolDetailLoading.value = false;
+				selectedToolDetailError.value = false;
+			}
+		}
+	} catch (error) {
+		if (!isLatest()) return;
+		toast.showError(error, i18n.baseText('mcpServers.tools.loadError'));
+	} finally {
+		// A reload can replace the first load, which then leaves the loading state to it.
+		if (isLatest()) loading.value = false;
+	}
+}
+
+const shareableToolCount = computed(() =>
+	server.value ? server.value.tools.filter((tool) => tool.brokenReason === null).length : undefined,
+);
+
+watch(shareableToolCount, (count) => {
+	if (count !== undefined) emit('tools-changed', count);
+});
+
+watch(
+	() => props.refreshKey,
+	async () => await reload(),
+);
+
+async function onDescription(description: string) {
+	const current = server.value;
+	if (!current) return;
+	const seq = ++descriptionSaveSeq;
+	savingDescription.value = true;
+	try {
+		const updated = await updateMcpServer(
+			rootStore.restApiContext,
+			props.projectId,
+			props.serverId,
+			{ description },
+		);
+		// Keep the newest successful response even when a newer save is in flight and later fails.
+		if (seq <= appliedDescriptionSeq) return;
+		appliedDescriptionSeq = seq;
+		if (server.value && updated.id === server.value.id) {
+			server.value = {
+				...server.value,
+				description: updated.description,
+				updatedAt: updated.updatedAt,
+			};
+		}
+		emit('server-updated', updated);
+	} catch (error) {
+		if (seq !== descriptionSaveSeq) return;
+		descriptionRevision.value++;
+		toast.showError(error, i18n.baseText('mcpServers.server.description.error'));
+	} finally {
+		if (seq === descriptionSaveSeq) savingDescription.value = false;
+	}
+}
+
+async function openPicker() {
+	pickerOpen.value = true;
+	candidatesLoading.value = true;
+	try {
+		candidates.value = await listToolCandidates(
+			rootStore.restApiContext,
+			props.projectId,
+			props.serverId,
+		);
+	} catch (error) {
+		pickerOpen.value = false;
+		toast.showError(error, i18n.baseText('mcpServers.picker.loadError'));
+	} finally {
+		candidatesLoading.value = false;
+	}
+}
+
+function onToolAdded(added: McpServerToolResponse) {
+	if (server.value) server.value.tools = [...server.value.tools, added];
+}
+
+function onWorkflowCreated(candidate: McpServerToolCandidate) {
+	if (candidates.value.some((existing) => existing.workflowId === candidate.workflowId)) return;
+	candidates.value = [candidate, ...candidates.value];
+}
+
+/** Preview-only draft for one modal field; the builder applies it on Save or discards it on Cancel. */
+async function onGenerate(
+	tool: McpServerToolResponse,
+	field: Exclude<McpServerToolDraftField, 'inputDescription'>,
+) {
+	if (generatingFields.value.has(field)) return;
+	const session = modalSession;
+	generatingFields.value = new Set(generatingFields.value).add(field);
+	try {
+		const { status, tool: drafted } = await draftTool(
+			rootStore.restApiContext,
+			props.projectId,
+			props.serverId,
+			tool.id,
+			field,
+			{ persist: false },
+		);
+		if (status === 'drafted' && session === modalSession && selectedToolId.value === tool.id) {
+			if (field === 'toolName') {
+				draftedName.value = { value: drafted.toolName, revision: ++draftedRevision };
+			} else {
+				draftedDescription.value = { value: drafted.description, revision: ++draftedRevision };
+			}
+		}
+	} catch (error) {
+		if (session === modalSession) {
+			toast.showError(error, i18n.baseText('mcpServers.tools.draftError'));
+		}
+	} finally {
+		if (session === modalSession) {
+			const after = new Set(generatingFields.value);
+			after.delete(field);
+			generatingFields.value = after;
+		}
+	}
+}
+
+/** Preview-only draft of one input description; applied on Save, discarded on Cancel. */
+async function onGenerateInput(tool: McpServerToolResponse, inputName: string) {
+	if (generatingInputs.value.has(inputName)) return;
+	const session = modalSession;
+	generatingInputs.value = new Set(generatingInputs.value).add(inputName);
+	try {
+		const { status, inputDescriptions } = await draftTool(
+			rootStore.restApiContext,
+			props.projectId,
+			props.serverId,
+			tool.id,
+			'inputDescription',
+			{ persist: false, inputName },
+		);
+		const value = inputDescriptions?.[inputName];
+		if (
+			status === 'drafted' &&
+			value !== undefined &&
+			session === modalSession &&
+			selectedToolId.value === tool.id
+		) {
+			draftedInputDescriptions.value = {
+				...draftedInputDescriptions.value,
+				[inputName]: { value, revision: ++draftedRevision },
+			};
+		}
+	} catch (error) {
+		if (session === modalSession) {
+			toast.showError(error, i18n.baseText('mcpServers.tools.draftError'));
+		}
+	} finally {
+		if (session === modalSession) {
+			const after = new Set(generatingInputs.value);
+			after.delete(inputName);
+			generatingInputs.value = after;
+		}
+	}
+}
+
+async function onSave(tool: McpServerToolResponse, changes: UpdateMcpServerToolDto) {
+	if (savingToolId.value === tool.id) return;
+	savingToolId.value = tool.id;
+	try {
+		const updated = await updateTool(
+			rootStore.restApiContext,
+			props.projectId,
+			props.serverId,
+			tool.id,
+			changes,
+		);
+		replaceTool(updated);
+		if (selectedToolId.value === tool.id) selectedToolId.value = null;
+	} catch (error) {
+		toast.showError(error, i18n.baseText('mcpServers.tools.saveError'));
+	} finally {
+		if (savingToolId.value === tool.id) savingToolId.value = null;
+	}
+}
+
+async function onRemove(tool: McpServerToolResponse) {
+	if (removingToolId.value === tool.id) return;
+	removingToolId.value = tool.id;
+	try {
+		await removeTool(rootStore.restApiContext, props.projectId, props.serverId, tool.id);
+		if (server.value) server.value.tools = server.value.tools.filter(({ id }) => id !== tool.id);
+		if (selectedToolId.value === tool.id) selectedToolId.value = null;
+		// The toast title capitalizes its first letter, so the exact tool name goes in the message.
+		toast.showMessage({
+			type: 'success',
+			title: i18n.baseText('mcpServers.tools.removed'),
+			message: h('span', { class: style.toastToolName }, tool.toolName),
+		});
+	} catch (error) {
+		toast.showError(error, i18n.baseText('mcpServers.tools.removeError'));
+	} finally {
+		if (removingToolId.value === tool.id) removingToolId.value = null;
+	}
+}
+
+onMounted(load);
+</script>
+
+<template>
+	<div :class="$style.contents" data-test-id="mcp-server-contents">
+		<N8nLoading v-if="loading" :rows="3" />
+		<template v-else-if="server">
+			<McpServerPanel
+				v-if="server.tools.length === 0 && canBuildWithAssistant"
+				:header="i18n.baseText('mcpServers.assistant.build.title')"
+				:description="i18n.baseText('mcpServers.assistant.build.description')"
+				data-test-id="mcp-server-build-with-assistant"
+			>
+				<template #header-actions>
+					<N8nButton
+						variant="brand"
+						size="small"
+						icon="n8n-assistant"
+						:label="i18n.baseText('mcpServers.assistant.build.button')"
+						data-test-id="mcp-server-build-with-assistant-button"
+						data-attr="mcp-server-build-with-assistant"
+						@click="emit('build-with-assistant')"
+					/>
+				</template>
+			</McpServerPanel>
+
+			<McpServerDescriptionPanel
+				:model-value="server.description"
+				:can-update="canUpdate"
+				:revision="descriptionRevision"
+				:saving="savingDescription"
+				@update:model-value="onDescription"
+			/>
+
+			<McpServerPanel
+				:header="i18n.baseText('mcpServers.server.capabilities.title')"
+				:description="i18n.baseText('mcpServers.server.capabilities.hint')"
+				data-test-id="mcp-server-capabilities-panel"
+			>
+				<div :class="$style.rows" data-test-id="mcp-server-capabilities-rows">
+					<template v-for="row in orderedCapabilityRows" :key="row">
+						<template v-if="row === 'workflows'">
+							<McpServerChipRow
+								v-if="workflowTools.length > 0 || canUpdate"
+								:label="i18n.baseText('mcpServers.tools.section.workflows')"
+								:item-count="workflowTools.length"
+								:add-label="i18n.baseText('mcpServers.tools.addWorkflow')"
+								add-button-test-id="mcp-server-add-workflow"
+								add-button-attr="mcp-server-add-workflow"
+								:hide-add="!canUpdate"
+								data-test-id="mcp-server-row-workflows"
+								@add="openPicker"
+							>
+								<McpServerToolChip
+									v-for="tool in workflowTools"
+									:key="tool.id"
+									:tool="tool"
+									:highlighted="highlightedIds.has(tool.id)"
+									:warning-reasons="toolWarningReasons(tool)"
+									@click="selectedToolId = tool.id"
+								/>
+							</McpServerChipRow>
+							<N8nText
+								v-else
+								size="small"
+								color="text-light"
+								data-test-id="mcp-server-empty-workflows"
+							>
+								{{ i18n.baseText('mcpServers.tools.empty.workflows') }}
+							</N8nText>
+						</template>
+					</template>
+				</div>
+			</McpServerPanel>
+
+			<McpServerToolDialog
+				:tool="selectedTool"
+				:detail="selectedToolDetail"
+				:detail-loading="selectedToolDetailLoading"
+				:detail-error="selectedToolDetailError"
+				:can-update="canUpdate"
+				:can-generate="canGenerate"
+				:saving="selectedTool ? savingToolId === selectedTool.id : false"
+				:removing="selectedTool ? removingToolId === selectedTool.id : false"
+				:generating="[...generatingFields]"
+				:drafted-name="draftedName"
+				:drafted-description="draftedDescription"
+				:generating-inputs="[...generatingInputs]"
+				:drafted-input-descriptions="draftedInputDescriptions"
+				:workflow-href="selectedTool?.targetId ? workflowHref(selectedTool.targetId) : null"
+				@close="selectedToolId = null"
+				@save="selectedTool && onSave(selectedTool, $event)"
+				@remove="selectedTool && onRemove(selectedTool)"
+				@generate="selectedTool && onGenerate(selectedTool, $event)"
+				@generate-input="selectedTool && onGenerateInput(selectedTool, $event)"
+				@retry-detail="selectedTool && loadToolDetail(selectedTool.id)"
+			/>
+
+			<McpWorkflowAddModal
+				v-model:open="pickerOpen"
+				:project-id="projectId"
+				:server-id="serverId"
+				:candidates="candidates"
+				:loading="candidatesLoading"
+				:can-create-workflow="canCreateWorkflow"
+				:can-generate="canGenerate"
+				:existing-tool-names="existingToolNames"
+				:workflow-href="workflowHref"
+				@added="onToolAdded"
+				@workflow-created="onWorkflowCreated"
+			/>
+		</template>
+	</div>
+</template>
+
+<style lang="scss" module>
+.contents {
+	display: flex;
+	flex: 0 0 auto;
+	flex-direction: column;
+	gap: var(--spacing--lg);
+	width: 100%;
+	padding-bottom: var(--spacing--2xl);
+}
+
+.rows {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--sm);
+	width: 100%;
+}
+
+.toastToolName {
+	font-family: var(--font-family--monospace);
+	overflow-wrap: anywhere;
+}
+</style>

@@ -21,6 +21,7 @@ import type { Channel, Chat as ChatSdk, StateAdapter, Thread, UserInfo } from 'c
 import { InstanceSettings } from 'n8n-core';
 import { OperationalError, UnexpectedError } from '@n8n/errors';
 
+import { CredentialsHelper } from '@/credentials-helper';
 import { CredentialsService } from '@/credentials/credentials.service';
 import { UrlService } from '@n8n/backend-services';
 
@@ -49,6 +50,7 @@ import {
 	type AgentChannelRef,
 	type IntegrationRef,
 } from '../utils/agent-channel';
+import { decryptAgentCredential } from '../utils/decrypt-agent-credential';
 import { AgentRepository } from '../repositories/agent.repository';
 import { AgentChannelStatusReporter } from './agent-channel-status-reporter';
 import { SLACK_STREAMING_OPTIONS } from './platforms/slack/slack-bridge-behavior';
@@ -197,6 +199,7 @@ export class ChatIntegrationService {
 		private readonly chatSubscriptionStateService: AgentChatSubscriptionStateService,
 		private readonly statusReporter: AgentChannelStatusReporter,
 		private readonly leaderChannelRelay: LeaderChannelRelayService,
+		private readonly credentialsHelper: CredentialsHelper,
 	) {}
 
 	/**
@@ -1137,12 +1140,14 @@ export class ChatIntegrationService {
 				`Credential ${credentialId} not found or not accessible to project ${projectId}`,
 			);
 		}
-		const decrypted = await this.credentialsService.decryptForUse(
+		// Resolved as a workflow node's credential is, so a field holding an
+		// expression (e.g. an external secret) reaches the platform as its value.
+		return await decryptAgentCredential(
+			this.credentialsHelper,
 			credential,
+			{ projectId },
 			{ kind: 'system', reason: 'integration' },
-			projectId,
 		);
-		return decrypted;
 	}
 
 	private buildWebhookUrl(agentId: string, projectId: string, platform: string): string {

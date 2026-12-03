@@ -11,8 +11,8 @@ import {
 	N8nTabs,
 	N8nText,
 	N8nTooltip,
-	N8nLoading,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { VIEWS } from '@/app/constants';
 import * as breakingChangesApi from '@n8n/rest-api-client/api/breaking-changes';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -253,7 +253,7 @@ const sortedInstanceResults = computed(() => {
 				</N8nText>
 			</div>
 			<div :class="$style.ActionBar">
-				<N8nTabs v-model="currentTab" :options="tabs" variant="modern" :class="$style.Tabs" />
+				<N8nTabs v-model="currentTab" :options="tabs" :class="$style.Tabs" />
 				<div :class="$style.RefreshGroup">
 					<N8nText
 						v-if="state?.report.generatedAt"

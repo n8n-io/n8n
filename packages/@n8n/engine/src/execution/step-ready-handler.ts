@@ -4,8 +4,10 @@ import type {
 	IStepExecutor,
 	SubExecutionDeclaration,
 	StepExecutionResult,
+	StepInputSources,
 } from '../dependencies';
 import {
+	compareByConcatenationOrder,
 	deriveLoops,
 	isBatchStepConfig,
 	type GraphEdge,
@@ -15,8 +17,8 @@ import {
 import type { LifecycleEventPublisherFactory } from '../lifecycle-events';
 import { createResponseEmitter, type ExecutionResponseSender } from '../response-channel';
 import { runBatchStep, type BatchStepResult } from './batch-step';
-import type { OrchestrationMessage, StepReadyEvent, WorkQueue } from '../queue';
-import type { ExecutionRecord, ExecutionStore } from './execution-store';
+import type { OrchestrationMessage, StepReadyEvent, WorkQueuePublisher } from '../queue';
+import { isMissingExecution, type ExecutionRecord, type ExecutionStore } from './execution-store';
 import {
 	stepKeyId,
 	isLiveExecutionStatus,
@@ -35,7 +37,11 @@ import { classifyEdge, sourceRow } from './iteration-mapping';
 import { exitSourcesInto, loadTerminalIterations } from './loop-ledger';
 import { InvalidParentLinkError, type StartExecutionService } from './start-execution.service';
 import { stepErrorDetails } from './step-error-details';
-import { announceStepFailed, stepEventFields } from './step-events';
+import {
+	announceStepFailed,
+	refreshLiveStatusAndAnnounceWait,
+	stepEventFields,
+} from './step-events';
 import type { StepRecord, StepStore } from './step-store';
 import { createStoreLoopReader } from './store-loop-reader';
 import { validateStepContext } from './validate-step-context';
@@ -55,6 +61,7 @@ type Dispatch =
 			kind: 'run';
 			executor: IStepExecutor;
 			inputs: StepSlots;
+			inputSources: StepInputSources;
 			subExecutionResult?: SubExecutionResumeCause;
 	  };
 
@@ -76,7 +83,7 @@ export class StepReadyHandler {
 	constructor(
 		private readonly executionStore: ExecutionStore,
 		private readonly stepStore: StepStore,
-		private readonly orchestrationQueue: WorkQueue<OrchestrationMessage>,
+		private readonly orchestrationQueue: WorkQueuePublisher<OrchestrationMessage>,
 		private readonly dependencies: ExternalDependencies,
 		private readonly lifecycleEventPublisherFactory: LifecycleEventPublisherFactory,
 		private readonly responseSender: ExecutionResponseSender,
@@ -92,7 +99,17 @@ export class StepReadyHandler {
 
 		// Read after the claim, so an execution that ended in between is seen
 		// here and the step is not run.
-		const execution = await this.executionStore.loadExecution(event.executionId);
+		let execution: ExecutionRecord;
+		try {
+			execution = await this.executionStore.loadExecution(event.executionId);
+		} catch (error) {
+			// A deletion after the claim removed the execution and its step row.
+			// A step of another execution means a wrong message, which must still fail.
+			if (isMissingExecution(error, event.executionId) && step.executionId === event.executionId) {
+				return;
+			}
+			throw error;
+		}
 		const node = validateStepContext(step, execution);
 
 		if (!isLiveExecutionStatus(execution.status)) {
@@ -100,7 +117,7 @@ export class StepReadyHandler {
 			// claimed. Settle the row here, where both facts are known, so no
 			// cancelled execution keeps a `running` step. Nothing is announced: the
 			// step never ran, like the ones the cancellation sweep settles.
-			await this.stepStore.cancelStep(step.id);
+			await this.stepStore.cancelStep(step.id, step.attempt);
 			return;
 		}
 
@@ -110,9 +127,12 @@ export class StepReadyHandler {
 
 		// Decided outside the `try` below on purpose. Its errors are the engine's
 		// own bookkeeping, not the node's, so they leave the step `running`
-		// instead of recording it failed. In the future one of these resolves that:
-		// - Reconciliation (CAT-2938) taking over the step and retrying it for transient errors
-		// - Internal consistency checks (CAT-3930) detecting a misconfigured graph and failing the execution
+		// instead of recording it failed. The reconciliation sweeper then fails
+		// the step after the running threshold. For an idempotent node it first
+		// queues the step again, also when the error is permanent, so the same
+		// error repeats until the attempt limit.
+		// In the future, internal consistency checks (CAT-3930) detect a
+		// misconfigured graph and fail the execution.
 		const dispatch = await this.dispatchFor(step, node, execution);
 
 		// Only a failure to run the step fails it. A store error propagates instead —
@@ -157,17 +177,23 @@ export class StepReadyHandler {
 
 		let recorded: boolean;
 		if (run.kind === 'outputs') {
-			recorded = await this.stepStore.completeStep(event.stepId, run.outputs, run.outputSources);
+			recorded = await this.stepStore.completeStep(
+				event.stepId,
+				step.attempt,
+				run.outputs,
+				run.outputSources,
+			);
 		} else if (run.kind === 'wait') {
-			recorded = await this.stepStore.suspendStep(event.stepId, run.wait);
+			recorded = await this.stepStore.suspendStep(event.stepId, step.attempt, run.wait);
 		} else {
-			recorded = await this.stepStore.failStep(event.stepId, run.error);
+			recorded = await this.stepStore.failStep(event.stepId, step.attempt, run.error);
 		}
 
-		// Recording is a CAS on `running`, so losing it means something else took the
-		// step over while we ran — announce only outcomes we actually wrote, and let
-		// whoever holds it now announce theirs. The reconciliation sweeper does this
-		// when it fails a step that is `running` past its `stale_after` time.
+		// Recording is a CAS on `running` and on the attempt, so losing it means
+		// something else took the step over while we ran. Announce only outcomes we
+		// actually wrote, and let whoever holds it now announce theirs. The
+		// reconciliation sweeper does this to a step that is `running` past its
+		// `stale_after` time: it fails the step, or it queues the step again.
 		//
 		// A wait in an ended execution is not recorded either: `suspendStep` cancels
 		// the step.
@@ -179,11 +205,16 @@ export class StepReadyHandler {
 			// Nudge first, so the sweeper's re-arm read runs beside the status
 			// write rather than after it. Either order is correct.
 			this.onStepSuspended();
-			await this.executionStore.refreshLiveStatus(execution.id);
+			await refreshLiveStatusAndAnnounceWait(
+				this.executionStore,
+				this.lifecycleEventPublisherFactory,
+				execution,
+			);
 			return;
 		}
 
-		// Before the settled event, or the execution could announce its end first.
+		// Before the settled event, so an orchestrator in this process cannot
+		// announce the execution's end first.
 		// Outputs ride along so a consumer needs no read to render them.
 		lifecycleEventPublisher.publish(
 			run.kind === 'outputs'
@@ -212,12 +243,16 @@ export class StepReadyHandler {
 	): Promise<void> {
 		// A CAS on `running`: losing it means something else took the step over, or
 		// the execution has ended.
-		const recorded = await this.stepStore.suspendStep(event.stepId, {
+		const recorded = await this.stepStore.suspendStep(event.stepId, step.attempt, {
 			subExecutionId: subExecution.executionId,
 		});
 		if (!recorded) return;
 		// If the suspension results in no running steps, mark the execution as waiting.
-		await this.executionStore.refreshLiveStatus(execution.id);
+		await refreshLiveStatusAndAnnounceWait(
+			this.executionStore,
+			this.lifecycleEventPublisherFactory,
+			execution,
+		);
 
 		const started = await this.startSubExecution(step, execution, subExecution);
 		if (started.kind === 'started') return;
@@ -272,6 +307,7 @@ export class StepReadyHandler {
 				mode: execution.mode,
 				callerContext: execution.callerContext,
 				parent: { executionId: execution.id, stepId: step.id, awaited: subExecution.awaited },
+				resolveErrorWorkflowOnFailure: subExecution.resolveErrorWorkflowOnFailure,
 			});
 			return { kind: 'started' };
 		} catch (error) {
@@ -293,7 +329,7 @@ export class StepReadyHandler {
 		return {
 			kind: 'run',
 			executor: this.executorFor(step, node),
-			inputs: await this.gatherInputs(execution, step),
+			...(await this.gatherInputs(execution, step)),
 			...(resumeCause ? { subExecutionResult: resumeCause } : {}),
 		};
 	}
@@ -302,7 +338,7 @@ export class StepReadyHandler {
 		step: StepRecord,
 		execution: ExecutionRecord,
 		node: GraphNode,
-		{ executor, inputs, subExecutionResult }: Extract<Dispatch, { kind: 'run' }>,
+		{ executor, inputs, inputSources, subExecutionResult }: Extract<Dispatch, { kind: 'run' }>,
 	): Promise<StepExecutionResult> {
 		// The slots are stored without inspection: which ones fired is the
 		// settlement handler's concern. A declaration is not opaque in the same
@@ -312,6 +348,7 @@ export class StepReadyHandler {
 		const result = await executor.execute({
 			node,
 			inputs,
+			inputSources,
 			// If we're resuming from a sub-execution, we pass in the result so the
 			// executor can use it to answer the sub-workflow call.
 			...(subExecutionResult ? { resume: subExecutionResult } : {}),
@@ -368,8 +405,16 @@ export class StepReadyHandler {
 		return await runBatchStep(node.config, step.iteration, reader);
 	}
 
-	/** Inputs for `node`, each slot taken from the row its edge reads. */
-	private async gatherInputs(execution: ExecutionRecord, step: StepRecord): Promise<StepSlots> {
+	/**
+	 * The step's inputs, and where the items of each slot came from. Several
+	 * live edges into one slot concatenate in `compareByConcatenationOrder`.
+	 * Dead edges add nothing. A slot with one live edge passes its value through
+	 * as is.
+	 */
+	private async gatherInputs(
+		execution: ExecutionRecord,
+		step: StepRecord,
+	): Promise<{ inputs: StepSlots; inputSources: StepInputSources }> {
 		// These are all the edges that feed into the node this step runs.
 		const incomingEdges = execution.graph.edges.filter((edge) => edge.to === step.nodeId);
 		if (incomingEdges.length === 0) {
@@ -396,18 +441,29 @@ export class StepReadyHandler {
 			...new Map(reads.map(({ key }) => [stepKeyId(key), key])).values(),
 		]);
 
-		// Array of length equal to the highest input slot plus one.
-		// The entries are `null` placeholders filled by the loop immediately below.
-		const inputs: StepSlots = Array.from(
-			{ length: Math.max(...reads.map(({ edge }) => edge.inputIndex)) + 1 },
-			() => null,
-		);
+		const slotCount = Math.max(...reads.map(({ edge }) => edge.inputIndex)) + 1;
+		const inputs: StepSlots = Array.from({ length: slotCount }, () => null);
+		const inputSources: StepInputSources = Array.from({ length: slotCount }, () => []);
 
-		for (const { edge, key } of reads) {
-			inputs[edge.inputIndex] = readEdgeValue(edge, key, step, rows);
+		const byConcatenationOrder = compareByConcatenationOrder(execution.graph);
+		const inConcatenationOrder = [...reads].sort((x, y) => byConcatenationOrder(x.edge, y.edge));
+
+		for (const { edge, key } of inConcatenationOrder) {
+			const value = readEdgeValue(edge, key, step, rows);
+			if (value === null) continue;
+
+			const slot = edge.inputIndex;
+			inputs[slot] = concatenateSlotValue(inputs[slot], value, step, slot);
+			inputSources[slot].push({
+				nodeId: key.nodeId,
+				outputIndex: edge.outputIndex,
+				iteration: key.iteration,
+				offset: 0,
+				itemCount: Array.isArray(value) ? value.length : 1,
+			});
 		}
 
-		return inputs;
+		return { inputs, inputSources };
 	}
 
 	/**
@@ -431,12 +487,8 @@ export class StepReadyHandler {
 }
 
 /**
- * Which row each incoming edge reads for this step, one per input slot.
- *
- * An edge that connects nothing at this iteration is dropped, which is what lets
- * a batch node carry both an entry edge and a return edge on slot 0: they never
- * apply at the same iteration, so per iteration the slot still has one source.
- * Two edges that do both apply are the unsupported convergence case.
+ * Which row each incoming edge reads for this step. An edge that connects
+ * nothing at this iteration is dropped.
  */
 export function resolveInputReads(
 	incomingEdges: GraphEdge[],
@@ -466,19 +518,20 @@ export function resolveInputReads(
 		);
 	}
 
-	const filledSlots: Set<number> = new Set();
-	for (const { edge } of reads) {
-		if (filledSlots.has(edge.inputIndex)) {
-			// TODO(CAT-3982): same-slot convergence gets a defined meaning. We
-			// should have rejected this graph at validation time.
-			throw new UnexpectedError(
-				`step ${step.id} runs node ${step.nodeId}, which has more than one edge into input slot ${edge.inputIndex}; validated graphs have at most one edge per input slot`,
-			);
-		}
-		filledSlots.add(edge.inputIndex);
-	}
-
 	return reads;
+}
+
+function concatenateSlotValue(
+	current: JsonValue,
+	value: Exclude<JsonValue, null>,
+	step: StepRecord,
+	slot: number,
+): JsonValue {
+	if (current === null) return value;
+	if (Array.isArray(current) && Array.isArray(value)) return [...current, ...value];
+	throw new UnexpectedError(
+		`step ${step.id} runs node ${step.nodeId}, which has several live edges into input slot ${slot} whose values are not all lists; only lists concatenate`,
+	);
 }
 
 /**
