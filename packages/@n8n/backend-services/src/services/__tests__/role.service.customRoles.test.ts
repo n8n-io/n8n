@@ -1,12 +1,13 @@
 import type { CreateRoleDto, UpdateRoleDto } from '@n8n/api-types';
 import type { LicenseState } from '@n8n/backend-common';
 import { Logger } from '@n8n/backend-common';
+import { CredentialConnectionCleanupProxy } from '../../credentials/credential-connection-cleanup-proxy.service';
 import { EventService } from '../../events/event.service';
 import { RoleCacheService } from '../role-cache.service';
 import { RoleDeletionCheckProxy } from '../role-deletion-check-proxy.service';
 import { RoleService } from '../role.service';
-import type { Role, Scope as DBScope } from '@n8n/db';
-import { RoleRepository, ScopeRepository } from '@n8n/db';
+import type { OperationContext, Role, Scope as DBScope, Transaction } from '@n8n/db';
+import { RoleRepository, ScopeRepository, TransactionRunner } from '@n8n/db';
 import { MANDATORY_INSTANCE_SCOPES } from '@n8n/permissions';
 import { mock } from 'vitest-mock-extended';
 
@@ -20,6 +21,8 @@ describe('RoleService custom role scope whitelist', () => {
 	const logger = mock<Logger>();
 	const roleDeletionCheckProxy = mock<RoleDeletionCheckProxy>();
 	const eventService = mock<EventService>();
+	const transactionRunner = mock<TransactionRunner>();
+	const credentialConnectionCleanupProxy = mock<CredentialConnectionCleanupProxy>();
 
 	const roleService = new RoleService(
 		licenseState,
@@ -29,10 +32,15 @@ describe('RoleService custom role scope whitelist', () => {
 		logger,
 		roleDeletionCheckProxy,
 		eventService,
+		transactionRunner,
+		credentialConnectionCleanupProxy,
 	);
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+		transactionRunner.run.mockImplementation(
+			async (ctx: OperationContext, fn: (c: OperationContext) => Promise<unknown>) => await fn(ctx),
+		);
 		// Resolve every requested scope as a valid DB scope so that, absent the
 		// whitelist check, the create/update path succeeds - isolating the test to
 		// the roleType restriction. Deduped like the real repository, which returns
@@ -47,8 +55,10 @@ describe('RoleService custom role scope whitelist', () => {
 		} as unknown as Role);
 		roleRepository.updateRole.mockResolvedValue({
 			slug: 'project:custom-abc123',
+			roleType: 'project',
 			scopes: [],
 		} as unknown as Role);
+		roleRepository.findUserIdsWithRole.mockResolvedValue([]);
 	});
 
 	/** Scope slugs the service handed to `roleRepository.save`. */
@@ -248,6 +258,91 @@ describe('RoleService custom role scope whitelist', () => {
 				roleSlug: 'project:custom-abc123',
 				scopes: [],
 			});
+		});
+
+		it('runs connection cleanup inside the same transaction when scopes change for assigned users', async () => {
+			const txCtx: OperationContext = { trx: mock<Transaction>() };
+			transactionRunner.run.mockImplementationOnce(async (_ctx, fn) => await fn(txCtx));
+			roleRepository.findUserIdsWithRole.mockResolvedValueOnce(['user-1', 'user-2']);
+
+			await roleService.updateCustomRole({
+				slug: 'project:custom-abc123',
+				newRole: { scopes: ['workflow:execute'] },
+				userId: 'admin-id',
+			});
+
+			expect(roleRepository.updateRole).toHaveBeenCalledWith(
+				'project:custom-abc123',
+				expect.objectContaining({ scopes: expect.any(Array) }),
+				txCtx,
+			);
+			expect(roleRepository.findUserIdsWithRole).toHaveBeenCalledWith(
+				expect.objectContaining({ slug: 'project:custom-abc123', roleType: 'project' }),
+				txCtx,
+			);
+			expect(
+				credentialConnectionCleanupProxy.cleanupOrphanedEntriesForUsers,
+			).toHaveBeenCalledExactlyOnceWith(['user-1', 'user-2'], txCtx);
+		});
+
+		it('skips connection cleanup when only metadata fields change', async () => {
+			await roleService.updateCustomRole({
+				slug: 'project:custom-abc123',
+				newRole: { displayName: 'Renamed Role' },
+				userId: 'admin-id',
+			});
+
+			expect(roleRepository.findUserIdsWithRole).not.toHaveBeenCalled();
+			expect(
+				credentialConnectionCleanupProxy.cleanupOrphanedEntriesForUsers,
+			).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('removeCustomRole', () => {
+		it('captures affected users before reassignment and runs connection cleanup in the same transaction', async () => {
+			const txCtx: OperationContext = { trx: mock<Transaction>() };
+			transactionRunner.run.mockImplementationOnce(async (_ctx, fn) => await fn(txCtx));
+
+			const customRole = {
+				slug: 'project:custom-abc123',
+				roleType: 'project',
+				systemRole: false,
+				scopes: [],
+			} as unknown as Role;
+			const targetRole = {
+				slug: 'project:viewer',
+				roleType: 'project',
+				systemRole: true,
+				scopes: [],
+			} as unknown as Role;
+
+			roleRepository.findBySlug.mockResolvedValueOnce(customRole).mockResolvedValueOnce(targetRole);
+			roleRepository.countUsersWithRole.mockResolvedValueOnce(2);
+			roleDeletionCheckProxy.findRoleDeletionBlockers.mockResolvedValueOnce([]);
+			roleRepository.findUserIdsWithRole.mockResolvedValueOnce(['user-1', 'user-2']);
+
+			await roleService.removeCustomRole({
+				slug: 'project:custom-abc123',
+				reassignRoleSlug: 'project:viewer',
+				userId: 'admin-id',
+			});
+
+			expect(roleRepository.findUserIdsWithRole).toHaveBeenCalledWith(customRole, txCtx);
+			expect(roleRepository.reassignUsersAndRemove).toHaveBeenCalledWith(
+				customRole,
+				'project:viewer',
+				txCtx,
+			);
+			expect(
+				credentialConnectionCleanupProxy.cleanupOrphanedEntriesForUsers,
+			).toHaveBeenCalledExactlyOnceWith(['user-1', 'user-2'], txCtx);
+			expect(roleRepository.findUserIdsWithRole.mock.invocationCallOrder[0]).toBeLessThan(
+				roleRepository.reassignUsersAndRemove.mock.invocationCallOrder[0],
+			);
+			expect(roleRepository.reassignUsersAndRemove.mock.invocationCallOrder[0]).toBeLessThan(
+				credentialConnectionCleanupProxy.cleanupOrphanedEntriesForUsers.mock.invocationCallOrder[0],
+			);
 		});
 	});
 });

@@ -58,6 +58,33 @@ export class RoleRepository extends BaseRepository<Role> {
 		return 0;
 	}
 
+	async findUserIdsWithRole(
+		role: Pick<Role, 'slug' | 'roleType'>,
+		ctx: OperationContext = {},
+	): Promise<string[]> {
+		const em = this.managerFor(ctx);
+		if (role.roleType === 'global') {
+			const rows = await em
+				.createQueryBuilder(User, 'user')
+				.select('user.id', 'userId')
+				.where('user.roleSlug = :roleSlug', { roleSlug: role.slug })
+				.getRawMany<{ userId: string }>();
+			return rows.map((row) => row.userId);
+		}
+
+		if (role.roleType === 'project') {
+			const rows = await em
+				.createQueryBuilder(ProjectRelation, 'pr')
+				.select('pr.userId', 'userId')
+				.distinct(true)
+				.where('pr.role = :roleSlug', { roleSlug: role.slug })
+				.getRawMany<{ userId: string }>();
+			return rows.map((row) => row.userId);
+		}
+
+		return [];
+	}
+
 	async findAllRoleCounts() {
 		const userCount = await this.manager
 			.createQueryBuilder(User, 'user')
@@ -194,8 +221,8 @@ export class RoleRepository extends BaseRepository<Role> {
 	 * Reassign every user currently holding `role` to `toSlug`, then delete `role`,
 	 * all within a single transaction so users are never left orphaned by a partial failure.
 	 */
-	async reassignUsersAndRemove(role: Role, toSlug: string) {
-		await this.manager.transaction(async (trx) => {
+	async reassignUsersAndRemove(role: Role, toSlug: string, ctx: OperationContext = {}) {
+		await this.runInTransaction(ctx, async (trx) => {
 			if (role.roleType === 'global') {
 				await trx
 					.createQueryBuilder()
@@ -255,7 +282,14 @@ export class RoleRepository extends BaseRepository<Role> {
 	async updateRole(
 		slug: string,
 		newData: Partial<Pick<Role, 'description' | 'scopes' | 'displayName'>>,
+		ctx?: OperationContext,
 	) {
+		if (ctx) {
+			return await this.runInTransaction(ctx, async (transactionManager) => {
+				return await this.updateEntityWithManager(transactionManager, slug, newData);
+			});
+		}
+
 		return await this.manager.transaction(async (transactionManager) => {
 			return await this.updateEntityWithManager(transactionManager, slug, newData);
 		});

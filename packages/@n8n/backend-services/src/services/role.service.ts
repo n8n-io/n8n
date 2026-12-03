@@ -17,6 +17,7 @@ import {
 	Role,
 	Scope as DBScope,
 	ScopeRepository,
+	TransactionRunner,
 	GLOBAL_ADMIN_ROLE,
 	isUniqueConstraintError,
 } from '@n8n/db';
@@ -35,6 +36,7 @@ import {
 } from '@n8n/permissions';
 
 import { BadRequestError, NotFoundError, UnexpectedError, UserError } from '@n8n/errors';
+import { CredentialConnectionCleanupProxy } from '../credentials/credential-connection-cleanup-proxy.service';
 import { RoleCacheService, type RoleLoader } from './role-cache.service';
 import { RoleDeletionCheckProxy } from './role-deletion-check-proxy.service';
 import { EventService } from '../events/event.service';
@@ -56,6 +58,8 @@ export class RoleService {
 		private readonly logger: Logger,
 		private readonly roleDeletionCheckProxy: RoleDeletionCheckProxy,
 		private readonly eventService: EventService,
+		private readonly transactionRunner: TransactionRunner,
+		private readonly credentialConnectionCleanupProxy: CredentialConnectionCleanupProxy,
 	) {}
 
 	private dbRoleToRoleDTO(role: Role, usedByUsers?: number, usedByProjects?: number): RoleDTO {
@@ -201,7 +205,18 @@ export class RoleService {
 			throw new BadRequestError('Reassignment role must be of the same type as the deleted role');
 		}
 
-		await this.roleRepository.reassignUsersAndRemove(role, reassignRoleSlug);
+		await this.transactionRunner.run({}, async (ctx) => {
+			// Capture affected users before reassignment updates their role slug.
+			const affectedUserIds = await this.roleRepository.findUserIdsWithRole(role, ctx);
+			await this.roleRepository.reassignUsersAndRemove(role, reassignRoleSlug, ctx);
+
+			if (affectedUserIds.length > 0) {
+				await this.credentialConnectionCleanupProxy.cleanupOrphanedEntriesForUsers(
+					affectedUserIds,
+					ctx,
+				);
+			}
+		});
 	}
 
 	private async resolveScopes(
@@ -259,10 +274,30 @@ export class RoleService {
 		const roleType = slug.startsWith('project:') ? 'project' : 'global';
 
 		try {
-			const updatedRole = await this.roleRepository.updateRole(slug, {
-				displayName,
-				description,
-				scopes: await this.resolveScopes(scopeSlugs, roleType),
+			const resolvedScopes = await this.resolveScopes(scopeSlugs, roleType);
+
+			const updatedRole = await this.transactionRunner.run({}, async (ctx) => {
+				const role = await this.roleRepository.updateRole(
+					slug,
+					{
+						displayName,
+						description,
+						scopes: resolvedScopes,
+					},
+					ctx,
+				);
+
+				if (resolvedScopes !== undefined) {
+					const affectedUserIds = await this.roleRepository.findUserIdsWithRole(role, ctx);
+					if (affectedUserIds.length > 0) {
+						await this.credentialConnectionCleanupProxy.cleanupOrphanedEntriesForUsers(
+							affectedUserIds,
+							ctx,
+						);
+					}
+				}
+
+				return role;
 			});
 
 			// Invalidate cache after role update
