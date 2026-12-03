@@ -126,7 +126,8 @@ export class KnowledgeFileService {
 	/**
 	 * Stores text documents through the same checks, storage and mirror refresh
 	 * as an upload. For callers without a multer request, such as the eval
-	 * restore. A PDF name is refused: the text was never a PDF.
+	 * restore. Rejects a `.pdf` name: a PDF is a binary file, and these
+	 * callers pass plain text only.
 	 */
 	async uploadTextFiles(
 		scope: KnowledgeConsumerScope,
@@ -175,7 +176,8 @@ export class KnowledgeFileService {
 		};
 	}
 
-	/** Multer enforces the file size of an upload; a text never passes through it. */
+	/** Checks the size of text uploads here. Multer checks the size of file
+	 *  uploads, but text uploads do not go through multer. */
 	private validateTextUploads(uploads: KnowledgeUpload[]) {
 		for (const upload of uploads) {
 			if (path.extname(upload.originalname).toLowerCase() === '.pdf') {
