@@ -18,6 +18,7 @@ import { sentinelOutcomeFromVerdicts, type TargetOutput } from './reshape';
 import { EvalUsageMeter } from '../../src/utils/eval-usage';
 import type { CliArgs } from '../cli/args';
 import {
+	agentContextWithConfigOverrides,
 	draftAgentVerdict,
 	seededAgentConfig,
 	seededAgentResolution,
@@ -25,7 +26,11 @@ import {
 	type AgentScenarioContext,
 } from '../harness/agent-execution';
 import { AgentRunError } from '../harness/agent-conversation';
-import { isDirectAgentRun, isExpectationGraded } from '../harness/agent-run-schema';
+import {
+	agentRunOptions,
+	isDirectAgentRun,
+	isExpectationGraded,
+} from '../harness/agent-run-schema';
 import { buildFailedOnInfra, harnessFault } from '../harness/build-workflow';
 import { cleanupBuild, effectiveTimeoutMs } from '../harness/cleanup';
 import type { EvalLogger } from '../harness/logger';
@@ -419,13 +424,17 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 		// Agent scenario path — real model, mocked tool HTTP. Mirrors the
 		// workflow branch below (retry loop, framework_issue guard, output shape).
 		if (agentRunnable && agentRef) {
-			const capturedAgent = await agentContextByKey.get(cacheKey);
+			const testCase = testCaseByFileSlug.get(inputs.testCaseFile);
+			// The judge grades the config the run used: the seed plus the case's overrides.
+			const capturedAgent = agentContextWithConfigOverrides(
+				await agentContextByKey.get(cacheKey),
+				testCase?.agentRun?.configOverrides,
+			);
 			const agentContext = capturedAgent?.rendered ?? '(agent configuration could not be fetched)';
 			const agentArtifactFields = {
 				...(capturedAgent?.artifact ? { agentArtifact: capturedAgent.artifact } : {}),
 				...modelResolutionFields,
 			};
-			const testCase = testCaseByFileSlug.get(inputs.testCaseFile);
 			// An Agent that cannot run throws before its first model turn; running it
 			// only produces a red the judge pins on the builder. Decide ownership here.
 			const draft = draftAgentVerdict(
@@ -501,6 +510,9 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 							testCaseName: inputs.testCaseFile,
 							seedContext,
 							projectId: agentRef.projectId,
+							...(testCase && isDirectAgentRun(testCase)
+								? { agentRun: agentRunOptions(testCase.agentRun) }
+								: {}),
 						});
 						break;
 					} catch (error: unknown) {

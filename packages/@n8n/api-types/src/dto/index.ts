@@ -14,9 +14,17 @@ export { AddMcpServerToolsDto } from './mcp-server/add-mcp-server-tools.dto';
 export { UpdateMcpServerToolDto } from './mcp-server/update-mcp-server-tool.dto';
 export { DraftMcpServerToolDto } from './mcp-server/draft-mcp-server-tool.dto';
 export { DraftMcpServerWorkflowToolDto } from './mcp-server/draft-mcp-server-workflow-tool.dto';
+export { AddMcpServerAgentToolDto } from './mcp-server/add-mcp-server-agent-tool.dto';
+export { DraftMcpServerAgentToolDto } from './mcp-server/draft-mcp-server-agent-tool.dto';
 export { BlockMcpServerUserDto } from './mcp-server/block-mcp-server-user.dto';
 
 export { AiChatRequestDto } from './ai/ai-chat-request.dto';
+export type {
+	ImportedSkillSummary,
+	SkillImportCounts,
+	SkillImportIssue,
+} from './packages/skill-import.schema';
+
 export {
 	AiBuilderChatRequestDto,
 	QUICK_REPLY_TYPES,
@@ -479,6 +487,7 @@ export {
 	UpdatePolicyDocumentDto,
 } from './type-availability-policies/update-policy-document.dto';
 export { ReplaceAttachmentsDto } from './type-availability-policies/replace-attachments.dto';
+export { GetInstanceNodeTypeAccessQueryDto } from './type-availability-policies/get-instance-node-type-access-query.dto';
 export {
 	SetInstanceTypeAccessDto,
 	SetProjectTypeAccessDto,
@@ -906,14 +915,13 @@ export {
 	ContinueApplySelectionDto,
 	PromotePackageDto,
 	PromotePackageResultDto,
-	PromoteSelectionResultDto,
 	applyPackageCountsSchema,
 	applyPackageResultSchema,
 	promotePackageCountsSchema,
 	promotePackageResultSchema,
-	promoteSelectionResultSchema,
 	promotionGitResultSchema,
 	promotionPromoteWarningSchema,
+	type PromotedResult,
 	type PromotionPromoteWarning,
 } from './promotions/promotion-operations.dto';
 export {

@@ -26,10 +26,16 @@ export class AgentsModule implements ModuleInterface {
 		const { registerServiceAccountUsage } = await import('./register-service-account-usage.js');
 		registerServiceAccountUsage();
 
-		// The knowledge module starts before this module. Register what it needs from this one:
-		// the sandbox for its files, and the listener it calls after a collection delete.
+		// The knowledge module starts before this module. Register the sandbox for its files,
+		// and listen to the changes it reports, such as a collection delete.
 		const { registerKnowledgeAdapters } = await import('./register-knowledge-adapters.js');
 		registerKnowledgeAdapters();
+
+		// Registers the Gym only when it is selected. The instance AI module registers the LLM mock otherwise.
+		const { registerGymSimulationBackend } = await import(
+			'./simulation/gym/register-gym-simulation-backend.js'
+		);
+		registerGymSimulationBackend();
 
 		// Imported for its `@OnLifecycleEvent` registration, which happens at
 		// class-decoration time — nothing else references this service.
@@ -60,6 +66,7 @@ export class AgentsModule implements ModuleInterface {
 		await import('./agent-sandbox.controller.js');
 		await import('./agents-list.controller.js');
 		await import('./agent-mcp-access.controller.js');
+		await import('./agent-trace-collection.controller.js');
 		const { AgentsService } = await import('./agents.service.js');
 		Container.get(AgentsService);
 
@@ -292,6 +299,8 @@ export class AgentsModule implements ModuleInterface {
 			sandboxEgressPolicy: config.sandboxEgressPolicy,
 			proxyEnabled,
 			serviceAccountsEnabled: config.serviceAccountsEnabled,
+			// Collected traces go out through the proxy, so the setting is useless without it.
+			traceCollectionAllowed: config.allowReportingTraces && proxyEnabled,
 		};
 	}
 
