@@ -1,4 +1,5 @@
 import { InMemoryTransport, type JSONRPCResponse } from '@modelcontextprotocol/server';
+import type { Logger } from '@n8n/backend-common';
 import type { EventService } from '@n8n/backend-services';
 import type { ResourceAdmission } from '@n8n/inbound-auth';
 import type { SecurityContext } from '@n8n/permissions';
@@ -6,6 +7,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
 import type { McpServer } from '../database/entities/mcp-server.entity';
+import type { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import type { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
 import type { McpServerProtectedResource } from '../services/mcp-server-protected-resource.service';
 import type { McpServerRunCap } from '../services/mcp-server-run-cap.service';
@@ -43,9 +45,11 @@ function setup() {
 	const resources = mock<McpServerProtectedResource>();
 	const admission = mock<ResourceAdmission>();
 	const tools = mock<McpServerToolRepository>();
-	const { workflows, clients, agents } = mockMcpServerPorts();
+	const toolCalls = mock<McpServerToolCallRepository>();
+	const { workflows, clients, agents, nodes } = mockMcpServerPorts();
 	const runCap = mock<McpServerRunCap>();
 	const events = mock<EventService>();
+	const logger = mock<Logger>();
 
 	tools.findByName.mockResolvedValue(WORKFLOW_TOOL);
 	runCap.tryAcquire.mockReturnValue(vi.fn());
@@ -54,14 +58,17 @@ function setup() {
 		resources,
 		admission,
 		tools,
+		toolCalls,
 		workflows,
 		clients,
 		runCap,
 		events,
 		agents,
+		nodes,
+		logger,
 	);
 
-	return { service, workflows, clients, events };
+	return { service, toolCalls, workflows, clients, events };
 }
 
 async function sendCallTool(
@@ -115,7 +122,7 @@ describe('McpServerRuntimeService', () => {
 	});
 
 	it('passes the resolved caller to the workflow tool port', async () => {
-		const { service, workflows, clients, events } = setup();
+		const { service, toolCalls, workflows, clients, events } = setup();
 		clients.getName.mockResolvedValue('Claude Code');
 		workflows.run.mockResolvedValue({
 			executionId: 'exec-1',
@@ -146,6 +153,16 @@ describe('McpServerRuntimeService', () => {
 				},
 			},
 		);
+		expect(toolCalls.insert).toHaveBeenCalledWith(
+			expect.objectContaining({
+				serverId: SERVER.id,
+				userId: 'user-1',
+				oauthClientId: 'claude-code-client',
+				clientName: 'Claude Code',
+				status: 'success',
+				executionId: 'exec-1',
+			}),
+		);
 		expect(events.emit).toHaveBeenCalledWith(
 			'mcp-server-tool-called',
 			expect.objectContaining({
@@ -159,7 +176,7 @@ describe('McpServerRuntimeService', () => {
 	});
 
 	it('continues with a null client name when the OAuth client name lookup fails', async () => {
-		const { service, workflows, clients, events } = setup();
+		const { service, toolCalls, workflows, clients, events } = setup();
 		clients.getName.mockRejectedValue(new Error('lookup failed'));
 		workflows.run.mockResolvedValue({
 			executionId: 'exec-1',
@@ -180,6 +197,12 @@ describe('McpServerRuntimeService', () => {
 				}),
 			}),
 		);
+		expect(toolCalls.insert).toHaveBeenCalledWith(
+			expect.objectContaining({
+				clientName: 'Unknown client',
+				status: 'success',
+			}),
+		);
 		expect(events.emit).toHaveBeenCalledWith(
 			'mcp-server-tool-called',
 			expect.objectContaining({ clientName: 'unknown', status: 'success' }),
@@ -187,7 +210,7 @@ describe('McpServerRuntimeService', () => {
 	});
 
 	it('excludes OAuth client name lookup time from durationMs', async () => {
-		const { service, workflows, clients, events } = setup();
+		const { service, toolCalls, workflows, clients, events } = setup();
 		let now = 1_000;
 		const dateNowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
 		clients.getName.mockImplementation(async () => {
@@ -210,6 +233,12 @@ describe('McpServerRuntimeService', () => {
 			dateNowSpy.mockRestore();
 		}
 
+		expect(toolCalls.insert).toHaveBeenCalledWith(
+			expect.objectContaining({
+				startedAt: new Date(1_500),
+				durationMs: 120,
+			}),
+		);
 		expect(events.emit).toHaveBeenCalledWith(
 			'mcp-server-tool-called',
 			expect.objectContaining({ durationMs: 120 }),

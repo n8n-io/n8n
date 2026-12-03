@@ -436,6 +436,7 @@ export class TelemetryEventRelay extends EventRelay {
 			'app-interacted': (event) => this.appInteracted(event),
 			'app-bindings-changed': (event) => this.appBindingsChanged(event),
 			'mcp-server-created': (event) => this.mcpServerCreated(event),
+			'mcp-server-url-changed': (event) => this.mcpServerUrlChanged(event),
 			'mcp-server-deleted': (event) => this.mcpServerDeleted(event),
 			'mcp-server-tool-added': (event) => this.mcpServerToolAdded(event),
 			'mcp-server-tool-called': (event) => this.mcpServerToolCalled(event),
@@ -652,6 +653,22 @@ export class TelemetryEventRelay extends EventRelay {
 			server_id: serverId,
 			project_id: projectId,
 			user_id: userId,
+			source,
+			thread_id: threadId,
+		});
+	}
+
+	private mcpServerUrlChanged({
+		serverId,
+		userId,
+		connectionCount,
+		source,
+		threadId,
+	}: RelayEventMap['mcp-server-url-changed']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CHANGED_CUSTOM_MCP_SERVER_URL, {
+			server_id: serverId,
+			user_id: userId,
+			connection_count: connectionCount,
 			source,
 			thread_id: threadId,
 		});
@@ -3516,6 +3533,7 @@ export class TelemetryEventRelay extends EventRelay {
 		selectedWorkflowCount,
 		selectedFolderCount,
 		openedReview,
+		confirmedMissingDependencyCount,
 	}: RelayEventMap['promotion-promoted']) {
 		this.telemetry.track(TELEMETRY_EVENT.PROMOTIONS.USER_PROMOTED_CHANGES, {
 			user_id: user.id,
@@ -3534,6 +3552,7 @@ export class TelemetryEventRelay extends EventRelay {
 			selected_workflow_count: selectedWorkflowCount,
 			selected_folder_count: selectedFolderCount,
 			opened_review: openedReview,
+			confirmed_missing_dependency_count: confirmedMissingDependencyCount,
 		});
 	}
 
@@ -3549,6 +3568,7 @@ export class TelemetryEventRelay extends EventRelay {
 		workflowsFailedToPublish,
 		foldersChanged,
 		projectsChanged,
+		confirmedMissingDependencyCount,
 	}: RelayEventMap['promotion-applied']) {
 		this.telemetry.track(TELEMETRY_EVENT.PROMOTIONS.USER_APPLIED_PROMOTION_CHANGES, {
 			user_id: user.id,
@@ -3562,6 +3582,7 @@ export class TelemetryEventRelay extends EventRelay {
 			workflows_failed_to_publish: workflowsFailedToPublish,
 			folders_changed: foldersChanged,
 			projects_changed: projectsChanged,
+			confirmed_missing_dependency_count: confirmedMissingDependencyCount,
 		});
 	}
 

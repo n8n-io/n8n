@@ -15,7 +15,7 @@ import {
 	type AgentJsonConfig,
 	type AgentIntegrationConfig,
 } from '@n8n/api-types';
-import { AgentsConfig } from '@n8n/config';
+import { AgentsConfig, isHumanReviewEnabled } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import { Container, Service } from '@n8n/di';
 import { OperationalError, UserError } from '@n8n/errors';
@@ -279,7 +279,7 @@ export class AgentDecisionWorkflowService {
 				);
 			executionId = pending.data.executionId;
 		} else {
-			if (!this.config.humanReviewEnabled)
+			if (!(await isHumanReviewEnabled(this.config)))
 				throw new UserError('Human review is not enabled on this instance');
 			if (tool.metadata?.kind === 'workflow' && typeof tool.metadata.workflowId === 'string') {
 				const target = await this.loader.loadWorkflow(

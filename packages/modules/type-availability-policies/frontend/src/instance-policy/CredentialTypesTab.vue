@@ -4,6 +4,7 @@ import { computed, onMounted, useTemplateRef } from 'vue';
 
 import { useInstancePolicy } from './useInstancePolicy';
 import { useInstanceTypeAccess } from './useInstanceTypeAccess';
+import { useBulkSelection } from '../policy-access/useBulkSelection';
 import TypeAccessTable, { type TypeAccessTableRow } from '../policy-access/TypeAccessTable.vue';
 import { useTypeDecorations } from '../policy-access/useTypeDecorations';
 
@@ -11,8 +12,8 @@ const emit = defineEmits<{ open: [name: string] }>();
 
 const i18n = useI18n();
 const instancePolicy = useInstancePolicy();
-const { types, loading, changeAccess, selection, bulkBusy, bulkChange } =
-	useInstanceTypeAccess('credential');
+const { types, loading, changeAccess, changeAccessMany } = useInstanceTypeAccess('credential');
+const { selection, bulkBusy, bulkChange } = useBulkSelection(changeAccessMany);
 const { decorationOf, load: loadDecorations } = useTypeDecorations('credential');
 
 const rows = computed<TypeAccessTableRow[]>(() =>

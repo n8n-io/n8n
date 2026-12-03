@@ -13,6 +13,7 @@ import { McpServerToolNameTakenError } from '../errors/mcp-server-tool-name-take
 import { McpServerToolNotFoundError } from '../errors/mcp-server-tool-not-found.error';
 import type { WorkflowToolListItem } from '../ports/workflow-tool.port';
 import type { AgentToolPort } from '../ports/agent-tool.port';
+import type { NodeToolPort } from '../ports/node-tool.port';
 import { mockMcpServerPorts } from './test-utils/ports';
 
 const PROJECT_ID = 'project-1';
@@ -44,6 +45,7 @@ function setup(workflows: WorkflowToolListItem[], unusable: string[] = [], added
 		mock<EventService>(),
 		mock<Logger>(),
 		mock<AgentToolPort>(),
+		mock<NodeToolPort>(),
 	);
 	return { service, ports };
 }
@@ -186,6 +188,7 @@ describe('McpServerToolsService.listTools', () => {
 			mock<EventService>(),
 			mock<Logger>(),
 			mock<AgentToolPort>(),
+			mock<NodeToolPort>(),
 		);
 
 		const result = await service.listTools(PROJECT_ID, SERVER_ID);
@@ -236,6 +239,7 @@ describe('McpServerToolsService.listTools', () => {
 				mock<EventService>(),
 				mock<Logger>(),
 				mock<AgentToolPort>(),
+				mock<NodeToolPort>(),
 			);
 			return { service, workflows };
 		}
@@ -307,6 +311,7 @@ describe('McpServerToolsService.updateTool', () => {
 			mock<EventService>(),
 			mock<Logger>(),
 			mock<AgentToolPort>(),
+			mock<NodeToolPort>(),
 		);
 		return { service, tools, workflows };
 	}
@@ -431,11 +436,21 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 			events,
 			mock<Logger>(),
 			mock<AgentToolPort>(),
+			mock<NodeToolPort>(),
 		);
 		const draft = async () =>
 			await service.draftTool(mock<User>(), PROJECT_ID, SERVER_ID, TOOL_ID, ACTOR);
 		return { draft, tools, tool, service, textDrafts, workflows, events };
 	}
+
+	it('refuses to draft a node tool, and sends no draft event', async () => {
+		const { draft, tool, textDrafts, events } = setupDraft();
+		tool.kind = 'node';
+
+		await expect(draft()).rejects.toBeInstanceOf(BadRequestError);
+		expect(textDrafts.draft).not.toHaveBeenCalled();
+		expect(events.emit).not.toHaveBeenCalled();
+	});
 
 	it('sends the draft event with the stage "tool"', async () => {
 		const { draft, tools, tool, events } = setupDraft();
@@ -781,6 +796,7 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 			mock<EventService>(),
 			mock<Logger>(),
 			mock<AgentToolPort>(),
+			mock<NodeToolPort>(),
 		);
 
 		const result = await service.draftTool(
@@ -848,6 +864,7 @@ describe('McpServerToolsService.getToolDetail', () => {
 			mock<EventService>(),
 			mock<Logger>(),
 			mock<AgentToolPort>(),
+			mock<NodeToolPort>(),
 		);
 
 		const detail = await service.getToolDetail(user, PROJECT_ID, SERVER_ID, TOOL_ID);
@@ -931,6 +948,7 @@ describe('McpServerToolsService.getToolDetail', () => {
 			mock<EventService>(),
 			mock<Logger>(),
 			mock<AgentToolPort>(),
+			mock<NodeToolPort>(),
 		);
 
 		const detail = await service.getToolDetail(mock<User>(), PROJECT_ID, SERVER_ID, TOOL_ID);
@@ -969,6 +987,7 @@ describe('McpServerToolsService.getToolDetail', () => {
 			mock<EventService>(),
 			mock<Logger>(),
 			mock<AgentToolPort>(),
+			mock<NodeToolPort>(),
 		);
 
 		const detail = await service.getToolDetail(mock<User>(), PROJECT_ID, SERVER_ID, TOOL_ID);
@@ -977,7 +996,7 @@ describe('McpServerToolsService.getToolDetail', () => {
 		expect(detail).toMatchObject({
 			id: TOOL_ID,
 			kind: 'node',
-			brokenReason: null,
+			brokenReason: 'node_unavailable',
 			sourceName: null,
 			inputs: [],
 			outputs: null,
@@ -1019,6 +1038,7 @@ describe('McpServerToolsService.addWorkflowTools with unpublished workflows and 
 			mock<EventService>(),
 			mock<Logger>(),
 			mock<AgentToolPort>(),
+			mock<NodeToolPort>(),
 		);
 		return { service, tools, workflows };
 	}
@@ -1175,6 +1195,7 @@ describe('McpServerToolsService.draftWorkflowTool', () => {
 			events,
 			mock<Logger>(),
 			mock<AgentToolPort>(),
+			mock<NodeToolPort>(),
 		);
 
 		const result = await service.draftWorkflowTool(
@@ -1236,6 +1257,7 @@ describe('McpServerToolsService.draftWorkflowTool', () => {
 			mock<EventService>(),
 			mock<Logger>(),
 			mock<AgentToolPort>(),
+			mock<NodeToolPort>(),
 		);
 
 		const first = await service.draftWorkflowTool(
@@ -1325,6 +1347,7 @@ describe('McpServerToolsService.updateTool fixed inputs', () => {
 			mock<EventService>(),
 			mock<Logger>(),
 			mock<AgentToolPort>(),
+			mock<NodeToolPort>(),
 		);
 		return { service, tools };
 	}

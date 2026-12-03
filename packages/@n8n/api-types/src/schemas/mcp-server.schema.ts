@@ -3,7 +3,10 @@ import { isRecord } from '@n8n/utils/is-record';
 import { jsonSizeExceeds } from '@n8n/utils/json/json-size-exceeds';
 import { z } from 'zod';
 
-import { AgentPersonalisationConfigSchema } from '../agents/agent-json-config.schema';
+import {
+	AgentPersonalisationConfigSchema,
+	NodeConfigSchema,
+} from '../agents/agent-json-config.schema';
 import { jsonValueSchema } from './json-value.schema';
 import { projectTypeSchema } from './project.schema';
 
@@ -29,7 +32,7 @@ export const MCP_SERVER_TOOL_INPUTS_MAX_COUNT = 200;
 
 export const mcpServerNameSchema = z.string().trim().min(1).max(MCP_SERVER_NAME_MAX_LENGTH);
 
-/** Path segment of the server URL `/mcp-servers/<slug>`. It never changes after the create. */
+/** Path segment of the server URL `/mcp-servers/<slug>`. */
 export const mcpServerSlugSchema = z
 	.string()
 	.trim()
@@ -249,6 +252,8 @@ export const mcpServerToolBrokenReasonSchema = z.enum([
 	'deleted',
 	'moved',
 	'invalid_fixed_value',
+	'node_unavailable',
+	'credential_unavailable',
 ]);
 export type McpServerToolBrokenReason = z.infer<typeof mcpServerToolBrokenReasonSchema>;
 
@@ -317,7 +322,7 @@ export const mcpServerShareSchema = z.discriminatedUnion('canConnect', [
 ]);
 export type McpServerShare = z.infer<typeof mcpServerShareSchema>;
 
-/** `reserved`: a deleted server used the slug. Its URL never points to another server. */
+/** `reserved`: a deleted server used the slug, or a server moved away from it. Its URL never points to another server. */
 export const mcpServerSlugAvailabilitySchema = z.object({
 	available: z.boolean(),
 	reason: z.enum(['taken', 'reserved']).nullable(),
@@ -334,6 +339,8 @@ export const mcpServerToolSchema = z.object({
 	draftSource: mcpServerToolDraftSourceSchema,
 	position: z.number().int(),
 	brokenReason: mcpServerToolBrokenReasonSchema.nullable(),
+	nodeName: z.string().optional(),
+	nodeType: z.string().optional(),
 	createdAt: z.string().datetime(),
 	updatedAt: z.string().datetime(),
 });
@@ -409,10 +416,39 @@ export type McpServerToolInputField = z.infer<typeof mcpServerToolInputFieldSche
  * successful execution.
  * `outputs` is `null` when no readable successful execution exists.
  */
+/** The node of a node tool. `name` is the node name, which the tool name comes from. */
+export const mcpServerNodeToolSchema = NodeConfigSchema.extend({
+	name: z.string().trim().min(1).max(MCP_SERVER_NAME_MAX_LENGTH),
+}).strict();
+export type McpServerNodeTool = z.infer<typeof mcpServerNodeToolSchema>;
+
+export const MCP_SERVER_HTTP_REQUEST_NODE_TYPES: readonly string[] = [
+	'n8n-nodes-base.httpRequest',
+	'n8n-nodes-base.httpRequestTool',
+];
+
+export function isMcpServerNodeToolUrlExpression(nodeType: string, url: unknown): boolean {
+	return (
+		MCP_SERVER_HTTP_REQUEST_NODE_TYPES.includes(nodeType) &&
+		typeof url === 'string' &&
+		url.startsWith('=')
+	);
+}
+
+export function isMcpServerNodeToolVariableRoute(nodeType: string, options: unknown): boolean {
+	if (!MCP_SERVER_HTTP_REQUEST_NODE_TYPES.includes(nodeType) || !isRecord(options)) return false;
+	const pagination = isRecord(options.pagination) ? options.pagination.pagination : undefined;
+	return (
+		(typeof options.proxy === 'string' && options.proxy.startsWith('=')) ||
+		(isRecord(pagination) && pagination.paginationMode === 'responseContainsNextURL')
+	);
+}
+
 export const mcpServerToolDetailSchema = mcpServerToolSchema.extend({
 	sourceName: z.string().nullable(),
 	inputs: z.array(mcpServerToolInputFieldSchema),
 	outputs: z.array(mcpServerToolFieldSchema).nullable(),
+	node: mcpServerNodeToolSchema.nullable().optional(),
 });
 export type McpServerToolDetailResponse = z.infer<typeof mcpServerToolDetailSchema>;
 
@@ -500,6 +536,53 @@ export const mcpServerConnectionsResponseSchema = z.object({
 });
 export type McpServerConnectionsResponse = z.infer<typeof mcpServerConnectionsResponseSchema>;
 
+/** `unfinished`: the run was still going when the call stopped waiting for it. */
+export const mcpServerToolCallStatusSchema = z.enum(['success', 'error', 'unfinished']);
+export type McpServerToolCallStatus = z.infer<typeof mcpServerToolCallStatusSchema>;
+
+export const mcpServerToolCallSortBySchema = z.enum([
+	'startedAt',
+	'durationMs',
+	'toolName',
+	'status',
+]);
+export type McpServerToolCallSortBy = z.infer<typeof mcpServerToolCallSortBySchema>;
+
+export const mcpServerToolCallSortDirectionSchema = z.enum(['asc', 'desc']);
+export type McpServerToolCallSortDirection = z.infer<typeof mcpServerToolCallSortDirectionSchema>;
+
+/** One logged tool call on a custom MCP server. */
+export const mcpServerToolCallSchema = z.object({
+	id: z.number().int(),
+	toolId: z.string().uuid().nullable(),
+	toolName: z.string(),
+	toolKind: mcpServerToolKindSchema,
+	targetId: z.string().nullable(),
+	/** `null` when the user who made the call was deleted. */
+	caller: mcpServerPersonSchema.nullable(),
+	clientName: z.string(),
+	status: mcpServerToolCallStatusSchema,
+	durationMs: z.number().int().nonnegative(),
+	/** Workflow execution ID when a workflow run started. `null` otherwise. */
+	executionId: z.string().nullable(),
+	/** Safe error summary returned to the client on failure. `null` on success. */
+	errorMessage: z.string().nullable(),
+	startedAt: z.string().datetime(),
+});
+export type McpServerToolCallResponse = z.infer<typeof mcpServerToolCallSchema>;
+
+export const mcpServerToolCallsResponseSchema = z.object({
+	items: z.array(mcpServerToolCallSchema),
+	/** Number of matching calls, at most `MCP_SERVER_TOOL_CALLS_MAX_ROWS`. */
+	total: z.number().int().nonnegative(),
+	/** Distinct tools and callers available to filter on for this server. */
+	filters: z.object({
+		tools: z.array(z.string()),
+		callers: z.array(mcpServerPersonSchema),
+	}),
+});
+export type McpServerToolCallsResponse = z.infer<typeof mcpServerToolCallsResponseSchema>;
+
 /** Where a builder action came from. Telemetry and the Assistant tool use it. */
 export const mcpServerActionSourceSchema = z.enum(['ui', 'assistant']);
 export type McpServerActionSource = z.infer<typeof mcpServerActionSourceSchema>;
@@ -522,6 +605,7 @@ export const MCP_SERVER_ACTION_SCOPES = {
 	draftTool: 'mcpServer:update',
 	removeTool: 'mcpServer:update',
 	listConnections: 'mcpServer:read',
+	listToolCalls: 'mcpServer:read',
 	// Block, restore access, and remove change who can use the server.
 	blockPerson: 'mcpServer:update',
 	restoreAccess: 'mcpServer:update',

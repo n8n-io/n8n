@@ -5,17 +5,11 @@ LangTracer MCP tools, not as a file on disk:
 
 ```
 create_test_case (drafts suite) → scrub_test_case → update_test_case
-(scenarios, agentRun, tags) → review → update_test_case (rows, once stored) →
+(scenarios, agentRun, tags) → leak check → update_test_case (rows) →
 calibrate → move to "Agents — runtime"
 ```
 
 The order matters. Each step uses the output of the one before it.
-
-**Pending LangTracer support.** Today `create_test_case` and `update_test_case` do not
-carry `agentRun`, `seed.dataTables[].rows`, `expectations`, `userTurns`, or
-`sessions`. Until they do, write those parts in the local smoke-run file
-([calibrating.md](calibrating.md#run-locally-smoke-test)), and copy them into
-the LangTracer case once LangTracer stores them.
 
 ## 1. Snapshot → `seed.agents`
 
@@ -46,12 +40,12 @@ Create the case with `create_test_case`:
   example "Agents — runtime (drafts)"; see
   [calibrating.md](calibrating.md#get-the-case-onto-disk)). `export_suite` is
   the only way to pull a case, so a case in no suite can't run locally. It
-  moves to "Agents — runtime" only after review
+  moves to "Agents — runtime" only after calibration
   ([calibrating.md](calibrating.md#publish)).
 - `sourceThreadId` and `sourceRunId` (the snapshot run), so the case links to
   its source.
 - Do not set `synthetic: true`. The case holds real prose, so it stays marked
-  `containsUserData` until a person clears it after review. LangTracer refuses
+  `containsUserData` until the leak check passes and you clear it. LangTracer refuses
   seed `rows` on such a case, so rows wait until then (see
   [Seed tables and rows](#3-seed-tables-and-rows)).
 
@@ -62,9 +56,11 @@ Record the case id. Every later step edits this case.
 Run `scrub_test_case` with the case id. It keeps the id and stores the
 originals in `metadata.scrubbedFrom`.
 
-**Pending LangTracer support.** `scrub_test_case` does not rewrite
-`seed.agents` yet. Rewrite the Agent by hand with the rules below, and write it
-back with `update_test_case` (`seed`).
+`scrub_test_case` rewrites `seed.agents`: one rename map applied to every
+field, synthetic ids and contacts, private MCP URLs and web search domains
+replaced, prose rewritten in English, and seed rows dropped. It then runs a
+structure check and a leak check. Read its issues, and check the result
+against the rules below. Fix what it missed with `update_test_case` (`seed`).
 
 The rules:
 
@@ -136,18 +132,14 @@ the expectations so they hold either way (see Scenarios).
 
 Write the tables with `update_test_case` (`seed`), without `rows` at first.
 LangTracer refuses `rows` on a case marked `containsUserData`, and a case
-with seeded Agents keeps that mark until a person clears it after review.
+with seeded Agents keeps that mark until you clear it after the leak check.
 Until then, keep the rows in the local scratch file
 ([calibrating.md](calibrating.md#get-the-case-onto-disk)). A local smoke run
-from the scratch file works at any time, before review and before LangTracer stores rows.
+from the scratch file works at any time.
 
-**Pending LangTracer support** for `rows`: LangTracer stores seed tables as
-schema only today, so `update_test_case` cannot save rows yet. Once it stores
-rows and the review
-cleared `containsUserData`, write the rows with `update_test_case` (`seed`)
-before any run that reads the case from LangTracer: a local run with
-`--source langtracer`, and remote calibration. Until LangTracer stores rows, the rows
-live only in the scratch file, and only the local smoke run is possible.
+Once you have cleared `containsUserData`, write the rows with
+`update_test_case` (`seed`) before any run that reads the case from
+LangTracer: a local run with `--source langtracer`, and every remote run.
 
 ## 3b. Workflow tools
 
@@ -239,14 +231,12 @@ Things the run doesn't have:
   just wrote. Grade the write call instead.
 
 Write the scenarios with `update_test_case` (`scenarios`, the full set,
-matched by name). **Pending LangTracer support** for `expectations`,
-`userTurns`, and `sessions`.
+matched by name).
 
 ## 5. `agentRun`
 
 ```json
 "agentRun": {
-  "keepMemory": true,
   "configOverrides": { "memory": { "episodicMemory": { "enabled": false } } }
 }
 ```
@@ -255,14 +245,13 @@ matched by name). **Pending LangTracer support** for `expectations`,
   `seed.mode: "inline"`. There is no `mode` field: the loader refuses it.
 - `agent`: the seed id of the Agent under test. Default: the first seeded
   Agent.
-- `keepMemory`, `configOverrides`: see
+- The run keeps the seeded Agent's memory. `configOverrides`: see
   [Memory cases](SKILL.md#memory-cases).
 - `configOverrides` can't set credentials or models. Keys that start with
   `credential` or end in `Model`, and `model` and `modelsByDifficulty`, are
   refused. The resolver owns them.
 
-Write it with `update_test_case`. **Pending LangTracer support** for
-`agentRun` (`agent`, `keepMemory`, `configOverrides`).
+Write it with `update_test_case`.
 
 Direct mode rejects assistant-only fields: `conversation`,
 `processExpectations`, `outcomeExpectations`, `messageBudget`, `promptVersion`,

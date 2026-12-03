@@ -511,7 +511,7 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 							seedContext,
 							projectId: agentRef.projectId,
 							...(testCase && isDirectAgentRun(testCase)
-								? { agentRun: agentRunOptions(testCase.agentRun) }
+								? { agentRun: agentRunOptions(testCase) }
 								: {}),
 						});
 						break;

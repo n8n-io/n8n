@@ -111,6 +111,7 @@ import type { InstanceContextService } from '../instance-context.service';
 import { ENGINE_V2_CALL_TIMEOUT_MS } from '../instance-ai-execution-wait';
 
 import {
+	extractExecutionOutcome,
 	extractExecutionResult,
 	extractExecutionDebugInfo,
 	extractNodeOutput,
@@ -331,6 +332,7 @@ describe('extractExecutionResult', () => {
 		const result = await extractExecutionResult(execution);
 
 		expect(result.status).toBe('error');
+		expect(result).not.toHaveProperty('cancelled');
 	});
 
 	it('maps "running" status to "running"', async () => {
@@ -369,12 +371,42 @@ describe('extractExecutionResult', () => {
 		expect(result.finishedAt).toBe(stoppedAt.toISOString());
 	});
 
-	it('maps any other status (e.g. "canceled") to "success"', async () => {
+	it('maps "canceled" status to "error", with a message when the run recorded no error', async () => {
 		const execution = asExecution(makeExecution({ status: 'canceled' }));
+
+		const { result, telemetryError } = await extractExecutionOutcome(execution);
+
+		expect(result).toMatchObject({
+			status: 'error',
+			error: 'Execution was cancelled',
+			cancelled: true,
+		});
+		expect(telemetryError).toBe('Execution was cancelled');
+	});
+
+	it('keeps the error that a canceled run recorded', async () => {
+		const execution = asExecution(
+			makeExecution({
+				status: 'canceled',
+				error: { message: 'The execution was cancelled manually' },
+			}),
+		);
 
 		const result = await extractExecutionResult(execution);
 
-		expect(result.status).toBe('success');
+		expect(result).toMatchObject({
+			status: 'error',
+			error: expect.stringContaining('The execution was cancelled manually'),
+			cancelled: true,
+		});
+	});
+
+	it('maps "unknown" status to "unknown"', async () => {
+		const execution = asExecution(makeExecution({ status: 'unknown' }));
+
+		const result = await extractExecutionResult(execution);
+
+		expect(result.status).toBe('unknown');
 	});
 
 	it('includes node output data when includeOutputData is true', async () => {
@@ -2013,6 +2045,7 @@ import type {
 } from '@n8n/instance-ai';
 
 import { InstanceAiAdapterService } from '../instance-ai.adapter.service';
+import { InstanceAiSettingsService } from '../instance-ai-settings.service';
 import { InstanceAiBuilderDelegateAdapterService } from '../instance-ai-builder-delegate.adapter';
 import { InstanceAiSkillsAdapterService } from '../instance-ai-skills.adapter';
 import { SkillsGate, SkillSyncFlagGate, WorkflowsInSkillsFlagGate } from '@/modules/skills';
@@ -6023,6 +6056,8 @@ function createRunAdapterForTests(
 		queueMode?: boolean;
 		allowSendingParameterValues?: boolean;
 		nodeTypes?: NodeTypesProxy;
+		/** Off for an instance that must not send content. Defaults to a Cloud instance below Enterprise. */
+		canSendTelemetryContent?: boolean;
 	},
 ) {
 	const mockWorkflowFinderService = {
@@ -6091,7 +6126,10 @@ function createRunAdapterForTests(
 		{
 			isReadOnly: vi.fn().mockReturnValue(false),
 		} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[21],
-		{} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[22],
+		{
+			canSendContentInTelemetry: () => options?.canSendTelemetryContent ?? true,
+			telemetryContent: InstanceAiSettingsService.prototype.telemetryContent,
+		} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[22],
 		mockWorkflowHistoryService as unknown as ConstructorParameters<
 			typeof InstanceAiAdapterService
 		>[23],
@@ -6213,6 +6251,110 @@ describe('createExecutionAdapter run()', () => {
 		const result = await adapter.run('wf-1');
 
 		expect(result.binaryOutputNodeNames).toEqual(['Convert to File']);
+	});
+
+	describe('output files', () => {
+		const runFileOutput = async (allowSendingParameterValues: boolean) => {
+			const fileTask = makeTaskData([{}]);
+			fileTask.data!.main[0]![0].binary = { data: { data: 'aGk=', mimeType: 'text/plain' } };
+			const { adapter, mockExecutionPersistence } = createRunAdapterForTests(
+				{ id: 'wf-1', nodes: [] },
+				{
+					execution: makeExecution({
+						status: 'success',
+						runData: { 'Convert to File': [fileTask] },
+						lastNodeExecuted: 'Convert to File',
+					}),
+					allowSendingParameterValues,
+				},
+			);
+			const storeOutputFile = vi.fn(async () => ({
+				fileId: 'file-1',
+				fileName: 'out.txt',
+				mimeType: 'text/plain',
+				sizeBytes: 2,
+			}));
+			const result = await adapter.run('wf-1', undefined, { storeOutputFile });
+			return { result, storeOutputFile, mockExecutionPersistence };
+		};
+
+		it('stores the files of the last node', async () => {
+			const { result, storeOutputFile, mockExecutionPersistence } = await runFileOutput(true);
+
+			expect(storeOutputFile).toHaveBeenCalledTimes(1);
+			expect(result.files).toEqual([expect.objectContaining({ fileId: 'file-1' })]);
+			// The files come from the execution that the result read, without a second load.
+			expect(mockExecutionPersistence.findSingleExecution).toHaveBeenCalledTimes(1);
+		});
+
+		it('stores no files when parameter values must not reach the model', async () => {
+			const { result, storeOutputFile } = await runFileOutput(false);
+
+			expect(storeOutputFile).not.toHaveBeenCalled();
+			expect(result).not.toHaveProperty('files');
+		});
+	});
+
+	it('does not start a run with files when the workflow has no trigger', async () => {
+		const { adapter, mockWorkflowRunner } = createRunAdapterForTests(
+			{ id: 'wf-1', nodes: [] },
+			{ execution: makeExecution({ status: 'success' }) },
+		);
+
+		await expect(
+			adapter.run('wf-1', undefined, {
+				binary: { data: { data: 'filesystem-v2', id: 'filesystem-v2:a', mimeType: 'image/png' } },
+			}),
+		).rejects.toThrow('This workflow has no trigger node, so a run cannot take files');
+		expect(mockWorkflowRunner.run).not.toHaveBeenCalled();
+	});
+
+	describe('binary data access of a run', () => {
+		const conversationFileId = 'filesystem-v2:agents/assistant/attachments/file-1/binary_data/b1';
+		const foreignId = 'filesystem-v2:workflows/other-wf/executions/9/binary_data/b2';
+		const foreignBinary = { data: 'filesystem-v2', id: foreignId, mimeType: 'text/plain' };
+		const triggerWorkflow = {
+			id: 'wf-1',
+			nodes: [
+				{ name: 'Trigger', type: 'n8n-nodes-base.manualTrigger', typeVersion: 1, position: [0, 0] },
+			],
+			connections: {},
+			// Pin data can name any stored binary, so it must not get a grant.
+			pinData: { Other: [{ json: {}, binary: { data: foreignBinary } }] },
+		};
+
+		it('grants the run exactly the files that the caller resolved', async () => {
+			const { adapter, mockWorkflowRunner } = createRunAdapterForTests(triggerWorkflow, {
+				execution: makeExecution({ status: 'success' }),
+			});
+
+			await adapter.run(
+				'wf-1',
+				// A binary in the input JSON comes from the model, so it must not get a grant.
+				{ file: foreignBinary },
+				{
+					binary: {
+						data: { data: 'filesystem-v2', id: conversationFileId, mimeType: 'text/plain' },
+					},
+				},
+			);
+
+			const runData = mockWorkflowRunner.run.mock.calls[0][0];
+			expect(runData.binaryDataAccess).toEqual([conversationFileId]);
+			expect(runData.executionData.binaryDataAccess).toEqual([conversationFileId]);
+		});
+
+		it('grants nothing to a run without files', async () => {
+			const { adapter, mockWorkflowRunner } = createRunAdapterForTests(triggerWorkflow, {
+				execution: makeExecution({ status: 'success' }),
+			});
+
+			await adapter.run('wf-1', { file: foreignBinary });
+
+			const runData = mockWorkflowRunner.run.mock.calls[0][0];
+			expect(runData.binaryDataAccess).toBeUndefined();
+			expect(runData.executionData?.binaryDataAccess).toBeUndefined();
+		});
 	});
 
 	it('forces save settings so the agent can read the result back', async () => {
@@ -6511,6 +6653,35 @@ describe('createExecutionAdapter run()', () => {
 		);
 	});
 
+	it('tracks a failed builder execution without the error text when the instance must not send content', async () => {
+		const { adapter, mockTelemetry } = createRunAdapterForTests(
+			{ id: 'wf-1', nodes: [] },
+			{
+				execution: makeExecution({ status: 'error', error: { message: 'boom' } }),
+				threadId: 'thread-1',
+				canSendTelemetryContent: false,
+			},
+		);
+
+		await adapter.run('wf-1');
+
+		expect(mockTelemetry.track.mock.calls).toStrictEqual([
+			[
+				TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
+				{
+					user_id: 'user-1',
+					thread_id: 'thread-1',
+					workflow_id: 'wf-1',
+					executed_by: 'ai',
+					pinned_node_count: 0,
+					exec_type: 'manual',
+					run_kind: 'execution',
+					status: 'error',
+				},
+			],
+		]);
+	});
+
 	it('scrubs secrets and PII from the tracked execution error', async () => {
 		const { adapter, mockTelemetry } = createRunAdapterForTests(
 			{ id: 'wf-1', nodes: [], connections: {}, settings: {} },
@@ -6580,6 +6751,7 @@ describe('createExecutionAdapter run()', () => {
 		await expect(adapter.run('wf-1', undefined, { timeout: 1 })).resolves.toMatchObject({
 			status: 'error',
 			error: 'Execution timed out after 1ms and was cancelled',
+			cancelled: true,
 		});
 
 		expect(mockActiveExecutions.stopExecution).toHaveBeenCalledWith(
@@ -6619,6 +6791,7 @@ describe('createExecutionAdapter run()', () => {
 		await expect(runPromise).resolves.toMatchObject({
 			status: 'error',
 			error: 'Execution was cancelled',
+			cancelled: true,
 		});
 
 		expect(mockActiveExecutions.stopExecution).toHaveBeenCalledWith(
@@ -8421,7 +8594,11 @@ describe('createExecutionAdapter on engine v2', () => {
 
 			const result = await adapter.run('wf-1', undefined, { abortSignal: controller.signal });
 
-			expect(result).toMatchObject({ status: 'error', error: 'Execution was cancelled' });
+			expect(result).toMatchObject({
+				status: 'error',
+				error: 'Execution was cancelled',
+				cancelled: true,
+			});
 			expect(engineV2Runs.runAndWait).toHaveBeenCalledWith(
 				expect.anything(),
 				expect.objectContaining({ abortSignal: controller.signal }),
@@ -8546,6 +8723,7 @@ describe('createExecutionAdapter on engine v2', () => {
 			expect(result).toMatchObject({
 				status: 'error',
 				error: 'Execution timed out after 300ms and was cancelled',
+				cancelled: true,
 			});
 			expect(reader.findOne).toHaveBeenCalledWith(V2_ID, ['wf-1'], { includeData: false });
 			expect(dataPlane.cancelExecution).toHaveBeenCalledWith(V2_ID);
@@ -8563,7 +8741,11 @@ describe('createExecutionAdapter on engine v2', () => {
 				abortSignal: controller.signal,
 			});
 
-			expect(result).toMatchObject({ status: 'error', error: 'Execution was cancelled' });
+			expect(result).toMatchObject({
+				status: 'error',
+				error: 'Execution was cancelled',
+				cancelled: true,
+			});
 			expect(engineV2Runs.runAndWait).toHaveBeenCalledWith(
 				expect.anything(),
 				expect.objectContaining({ abortSignal: controller.signal }),

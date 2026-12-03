@@ -64,7 +64,7 @@ const createAction = z.object({
 	slug: mcpServerSlugSchema
 		.optional()
 		.describe(
-			'The last part of the server URL. It never changes. Default: made from the name. Pass it only when the user asks for one',
+			'The last part of the server URL. Default: made from the name. Pass it only when the user asks for one',
 		),
 	description: descriptionField,
 });
@@ -583,7 +583,7 @@ export function createCustomMcpServersTool(context: InstanceAiContext) {
 							'create',
 							input.projectId,
 							async () => ({
-								message: `Create a custom MCP server at the URL /mcp-servers/${slug}. The URL never changes. AI clients can connect to it after you add tools.`,
+								message: `Create a custom MCP server at the URL /mcp-servers/${slug}. AI clients can connect to it after you add tools.`,
 								resourceName: input.name,
 								severity: 'info',
 							}),

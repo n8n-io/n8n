@@ -34,12 +34,9 @@ import {
 } from '../mcp-servers.api';
 import { getMcpServerPermissions } from '../mcp-servers.permissions';
 import { brokenReasonText } from '../utils/tool-broken-reason';
-import {
-	orderCapabilityRows,
-	VISIBLE_CAPABILITY_ROWS,
-	type CapabilityRowKind,
-} from './capabilities';
+import { CAPABILITY_ROW_ORDER, orderCapabilityRows, type CapabilityRowKind } from './capabilities';
 import McpAgentAddModal from './McpAgentAddModal.vue';
+import McpNodeToolModal from './McpNodeToolModal.vue';
 import McpServerChipRow from './McpServerChipRow.vue';
 import McpServerDescriptionPanel from './McpServerDescriptionPanel.vue';
 import McpServerPanel from './McpServerPanel.vue';
@@ -92,6 +89,7 @@ const savingDescription = ref(false);
 const pickerOpen = ref(false);
 const candidates = ref<McpServerToolCandidate[]>([]);
 const candidatesLoading = ref(false);
+const nodePickerOpen = ref(false);
 const agentPickerOpen = ref(false);
 const agentCandidates = ref<McpServerAgentToolCandidate[]>([]);
 const agentCandidatesLoading = ref(false);
@@ -135,12 +133,18 @@ const workflowTools = computed(
 const agentTools = computed(
 	() => server.value?.tools.filter((tool) => tool.kind === 'agent') ?? [],
 );
-const visibleTools = computed(() => [...workflowTools.value, ...agentTools.value]);
+const nodeTools = computed(() => server.value?.tools.filter((tool) => tool.kind === 'node') ?? []);
+const visibleTools = computed(() => [
+	...nodeTools.value,
+	...workflowTools.value,
+	...agentTools.value,
+]);
 const existingToolNames = computed(
 	() => new Set(server.value?.tools.map((tool) => tool.toolName) ?? []),
 );
 const orderedCapabilityRows = computed<CapabilityRowKind[]>(() =>
-	orderCapabilityRows(VISIBLE_CAPABILITY_ROWS, {
+	orderCapabilityRows(CAPABILITY_ROW_ORDER, {
+		tools: nodeTools.value.length,
 		workflows: workflowTools.value.length,
 		agents: agentTools.value.length,
 	}),
@@ -148,6 +152,27 @@ const orderedCapabilityRows = computed<CapabilityRowKind[]>(() =>
 const selectedTool = computed(
 	() => visibleTools.value.find(({ id }) => id === selectedToolId.value) ?? null,
 );
+const selectedNodeTool = computed(() =>
+	selectedTool.value?.kind === 'node' ? selectedTool.value : null,
+);
+const openedNodeDetail = ref<McpServerToolDetailResponse | null>(null);
+watch(selectedToolDetail, (detail) => {
+	if (detail && detail.id === selectedNodeTool.value?.id) openedNodeDetail.value = detail;
+});
+watch(selectedNodeTool, (tool) => {
+	if (tool?.id !== openedNodeDetail.value?.id) openedNodeDetail.value = null;
+});
+const nodeEditOpen = computed({
+	get: () => openedNodeDetail.value !== null,
+	set: (isOpen) => {
+		if (!isOpen) selectedToolId.value = null;
+	},
+});
+function otherNodeNames(toolId?: string) {
+	return nodeTools.value.flatMap((tool) =>
+		tool.id !== toolId && tool.nodeName ? [tool.nodeName] : [],
+	);
+}
 /**
  * `?tool=<name>`, `?skill=<name>`, or `?expand=<name>` opens that item in its modal, for a deep
  * link. The first non-empty parameter wins. `?expand` keeps old links working.
@@ -177,9 +202,13 @@ async function loadToolDetail(toolId: string) {
 		if (current && current.brokenReason !== detail.brokenReason) {
 			replaceTool({ ...current, brokenReason: detail.brokenReason });
 		}
-	} catch {
+	} catch (error) {
 		if (!isLatest()) return;
 		selectedToolDetailError.value = true;
+		if (selectedNodeTool.value?.id === toolId && openedNodeDetail.value?.id !== toolId) {
+			toast.showError(error, i18n.baseText('mcpServers.tools.loadError'));
+			selectedToolId.value = null;
+		}
 	} finally {
 		if (isLatest()) selectedToolDetailLoading.value = false;
 	}
@@ -604,7 +633,32 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 			>
 				<div :class="$style.rows" data-test-id="mcp-server-capabilities-rows">
 					<template v-for="row in orderedCapabilityRows" :key="row">
-						<template v-if="row === 'workflows'">
+						<template v-if="row === 'tools'">
+							<McpServerChipRow
+								v-if="nodeTools.length > 0 || canUpdate"
+								:label="i18n.baseText('mcpServers.tools.section.tools')"
+								:item-count="nodeTools.length"
+								:add-label="i18n.baseText('mcpServers.tools.addTool')"
+								add-button-test-id="mcp-server-add-tool"
+								add-button-attr="mcp-server-add-tool"
+								:hide-add="!canUpdate"
+								data-test-id="mcp-server-row-tools"
+								@add="nodePickerOpen = true"
+							>
+								<McpServerToolChip
+									v-for="tool in nodeTools"
+									:key="tool.id"
+									:tool="tool"
+									:highlighted="highlightedIds.has(tool.id)"
+									:warning-reasons="toolWarningReasons(tool)"
+									@click="selectedToolId = tool.id"
+								/>
+							</McpServerChipRow>
+							<N8nText v-else size="small" color="text-light" data-test-id="mcp-server-empty-tools">
+								{{ i18n.baseText('mcpServers.tools.empty.tools') }}
+							</N8nText>
+						</template>
+						<template v-else-if="row === 'workflows'">
 							<McpServerChipRow
 								v-if="workflowTools.length > 0 || canUpdate"
 								:label="i18n.baseText('mcpServers.tools.section.workflows')"
@@ -669,7 +723,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 			</McpServerPanel>
 
 			<McpServerToolDialog
-				:tool="selectedTool"
+				:tool="selectedNodeTool ? null : selectedTool"
 				:detail="selectedToolDetail"
 				:detail-loading="selectedToolDetailLoading"
 				:detail-error="selectedToolDetailError"
@@ -691,6 +745,30 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 				@generate="selectedTool && onGenerate(selectedTool, $event)"
 				@generate-input="selectedTool && onGenerateInput(selectedTool, $event)"
 				@retry-detail="selectedTool && loadToolDetail(selectedTool.id)"
+			/>
+
+			<McpNodeToolModal
+				v-model:open="nodePickerOpen"
+				:project-id="projectId"
+				:server-id="serverId"
+				:tool="null"
+				:node="null"
+				:existing-node-names="otherNodeNames()"
+				:can-update="canUpdate"
+				@saved="onToolAdded"
+			/>
+
+			<McpNodeToolModal
+				v-model:open="nodeEditOpen"
+				:project-id="projectId"
+				:server-id="serverId"
+				:tool="selectedNodeTool"
+				:node="openedNodeDetail?.node ?? null"
+				:existing-node-names="otherNodeNames(selectedNodeTool?.id)"
+				:can-update="canUpdate"
+				:removing="selectedNodeTool ? removingToolId === selectedNodeTool.id : false"
+				@saved="replaceTool"
+				@remove="selectedNodeTool && onRemove(selectedNodeTool)"
 			/>
 
 			<McpWorkflowAddModal

@@ -76,7 +76,9 @@ import GatewayCreditsPromotion from '@/features/credentials/gatewayCreditsPromot
 import { useQuickConnect } from '@/features/credentials/quickConnect/composables/useQuickConnect';
 
 import { N8nBlockUi, N8nCallout, N8nIcon, N8nNotice, N8nText } from '@n8n/design-system';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
+import { useUIStore } from '@/app/stores/ui.store';
+import { useWorkflowSaving } from '@/app/composables/useWorkflowSaving';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
@@ -258,7 +260,10 @@ const showVersionPicker = computed(
 		versionChoices.value.listed.length > 1,
 );
 
-const isVersionPickerDisabled = computed(() => isReadOnly.value || isRestricted.value);
+const isSavingVersion = ref(false);
+const isVersionPickerDisabled = computed(
+	() => isReadOnly.value || isRestricted.value || isSavingVersion.value,
+);
 
 const versionChange = computed(() =>
 	node.value ? ndvStore.value.nodeVersionChanges[node.value.id] : undefined,
@@ -673,13 +678,17 @@ const setNodeValues = () => {
 	nodeValuesInitialized.value = true;
 };
 
-const applyNodeVersion = (targetVersion: number) => {
+const uiStore = useUIStore();
+const workflowSaving = useWorkflowSaving({ router: useRouter() });
+
+/** Returns whether the node changed version. */
+const setNodeVersion = (targetVersion: number): boolean => {
 	const currentNode = node.value;
 	const currentType = nodeType.value;
-	if (!currentNode || !currentType || isVersionPickerDisabled.value) return;
+	if (!currentNode || !currentType) return false;
 
 	const targetType = nodeTypesStore.getNodeType(currentNode.type, targetVersion);
-	if (!targetType) return;
+	if (!targetType) return false;
 
 	// The store keeps default values, but the helper reads each value as set by the user.
 	const savedParameters = NodeHelpers.getNodeParameters(
@@ -730,6 +739,24 @@ const applyNodeVersion = (targetVersion: number) => {
 	nodeHelpers.updateNodeCredentialIssuesByName(currentNode.name);
 	nodeHelpers.updateNodeInputIssuesByName(currentNode.name);
 	openPanel.value = 'params';
+	return true;
+};
+
+const applyNodeVersion = async (targetVersion: number) => {
+	const nodeId = node.value?.id;
+	if (!nodeId || isVersionPickerDisabled.value) return;
+
+	isSavingVersion.value = true;
+	try {
+		// Save pending edits first, so the version history holds the state from before the change.
+		if (uiStore.stateIsDirty && !(await workflowSaving.saveCurrentWorkflow())) return;
+		// The user may have opened another node while the save ran.
+		if (node.value?.id !== nodeId || !setNodeVersion(targetVersion)) return;
+		// Save again, so the version change is its own history entry.
+		await workflowSaving.saveCurrentWorkflow();
+	} finally {
+		isSavingVersion.value = false;
+	}
 };
 
 const onStopExecution = () => {
