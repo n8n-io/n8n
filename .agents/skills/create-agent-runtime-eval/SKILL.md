@@ -7,7 +7,10 @@ description: >-
   Covers sourcing an Agent snapshot, scrubbing it into seed.agents, writing
   scenarios and expectations that grade the Agent, memory cases, and publishing
   to the "Agents — runtime" suite. Use when the question is "does the Agent
-  itself behave right", not "did the builder build the right Agent".
+  itself behave right", not "did the builder build the right Agent". Use it
+  for requests to run, test, or grade a standalone Agent, or an "agent eval"
+  sourced from an Agent snapshot. If a request does not say whether it
+  grades building or running the Agent, ask before you start.
 ---
 
 # Create an agent runtime eval
@@ -23,6 +26,11 @@ Use another skill when the question is different:
 | Does the Agent behave right when a user talks to it? | this skill |
 | Does the builder build or change the right Agent? | [create-agent-builder-eval](../create-agent-builder-eval/SKILL.md) |
 | Does the assistant build a working workflow? | [create-instance-ai-eval](../create-instance-ai-eval/SKILL.md) |
+
+If the request does not say whether it grades building the Agent or running
+it (for example, "add an agent eval" or "write an eval for this Agent"), ask
+the user before you do anything else.
+Do not guess from the skill name.
 
 This skill adds the runtime parts. The general rules still apply: links, not
 bare ids; a red is a finding; reproduce first. See
@@ -61,8 +69,10 @@ The schema wins if this skill and the code disagree. Then fix this skill.
    [create-agent-builder-eval](../create-agent-builder-eval/SKILL.md#required-langtracer-preflight).
 2. Ask for the autonomy level, as in
    [create-instance-ai-eval](../create-instance-ai-eval/SKILL.md#set-the-autonomy-level-first).
-3. The target suite is **"Agents — runtime"**. State it in one line. Do not
-   file runtime cases in `agents` (suite 10). That suite grades the builder.
+3. The target suite is [Agents — runtime](https://lang-tracer.n8n-maintenance.workers.dev/suites/135). The Agents team owns
+   it. State it in one line, with the link. Do not file runtime cases in
+   [Instance AI capabilities — agents](https://lang-tracer.n8n-maintenance.workers.dev/suites/10).
+   That suite grades the builder.
 4. Start a timer. Record the time per case and each step you fixed by hand.
    See [Measure the skill](#measure-the-skill).
 
@@ -313,6 +323,6 @@ this skill, in the same branch.
 - `containsUserData` was cleared after the leak check passed.
 - It ran locally, then remotely on a pinned image. Each red is fixed or kept
   as a finding.
-- It is in the "Agents — runtime" suite, and the report links to it.
+- It is in the [Agents — runtime](https://lang-tracer.n8n-maintenance.workers.dev/suites/135) suite, and the report links to it.
 - No scratch file is left in the worktree.
 - The time, manual fixes, and review result are recorded.

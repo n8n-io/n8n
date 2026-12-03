@@ -184,7 +184,9 @@ the MCP server's Agent-building guidance can pick them up.
 Publish only after calibration. Clearing `containsUserData` and the seed `rows`
 came before it (see [SKILL.md](SKILL.md#clear-containsuserdata)), so publishing only files the finished case.
 
-1. Get the id of "Agents — runtime" from `list_suites`.
+1. Use [Agents — runtime](https://lang-tracer.n8n-maintenance.workers.dev/suites/135) (id 135). If `list_suites` shows a
+   different id, use that id. Then update every `suites/135` link in the
+   `create-*-eval` skills.
 2. File the case: `move_cases_to_suite` from the drafts suite, or
    `add_cases_to_suite` if it is in no suite.
 3. Check the source link (`sourceThreadId`, `sourceRunId`) set in
