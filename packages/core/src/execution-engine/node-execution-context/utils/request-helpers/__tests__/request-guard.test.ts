@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import { OutboundHttp } from '@n8n/backend-network';
 import type { HttpRequestClient } from '@n8n/backend-network';
 import { Container } from '@n8n/di';
@@ -118,6 +119,41 @@ describe('request guard of a node execution', () => {
 				},
 			);
 			expect(requestLegacy).not.toHaveBeenCalled();
+		});
+
+		it('keeps a request off the network when the guard answers with an empty body', async () => {
+			const guard = vi.fn(async () => ({ statusCode: 202, headers: {}, body: undefined }));
+
+			const response = await proxyRequestToAxios(undefined, additionalDataWith(guard), node, {
+				uri: 'https://api.example.test/send',
+				method: 'POST',
+				json: true,
+			});
+
+			expect(response).toBeUndefined();
+			expect(requestLegacy).not.toHaveBeenCalled();
+		});
+
+		it('answers a legacy request that asks for a stream with a stream', async () => {
+			const guard = vi.fn(async () => ({
+				statusCode: 200,
+				headers: { 'content-type': 'application/json' },
+				body: Buffer.from('{"has_more":false}'),
+			}));
+
+			const response = (await proxyRequestToAxios(undefined, additionalDataWith(guard), node, {
+				uri: 'https://api.example.test/list',
+				encoding: null,
+				useStream: true,
+				resolveWithFullResponse: true,
+			})) as { body: unknown };
+
+			expect(guard).toHaveBeenCalledWith(
+				expect.objectContaining({ encoding: 'stream' }),
+				node,
+				expect.objectContaining({ library: 'legacy' }),
+			);
+			expect(response.body).toBeInstanceOf(Readable);
 		});
 
 		it('tells the guard that a legacy request wants a binary answer', async () => {
