@@ -1,0 +1,26 @@
+packages/nodes-base/nodes/N8n/test/GenericFunctions.test.ts
+  s_6e024cf13b3d92::t_9a6ba453234c5e 54
+  s_6e024cf13b3d92::t_907e71af94bc1d 39
+  s_6e024cf13b3d92::t_116cf161ca3755 42-43
+  s_6e024cf13b3d92::t_b1290d0dda3083 23,25-38,41,44
+  s_6e024cf13b3d92::t_27efedb984e807 24,40,45-53,55-58
+packages/nodes-base/nodes/N8n/shared/GenericFunctions.ts
+  s_6e024cf13b3d92::t_75fc6e92451163 18-23
+  s_6e024cf13b3d92::t_de5d6848d74b48 47-52,62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "83be73e27e30e262685151e91658532b738186f0",
+  "prompts": {},
+  "sessions": {
+    "s_6e024cf13b3d92": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6794a6e7-a9ac-4959-b386-4097c60a65e4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Dmitrii Kulikov <dmitrii.kulikov@n8n.io>"
+    }
+  }
+}
