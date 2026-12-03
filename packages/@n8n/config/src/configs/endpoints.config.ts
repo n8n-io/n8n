@@ -168,6 +168,15 @@ export class PrometheusMetricsConfig {
 	 */
 	@Env('N8N_METRICS_INCLUDE_EXECUTION_LIMITS_METRICS')
 	includeExecutionLimitsMetrics: boolean = false;
+
+	/**
+	 * Whether to include metrics for the `durable-leases` module: leases this instance
+	 * holds, leases ready, live sessions for each lease kind, leases claimed, and
+	 * sessions lost.
+	 * Only main instances report them, and only when you enable the module.
+	 */
+	@Env('N8N_METRICS_INCLUDE_LEASE_METRICS')
+	includeLeaseMetrics: boolean = false;
 }
 
 @Config
