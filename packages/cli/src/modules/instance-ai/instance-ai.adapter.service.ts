@@ -157,6 +157,7 @@ import {
 	type DataTableRows,
 	type WorkflowExecuteMode,
 	type ExecutionError,
+	type ExecutionStatus,
 	type IRunData,
 	type ITaskData,
 	NodeConnectionTypes,
@@ -2814,6 +2815,7 @@ export class InstanceAiAdapterService {
 							executionId,
 							status: 'error',
 							error: waitOutcome.message,
+							cancelled: true,
 						} satisfies ExecutionResult;
 						await pruneVerificationPins();
 						trackBuilderExecutedWorkflow(result.status, result.error);
@@ -3174,6 +3176,7 @@ export class InstanceAiAdapterService {
 							executionId,
 							status: 'error',
 							error: waitOutcome.message,
+							cancelled: true,
 						});
 					}
 
@@ -5551,6 +5554,17 @@ function foldToolExecutorRun(
 	return folded;
 }
 
+const RESULT_STATUS: Record<ExecutionStatus, ExecutionResult['status']> = {
+	new: 'running',
+	running: 'running',
+	waiting: 'waiting',
+	success: 'success',
+	error: 'error',
+	crashed: 'error',
+	canceled: 'error',
+	unknown: 'unknown',
+};
+
 /**
  * The execution result the agent sees, plus the error string telemetry may use.
  * They differ when `N8N_AI_ALLOW_SENDING_PARAMETER_VALUES` is on: that setting
@@ -5574,14 +5588,7 @@ export async function extractExecutionOutcome(
 ): Promise<{ result: ExecutionResult; telemetryError?: string }> {
 	const executionId = execution.id;
 	const redaction = getExecutionRedaction(execution);
-	const status =
-		execution.status === 'error' || execution.status === 'crashed'
-			? 'error'
-			: execution.status === 'running' || execution.status === 'new'
-				? 'running'
-				: execution.status === 'waiting'
-					? 'waiting'
-					: 'success';
+	const status = RESULT_STATUS[execution.status];
 
 	// When N8N_AI_ALLOW_SENDING_PARAMETER_VALUES is disabled, only return
 	// status + error — no full node output data flows to the LLM provider
@@ -5640,11 +5647,14 @@ export async function extractExecutionOutcome(
 	// Extract error if present
 	const error = execution.data?.resultData?.error;
 	const redactedError = execution.data?.resultData?.redactedError;
+	// A cancel does not always record an error.
+	const cancelled = execution.status === 'canceled';
+	const cancelMessage = cancelled ? 'Execution was cancelled' : undefined;
 	const errorMessage = error
 		? formatExecutionError(error, includeOutputData)
 		: redactedError
 			? formatRedactedError(redactedError)
-			: undefined;
+			: cancelMessage;
 	const nodeErrors = extractNodeErrors(runData, includeOutputData, execution.workflowData?.nodes);
 
 	return {
@@ -5665,6 +5675,7 @@ export async function extractExecutionOutcome(
 			workflowVersionId: execution.workflowVersionId,
 			...(redaction ? { redaction } : {}),
 			error: errorMessage,
+			...(cancelled ? { cancelled } : {}),
 			startedAt: execution.startedAt?.toISOString(),
 			finishedAt: execution.stoppedAt?.toISOString(),
 		},
@@ -5672,7 +5683,7 @@ export async function extractExecutionOutcome(
 			? formatExecutionError(error, false)
 			: redactedError
 				? formatRedactedError(redactedError)
-				: undefined,
+				: cancelMessage,
 	};
 }
 

@@ -234,6 +234,8 @@ export interface ExecutionResult {
 	 */
 	redaction?: ExecutionRedaction;
 	error?: string;
+	/** Set when the run was cancelled. The error text does not always say so. */
+	cancelled?: boolean;
 	startedAt?: string;
 	finishedAt?: string;
 }

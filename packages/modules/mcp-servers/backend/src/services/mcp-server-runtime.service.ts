@@ -18,12 +18,12 @@ import type { McpServerTool } from '../database/entities/mcp-server-tool.entity'
 import type { McpServer } from '../database/entities/mcp-server.entity';
 import { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
+import { AgentToolPort, type AgentToolRefusal } from '../ports/agent-tool.port';
 import { OAuthClientNamePort } from '../ports/oauth-client-name.port';
 import {
 	WorkflowToolPort,
 	type WorkflowToolInputSchema,
 	type WorkflowToolRefusal,
-	type WorkflowToolRunResult,
 } from '../ports/workflow-tool.port';
 import {
 	applyFixedInputs,
@@ -60,6 +60,7 @@ export const SERVER_BUSY_MESSAGE = 'The server is busy. Try again in a moment.';
 const STOP_AND_ERROR_NODE_TYPE = 'n8n-nodes-base.stopAndError';
 const GENERIC_FAILURE_MESSAGE =
 	'The workflow of this tool failed. A builder of the server can see the details in its executions.';
+const UNEXPECTED_FAILURE_MESSAGE = 'The tool call failed. Check the server logs for details.';
 
 const REFUSAL_MESSAGES: Record<WorkflowToolRefusal, string> = {
 	not_found: 'The workflow of this tool no longer exists. Ask a builder of the server to fix it.',
@@ -73,6 +74,34 @@ const REFUSAL_MESSAGES: Record<WorkflowToolRefusal, string> = {
 	not_callable:
 		'The workflow of this tool does not allow calls from other workflows of its project. Change its settings to use this tool.',
 };
+
+const AGENT_MAX_RUN_MS = 5 * 60_000;
+
+const AGENT_INPUT: ToolInputSchema = {
+	type: 'object',
+	properties: {
+		message: { type: 'string', description: 'The message to the agent.' },
+		sessionId: {
+			type: 'string',
+			description:
+				'The sessionId from an earlier result of this tool. Send it to continue that conversation without having to repeat previous messages. Omit it to start a new conversation.',
+		},
+	},
+	required: ['message'],
+};
+
+const AGENT_REFUSAL_MESSAGES: Record<AgentToolRefusal, string> = {
+	not_found: 'The agent of this tool no longer exists. Ask a builder of the server to fix it.',
+	moved: 'The agent of this tool moved to another project. Ask a builder of the server to fix it.',
+	not_published: 'The agent of this tool is not published. Publish it to use this tool.',
+	agents_disabled: 'Agents are turned off on this n8n instance, so this tool cannot run.',
+};
+
+const AGENT_FAILURE_MESSAGE =
+	'The agent of this tool failed. A builder of the server can see the details in the sessions of the agent.';
+const AGENT_NEW_SESSION_NOTE =
+	'The sessionId you sent was not found, so this call started a new conversation. To continue this conversation, send the sessionId from this result.';
+const AGENT_MISSING_MESSAGE = 'Send a "message" with the text for the agent.';
 
 const RUN_STATUS_MESSAGES = {
 	running: 'The workflow is still running. Its result is not available to this call.',
@@ -128,6 +157,10 @@ function invalidFixedInputsMessage(names: string[]): string {
 		: `The fixed values for inputs ${list} no longer match the workflow trigger. Ask a builder of the server to update the tool.`;
 }
 
+function agentRunningMessage(sessionId: string): string {
+	return `The agent is still working. Its answer is not available to this call. To continue this conversation after the agent finishes, send the sessionId "${sessionId}".`;
+}
+
 function errorResult(text: string): CallToolResult {
 	return { isError: true, content: [{ type: 'text', text }] };
 }
@@ -144,6 +177,7 @@ export class McpServerRuntimeService {
 		private readonly clients: OAuthClientNamePort,
 		private readonly runCap: McpServerRunCap,
 		private readonly events: EventService,
+		private readonly agents: AgentToolPort,
 		private readonly logger: Logger,
 	) {}
 
@@ -192,6 +226,7 @@ export class McpServerRuntimeService {
 		mcp.setRequestHandler('tools/call', async (request) => {
 			const tool = await this.tools.findByName(server.id, request.params.name);
 			if (!tool) {
+				// Protocol-level InvalidParams errors have no tool or toolKind; skip logging so arbitrary client names do not pollute the log or filter list.
 				throw new ProtocolError(
 					ProtocolErrorCode.InvalidParams,
 					`Unknown tool: ${request.params.name}`,
@@ -221,8 +256,24 @@ export class McpServerRuntimeService {
 	}
 
 	private async inputSchema(server: McpServer, tool: McpServerTool): Promise<ToolInputSchema> {
-		if (tool.kind !== 'workflow' || !tool.targetId) return toToolInputSchema(ANY_INPUT);
-		const described = await this.workflows.describe(server.projectId, tool.targetId);
+		switch (tool.kind) {
+			case 'workflow':
+				return tool.targetId
+					? await this.workflowInputSchema(server, tool, tool.targetId)
+					: toToolInputSchema(ANY_INPUT);
+			case 'agent':
+				return AGENT_INPUT;
+			default:
+				return toToolInputSchema(ANY_INPUT);
+		}
+	}
+
+	private async workflowInputSchema(
+		server: McpServer,
+		tool: McpServerTool,
+		workflowId: string,
+	): Promise<ToolInputSchema> {
+		const described = await this.workflows.describe(server.projectId, workflowId);
 		if (!described.callable) return toToolInputSchema(ANY_INPUT);
 		return toToolInputSchema(
 			applyInputSettings(described.inputSchema, readInputSettings(tool.toolData)),
@@ -238,14 +289,14 @@ export class McpServerRuntimeService {
 		const startedAt = new Date();
 		let outcome: CallOutcome | { invalidInput: string };
 		try {
-			outcome = await this.runTool(server, tool, request.params.arguments ?? {});
+			outcome = await this.runTool(server, tool, request.params.arguments ?? {}, caller);
 		} catch (error) {
 			await this.recordAndTrackCall(server, tool, caller, {
 				status: 'error',
 				startedAt,
 				durationMs: Math.max(0, Date.now() - startedAt.getTime()),
 				executionId: null,
-				errorMessage: GENERIC_FAILURE_MESSAGE,
+				errorMessage: UNEXPECTED_FAILURE_MESSAGE,
 			});
 			throw error;
 		}
@@ -273,16 +324,96 @@ export class McpServerRuntimeService {
 		server: McpServer,
 		tool: McpServerTool,
 		input: unknown,
+		caller: McpServerCaller,
 	): Promise<CallOutcome | { invalidInput: string }> {
-		if (tool.kind !== 'workflow' || !tool.targetId) {
+		if (!tool.targetId) {
 			return {
 				status: 'error',
 				result: errorResult(REFUSAL_MESSAGES.not_found),
 				errorMessage: REFUSAL_MESSAGES.not_found,
 			};
 		}
+		switch (tool.kind) {
+			case 'workflow':
+				return await this.runWorkflowTool(server, tool, tool.targetId, input);
+			case 'agent':
+				return await this.runAgentTool(server, tool.targetId, input, caller);
+			default:
+				return {
+					status: 'error',
+					result: errorResult(REFUSAL_MESSAGES.not_found),
+					errorMessage: REFUSAL_MESSAGES.not_found,
+				};
+		}
+	}
 
-		const prepared = await this.prepareInputs(server, tool, tool.targetId, input);
+	private async runAgentTool(
+		server: McpServer,
+		agentId: string,
+		input: unknown,
+		caller: McpServerCaller,
+	): Promise<CallOutcome | { invalidInput: string }> {
+		const { message, sessionId } = isRecord(input) ? input : {};
+		if (typeof message !== 'string' || message.trim() === '') {
+			return { invalidInput: AGENT_MISSING_MESSAGE };
+		}
+		const requestedSessionId =
+			typeof sessionId === 'string' && sessionId.trim() !== '' ? sessionId.trim() : undefined;
+
+		const run = await this.inRunSlot(
+			server.id,
+			async () =>
+				await this.agents.run(
+					server.projectId,
+					agentId,
+					{ message, sessionId: requestedSessionId },
+					{ serverId: server.id, userId: caller.userId },
+					{ waitMs: RUN_WAIT_MS, maxRunMs: AGENT_MAX_RUN_MS },
+				),
+		);
+		if (!run) {
+			return {
+				status: 'error',
+				result: errorResult(SERVER_BUSY_MESSAGE),
+				errorMessage: SERVER_BUSY_MESSAGE,
+			};
+		}
+
+		switch (run.status) {
+			case 'refused': {
+				const message = AGENT_REFUSAL_MESSAGES[run.reason];
+				return { status: 'error', result: errorResult(message), errorMessage: message };
+			}
+			case 'success': {
+				const answer = {
+					response: run.text,
+					sessionId: run.sessionId,
+					...(requestedSessionId &&
+						requestedSessionId !== run.sessionId && { sessionNote: AGENT_NEW_SESSION_NOTE }),
+				};
+				return {
+					status: 'success',
+					result: { content: [{ type: 'text', text: JSON.stringify(answer) }] },
+				};
+			}
+			case 'error': {
+				const message = run.message ?? AGENT_FAILURE_MESSAGE;
+				return { status: 'error', result: errorResult(message), errorMessage: message };
+			}
+			case 'running': {
+				const message = agentRunningMessage(run.sessionId);
+				return { status: 'error', result: errorResult(message), errorMessage: message };
+			}
+		}
+	}
+
+	private async runWorkflowTool(
+		server: McpServer,
+		tool: McpServerTool,
+		workflowId: string,
+		input: unknown,
+	): Promise<CallOutcome | { invalidInput: string }> {
+		const prepared = await this.prepareInputs(server, tool, workflowId, input);
 		if (!prepared.ok) {
 			return {
 				status: 'error',
@@ -291,28 +422,20 @@ export class McpServerRuntimeService {
 			};
 		}
 
-		const release = this.runCap.tryAcquire(server.id);
-		if (!release) {
+		const run = await this.inRunSlot(
+			server.id,
+			async () =>
+				await this.workflows.run(server.projectId, workflowId, prepared.input, {
+					waitMs: RUN_WAIT_MS,
+				}),
+		);
+		if (!run) {
 			return {
 				status: 'error',
 				result: errorResult(SERVER_BUSY_MESSAGE),
 				errorMessage: SERVER_BUSY_MESSAGE,
 			};
 		}
-
-		let run: WorkflowToolRunResult;
-		try {
-			run = await this.workflows.run(server.projectId, tool.targetId, prepared.input, {
-				waitMs: RUN_WAIT_MS,
-			});
-		} catch (error) {
-			release();
-			throw error;
-		}
-
-		// A started run holds its slot until the execution finishes, also after the wait.
-		if ('finished' in run) run.finished.then(release, release);
-		else release();
 
 		switch (run.status) {
 			case 'refused': {
@@ -356,6 +479,25 @@ export class McpServerRuntimeService {
 				};
 			}
 		}
+	}
+
+	private async inRunSlot<T extends object>(
+		serverId: string,
+		start: () => Promise<T>,
+	): Promise<T | null> {
+		const release = this.runCap.tryAcquire(serverId);
+		if (!release) return null;
+		let run: T;
+		try {
+			run = await start();
+		} catch (error) {
+			release();
+			throw error;
+		}
+		// A started run holds its slot until the execution finishes, also after the wait.
+		if ('finished' in run && run.finished instanceof Promise) run.finished.then(release, release);
+		else release();
+		return run;
 	}
 
 	/**

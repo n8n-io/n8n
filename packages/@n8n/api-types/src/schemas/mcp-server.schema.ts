@@ -3,6 +3,7 @@ import { isRecord } from '@n8n/utils/is-record';
 import { jsonSizeExceeds } from '@n8n/utils/json/json-size-exceeds';
 import { z } from 'zod';
 
+import { AgentPersonalisationConfigSchema } from '../agents/agent-json-config.schema';
 import { jsonValueSchema } from './json-value.schema';
 import { projectTypeSchema } from './project.schema';
 
@@ -228,6 +229,14 @@ export const mcpServerToolCandidateReasonSchema = z.enum([
 ]);
 export type McpServerToolCandidateReason = z.infer<typeof mcpServerToolCandidateReasonSchema>;
 
+export const mcpServerAgentUnavailableReasonSchema = z.enum(['not_published', 'needs_approval']);
+export type McpServerAgentUnavailableReason = z.infer<typeof mcpServerAgentUnavailableReasonSchema>;
+
+export const mcpServerAgentToolCandidateReasonSchema = z.enum([
+	...mcpServerAgentUnavailableReasonSchema.options,
+	'already_added',
+]);
+
 /**
  * Why a tool is broken. A broken tool stays in the list, and a call returns the reason.
  * `moved`: the workflow still exists, but another project owns it now.
@@ -235,6 +244,8 @@ export type McpServerToolCandidateReason = z.infer<typeof mcpServerToolCandidate
  */
 export const mcpServerToolBrokenReasonSchema = z.enum([
 	...mcpServerWorkflowUnavailableReasonSchema.options,
+	'needs_approval',
+	'agents_disabled',
 	'deleted',
 	'moved',
 	'invalid_fixed_value',
@@ -450,6 +461,15 @@ export const mcpServerToolCandidateSchema = z.object({
 	reason: mcpServerToolCandidateReasonSchema.nullable(),
 });
 export type McpServerToolCandidate = z.infer<typeof mcpServerToolCandidateSchema>;
+
+export const mcpServerAgentToolCandidateSchema = z.object({
+	agentId: z.string(),
+	name: z.string(),
+	description: z.string().nullable(),
+	personalisation: AgentPersonalisationConfigSchema.nullable(),
+	reason: mcpServerAgentToolCandidateReasonSchema.nullable(),
+});
+export type McpServerAgentToolCandidate = z.infer<typeof mcpServerAgentToolCandidateSchema>;
 
 /** A person in the Connections tab. A service account never connects, so every row is a person. */
 export const mcpServerPersonSchema = z.object({
