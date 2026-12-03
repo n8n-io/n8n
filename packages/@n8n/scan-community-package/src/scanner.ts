@@ -694,6 +694,7 @@ export const analyzePackageByName = async (
 	packageName: string,
 	version: string | null,
 ): Promise<PackageScan> => {
+	let sourceInfo: SourceRepo | null = null;
 	try {
 		const { data: packageMetadata } = await axios.get<PackageMetadata>(
 			`${registry}/${packageName}`,
@@ -729,7 +730,6 @@ export const analyzePackageByName = async (
 		// spot.
 		stdout.write(`Fetching source for "${label}"...`);
 		let sourceDir: string | null = null;
-		let sourceInfo: SourceRepo | null = null;
 		let sourceError: unknown = null;
 		try {
 			sourceInfo = await fetchSourceInfo(packageName, exactVersion);
@@ -810,6 +810,7 @@ export const analyzePackageByName = async (
 			passed: false,
 			message: `Analysis failed: ${errorMessage(error)}`,
 			incomplete: true,
+			...(sourceInfo ? { source: sourceInfo } : {}),
 		};
 	}
 };
