@@ -71,7 +71,7 @@ export class McpServersService {
 			createdById: actor.userId,
 		});
 		// A slug is free again after its project is deleted. Grants for the old server must not
-		// reach the new one. Old access tokens end within their short lifetime.
+		// reach the new one.
 		await this.refreshTokens.deleteForResource(this.resources.serverUrl(server));
 		this.events.emit('mcp-server-created', { ...actor, serverId: server.id, projectId });
 		return await this.withProject(server);
@@ -148,8 +148,8 @@ export class McpServersService {
 			const blocked = new Set(blocks.map((block) => block.userId));
 			const activeCount = connections.filter((c) => !blocked.has(c.userId)).length;
 			await this.connections.deleteForServer(serverId, ctx);
-			// Revoke refresh tokens for the old and new URLs inside the transaction so a failure
-			// rolls back the URL change and lets the caller retry cleanly.
+			// Revoke refresh and access tokens for the old and new URLs inside the transaction so a
+			// failure rolls back the URL change and taking back an old URL never revives old tokens.
 			await this.refreshTokens.deleteForResource(this.resources.serverUrl({ slug: oldSlug }), ctx);
 			await this.refreshTokens.deleteForResource(this.resources.serverUrl(updated), ctx);
 			return {

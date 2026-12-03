@@ -225,7 +225,7 @@ describe('OAuthTokenService', () => {
 			expect(grantTransactionRunner.run).toHaveBeenCalled();
 
 			expect(accessTokenRepository.insertToken).toHaveBeenCalledWith(
-				{ token: accessToken, clientId, userId },
+				{ token: accessToken, clientId, userId, resource: TEST_RESOURCE_URL },
 				expect.anything(),
 			);
 
@@ -290,6 +290,15 @@ describe('OAuthTokenService', () => {
 			expect(refreshTokenRepository.findByToken).toHaveBeenCalled();
 			expect(refreshTokenRepository.deleteValidByToken).toHaveBeenCalled();
 			expect(accessTokenRepository.insertToken).toHaveBeenCalledTimes(1);
+			expect(accessTokenRepository.insertToken).toHaveBeenCalledWith(
+				{
+					token: result.access_token,
+					clientId,
+					userId: 'user-456',
+					resource: TEST_RESOURCE_URL,
+				},
+				expect.anything(),
+			);
 			expect(refreshTokenRepository.insertToken).toHaveBeenCalledTimes(1);
 		});
 
@@ -811,6 +820,33 @@ describe('OAuthTokenService', () => {
 				ctx,
 			);
 			expect(refreshTokenRepository.deleteByUserAndResource.mock.calls[0]?.[2]).toBe(ctx);
+		});
+	});
+
+	describe('revokeAccessTokensForResource', () => {
+		const resource = 'https://n8n.example.com/mcp-servers/acme';
+
+		it('deletes the access tokens of all users for the resource and logs the count', async () => {
+			accessTokenRepository.deleteByResource.mockResolvedValue(2);
+
+			await expect(service.revokeAccessTokensForResource(resource)).resolves.toBe(2);
+
+			expect(accessTokenRepository.deleteByResource).toHaveBeenCalledWith(resource, {});
+			expect(logger.info).toHaveBeenCalledWith('Access tokens revoked for resource', {
+				resource,
+				count: 2,
+			});
+		});
+
+		it('forwards the operation context when provided', async () => {
+			const ctx: OperationContext = {};
+			accessTokenRepository.deleteByResource.mockResolvedValue(1);
+
+			await expect(service.revokeAccessTokensForResource(resource, ctx)).resolves.toBe(1);
+
+			expect(accessTokenRepository.deleteByResource).toHaveBeenCalledTimes(1);
+			expect(accessTokenRepository.deleteByResource).toHaveBeenCalledWith(resource, ctx);
+			expect(accessTokenRepository.deleteByResource.mock.calls[0]?.[1]).toBe(ctx);
 		});
 	});
 
