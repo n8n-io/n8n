@@ -1,4 +1,4 @@
-import type { PromotionDirection } from '@n8n/api-types';
+import { promotionDirectionSchema, type PromotionDirection } from '@n8n/api-types';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { capabilities, capabilityRegistry, defineFrontendModule } from '@n8n/frontend-module-sdk';
 import { useI18n } from '@n8n/i18n';
@@ -11,6 +11,9 @@ import {
 	PROMOTION_PREVIEW_VIEWS,
 	PROMOTIONS_ENVIRONMENT_ADD_VIEW,
 	PROMOTIONS_ENVIRONMENT_EDIT_VIEW,
+	PROMOTIONS_PROJECT_ENVIRONMENT_ADD_VIEW,
+	PROMOTIONS_PROJECT_ENVIRONMENT_EDIT_VIEW,
+	PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW,
 	PROMOTIONS_SETTINGS_SCOPES,
 	PROMOTIONS_SETTINGS_VIEW,
 } from './promotions.constants';
@@ -18,12 +21,19 @@ import {
 const SettingsView = async () => await import('./views/PromotionsSettingsView.vue');
 const EnvironmentView = async () => await import('./views/PromotionEnvironmentView.vue');
 const PreviewView = async () => await import('./views/PromotionPreviewView.vue');
+const ProjectEnvironmentsView = async () =>
+	await import('./views/PromotionProjectEnvironmentsView.vue');
 
 const isPromotionsEnabled = () =>
 	capabilityRegistry.use(capabilities.environmentsSettings).isPromotionsEnabled();
 
 // Module routes skip custom middleware, so the gate runs here.
 const requirePromotionsEnabled = () => isPromotionsEnabled() || { name: VIEWS.SOURCE_CONTROL };
+
+const requireProjectEnvironments = async () => {
+	const { projectEnvironmentsEnabled } = await import('./promotionProjectEnvironments');
+	return (await projectEnvironmentsEnabled()) || { name: PROMOTIONS_SETTINGS_VIEW };
+};
 
 // The scopes of the role in the project, which also hold the scopes of the instance role. The open
 // project loads its scopes again, as for the badges. The project list loads once per session.
@@ -135,6 +145,32 @@ export const PromotionsModule = defineFrontendModule({
 					name: PROMOTIONS_ENVIRONMENT_EDIT_VIEW,
 					component: EnvironmentView,
 					props: true,
+				},
+				{
+					path: 'project-environments',
+					name: PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW,
+					component: ProjectEnvironmentsView,
+					beforeEnter: requireProjectEnvironments,
+				},
+				{
+					path: 'project-environments/add/:direction(apply|promote)',
+					name: PROMOTIONS_PROJECT_ENVIRONMENT_ADD_VIEW,
+					component: EnvironmentView,
+					props: ({ params }: RouteLocationNormalized) => ({
+						direction: promotionDirectionSchema.safeParse(params.direction).data,
+						scope: 'projects',
+					}),
+					beforeEnter: requireProjectEnvironments,
+				},
+				{
+					path: 'project-environments/edit/:environmentId',
+					name: PROMOTIONS_PROJECT_ENVIRONMENT_EDIT_VIEW,
+					component: EnvironmentView,
+					props: ({ params }: RouteLocationNormalized) => ({
+						environmentId: String(params.environmentId),
+						scope: 'projects',
+					}),
+					beforeEnter: requireProjectEnvironments,
 				},
 			],
 		},
