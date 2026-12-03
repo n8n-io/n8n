@@ -44,6 +44,8 @@ it('shows the author description, file tree, and reviewed file with just the mai
 		'href',
 		`${reviewedFolder}/SKILL.md`,
 	);
+	expect(view.getByRole('heading', { name: 'Skill files' })).toBeVisible();
+	expect(view.getByRole('tree', { name: 'Skill files' })).toBeVisible();
 	expect(view.getByRole('treeitem', { name: 'guide.md' })).toBeVisible();
 	expect(view.queryByRole('treeitem', { name: /other-skill|example\.md/ })).not.toBeInTheDocument();
 	expect(restApi.makeRestApiRequest).toHaveBeenCalledExactlyOnceWith(

@@ -202,7 +202,7 @@ const requirements = computed<BaseTextKey[]>(() => {
 		<section :class="$style.contents">
 			<div :class="$style.filesHeader">
 				<N8nHeading tag="h2" size="medium" bold>{{
-					i18n.baseText('settings.context.skills.connect.review.files')
+					i18n.baseText('agents.builder.skills.filesNav.label')
 				}}</N8nHeading>
 				<N8nText size="small" color="text-light">
 					<N8nExternalLink :href="fileUrl" inline size="small">{{
@@ -216,7 +216,7 @@ const requirements = computed<BaseTextKey[]>(() => {
 					:items="tree"
 					:model-value="[selectedPath]"
 					:default-expanded="['references']"
-					:aria-label="i18n.baseText('settings.context.skills.connect.review.files')"
+					:aria-label="i18n.baseText('agents.builder.skills.filesNav.label')"
 					@update:model-value="selectFile"
 				/>
 				<div :class="$style.reader">
