@@ -374,6 +374,11 @@ ruleTester.run('valid-codex-file: codexVersion', ValidCodexFileRule, {
 			filename: 'package.json',
 			code: '{ "codexVersion": "2.0" }',
 		},
+		{
+			name: 'a duplicate key, of which n8n reads the last',
+			filename: 'Example.node.json',
+			code: '{ "codexVersion": "2.0", "codexVersion": "1.0" }',
+		},
 	],
 	invalid: [
 		{
@@ -396,6 +401,13 @@ ruleTester.run('valid-codex-file: codexVersion', ValidCodexFileRule, {
 			code: '{ "codexVersion": "latest" }',
 			output: '{ "codexVersion": "1.0" }',
 			errors: [{ messageId: 'wrongCodexVersion', data: { actual: 'latest', expected: '1.0' } }],
+		},
+		{
+			name: 'a wrong value in the last of duplicate keys',
+			filename: 'Example.node.json',
+			code: '{ "codexVersion": "1.0", "codexVersion": "2.0" }',
+			output: '{ "codexVersion": "1.0", "codexVersion": "1.0" }',
+			errors: [{ messageId: 'wrongCodexVersion', data: { actual: '2.0', expected: '1.0' } }],
 		},
 	],
 });

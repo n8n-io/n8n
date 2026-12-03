@@ -6,14 +6,14 @@ import {
 	createRule,
 	findCodexOwner,
 	findJsonProperty,
-	findNodeName,
-	findNodeVersion,
 	findPackageJson,
 	getPropertyKeyName,
 	getStringLiteralValue,
 	getTopLevelObjectInJson,
 	readJsonObject,
+	readNodeIdentity,
 } from '../utils/index.js';
+import type { CodexOwner, NodeIdentity } from '../utils/index.js';
 
 const CODEX_VERSION = '1.0';
 
@@ -69,12 +69,27 @@ export const ValidCodexFileRule = createRule({
 					return;
 				}
 
-				const { filename, sourceCode } = context;
+				const { sourceCode } = context;
+				const packageJsonPath = findPackageJson(context.filename);
+				const owner: CodexOwner = packageJsonPath
+					? findCodexOwner(packageJsonPath, context.filename)
+					: { status: 'unregistered' };
+				const codexNode: NodeIdentity =
+					owner.status === 'found'
+						? readNodeIdentity(owner.nodeFile)
+						: { name: null, version: null };
+				const packageName = packageJsonPath ? readPackageName(packageJsonPath) : null;
+
 				for (const problem of [
 					...checkAllowedFields(root),
 					...checkCodexVersion(root, sourceCode),
-					...checkNodeName(root, filename, sourceCode),
-					...checkNodeVersion(root, filename, sourceCode),
+					// n8n only reads the codex of a node registered in "n8n.nodes"
+					...(owner.status === 'unregistered' || !packageName
+						? []
+						: checkNodeName(root, packageName, codexNode.name, sourceCode)),
+					...(codexNode.version === null
+						? []
+						: checkNodeVersion(root, codexNode.version, sourceCode)),
 				]) {
 					context.report(problem);
 				}
@@ -130,24 +145,9 @@ function checkCodexVersion(
 
 function checkNodeVersion(
 	root: TSESTree.ObjectExpression,
-	filename: string,
+	nodeVersion: number,
 	sourceCode: TSESLint.SourceCode,
 ): Array<TSESLint.ReportDescriptor<NodeVersionMessageId>> {
-	const packageJsonPath = findPackageJson(filename);
-	if (!packageJsonPath) {
-		return [];
-	}
-
-	const owner = findCodexOwner(packageJsonPath, filename);
-	if (owner.status !== 'found') {
-		return [];
-	}
-
-	const nodeVersion = findNodeVersion(owner.nodeFile);
-	if (nodeVersion === null) {
-		return [];
-	}
-
 	const expected = formatCodexVersion(nodeVersion);
 	const property = findJsonProperty(root, 'nodeVersion');
 
@@ -193,24 +193,13 @@ function formatCodexVersion(version: number): string {
 	return Number.isInteger(version) ? `${version}.0` : String(version);
 }
 
+/** `nodeName` is null when the node's file is missing or has no readable name */
 function checkNodeName(
 	root: TSESTree.ObjectExpression,
-	filename: string,
+	packageName: string,
+	nodeName: string | null,
 	sourceCode: TSESLint.SourceCode,
 ): Array<TSESLint.ReportDescriptor<NodeNameMessageId>> {
-	const packageJsonPath = findPackageJson(filename);
-	const packageName = packageJsonPath ? readPackageName(packageJsonPath) : null;
-	if (!packageJsonPath || !packageName) {
-		return [];
-	}
-
-	// n8n only reads the codex of a node registered in "n8n.nodes"
-	const owner = findCodexOwner(packageJsonPath, filename);
-	if (owner.status === 'unregistered') {
-		return [];
-	}
-
-	const nodeName = owner.status === 'found' ? findNodeName(owner.nodeFile) : null;
 	const expected = `${packageName}.${nodeName ?? '<node-name>'}`;
 	const property = findJsonProperty(root, 'node');
 
