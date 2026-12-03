@@ -1,0 +1,21 @@
+packages/cli/src/modules/n8n-packages/__tests__/import-credential-conflict.integration.test.ts
+  s_1103d5499e4586::t_357cc3af15f3a8 745,747-766
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential-shareable-values.test.ts
+  s_1103d5499e4586::t_357cc3af15f3a8 153
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "34520e72c41ca2f441aa7c57146ee781df123668",
+  "prompts": {},
+  "sessions": {
+    "s_1103d5499e4586": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f01f0faf-c5f1-4305-8112-b06320b89001",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}
