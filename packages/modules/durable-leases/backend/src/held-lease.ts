@@ -98,9 +98,9 @@ export class HeldLease implements Lease<LeaseTransaction> {
 	}
 
 	/**
-	 * On Postgres before 17, a transaction that stays busy with many short statements is not bounded.
-	 * On Postgres 17 and later, a non-zero `transaction_timeout` that the operator sets applies instead of the fence bound when it is longer.
-	 * On Postgres before 17, the fence timeouts replace lower operator timeouts until the transaction ends.
+	 * Returns true when the lease is still held, and then keeps another holder from claiming it until the transaction of `ctx` ends.
+	 * On Postgres before 17, a transaction that stays busy with many short statements is not bounded, and the fence timeouts replace the operator's for the rest of the transaction.
+	 * On Postgres 17 and later, a `transaction_timeout` that was in force when the transaction began applies instead of the fence bound.
 	 */
 	async isHeld(ctx: LeaseTransaction): Promise<boolean> {
 		if (ctx.trx === undefined) {
