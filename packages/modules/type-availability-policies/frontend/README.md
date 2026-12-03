@@ -63,6 +63,15 @@ filter show.
 already have the access. A bulk restriction asks once, through the review store, for all the types
 that workflows use.
 
+The project policy page reads the version and the rules of each kind when it opens. "Delete
+policy" in the page menu says how many rules the delete removes, and sends the versions to
+`DELETE /project-policies/:projectId`. A 409 means another admin changed the policy: nothing is
+deleted, and the page reads the policy, the versions and the rules again. A 404 means another
+admin deleted it first: the page opens the landing page. If the admin left the page while the
+delete ran, the page still shows the result, but it does not navigate or read again. The action
+is off while the versions are not read, while a delete runs, and when the project has no policy.
+A policy without rules can still be deleted, so an admin can remove a policy added by mistake.
+
 ```bash
 pnpm turbo typecheck lint test --filter=@n8n/frontend-module-type-availability-policies
 ```

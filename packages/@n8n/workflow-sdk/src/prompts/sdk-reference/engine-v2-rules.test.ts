@@ -24,15 +24,15 @@ describe('getEngineV2BuildRules', () => {
 
 	it('lists the workflow-level limits that the engine check blocks', () => {
 		expect(rules).toContain('community and custom nodes');
-		expect(rules).toContain('error workflows');
 		expect(rules).toContain('the Merge mode "Choose Branch"');
+		// Engine v2 runs error workflows, so the check no longer blocks them.
+		expect(rules).not.toContain('error workflows');
 	});
 
 	it('reports each blocked limit by its id', () => {
-		// Every limit is blocked today. A limit leaves this set when engine v2 supports it.
+		// A limit leaves this set when engine v2 supports it, as error workflows did.
 		expect([...getBlockedEngineV2Limits()].sort()).toEqual([
 			'community-nodes',
-			'error-workflows',
 			'merge-choose-branch',
 		]);
 	});
