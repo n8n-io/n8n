@@ -358,7 +358,7 @@ describe('WorkflowSettings rows', () => {
 			const options = Array.from(await getDropdownItems(row));
 			const draft = options.find((option) => option.textContent?.includes('Draft handler'));
 			const live = options.find((option) => option.textContent?.includes('Live handler'));
-			if (!draft || !live) {
+			if (!(draft instanceof HTMLElement) || !(live instanceof HTMLElement)) {
 				throw new Error('Expected both workflows in the error workflow list');
 			}
 
