@@ -74,6 +74,7 @@ import * as securitySettingsApi from '@n8n/rest-api-client/api/security-settings
 import type { RedactionFloor } from '@n8n/api-types';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import WorkflowCustomTelemetryTags from '@/features/workflows/components/WorkflowSettings/WorkflowCustomTelemetryTags.vue';
+import { useRedactionControls } from './useRedactionControls';
 import {
 	confirmEngineV2Switch,
 	findEngineV2Issues,
@@ -452,28 +453,16 @@ const isManualRedactionDisabledByProduction = computed(
 	() => redactProductionData.value !== 'redact',
 );
 
-// One value per control drives both its `disabled` prop and the dim look of its row.
-const isRedactionReadOnly = computed(
-	() => !isDataRedactionLicensed.value || isWorkflowSettingsReadOnly.value,
-);
-
-const isProductionRedactionDisabled = computed(
-	() =>
-		isRedactionReadOnly.value ||
-		isProductionRedactionLocked.value ||
-		workflowHasDynamicCredentials.value,
-);
-
-const isManualRedactionDisabled = computed(
-	() =>
-		isRedactionReadOnly.value ||
-		isManualRedactionLocked.value ||
-		isManualRedactionDisabledByProduction.value,
-);
-
-const isCallerRedactionDisabled = computed(
-	() => isRedactionReadOnly.value || isCallerRedactionLocked.value,
-);
+const { isProductionRedactionDisabled, isManualRedactionDisabled, isCallerRedactionDisabled } =
+	useRedactionControls({
+		isLicensed: isDataRedactionLicensed,
+		isReadOnly: isWorkflowSettingsReadOnly,
+		isProductionLocked: isProductionRedactionLocked,
+		isManualLocked: isManualRedactionLocked,
+		isCallerLocked: isCallerRedactionLocked,
+		hasDynamicCredentials: workflowHasDynamicCredentials,
+		isManualDisabledByProduction: isManualRedactionDisabledByProduction,
+	});
 
 watch(redactProductionData, (newVal) => {
 	if (newVal !== 'redact' && redactManualData.value === 'redact') {
