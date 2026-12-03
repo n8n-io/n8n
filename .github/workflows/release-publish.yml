@@ -153,6 +153,69 @@ jobs:
       release_tag_ref: 'n8n@${{ needs.determine-version-info.outputs.version }}'
     secrets: inherit
 
+  # A docs-only asset. It must never affect the release:
+  # - Job-level continue-on-error keeps the run green on failure.
+  #   util-refresh-starter-scaffold.yml runs only after a successful run.
+  # - No job needs this job, and notify-on-failure does not list it, so it
+  #   never pages the release captain. It alerts #alerts-build itself.
+  # - It uploads only the env-vars.json asset to the versioned release. It
+  #   does not touch tags or the track (stable/beta) releases.
+  # release-env-vars-manifest-dry-run.yml runs the same steps without a
+  # release. Keep the two in sync.
+  attach-env-vars-manifest:
+    name: Attach env vars manifest to release
+    needs: [determine-version-info, create-github-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: 'n8n@${{ needs.determine-version-info.outputs.version }}'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: ./.github/actions/setup-nodejs
+        with:
+          build-command: ''
+          install-command: ''
+
+      # The script needs only typescript. npm cannot install at the repo root
+      # (workspace: protocol in devDependencies), so install it into scripts/.
+      - name: Install script dependencies
+        run: |
+          VERSION=$(node -p "require('./package.json').devDependencies.typescript")
+          npm install --no-save --no-package-lock --ignore-scripts --prefix scripts "typescript@${VERSION}"
+
+      # Writes the manifest also when some names do not resolve, then exits 1.
+      # The partial manifest is still uploaded, and the last step alerts.
+      - name: Generate manifest
+        id: generate
+        continue-on-error: true
+        run: node scripts/env-vars-manifest.mjs --out env-vars.json
+
+      - name: Attach to release
+        if: hashFiles('env-vars.json') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$RELEASE_TAG" env-vars.json --clobber
+
+      - name: Notify Slack on failure
+        if: failure() || steps.generate.outcome == 'failure'
+        continue-on-error: true
+        env:
+          SLACK_TOKEN: ${{ secrets.QBOT_SLACK_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          node .github/scripts/slack/notify.mjs \
+            --channel '#alerts-build' \
+            --text "<${RUN_URL}|Env vars manifest for ${RELEASE_TAG} is missing or incomplete>. The release is not affected. See the job log for the names the scan could not resolve."
+
   merge-release-tag-to-master:
     name: Merge release tag to master on minor release
     needs: [determine-version-info, publish-to-npm, create-github-release]
