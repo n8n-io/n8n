@@ -44,6 +44,7 @@ import { claimAllLedgerRows } from '@n8n/backend-module-execution-ledger/testing
 import { ActiveExecutions } from '@/active-executions';
 import { ExternalHooks } from '@/external-hooks';
 import { PolicyCheckFailedError } from '@/modules/policy-infrastructure/policy-check-failed.error';
+import { POLICY_REFUSAL_CODE } from '@/policy/policy-refusal-response.error';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { JobProcessor } from '@/scaling/job-processor';
 import type { Job } from '@/scaling/scaling.types';
@@ -506,7 +507,7 @@ describe('live webhook', () => {
 		expect(response.status).toBe(403);
 		expect(response.body.message).toBe(deniedMessage(workflow.id));
 		expect(response.headers['retry-after']).toBeUndefined();
-		expect(response.body).not.toHaveProperty('meta');
+		expect(response.body.meta).toEqual({ code: POLICY_REFUSAL_CODE });
 		expect(JSON.stringify(response.body)).not.toContain('projectId');
 		await expectNoRun(workflow.id);
 	});
@@ -521,7 +522,7 @@ describe('live webhook', () => {
 		expect(response.status).toBe(429);
 		expect(response.body.message).toBe(deniedMessage(workflow.id));
 		expect(response.headers['retry-after']).toMatch(/^\d+$/);
-		expect(response.body).not.toHaveProperty('meta');
+		expect(response.body.meta).toEqual({ code: POLICY_REFUSAL_CODE });
 		await expectNoRun(workflow.id);
 	});
 
@@ -534,6 +535,7 @@ describe('live webhook', () => {
 		expect(response.status).toBe(503);
 		expect(response.body.message).toEqual(expect.any(String));
 		expect(JSON.stringify(response.body)).not.toContain('executionAdmission');
+		expect(response.body.meta).toEqual({ code: POLICY_REFUSAL_CODE });
 		expect(await executionRepository.countBy({ workflowId: workflow.id })).toBe(0);
 	});
 });

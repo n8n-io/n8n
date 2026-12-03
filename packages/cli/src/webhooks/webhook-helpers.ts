@@ -69,11 +69,8 @@ import { MCP_TRIGGER_NODE_TYPE } from '@/constants';
 import {
 	ResponseError,
 	BadRequestError,
-	ForbiddenError,
 	InternalServerError,
 	NotFoundError,
-	ServiceUnavailableError,
-	TooManyRequestsError,
 	UnsupportedMediaTypeError,
 	OperationalError,
 	UnexpectedError,
@@ -87,6 +84,7 @@ import {
 import type { EngineV2ResumeRequest } from '@/interfaces';
 import { parseBody } from '@/middlewares';
 import { PolicyCheckFailedError } from '@/modules/policy-infrastructure/policy-check-failed.error';
+import { PolicyRefusalResponseError } from '@/policy/policy-refusal-response.error';
 import { PolicyViolationError, setRetryAfterHeader } from '@/policy/policy-violation.error';
 import * as ResponseHelper from '@/response-helper';
 import { WebhookResponseRelay } from '@/scaling/webhook-response-relay';
@@ -288,13 +286,14 @@ export function handleHostedChatResponse(
 
 export function mapWebhookPolicyError(error: Error): ResponseError | undefined {
 	if (error instanceof PolicyViolationError) {
-		return error.httpStatusCode === 429
-			? new TooManyRequestsError(error.message)
-			: new ForbiddenError(error.message);
+		return new PolicyRefusalResponseError(error.message, error.httpStatusCode);
 	}
 
 	if (error instanceof PolicyCheckFailedError) {
-		return new ServiceUnavailableError('Could not verify policy, so the action was blocked');
+		return new PolicyRefusalResponseError(
+			'Could not verify policy, so the action was blocked',
+			503,
+		);
 	}
 
 	return undefined;
