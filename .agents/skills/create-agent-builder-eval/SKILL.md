@@ -141,7 +141,7 @@ For Agent cases, recommend
 it and it runs nightly. Always list
 [Agents — runtime](https://lang-tracer.n8n-maintenance.workers.dev/suites/135)
 as an option too. Say that it is for runtime cases and that the Agents team
-monitors it. If the driver picks
+owns it. If the driver picks
 it, stop and follow
 [create-agent-runtime-eval](../create-agent-runtime-eval/SKILL.md): this skill
 does not write runtime cases. Get the full list from `list_suites`. Use the suite the

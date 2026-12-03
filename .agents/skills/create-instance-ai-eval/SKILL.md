@@ -62,7 +62,7 @@ Recommend `baseline`:
 - `baseline` (recommended): the general corpus. The Instance AI (INS) team
   monitors it, and it runs nightly.
 - [Agents — runtime](https://lang-tracer.n8n-maintenance.workers.dev/suites/135): for runtime cases that run a
-  standalone Agent directly. The Agents team monitors it. Runtime cases follow
+  standalone Agent directly. The Agents team owns it. Runtime cases follow
   [create-agent-runtime-eval](../create-agent-runtime-eval/SKILL.md).
 - Any other suite, such as `agents` or `node-gauntlet`: call `list_suites` and
   offer the live list. Do not use a hardcoded list, because suites are added
