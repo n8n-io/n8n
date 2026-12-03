@@ -11,6 +11,19 @@ import { RigError } from '../src/errors';
 import { splitPlan } from '../src/runtime/split';
 import { writeState } from '../src/runtime/state';
 import { collectStatus } from '../src/runtime/status';
+import type { ServiceStatus, servicesStatus } from '../src/services/compose';
+
+// Keep status tests isolated from the host container runtime and any local containers.
+const servicesStatusMock = vi.fn<typeof servicesStatus>(() => []);
+
+vi.mock('../src/services/compose', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../src/services/compose')>();
+	return {
+		...actual,
+		servicesStatus: (...args: Parameters<typeof servicesStatus>): ServiceStatus[] =>
+			servicesStatusMock(...args),
+	};
+});
 
 // Slot 9 keeps the readiness checks away from an n8n that runs on the default ports.
 function makeEnv(name: string, input: Omit<TopologyInput, 'name'> = {}): RigEnv {
@@ -22,6 +35,8 @@ function makeEnv(name: string, input: Omit<TopologyInput, 'name'> = {}): RigEnv 
 }
 
 afterEach(() => {
+	servicesStatusMock.mockReset();
+	servicesStatusMock.mockReturnValue([]);
 	rmSync(envsDir(), { recursive: true, force: true });
 });
 
@@ -99,6 +114,7 @@ describe('collectStatus', () => {
 		const env = makeEnv('pg', { db: 'postgres', queue: true, workers: 1 });
 		const status = await collectStatus(env, newSupervisor(env));
 
+		expect(servicesStatusMock).toHaveBeenCalledWith('pg', env.topology);
 		expect(status.services.map((s) => s.name)).toEqual(['postgres', 'redis']);
 		expect(status.services[0]).toMatchObject({
 			state: 'stopped',
@@ -107,6 +123,29 @@ describe('collectStatus', () => {
 			address: '127.0.0.1:5441',
 		});
 		expect(status.components.map((c) => c.name)).toContain('worker-1');
+	});
+
+	it('should report running service state and health from the container runtime', async () => {
+		servicesStatusMock.mockReturnValue([{ name: 'postgres', state: 'running', health: 'healthy' }]);
+		const env = makeEnv('pg-up', { db: 'postgres', queue: true, workers: 1 });
+		const status = await collectStatus(env, newSupervisor(env));
+
+		expect(status.services).toEqual([
+			{
+				name: 'postgres',
+				state: 'running',
+				health: 'healthy',
+				ports: [5441],
+				address: '127.0.0.1:5441',
+			},
+			{
+				name: 'redis',
+				state: 'stopped',
+				health: null,
+				ports: [6388],
+				address: '127.0.0.1:6388',
+			},
+		]);
 	});
 });
 

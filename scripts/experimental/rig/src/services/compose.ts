@@ -28,7 +28,7 @@ import {
 	type ContainerRuntime,
 	containerRuntime,
 	ensureContainerRuntime,
-	serverVersion,
+	runningContainerRuntime,
 } from './runtime';
 import {
 	clearTunnelUrl,
@@ -323,8 +323,7 @@ export async function servicesUp(
 /** The runtime for commands that only read or stop: no question, undefined when none runs. */
 function runningRuntime(): ContainerRuntime | undefined {
 	try {
-		const runtime = containerRuntime();
-		return serverVersion(runtime) === undefined ? undefined : runtime;
+		return runningContainerRuntime();
 	} catch {
 		return undefined;
 	}
