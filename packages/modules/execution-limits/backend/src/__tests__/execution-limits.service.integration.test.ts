@@ -9,8 +9,11 @@ import { BadRequestError } from '@n8n/errors';
 
 import { ExecutionLimitAudit } from '../execution-limit-audit.entity';
 import { ExecutionLimitAuditRepository } from '../execution-limit-audit.repository';
+import { ExecutionLimitInstanceUsage } from '../execution-limit-instance-usage.entity';
 import type { ExecutionLimitsEventMap } from '../execution-limits.events';
 import { ExecutionLimitsService } from '../execution-limits.service';
+import { periodRange, toUtcDay } from '../execution-usage-period';
+import { ExecutionUsageService } from '../execution-usage.service';
 
 const USER_ID = '0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e11';
 
@@ -371,6 +374,72 @@ describe('ExecutionLimitsService', () => {
 			expect(await Container.get(DataSource).manager.find(ExecutionLimitAudit)).toEqual([
 				expect.objectContaining({ loginId: 'login-1' }),
 			]);
+		});
+	});
+
+	describe('instance usage', () => {
+		// A fixed clock keeps the inserted day and the queried period in the same period.
+		const NOW = new Date('2026-11-18T12:00:00.000Z');
+
+		const countToday = async (startedCount: number, blockedCount = 0) => {
+			await Container.get(DataSource)
+				.getRepository(ExecutionLimitInstanceUsage)
+				.insert({ day: toUtcDay(NOW), entityType: 'workflow', startedCount, blockedCount });
+		};
+
+		beforeEach(async () => {
+			vi.useFakeTimers({ toFake: ['Date'] });
+			vi.setSystemTime(NOW);
+			await Container.get(DataSource).getRepository(ExecutionLimitInstanceUsage).clear();
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('reads zero usage and no limit on a fresh instance', async () => {
+			expect(await service.getInstanceUsage()).toEqual({
+				usage: {
+					scope: { type: 'instance' },
+					period: periodRange('month', NOW),
+					executions: 0,
+					lastCountedAt: null,
+				},
+				maxExecutions: null,
+			});
+		});
+
+		it('reads the usage when the instance has no limit', async () => {
+			await countToday(7);
+
+			expect(await service.getInstanceUsage()).toMatchObject({
+				usage: { executions: 7 },
+				maxExecutions: null,
+			});
+		});
+
+		it('reads the usage with the instance limit', async () => {
+			await service.updateSettings({ instanceMaxExecutions: 100 }, USER_ID);
+			await countToday(45, 5);
+
+			expect(await service.getInstanceUsage()).toMatchObject({
+				usage: { executions: 40 },
+				maxExecutions: 100,
+			});
+		});
+
+		it('uses the period unit of the settings', async () => {
+			await service.updateSettings({ periodUnit: 'day' }, USER_ID);
+
+			expect((await service.getInstanceUsage()).usage.period).toEqual(periodRange('day', NOW));
+		});
+
+		it('reads the database and not the cache of the limit check', async () => {
+			const cachedRead = vi.spyOn(Container.get(ExecutionUsageService), 'getCachedUsage');
+			await countToday(3);
+
+			expect((await service.getInstanceUsage()).usage.executions).toBe(3);
+			expect(cachedRead).not.toHaveBeenCalled();
 		});
 	});
 });

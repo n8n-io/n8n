@@ -19,11 +19,16 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
 import {
+	buildComponentNodePortServiceManifest,
 	buildHelmSetFlags,
+	buildHelmUpgradeArgs,
 	buildLocalStackManifest,
 	buildMainPodServiceManifest,
+	DEFAULT_CHART_REF,
+	DEFAULT_CHART_REPO,
+	DEFAULT_HELM_RELEASE_NAME,
+	DEFAULT_STARTUP_TIMEOUT_MS,
 	deriveRunnersImage,
-	extractReadyPodNames,
 	getExposedNodePorts,
 	isLocalStackS3Healthy,
 	LICENSE_SECRET_NAME,
@@ -33,10 +38,13 @@ import {
 	LOCALSTACK_S3_SERVICE_HOST,
 	MAIN_POD_NODE_PORT_BASE,
 	N8N_NODE_PORT,
+	parsePodStatuses,
 	resolveChartFiles,
 	resolveHelmStackOptions,
+	resolveHelmWaitTimeout,
 	S3_SECRET_NAME,
 	WEBHOOK_NODE_PORT,
+	writeProfileValuesFile,
 	type HelmMainPodEndpoint,
 	type HelmS3Config,
 	type HelmStack,
@@ -54,6 +62,27 @@ export type {
 	HelmStackConfig,
 	HelmStackInfo,
 } from './helm-helpers';
+
+export interface UpgradeHelmReleaseOptions {
+	/** Path to the cluster kubeconfig */
+	kubeConfigPath: string;
+	/** Main n8n NodePort base URL to verify readiness against after upgrade */
+	baseUrl: string;
+	/** Candidate n8n Docker image to upgrade to (runners image is derived automatically) */
+	targetImage: string;
+	/** Helm release name (default: 'n8n') */
+	releaseName?: string;
+	/** Git repo URL for the Helm chart (default: n8n-io/n8n-hosting) */
+	helmChartRepo?: string;
+	/** Git ref for the Helm chart (default: the pinned tag) */
+	helmChartRef?: string;
+	/** Optional webhook processor NodePort URL to verify readiness against after upgrade */
+	webhookUrl?: string;
+	/** Total upgrade timeout in ms (default: 300_000) */
+	timeoutMs?: number;
+	/** Optional abort signal */
+	signal?: AbortSignal;
+}
 
 const execAsync = promisify(execCallback);
 const execFileAsync = promisify(execFileCallback);
@@ -149,6 +178,93 @@ async function kubectlApplyManifest(
 	await execFileOnHost('kubectl', ['apply', '-f', '-'], env, description, deadline, {
 		input: manifest,
 	});
+}
+
+async function exposeComponentNodePort(
+	serviceName: string,
+	component: 'main' | 'webhook-processor',
+	nodePort: number,
+	env: NodeJS.ProcessEnv,
+	deadline: StartupDeadline,
+	releaseName = DEFAULT_HELM_RELEASE_NAME,
+): Promise<void> {
+	log(`Exposing ${component} pods via NodePort Service ${serviceName} (${nodePort})...`);
+	const manifest = buildComponentNodePortServiceManifest({
+		name: serviceName,
+		component,
+		nodePort,
+		releaseName,
+	});
+	await kubectlApplyManifest(manifest, env, `Expose ${serviceName} NodePort service`, deadline);
+}
+
+async function dumpClusterDiagnostics(
+	env: NodeJS.ProcessEnv,
+	options: { localstackS3?: boolean; releaseName?: string; signal?: AbortSignal } = {},
+): Promise<void> {
+	const debugDeadline = new StartupDeadline(30_000, options.signal);
+	try {
+		if (options.releaseName) {
+			const helmHistory = await execFileOnHost(
+				'helm',
+				['history', options.releaseName],
+				env,
+				'debug helm history',
+				debugDeadline,
+			).catch(() => '');
+			if (helmHistory.trim()) {
+				console.error('\n--- Helm History ---');
+				console.error(helmHistory);
+			}
+		}
+
+		const podStatus = await execOnHost(
+			'kubectl get pods -o wide 2>/dev/null || true',
+			env,
+			'debug',
+			debugDeadline,
+		);
+		console.error('\n--- Pod Status ---');
+		console.error(podStatus);
+
+		const podLogs = await execOnHost(
+			'kubectl logs -l app.kubernetes.io/name=n8n --all-containers --tail=50 2>/dev/null || true',
+			env,
+			'debug',
+			debugDeadline,
+		);
+		if (podLogs.trim()) {
+			console.error('\n--- Pod Logs ---');
+			console.error(podLogs);
+		}
+
+		if (options.localstackS3) {
+			const localstackLogs = await execOnHost(
+				'kubectl logs -l app=localstack --all-containers --tail=50 2>/dev/null || true',
+				env,
+				'debug',
+				debugDeadline,
+			);
+			if (localstackLogs.trim()) {
+				console.error('\n--- LocalStack Logs ---');
+				console.error(localstackLogs);
+			}
+		}
+
+		const events = await execOnHost(
+			'kubectl get events --sort-by=.lastTimestamp 2>/dev/null || true',
+			env,
+			'debug',
+			debugDeadline,
+		);
+		console.error('\n--- Events ---');
+		console.error(events);
+		console.error('----------------\n');
+	} catch {
+		// Best-effort debugging output
+	} finally {
+		debugDeadline.dispose();
+	}
 }
 
 // -- Image preloading (must run inside K3s containerd) ------------------------
@@ -449,7 +565,9 @@ async function exposeIndividualMainPods(
 		'List n8n-main pods',
 		deadline,
 	);
-	const podNames = extractReadyPodNames(rawPodsJson);
+	const podNames = parsePodStatuses(rawPodsJson)
+		.filter((pod) => pod.ready)
+		.map((pod) => pod.name);
 	if (podNames.length < expectedCount) {
 		throw new Error(
 			`Expected at least ${expectedCount} n8n-main pods to expose, found ${podNames.length}: ${podNames.join(', ')}`,
@@ -485,6 +603,7 @@ export async function pollHealthEndpoint(
 	baseUrl: string,
 	timeoutMs: number,
 	signal?: AbortSignal,
+	pollIntervalMs = HEALTH_POLL_INTERVAL_MS,
 ): Promise<void> {
 	const url = `${baseUrl}/healthz/readiness`;
 	const deadline = Date.now() + timeoutMs;
@@ -502,7 +621,7 @@ export async function pollHealthEndpoint(
 		} catch {
 			if (signal?.aborted) signal.throwIfAborted();
 		}
-		const waitMs = Math.min(HEALTH_POLL_INTERVAL_MS, Math.max(0, deadline - Date.now()));
+		const waitMs = Math.min(pollIntervalMs, Math.max(0, deadline - Date.now()));
 		if (waitMs > 0) {
 			await wait(waitMs, { signal });
 		}
@@ -563,10 +682,12 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 		stackLabel,
 		example,
 		n8nImage,
+		upgradeTargetImage,
 		k3sImage,
 		helmChartRef,
 		helmChartRepo,
 		extraValuesFiles,
+		profileDefaultValues,
 		runPreHook,
 		localstackS3,
 		s3Bucket,
@@ -580,6 +701,7 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 
 	const containerName = `n8n-helm-${stackLabel}-${Date.now().toString(36)}`;
 	const { repository, tag, runnersRepository, runnersImage } = deriveRunnersImage(n8nImage);
+	const upgradeTarget = upgradeTargetImage ? deriveRunnersImage(upgradeTargetImage) : undefined;
 	const exposedPorts = getExposedNodePorts(resolved);
 
 	log('Starting K3s + Helm stack');
@@ -588,6 +710,10 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 	log(`  Container: ${containerName}`);
 	log(`  n8n image: ${n8nImage}`);
 	log(`  Runners image: ${runnersImage}`);
+	if (upgradeTargetImage && upgradeTarget) {
+		log(`  Upgrade target image: ${upgradeTargetImage}`);
+		log(`  Upgrade target runners image: ${upgradeTarget.runnersImage}`);
+	}
 	if (localstackS3)
 		log(`  LocalStack S3: ${TEST_CONTAINER_IMAGES.localstack} (bucket: ${s3Bucket})`);
 	log(`  K3s image: ${k3sImage}`);
@@ -600,7 +726,11 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 	try {
 		// Step 1: Download the chart and validate all files/requirements before starting K3s
 		chartDir = await cloneChartToHost(helmChartRepo, helmChartRef, startupDeadline);
-		const chartFiles = resolveChartFiles(chartDir, example, extraValuesFiles);
+		const profileValuesFile =
+			profile && profileDefaultValues
+				? writeProfileValuesFile(chartDir, profile, profileDefaultValues)
+				: undefined;
+		const chartFiles = resolveChartFiles(chartDir, example, extraValuesFiles, profileValuesFile);
 		valuesFiles = chartFiles.valuesFiles;
 		preHookPath = chartFiles.preHookPath;
 
@@ -711,9 +841,13 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 			await wait(HEALTH_POLL_INTERVAL_MS, { signal: startupDeadline.signal });
 		}
 
-		// Step 5: Preload n8n, runner, and optional LocalStack images into K3s containerd
+		// Step 5: Preload n8n, runner, and optional upgrade target / LocalStack images into K3s containerd
 		await preloadImage(k3s, n8nImage, startupDeadline);
 		await preloadImage(k3s, runnersImage, startupDeadline);
+		if (upgradeTargetImage && upgradeTarget) {
+			await preloadImage(k3s, upgradeTargetImage, startupDeadline);
+			await preloadImage(k3s, upgradeTarget.runnersImage, startupDeadline);
+		}
 		if (localstackS3) {
 			await preloadImage(k3s, TEST_CONTAINER_IMAGES.localstack, startupDeadline);
 		}
@@ -767,7 +901,7 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 			log('Pre-install hook complete');
 		}
 
-		// Step 7: Install the chart with the example, overlay, custom values, and dynamic overrides
+		// Step 7: Install the chart with the example, overlay, profile defaults, custom values, and dynamic overrides
 		log('Installing Helm chart (this may take a few minutes)...');
 		const valuesArgs = valuesFiles.flatMap((file) => ['-f', file]);
 		const setFlags = buildHelmSetFlags({
@@ -794,7 +928,7 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 			'helm',
 			[
 				'install',
-				'n8n',
+				DEFAULT_HELM_RELEASE_NAME,
 				join(chartDir, 'charts', 'n8n'),
 				...valuesArgs,
 				...setFlags,
@@ -816,49 +950,22 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 			/* ignore */
 		}
 
-		// Step 8: Patch n8n services to NodePort so traffic goes through K3s's exposed ports
-		log(`Patching n8n-main service to NodePort ${N8N_NODE_PORT}...`);
-		await execFileOnHost(
-			'kubectl',
-			[
-				'patch',
-				'svc',
-				'n8n-main',
-				'--type',
-				'merge',
-				'-p',
-				JSON.stringify({
-					spec: {
-						type: 'NodePort',
-						ports: [{ port: 5678, targetPort: 5678, nodePort: N8N_NODE_PORT }],
-					},
-				}),
-			],
+		// Step 8: Expose n8n components via dedicated NodePort Services so traffic goes through K3s's
+		// exposed ports without mutating Helm-managed Services (which conflicts with Helm v4 server-side apply).
+		await exposeComponentNodePort(
+			'n8n-main-nodeport',
+			'main',
+			N8N_NODE_PORT,
 			clusterEnv,
-			'Patch n8n-main service to NodePort',
 			startupDeadline,
 		);
 
 		if (exposeWebhookProcessor && webhookUrl) {
-			log(`Patching n8n-webhook-processor service to NodePort ${WEBHOOK_NODE_PORT}...`);
-			await execFileOnHost(
-				'kubectl',
-				[
-					'patch',
-					'svc',
-					'n8n-webhook-processor',
-					'--type',
-					'merge',
-					'-p',
-					JSON.stringify({
-						spec: {
-							type: 'NodePort',
-							ports: [{ port: 5678, targetPort: 5678, nodePort: WEBHOOK_NODE_PORT }],
-						},
-					}),
-				],
+			await exposeComponentNodePort(
+				'n8n-webhook-processor-nodeport',
+				'webhook-processor',
+				WEBHOOK_NODE_PORT,
 				clusterEnv,
-				'Patch n8n-webhook-processor service to NodePort',
 				startupDeadline,
 			);
 		}
@@ -898,6 +1005,10 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 			mainPods,
 			webhookUrl,
 			s3,
+			n8nImage,
+			upgradeTargetImage,
+			helmChartRepo,
+			helmChartRef,
 			stop: async () => {
 				log('Shutting down...');
 				try {
@@ -918,56 +1029,7 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 		};
 	} catch (error) {
 		if (env && !config.signal?.aborted) {
-			// Dump debug info from host kubectl
-			const debugDeadline = new StartupDeadline(30_000, config.signal);
-			try {
-				const podStatus = await execOnHost(
-					'kubectl get pods -o wide 2>/dev/null || true',
-					env,
-					'debug',
-					debugDeadline,
-				);
-				console.error('\n--- Pod Status ---');
-				console.error(podStatus);
-
-				const podLogs = await execOnHost(
-					'kubectl logs -l app.kubernetes.io/name=n8n --all-containers --tail=50 2>/dev/null || true',
-					env,
-					'debug',
-					debugDeadline,
-				);
-				if (podLogs.trim()) {
-					console.error('\n--- Pod Logs ---');
-					console.error(podLogs);
-				}
-
-				if (localstackS3) {
-					const localstackLogs = await execOnHost(
-						'kubectl logs -l app=localstack --all-containers --tail=50 2>/dev/null || true',
-						env,
-						'debug',
-						debugDeadline,
-					);
-					if (localstackLogs.trim()) {
-						console.error('\n--- LocalStack Logs ---');
-						console.error(localstackLogs);
-					}
-				}
-
-				const events = await execOnHost(
-					'kubectl get events --sort-by=.lastTimestamp 2>/dev/null || true',
-					env,
-					'debug',
-					debugDeadline,
-				);
-				console.error('\n--- Events ---');
-				console.error(events);
-				console.error('----------------\n');
-			} catch {
-				// Best-effort debugging output
-			} finally {
-				debugDeadline.dispose();
-			}
+			await dumpClusterDiagnostics(env, { localstackS3, signal: config.signal });
 		}
 
 		if (kubeConfigPath) {
@@ -993,5 +1055,83 @@ export async function createHelmStack(config: HelmStackConfig = {}): Promise<Hel
 		}
 		startupDeadline.dispose();
 		throw error;
+	}
+}
+
+/**
+ * Upgrade an installed n8n Helm release to a candidate n8n (and matching task-runner) image
+ * while preserving existing release values and PersistentVolumeClaims, then wait for rollout readiness.
+ */
+export async function upgradeHelmRelease(options: UpgradeHelmReleaseOptions): Promise<void> {
+	const releaseName = options.releaseName?.trim() || DEFAULT_HELM_RELEASE_NAME;
+	const helmChartRepo = options.helmChartRepo?.trim() || DEFAULT_CHART_REPO;
+	const helmChartRef = options.helmChartRef?.trim() || DEFAULT_CHART_REF;
+	const deadline = new StartupDeadline(
+		options.timeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS,
+		options.signal,
+	);
+	const clusterEnv: NodeJS.ProcessEnv = { ...process.env, KUBECONFIG: options.kubeConfigPath };
+	let chartDir = '';
+
+	try {
+		const { runnersImage } = deriveRunnersImage(options.targetImage);
+		log(
+			`Upgrading Helm release "${releaseName}" to ${options.targetImage} (runners: ${runnersImage})...`,
+		);
+		chartDir = await cloneChartToHost(helmChartRepo, helmChartRef, deadline);
+		const upgradeArgs = buildHelmUpgradeArgs({
+			releaseName,
+			chartPath: join(chartDir, 'charts', 'n8n'),
+			targetImage: options.targetImage,
+			timeout: resolveHelmWaitTimeout(deadline.remainingMs),
+		});
+
+		const helmOutput = await execFileOnHost(
+			'helm',
+			upgradeArgs,
+			clusterEnv,
+			'Helm upgrade',
+			deadline,
+		);
+		log(`Helm upgrade complete:\n${helmOutput.trim()}`);
+
+		await execFileOnHost(
+			'kubectl',
+			['rollout', 'status', 'deployment/n8n-main', '--timeout=180s'],
+			clusterEnv,
+			'Wait for n8n-main rollout after upgrade',
+			deadline,
+		);
+
+		log(`Polling ${options.baseUrl}/healthz/readiness after upgrade...`);
+		await pollHealthEndpoint(
+			options.baseUrl,
+			Math.min(deadline.remainingMs, 120_000),
+			deadline.signal,
+		);
+		log(`Upgraded n8n main is ready at ${options.baseUrl}`);
+
+		if (options.webhookUrl) {
+			log(`Polling ${options.webhookUrl}/healthz/readiness after upgrade...`);
+			await pollHealthEndpoint(
+				options.webhookUrl,
+				Math.min(deadline.remainingMs, 120_000),
+				deadline.signal,
+			);
+		}
+	} catch (error) {
+		if (!options.signal?.aborted) {
+			await dumpClusterDiagnostics(clusterEnv, { releaseName, signal: options.signal });
+		}
+		throw error;
+	} finally {
+		if (chartDir) {
+			try {
+				rmSync(chartDir, { recursive: true, force: true });
+			} catch {
+				/* ignore */
+			}
+		}
+		deadline.dispose();
 	}
 }

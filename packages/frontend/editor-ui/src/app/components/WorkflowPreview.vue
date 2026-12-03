@@ -7,7 +7,8 @@ import type { IWorkflowTemplate } from '@n8n/rest-api-client/api/templates';
 import { useExecutionsStore } from '@/features/execution/executions/executions.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 
-import { N8nSpinner, N8nLoading } from '@n8n/design-system';
+import { N8nSpinner } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 const props = withDefaults(
 	defineProps<{
 		loading?: boolean;

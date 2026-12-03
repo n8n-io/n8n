@@ -292,4 +292,31 @@ describe('AgentTriggersList', () => {
 			expect(openModalWithDataSpy).not.toHaveBeenCalled();
 		});
 	});
+
+	describe('suggested channels', () => {
+		it('shows suggestions when the channel list is empty', () => {
+			const wrapper = mountList();
+
+			const suggestions = wrapper.get('[data-testid="agent-triggers-suggested-channels"]');
+			expect(suggestions.text()).toContain('agents.builder.triggers.suggestions.slack');
+			expect(suggestions.text()).toContain('agents.builder.triggers.suggestions.telegram');
+			expect(suggestions.text()).toContain('agents.builder.triggers.suggestions.discord');
+		});
+
+		it('shows suggestions when only n8n Chat is configured', () => {
+			const wrapper = mountList({
+				channels: [makeChannel({ type: 'n8n_chat', label: 'n8n Chat' })],
+			});
+
+			expect(wrapper.find('[data-testid="agent-triggers-suggested-channels"]').exists()).toBe(true);
+		});
+
+		it('hides suggestions when another channel is configured', () => {
+			const wrapper = mountList({ channels: [makeChannel()] });
+
+			expect(wrapper.find('[data-testid="agent-triggers-suggested-channels"]').exists()).toBe(
+				false,
+			);
+		});
+	});
 });

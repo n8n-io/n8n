@@ -4,6 +4,16 @@ This list shows all the versions which include breaking changes and how to upgra
 
 # Unreleased
 
+## Design system package
+
+`@n8n/design-system` no longer exports components and composables that use Element Plus from its root entry.
+Import them from `@n8n/design-system/legacy`.
+This change applies to `N8nSelect`, `N8nOption`, `N8nLoading`, `N8nColorPicker`, `N8nDataTableServer`, `N8nNodeCreatorNode`, `useMessage`, and the `TableHeader`, `TableOptions`, and `MessageBoxConfirmResult` types.
+The root entry declarations no longer load Element Plus types.
+
+`@n8n/design-system` no longer exports `N8nNavigationDropdown`.
+Use `N8nDropdownMenu` instead. It supports nested items with `children`.
+
 ## SAML
 
 n8n now checks that each SAML response is for this instance.
@@ -92,6 +102,15 @@ The selective promote endpoint `POST /api/v1/promotions/projects/{projectId}/pro
 `preview-changed` means that nothing was pushed. It occurs only when the request sends `expectedPreviewRevision`.
 Read `status` before you read `counts` and `git`.
 The change preview now always returns `revision`, also for `promote`.
+
+The Apply check now has `missingDependencies`.
+The Apply previews return the check as `check`, and a `blocked` Apply result returns it too.
+The list holds each credential, variable, sub-workflow and error workflow that the applied workflows use and that is not usable on this instance after the Apply.
+An entry with `blocking: true` stops the Apply.
+The Apply check no longer returns the conflict `unknown-owner`.
+A missing credential without an owner project on the branch is now an entry in `missingDependencies`, with the group `outside-access`.
+A missing credential in a project where you cannot create a credential is now only in `missingDependencies`, with the group `outside-access`. It is no longer in `missingBindings`.
+Such an Apply still returns `blocked`.
 
 # 3.0.0
 
