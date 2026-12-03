@@ -146,7 +146,9 @@ export const PII_NAME_MAP: Record<PIIEntity, string> = {
  * Default regex patterns for PII entity types.
  */
 const DEFAULT_PII_PATTERNS: Record<PIIEntity, RegExp> = {
-	[PIIEntity.CREDIT_CARD]: /\b\d{4}[-\s]?\d{4}[-\s]?\d{4}[-\s]?\d{4}\b/g,
+	// Card numbers can be 13-19 digits (Visa, Amex, Diners, etc.) and are
+	// often printed with spaces or dashes. Luhn filtering happens below.
+	[PIIEntity.CREDIT_CARD]: /\b(?:\d[-\s]?){12,18}\d\b/g,
 	[PIIEntity.CRYPTO]: /\b[13][a-km-zA-HJ-NP-Z1-9]{25,34}\b/g,
 	[PIIEntity.DATE_TIME]: /\b(0[1-9]|1[0-2])[/-](0[1-9]|[12]\d|3[01])[/-](19|20)\d{2}\b/g,
 	[PIIEntity.EMAIL_ADDRESS]: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/g,
@@ -211,6 +213,23 @@ const DEFAULT_PII_PATTERNS: Record<PIIEntity, RegExp> = {
  * @returns Object containing mapping of entities to detected snippets
  * @throws Error if text is empty or null
  */
+function passesLuhn(value: string): boolean {
+	const digits = value.replace(/\D/g, '');
+	if (digits.length < 13 || digits.length > 19) return false;
+	let sum = 0;
+	let double = false;
+	for (let i = digits.length - 1; i >= 0; i--) {
+		let digit = digits.charCodeAt(i) - 48;
+		if (double) {
+			digit *= 2;
+			if (digit > 9) digit -= 9;
+		}
+		sum += digit;
+		double = !double;
+	}
+	return sum % 10 === 0;
+}
+
 function detectPii(text: string, config: PIIConfig): PiiDetectionResult {
 	if (!text) {
 		return {
@@ -228,6 +247,9 @@ function detectPii(text: string, config: PIIConfig): PiiDetectionResult {
 		const matches = safeRegex.matchAll(literal.source, text, flags);
 		for (const match of matches) {
 			if (match.index === undefined) continue;
+			// A 13-19 digit string is only a card number when it passes Luhn;
+			// otherwise order and tracking references would be flagged.
+			if (name === PIIEntity.CREDIT_CARD && !passesLuhn(match[0])) continue;
 
 			const entityType = name;
 			const start = match.index;
