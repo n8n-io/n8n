@@ -40,6 +40,7 @@ import {
 	updateAgentSkill,
 	getAgentTestRunTools,
 	resetAgentTestRun,
+	setAgentTraceCollection,
 } from '../composables/useAgentApi';
 import type { SkillListItem } from '@n8n/api-types';
 import type { AgentResource, AgentJsonConfig } from '../types';
@@ -87,6 +88,21 @@ describe('useAgentApi', () => {
 				'POST',
 				'/projects/project%2F1/agents/v2/agent%2F1/test-run/reset',
 				{ sessionId: 'session-1' },
+			);
+		});
+	});
+
+	describe('setAgentTraceCollection', () => {
+		it('saves the trace collection choice of the agent with PATCH', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValueOnce({ collectTraces: true });
+
+			await setAgentTraceCollection(restApiContext, 'project/1', 'agent/1', true);
+
+			expect(makeRestApiRequest).toHaveBeenCalledExactlyOnceWith(
+				restApiContext,
+				'PATCH',
+				'/projects/project%2F1/agents/v2/agent%2F1/trace-collection',
+				{ collectTraces: true },
 			);
 		});
 	});
