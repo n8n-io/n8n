@@ -26,6 +26,7 @@ const props = withDefaults(
 		showBack?: boolean;
 		showFooter?: boolean;
 		iconlessRows?: boolean;
+		keepItemOrder?: boolean;
 		connectLabel?: (item: SlotToolConnectionItem) => string;
 		connectAriaLabel?: (item: SlotToolConnectionItem) => string;
 		connectedLabel?: (item: SlotToolConnectionItem) => string;
@@ -41,6 +42,7 @@ const props = withDefaults(
 		showBack: false,
 		showFooter: false,
 		iconlessRows: false,
+		keepItemOrder: false,
 		connectLabel: undefined,
 		connectAriaLabel: undefined,
 		connectedLabel: undefined,
@@ -132,6 +134,7 @@ function onActivate(item: SlotToolConnectionItem) {
 			:create-action-loading="createActionLoading"
 			:loading="loading"
 			:iconless-rows="iconlessRows"
+			:keep-item-order="keepItemOrder"
 			:connect-label="connectLabel"
 			:connect-aria-label="connectAriaLabel"
 			:connected-label="connectedLabel"

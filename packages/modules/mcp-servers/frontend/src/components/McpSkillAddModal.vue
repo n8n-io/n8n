@@ -96,6 +96,7 @@ function connectedLabel(): string {
 		:empty-message="i18n.baseText('mcpServers.skills.picker.empty')"
 		:no-results-message="i18n.baseText('mcpServers.skills.picker.noResults')"
 		:loading="loading"
+		keep-item-order
 		:connect-label="connectLabel"
 		:connect-aria-label="connectAriaLabel"
 		:connected-label="connectedLabel"
