@@ -9,7 +9,7 @@ import type {
 import { promotionProviderTypeCapabilities } from '@n8n/api-types';
 import type { IconName } from '@n8n/design-system';
 
-import type { PromotionEnvironment, PromotionProvider } from './promotionsSettings.api';
+import type { PromotionEnvironmentSummary, PromotionProvider } from './promotionsSettings.api';
 
 export type ProviderFormState = {
 	name: string;
@@ -33,7 +33,7 @@ export const promotionDirectionIcon = {
 	promote: 'arrow-up',
 } satisfies Record<PromotionDirection, IconName>;
 
-export const promotionEnvironmentBranch = (environment: PromotionEnvironment): string =>
+export const promotionEnvironmentBranch = (environment: PromotionEnvironmentSummary): string =>
 	environment.direction === 'apply'
 		? environment.settings.branchName
 		: environment.settings.baseBranchName;
