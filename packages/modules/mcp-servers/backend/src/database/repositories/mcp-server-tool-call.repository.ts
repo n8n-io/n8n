@@ -75,11 +75,13 @@ export interface McpServerToolCallFilterOptions {
 	userIds: string[];
 }
 
-const SORT_COLUMNS: Record<McpServerToolCallSortBy, string> = {
+/** Status order for the sort: errors, then unfinished runs, then successes. */
+const STATUS_RANK = "CASE call.status WHEN 'error' THEN 0 WHEN 'unfinished' THEN 1 ELSE 2 END";
+
+const SORT_COLUMNS: Record<Exclude<McpServerToolCallSortBy, 'status'>, string> = {
 	startedAt: 'call.startedAt',
 	durationMs: 'call.durationMs',
 	toolName: 'call.toolName',
-	status: 'call.status',
 };
 
 /** Max recent calls inspected when deriving filter options so cost stays bounded as history grows. */
@@ -151,13 +153,7 @@ export class McpServerToolCallRepository {
 		const pageSize = Math.min(query.limit, MCP_SERVER_TOOL_CALLS_MAX_ROWS - query.offset);
 		const items =
 			pageSize > 0
-				? await this.whereMatches(
-						manager.createQueryBuilder(McpServerToolCall, 'call'),
-						serverId,
-						query,
-					)
-						.orderBy(SORT_COLUMNS[query.sortBy], direction)
-						.addOrderBy('call.id', direction)
+				? await this.pageQuery(manager, serverId, query, direction)
 						.offset(query.offset)
 						.limit(pageSize)
 						.getMany()
@@ -178,6 +174,25 @@ export class McpServerToolCallRepository {
 			.getRawOne<{ count: number | string }>();
 
 		return { items, total: Number(counted?.count ?? 0) };
+	}
+
+	private pageQuery(
+		manager: ReturnType<McpServerToolCallTable['managerFor']>,
+		serverId: string,
+		query: McpServerToolCallQuery,
+		direction: 'ASC' | 'DESC',
+	) {
+		const qb = this.whereMatches(
+			manager.createQueryBuilder(McpServerToolCall, 'call'),
+			serverId,
+			query,
+		);
+		if (query.sortBy === 'status') {
+			qb.addSelect(STATUS_RANK, 'status_rank').orderBy('status_rank', direction);
+		} else {
+			qb.orderBy(SORT_COLUMNS[query.sortBy], direction);
+		}
+		return qb.addOrderBy('call.id', direction);
 	}
 
 	private whereMatches<T extends SelectQueryBuilder<McpServerToolCall>>(

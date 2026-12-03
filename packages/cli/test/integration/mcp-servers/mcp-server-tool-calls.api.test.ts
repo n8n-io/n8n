@@ -377,9 +377,25 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/tool-calls', () => {
 			.expect(200);
 
 		expect(response.body.data.total).toBe(3);
+		// Errors first, then unfinished runs, then successes, as the sort labels say.
 		expect(
 			response.body.data.items.map((item: { toolName: string; status: string }) => item.status),
-		).toEqual(['error', 'success', 'unfinished']);
+		).toEqual(['error', 'unfinished', 'success']);
+
+		const succeededFirst = await ownerAgent
+			.get(`${serverPath()}/tool-calls`)
+			.query({
+				startedAfter: bounds.after,
+				startedBefore: bounds.before,
+				sortBy: 'status',
+				sortDirection: 'desc',
+			})
+			.expect(200);
+		expect(succeededFirst.body.data.items.map((item: { status: string }) => item.status)).toEqual([
+			'success',
+			'unfinished',
+			'error',
+		]);
 	});
 
 	it('answers an offset past the end with no items and the full total', async () => {
