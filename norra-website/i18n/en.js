@@ -4009,5 +4009,6 @@ window.NORRA.I18N.en = Object.assign(window.NORRA.I18N.en || {}, {
   "pro Monat, bei {{m:70}} pro Stunde": "per month, at {{m:70}} per hour",
   "pro Monat, bei {{m:75}} pro Stunde": "per month, at {{m:75}} per hour",
   "von uns eingerichtet": "set up by us",
-  "Stark bei": "Best for"
+  "Stark bei": "Best for",
+  "Schweizer Unternehmen": "Swiss company"
 });

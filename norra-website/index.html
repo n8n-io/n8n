@@ -234,7 +234,7 @@
   .demo { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 460px; }
   .bubble {
     border: 1px solid hsl(var(--border) / 0.7); background: hsl(var(--card) / 0.95);
-    backdrop-filter: blur(8px); border-radius: 16px; padding: 14px; box-shadow: var(--shadow-lg);
+    border-radius: 16px; padding: 14px; box-shadow: var(--shadow-lg);
     opacity: 0; transform: translateY(10px); transition: opacity .3s ease, transform .3s ease;
   }
   .bubble.show { opacity: 1; transform: none; }
@@ -260,7 +260,7 @@
   .receipt-row .amount { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
   .demo-toggle { position: absolute; left: 16px; bottom: 16px; width: 36px; height: 36px; border-radius: 999px;
     display: grid; place-items: center; border: none; cursor: pointer; background: hsl(var(--card) / 0.9);
-    color: hsl(var(--foreground)); box-shadow: var(--shadow-soft); backdrop-filter: blur(8px); }
+    color: hsl(var(--foreground)); box-shadow: var(--shadow-soft); }
 
   /* ---------- marquee ---------- */
   .marquee-sect { padding-top: 64px; padding-bottom: 64px; }
@@ -1632,7 +1632,7 @@
 
   .nst-tile { position: absolute; z-index: 0; width: 60px; height: 60px; border-radius: 18px; display: grid; place-items: center;
     background: hsl(var(--nst-tile)); color: hsl(var(--nst-tile-fg) / .62); border: 1px solid hsl(0 0% 100% / .35);
-    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); box-shadow: var(--shadow-soft);
+    box-shadow: var(--shadow-soft);
     transition: background .6s var(--ease-out), color .6s var(--ease-out), box-shadow .6s var(--ease-out), scale .6s var(--ease-out);
     animation: nstFloat 7s ease-in-out infinite; }
   .nst-tile svg { width: 24px; height: 24px; }
@@ -1705,7 +1705,7 @@
   .nst--night .nst-dot.on i { background: hsl(0 0% 100% / .7); }
   .nst-pause { position: absolute; right: 14px; bottom: 14px; z-index: 2; width: 32px; height: 32px; border-radius: 999px; border: 1px solid hsl(0 0% 100% / .35);
     display: grid; place-items: center; cursor: pointer; background: hsl(var(--nst-tile)); color: hsl(var(--nst-tile-fg) / .75);
-    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); opacity: .7; transition: opacity .2s; }
+    opacity: .7; transition: opacity .2s; }
   .nst-pause:hover, .nst-pause:focus-visible { opacity: 1; }
   .nst-pause svg { width: 14px; height: 14px; }
   .nst-pause[hidden] { display: none; }
@@ -1922,6 +1922,7 @@
   .nllm-card { border-radius: 22px; border: 1px solid hsl(var(--border) / .45); background: hsl(var(--card)); color: hsl(var(--foreground)); text-align: left;
     box-shadow: 0 2px 4px hsl(var(--shadow-color) / .05), 0 18px 40px hsl(var(--shadow-color) / .14); padding: 18px 20px 20px; }
   .nllm-live { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 6px; font: 500 11px var(--font-mono); color: hsl(var(--success)); }
+  .nllm-card .nst-head { flex-wrap: wrap; row-gap: 6px; }
   .nllm-model { padding: 16px 0 14px; border-bottom: 1px solid hsl(var(--border) / .7); }
   .nllm-k { margin: 0; font: 500 11px var(--font-mono); letter-spacing: .06em; text-transform: uppercase; color: hsl(var(--muted-foreground)); }
   .nllm-name { margin: 6px 0 0; min-height: 1.15em; font: 600 26px/1.15 var(--font-display); letter-spacing: -.02em; }
@@ -1933,9 +1934,10 @@
   .nllm-chat { display: flex; flex-direction: column; gap: 8px; padding-top: 14px; }
   .nllm-card .nst-b { max-width: 92%; }
   .nllm-card.swap .nllm-meta, .nllm-card.swap .nst-b.agent .tag { animation: nFold .5s var(--ease-out) both; }
-  .nllm-conn { display: none; }
-  .nllm-card.own .nllm-conn { display: flex; align-items: center; gap: 8px; margin: 14px 0 0; padding-top: 12px; border-top: 1px dashed hsl(var(--border));
-    font: 500 11px var(--font-mono); color: hsl(var(--muted-foreground)); }
+  /* Always laid out, only hidden: switching models must not change the card height. */
+  .nllm-conn { display: flex; align-items: center; gap: 8px; margin: 14px 0 0; padding-top: 12px; border-top: 1px dashed hsl(var(--border));
+    font: 500 11px var(--font-mono); color: hsl(var(--muted-foreground)); visibility: hidden; }
+  .nllm-card.own .nllm-conn { visibility: visible; }
   .nllm-conn i { flex: 1; min-width: 12px; height: 2px; background: repeating-linear-gradient(90deg, hsl(var(--primary) / .55) 0 5px, transparent 5px 10px);
     background-size: 20px 2px; animation: nllmFlow 1s linear infinite; }
   @keyframes nllmFlow { to { background-position: 20px 0; } }
@@ -1960,7 +1962,7 @@
     .nllm-own { grid-template-columns: auto minmax(0, 1fr) 230px; padding: 26px 28px; align-items: center; }
     .nllm-diag { grid-column: auto; }
   }
-  @media (max-width: 640px) { .nllm-stage.nst { min-height: 0; } .nllm-name { font-size: 23px; } }
+  @media (max-width: 640px) { .nllm-stage.nst { min-height: 0; } .nllm-name { font-size: 23px; } .nllm-what { min-height: 6.4em; } }
   @media (prefers-reduced-motion: reduce) {
     .nllm-name span::after, .nllm-conn i, .nllm-line, .nllm-card.swap .nllm-meta, .nllm-card.swap .nst-b.agent .tag { animation: none; }
   }
@@ -2221,7 +2223,7 @@
 
   .nhub-allbtn { position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; margin: 20px auto 0; border-radius: 999px; padding: 9px 18px;
     font: 500 14px var(--font-sans); cursor: pointer; color: hsl(var(--foreground)); background: hsl(var(--card) / .75); border: 1px solid hsl(0 0% 100% / .5);
-    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); box-shadow: var(--shadow-soft); transition: background-color .2s, box-shadow .2s; }
+    box-shadow: var(--shadow-soft); transition: background-color .2s, box-shadow .2s; }
   .nhub-allbtn:hover { background: hsl(var(--card)); box-shadow: var(--shadow-lg); }
   .nhub-allbtn svg { width: 16px; height: 16px; transition: transform .3s var(--ease-out); }
   .nhub-allbtn[aria-expanded="true"] svg { transform: rotate(180deg); }
@@ -2229,8 +2231,7 @@
 
   .nhub-how { position: relative; z-index: 1; margin: 20px 0 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
   .nhub-how span { display: inline-flex; align-items: center; gap: 7px; border-radius: 999px; padding: 6px 13px; font-size: 12.5px;
-    color: hsl(var(--foreground) / .78); background: hsl(var(--card) / .55); border: 1px solid hsl(0 0% 100% / .45);
-    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+    color: hsl(var(--foreground) / .78); background: hsl(var(--card) / .55); border: 1px solid hsl(0 0% 100% / .45); }
   .nhub-how b { font: 600 11px var(--font-mono); letter-spacing: .02em; color: hsl(var(--primary)); }
 
   .nhub-filters { display: flex; justify-content: center; margin: 0 0 18px; }
@@ -2272,6 +2273,26 @@
     .nhub-wires path, .nhub-grid::before, .nhub-pulse, .nhub-card.on .nhub-chip, .nhub-all .nhub-chip.nhub-x, .nhub-detail { animation: none; }
     .nhub-pulse { display: none; }
   }
+
+  /* =====================================================================
+     SWISS BADGE: the Swiss flag as a trust mark (hero badge, footer line)
+     ===================================================================== */
+  .ch-flag { flex: none; width: 20px; height: 20px; border-radius: 5px; box-shadow: 0 1px 2px hsl(0 0% 0% / .22); }
+  .ch-badge { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 16px; padding: 5px 13px 5px 5px; border-radius: 999px;
+    font-size: 12.5px; font-weight: 500; line-height: 1.2; letter-spacing: .01em; color: hsl(var(--foreground));
+    background: hsl(var(--card)); border: 1px solid hsl(var(--border)); box-shadow: var(--shadow-soft); }
+  .ch-badge.on-video { color: #fff; background: rgba(0, 0, 0, .34); border-color: rgba(255, 255, 255, .24); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); box-shadow: none; }
+  .ch-badge .ch-flag { width: 22px; height: 22px; border-radius: 999px; }
+  .foot-ch { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+  .foot-ch-sep { opacity: .5; }
+  .ch-inline { display: inline-flex; align-items: center; gap: 7px; font-weight: 500; color: hsl(var(--foreground) / .8); }
+  .ch-inline .ch-flag { width: 16px; height: 16px; border-radius: 4px; }
+
+  /* =====================================================================
+     PAGE TRANSITIONS: on a page change a viewport-sized veil in the page colour fades out over the new page
+     (NORRA.route). Fading the page itself would put a 10,000px page with video on one layer and delay its first frame.
+     ===================================================================== */
+  .page-veil { position: fixed; inset: 0; z-index: 30; pointer-events: none; background: hsl(var(--background)); opacity: 0; }
 
 /* ===== src/content/07-alle-funktionen.css ===== */
   /* ---------- Alle Funktionen im Überblick (end of every product page) ---------- */
@@ -3596,9 +3617,12 @@
 .br-phero h1 { margin-top: 14px; font-size: clamp(34px, 5vw, 56px); line-height: 1.04; letter-spacing: -0.03em; }
 .br-phero .lede { margin-top: 18px; max-width: 26em; font-size: 17px; line-height: 1.6; color: hsl(var(--muted-foreground)); }
 .br-phero .cta-row { margin-top: 28px; display: flex; flex-wrap: wrap; gap: 12px; }
-.br-panel { position: relative; overflow: hidden; min-width: 0; border-radius: 32px; padding: 56px 24px; display: grid; place-items: center;
-  min-height: 360px; background-size: 140% 140%;
-  background-image: radial-gradient(circle at 85% 90%, hsl(var(--pc) / .22), transparent 55%), linear-gradient(140deg, hsl(var(--surface-mist)) 0%, hsl(var(--surface-sage)) 100%); animation: brPan 18s ease-in-out infinite alternate; }
+/* The slow pan moves a layer (transform, composited) instead of repainting the panel's background every frame. */
+.br-panel { position: relative; isolation: isolate; overflow: hidden; min-width: 0; border-radius: 32px; padding: 56px 24px; display: grid; place-items: center; min-height: 360px; }
+.br-panel::before { content: ''; position: absolute; left: 0; top: 0; width: 140%; height: 140%; z-index: -1; pointer-events: none;
+  background-image: radial-gradient(circle at 85% 90%, hsl(var(--pc) / .22), transparent 55%), linear-gradient(140deg, hsl(var(--surface-mist)) 0%, hsl(var(--surface-sage)) 100%);
+  animation: brPanT 18s ease-in-out infinite alternate; }
+@keyframes brPanT { from { transform: none; } to { transform: translate(-28.5714%, -28.5714%); } }
 @media (min-width: 640px) { .br-panel { padding: 64px 48px; min-height: 420px; } }
 @keyframes brPan { from { background-position: 0% 0%; } to { background-position: 100% 100%; } }
 .br-panel-wm { position: absolute; right: -28px; bottom: -36px; color: hsl(var(--primary)); opacity: .12; animation: brFloat 9s ease-in-out infinite; }
@@ -3758,7 +3782,7 @@ a.br-card:hover .strip img { transform: scale(1.06); }
 #page-branchen .nst-scene, [id^="page-branche-"] .nst-scene { min-width: 0; }
 
 @media (prefers-reduced-motion: reduce) {
-  .br-panel, .br-panel-wm, .br-card .strip .grad, .br-card .strip .wm, .br-log-row.new, .br-log-row.new > svg, .br-log.bump .br-log-n { animation: none !important; }
+  .br-panel::before, .br-panel-wm, .br-card .strip .grad, .br-card .strip .wm, .br-log-row.new, .br-log-row.new > svg, .br-log.bump .br-log-n { animation: none !important; }
   .br-use, .br-rec, .br-card, .br-card .strip img, .br-rec-ico { transition: none !important; }
   .br-dots i.on { animation: none !important; transform: none !important; }
   .br-use-bar i { animation: none !important; width: 0 !important; }
@@ -4261,13 +4285,13 @@ a.br-card:hover .br-mini .nst-tile { scale: 1.06; }
       </div>
     </div>
     <div class="foot-bottom">
-      <p>© 2026 Norra</p>
+      <p class="foot-ch">© 2026 Norra<span class="foot-ch-sep" aria-hidden="true">·</span><span class="ch-inline"><svg class="ch-flag" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect width="32" height="32" rx="4" fill="#FF0000"/><path fill="#FFFFFF" d="M13 6h6v7h7v6h-7v7h-6v-7H6v-6h7z"/></svg><span>Schweizer Unternehmen</span></span></p>
       <nav class="foot-legal" aria-label="Rechtliches"><a href="#impressum">Impressum</a><a href="#datenschutz">Datenschutz</a><a href="#agb">AGB</a></nav>
       <p>Beispielbetriebe und Zahlen sind Beispiel- oder Richtwerte.</p>
     </div>
   </div>
 </footer>
-<script>window.NORRA_ENV = 'hosting'; window.NORRA_I18N_LAZY = true; window.NORRA_I18N_VER = 'd4345a17d7';</script>
+<script>window.NORRA_ENV = 'hosting'; window.NORRA_I18N_LAZY = true; window.NORRA_I18N_VER = '10e8fc23fb';</script>
 <script>
 /* ===== src/core.js ===== */
 /* =========================================================================
@@ -4631,7 +4655,16 @@ NORRA._onMut = function (recs) {
 /* Translate a subtree now (pending observer records first, then our own changes are dropped). */
 NORRA.translate = function (root) {
   if (!root) return;
-  if (NORRA._mo) NORRA._onMut(NORRA._mo.takeRecords());
+  if (NORRA._mo) {
+    /* Pending observer records inside root are covered by the walk below: translate them once, not twice. */
+    var pend = NORRA._mo.takeRecords();
+    if (root.nodeType === 1) pend = pend.filter(function (r) {
+      if (root.contains(r.target)) return false;
+      for (var i = 0; i < r.addedNodes.length; i++) if (r.addedNodes[i] === root) return false;
+      return true;
+    });
+    NORRA._onMut(pend);
+  }
   NORRA._trBusy = true;
   try { if (root.nodeType === 3) NORRA._trText(root); else NORRA._walk(root); }
   catch (e) { if (window.console) console.error('[norra] i18n', e); }
@@ -5460,11 +5493,14 @@ NORRA._toggleBtn = function () {
 
 /* Home-style full-bleed video hero.
    o: {video, poster, alt, eyebrow, title (html), lede, ctas:[btn opts], chips, aside (html, right column), id} */
+/* Swiss flag (square, red, white cross whose arms are one sixth longer than wide) for the "Schweizer Unternehmen" badge. */
+NORRA.SWISS_FLAG = '<svg class="ch-flag" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect width="32" height="32" rx="4" fill="#FF0000"/><path fill="#FFFFFF" d="M13 6h6v7h7v6h-7v7h-6v-7H6v-6h7z"/></svg>';
+NORRA.swissBadge = function (cls) { return '<p class="ch-badge' + (cls ? ' ' + cls : '') + '">' + NORRA.SWISS_FLAG + '<span>Schweizer Unternehmen</span></p>'; };
 NORRA.vhero = function (o) {
   return '<section class="vhero"' + (o.id ? ' id="' + o.id + '"' : '') + '><div class="vhero-bg">' +
     NORRA.videoTag({ src: o.video, poster: o.poster, alt: o.alt, preload: 'auto' }, 'vhero-video') +
     '<span class="vhero-scrim"></span><span class="vhero-fade"></span></div>' +
-    '<div class="wrap vhero-inner"><div class="vhero-copy">' +
+    '<div class="wrap vhero-inner"><div class="vhero-copy">' + (o.badge || '') +
     (o.eyebrow ? '<p class="eyebrow">' + o.eyebrow + '</p>' : '') +
     '<h1' + (o.eyebrow ? ' style="margin-top:12px"' : '') + '>' + o.title + '</h1>' +
     (o.lede ? '<p class="lede">' + o.lede + '</p>' : '') +
@@ -5995,11 +6031,12 @@ NORRA.wireReveal = function (root) {
     }, { rootMargin: '0px 0px -40px 0px' });
   }
   var vh = window.innerHeight || 800;
-  els.forEach(function (el) {
-    /* pages render while still hidden (render runs before show): leave their reveals unarmed,
-       NORRA.show() wires the page again once it is .active and measurable */
-    if (el.closest && el.closest('.page:not(.active)')) return;
-    var r = el.getBoundingClientRect();
+  /* pages render while still hidden (render runs before show): leave their reveals unarmed,
+     NORRA.show() wires the page again once it is .active and measurable */
+  var live = [].filter.call(els, function (el) { return !(el.closest && el.closest('.page:not(.active)')); });
+  var rects = live.map(function (el) { return el.getBoundingClientRect(); }); /* all reads first: one layout */
+  live.forEach(function (el, i) {
+    var r = rects[i];
     if (r.top < vh * 0.95 || (r.width === 0 && r.height === 0)) { el.classList.add('in'); return; }
     el.classList.add('rv-wait');
     NORRA._revealIO.observe(el);
@@ -6937,7 +6974,18 @@ NORRA.scrollToId = function (id, smooth) {
   return true;
 };
 
+/* Page changes: a viewport-sized veil fades out over the freshly rendered page (styles.css, PAGE TRANSITIONS).
+   No View Transitions and no fade on the page itself: both cost hundreds of ms on pages with video. */
+NORRA.pageVeil = function () {
+  if (NORRA.reduced || !document.body.animate) return;
+  var v = NORRA._veil;
+  if (!v) { v = NORRA._veil = document.createElement('div'); v.className = 'page-veil'; v.setAttribute('aria-hidden', 'true'); document.body.appendChild(v); }
+  if (v.__a) v.__a.cancel();
+  v.__a = v.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 340, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+};
 NORRA.route = function () {
+  if (NORRA._routed) NORRA.pageVeil();
+  NORRA._routed = true;
   NORRA.closeMenus();
   NORRA.setMobileNav(false);
   var raw = location.hash.replace(/^#/, '');
@@ -7800,7 +7848,8 @@ NORRA.llmBlock = function (o) {
   var opts = (L.options || []).filter(function (x) { return NORRA._applies(x.appliesTo, filter); });
   var own = L.customLlm;
   var all = opts.map(function (x) { return { short: x.short || x.name, name: x.name, provider: x.provider, best: x.bestFor, what: x.what, a: x.appliesTo }; });
-  if (own) all.push({ short: own.short || 'Eigenes Modell', name: own.title, provider: 'Ihr Server', best: 'Eigene Daten und Modelle', own: true, what: own.how || own.explain, a: 'voice' });
+  /* The own model only exists where the catalog says so (voice); the card below still explains it everywhere. */
+  if (own && NORRA._applies(own.appliesTo || 'voice', filter)) all.push({ short: own.short || 'Eigenes Modell', name: own.title, provider: 'Ihr Server', best: 'Eigene Daten und Modelle', own: true, what: own.how || own.explain, a: 'voice' });
   var head = NORRA.sectHead({ eyebrow: o.eyebrow || 'KI-Modelle', title: o.title || 'Freie Modellwahl. Auch Ihr eigenes.',
     lede: o.lede || 'Wir wählen das passende Modell pro Aufgabe. Oder wir binden Ihr eigenes an.' });
   var first = all[0] || {};
@@ -10022,7 +10071,7 @@ NORRA.start.hero = function () {
     '<span class="start-missed-live"><span class="dot-live"></span>Agent nimmt ab</span></div>';
   demo = demo.replace('<div class="demo" aria-hidden="true">', '<div class="demo" aria-hidden="true">' + strip);
   return NORRA.vhero({
-    id: 'top',
+    id: 'top', badge: NORRA.swissBadge('on-video'),
     video: 'media/hero-call.mp4', poster: 'media/hero-call.jpg',
     alt: 'Eine Kundin telefoniert zu Hause, einen Brief in der Hand.',
     eyebrow: 'KI-Agenten für lokale Unternehmen',
