@@ -17,8 +17,8 @@ type TypeAccessChangeOptions = {
 	accessVersion: () => number | undefined;
 	/** The rows that the page shows, with the pending picks applied. */
 	rows: () => readonly TypeAccessRow[];
-	/** The access values that this page can set. */
-	actions: readonly PolicyAction[];
+	/** The access values that this page can set. All of them when not set. */
+	actions?: readonly PolicyAction[];
 	save: (names: string[], access: PolicyAction) => Promise<PolicySaveResult>;
 };
 
@@ -37,7 +37,7 @@ export function useTypeAccessChanges(kind: RestrictedTypeKind, options: TypeAcce
 		access: PolicyAction,
 		review: (toChange: SelectedType[]) => Promise<boolean>,
 	): Promise<boolean> {
-		if (!options.actions.includes(access)) return false;
+		if (options.actions && !options.actions.includes(access)) return false;
 
 		const byName = new Map(options.rows().map((row) => [row.name, row]));
 		const editable = selected.filter(({ name }) => byName.get(name)?.editable);
@@ -71,7 +71,7 @@ export function useTypeAccessChanges(kind: RestrictedTypeKind, options: TypeAcce
 			[{ name: typeName, label }],
 			access,
 			async ([type]) =>
-				await restrictReview.reviewChange(options.usage, kind, type.name, 'deny', type.label),
+				await restrictReview.reviewChange(options.usage, kind, type.name, type.label),
 		);
 	}
 

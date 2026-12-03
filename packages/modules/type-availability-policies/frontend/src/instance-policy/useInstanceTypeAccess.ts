@@ -1,4 +1,3 @@
-import type { PolicyAction } from '@n8n/api-types';
 import { computed, onMounted } from 'vue';
 
 import { isTypeAccessEditable } from './typeAccessRule';
@@ -9,8 +8,6 @@ import type { RestrictedTypeKind } from '../type-availability-policies.constants
 
 export type InstanceTypeAccessRow = TypeAccessRow;
 
-const INSTANCE_ACTIONS: readonly PolicyAction[] = ['allow', 'deny', 'delegate'];
-
 /** The access of every type of one kind under the instance policy, for a tab of the admin page. */
 export function useInstanceTypeAccess(kind: RestrictedTypeKind) {
 	const instancePolicy = useInstancePolicy();
@@ -20,7 +17,6 @@ export function useInstanceTypeAccess(kind: RestrictedTypeKind) {
 			usage: instancePolicy,
 			accessVersion: () => instancePolicy.typeAccess[kind]?.version,
 			rows: () => types.value,
-			actions: INSTANCE_ACTIONS,
 			save: async (names, access) => await instancePolicy.setAccessMany(kind, names, access),
 		});
 

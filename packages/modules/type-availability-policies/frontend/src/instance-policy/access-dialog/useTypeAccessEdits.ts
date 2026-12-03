@@ -48,8 +48,11 @@ export function useTypeAccessEdits() {
 		action: PolicyAction,
 		label: string,
 	) {
-		const approved = restrictReview.reviewChange(instancePolicy, kind, name, action, label);
-		if (approved !== true && !(await approved)) return;
+		if (action !== 'deny') {
+			restrictReview.supersede(kind, [name]);
+		} else if (!(await restrictReview.reviewChange(instancePolicy, kind, name, label))) {
+			return;
+		}
 
 		const key = keyOf(kind, name);
 		const change = { action };
