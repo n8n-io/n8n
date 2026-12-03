@@ -80,9 +80,10 @@ export class AgentsConfig {
 	tracingRecordOutputs: boolean = true;
 
 	/**
-	 * Comma-separated list of optional Agent features to enable. Set `approval` to route
-	 * tool approvals through workflows or connected channels. Existing configurations
-	 * can still use `human-review` for this feature.
+	 * Comma-separated list of optional Agent features to enable. Set `approval`
+	 * to route tool approvals through workflows or connected channels, and to
+	 * turn on tool guardrails, for example `N8N_AGENTS_MODULES=approval`.
+	 * Existing configurations can still use `human-review` for this feature.
 	 */
 	@Env('N8N_AGENTS_MODULES')
 	modules: AgentsModuleArray = [];
