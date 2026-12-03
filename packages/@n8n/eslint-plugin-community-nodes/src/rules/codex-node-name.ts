@@ -1,3 +1,4 @@
+import type { TSESLint } from '@typescript-eslint/utils';
 import type { TSESTree } from '@typescript-eslint/typescript-estree';
 import { AST_NODE_TYPES, parse, simpleTraverse } from '@typescript-eslint/typescript-estree';
 import { existsSync, readFileSync } from 'node:fs';
@@ -15,10 +16,16 @@ import {
 	readPackageJsonN8n,
 } from '../utils/index.js';
 
+type NodeNameMessageId = 'missingNode' | 'wrongNode';
+
 export const CodexNodeNameRule = createRule({
 	name: 'codex-node-name',
 	meta: {
 		type: 'suggestion',
+		deprecated: {
+			message: 'Merged into valid-codex-file, which checks the whole codex file',
+			replacedBy: [{ rule: { name: 'valid-codex-file' } }],
+		},
 		docs: {
 			description:
 				'Require the "node" field in .node.json codex files to be "<package-name>.<node-name>"',
@@ -45,64 +52,81 @@ export const CodexNodeNameRule = createRule({
 					return;
 				}
 
-				const packageJsonPath = findPackageJson(context.filename);
-				const packageName = packageJsonPath ? readPackageName(packageJsonPath) : null;
-				if (!packageJsonPath || !packageName) {
-					return;
+				for (const problem of checkNodeName(root, context.filename, context.sourceCode)) {
+					context.report(problem);
 				}
-
-				// n8n only reads the codex of a node registered in "n8n.nodes"
-				const nodeFile = findRegisteredNodeFile(packageJsonPath, context.filename);
-				if (nodeFile === undefined) {
-					return;
-				}
-
-				const nodeName = nodeFile ? findNodeName(nodeFile) : null;
-				const expected = `${packageName}.${nodeName ?? '<node-name>'}`;
-				const property = findJsonProperty(root, 'node');
-
-				if (!property) {
-					const field = `"node": ${JSON.stringify(expected)}`;
-					const [firstProperty] = root.properties;
-					context.report({
-						node: root,
-						messageId: 'missingNode',
-						data: { expected },
-						fix: nodeName
-							? (fixer) =>
-									firstProperty
-										? fixer.insertTextBefore(
-												firstProperty,
-												`${field},${whitespaceBefore(context.sourceCode.text, firstProperty)}`,
-											)
-										: fixer.insertTextAfterRange([root.range[0], root.range[0] + 1], field)
-							: null,
-					});
-					return;
-				}
-
-				const { value } = property;
-				const actual = getStringLiteralValue(value);
-
-				const isValid = nodeName
-					? actual === expected
-					: actual !== null &&
-						actual.startsWith(`${packageName}.`) &&
-						actual.length > packageName.length + 1;
-				if (isValid) {
-					return;
-				}
-
-				context.report({
-					node: value,
-					messageId: 'wrongNode',
-					data: { actual: actual ?? context.sourceCode.getText(value), expected },
-					fix: nodeName ? (fixer) => fixer.replaceText(value, JSON.stringify(expected)) : null,
-				});
 			},
 		};
 	},
 });
+
+/**
+ * Checks the "node" field of the codex file whose top-level object is `root`.
+ * Shared with `valid-codex-file`
+ */
+export function checkNodeName(
+	root: TSESTree.ObjectExpression,
+	filename: string,
+	sourceCode: TSESLint.SourceCode,
+): Array<TSESLint.ReportDescriptor<NodeNameMessageId>> {
+	const packageJsonPath = findPackageJson(filename);
+	const packageName = packageJsonPath ? readPackageName(packageJsonPath) : null;
+	if (!packageJsonPath || !packageName) {
+		return [];
+	}
+
+	// n8n only reads the codex of a node registered in "n8n.nodes"
+	const nodeFile = findRegisteredNodeFile(packageJsonPath, filename);
+	if (nodeFile === undefined) {
+		return [];
+	}
+
+	const nodeName = nodeFile ? findNodeName(nodeFile) : null;
+	const expected = `${packageName}.${nodeName ?? '<node-name>'}`;
+	const property = findJsonProperty(root, 'node');
+
+	if (!property) {
+		const field = `"node": ${JSON.stringify(expected)}`;
+		const [firstProperty] = root.properties;
+		return [
+			{
+				node: root,
+				messageId: 'missingNode',
+				data: { expected },
+				fix: nodeName
+					? (fixer) =>
+							firstProperty
+								? fixer.insertTextBefore(
+										firstProperty,
+										`${field},${whitespaceBefore(sourceCode.text, firstProperty)}`,
+									)
+								: fixer.insertTextAfterRange([root.range[0], root.range[0] + 1], field)
+					: null,
+			},
+		];
+	}
+
+	const { value } = property;
+	const actual = getStringLiteralValue(value);
+
+	const isValid = nodeName
+		? actual === expected
+		: actual !== null &&
+			actual.startsWith(`${packageName}.`) &&
+			actual.length > packageName.length + 1;
+	if (isValid) {
+		return [];
+	}
+
+	return [
+		{
+			node: value,
+			messageId: 'wrongNode',
+			data: { actual: actual ?? sourceCode.getText(value), expected },
+			fix: nodeName ? (fixer) => fixer.replaceText(value, JSON.stringify(expected)) : null,
+		},
+	];
+}
 
 function readPackageName(packageJsonPath: string): string | null {
 	const name = readJsonObject(packageJsonPath)?.name;

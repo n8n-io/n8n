@@ -2,9 +2,7 @@ import type { AnyRuleModule } from '@typescript-eslint/utils/ts-eslint';
 
 import { AiNodePackageJsonRule } from './ai-node-package-json.js';
 import { ClassNameMatchesFilenameRule } from './class-name-matches-filename.js';
-import { CodexAllowedFieldsRule } from './codex-allowed-fields.js';
 import { CodexNodeNameRule } from './codex-node-name.js';
-import { CodexNodeVersionMatchRule } from './codex-node-version-match.js';
 import { CredClassFieldIconMissingRule } from './cred-class-field-icon-missing.js';
 import { CredClassOAuth2NamingRule } from './cred-class-oauth2-naming.js';
 import { CredentialDocumentationUrlRule } from './credential-documentation-url.js';
@@ -52,6 +50,7 @@ import { SingleCredentialPerNodeRule } from './single-credential-per-node.js';
 import { SingleRegularNodeRule } from './single-regular-node.js';
 import { TriggerNodeConventionsRule } from './trigger-node-conventions.js';
 import { ValidAuthorRule } from './valid-author.js';
+import { ValidCodexFileRule } from './valid-codex-file.js';
 import { ValidCredentialReferencesRule } from './valid-credential-references.js';
 import { ValidDescriptionRule } from './valid-description.js';
 import { ValidNodeCategoriesRule } from './valid-node-categories.js';
@@ -61,9 +60,7 @@ import { WebhookLifecycleCompleteRule } from './webhook-lifecycle-complete.js';
 export const rules = {
 	'ai-node-package-json': AiNodePackageJsonRule,
 	'class-name-matches-filename': ClassNameMatchesFilenameRule,
-	'codex-allowed-fields': CodexAllowedFieldsRule,
 	'codex-node-name': CodexNodeNameRule,
-	'codex-node-version-match': CodexNodeVersionMatchRule,
 	'no-restricted-globals': NoRestrictedGlobalsRule,
 	'no-restricted-imports': NoRestrictedImportsRule,
 	'credential-password-field': CredentialPasswordFieldRule,
@@ -109,6 +106,7 @@ export const rules = {
 	'require-node-description-fields': RequireNodeDescriptionFieldsRule,
 	'require-version': RequireVersionRule,
 	'valid-author': ValidAuthorRule,
+	'valid-codex-file': ValidCodexFileRule,
 	'valid-credential-references': ValidCredentialReferencesRule,
 	'valid-description': ValidDescriptionRule,
 	'valid-node-categories': ValidNodeCategoriesRule,

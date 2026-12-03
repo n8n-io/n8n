@@ -1,6 +1,6 @@
 # Require the "node" field in .node.json codex files to be "<package-name>.<node-name>" (`@n8n/community-nodes/codex-node-name`)
 
-⚠️ This rule _warns_ in the following configs: ✅ `recommended`, ☑️ `recommendedWithoutN8nCloudSupport`.
+❌ This rule is deprecated.
 
 🔧 This rule is automatically fixable by the [`--fix` CLI option](https://eslint.org/docs/latest/user-guide/command-line-interface#--fix).
 

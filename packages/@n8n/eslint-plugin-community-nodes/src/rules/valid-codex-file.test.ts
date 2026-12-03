@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll } from 'vitest';
 
-import { CodexNodeVersionMatchRule } from './codex-node-version-match.js';
+import { ValidCodexFileRule } from './valid-codex-file.js';
 
-const fixturesDir = mkdtempSync(join(tmpdir(), 'n8n-codex-node-version-match-'));
+const fixturesDir = mkdtempSync(join(tmpdir(), 'n8n-valid-codex-file-'));
 
 afterAll(() => {
 	rmSync(fixturesDir, { recursive: true, force: true });
@@ -62,7 +62,7 @@ function nodePackage(versionProperties: string, codexContent: string) {
 
 const ruleTester = new RuleTester();
 
-ruleTester.run('codex-node-version-match', CodexNodeVersionMatchRule, {
+ruleTester.run('valid-codex-file: nodeVersion', ValidCodexFileRule, {
 	valid: [
 		{
 			name: 'a node with a single version',
@@ -251,5 +251,108 @@ exports.Foo = Foo;
 			...nodePackage('version: 1.1,', codex()),
 			errors: [{ messageId: 'missingNodeVersion', data: { expected: '1.1' } }],
 		},
+	],
+});
+
+ruleTester.run('valid-codex-file: unsupported fields', ValidCodexFileRule, {
+	valid: [
+		{
+			name: 'a codex with every supported field',
+			filename: 'Example.node.json',
+			code: `{
+				"node": "n8n-nodes-example.example",
+				"nodeVersion": "1.0",
+				"codexVersion": "1.0",
+				"categories": ["Development"],
+				"resources": {
+					"credentialDocumentation": [{ "url": "https://example.com/credentials" }],
+					"primaryDocumentation": [{ "url": "https://example.com/docs" }]
+				},
+				"alias": ["example"]
+			}`,
+		},
+		{
+			name: 'a codex with some of the supported fields',
+			filename: 'Example.node.json',
+			code: '{ "node": "n8n-nodes-example.example", "categories": ["Development"] }',
+		},
+		{
+			name: 'an empty codex',
+			filename: 'Example.node.json',
+			code: '{}',
+		},
+		{
+			name: 'fields nested in a supported field are not checked',
+			filename: 'Example.node.json',
+			code: '{ "resources": { "somethingElse": [] } }',
+		},
+		{
+			name: 'a path in a nested directory',
+			filename: 'nodes/Example/Example.node.json',
+			code: '{ "node": "n8n-nodes-example.example" }',
+		},
+		{
+			name: 'a JSON file that is not a codex file is ignored',
+			filename: 'package.json',
+			code: '{ "name": "n8n-nodes-example", "version": "1.0.0" }',
+		},
+	],
+	invalid: [
+		{
+			name: 'an unsupported field',
+			filename: 'Example.node.json',
+			code: '{ "node": "n8n-nodes-example.example", "subcategories": {} }',
+			errors: [{ messageId: 'unsupportedCodexField', data: { field: 'subcategories' } }],
+		},
+		{
+			name: 'each unsupported field is reported',
+			filename: 'Example.node.json',
+			code: '{ "node": "n8n-nodes-example.example", "icon": "icon.svg", "tags": ["a"] }',
+			errors: [
+				{ messageId: 'unsupportedCodexField', data: { field: 'icon' } },
+				{ messageId: 'unsupportedCodexField', data: { field: 'tags' } },
+			],
+		},
+		{
+			name: 'a field that differs only in casing',
+			filename: 'Example.node.json',
+			code: '{ "Categories": ["Development"] }',
+			errors: [{ messageId: 'unsupportedCodexField', data: { field: 'Categories' } }],
+		},
+		{
+			name: 'an unsupported field in a codex in a nested directory',
+			filename: 'nodes/Example/Example.node.json',
+			code: '{ "node": "n8n-nodes-example.example", "version": 1 }',
+			errors: [{ messageId: 'unsupportedCodexField', data: { field: 'version' } }],
+		},
+	],
+});
+
+ruleTester.run('valid-codex-file: all findings of one file', ValidCodexFileRule, {
+	valid: [],
+	invalid: [
+		(() => {
+			const { filename, code } = nodePackage(
+				'version: 1,',
+				'{"node":"n8n-nodes-example","nodeVersion":"2.0","color":"red"}',
+			);
+			return {
+				name: 'a codex with a wrong node, a wrong nodeVersion and an unsupported field',
+				filename,
+				code,
+				output: '{"node":"n8n-nodes-example.foo","nodeVersion":"1.0","color":"red"}',
+				errors: [
+					{
+						messageId: 'wrongNode',
+						data: { actual: 'n8n-nodes-example', expected: 'n8n-nodes-example.foo' },
+					},
+					{
+						messageId: 'wrongNodeVersion',
+						data: { actual: '2.0', version: '1', expected: '1.0' },
+					},
+					{ messageId: 'unsupportedCodexField', data: { field: 'color' } },
+				],
+			};
+		})(),
 	],
 });
