@@ -31,6 +31,7 @@
     "lint:fix": "oxlint --type-aware . --fix",
     "watch": "tsc -p tsconfig.build.json --watch",
     "test": "vitest run",
+    "test:chaos": "N8N_LOG_LEVEL=silent vitest run --silent=false --config vitest.config.chaos.ts",
     "test:unit": "vitest run",
     "test:dev": "vitest --silent=false"
   },
@@ -47,8 +48,11 @@
   "devDependencies": {
     "@n8n/backend-test-utils": "workspace:*",
     "@n8n/oxlint-config": "workspace:*",
+    "@n8n/typeorm": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
+    "@testcontainers/postgresql": "catalog:",
+    "n8n-containers": "workspace:*",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
     "typescript": "catalog:typescript",
