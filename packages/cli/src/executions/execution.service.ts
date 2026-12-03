@@ -211,7 +211,8 @@ export class ExecutionService {
 			},
 		);
 
-		const parentAgentRun = execution.data.parentAgentRun;
+		// A retry copies the run data of the original execution, but its caller starts it.
+		const parentAgentRun = execution.mode === 'retry' ? undefined : execution.data.parentAgentRun;
 
 		return {
 			...execution,
