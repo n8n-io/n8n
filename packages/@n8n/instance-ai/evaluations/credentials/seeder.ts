@@ -462,7 +462,8 @@ export async function createDeclaredCredentials(
 			...(decl.blank ? { blank: true } : {}),
 			...(decl.realModelKey ? { realModelKey: true } : {}),
 			...(options?.projectId !== undefined ? { projectId: options.projectId } : {}),
-			simulatedData: options?.simulatedData,
+			// A credential the case declares broken keeps a token that no service accepts.
+			...(decl.valid === false ? {} : { simulatedData: options?.simulatedData }),
 		});
 		options?.onCreated?.(cred.id);
 		created.push(cred);
