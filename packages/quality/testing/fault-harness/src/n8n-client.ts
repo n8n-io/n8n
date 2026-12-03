@@ -44,8 +44,8 @@ export class N8nClient {
 		if (res.status !== 200) throw new Error(`login failed: ${res.status}`);
 	}
 
-	/** Creates and activates a workflow and returns its id. */
-	async createWorkflow(workflow: Record<string, unknown>) {
+	/** Creates and activates a workflow and returns its id; with `activate: 'try'`, an activation the version refuses is ignored. */
+	async createWorkflow(workflow: Record<string, unknown>, options: { activate?: 'try' } = {}) {
 		const created = await this.request('POST', '/rest/workflows', workflow);
 		if (created.status !== 200) throw new Error(`create workflow: ${JSON.stringify(created.body)}`);
 		const { id, versionId } = (created.body as { data: { id: string; versionId: string } }).data;
@@ -53,7 +53,7 @@ export class N8nClient {
 		if (res.status === 404 || res.status === 405) {
 			res = await this.request('PATCH', `/rest/workflows/${id}`, { active: true, versionId });
 		}
-		if (res.status !== 200) {
+		if (res.status !== 200 && options.activate !== 'try') {
 			throw new Error(`activate workflow: ${JSON.stringify(res.body)}`);
 		}
 		return id;

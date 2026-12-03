@@ -3,6 +3,10 @@ import { z } from 'zod';
 /** Compiled files the hooks patch, as path suffixes inside the n8n image. */
 export const FILES = {
 	jobProcessor: 'n8n/dist/scaling/job-processor.js',
+	taskRequester: 'n8n/dist/task-runners/task-managers/task-requester.js',
+	taskBroker: 'n8n/dist/task-runners/task-broker/task-broker.service.js',
+	workflowExecute: 'n8n-core/dist/execution-engine/workflow-execute.js',
+	bullJob: 'bull/lib/job.js',
 	bullScripts: 'bull/lib/scripts.js',
 	engineExecutionStart: '@n8n/engine/dist/execution/execution-start-handler.js',
 	engineStepReady: '@n8n/engine/dist/execution/step-ready-handler.js',
