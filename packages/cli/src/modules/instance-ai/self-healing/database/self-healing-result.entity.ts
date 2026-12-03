@@ -62,6 +62,7 @@ export class SelfHealingResult extends WithTimestampsAndStringId {
 	completedAt: Date;
 
 	// Execution references can outlive v1 pruning and can point to the v2 data plane.
+	@Index()
 	@Column({ type: 'varchar', length: 36 })
 	executionId: string;
 
