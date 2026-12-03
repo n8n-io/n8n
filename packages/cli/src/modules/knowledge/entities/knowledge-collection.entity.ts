@@ -16,7 +16,11 @@ import { Column, Entity, Index } from '@n8n/typeorm';
 @Index(['projectId', 'name'], { unique: true })
 @Index(['agentId'], { unique: true })
 export class KnowledgeCollection extends WithTimestampsAndStringId {
-	/** Unique in the owner project of a shared collection. */
+	/**
+	 * Unique in the home project, for both kinds. The personal project of a
+	 * service account holds only the private collection of its one agent, so the
+	 * index restricts nothing there, and the name checks mirror it.
+	 */
 	@Column({ type: 'varchar', length: 128 })
 	name: string;
 
