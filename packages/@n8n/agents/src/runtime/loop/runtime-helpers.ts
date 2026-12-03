@@ -5,7 +5,6 @@
 import type { FinishReason as AiFinishReason } from 'ai';
 
 import type { ModelTurnError } from '../../types/runtime/agent-loop';
-import type { MaxOutputTokensConfig } from '../../types/runtime/agent-runtime';
 import { stripInvisibleUnicode, wrapUntrustedData } from '../../sdk/untrusted-content';
 import type { StreamChunk, TokenUsage, McpConnectionFailedEvent } from '../../types';
 import type { AgentMessage, ContentToolCall } from '../../types/sdk/message';
@@ -120,16 +119,6 @@ export function isReasoningOnlyStop(turn: {
 	);
 }
 
-function outputLimitMessage(outputLimit: MaxOutputTokensConfig | undefined): string {
-	if (!outputLimit) {
-		return 'The model reached its output token limit before it returned an answer. Reduce the request scope or use another model.';
-	}
-	const reached = `The model reached the limit of ${outputLimit.limit} output tokens before it returned an answer.`;
-	return outputLimit.envVarName
-		? `${reached} Reduce the request scope, or raise the limit with the ${outputLimit.envVarName} environment variable.`
-		: `${reached} Reduce the request scope or use another model.`;
-}
-
 /**
  * Classify a turn that produced no output as a recognized failure, or return
  * `undefined` when it doesn't look like a provider rejection. Some providers
@@ -142,7 +131,8 @@ export function classifyModelTurnError(turn: {
 	aiFinishReason: string;
 	newMessages: AgentMessage[];
 	providerError?: RawProviderError;
-	outputLimit?: MaxOutputTokensConfig;
+	/** The output token limit set on the agent, if any. */
+	outputLimit?: number;
 }): ModelTurnError | undefined {
 	if (hasActionableContent(turn.newMessages)) return undefined;
 	if (!EMPTY_RESPONSE_ERROR_FINISH_REASONS.has(turn.aiFinishReason)) return undefined;
@@ -150,7 +140,14 @@ export function classifyModelTurnError(turn: {
 	const guidance =
 		'This can be a provider-side false positive — try rephrasing the message, clearing the chat history, or switching models.';
 	if (turn.aiFinishReason === 'length') {
-		return { type: 'no_output', message: outputLimitMessage(turn.outputLimit) };
+		const reached =
+			turn.outputLimit === undefined
+				? 'its output token limit'
+				: `the limit of ${turn.outputLimit} output tokens`;
+		return {
+			type: 'no_output',
+			message: `The model reached ${reached} before it returned an answer. Reduce the request scope or use another model.`,
+		};
 	}
 	if (turn.providerError) {
 		return {

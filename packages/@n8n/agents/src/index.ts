@@ -432,6 +432,7 @@ export type { CreatePlannerTodosToolOptions } from './runtime/tools/planner-todo
 export type { CreateWriteTodosToolOptions } from './runtime/tools/write-todos-tool';
 export { isAttachmentValidationError } from './runtime/model/attachment-validation-error';
 export { PromptCacheParamsError } from './runtime/model/prompt-cache-params-error';
+export { OutputLimitReachedError } from './runtime/model/output-limit-reached-error';
 export { createEmbeddingModel } from './runtime/model/model-factory';
 export { generateTitleFromMessage } from './runtime/memory/title-generation';
 export {

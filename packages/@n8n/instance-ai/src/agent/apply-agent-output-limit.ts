@@ -24,6 +24,5 @@ export function applyAgentOutputLimit(
 			: usesAnthropicSdkOutputLimit(modelId)
 				? UNKNOWN_ANTHROPIC_MODEL_MAX_OUTPUT_TOKENS
 				: undefined;
-	if (limit === undefined) return;
-	agent.maxOutputTokens({ limit, envVarName: 'N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS' });
+	if (limit !== undefined) agent.maxOutputTokens(limit);
 }

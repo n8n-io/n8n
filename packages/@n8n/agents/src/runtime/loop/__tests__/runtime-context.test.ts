@@ -195,7 +195,7 @@ describe('Foundry reasoning', () => {
 describe('output token limit', () => {
 	const alias = { id: 'anthropic/my-gateway-alias', apiKey: 'key', url: 'https://gateway.test/v1' };
 	const thinking = { mode: 'adaptive' as const };
-	const agentLimit = { limit: 5_000, envVarName: 'N8N_EXAMPLE_MAX_OUTPUT_TOKENS' };
+	const agentLimit = 5_000;
 
 	it.each([
 		{

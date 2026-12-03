@@ -130,10 +130,7 @@ describe('runCloudBrowserAgent', () => {
 
 		await runCloudBrowserAgent({ ...makeOptions(), maxOutputTokens: 20_000 });
 
-		expect(agents[0].maxOutputTokens).toHaveBeenCalledWith({
-			limit: 20_000,
-			envVarName: 'N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS',
-		});
+		expect(agents[0].maxOutputTokens).toHaveBeenCalledWith(20_000);
 	});
 
 	it('gives the agent the goal and the start URL', async () => {

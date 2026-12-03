@@ -2,7 +2,7 @@ import type { ProviderOptions } from '@ai-sdk/provider-utils';
 import { isAzureFoundryAnthropicModel, splitModelId } from '@n8n/ai-utilities/agent-config';
 import type { LanguageModel, Output } from 'ai';
 
-import type { AgentRuntimeConfig, MaxOutputTokensConfig } from '../../types/runtime/agent-runtime';
+import type { AgentRuntimeConfig } from '../../types/runtime/agent-runtime';
 import { isRuntimeSkillCatalog, isRuntimeToolCatalog } from '../../sdk/message';
 import { renderDynamicSkillCatalog } from '../../skills/prompt';
 import { UNTRUSTED_OUTPUT_DOCTRINE } from '../../sdk/untrusted-content';
@@ -92,7 +92,7 @@ export interface StaticLoopContext {
 	providerOptions?: Record<string, JSONObject>;
 	outputSpec?: ReturnType<typeof Output.object>;
 	maxOutputTokens?: number;
-	outputLimit?: MaxOutputTokensConfig;
+	outputLimit?: number;
 }
 
 /**
@@ -139,13 +139,14 @@ export class RuntimeContextBuilder {
 		// or of the model quirks goes to the SDK unchanged.
 		const outputLimit =
 			execOptions?.maxOutputTokens === undefined ? this.config.maxOutputTokens : undefined;
-		const fitted = outputLimit
-			? fitThinkingBudgetIntoOutputLimit(outputLimit.limit, providerOptions)
-			: {
-					maxOutputTokens:
-						execOptions?.maxOutputTokens ?? resolveDefaultMaxOutputTokens(this.modelId),
-					providerOptions,
-				};
+		const fitted =
+			outputLimit !== undefined
+				? fitThinkingBudgetIntoOutputLimit(outputLimit, providerOptions)
+				: {
+						maxOutputTokens:
+							execOptions?.maxOutputTokens ?? resolveDefaultMaxOutputTokens(this.modelId),
+						providerOptions,
+					};
 
 		return {
 			model,
@@ -154,7 +155,7 @@ export class RuntimeContextBuilder {
 			providerOptions: fitted.providerOptions as Record<string, JSONObject> | undefined,
 			outputSpec,
 			maxOutputTokens: fitted.maxOutputTokens,
-			...(outputLimit ? { outputLimit } : {}),
+			...(outputLimit !== undefined ? { outputLimit } : {}),
 		};
 	}
 

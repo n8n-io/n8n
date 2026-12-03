@@ -94,15 +94,9 @@ describe('classifyModelTurnError', () => {
 		},
 		{
 			name: 'names the limit of the agent',
-			outputLimit: { limit: 32_000 },
+			outputLimit: 32_000,
 			expected:
 				'The model reached the limit of 32000 output tokens before it returned an answer. Reduce the request scope or use another model.',
-		},
-		{
-			name: 'names the variable that changes the limit',
-			outputLimit: { limit: 32_000, envVarName: 'N8N_EXAMPLE_MAX_OUTPUT_TOKENS' },
-			expected:
-				'The model reached the limit of 32000 output tokens before it returned an answer. Reduce the request scope, or raise the limit with the N8N_EXAMPLE_MAX_OUTPUT_TOKENS environment variable.',
 		},
 	])('$name', ({ outputLimit, expected }) => {
 		expect(

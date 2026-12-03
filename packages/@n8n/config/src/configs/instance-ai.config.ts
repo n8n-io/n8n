@@ -308,7 +308,7 @@ export class InstanceAiConfig {
 
 	/**
 	 * Maximum number of output tokens, thinking tokens included, for each request the n8n Assistant sends to its main model. Set to 0 to let n8n choose the limit automatically.
-	 * A value above the model's real limit makes the provider reject the request, so check the limit of the model behind your gateway before you raise it.
+	 * When the value is above the model's limit, n8n lowers it for a Claude model that it recognizes by name, and other endpoints can reject the request.
 	 */
 	@Env('N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS', nonnegativeIntSchema)
 	maxOutputTokens: number = 0;

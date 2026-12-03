@@ -1,7 +1,8 @@
+import { OutputLimitReachedError } from '../../runtime/model/output-limit-reached-error';
 import { Agent } from '../agent';
 
 describe('Agent output token limit', () => {
-	it('sends the limit in the request and names it when the model reaches it', async () => {
+	it('sends the limit in the request and reports it when the model reaches it', async () => {
 		const requests: Array<Record<string, unknown>> = [];
 		const modelFetch = vi.fn(async (url: string, init: { body: string }) => {
 			if (!url.endsWith('/messages')) return new Response(null, { status: 404 });
@@ -21,7 +22,7 @@ describe('Agent output token limit', () => {
 			.model({ id: 'anthropic/my-gateway-alias', apiKey: 'key', url: 'https://gateway.test/v1' })
 			.instructions('Test agent.')
 			.thinking('anthropic', { mode: 'adaptive' })
-			.maxOutputTokens({ limit: 5_000, envVarName: 'N8N_EXAMPLE_MAX_OUTPUT_TOKENS' })
+			.maxOutputTokens(5_000)
 			.modelFetch(modelFetch as never);
 
 		const result = await agent.generate('Hello');
@@ -31,8 +32,11 @@ describe('Agent output token limit', () => {
 			max_tokens: 5_000,
 			thinking: { type: 'enabled', budget_tokens: 2_500 },
 		});
-		expect(String(result.error)).toContain(
-			'The model reached the limit of 5000 output tokens before it returned an answer. Reduce the request scope, or raise the limit with the N8N_EXAMPLE_MAX_OUTPUT_TOKENS environment variable.',
-		);
+		expect(result.error).toBeInstanceOf(OutputLimitReachedError);
+		expect(result.error).toMatchObject({
+			limit: 5_000,
+			message:
+				'The model reached the limit of 5000 output tokens before it returned an answer. Reduce the request scope or use another model.',
+		});
 	});
 });

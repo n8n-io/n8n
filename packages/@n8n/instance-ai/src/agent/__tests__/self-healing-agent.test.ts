@@ -211,10 +211,7 @@ describe('createSelfHealingAgent', () => {
 			maxOutputTokens: 20_000,
 		});
 
-		expect(setMaxOutputTokens).toHaveBeenCalledWith({
-			limit: 20_000,
-			envVarName: 'N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS',
-		});
+		expect(setMaxOutputTokens).toHaveBeenCalledWith(20_000);
 		setMaxOutputTokens.mockRestore();
 	});
 

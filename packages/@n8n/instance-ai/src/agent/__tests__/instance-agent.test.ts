@@ -1219,10 +1219,7 @@ describe('createInstanceAgent', () => {
 			maxOutputTokens: 20_000,
 		} as never);
 
-		expect(mockAgentInstances[0]?.maxOutputTokens).toHaveBeenCalledWith({
-			limit: 20_000,
-			envVarName: 'N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS',
-		});
+		expect(mockAgentInstances[0]?.maxOutputTokens).toHaveBeenCalledWith(20_000);
 	});
 
 	it('reports MCP connection failures to the SDK agent so the runtime can inject a model note', async () => {

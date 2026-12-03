@@ -15,7 +15,6 @@ import type { GuardrailStop } from '../sdk/guardrail';
 import type { ExecutionOptions, RunOptions } from '../sdk/agent';
 import type { AgentDbMessage, AgentMessage } from '../sdk/message';
 import type { AgentMessageList } from '../../runtime/model/message-list';
-import type { MaxOutputTokensConfig } from './agent-runtime';
 import type { ToolCallBatchResult, ToolCallInput, ToolCallSuspension } from './tool-execution';
 
 type RunCallOptions = (RunOptions & ExecutionOptions) | undefined;
@@ -68,7 +67,7 @@ export interface ModelCallContext {
 	outputSpec?: ReturnType<typeof Output.object>;
 	maxOutputTokens?: number;
 	/** The limit set on the agent, for the error when the model reaches it. */
-	outputLimit?: MaxOutputTokensConfig;
+	outputLimit?: number;
 	onInputRejected?: (error: unknown) => Promise<void>;
 	/** Called when the model begins to stream a tool call's input. Must not throw. */
 	onToolInputStart?: (toolName: string) => void;

@@ -94,7 +94,6 @@ import type {
 	ResumeOptions,
 	McpConnectionFailedEvent,
 } from '../types';
-import type { MaxOutputTokensConfig } from '../types/runtime/agent-runtime';
 import type { AgentEvent } from '../types/runtime/event';
 import type { StreamChunk } from '../types/sdk/agent';
 import type { AgentBuilder } from '../types/sdk/agent-builder';
@@ -288,7 +287,7 @@ export class Agent implements BuiltAgent, AgentBuilder {
 
 	private reasoningLevel?: ReasoningLevel;
 
-	private maxOutputTokensConfig?: MaxOutputTokensConfig;
+	private maxOutputTokensLimit?: number;
 
 	private promptCachingConfig?: PromptCachingConfig;
 
@@ -673,8 +672,8 @@ export class Agent implements BuiltAgent, AgentBuilder {
 	 * Set the output token limit of each model call. A sub-agent can run another
 	 * model, so it does not inherit the limit.
 	 */
-	maxOutputTokens(config: MaxOutputTokensConfig): this {
-		this.maxOutputTokensConfig = config;
+	maxOutputTokens(limit: number): this {
+		this.maxOutputTokensLimit = limit;
 		return this;
 	}
 
@@ -1415,7 +1414,7 @@ export class Agent implements BuiltAgent, AgentBuilder {
 			checkpointStorage: this.checkpointStore,
 			thinking: this.thinkingConfig,
 			reasoning: this.reasoningLevel,
-			maxOutputTokens: this.maxOutputTokensConfig,
+			maxOutputTokens: this.maxOutputTokensLimit,
 			promptCaching: this.promptCachingConfig,
 			nativeToolDeferral: this.nativeToolDeferralConfig,
 			toolDeferral: this.toolDeferralConfig,

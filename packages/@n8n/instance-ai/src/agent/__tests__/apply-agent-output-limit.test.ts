@@ -27,10 +27,7 @@ describe('applyAgentOutputLimit', () => {
 
 		applyAgentOutputLimit(agent as unknown as Agent, model, configured);
 
-		expect(agent.maxOutputTokens).toHaveBeenCalledWith({
-			limit,
-			envVarName: 'N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS',
-		});
+		expect(agent.maxOutputTokens).toHaveBeenCalledWith(limit);
 	});
 
 	it.each(['anthropic/claude-opus-5-5', 'openai/my-gateway-alias', 'custom/my-gateway-alias'])(
