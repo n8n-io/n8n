@@ -15,7 +15,12 @@ import type {
 	RequestPath,
 	WithRequestTarget,
 } from 'n8n-workflow';
-import { NodeApiError, NodeOperationError, requestUrl } from 'n8n-workflow';
+import {
+	NodeApiError,
+	NodeOperationError,
+	getCredentialAllowedDomains,
+	requestUrl,
+} from 'n8n-workflow';
 
 import { N8N_CLIENT_HEADER, N8N_CLIENT_N8N_NODE } from '@n8n/constants';
 
@@ -39,6 +44,12 @@ export async function apiRequest(
 	const credentials = await this.getCredentials<N8nApiCredentials>('n8nApi');
 	const baseUrl = credentials.baseUrl;
 	const normalizedBaseUrl = baseUrl.replace(/([^:])\/{2,}/g, '$1/').replace(/\/+$/, '');
+	const allowedDomains = getCredentialAllowedDomains({
+		node: this.getNode(),
+		credentialData: credentials,
+		credentialOwnedSurface: true,
+		nodeEndpointUrl: normalizedBaseUrl,
+	});
 
 	try {
 		const options: WithRequestTarget<IRequestOptions, 'uri'> = {
@@ -48,6 +59,7 @@ export async function apiRequest(
 			uri: requestUrl`${normalizedBaseUrl}/${endpoint}`,
 			json: true,
 			headers: { [N8N_CLIENT_HEADER]: N8N_CLIENT_N8N_NODE },
+			allowedDomains,
 		};
 
 		return await this.helpers.requestWithAuthentication.call(this, 'n8nApi', options);
