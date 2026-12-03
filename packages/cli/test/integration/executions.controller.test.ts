@@ -480,14 +480,68 @@ describe('PATCH /executions/:id', () => {
 			.expect(400);
 	});
 
-	test('reports annotating an engine v2 execution as not implemented', async () => {
+	test('reports an engine v2 execution as not found when absent from the data plane', async () => {
 		await createWorkflow({}, owner);
 
 		await testServer
 			.authAgentFor(owner)
 			.patch('/executions/01a038ae-c4a8-7799-8a3e-e3c2ca055cfa')
 			.send({ vote: 'up' })
-			.expect(501);
+			.expect(404);
+	});
+
+	test('annotates an engine v2 execution and persists the vote', async () => {
+		const v2ExecutionId = '01a038ae-c4a8-7799-8a3e-e3c2ca055cfa';
+		const workflow = await createWorkflow({}, owner);
+		const setExecutionRetention = vi.fn().mockResolvedValue(true);
+		const getExecution = vi.fn().mockResolvedValue({
+			id: v2ExecutionId,
+			workflowId: workflow.id,
+			status: 'completed',
+			mode: 'manual',
+			hostMode: 'manual',
+			graph: { nodes: [], edges: [], seeded: [] },
+			workflow: {
+				id: workflow.id,
+				name: workflow.name,
+				nodes: [],
+				connections: {},
+				settings: {},
+				nodeGroups: [],
+			},
+			parent: null,
+			errorSource: null,
+			createdAt: '2026-08-25T10:00:00.000Z',
+			updatedAt: '2026-08-25T10:00:05.000Z',
+			finishedAt: '2026-08-25T10:00:05.000Z',
+		});
+
+		Container.get(EngineDataPlaneProxyService).registerProvider({
+			startExecution: vi.fn(),
+			getExecution,
+			searchExecutions: vi.fn().mockResolvedValue({ items: [], nextCursor: null, total: 0 }),
+			findLatestExecution: vi.fn(),
+			cancelExecution: vi.fn(),
+			locateResume: vi.fn(),
+			resolveStep: vi.fn(),
+			readApprovalCallback: vi.fn(),
+			setExecutionRetention,
+		});
+
+		await testServer
+			.authAgentFor(owner)
+			.patch(`/executions/${v2ExecutionId}`)
+			.send({ vote: 'up' })
+			.expect(200);
+
+		expect(setExecutionRetention).toHaveBeenCalledWith(v2ExecutionId, true);
+
+		const getResponse = await testServer
+			.authAgentFor(owner)
+			.get(`/executions/${v2ExecutionId}`)
+			.expect(200);
+
+		expect(getResponse.body.data.annotation).toEqual({ vote: 'up', tags: [] });
 	});
 
 	test('reports an engine v2 execution as not found when no workflow is accessible', async () => {
