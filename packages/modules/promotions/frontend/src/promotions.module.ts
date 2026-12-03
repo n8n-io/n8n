@@ -1,4 +1,4 @@
-import { promotionDirectionSchema, type PromotionDirection } from '@n8n/api-types';
+import type { PromotionDirection } from '@n8n/api-types';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { capabilities, capabilityRegistry, defineFrontendModule } from '@n8n/frontend-module-sdk';
 import { useI18n } from '@n8n/i18n';
@@ -158,7 +158,11 @@ export const PromotionsModule = defineFrontendModule({
 					name: PROMOTIONS_PROJECT_ENVIRONMENT_ADD_VIEW,
 					component: EnvironmentView,
 					props: ({ params }: RouteLocationNormalized) => ({
-						direction: promotionDirectionSchema.safeParse(params.direction).data,
+						// the path regex limits the value; compare to narrow without a runtime import
+						direction:
+							params.direction === 'apply' || params.direction === 'promote'
+								? params.direction
+								: undefined,
 						scope: 'projects',
 					}),
 					beforeEnter: requireProjectEnvironments,

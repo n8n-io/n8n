@@ -515,13 +515,14 @@ describe('PromotionsSettingsView', () => {
 			await waitFor(() => expect(toggle).toBeEnabled());
 			await userEvent.click(toggle);
 
-			await waitFor(() =>
+			await waitFor(() => {
 				expect(showMessage).toHaveBeenCalledWith({
 					title: 'Delete the project environments first, then turn off project environments',
 					type: 'error',
 					duration: 0,
-				}),
-			);
+				});
+				expect(toggle).toBeChecked();
+			});
 		});
 
 		it('shows what the server stored and an error when saving fails', async () => {
