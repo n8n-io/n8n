@@ -72,6 +72,7 @@ export interface StoredLeaseDigest {
 }
 
 export interface LeaseRemovalResult {
+	deleted: string[];
 	marked: string[];
 	skipped: string[];
 }
@@ -391,17 +392,18 @@ export class LeaseRepository {
 		return updated;
 	}
 
-	/** Deletes the keys nobody locks and marks the held ones removed and revoked. Returns the marked keys and the keys locked in both passes. */
+	/** Deletes the keys nobody locks and marks the held ones removed and revoked. Returns the deleted keys, the marked keys and the keys locked in both passes. */
 	async removeOrMarkRemoved(
 		leaseKind: string,
 		keys: readonly string[],
 		ctx: OperationContext,
 	): Promise<LeaseRemovalResult> {
 		return await this.table.runInTransaction(ctx, async (manager) => {
-			const removal: LeaseRemovalResult = { marked: [], skipped: [] };
+			const removal: LeaseRemovalResult = { deleted: [], marked: [], skipped: [] };
 			for (let start = 0; start < keys.length; start += REMOVE_CHUNK_SIZE) {
 				const chunk = keys.slice(start, start + REMOVE_CHUNK_SIZE);
 				if (!this.isPostgres) {
+					removal.deleted.push(...(await this.selectKeys(manager, leaseKind, chunk)));
 					await manager
 						.createQueryBuilder()
 						.delete()
@@ -421,6 +423,7 @@ export class LeaseRepository {
 							keys: deletable,
 						})
 						.execute();
+					removal.deleted.push(...deletable);
 				}
 				const deleted = new Set(deletable);
 				const remaining = chunk.filter((key) => !deleted.has(key));
