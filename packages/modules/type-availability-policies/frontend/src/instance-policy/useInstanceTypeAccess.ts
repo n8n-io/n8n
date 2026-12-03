@@ -40,11 +40,23 @@ export function useInstanceTypeAccess(kind: RestrictedTypeKind) {
 		void instancePolicy.loadAccess();
 	});
 
+	/**
+	 * A save that still runs can fail, so its access does not count as the current access. A save
+	 * of the current access is not a no-op: the server adds a rule that names the type.
+	 */
+	function needsChange(type: InstanceTypeAccessRow, access: PolicyAction): boolean {
+		const change = pending.get(type.name);
+		return type.access !== access || (change !== undefined && change.savedVersion === undefined);
+	}
+
 	/** `label` names the type in the review that asks before a type in use is restricted. */
 	async function changeAccess(typeName: string, access: PolicyAction, label: string) {
 		// A refused review leaves no pending entry, so the row keeps its access.
 		const approved = restrictReview.reviewChange(instancePolicy, kind, typeName, access, label);
 		if (approved !== true && !(await approved)) return;
+		// Allowed can replace a restriction that waited for its review while the type stayed allowed.
+		const type = types.value.find(({ name }) => name === typeName);
+		if (type && !needsChange(type, access)) return;
 
 		const change = start(typeName, access);
 		const result = await instancePolicy.setAccess(kind, typeName, access);
@@ -73,13 +85,7 @@ export function useInstanceTypeAccess(kind: RestrictedTypeKind) {
 		}
 
 		const toChange = editable
-			.filter(({ item, type }) => {
-				// A save that still runs can fail, so its access does not count as the current access.
-				const change = pending.get(item.name);
-				return (
-					type.access !== access || (change !== undefined && change.savedVersion === undefined)
-				);
-			})
+			.filter(({ type }) => needsChange(type, access))
 			.map(({ item }) => item);
 		if (toChange.length === 0) return false;
 		const names = toChange.map(({ name }) => name);

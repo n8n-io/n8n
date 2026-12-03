@@ -206,12 +206,8 @@ describe('useInstanceTypeAccess', () => {
 			await restrict;
 
 			expect(useRestrictReviewStore().request).toBeNull();
-			expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(1);
-			expect(mocks.setInstanceTypeAccess).not.toHaveBeenCalledWith(
-				expect.anything(),
-				'node',
-				expect.objectContaining({ changes: [expect.objectContaining({ access: 'deny' })] }),
-			);
+			// Slack stays allowed, so neither pick saves: an allow save would add a rule for it.
+			expect(mocks.setInstanceTypeAccess).not.toHaveBeenCalled();
 		});
 
 		it('marks the row as checking while its counts load', async () => {
@@ -234,6 +230,10 @@ describe('useInstanceTypeAccess', () => {
 
 		it('never asks before allowing a type', async () => {
 			mocks.fetchNodeTypeUsage.mockResolvedValue({ 'n8n-nodes-base.slack': inUse });
+			mocks.fetchInstanceAccess.mockResolvedValue({
+				...nodeAccess(1),
+				types: [{ name: 'n8n-nodes-base.slack', access: 'deny', matchedRuleId: 'r1' }],
+			});
 			await setup();
 			mocks.setInstanceTypeAccess.mockResolvedValue({ ...nodePolicy(2), warnings: [] });
 			const { changeAccess } = useInstanceTypeAccess('node');
