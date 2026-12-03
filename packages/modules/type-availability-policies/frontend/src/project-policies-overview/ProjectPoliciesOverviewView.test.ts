@@ -728,7 +728,62 @@ describe('ProjectPoliciesOverviewView', () => {
 
 			summaries.resolve(NODE_SUMMARIES);
 			await findPopupItem(OPTION, 'Notion Trigger');
-			expect(popupLabels(OPTION)).not.toContain(NOTION_TRIGGER);
+			expect(popupLabels(OPTION)).toEqual(['Notion', 'Notion Trigger', 'Notion API']);
+		});
+
+		it('filters on the first key typed after the field is cleared', async () => {
+			api.fetchTypeProjectAccess.mockResolvedValue(
+				projectAccess('deny', () => ({ access: 'deny', source: 'instance-lock' })),
+			);
+			const view = await renderLoaded();
+			await pickType(view, 'Notion Trigger');
+			await view.findByText('Notion Trigger access');
+
+			await userEvent.click(view.getByRole('button', { name: 'Clear selection' }));
+			await userEvent.keyboard('h');
+
+			await findPopupItem(OPTION, 'Anthropic Chat Model');
+			expect(popupLabels(OPTION)).toEqual(['Anthropic Chat Model']);
+		});
+
+		it('lists at most 50 types of a kind and keeps the picked type in the list', async () => {
+			const names = Array.from({ length: 60 }, (_, index) => `n8n-nodes-base.many${index}`);
+			const label = (index: number) => `Type ${String(index).padStart(2, '0')}`;
+			api.fetchInstanceAccess.mockImplementation(async (_context, kind: 'node' | 'credential') => ({
+				scopeId: null,
+				version: 1,
+				defaultAction: 'allow',
+				types: kind === 'node' ? names.map(listed) : CREDENTIAL_ACCESS,
+			}));
+			api.fetchNodeTypeSummaries.mockResolvedValue(
+				new Map(names.map((name, index) => [name, summary(label(index))])),
+			);
+			api.fetchTypeProjectAccess.mockResolvedValue(
+				projectAccess('allow', () => ({ access: 'allow', source: 'instance' })),
+			);
+			const view = await renderLoaded();
+			const input = view.getByRole('combobox', { name: TYPE_ACCESS_LABEL });
+
+			await userEvent.click(input);
+			await findPopupItem(OPTION, 'Type 00');
+			expect(popupLabels(OPTION)).toEqual([
+				...Array.from({ length: 50 }, (_, index) => label(index)),
+				'Notion API',
+			]);
+
+			await userEvent.type(input, 'Type 59');
+			await userEvent.click(await findPopupItem(OPTION, 'Type 59'));
+			await view.findByText('Type 59 access');
+			await userEvent.tab();
+			await userEvent.click(input);
+
+			await findPopupItem(OPTION, 'Type 00');
+			expect(popupLabels(OPTION)).toEqual([
+				...Array.from({ length: 50 }, (_, index) => label(index)),
+				'Type 59',
+				'Notion API',
+			]);
+			expect(input).toHaveValue('Type 59');
 		});
 
 		it('shows Locked by instance in every project when the instance restricts the type', async () => {
@@ -756,6 +811,9 @@ describe('ProjectPoliciesOverviewView', () => {
 			expect(typeAccessCell(view.container, 'Global instance policy').textContent?.trim()).toBe(
 				'Restricted',
 			);
+			const headers = view.getAllByRole('columnheader').map((header) => header.textContent ?? '');
+			const setBy = headers.findIndex((header) => header.startsWith('Set by'));
+			expect(headers[setBy + 1]).toBe('Notion Trigger access');
 		});
 
 		it('names the project policy as the source in the project that restricts the type', async () => {
@@ -800,6 +858,9 @@ describe('ProjectPoliciesOverviewView', () => {
 					'Open to project opt-in',
 				),
 			);
+			expect(typeAccessCell(view.container, 'Finance Automation')).toHaveTextContent(
+				'RestrictedFrom the instance',
+			);
 		});
 
 		it('keeps the column when the admin searches or filters the projects, and removes it on clear', async () => {
@@ -816,7 +877,16 @@ describe('ProjectPoliciesOverviewView', () => {
 
 			await userEvent.click(view.getByRole('combobox', { name: 'Filter by who sets the policy' }));
 			await userEvent.click(await findPopupItem(OPTION, 'Project policy (1)'));
+			await waitFor(() =>
+				expect(
+					view.getByRole('combobox', { name: 'Filter by who sets the policy' }),
+				).toHaveTextContent('Project policy (1)'),
+			);
 			expect(view.getByText('Notion Trigger access')).toBeInTheDocument();
+			expect(typeAccessCell(view.container, 'Finance Automation')).toHaveTextContent(
+				'RestrictedLocked by instance',
+			);
+			expect(api.fetchTypeProjectAccess).toHaveBeenCalledTimes(1);
 
 			await userEvent.click(view.getByRole('button', { name: 'Clear selection' }));
 			await waitFor(() =>

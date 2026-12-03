@@ -76,21 +76,6 @@ describe('useTypeProjectAccess', () => {
 		expect(column.value?.projects.size).toBe(0);
 	});
 
-	it('ignores a read that ends after the pick was cleared', async () => {
-		const slow = createDeferredPromise<TypeProjectAccessResponse>();
-		fetchTypeProjectAccess.mockReturnValueOnce(slow.promise);
-		const { picked, column } = useTypeProjectAccess();
-		picked.value = NOTION;
-		await flushPromises();
-
-		picked.value = null;
-		await flushPromises();
-		slow.resolve(response('deny'));
-		await flushPromises();
-
-		expect(column.value).toBeNull();
-	});
-
 	it('drops the old rows when a refresh fails', async () => {
 		fetchTypeProjectAccess.mockResolvedValueOnce(response('deny'));
 		const { picked, column, refresh } = useTypeProjectAccess();

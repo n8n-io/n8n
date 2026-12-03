@@ -3458,6 +3458,8 @@
 	"typeAvailabilityPolicies.projectsOverview.typeAccess.label": "Check which projects can use a node or credential",
 	"typeAvailabilityPolicies.projectsOverview.typeAccess.column": "{name} access",
 	"typeAvailabilityPolicies.projectsOverview.typeAccess.error": "The access did not load",
+	"typeAvailabilityPolicies.projectsOverview.typeAccess.group.nodes": "Nodes",
+	"typeAvailabilityPolicies.projectsOverview.typeAccess.group.credentials": "Credentials",
 	"typeAvailabilityPolicies.projectsOverview.typeAccess.source.instanceLock": "Locked by instance",
 	"typeAvailabilityPolicies.projectsOverview.typeAccess.source.project": "Set by this project",
 	"typeAvailabilityPolicies.projectsOverview.typeAccess.source.instance": "From the instance",

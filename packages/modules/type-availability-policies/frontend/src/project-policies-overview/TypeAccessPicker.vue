@@ -80,18 +80,22 @@ const items = computed<ComboboxItem[]>(() => {
 		return groupItems.length > 0 ? [{ type: 'group', label, items: groupItems }] : [];
 	};
 	return [
-		...group('node', i18n.baseText('typeAvailabilityPolicies.projectsOverview.table.nodes')),
+		...group(
+			'node',
+			i18n.baseText('typeAvailabilityPolicies.projectsOverview.typeAccess.group.nodes'),
+		),
 		...group(
 			'credential',
-			i18n.baseText('typeAvailabilityPolicies.projectsOverview.table.credentials'),
+			i18n.baseText('typeAvailabilityPolicies.projectsOverview.typeAccess.group.credentials'),
 		),
 	];
 });
 
-// On close the combobox puts the picked label back as the search term, so each open starts with
-// every type listed.
+// On close the combobox puts the picked label back as the search term. An open from that label
+// lists every type, and a key typed into the closed field still filters.
 function onOpenChange(open: boolean) {
-	if (open) searchTerm.value = '';
+	const pickedLabel = optionsByValue.value.get(modelValue.value)?.displayName;
+	if (open && searchTerm.value === pickedLabel) searchTerm.value = '';
 }
 
 function onUpdate(value: unknown) {
@@ -118,7 +122,7 @@ async function loadNames(): Promise<Record<RestrictedTypeKind, string[]> | null>
 	}
 }
 
-// The options appear only with their display names, so a pick never keeps an internal name.
+// The options wait for the display names, so the list does not show internal names first.
 onMounted(async () => {
 	const [loadedNames] = await Promise.all([
 		loadNames(),

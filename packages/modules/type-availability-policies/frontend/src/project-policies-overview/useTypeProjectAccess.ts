@@ -31,8 +31,11 @@ export function useTypeProjectAccess() {
 
 	async function refresh(): Promise<void> {
 		const type = picked.value;
+		if (!type) {
+			reads.invalidate();
+			return;
+		}
 		const isLatest = reads.next();
-		if (!type) return;
 		try {
 			const response = await fetchTypeProjectAccess(rootStore.restApiContext, type.kind, type.name);
 			if (!isLatest()) return;
