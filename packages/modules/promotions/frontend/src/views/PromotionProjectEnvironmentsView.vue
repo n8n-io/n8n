@@ -85,7 +85,7 @@ async function load() {
 }
 
 onMounted(async () => {
-	documentTitle.set(i18n.baseText('settings.promotions.projectEnvironments.page.title'));
+	documentTitle.set(i18n.baseText('settings.promotions.projectEnvironments.title'));
 	await load();
 });
 
@@ -133,7 +133,7 @@ async function remove(environment: PromotionEnvironmentSummary) {
 		@back="router.push({ name: PROMOTIONS_SETTINGS_VIEW })"
 	>
 		<N8nSettingsPageHeader
-			:title="i18n.baseText('settings.promotions.projectEnvironments.page.title')"
+			:title="i18n.baseText('settings.promotions.projectEnvironments.title')"
 			:description="i18n.baseText('settings.promotions.projectEnvironments.page.description')"
 			:show-docs-link="false"
 		/>
@@ -143,6 +143,7 @@ async function remove(environment: PromotionEnvironmentSummary) {
 				v-model="search"
 				:class="$style.search"
 				:placeholder="i18n.baseText('settings.promotions.projectEnvironments.page.search')"
+				:aria-label="i18n.baseText('settings.promotions.projectEnvironments.page.search')"
 				clearable
 				data-test-id="promotion-project-environments-search"
 			>
@@ -157,7 +158,7 @@ async function remove(environment: PromotionEnvironmentSummary) {
 				size="medium"
 				clearable
 				:placeholder="i18n.baseText('settings.promotions.projectEnvironments.filter.all')"
-				:aria-label="i18n.baseText('settings.promotions.projectEnvironments.filter.direction')"
+				:aria-label="i18n.baseText('settings.promotions.projectEnvironments.direction')"
 				data-test-id="promotion-project-environments-direction-filter"
 				@update:model-value="onDirection"
 			/>

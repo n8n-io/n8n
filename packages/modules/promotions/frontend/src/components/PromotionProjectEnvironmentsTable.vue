@@ -25,7 +25,7 @@ const i18n = useI18n();
 const headers = computed<Array<TableHeader<PromotionEnvironmentSummary>>>(() => [
 	{ title: i18n.baseText('generic.name'), key: 'name', disableSort: true },
 	{
-		title: i18n.baseText('settings.promotions.projectEnvironments.table.direction'),
+		title: i18n.baseText('settings.promotions.projectEnvironments.direction'),
 		key: 'direction',
 		disableSort: true,
 	},
@@ -125,6 +125,8 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/utils';
+
 .direction {
 	display: flex;
 	align-items: center;
@@ -138,9 +140,7 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 }
 
 .ellipsis {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	@include utils.utils-ellipsis;
 }
 
 /* The cover cell has no padding or height. Match the height and inset of a row. */

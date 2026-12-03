@@ -35,7 +35,7 @@ import PromotionSettingsRows from '../components/PromotionSettingsRows.vue';
 import { useInstanceProtection } from '../composables/useInstanceProtection';
 import { usePromotionCheckout } from '../composables/usePromotionCheckout';
 import { usePromotionEnvironmentRemoval } from '../composables/usePromotionEnvironmentRemoval';
-import { projectEnvironmentsAvailable } from '../promotionProjectEnvironments';
+import { isProjectEnvironmentsAvailable } from '../promotionProjectEnvironments';
 import {
 	ENVIRONMENTS_DOCS_URL,
 	ENVIRONMENTS_PLAN_DOCS_URL,
@@ -60,7 +60,7 @@ const rbacStore = useRBACStore();
 const showProjectAccess =
 	PROJECT_ACCESS_SETTINGS_ON_ENVIRONMENTS_PAGE.length > 0 &&
 	rbacStore.hasScope('promotions:manageEnvironments');
-const showProjectEnvironments = computed(projectEnvironmentsAvailable);
+const showProjectEnvironments = computed(isProjectEnvironmentsAvailable);
 const projectEnvironmentsEnabled = ref(false);
 const documentTitle = useDocumentTitle({ releaseChannel: settingsStore.settings.releaseChannel });
 const { next: nextLoad } = useLatestFetch();
@@ -263,6 +263,7 @@ async function remove(environment: PromotionEnvironment) {
 							i18n.baseText('settings.promotions.projectEnvironments.viewAll.description')
 						"
 						data-test-id="promotion-project-environments-row"
+						data-attr="promotion-project-environments-row"
 						@click="router.push({ name: PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW })"
 					>
 						<template #action>

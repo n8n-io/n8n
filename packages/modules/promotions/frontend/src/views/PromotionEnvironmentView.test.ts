@@ -454,12 +454,12 @@ describe('PromotionEnvironmentView', () => {
 
 		it.each([
 			{ path: '/project-environments/add/apply', button: 'Cancel' },
-			{ path: '/project-environments/add/apply', button: 'Back to project environments' },
+			{ path: '/project-environments/add/apply', button: 'Back to Project environments' },
 			{ path: '/project-environments/edit/environment-project', button: 'Save' },
 			{ path: '/project-environments/edit/environment-project', button: 'Cancel' },
 			{
 				path: '/project-environments/edit/environment-project',
-				button: 'Back to project environments',
+				button: 'Back to Project environments',
 			},
 		])('returns to the project environments page: $button on $path', async ({ path, button }) => {
 			api.fetchPromotionEnvironment.mockResolvedValue(projectEnvironment());

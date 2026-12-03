@@ -9,7 +9,7 @@
 	> div:first-child {
 		position: absolute;
 		top: var(--spacing--lg);
-		left: var(--spacing--lg);
+		inset-inline-start: var(--spacing--lg);
 		width: auto;
 	}
 }

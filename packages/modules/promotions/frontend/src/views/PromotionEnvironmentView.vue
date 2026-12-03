@@ -156,6 +156,7 @@ onMounted(async () => {
 					environment.direction === 'promote' && environment.settings.createBranchOnPromotion,
 			});
 		} else {
+			// The instance environments seed the shared provider, also on the project add page (LIGO-1603).
 			const environments = await fetchPromotionEnvironments(context, { scope: 'instance' });
 			if (
 				!isProjectEnvironment &&
