@@ -255,11 +255,14 @@ describe('ExecutionListService', () => {
 			expect(byAgent.runBy).toEqual({ kind: 'agent', agent: { status: 'deleted' } });
 			expect(byUser.runBy).toEqual({
 				kind: 'user',
-				userId: 'user-1',
 				firstName: 'Ada',
 				lastName: 'Lovelace',
 			});
 			expect(byNoOne.runBy).toBeUndefined();
+			for (const s of [byAgent, byUser]) {
+				expect(s).not.toHaveProperty('startedByAgentId');
+				expect(s).not.toHaveProperty('startedByUserId');
+			}
 		});
 
 		it('removes the raw IDs from the response', async () => {

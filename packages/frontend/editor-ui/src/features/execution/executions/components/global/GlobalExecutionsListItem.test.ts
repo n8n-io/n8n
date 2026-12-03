@@ -340,7 +340,7 @@ describe('GlobalExecutionsListItem', () => {
 				execution: {
 					status: 'success',
 					id: 123,
-					runBy: { kind: 'user', userId: 'user-1', firstName: 'Ada', lastName: 'Lovelace' },
+					runBy: { kind: 'user', firstName: 'Ada', lastName: 'Lovelace' },
 				},
 			} as unknown as ExecutionSummary,
 		});

@@ -34,7 +34,8 @@ const agent = (canOpen: boolean): RunBy => ({
 	},
 });
 const deletedAgent: RunBy = { kind: 'agent', agent: { status: 'deleted' } };
-const user: RunBy = { kind: 'user', userId: 'user-1', firstName: 'Ada', lastName: 'Lovelace' };
+const user: RunBy = { kind: 'user', firstName: 'Ada', lastName: 'Lovelace' };
+const unnamedUser: RunBy = { kind: 'user', firstName: null, lastName: null };
 
 describe('ExecutionRunBy', () => {
 	beforeEach(() => {
@@ -70,6 +71,12 @@ describe('ExecutionRunBy', () => {
 
 			expect(container).toHaveTextContent('Run by Ada Lovelace');
 		});
+
+		it('names a user without a name', () => {
+			const { container } = renderComponent({ props: { runBy: unnamedUser } });
+
+			expect(container).toHaveTextContent('Run by an unnamed user');
+		});
 	});
 
 	describe('name variant', () => {
@@ -77,6 +84,7 @@ describe('ExecutionRunBy', () => {
 			['an agent', agent(true), 'Support Agent'],
 			['a deleted agent', deletedAgent, 'Deleted agent'],
 			['a user', user, 'Ada Lovelace'],
+			['a user without a name', unnamedUser, 'Unnamed user'],
 		])('shows the name of %s without a link', (_case, runBy, name) => {
 			const { container, queryByRole } = renderComponent({ props: { runBy, variant: 'name' } });
 

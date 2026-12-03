@@ -1972,6 +1972,8 @@
 	"executionDetails.runBy": "Run by {name}",
 	"executionDetails.runBy.deletedAgent": "Run by a deleted agent",
 	"executionDetails.runBy.deletedAgentName": "Deleted agent",
+	"executionDetails.runBy.unnamedUser": "Run by an unnamed user",
+	"executionDetails.runBy.unnamedUserName": "Unnamed user",
 	"executionDetails.at": "at",
 	"executionDetails.newMessage": "Execution waiting in the queue.",
 	"executionDetails.openWorkflow": "Open Workflow",

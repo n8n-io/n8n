@@ -122,7 +122,6 @@ export class ExecutionListService {
 			} else if (person) {
 				s.runBy = {
 					kind: 'user',
-					userId: person.id,
 					firstName: person.firstName ?? null,
 					lastName: person.lastName ?? null,
 				};

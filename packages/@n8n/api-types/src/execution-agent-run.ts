@@ -19,4 +19,4 @@ export type ExecutionAgentRun =
  */
 export type ExecutionRunBy =
 	| { kind: 'agent'; agent: ExecutionAgentRun }
-	| { kind: 'user'; userId: string; firstName: string | null; lastName: string | null };
+	| { kind: 'user'; firstName: string | null; lastName: string | null };

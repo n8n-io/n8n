@@ -21,22 +21,42 @@ const props = withDefaults(
 
 const locale = useI18n();
 
-const isDeletedAgent = computed(
-	() => props.runBy.kind === 'agent' && props.runBy.agent.status === 'deleted',
+/** A deleted agent or a user without a name. These get a muted label, not a name. */
+const placeholder = computed(() => {
+	const { runBy } = props;
+	if (runBy.kind === 'agent') {
+		return runBy.agent.status === 'deleted'
+			? {
+					name: locale.baseText('executionDetails.runBy.deletedAgentName'),
+					sentence: locale.baseText('executionDetails.runBy.deletedAgent'),
+				}
+			: undefined;
+	}
+	return userName.value
+		? undefined
+		: {
+				name: locale.baseText('executionDetails.runBy.unnamedUserName'),
+				sentence: locale.baseText('executionDetails.runBy.unnamedUser'),
+			};
+});
+
+const userName = computed(() =>
+	props.runBy.kind === 'user'
+		? `${props.runBy.firstName ?? ''} ${props.runBy.lastName ?? ''}`.trim()
+		: '',
 );
 
 const name = computed(() => {
 	const { runBy } = props;
-	if (runBy.kind === 'user') return `${runBy.firstName ?? ''} ${runBy.lastName ?? ''}`.trim();
-	if (runBy.agent.status === 'deleted')
-		return locale.baseText('executionDetails.runBy.deletedAgentName');
-	return runBy.agent.name;
+	if (placeholder.value) return placeholder.value.name;
+	if (runBy.kind === 'user') return userName.value;
+	return runBy.agent.status === 'found' ? runBy.agent.name : '';
 });
 
-const sentence = computed(() =>
-	isDeletedAgent.value
-		? locale.baseText('executionDetails.runBy.deletedAgent')
-		: locale.baseText('executionDetails.runBy', { interpolate: { name: name.value } }),
+const sentence = computed(
+	() =>
+		placeholder.value?.sentence ??
+		locale.baseText('executionDetails.runBy', { interpolate: { name: name.value } }),
 );
 
 /** Only the header links to the agent. The table row and the card are links already. */
@@ -66,9 +86,9 @@ const agentRoute = computed(() => {
 		</span>
 		<N8nAvatar v-else :first-name="runBy.firstName" :last-name="runBy.lastName" size="xsmall" />
 		<template v-if="variant === 'name'">
-			<span :class="isDeletedAgent ? $style.muted : $style.name">{{ name }}</span>
+			<span :class="placeholder ? $style.muted : $style.name">{{ name }}</span>
 		</template>
-		<template v-else-if="isDeletedAgent">{{ sentence }}</template>
+		<template v-else-if="placeholder">{{ sentence }}</template>
 		<I18nT v-else keypath="executionDetails.runBy" scope="global">
 			<template #name>
 				<RouterLink
