@@ -27,12 +27,14 @@ import { useRoute, useRouter } from 'vue-router';
 import McpServerConnectModal from '../components/McpServerConnectModal.vue';
 import McpServerConnectionsTab from '../components/McpServerConnectionsTab.vue';
 import McpServerContentsTab from '../components/McpServerContentsTab.vue';
+import McpServerLogsTab from '../components/McpServerLogsTab.vue';
 import RenameMcpServerDialog from '../components/RenameMcpServerDialog.vue';
 import { useMcpServerConnections } from '../composables/useMcpServerConnections';
 import { useMcpServerUrl } from '../composables/useMcpServerUrl';
 import { deleteMcpServer, getMcpServer, updateMcpServer } from '../mcp-servers.api';
 import {
 	MCP_SERVER_CONNECTIONS_VIEW,
+	MCP_SERVER_LOGS_VIEW,
 	MCP_SERVER_VIEW,
 	MCP_SERVERS_LIST_VIEW,
 } from '../mcp-servers.constants';
@@ -112,11 +114,14 @@ const tabs = computed(() => [
 						interpolate: { count: String(connections.rowCount.value) },
 					}),
 	},
+	{ value: MCP_SERVER_LOGS_VIEW, label: i18n.baseText('mcpServers.server.tabs.logs') },
 ]);
 
 const selectedTab = computed(() => {
 	if (props.artifactMode) return localTab.value;
-	return route.name === MCP_SERVER_CONNECTIONS_VIEW ? MCP_SERVER_CONNECTIONS_VIEW : MCP_SERVER_VIEW;
+	if (route.name === MCP_SERVER_CONNECTIONS_VIEW) return MCP_SERVER_CONNECTIONS_VIEW;
+	if (route.name === MCP_SERVER_LOGS_VIEW) return MCP_SERVER_LOGS_VIEW;
+	return MCP_SERVER_VIEW;
 });
 
 const breadcrumbs = computed<PathItem[]>(() => [
@@ -489,7 +494,7 @@ defineExpose({ refresh });
 						@tools-changed="shareableToolCount = $event"
 					/>
 					<McpServerConnectionsTab
-						v-else
+						v-else-if="selectedTab === MCP_SERVER_CONNECTIONS_VIEW"
 						:server="server"
 						:connections="connections.data.value"
 						:loading="connections.loading.value"
@@ -498,6 +503,7 @@ defineExpose({ refresh });
 						@changed="connections.load"
 						@connect="connectOpen = true"
 					/>
+					<McpServerLogsTab v-else :server="server" />
 				</div>
 
 				<McpServerConnectModal v-model:open="connectOpen" :server="server" />

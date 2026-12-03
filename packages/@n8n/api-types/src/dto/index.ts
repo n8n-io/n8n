@@ -15,6 +15,11 @@ export { UpdateMcpServerToolDto } from './mcp-server/update-mcp-server-tool.dto'
 export { DraftMcpServerToolDto } from './mcp-server/draft-mcp-server-tool.dto';
 export { DraftMcpServerWorkflowToolDto } from './mcp-server/draft-mcp-server-workflow-tool.dto';
 export { BlockMcpServerUserDto } from './mcp-server/block-mcp-server-user.dto';
+export {
+	ListMcpServerToolCallsDto,
+	MCP_SERVER_TOOL_CALLS_DEFAULT_LIMIT,
+	MCP_SERVER_TOOL_CALLS_MAX_LIMIT,
+} from './mcp-server/list-mcp-server-tool-calls.dto';
 
 export { AiChatRequestDto } from './ai/ai-chat-request.dto';
 export type {

@@ -28,6 +28,7 @@ import {
 	createMcpServerTool,
 	findMcpServerConnection,
 	findMcpServerConnections,
+	findMcpServerToolCalls,
 	softDeleteMcpServer,
 	updateMcpServerConnectionLastUsedAt,
 } from '@n8n/backend-module-mcp-servers/testing';
@@ -279,6 +280,19 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 				status: 'success',
 			}),
 		);
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				serverId,
+				toolName: 'get_pipeline_summary',
+				toolKind: 'workflow',
+				userId: member.id,
+				oauthClientId: CLIENT_ID,
+				clientName: 'Claude Code',
+				status: 'success',
+				executionId: '1',
+				errorMessage: null,
+			}),
+		]);
 		await client.close();
 	});
 
@@ -305,6 +319,17 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 				},
 			],
 		});
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				toolName: 'get_pipeline_summary',
+				userId: member.id,
+				status: 'error',
+				executionId: '1',
+				// Must store the safe generic error, never internal host/table details.
+				errorMessage:
+					'The workflow of this tool failed. A builder of the server can see the details in its executions.',
+			}),
+		]);
 		await client.close();
 	});
 
@@ -323,6 +348,14 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 			isError: true,
 			content: [{ type: 'text', text: 'The campaign ID is unknown' }],
 		});
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				toolName: 'get_pipeline_summary',
+				status: 'error',
+				executionId: '1',
+				errorMessage: 'The campaign ID is unknown',
+			}),
+		]);
 		await client.close();
 	});
 

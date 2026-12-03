@@ -1,4 +1,6 @@
+import { Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { isRecord } from '@n8n/utils/is-record';
 import { lazyImport } from '@n8n/utils/lazy-import';
 import { Service } from '@n8n/di';
@@ -14,6 +16,7 @@ import type { SecurityContext } from '@n8n/permissions';
 
 import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
 import type { McpServer } from '../database/entities/mcp-server.entity';
+import { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
 import { OAuthClientNamePort } from '../ports/oauth-client-name.port';
 import {
@@ -78,9 +81,22 @@ const RUN_STATUS_MESSAGES = {
 	unknown: 'The workflow run ended without a result.',
 } as const;
 
+const CLIENT_NAME_MAX_LENGTH = 255;
+const ERROR_MESSAGE_MAX_LENGTH = 2000;
+const UNKNOWN_CLIENT_NAME = 'Unknown client';
+
 export type McpServerCaller = { userId: string; clientId?: string };
 
-type CallOutcome = { result: CallToolResult; status: 'success' | 'error' };
+type CallOutcome = {
+	result: CallToolResult;
+	status: 'success' | 'error';
+	executionId?: string;
+	errorMessage?: string;
+};
+
+function truncateCodePoints(value: string, maxLength: number): string {
+	return Array.from(value).slice(0, maxLength).join('');
+}
 
 function isJsonValue(value: unknown): value is JSONValue {
 	if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) return true;
@@ -123,10 +139,12 @@ export class McpServerRuntimeService {
 		private readonly resources: McpServerProtectedResource,
 		private readonly admission: ResourceAdmission,
 		private readonly tools: McpServerToolRepository,
+		private readonly toolCalls: McpServerToolCallRepository,
 		private readonly workflows: WorkflowToolPort,
 		private readonly clients: OAuthClientNamePort,
 		private readonly runCap: McpServerRunCap,
 		private readonly events: EventService,
+		private readonly logger: Logger,
 	) {}
 
 	/** Checks the token and the connect scope of the person, for this server only. */
@@ -217,16 +235,37 @@ export class McpServerRuntimeService {
 		request: CallToolRequest,
 		caller: McpServerCaller,
 	): Promise<CallOutcome | { invalidInput: string }> {
-		const startedAt = Date.now();
+		const startedAt = new Date();
 		let outcome: CallOutcome | { invalidInput: string };
 		try {
 			outcome = await this.runTool(server, tool, request.params.arguments ?? {});
 		} catch (error) {
-			await this.trackCall(server, tool, caller, 'error', Date.now() - startedAt);
+			await this.recordAndTrackCall(server, tool, caller, {
+				status: 'error',
+				startedAt,
+				durationMs: Math.max(0, Date.now() - startedAt.getTime()),
+				executionId: null,
+				errorMessage: GENERIC_FAILURE_MESSAGE,
+			});
 			throw error;
 		}
-		const status = 'invalidInput' in outcome ? 'error' : outcome.status;
-		await this.trackCall(server, tool, caller, status, Date.now() - startedAt);
+		const details =
+			'invalidInput' in outcome
+				? {
+						status: 'error' as const,
+						startedAt,
+						durationMs: Math.max(0, Date.now() - startedAt.getTime()),
+						executionId: null,
+						errorMessage: outcome.invalidInput,
+					}
+				: {
+						status: outcome.status,
+						startedAt,
+						durationMs: Math.max(0, Date.now() - startedAt.getTime()),
+						executionId: outcome.executionId ?? null,
+						errorMessage: outcome.errorMessage ?? null,
+					};
+		await this.recordAndTrackCall(server, tool, caller, details);
 		return outcome;
 	}
 
@@ -236,16 +275,30 @@ export class McpServerRuntimeService {
 		input: unknown,
 	): Promise<CallOutcome | { invalidInput: string }> {
 		if (tool.kind !== 'workflow' || !tool.targetId) {
-			return { status: 'error', result: errorResult(REFUSAL_MESSAGES.not_found) };
+			return {
+				status: 'error',
+				result: errorResult(REFUSAL_MESSAGES.not_found),
+				errorMessage: REFUSAL_MESSAGES.not_found,
+			};
 		}
 
 		const prepared = await this.prepareInputs(server, tool, tool.targetId, input);
 		if (!prepared.ok) {
-			return { status: 'error', result: errorResult(prepared.error) };
+			return {
+				status: 'error',
+				result: errorResult(prepared.error),
+				errorMessage: prepared.error,
+			};
 		}
 
 		const release = this.runCap.tryAcquire(server.id);
-		if (!release) return { status: 'error', result: errorResult(SERVER_BUSY_MESSAGE) };
+		if (!release) {
+			return {
+				status: 'error',
+				result: errorResult(SERVER_BUSY_MESSAGE),
+				errorMessage: SERVER_BUSY_MESSAGE,
+			};
+		}
 
 		let run: WorkflowToolRunResult;
 		try {
@@ -262,29 +315,46 @@ export class McpServerRuntimeService {
 		else release();
 
 		switch (run.status) {
-			case 'refused':
-				return { status: 'error', result: errorResult(REFUSAL_MESSAGES[run.reason]) };
+			case 'refused': {
+				const message = REFUSAL_MESSAGES[run.reason];
+				return { status: 'error', result: errorResult(message), errorMessage: message };
+			}
 			case 'invalid_input':
 				return { invalidInput: run.message };
 			case 'busy':
-				return { status: 'error', result: errorResult(SERVER_BUSY_MESSAGE) };
+				return {
+					status: 'error',
+					result: errorResult(SERVER_BUSY_MESSAGE),
+					errorMessage: SERVER_BUSY_MESSAGE,
+				};
 			case 'success':
 				return {
 					status: 'success',
+					executionId: run.executionId,
 					result: { content: [{ type: 'text', text: JSON.stringify(run.output) }] },
 				};
-			case 'error':
+			case 'error': {
 				// Other error texts can name hosts and tables of a private workflow.
+				const message =
+					run.error.nodeType === STOP_AND_ERROR_NODE_TYPE
+						? run.error.message
+						: GENERIC_FAILURE_MESSAGE;
 				return {
 					status: 'error',
-					result: errorResult(
-						run.error.nodeType === STOP_AND_ERROR_NODE_TYPE
-							? run.error.message
-							: GENERIC_FAILURE_MESSAGE,
-					),
+					executionId: run.executionId,
+					errorMessage: message,
+					result: errorResult(message),
 				};
-			default:
-				return { status: 'error', result: errorResult(RUN_STATUS_MESSAGES[run.status]) };
+			}
+			default: {
+				const message = RUN_STATUS_MESSAGES[run.status];
+				return {
+					status: 'error',
+					executionId: run.executionId,
+					errorMessage: message,
+					result: errorResult(message),
+				};
+			}
 		}
 	}
 
@@ -317,24 +387,55 @@ export class McpServerRuntimeService {
 		return { ok: true, input: applyFixedInputs(input, settings, declaredNames) };
 	}
 
-	private async trackCall(
+	private async recordAndTrackCall(
 		server: McpServer,
 		tool: McpServerTool,
 		caller: McpServerCaller,
-		status: 'success' | 'error',
-		durationMs: number,
+		details: {
+			status: 'success' | 'error';
+			startedAt: Date;
+			durationMs: number;
+			executionId: string | null;
+			errorMessage: string | null;
+		},
 	): Promise<void> {
-		// The client name only labels the event. A failed lookup must not fail the call.
-		const clientName = caller.clientId
+		// The client name only labels the log and event. A failed lookup must not fail the call.
+		const registered = caller.clientId
 			? await this.clients.getName(caller.clientId).catch(() => undefined)
 			: undefined;
+
+		// Recording the log entry only informs builders. A failed write must not fail the tool call.
+		try {
+			await this.toolCalls.insert({
+				serverId: server.id,
+				toolId: tool.id,
+				toolName: tool.toolName,
+				toolKind: tool.kind,
+				targetId: tool.targetId,
+				userId: caller.userId,
+				oauthClientId: caller.clientId ?? null,
+				clientName: truncateCodePoints(registered || UNKNOWN_CLIENT_NAME, CLIENT_NAME_MAX_LENGTH),
+				status: details.status,
+				durationMs: details.durationMs,
+				executionId: details.executionId,
+				errorMessage: details.errorMessage
+					? truncateCodePoints(details.errorMessage, ERROR_MESSAGE_MAX_LENGTH)
+					: null,
+				startedAt: details.startedAt,
+			});
+		} catch (error) {
+			this.logger.warn('Could not record a custom MCP server tool call', {
+				error: ensureError(error).message,
+			});
+		}
+
 		this.events.emit('mcp-server-tool-called', {
 			serverId: server.id,
 			userId: caller.userId,
-			clientName: clientName ?? 'unknown',
+			clientName: registered ?? 'unknown',
 			toolKind: tool.kind,
-			status,
-			durationMs,
+			status: details.status,
+			durationMs: details.durationMs,
 		});
 	}
 }

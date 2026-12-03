@@ -480,6 +480,51 @@ export const mcpServerConnectionsResponseSchema = z.object({
 });
 export type McpServerConnectionsResponse = z.infer<typeof mcpServerConnectionsResponseSchema>;
 
+export const mcpServerToolCallStatusSchema = z.enum(['success', 'error']);
+export type McpServerToolCallStatus = z.infer<typeof mcpServerToolCallStatusSchema>;
+
+export const mcpServerToolCallSortBySchema = z.enum([
+	'startedAt',
+	'durationMs',
+	'toolName',
+	'status',
+]);
+export type McpServerToolCallSortBy = z.infer<typeof mcpServerToolCallSortBySchema>;
+
+export const mcpServerToolCallSortDirectionSchema = z.enum(['asc', 'desc']);
+export type McpServerToolCallSortDirection = z.infer<typeof mcpServerToolCallSortDirectionSchema>;
+
+/** One logged tool call on a custom MCP server. */
+export const mcpServerToolCallSchema = z.object({
+	id: z.number().int(),
+	toolId: z.string().uuid().nullable(),
+	toolName: z.string(),
+	toolKind: mcpServerToolKindSchema,
+	targetId: z.string().nullable(),
+	/** `null` when the user who made the call was deleted. */
+	caller: mcpServerPersonSchema.nullable(),
+	clientName: z.string(),
+	status: mcpServerToolCallStatusSchema,
+	durationMs: z.number().int().nonnegative(),
+	/** Workflow execution ID when a workflow run started. `null` otherwise. */
+	executionId: z.string().nullable(),
+	/** Safe error summary returned to the client on failure. `null` on success. */
+	errorMessage: z.string().nullable(),
+	startedAt: z.string().datetime(),
+});
+export type McpServerToolCallResponse = z.infer<typeof mcpServerToolCallSchema>;
+
+export const mcpServerToolCallsResponseSchema = z.object({
+	items: z.array(mcpServerToolCallSchema),
+	total: z.number().int().nonnegative(),
+	/** Distinct tools and callers available to filter on for this server. */
+	filters: z.object({
+		tools: z.array(z.string()),
+		callers: z.array(mcpServerPersonSchema),
+	}),
+});
+export type McpServerToolCallsResponse = z.infer<typeof mcpServerToolCallsResponseSchema>;
+
 /** Where a builder action came from. Telemetry and the Assistant tool use it. */
 export const mcpServerActionSourceSchema = z.enum(['ui', 'assistant']);
 export type McpServerActionSource = z.infer<typeof mcpServerActionSourceSchema>;
@@ -502,6 +547,7 @@ export const MCP_SERVER_ACTION_SCOPES = {
 	draftTool: 'mcpServer:update',
 	removeTool: 'mcpServer:update',
 	listConnections: 'mcpServer:read',
+	listToolCalls: 'mcpServer:read',
 	// Block, restore access, and remove change who can use the server.
 	blockPerson: 'mcpServer:update',
 	restoreAccess: 'mcpServer:update',
