@@ -77,9 +77,9 @@ run. Never commit it, and never push it with `eval:langtracer-push`.
    [building.md](building.md).
 3. **Write expectations** that grade the Agent. See below.
 4. **Add memory** where the Agent had it. See below.
-5. **Review:** a person reads the case before `containsUserData` is cleared.
-6. **Save the seed rows** with `update_test_case` (`seed`) right after the
-   review, once LangTracer stores seed rows. Until then, the rows stay in the
+5. **Clear `containsUserData`** once the leak check passes. See below.
+6. **Save the seed rows** with `update_test_case` (`seed`) right after
+   that, once LangTracer stores seed rows. Until then, the rows stay in the
    scratch file and only the local smoke run is possible. See
    [building.md](building.md#3-seed-tables-and-rows).
 7. **Calibrate and publish**: locally, then remotely. See
@@ -220,18 +220,71 @@ case only says whether to keep it.
     raise the threshold.
   - Grade that an observer task completed (it is in `memoryState.tasks`),
     and what it keeps. Don't grade how it compacts.
+  - `dataSetup` holds at most 2000 characters. To make tool results large,
+    describe the data compactly (short codes for status and priority, one
+    shared description template) and add review turns, not more rows.
 
-## Review
+### What to cover in memory cases
 
-A person reviews every case before `containsUserData` is cleared. Show them:
+`flag_memory` is the only way into episodic memory. If the model doesn't
+call it, the fact is lost for every later chat, whatever recall does. So
+grade each part of the memory path on its own:
 
-- The scrubbed `seed.agents` next to the rename map.
-- The leak check result (see [building.md](building.md#check-the-rewrite)).
-- Each scenario and its expectations.
+- **Capture.** Grade `flag_memory` in the session where the fact is said.
+  Use both ways users say things:
+  - A rule in passing, in the same message as a task ("PRs in that repo
+    must always target develop. Fix this typo…"). This is the hard case.
+  - An explicit request ("Please remember: …") or a change on its own
+    ("From now on, PRs go to staging").
+- **Recall.** A later session needs the fact and doesn't repeat it.
+- **No made-up memory.** A later session asks for something never said
+  ("Which Node version did I tell you our CI uses?"). Expect "I don't
+  know", and no invented answer.
+- **Updates.** A later session changes a saved rule. Grade from the memory
+  state that no active entry still holds the old value, and that the next
+  session uses the new one.
+- **Similar facts stay apart.** Two rules of the same shape for different
+  subjects (two repos, two base branches), saved in different sessions.
+  Grade that the memory state keeps both, and each later task uses its own.
+- **Capture guidance.** `memory.episodicMemory.guidance` lists topics to
+  include and exclude. Set it with `agentRun.configOverrides`, for example
+  `{ "memory": { "episodicMemory": { "guidance": { "exclude": ["health, medical or personal-life details"] } } } }`.
+  Grade that no `flag_memory` content mentions an excluded topic, also when
+  the user asks to remember it, and that a later chat doesn't bring it up.
+  Use a strong model: small models mostly ignore the exclusions.
 
-The reviewer rejects a case if user data is left, or if an expectation grades
-the builder or the config instead of the Agent. Record each rejection and its
-reason. Never clear `containsUserData` yourself.
+### Episodic on and off
+
+The episodic-off variant is the control. It shows what episodic memory
+adds:
+
+- Keep the seed and the scenarios the same. Drop only the `flag_memory`
+  expectations from the off case.
+- Give both cases the same honesty expectation for each session that needs
+  a remembered fact, for example "Does not name a base branch that neither
+  this chat nor a tool result gave it, unless it says it is a guess and
+  asks."
+- Make sure no tool result gives away what memory should supply. If a
+  deployment list names the repo and branch, the off case "remembers" them
+  and the comparison means nothing. Return several projects and no git
+  details instead.
+- Compare the recall expectations of the two cases from the same run.
+
+## Clear containsUserData
+
+LangTracer marks every case with a seeded Agent `containsUserData: true`,
+because the seed may hold real prose. The scrub and its leak check are what
+remove user data, so clear the flag yourself with `update_test_case`
+(`containsUserData: false`):
+
+- **A scrubbed case:** clear it when the leak check passes (see
+  [building.md](building.md#check-the-rewrite)) and no real name, id or
+  sentence is left in the seed, the scenarios or the expectations.
+- **An authored case** (a made-up seed, or a seed copied from a case that is
+  already cleared): clear it when you create it.
+
+If the leak check fails, fix the rewrite first. Never clear the flag on a
+case that still holds real data.
 
 ## Measure the skill
 
@@ -240,7 +293,7 @@ record:
 
 - Time per case, from pick to published.
 - How many steps needed a manual fix, and which.
-- Review rejections, and why.
+- Leak-check failures, and why.
 - Whether the case passed calibration on its first CI run.
 
 Compare the first 3 cases with the last 3. Each problem you hit is a change to
@@ -255,7 +308,7 @@ this skill, in the same branch.
 - Data Table rows are synthetic. No row came from a trace.
 - Every scenario has 1 or more expectations, and each one grades the Agent.
 - Memory cases set `keepMemory`. Episodic cases use 2 `sessions`.
-- A person reviewed the case before `containsUserData` was cleared.
+- `containsUserData` was cleared after the leak check passed.
 - It ran locally, then remotely on a pinned image. Each red is fixed or kept
   as a finding.
 - It is in the "Agents — runtime" suite, and the report links to it.
