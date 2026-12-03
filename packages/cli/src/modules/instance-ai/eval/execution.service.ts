@@ -56,6 +56,7 @@ import { randomUUID } from 'node:crypto';
 
 import { ActiveExecutions } from '@/active-executions';
 import { CredentialsService } from '@/credentials/credentials.service';
+import { DynamicNodeParametersService } from '@/services/dynamic-node-parameters.service';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import type {
 	AgentRuntimeInstrumentation,
@@ -73,6 +74,7 @@ import { skipTimeBasedWaits } from '../skip-time-based-waits';
 import { resolveCanonicalMcpCatalogs } from './agent-execution.service';
 import { createLlmCompletionMockHandler } from './llm-completion-mock';
 import { EvalMockedCredentialsHelper } from './eval-mocked-credentials-helper';
+import { pickOnlySetupOptions } from './sim-setup-picks';
 import { normalizeFormTriggerContent } from './form-trigger-content';
 import { createMcpMockFetch } from './mcp-mock-fetch';
 import { createWebSearchMock } from './web-search-mock';
@@ -112,6 +114,9 @@ import {
 // Constants
 // ---------------------------------------------------------------------------
 
+/** Starts the warning that names a setup field that the run filled, as `<node>.<field> = "<option>"`. */
+const SETUP_FIELD_PICKED = 'SETUP FIELD PICKED:';
+
 /** What one simulated-services run works with. */
 interface SimRun {
 	/** The run's copy of the stored workflow, with the caller's parameters and the issued credentials. */
@@ -120,6 +125,8 @@ interface SimRun {
 	hosts: readonly string[];
 	/** Nodes whose requests the LLM mock answers, also to one of `hosts`. */
 	mockNodes: ReadonlySet<string>;
+	/** The setup fields that got the only option of the user's account. */
+	setupPicks: string[];
 	/** Answers a request to a simulated service; refuses a host that none of them serves. */
 	guard: NodeRequestGuard;
 	/** Hosts that reached the guard and that no simulated service serves. */
@@ -196,6 +203,7 @@ export class EvalExecutionService {
 		private readonly moduleRegistry: ModuleRegistry,
 		private readonly credentialsService: CredentialsService,
 		private readonly simGym: EvalSimGym,
+		private readonly dynamicNodeParametersService: DynamicNodeParametersService,
 	) {}
 
 	async executeWithLlmMock(
@@ -435,10 +443,43 @@ export class EvalExecutionService {
 				refusedHosts,
 				faults: options.faults,
 			});
+			// The user completes the setup that the build left open, before the run. The lookups
+			// go to the run's tenant; their context is made only when a field needs one.
+			let lookupData: IWorkflowExecuteAdditionalData | undefined;
+			const lookupContext = async () => {
+				if (!lookupData) {
+					lookupData = await getBase({
+						userId: user.id,
+						workflowId: workflowEntity.id,
+						workflowSettings: workflowEntity.settings,
+					});
+					lookupData.nodeRequestGuard = createSimRequestGuard({
+						tenant,
+						simHosts: options.simHosts,
+						refusedHosts: new Set(),
+					});
+				}
+				return lookupData;
+			};
+			const withAccount = new Set((options.credentials ?? []).map((c) => c.nodeName));
+			const setupPicks = await pickOnlySetupOptions(
+				workflowEntity.nodes.filter((node) => withAccount.has(node.name)),
+				(node) => this.nodeTypes.getByNameAndVersion(node.type, node.typeVersion)?.description,
+				async (node, methodName, path) =>
+					await this.dynamicNodeParametersService.getResourceLocatorResults(
+						methodName,
+						path,
+						await lookupContext(),
+						{ name: node.type, version: node.typeVersion },
+						node.parameters,
+						node.credentials,
+					),
+			);
 			return await run({
 				workflowEntity,
 				hosts: options.simHosts,
 				mockNodes: new Set(options.mockNodes),
+				setupPicks,
 				guard,
 				refusedHosts,
 			});
@@ -1100,6 +1141,10 @@ export class EvalExecutionService {
 			hints.warnings.push(`SIM NOT COVERED: ${host} is not served by the simulated services`);
 		}
 		sim?.refusedHosts.clear();
+		// Reported once: the caller takes these fields off its list of empty setup fields.
+		for (const pick of sim?.setupPicks.splice(0) ?? []) {
+			hints.warnings.push(`${SETUP_FIELD_PICKED} ${pick} (the only option in the user's account)`);
+		}
 	}
 
 	/**

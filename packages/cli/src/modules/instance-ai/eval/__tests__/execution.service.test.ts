@@ -18,6 +18,7 @@ import type {
 import { NodeConnectionTypes, TimeoutExecutionCancelledError } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
 
+import type { DynamicNodeParametersService } from '@/services/dynamic-node-parameters.service';
 import type { ActiveExecutions } from '@/active-executions';
 import type { CredentialsService } from '@/credentials/credentials.service';
 import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
@@ -270,6 +271,7 @@ describe('EvalExecutionService', () => {
 	const moduleRegistry = mock<ModuleRegistry>();
 	const credentialsService = mock<CredentialsService>();
 	const simGym = mock<EvalSimGym>();
+	const dynamicNodeParametersService = mock<DynamicNodeParametersService>();
 
 	// Captured configureAdditionalData closure so tests can re-invoke it on a
 	// stub additionalData without booting the real runner.
@@ -311,6 +313,7 @@ describe('EvalExecutionService', () => {
 			moduleRegistry,
 			credentialsService,
 			simGym,
+			dynamicNodeParametersService,
 		);
 		// Reset to safe default — tests that flip queue mode reassign in-test.
 		Object.assign(executionsConfig, { mode: 'regular' });
