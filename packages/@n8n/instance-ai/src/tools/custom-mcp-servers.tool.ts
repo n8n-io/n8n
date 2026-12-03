@@ -180,6 +180,7 @@ const addNodeToolAction = z.object({
 	node: nodeToolInputSchema.describe(
 		'The node. Find nodeType and nodeTypeVersion with search_nodes (scope "agent_tool"), and read the parameters with get_node_types. ' +
 			'name: the node name. The tool name comes from it. ' +
+			'The tool description also comes from the node: set nodeParameters.descriptionType to "manual" and nodeParameters.toolDescription to when an AI client should call the tool. Without them, n8n writes the description from the node. ' +
 			"nodeParameters: fixed values, and `={{ $fromAI('key', 'what the AI client gives', 'string') }}` for each value that the AI client gives in the call. " +
 			'The URL of an HTTP Request tool must be a fixed URL that the user gave. If the user gave no URL, ask for it. ' +
 			'credentials: one entry for each credential slot of the node, with { id, name } of a credential from the credential tools, or { name: "Gateway credits", __aiGatewayManaged: true } when the node can run on Gateway credits. ' +
@@ -190,7 +191,9 @@ const addNodeToolAction = z.object({
 const updateToolAction = z.object({
 	action: z
 		.literal('update-tool')
-		.describe('Change the name or the description of a tool, with your own text'),
+		.describe(
+			'Change the name or the description of a workflow or agent tool, with your own text. Not for a node tool',
+		),
 	...serverRefShape,
 	toolId: toolIdField,
 	toolName: mcpServerToolNameSchema

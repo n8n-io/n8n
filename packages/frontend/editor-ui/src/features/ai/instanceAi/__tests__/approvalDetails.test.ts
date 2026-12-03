@@ -128,6 +128,19 @@ describe('approval details', () => {
 				}),
 			).toBe('Allow n8n Assistant to add tools?');
 		});
+
+		it.each([
+			['add-agent-tool', 'Assistant wants to add an agent tool to Marketing Tools'],
+			['add-node-tool', 'Assistant wants to add a node tool to Marketing Tools'],
+		])('names the server when the Assistant asks to %s', (action, title) => {
+			expect(
+				formatApprovalTitle({
+					toolName: 'custom-mcp-servers',
+					args: { action, serverId: 'server-1' },
+					resourceName: 'Marketing Tools',
+				}),
+			).toBe(title);
+		});
 	});
 
 	describe('data table changes', () => {
