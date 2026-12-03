@@ -13,12 +13,14 @@ import type {
 	IRun,
 	IWorkflowExecutionDataProcess,
 } from 'n8n-workflow';
+import type { BinaryDataService } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
 import type { ActiveExecutions } from '@/active-executions';
 import { SubworkflowPolicyDenialError } from '@/errors/subworkflow-policy-denial.error';
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
 import type { SubworkflowPolicyChecker } from '@/executions/pre-execution-checks';
+import type { WebhookResponseRelay } from '@/scaling/webhook-response-relay';
 import { EXECUTION_ENDED_WITHOUT_RESPONSE } from '@/webhooks/constants';
 import type { WorkflowRunner } from '@/workflow-runner';
 
@@ -129,6 +131,9 @@ function setup({ maxRuns = 20, timezone = 'America/New_York' } = {}) {
 	const activeExecutions = mock<ActiveExecutions>();
 	activeExecutions.has.mockReturnValue(false);
 	const executionPersistence = mock<ExecutionPersistence>();
+	const webhookResponseRelay = mock<WebhookResponseRelay>();
+	webhookResponseRelay.restoreOffloadedBody.mockImplementation(async (response) => response);
+	const binaryDataService = mock<BinaryDataService>();
 	const runner = new CallableWorkflowRunner(
 		loader,
 		policyChecker,
@@ -137,8 +142,19 @@ function setup({ maxRuns = 20, timezone = 'America/New_York' } = {}) {
 		executionPersistence,
 		mock<WorkflowsConfig>({ callableMaxConcurrentRuns: maxRuns }),
 		mock<GlobalConfig>({ generic: { timezone } }),
+		webhookResponseRelay,
+		binaryDataService,
 	);
-	return { runner, loader, policyChecker, workflowRunner, activeExecutions, executionPersistence };
+	return {
+		runner,
+		loader,
+		policyChecker,
+		workflowRunner,
+		activeExecutions,
+		executionPersistence,
+		webhookResponseRelay,
+		binaryDataService,
+	};
 }
 
 describe('CallableWorkflowRunner', () => {
@@ -1007,6 +1023,100 @@ describe('CallableWorkflowRunner', () => {
 			await expect(pending2).resolves.toMatchObject({
 				status: 'success',
 				output: [{ deals: 3 }, { deals: 4 }],
+			});
+		});
+
+		describe('Respond to Webhook bodies', () => {
+			const respondWebhookTrigger: INode = {
+				...webhookTrigger,
+				parameters: { responseMode: 'responseNode' },
+			};
+
+			async function runWithResponse(
+				ctx: ReturnType<typeof setup>,
+				response: IExecuteResponsePromiseData,
+			) {
+				ctx.loader.loadWorkflow.mockResolvedValue(
+					makeWorkflow({
+						nodes: [respondWebhookTrigger, setNode],
+						connections: { Webhook: { main: [[{ node: 'Set', type: 'main', index: 0 }]] } },
+					}),
+				);
+				const done = createDeferredPromise<IRun | undefined>();
+				ctx.workflowRunner.run.mockImplementationOnce(
+					async (_data, _loadStaticData, _realtime, _existing, responsePromise) => {
+						(responsePromise as IDeferredPromise<IExecuteResponsePromiseData>).resolve(response);
+						return 'exec-binary';
+					},
+				);
+				ctx.activeExecutions.has.mockImplementation((id) => id === 'exec-binary');
+				ctx.activeExecutions.getPostExecutePromise.mockImplementation(async (id) =>
+					id === 'exec-binary' ? await done.promise : undefined,
+				);
+				const pending = ctx.runner.run(PROJECT_ID, WORKFLOW_ID, {}, { ...WAIT, ...MCP_TRIGGERS });
+				done.resolve(completedRun());
+				return await pending;
+			}
+
+			it('returns an in-memory binary body as base64 with its content type', async () => {
+				const ctx = setup();
+				const result = await runWithResponse(ctx, {
+					body: Buffer.from('%PDF'),
+					headers: { 'content-type': 'application/pdf' },
+				});
+
+				expect(result).toMatchObject({
+					status: 'success',
+					output: [{ data: Buffer.from('%PDF').toString('base64'), mimeType: 'application/pdf' }],
+				});
+			});
+
+			it('reads a binary body in external storage instead of returning its storage id', async () => {
+				const ctx = setup();
+				ctx.binaryDataService.getAsBuffer.mockResolvedValue(Buffer.from('a,b\n1,2'));
+				const result = await runWithResponse(ctx, {
+					body: {
+						binaryData: { id: 'filesystem-v2:abc', mimeType: 'text/csv', data: 'filesystem-v2' },
+					},
+					headers: {},
+				});
+
+				expect(ctx.binaryDataService.getAsBuffer).toHaveBeenCalledWith(
+					expect.objectContaining({ id: 'filesystem-v2:abc', mimeType: 'text/csv' }),
+				);
+				expect(result).toMatchObject({ status: 'success', output: ['a,b\n1,2'] });
+			});
+
+			it('restores an offloaded body and reclaims its storage', async () => {
+				const ctx = setup();
+				const offloaded: IExecuteResponsePromiseData = {
+					body: { offloaded: true },
+					headers: {},
+				};
+				ctx.webhookResponseRelay.restoreOffloadedBody.mockImplementation(async (response) => {
+					(response as IExecuteResponsePromiseData).body = { big: 'payload' };
+					return response;
+				});
+				const result = await runWithResponse(ctx, offloaded);
+
+				expect(ctx.webhookResponseRelay.restoreOffloadedBody).toHaveBeenCalledWith(offloaded, {
+					reclaim: true,
+					context: { workflowId: expect.any(String), executionId: 'exec-binary' },
+				});
+				expect(result).toMatchObject({ status: 'success', output: [{ big: 'payload' }] });
+			});
+
+			it('reports an error when the offloaded body cannot be read', async () => {
+				const ctx = setup();
+				ctx.webhookResponseRelay.restoreOffloadedBody.mockRejectedValue(
+					new Error('The stored webhook response body could not be read'),
+				);
+				const result = await runWithResponse(ctx, { body: { offloaded: true }, headers: {} });
+
+				expect(result).toMatchObject({
+					status: 'error',
+					error: { message: 'The stored webhook response body could not be read' },
+				});
 			});
 		});
 

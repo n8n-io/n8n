@@ -2,10 +2,13 @@ import type { SupportedCustomMcpWorkflowTrigger } from '@n8n/api-types';
 import { GlobalConfig, WorkflowsConfig } from '@n8n/config';
 import type { WorkflowEntity } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { isRecord } from '@n8n/utils/is-record';
 import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { DistributiveOmit } from '@n8n/utils/types';
+import { BinaryDataService } from 'n8n-core';
 import {
 	createRunExecutionData,
+	type IBinaryData,
 	type IExecuteResponsePromiseData,
 	type INode,
 	type IPinData,
@@ -18,6 +21,7 @@ import { ActiveExecutions } from '@/active-executions';
 import { SubworkflowPolicyDenialError } from '@/errors/subworkflow-policy-denial.error';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 import { SubworkflowPolicyChecker } from '@/executions/pre-execution-checks';
+import { WebhookResponseRelay } from '@/scaling/webhook-response-relay';
 import { EXECUTION_ENDED_WITHOUT_RESPONSE } from '@/webhooks/constants';
 import { WorkflowRunner } from '@/workflow-runner';
 
@@ -146,6 +150,8 @@ export class CallableWorkflowRunner {
 		private readonly executionPersistence: ExecutionPersistence,
 		private readonly workflowsConfig: WorkflowsConfig,
 		private readonly globalConfig: GlobalConfig,
+		private readonly webhookResponseRelay: WebhookResponseRelay,
+		private readonly binaryDataService: BinaryDataService,
 	) {}
 
 	async check(
@@ -268,10 +274,53 @@ export class CallableWorkflowRunner {
 				unflattenData: true,
 			}));
 		if (!execution) return { status: 'unknown', executionId, finished };
+
+		let response: IExecuteResponsePromiseData | undefined;
+		if (capturedResponse !== undefined) {
+			try {
+				response = await this.readCapturedResponse(capturedResponse, {
+					workflowId: workflow.id,
+					executionId,
+				});
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				return { status: 'error', error: { message }, executionId, finished };
+			}
+		}
 		return {
-			...toRunOutcome(execution.status, execution.data, workflow.nodes, trigger, capturedResponse),
+			...toRunOutcome(execution.status, execution.data, workflow.nodes, trigger, response),
 			executionId,
 			finished,
+		};
+	}
+
+	/**
+	 * Reads the body that Respond to Webhook sent. In queue mode a large body arrives as a
+	 * reference to stored content, and a binary file in external storage arrives as its
+	 * metadata. Both are read here, so the tool returns the content, not a storage id.
+	 */
+	private async readCapturedResponse(
+		captured: IExecuteResponsePromiseData,
+		context: { workflowId: string; executionId: string },
+	): Promise<IExecuteResponsePromiseData> {
+		// This call is the only reader of the response, so it deletes the stored body.
+		const response = await this.webhookResponseRelay.restoreOffloadedBody(captured, {
+			reclaim: true,
+			context,
+		});
+		const binaryData = storedBinaryData(response.body);
+		if (!binaryData) return response;
+		const headers = isRecord(response.headers) ? response.headers : {};
+		return {
+			...response,
+			body: await this.binaryDataService.getAsBuffer(binaryData),
+			headers: {
+				...headers,
+				'content-type':
+					typeof headers['content-type'] === 'string'
+						? headers['content-type']
+						: binaryData.mimeType,
+			},
 		};
 	}
 
@@ -426,6 +475,19 @@ function isRunStatus(status: string): status is CallableWorkflowRunStatus {
 }
 
 type RunOutcome = DistributiveOmit<CallableWorkflowStartedRun, 'executionId' | 'finished'>;
+
+/** The binary file of a Respond to Webhook body in external storage, sent as `{ binaryData }`. */
+function storedBinaryData(body: unknown): IBinaryData | null {
+	if (!isRecord(body) || !isRecord(body.binaryData)) return null;
+	const { id, mimeType, data, fileName } = body.binaryData;
+	if (typeof id !== 'string' || id.length === 0 || typeof mimeType !== 'string') return null;
+	return {
+		id,
+		mimeType,
+		data: typeof data === 'string' ? data : '',
+		...(typeof fileName === 'string' ? { fileName } : {}),
+	};
+}
 
 function toRunOutcome(
 	status: string | undefined,
