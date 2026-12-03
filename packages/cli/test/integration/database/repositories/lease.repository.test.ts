@@ -573,34 +573,26 @@ describe('LeaseRepository', () => {
 		it('reports true for the holder at its token while its session is live', async () => {
 			await heldRow();
 
-			await expect(checkInTransaction(fence('a', ownSessionId, 7))).resolves.toBe(
-				true,
-			);
+			await expect(checkInTransaction(fence('a', ownSessionId, 7))).resolves.toBe(true);
 		});
 
 		it('reports false for another fencing token', async () => {
 			await heldRow();
 
-			await expect(checkInTransaction(fence('a', ownSessionId, 8))).resolves.toBe(
-				false,
-			);
+			await expect(checkInTransaction(fence('a', ownSessionId, 8))).resolves.toBe(false);
 		});
 
 		it('reports false for a revoked row', async () => {
 			await heldRow({ revokedAt: new Date(Date.now() - 1000) });
 
-			await expect(checkInTransaction(fence('a', ownSessionId, 7))).resolves.toBe(
-				false,
-			);
+			await expect(checkInTransaction(fence('a', ownSessionId, 7))).resolves.toBe(false);
 		});
 
 		it('reports false when the session has expired', async () => {
 			const expired = await insertSession(-1000);
 			await heldRow({ leaseSessionId: expired });
 
-			await expect(checkInTransaction(fence('a', expired, 7))).resolves.toBe(
-				false,
-			);
+			await expect(checkInTransaction(fence('a', expired, 7))).resolves.toBe(false);
 		});
 
 		it.runIf(process.env.DB_TYPE === 'postgresdb')(
