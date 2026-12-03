@@ -531,13 +531,14 @@ function warningLabel(key: string): string {
 	overflow: hidden;
 }
 
-.listLoading,
-.previewLoading {
-	padding: var(--spacing--sm);
+/* The scroller already matches the header box. This inset lines the bars up with its checkbox. */
+.listLoading {
+	padding-inline: var(--spacing--xs);
 }
 
 .previewLoading {
 	height: 100%;
+	padding: var(--spacing--sm);
 }
 
 /* The header has the box of a row, so its checkbox and its button are in line with the rows. */

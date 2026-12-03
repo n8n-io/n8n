@@ -283,7 +283,7 @@ describe('SkillSourceConnectDialog', () => {
 			expect(view.getByTestId('skill-source-next')).toBeDisabled();
 		});
 
-		it('opens the full review frame with placeholders before the read finishes', async () => {
+		it('stays on the form until the read finishes, then opens the full review', async () => {
 			const pending = createDeferredPromise<SkillSourceDiscovery>();
 			skillsStore.discoverSource.mockReturnValue(pending.promise);
 			const view = render();
@@ -291,20 +291,13 @@ describe('SkillSourceConnectDialog', () => {
 
 			await next(view);
 
-			expect(view.getByRole('dialog')).toHaveAttribute('data-size', 'full');
-			expect(view.getByTestId('skill-source-review')).toHaveAttribute('aria-busy', 'true');
-			expect(view.getByTestId('skill-source-list-loading')).toBeVisible();
-			expect(view.getByTestId('skill-source-preview-loading')).toBeVisible();
-			expect(view.getByTestId('skill-source-summary')).toHaveTextContent(
-				'https://github.com/acme/skills',
-			);
+			expect(view.queryByTestId('skill-source-review')).not.toBeInTheDocument();
+			expect(view.getByTestId('skill-source-next')).toBeDisabled();
 
 			pending.resolve(discovery());
 
 			expect(await view.findByRole('checkbox', { name: 'brand-voice' })).toBeChecked();
 			expect(view.getByRole('dialog')).toHaveAttribute('data-size', 'full');
-			expect(view.queryByTestId('skill-source-list-loading')).toBeNull();
-			expect(view.queryByTestId('skill-source-preview-loading')).toBeNull();
 			expect(view.getByTestId('skill-source-summary')).toHaveTextContent('acme/skills · main');
 		});
 
@@ -475,6 +468,26 @@ describe('SkillSourceConnectDialog', () => {
 			expect(error).not.toHaveTextContent('raw server text');
 		});
 
+		it('shows a duplicate on the form and does not open the review', async () => {
+			const pending = createDeferredPromise<SkillSourceDiscovery>();
+			skillsStore.discoverSource.mockReturnValue(pending.promise);
+			const view = render();
+			await typeRepository(view, 'https://github.com/acme/skills');
+			await next(view);
+
+			expect(view.queryByTestId('skill-source-review')).not.toBeInTheDocument();
+
+			pending.resolve(
+				discovery({ duplicate: { kind: 'blocked', where: 'scope', sourceId: 'source-1' } }),
+			);
+
+			const message = await view.findByTestId('skill-source-duplicate');
+			expect(message).toHaveTextContent('acme/skills · main is already connected in Global.');
+			expect(message).toHaveAttribute('role', 'alert');
+			expect(within(message).getByTestId('skill-source-view-existing')).toBeVisible();
+			expect(view.queryByTestId('skill-source-review')).not.toBeInTheDocument();
+		});
+
 		it('opens the visible source from the duplicate message', async () => {
 			skillsStore.discoverSource.mockResolvedValue(
 				discovery({ duplicate: { kind: 'blocked', where: 'scope', sourceId: 'source-1' } }),
@@ -530,14 +543,15 @@ describe('SkillSourceConnectDialog', () => {
 			},
 		);
 
-		it('drops a discover answer when the user goes back while n8n reads the link', async () => {
+		it('drops a discover answer when the link changes while n8n reads it', async () => {
 			const pending = createDeferredPromise<SkillSourceDiscovery>();
 			skillsStore.discoverSource.mockReturnValue(pending.promise);
 			const view = render();
 			await typeRepository(view, 'https://github.com/acme/skills');
 			await next(view);
 
-			await userEvent.click(view.getByTestId('skill-source-back'));
+			await userEvent.clear(view.getByTestId('repository-search'));
+			await typeRepository(view, 'https://github.com/acme/other');
 			pending.resolve(discovery());
 
 			await waitFor(() => expect(view.getByTestId('skill-source-next')).toBeEnabled());

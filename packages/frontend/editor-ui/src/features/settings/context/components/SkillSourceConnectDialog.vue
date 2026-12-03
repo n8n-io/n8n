@@ -611,8 +611,7 @@ async function onNext() {
 		url: link,
 		...(requestedCredential ? { credentialId: requestedCredential } : {}),
 	};
-	// Open the final frame at once. The skeleton must not change the dialog size later.
-	step.value = 'review';
+	// Stay on this step until the answer arrives. A duplicate then shows here, with no review in between.
 	discovery.value = null;
 	discovered.value = null;
 	selected.value = [];
@@ -623,10 +622,8 @@ async function onNext() {
 		if (!isCurrent()) return;
 		discovery.value = result;
 		discovered.value = target;
-		if (result.duplicate.kind === 'blocked') {
-			step.value = 'repository';
-			return;
-		}
+		if (result.duplicate.kind === 'blocked') return;
+		step.value = 'review';
 		selected.value = result.skills.filter(isSelectableSkill).map((skill) => skill.key);
 		reviewed.value = false;
 	} catch (error) {
@@ -828,23 +825,17 @@ function onInteractOutside(event: Event) {
 						</template>
 					</N8nCombobox2>
 				</N8nInputLabel>
-				<!-- The error takes the place of the hint, so the field shows one line under it. -->
-				<N8nText
-					v-if="duplicateError"
-					size="small"
-					color="danger"
-					data-test-id="skill-source-duplicate"
-				>
+				<!-- The error takes the place of the hint. The view link continues the sentence. -->
+				<N8nCallout v-if="duplicateError" theme="danger" data-test-id="skill-source-duplicate">
 					{{ duplicateError }}
-					<N8nButton
+					<a
 						v-if="duplicateSourceId"
-						variant="ghost"
-						size="small"
-						:label="i18n.baseText('settings.context.skills.sources.view')"
+						href="#"
 						data-test-id="skill-source-view-existing"
-						@click="emit('openSource', duplicateSourceId)"
-					/>
-				</N8nText>
+						@click.prevent="emit('openSource', duplicateSourceId)"
+						>{{ i18n.baseText('settings.context.skills.sources.view') }}</a
+					>
+				</N8nCallout>
 				<N8nText v-else size="small" color="text-light">
 					{{ i18n.baseText('settings.context.skills.connect.repository.hint') }}
 				</N8nText>
