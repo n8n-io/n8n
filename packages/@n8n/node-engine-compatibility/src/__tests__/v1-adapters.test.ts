@@ -486,8 +486,28 @@ describe('toV1Execution', () => {
 			};
 
 			expect(() => toV1Execution(unknownKind, {}, 'agent', 0)).toThrow(
-				'The graph has an attachment of an unknown kind',
+				expect.objectContaining({
+					message: 'The graph has an attachment of an unknown kind',
+					extra: { kind: 'ai_unknown', from: 'Chat Model', to: 'AI Agent' },
+				}),
 			);
+		});
+
+		it('skips an attachment from or into a node that is not in the graph', () => {
+			const withMissingEnds: WorkflowGraph = {
+				nodes: [trigger, root('agent', 'AI Agent'), attached('model', 'Chat Model')],
+				edges: [fromTrigger],
+				attachments: [
+					{ from: 'missing', to: 'agent', kind: 'ai_languageModel', inputIndex: 0 },
+					{ from: 'model', to: 'missing', kind: 'ai_languageModel', inputIndex: 0 },
+				],
+			};
+
+			const { connections } = toV1Execution(withMissingEnds, {}, 'agent', 0);
+
+			expect(connections).toEqual({
+				Trigger: { main: [[{ node: 'AI Agent', type: 'main', index: 0 }]] },
+			});
 		});
 	});
 
