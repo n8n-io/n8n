@@ -280,17 +280,20 @@ export interface ExecutionStore {
 	/**
 	 * The ended executions that finished more than `maxAgeMs` ago or that are
 	 * at or before `countCutoff`, oldest first by finish time and id, at most
-	 * `limit`. The database clock sets the age cutoff. It skips an execution
-	 * that still has a step that has not settled, and an awaited sub-execution
-	 * whose parent step still waits. A plain read: it locks no row.
+	 * `limit`. The database clock sets the age cutoff. It skips `retained`
+	 * executions, an execution that still has a step that has not settled, and
+	 * an awaited sub-execution whose parent step still waits. A plain read: it
+	 * locks no row.
 	 */
 	findPrunableExecutions(query: PrunableExecutionQuery): Promise<PrunableExecution[]>;
 
 	/**
-	 * The newest ended execution that is not among the newest `maxCount` ended
-	 * executions, by finish time and id. `undefined` when there are `maxCount`
-	 * or fewer. The count includes the ended executions that
-	 * `findPrunableExecutions` skips.
+	 * The newest non-retained ended execution that is not among the newest
+	 * `maxCount` non-retained ended executions, by finish time and id.
+	 * `undefined` when there are `maxCount` or fewer. Retained executions are
+	 * excluded from the count; other ended executions that
+	 * `findPrunableExecutions` skips (such as unsettled steps) are still
+	 * included.
 	 */
 	findRetentionCountCutoff(
 		maxCount: number,

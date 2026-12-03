@@ -127,6 +127,8 @@ export const allowedExecutionsQueryFilterFields = Object.keys(
 
 @Service()
 export class ExecutionService {
+	private readonly v2AnnotationLocks = new Map<string, Promise<void>>();
+
 	constructor(
 		private readonly globalConfig: GlobalConfig,
 		private readonly logger: Logger,
@@ -896,33 +898,37 @@ export class ExecutionService {
 				throw new NotFoundError('Execution not found');
 			}
 
-			// Secure retention in DP before committing the CP annotation so a pruning
-			// race or DP failure cannot leave an unprotected annotation behind.
-			const retained = await this.engineDataPlane.setExecutionRetention(executionId, true);
-			if (!retained) {
-				throw new NotFoundError('Execution not found');
-			}
-
-			let isEmpty = false;
-			try {
-				({ isEmpty } = await this.executionAnnotationV2Repository.upsertWithTags(
-					executionId,
-					execution.workflowId,
-					{
-						vote: updateData.vote,
-						tags: updateData.tags,
-					},
-				));
-			} catch (error) {
-				if (isForeignKeyConstraintError(error)) {
-					throw new NotFoundError('Some tags not found');
+			// Serialize annotation and retention transitions per executionId so a clear
+			// cannot unretain an execution after a concurrent write commits a new annotation.
+			await this.withV2AnnotationLock(executionId, async () => {
+				// Secure retention in DP before committing the CP annotation so a pruning
+				// race or DP failure cannot leave an unprotected annotation behind.
+				const retained = await this.engineDataPlane.setExecutionRetention(executionId, true);
+				if (!retained) {
+					throw new NotFoundError('Execution not found');
 				}
-				throw error;
-			}
 
-			if (isEmpty) {
-				await this.engineDataPlane.setExecutionRetention(executionId, false);
-			}
+				let isEmpty = false;
+				try {
+					({ isEmpty } = await this.executionAnnotationV2Repository.upsertWithTags(
+						executionId,
+						execution.workflowId,
+						{
+							vote: updateData.vote,
+							tags: updateData.tags,
+						},
+					));
+				} catch (error) {
+					if (isForeignKeyConstraintError(error)) {
+						throw new NotFoundError('Some tags not found');
+					}
+					throw error;
+				}
+
+				if (isEmpty) {
+					await this.releaseRetentionIfAnnotationEmpty(executionId);
+				}
+			});
 			return;
 		}
 
@@ -1144,39 +1150,41 @@ export class ExecutionService {
 				throw new NotFoundError('Not Found');
 			}
 
-			// Secure retention in DP before committing the CP annotation.
-			const retained = await this.engineDataPlane.setExecutionRetention(executionId, true);
-			if (!retained) {
-				throw new NotFoundError('Not Found');
-			}
-
-			let isEmpty = false;
-			try {
-				({ isEmpty } = await this.executionAnnotationV2Repository.upsertWithTags(
-					executionId,
-					execution.workflowId,
-					{ tags: tagIds },
-				));
-			} catch (error) {
-				if (isForeignKeyConstraintError(error)) {
-					throw new NotFoundError('Some tags not found');
+			return await this.withV2AnnotationLock(executionId, async () => {
+				// Secure retention in DP before committing the CP annotation.
+				const retained = await this.engineDataPlane.setExecutionRetention(executionId, true);
+				if (!retained) {
+					throw new NotFoundError('Not Found');
 				}
-				throw error;
-			}
 
-			if (isEmpty) {
-				await this.engineDataPlane.setExecutionRetention(executionId, false);
-			}
+				let isEmpty = false;
+				try {
+					({ isEmpty } = await this.executionAnnotationV2Repository.upsertWithTags(
+						executionId,
+						execution.workflowId,
+						{ tags: tagIds },
+					));
+				} catch (error) {
+					if (isForeignKeyConstraintError(error)) {
+						throw new NotFoundError('Some tags not found');
+					}
+					throw error;
+				}
 
-			const updatedAnnotation =
-				await this.executionAnnotationV2Repository.findWithTags(executionId);
+				if (isEmpty) {
+					await this.releaseRetentionIfAnnotationEmpty(executionId);
+				}
 
-			return (updatedAnnotation?.tags ?? []).map(({ id, name, createdAt, updatedAt }) => ({
-				id,
-				name,
-				createdAt,
-				updatedAt,
-			}));
+				const updatedAnnotation =
+					await this.executionAnnotationV2Repository.findWithTags(executionId);
+
+				return (updatedAnnotation?.tags ?? []).map(({ id, name, createdAt, updatedAt }) => ({
+					id,
+					name,
+					createdAt,
+					updatedAt,
+				}));
+			});
 		}
 
 		const execution = await this.findOneInWorkflows(executionId, sharedWorkflowIds, {
@@ -1216,6 +1224,41 @@ export class ExecutionService {
 			createdAt,
 			updatedAt,
 		}));
+	}
+
+	private async withV2AnnotationLock<T>(
+		executionId: ExecutionIdV2,
+		fn: () => Promise<T>,
+	): Promise<T> {
+		const previous = this.v2AnnotationLocks.get(executionId) ?? Promise.resolve();
+		let release!: () => void;
+		const current = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const tail = previous.then(async () => await current);
+		this.v2AnnotationLocks.set(executionId, tail);
+
+		await previous;
+		try {
+			return await fn();
+		} finally {
+			release();
+			if (this.v2AnnotationLocks.get(executionId) === tail) {
+				this.v2AnnotationLocks.delete(executionId);
+			}
+		}
+	}
+
+	private async releaseRetentionIfAnnotationEmpty(executionId: ExecutionIdV2): Promise<void> {
+		// Re-check CP before unretaining in case another instance wrote an annotation concurrently.
+		if (await this.executionAnnotationV2Repository.findWithTags(executionId)) {
+			return;
+		}
+		await this.engineDataPlane.setExecutionRetention(executionId, false);
+		// Re-check CP after unretaining and re-assert retention if a concurrent writer committed.
+		if (await this.executionAnnotationV2Repository.findWithTags(executionId)) {
+			await this.engineDataPlane.setExecutionRetention(executionId, true);
+		}
 	}
 
 	async getExecutedVersions(

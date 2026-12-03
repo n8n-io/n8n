@@ -2082,6 +2082,7 @@ describe('ExecutionService', () => {
 			);
 			engineDataPlane.setExecutionRetention.mockResolvedValue(true);
 			executionAnnotationV2Repository.upsertWithTags.mockResolvedValue({ isEmpty: true });
+			executionAnnotationV2Repository.findWithTags.mockResolvedValue(null);
 
 			await executionService.annotate(V2_EXECUTION_ID, { vote: null, tags: [] }, ['wf-1']);
 
@@ -2094,6 +2095,41 @@ describe('ExecutionService', () => {
 				2,
 				V2_EXECUTION_ID,
 				false,
+			);
+		});
+
+		it('should re-assert retention if a concurrent annotation is committed during unretain', async () => {
+			engineV2ExecutionReader.findOne.mockResolvedValue(
+				mock<IExecutionBase>({ id: V2_EXECUTION_ID, workflowId: 'wf-1' }),
+			);
+			engineDataPlane.setExecutionRetention.mockResolvedValue(true);
+			executionAnnotationV2Repository.upsertWithTags.mockResolvedValue({ isEmpty: true });
+			executionAnnotationV2Repository.findWithTags
+				.mockResolvedValueOnce(null)
+				.mockResolvedValueOnce({
+					executionId: V2_EXECUTION_ID,
+					workflowId: 'wf-1',
+					vote: 'up',
+					note: null,
+					tags: [],
+				} as never);
+
+			await executionService.annotate(V2_EXECUTION_ID, { vote: null, tags: [] }, ['wf-1']);
+
+			expect(engineDataPlane.setExecutionRetention).toHaveBeenNthCalledWith(
+				1,
+				V2_EXECUTION_ID,
+				true,
+			);
+			expect(engineDataPlane.setExecutionRetention).toHaveBeenNthCalledWith(
+				2,
+				V2_EXECUTION_ID,
+				false,
+			);
+			expect(engineDataPlane.setExecutionRetention).toHaveBeenNthCalledWith(
+				3,
+				V2_EXECUTION_ID,
+				true,
 			);
 		});
 

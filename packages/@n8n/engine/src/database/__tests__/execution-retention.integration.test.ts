@@ -117,6 +117,30 @@ describe('execution retention (integration)', () => {
 			expect(await prunableIds()).not.toContain(id);
 		});
 
+		it('does not select an ended execution that is marked retained', async () => {
+			const retainedId = await addExecution({ finishedAt: LONG_AGO });
+			const unretainedId = await addExecution({ finishedAt: LONG_AGO });
+			await store.setExecutionRetention(retainedId, true);
+
+			expect(await prunableIds()).toEqual([unretainedId]);
+		});
+
+		it('excludes retained executions from the retention count cutoff', async () => {
+			const retainedOld = await addExecution({ finishedAt: secondsAgo(30) });
+			const unretainedOld = await addExecution({ finishedAt: secondsAgo(20) });
+			const unretainedNew = await addExecution({ finishedAt: secondsAgo(10) });
+			await store.setExecutionRetention(retainedOld, true);
+
+			// With maxCount = 2 and retainedOld excluded, only 2 non-retained executions remain.
+			expect(await store.findRetentionCountCutoff(2)).toBeUndefined();
+
+			// With maxCount = 1, unretainedOld is the cutoff and retainedOld is still not prunable.
+			const cutoff = await store.findRetentionCountCutoff(1);
+			expect(cutoff?.id).toBe(unretainedOld);
+			expect(await prunableIds(1)).toEqual([unretainedOld]);
+			expect(await countRows('workflow_execution', 'id', [unretainedNew])).toBe(1);
+		});
+
 		it('does not select an ended execution that finished inside the window', async () => {
 			await addExecution({ finishedAt: new Date() });
 
@@ -441,6 +465,16 @@ describe('execution retention (integration)', () => {
 			expect(await countRows('workflow_execution', 'id', [id])).toBe(1);
 		});
 
+		it('does not delete a retained execution, even when its id is passed', async () => {
+			const retainedId = await addExecution();
+			const unretainedId = await addExecution();
+			await store.setExecutionRetention(retainedId, true);
+
+			expect(await store.deleteEndedExecutions([retainedId, unretainedId])).toBe(1);
+			expect(await countRows('workflow_execution', 'id', [retainedId])).toBe(1);
+			expect(await countRows('workflow_execution', 'id', [unretainedId])).toBe(0);
+		});
+
 		it('lets two overlapping passes delete the same execution: the second deletes nothing', async () => {
 			const id = await addExecution();
 			const [first, second] = await Promise.all([prunableIds(), prunableIds()]);
@@ -453,6 +487,41 @@ describe('execution retention (integration)', () => {
 			]);
 
 			expect(deleted.sort()).toEqual([0, 1]);
+		});
+	});
+
+	describe('setExecutionRetention', () => {
+		it('toggles retained without advancing updated_at', async () => {
+			const id = await addExecution();
+			const [{ updated_at: before }]: Array<{ updated_at: Date }> = await dataSource.query(
+				'SELECT updated_at FROM workflow_execution WHERE id = $1',
+				[id],
+			);
+
+			await store.setExecutionRetention(id, true);
+			const [afterRetain]: Array<{ retained: boolean; updated_at: Date }> = await dataSource.query(
+				'SELECT retained, updated_at FROM workflow_execution WHERE id = $1',
+				[id],
+			);
+			expect(afterRetain.retained).toBe(true);
+			expect(afterRetain.updated_at).toEqual(before);
+
+			await store.setExecutionRetention(id, false);
+			const [afterUnretain]: Array<{ retained: boolean; updated_at: Date }> =
+				await dataSource.query(
+					'SELECT retained, updated_at FROM workflow_execution WHERE id = $1',
+					[id],
+				);
+			expect(afterUnretain.retained).toBe(false);
+			expect(afterUnretain.updated_at).toEqual(before);
+		});
+
+		it('throws ExecutionNotFoundError for an unknown execution id', async () => {
+			const missingId = generateId();
+
+			await expect(store.setExecutionRetention(missingId, true)).rejects.toThrow(
+				ExecutionNotFoundError,
+			);
 		});
 	});
 });
