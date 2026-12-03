@@ -354,7 +354,8 @@ export class InstanceAiSettingsService {
 	 */
 	telemetryContent<K extends string>(key: K, text: string): { [P in K]?: string } {
 		const content: { [P in K]?: string } = {};
-		if (this.canSendContentInTelemetry()) content[key] = redactTelemetryText(text, { redactDates: true });
+		if (this.canSendContentInTelemetry())
+			content[key] = redactTelemetryText(text, { redactDates: true });
 		return content;
 	}
 
