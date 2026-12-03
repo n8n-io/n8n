@@ -882,7 +882,6 @@ function handleSelectAction(params: INodeParameters) {
 			:has-newer-version="hasNewerVersion"
 			@execute="onNodeExecute"
 			@stop-execution="onStopExecution"
-			@value-changed="valueChanged"
 			@tab-changed="onTabSelect"
 		/>
 

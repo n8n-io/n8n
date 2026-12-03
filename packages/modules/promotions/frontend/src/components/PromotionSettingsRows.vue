@@ -13,8 +13,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, onMounted, ref } from 'vue';
 
 import { getPromotionSettings, updatePromotionSettings } from '../promotions.api';
-
-type PromotionSetting = keyof PromotionSettings;
+import type { PromotionSelectSetting as PromotionSetting } from '../promotions.constants';
 
 const props = defineProps<{
 	settings: readonly PromotionSetting[];

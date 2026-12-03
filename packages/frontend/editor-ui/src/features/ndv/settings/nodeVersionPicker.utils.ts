@@ -76,11 +76,19 @@ export function formatVersionChangeValue(
 
 	if (path.length === 1) {
 		for (const property of properties) {
-			if (property.name !== path[0] || property.type !== 'options') continue;
-			const option = property.options?.find(
-				(item) => isINodePropertyOptions(item) && item.value === value,
-			);
-			if (option) return option.name;
+			if (property.name !== path[0]) continue;
+			const labelOf = (selected: unknown) =>
+				property.options?.find((item) => isINodePropertyOptions(item) && item.value === selected)
+					?.name;
+
+			if (property.type === 'options') {
+				const label = labelOf(value);
+				if (label !== undefined) return label;
+			}
+			if (property.type === 'multiOptions' && Array.isArray(value) && value.length > 0) {
+				const labels = value.map(labelOf);
+				if (!labels.includes(undefined)) return labels.join(', ');
+			}
 		}
 	}
 

@@ -142,6 +142,27 @@ describe('formatVersionChangeValue', () => {
 		expect(formatVersionChangeValue('get', ['method'], properties, noPasswords)).toBe('Get It');
 	});
 
+	it('shows the display names of the selected values of a multi-option parameter', () => {
+		const scopes: INodeProperties = {
+			displayName: 'Scopes',
+			name: 'scopes',
+			type: 'multiOptions',
+			default: [],
+			options: [
+				{ name: 'Read Files', value: 'read' },
+				{ name: 'Write Files', value: 'write' },
+			],
+		};
+
+		expect(formatVersionChangeValue(['read', 'write'], ['scopes'], [scopes], noPasswords)).toBe(
+			'Read Files, Write Files',
+		);
+		expect(formatVersionChangeValue(['read', 'other'], ['scopes'], [scopes], noPasswords)).toBe(
+			'["read","other"]',
+		);
+		expect(formatVersionChangeValue([], ['scopes'], [scopes], noPasswords)).toBe('[]');
+	});
+
 	it('finds the option in a later parameter with the same name', () => {
 		expect(formatVersionChangeValue('post', ['method'], properties, noPasswords)).toBe('Post It');
 	});

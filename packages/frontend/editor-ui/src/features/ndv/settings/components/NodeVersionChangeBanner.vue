@@ -37,18 +37,22 @@ const issues = computed(() =>
 );
 const hasIssues = computed(() => issues.value !== null);
 
-// An issue inside a collection is listed under the top-level parameter that the user sees.
-const needsAttentionLabels = computed(() => {
-	const labels = Object.keys(issues.value?.parameters ?? {}).map((path) => {
-		const name = path.split(/[.[]/)[0];
-		const candidates = props.nodeType.properties.filter((property) => property.name === name);
-		const shown = candidates.find((property) =>
-			NodeHelpers.displayParameter(props.node.parameters, property, props.node, props.nodeType),
-		);
-		return (shown ?? candidates[0])?.displayName ?? name;
-	});
-	return [...new Set(labels)];
-});
+// An issue key holds only the bare name of a nested field, so it can't tell two collections that
+// share a field name apart. Check each top-level parameter on its own to name the one that fails.
+const needsAttentionLabels = computed(() => [
+	...new Set(
+		props.nodeType.properties
+			.filter(
+				(property) =>
+					NodeHelpers.getNodeParametersIssues(
+						[property],
+						{ ...props.node, disabled: false },
+						props.nodeType,
+					)?.parameters,
+			)
+			.map(({ displayName }) => displayName),
+	),
+]);
 
 const oldType = computed(() =>
 	nodeTypesStore.getNodeType(props.node.type, props.change.fromVersion),
@@ -105,6 +109,14 @@ const changedDefaultRows = computed(() => {
 		newValue: format(newDefault, [name], props.nodeType.properties, passwordNames),
 	}));
 });
+
+// Say so when values did not carry over, so "All parameters are set" does not stand alone.
+const headlineKey = computed(() => {
+	if (hasIssues.value) return 'nodeSettings.versionChange.setHighlighted';
+	return setAsideRows.value.length > 0
+		? 'nodeSettings.versionChange.allSetSomeDropped'
+		: 'nodeSettings.versionChange.allSet';
+});
 </script>
 
 <template>
@@ -121,14 +133,7 @@ const changedDefaultRows = computed(() => {
 			/>
 			<div :class="$style.body">
 				<div>
-					{{
-						i18n.baseText(
-							hasIssues
-								? 'nodeSettings.versionChange.setHighlighted'
-								: 'nodeSettings.versionChange.allSet',
-							{ interpolate: { version: String(node.typeVersion) } },
-						)
-					}}
+					{{ i18n.baseText(headlineKey, { interpolate: { version: String(node.typeVersion) } }) }}
 				</div>
 
 				<details

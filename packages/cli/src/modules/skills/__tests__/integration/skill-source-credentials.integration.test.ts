@@ -6,7 +6,7 @@ import {
 	type SkillSourceRepositoryList,
 	type SkillSourceListItem,
 } from '@n8n/api-types';
-import { PostHogClient } from '@n8n/backend-services';
+import { InstanceWriteAccessService, PostHogClient } from '@n8n/backend-services';
 import {
 	createTeamProject,
 	getPersonalProject,
@@ -801,6 +801,21 @@ describe('Skill Sync with credentials', () => {
 				]);
 			},
 		);
+
+		it('allows credential replacement on a protected instance', async () => {
+			const { sourceId } = await importPrivate();
+			const instanceWriteAccess = Container.get(InstanceWriteAccessService);
+			instanceWriteAccess.setReadOnly(true);
+			try {
+				expect((await sourceRow(editor, sourceId)).canReplaceCredential).toBe(true);
+				await post(editor, credentialPath(sourceId), { credentialId: oauthCredential.id });
+				expect(
+					(await db().findOneByOrFail(SkillSourceConnection, { id: sourceId })).credentialId,
+				).toBe(oauthCredential.id);
+			} finally {
+				instanceWriteAccess.setReadOnly(false);
+			}
+		});
 
 		it('keeps the current credential when the replacement cannot read the source', async () => {
 			const { sourceId } = await importPrivate();

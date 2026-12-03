@@ -256,6 +256,28 @@ export class KnowledgeCollectionRepository {
 	}
 
 	/**
+	 * Returns false when the project has no shared collection with this id. On PostgreSQL,
+	 * it also locks the collection until the transaction ends, so an upload or a new agent
+	 * link to it waits. SQLite runs one write transaction at a time, so it needs no lock.
+	 * Call it inside a transaction.
+	 */
+	async lockSharedInProject(
+		id: string,
+		projectId: string,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		const manager = this.table.managerFor(ctx);
+		const isPostgres = manager.connection.options.type === 'postgres';
+		const collection = await manager.findOne(KnowledgeCollection, {
+			select: { id: true },
+			where: { id, projectId, kind: 'shared' },
+			lock: isPostgres ? { mode: 'pessimistic_write' } : undefined,
+		});
+
+		return collection !== null;
+	}
+
+	/**
 	 * Deletes nothing when the project has no shared collection with this id.
 	 * The database cascade deletes the file, vector store, share and agent link rows too.
 	 */

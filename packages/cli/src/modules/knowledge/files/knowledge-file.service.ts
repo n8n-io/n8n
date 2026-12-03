@@ -37,6 +37,41 @@ export interface KnowledgeFileUploadResult {
 	contentHash?: string;
 }
 
+/** A text document a caller hands over directly, instead of a multer upload. */
+export interface KnowledgeTextFile {
+	fileName: string;
+	content: string;
+}
+
+/** The name and type of a file to store, as the metadata checks read them. */
+type KnowledgeUploadMetadata = Pick<Express.Multer.File, 'originalname' | 'mimetype'>;
+
+/** A file to store, whether multer wrote it to disk or a caller passed its text. */
+interface KnowledgeUpload extends KnowledgeUploadMetadata {
+	size: number;
+	/** The original bytes, read once for the telemetry hash. */
+	readOriginal: () => AsyncIterable<Buffer> | Iterable<Buffer>;
+	/** The bytes to store. */
+	readContent: () => Promise<Buffer | Readable>;
+}
+
+const TEXT_MIME_TYPES: Record<string, string> = {
+	'.md': 'text/markdown',
+	'.markdown': 'text/markdown',
+	'.csv': 'text/csv',
+};
+
+function toTextUpload({ fileName, content }: KnowledgeTextFile): KnowledgeUpload {
+	const bytes = Buffer.from(content, 'utf-8');
+	return {
+		originalname: fileName,
+		mimetype: TEXT_MIME_TYPES[path.extname(fileName).toLowerCase()] ?? 'text/plain',
+		size: bytes.byteLength,
+		readOriginal: () => [bytes],
+		readContent: async () => bytes,
+	};
+}
+
 /**
  * The fence that the consumer puts around its knowledge writes: the agents
  * module holds its project-deletion lock for the duration of the write. The
@@ -81,28 +116,79 @@ export class KnowledgeFileService {
 		writeFence: KnowledgeWriteRunner,
 	): Promise<KnowledgeFileUploadResult[]> {
 		try {
-			this.validateUploadMetadata(files);
-			await this.validateUploadBatch(scope, files);
-
-			const uploadedFiles: AgentFile[] = [];
-			const results: KnowledgeFileUploadResult[] = [];
-			try {
-				for (const file of files) {
-					const contentHash = await this.hashUploadForTelemetry(file.path);
-					const storedFile = await this.storeFile(scope, file, writeFence);
-					uploadedFiles.push(storedFile);
-					results.push({ file: toAgentFileDto(storedFile), contentHash });
-				}
-			} catch (error) {
-				await this.cleanupFailedUploadBatch(uploadedFiles);
-				throw error;
-			}
-
-			this.scheduleMirrorSync(scope, writeFence);
-
-			return results;
+			const uploads = files.map((file) => this.toMulterUpload(file));
+			return await this.storeUploads(scope, uploads, writeFence);
 		} finally {
 			await this.cleanupUploadTempFiles(files);
+		}
+	}
+
+	/**
+	 * Stores text documents through the same checks, storage and mirror refresh
+	 * as an upload. For callers without a multer request, such as the eval
+	 * restore. Rejects a `.pdf` name: a PDF is a binary file, and these
+	 * callers pass plain text only.
+	 */
+	async uploadTextFiles(
+		scope: KnowledgeConsumerScope,
+		files: KnowledgeTextFile[],
+		writeFence: KnowledgeWriteRunner,
+	): Promise<KnowledgeFileUploadResult[]> {
+		const uploads = files.map(toTextUpload);
+		this.validateTextUploads(uploads);
+		return await this.storeUploads(scope, uploads, writeFence);
+	}
+
+	private async storeUploads(
+		scope: KnowledgeConsumerScope,
+		uploads: KnowledgeUpload[],
+		writeFence: KnowledgeWriteRunner,
+	): Promise<KnowledgeFileUploadResult[]> {
+		this.validateUploadMetadata(uploads);
+		await this.validateUploadBatch(scope, uploads);
+
+		const uploadedFiles: AgentFile[] = [];
+		const results: KnowledgeFileUploadResult[] = [];
+		try {
+			for (const upload of uploads) {
+				const contentHash = await this.hashUploadForTelemetry(upload);
+				const storedFile = await this.storeFile(scope, upload, writeFence);
+				uploadedFiles.push(storedFile);
+				results.push({ file: toAgentFileDto(storedFile), contentHash });
+			}
+		} catch (error) {
+			await this.cleanupFailedUploadBatch(uploadedFiles);
+			throw error;
+		}
+
+		this.scheduleMirrorSync(scope, writeFence);
+
+		return results;
+	}
+
+	private toMulterUpload(file: Express.Multer.File): KnowledgeUpload {
+		return {
+			originalname: file.originalname,
+			mimetype: file.mimetype,
+			size: file.size,
+			readOriginal: () => createReadStream(file.path),
+			readContent: async () => await this.prepareUploadContent(file),
+		};
+	}
+
+	/** Checks the size of text uploads here. Multer checks the size of file
+	 *  uploads, but text uploads do not go through multer. */
+	private validateTextUploads(uploads: KnowledgeUpload[]) {
+		for (const upload of uploads) {
+			if (path.extname(upload.originalname).toLowerCase() === '.pdf') {
+				throw knowledgeFileTypeError();
+			}
+			if (upload.size > this.config.maxFileSizeBytes) {
+				throw new KnowledgeUploadError(
+					`"${upload.originalname}" is larger than ${this.config.maxFileSizeMb} MB`,
+					'file_size',
+				);
+			}
 		}
 	}
 
@@ -178,7 +264,7 @@ export class KnowledgeFileService {
 		this.mirrorService.syncMirrorInBackground(scope, async () => await writeFence(async () => {}));
 	}
 
-	private async hashUploadForTelemetry(filePath: string): Promise<string | undefined> {
+	private async hashUploadForTelemetry(upload: KnowledgeUpload): Promise<string | undefined> {
 		// The hash exists only for telemetry, so skip the extra read when telemetry is off.
 		if (!this.globalConfig.diagnostics.enabled) {
 			return undefined;
@@ -186,8 +272,8 @@ export class KnowledgeFileService {
 
 		try {
 			const hash = createKnowledgeTelemetryHmac(this.instanceSettings.hmacSignatureSecret);
-			for await (const chunk of createReadStream(filePath)) {
-				hash.update(chunk as Buffer);
+			for await (const chunk of upload.readOriginal()) {
+				hash.update(chunk);
 			}
 
 			return hash.digest('hex');
@@ -201,12 +287,12 @@ export class KnowledgeFileService {
 	/** Stores the file's bytes via KnowledgeFileStore, then reserves its DB row. */
 	private async storeFile(
 		scope: KnowledgeConsumerScope,
-		file: Express.Multer.File,
+		file: KnowledgeUpload,
 		writeFence: KnowledgeWriteRunner,
 	): Promise<AgentFile> {
 		const fileId = generateNanoId();
 		const contentFileName = toKnowledgeContentFileName(file.originalname);
-		const content = await this.prepareUploadContent(file);
+		const content = await file.readContent();
 
 		const storageReference = await this.fileStore.write(
 			{ agentId: scope.agentId, fileId },
@@ -233,7 +319,7 @@ export class KnowledgeFileService {
 	private async saveFileRow(
 		scope: KnowledgeConsumerScope,
 		fileId: string,
-		file: Express.Multer.File,
+		file: KnowledgeUpload,
 		storageReference: KnowledgeFileStorageReference,
 		ctx: OperationContext,
 	): Promise<AgentFile> {
@@ -287,7 +373,7 @@ export class KnowledgeFileService {
 	 * file name holds a `.`, a collection directory never does), so a caller
 	 * that skips multer must not get past it either.
 	 */
-	validateUploadMetadata(files: Express.Multer.File[]) {
+	validateUploadMetadata(files: KnowledgeUploadMetadata[]) {
 		for (const file of files) {
 			this.validateMetadataLength('File name', file.originalname, 'invalid_file_name');
 			// No reason fits a MIME type that is too long, so the failure event reports `unknown`.
@@ -299,7 +385,10 @@ export class KnowledgeFileService {
 		}
 	}
 
-	private async validateUploadBatch(scope: KnowledgeConsumerScope, files: Express.Multer.File[]) {
+	private async validateUploadBatch(
+		scope: KnowledgeConsumerScope,
+		files: Array<Pick<KnowledgeUpload, 'originalname' | 'size'>>,
+	) {
 		const existingFiles = await this.fileRepository.findByAgentId(scope.agentId, {});
 		const existingTotalSizeBytes = existingFiles.reduce(
 			(total, file) => total + file.fileSizeBytes,

@@ -21,7 +21,7 @@ import {
 	N8nTooltip,
 } from '@n8n/design-system';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import type { TableOptions } from '@n8n/design-system';
+import type { TableOptions } from '@n8n/design-system/legacy';
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useMessage } from '@/app/composables/useMessage';

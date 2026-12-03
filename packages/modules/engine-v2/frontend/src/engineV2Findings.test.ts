@@ -22,7 +22,10 @@ describe('groupEngineV2Reasons', () => {
 	});
 
 	it('gives each reason with no node a group of its own', () => {
-		const groups = groupEngineV2Reasons([reason('ERROR_WORKFLOW'), reason('END_USER_CREDENTIALS')]);
+		const groups = groupEngineV2Reasons([
+			reason('REDACTION_POLICY'),
+			reason('END_USER_CREDENTIALS'),
+		]);
 
 		expect(groups).toHaveLength(2);
 		expect(new Set(groups.map((group) => group.id)).size).toBe(2);
@@ -53,12 +56,12 @@ describe('groupEngineV2Reasons', () => {
 			reason('REDACTION_POLICY', { severity: 'warning' }),
 			reason('RETRY_ON_FAIL', { nodeId: 'a' }),
 			reason('INPUT_SLOT_CONVERGENCE', { nodeId: 'b', severity: 'warning' }),
-			reason('ERROR_WORKFLOW'),
+			reason('END_USER_CREDENTIALS'),
 		]);
 
 		expect(groups.map((group) => group.reasons[0].code)).toEqual([
 			'RETRY_ON_FAIL',
-			'ERROR_WORKFLOW',
+			'END_USER_CREDENTIALS',
 			'REDACTION_POLICY',
 			'INPUT_SLOT_CONVERGENCE',
 		]);

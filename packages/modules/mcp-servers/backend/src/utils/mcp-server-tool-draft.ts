@@ -19,6 +19,11 @@ export interface ToolDraftSource {
 	nodeNames: string[];
 }
 
+export interface AgentToolDraftSource {
+	agentName: string;
+	agentDescription: string | null;
+}
+
 /**
  * "Generate" writes one field again. The model gets the current text, to write a new one. For
  * `inputDescription`, `input` names the input and gives its current description.
@@ -75,11 +80,18 @@ function inputDescriptionsJson(inputNames: string[]): string {
  * of each input that AI clients read to pick and call the tool, or only the field of a "Generate"
  * button.
  */
-export function buildToolDraftPrompt(source: ToolDraftSource, request?: ToolDraftRequest): string {
-	const fields: McpServerToolDraftField[] = request ? [request.field] : ['toolName', 'description'];
-	// The first draft also writes a description for each input, when the trigger has inputs.
-	const inputNames = request ? [] : inputNamesOf(source.inputSchema);
-	const lines = [
+function sourceLines(source: ToolDraftSource | AgentToolDraftSource): string[] {
+	if ('agentName' in source) {
+		return [
+			'You write the text of one tool of an MCP server. The tool sends a message to an n8n agent and returns its answer.',
+			'AI clients read the tool name and the description to decide when to call the tool.',
+			'',
+			'The agent:',
+			`Agent name: ${source.agentName}`,
+			`Agent description: ${source.agentDescription?.trim() || 'none'}`,
+		];
+	}
+	return [
 		'You write the text of one tool of an MCP server. The tool runs an n8n workflow.',
 		'AI clients read the tool name and the description to decide when to call the tool.',
 		'AI clients read the description of each input to choose the value to send.',
@@ -89,9 +101,17 @@ export function buildToolDraftPrompt(source: ToolDraftSource, request?: ToolDraf
 		`Workflow description: ${source.workflowDescription?.trim() || 'none'}`,
 		`Inputs: ${describeInputs(source.inputSchema)}`,
 		`Nodes: ${source.nodeNames.length > 0 ? source.nodeNames.join(', ') : 'none'}`,
-		'',
-		'Rules:',
 	];
+}
+
+export function buildToolDraftPrompt(
+	source: ToolDraftSource | AgentToolDraftSource,
+	request?: ToolDraftRequest,
+): string {
+	const fields: McpServerToolDraftField[] = request ? [request.field] : ['toolName', 'description'];
+	// The first draft also writes a description for each input, when the trigger has inputs.
+	const inputNames = request || 'agentName' in source ? [] : inputNamesOf(source.inputSchema);
+	const lines = [...sourceLines(source), '', 'Rules:'];
 	if (fields.includes('toolName')) {
 		lines.push(
 			'- Tool name: lowercase letters, digits, and "_" only, at most 64 characters. Start with a verb, for example "get_campaign_numbers".',
@@ -99,7 +119,7 @@ export function buildToolDraftPrompt(source: ToolDraftSource, request?: ToolDraf
 	}
 	if (fields.includes('description')) {
 		lines.push(
-			'- Description: one to three short sentences. Say what the tool does, what it returns, and when to use it. Do not name n8n, the workflow, or the nodes.',
+			`- Description: one to three short sentences. Say what the tool does, what it returns, and when to use it. ${'agentName' in source ? 'Do not name n8n or the agent.' : 'Do not name n8n, the workflow, or the nodes.'}`,
 		);
 	}
 	if (inputNames.length > 0) {
