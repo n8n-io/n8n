@@ -976,8 +976,8 @@ watch(
 
 const attachmentCapabilities = computed(() => {
 	if (props.attachmentCapabilities) return props.attachmentCapabilities;
-	const provider = props.agentConfig?.model?.split('/')[0];
-	return provider ? getProviderAttachmentCapabilities(provider) : undefined;
+	const model = props.agentConfig?.model;
+	return model ? getProviderAttachmentCapabilities(model) : undefined;
 });
 // Data files work with every model, so the attach button shows unless the host turns uploads off.
 const showAttach = computed(() =>

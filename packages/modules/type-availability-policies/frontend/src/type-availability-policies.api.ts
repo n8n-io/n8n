@@ -12,8 +12,11 @@ import type {
 	PolicyEffectiveWriteResultPublicDto,
 	ProjectPoliciesResponse,
 	ProjectPolicySummary,
+	ProjectTypeAccessResponse,
 	SetInstanceTypeAccessDto,
+	SetProjectTypeAccessDto,
 	SubWorkflowPolicyCheckResponse,
+	TypeProjectAccessResponse,
 	WorkflowTransferPreview,
 } from '@n8n/api-types';
 import { get, makeRestApiRequest } from '@n8n/rest-api-client';
@@ -82,6 +85,69 @@ export async function fetchInstanceAccess(
 	);
 }
 
+const PROJECT_POLICY_ENDPOINT = {
+	node: 'node-type-policies',
+	credential: 'credential-type-policies',
+} as const satisfies Record<RestrictedTypeKind, string>;
+
+const projectPolicyEndpoint = (kind: RestrictedTypeKind, projectId: string) =>
+	`/projects/${projectId}/${PROJECT_POLICY_ENDPOINT[kind]}/project`;
+
+/** The usage of the types of one kind in one team project. It has the shape of the instance usage. */
+export async function fetchProjectTypeUsage(
+	context: IRestApiContext,
+	kind: RestrictedTypeKind,
+	projectId: string,
+): Promise<CredentialTypeUsageResponse | NodeTypeUsageResponse> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`/projects/${projectId}/${PROJECT_POLICY_ENDPOINT[kind]}/usage`,
+	);
+}
+
+export async function fetchProjectAccess(
+	context: IRestApiContext,
+	kind: RestrictedTypeKind,
+	projectId: string,
+): Promise<ProjectTypeAccessResponse> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`${projectPolicyEndpoint(kind, projectId)}/access`,
+	);
+}
+
+/**
+ * Gives each type in `body.changes` its access in the project, in one write. `inherit` removes the
+ * rule of the project. Fails with 409 when `body.version` is not the current version of the project
+ * policy.
+ */
+export async function setProjectTypeAccess<K extends RestrictedTypeKind>(
+	context: IRestApiContext,
+	kind: K,
+	projectId: string,
+	body: SetProjectTypeAccessDto,
+): Promise<InstancePolicyWriteResult<K>> {
+	return await makeRestApiRequest(
+		context,
+		'PATCH',
+		`${projectPolicyEndpoint(kind, projectId)}/access`,
+		body,
+	);
+}
+
+/** The access of one type in every team project. Fails with 404 for a type the instance does not know. */
+export async function fetchTypeProjectAccess(
+	context: IRestApiContext,
+	kind: RestrictedTypeKind,
+	name: string,
+): Promise<TypeProjectAccessResponse> {
+	return await makeRestApiRequest(context, 'GET', `/${kind}-type-policies/project-access`, {
+		name,
+	});
+}
+
 export async function fetchProjectPolicies(
 	context: IRestApiContext,
 ): Promise<ProjectPoliciesResponse> {
@@ -101,21 +167,13 @@ export type ProjectPolicy<K extends RestrictedTypeKind> = InstancePolicyByKind[K
 
 export type ProjectPolicyByKind = { [K in RestrictedTypeKind]: ProjectPolicy<K> };
 
-const PROJECT_POLICY_RESOURCE = {
-	node: 'node-type-policies',
-	credential: 'credential-type-policies',
-} as const satisfies Record<RestrictedTypeKind, string>;
-
+/** The policy of one team project. It has the shape of the instance policy of the same kind. */
 export async function fetchProjectPolicy<K extends RestrictedTypeKind>(
 	context: IRestApiContext,
 	projectId: string,
 	kind: K,
 ): Promise<ProjectPolicy<K>> {
-	return await makeRestApiRequest(
-		context,
-		'GET',
-		`/projects/${projectId}/${PROJECT_POLICY_RESOURCE[kind]}/project`,
-	);
+	return await makeRestApiRequest(context, 'GET', projectPolicyEndpoint(kind, projectId));
 }
 
 /** A project policy always covers both kinds, so a page reads them together. */

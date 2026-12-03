@@ -219,8 +219,9 @@ pnpm --filter @n8n/n8n-node-codegen generate --check --base dist/base.ts
 
 In a pull request, the Static Analysis check compares the node with master.
 If you break saved workflows on purpose, add the `n8n-node-break-override`
-label to the pull request. The check then runs again and skips this
-comparison. The label applies to all later commits of the pull request.
+label to the pull request, and re-run the Static Analysis check. The check
+then skips this comparison. The label applies to all later commits of the
+pull request.
 
 ### Other limits
 

@@ -12,7 +12,7 @@ import { nextTick, reactive } from 'vue';
 import InstancePolicyView from './InstancePolicyView.vue';
 import { useInstancePolicyStore } from './instance-policy.store';
 import { accessFilter } from '../__tests__/table';
-import { useRestrictReviewStore } from './restrict-review/restrict-review.store';
+import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
 import { POLICIES_LANDING_VIEW } from '../type-availability-policies.constants';
 
 const { route, push, replace, track, fetchInstancePolicy, fetchInstanceAccess } = vi.hoisted(
@@ -595,6 +595,36 @@ describe('InstancePolicyView', () => {
 				['bitlyApi', 'table'],
 				['airtableApi', 'link'],
 			]);
+		});
+
+		it('reports a link as a link after a table click whose dialog closed before the read', async () => {
+			let resolveRead: (access: ReturnType<typeof credentialAccess>) => void = () => {};
+			fetchInstanceAccess.mockReturnValue(
+				new Promise((resolve) => {
+					resolveRead = resolve;
+				}),
+			);
+			replace.mockImplementationOnce(({ query }: { query: Record<string, string> }) => {
+				reactiveRoute.query = query;
+			});
+			const { findByTestId } = await setupAfterEarlierVisit({ tab: 'credential' });
+
+			await fireEvent.click(await findByTestId('instance-policy-open-bitlyApi'));
+			reactiveRoute.query = { tab: 'credential' };
+			await nextTick();
+			resolveRead(credentialAccess(['bitlyApi']));
+			await waitFor(() => expect(useInstancePolicyStore().accessLoading.credential).toBe(false));
+			reactiveRoute.query = { tab: 'credential', details: 'bitlyApi' };
+
+			await waitFor(() =>
+				expect(track).toHaveBeenCalledWith(openedEvent, {
+					kind: 'credential-types',
+					type_name: 'bitlyApi',
+					source: 'link',
+					current_access: 'allow',
+				}),
+			);
+			expect(track).toHaveBeenCalledTimes(1);
 		});
 
 		it('does not report a link that only the access of an earlier visit lists', async () => {

@@ -1,6 +1,11 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 /* eslint-disable @typescript-eslint/no-require-imports */
 import type { GoogleVertexProviderSettings } from '@ai-sdk/google-vertex';
+import {
+	getGoogleVertexUnderlyingProvider,
+	parseGoogleVertexServiceAccount,
+	resolveGoogleVertexSdk,
+} from '@n8n/ai-utilities/agent-config';
 import { formatPemBlock } from '@n8n/utils/format-pem-block';
 import { isRecord } from '@n8n/utils/is-record';
 import type { LanguageModel } from 'ai';
@@ -8,45 +13,13 @@ import type { LanguageModel } from 'ai';
 import type { FetchFn } from './model-factory';
 import type { ProviderCredentials } from './provider-credentials';
 
+export { resolveGoogleVertexSdk };
+
 type VertexSettings = GoogleVertexProviderSettings & { project: string; location: string };
-
-const VERTEX_MAAS_MODEL_PREFIXES = [
-	'deepseek-ai/deepseek-',
-	'google/gemma-',
-	'meta/llama-',
-	'minimax/minimax-',
-	'moonshotai/kimi-',
-	'openai/gpt-oss-',
-	'qwen/qwen',
-	'zai-org/glm-',
-];
-
-/** Keep saved models usable when catalog metadata is unavailable. */
-export function resolveGoogleVertexSdk(model: string, sdk?: string): string | undefined {
-	if (sdk !== undefined) return sdk;
-	if (model.startsWith('gemini-')) return '@ai-sdk/google-vertex';
-	if (model.startsWith('claude-')) return '@ai-sdk/google-vertex/anthropic';
-	if (model.startsWith('mistral-') || model.startsWith('codestral-')) return '@ai-sdk/mistral';
-	if (
-		model.startsWith('xai/grok-') ||
-		(model.endsWith('-maas') &&
-			VERTEX_MAAS_MODEL_PREFIXES.some((prefix) => model.startsWith(prefix)))
-	) {
-		return '@ai-sdk/openai-compatible';
-	}
-	return undefined;
-}
 
 /** Vertex models need the thinking options of their underlying API. */
 export function getGoogleVertexQuirksProvider(model: string, sdk?: string): string {
-	switch (resolveGoogleVertexSdk(model, sdk)) {
-		case '@ai-sdk/google-vertex':
-			return 'google';
-		case '@ai-sdk/google-vertex/anthropic':
-			return 'google-vertex-anthropic';
-		default:
-			return 'google-vertex';
-	}
+	return getGoogleVertexUnderlyingProvider(model, sdk);
 }
 
 /** Select the Vertex API for the model. */
@@ -145,23 +118,11 @@ export function parseGoogleVertexAuthOptions(
 	googleCredentials: string | undefined,
 ): { credentials: Record<string, unknown> } | undefined {
 	if (!googleCredentials?.trim()) return undefined;
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(googleCredentials);
-	} catch {
+	const serviceAccount = parseGoogleVertexServiceAccount(googleCredentials);
+	if (!serviceAccount) {
 		throw new Error(
-			'Invalid credentials for provider "google-vertex-anthropic": googleCredentials must be valid JSON',
+			'Invalid credentials for provider "google-vertex-anthropic": googleCredentials must be a valid JSON object',
 		);
 	}
-	if (!isRecord(parsed)) {
-		throw new Error(
-			'Invalid credentials for provider "google-vertex-anthropic": googleCredentials must be a JSON object',
-		);
-	}
-	const credentials = { ...parsed };
-	// Environment files can contain literal newline escapes.
-	if (typeof credentials.private_key === 'string') {
-		credentials.private_key = credentials.private_key.replace(/\\n/g, '\n');
-	}
-	return { credentials };
+	return { credentials: serviceAccount.raw };
 }

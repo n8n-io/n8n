@@ -40,7 +40,12 @@ import {
 	type ProjectEffectivePolicy,
 } from './effective-policy';
 import type { ListTypes } from './listed-node-types';
-import { loadedCheckFor, packageResolverFor, policedTypeFor } from './package-resolver';
+import {
+	knownTypeNamesFor,
+	loadedCheckFor,
+	packageResolverFor,
+	policedTypeFor,
+} from './package-resolver';
 import { applyAccessChanges } from './policy-access-changes';
 import {
 	evaluateComposedType,
@@ -379,20 +384,69 @@ export class TypeAvailabilityPolicyService {
 		return scope;
 	}
 
-	/**
-	 * Rejects a rule that is malformed for this kind. A rule that only names something not
-	 * loaded saves, and comes back as a `notLoaded` warning.
-	 */
-	private validateAndLintRules(kind: string, rules: readonly PolicyRule[]): PolicyRuleWarning[] {
+	/** Rejects a rule that is malformed for this kind. */
+	private assertRulesValid(kind: string, rules: readonly PolicyRule[]): void {
 		assertNoCredentialOnlyPackageRules(rules);
 		assertNoCredentialOnlyNodeRules(kind, rules);
 		assertExtendsSelectorsValid(kind, rules);
+	}
+
+	/**
+	 * A rule that only names something not loaded saves, and comes back as a `notLoaded`
+	 * warning. Pass `instance` for a project scope to also find allow rules it denies.
+	 */
+	private lintRules(
+		kind: string,
+		rules: readonly PolicyRule[],
+		instance: EffectivePolicy | null,
+	): PolicyRuleWarning[] {
+		const resolvePackage = packageResolverFor(kind, this.loadNodesAndCredentials);
 
 		return lintPolicyRules(rules, {
-			resolvePackage: packageResolverFor(kind, this.loadNodesAndCredentials),
+			resolvePackage,
 			policedType: policedTypeFor(kind, this.nodeTypes, this.loadNodesAndCredentials),
 			isLoaded: loadedCheckFor(kind, this.nodeTypes, this.loadNodesAndCredentials),
+			instance: instance
+				? {
+						isDenied: (type) =>
+							evaluateRules(instance.rules, instance.defaultAction, type, resolvePackage).action ===
+							'deny',
+						typeNames: knownTypeNamesFor(kind, this.loadNodesAndCredentials),
+						instanceTypeNames: instance.rules.flatMap(({ selector }) =>
+							selector.kind === 'name' ? [selector.value] : [],
+						),
+					}
+				: undefined,
 		});
+	}
+
+	/**
+	 * The instance policy that a project's rules are linted against. Uncached, like every admin
+	 * read. Skipped for instance scope and for rules with no `allow`, which cannot be blocked.
+	 * The read is outside the write transaction, so warnings can lag the instance by one concurrent write.
+	 */
+	private async readInstanceForLint(
+		kind: string,
+		projectId: string | null,
+		rules: readonly PolicyRule[],
+	): Promise<EffectivePolicy | null> {
+		if (projectId === null || !rules.some((rule) => rule.action === 'allow')) return null;
+
+		return await this.getEffectivePolicy(kind, null);
+	}
+
+	/**
+	 * The scope's effective policy with the warnings that a save of the same rules returns.
+	 * It does not validate the rules: a read must not reject what is stored.
+	 */
+	async getEffectivePolicyWithWarnings(
+		kind: string,
+		projectId: string | null,
+	): Promise<EffectivePolicy & { warnings: readonly PolicyRuleWarning[] }> {
+		const effective = await this.getEffectivePolicy(kind, projectId);
+		const instance = await this.readInstanceForLint(kind, projectId, effective.rules);
+
+		return { ...effective, warnings: this.lintRules(kind, effective.rules, instance) };
 	}
 
 	async createPolicyDocument(
@@ -401,7 +455,8 @@ export class TypeAvailabilityPolicyService {
 		updatedBy: string,
 		ctx: OperationContext = {},
 	): Promise<PolicyDocumentWrite> {
-		const warnings = this.validateAndLintRules(kind, rules);
+		this.assertRulesValid(kind, rules);
+		const warnings = this.lintRules(kind, rules, null);
 
 		const policy = await this.policyRepository.createPolicy({ kind, rules, updatedBy }, {});
 
@@ -436,7 +491,8 @@ export class TypeAvailabilityPolicyService {
 		updatedBy: string,
 		ctx: OperationContext = {},
 	): Promise<PolicyDocumentWrite> {
-		const warnings = this.validateAndLintRules(kind, rules);
+		this.assertRulesValid(kind, rules);
+		const warnings = this.lintRules(kind, rules, null);
 
 		const result = await this.transactionRunner.run({}, async (ctx) => {
 			let scopesChanged = false;
@@ -774,8 +830,10 @@ export class TypeAvailabilityPolicyService {
 		warnings: readonly PolicyRuleWarning[];
 	}> {
 		assertNoDelegateAtProjectScope(projectId, input.defaultAction, input.rules);
-		const warnings = this.validateAndLintRules(kind, input.rules);
+		this.assertRulesValid(kind, input.rules);
 		await this.assertTeamProject(projectId);
+		const instance = await this.readInstanceForLint(kind, projectId, input.rules);
+		const warnings = this.lintRules(kind, input.rules, instance);
 
 		const result = await this.transactionRunner.run({}, async (ctx) => {
 			const scope = await this.scopeRepository.findScopeByKindAndProject(
@@ -1007,12 +1065,15 @@ export class TypeAvailabilityPolicyService {
 
 		// A write moves the version, which fails the next write of every admin who read the old one.
 		if (isDeepStrictEqual(rules, effective.rules)) {
+			this.assertRulesValid(kind, rules);
+			const instance = await this.readInstanceForLint(kind, projectId, rules);
+
 			return {
 				scopeId: effective.scopeId,
 				defaultAction: effective.defaultAction,
 				version: effective.version,
 				rules,
-				warnings: this.validateAndLintRules(kind, rules),
+				warnings: this.lintRules(kind, rules, instance),
 			};
 		}
 
@@ -1372,7 +1433,12 @@ export class TypeAvailabilityPolicyService {
 						project.projectId,
 						{
 							updatedAt: project.updatedAt,
-							summary: { restricted, optedIn, effective: effectiveCounts(verdicts) },
+							summary: {
+								restricted,
+								optedIn,
+								effective: effectiveCounts(verdicts),
+								version: project.version,
+							},
 						},
 					];
 				}),
