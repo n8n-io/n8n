@@ -331,7 +331,7 @@ describe('NodeTypesTab', () => {
 		expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(1);
 	});
 
-	it('shows a node type that a rule leaves open to project opt-in as read-only', async () => {
+	it('lets the admin change a node type that a rule leaves to projects', async () => {
 		mocks.fetchInstanceAccess.mockResolvedValue(
 			access(1, [{ name: SLACK, access: 'delegate', matchedRuleId: 'rule-1' }]),
 		);
@@ -340,7 +340,7 @@ describe('NodeTypesTab', () => {
 
 		const cell = accessCell(getByTestId);
 		expect(cell).toHaveTextContent('Projects decide');
-		expect(within(cell).queryByRole('button')).not.toBeInTheDocument();
+		expect(cell).toHaveAttribute('aria-haspopup', 'menu');
 	});
 
 	it('names each Access dropdown after its node type', async () => {

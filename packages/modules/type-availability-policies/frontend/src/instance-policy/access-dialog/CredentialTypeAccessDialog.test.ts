@@ -336,6 +336,7 @@ describe('CredentialTypeAccessDialog', () => {
 		await waitFor(() =>
 			expect(review.request).toEqual({
 				kind: 'node',
+				access: 'deny',
 				name: 'n8n-nodes-base.airtable',
 				label: 'Airtable',
 				usage: { uses: 1, workflows: 1, activeWorkflows: 1, projects: 1 },
@@ -482,7 +483,7 @@ describe('CredentialTypeAccessDialog', () => {
 		expect(credentialSelect()).toHaveAttribute('data-value', 'allow');
 	});
 
-	it('does not let the admin change a type that a rule leaves open to project opt-in', async () => {
+	it('lets the admin change a type that a rule leaves to projects', async () => {
 		mocks.fetchInstanceAccess.mockImplementation(async (_context, kind: string) =>
 			access(
 				kind === 'node'
@@ -497,11 +498,11 @@ describe('CredentialTypeAccessDialog', () => {
 
 		const [oauth, token] = selectsIn(getByTestId('credential-type-access-related-credential'));
 		expect(token).toHaveAttribute('data-value', 'delegate');
-		expect(token).toBeDisabled();
+		expect(token).toBeEnabled();
 		expect(oauth).toBeEnabled();
 	});
 
-	it('reads the lock of a type only from the access of the current policy version', async () => {
+	it('reads the access of a type only from the current policy version', async () => {
 		mocks.fetchInstanceAccess.mockImplementation(async (_context, kind: string) =>
 			access(
 				kind === 'node'
