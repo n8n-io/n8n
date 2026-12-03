@@ -1,17 +1,16 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useI18n } from '@n8n/i18n';
-import { type TableHeader } from '@n8n/design-system';
+import { type TableHeader } from '@n8n/design-system/legacy';
 import {
 	N8nEmptyState,
 	N8nActionToggle,
 	N8nButton,
-	N8nDataTableServer,
 	N8nHeading,
-	N8nLoading,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nDataTableServer, N8nLoading } from '@n8n/design-system/legacy';
 import {
 	type ChatHubLLMProvider,
 	type ChatProviderSettingsDto,

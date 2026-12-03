@@ -1157,10 +1157,10 @@ describe('NodeView', () => {
 
 		const incompatible = createTestNode({ type: SET_NODE_TYPE, name: 'Incompatible' });
 		const blockingReason: EngineCompatibilityReason = {
-			code: 'ERROR_WORKFLOW',
+			code: 'END_USER_CREDENTIALS',
 			kind: 'temporary',
 			severity: 'blocking',
-			message: 'Engine v2 does not run an error workflow yet.',
+			message: 'Engine v2 does not support end-user credentials yet.',
 		};
 
 		// A reason for every node of the incompatible type, so the button follows the canvas.
@@ -1195,7 +1195,9 @@ describe('NodeView', () => {
 
 			const aboveToolbar = await findByTestId('node-creation-stub-above-toolbar');
 			expect(aboveToolbar).toContainElement(await findByTestId(BUTTON));
-			expect(await reasonsText(findByTestId)).toContain("Error workflows aren't supported yet.");
+			expect(await reasonsText(findByTestId)).toContain(
+				"End-user credentials aren't supported yet.",
+			);
 		});
 
 		// Enter on the focused button must open the findings, not the panel of the selected node.

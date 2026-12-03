@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { N8nCallout, N8nCheckbox, N8nLink, N8nLoading, N8nTooltip } from '@n8n/design-system';
+import { N8nCallout, N8nCheckbox, N8nLink, N8nTooltip } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 import { I18nT } from 'vue-i18n';

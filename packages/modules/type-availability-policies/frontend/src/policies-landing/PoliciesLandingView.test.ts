@@ -37,7 +37,7 @@ vi.mock('vue-router', () => ({
 vi.mock('../type-availability-policies.api', () => api);
 
 // Element Plus selects do not open in jsdom, so a native select stands in for it.
-vi.mock('@n8n/design-system', async (importOriginal) => ({
+vi.mock('@n8n/design-system/legacy', async (importOriginal) => ({
 	...(await importOriginal<object>()),
 	N8nSelect: {
 		name: 'N8nSelect',

@@ -160,6 +160,7 @@ describe('useProjectAgentsList', () => {
 			projectId: 'p1',
 			project: null,
 			availableInMCP: false,
+			collectTraces: false,
 			isArchived: false,
 			versionId: 'v1',
 			activeVersionId: null,
