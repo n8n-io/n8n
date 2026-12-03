@@ -12,11 +12,27 @@ const ASSIGNMENT_WAIT_TIMEOUT_MS = 2000;
  */
 export async function resolveFirstLanding(entryPoint: FirstLandingEntryPoint): Promise<boolean> {
 	const store = useBuildManuallyByDefaultStore();
+	// Only a new owner can have a first landing. Everybody else lands at once.
+	if (!store.mayHaveFirstLanding()) return false;
+
 	// A slow Cloud account must not block the landing. Without an arm, the user lands as today.
-	await Promise.race([
-		store.loadAssignment(),
-		new Promise((resolve) => setTimeout(resolve, ASSIGNMENT_WAIT_TIMEOUT_MS)),
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const loaded = store.loadAssignment().then(() => true);
+	const inTime = await Promise.race([
+		loaded,
+		new Promise<false>((resolve) => {
+			timer = setTimeout(() => resolve(false), ASSIGNMENT_WAIT_TIMEOUT_MS);
+		}),
 	]);
+	clearTimeout(timer);
+
+	if (!inTime) {
+		// The user gets today's landing. Record it when the arm arrives, so that a later
+		// visit does not count as the first landing and does not redirect.
+		void loaded.then(() => store.recordFirstLanding(entryPoint, 'assistant'));
+		return false;
+	}
+
 	const landsOnCanvas = store.shouldLandOnCanvas;
 	store.recordFirstLanding(entryPoint);
 	return landsOnCanvas;

@@ -1061,6 +1061,7 @@ describe('NodeView', () => {
 			buildManuallyStore.isComposerVariant = true;
 			setInstanceAi({ setupCompleted: true });
 			// An editable workflow, so only the case under test makes the canvas read-only.
+			routeMock.name = VIEWS.NEW_WORKFLOW;
 			routeMock.meta = { nodeView: true };
 			useWorkflowsListStore().addWorkflow(
 				createTestWorkflow({ id: 'w0', scopes: ['workflow:read', 'workflow:update'] }),
@@ -1090,6 +1091,15 @@ describe('NodeView', () => {
 			setInstanceAi({ setupCompleted: false });
 			// An admin can open the Assistant before setup, but a prompt cannot start a thread yet.
 			useRBACStore().setGlobalScopes(['instanceAi:message', 'instanceAi:manage']);
+
+			const { findByTestId, queryByTestId } = renderNodeView();
+
+			await findByTestId('canvas-stub-copy');
+			expect(queryByTestId('empty-canvas-composer-stub')).not.toBeInTheDocument();
+		});
+
+		it('does not show the composer on a template import, which fills the canvas after it renders', async () => {
+			routeMock.name = VIEWS.TEMPLATE_IMPORT;
 
 			const { findByTestId, queryByTestId } = renderNodeView();
 

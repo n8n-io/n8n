@@ -5,6 +5,7 @@ import { useMcpDiscovery } from '@/experiments/surfaceMcpToClaudeTrialUsers/useM
 // EOF Experiment cleanup
 // Experiment cleanup (158_build_manually_by_default)
 import { useBuildManuallyByDefaultStore } from '@/experiments/buildManuallyByDefault/stores/buildManuallyByDefault.store';
+import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
 // EOF Experiment cleanup
 
 import { NODE_CREATOR_OPEN_SOURCES, VIEWS } from '@/app/constants';
@@ -50,8 +51,10 @@ const { aiBuilder, instanceAi } = useEditorContext();
 const instanceAiCapability = useInstanceAiEditorCapability();
 
 // Experiment cleanup (158_build_manually_by_default)
-// The composer arm replaces this tile with the composer at the bottom of the canvas.
+// The composer arm replaces this tile with the composer at the bottom of the canvas. The
+// composer needs a finished Assistant setup, so the tile stays until the setup is done.
 const buildManuallyByDefaultStore = useBuildManuallyByDefaultStore();
+const isInstanceAiReady = useInstanceAiReady();
 // EOF Experiment cleanup
 
 const showInstanceAiBuildWithAi = computed(
@@ -59,7 +62,7 @@ const showInstanceAiBuildWithAi = computed(
 		instanceAi.value &&
 		!!instanceAiCapability.openWorkflow &&
 		// Experiment cleanup (158_build_manually_by_default): remove this condition.
-		!buildManuallyByDefaultStore.isComposerVariant,
+		!(buildManuallyByDefaultStore.isComposerVariant && isInstanceAiReady.value),
 );
 const showLegacyBuildWithAi = computed(() => aiBuilder.value && !instanceAi.value);
 

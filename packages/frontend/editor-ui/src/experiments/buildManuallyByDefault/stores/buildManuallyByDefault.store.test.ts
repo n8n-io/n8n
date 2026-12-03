@@ -329,6 +329,70 @@ describe('buildManuallyByDefault store', () => {
 
 			expect(useBuildManuallyByDefaultStore().shouldLandOnCanvas).toBe(false);
 		});
+
+		it('records the destination the user got when it differs from the arm', () => {
+			setArm(EXPERIMENT.canvas);
+
+			useBuildManuallyByDefaultStore().recordFirstLanding('root', 'assistant');
+
+			expect(mockTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.FIRST_EDITOR_LANDING_REACHED,
+				expect.objectContaining({ entry_point: 'root', destination: 'assistant' }),
+			);
+		});
+	});
+
+	describe('mayHaveFirstLanding', () => {
+		const DAY_MS = 24 * 60 * 60 * 1000;
+
+		function setCurrentUser(createdAt?: string) {
+			useUsersStore().addUsers([{ id: 'user-1', isPending: false, createdAt }]);
+		}
+
+		it('is true for a user with an arm who has not landed yet', () => {
+			setCurrentUser(new Date(Date.now() - 100 * DAY_MS).toISOString());
+			setArm(EXPERIMENT.control);
+
+			expect(useBuildManuallyByDefaultStore().mayHaveFirstLanding()).toBe(true);
+		});
+
+		it('is true for a new owner whose arm has not loaded yet', () => {
+			setCurrentUser(new Date(Date.now() - DAY_MS).toISOString());
+
+			expect(useBuildManuallyByDefaultStore().mayHaveFirstLanding()).toBe(true);
+		});
+
+		it.each([
+			['an account older than 14 days', new Date(Date.now() - 15 * DAY_MS).toISOString()],
+			['an account without a creation date', undefined],
+			['an invalid creation date', 'not a date'],
+		])('is false without an arm for %s', (_, createdAt) => {
+			setCurrentUser(createdAt);
+
+			expect(useBuildManuallyByDefaultStore().mayHaveFirstLanding()).toBe(false);
+		});
+
+		it('is false after the user landed', () => {
+			setCurrentUser(new Date().toISOString());
+			setArm(EXPERIMENT.canvas);
+			localStorage.setItem(LANDED_ON_CANVAS_STORAGE_KEY, '["user-1"]');
+
+			expect(useBuildManuallyByDefaultStore().mayHaveFirstLanding()).toBe(false);
+		});
+
+		it('is false without a Cloud plan', () => {
+			setCurrentUser(new Date().toISOString());
+			(cloudPlanStoreModule.useCloudPlanStore() as { hasCloudPlan: boolean }).hasCloudPlan = false;
+
+			expect(useBuildManuallyByDefaultStore().mayHaveFirstLanding()).toBe(false);
+		});
+
+		it('is false without a signed-in user', () => {
+			useUsersStore().currentUserId = null;
+			setArm(EXPERIMENT.canvas);
+
+			expect(useBuildManuallyByDefaultStore().mayHaveFirstLanding()).toBe(false);
+		});
 	});
 
 	describe('MCP connect row', () => {

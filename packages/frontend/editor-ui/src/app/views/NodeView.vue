@@ -359,9 +359,11 @@ const {
 
 // Experiment cleanup (158_build_manually_by_default)
 // The composer starts an Assistant thread, so it needs the Instance AI entry point
-// and a finished Assistant setup.
+// and a finished Assistant setup. Other routes, such as a template import, fill the
+// canvas after it renders, so the composer would show and minimize at once.
 const showEmptyCanvasComposer = computed(
 	() =>
+		(route.name === VIEWS.NEW_WORKFLOW || route.name === VIEWS.WORKFLOW) &&
 		!isCanvasReadOnly.value &&
 		isInstanceAiEditorEnabled.value &&
 		isInstanceAiReady.value &&

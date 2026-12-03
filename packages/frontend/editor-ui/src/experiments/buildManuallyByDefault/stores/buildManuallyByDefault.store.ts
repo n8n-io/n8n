@@ -20,6 +20,10 @@ export type { BuildManuallyByDefaultVariant };
 export type EmptyCanvasConnectOption = 'claude' | 'other_assistants';
 
 export type FirstLandingEntryPoint = 'root' | 'onboarding_link';
+export type FirstLandingDestination = 'canvas' | 'assistant';
+
+// Cloud assigns an arm only at signup, so an older account cannot have a first landing.
+const NEW_OWNER_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 
 export const LANDED_ON_CANVAS_STORAGE_KEY = 'N8N_BUILD_MANUALLY_BY_DEFAULT_LANDED';
 
@@ -98,10 +102,29 @@ export const useBuildManuallyByDefaultStore = defineStore(
 		const shouldLandOnCanvas = computed(() => isFirstLanding.value && landsOnCanvas.value);
 
 		/**
+		 * False for users who cannot have a first landing, so they do not wait for the Cloud
+		 * account. Cloud assigns an arm only at signup, so only a new owner can have one.
+		 */
+		function mayHaveFirstLanding(): boolean {
+			const user = usersStore.currentUser;
+			if (!user || !cloudPlanStore.hasCloudPlan || landedUserIds.value.includes(user.id)) {
+				return false;
+			}
+			if (currentVariant.value) return true;
+			const createdAtMs = user.createdAt ? new Date(user.createdAt).getTime() : Number.NaN;
+			return Number.isFinite(createdAtMs) && Date.now() - createdAtMs < NEW_OWNER_MAX_AGE_MS;
+		}
+
+		/**
 		 * Records the first landing in every arm, so the analysis can compare the users who
 		 * reached it. Control records it too, as the users who would have landed on the canvas.
+		 * `destination` overrides the arm's landing when the user got another one, for example
+		 * when the arm arrived too late.
 		 */
-		function recordFirstLanding(entryPoint: FirstLandingEntryPoint) {
+		function recordFirstLanding(
+			entryPoint: FirstLandingEntryPoint,
+			destination?: FirstLandingDestination,
+		) {
 			const userId = usersStore.currentUserId;
 			const variant = currentVariant.value;
 			if (!userId || !variant || !isFirstLanding.value) return;
@@ -109,7 +132,7 @@ export const useBuildManuallyByDefaultStore = defineStore(
 				TELEMETRY_EVENT.INSTANCE_AI.FIRST_EDITOR_LANDING_REACHED,
 				getExperimentTelemetryPayload(EXPERIMENT, variant, {
 					entry_point: entryPoint,
-					destination: landsOnCanvas.value ? 'canvas' : 'assistant',
+					destination: destination ?? (landsOnCanvas.value ? 'canvas' : 'assistant'),
 				}),
 			);
 			landedStorage.value = JSON.stringify([...landedUserIds.value, userId]);
@@ -190,6 +213,7 @@ export const useBuildManuallyByDefaultStore = defineStore(
 			loadAssignment,
 			isComposerVariant,
 			shouldLandOnCanvas,
+			mayHaveFirstLanding,
 			recordFirstLanding,
 			showConnectRow,
 			refreshConnectedMcpClients,

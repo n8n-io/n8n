@@ -447,6 +447,13 @@ describe('router', () => {
 				freshSettingsStore.settings.activeModules = ['instance-ai'];
 				freshSettingsStore.moduleSettings = { 'instance-ai': { ...instanceAiModuleSettings } };
 				useRBACStore().setGlobalScopes(['instanceAi:message']);
+				// A new Cloud owner: only they can have a first landing.
+				freshSettingsStore.settings.deployment = { type: 'cloud' };
+				Object.assign(freshSettingsStore.settings, { n8nMetadata: { userId: 'cloud-user-1' } });
+				useCloudPlanStore().setIsInstanceOwner(() => true);
+				useUsersStore().addUsers([
+					{ id: 'user-1', isPending: false, createdAt: new Date().toISOString() },
+				]);
 				useUsersStore().currentUserId = 'user-1';
 			});
 
