@@ -58,12 +58,14 @@ jobs:
         contains(github.event.pull_request.labels.*.name, 'visual:approved')))
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # Changing the labels of a PR needs `pull-requests: write`. `issues: write`
+    # alone gets 403 from the labels endpoint.
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: write
       checks: write
       actions: write
-      issues: write
+      issues: read
     steps:
       # The script reads nothing outside `.github/` and runs no PR code.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
