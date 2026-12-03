@@ -148,8 +148,6 @@ describe('RoleService', () => {
 			});
 		});
 
-		// IAM-1641: global:chatUser must require feat:advancedPermissions (matching
-		// PATCH /users/:id/role) so plans without advanced permissions see it as unlicensed.
 		it('should mark global:chatUser as unlicensed when advancedPermissions is not licensed', async () => {
 			//
 			// ARRANGE
@@ -1930,7 +1928,6 @@ describe('RoleService', () => {
 			{ role: 'project:editor', licenseMethod: 'isProjectRoleEditorLicensed' },
 			{ role: 'project:viewer', licenseMethod: 'isProjectRoleViewerLicensed' },
 			{ role: 'global:admin', licenseMethod: 'isAdvancedPermissionsLicensed' },
-			// IAM-1641
 			{ role: 'global:chatUser', licenseMethod: 'isAdvancedPermissionsLicensed' },
 		] as const)(
 			'should pass license check for built-in role $role',
@@ -1959,7 +1956,6 @@ describe('RoleService', () => {
 			{ role: 'project:editor', licenseMethod: 'isProjectRoleEditorLicensed' },
 			{ role: 'project:viewer', licenseMethod: 'isProjectRoleViewerLicensed' },
 			{ role: 'global:admin', licenseMethod: 'isAdvancedPermissionsLicensed' },
-			// IAM-1641
 			{ role: 'global:chatUser', licenseMethod: 'isAdvancedPermissionsLicensed' },
 		] as const)(
 			'should fail license state check for built-in role $role',
