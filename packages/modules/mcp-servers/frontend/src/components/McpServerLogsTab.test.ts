@@ -368,4 +368,20 @@ describe('McpServerLogsTab', () => {
 
 		expect(await screen.findByTestId('tooltip-content')).toHaveTextContent(longToolName);
 	});
+
+	it('shows the error message of a call as text, not as HTML', async () => {
+		const errorMessage = 'Order failed. <a href="https://example.com">Open</a> <b>bold</b>';
+		api.listMcpServerToolCalls.mockResolvedValue(
+			makeResponse([makeCall({ status: 'error', executionId: null, errorMessage })]),
+		);
+
+		renderComponent({ props: { server } });
+		await userEvent.hover(await screen.findByTestId('mcp-server-log-status'));
+
+		const tooltip = await screen.findByTestId('tooltip-content');
+		expect(within(tooltip).getByTestId('mcp-server-log-error-message')).toHaveTextContent(
+			errorMessage,
+		);
+		expect(tooltip.querySelector('a, b')).toBeNull();
+	});
 });

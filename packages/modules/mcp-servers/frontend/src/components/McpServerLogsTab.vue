@@ -305,7 +305,13 @@ defineExpose({ reload: () => logs.load() });
 				</N8nText>
 			</template>
 			<template #[`item.status`]="{ item }">
-				<N8nTooltip v-if="item.errorMessage" :content="item.errorMessage">
+				<N8nTooltip v-if="item.errorMessage" :content-class="$style.errorTooltip">
+					<template #content>
+						<!-- Caller text: the content slot renders it as text, the content prop as HTML. -->
+						<span :class="$style.errorText" data-test-id="mcp-server-log-error-message">{{
+							item.errorMessage
+						}}</span>
+					</template>
 					<N8nBadge
 						:variant="item.status === 'success' ? 'success' : 'danger'"
 						size="small"
@@ -418,6 +424,19 @@ defineExpose({ reload: () => logs.load() });
 	gap: var(--spacing--5xs);
 	min-width: 0;
 	overflow: hidden;
+}
+
+/* Error texts can have 2,000 characters: start at the top and scroll inside the tooltip. */
+.errorTooltip:global(.n8n-tooltip) {
+	max-width: 320px;
+	max-height: min(var(--reka-tooltip-content-available-height), 50vh);
+	overflow-y: auto;
+	justify-content: flex-start;
+	align-items: flex-start;
+}
+
+.errorText {
+	white-space: pre-wrap;
 }
 
 .executionLink {
