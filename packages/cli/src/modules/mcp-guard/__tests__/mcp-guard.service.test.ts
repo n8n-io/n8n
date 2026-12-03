@@ -1,11 +1,17 @@
 import type { Logger } from '@n8n/backend-common';
 
 import { McpGuardService } from '../mcp-guard.service';
+import { ReplayStore } from '../replay-store';
 
 const getOrCreate = vi.fn();
+const registryConfigs: Array<{ replay?: unknown }> = [];
 
 vi.mock('../runs', () => ({
 	RunRegistry: class {
+		constructor(cfg: { replay?: unknown }) {
+			registryConfigs.push(cfg);
+		}
+
 		getOrCreate = getOrCreate;
 	},
 }));
@@ -20,6 +26,23 @@ const rpc = (method: string, params: unknown = {}) =>
 		},
 		body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
 	});
+
+describe('McpGuardService replay store', () => {
+	const logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn() } as unknown as Logger;
+
+	it('gives the store to the run registry of each service', () => {
+		registryConfigs.length = 0;
+		const replay = new ReplayStore();
+		new McpGuardService(logger, replay);
+		expect(registryConfigs.length).toBeGreaterThan(0);
+		expect(registryConfigs.every((cfg) => cfg.replay === replay)).toBe(true);
+	});
+
+	it('asks the container for the store', () => {
+		const types: unknown[] = Reflect.getMetadata('design:paramtypes', McpGuardService);
+		expect(types).toContain(ReplayStore);
+	});
+});
 
 describe('McpGuardService.handleMcp', () => {
 	const logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn() };

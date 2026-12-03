@@ -3,6 +3,7 @@ import { Container } from '@n8n/di';
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
 
 import type { McpCaller } from './mcp-upstream';
+import { readKey, type ReplaySession } from './replay-store';
 
 export interface Hydrator {
 	hydrate(toolName: string, args: Record<string, unknown>, result: CallToolResult): Promise<void>;
@@ -33,6 +34,8 @@ export class GuardRouter {
 			// hydration needs (a field list without ids), so the real call may ask for more. The gym
 			// still answers the agent's own args.
 			upstreamArgs?: (name: string, args: Record<string, unknown>) => Record<string, unknown>;
+			// A comparison run. A read of the baseline run is answered from the gym, see ReplaySession.
+			replay?: ReplaySession;
 		},
 	) {}
 
@@ -56,6 +59,21 @@ export class GuardRouter {
 			} catch (e) {
 				return toolError(`gym call failed: ${errMsg(e)}`);
 			}
+		}
+
+		const { replay } = this.deps;
+		if (replay) {
+			const key = readKey(name, args);
+			if (replay.recording.has(key)) {
+				// The tenant holds what the baseline run read, so the gym answers without a real call.
+				const recorded = await this.tryGym(name, args, 'recording');
+				if (recorded) {
+					replay.noteServed(key);
+					return recorded;
+				}
+			}
+			// This read goes to the real service as in a preview chat. The report shows how far the run left the baseline.
+			replay.noteDeviation(key);
 		}
 
 		let gymNames: Set<string>;
@@ -124,11 +142,12 @@ export class GuardRouter {
 	private async tryGym(
 		name: string,
 		args: Record<string, unknown>,
+		route = 'gym (real read found nothing)',
 	): Promise<CallToolResult | undefined> {
 		try {
 			const res = await this.deps.gym.callTool(name, args);
 			if (res.isError) return undefined;
-			log(name, 'gym (real read found nothing)');
+			log(name, route);
 			return res;
 		} catch {
 			return undefined;

@@ -6,6 +6,7 @@ import { HttpRunRegistry, REQUEST_TIMEOUT_MS } from './http-runs';
 import { GUARDED_CALL_TIMEOUT_MS } from './mcp-guard-fetch';
 import { sendToNetwork, type CapturedRequest } from './network';
 import { HTTP_PROFILES } from './http-profiles';
+import { ReplayStore } from './replay-store';
 import { SharedTenantAdmin } from './shared-tenants';
 import type { NodeRequestGuardScope } from './node-request-guard';
 import {
@@ -35,6 +36,7 @@ export class HttpGuardService {
 	constructor(
 		private readonly logger: Logger,
 		outboundHttp: OutboundHttp,
+		replay?: ReplayStore,
 	) {
 		// Real reads use the proxy and egress settings of the instance.
 		const fetchViaInstance = outboundHttp.transport({ proxy: 'env' }).asCustomFetch();
@@ -56,6 +58,7 @@ export class HttpGuardService {
 					gymUrl,
 					send,
 					stateFor: (tenant) => admin.stateFor(tenant),
+					replay,
 				}),
 			]),
 		);
