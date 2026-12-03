@@ -53,6 +53,7 @@ import {
 } from '../agent-chat-execution.service';
 import type { AgentExecutionRepository } from '../repositories/agent-execution.repository';
 import type { AgentExecutionUpdateBroadcaster } from '../agent-execution-update-broadcaster';
+import type { AgentExecutionLiveness } from '../agent-execution-liveness';
 import type { AgentExecutionService } from '../agent-execution.service';
 import type { AgentMessageQueueService } from '../agent-message-queue.service';
 import type { AgentRunTracingService } from '../agent-run-tracing.service';
@@ -251,6 +252,7 @@ function makeService(sandboxEnabled = false) {
 		mock<AgentMessageSteeringService>(),
 		backgroundJobs,
 		new SystemAgentRegistry(),
+		mock<AgentExecutionLiveness>(),
 	);
 	const telemetry = mock<AgentUsageTelemetryService>();
 	const knowledgeUsageTracker = mock<AgentKnowledgeUsageTracker>();
@@ -2783,6 +2785,29 @@ describe('AgentExecutionOrchestratorService', () => {
 		expect(agentRunTracingService.build).toHaveBeenCalledWith(
 			expect.objectContaining({ source: 'slack' }),
 		);
+	});
+
+	it('passes the ctx of an n8n Chat run to the runtime and to the agent run options', async () => {
+		const { service, agentRepository, runtimeCacheService, executionService } = makeService();
+		agentRepository.isN8nChatPublished.mockResolvedValue(true);
+		executionService.canUseProductionChatThread.mockResolvedValue(true);
+		const runtime = makeRuntime();
+		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		const ctx = { requester: { id: user.id, type: 'person' as const, role: {} as never } };
+
+		await collect(
+			service.executeForN8nChatPublished({
+				agentId,
+				projectId,
+				user,
+				ctx,
+				message: 'Hello',
+				memory: { threadId: 'thread-1', resourceId: 'n8n-chat-production:user-1' },
+			}),
+		);
+
+		expect(runtimeCacheService.getRuntime).toHaveBeenCalledWith(expect.objectContaining({ ctx }));
+		expect(runtime.agent.stream.mock.calls[0][1]?.hostContext).toBe(ctx);
 	});
 
 	it('runs production n8n Chat with a published user-owned session', async () => {

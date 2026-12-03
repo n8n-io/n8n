@@ -288,7 +288,7 @@ jobs:
           node-version: ${{ inputs.nodeVersion }}
 
       - name: Test Integration (cli, scoped)
-        run: node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test:integration ${{ !inputs.fullCliIntegration && '--scoped-task=test:integration:changed' || '' }} --filter=n8n --only --summarize -- --shard=${{ matrix.shard }}/2 --maxWorkers=50% --passWithNoTests
+        run: node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test:integration ${{ !inputs.fullCliIntegration && '--scoped-task=test:integration:changed' || '' }} --filter=n8n --only --summarize -- --shard=${{ matrix.shard }}/2 --maxWorkers=100% --passWithNoTests
 
       - name: Send Test Stats
         if: ${{ !cancelled() }}

@@ -101,6 +101,7 @@ export const overrides = {
 	getInstanceApplyChangeDetails: { exclude: 'Not reviewed yet' },
 	getInstanceApplyChanges: { exclude: 'Not reviewed yet' },
 	getInstanceExecutionLimit: { exclude: 'Not reviewed yet' },
+	getInstanceExecutionUsage: { exclude: 'Not reviewed yet' },
 	getLdapConfiguration: { exclude: 'Not reviewed yet' },
 	getLdapSync: { exclude: 'Not reviewed yet' },
 	getLogStreamingDestination: { exclude: 'Not reviewed yet' },

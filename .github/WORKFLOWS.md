@@ -211,6 +211,10 @@ the base branch, as before.
 
 ### Draft PRs and stacked PRs
 
+Per-job eligibility for `ci-pull-requests.yml` (events, forks, draft E2E gating,
+force labels, and path groups) is defined in `.github/ci-filters/pull-requests.yml`
+and evaluated by `.github/actions/ci-filter`; whole-workflow skipping for
+upper-stack drafts lives on the `pr-policy` job `if:` in `ci-pull-requests.yml`.
 `ci-pull-requests.yml` scopes work on draft PRs to keep fast feedback without
 flooding runners on WIP stacks:
 

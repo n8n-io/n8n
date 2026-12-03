@@ -4083,7 +4083,7 @@ describe('TelemetryEventRelay', () => {
 			});
 		});
 
-		it('should track on `n8n-package-exported` event with entity counts only, not ids', () => {
+		it.each([undefined, 5])('tracks n8n-package-exported with %s Skills', (skills) => {
 			const event: RelayEventMap['n8n-package-exported'] = {
 				user: { id: 'user123' },
 				agentIds: ['agent1', 'agent2'],
@@ -4091,6 +4091,7 @@ describe('TelemetryEventRelay', () => {
 				projectIds: ['proj1'],
 				counts: {
 					agents: 2,
+					skills,
 					workflows: 3,
 					folders: 1,
 					credentials: 2,
@@ -4107,6 +4108,7 @@ describe('TelemetryEventRelay', () => {
 			expect(telemetry.track).toHaveBeenCalledWith('User exported n8n package', {
 				user_id: 'user123',
 				agent_count: 2,
+				skill_count: skills ?? 0,
 				workflow_count: 3,
 				folder_count: 1,
 				credential_count: 2,
