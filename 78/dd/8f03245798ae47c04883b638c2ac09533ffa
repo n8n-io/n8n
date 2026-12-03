@@ -1,0 +1,23 @@
+packages/cli/src/modules/promotions.ee/promotion-credential-selection.service.ts
+  s_a9b07e4b2ca095::t_608d8141b37c47 64
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_a9b07e4b2ca095::t_0e4c68496f2d4e 979-983
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  s_a9b07e4b2ca095::t_ca17f29bd18063 3243-3248
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "78dd8f03245798ae47c04883b638c2ac09533ffa",
+  "prompts": {},
+  "sessions": {
+    "s_a9b07e4b2ca095": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "839b5d94-e705-4e6b-8416-60a1ba23524b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}
