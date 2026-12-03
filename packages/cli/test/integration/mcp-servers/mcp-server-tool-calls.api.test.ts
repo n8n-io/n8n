@@ -397,6 +397,12 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/tool-calls', () => {
 			.expect(200);
 
 		expect(response.body.data).toEqual(expect.objectContaining({ items: [], total: 1 }));
+
+		const atCap = await ownerAgent
+			.get(`${serverPath()}/tool-calls`)
+			.query({ offset: 10_000 })
+			.expect(200);
+		expect(atCap.body.data.items).toEqual([]);
 	});
 
 	it('isolates tool calls to the requested server and project', async () => {

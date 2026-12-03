@@ -73,7 +73,7 @@ export class McpServerToolCallsService {
 			: null;
 		if (!server) throw new McpServerNotFoundError();
 
-		const [{ items, total }, filterOptions, currentTools, connections] = await Promise.all([
+		const [{ items, total }, filterOptions, currentTools, connectedUserIds] = await Promise.all([
 			this.toolCalls.listByServer(server.id, {
 				toolName: query.toolName,
 				userId: query.userId,
@@ -87,18 +87,14 @@ export class McpServerToolCallsService {
 			}),
 			this.toolCalls.listFilterOptions(server.id),
 			this.tools.listByServer(server.id),
-			this.connections.listByServer(server.id),
+			this.connections.listUserIdsByServer(server.id),
 		]);
 
 		// Connection rows name every person who connected, also when their calls are older than
 		// the window of recent calls that the filter options read.
 		const pageUserIds = items.map((item) => item.userId).filter((id): id is string => id !== null);
 		const allUserIds = [
-			...new Set([
-				...pageUserIds,
-				...filterOptions.userIds,
-				...connections.map((connection) => connection.userId),
-			]),
+			...new Set([...pageUserIds, ...filterOptions.userIds, ...connectedUserIds]),
 		];
 		const people = await this.people(allUserIds);
 

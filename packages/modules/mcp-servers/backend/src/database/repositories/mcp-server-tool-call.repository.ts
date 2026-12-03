@@ -147,16 +147,21 @@ export class McpServerToolCallRepository {
 	): Promise<{ items: McpServerToolCall[]; total: number }> {
 		const manager = this.table.managerFor(ctx);
 		const direction = query.sortDirection === 'asc' ? 'ASC' : 'DESC';
-		const items = await this.whereMatches(
-			manager.createQueryBuilder(McpServerToolCall, 'call'),
-			serverId,
-			query,
-		)
-			.orderBy(SORT_COLUMNS[query.sortBy], direction)
-			.addOrderBy('call.id', direction)
-			.offset(query.offset)
-			.limit(query.limit)
-			.getMany();
+		// A page stops at the same cap as the count, so paging never goes past `total`.
+		const pageSize = Math.min(query.limit, MCP_SERVER_TOOL_CALLS_MAX_ROWS - query.offset);
+		const items =
+			pageSize > 0
+				? await this.whereMatches(
+						manager.createQueryBuilder(McpServerToolCall, 'call'),
+						serverId,
+						query,
+					)
+						.orderBy(SORT_COLUMNS[query.sortBy], direction)
+						.addOrderBy('call.id', direction)
+						.offset(query.offset)
+						.limit(pageSize)
+						.getMany()
+				: [];
 
 		const counted = await manager
 			.createQueryBuilder()

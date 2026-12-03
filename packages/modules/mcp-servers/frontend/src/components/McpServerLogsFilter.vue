@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import type { McpServerPerson, McpServerToolCallStatus } from '@n8n/api-types';
+import {
+	mcpServerToolCallStatusSchema,
+	type McpServerPerson,
+	type McpServerToolCallStatus,
+} from '@n8n/api-types';
 import {
 	N8nBadge,
 	N8nButton,
@@ -73,10 +77,12 @@ function onPersonChange(value: string | number | undefined) {
 	if (typeof value === 'string') updateField('userId', value);
 }
 
+function isStatusOption(value: unknown): value is 'all' | McpServerToolCallStatus {
+	return value === 'all' || mcpServerToolCallStatusSchema.safeParse(value).success;
+}
+
 function onStatusChange(value: string | number | undefined) {
-	if (value === 'all' || value === 'success' || value === 'error') {
-		updateField('status', value as 'all' | McpServerToolCallStatus);
-	}
+	if (isStatusOption(value)) updateField('status', value);
 }
 
 function onDateInput(key: 'startDate' | 'endDate', event: Event) {
