@@ -1,3 +1,11 @@
+## [3.5.2](https://github.com/n8n-io/n8n/compare/n8n@3.5.1...n8n@3.5.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **core:** Validate the resolved request target before dispatch ([#46077](https://github.com/n8n-io/n8n/issues/46077)) ([fc63a08](https://github.com/n8n-io/n8n/commit/fc63a08e93789aef8a6db0335a3b9342bf83be4b))
+
+
 ## [3.5.1](https://github.com/n8n-io/n8n/compare/n8n@3.5.0...n8n@3.5.1) (2026-12-02)
 
 
