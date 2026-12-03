@@ -6,7 +6,7 @@ import {
 	type ReviewUsageSource,
 } from './restrict-review/restrict-review.store';
 import type { TypeAccessRow } from './typeAccessTable.types';
-import { useBulkSelection, type SelectedType } from './useBulkSelection';
+import type { SelectedType } from './useBulkSelection';
 import {
 	usePendingTypeAccess,
 	type PendingChange,
@@ -106,6 +106,5 @@ export function useTypeAccessChanges(kind: RestrictedTypeKind, options: TypeAcce
 		isChecking,
 		changeAccess,
 		changeAccessMany,
-		...useBulkSelection(changeAccessMany),
 	};
 }

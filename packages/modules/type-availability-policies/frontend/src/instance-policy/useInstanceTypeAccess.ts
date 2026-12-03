@@ -9,18 +9,20 @@ import type { RestrictedTypeKind } from '../type-availability-policies.constants
 
 export type InstanceTypeAccessRow = TypeAccessRow;
 
-/** The access of every type of one kind under the instance policy, for a tab of the admin page. */
+/**
+ * The access of every type of one kind under the instance policy, for a tab of the admin page and
+ * for the access dialogs. A tab adds its own bulk selection.
+ */
 export function useInstanceTypeAccess(kind: RestrictedTypeKind) {
 	const instancePolicy = useInstancePolicyStore();
 	const { loadAccess, setAccessMany } = usePolicyAccess(instancePolicy, [kind]);
 
-	const { pending, isChecking, changeAccess, changeAccessMany, selection, bulkBusy, bulkChange } =
-		useTypeAccessChanges(kind, {
-			usage: instancePolicy,
-			pending: instancePolicy.pendingAccess[kind],
-			rows: () => types.value,
-			save: async (names, access) => await setAccessMany(kind, names, access),
-		});
+	const { pending, isChecking, changeAccess, changeAccessMany } = useTypeAccessChanges(kind, {
+		usage: instancePolicy,
+		pending: instancePolicy.pendingAccess[kind],
+		rows: () => types.value,
+		save: async (names, access) => await setAccessMany(kind, names, access),
+	});
 
 	const toRow = (type: InstanceTypeAccessEntry): InstanceTypeAccessRow => ({
 		name: type.name,
@@ -50,5 +52,5 @@ export function useInstanceTypeAccess(kind: RestrictedTypeKind) {
 		void loadAccess();
 	});
 
-	return { types, rowOf, loading, changeAccess, changeAccessMany, selection, bulkBusy, bulkChange };
+	return { types, rowOf, loading, changeAccess, changeAccessMany };
 }
