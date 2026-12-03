@@ -13,6 +13,7 @@ const builderEvents = [
 const clientEvents = [
 	events.USER_CONNECTED_TO_CUSTOM_MCP_SERVER,
 	events.USER_CALLED_CUSTOM_MCP_SERVER_TOOL,
+	events.USER_READ_CUSTOM_MCP_SERVER_SKILL,
 ];
 const backendEvents = [...builderEvents, ...clientEvents];
 // The share page also works without a sign-in, so these events can have no `user_id`.
@@ -24,11 +25,11 @@ const sharePageEvents = [
 const editorEvents = [events.USER_STARTED_ADDING_TOOL_TO_CUSTOM_MCP_SERVER];
 
 describe('custom MCP server events', () => {
-	it('has the seven backend events of the build spec, the draft event, the two share page events, and the add start event', () => {
+	it('has the seven backend events of the build spec, the skill read event, the draft event, the two share page events, and the add start event', () => {
 		expect(Object.values(events)).toEqual(
 			expect.arrayContaining([...backendEvents, ...sharePageEvents, ...editorEvents]),
 		);
-		expect(Object.keys(events)).toHaveLength(11);
+		expect(Object.keys(events)).toHaveLength(12);
 	});
 
 	it('accepts the start of an add from Set up and from Create workflow', () => {

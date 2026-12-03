@@ -25,6 +25,8 @@ export const MCP_SERVER_TOOL_FIXED_VALUE_MAX_BYTES = 16_384;
 export const MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH = 32;
 /** The most input settings that one tool update can carry. */
 export const MCP_SERVER_TOOL_INPUTS_MAX_COUNT = 200;
+/** The most skills that one server holds. Claude Code loads at most 100 skills from a server. */
+export const MCP_SERVER_SKILLS_MAX_COUNT = 100;
 
 export const mcpServerNameSchema = z.string().trim().min(1).max(MCP_SERVER_NAME_MAX_LENGTH);
 
@@ -313,12 +315,16 @@ export const mcpServerSlugAvailabilitySchema = z.object({
 });
 export type McpServerSlugAvailability = z.infer<typeof mcpServerSlugAvailabilitySchema>;
 
+/**
+ * One item of a server. For a skill, `targetId` is the skill id, and `toolName` and `description`
+ * are the name and the description of the skill. A skill keeps its own text.
+ */
 export const mcpServerToolSchema = z.object({
 	id: z.string().uuid(),
 	serverId: z.string().uuid(),
 	kind: mcpServerToolKindSchema,
 	targetId: z.string().nullable(),
-	toolName: mcpServerToolNameSchema,
+	toolName: z.string(),
 	description: z.string(),
 	draftSource: mcpServerToolDraftSourceSchema,
 	position: z.number().int(),
@@ -392,6 +398,22 @@ export const mcpServerToolInputFieldSchema = z.discriminatedUnion('mode', [
 ]);
 export type McpServerToolInputField = z.infer<typeof mcpServerToolInputFieldSchema>;
 
+/** Who owns a skill: the project of the server, or the instance. */
+export const mcpServerSkillScopeSchema = z.enum(['project', 'instance']);
+export type McpServerSkillScope = z.infer<typeof mcpServerSkillScopeSchema>;
+
+/** The content of a skill for the read-only skill dialog: the latest saved version. */
+export const mcpServerSkillContentSchema = z.object({
+	skillId: z.string(),
+	name: z.string(),
+	description: z.string(),
+	instructions: z.string(),
+	scope: mcpServerSkillScopeSchema,
+	/** The paths of the reference files. */
+	files: z.array(z.string()),
+});
+export type McpServerSkillContent = z.infer<typeof mcpServerSkillContentSchema>;
+
 /**
  * Full details for one tool modal: the tool itself, the source name (for example the workflow
  * name), its declared trigger inputs with their settings, and the output fields of its last
@@ -402,6 +424,8 @@ export const mcpServerToolDetailSchema = mcpServerToolSchema.extend({
 	sourceName: z.string().nullable(),
 	inputs: z.array(mcpServerToolInputFieldSchema),
 	outputs: z.array(mcpServerToolFieldSchema).nullable(),
+	/** Only for a skill that the server can serve. */
+	skill: mcpServerSkillContentSchema.optional(),
 });
 export type McpServerToolDetailResponse = z.infer<typeof mcpServerToolDetailSchema>;
 
@@ -450,6 +474,25 @@ export const mcpServerToolCandidateSchema = z.object({
 	reason: mcpServerToolCandidateReasonSchema.nullable(),
 });
 export type McpServerToolCandidate = z.infer<typeof mcpServerToolCandidateSchema>;
+
+/** A skill that the builder can add. `already_added`: the server has the skill. */
+export const mcpServerSkillCandidateSchema = z.object({
+	skillId: z.string(),
+	name: z.string(),
+	description: z.string(),
+	scope: mcpServerSkillScopeSchema,
+	reason: z.enum(['already_added']).nullable(),
+});
+export type McpServerSkillCandidate = z.infer<typeof mcpServerSkillCandidateSchema>;
+
+/** `more`: more skills match than the list holds. A search narrows the list. */
+export const mcpServerSkillCandidatesResponseSchema = z.object({
+	candidates: z.array(mcpServerSkillCandidateSchema),
+	more: z.boolean(),
+});
+export type McpServerSkillCandidatesResponse = z.infer<
+	typeof mcpServerSkillCandidatesResponseSchema
+>;
 
 /** A person in the Connections tab. A service account never connects, so every row is a person. */
 export const mcpServerPersonSchema = z.object({
@@ -501,6 +544,9 @@ export const MCP_SERVER_ACTION_SCOPES = {
 	updateTool: 'mcpServer:update',
 	draftTool: 'mcpServer:update',
 	removeTool: 'mcpServer:update',
+	// The skill picker and a skill add are a change of the server. A skill leaves with `removeTool`.
+	skillCandidates: 'mcpServer:update',
+	addSkills: 'mcpServer:update',
 	listConnections: 'mcpServer:read',
 	// Block, restore access, and remove change who can use the server.
 	blockPerson: 'mcpServer:update',

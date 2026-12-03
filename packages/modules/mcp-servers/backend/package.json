@@ -55,7 +55,8 @@
     "@n8n/permissions": "workspace:*",
     "@n8n/typeorm": "workspace:*",
     "@n8n/utils": "workspace:*",
-    "uuid": "catalog:"
+    "uuid": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@n8n/oxlint-config": "workspace:*",

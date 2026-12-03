@@ -1,4 +1,8 @@
-import type { McpServerToolDraftSource, McpServerToolInputSettings } from '@n8n/api-types';
+import type {
+	McpServerToolDraftSource,
+	McpServerToolInputSettings,
+	McpServerToolKind,
+} from '@n8n/api-types';
 import {
 	BaseRepository,
 	isUniqueConstraintError,
@@ -25,6 +29,14 @@ export type NewWorkflowTool = {
 	description: string;
 	draftSource?: McpServerToolDraftSource;
 	toolData?: Record<string, unknown>;
+};
+
+/** A skill row. `key` fills the unique tool name column, and no tool name has its form. */
+export type NewSkillItem = {
+	skillId: string;
+	key: string;
+	description: string;
+	toolData: Record<string, unknown>;
 };
 
 export type McpServerToolFixtureRow = Partial<
@@ -59,6 +71,18 @@ export class McpServerToolRepository {
 	async listByServer(serverId: string, ctx: OperationContext = {}): Promise<McpServerTool[]> {
 		return await this.table.managerFor(ctx).find(McpServerTool, {
 			where: { serverId },
+			order: { position: 'ASC', createdAt: 'ASC' },
+		});
+	}
+
+	/** The items of one kind of a server, in their order. */
+	async listByServerAndKind(
+		serverId: string,
+		kind: McpServerToolKind,
+		ctx: OperationContext = {},
+	): Promise<McpServerTool[]> {
+		return await this.table.managerFor(ctx).find(McpServerTool, {
+			where: { serverId, kind },
 			order: { position: 'ASC', createdAt: 'ASC' },
 		});
 	}
@@ -102,6 +126,49 @@ export class McpServerToolRepository {
 		tools: NewWorkflowTool[],
 		ctx: OperationContext = {},
 	): Promise<McpServerTool[]> {
+		return await this.append(
+			serverId,
+			tools.map((tool) => ({
+				kind: 'workflow',
+				targetId: tool.workflowId,
+				toolName: tool.toolName,
+				description: tool.description,
+				draftSource: tool.draftSource ?? 'defaults',
+				toolData: tool.toolData ?? null,
+			})),
+			ctx,
+		);
+	}
+
+	/** Appends the skills after the last position. All or nothing. */
+	async addSkills(
+		serverId: string,
+		skills: NewSkillItem[],
+		ctx: OperationContext = {},
+	): Promise<McpServerTool[]> {
+		return await this.append(
+			serverId,
+			skills.map((skill) => ({
+				kind: 'skill',
+				targetId: skill.skillId,
+				toolName: skill.key,
+				description: skill.description,
+				draftSource: 'defaults',
+				toolData: skill.toolData,
+			})),
+			ctx,
+		);
+	}
+
+	private async append(
+		serverId: string,
+		items: Array<
+			Pick<McpServerTool, 'kind' | 'targetId' | 'toolName' | 'description' | 'draftSource'> & {
+				toolData: Record<string, unknown> | null;
+			}
+		>,
+		ctx: OperationContext,
+	): Promise<McpServerTool[]> {
 		return await this.table.runInTransaction(ctx, async (manager) => {
 			const last = await manager.findOne(McpServerTool, {
 				where: { serverId },
@@ -109,16 +176,11 @@ export class McpServerToolRepository {
 				select: { position: true },
 			});
 			const start = last ? last.position + 1 : 0;
-			const rows = tools.map((tool, index) =>
+			const rows = items.map((item, index) =>
 				manager.create(McpServerTool, {
 					id: uuidv7(),
 					serverId,
-					kind: 'workflow',
-					targetId: tool.workflowId,
-					toolName: tool.toolName,
-					description: tool.description,
-					draftSource: tool.draftSource ?? 'defaults',
-					toolData: tool.toolData ?? null,
+					...item,
 					position: start + index,
 				}),
 			);

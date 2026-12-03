@@ -7396,6 +7396,25 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
+		it('tracks a skill read with the client and the skill', () => {
+			mcpEventService.emit('mcp-server-skill-read', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				clientName: 'Claude Code',
+				skillId: 'skill-1',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_READ_CUSTOM_MCP_SERVER_SKILL,
+				{
+					server_id: 'server-1',
+					user_id: 'user-1',
+					client_name: 'Claude Code',
+					skill_id: 'skill-1',
+				},
+			);
+		});
+
 		it('tracks a new connection with the client name', () => {
 			mcpEventService.emit('mcp-server-connected', {
 				serverId: 'server-1',

@@ -2,6 +2,7 @@
 import type {
 	McpServerDetailResponse,
 	McpServerResponse,
+	McpServerSkillCandidate,
 	McpServerToolCandidate,
 	McpServerToolDetailResponse,
 	McpServerToolDraftField,
@@ -22,6 +23,7 @@ import {
 	draftTool,
 	getMcpServer,
 	getToolDetail,
+	listSkillCandidates,
 	listToolCandidates,
 	removeTool,
 	updateMcpServer,
@@ -36,8 +38,10 @@ import {
 import McpServerChipRow from './McpServerChipRow.vue';
 import McpServerDescriptionPanel from './McpServerDescriptionPanel.vue';
 import McpServerPanel from './McpServerPanel.vue';
+import McpServerSkillDialog from './McpServerSkillDialog.vue';
 import McpServerToolChip from './McpServerToolChip.vue';
 import McpServerToolDialog from './McpServerToolDialog.vue';
+import McpSkillAddModal from './McpSkillAddModal.vue';
 import McpWorkflowAddModal from './McpWorkflowAddModal.vue';
 
 const props = defineProps<{
@@ -65,6 +69,8 @@ const rootStore = useRootStore();
 const latestFetch = useLatestFetch();
 /** Tool modal detail fetches: only the newest response populates the open modal. */
 const latestDetailFetch = useLatestFetch();
+/** Skill dialog detail fetches: only the newest response populates the open dialog. */
+const latestSkillFetch = useLatestFetch();
 /** Monotonic sequence for description PATCHes. */
 let descriptionSaveSeq = 0;
 /** Sequence of the newest description PATCH already applied to `server`. */
@@ -104,6 +110,15 @@ const draftedInputDescriptions = ref<Record<string, { value: string; revision: n
 const selectedToolDetail = ref<McpServerToolDetailResponse | null>(null);
 const selectedToolDetailLoading = ref(false);
 const selectedToolDetailError = ref(false);
+const skillPickerOpen = ref(false);
+const skillCandidates = ref<McpServerSkillCandidate[]>([]);
+const skillCandidatesLoading = ref(false);
+const selectedSkillId = ref<string | null>(null);
+const selectedSkillDetail = ref<McpServerToolDetailResponse | null>(null);
+const selectedSkillDetailLoading = ref(false);
+const selectedSkillDetailError = ref(false);
+/** Tracks the last `?skill=` value already opened so closing the dialog does not reopen it. */
+const handledSkill = ref('');
 
 const permissions = computed(() => getMcpServerPermissions(props.projectId));
 const canUpdate = computed(() => permissions.value.canUpdate);
@@ -112,6 +127,12 @@ const canBuildWithAssistant = computed(() => canUpdate.value && !!props.assistan
 const canGenerate = computed(() => canUpdate.value && !!server.value?.toolDraftsAvailable);
 const workflowTools = computed(
 	() => server.value?.tools.filter((tool) => tool.kind === 'workflow') ?? [],
+);
+const skillTools = computed(
+	() => server.value?.tools.filter((tool) => tool.kind === 'skill') ?? [],
+);
+const selectedSkill = computed(
+	() => skillTools.value.find(({ id }) => id === selectedSkillId.value) ?? null,
 );
 const existingToolNames = computed(
 	() => new Set(server.value?.tools.map((tool) => tool.toolName) ?? []),
@@ -125,14 +146,19 @@ const selectedTool = computed(
 	() => workflowTools.value.find(({ id }) => id === selectedToolId.value) ?? null,
 );
 /**
- * `?tool=<name>`, `?skill=<name>`, or `?expand=<name>` opens that item in its modal, for a deep
- * link. The first non-empty parameter wins. `?expand` keeps old links working.
+ * `?tool=<name>` or `?expand=<name>` opens that tool in its modal, for a deep link. The first
+ * non-empty parameter wins. `?expand` keeps old links working.
  */
 const expandName = computed(() => {
-	for (const param of [route?.query.tool, route?.query.skill, route?.query.expand]) {
+	for (const param of [route?.query.tool, route?.query.expand]) {
 		if (typeof param === 'string' && param) return param;
 	}
 	return '';
+});
+/** `?skill=<skill name>` opens the read-only dialog of that skill, for the pill on the card. */
+const skillParam = computed(() => {
+	const param = route?.query.skill;
+	return typeof param === 'string' ? param : '';
 });
 
 async function loadToolDetail(toolId: string) {
@@ -197,6 +223,90 @@ watch(
 	{ immediate: true },
 );
 
+watch(
+	[skillTools, skillParam],
+	([skills, target]) => {
+		if (!target) {
+			handledSkill.value = '';
+			return;
+		}
+		if (handledSkill.value === target) return;
+		const match = skills.find(({ toolName }) => toolName === target);
+		if (!match) return;
+		handledSkill.value = target;
+		selectedSkillId.value = match.id;
+	},
+	{ immediate: true },
+);
+
+watch(selectedSkillId, (skillId) => {
+	if (!skillId) {
+		latestSkillFetch.next();
+		selectedSkillDetail.value = null;
+		selectedSkillDetailLoading.value = false;
+		selectedSkillDetailError.value = false;
+		return;
+	}
+	void loadSkillDetail(skillId);
+});
+
+async function loadSkillDetail(toolId: string) {
+	const isLatest = latestSkillFetch.next();
+	selectedSkillDetail.value = null;
+	selectedSkillDetailLoading.value = true;
+	selectedSkillDetailError.value = false;
+	try {
+		const detail = await getToolDetail(
+			rootStore.restApiContext,
+			props.projectId,
+			props.serverId,
+			toolId,
+		);
+		if (!isLatest()) return;
+		selectedSkillDetail.value = detail;
+	} catch {
+		if (!isLatest()) return;
+		selectedSkillDetailError.value = true;
+	} finally {
+		if (isLatest()) selectedSkillDetailLoading.value = false;
+	}
+}
+
+function skillHref(skill: McpServerToolResponse | null): string | null {
+	if (!skill?.targetId || skill.brokenReason) return null;
+	return router.resolve({
+		name: VIEWS.SETTINGS_CONTEXT_SKILLS,
+		query: { skillId: skill.targetId },
+	}).href;
+}
+
+function skillWarningReasons(skill: McpServerToolResponse): string[] {
+	if (!skill.brokenReason) return [];
+	return [
+		i18n.baseText(
+			`mcpServers.skills.broken.${skill.brokenReason === 'moved' ? 'moved' : 'deleted'}`,
+		),
+	];
+}
+
+async function openSkillPicker() {
+	skillPickerOpen.value = true;
+	skillCandidatesLoading.value = true;
+	try {
+		const page = await listSkillCandidates(
+			rootStore.restApiContext,
+			props.projectId,
+			props.serverId,
+		);
+		skillCandidates.value = page.candidates;
+	} catch (error) {
+		skillPickerOpen.value = false;
+		toast.showError(error, i18n.baseText('mcpServers.skills.picker.loadError'));
+	} finally {
+		skillCandidatesLoading.value = false;
+	}
+}
+
 function workflowHref(workflowId: string, nodeId?: string) {
 	return router.resolve({
 		name: VIEWS.WORKFLOW,
@@ -255,6 +365,7 @@ async function reload() {
 				: tool;
 		});
 		server.value = next;
+		if (selectedSkillId.value && !selectedSkill.value) selectedSkillId.value = null;
 		if (selectedToolId.value) {
 			if (selectedTool.value) {
 				void loadToolDetail(selectedToolId.value);
@@ -450,10 +561,13 @@ async function onRemove(tool: McpServerToolResponse) {
 		await removeTool(rootStore.restApiContext, props.projectId, props.serverId, tool.id);
 		if (server.value) server.value.tools = server.value.tools.filter(({ id }) => id !== tool.id);
 		if (selectedToolId.value === tool.id) selectedToolId.value = null;
+		if (selectedSkillId.value === tool.id) selectedSkillId.value = null;
 		// The toast title capitalizes its first letter, so the exact tool name goes in the message.
 		toast.showMessage({
 			type: 'success',
-			title: i18n.baseText('mcpServers.tools.removed'),
+			title: i18n.baseText(
+				tool.kind === 'skill' ? 'mcpServers.skills.removed' : 'mcpServers.tools.removed',
+			),
 			message: h('span', { class: style.toastToolName }, tool.toolName),
 		});
 	} catch (error) {
@@ -537,6 +651,58 @@ onMounted(load);
 					</template>
 				</div>
 			</McpServerPanel>
+
+			<McpServerPanel
+				:header="i18n.baseText('mcpServers.skills.title')"
+				:description="i18n.baseText('mcpServers.skills.hint')"
+				data-test-id="mcp-server-skills-panel"
+			>
+				<McpServerChipRow
+					v-if="skillTools.length > 0 || canUpdate"
+					:label="i18n.baseText('mcpServers.skills.title')"
+					:item-count="skillTools.length"
+					:add-label="i18n.baseText('mcpServers.skills.add')"
+					add-button-test-id="mcp-server-add-skill"
+					add-button-attr="mcp-server-add-skill"
+					:hide-add="!canUpdate"
+					data-test-id="mcp-server-row-skills"
+					@add="openSkillPicker"
+				>
+					<McpServerToolChip
+						v-for="skill in skillTools"
+						:key="skill.id"
+						:tool="skill"
+						:highlighted="highlightedIds.has(skill.id)"
+						:warning-reasons="skillWarningReasons(skill)"
+						@click="selectedSkillId = skill.id"
+					/>
+				</McpServerChipRow>
+				<N8nText v-else size="small" color="text-light" data-test-id="mcp-server-empty-skills">
+					{{ i18n.baseText('mcpServers.skills.empty') }}
+				</N8nText>
+			</McpServerPanel>
+
+			<McpServerSkillDialog
+				:skill="selectedSkill"
+				:detail="selectedSkillDetail"
+				:detail-loading="selectedSkillDetailLoading"
+				:detail-error="selectedSkillDetailError"
+				:can-update="canUpdate"
+				:removing="selectedSkill ? removingToolId === selectedSkill.id : false"
+				:skill-href="skillHref(selectedSkill)"
+				@close="selectedSkillId = null"
+				@remove="selectedSkill && onRemove(selectedSkill)"
+				@retry-detail="selectedSkill && loadSkillDetail(selectedSkill.id)"
+			/>
+
+			<McpSkillAddModal
+				v-model:open="skillPickerOpen"
+				:project-id="projectId"
+				:server-id="serverId"
+				:candidates="skillCandidates"
+				:loading="skillCandidatesLoading"
+				@added="onToolAdded"
+			/>
 
 			<McpServerToolDialog
 				:tool="selectedTool"

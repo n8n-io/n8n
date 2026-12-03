@@ -1,6 +1,7 @@
 import { ConflictError, NotFoundError, ServiceUnavailableError } from '@n8n/errors';
 
 import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
+import { McpServerSkillTakenError } from '../errors/mcp-server-skill-taken.error';
 import { McpServerToolDraftUnavailableError } from '../errors/mcp-server-tool-draft-unavailable.error';
 import { McpServerToolNameTakenError } from '../errors/mcp-server-tool-name-taken.error';
 import { McpServerToolNotFoundError } from '../errors/mcp-server-tool-not-found.error';
@@ -39,6 +40,12 @@ describe('named errors of the MCP servers module', () => {
 			base: ConflictError,
 			status: 409,
 			message: 'The server already has the workflow "workflow-1" as a tool.',
+		},
+		{
+			error: new McpServerSkillTakenError('skill-1'),
+			base: ConflictError,
+			status: 409,
+			message: 'The server already has the skill "skill-1".',
 		},
 		{
 			error: new McpServerToolDraftUnavailableError(),

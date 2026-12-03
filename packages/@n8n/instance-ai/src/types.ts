@@ -32,6 +32,7 @@ import type {
 	McpServerToolCandidate,
 	McpServerToolDraftField,
 	McpServerToolDraftResponse,
+	McpServerSkillCandidatesResponse,
 	McpServerToolResponse,
 	SaveSkillDto,
 	UpdateMcpServerDto,
@@ -1493,7 +1494,19 @@ export interface InstanceAiCustomMcpServerService {
 		toolId: string,
 		field?: McpServerToolDraftField,
 	): Promise<McpServerToolDraftResponse>;
+	/** Removes a tool or a skill. */
 	removeTool(ref: CustomMcpServerRef, toolId: string): Promise<void>;
+	/** The skills of the project and the instance skills, in name order, at most 100. */
+	listSkillCandidates(
+		ref: CustomMcpServerRef,
+		options: { query?: string },
+	): Promise<McpServerSkillCandidatesResponse>;
+	/** The names of these skills, for an approval card. Unknown IDs are left out. */
+	skillNames(
+		ref: CustomMcpServerRef,
+		skillIds: string[],
+	): Promise<Array<{ skillId: string; name: string }>>;
+	addSkills(ref: CustomMcpServerRef, skillIds: string[]): Promise<McpServerToolResponse[]>;
 }
 
 // ── Evaluation configs (config-based evals) ──────────────────────────────────

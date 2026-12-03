@@ -80,6 +80,7 @@ This package exposes three entrypoints in `package.json`:
 | `TextDraftPort`, `TextDraftResult`           | Port for generating tool name and description drafts via Assistant  | `packages/cli` (`TextDraftAdapter`)                                     |
 | `OAuthClientNamePort`                        | Port for reading registered OAuth client names                      | `packages/cli` (`OAuthClientNameAdapter`, runtime integration tests)    |
 | `RefreshTokenPort`                           | Port for revoking OAuth refresh tokens on block, restore, or delete | `packages/cli` (`RefreshTokenAdapter`, connections integration tests)   |
+| `SkillPort` and skill types                  | Port for checking, listing, and reading the skills of a server      | `packages/cli` (`SkillAdapter`)                                         |
 
 ### Exports of `@n8n/backend-module-mcp-servers/testing` (`src/testing/index.ts`)
 
@@ -116,8 +117,8 @@ flowchart LR
 
 Ownership across the boundary:
 
-- **This package owns** the four port contracts (`WorkflowToolPort`, `TextDraftPort`, `OAuthClientNamePort`, `RefreshTokenPort`), `McpServerAdapters`, and all custom MCP server business rules.
-- **`packages/cli/src/modules/mcp-servers/` owns** the four concrete adapters (`WorkflowToolAdapter`, `TextDraftAdapter`, `OAuthClientNameAdapter`, `RefreshTokenAdapter`) that talk to CLI services.
+- **This package owns** the five port contracts (`WorkflowToolPort`, `TextDraftPort`, `OAuthClientNamePort`, `RefreshTokenPort`, `SkillPort`), `McpServerAdapters`, and all custom MCP server business rules.
+- **`packages/cli/src/modules/mcp-servers/` owns** the five concrete adapters (`WorkflowToolAdapter`, `TextDraftAdapter`, `OAuthClientNameAdapter`, `RefreshTokenAdapter`, `SkillAdapter`) that talk to CLI services. `SkillAdapter` uses the skill codec of the instance MCP (`packages/cli/src/modules/mcp/tools/skills/skill-codec.ts`), so both MCP servers serve skills in the same format.
 - **`packages/cli/src/modules/modules.manifest.ts` owns** the wiring. It registers a lazy `McpServerAdapters` resolver in `@n8n/di` before importing `@n8n/backend-module-mcp-servers/module`. `McpServersModule.init()` calls `resolve()` once the database is ready and binds each port in `Container`.
 
 Other layers inside this package do not use hexagonal indirection: controllers, services, and

@@ -9117,6 +9117,9 @@ importers:
       uuid:
         specifier: 'catalog:'
         version: 11.1.1
+      zod:
+        specifier: 3.25.76
+        version: 3.25.76
     devDependencies:
       '@n8n/oxlint-config':
         specifier: workspace:*

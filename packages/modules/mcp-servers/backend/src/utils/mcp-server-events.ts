@@ -48,6 +48,13 @@ export interface McpServerEventMap {
 		status: 'success' | 'error';
 		durationMs: number;
 	};
+	/** An AI client read the `SKILL.md` of a skill of the server. */
+	'mcp-server-skill-read': {
+		serverId: string;
+		userId: string;
+		clientName: string;
+		skillId: string;
+	};
 	/** A load of the share page. `userId` is absent for a person who is not signed in. */
 	'mcp-server-share-viewed': {
 		serverId?: string;

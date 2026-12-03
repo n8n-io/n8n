@@ -8,6 +8,7 @@ import { McpServersModule } from '../mcp-servers.module';
 import { McpServerAdapters } from '../ports/mcp-server-adapters';
 import { OAuthClientNamePort } from '../ports/oauth-client-name.port';
 import { RefreshTokenPort } from '../ports/refresh-token.port';
+import { SkillPort } from '../ports/skill.port';
 import { TextDraftPort } from '../ports/text-draft.port';
 import { WorkflowToolPort } from '../ports/workflow-tool.port';
 import { McpServerProtectedResource } from '../services/mcp-server-protected-resource.service';
@@ -37,6 +38,7 @@ describe('McpServersModule', () => {
 		expect(Container.get(TextDraftPort)).toBe(ports.textDrafts);
 		expect(Container.get(OAuthClientNamePort)).toBe(ports.clients);
 		expect(Container.get(RefreshTokenPort)).toBe(ports.refreshTokens);
+		expect(Container.get(SkillPort)).toBe(ports.skills);
 		expect(registry.registerResolver).toHaveBeenCalledWith(
 			Container.get(McpServerProtectedResource),
 		);

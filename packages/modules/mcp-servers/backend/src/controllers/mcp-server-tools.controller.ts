@@ -1,12 +1,23 @@
 import {
+	AddMcpServerSkillsDto,
 	AddMcpServerToolsDto,
 	DraftMcpServerToolDto,
 	DraftMcpServerWorkflowToolDto,
 	MCP_SERVER_ACTION_SCOPES,
+	McpServerSkillCandidatesQueryDto,
 	UpdateMcpServerToolDto,
 } from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
-import { Body, Delete, Get, Patch, Post, ProjectScope, RestController } from '@n8n/decorators';
+import {
+	Body,
+	Delete,
+	Get,
+	Patch,
+	Post,
+	ProjectScope,
+	Query,
+	RestController,
+} from '@n8n/decorators';
 
 import { CustomMcpServersFlagGate } from '../services/custom-mcp-servers-flag-gate';
 import { McpServerToolsService } from '../services/mcp-server-tools.service';
@@ -31,6 +42,32 @@ export class McpServerToolsController {
 	async candidates(req: ToolsRequest) {
 		await this.flagGate.assertEnabled();
 		return await this.toolsService.listCandidates(req.params.projectId, req.params.serverId);
+	}
+
+	/** The skills of the project and the instance skills. A skill is removed as a tool. */
+	@Get('/skill-candidates')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.skillCandidates)
+	async skillCandidates(
+		req: ToolsRequest,
+		_res: unknown,
+		@Query query: McpServerSkillCandidatesQueryDto,
+	) {
+		await this.flagGate.assertEnabled();
+		return await this.toolsService.findSkillCandidates(req.params.projectId, req.params.serverId, {
+			query: query.search,
+		});
+	}
+
+	@Post('/skills')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.addSkills)
+	async addSkills(req: ToolsRequest, _res: unknown, @Body dto: AddMcpServerSkillsDto) {
+		await this.flagGate.assertEnabled();
+		return await this.toolsService.addSkills(
+			req.params.projectId,
+			req.params.serverId,
+			dto.skillIds,
+			{ userId: req.user.id, source: 'ui' },
+		);
 	}
 
 	@Get('/tools/:toolId')

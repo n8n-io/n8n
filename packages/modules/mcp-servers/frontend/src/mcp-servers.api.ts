@@ -7,6 +7,7 @@ import type {
 	McpServerResponse,
 	McpServerShare,
 	McpServerSharePublic,
+	McpServerSkillCandidatesResponse,
 	McpServerSlugAvailability,
 	McpServerToolCandidate,
 	McpServerToolDetailResponse,
@@ -165,6 +166,31 @@ export async function updateTool(
 	);
 }
 
+/** The skills of the project and the instance skills, in name order, at most 100. */
+export async function listSkillCandidates(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+): Promise<McpServerSkillCandidatesResponse> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`${serverPath(projectId, serverId)}/skill-candidates`,
+	);
+}
+
+export async function addSkills(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	skillIds: string[],
+): Promise<McpServerToolResponse[]> {
+	return await makeRestApiRequest(context, 'POST', `${serverPath(projectId, serverId)}/skills`, {
+		skillIds,
+	});
+}
+
+/** Removes a tool or a skill. */
 export async function removeTool(
 	context: IRestApiContext,
 	projectId: string,

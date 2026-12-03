@@ -15,11 +15,13 @@ export class McpServersModule implements ModuleInterface {
 		const { TextDraftPort } = await import('./ports/text-draft.port.js');
 		const { OAuthClientNamePort } = await import('./ports/oauth-client-name.port.js');
 		const { RefreshTokenPort } = await import('./ports/refresh-token.port.js');
+		const { SkillPort } = await import('./ports/skill.port.js');
 		const adapters = Container.get(McpServerAdapters).resolve();
 		Container.set(WorkflowToolPort, adapters.workflows);
 		Container.set(TextDraftPort, adapters.textDrafts);
 		Container.set(OAuthClientNamePort, adapters.clients);
 		Container.set(RefreshTokenPort, adapters.refreshTokens);
+		Container.set(SkillPort, adapters.skills);
 		await import('./controllers/mcp-servers.controller.js');
 		await import('./controllers/mcp-servers-list.controller.js');
 		await import('./controllers/mcp-server-tools.controller.js');
