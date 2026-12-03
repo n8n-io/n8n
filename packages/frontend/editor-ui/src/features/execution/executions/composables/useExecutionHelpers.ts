@@ -67,7 +67,7 @@ export function useExecutionHelpers() {
 	}
 
 	function formatDate(fullDate: Date | string | number) {
-		const { date, time } = convertToDisplayDate(fullDate);
+		const { date, time } = convertToDisplayDate(fullDate, { includeTimeZone: true });
 		return i18n.baseText('executionsList.started', { interpolate: { time, date } });
 	}
 

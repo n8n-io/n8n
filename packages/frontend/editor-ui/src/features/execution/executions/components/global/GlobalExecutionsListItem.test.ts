@@ -153,7 +153,7 @@ describe('GlobalExecutionsListItem', () => {
 		expect(getByTestId('execution-delete-dropdown-item')).not.toHaveClass('is-disabled');
 	});
 
-	it('should show formatted start date', () => {
+	it('should show formatted start date with time zone', () => {
 		const testDate = '2022-01-01T12:00:00Z';
 		const { getByText } = renderComponent({
 			props: {
@@ -166,9 +166,41 @@ describe('GlobalExecutionsListItem', () => {
 			},
 		});
 
-		expect(
-			getByText(`Jan 1, 2022, ${DateTime.fromJSDate(new Date(testDate)).toFormat('HH')}:00:00`),
-		).toBeInTheDocument();
+		const expectedTime = DateTime.fromJSDate(new Date(testDate))
+			.setLocale('en')
+			.toFormat('HH:mm:ss ZZZZ');
+		expect(getByText(`Jan 1, 2022, ${expectedTime}`)).toBeInTheDocument();
+	});
+
+	it('should show local time zone label for non-UTC browser time zones', () => {
+		const originalTz = process.env.TZ;
+		process.env.TZ = 'Europe/Berlin';
+		vitest.useFakeTimers({
+			now: new Date('2026-10-27T12:00:00.000Z'),
+			toFake: ['Date'],
+		});
+
+		try {
+			const { getByText } = renderComponent({
+				props: {
+					execution: {
+						status: 'error',
+						id: 123,
+						startedAt: '2026-10-27T10:20:28.000Z',
+					} as unknown as ExecutionSummary,
+					workflowPermissions: {},
+				},
+			});
+
+			expect(getByText('Oct 27, 11:20:28 GMT+1')).toBeInTheDocument();
+		} finally {
+			vitest.useRealTimers();
+			if (originalTz === undefined) {
+				delete process.env.TZ;
+			} else {
+				process.env.TZ = originalTz;
+			}
+		}
 	});
 
 	it('should not render queued tooltip for a not indefinitely waiting execution', async () => {
