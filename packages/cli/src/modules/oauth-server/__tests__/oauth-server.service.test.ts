@@ -1833,7 +1833,6 @@ describe('OAuthServerService', () => {
 							clientSecret: 'secret',
 							clientSecretExpiresAt: 123,
 							serviceAccountId: null,
-							trustedSourceId: null,
 						},
 						user: manager,
 					} as unknown as UserConsent,

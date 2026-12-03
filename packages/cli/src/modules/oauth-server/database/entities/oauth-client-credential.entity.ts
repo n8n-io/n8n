@@ -34,9 +34,13 @@ export class OAuthClientCredential extends WithTimestamps {
 	@Column({ type: 'varchar', length: 32 })
 	type: OAuthClientCredentialType;
 
-	/** Cipher.encryptV2() of the secret. */
+	/**
+	 * What the server checks a presented credential against. For `client_secret`,
+	 * the hex SHA-256 hash of the secret. The server never needs the secret
+	 * itself, so it does not store it.
+	 */
 	@Column({ type: 'text' })
-	secret: string;
+	verifier: string;
 
 	/** Null when the credential does not expire. */
 	@DateTimeColumn({ nullable: true })

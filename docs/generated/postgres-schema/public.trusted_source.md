@@ -10,7 +10,7 @@
 | discoveryClaimToken | varchar(36) |  | true |  |  |  |
 | discoveryClaimedAt | timestamp(3) with time zone |  | true |  |  |  |
 | firstAuthenticatedAt | timestamp(3) with time zone |  | true |  |  |  |
-| id | varchar(36) |  | false | [public.oauth_clients](public.oauth_clients.md) [public.trusted_source_identity](public.trusted_source_identity.md) |  |  |
+| id | varchar(36) |  | false | [public.service_account_client_credential](public.service_account_client_credential.md) [public.trusted_source_identity](public.trusted_source_identity.md) |  |  |
 | issuer | varchar |  | false |  |  |  |
 | lastCheckedAt | timestamp(3) with time zone |  | true |  |  |  |
 | lastError | text |  | true |  |  |  |
@@ -50,7 +50,7 @@
 ```mermaid
 erDiagram
 
-"public.oauth_clients" }o--o| "public.trusted_source" : "FOREIGN KEY (#quot;trustedSourceId#quot;) REFERENCES trusted_source(id) ON DELETE CASCADE"
+"public.service_account_client_credential" }o--|| "public.trusted_source" : "FOREIGN KEY (#quot;trustedSourceId#quot;) REFERENCES trusted_source(id) ON DELETE CASCADE"
 "public.trusted_source_identity" }o--|| "public.trusted_source" : "FOREIGN KEY (#quot;sourceId#quot;) REFERENCES trusted_source(id) ON DELETE CASCADE"
 
 "public.trusted_source" {
@@ -71,18 +71,13 @@ erDiagram
   varchar_32_ type
   timestamp_3__with_time_zone updatedAt
 }
-"public.oauth_clients" {
-  varchar_255_ clientSecret
-  bigint clientSecretExpiresAt
+"public.service_account_client_credential" {
+  varchar clientId
   timestamp_3__with_time_zone createdAt
-  json grantTypes
-  varchar id
-  boolean isFirstParty
-  varchar_255_ name
-  json redirectUris
+  text secret
   uuid serviceAccountId FK
-  varchar_255_ tokenEndpointAuthMethod
   varchar_36_ trustedSourceId FK
+  varchar_32_ type
   timestamp_3__with_time_zone updatedAt
 }
 "public.trusted_source_identity" {

@@ -11,9 +11,9 @@
 | id | uuid |  | false |  |  | UUIDv7 that the application generates |
 | lastUsedAt | timestamp(3) with time zone |  | true |  |  | Time of the last successful login with the credential. NULL if never used |
 | name | varchar(128) |  | false |  |  | Name that an admin gives the credential |
-| secret | text |  | false |  |  | Secret of the credential, encrypted with the instance cipher |
 | type | varchar(32) |  | false |  |  | Type of the credential. Possible values: client_secret |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
+| verifier | text |  | false |  |  | What the server checks a presented credential against. For client_secret, the hex SHA-256 hash of the secret |
 
 ## Constraints
 
@@ -26,9 +26,9 @@
 | oauth_client_credential_createdAt_not_null | n | NOT NULL "createdAt" |
 | oauth_client_credential_id_not_null | n | NOT NULL id |
 | oauth_client_credential_name_not_null | n | NOT NULL name |
-| oauth_client_credential_secret_not_null | n | NOT NULL secret |
 | oauth_client_credential_type_not_null | n | NOT NULL type |
 | oauth_client_credential_updatedAt_not_null | n | NOT NULL "updatedAt" |
+| oauth_client_credential_verifier_not_null | n | NOT NULL verifier |
 
 ## Indexes
 
@@ -54,9 +54,9 @@ erDiagram
   uuid id
   timestamp_3__with_time_zone lastUsedAt
   varchar_128_ name
-  text secret
   varchar_32_ type
   timestamp_3__with_time_zone updatedAt
+  text verifier
 }
 "public.oauth_clients" {
   varchar_255_ clientSecret
@@ -69,7 +69,6 @@ erDiagram
   json redirectUris
   uuid serviceAccountId FK
   varchar_255_ tokenEndpointAuthMethod
-  varchar_36_ trustedSourceId FK
   timestamp_3__with_time_zone updatedAt
 }
 "public.user" {

@@ -18,7 +18,6 @@ describe('CreateOAuthClientCredentialTable Migration', () => {
 
 	const adminId = uuidv7();
 	const serviceAccountId = uuidv7();
-	const sourceId = 'system-source';
 	const clientId = 'service-account-client';
 
 	beforeAll(async () => {
@@ -40,14 +39,9 @@ describe('CreateOAuthClientCredentialTable Migration', () => {
 			{ serviceAccountId },
 		);
 		await context.runQuery(
-			`INSERT INTO ${table('trusted_source')} (id, name, type, issuer, ${column('managedBy')}, status, ${column('configVersion')}, config)
-			 VALUES (:sourceId, 'n8n', 'oauth2', 'https://n8n.example.com', 'system', 'healthy', 1, '{}')`,
-			{ sourceId },
-		);
-		await context.runQuery(
-			`INSERT INTO ${table('oauth_clients')} (id, name, ${column('redirectUris')}, ${column('grantTypes')}, ${column('serviceAccountId')}, ${column('trustedSourceId')})
-			 VALUES (:clientId, 'Deploy bot', '[]', '["client_credentials"]', :serviceAccountId, :sourceId)`,
-			{ clientId, serviceAccountId, sourceId },
+			`INSERT INTO ${table('oauth_clients')} (id, name, ${column('redirectUris')}, ${column('grantTypes')}, ${column('serviceAccountId')})
+			 VALUES (:clientId, 'Deploy bot', '[]', '["client_credentials"]', :serviceAccountId)`,
+			{ clientId, serviceAccountId },
 		);
 		await context.queryRunner.release();
 
@@ -75,8 +69,8 @@ describe('CreateOAuthClientCredentialTable Migration', () => {
 
 	async function insertCredential(values: { id: string; name: string; createdById?: string }) {
 		await context.runQuery(
-			`INSERT INTO ${table('oauth_client_credential')} (id, ${column('clientId')}, name, type, secret, ${column('expiresAt')}, ${column('createdById')})
-			 VALUES (:id, :clientId, :name, 'client_secret', 'encrypted', :expiresAt, :createdById)`,
+			`INSERT INTO ${table('oauth_client_credential')} (id, ${column('clientId')}, name, type, verifier, ${column('expiresAt')}, ${column('createdById')})
+			 VALUES (:id, :clientId, :name, 'client_secret', 'hash', :expiresAt, :createdById)`,
 			{
 				clientId,
 				expiresAt: new Date('2027-01-01T00:00:00.000Z'),
@@ -172,9 +166,9 @@ describe('CreateOAuthClientCredentialTable Migration', () => {
 			{ name: 'id', type: uuid, nullable: false },
 			{ name: 'lastUsedAt', type: timestamp, nullable: true },
 			{ name: 'name', type: 'varchar(128)', nullable: false },
-			{ name: 'secret', type: 'text', nullable: false },
 			{ name: 'type', type: 'varchar(32)', nullable: false },
 			{ name: 'updatedAt', type: timestamp, nullable: false },
+			{ name: 'verifier', type: 'text', nullable: false },
 		]);
 	});
 
@@ -202,8 +196,8 @@ describe('CreateOAuthClientCredentialTable Migration', () => {
 	it('refuses a credential for a client that does not exist', async () => {
 		await expect(
 			context.runQuery(
-				`INSERT INTO ${table('oauth_client_credential')} (id, ${column('clientId')}, name, type, secret)
-				 VALUES (:id, 'missing-client', 'Secret', 'client_secret', 'encrypted')`,
+				`INSERT INTO ${table('oauth_client_credential')} (id, ${column('clientId')}, name, type, verifier)
+				 VALUES (:id, 'missing-client', 'Secret', 'client_secret', 'hash')`,
 				{ id: uuidv7() },
 			),
 		).rejects.toThrow();
@@ -249,6 +243,6 @@ describe('CreateOAuthClientCredentialTable Migration', () => {
 		await runSingleMigration(MIGRATION_NAME);
 		context = createTestMigrationContext(dataSource);
 
-		expect((await columns()).map((c) => c.name)).toContain('secret');
+		expect((await columns()).map((c) => c.name)).toContain('verifier');
 	});
 });

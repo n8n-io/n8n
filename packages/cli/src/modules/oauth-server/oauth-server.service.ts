@@ -97,12 +97,7 @@ export type ConnectedOAuthClientOwner = {
 /** A client the user has consented to, enriched with the grant details of the consent. */
 export type ConnectedOAuthClient = Omit<
 	OAuthClient,
-	| 'clientSecret'
-	| 'clientSecretExpiresAt'
-	| 'serviceAccountId'
-	| 'trustedSourceId'
-	| 'credentials'
-	| 'setUpdateDate'
+	'clientSecret' | 'clientSecretExpiresAt' | 'serviceAccountId' | 'credentials' | 'setUpdateDate'
 > & {
 	grantedAt: number;
 	scopes: string[];
@@ -843,14 +838,9 @@ export class OAuthServerService implements OAuthServerProvider {
 					});
 
 		const clients: ConnectedOAuthClient[] = consents.map((consent) => {
-			// The owner columns serve service accounts only; the listing keeps its shape.
-			const {
-				clientSecret,
-				clientSecretExpiresAt,
-				serviceAccountId,
-				trustedSourceId,
-				...sanitizedClient
-			} = consent.client;
+			// The owner column serves service accounts only; the listing keeps its shape.
+			const { clientSecret, clientSecretExpiresAt, serviceAccountId, ...sanitizedClient } =
+				consent.client;
 			return {
 				...sanitizedClient,
 				// bigint columns come back as strings on Postgres

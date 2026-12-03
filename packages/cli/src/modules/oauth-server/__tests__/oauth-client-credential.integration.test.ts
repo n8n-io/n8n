@@ -1,9 +1,10 @@
 import { testDb, testModules } from '@n8n/backend-test-utils';
 import { Time } from '@n8n/constants';
-import { User } from '@n8n/db';
+import { ServiceAccountClientCredential, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource, type Repository } from '@n8n/typeorm';
 import { Cipher } from 'n8n-core';
+import { createHash } from 'node:crypto';
 import { v7 as uuidv7 } from 'uuid';
 
 import { TrustedSourceEntity } from '@/modules/inbound-auth-core/database/entities/trusted-source.entity';
@@ -15,9 +16,12 @@ import { OAuthClientRepository } from '../database/repositories/oauth-client.rep
 
 let clients: Repository<OAuthClient>;
 let credentials: Repository<OAuthClientCredential>;
+let clientCredentials: Repository<ServiceAccountClientCredential>;
 let sources: Repository<TrustedSourceEntity>;
 
-const clientOf = (id: string, serviceAccountId: string, trustedSourceId: string) => ({
+const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+
+const clientOf = (id: string, serviceAccountId: string) => ({
 	id,
 	name: 'Deploy bot',
 	redirectUris: [],
@@ -27,7 +31,18 @@ const clientOf = (id: string, serviceAccountId: string, trustedSourceId: string)
 	clientSecretExpiresAt: null,
 	isFirstParty: false,
 	serviceAccountId,
-	trustedSourceId,
+});
+
+const credentialOf = (clientId: string, overrides: Partial<OAuthClientCredential> = {}) => ({
+	id: uuidv7(),
+	clientId,
+	name: 'Secret',
+	type: 'client_secret' as const,
+	verifier: sha256('a-client-secret'),
+	expiresAt: null,
+	createdById: null,
+	lastUsedAt: null,
+	...overrides,
 });
 
 async function createTrustedSource(name: string) {
@@ -56,34 +71,37 @@ beforeAll(async () => {
 	const dataSource = Container.get(DataSource);
 	clients = dataSource.getRepository(OAuthClient);
 	credentials = dataSource.getRepository(OAuthClientCredential);
+	clientCredentials = dataSource.getRepository(ServiceAccountClientCredential);
 	sources = dataSource.getRepository(TrustedSourceEntity);
 });
 
 afterEach(async () => {
-	await testDb.truncate(['OAuthClientCredential', 'OAuthClient', 'TrustedSourceEntity', 'User']);
+	await testDb.truncate([
+		'ServiceAccountClientCredential',
+		'OAuthClientCredential',
+		'OAuthClient',
+		'TrustedSourceEntity',
+		'User',
+	]);
 });
 
 afterAll(async () => {
 	await testDb.terminate();
 });
 
-describe('client of a service account', () => {
-	test('a service account has one client at each trusted source', async () => {
+describe('server side: the client that the OAuth server of n8n verifies', () => {
+	test('a service account has one client at this server', async () => {
 		const account = await createServiceAccountWithProject();
-		const system = await createTrustedSource('system');
-		const other = await createTrustedSource('other');
 
-		await clients.save(clientOf('first', account.id, system));
-		await clients.save(clientOf('at-other-source', account.id, other));
+		await clients.save(clientOf('first', account.id));
 
-		await expect(clients.insert(clientOf('second', account.id, system))).rejects.toThrow();
-		expect(await clients.countBy({ serviceAccountId: account.id })).toBe(2);
+		await expect(clients.insert(clientOf('second', account.id))).rejects.toThrow();
+		expect(await clients.countBy({ serviceAccountId: account.id })).toBe(1);
 	});
 
 	test('stays outside the registered clients and their cleanup', async () => {
 		const account = await createServiceAccountWithProject();
-		const source = await createTrustedSource('system');
-		await clients.save(clientOf('owned', account.id, source));
+		await clients.save(clientOf('owned', account.id));
 		await clients.update(
 			{ id: 'owned' },
 			{ createdAt: new Date(Date.now() - Time.hours.toMilliseconds) },
@@ -97,38 +115,17 @@ describe('client of a service account', () => {
 		expect(await repository.deleteIfUnused('owned', {})).toBe(false);
 		expect(await clients.existsBy({ id: 'owned' })).toBe(true);
 	});
-});
 
-describe('credentials of a client', () => {
 	test('a client has several credentials with all their fields', async () => {
 		const owner = await createOwner();
 		const account = await createServiceAccountWithProject();
-		const source = await createTrustedSource('system');
-		await clients.save(clientOf('owned', account.id, source));
+		await clients.save(clientOf('owned', account.id));
 		const expiresAt = new Date('2027-06-01T00:00:00.000Z');
 		const lastUsedAt = new Date('2026-12-01T10:00:00.000Z');
 
 		await credentials.save([
-			{
-				id: uuidv7(),
-				clientId: 'owned',
-				name: 'Old secret',
-				type: 'client_secret',
-				secret: 'encrypted-old',
-				expiresAt,
-				createdById: owner.id,
-				lastUsedAt,
-			},
-			{
-				id: uuidv7(),
-				clientId: 'owned',
-				name: 'New secret',
-				type: 'client_secret',
-				secret: 'encrypted-new',
-				expiresAt: null,
-				createdById: owner.id,
-				lastUsedAt: null,
-			},
+			credentialOf('owned', { name: 'Old secret', expiresAt, createdById: owner.id, lastUsedAt }),
+			credentialOf('owned', { name: 'New secret', createdById: owner.id }),
 		]);
 
 		const stored = await credentials.find({ where: { clientId: 'owned' }, order: { name: 'ASC' } });
@@ -145,48 +142,79 @@ describe('credentials of a client', () => {
 		]);
 	});
 
+	test('a credential stores the hash of the secret, not the secret', async () => {
+		const account = await createServiceAccountWithProject();
+		await clients.save(clientOf('owned', account.id));
+		const secret = 'plain-client-secret-value';
+		const credential = credentialOf('owned', { verifier: sha256(secret) });
+
+		await credentials.save(credential);
+
+		const stored = await credentials.findOneByOrFail({ id: credential.id });
+		expect(stored.verifier).not.toContain(secret);
+		expect(stored.verifier).toBe(sha256(secret));
+	});
+});
+
+describe('client side: what n8n presents as a service account', () => {
+	test('a service account has one entry at each trusted source', async () => {
+		const account = await createServiceAccountWithProject();
+		const system = await createTrustedSource('system');
+		const external = await createTrustedSource('external');
+		const entry = (trustedSourceId: string) => ({
+			serviceAccountId: account.id,
+			trustedSourceId,
+			clientId: `client-at-${trustedSourceId}`,
+			type: 'client_secret' as const,
+			secret: 'encrypted',
+		});
+
+		await clientCredentials.insert(entry(system));
+		await clientCredentials.insert(entry(external));
+
+		await expect(clientCredentials.insert(entry(system))).rejects.toThrow();
+		expect(await clientCredentials.countBy({ serviceAccountId: account.id })).toBe(2);
+	});
+
 	test('n8n reads the secret again, and the database holds no plain text', async () => {
 		const account = await createServiceAccountWithProject();
 		const source = await createTrustedSource('system');
-		await clients.save(clientOf('owned', account.id, source));
 		const cipher = Container.get(Cipher);
-		const plainSecret = 'plain-client-secret-value';
-		const id = uuidv7();
+		const secret = 'plain-client-secret-value';
 
-		await credentials.save({
-			id,
-			clientId: 'owned',
-			name: 'Secret',
+		await clientCredentials.insert({
+			serviceAccountId: account.id,
+			trustedSourceId: source,
+			clientId: 'client-at-system',
 			type: 'client_secret',
-			secret: await cipher.encryptV2(plainSecret),
-			expiresAt: null,
-			createdById: null,
-			lastUsedAt: null,
+			secret: await cipher.encryptV2(secret),
 		});
 
-		const stored = await credentials.findOneByOrFail({ id });
-		expect(stored.secret).not.toContain(plainSecret);
-		expect(await cipher.decryptV2(stored.secret)).toBe(plainSecret);
-	});
-
-	test('nothing of the client is left when the service account is deleted', async () => {
-		const account = await createServiceAccountWithProject();
-		const source = await createTrustedSource('system');
-		await clients.save(clientOf('owned', account.id, source));
-		await credentials.save({
-			id: uuidv7(),
-			clientId: 'owned',
-			name: 'Secret',
-			type: 'client_secret',
-			secret: 'encrypted',
-			expiresAt: null,
-			createdById: null,
-			lastUsedAt: null,
+		const stored = await clientCredentials.findOneByOrFail({
+			serviceAccountId: account.id,
+			trustedSourceId: source,
 		});
-
-		await Container.get(DataSource).getRepository(User).delete({ id: account.id });
-
-		expect(await clients.countBy({ serviceAccountId: account.id })).toBe(0);
-		expect(await credentials.count()).toBe(0);
+		expect(stored.secret).not.toContain(secret);
+		expect(await cipher.decryptV2(stored.secret)).toBe(secret);
 	});
+});
+
+test('nothing of the account is left on either side when the service account is deleted', async () => {
+	const account = await createServiceAccountWithProject();
+	const source = await createTrustedSource('system');
+	await clients.save(clientOf('owned', account.id));
+	await credentials.save(credentialOf('owned'));
+	await clientCredentials.insert({
+		serviceAccountId: account.id,
+		trustedSourceId: source,
+		clientId: 'owned',
+		type: 'client_secret',
+		secret: 'encrypted',
+	});
+
+	await Container.get(DataSource).getRepository(User).delete({ id: account.id });
+
+	expect(await clients.countBy({ serviceAccountId: account.id })).toBe(0);
+	expect(await credentials.count()).toBe(0);
+	expect(await clientCredentials.count()).toBe(0);
 });

@@ -500,9 +500,9 @@ erDiagram
   varchar id PK
   datetime_3_ lastUsedAt
   varchar_128_ name
-  TEXT secret
   varchar_32_ type
   datetime_3_ updatedAt
+  TEXT verifier
 }
 "oauth_refresh_tokens" {
   varchar clientId FK

@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "oauth_clients" ("id" varchar PRIMARY KEY NOT NULL, "name" varchar(255) NOT NULL, "redirectUris" text NOT NULL, "grantTypes" text NOT NULL, "clientSecret" varchar(255), "clientSecretExpiresAt" bigint, "tokenEndpointAuthMethod" varchar(255) NOT NULL DEFAULT ('none'), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "isFirstParty" boolean NOT NULL DEFAULT (false), "serviceAccountId" VARCHAR CONSTRAINT "FK_oauth_clients_serviceAccountId" REFERENCES "service_account_details" ("userId") ON DELETE CASCADE, "trustedSourceId" VARCHAR(36) CONSTRAINT "FK_oauth_clients_trustedSourceId" REFERENCES "trusted_source" ("id") ON DELETE CASCADE CONSTRAINT "CHK_oauth_clients_owner" CHECK (("serviceAccountId" IS NULL AND "trustedSourceId" IS NULL) OR ("serviceAccountId" IS NOT NULL AND "trustedSourceId" IS NOT NULL AND "clientSecret" IS NULL)))
+CREATE TABLE "oauth_clients" ("id" varchar PRIMARY KEY NOT NULL, "name" varchar(255) NOT NULL, "redirectUris" text NOT NULL, "grantTypes" text NOT NULL, "clientSecret" varchar(255), "clientSecretExpiresAt" bigint, "tokenEndpointAuthMethod" varchar(255) NOT NULL DEFAULT ('none'), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "isFirstParty" boolean NOT NULL DEFAULT (false), "serviceAccountId" VARCHAR CONSTRAINT "FK_oauth_clients_serviceAccountId" REFERENCES "service_account_details" ("userId") ON DELETE CASCADE CONSTRAINT "CHK_oauth_clients_owner" CHECK ("serviceAccountId" IS NULL OR "clientSecret" IS NULL))
 ```
 
 </details>
@@ -25,16 +25,14 @@ CREATE TABLE "oauth_clients" ("id" varchar PRIMARY KEY NOT NULL, "name" varchar(
 | redirectUris | TEXT |  | false |  |  |  |
 | serviceAccountId | VARCHAR |  | true |  | [service_account_details](service_account_details.md) |  |
 | tokenEndpointAuthMethod | varchar(255) | 'none' | false |  |  |  |
-| trustedSourceId | VARCHAR(36) |  | true |  | [trusted_source](trusted_source.md) |  |
 | updatedAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
 
 ## Constraints
 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
-| - | CHECK | CHECK (("serviceAccountId" IS NULL AND "trustedSourceId" IS NULL) OR ("serviceAccountId" IS NOT NULL AND "trustedSourceId" IS NOT NULL AND "clientSecret" IS NULL)) |
-| - (Foreign key ID: 0) | FOREIGN KEY | FOREIGN KEY (trustedSourceId) REFERENCES trusted_source (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
-| - (Foreign key ID: 1) | FOREIGN KEY | FOREIGN KEY (serviceAccountId) REFERENCES service_account_details (userId) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
+| - | CHECK | CHECK ("serviceAccountId" IS NULL OR "clientSecret" IS NULL) |
+| - (Foreign key ID: 0) | FOREIGN KEY | FOREIGN KEY (serviceAccountId) REFERENCES service_account_details (userId) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
 | id | PRIMARY KEY | PRIMARY KEY (id) |
 | sqlite_autoindex_oauth_clients_1 | PRIMARY KEY | PRIMARY KEY (id) |
 
@@ -42,7 +40,7 @@ CREATE TABLE "oauth_clients" ("id" varchar PRIMARY KEY NOT NULL, "name" varchar(
 
 | Name | Definition |
 | ---- | ---------- |
-| IDX_oauth_clients_service_account_source | CREATE UNIQUE INDEX "IDX_oauth_clients_service_account_source" ON "oauth_clients" ("serviceAccountId", "trustedSourceId") WHERE "serviceAccountId" IS NOT NULL |
+| IDX_oauth_clients_service_account | CREATE UNIQUE INDEX "IDX_oauth_clients_service_account" ON "oauth_clients" ("serviceAccountId") WHERE "serviceAccountId" IS NOT NULL |
 | sqlite_autoindex_oauth_clients_1 | PRIMARY KEY (id) |
 
 ## Relations
@@ -57,7 +55,6 @@ erDiagram
 "oauth_refresh_tokens" }o--|| "oauth_clients" : "FOREIGN KEY (clientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "oauth_user_consents" }o--|| "oauth_clients" : "FOREIGN KEY (clientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "oauth_clients" }o--o| "service_account_details" : "FOREIGN KEY (serviceAccountId) REFERENCES service_account_details (userId) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
-"oauth_clients" }o--o| "trusted_source" : "FOREIGN KEY (trustedSourceId) REFERENCES trusted_source (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 
 "oauth_clients" {
   varchar_255_ clientSecret
@@ -70,7 +67,6 @@ erDiagram
   TEXT redirectUris
   VARCHAR serviceAccountId FK
   varchar_255_ tokenEndpointAuthMethod
-  VARCHAR_36_ trustedSourceId FK
   datetime_3_ updatedAt
 }
 "mcp_server_connection" {
@@ -109,9 +105,9 @@ erDiagram
   varchar id PK
   datetime_3_ lastUsedAt
   varchar_128_ name
-  TEXT secret
   varchar_32_ type
   datetime_3_ updatedAt
+  TEXT verifier
 }
 "oauth_refresh_tokens" {
   varchar clientId FK
@@ -135,24 +131,6 @@ erDiagram
   varchar_128_ name
   datetime_3_ updatedAt
   varchar userId PK
-}
-"trusted_source" {
-  TEXT config
-  INTEGER configVersion
-  datetime_3_ createdAt
-  varchar_36_ discoveryClaimToken
-  datetime_3_ discoveryClaimedAt
-  datetime_3_ firstAuthenticatedAt
-  varchar_36_ id PK
-  varchar issuer
-  datetime_3_ lastCheckedAt
-  TEXT lastError
-  varchar_16_ managedBy
-  TEXT metadata
-  varchar_128_ name
-  varchar_16_ status
-  varchar_32_ type
-  datetime_3_ updatedAt
 }
 ```
 

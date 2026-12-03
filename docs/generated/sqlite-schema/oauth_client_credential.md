@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "oauth_client_credential" ("id" varchar PRIMARY KEY NOT NULL, "clientId" varchar NOT NULL, "name" varchar(128) NOT NULL, "type" varchar(32) NOT NULL, "secret" text NOT NULL, "expiresAt" datetime(3), "createdById" varchar, "lastUsedAt" datetime(3), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "FK_oauth_client_credential_clientId" FOREIGN KEY ("clientId") REFERENCES "oauth_clients" ("id") ON DELETE CASCADE, CONSTRAINT "FK_oauth_client_credential_createdById" FOREIGN KEY ("createdById") REFERENCES "user" ("id") ON DELETE SET NULL)
+CREATE TABLE "oauth_client_credential" ("id" varchar PRIMARY KEY NOT NULL, "clientId" varchar NOT NULL, "name" varchar(128) NOT NULL, "type" varchar(32) NOT NULL, "verifier" text NOT NULL, "expiresAt" datetime(3), "createdById" varchar, "lastUsedAt" datetime(3), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "FK_oauth_client_credential_clientId" FOREIGN KEY ("clientId") REFERENCES "oauth_clients" ("id") ON DELETE CASCADE, CONSTRAINT "FK_oauth_client_credential_createdById" FOREIGN KEY ("createdById") REFERENCES "user" ("id") ON DELETE SET NULL)
 ```
 
 </details>
@@ -22,9 +22,9 @@ CREATE TABLE "oauth_client_credential" ("id" varchar PRIMARY KEY NOT NULL, "clie
 | id | varchar |  | false |  |  |  |
 | lastUsedAt | datetime(3) |  | true |  |  |  |
 | name | varchar(128) |  | false |  |  |  |
-| secret | TEXT |  | false |  |  |  |
 | type | varchar(32) |  | false |  |  |  |
 | updatedAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
+| verifier | TEXT |  | false |  |  |  |
 
 ## Constraints
 
@@ -59,9 +59,9 @@ erDiagram
   varchar id PK
   datetime_3_ lastUsedAt
   varchar_128_ name
-  TEXT secret
   varchar_32_ type
   datetime_3_ updatedAt
+  TEXT verifier
 }
 "oauth_clients" {
   varchar_255_ clientSecret
@@ -74,7 +74,6 @@ erDiagram
   TEXT redirectUris
   VARCHAR serviceAccountId FK
   varchar_255_ tokenEndpointAuthMethod
-  VARCHAR_36_ trustedSourceId FK
   datetime_3_ updatedAt
 }
 "user" {

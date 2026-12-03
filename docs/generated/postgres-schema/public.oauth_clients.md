@@ -14,16 +14,14 @@
 | redirectUris | json |  | false |  |  |  |
 | serviceAccountId | uuid |  | true |  | [public.service_account_details](public.service_account_details.md) | ID of the service account that owns the client. NULL for a client that is not of a service account, for example a client that registered itself |
 | tokenEndpointAuthMethod | varchar(255) | 'none'::character varying | false |  |  | Possible values: none, client_secret_basic or client_secret_post |
-| trustedSourceId | varchar(36) |  | true |  | [public.trusted_source](public.trusted_source.md) | ID of the trusted source at which the client is registered. Set only for the client of a service account |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 
 ## Constraints
 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
-| CHK_oauth_clients_owner | CHECK | CHECK (((("serviceAccountId" IS NULL) AND ("trustedSourceId" IS NULL)) OR (("serviceAccountId" IS NOT NULL) AND ("trustedSourceId" IS NOT NULL) AND ("clientSecret" IS NULL)))) |
+| CHK_oauth_clients_owner | CHECK | CHECK ((("serviceAccountId" IS NULL) OR ("clientSecret" IS NULL))) |
 | FK_oauth_clients_serviceAccountId | FOREIGN KEY | FOREIGN KEY ("serviceAccountId") REFERENCES service_account_details("userId") ON DELETE CASCADE |
-| FK_oauth_clients_trustedSourceId | FOREIGN KEY | FOREIGN KEY ("trustedSourceId") REFERENCES trusted_source(id) ON DELETE CASCADE |
 | PK_c4759172d3431bae6f04e678e0d | PRIMARY KEY | PRIMARY KEY (id) |
 | oauth_clients_createdAt_not_null | n | NOT NULL "createdAt" |
 | oauth_clients_grantTypes_not_null | n | NOT NULL "grantTypes" |
@@ -38,7 +36,7 @@
 
 | Name | Definition |
 | ---- | ---------- |
-| IDX_oauth_clients_service_account_source | CREATE UNIQUE INDEX "IDX_oauth_clients_service_account_source" ON public.oauth_clients USING btree ("serviceAccountId", "trustedSourceId") WHERE ("serviceAccountId" IS NOT NULL) |
+| IDX_oauth_clients_service_account | CREATE UNIQUE INDEX "IDX_oauth_clients_service_account" ON public.oauth_clients USING btree ("serviceAccountId") WHERE ("serviceAccountId" IS NOT NULL) |
 | PK_c4759172d3431bae6f04e678e0d | CREATE UNIQUE INDEX "PK_c4759172d3431bae6f04e678e0d" ON public.oauth_clients USING btree (id) |
 
 ## Relations
@@ -53,7 +51,6 @@ erDiagram
 "public.oauth_refresh_tokens" }o--|| "public.oauth_clients" : "FOREIGN KEY (#quot;clientId#quot;) REFERENCES oauth_clients(id) ON DELETE CASCADE"
 "public.oauth_user_consents" }o--|| "public.oauth_clients" : "FOREIGN KEY (#quot;clientId#quot;) REFERENCES oauth_clients(id) ON DELETE CASCADE"
 "public.oauth_clients" }o--o| "public.service_account_details" : "FOREIGN KEY (#quot;serviceAccountId#quot;) REFERENCES service_account_details(#quot;userId#quot;) ON DELETE CASCADE"
-"public.oauth_clients" }o--o| "public.trusted_source" : "FOREIGN KEY (#quot;trustedSourceId#quot;) REFERENCES trusted_source(id) ON DELETE CASCADE"
 
 "public.oauth_clients" {
   varchar_255_ clientSecret
@@ -66,7 +63,6 @@ erDiagram
   json redirectUris
   uuid serviceAccountId FK
   varchar_255_ tokenEndpointAuthMethod
-  varchar_36_ trustedSourceId FK
   timestamp_3__with_time_zone updatedAt
 }
 "public.mcp_server_connection" {
@@ -105,9 +101,9 @@ erDiagram
   uuid id
   timestamp_3__with_time_zone lastUsedAt
   varchar_128_ name
-  text secret
   varchar_32_ type
   timestamp_3__with_time_zone updatedAt
+  text verifier
 }
 "public.oauth_refresh_tokens" {
   varchar clientId FK
@@ -131,24 +127,6 @@ erDiagram
   varchar_128_ name
   timestamp_3__with_time_zone updatedAt
   uuid userId FK
-}
-"public.trusted_source" {
-  text config
-  integer configVersion
-  timestamp_3__with_time_zone createdAt
-  varchar_36_ discoveryClaimToken
-  timestamp_3__with_time_zone discoveryClaimedAt
-  timestamp_3__with_time_zone firstAuthenticatedAt
-  varchar_36_ id
-  varchar issuer
-  timestamp_3__with_time_zone lastCheckedAt
-  text lastError
-  varchar_16_ managedBy
-  text metadata
-  varchar_128_ name
-  varchar_16_ status
-  varchar_32_ type
-  timestamp_3__with_time_zone updatedAt
 }
 ```
 

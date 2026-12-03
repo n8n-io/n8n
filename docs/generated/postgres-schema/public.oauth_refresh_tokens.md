@@ -64,7 +64,6 @@ erDiagram
   json redirectUris
   uuid serviceAccountId FK
   varchar_255_ tokenEndpointAuthMethod
-  varchar_36_ trustedSourceId FK
   timestamp_3__with_time_zone updatedAt
 }
 "public.user" {

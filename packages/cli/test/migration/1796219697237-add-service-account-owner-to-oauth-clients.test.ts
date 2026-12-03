@@ -21,8 +21,6 @@ describe('AddServiceAccountOwnerToOAuthClients Migration', () => {
 	const personId = uuidv7();
 	const serviceAccountId = uuidv7();
 	const otherServiceAccountId = uuidv7();
-	const systemSourceId = 'system-source';
-	const otherSourceId = 'other-source';
 
 	beforeAll(async () => {
 		await Container.get(DbConnection).init();
@@ -42,13 +40,6 @@ describe('AddServiceAccountOwnerToOAuthClients Migration', () => {
 			await context.runQuery(
 				`INSERT INTO ${table('service_account_details')} (${column('userId')}, name) VALUES (:id, 'Deploy bot')`,
 				{ id },
-			);
-		}
-		for (const id of [systemSourceId, otherSourceId]) {
-			await context.runQuery(
-				`INSERT INTO ${table('trusted_source')} (id, name, type, issuer, ${column('managedBy')}, status, ${column('configVersion')}, config)
-				 VALUES (:id, :id, 'oauth2', :issuer, 'system', 'healthy', 1, '{}')`,
-				{ id, issuer: `https://${id}.example.com` },
 			);
 		}
 		// An existing client with a plain-text secret and a token, as before the migration.
@@ -119,9 +110,9 @@ describe('AddServiceAccountOwnerToOAuthClients Migration', () => {
 		return rows.map((r) => r.column_name);
 	}
 
-	/** Type and nullability of the owner columns, as the engine reports them. */
+	/** Type and nullability of the owner column, as the engine reports them. */
 	async function ownerColumns(): Promise<Array<{ name: string; type: string; nullable: boolean }>> {
-		const owner = ['serviceAccountId', 'trustedSourceId'];
+		const owner = ['serviceAccountId'];
 		if (context.isSqlite) {
 			const rows = await context.runQuery<Array<{ name: string; type: string; notnull: number }>>(
 				`PRAGMA table_info(${table('oauth_clients')})`,
@@ -183,7 +174,7 @@ describe('AddServiceAccountOwnerToOAuthClients Migration', () => {
 	}
 
 	describe('up', () => {
-		it('adds nullable owner columns with cascading foreign keys', async () => {
+		it('adds a nullable owner column with a cascading foreign key', async () => {
 			await migrate(async () => await runSingleMigration(MIGRATION_NAME));
 
 			expect(await ownerColumns()).toEqual([
@@ -193,7 +184,6 @@ describe('AddServiceAccountOwnerToOAuthClients Migration', () => {
 					type: context.isSqlite ? 'varchar' : 'uuid',
 					nullable: true,
 				},
-				{ name: 'trustedSourceId', type: 'varchar(36)', nullable: true },
 			]);
 			const prefix = context.tablePrefix;
 			expect(await foreignKeys()).toEqual([
@@ -202,7 +192,6 @@ describe('AddServiceAccountOwnerToOAuthClients Migration', () => {
 					table: `${prefix}service_account_details`,
 					onDelete: 'CASCADE',
 				},
-				{ column: 'trustedSourceId', table: `${prefix}trusted_source`, onDelete: 'CASCADE' },
 			]);
 		});
 
@@ -212,7 +201,7 @@ describe('AddServiceAccountOwnerToOAuthClients Migration', () => {
 			await migrate(async () => await runSingleMigration(MIGRATION_NAME));
 
 			const after = await selectClients();
-			expect(after).toEqual([{ ...before[0], serviceAccountId: null, trustedSourceId: null }]);
+			expect(after).toEqual([{ ...before[0], serviceAccountId: null }]);
 			const tokens = await context.runQuery<unknown[]>(
 				`SELECT token FROM ${table('oauth_access_tokens')}`,
 			);
@@ -227,53 +216,32 @@ describe('AddServiceAccountOwnerToOAuthClients Migration', () => {
 			expect((await selectClients()).map((c) => c.id)).toContain('new-unowned');
 		});
 
-		it('allows one client for each service account and trusted source', async () => {
+		it('allows one client for each service account', async () => {
 			await migrate(async () => await runSingleMigration(MIGRATION_NAME));
 
-			await insertClient({ id: 'a', serviceAccountId, trustedSourceId: systemSourceId });
-			await insertClient({ id: 'b', serviceAccountId, trustedSourceId: otherSourceId });
-			await insertClient({
-				id: 'c',
-				serviceAccountId: otherServiceAccountId,
-				trustedSourceId: systemSourceId,
-			});
+			await insertClient({ id: 'a', serviceAccountId });
+			await insertClient({ id: 'b', serviceAccountId: otherServiceAccountId });
 
-			await expect(
-				insertClient({ id: 'd', serviceAccountId, trustedSourceId: systemSourceId }),
-			).rejects.toThrow();
-		});
-
-		it('refuses an owner without a trusted source, and a trusted source without an owner', async () => {
-			await migrate(async () => await runSingleMigration(MIGRATION_NAME));
-
-			await expect(insertClient({ id: 'a', serviceAccountId })).rejects.toThrow();
-			await expect(insertClient({ id: 'b', trustedSourceId: systemSourceId })).rejects.toThrow();
+			await expect(insertClient({ id: 'c', serviceAccountId })).rejects.toThrow();
 		});
 
 		it('refuses a plain-text secret on the client of a service account', async () => {
 			await migrate(async () => await runSingleMigration(MIGRATION_NAME));
 
 			await expect(
-				insertClient({
-					id: 'a',
-					serviceAccountId,
-					trustedSourceId: systemSourceId,
-					clientSecret: 'plain',
-				}),
+				insertClient({ id: 'a', serviceAccountId, clientSecret: 'plain' }),
 			).rejects.toThrow();
 		});
 
 		it('refuses an owner that is not a service account', async () => {
 			await migrate(async () => await runSingleMigration(MIGRATION_NAME));
 
-			await expect(
-				insertClient({ id: 'a', serviceAccountId: personId, trustedSourceId: systemSourceId }),
-			).rejects.toThrow();
+			await expect(insertClient({ id: 'a', serviceAccountId: personId })).rejects.toThrow();
 		});
 
 		it('deletes the client and its tokens with the service account', async () => {
 			await migrate(async () => await runSingleMigration(MIGRATION_NAME));
-			await insertClient({ id: 'owned', serviceAccountId, trustedSourceId: systemSourceId });
+			await insertClient({ id: 'owned', serviceAccountId });
 			// The token belongs to the person, so only the cascade from the client can remove it.
 			await context.runQuery(
 				`INSERT INTO ${table('oauth_access_tokens')} (token, ${column('clientId')}, ${column('userId')}) VALUES ('owned-token', 'owned', :personId)`,
@@ -293,14 +261,13 @@ describe('AddServiceAccountOwnerToOAuthClients Migration', () => {
 	});
 
 	describe('down', () => {
-		it('removes the owner columns, keeps all clients, and can run up again', async () => {
+		it('removes the owner column, keeps all clients, and can run up again', async () => {
 			await migrate(async () => await runSingleMigration(MIGRATION_NAME));
-			await insertClient({ id: 'owned', serviceAccountId, trustedSourceId: systemSourceId });
+			await insertClient({ id: 'owned', serviceAccountId });
 
 			await migrate(async () => await undoLastSingleMigration());
 
-			expect(await columnNames()).not.toEqual(expect.arrayContaining(['serviceAccountId']));
-			expect(await columnNames()).not.toEqual(expect.arrayContaining(['trustedSourceId']));
+			expect(await columnNames()).not.toContain('serviceAccountId');
 			expect(await foreignKeys()).toEqual([]);
 			expect((await selectClients()).map((c) => c.id)).toEqual(['existing-client', 'owned']);
 			const tokens = await context.runQuery<unknown[]>(
@@ -310,9 +277,7 @@ describe('AddServiceAccountOwnerToOAuthClients Migration', () => {
 
 			await migrate(async () => await runSingleMigration(MIGRATION_NAME));
 
-			expect(await columnNames()).toEqual(
-				expect.arrayContaining(['serviceAccountId', 'trustedSourceId']),
-			);
+			expect(await columnNames()).toContain('serviceAccountId');
 		});
 	});
 });

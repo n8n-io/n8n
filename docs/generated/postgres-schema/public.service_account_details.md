@@ -7,7 +7,7 @@
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | name | varchar(128) |  | false |  |  | Display name of the service account |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
-| userId | uuid |  | false | [public.oauth_clients](public.oauth_clients.md) | [public.user](public.user.md) | ID of the service account in the user table |
+| userId | uuid |  | false | [public.oauth_clients](public.oauth_clients.md) [public.service_account_client_credential](public.service_account_client_credential.md) | [public.user](public.user.md) | ID of the service account in the user table |
 
 ## Constraints
 
@@ -33,6 +33,7 @@ erDiagram
 
 "public.service_account_details" |o--|| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE CASCADE"
 "public.oauth_clients" }o--o| "public.service_account_details" : "FOREIGN KEY (#quot;serviceAccountId#quot;) REFERENCES service_account_details(#quot;userId#quot;) ON DELETE CASCADE"
+"public.service_account_client_credential" }o--|| "public.service_account_details" : "FOREIGN KEY (#quot;serviceAccountId#quot;) REFERENCES service_account_details(#quot;userId#quot;) ON DELETE CASCADE"
 
 "public.service_account_details" {
   timestamp_3__with_time_zone createdAt
@@ -69,7 +70,15 @@ erDiagram
   json redirectUris
   uuid serviceAccountId FK
   varchar_255_ tokenEndpointAuthMethod
+  timestamp_3__with_time_zone updatedAt
+}
+"public.service_account_client_credential" {
+  varchar clientId
+  timestamp_3__with_time_zone createdAt
+  text secret
+  uuid serviceAccountId FK
   varchar_36_ trustedSourceId FK
+  varchar_32_ type
   timestamp_3__with_time_zone updatedAt
 }
 ```

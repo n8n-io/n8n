@@ -496,9 +496,9 @@ erDiagram
   uuid id
   timestamp_3__with_time_zone lastUsedAt
   varchar_128_ name
-  text secret
   varchar_32_ type
   timestamp_3__with_time_zone updatedAt
+  text verifier
 }
 "public.oauth_refresh_tokens" {
   varchar clientId FK

@@ -8,7 +8,7 @@ import type { RefreshToken } from './oauth-refresh-token.entity';
 import type { UserConsent } from './oauth-user-consent.entity';
 
 @Entity('oauth_clients')
-@Index('IDX_oauth_clients_service_account_source', ['serviceAccountId', 'trustedSourceId'], {
+@Index('IDX_oauth_clients_service_account', ['serviceAccountId'], {
 	unique: true,
 	where: '"serviceAccountId" IS NOT NULL',
 })
@@ -51,14 +51,12 @@ export class OAuthClient extends WithTimestamps {
 
 	/**
 	 * The service account that owns the client. Null for a client that is not of
-	 * a service account.
+	 * a service account. A service account has at most one client at this server.
+	 * An owned client has no `clientSecret`: the hashes of its credentials are in
+	 * `credentials`.
 	 */
 	@Column({ type: 'uuid', nullable: true })
 	serviceAccountId: string | null;
-
-	/** The trusted source at which the client is registered. Set together with `serviceAccountId`. */
-	@Column({ type: 'varchar', length: 36, nullable: true })
-	trustedSourceId: string | null;
 
 	@OneToMany('OAuthClientCredential', 'client')
 	credentials: OAuthClientCredential[];
