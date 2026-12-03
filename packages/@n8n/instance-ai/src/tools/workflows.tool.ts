@@ -63,6 +63,8 @@ import {
 	applyCredentialHints,
 	applyNodeChanges,
 	buildCompletedReport,
+	findParametersWithSecrets,
+	SECRET_PARAMETERS_GUIDANCE,
 } from './workflows/setup-workflow.service';
 import {
 	exceedsFullPayloadLimit,
@@ -1249,6 +1251,16 @@ async function handleSetupApply(
 					}
 				: {};
 
+		// Saved as typed so the user is not blocked; the agent moves the secret into a credential.
+		const parametersWithSecrets = findParametersWithSecrets(
+			resumeData.nodeParameters,
+			applyResult.applied,
+		);
+		const secretParametersReport =
+			parametersWithSecrets.length > 0
+				? { parametersWithSecrets, parametersWithSecretsGuidance: SECRET_PARAMETERS_GUIDANCE }
+				: {};
+
 		if (pendingRequests.length > 0) {
 			// Carry the parameter issues, not just the node name: a value the connected
 			// credential can't reach (e.g. a model outside the free-credits allowlist) is
@@ -1270,6 +1282,7 @@ async function handleSetupApply(
 				completedNodes: validCompletedNodes,
 				nodesStillNeedingSetup,
 				...skippedByUserReport,
+				...secretParametersReport,
 				failedNodes: mergedFailedNodes,
 				updatedNodes,
 				updatedConnections,
@@ -1282,6 +1295,7 @@ async function handleSetupApply(
 			publishStateNote: applyResult.publishStateNote,
 			completedNodes: validCompletedNodes,
 			...skippedByUserReport,
+			...secretParametersReport,
 			failedNodes: mergedFailedNodes,
 			updatedNodes,
 			updatedConnections,

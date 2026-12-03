@@ -16,6 +16,8 @@ import {
 	analyzeWorkflow,
 	applyNodeChanges,
 	buildCompletedReport,
+	findParametersWithSecrets,
+	SECRET_PARAMETERS_GUIDANCE,
 } from '../workflows/setup-workflow.service';
 import { FULL_PAYLOAD_TOO_LARGE_NOTE, STRUCTURE_ONLY_NOTE } from '../workflows/summarize-workflow';
 import { validateWorkflowConfig } from '../workflows/validate-workflow.service';
@@ -37,6 +39,8 @@ vi.mock('../workflows/setup-workflow.service', () => ({
 	applyCredentialHints: vi.fn(),
 	applyNodeChanges: vi.fn().mockResolvedValue({ applied: [], failed: [] }),
 	buildCompletedReport: vi.fn().mockReturnValue([]),
+	findParametersWithSecrets: vi.fn().mockReturnValue([]),
+	SECRET_PARAMETERS_GUIDANCE: 'Move the secret into a credential.',
 }));
 
 vi.mock('../workflows/validate-workflow.service', () => ({
@@ -3488,6 +3492,29 @@ describe('workflows tool', () => {
 				{ 'HTTP Request': { url: 'https://example.com/api' } },
 				['HTTP Request'],
 			);
+		});
+
+		it('reports applied parameters that look like secrets, with guidance', async () => {
+			(analyzeWorkflow as Mock).mockResolvedValue([]);
+			(applyNodeChanges as Mock).mockResolvedValue({ applied: ['HTTP Request'], failed: [] });
+			(findParametersWithSecrets as Mock).mockReturnValueOnce([
+				{ nodeName: 'HTTP Request', parameterNames: ['url'] },
+			]);
+			const nodeParameters = {
+				'HTTP Request': { url: 'https://api.example.com/run?token=abc123def456ghi789' },
+			};
+
+			const tool = createWorkflowToolRouter(createMockContext());
+			const result = await executeTool(tool, { action: 'setup', workflowId: 'wf1' }, {
+				resumeData: { approved: true, action: 'apply', nodeParameters },
+			} as never);
+
+			expect(findParametersWithSecrets).toHaveBeenCalledWith(nodeParameters, ['HTTP Request']);
+			expect(result).toMatchObject({
+				success: true,
+				parametersWithSecrets: [{ nodeName: 'HTTP Request', parameterNames: ['url'] }],
+				parametersWithSecretsGuidance: SECRET_PARAMETERS_GUIDANCE,
+			});
 		});
 
 		it('returns a failed result when the save fails so nothing counts as applied', async () => {
