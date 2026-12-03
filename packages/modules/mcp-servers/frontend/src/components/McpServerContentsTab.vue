@@ -113,6 +113,10 @@ const selectedToolDetailError = ref(false);
 const skillPickerOpen = ref(false);
 const skillCandidates = ref<McpServerSkillCandidate[]>([]);
 const skillCandidatesLoading = ref(false);
+/** The first page of skill candidates is not complete, so each search asks the backend. */
+const skillCandidatesPaged = ref(false);
+/** Only the newest candidate request may write the list. */
+let skillCandidatesRequest = 0;
 const selectedSkillId = ref<string | null>(null);
 const selectedSkillDetail = ref<McpServerToolDetailResponse | null>(null);
 const selectedSkillDetailLoading = ref(false);
@@ -289,21 +293,45 @@ function skillWarningReasons(skill: McpServerToolResponse): string[] {
 	];
 }
 
+async function fetchSkillCandidates(search?: string) {
+	const request = ++skillCandidatesRequest;
+	const page = await listSkillCandidates(
+		rootStore.restApiContext,
+		props.projectId,
+		props.serverId,
+		search,
+	);
+	return request === skillCandidatesRequest ? page : null;
+}
+
 async function openSkillPicker() {
 	skillPickerOpen.value = true;
 	skillCandidatesLoading.value = true;
 	try {
-		const page = await listSkillCandidates(
-			rootStore.restApiContext,
-			props.projectId,
-			props.serverId,
-		);
+		const page = await fetchSkillCandidates();
+		if (!page) return;
 		skillCandidates.value = page.candidates;
+		skillCandidatesPaged.value = page.more;
 	} catch (error) {
 		skillPickerOpen.value = false;
 		toast.showError(error, i18n.baseText('mcpServers.skills.picker.loadError'));
 	} finally {
 		skillCandidatesLoading.value = false;
+	}
+}
+
+/**
+ * The picker filters the loaded skills in the browser. When the first page is not complete, a
+ * skill that sorts late is not loaded, so the backend searches instead. The search does not set
+ * `loading`, because the picker hides its search field while it loads.
+ */
+async function onSkillSearch(query: string) {
+	if (!skillCandidatesPaged.value) return;
+	try {
+		const page = await fetchSkillCandidates(query.trim() || undefined);
+		if (page) skillCandidates.value = page.candidates;
+	} catch (error) {
+		toast.showError(error, i18n.baseText('mcpServers.skills.picker.loadError'));
 	}
 }
 
@@ -702,6 +730,7 @@ onMounted(load);
 				:candidates="skillCandidates"
 				:loading="skillCandidatesLoading"
 				@added="onToolAdded"
+				@search="onSkillSearch"
 			/>
 
 			<McpServerToolDialog

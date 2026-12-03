@@ -16,7 +16,7 @@ import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
-import { computed, defineComponent, nextTick, ref } from 'vue';
+import { computed, defineComponent, nextTick, ref, watch } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 
 import McpServerContentsTab from './McpServerContentsTab.vue';
@@ -106,9 +106,11 @@ const ToolsConnectionModalStub = defineComponent({
 			default: undefined,
 		},
 	},
-	emits: ['connect', 'open-detail', 'create'],
-	setup(props) {
+	emits: ['connect', 'open-detail', 'create', 'update:searchQuery'],
+	setup(props, { emit }) {
 		const query = ref('');
+		// The real picker emits the search text after a debounce. The stub emits it at once.
+		watch(query, (value) => emit('update:searchQuery', value));
 		const filtered = computed(() => {
 			const needle = query.value.trim().toLowerCase();
 			if (!needle) return props.items;
@@ -2412,6 +2414,53 @@ describe('McpServerContentsTab', () => {
 					'skill-3',
 				]),
 			);
+		});
+
+		it('asks the backend for each search when the first page is not complete', async () => {
+			api.getMcpServer.mockResolvedValue(server([brandVoice]));
+			const lateSkill: McpServerSkillCandidate = {
+				skillId: 'skill-9',
+				name: 'Zebra notes',
+				description: 'Sorts late',
+				scope: 'instance',
+				reason: null,
+			};
+			api.listSkillCandidates.mockImplementation(
+				async (_context: unknown, _projectId: string, _serverId: string, search?: string) =>
+					search
+						? { candidates: [lateSkill], more: false }
+						: { candidates: skillCandidates, more: true },
+			);
+			const { findByTestId } = await render();
+
+			await userEvent.click(await findByTestId('mcp-server-add-skill'));
+			await screen.findAllByTestId('tools-connection-row');
+			await userEvent.type(screen.getByTestId('tools-connection-search'), 'zebra');
+
+			await waitFor(() =>
+				expect(api.listSkillCandidates).toHaveBeenLastCalledWith(
+					expect.anything(),
+					PROJECT_ID,
+					SERVER_ID,
+					'zebra',
+				),
+			);
+			const rows = await screen.findAllByTestId('tools-connection-row');
+			expect(rows).toHaveLength(1);
+			expect(rows[0]).toHaveTextContent('Zebra notes');
+		});
+
+		it('filters in the browser when the first page holds every skill', async () => {
+			api.getMcpServer.mockResolvedValue(server([brandVoice]));
+			api.listSkillCandidates.mockResolvedValue({ candidates: skillCandidates, more: false });
+			const { findByTestId } = await render();
+
+			await userEvent.click(await findByTestId('mcp-server-add-skill'));
+			await screen.findAllByTestId('tools-connection-row');
+			await userEvent.type(screen.getByTestId('tools-connection-search'), 'brand');
+
+			await waitFor(() => expect(screen.getAllByTestId('tools-connection-row')).toHaveLength(1));
+			expect(api.listSkillCandidates).toHaveBeenCalledTimes(1);
 		});
 
 		it('hides "Add skill" for a project viewer', async () => {

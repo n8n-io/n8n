@@ -53,6 +53,8 @@ const emit = defineEmits<{
 	select: [item: SlotToolConnectionItem];
 	create: [category: SlotToolCategoryKey];
 	back: [];
+	/** The search text after the picker's debounce. */
+	search: [query: string];
 }>();
 
 const AgentModalMultiStep = computed(() => componentRegistry.get('agent-modal-multi-step'));
@@ -139,6 +141,7 @@ function onActivate(item: SlotToolConnectionItem) {
 			@connect="onActivate"
 			@open-detail="onActivate"
 			@create="emit('create', $event)"
+			@update:search-query="emit('search', $event)"
 		>
 			<template v-if="$slots['row-footer']" #row-footer="slotProps">
 				<slot name="row-footer" v-bind="slotProps" />

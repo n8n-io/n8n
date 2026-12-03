@@ -20,6 +20,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
 	added: [skill: McpServerToolResponse];
+	search: [query: string];
 }>();
 
 const open = defineModel<boolean>('open', { required: true });
@@ -100,5 +101,6 @@ function connectedLabel(): string {
 		:connected-label="connectedLabel"
 		data-test-id="mcp-skill-picker"
 		@select="onSelect"
+		@search="emit('search', $event)"
 	/>
 </template>
