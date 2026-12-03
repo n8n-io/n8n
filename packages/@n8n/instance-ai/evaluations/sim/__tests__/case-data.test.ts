@@ -16,7 +16,7 @@ import { mock } from 'vitest-mock-extended';
 import type { EvalLogger } from '../../harness/logger';
 import type { ExecutionScenario } from '../../types';
 import type { CaseSeed } from '../../harness/schema';
-import { scenarioDataFor, seededHistory, simSetupFor } from '../case-data';
+import { scenarioDataFor, seededHistory, setupThatLoads, simSetupFor } from '../case-data';
 import { authorCase, authorScenario } from '../data-author';
 import { pickServices, writeCaseWorlds, writeScenarioChanges } from '../setup-writers';
 import type { SimAdminClient, SimService } from '../sim-admin-client';
@@ -147,6 +147,31 @@ describe('scenarioDataFor', () => {
 		expect(pickServices).not.toHaveBeenCalled();
 		expect(writeCaseWorlds).not.toHaveBeenCalled();
 		expect(writeScenarioChanges).not.toHaveBeenCalled();
+	});
+
+	it('keeps the part of a stored setup that the gym still accepts', async () => {
+		const written = await simSetupFor(
+			context(),
+			{ ...caseInfo, scenarios: [scenario('a'), scenario('b')] },
+			logger,
+		);
+
+		expect(await setupThatLoads(context(), written, logger)).toEqual(written);
+
+		// A newer gym refuses the world that scenario "b" gives Slack.
+		const accepts = admin.seedWorld.getMockImplementation();
+		let slackSeeds = 0;
+		admin.seedWorld.mockImplementation(async (tenant, slug, world) => {
+			// Per check: the accounts first, then one seed for each scenario, in stored order.
+			if (slug === 'slack' && ++slackSeeds === 3) throw new Error('slack: unknown key');
+			return (await accepts?.(tenant, slug, world)) ?? {};
+		});
+		const kept = await setupThatLoads(context(), written, logger);
+		expect(Object.keys(kept?.scenarios ?? {})).toEqual(['a']);
+
+		// The accounts of the case no longer load: nothing is kept.
+		admin.seedWorld.mockRejectedValue(new Error('google-sheets: unknown key'));
+		expect(await setupThatLoads(context(), written, logger)).toBeUndefined();
 	});
 
 	it('writes a scenario again when its text changed since the carried setup was written', async () => {

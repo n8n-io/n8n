@@ -188,7 +188,10 @@ pnpm eval:langtracer-push --suite <suite> <case slug>        # stores the case, 
 The command needs an eval instance with the AI Gym package (see "The deployment
 contract"). It changes only the `simSetup` key of the case file. Run it again
 after you change the request or a scenario: it keeps what still fits the case
-text and writes the rest. `--rewrite` writes everything again. Read the gaps it
+text and writes the rest. `--rewrite` writes everything again. `--check` loads
+each stored setup into the AI Gym and writes again only what the AI Gym
+refuses: run it after an AI Gym upgrade, because a newer AI Gym can refuse
+data that an older one took. Read the gaps it
 prints. A gap is a part of the case that a simulated service cannot hold: fix
 the case, or report the gap against the AI Gym.
 

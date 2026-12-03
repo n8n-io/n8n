@@ -16,7 +16,7 @@ import path from 'node:path';
 
 import { N8nClient } from '../clients/n8n-client';
 import { createLogger } from '../harness/logger';
-import { simCaseInfoOf, simSetupFor, type SimCaseData } from '../sim/case-data';
+import { setupThatLoads, simCaseInfoOf, simSetupFor, type SimCaseData } from '../sim/case-data';
 import { contextFor } from '../sim/sim-runner';
 import { loadEvalCasesFromDir, type WorkflowTestCaseWithFile } from '../utils/load-eval-cases';
 
@@ -29,6 +29,7 @@ interface CliArgs {
 	filter?: string;
 	all: boolean;
 	rewrite: boolean;
+	check: boolean;
 	examplesDir?: string;
 	concurrency: number;
 	verbose: boolean;
@@ -49,6 +50,8 @@ Options:
   --email, --password   Login of the eval instance (default: N8N_EVAL_EMAIL / N8N_EVAL_PASSWORD)
   --dir <path>          Directory of the case files (default evaluations/data/workflows)
   --rewrite             Write the whole setup again. Default: keep what still fits the case text
+  --check               Load each stored setup into the AI Gym, and write again what it refuses.
+                        Use it after an AI Gym upgrade
   --sim-examples <dir>  Example data for services whose examples the AI Gym does not serve
   --concurrency <n>     Cases written at the same time (default 4)
   --verbose             Log each step
@@ -72,6 +75,7 @@ export function parseArgs(
 		slugs: [],
 		all: false,
 		rewrite: false,
+		check: false,
 		concurrency: 4,
 		verbose: false,
 	};
@@ -112,6 +116,9 @@ export function parseArgs(
 				break;
 			case '--rewrite':
 				args.rewrite = true;
+				break;
+			case '--check':
+				args.check = true;
 				break;
 			case '--verbose':
 				args.verbose = true;
@@ -190,12 +197,14 @@ async function main(): Promise<void> {
 				continue;
 			}
 			try {
+				const stored = args.rewrite
+					? undefined
+					: args.check && testCase.simSetup !== undefined
+						? await setupThatLoads(context, testCase.simSetup, logger)
+						: testCase.simSetup;
 				const setup = await simSetupFor(
 					context,
-					simCaseInfoOf(
-						args.rewrite ? { ...testCase, simSetup: undefined } : testCase,
-						testCase.executionScenarios,
-					),
+					simCaseInfoOf({ ...testCase, simSetup: stored }, testCase.executionScenarios),
 					logger,
 				);
 				const file = path.join(args.dir, `${fileSlug}.json`);

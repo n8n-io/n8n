@@ -406,6 +406,44 @@ function setupOfCase(
 }
 
 /**
+ * The part of a setup that the AI Gym still accepts: a newer AI Gym can refuse data that an
+ * older one took. A scenario that no longer loads is left out, so it is written again.
+ * `undefined` when the accounts of the case no longer load: the whole setup is then written
+ * again.
+ */
+export async function setupThatLoads(
+	context: CaseDataContext,
+	setup: unknown,
+	logger: EvalLogger,
+): Promise<SimCaseData | undefined> {
+	const parsed = caseDataSchema.safeParse(setup);
+	if (!parsed.success) return undefined;
+	const data = parsed.data;
+	const services = context.services.filter(
+		(s) => data.services.includes(s.slug) && !data.unseeded.includes(s.slug),
+	);
+	const accounts = await trySeed(context, services, data.worlds, data.ids, []);
+	if (accounts.errors.length > 0) {
+		logger.warn(`    sim: the stored accounts no longer load: ${errorText(accounts.errors)}`);
+		return undefined;
+	}
+	const scenarios: SimCaseData['scenarios'] = {};
+	for (const [name, scenario] of Object.entries(data.scenarios)) {
+		const check = await trySeed(
+			context,
+			services,
+			{ ...data.worlds, ...scenario.worlds },
+			data.ids,
+			scenario.arrivals,
+		);
+		if (check.errors.length === 0) scenarios[name] = scenario;
+		else
+			logger.warn(`    [${name}] sim: the stored data no longer loads: ${errorText(check.errors)}`);
+	}
+	return { ...data, scenarios };
+}
+
+/**
  * The setup of the case. The one the case carries comes first. The local store keeps what a
  * run had to write: the whole setup of a case that carries none, or a scenario that the
  * case's setup lacks.
