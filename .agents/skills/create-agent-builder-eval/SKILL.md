@@ -5,8 +5,11 @@ description: >-
   Agents through Agent Builder. Use when a change under
   packages/cli/src/modules/agents affects build-agent routing, Agent setup,
   model or credential selection, tools, MCP servers, integrations, skills,
-  tasks, testing, or user-facing build responses. Requires LangTracer access
-  before authoring so each finished case can be published.
+  tasks, testing, or user-facing build responses. Grades the build only. Not
+  for runtime evals that run an existing Agent against a simulated user: use
+  create-agent-runtime-eval for those. If a request says only "agent eval",
+  ask which one before you start. Requires LangTracer access before authoring
+  so each finished case can be published.
 ---
 
 # Create an Agent Builder eval
@@ -14,8 +17,19 @@ description: >-
 Use the shared Instance AI eval harness. Agent cases use an Agent-specific
 authoring directory, dataset, and LangTracer suite.
 
-This skill grades the builder. To test the built Agent's behavior, use
-[create-agent-runtime-eval](../create-agent-runtime-eval/SKILL.md).
+This skill grades the builder: a user asks the assistant to build or change an
+Agent. It does not run the Agent against a simulated user. Pick the skill from
+the question the case answers:
+
+| Question | Skill |
+|---|---|
+| Does the Agent behave right when a user talks to it? | [create-agent-runtime-eval](../create-agent-runtime-eval/SKILL.md) |
+| Does the builder build or change the right Agent? | [create-agent-builder-eval](../create-agent-builder-eval/SKILL.md) |
+| Does the assistant build a working workflow? | [create-instance-ai-eval](../create-instance-ai-eval/SKILL.md) |
+
+If the request says only "agent eval" and does not say whether it grades
+building the Agent or running it, ask the user before you do anything else.
+Do not guess from the skill name.
 
 ## Required LangTracer preflight
 
