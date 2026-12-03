@@ -5696,6 +5696,8 @@
 	"settings.promotions.projectEnvironments.empty": "No project environments yet",
 	"settings.promotions.projectEnvironments.noMatch": "No project environments match the search or the filter",
 	"settings.promotions.projectEnvironments.notLinked": "Not linked",
+	"settings.promotions.projectEnvironments.back": "Back to project environments",
+	"settings.promotions.projectEnvironments.toast.error.connect": "n8n saved {name} but couldn't connect to its repository",
 	"settings.promotions.projectAccess.title": "Project access",
 	"settings.promotions.projectAccess.description": "Choose which project roles can promote their own projects. Instance owners and admins can always do this.",
 	"settings.promotions.projectAccess.whoCanPromote.title": "Who can promote",
