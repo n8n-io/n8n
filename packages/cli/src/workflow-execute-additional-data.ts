@@ -17,6 +17,7 @@ import {
 import { ExecutionsConfig, GlobalConfig, SsrfProtectionConfig, WorkflowsConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import { ExecutionRepository, WorkflowRepository } from '@n8n/db';
+import type { PolicyCleared } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import type { JSONSchema7 } from 'json-schema';
 import {
@@ -431,19 +432,20 @@ export async function executeWorkflow(
 		workflowData.id,
 	);
 
+	let admission: PolicyCleared<'executionAdmission'>;
 	try {
-		await Container.get(WorkflowPreExecute).run(
+		({ admission } = await Container.get(WorkflowPreExecute).run(
 			workflowData,
 			runData.executionMode,
 			runData.source,
 			undefined,
 			projectId,
-		);
+		));
 	} catch (error) {
 		throw PreExecuteBlockedError.unwrap(error);
 	}
 
-	const executionId = await activeExecutions.add({ ...runData, projectId });
+	const executionId = await activeExecutions.addNewRun({ ...runData, projectId }, admission);
 
 	Container.get(EventService).emit('workflow-executed', {
 		user: additionalData.userId ? { id: additionalData.userId } : undefined,

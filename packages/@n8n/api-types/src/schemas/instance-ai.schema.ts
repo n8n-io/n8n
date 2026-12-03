@@ -3963,3 +3963,27 @@ export type InstanceAiAgentFeedbackCategory =
 export const INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES = ['blocked', 'workaround', 'minor'] as const;
 export type InstanceAiAgentFeedbackSeverity =
 	(typeof INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES)[number];
+
+/**
+ * Input of the `send_feedback` tool. The n8n Assistant and n8n Agents share it,
+ * so the model sees the same guidance on both.
+ */
+export const agentFeedbackToolInputSchema = z.object({
+	category: z
+		.enum(INSTANCE_AI_AGENT_FEEDBACK_CATEGORIES)
+		.describe(
+			'unsure = no source tells you how to do this. bug = a tool or n8n behaved wrong. missing_capability = n8n or a tool cannot do what the user needs. confusing_tool = a tool description or result misled you.',
+		),
+	severity: z
+		.enum(INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES)
+		.describe(
+			'blocked = you cannot complete the task. workaround = you continued another way. minor = small friction.',
+		),
+	summary: z
+		.string()
+		.min(1)
+		.describe(
+			'One to three sentences: the goal, what you tried, and where you got stuck. Do not include credentials, personal data, or data copied from the user.',
+		),
+	toolName: z.string().optional().describe('The tool that the report is about, if any'),
+});

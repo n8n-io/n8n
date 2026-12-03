@@ -1,5 +1,5 @@
 import type { Project } from '@n8n/db';
-import type { PolicyViolation } from '@n8n/decorators';
+import type { PolicyCleared, PolicyViolation } from '@n8n/decorators';
 import type { IConnections, IWorkflowBase, Workflow } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
@@ -92,7 +92,7 @@ describe('WorkflowPreExecute', () => {
 	it('passes pin data on the Workflow given to the hook and returns that instance', async () => {
 		const pinData = { NodeA: [{ json: { a: 1 } }] };
 
-		const workflow = await preExecute.run(workflowData, 'manual', undefined, pinData);
+		const { workflow } = await preExecute.run(workflowData, 'manual', undefined, pinData);
 
 		expect(workflow?.pinData).toEqual(pinData);
 		expect(externalHooks.run).toHaveBeenCalledWith('workflow.preExecute', [
@@ -199,13 +199,34 @@ describe('WorkflowPreExecute', () => {
 			expect(externalHooks.run).not.toHaveBeenCalled();
 		});
 
-		it('rejects with the policy violation itself and does not run the hook', async () => {
+		it('wraps a refusal as PreExecuteBlockedError and does not run the hook', async () => {
 			const error = refusal();
 			policyEnforcementService.enforceExecutionAdmission.mockRejectedValue(error);
 
-			await expect(preExecute.run(workflowData, 'webhook')).rejects.toBe(error);
+			await expect(preExecute.run(workflowData, 'webhook')).rejects.toSatisfy(
+				(thrown: unknown) => thrown instanceof PreExecuteBlockedError && thrown.cause === error,
+			);
 
 			expect(externalHooks.run).not.toHaveBeenCalled();
+		});
+
+		it('returns the admission token with and without a hook', async () => {
+			const token = mock<PolicyCleared<'executionAdmission'>>();
+			policyEnforcementService.enforceExecutionAdmission.mockResolvedValue(token);
+
+			await expect(preExecute.run(workflowData, 'webhook')).resolves.toMatchObject({
+				admission: token,
+			});
+
+			externalHooks.hasHook.mockReturnValue(false);
+			await expect(preExecute.run(workflowData, 'webhook')).resolves.toEqual({ admission: token });
+		});
+
+		it('does not wrap an admission error that is not a refusal', async () => {
+			const error = new Error('check is broken');
+			policyEnforcementService.enforceExecutionAdmission.mockRejectedValue(error);
+
+			await expect(preExecute.run(workflowData, 'webhook')).rejects.toBe(error);
 		});
 
 		it('passes the project id to the admission context', async () => {

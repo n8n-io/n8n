@@ -99,13 +99,12 @@ import {
 	N8nIconButton,
 	N8nInfoTip,
 	N8nLink,
-	N8nOption,
-	N8nSelect,
 	N8nSpinner,
 	N8nTabs,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { resolveContributedComponent } from '@/app/utils/resolveContributedComponent';
 import { isBuiltInDisplayMode, PANE_DEFAULT_DISPLAY_MODE } from '@/features/ndv/shared/ndv.utils';
@@ -1693,6 +1692,8 @@ defineExpose({ enterEditMode });
 				<N8nIconButton
 					variant="outline"
 					size="small"
+					icon-size="small"
+					icon-only
 					v-if="
 						!props.disableEdit &&
 						canPinData &&
