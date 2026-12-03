@@ -16,6 +16,8 @@ import { AgentConfigPreparationService } from '../agent-config-preparation.servi
 import { AgentModificationTelemetryService } from '../agent-modification-telemetry.service';
 import { AgentSaveCompletionService } from '../agent-save-completion.service';
 import type { AgentSetupCompletionService } from '../agent-setup-completion.service';
+import { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
+import type { SkillRuntimeService } from '@/modules/skills';
 import type { AgentUpdateBroadcaster } from '../agent-update-broadcaster';
 import type { NodeToolAiGatewayService } from '../json-config/node-tool-ai-gateway.service';
 import type {
@@ -122,6 +124,12 @@ function makeService() {
 	workflowRepository.findManyByAgentToolReferences.mockResolvedValue([]);
 	agentTaskRepository.findByAgentId.mockResolvedValue([]);
 	const telemetry = mock<TelemetryProxy>();
+	const skillRuntime = mock<SkillRuntimeService>();
+	const skillVersionTelemetry = new AgentSkillVersionTelemetryService(
+		telemetry,
+		skillRuntime,
+		mockLogger(),
+	);
 	const broadcaster = mock<AgentUpdateBroadcaster>();
 	const saveCompletion = new AgentSaveCompletionService(
 		eventService,
@@ -133,6 +141,7 @@ function makeService() {
 			eventService,
 			// EOF Experiment cleanup
 		),
+		skillVersionTelemetry,
 	);
 	const setupCompletion = mock<AgentSetupCompletionService>();
 	const n8nChatFlag = mock<N8nChatFlagService>();
@@ -224,6 +233,7 @@ function makeService() {
 		licenseState,
 		agentServiceAccount,
 		agentsConfig,
+		skillVersionTelemetry,
 	);
 
 	return {

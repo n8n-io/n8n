@@ -9,6 +9,10 @@ import isEqual from 'lodash/isEqual';
 import { InstanceSettings } from 'n8n-core';
 
 import { buildVectorStoreFingerprints } from './agent-knowledge-telemetry';
+import {
+	buildUnpinnedDraftSkillPinState,
+	type AgentDraftSkillPinState,
+} from './agent-skill-version-telemetry.service';
 import { buildAgentCapabilityTelemetryProperties } from './agent-telemetry';
 import { builderTelemetrySessionProperties } from './builder/builder-telemetry-session';
 import type { Agent } from './entities/agent.entity';
@@ -155,6 +159,8 @@ export interface AgentModificationEvent {
 	by: AgentActor;
 	changedParts: AgentConfigPart[];
 	changedSettings?: AgentConfigSetting[];
+	/** Aggregate draft skill pin counts. Resolved asynchronously when pinned refs exist. */
+	draftSkillPinState?: AgentDraftSkillPinState;
 }
 
 export type AgentCreationEvent = Omit<AgentModificationEvent, 'changedParts' | 'changedSettings'>;
@@ -167,6 +173,7 @@ export function buildAgentMutationEvent<AgentType extends Agent>(
 	projectId: string,
 	context: AgentMutationTelemetryContext,
 	changedParts: AgentConfigPart[],
+	draftSkillPinState?: AgentDraftSkillPinState,
 ): AgentModificationEvent & { agent: AgentType } {
 	const config = agent.schema ? toAgentDocument(agent.schema, skillRefs) : null;
 	return {
@@ -176,6 +183,7 @@ export function buildAgentMutationEvent<AgentType extends Agent>(
 		user: context.user,
 		by: context.modifiedBy,
 		changedParts,
+		...(draftSkillPinState ? { draftSkillPinState } : {}),
 	};
 }
 
@@ -185,13 +193,16 @@ function modificationProperties({
 	projectId,
 	user,
 	changedParts,
+	draftSkillPinState,
 }: AgentModificationEvent) {
+	const skillPinState = draftSkillPinState ?? buildUnpinnedDraftSkillPinState(config?.skills);
 	return {
 		agent_id: agent.id,
 		project_id: projectId,
 		user_id: user.id,
 		changed_parts: changedParts,
 		...buildAgentCapabilityTelemetryProperties(config, agent.integrations),
+		...skillPinState,
 		has_published_version: Boolean(agent.activeVersionId),
 	} as const;
 }

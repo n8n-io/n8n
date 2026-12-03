@@ -32,6 +32,7 @@ import {
 import { AgentDefinitionService } from './agent-definition.service';
 import { AgentSaveCompletionService } from './agent-save-completion.service';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
+import { AgentSkillVersionTelemetryService } from './agent-skill-version-telemetry.service';
 import type { Agent } from './entities/agent.entity';
 import { composeJsonConfig } from './json-config/agent-config-composition';
 import type { AgentSkillRefs } from './json-config/agent-document';
@@ -66,6 +67,7 @@ export class AgentSkillsService {
 		private readonly transactionRunner: TransactionRunner,
 		private readonly projectScopeService: ProjectScopeService,
 		private readonly definitionService: AgentDefinitionService,
+		private readonly skillVersionTelemetry: AgentSkillVersionTelemetryService,
 	) {}
 
 	/** The skills of the agent draft, keyed by skill id: the versions that the draft runs. */
@@ -353,16 +355,22 @@ export class AgentSkillsService {
 			context.pushRef,
 		);
 		const fresh = (await this.agentRepository.findByIdAndProjectId(entity.id, projectId)) ?? entity;
+		const nextSkillRefs = await this.agentSkillRefs.refsForDraft(fresh, {});
 		await this.saveCompletion.bodySaved(
-			buildAgentMutationEvent(
-				fresh,
-				await this.agentSkillRefs.refsForDraft(fresh, {}),
-				projectId,
-				context,
-				['skills'],
-			),
+			buildAgentMutationEvent(fresh, nextSkillRefs, projectId, context, ['skills']),
 			context.pushRef,
 		);
+		if (pinned) {
+			await this.skillVersionTelemetry.recordVersionChanges({
+				agentId,
+				projectId,
+				userId: context.user.id,
+				surface: context.modifiedBy,
+				origin: 'skill_edit_unpin',
+				previousSkillRefs: skillRefs,
+				nextSkillRefs,
+			});
+		}
 
 		if (saved.created) {
 			await this.skillService.trackUpdated(

@@ -25,6 +25,7 @@ import { AgentPolicyService } from './agent-policy.service';
 import { AgentSaveCompletionService } from './agent-save-completion.service';
 import { AgentSetupCompletionService } from './agent-setup-completion.service';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
+import { AgentSkillVersionTelemetryService } from './agent-skill-version-telemetry.service';
 import { AgentsSettingsService } from './agents-settings.service';
 import type { ProjectAgent } from './entities/agent.entity';
 import { ChatIntegrationRegistry } from './integrations/agent-chat-integration';
@@ -67,6 +68,7 @@ export class AgentConfigService {
 		private readonly agentSkillRefs: AgentSkillRefsService,
 		private readonly chatIntegrationRegistry: ChatIntegrationRegistry,
 		private readonly definitionService: AgentDefinitionService,
+		private readonly skillVersionTelemetry: AgentSkillVersionTelemetryService,
 	) {}
 
 	/**
@@ -273,6 +275,7 @@ export class AgentConfigService {
 		markAgentDraftDirty(entity);
 		const saved = await this.saveConfig(
 			entity,
+			previousSkillRefs,
 			next.skillRefs,
 			credentialProvider,
 			user,
@@ -326,6 +329,7 @@ export class AgentConfigService {
 
 	private async saveConfig(
 		entity: ProjectAgent,
+		previousSkillRefs: AgentSkillRefs,
 		skillRefs: AgentSkillRefs,
 		credentialProvider: AgentsCredentialProvider,
 		user: User,
@@ -346,13 +350,18 @@ export class AgentConfigService {
 			user,
 		);
 
-		const saved = await this.transactionRunner.run({}, async (ctx) => {
+		const { saved, savedSkillRefs } = await this.transactionRunner.run({}, async (ctx) => {
 			await saveAgentDraftFenced(this.agentRepository, entity, ctx);
 			await this.agentSkillRefs.replaceDraftRefs(entity, skillRefs, ctx);
 			await this.removeUnreferencedTasks(entity, existingTaskIds, ctx);
 			await this.definitionService.captureVersion(entity, user, ctx, options.modifiedBy);
-			return entity;
+			return {
+				saved: entity,
+				savedSkillRefs: await this.agentSkillRefs.refsForDraft(entity, ctx),
+			};
 		});
+		const draftSkillPinState =
+			await this.skillVersionTelemetry.collectDraftSkillPinState(savedSkillRefs);
 		await this.saveCompletion.configurationSaved(
 			{
 				agent: saved,
@@ -362,10 +371,20 @@ export class AgentConfigService {
 				by: options.modifiedBy,
 				changedParts,
 				changedSettings,
+				draftSkillPinState,
 			},
 			options.pushRef,
 			emitSetupCompleted,
 		);
+		await this.skillVersionTelemetry.recordVersionChanges({
+			agentId,
+			projectId,
+			userId: user.id,
+			surface: options.modifiedBy,
+			origin: 'explicit',
+			previousSkillRefs,
+			nextSkillRefs: savedSkillRefs,
+		});
 		this.logger.debug('Updated agent JSON config', { agentId, projectId });
 		return saved;
 	}

@@ -170,4 +170,65 @@ describe('knowledge reuse telemetry', () => {
 		);
 		expect(telemetry.track).not.toHaveBeenCalled();
 	});
+
+	it('includes zero and resolved draft skill pin counts on create and modify events', () => {
+		const telemetry = mock<TelemetryProxy>();
+		const service = new AgentModificationTelemetryService(
+			telemetry,
+			instanceSettings,
+			mock<EventService>(),
+		);
+
+		service.recordCreation(
+			event({ config: { name: 'Agent', model: 'openai/gpt-4.1', instructions: 'Help' } }),
+		);
+		service.record(
+			event({
+				changedParts: ['skills'],
+				config: {
+					name: 'Agent',
+					model: 'openai/gpt-4.1',
+					instructions: 'Help',
+					skills: [
+						{ type: 'skill', id: 'skill-1' },
+						{ type: 'skill', id: 'skill-2', versionId: '11111111-1111-4111-8111-111111111111' },
+					],
+				},
+				draftSkillPinState: {
+					draft_skill_count: 2,
+					draft_pinned_skill_count: 1,
+					draft_outdated_pinned_skill_count: 1,
+				},
+			}),
+		);
+
+		expect(telemetry.track).toHaveBeenNthCalledWith(
+			1,
+			TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT,
+			expect.objectContaining({
+				draft_skill_count: 0,
+				draft_pinned_skill_count: 0,
+				draft_outdated_pinned_skill_count: 0,
+			}),
+		);
+		expect(telemetry.track).toHaveBeenNthCalledWith(
+			2,
+			TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT,
+			expect.objectContaining({
+				draft_skill_count: 2,
+				draft_pinned_skill_count: 1,
+				draft_outdated_pinned_skill_count: 1,
+			}),
+		);
+		expect(
+			TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT.getValidationError(
+				telemetry.track.mock.calls[0][1],
+			),
+		).toBeNull();
+		expect(
+			TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT.getValidationError(
+				telemetry.track.mock.calls[1][1],
+			),
+		).toBeNull();
+	});
 });
