@@ -1,15 +1,10 @@
 import type { WorkflowJSON } from '@n8n/workflow-sdk';
 
-<<<<<<< HEAD
-import { computeChangedNodeNames, downgradeUnchangedNodeBlockers } from '../workflow-node-diff';
-=======
 import {
 	computeChangedNodeNames,
 	downgradeUnchangedNodeBlockers,
 	restoreAutoAttachedCredentials,
-	findChangedNodeSettings,
 } from '../workflow-node-diff';
->>>>>>> 52a11b54 (fix(ai-builder): Stop deprecated catalog models from blocking workflow builds (#45699))
 import type { ValidationWarning } from '../workflow-validation-warnings';
 
 type NodeJSON = WorkflowJSON['nodes'][number];

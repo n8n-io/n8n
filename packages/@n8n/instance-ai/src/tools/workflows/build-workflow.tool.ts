@@ -79,17 +79,11 @@ import {
 	hasLostAllSavedNodeIds,
 	isTriggerNodeType,
 } from './workflow-json-utils';
-<<<<<<< HEAD
-import { computeChangedNodeNames, downgradeUnchangedNodeBlockers } from './workflow-node-diff';
-=======
 import {
 	computeChangedNodeNames,
 	downgradeUnchangedNodeBlockers,
 	restoreAutoAttachedCredentials,
-	findChangedNodeSettings,
-	nodeSettingsChangedWarning,
 } from './workflow-node-diff';
->>>>>>> 52a11b54 (fix(ai-builder): Stop deprecated catalog models from blocking workflow builds (#45699))
 import { compileWorkflowSource } from './workflow-source-compiler';
 import { appendWorkflowSourceDiagnostics } from './workflow-source-diagnostics';
 import {
