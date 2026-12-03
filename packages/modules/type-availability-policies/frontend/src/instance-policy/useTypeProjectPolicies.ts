@@ -17,7 +17,8 @@ export function useTypeProjectPolicies(fetchLists: () => Promise<TypeProjectPoli
 		try {
 			lists.value = await fetchLists();
 		} catch {
-			// Callers show no value instead.
+			// Callers show no value instead of the lists of an earlier load, which can be out of date.
+			lists.value = null;
 		}
 	});
 

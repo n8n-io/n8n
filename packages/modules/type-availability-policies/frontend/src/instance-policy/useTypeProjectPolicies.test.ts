@@ -99,6 +99,21 @@ describe('useTypeProjectPolicies', () => {
 		expect(restrictedByOf(ANTHROPIC, 'allow')).toEqual([]);
 	});
 
+	it('drops the lists of an earlier load when a later load fails', async () => {
+		const fetchLists = vi
+			.fn()
+			.mockResolvedValueOnce(LISTS)
+			.mockRejectedValueOnce(new Error('offline'));
+		const { load, restrictedByOf, projectOf, projectCount } = useTypeProjectPolicies(fetchLists);
+
+		await load();
+		await load();
+
+		expect(restrictedByOf(ANTHROPIC, 'allow')).toBeNull();
+		expect(projectOf('finance')).toBeUndefined();
+		expect(projectCount.value).toBe(0);
+	});
+
 	it('sends one request for loads that overlap', async () => {
 		const response = createDeferredPromise<TypeProjectPoliciesResponse>();
 		const fetchLists = vi.fn().mockReturnValue(response.promise);

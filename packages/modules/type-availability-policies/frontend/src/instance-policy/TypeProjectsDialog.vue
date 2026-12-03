@@ -197,21 +197,24 @@ const emptyText = computed(() => {
 			interpolate: { query },
 		});
 	}
+	// A segment is empty only when the other one holds every project, unless there is no project.
+	if (rows.value.length === 0 || segment.value === 'all') {
+		return i18n.baseText(
+			'typeAvailabilityPolicies.instancePolicy.projects.dialog.empty.noProjects',
+		);
+	}
 	if (segment.value === 'restricted') {
 		return i18n.baseText(
 			'typeAvailabilityPolicies.instancePolicy.projects.dialog.empty.restricted',
 			{ interpolate: { name } },
 		);
 	}
-	if (segment.value === 'allowed') {
-		return i18n.baseText(
-			instanceAccess.value === 'delegate'
-				? 'typeAvailabilityPolicies.instancePolicy.projects.dialog.empty.allowed.delegate'
-				: 'typeAvailabilityPolicies.instancePolicy.projects.dialog.empty.allowed',
-			{ interpolate: { name } },
-		);
-	}
-	return i18n.baseText('typeAvailabilityPolicies.instancePolicy.projects.dialog.empty.noProjects');
+	return i18n.baseText(
+		instanceAccess.value === 'delegate'
+			? 'typeAvailabilityPolicies.instancePolicy.projects.dialog.empty.allowed.delegate'
+			: 'typeAvailabilityPolicies.instancePolicy.projects.dialog.empty.allowed',
+		{ interpolate: { name } },
+	);
 });
 
 const personalNote = computed(() =>

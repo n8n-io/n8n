@@ -165,6 +165,22 @@ describe('TypeProjectsDialog', () => {
 		]);
 	});
 
+	it('shows a project that denies a type open to project opt-in as restricted, not restricted by default', async () => {
+		const response = projectAccess('delegate', {
+			'Finance Automation': 'deny',
+			Marketing: 'allow',
+			Sales: 'deny',
+		});
+		// Finance Automation has its own rule that denies the type.
+		response.projects[0].source = 'project';
+		mocks.fetchTypeProjectAccess.mockResolvedValue(response);
+		const { findByTestId, getByTestId } = await setup();
+
+		await findByTestId('type-projects-summary');
+		expect(rowNames(getByTestId)).toEqual(['Finance Automation', 'Sales', 'Marketing']);
+		expect(rowAccess(getByTestId)).toEqual(['Restricted', 'Restricted by default', 'Allowed']);
+	});
+
 	it('says that the instance restricts the type in every project', async () => {
 		mocks.fetchTypeProjectAccess.mockResolvedValue(
 			projectAccess('deny', { 'Finance Automation': 'deny', Marketing: 'deny', Sales: 'deny' }),
@@ -204,6 +220,20 @@ describe('TypeProjectsDialog', () => {
 			"Anthropic isn't restricted in any project.",
 		);
 	});
+
+	it.each(['Restricted (0)', 'Allowed (0)'])(
+		'says that there is no team project in the %s segment',
+		async (segmentName) => {
+			mocks.fetchTypeProjectAccess.mockResolvedValue(projectAccess('allow', {}));
+			const { findByRole, getByTestId } = await setup([]);
+
+			await userEvent.click(await findByRole('radio', { name: segmentName }));
+
+			expect(getByTestId('type-projects-empty')).toHaveTextContent(
+				'There are no team projects yet.',
+			);
+		},
+	);
 
 	it('offers a search only from 8 projects, and finds a project by its name', async () => {
 		const names = Array.from({ length: 8 }, (_, index) => `Team ${index + 1}`);
