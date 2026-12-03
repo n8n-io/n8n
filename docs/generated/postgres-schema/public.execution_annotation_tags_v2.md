@@ -4,7 +4,7 @@
 
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
-| executionId | varchar(36) |  | false |  | [public.execution_annotations_v2](public.execution_annotations_v2.md) |  |
+| executionId | uuid |  | false |  | [public.execution_annotations_v2](public.execution_annotations_v2.md) |  |
 | tagId | varchar(24) |  | false |  | [public.annotation_tag_entity](public.annotation_tag_entity.md) |  |
 
 ## Constraints
@@ -33,12 +33,12 @@ erDiagram
 "public.execution_annotation_tags_v2" }o--|| "public.annotation_tag_entity" : "FOREIGN KEY (#quot;tagId#quot;) REFERENCES annotation_tag_entity(id) ON DELETE CASCADE"
 
 "public.execution_annotation_tags_v2" {
-  varchar_36_ executionId FK
+  uuid executionId FK
   varchar_24_ tagId FK
 }
 "public.execution_annotations_v2" {
   timestamp_3__with_time_zone createdAt
-  varchar_36_ executionId
+  uuid executionId
   text note
   timestamp_3__with_time_zone updatedAt
   varchar_6_ vote

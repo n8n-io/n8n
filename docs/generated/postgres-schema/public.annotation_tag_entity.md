@@ -45,7 +45,7 @@ erDiagram
   varchar_24_ tagId FK
 }
 "public.execution_annotation_tags_v2" {
-  varchar_36_ executionId FK
+  uuid executionId FK
   varchar_24_ tagId FK
 }
 ```

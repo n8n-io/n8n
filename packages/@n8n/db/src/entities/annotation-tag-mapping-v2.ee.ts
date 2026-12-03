@@ -9,7 +9,7 @@ import type { ExecutionAnnotationV2 } from './execution-annotation-v2.ee';
 @Entity({ name: 'execution_annotation_tags_v2' })
 @Index('IDX_execution_annotation_tags_v2_tagId_executionId', ['tagId', 'executionId'])
 export class AnnotationTagMappingV2 {
-	@PrimaryColumn({ type: 'varchar', length: 36 })
+	@PrimaryColumn('uuid')
 	executionId: string;
 
 	@ManyToOne('ExecutionAnnotationV2', 'tagMappings', { onDelete: 'CASCADE' })

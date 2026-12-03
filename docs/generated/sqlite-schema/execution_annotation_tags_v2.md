@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "execution_annotation_tags_v2" ("executionId" varchar(36) NOT NULL, "tagId" varchar(24) NOT NULL, CONSTRAINT "FK_5eeaa3139c57c017d3cdde95714" FOREIGN KEY ("executionId") REFERENCES "execution_annotations_v2" ("executionId") ON DELETE CASCADE, CONSTRAINT "FK_f26eca0f91559f49890f30564c9" FOREIGN KEY ("tagId") REFERENCES "annotation_tag_entity" ("id") ON DELETE CASCADE, PRIMARY KEY ("executionId", "tagId"))
+CREATE TABLE "execution_annotation_tags_v2" ("executionId" varchar NOT NULL, "tagId" varchar(24) NOT NULL, CONSTRAINT "FK_5eeaa3139c57c017d3cdde95714" FOREIGN KEY ("executionId") REFERENCES "execution_annotations_v2" ("executionId") ON DELETE CASCADE, CONSTRAINT "FK_f26eca0f91559f49890f30564c9" FOREIGN KEY ("tagId") REFERENCES "annotation_tag_entity" ("id") ON DELETE CASCADE, PRIMARY KEY ("executionId", "tagId"))
 ```
 
 </details>
@@ -15,7 +15,7 @@ CREATE TABLE "execution_annotation_tags_v2" ("executionId" varchar(36) NOT NULL,
 
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
-| executionId | varchar(36) |  | false |  | [execution_annotations_v2](execution_annotations_v2.md) |  |
+| executionId | varchar |  | false |  | [execution_annotations_v2](execution_annotations_v2.md) |  |
 | tagId | varchar(24) |  | false |  | [annotation_tag_entity](annotation_tag_entity.md) |  |
 
 ## Constraints
@@ -44,12 +44,12 @@ erDiagram
 "execution_annotation_tags_v2" |o--|| "annotation_tag_entity" : "FOREIGN KEY (tagId) REFERENCES annotation_tag_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 
 "execution_annotation_tags_v2" {
-  varchar_36_ executionId PK
+  varchar executionId PK
   varchar_24_ tagId PK
 }
 "execution_annotations_v2" {
   datetime_3_ createdAt
-  varchar_36_ executionId PK
+  varchar executionId PK
   TEXT note
   datetime_3_ updatedAt
   varchar_6_ vote

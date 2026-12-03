@@ -5,7 +5,7 @@
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
-| executionId | varchar(36) |  | false | [public.execution_annotation_tags_v2](public.execution_annotation_tags_v2.md) |  |  |
+| executionId | uuid |  | false | [public.execution_annotation_tags_v2](public.execution_annotation_tags_v2.md) |  |  |
 | note | text |  | true |  |  |  |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | vote | varchar(6) |  | true |  |  |  |
@@ -15,6 +15,7 @@
 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
+| CHK_execution_annotations_v2_vote | CHECK | CHECK (((vote)::text = ANY ((ARRAY['up'::character varying, 'down'::character varying])::text[]))) |
 | FK_64a6226b657e2b8d091c75ec2eb | FOREIGN KEY | FOREIGN KEY ("workflowId") REFERENCES workflow_entity(id) ON DELETE CASCADE |
 | PK_2dc445c1d25b7bf0b268787ad4f | PRIMARY KEY | PRIMARY KEY ("executionId") |
 | execution_annotations_v2_createdAt_not_null | n | NOT NULL "createdAt" |
@@ -39,14 +40,14 @@ erDiagram
 
 "public.execution_annotations_v2" {
   timestamp_3__with_time_zone createdAt
-  varchar_36_ executionId
+  uuid executionId
   text note
   timestamp_3__with_time_zone updatedAt
   varchar_6_ vote
   varchar_36_ workflowId FK
 }
 "public.execution_annotation_tags_v2" {
-  varchar_36_ executionId FK
+  uuid executionId FK
   varchar_24_ tagId FK
 }
 "public.workflow_entity" {

@@ -228,7 +228,7 @@ erDiagram
 }
 "public.execution_annotations_v2" {
   timestamp_3__with_time_zone createdAt
-  varchar_36_ executionId
+  uuid executionId
   text note
   timestamp_3__with_time_zone updatedAt
   varchar_6_ vote

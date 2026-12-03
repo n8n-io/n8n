@@ -16,7 +16,7 @@ import type { AnnotationTagMappingV2 } from './annotation-tag-mapping-v2.ee';
 @Entity({ name: 'execution_annotations_v2' })
 @Index('IDX_execution_annotations_v2_workflowId_executionId', ['workflowId', 'executionId'])
 export class ExecutionAnnotationV2 extends WithTimestamps {
-	@PrimaryColumn({ type: 'varchar', length: 36 })
+	@PrimaryColumn('uuid')
 	executionId: string;
 
 	@Column({ type: 'varchar', length: 36 })

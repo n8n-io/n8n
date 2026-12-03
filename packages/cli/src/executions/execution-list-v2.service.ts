@@ -192,18 +192,61 @@ export class ExecutionListV2Service {
 			return { items: [], total: 0, hasMore: false };
 		}
 
-		// The page reports a total, so `count` can add both stores together.
-		const page = await ctx.v2Reader.findMany(
-			this.toV2Query(ctx.query, ctx.cursor?.v2, ctx.v2ExecutionIds),
-			ctx.v2Scopes,
-			{
-				includeTotal: true,
-			},
-		);
+		// Standard path: no annotation filter, or all matching CP annotation IDs fit in one DP call.
+		if (!ctx.v2AnnotationFilterTruncated || !ctx.v2ExecutionIds) {
+			return await ctx.v2Reader.findMany(
+				this.toV2Query(ctx.query, ctx.cursor?.v2, ctx.v2ExecutionIds),
+				ctx.v2Scopes,
+				{
+					includeTotal: true,
+				},
+			);
+		}
+
+		// Overflow path (> 10,000 matching CP annotations): scan CP ID chunks in UUIDv7 DESC order
+		// until we collect `limit` DP rows matching secondary filters (e.g. status/dates) or exhaust CP.
+		const collected: ExecutionSummary[] = [];
+		let batchIds: readonly string[] = ctx.v2ExecutionIds;
+		let hasMoreBatches = true;
+		let total = 0;
+		let lastPageHasMore = false;
+
+		while (batchIds.length > 0 && collected.length < ctx.query.range.limit) {
+			const remaining = ctx.query.range.limit - collected.length;
+			const page = await ctx.v2Reader.findMany(
+				{
+					...this.toV2Query(ctx.query, ctx.cursor?.v2, batchIds),
+					limit: remaining,
+				},
+				ctx.v2Scopes,
+				{ includeTotal: true },
+			);
+
+			collected.push(...page.items);
+			total += page.total;
+			lastPageHasMore = page.hasMore;
+
+			if (collected.length >= ctx.query.range.limit || !hasMoreBatches) {
+				break;
+			}
+
+			const lastScannedId = batchIds.at(-1);
+			const nextBatch = await this.executionAnnotationV2Repository.findExecutionIdsByFilter({
+				workflowIds: ctx.v2Scopes,
+				annotationTags: ctx.query.annotationTags,
+				vote: ctx.query.vote,
+				beforeExecutionId: lastScannedId,
+				limit: MAX_V2_ANNOTATION_FILTER_IDS + 1,
+			});
+
+			hasMoreBatches = nextBatch.length > MAX_V2_ANNOTATION_FILTER_IDS;
+			batchIds = hasMoreBatches ? nextBatch.slice(0, MAX_V2_ANNOTATION_FILTER_IDS) : nextBatch;
+		}
 
 		return {
-			...page,
-			hasMore: page.hasMore || ctx.v2AnnotationFilterTruncated,
+			items: collected,
+			total,
+			hasMore: lastPageHasMore || hasMoreBatches,
 		};
 	}
 

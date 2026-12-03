@@ -236,9 +236,19 @@ export function createCancelExecutionHandler(
 const SetExecutionRetentionBody = z.object({ retained: z.boolean() }).strict();
 
 export function createSetExecutionRetentionHandler(
-	executionQuery: ExecutionQueryService,
+	executionRetention:
+		| { setExecutionRetention(id: string, retained: boolean): Promise<void> }
+		| undefined,
 ): RequestHandler {
 	return async (req, res) => {
+		if (!executionRetention) {
+			fail(res, 501, {
+				error: 'unimplemented',
+				reason: 'Execution retention updates are not configured',
+			});
+			return;
+		}
+
 		const id = parseExecutionId(req, res);
 		if (id === null) return;
 
@@ -249,7 +259,7 @@ export function createSetExecutionRetentionHandler(
 		}
 
 		try {
-			await executionQuery.setExecutionRetention(id, parsed.data.retained);
+			await executionRetention.setExecutionRetention(id, parsed.data.retained);
 		} catch (error) {
 			if (error instanceof ExecutionNotFoundError) {
 				fail(res, 404, { error: 'not_found' });

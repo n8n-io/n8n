@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "execution_annotations_v2" ("executionId" varchar(36) PRIMARY KEY NOT NULL, "workflowId" varchar(36) NOT NULL, "vote" varchar(6), "note" text, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "FK_64a6226b657e2b8d091c75ec2eb" FOREIGN KEY ("workflowId") REFERENCES "workflow_entity" ("id") ON DELETE CASCADE)
+CREATE TABLE "execution_annotations_v2" ("executionId" varchar PRIMARY KEY NOT NULL, "workflowId" varchar(36) NOT NULL, "vote" varchar(6), "note" text, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_execution_annotations_v2_vote" CHECK ("vote" IN ('up', 'down')), CONSTRAINT "FK_64a6226b657e2b8d091c75ec2eb" FOREIGN KEY ("workflowId") REFERENCES "workflow_entity" ("id") ON DELETE CASCADE)
 ```
 
 </details>
@@ -16,7 +16,7 @@ CREATE TABLE "execution_annotations_v2" ("executionId" varchar(36) PRIMARY KEY N
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | createdAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
-| executionId | varchar(36) |  | false | [execution_annotation_tags_v2](execution_annotation_tags_v2.md) |  |  |
+| executionId | varchar |  | false | [execution_annotation_tags_v2](execution_annotation_tags_v2.md) |  |  |
 | note | TEXT |  | true |  |  |  |
 | updatedAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
 | vote | varchar(6) |  | true |  |  |  |
@@ -26,6 +26,7 @@ CREATE TABLE "execution_annotations_v2" ("executionId" varchar(36) PRIMARY KEY N
 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
+| - | CHECK | CHECK ("vote" IN ('up', 'down')) |
 | - (Foreign key ID: 0) | FOREIGN KEY | FOREIGN KEY (workflowId) REFERENCES workflow_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
 | executionId | PRIMARY KEY | PRIMARY KEY (executionId) |
 | sqlite_autoindex_execution_annotations_v2_1 | PRIMARY KEY | PRIMARY KEY (executionId) |
@@ -47,14 +48,14 @@ erDiagram
 
 "execution_annotations_v2" {
   datetime_3_ createdAt
-  varchar_36_ executionId PK
+  varchar executionId PK
   TEXT note
   datetime_3_ updatedAt
   varchar_6_ vote
   varchar_36_ workflowId FK
 }
 "execution_annotation_tags_v2" {
-  varchar_36_ executionId PK
+  varchar executionId PK
   varchar_24_ tagId PK
 }
 "workflow_entity" {

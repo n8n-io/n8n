@@ -297,9 +297,15 @@ export interface ExecutionStore {
 	): Promise<Pick<PrunableExecution, 'id' | 'finishedAt'> | undefined>;
 
 	/**
-	 * Deletes the given executions that have ended, with their step rows and
-	 * seeded rows. It skips an execution that has not ended. Returns the number
-	 * of executions it deleted.
+	 * Deletes the given executions that have ended and are not retained, with their
+	 * step rows and seeded rows. It skips an execution that has not ended or is
+	 * marked `retained`. Returns the number of executions it deleted.
 	 */
 	deleteEndedExecutions(ids: string[]): Promise<number>;
+
+	/**
+	 * Marks or unmarks an execution as protected from automatic pruning without
+	 * advancing `updated_at`. Throws `ExecutionNotFoundError` if absent.
+	 */
+	setExecutionRetention(id: string, retained: boolean): Promise<void>;
 }

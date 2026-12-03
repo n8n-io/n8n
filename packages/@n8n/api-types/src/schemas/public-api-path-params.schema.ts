@@ -18,13 +18,22 @@ const stringIdParamSchema = (description: string) => z.string().openapi({ param:
 
 const NANOID_REGEX = /^[A-Za-z0-9]{16}$/;
 
+const MAX_V1_EXECUTION_ID = 2 ** 31 - 1;
 const UUID_V7_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-export const executionIdParamSchema = z
+export const executionIdParamSchema = numericIdParamSchema('The ID of the execution');
+
+/** Accepts either a bounded v1 integer execution ID or a v2 UUIDv7 execution ID. */
+export const executionTagsExecutionIdParamSchema = z
 	.string()
-	.refine((value) => /^(?!0+$)\d+$/.test(value) || UUID_V7_REGEX.test(value), {
-		message: 'must be a positive integer or a UUIDv7 execution ID',
-	})
+	.refine(
+		(value) =>
+			(/^(?!0+$)\d+$/.test(value) && Number(value) <= MAX_V1_EXECUTION_ID) ||
+			UUID_V7_REGEX.test(value),
+		{
+			message: 'must be a valid positive 32-bit integer or a UUIDv7 execution ID',
+		},
+	)
 	.openapi({ type: 'string', param: { description: 'The ID of the execution' } });
 
 export const workflowIdParamSchema = stringIdParamSchema('The ID of the workflow');

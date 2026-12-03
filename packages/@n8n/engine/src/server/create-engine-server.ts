@@ -19,11 +19,17 @@ import { createWorkflowExecutionsRouter } from './routes/workflow-executions';
  */
 const MAX_BODY_SIZE = '16mb';
 
+/** Write-side seam for pinning/unpinning execution retention. */
+export interface ExecutionRetentionWriter {
+	setExecutionRetention(id: string, retained: boolean): Promise<void>;
+}
+
 /** Services the engine API is built on, handed in at construction. */
 export interface EngineServerDeps {
 	startExecution: StartExecutionService;
 	cancelExecution: CancelExecutionService;
 	executionQuery: ExecutionQueryService;
+	executionRetention?: ExecutionRetentionWriter;
 	/**
 	 * Absent when the host gives no resume secret. Every resume route then
 	 * answers 501. Optional until a later decision says where the secret comes

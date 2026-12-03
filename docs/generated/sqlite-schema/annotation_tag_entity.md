@@ -53,7 +53,7 @@ erDiagram
   varchar_24_ tagId PK
 }
 "execution_annotation_tags_v2" {
-  varchar_36_ executionId PK
+  varchar executionId PK
   varchar_24_ tagId PK
 }
 ```

@@ -431,7 +431,9 @@ export class TypeOrmExecutionStore implements ExecutionStore {
 				)`,
 			)
 			// The error execution has not started yet, and its start reads this row.
-			.andWhere('execution.error_workflow_due_at IS NULL');
+			.andWhere('execution.error_workflow_due_at IS NULL')
+			// Retained executions (e.g. annotated) are exempt from automatic pruning.
+			.andWhere('execution.retained = false');
 		if (after) {
 			qb.andWhere('(execution.finished_at, execution.id) > (:afterFinishedAt, :afterId)', {
 				afterFinishedAt: after.finishedAt,
@@ -452,8 +454,9 @@ export class TypeOrmExecutionStore implements ExecutionStore {
 			.createQueryBuilder('execution')
 			.select('execution.id', 'id')
 			.addSelect('execution.finished_at', 'finishedAt')
-			// Only an ended execution has a finish time.
+			// Only an ended, non-retained execution counts toward the retention limit.
 			.where('execution.finished_at IS NOT NULL')
+			.andWhere('execution.retained = false')
 			.orderBy('execution.finished_at', 'DESC')
 			.addOrderBy('execution.id', 'DESC')
 			.offset(maxCount)
@@ -466,7 +469,13 @@ export class TypeOrmExecutionStore implements ExecutionStore {
 		const result = await this.repo.delete({
 			id: In(ids),
 			status: In([...ENDED_EXECUTION_STATUSES]),
+			retained: false,
 		});
 		return result.affected ?? 0;
+	}
+
+	async setExecutionRetention(id: string, retained: boolean): Promise<void> {
+		const result = await this.repo.update({ id }, { retained, ...KEEP_UPDATED_AT });
+		if (!result.affected) throw new ExecutionNotFoundError(id);
 	}
 }

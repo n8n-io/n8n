@@ -227,7 +227,7 @@ erDiagram
 }
 "execution_annotations_v2" {
   datetime_3_ createdAt
-  varchar_36_ executionId PK
+  varchar executionId PK
   TEXT note
   datetime_3_ updatedAt
   varchar_6_ vote

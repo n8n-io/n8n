@@ -156,11 +156,6 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 		return row;
 	}
 
-	async setExecutionRetention(id: string, retained: boolean): Promise<void> {
-		const result = await this.executions.update({ id }, { retained });
-		if (!result.affected) throw new ExecutionNotFoundError(id);
-	}
-
 	private selectExecution(id: string): SelectQueryBuilder<WorkflowExecution> {
 		return this.selectExecutionColumns(this.executions.createQueryBuilder('execution')).where(
 			'execution.id = :id',

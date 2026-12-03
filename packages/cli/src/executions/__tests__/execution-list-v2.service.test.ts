@@ -162,10 +162,14 @@ describe('ExecutionListV2Service', () => {
 	});
 
 	describe('annotation filters', () => {
-		it('short-circuits DP search when no v2 annotations match', async () => {
+		it('short-circuits DP search when no v2 annotations match while still returning v1 rows', async () => {
 			annotationsV2.findExecutionIdsByFilter.mockResolvedValue([]);
+			executions.findManyByRangeQuery.mockResolvedValue([v1Row('10')]);
+			executions.fetchCount.mockResolvedValue(1);
 
-			await service.findPageWithCount(query({ annotationTags: ['tag-1'], vote: 'up' }));
+			const result = await service.findPageWithCount(
+				query({ annotationTags: ['tag-1'], vote: 'up' }),
+			);
 
 			expect(annotationsV2.findExecutionIdsByFilter).toHaveBeenCalledWith(
 				expect.objectContaining({
@@ -175,6 +179,8 @@ describe('ExecutionListV2Service', () => {
 				}),
 			);
 			expect(dataPlane.searchExecutions).not.toHaveBeenCalled();
+			expect(result.results.map((r) => r.id)).toEqual(['10']);
+			expect(result.count).toBe(1);
 		});
 
 		it('passes matching v2 executionIds to DP search and hydrates annotations', async () => {
@@ -203,6 +209,30 @@ describe('ExecutionListV2Service', () => {
 				vote: 'up',
 				tags: [{ id: 'tag-1', name: 'reviewed' }],
 			});
+		});
+
+		it('caps DP executionIds at 10,000, scans subsequent CP batches when a batch yields 0 DP matches, and marks estimated', async () => {
+			const firstBatch = Array.from(
+				{ length: 10_001 },
+				(_, i) => `01992380-0000-7000-8000-${String(20_000 - i).padStart(12, '0')}`,
+			);
+			annotationsV2.findExecutionIdsByFilter
+				.mockResolvedValueOnce(firstBatch)
+				.mockResolvedValueOnce([uuid2]);
+			dataPlane.searchExecutions
+				.mockResolvedValueOnce({ items: [], nextCursor: null, total: 0 })
+				.mockResolvedValueOnce({ items: [v2Item(uuid2)], nextCursor: null, total: 1 });
+
+			const result = await service.findPageWithCount(query({ vote: 'up', range: { limit: 1 } }));
+
+			expect(dataPlane.searchExecutions).toHaveBeenCalledTimes(2);
+			expect(searchRequests()[0].executionIds).toHaveLength(10_000);
+			expect(annotationsV2.findExecutionIdsByFilter).toHaveBeenNthCalledWith(
+				2,
+				expect.objectContaining({ beforeExecutionId: firstBatch[9_999] }),
+			);
+			expect(result.results.map((r) => r.id)).toEqual([uuid2]);
+			expect(result.estimated).toBe(true);
 		});
 	});
 

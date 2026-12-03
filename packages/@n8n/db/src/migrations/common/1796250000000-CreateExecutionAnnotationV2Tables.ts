@@ -7,9 +7,9 @@ export class CreateExecutionAnnotationV2Tables1796250000000 implements Reversibl
 	async up({ schemaBuilder: { createTable, column } }: MigrationContext) {
 		await createTable(annotationsV2TableName)
 			.withColumns(
-				column('executionId').varchar(36).primary.notNull,
+				column('executionId').uuid.primary.notNull,
 				column('workflowId').varchar(36).notNull,
-				column('vote').varchar(6),
+				column('vote').varchar(6).withEnumCheck(['up', 'down']),
 				column('note').text,
 			)
 			.withIndexOn(['workflowId', 'executionId'])
@@ -21,7 +21,7 @@ export class CreateExecutionAnnotationV2Tables1796250000000 implements Reversibl
 
 		await createTable(annotationTagMappingsV2TableName)
 			.withColumns(
-				column('executionId').varchar(36).notNull.primary,
+				column('executionId').uuid.notNull.primary,
 				column('tagId').varchar(24).notNull.primary,
 			)
 			.withForeignKey('executionId', {

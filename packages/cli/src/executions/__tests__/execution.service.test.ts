@@ -2047,21 +2047,74 @@ describe('ExecutionService', () => {
 			);
 		});
 
-		it('should annotate a v2 execution, pin retention in DP, and return hydrated tags', async () => {
+		it('should annotate a v2 execution, pin retention in DP before saving, and return hydrated tags', async () => {
 			engineV2ExecutionReader.findOne.mockResolvedValue(
 				mock<IExecutionBase>({ id: V2_EXECUTION_ID, workflowId: 'wf-1' }),
 			);
-			executionAnnotationV2Repository.upsertWithTags.mockResolvedValue(undefined);
+			executionAnnotationV2Repository.upsertWithTags.mockResolvedValue({ isEmpty: false });
 			engineDataPlane.setExecutionRetention.mockResolvedValue(true);
 
 			await executionService.annotate(V2_EXECUTION_ID, { vote: 'up', tags: ['tag-1'] }, ['wf-1']);
 
+			expect(engineDataPlane.setExecutionRetention).toHaveBeenCalledWith(V2_EXECUTION_ID, true);
 			expect(executionAnnotationV2Repository.upsertWithTags).toHaveBeenCalledWith(
 				V2_EXECUTION_ID,
 				'wf-1',
 				{ vote: 'up', tags: ['tag-1'] },
 			);
-			expect(engineDataPlane.setExecutionRetention).toHaveBeenCalledWith(V2_EXECUTION_ID, true);
+		});
+
+		it('should reject annotating a v2 execution if DP retention returns false', async () => {
+			engineV2ExecutionReader.findOne.mockResolvedValue(
+				mock<IExecutionBase>({ id: V2_EXECUTION_ID, workflowId: 'wf-1' }),
+			);
+			engineDataPlane.setExecutionRetention.mockResolvedValue(false);
+
+			await expect(
+				executionService.annotate(V2_EXECUTION_ID, { vote: 'up' }, ['wf-1']),
+			).rejects.toThrow(NotFoundError);
+			expect(executionAnnotationV2Repository.upsertWithTags).not.toHaveBeenCalled();
+		});
+
+		it('should un-retain a v2 execution when clearing all annotation fields', async () => {
+			engineV2ExecutionReader.findOne.mockResolvedValue(
+				mock<IExecutionBase>({ id: V2_EXECUTION_ID, workflowId: 'wf-1' }),
+			);
+			engineDataPlane.setExecutionRetention.mockResolvedValue(true);
+			executionAnnotationV2Repository.upsertWithTags.mockResolvedValue({ isEmpty: true });
+
+			await executionService.annotate(V2_EXECUTION_ID, { vote: null, tags: [] }, ['wf-1']);
+
+			expect(engineDataPlane.setExecutionRetention).toHaveBeenNthCalledWith(
+				1,
+				V2_EXECUTION_ID,
+				true,
+			);
+			expect(engineDataPlane.setExecutionRetention).toHaveBeenNthCalledWith(
+				2,
+				V2_EXECUTION_ID,
+				false,
+			);
+		});
+
+		it('should map v2 foreign-key violations on missing tags to NotFoundError', async () => {
+			engineV2ExecutionReader.findOne.mockResolvedValue(
+				mock<IExecutionBase>({ id: V2_EXECUTION_ID, workflowId: 'wf-1' }),
+			);
+			engineDataPlane.setExecutionRetention.mockResolvedValue(true);
+			executionAnnotationV2Repository.upsertWithTags.mockRejectedValue(
+				new QueryFailedError(
+					'INSERT',
+					[],
+					Object.assign(new Error('FOREIGN KEY constraint failed'), {
+						code: 'SQLITE_CONSTRAINT_FOREIGNKEY',
+					}),
+				),
+			);
+
+			await expect(
+				executionService.updateExecutionTags(V2_EXECUTION_ID, ['missing'], ['wf-1']),
+			).rejects.toThrow('Some tags not found');
 		});
 
 		it('should get and update tags for a v2 execution', async () => {
@@ -2069,7 +2122,7 @@ describe('ExecutionService', () => {
 			engineV2ExecutionReader.findOne.mockResolvedValue(
 				mock<IExecutionBase>({ id: V2_EXECUTION_ID, workflowId: 'wf-1' }),
 			);
-			executionAnnotationV2Repository.upsertWithTags.mockResolvedValue(undefined);
+			executionAnnotationV2Repository.upsertWithTags.mockResolvedValue({ isEmpty: false });
 			engineDataPlane.setExecutionRetention.mockResolvedValue(true);
 			executionAnnotationV2Repository.findWithTags.mockResolvedValue({
 				executionId: V2_EXECUTION_ID,

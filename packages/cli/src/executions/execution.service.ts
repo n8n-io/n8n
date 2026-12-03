@@ -541,11 +541,6 @@ export class ExecutionService {
 			deleteConditions: { deleteBefore, ids },
 		});
 
-		const v2IdsToDelete = (ids ?? []).filter((id) => isExecutionIdV2(id));
-		if (v2IdsToDelete.length > 0) {
-			await this.executionAnnotationV2Repository.deleteByExecutionIds(v2IdsToDelete);
-		}
-
 		this.eventService.emit('execution-deleted', {
 			user: toUserLike(user),
 			executionIds: ids ?? [],
@@ -901,15 +896,23 @@ export class ExecutionService {
 				throw new NotFoundError('Execution not found');
 			}
 
+			// Secure retention in DP before committing the CP annotation so a pruning
+			// race or DP failure cannot leave an unprotected annotation behind.
+			const retained = await this.engineDataPlane.setExecutionRetention(executionId, true);
+			if (!retained) {
+				throw new NotFoundError('Execution not found');
+			}
+
+			let isEmpty = false;
 			try {
-				await this.executionAnnotationV2Repository.upsertWithTags(
+				({ isEmpty } = await this.executionAnnotationV2Repository.upsertWithTags(
 					executionId,
 					execution.workflowId,
 					{
 						vote: updateData.vote,
 						tags: updateData.tags,
 					},
-				);
+				));
 			} catch (error) {
 				if (isForeignKeyConstraintError(error)) {
 					throw new NotFoundError('Some tags not found');
@@ -917,7 +920,9 @@ export class ExecutionService {
 				throw error;
 			}
 
-			await this.engineDataPlane.setExecutionRetention(executionId, true);
+			if (isEmpty) {
+				await this.engineDataPlane.setExecutionRetention(executionId, false);
+			}
 			return;
 		}
 
@@ -1139,12 +1144,19 @@ export class ExecutionService {
 				throw new NotFoundError('Not Found');
 			}
 
+			// Secure retention in DP before committing the CP annotation.
+			const retained = await this.engineDataPlane.setExecutionRetention(executionId, true);
+			if (!retained) {
+				throw new NotFoundError('Not Found');
+			}
+
+			let isEmpty = false;
 			try {
-				await this.executionAnnotationV2Repository.upsertWithTags(
+				({ isEmpty } = await this.executionAnnotationV2Repository.upsertWithTags(
 					executionId,
 					execution.workflowId,
 					{ tags: tagIds },
-				);
+				));
 			} catch (error) {
 				if (isForeignKeyConstraintError(error)) {
 					throw new NotFoundError('Some tags not found');
@@ -1152,7 +1164,9 @@ export class ExecutionService {
 				throw error;
 			}
 
-			await this.engineDataPlane.setExecutionRetention(executionId, true);
+			if (isEmpty) {
+				await this.engineDataPlane.setExecutionRetention(executionId, false);
+			}
 
 			const updatedAnnotation =
 				await this.executionAnnotationV2Repository.findWithTags(executionId);

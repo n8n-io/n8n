@@ -1321,7 +1321,7 @@ erDiagram
   varchar_24_ tagId FK
 }
 "public.execution_annotation_tags_v2" {
-  varchar_36_ executionId FK
+  uuid executionId FK
   varchar_24_ tagId FK
 }
 "public.execution_annotations" {
@@ -1334,7 +1334,7 @@ erDiagram
 }
 "public.execution_annotations_v2" {
   timestamp_3__with_time_zone createdAt
-  varchar_36_ executionId
+  uuid executionId
   text note
   timestamp_3__with_time_zone updatedAt
   varchar_6_ vote

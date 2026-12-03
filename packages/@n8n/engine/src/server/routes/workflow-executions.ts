@@ -89,7 +89,7 @@ export function createWorkflowExecutionsRouter(deps: EngineServerDeps): RouterTy
 
 	router.get('/:id', createGetExecutionHandler(deps.executionQuery));
 	router.post('/:id/cancel', createCancelExecutionHandler(deps.cancelExecution));
-	router.patch('/:id/retention', createSetExecutionRetentionHandler(deps.executionQuery));
+	router.patch('/:id/retention', createSetExecutionRetentionHandler(deps.executionRetention));
 
 	return router;
 }

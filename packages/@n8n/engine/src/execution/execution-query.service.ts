@@ -59,9 +59,4 @@ export class ExecutionQueryService {
 	): Promise<ExecutionWithStepsView | undefined> {
 		return await this.viewStore.loadLatestExecutionWithStepsView(filter);
 	}
-
-	/** @throws {ExecutionNotFoundError} if absent. */
-	async setExecutionRetention(id: string, retained: boolean): Promise<void> {
-		await this.viewStore.setExecutionRetention(id, retained);
-	}
 }

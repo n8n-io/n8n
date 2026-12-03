@@ -9,7 +9,8 @@ description: |-
 x-required-scope: execution:delete
 parameters:
   - schema:
-      type: string
+      type: integer
+      minimum: 1
     required: true
     description: The ID of the execution
     name: executionId

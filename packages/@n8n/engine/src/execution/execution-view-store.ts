@@ -154,7 +154,4 @@ export interface ExecutionViewStore {
 	loadLatestExecutionWithStepsView(
 		filter: ExecutionListFilter,
 	): Promise<ExecutionWithStepsView | undefined>;
-
-	/** Marks or unmarks an execution as protected from automatic pruning. Throws `ExecutionNotFoundError` if absent. */
-	setExecutionRetention(id: string, retained: boolean): Promise<void>;
 }

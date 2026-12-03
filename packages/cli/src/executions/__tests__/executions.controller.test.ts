@@ -55,12 +55,17 @@ describe('ExecutionsController', () => {
 
 		it('should annotate an engine v2 id and return the updated execution', async () => {
 			workflowSharingService.getSharedWorkflowIds.mockResolvedValue(['wf-1']);
+			const updatedExecution = {
+				id: V2_EXECUTION_ID,
+				annotation: { vote: 'up', tags: [] },
+			} as never;
+			executionService.findOne.mockResolvedValue(updatedExecution);
 			const req = mock<ExecutionRequest.Update>({
 				params: { id: V2_EXECUTION_ID },
 				body: { vote: 'up', tags: ['tag-1'] },
 			});
 
-			await executionsController.update(req);
+			const result = await executionsController.update(req);
 
 			expect(executionService.annotate).toHaveBeenCalledWith(
 				V2_EXECUTION_ID,
@@ -68,6 +73,7 @@ describe('ExecutionsController', () => {
 				['wf-1'],
 			);
 			expect(executionService.findOne).toHaveBeenCalledWith(req, ['wf-1']);
+			expect(result).toBe(updatedExecution);
 		});
 
 		it('should 404 for an engine v2 id when no workflows are accessible', async () => {
