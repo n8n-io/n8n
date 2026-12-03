@@ -7,7 +7,10 @@ description: >-
   Covers sourcing an Agent snapshot, scrubbing it into seed.agents, writing
   scenarios and expectations that grade the Agent, memory cases, and publishing
   to the "Agents — runtime" suite. Use when the question is "does the Agent
-  itself behave right", not "did the builder build the right Agent".
+  itself behave right", not "did the builder build the right Agent". Use it
+  for requests to run, test, or grade a standalone Agent, or an "agent eval"
+  sourced from an Agent snapshot. If a request does not say whether it
+  grades building or running the Agent, ask before you start.
 ---
 
 # Create an agent runtime eval
@@ -24,32 +27,22 @@ Use another skill when the question is different:
 | Does the builder build or change the right Agent? | [create-agent-builder-eval](../create-agent-builder-eval/SKILL.md) |
 | Does the assistant build a working workflow? | [create-instance-ai-eval](../create-instance-ai-eval/SKILL.md) |
 
+If the request does not say whether it grades building the Agent or running
+it (for example, "add an agent eval" or "write an eval for this Agent"), ask
+the user before you do anything else.
+Do not guess from the skill name.
+
 This skill adds the runtime parts. The general rules still apply: links, not
 bare ids; a red is a finding; reproduce first. See
 [create-instance-ai-eval](../create-instance-ai-eval/SKILL.md).
 
 ## What works today
 
-The n8n harness runs direct Agent cases end to end: `agentRun`, seed rows,
+Direct Agent cases run end to end, locally and in CI: `agentRun`, seed rows,
 expectations, each Agent on its own model, multi-turn chats and sessions, and
-memory. Some LangTracer support is still in progress. Check it before you
-start. Each step below says when it waits on one of these.
-
-| LangTracer support | What it adds |
-|---|---|
-| Scrub rewrites Agents | `scrub_test_case` rewrites `seed.agents` |
-| Stores direct-run fields | `agentRun` and seed `rows` on a case; the OpenRouter key on CI |
-| Stores multi-turn fields | `userTurns`, `sessions`, `expectations` on a case |
-
-Until each part lands:
-
-- **Until the scrub rewrites Agents:** rewrite the snapshot by hand. Follow
-  [building.md](building.md).
-- **Until LangTracer stores the direct-run and multi-turn fields:** LangTracer
-  cases cannot hold `agentRun`, `userTurns`, `sessions`, `expectations` or
-  seed `rows`. Build the rest in LangTracer. Add these fields by hand to the
-  scratch file for the local run, and copy them to the case once LangTracer
-  stores them.
+memory. LangTracer stores and exports `agentRun`, seed rows, `expectations`,
+`userTurns` and `sessions`. `scrub_test_case` rewrites `seed.agents`. The
+nightly n8n image runs direct cases.
 
 The pinned case contract is in
 [`harness/agent-run-schema.ts`](../../../packages/@n8n/instance-ai/evaluations/harness/agent-run-schema.ts).
@@ -61,8 +54,10 @@ The schema wins if this skill and the code disagree. Then fix this skill.
    [create-agent-builder-eval](../create-agent-builder-eval/SKILL.md#required-langtracer-preflight).
 2. Ask for the autonomy level, as in
    [create-instance-ai-eval](../create-instance-ai-eval/SKILL.md#set-the-autonomy-level-first).
-3. The target suite is **"Agents — runtime"**. State it in one line. Do not
-   file runtime cases in `agents` (suite 10). That suite grades the builder.
+3. The target suite is [Agents — runtime](https://lang-tracer.n8n-maintenance.workers.dev/suites/135). The Agents team owns
+   it. State it in one line, with the link. Do not file runtime cases in
+   [Instance AI capabilities — agents](https://lang-tracer.n8n-maintenance.workers.dev/suites/10).
+   That suite grades the builder.
 4. Start a timer. Record the time per case and each step you fixed by hand.
    See [Measure the skill](#measure-the-skill).
 
@@ -79,8 +74,7 @@ run. Never commit it, and never push it with `eval:langtracer-push`.
 4. **Add memory** where the Agent had it. See below.
 5. **Clear `containsUserData`** once the leak check passes. See below.
 6. **Save the seed rows** with `update_test_case` (`seed`) right after
-   that, once LangTracer stores seed rows. Until then, the rows stay in the
-   scratch file and only the local smoke run is possible. See
+   that. LangTracer refuses rows while the case is marked `containsUserData`. See
    [building.md](building.md#3-seed-tables-and-rows).
 7. **Calibrate and publish**: locally, then remotely. See
    [calibrating.md](calibrating.md). Record model and Agent config lessons
@@ -162,13 +156,15 @@ More expectations from the same case, to show the range:
 ## Memory cases
 
 Memory is Agent config (`memory.observationalMemory`,
-`memory.episodicMemory`). The seeded Agent decides which memory is on. The
-case only says whether to keep it.
+`memory.episodicMemory`). The seeded Agent decides which memory is on. A
+direct run uses the Agent as seeded, so you set nothing to keep its memory.
 
-- **`agentRun.keepMemory: true`** keeps the seeded memory config. Set it when
-  the snapshot had memory on. It works for every scenario shape: a
-  single-turn scenario runs as a one-turn thread with memory on. Omit it only
-  to test the Agent with memory stripped.
+- **Memory is on when the seeded config has it on.** It works for every
+  scenario shape: a single-turn scenario runs as a one-turn thread with
+  memory on.
+- **To test without memory**, use an override:
+  `"configOverrides": { "memory": { "enabled": false } }`. The results record
+  it as memory off.
 - **Variants** use `agentRun.configOverrides`, a deep merge onto the seeded
   config. It can't set credentials or models (see
   [building.md](building.md#5-agentrun)). A variant is a second case with the same seed and a different
@@ -198,7 +194,7 @@ case only says whether to keep it.
   Calibrate episodic cases remotely.
 - **Observational memory.** With the default config, the Observer starts at
   about 40k unobserved tokens, so a test conversation seldom reaches it.
-  Leave the default in a normal case. `keepMemory: true` is enough.
+  Leave the default in a normal case.
 - **Don't lower `observerThresholdTokens` in a normal case.** A fixed
   threshold is also the mid-run hard limit and the turn's request limit.
   When the request is over it, the runtime swaps the tool results of the
@@ -307,10 +303,10 @@ this skill, in the same branch.
 - The rewrite passed the leak check and keeps the structure.
 - Data Table rows are synthetic. No row came from a trace.
 - Every scenario has 1 or more expectations, and each one grades the Agent.
-- Memory cases set `keepMemory`. Episodic cases use 2 `sessions`.
+- Episodic cases use 2 `sessions`.
 - `containsUserData` was cleared after the leak check passed.
 - It ran locally, then remotely on a pinned image. Each red is fixed or kept
   as a finding.
-- It is in the "Agents — runtime" suite, and the report links to it.
+- It is in the [Agents — runtime](https://lang-tracer.n8n-maintenance.workers.dev/suites/135) suite, and the report links to it.
 - No scratch file is left in the worktree.
 - The time, manual fixes, and review result are recorded.

@@ -8,14 +8,16 @@ import { computed, ref } from 'vue';
 
 import TypeAccessSelect from './TypeAccessSelect.vue';
 import type { RelatedTypeItem } from './useRelatedTypeIndex';
-import { useTypeAccessEdits } from './useTypeAccessEdits';
+import type { TypeAccessScope } from '../../policy-access/typeAccessScope';
 import type { RestrictedTypeKind } from '../../type-availability-policies.constants';
 
 const {
+	scope,
 	kind,
 	items,
 	iconSize = 20,
 } = defineProps<{
+	scope: TypeAccessScope;
 	kind: RestrictedTypeKind;
 	heading: string;
 	items: RelatedTypeItem[];
@@ -30,7 +32,7 @@ const SECTION_LIMIT = 6;
 const i18n = useI18n();
 const NodeTypeIcon = computed(() => componentRegistry.get('node-type-icon'));
 const CredentialTypeIcon = computed(() => componentRegistry.get('credential-type-icon'));
-const { accessOf, isLocked, isChecking, canManage, usageOf, setAccess } = useTypeAccessEdits();
+const { accessOf, isLocked, isChecking, canManage, usageOf, setAccess } = scope;
 
 const expanded = ref(false);
 
