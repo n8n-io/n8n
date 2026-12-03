@@ -54,6 +54,7 @@ const origins = computed<Array<{ id: AgentSessionFilters['origin']; name: string
 	{ id: 'teams', name: i18n.baseText('agentSessions.origin.teams') },
 	{ id: 'webhook', name: i18n.baseText('agentSessions.origin.webhook') },
 	{ id: 'public_api', name: i18n.baseText('agentSessions.origin.publicApi') },
+	{ id: 'mcp_server', name: i18n.baseText('agentSessions.origin.mcpServer') },
 ]);
 
 const statusItems: SelectItem[] = statuses.map(({ id, name }) => ({ value: id, label: name }));
