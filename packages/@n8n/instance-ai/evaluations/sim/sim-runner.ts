@@ -338,6 +338,10 @@ export async function runScenarioInSim(input: {
 
 		// Only the seeded services: the LLM mock answers a request to any other host.
 		const simHosts = [...new Set(services.flatMap((service) => service.hosts))];
+		// A node of a service with no data can share a host with a seeded service.
+		const mockNodes = nodes
+			.filter((n) => coverage.get(n.name)?.kind === 'service' && !simulated(n.name))
+			.map((n) => n.name);
 
 		let trigger: TriggerInput;
 		let pollState: Record<string, unknown> | undefined;
@@ -396,6 +400,7 @@ export async function runScenarioInSim(input: {
 					nodeParameters,
 					credentials: runCredentials,
 					simHosts,
+					...(mockNodes.length > 0 ? { mockNodes } : {}),
 					simTenant: seeded.tenant,
 					...(pollState ? { pollState } : {}),
 					...(guardFaults.length > 0
