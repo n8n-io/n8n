@@ -33,6 +33,16 @@ describe('buildToolDraftPrompt', () => {
 		expect(prompt).toContain('"description"');
 	});
 
+	it('gives the model only the agent name and description for an agent tool', () => {
+		const prompt = buildToolDraftPrompt({ agentName: 'Copywriter', agentDescription: null });
+
+		expect(prompt).toContain('sends a message to an n8n agent');
+		expect(prompt).toContain('Agent name: Copywriter');
+		expect(prompt).toContain('Agent description: none');
+		expect(prompt).toContain('Do not name n8n or the agent.');
+		expect(prompt).not.toMatch(/Inputs:|Nodes:|inputDescriptions/);
+	});
+
 	it('says when the workflow has no description and no inputs', () => {
 		const prompt = buildToolDraftPrompt({
 			...SOURCE,

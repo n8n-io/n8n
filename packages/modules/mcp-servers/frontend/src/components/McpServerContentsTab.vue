@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type {
+	McpServerAgentToolCandidate,
 	McpServerDetailResponse,
 	McpServerResponse,
 	McpServerSkillCandidate,
@@ -13,16 +14,20 @@ import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useToast } from '@n8n/composables/useToast';
 import { N8nButton, N8nText } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
+import { AGENT_BUILDER_VIEW } from '@n8n/frontend-constants/agents';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { computed, h, onMounted, ref, useCssModule, watch } from 'vue';
+import { generateNanoId } from '@n8n/utils/generate-nano-id';
+import { computed, h, onBeforeUnmount, onMounted, ref, useCssModule, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import {
 	draftTool,
 	getMcpServer,
 	getToolDetail,
+	listAgentToolCandidates,
 	listSkillCandidates,
 	listToolCandidates,
 	removeTool,
@@ -30,11 +35,13 @@ import {
 	updateTool,
 } from '../mcp-servers.api';
 import { getMcpServerPermissions } from '../mcp-servers.permissions';
+import { brokenReasonText } from '../utils/tool-broken-reason';
 import {
 	orderCapabilityRows,
 	VISIBLE_CAPABILITY_ROWS,
 	type CapabilityRowKind,
 } from './capabilities';
+import McpAgentAddModal from './McpAgentAddModal.vue';
 import McpServerChipRow from './McpServerChipRow.vue';
 import McpServerDescriptionPanel from './McpServerDescriptionPanel.vue';
 import McpServerPanel from './McpServerPanel.vue';
@@ -43,6 +50,8 @@ import McpServerToolChip from './McpServerToolChip.vue';
 import McpServerToolDialog from './McpServerToolDialog.vue';
 import McpSkillAddModal from './McpSkillAddModal.vue';
 import McpWorkflowAddModal from './McpWorkflowAddModal.vue';
+
+const PENDING_AGENT_ID_STATE = 'instanceAiPendingAgentId';
 
 const props = defineProps<{
 	projectId: string;
@@ -65,6 +74,7 @@ const toast = useToast();
 const route = useRoute();
 const router = useRouter();
 const rootStore = useRootStore();
+const settingsStore = useSettingsStore();
 /** The first load and each reload: only the newest response sets the server. */
 const latestFetch = useLatestFetch();
 /** Tool modal detail fetches: only the newest response populates the open modal. */
@@ -88,7 +98,12 @@ const savingDescription = ref(false);
 const pickerOpen = ref(false);
 const candidates = ref<McpServerToolCandidate[]>([]);
 const candidatesLoading = ref(false);
+const agentPickerOpen = ref(false);
+const agentCandidates = ref<McpServerAgentToolCandidate[]>([]);
+const agentCandidatesLoading = ref(false);
+const latestAgentCandidatesFetch = useLatestFetch();
 const selectedToolId = ref<string | null>(null);
+const pickerToReturnTo = ref<McpServerToolResponse['kind'] | null>(null);
 /** Tracks the last `?expand=` value already opened so closing the modal does not reopen it. */
 const handledExpand = ref('');
 /** The tools that the latest reload added. Their chips show a short highlight. */
@@ -127,11 +142,19 @@ const handledSkill = ref('');
 const permissions = computed(() => getMcpServerPermissions(props.projectId));
 const canUpdate = computed(() => permissions.value.canUpdate);
 const canCreateWorkflow = computed(() => permissions.value.canCreateWorkflow);
+const canCreateAgent = computed(() => permissions.value.canCreateAgent);
+const canAddAgents = computed(
+	() => permissions.value.canAddAgents && settingsStore.isAgentsEnabled,
+);
 const canBuildWithAssistant = computed(() => canUpdate.value && !!props.assistantAvailable);
 const canGenerate = computed(() => canUpdate.value && !!server.value?.toolDraftsAvailable);
 const workflowTools = computed(
 	() => server.value?.tools.filter((tool) => tool.kind === 'workflow') ?? [],
 );
+const agentTools = computed(
+	() => server.value?.tools.filter((tool) => tool.kind === 'agent') ?? [],
+);
+const visibleTools = computed(() => [...workflowTools.value, ...agentTools.value]);
 const skillTools = computed(
 	() => server.value?.tools.filter((tool) => tool.kind === 'skill') ?? [],
 );
@@ -144,10 +167,11 @@ const existingToolNames = computed(
 const orderedCapabilityRows = computed<CapabilityRowKind[]>(() =>
 	orderCapabilityRows(VISIBLE_CAPABILITY_ROWS, {
 		workflows: workflowTools.value.length,
+		agents: agentTools.value.length,
 	}),
 );
 const selectedTool = computed(
-	() => workflowTools.value.find(({ id }) => id === selectedToolId.value) ?? null,
+	() => visibleTools.value.find(({ id }) => id === selectedToolId.value) ?? null,
 );
 /**
  * `?tool=<name>` or `?expand=<name>` opens that tool in its modal, for a deep link. The first
@@ -203,6 +227,7 @@ function resetModalDraftState() {
 watch(selectedToolId, (toolId) => {
 	resetModalDraftState();
 	if (!toolId) {
+		pickerToReturnTo.value = null;
 		latestDetailFetch.next();
 		selectedToolDetailLoading.value = false;
 		selectedToolDetailError.value = false;
@@ -212,7 +237,7 @@ watch(selectedToolId, (toolId) => {
 });
 
 watch(
-	[workflowTools, expandName],
+	[visibleTools, expandName],
 	([tools, target]) => {
 		if (!target) {
 			handledExpand.value = '';
@@ -342,11 +367,33 @@ function workflowHref(workflowId: string, nodeId?: string) {
 	}).href;
 }
 
+function agentHref(agentId: string) {
+	if (!router.hasRoute(AGENT_BUILDER_VIEW)) return null;
+	return router.resolve({
+		name: AGENT_BUILDER_VIEW,
+		params: { projectId: props.projectId, agentId },
+	}).href;
+}
+
+function createAgent() {
+	const agentId = generateNanoId();
+	agentPickerOpen.value = false;
+	void router.push({
+		name: AGENT_BUILDER_VIEW,
+		params: { projectId: props.projectId, agentId },
+		state: { [PENDING_AGENT_ID_STATE]: agentId },
+	});
+}
+
+function sourceHref(tool: McpServerToolResponse | null) {
+	if (!tool?.targetId) return null;
+	return tool.kind === 'agent' ? agentHref(tool.targetId) : workflowHref(tool.targetId);
+}
+
 function toolWarningReasons(tool: McpServerToolResponse): string[] {
 	const reasons: string[] = [];
-	if (tool.brokenReason) {
-		reasons.push(i18n.baseText(`mcpServers.tools.broken.callout.${tool.brokenReason}`));
-	}
+	const broken = brokenReasonText(tool);
+	if (broken) reasons.push(broken);
 	if (tool.description.trim() === '') {
 		reasons.push(i18n.baseText('mcpServers.tools.row.missingDescription'));
 	}
@@ -477,6 +524,54 @@ async function openPicker() {
 	}
 }
 
+async function loadAgentCandidates(onError: (error: unknown) => void) {
+	const isLatest = latestAgentCandidatesFetch.next();
+	try {
+		const candidates = await listAgentToolCandidates(
+			rootStore.restApiContext,
+			props.projectId,
+			props.serverId,
+		);
+		if (isLatest()) agentCandidates.value = candidates;
+	} catch (error) {
+		if (isLatest()) onError(error);
+	} finally {
+		if (isLatest()) agentCandidatesLoading.value = false;
+	}
+}
+
+async function openAgentPicker() {
+	agentPickerOpen.value = true;
+	agentCandidatesLoading.value = true;
+	await loadAgentCandidates((error) => {
+		agentPickerOpen.value = false;
+		toast.showError(error, i18n.baseText('mcpServers.picker.agentsLoadError'));
+	});
+}
+
+function onVisibilityChange() {
+	if (document.visibilityState === 'visible' && agentPickerOpen.value) {
+		void loadAgentCandidates(() => {});
+	}
+}
+
+function openAddedTool(kind: McpServerToolResponse['kind'], targetId: string) {
+	const existing = visibleTools.value.find(
+		(tool) => tool.kind === kind && tool.targetId === targetId,
+	);
+	if (!existing) return;
+	pickerOpen.value = false;
+	agentPickerOpen.value = false;
+	pickerToReturnTo.value = kind;
+	selectedToolId.value = existing.id;
+}
+
+function backToPicker() {
+	const kind = pickerToReturnTo.value;
+	selectedToolId.value = null;
+	void (kind === 'agent' ? openAgentPicker() : openPicker());
+}
+
 function onToolAdded(added: McpServerToolResponse) {
 	if (server.value) server.value.tools = [...server.value.tools, added];
 }
@@ -605,7 +700,12 @@ async function onRemove(tool: McpServerToolResponse) {
 	}
 }
 
-onMounted(load);
+onMounted(() => {
+	void load();
+	document.addEventListener('visibilitychange', onVisibilityChange);
+});
+
+onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibilityChange));
 </script>
 
 <template>
@@ -676,6 +776,36 @@ onMounted(load);
 								{{ i18n.baseText('mcpServers.tools.empty.workflows') }}
 							</N8nText>
 						</template>
+						<template v-else-if="row === 'agents'">
+							<McpServerChipRow
+								v-if="agentTools.length > 0 || canAddAgents"
+								:label="i18n.baseText('mcpServers.tools.section.agents')"
+								:item-count="agentTools.length"
+								:add-label="i18n.baseText('mcpServers.tools.addAgent')"
+								add-button-test-id="mcp-server-add-agent"
+								add-button-attr="mcp-server-add-agent"
+								:hide-add="!canAddAgents"
+								data-test-id="mcp-server-row-agents"
+								@add="openAgentPicker"
+							>
+								<McpServerToolChip
+									v-for="tool in agentTools"
+									:key="tool.id"
+									:tool="tool"
+									:highlighted="highlightedIds.has(tool.id)"
+									:warning-reasons="toolWarningReasons(tool)"
+									@click="selectedToolId = tool.id"
+								/>
+							</McpServerChipRow>
+							<N8nText
+								v-else
+								size="small"
+								color="text-light"
+								data-test-id="mcp-server-empty-agents"
+							>
+								{{ i18n.baseText('mcpServers.tools.empty.agents') }}
+							</N8nText>
+						</template>
 					</template>
 				</div>
 			</McpServerPanel>
@@ -739,7 +869,7 @@ onMounted(load);
 				:detail-loading="selectedToolDetailLoading"
 				:detail-error="selectedToolDetailError"
 				:can-update="canUpdate"
-				:can-generate="canGenerate"
+				:can-generate="canGenerate && (selectedTool?.kind !== 'agent' || canAddAgents)"
 				:saving="selectedTool ? savingToolId === selectedTool.id : false"
 				:removing="selectedTool ? removingToolId === selectedTool.id : false"
 				:generating="[...generatingFields]"
@@ -747,8 +877,10 @@ onMounted(load);
 				:drafted-description="draftedDescription"
 				:generating-inputs="[...generatingInputs]"
 				:drafted-input-descriptions="draftedInputDescriptions"
-				:workflow-href="selectedTool?.targetId ? workflowHref(selectedTool.targetId) : null"
+				:source-href="sourceHref(selectedTool)"
+				:show-back="pickerToReturnTo !== null"
 				@close="selectedToolId = null"
+				@back="backToPicker"
 				@save="selectedTool && onSave(selectedTool, $event)"
 				@remove="selectedTool && onRemove(selectedTool)"
 				@generate="selectedTool && onGenerate(selectedTool, $event)"
@@ -768,6 +900,22 @@ onMounted(load);
 				:workflow-href="workflowHref"
 				@added="onToolAdded"
 				@workflow-created="onWorkflowCreated"
+				@edit="openAddedTool('workflow', $event)"
+			/>
+
+			<McpAgentAddModal
+				v-model:open="agentPickerOpen"
+				:project-id="projectId"
+				:server-id="serverId"
+				:candidates="agentCandidates"
+				:loading="agentCandidatesLoading"
+				:can-create-agent="canCreateAgent && router.hasRoute(AGENT_BUILDER_VIEW)"
+				:can-generate="canGenerate"
+				:existing-tool-names="existingToolNames"
+				:agent-href="agentHref"
+				@added="onToolAdded"
+				@edit="openAddedTool('agent', $event)"
+				@create-agent="createAgent"
 			/>
 		</template>
 	</div>

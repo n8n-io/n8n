@@ -13,6 +13,7 @@ import { McpServerToolNameTakenError } from '../errors/mcp-server-tool-name-take
 import { McpServerToolNotFoundError } from '../errors/mcp-server-tool-not-found.error';
 import type { SkillPort } from '../ports/skill.port';
 import type { WorkflowToolListItem } from '../ports/workflow-tool.port';
+import type { AgentToolPort } from '../ports/agent-tool.port';
 import { mockMcpServerPorts } from './test-utils/ports';
 
 const PROJECT_ID = 'project-1';
@@ -43,6 +44,7 @@ function setup(workflows: WorkflowToolListItem[], unusable: string[] = [], added
 		textDrafts,
 		mock<EventService>(),
 		mock<Logger>(),
+		mock<AgentToolPort>(),
 		mock<SkillPort>(),
 	);
 	return { service, ports };
@@ -185,6 +187,7 @@ describe('McpServerToolsService.listTools', () => {
 			textDrafts,
 			mock<EventService>(),
 			mock<Logger>(),
+			mock<AgentToolPort>(),
 			mock<SkillPort>(),
 		);
 
@@ -235,6 +238,7 @@ describe('McpServerToolsService.listTools', () => {
 				textDrafts,
 				mock<EventService>(),
 				mock<Logger>(),
+				mock<AgentToolPort>(),
 				mock<SkillPort>(),
 			);
 			return { service, workflows };
@@ -306,6 +310,7 @@ describe('McpServerToolsService.updateTool', () => {
 			textDrafts,
 			mock<EventService>(),
 			mock<Logger>(),
+			mock<AgentToolPort>(),
 			mock<SkillPort>(),
 		);
 		return { service, tools, workflows };
@@ -430,6 +435,7 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 			textDrafts,
 			events,
 			mock<Logger>(),
+			mock<AgentToolPort>(),
 			mock<SkillPort>(),
 		);
 		const draft = async () =>
@@ -780,6 +786,7 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 			textDrafts,
 			mock<EventService>(),
 			mock<Logger>(),
+			mock<AgentToolPort>(),
 			mock<SkillPort>(),
 		);
 
@@ -847,6 +854,7 @@ describe('McpServerToolsService.getToolDetail', () => {
 			textDrafts,
 			mock<EventService>(),
 			mock<Logger>(),
+			mock<AgentToolPort>(),
 			mock<SkillPort>(),
 		);
 
@@ -930,6 +938,7 @@ describe('McpServerToolsService.getToolDetail', () => {
 			textDrafts,
 			mock<EventService>(),
 			mock<Logger>(),
+			mock<AgentToolPort>(),
 			mock<SkillPort>(),
 		);
 
@@ -968,6 +977,7 @@ describe('McpServerToolsService.getToolDetail', () => {
 			textDrafts,
 			mock<EventService>(),
 			mock<Logger>(),
+			mock<AgentToolPort>(),
 			mock<SkillPort>(),
 		);
 
@@ -1018,6 +1028,7 @@ describe('McpServerToolsService.addWorkflowTools with unpublished workflows and 
 			textDrafts,
 			mock<EventService>(),
 			mock<Logger>(),
+			mock<AgentToolPort>(),
 			mock<SkillPort>(),
 		);
 		return { service, tools, workflows };
@@ -1174,6 +1185,7 @@ describe('McpServerToolsService.draftWorkflowTool', () => {
 			textDrafts,
 			events,
 			mock<Logger>(),
+			mock<AgentToolPort>(),
 			mock<SkillPort>(),
 		);
 
@@ -1235,6 +1247,7 @@ describe('McpServerToolsService.draftWorkflowTool', () => {
 			textDrafts,
 			mock<EventService>(),
 			mock<Logger>(),
+			mock<AgentToolPort>(),
 			mock<SkillPort>(),
 		);
 
@@ -1324,6 +1337,7 @@ describe('McpServerToolsService.updateTool fixed inputs', () => {
 			textDrafts,
 			mock<EventService>(),
 			mock<Logger>(),
+			mock<AgentToolPort>(),
 			mock<SkillPort>(),
 		);
 		return { service, tools };

@@ -1,10 +1,12 @@
 import type {
+	McpServerAgentToolCandidate,
 	McpServerDetailResponse,
 	McpServerSkillCandidate,
 	McpServerToolCandidate,
 	McpServerToolDetailResponse,
 	McpServerToolResponse,
 } from '@n8n/api-types';
+import { AGENT_BUILDER_VIEW, PROJECT_AGENTS } from '@n8n/frontend-constants/agents';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	capabilities,
@@ -33,13 +35,24 @@ const api = vi.hoisted(() => ({
 	removeTool: vi.fn(),
 	draftTool: vi.fn(),
 	draftWorkflowTool: vi.fn(),
+	listAgentToolCandidates: vi.fn(),
+	addAgentTool: vi.fn(),
+	draftAgentTool: vi.fn(),
 }));
 vi.mock('../mcp-servers.api', () => api);
 
-const permissions = vi.hoisted(() => ({ canUpdate: true, canCreateWorkflow: true }));
+const permissions = vi.hoisted(() => ({
+	canUpdate: true,
+	canCreateWorkflow: true,
+	canCreateAgent: true,
+	canAddAgents: true,
+}));
 vi.mock('../mcp-servers.permissions', () => ({
 	getMcpServerPermissions: () => ({ canList: true, canRead: true, ...permissions }),
 }));
+
+const settings = vi.hoisted(() => ({ isAgentsEnabled: true }));
+vi.mock('@n8n/stores/settings.store', () => ({ useSettingsStore: () => settings }));
 
 const toast = vi.hoisted(() => ({ showError: vi.fn(), showMessage: vi.fn() }));
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => toast }));
@@ -154,6 +167,9 @@ const ToolsConnectionModalStub = defineComponent({
 						@click="!item.disabled && $emit('open-detail', item)"
 					>
 						<span>{{ item.title }}</span>
+						<span v-if="item.kind === 'agent' && item.description" data-test-id="tools-connection-row-description">
+							{{ item.description }}
+						</span>
 						<span v-if="item.kind === 'workflow' && item.warning" data-test-id="tools-connection-row-warning">
 							{{ item.warning }}
 						</span>
@@ -299,6 +315,16 @@ async function createTestRouter(initialPath = '/') {
 				name: VIEWS.SETTINGS_CONTEXT_SKILLS,
 				component: { render: () => null },
 			},
+			{
+				path: '/projects/:projectId/agents',
+				name: PROJECT_AGENTS,
+				component: { render: () => null },
+			},
+			{
+				path: '/projects/:projectId/agents/:agentId',
+				name: AGENT_BUILDER_VIEW,
+				component: { render: () => null },
+			},
 		],
 	});
 	await router.push(initialPath);
@@ -312,16 +338,20 @@ const renderComponent = createComponentRenderer(McpServerContentsTab, {
 
 async function render(options?: { props?: Record<string, unknown>; path?: string }) {
 	const router = await createTestRouter(options?.path ?? '/');
-	return renderComponent({
+	const result = renderComponent({
 		props: { projectId: PROJECT_ID, serverId: SERVER_ID, ...options?.props },
 		global: { plugins: [router] },
 	});
+	return Object.assign(result, { router });
 }
 
 beforeEach(() => {
 	vi.clearAllMocks();
 	permissions.canUpdate = true;
 	permissions.canCreateWorkflow = true;
+	permissions.canCreateAgent = true;
+	permissions.canAddAgents = true;
+	settings.isAgentsEnabled = true;
 	componentRegistry.register('agent-modal-multi-step', AgentModalMultiStepStub);
 	componentRegistry.register('tools-connection-modal', ToolsConnectionModalStub);
 	capabilityRegistry.provide(capabilities.createSampleSubworkflow, createSampleSubworkflow);
@@ -341,7 +371,7 @@ afterEach(() => {
 
 describe('McpServerContentsTab', () => {
 	describe('panels layout', () => {
-		it('renders Description, Capabilities, and Skills panels and hides P1 rows', async () => {
+		it('renders Description, Capabilities, and Skills panels with the Workflows and Agents rows, and hides Tools', async () => {
 			api.getMcpServer.mockResolvedValue(server([tool()], true, 'Use for campaign metrics.'));
 			const { findByTestId, queryByText } = await render();
 
@@ -355,10 +385,9 @@ describe('McpServerContentsTab', () => {
 			expect(capabilitiesPanel).toHaveTextContent('Capabilities');
 			expect(capabilitiesPanel).toHaveTextContent('Each item is a tool that AI clients can call.');
 			expect(capabilitiesPanel).toHaveTextContent('Workflows');
+			expect(await findByTestId('mcp-server-row-agents')).toHaveTextContent('Add agent');
 
 			expect(queryByText('Tools')).not.toBeInTheDocument();
-			expect(queryByText('Agents')).not.toBeInTheDocument();
-
 			const skillsPanel = await findByTestId('mcp-server-skills-panel');
 			expect(skillsPanel).toHaveTextContent('Skills');
 			expect(skillsPanel).toHaveTextContent('AI clients read skills as resources.');
@@ -2667,6 +2696,293 @@ describe('McpServerContentsTab', () => {
 
 			expect(screen.queryByTestId('mcp-tool-dialog')).not.toBeInTheDocument();
 			expect(api.getToolDetail).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	describe('agents', () => {
+		const agentTool = tool({
+			id: '0190a8d6-4a2e-7000-8000-0000000000b1',
+			kind: 'agent',
+			targetId: 'agent-1',
+			toolName: 'write_post',
+			description: 'Writes a post.',
+		});
+		const agentCandidates: McpServerAgentToolCandidate[] = [
+			{
+				agentId: 'agent-2',
+				name: 'Copywriter',
+				description: 'Writes posts.',
+				personalisation: null,
+				reason: null,
+			},
+			{
+				agentId: 'agent-3',
+				name: 'Draft agent',
+				description: null,
+				personalisation: null,
+				reason: 'not_published',
+			},
+			{
+				agentId: 'agent-4',
+				name: 'Approver',
+				description: null,
+				personalisation: null,
+				reason: 'needs_approval',
+			},
+			{
+				agentId: 'agent-1',
+				name: 'Writer',
+				description: null,
+				personalisation: null,
+				reason: 'already_added',
+			},
+		];
+
+		async function openAgentPicker(serverTools: McpServerToolResponse[] = []) {
+			api.getMcpServer.mockResolvedValue(server(serverTools));
+			api.listAgentToolCandidates.mockResolvedValue(agentCandidates);
+			const result = await render();
+			await userEvent.click(await result.findByTestId('mcp-server-add-agent'));
+			await result.findByTestId('tools-connection-modal');
+			return result;
+		}
+
+		it('shows the agent tools in the Agents row, and hides "Add agent" without the agent permissions', async () => {
+			permissions.canAddAgents = false;
+			api.getMcpServer.mockResolvedValue(server([tool(), agentTool]));
+			const { findByTestId, queryByTestId } = await render();
+
+			const row = await findByTestId('mcp-server-row-agents');
+			expect(row).toHaveTextContent('Agents');
+			expect(within(row).getByTestId('mcp-tool-chip')).toHaveTextContent('write_post');
+			expect(queryByTestId('mcp-server-add-agent')).not.toBeInTheDocument();
+		});
+
+		it('hides "Add agent" when agents are turned off on the instance', async () => {
+			settings.isAgentsEnabled = false;
+			api.getMcpServer.mockResolvedValue(server([]));
+			const { findByTestId, queryByTestId } = await render();
+
+			expect(await findByTestId('mcp-server-empty-agents')).toHaveTextContent('No agents yet.');
+			expect(queryByTestId('mcp-server-add-agent')).not.toBeInTheDocument();
+		});
+
+		it('lists the agents with Set up, the hints of agents that are not ready, and an added agent', async () => {
+			const { findAllByTestId } = await openAgentPicker();
+
+			const rows = await findAllByTestId('tools-connection-row');
+			const rowFor = (name: string) => rows.find((row) => row.textContent?.includes(name))!;
+
+			expect(
+				within(rowFor('Copywriter')).getByTestId('tools-connection-row-connect'),
+			).toHaveTextContent('Set up');
+			const draftRow = rowFor('Draft agent');
+			expect(within(draftRow).getByTestId('tools-connection-row-description')).toHaveTextContent(
+				'Not published',
+			);
+			expect(within(draftRow).getByTestId('tools-connection-row-connect')).toBeInTheDocument();
+			const approverRow = rowFor('Approver');
+			expect(within(approverRow).getByTestId('tools-connection-row-description')).toHaveTextContent(
+				'Uses a tool that requires approval',
+			);
+			expect(within(approverRow).getByTestId('tools-connection-row-connect')).toHaveTextContent(
+				'Set up',
+			);
+			expect(
+				within(rowFor('Writer')).getByTestId('tools-connection-row-connected'),
+			).toHaveTextContent('Already added');
+		});
+
+		it('sets up an unpublished agent with the warning, drafts the text, and adds the tool', async () => {
+			api.draftAgentTool.mockResolvedValue({
+				status: 'drafted',
+				toolName: 'draft_post',
+				description: 'Drafts a post.',
+			});
+			api.addAgentTool.mockResolvedValue(
+				tool({
+					id: '0190a8d6-4a2e-7000-8000-0000000000b2',
+					kind: 'agent',
+					targetId: 'agent-3',
+					toolName: 'draft_post',
+					brokenReason: 'not_published',
+				}),
+			);
+			const { findAllByTestId, findByTestId, getByTestId } = await openAgentPicker();
+
+			const rows = await findAllByTestId('tools-connection-row');
+			const draftRow = rows.find((row) => row.textContent?.includes('Draft agent'))!;
+			await userEvent.click(within(draftRow).getByTestId('tools-connection-row-connect'));
+
+			expect(await findByTestId('mcp-agent-add-warning-callout')).toHaveTextContent(
+				'The agent is not published.',
+			);
+			expect(api.draftAgentTool).toHaveBeenCalledWith(expect.anything(), PROJECT_ID, SERVER_ID, {
+				agentId: 'agent-3',
+			});
+			expect(track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_STARTED_ADDING_TOOL_TO_CUSTOM_MCP_SERVER,
+				{ server_id: SERVER_ID, tool_kind: 'agent', method: 'setup' },
+			);
+			expect(await findByTestId('mcp-agent-add-name-input')).toHaveValue('draft_post');
+
+			await userEvent.click(getByTestId('mcp-agent-add-confirm'));
+
+			expect(api.addAgentTool).toHaveBeenCalledWith(expect.anything(), PROJECT_ID, SERVER_ID, {
+				agentId: 'agent-3',
+				toolName: 'draft_post',
+				description: 'Drafts a post.',
+				draftSource: 'ai',
+			});
+			const row = await findByTestId('mcp-server-row-agents');
+			await waitFor(() =>
+				expect(within(row).getByTestId('mcp-tool-chip')).toHaveTextContent('draft_post'),
+			);
+		});
+
+		it('sets up an agent that needs an approval with the warning', async () => {
+			const { findAllByTestId, findByTestId } = await openAgentPicker();
+
+			const rows = await findAllByTestId('tools-connection-row');
+			const approverRow = rows.find((row) => row.textContent?.includes('Approver'))!;
+			await userEvent.click(within(approverRow).getByTestId('tools-connection-row-connect'));
+
+			expect(await findByTestId('mcp-agent-add-warning-callout')).toHaveTextContent(
+				'A tool of the agent requires approval',
+			);
+			expect(await findByTestId('mcp-agent-add-confirm')).toBeEnabled();
+		});
+
+		it('opens a new agent in the builder', async () => {
+			const { findByTestId, router } = await openAgentPicker();
+			const push = vi.spyOn(router, 'push');
+
+			await userEvent.click(await findByTestId('mcp-agent-picker-create'));
+
+			await waitFor(() =>
+				expect(screen.queryByTestId('tools-connection-modal')).not.toBeInTheDocument(),
+			);
+			const agentId = router.currentRoute.value.params.agentId;
+			expect(router.currentRoute.value.name).toBe(AGENT_BUILDER_VIEW);
+			expect(router.currentRoute.value.params.projectId).toBe(PROJECT_ID);
+			expect(agentId).toHaveLength(16);
+			expect(push).toHaveBeenCalledWith(
+				expect.objectContaining({ state: { instanceAiPendingAgentId: agentId } }),
+			);
+		});
+
+		it('lists a new agent when the tab is visible again', async () => {
+			const { findAllByTestId } = await openAgentPicker();
+
+			api.listAgentToolCandidates.mockResolvedValue([
+				...agentCandidates,
+				{
+					agentId: 'agent-5',
+					name: 'New agent',
+					description: null,
+					personalisation: null,
+					reason: 'not_published',
+				},
+			]);
+			await fireEvent(document, new Event('visibilitychange'));
+
+			await waitFor(async () =>
+				expect(
+					(await findAllByTestId('tools-connection-row')).some((row) =>
+						row.textContent?.includes('New agent'),
+					),
+				).toBe(true),
+			);
+		});
+
+		it('shows the agent link in the header and "When to use this agent", without tabs', async () => {
+			api.getMcpServer.mockResolvedValue(server([agentTool]));
+			const { findByTestId } = await render({ path: '/?tool=write_post' });
+			await findByTestId('mcp-server-row-agents');
+
+			expect(await screen.findByTestId('mcp-tool-dialog-open-agent')).toHaveAttribute(
+				'href',
+				'/projects/project-1/agents/agent-1',
+			);
+			expect(screen.getByTestId('mcp-tool-dialog-body')).toHaveTextContent(
+				'When to use this agent',
+			);
+			expect(screen.getByTestId('mcp-tool-dialog-body')).not.toHaveTextContent(
+				'AI clients read this to decide when to call the tool.',
+			);
+			expect(screen.queryByTestId('mcp-tool-dialog-tabs')).not.toBeInTheDocument();
+		});
+
+		it('opens the tool of an added workflow from the add list', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			const { findByTestId, findAllByTestId } = await render();
+			await userEvent.click(await findByTestId('mcp-server-add-workflow'));
+
+			const rows = await findAllByTestId('tools-connection-row');
+			const addedRow = rows.find((row) => row.textContent?.includes('Old one'))!;
+			await userEvent.click(within(addedRow).getByTestId('tools-connection-row-main'));
+
+			expect(await screen.findByTestId('mcp-tool-dialog-title-edit')).toBeInTheDocument();
+			expect(screen.queryByTestId('tools-connection-modal')).not.toBeInTheDocument();
+		});
+
+		it('opens the tool of an added agent from the add list', async () => {
+			const { findAllByTestId } = await openAgentPicker([agentTool]);
+
+			const rows = await findAllByTestId('tools-connection-row');
+			const addedRow = rows.find((row) => row.textContent?.includes('Writer'))!;
+			await userEvent.click(within(addedRow).getByTestId('tools-connection-row-main'));
+
+			expect(await screen.findByTestId('mcp-tool-dialog-open-agent')).toBeInTheDocument();
+			expect(screen.queryByTestId('tools-connection-modal')).not.toBeInTheDocument();
+
+			expect(screen.getByTestId('mcp-tool-dialog-cancel')).toHaveTextContent('Cancel');
+			await userEvent.click(screen.getByTestId('mcp-tool-dialog-back'));
+
+			expect(await screen.findByTestId('tools-connection-modal')).toBeInTheDocument();
+			await waitFor(() =>
+				expect(screen.queryByTestId('mcp-tool-dialog-open-agent')).not.toBeInTheDocument(),
+			);
+		});
+
+		it('shows no Back when the tool opens from its chip', async () => {
+			api.getMcpServer.mockResolvedValue(server([agentTool]));
+			const { findByTestId } = await render();
+
+			const row = await findByTestId('mcp-server-row-agents');
+			await userEvent.click(within(row).getByTestId('mcp-tool-chip'));
+
+			expect(await screen.findByTestId('mcp-tool-dialog-cancel')).toHaveTextContent('Cancel');
+			expect(screen.queryByTestId('mcp-tool-dialog-back')).not.toBeInTheDocument();
+		});
+
+		it('hides Generate on an agent tool without the agent permissions', async () => {
+			permissions.canAddAgents = false;
+			api.getMcpServer.mockResolvedValue(server([agentTool]));
+			const { findByTestId } = await render({ path: '/?tool=write_post' });
+			await findByTestId('mcp-server-row-agents');
+
+			expect(await screen.findByTestId('mcp-tool-dialog-description-input')).toBeInTheDocument();
+			expect(screen.queryByTestId('mcp-tool-dialog-generate-description')).not.toBeInTheDocument();
+			expect(screen.queryByTestId('mcp-tool-dialog-generate-name')).not.toBeInTheDocument();
+		});
+
+		it('shows the agent copy of a broken reason on the chip and in the modal', async () => {
+			const broken = { ...agentTool, brokenReason: 'not_published' as const };
+			api.getMcpServer.mockResolvedValue(server([broken]));
+			api.getToolDetail.mockResolvedValue({
+				...broken,
+				sourceName: 'Writer',
+				inputs: [],
+				outputs: null,
+			});
+			const { findByTestId } = await render();
+
+			await userEvent.click(await findByTestId('mcp-tool-chip'));
+
+			expect(await screen.findByTestId('mcp-tool-dialog-broken-callout')).toHaveTextContent(
+				'The agent is not published. Calls return an error until you publish it.',
+			);
 		});
 	});
 });

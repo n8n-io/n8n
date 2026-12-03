@@ -39,6 +39,21 @@ export type NewSkillItem = {
 	toolData: Record<string, unknown>;
 };
 
+export type NewAgentTool = {
+	agentId: string;
+	toolName: string;
+	description: string;
+	draftSource?: McpServerToolDraftSource;
+};
+
+type NewToolRow = {
+	targetId: string;
+	toolName: string;
+	description: string;
+	draftSource?: McpServerToolDraftSource;
+	toolData?: Record<string, unknown>;
+};
+
 export type McpServerToolFixtureRow = Partial<
 	Pick<
 		McpServerTool,
@@ -126,16 +141,10 @@ export class McpServerToolRepository {
 		tools: NewWorkflowTool[],
 		ctx: OperationContext = {},
 	): Promise<McpServerTool[]> {
-		return await this.append(
+		return await this.appendTools(
 			serverId,
-			tools.map((tool) => ({
-				kind: 'workflow',
-				targetId: tool.workflowId,
-				toolName: tool.toolName,
-				description: tool.description,
-				draftSource: tool.draftSource ?? 'defaults',
-				toolData: tool.toolData ?? null,
-			})),
+			'workflow',
+			tools.map(({ workflowId, ...tool }) => ({ targetId: workflowId, ...tool })),
 			ctx,
 		);
 	}
@@ -146,27 +155,37 @@ export class McpServerToolRepository {
 		skills: NewSkillItem[],
 		ctx: OperationContext = {},
 	): Promise<McpServerTool[]> {
-		return await this.append(
+		return await this.appendTools(
 			serverId,
-			skills.map((skill) => ({
-				kind: 'skill',
-				targetId: skill.skillId,
-				toolName: skill.key,
-				description: skill.description,
-				draftSource: 'defaults',
-				toolData: skill.toolData,
+			'skill',
+			skills.map(({ skillId, key, description, toolData }) => ({
+				targetId: skillId,
+				toolName: key,
+				description,
+				toolData,
 			})),
 			ctx,
 		);
 	}
 
-	private async append(
+	async addAgentTool(
 		serverId: string,
-		items: Array<
-			Pick<McpServerTool, 'kind' | 'targetId' | 'toolName' | 'description' | 'draftSource'> & {
-				toolData: Record<string, unknown> | null;
-			}
-		>,
+		{ agentId, ...tool }: NewAgentTool,
+		ctx: OperationContext = {},
+	): Promise<McpServerTool> {
+		const [saved] = await this.appendTools(
+			serverId,
+			'agent',
+			[{ targetId: agentId, ...tool }],
+			ctx,
+		);
+		return saved;
+	}
+
+	private async appendTools(
+		serverId: string,
+		kind: McpServerToolKind,
+		tools: NewToolRow[],
 		ctx: OperationContext,
 	): Promise<McpServerTool[]> {
 		return await this.table.runInTransaction(ctx, async (manager) => {
@@ -176,11 +195,16 @@ export class McpServerToolRepository {
 				select: { position: true },
 			});
 			const start = last ? last.position + 1 : 0;
-			const rows = items.map((item, index) =>
+			const rows = tools.map((tool, index) =>
 				manager.create(McpServerTool, {
 					id: uuidv7(),
 					serverId,
-					...item,
+					kind,
+					targetId: tool.targetId,
+					toolName: tool.toolName,
+					description: tool.description,
+					draftSource: tool.draftSource ?? 'defaults',
+					toolData: tool.toolData ?? null,
 					position: start + index,
 				}),
 			);

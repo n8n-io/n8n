@@ -1,5 +1,7 @@
 import type {
+	AddMcpServerAgentToolDto,
 	CreateMcpServerDto,
+	DraftMcpServerAgentToolDto,
 	McpServerBlockResponse,
 	McpServerConnectionsResponse,
 	McpServerDetailResponse,
@@ -9,6 +11,7 @@ import type {
 	McpServerSharePublic,
 	McpServerSkillCandidatesResponse,
 	McpServerSlugAvailability,
+	McpServerAgentToolCandidate,
 	McpServerToolCandidate,
 	McpServerToolDetailResponse,
 	McpServerToolDraftField,
@@ -134,6 +137,46 @@ export async function draftWorkflowTool(
 		context,
 		'POST',
 		`${serverPath(projectId, serverId)}/tool-draft`,
+		body,
+	);
+}
+
+export async function listAgentToolCandidates(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+): Promise<McpServerAgentToolCandidate[]> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`${serverPath(projectId, serverId)}/agent-candidates`,
+	);
+}
+
+export async function addAgentTool(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	body: AddMcpServerAgentToolDto,
+): Promise<McpServerToolResponse> {
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`${serverPath(projectId, serverId)}/agent-tools`,
+		body,
+	);
+}
+
+export async function draftAgentTool(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	body: DraftMcpServerAgentToolDto,
+): Promise<McpServerWorkflowToolDraftResponse> {
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`${serverPath(projectId, serverId)}/agent-tool-draft`,
 		body,
 	);
 }

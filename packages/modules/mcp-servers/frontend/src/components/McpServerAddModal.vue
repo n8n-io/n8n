@@ -95,7 +95,7 @@ watch(
 );
 
 function onActivate(item: SlotToolConnectionItem) {
-	if (item.disabled || item.status === 'connected' || item.status === 'connecting') return;
+	if (item.disabled || item.status === 'connecting') return;
 	emit('select', item);
 }
 </script>
