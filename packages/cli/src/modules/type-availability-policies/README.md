@@ -533,7 +533,7 @@ through a sealed repository method, and the lint rule that guards that has no al
   without a cache and checks every known type against the project's rules. A project with no
   `allow` rule skips both.
 - **Two cases of `blockedByInstance` are imprecise.** A package `allow` that the instance cuts in
-  part gets no warning. A package or `extends` `allow` that also covers a tool variant, which an
+  part gets no warning. A package `allow` that also covers a tool variant, which an
   instance `name ...Tool` rule allows, can still get the warning.
 - **A policy change reaches other processes after the pubsub command, or within 30
   seconds.** The command normally takes effect about 300 ms after the last write. If a process

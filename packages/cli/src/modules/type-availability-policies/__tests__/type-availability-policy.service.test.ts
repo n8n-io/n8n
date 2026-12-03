@@ -1920,6 +1920,7 @@ describe('TypeAvailabilityPolicyService', () => {
 				const read = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
 
 				expect(read.rules).toEqual([credentialOnly]);
+				expect(read.warnings).toEqual([{ kind: 'notLoaded', ruleId: 'r-bad' }]);
 				expect(transactionRunner.run).not.toHaveBeenCalled();
 				expect(policyRepository.updateRules).not.toHaveBeenCalled();
 			});
