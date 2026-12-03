@@ -18,8 +18,8 @@ import CredentialTypesTab from './CredentialTypesTab.vue';
 import CredentialTypeAccessDialog from './access-dialog/CredentialTypeAccessDialog.vue';
 import NodeTypeAccessDialog from './access-dialog/NodeTypeAccessDialog.vue';
 import NodeTypesTab from './NodeTypesTab.vue';
-import RestrictReviewDialog from './restrict-review/RestrictReviewDialog.vue';
-import { useRestrictReviewStore } from './restrict-review/restrict-review.store';
+import RestrictReviewDialog from '../policy-access/restrict-review/RestrictReviewDialog.vue';
+import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
 import { useInstancePolicy } from './useInstancePolicy';
 import { usePolicyAdminAccess } from '../composables/usePolicyAdminAccess';
 import {
@@ -236,7 +236,7 @@ onMounted(() => {
 			@update:open="closeDetails"
 			@close-auto-focus="onDialogCloseAutoFocus"
 		/>
-		<RestrictReviewDialog :stacked="!!details" />
+		<RestrictReviewDialog scope="instance" :stacked="!!details" />
 	</N8nSettingsLayout>
 </template>
 

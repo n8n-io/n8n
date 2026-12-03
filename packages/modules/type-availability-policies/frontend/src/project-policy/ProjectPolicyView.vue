@@ -12,13 +12,15 @@ import { useMessage } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { computed, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import ProjectTypesTab from './ProjectTypesTab.vue';
 import { useProjectPolicyStore } from './project-policy.store';
 import { usePolicyAdminAccess } from '../composables/usePolicyAdminAccess';
 import { useProjectPolicies } from '../composables/useProjectPolicies';
+import RestrictReviewDialog from '../policy-access/restrict-review/RestrictReviewDialog.vue';
+import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
 import { usePolicyAccess } from '../policy-access/usePolicyAccess';
 import {
 	deleteProjectPolicy,
@@ -43,6 +45,7 @@ const { manageableKinds, entryRouteName } = usePolicyAdminAccess();
 const { projects, load } = useProjectPolicies();
 const store = useProjectPolicyStore();
 const { load: loadPolicy } = usePolicyAccess(store, POLICY_KINDS);
+const restrictReview = useRestrictReviewStore();
 
 const projectId = computed(() => {
 	const { teamProjectId } = route.params;
@@ -118,11 +121,13 @@ function openProject() {
 	store.open(projectId.value);
 	void loadPolicy();
 	void loadPolicies();
-	void store.loadUsage(manageableKinds.value);
+	for (const kind of manageableKinds.value) void store.loadUsage(kind);
 }
 
 // The router reuses this view when only the project in the URL changes.
 watch(projectId, () => {
+	// A review of the last project, open or still loading its counts, applies nothing.
+	restrictReview.cancelAll();
 	policies.value = null;
 	if (entryRouteName.value === POLICIES_LANDING_VIEW) openProject();
 });
@@ -222,6 +227,10 @@ function onDeleteError(error: unknown, deletedProjectId: string) {
 	toast.showError(error, i18n.baseText('typeAvailabilityPolicies.projectPolicy.delete.error'));
 }
 
+onBeforeUnmount(() => {
+	restrictReview.cancelAll();
+});
+
 onMounted(() => {
 	// The route opens for either policy scope. A project policy covers both kinds.
 	if (entryRouteName.value !== POLICIES_LANDING_VIEW) {
@@ -277,6 +286,7 @@ onMounted(() => {
 				</template>
 			</ProjectTypesTab>
 		</template>
+		<RestrictReviewDialog scope="project" />
 	</N8nSettingsLayout>
 </template>
 

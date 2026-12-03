@@ -10,7 +10,7 @@ import { waitFor, within } from '@testing-library/vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useInstancePolicyStore } from './instance-policy.store';
-import { useRestrictReviewStore } from './restrict-review/restrict-review.store';
+import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
 import NodeTypesTab from './NodeTypesTab.vue';
 import { findPopupItem, MENU_ITEM } from '../__tests__/popups';
 import { policyTableCells, rowCheckbox, type GetByRole } from '../__tests__/table';
