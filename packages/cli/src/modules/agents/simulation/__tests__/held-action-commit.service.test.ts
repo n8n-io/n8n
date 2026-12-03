@@ -182,6 +182,11 @@ describe('HeldActionCommitService', () => {
 			TELEMETRY_EVENT.AGENTS.USER_RAN_HELD_AGENT_ACTIONS,
 			expect.objectContaining({ done_count: 0, failed_count: 2, already_committed_count: 1 }),
 		);
+
+		// Nothing runs again for actions that all ran before, so no event fires.
+		telemetry.track.mockClear();
+		await service.commitHeldActions({ ...input, actionIds: ['tc-1'] });
+		expect(telemetry.track).not.toHaveBeenCalled();
 	});
 
 	it('returns the replay results after the real writes ran when telemetry throws', async () => {

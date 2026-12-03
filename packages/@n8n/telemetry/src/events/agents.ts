@@ -1509,7 +1509,9 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			backend: safeTestingBackend,
 			status: z
 				.enum(['completed', 'suspended', 'failed'])
-				.describe('suspended means the turn waits for a tool approval'),
+				.describe(
+					'suspended means the turn waits for a tool approval. failed means the turn threw or streamed an error',
+				),
 			tool_call_count: z.number().int(),
 			tool_calls_by_route: z.object({
 				simulated: z.number().int(),
@@ -1533,7 +1535,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	USER_RAN_HELD_AGENT_ACTIONS: {
 		name: 'User ran held agent actions',
 		description:
-			'The backend replayed held write actions of a test chat against the real apps, after the user confirmed "Run N actions".',
+			'The backend replayed held write actions of a test chat against the real apps, after the user confirmed "Run N actions". A request in which every action ran before does not fire it.',
 		properties: z.object({
 			...agentActorIdentity,
 			backend: safeTestingBackend,
