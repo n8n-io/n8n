@@ -19,8 +19,6 @@ interface HeldLeaseArgs {
 	leases: LeaseRepository;
 	remainingMs: () => number | undefined;
 	fenceBound: FenceBound;
-	onEnded: () => void;
-	onReady: () => void;
 }
 
 export class HeldLease implements Lease<LeaseTransaction> {
@@ -44,17 +42,11 @@ export class HeldLease implements Lease<LeaseTransaction> {
 
 	private readonly fenceBound: FenceBound;
 
-	private readonly onEnded: () => void;
-
-	private readonly onReady: () => void;
-
 	private readonly controller = new AbortController();
 
 	private endReason: LeaseEndReason | undefined;
 
 	private readyMarked = false;
-
-	private ended = false;
 
 	constructor(args: HeldLeaseArgs) {
 		this.kind = args.kind;
@@ -66,8 +58,6 @@ export class HeldLease implements Lease<LeaseTransaction> {
 		this.leases = args.leases;
 		this.remainingMs = args.remainingMs;
 		this.fenceBound = args.fenceBound;
-		this.onEnded = args.onEnded;
-		this.onReady = args.onReady;
 	}
 
 	get signal(): AbortSignal {
@@ -91,14 +81,7 @@ export class HeldLease implements Lease<LeaseTransaction> {
 		if (this.endReason !== undefined) return false;
 		this.endReason = reason;
 		this.controller.abort(new LeaseEndedError(reason));
-		this.finish();
 		return true;
-	}
-
-	finish(): void {
-		if (this.ended) return;
-		this.ended = true;
-		this.onEnded();
 	}
 
 	async ready(): Promise<void> {
@@ -111,9 +94,7 @@ export class HeldLease implements Lease<LeaseTransaction> {
 			this.abort('lost');
 			throw new LeaseEndedError('lost');
 		}
-		if (this.readyMarked) return;
 		this.readyMarked = true;
-		if (!this.ended) this.onReady();
 	}
 
 	/**
