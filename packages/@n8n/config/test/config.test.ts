@@ -488,6 +488,7 @@ describe('GlobalConfig', () => {
 				url: '',
 				apiKey: '',
 				scope: 'execution',
+				taskTimeoutSeconds: 60,
 			},
 		},
 		sentry: {
