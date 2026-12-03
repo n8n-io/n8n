@@ -1294,6 +1294,10 @@ describe('instanceAiEvalSeedAgentSchema knowledge files', () => {
 		expect(parse([file('.md')]).success).toBe(false);
 	});
 
+	it('accepts a base name that ends in a dot, which the knowledge base still reads as an extension', () => {
+		expect(parse([file('hotel..md')]).success).toBe(true);
+	});
+
 	it('rejects a name with a delete character', () => {
 		expect(parse([file('check\u007fin.md')]).success).toBe(false);
 	});

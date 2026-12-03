@@ -3728,7 +3728,7 @@ export const INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES = 200 * 1024;
 export const INSTANCE_AI_EVAL_SEED_KNOWLEDGE_TOTAL_MAX_BYTES = 512 * 1024;
 
 /** A base name before the extension: a bare `.md` has no extension to the knowledge base. */
-const SEED_KNOWLEDGE_FILE_EXTENSION = /[^.]\.(md|txt|csv)$/i;
+const SEED_KNOWLEDGE_FILE_EXTENSION = /.\.(md|txt|csv)$/i;
 
 const isControlCharacter = (character: string) => {
 	const code = character.charCodeAt(0);
