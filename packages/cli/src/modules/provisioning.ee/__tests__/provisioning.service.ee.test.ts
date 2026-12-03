@@ -901,6 +901,41 @@ describe('ProvisioningService', () => {
 				entityManager,
 			);
 		});
+
+		// IAM-1938: Some IdPs send a single project role claim as a plain string instead of an array.
+		it('should provision a project role when the claim is a single non-empty string', async () => {
+			onTestFinished(() => {
+				projectRepository.find.mockReset();
+			});
+
+			const userId = 'user-id-123';
+			const projectIdToRole = 'project-1:editor';
+			// Mocks query to find existing projects
+			projectRepository.find.mockResolvedValueOnce([mock<Project>({ id: 'project-1' })]);
+			// Mocks query to find currently accessible projects
+			projectRepository.find.mockResolvedValueOnce([]);
+			roleRepository.find.mockResolvedValue([
+				mock<Role>({ displayName: 'editor', slug: 'project:editor' }),
+			]);
+
+			provisioningService['isProjectRolesProvisioningEnabled'] = vi.fn().mockResolvedValue(true);
+
+			await provisioningService.provisionProjectRolesForUser(userId, projectIdToRole);
+
+			expect(projectService.addUser).toHaveBeenCalledTimes(1);
+			expect(projectService.addUser).toHaveBeenCalledWith(
+				'project-1',
+				{ userId, role: 'project:editor' },
+				entityManager,
+			);
+			expect(eventService.emit).toHaveBeenCalledWith('sso-user-project-access-updated', {
+				projectsAdded: 1,
+				projectsRemoved: 0,
+				userId,
+			});
+			expect(logger.warn).not.toHaveBeenCalled();
+		});
+
 		it('should filter out non-project roles', async () => {
 			const userId = 'user-id-123';
 			const projectIdToRole = ['project1:admin'];
