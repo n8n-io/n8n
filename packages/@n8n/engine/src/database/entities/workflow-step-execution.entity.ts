@@ -29,11 +29,6 @@ import { generateId } from '../generate-id';
 	unique: true,
 	where: "kind = 'spawned'",
 })
-@Index(
-	'uniq_workflow_step_execution_recorded_key',
-	['declaringStepId', 'attempt', 'round', 'position'],
-	{ unique: true, where: "kind = 'recorded'" },
-)
 @Index('idx_workflow_step_execution_declaring_step_id', ['declaringStepId'], {
 	where: 'declaring_step_id IS NOT NULL',
 })
@@ -62,10 +57,10 @@ export class WorkflowStepExecution {
 	iteration!: number;
 
 	/**
-	 * Why the row exists: a node of the graph, an action that the declaring step
-	 * declared, or a sub-node run inside the declaring step. A check constraint
-	 * ties `declaringStepId`, `round` and `position` to it: a graph step has none
-	 * of them, the other kinds have all three.
+	 * Why the row exists: a node of the graph, or an action that the declaring
+	 * step declared. A check constraint ties `declaringStepId`, `round` and
+	 * `position` to it: a graph step has none of them, a spawned step has all
+	 * three.
 	 */
 	@Column('varchar', { length: 16, default: 'graph' })
 	kind!: StepKind;
@@ -130,10 +125,7 @@ export class WorkflowStepExecution {
 	 * How many times the engine queued the step to run it from the start. It is
 	 * 1 at creation. The reconciliation sweeper adds 1 when it queues a step
 	 * again after the worker of the step stopped. A resume after a wait does not
-	 * change it. A recorded step has the attempt of its declaring step, so the
-	 * runs of a retried step do not collide with those of the earlier attempt.
-	 * A spawned step counts its own requeues, as a graph step does, and its key
-	 * has no attempt.
+	 * change it.
 	 */
 	@Column('int', { default: 1 })
 	attempt!: number;

@@ -3,7 +3,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testconta
 import postgresVersions from 'n8n-containers/postgres-versions.json';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import type { StepKind, StepSlots, StepStatus } from '../../execution/execution.types';
+import type { StepSlots, StepStatus } from '../../execution/execution.types';
 import { createDataSource } from '../data-source';
 import { WorkflowExecution } from '../entities/workflow-execution.entity';
 import { WorkflowStepExecution } from '../entities/workflow-step-execution.entity';
@@ -12,10 +12,6 @@ import { generateId } from '../generate-id';
 import { AddStepKindsAndWorkflowStepRound1796083200000 } from '../migrations/1796083200000-AddStepKindsAndWorkflowStepRound';
 import { TypeOrmExecutionViewStore } from '../typeorm-execution-view-store';
 import { TypeOrmStepStore } from '../typeorm-step-store';
-
-type DeclaredKind = Exclude<StepKind, 'graph'>;
-
-const DECLARED_KINDS: DeclaredKind[] = ['spawned', 'recorded'];
 
 describe('step kinds and workflow_step_round (integration)', () => {
 	let container: StartedPostgreSqlContainer;
@@ -76,12 +72,11 @@ describe('step kinds and workflow_step_round (integration)', () => {
 	}
 
 	/**
-	 * Fixture-only: seeds a spawned or a recorded step. No store method writes
-	 * one yet, so the row goes in through the repository.
+	 * Fixture-only: seeds a spawned step. No store method writes one yet, so the
+	 * row goes in through the repository.
 	 */
-	async function seedDeclaredStep(record: {
+	async function seedSpawnedStep(record: {
 		executionId: string;
-		kind: DeclaredKind;
 		declaringStepId: string;
 		nodeId: string;
 		iteration?: number;
@@ -92,7 +87,9 @@ describe('step kinds and workflow_step_round (integration)', () => {
 		outputs?: StepSlots;
 	}): Promise<{ id: string }> {
 		const repo = dataSource.getRepository(WorkflowStepExecution);
-		const row = await repo.save(repo.create({ round: 0, position: 0, ...record }));
+		const row = await repo.save(
+			repo.create({ kind: 'spawned' as const, round: 0, position: 0, ...record }),
+		);
 		return { id: row.id };
 	}
 
@@ -238,8 +235,8 @@ describe('step kinds and workflow_step_round (integration)', () => {
 				columns: { kind: 'spawned', round: 0, position: null },
 			},
 			{
-				violation: 'a recorded step without a declaring step',
-				columns: { kind: 'recorded', declaringStepId: null, round: 0, position: 0 },
+				violation: 'a spawned step without a declaring step',
+				columns: { kind: 'spawned', declaringStepId: null, round: 0, position: 0 },
 			},
 		])('rejects $violation', async ({ columns }) => {
 			const executionId = await createExecution();
@@ -264,22 +261,19 @@ describe('step kinds and workflow_step_round (integration)', () => {
 			).rejects.toThrow('chk_workflow_step_execution_kind');
 		});
 
-		it.each(DECLARED_KINDS)(
-			'accepts a %s step with a declaring step, round and position',
-			async (kind) => {
-				const executionId = await createExecution();
-				const declaring = await seedGraphStep({ executionId, nodeId: 'agent', status: 'waiting' });
+		it('accepts a spawned step with a declaring step, round and position', async () => {
+			const executionId = await createExecution();
+			const declaring = await seedGraphStep({ executionId, nodeId: 'agent', status: 'waiting' });
 
-				await expect(
-					insertRawStep(executionId, {
-						kind,
-						declaringStepId: declaring.id,
-						round: 0,
-						position: 0,
-					}),
-				).resolves.toBeUndefined();
-			},
-		);
+			await expect(
+				insertRawStep(executionId, {
+					kind: 'spawned',
+					declaringStepId: declaring.id,
+					round: 0,
+					position: 0,
+				}),
+			).resolves.toBeUndefined();
+		});
 
 		it('rejects a declaring step that does not exist', async () => {
 			const executionId = await createExecution();
@@ -299,30 +293,20 @@ describe('step kinds and workflow_step_round (integration)', () => {
 			const declaring = await seedGraphStep({ executionId, nodeId: 'agent', status: 'waiting' });
 			await seedGraphStep({ executionId, nodeId: 'tool', status: 'completed', outputs: [] });
 
-			// A spawned and a recorded step of the same node and iteration are not
-			// graph steps, so the graph key does not apply to them.
-			await seedDeclaredStep({
+			// Spawned steps of the same node and iteration are not graph steps, so
+			// the graph key does not apply to them.
+			await seedSpawnedStep({
 				executionId,
-				kind: 'spawned',
 				declaringStepId: declaring.id,
 				nodeId: 'tool',
 				status: 'queued',
 			});
-			await seedDeclaredStep({
+			await seedSpawnedStep({
 				executionId,
-				kind: 'spawned',
 				declaringStepId: declaring.id,
 				nodeId: 'tool',
 				position: 1,
 				status: 'queued',
-			});
-			await seedDeclaredStep({
-				executionId,
-				kind: 'recorded',
-				declaringStepId: declaring.id,
-				nodeId: 'tool',
-				status: 'completed',
-				outputs: [],
 			});
 
 			await expect(
@@ -330,51 +314,24 @@ describe('step kinds and workflow_step_round (integration)', () => {
 			).rejects.toThrow('uniq_workflow_step_execution_execution_id_node_id_iteration');
 		});
 
-		it('keys a recorded step by its declaring step, attempt, round and position', async () => {
-			const executionId = await createExecution();
-			const declaring = await seedGraphStep({ executionId, nodeId: 'agent', status: 'waiting' });
-			const declared = {
-				executionId,
-				kind: 'recorded' as const,
-				declaringStepId: declaring.id,
-				status: 'completed' as const,
-			};
-			await seedDeclaredStep({ ...declared, nodeId: 'tool-a', round: 0, position: 0 });
-			// Another position, round or attempt is another key.
-			await seedDeclaredStep({ ...declared, nodeId: 'tool-a', round: 0, position: 1 });
-			await seedDeclaredStep({ ...declared, nodeId: 'tool-a', round: 1, position: 0 });
-			await seedDeclaredStep({
-				...declared,
-				nodeId: 'tool-a',
-				round: 0,
-				position: 0,
-				attempt: 2,
-			});
-
-			await expect(
-				seedDeclaredStep({ ...declared, nodeId: 'tool-b', round: 0, position: 0 }),
-			).rejects.toThrow('uniq_workflow_step_execution_recorded_key');
-		});
-
 		it('keys a spawned step by its declaring step, round and position, not by its attempt', async () => {
 			const executionId = await createExecution();
 			const declaring = await seedGraphStep({ executionId, nodeId: 'agent', status: 'waiting' });
 			const declared = {
 				executionId,
-				kind: 'spawned' as const,
 				declaringStepId: declaring.id,
 				status: 'queued' as const,
 			};
-			await seedDeclaredStep({ ...declared, nodeId: 'tool-a', round: 0, position: 0 });
+			await seedSpawnedStep({ ...declared, nodeId: 'tool-a', round: 0, position: 0 });
 			// Another position or round is another key.
-			await seedDeclaredStep({ ...declared, nodeId: 'tool-a', round: 0, position: 1 });
-			await seedDeclaredStep({ ...declared, nodeId: 'tool-a', round: 1, position: 0 });
+			await seedSpawnedStep({ ...declared, nodeId: 'tool-a', round: 0, position: 1 });
+			await seedSpawnedStep({ ...declared, nodeId: 'tool-a', round: 1, position: 0 });
 
 			await expect(
-				seedDeclaredStep({ ...declared, nodeId: 'tool-b', round: 0, position: 0 }),
+				seedSpawnedStep({ ...declared, nodeId: 'tool-b', round: 0, position: 0 }),
 			).rejects.toThrow('uniq_workflow_step_execution_spawned_key');
 			await expect(
-				seedDeclaredStep({ ...declared, nodeId: 'tool-a', round: 0, position: 0, attempt: 2 }),
+				seedSpawnedStep({ ...declared, nodeId: 'tool-a', round: 0, position: 0, attempt: 2 }),
 			).rejects.toThrow('uniq_workflow_step_execution_spawned_key');
 		});
 
@@ -383,13 +340,12 @@ describe('step kinds and workflow_step_round (integration)', () => {
 			const declaring = await seedGraphStep({ executionId, nodeId: 'agent', status: 'waiting' });
 			const declared = {
 				executionId,
-				kind: 'spawned' as const,
 				declaringStepId: declaring.id,
 				nodeId: 'tool',
 				round: 0,
 				position: 0,
 			};
-			const { id } = await seedDeclaredStep({ ...declared, status: 'queued' });
+			const { id } = await seedSpawnedStep({ ...declared, status: 'queued' });
 			const store = stepStore();
 			await store.claimStep(id);
 			const [{ stale_after: staleAfter }]: Array<{ stale_after: Date }> = await dataSource.query(
@@ -400,32 +356,9 @@ describe('step kinds and workflow_step_round (integration)', () => {
 			expect(await store.loadStep(id)).toMatchObject({ status: 'queued', attempt: 2 });
 
 			// A replay of the round inserts the action again, at the first attempt.
-			await expect(seedDeclaredStep({ ...declared, status: 'queued' })).rejects.toThrow(
+			await expect(seedSpawnedStep({ ...declared, status: 'queued' })).rejects.toThrow(
 				'uniq_workflow_step_execution_spawned_key',
 			);
-		});
-
-		it('keys spawned and recorded steps apart, so both can have the same position', async () => {
-			const executionId = await createExecution();
-			const declaring = await seedGraphStep({ executionId, nodeId: 'agent', status: 'waiting' });
-
-			await seedDeclaredStep({
-				executionId,
-				kind: 'spawned',
-				declaringStepId: declaring.id,
-				nodeId: 'tool',
-				status: 'queued',
-			});
-			await expect(
-				seedDeclaredStep({
-					executionId,
-					kind: 'recorded',
-					declaringStepId: declaring.id,
-					nodeId: 'model',
-					status: 'completed',
-					outputs: [],
-				}),
-			).resolves.toBeDefined();
 		});
 
 		it('keys a round by its step and round number', async () => {
@@ -453,29 +386,19 @@ describe('step kinds and workflow_step_round (integration)', () => {
 			const executionId = await createExecution();
 			const declaring = await seedGraphStep({ executionId, nodeId: 'agent', status: 'waiting' });
 			await saveRound({ stepId: declaring.id, executionId, round: 0 });
-			const spawned = await seedDeclaredStep({
+			const spawned = await seedSpawnedStep({
 				executionId,
-				kind: 'spawned',
 				declaringStepId: declaring.id,
 				nodeId: 'sub-agent',
 				status: 'waiting',
 			});
 			// A spawned step can declare steps of its own.
 			await saveRound({ stepId: spawned.id, executionId, round: 0 });
-			await seedDeclaredStep({
+			await seedSpawnedStep({
 				executionId,
-				kind: 'spawned',
 				declaringStepId: spawned.id,
 				nodeId: 'tool',
 				status: 'queued',
-			});
-			await seedDeclaredStep({
-				executionId,
-				kind: 'recorded',
-				declaringStepId: declaring.id,
-				nodeId: 'model',
-				status: 'completed',
-				outputs: [],
 			});
 			const other = await seedGraphStep({ executionId, nodeId: 'other', status: 'completed' });
 
@@ -494,16 +417,13 @@ describe('step kinds and workflow_step_round (integration)', () => {
 			const executionId = await createExecution();
 			const declaring = await seedGraphStep({ executionId, nodeId: 'agent', status: 'waiting' });
 			await saveRound({ stepId: declaring.id, executionId, round: 0 });
-			for (const kind of DECLARED_KINDS) {
-				await seedDeclaredStep({
-					executionId,
-					kind,
-					declaringStepId: declaring.id,
-					nodeId: 'tool',
-					status: 'completed',
-					outputs: [],
-				});
-			}
+			await seedSpawnedStep({
+				executionId,
+				declaringStepId: declaring.id,
+				nodeId: 'tool',
+				status: 'completed',
+				outputs: [],
+			});
 
 			await dataSource.getRepository(WorkflowExecution).delete({ id: executionId });
 
@@ -525,11 +445,10 @@ describe('step kinds and workflow_step_round (integration)', () => {
 	});
 
 	/**
-	 * Spawned and recorded steps do not follow from the graph. Each case below
-	 * fails when the filter on the kind is removed from the store method that it
-	 * names.
+	 * Spawned steps do not follow from the graph. Each case below fails when the
+	 * filter on the kind is removed from the store method that it names.
 	 */
-	describe.each(DECLARED_KINDS)('a %s step', (kind) => {
+	describe('a spawned step', () => {
 		/** An execution with one waiting graph step that declared the steps. */
 		async function setup(): Promise<{ executionId: string; declaringStepId: string }> {
 			const executionId = await createExecution();
@@ -542,9 +461,8 @@ describe('step kinds and workflow_step_round (integration)', () => {
 			await seedGraphStep({ executionId, nodeId: 'trigger', status: 'completed', outputs: [] });
 			const statuses: StepStatus[] = ['completed', 'failed', 'skipped', 'cancelled'];
 			for (const [position, status] of statuses.entries()) {
-				await seedDeclaredStep({
+				await seedSpawnedStep({
 					executionId,
-					kind,
 					declaringStepId,
 					nodeId: `tool-${status}`,
 					position,
@@ -557,9 +475,8 @@ describe('step kinds and workflow_step_round (integration)', () => {
 
 		it('does not fail the execution when it failed', async () => {
 			const { executionId, declaringStepId } = await setup();
-			await seedDeclaredStep({
+			await seedSpawnedStep({
 				executionId,
-				kind,
 				declaringStepId,
 				nodeId: 'tool',
 				status: 'failed',
@@ -571,9 +488,8 @@ describe('step kinds and workflow_step_round (integration)', () => {
 
 		it('is not reported as the failure of the execution', async () => {
 			const { executionId, declaringStepId } = await setup();
-			await seedDeclaredStep({
+			await seedSpawnedStep({
 				executionId,
-				kind,
 				declaringStepId,
 				nodeId: 'tool',
 				status: 'failed',
@@ -587,9 +503,8 @@ describe('step kinds and workflow_step_round (integration)', () => {
 
 		it('does not stop planning when it failed', async () => {
 			const { executionId, declaringStepId } = await setup();
-			await seedDeclaredStep({
+			await seedSpawnedStep({
 				executionId,
-				kind,
 				declaringStepId,
 				nodeId: 'tool',
 				status: 'failed',
@@ -604,9 +519,8 @@ describe('step kinds and workflow_step_round (integration)', () => {
 
 		it('does not stop a claim when it failed', async () => {
 			const { executionId, declaringStepId } = await setup();
-			await seedDeclaredStep({
+			await seedSpawnedStep({
 				executionId,
-				kind,
 				declaringStepId,
 				nodeId: 'tool',
 				status: 'failed',
@@ -618,9 +532,8 @@ describe('step kinds and workflow_step_round (integration)', () => {
 
 		it('is not a planned step of its node', async () => {
 			const { executionId, declaringStepId } = await setup();
-			await seedDeclaredStep({
+			await seedSpawnedStep({
 				executionId,
-				kind,
 				declaringStepId,
 				nodeId: 'tool',
 				status: 'completed',
@@ -646,18 +559,16 @@ describe('step kinds and workflow_step_round (integration)', () => {
 				outputs: [[{ json: { graph: true } }]],
 			});
 			// A later iteration, so a read that does not filter the kind takes it as the latest.
-			await seedDeclaredStep({
+			await seedSpawnedStep({
 				executionId,
-				kind,
 				declaringStepId,
 				nodeId: 'tool',
 				iteration: 1,
 				status: 'completed',
 				outputs: [null],
 			});
-			await seedDeclaredStep({
+			await seedSpawnedStep({
 				executionId,
-				kind,
 				declaringStepId,
 				nodeId: 'tool',
 				iteration: 0,
@@ -681,9 +592,8 @@ describe('step kinds and workflow_step_round (integration)', () => {
 
 		it('is not in the steps of the execution view', async () => {
 			const { executionId, declaringStepId } = await setup();
-			await seedDeclaredStep({
+			await seedSpawnedStep({
 				executionId,
-				kind,
 				declaringStepId,
 				nodeId: 'tool',
 				status: 'failed',
@@ -696,9 +606,8 @@ describe('step kinds and workflow_step_round (integration)', () => {
 
 		it('is loaded with its kind, declaring step, round and position', async () => {
 			const { executionId, declaringStepId } = await setup();
-			const { id } = await seedDeclaredStep({
+			const { id } = await seedSpawnedStep({
 				executionId,
-				kind,
 				declaringStepId,
 				nodeId: 'tool',
 				round: 2,
@@ -708,7 +617,7 @@ describe('step kinds and workflow_step_round (integration)', () => {
 
 			expect(await stepStore().loadStep(id)).toMatchObject({
 				id,
-				kind,
+				kind: 'spawned',
 				declaringStepId,
 				round: 2,
 				position: 3,
@@ -723,9 +632,8 @@ describe('step kinds and workflow_step_round (integration)', () => {
 
 		it('is claimed as a graph step is, and the claim returns its key', async () => {
 			const { executionId, declaringStepId } = await setup();
-			const { id } = await seedDeclaredStep({
+			const { id } = await seedSpawnedStep({
 				executionId,
-				kind,
 				declaringStepId,
 				nodeId: 'tool',
 				round: 1,
@@ -736,7 +644,7 @@ describe('step kinds and workflow_step_round (integration)', () => {
 			expect(await stepStore().claimStep(id)).toMatchObject({
 				id,
 				status: 'running',
-				kind,
+				kind: 'spawned',
 				declaringStepId,
 				round: 1,
 				position: 2,
@@ -749,16 +657,13 @@ describe('step kinds and workflow_step_round (integration)', () => {
 		const graph = await seedGraphStep({ executionId, nodeId: 'agent', status: 'waiting' });
 		const failed = await seedGraphStep({ executionId, nodeId: 'http', status: 'failed' });
 		await saveRound({ stepId: graph.id, executionId, round: 0 });
-		for (const kind of DECLARED_KINDS) {
-			await seedDeclaredStep({
-				executionId,
-				kind,
-				declaringStepId: graph.id,
-				nodeId: 'tool',
-				status: 'completed',
-				outputs: [],
-			});
-		}
+		await seedSpawnedStep({
+			executionId,
+			declaringStepId: graph.id,
+			nodeId: 'tool',
+			status: 'completed',
+			outputs: [],
+		});
 		const stepColumns = async (): Promise<string[]> => {
 			const rows: Array<{ column_name: string }> = await dataSource.query(
 				`SELECT column_name FROM information_schema.columns
@@ -767,14 +672,6 @@ describe('step kinds and workflow_step_round (integration)', () => {
 				 ORDER BY column_name`,
 			);
 			return rows.map(({ column_name }) => column_name);
-		};
-		const attemptComment = async (): Promise<string> => {
-			const [row]: Array<{ comment: string }> = await dataSource.query(
-				`SELECT col_description('workflow_step_execution'::regclass, attnum) AS comment
-				 FROM pg_attribute
-				 WHERE attrelid = 'workflow_step_execution'::regclass AND attname = 'attempt'`,
-			);
-			return row.comment;
 		};
 		const roundTable = async (): Promise<unknown[]> =>
 			await dataSource.query(
@@ -795,8 +692,7 @@ describe('step kinds and workflow_step_round (integration)', () => {
 				"WHERE ((status)::text = 'failed'::text)",
 			);
 			expect(await indexDefinition('idx_workflow_step_execution_execution_id')).toBeUndefined();
-			expect(await attemptComment()).not.toContain('recorded');
-			// The graph steps stay. The spawned and recorded steps have no place in the old schema.
+			// The graph steps stay. The spawned steps have no place in the old schema.
 			const rows: Array<{ id: string }> = await dataSource.query(
 				'SELECT id FROM workflow_step_execution WHERE execution_id = $1 ORDER BY node_id',
 				[executionId],
@@ -821,10 +717,6 @@ describe('step kinds and workflow_step_round (integration)', () => {
 		expect(await indexDefinition('uniq_workflow_step_execution_spawned_key')).toContain(
 			'(declaring_step_id, round, "position") WHERE ((kind)::text = \'spawned\'::text)',
 		);
-		expect(await indexDefinition('uniq_workflow_step_execution_recorded_key')).toContain(
-			'(declaring_step_id, attempt, round, "position") WHERE ((kind)::text = \'recorded\'::text)',
-		);
-		expect(await attemptComment()).toContain('For a recorded step');
 		// A row that was there before the migration is a graph step.
 		const steps = await stepStore().loadAllGraphSteps(executionId);
 		expect(steps.map(({ id, kind }) => ({ id, kind }))).toEqual([

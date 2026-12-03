@@ -28,18 +28,18 @@ export type NewStepRecord = { nodeId: string; iteration: number } & (
 );
 
 /**
- * The columns of a step row that only a spawned or a recorded step fills. A
- * graph step has none of them: the database rejects a row that has some.
+ * The columns of a step row that only a spawned step fills. A graph step has
+ * none of them: the database rejects a row that has some.
  */
 export type StepKindFields =
 	| { kind: Extract<StepKind, 'graph'>; declaringStepId: null; round: null; position: null }
 	| {
 			kind: Exclude<StepKind, 'graph'>;
-			/** The step that declared the action, or that made the sub-node call. */
+			/** The step that declared the action. */
 			declaringStepId: string;
-			/** The round of the declaring step in which the step was declared or ran. */
+			/** The round of the declaring step in which the step was declared. */
 			round: number;
-			/** Where the step is in its round, among the steps of its kind. */
+			/** Where the step is among the actions of its round. */
 			position: number;
 	  };
 
@@ -140,10 +140,9 @@ export interface StaleSettledStep {
  * of an earlier attempt, which the engine treated as stopped, writes nothing.
  *
  * A method with `Graph` in its name reads or writes graph steps only. Spawned
- * and recorded steps do not follow from the graph, so the completion count,
- * fail-fast and planning must not see them. The filter on the kind lives in
- * these methods, so no caller writes it. The lifecycle methods take a step of
- * any kind.
+ * steps do not follow from the graph, so the completion count, fail-fast and
+ * planning must not see them. The filter on the kind lives in these methods,
+ * so no caller writes it. The lifecycle methods take a step of any kind.
  */
 export interface StepStore {
 	/**

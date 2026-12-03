@@ -174,7 +174,7 @@ export class TypeOrmStepStore implements StepStore {
 			await manager.query('SELECT id FROM workflow_execution WHERE id = $1 FOR SHARE', [
 				executionId,
 			]);
-			// A failed spawned or recorded step is an outcome of its declaring step,
+			// A failed spawned step is an outcome of its declaring step,
 			// not a failure of the execution, so it does not stop planning.
 			const [failed] = await manager.query<Array<{ id: string }>>(
 				`SELECT id FROM workflow_step_execution

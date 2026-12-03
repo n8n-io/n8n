@@ -11,30 +11,18 @@ const DECLARING_STEP_FK = 'fk_workflow_step_execution_declaring_step';
 const EXECUTION_ID_INDEX = 'idx_workflow_step_execution_execution_id';
 const DECLARING_STEP_INDEX = 'idx_workflow_step_execution_declaring_step_id';
 const SPAWNED_KEY_INDEX = 'uniq_workflow_step_execution_spawned_key';
-const RECORDED_KEY_INDEX = 'uniq_workflow_step_execution_recorded_key';
 const GRAPH_KEY_INDEX = 'uniq_workflow_step_execution_execution_id_node_id_iteration';
 const FAILED_INDEX = 'idx_workflow_step_execution_failed';
 
 const IS_GRAPH = "kind = 'graph'";
-const IS_DECLARED = "kind IN ('spawned', 'recorded')";
-
-const ATTEMPT_COMMENT_BEFORE =
-	'How many times the engine queued the step to run it from the start. 1 at creation. The reconciliation sweeper adds 1 when it queues the step again after the worker of the step stopped.';
-const ATTEMPT_COMMENT_AFTER = `${ATTEMPT_COMMENT_BEFORE} For a recorded step: the attempt of the declaring step that made the call. A spawned step counts its own requeues, as a graph step does.`;
-
-async function setAttemptComment(queryRunner: QueryRunner, comment: string): Promise<void> {
-	// COMMENT takes no bind parameter. The two texts above contain no quote.
-	await queryRunner.query(`COMMENT ON COLUMN ${STEPS}.attempt IS '${comment}'`);
-}
+const IS_SPAWNED = "kind = 'spawned'";
 
 /**
- * A graph step has no declaring step, round or position. A spawned step and a
- * recorded step have all three, because the three are their key.
+ * A graph step has no declaring step, round or position. A spawned step has
+ * all three, because the three are its key.
  */
-const KIND_EXPRESSION = `kind IN ('graph', 'spawned', 'recorded') AND (
-	(${IS_GRAPH} AND declaring_step_id IS NULL AND round IS NULL AND position IS NULL)
-	OR (${IS_DECLARED} AND declaring_step_id IS NOT NULL AND round IS NOT NULL AND position IS NOT NULL)
-)`;
+const KIND_EXPRESSION = `(${IS_GRAPH} AND declaring_step_id IS NULL AND round IS NULL AND position IS NULL)
+	OR (${IS_SPAWNED} AND declaring_step_id IS NOT NULL AND round IS NOT NULL AND position IS NOT NULL)`;
 
 /**
  * Removes an index, then creates it again with a new predicate. Both
@@ -67,17 +55,14 @@ async function replaceFailedIndex(queryRunner: QueryRunner, where: string): Prom
  * Until now, each row of the step table was one run of a graph node. An agent
  * step can run more than once: in each round it can declare actions (for
  * example, tool calls) for the engine to run, and it continues with their
- * results in the next round. Its sub-nodes, such as the chat model, run inside
- * the agent's step, and each of their calls must also be stored.
+ * results in the next round.
  *
  * So a step now has a kind:
  * - `graph`: a run of a graph node, as before.
  * - `spawned`: an action that a step declared in a round. The engine runs it
  *   as a step.
- * - `recorded`: a call of a sub-node inside a step. The engine stores it
- *   already settled and never runs it.
  *
- * Spawned and recorded steps share the step table with graph steps, so the
+ * Spawned steps share the step table with graph steps, so the
  * claim, status changes, waits, cancellation, reads, live events and deletion
  * of steps stay on one table. The cost is that a query that must see graph
  * steps only has to filter on `kind`. Each such query is a named store method.
@@ -89,11 +74,10 @@ async function replaceFailedIndex(queryRunner: QueryRunner, where: string): Prom
  * columns in each round.
  *
  * Every row that exists before the migration is a graph step, and no code
- * writes the other kinds or the rounds yet, so no behaviour changes.
+ * writes spawned steps or rounds yet, so no behaviour changes.
  *
- * The decision records are under review in n8n-io/n8n#43254:
- * ADR-20261123-store-rounds-in-their-own-table-and-spawned-steps-with-the-graph-steps
- * and ADR-20261123-record-sub-node-runs-as-settled-steps.
+ * The decision record is under review in n8n-io/n8n#43254:
+ * ADR-20261123-store-rounds-in-their-own-table-and-spawned-steps-with-the-graph-steps.
  */
 export class AddStepKindsAndWorkflowStepRound1796083200000 implements MigrationInterface {
 	async up(queryRunner: QueryRunner): Promise<void> {
@@ -158,28 +142,26 @@ export class AddStepKindsAndWorkflowStepRound1796083200000 implements MigrationI
 				length: '16',
 				default: "'graph'",
 				comment:
-					'Why the row exists. graph: a node of the graph. spawned: an action that the declaring step declared in a round. recorded: a run of a sub-node inside the declaring step, written already settled.',
+					'Why the row exists. graph: a node of the graph. spawned: an action that the declaring step declared in a round.',
 			}),
 			new TableColumn({
 				name: 'declaring_step_id',
 				type: 'uuid',
 				isNullable: true,
-				comment:
-					'The step that declared the action, or that made the sub-node call. NULL for a graph step.',
+				comment: 'The step that declared the action. NULL for a graph step.',
 			}),
 			new TableColumn({
 				name: 'round',
 				type: 'int',
 				isNullable: true,
 				comment:
-					'The round of the declaring step in which the step was declared or ran. NULL for a graph step.',
+					'The round of the declaring step in which the step was declared. NULL for a graph step.',
 			}),
 			new TableColumn({
 				name: 'position',
 				type: 'int',
 				isNullable: true,
-				comment:
-					'Where the step is in its round, among the steps of its kind. NULL for a graph step.',
+				comment: 'Where the step is among the actions of its round. NULL for a graph step.',
 			}),
 		]);
 
@@ -200,8 +182,7 @@ export class AddStepKindsAndWorkflowStepRound1796083200000 implements MigrationI
 		);
 
 		// The node and iteration key and the failed-step index apply to graph steps
-		// only. Spawned and recorded steps are keyed by their declaring step, round
-		// and position.
+		// only. Spawned steps are keyed by their declaring step, round and position.
 		await replaceGraphKeyIndex(queryRunner, IS_GRAPH);
 		await replaceFailedIndex(queryRunner, `status = 'failed' AND ${IS_GRAPH}`);
 
@@ -213,16 +194,7 @@ export class AddStepKindsAndWorkflowStepRound1796083200000 implements MigrationI
 				name: SPAWNED_KEY_INDEX,
 				columnNames: ['declaring_step_id', 'round', 'position'],
 				isUnique: true,
-				where: "kind = 'spawned'",
-			}),
-			// A recorded step has the attempt of its declaring step, so when
-			// reconciliation retries the declaring step, the sub-node calls of the
-			// new attempt get their own rows.
-			new TableIndex({
-				name: RECORDED_KEY_INDEX,
-				columnNames: ['declaring_step_id', 'attempt', 'round', 'position'],
-				isUnique: true,
-				where: "kind = 'recorded'",
+				where: IS_SPAWNED,
 			}),
 			// For the cascade from a deleted declaring step. Graph steps are not in it.
 			new TableIndex({
@@ -234,7 +206,6 @@ export class AddStepKindsAndWorkflowStepRound1796083200000 implements MigrationI
 			// one keeps the deletes of an execution and the read of its steps fast.
 			new TableIndex({ name: EXECUTION_ID_INDEX, columnNames: ['execution_id'] }),
 		]);
-		await setAttemptComment(queryRunner, ATTEMPT_COMMENT_AFTER);
 
 		await queryRunner.createForeignKey(
 			ROUNDS,
@@ -257,10 +228,8 @@ export class AddStepKindsAndWorkflowStepRound1796083200000 implements MigrationI
 		await queryRunner.query('LOCK TABLE workflow_execution IN ACCESS EXCLUSIVE MODE');
 		await queryRunner.dropTable(ROUNDS);
 		await queryRunner.dropIndex(STEPS, SPAWNED_KEY_INDEX);
-		await queryRunner.dropIndex(STEPS, RECORDED_KEY_INDEX);
-		await setAttemptComment(queryRunner, ATTEMPT_COMMENT_BEFORE);
 
-		// The old schema has no place for spawned and recorded steps, and the
+		// The old schema has no place for spawned steps, and the
 		// node and iteration key cannot cover all rows while they exist.
 		await queryRunner.query(`DELETE FROM ${STEPS} WHERE NOT (${IS_GRAPH})`);
 

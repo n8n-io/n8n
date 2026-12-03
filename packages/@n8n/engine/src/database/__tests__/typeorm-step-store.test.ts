@@ -81,14 +81,14 @@ describe('TypeOrmStepStore row mapping', () => {
 		{ missing: 'declaringStepId', columns: { declaringStepId: null, round: 2, position: 3 } },
 		{ missing: 'round', columns: { declaringStepId: 'agent-step', round: null, position: 3 } },
 		{ missing: 'position', columns: { declaringStepId: 'agent-step', round: 2, position: null } },
-	])('rejects a recorded row without its $missing', async ({ columns }) => {
-		const store = storeReturning(row({ kind: 'recorded', ...columns }));
+	])('rejects a spawned row without its $missing', async ({ columns }) => {
+		const store = storeReturning(row({ kind: 'spawned', ...columns }));
 
 		const load = store.loadStep('step-1');
 
 		await expect(load).rejects.toThrow(UnexpectedError);
 		await expect(load).rejects.toThrow(
-			'step step-1 is a recorded step without a declaring step, round and position',
+			'step step-1 is a spawned step without a declaring step, round and position',
 		);
 	});
 

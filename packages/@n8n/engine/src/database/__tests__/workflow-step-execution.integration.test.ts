@@ -1922,11 +1922,11 @@ describe('workflow_step_execution table (integration)', () => {
 		expect(byName.uniq_workflow_step_execution_execution_id_node_id_iteration).toContain(
 			'(execution_id, node_id, iteration)',
 		);
-		// graph steps only: spawned and recorded steps have their own key
+		// graph steps only: spawned steps have their own key
 		expect(byName.uniq_workflow_step_execution_execution_id_node_id_iteration).toContain(
 			"WHERE ((kind)::text = 'graph'::text)",
 		);
-		// graph steps only: a failed spawned or recorded step does not fail the execution
+		// graph steps only: a failed spawned step does not fail the execution
 		expect(byName.idx_workflow_step_execution_failed).toContain(
 			"WHERE (((status)::text = 'failed'::text) AND ((kind)::text = 'graph'::text))",
 		);

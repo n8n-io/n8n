@@ -99,12 +99,11 @@ export type StepStatus = (typeof STEP_STATUSES)[number];
 
 /**
  * Why a step row exists. A `graph` step runs a node of the graph. A `spawned`
- * step runs an action that its declaring step declared in a round. A
- * `recorded` step is a run of a sub-node inside its declaring step, written
- * already settled. Only graph steps follow from the graph, so the completion
- * count, fail-fast and planning read graph steps only.
+ * step runs an action that its declaring step declared in a round. Only graph
+ * steps follow from the graph, so the completion count, fail-fast and planning
+ * read graph steps only.
  */
-export const STEP_KINDS = ['graph', 'spawned', 'recorded'] as const;
+export const STEP_KINDS = ['graph', 'spawned'] as const;
 
 export type StepKind = (typeof STEP_KINDS)[number];
 
