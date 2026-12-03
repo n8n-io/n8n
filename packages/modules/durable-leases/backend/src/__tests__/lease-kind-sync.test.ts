@@ -54,8 +54,10 @@ describe('LeaseKindSync', () => {
 		leases = mock<LeaseRepository>();
 		leases.fetchStoredDigests.mockResolvedValue([]);
 		leases.insertMissing.mockResolvedValue();
-		leases.replaceDataAndRevokeHeld.mockImplementation(async (_kind, rows) => rows.map((row) => row.key));
-		leases.removeOrMarkRemoved.mockResolvedValue({ marked: [], skipped: [] });
+		leases.replaceDataAndRevokeHeld.mockImplementation(async (_kind, rows) =>
+			rows.map((row) => row.key),
+		);
+		leases.removeOrMarkRemoved.mockResolvedValue({ deleted: [], marked: [], skipped: [] });
 		source = mock<LeaseSource>();
 		source.listDesired.mockResolvedValue([]);
 		txRunner = mock<TransactionRunner>();
@@ -302,8 +304,9 @@ describe('LeaseKindSync', () => {
 			);
 			leases.removeOrMarkRemoved.mockImplementation(async (_kind, keys) => {
 				const marked = keys.filter((key) => stuck.has(key));
-				for (const key of keys) if (!stuck.has(key)) stored.delete(key);
-				return { marked, skipped: [] };
+				const deleted = keys.filter((key) => !stuck.has(key) && stored.has(key));
+				for (const key of deleted) stored.delete(key);
+				return { deleted, marked, skipped: [] };
 			});
 		});
 
@@ -356,7 +359,7 @@ describe('LeaseKindSync', () => {
 
 		it('resyncs skipped keys after 1 s', async () => {
 			stored = new Set(['x']);
-			leases.removeOrMarkRemoved.mockResolvedValueOnce({ marked: [], skipped: ['x'] });
+			leases.removeOrMarkRemoved.mockResolvedValueOnce({ deleted: [], marked: [], skipped: ['x'] });
 
 			await sync.syncKeys(['x']);
 
