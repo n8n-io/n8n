@@ -42,34 +42,34 @@ export function useTypeAccessChanges(kind: RestrictedTypeKind, options: TypeAcce
 	): Promise<number | null> {
 		if (options.actions && !options.actions.includes(access)) return null;
 
-		const editable = selected.filter(({ name }) => options.rowOf(name)?.editable);
+		const editable = selected.flatMap((type) => {
+			const row = options.rowOf(type.name);
+			return row?.editable ? [{ type, current: row.access }] : [];
+		});
+		const reviewed: ReviewedAccess | null = access === 'allow' ? null : access;
 		// Projects decide restricts an allowed type in every project without an allow rule, but
 		// loosens a restricted one.
-		const needsReview = ({ name }: SelectedType) =>
-			access === 'deny' || (access === 'delegate' && options.rowOf(name)?.access === 'allow');
+		const needsReview = ({ current }: { current: PolicyAction }) =>
+			access === 'deny' || (access === 'delegate' && current === 'allow');
 		// A change that still waits for its review does not show yet, so the filter below would drop
 		// the choice that replaces it.
 		restrictReview.supersede(
 			kind,
-			editable.filter((type) => !needsReview(type)).map(({ name }) => name),
+			editable.filter((entry) => !needsReview(entry)).map(({ type }) => type.name),
 		);
 
 		// A save of the current access is not a no-op: the server can add a rule that names the type.
 		const toChange = editable.filter(
-			({ name }) => options.rowOf(name)?.access !== access || isUnsaved(name),
+			({ type, current }) => current !== access || isUnsaved(type.name),
 		);
 		if (toChange.length === 0) return null;
-		const toReview = toChange.filter(needsReview);
+		const toReview = toChange.filter(needsReview).map(({ type }) => type);
 		// A refused review leaves no pending entry, so the rows keep their access.
-		if (
-			toReview.length > 0 &&
-			(access === 'deny' || access === 'delegate') &&
-			!(await review(toReview, access, toChange.length))
-		) {
+		if (reviewed && toReview.length > 0 && !(await review(toReview, reviewed, toChange.length))) {
 			return null;
 		}
 
-		const names = toChange.map(({ name }) => name);
+		const names = toChange.map(({ type }) => type.name);
 		const changes = names.map((name): [string, PendingChange] => [name, start(name, access)]);
 		const result = await options.save(names, access);
 		settle(changes);
