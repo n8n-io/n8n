@@ -702,7 +702,6 @@ const loadTimezones = async () => {
 	}
 };
 
-/** A workflow in the error-workflow field. The empty choice has no active flag. */
 type ErrorWorkflowChoice = {
 	id: string;
 	name: string;
