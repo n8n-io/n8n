@@ -564,9 +564,11 @@ describe('analyzeLocalPackage', () => {
 		});
 		expect(getExitCode(result)).toBe(EXIT_CODES.SCAN_FAILED);
 		expect(
-			result.warnings?.map((warning) => warning.rule),
+			result.warnings
+				?.filter((warning) => warning.rule === '@n8n/community-nodes/require-homepage')
+				.map((warning) => warning.origin),
 			'a failed scan still reports the warnings of both lint runs',
-		).toContain('@n8n/community-nodes/require-homepage');
+		).toEqual(['source', 'package']);
 		expect(result.findings?.map((f) => [f.origin, f.file])).toEqual([
 			['source', path.join('nodes', 'Foo', 'Foo.node.ts')],
 			['package', path.join('dist', 'nodes', 'Foo', 'Foo.node.js')],
