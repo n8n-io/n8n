@@ -1,3 +1,4 @@
+import type { CustomMcpWorkflowTriggerKind } from '@n8n/api-types';
 import { EventService } from '@n8n/backend-services';
 import { isRecord } from '@n8n/utils/is-record';
 import { lazyImport } from '@n8n/utils/lazy-import';
@@ -21,6 +22,7 @@ import {
 	WorkflowToolPort,
 	type WorkflowToolInputSchema,
 	type WorkflowToolRefusal,
+	type WorkflowToolRunResult,
 } from '../ports/workflow-tool.port';
 import {
 	applyFixedInputs,
@@ -108,7 +110,41 @@ const RUN_STATUS_MESSAGES = {
 
 export type McpServerCaller = { userId: string; clientId?: string };
 
-type CallOutcome = { result: CallToolResult; status: 'success' | 'error' };
+type CallOutcome = {
+	result: CallToolResult;
+	status: 'success' | 'error';
+	/** The trigger of the workflow run, for telemetry. */
+	workflowTrigger?: CustomMcpWorkflowTriggerKind;
+};
+
+/** The answer of a workflow run, by its status. */
+function workflowRunOutcome(run: WorkflowToolRunResult): CallOutcome | { invalidInput: string } {
+	switch (run.status) {
+		case 'refused':
+			return { status: 'error', result: errorResult(REFUSAL_MESSAGES[run.reason]) };
+		case 'invalid_input':
+			return { invalidInput: run.message };
+		case 'busy':
+			return { status: 'error', result: errorResult(SERVER_BUSY_MESSAGE) };
+		case 'success':
+			return {
+				status: 'success',
+				result: { content: [{ type: 'text', text: JSON.stringify(run.output) }] },
+			};
+		case 'error':
+			// Other error texts can name hosts and tables of a private workflow.
+			return {
+				status: 'error',
+				result: errorResult(
+					run.error.nodeType === STOP_AND_ERROR_NODE_TYPE
+						? run.error.message
+						: GENERIC_FAILURE_MESSAGE,
+				),
+			};
+		default:
+			return { status: 'error', result: errorResult(RUN_STATUS_MESSAGES[run.status]) };
+	}
+}
 
 function isJsonValue(value: unknown): value is JSONValue {
 	if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) return true;
@@ -275,7 +311,8 @@ export class McpServerRuntimeService {
 			throw error;
 		}
 		const status = 'invalidInput' in outcome ? 'error' : outcome.status;
-		await this.trackCall(server, tool, caller, status, Date.now() - startedAt);
+		const workflowTrigger = 'invalidInput' in outcome ? undefined : outcome.workflowTrigger;
+		await this.trackCall(server, tool, caller, status, Date.now() - startedAt, workflowTrigger);
 		return outcome;
 	}
 
@@ -365,32 +402,10 @@ export class McpServerRuntimeService {
 				}),
 		);
 		if (!run) return { status: 'error', result: errorResult(SERVER_BUSY_MESSAGE) };
-
-		switch (run.status) {
-			case 'refused':
-				return { status: 'error', result: errorResult(REFUSAL_MESSAGES[run.reason]) };
-			case 'invalid_input':
-				return { invalidInput: run.message };
-			case 'busy':
-				return { status: 'error', result: errorResult(SERVER_BUSY_MESSAGE) };
-			case 'success':
-				return {
-					status: 'success',
-					result: { content: [{ type: 'text', text: JSON.stringify(run.output) }] },
-				};
-			case 'error':
-				// Other error texts can name hosts and tables of a private workflow.
-				return {
-					status: 'error',
-					result: errorResult(
-						run.error.nodeType === STOP_AND_ERROR_NODE_TYPE
-							? run.error.message
-							: GENERIC_FAILURE_MESSAGE,
-					),
-				};
-			default:
-				return { status: 'error', result: errorResult(RUN_STATUS_MESSAGES[run.status]) };
-		}
+		const outcome = workflowRunOutcome(run);
+		return 'invalidInput' in outcome || !('trigger' in run) || !run.trigger
+			? outcome
+			: { ...outcome, workflowTrigger: run.trigger };
 	}
 
 	private async inRunSlot<T extends object>(
@@ -447,6 +462,7 @@ export class McpServerRuntimeService {
 		caller: McpServerCaller,
 		status: 'success' | 'error',
 		durationMs: number,
+		workflowTrigger?: CustomMcpWorkflowTriggerKind,
 	): Promise<void> {
 		// The client name only labels the event. A failed lookup must not fail the call.
 		const clientName = caller.clientId
@@ -457,6 +473,7 @@ export class McpServerRuntimeService {
 			userId: caller.userId,
 			clientName: clientName ?? 'unknown',
 			toolKind: tool.kind,
+			...(workflowTrigger && { workflowTrigger }),
 			status,
 			durationMs,
 		});

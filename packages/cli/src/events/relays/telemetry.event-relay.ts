@@ -679,6 +679,7 @@ export class TelemetryEventRelay extends EventRelay {
 		source,
 		threadId,
 		toolKind,
+		workflowTrigger,
 	}: RelayEventMap['mcp-server-tool-added']) {
 		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_ADDED_TOOL_TO_CUSTOM_MCP_SERVER, {
 			server_id: serverId,
@@ -686,6 +687,7 @@ export class TelemetryEventRelay extends EventRelay {
 			source,
 			thread_id: threadId,
 			tool_kind: toolKind,
+			workflow_trigger: workflowTrigger,
 		});
 	}
 
@@ -694,6 +696,7 @@ export class TelemetryEventRelay extends EventRelay {
 		userId,
 		clientName,
 		toolKind,
+		workflowTrigger,
 		status,
 		durationMs,
 	}: RelayEventMap['mcp-server-tool-called']) {
@@ -702,6 +705,7 @@ export class TelemetryEventRelay extends EventRelay {
 			user_id: userId,
 			client_name: clientName,
 			tool_kind: toolKind,
+			workflow_trigger: workflowTrigger,
 			status,
 			duration_ms: durationMs,
 		});

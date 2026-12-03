@@ -198,6 +198,7 @@ describe('WorkflowToolAdapter', () => {
 			name: 'Get pipeline summary',
 			description: null,
 			inputSchema: { type: 'object' as const, additionalProperties: true },
+			trigger: 'executeWorkflow' as const,
 			nodeNames: ['When Executed by Another Workflow'],
 		};
 		runner.describe.mockResolvedValue(description);
@@ -216,6 +217,7 @@ describe('WorkflowToolAdapter', () => {
 			name: 'Draft workflow',
 			description: null,
 			inputSchema: { type: 'object' as const, additionalProperties: true },
+			trigger: 'executeWorkflow' as const,
 			nodeNames: ['When Executed by Another Workflow'],
 		};
 		runner.describe.mockResolvedValue(description);

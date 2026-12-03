@@ -2,6 +2,7 @@ import { zodSchemaToJsonSchema } from '@n8n/ai-utilities/json-schema';
 import {
 	INCOMPATIBLE_WORKFLOW_TOOL_BODY_NODE_TYPES,
 	SUPPORTED_WORKFLOW_TOOL_TRIGGERS,
+	type CustomMcpWorkflowTriggerKind,
 	type SupportedCustomMcpWorkflowTrigger,
 } from '@n8n/api-types';
 import type { WorkflowEntity } from '@n8n/db';
@@ -33,12 +34,7 @@ import {
 	type WorkflowInputFieldDef,
 } from './callable-workflow-input';
 
-export type CallableWorkflowTriggerKind =
-	| 'executeWorkflow'
-	| 'webhook'
-	| 'formTrigger'
-	| 'chatTrigger'
-	| 'scheduleTrigger';
+export type CallableWorkflowTriggerKind = CustomMcpWorkflowTriggerKind;
 
 export interface DetectedCallableTrigger {
 	node: INode;

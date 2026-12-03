@@ -1,4 +1,5 @@
 import type {
+	CustomMcpWorkflowTriggerKind,
 	McpServerActionSource,
 	McpServerToolDraftField,
 	McpServerToolKind,
@@ -26,6 +27,8 @@ export interface McpServerEventMap {
 	'mcp-server-tool-added': McpServerActor & {
 		serverId: string;
 		toolKind: McpServerToolKind;
+		/** The trigger of a workflow tool. Absent for an agent tool. */
+		workflowTrigger?: CustomMcpWorkflowTriggerKind;
 	};
 	'mcp-server-tool-drafted': McpServerActor & {
 		serverId: string;
@@ -45,6 +48,8 @@ export interface McpServerEventMap {
 		userId: string;
 		clientName: string;
 		toolKind: McpServerToolKind;
+		/** The trigger of a workflow tool run. Absent for an agent tool or a call that did not start a run. */
+		workflowTrigger?: CustomMcpWorkflowTriggerKind;
 		status: 'success' | 'error';
 		durationMs: number;
 	};

@@ -1,4 +1,4 @@
-import type { McpServerToolField } from '@n8n/api-types';
+import type { CustomMcpWorkflowTriggerKind, McpServerToolField } from '@n8n/api-types';
 import type { User } from '@n8n/db';
 
 import type { WorkflowToolInputSchema } from '../utils/workflow-tool-input-schema';
@@ -53,6 +53,8 @@ export type WorkflowToolDescription =
 			name: string;
 			description: string | null;
 			inputSchema: WorkflowToolInputSchema;
+			/** The trigger that the tool starts with. */
+			trigger?: CustomMcpWorkflowTriggerKind;
 			/** The text of each input in the trigger, by input name, when the name differs from it. */
 			inputLabels?: Record<string, string>;
 			nodeNames: string[];
@@ -77,6 +79,8 @@ export type WorkflowToolStartedRun = {
 	 * each server holds its slot until then.
 	 */
 	finished: Promise<void>;
+	/** The trigger that the run started with. */
+	trigger?: CustomMcpWorkflowTriggerKind;
 } & (
 	| { status: 'success'; output: unknown[] }
 	| {

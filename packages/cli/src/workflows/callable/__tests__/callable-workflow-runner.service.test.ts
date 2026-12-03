@@ -298,6 +298,7 @@ describe('CallableWorkflowRunner', () => {
 
 			await expect(runner.describe(PROJECT_ID, WORKFLOW_ID)).resolves.toEqual({
 				callable: true,
+				trigger: 'executeWorkflow',
 				name: 'Get pipeline summary',
 				description: 'Returns the open deals.',
 				inputSchema: {
@@ -582,7 +583,7 @@ describe('CallableWorkflowRunner', () => {
 				WAIT,
 			)) as CallableWorkflowStartedRun;
 
-			expect(result).toEqual({ ...outcome, executionId: 'exec-1' });
+			expect(result).toEqual({ ...outcome, executionId: 'exec-1', trigger: 'executeWorkflow' });
 			await finished;
 		});
 

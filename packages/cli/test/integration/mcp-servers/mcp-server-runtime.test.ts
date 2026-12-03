@@ -254,6 +254,7 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 			status: 'success',
 			executionId: '1',
 			finished: Promise.resolve(),
+			trigger: 'executeWorkflow',
 			output: [{ stage: 'Proposal', deals: 4 }],
 		});
 		const emit = vi.spyOn(Container.get(EventService), 'emit');
@@ -279,6 +280,7 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 				userId: member.id,
 				clientName: 'Claude Code',
 				toolKind: 'workflow',
+				workflowTrigger: 'executeWorkflow',
 				status: 'success',
 			}),
 		);

@@ -7317,6 +7317,21 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
+		it('tracks the trigger of an added workflow tool', () => {
+			mcpEventService.emit('mcp-server-tool-added', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				source: 'ui',
+				toolKind: 'workflow',
+				workflowTrigger: 'formTrigger',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_ADDED_TOOL_TO_CUSTOM_MCP_SERVER,
+				expect.objectContaining({ tool_kind: 'workflow', workflow_trigger: 'formTrigger' }),
+			);
+		});
+
 		it('tracks a tool draft, with the field and the status', () => {
 			mcpEventService.emit('mcp-server-tool-drafted', {
 				serverId: 'server-1',
@@ -7379,6 +7394,7 @@ describe('TelemetryEventRelay', () => {
 				userId: 'user-1',
 				clientName: 'Claude Code',
 				toolKind: 'workflow',
+				workflowTrigger: 'webhook',
 				status: 'error',
 				durationMs: 1200,
 			});
@@ -7390,6 +7406,7 @@ describe('TelemetryEventRelay', () => {
 					user_id: 'user-1',
 					client_name: 'Claude Code',
 					tool_kind: 'workflow',
+					workflow_trigger: 'webhook',
 					status: 'error',
 					duration_ms: 1200,
 				},

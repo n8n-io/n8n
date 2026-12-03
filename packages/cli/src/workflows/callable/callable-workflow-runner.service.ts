@@ -38,6 +38,7 @@ import {
 	shouldCaptureCallableTriggerResponse,
 	toCallableTriggerInputJsonSchema,
 	type CallableWorkflowInputSchema,
+	type CallableWorkflowTriggerKind,
 	type DetectedCallableTrigger,
 } from './callable-workflow-triggers';
 import { CallableWorkflowUnavailableError } from './callable-workflow-unavailable.error';
@@ -79,6 +80,8 @@ export type CallableWorkflowDescription =
 			name: string;
 			description: string | null;
 			inputSchema: CallableWorkflowInputSchema;
+			/** The trigger that the tool starts with. */
+			trigger: CallableWorkflowTriggerKind;
 			/** The text of each input in the trigger, by input name, when the name differs from it. */
 			inputLabels?: Record<string, string>;
 			/** The node names of the workflow version that was read. */
@@ -107,6 +110,8 @@ export type CallableWorkflowStartedRun = {
 	 * node settles it too, and the part that resumes later is not counted.
 	 */
 	finished: Promise<void>;
+	/** The trigger that the run started with. */
+	trigger?: CallableWorkflowTriggerKind;
 } & (
 	| { status: 'success'; output: unknown[] }
 	| {
@@ -187,6 +192,7 @@ export class CallableWorkflowRunner {
 			name: workflow.name,
 			description: workflow.description ?? null,
 			inputSchema: toCallableTriggerInputJsonSchema(trigger),
+			trigger: trigger.triggerType,
 			...(inputLabels ? { inputLabels } : {}),
 			nodeNames: workflow.nodes.map((node) => node.name),
 		};
@@ -258,9 +264,10 @@ export class CallableWorkflowRunner {
 			throw error;
 		}
 		const finished = this.whenFinished(executionId).finally(release);
+		const started = { executionId, finished, trigger: trigger.triggerType };
 
 		const run = await this.waitForRun(executionId, options.waitMs);
-		if (run === 'running' || run === 'canceled') return { status: run, executionId, finished };
+		if (run === 'running' || run === 'canceled') return { status: run, ...started };
 
 		if (capturedResponseSettled && capturedResponse === undefined) {
 			// Flush an already-resolved response microtask without blocking when no response was sent.
@@ -273,7 +280,7 @@ export class CallableWorkflowRunner {
 				includeData: true,
 				unflattenData: true,
 			}));
-		if (!execution) return { status: 'unknown', executionId, finished };
+		if (!execution) return { status: 'unknown', ...started };
 
 		let response: IExecuteResponsePromiseData | undefined;
 		if (capturedResponse !== undefined) {
@@ -284,13 +291,12 @@ export class CallableWorkflowRunner {
 				});
 			} catch (error) {
 				const message = error instanceof Error ? error.message : String(error);
-				return { status: 'error', error: { message }, executionId, finished };
+				return { status: 'error', error: { message }, ...started };
 			}
 		}
 		return {
 			...toRunOutcome(execution.status, execution.data, workflow.nodes, trigger, response),
-			executionId,
-			finished,
+			...started,
 		};
 	}
 

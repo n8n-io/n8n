@@ -269,6 +269,7 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/tools', () => {
 			serverId,
 			userId: editor.id,
 			toolKind: 'workflow',
+			workflowTrigger: 'executeWorkflow',
 			source: 'ui',
 		});
 		emit.mockRestore();
