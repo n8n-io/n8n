@@ -1,4 +1,4 @@
-import type { FolderRepository } from '@n8n/db';
+import type { AgentTraceCollectionService } from '@/modules/agents/agent-trace-collection.service';
 import { AgentProjectDeletionRepository } from '@/modules/agents/repositories/agent-project-deletion.repository';
 import type {
 	AgentSessionOrigin,
@@ -13,11 +13,13 @@ import {
 	type CredentialProvider,
 } from '@n8n/agents';
 import { createTeamProject, mockLogger, testDb, testModules } from '@n8n/backend-test-utils';
-import { AgentsConfig, AiConfig, GlobalConfig } from '@n8n/config';
+import { AgentsConfig, AiConfig } from '@n8n/config';
 import {
 	ServiceAccountRepository,
 	SettingsRepository,
 	UserRepository,
+	type AgentExecutionStatisticsRepository,
+	type FolderRepository,
 	type OperationContext,
 	type User,
 } from '@n8n/db';
@@ -34,9 +36,14 @@ import { v4 as uuid } from 'uuid';
 import { mock } from 'vitest-mock-extended';
 import { z } from 'zod';
 
+import { createAgent, ensureInstanceAgent } from '@test-integration/db/agents';
+
 import type { AgentUsageTelemetryService } from '@/modules/agents/agent-usage-telemetry.service';
+import type { AgentExecutionMetrics } from '@/modules/agents/agent-execution-metrics';
+import type { AgentGoalBasedTelemetryService } from '@/modules/agents/agent-goal-based-telemetry.service';
 import type { Publisher } from '@n8n/backend-services';
 import type { ExternalHooks } from '@/external-hooks';
+import { AgentAttentionFlagRepository } from '@/modules/agents/repositories/agent-attention-flag.repository';
 import { AgentBackgroundJobRepository } from '@/modules/agents/repositories/agent-background-job.repository';
 import { AgentBackgroundJobService } from '@/modules/agents/background/agent-background-job.service';
 import { SubAgentBackgroundRunner } from '@/modules/agents/background/sub-agent-background-runner';
@@ -58,7 +65,8 @@ import {
 	encodeAgentSandboxHostMetadata,
 	hashAgentSandboxPrincipal,
 } from '@/modules/agents/agent-sandbox-principal';
-import type { IntegrationMessageContextService } from '@/modules/agents/integrations/integration-message-context.service';
+import { IntegrationMessageContextService } from '@/modules/agents/integrations/integration-message-context.service';
+import { AgentResourceRepository } from '@/modules/agents/repositories/agent-resource.repository';
 import type { AgentChatAttachmentService } from '@/modules/agents/agent-chat-attachment.service';
 import type { AgentChatExecutionService } from '@/modules/agents/agent-chat-execution.service';
 import { buildInboundUserMessage } from '@/modules/agents/utils/inbound-attachments';
@@ -67,6 +75,10 @@ import { formatPreviewSessionContext } from '@/modules/agents/format-agent-sessi
 import { AgentExecutionService } from '@/modules/agents/agent-execution.service';
 import { AgentsSettingsService } from '@/modules/agents/agents-settings.service';
 import type { AgentExecutionUpdateBroadcaster } from '@/modules/agents/agent-execution-update-broadcaster';
+import {
+	AGENT_EXECUTION_LIVENESS_GRACE_MS,
+	AgentExecutionLiveness,
+} from '@/modules/agents/agent-execution-liveness';
 import { AgentInterruptedExecutionSweeper } from '@/modules/agents/agent-interrupted-execution-sweeper';
 import { AgentTurnExecutionService } from '@/modules/agents/agent-turn-execution.service';
 import type { AgentExecutionStreamChunk } from '@/modules/agents/types/agent-steering';
@@ -99,7 +111,6 @@ import { AgentCheckpointRepository } from '@/modules/agents/repositories/agent-c
 import { AgentChatAttachment } from '@/modules/agents/entities/agent-chat-attachment.entity';
 import type { AgentExecutionThread } from '@/modules/agents/entities/agent-execution-thread.entity';
 import type { AgentExecution } from '@/modules/agents/entities/agent-execution.entity';
-import type { Agent } from '@/modules/agents/entities/agent.entity';
 import { AgentChatAttachmentRepository } from '@/modules/agents/repositories/agent-chat-attachment.repository';
 import { AgentUserDeletionRepository } from '@/modules/agents/repositories/agent-user-deletion.repository';
 import { AgentExecutionThreadRepository } from '@/modules/agents/repositories/agent-execution-thread.repository';
@@ -152,14 +163,13 @@ describe('AgentExecutionRepository', () => {
 		const project = await createTeamProject();
 		projectId = project.id;
 
-		const agent = agentRepo.create({
+		const agent = await createAgent({
 			id: uuid(),
 			name: 'Test Agent',
 			projectId,
 			integrations: [],
 			tools: {},
-		} as Partial<Agent>);
-		await agentRepo.save(agent);
+		});
 		agentId = agent.id;
 	});
 
@@ -186,7 +196,13 @@ describe('AgentExecutionRepository', () => {
 			connection ?? repository.manager.connection,
 			mockLogger(),
 		);
-		const executions = connection ? new AgentExecutionRepository(connection, txRunner) : repository;
+		const executions = connection
+			? new AgentExecutionRepository(
+					connection,
+					txRunner,
+					new AgentAttentionFlagRepository(connection, txRunner),
+				)
+			: repository;
 		const threads = connection
 			? new AgentExecutionThreadRepository(
 					connection,
@@ -233,6 +249,15 @@ describe('AgentExecutionRepository', () => {
 			messageRepository,
 			systemAgents,
 			Container.get(AgentProjectDeletionRepository),
+			new AgentAttentionFlagRepository(connection ?? repository.manager.connection, txRunner),
+			new IntegrationMessageContextService(
+				new AgentThreadRepository(connection ?? repository.manager.connection, txRunner),
+				new AgentResourceRepository(connection ?? repository.manager.connection),
+				mockLogger(),
+			),
+			mock<AgentExecutionMetrics>(),
+			mock<AgentGoalBasedTelemetryService>(),
+			mock<AgentTraceCollectionService>(),
 		);
 		const queueUpdates = mock<AgentExecutionUpdateBroadcaster>();
 		const settingsService = new AgentsSettingsService(
@@ -267,7 +292,6 @@ describe('AgentExecutionRepository', () => {
 				? new AgentRepository(
 						connection,
 						txRunner,
-						Container.get(GlobalConfig),
 						mock<FolderRepository>(),
 						Container.get(ServiceAccountRepository),
 					)
@@ -278,6 +302,7 @@ describe('AgentExecutionRepository', () => {
 			steering,
 			settingsService,
 			systemAgents,
+			mock<AgentGoalBasedTelemetryService>(),
 		);
 		const chatExecutionService = mock<AgentChatExecutionService>();
 		chatExecutionService.withTurnLock.mockImplementation(
@@ -1089,15 +1114,13 @@ describe('AgentExecutionRepository', () => {
 		const nestedRunId = uuid();
 		const otherThreadRunId = uuid();
 		const otherAgentRunId = uuid();
-		const otherAgent = await agentRepo.save(
-			agentRepo.create({
-				id: uuid(),
-				name: 'Other Agent',
-				projectId,
-				integrations: [],
-				tools: {},
-			}),
-		);
+		const otherAgent = await createAgent({
+			id: uuid(),
+			name: 'Other Agent',
+			projectId,
+			integrations: [],
+			tools: {},
+		});
 		const childThread = await createThread({
 			id: uuid(),
 			agentId: otherAgent.id,
@@ -1563,6 +1586,7 @@ describe('AgentExecutionRepository', () => {
 				mock<AgentsSettingsService>(),
 				mock<AgentSkillRefsService>(),
 				mock<UserRepository>(),
+				mock<AgentExecutionStatisticsRepository>(),
 			);
 			const resume = async (
 				user: User,
@@ -1655,9 +1679,7 @@ describe('AgentExecutionRepository', () => {
 			timeline,
 		});
 		await repository.update(executionId, {
-			updatedAt: new Date(
-				Date.now() - AgentInterruptedExecutionSweeper.LIVENESS_GRACE_SECONDS * 1000 - 1,
-			),
+			updatedAt: new Date(Date.now() - AGENT_EXECUTION_LIVENESS_GRACE_MS - 1),
 		});
 		const sweeper = new AgentInterruptedExecutionSweeper(
 			mockLogger(),
@@ -1665,7 +1687,7 @@ describe('AgentExecutionRepository', () => {
 			executionService,
 			mock<AgentBackgroundJobService>(),
 			mock<AgentWakeService>(),
-			new AgentsConfig(),
+			Container.get(AgentExecutionLiveness),
 		);
 		await sweeper.sweep();
 		const recovered = await repository.findOneByOrFail({ id: executionId });
@@ -2940,10 +2962,11 @@ describe('AgentExecutionRepository', () => {
 				registry.register({
 					agentId: systemAgentId,
 					name: 'Test System Agent',
+					authorizeUser: async () => true,
 					authorize: async () => true,
 					prepareTurn: vi.fn(),
 				});
-				await agentRepo.ensureInstanceAgent(systemAgentId, 'Test System Agent');
+				await ensureInstanceAgent(systemAgentId, 'Test System Agent');
 				return recordingServices(undefined, undefined, registry);
 			}
 
@@ -3003,7 +3026,7 @@ describe('AgentExecutionRepository', () => {
 
 			it('refuses a system message for an agent without a registered provider', async () => {
 				const services = recordingServices();
-				await agentRepo.ensureInstanceAgent(systemAgentId, 'Test System Agent');
+				await ensureInstanceAgent(systemAgentId, 'Test System Agent');
 
 				await expect(services.queue.enqueue(systemInput(uuid(), 'Hello', 'new'))).rejects.toThrow(
 					'Agent not found',
@@ -3013,7 +3036,7 @@ describe('AgentExecutionRepository', () => {
 			it('refuses a system message without a provider while custom agents are turned off', async () => {
 				const services = recordingServices();
 				await services.settingsService.setEnabled(false);
-				await agentRepo.ensureInstanceAgent(systemAgentId, 'Test System Agent');
+				await ensureInstanceAgent(systemAgentId, 'Test System Agent');
 
 				await expect(services.queue.enqueue(systemInput(uuid(), 'Hello', 'new'))).rejects.toThrow(
 					'Agent not found',
@@ -3128,10 +3151,11 @@ describe('AgentExecutionRepository', () => {
 			registry.register({
 				agentId: systemAgentId,
 				name: 'Test System Agent',
+				authorizeUser: async () => true,
 				authorize: async () => true,
 				prepareTurn: vi.fn(),
 			});
-			await agentRepo.ensureInstanceAgent(systemAgentId, 'Test System Agent');
+			await ensureInstanceAgent(systemAgentId, 'Test System Agent');
 			const services = recordingServices(undefined, undefined, registry);
 			const threadId = uuid();
 			const target = {
@@ -4244,15 +4268,13 @@ describe('AgentExecutionRepository', () => {
 		const owner = await createMember();
 		const other = await createAdmin();
 		const otherProject = await createTeamProject();
-		const otherAgent = await agentRepo.save(
-			agentRepo.create({
-				id: uuid(),
-				name: 'Other agent',
-				projectId,
-				integrations: [],
-				tools: {},
-			}),
-		);
+		const otherAgent = await createAgent({
+			id: uuid(),
+			name: 'Other agent',
+			projectId,
+			integrations: [],
+			tools: {},
+		});
 		const { executionService, txRunner } = recordingServices();
 		const access = { accessScope: 'user' as const, ownerId: owner.id };
 		const { thread } = await txRunner.run(

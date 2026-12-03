@@ -13,6 +13,7 @@ import type {
 	NativeToolDeferralConfig,
 } from '../../types';
 import type { AgentPersistenceOptions, ExecutionOptions } from '../../types/sdk/agent';
+import type { ReasoningReplayScope } from '../../types/sdk/provider';
 import { lockAdditionalProperties } from '../../utils/json-schema';
 import { getCatalogModelId, getModelIdString } from '../../utils/model';
 import { isZodSchema } from '../../utils/zod';
@@ -46,6 +47,7 @@ import {
 	buildCallPromptCacheOptions,
 	buildInstructionPromptCacheOptions,
 	mergeProviderOptions,
+	moveCallCacheControlToLastMessage,
 } from '../model/prompt-cache';
 import {
 	getProviderQuirks,
@@ -278,6 +280,7 @@ export class RuntimeContextBuilder {
 			combinedVolatileInstructions || undefined,
 			supportsSplitSystemMessages(this.config.model),
 			splitModelId(this.modelId).provider,
+			this.replayReasoningScope(),
 		);
 		const preparedMessages =
 			this.nativeToolDeferral?.prepareMessages?.(messages, tools.aiTools, tools.searchToolName) ??
@@ -291,14 +294,21 @@ export class RuntimeContextBuilder {
 			modelId: this.modelId,
 			staticToolCacheName: tools.staticToolCacheName,
 		});
-		const openRouterCache = applyOpenRouterPromptCache({
+		const moved = moveCallCacheControlToLastMessage({
 			system,
 			messages: cached.messages,
+			aiTools: cached.aiTools,
 			providerOptions,
+			modelId: this.modelId,
+		});
+		const openRouterCache = applyOpenRouterPromptCache({
+			system,
+			messages: moved.messages,
+			providerOptions: moved.providerOptions,
 			promptCaching: this.config.promptCaching,
 			modelId: this.modelId,
 		});
-		return { ...cached, ...openRouterCache };
+		return { ...cached, messages: moved.messages, ...openRouterCache };
 	}
 
 	/** Native search and the tool catalog both keep the tool prefix fixed, so it can carry a cache point. */
@@ -488,6 +498,12 @@ export class RuntimeContextBuilder {
 			fragments.unshift(UNTRUSTED_OUTPUT_DOCTRINE);
 		}
 		return fragments;
+	}
+
+	/** The reasoning replay scope asked for in the thinking config, if any. */
+	private replayReasoningScope(): ReasoningReplayScope | undefined {
+		const thinking = this.config.thinking;
+		return thinking && 'replayReasoning' in thinking ? thinking.replayReasoning : undefined;
 	}
 
 	/** Build the providerOptions object for provider-specific thinking config. */

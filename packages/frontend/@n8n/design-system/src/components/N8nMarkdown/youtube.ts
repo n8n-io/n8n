@@ -1,6 +1,5 @@
 import type MarkdownIt from 'markdown-it';
-import type { Token } from 'markdown-it';
-import type StateInline from 'markdown-it/lib/rules_inline/state_inline';
+import type { StateInline, Token } from 'markdown-it';
 
 import { serializeAttr } from '../../utils/markdown';
 

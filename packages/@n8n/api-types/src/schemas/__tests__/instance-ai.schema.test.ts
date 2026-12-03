@@ -40,6 +40,9 @@ import {
 	INSTANCE_AI_THREAD_MESSAGES_MAX_LIMIT,
 	INSTANCE_AI_THREAD_MESSAGES_MAX_PAGE,
 	instanceAiEvalSeedAgentSchema,
+	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES,
+	findSeedKnowledgeFileIssues,
+	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_TOTAL_MAX_BYTES,
 	instanceAiAttachmentSchema,
 	instanceAiHandoffContextSchema,
 	instanceAiResourceAttachmentSchema,
@@ -59,10 +62,13 @@ describe('app blueprint schema', () => {
 	const blueprint = {
 		name: 'Planner',
 		namespace: 'planner',
-		visibility: 'project',
 		description: 'Plan weekly tasks.',
 		theme: 'both',
 	} as const;
+
+	it('ignores the visibility of blueprints from older threads', () => {
+		expect(appBlueprintSchema.parse({ ...blueprint, visibility: 'instance' })).toEqual(blueprint);
+	});
 
 	it('accepts existing and new planned bindings', () => {
 		expect(
@@ -226,6 +232,112 @@ describe('instanceAiEventSchema', () => {
 		};
 
 		expect(instanceAiEventSchema.parse(event)).toEqual(event);
+	});
+
+	describe('workflow-draft events', () => {
+		const draftEvent = {
+			type: 'workflow-draft',
+			runId: 'run-1',
+			agentId: 'agent-1',
+			payload: {
+				filePath: 'src/workflows/demo.workflow.ts',
+				workflowId: 'wf-1',
+				revision: 2,
+				workflow: {
+					name: 'Demo',
+					nodes: [
+						{
+							id: 'node-1',
+							name: 'Start',
+							type: 'n8n-nodes-base.manualTrigger',
+							typeVersion: 1,
+							position: [0, 0],
+							parameters: {},
+						},
+					],
+					connections: {
+						Start: { main: [[{ node: 'Set', type: 'main', index: 0 }]] },
+					},
+				},
+			},
+		};
+
+		it('parses a draft of a bound workflow', () => {
+			expect(instanceAiEventSchema.parse(draftEvent)).toEqual(draftEvent);
+		});
+
+		it('parses a draft without a workflow id', () => {
+			const { workflowId: _workflowId, ...payload } = draftEvent.payload;
+			const event = { ...draftEvent, payload };
+
+			expect(instanceAiEventSchema.parse(event)).toEqual(event);
+		});
+
+		it('keeps the node groups of a draft', () => {
+			const nodeGroups = [
+				{ id: 'g-1', name: 'Intake', nodeIds: ['node-1'], description: 'Reads leads' },
+			];
+			const event = {
+				...draftEvent,
+				payload: {
+					...draftEvent.payload,
+					workflow: { ...draftEvent.payload.workflow, nodeGroups },
+				},
+			};
+
+			const parsed = instanceAiEventSchema.parse(event);
+
+			expect(parsed.type === 'workflow-draft' && parsed.payload.workflow.nodeGroups).toEqual(
+				nodeGroups,
+			);
+		});
+
+		it('rejects a draft without a file path', () => {
+			const { filePath: _filePath, ...payload } = draftEvent.payload;
+
+			expect(instanceAiEventSchema.safeParse({ ...draftEvent, payload }).success).toBe(false);
+		});
+
+		it('is ephemeral, so drafts are never persisted or replayed', () => {
+			expect(INSTANCE_AI_EPHEMERAL_EVENT_TYPES.has('workflow-draft')).toBe(true);
+		});
+	});
+
+	describe('workflow-draft-issues events', () => {
+		const issuesEvent = {
+			type: 'workflow-draft-issues',
+			runId: 'run-1',
+			agentId: 'agent-1',
+			payload: {
+				filePath: 'src/workflows/demo.workflow.ts',
+				revision: 2,
+				issues: [
+					{ code: 'SET_INVALID_ASSIGNMENT', message: 'Bad assignment', nodeName: 'Set' },
+					{ code: 'GROUP_DROPPED_OVER_CEILING', message: 'Too many groups' },
+				],
+			},
+		};
+
+		it('parses issues with and without a node name', () => {
+			expect(instanceAiEventSchema.parse(issuesEvent)).toEqual(issuesEvent);
+		});
+
+		it('rejects issues without a file path', () => {
+			const { filePath: _filePath, ...payload } = issuesEvent.payload;
+
+			expect(instanceAiEventSchema.safeParse({ ...issuesEvent, payload }).success).toBe(false);
+		});
+
+		it('rejects more than 50 issues', () => {
+			const issues = Array.from({ length: 51 }, () => issuesEvent.payload.issues[0]);
+			const event = { ...issuesEvent, payload: { ...issuesEvent.payload, issues } };
+
+			expect(instanceAiEventSchema.safeParse(event).success).toBe(false);
+		});
+
+		it('is ephemeral, so issues are never persisted or replayed', () => {
+			expect(INSTANCE_AI_EPHEMERAL_EVENT_TYPES.has('workflow-draft-issues')).toBe(true);
+		});
 	});
 
 	it('keeps setup-items durable (not ephemeral) so snapshots survive refresh', () => {
@@ -438,11 +550,12 @@ describe('applyBranchReadOnlyOverrides', () => {
 		expect(result.deleteCredential).toBe('require_approval');
 		expect(result.restoreWorkflowVersion).toBe('require_approval');
 		expect(result.mutateDataTableRows).toBe('require_approval');
-		expect(result.createSkill).toBe('require_approval');
-		expect(result.updateSkill).toBe('require_approval');
-		expect(result.deleteSkill).toBe('require_approval');
+		expect(result.deleteMcpServer).toBe('require_approval');
 
 		// These should all be blocked
+		expect(result.createSkill).toBe('blocked');
+		expect(result.updateSkill).toBe('blocked');
+		expect(result.deleteSkill).toBe('blocked');
 		expect(result.createWorkflow).toBe('blocked');
 		expect(result.updateWorkflow).toBe('blocked');
 		expect(result.runWorkflow).toBe('blocked');
@@ -722,7 +835,6 @@ describe('isDisplayableConfirmationRequest', () => {
 					appBlueprint: {
 						name: 'Planner',
 						namespace: 'planner',
-						visibility: 'project',
 						description: 'Plan weekly tasks.',
 						theme: 'both',
 					},
@@ -933,7 +1045,7 @@ describe('domain-access grant keys', () => {
 describe('instanceAiEvalSeedAgentSchema resource references', () => {
 	const config = {
 		name: 'Support Triage',
-		model: 'anthropic/claude-sonnet-4-5',
+		model: 'anthropic/claude-sonnet-5-5',
 		instructions: 'Triage inbound tickets.',
 	};
 	const agent = (over: Record<string, unknown> = {}) => ({
@@ -1120,6 +1232,120 @@ describe('instanceAiEvalSeedAgentSchema resource references', () => {
 			],
 		});
 		expect(backed).toEqual([]);
+	});
+});
+
+describe('instanceAiEvalSeedAgentSchema knowledge files', () => {
+	const agent = (knowledgeFiles: unknown) => ({
+		id: 'AgEnT12345678901',
+		config: {
+			name: 'Front Desk',
+			model: 'anthropic/claude-sonnet-5-5',
+			instructions: 'Answer from the manuals.',
+		},
+		knowledgeFiles,
+	});
+	const file = (name: string, content = 'Check-in starts at 3 pm.') => ({ name, content });
+	const parse = (knowledgeFiles: unknown) =>
+		instanceAiEvalSeedAgentSchema.safeParse(agent(knowledgeFiles));
+	const errorOf = (result: { success: boolean; error?: { issues: unknown[] } }) =>
+		result.success ? '' : JSON.stringify(result.error?.issues);
+
+	it('accepts markdown, text and csv files', () => {
+		const result = parse([file('checkin.md'), file('rates.csv'), file('notes.txt')]);
+		expect(result.success).toBe(true);
+	});
+
+	it('rejects an extension the seed cannot carry as text', () => {
+		const result = parse([file('manual.pdf')]);
+		expect(result.success).toBe(false);
+		expect(errorOf(result)).toContain('.md, .txt or .csv');
+	});
+
+	it('rejects two files with the same name', () => {
+		// The knowledge base refuses a duplicate name, so the restore would fail late.
+		const result = parse([file('checkin.md'), file('checkin.md', 'other')]);
+		expect(result.success).toBe(false);
+		expect(errorOf(result)).toContain('Duplicate knowledge file name');
+	});
+
+	it('rejects more than ten files', () => {
+		const files = Array.from({ length: 11 }, (_, index) => file(`manual-${index}.md`));
+		expect(parse(files).success).toBe(false);
+	});
+
+	it('rejects a file above the size limit, counted in bytes', () => {
+		// Two bytes per character, so the character count alone would pass.
+		const content = 'é'.repeat(INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES / 2 + 1);
+		const result = parse([file('big.md', content)]);
+		expect(result.success).toBe(false);
+		expect(errorOf(result)).toContain('larger than');
+	});
+
+	it('rejects an empty file', () => {
+		expect(parse([file('empty.md', '')]).success).toBe(false);
+	});
+
+	it('rejects a name with a path in it', () => {
+		expect(parse([file('manuals/checkin.md')]).success).toBe(false);
+	});
+
+	it('rejects a name that is only an extension, which the knowledge base reads as no extension', () => {
+		expect(parse([file('.md')]).success).toBe(false);
+	});
+
+	it('accepts a base name that ends in a dot, which the knowledge base still reads as an extension', () => {
+		expect(parse([file('hotel..md')]).success).toBe(true);
+	});
+
+	it('rejects a name with a delete character', () => {
+		expect(parse([file('check\u007fin.md')]).success).toBe(false);
+	});
+});
+
+describe('findSeedKnowledgeFileIssues', () => {
+	const config = { name: 'Desk', model: 'anthropic/claude-sonnet-5-5', instructions: 'x' };
+	const fullFile = (name: string) => ({
+		name,
+		content: 'x'.repeat(INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES),
+	});
+
+	it('accepts files up to the total limit across agents', () => {
+		const rest =
+			INSTANCE_AI_EVAL_SEED_KNOWLEDGE_TOTAL_MAX_BYTES -
+			2 * INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES;
+		const agents = [
+			{ id: 'agentOne0001', config, knowledgeFiles: [fullFile('a.md')] },
+			{
+				id: 'agentTwo0001',
+				config,
+				knowledgeFiles: [fullFile('b.md'), { name: 'c.md', content: 'x'.repeat(rest) }],
+			},
+		];
+		expect(findSeedKnowledgeFileIssues(agents)).toEqual([]);
+	});
+
+	it('flags files whose total across agents is above the limit', () => {
+		// Each file fits, but the restore request and the case carry them all.
+		const agents = [
+			{ id: 'agentOne0001', config, knowledgeFiles: [fullFile('a.md'), fullFile('b.md')] },
+			{ id: 'agentTwo0001', config, knowledgeFiles: [fullFile('c.md')] },
+		];
+		expect(findSeedKnowledgeFileIssues(agents)).toEqual([
+			expect.stringContaining('knowledge files total'),
+		]);
+	});
+
+	it('is enforced by the restore request', () => {
+		const result = InstanceAiEvalRestoreThreadRequest.safeParse({
+			threadId: '6f1f2f8e-3a0b-4c8e-9f0a-1b2c3d4e5f60',
+			messages: [],
+			agents: [
+				{ id: 'agentOne0001', config, knowledgeFiles: [fullFile('a.md'), fullFile('b.md')] },
+				{ id: 'agentTwo0001', config, knowledgeFiles: [fullFile('c.md'), fullFile('d.md')] },
+			],
+		});
+		expect(result.success).toBe(false);
 	});
 });
 

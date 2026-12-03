@@ -32,11 +32,6 @@ onBeforeUnmount(() => {
 	isUnmounted = true;
 });
 
-function onComposerBlur() {
-	// A focus call during the blur event is ignored. Wait until the event finishes.
-	void nextTick(() => focusComposer());
-}
-
 function onSubmit() {
 	const text = draft.value.trim();
 	if (!text || props.disabled) return;
@@ -81,7 +76,6 @@ function onSelectTemplate(template: AgentTemplate) {
 				:disabled="disabled"
 				:placeholder="i18n.baseText('agents.list.intro.placeholder')"
 				input-test-id="agents-list-intro-input"
-				@blur="onComposerBlur"
 				@submit="onSubmit"
 			/>
 		</div>

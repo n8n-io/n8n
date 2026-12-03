@@ -13,13 +13,12 @@ import type {
 } from '@n8n/api-types';
 import { isPromotionGitHostType } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { EventService } from '@n8n/backend-services';
+import { EventService, loginIdOf } from '@n8n/backend-services';
 import { ProjectRepository, TransactionRunner, type OperationContext, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { isDeepStrictEqual } from 'node:util';
 
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
-import { loginIdOf } from '@/events/login-id';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 import type { PromotionEnvironment } from './database/entities/promotion-environment.entity';
@@ -38,6 +37,7 @@ import {
 	storePromotionRemote,
 	type PromotionStoredEnvironmentRemote,
 } from './git-hosts/git-host-remote';
+import { assertProjectEnvironmentsAvailable } from './project-environments-flag';
 import { PromotionCheckoutCleanupService } from './promotion-checkout-cleanup.service';
 import { mapPromotionConflicts } from './promotion-conflicts';
 import { PromotionProvidersService } from './promotion-providers.service';
@@ -105,6 +105,7 @@ export class PromotionEnvironmentsService {
 		actor: User,
 		ctx: OperationContext = {},
 	): Promise<PromotionEnvironmentPublicDto> {
+		if (input.scope === 'projects') assertProjectEnvironmentsAvailable();
 		const provider = await this.providersService.getEntity(input.providerId);
 		this.gitService.validateRemoteUrl(input.remote.remoteUrl, provider.authType);
 		const remote = storePromotionRemote(provider, input.remote);
@@ -304,6 +305,7 @@ export class PromotionEnvironmentsService {
 		environmentId,
 		projectId,
 	}: ManageProjectLinkOptions): Promise<PromotionEnvironmentProjectPublicDto> {
+		assertProjectEnvironmentsAvailable();
 		const environment = await this.getEntity(environmentId);
 		this.assertLinkableScope(environment.scope);
 		await this.assertProjectAccess(user, projectId);
@@ -317,6 +319,7 @@ export class PromotionEnvironmentsService {
 	}
 
 	async removeProject({ user, environmentId, projectId }: ManageProjectLinkOptions): Promise<void> {
+		assertProjectEnvironmentsAvailable();
 		const { direction } = await this.getEntity(environmentId);
 		await this.assertProjectAccess(user, projectId);
 
@@ -434,7 +437,7 @@ export class PromotionEnvironmentsService {
 	}
 
 	// Manage links only for projects the caller can edit, on top of the route's
-	// global `promotions:manageProjects` scope.
+	// global `promotions:manageEnvironments` scope.
 	private async assertProjectAccess(user: User, projectId: string) {
 		const allowed = await userHasScopes(user, ['project:update'], false, { projectId });
 		if (!allowed) throw new ForbiddenError('You do not have access to this project');

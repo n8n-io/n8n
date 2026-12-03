@@ -1,4 +1,5 @@
 import {
+	AGENT_BUILDER_TOOL_NAMES,
 	buildDataTablesSessionGrantKey,
 	buildExecuteNodeSessionGrantKey,
 	buildRunStepSessionGrantKey,
@@ -7,6 +8,7 @@ import {
 	buildWorkflowActionSessionGrantKey,
 	buildCleanupTestExecutionsSessionGrantKey,
 	buildWorkspaceSessionGrantKey,
+	callCarriesInputFiles,
 	CHANGE_DATA_TABLES_TOOL_NAME,
 	DATA_TABLE_WRITE_TOOL_ACTIONS,
 	getDataTableCallAction,
@@ -23,7 +25,7 @@ import {
 } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 
-/** Workflow tool actions whose approval the backend stores as a per-workflow grant. */
+/** Workflow tool actions whose approval the backend stores as a thread grant. */
 const WORKFLOW_GRANT_ACTIONS = new Set([
 	'delete',
 	'unarchive',
@@ -89,6 +91,8 @@ export function buildAlwaysAllowKeys(
 	if (rawToolName === CHANGE_DATA_TABLES_TOOL_NAME) {
 		return grantableBatchActions(args).map(buildDataTablesSessionGrantKey);
 	}
+	// The backend asks again for every run with conversation files, so a grant would do nothing.
+	if (callCarriesInputFiles(rawToolName, args)) return [];
 	const key = buildSingleAlwaysAllowKey(rawToolName, args, confirmationWorkflowId);
 	return key === null ? [] : [key];
 }
@@ -99,11 +103,17 @@ function buildSingleAlwaysAllowKey(
 	confirmationWorkflowId?: string,
 ): string | null {
 	const toolName = resolveBuilderToolName(rawToolName);
+	// Going live is always the user's decision, so publishing an agent asks every time and
+	// never offers a grant that would approve the next card on its own (TRUST-1197).
+	if (toolName === AGENT_BUILDER_TOOL_NAMES.PUBLISH_AGENT) return null;
 	if (toolName === REMOVED_BUILDER_TOOL_NAMES.SUBMIT_WORKFLOW) {
 		const isUpdate = typeof args.workflowId === 'string' && args.workflowId.length > 0;
 		return `${REMOVED_BUILDER_TOOL_NAMES.SUBMIT_WORKFLOW}:${isUpdate ? 'update' : 'create'}`;
 	}
 	const action = typeof args.action === 'string' ? args.action : '';
+	if (toolName === 'skills' && action === 'import-from-source') return null;
+	// The backend asks before each removal of a server tool, so the UI stores no grant for it.
+	if (toolName === 'custom-mcp-servers' && action === 'remove-tool') return null;
 	const workflowId = resolveAlwaysAllowWorkflowId(args, confirmationWorkflowId);
 	// Running a workflow grants "always allow" per workflow, so the grant applies only to the
 	// workflow the user approved. Without a workflow ID, refuse to store a key (fail closed).
@@ -132,7 +142,8 @@ function buildSingleAlwaysAllowKey(
 		return buildUpdateWorkflowSessionGrantKey(workflowId);
 	}
 	// Other gated workflow actions, such as publish, are per-workflow too, matching the
-	// backend `workflows:<action>:<id>` thread grant. Without an ID, fail closed.
+	// backend `workflows:<action>:<id>` thread grant. Archive and unpublish cover every
+	// workflow of the thread. Without an ID, fail closed.
 	const grantAction = workflowGrantAction(toolName, action);
 	if (grantAction) {
 		if (!workflowId) return null;

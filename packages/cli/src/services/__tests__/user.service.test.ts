@@ -1142,8 +1142,11 @@ describe('UserService', () => {
 		const personalProject = Object.assign(new Project(), { id: 'personal-1', type: 'personal' });
 		const transfereeProject = Object.assign(new Project(), { id: 'team-1', type: 'team' });
 		const ownershipTransferService = mock<OwnershipTransferService>();
+		const afterUserDeleted = vi.fn<() => Promise<void>>();
 
 		beforeEach(() => {
+			afterUserDeleted.mockResolvedValue(undefined);
+			ownershipTransferService.finalizeUserDeletion.mockResolvedValue(afterUserDeleted);
 			userRepository.findByIdWithRole.mockResolvedValue(userToDelete);
 			projectRepository.getPersonalProjectForUserOrFail.mockResolvedValue(personalProject);
 			projectService.findProject.mockResolvedValue(transfereeProject);
@@ -1207,6 +1210,22 @@ describe('UserService', () => {
 			expect(userRepository.deleteAccount).not.toHaveBeenCalled();
 			expect(eventService.emit).not.toHaveBeenCalled();
 			expect(externalHooks.run).not.toHaveBeenCalled();
+		});
+
+		it('runs the module work that waits for the commit only after the commit', async () => {
+			const events: string[] = [];
+			transactions.run.mockImplementationOnce(async (ctx, run) => {
+				const result = await run(ctx);
+				events.push('commit');
+				return result;
+			});
+			afterUserDeleted.mockImplementationOnce(async () => {
+				events.push('module work');
+			});
+
+			await userService.deleteUser(actor, userToDelete.id);
+
+			expect(events).toEqual(['commit', 'module work']);
 		});
 
 		it.each([
@@ -1318,9 +1337,30 @@ describe('UserService', () => {
 			it('deletes the service account of an agent that is being deleted', async () => {
 				serviceAccountUsage.findAgent.mockResolvedValue({ id: 'agent-1', name: 'Support' });
 
-				await userService.deleteServiceAccount(actor, serviceAccount.id, transfereeProject.id, {
-					security: mock<SecurityContext>({ subIdentityId: 'login-1' }),
-				});
+				const owner = {
+					cleanUp: vi.fn(async () => {}),
+					deleteInTransaction: vi.fn(async () => {}),
+				};
+
+				await userService.deleteServiceAccount(
+					actor,
+					serviceAccount.id,
+					transfereeProject.id,
+					{ security: mock<SecurityContext>({ subIdentityId: 'login-1' }) },
+					owner,
+				);
+
+				// The agent data goes after the work moved. The agent row goes in the
+				// transaction that deletes the account, before the account row.
+				expect(owner.cleanUp.mock.invocationCallOrder[0]).toBeGreaterThan(
+					ownershipTransferService.transferAllResources.mock.invocationCallOrder[0],
+				);
+				expect(owner.deleteInTransaction.mock.invocationCallOrder[0]).toBeGreaterThan(
+					owner.cleanUp.mock.invocationCallOrder[0],
+				);
+				expect(owner.deleteInTransaction.mock.invocationCallOrder[0]).toBeLessThan(
+					userRepository.deleteAccount.mock.invocationCallOrder[0],
+				);
 
 				expect(serviceAccountUsage.findAgent).not.toHaveBeenCalled();
 				expect(ownershipTransferService.transferAllResources).toHaveBeenCalledWith(

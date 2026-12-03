@@ -19,19 +19,34 @@ import type {
 import type { AiGatewayNodeMeta } from '@n8n/ai-utilities/node-catalog';
 import type {
 	AgentConfigValidationIssueCode,
+	AgentToolOutputFile,
+	AgentToolSkippedFile,
 	AgentJsonConfig,
 	AgentSessionStatus,
 	AgentSkill,
 	AppBinding,
 	AppBindingsResponse,
 	AppBuildResponse,
-	AppListResponse,
 	AppResponse,
+	McpServerDetailResponse,
+	McpServerResponse,
+	McpServerToolCandidate,
+	McpServerToolDraftField,
+	McpServerToolDraftResponse,
+	McpServerToolResponse,
 	SaveSkillDto,
+	UpdateMcpServerDto,
+	UpdateMcpServerToolDto,
 	SkillDetail,
 	SkillListResponse,
 	SkillSaveResponse,
 	SkillScope,
+	ConnectPublicSkillSource,
+	DiscoverPublicSkillSource,
+	PublicSkillSourceDiscovery,
+	PublicSkillSourceImportCheck,
+	SkillSourceConnectResponse,
+	SkillSourceListItem,
 	EvaluationMetric,
 	TaskList,
 	InstanceAiApprovalMode,
@@ -44,15 +59,21 @@ import type {
 	McpToolPermissions,
 	McpToolCallRequest,
 	McpToolCallResult,
+	WorkflowReviewBlockedDetails,
+	InstanceAiAgentFeedbackCategory,
+	InstanceAiAgentFeedbackSeverity,
 } from '@n8n/api-types';
 import type { NodeJSON, OutputSchemaLookup, WorkflowJSON } from '@n8n/workflow-sdk';
 import type {
 	GenericValue,
+	IBinaryData,
+	IBinaryKeyData,
 	IDisplayOptions,
 	INodeInputConfiguration,
 	INodeTypes,
 	ITaskData,
 	NodeConnectionType,
+	WorkflowEngineType,
 } from 'n8n-workflow';
 import type { z } from 'zod';
 
@@ -89,7 +110,7 @@ import type {
 	WorkflowVerificationEvidence,
 	WorkflowTriggerVerificationProgress,
 } from './workflow-loop/workflow-loop-state';
-import type { BuilderTemplatesService } from './workspace/builder-templates-service';
+import type { WorkflowDraftPublisher } from './tools/workflows/workflow-draft-publisher';
 
 // ── Data shapes ──────────────────────────────────────────────────────────────
 
@@ -215,7 +236,16 @@ export interface ExecutionResult {
 	 * `credential_inaccessible` or `workflow_redaction_policy`.
 	 */
 	redaction?: ExecutionRedaction;
+	/**
+	 * Files that the last node of the run returned, stored as conversation
+	 * files. Set only when the caller passed `storeOutputFile` to `run`.
+	 */
+	files?: InstanceAiConversationFile[];
+	/** Output files that were not stored, for example because they are too large. The list has a cap. */
+	skippedFiles?: InstanceAiSkippedFiles;
 	error?: string;
+	/** Set when the run was cancelled. The error text does not always say so. */
+	cancelled?: boolean;
 	startedAt?: string;
 	finishedAt?: string;
 }
@@ -293,6 +323,18 @@ export interface NodeOutputResult {
 	totalItems: number;
 	/** Page position over the items of all outputs, first output first. */
 	returned: { from: number; to: number };
+	/**
+	 * Files (binary data) on the returned items, each binary one time. Absent
+	 * when they have none.
+	 */
+	binaryFileCount?: number;
+	/**
+	 * Files of the returned items, stored as conversation files. Set only when
+	 * the caller passed `storeFile`.
+	 */
+	files?: InstanceAiConversationFile[];
+	/** Files of the returned items that were not stored, for example because they are too large. The list has a cap. */
+	skippedFiles?: InstanceAiSkippedFiles;
 	/**
 	 * Runs the node recorded, when it recorded more than one. A sub-node's runs
 	 * are all read; a node in the main graph reports the last of them.
@@ -623,6 +665,14 @@ export interface InstanceAiWorkflowService {
 		options?: { versionId?: string; name?: string; description?: string },
 	): Promise<{ activeVersionId: string }>;
 	unpublish(workflowId: string): Promise<void>;
+	/**
+	 * The workflow review rule that blocks publishing this version (the draft when omitted), or
+	 * undefined when the version may go live. Absent when the host has no review rules.
+	 */
+	getPublishReviewBlock?(
+		workflowId: string,
+		versionId?: string,
+	): Promise<WorkflowReviewBlockedDetails['reason'] | undefined>;
 	/** List version history for a workflow (metadata only, no nodes/connections). */
 	listVersions?(
 		workflowId: string,
@@ -690,6 +740,18 @@ export interface InstanceAiExecutionService {
 			 */
 			omitConnections?: Array<{ source: string; target: string }>;
 			abortSignal?: AbortSignal;
+			/**
+			 * Binary data for the trigger item, by binary property name. The run
+			 * gives it to the trigger together with `inputData`, and grants the run
+			 * read access to each stored binary here. Build it only from
+			 * `InstanceAiStoredFileReader.readBinary`, never from model input.
+			 */
+			binary?: IBinaryKeyData;
+			/**
+			 * Store each file that the last node of the run returned as a
+			 * conversation file. The result lists them in `files`.
+			 */
+			storeOutputFile?: InstanceAiStoreWorkflowFile;
 		},
 	): Promise<ExecutionResult>;
 	/**
@@ -748,7 +810,15 @@ export interface InstanceAiExecutionService {
 	getNodeOutput(
 		executionId: string,
 		nodeName: string,
-		options?: { startIndex?: number; maxItems?: number },
+		options?: {
+			startIndex?: number;
+			maxItems?: number;
+			/**
+			 * Store each file of the returned items as a conversation file. The
+			 * result lists them in `files`.
+			 */
+			storeFile?: InstanceAiStoreWorkflowFile;
+		},
 	): Promise<NodeOutputResult>;
 	/**
 	 * Re-resolve a node's parameter expressions against a saved execution's data.
@@ -1080,10 +1150,15 @@ export interface InstanceAiNodeService {
 		polling?: boolean;
 		triggerPanel?: unknown;
 	} | null>;
-	/** List available resource/operation discriminators for a node. Null for flat nodes. */
+	/**
+	 * List the resource/operation discriminators of a node, or the operations of a node
+	 * without resources. Null for flat nodes and mode-split nodes.
+	 */
 	listDiscriminators?(
 		nodeType: string,
-	): Promise<{ resources: Array<{ name: string; operations: string[] }> } | null>;
+	): Promise<
+		{ resources: Array<{ name: string; operations: string[] }> } | { operations: string[] } | null
+	>;
 	/** Query real resources via a node's listSearch or loadOptions methods (e.g. list spreadsheets, models). */
 	exploreResources?(params: ExploreResourcesParams): Promise<ExploreResourcesResult>;
 	resolveParameterOptions?(
@@ -1134,6 +1209,8 @@ export interface SearchableNodeDescription {
 	displayName: string;
 	description: string;
 	version: number | number[];
+	/** Version a new node gets, when it is not the latest one. */
+	defaultVersion?: number;
 	inputs: string[] | string;
 	outputs: string[] | string;
 	codex?: { alias?: string[] };
@@ -1241,8 +1318,31 @@ export interface InstanceAiPreferenceService {
 	): void;
 }
 
+/** One report from the `send_feedback` tool. */
+export interface InstanceAiAgentFeedback {
+	category: InstanceAiAgentFeedbackCategory;
+	severity: InstanceAiAgentFeedbackSeverity;
+	summary: string;
+	toolName?: string;
+	threadId?: string;
+	runId?: string;
+}
+
+export interface InstanceAiAgentFeedbackService {
+	/** Records the report for the n8n team. Nothing replies to it. */
+	send(feedback: InstanceAiAgentFeedback): void;
+}
+
 export interface InstanceAiSkillService {
 	assistantSkillsEnabled: boolean;
+	workflowsInSkillsEnabled?: boolean;
+	sources?: {
+		list(): Promise<SkillSourceListItem[]>;
+		discover(input: DiscoverPublicSkillSource): Promise<PublicSkillSourceDiscovery>;
+		/** What an import of the selection does, before the user approves it. Stores nothing. */
+		checkImport(input: ConnectPublicSkillSource): Promise<PublicSkillSourceImportCheck>;
+		connect(input: ConnectPublicSkillSource): Promise<SkillSourceConnectResponse>;
+	};
 	list(options: {
 		query?: string;
 		scope?: SkillScope;
@@ -1314,16 +1414,21 @@ export interface InstanceAiDataTableService {
 	): Promise<{ deletedCount: number; dataTableId: string; tableName: string; projectId: string }>;
 }
 
+/**
+ * An app with `url`, the address where it is served once published.
+ * `publishedUrl` stays null until then.
+ */
+export type InstanceAiApp = AppResponse & { url: string | null };
+
 export interface InstanceAiAppService {
 	createApp(input: {
 		name: string;
 		namespace: string;
-		visibility?: AppResponse['visibility'];
 		id?: string;
-	}): Promise<AppResponse>;
-	listApps(query: { name?: string }): Promise<AppListResponse>;
-	getApp(appId: string): Promise<AppResponse>;
-	findApp(appId: string): Promise<AppResponse | undefined>;
+	}): Promise<InstanceAiApp>;
+	listApps(query: { name?: string }): Promise<{ data: InstanceAiApp[]; count: number }>;
+	getApp(appId: string): Promise<InstanceAiApp>;
+	findApp(appId: string): Promise<InstanceAiApp | undefined>;
 	/** The draft source as a gzip tar archive, with the version it is based on. */
 	exportDraft(appId: string): Promise<{ baseVersionId: string | null; archive: Buffer }>;
 	commit(
@@ -1342,6 +1447,97 @@ export interface InstanceAiAppService {
 	): Promise<AppBindingsResponse & { types: string }>;
 	/** The `@n8n/app-sdk` package of this instance as a gzip tar archive. */
 	exportSdk(): Promise<Buffer>;
+}
+
+// ── Custom MCP servers ──────────────────────────────────────────────────────
+
+/**
+ * One server of a project. Without `projectId`, the adapter uses the project of the
+ * conversation, or else the personal project of the user.
+ */
+export interface CustomMcpServerRef {
+	serverId: string;
+	projectId?: string;
+}
+
+export interface CustomMcpServerCandidateQuery {
+	/** Only workflows whose name or description contains this text, in any case. */
+	query?: string;
+	limit: number;
+	includeUnusable?: boolean;
+}
+
+export interface CustomMcpServerCandidatePage {
+	candidates: McpServerToolCandidate[];
+	/** Checked workflows that are not in `candidates`, because they cannot be a tool. */
+	unusable: number;
+	/** `true` when the page stopped at the limit, and at least one more workflow fits. */
+	more: boolean;
+}
+
+/**
+ * The builder actions on custom MCP servers. The adapter calls the same module services as the
+ * REST API, with the same project scopes, and marks each event with the source "assistant".
+ */
+export interface InstanceAiCustomMcpServerService {
+	/** The servers of one project, or of every project that the user can list. */
+	list(projectId?: string): Promise<McpServerResponse[]>;
+	/** One server with its tools. It checks every tool, so a card reads `getServer` or `getTool`. */
+	get(ref: CustomMcpServerRef): Promise<McpServerDetailResponse>;
+	/** One server, without its tools. */
+	getServer(ref: CustomMcpServerRef): Promise<McpServerResponse>;
+	/** One tool with its server. It checks only this tool. */
+	getTool(
+		ref: CustomMcpServerRef,
+		toolId: string,
+	): Promise<{
+		server: McpServerResponse;
+		tool: McpServerToolResponse;
+		toolDraftsAvailable: boolean;
+	}>;
+	/** The names of these workflows of the project, for an approval card. */
+	workflowNames(
+		ref: CustomMcpServerRef,
+		workflowIds: string[],
+	): Promise<Array<{ workflowId: string; name: string }>>;
+	/**
+	 * Throws when the user cannot make this change in the project, or when a conversation bound
+	 * to a project writes to another project. The tool calls it before it shows a card.
+	 */
+	assertCanWrite(
+		projectId: string | undefined,
+		change: 'create' | 'update' | 'delete',
+	): Promise<void>;
+	create(input: {
+		projectId?: string;
+		name: string;
+		/** Without a slug, the adapter makes one from the name. */
+		slug?: string;
+		description?: string;
+	}): Promise<McpServerResponse>;
+	update(ref: CustomMcpServerRef, changes: UpdateMcpServerDto): Promise<McpServerResponse>;
+	delete(ref: CustomMcpServerRef): Promise<void>;
+	/**
+	 * The first workflows of the project in name order, up to `limit`. Without
+	 * `includeUnusable`, only the workflows that can be a tool.
+	 */
+	listToolCandidates(
+		ref: CustomMcpServerRef,
+		options: CustomMcpServerCandidateQuery,
+	): Promise<CustomMcpServerCandidatePage>;
+	addTools(ref: CustomMcpServerRef, workflowIds: string[]): Promise<McpServerToolResponse[]>;
+	updateTool(
+		ref: CustomMcpServerRef,
+		toolId: string,
+		changes: UpdateMcpServerToolDto,
+	): Promise<McpServerToolResponse>;
+	/** "Generate": an AI draft of one field, or of both fields without `field`. */
+	generateTool(
+		ref: CustomMcpServerRef,
+		toolId: string,
+		field?: McpServerToolDraftField,
+	): Promise<McpServerToolDraftResponse>;
+	removeTool(ref: CustomMcpServerRef, toolId: string): Promise<void>;
 }
 
 // ── Evaluation configs (config-based evals) ──────────────────────────────────
@@ -1698,6 +1894,12 @@ type WithResolvedAgentId<T> = T extends { agentId?: string }
 
 export type AgentContextLookup = WithResolvedAgentId<AgentContextInput>;
 
+/** Agent archive operations bound to one user and project. */
+export interface InstanceAiAgentArchiveService {
+	preview(agentId: string): Promise<{ name: string }>;
+	archive(agentId: string): Promise<{ name: string }>;
+}
+
 /** Read-only Agent context. The host binds this reader to one user and project. */
 export interface InstanceAiAgentContextReader {
 	lookup(input: AgentContextLookup): Promise<Record<string, unknown>>;
@@ -1708,22 +1910,128 @@ export interface InstanceAiStoredFile {
 	fileName: string;
 	mimeType: string;
 	sizeBytes: number;
+	/** Checks that storage still has the bytes, without loading them. */
+	hasContent(): Promise<boolean>;
 	/** Loads the bytes. Gives `undefined` when storage no longer has them. */
 	readContent(): Promise<Buffer | undefined>;
+}
+
+/** A conversation file, as the chat shows it. */
+export type InstanceAiConversationFile = AgentToolOutputFile;
+
+/** The sandbox files feature of the host: conversation files in and out of the sandbox. */
+export interface InstanceAiSandboxFiles {
+	/** Most bytes that one `import-files` call copies, for all files together. */
+	maxImportBytes: number;
+	/**
+	 * Copy conversation files into `inputs/` of the sandbox. Each key is a path
+	 * relative to `inputs/`, each value a fileId. The host checks every file,
+	 * path and the cap before the first write. Throws when a check or the copy
+	 * fails. The message is for the model, and for a failed copy it names the
+	 * files that were copied before it.
+	 */
+	importFiles(
+		files: Record<string, string>,
+		abortSignal?: AbortSignal,
+	): Promise<InstanceAiImportedFile[]>;
+	/**
+	 * Store one file of `outputs/` as a conversation file, or give the stored
+	 * file when its name and bytes did not change. `path` is relative to `outputs/`.
+	 * Throws when the file is missing or over a storage cap. The message is for the model.
+	 */
+	storeOutput(path: string, abortSignal?: AbortSignal): Promise<InstanceAiConversationFile>;
+}
+
+/** A conversation file that the host copied into the sandbox. */
+export type InstanceAiImportedFile = AgentToolOutputFile & {
+	/** Path relative to the workspace root, e.g. `inputs/sales.csv`. */
+	path: string;
+};
+
+/** A file in the list of the thread's files. */
+export interface InstanceAiListedFile extends InstanceAiConversationFile {
+	/**
+	 * `upload`: the user attached it. `sandbox`: it came from `outputs/` of the
+	 * sandbox. `workflow`: a workflow run returned it.
+	 */
+	origin: 'upload' | 'sandbox' | 'workflow';
+	/** ISO date and time when n8n stored the file. */
+	createdAt: string;
 }
 
 export interface InstanceAiStoredFileReader {
 	/** Gives `undefined` when the thread has no such file. */
 	read(fileId: string): Promise<InstanceAiStoredFile | undefined>;
+	/**
+	 * The files of the thread, newest first. `read` finds each listed file.
+	 * The host sets it only when the sandbox files feature is on.
+	 */
+	list?(): Promise<InstanceAiListedFile[]>;
+	/**
+	 * Whether the model of the turn can see a file of this type. The runtime
+	 * attaches only these types to the model input. `view-file` needs it.
+	 */
+	canView?(mimeType: string): boolean;
+	/**
+	 * The binary data entry of a file, for the input of a workflow run. It
+	 * points to the stored bytes. Gives `undefined` when the thread has no such
+	 * file or storage no longer has its bytes. The host sets it only when it
+	 * can pass files to workflow runs.
+	 */
+	readBinary?(fileId: string): Promise<IBinaryData | undefined>;
+	/**
+	 * Store a binary of a workflow execution as a conversation file. Gives
+	 * a skipped file for a file over a cap, and `undefined` when storage fails.
+	 * The host sets it together with `readBinary`.
+	 */
+	storeWorkflowFile?: InstanceAiStoreWorkflowFile;
 }
+
+/** A file that n8n did not store as a conversation file, with the reason. */
+export type InstanceAiSkippedFile = AgentToolSkippedFile;
+
+/** The files that n8n did not store. `files` has a cap; `total` counts all of them. */
+export interface InstanceAiSkippedFiles {
+	total: number;
+	files: InstanceAiSkippedFile[];
+}
+
+/** The workflow run that returned a binary. */
+export interface InstanceAiWorkflowFileSource {
+	workflowId: string;
+	/** The stored binaries that the run had read access to without an owner check. */
+	grantedBinaryIds?: string[];
+}
+
+/**
+ * Stores a binary that a workflow run returned as a conversation file. Gives a
+ * skipped file for a file over a cap, or for a binary that the run's workflow
+ * does not own and was not granted, and `undefined` when storage fails.
+ */
+export type InstanceAiStoreWorkflowFile = (
+	binary: IBinaryData,
+	source: InstanceAiWorkflowFileSource,
+) => Promise<InstanceAiConversationFile | InstanceAiSkippedFile | undefined>;
 
 // ── Context bundle ───────────────────────────────────────────────────────────
 
-/** An artifact that a tool created or changed. Tools pass the name when they know it. */
+/**
+ * An artifact that a tool created, changed or read. Tools pass the name when they
+ * know it. `change` tells what the tool did to the artifact, and the host counts
+ * it as Assistant usage. Leave it out when the tool only read the artifact.
+ */
 export type InstanceAiChangedArtifact = Pick<
 	InstanceAiThreadArtifact,
 	'type' | 'id' | 'name' | 'projectId'
->;
+> & { change?: 'created' | 'modified' };
+
+/** The workflow engine setup of the instance. */
+export interface InstanceAiEngineSetup {
+	/** True when the `engine-v2` module is active, so the instance can run workflows on engine v2. */
+	engineV2Available: boolean;
+	/** The engine that a new workflow gets when it is saved without `settings.engineType`. */
+	newWorkflowEngine: WorkflowEngineType;
+}
 
 export interface InstanceAiContext {
 	/** Instance-wide gate for credential description output and guidance. */
@@ -1756,8 +2064,10 @@ export interface InstanceAiContext {
 	 * utility calls use `modelId`.
 	 */
 	utilityModelId?: ModelConfig;
-	/** Transport for those utility LLM calls. It carries no run labels. */
+	/** Transport for those utility LLM calls. It carries run labels when request labels are enabled. */
 	modelFetch?: FetchFn;
+	/** Unlabeled transport for non-LLM utility fetches such as the models.dev catalog. */
+	catalogFetch?: FetchFn;
 	/** Bills the token usage of one helper LLM call. Best effort: it never throws. */
 	onHelperUsage?: HelperUsageHook;
 	workflowService: InstanceAiWorkflowService;
@@ -1777,13 +2087,19 @@ export interface InstanceAiContext {
 	conversationHistoryService?: InstanceAiConversationHistoryReader;
 	/** Present when the user can read Agents in the bound project. */
 	agentContextService?: InstanceAiAgentContextReader;
+	/** Present when the user can archive Agents in the bound project. */
+	agentArchiveService?: InstanceAiAgentArchiveService;
 	/** Present only when the instance-context reader is enabled; its absence hides the tool. */
 	activityService?: InstanceAiActivityService;
 	/** Present only when saved preferences are enabled for this user; its
 	 *  absence hides the `save_user_preference` tool. */
 	aiPreferenceService?: InstanceAiPreferenceService;
+	/** Present when the host can record agent feedback; its absence hides `send_feedback`. */
+	agentFeedbackService?: InstanceAiAgentFeedbackService;
 	skillService?: InstanceAiSkillService;
 	appService?: InstanceAiAppService;
+	/** Present when custom MCP servers are on for the user; its absence hides the tool. */
+	customMcpServerService?: InstanceAiCustomMcpServerService;
 	/** Per-run inventory behind `mcp-servers`' `connected` action. Captured when the
 	 *  agent is built, which is also when its MCP tools are attached, so it always
 	 *  matches what this agent can actually call. */
@@ -1805,8 +2121,6 @@ export interface InstanceAiContext {
 		executionId?: string;
 	}) => Promise<{ title: string; sessionNumber: number; transcript: string } | null>;
 	webResearchService?: InstanceAiWebResearchService;
-	/** Curated workflow-template provider — materializes `knowledge-base/templates/` in the sandbox. */
-	templatesService?: BuilderTemplatesService;
 	workspaceService?: InstanceAiWorkspaceService;
 	workflowTemplateService: InstanceAiWorkflowTemplateService;
 	/**
@@ -1848,6 +2162,11 @@ export interface InstanceAiContext {
 	/** Human-readable hints about licensed features that are NOT available on this instance.
 	 *  Injected into the system prompt so the agent can explain why certain capabilities are missing. */
 	licenseHints?: string[];
+	/**
+	 * The workflow engine setup of the instance. The host resolves it when it builds the
+	 * context. Absent means that new workflows run on engine v1.
+	 */
+	engineSetup?: InstanceAiEngineSetup;
 	/** Domain access tracker for HITL gating of fetch-url and similar tools. */
 	domainAccessTracker?: DomainAccessTracker;
 	/** Current run ID — used for transient (allow_once) domain approvals. */
@@ -1873,6 +2192,8 @@ export interface InstanceAiContext {
 	 * paths stay in effect.
 	 */
 	setupItemsEmitter?: SetupItemsEmitter;
+	/** Shows each compiled workflow on the canvas before the build saves it. Present only while the draft preview gate is on. */
+	workflowDraftPublisher?: WorkflowDraftPublisher;
 	/**
 	 * Setup panel v2: the setup tool announced a workflow's final checklist
 	 * instead of suspending, so the host must treat that build's setup as
@@ -1920,6 +2241,11 @@ export interface InstanceAiContext {
 	 * and files from earlier messages stay readable.
 	 */
 	storedFiles?: InstanceAiStoredFileReader;
+	/**
+	 * Moves conversation files in and out of the sandbox. The host sets it only
+	 * when the sandbox files feature is on, so its presence is the gate.
+	 */
+	sandboxFiles?: InstanceAiSandboxFiles;
 	/** Logger for diagnostics from domain tools. */
 	logger: Logger;
 	/** Optional telemetry sink for domain tools. */
@@ -2068,14 +2394,13 @@ export interface InstanceAiMemoryConfig {
 		onTaskUsage?: (report: MemoryTaskUsageReport) => void | Promise<void>;
 	};
 	/**
-	 * Generate a title for a thread that has none, after the first turn. The
-	 * runtime reports the usage of the title call through `onSideCallUsage`.
+	 * Generate a title for a thread that has none. The title call runs beside the
+	 * first turn, and the run does not wait for it. The runtime reports the usage
+	 * of the title call through `onSideCallUsage`.
 	 */
 	titleGeneration?: {
 		/** Model for the title call. Defaults to the agent's model. */
 		model?: ModelConfig;
-		/** Saves the title before the run ends, instead of after it in the background. */
-		sync?: boolean;
 	};
 }
 
@@ -2102,8 +2427,14 @@ export type VertexAnthropicModelConfig = {
 	googleCredentials?: string;
 };
 
+/** Direct Google Vertex model (Gemini, Claude, Mistral, xAI, and Vertex MaaS). */
+export type GoogleVertexModelConfig = { kind: 'google-vertex' } & Omit<
+	Extract<NativeModelConfig, { id: `google-vertex/${string}` }>,
+	'sdk'
+>;
+
 /** Model identifier: plain string for built-in providers, object for OpenAI-compatible endpoints,
- *  Vertex Claude, or a pre-built LanguageModel instance (e.g. from @ai-sdk/anthropic with a custom baseURL).
+ *  Google Vertex models, or a pre-built LanguageModel instance (e.g. from @ai-sdk/anthropic with a custom baseURL).
  *
  *  Object configs carry a `kind` tag, so code never infers the variant from its fields.
  *  The LanguageModel variant exists for proxy routes that need a provider-native transport. */
@@ -2111,6 +2442,7 @@ export type ModelConfig =
 	| string
 	| EndpointModelConfig
 	| VertexAnthropicModelConfig
+	| GoogleVertexModelConfig
 	| NativeLanguageModelConfig;
 
 /** Configuration for routing requests through an AI service proxy (LangSmith tracing, Brave Search, etc.). */
@@ -2124,6 +2456,8 @@ export interface ServiceProxyConfig {
 	 * transparently refreshed during long-running agent turns.
 	 */
 	getAuthHeaders: () => Promise<Record<string, string>>;
+	/** Tags added to every span exported through the LangSmith proxy. Other proxies ignore them. */
+	traceTags?: string[];
 }
 
 // ── LangSmith tracing ────────────────────────────────────────────────────────

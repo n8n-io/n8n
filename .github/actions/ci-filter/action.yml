@@ -13,11 +13,19 @@ inputs:
   filters:
     description: 'Filter definitions (gitignore-style DSL)'
     required: false
+  config:
+    description: 'Path to a declarative YAML policy config file (mode=filter)'
+    required: false
   base-ref:
     description: 'Base branch for diff. Auto-detected if not specified.'
     required: false
   job-results:
     description: 'Job results from needs context as JSON (mode=validate)'
+    required: false
+  incremental-base:
+    description: |
+      A PR commit that already passed CI (mode=filter). When it is safe, the
+      filter uses only the changes after this commit. Otherwise it uses the whole PR.
     required: false
 
 outputs:
@@ -36,6 +44,12 @@ outputs:
   merge-base:
     description: 'Merge-base SHA between the base ref and the PR head (filter mode only)'
     value: ${{ steps.run.outputs.merge-base }}
+  diff-base:
+    description: 'Commit that changed-files is relative to: incremental-base when used, else merge-base (filter mode only)'
+    value: ${{ steps.run.outputs.diff-base }}
+  incremental:
+    description: "'true' when changed-files holds only the changes after incremental-base (filter mode only)"
+    value: ${{ steps.run.outputs.incremental }}
 
 runs:
   using: 'composite'
@@ -46,6 +60,13 @@ runs:
       env:
         INPUT_MODE: ${{ inputs.mode }}
         INPUT_FILTERS: ${{ inputs.filters }}
+        INPUT_CONFIG: ${{ inputs.config }}
         INPUT_BASE_REF: ${{ inputs.base-ref || github.event.pull_request.base.ref || github.event.merge_group.base_ref || 'master' }}
         INPUT_JOB_RESULTS: ${{ inputs.job-results }}
+        INPUT_INCREMENTAL_BASE: ${{ inputs.incremental-base }}
+        INPUT_EVENT_NAME: ${{ github.event_name }}
+        INPUT_REPOSITORY: ${{ github.repository }}
+        INPUT_IS_FORK: ${{ github.event.pull_request.head.repo.fork == true }}
+        INPUT_IS_DRAFT: ${{ github.event.pull_request.draft == true }}
+        INPUT_PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
       run: node ${{ github.action_path }}/ci-filter.mjs

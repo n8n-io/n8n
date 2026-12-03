@@ -15,9 +15,7 @@ import {
 	type InstanceAiConfirmResponse,
 	type InstanceAiEvent,
 	type InstanceAiThreadStatusResponse,
-	type InstanceContextInjection,
 	type InstanceContextReach,
-	INSTANCE_CONTEXT_SURFACE_DEPTH,
 	type InstanceAiEvalThreadMemoryResponse,
 	type InstanceAiThreadArtifactsContext,
 	TOOL_CATALOG_CALL_TOOL_NAME,
@@ -36,6 +34,7 @@ import {
 	resolvePromptProfile,
 	setTracePromptVersion,
 	setTraceModelId,
+	setTraceApprovalMode,
 	modelConfigId,
 	modelIdTraceMetadata,
 	createInstanceAiTraceContext,
@@ -84,10 +83,11 @@ import {
 	mergeInstanceContextReach,
 	type RunTokenUsage,
 	type RunDebugRecord,
+	type BuilderUsageItem,
 	WorkflowLoopStorage,
 } from '@n8n/instance-ai';
 import { buildResumeData, toConfirmationData } from '@n8n/instance-ai/confirmation-payload';
-import { redactTelemetryText, TELEMETRY_EVENT } from '@n8n/telemetry';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { isRecord } from '@n8n/utils/is-record';
 import { lazyImport } from '@n8n/utils/lazy-import';
@@ -110,9 +110,18 @@ import { assertNever } from '@/utils';
 
 import { buildPreferencesAppliedTelemetry } from './ai-preferences-telemetry';
 import { InstanceAiSkillTelemetry } from './instance-ai-skill-telemetry';
+import {
+	trackInstanceContextTurn,
+	type InstanceContextTurn,
+	type InstanceContextTurnSegment,
+} from './instance-context-turn-telemetry';
 import { InstanceAiBrowserSessionService } from './browser/instance-ai-browser-session.service';
 import { InstanceAiCloudBrowserTaskService } from './browser/instance-ai-cloud-browser-task.service';
 import { InstanceAiCloudBrowserService } from './browser/instance-ai-cloud-browser.service';
+import {
+	AssistantUsageService,
+	type AssistantUsageScope,
+} from './assistant-usage/assistant-usage.service';
 import { dropRejectedAttachmentsFromHistory } from './drop-rejected-attachments';
 import { EvalThreadCredentialAllowlistService } from './eval/thread-credential-allowlist.service';
 import { DurableEventLog } from './event-bus/durable-event-log';
@@ -365,15 +374,7 @@ const MAX_CONSECUTIVE_FAILED_INTERNAL_FOLLOW_UPS = 3;
 const TITLE_REFINE_HISTORY_LIMIT = 50;
 
 /** Bind identity, gate results, and injection once for all segments of a turn. */
-type InstanceContextTurnBinding = {
-	skills?: InstanceAiSkillTelemetry;
-	userId: string;
-	threadId: string;
-	runId: string;
-	injection: InstanceContextInjection;
-	instanceContextEnabled: boolean;
-	nodeUsageEnabled: boolean;
-};
+type InstanceContextTurnBinding = Omit<InstanceContextTurn, 'runtime'>;
 
 @Service()
 export class InstanceAiService {
@@ -506,6 +507,7 @@ export class InstanceAiService {
 		private readonly turnEnvironment: AssistantTurnEnvironmentFactory,
 		private readonly turnInput: AssistantTurnInputBuilder,
 		private readonly agentFactory: AssistantAgentFactory,
+		private readonly usageService: AssistantUsageService,
 	) {
 		this.logger = logger.scoped('instance-ai');
 		runProbe.registerActiveRunCountProvider(() => this.runState.activeRunCount());
@@ -581,7 +583,6 @@ export class InstanceAiService {
 			backgroundTasks: this.backgroundTasks,
 			settingsService: this.settingsService,
 			aiService: this.aiService,
-			getTemplatesService: () => this.adapterService.getTemplatesService(),
 			resolveTracingConfig: async (threadId, userId) => {
 				const ownerId = userId ?? (await this.memoryService.getThreadActorId(threadId));
 				if (!ownerId) return { userId: 'system' };
@@ -594,7 +595,7 @@ export class InstanceAiService {
 			eventBus: this.eventBus,
 			backgroundTaskManager: this.backgroundTasks,
 			cloudBrowserService: this.cloudBrowserService,
-			creditService: this.creditService,
+			creditService: this.cloudBrowserCredits(),
 			tracing: this.tracing,
 			resolveTracingProxyConfig: async (user) =>
 				(await this.createProxyRunConfig(user)).tracingProxyConfig,
@@ -993,7 +994,7 @@ export class InstanceAiService {
 		}
 		const [observations, cursor] = await Promise.all([
 			this.observationRepo.findActiveForThread(threadId),
-			this.observationCursorRepo.findForThread(threadId),
+			this.observationCursorRepo.findForThread(threadId, {}),
 		]);
 		return {
 			observations: observations.map(({ marker, text, tokenCount }) => ({
@@ -2080,6 +2081,60 @@ export class InstanceAiService {
 		);
 	}
 
+	/** Records a message that the user sent: a new run, or a correction to a running task. */
+	recordMessage(userId: string, threadId: string): void {
+		this.recordUsage(userId, threadId, async (scope) => {
+			await this.usageService.recordAction(scope, { type: 'message-sent' });
+		});
+	}
+
+	/**
+	 * Records Assistant usage in the background. The record names the working
+	 * project of the thread. A failure is logged, and never affects the run.
+	 */
+	private recordUsage(
+		userId: string,
+		threadId: string,
+		record: (scope: AssistantUsageScope) => Promise<void>,
+	): void {
+		void (async () => {
+			try {
+				const projectId = (await this.agentMemory.getThreadProjectId(threadId)) ?? null;
+				await record({ userId, threadId, projectId });
+			} catch (error) {
+				this.logger.warn('Failed to record Assistant usage', {
+					threadId,
+					error: getErrorMessage(error),
+				});
+			}
+		})();
+	}
+
+	/** Records the tokens of model calls as Assistant usage, at the points that claim their credits. */
+	private recordTokens(userId: string, threadId: string, usage: BuilderUsageItem[]): void {
+		if (usage.length === 0) return;
+		this.recordUsage(userId, threadId, async (scope) => {
+			await this.usageService.recordTokens(scope, usage);
+		});
+	}
+
+	/** Claims the credits of a cloud browser task, and records its tokens as Assistant usage. */
+	private cloudBrowserCredits(): Pick<InstanceAiCreditService, 'claimRunUsage'> {
+		return {
+			claimRunUsage: async (user, threadId, dedupeId, usage, status, source) => {
+				this.recordTokens(user.id, threadId, usage);
+				return await this.creditService.claimRunUsage(
+					user,
+					threadId,
+					dedupeId,
+					usage,
+					status,
+					source,
+				);
+			},
+		};
+	}
+
 	/** Binds the state of this runtime to one run, for the shared turn setup. */
 	private createTurnRuntime(user: User, threadId: string, runId: string): AssistantTurnRuntime {
 		return {
@@ -2122,6 +2177,15 @@ export class InstanceAiService {
 						error: getErrorMessage(error),
 					});
 				}
+				this.recordUsage(user.id, threadId, async (scope) => {
+					await this.usageService.recordArtifact(scope, artifact);
+				});
+			},
+			recordModelUsage: (usage) => this.recordTokens(user.id, threadId, usage),
+			recordAutoApproval: (approval) => {
+				this.recordUsage(user.id, threadId, async (scope) => {
+					await this.usageService.recordAutoApproval(scope, approval);
+				});
 			},
 			recordWorkflowCodeSnapshot: this.isRunDebugEnabled()
 				? (snapshot) => {
@@ -2512,12 +2576,10 @@ export class InstanceAiService {
 
 	/**
 	 * Splits a message's attachments into the resource references that feed the
-	 * context block. The canvas node-context and Assistant mentions flags both
-	 * accept `nodes` attachments. Workflow and agent references always pass.
+	 * context block.
 	 */
 	private resolveContextAttachments(
 		attachments: InstanceAiAttachment[] | undefined,
-		nodeContextEnabled: boolean,
 	): InstanceAiResourceAttachment[] {
 		const attachmentsOrEmpty = attachments ?? [];
 
@@ -2537,12 +2599,7 @@ export class InstanceAiService {
 			(attachment): attachment is InstanceAiElementAttachment => attachment.type === 'element',
 		);
 
-		return [
-			...workflowAttachments,
-			...agentAttachments,
-			...(nodeContextEnabled ? nodeAttachments : []),
-			...elementAttachments,
-		];
+		return [...workflowAttachments, ...agentAttachments, ...nodeAttachments, ...elementAttachments];
 	}
 
 	/**
@@ -2591,10 +2648,10 @@ export class InstanceAiService {
 		);
 
 		const experimentGates = await this.adapterService.resolveExperimentGates(user);
-		const contextAttachments = this.resolveContextAttachments(
-			attachments,
-			experimentGates.nodeContextEnabled,
-		);
+		// The post-run checks in `finally` read this flag, also when the run fails
+		// before the turn environment writes it.
+		this.runState.setSetupPanelEnabled(threadId, experimentGates.setupPanelEnabled);
+		const contextAttachments = this.resolveContextAttachments(attachments);
 
 		const signal = abortController.signal;
 		let tracing: InstanceAiTraceContext | undefined;
@@ -2724,6 +2781,9 @@ export class InstanceAiService {
 				undefined,
 				experimentGates,
 			);
+			// Recorded after the environment checks the thread, so a refused run counts nothing.
+			// An internal follow-up run has a resume reason, and no message of the user.
+			if (!resumeReason) this.recordMessage(user.id, threadId);
 			const {
 				context,
 				modelId: resolvedModelId,
@@ -3003,6 +3063,7 @@ export class InstanceAiService {
 						result.usage?.usage ?? [],
 						'suspended',
 					);
+					this.recordTokens(user.id, threadId, result.usage?.usage ?? []);
 				}
 
 				// Track intermediate message (text streamed before suspension)
@@ -3011,7 +3072,7 @@ export class InstanceAiService {
 					this.telemetry.track('Builder sent message', {
 						thread_id: threadId,
 						...(promptVersion ? { prompt_version: promptVersion } : {}),
-						message: redactTelemetryText(intermediateText),
+						...this.settingsService.telemetryContent('message', intermediateText),
 						is_intermediate: true,
 					});
 				}
@@ -3186,12 +3247,13 @@ export class InstanceAiService {
 				result.usage?.usage ?? [],
 				result.status,
 			);
+			this.recordTokens(user.id, threadId, result.usage?.usage ?? []);
 
 			if (result.status === 'completed') {
 				this.telemetry.track('Builder sent message', {
 					thread_id: threadId,
 					...(promptVersion ? { prompt_version: promptVersion } : {}),
-					message: redactTelemetryText(outputText),
+					...this.settingsService.telemetryContent('message', outputText),
 				});
 				this.telemetry.track('Builder satisfied user intent', {
 					thread_id: threadId,
@@ -3478,6 +3540,7 @@ export class InstanceAiService {
 				eventBus: this.eventBus,
 				checkpointStore: this.checkpointStore,
 				onMemoryTaskEvent: this.memoryTaskObserverFor(threadId, tracing),
+				recordModelUsage: (usage) => this.recordTokens(user.id, threadId, usage),
 				turnState: {
 					getObserverThresholdTokens: () => this.runState.getObserverThresholdTokens(threadId),
 				},
@@ -3750,6 +3813,14 @@ export class InstanceAiService {
 		if (!this.runState.activateSuspendedRun(threadId, resumeExecutionToken)) {
 			return { ok: true, runId };
 		}
+		if (toolName) {
+			this.recordUsage(activeUser.id, threadId, async (scope) => {
+				await this.usageService.recordAction(scope, {
+					type: 'card-answered',
+					data: { toolName, approved: data.approved },
+				});
+			});
+		}
 
 		// The in-memory `suspendedRuns` map carries no resolver callback, so
 		// the suspended-kind DB row has to be dropped explicitly here. The
@@ -3894,6 +3965,9 @@ export class InstanceAiService {
 			this.runState.getPromptConfiguration(opts.threadId)?.version;
 		setTracePromptVersion(opts.tracing, promptVersion);
 		setTraceModelId(opts.tracing, opts.modelId);
+		// A resume that reuses the suspended agent does not create the agent again, so the mode
+		// is recorded here for the new trace.
+		setTraceApprovalMode(opts.tracing, opts.orchestrationContext?.domainContext?.approvalMode);
 		let completedSetupWorkflowId: string | undefined;
 		let skipPostRunCleanup = false;
 		let resumeClaimed = false;
@@ -4091,6 +4165,7 @@ export class InstanceAiService {
 						result.usage?.usage ?? [],
 						'suspended',
 					);
+					this.recordTokens(opts.user.id, opts.threadId, result.usage?.usage ?? []);
 				}
 
 				// Track intermediate message (text streamed before suspension)
@@ -4099,7 +4174,7 @@ export class InstanceAiService {
 					this.telemetry.track('Builder sent message', {
 						thread_id: opts.threadId,
 						...(promptVersion ? { prompt_version: promptVersion } : {}),
-						message: redactTelemetryText(intermediateText),
+						...this.settingsService.telemetryContent('message', intermediateText),
 						is_intermediate: true,
 					});
 				}
@@ -4285,6 +4360,7 @@ export class InstanceAiService {
 				result.usage?.usage ?? [],
 				result.status,
 			);
+			this.recordTokens(opts.user.id, opts.threadId, result.usage?.usage ?? []);
 
 			if (result.status === 'completed') {
 				completedSetupWorkflowId = this.getWorkflowSetupSuspensionWorkflowId(
@@ -4294,7 +4370,7 @@ export class InstanceAiService {
 				this.telemetry.track('Builder sent message', {
 					thread_id: opts.threadId,
 					...(promptVersion ? { prompt_version: promptVersion } : {}),
-					message: redactTelemetryText(outputText),
+					...this.settingsService.telemetryContent('message', outputText),
 				});
 				this.telemetry.track('Builder satisfied user intent', {
 					thread_id: opts.threadId,
@@ -4823,7 +4899,10 @@ export class InstanceAiService {
 				run_id: runId,
 				...(metadata?.promptVersion ? { prompt_version: metadata.promptVersion } : {}),
 				...this.telemetryModelId(metadata?.modelId),
-				error_message: redactTelemetryText(metadata?.errorMessage ?? reason ?? 'unknown'),
+				...this.settingsService.telemetryContent(
+					'error_message',
+					metadata?.errorMessage ?? reason ?? 'unknown',
+				),
 				...(metadata?.errorSource ? { error_source: metadata.errorSource } : {}),
 				...(userId ? { user_id: userId } : {}),
 			});
@@ -4981,9 +5060,6 @@ export class InstanceAiService {
 		}
 	}
 
-	/** Use a fixed estimate to avoid loading a tokenizer on every turn. */
-	private static readonly BLOCK_CHARS_PER_TOKEN = 4;
-
 	/** Save the summary before the confirmation card is visible. */
 	private async persistSuspendedInstanceContext(
 		checkpointKey: string,
@@ -5043,62 +5119,10 @@ export class InstanceAiService {
 
 	private emitInstanceContextTurn(
 		turn: InstanceContextTurnBinding | undefined,
-		input: {
-			/** A turn can suspend more than once. Aggregate segments by run ID. */
-			segment: 'whole' | 'suspended' | 'resumed';
-			status: 'completed' | 'cancelled' | 'errored' | 'suspended';
-			reach: InstanceContextReach;
-			workSummary?: WorkSummary;
-			/** Measured usage for this segment, not the estimated block size. */
-			usage?: RunTokenUsage;
-		},
+		input: InstanceContextTurnSegment,
 	): void {
 		if (!turn) return;
-		const { injection } = turn;
-		this.telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.INSTANCE_CONTEXT_TURN, {
-			...turn.skills?.snapshot(),
-			user_id: turn.userId,
-			thread_id: turn.threadId,
-			run_id: turn.runId,
-			surface: 'aia',
-			segment: input.segment,
-			instance_context_enabled: turn.instanceContextEnabled,
-			node_usage_enabled: turn.nodeUsageEnabled,
-			...(injection.state === 'absent'
-				? { block_state: injection.state, absence_reason: injection.reason }
-				: {
-						block_state: injection.state,
-						block_is_update: injection.isUpdate,
-						block_inventory_rows: injection.legs.inventory,
-						block_event_rows: injection.legs.events,
-						block_run_rows: injection.legs.runs,
-						block_chars: injection.chars,
-						// The block is not tokenized separately. Report an estimate beside its exact length.
-						block_tokens_estimated: Math.ceil(
-							injection.chars / InstanceAiService.BLOCK_CHARS_PER_TOKEN,
-						),
-					}),
-			// Derived here rather than shipped: the depth is a function of the surfaces, and
-			// the map that defines it is in scope at the only place that needs a number.
-			context_depth: input.reach.surfaces.reduce(
-				(deepest, surface) => Math.max(deepest, INSTANCE_CONTEXT_SURFACE_DEPTH[surface]),
-				0,
-			),
-			context_surfaces: input.reach.surfaces,
-			asked_clarifying_question: input.workSummary?.askedClarifyingQuestion ?? false,
-			tool_calls: input.workSummary?.totalToolCalls ?? 0,
-			// A suspended turn spends tokens in each segment, so these are per segment and
-			// sum over the shared `run_id`. Absent when the segment reported no usage.
-			...(input.usage
-				? {
-						turn_prompt_tokens: input.usage.promptTokens,
-						turn_completion_tokens: input.usage.completionTokens,
-						turn_total_tokens: input.usage.totalTokens,
-						turn_cost_usd: input.usage.costUsd,
-					}
-				: {}),
-			status: input.status,
-		});
+		trackInstanceContextTurn(this.telemetry, { ...turn, runtime: 'instance-ai' }, input);
 	}
 
 	/** Emit a typed event consumed by the Prometheus Instance AI metrics collector. */

@@ -11,15 +11,8 @@ import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { DEBOUNCE_TIME, MODAL_CONFIRM } from '@/app/constants';
 import { useMessage } from '@/app/composables/useMessage';
 
-import {
-	N8nBadge,
-	N8nButton,
-	N8nIcon,
-	N8nOption,
-	N8nSelect,
-	N8nText,
-	N8nTooltip,
-} from '@n8n/design-system';
+import { N8nBadge, N8nButton, N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 const locale = useI18n();
 
@@ -388,6 +381,7 @@ const onRoleAction = async (project: ProjectSharingData, role: string) => {
 							</N8nText>
 							<N8nTooltip
 								v-if="canRemoveProject(entry.project)"
+								as-child
 								:content="locale.baseText('projects.sharing.removeAccess')"
 								placement="top"
 							>
@@ -398,6 +392,7 @@ const onRoleAction = async (project: ProjectSharingData, role: string) => {
 									icon="trash-2"
 									:aria-label="locale.baseText('projects.sharing.removeAccess')"
 									:disabled="props.readonly"
+									focusable-when-disabled
 									data-test-id="project-sharing-remove"
 									@click="onRoleAction(entry.project, 'remove')"
 								/>
@@ -427,6 +422,7 @@ const onRoleAction = async (project: ProjectSharingData, role: string) => {
 					</N8nSelect>
 					<N8nTooltip
 						v-if="!props.static && !showStaticRole && canRemoveProject(entry.project)"
+						as-child
 						:content="locale.baseText('projects.sharing.removeAccess')"
 						placement="top"
 					>
@@ -437,6 +433,7 @@ const onRoleAction = async (project: ProjectSharingData, role: string) => {
 							icon="trash-2"
 							:aria-label="locale.baseText('projects.sharing.removeAccess')"
 							:disabled="props.readonly"
+							focusable-when-disabled
 							data-test-id="project-sharing-remove"
 							@click="onRoleAction(entry.project, 'remove')"
 						/>

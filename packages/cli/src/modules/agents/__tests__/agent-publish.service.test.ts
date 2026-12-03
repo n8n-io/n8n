@@ -27,6 +27,7 @@ import { AgentPublishService } from '../agent-publish.service';
 import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { AgentModificationTelemetryService } from '../agent-modification-telemetry.service';
 import { AgentSetupCompletionService } from '../agent-setup-completion.service';
+import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
 import { AgentTaskService } from '../agent-task.service';
 import type { AgentUpdateBroadcaster } from '../agent-update-broadcaster';
 import type { AgentValidationService } from '../agent-validation.service';
@@ -61,7 +62,7 @@ const byBuilder = { by: 'builder', trigger: 'explicit' } as const;
 
 const schema: AgentJsonConfig = {
 	name: 'Support Agent',
-	model: 'anthropic/claude-sonnet-4-5',
+	model: 'anthropic/claude-sonnet-5-5',
 	instructions: 'Help users',
 };
 
@@ -162,6 +163,7 @@ function makeService({ isKnowledgeActive = true } = {}) {
 
 	const skillRefs = createAgentSkillRefsService();
 	const logger = mockLogger();
+	const skillVersionTelemetry = mock<AgentSkillVersionTelemetryService>();
 	const service = new AgentPublishService(
 		logger,
 		agentRepository,
@@ -183,6 +185,7 @@ function makeService({ isKnowledgeActive = true } = {}) {
 				mock<InstanceSettings>(),
 				mock<EventService>(),
 			),
+			skillVersionTelemetry,
 		),
 		new AgentDefinitionService(
 			agentTaskRepository,
@@ -197,6 +200,7 @@ function makeService({ isKnowledgeActive = true } = {}) {
 		knowledgeFileRepository,
 		publishHistory,
 		makeKnowledgeAvailabilityService({ isKnowledgeActive }),
+		skillVersionTelemetry,
 	);
 
 	return {
@@ -205,6 +209,7 @@ function makeService({ isKnowledgeActive = true } = {}) {
 		logger,
 		knowledgeFileRepository,
 		skillRefs,
+		skillVersionTelemetry,
 		agentPolicyService,
 		agentUpdateBroadcaster,
 		agentRepository,
@@ -365,6 +370,7 @@ describe('AgentPublishService', () => {
 			expect.objectContaining({ versionId }),
 			[],
 			expect.anything(),
+			person,
 		);
 		expect(agentValidationService.validateAgentConfiguration).not.toHaveBeenCalled();
 		expect(agentRepository.setActiveVersionFenced).not.toHaveBeenCalled();
@@ -617,6 +623,7 @@ describe('AgentPublishService', () => {
 			target,
 			agent.integrations,
 			expect.anything(),
+			person,
 		);
 		expect(agentValidationService.validateAgentConfiguration).not.toHaveBeenCalled();
 		expect(agentValidationService.validateAgentEntityConfiguration).not.toHaveBeenCalled();
@@ -1902,5 +1909,166 @@ describe('AgentPublishService', () => {
 		);
 		expect(agentRepository.setArchived).not.toHaveBeenCalled();
 		expect(agentRepository.setActiveVersionFenced).not.toHaveBeenCalled();
+	});
+
+	describe('skill version pinning telemetry', () => {
+		const pinV1 = '11111111-1111-4111-8111-111111111111';
+		const pinV2 = '22222222-2222-4222-8222-222222222222';
+
+		it('forwards draft pin state on publish without emitting version-change events, and omits counts on read failure', async () => {
+			const { service, agentRepository, skillRefs, skillVersionTelemetry, telemetry } =
+				makeService();
+			const draftRefs = [
+				{ type: 'skill' as const, id: 'follows-latest' },
+				{ type: 'skill' as const, id: 'pinned-older', versionId: pinV1 },
+			];
+			const draftPinState = {
+				draft_skill_count: 2,
+				draft_pinned_skill_count: 1,
+				draft_outdated_pinned_skill_count: 1,
+			};
+			const agent = makeAgent({ schema: { ...schema, skills: draftRefs } });
+			skillRefs.draftRefs.set(agentId, draftRefs);
+			agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+			skillVersionTelemetry.collectDraftSkillPinState.mockResolvedValueOnce(draftPinState);
+
+			await service.publishAgent(agentId, projectId, person, byUser);
+
+			expect(skillVersionTelemetry.collectDraftSkillPinState).toHaveBeenCalledWith(draftRefs);
+			expect(skillVersionTelemetry.recordVersionChanges).not.toHaveBeenCalled();
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.AGENTS.USER_PUBLISHED_AGENT,
+				expect.objectContaining(draftPinState),
+			);
+
+			telemetry.track.mockClear();
+			agent.activeVersionId = null;
+			skillVersionTelemetry.collectDraftSkillPinState.mockRejectedValueOnce(
+				new Error('draft read failed'),
+			);
+			await service.publishAgent(agentId, projectId, person, byUser);
+
+			const publishPayload = telemetry.track.mock.calls.find(
+				([entry]: [unknown, ...unknown[]]) => entry === TELEMETRY_EVENT.AGENTS.USER_PUBLISHED_AGENT,
+			)?.[1];
+			expect(publishPayload).toBeDefined();
+			expect(publishPayload).not.toHaveProperty('draft_skill_count');
+			expect(publishPayload).not.toHaveProperty('draft_pinned_skill_count');
+			expect(publishPayload).not.toHaveProperty('draft_outdated_pinned_skill_count');
+		});
+
+		it('records restored pins with origin agent_restore, forwards draft pin state, and omits counts on lookup failure', async () => {
+			const {
+				service,
+				agentRepository,
+				agentHistoryRepository,
+				taskSnapshotRepository,
+				agentTaskRepository,
+				skillRefs,
+				skillVersionTelemetry,
+				telemetry,
+			} = makeService();
+			const targetVersion = makeHistory({
+				versionId: 'published-v1',
+				schema: {
+					...schema,
+					skills: [
+						{ type: 'skill', id: 'skill-changed' },
+						{ type: 'skill', id: 'skill-same' },
+					],
+				},
+			});
+			const previousSkillRefs = [
+				{ type: 'skill' as const, id: 'skill-changed' },
+				{ type: 'skill' as const, id: 'skill-same', versionId: pinV2 },
+			];
+			const restoredPinState = {
+				draft_skill_count: 2,
+				draft_pinned_skill_count: 2,
+				draft_outdated_pinned_skill_count: 1,
+			};
+			const agent = makeAgent({
+				activeVersionId: 'published-v1',
+				activeVersion: targetVersion,
+				schema: { ...schema, skills: previousSkillRefs },
+			});
+			skillRefs.draftRefs.set(agentId, previousSkillRefs);
+			skillRefs.versionPins.set('published-v1', {
+				'skill-changed': pinV1,
+				'skill-same': pinV2,
+			});
+			agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+			agentHistoryRepository.findByVersionAndAgentId.mockResolvedValue(targetVersion);
+			taskSnapshotRepository.findByVersionId.mockResolvedValue([]);
+			agentTaskRepository.replaceForAgent.mockResolvedValue(false);
+			skillVersionTelemetry.recordVersionChanges.mockResolvedValueOnce(restoredPinState);
+
+			await service.revertToVersion(agentId, projectId, 'published-v1', person, 'user');
+
+			expect(skillVersionTelemetry.recordVersionChanges).toHaveBeenCalledWith({
+				agentId,
+				projectId,
+				userId: person.id,
+				surface: 'user',
+				origin: 'agent_restore',
+				previousSkillRefs,
+				nextSkillRefs: [
+					{ type: 'skill', id: 'skill-changed', versionId: pinV1 },
+					{ type: 'skill', id: 'skill-same', versionId: pinV2 },
+				],
+			});
+			expect(skillVersionTelemetry.collectDraftSkillPinState).not.toHaveBeenCalled();
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT,
+				expect.objectContaining(restoredPinState),
+			);
+
+			// When lookup fails, recordVersionChanges resolves to undefined and restore omits counts without retrying.
+			telemetry.track.mockClear();
+			skillRefs.draftRefs.set(agentId, previousSkillRefs);
+			skillVersionTelemetry.recordVersionChanges.mockResolvedValueOnce(undefined);
+			await service.revertToVersion(agentId, projectId, 'published-v1', person, 'user');
+
+			expect(skillVersionTelemetry.collectDraftSkillPinState).not.toHaveBeenCalled();
+			const modifiedPayload = telemetry.track.mock.calls.find(
+				([entry]: [unknown, ...unknown[]]) => entry === TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT,
+			)?.[1];
+			expect(modifiedPayload).toBeDefined();
+			expect(modifiedPayload).not.toHaveProperty('draft_skill_count');
+			expect(modifiedPayload).not.toHaveProperty('draft_pinned_skill_count');
+			expect(modifiedPayload).not.toHaveProperty('draft_outdated_pinned_skill_count');
+		});
+
+		it('emits no telemetry when restoration fails', async () => {
+			const {
+				service,
+				agentRepository,
+				agentHistoryRepository,
+				taskSnapshotRepository,
+				skillRefs,
+				skillVersionTelemetry,
+				telemetry,
+			} = makeService();
+			const targetVersion = makeHistory({
+				versionId: 'published-v1',
+				schema: { ...schema, skills: [{ type: 'skill', id: 'skill-1' }] },
+			});
+			const agent = makeAgent({
+				schema: { ...schema, skills: [{ type: 'skill', id: 'skill-1' }] },
+			});
+			skillRefs.versionPins.set('published-v1', { 'skill-1': pinV1 });
+			agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+			agentHistoryRepository.findByVersionAndAgentId.mockResolvedValue(targetVersion);
+			taskSnapshotRepository.findByVersionId.mockResolvedValue([]);
+			skillRefs.restoreDraftRefs.mockRejectedValueOnce(new Error('restore write failed'));
+
+			await expect(
+				service.revertToVersion(agentId, projectId, 'published-v1', person, 'user'),
+			).rejects.toThrow('restore write failed');
+
+			expect(skillVersionTelemetry.recordVersionChanges).not.toHaveBeenCalled();
+			expect(skillVersionTelemetry.collectDraftSkillPinState).not.toHaveBeenCalled();
+			expect(telemetry.track).not.toHaveBeenCalled();
+		});
 	});
 });

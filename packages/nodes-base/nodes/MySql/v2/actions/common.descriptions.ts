@@ -48,6 +48,9 @@ export const tableRLC: INodeProperties = {
 	default: { mode: 'list', value: '' },
 	required: true,
 	description: 'The table you want to work on',
+	typeOptions: {
+		loadOptionsDependsOn: ['database.value'],
+	},
 	modes: [
 		{
 			displayName: 'From List',
@@ -68,6 +71,33 @@ export const tableRLC: INodeProperties = {
 	],
 };
 
+export const databaseRLC: INodeProperties = {
+	displayName: 'Database',
+	name: 'database',
+	type: 'resourceLocator',
+	default: { mode: 'list', value: '' },
+	description:
+		'The database that contains the table. Leave empty to use the database of the credential.',
+	modes: [
+		{
+			displayName: 'From List',
+			name: 'list',
+			type: 'list',
+			placeholder: 'Leave empty to use the credential database',
+			typeOptions: {
+				searchListMethod: 'searchDatabases',
+				searchable: true,
+			},
+		},
+		{
+			displayName: 'Name',
+			name: 'name',
+			type: 'string',
+			placeholder: 'database_name',
+		},
+	],
+};
+
 export const optionsCollection: INodeProperties = {
 	displayName: 'Options',
 	name: 'options',
@@ -77,10 +107,11 @@ export const optionsCollection: INodeProperties = {
 	options: [
 		{
 			displayName: 'Connection Timeout',
-			name: 'connectionTimeoutMillis',
+			name: 'connectionTimeout',
 			type: 'number',
 			default: 30,
-			description: 'Number of milliseconds reserved for connecting to the database',
+			description:
+				'Number of seconds reserved for connecting to the database. Overrides the Connect Timeout of the credential.',
 			typeOptions: {
 				minValue: 1,
 			},
@@ -145,7 +176,7 @@ export const optionsCollection: INodeProperties = {
 				'Choose from the list, or specify IDs using an <a href="https://docs.n8n.io/code/expressions/" target="_blank">expression</a>',
 			typeOptions: {
 				loadOptionsMethod: 'getColumnsMultiOptions',
-				loadOptionsDependsOn: ['table.value'],
+				loadOptionsDependsOn: ['database.value', 'table.value'],
 			},
 			default: [],
 			displayOptions: {
@@ -190,7 +221,7 @@ export const optionsCollection: INodeProperties = {
 			type: 'options',
 			options: [
 				{
-					name: 'Low Prioirity',
+					name: 'Low Priority',
 					value: 'LOW_PRIORITY',
 					description:
 						'Delays execution of the INSERT until no other clients are reading from the table',
@@ -203,7 +234,8 @@ export const optionsCollection: INodeProperties = {
 				},
 			],
 			default: 'LOW_PRIORITY',
-			description: 'Ignore any ignorable errors that occur while executing the INSERT statement',
+			description:
+				'The priority to give the INSERT statement. MySQL applies it only to storage engines with table-level locking, such as MyISAM, and not to InnoDB.',
 			displayOptions: {
 				show: {
 					'/operation': ['insert'],
@@ -286,7 +318,7 @@ export const selectRowsFixedCollection: INodeProperties = {
 					placeholder: 'e.g. ID',
 					typeOptions: {
 						loadOptionsMethod: 'getColumns',
-						loadOptionsDependsOn: ['schema.value', 'table.value'],
+						loadOptionsDependsOn: ['database.value', 'table.value'],
 					},
 				},
 				{
@@ -340,7 +372,7 @@ export const sortFixedCollection: INodeProperties = {
 					default: '',
 					typeOptions: {
 						loadOptionsMethod: 'getColumns',
-						loadOptionsDependsOn: ['schema.value', 'table.value'],
+						loadOptionsDependsOn: ['database.value', 'table.value'],
 					},
 				},
 				{
@@ -393,7 +425,7 @@ export const startAfterFixedCollection: INodeProperties = {
 					default: '',
 					typeOptions: {
 						loadOptionsMethod: 'getColumns',
-						loadOptionsDependsOn: ['schema.value', 'table.value'],
+						loadOptionsDependsOn: ['database.value', 'table.value'],
 					},
 				},
 				{
