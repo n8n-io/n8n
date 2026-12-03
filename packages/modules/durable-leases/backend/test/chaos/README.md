@@ -12,7 +12,7 @@ CHAOS_PROFILE=gate pnpm test:chaos  # the engine settings that ship, scenarios o
 pnpm test:chaos -t "freeze"         # the scenarios whose name contains "freeze"
 ```
 
-On Colima, also set `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock`.
+On Colima, also set `DOCKER_HOST=unix://$HOME/.colima/default/docker.sock` and `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock`.
 
 ## Add a scenario
 
