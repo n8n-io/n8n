@@ -42,6 +42,26 @@ const testServer = setupTestServer({ endpointGroups: ['executions'] });
 let owner: User;
 let member: User;
 
+const dataPlaneMocks = {
+	startExecution: vi.fn(),
+	getExecution: vi.fn(),
+	setExecutionRetention: vi.fn(),
+};
+
+beforeAll(() => {
+	Container.get(EngineDataPlaneProxyService).registerProvider({
+		startExecution: dataPlaneMocks.startExecution,
+		getExecution: dataPlaneMocks.getExecution,
+		searchExecutions: vi.fn().mockResolvedValue({ items: [], nextCursor: null, total: 0 }),
+		findLatestExecution: vi.fn(),
+		cancelExecution: vi.fn(),
+		locateResume: vi.fn(),
+		resolveStep: vi.fn(),
+		readApprovalCallback: vi.fn(),
+		setExecutionRetention: dataPlaneMocks.setExecutionRetention,
+	});
+});
+
 const saveExecution = async ({ belongingTo }: { belongingTo: User }) => {
 	const workflow = await createWorkflow({}, belongingTo);
 	return await createSuccessfulExecution(workflow);
@@ -54,6 +74,8 @@ const saveWaitingExecution = async ({ belongingTo }: { belongingTo: User }) => {
 
 beforeEach(async () => {
 	await testDb.truncate(['ExecutionEntity', 'WorkflowEntity', 'SharedWorkflow']);
+	dataPlaneMocks.getExecution.mockReset();
+	dataPlaneMocks.setExecutionRetention.mockReset();
 	testServer.license.reset();
 	owner = await createOwner();
 	member = await createMember();
@@ -306,26 +328,7 @@ describe('GET /executions/:id', () => {
 
 	describe('engine v2 executions', () => {
 		const V2_EXECUTION_ID = '01a038ae-c4a8-7799-8a3e-e3c2ca055cfa';
-		const startExecution = vi.fn();
-		const getExecution = vi.fn();
-
-		beforeAll(() => {
-			Container.get(EngineDataPlaneProxyService).registerProvider({
-				startExecution,
-				getExecution,
-				searchExecutions: vi.fn().mockResolvedValue({ items: [], nextCursor: null, total: 0 }),
-				findLatestExecution: vi.fn(),
-				cancelExecution: vi.fn(),
-				locateResume: vi.fn(),
-				resolveStep: vi.fn(),
-				readApprovalCallback: vi.fn(),
-				setExecutionRetention: vi.fn(),
-			});
-		});
-
-		beforeEach(() => {
-			getExecution.mockReset();
-		});
+		const { getExecution } = dataPlaneMocks;
 
 		/** The workflow as the data plane stored it when the run started. */
 		const ranWorkflow = (workflowId: string) => ({
@@ -482,6 +485,7 @@ describe('PATCH /executions/:id', () => {
 
 	test('reports an engine v2 execution as not found when absent from the data plane', async () => {
 		await createWorkflow({}, owner);
+		dataPlaneMocks.getExecution.mockResolvedValue(undefined);
 
 		await testServer
 			.authAgentFor(owner)
@@ -493,8 +497,8 @@ describe('PATCH /executions/:id', () => {
 	test('annotates an engine v2 execution and persists the vote', async () => {
 		const v2ExecutionId = '01a038ae-c4a8-7799-8a3e-e3c2ca055cfa';
 		const workflow = await createWorkflow({}, owner);
-		const setExecutionRetention = vi.fn().mockResolvedValue(true);
-		const getExecution = vi.fn().mockResolvedValue({
+		dataPlaneMocks.setExecutionRetention.mockResolvedValue(true);
+		dataPlaneMocks.getExecution.mockResolvedValue({
 			id: v2ExecutionId,
 			workflowId: workflow.id,
 			status: 'completed',
@@ -516,25 +520,13 @@ describe('PATCH /executions/:id', () => {
 			finishedAt: '2026-08-25T10:00:05.000Z',
 		});
 
-		Container.get(EngineDataPlaneProxyService).registerProvider({
-			startExecution: vi.fn(),
-			getExecution,
-			searchExecutions: vi.fn().mockResolvedValue({ items: [], nextCursor: null, total: 0 }),
-			findLatestExecution: vi.fn(),
-			cancelExecution: vi.fn(),
-			locateResume: vi.fn(),
-			resolveStep: vi.fn(),
-			readApprovalCallback: vi.fn(),
-			setExecutionRetention,
-		});
-
 		await testServer
 			.authAgentFor(owner)
 			.patch(`/executions/${v2ExecutionId}`)
 			.send({ vote: 'up' })
 			.expect(200);
 
-		expect(setExecutionRetention).toHaveBeenCalledWith(v2ExecutionId, true);
+		expect(dataPlaneMocks.setExecutionRetention).toHaveBeenCalledWith(v2ExecutionId, true);
 
 		const getResponse = await testServer
 			.authAgentFor(owner)
