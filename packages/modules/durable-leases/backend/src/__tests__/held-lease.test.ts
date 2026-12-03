@@ -8,6 +8,7 @@ import { HeldLease } from '../held-lease';
 describe('HeldLease', () => {
 	let leases: ReturnType<typeof mock<LeaseRepository>>;
 	let lease: HeldLease;
+	let onReady: ReturnType<typeof vi.fn<() => void>>;
 
 	const fence = {
 		leaseKind: 'test-kind',
@@ -18,6 +19,7 @@ describe('HeldLease', () => {
 
 	beforeEach(() => {
 		leases = mock<LeaseRepository>();
+		onReady = vi.fn();
 		lease = new HeldLease({
 			kind: 'test-kind',
 			key: 'a',
@@ -26,6 +28,8 @@ describe('HeldLease', () => {
 			leaseSessionId: 'session-1',
 			createdAtMs: 1000,
 			leases,
+			onEnded: vi.fn(),
+			onReady,
 		});
 	});
 
@@ -51,6 +55,7 @@ describe('HeldLease', () => {
 		expect(leases.markReadyIfStillHeld).toHaveBeenCalledWith(expect.objectContaining(fence), {});
 		expect(lease.isReady).toBe(true);
 		expect(lease.signal.aborted).toBe(false);
+		expect(onReady).toHaveBeenCalledTimes(1);
 	});
 
 	it('aborts with lost and rejects when the lease cannot be marked ready', async () => {
@@ -64,6 +69,7 @@ describe('HeldLease', () => {
 		expect(lease.signal.aborted).toBe(true);
 		expect(lease.signal.reason).toBeInstanceOf(LeaseEndedError);
 		expect(lease.signal.reason).toMatchObject({ reason: 'lost' });
+		expect(onReady).not.toHaveBeenCalled();
 	});
 
 	it('rejects ready with the end reason once the lease is aborted', async () => {
@@ -90,6 +96,31 @@ describe('HeldLease', () => {
 
 		await expect(result).rejects.toMatchObject({ name: 'LeaseEndedError', reason: 'shutdown' });
 		expect(lease.isReady).toBe(false);
+		expect(onReady).not.toHaveBeenCalled();
+	});
+
+	it('reports ready once when ready is called twice at the same time', async () => {
+		leases.markReadyIfStillHeld.mockResolvedValue(true);
+
+		await Promise.all([lease.ready(), lease.ready()]);
+
+		expect(onReady).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not report ready when the holder finished while markReadyIfStillHeld was pending', async () => {
+		let resolveMarkReady: (marked: boolean) => void = () => {};
+		leases.markReadyIfStillHeld.mockReturnValue(
+			new Promise<boolean>((resolve) => {
+				resolveMarkReady = resolve;
+			}),
+		);
+
+		const result = lease.ready();
+		lease.finish();
+		resolveMarkReady(true);
+		await result;
+
+		expect(onReady).not.toHaveBeenCalled();
 	});
 
 	it('aborts the signal with a lease ended error that carries the reason', () => {

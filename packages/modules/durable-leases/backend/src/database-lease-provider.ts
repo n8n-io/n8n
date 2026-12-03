@@ -97,6 +97,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			clock: this.deps.clock,
 			hold,
 			logger: this.deps.logger,
+			metrics: this.deps.metrics,
 		});
 		this.managers.set(kind, manager);
 		this.claimers.set(kind, claimer);
