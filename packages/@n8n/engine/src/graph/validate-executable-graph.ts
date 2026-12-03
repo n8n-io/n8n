@@ -1,4 +1,4 @@
-import { validateAttachments } from './attachments';
+import { validateAttachments } from './validate-attachments';
 import { GraphValidationError } from './graph-validation.error';
 import { validateLoops } from './loops';
 import { MAX_SLOT_INDEX } from './slot-index';

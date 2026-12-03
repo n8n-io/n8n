@@ -1,55 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { workflowGraphSchema } from '../../server/start-execution.schema';
-import { findActionTargetPath } from '../attachments';
 import { GraphValidationError } from '../graph-validation.error';
 import { validateExecutableGraph } from '../validate-executable-graph';
 import type { GraphAttachment, GraphNode, WorkflowGraph } from '../workflow-graph';
-
-/**
- * The example from the design doc, with the search tool attached both to the
- * approval node and directly to the agent:
- *
- *   Trigger -> AI Agent -> Respond
- *   Chat model  -ai_languageModel-> AI Agent
- *   Approval    -ai_tool->          AI Agent
- *   Search tool -ai_tool->          Approval
- *   Search tool -ai_tool->          AI Agent
- *   Calculator  -ai_tool->          AI Agent
- */
-function agentGraph(
-	overrides: { nodes?: GraphNode[]; attachments?: GraphAttachment[] } = {},
-): WorkflowGraph {
-	return {
-		nodes: overrides.nodes ?? [
-			{ id: 'trigger', name: 'Trigger', type: 'trigger' },
-			{ id: 'agent', name: 'AI Agent', type: 'v1-node', actionTargetKinds: ['ai_tool'] },
-			{ id: 'respond', name: 'Respond', type: 'v1-node' },
-			{ id: 'model', name: 'Chat model', type: 'attached' },
-			{ id: 'approval', name: 'Approval', type: 'attached', actionTargetKinds: ['ai_tool'] },
-			{ id: 'search', name: 'Search tool', type: 'attached' },
-			{ id: 'calc', name: 'Calculator tool', type: 'attached' },
-		],
-		edges: [
-			{ from: 'trigger', to: 'agent', outputIndex: 0, inputIndex: 0 },
-			{ from: 'agent', to: 'respond', outputIndex: 0, inputIndex: 0 },
-		],
-		attachments: overrides.attachments ?? [
-			{ from: 'model', to: 'agent', kind: 'ai_languageModel', inputIndex: 0 },
-			{ from: 'approval', to: 'agent', kind: 'ai_tool', inputIndex: 0 },
-			{ from: 'search', to: 'approval', kind: 'ai_tool', inputIndex: 0 },
-			{ from: 'search', to: 'agent', kind: 'ai_tool', inputIndex: 0 },
-			{ from: 'calc', to: 'agent', kind: 'ai_tool', inputIndex: 0 },
-		],
-	};
-}
-
-const tool = (id: string, name = id): GraphNode => ({ id, name, type: 'attached' });
-
-function withAttachments(attachments: GraphAttachment[], extraNodes: GraphNode[] = []) {
-	const base = agentGraph();
-	return agentGraph({ nodes: [...base.nodes, ...extraNodes], attachments });
-}
+import { agentGraph, tool, withAttachments } from './agent-graph';
 
 describe('validateExecutableGraph with attachments', () => {
 	it('accepts the agent graph', () => {
@@ -71,7 +26,7 @@ describe('validateExecutableGraph with attachments', () => {
 
 	it.each([
 		{
-			name: 'a missing sub-node',
+			name: 'a missing attached node',
 			attachment: { from: 'ghost', to: 'agent', kind: 'ai_tool', inputIndex: 0 },
 			reason: /Attachment "ghost" -> "AI Agent" references ghost, which is not a node/,
 		},
@@ -144,7 +99,7 @@ describe('validateExecutableGraph with attachments', () => {
 		);
 	});
 
-	it('accepts one sub-node attached to one node through two kinds', () => {
+	it('accepts one attached node that attaches to one node through two kinds', () => {
 		const graph = withAttachments([
 			...agentGraph().attachments!,
 			{ from: 'calc', to: 'agent', kind: 'ai_other', inputIndex: 0 },
@@ -238,11 +193,18 @@ describe('validateExecutableGraph with attachments', () => {
 
 	it('accepts an attached node that leads to a reachable node through another attached node', () => {
 		// The search tool reaches the agent through the approval node alone.
-		const graph = agentGraph({
-			attachments: agentGraph().attachments!.filter(
-				(a) => !(a.from === 'search' && a.to === 'agent'),
-			),
-		});
+		expect(() => validateExecutableGraph(agentGraph())).not.toThrow();
+	});
+
+	it('accepts an attached node that several nodes share', () => {
+		const graph = withAttachments(
+			[
+				...agentGraph().attachments!,
+				{ from: 'model', to: 'second-agent', kind: 'ai_languageModel', inputIndex: 0 },
+			],
+			[{ id: 'second-agent', name: 'Second agent', type: 'v1-node' }],
+		);
+		graph.edges.push({ from: 'agent', to: 'second-agent', outputIndex: 0, inputIndex: 0 });
 
 		expect(() => validateExecutableGraph(graph)).not.toThrow();
 	});
@@ -314,197 +276,5 @@ describe('workflowGraphSchema with attachments', () => {
 		});
 
 		expect(result.success).toBe(false);
-	});
-});
-
-describe('findActionTargetPath', () => {
-	it('finds a tool attached directly to the declaring node', () => {
-		expect(findActionTargetPath(agentGraph(), 'agent', 'calc')).toEqual({
-			kind: 'ai_tool',
-			attachedToNodeId: 'agent',
-		});
-	});
-
-	it('finds a tool through an approval node', () => {
-		const graph = agentGraph({
-			attachments: agentGraph().attachments!.filter(
-				(a) => !(a.from === 'search' && a.to === 'agent'),
-			),
-		});
-
-		expect(findActionTargetPath(graph, 'agent', 'search')).toEqual({
-			kind: 'ai_tool',
-			attachedToNodeId: 'approval',
-		});
-	});
-
-	it('lets the approval node target its own tool', () => {
-		expect(findActionTargetPath(agentGraph(), 'approval', 'search')).toEqual({
-			kind: 'ai_tool',
-			attachedToNodeId: 'approval',
-		});
-	});
-
-	describe('with two paths to one tool', () => {
-		it('takes the direct attachment without a named hop', () => {
-			expect(findActionTargetPath(agentGraph(), 'agent', 'search')).toEqual({
-				kind: 'ai_tool',
-				attachedToNodeId: 'agent',
-			});
-		});
-
-		it('takes the direct attachment even when the list names the other path first', () => {
-			// The search tool attaches to the approval node before it attaches to the agent.
-			const attachments = agentGraph().attachments!;
-			expect(attachments.findIndex((a) => a.from === 'search' && a.to === 'approval')).toBeLessThan(
-				attachments.findIndex((a) => a.from === 'search' && a.to === 'agent'),
-			);
-
-			expect(findActionTargetPath(agentGraph(), 'agent', 'search')?.attachedToNodeId).toBe('agent');
-		});
-
-		it('takes the path through the approval node when the hop names it', () => {
-			expect(findActionTargetPath(agentGraph(), 'agent', 'search', 'approval')).toEqual({
-				kind: 'ai_tool',
-				attachedToNodeId: 'approval',
-			});
-		});
-
-		it('takes the direct path when the hop names the declaring node', () => {
-			expect(findActionTargetPath(agentGraph(), 'agent', 'search', 'agent')).toEqual({
-				kind: 'ai_tool',
-				attachedToNodeId: 'agent',
-			});
-		});
-
-		it('returns null when the named hop is on no path', () => {
-			expect(findActionTargetPath(agentGraph(), 'agent', 'search', 'calc')).toBeNull();
-			expect(findActionTargetPath(agentGraph(), 'agent', 'search', 'ghost')).toBeNull();
-		});
-	});
-
-	it('takes the first valid path in the order of the attachments without a direct one', () => {
-		const graph = withAttachments(
-			[
-				{ from: 'gate-1', to: 'agent', kind: 'ai_tool', inputIndex: 0 },
-				{ from: 'gate-2', to: 'agent', kind: 'ai_tool', inputIndex: 1 },
-				{ from: 'search', to: 'gate-2', kind: 'ai_tool', inputIndex: 0 },
-				{ from: 'search', to: 'gate-1', kind: 'ai_tool', inputIndex: 0 },
-			],
-			[
-				{ id: 'gate-1', name: 'Gate 1', type: 'attached', actionTargetKinds: ['ai_tool'] },
-				{ id: 'gate-2', name: 'Gate 2', type: 'attached', actionTargetKinds: ['ai_tool'] },
-			],
-		);
-
-		expect(findActionTargetPath(graph, 'agent', 'search')?.attachedToNodeId).toBe('gate-2');
-	});
-
-	it('skips a first hop that does not lead to the declaring node', () => {
-		const graph = withAttachments(
-			[
-				{ from: 'search', to: 'other-gate', kind: 'ai_tool', inputIndex: 0 },
-				{ from: 'other-gate', to: 'respond', kind: 'ai_tool', inputIndex: 0 },
-				{ from: 'search', to: 'approval', kind: 'ai_tool', inputIndex: 0 },
-				{ from: 'approval', to: 'agent', kind: 'ai_tool', inputIndex: 0 },
-			],
-			[{ id: 'other-gate', name: 'Other', type: 'attached', actionTargetKinds: ['ai_tool'] }],
-		);
-
-		expect(findActionTargetPath(graph, 'agent', 'search')?.attachedToNodeId).toBe('approval');
-	});
-
-	it('rejects a target attached through a kind the declaring node does not allow', () => {
-		expect(findActionTargetPath(agentGraph(), 'agent', 'model')).toBeNull();
-	});
-
-	it('rejects a path with a hop of a kind that its node does not allow', () => {
-		const nodes = agentGraph().nodes.map((node) =>
-			node.id === 'approval' ? { ...node, actionTargetKinds: undefined } : node,
-		);
-		const graph = agentGraph({
-			nodes,
-			attachments: agentGraph().attachments!.filter(
-				(a) => !(a.from === 'search' && a.to === 'agent'),
-			),
-		});
-
-		expect(findActionTargetPath(graph, 'agent', 'search')).toBeNull();
-	});
-
-	it('rejects a declaring node that allows no kinds', () => {
-		const nodes = agentGraph().nodes.map((node) =>
-			node.id === 'agent' ? { ...node, actionTargetKinds: undefined } : node,
-		);
-
-		expect(findActionTargetPath(agentGraph({ nodes }), 'agent', 'calc')).toBeNull();
-	});
-
-	it.each([
-		{ name: 'a node that is not attached', target: 'respond' },
-		{ name: 'the declaring node itself', target: 'agent' },
-		{ name: 'a node that is not in the graph', target: 'ghost' },
-	])('rejects $name as a target', ({ target }) => {
-		expect(findActionTargetPath(agentGraph(), 'agent', target)).toBeNull();
-	});
-
-	it('rejects the declaring node as its own target, even when it attaches to itself', () => {
-		const graph = withAttachments([
-			...agentGraph().attachments!,
-			{ from: 'approval', to: 'approval', kind: 'ai_tool', inputIndex: 1 },
-		]);
-
-		expect(findActionTargetPath(graph, 'approval', 'approval')).toBeNull();
-	});
-
-	it('rejects a node that is not attached as a target, even when it has an attachment', () => {
-		const graph = withAttachments([
-			...agentGraph().attachments!,
-			{ from: 'respond', to: 'agent', kind: 'ai_tool', inputIndex: 0 },
-		]);
-
-		expect(findActionTargetPath(graph, 'agent', 'respond')).toBeNull();
-	});
-
-	it('ends on a graph whose attachments loop without reaching the declaring node', () => {
-		// Gate 2 and Gate 3 form a loop one hop past Gate 1, where the search starts.
-		const graph = withAttachments(
-			[
-				{ from: 'search', to: 'gate-1', kind: 'ai_tool', inputIndex: 0 },
-				{ from: 'gate-1', to: 'gate-2', kind: 'ai_tool', inputIndex: 0 },
-				{ from: 'gate-2', to: 'gate-3', kind: 'ai_tool', inputIndex: 0 },
-				{ from: 'gate-3', to: 'gate-2', kind: 'ai_tool', inputIndex: 0 },
-			],
-			[
-				{ id: 'gate-1', name: 'Gate 1', type: 'attached', actionTargetKinds: ['ai_tool'] },
-				{ id: 'gate-2', name: 'Gate 2', type: 'attached', actionTargetKinds: ['ai_tool'] },
-				{ id: 'gate-3', name: 'Gate 3', type: 'attached', actionTargetKinds: ['ai_tool'] },
-			],
-		);
-
-		expect(findActionTargetPath(graph, 'agent', 'search')).toBeNull();
-	});
-
-	it('skips a hop into a node that is not in the graph', () => {
-		const graph = withAttachments([
-			{ from: 'search', to: 'ghost', kind: 'ai_tool', inputIndex: 0 },
-			{ from: 'search', to: 'agent', kind: 'ai_tool', inputIndex: 0 },
-		]);
-
-		expect(findActionTargetPath(graph, 'agent', 'search')).toEqual({
-			kind: 'ai_tool',
-			attachedToNodeId: 'agent',
-		});
-	});
-
-	it('rejects a tool that attaches to another node', () => {
-		// The calculator attaches to the agent, so the approval node cannot target it.
-		expect(findActionTargetPath(agentGraph(), 'approval', 'calc')).toBeNull();
-	});
-
-	it('finds nothing in a graph without attachments', () => {
-		const { attachments: _, ...graph } = agentGraph();
-
-		expect(findActionTargetPath(graph, 'agent', 'calc')).toBeNull();
 	});
 });
