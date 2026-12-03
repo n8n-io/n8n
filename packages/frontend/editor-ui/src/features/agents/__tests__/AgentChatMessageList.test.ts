@@ -877,6 +877,23 @@ describe('AgentChatMessageList', () => {
 			status: 'success',
 		} satisfies ChatMessage;
 
+		// The agent signals it cannot do the request by calling its hand-off tool.
+		const handoffReply = {
+			id: 'assistant-1',
+			role: 'assistant',
+			content: 'The n8n Assistant can help with this.',
+			status: 'success',
+			toolCalls: [
+				{
+					tool: 'request_assistant_handoff',
+					toolCallId: 'call-1',
+					input: { reason: 'Needs a new workflow' },
+					output: { offered: true },
+					state: 'done',
+				},
+			],
+		} satisfies ChatMessage;
+
 		it.each([true, false])('handles an Agent-authored Build link (edit: %s)', async (edit) => {
 			const wrapper = mount(AgentChatMessageList, {
 				global: { provide: { [AGENT_BUILDER_STANDALONE_KEY as symbol]: true } },
@@ -910,10 +927,10 @@ describe('AgentChatMessageList', () => {
 			expect(wrapper.emitted(edit ? 'sendToAssistant' : 'openBuild')).toHaveLength(1);
 		});
 
-		it('offers the assistant hand-off for a change request in the preview', async () => {
+		it('offers the assistant hand-off when the agent signals it in the preview', async () => {
 			const wrapper = mount(AgentChatMessageList, {
 				props: {
-					messages: [changeRequest],
+					messages: [changeRequest, handoffReply],
 					messagingState: 'idle',
 					agentId: 'agent-1',
 					sessionId: 'thread-1',
@@ -930,7 +947,7 @@ describe('AgentChatMessageList', () => {
 
 		it('stays dismissed for the rest of the chat session, but asks again in a new one', async () => {
 			const props = {
-				messages: [changeRequest],
+				messages: [changeRequest, handoffReply],
 				messagingState: 'idle' as const,
 				agentId: 'agent-1',
 				sessionId: 'thread-1',
@@ -948,7 +965,10 @@ describe('AgentChatMessageList', () => {
 			const resumed = mount(AgentChatMessageList, {
 				props: {
 					...props,
-					messages: [{ ...changeRequest, id: 'user-2', content: 'add a slack channel' }],
+					messages: [
+						{ ...changeRequest, id: 'user-2', content: 'add a slack channel' },
+						handoffReply,
+					],
 				},
 			});
 			expect(resumed.find('[data-testid="agent-preview-change-request-note"]').exists()).toBe(
@@ -964,17 +984,21 @@ describe('AgentChatMessageList', () => {
 			);
 		});
 
-		it('stays hidden outside the preview and for ordinary messages', () => {
+		it('stays hidden outside the preview and when the agent did not signal', () => {
 			const outsidePreview = mount(AgentChatMessageList, {
-				props: { messages: [changeRequest], messagingState: 'idle' },
+				props: { messages: [changeRequest, handoffReply], messagingState: 'idle' },
 			});
 			expect(
 				outsidePreview.find('[data-testid="agent-preview-change-request-note"]').exists(),
 			).toBe(false);
 
+			// The same words as before, but no tool call: the agent handled it.
 			const ordinary = mount(AgentChatMessageList, {
 				props: {
-					messages: [{ ...changeRequest, content: 'What is the weather in Berlin?' }],
+					messages: [
+						changeRequest,
+						{ id: 'assistant-2', role: 'assistant', content: 'Done.', status: 'success' },
+					],
 					messagingState: 'idle',
 					agentId: 'agent-1',
 					sessionId: 'thread-1',
@@ -984,6 +1008,38 @@ describe('AgentChatMessageList', () => {
 			expect(ordinary.find('[data-testid="agent-preview-change-request-note"]').exists()).toBe(
 				false,
 			);
+		});
+
+		it('drops the note once the user sends another message', () => {
+			const wrapper = mount(AgentChatMessageList, {
+				props: {
+					messages: [
+						changeRequest,
+						handoffReply,
+						{ id: 'user-2', role: 'user', content: 'Never mind', status: 'success' },
+					],
+					messagingState: 'idle',
+					agentId: 'agent-1',
+					sessionId: 'thread-1',
+					canSendToAssistant: true,
+				},
+			});
+			expect(wrapper.find('[data-testid="agent-preview-change-request-note"]').exists()).toBe(
+				false,
+			);
+		});
+
+		it('keeps the hand-off tool call out of the activity steps', () => {
+			const wrapper = mount(AgentChatMessageList, {
+				props: {
+					messages: [changeRequest, handoffReply],
+					messagingState: 'idle',
+					agentId: 'agent-1',
+					sessionId: 'thread-1',
+					canSendToAssistant: true,
+				},
+			});
+			expect(wrapper.text()).not.toContain('request_assistant_handoff');
 		});
 	});
 

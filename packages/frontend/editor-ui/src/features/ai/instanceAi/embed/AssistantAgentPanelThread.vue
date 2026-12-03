@@ -18,7 +18,7 @@ import {
 import { N8nChatRating } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { computed, provide, ref, useTemplateRef, watch, type Ref } from 'vue';
+import { computed, nextTick, provide, ref, useTemplateRef, watch, type Ref } from 'vue';
 
 import AgentChatPanel from '@/features/agents/components/AgentChatPanel.vue';
 import { useN8nAssistantIdentity } from '@/features/agents/n8nChatPage/composables/useN8nAssistantIdentity';
@@ -203,8 +203,23 @@ watch(panel, (current, previous) => {
 		return;
 	}
 	const draft = getPendingComposerDraft(props.threadId);
-	if (draft) setPrefill(draft);
+	if (draft) applyDraft(draft);
 });
+
+/** A draft the user asked to send goes out now, and is not stashed again for a reload to send twice. */
+function applyDraft(draft: PendingComposerDraft): void {
+	if (!draft.autoSend) {
+		setPrefill(draft);
+		return;
+	}
+	clearPendingComposerDraft(props.threadId);
+	messageTelemetry.expectHostSend({
+		text: draft.text,
+		authorship: resolveAuthorship(draft.text, draft),
+	});
+	// After the render, so the panel's client context already carries the hand-off.
+	void nextTick(() => panel.value?.sendMessageFromOutside(draft.text));
+}
 
 function setPrefill(prefill: InstanceAiPrefillPayload): void {
 	messageTelemetry.setPrefill(prefill);
@@ -291,7 +306,7 @@ defineExpose({
 		handoffContext.value = context;
 		if (initialDraft) {
 			stashPendingComposerDraft(props.threadId, initialDraft);
-			setPrefill(initialDraft);
+			applyDraft(initialDraft);
 		} else {
 			clearPendingComposerDraft(props.threadId);
 		}

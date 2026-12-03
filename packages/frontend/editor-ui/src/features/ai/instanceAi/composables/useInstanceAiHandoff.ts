@@ -244,6 +244,11 @@ export interface PendingComposerDraft {
 	prefillType: InstanceAiPrefillTypeReported;
 	/** The host's id for the pre-fill, which the message telemetry reports. */
 	prefillId?: string;
+	/**
+	 * Send the text as soon as the composer takes it, instead of leaving it as a
+	 * draft. Only a hand-off the user asked for by clicking a button sets this.
+	 */
+	autoSend?: boolean;
 }
 
 export function stashPendingComposerDraft(threadId: string, draft: PendingComposerDraft): void {
@@ -277,6 +282,7 @@ export function getPendingComposerDraft(threadId: string): PendingComposerDraft 
 				? parsed.prefillType
 				: INSTANCE_AI_PREFILL_TYPE_FALLBACK,
 			...(typeof parsed.prefillId === 'string' ? { prefillId: parsed.prefillId } : {}),
+			...(parsed.autoSend === true ? { autoSend: true } : {}),
 		};
 	} catch {
 		return legacy;

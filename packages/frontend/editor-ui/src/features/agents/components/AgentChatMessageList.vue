@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, inject, ref } from 'vue';
+import { computed, inject, ref, watch } from 'vue';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
 import {
 	N8nButton,
 	N8nCallout,
@@ -59,7 +61,6 @@ import AiTypingIndicator from '@/features/ai/shared/components/AiTypingIndicator
 import AgentBudgetNoticeCard from './AgentBudgetNoticeCard.vue';
 import InteractiveCard from './interactive/InteractiveCard.vue';
 import type { AgentFixWithAssistantFailure, AgentSendToAssistantEvent } from '../types';
-import { looksLikeAgentChangeRequest } from '../utils/agent-change-request';
 import { buildAgentPlanDisplayGroups, getTaskSummaryGroupIds } from '../utils/agent-plan';
 import { isRetryableChatError } from '../utils/errors';
 import { isSameLocalDay, useChatDividerTimestamp } from '../utils/relative-time';
@@ -67,6 +68,7 @@ import {
 	CHAT_MESSAGE_ROLE,
 	CHAT_MESSAGE_STATUS,
 	HOST_EVENT_PLACEMENT,
+	REQUEST_ASSISTANT_HANDOFF_TOOL_NAME,
 	TOOL_CALL_STATE,
 } from '../constants';
 
@@ -337,6 +339,8 @@ const toolCallsByGroupId = computed(() => {
 				: (group.message.toolCalls ?? []);
 		const split: GroupToolCalls = { steps: [], hostResults: [] };
 		for (const toolCall of toolCalls) {
+			// A signal, not a step: the chat shows the hand-off note instead.
+			if (isAssistantHandoffCall(toolCall)) continue;
 			const renderer =
 				extensions.length > 0 ? findToolResultRenderer(toolCall, extensions) : undefined;
 			const { toolCallId } = toolCall;
@@ -477,20 +481,52 @@ const changeNoteDismissedKey = computed(function getChangeNoteDismissedKey() {
 });
 const changeNoteDismissed = useSessionStorage(changeNoteDismissedKey, false);
 
+function isAssistantHandoffCall(toolCall: ToolCall): boolean {
+	return toolCall.tool === REQUEST_ASSISTANT_HANDOFF_TOOL_NAME;
+}
+
+function isUserMessageGroup(group: DisplayGroup): boolean {
+	return group.kind === DISPLAY_GROUP_KIND.MESSAGE && group.message.role === CHAT_MESSAGE_ROLE.USER;
+}
+
 /**
- * Newest user message that reads as a request to change the agent itself. Only
- * the newest one carries the hand-off note, so a chat full of such asks doesn't
- * repeat the same banner.
+ * The user message the agent could not handle: the one before the newest turn
+ * where the agent called its hand-off tool. The agent decides, so there is no
+ * keyword match. Only the newest one carries the note, and it goes away once the
+ * user sends something else, so an old offer never lingers under a stale message.
  */
-const changeRequestGroupId = computed(() =>
-	canSendToAssistant.value && !changeNoteDismissed.value
-		? displayGroups.value.findLast(
-				(group) =>
-					group.kind === DISPLAY_GROUP_KIND.MESSAGE &&
-					group.message.role === CHAT_MESSAGE_ROLE.USER &&
-					looksLikeAgentChangeRequest(group.message.content),
-			)?.id
-		: undefined,
+const changeRequestGroupId = computed(() => {
+	if (!canSendToAssistant.value || changeNoteDismissed.value) return undefined;
+	const groups = displayGroups.value;
+	const callIndex = groups.findLastIndex((group) => {
+		if (group.kind === DISPLAY_GROUP_KIND.BACKGROUND_JOB_SIGNAL) return false;
+		const toolCalls =
+			group.kind === DISPLAY_GROUP_KIND.TOOL_RUN ? group.toolCalls : (group.message.toolCalls ?? []);
+		return toolCalls.some(
+			(toolCall) =>
+				isAssistantHandoffCall(toolCall) &&
+				toolCall.state !== TOOL_CALL_STATE.ERROR &&
+				toolCall.state !== TOOL_CALL_STATE.CANCELLED,
+		);
+	});
+	if (callIndex < 0 || groups.slice(callIndex + 1).some(isUserMessageGroup)) return undefined;
+	return groups.slice(0, callIndex).findLast(isUserMessageGroup)?.id;
+});
+
+const telemetry = useTelemetry();
+const trackedOfferGroupIds = new Set<string>();
+
+watch(
+	changeRequestGroupId,
+	(groupId) => {
+		if (!groupId || trackedOfferGroupIds.has(groupId) || !props.agentId || !props.sessionId) return;
+		trackedOfferGroupIds.add(groupId);
+		telemetry.track(TELEMETRY_EVENT.AGENTS.AGENT_OFFERED_ASSISTANT_HANDOVER, {
+			agent_id: props.agentId,
+			preview_thread_id: props.sessionId,
+		});
+	},
+	{ immediate: true },
 );
 
 function onEditWithAssistant(changeRequest: string) {

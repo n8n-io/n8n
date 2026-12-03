@@ -130,6 +130,10 @@ import {
 	MARK_SESSION_FAILED_TOOL_NAME,
 } from './tools/mark-session-failed.tool';
 import {
+	createRequestAssistantHandoffTool,
+	REQUEST_ASSISTANT_HANDOFF_TOOL_NAME,
+} from './tools/request-assistant-handoff.tool';
+import {
 	createReadBinaryDataTool,
 	READ_BINARY_DATA_TOOL_NAME,
 } from './tools/read-binary-data.tool';
@@ -344,6 +348,8 @@ function harnessEagerToolNames(params: RuntimeDependencies): string[] {
 		...Object.values(AGENT_PLAN_TOOL_NAMES),
 		// Only top-level runs with background tasks get these tools.
 		...(params.backgroundTasksEnabled ? [BACKGROUND_JOBS_TOOL_NAME] : []),
+		// Only the builder's preview chat gets the hand-off tool.
+		...(params.previewChat ? [REQUEST_ASSISTANT_HANDOFF_TOOL_NAME] : []),
 	];
 }
 
@@ -1830,6 +1836,7 @@ export class AgentRuntimeReconstructionService {
 			this.attachWriteTodosTool(agent, agentId);
 		}
 		agent.tool(createMarkSessionFailedTool());
+		if (params.previewChat) agent.tool(createRequestAssistantHandoffTool());
 		if (!backgroundTasksEnabled) return;
 		// Append updates as context cues instead of volatile system instructions so the
 		// conversation prompt cache stays valid when background jobs settle mid-turn.

@@ -96,8 +96,10 @@ import {
 	getPendingHandoffContext,
 	getPendingWorkflowAttachment,
 	readPendingFirstMessage,
+	type PendingComposerDraft,
 	type PendingFirstMessage,
 } from '../composables/useInstanceAiHandoff';
+import { resolveAuthorship } from '../prefills';
 import {
 	INSTANCE_AI_APP_ID_QUERY,
 	INSTANCE_AI_THREAD_SESSION_VIEW,
@@ -420,10 +422,27 @@ watch(panel, (current) => {
 		messageTelemetry.expectHostSend(handoff.firstMessage);
 		current.sendMessageFromOutside(handoff.firstMessage.text, handoff.firstMessage.files);
 	} else if (handoff.draft) {
-		messageTelemetry.setPrefill(handoff.draft);
-		current.setDraft(handoff.draft.text);
+		applyDraft(handoff.draft, handoff.context);
 	}
 });
+
+/**
+ * Stages a hand-off draft in the composer, or sends it when the user asked for
+ * that. A sent draft leaves the stash, so a reload does not send it twice.
+ */
+function applyDraft(draft: PendingComposerDraft, context?: InstanceAiHandoffContext): void {
+	if (!draft.autoSend) {
+		messageTelemetry.setPrefill(draft);
+		panel.value?.setDraft(draft.text);
+		return;
+	}
+	clearPendingComposerDraft(props.threadId);
+	messageTelemetry.expectHostSend({
+		text: draft.text,
+		authorship: resolveAuthorship(draft.text, draft),
+	});
+	panel.value?.sendMessageFromOutside(draft.text, [], context ? { context } : undefined);
+}
 
 /** The server has the thread now, so drop what only a new thread needs. */
 function finishLaunch(): void {
@@ -842,10 +861,7 @@ function handleAgentPreviewAssistantHandoff(params: AgentTestHandoffParams): voi
 	lastHandoffSession.value = { agentId: context.agentId, threadId: context.threadId };
 	const { chip, clientContextPatch } = toAgentPreviewComposerAttachment(context, label);
 	current.addComposerAttachment(chip, clientContextPatch);
-	if (params.initialDraft) {
-		messageTelemetry.setPrefill(params.initialDraft);
-		current.setDraft(params.initialDraft.text);
-	}
+	if (params.initialDraft) applyDraft(params.initialDraft, context);
 	current.focusInput();
 	params.onAccepted?.();
 }

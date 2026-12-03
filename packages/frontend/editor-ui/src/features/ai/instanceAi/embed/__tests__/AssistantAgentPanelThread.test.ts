@@ -8,7 +8,7 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { createTestingPinia } from '@pinia/testing';
 import { flushPromises, mount } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
-import { defineComponent, h, inject, ref, type Ref } from 'vue';
+import { defineComponent, h, inject, nextTick, ref, type Ref } from 'vue';
 
 import type { ChatMessage } from '@/features/ai/shared/agentsChat/types';
 
@@ -237,6 +237,20 @@ describe('AssistantAgentPanelThread', () => {
 
 		expect(clientContext().context).toEqual(newer);
 		expect(getPendingHandoffContext('thread-1')).toEqual(newer);
+	});
+
+	it('sends a hand-off draft the user asked to send, and does not stash it for a reload', async () => {
+		const wrapper = await render();
+
+		wrapper.vm.applyHandoff(preview, {
+			text: 'Build me a workflow',
+			prefillType: 'handoff_agent_change_request',
+			autoSend: true,
+		});
+		await nextTick();
+
+		expect(sendMessageFromOutside).toHaveBeenCalledWith('Build me a workflow');
+		expect(getPendingComposerDraft('thread-1')).toBeNull();
 	});
 
 	it('shows an agent preview hand-off as a chip, and drops it when the user removes the chip', async () => {

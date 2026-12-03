@@ -921,6 +921,8 @@ async function onSendPreviewToAssistant(event?: AgentSendToAssistantEvent) {
 						initialDraft: {
 							text: buildAgentChangeRequestPrompt(event.changeRequest, locale),
 							prefillType: 'handoff_agent_change_request',
+							// The user clicked "Ask the n8n Assistant", so the request goes out now.
+							autoSend: true,
 						},
 					}),
 	};

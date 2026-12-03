@@ -34,6 +34,7 @@ These local tools stay eager when they are attached:
 - `workspace_execute_command`
 - `load_skill`: loads attached skill instructions or a linked text file by its path relative to the skill folder. For a linked file over 72 KiB, pass the `offset` from the truncation note to read the next part. The tool truncates instructions over 72 KiB and does not page them.
 - `mark_session_failed`
+- `request_assistant_handoff`
 - `create_plan`
 - `read_plan`
 - `update_plan`
@@ -175,6 +176,13 @@ Files in `outputs/` become conversation files with source `sandbox`. A turn that
 ### `mark_session_failed`
 
 See the [dedicated section](#mark_session_failed-session-outcomes).
+
+## `request_assistant_handoff`
+
+- Purpose: The agent calls this tool when the user asks for something it cannot do with its own tools and setup, such as building a workflow or changing its own setup. The tool changes nothing. The editor reads the tool call from the conversation and shows a button that sends the user's message to the n8n Assistant. It replaces a keyword match in the editor.
+- Attach condition: Top-level agent in the builder's preview chat only (`previewChat`). Published agents, channels and the n8n Chat page do not get it. The preview runtime has its own cache key, so the tool never reaches those runs.
+- Visibility: The tool stays eager when it is attached.
+- Source: [`tools/request-assistant-handoff.tool.ts`](./tools/request-assistant-handoff.tool.ts).
 
 ## Plan tools
 

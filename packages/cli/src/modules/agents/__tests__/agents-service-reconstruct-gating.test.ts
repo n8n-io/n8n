@@ -1559,6 +1559,26 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — backg
 	});
 
 	it.each([
+		{ previewChat: true, expected: true },
+		{ previewChat: false, expected: false },
+		{ previewChat: undefined, expected: false },
+	])('attaches the assistant hand-off tool only in the preview chat: %j', async (params) => {
+		await makeReconstructionService().reconstructFromAgentEntity(
+			storedRunSource(makeAgentEntity()),
+			mock<CredentialProvider>(),
+			'test',
+			undefined,
+			undefined,
+			undefined,
+			'manual',
+			undefined,
+			{ previewChat: params.previewChat },
+		);
+
+		expect(getInjectedToolNames().includes('request_assistant_handoff')).toBe(params.expected);
+	});
+
+	it.each([
 		{ previewChat: true, allowPlanTools: true, planToolsEnabled: true, expected: true },
 		{ previewChat: false, allowPlanTools: true, planToolsEnabled: true, expected: true },
 		{ previewChat: true, allowPlanTools: false, planToolsEnabled: true, expected: false },

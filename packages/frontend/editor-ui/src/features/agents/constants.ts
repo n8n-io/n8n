@@ -89,6 +89,13 @@ export {
 	type ToolCallState,
 } from '@/features/ai/shared/agentsChat/constants';
 
+/**
+ * Built-in tool the agent calls in the preview chat when it cannot do what the
+ * user asked. The chat shows the hand-off to the n8n Assistant for that call.
+ * Keep in sync with the tool in `packages/cli/src/modules/agents/tools`.
+ */
+export const REQUEST_ASSISTANT_HANDOFF_TOOL_NAME = 'request_assistant_handoff';
+
 /** Query-string key the builder uses to deep-link into a chat session. */
 export const CONTINUE_SESSION_ID_PARAM = 'continueSessionId';
 export const NEW_SESSION_PARAM = 'newSession';

@@ -149,10 +149,23 @@ export const InstanceAiInputStub = defineComponent({
 			};
 		};
 		const sendStopButton = ref<HTMLElement>();
+		// Like the real composer: sends the text at once, attributed to its pre-fill type.
+		const submitPrefill = (prefill: { text: string; prefillType: InstanceAiPrefillType }) => {
+			emit(
+				'submit',
+				prefill.text,
+				undefined,
+				() => true,
+				{ kind: 'prefill', prefillType: prefill.prefillType, promptModified: false },
+				Date.now(),
+			);
+			return true;
+		};
 		expose({
 			focus: inputFocusSpy,
 			setText,
 			setPrefill,
+			submitPrefill,
 			clearTextIfMatches,
 			isDirty,
 			getSendStopButtonElement: () => sendStopButton.value,

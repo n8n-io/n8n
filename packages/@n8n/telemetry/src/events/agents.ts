@@ -786,6 +786,26 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			preview_execution_id: z.string().optional(),
 		}),
 	},
+	AGENT_OFFERED_ASSISTANT_HANDOVER: {
+		name: 'Agent offered Assistant handover',
+		description:
+			'In the agent builder preview chat, the agent signalled that it cannot do what the user asked, and the chat showed the button to ask the n8n Assistant. Once per offered request.',
+		properties: z.object({
+			agent_id: z.string(),
+			preview_thread_id: z.string(),
+		}),
+	},
+	USER_RESPONDED_TO_ASSISTANT_AGENT_SUGGESTION: {
+		name: 'User responded to Assistant agent suggestion',
+		description:
+			'The n8n Assistant suggested sending the message to one of the agents of the user, and the user chose what to do with the suggestion.',
+		properties: z.object({
+			agent_id: z.string(),
+			action: z
+				.enum(['send_to_agent', 'handle_here'])
+				.describe('send_to_agent opens the agent preview chat and sends the message'),
+		}),
+	},
 	USER_GAVE_MCP_ACCESS_TO_AGENT: {
 		name: 'User gave MCP access to agent',
 		description:

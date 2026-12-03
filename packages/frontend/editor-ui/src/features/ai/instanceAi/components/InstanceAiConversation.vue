@@ -521,11 +521,19 @@ watch(
 
 watch([chatInputRef, pendingComposerDraft], ([input, draft]) => {
 	if (!input || !draft) return;
-	input.setPrefill({
+	const prefill = {
 		text: draft.text,
 		prefillType: draft.prefillType,
 		...(draft.prefillId ? { prefillId: draft.prefillId } : {}),
-	});
+	};
+	if (draft.autoSend) {
+		// The stash goes either way, so a reload does not send it a second time.
+		clearPendingComposerDraft(thread.id);
+		pendingComposerDraft.value = null;
+		// A composer that is busy cannot take it: leave it as a draft instead.
+		if (input.submitPrefill(prefill)) return;
+	}
+	input.setPrefill(prefill);
 	generatedComposerDraft.value = draft.text;
 	pendingComposerDraft.value = null;
 	void nextTick(focusChatInputIfFocusIsIdle);

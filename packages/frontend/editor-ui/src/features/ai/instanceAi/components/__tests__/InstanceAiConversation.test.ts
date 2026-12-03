@@ -19,6 +19,7 @@ import { provideThread, useInstanceAiStore, type ThreadRuntime } from '../../ins
 import { useAssistantCreditsStore } from '../../assistantCredits.store';
 import {
 	consumePendingFirstMessage,
+	getPendingComposerDraft,
 	getPendingWorkflowAttachment,
 	stashPendingFirstMessage,
 	stashPendingAgentAttachment,
@@ -844,6 +845,33 @@ describe('InstanceAiConversation', () => {
 			expect(typeof conversation.vm.resetScroll).toBe('function');
 			expect(typeof conversation.vm.dismissPendingComposerContext).toBe('function');
 			expect(conversation.vm.dismissPendingComposerContext('missing-key')).toBe(false);
+		});
+
+		it('applyHandoff sends a draft marked autoSend with the hand-off context, and stashes nothing', async () => {
+			const wrapper = mountConversation();
+			const conversation = wrapper.findComponent(InstanceAiConversation);
+			const context: InstanceAiHandoffContext = {
+				source: 'agent-preview',
+				agentId: 'agent-1',
+				threadId: 'preview-1',
+			};
+
+			conversation.vm.applyHandoff(context, {
+				text: 'Build me a workflow',
+				prefillType: 'handoff_agent_change_request',
+				autoSend: true,
+			});
+
+			await vi.waitFor(() =>
+				expect(thread.sendMessage).toHaveBeenCalledWith(
+					'Build me a workflow',
+					expect.objectContaining({
+						authorship: expect.objectContaining({ prefillType: 'handoff_agent_change_request' }),
+						handoffContext: context,
+					}),
+				),
+			);
+			expect(getPendingComposerDraft('thread-1')).toBeNull();
 		});
 
 		it('applyHandoff stashes the context and binds the agent-preview-view metadata', () => {

@@ -290,6 +290,7 @@ defineExpose({
 	isDirty,
 	insertSuggestion: handleSuggestionInsert,
 	submitSuggestion,
+	submitPrefill,
 	getSendStopButtonElement: () => chatInputRef.value?.getSendStopButtonElement(),
 });
 
@@ -638,6 +639,17 @@ function submitSuggestion(payload: SuggestionSelectionPayload) {
 		prefillType: payload.prefillType,
 		prefillId: payload.suggestionId,
 	});
+}
+
+/**
+ * Sends n8n-authored text right away, attributed to its pre-fill type. Returns
+ * false, sending nothing, when the composer cannot take a message now (e.g. a run
+ * is streaming), so the caller can stage the text as a draft instead.
+ */
+function submitPrefill(prefill: InstanceAiPrefillPayload): boolean {
+	if (!canSubmitMessage(prefill.text, 0)) return false;
+	submitComposerMessage(prefill.text, undefined, prefill);
+	return true;
 }
 
 async function handleSubmit() {
