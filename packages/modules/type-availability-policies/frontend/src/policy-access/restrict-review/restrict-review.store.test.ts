@@ -133,6 +133,19 @@ describe('useRestrictReviewStore', () => {
 		await expect(confirmed).resolves.toBe(false);
 	});
 
+	it('opens a review with unknown usage when the counts loaded before but do not load again', async () => {
+		mocks.fetchNodeTypeUsage.mockResolvedValueOnce({});
+		await useInstancePolicyStore().loadUsage('node');
+		mocks.fetchNodeTypeUsage.mockRejectedValue(new Error('boom'));
+		const review = useRestrictReviewStore();
+
+		const confirmed = review.reviewChange(instanceUsage(), 'node', NOTION, 'deny', 'Notion');
+		await vi.waitFor(() => expect(review.request?.usage).toBeNull());
+
+		review.resolve(false);
+		await expect(confirmed).resolves.toBe(false);
+	});
+
 	it('drops a review that still loads its counts when a later change of the type starts', async () => {
 		const counts = createDeferredPromise<Record<string, typeof IN_USE>>();
 		mocks.fetchNodeTypeUsage.mockReturnValue(counts.promise);
