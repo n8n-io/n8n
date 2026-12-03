@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useEventListener, useResizeObserver, useTimeoutFn } from '@vueuse/core';
+import { useResizeObserver, useTimeoutFn } from '@vueuse/core';
 import { ref } from 'vue';
 
 /**
@@ -19,10 +19,14 @@ const content = ref<HTMLElement>();
 // A scrollbar would flash while the wrapper is still shorter than its content, so it hides while
 // the height changes. A timer ends this, because `transitionend` does not fire for a skipped
 // transition.
+let isAnimating = false;
 const scrollbarDelay = ref(0);
 const { start: showScrollbar } = useTimeoutFn(
 	() => {
+		isAnimating = false;
 		if (wrapper.value) wrapper.value.style.overflowY = '';
+		// The space of the parent can change while the height animates, and that change waits.
+		measureAgain();
 	},
 	scrollbarDelay,
 	{ immediate: false },
@@ -55,18 +59,28 @@ useResizeObserver(content, () => {
 	const duration = parseFloat(getComputedStyle(el).transitionDuration) * 1000;
 	if (Math.abs(from - to) < 1 || !(duration > 0)) return;
 	el.style.overflowY = 'hidden';
+	isAnimating = true;
 	scrollbarDelay.value = duration + 50;
 	showScrollbar();
 });
 
-// The fixed height does not follow the space of the parent, so it is measured again after a resize.
-useEventListener('resize', () => {
+/** Sets the fixed height to the height that the layout gives to the wrapper now, without a transition. */
+function measureAgain() {
 	const el = wrapper.value;
 	if (!el) return;
 	el.style.height = `${autoHeight(el)}px`;
 	void el.offsetHeight;
 	el.style.transition = '';
-});
+}
+
+// The fixed height does not follow the space of the parent, so it is measured again when this space
+// changes. The animation of the wrapper also changes the parent, and measuring again would stop it.
+useResizeObserver(
+	() => wrapper.value?.parentElement,
+	() => {
+		if (!isAnimating) measureAgain();
+	},
+);
 </script>
 
 <template>
