@@ -109,6 +109,45 @@ const listSkills = async (client: Client, params: Record<string, unknown> = {}) 
 const getSkill = async (client: Client, uri: string) =>
 	await client.request({ method: 'skills/get', params: { uri } } as never, getResult);
 
+const MODERN_PROTOCOL_VERSION = '2026-07-28';
+
+/** One request of protocol revision 2026-07-28, which carries the client capabilities. */
+async function modernRequest(
+	user: User,
+	method: string,
+	params: Record<string, unknown>,
+	capabilities: Record<string, unknown>,
+) {
+	const response = await fetch(runtimeUrl(serverSlug), {
+		method: 'POST',
+		headers: {
+			Authorization: `Bearer ${await tokenFor(user)}`,
+			'Content-Type': 'application/json',
+			Accept: 'application/json, text/event-stream',
+			'MCP-Protocol-Version': MODERN_PROTOCOL_VERSION,
+			'Mcp-Method': method,
+			...(typeof params.name === 'string' && { 'Mcp-Name': params.name }),
+		},
+		body: JSON.stringify({
+			jsonrpc: '2.0',
+			id: 1,
+			method,
+			params: {
+				...params,
+				_meta: {
+					'io.modelcontextprotocol/protocolVersion': MODERN_PROTOCOL_VERSION,
+					'io.modelcontextprotocol/clientInfo': { name: 'skills-test', version: '1.0.0' },
+					'io.modelcontextprotocol/clientCapabilities': capabilities,
+				},
+			},
+		}),
+	});
+	return (await response.json()) as {
+		result?: { tools?: Array<{ name: string }>; content?: unknown };
+		error?: { code: number };
+	};
+}
+
 async function createServer() {
 	const id = uuidv7();
 	const slug = `sales-tools-${id.slice(-8)}`;
@@ -229,8 +268,11 @@ describe('Skills of a custom MCP server with a real MCP client', () => {
 			name: 'brand-voice',
 			description: 'Write in our voice',
 		});
-		// The skills of a server are not tools.
-		expect((await client.listTools()).tools).toEqual([]);
+		// A 2025 client gets the skill tools too, because its requests do not say what it supports.
+		expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual([
+			'list_skills',
+			'read_skill',
+		]);
 		await client.close();
 	});
 
@@ -291,6 +333,84 @@ describe('Skills of a custom MCP server with a real MCP client', () => {
 			client.readResource({ uri: `skill://${other.id}/other/SKILL.md` }),
 		).rejects.toThrow();
 		await client.close();
+	});
+
+	it('reads the skills through tools for a 2025 client', async () => {
+		const brand = await createSkill({
+			projectId: project.id,
+			content: {
+				name: 'Brand voice',
+				description: 'Write in our voice',
+				instructions: 'Read references/tone.md first.',
+				files: [{ path: 'references/tone.md', content: '# Tone' }],
+			},
+		});
+		const other = await createSkill({ projectId: project.id, content: { name: 'Other' } });
+		await addSkillRow(brand.id, 0);
+		const client = await connect(member);
+
+		const listed = await client.callTool({ name: 'list_skills', arguments: {} });
+		const skillMd = await client.callTool({
+			name: 'read_skill',
+			arguments: { uri: `skill://${brand.id}/brand-voice/SKILL.md` },
+		});
+		const reference = await client.callTool({
+			name: 'read_skill',
+			arguments: { uri: `skill://${brand.id}/brand-voice/references/tone.md` },
+		});
+		const refused = await client.callTool({
+			name: 'read_skill',
+			arguments: { uri: `skill://${other.id}/other/SKILL.md` },
+		});
+
+		expect(listed.structuredContent).toEqual({
+			skills: [
+				{
+					name: 'brand-voice',
+					description: 'Write in our voice',
+					uri: `skill://${brand.id}/brand-voice/SKILL.md`,
+					files: [`skill://${brand.id}/brand-voice/references/tone.md`],
+				},
+			],
+		});
+		expect(skillMd.content).toEqual([
+			{ type: 'text', text: expect.stringContaining('Read references/tone.md first.') },
+		]);
+		expect(reference.content).toEqual([{ type: 'text', text: '# Tone' }]);
+		expect(refused.isError).toBe(true);
+		await client.close();
+	});
+
+	it('has no skill tools on a server without a working skill', async () => {
+		const client = await connect(member);
+
+		expect((await client.listTools()).tools).toEqual([]);
+		await expect(client.callTool({ name: 'list_skills', arguments: {} })).rejects.toMatchObject({
+			code: -32602,
+		});
+		await client.close();
+	});
+
+	it('gives the skill tools to a 2026 client only when it does not support the skills extension', async () => {
+		const brand = await createSkill({ projectId: project.id, content: { name: 'Brand voice' } });
+		await addSkillRow(brand.id, 0);
+
+		const withExtension = { extensions: { [SKILLS_EXTENSION_ID]: {} } };
+		const listedWith = await modernRequest(member, 'tools/list', {}, withExtension);
+		const listedWithout = await modernRequest(member, 'tools/list', {}, {});
+		const calledWith = await modernRequest(
+			member,
+			'tools/call',
+			{ name: 'list_skills', arguments: {} },
+			withExtension,
+		);
+
+		expect(listedWith.result?.tools).toEqual([]);
+		expect(listedWithout.result?.tools?.map((tool) => tool.name)).toEqual([
+			'list_skills',
+			'read_skill',
+		]);
+		expect(calledWith.error?.code).toBe(-32602);
 	});
 
 	it('checks the access of each skill request, as for tools', async () => {

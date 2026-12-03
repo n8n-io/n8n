@@ -1,3 +1,4 @@
+import { MCP_SERVER_SKILL_TOOL_NAMES } from '@n8n/api-types';
 import { EventService } from '@n8n/backend-services';
 import { isRecord } from '@n8n/utils/is-record';
 import { lazyImport } from '@n8n/utils/lazy-import';
@@ -31,6 +32,14 @@ import {
 	missingRequiredInputs,
 	readInputSettings,
 } from '../utils/mcp-server-tool-data';
+import {
+	declaresSkillsExtension,
+	readSkillArguments,
+	SKILL_TOOLS,
+	SKILLS_EXTENSION_ID,
+	toSkillFileText,
+	toSkillList,
+} from '../utils/mcp-server-skill-tools';
 import { inputNamesOf } from '../utils/mcp-server-tool-draft';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
 import { McpServerRunCap } from './mcp-server-run-cap.service';
@@ -50,8 +59,6 @@ type ToolInputSchema = ListToolsResult['tools'][number]['inputSchema'];
  */
 const RUN_WAIT_MS = 50_000;
 
-/** The MCP skills extension. A server with a working skill declares it. */
-const SKILLS_EXTENSION_ID = 'io.modelcontextprotocol/skills';
 /** Skills on one `skills/list` page. A server holds at most 100 skills. */
 const SKILLS_PAGE_SIZE = 50;
 /** How long a client can keep a `skills/list` answer. */
@@ -195,9 +202,26 @@ export class McpServerRuntimeService {
 			},
 		);
 
-		mcp.setRequestHandler('tools/list', async () => await this.listTools(server));
-		mcp.setRequestHandler('tools/call', async (request) => {
+		// A client without the skills extension reads the skills through tools. A 2025 client
+		// gets the tools even when it has the extension, because only a 2026 request says so.
+		const skillToolsFor = (envelope: unknown) =>
+			skillIds.length > 0 && !declaresSkillsExtension(envelope);
+
+		mcp.setRequestHandler('tools/list', async (_request, ctx) => {
+			const listed = await this.listTools(server);
+			if (!skillToolsFor(ctx.mcpReq.envelope)) return listed;
+			// A tool that has the name from before the names were reserved keeps it.
+			const names = new Set(listed.tools.map((tool) => tool.name));
+			return {
+				tools: [...listed.tools, ...SKILL_TOOLS.filter((tool) => !names.has(tool.name))],
+			};
+		});
+		mcp.setRequestHandler('tools/call', async (request, ctx) => {
 			const tool = await this.tools.findByName(server.id, request.params.name);
+			const isSkillTool = SKILL_TOOLS.some(({ name }) => name === request.params.name);
+			if ((!tool || tool.kind === 'skill') && isSkillTool && skillToolsFor(ctx.mcpReq.envelope)) {
+				return await this.callSkillTool(server, caller, skillIds, request);
+			}
 			// A skill row holds a key in the tool name column. It is not a tool.
 			if (!tool || tool.kind === 'skill') {
 				throw new ProtocolError(
@@ -271,6 +295,31 @@ export class McpServerRuntimeService {
 			if (read.isSkillMd) await this.trackSkillRead(server, caller, read.skillId);
 			return { contents: [read.contents] };
 		});
+	}
+
+	/** `list_skills` and `read_skill`: the same reads as the skills extension. */
+	private async callSkillTool(
+		server: McpServer,
+		caller: McpServerCaller,
+		skillIds: string[],
+		request: CallToolRequest,
+	): Promise<CallToolResult> {
+		if (request.params.name === MCP_SERVER_SKILL_TOOL_NAMES.list) {
+			const page = await this.skills.list(server.projectId, skillIds, 0, skillIds.length);
+			const list = toSkillList(page.skills);
+			return {
+				content: [{ type: 'text', text: JSON.stringify(list) }],
+				structuredContent: list,
+			};
+		}
+		const args = readSkillArguments.safeParse(request.params.arguments ?? {});
+		if (!args.success) return errorResult('Send the "uri" of a skill file from list_skills.');
+		const read = await this.skills.readFile(server.projectId, skillIds, args.data.uri);
+		if (!read) {
+			return errorResult(`This server has no skill file ${args.data.uri}. Call list_skills.`);
+		}
+		if (read.isSkillMd) await this.trackSkillRead(server, caller, read.skillId);
+		return { content: [{ type: 'text', text: toSkillFileText(read.contents) }] };
 	}
 
 	private async trackSkillRead(server: McpServer, caller: McpServerCaller, skillId: string) {

@@ -2785,6 +2785,7 @@
 	"mcpServers.tools.row.toolNameHint": "AI clients see this name. Use lowercase letters, digits, and underscores.",
 	"mcpServers.tools.row.toolNameInvalid": "Use only lowercase letters, digits, and underscores, at most 64 characters.",
 	"mcpServers.tools.row.toolNameTaken": "This server already has a tool with this name.",
+	"mcpServers.tools.row.toolNameReserved": "The server uses this name to give its skills to AI clients. Use another name.",
 	"mcpServers.tools.row.description": "Description",
 	"mcpServers.tools.row.descriptionHint": "AI clients read this to decide when to call the tool.",
 	"mcpServers.tools.row.missingDescription": "Add a description. AI clients use it to pick the right tool.",

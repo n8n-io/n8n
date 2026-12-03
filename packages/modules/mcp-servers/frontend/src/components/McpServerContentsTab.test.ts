@@ -1015,6 +1015,15 @@ describe('McpServerContentsTab', () => {
 			expect(api.addWorkflowTools).not.toHaveBeenCalled();
 			expect(nameInput).toHaveFocus();
 
+			// A name of the skill tools gets its own error and blocks submit.
+			await userEvent.clear(nameInput);
+			await userEvent.type(nameInput, 'list_skills');
+			expect(screen.getByTestId('mcp-workflow-add-name-error')).toHaveTextContent(
+				'The server uses this name to give its skills to AI clients. Use another name.',
+			);
+			await userEvent.click(addButton);
+			expect(api.addWorkflowTools).not.toHaveBeenCalled();
+
 			// Duplicate tool name also keeps Add enabled, blocks submit, and focuses the input.
 			await userEvent.clear(nameInput);
 			await userEvent.type(nameInput, 'get_campaign_numbers');

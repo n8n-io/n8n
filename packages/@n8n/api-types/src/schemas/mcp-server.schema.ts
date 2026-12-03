@@ -63,11 +63,26 @@ export function mcpServerSlugFromName(name: string): string {
 /** Clients get the description as the MCP instructions. */
 export const mcpServerDescriptionSchema = z.string().trim().max(MCP_SERVER_DESCRIPTION_MAX_LENGTH);
 
+/**
+ * The tools that read the skills of a server, for a client without the MCP skills extension.
+ * A tool of the server cannot take these names.
+ */
+export const MCP_SERVER_SKILL_TOOL_NAMES = { list: 'list_skills', read: 'read_skill' } as const;
+const reservedToolNames: ReadonlySet<string> = new Set(Object.values(MCP_SERVER_SKILL_TOOL_NAMES));
+
+export function isReservedMcpServerToolName(name: string): boolean {
+	return reservedToolNames.has(name);
+}
+
 export const mcpServerToolNameSchema = z
 	.string()
 	.min(1)
 	.max(MCP_SERVER_TOOL_NAME_MAX_LENGTH)
-	.regex(/^[a-z0-9_]+$/, 'Use lowercase letters, numbers, and underscores.');
+	.regex(/^[a-z0-9_]+$/, 'Use lowercase letters, numbers, and underscores.')
+	.refine(
+		(name) => !isReservedMcpServerToolName(name),
+		'The server uses this name for its skills.',
+	);
 
 const FALLBACK_MCP_SERVER_TOOL_NAME = 'tool';
 
@@ -89,13 +104,15 @@ export function mcpServerToolNameFromTitle(title: string): string {
 	return trimmed || FALLBACK_MCP_SERVER_TOOL_NAME;
 }
 
-/** Adds `_2`, `_3`, and so on, when the server already has the name. */
+/** Adds `_2`, `_3`, and so on, when the server already has the name or the name is reserved. */
 export function uniqueMcpServerToolName(name: string, taken: ReadonlySet<string>): string {
-	if (!taken.has(name)) return name;
+	const isTaken = (candidate: string) =>
+		taken.has(candidate) || isReservedMcpServerToolName(candidate);
+	if (!isTaken(name)) return name;
 	for (let n = 2; ; n++) {
 		const suffix = `_${n}`;
 		const candidate = `${name.slice(0, MCP_SERVER_TOOL_NAME_MAX_LENGTH - suffix.length)}${suffix}`;
-		if (!taken.has(candidate)) return candidate;
+		if (!isTaken(candidate)) return candidate;
 	}
 }
 
