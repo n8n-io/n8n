@@ -181,7 +181,12 @@ async function confirmDelete() {
 	if (failed.length > 0) {
 		const [{ reason }] = failed;
 		const names = failed.map(({ project }) => project.name).join(', ');
-		const stale = failed.some((result) => isStatus(result.reason, 409));
+		const staleCount = failed.filter((result) => isStatus(result.reason, 409)).length;
+		const stale = staleCount
+			? t('typeAvailabilityPolicies.projectsOverview.delete.stale', staleCount, {
+					count: staleCount,
+				})
+			: '';
 		toast.showMessage({
 			type: 'error',
 			title: pending.bulk
@@ -189,13 +194,13 @@ async function confirmDelete() {
 						count: failed.length,
 					})
 				: t('typeAvailabilityPolicies.projectsOverview.delete.error'),
-			message: stale
-				? t('typeAvailabilityPolicies.projectsOverview.delete.stale')
-				: pending.bulk
-					? t('typeAvailabilityPolicies.projectsOverview.bulk.errorMessage', 1, { names })
-					: reason instanceof Error
-						? reason.message
-						: String(reason),
+			// A bulk delete always names the projects that failed. A 409 adds why, and does not
+			// stand in for the other failures.
+			message: pending.bulk
+				? [t('typeAvailabilityPolicies.projectsOverview.bulk.errorMessage', 1, { names }), stale]
+						.filter(Boolean)
+						.join(' ')
+				: stale || (reason instanceof Error ? reason.message : String(reason)),
 		});
 	}
 }

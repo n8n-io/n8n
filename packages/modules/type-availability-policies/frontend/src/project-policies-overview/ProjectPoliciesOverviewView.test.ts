@@ -399,13 +399,62 @@ describe('ProjectPoliciesOverviewView', () => {
 		expect(showMessage).toHaveBeenCalledWith({
 			type: 'error',
 			title: '1 policy was not deleted',
-			message: 'The policy changed after you opened this page. Check the policy and try again.',
+			message:
+				'Not deleted: Marketing. The policy changed after you opened this page. Check the policy and try again.',
 		});
 		// The list loads again, after the first read.
 		expect(api.fetchProjectPolicies).toHaveBeenCalledTimes(2);
 		// The page behind the confirm is hidden from the accessibility tree until the confirm closes.
 		expect(await findByRole('checkbox', { name: 'Select Marketing' })).toBeChecked();
 	});
+
+	it.each([
+		{
+			case: 'a server error',
+			sales: new ResponseError('Internal error', { httpStatusCode: 500 }),
+			marketing: new ResponseError('Internal error', { httpStatusCode: 500 }),
+			message: 'Not deleted: Marketing, Sales.',
+		},
+		{
+			case: 'a stale version and a server error',
+			sales: new ResponseError('Internal error', { httpStatusCode: 500 }),
+			marketing: new ResponseError('The policy changed', { httpStatusCode: 409 }),
+			message:
+				'Not deleted: Marketing, Sales. The policy changed after you opened this page. Check the policy and try again.',
+		},
+		{
+			case: 'two stale versions',
+			sales: new ResponseError('The policy changed', { httpStatusCode: 409 }),
+			marketing: new ResponseError('The policy changed', { httpStatusCode: 409 }),
+			message:
+				'Not deleted: Marketing, Sales. 2 policies changed after you opened this page. Check them and try again.',
+		},
+	])(
+		'names every project that failed a bulk delete, with $case',
+		async ({ sales, marketing, message }) => {
+			api.deleteProjectPolicy.mockImplementation(async (_context, projectId: string) => {
+				if (projectId === 'marketing') throw marketing;
+				if (projectId === 'sales') throw sales;
+				return { success: true };
+			});
+			const { getByRole } = await renderLoaded();
+
+			await fireEvent.click(getByRole('checkbox', { name: 'Select Finance Automation' }));
+			await fireEvent.click(getByRole('checkbox', { name: 'Select Marketing' }));
+			await fireEvent.click(getByRole('checkbox', { name: 'Select Sales' }));
+			await fireEvent.click(getByRole('button', { name: 'Delete' }));
+			const confirm = await findConfirm();
+			await fireEvent.click(within(confirm).getByRole('button', { name: 'Delete policies' }));
+
+			await waitFor(() =>
+				expect(showMessage).toHaveBeenCalledWith({
+					type: 'error',
+					title: '2 policies were not deleted',
+					message,
+				}),
+			);
+		},
+	);
 
 	it('keeps the selected rows that were not part of a delete from the row menu', async () => {
 		const { getByRole, findByRole, container, findByText } = await renderLoaded();
