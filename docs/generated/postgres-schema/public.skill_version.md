@@ -42,6 +42,7 @@
 
 | Name | Definition |
 | ---- | ---------- |
+| IDX_skill_version_skillId_originVersionId | CREATE UNIQUE INDEX "IDX_skill_version_skillId_originVersionId" ON public.skill_version USING btree ("skillId", "originVersionId") WHERE ("originVersionId" IS NOT NULL) |
 | PK_05167d59ac7599128e22400172d | CREATE UNIQUE INDEX "PK_05167d59ac7599128e22400172d" ON public.skill_version USING btree (id) |
 | UQ_93bb78a1eb4e0890fac6b69df95 | CREATE UNIQUE INDEX "UQ_93bb78a1eb4e0890fac6b69df95" ON public.skill_version USING btree ("skillId", version) |
 

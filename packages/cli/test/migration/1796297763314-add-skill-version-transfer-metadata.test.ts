@@ -160,4 +160,46 @@ describe('Skill version transfer metadata migration', () => {
 			await expectPreserved(ctx, true);
 		});
 	});
+
+	it('enforces one origin mapping per Skill and allows versions without an origin', async () => {
+		await runSingleMigration(migration);
+		await withContext(async (ctx) => {
+			const importedVersion = {
+				id: randomUUID(),
+				skillId: 'skill-1',
+				version: 2,
+				name: 'Imported',
+				description: 'Imported skill',
+				instructions: 'Read the guide.',
+				contentHash: 'b'.repeat(64),
+				originVersionId: randomUUID(),
+			};
+			await insert(ctx, 'skill_version', importedVersion);
+			await expect(
+				insert(ctx, 'skill_version', { ...importedVersion, id: randomUUID(), version: 3 }),
+			).rejects.toThrow(/unique/i);
+
+			await insert(ctx, 'skill', { id: 'skill-2', source: 'ui' });
+			await insert(ctx, 'skill_version', {
+				...importedVersion,
+				id: randomUUID(),
+				skillId: 'skill-2',
+			});
+			for (const version of [3, 4]) {
+				await insert(ctx, 'skill_version', {
+					...importedVersion,
+					id: randomUUID(),
+					version,
+					originVersionId: null,
+				});
+			}
+			await insert(ctx, 'skill_version', {
+				...importedVersion,
+				id: randomUUID(),
+				version: 5,
+				originVersionId: randomUUID(),
+			});
+			expect(await rows(ctx, 'skill_version')).toHaveLength(6);
+		});
+	});
 });

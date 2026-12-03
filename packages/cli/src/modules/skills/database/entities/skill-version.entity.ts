@@ -17,6 +17,7 @@ export type SkillVersionNotes =
  */
 @Entity({ name: 'skill_version' })
 @Index(['skillId', 'version'], { unique: true })
+@Index(['skillId', 'originVersionId'], { unique: true, where: '"originVersionId" IS NOT NULL' })
 @Check('"version" > 0')
 export class SkillVersion extends WithTimestamps {
 	@PrimaryColumn({ type: 'uuid' })
