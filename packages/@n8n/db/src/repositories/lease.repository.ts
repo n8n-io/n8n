@@ -4,6 +4,7 @@ import { UnexpectedError } from '@n8n/errors';
 import { DataSource } from '@n8n/typeorm';
 import type { QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder } from '@n8n/typeorm';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
+import chunk from 'lodash/chunk';
 
 import { Lease, LeaseSession } from '../entities';
 import {
@@ -252,12 +253,12 @@ export class LeaseRepository {
 	): Promise<StoredLeaseDigest[]> {
 		const manager = this.table.managerFor(ctx);
 		const digests: StoredLeaseDigest[] = [];
-		for (let start = 0; start < keys.length; start += DIGEST_CHUNK_SIZE) {
+		for (const batch of chunk(keys, DIGEST_CHUNK_SIZE)) {
 			const rows = await manager
 				.createQueryBuilder(Lease, 'l')
 				.select(['l.key', 'l.dataHash'])
 				.where('l.leaseKind = :leaseKind', { leaseKind })
-				.andWhere('l.key IN (:...keys)', { keys: keys.slice(start, start + DIGEST_CHUNK_SIZE) })
+				.andWhere('l.key IN (:...keys)', { keys: batch })
 				.getMany();
 			for (const row of rows) {
 				digests.push({ key: row.key, dataHash: row.dataHash });
@@ -273,13 +274,13 @@ export class LeaseRepository {
 		ctx: OperationContext,
 	): Promise<void> {
 		const manager = this.table.managerFor(ctx);
-		for (let start = 0; start < leases.length; start += INSERT_CHUNK_SIZE) {
+		for (const batch of chunk(leases, INSERT_CHUNK_SIZE)) {
 			await manager
 				.createQueryBuilder()
 				.insert()
 				.into(Lease)
 				.values(
-					leases.slice(start, start + INSERT_CHUNK_SIZE).map(
+					batch.map(
 						// TypeORM's insert type rejects Record<string, unknown> for the JSON column.
 						(lease) =>
 							({
@@ -305,9 +306,9 @@ export class LeaseRepository {
 		// No key column is set, so Postgres takes a no-key lock and does not wait on a holder's FOR KEY SHARE fence.
 		// A held row keeps its first revoke time, so a second change does not push the hand-over deadline back.
 		if (this.isPostgres) {
-			for (let start = 0; start < leases.length; start += REPLACE_CHUNK_SIZE) {
+			for (const batch of chunk(leases, REPLACE_CHUNK_SIZE)) {
 				const parameters: string[] = [leaseKind];
-				const rows = leases.slice(start, start + REPLACE_CHUNK_SIZE).map((lease) => {
+				const rows = batch.map((lease) => {
 					parameters.push(lease.key, JSON.stringify(lease.data), lease.dataHash);
 					const first = parameters.length - 2;
 					return `($${first}, $${first + 1}, $${first + 2})`;
