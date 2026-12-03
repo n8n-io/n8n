@@ -6704,7 +6704,8 @@ describe('createExecutionAdapter run()', () => {
 		);
 		expect(tracked?.[1].error).not.toContain('jane.doe@example.com');
 		expect(tracked?.[1].error).not.toContain('sk-ant-api03');
-		expect(tracked?.[1].error).toContain('[REDACTED]');
+		expect(tracked?.[1].error).toContain('[REDACTED:email]');
+		expect(tracked?.[1].error).toContain('[REDACTED:secret]');
 	});
 
 	it('keeps upstream error details out of telemetry even when the privacy setting allows them', async () => {

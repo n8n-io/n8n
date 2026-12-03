@@ -7,7 +7,8 @@ import {
 import type { InstanceAiPromptConfiguration } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 import { SUPPORTED_PII_CATEGORIES } from '@n8n/utils/redaction/pii-patterns';
-import { isSensitiveKey } from '@n8n/utils/redaction/sensitive-key';
+import { categorizedPlaceholder } from '@n8n/utils/redaction/redact-text';
+import { isBirthDateKey, isSensitiveKey } from '@n8n/utils/redaction/sensitive-key';
 import { createHash } from 'node:crypto';
 
 import {
@@ -80,15 +81,23 @@ function isStructuralTelemetryIdKey(key: string): boolean {
 
 /**
  * Telemetry/tracing redaction policy: secrets plus every supported PII
- * category, since traces egress to third-party tooling.
+ * category, since traces egress to third-party tooling. Every date goes too,
+ * because a date of birth has no shape of its own. The placeholder names the
+ * category, so a redacted trace still shows what was there.
  * `preserveUrlStructure`: whole-URL redaction destroyed traced workflow
  * definitions without adding protection (secrets in URLs are caught first).
  */
 export const DEFAULT_TELEMETRY_REDACTION_OPTIONS: RedactionOptions = {
 	secrets: true,
-	detect: SUPPORTED_PII_CATEGORIES,
+	detect: [...SUPPORTED_PII_CATEGORIES, 'date'],
 	preserveUrlStructure: true,
+	placeholder: categorizedPlaceholder,
 };
+
+/** Replaces the whole value under a secret-shaped key. */
+const SENSITIVE_KEY_PLACEHOLDER = categorizedPlaceholder('secret');
+/** Replaces the whole value of a birth-date field, in case its format is not one the date pattern knows. */
+const BIRTH_DATE_KEY_PLACEHOLDER = categorizedPlaceholder('date');
 
 /** Redact secrets + all PII from a free-text telemetry value before it egresses. */
 export function scrubTelemetryText(value: string): string {
@@ -203,7 +212,11 @@ function redactTelemetryJsonValue(
 	}
 
 	if (keyHint && isSensitiveKey(keyHint)) {
-		return '[redacted]';
+		return SENSITIVE_KEY_PLACEHOLDER;
+	}
+
+	if (keyHint && isBirthDateKey(keyHint)) {
+		return BIRTH_DATE_KEY_PLACEHOLDER;
 	}
 
 	if (typeof value === 'string') {
@@ -249,7 +262,7 @@ function redactTelemetryAttribute(key: string, value: unknown, completionDepth?:
 	}
 
 	if (isSensitiveKey(key)) {
-		return '[redacted]';
+		return SENSITIVE_KEY_PLACEHOLDER;
 	}
 
 	const maxDepth =

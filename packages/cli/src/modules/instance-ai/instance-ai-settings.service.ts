@@ -349,11 +349,12 @@ export class InstanceAiSettingsService {
 	/**
 	 * Returns one redacted text property for a telemetry event. Returns no
 	 * property when the instance must not send content, so the event keeps its
-	 * ids, counts and status.
+	 * ids, counts and status. Dates are redacted too, because Assistant text can
+	 * hold a date of birth.
 	 */
 	telemetryContent<K extends string>(key: K, text: string): { [P in K]?: string } {
 		const content: { [P in K]?: string } = {};
-		if (this.canSendContentInTelemetry()) content[key] = redactTelemetryText(text);
+		if (this.canSendContentInTelemetry()) content[key] = redactTelemetryText(text, { redactDates: true });
 		return content;
 	}
 

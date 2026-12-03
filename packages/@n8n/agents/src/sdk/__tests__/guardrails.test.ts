@@ -170,7 +170,9 @@ describe('redactText', () => {
 				'see https://internal.example.com/admin?token=abc123&page=2#frag ok',
 				opts,
 			);
-			expect(text).toBe('see https://internal.example.com/admin?token=REDACTED&page=REDACTED ok');
+			expect(text).toBe(
+				'see https://internal.example.com/admin?token=[REDACTED]&page=[REDACTED] ok',
+			);
 			expect(matches).toEqual([{ category: 'url' }]);
 		});
 
@@ -189,13 +191,13 @@ describe('redactText', () => {
 		it('redacts token-like path segments (Slack webhook secret) but keeps short ids', () => {
 			const { text } = redactText(`post to ${slackWebhook} now`, opts);
 			expect(text).toBe(
-				'post to https://hooks.slack.com/services/T0001A2B3/B0004C5D6/REDACTED now',
+				'post to https://hooks.slack.com/services/T0001A2B3/B0004C5D6/[REDACTED] now',
 			);
 		});
 
 		it('redacts a Telegram bot token path segment', () => {
 			const { text } = redactText(telegramBotUrl, opts);
-			expect(text).toBe('https://api.telegram.org/REDACTED/sendMessage');
+			expect(text).toBe('https://api.telegram.org/[REDACTED]/sendMessage');
 		});
 
 		it('redacts a long letters-only opaque path segment, keeping readable slugs', () => {
@@ -203,14 +205,14 @@ describe('redactText', () => {
 				'https://hooks.example.com/services/abcdefghijklmnopqrstuvwxyz/keep-this-slug',
 				opts,
 			);
-			expect(text).toBe('https://hooks.example.com/services/REDACTED/keep-this-slug');
+			expect(text).toBe('https://hooks.example.com/services/[REDACTED]/keep-this-slug');
 		});
 
 		it('redacts every query value even when another pattern also matches inside the URL', () => {
 			// email runs after url; before the reorder it planted `[REDACTED]` whose
 			// `]` clipped the url match and let `sig` leak in cleartext.
 			const { text } = redactText('https://x.com/unsub?email=jo@x.com&sig=8f3k2j9d', opts);
-			expect(text).toBe('https://x.com/unsub?email=REDACTED&sig=REDACTED');
+			expect(text).toBe('https://x.com/unsub?email=[REDACTED]&sig=[REDACTED]');
 		});
 
 		it('redacts pre-signed S3 query values (credential + signature)', () => {
@@ -219,7 +221,7 @@ describe('redactText', () => {
 				opts,
 			);
 			expect(text).toBe(
-				'https://b.s3.amazonaws.com/key?X-Amz-Credential=REDACTED&X-Amz-Signature=REDACTED',
+				'https://b.s3.amazonaws.com/key?X-Amz-Credential=[REDACTED]&X-Amz-Signature=[REDACTED]',
 			);
 			expect(text).not.toContain('AKIA');
 		});
@@ -229,9 +231,9 @@ describe('redactText', () => {
 			expect(text).toBe('https://x.com/a?k=x');
 		});
 
-		it('re-encodes query names so the rebuilt URL stays parseable', () => {
+		it('re-encodes query names', () => {
 			const { text } = redactText('https://x.com/a?a%20b=1', opts);
-			expect(text).toBe('https://x.com/a?a%20b=REDACTED');
+			expect(text).toBe('https://x.com/a?a%20b=[REDACTED]');
 		});
 
 		it('fully redacts an unparseable URL', () => {
@@ -243,7 +245,7 @@ describe('redactText', () => {
 			const input = `see https://x.example.com/a?k=v and ${slackWebhook} ok`;
 			const once = redactText(input, opts).text;
 			expect(once).toBe(
-				'see https://x.example.com/a?k=REDACTED and https://hooks.slack.com/services/T0001A2B3/B0004C5D6/REDACTED ok',
+				'see https://x.example.com/a?k=[REDACTED] and https://hooks.slack.com/services/T0001A2B3/B0004C5D6/[REDACTED] ok',
 			);
 			const twice = redactText(once, opts).text;
 			expect(twice).toBe(once);

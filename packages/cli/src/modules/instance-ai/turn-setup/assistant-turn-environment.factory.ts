@@ -586,7 +586,7 @@ export class AssistantTurnEnvironmentFactory {
 		// remediation reasons, node error strings) — scrub at the boundary so a
 		// new call site can't leak by omission.
 		context.trackTelemetry = (eventName, properties) => {
-			this.telemetry.track(eventName, redactTelemetryProperties(properties));
+			this.telemetry.track(eventName, redactTelemetryProperties(properties, { redactDates: true }));
 		};
 		const orchestrationContext: OrchestrationContext = {
 			threadId,
@@ -605,7 +605,10 @@ export class AssistantTurnEnvironmentFactory {
 			eventBus: runtime.eventBus,
 			logger: this.logger,
 			trackTelemetry: (eventName, properties) => {
-				this.telemetry.track(eventName, redactTelemetryProperties(properties));
+				this.telemetry.track(
+					eventName,
+					redactTelemetryProperties(properties, { redactDates: true }),
+				);
 			},
 			// Aggregate on the instance-AI thread (not the `ia-builder:` session
 			// thread) so the credit service's per-thread display total and FE push
