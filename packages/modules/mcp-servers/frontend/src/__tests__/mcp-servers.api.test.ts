@@ -9,6 +9,7 @@ import {
 	getMcpServerShare,
 	getMcpServersSettings,
 	getToolDetail,
+	listMcpServerToolCalls,
 	updateMcpServersSettings,
 } from '../mcp-servers.api';
 
@@ -126,5 +127,32 @@ describe('settings requests', () => {
 		expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'PUT', '/mcp-servers/settings', {
 			enabled: false,
 		});
+	});
+});
+
+describe('tool call log request', () => {
+	it('sends only defined filter, sort, and pagination parameters', async () => {
+		await listMcpServerToolCalls(context, 'project-1', 'server-1', {
+			toolName: 'get_pipeline',
+			status: 'error',
+			sortBy: 'durationMs',
+			sortDirection: 'asc',
+			limit: 25,
+			offset: 0,
+		});
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'GET',
+			'/projects/project-1/mcp-servers/server-1/tool-calls',
+			{
+				toolName: 'get_pipeline',
+				status: 'error',
+				sortBy: 'durationMs',
+				sortDirection: 'asc',
+				limit: 25,
+				offset: 0,
+			},
+		);
 	});
 });

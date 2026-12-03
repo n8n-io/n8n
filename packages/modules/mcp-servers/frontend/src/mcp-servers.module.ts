@@ -7,6 +7,7 @@ import type { NavigationGuard } from 'vue-router';
 
 import {
 	MCP_SERVER_CONNECTIONS_VIEW,
+	MCP_SERVER_LOGS_VIEW,
 	MCP_SERVER_SHARE_PATH,
 	MCP_SERVER_SHARE_VIEW,
 	MCP_SERVER_VIEW,
@@ -84,6 +85,13 @@ export const McpServersModule = defineFrontendModule({
 		{
 			name: MCP_SERVER_CONNECTIONS_VIEW,
 			path: 'mcp-servers/:serverId/access',
+			component: McpServerView,
+			meta: { projectRoute: true, middleware: ['authenticated', 'custom'] },
+			beforeEnter: guardProjectRoute('canRead'),
+		},
+		{
+			name: MCP_SERVER_LOGS_VIEW,
+			path: 'mcp-servers/:serverId/logs',
 			component: McpServerView,
 			meta: { projectRoute: true, middleware: ['authenticated', 'custom'] },
 			beforeEnter: guardProjectRoute('canRead'),

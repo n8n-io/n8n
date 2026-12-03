@@ -1,11 +1,13 @@
 import { ControllerRegistryMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 
+import { McpServerAccessController } from '../controllers/mcp-server-access.controller';
+import { McpServerRuntimeController } from '../controllers/mcp-server-runtime.controller';
+import { McpServerToolCallsController } from '../controllers/mcp-server-tool-calls.controller';
 import { McpServerToolsController } from '../controllers/mcp-server-tools.controller';
 import { McpServersListController } from '../controllers/mcp-servers-list.controller';
 import { McpServersSettingsController } from '../controllers/mcp-servers-settings.controller';
 import { McpServersController } from '../controllers/mcp-servers.controller';
-import { McpServerRuntimeController } from '../controllers/mcp-server-runtime.controller';
 
 function routesOf(controller: object) {
 	const metadata = Container.get(ControllerRegistryMetadata).getControllerMetadata(
@@ -61,6 +63,28 @@ describe('McpServersSettingsController route access scopes', () => {
 		({ route }) => {
 			expect(route.skipAuth).toBeFalsy();
 			expect(route.accessScope).toEqual({ scope: 'mcpServer:manage', globalOnly: true });
+		},
+	);
+});
+
+describe('McpServerToolCallsController route access scopes', () => {
+	it.each(routesOf(McpServerToolCallsController))(
+		'$handlerName is gated by project-scoped mcpServer:read',
+		({ route }) => {
+			expect(route.skipAuth).toBeFalsy();
+			expect(route.accessScope).toEqual({ scope: 'mcpServer:read', globalOnly: false });
+		},
+	);
+});
+
+describe('McpServerAccessController route access scopes', () => {
+	it.each(routesOf(McpServerAccessController))(
+		'$handlerName is gated by a project-scoped mcpServer:* check',
+		({ route }) => {
+			expect(route.skipAuth).toBeFalsy();
+			expect(route.accessScope).toBeDefined();
+			expect(route.accessScope?.globalOnly).toBe(false);
+			expect(route.accessScope?.scope.startsWith('mcpServer:')).toBe(true);
 		},
 	);
 });
