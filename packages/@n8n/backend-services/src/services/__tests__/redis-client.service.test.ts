@@ -17,12 +17,19 @@ const enableExitOnRedisUnreachable = (service: RedisClientService) => {
 };
 
 vi.mock('ioredis', () => {
+	const RedisMock = vi.fn().mockImplementation(function () {
+		return {
+			on: vi.fn(),
+		};
+	});
+	const ClusterMock = vi.fn().mockImplementation(function () {
+		return {
+			on: vi.fn(),
+		};
+	});
+
 	return {
-		default: vi.fn().mockImplementation(function () {
-			return {
-				on: vi.fn(),
-			};
-		}),
+		default: Object.assign(RedisMock, { Cluster: ClusterMock }),
 	};
 });
 
@@ -49,9 +56,11 @@ describe('RedisClientService', () => {
 	});
 
 	const mockedRedis = Redis as unknown as Mock;
+	const mockedCluster = Redis.Cluster as unknown as Mock;
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+		globalConfig.queue.bull.redis.clusterNodes = '';
 		globalConfig.queue.bull.redis.dualStack = false;
 		globalConfig.queue.bull.redis.keepAlive = false;
 		globalConfig.queue.bull.redis.tls = false;
@@ -163,6 +172,72 @@ describe('RedisClientService', () => {
 				reconnectOnError: expect.any(Function),
 			}),
 		);
+	});
+
+	describe('cluster client', () => {
+		beforeEach(() => {
+			globalConfig.queue.bull.redis.clusterNodes = 'node1:6379,node2:6380';
+		});
+
+		it('should create cluster client with basic options', () => {
+			const service = new RedisClientService(logger, globalConfig);
+			service.createClient({ type: 'client(bull)' });
+
+			expect(Redis).not.toHaveBeenCalled();
+			expect(Redis.Cluster).toHaveBeenCalledWith(
+				[
+					{ host: 'node1', port: 6379 },
+					{ host: 'node2', port: 6380 },
+				],
+				expect.objectContaining({
+					redisOptions: expect.objectContaining({
+						db: 0,
+						family: 4,
+						keepAlive: 0,
+						enableReadyCheck: false,
+						maxRetriesPerRequest: null,
+					}),
+				}),
+			);
+
+			const clusterOptions = mockedCluster.mock.calls[0][1];
+			expect(clusterOptions.redisOptions).not.toHaveProperty('keepAliveInterval');
+		});
+
+		it('should set family to 0 on cluster client when dualStack is enabled', () => {
+			globalConfig.queue.bull.redis.dualStack = true;
+
+			const service = new RedisClientService(logger, globalConfig);
+			service.createClient({ type: 'client(bull)' });
+
+			expect(Redis.Cluster).toHaveBeenCalledWith(
+				expect.any(Array),
+				expect.objectContaining({
+					redisOptions: expect.objectContaining({
+						family: 0,
+					}),
+				}),
+			);
+		});
+
+		it('should add keepAlive options on cluster client when configured', () => {
+			globalConfig.queue.bull.redis.keepAlive = true;
+			globalConfig.queue.bull.redis.keepAliveDelay = 123;
+			globalConfig.queue.bull.redis.keepAliveInterval = 456;
+
+			const service = new RedisClientService(logger, globalConfig);
+			service.createClient({ type: 'client(bull)' });
+
+			expect(Redis.Cluster).toHaveBeenCalledWith(
+				expect.any(Array),
+				expect.objectContaining({
+					redisOptions: expect.objectContaining({
+						keepAlive: 123,
+						keepAliveInterval: 456,
+					}),
+				}),
+			);
+		});
 	});
 
 	describe('connection recovery', () => {
