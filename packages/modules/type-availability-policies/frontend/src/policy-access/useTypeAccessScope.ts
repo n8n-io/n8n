@@ -9,6 +9,10 @@ import type { RestrictedTypeKind, TypeAccessSetBy } from '../type-availability-p
 type KindAccess = {
 	rowOf: (name: string) => (TypeAccessRow & { setBy?: TypeAccessSetBy }) | undefined;
 	changeAccess: (name: string, access: PolicyAction, label: string) => Promise<void>;
+	/** `false` when the access is older than the policy. */
+	isCurrent: () => boolean;
+	/** `true` while a pick of the type waits for the access of its version. */
+	isPicked: (name: string) => boolean;
 };
 
 /**
@@ -24,8 +28,13 @@ export function useTypeAccessScope(
 	const rowOf = (kind: RestrictedTypeKind, name: string) => accessByKind[kind].rowOf(name);
 
 	return {
-		accessOf: (kind, name) => rowOf(kind, name)?.access,
-		isLocked: (kind, name) => rowOf(kind, name)?.editable === false,
+		// Old access can show a saved change as lost, and an old lock can be lifted since.
+		accessOf: (kind, name) =>
+			accessByKind[kind].isCurrent() || accessByKind[kind].isPicked(name)
+				? rowOf(kind, name)?.access
+				: undefined,
+		isLocked: (kind, name) =>
+			accessByKind[kind].isCurrent() && rowOf(kind, name)?.editable === false,
 		isChecking: (kind, name) => rowOf(kind, name)?.checking ?? false,
 		canManage: (kind) => manageableKinds.value.includes(kind),
 		setByOf: (kind, name) => rowOf(kind, name)?.setBy,

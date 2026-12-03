@@ -7,23 +7,12 @@ import {
 } from './restrict-review/restrict-review.store';
 import type { TypeAccessRow } from './typeAccessTable.types';
 import type { SelectedType } from './useBulkSelection';
-import {
-	usePendingTypeAccess,
-	type PendingChange,
-	type PendingTypeAccess,
-} from './usePendingTypeAccess';
+import type { PendingChange, PendingTypeAccess } from './usePendingTypeAccess';
 import type { RestrictedTypeKind } from '../type-availability-policies.constants';
 
-type TypeAccessChangeOptions = (
-	| {
-			/** The version of the access that the page shows, or `undefined` before the first read. */
-			accessVersion: () => number | undefined;
-	  }
-	| {
-			/** Picks that another view of the same types also shows. */
-			pending: PendingTypeAccess;
-	  }
-) & {
+type TypeAccessChangeOptions = {
+	/** The picks of the kind, which the table and the access dialog both show. */
+	pending: PendingTypeAccess;
 	/** The counts that the review shows before a type in use is restricted. */
 	usage: ReviewUsageSource;
 	/** The rows that the page shows, with the pending picks applied. */
@@ -36,8 +25,7 @@ type TypeAccessChangeOptions = (
 /** Changes the access of the types of one kind, for one row or for the selected rows. */
 export function useTypeAccessChanges(kind: RestrictedTypeKind, options: TypeAccessChangeOptions) {
 	const restrictReview = useRestrictReviewStore();
-	const { pending, start, settle, isUnsaved } =
-		'pending' in options ? options.pending : usePendingTypeAccess(options.accessVersion);
+	const { pending, start, settle, isUnsaved } = options.pending;
 
 	/**
 	 * Gives the types the same access in one save. Types that cannot change here, or that already

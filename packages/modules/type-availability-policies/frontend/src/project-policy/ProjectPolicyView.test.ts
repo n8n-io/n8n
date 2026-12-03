@@ -1289,6 +1289,16 @@ describe('ProjectPolicyView', () => {
 			expect(action).toHaveAttribute('data-value', 'deny');
 		});
 
+		it('reads the access and the lock of a type only from the access of the current policy version', async () => {
+			mocks.fetchProjectPolicy.mockResolvedValue(policy(2));
+			openDialog({ tab: 'credential', details: SLACK_API });
+
+			const telegram = await dialogItem('Telegram');
+			expect(telegram.select).not.toHaveAttribute('data-value');
+			expect(telegram.select).toBeEnabled();
+			expect((await dialogItem('Slack API')).select).not.toHaveAttribute('data-value');
+		});
+
 		it('allows a type again from the dialog by removing the rule of the project', async () => {
 			mocks.fetchProjectAccess.mockImplementation(
 				async (_context: unknown, kind: RestrictedTypeKind) =>
@@ -1315,7 +1325,7 @@ describe('ProjectPolicyView', () => {
 		it('does not say that the instance restricts a node that only the project restricts', async () => {
 			mocks.fetchProjectAccess.mockImplementation(
 				async (_context: unknown, kind: RestrictedTypeKind) =>
-					access(3, kind === 'node' ? [type(TELEGRAM, 'deny', 'project')] : CREDENTIAL_TYPES),
+					access(1, kind === 'node' ? [type(TELEGRAM, 'deny', 'project')] : CREDENTIAL_TYPES),
 			);
 			openDialog({ tab: 'node', details: TELEGRAM });
 

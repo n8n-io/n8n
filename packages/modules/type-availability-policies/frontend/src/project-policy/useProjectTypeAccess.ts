@@ -60,5 +60,16 @@ export function useProjectTypeAccess(kind: RestrictedTypeKind) {
 		void loadAccess();
 	});
 
-	return { types, rowOf, loading, changeAccess, changeAccessMany };
+	const isCurrent = () => store.isCurrent(kind);
+	const isPicked = (name: string) => pending.has(name);
+
+	return {
+		types,
+		rowOf,
+		isCurrent,
+		isPicked,
+		loading,
+		changeAccess,
+		changeAccessMany,
+	};
 }
