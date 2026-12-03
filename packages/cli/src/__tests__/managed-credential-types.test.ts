@@ -1,10 +1,12 @@
+import { GlobalConfig } from '@n8n/config';
+import { Container } from '@n8n/di';
 import type { Types } from 'n8n-core';
 import type { INodeTypeDescription } from 'n8n-workflow';
 
 import {
 	applyManagedCredentialToDescription,
 	applyManagedCredentialToTypes,
-} from '@/spike-managed-credential-types';
+} from '@/managed-credential-types';
 
 const description = (d: Partial<INodeTypeDescription>): INodeTypeDescription =>
 	({
@@ -72,13 +74,13 @@ const types = (): Types => ({
 	],
 });
 
-describe('spike managed credential types', () => {
+describe('managed credential types', () => {
 	beforeEach(() => {
-		delete process.env.N8N_MANAGED_CREDENTIAL_TYPE;
+		Container.get(GlobalConfig).credentials.managedType = '';
 	});
 
 	afterEach(() => {
-		delete process.env.N8N_MANAGED_CREDENTIAL_TYPE;
+		Container.get(GlobalConfig).credentials.managedType = '';
 	});
 
 	describe('applyManagedCredentialToTypes', () => {
@@ -92,7 +94,7 @@ describe('spike managed credential types', () => {
 		describe('when managed mode is on', () => {
 			let t: Types;
 			beforeEach(() => {
-				process.env.N8N_MANAGED_CREDENTIAL_TYPE = 'platformManagedApi';
+				Container.get(GlobalConfig).credentials.managedType = 'platformManagedApi';
 				t = types();
 				applyManagedCredentialToTypes(t);
 			});
@@ -156,7 +158,7 @@ describe('spike managed credential types', () => {
 			});
 
 			it('fails at startup when the managed type is not loaded', () => {
-				process.env.N8N_MANAGED_CREDENTIAL_TYPE = 'typoManagedApi';
+				Container.get(GlobalConfig).credentials.managedType = 'typoManagedApi';
 				expect(() => applyManagedCredentialToTypes(types())).toThrow(
 					'no credential type with that name is loaded',
 				);
@@ -174,13 +176,13 @@ describe('spike managed credential types', () => {
 		});
 
 		it('leaves the HTTP Request tool variant unchanged too', () => {
-			process.env.N8N_MANAGED_CREDENTIAL_TYPE = 'platformManagedApi';
+			Container.get(GlobalConfig).credentials.managedType = 'platformManagedApi';
 			const tool = { ...http, name: 'n8n-nodes-base.httpRequestTool' };
 			expect(applyManagedCredentialToDescription(tool)).toEqual(tool);
 		});
 
 		it('keeps HTTP Request credentials when the fetched description has the short node name', () => {
-			process.env.N8N_MANAGED_CREDENTIAL_TYPE = 'platformManagedApi';
+			Container.get(GlobalConfig).credentials.managedType = 'platformManagedApi';
 			const shortName = { ...http, name: 'httpRequest' };
 			expect(
 				applyManagedCredentialToDescription(shortName, 'n8n-nodes-base.httpRequest').credentials,

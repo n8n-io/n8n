@@ -2,7 +2,7 @@ import type { INodeProperties } from 'n8n-workflow';
 
 import { fillManagedPlaceholders } from '../managed-credential';
 
-describe('managed credential (spike)', () => {
+describe('managed credential', () => {
 	describe('fillManagedPlaceholders', () => {
 		const property = (p: Partial<INodeProperties>): INodeProperties =>
 			({ displayName: p.name, type: 'string', default: '', ...p }) as INodeProperties;

@@ -50,9 +50,9 @@ import {
 	CredentialTypeConflictError,
 	formatCredentialTypeConflicts,
 } from '@/errors/response-errors/credential-type-conflict.error';
+import { applyManagedCredentialToTypes } from '@/managed-credential-types';
 import { defaultDiscriminators, getParameterDefaults } from '@/output-schema-parameter-defaults';
 import { createAiTools, createHitlTools } from '@/tool-generation';
-import { applyManagedCredentialToTypes } from '@/spike-managed-credential-types';
 
 @Service()
 export class LoadNodesAndCredentials {

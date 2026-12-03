@@ -335,7 +335,6 @@ export abstract class NodeExecutionContext implements Omit<FunctionsBase, 'getCr
 		}
 	}
 
-	/** Spike (API-663): the node still reads its own type's fields, so give it those with no secret. */
 	private withRequestedTypeFields<T extends object>(requestedType: string): T {
 		return fillManagedPlaceholders(
 			this.additionalData.credentialsHelper.getCredentialsProperties(requestedType),
@@ -429,7 +428,7 @@ export abstract class NodeExecutionContext implements Omit<FunctionsBase, 'getCr
 		// fullAccess bypass that HTTP Request and its tool variants enjoy.
 		this.assertCredentialUsableByNode(type, node.type);
 
-		// Spike (API-663): the node's own description lists only its own types, not the managed one.
+		// The node's description lists its own credential types, not the managed one.
 		const isManaged = type === getManagedCredentialType();
 
 		const nodeCredentialDescription =

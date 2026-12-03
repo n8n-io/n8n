@@ -1,8 +1,9 @@
+import { GlobalConfig } from '@n8n/config';
+import { Container } from '@n8n/di';
 import type { ICredentialDataDecryptedObject, INodeProperties } from 'n8n-workflow';
 
-// Spike (API-663): read from env so the spike needs no config class.
 export function getManagedCredentialType(): string | undefined {
-	return process.env.N8N_MANAGED_CREDENTIAL_TYPE || undefined;
+	return Container.get(GlobalConfig).credentials.managedType || undefined;
 }
 
 export function resolveManagedCredentialType(requestedType: string): string {

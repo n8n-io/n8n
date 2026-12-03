@@ -1,3 +1,5 @@
+import { GlobalConfig } from '@n8n/config';
+import { Container } from '@n8n/di';
 import { NODE_ID_MAX_LENGTH } from '@n8n/constants';
 import type { CredentialsRepository, User, WorkflowRepository } from '@n8n/db';
 import type {
@@ -679,11 +681,11 @@ describe('WorkflowValidationService', () => {
 
 		describe('in managed mode', () => {
 			beforeEach(() => {
-				process.env.N8N_MANAGED_CREDENTIAL_TYPE = 'platformManagedApi';
+				Container.get(GlobalConfig).credentials.managedType = 'platformManagedApi';
 			});
 
 			afterEach(() => {
-				delete process.env.N8N_MANAGED_CREDENTIAL_TYPE;
+				Container.get(GlobalConfig).credentials.managedType = '';
 			});
 
 			const webhookType = () => {

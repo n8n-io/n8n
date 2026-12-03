@@ -1,13 +1,15 @@
+import { GlobalConfig } from '@n8n/config';
+import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 import type { Types } from 'n8n-core';
+import { HTTP_REQUEST_AS_TOOL_NODE_TYPE, HTTP_REQUEST_NODE_TYPE } from 'n8n-workflow';
 import type { INodeTypeDescription } from 'n8n-workflow';
 
-/**
- * Spike (API-663): in managed mode every node uses the managed credential. Node code is
- * unchanged; core swaps the type at runtime.
- */
+const getManagedType = () => Container.get(GlobalConfig).credentials.managedType;
+
+/** Makes every node ask for the managed credential type instead of its own types. */
 export function applyManagedCredentialToTypes(types: Types): void {
-	const managedType = process.env.N8N_MANAGED_CREDENTIAL_TYPE;
+	const managedType = getManagedType();
 	if (!managedType) return;
 	if (!types.credentials.some(({ name }) => name === managedType)) {
 		throw new UserError(
@@ -18,19 +20,15 @@ export function applyManagedCredentialToTypes(types: Types): void {
 	types.nodes = types.nodes.map((description) => withManagedCredential(description, managedType));
 }
 
-/** Spike (API-663): the same change for one description that the editor fetches on its own. */
 export function applyManagedCredentialToDescription(
 	description: INodeTypeDescription,
 	nodeTypeName = description.name,
 ): INodeTypeDescription {
-	const managedType = process.env.N8N_MANAGED_CREDENTIAL_TYPE;
+	const managedType = getManagedType();
 	return managedType ? withManagedCredential(description, managedType, nodeTypeName) : description;
 }
 
-const HTTP_REQUEST_NODE_TYPES = new Set([
-	'n8n-nodes-base.httpRequest',
-	'n8n-nodes-base.httpRequestTool',
-]);
+const HTTP_REQUEST_NODE_TYPES = new Set([HTTP_REQUEST_NODE_TYPE, HTTP_REQUEST_AS_TOOL_NODE_TYPE]);
 
 function withManagedCredential(
 	description: INodeTypeDescription,

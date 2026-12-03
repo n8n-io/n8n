@@ -33,7 +33,7 @@ import { STARTING_NODES } from '@/constants';
 import { CredentialTypes } from '@/credential-types';
 import { DynamicCredentialsProxy } from '@/credentials/dynamic-credentials-proxy';
 import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks/credentials-permission-checker';
-import { applyManagedCredentialToDescription } from '@/spike-managed-credential-types';
+import { applyManagedCredentialToDescription } from '@/managed-credential-types';
 import { withExpressionIsolate } from '@/utils';
 
 export interface WorkflowValidationResult {

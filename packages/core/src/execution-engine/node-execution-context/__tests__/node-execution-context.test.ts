@@ -1,3 +1,4 @@
+import { GlobalConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import type {
 	INode,
@@ -364,7 +365,7 @@ describe('NodeExecutionContext', () => {
 			expect(mockCredentialsHelper.getDecrypted).not.toHaveBeenCalled();
 		});
 
-		describe('in managed mode (spike)', () => {
+		describe('in managed mode', () => {
 			const slackProperties = [
 				{
 					displayName: 'Access Token',
@@ -409,11 +410,11 @@ describe('NodeExecutionContext', () => {
 			};
 
 			beforeEach(() => {
-				process.env.N8N_MANAGED_CREDENTIAL_TYPE = 'platformManagedApi';
+				Container.get(GlobalConfig).credentials.managedType = 'platformManagedApi';
 			});
 
 			afterEach(() => {
-				delete process.env.N8N_MANAGED_CREDENTIAL_TYPE;
+				Container.get(GlobalConfig).credentials.managedType = '';
 			});
 
 			it("reads the stored managed credential and gives the node only its own type's fields, with no secret", async () => {

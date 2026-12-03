@@ -1,3 +1,4 @@
+import { GlobalConfig } from '@n8n/config';
 import { OutboundHttp } from '@n8n/backend-network';
 import { Container } from '@n8n/di';
 import type {
@@ -11,8 +12,6 @@ import { mock, mockDeep } from 'vitest-mock-extended';
 
 import { getRequestHelperFunctions } from '../factory';
 
-// SPIKE (API-663): auth helpers use the managed type, so the managed type's `authenticate`
-// applies, not the node's own type's. A managed type with no `authenticate` adds no header.
 describe('request helpers in managed mode', () => {
 	const workflow = mock<Workflow>();
 	const node: INode = {
@@ -52,11 +51,11 @@ describe('request helpers in managed mode', () => {
 	}
 
 	beforeEach(() => {
-		process.env.N8N_MANAGED_CREDENTIAL_TYPE = 'platformManagedApi';
+		Container.get(GlobalConfig).credentials.managedType = 'platformManagedApi';
 	});
 
 	afterEach(() => {
-		delete process.env.N8N_MANAGED_CREDENTIAL_TYPE;
+		Container.get(GlobalConfig).credentials.managedType = '';
 		Container.reset();
 	});
 
@@ -105,7 +104,7 @@ describe('request helpers in managed mode', () => {
 	});
 
 	it("uses the node's own type when managed mode is off", async () => {
-		delete process.env.N8N_MANAGED_CREDENTIAL_TYPE;
+		Container.get(GlobalConfig).credentials.managedType = '';
 		const { helpers, context, authenticate } = setup();
 
 		await helpers.httpRequestWithAuthentication.call(context, 'slackApi', {
