@@ -3,7 +3,7 @@ import { AST_NODE_TYPES, parse, simpleTraverse } from '@typescript-eslint/typesc
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 
-import { readFromNodeDescription } from './codex-node-name.js';
+import { readFromNodeDescription } from './valid-codex-file.js';
 import {
 	createRule,
 	findArrayLiteralProperty,
