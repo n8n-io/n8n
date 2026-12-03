@@ -360,11 +360,17 @@ export class ExecutionService {
 		execution.workflowData.active = false;
 		execution.workflowData.activeVersionId = null;
 
+		// A retry is a new root execution. It must not take the root mode of the original run.
+		// Keep the original MCP caller only when the same user retries the run; sub-workflows inherit it too.
+		const retriedExecutionData = { ...execution.data, rootExecutionMode: undefined };
+		if (retriedExecutionData.caller && retriedExecutionData.caller.user?.id !== user.id) {
+			delete retriedExecutionData.caller;
+		}
+
 		// Start the workflow
 		const data: IWorkflowExecutionDataProcess = {
 			executionMode,
-			// A retry is a new root execution. It must not take the root mode of the original run.
-			executionData: { ...execution.data, rootExecutionMode: undefined },
+			executionData: retriedExecutionData,
 			retryOf: executionId,
 			workflowData: execution.workflowData,
 			userId: user.id,

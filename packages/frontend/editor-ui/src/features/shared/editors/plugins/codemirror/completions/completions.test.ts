@@ -108,7 +108,7 @@ describe('No completions', () => {
 describe('Top-level completions', () => {
 	test('should return dollar completions for blank position: {{ | }}', async () => {
 		const result = await completions('{{ | }}');
-		expect(result).toHaveLength(19);
+		expect(result).toHaveLength(20);
 
 		expect(result?.[0]).toEqual(
 			expect.objectContaining({
@@ -122,7 +122,13 @@ describe('Top-level completions', () => {
 				section: METADATA_SECTION,
 			}),
 		);
-		expect(result?.[15]).toEqual(
+		expect(result?.[5]).toEqual(
+			expect.objectContaining({
+				label: '$caller',
+				section: METADATA_SECTION,
+			}),
+		);
+		expect(result?.[16]).toEqual(
 			expect.objectContaining({ label: '$max()', section: METHODS_SECTION }),
 		);
 	});
@@ -155,7 +161,7 @@ describe('Top-level completions', () => {
 	});
 
 	test('should return dollar completions for: {{ $| }}', async () => {
-		expect(await completions('{{ $| }}')).toHaveLength(19);
+		expect(await completions('{{ $| }}')).toHaveLength(20);
 	});
 
 	test('should return node selector completions for: {{ $(| }}', async () => {
@@ -893,6 +899,15 @@ describe('Resolution-based completions', () => {
 	});
 
 	describe('$caller completions', () => {
+		test('should return $caller in root dollar completions', async () => {
+			expect(await completions('{{ $ca| }}')).toEqual([
+				expect.objectContaining({
+					label: '$caller',
+					section: METADATA_SECTION,
+				}),
+			]);
+		});
+
 		test('should return user and client completions when $caller is resolved', async () => {
 			const caller = {
 				user: { id: 'user-1', email: 'maya@example.com', firstName: 'Maya', lastName: 'Lind' },

@@ -745,6 +745,71 @@ describe('ExecutionService', () => {
 			});
 		});
 
+		describe('with MCP caller', () => {
+			const caller = {
+				user: {
+					id: 'caller-1',
+					email: 'caller@example.com',
+					firstName: 'Caller',
+					lastName: 'One',
+				},
+				client: {
+					id: 'client-1',
+					name: 'Claude Code',
+				},
+			};
+
+			it('should drop caller when another user retries an MCP-started run', async () => {
+				const { service, workflowRunner } = buildRetryService();
+				const execution = buildCrashedExecution({ lastNodeExecuted: 'Some Node', runData: {} });
+				execution.data.caller = caller;
+				executionPersistence.findWithUnflattenedData.mockResolvedValue(execution);
+
+				await expect(service.retry(retryArgs())).resolves.toBeDefined();
+
+				const [data] = workflowRunner.run.mock.calls[0];
+				expect(data.executionData).not.toHaveProperty('caller');
+			});
+
+			it('should drop caller when another user retries even when runtimeData is present', async () => {
+				const { service, workflowRunner } = buildRetryService();
+				const execution = buildCrashedExecution({ lastNodeExecuted: 'Some Node', runData: {} });
+				execution.data.caller = caller;
+				execution.data.executionData!.runtimeData = {
+					version: 1,
+					establishedAt: Date.now(),
+					source: 'integrated',
+				};
+				executionPersistence.findWithUnflattenedData.mockResolvedValue(execution);
+
+				await expect(service.retry(retryArgs())).resolves.toBeDefined();
+
+				const [data] = workflowRunner.run.mock.calls[0];
+				expect(data.executionData).not.toHaveProperty('caller');
+			});
+
+			it('should keep caller when the same user retries their own MCP-started run', async () => {
+				const { service, workflowRunner } = buildRetryService();
+				const execution = buildCrashedExecution({ lastNodeExecuted: 'Some Node', runData: {} });
+				const sameUserCaller = {
+					...caller,
+					user: { ...caller.user, id: 'user-1' },
+				};
+				execution.data.caller = sameUserCaller;
+				execution.data.executionData!.runtimeData = {
+					version: 1,
+					establishedAt: Date.now(),
+					source: 'integrated',
+				};
+				executionPersistence.findWithUnflattenedData.mockResolvedValue(execution);
+
+				await expect(service.retry(retryArgs())).resolves.toBeDefined();
+
+				const [data] = workflowRunner.run.mock.calls[0];
+				expect(data.executionData?.caller).toEqual(sameUserCaller);
+			});
+		});
+
 		it('should remove the last run of the node when it ended in an error', async () => {
 			const { service, workflowRunner } = buildRetryService();
 			// Last run of the node carries an error, so it must be dropped before the retry.
