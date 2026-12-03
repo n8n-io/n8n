@@ -379,23 +379,39 @@ describe('NodeExecutionContext', () => {
 			const managedContext = ({
 				usable = true,
 				credentials = { platformManagedApi: { id: 'managed-1', name: 'Managed by platform' } },
-			}: { usable?: boolean; credentials?: INode['credentials'] } = {}) => {
+				authentication = 'accessToken',
+			}: {
+				usable?: boolean;
+				credentials?: INode['credentials'];
+				authentication?: string;
+			} = {}) => {
 				const slackNode = mock<INode>({ type: 'n8n-nodes-base.slack' });
 				slackNode.credentials = credentials;
+				slackNode.parameters = { authentication };
 				// At run time the node keeps its own description, which lists only its own types.
-				nodeTypes.getByNameAndVersion.mockReturnValue(
-					mock<INodeType>({
-						description: {
-							credentials: [
-								{
-									name: 'slackApi',
-									required: true,
-									displayOptions: { show: { authentication: ['accessToken'] } },
-								},
-							],
-						},
-					}),
-				);
+				nodeTypes.getByNameAndVersion.mockReturnValue({
+					description: {
+						properties: [
+							{
+								displayName: 'Authentication',
+								name: 'authentication',
+								type: 'options',
+								options: [
+									{ name: 'Access Token', value: 'accessToken' },
+									{ name: 'OAuth2', value: 'oAuth2' },
+								],
+								default: 'accessToken',
+							},
+						],
+						credentials: [
+							{
+								name: 'slackApi',
+								required: true,
+								displayOptions: { show: { authentication: ['accessToken'] } },
+							},
+						],
+					},
+				} as unknown as INodeType);
 				const credentialsHelper = {
 					getDecrypted: vi.fn().mockResolvedValue({ notice: '' }),
 					getCredentialsProperties: vi.fn((type: string) =>
@@ -405,6 +421,7 @@ describe('NodeExecutionContext', () => {
 				};
 				const additionalData = mock<IWorkflowExecuteAdditionalData>({ credentialsHelper });
 				additionalData.evalLlmMockHandler = undefined;
+				additionalData.currentNodeParameters = undefined;
 				const ctx = new TestContext(workflow, slackNode, additionalData, mode);
 				return { ctx, credentialsHelper, additionalData };
 			};
@@ -448,6 +465,22 @@ describe('NodeExecutionContext', () => {
 				await expect(ctx['_getCredentials']('slackApi')).rejects.toThrow(
 					'Node does not have any credentials set for "platformManagedApi"',
 				);
+				expect(credentialsHelper.getDecrypted).not.toHaveBeenCalled();
+			});
+
+			it('refuses a credential type that the node does not declare', async () => {
+				const { ctx, credentialsHelper } = managedContext();
+
+				await expect(ctx['_getCredentials']('githubApi')).rejects.toThrow(
+					'does not have any credentials of type "githubApi" defined',
+				);
+				expect(credentialsHelper.getDecrypted).not.toHaveBeenCalled();
+			});
+
+			it('refuses a credential type that the selected authentication hides', async () => {
+				const { ctx, credentialsHelper } = managedContext({ authentication: 'oAuth2' });
+
+				await expect(ctx['_getCredentials']('slackApi')).rejects.toThrow('Credentials not found');
 				expect(credentialsHelper.getDecrypted).not.toHaveBeenCalled();
 			});
 
