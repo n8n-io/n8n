@@ -93,40 +93,40 @@ const headers = computed<Array<TableHeader<McpServerToolCallResponse>>>(() => [
 	{
 		title: i18n.baseText('mcpServers.logs.column.tool'),
 		key: 'toolName',
-		width: 180,
+		width: 130,
 	},
 	{
 		title: i18n.baseText('mcpServers.logs.column.person'),
 		key: 'caller',
 		disableSort: true,
-		width: 200,
+		width: 160,
 	},
 	{
 		title: i18n.baseText('mcpServers.logs.column.client'),
 		key: 'clientName',
 		disableSort: true,
-		width: 130,
+		width: 100,
 	},
 	{
 		title: i18n.baseText('mcpServers.logs.column.status'),
 		key: 'status',
-		width: 110,
+		width: 90,
 	},
 	{
 		title: i18n.baseText('mcpServers.logs.column.startedAt'),
 		key: 'startedAt',
-		width: 140,
+		width: 110,
 	},
 	{
 		title: i18n.baseText('mcpServers.logs.column.duration'),
 		key: 'durationMs',
-		width: 100,
+		width: 80,
 	},
 	{
 		title: i18n.baseText('mcpServers.logs.column.execution'),
 		key: 'executionId',
 		disableSort: true,
-		width: 140,
+		width: 120,
 	},
 ]);
 
@@ -169,16 +169,21 @@ function isSortableField(id: string): id is McpServerToolCallSortBy {
 }
 
 function onTableOptionsUpdate(options: TableOptions) {
+	if (options.page !== logs.page.value || options.itemsPerPage !== logs.itemsPerPage.value) {
+		logs.setPage(options.page, options.itemsPerPage);
+		return;
+	}
 	const nextSort = options.sortBy[0];
-	if (nextSort && isSortableField(nextSort.id)) {
+	if (!nextSort) {
+		// TanStack Table clears sort after `desc`; flip direction instead since the API always sorts.
+		logs.setSort(logs.sortBy.value, logs.sortDirection.value === 'desc' ? 'asc' : 'desc');
+		return;
+	}
+	if (isSortableField(nextSort.id)) {
 		const nextDirection: McpServerToolCallSortDirection = nextSort.desc ? 'desc' : 'asc';
 		if (nextSort.id !== logs.sortBy.value || nextDirection !== logs.sortDirection.value) {
 			logs.setSort(nextSort.id, nextDirection);
-			return;
 		}
-	}
-	if (options.page !== logs.page.value || options.itemsPerPage !== logs.itemsPerPage.value) {
-		logs.setPage(options.page, options.itemsPerPage);
 	}
 }
 
@@ -278,11 +283,14 @@ defineExpose({ reload: () => logs.load() });
 						size="small"
 					/>
 					<div :class="$style.personText">
-						<N8nText bold size="small">{{ displayName(item.caller) }}</N8nText>
+						<N8nText bold size="small" :class="$style.truncate">{{
+							displayName(item.caller)
+						}}</N8nText>
 						<N8nText
 							v-if="item.caller?.email && item.caller.email !== displayName(item.caller)"
 							size="small"
 							color="text-light"
+							:class="$style.truncate"
 						>
 							{{ item.caller.email }}
 						</N8nText>
@@ -380,13 +388,25 @@ defineExpose({ reload: () => logs.load() });
 }
 
 .toolName {
+	display: block;
 	font-family: var(--font-family--monospace);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.truncate {
+	display: block;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .person {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
+	min-width: 0;
 	padding: var(--spacing--3xs) 0;
 }
 
@@ -395,6 +415,7 @@ defineExpose({ reload: () => logs.load() });
 	flex-direction: column;
 	gap: var(--spacing--5xs);
 	min-width: 0;
+	overflow: hidden;
 }
 
 .executionLink {

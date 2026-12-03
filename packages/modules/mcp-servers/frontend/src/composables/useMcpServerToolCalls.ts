@@ -36,10 +36,15 @@ export function defaultToolCallFilters(): McpServerToolCallFilterState {
 	};
 }
 
-function toIsoDate(localValue: string): string | undefined {
+function toIsoDate(localValue: string, { endOfMinute = false } = {}): string | undefined {
 	if (!localValue) return undefined;
 	const parsed = new Date(localValue);
-	return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString();
+	if (Number.isNaN(parsed.getTime())) return undefined;
+	// `datetime-local` values without seconds default to `:00.000`; include the full end minute.
+	if (endOfMinute && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(localValue)) {
+		parsed.setSeconds(59, 999);
+	}
+	return parsed.toISOString();
 }
 
 export function useMcpServerToolCalls(
@@ -63,6 +68,8 @@ export function useMcpServerToolCalls(
 	const autoRefresh = ref(false);
 
 	let refreshTimer: ReturnType<typeof setInterval> | null = null;
+	/** Counts in-flight loads, including silent polls, so auto-refresh ticks do not overlap. */
+	let activeRequests = 0;
 
 	const activeFilterCount = computed(() => {
 		const f = filters.value;
@@ -77,6 +84,7 @@ export function useMcpServerToolCalls(
 
 	async function load({ silent = false } = {}) {
 		const isLatest = latestFetch.next();
+		activeRequests++;
 		if (!silent) loading.value = true;
 		loadFailed.value = false;
 		try {
@@ -90,7 +98,7 @@ export function useMcpServerToolCalls(
 					userId: f.userId === 'all' ? undefined : f.userId,
 					status: f.status === 'all' ? undefined : f.status,
 					startedAfter: toIsoDate(f.startDate),
-					startedBefore: toIsoDate(f.endDate),
+					startedBefore: toIsoDate(f.endDate, { endOfMinute: true }),
 					sortBy: sortBy.value,
 					sortDirection: sortDirection.value,
 					limit: itemsPerPage.value,
@@ -104,6 +112,7 @@ export function useMcpServerToolCalls(
 				if (!silent) toast.showError(error, i18n.baseText('mcpServers.logs.load.error'));
 			}
 		} finally {
+			activeRequests = Math.max(0, activeRequests - 1);
 			if (isLatest()) loading.value = false;
 		}
 	}
@@ -143,13 +152,13 @@ export function useMcpServerToolCalls(
 		stopAutoRefresh();
 		if (enabled) {
 			refreshTimer = setInterval(() => {
-				if (!loading.value) void load({ silent: true });
+				if (activeRequests === 0) void load({ silent: true });
 			}, AUTO_REFRESH_INTERVAL_MS);
 		}
 	});
 
 	watch(
-		() => [toValue(projectId), toValue(serverId)],
+		[() => toValue(projectId), () => toValue(serverId)],
 		() => {
 			data.value = null;
 			filters.value = defaultToolCallFilters();

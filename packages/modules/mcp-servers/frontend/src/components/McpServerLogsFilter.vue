@@ -4,7 +4,6 @@ import {
 	N8nBadge,
 	N8nButton,
 	N8nInputLabel,
-	N8nLink,
 	N8nPopover,
 	N8nSelect2,
 	N8nText,
@@ -199,9 +198,13 @@ function onDateInput(key: 'startDate' | 'endDate', event: Event) {
 				</div>
 
 				<div v-if="hasFilters" :class="$style.footer">
-					<N8nLink size="small" data-test-id="mcp-server-logs-filter-reset" @click="emit('reset')">
-						{{ i18n.baseText('mcpServers.logs.filter.reset') }}
-					</N8nLink>
+					<N8nButton
+						variant="ghost"
+						size="small"
+						:label="i18n.baseText('mcpServers.logs.filter.reset')"
+						data-test-id="mcp-server-logs-filter-reset"
+						@click="emit('reset')"
+					/>
 				</div>
 			</div>
 		</template>

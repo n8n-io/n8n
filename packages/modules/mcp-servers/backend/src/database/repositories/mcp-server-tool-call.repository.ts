@@ -3,7 +3,12 @@ import type {
 	McpServerToolCallSortDirection,
 	McpServerToolCallStatus,
 } from '@n8n/api-types';
-import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/db';
+import {
+	BaseRepository,
+	isForeignKeyConstraintError,
+	TransactionRunner,
+	type OperationContext,
+} from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
@@ -74,6 +79,9 @@ const SORT_COLUMNS: Record<McpServerToolCallSortBy, string> = {
 	status: 'call.status',
 };
 
+/** Max recent calls inspected when deriving filter options so cost stays bounded as history grows. */
+const FILTER_OPTIONS_WINDOW = 1000;
+
 @Service()
 export class McpServerToolCallRepository {
 	private readonly table: McpServerToolCallTable;
@@ -83,7 +91,38 @@ export class McpServerToolCallRepository {
 	}
 
 	async insert(row: NewMcpServerToolCall, ctx: OperationContext = {}): Promise<void> {
-		await this.table.managerFor(ctx).insert(McpServerToolCall, row);
+		const manager = this.table.managerFor(ctx);
+		try {
+			await manager.insert(McpServerToolCall, row);
+		} catch (error) {
+			if (
+				ctx.trx ||
+				!isForeignKeyConstraintError(error) ||
+				(row.toolId === null && row.userId === null && row.oauthClientId === null)
+			) {
+				throw error;
+			}
+			// A tool, user, or OAuth client can be deleted while a call is in flight; keep the log row.
+			if (row.toolId !== null) {
+				try {
+					await manager.insert(McpServerToolCall, { ...row, toolId: null });
+					return;
+				} catch (retryError) {
+					if (
+						!isForeignKeyConstraintError(retryError) ||
+						(row.userId === null && row.oauthClientId === null)
+					) {
+						throw retryError;
+					}
+				}
+			}
+			await manager.insert(McpServerToolCall, {
+				...row,
+				toolId: null,
+				userId: null,
+				oauthClientId: null,
+			});
+		}
 	}
 
 	async listByServer(
@@ -123,29 +162,32 @@ export class McpServerToolCallRepository {
 		return { items, total };
 	}
 
-	/** Distinct tool names and non-null caller user IDs present in this server's call log. */
+	/** Distinct tool names and non-null caller user IDs from the server's most recent calls. */
 	async listFilterOptions(
 		serverId: string,
 		ctx: OperationContext = {},
 	): Promise<McpServerToolCallFilterOptions> {
-		const manager = this.table.managerFor(ctx);
-		const [toolRows, userRows] = await Promise.all([
-			manager
-				.createQueryBuilder(McpServerToolCall, 'call')
-				.select('DISTINCT call.toolName', 'toolName')
-				.where('call.serverId = :serverId', { serverId })
-				.getRawMany<{ toolName: string }>(),
-			manager
-				.createQueryBuilder(McpServerToolCall, 'call')
-				.select('DISTINCT call.userId', 'userId')
-				.where('call.serverId = :serverId', { serverId })
-				.andWhere('call.userId IS NOT NULL')
-				.getRawMany<{ userId: string }>(),
-		]);
+		const rows = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(McpServerToolCall, 'call')
+			.select('call.toolName', 'toolName')
+			.addSelect('call.userId', 'userId')
+			.where('call.serverId = :serverId', { serverId })
+			.orderBy('call.startedAt', 'DESC')
+			.addOrderBy('call.id', 'DESC')
+			.limit(FILTER_OPTIONS_WINDOW)
+			.getRawMany<{ toolName: string; userId: string | null }>();
+
+		const toolNames = new Set<string>();
+		const userIds = new Set<string>();
+		for (const row of rows) {
+			toolNames.add(row.toolName);
+			if (row.userId !== null) userIds.add(row.userId);
+		}
 
 		return {
-			toolNames: toolRows.map((row) => row.toolName),
-			userIds: userRows.map((row) => row.userId),
+			toolNames: [...toolNames],
+			userIds: [...userIds],
 		};
 	}
 

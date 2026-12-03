@@ -30,6 +30,7 @@ import {
 	findMcpServerConnection,
 	findMcpServerConnections,
 	findMcpServerToolCalls,
+	findMcpServerTools,
 	softDeleteMcpServer,
 	updateMcpServerConnectionLastUsedAt,
 } from '@n8n/backend-module-mcp-servers/testing';
@@ -373,6 +374,14 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 			'mcp-server-tool-called',
 			expect.objectContaining({ userId: member.id, status: 'error' }),
 		);
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				toolName: 'get_pipeline_summary',
+				status: 'error',
+				executionId: null,
+				errorMessage: 'The tool call failed. Check the server logs for details.',
+			}),
+		]);
 		await client.close();
 	});
 
@@ -442,12 +451,45 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 		await client.close();
 	});
 
+	it('still logs the call with toolId cleared when the tool is removed mid-run', async () => {
+		const [tool] = await findMcpServerTools(serverId);
+		vi.spyOn(Container.get(WorkflowToolPort), 'run').mockImplementation(async () => {
+			await testServer
+				.authAgentFor(member)
+				.delete(`/projects/${project.id}/mcp-servers/${serverId}/tools/${tool.id}`)
+				.expect(200);
+			return {
+				status: 'success',
+				executionId: 'exec-mid-run',
+				finished: Promise.resolve(),
+				output: [{ ok: true }],
+			};
+		});
+		const client = await connect(await tokenFor(member, resourceUrl(serverSlug)));
+
+		await client.callTool({ name: 'get_pipeline_summary', arguments: {} });
+
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				serverId,
+				toolId: null,
+				toolName: 'get_pipeline_summary',
+				userId: member.id,
+				oauthClientId: CLIENT_ID,
+				status: 'success',
+				executionId: 'exec-mid-run',
+			}),
+		]);
+		await client.close();
+	});
+
 	it('answers an unknown tool with a JSON-RPC error', async () => {
 		const client = await connect(await tokenFor(member, resourceUrl(serverSlug)));
 
 		await expect(client.callTool({ name: 'no_such_tool', arguments: {} })).rejects.toThrow(
 			/Unknown tool: no_such_tool/,
 		);
+		expect(await findMcpServerToolCalls(serverId)).toEqual([]);
 		await client.close();
 	});
 });
@@ -630,6 +672,16 @@ describe('Custom MCP server runtime with an agent tool', () => {
 				},
 			],
 		});
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				toolName: 'write_copy',
+				toolKind: 'agent',
+				status: 'error',
+				executionId: null,
+				errorMessage:
+					'The agent of this tool failed. A builder of the server can see the details in the sessions of the agent.',
+			}),
+		]);
 		await client.close();
 	});
 

@@ -218,6 +218,133 @@ describe('McpServerLogsTab', () => {
 		expect(await screen.findByTestId('mcp-server-logs-table')).toBeInTheDocument();
 	});
 
+	it('toggles an already-descending column header to ascending on the first click', async () => {
+		api.listMcpServerToolCalls.mockResolvedValue(makeResponse([makeCall()]));
+
+		renderComponent({ props: { server } });
+		await screen.findByTestId('mcp-server-logs-table');
+
+		// Initial sort is `startedAt: desc`. Clicking `Started` switches directly to `asc`.
+		const startedButton = screen.getByRole('button', { name: 'Started' });
+		expect(startedButton.closest('th')).toHaveAttribute('aria-sort', 'descending');
+		await userEvent.click(startedButton);
+
+		await waitFor(() =>
+			expect(api.listMcpServerToolCalls).toHaveBeenLastCalledWith(
+				expect.anything(),
+				server.projectId,
+				server.id,
+				expect.objectContaining({ sortBy: 'startedAt', sortDirection: 'asc', offset: 0 }),
+			),
+		);
+		expect(startedButton.closest('th')).toHaveAttribute('aria-sort', 'ascending');
+	});
+
+	it('renders Reset filters in the filter popover as a keyboard-focusable button', async () => {
+		api.listMcpServerToolCalls.mockResolvedValue(makeResponse([makeCall()]));
+
+		renderComponent({ props: { server } });
+		await screen.findByTestId('mcp-server-logs-table');
+
+		await userEvent.click(screen.getByTestId('mcp-server-logs-filter-trigger'));
+		const startInput = await screen.findByTestId('mcp-server-logs-filter-start-date');
+		await fireEvent.update(startInput, '2026-11-25T10:00');
+
+		const resetButton = await screen.findByTestId('mcp-server-logs-filter-reset');
+		expect(resetButton.tagName).toBe('BUTTON');
+
+		await userEvent.click(resetButton);
+		await waitFor(() =>
+			expect(api.listMcpServerToolCalls).toHaveBeenLastCalledWith(
+				expect.anything(),
+				server.projectId,
+				server.id,
+				expect.objectContaining({ startedAfter: undefined }),
+			),
+		);
+	});
+
+	it('sets startedBefore to the end of the selected minute for endDate', async () => {
+		api.listMcpServerToolCalls.mockResolvedValue(makeResponse([makeCall()]));
+
+		renderComponent({ props: { server } });
+		await screen.findByTestId('mcp-server-logs-table');
+
+		await userEvent.click(screen.getByTestId('mcp-server-logs-filter-trigger'));
+		const endInput = await screen.findByTestId('mcp-server-logs-filter-end-date');
+
+		await fireEvent.update(endInput, '2026-11-25T10:30');
+
+		const expectedEnd = new Date('2026-11-25T10:30');
+		expectedEnd.setSeconds(59, 999);
+		await waitFor(() =>
+			expect(api.listMcpServerToolCalls).toHaveBeenLastCalledWith(
+				expect.anything(),
+				server.projectId,
+				server.id,
+				expect.objectContaining({
+					startedBefore: expectedEnd.toISOString(),
+					offset: 0,
+				}),
+			),
+		);
+	});
+
+	it('keeps filters and loaded rows when the server prop updates without changing its id', async () => {
+		api.listMcpServerToolCalls.mockResolvedValue(makeResponse([makeCall()]));
+
+		const { rerender } = renderComponent({ props: { server } });
+		await screen.findByTestId('mcp-server-logs-table');
+
+		await userEvent.click(screen.getByTestId('mcp-server-logs-filter-trigger'));
+		const startInput = await screen.findByTestId('mcp-server-logs-filter-start-date');
+		await fireEvent.update(startInput, '2026-11-25T10:00');
+		await waitFor(() => expect(api.listMcpServerToolCalls).toHaveBeenCalledTimes(2));
+
+		await rerender({ server: { ...server, name: 'Renamed desk' } });
+
+		expect(api.listMcpServerToolCalls).toHaveBeenCalledTimes(2);
+		expect(screen.getByTestId('mcp-server-logs-filter-badge')).toHaveTextContent('1');
+		expect(screen.getByTestId('mcp-server-logs-table')).toBeInTheDocument();
+	});
+
+	it('does not overlap silent auto-refresh requests while a previous poll is still pending', async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		try {
+			api.listMcpServerToolCalls.mockResolvedValueOnce(makeResponse([makeCall()]));
+
+			renderComponent({ props: { server } });
+			await screen.findByTestId('mcp-server-logs-table');
+
+			let resolvePoll!: (value: McpServerToolCallsResponse) => void;
+			api.listMcpServerToolCalls.mockImplementationOnce(
+				async () =>
+					await new Promise<McpServerToolCallsResponse>((resolve) => {
+						resolvePoll = resolve;
+					}),
+			);
+
+			await fireEvent.click(screen.getByTestId('mcp-server-logs-auto-refresh'));
+
+			// First interval starts one silent poll.
+			await vi.advanceTimersByTimeAsync(4000);
+			expect(api.listMcpServerToolCalls).toHaveBeenCalledTimes(2);
+
+			// Subsequent ticks skip while that poll is still in flight.
+			await vi.advanceTimersByTimeAsync(8000);
+			expect(api.listMcpServerToolCalls).toHaveBeenCalledTimes(2);
+
+			// Once the in-flight poll settles, the next tick starts a new poll.
+			resolvePoll(makeResponse([makeCall()]));
+			await Promise.resolve();
+			api.listMcpServerToolCalls.mockResolvedValueOnce(makeResponse([makeCall()]));
+			await vi.advanceTimersByTimeAsync(4000);
+			expect(api.listMcpServerToolCalls).toHaveBeenCalledTimes(3);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('reloads when clicking the refresh button', async () => {
 		api.listMcpServerToolCalls.mockResolvedValue(makeResponse([makeCall()]));
 

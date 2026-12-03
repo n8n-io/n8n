@@ -87,17 +87,19 @@ export class McpServerToolCallsService {
 			this.tools.listByServer(server.id),
 		]);
 
-		const allUserIds = [
-			...items.map((item) => item.userId).filter((id): id is string => id !== null),
-			...filterOptions.userIds,
-		];
+		const pageUserIds = items.map((item) => item.userId).filter((id): id is string => id !== null);
+		const allUserIds = [...new Set([...pageUserIds, ...filterOptions.userIds])];
 		const people = await this.people(allUserIds);
 
 		const toolNames = [
-			...new Set([...filterOptions.toolNames, ...currentTools.map((tool) => tool.toolName)]),
+			...new Set([
+				...filterOptions.toolNames,
+				...items.map((item) => item.toolName),
+				...currentTools.map((tool) => tool.toolName),
+			]),
 		].sort((a, b) => a.localeCompare(b));
 
-		const callers = [...new Set(filterOptions.userIds)]
+		const callers = allUserIds
 			.map((userId) => people.get(userId) ?? unknownPerson(userId))
 			.sort((a, b) => personSortKey(a).localeCompare(personSortKey(b)));
 
