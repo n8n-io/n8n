@@ -84,23 +84,42 @@ export const rawBodyReader: RequestHandler = (req, _res, next) => {
 
 	req.readRawBody = async () => {
 		if (!req.rawBody) {
+			// Fail fast before allocating a zlib stream for an unreadable request.
+			if (req.destroyed || !req.readable) {
+				throw new BadRequestError('Request body stream was aborted or is not readable');
+			}
+
 			let stream: Readable = req;
 			let contentLength: string | undefined;
+			let decompressor: Readable | undefined;
+			let cleanup = () => {};
 			const contentEncoding = req.headers['content-encoding'];
 			switch (contentEncoding) {
 				case 'gzip':
-					stream = req.pipe(createGunzip());
+					decompressor = createGunzip();
 					break;
 				case 'deflate':
-					stream = req.pipe(createInflate());
+					decompressor = createInflate();
 					break;
 				default:
 					contentLength = req.headers['content-length'];
 			}
 
-			// Client aborted before we read the body: treat as client error, not a 500.
-			if (req.destroyed || !stream.readable) {
-				throw new BadRequestError('Request body stream was aborted or is not readable');
+			if (decompressor) {
+				// `getRawBody` listens on the zlib stream, so a client abort on
+				// `req` would otherwise leave its promise pending forever and
+				// leak the native zlib handle.
+				const failDecompression = () => decompressor?.destroy(new Error('Request aborted'));
+				req.once('aborted', failDecompression);
+				req.once('error', failDecompression);
+				req.once('close', () => {
+					if (!req.complete) failDecompression();
+				});
+				cleanup = () => {
+					req.off('aborted', failDecompression);
+					req.off('error', failDecompression);
+				};
+				stream = req.pipe(decompressor);
 			}
 
 			try {
@@ -109,13 +128,18 @@ export const rawBodyReader: RequestHandler = (req, _res, next) => {
 					limit: `${String(payloadSizeMax)}mb`,
 				});
 			} catch (error) {
-				if (isClientAbortError(error)) {
+				decompressor?.destroy();
+				const isZlibError =
+					error instanceof Error && 'code' in error && typeof error.code === 'string' && error.code.startsWith('Z_');
+				if (isClientAbortError(error) || isZlibError) {
 					throw BadRequestError.wrap(
-						'Request body stream was aborted mid-read or is not readable',
+						'Request body stream was aborted, not readable, or invalid compressed data',
 						error,
 					);
 				}
 				throw error;
+			} finally {
+				cleanup();
 			}
 			req._body = true;
 		}
