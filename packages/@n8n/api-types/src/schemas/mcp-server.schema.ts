@@ -536,8 +536,8 @@ export const mcpServerConnectionsResponseSchema = z.object({
 });
 export type McpServerConnectionsResponse = z.infer<typeof mcpServerConnectionsResponseSchema>;
 
-/** Where a builder action came from. Telemetry and the Assistant tool use it. */
-export const mcpServerActionSourceSchema = z.enum(['ui', 'assistant']);
+/** Where a builder action came from. Telemetry, the Assistant tool, and n8n MCP tools use it. */
+export const mcpServerActionSourceSchema = z.enum(['ui', 'assistant', 'mcp']);
 export type McpServerActionSource = z.infer<typeof mcpServerActionSourceSchema>;
 
 /**

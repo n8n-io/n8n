@@ -19,7 +19,7 @@ const clientName = z
 	.string()
 	.describe('Name of the AI client from its OAuth registration, e.g. "Claude Code"');
 
-/** Builder actions come from the editor or the n8n Assistant. */
+/** Builder actions come from the editor, the n8n Assistant, or the n8n MCP server. */
 const builderSource = {
 	source: z.enum(mcpServerActionSourceSchema.options).describe('Where the builder did the action'),
 	thread_id: z

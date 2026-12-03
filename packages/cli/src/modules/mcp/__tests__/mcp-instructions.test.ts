@@ -208,3 +208,38 @@ describe('migration report', () => {
 		expect(end).toBeLessThan(2048);
 	});
 });
+
+describe('custom MCP servers', () => {
+	it('includes custom MCP server build guidance when enabled', () => {
+		const instructions = getMcpInstructions({
+			isBuilderEnabled: true,
+			isCustomMcpServersEnabled: true,
+		});
+
+		expect(instructions).toContain('create_custom_mcp_server');
+		expect(instructions).toContain('add_custom_mcp_server_workflow_tools');
+		expect(instructions).toContain('When Executed by Another Workflow');
+	});
+
+	it('omits custom MCP server guidance when disabled', () => {
+		const instructions = getMcpInstructions({ isBuilderEnabled: true });
+
+		expect(instructions).not.toContain('create_custom_mcp_server');
+	});
+
+	it('keeps early hints within the 2048-character budget when custom MCP servers are enabled', () => {
+		const instructions = getMcpInstructions({
+			isBuilderEnabled: true,
+			isAgentsEnabled: true,
+			isInstanceContextEnabled: true,
+			isUserPreferencesEnabled: true,
+			migrationReportTargetVersion: 'v3',
+			isCustomMcpServersEnabled: true,
+		});
+
+		const start = instructions.indexOf('When the user asks about upgrading');
+		expect(start).toBeGreaterThan(-1);
+		const end = instructions.indexOf('\n\n', start);
+		expect(end).toBeLessThan(2048);
+	});
+});

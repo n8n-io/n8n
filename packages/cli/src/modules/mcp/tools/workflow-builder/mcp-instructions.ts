@@ -8,8 +8,15 @@
 
 import {
 	LIST_N8N_GATEWAY_SERVICES_TOOL_NAME,
+	MCP_ADD_CUSTOM_MCP_SERVER_AGENT_TOOL_NAME,
+	MCP_ADD_CUSTOM_MCP_SERVER_NODE_TOOL_NAME,
+	MCP_ADD_CUSTOM_MCP_SERVER_WORKFLOW_TOOLS_TOOL_NAME,
+	MCP_CREATE_CUSTOM_MCP_SERVER_TOOL_NAME,
 	MCP_GET_MIGRATION_REPORT_TOOL_NAME,
 	MCP_GET_USER_PREFERENCES_TOOL_NAME,
+	MCP_LIST_CUSTOM_MCP_SERVER_TOOL_CANDIDATES_TOOL_NAME,
+	MCP_REMOVE_CUSTOM_MCP_SERVER_TOOL_NAME,
+	MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_ITEM_NAME,
 	MCP_USER_PREFERENCES_TRIGGER_CLAUSE,
 } from '../../mcp.constants';
 import { GET_INSTANCE_CONTEXT_TOOL_NAME } from '../get-instance-context.tool';
@@ -64,6 +71,10 @@ export type McpInstructionsOptions = {
 	 * that upgrade.
 	 */
 	migrationReportTargetVersion?: string;
+	/**
+	 * Whether custom MCP server builder tools are enabled and in scope for this session.
+	 */
+	isCustomMcpServersEnabled?: boolean;
 	credentialDescriptionsEnabled?: boolean;
 };
 export function getMcpInstructions(options: McpInstructionsOptions): string {
@@ -74,6 +85,7 @@ export function getMcpInstructions(options: McpInstructionsOptions): string {
 		isInstanceContextEnabled = false,
 		isUserPreferencesEnabled = false,
 		migrationReportTargetVersion,
+		isCustomMcpServersEnabled = false,
 	} = options;
 	const INTRO = 'This is the official MCP server for n8n, a workflow automation platform.';
 
@@ -161,6 +173,10 @@ To build an Agent, first call get_agent_builder_reference (or read n8n://agents/
 
 Agent conversations and runs are not workflow executions: get_workflow_execution and search_workflow_executions cover workflow executions only, including workflows an Agent invokes as tools.`;
 
+	const CUSTOM_MCP_SERVERS_INSTRUCTIONS = `This MCP server provides tools to create and manage custom MCP servers in n8n.
+
+A custom MCP server belongs to a project and serves selected workflows, published agents, or nodes of that project at <instance>/mcp-servers/<slug> with n8n sign-in. When the user asks to create or change an MCP server, or to expose workflows, agents, or nodes as MCP tools for AI clients, use the custom MCP server tools (${MCP_CREATE_CUSTOM_MCP_SERVER_TOOL_NAME}, ${MCP_LIST_CUSTOM_MCP_SERVER_TOOL_CANDIDATES_TOOL_NAME}, ${MCP_ADD_CUSTOM_MCP_SERVER_WORKFLOW_TOOLS_TOOL_NAME}, ${MCP_ADD_CUSTOM_MCP_SERVER_AGENT_TOOL_NAME}, ${MCP_ADD_CUSTOM_MCP_SERVER_NODE_TOOL_NAME}, ${MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_ITEM_NAME}, ${MCP_REMOVE_CUSTOM_MCP_SERVER_TOOL_NAME}) instead of building an MCP Server Trigger workflow, unless the user explicitly asks for that node. To expose a workflow as a tool, the workflow must be published, start with a "When Executed by Another Workflow" trigger, and allow calls from other workflows.`;
+
 	return [
 		INTRO,
 		USER_PREFERENCES_HINT,
@@ -168,6 +184,7 @@ Agent conversations and runs are not workflow executions: get_workflow_execution
 		MIGRATION_REPORT_HINT,
 		isBuilderEnabled && isAgentsEnabled ? ARTIFACT_ROUTING_INSTRUCTIONS : '',
 		isAgentsEnabled ? AGENT_INSTRUCTIONS : '',
+		isCustomMcpServersEnabled ? CUSTOM_MCP_SERVERS_INSTRUCTIONS : '',
 		isBuilderEnabled ? BUILDER_INSTRUCTIONS : '',
 	]
 		.filter(Boolean)

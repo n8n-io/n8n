@@ -5,7 +5,7 @@ import type {
 } from '@n8n/api-types';
 import '@n8n/backend-services';
 
-/** Who did a builder action, and where: in the editor or in the n8n Assistant. */
+/** Who did a builder action, and where: in the editor, in the n8n Assistant, or through n8n MCP. */
 export type McpServerActor = {
 	userId: string;
 	source: McpServerActionSource;
