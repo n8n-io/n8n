@@ -1048,7 +1048,9 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			error: z
 				.string()
 				.optional()
-				.describe('The error message, with secrets and personal data removed'),
+				.describe(
+					'The error message, with secrets and personal data removed. Only a Cloud instance below the Enterprise plan sends it',
+				),
 		}),
 	},
 	USER_STARTED_AI_ASSISTANT_ONBOARDING: {

@@ -2013,6 +2013,7 @@ import type {
 } from '@n8n/instance-ai';
 
 import { InstanceAiAdapterService } from '../instance-ai.adapter.service';
+import { InstanceAiSettingsService } from '../instance-ai-settings.service';
 import { InstanceAiBuilderDelegateAdapterService } from '../instance-ai-builder-delegate.adapter';
 import { InstanceAiSkillsAdapterService } from '../instance-ai-skills.adapter';
 import { SkillsGate, SkillSyncFlagGate, WorkflowsInSkillsFlagGate } from '@/modules/skills';
@@ -6023,6 +6024,8 @@ function createRunAdapterForTests(
 		queueMode?: boolean;
 		allowSendingParameterValues?: boolean;
 		nodeTypes?: NodeTypesProxy;
+		/** Off for an instance that must not send content. Defaults to a Cloud instance below Enterprise. */
+		canSendTelemetryContent?: boolean;
 	},
 ) {
 	const mockWorkflowFinderService = {
@@ -6091,7 +6094,10 @@ function createRunAdapterForTests(
 		{
 			isReadOnly: vi.fn().mockReturnValue(false),
 		} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[21],
-		{} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[22],
+		{
+			canSendContentInTelemetry: () => options?.canSendTelemetryContent ?? true,
+			telemetryContent: InstanceAiSettingsService.prototype.telemetryContent,
+		} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[22],
 		mockWorkflowHistoryService as unknown as ConstructorParameters<
 			typeof InstanceAiAdapterService
 		>[23],
@@ -6509,6 +6515,35 @@ describe('createExecutionAdapter run()', () => {
 				error: 'boom',
 			}),
 		);
+	});
+
+	it('tracks a failed builder execution without the error text when the instance must not send content', async () => {
+		const { adapter, mockTelemetry } = createRunAdapterForTests(
+			{ id: 'wf-1', nodes: [] },
+			{
+				execution: makeExecution({ status: 'error', error: { message: 'boom' } }),
+				threadId: 'thread-1',
+				canSendTelemetryContent: false,
+			},
+		);
+
+		await adapter.run('wf-1');
+
+		expect(mockTelemetry.track.mock.calls).toStrictEqual([
+			[
+				TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
+				{
+					user_id: 'user-1',
+					thread_id: 'thread-1',
+					workflow_id: 'wf-1',
+					executed_by: 'ai',
+					pinned_node_count: 0,
+					exec_type: 'manual',
+					run_kind: 'execution',
+					status: 'error',
+				},
+			],
+		]);
 	});
 
 	it('scrubs secrets and PII from the tracked execution error', async () => {
