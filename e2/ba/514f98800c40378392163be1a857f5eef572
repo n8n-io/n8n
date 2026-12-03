@@ -1,0 +1,21 @@
+packages/frontend/editor-ui/src/features/shared/commandBar/composables/useInstanceAiCommands.ts
+  s_f6142adf1cc1a6::t_f9fda6883bd65c 7-9,11-15,32-33,36-38,40-49,51-52,54,56-57,91-97
+packages/frontend/editor-ui/src/features/shared/commandBar/composables/useInstanceAiCommands.test.ts
+  s_f6142adf1cc1a6::t_152d1e4dccebe3 3,9-14,38-57,72-81,105,117-136,151,158-166
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e2ba514f98800c40378392163be1a857f5eef572",
+  "prompts": {},
+  "sessions": {
+    "s_f6142adf1cc1a6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62c5c414-b8b6-4d3f-9cb4-2441c9f1f256",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}
