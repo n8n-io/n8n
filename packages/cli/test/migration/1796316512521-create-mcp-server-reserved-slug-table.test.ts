@@ -10,7 +10,7 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { v7 as uuidv7 } from 'uuid';
 
-const migrationName = 'CreateMcpServerReservedSlugTable1795857001640';
+const migrationName = 'CreateMcpServerReservedSlugTable1796316512521';
 const TABLE = 'mcp_server_reserved_slug';
 
 describe('CreateMcpServerReservedSlugTable migration', () => {

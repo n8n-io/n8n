@@ -189,7 +189,9 @@ const menuActions = computed(() => {
 
 /** Keeps a response only while the route still shows the server that it is for. */
 function applyResponse(response: McpServerResponse) {
-	if (response.id === serverId.value) server.value = response;
+	if (response.id !== serverId.value) return;
+	latestFetch.invalidate();
+	server.value = response;
 }
 
 /** `silent` keeps the page in place while it loads, for a change from the Assistant. */
@@ -320,7 +322,7 @@ function onTitleDoubleClick() {
 	openRename();
 }
 
-async function onRename(changes: { name?: string; slug?: string }) {
+async function onRename(changes: { name?: string; slug?: string; expectedSlug?: string }) {
 	const current = server.value;
 	if (!current) return;
 	renaming.value = true;

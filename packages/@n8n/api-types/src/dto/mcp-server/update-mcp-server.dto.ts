@@ -10,6 +10,7 @@ export class UpdateMcpServerDto extends Z.class(
 		name: mcpServerNameSchema.optional(),
 		description: mcpServerDescriptionSchema.optional(),
 		slug: mcpServerSlugSchema.optional(),
+		expectedSlug: mcpServerSlugSchema.optional(),
 	},
 	{ strict: true },
 ) {}

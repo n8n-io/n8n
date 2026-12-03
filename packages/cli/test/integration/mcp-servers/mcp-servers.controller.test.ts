@@ -392,12 +392,17 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId', () => {
 		});
 	});
 
-	it('refuses an empty change and an invalid slug', async () => {
+	it('refuses an empty change, expectedSlug without slug, and an invalid slug', async () => {
 		const server = await createServer({ name: 'Sales tools', slug: 'sales-tools' });
 		const path = `${serversPath()}/${server.id}`;
 
 		await ownerAgent.patch(path).send({}).expect(400);
+		await ownerAgent.patch(path).send({ name: 'X', expectedSlug: 'sales-tools' }).expect(400);
 		await ownerAgent.patch(path).send({ slug: 'Not A Slug' }).expect(400);
+		await ownerAgent
+			.patch(path)
+			.send({ slug: 'revenue-tools', expectedSlug: 'Not A Slug' })
+			.expect(400);
 	});
 
 	it('changes the slug, keeps the old slug reserved, deletes active connections, keeps blocks, and emits the URL changed event', async () => {
@@ -438,7 +443,7 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId', () => {
 
 		const response = await agentFor('project:editor')
 			.patch(`${serversPath()}/${server.id}`)
-			.send({ name: 'Revenue tools', slug: 'revenue-tools' })
+			.send({ name: 'Revenue tools', slug: 'revenue-tools', expectedSlug: 'sales-tools' })
 			.expect(200);
 
 		expect(response.body.data).toMatchObject({
@@ -482,6 +487,39 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId', () => {
 		expect((await ownerAgent.get(`${serversPath()}/${server.id}`).expect(200)).body.data.slug).toBe(
 			'sales-tools',
 		);
+		expect(emit).not.toHaveBeenCalledWith('mcp-server-url-changed', expect.anything());
+	});
+
+	it('rejects a stale expectedSlug with 409 so a stale page cannot move off a newer URL', async () => {
+		const server = await createServer({ name: 'Sales tools', slug: 'sales-tools' });
+		const path = `${serversPath()}/${server.id}`;
+
+		// Builder A moves sales-tools -> revenue-tools.
+		await agentFor('project:admin')
+			.patch(path)
+			.send({ slug: 'revenue-tools', expectedSlug: 'sales-tools' })
+			.expect(200);
+		emit.mockClear();
+
+		// Builder B still saw sales-tools and tries to move to support-tools or revenue-tools.
+		await agentFor('project:editor')
+			.patch(path)
+			.send({ slug: 'support-tools', expectedSlug: 'sales-tools' })
+			.expect(409);
+		await agentFor('project:editor')
+			.patch(path)
+			.send({ slug: 'revenue-tools', expectedSlug: 'sales-tools' })
+			.expect(409);
+
+		expect((await ownerAgent.get(path).expect(200)).body.data.slug).toBe('revenue-tools');
+		expect(
+			(await ownerAgent.get(`${serversPath()}/slug-available`).query({ slug: 'revenue-tools' }))
+				.body.data,
+		).toEqual({ available: false, reason: 'taken' });
+		expect(
+			(await ownerAgent.get(`${serversPath()}/slug-available`).query({ slug: 'support-tools' }))
+				.body.data,
+		).toEqual({ available: true, reason: null });
 		expect(emit).not.toHaveBeenCalledWith('mcp-server-url-changed', expect.anything());
 	});
 

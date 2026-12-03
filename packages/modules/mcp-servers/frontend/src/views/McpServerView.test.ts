@@ -653,6 +653,7 @@ describe('McpServerView', () => {
 
 			expect(api.updateMcpServer).toHaveBeenCalledWith(expect.anything(), 'project-1', server.id, {
 				slug: 'revenue-tools',
+				expectedSlug: 'sales-tools',
 			});
 			await waitFor(() =>
 				expect(screen.getByTestId('mcp-server-url')).toHaveTextContent(
@@ -661,6 +662,60 @@ describe('McpServerView', () => {
 			);
 			// Mount load + dialog open refresh + post-change reload.
 			expect(api.listMcpServerConnections).toHaveBeenCalledTimes(3);
+		});
+
+		it('does not let an earlier slow refresh overwrite a newly saved URL', async () => {
+			provideAssistant();
+			capabilityRegistry.provide(capabilities.projectPermissions, {
+				scopesFor: () => BUILDER,
+				isReadOnly: () => false,
+			});
+			const Host = defineComponent({
+				components: { McpServerView },
+				template: `<div>
+					<McpServerView
+						ref="view"
+						artifact-mode
+						artifact-project-id="project-1"
+						artifact-server-id="${server.id}"
+					/>
+					<button data-test-id="trigger-refresh" type="button" @click="$refs.view.refresh()" />
+				</div>`,
+			});
+			const renderHost = createComponentRenderer(Host, {
+				global: { stubs: { McpServerContentsTab: McpServerContentsTabStub } },
+			});
+			renderHost();
+			await screen.findByTestId('mcp-server-name');
+
+			let resolveSlowLoad!: (value: McpServerDetailResponse) => void;
+			api.getMcpServer.mockImplementationOnce(
+				async () =>
+					await new Promise<McpServerDetailResponse>((resolve) => {
+						resolveSlowLoad = resolve;
+					}),
+			);
+			await userEvent.click(screen.getByTestId('trigger-refresh'));
+
+			await openMenuItem('Rename');
+			await userEvent.click(await screen.findByTestId('rename-mcp-server-change-url'));
+			const slugInput = await screen.findByTestId('rename-mcp-server-slug');
+			await userEvent.clear(slugInput);
+			await userEvent.type(slugInput, 'revenue-tools');
+			await waitFor(() => expect(screen.getByTestId('rename-mcp-server-submit')).toBeEnabled());
+			await userEvent.click(screen.getByTestId('rename-mcp-server-submit'));
+
+			await waitFor(() =>
+				expect(screen.getByTestId('mcp-server-url')).toHaveTextContent(
+					'/mcp-servers/revenue-tools',
+				),
+			);
+
+			// The GET started before the save resolves later with the old slug.
+			resolveSlowLoad({ ...server, slug: 'sales-tools' });
+			await waitFor(() => expect(api.getMcpServer).toHaveBeenCalledTimes(2));
+
+			expect(screen.getByTestId('mcp-server-url')).toHaveTextContent('/mcp-servers/revenue-tools');
 		});
 
 		it.each([

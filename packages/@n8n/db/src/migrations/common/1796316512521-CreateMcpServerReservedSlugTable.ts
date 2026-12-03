@@ -8,7 +8,7 @@ const SERVER_TABLE = 'mcp_server';
  * Deleting the project deletes the server row and cascades to this table, so the slugs are free
  * again.
  */
-export class CreateMcpServerReservedSlugTable1795857001640 implements ReversibleMigration {
+export class CreateMcpServerReservedSlugTable1796316512521 implements ReversibleMigration {
 	async up({ schemaBuilder: { createTable, column } }: MigrationContext) {
 		await createTable(RESERVED_SLUG_TABLE)
 			.withColumns(

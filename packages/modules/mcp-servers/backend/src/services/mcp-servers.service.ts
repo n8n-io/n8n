@@ -112,9 +112,12 @@ export class McpServersService {
 		if (dto.name === undefined && dto.description === undefined && dto.slug === undefined) {
 			throw new BadRequestError('Give a name, a description, or a URL to change.');
 		}
+		if (dto.expectedSlug !== undefined && dto.slug === undefined) {
+			throw new BadRequestError('Send expectedSlug only when changing the URL.');
+		}
 		if (!this.isServerId(serverId)) throw new McpServerNotFoundError();
 
-		const { slug, ...rest } = dto;
+		const { slug, expectedSlug, ...rest } = dto;
 		if (slug === undefined) {
 			const server = await this.servers.update(projectId, serverId, rest);
 			if (!server) throw new McpServerNotFoundError();
@@ -125,7 +128,8 @@ export class McpServersService {
 			const current = await this.servers.findInProjectForUpdate(projectId, serverId, ctx);
 			if (!current) throw new McpServerNotFoundError();
 
-			if (slug === current.slug) {
+			const oldSlug = expectedSlug ?? current.slug;
+			if (slug === current.slug && oldSlug === current.slug) {
 				if (rest.name === undefined && rest.description === undefined) {
 					return { server: current, oldSlug: null, connectionCount: 0 };
 				}
@@ -134,14 +138,7 @@ export class McpServersService {
 				return { server: updated, oldSlug: null, connectionCount: 0 };
 			}
 
-			const updated = await this.servers.changeSlug(
-				projectId,
-				serverId,
-				current.slug,
-				slug,
-				rest,
-				ctx,
-			);
+			const updated = await this.servers.changeSlug(projectId, serverId, oldSlug, slug, rest, ctx);
 			if (!updated) throw new McpServerNotFoundError();
 			// A blocked person has no access, so only the connections of the other people end.
 			const [connections, blocks] = await Promise.all([
@@ -153,14 +150,11 @@ export class McpServersService {
 			await this.connections.deleteForServer(serverId, ctx);
 			// Revoke refresh tokens for the old and new URLs inside the transaction so a failure
 			// rolls back the URL change and lets the caller retry cleanly.
-			await this.refreshTokens.deleteForResource(
-				this.resources.serverUrl({ slug: current.slug }),
-				ctx,
-			);
+			await this.refreshTokens.deleteForResource(this.resources.serverUrl({ slug: oldSlug }), ctx);
 			await this.refreshTokens.deleteForResource(this.resources.serverUrl(updated), ctx);
 			return {
 				server: updated,
-				oldSlug: current.slug,
+				oldSlug,
 				connectionCount: activeCount,
 			};
 		});

@@ -30,7 +30,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-	rename: [changes: { name?: string; slug?: string }];
+	rename: [changes: { name?: string; slug?: string; expectedSlug?: string }];
 }>();
 
 const open = defineModel<boolean>('open', { required: true });
@@ -43,6 +43,7 @@ const i18n = useI18n();
 const { serverUrl } = useMcpServerUrl();
 
 const nameValue = ref('');
+const openedSlug = ref('');
 const changeUrl = ref(false);
 const confirmUnknownConnections = ref(false);
 const nameInput = useTemplateRef<{ focus: () => void; select: () => void }>('nameInput');
@@ -101,6 +102,7 @@ watch(
 	(isOpen) => {
 		if (!isOpen) return;
 		nameValue.value = props.name;
+		openedSlug.value = props.slug;
 		changeUrl.value = false;
 		confirmUnknownConnections.value = false;
 		slugConflict.value = null;
@@ -150,9 +152,12 @@ function onOpenAutoFocus(event: Event) {
 
 function onSubmit() {
 	if (!canSubmit.value) return;
-	const changes: { name?: string; slug?: string } = {};
+	const changes: { name?: string; slug?: string; expectedSlug?: string } = {};
 	if (nameChanged.value) changes.name = trimmedName.value;
-	if (slugChanged.value) changes.slug = finalSlug.value;
+	if (slugChanged.value) {
+		changes.slug = finalSlug.value;
+		changes.expectedSlug = openedSlug.value;
+	}
 	emit('rename', changes);
 }
 </script>
