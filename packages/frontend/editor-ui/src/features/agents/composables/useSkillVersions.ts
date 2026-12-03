@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef, toValue, type MaybeRefOrGetter } from 'vue';
+import { computed, ref, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue';
 import type { SkillVersionDetail, SkillVersionSummary } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
@@ -73,6 +73,18 @@ export function useSkillVersions(
 
 	/** Counts open and close calls so a slower earlier answer cannot overwrite a later state. */
 	let openRequest = 0;
+	/** Counts compare and close calls so a slower earlier answer cannot overwrite a later state. */
+	let compareRequest = 0;
+
+	// Switching skills invalidates in-flight requests even if the user returns to the first skill.
+	watch(
+		() => toValue(skillId),
+		() => {
+			openRequest++;
+			compareRequest++;
+		},
+		{ flush: 'sync' },
+	);
 
 	/** Shows another version. The base version shows the editor again. */
 	async function openVersion(version: number) {
@@ -122,8 +134,6 @@ export function useSkillVersions(
 	});
 
 	/** Compares two versions, in either order. */
-	let compareRequest = 0;
-
 	async function compareVersions(a: number, b: number) {
 		const id = toValue(skillId);
 		const [from, to] = a < b ? [a, b] : [b, a];

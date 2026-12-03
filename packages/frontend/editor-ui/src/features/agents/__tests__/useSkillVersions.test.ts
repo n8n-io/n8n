@@ -1,3 +1,4 @@
+import { ref } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import type { SkillVersionDetail } from '@n8n/api-types';
@@ -133,6 +134,42 @@ describe('useSkillVersions', () => {
 
 		const pending = compareVersions(1, 2);
 		skillId.value = 'voice';
+		answer(detail(1));
+		await pending;
+
+		expect(comparison.value).toBeNull();
+	});
+
+	it('ignores an in-flight openVersion response after switching skills and returning (A -> B -> A)', async () => {
+		let answer: (value: SkillVersionDetail) => void = () => {};
+		getSkillVersion.mockImplementationOnce(
+			async () => await new Promise((resolve) => (answer = resolve)),
+		);
+		const skillId = ref('tone');
+		const { viewedVersion, loadVersions, openVersion } = useSkillVersions(skillId);
+		await loadVersions();
+
+		const pending = openVersion(1);
+		skillId.value = 'voice';
+		skillId.value = 'tone';
+		answer(detail(1));
+		await pending;
+
+		expect(viewedVersion.value).toBeNull();
+	});
+
+	it('ignores an in-flight compareVersions response after switching skills and returning (A -> B -> A)', async () => {
+		let answer: (value: SkillVersionDetail) => void = () => {};
+		getSkillVersion
+			.mockImplementationOnce(async () => await new Promise((resolve) => (answer = resolve)))
+			.mockResolvedValueOnce(detail(2));
+		const skillId = ref('tone');
+		const { comparison, loadVersions, compareVersions } = useSkillVersions(skillId);
+		await loadVersions();
+
+		const pending = compareVersions(1, 2);
+		skillId.value = 'voice';
+		skillId.value = 'tone';
 		answer(detail(1));
 		await pending;
 
