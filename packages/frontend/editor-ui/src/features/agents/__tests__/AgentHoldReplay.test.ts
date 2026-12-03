@@ -360,6 +360,8 @@ describe('AgentHeldActionsTray', () => {
 		// Only the failed row opens, so its error shows without a click.
 		await waitFor(() => expect(getAllByTestId('agent-held-action-preview-body')).toHaveLength(1));
 		expect(getByTestId('agent-held-action-preview-body')).toHaveTextContent('Team not found');
+		// The automatic open is not a user opening a preview.
+		expect(trackOpenedHeldActionPreviewMock).not.toHaveBeenCalled();
 		expect(getByTestId('agent-held-actions-done-summary')).toHaveTextContent(
 			'Some actions failed. The rest ran in your real apps at 14:07.',
 		);

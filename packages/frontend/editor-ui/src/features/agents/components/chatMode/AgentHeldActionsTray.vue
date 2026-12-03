@@ -170,6 +170,11 @@ const doneSummaryText = computed(() => {
 
 function setActionPreviewOpen(actionId: string, open: boolean) {
 	expandedActionIds.value = { ...expandedActionIds.value, [actionId]: open };
+}
+
+// Only a user's click counts as opening a preview, not the automatic open of a failed result.
+function onActionPreviewToggle(actionId: string, open: boolean) {
+	setActionPreviewOpen(actionId, open);
 	if (open) agentTelemetry.trackOpenedHeldActionPreview({ agentId: props.agentId });
 }
 
@@ -267,7 +272,7 @@ function onRunClick() {
 						>
 							<CollapsibleRoot
 								:open="Boolean(expandedActionIds[action.actionId])"
-								@update:open="setActionPreviewOpen(action.actionId, $event)"
+								@update:open="onActionPreviewToggle(action.actionId, $event)"
 							>
 								<CollapsibleTrigger as-child>
 									<N8nAiActivityStepButton
