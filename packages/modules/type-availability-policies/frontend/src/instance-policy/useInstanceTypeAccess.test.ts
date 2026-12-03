@@ -7,7 +7,7 @@ import { waitFor } from '@testing-library/vue';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { useInstancePolicyStore } from './instance-policy.store';
-import { useRestrictReviewStore } from './restrict-review/restrict-review.store';
+import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
 import { useInstanceTypeAccess } from './useInstanceTypeAccess';
 import type { InstancePolicy } from '../type-availability-policies.api';
 import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';

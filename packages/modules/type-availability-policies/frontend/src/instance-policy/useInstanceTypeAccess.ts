@@ -1,7 +1,7 @@
 import type { PolicyAction } from '@n8n/api-types';
 import { computed, onMounted } from 'vue';
 
-import { useRestrictReviewStore } from './restrict-review/restrict-review.store';
+import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
 import { isTypeAccessEditable } from './typeAccessRule';
 import { useInstancePolicy } from './useInstancePolicy';
 import type { TypeAccessRow } from '../policy-access/typeAccessTable.types';
@@ -43,7 +43,7 @@ export function useInstanceTypeAccess(kind: RestrictedTypeKind) {
 	/** `label` names the type in the review that asks before a type in use is restricted. */
 	async function changeAccess(typeName: string, access: PolicyAction, label: string) {
 		// A refused review leaves no pending entry, so the row keeps its access.
-		const approved = restrictReview.reviewChange(kind, typeName, access, label);
+		const approved = restrictReview.reviewChange(instancePolicy, kind, typeName, access, label);
 		if (approved !== true && !(await approved)) return;
 
 		const change = start(typeName, access);
@@ -84,7 +84,10 @@ export function useInstanceTypeAccess(kind: RestrictedTypeKind) {
 		if (toChange.length === 0) return false;
 		const names = toChange.map(({ name }) => name);
 
-		if (access === 'deny' && !(await restrictReview.reviewBulkRestrict(kind, toChange))) {
+		if (
+			access === 'deny' &&
+			!(await restrictReview.reviewBulkRestrict(instancePolicy, kind, toChange))
+		) {
 			return false;
 		}
 

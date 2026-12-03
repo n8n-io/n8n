@@ -107,7 +107,7 @@ describe('useProjectPolicyStore', () => {
 			const store = openStore();
 
 			expect(store.usageOf('node', SLACK)).toBeNull();
-			await store.loadUsage(['node']);
+			await store.loadUsage('node');
 
 			expect(mocks.fetchProjectTypeUsage).toHaveBeenCalledTimes(1);
 			expect(mocks.fetchProjectTypeUsage).toHaveBeenCalledWith(
@@ -123,7 +123,7 @@ describe('useProjectPolicyStore', () => {
 			const lateRead = createDeferredPromise<Record<string, typeof SLACK_USAGE>>();
 			mocks.fetchProjectTypeUsage.mockReturnValueOnce(lateRead.promise);
 			const store = openStore();
-			const load = store.loadUsage(['node']);
+			const load = store.loadUsage('node');
 
 			store.open('project-2');
 			lateRead.resolve({ [SLACK]: SLACK_USAGE });
@@ -135,7 +135,7 @@ describe('useProjectPolicyStore', () => {
 		it('reads nothing before a project is open', async () => {
 			const store = useProjectPolicyStore();
 
-			await store.loadUsage(['node']);
+			await store.loadUsage('node');
 
 			expect(mocks.fetchProjectTypeUsage).not.toHaveBeenCalled();
 		});

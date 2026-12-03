@@ -8,7 +8,12 @@ import {
 	RESTRICT_REVIEW_STORE_ID,
 	type RestrictedTypeKind,
 } from '../../type-availability-policies.constants';
-import { useInstancePolicyStore } from '../instance-policy.store';
+
+/** The usage counts that a review reads: of the instance, or of one project. */
+export type ReviewUsageSource = {
+	loadUsage: (kind: RestrictedTypeKind) => Promise<void>;
+	usageOf: (kind: RestrictedTypeKind, typeName: string) => TypeUsage | null;
+};
 
 export type RestrictReviewRequest = {
 	kind: RestrictedTypeKind;
@@ -31,8 +36,6 @@ export type BulkRestrictReviewRequest = {
  * calls `cancelAll` when it closes.
  */
 export const useRestrictReviewStore = defineStore(RESTRICT_REVIEW_STORE_ID, () => {
-	const instancePolicy = useInstancePolicyStore();
-
 	const request = shallowRef<RestrictReviewRequest | null>(null);
 	const bulkRequest = shallowRef<BulkRestrictReviewRequest | null>(null);
 	let answer: IDeferredPromise<boolean> | undefined;
@@ -65,6 +68,7 @@ export const useRestrictReviewStore = defineStore(RESTRICT_REVIEW_STORE_ID, () =
 	 * example to Allowed while the counts load, makes this review resolve `false`.
 	 */
 	function reviewChange(
+		source: ReviewUsageSource,
 		kind: RestrictedTypeKind,
 		name: string,
 		access: PolicyAction,
@@ -72,7 +76,7 @@ export const useRestrictReviewStore = defineStore(RESTRICT_REVIEW_STORE_ID, () =
 	): true | Promise<boolean> {
 		const id = startChange(kind, name, access === 'deny');
 		if (access !== 'deny') return true;
-		return confirmRestrict(kind, [{ name, label, id }], ([type]) => {
+		return confirmRestrict(source, kind, [{ name, label, id }], ([type]) => {
 			request.value = { kind, ...type };
 		});
 	}
@@ -83,11 +87,12 @@ export const useRestrictReviewStore = defineStore(RESTRICT_REVIEW_STORE_ID, () =
 	 * it resolve `false`.
 	 */
 	async function reviewBulkRestrict(
+		source: ReviewUsageSource,
 		kind: RestrictedTypeKind,
 		types: ReadonlyArray<{ name: string; label: string }>,
 	): Promise<boolean> {
 		const changes = types.map((type) => ({ ...type, id: startChange(kind, type.name, true) }));
-		return await confirmRestrict(kind, changes, (items) => {
+		return await confirmRestrict(source, kind, changes, (items) => {
 			bulkRequest.value = { kind, items, total: types.length };
 		});
 	}
@@ -106,6 +111,7 @@ export const useRestrictReviewStore = defineStore(RESTRICT_REVIEW_STORE_ID, () =
 	}
 
 	async function confirmRestrict(
+		source: ReviewUsageSource,
 		kind: RestrictedTypeKind,
 		changes: Array<{ name: string; label: string; id: symbol }>,
 		open: (inUse: Array<{ name: string; label: string; usage: TypeUsage | null }>) => void,
@@ -122,10 +128,10 @@ export const useRestrictReviewStore = defineStore(RESTRICT_REVIEW_STORE_ID, () =
 		};
 
 		// The counts loaded with the page can be old: another tab can add the type to a workflow.
-		await instancePolicy.loadUsage(kind);
+		await source.loadUsage(kind);
 		// A type whose counts did not load may be in use.
 		const inUse = changes
-			.map(({ name, label }) => ({ name, label, usage: instancePolicy.usageOf(kind, name) }))
+			.map(({ name, label }) => ({ name, label, usage: source.usageOf(kind, name) }))
 			.filter(({ usage }) => usage === null || usage.uses > 0);
 		if (!isLatest() || inUse.length === 0) {
 			stopChecking();

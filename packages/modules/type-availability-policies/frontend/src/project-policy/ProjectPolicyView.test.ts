@@ -3,9 +3,10 @@ import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
-import { fireEvent, waitFor, within } from '@testing-library/vue';
+import { fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { reactive } from 'vue';
 
@@ -23,6 +24,7 @@ import {
 	POLICIES_LANDING_VIEW,
 	type RestrictedTypeKind,
 } from '../type-availability-policies.constants';
+import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
 import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
 
 const mocks = vi.hoisted(() => ({
@@ -35,6 +37,7 @@ const mocks = vi.hoisted(() => ({
 	fetchProjectPolicy: vi.fn(),
 	fetchProjectAccess: vi.fn(),
 	fetchProjectTypeUsage: vi.fn(),
+	fetchNodeTypeUsage: vi.fn(),
 	setProjectTypeAccess: vi.fn(),
 	fetchNodeTypeSummaries: vi.fn(),
 	fetchCredentialTypeSummaries: vi.fn(),
@@ -182,6 +185,13 @@ function deferDelete() {
 
 const { accessCell, usageCells, setByCell, pickAccess } = policyTableCells(SLACK);
 
+/** Answers the impact review that opens before a type that the project uses is restricted. */
+async function answerReview(button: string) {
+	const review = (await screen.findByTestId('restrict-review-dialog')).closest('[role]');
+	if (!(review instanceof HTMLElement)) throw new Error('The review was not rendered');
+	await userEvent.click(within(review).getByRole('button', { name: button }));
+}
+
 const setByOf = (getByTestId: (id: string) => HTMLElement, name: string) =>
 	setByCell(getByTestId, name).textContent?.trim();
 
@@ -200,6 +210,10 @@ describe('ProjectPolicyView', () => {
 		mocks.fetchProjectPolicy.mockResolvedValue(policy(1));
 		mocks.fetchProjectTypeUsage.mockResolvedValue({
 			[SLACK]: { uses: 3, workflows: 2, activeWorkflows: 1, projects: 1 },
+		});
+		// The instance counts differ, so a review that showed them would fail the project tests.
+		mocks.fetchNodeTypeUsage.mockResolvedValue({
+			[SLACK]: { uses: 40, workflows: 30, activeWorkflows: 20, projects: 9 },
 		});
 		mocks.fetchProjectPolicyByKind.mockResolvedValue(POLICIES);
 		mocks.deleteProjectPolicy.mockResolvedValue(undefined);
@@ -586,6 +600,7 @@ describe('ProjectPolicyView', () => {
 			await findByText('Slack');
 
 			await pickAccess(getByTestId, 'Restricted', SLACK);
+			await answerReview('Restrict');
 
 			await waitFor(() =>
 				expect(mocks.setProjectTypeAccess).toHaveBeenCalledWith(
@@ -617,6 +632,7 @@ describe('ProjectPolicyView', () => {
 			await findByText('Slack');
 			// The access read stays at version 1, so the pick waits for the access of version 2.
 			await pickAccess(getByTestId, 'Restricted', SLACK);
+			await answerReview('Restrict');
 			// The save and the read that follows it end before the route changes, so the pick is kept
 			// and not dropped with a save that ends on the next project.
 			await waitFor(() => expect(mocks.setProjectTypeAccess).toHaveBeenCalledTimes(1));
@@ -635,6 +651,89 @@ describe('ProjectPolicyView', () => {
 				expect(mocks.fetchProjectAccess).toHaveBeenCalledWith(expect.anything(), 'node', 'other'),
 			);
 			await waitFor(() => expect(accessCell(getByTestId, SLACK)).toHaveTextContent('Allowed'));
+		});
+
+		it('shows the usage in this project before it restricts a type that the project uses', async () => {
+			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2, [DENY_SLACK]), warnings: [] });
+			const { findByText, getByTestId } = renderPage();
+			await findByText('Slack');
+
+			await pickAccess(getByTestId, 'Restricted', SLACK);
+
+			expect(
+				await screen.findByText(
+					"Users of this project won't be able to add or use this node. In this project it's currently used in:",
+				),
+			).toBeInTheDocument();
+			expect(screen.getByText('3 uses across 2 workflows')).toBeInTheDocument();
+			expect(screen.getByText('1 active workflow')).toBeInTheDocument();
+			expect(mocks.fetchNodeTypeUsage).not.toHaveBeenCalled();
+			expect(mocks.setProjectTypeAccess).not.toHaveBeenCalled();
+
+			await answerReview('Restrict');
+
+			await waitFor(() => expect(mocks.setProjectTypeAccess).toHaveBeenCalledTimes(1));
+		});
+
+		it('keeps the access of the type when the admin cancels the review', async () => {
+			const { findByText, getByTestId } = renderPage();
+			await findByText('Slack');
+
+			await pickAccess(getByTestId, 'Restricted', SLACK);
+			await answerReview('Cancel');
+
+			await waitFor(() =>
+				expect(screen.queryByTestId('restrict-review-dialog')).not.toBeInTheDocument(),
+			);
+			expect(accessCell(getByTestId, SLACK)).toHaveTextContent('Allowed');
+			expect(mocks.setProjectTypeAccess).not.toHaveBeenCalled();
+		});
+
+		it('restricts a type that the project does not use without a review', async () => {
+			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
+			const { findByText, getByTestId } = renderPage();
+			await findByText('Slack Trigger');
+
+			await pickAccess(getByTestId, 'Restricted', SLACK_TRIGGER);
+
+			await waitFor(() => expect(mocks.setProjectTypeAccess).toHaveBeenCalledTimes(1));
+			expect(screen.queryByTestId('restrict-review-dialog')).not.toBeInTheDocument();
+		});
+
+		it('drops an open review when the project changes', async () => {
+			const { findByText, getByTestId } = renderPage();
+			await findByText('Slack');
+			await pickAccess(getByTestId, 'Restricted', SLACK);
+			await screen.findByTestId('restrict-review-dialog');
+
+			route.params.teamProjectId = 'other';
+
+			await waitFor(() =>
+				expect(screen.queryByTestId('restrict-review-dialog')).not.toBeInTheDocument(),
+			);
+			expect(mocks.setProjectTypeAccess).not.toHaveBeenCalled();
+		});
+
+		it('drops a restriction whose counts still load when the project changes', async () => {
+			const counts = createDeferredPromise<Record<string, unknown>>();
+			const { findByText, getByTestId } = renderPage();
+			await findByText('Slack');
+			await waitFor(() => expect(mocks.fetchProjectTypeUsage).toHaveBeenCalled());
+			mocks.fetchProjectTypeUsage.mockReturnValue(counts.promise);
+			await pickAccess(getByTestId, 'Restricted', SLACK);
+
+			route.params.teamProjectId = 'other';
+			await waitFor(() =>
+				expect(mocks.fetchProjectAccess).toHaveBeenCalledWith(expect.anything(), 'node', 'other'),
+			);
+			counts.resolve({ [SLACK]: { uses: 3, workflows: 2, activeWorkflows: 1, projects: 1 } });
+
+			const review = useRestrictReviewStore();
+			await waitFor(() => expect(review.isChecking('node', SLACK)).toBe(false));
+			expect(review.request).toBeNull();
+			expect(screen.queryByTestId('restrict-review-dialog')).not.toBeInTheDocument();
+			await waitFor(() => expect(accessCell(getByTestId, SLACK)).toHaveTextContent('Allowed'));
+			expect(mocks.setProjectTypeAccess).not.toHaveBeenCalled();
 		});
 
 		it('allows a type again by removing the rule of the project', async () => {
@@ -701,6 +800,8 @@ describe('ProjectPolicyView', () => {
 			await userEvent.click(
 				within(getByTestId('selected-items-info')).getByRole('button', { name: 'Restrict' }),
 			);
+			// Only Slack is in use, so the review names it, and it restricts both rows.
+			await answerReview('Restrict 2');
 
 			await waitFor(() =>
 				expect(mocks.setProjectTypeAccess).toHaveBeenCalledWith(
@@ -758,6 +859,7 @@ describe('ProjectPolicyView', () => {
 			);
 
 			await pickAccess(getByTestId, 'Restricted', SLACK);
+			await answerReview('Restrict');
 
 			await waitFor(() =>
 				expect(queryByTestId('project-policy-follows-instance')).not.toBeInTheDocument(),
@@ -788,6 +890,7 @@ describe('ProjectPolicyView', () => {
 			await findByText('Slack');
 
 			await pickAccess(getByTestId, 'Restricted', SLACK);
+			await answerReview('Restrict');
 
 			await waitFor(() =>
 				expect(mocks.showMessage).toHaveBeenCalledWith(

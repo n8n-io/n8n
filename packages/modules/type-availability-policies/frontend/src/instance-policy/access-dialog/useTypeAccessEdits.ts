@@ -4,7 +4,7 @@ import { shallowReactive } from 'vue';
 import { usePolicyAdminAccess } from '../../composables/usePolicyAdminAccess';
 import type { RestrictedTypeKind } from '../../type-availability-policies.constants';
 import { isTypeAccessEditable } from '../typeAccessRule';
-import { useRestrictReviewStore } from '../restrict-review/restrict-review.store';
+import { useRestrictReviewStore } from '../../policy-access/restrict-review/restrict-review.store';
 import { useInstancePolicy } from '../useInstancePolicy';
 
 // Shows the chosen access while its save runs. The store holds the access that the server read.
@@ -48,7 +48,7 @@ export function useTypeAccessEdits() {
 		action: PolicyAction,
 		label: string,
 	) {
-		const approved = restrictReview.reviewChange(kind, name, action, label);
+		const approved = restrictReview.reviewChange(instancePolicy, kind, name, action, label);
 		if (approved !== true && !(await approved)) return;
 
 		const key = keyOf(kind, name);

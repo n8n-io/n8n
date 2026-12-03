@@ -1,8 +1,8 @@
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useRestrictReviewStore } from './restrict-review.store';
-import { useInstancePolicyStore } from '../instance-policy.store';
+import { useRestrictReviewStore, type ReviewUsageSource } from './restrict-review.store';
+import { useInstancePolicyStore } from '../../instance-policy/instance-policy.store';
 
 const mocks = vi.hoisted(() => ({
 	fetchNodeTypeUsage: vi.fn(),
@@ -22,12 +22,18 @@ const NOTION = 'n8n-nodes-base.notion';
 const SLACK = 'n8n-nodes-base.slack';
 const IN_USE = { uses: 3, workflows: 2, activeWorkflows: 0, projects: 1 };
 
+/** The instance counts, as the instance page gives them to a review. */
+function instanceUsage(): ReviewUsageSource {
+	const instancePolicy = useInstancePolicyStore();
+	return { loadUsage: instancePolicy.loadUsage, usageOf: instancePolicy.usageOf };
+}
+
 /** Restricts two types in use, so that the Slack review waits for the Notion one. */
 function restrictNotionThenSlack() {
 	mocks.fetchNodeTypeUsage.mockResolvedValue({ [NOTION]: IN_USE, [SLACK]: IN_USE });
 	const review = useRestrictReviewStore();
-	const notion = review.reviewChange('node', NOTION, 'deny', 'Notion');
-	const slack = review.reviewChange('node', SLACK, 'deny', 'Slack');
+	const notion = review.reviewChange(instanceUsage(), 'node', NOTION, 'deny', 'Notion');
+	const slack = review.reviewChange(instanceUsage(), 'node', SLACK, 'deny', 'Slack');
 	return { review, notion, slack };
 }
 
@@ -43,7 +49,7 @@ describe('useRestrictReviewStore', () => {
 		const review = useRestrictReviewStore();
 
 		await expect(
-			review.reviewChange('credential', 'notionApi', 'deny', 'Notion API'),
+			review.reviewChange(instanceUsage(), 'credential', 'notionApi', 'deny', 'Notion API'),
 		).resolves.toBe(true);
 		expect(review.request).toBeNull();
 	});
@@ -53,7 +59,7 @@ describe('useRestrictReviewStore', () => {
 		await useInstancePolicyStore().loadUsage('node');
 		const review = useRestrictReviewStore();
 
-		const confirmed = review.reviewChange('node', NOTION, 'deny', 'Notion');
+		const confirmed = review.reviewChange(instanceUsage(), 'node', NOTION, 'deny', 'Notion');
 		await vi.waitFor(() => expect(review.request?.usage).toEqual(IN_USE));
 		expect(mocks.fetchNodeTypeUsage).toHaveBeenCalledTimes(2);
 
@@ -65,15 +71,15 @@ describe('useRestrictReviewStore', () => {
 		await useInstancePolicyStore().loadUsage('node');
 		const review = useRestrictReviewStore();
 
-		expect(review.reviewChange('node', NOTION, 'allow', 'Notion')).toBe(true);
-		expect(review.reviewChange('node', NOTION, 'delegate', 'Notion')).toBe(true);
+		expect(review.reviewChange(instanceUsage(), 'node', NOTION, 'allow', 'Notion')).toBe(true);
+		expect(review.reviewChange(instanceUsage(), 'node', NOTION, 'delegate', 'Notion')).toBe(true);
 		expect(review.request).toBeNull();
 	});
 
 	it('loads the counts, then opens a review with the usage of a type in use', async () => {
 		const review = useRestrictReviewStore();
 
-		const confirmed = review.reviewChange('node', NOTION, 'deny', 'Notion');
+		const confirmed = review.reviewChange(instanceUsage(), 'node', NOTION, 'deny', 'Notion');
 		await vi.waitFor(() =>
 			expect(review.request).toEqual({
 				kind: 'node',
@@ -89,11 +95,30 @@ describe('useRestrictReviewStore', () => {
 		expect(review.request).toBeNull();
 	});
 
+	it('reads the counts of the given source, such as one project', async () => {
+		const projectCounts = { uses: 1, workflows: 1, activeWorkflows: 1, projects: 1 };
+		const project: ReviewUsageSource = {
+			loadUsage: vi.fn(async () => {}),
+			usageOf: (_kind, name) => (name === NOTION ? projectCounts : null),
+		};
+		const review = useRestrictReviewStore();
+
+		const confirmed = review.reviewChange(project, 'node', NOTION, 'deny', 'Notion');
+		await vi.waitFor(() => expect(review.request?.usage).toEqual(projectCounts));
+		expect(project.loadUsage).toHaveBeenCalledWith('node');
+		expect(mocks.fetchNodeTypeUsage).not.toHaveBeenCalled();
+
+		review.resolve(false);
+		await expect(confirmed).resolves.toBe(false);
+	});
+
 	it('applies with no review when the counts show no usage', async () => {
 		mocks.fetchNodeTypeUsage.mockResolvedValue({});
 		const review = useRestrictReviewStore();
 
-		await expect(review.reviewChange('node', NOTION, 'deny', 'Notion')).resolves.toBe(true);
+		await expect(
+			review.reviewChange(instanceUsage(), 'node', NOTION, 'deny', 'Notion'),
+		).resolves.toBe(true);
 		expect(review.request).toBeNull();
 	});
 
@@ -101,7 +126,7 @@ describe('useRestrictReviewStore', () => {
 		mocks.fetchNodeTypeUsage.mockRejectedValue(new Error('boom'));
 		const review = useRestrictReviewStore();
 
-		const confirmed = review.reviewChange('node', NOTION, 'deny', 'Notion');
+		const confirmed = review.reviewChange(instanceUsage(), 'node', NOTION, 'deny', 'Notion');
 		await vi.waitFor(() => expect(review.request?.usage).toBeNull());
 
 		review.resolve(false);
@@ -113,8 +138,8 @@ describe('useRestrictReviewStore', () => {
 		mocks.fetchNodeTypeUsage.mockReturnValue(counts.promise);
 		const review = useRestrictReviewStore();
 
-		const restrict = review.reviewChange('node', NOTION, 'deny', 'Notion');
-		expect(review.reviewChange('node', NOTION, 'allow', 'Notion')).toBe(true);
+		const restrict = review.reviewChange(instanceUsage(), 'node', NOTION, 'deny', 'Notion');
+		expect(review.reviewChange(instanceUsage(), 'node', NOTION, 'allow', 'Notion')).toBe(true);
 		counts.resolve({ [NOTION]: IN_USE });
 
 		await expect(restrict).resolves.toBe(false);
@@ -142,7 +167,7 @@ describe('useRestrictReviewStore', () => {
 	it('drops a review that waits for its turn when a later change of its type starts', async () => {
 		const { review, notion, slack } = restrictNotionThenSlack();
 		await vi.waitFor(() => expect(review.request?.label).toBe('Notion'));
-		expect(review.reviewChange('node', SLACK, 'allow', 'Slack')).toBe(true);
+		expect(review.reviewChange(instanceUsage(), 'node', SLACK, 'allow', 'Slack')).toBe(true);
 
 		review.resolve(true);
 		await expect(notion).resolves.toBe(true);
@@ -166,7 +191,7 @@ describe('useRestrictReviewStore', () => {
 		mocks.fetchNodeTypeUsage.mockReturnValue(counts.promise);
 		const review = useRestrictReviewStore();
 
-		const confirmed = review.reviewChange('node', NOTION, 'deny', 'Notion');
+		const confirmed = review.reviewChange(instanceUsage(), 'node', NOTION, 'deny', 'Notion');
 		review.cancelAll();
 		counts.resolve({ [NOTION]: IN_USE });
 
@@ -178,7 +203,7 @@ describe('useRestrictReviewStore', () => {
 		await useInstancePolicyStore().loadUsage('node');
 		const review = useRestrictReviewStore();
 
-		const confirmed = review.reviewChange('node', NOTION, 'deny', 'Notion');
+		const confirmed = review.reviewChange(instanceUsage(), 'node', NOTION, 'deny', 'Notion');
 		await vi.waitFor(() => expect(review.request).not.toBeNull());
 		review.cancelAll();
 
@@ -202,7 +227,7 @@ describe('useRestrictReviewStore', () => {
 			});
 			const review = useRestrictReviewStore();
 
-			await expect(review.reviewBulkRestrict('node', types)).resolves.toBe(true);
+			await expect(review.reviewBulkRestrict(instanceUsage(), 'node', types)).resolves.toBe(true);
 			expect(review.bulkRequest).toBeNull();
 		});
 
@@ -213,7 +238,7 @@ describe('useRestrictReviewStore', () => {
 			});
 			const review = useRestrictReviewStore();
 
-			const confirmed = review.reviewBulkRestrict('node', types);
+			const confirmed = review.reviewBulkRestrict(instanceUsage(), 'node', types);
 			await vi.waitFor(() =>
 				expect(review.bulkRequest).toEqual({
 					kind: 'node',
@@ -232,7 +257,7 @@ describe('useRestrictReviewStore', () => {
 			mocks.fetchNodeTypeUsage.mockRejectedValue(new Error('offline'));
 			const review = useRestrictReviewStore();
 
-			const confirmed = review.reviewBulkRestrict('node', types);
+			const confirmed = review.reviewBulkRestrict(instanceUsage(), 'node', types);
 			await vi.waitFor(() =>
 				expect(review.bulkRequest?.items).toEqual(types.map((type) => ({ ...type, usage: null }))),
 			);
@@ -246,7 +271,7 @@ describe('useRestrictReviewStore', () => {
 			mocks.fetchNodeTypeUsage.mockReturnValue(counts.promise);
 			const review = useRestrictReviewStore();
 
-			const confirmed = review.reviewBulkRestrict('node', types);
+			const confirmed = review.reviewBulkRestrict(instanceUsage(), 'node', types);
 			expect(types.every(({ name }) => review.isChecking('node', name))).toBe(true);
 
 			counts.resolve({});
@@ -259,8 +284,8 @@ describe('useRestrictReviewStore', () => {
 			mocks.fetchNodeTypeUsage.mockReturnValue(counts.promise);
 			const review = useRestrictReviewStore();
 
-			const confirmed = review.reviewBulkRestrict('node', types);
-			void review.reviewChange('node', SLACK, 'allow', 'Slack');
+			const confirmed = review.reviewBulkRestrict(instanceUsage(), 'node', types);
+			void review.reviewChange(instanceUsage(), 'node', SLACK, 'allow', 'Slack');
 			counts.resolve({ [NOTION]: IN_USE });
 
 			await expect(confirmed).resolves.toBe(false);
@@ -270,7 +295,7 @@ describe('useRestrictReviewStore', () => {
 		it('cancels the open bulk review when all reviews are cancelled', async () => {
 			const review = useRestrictReviewStore();
 
-			const confirmed = review.reviewBulkRestrict('node', types);
+			const confirmed = review.reviewBulkRestrict(instanceUsage(), 'node', types);
 			await vi.waitFor(() => expect(review.bulkRequest).not.toBeNull());
 			review.cancelAll();
 
