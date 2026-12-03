@@ -1,4 +1,4 @@
-import type { TypeUsage } from '@n8n/api-types';
+import type { PolicyAction, TypeUsage } from '@n8n/api-types';
 import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { runSerially } from '@n8n/utils/run-serially';
 import { defineStore } from 'pinia';
@@ -16,8 +16,12 @@ export type ReviewUsageSource = {
 	usageOf: (kind: RestrictedTypeKind, typeName: string) => TypeUsage | null;
 };
 
+/** The access that takes a type away from workflows: Restricted, or Projects decide. */
+export type ReviewedAccess = Extract<PolicyAction, 'deny' | 'delegate'>;
+
 export type RestrictReviewRequest = {
 	kind: RestrictedTypeKind;
+	access: ReviewedAccess;
 	name: string;
 	label: string;
 	usage: TypeUsage | null;
@@ -26,6 +30,7 @@ export type RestrictReviewRequest = {
 /** One review for a bulk restriction. `items` are the selected types that workflows may use. */
 export type BulkRestrictReviewRequest = {
 	kind: RestrictedTypeKind;
+	access: ReviewedAccess;
 	items: Array<{ name: string; label: string; usage: TypeUsage | null }>;
 	/** How many types the admin restricts, with the unused ones. */
 	total: number;
@@ -70,28 +75,32 @@ export const useRestrictReviewStore = defineStore(RESTRICT_REVIEW_STORE_ID, () =
 	async function reviewChange(
 		source: ReviewUsageSource,
 		kind: RestrictedTypeKind,
+		access: ReviewedAccess,
 		name: string,
 		label: string,
 	): Promise<boolean> {
 		const id = startChange(kind, name, true);
 		return await confirmRestrict(source, kind, [{ name, label, id }], ([type]) => {
-			request.value = { kind, ...type };
+			request.value = { kind, access, ...type };
 		});
 	}
 
 	/**
 	 * Asks once before the admin restricts several types, with the same rules as `reviewChange`. The
-	 * review lists only the types that workflows may use. A later change of one of the types makes
-	 * it resolve `false`.
+	 * review lists only the types that workflows may use. `total` counts every type that the save
+	 * changes, which can include types that need no review. A later change of one of the types
+	 * makes it resolve `false`.
 	 */
 	async function reviewBulkRestrict(
 		source: ReviewUsageSource,
 		kind: RestrictedTypeKind,
+		access: ReviewedAccess,
 		types: readonly SelectedType[],
+		total = types.length,
 	): Promise<boolean> {
 		const changes = types.map((type) => ({ ...type, id: startChange(kind, type.name, true) }));
 		return await confirmRestrict(source, kind, changes, (items) => {
-			bulkRequest.value = { kind, items, total: types.length };
+			bulkRequest.value = { kind, access, items, total };
 		});
 	}
 

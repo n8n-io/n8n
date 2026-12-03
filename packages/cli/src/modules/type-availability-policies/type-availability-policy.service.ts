@@ -1252,6 +1252,7 @@ export class TypeAvailabilityPolicyService {
 			kind,
 			typeNames.filter((name) => listed.has(name)),
 		)(instance, project);
+		const readInstanceAccess = this.instanceAccessReader(kind);
 
 		return {
 			instanceVersion: instance.version,
@@ -1262,6 +1263,7 @@ export class TypeAvailabilityPolicyService {
 				scope,
 				matchedRuleId,
 				optInAvailable,
+				instanceAccess: readInstanceAccess(instance, name).access,
 			})),
 		};
 	}

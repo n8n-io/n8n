@@ -112,6 +112,7 @@ const activeTab = ref(ACTIONS_TAB);
 							:groups="actionGroups"
 							:node-name="nodeName"
 							:access="scope.accessOf('node', nodeType)"
+							:options="scope.optionsOf('node', nodeType)"
 							:notice="actionsNotice"
 							data-test-id="node-type-access-actions"
 						/>

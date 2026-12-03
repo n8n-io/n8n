@@ -25,8 +25,8 @@ describe('projectPolicySummary', () => {
 		[[1, 0], [1, 0], 'Restricts 1 node and 1 credential'],
 		[[3, 0], [0, 0], 'Restricts 3 nodes'],
 		[[0, 0], [2, 0], 'Restricts 2 credentials'],
-		[[0, 2], [0, 1], 'Opted in to 2 nodes and 1 credential'],
-		[[5, 0], [0, 1], 'Restricts 5 nodes · Opted in to 1 credential'],
+		[[0, 2], [0, 1], 'Allows 2 nodes and 1 credential'],
+		[[5, 0], [0, 1], 'Restricts 5 nodes · Allows 1 credential'],
 		[[0, 0], [0, 0], 'Follows the instance policy, no rules of its own yet'],
 	] as const)('node %j and credential %j read "%s"', (node, credential, expected) => {
 		expect(projectPolicySummary(project([...node], [...credential]))).toBe(expected);

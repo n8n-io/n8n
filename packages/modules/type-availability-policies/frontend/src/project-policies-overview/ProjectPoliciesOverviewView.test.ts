@@ -839,7 +839,7 @@ describe('ProjectPoliciesOverviewView', () => {
 			expect(typeAccessCell(view.container, 'Global instance policy')).toHaveTextContent('Allowed');
 		});
 
-		it('shows a delegated type as open to project opt-in on the instance row', async () => {
+		it('shows a delegated type as Projects decide on the instance row', async () => {
 			api.fetchTypeProjectAccess.mockResolvedValue(
 				projectAccess('delegate', () => ({ access: 'deny', source: 'instance' })),
 			);
@@ -855,7 +855,7 @@ describe('ProjectPoliciesOverviewView', () => {
 			);
 			await waitFor(() =>
 				expect(typeAccessCell(view.container, 'Global instance policy').textContent?.trim()).toBe(
-					'Open to project opt-in',
+					'Projects decide',
 				),
 			);
 			expect(typeAccessCell(view.container, 'Finance Automation')).toHaveTextContent(

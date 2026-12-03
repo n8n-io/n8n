@@ -21,7 +21,7 @@ function typeList(
 
 export function projectPolicySummary(project: ProjectPolicySummary): string {
 	const restricted = typeList(project, 'restricted');
-	const optedIn = typeList(project, 'optedIn');
+	const allowed = typeList(project, 'optedIn');
 	const parts: string[] = [];
 	if (restricted) {
 		parts.push(
@@ -30,10 +30,10 @@ export function projectPolicySummary(project: ProjectPolicySummary): string {
 			}),
 		);
 	}
-	if (optedIn) {
+	if (allowed) {
 		parts.push(
-			i18n.baseText('typeAvailabilityPolicies.landing.projects.summary.optedIn', {
-				interpolate: { types: optedIn },
+			i18n.baseText('typeAvailabilityPolicies.landing.projects.summary.allows', {
+				interpolate: { types: allowed },
 			}),
 		);
 	}

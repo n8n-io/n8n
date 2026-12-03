@@ -1,5 +1,6 @@
 import type { PolicyAction } from '@n8n/api-types';
 
+import { PROJECT_ACCESS_OPTIONS } from './accessOptions';
 import type { TypeAccessScope } from './typeAccessScope';
 import type { TypeAccessRow } from './typeAccessTable.types';
 import { usePolicyAdminAccess } from '../composables/usePolicyAdminAccess';
@@ -39,6 +40,8 @@ export function useTypeAccessScope(
 				? rowOf(kind, name)?.access
 				: undefined,
 		isLocked: (kind, name) => state.isCurrent(kind) && rowOf(kind, name)?.editable === false,
+		// A type with no row yet shows only the access that every scope has.
+		optionsOf: (kind, name) => rowOf(kind, name)?.options ?? PROJECT_ACCESS_OPTIONS,
 		isChecking: (kind, name) => rowOf(kind, name)?.checking ?? false,
 		canManage: (kind) => manageableKinds.value.includes(kind),
 		setAccess: async (kind, name, action, label) =>

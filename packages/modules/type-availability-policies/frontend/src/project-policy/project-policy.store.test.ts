@@ -42,6 +42,7 @@ const slack = (
 	scope,
 	matchedRuleId: null,
 	optInAvailable: false,
+	instanceAccess: access === 'deny' && scope === 'instance' ? 'deny' : 'allow',
 });
 
 const accessResponse = (

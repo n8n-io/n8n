@@ -2647,6 +2647,7 @@ describe('TypeAvailabilityPolicyService', () => {
 					scope: 'project',
 					matchedRuleId: 'allow-notion',
 					optInAvailable: false,
+					instanceAccess: 'delegate',
 				},
 			]);
 		});
@@ -2668,6 +2669,7 @@ describe('TypeAvailabilityPolicyService', () => {
 					scope: 'instance',
 					matchedRuleId: 'deny-slack',
 					optInAvailable: false,
+					instanceAccess: 'deny',
 				},
 			]);
 		});
@@ -2684,6 +2686,7 @@ describe('TypeAvailabilityPolicyService', () => {
 					scope: 'instance',
 					matchedRuleId: 'delegate-notion',
 					optInAvailable: true,
+					instanceAccess: 'delegate',
 				},
 			]);
 		});
@@ -2700,6 +2703,7 @@ describe('TypeAvailabilityPolicyService', () => {
 					scope: 'project',
 					matchedRuleId: null,
 					optInAvailable: true,
+					instanceAccess: 'delegate',
 				},
 			]);
 		});
@@ -2719,6 +2723,7 @@ describe('TypeAvailabilityPolicyService', () => {
 					scope: 'project',
 					matchedRuleId: 'deny-gmail',
 					optInAvailable: false,
+					instanceAccess: 'allow',
 				},
 				{
 					name: SLACK,
@@ -2726,6 +2731,7 @@ describe('TypeAvailabilityPolicyService', () => {
 					scope: 'instance',
 					matchedRuleId: null,
 					optInAvailable: false,
+					instanceAccess: 'allow',
 				},
 			]);
 		});
@@ -2835,6 +2841,7 @@ describe('TypeAvailabilityPolicyService', () => {
 					scope: 'project',
 					matchedRuleId: 'deny-gmail-tool',
 					optInAvailable: false,
+					instanceAccess: 'allow',
 				},
 			]);
 		});

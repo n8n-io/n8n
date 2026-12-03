@@ -1,5 +1,6 @@
 import type { CommunityCatalogNode, PolicyAction, TypeUsage } from '@n8n/api-types';
 
+import type { AccessOption } from './accessOptions';
 import type { RestrictedTypeKind } from '../type-availability-policies.constants';
 
 /**
@@ -10,6 +11,8 @@ export type TypeAccessScope = {
 	/** `undefined` while the access is not loaded. Shows a change that is still saving. */
 	accessOf: (kind: RestrictedTypeKind, name: string) => PolicyAction | undefined;
 	isLocked: (kind: RestrictedTypeKind, name: string) => boolean;
+	/** The access that the admin can pick for the type in this scope. */
+	optionsOf: (kind: RestrictedTypeKind, name: string) => readonly AccessOption[];
 	isChecking: (kind: RestrictedTypeKind, name: string) => boolean;
 	canManage: (kind: RestrictedTypeKind) => boolean;
 	/** `null` while the counts are not loaded, or when they do not load. */

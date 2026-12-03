@@ -1,3 +1,4 @@
+import type { PolicyAction } from './dto/type-availability-policies/policy-rule.types';
 import type { NodeTypeAvailabilityScope } from './node-type-availability';
 
 /** One type's access in a project, after the instance and project policies compose. */
@@ -10,6 +11,11 @@ export type ProjectTypeAccess = {
 	matchedRuleId: string | null;
 	/** The instance delegates this type and the project does not allow it, so the project can opt in. */
 	optInAvailable: boolean;
+	/**
+	 * The access of the instance policy alone. `delegate` stays visible after the project allows
+	 * the type, when `optInAvailable` is `false`.
+	 */
+	instanceAccess: PolicyAction;
 };
 
 /**

@@ -340,9 +340,11 @@ leaves out two kinds of type:
 
 `GET /projects/:projectId/node-type-policies/project/access` and
 `GET /projects/:projectId/credential-type-policies/project/access` return, for every listed type,
-the composed verdict (`allow` or `deny`), the scope that decides it, the matched rule and
-`optInAvailable`. They also return `instanceVersion` and `projectVersion`. The project policy page
-uses them for its "Set by" column, and sends `projectVersion` back with a write.
+the composed verdict (`allow` or `deny`), the scope that decides it, the matched rule,
+`optInAvailable` and `instanceAccess`. They also return `instanceVersion` and `projectVersion`. The
+project policy page uses them for its "Set by" column, and sends `projectVersion` back with a write.
+`instanceAccess` is the verdict of the instance policy alone. It shows that a type is delegated
+after the project allows it, when `optInAvailable` is already `false`.
 
 - The routes read both scopes through `getEffectivePolicy`, not the snapshot, for the reason given
   for the instance access route.

@@ -32,7 +32,7 @@ const SECTION_LIMIT = 6;
 const i18n = useI18n();
 const NodeTypeIcon = computed(() => componentRegistry.get('node-type-icon'));
 const CredentialTypeIcon = computed(() => componentRegistry.get('credential-type-icon'));
-const { accessOf, isLocked, isChecking, canManage, usageOf, setAccess } = scope;
+const { accessOf, isLocked, optionsOf, isChecking, canManage, usageOf, setAccess } = scope;
 
 const expanded = ref(false);
 
@@ -100,6 +100,7 @@ const visibleItems = computed(() =>
 				<TypeAccessSelect
 					v-if="canManage(kind)"
 					:model-value="accessOf(kind, item.name)"
+					:options="optionsOf(kind, item.name)"
 					:label="item.label"
 					:disabled="isLocked(kind, item.name)"
 					:loading="isChecking(kind, item.name)"
