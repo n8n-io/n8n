@@ -426,11 +426,14 @@ export abstract class NodeExecutionContext implements Omit<FunctionsBase, 'getCr
 		// fullAccess bypass that HTTP Request and its tool variants enjoy.
 		this.assertCredentialUsableByNode(type, node.type);
 
-		// The node's description lists its own credential types, not the managed one.
+		// The node's description lists its own credential types, not the managed one, so
+		// check the type the node asked for.
 		const isManaged = type === getManagedCredentialType();
 
 		const nodeCredentialDescription =
-			fullAccess || isManaged ? undefined : this.getShownCredentialDescription(nodeType, type);
+			fullAccess || (isManaged && requestedType === type)
+				? undefined
+				: this.getShownCredentialDescription(nodeType, requestedType);
 
 		// Check if node has any credentials defined
 		if (!fullAccess && !node.credentials?.[type]) {
