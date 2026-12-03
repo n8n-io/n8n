@@ -112,7 +112,10 @@ change. Every build and every scenario run uses its own tenant.
 3. **Seed and credentials.** The run gets one fresh tenant. Each service is
    seeded from its own world, and the AI Gym issues the credentials. A field
    that the build left for the user to fill (an empty resource locator, a
-   placeholder) stays as built and is flagged `SETUP FIELD LEFT EMPTY`.
+   placeholder) gets the only option of the user's account, when the node's
+   own lookup returns exactly one: the user would pick it at setup. It is
+   flagged `SETUP FIELD PICKED`. With no option or with more than one, the
+   field stays as built and is flagged `SETUP FIELD LEFT EMPTY`.
 4. **Ids.** An id that the build looked up in its own tenant is replaced by
    the id of the same record in this tenant. An id that the case names and
    its service does not keep is replaced the same way.

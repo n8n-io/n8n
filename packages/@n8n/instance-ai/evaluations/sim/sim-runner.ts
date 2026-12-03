@@ -142,6 +142,8 @@ const HINTS_LIMIT = 2000;
 
 /** Prefix of the eval instance's warnings about what the run could not simulate. */
 const SIM_NOT_COVERED = 'SIM NOT COVERED:';
+/** The eval instance filled a setup field with the only option of the user's account. */
+const SETUP_FIELD_PICKED = 'SETUP FIELD PICKED:';
 /** A polling trigger that found no record: the run stopped at the trigger, as an empty poll does in production. */
 export const TRIGGER_FOUND_NOTHING = 'TRIGGER FOUND NOTHING:';
 
@@ -439,6 +441,13 @@ export async function runScenarioInSim(input: {
 				},
 			},
 		);
+		// The run filled these fields itself: the user's account has one option for each.
+		const pickedFields = new Set(
+			result.hints.warnings
+				.filter((w) => w.startsWith(SETUP_FIELD_PICKED))
+				.map((w) => w.slice(SETUP_FIELD_PICKED.length).split(' = ')[0].trim()),
+		);
+		const leftEmpty = emptyFields.filter((field) => !pickedFields.has(field));
 		const notCovered = result.hints.warnings
 			.filter((w) => w.startsWith(SIM_NOT_COVERED))
 			.map((w) => w.slice(SIM_NOT_COVERED.length).trim());
@@ -481,7 +490,7 @@ export async function runScenarioInSim(input: {
 						...emptyTrigger,
 						...flags.gaps.map((g) => `SIMULATION GAP: ${g}`),
 						...(emptySlugs.length > 0 ? [`EMPTY ACCOUNT: ${emptyAccountNote(emptySlugs)}`] : []),
-						...emptyFields.map(
+						...leftEmpty.map(
 							(f) => `SETUP FIELD LEFT EMPTY: ${f} (the build left it for the user to fill)`,
 						),
 					],

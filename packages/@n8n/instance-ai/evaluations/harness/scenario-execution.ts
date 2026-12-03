@@ -301,7 +301,7 @@ async function retryAfterTransientAbort(
 
 /** The warnings a sim run labels itself. */
 const SIM_WARNING =
-	/^(SIMULATION GAP|SETUP FIELD LEFT EMPTY|TRIGGER FOUND NOTHING|SIM NOT COVERED):/;
+	/^(SIMULATION GAP|SETUP FIELD LEFT EMPTY|SETUP FIELD PICKED|EMPTY ACCOUNT|TRIGGER FOUND NOTHING|SIM NOT COVERED):/;
 
 async function runScenario(
 	client: N8nClient,
