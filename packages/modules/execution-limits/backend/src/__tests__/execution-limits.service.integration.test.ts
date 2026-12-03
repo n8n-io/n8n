@@ -595,7 +595,7 @@ describe('ExecutionLimitsService', () => {
 
 				expect(await policyRows()).toEqual([]);
 				expect(await repository().findProjectPolicies({})).toEqual([]);
-				expect(await repository().findScopePolicyId('newProjects', {})).toBeNull();
+				expect(await scopePolicyIds('newProjects')).toEqual([]);
 				expect(service.getApplicableLimits(project.id)?.projectMaxExecutions).toBeNull();
 			});
 
