@@ -19,6 +19,7 @@ import type { McpServer } from '../database/entities/mcp-server.entity';
 import { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
 import { AgentToolPort, type AgentToolRefusal } from '../ports/agent-tool.port';
+import { NodeToolPort, type NodeToolRefusal } from '../ports/node-tool.port';
 import { OAuthClientNamePort } from '../ports/oauth-client-name.port';
 import {
 	WorkflowToolPort,
@@ -32,6 +33,7 @@ import {
 	missingRequiredInputs,
 	readInputSettings,
 } from '../utils/mcp-server-tool-data';
+import { readNodeTool } from '../utils/mcp-server-node-tool';
 import { inputNamesOf } from '../utils/mcp-server-tool-draft';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
 import { McpServerRunCap } from './mcp-server-run-cap.service';
@@ -102,6 +104,15 @@ const AGENT_FAILURE_MESSAGE =
 const AGENT_NEW_SESSION_NOTE =
 	'The sessionId you sent was not found, so this call started a new conversation. To continue this conversation, send the sessionId from this result.';
 const AGENT_MISSING_MESSAGE = 'Send a "message" with the text for the agent.';
+
+const NODE_REFUSAL_MESSAGES: Record<NodeToolRefusal, string> = {
+	node_unavailable:
+		'The node of this tool cannot run as a tool. Ask a builder of the server to fix it.',
+	credential_unavailable:
+		'The credential of this tool is not available. Ask a builder of the server to fix it.',
+};
+
+const NODE_RUNNING_MESSAGE = 'The node is still running. Its result is not available to this call.';
 
 const RUN_STATUS_MESSAGES = {
 	running: 'The workflow is still running. Its result is not available to this call.',
@@ -178,6 +189,7 @@ export class McpServerRuntimeService {
 		private readonly runCap: McpServerRunCap,
 		private readonly events: EventService,
 		private readonly agents: AgentToolPort,
+		private readonly nodes: NodeToolPort,
 		private readonly logger: Logger,
 	) {}
 
@@ -263,6 +275,12 @@ export class McpServerRuntimeService {
 					: toToolInputSchema(ANY_INPUT);
 			case 'agent':
 				return AGENT_INPUT;
+			case 'node': {
+				const node = readNodeTool(tool.toolData);
+				return toToolInputSchema(
+					node ? await this.nodes.inputSchema(server.projectId, node) : ANY_INPUT,
+				);
+			}
 			default:
 				return toToolInputSchema(ANY_INPUT);
 		}
@@ -326,6 +344,7 @@ export class McpServerRuntimeService {
 		input: unknown,
 		caller: McpServerCaller,
 	): Promise<CallOutcome | { invalidInput: string }> {
+		if (tool.kind === 'node') return await this.runNodeTool(server, tool, input);
 		if (!tool.targetId) {
 			return {
 				status: 'error',
@@ -343,6 +362,61 @@ export class McpServerRuntimeService {
 					status: 'error',
 					result: errorResult(REFUSAL_MESSAGES.not_found),
 					errorMessage: REFUSAL_MESSAGES.not_found,
+				};
+		}
+	}
+
+	private async runNodeTool(
+		server: McpServer,
+		tool: McpServerTool,
+		input: unknown,
+	): Promise<CallOutcome | { invalidInput: string }> {
+		const node = readNodeTool(tool.toolData);
+		if (!node) {
+			return {
+				status: 'error',
+				result: errorResult(NODE_REFUSAL_MESSAGES.node_unavailable),
+				errorMessage: NODE_REFUSAL_MESSAGES.node_unavailable,
+			};
+		}
+		const run = await this.inRunSlot(
+			server.id,
+			async () =>
+				await this.nodes.run(server.projectId, node, isRecord(input) ? input : {}, {
+					waitMs: RUN_WAIT_MS,
+				}),
+		);
+		if (!run) {
+			return {
+				status: 'error',
+				result: errorResult(SERVER_BUSY_MESSAGE),
+				errorMessage: SERVER_BUSY_MESSAGE,
+			};
+		}
+
+		switch (run.status) {
+			case 'refused': {
+				const message = NODE_REFUSAL_MESSAGES[run.reason];
+				return { status: 'error', result: errorResult(message), errorMessage: message };
+			}
+			case 'invalid_input':
+				return { invalidInput: run.message };
+			case 'success':
+				return {
+					status: 'success',
+					result: { content: [{ type: 'text', text: JSON.stringify(run.output) }] },
+				};
+			case 'error':
+				return {
+					status: 'error',
+					result: errorResult(run.message),
+					errorMessage: run.message,
+				};
+			case 'running':
+				return {
+					status: 'error',
+					result: errorResult(NODE_RUNNING_MESSAGE),
+					errorMessage: NODE_RUNNING_MESSAGE,
 				};
 		}
 	}

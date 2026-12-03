@@ -78,6 +78,7 @@ This package exposes three entrypoints in `package.json`:
 | `McpServerAdapters`                          | Resolver token that cli sets before loading `./module`              | `packages/cli` (`modules/modules.manifest.ts`)                          |
 | `WorkflowToolPort` and workflow tool types   | Port for listing, checking, describing, and running workflow tools  | `packages/cli` (`WorkflowToolAdapter`, runtime integration tests)       |
 | `AgentToolPort` and agent tool types         | Port for listing, describing, and running published agents as tools | `packages/cli` (`AgentToolAdapter`, runtime integration tests)          |
+| `NodeToolPort` and node tool types           | Port for checking, describing, and running one node as a tool       | `packages/cli` (`NodeToolAdapter`)                                      |
 | `TextDraftPort`, `TextDraftResult`           | Port for generating tool name and description drafts via Assistant  | `packages/cli` (`TextDraftAdapter`)                                     |
 | `OAuthClientNamePort`                        | Port for reading registered OAuth client names                      | `packages/cli` (`OAuthClientNameAdapter`, runtime integration tests)    |
 | `RefreshTokenPort`                           | Port for revoking OAuth refresh tokens on block, restore, or delete | `packages/cli` (`RefreshTokenAdapter`, connections integration tests)   |
@@ -118,8 +119,8 @@ flowchart LR
 
 Ownership across the boundary:
 
-- **This package owns** the five port contracts (`WorkflowToolPort`, `AgentToolPort`, `TextDraftPort`, `OAuthClientNamePort`, `RefreshTokenPort`), `McpServerAdapters`, and all custom MCP server business rules.
-- **`packages/cli/src/modules/mcp-servers/` owns** the five concrete adapters (`WorkflowToolAdapter`, `AgentToolAdapter`, `TextDraftAdapter`, `OAuthClientNameAdapter`, `RefreshTokenAdapter`) that talk to CLI services.
+- **This package owns** the six port contracts (`WorkflowToolPort`, `AgentToolPort`, `NodeToolPort`, `TextDraftPort`, `OAuthClientNamePort`, `RefreshTokenPort`), `McpServerAdapters`, and all custom MCP server business rules.
+- **`packages/cli/src/modules/mcp-servers/` owns** the six concrete adapters (`WorkflowToolAdapter`, `AgentToolAdapter`, `NodeToolAdapter`, `TextDraftAdapter`, `OAuthClientNameAdapter`, `RefreshTokenAdapter`) that talk to CLI services.
 - **`packages/cli/src/modules/modules.manifest.ts` owns** the wiring. It registers a lazy `McpServerAdapters` resolver in `@n8n/di` before importing `@n8n/backend-module-mcp-servers/module`. `McpServersModule.init()` calls `resolve()` once the database is ready and binds each port in `Container`.
 
 Other layers inside this package do not use hexagonal indirection: controllers, services, and

@@ -3,6 +3,7 @@ import {
 	MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH,
 } from '../../../schemas/mcp-server.schema';
 import { AddMcpServerAgentToolDto } from '../add-mcp-server-agent-tool.dto';
+import { AddMcpServerNodeToolDto } from '../add-mcp-server-node-tool.dto';
 import { AddMcpServerToolsDto } from '../add-mcp-server-tools.dto';
 import { BlockMcpServerUserDto } from '../block-mcp-server-user.dto';
 import { CreateMcpServerDto } from '../create-mcp-server.dto';
@@ -320,6 +321,30 @@ describe('MCP server DTOs', () => {
 		expect(
 			DraftMcpServerWorkflowToolDto.safeParse({ workflowId: 'wf-1', field: 'inputDescription' })
 				.success,
+		).toBe(false);
+	});
+
+	it('takes a node with its credentials, also a Gateway credits slot, and nothing else', () => {
+		const node = {
+			name: ' Post to team ',
+			nodeType: 'n8n-nodes-base.slackTool',
+			nodeTypeVersion: 2.3,
+			credentials: {
+				slackApi: { id: 'cred-1', name: 'Slack' },
+				openAiApi: { id: null, name: '', __aiGatewayManaged: true },
+			},
+		};
+		expect(AddMcpServerNodeToolDto.parse({ node })).toEqual({
+			node: { ...node, name: 'Post to team', nodeParameters: {} },
+		});
+		expect(AddMcpServerNodeToolDto.safeParse({ node: { ...node, name: ' ' } }).success).toBe(false);
+		expect(AddMcpServerNodeToolDto.safeParse({ node: { ...node, position: [0, 0] } }).success).toBe(
+			false,
+		);
+		expect(
+			AddMcpServerNodeToolDto.safeParse({
+				node: { ...node, credentials: { slackApi: { id: null, name: 'Slack' } } },
+			}).success,
 		).toBe(false);
 	});
 
