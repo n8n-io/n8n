@@ -63,25 +63,27 @@ async function replaceFailedIndex(queryRunner: QueryRunner, where: string): Prom
 }
 
 /**
- * The step table gets the kinds of step: a graph step, a spawned step and a
- * recorded step. A new table holds the rounds of a step. Every row that exists
- * before the migration is a graph step, so no behaviour changes.
+ * Prepares the schema for nodes that run in rounds, such as the AI Agent.
+ * Until now, each row of the step table was one run of a graph node. An agent
+ * step can run more than once: in each round it can declare actions (for
+ * example, tool calls) for the engine to run, and it continues with their
+ * results in the next round. Its sub-nodes, such as the chat model, run inside
+ * the agent's step, and each of their calls must also be stored.
  *
- * The node and iteration key and the failed-step index apply to graph steps
- * only. Spawned and recorded steps are keyed by their declaring step, round
- * and position. Then no index that leads with `execution_id` covers every row,
- * so a plain index on it keeps the deletes of an execution and the read of its
- * steps fast.
+ * So a step now has a kind:
+ * - `graph`: a run of a graph node, as before.
+ * - `spawned`: an action that a step declared in a round. The engine runs it
+ *   as a step.
+ * - `recorded`: a call of a sub-node inside a step. The engine stores it
+ *   already settled and never runs it.
  *
- * The key of a recorded step also holds `attempt`. A recorded step has the
- * attempt of its declaring step, so when reconciliation retries the declaring
- * step, the sub-node calls of the new attempt get their own rows. The key of a
- * spawned step has no `attempt`. The sweeper raises the attempt of a requeued
- * spawned step, and the key must not change then, or the same action could be
- * inserted again.
+ * A new table, `workflow_step_round`, holds what a step declared in each
+ * round. Every row that exists before the migration is a graph step, and no
+ * code writes the other kinds or the rounds yet, so no behaviour changes.
  *
- * The new columns have no default, or a constant default, so PostgreSQL adds
- * them without a rewrite of the table.
+ * The decisions are in
+ * ADR-20261123-store-rounds-in-their-own-table-and-spawned-steps-with-the-graph-steps
+ * and ADR-20261123-record-sub-node-runs-as-settled-steps.
  */
 export class AddStepKindsAndWorkflowStepRound1796083200000 implements MigrationInterface {
 	async up(queryRunner: QueryRunner): Promise<void> {
@@ -137,6 +139,8 @@ export class AddStepKindsAndWorkflowStepRound1796083200000 implements MigrationI
 			}),
 		);
 
+		// The new columns have no default, or a constant default, so PostgreSQL
+		// adds them without a rewrite of the table.
 		await queryRunner.addColumns(STEPS, [
 			new TableColumn({
 				name: 'kind',
@@ -185,16 +189,25 @@ export class AddStepKindsAndWorkflowStepRound1796083200000 implements MigrationI
 			}),
 		);
 
+		// The node and iteration key and the failed-step index apply to graph steps
+		// only. Spawned and recorded steps are keyed by their declaring step, round
+		// and position.
 		await replaceGraphKeyIndex(queryRunner, IS_GRAPH);
 		await replaceFailedIndex(queryRunner, `status = 'failed' AND ${IS_GRAPH}`);
 
 		await queryRunner.createIndices(STEPS, [
+			// The key of a spawned step has no `attempt`. The sweeper raises the
+			// attempt of a requeued spawned step, and the key must not change then,
+			// or the same action could be inserted again.
 			new TableIndex({
 				name: SPAWNED_KEY_INDEX,
 				columnNames: ['declaring_step_id', 'round', 'position'],
 				isUnique: true,
 				where: "kind = 'spawned'",
 			}),
+			// A recorded step has the attempt of its declaring step, so when
+			// reconciliation retries the declaring step, the sub-node calls of the
+			// new attempt get their own rows.
 			new TableIndex({
 				name: RECORDED_KEY_INDEX,
 				columnNames: ['declaring_step_id', 'attempt', 'round', 'position'],
@@ -207,6 +220,8 @@ export class AddStepKindsAndWorkflowStepRound1796083200000 implements MigrationI
 				columnNames: ['declaring_step_id'],
 				where: 'declaring_step_id IS NOT NULL',
 			}),
+			// No index that leads with `execution_id` covers every row now, so this
+			// one keeps the deletes of an execution and the read of its steps fast.
 			new TableIndex({ name: EXECUTION_ID_INDEX, columnNames: ['execution_id'] }),
 		]);
 		await setAttemptComment(queryRunner, ATTEMPT_COMMENT_AFTER);
