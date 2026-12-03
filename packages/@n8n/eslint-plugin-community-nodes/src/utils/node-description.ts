@@ -1,0 +1,136 @@
+import type { TSESTree } from '@typescript-eslint/typescript-estree';
+import { AST_NODE_TYPES, parse, simpleTraverse } from '@typescript-eslint/typescript-estree';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+
+import { findObjectProperty, getStringLiteralValue } from './ast-utils.js';
+import { isContainedWithin, readPackageJsonN8n } from './file-utils.js';
+
+export type CodexOwner =
+	| { readonly status: 'unregistered' }
+	| { readonly status: 'nodeFileMissing' }
+	| { readonly status: 'found'; readonly nodeFile: string };
+
+function resolveInPackage(packageDir: string, relativePath: string): string | null {
+	const resolved = path.resolve(packageDir, relativePath);
+	return isContainedWithin(packageDir, resolved) ? resolved : null;
+}
+
+/**
+ * Finds the node in "n8n.nodes" that a codex file belongs to. n8n reads the
+ * codex at `${filePath}on` of the registered file (`dist/nodes/Foo/Foo.node.js`
+ * → `Foo.node.json`), and a source checkout keeps it next to the TypeScript
+ * source. The node file next to the codex wins, so a stale `dist/` does not
+ * shadow the source.
+ */
+export function findCodexOwner(packageJsonPath: string, codexPath: string): CodexOwner {
+	const packageDir = path.dirname(packageJsonPath);
+	const codex = path.resolve(codexPath);
+
+	for (const registeredPath of readPackageJsonN8n(packageJsonPath).nodes ?? []) {
+		const sourcePath = registeredPath.replace(/^dist\//, '');
+		const nodeFiles = [
+			{ codexOwner: registeredPath, nodePath: registeredPath },
+			{ codexOwner: sourcePath, nodePath: sourcePath.replace(/\.js$/, '.ts') },
+		];
+		const nextToCodex = nodeFiles.find(
+			({ codexOwner }) => resolveInPackage(packageDir, `${codexOwner}on`) === codex,
+		);
+		if (!nextToCodex) {
+			continue;
+		}
+
+		const nodeFile = [nextToCodex, ...nodeFiles.filter((candidate) => candidate !== nextToCodex)]
+			.map(({ nodePath }) => resolveInPackage(packageDir, nodePath))
+			.find((candidate) => candidate !== null && existsSync(candidate));
+		return nodeFile ? { status: 'found', nodeFile } : { status: 'nodeFileMissing' };
+	}
+	return { status: 'unregistered' };
+}
+
+/** An object with a `displayName`, and a `version`, `defaultVersion` or `properties` */
+function isNodeDescription(object: TSESTree.ObjectExpression): boolean {
+	return (
+		findObjectProperty(object, 'displayName') !== null &&
+		['version', 'defaultVersion', 'properties'].some(
+			(key) => findObjectProperty(object, key) !== null,
+		)
+	);
+}
+
+/**
+ * Reads a value from the first node description in a node file that `read`
+ * returns a value for. Returns null when the file cannot be parsed
+ */
+export function readFromNodeDescription<T>(
+	nodeFile: string,
+	read: (description: TSESTree.ObjectExpression) => T | null,
+): T | null {
+	let program: TSESTree.Program;
+	try {
+		program = parse(readFileSync(nodeFile, 'utf8'), { jsx: false });
+	} catch {
+		return null;
+	}
+
+	let result: T | null = null;
+	simpleTraverse(program, {
+		enter(node) {
+			if (result === null && node.type === AST_NODE_TYPES.ObjectExpression) {
+				result = isNodeDescription(node) ? read(node) : null;
+			}
+		},
+	});
+	return result;
+}
+
+export function findNodeName(nodeFile: string): string | null {
+	return readFromNodeDescription(nodeFile, (description) => {
+		const name = getStringLiteralValue(findObjectProperty(description, 'name')?.value ?? null);
+		return name === '' ? null : name;
+	});
+}
+
+/**
+ * The current version of a node: `defaultVersion` when the description sets
+ * it, otherwise the highest entry of `version`. Null when the version is not a
+ * number literal
+ */
+export function findNodeVersion(nodeFile: string): number | null {
+	return readFromNodeDescription(nodeFile, readNodeVersion)?.version ?? null;
+}
+
+/** Wraps the version, so a description whose version cannot be read still ends the search */
+function readNodeVersion(
+	description: TSESTree.ObjectExpression,
+): { version: number | null } | null {
+	const defaultVersion = findObjectProperty(description, 'defaultVersion');
+	if (defaultVersion) {
+		return { version: numberLiteral(defaultVersion.value) };
+	}
+
+	const version = findObjectProperty(description, 'version');
+	if (!version) {
+		return null;
+	}
+
+	if (version.value.type === AST_NODE_TYPES.ArrayExpression) {
+		const versions: number[] = [];
+		for (const element of version.value.elements) {
+			const entry = numberLiteral(element);
+			if (entry === null) {
+				return { version: null };
+			}
+			versions.push(entry);
+		}
+		return { version: versions.length > 0 ? Math.max(...versions) : null };
+	}
+
+	return { version: numberLiteral(version.value) };
+}
+
+function numberLiteral(node: TSESTree.Node | null): number | null {
+	return node?.type === AST_NODE_TYPES.Literal && typeof node.value === 'number'
+		? node.value
+		: null;
+}
