@@ -1,6 +1,9 @@
 import type { StartedTestContainer, StartedNetwork } from 'testcontainers';
 
 import type { EngineMode } from './engine';
+import type { PostgresTlsOptions } from './postgres';
+import type { RedisAclOptions, RedisTlsOptions } from './redis';
+import type { TlsProxyOptions } from './tls-proxy';
 
 /** Hostname that containers use to reach the host machine (Docker Desktop built-in) */
 export const EXTERNAL_HOST = 'host.docker.internal';
@@ -26,6 +29,7 @@ export const SERVICE_NAMES = [
 	'ngrok',
 	'mysql',
 	'localstack',
+	'azurite',
 	'vault',
 	'kent',
 	'postgresExporter',
@@ -86,11 +90,58 @@ export interface StackConfig {
 	webhooks?: number;
 	postgres?: boolean;
 	/**
+	 * Opt-in PostgreSQL TLS configuration. Off by default.
+	 * Pass `true` to generate an ephemeral private CA and require TLS on TCP connections,
+	 * or pass an options object to supply a CA fixture, custom SANs, or `requireTls: false`
+	 * (allows plaintext TCP alongside TLS).
+	 * Incompatible with `postgres: false`. When `requireTls` is `true` (default), it also installs
+	 * a `pg_hba.conf` requiring `hostssl` and is incompatible with `postgresExporter` and with
+	 * `engine: 'in-process'` unless you provide `env.N8N_ENGINE_DATABASE_URL`.
+	 */
+	postgresTls?: boolean | PostgresTlsOptions;
+	/**
+	 * Opt-in standalone Redis TLS configuration. Off by default.
+	 * Pass `true` to generate an ephemeral private CA and listen on TLS only (`--port 0`),
+	 * or pass an options object to supply a CA fixture, port, or custom SANs.
+	 * Incompatible with `redisCluster`, `keycloak` (both set `NODE_EXTRA_CA_CERTS`), and `external: true`.
+	 * On non-queue stacks without `engine: 'container'`, this configures only the Redis cache; enable queue mode to exercise Bull queue connections.
+	 */
+	redisTls?: boolean | RedisTlsOptions;
+	/**
+	 * Opt-in standalone Redis ACL authentication configuration. Off by default.
+	 * Pass `true` to disable the `default` user and create a named ACL user,
+	 * or pass `{ username, password }` for custom credentials.
+	 * Incompatible with `redisCluster`.
+	 * On non-queue stacks without `engine: 'container'`, this configures only the Redis cache; enable queue mode to exercise Bull queue connections.
+	 */
+	redisAcl?: boolean | RedisAclOptions;
+	/**
+	 * Opt-in private-CA HTTPS target (Caddy). Off by default.
+	 * Pass `true` to start an HTTPS endpoint signed by an ephemeral private CA (removed on `stack.stop()`),
+	 * or pass an options object to reuse a CA fixture or set `mountCaCert: true` to mount the CA into
+	 * `/opt/custom-certificates` on n8n containers.
+	 * Never sets `NODE_EXTRA_CA_CERTS` or `NODE_TLS_REJECT_UNAUTHORIZED`.
+	 */
+	tlsProxy?: boolean | TlsProxyOptions;
+	/**
+	 * Opt-in PEM-encoded CA certificates to mount into `/opt/custom-certificates` on n8n containers.
+	 * Off by default. Mounted from an ephemeral container-writable host directory so `c_rehash`
+	 * succeeds at startup, and removed automatically on `stack.stop()`.
+	 * Incompatible with `external: true`, `files` targeting `/opt/custom-certificates`, and tmpfs mounts that hide `/opt/custom-certificates`.
+	 */
+	customCaCerts?: readonly string[];
+	/**
 	 * Runs engine v2. `container` starts a data plane container next to the
 	 * main; `in-process` hosts it in the main. Needs Postgres (`postgres: true`
-	 * or a service that brings it), one main, no workers, no webhook procs.
+	 * or a service that brings it) and no webhook procs. `in-process` also needs
+	 * exactly one main and no workers.
 	 */
 	engine?: EngineMode;
+	/**
+	 * With `engine: 'container'`, starts one engine container per role (`api`,
+	 * `orchestrator`, `step-worker`) instead of one with every role.
+	 */
+	splitEngineRoles?: boolean;
 	/** Share one temporary storage directory across all n8n containers. */
 	sharedStorage?: boolean;
 	env?: Record<string, string>;
@@ -149,6 +200,14 @@ export interface StackConfig {
 		tmpfs?: Record<string, string>;
 		/** Docker platform, for example `linux/arm64`. Requires a matching local image. */
 		platform?: string;
+		/** Override the container entrypoint (Docker `Entrypoint`). */
+		entrypoint?: string[];
+		/** Override the container command (Docker `Cmd`). Worker and webhook roles append their subcommand. */
+		command?: string[];
+		/** Hard container memory limit in bytes (Docker `HostConfig.Memory`). Overrides `resourceQuota.memory`. */
+		memoryBytes?: number;
+		/** Total memory plus swap limit in bytes (Docker `HostConfig.MemorySwap`). Requires a memory limit; set equal to memory to disable swap, or `-1` for unlimited swap. */
+		memorySwapBytes?: number;
 	};
 }
 

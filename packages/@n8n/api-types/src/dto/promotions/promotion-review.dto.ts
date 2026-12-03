@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { promotionMissingDependencySchema } from './promotion-apply-check.dto';
 import {
 	promotionResourceDependencySchema,
 	promotionResourceSchema,
@@ -147,6 +148,11 @@ export const promotionReviewChangesSchema = z.object({
 	warnings: z.array(promotionReviewWarningSchema),
 	/** NULL while the review is open. */
 	outcome: promotionReviewOutcomeSchema.nullable(),
+	/**
+	 * What the author confirmed as missing at Promote, as the current user sees it. It leaves out
+	 * entries that are no longer missing or no longer on this instance.
+	 */
+	missingDependencies: z.array(promotionMissingDependencySchema),
 });
 export type PromotionReviewChanges = z.infer<typeof promotionReviewChangesSchema>;
 

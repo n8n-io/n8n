@@ -27,6 +27,34 @@ describe('compareSharingEntries', () => {
 			'Sales',
 		]);
 	});
+
+	it('sorts unnamed personal projects by email rather than raw angle-bracket string', () => {
+		const entries = [
+			{ type: 'personal', name: '<z@example.com>' },
+			{ type: 'personal', name: 'Bob <b@example.com>' },
+			{ type: 'personal', name: '<a@example.com>' },
+			{ type: 'personal', name: 'Alice <alice@example.com>' },
+		];
+
+		expect([...entries].sort(compareSharingEntries).map(({ name }) => name)).toEqual([
+			'<a@example.com>',
+			'Alice <alice@example.com>',
+			'Bob <b@example.com>',
+			'<z@example.com>',
+		]);
+	});
+
+	it('breaks ties on identical display names by email', () => {
+		const entries = [
+			{ type: 'personal', name: 'Alice <z@example.com>' },
+			{ type: 'personal', name: 'Alice <a@example.com>' },
+		];
+
+		expect([...entries].sort(compareSharingEntries).map(({ name }) => name)).toEqual([
+			'Alice <a@example.com>',
+			'Alice <z@example.com>',
+		]);
+	});
 });
 
 describe('splitName', () => {
@@ -164,7 +192,7 @@ describe('isSelfHealingEnabled', () => {
 		setActivePinia(createPinia());
 	});
 
-	it.each([
+	const cases = [
 		{ setting: false, cloudManaged: false, flag: true, plan: 'Community', expected: false },
 		{ setting: false, cloudManaged: false, flag: true, plan: 'Enterprise', expected: false },
 		{ setting: false, cloudManaged: true, flag: true, plan: 'Community', expected: false },
@@ -178,12 +206,43 @@ describe('isSelfHealingEnabled', () => {
 		{ setting: true, cloudManaged: true, flag: false, plan: 'Enterprise', expected: false },
 		{ setting: true, cloudManaged: true, flag: undefined, plan: 'Enterprise', expected: false },
 		{ setting: true, cloudManaged: true, flag: true, plan: 'Enterprise', expected: true },
-	])(
-		'returns $expected for setting $setting, Cloud $cloudManaged, flag $flag, plan $plan',
-		({ setting, cloudManaged, flag, plan, expected }) => {
+		{
+			setting: true,
+			cloudManaged: false,
+			flag: false,
+			plan: 'Community',
+			assistantEnabled: false,
+			expected: true,
+		},
+		{
+			setting: true,
+			cloudManaged: false,
+			flag: false,
+			plan: 'Community',
+			setupCompleted: false,
+			expected: true,
+		},
+		{
+			setting: true,
+			cloudManaged: true,
+			flag: true,
+			plan: 'Community',
+			assistantEnabled: false,
+			expected: true,
+		},
+	] as const;
+
+	it.each(cases.map((testCase) => ({ assistantEnabled: true, setupCompleted: true, ...testCase })))(
+		'returns $expected for setting $setting, assistant $assistantEnabled, setup $setupCompleted, Cloud $cloudManaged, flag $flag, plan $plan',
+		({ setting, assistantEnabled, setupCompleted, cloudManaged, flag, plan, expected }) => {
 			const settingsStore = useSettingsStore();
 			settingsStore.moduleSettings = {
-				'instance-ai': { workflowSuggestionsEnabled: setting, cloudManaged },
+				'instance-ai': {
+					workflowSuggestionsEnabled: setting,
+					enabled: assistantEnabled,
+					setupCompleted,
+					cloudManaged,
+				},
 			} as typeof settingsStore.moduleSettings;
 			settingsStore.settings.license = { planName: plan } as typeof settingsStore.settings.license;
 			// An undefined flag means that PostHog gave no answer.

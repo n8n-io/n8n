@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ExecutionStore } from '../../execution';
-import type { OrchestrationMessage, WorkQueue } from '../../queue';
+import type { OrchestrationMessage, WorkQueuePublisher } from '../../queue';
 import { QueuedExecutionDetector } from '../queued-execution-detector';
 import { QueuedExecutionRepair } from '../queued-execution-repair';
+import { fakeWorkQueuePublisher } from '../../queue/__tests__/fake-work-queue';
 
 const at = new Date('2026-01-01T00:10:00.000Z');
 const staleAfter = new Date('2026-01-01T00:00:00.000Z');
@@ -25,11 +26,17 @@ function makeExecutionStore(): ExecutionStore {
 		findPrunableExecutions: vi.fn(),
 		findRetentionCountCutoff: vi.fn(),
 		deleteEndedExecutions: vi.fn(),
+		loadErrorWorkflowState: vi
+			.fn()
+			.mockResolvedValue({ dueAt: null, hasErrorExecution: false, workflow: {} }),
+		findDueErrorWorkflows: vi.fn().mockResolvedValue([]),
+		deferErrorWorkflow: vi.fn().mockResolvedValue(true),
+		clearErrorWorkflowDue: vi.fn(),
 	};
 }
 
-function makeOrchestrationQueue(): WorkQueue<OrchestrationMessage> {
-	return { publish: vi.fn(), start: vi.fn(), stop: vi.fn() };
+function makeOrchestrationQueue(): WorkQueuePublisher<OrchestrationMessage> {
+	return fakeWorkQueuePublisher();
 }
 
 describe('QueuedExecutionDetector', () => {
