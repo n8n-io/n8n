@@ -35,6 +35,7 @@ import type { NodeApiError } from './errors/node-api.error';
 import type { NodeOperationError } from './errors/node-operation.error';
 import type { WorkflowActivationError } from './errors/workflow-activation.error';
 import type { WorkflowOperationError } from './errors/workflow-operation.error';
+import type { IExecutionCaller } from './execution-caller';
 import type {
 	IExecutionContext,
 	WorkflowExecuteModeValues as WorkflowExecuteMode,
@@ -3468,24 +3469,6 @@ export interface IWorkflowDataProxyData {
 	$now: any;
 	$today: any;
 	constructor: any;
-}
-
-export interface IExecutionCallerUser {
-	id: string;
-	email: string | null;
-	firstName: string | null;
-	lastName: string | null;
-}
-
-export interface IExecutionCallerClient {
-	id: string | null;
-	name: string | null;
-}
-
-/** The authenticated person and client that started a workflow execution. */
-export interface IExecutionCaller {
-	user: IExecutionCallerUser;
-	client?: IExecutionCallerClient;
 }
 
 export type IWorkflowExecutionCustomData = {

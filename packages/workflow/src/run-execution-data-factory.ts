@@ -1,11 +1,11 @@
 import type { FailedBeforeStartMarker } from './execution-blocked-reason';
+import type { IExecutionCaller } from './execution-caller';
 import type { IExecutionContext } from './execution-context';
 import type {
 	IRunData,
 	IPinData,
 	IExecuteContextData,
 	IExecuteData,
-	IExecutionCaller,
 	ITaskMetadata,
 	IWaitingForExecution,
 	IWaitingForExecutionSource,

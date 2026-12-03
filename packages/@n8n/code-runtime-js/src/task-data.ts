@@ -1,8 +1,8 @@
 import type { CodeTaskInput } from '@n8n/code-task-contract';
 import {
+	cloneExecutionCaller,
 	Workflow,
 	WorkflowDataProxy,
-	type IExecutionCaller,
 	type INodeExecutionData,
 	type INodeType,
 	type INodeTypes,
@@ -32,40 +32,6 @@ function withResumeToken(url: string, token: string) {
 	return urlObject.toString();
 }
 
-function toNullableString(value: unknown): string | null {
-	return typeof value === 'string' ? value : null;
-}
-
-function hasExecutionCaller(
-	runExecutionData: CodeTaskInput['data']['runExecutionData'],
-): runExecutionData is CodeTaskInput['data']['runExecutionData'] & { caller: IExecutionCaller } {
-	return (
-		typeof runExecutionData.caller === 'object' &&
-		runExecutionData.caller !== null &&
-		typeof runExecutionData.caller.user === 'object' &&
-		runExecutionData.caller.user !== null
-	);
-}
-
-/** Copies only the declared scalar fields so user code cannot mutate `runExecutionData.caller` or read unexpected properties. */
-function cloneExecutionCaller(caller: IExecutionCaller): IExecutionCaller {
-	return {
-		user: {
-			id: typeof caller.user.id === 'string' ? caller.user.id : '',
-			email: toNullableString(caller.user.email),
-			firstName: toNullableString(caller.user.firstName),
-			lastName: toNullableString(caller.user.lastName),
-		},
-		...(typeof caller.client === 'object' &&
-			caller.client !== null && {
-				client: {
-					id: toNullableString(caller.client.id),
-					name: toNullableString(caller.client.name),
-				},
-			}),
-	};
-}
-
 function getAdditionalKeys({
 	additionalData,
 	mode,
@@ -90,9 +56,7 @@ function getAdditionalKeys({
 		$evaluation: additionalData.evaluationRunId
 			? { runId: additionalData.evaluationRunId }
 			: undefined,
-		$caller: hasExecutionCaller(runExecutionData)
-			? cloneExecutionCaller(runExecutionData.caller)
-			: undefined,
+		$caller: cloneExecutionCaller(runExecutionData.caller),
 		$vars: additionalData.variables,
 		$secrets: undefined,
 		// Keep these aliases for backward compatibility with existing Code nodes.

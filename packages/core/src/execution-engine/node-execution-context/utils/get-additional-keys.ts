@@ -1,9 +1,9 @@
-import type {
-	IExecutionCaller,
-	IRunExecutionData,
-	IWorkflowDataProxyAdditionalKeys,
-	IWorkflowExecuteAdditionalData,
-	WorkflowExecuteMode,
+import {
+	cloneExecutionCaller,
+	type IRunExecutionData,
+	type IWorkflowDataProxyAdditionalKeys,
+	type IWorkflowExecuteAdditionalData,
+	type WorkflowExecuteMode,
 } from 'n8n-workflow';
 
 import { PLACEHOLDER_EMPTY_EXECUTION_ID, WAITING_TOKEN_QUERY_PARAM } from '@/constants';
@@ -15,40 +15,6 @@ function appendResumeToken(url: string, token: string): string {
 	const urlObj = new URL(url);
 	urlObj.searchParams.set(WAITING_TOKEN_QUERY_PARAM, token);
 	return urlObj.toString();
-}
-
-function toNullableString(value: unknown): string | null {
-	return typeof value === 'string' ? value : null;
-}
-
-/** Copies only the declared scalar fields so a node cannot mutate `runExecutionData.caller` or read unexpected properties. */
-function cloneExecutionCaller(caller: IExecutionCaller): IExecutionCaller {
-	return {
-		user: {
-			id: typeof caller.user.id === 'string' ? caller.user.id : '',
-			email: toNullableString(caller.user.email),
-			firstName: toNullableString(caller.user.firstName),
-			lastName: toNullableString(caller.user.lastName),
-		},
-		...(typeof caller.client === 'object' &&
-			caller.client !== null && {
-				client: {
-					id: toNullableString(caller.client.id),
-					name: toNullableString(caller.client.name),
-				},
-			}),
-	};
-}
-
-function hasExecutionCaller(
-	runExecutionData: IRunExecutionData | null,
-): runExecutionData is IRunExecutionData & { caller: IExecutionCaller } {
-	return (
-		typeof runExecutionData?.caller === 'object' &&
-		runExecutionData.caller !== null &&
-		typeof runExecutionData.caller.user === 'object' &&
-		runExecutionData.caller.user !== null
-	);
 }
 
 /** Returns the additional keys for Expressions and Function-Nodes */
@@ -81,9 +47,7 @@ export function getAdditionalKeys(
 		$evaluation: additionalData.evaluationRunId
 			? { runId: additionalData.evaluationRunId }
 			: undefined,
-		$caller: hasExecutionCaller(runExecutionData)
-			? cloneExecutionCaller(runExecutionData.caller)
-			: undefined,
+		$caller: cloneExecutionCaller(runExecutionData?.caller),
 		$vars: additionalData.variables,
 		$secrets: options.isCredential ? getSecretsProxy(additionalData) : undefined,
 
