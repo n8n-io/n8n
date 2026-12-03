@@ -1508,9 +1508,9 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			...agentActorIdentity,
 			backend: safeTestingBackend,
 			status: z
-				.enum(['completed', 'suspended', 'failed'])
+				.enum(['completed', 'suspended', 'failed', 'cancelled'])
 				.describe(
-					'suspended means the turn waits for a tool approval. failed means the turn threw or streamed an error',
+					'suspended means the turn waits for a tool approval. failed means the turn threw or streamed an error. cancelled means the user stopped the turn',
 				),
 			tool_call_count: z.number().int(),
 			tool_calls_by_route: z.object({

@@ -933,6 +933,24 @@ describe('AgentTestRunService', () => {
 			);
 		});
 
+		it('tracks a turn that the user stopped as cancelled', async () => {
+			const { service, agentExecutionOrchestratorService, simulationSessions, telemetry } =
+				makeService();
+			simulationSessions.openForDraftRun.mockResolvedValue(
+				countAdmittedTurns(mock<SimulationSession>({ backend: 'llm-mock' })),
+			);
+
+			await runWithStream(service, agentExecutionOrchestratorService, [
+				toolResult('tc-1'),
+				{ type: 'finish', finishReason: 'cancelled' },
+			]);
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.AGENTS.AGENT_TEST_RUN_TURN_FINISHED,
+				expect.objectContaining({ status: 'cancelled' }),
+			);
+		});
+
 		it('keeps the turn result and the original error when telemetry throws', async () => {
 			const { service, agentExecutionOrchestratorService, simulationSessions, telemetry, logger } =
 				makeService();

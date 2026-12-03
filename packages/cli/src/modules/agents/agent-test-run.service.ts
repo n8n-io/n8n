@@ -64,15 +64,18 @@ interface DraftRunState {
 	suspensions: AgentTestRunSuspension[];
 	maxIterations: boolean;
 	errorChunk?: Extract<StreamChunk, { type: 'error' }>;
-	/** The stream sent an error chunk. In forward mode the run still returns a result. */
-	errored?: true;
+	/**
+	 * The turn streamed an error, or the user stopped it. In forward mode or on a stop, the
+	 * run still returns a result. An error wins over a stop.
+	 */
+	endedAs?: 'failed' | 'cancelled';
 	observerFailed: boolean;
 	observerError?: unknown;
 }
 
 type DraftRunIds = { agentId: string; projectId: string; user: User };
 
-type TurnStatus = PreparedDraftRunResult['status'] | 'failed';
+type TurnStatus = PreparedDraftRunResult['status'] | 'failed' | 'cancelled';
 
 interface DraftRunConsumptionOptions {
 	errorMode?: 'throw' | 'forward';
@@ -545,7 +548,7 @@ export class AgentTestRunService {
 				onChunk,
 				simulation,
 			});
-			status = state.errored ? 'failed' : result.status;
+			status = state.endedAs ?? result.status;
 			return result;
 		} finally {
 			const session = simulation?.();
@@ -689,7 +692,9 @@ export class AgentTestRunService {
 		errorMode: DraftRunConsumptionOptions['errorMode'],
 		state: DraftRunState,
 	): void {
-		if (chunk.type === 'error') state.errored = true;
+		if (chunk.type === 'error') state.endedAs = 'failed';
+		if (chunk.type === 'finish' && chunk.finishReason === 'cancelled')
+			state.endedAs ??= 'cancelled';
 		if (chunk.type === 'error' && errorMode === 'throw' && !state.observerFailed) {
 			state.errorChunk ??= chunk;
 			return;
