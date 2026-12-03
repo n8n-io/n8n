@@ -1113,12 +1113,8 @@
 
 							if (response.status === 403 || response.status === 429 || response.status === 503) {
 								const errorBody = await response.clone().json().catch(() => null);
-								const hasFormDirective =
-									errorBody &&
-									(errorBody.redirectURL || errorBody.formSubmittedText || errorBody.formWaitingUrl);
 								if (
-									errorBody &&
-									!hasFormDirective &&
+									errorBody?.meta?.code === 'policy_refusal' &&
 									typeof errorBody.message === 'string' &&
 									errorBody.message
 								) {
