@@ -26,6 +26,7 @@ import {
 	resolveOptionState,
 	toggleOptionInGroup,
 	supersedingKey,
+	visibleInstanceScopeGroups,
 	withMandatoryInstanceScopes,
 } from './instanceRoleScopes';
 
@@ -413,6 +414,28 @@ describe('toggleOptionInGroup', () => {
 			expect(afterUncheck).not.toContain('aiAssistant:manage');
 			expect(getOptionState(afterUncheck, aiAssistantUse.scopes)).toBe('checked');
 		});
+	});
+	it('removes hidden scopes when unchecking a filtered settings bundle while omitting them on check', () => {
+		expect(visibleInstanceScopeGroups()).toBe(INSTANCE_SCOPE_GROUP_LIST);
+
+		const hidden = new Set(['mcpServer']);
+		const settingsGroup = visibleInstanceScopeGroups(hidden).find(
+			(g) => g.resource === 'settings',
+		)!;
+		const manageAllSettings = settingsGroup.options.find((o) => o.key === 'Manage')!;
+
+		const afterCheck = toggleOptionInGroup([], manageAllSettings, settingsGroup.options);
+		expect(afterCheck).not.toContain('mcpServer:manage');
+
+		const roleWithHiddenScope = [...INSTANCE_SCOPE_GROUPS.settings.Manage, 'user:list'];
+		expect(roleWithHiddenScope).toContain('mcpServer:manage');
+
+		const afterUncheck = toggleOptionInGroup(
+			roleWithHiddenScope,
+			manageAllSettings,
+			settingsGroup.options,
+		);
+		expect(afterUncheck).toEqual(['user:list']);
 	});
 });
 

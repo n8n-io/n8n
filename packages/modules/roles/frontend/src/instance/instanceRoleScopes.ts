@@ -154,6 +154,11 @@ export type InstanceScopeOption = {
 	/** i18n key for the tooltip explaining what the option grants, if any. */
 	descriptionKey?: BaseTextKey;
 	scopes: Scope[];
+	/**
+	 * Unfiltered scopes before hidden-resource removal. Unchecking removes these too so a
+	 * role does not retain hidden scopes from a bundle that the admin unchecked.
+	 */
+	allScopes?: Scope[];
 };
 
 export type InstanceScopeGroup = {
@@ -416,11 +421,11 @@ export function toggleOptionInGroup(
 		return [...new Set([...scopes, ...option.scopes])];
 	}
 
-	// Unchecking: drop the option's scopes, then downgrade to its subordinate
-	// (if any) so the lesser permission remains selected rather than clearing
-	// the scopes the two share.
+	// Unchecking: drop the option's full scopes (including any hidden scopes from a bundle),
+	// then downgrade to its subordinate (if any) so the lesser permission remains selected
+	// rather than clearing the scopes the two share.
 	const next = new Set(scopes);
-	for (const scope of option.scopes) next.delete(scope);
+	for (const scope of option.allScopes ?? option.scopes) next.delete(scope);
 	const subordinate = findSubordinateOption(option, groupOptions);
 	if (subordinate) {
 		for (const scope of subordinate.scopes) next.add(scope);
@@ -516,6 +521,7 @@ export function visibleInstanceScopeGroups(
 		options: group.options.map((option) => ({
 			...option,
 			scopes: option.scopes.filter((scope) => !hidden.has(scope.split(':')[0])),
+			allScopes: option.scopes,
 		})),
 	}));
 }
