@@ -178,10 +178,11 @@ export async function redisStore(
 					...options.clusterConfig.options,
 					redisOptions: {
 						protocol: 2,
+						family: 4,
 						...options.clusterConfig.options?.redisOptions,
 					},
 				})
-			: new Redis({ protocol: 2, ...options });
+			: new Redis({ protocol: 2, family: 4, ...options });
 
 	return redisStoreUsingClient(redisCache, options);
 }

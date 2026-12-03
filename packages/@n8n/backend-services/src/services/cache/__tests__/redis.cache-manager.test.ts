@@ -22,7 +22,7 @@ describe('redisStore', () => {
 		vi.clearAllMocks();
 	});
 
-	it('should default standalone client options to protocol 2', async () => {
+	it('should default standalone client options to protocol 2 and family 4', async () => {
 		await redisStore({ host: 'localhost', port: 6379 });
 
 		expect(mockedRedis).toHaveBeenCalledWith(
@@ -30,22 +30,24 @@ describe('redisStore', () => {
 				host: 'localhost',
 				port: 6379,
 				protocol: 2,
+				family: 4,
 			}),
 		);
 	});
 
-	it('should allow standalone callers to override protocol', async () => {
-		await redisStore({ host: 'localhost', protocol: 3 });
+	it('should allow standalone callers to override protocol and family', async () => {
+		await redisStore({ host: 'localhost', protocol: 3, family: 0 });
 
 		expect(mockedRedis).toHaveBeenCalledWith(
 			expect.objectContaining({
 				host: 'localhost',
 				protocol: 3,
+				family: 0,
 			}),
 		);
 	});
 
-	it('should default cluster redisOptions to protocol 2', async () => {
+	it('should default cluster redisOptions to protocol 2 and family 4', async () => {
 		const nodes = [{ host: 'node-1', port: 6379 }];
 		await redisStore({ clusterConfig: { nodes } });
 
@@ -54,12 +56,13 @@ describe('redisStore', () => {
 			expect.objectContaining({
 				redisOptions: expect.objectContaining({
 					protocol: 2,
+					family: 4,
 				}),
 			}),
 		);
 	});
 
-	it('should preserve cluster redisOptions and allow overriding protocol', async () => {
+	it('should preserve cluster redisOptions and allow overriding protocol and family', async () => {
 		const nodes = [{ host: 'node-1', port: 6379 }];
 		await redisStore({
 			clusterConfig: {
@@ -68,6 +71,7 @@ describe('redisStore', () => {
 					redisOptions: {
 						password: 'secret',
 						protocol: 3,
+						family: 6,
 					},
 				},
 			},
@@ -79,6 +83,7 @@ describe('redisStore', () => {
 				redisOptions: expect.objectContaining({
 					password: 'secret',
 					protocol: 3,
+					family: 6,
 				}),
 			}),
 		);
