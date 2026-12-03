@@ -162,13 +162,17 @@ More expectations from the same case, to show the range:
 ## Memory cases
 
 Memory is Agent config (`memory.observationalMemory`,
-`memory.episodicMemory`). The seeded Agent decides which memory is on. The
-case only says whether to keep it.
+`memory.episodicMemory`). The seeded Agent decides which memory is on. A
+direct run uses the Agent as seeded, so you set nothing to keep its memory.
 
-- **`agentRun.keepMemory: true`** keeps the seeded memory config. Set it when
-  the snapshot had memory on. It works for every scenario shape: a
-  single-turn scenario runs as a one-turn thread with memory on. Omit it only
-  to test the Agent with memory stripped.
+- **Memory is on when the seeded config has it on.** It works for every
+  scenario shape: a single-turn scenario runs as a one-turn thread with
+  memory on.
+- **To test without memory**, use an override:
+  `"configOverrides": { "memory": { "enabled": false } }`. The results record
+  it as memory off.
+- `agentRun.keepMemory` was removed. The harness ignores it and warns. Do not
+  write it.
 - **Variants** use `agentRun.configOverrides`, a deep merge onto the seeded
   config. It can't set credentials or models (see
   [building.md](building.md#5-agentrun)). A variant is a second case with the same seed and a different
@@ -198,7 +202,7 @@ case only says whether to keep it.
   Calibrate episodic cases remotely.
 - **Observational memory.** With the default config, the Observer starts at
   about 40k unobserved tokens, so a test conversation seldom reaches it.
-  Leave the default in a normal case. `keepMemory: true` is enough.
+  Leave the default in a normal case.
 - **Don't lower `observerThresholdTokens` in a normal case.** A fixed
   threshold is also the mid-run hard limit and the turn's request limit.
   When the request is over it, the runtime swaps the tool results of the
@@ -307,7 +311,7 @@ this skill, in the same branch.
 - The rewrite passed the leak check and keeps the structure.
 - Data Table rows are synthetic. No row came from a trace.
 - Every scenario has 1 or more expectations, and each one grades the Agent.
-- Memory cases set `keepMemory`. Episodic cases use 2 `sessions`.
+- No case sets `keepMemory`. Episodic cases use 2 `sessions`.
 - `containsUserData` was cleared after the leak check passed.
 - It ran locally, then remotely on a pinned image. Each red is fixed or kept
   as a finding.

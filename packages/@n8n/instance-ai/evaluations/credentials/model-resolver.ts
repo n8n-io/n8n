@@ -381,8 +381,8 @@ export function resolveCaseAgentModels<T extends ResolvableCase>(
 		agent,
 		...resolveAgentConfigModels(agent.config, available, options),
 	}));
-	const keepsMemory = testCase.agentRun?.keepMemory === true;
-	const resolutions = resolved.map((r) => withEmbeddingSkip(r.resolution, keepsMemory));
+	const embeds = isDirectAgentRun(testCase) && !overridesTurnOffEpisodicMemory(testCase.agentRun);
+	const resolutions = resolved.map((r) => withEmbeddingSkip(r.resolution, embeds));
 	const agents = resolved.map(({ agent, config }) => ({ ...agent, config }));
 	return {
 		testCase: {
@@ -407,13 +407,28 @@ export function resolveDirectRunAgentModels<T extends ResolvableCase>(
 	return resolveCaseAgentModels(testCase, available, options);
 }
 
-/** A run that keeps episodic memory needs OpenAI for its embeddings; without
- *  the key it is skipped, not failed. A run that strips memory needs none. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** The case's overrides turn memory, or its episodic part, off. */
+function overridesTurnOffEpisodicMemory(
+	agentRun: { configOverrides?: unknown } | undefined,
+): boolean {
+	const memory = isRecord(agentRun?.configOverrides) ? agentRun.configOverrides.memory : undefined;
+	if (!isRecord(memory)) return false;
+	const episodic = memory.episodicMemory;
+	return memory.enabled === false || (isRecord(episodic) && episodic.enabled === false);
+}
+
+/** A direct run uses the seeded memory, and episodic memory needs OpenAI for
+ *  its embeddings; without the key it is skipped, not failed. A run with
+ *  memory turned off, or an assistant build, needs none. */
 function withEmbeddingSkip(
 	resolution: AgentModelResolution,
-	keepsMemory: boolean,
+	embeds: boolean,
 ): AgentModelResolution {
-	if (!keepsMemory || resolution.skip || resolution.embeddings !== 'no-embedding-key') {
+	if (!embeds || resolution.skip || resolution.embeddings !== 'no-embedding-key') {
 		return resolution;
 	}
 	const reason = 'no embedding key: episodic memory embeds with OpenAI, and no OpenAI key is set';

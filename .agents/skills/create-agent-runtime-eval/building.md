@@ -246,7 +246,6 @@ matched by name). **Pending LangTracer support** for `expectations`,
 
 ```json
 "agentRun": {
-  "keepMemory": true,
   "configOverrides": { "memory": { "episodicMemory": { "enabled": false } } }
 }
 ```
@@ -255,14 +254,14 @@ matched by name). **Pending LangTracer support** for `expectations`,
   `seed.mode: "inline"`. There is no `mode` field: the loader refuses it.
 - `agent`: the seed id of the Agent under test. Default: the first seeded
   Agent.
-- `keepMemory`, `configOverrides`: see
+- The run keeps the seeded Agent's memory. `configOverrides`: see
   [Memory cases](SKILL.md#memory-cases).
 - `configOverrides` can't set credentials or models. Keys that start with
   `credential` or end in `Model`, and `model` and `modelsByDifficulty`, are
   refused. The resolver owns them.
 
 Write it with `update_test_case`. **Pending LangTracer support** for
-`agentRun` (`agent`, `keepMemory`, `configOverrides`).
+`agentRun` (`agent`, `configOverrides`).
 
 Direct mode rejects assistant-only fields: `conversation`,
 `processExpectations`, `outcomeExpectations`, `messageBudget`, `promptVersion`,

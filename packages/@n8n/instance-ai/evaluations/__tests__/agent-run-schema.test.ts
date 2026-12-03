@@ -1,4 +1,8 @@
-import { agentExpectationUnits, isDirectAgentRun } from '../harness/agent-run-schema';
+import {
+	agentExpectationUnits,
+	agentRunOptions,
+	isDirectAgentRun,
+} from '../harness/agent-run-schema';
 import { EvalTestCaseSchema } from '../harness/schema';
 
 // The case contract shared with lang-tracer: `agentRun` on the case, `userTurns`
@@ -89,7 +93,6 @@ describe('agentRun case contract', () => {
 				seed: memorySeed,
 				agentRun: {
 					agent: SEED_AGENT_ID,
-					keepMemory: true,
 					configOverrides: { memory: { observationalMemory: { observerThresholdTokens: 2000 } } },
 				},
 			}),
@@ -97,9 +100,16 @@ describe('agentRun case contract', () => {
 
 		expect(parsed.agentRun).toEqual({
 			agent: SEED_AGENT_ID,
-			keepMemory: true,
 			configOverrides: { memory: { observationalMemory: { observerThresholdTokens: 2000 } } },
 		});
+	});
+
+	it('still loads a stored case that sets the removed keepMemory', () => {
+		const parsed = EvalTestCaseSchema.safeParse(
+			directCase({ seed: memorySeed, agentRun: { keepMemory: false } }),
+		);
+
+		expect(parsed.success).toBe(true);
 	});
 
 	it('keeps integrations, providerTools and personalisation on a seeded Agent', () => {
@@ -578,5 +588,24 @@ describe('expectation keys stay unambiguous', () => {
 		);
 
 		expect(messages).toEqual([expect.stringContaining('"refund"')]);
+	});
+});
+
+describe('agentRunOptions', () => {
+	it('keeps the seeded memory on every direct run', () => {
+		expect(agentRunOptions({})).toEqual({ keepMemory: true });
+	});
+
+	it('ignores the removed keepMemory: false', () => {
+		const configOverrides = { memory: { enabled: false } };
+
+		expect(agentRunOptions({ keepMemory: false, configOverrides })).toEqual({
+			keepMemory: true,
+			configOverrides,
+		});
+	});
+
+	it('sends nothing for an assistant build', () => {
+		expect(agentRunOptions(undefined)).toBeUndefined();
 	});
 });

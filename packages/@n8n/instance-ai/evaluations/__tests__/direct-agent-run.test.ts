@@ -467,11 +467,11 @@ describe('a direct-mode case end to end', () => {
 		expect(mocks.sendMessage).not.toHaveBeenCalled();
 	});
 
-	it("passes the case's keepMemory and configOverrides to every scenario run", async () => {
+	it("keeps the seeded memory and passes the case's configOverrides to every scenario run", async () => {
 		const configOverrides = { instructions: 'Answer in one sentence.' };
 		const { laneState } = await runAllRows(
 			{},
-			{ testCase: directCase({ agentRun: { keepMemory: true, configOverrides } }) },
+			{ testCase: directCase({ agentRun: { configOverrides } }) },
 		);
 
 		const sent = vi.mocked(laneState.tracedExecuteAgent).mock.calls.map(([call]) => call.agentRun);

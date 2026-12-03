@@ -16,17 +16,21 @@ export const MAX_USER_TURNS = 20;
 export const MAX_SESSIONS = 5;
 
 /** A case with `agentRun` restores its seeded Agent and runs the scenarios
- *  against it directly, with no assistant turn. A case without `agentRun` is an
- *  assistant build, as before. `keepMemory` and `configOverrides` are the eval
- *  endpoint's `agentRun` options, sent as they are on every turn of the run. */
+ *  against it directly, with no assistant turn, and with the Agent as seeded:
+ *  its memory is on when the seeded config has it on. A case without `agentRun`
+ *  is an assistant build, as before. `configOverrides` is sent as it is on every
+ *  turn of the run; turn memory off with `{ memory: { enabled: false } }`. */
 export const AgentRunSchema = z
 	.object({
 		/** The seed id of the Agent under test. Defaults to the first seeded Agent. */
 		agent: z.string().min(1).optional(),
+		configOverrides: instanceAiEvalAgentRunOptionsSchema.shape.configOverrides,
+		/** Removed and ignored: a direct run always keeps the seeded memory. Still
+		 *  accepted so stored cases load; `selectCases` warns about it. */
+		keepMemory: z.boolean().optional(),
 	})
-	.merge(instanceAiEvalAgentRunOptionsSchema)
 	.strict(
-		'agentRun takes only agent, keepMemory and configOverrides. Any agentRun runs the seeded Agent directly, so there is no mode — remove it',
+		'agentRun takes only agent and configOverrides. Any agentRun runs the seeded Agent directly, so there is no mode — remove it',
 	);
 
 export type AgentRun = z.infer<typeof AgentRunSchema>;
@@ -47,12 +51,13 @@ export function agentUnderTestIndex(
 	return seedAgents.findIndex((agent) => agent.id === wanted);
 }
 
-/** The options the eval endpoint takes from `agentRun`. */
+/** The options the eval endpoint takes from `agentRun`. A direct run always
+ *  keeps the seeded memory config; the case's `keepMemory` is ignored. */
 export function agentRunOptions(agentRun: AgentRun | undefined) {
 	if (!agentRun) return undefined;
-	const { keepMemory, configOverrides } = agentRun;
+	const { configOverrides } = agentRun;
 	return {
-		...(keepMemory !== undefined ? { keepMemory } : {}),
+		keepMemory: true,
 		...(configOverrides !== undefined ? { configOverrides } : {}),
 	};
 }
