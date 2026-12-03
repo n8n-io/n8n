@@ -92,7 +92,7 @@ export class PromotionEnvironmentRepository extends BaseRepository<PromotionEnvi
 		return (result.affected ?? 0) > 0;
 	}
 
-	async hasProjectEnvironments(ctx: OperationContext): Promise<boolean> {
+	async hasProjectEnvironments(ctx: OperationContext = {}): Promise<boolean> {
 		return await this.managerFor(ctx).existsBy(PromotionEnvironment, { scope: 'projects' });
 	}
 

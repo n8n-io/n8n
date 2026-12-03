@@ -136,6 +136,7 @@ export class PromotionSettingsService {
 	async isProjectEnvironmentsEnabled(ctx: OperationContext = {}): Promise<boolean> {
 		if (!isProjectEnvironmentsAvailable()) return false;
 		// In a transaction, hold a read lock until it commits, so turning the setting off waits for it.
+		// The locked read inserts a 'false' row when none exists, because a lock needs a row.
 		const row = ctx.trx
 			? await this.settingsRepository.getOrCreateWithReadLock(
 					PROJECT_ENVIRONMENTS_KEY,

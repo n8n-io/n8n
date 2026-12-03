@@ -2676,6 +2676,7 @@ describe('Promotions in Public API', () => {
 				settings: applySettings,
 			});
 			expect(create.status).toBe(403);
+			expect(create.body.message).toBe('Project environments are turned off on this instance');
 			expect(await createEnvironment(agent, { name: 'Instance', providerId })).toEqual(
 				expect.any(String),
 			);
