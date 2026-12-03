@@ -4099,7 +4099,7 @@ describe('TelemetryEventRelay', () => {
 					variables: 4,
 					tags: 2,
 				},
-				credentialExportPolicy: 'expression-values-only',
+				credentialExportPolicy: 'expressions-and-settings',
 				includeArchived: true,
 			};
 
@@ -4115,7 +4115,7 @@ describe('TelemetryEventRelay', () => {
 				data_table_count: 1,
 				variable_count: 4,
 				tag_count: 2,
-				credential_export_policy: 'expression-values-only',
+				credential_export_policy: 'expressions-and-settings',
 				include_archived_workflows: true,
 			});
 		});

@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import {
 	promotionBindingProjectSchema,
-	promotionCredentialExpressionValueRef,
+	promotionCredentialDataValueRef,
 	promotionDataTableChangeSchema,
 	promotionDependencyWarningSchema,
 	promotionInstanceProjectSchema,
@@ -252,7 +252,7 @@ export const promotionResourceDetailSchema = z
 				// The generator cannot read the recursive schema. Describe it, and keep its validation.
 				data: serializedCredentialDataSchema.optional().openapi({
 					type: 'object',
-					additionalProperties: promotionCredentialExpressionValueRef,
+					additionalProperties: promotionCredentialDataValueRef,
 				}),
 			}),
 		),

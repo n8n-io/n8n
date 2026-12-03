@@ -107,7 +107,7 @@ properties:
             expressionData:
               type: object
               additionalProperties:
-                $ref: promotionCredentialExpressionValue.generated.yml
+                $ref: promotionCredentialDataValue.generated.yml
               description: Credential expressions.
           required:
             - kind
