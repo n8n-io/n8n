@@ -1113,6 +1113,26 @@ describe('Workflows with other supported triggers', () => {
 			},
 			project,
 		);
+		const respondToChatWf = await createActiveWorkflow(
+			{
+				name: 'Interactive chat',
+				nodes: [
+					{ ...CHAT_TRIGGER, parameters: { options: { responseMode: 'responseNodes' } } },
+					{
+						id: 'respond-chat',
+						name: 'Respond to Chat',
+						type: '@n8n/n8n-nodes-langchain.chat',
+						typeVersion: 1.3,
+						position: [200, 0],
+						parameters: {},
+					},
+				],
+				connections: {
+					'Chat Trigger': { main: [[{ node: 'Respond to Chat', type: 'main', index: 0 }]] },
+				},
+			},
+			project,
+		);
 
 		const response = await testServer
 			.authAgentFor(editor)
@@ -1127,6 +1147,7 @@ describe('Workflows with other supported triggers', () => {
 				expect.objectContaining({ workflowId: chatWf.id, reason: null }),
 				expect.objectContaining({ workflowId: scheduleWf.id, reason: null }),
 				expect.objectContaining({ workflowId: multiPageFormWf.id, reason: 'incompatible_nodes' }),
+				expect.objectContaining({ workflowId: respondToChatWf.id, reason: 'incompatible_nodes' }),
 			]),
 		);
 	});
@@ -1173,7 +1194,7 @@ describe('Workflows with other supported triggers', () => {
 				.expect(200)
 		).body.data;
 		expect(webhookDetail.inputs.map((f) => [f.name, f.type])).toEqual([
-			['body', 'object'],
+			['body', 'any'],
 			['query', 'object'],
 			['headers', 'object'],
 		]);

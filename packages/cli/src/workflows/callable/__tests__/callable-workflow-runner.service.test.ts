@@ -1,19 +1,25 @@
 import { SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS } from '@n8n/api-types';
-import type { WorkflowsConfig } from '@n8n/config';
+import type { GlobalConfig, WorkflowsConfig } from '@n8n/config';
 import {
 	type IExecutionResponse,
 	type Project,
 	type SharedWorkflow,
 	WorkflowEntity,
 } from '@n8n/db';
-import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
-import type { INode, IRun, IWorkflowExecutionDataProcess } from 'n8n-workflow';
+import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
+import type {
+	IExecuteResponsePromiseData,
+	INode,
+	IRun,
+	IWorkflowExecutionDataProcess,
+} from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import type { ActiveExecutions } from '@/active-executions';
 import { SubworkflowPolicyDenialError } from '@/errors/subworkflow-policy-denial.error';
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
 import type { SubworkflowPolicyChecker } from '@/executions/pre-execution-checks';
+import { EXECUTION_ENDED_WITHOUT_RESPONSE } from '@/webhooks/constants';
 import type { WorkflowRunner } from '@/workflow-runner';
 
 import type { CallableWorkflowLoader } from '../callable-workflow-loader.service';
@@ -115,7 +121,7 @@ function startExecution(ctx: ReturnType<typeof setup>, executionId = 'exec-1') {
 
 const WAIT = { waitMs: 60_000 };
 
-function setup({ maxRuns = 20 } = {}) {
+function setup({ maxRuns = 20, timezone = 'America/New_York' } = {}) {
 	const loader = mock<CallableWorkflowLoader>();
 	const policyChecker = mock<SubworkflowPolicyChecker>();
 	policyChecker.isCallableByProject.mockResolvedValue(true);
@@ -130,6 +136,7 @@ function setup({ maxRuns = 20 } = {}) {
 		activeExecutions,
 		executionPersistence,
 		mock<WorkflowsConfig>({ callableMaxConcurrentRuns: maxRuns }),
+		mock<GlobalConfig>({ generic: { timezone } }),
 	);
 	return { runner, loader, policyChecker, workflowRunner, activeExecutions, executionPersistence };
 }
@@ -910,8 +917,8 @@ describe('CallableWorkflowRunner', () => {
 			});
 		});
 
-		it('describes and runs a Schedule Trigger workflow with empty input schema and timestamp pinData', async () => {
-			const ctx = setup();
+		it('describes and runs a Schedule Trigger workflow with empty input schema and instance timezone fallback', async () => {
+			const ctx = setup({ timezone: 'Asia/Tokyo' });
 			const workflow = makeWorkflow({
 				nodes: [scheduleTrigger, setNode],
 				connections: { 'Schedule Trigger': { main: [[{ node: 'Set', type: 'main', index: 0 }]] } },
@@ -934,7 +941,128 @@ describe('CallableWorkflowRunner', () => {
 			expect(runData.startNodes).toEqual([{ name: 'Schedule Trigger', sourceData: null }]);
 			expect(runData.pinData?.['Schedule Trigger']?.[0]?.json).toMatchObject({
 				timestamp: expect.any(String),
-				Timezone: expect.any(String),
+				Timezone: expect.stringMatching(/^Asia\/Tokyo \(UTC\+09:00\)$/),
+			});
+		});
+
+		it('captures Respond to Webhook response via responsePromise and ignores empty sentinels', async () => {
+			const ctx = setup();
+			const respondWebhookTrigger: INode = {
+				...webhookTrigger,
+				parameters: { responseMode: 'responseNode' },
+			};
+			const workflow = makeWorkflow({
+				nodes: [respondWebhookTrigger, setNode],
+				connections: { Webhook: { main: [[{ node: 'Set', type: 'main', index: 0 }]] } },
+			});
+			ctx.loader.loadWorkflow.mockResolvedValue(workflow);
+
+			const done = createDeferredPromise<IRun | undefined>();
+			ctx.workflowRunner.run.mockImplementationOnce(
+				async (_data, _loadStaticData, _realtime, _existing, responsePromise) => {
+					(responsePromise as IDeferredPromise<IExecuteResponsePromiseData>).resolve({
+						body: { custom: 'response' },
+						headers: {},
+						statusCode: 200,
+					});
+					return 'exec-1';
+				},
+			);
+			ctx.activeExecutions.has.mockImplementation((id) => id === 'exec-1');
+			ctx.activeExecutions.getPostExecutePromise.mockImplementation(async (id) =>
+				id === 'exec-1' ? await done.promise : undefined,
+			);
+
+			const pending = ctx.runner.run(
+				PROJECT_ID,
+				WORKFLOW_ID,
+				{ body: 'hello' },
+				{ ...WAIT, ...MCP_TRIGGERS },
+			);
+			done.resolve(completedRun());
+
+			await expect(pending).resolves.toMatchObject({
+				status: 'success',
+				output: [{ custom: 'response' }],
+			});
+
+			// When execution ends without a response node sending data, fall back to last node items.
+			const done2 = createDeferredPromise<IRun | undefined>();
+			ctx.workflowRunner.run.mockImplementationOnce(
+				async (_data, _loadStaticData, _realtime, _existing, responsePromise) => {
+					(responsePromise as IDeferredPromise<IExecuteResponsePromiseData>).resolve(
+						EXECUTION_ENDED_WITHOUT_RESPONSE,
+					);
+					return 'exec-2';
+				},
+			);
+			ctx.activeExecutions.has.mockImplementation((id) => id === 'exec-2');
+			ctx.activeExecutions.getPostExecutePromise.mockImplementation(async (id) =>
+				id === 'exec-2' ? await done2.promise : undefined,
+			);
+
+			const pending2 = ctx.runner.run(PROJECT_ID, WORKFLOW_ID, {}, { ...WAIT, ...MCP_TRIGGERS });
+			done2.resolve(completedRun());
+
+			await expect(pending2).resolves.toMatchObject({
+				status: 'success',
+				output: [{ deals: 3 }, { deals: 4 }],
+			});
+		});
+
+		it('applies Webhook responseData settings on completion', async () => {
+			const ctx = setup();
+			const firstEntryWebhook: INode = {
+				...webhookTrigger,
+				parameters: { responseMode: 'lastNode', responseData: 'firstEntryJson' },
+			};
+			const workflow = makeWorkflow({
+				nodes: [firstEntryWebhook, setNode],
+				connections: { Webhook: { main: [[{ node: 'Set', type: 'main', index: 0 }]] } },
+			});
+			ctx.loader.loadWorkflow.mockResolvedValue(workflow);
+
+			const done = startExecution(ctx);
+			const pending = ctx.runner.run(PROJECT_ID, WORKFLOW_ID, {}, { ...WAIT, ...MCP_TRIGGERS });
+			done.resolve(completedRun());
+
+			await expect(pending).resolves.toMatchObject({
+				status: 'success',
+				output: [{ deals: 3 }],
+			});
+		});
+
+		it('rejects Chat Trigger calls without chatInput and refuses Chat Trigger reaching Respond to Chat', async () => {
+			const ctx = setup();
+			const chatWorkflow = makeWorkflow({
+				nodes: [chatTrigger, setNode],
+				connections: { 'Chat Trigger': { main: [[{ node: 'Set', type: 'main', index: 0 }]] } },
+			});
+			ctx.loader.loadWorkflow.mockResolvedValue(chatWorkflow);
+
+			await expect(
+				ctx.runner.run(PROJECT_ID, WORKFLOW_ID, {}, { ...WAIT, ...MCP_TRIGGERS }),
+			).resolves.toMatchObject({ status: 'invalid_input' });
+
+			const respondToChat: INode = {
+				id: 'respond-chat',
+				name: 'Respond to Chat',
+				type: '@n8n/n8n-nodes-langchain.chat',
+				typeVersion: 1.3,
+				position: [200, 0],
+				parameters: {},
+			};
+			ctx.loader.loadWorkflow.mockResolvedValue(
+				makeWorkflow({
+					nodes: [chatTrigger, respondToChat],
+					connections: {
+						'Chat Trigger': { main: [[{ node: 'Respond to Chat', type: 'main', index: 0 }]] },
+					},
+				}),
+			);
+			await expect(ctx.runner.check(PROJECT_ID, WORKFLOW_ID, MCP_TRIGGERS)).resolves.toEqual({
+				callable: false,
+				reason: 'incompatible_nodes',
 			});
 		});
 	});

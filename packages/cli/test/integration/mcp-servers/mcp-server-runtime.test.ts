@@ -37,12 +37,14 @@ import { ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 import { Container } from '@n8n/di';
 import { LocalAuthorizationServer } from '@n8n/inbound-auth';
 import { DataSource } from '@n8n/typeorm';
-import type { INode } from 'n8n-workflow';
+import type { INode, IRun } from 'n8n-workflow';
 import type { AddressInfo } from 'node:net';
 import { v7 as uuidv7 } from 'uuid';
 import { mock } from 'vitest-mock-extended';
 
+import { ActiveExecutions } from '@/active-executions';
 import { TrustedSourceDiscoveryService } from '@/modules/inbound-auth-core/trusted-source-discovery.service';
+import { WorkflowRunner } from '@/workflow-runner';
 import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
 import { McpProtectedResource } from '@/modules/mcp/mcp-protected-resource';
 import { OAuthClient } from '@/modules/oauth-server/database/entities/oauth-client.entity';
@@ -1281,9 +1283,10 @@ describe('Custom MCP server runtime with other workflow triggers', () => {
 				inputSchema: expect.objectContaining({
 					type: 'object',
 					properties: {
-						chatInput: expect.objectContaining({ type: ['string', 'null'] }),
+						chatInput: expect.objectContaining({ type: 'string' }),
 						sessionId: expect.objectContaining({ type: ['string', 'null'] }),
 					},
+					required: ['chatInput'],
 				}),
 			}),
 			expect.objectContaining({
@@ -1340,6 +1343,85 @@ describe('Custom MCP server runtime with other workflow triggers', () => {
 			{},
 			expect.objectContaining({ waitMs: expect.any(Number) }),
 		);
+
+		await client.close();
+	});
+
+	it('runs a Webhook workflow through CallableWorkflowRunner and returns the Respond to Webhook body', async () => {
+		const slug = `webhook-respond-${uuidv7().slice(-8)}`;
+		const server = await createServer(slug, 'Webhook response test.');
+
+		const respondWf = await createActiveWorkflow(
+			{
+				name: 'Custom webhook response',
+				nodes: [
+					{
+						id: 'wh',
+						name: 'Webhook',
+						type: 'n8n-nodes-base.webhook',
+						typeVersion: 2,
+						position: [0, 0],
+						parameters: { responseMode: 'responseNode' },
+					},
+					{
+						id: 'respond',
+						name: 'Respond to Webhook',
+						type: 'n8n-nodes-base.respondToWebhook',
+						typeVersion: 1.5,
+						position: [200, 0],
+						parameters: {
+							respondWith: 'json',
+							responseBody: '{"status":"ok"}',
+						},
+					},
+				],
+				connections: {
+					Webhook: { main: [[{ node: 'Respond to Webhook', type: 'main', index: 0 }]] },
+				},
+			},
+			project,
+		);
+		await addTool(server.id, 'echo_webhook', respondWf.id, 0);
+
+		const activeExecutions = Container.get(ActiveExecutions);
+		vi.spyOn(activeExecutions, 'has').mockImplementation((id) => id === 'exec-webhook-1');
+		vi.spyOn(activeExecutions, 'getPostExecutePromise').mockResolvedValue(
+			mock<IRun>({
+				status: 'success',
+				data: {
+					resultData: {
+						runData: {
+							'Respond to Webhook': [{ data: { main: [[{ json: { raw: 'ignored' } }]] } }],
+						},
+						lastNodeExecuted: 'Respond to Webhook',
+					},
+				},
+			}),
+		);
+		const workflowRun = vi
+			.spyOn(Container.get(WorkflowRunner), 'run')
+			.mockImplementationOnce(
+				async (data, _loadStaticData, _realtime, _existing, responsePromise) => {
+					const body = data.pinData?.Webhook?.[0]?.json?.body;
+					responsePromise?.resolve({
+						body: { echoed: body, status: 'ok' },
+						headers: {},
+						statusCode: 200,
+					});
+					return 'exec-webhook-1';
+				},
+			);
+
+		const client = await connect(await tokenFor(member, resourceUrl(slug)), slug);
+		const result = await client.callTool({
+			name: 'echo_webhook',
+			arguments: { body: [{ item: 'a' }] },
+		});
+
+		expect(workflowRun).toHaveBeenCalledTimes(1);
+		expect(result).toEqual({
+			content: [{ type: 'text', text: '[{"echoed":[{"item":"a"}],"status":"ok"}]' }],
+		});
 
 		await client.close();
 	});

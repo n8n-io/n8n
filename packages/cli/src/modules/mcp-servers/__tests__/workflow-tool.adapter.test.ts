@@ -516,7 +516,7 @@ describe('WorkflowToolAdapter', () => {
 			]);
 			await expect(deps.adapter.inspect(PROJECT_ID, WORKFLOW_ID, user)).resolves.toMatchObject({
 				inputs: [
-					{ name: 'body', type: 'object' },
+					{ name: 'body', type: 'any' },
 					{ name: 'query', type: 'object' },
 					{ name: 'headers', type: 'object' },
 				],

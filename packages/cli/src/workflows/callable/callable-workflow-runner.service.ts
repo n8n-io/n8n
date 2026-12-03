@@ -1,10 +1,12 @@
 import type { SupportedCustomMcpWorkflowTrigger } from '@n8n/api-types';
-import { WorkflowsConfig } from '@n8n/config';
+import { GlobalConfig, WorkflowsConfig } from '@n8n/config';
 import type { WorkflowEntity } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { DistributiveOmit } from '@n8n/utils/types';
 import {
 	createRunExecutionData,
+	type IExecuteResponsePromiseData,
 	type INode,
 	type IPinData,
 	type IRun,
@@ -16,6 +18,7 @@ import { ActiveExecutions } from '@/active-executions';
 import { SubworkflowPolicyDenialError } from '@/errors/subworkflow-policy-denial.error';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 import { SubworkflowPolicyChecker } from '@/executions/pre-execution-checks';
+import { EXECUTION_ENDED_WITHOUT_RESPONSE } from '@/webhooks/constants';
 import { WorkflowRunner } from '@/workflow-runner';
 
 import { CallableWorkflowLoader } from './callable-workflow-loader.service';
@@ -25,6 +28,9 @@ import {
 	checkCallableWorkflowCompatibility,
 	findCallableTriggerNode,
 	inferCallableTriggerInputSchema,
+	isCapturedHttpResponse,
+	resolveCallableTriggerOutput,
+	shouldCaptureCallableTriggerResponse,
 	toCallableTriggerInputJsonSchema,
 	type CallableWorkflowInputSchema,
 	type DetectedCallableTrigger,
@@ -136,6 +142,7 @@ export class CallableWorkflowRunner {
 		private readonly activeExecutions: ActiveExecutions,
 		private readonly executionPersistence: ExecutionPersistence,
 		private readonly workflowsConfig: WorkflowsConfig,
+		private readonly globalConfig: GlobalConfig,
 	) {}
 
 	async check(
@@ -199,15 +206,42 @@ export class CallableWorkflowRunner {
 			return { status: 'invalid_input', message };
 		}
 
-		const pinData = await buildCallableTriggerPinData(trigger, parsed.data, workflow);
+		const pinData = await buildCallableTriggerPinData(
+			trigger,
+			parsed.data,
+			workflow,
+			this.globalConfig.generic.timezone,
+		);
 
 		const release = this.claimRunSlot();
 		if (!release) return { status: 'busy' };
+
+		let responsePromise: IDeferredPromise<IExecuteResponsePromiseData> | undefined;
+		let capturedResponse: IExecuteResponsePromiseData | undefined;
+		let capturedResponseSettled: Promise<void> | undefined;
+		if (shouldCaptureCallableTriggerResponse(trigger)) {
+			responsePromise = createDeferredPromise<IExecuteResponsePromiseData>();
+			capturedResponseSettled = responsePromise.promise.then(
+				(response) => {
+					if (response !== EXECUTION_ENDED_WITHOUT_RESPONSE && isCapturedHttpResponse(response)) {
+						capturedResponse = response;
+					}
+				},
+				() => {},
+			);
+		}
+
 		let executionId: string;
 		try {
-			executionId = await this.workflowRunner.run(
-				toRunData(workflow, projectId, trigger.node, pinData),
-			);
+			executionId = responsePromise
+				? await this.workflowRunner.run(
+						toRunData(workflow, projectId, trigger.node, pinData),
+						undefined,
+						undefined,
+						undefined,
+						responsePromise,
+					)
+				: await this.workflowRunner.run(toRunData(workflow, projectId, trigger.node, pinData));
 		} catch (error) {
 			release();
 			throw error;
@@ -217,6 +251,11 @@ export class CallableWorkflowRunner {
 		const run = await this.waitForRun(executionId, options.waitMs);
 		if (run === 'running' || run === 'canceled') return { status: run, executionId, finished };
 
+		if (capturedResponseSettled && capturedResponse === undefined) {
+			// Flush an already-resolved response microtask without blocking when no response was sent.
+			await Promise.race([capturedResponseSettled, Promise.resolve()]);
+		}
+
 		const execution =
 			run ??
 			(await this.executionPersistence.findSingleExecution(executionId, {
@@ -225,7 +264,7 @@ export class CallableWorkflowRunner {
 			}));
 		if (!execution) return { status: 'unknown', executionId, finished };
 		return {
-			...toRunOutcome(execution.status, execution.data, workflow.nodes),
+			...toRunOutcome(execution.status, execution.data, workflow.nodes, trigger, capturedResponse),
 			executionId,
 			finished,
 		};
@@ -387,6 +426,8 @@ function toRunOutcome(
 	status: string | undefined,
 	data: IRunExecutionData | undefined,
 	nodes: INode[],
+	trigger: DetectedCallableTrigger,
+	capturedResponse?: IExecuteResponsePromiseData,
 ): RunOutcome {
 	const normalised = normaliseExecutionStatus(status);
 	if (normalised === 'success') {
@@ -397,7 +438,11 @@ function toRunOutcome(
 		const source =
 			runData && lastNode && runData[lastNode] ? { [lastNode]: runData[lastNode] } : runData;
 		const lastNodeItems = source ? Object.values(collectResultData(source, false))[0] : undefined;
-		return { status: 'success', output: Array.isArray(lastNodeItems) ? lastNodeItems : [] };
+		const items = Array.isArray(lastNodeItems) ? lastNodeItems : [];
+		return {
+			status: 'success',
+			output: resolveCallableTriggerOutput(trigger, items, capturedResponse),
+		};
 	}
 	if (normalised === 'error') {
 		const failedNode = nodes.find((node) => node.name === data?.resultData?.lastNodeExecuted);

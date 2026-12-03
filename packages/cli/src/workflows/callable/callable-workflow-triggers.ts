@@ -6,14 +6,18 @@ import {
 } from '@n8n/api-types';
 import type { WorkflowEntity } from '@n8n/db';
 import { isRecord } from '@n8n/utils/is-record';
+import get from 'lodash/get';
 import {
+	CHAT_NODE_TYPE,
 	CHAT_TRIGGER_NODE_TYPE,
 	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
 	FORM_TRIGGER_NODE_TYPE,
 	getChildNodes,
+	RESPOND_TO_WEBHOOK_NODE_TYPE,
 	SCHEDULE_TRIGGER_NODE_TYPE,
 	WEBHOOK_NODE_TYPE,
 	type IDataObject,
+	type IExecuteResponsePromiseData,
 	type INode,
 	type IPinData,
 } from 'n8n-workflow';
@@ -41,6 +45,7 @@ export interface DetectedCallableTrigger {
 
 export interface CallableTriggerInputField extends WorkflowInputFieldDef {
 	description?: string;
+	required?: boolean;
 }
 
 /** A JSON schema of the tool input. It always describes an object. */
@@ -76,19 +81,27 @@ const CALLABLE_TRIGGER_KINDS: Record<
 };
 
 const WEBHOOK_INPUT_FIELDS: readonly CallableTriggerInputField[] = [
-	{ name: 'body', type: 'object', description: 'Request body data' },
+	{ name: 'body', type: 'any', description: 'Request body data' },
 	{ name: 'query', type: 'object', description: 'Query string parameters' },
 	{ name: 'headers', type: 'object', description: 'HTTP headers' },
 ];
 
 const CHAT_INPUT_FIELDS: readonly CallableTriggerInputField[] = [
-	{ name: 'chatInput', type: 'string', description: 'The message to send to the chat workflow' },
+	{
+		name: 'chatInput',
+		type: 'string',
+		description: 'The message to send to the chat workflow',
+		required: true,
+	},
 	{
 		name: 'sessionId',
 		type: 'string',
 		description: 'Optional session ID to continue a conversation',
 	},
 ];
+
+const VALID_SCHEMA_KEY_REGEX = /^[a-zA-Z0-9_.-]{1,64}$/;
+const MAX_SCHEMA_KEY_LENGTH = 64;
 
 function isSupportedTriggerType(type: string): type is SupportedCustomMcpWorkflowTrigger {
 	return Object.prototype.hasOwnProperty.call(CALLABLE_TRIGGER_KINDS, type);
@@ -98,22 +111,31 @@ function isDataObject(value: unknown): value is IDataObject {
 	return isRecord(value);
 }
 
+function getChatTriggerResponseMode(triggerNode: INode): string | undefined {
+	const options: unknown = triggerNode.parameters?.options;
+	return isRecord(options) && typeof options.responseMode === 'string'
+		? options.responseMode
+		: undefined;
+}
+
 /**
  * Finds the entry trigger node for a callable workflow.
- * Skips disabled triggers. When "When Executed by Another Workflow" is allowed and present,
- * it takes priority over other triggers so dual-trigger workflows keep their sub-workflow inputs.
+ * When "When Executed by Another Workflow" is allowed and present, it takes priority over other
+ * triggers — including when disabled, matching `detectTriggerNode` so existing tools do not
+ * silently switch triggers or become unavailable. Other triggers skip disabled nodes.
  */
 export function findCallableTriggerNode(
 	workflow: Pick<WorkflowEntity, 'nodes'>,
 	supportedTriggers: readonly SupportedCustomMcpWorkflowTrigger[] = SUPPORTED_WORKFLOW_TOOL_TRIGGERS,
 ): DetectedCallableTrigger | null {
 	const allowed = new Set<string>(supportedTriggers);
-	const enabledNodes = (workflow.nodes ?? []).filter((node) => !node.disabled);
+	const nodes = workflow.nodes ?? [];
+	const enabledNodes = nodes.filter((node) => !node.disabled);
 
 	if (allowed.has(EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE)) {
-		const subworkflowTrigger = enabledNodes.find(
-			(node) => node.type === EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
-		);
+		const subworkflowTrigger =
+			enabledNodes.find((node) => node.type === EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE) ??
+			nodes.find((node) => node.type === EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE);
 		if (subworkflowTrigger) {
 			return { node: subworkflowTrigger, triggerType: 'executeWorkflow' };
 		}
@@ -147,7 +169,15 @@ export function checkCallableWorkflowCompatibility(
 				])
 			: new Set(nodes.map((node) => node.name));
 
-	const incompatibleTypes: readonly string[] = INCOMPATIBLE_WORKFLOW_TOOL_BODY_NODE_TYPES;
+	const incompatibleTypes: string[] = [...INCOMPATIBLE_WORKFLOW_TOOL_BODY_NODE_TYPES];
+	if (trigger?.triggerType === 'chatTrigger') {
+		// Respond to Chat suspends the execution into waiting with no MCP resume path.
+		incompatibleTypes.push(CHAT_NODE_TYPE);
+		if (getChatTriggerResponseMode(trigger.node) === 'responseNodes') {
+			incompatibleTypes.push(RESPOND_TO_WEBHOOK_NODE_TYPE);
+		}
+	}
+
 	const hasIncompatibleNode = nodes.some(
 		(node) =>
 			!node.disabled && reachableNames.has(node.name) && incompatibleTypes.includes(node.type),
@@ -165,6 +195,13 @@ interface RawFormField {
 	fieldType?: unknown;
 	fieldValue?: unknown;
 	multiselect?: unknown;
+}
+
+interface ResolvedFormField {
+	schemaKey: string;
+	rawIdentifier: string;
+	type: string;
+	description?: string;
 }
 
 function readRawFormFields(triggerNode: INode): RawFormField[] {
@@ -208,17 +245,61 @@ function formFieldInputType(field: RawFormField): string {
 	}
 }
 
-function listFormTriggerInputFields(triggerNode: INode): CallableTriggerInputField[] {
-	const seen = new Set<string>();
-	const fields: CallableTriggerInputField[] = [];
+/**
+ * Produces a property key matching `^[a-zA-Z0-9_.-]{1,64}$` so MCP clients accept the schema,
+ * while deduplicating collisions across fields on the same form.
+ */
+function sanitizeFormFieldKey(rawIdentifier: string, index: number, usedKeys: Set<string>): string {
+	let base: string;
+	if (VALID_SCHEMA_KEY_REGEX.test(rawIdentifier)) {
+		base = rawIdentifier;
+	} else {
+		const cleaned = rawIdentifier
+			.normalize('NFKD')
+			.replace(/[\u0300-\u036f]/g, '')
+			.replace(/[^a-zA-Z0-9_.-]+/g, '_')
+			.replace(/^_+|_+$/g, '');
+		base = (cleaned || `field_${index + 1}`).slice(0, MAX_SCHEMA_KEY_LENGTH);
+	}
+
+	if (!usedKeys.has(base)) return base;
+
+	let suffixNumber = 2;
+	while (true) {
+		const suffix = `_${suffixNumber}`;
+		const candidate = `${base.slice(0, MAX_SCHEMA_KEY_LENGTH - suffix.length)}${suffix}`;
+		if (!usedKeys.has(candidate)) return candidate;
+		suffixNumber++;
+	}
+}
+
+function resolveFormTriggerFields(triggerNode: INode): ResolvedFormField[] {
+	const seenRaw = new Set<string>();
+	const usedKeys = new Set<string>();
+	const fields: ResolvedFormField[] = [];
 	for (const raw of readRawFormFields(triggerNode)) {
 		if (raw.fieldType === 'html') continue;
-		const name = formFieldIdentifier(raw, triggerNode.typeVersion);
-		if (!name || seen.has(name)) continue;
-		seen.add(name);
-		fields.push({ name, type: formFieldInputType(raw) });
+		const rawIdentifier = formFieldIdentifier(raw, triggerNode.typeVersion);
+		if (!rawIdentifier || seenRaw.has(rawIdentifier)) continue;
+		seenRaw.add(rawIdentifier);
+		const schemaKey = sanitizeFormFieldKey(rawIdentifier, fields.length, usedKeys);
+		usedKeys.add(schemaKey);
+		fields.push({
+			schemaKey,
+			rawIdentifier,
+			type: formFieldInputType(raw),
+			...(schemaKey !== rawIdentifier ? { description: rawIdentifier } : {}),
+		});
 	}
 	return fields;
+}
+
+function listFormTriggerInputFields(triggerNode: INode): CallableTriggerInputField[] {
+	return resolveFormTriggerFields(triggerNode).map(({ schemaKey, type, description }) => ({
+		name: schemaKey,
+		type,
+		...(description ? { description } : {}),
+	}));
 }
 
 function getFormHiddenFieldDefaults(triggerNode: INode): IDataObject {
@@ -255,10 +336,30 @@ export function listCallableTriggerInputFields(
 	}
 }
 
+function requiredFieldTypeToZod(type: string | undefined, label: string): z.ZodTypeAny {
+	switch (type) {
+		case 'number':
+			return z.number().describe(label);
+		case 'boolean':
+			return z.boolean().describe(label);
+		case 'array':
+			return z.array(z.unknown()).describe(label);
+		case 'object':
+			return z.record(z.unknown()).describe(label);
+		case 'any':
+			return z.unknown().describe(label);
+		default:
+			return z.string().trim().min(1).describe(label);
+	}
+}
+
 function schemaFromFields(fields: CallableTriggerInputField[]): z.ZodObject<z.ZodRawShape> | null {
 	const shape: z.ZodRawShape = {};
 	for (const field of fields) {
-		shape[field.name] = fieldTypeToZod(field.type, field.description ?? field.name);
+		const label = field.description ?? field.name;
+		shape[field.name] = field.required
+			? requiredFieldTypeToZod(field.type, label)
+			: fieldTypeToZod(field.type, label);
 	}
 	return Object.keys(shape).length > 0 ? z.object(shape) : null;
 }
@@ -300,11 +401,101 @@ export function toCallableTriggerInputJsonSchema(
 	};
 }
 
+/** Whether the trigger can receive a response via a Respond to Webhook node. */
+export function shouldCaptureCallableTriggerResponse(trigger: DetectedCallableTrigger): boolean {
+	return (
+		trigger.triggerType === 'webhook' ||
+		(trigger.triggerType === 'chatTrigger' &&
+			getChatTriggerResponseMode(trigger.node) === 'responseNode')
+	);
+}
+
+/** Whether a `sendResponse` payload came from a real response node rather than an empty sentinel. */
+export function isCapturedHttpResponse(response: unknown): response is IExecuteResponsePromiseData {
+	return (
+		isRecord(response) && ('body' in response || 'statusCode' in response || 'headers' in response)
+	);
+}
+
+function normaliseCapturedResponseOutput(response: IExecuteResponsePromiseData): unknown[] {
+	const body: unknown = 'body' in response ? response.body : response;
+	if (body === undefined) return [];
+	if (Array.isArray(body)) return body;
+	if (Buffer.isBuffer(body)) {
+		const headers = 'headers' in response && isRecord(response.headers) ? response.headers : null;
+		const contentType =
+			headers && typeof headers['content-type'] === 'string' ? headers['content-type'] : undefined;
+		return [
+			contentType?.startsWith('text/')
+				? body.toString('utf8')
+				: { data: body.toString('base64'), ...(contentType ? { mimeType: contentType } : {}) },
+		];
+	}
+	return [body];
+}
+
+/**
+ * Resolves the tool output for a completed run. Prefers any response captured from
+ * Respond to Webhook, then applies Webhook `responseData` settings before falling back to
+ * the last executed node's items.
+ */
+export function resolveCallableTriggerOutput(
+	trigger: DetectedCallableTrigger,
+	lastNodeItems: unknown[],
+	capturedResponse?: IExecuteResponsePromiseData,
+): unknown[] {
+	if (capturedResponse !== undefined) {
+		return normaliseCapturedResponseOutput(capturedResponse);
+	}
+
+	if (trigger.triggerType !== 'webhook') return lastNodeItems;
+
+	const params = trigger.node.parameters ?? {};
+	const rawOptions: unknown = params.options;
+	const options = isRecord(rawOptions) ? rawOptions : undefined;
+	const responseMode = typeof params.responseMode === 'string' ? params.responseMode : 'onReceived';
+	const responseData =
+		typeof params.responseData === 'string' && params.responseData.length > 0
+			? params.responseData
+			: options?.noResponseBody === true
+				? 'noData'
+				: undefined;
+
+	if (responseData === 'noData') return [];
+
+	if (
+		responseMode === 'onReceived' &&
+		typeof options?.responseData === 'string' &&
+		options.responseData.length > 0 &&
+		!options.responseData.trim().startsWith('=')
+	) {
+		return [options.responseData];
+	}
+
+	if (responseData === 'firstEntryJson') {
+		if (lastNodeItems.length === 0) return [];
+		let first: unknown = lastNodeItems[0];
+		const propertyName = options?.responsePropertyName;
+		if (
+			typeof propertyName === 'string' &&
+			propertyName.length > 0 &&
+			!propertyName.trim().startsWith('=')
+		) {
+			first = get(first, propertyName);
+		}
+		if (first === undefined) return [];
+		return Array.isArray(first) ? first : [first];
+	}
+
+	return lastNodeItems;
+}
+
 /** Builds the trigger pin data matching what each trigger emits in a normal run. */
 export async function buildCallableTriggerPinData(
 	trigger: DetectedCallableTrigger,
 	parsedInput: IDataObject,
 	workflow: Pick<WorkflowEntity, 'settings'>,
+	defaultTimezone?: string,
 ): Promise<IPinData> {
 	const nodeName = trigger.node.name;
 
@@ -320,7 +511,7 @@ export async function buildCallableTriggerPinData(
 							headers: isDataObject(parsedInput.headers) ? parsedInput.headers : {},
 							params: {},
 							query: isDataObject(parsedInput.query) ? parsedInput.query : {},
-							body: isDataObject(parsedInput.body) ? parsedInput.body : {},
+							body: parsedInput.body ?? {},
 						},
 					},
 				],
@@ -328,10 +519,17 @@ export async function buildCallableTriggerPinData(
 
 		case 'formTrigger': {
 			const hiddenDefaults = getFormHiddenFieldDefaults(trigger.node);
+			const keyToRawIdentifier = new Map(
+				resolveFormTriggerFields(trigger.node).map((field) => [
+					field.schemaKey,
+					field.rawIdentifier,
+				]),
+			);
 			const submittedFields: IDataObject = {};
 			for (const [key, value] of Object.entries(parsedInput)) {
 				if (value !== undefined) {
-					Object.defineProperty(submittedFields, key, {
+					const targetKey = keyToRawIdentifier.get(key) ?? key;
+					Object.defineProperty(submittedFields, targetKey, {
 						value,
 						enumerable: true,
 						writable: true,
@@ -376,11 +574,23 @@ export async function buildCallableTriggerPinData(
 			const moment = (await import('moment-timezone')).default;
 			const configuredTz = workflow.settings?.timezone;
 			const workflowTimezone =
-				typeof configuredTz === 'string' && configuredTz.length > 0 && moment.tz.zone(configuredTz)
+				typeof configuredTz === 'string' &&
+				configuredTz.length > 0 &&
+				configuredTz !== 'DEFAULT' &&
+				moment.tz.zone(configuredTz)
 					? configuredTz
 					: undefined;
+			const instanceTimezone =
+				typeof defaultTimezone === 'string' &&
+				defaultTimezone.length > 0 &&
+				moment.tz.zone(defaultTimezone)
+					? defaultTimezone
+					: undefined;
 			const timezone =
-				workflowTimezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC';
+				workflowTimezone ??
+				instanceTimezone ??
+				Intl.DateTimeFormat().resolvedOptions().timeZone ??
+				'UTC';
 			const momentTz = moment.tz(timezone);
 			return {
 				[nodeName]: [

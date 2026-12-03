@@ -1,9 +1,11 @@
 import { SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS } from '@n8n/api-types';
 import {
+	CHAT_NODE_TYPE,
 	CHAT_TRIGGER_NODE_TYPE,
 	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
 	FORM_TRIGGER_NODE_TYPE,
 	MANUAL_TRIGGER_NODE_TYPE,
+	RESPOND_TO_WEBHOOK_NODE_TYPE,
 	SCHEDULE_TRIGGER_NODE_TYPE,
 	WEBHOOK_NODE_TYPE,
 	type IConnections,
@@ -15,7 +17,10 @@ import {
 	checkCallableWorkflowCompatibility,
 	findCallableTriggerNode,
 	inferCallableTriggerInputSchema,
+	isCapturedHttpResponse,
 	listCallableTriggerInputFields,
+	resolveCallableTriggerOutput,
+	shouldCaptureCallableTriggerResponse,
 	toCallableTriggerInputJsonSchema,
 } from '../callable-workflow-triggers';
 
@@ -111,7 +116,7 @@ describe('callable-workflow-triggers', () => {
 			});
 		});
 
-		it('skips disabled triggers and falls back to the next enabled supported trigger', () => {
+		it('keeps disabled Execute Workflow Triggers in priority lookup while skipping other disabled triggers', () => {
 			const disabledExecute = { ...executeTrigger, disabled: true };
 			const disabledWebhook = { ...webhookTrigger, disabled: true };
 
@@ -121,8 +126,33 @@ describe('callable-workflow-triggers', () => {
 					SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS,
 				),
 			).toEqual({
-				node: webhookTrigger,
-				triggerType: 'webhook',
+				node: disabledExecute,
+				triggerType: 'executeWorkflow',
+			});
+
+			expect(findCallableTriggerNode({ nodes: [disabledExecute] })).toEqual({
+				node: disabledExecute,
+				triggerType: 'executeWorkflow',
+			});
+
+			expect(
+				findCallableTriggerNode(
+					{ nodes: [disabledExecute, executeTrigger] },
+					SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS,
+				),
+			).toEqual({
+				node: executeTrigger,
+				triggerType: 'executeWorkflow',
+			});
+
+			expect(
+				findCallableTriggerNode(
+					{ nodes: [disabledWebhook, chatTrigger] },
+					SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS,
+				),
+			).toEqual({
+				node: chatTrigger,
+				triggerType: 'chatTrigger',
 			});
 
 			expect(
@@ -190,13 +220,71 @@ describe('callable-workflow-triggers', () => {
 				),
 			).toBe('no_supported_trigger');
 		});
+
+		it('refuses a Chat Trigger workflow that reaches a Respond to Chat node', () => {
+			const respondToChat = makeNode(CHAT_NODE_TYPE, 'Respond to Chat');
+			const chatWithResponseNodes = makeNode(CHAT_TRIGGER_NODE_TYPE, 'When chat message received', {
+				typeVersion: 1.4,
+				parameters: { options: { responseMode: 'responseNodes' } },
+			});
+			const connections: IConnections = {
+				'When chat message received': {
+					main: [[{ node: 'Respond to Chat', type: 'main', index: 0 }]],
+				},
+			};
+
+			expect(
+				checkCallableWorkflowCompatibility(
+					{ nodes: [chatWithResponseNodes, respondToChat], connections },
+					SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS,
+				),
+			).toBe('incompatible_nodes');
+
+			expect(
+				checkCallableWorkflowCompatibility(
+					{ nodes: [chatWithResponseNodes, { ...respondToChat, disabled: true }], connections },
+					SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS,
+				),
+			).toBeNull();
+		});
+
+		it('refuses a Chat Trigger in responseNodes mode that reaches Respond to Webhook, but allows responseNode mode', () => {
+			const respondToWebhook = makeNode(RESPOND_TO_WEBHOOK_NODE_TYPE, 'Respond to Webhook');
+			const connections: IConnections = {
+				'When chat message received': {
+					main: [[{ node: 'Respond to Webhook', type: 'main', index: 0 }]],
+				},
+			};
+
+			const responseNodesChat = makeNode(CHAT_TRIGGER_NODE_TYPE, 'When chat message received', {
+				typeVersion: 1.4,
+				parameters: { options: { responseMode: 'responseNodes' } },
+			});
+			expect(
+				checkCallableWorkflowCompatibility(
+					{ nodes: [responseNodesChat, respondToWebhook], connections },
+					SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS,
+				),
+			).toBe('incompatible_nodes');
+
+			const responseNodeChat = makeNode(CHAT_TRIGGER_NODE_TYPE, 'When chat message received', {
+				typeVersion: 1.4,
+				parameters: { options: { responseMode: 'responseNode' } },
+			});
+			expect(
+				checkCallableWorkflowCompatibility(
+					{ nodes: [responseNodeChat, respondToWebhook], connections },
+					SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS,
+				),
+			).toBeNull();
+		});
 	});
 
 	describe('input fields and schemas', () => {
-		it('exposes body, query, and headers for a Webhook trigger', () => {
+		it('exposes body (any), query, and headers for a Webhook trigger', () => {
 			const trigger = { node: webhookTrigger, triggerType: 'webhook' as const };
 			expect(listCallableTriggerInputFields(trigger)).toEqual([
-				{ name: 'body', type: 'object', description: 'Request body data' },
+				{ name: 'body', type: 'any', description: 'Request body data' },
 				{ name: 'query', type: 'object', description: 'Query string parameters' },
 				{ name: 'headers', type: 'object', description: 'HTTP headers' },
 			]);
@@ -206,8 +294,6 @@ describe('callable-workflow-triggers', () => {
 					body: {
 						anyOf: [
 							{
-								type: 'object',
-								additionalProperties: {},
 								description: 'Request body data',
 							},
 							{ type: 'null' },
@@ -239,15 +325,14 @@ describe('callable-workflow-triggers', () => {
 				},
 				additionalProperties: false,
 			});
-			expect(inferCallableTriggerInputSchema(trigger).safeParse({ body: { a: 1 } }).success).toBe(
-				true,
-			);
-			expect(
-				inferCallableTriggerInputSchema(trigger).safeParse({ body: 'not-object' }).success,
-			).toBe(false);
+			const schema = inferCallableTriggerInputSchema(trigger);
+			expect(schema.safeParse({ body: { a: 1 } }).success).toBe(true);
+			expect(schema.safeParse({ body: [{ a: 1 }] }).success).toBe(true);
+			expect(schema.safeParse({ body: 'raw text' }).success).toBe(true);
+			expect(schema.safeParse({ query: 'not-object' }).success).toBe(false);
 		});
 
-		it('extracts Form Trigger fields with version-aware names and type mapping', () => {
+		it('extracts Form Trigger fields with version-aware names, sanitized schema keys, and type mapping', () => {
 			const trigger = { node: formTrigger, triggerType: 'formTrigger' as const };
 			expect(listCallableTriggerInputFields(trigger)).toEqual([
 				{ name: 'full_name', type: 'string' },
@@ -266,13 +351,26 @@ describe('callable-workflow-triggers', () => {
 						values: [
 							{ fieldLabel: 'Your Name', fieldName: 'ignored_in_v2_3', fieldType: 'text' },
 							{ fieldLabel: 'Your Name', fieldType: 'text' },
+							{ fieldLabel: 'Your  Name', fieldType: 'text' },
+							{ fieldLabel: '名前', fieldType: 'text' },
+							{ fieldLabel: 'a'.repeat(80), fieldType: 'text' },
 						],
 					},
 				},
 			});
-			expect(
-				listCallableTriggerInputFields({ node: legacyForm, triggerType: 'formTrigger' }),
-			).toEqual([{ name: 'Your Name', type: 'string' }]);
+			const legacyFields = listCallableTriggerInputFields({
+				node: legacyForm,
+				triggerType: 'formTrigger',
+			});
+			expect(legacyFields).toEqual([
+				{ name: 'Your_Name', type: 'string', description: 'Your Name' },
+				{ name: 'Your_Name_2', type: 'string', description: 'Your  Name' },
+				{ name: 'field_3', type: 'string', description: '名前' },
+				{ name: 'a'.repeat(64), type: 'string', description: 'a'.repeat(80) },
+			]);
+			for (const field of legacyFields) {
+				expect(field.name).toMatch(/^[a-zA-Z0-9_.-]{1,64}$/);
+			}
 		});
 
 		it('handles Form Trigger with empty fields or JSON definition', () => {
@@ -310,13 +408,14 @@ describe('callable-workflow-triggers', () => {
 			).toEqual([]);
 		});
 
-		it('exposes chatInput and sessionId for a Chat Trigger', () => {
+		it('exposes required chatInput and optional sessionId for a Chat Trigger', () => {
 			const trigger = { node: chatTrigger, triggerType: 'chatTrigger' as const };
 			expect(listCallableTriggerInputFields(trigger)).toEqual([
 				{
 					name: 'chatInput',
 					type: 'string',
 					description: 'The message to send to the chat workflow',
+					required: true,
 				},
 				{
 					name: 'sessionId',
@@ -328,7 +427,8 @@ describe('callable-workflow-triggers', () => {
 				type: 'object',
 				properties: {
 					chatInput: {
-						type: ['string', 'null'],
+						type: 'string',
+						minLength: 1,
 						description: 'The message to send to the chat workflow',
 					},
 					sessionId: {
@@ -336,8 +436,15 @@ describe('callable-workflow-triggers', () => {
 						description: 'Optional session ID to continue a conversation',
 					},
 				},
+				required: ['chatInput'],
 				additionalProperties: false,
 			});
+			const schema = inferCallableTriggerInputSchema(trigger);
+			expect(schema.safeParse({}).success).toBe(false);
+			expect(schema.safeParse({ chatInput: '' }).success).toBe(false);
+			expect(schema.safeParse({ chatInput: '   ' }).success).toBe(false);
+			expect(schema.safeParse({ chatInput: null }).success).toBe(false);
+			expect(schema.safeParse({ chatInput: 'Hello' }).success).toBe(true);
 		});
 
 		it('exposes an empty strict object schema for a Schedule Trigger', () => {
@@ -354,7 +461,7 @@ describe('callable-workflow-triggers', () => {
 	});
 
 	describe('buildCallableTriggerPinData', () => {
-		it('builds webhook pinData with headers, params, query, and body defaults', async () => {
+		it('builds webhook pinData with headers, params, query, and passes non-object bodies through unchanged', async () => {
 			const trigger = { node: webhookTrigger, triggerType: 'webhook' as const };
 			const pinData = await buildCallableTriggerPinData(
 				trigger,
@@ -374,9 +481,22 @@ describe('callable-workflow-triggers', () => {
 					},
 				],
 			});
+
+			const arrayBody = await buildCallableTriggerPinData(
+				trigger,
+				{ body: [{ id: 1 }, { id: 2 }] },
+				{},
+			);
+			expect(arrayBody.Webhook[0].json.body).toEqual([{ id: 1 }, { id: 2 }]);
+
+			const textBody = await buildCallableTriggerPinData(trigger, { body: 'plain text' }, {});
+			expect(textBody.Webhook[0].json.body).toBe('plain text');
+
+			const emptyBody = await buildCallableTriggerPinData(trigger, { body: undefined }, {});
+			expect(emptyBody.Webhook[0].json.body).toEqual({});
 		});
 
-		it('builds formTrigger pinData with submittedAt, formMode, hidden defaults, and caller values', async () => {
+		it('builds formTrigger pinData with submittedAt, formMode, hidden defaults, caller values, and reverse-mapped labels', async () => {
 			const trigger = { node: formTrigger, triggerType: 'formTrigger' as const };
 			const pinData = await buildCallableTriggerPinData(
 				trigger,
@@ -402,6 +522,33 @@ describe('callable-workflow-triggers', () => {
 				{},
 			);
 			expect(overridden['On form submission'][0].json.source).toBe('custom');
+
+			const labelForm = makeNode(FORM_TRIGGER_NODE_TYPE, 'Legacy Form', {
+				typeVersion: 2.3,
+				parameters: {
+					formFields: {
+						values: [
+							{ fieldLabel: 'First Name', fieldType: 'text' },
+							{ fieldLabel: 'Lead Source', fieldType: 'hiddenField', fieldValue: 'default-src' },
+						],
+					},
+				},
+			});
+			const mapped = await buildCallableTriggerPinData(
+				{ node: labelForm, triggerType: 'formTrigger' },
+				{ First_Name: 'Ada', Lead_Source: 'override-src' },
+				{},
+			);
+			expect(mapped['Legacy Form']).toEqual([
+				{
+					json: {
+						submittedAt: expect.any(String),
+						formMode: 'mcp',
+						'First Name': 'Ada',
+						'Lead Source': 'override-src',
+					},
+				},
+			]);
 		});
 
 		it('builds chatTrigger pinData with action sendMessage and explicit or generated sessionId', async () => {
@@ -440,12 +587,13 @@ describe('callable-workflow-triggers', () => {
 			]);
 		});
 
-		it('builds scheduleTrigger pinData with timestamp fields in the workflow timezone', async () => {
+		it('builds scheduleTrigger pinData with workflow timezone, falling back to instance generic timezone', async () => {
 			const trigger = { node: scheduleTrigger, triggerType: 'scheduleTrigger' as const };
 			const pinData = await buildCallableTriggerPinData(
 				trigger,
 				{},
 				{ settings: { timezone: 'Europe/Berlin' } },
+				'Asia/Tokyo',
 			);
 
 			const json = pinData['Schedule Trigger'][0].json;
@@ -462,6 +610,144 @@ describe('callable-workflow-triggers', () => {
 				Second: expect.stringMatching(/^\d{2}$/),
 				Timezone: expect.stringMatching(/^Europe\/Berlin \(UTC[+-]\d{2}:\d{2}\)$/),
 			});
+
+			const defaultFallback = await buildCallableTriggerPinData(
+				trigger,
+				{},
+				{ settings: { timezone: 'DEFAULT' } },
+				'Asia/Tokyo',
+			);
+			expect(defaultFallback['Schedule Trigger'][0].json.Timezone).toMatch(
+				/^Asia\/Tokyo \(UTC\+09:00\)$/,
+			);
+
+			const missingFallback = await buildCallableTriggerPinData(
+				trigger,
+				{},
+				{},
+				'America/New_York',
+			);
+			expect(missingFallback['Schedule Trigger'][0].json.Timezone).toMatch(
+				/^America\/New_York \(UTC[+-]\d{2}:\d{2}\)$/,
+			);
+		});
+	});
+
+	describe('response capture and output resolution', () => {
+		it('captures responses for Webhook and Chat Trigger in responseNode mode', () => {
+			expect(
+				shouldCaptureCallableTriggerResponse({ node: webhookTrigger, triggerType: 'webhook' }),
+			).toBe(true);
+			expect(
+				shouldCaptureCallableTriggerResponse({
+					node: makeNode(CHAT_TRIGGER_NODE_TYPE, 'Chat', {
+						parameters: { options: { responseMode: 'responseNode' } },
+					}),
+					triggerType: 'chatTrigger',
+				}),
+			).toBe(true);
+			expect(
+				shouldCaptureCallableTriggerResponse({ node: chatTrigger, triggerType: 'chatTrigger' }),
+			).toBe(false);
+			expect(
+				shouldCaptureCallableTriggerResponse({
+					node: scheduleTrigger,
+					triggerType: 'scheduleTrigger',
+				}),
+			).toBe(false);
+
+			expect(isCapturedHttpResponse({ body: { ok: true }, headers: {}, statusCode: 200 })).toBe(
+				true,
+			);
+			expect(isCapturedHttpResponse({})).toBe(false);
+		});
+
+		it('returns Respond to Webhook response bodies when captured', () => {
+			const trigger = { node: webhookTrigger, triggerType: 'webhook' as const };
+			const lastNodeItems = [{ ignored: true }];
+
+			expect(
+				resolveCallableTriggerOutput(trigger, lastNodeItems, {
+					body: { answer: 42 },
+					headers: {},
+					statusCode: 200,
+				}),
+			).toEqual([{ answer: 42 }]);
+
+			expect(
+				resolveCallableTriggerOutput(trigger, lastNodeItems, {
+					body: [{ id: 1 }, { id: 2 }],
+					headers: {},
+					statusCode: 200,
+				}),
+			).toEqual([{ id: 1 }, { id: 2 }]);
+
+			expect(
+				resolveCallableTriggerOutput(trigger, lastNodeItems, {
+					body: 'Workflow completed',
+					headers: {},
+					statusCode: 200,
+				}),
+			).toEqual(['Workflow completed']);
+
+			expect(
+				resolveCallableTriggerOutput(trigger, lastNodeItems, {
+					body: undefined as unknown as null,
+					headers: {},
+					statusCode: 204,
+				}),
+			).toEqual([]);
+		});
+
+		it('applies Webhook responseData settings when no Respond to Webhook response was captured', () => {
+			const items = [{ id: 1, nested: { label: 'first' } }, { id: 2 }];
+
+			const firstEntry = {
+				node: makeNode(WEBHOOK_NODE_TYPE, 'Webhook', {
+					parameters: { responseMode: 'lastNode', responseData: 'firstEntryJson' },
+				}),
+				triggerType: 'webhook' as const,
+			};
+			expect(resolveCallableTriggerOutput(firstEntry, items)).toEqual([items[0]]);
+
+			const firstEntryProperty = {
+				node: makeNode(WEBHOOK_NODE_TYPE, 'Webhook', {
+					parameters: {
+						responseMode: 'lastNode',
+						responseData: 'firstEntryJson',
+						options: { responsePropertyName: 'nested.label' },
+					},
+				}),
+				triggerType: 'webhook' as const,
+			};
+			expect(resolveCallableTriggerOutput(firstEntryProperty, items)).toEqual(['first']);
+
+			const noData = {
+				node: makeNode(WEBHOOK_NODE_TYPE, 'Webhook', {
+					parameters: { responseMode: 'lastNode', responseData: 'noData' },
+				}),
+				triggerType: 'webhook' as const,
+			};
+			expect(resolveCallableTriggerOutput(noData, items)).toEqual([]);
+
+			const noBodyOption = {
+				node: makeNode(WEBHOOK_NODE_TYPE, 'Webhook', {
+					parameters: { responseMode: 'onReceived', options: { noResponseBody: true } },
+				}),
+				triggerType: 'webhook' as const,
+			};
+			expect(resolveCallableTriggerOutput(noBodyOption, items)).toEqual([]);
+
+			const customOnReceived = {
+				node: makeNode(WEBHOOK_NODE_TYPE, 'Webhook', {
+					parameters: { responseMode: 'onReceived', options: { responseData: 'Accepted' } },
+				}),
+				triggerType: 'webhook' as const,
+			};
+			expect(resolveCallableTriggerOutput(customOnReceived, items)).toEqual(['Accepted']);
+
+			const defaultWebhook = { node: webhookTrigger, triggerType: 'webhook' as const };
+			expect(resolveCallableTriggerOutput(defaultWebhook, items)).toEqual(items);
 		});
 	});
 });
