@@ -100,7 +100,7 @@ async function share() {
 		data-test-id="agent-chat-generating"
 	>
 		<div :class="$style.generatingLabel">
-			<N8nSpinner size="small" />
+			<N8nSpinner size="large" />
 			<span>{{ i18n.baseText('agents.chat.richBlock.generating') }}<i :class="$style.dots" /></span>
 		</div>
 		<span :class="$style.bar" />
