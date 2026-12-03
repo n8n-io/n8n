@@ -9,7 +9,7 @@ const toolTable = 'mcp_server_tool';
  * through a custom MCP server, including who called it, which tool ran, how long it took,
  * and its outcome.
  */
-export class CreateMcpServerToolCallTable1796303960885 implements ReversibleMigration {
+export class CreateMcpServerToolCallTable1796327881234 implements ReversibleMigration {
 	async up({ schemaBuilder: { createTable, column } }: MigrationContext) {
 		await createTable(toolCallTable)
 			.withColumns(

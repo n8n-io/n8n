@@ -10,7 +10,7 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { v7 as uuidv7 } from 'uuid';
 
-const migrationName = 'CreateMcpServerToolCallTable1796303960885';
+const migrationName = 'CreateMcpServerToolCallTable1796327881234';
 const tableName = 'mcp_server_tool_call';
 
 describe('CreateMcpServerToolCallTable migration', () => {
