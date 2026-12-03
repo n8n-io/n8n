@@ -49,10 +49,9 @@ const withoutPolicy = computed(() => (projects.value ?? []).filter((p) => !p.has
 const canAdd = computed(() => withoutPolicy.value.length > 0);
 
 async function reload() {
-	const loaded = await load();
-	loading.value = false;
 	// A policy change moves the access of the picked type too.
-	void typeAccess.refresh();
+	const [loaded] = await Promise.all([load(), typeAccess.refresh()]);
+	loading.value = false;
 	return loaded;
 }
 

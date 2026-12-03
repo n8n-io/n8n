@@ -34,7 +34,6 @@ describe('useTypeProjectAccess', () => {
 		expect(column.value?.state).toBe('loading');
 		await flushPromises();
 		expect(column.value).toMatchObject({
-			displayName: 'Notion',
 			state: 'loaded',
 			instance: 'deny',
 		});
@@ -58,7 +57,7 @@ describe('useTypeProjectAccess', () => {
 		slow.resolve(response('deny'));
 		await flushPromises();
 
-		expect(column.value).toMatchObject({ displayName: 'Slack', instance: 'allow' });
+		expect(column.value).toMatchObject({ state: 'loaded', instance: 'allow' });
 	});
 
 	it('shows no rows of the previous type while the new pick loads', async () => {
@@ -73,7 +72,7 @@ describe('useTypeProjectAccess', () => {
 		picked.value = SLACK;
 		await flushPromises();
 
-		expect(column.value).toMatchObject({ displayName: 'Slack', state: 'loading' });
+		expect(column.value?.state).toBe('loading');
 		expect(column.value?.projects.size).toBe(0);
 	});
 

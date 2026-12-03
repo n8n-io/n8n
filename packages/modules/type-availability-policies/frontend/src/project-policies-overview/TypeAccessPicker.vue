@@ -2,6 +2,7 @@
 import { N8nCombobox2, N8nNodeIcon, type ComboboxItem } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { matchesAllTerms } from '@n8n/utils/search/matches-all-terms';
 import { computed, onMounted, ref, shallowRef } from 'vue';
 
 import type { PickedType } from './useTypeProjectAccess';
@@ -61,16 +62,14 @@ const modelValue = computed(() =>
 
 // The picked type always stays among the items, so the combobox can show its label.
 const items = computed<ComboboxItem[]>(() => {
-	const rawQuery = searchTerm.value.trim().toLowerCase();
-	// After a pick the input holds the picked label. Then the list shows all types again.
-	const query = rawQuery === picked.value?.displayName.toLowerCase() ? '' : rawQuery;
-	const matches = (option: TypeOption) =>
-		!query ||
-		option.displayName.toLowerCase().includes(query) ||
-		option.name.toLowerCase().includes(query);
+	const query = searchTerm.value;
+	const selected = optionsByValue.value.get(modelValue.value);
 	const group = (kind: RestrictedTypeKind, label: string): ComboboxItem[] => {
-		const shown = options.value[kind].filter(matches).slice(0, MAX_OPTIONS_PER_KIND);
-		const selected = optionsByValue.value.get(modelValue.value);
+		const shown: TypeOption[] = [];
+		for (const option of options.value[kind]) {
+			if (shown.length === MAX_OPTIONS_PER_KIND) break;
+			if (matchesAllTerms(query, [option.displayName, option.name])) shown.push(option);
+		}
 		if (selected?.kind === kind && !shown.includes(selected)) shown.push(selected);
 		const groupItems = shown.map(({ value, displayName }) => ({ value, label: displayName }));
 		return groupItems.length > 0 ? [{ type: 'group', label, items: groupItems }] : [];
@@ -83,6 +82,12 @@ const items = computed<ComboboxItem[]>(() => {
 		),
 	];
 });
+
+// On close the combobox puts the picked label back as the search term, so each open starts with
+// every type listed.
+function onOpenChange(open: boolean) {
+	if (open) searchTerm.value = '';
+}
 
 function onUpdate(value: unknown) {
 	const option = typeof value === 'string' ? optionsByValue.value.get(value) : undefined;
@@ -128,6 +133,7 @@ onMounted(async () => {
 		data-test-id="project-policies-type-access"
 		@update:model-value="onUpdate"
 		@update:search-term="(value: string) => (searchTerm = value)"
+		@update:open="onOpenChange"
 	>
 		<template #item-leading="{ item, ui }">
 			<N8nNodeIcon v-bind="iconOf(item.value)" :size="16" :class="ui.class" />

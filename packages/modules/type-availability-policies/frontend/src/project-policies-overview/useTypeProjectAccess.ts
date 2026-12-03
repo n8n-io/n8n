@@ -14,7 +14,6 @@ export type PickedType = { kind: RestrictedTypeKind; name: string; displayName: 
 
 /** What the access column of the overview shows for the picked type. */
 export type TypeAccessColumn = {
-	displayName: string;
 	state: 'loading' | 'failed' | 'loaded';
 	/** The instance policy alone, so it can be `delegate`. */
 	instance?: PolicyAction;
@@ -58,7 +57,6 @@ export function useTypeProjectAccess() {
 		if (!type) return null;
 		const response = result.value;
 		return {
-			displayName: type.displayName,
 			state: response ? 'loaded' : failed.value ? 'failed' : 'loading',
 			instance: response?.instance.access,
 			projects: new Map(response?.projects.map((project) => [project.projectId, project])),

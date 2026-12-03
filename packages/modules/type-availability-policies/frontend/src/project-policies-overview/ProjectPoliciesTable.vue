@@ -146,12 +146,12 @@ const headers = computed<Array<TableHeader<OverviewRow>>>(() => {
 		width,
 		resize: false,
 	});
-	const typeAccessColumn = props.typeAccess
+	const typeAccessColumn = selectedType.value
 		? [
 				{
 					...blank('typeAccess', 200),
 					title: i18n.baseText('typeAvailabilityPolicies.projectsOverview.typeAccess.column', {
-						interpolate: { name: props.typeAccess.displayName },
+						interpolate: { name: selectedType.value.displayName },
 					}),
 				},
 			]
