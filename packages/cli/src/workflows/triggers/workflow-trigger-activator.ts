@@ -633,6 +633,37 @@ export class WorkflowTriggerActivator {
 		);
 	}
 
+	/**
+	 * Registers an activation error for a failed async trigger node and runs the error workflow.
+	 * Does nothing unless the workflow is published and the node is in its published version.
+	 */
+	async reportAsyncTriggerFailure(workflowId: string, nodeId: string, error: Error): Promise<void> {
+		const workflowData =
+			await this.triggerExecutionContextFactory.findPublishedWorkflowData(workflowId);
+		if (!workflowData) return;
+
+		const node = workflowData.nodes.find((candidate) => candidate.id === nodeId);
+		if (!node) return;
+
+		const mode = 'trigger';
+		const activationError = this.createRuntimeFailureError(node, error);
+		this.errorReporter.warn(activationError, {
+			extra: { workflowId, nodeId: node.id, nodeName: node.name, mode },
+			shouldBeLogged: true,
+		});
+
+		await this.reportActivationError(workflowId, error, activationError, workflowData, mode);
+	}
+
+	/** Clears the workflow's activation error. Does nothing unless the workflow is published. */
+	async reportAsyncTriggerRecovered(workflowId: string): Promise<void> {
+		const workflowData =
+			await this.triggerExecutionContextFactory.findPublishedWorkflowData(workflowId);
+		if (!workflowData) return;
+
+		await this.activationErrorsService.deregister(workflowId);
+	}
+
 	private emitTriggerOperation(
 		operation: PublicationTriggerOperation,
 		result: PublicationOperationResult,
@@ -1141,10 +1172,7 @@ export class WorkflowTriggerActivator {
 	}): Promise<void> {
 		const workflowId = workflow.id;
 
-		const activationError = new WorkflowActivationError(
-			`The trigger node "${node.name}" failed at runtime and was deactivated`,
-			{ cause: error, node, level: 'warning' },
-		);
+		const activationError = this.createRuntimeFailureError(node, error);
 		this.errorReporter.warn(activationError, {
 			extra: { workflowId, nodeId: node.id, nodeName: node.name, mode, activation },
 			shouldBeLogged: true,
@@ -1153,9 +1181,7 @@ export class WorkflowTriggerActivator {
 		try {
 			await this.nonWebhookTriggerRegistrar.deregister(workflowId, node.id);
 
-			await this.activationErrorsService.register(workflowId, error.message);
-
-			this.triggerExecutionContextFactory.executeErrorWorkflow(activationError, workflowData, mode);
+			await this.reportActivationError(workflowId, error, activationError, workflowData, mode);
 
 			// `addTriggers` does not own the expression isolate, so acquire it per attempt.
 			await retryTriggerActivation(
@@ -1185,5 +1211,24 @@ export class WorkflowTriggerActivator {
 				extra: { workflowId, nodeId: node.id, nodeName: node.name },
 			});
 		}
+	}
+
+	private createRuntimeFailureError(node: INode, error: Error): WorkflowActivationError {
+		return new WorkflowActivationError(
+			`The trigger node "${node.name}" failed at runtime and was deactivated`,
+			{ cause: error, node, level: 'warning' },
+		);
+	}
+
+	private async reportActivationError(
+		workflowId: string,
+		error: Error,
+		activationError: WorkflowActivationError,
+		workflowData: IWorkflowBase,
+		mode: WorkflowExecuteMode,
+	): Promise<void> {
+		await this.activationErrorsService.register(workflowId, error.message);
+
+		this.triggerExecutionContextFactory.executeErrorWorkflow(activationError, workflowData, mode);
 	}
 }
