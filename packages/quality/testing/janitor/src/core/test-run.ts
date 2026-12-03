@@ -30,7 +30,10 @@ export interface TestRunArgs {
 	turboFlags: string[];
 	/** Turbo package filters that choose the job's packages. */
 	filters: string[];
-	/** Arguments after `--`, forwarded to every task (for example `--shard=1/2`). */
+	/**
+	 * Arguments after `--`, forwarded to every task. Turbo hashes them into every
+	 * task of the run, the dependency builds included, so CI does not use them.
+	 */
 	taskArgs: string[];
 }
 
