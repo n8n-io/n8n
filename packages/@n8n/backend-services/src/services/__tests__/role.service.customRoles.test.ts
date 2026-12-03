@@ -344,5 +344,43 @@ describe('RoleService custom role scope whitelist', () => {
 				credentialConnectionCleanupProxy.cleanupOrphanedEntriesForUsers.mock.invocationCallOrder[0],
 			);
 		});
+
+		it('skips connection cleanup when no users hold the role inside the transaction', async () => {
+			const txCtx: OperationContext = { trx: mock<Transaction>() };
+			transactionRunner.run.mockImplementationOnce(async (_ctx, fn) => await fn(txCtx));
+
+			const customRole = {
+				slug: 'project:custom-abc123',
+				roleType: 'project',
+				systemRole: false,
+				scopes: [],
+			} as unknown as Role;
+			const targetRole = {
+				slug: 'project:viewer',
+				roleType: 'project',
+				systemRole: true,
+				scopes: [],
+			} as unknown as Role;
+
+			roleRepository.findBySlug.mockResolvedValueOnce(customRole).mockResolvedValueOnce(targetRole);
+			roleRepository.countUsersWithRole.mockResolvedValueOnce(1);
+			roleDeletionCheckProxy.findRoleDeletionBlockers.mockResolvedValueOnce([]);
+			roleRepository.findUserIdsWithRole.mockResolvedValueOnce([]);
+
+			await roleService.removeCustomRole({
+				slug: 'project:custom-abc123',
+				reassignRoleSlug: 'project:viewer',
+				userId: 'admin-id',
+			});
+
+			expect(roleRepository.reassignUsersAndRemove).toHaveBeenCalledWith(
+				customRole,
+				'project:viewer',
+				txCtx,
+			);
+			expect(
+				credentialConnectionCleanupProxy.cleanupOrphanedEntriesForUsers,
+			).not.toHaveBeenCalled();
+		});
 	});
 });
