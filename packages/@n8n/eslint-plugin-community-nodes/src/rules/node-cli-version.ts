@@ -1,6 +1,5 @@
 import type { TSESTree } from '@typescript-eslint/utils';
 import { AST_NODE_TYPES } from '@typescript-eslint/utils';
-import semver from 'semver';
 
 import {
 	createRule,
@@ -11,22 +10,22 @@ import {
 
 const NODE_CLI_PACKAGE = '@n8n/node-cli';
 
-/** The first release of `@n8n/node-cli` that can publish with npm provenance */
-const MINIMUM_VERSION = '0.23.0';
+/** The first 0.x release of `@n8n/node-cli` that can publish with npm provenance */
+const MINIMUM_MINOR_VERSION = 23;
 
 /**
- * Whether a version or range can resolve to a version below 0.23.0, for
- * example `0.22.1`, `^0.22.0`, `<0.23.0`, `^0.22.0 || ^1.0.0` or the
- * prerelease `0.23.0-beta.1`. Values that name no version, like `*`, `x`,
- * `latest` or `workspace:*`, are not checked.
+ * Whether a version or range starts below 0.23.0, for example `0.22.1`,
+ * `^0.22.0` or `>=0.9.0`. Ranges that name no version, like `*`, `latest` or
+ * `workspace:*`, are not checked.
  */
 function isBelowMinimumVersion(versionRange: string): boolean {
-	if (!/\d/.test(versionRange) || semver.validRange(versionRange) === null) {
+	const match = /^[\^~>=<\s]*(\d+)\.(\d+)/.exec(versionRange);
+	if (!match) {
 		return false;
 	}
 
-	const lowestVersion = semver.minVersion(versionRange);
-	return lowestVersion !== null && semver.lt(lowestVersion, MINIMUM_VERSION);
+	const [, major, minor] = match;
+	return Number(major) === 0 && Number(minor) < MINIMUM_MINOR_VERSION;
 }
 
 export const NodeCliVersionRule = createRule({

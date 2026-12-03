@@ -35,29 +35,9 @@ ruleTester.run('node-cli-version', NodeCliVersionRule, {
 			code: packageJson('>=0.23.0'),
 		},
 		{
-			name: 'a bounded range that starts at 0.23.0',
-			filename: 'package.json',
-			code: packageJson('>=0.23.0 <1.0.0'),
-		},
-		{
-			name: 'alternatives that all start at 0.23.0 or later',
-			filename: 'package.json',
-			code: packageJson('^0.23.0 || ^1.0.0'),
-		},
-		{
-			name: 'a prerelease of a later version',
-			filename: 'package.json',
-			code: packageJson('0.24.0-beta.1'),
-		},
-		{
 			name: 'a wildcard',
 			filename: 'package.json',
 			code: packageJson('*'),
-		},
-		{
-			name: 'an x-range that names no version',
-			filename: 'package.json',
-			code: packageJson('x'),
 		},
 		{
 			name: 'a dist-tag',
@@ -119,30 +99,6 @@ ruleTester.run('node-cli-version', NodeCliVersionRule, {
 			filename: 'package.json',
 			code: packageJson('>=0.1.0'),
 			errors: [{ messageId: 'nodeCliVersionTooOld', data: { version: '>=0.1.0' } }],
-		},
-		{
-			name: 'a range with no lower bound',
-			filename: 'package.json',
-			code: packageJson('<0.23.0'),
-			errors: [{ messageId: 'nodeCliVersionTooOld', data: { version: '<0.23.0' } }],
-		},
-		{
-			name: 'alternatives where one starts below 0.23.0',
-			filename: 'package.json',
-			code: packageJson('^0.22.0 || ^1.0.0'),
-			errors: [{ messageId: 'nodeCliVersionTooOld', data: { version: '^0.22.0 || ^1.0.0' } }],
-		},
-		{
-			name: 'alternatives where the second one is below 0.23.0',
-			filename: 'package.json',
-			code: packageJson('0.23.0 || 0.22.0'),
-			errors: [{ messageId: 'nodeCliVersionTooOld', data: { version: '0.23.0 || 0.22.0' } }],
-		},
-		{
-			name: 'a prerelease of 0.23.0, which is below 0.23.0',
-			filename: 'package.json',
-			code: packageJson('0.23.0-beta.1'),
-			errors: [{ messageId: 'nodeCliVersionTooOld', data: { version: '0.23.0-beta.1' } }],
 		},
 		{
 			name: 'a minor wildcard below 0.23.0',

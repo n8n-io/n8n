@@ -6,9 +6,9 @@
 
 ## Rule Details
 
-Community nodes are published to npm with provenance, so n8n can verify the build source. `@n8n/node-cli` supports that from version 0.23.0. The rule reports an `@n8n/node-cli` entry in `devDependencies` of `package.json` that can resolve to a version below 0.23.0. It compares the whole range, so it reports `0.22.1`, `^0.22.0`, `>=0.9.0`, `<0.23.0`, `^0.22.0 || ^1.0.0`, and the prerelease `0.23.0-beta.1`, which is below 0.23.0.
+Community nodes are published to npm with provenance, so n8n can verify the build source. `@n8n/node-cli` supports that from version 0.23.0. The rule reports an `@n8n/node-cli` entry in `devDependencies` of `package.json` that starts below 0.23.0, such as `0.22.1`, `^0.22.0` or `>=0.9.0`.
 
-Values that name no version, such as `*`, `latest` or `workspace:*`, are not checked. A package without `@n8n/node-cli` in `devDependencies` is not checked either.
+Ranges that name no version, such as `*`, `latest` or `workspace:*`, are not checked. A package without `@n8n/node-cli` in `devDependencies` is not checked either.
 
 See [Submit community nodes](https://docs.n8n.io/integrations/creating-nodes/deploy/submit-community-nodes/#publishing-to-npm).
 
