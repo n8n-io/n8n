@@ -812,13 +812,17 @@ export class AgentRuntimeReconstructionService {
 			if (options.abortSignal?.aborted) void this.closeCancelledRuntime(runtime.agent);
 			throw error;
 		}
-		const guardrailWorkflowContext = hasWorkflowGuardrail(options.config)
-			? await this.buildWorkflowToolContext(
-					this.toolRunIdentity(options, backgroundTasksEnabled),
-					options.instrumentation?.configureToolAdditionalData,
-					options.user,
-				)
-			: undefined;
+		// Tool guardrails ride the approvals module: without it, saved guardrail
+		// configs stay inert at run time and a stale entry must not run checks.
+		const toolGuardrailsEnabled = Container.get(AgentsConfig).humanReviewEnabled;
+		const guardrailWorkflowContext =
+			toolGuardrailsEnabled && hasWorkflowGuardrail(options.config)
+				? await this.buildWorkflowToolContext(
+						this.toolRunIdentity(options, backgroundTasksEnabled),
+						options.instrumentation?.configureToolAdditionalData,
+						options.user,
+					)
+				: undefined;
 		return {
 			agent: runtime.agent,
 			toolRegistry: buildToolRegistry(runtime.resolvedTools),
@@ -829,10 +833,12 @@ export class AgentRuntimeReconstructionService {
 			...(options.config.credential === AI_GATEWAY_MANAGED_TAG
 				? { modelCredentialGatewayManaged: true }
 				: {}),
-			...(options.config.config?.guardrails?.tools?.length
+			...(toolGuardrailsEnabled && options.config.config?.guardrails?.tools?.length
 				? { toolGuardrails: options.config.config.guardrails.tools }
 				: {}),
-			...(runtime.guardrailModel !== undefined ? { guardrailModel: runtime.guardrailModel } : {}),
+			...(toolGuardrailsEnabled && runtime.guardrailModel !== undefined
+				? { guardrailModel: runtime.guardrailModel }
+				: {}),
 			...(guardrailWorkflowContext !== undefined ? { guardrailWorkflowContext } : {}),
 		};
 	}
