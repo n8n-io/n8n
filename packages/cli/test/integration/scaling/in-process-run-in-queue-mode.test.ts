@@ -1,7 +1,10 @@
-import { createTeamProject, createWorkflow, testDb } from '@n8n/backend-test-utils';
+import { createTeamProject, createWorkflow, mockLogger, testDb } from '@n8n/backend-test-utils';
+import { Publisher } from '@n8n/backend-services';
 import { ExecutionsConfig, GlobalConfig } from '@n8n/config';
 import type { WorkflowEntity } from '@n8n/db';
+import { ExecutionRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { InstanceSettings } from 'n8n-core';
 import type {
 	IExecuteFunctions,
@@ -16,8 +19,12 @@ import { v4 as uuid } from 'uuid';
 import { mock } from 'vitest-mock-extended';
 
 import { ActiveExecutions } from '@/active-executions';
+import { ExecutionCrashService } from '@/executions/execution-crash.service';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
+import { InProcessRunLeases } from '@/scaling/in-process-run-leases';
 import { ScalingService } from '@/scaling/scaling.service';
+
+import { createExecution } from '../shared/db/executions';
 import { WorkflowRunner } from '@/workflow-runner';
 
 import * as utils from '../shared/utils';
@@ -55,6 +62,19 @@ describe('A run with in-process hooks in queue mode', () => {
 	let workflowRunner: WorkflowRunner;
 	let activeExecutions: ActiveExecutions;
 	const queue = mock<ScalingService>();
+	/** Stands in for Redis, which this test does not have. Every main shares it. */
+	const redis = new Map<string, string>();
+	const publisher = mock<Publisher>({
+		set: async (key: string, value: string) => {
+			redis.set(key, value);
+		},
+		get: async (key: string) => redis.get(key) ?? null,
+		clear: async (key: string) => {
+			redis.delete(key);
+		},
+	});
+	/** Queue recovery as the leader runs it, with a queue that holds no jobs. */
+	let recovery: ScalingService;
 
 	beforeAll(async () => {
 		await testDb.init();
@@ -70,13 +90,32 @@ describe('A run with in-process hooks in queue mode', () => {
 		Container.get(InstanceSettings).markAsLeader();
 		// The queue the runner would enqueue on. No test here expects a job.
 		Container.set(ScalingService, queue);
+		Container.set(Publisher, publisher);
 
 		workflowRunner = Container.get(WorkflowRunner);
 		activeExecutions = Container.get(ActiveExecutions);
+
+		recovery = new ScalingService(
+			mockLogger(),
+			mock(),
+			mock(),
+			mock(),
+			Container.get(GlobalConfig),
+			Container.get(ExecutionRepository),
+			mock(),
+			Container.get(InstanceSettings),
+			mock(),
+			mock(),
+			Container.get(ExecutionCrashService),
+			mock(),
+			Container.get(InProcessRunLeases),
+		);
 	});
 
 	beforeEach(async () => {
 		vi.clearAllMocks();
+		redis.clear();
+		vi.spyOn(recovery, 'findJobsByStatus').mockResolvedValue([]);
 		await testDb.truncate(['WorkflowEntity', 'ExecutionEntity', 'Project']);
 		workflow = await createWorkflow(httpWorkflowFixture(), await createTeamProject('Test Project'));
 	});
@@ -150,4 +189,58 @@ describe('A run with in-process hooks in queue mode', () => {
 			expect(activeExecutions.has(executionId)).toBe(false);
 		},
 	);
+
+	describe('when queue recovery sweeps during the run', () => {
+		it('does not mark the run as crashed', async () => {
+			const crashed = vi.spyOn(Container.get(ExecutionCrashService), 'markAsCrashed');
+			const nodeReached = createDeferredPromise();
+			const sweepDone = createDeferredPromise();
+
+			const executionId = await workflowRunner.run(
+				runData('manual', (additionalData) => {
+					additionalData.evalNodeMockHandler = async (context: IExecuteFunctions) => {
+						if (context.getNode().name !== HTTP) return undefined;
+						// Hold the run in `running` until the sweep is over.
+						nodeReached.resolve();
+						await sweepDone.promise;
+						return [[{ json: { mocked: true } }]];
+					};
+				}),
+			);
+
+			await nodeReached.promise;
+			const executionRepository = Container.get(ExecutionRepository);
+			await expect(executionRepository.findOneBy({ id: executionId })).resolves.toMatchObject({
+				status: 'running',
+			});
+
+			await recovery.recoverFromQueue();
+
+			await expect(executionRepository.findOneBy({ id: executionId })).resolves.toMatchObject({
+				status: 'running',
+			});
+			expect(crashed).not.toHaveBeenCalled();
+
+			sweepDone.resolve();
+			const run = await activeExecutions.getPostExecutePromise(executionId);
+
+			expect(run?.status).toBe('success');
+			expect(crashed).not.toHaveBeenCalled();
+			// The lease ends with the run, so a later sweep treats a stuck row as dangling.
+			await vi.waitFor(() => expect(redis.size).toBe(0));
+		});
+
+		it('still marks a run without a live lease as crashed, e.g. from a main that died', async () => {
+			const dangling = await createExecution(
+				{ status: 'running', finished: false, stoppedAt: null, mode: 'manual' },
+				workflow,
+			);
+
+			await recovery.recoverFromQueue();
+
+			await expect(
+				Container.get(ExecutionRepository).findOneBy({ id: dangling.id }),
+			).resolves.toMatchObject({ status: 'crashed' });
+		});
+	});
 });

@@ -64,6 +64,7 @@ import { OwnershipService } from '@/services/ownership.service';
 import { Telemetry } from '@/telemetry';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
 import { EXECUTION_ENDED_WITHOUT_RESPONSE } from '@/webhooks/constants';
+import { InProcessRunLeases } from '@/scaling/in-process-run-leases';
 import type { Job, JobFinishedProps } from '@/scaling/scaling.types';
 import { WorkflowRunner } from '@/workflow-runner';
 import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
@@ -1509,6 +1510,8 @@ describe('run', () => {
 		});
 
 		describe('in queue mode', () => {
+			const leases = mockInstance(InProcessRunLeases);
+
 			beforeEach(() => {
 				globalConfig.executions.mode = 'queue';
 			});
@@ -1534,6 +1537,36 @@ describe('run', () => {
 				},
 			);
 
+			it('holds a lease for a run on this main until the run settles', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				const postExecute = createDeferredPromise<IRun | undefined>();
+				vi.spyOn(Container.get(ActiveExecutions), 'getPostExecutePromise').mockReturnValue(
+					postExecute.promise,
+				);
+
+				const executionId = await runner.run(data);
+
+				// Queue recovery on the leader skips a run with a lease.
+				expect(leases.acquire).toHaveBeenCalledExactlyOnceWith(executionId);
+				expect(leases.release).not.toHaveBeenCalled();
+
+				postExecute.resolve(undefined);
+
+				await vi.waitFor(() => expect(leases.release).toHaveBeenCalledExactlyOnceWith(executionId));
+			});
+
+			it('releases the lease when the run fails to start', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				vi.spyOn(runner, 'runMainProcess').mockRejectedValueOnce(new Error('start failed'));
+
+				await expect(runner.run(data)).rejects.toThrow('start failed');
+
+				expect(leases.acquire).toHaveBeenCalledExactlyOnceWith('1');
+				expect(leases.release).toHaveBeenCalledExactlyOnceWith('1');
+			});
+
 			it('still sends a run without the callback to a worker', async () => {
 				const { data } = arrangeRunDeps();
 				data.configureAdditionalData = undefined;
@@ -1543,6 +1576,8 @@ describe('run', () => {
 
 				expect(enqueueExecution).toHaveBeenCalledOnce();
 				expect(WorkflowExecute.prototype.processRunExecutionData).not.toHaveBeenCalled();
+				// The Bull job is what queue recovery looks for.
+				expect(leases.acquire).not.toHaveBeenCalled();
 			});
 		});
 	});

@@ -596,6 +596,7 @@ export class WorkflowRunner {
 		const shouldReloadStaticData = loadStaticData === true;
 
 		const onQueueWorker = runsOnQueueWorker(this.executionsConfig, data);
+		const inProcessLease = onQueueWorker ? undefined : await this.leaseInQueueMode(executionId);
 		try {
 			if (onQueueWorker) {
 				await this.enqueueExecution(
@@ -619,6 +620,7 @@ export class WorkflowRunner {
 			// A failed start means the post-execute promise that normally clears the
 			// heartbeat never settles, so clear it here.
 			heartbeat?.stop();
+			await inProcessLease?.release();
 			throw error;
 		}
 
@@ -655,7 +657,28 @@ export class WorkflowRunner {
 			});
 		}
 
+		if (inProcessLease) {
+			// The run saves its final status before this promise settles.
+			void this.activeExecutions
+				.getPostExecutePromise(executionId)
+				.then(inProcessLease.release, inProcessLease.release);
+		}
+
 		return executionId;
+	}
+
+	/**
+	 * In queue mode, take a lease for a run that stays in this process. Without it, queue
+	 * recovery on the leader finds no Bull job for the run and marks it as crashed.
+	 */
+	private async leaseInQueueMode(executionId: string) {
+		if (this.executionsConfig.mode !== 'queue') return undefined;
+
+		const { InProcessRunLeases } = await import('@/scaling/in-process-run-leases.js');
+		const leases = Container.get(InProcessRunLeases);
+		await leases.acquire(executionId);
+
+		return { release: async () => await leases.release(executionId) };
 	}
 
 	private setupV1StreamingHeartbeat(
