@@ -110,4 +110,36 @@ describe('DitherTrailGrid', () => {
 		expect(mockContext.getImageData).not.toHaveBeenCalled();
 		unmount();
 	});
+
+	it('cancels a pending animation frame when collapsed to 0x0', () => {
+		const requestFrame = vi.fn(() => 42);
+		const cancelFrame = vi.fn();
+		vi.stubGlobal('requestAnimationFrame', requestFrame);
+		vi.stubGlobal('cancelAnimationFrame', cancelFrame);
+
+		mockClientWidth = 80;
+		mockClientHeight = 40;
+		vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect').mockReturnValue({
+			left: 0,
+			right: 80,
+			top: 0,
+			bottom: 40,
+			width: 80,
+			height: 40,
+			x: 0,
+			y: 0,
+			toJSON: () => ({}),
+		});
+
+		const { unmount } = renderComponent();
+		window.dispatchEvent(new PointerEvent('pointermove', { clientX: 16, clientY: 16 }));
+		expect(requestFrame).toHaveBeenCalledTimes(1);
+
+		mockClientWidth = 0;
+		mockClientHeight = 0;
+		resizeCallback?.([], {} as ResizeObserver);
+
+		expect(cancelFrame).toHaveBeenCalledWith(42);
+		unmount();
+	});
 });

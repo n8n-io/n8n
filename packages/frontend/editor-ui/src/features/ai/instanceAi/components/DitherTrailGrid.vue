@@ -196,6 +196,7 @@ function draw(timestamp = performance.now()) {
 	const canvas = canvasRef.value;
 	const context = canvas?.getContext('2d');
 	if (!canvas || !context || canvas.width <= 0 || canvas.height <= 0) {
+		if (animationFrame !== undefined) cancelAnimationFrame(animationFrame);
 		animationFrame = undefined;
 		return;
 	}
