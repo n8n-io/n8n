@@ -134,7 +134,6 @@ function setup({ maxRuns = 20, timezone = 'America/New_York' } = {}) {
 	const executionPersistence = mock<ExecutionPersistence>();
 	const webhookResponseRelay = mock<WebhookResponseRelay>();
 	webhookResponseRelay.restoreOffloadedBody.mockImplementation(async (response) => response);
-	webhookResponseRelay.deleteOffloadedBody.mockResolvedValue(undefined);
 	const binaryDataService = mock<BinaryDataService>();
 	const binaryDataAccessService = mock<BinaryDataAccessService>();
 	binaryDataAccessService.assertIsAllowed.mockResolvedValue(undefined);
@@ -1129,12 +1128,12 @@ describe('CallableWorkflowRunner', () => {
 
 				expect(ctx.webhookResponseRelay.restoreOffloadedBody).toHaveBeenCalledWith(offloaded, {
 					reclaim: true,
-					context: { workflowId: expect.any(String), executionId: 'exec-binary' },
+					context: expect.objectContaining({ workflowId: expect.any(String) }),
 				});
 				expect(result).toMatchObject({ status: 'success', output: [{ big: 'payload' }] });
 			});
 
-			it('deletes an offloaded body that the call does not read because the run still runs', async () => {
+			it('reclaims an offloaded body when it arrives, also when the run still runs', async () => {
 				const ctx = setup();
 				ctx.loader.loadWorkflow.mockResolvedValue(
 					makeWorkflow({
@@ -1163,13 +1162,10 @@ describe('CallableWorkflowRunner', () => {
 				);
 
 				expect(result).toMatchObject({ status: 'running' });
-				await vi.waitFor(() =>
-					expect(ctx.webhookResponseRelay.deleteOffloadedBody).toHaveBeenCalledWith(offloaded, {
-						workflowId: expect.any(String),
-						executionId: 'exec-slow',
-					}),
-				);
-				expect(ctx.webhookResponseRelay.restoreOffloadedBody).not.toHaveBeenCalled();
+				expect(ctx.webhookResponseRelay.restoreOffloadedBody).toHaveBeenCalledWith(offloaded, {
+					reclaim: true,
+					context: expect.objectContaining({ workflowId: expect.any(String) }),
+				});
 				never.resolve(undefined);
 			});
 

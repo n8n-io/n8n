@@ -236,15 +236,27 @@ export class CallableWorkflowRunner {
 		if (!release) return { status: 'busy' };
 
 		let responsePromise: IDeferredPromise<IExecuteResponsePromiseData> | undefined;
-		let capturedResponse: IExecuteResponsePromiseData | undefined;
+		let capturedRead: Promise<CapturedRead> | undefined;
 		let capturedResponseSettled: Promise<void> | undefined;
+		// The run id is set once the runner returns it. A response can arrive before that.
+		const readContext: { workflowId: string; executionId?: string } = { workflowId: workflow.id };
 		if (shouldCaptureCallableTriggerResponse(trigger)) {
 			responsePromise = createDeferredPromise<IExecuteResponsePromiseData>();
 			capturedResponseSettled = responsePromise.promise.then(
 				(response) => {
-					if (response !== EXECUTION_ENDED_WITHOUT_RESPONSE && isCapturedHttpResponse(response)) {
-						capturedResponse = response;
+					if (response === EXECUTION_ENDED_WITHOUT_RESPONSE || !isCapturedHttpResponse(response)) {
+						return;
 					}
+					// Read the body while the run is alive, as a real webhook response does: a run
+					// that does not save its data deletes its execution and its files when it ends.
+					// The read also deletes an offloaded body, also when the call stops waiting first.
+					capturedRead = this.readCapturedResponse(response, readContext).then(
+						(read): CapturedRead => ({ ok: true, response: read }),
+						(error: unknown): CapturedRead => ({
+							ok: false,
+							message: error instanceof Error ? error.message : String(error),
+						}),
+					);
 				},
 				() => {},
 			);
@@ -265,26 +277,14 @@ export class CallableWorkflowRunner {
 			release();
 			throw error;
 		}
+		readContext.executionId = executionId;
 		const finished = this.whenFinished(executionId).finally(release);
 		const started = { executionId, finished, trigger: trigger.triggerType };
-		const relayContext = { workflowId: workflow.id, executionId };
-		// A call that returns without the response deletes an offloaded body, also one that arrives later.
-		const discardCapturedResponse = () => {
-			void capturedResponseSettled?.then(async () => {
-				if (capturedResponse === undefined) return;
-				await this.webhookResponseRelay
-					.deleteOffloadedBody(capturedResponse, relayContext)
-					.catch(() => {});
-			});
-		};
 
 		const run = await this.waitForRun(executionId, options.waitMs);
-		if (run === 'running' || run === 'canceled') {
-			discardCapturedResponse();
-			return { status: run, ...started };
-		}
+		if (run === 'running' || run === 'canceled') return { status: run, ...started };
 
-		if (capturedResponseSettled && capturedResponse === undefined) {
+		if (capturedResponseSettled && capturedRead === undefined) {
 			// Flush an already-resolved response microtask without blocking when no response was sent.
 			await Promise.race([capturedResponseSettled, Promise.resolve()]);
 		}
@@ -295,24 +295,11 @@ export class CallableWorkflowRunner {
 				includeData: true,
 				unflattenData: true,
 			}));
-		if (!execution) {
-			discardCapturedResponse();
-			return { status: 'unknown', ...started };
-		}
+		if (!execution) return { status: 'unknown', ...started };
 
-		let response: IExecuteResponsePromiseData | undefined;
-		if (capturedResponse !== undefined) {
-			try {
-				response = await this.readCapturedResponse(
-					capturedResponse,
-					relayContext,
-					execution.data?.binaryDataAccess,
-				);
-			} catch (error) {
-				const message = error instanceof Error ? error.message : String(error);
-				return { status: 'error', error: { message }, ...started };
-			}
-		}
+		const read = capturedRead ? await capturedRead : undefined;
+		if (read && !read.ok) return { status: 'error', error: { message: read.message }, ...started };
+		const response = read?.ok ? read.response : undefined;
 		return {
 			...toRunOutcome(execution.status, execution.data, workflow.nodes, trigger, response),
 			...started,
@@ -326,8 +313,7 @@ export class CallableWorkflowRunner {
 	 */
 	private async readCapturedResponse(
 		captured: IExecuteResponsePromiseData,
-		context: { workflowId: string; executionId: string },
-		grantedBinaryDataIds: string[] | undefined,
+		context: { workflowId: string; executionId?: string },
 	): Promise<IExecuteResponsePromiseData> {
 		// This call is the only reader of the response, so it deletes the stored body.
 		const response = await this.webhookResponseRelay.restoreOffloadedBody(captured, {
@@ -337,11 +323,7 @@ export class CallableWorkflowRunner {
 		const binaryData = storedBinaryData(response.body);
 		if (!binaryData) return response;
 		// The same check as a real webhook response: the file must belong to this workflow or run.
-		await this.binaryDataAccessService.assertIsAllowed(
-			binaryData.id,
-			context.workflowId,
-			grantedBinaryDataIds,
-		);
+		await this.binaryDataAccessService.assertIsAllowed(binaryData.id, context.workflowId);
 		const headers = isRecord(response.headers) ? response.headers : {};
 		return {
 			...response,
@@ -507,6 +489,10 @@ function isRunStatus(status: string): status is CallableWorkflowRunStatus {
 }
 
 type RunOutcome = DistributiveOmit<CallableWorkflowStartedRun, 'executionId' | 'finished'>;
+
+type CapturedRead =
+	| { ok: true; response: IExecuteResponsePromiseData }
+	| { ok: false; message: string };
 
 /** The binary file of a Respond to Webhook body in external storage, sent as `{ binaryData }`. */
 function storedBinaryData(body: unknown): (IBinaryData & { id: string }) | null {
