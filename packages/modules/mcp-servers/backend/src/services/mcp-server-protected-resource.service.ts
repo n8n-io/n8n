@@ -51,9 +51,9 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 
 	forServer(server: McpServer): ProtectedResource {
 		const url = this.serverUrl(server);
-		// The server row can change between the sign-in and a later request: read it again.
+		// The server row or the instance switch can change between sign-in and a later request.
 		const current = async () => {
-			const found = await this.servers.findBySlug(server.slug);
+			const found = await this.findServer(server.slug);
 			return found?.id === server.id ? found : null;
 		};
 		return {

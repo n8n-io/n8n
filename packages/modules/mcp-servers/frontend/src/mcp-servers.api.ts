@@ -19,6 +19,7 @@ import type {
 	McpServerToolDraftSource,
 	McpServerToolResponse,
 	McpServerWorkflowToolDraftResponse,
+	McpServersSettingsDto,
 	UpdateMcpServerDto,
 	UpdateMcpServerNodeToolDto,
 	UpdateMcpServerToolDto,
@@ -337,4 +338,17 @@ export async function removeMcpServerUser(
 		'DELETE',
 		`${serverPath(projectId, serverId)}/connections/${userId}`,
 	);
+}
+
+export async function getMcpServersSettings(
+	context: IRestApiContext,
+): Promise<McpServersSettingsDto> {
+	return await makeRestApiRequest(context, 'GET', '/mcp-servers/settings');
+}
+
+export async function updateMcpServersSettings(
+	context: IRestApiContext,
+	body: McpServersSettingsDto,
+): Promise<McpServersSettingsDto> {
+	return await makeRestApiRequest(context, 'PUT', '/mcp-servers/settings', body);
 }

@@ -117,8 +117,8 @@ export const RESOURCES = {
 	mcp: ['manage', 'oauth'] as const,
 	mcpApiKey: ['create', 'rotate'] as const,
 	// Custom MCP servers of a project. `mcp` is the instance MCP. `connect` lets a person
-	// connect an AI client to a server.
-	mcpServer: [...DEFAULT_OPERATIONS, 'connect'] as const,
+	// connect an AI client to a server. `manage` lets an instance admin enable or disable the feature.
+	mcpServer: [...DEFAULT_OPERATIONS, 'connect', 'manage'] as const,
 	chatHub: ['manage', 'message'] as const,
 	chatHubAgent: [...DEFAULT_OPERATIONS] as const,
 	breakingChanges: ['list', 'migrate'] as const,

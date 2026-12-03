@@ -1,0 +1,126 @@
+import { CUSTOM_MCP_SERVERS_FLAG, CUSTOM_MCP_SERVERS_FLAG_VARIANT } from '@n8n/api-types';
+import { ModuleRegistry } from '@n8n/backend-common';
+import {
+	clearMcpServerTables,
+	createMcpServer,
+	findMcpServer,
+} from '@n8n/backend-module-mcp-servers/testing';
+import { PostHogClient, Publisher } from '@n8n/backend-services';
+import { createTeamProject, mockInstance } from '@n8n/backend-test-utils';
+import { SettingsRepository, type Project, type User } from '@n8n/db';
+import { Container } from '@n8n/di';
+import { v7 as uuidv7 } from 'uuid';
+
+import { createAdmin, createMember, createOwner } from '../shared/db/users';
+import type { SuperAgentTest } from '../shared/types';
+import * as utils from '../shared/utils/';
+
+describe('Custom MCP servers admin switch', () => {
+	const publisher = mockInstance(Publisher);
+	const server = utils.setupTestServer({
+		endpointGroups: ['mcp-servers', 'module-settings'],
+		modules: ['mcp-servers'],
+	});
+
+	let ownerUser: User;
+	let owner: SuperAgentTest;
+	let admin: SuperAgentTest;
+	let member: SuperAgentTest;
+	let project: Project;
+
+	function setFlag(on: boolean) {
+		vi.mocked(Container.get(PostHogClient).getFeatureFlagForInstance).mockImplementation(
+			async (flag) =>
+				on && flag === CUSTOM_MCP_SERVERS_FLAG ? CUSTOM_MCP_SERVERS_FLAG_VARIANT : undefined,
+		);
+	}
+
+	beforeAll(async () => {
+		ownerUser = await createOwner();
+		owner = server.authAgentFor(ownerUser);
+		admin = server.authAgentFor(await createAdmin());
+		member = server.authAgentFor(await createMember());
+		project = await createTeamProject('Marketing', ownerUser);
+	});
+
+	beforeEach(async () => {
+		await clearMcpServerTables();
+		setFlag(true);
+		await owner.put('/mcp-servers/settings').send({ enabled: true }).expect(200);
+		publisher.publishCommand.mockClear();
+	});
+
+	it('defaults to enabled and exposes the setting in module-settings', async () => {
+		const settingsResponse = await owner.get('/mcp-servers/settings').expect(200);
+		expect(settingsResponse.body.data).toEqual({ enabled: true });
+
+		const moduleSettingsResponse = await owner.get('/module-settings').expect(200);
+		expect(moduleSettingsResponse.body.data['mcp-servers']).toEqual({ enabled: true });
+	});
+
+	it('lets an owner or admin turn the feature off, hides all surfaces, and keeps saved servers', async () => {
+		const serverId = uuidv7();
+		await createMcpServer({
+			id: serverId,
+			projectId: project.id,
+			name: 'Sales tools',
+			slug: 'sales-tools',
+		});
+
+		await owner.get('/mcp-servers').expect(200);
+		await owner.get(`/projects/${project.id}/mcp-servers`).expect(200);
+		await owner.get('/mcp-servers/share/sales-tools').expect(200);
+		await server.authlessAgent.get('/mcp-servers/share/sales-tools/public').expect(200);
+
+		const updateResponse = await admin
+			.put('/mcp-servers/settings')
+			.send({ enabled: false })
+			.expect(200);
+
+		expect(updateResponse.body.data).toEqual({ enabled: false });
+		expect(Container.get(ModuleRegistry).settings.get('mcp-servers')).toEqual({ enabled: false });
+		expect(publisher.publishCommand).toHaveBeenCalledWith({
+			command: 'reload-mcp-servers-settings',
+		});
+		expect((await Container.get(SettingsRepository).findByKey('mcpServers.enabled'))?.value).toBe(
+			'false',
+		);
+
+		// Settings route stays reachable so an admin can turn the feature back on.
+		const afterDisable = await owner.get('/mcp-servers/settings').expect(200);
+		expect(afterDisable.body.data).toEqual({ enabled: false });
+
+		// Builder, share, and runtime routes return 404 while off.
+		await owner.get('/mcp-servers').expect(404);
+		await owner.get(`/projects/${project.id}/mcp-servers`).expect(404);
+		await owner.get('/mcp-servers/share/sales-tools').expect(404);
+		await server.authlessAgent.get('/mcp-servers/share/sales-tools/public').expect(404);
+		await server.restlessAgent.post('/mcp-servers/sales-tools').send({}).expect(404);
+
+		// Saved server row stays intact in the database.
+		expect(await findMcpServer(serverId)).not.toBeNull();
+
+		// Turning the switch back on restores access immediately.
+		await owner.put('/mcp-servers/settings').send({ enabled: true }).expect(200);
+
+		await owner.get('/mcp-servers').expect(200);
+		await owner.get(`/projects/${project.id}/mcp-servers`).expect(200);
+		await owner.get('/mcp-servers/share/sales-tools').expect(200);
+	});
+
+	it('requires an authenticated admin and a boolean payload', async () => {
+		await server.authlessAgent.get('/mcp-servers/settings').expect(401);
+		await server.authlessAgent.put('/mcp-servers/settings').send({ enabled: false }).expect(401);
+		await member.get('/mcp-servers/settings').expect(403);
+		await member.put('/mcp-servers/settings').send({ enabled: false }).expect(403);
+		await admin.put('/mcp-servers/settings').send({ enabled: 'false' }).expect(400);
+		await admin.put('/mcp-servers/settings').send({ enabled: false, extra: true }).expect(400);
+	});
+
+	it('returns 404 when the rollout PostHog flag is off', async () => {
+		setFlag(false);
+
+		await owner.get('/mcp-servers/settings').expect(404);
+		await owner.put('/mcp-servers/settings').send({ enabled: false }).expect(404);
+	});
+});

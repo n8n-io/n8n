@@ -19,6 +19,7 @@ export { DraftMcpServerAgentToolDto } from './mcp-server/draft-mcp-server-agent-
 export { AddMcpServerNodeToolDto } from './mcp-server/add-mcp-server-node-tool.dto';
 export { UpdateMcpServerNodeToolDto } from './mcp-server/update-mcp-server-node-tool.dto';
 export { BlockMcpServerUserDto } from './mcp-server/block-mcp-server-user.dto';
+export { McpServersSettingsDto } from './mcp-server/mcp-servers-settings.dto';
 
 export { AiChatRequestDto } from './ai/ai-chat-request.dto';
 export type {

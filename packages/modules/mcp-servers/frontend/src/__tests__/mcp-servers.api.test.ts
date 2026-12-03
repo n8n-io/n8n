@@ -7,7 +7,9 @@ import {
 	draftWorkflowTool,
 	getMcpServerPublicShare,
 	getMcpServerShare,
+	getMcpServersSettings,
 	getToolDetail,
+	updateMcpServersSettings,
 } from '../mcp-servers.api';
 
 const makeRestApiRequest = vi.hoisted(() => vi.fn());
@@ -112,5 +114,17 @@ describe('tool draft request', () => {
 			'/projects/project-1/mcp-servers/server-1/tools/tool-1/draft',
 			{ field: 'toolName', persist: false },
 		);
+	});
+});
+
+describe('settings requests', () => {
+	it('reads and updates /mcp-servers/settings', async () => {
+		await getMcpServersSettings(context);
+		expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'GET', '/mcp-servers/settings');
+
+		await updateMcpServersSettings(context, { enabled: false });
+		expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'PUT', '/mcp-servers/settings', {
+			enabled: false,
+		});
 	});
 });

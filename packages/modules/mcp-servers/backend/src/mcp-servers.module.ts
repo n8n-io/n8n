@@ -26,10 +26,15 @@ export class McpServersModule implements ModuleInterface {
 		Container.set(RefreshTokenPort, adapters.refreshTokens);
 		await import('./controllers/mcp-servers.controller.js');
 		await import('./controllers/mcp-servers-list.controller.js');
+		await import('./controllers/mcp-servers-settings.controller.js');
 		await import('./controllers/mcp-server-tools.controller.js');
 		await import('./controllers/mcp-server-share.controller.js');
 		await import('./controllers/mcp-server-access.controller.js');
 		await import('./controllers/mcp-server-runtime.controller.js');
+		const { McpServersSettingsService } = await import(
+			'./services/mcp-servers-settings.service.js'
+		);
+		await Container.get(McpServersSettingsService).init();
 		const { ProtectedResourceRegistry } = await import('@n8n/backend-services/auth');
 		const { McpServerProtectedResource } = await import(
 			'./services/mcp-server-protected-resource.service.js'
@@ -37,6 +42,19 @@ export class McpServersModule implements ModuleInterface {
 		Container.get(ProtectedResourceRegistry).registerResolver(
 			Container.get(McpServerProtectedResource),
 		);
+	}
+
+	/**
+	 * Settings exposed to the frontend under `/rest/module-settings`.
+	 * Shape: `{ 'mcp-servers': { enabled: boolean } }`.
+	 */
+	async settings() {
+		const { McpServersSettingsService } = await import(
+			'./services/mcp-servers-settings.service.js'
+		);
+		return {
+			enabled: Container.get(McpServersSettingsService).isEnabled(),
+		};
 	}
 
 	async entities() {
