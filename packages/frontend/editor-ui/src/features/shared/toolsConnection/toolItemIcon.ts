@@ -6,7 +6,11 @@ import type { NodeIconSource, ToolConnectionItem, ToolIconSource } from './types
 export function resolveToolItemIcon(item: ToolConnectionItem): ToolIconSource | null {
 	if (item.iconSource) return item.iconSource;
 	if (item.kind !== 'node') return null;
-	const source = getNodeIconSource(useNodeTypesStore().getNodeType(item.nodeTypeName), null, null);
+	const source = getNodeIconSource(
+		useNodeTypesStore().getNodeType(item.nodeTypeName) ?? item.nodeTypeName,
+		null,
+		null,
+	);
 	if (!source) return null;
 	const { badge: _badge, ...icon } = source;
 	return icon;

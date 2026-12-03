@@ -41,6 +41,18 @@ describe('resolveToolItemIcon', () => {
 		});
 	});
 
+	it('takes the icon of a community node type that is not installed', () => {
+		mockedStore(useNodeTypesStore).communityNodeType = vi.fn((name: string) =>
+			name === 'n8n-nodes-acme.greetTool'
+				? ({ nodeDescription: { iconUrl: 'icons/acme.svg' } } as never)
+				: undefined,
+		);
+
+		expect(
+			resolveToolItemIcon({ ...slackRow, nodeTypeName: 'n8n-nodes-acme.greetTool' }),
+		).toMatchObject({ type: 'file', src: 'icons/acme.svg' });
+	});
+
 	it('gives no icon for an unknown node type', () => {
 		expect(
 			resolveToolItemIcon({ ...slackRow, nodeTypeName: 'n8n-nodes-base.unknownTool' }),
