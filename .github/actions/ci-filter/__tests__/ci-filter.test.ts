@@ -8,6 +8,9 @@ import {
 	matchGlob,
 	parseFilters,
 	evaluateFilter,
+	parsePolicyConfig,
+	evaluatePolicy,
+	readPolicyContext,
 	formatChangedFilesOutput,
 	runValidate,
 	getChangedFiles,
@@ -417,7 +420,13 @@ describe('resolveHeadRef', () => {
 	it('diffs HEAD on every other event', () => {
 		assert.equal(resolveHeadRef('merge_group'), 'HEAD');
 		assert.equal(resolveHeadRef('workflow_dispatch'), 'HEAD');
-		assert.equal(resolveHeadRef(undefined), 'HEAD');
+		const saved = process.env.GITHUB_EVENT_NAME;
+		delete process.env.GITHUB_EVENT_NAME;
+		try {
+			assert.equal(resolveHeadRef(undefined), 'HEAD');
+		} finally {
+			if (saved !== undefined) process.env.GITHUB_EVENT_NAME = saved;
+		}
 	});
 });
 
@@ -842,6 +851,213 @@ describe('runValidate', () => {
 				lint: { result: 'success' },
 			}),
 			1,
+		);
+	});
+});
+
+// --- Declarative policy config ---
+
+describe('parsePolicyConfig & evaluatePolicy', () => {
+	const sampleYaml = `
+defaults:
+  on: [pull_request]
+  forks: false
+  drafts: true
+
+groups:
+  docs_ignore:
+    - '!**/*.md'
+    - '!LICENSE'
+
+filters:
+  unit:
+    on: [pull_request, merge_group]
+    forks: true
+    paths:
+      - '**'
+      - '@docs_ignore'
+
+  e2e:
+    forks: true
+    drafts: false
+    repo: n8n-io/n8n
+    force_label: force-e2e
+    paths:
+      - packages/cli/**
+
+  engine-e2e:
+    drafts: false
+    repo: n8n-io/n8n
+    force_label: [force-engine-e2e, run-all-e2e]
+    paths:
+      - packages/@n8n/engine/**
+
+  prepare-docker:
+    forks: true
+    repo: n8n-io/n8n
+    any_of: [e2e, engine-e2e]
+`;
+
+	const baseContext = {
+		eventName: 'pull_request',
+		repository: 'n8n-io/n8n',
+		isFork: false,
+		isDraft: false,
+		labels: [],
+	};
+
+	it('supports zero-extra-indent block lists and quoted commas in inline lists', () => {
+		const yaml = `
+filters:
+  a:
+    force_label: ['a,b', 'c',]
+    paths:
+    - '**'
+`;
+		const config = parsePolicyConfig(yaml);
+		assert.deepEqual(config.filters.get('a')?.forceLabels, ['a,b', 'c']);
+		assert.deepEqual(config.filters.get('a')?.paths, ['**']);
+		// Omitting `defaults:` must still fail closed on merge_group and forks
+		assert.deepEqual(config.filters.get('a')?.on, ['pull_request']);
+		assert.equal(config.filters.get('a')?.forks, false);
+	});
+
+	it('expands @group references preserving gitignore order', () => {
+		const config = parsePolicyConfig(sampleYaml);
+		assert.deepEqual(config.filters.get('unit')?.paths, ['**', '!**/*.md', '!LICENSE']);
+	});
+
+	it('applies fail-closed defaults on merge_group and forks', () => {
+		const config = parsePolicyConfig(sampleYaml);
+		const files = ['packages/cli/src/a.ts', 'packages/@n8n/engine/src/b.ts'];
+
+		const mq = evaluatePolicy(config, files, { ...baseContext, eventName: 'merge_group' });
+		assert.deepEqual(mq.results, {
+			unit: true,
+			e2e: false,
+			'engine-e2e': false,
+			'prepare-docker': false,
+		});
+
+		const fork = evaluatePolicy(config, ['packages/@n8n/engine/src/b.ts'], {
+			...baseContext,
+			isFork: true,
+		});
+		assert.deepEqual(fork.results, {
+			unit: true,
+			e2e: false,
+			'engine-e2e': false,
+			'prepare-docker': false,
+		});
+	});
+
+	it('skips drafts when drafts=false unless force_label is present', () => {
+		const config = parsePolicyConfig(sampleYaml);
+		const files = ['packages/cli/src/a.ts'];
+
+		const draft = evaluatePolicy(config, files, { ...baseContext, isDraft: true });
+		assert.equal(draft.results.e2e, false);
+		assert.equal(draft.results['prepare-docker'], false);
+
+		const forced = evaluatePolicy(config, ['README.md'], {
+			...baseContext,
+			isDraft: true,
+			labels: ['force-e2e'],
+		});
+		assert.equal(forced.results.e2e, true);
+		assert.equal(forced.results['prepare-docker'], true);
+
+		// force_label must never bypass event, repo, or fork gates
+		const forcedOnMq = evaluatePolicy(config, ['README.md'], {
+			...baseContext,
+			eventName: 'merge_group',
+			labels: ['force-e2e'],
+		});
+		assert.equal(forcedOnMq.results.e2e, false);
+
+		const forcedEngineOnFork = evaluatePolicy(config, ['README.md'], {
+			...baseContext,
+			isFork: true,
+			labels: ['force-engine-e2e'],
+		});
+		assert.equal(forcedEngineOnFork.results['engine-e2e'], false);
+		assert.equal(forcedEngineOnFork.results['prepare-docker'], false);
+	});
+
+	it('enforces repo restriction and fails closed when context is empty', () => {
+		const config = parsePolicyConfig(sampleYaml);
+		const priv = evaluatePolicy(config, ['packages/cli/src/a.ts'], {
+			...baseContext,
+			repository: 'n8n-io/n8n-private',
+		});
+		assert.equal(priv.results.unit, true);
+		assert.equal(priv.results.e2e, false);
+
+		const emptyCtx = evaluatePolicy(config, ['packages/cli/src/a.ts'], {});
+		assert.equal(emptyCtx.results.unit, false);
+		assert.equal(emptyCtx.results.e2e, false);
+	});
+
+	it('rejects unknown keys, duplicate keys, unknown events, unknown groups, and cycles', () => {
+		assert.throws(
+			() =>
+				parsePolicyConfig('defaults:\n  event: [pull_request]\nfilters:\n  a:\n    paths: ["**"]'),
+			/unknown defaults key "event"/,
+		);
+		assert.throws(
+			() =>
+				parsePolicyConfig('filters:\n  a:\n    forks: true\n    forks: false\n    paths: ["**"]'),
+			/duplicate key "forks"/,
+		);
+		assert.throws(
+			() => parsePolicyConfig('filters:\n  a:\n    events: [pull_request]\n    paths: ["**"]'),
+			/unknown key "events"/,
+		);
+		assert.throws(
+			() => parsePolicyConfig('filters:\n  a:\n    on: [typo_event]\n    paths: ["**"]'),
+			/Unknown event "typo_event"/,
+		);
+		assert.throws(
+			() => parsePolicyConfig('filters:\n  a:\n    paths:\n      - "@missing"'),
+			/Unknown group "@missing"/,
+		);
+		assert.throws(
+			() => parsePolicyConfig('filters:\n  a:\n    any_of: [b]\n  b:\n    any_of: [a]'),
+			/Circular any_of dependency/,
+		);
+		assert.throws(
+			() => parsePolicyConfig('filters:\n  a:\n    forks: true'),
+			/must define "paths" or "any_of"/,
+		);
+	});
+
+	it('readPolicyContext parses GitHub Actions env vars safely', () => {
+		assert.deepEqual(
+			readPolicyContext({
+				INPUT_EVENT_NAME: 'pull_request',
+				INPUT_REPOSITORY: 'n8n-io/n8n',
+				INPUT_IS_FORK: 'true',
+				INPUT_IS_DRAFT: 'false',
+				INPUT_PR_LABELS: '["force-e2e","cla-signed"]',
+			}),
+			{
+				eventName: 'pull_request',
+				repository: 'n8n-io/n8n',
+				isFork: true,
+				isDraft: false,
+				labels: ['force-e2e', 'cla-signed'],
+			},
+		);
+		// merge_group has null PR labels
+		assert.deepEqual(
+			readPolicyContext({
+				INPUT_EVENT_NAME: 'merge_group',
+				INPUT_REPOSITORY: 'n8n-io/n8n',
+				INPUT_IS_FORK: 'false',
+				INPUT_IS_DRAFT: 'false',
+				INPUT_PR_LABELS: 'null',
+			}).labels,
+			[],
 		);
 	});
 });

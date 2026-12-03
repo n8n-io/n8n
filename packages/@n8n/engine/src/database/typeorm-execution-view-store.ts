@@ -13,6 +13,7 @@ import type {
 	ExecutionListQuery,
 	ExecutionListItemView,
 } from '../execution/execution-view-store';
+import { LIVE_EXECUTION_STATUSES, type LiveExecutionStatus } from '../execution/execution.types';
 
 const hostMode = (alias: string) => `${alias}.caller_context->>'hostMode'`;
 
@@ -110,6 +111,20 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 		if (query.createdBefore)
 			qb.andWhere(`${alias}.created_at <= :createdBefore`, { createdBefore: query.createdBefore });
 		return qb;
+	}
+
+	async countLiveExecutions(): Promise<Record<LiveExecutionStatus, number>> {
+		// Served by the index on `status`.
+		const rows: Array<{ status: LiveExecutionStatus; count: string }> = await this.executions
+			.createQueryBuilder('execution')
+			.select('execution.status', 'status')
+			.addSelect('COUNT(*)', 'count')
+			.where('execution.status IN (:...statuses)', { statuses: [...LIVE_EXECUTION_STATUSES] })
+			.groupBy('execution.status')
+			.getRawMany();
+		const counts: Record<LiveExecutionStatus, number> = { running: 0, waiting: 0 };
+		for (const { status, count } of rows) counts[status] = Number(count);
+		return counts;
 	}
 
 	async loadExecutionView(id: string): Promise<ExecutionView> {

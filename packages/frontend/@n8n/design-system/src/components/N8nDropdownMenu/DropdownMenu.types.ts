@@ -133,6 +133,8 @@ export type DropdownMenuItemProps<T = string, D = never> = {
 	data?: D;
 	/** Whether this item should be rendered as a destructive action (e.g. delete) */
 	destructive?: boolean;
+	/** Tooltip shown while the pointer is over a regular item (not section headers, checkboxes, or sub-menu triggers), such as the reason it is disabled. */
+	hoverTooltip?: string;
 };
 
 export interface DropdownMenuProps<T = string, D = never> {
@@ -182,7 +184,7 @@ export interface DropdownMenuProps<T = string, D = never> {
 	searchable?: boolean;
 	/** Select whether search focus stays inside the menu or in an external text control. */
 	searchMode?: DropdownMenuSearchMode;
-	/** Text control that owns focus when searchMode is external. */
+	/** Text control that owns focus when searchMode is external: an input, a textarea or a rich editor. */
 	externalFocusTarget?: HTMLElement | null;
 	/** Search input placeholder */
 	searchPlaceholder?: string;

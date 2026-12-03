@@ -15,7 +15,7 @@ export type AgentCreateSource =
 	| 'empty_state_prompt'
 	| 'empty_state_template'
 	| 'command_bar';
-export type N8nChatAgentSource = 'card' | 'library' | 'dropdown';
+export type N8nChatAgentSource = 'card' | 'library';
 export type N8nChatHint = 'channel_chip' | 'new_chat_sidebar';
 export type KnowledgeUploadClientFailureReason = Extract<
 	InferTelemetryProps<typeof TELEMETRY_EVENT.AGENTS.USER_FAILED_AGENT_KNOWLEDGE_UPLOAD>,
@@ -30,6 +30,9 @@ export type AgentPreviewNewChatSource = InferTelemetryProps<
 export type AgentPreviewMoreOption = InferTelemetryProps<
 	typeof TELEMETRY_EVENT.AGENTS.USER_CLICKED_AN_OPTION_FROM_MORE_LIST
 >['option'];
+export type AgentSetupListItemName = InferTelemetryProps<
+	typeof TELEMETRY_EVENT.AGENTS.USER_CLICKED_SETUP_LIST_ITEM
+>['item_name'];
 
 export function useAgentTelemetry() {
 	const telemetry = useTelemetry();
@@ -215,6 +218,24 @@ export function useAgentTelemetry() {
 	function trackClickedTraceDetailsFromTestPanel(params: { agentId: string }) {
 		safeTrack(TELEMETRY_EVENT.AGENTS.USER_CLICKED_TRACE_DETAILS_FROM_TEST_PANEL, {
 			agent_id: params.agentId,
+			...common(),
+		});
+	}
+
+	function trackClickedFinishSetup(params: { agentId?: string } = {}) {
+		safeTrack(TELEMETRY_EVENT.AGENTS.USER_CLICKED_FINISH_SETUP, {
+			...(params.agentId ? { agent_id: params.agentId } : {}),
+			...common(),
+		});
+	}
+
+	function trackClickedSetupListItem(params: {
+		agentId?: string;
+		itemName: AgentSetupListItemName;
+	}) {
+		safeTrack(TELEMETRY_EVENT.AGENTS.USER_CLICKED_SETUP_LIST_ITEM, {
+			...(params.agentId ? { agent_id: params.agentId } : {}),
+			item_name: params.itemName,
 			...common(),
 		});
 	}
@@ -460,6 +481,8 @@ export function useAgentTelemetry() {
 		trackOpenedAddSkillModal,
 		trackRevertedChangesOnAgent,
 		trackClickedTraceDetailsFromTestPanel,
+		trackClickedFinishSetup,
+		trackClickedSetupListItem,
 		trackImportedSkill,
 		trackDuplicatedAgent,
 		trackViewedN8nChatHint,

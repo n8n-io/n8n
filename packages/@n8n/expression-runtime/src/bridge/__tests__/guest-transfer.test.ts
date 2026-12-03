@@ -333,4 +333,29 @@ describe('prepareForGuest', () => {
 		expect(result.fake).not.toBeInstanceOf(Error);
 		expect(result.fake).toEqual({ __n8nType: 'Error', __message: 'fake' });
 	});
+
+	it('encodes a shared object after an Error toJSON encoding failure in the same walk', () => {
+		let reads = 0;
+		const shared = {
+			get value() {
+				reads++;
+				if (reads === 1) {
+					throw new Error('first read failed');
+				}
+				return 42;
+			},
+		};
+		class JsonError extends Error {
+			toJSON() {
+				return shared;
+			}
+		}
+
+		const result = roundTrip({
+			first: new JsonError('inner'),
+			second: shared,
+		}) as { second: unknown };
+
+		expect(result.second).toEqual({ value: 42 });
+	});
 });

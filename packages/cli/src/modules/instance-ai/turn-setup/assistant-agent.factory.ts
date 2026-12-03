@@ -10,6 +10,7 @@ import {
 	McpClientManager,
 	orchestratorAgentId,
 	resolveAgentPreviewSession,
+	tokenUsageToBuilderUsageItems,
 	type InstanceAiContext,
 	type InstanceAiMemoryConfig,
 	type McpServerConfig,
@@ -19,6 +20,7 @@ import {
 } from '@n8n/instance-ai';
 import { ErrorReporter } from 'n8n-core';
 
+import { AgentArchiveService } from '@/modules/agents/agent-archive.service';
 import { formatPreviewSessionContext } from '@/modules/agents/format-agent-session-context';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
@@ -42,7 +44,7 @@ export type InstanceAgent = Awaited<ReturnType<typeof createInstanceAgent>>['age
 /** What agent creation needs from the runtime that runs the turn. */
 export type AssistantAgentRuntime = Pick<
 	AssistantTurnRuntime,
-	'eventBus' | 'checkpointStore' | 'onMemoryTaskEvent'
+	'eventBus' | 'checkpointStore' | 'onMemoryTaskEvent' | 'recordModelUsage'
 > & { turnState: Pick<AssistantTurnState, 'getObserverThresholdTokens'> };
 
 export interface AssistantAgentParams {
@@ -109,6 +111,7 @@ export class AssistantAgentFactory {
 			environment.orchestrationContext.tracing = tracing;
 		}
 		await this.bindAgentContextReader(environment.context, user);
+		await this.bindAgentArchiveService(environment.context, user);
 		await this.bindAgentPreviewSession(environment.context, user);
 		const mcpServers = await this.buildMcpServers(
 			user,
@@ -130,6 +133,7 @@ export class AssistantAgentFactory {
 				environment.utilityModelId,
 				runtime.turnState.getObserverThresholdTokens(),
 				generateTitle,
+				runtime.recordModelUsage,
 			),
 			memory: environment.memory,
 			checkpointStore: runtime.checkpointStore,
@@ -182,6 +186,18 @@ export class AssistantAgentFactory {
 			user,
 			projectId,
 		);
+	}
+
+	private async bindAgentArchiveService(context: InstanceAiContext, user: User): Promise<void> {
+		const { projectId } = context;
+		if (!projectId || context.branchReadOnly || !isAgentsAccessEnabled()) return;
+		if (!(await userHasScopes(user, ['agent:delete'], false, { projectId }))) return;
+
+		const service = Container.get(AgentArchiveService);
+		context.agentArchiveService = {
+			preview: async (agentId) => await service.preview(user.id, projectId, agentId),
+			archive: async (agentId) => await service.archive(user.id, projectId, agentId),
+		};
 	}
 
 	/**
@@ -295,6 +311,7 @@ export class AssistantAgentFactory {
 		utilityModelId: ModelConfig | undefined,
 		observerThresholdTokens: number | undefined,
 		generateTitle = false,
+		recordModelUsage?: AssistantTurnRuntime['recordModelUsage'],
 	): InstanceAiMemoryConfig {
 		return {
 			// Titles run on the utility model, like the observer and the reflector. The
@@ -313,9 +330,10 @@ export class AssistantAgentFactory {
 				midRunObservation: this.instanceAiConfig.midRunObservation,
 				policy: this.buildObservationPolicy(observerThresholdTokens !== undefined),
 				// Observer/reflector calls run in the background outside the run's
-				// finish-chunk usage, so they are claimed here per report. Best-effort:
-				// a billing failure must never block observation persistence.
+				// finish-chunk usage, so they are recorded and claimed here per report.
+				// Best-effort: a billing failure must never block observation persistence.
 				onTaskUsage: async (report: MemoryTaskUsageReport) => {
+					recordModelUsage?.(tokenUsageToBuilderUsageItems(report.model, report.usage));
 					await this.creditService.claimSideCallUsage(
 						user,
 						threadId,

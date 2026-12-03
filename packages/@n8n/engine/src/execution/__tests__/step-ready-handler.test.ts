@@ -8,11 +8,12 @@ import {
 	type LifecycleEvent,
 } from '../../lifecycle-events';
 import { noopExecutionResponseSender, type ExecutionResponseSender } from '../../response-channel';
-import type { OrchestrationMessage, WorkQueue } from '../../queue';
+import type { OrchestrationMessage, WorkQueuePublisher } from '../../queue';
 import {
 	ExecutionNotFoundError,
 	type ExecutionRecord,
 	type ExecutionStore,
+	type ExecutionWaitSummary,
 } from '../execution-store';
 import {
 	stepKeyId,
@@ -24,6 +25,7 @@ import { InvalidParentLinkError, type StartExecutionService } from '../start-exe
 import { attachStepErrorDetails } from '../step-error-details';
 import { resolveInputReads, StepReadyHandler } from '../step-ready-handler';
 import type { StepRecord, StepStore, StepSummary } from '../step-store';
+import { fakeWorkQueuePublisher } from '../../queue/__tests__/fake-work-queue';
 
 /** Key for a `loadStepsByKeys` result at iteration 0, as the handler requests them. */
 const at = (nodeId: string) => stepKeyId({ nodeId, iteration: 0 });
@@ -40,6 +42,7 @@ function stepRow(nodeId: string, status: StepStatus, outputs: StepSlots | null =
 		outputSources: null,
 		waitDeclaration: null,
 		resumeCause: null,
+		attempt: 1,
 	};
 }
 
@@ -73,7 +76,7 @@ function makeSubExecutionStarter(): SubExecutionStarter {
 function makeHandler(
 	executionStore: ExecutionStore,
 	stepStore: StepStore,
-	queue: WorkQueue<OrchestrationMessage>,
+	queue: WorkQueuePublisher<OrchestrationMessage>,
 	dependencies: ExternalDependencies,
 	lifecycleEventPublisher: LifecycleEventPublisher = makeLifecycleEventPublisher(),
 	responseSender: ExecutionResponseSender = noopExecutionResponseSender,
@@ -125,6 +128,12 @@ function makeExecutionStore(
 		findPrunableExecutions: vi.fn(),
 		findRetentionCountCutoff: vi.fn(),
 		deleteEndedExecutions: vi.fn(),
+		loadErrorWorkflowState: vi
+			.fn()
+			.mockResolvedValue({ dueAt: null, hasErrorExecution: false, workflow: {} }),
+		findDueErrorWorkflows: vi.fn().mockResolvedValue([]),
+		deferErrorWorkflow: vi.fn().mockResolvedValue(true),
+		clearErrorWorkflowDue: vi.fn(),
 	};
 }
 
@@ -139,6 +148,7 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 		outputSources: null,
 		waitDeclaration: null,
 		resumeCause: null,
+		attempt: 1,
 		...step,
 	};
 	return {
@@ -168,6 +178,7 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 		renewQueuedStep: vi.fn(),
 		findStaleRunningSteps: vi.fn().mockResolvedValue([]),
 		failStaleRunningStep: vi.fn(),
+		requeueStaleRunningStep: vi.fn(),
 		findStaleSettledSteps: vi.fn().mockResolvedValue([]),
 		renewSettledStep: vi.fn(),
 		acknowledgeSettledStep: vi.fn(),
@@ -176,8 +187,8 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 	} satisfies StepStore;
 }
 
-function makeQueue(): WorkQueue<OrchestrationMessage> {
-	return { publish: vi.fn(), start: vi.fn(), stop: vi.fn() };
+function makeQueue(): WorkQueuePublisher<OrchestrationMessage> {
+	return fakeWorkQueuePublisher();
 }
 
 function makeExecutor(result: unknown = { outputs: [[{ json: { ok: true } }]] }): IStepExecutor {
@@ -230,7 +241,12 @@ describe('StepReadyHandler', () => {
 			// The step can answer the caller while it runs.
 			respond: { send: expect.any(Function), chunk: expect.any(Function) },
 		});
-		expect(stepStore.completeStep).toHaveBeenCalledWith('step-a', [[{ json: { ok: true } }]], null);
+		expect(stepStore.completeStep).toHaveBeenCalledWith(
+			'step-a',
+			1,
+			[[{ json: { ok: true } }]],
+			null,
+		);
 		expect(stepStore.failStep).not.toHaveBeenCalled();
 		expect(queue.publish).toHaveBeenCalledWith({
 			type: 'step:settled',
@@ -665,6 +681,7 @@ describe('StepReadyHandler', () => {
 		expect(stepStore.failStep).not.toHaveBeenCalled();
 		expect(stepStore.completeStep).toHaveBeenCalledWith(
 			'step-a',
+			1,
 			[[{ json: { taken: true } }], null],
 			null,
 		);
@@ -687,7 +704,7 @@ describe('StepReadyHandler', () => {
 		await handler.handle(event);
 
 		expect(stepStore.failStep).not.toHaveBeenCalled();
-		expect(stepStore.completeStep).toHaveBeenCalledWith('step-a', [], null);
+		expect(stepStore.completeStep).toHaveBeenCalledWith('step-a', 1, [], null);
 	});
 
 	it('completes a terminal step that leaves its output slot unfilled', async () => {
@@ -708,7 +725,7 @@ describe('StepReadyHandler', () => {
 		await handler.handle({ ...event, stepId: 'step-b' });
 
 		expect(stepStore.failStep).not.toHaveBeenCalled();
-		expect(stepStore.completeStep).toHaveBeenCalledWith('step-b', [null], null);
+		expect(stepStore.completeStep).toHaveBeenCalledWith('step-b', 1, [null], null);
 	});
 
 	it('routes from the output slot the edge names', async () => {
@@ -893,7 +910,7 @@ describe('StepReadyHandler', () => {
 		await handler.handle(event);
 
 		expect(stepStore.claimStep).toHaveBeenCalledWith('step-a');
-		expect(stepStore.cancelStep).toHaveBeenCalledExactlyOnceWith('step-a');
+		expect(stepStore.cancelStep).toHaveBeenCalledExactlyOnceWith('step-a', 1);
 		expect(executor.execute).not.toHaveBeenCalled();
 		expect(stepStore.completeStep).not.toHaveBeenCalled();
 		expect(stepStore.failStep).not.toHaveBeenCalled();
@@ -912,7 +929,12 @@ describe('StepReadyHandler', () => {
 		await handler.handle(event);
 
 		expect(executor.execute).toHaveBeenCalledOnce();
-		expect(stepStore.completeStep).toHaveBeenCalledWith('step-a', [[{ json: { ok: true } }]], null);
+		expect(stepStore.completeStep).toHaveBeenCalledWith(
+			'step-a',
+			1,
+			[[{ json: { ok: true } }]],
+			null,
+		);
 		expect(queue.publish).toHaveBeenCalledExactlyOnceWith({
 			type: 'step:settled',
 			executionId: 'exec-1',
@@ -952,6 +974,23 @@ describe('StepReadyHandler', () => {
 
 		expect(stepStore.completeStep).toHaveBeenCalled();
 		expect(queue.publish).not.toHaveBeenCalled();
+	});
+
+	it('writes the outcome with the attempt of its claim', async () => {
+		// The reconciliation sweeper queued the step again one time before this claim.
+		const stepStore = makeStepStore({ attempt: 2 });
+		const handler = makeHandler(makeExecutionStore(), stepStore, makeQueue(), {
+			v1StepExecutor: makeExecutor(),
+		});
+
+		await handler.handle(event);
+
+		expect(stepStore.completeStep).toHaveBeenCalledWith(
+			'step-a',
+			2,
+			[[{ json: { ok: true } }]],
+			null,
+		);
 	});
 
 	it('claims the step but throws, recording nothing, when the event names an execution the step is not part of', async () => {
@@ -1002,7 +1041,7 @@ describe('StepReadyHandler', () => {
 
 		await handler.handle(event);
 
-		expect(stepStore.failStep).toHaveBeenCalledWith('step-a', {
+		expect(stepStore.failStep).toHaveBeenCalledWith('step-a', 1, {
 			name: 'TypeError',
 			message: 'node blew up',
 			// the stack is what makes a failed step debuggable
@@ -1031,7 +1070,7 @@ describe('StepReadyHandler', () => {
 
 		await handler.handle(event);
 
-		expect(stepStore.failStep).toHaveBeenCalledWith('step-a', {
+		expect(stepStore.failStep).toHaveBeenCalledWith('step-a', 1, {
 			name: 'RangeError',
 			message: 'too many items',
 			stack: expect.stringContaining('RangeError: too many items') as string,
@@ -1051,7 +1090,7 @@ describe('StepReadyHandler', () => {
 
 		await handler.handle(event);
 
-		expect(stepStore.failStep).toHaveBeenCalledWith('step-a', {
+		expect(stepStore.failStep).toHaveBeenCalledWith('step-a', 1, {
 			name: 'Error',
 			message: 'just a string',
 		});
@@ -1168,7 +1207,7 @@ describe('StepReadyHandler waits', () => {
 
 		await handler.handle(event);
 
-		expect(stepStore.suspendStep).toHaveBeenCalledWith('step-a', timeWait);
+		expect(stepStore.suspendStep).toHaveBeenCalledWith('step-a', 1, timeWait);
 		// `waiting` is not settled: the step has no outcome yet, so nothing may
 		// plan behind it and nothing may count it towards the execution's end.
 		expect(stepStore.completeStep).not.toHaveBeenCalled();
@@ -1231,7 +1270,7 @@ describe('StepReadyHandler waits', () => {
 
 		await handler.handle(event);
 
-		expect(stepStore.suspendStep).toHaveBeenCalledWith('step-a', openWait);
+		expect(stepStore.suspendStep).toHaveBeenCalledWith('step-a', 1, openWait);
 	});
 
 	it('fails the step when the declaration names a deadline it cannot parse', async () => {
@@ -1255,6 +1294,7 @@ describe('StepReadyHandler waits', () => {
 		expect(stepStore.suspendStep).not.toHaveBeenCalled();
 		expect(stepStore.failStep).toHaveBeenCalledWith(
 			'step-a',
+			1,
 			expect.objectContaining({
 				message: expect.stringContaining('deadline that is not a date') as string,
 			}),
@@ -1278,6 +1318,7 @@ describe('StepReadyHandler waits', () => {
 		expect(stepStore.suspendStep).not.toHaveBeenCalled();
 		expect(stepStore.failStep).toHaveBeenCalledWith(
 			'step-a',
+			1,
 			expect.objectContaining({
 				message: expect.stringContaining('no outputs to emit at it') as string,
 			}),
@@ -1302,6 +1343,7 @@ describe('StepReadyHandler waits', () => {
 			expect(stepStore.suspendStep).not.toHaveBeenCalled();
 			expect(stepStore.failStep).toHaveBeenCalledWith(
 				'step-a',
+				1,
 				expect.objectContaining({
 					message: expect.stringContaining('declares a wait that can never resume') as string,
 				}),
@@ -1339,7 +1381,12 @@ describe('StepReadyHandler resumes', () => {
 		// so there is nothing to feed it either
 		expect(executor.execute).not.toHaveBeenCalled();
 		expect(stepStore.loadStepsByKeys).not.toHaveBeenCalled();
-		expect(stepStore.completeStep).toHaveBeenCalledWith('step-a', timeWait.outputsAtDeadline, null);
+		expect(stepStore.completeStep).toHaveBeenCalledWith(
+			'step-a',
+			1,
+			timeWait.outputsAtDeadline,
+			null,
+		);
 		expect(stepStore.suspendStep).not.toHaveBeenCalled();
 		expect(queue.publish).toHaveBeenCalledWith({
 			type: 'step:settled',
@@ -1362,7 +1409,12 @@ describe('StepReadyHandler resumes', () => {
 
 		await handler.handle(event);
 
-		expect(stepStore.completeStep).toHaveBeenCalledWith('step-a', timeWait.outputsAtDeadline, null);
+		expect(stepStore.completeStep).toHaveBeenCalledWith(
+			'step-a',
+			1,
+			timeWait.outputsAtDeadline,
+			null,
+		);
 		expect(queue.publish).toHaveBeenCalledWith({
 			type: 'step:settled',
 			executionId: 'exec-1',
@@ -1386,7 +1438,7 @@ describe('StepReadyHandler resumes', () => {
 		await handler.handle(event);
 
 		expect(stepStore.loadStepsByKeys).not.toHaveBeenCalled();
-		expect(stepStore.completeStep).toHaveBeenCalledWith('step-a', requestOutputs, null);
+		expect(stepStore.completeStep).toHaveBeenCalledWith('step-a', 1, requestOutputs, null);
 		expect(stepStore.suspendStep).not.toHaveBeenCalled();
 		expect(queue.publish).toHaveBeenCalledWith({
 			type: 'step:settled',
@@ -1412,6 +1464,7 @@ describe('StepReadyHandler resumes', () => {
 		expect(stepStore.completeStep).not.toHaveBeenCalled();
 		expect(stepStore.failStep).toHaveBeenCalledWith(
 			'step-a',
+			1,
 			expect.objectContaining({
 				message: expect.stringContaining('captured no outputs') as string,
 			}),
@@ -1486,7 +1539,7 @@ describe('StepReadyHandler sub-executions', () => {
 
 		await handler.handle(event);
 
-		expect(stepStore.suspendStep).toHaveBeenCalledWith('step-a', subExecutionWait);
+		expect(stepStore.suspendStep).toHaveBeenCalledWith('step-a', 1, subExecutionWait);
 		expect(subExecutionStarter.start).toHaveBeenCalledWith({
 			executionId: 'exec-sub',
 			workflowId: 'wf-sub',
@@ -1614,6 +1667,7 @@ describe('StepReadyHandler sub-executions', () => {
 
 		expect(stepStore.completeStep).toHaveBeenCalledWith(
 			'step-a',
+			1,
 			[[{ json: { id: 'exec-sub' } }]],
 			null,
 		);
@@ -1632,6 +1686,32 @@ describe('StepReadyHandler sub-executions', () => {
 			executionId: 'exec-1',
 			stepId: 'step-a',
 		});
+	});
+
+	it('passes resolveErrorWorkflowOnFailure of the declaration to the sub-execution start', async () => {
+		const subExecutionStarter: SubExecutionStarter = {
+			start: vi.fn().mockResolvedValue({ executionId: 'exec-sub' }),
+		};
+		const handler = makeHandler(
+			makeExecutionStore(),
+			makeStepStore(),
+			makeQueue(),
+			{
+				v1StepExecutor: makeExecutor({
+					subExecution: { ...detached, resolveErrorWorkflowOnFailure: true, outputs: [[]] },
+				}),
+			},
+			undefined,
+			undefined,
+			undefined,
+			subExecutionStarter,
+		);
+
+		await handler.handle(event);
+
+		expect(subExecutionStarter.start).toHaveBeenCalledWith(
+			expect.objectContaining({ executionId: 'exec-sub', resolveErrorWorkflowOnFailure: true }),
+		);
 	});
 
 	it('records the outputs when the execution ended before a detached sub-execution started', async () => {
@@ -1662,7 +1742,12 @@ describe('StepReadyHandler sub-executions', () => {
 
 		expect(subExecutionStarter.start).toHaveBeenCalledTimes(1);
 		expect(stepStore.failStep).not.toHaveBeenCalled();
-		expect(stepStore.completeStep).toHaveBeenCalledWith('step-a', [[{ json: { ok: true } }]], null);
+		expect(stepStore.completeStep).toHaveBeenCalledWith(
+			'step-a',
+			1,
+			[[{ json: { ok: true } }]],
+			null,
+		);
 	});
 
 	it('fails the step instead of completing it when a detached sub-execution cannot start', async () => {
@@ -1689,6 +1774,7 @@ describe('StepReadyHandler sub-executions', () => {
 		expect(stepStore.completeStep).not.toHaveBeenCalled();
 		expect(stepStore.failStep).toHaveBeenCalledWith(
 			'step-a',
+			1,
 			expect.objectContaining({ name: 'Error', message: 'admittance rejected' }),
 		);
 		expect(publisher.publish).toHaveBeenCalledWith(
@@ -1722,6 +1808,7 @@ describe('StepReadyHandler sub-executions', () => {
 		);
 		expect(stepStore.completeStep).toHaveBeenCalledWith(
 			'step-a',
+			1,
 			[[{ json: { shaped: true } }]],
 			null,
 		);
@@ -1792,14 +1879,11 @@ describe('StepReadyHandler lifecycle events', () => {
 			}),
 			stop: vi.fn(),
 		};
-		const queue: WorkQueue<OrchestrationMessage> = {
-			publish: vi.fn(async (message: OrchestrationMessage) => {
-				order.push(`queue:${message.type}`);
-				await Promise.resolve();
-			}),
-			start: vi.fn(),
-			stop: vi.fn(),
-		};
+		const queue = fakeWorkQueuePublisher<OrchestrationMessage>();
+		queue.publish.mockImplementation(async (message) => {
+			order.push(`queue:${message.type}`);
+			await Promise.resolve();
+		});
 		const handler = makeHandler(
 			makeExecutionStore(),
 			makeStepStore(),
@@ -1835,6 +1919,54 @@ describe('StepReadyHandler lifecycle events', () => {
 			...stepFields,
 		});
 	});
+
+	const awaitedSubExecution = {
+		executionId: 'exec-sub',
+		workflowId: 'wf-sub',
+		graph: { nodes: [], edges: [] },
+		workflow: {},
+		triggerOutputs: [],
+		awaited: true,
+	};
+
+	it.each([
+		['a wait', { wait: { resumeBinding: 'execution' } }, ['step:started', 'step:waiting'], true],
+		['an awaited sub-execution', { subExecution: awaitedSubExecution }, ['step:started'], false],
+	])(
+		'announces execution:waiting last when the step suspends on %s and the refresh changed the status to waiting',
+		async (_name, result, stepEventTypes, awaitsRequest) => {
+			const wait: ExecutionWaitSummary = {
+				at: new Date('2026-11-24T10:00:00.000Z'),
+				awaitsRequest,
+				lastDeadline: null,
+			};
+			const executionStore = makeExecutionStore();
+			vi.mocked(executionStore.refreshLiveStatus).mockResolvedValue(wait);
+			const lifecycleEventPublisher = makeLifecycleEventPublisher();
+			const handler = makeHandler(
+				executionStore,
+				makeStepStore(),
+				makeQueue(),
+				{ v1StepExecutor: makeExecutor(result) },
+				lifecycleEventPublisher,
+			);
+
+			await handler.handle(event);
+
+			const published = vi.mocked(lifecycleEventPublisher.publish).mock.calls;
+			expect(published.map(([update]) => update.type)).toEqual([
+				...stepEventTypes,
+				'execution:waiting',
+			]);
+			expect(lifecycleEventPublisher.publish).toHaveBeenLastCalledWith({
+				type: 'execution:waiting',
+				executionId: 'exec-1',
+				workflowId: 'wf-1',
+				at: '2026-11-24T10:00:00.000Z',
+				awaitsRequest,
+			});
+		},
+	);
 
 	it('announces no step:waiting for a suspension it did not record', async () => {
 		const lifecycleEventPublisher = makeLifecycleEventPublisher();
@@ -2004,6 +2136,7 @@ describe('StepReadyHandler over loop iterations', () => {
 			outputSources: null,
 			waitDeclaration: null,
 			resumeCause: null,
+			attempt: 1,
 		};
 	}
 

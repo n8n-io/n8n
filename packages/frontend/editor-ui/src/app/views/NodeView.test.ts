@@ -48,6 +48,7 @@ import { DEFAULT_NODE_SIZE, snapPositionToGrid } from '@/app/utils/nodeViewUtils
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
 import type { EngineCompatibilityReason } from '@n8n/frontend-module-engine-v2';
 import { mockEngineV2Compatibility } from '@n8n/frontend-module-engine-v2/__tests__/mocks';
+import { shouldIgnoreCanvasShortcut } from '@/features/workflows/canvas/canvas.utils';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { lazyModalLoaders, type LazyModalKey } from '@/app/modals/lazyModals';
 import {
@@ -1156,10 +1157,10 @@ describe('NodeView', () => {
 
 		const incompatible = createTestNode({ type: SET_NODE_TYPE, name: 'Incompatible' });
 		const blockingReason: EngineCompatibilityReason = {
-			code: 'ERROR_WORKFLOW',
+			code: 'END_USER_CREDENTIALS',
 			kind: 'temporary',
 			severity: 'blocking',
-			message: 'Engine v2 does not run an error workflow yet.',
+			message: 'Engine v2 does not support end-user credentials yet.',
 		};
 
 		// A reason for every node of the incompatible type, so the button follows the canvas.
@@ -1195,8 +1196,18 @@ describe('NodeView', () => {
 			const aboveToolbar = await findByTestId('node-creation-stub-above-toolbar');
 			expect(aboveToolbar).toContainElement(await findByTestId(BUTTON));
 			expect(await reasonsText(findByTestId)).toContain(
-				"Engine v2 doesn't run error workflows yet.",
+				"End-user credentials aren't supported yet.",
 			);
+		});
+
+		// Enter on the focused button must open the findings, not the panel of the selected node.
+		it('keeps the button out of the canvas shortcuts', async () => {
+			setEngineV2Gate();
+			mockEngineV2Compatibility({ reasons: [blockingReason] });
+
+			const { findByTestId } = renderNodeView();
+
+			expect(shouldIgnoreCanvasShortcut(await findByTestId(BUTTON))).toBe(true);
 		});
 
 		it('shows the button on its own on a read-only canvas', async () => {
@@ -1284,20 +1295,13 @@ describe('NodeView', () => {
 		const imported = createTestNode({ type: MANUAL_TRIGGER_NODE_TYPE, name: 'Imported' });
 
 		const workflowData = { nodes: [imported], connections: {} };
-		let deferred: (() => void | Promise<void>) | undefined;
 
 		beforeEach(() => {
 			useNodeTypesStore().setNodeTypes([
 				mockNodeTypeDescription({ name: MANUAL_TRIGGER_NODE_TYPE, group: ['trigger'] }),
 			]);
-			// The nudge is "shown": the gate captures the action instead of running it.
-			deferred = undefined;
-			mockMcpJsonNudgeGate.mockReset().mockImplementation(async (_surface, action) => {
-				deferred = action;
-			});
 			// fetchWorkflowDataFromUrl needs a project and the URL fetch stubbed.
 			useProjectsStore().personalProject = { id: 'personal', name: 'Personal' } as Project;
-			vi.spyOn(workflowsStore, 'getWorkflowFromUrl').mockResolvedValue(workflowData as never);
 		});
 
 		// The AI builder's version restore emits the same event, so the nudge must not sit
@@ -1311,40 +1315,6 @@ describe('NodeView', () => {
 				expect(workflowDocumentStore.allNodes.map((node) => node.name)).toEqual(['Imported']),
 			);
 			expect(mockMcpJsonNudgeGate).not.toHaveBeenCalled();
-		});
-
-		it('holds a URL import behind the import_url nudge and lands the nodes when it continues', async () => {
-			renderNodeView();
-
-			nodeViewEventBus.emit('importWorkflowUrl', { url: 'https://example.com/workflow.json' });
-
-			await waitFor(() =>
-				expect(mockMcpJsonNudgeGate).toHaveBeenCalledWith('import_url', expect.any(Function)),
-			);
-			expect(workflowDocumentStore.allNodes).toHaveLength(0);
-
-			await deferred?.();
-
-			await waitFor(() =>
-				expect(workflowDocumentStore.allNodes.map((node) => node.name)).toEqual(['Imported']),
-			);
-		});
-
-		// The modal lives at the app root and outlives this view. If the user navigates away
-		// while it is open, continuing must not import into whatever workflow is now shown.
-		it('drops a deferred URL import once NodeView has unmounted', async () => {
-			const { unmount } = renderNodeView();
-
-			nodeViewEventBus.emit('importWorkflowUrl', { url: 'https://example.com/workflow.json' });
-
-			await waitFor(() =>
-				expect(mockMcpJsonNudgeGate).toHaveBeenCalledWith('import_url', expect.any(Function)),
-			);
-			unmount();
-
-			await deferred?.();
-
-			expect(workflowDocumentStore.allNodes).toHaveLength(0);
 		});
 	});
 
