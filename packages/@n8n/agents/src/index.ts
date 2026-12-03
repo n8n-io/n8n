@@ -369,7 +369,11 @@ export type {
 	VectorFilter,
 } from './types';
 
-export { createModel, mintAzureFoundryDeploymentsToken } from './runtime/model/model-factory';
+export {
+	createModel,
+	usesAnthropicSdkOutputLimit,
+	mintAzureFoundryDeploymentsToken,
+} from './runtime/model/model-factory';
 export type { FetchFn, EmbeddingProviderOptions } from './runtime/model/model-factory';
 export {
 	hasAzureApiKey,

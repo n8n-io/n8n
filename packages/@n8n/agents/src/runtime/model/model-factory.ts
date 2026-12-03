@@ -35,6 +35,7 @@ import type { BuiltTelemetry } from '../../types/telemetry';
 import { traceModelRequests } from '../telemetry/model-request-tracing';
 import type { ModelConfig } from '../../types/sdk/agent';
 import { getModelIdString } from '../../utils/model';
+import { resolveDefaultMaxOutputTokens } from './provider-quirks';
 
 /**
  * A `fetch`-compatible function. Callers may inject a proxy-aware `fetch` so
@@ -362,6 +363,21 @@ export function usesOfficialAnthropicApi(model: ModelConfig): boolean {
 	const baseURL = getConfigBaseUrl(model);
 	if (baseURL === undefined) return true;
 	return URL.canParse(baseURL) && new URL(baseURL).origin === 'https://api.anthropic.com';
+}
+
+/**
+ * Whether the Anthropic SDK applies its own output limit of 4096 tokens to a
+ * model. It does so for an id that it does not know, for example a gateway
+ * alias, unless the runtime has a default for the model. The SDK knows a model
+ * by `claude-` in its id, and matches the case.
+ */
+export function usesAnthropicSdkOutputLimit(model: ModelConfig): boolean {
+	const modelId = getModelIdString(model);
+	return (
+		modelId.startsWith('anthropic/') &&
+		!modelId.includes('claude-') &&
+		resolveDefaultMaxOutputTokens(modelId) === undefined
+	);
 }
 
 /** Whether a model accepts the stable and volatile prompt sections as separate system messages. */

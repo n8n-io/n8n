@@ -2,7 +2,7 @@ import { Time } from '@n8n/constants';
 import { z } from 'zod';
 
 import { Config, Env } from '../decorators';
-import { concurrencyLimitSchema } from '../schemas';
+import { concurrencyLimitSchema, nonnegativeIntSchema } from '../schemas';
 
 const observationLogPlacementSchema = z.enum(['system', 'message']);
 const observationFailurePolicySchema = z.enum(['disableForRun', 'retry']);
@@ -296,6 +296,13 @@ export class InstanceAiConfig {
 	/** Enable extended thinking / reasoning for the orchestrator agent. */
 	@Env('N8N_INSTANCE_AI_THINKING_ENABLED')
 	thinkingEnabled: boolean = true;
+
+	/**
+	 * Maximum number of output tokens, thinking tokens included, for each request the n8n Assistant sends to its main model. Set to 0 to let n8n choose the limit automatically.
+	 * A value above the model's real limit makes the provider reject the request, so check the limit of the model behind your gateway before you raise it.
+	 */
+	@Env('N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS', nonnegativeIntSchema)
+	maxOutputTokens: number = 0;
 
 	/**
 	 * Pin every Instance AI run on this instance to one published prompt profile

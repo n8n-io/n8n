@@ -73,6 +73,13 @@ export type VolatileInstructionsProvider = (
 	context: VolatileInstructionsContext,
 ) => Promise<string | undefined>;
 
+/** The output token limit of each model call of an agent. */
+export interface MaxOutputTokensConfig {
+	limit: number;
+	/** Environment variable that changes the limit. The error for a reached limit names it. */
+	envVarName?: string;
+}
+
 export interface AgentRuntimeConfig {
 	name: string;
 	model: ModelConfig;
@@ -117,6 +124,7 @@ export interface AgentRuntimeConfig {
 	checkpointStorage?: 'memory' | CheckpointStore;
 	thinking?: ThinkingConfig;
 	reasoning?: ReasoningLevel;
+	maxOutputTokens?: MaxOutputTokensConfig;
 	promptCaching?: PromptCachingConfig;
 	eventBus?: AgentEventBus;
 	/** Number of tool calls to execute concurrently. Default `1` (sequential). */

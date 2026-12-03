@@ -1215,6 +1215,7 @@ export class AgentRuntime {
 			providerOptions: prompt.providerOptions,
 			outputSpec: staticContext.outputSpec,
 			maxOutputTokens: staticContext.maxOutputTokens,
+			outputLimit: staticContext.outputLimit,
 			aiSdkOptions: this.buildAiSdkOptions(tools.toolMap, options),
 			onInputRejected: this.createInputRejectionHandler(ctx),
 			onToolInputStart: this.createWorkspacePrewarmHandler(tools.toolMap),

@@ -201,6 +201,23 @@ describe('createSelfHealingAgent', () => {
 		setModelFetch.mockRestore();
 	});
 
+	it('sets the output token limit on the agent', async () => {
+		const setMaxOutputTokens = vi.spyOn(Agent.prototype, 'maxOutputTokens');
+
+		await createSelfHealingAgent({
+			modelId: new MockLanguageModelV3(),
+			context: createContext(),
+			verifyCandidate: vi.fn(),
+			maxOutputTokens: 20_000,
+		});
+
+		expect(setMaxOutputTokens).toHaveBeenCalledWith({
+			limit: 20_000,
+			envVarName: 'N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS',
+		});
+		setMaxOutputTokens.mockRestore();
+	});
+
 	it('names its model calls only when request labels are on', async () => {
 		const setFunctionId = vi.spyOn(Agent.prototype, 'functionId');
 		const options = {
