@@ -1,6 +1,6 @@
 import type { MigrationContext, ReversibleMigration } from '../migration-types';
 
-export class AddLeaseRemovedAt1795810000000 implements ReversibleMigration {
+export class AddLeaseRemovedAt1796290050747 implements ReversibleMigration {
 	async up({ escape, runQuery, isPostgres }: MigrationContext) {
 		const tableName = escape.tableName('lease');
 		const removedAt = escape.columnName('removedAt');

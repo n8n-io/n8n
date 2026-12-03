@@ -10,7 +10,7 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 
-const MIGRATION_NAME = 'AddLeaseRemovedAt1795810000000';
+const MIGRATION_NAME = 'AddLeaseRemovedAt1796290050747';
 
 const isSqlite = (process.env.DB_TYPE ?? 'sqlite') === 'sqlite';
 
