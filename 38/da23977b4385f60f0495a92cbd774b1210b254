@@ -1,0 +1,44 @@
+packages/@n8n/backend-services/src/credentials/__tests__/credentials-finder.service.test.ts
+  h_b37747d1ad3fc1 231,240,392,407,488,503,521,622,655,807
+packages/@n8n/backend-services/src/credentials/credentials-finder.service.ts
+  h_b37747d1ad3fc1 302,310,314-318,329,332-335,344-347,351-352,376,382,388,405,418,426
+packages/@n8n/db/src/repositories/credentials.repository.ts
+  h_b37747d1ad3fc1 120-124,153-156,159
+packages/@n8n/db/src/repositories/project-relation.repository.ts
+  h_b37747d1ad3fc1 11,42-43
+packages/@n8n/db/src/repositories/shared-credentials.repository.ts
+  h_b37747d1ad3fc1 56-59,62
+packages/@n8n/db/src/repositories/workflow-publish-history.repository.ts
+  h_b37747d1ad3fc1 132-136,159,162,175
+packages/cli/src/__tests__/active-workflow-manager.test.ts
+  h_b37747d1ad3fc1 463
+packages/cli/src/active-workflow-manager.ts
+  h_b37747d1ad3fc1 835
+packages/cli/src/credentials/__tests__/credentials.service.ee.test.ts
+  h_b37747d1ad3fc1 46
+packages/cli/src/credentials/credentials.service.ee.ts
+  h_b37747d1ad3fc1 7,43,58-63
+packages/cli/src/executions/pre-execution-checks/__tests__/credentials-permission-checker.test.ts
+  h_b37747d1ad3fc1 160-163,185,207,243,275,313,330,473-476,508-511,537-540,1025,1030,1048,1065,1083,1095,1113-1115,1144,1148-1150,1160,1176,1196,1231,1285,1302,1316,1441,1453,1459
+packages/cli/src/executions/pre-execution-checks/credentials-permission-checker.ts
+  h_b37747d1ad3fc1 215,217-220,287-288,321,341,345-348,354-357,392-395,408,442-445,474,497
+packages/cli/src/services/__tests__/ownership.service.test.ts
+  h_b37747d1ad3fc1 178-181
+packages/cli/src/services/ownership.service.ts
+  h_b37747d1ad3fc1 9,123-127,131-134,157-160
+packages/cli/src/workflows/__tests__/workflow-publisher.service.test.ts
+  h_b37747d1ad3fc1 87
+packages/cli/src/workflows/workflow-publisher.service.ts
+  h_b37747d1ad3fc1 2,72,74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "38da23977b4385f60f0495a92cbd774b1210b254",
+  "prompts": {},
+  "humans": {
+    "h_b37747d1ad3fc1": {
+      "author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}
