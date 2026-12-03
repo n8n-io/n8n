@@ -515,6 +515,14 @@ export type FrontendModuleSettings = {
 		 */
 		collectionsEnabled?: boolean;
 	};
+
+	/**
+	 * Client settings for the promotions module.
+	 */
+	promotions?: {
+		/** Whether the project environments feature is available on the instance. */
+		projectEnvironmentsAvailable: boolean;
+	};
 };
 
 export type N8nEnvFeatFlagValue = boolean | string | number | undefined;

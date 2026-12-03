@@ -1,3 +1,4 @@
+import type { PolicyCleared } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import type {
@@ -20,6 +21,12 @@ import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { OwnershipService } from '@/services/ownership.service';
 import { WorkflowHookContextService } from '@/workflow-hook-context.service';
 
+export type PreExecuteResult = {
+	admission: PolicyCleared<'executionAdmission'>;
+	/** Set only when the `workflow.preExecute` hook ran. */
+	workflow?: Workflow;
+};
+
 @Service()
 export class WorkflowPreExecute {
 	constructor(
@@ -36,10 +43,11 @@ export class WorkflowPreExecute {
 		source?: WorkflowExecutionSource,
 		pinData?: IPinData,
 		projectId?: string,
-	): Promise<Workflow | undefined> {
+	): Promise<PreExecuteResult> {
 		// A refused run must not reach the hook, where n8n Cloud counts its quota.
+		let admission: PreExecuteResult['admission'];
 		try {
-			await admitExecution(this.policyEnforcementService, this.ownershipService, {
+			admission = await admitExecution(this.policyEnforcementService, this.ownershipService, {
 				workflow: workflowData,
 				mode,
 				source,
@@ -51,7 +59,7 @@ export class WorkflowPreExecute {
 		}
 
 		if (!this.externalHooks.hasHook('workflow.preExecute')) {
-			return;
+			return { admission };
 		}
 
 		const workflow = new Workflow({
@@ -78,7 +86,7 @@ export class WorkflowPreExecute {
 		}
 
 		this.writeHookMutations(workflowData, workflow, pinData !== undefined);
-		return workflow;
+		return { admission, workflow };
 	}
 
 	private writeHookMutations(
