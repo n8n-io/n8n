@@ -3,7 +3,7 @@ import type {
 	AgentSessionTurn,
 } from '@/modules/agents/agent-context.contracts';
 
-import { buildSessionTranscript } from '../session-goal-transcript';
+import { SESSION_TRANSCRIPT_MAX_CHARS, buildSessionTranscript } from '../session-goal-transcript';
 
 const turn = (overrides: Partial<AgentSessionTurn> = {}): AgentSessionTurn => ({
 	id: 'turn-1',
@@ -104,5 +104,58 @@ describe('buildSessionTranscript', () => {
 		);
 		expect(transcript?.length).toBeLessThanOrEqual(2_000);
 		expect(transcript).toContain('[truncated]');
+	});
+
+	describe('a long session with many large tool calls', () => {
+		const heavyCalls = () =>
+			Array.from({ length: 16 }, (_, i) => ({
+				type: 'tool-call' as const,
+				kind: 'tool' as const,
+				name: `search-${i}`,
+				toolCallId: `call-${i}`,
+				input: { q: `query ${i} ${'q'.repeat(2_500)}` },
+				output: { rows: 'r'.repeat(2_500) },
+				startTime: 1,
+				endTime: 2,
+				success: true,
+			}));
+
+		it('keeps the goal and the final answer of a single turn that is over the limit', () => {
+			const transcript =
+				buildSessionTranscript(
+					session([
+						turn({
+							userMessage: 'GOAL: find the cheapest flight',
+							timeline: [...heavyCalls(), text('FINAL ANSWER: flight 12 is the cheapest.')],
+						}),
+					]),
+				) ?? '';
+
+			expect(transcript).toContain('GOAL: find the cheapest flight');
+			expect(transcript).toContain('FINAL ANSWER: flight 12 is the cheapest.');
+			expect(transcript.length).toBeLessThanOrEqual(SESSION_TRANSCRIPT_MAX_CHARS);
+		});
+
+		it('keeps the final answer of the newest turn when the first turn is over the limit', () => {
+			const transcript =
+				buildSessionTranscript(
+					session([
+						turn({
+							id: 'turn-a',
+							userMessage: 'GOAL: find the cheapest flight',
+							timeline: heavyCalls(),
+						}),
+						turn({
+							id: 'turn-b',
+							userMessage: 'Thanks, now book it.',
+							timeline: [text('FINAL ANSWER: booked flight 12.')],
+						}),
+					]),
+				) ?? '';
+
+			expect(transcript).toContain('GOAL: find the cheapest flight');
+			expect(transcript).toContain('FINAL ANSWER: booked flight 12.');
+			expect(transcript.length).toBeLessThanOrEqual(SESSION_TRANSCRIPT_MAX_CHARS);
+		});
 	});
 });
