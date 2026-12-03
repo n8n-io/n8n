@@ -165,9 +165,8 @@ function whereClause(
 	filter: Filter,
 	i: number,
 ) {
-	const mimeType = String(filter.mimeType ?? '')
-		.split(';')[0]
-		.trim();
+	const rawMimeType = String(filter.mimeType ?? '').trim();
+	const mimeType = rawMimeType.split(';')[0].trim() || rawMimeType;
 	const invalid = (
 		[
 			['Search Query', query],

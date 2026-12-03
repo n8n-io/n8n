@@ -225,6 +225,11 @@ describe('NextCloud Node: folder search', () => {
 			'<d:eq><d:prop><d:getcontenttype/></d:prop><d:literal>application/pdf</d:literal></d:eq>',
 		],
 		[
+			'keeps the filter for a MIME type that has only parameters',
+			{ filter: { mimeType: ';charset=binary' } },
+			'<d:like><d:prop><d:getcontenttype/></d:prop><d:literal>;charset=binary/%</d:literal></d:like>',
+		],
+		[
 			'sends "/*" as an exact type',
 			{ filter: { mimeType: '/*' } },
 			'<d:eq><d:prop><d:getcontenttype/></d:prop><d:literal>/*</d:literal></d:eq>',
