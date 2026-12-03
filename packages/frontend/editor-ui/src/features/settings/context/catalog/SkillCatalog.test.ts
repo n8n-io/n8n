@@ -38,14 +38,16 @@ beforeEach(() => {
 
 import SkillCatalog from './SkillCatalog.vue';
 
-const renderCatalog = createComponentRenderer(SkillCatalog, { props: { projectId: null } });
+const renderCatalog = createComponentRenderer(SkillCatalog, {
+	props: { projectId: null, canAdd: true },
+});
 
 describe('SkillCatalog', () => {
 	it('combines the purpose filter and search and explains empty results', async () => {
 		const view = renderCatalog();
 		const official = within(view.getByRole('region', { name: 'From n8n' }));
 		const community = within(view.getByRole('region', { name: 'Community skills' }));
-		expect(official.getByText('n8n · Troubleshoot and optimize')).toAppearBefore(
+		expect(official.getAllByText('n8n · Troubleshoot and optimize').at(-1)).toAppearBefore(
 			official.getAllByText('n8n · Build agents')[0],
 		);
 		expect(community.getByText('juliusbrussee · Write and plan content')).toAppearBefore(
@@ -114,7 +116,7 @@ describe('SkillCatalog', () => {
 			}),
 		);
 	});
-	it('shows the visible scope of an installed catalog entry', () => {
+	it('lists the installed scopes in one label on the matching card', () => {
 		const entry = SKILL_CATALOG[0];
 		const view = renderCatalog({
 			props: {
@@ -123,11 +125,17 @@ describe('SkillCatalog', () => {
 						projectId: null,
 						catalogSkills: [{ id: 'saved-skill', catalogSkillId: entry.id }],
 					}),
+					mock<SkillSourceListItem>({
+						projectId: 'support',
+						projectName: 'Support',
+						projectType: 'team',
+						catalogSkills: [{ id: 'support-skill', catalogSkillId: entry.id }],
+					}),
 				],
 			},
 		});
 		expect(
-			within(view.getByTestId(`skill-catalog-${entry.id}`)).getByText('Added to Global'),
+			within(view.getByTestId(`skill-catalog-${entry.id}`)).getByText('Added to Global, Support'),
 		).toBeVisible();
 		expect(view.getAllByTestId('skill-catalog-installed')).toHaveLength(1);
 	});

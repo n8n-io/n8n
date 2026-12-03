@@ -13,9 +13,9 @@ import {
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useSkillTelemetry } from '@/features/settings/context/skills.telemetry';
 import { useSkillScopeDisplay } from '@/features/settings/context/skills.utils';
+import SkillAddedLabel from '@/features/shared/skills/SkillAddedLabel.vue';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import {
-	N8nBadge,
 	N8nButton,
 	N8nCard,
 	N8nHeading,
@@ -28,6 +28,7 @@ import {
 
 const props = defineProps<{
 	loading?: boolean;
+	canAdd: boolean;
 	projectId: string | null;
 	sources?: SkillSourceListItem[];
 	telemetryContext?: SkillTelemetryContext;
@@ -85,7 +86,7 @@ function installed(entry: SkillCatalogEntry) {
 function catalogRoute(entry?: SkillCatalogEntry) {
 	return { query: { view: 'discover', catalogSkill: entry?.id } };
 }
-function openDetails(entry?: SkillCatalogEntry) {
+function openDetails(entry: SkillCatalogEntry) {
 	openedFrom = search.value.trim() ? 'search' : 'browse';
 	void router.push(catalogRoute(entry));
 }
@@ -172,14 +173,19 @@ function installs(entry: SkillCatalogEntry) {
 		tabindex="-1"
 		data-test-id="skill-catalog"
 	>
-		<N8nButton variant="ghost" icon="arrow-left" :class="$style.back" @click="openDetails()">{{
-			i18n.baseText('settings.context.skills.catalog.back')
-		}}</N8nButton>
+		<N8nButton
+			variant="ghost"
+			icon="arrow-left"
+			:class="$style.back"
+			@click="router.push(catalogRoute())"
+			>{{ i18n.baseText('settings.context.skills.catalog.back') }}</N8nButton
+		>
 		<SkillCatalogDetail
 			v-if="selected"
 			:key="selected.id"
 			:entry="selected"
 			:installed="installed(selected)"
+			:can-add="canAdd"
 			:project-id="projectId"
 			:disabled="loading"
 			@add="emit('select', selected)"
@@ -237,25 +243,20 @@ function installs(entry: SkillCatalogEntry) {
 						<div :class="$style.identity">
 							<N8nHeading tag="h3" size="medium" bold>{{ entry.name }}</N8nHeading>
 							<N8nText size="small" color="text-light">
-								{{ entry.publisher }} · {{ i18n.baseText(categoryKeys[entry.category]) }}
+								{{
+									i18n.baseText('settings.context.skills.catalog.publisherCategory', {
+										interpolate: {
+											publisher: entry.publisher,
+											category: i18n.baseText(categoryKeys[entry.category]),
+										},
+									})
+								}}
 							</N8nText>
 						</div>
 						<N8nText tag="p" color="text-base" :class="$style.description">{{
 							i18n.baseText(entry.descriptionKey)
 						}}</N8nText>
-						<N8nBadge
-							v-for="item in installed(entry)"
-							:key="item.id"
-							:class="$style.installed"
-							:title="item.label"
-							data-test-id="skill-catalog-installed"
-						>
-							{{
-								i18n.baseText('settings.context.skills.catalog.addedTo', {
-									interpolate: { scope: item.label },
-								})
-							}}
-						</N8nBadge>
+						<SkillAddedLabel :scopes="installed(entry)" data-test-id="skill-catalog-installed" />
 						<div :class="$style.cardFooter">
 							<N8nText
 								v-if="entry.installs !== undefined"
@@ -346,9 +347,6 @@ function installs(entry: SkillCatalogEntry) {
 	gap: var(--spacing--4xs);
 	min-width: 0;
 	overflow-wrap: anywhere;
-}
-.installed {
-	max-width: 100%;
 }
 .description {
 	flex: 1;

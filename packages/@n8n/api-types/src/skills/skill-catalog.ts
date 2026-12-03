@@ -1,4 +1,4 @@
-export const CATALOG_REVIEWED_AT = '2026-11-17';
+export const CATALOG_REVIEWED_AT = '2026-12-03';
 export const CATALOG_CATEGORIES = [
 	'build',
 	'improve',
@@ -146,6 +146,19 @@ export const SKILL_CATALOG = defineCatalog([
 		slug: 'n8n-debugging-official',
 		category: 'improve',
 		referenceFiles: ['references/FETCHING_N8N_SOURCE.md', 'references/PARAMETER_VERIFICATION.md'],
+	},
+	{
+		...N8N_SKILL_DEFAULTS,
+		slug: 'n8n-error-handling-official',
+		category: 'improve',
+		referenceFiles: [
+			'references/API_WORKFLOWS.md',
+			'references/ERROR_WORKFLOWS.md',
+			'references/NODE_ERROR_OUTPUTS.md',
+			'references/RESPONSE_SHAPES.md',
+			'references/examples/validation-subworkflow-usage.ts',
+			'references/examples/validation-subworkflow.ts',
+		],
 	},
 	{
 		...N8N_SKILL_DEFAULTS,

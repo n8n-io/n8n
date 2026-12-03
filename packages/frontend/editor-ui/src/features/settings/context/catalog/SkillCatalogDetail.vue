@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useAsyncState } from '@vueuse/core';
+import { isAxiosError } from 'axios';
 import type { SkillCatalogEntry } from '@n8n/api-types';
 import type MarkdownIt from 'markdown-it';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
@@ -9,21 +10,25 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import {
 	N8nButton,
 	N8nCodeBlock,
+	N8nDropdownMenu,
 	N8nExternalLink,
 	N8nHeading,
+	N8nIcon,
 	N8nMarkdown,
 	N8nScrollArea,
 	N8nText,
 	N8nTree2,
 } from '@n8n/design-system';
 
-import InstalledLabel from '@/app/components/InstalledLabel.vue';
+import { ResponseError } from '@n8n/rest-api-client';
+import SkillAddedLabel from '@/features/shared/skills/SkillAddedLabel.vue';
 import { canReadSkillScope } from '@/features/settings/context/context.utils';
 import { getCatalogSkillFile } from '@/features/settings/context/skills.api';
 import { fileTree, getCatalogDescription } from './catalogSkillFiles';
 
 const props = defineProps<{
 	entry: SkillCatalogEntry;
+	canAdd: boolean;
 	installed?: Array<{ id: string; label: string; projectId: string | null }>;
 	projectId: string | null;
 	disabled?: boolean;
@@ -33,10 +38,33 @@ const i18n = useI18n();
 const rootStore = useRootStore();
 const settingsStore = useSettingsStore();
 
+const readableInstalls = computed(
+	() => props.installed?.filter(({ projectId }) => canReadSkillScope(projectId)) ?? [],
+);
+const actionItems = computed(() => [
+	...readableInstalls.value.map(({ id, label }) => ({ id, label })),
+	...(props.canAdd
+		? [
+				{
+					id: 'add',
+					label: i18n.baseText('settings.context.skills.catalog.addTo'),
+					divided: true,
+					disabled: props.disabled,
+				},
+			]
+		: []),
+]);
+
+function selectAction(id: string) {
+	if (id === 'add') emit('add');
+	else emit('openInstalled', id);
+}
+
 function formatDescription(markdown: MarkdownIt) {
 	// Descriptions support inline formatting. They must not load embedded content.
 	markdown.configure('zero').enable(['backticks', 'emphasis', 'escape', 'entity']);
 }
+const descriptionPlugins = [formatDescription];
 
 const selectedPath = ref('SKILL.md');
 const fileUrl = computed(() => {
@@ -52,24 +80,34 @@ const {
 	isLoading: readingFile,
 	error: fileError,
 	executeImmediate: readFile,
-} = useAsyncState(async (path = 'SKILL.md') => {
-	const cached = files.get(path);
-	if (cached) return await cached;
-	const request = getCatalogSkillFile(
-		rootStore.restApiContext,
-		{ id: props.entry.id, path },
-		props.projectId,
-	);
-	files.set(path, request);
-	try {
-		const text = await request;
-		if (path === 'SKILL.md') description.value = getCatalogDescription(text);
-		return text;
-	} catch (error) {
-		files.delete(path);
-		throw error;
-	}
-}, '');
+} = useAsyncState(
+	async (path = 'SKILL.md') => {
+		const cached = files.get(path);
+		if (cached) return await cached;
+		const request = getCatalogSkillFile(
+			rootStore.restApiContext,
+			{ id: props.entry.id, path },
+			props.projectId,
+		);
+		files.set(path, request);
+		try {
+			const text = await request;
+			if (path === 'SKILL.md') description.value = getCatalogDescription(text);
+			return text;
+		} catch (error) {
+			files.delete(path);
+			throw error;
+		}
+	},
+	'',
+	{
+		onError(error) {
+			// Request errors have an inline retry. Report unexpected rendering or parsing failures.
+			if (!(error instanceof ResponseError) && !isAxiosError(error))
+				globalThis.reportError?.(error);
+		},
+	},
+);
 
 function selectFile([path]: string[]) {
 	if (!path || path === selectedPath.value) return;
@@ -101,46 +139,52 @@ const requirements = computed<BaseTextKey[]>(() => {
 	<section :class="$style.detail" data-test-id="skill-catalog-detail">
 		<header :class="$style.header">
 			<N8nHeading tag="h1" size="xlarge" bold :class="$style.title">{{ entry.name }}</N8nHeading>
-			<div :class="$style.actions">
-				<div v-for="item in installed" :key="item.id" :class="$style.installation">
-					<N8nButton
-						v-if="canReadSkillScope(item.projectId)"
-						variant="outline"
-						:label="i18n.baseText('settings.context.skills.catalog.viewInstalled')"
-						:aria-describedby="`catalog-installation-${item.id}`"
-						@click="emit('openInstalled', item.id)"
-					/>
-					<InstalledLabel :id="`catalog-installation-${item.id}`" :official="entry.isOfficial">
-						<template v-if="installed?.length !== 1 || !canReadSkillScope(item.projectId)">
-							{{
-								i18n.baseText('settings.context.skills.catalog.addedTo', {
-									interpolate: { scope: item.label },
-								})
-							}}
-						</template>
-					</InstalledLabel>
-				</div>
-				<N8nButton
-					v-if="installed?.length === 0"
-					:disabled="disabled"
-					data-test-id="skill-catalog-add"
-					@click="emit('add')"
-				>
-					{{ i18n.baseText('settings.context.skills.catalog.add') }}
-				</N8nButton>
-			</div>
+			<N8nDropdownMenu
+				v-if="actionItems.length > 1"
+				:items="actionItems"
+				placement="bottom-end"
+				@select="selectAction"
+			>
+				<template #trigger>
+					<N8nButton variant="outline">
+						{{ i18n.baseText('settings.context.skills.catalog.viewInstalled') }}
+						<N8nIcon icon="chevron-down" size="small" />
+					</N8nButton>
+				</template>
+			</N8nDropdownMenu>
+			<N8nButton
+				v-else-if="readableInstalls[0]"
+				variant="outline"
+				:label="i18n.baseText('settings.context.skills.catalog.viewInstalled')"
+				:aria-description="
+					i18n.baseText('settings.context.skills.catalog.addedTo', {
+						interpolate: { scope: readableInstalls[0].label },
+					})
+				"
+				@click="emit('openInstalled', readableInstalls[0].id)"
+			/>
+			<N8nButton
+				v-else-if="canAdd"
+				:disabled="disabled"
+				:label="i18n.baseText('settings.context.skills.catalog.add')"
+				data-test-id="skill-catalog-add"
+				@click="emit('add')"
+			/>
 			<N8nMarkdown
 				:class="$style.description"
 				:content="description ?? i18n.baseText(entry.descriptionKey)"
-				:plugins="[formatDescription]"
+				:plugins="descriptionPlugins"
 			/>
-			<N8nText size="small" color="text-light">
-				{{
-					i18n.baseText('settings.context.skills.catalog.publisherLicense', {
-						interpolate: { publisher: entry.publisher, license: entry.license },
-					})
-				}}
-			</N8nText>
+			<div :class="$style.metadata">
+				<N8nText size="small" color="text-light">
+					{{
+						i18n.baseText('settings.context.skills.catalog.publisherLicense', {
+							interpolate: { publisher: entry.publisher, license: entry.license },
+						})
+					}}
+				</N8nText>
+				<SkillAddedLabel :scopes="installed" />
+			</div>
 		</header>
 		<section :class="$style.requirements">
 			<N8nHeading tag="h2" size="small" bold>{{
@@ -245,20 +289,11 @@ const requirements = computed<BaseTextKey[]>(() => {
 	min-width: 0;
 	--n8n-markdown--font-size--base: var(--font-size--sm);
 }
-.actions {
+.metadata {
 	display: flex;
-	justify-content: flex-end;
-	flex-wrap: wrap;
-	margin-inline-start: auto;
-	min-width: min-content;
-	max-width: 50%;
-	gap: var(--spacing--2xs);
-}
-.installation {
-	display: flex;
-	flex-direction: column;
 	align-items: center;
-	gap: var(--spacing--4xs);
+	flex-wrap: wrap;
+	gap: var(--spacing--2xs) var(--spacing--sm);
 }
 .requirements {
 	display: flex;

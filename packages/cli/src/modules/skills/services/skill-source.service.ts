@@ -60,8 +60,6 @@ import {
 	skillSourceReasonOf,
 	toSkillSourceRequestError,
 } from '../errors/skill-source-request.error';
-import { GitHubSkillSourceClient } from '../sources/github/github-skill-source-client';
-import { SKILL_FILE } from '../sources/github/skill-discovery';
 import { SkillSourceClientRegistry } from '../sources/skill-source-client-registry.service';
 import {
 	skillSourceIdentityKey,
@@ -82,6 +80,7 @@ import {
 	type SkillTarget,
 } from '../utils/skill-content';
 import { skillContentHash } from '../utils/skill-content-hash';
+import { SKILL_MD } from '../utils/skill-md';
 import { unreadableSkillHash } from '../utils/skill-unlinked';
 import { skillPreview } from '../utils/skill-preview';
 import { canTakeCredential, skillSourceHealth } from '../utils/skill-source-health';
@@ -184,7 +183,6 @@ export class SkillSourceService {
 		private readonly toolBudget: SkillSourceToolBudget,
 		private readonly backoff: SkillSourceBackoff,
 		private readonly recommendedSkillsGate: RecommendedSkillsFlagGate,
-		private readonly github: GitHubSkillSourceClient,
 	) {}
 
 	async readCatalogFile(
@@ -192,14 +190,17 @@ export class SkillSourceService {
 		{ id, path }: CatalogSkillFileQueryDto,
 		projectId: string | null,
 	): Promise<string> {
+		await this.flagGate.assertEnabled(user);
 		if (!(await this.recommendedSkillsGate.isEnabled(user))) throw new NotFoundError('Not found');
 		await this.skillAccess.assertCanCreate(user, { projectId });
 		const entry = SKILL_CATALOG.find((item) => item.id === id);
-		if (!entry || (path !== SKILL_FILE && !entry.referenceFiles.includes(path))) {
+		if (!entry || (path !== SKILL_MD && !entry.referenceFiles.includes(path))) {
 			throw new NotFoundError('Catalog file not found');
 		}
+		const client = this.clients.get('github');
+		if (!client?.readPublicFile) throw new NotFoundError('Source client unavailable');
 		try {
-			return await this.github.readPublicFile(
+			return await client.readPublicFile(
 				entry.url,
 				entry.reviewedRevision,
 				`${entry.location}/${path}`,

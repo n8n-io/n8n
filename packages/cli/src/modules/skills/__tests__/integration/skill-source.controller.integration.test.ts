@@ -196,6 +196,13 @@ describe('SkillSourceController', () => {
 			async (flags) => {
 				postHog.getFeatureFlags.mockResolvedValue(flags);
 				await read(entry.id, 'SKILL.md').expect(404);
+				await expect(
+					Container.get(SkillSourceService).readCatalogFile(
+						ownerUser,
+						{ id: entry.id, path: 'SKILL.md' },
+						null,
+					),
+				).rejects.toBeInstanceOf(NotFoundError);
 				expect(github.requests.files).toBe(0);
 			},
 		);

@@ -13,21 +13,23 @@ navigation and add-flow telemetry uses the same experiment gate. Existing skill
 and source events still fire without experiment attribution in control.
 Users see Discover when they can read and create skills in the same project or globally.
 
-Installed badges use saved source folders and visible scopes. A renamed synced
-skill still matches. Manual copies and skills that stopped syncing have no
-catalog badge. The agent picker links to Discover in a new tab.
+The “Added to” label shows each visible scope where the skill was saved. Users can
+add the skill to another writable scope. A Global install covers every project.
+Discover matches saved source folders, so it recognizes renamed skills. Manual
+copies and skills that stopped syncing have no label. The agent picker links to
+Discover in a new tab.
 
-## Selection reviewed on November 17, 2026
+## Catalog selection
 
 [`skill-catalog.ts`](../../../../../../../@n8n/api-types/src/skills/skill-catalog.ts) records each source, reviewed commit, category, and requirement.
 Community install counts come from the
-[Skills.sh all-time leaderboard](https://skills.sh/). They are a dated snapshot.
+[Skills.sh all-time leaderboard](https://skills.sh/) snapshot from November 17, 2026.
 The ten community entries are a reviewed selection from that leaderboard.
 Popularity alone does not establish compatibility.
 
 | Source                                                                                     | Selection                                                                                                                   | License    |
 | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| [n8n-io/skills](https://github.com/n8n-io/skills)                                          | 12 workflow and agent skills                                                                                                | Apache-2.0 |
+| [n8n-io/skills](https://github.com/n8n-io/skills)                                          | 13 workflow and agent skills                                                                                                | Apache-2.0 |
 | [anthropics/skills](https://github.com/anthropics/skills/tree/main/skills/frontend-design) | Frontend design                                                                                                             | Apache-2.0 |
 | [juliusbrussee/caveman](https://github.com/juliusbrussee/caveman/tree/main/skills/caveman) | Concise responses                                                                                                           | Apache-2.0 |
 | [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills)          | Copywriting, SEO audit, marketing psychology, content strategy, AI SEO, copy editing, programmatic SEO, and marketing ideas | MIT        |

@@ -2165,6 +2165,69 @@ describe('SettingsSkillsView', () => {
 				return view;
 			}
 
+			it('retries saved scopes and offers only destinations where the skill can still be added', async () => {
+				enableSkillSync();
+				mockedStore(usePostHog).isVariantEnabled.mockReturnValue(true);
+				setPermissions({
+					instance: true,
+					projects: [
+						{
+							id: 'team',
+							name: 'Support',
+							type: 'team',
+							scopes: ['projectSkill:read', 'projectSkill:create'],
+						},
+					],
+				});
+				mockedStore(useSettingsStore).getModuleSettings.mockResolvedValue(undefined);
+				const entry = SKILL_CATALOG[0];
+				routeQuery.catalogSkill = entry.id;
+				const installed = {
+					...source,
+					projectId: 'personal-1',
+					projectType: 'personal' as const,
+					catalogSkills: [{ id: 'saved', catalogSkillId: entry.id }],
+				};
+				skillsStore.fetchSources
+					.mockRejectedValueOnce(new Error('offline'))
+					.mockImplementation(async () => {
+						skillsStore.sources = [installed];
+						return [installed];
+					});
+				const view = renderView();
+				await view.findByText('Couldn’t check where skills have been added');
+				expect(view.queryByTestId('skill-catalog-add')).not.toBeInTheDocument();
+				await userEvent.click(view.getByRole('button', { name: 'Retry' }));
+				expect(await view.findByText('Added to Personal project')).toBeVisible();
+				expect(view.queryByRole('button', { name: 'Add skill' })).not.toBeInTheDocument();
+				await userEvent.click(view.getByRole('button', { name: 'View Skill' }));
+				expect(await view.findByRole('menuitem', { name: 'Personal project' })).toBeVisible();
+				await userEvent.click(view.getByRole('menuitem', { name: 'Add to…' }));
+				await userEvent.click(await view.findByTestId('skill-source-scope-select'));
+				expect(view.getAllByRole('option')).toHaveLength(2);
+				expect(view.getByRole('option', { name: 'Global' })).toBeVisible();
+				expect(view.getByRole('option', { name: 'Support' })).toBeVisible();
+			});
+
+			it.each([null, 'personal-1'])(
+				'omits Add when the installation in %s covers all eligible destinations',
+				async (projectId) => {
+					enableSkillSync();
+					mockedStore(usePostHog).isVariantEnabled.mockReturnValue(true);
+					routeQuery.catalogSkill = SKILL_CATALOG[0].id;
+					const installed = {
+						...source,
+						projectId,
+						catalogSkills: [{ id: 'saved', catalogSkillId: SKILL_CATALOG[0].id }],
+					};
+					skillsStore.sources = [installed];
+					skillsStore.fetchSources.mockResolvedValue([installed]);
+					const view = renderView();
+					expect(await view.findByRole('button', { name: 'View Skill' })).toBeVisible();
+					expect(view.queryByTestId('skill-catalog-add')).not.toBeInTheDocument();
+				},
+			);
+
 			it('opens the connected repository review for a skill from Discover', async () => {
 				enableSkillSync();
 				mockedStore(usePostHog).isVariantEnabled.mockReturnValue(true);

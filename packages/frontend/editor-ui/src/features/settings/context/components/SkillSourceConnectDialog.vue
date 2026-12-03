@@ -1021,11 +1021,11 @@ function onInteractOutside(event: Event) {
 				v-else-if="step === 'repository' && !catalogDuplicate"
 				:label="
 					i18n.baseText(
-						discovering
-							? 'settings.context.skills.catalog.loading'
-							: preset
-								? 'settings.context.skills.connect.catalog.review'
-								: 'generic.next',
+						preset
+							? discovering
+								? 'settings.context.skills.catalog.loading'
+								: 'settings.context.skills.connect.catalog.review'
+							: 'generic.next',
 					)
 				"
 				:disabled="!canGoNext"

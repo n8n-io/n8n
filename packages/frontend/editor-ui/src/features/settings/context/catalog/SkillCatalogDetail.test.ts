@@ -23,13 +23,16 @@ const source = [
 	'See [another skill](references/other-skill.md) and `references/example.md`.',
 ].join('\n');
 const render = createComponentRenderer(SkillCatalogDetail, {
-	props: { entry, installed: [], projectId: null },
+	props: { entry, installed: [], projectId: null, canAdd: true },
 });
 beforeEach(() => {
 	createTestingPinia();
 	vi.spyOn(restApi, 'makeRestApiRequest').mockResolvedValue(source);
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
+});
 
 it('shows the author description, file tree, and reviewed file with just the main file request', async () => {
 	const view = render();
@@ -80,13 +83,18 @@ it('opens a reference while the main file loads and reuses its request when navi
 });
 
 it('keeps the excerpt visible and lets the user retry a failed file read', async () => {
-	vi.mocked(restApi.makeRestApiRequest).mockRejectedValueOnce(new Error('Unavailable'));
+	const report = vi.fn();
+	vi.stubGlobal('reportError', report);
+	vi.mocked(restApi.makeRestApiRequest).mockRejectedValueOnce(
+		new restApi.ResponseError('Unavailable'),
+	);
 	const view = render();
 	expect(await view.findByText(/Couldn’t load SKILL.md/)).toBeVisible();
 	expect(view.getByRole('treeitem', { name: 'guide.md' })).toBeVisible();
 	expect(view.getByText(/Gather requirements, ask clarifying questions/)).toBeVisible();
 	await userEvent.click(view.getByRole('button', { name: 'Retry loading SKILL.md' }));
 	expect(await view.findByLabelText('SKILL.md')).toHaveTextContent('# Reviewed instructions');
+	expect(report).not.toHaveBeenCalled();
 });
 
 it('lists only the main file when the skill has no reference paths', async () => {
@@ -99,27 +107,41 @@ it('lists only the main file when the skill has no reference paths', async () =>
 it('shows installations and links only to skills the user can read', async () => {
 	useProjectsStore().myProjects = [
 		mock<ProjectListItem>({ id: 'team', scopes: ['projectSkill:list'] }),
+		mock<ProjectListItem>({ id: 'design', scopes: ['projectSkill:read'] }),
 	];
 	const view = render({
 		props: {
+			canAdd: false,
 			installed: [
 				{ id: 'saved-1', label: 'Global', projectId: null },
 				{ id: 'saved-2', label: 'Support', projectId: 'team' },
 			],
 		},
 	});
-	expect(view.getByText('Added to Support')).toBeVisible();
+	expect(view.getByText('Added to Global, Support')).toBeVisible();
 	expect(view.queryByRole('button', { name: 'Add skill' })).not.toBeInTheDocument();
 	const viewSkill = view.getByRole('button', { name: 'View Skill' });
 	expect(viewSkill).toHaveAccessibleDescription('Added to Global');
 	await userEvent.click(viewSkill);
 	expect(view.emitted('openInstalled')).toEqual([['saved-1']]);
-	await view.rerender({ installed: [{ id: 'saved-1', label: 'Global', projectId: null }] });
-	expect(viewSkill).toHaveAccessibleDescription('Installed');
-	const status = view.getByText('Installed');
-	expect(status.querySelector('[data-icon="box"]')).toBeNull();
-	await view.rerender({ entry: { ...entry, isOfficial: false } });
-	expect(status.querySelector('[data-icon="box"]')).not.toBeNull();
+	await view.rerender({
+		installed: [
+			{ id: 'saved-1', label: 'Global', projectId: null },
+			{ id: 'saved-2', label: 'Support', projectId: 'team' },
+			{ id: 'saved-3', label: 'Design', projectId: 'design' },
+		],
+	});
+	await userEvent.click(view.getByRole('button', { name: 'View Skill' }));
+	expect(view.queryByRole('menuitem', { name: 'Support' })).not.toBeInTheDocument();
+	await userEvent.click(await view.findByRole('menuitem', { name: 'Design' }));
+	expect(view.emitted('openInstalled')?.at(-1)).toEqual(['saved-3']);
+	await view.rerender({
+		canAdd: true,
+		installed: [{ id: 'saved-2', label: 'Support', projectId: 'team' }],
+	});
+	expect(view.queryByRole('button', { name: 'View Skill' })).not.toBeInTheDocument();
+	await userEvent.click(view.getByRole('button', { name: 'Add skill' }));
+	expect(view.emitted('add')).toHaveLength(1);
 });
 
 it.each([

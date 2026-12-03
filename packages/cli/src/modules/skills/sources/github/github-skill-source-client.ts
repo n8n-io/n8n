@@ -139,11 +139,12 @@ export class GitHubSkillSourceClient extends SkillSourceClient {
 
 	private readonly heads = new Map<string, Promise<string>>();
 
+	private readonly catalogDownloads = pLimit(2);
 	private readonly catalogFiles = new LRUCache<string, string>({
 		maxSize: 4 * 1024 * 1024,
 		sizeCalculation: (text) => Math.max(1, Buffer.byteLength(text)),
 		fetchMethod: async (url) => {
-			const file = await this.downloads(
+			const file = await this.catalogDownloads(
 				async () =>
 					await this.send({ url, method: 'GET', disableFollowRedirect: true }, undefined, {
 						bytes: this.archiveLimits.maxFileBytes,

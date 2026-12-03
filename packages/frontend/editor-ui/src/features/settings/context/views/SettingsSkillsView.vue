@@ -43,6 +43,7 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import {
 	N8nActionDropdown,
 	N8nButton,
+	N8nCallout,
 	N8nCheckbox,
 	N8nEnterpriseReadinessBadge,
 	N8nHeading,
@@ -200,7 +201,7 @@ const catalogEnabled = computed(
 );
 const connectOpen = ref(false);
 const catalogPreset = ref<SkillSourcePreset>();
-const catalogSourcesReady = ref(false);
+const catalogSourcesState = ref<'loading' | 'ready' | 'error'>('loading');
 const connectTelemetry = ref<SkillTelemetryContext>();
 const activeView = computed(() =>
 	catalogEnabled.value &&
@@ -401,11 +402,21 @@ const scopeOptions = computed<AgentSkillModalScopeOption[]>(() => {
 	return options;
 });
 
-const catalogScopeOptions = computed(() =>
-	scopeOptions.value.filter(
-		({ target }) => target && catalogTargets.value.includes(target.projectId),
-	),
-);
+const catalogScopeOptions = computed(() => {
+	if (catalogSourcesState.value !== 'ready') return [];
+	const installedScopes = skillsStore.sources
+		.filter((source) =>
+			source.catalogSkills?.some((skill) => skill.catalogSkillId === route.query.catalogSkill),
+		)
+		.map((source) => source.projectId);
+	if (installedScopes.includes(null)) return [];
+	return scopeOptions.value.filter(
+		({ target }) =>
+			target &&
+			catalogTargets.value.includes(target.projectId) &&
+			!installedScopes.includes(target.projectId),
+	);
+});
 
 // Only the newest load updates the page state, so a slow earlier search cannot win.
 const { next: nextLoad } = useLatestFetch();
@@ -1123,23 +1134,26 @@ async function onSourceCredentialReplaced() {
 	await loadSources();
 }
 
+const { next: nextSourcesLoad } = useLatestFetch();
 async function loadSources() {
 	if (!skillSyncEnabled.value) return;
+	const isLatest = nextSourcesLoad();
 	const includeCatalogSkills = activeView.value === 'discover';
-	catalogSourcesReady.value = false;
+	catalogSourcesState.value = 'loading';
 	try {
 		const sources = await skillsStore.fetchSources(
 			includeCatalogSkills ? { includeCatalogSkills: true } : undefined,
 		);
-		if (!sources) return;
-		catalogSourcesReady.value = includeCatalogSkills;
+		if (!sources || !isLatest()) return;
+		if (includeCatalogSkills) catalogSourcesState.value = 'ready';
 		// Forget folds of sources that are gone, so the list stays within what the API accepts.
 		const known = new Set(sources.map(({ id }) => id));
 		const kept = collapsedSourceIds.value.filter((id) => known.has(id));
 		if (kept.length !== collapsedSourceIds.value.length) collapsedSourceIds.value = kept;
 	} catch (error) {
-		if (await isSkillSyncTurnedOff()) return;
-		showError(error, i18n.baseText('settings.context.skills.sources.error.load'));
+		if ((await isSkillSyncTurnedOff()) || !isLatest()) return;
+		if (includeCatalogSkills) catalogSourcesState.value = 'error';
+		else showError(error, i18n.baseText('settings.context.skills.sources.error.load'));
 	}
 }
 
@@ -1323,7 +1337,7 @@ onMounted(async () => {
 			@update:model-value="onViewChange"
 			:class="$style.tabs"
 			:options="viewTabs"
-			size="small"
+			show-border
 			data-test-id="skills-view-tabs"
 		/>
 		<div
@@ -1615,11 +1629,20 @@ onMounted(async () => {
 				</div>
 			</template>
 		</SkillsTable>
+		<N8nCallout
+			v-if="catalogEnabled && activeView === 'discover' && catalogSourcesState === 'error'"
+			theme="warning"
+			role="status"
+		>
+			{{ i18n.baseText('settings.context.skills.catalog.scopesError') }}
+			<N8nButton variant="ghost" :label="i18n.baseText('generic.retry')" @click="loadSources" />
+		</N8nCallout>
 		<SkillCatalog
 			v-if="catalogEnabled && activeView === 'discover'"
 			:loading="uploadBusy"
 			:project-id="catalogTargets[0]"
-			:sources="catalogSourcesReady ? skillsStore.sources : undefined"
+			:can-add="catalogScopeOptions.length > 0"
+			:sources="catalogSourcesState === 'ready' ? skillsStore.sources : undefined"
 			:telemetry-context="skillTelemetry.context"
 			@select="onCatalogSelect"
 			@open-installed="openEditModal({ id: $event })"
@@ -1706,19 +1729,6 @@ onMounted(async () => {
 
 	header + .tabs {
 		margin-block-start: var(--spacing--lg);
-	}
-}
-
-.layout .tabs {
-	border-bottom: var(--border);
-	border-color: var(--border-color--subtle);
-
-	[role='tablist'] {
-		gap: var(--spacing--lg);
-	}
-
-	[role='tab'] {
-		font-size: var(--font-size--sm);
 	}
 }
 
