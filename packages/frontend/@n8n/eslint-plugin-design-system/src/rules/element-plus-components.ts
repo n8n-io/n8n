@@ -114,10 +114,9 @@ export type ElementPlusComponentName = (typeof elementPlusComponents)[number];
  * Element Plus components that are not migrated yet.
  * A name on this list may be imported from any file.
  * Remove a name when the component is migrated, and add a row to
- * `wrapped-component-bans.ts` for the wrapper folder.
+ * `wrapped-component-bans.ts`. Leave the folder list empty when no wrapper imports it.
  */
 export const allowedElementPlusComponents = [
-	'ElCol',
 	'ElCollapseTransition',
 	'ElColorPicker',
 	'ElDatePicker',
@@ -128,7 +127,6 @@ export const allowedElementPlusComponents = [
 	'ElDropdownMenu',
 	'ElOption',
 	'ElOptionGroup',
-	'ElRow',
 	'ElSelect',
 	'ElSkeleton',
 	'ElSkeletonItem',

@@ -17,7 +17,6 @@ import {
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useAgentRequestStore, type IAgentRequest } from '@n8n/stores/useAgentRequestStore';
-import { ElCol, ElRow } from 'element-plus';
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useToolParameters } from '@/app/composables/useToolParameters';
@@ -152,30 +151,26 @@ const onUpdate = (change: FormFieldValueUpdate) => {
 		</N8nDialogBody>
 		<template v-else>
 			<N8nDialogBody>
-				<ElCol>
-					<ElRow :class="$style.row">
-						<N8nText data-testid="from-ai-parameters-modal-description">
-							{{
-								i18n.baseText('fromAiParametersModal.description', {
-									interpolate: { parentNodeName: parentNode || '' },
-								})
-							}}
-						</N8nText>
-					</ElRow>
-				</ElCol>
-				<ElCol>
-					<ElRow :class="$style.row">
-						<N8nFormInputs
-							v-if="parameters.length"
-							ref="inputs"
-							:inputs="parameters"
-							:column-view="true"
-							data-test-id="from-ai-parameters-modal-inputs"
-							@submit="onExecute"
-							@update="onUpdate"
-						></N8nFormInputs>
-					</ElRow>
-				</ElCol>
+				<div :class="$style.row">
+					<N8nText data-testid="from-ai-parameters-modal-description">
+						{{
+							i18n.baseText('fromAiParametersModal.description', {
+								interpolate: { parentNodeName: parentNode || '' },
+							})
+						}}
+					</N8nText>
+				</div>
+				<div :class="$style.row">
+					<N8nFormInputs
+						v-if="parameters.length"
+						ref="inputs"
+						:inputs="parameters"
+						:column-view="true"
+						data-test-id="from-ai-parameters-modal-inputs"
+						@submit="onExecute"
+						@update="onUpdate"
+					></N8nFormInputs>
+				</div>
 			</N8nDialogBody>
 		</template>
 		<N8nDialogFooter v-if="!error">
@@ -192,6 +187,6 @@ const onUpdate = (change: FormFieldValueUpdate) => {
 
 <style lang="scss" module>
 .row {
-	margin-bottom: 10px;
+	margin-bottom: var(--spacing--2xs);
 }
 </style>

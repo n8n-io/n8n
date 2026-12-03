@@ -6,7 +6,6 @@ import NoTagsView from './NoTagsView.vue';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useI18n } from '@n8n/i18n';
 import type { BaseTextKey } from '@n8n/i18n';
-import { ElRow } from 'element-plus';
 import { N8nButton, N8nDialog, N8nDialogBody, N8nDialogFooter } from '@n8n/design-system';
 
 defineOptions({ inheritAttrs: false });
@@ -160,30 +159,28 @@ async function onDelete(id: string, deleteCallback: (deleted: boolean, error?: E
 		@update:open="onDialogOpenUpdate"
 	>
 		<N8nDialogBody>
-			<ElRow>
-				<TagsView
-					v-if="hasTags || isCreating"
-					:is-loading="isLoading"
-					:tags="tags"
-					:usage-locale-key="usageLocaleKey"
-					:usage-column-title-locale-key="usageColumnTitleLocaleKey"
-					:can-create="canCreate"
-					:can-update="canUpdate"
-					:can-delete="canDelete"
-					@create="onCreate"
-					@update="onUpdate"
-					@delete="onDelete"
-					@disable-create="onDisableCreate"
-				/>
-				<NoTagsView
-					v-else
-					:title-locale-key="noTagsTitleLocaleKey"
-					:description-locale-key="noTagsDescriptionLocaleKey"
-					:create-locale-key="noTagsCreateLocaleKey"
-					:can-create="canCreate"
-					@enable-create="onEnableCreate"
-				/>
-			</ElRow>
+			<TagsView
+				v-if="hasTags || isCreating"
+				:is-loading="isLoading"
+				:tags="tags"
+				:usage-locale-key="usageLocaleKey"
+				:usage-column-title-locale-key="usageColumnTitleLocaleKey"
+				:can-create="canCreate"
+				:can-update="canUpdate"
+				:can-delete="canDelete"
+				@create="onCreate"
+				@update="onUpdate"
+				@delete="onDelete"
+				@disable-create="onDisableCreate"
+			/>
+			<NoTagsView
+				v-else
+				:title-locale-key="noTagsTitleLocaleKey"
+				:description-locale-key="noTagsDescriptionLocaleKey"
+				:create-locale-key="noTagsCreateLocaleKey"
+				:can-create="canCreate"
+				@enable-create="onEnableCreate"
+			/>
 		</N8nDialogBody>
 		<N8nDialogFooter>
 			<N8nButton

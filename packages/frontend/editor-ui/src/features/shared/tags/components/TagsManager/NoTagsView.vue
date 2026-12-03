@@ -2,7 +2,6 @@
 import { useI18n } from '@n8n/i18n';
 import type { BaseTextKey } from '@n8n/i18n';
 
-import { ElCol } from 'element-plus';
 import { N8nButton, N8nHeading } from '@n8n/design-system';
 type Props = {
 	titleLocaleKey: BaseTextKey;
@@ -23,7 +22,7 @@ const i18n = useI18n();
 
 <template>
 	<div :class="$style.container">
-		<ElCol class="notags" :span="16">
+		<div class="notags" :class="$style.column">
 			<div class="icon">🗄️</div>
 			<div :class="$style.content">
 				<div class="mb-s">
@@ -41,7 +40,7 @@ const i18n = useI18n();
 					@click="$emit('enableCreate')"
 				/>
 			</div>
-		</ElCol>
+		</div>
 	</div>
 </template>
 
@@ -49,10 +48,15 @@ const i18n = useI18n();
 $--footer-spacing: 45px;
 
 .container {
-	display: flex;
-	justify-content: center;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 4fr) minmax(0, 1fr);
 	align-items: center;
 	margin-top: $--footer-spacing;
+}
+
+.column {
+	grid-column: 2;
+	min-width: 0;
 }
 
 .content {

@@ -16,7 +16,7 @@ import { computedAsync } from '@vueuse/core';
 import { useI18n } from '@n8n/i18n';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 
-import { ElCol, ElCollapseTransition, ElRow } from 'element-plus';
+import { ElCollapseTransition } from 'element-plus';
 import { N8nIcon, N8nSegmentControl, N8nTooltip } from '@n8n/design-system';
 const props = defineProps<{
 	node: INodeUi;
@@ -213,11 +213,7 @@ watch(
 		<ElCollapseTransition>
 			<div v-if="!isMinimized" class="node-webhooks">
 				<div v-if="!isProductionOnly" class="url-selection">
-					<ElRow>
-						<ElCol :span="24">
-							<N8nSegmentControl v-model="showUrlFor" :options="urlOptions" />
-						</ElCol>
-					</ElRow>
+					<N8nSegmentControl v-model="showUrlFor" :options="urlOptions" />
 				</div>
 
 				<N8nTooltip
