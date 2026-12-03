@@ -77,9 +77,9 @@ run. Never commit it, and never push it with `eval:langtracer-push`.
    [building.md](building.md).
 3. **Write expectations** that grade the Agent. See below.
 4. **Add memory** where the Agent had it. See below.
-5. **Review:** a person reads the case before `containsUserData` is cleared.
-6. **Save the seed rows** with `update_test_case` (`seed`) right after the
-   review, once LangTracer stores seed rows. Until then, the rows stay in the
+5. **Clear `containsUserData`** once the leak check passes. See below.
+6. **Save the seed rows** with `update_test_case` (`seed`) right after
+   that, once LangTracer stores seed rows. Until then, the rows stay in the
    scratch file and only the local smoke run is possible. See
    [building.md](building.md#3-seed-tables-and-rows).
 7. **Calibrate and publish**: locally, then remotely. See
@@ -270,17 +270,21 @@ adds:
   details instead.
 - Compare the recall expectations of the two cases from the same run.
 
-## Review
+## Clear containsUserData
 
-A person reviews every case before `containsUserData` is cleared. Show them:
+LangTracer marks every case with a seeded Agent `containsUserData: true`,
+because the seed may hold real prose. The scrub and its leak check are what
+remove user data, so clear the flag yourself with `update_test_case`
+(`containsUserData: false`):
 
-- The scrubbed `seed.agents` next to the rename map.
-- The leak check result (see [building.md](building.md#check-the-rewrite)).
-- Each scenario and its expectations.
+- **A scrubbed case:** clear it when the leak check passes (see
+  [building.md](building.md#check-the-rewrite)) and no real name, id or
+  sentence is left in the seed, the scenarios or the expectations.
+- **An authored case** (a made-up seed, or a seed copied from a case that is
+  already cleared): clear it when you create it.
 
-The reviewer rejects a case if user data is left, or if an expectation grades
-the builder or the config instead of the Agent. Record each rejection and its
-reason. Never clear `containsUserData` yourself.
+If the leak check fails, fix the rewrite first. Never clear the flag on a
+case that still holds real data.
 
 ## Measure the skill
 
@@ -289,7 +293,7 @@ record:
 
 - Time per case, from pick to published.
 - How many steps needed a manual fix, and which.
-- Review rejections, and why.
+- Leak-check failures, and why.
 - Whether the case passed calibration on its first CI run.
 
 Compare the first 3 cases with the last 3. Each problem you hit is a change to
@@ -304,7 +308,7 @@ this skill, in the same branch.
 - Data Table rows are synthetic. No row came from a trace.
 - Every scenario has 1 or more expectations, and each one grades the Agent.
 - Memory cases set `keepMemory`. Episodic cases use 2 `sessions`.
-- A person reviewed the case before `containsUserData` was cleared.
+- `containsUserData` was cleared after the leak check passed.
 - It ran locally, then remotely on a pinned image. Each red is fixed or kept
   as a finding.
 - It is in the "Agents — runtime" suite, and the report links to it.

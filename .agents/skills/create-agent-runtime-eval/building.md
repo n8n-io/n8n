@@ -46,12 +46,12 @@ Create the case with `create_test_case`:
   example "Agents — runtime (drafts)"; see
   [calibrating.md](calibrating.md#get-the-case-onto-disk)). `export_suite` is
   the only way to pull a case, so a case in no suite can't run locally. It
-  moves to "Agents — runtime" only after review
+  moves to "Agents — runtime" only after calibration
   ([calibrating.md](calibrating.md#publish)).
 - `sourceThreadId` and `sourceRunId` (the snapshot run), so the case links to
   its source.
 - Do not set `synthetic: true`. The case holds real prose, so it stays marked
-  `containsUserData` until a person clears it after review. LangTracer refuses
+  `containsUserData` until the leak check passes and you clear it. LangTracer refuses
   seed `rows` on such a case, so rows wait until then (see
   [Seed tables and rows](#3-seed-tables-and-rows)).
 
@@ -136,14 +136,14 @@ the expectations so they hold either way (see Scenarios).
 
 Write the tables with `update_test_case` (`seed`), without `rows` at first.
 LangTracer refuses `rows` on a case marked `containsUserData`, and a case
-with seeded Agents keeps that mark until a person clears it after review.
+with seeded Agents keeps that mark until you clear it after the leak check.
 Until then, keep the rows in the local scratch file
 ([calibrating.md](calibrating.md#get-the-case-onto-disk)). A local smoke run
 from the scratch file works at any time, before review and before LangTracer stores rows.
 
 **Pending LangTracer support** for `rows`: LangTracer stores seed tables as
 schema only today, so `update_test_case` cannot save rows yet. Once it stores
-rows and the review
+rows and you have
 cleared `containsUserData`, write the rows with `update_test_case` (`seed`)
 before any run that reads the case from LangTracer: a local run with
 `--source langtracer`, and remote calibration. Until LangTracer stores rows, the rows
