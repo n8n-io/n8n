@@ -2412,16 +2412,19 @@ describe('McpServerContentsTab', () => {
 			expect(queryByTestId('mcp-server-skills-panel')).not.toBeInTheDocument();
 		});
 
-		it('does not add a skill again when the user clicks a row that the server has', async () => {
+		it('opens the skill instead of adding it again when the user clicks a row that the server has', async () => {
 			api.getMcpServer.mockResolvedValue(server([brandVoice]));
+			api.getToolDetail.mockResolvedValue(skillDetail());
 			api.listSkillCandidates.mockResolvedValue({ candidates: skillCandidates, more: false });
 			const { findByTestId } = await render();
 
 			await userEvent.click(await findByTestId('mcp-server-add-skill'));
 			const rows = await screen.findAllByTestId('tools-connection-row');
 			await userEvent.click(within(rows[1]).getByTestId('tools-connection-row-main'));
-			await flushPromisesAndTicks();
 
+			const dialog = await findByTestId('mcp-skill-dialog');
+			expect(dialog.querySelector('h2')?.textContent?.trim()).toBe('Brand voice');
+			expect(screen.queryByTestId('tools-connection-modal')).not.toBeInTheDocument();
 			expect(api.addSkills).not.toHaveBeenCalled();
 			expect(toast.showError).not.toHaveBeenCalled();
 		});

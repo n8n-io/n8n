@@ -614,6 +614,14 @@ function backToPicker() {
 	void (kind === 'agent' ? openAgentPicker() : openPicker());
 }
 
+/** Closes the picker and shows the skill, for a click on a skill that the server has. */
+function onOpenAddedSkill(skillId: string) {
+	const skill = skillTools.value.find(({ targetId }) => targetId === skillId);
+	if (!skill) return;
+	skillPickerOpen.value = false;
+	selectedSkillId.value = skill.id;
+}
+
 function onToolAdded(added: McpServerToolResponse) {
 	if (server.value) server.value.tools = [...server.value.tools, added];
 }
@@ -929,6 +937,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 				:loading="skillCandidatesLoading"
 				@added="onToolAdded"
 				@search="onSkillSearch"
+				@open="onOpenAddedSkill"
 			/>
 
 			<McpServerToolDialog

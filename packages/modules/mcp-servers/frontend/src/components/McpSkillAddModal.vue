@@ -21,6 +21,8 @@ const props = defineProps<{
 const emit = defineEmits<{
 	added: [skill: McpServerToolResponse];
 	search: [query: string];
+	/** A click on a skill that the server has: the parent shows the skill. */
+	open: [skillId: string];
 }>();
 
 const open = defineModel<boolean>('open', { required: true });
@@ -58,8 +60,12 @@ const items = computed<SlotSkillConnectionItem[]>(() =>
 );
 
 async function onSelect(item: SlotToolConnectionItem) {
-	// A row that the server has already is not added again.
-	if (item.kind !== 'skill' || item.attached || addingIds.value.has(item.skillId)) return;
+	if (item.kind !== 'skill' || addingIds.value.has(item.skillId)) return;
+	// A row that the server has already is not added again. It opens the skill instead.
+	if (item.attached) {
+		emit('open', item.skillId);
+		return;
+	}
 	const { skillId } = item;
 	addingIds.value = new Set(addingIds.value).add(skillId);
 	try {
