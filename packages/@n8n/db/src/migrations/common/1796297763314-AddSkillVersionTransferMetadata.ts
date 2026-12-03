@@ -13,7 +13,7 @@ export class AddSkillVersionTransferMetadata1796297763314 implements ReversibleM
 				`COMMENT ON COLUMN ${table}.${origin} IS 'Original snapshot UUID retained across imports. NULL for native versions and preservation copies. This ID can belong to another instance'`,
 			);
 			await runQuery(
-				`COMMENT ON COLUMN ${table}.${notes} IS 'Version metadata with separate system explanations and user text. Excluded from content identity'`,
+				`COMMENT ON COLUMN ${table}.${notes} IS 'One import explanation: imported, or import-kept-current with the previous local version number. Excluded from content identity'`,
 			);
 		}
 	}

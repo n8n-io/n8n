@@ -131,8 +131,8 @@ describe('Skill version transfer metadata migration', () => {
 				expect(table?.findColumnByName(name)?.isNullable).toBe(true);
 			const originVersionId = randomUUID();
 			const notes = {
-				user: 'Reviewed',
-				system: { type: 'import-kept-current', previousVersion: 1 },
+				type: 'import-kept-current',
+				previousVersion: 1,
 			};
 			await ctx.runQuery(
 				`UPDATE ${ctx.escape.tableName('skill_version')} SET ${ctx.escape.columnName('originVersionId')} = :originVersionId, ${ctx.escape.columnName('notes')} = :notes`,

@@ -7,10 +7,9 @@ import { Check, Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
  */
 export type SkillFrontmatter = Record<string, unknown>;
 
-export type SkillVersionNotes = {
-	user?: string;
-	system?: { type: 'imported' } | { type: 'import-kept-current'; previousVersion: number };
-};
+export type SkillVersionNotes =
+	| { type: 'imported' }
+	| { type: 'import-kept-current'; previousVersion: number };
 
 /**
  * One saved version of a skill. A Save that changes the content adds the next number;
