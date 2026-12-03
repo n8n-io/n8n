@@ -111,6 +111,7 @@ import type { InstanceContextService } from '../instance-context.service';
 import { ENGINE_V2_CALL_TIMEOUT_MS } from '../instance-ai-execution-wait';
 
 import {
+	extractExecutionOutcome,
 	extractExecutionResult,
 	extractExecutionDebugInfo,
 	extractNodeOutput,
@@ -331,6 +332,7 @@ describe('extractExecutionResult', () => {
 		const result = await extractExecutionResult(execution);
 
 		expect(result.status).toBe('error');
+		expect(result).not.toHaveProperty('cancelled');
 	});
 
 	it('maps "running" status to "running"', async () => {
@@ -369,12 +371,42 @@ describe('extractExecutionResult', () => {
 		expect(result.finishedAt).toBe(stoppedAt.toISOString());
 	});
 
-	it('maps any other status (e.g. "canceled") to "success"', async () => {
+	it('maps "canceled" status to "error", with a message when the run recorded no error', async () => {
 		const execution = asExecution(makeExecution({ status: 'canceled' }));
+
+		const { result, telemetryError } = await extractExecutionOutcome(execution);
+
+		expect(result).toMatchObject({
+			status: 'error',
+			error: 'Execution was cancelled',
+			cancelled: true,
+		});
+		expect(telemetryError).toBe('Execution was cancelled');
+	});
+
+	it('keeps the error that a canceled run recorded', async () => {
+		const execution = asExecution(
+			makeExecution({
+				status: 'canceled',
+				error: { message: 'The execution was cancelled manually' },
+			}),
+		);
 
 		const result = await extractExecutionResult(execution);
 
-		expect(result.status).toBe('success');
+		expect(result).toMatchObject({
+			status: 'error',
+			error: expect.stringContaining('The execution was cancelled manually'),
+			cancelled: true,
+		});
+	});
+
+	it('maps "unknown" status to "unknown"', async () => {
+		const execution = asExecution(makeExecution({ status: 'unknown' }));
+
+		const result = await extractExecutionResult(execution);
+
+		expect(result.status).toBe('unknown');
 	});
 
 	it('includes node output data when includeOutputData is true', async () => {
@@ -6580,6 +6612,7 @@ describe('createExecutionAdapter run()', () => {
 		await expect(adapter.run('wf-1', undefined, { timeout: 1 })).resolves.toMatchObject({
 			status: 'error',
 			error: 'Execution timed out after 1ms and was cancelled',
+			cancelled: true,
 		});
 
 		expect(mockActiveExecutions.stopExecution).toHaveBeenCalledWith(
@@ -6619,6 +6652,7 @@ describe('createExecutionAdapter run()', () => {
 		await expect(runPromise).resolves.toMatchObject({
 			status: 'error',
 			error: 'Execution was cancelled',
+			cancelled: true,
 		});
 
 		expect(mockActiveExecutions.stopExecution).toHaveBeenCalledWith(
@@ -8421,7 +8455,11 @@ describe('createExecutionAdapter on engine v2', () => {
 
 			const result = await adapter.run('wf-1', undefined, { abortSignal: controller.signal });
 
-			expect(result).toMatchObject({ status: 'error', error: 'Execution was cancelled' });
+			expect(result).toMatchObject({
+				status: 'error',
+				error: 'Execution was cancelled',
+				cancelled: true,
+			});
 			expect(engineV2Runs.runAndWait).toHaveBeenCalledWith(
 				expect.anything(),
 				expect.objectContaining({ abortSignal: controller.signal }),
@@ -8546,6 +8584,7 @@ describe('createExecutionAdapter on engine v2', () => {
 			expect(result).toMatchObject({
 				status: 'error',
 				error: 'Execution timed out after 300ms and was cancelled',
+				cancelled: true,
 			});
 			expect(reader.findOne).toHaveBeenCalledWith(V2_ID, ['wf-1'], { includeData: false });
 			expect(dataPlane.cancelExecution).toHaveBeenCalledWith(V2_ID);
@@ -8563,7 +8602,11 @@ describe('createExecutionAdapter on engine v2', () => {
 				abortSignal: controller.signal,
 			});
 
-			expect(result).toMatchObject({ status: 'error', error: 'Execution was cancelled' });
+			expect(result).toMatchObject({
+				status: 'error',
+				error: 'Execution was cancelled',
+				cancelled: true,
+			});
 			expect(engineV2Runs.runAndWait).toHaveBeenCalledWith(
 				expect.anything(),
 				expect.objectContaining({ abortSignal: controller.signal }),
