@@ -8,6 +8,7 @@ import {
 	RESTRICT_REVIEW_STORE_ID,
 	type RestrictedTypeKind,
 } from '../../type-availability-policies.constants';
+import type { SelectedType } from '../useBulkSelection';
 
 /** The usage counts that a review reads: of the instance, or of one project. */
 export type ReviewUsageSource = {
@@ -89,7 +90,7 @@ export const useRestrictReviewStore = defineStore(RESTRICT_REVIEW_STORE_ID, () =
 	async function reviewBulkRestrict(
 		source: ReviewUsageSource,
 		kind: RestrictedTypeKind,
-		types: ReadonlyArray<{ name: string; label: string }>,
+		types: readonly SelectedType[],
 	): Promise<boolean> {
 		const changes = types.map((type) => ({ ...type, id: startChange(kind, type.name, true) }));
 		return await confirmRestrict(source, kind, changes, (items) => {
