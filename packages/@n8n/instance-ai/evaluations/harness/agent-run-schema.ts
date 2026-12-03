@@ -4,6 +4,11 @@
 // `sessions` on a scenario say how the simulated user talks to it.
 // ---------------------------------------------------------------------------
 
+import {
+	agentConfigOverrideError,
+	instanceAiEvalAgentRunOptionsSchema,
+	mergeAgentConfigOverrides,
+} from '@n8n/api-types';
 import { z } from 'zod';
 
 /** Marks a direct run's results in `eval-results.json` (`testCases[].buildPath`),
@@ -15,22 +20,21 @@ export const MAX_USER_TURNS = 20;
 export const MAX_SESSIONS = 5;
 
 /** A case with `agentRun` restores its seeded Agent and runs the scenarios
- *  against it directly, with no assistant turn. A case without `agentRun` is an
- *  assistant build, as before. */
+ *  against it directly, with no assistant turn, and with the Agent as seeded:
+ *  its memory is on when the seeded config has it on. A case without `agentRun`
+ *  is an assistant build, as before. `configOverrides` is sent as it is on every
+ *  turn of the run; turn memory off with `{ memory: { enabled: false } }`. */
 export const AgentRunSchema = z
 	.object({
 		/** The seed id of the Agent under test. Defaults to the first seeded Agent. */
 		agent: z.string().min(1).optional(),
-		/** Keep the seeded Agent's memory config. Omitted or false strips
-		 *  it, as today. */
+		configOverrides: instanceAiEvalAgentRunOptionsSchema.shape.configOverrides,
+		/** Removed and ignored: a direct run always keeps the seeded memory. Still
+		 *  accepted so stored cases load; `selectCases` warns about it. */
 		keepMemory: z.boolean().optional(),
-		/** Deep-merged onto the seeded Agent config, for test variants
-		 *  (for example episodic memory on vs off). Validated against the Agent
-		 *  config schema after the merge. */
-		configOverrides: z.record(z.string(), z.unknown()).optional(),
 	})
 	.strict(
-		'agentRun takes only agent, keepMemory and configOverrides. Any agentRun runs the seeded Agent directly, so there is no mode — remove it',
+		'agentRun takes only agent and configOverrides. Any agentRun runs the seeded Agent directly, so there is no mode — remove it',
 	);
 
 export type AgentRun = z.infer<typeof AgentRunSchema>;
@@ -51,14 +55,35 @@ export function agentUnderTestIndex(
 	return seedAgents.findIndex((agent) => agent.id === wanted);
 }
 
-/** Contract fields that load today but do nothing until memory runs are implemented.
- *  Named so the run can warn instead of failing silently. */
-export function pendingAgentRunFields(testCase: { agentRun?: AgentRun }): string[] {
-	const pending: Array<[string, boolean]> = [
-		['keepMemory', testCase.agentRun?.keepMemory === true],
-		['configOverrides', testCase.agentRun?.configOverrides !== undefined],
-	];
-	return pending.filter(([, set]) => set).map(([field]) => field);
+interface AgentRunOptionsCase {
+	agentRun?: AgentRun;
+	seed?: { mode: string; agents?: Array<{ id: string; config?: unknown }> };
+}
+
+/** Whether the Agent under test runs with memory: its seeded config with the
+ *  case's overrides merged in, as the run applies them. */
+function runsWithMemory(testCase: AgentRunOptionsCase): boolean {
+	const agents = testCase.seed?.mode === 'inline' ? (testCase.seed.agents ?? []) : [];
+	const seeded = agents[agentUnderTestIndex(testCase.agentRun, agents)]?.config;
+	const overrides = testCase.agentRun?.configOverrides;
+	const config = overrides ? mergeAgentConfigOverrides(seeded, overrides) : seeded;
+	if (typeof config !== 'object' || config === null) return false;
+	const memory = (config as { memory?: { enabled?: unknown } }).memory;
+	return memory?.enabled === true;
+}
+
+/** The options the eval endpoint takes from `agentRun`. A direct run uses the
+ *  Agent as seeded: `keepMemory` is sent exactly when its memory is on (the
+ *  case's own `keepMemory` is ignored), so a memory-off run is not treated as
+ *  a memory run. */
+export function agentRunOptions(testCase: AgentRunOptionsCase) {
+	const { agentRun } = testCase;
+	if (!agentRun) return undefined;
+	const { configOverrides } = agentRun;
+	return {
+		...(runsWithMemory(testCase) ? { keepMemory: true } : {}),
+		...(configOverrides !== undefined ? { configOverrides } : {}),
+	};
 }
 
 /** A simulated user who talks to the Agent for up to `maxTurns` user messages,
@@ -72,12 +97,27 @@ export const AgentUserTurnsSchema = z
 
 export type AgentUserTurns = z.infer<typeof AgentUserTurnsSchema>;
 
+/** Separates the parts of an expectation unit key. */
+export const EXPECTATION_KEY_SEPARATOR = ' › ';
+
+/** A scenario name or expectation with the separator would make keys ambiguous. */
+function separatorMessage(subject: string): string {
+	return `${subject} contains "${EXPECTATION_KEY_SEPARATOR}", which separates the parts of an expectation key — rephrase it`;
+}
+
 /** Separate pass/fail statements about one Agent run, like a workflow case's
  *  outcomeExpectations. A scenario passes only if all of them hold. */
 export const AgentExpectationsSchema = z.array(z.string().min(1)).superRefine((list, ctx) => {
 	// Each expectation is a unit keyed by its text, so a repeat would merge into one.
 	const seen = new Set<string>();
 	for (const [index, text] of list.entries()) {
+		if (text.includes(EXPECTATION_KEY_SEPARATOR)) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				path: [index],
+				message: separatorMessage(`expectation "${text}"`),
+			});
+		}
 		if (seen.has(text)) {
 			ctx.addIssue({
 				code: z.ZodIssueCode.custom,
@@ -137,15 +177,18 @@ interface TableShape {
 /** The case as the contract checks see it. Loose on purpose: only the keys read here. */
 export interface AgentRunCaseView {
 	agentRun?: AgentRun;
-	seed?: { mode: string; agents?: Array<{ id: string }>; dataTables?: TableShape[] } & Partial<
-		Record<string, unknown>
-	>;
+	seed?: {
+		mode: string;
+		agents?: Array<{ id: string; config?: unknown }>;
+		dataTables?: TableShape[];
+	} & Partial<Record<string, unknown>>;
 	executionScenarios?: AgentScenarioView[];
 	[key: string]: unknown;
 }
 
 /** A scenario as the contract checks and the judge bridge see it. */
 export interface AgentScenarioView {
+	name?: string;
 	successCriteria?: string;
 	seedDataTables?: TableShape[];
 	userTurns?: unknown;
@@ -167,9 +210,6 @@ export interface AgentExpectationUnit {
 	key: string;
 	text: string;
 }
-
-/** Separates the parts of an expectation unit key. */
-export const EXPECTATION_KEY_SEPARATOR = ' › ';
 
 /**
  * Every expectation of a scenario as its own unit: the scenario's, then each
@@ -240,6 +280,23 @@ function agentRefIssues(c: AgentRunCaseView): CaseIssue[] {
 		{
 			path: ['agentRun', 'agent'],
 			message: `agentRun.agent "${wanted}" is not the id of an Agent the inline seed declares`,
+		},
+	];
+}
+
+/** Overrides must give the Agent under test a valid config, as the server checks too. */
+function configOverrideIssues(c: AgentRunCaseView): CaseIssue[] {
+	const overrides = c.agentRun?.configOverrides;
+	if (overrides === undefined || c.seed?.mode !== 'inline') return [];
+	const agents = c.seed.agents ?? [];
+	const seeded = agents[agentUnderTestIndex(c.agentRun, agents)];
+	if (!seeded) return [];
+	const error = agentConfigOverrideError(seeded.config, overrides);
+	if (error === undefined) return [];
+	return [
+		{
+			path: ['agentRun', 'configOverrides'],
+			message: `agentRun.configOverrides do not give the seeded Agent a valid config: ${error}`,
 		},
 	];
 }
@@ -321,6 +378,31 @@ function scenarioExpectationIssues(c: AgentRunCaseView): CaseIssue[] {
 	);
 }
 
+/** Scenario names key expectation units: no separator in them, and no repeats. */
+function scenarioNameIssues(c: AgentRunCaseView): CaseIssue[] {
+	const names = (c.executionScenarios ?? []).map((scenario) => scenario.name);
+	return [...names.flatMap(separatorInNameIssues), ...duplicateNameIssues(names)];
+}
+
+function separatorInNameIssues(name: string | undefined, index: number): CaseIssue[] {
+	if (!name?.includes(EXPECTATION_KEY_SEPARATOR)) return [];
+	const path = ['executionScenarios', index, 'name'];
+	return [{ path, message: separatorMessage(`scenario name "${name}"`) }];
+}
+
+function duplicateNameIssues(names: Array<string | undefined>): CaseIssue[] {
+	return names.flatMap((name, index) =>
+		name !== undefined && names.indexOf(name) < index
+			? [
+					{
+						path: ['executionScenarios', index, 'name'],
+						message: `scenario name "${name}" is used twice — its expectation keys would collide`,
+					},
+				]
+			: [],
+	);
+}
+
 /** Outside direct mode `successCriteria` is what gets graded, so it stays required. */
 function successCriteriaIssues(c: AgentRunCaseView): CaseIssue[] {
 	return (c.executionScenarios ?? []).flatMap((scenario, index) =>
@@ -338,7 +420,9 @@ export function findAgentRunIssues(c: AgentRunCaseView): CaseIssue[] {
 		...assistantOnlyIssues(c),
 		...seedIssues(c),
 		...agentRefIssues(c),
+		...configOverrideIssues(c),
 		...scenarioCountIssues(c),
+		...scenarioNameIssues(c),
 		...scenarioExpectationIssues(c),
 		...scenarioTableIssues(c),
 		...turnIssues,

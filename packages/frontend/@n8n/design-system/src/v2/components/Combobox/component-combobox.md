@@ -2,6 +2,8 @@
 
 Allows users to search and choose one or more options from a list. All comboboxes filter as the user types and open the dropdown on input focus. Supports single and multiple selection, grouped lists (groups and separators), and is suited to larger datasets where a plain Select is not enough.
 
+Single selection shows the chosen label in the field. Focus selects that label. The next key replaces the label and starts a search. A second click places the caret so the label can be edited. Focus leaves any other text in the field, including a search query kept when resetSearchTermOnBlur is false. Multiple selection keeps the search field empty. Tags show the chosen values.
+
 - **Component Name:** N8nCombobox2
 - **Figma Component:** [ComboBox](https://www.figma.com/design/8zib7Trf2D2CHYXrEGPHkg/n8n-Design-System-V3?node-id=2631-7139&m=dev)
 - **Reka UI Component:** [Combobox](https://reka-ui.com/docs/components/combobox)

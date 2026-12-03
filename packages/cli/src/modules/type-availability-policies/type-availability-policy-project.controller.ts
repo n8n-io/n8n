@@ -39,13 +39,17 @@ export class TypeAvailabilityPolicyProjectController {
 	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
 	@ProjectScope('nodeTypePolicy:manage')
 	async getProjectPolicy(req: AuthenticatedRequest<{ projectId: string }>) {
-		const effective = await this.service.getEffectivePolicy(NODE_TYPES_KIND, req.params.projectId);
+		const effective = await this.service.getEffectivePolicyWithWarnings(
+			NODE_TYPES_KIND,
+			req.params.projectId,
+		);
 
 		return {
 			scopeId: effective.scopeId,
 			rules: effective.rules,
 			defaultAction: effective.defaultAction,
 			version: effective.version,
+			warnings: effective.warnings,
 		};
 	}
 

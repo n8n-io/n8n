@@ -8,7 +8,7 @@
 import type { CliArgs } from '../cli/args';
 import { unsupportedMcpBuildSetupFields } from '../cli/mcp-builder';
 import type { WorkflowTestCaseWithFile } from '../data/workflows';
-import { isDirectAgentRun, pendingAgentRunFields } from '../harness/agent-run-schema';
+import { isDirectAgentRun } from '../harness/agent-run-schema';
 import { resolveEvalPromptVersion } from '../harness/prompt-version';
 import type { EvalLogger } from '../harness/logger';
 import {
@@ -22,8 +22,8 @@ export function selectCases(
 	loaded: WorkflowTestCaseWithFile[],
 	logger: EvalLogger,
 ): { testCasesWithFiles: WorkflowTestCaseWithFile[]; prebuiltManifest?: PrebuiltManifest } {
+	warnAboutRemovedKeepMemory(loaded, logger);
 	let testCasesWithFiles = loaded;
-	warnPendingAgentRunFields(loaded, logger);
 	const prebuiltManifest = args.prebuiltWorkflows
 		? loadPrebuiltManifest(args.prebuiltWorkflows)
 		: undefined;
@@ -124,14 +124,13 @@ export function selectCases(
 	return { testCasesWithFiles, prebuiltManifest };
 }
 
-/** The contract is pinned ahead of memory runs, so the memory fields load but do nothing
- *  yet. Warn per case rather than reject, so cases can be authored now. */
-function warnPendingAgentRunFields(cases: WorkflowTestCaseWithFile[], logger: EvalLogger): void {
-	for (const { testCase, fileSlug } of cases) {
-		const pending = pendingAgentRunFields(testCase);
-		if (pending.length === 0) continue;
-		logger.warn(
-			`${fileSlug}: ${pending.join(', ')} ignored — memory (keepMemory, configOverrides) is not implemented yet. The case runs with memory stripped.`,
-		);
-	}
+/** `agentRun.keepMemory` was removed: a direct run always keeps the seeded memory. */
+function warnAboutRemovedKeepMemory(loaded: WorkflowTestCaseWithFile[], logger: EvalLogger): void {
+	const slugs = loaded
+		.filter(({ testCase }) => testCase.agentRun?.keepMemory !== undefined)
+		.map(({ fileSlug }) => fileSlug);
+	if (slugs.length === 0) return;
+	logger.warn(
+		`agentRun.keepMemory is ignored: a direct run always keeps the seeded Agent's memory. To run without memory, set agentRun.configOverrides: { memory: { enabled: false } }. Remove keepMemory from: ${slugs.join(', ')}`,
+	);
 }

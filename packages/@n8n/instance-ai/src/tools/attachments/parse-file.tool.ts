@@ -17,6 +17,9 @@
  * Both runtimes register the tool on every turn, with or without files, so the
  * tool list stays the same and the prompt cache stays valid.
  * Both versions use `parseAttachment`, so they give the same output.
+ * Both mark the output as untrusted: file content comes from users and third
+ * parties, so the runtime wraps it in an `<untrusted_data>` boundary for the
+ * model.
  */
 
 import { Tool } from '@n8n/agents';
@@ -324,6 +327,7 @@ export function createParseFileTool(context: InstanceAiContext) {
 		)
 		.input(parseFileInputSchema)
 		.output(parseFileOutputSchema)
+		.untrustedOutput()
 		.handler(async ({ attachmentIndex, ...options }: ParseFileInput) => {
 			const attachments = context.currentUserAttachments;
 			if (!attachments || attachments.length === 0) {
@@ -363,6 +367,7 @@ export function createParseStoredFileTool(reader: InstanceAiStoredFileReader) {
 		)
 		.input(parseStoredFileInputSchema)
 		.output(parseFileOutputSchema)
+		.untrustedOutput()
 		.handler(async ({ fileId, ...options }: z.infer<typeof parseStoredFileInputSchema>) => {
 			// The output names the file by id, so results for two files stay apart.
 			const fail = (error: string, attachment?: AttachmentInfo) => ({
