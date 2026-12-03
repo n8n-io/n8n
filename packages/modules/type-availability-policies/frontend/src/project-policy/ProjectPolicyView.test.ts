@@ -617,6 +617,16 @@ describe('ProjectPolicyView', () => {
 			await findByText('Slack');
 			// The access read stays at version 1, so the pick waits for the access of version 2.
 			await pickAccess(getByTestId, 'Restricted', SLACK);
+			// The save and the read that follows it end before the route changes, so the pick is kept
+			// and not dropped with a save that ends on the next project.
+			await waitFor(() => expect(mocks.setProjectTypeAccess).toHaveBeenCalledTimes(1));
+			await waitFor(() =>
+				expect(
+					mocks.fetchProjectAccess.mock.calls.filter(
+						([, kind, projectId]) => kind === 'node' && projectId === 'security',
+					),
+				).toHaveLength(2),
+			);
 			await waitFor(() => expect(accessCell(getByTestId, SLACK)).toHaveTextContent('Restricted'));
 
 			route.params.teamProjectId = 'other';
