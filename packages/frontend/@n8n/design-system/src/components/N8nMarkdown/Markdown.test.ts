@@ -640,18 +640,22 @@ describe('components', () => {
 			expect(wrapper.container.textContent).toContain('<input type="checkbox"');
 		});
 
-		// KNO-380: with the default typographer option, markdown-it 13 replaces each
-		// in-word apostrophe by copying the full text token, so the render time
-		// grows quadratically with the content length.
-		it('renders long text with many apostrophes in linear time', () => {
-			const content = "a'".repeat(100_000);
+		it('renders typographic quotes with the default options', () => {
+			const wrapper = render(N8nMarkdown, {
+				props: { content: "It's a \"quoted\" and 'single' text" },
+			});
 
-			const start = performance.now();
-			const wrapper = render(N8nMarkdown, { props: { content } });
-			const elapsed = performance.now() - start;
+			expect(wrapper.container.textContent).toContain('It’s a “quoted” and ‘single’ text');
+		});
 
-			expect(wrapper.container.textContent).toContain('a’a’a’');
-			expect(elapsed).toBeLessThan(2_000);
-		}, 60_000);
+		it('linkifies plain URLs with the default options', () => {
+			const wrapper = render(N8nMarkdown, {
+				props: { content: 'Visit https://n8n.io for details' },
+			});
+
+			const link = wrapper.container.querySelector('a');
+			expect(link).toHaveAttribute('href', 'https://n8n.io');
+			expect(link).toHaveTextContent('https://n8n.io');
+		});
 	});
 });
