@@ -2,23 +2,14 @@
 import { mcpServerSlugSchema, type McpServerShare } from '@n8n/api-types';
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
-import {
-	N8nButton,
-	N8nCard,
-	N8nHeading,
-	N8nIcon,
-	N8nLogo,
-	N8nSpinner,
-	N8nText,
-} from '@n8n/design-system';
-import { VIEWS } from '@n8n/frontend-constants/views';
+import { N8nCard, N8nHeading, N8nIcon, N8nLogo, N8nSpinner, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { computed, ref, watch } from 'vue';
 import { I18nT } from 'vue-i18n';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute } from 'vue-router';
 
 import ClaudeIcon from '../assets/client-icons/claude.svg?component';
 import CursorIcon from '../assets/client-icons/cursor.svg?component';
@@ -28,7 +19,6 @@ import { getMcpServerPublicShare, getMcpServerShare } from '../mcp-servers.api';
 
 const i18n = useI18n();
 const route = useRoute();
-const router = useRouter();
 const rootStore = useRootStore();
 const usersStore = useUsersStore();
 const documentTitle = useDocumentTitle();
@@ -89,14 +79,6 @@ const failureText = computed(() =>
 );
 
 const serverUrl = computed(() => (share.value ? new URL(share.value.serverUrl) : null));
-
-const signInHref = computed(
-	() =>
-		router.resolve({
-			name: VIEWS.SIGNIN,
-			query: { redirect: encodeURIComponent(route.fullPath) },
-		}).href,
-);
 </script>
 
 <template>
@@ -194,17 +176,6 @@ const signInHref = computed(
 						<N8nText size="small" color="text-light">{{ tool.description }}</N8nText>
 					</div>
 				</section>
-				<div v-else-if="!signedIn" :class="$style.signIn">
-					<N8nButton
-						variant="outline"
-						icon="lock"
-						:href="signInHref"
-						data-test-id="mcp-share-sign-in"
-						data-attr="mcp-share-sign-in"
-					>
-						{{ i18n.baseText('mcpServers.share.signIn') }}
-					</N8nButton>
-				</div>
 			</div>
 		</N8nCard>
 	</div>
@@ -360,12 +331,5 @@ const signInHref = computed(
 .toolName {
 	font-family: var(--font-family--monospace);
 	overflow-wrap: anywhere;
-}
-
-.signIn {
-	display: flex;
-	justify-content: center;
-	padding-top: var(--spacing--md);
-	border-top: var(--border);
 }
 </style>
