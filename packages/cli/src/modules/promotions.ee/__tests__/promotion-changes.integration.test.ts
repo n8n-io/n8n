@@ -50,7 +50,7 @@ import { TagService } from '@/services/tag.service';
 import { createAgent } from '@test-integration/db/agents';
 import { saveCredential } from '@test-integration/db/credentials';
 import { createTag } from '@test-integration/db/tags';
-import { createMember, createOwner, createOwnerWithApiKey } from '@test-integration/db/users';
+import { createOwner, createOwnerWithApiKey } from '@test-integration/db/users';
 import { createFolder } from '@test-integration/db/folders';
 import { createVariable } from '@test-integration/db/variables';
 import { initNodeTypes, setupTestServer } from '@test-integration/utils';

@@ -1,4 +1,4 @@
-import type { PromotionResource } from '@n8n/api-types';
+import type { PromotionResource, PromotionReviewChanges } from '@n8n/api-types';
 import { createTeamProject, createWorkflow, mockInstance, testDb } from '@n8n/backend-test-utils';
 import type { Person } from '@n8n/db';
 import {
@@ -215,7 +215,7 @@ async function rebaseOnHost({ iid, branchName }: { iid: number; branchName: stri
 	}
 }
 
-const changesOf = async (reviewId: string, user: Person = owner) =>
+const changesOf = async (reviewId: string, user: Person = owner): Promise<PromotionReviewChanges> =>
 	(await server.authAgentFor(user).get(`/promotions/reviews/${reviewId}/changes`).expect(200)).body
 		.data;
 
