@@ -989,21 +989,19 @@
 					}
 
 					if (text === "null") {
-						form.style.display = 'none';
-						document.querySelector('#submitted-form').style.display = 'block';
-						document.querySelector('#submitted-header').textContent = 'Could not get execution status';
-						document.querySelector('#submitted-content').textContent =
-							'Make sure "Save successful production executions" is enabled in your workflow settings';
+						showFormError(
+							'Could not get execution status',
+							'Make sure "Save successful production executions" is enabled in your workflow settings',
+						);
 						clearTimeout(timeoutId);
 						return;
 					}
 
 					if(["canceled", "crashed", "error" ].includes(text)) {
-						form.style.display = 'none';
-						document.querySelector('#submitted-form').style.display = 'block';
-						document.querySelector('#submitted-header').textContent = 'Problem submitting response';
-						document.querySelector('#submitted-content').textContent =
-							'Please try again or contact support if the problem persists';
+						showFormError(
+							'Problem submitting response',
+							'Please try again or contact support if the problem persists',
+						);
 						clearTimeout(timeoutId);
 						return;
 					}
